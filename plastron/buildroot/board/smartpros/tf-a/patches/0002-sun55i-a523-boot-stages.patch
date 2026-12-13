@@ -1,0 +1,72 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: plastron
+Date: Sun, 13 Dec 2026 12:00:00 -0300
+Subject: [PATCH] allwinner: sun55i_a523: a diagnostic BL31 for the TrimUI
+ Smart Pro S: four buzzes of the rumble motor (supply PH12, drive PK23) and
+ flashes of the backlight (PD23) as it sets the platform up, its stage in
+ the boot loader's count, for a unit with no serial console
+
+---
+--- a/plat/allwinner/sun55i_a523/sunxi_power.c
++++ b/plat/allwinner/sun55i_a523/sunxi_power.c
+@@ -9,6 +9,7 @@
+ 
+ #include <common/debug.h>
+ #include <common/fdt_wrappers.h>
++#include <drivers/delay_timer.h>
+ #include <drivers/allwinner/axp.h>
+ #include <drivers/mentor/mi2cv.h>
+ #include <lib/mmio.h>
+@@ -71,11 +72,52 @@
+ 	return 0;
+ }
+ 
++/*
++ * A diagnostic build for the TrimUI Smart Pro S, with no serial console:
++ * BL31 buzzes the rumble motor (supply PH12, drive PK23) and flashes the
++ * backlight (PD23) four times as it starts, as SPL and U-Boot do for their
++ * stages.
++ */
++#define DIAG_PIO	0x02000000UL
++
++static void diag_pin_out(unsigned int bank, unsigned int pin, int on)
++{
++	uintptr_t b = DIAG_PIO + bank * 0x30;
++
++	mmio_clrsetbits_32(b + (pin / 8) * 4, 0xfU << ((pin % 8) * 4),
++			   1U << ((pin % 8) * 4));
++	if (on) {
++		mmio_setbits_32(b + 0x10, BIT(pin));
++	} else {
++		mmio_clrbits_32(b + 0x10, BIT(pin));
++	}
++}
++
++static void diag_buzz(int n)
++{
++	int i;
++
++	for (i = 0; i < n; i++) {
++		diag_pin_out(7, 12, 1);
++		diag_pin_out(10, 23, 1);
++		diag_pin_out(3, 23, 1);
++		mdelay(250);
++		diag_pin_out(7, 12, 0);
++		diag_pin_out(10, 23, 0);
++		diag_pin_out(3, 23, 0);
++		mdelay(300);
++	}
++	mdelay(1500);
++}
++
+ int sunxi_pmic_setup(uint16_t socid, const void *fdt)
+ {
+ 	uint32_t reg;
+ 	int node, ret;
+ 
++	/* Diagnostic 4: BL31 runs */
++	diag_buzz(4);
++
+ 	if (fdt == NULL) {
+ 		INFO("PMIC: no DTB, no PMIC\n");
+ 		return -ENOENT;

@@ -1,0 +1,239 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: plastron
+Date: Sun, 13 Dec 2026 12:00:00 -0300
+Subject: [PATCH] A diagnostic boot loader for the TrimUI Smart Pro S, for a
+ unit with no serial console: each stage it reaches buzzes the rumble motor
+ (its supply on PH12, its drive on PK23) and flashes the backlight (PD23)
+ a number of times, a pause after each group. 1: SPL runs. 2: the PMIC is
+ set (one 2 s buzz when that failed). 3: DRAM is set up and passed its test;
+ when it failed, a 2 s buzz and then as many short ones as the eighth of
+ 1.8 V GPADC0 channel 1 reads (the voltage TrimUI's boot0 picks its DRAM
+ settings by), over and over. 5: U-Boot runs, then one long buzz for each
+ 256 MiB of DRAM and the GPADC eighth in short ones, also written to
+ diag-uboot.txt on the boot partition. 6: U-Boot jumps to the kernel, its
+ line in diag-kernel.txt. (4 is BL31's, its own patch.)
+
+---
+--- a/arch/arm/mach-sunxi/board.c
++++ b/arch/arm/mach-sunxi/board.c
+@@ -28,6 +28,7 @@
+ #include <asm/arch/mmc.h>
+ 
+ #include <linux/compiler.h>
++#include <linux/delay.h>
+ 
+ struct fel_stash {
+ 	uint32_t sp;
+@@ -326,6 +327,89 @@
+ 	return -1;		/* Never reached */
+ }
+ 
++/*
++ * A diagnostic build for the TrimUI Smart Pro S, with no serial console:
++ * each stage the boot reaches buzzes the rumble motor (its supply on PH12,
++ * its drive on PK23, as TrimUI's pwm-vibrator and runtrimui.sh have them)
++ * and flashes the backlight (PD23) a number of times. Plain pin writes,
++ * from SPL (after the clocks and pins are set up) and U-Boot proper.
++ */
++#define DIAG_PIO	0x02000000UL
++#define DIAG_BANK_D	3
++#define DIAG_BANK_H	7
++#define DIAG_BANK_K	10
++
++static void diag_pin_out(unsigned int bank, unsigned int pin, int on)
++{
++	void *b = (void *)(DIAG_PIO + bank * 0x30);
++
++	clrsetbits_le32(b + (pin / 8) * 4, 0xfU << ((pin % 8) * 4),
++			1U << ((pin % 8) * 4));
++	clrsetbits_le32(b + 0x10, on ? 0 : BIT(pin), on ? BIT(pin) : 0);
++}
++
++static void diag_signal(int on)
++{
++	diag_pin_out(DIAG_BANK_H, 12, on);	/* the motor's supply */
++	diag_pin_out(DIAG_BANK_K, 23, on);	/* the motor */
++	diag_pin_out(DIAG_BANK_D, 23, on);	/* the backlight */
++}
++
++/* n buzzes of on_ms each, then a pause that ends the group */
++void sunxi_diag_buzz(int n, int on_ms)
++{
++	int i;
++
++	for (i = 0; i < n; i++) {
++		diag_signal(1);
++		mdelay(on_ms);
++		diag_signal(0);
++		mdelay(on_ms < 500 ? 300 : 500);
++	}
++	mdelay(1500);
++}
++
++/*
++ * GPADC0 channel 1, the voltage TrimUI's boot0 picks its DRAM settings by
++ * ([dram_select_para] select_mode 2, gpadc_channel 1): its 12-bit reading
++ * (1800 mV full scale), or -1. As Linux's sun20i-gpadc-iio drives it:
++ * single mode with calibration, one channel, the data status polled.
++ */
++int sunxi_diag_gpadc1(void)
++{
++	void *ccu = (void *)0x02001000UL;
++	void *adc = (void *)0x02009000UL;
++	int i, val = -1;
++
++	writel(BIT(31), ccu + 0x9e0);		/* GPADC0 clock: 24 MHz, on */
++	setbits_le32(ccu + 0x9ec, BIT(0));	/* its bus gate */
++	setbits_le32(ccu + 0x9ec, BIT(16));	/* out of reset */
++	udelay(100);
++	writel(BIT(23), adc + 0x04);		/* calibration, single mode */
++	mdelay(2);
++	writel(BIT(1), adc + 0x08);		/* channel 1 */
++	writel(BIT(1), adc + 0x28);		/* its data status */
++	writel(0xffffffff, adc + 0x38);
++	setbits_le32(adc + 0x04, BIT(16));	/* convert */
++	for (i = 0; i < 50; i++) {
++		if (readl(adc + 0x38) & BIT(1)) {
++			val = readl(adc + 0x84) & 0xfff;
++			break;
++		}
++		mdelay(1);
++	}
++	clrbits_le32(adc + 0x04, BIT(16));
++	writel(0xffffffff, adc + 0x38);
++
++	return val;
++}
++
++/* 1 to 8: which eighth of the 1.8 V range channel 1 reads; 9: no reading */
++int sunxi_diag_gpadc1_eighth(int val)
++{
++	return val < 0 ? 9 : val * 8 / 4096 + 1;
++}
++
+ #ifdef CONFIG_XPL_BUILD
+ uint32_t sunxi_get_spl_size(void)
+ {
+@@ -512,6 +596,9 @@
+ 	timer_init();
+ 	clock_init();
+ 	gpio_init();
++
++	/* Diagnostic 1: SPL runs */
++	sunxi_diag_buzz(1, 250);
+ 
+ 	spl_init();
+ 	preloader_console_init();
+--- a/board/sunxi/board.c
++++ b/board/sunxi/board.c
+@@ -11,6 +11,7 @@
+  */
+ 
+ #include <clock_legacy.h>
++#include <command.h>
+ #include <dm.h>
+ #include <env.h>
+ #include <hang.h>
+@@ -48,10 +49,15 @@
+ #include <nand.h>
+ #include <net.h>
+ #include <spl.h>
++#include <vsprintf.h>
+ #include <sy8106a.h>
+ #include <asm/setup.h>
+ 
+ DECLARE_GLOBAL_DATA_PTR;
++
++void sunxi_diag_buzz(int n, int on_ms);
++int sunxi_diag_gpadc1(void);
++int sunxi_diag_gpadc1_eighth(int val);
+ 
+ void i2c_init_board(void)
+ {
+@@ -652,12 +658,28 @@
+ 	power_failed |= axp_set_sw(IS_ENABLED(CONFIG_AXP_SW_ON));
+ #endif
+ #endif	/* CONFIG_AXPxxx_POWER */
++	/* Diagnostic 2: the PMIC set (or tried: a long buzz when it failed) */
++	sunxi_diag_buzz(power_failed ? 1 : 2, power_failed ? 2000 : 250);
+ 	printf("DRAM:");
+ 	gd->ram_size = sunxi_dram_init();
+ 	printf(" %d MiB\n", (int)(gd->ram_size >> 20));
+-	if (!gd->ram_size)
+-		hang();
++	if (!gd->ram_size) {
++		/*
++		 * Diagnostic: DRAM failed. A 2 s buzz, then as many short ones
++		 * as the eighth of 1.8 V GPADC0 channel 1 reads (boot0's DRAM
++		 * pick), over and over
++		 */
++		int eighth = sunxi_diag_gpadc1_eighth(sunxi_diag_gpadc1());
+ 
++		for (;;) {
++			sunxi_diag_buzz(1, 2000);
++			sunxi_diag_buzz(eighth, 250);
++			mdelay(3000);
++		}
++	}
++	/* Diagnostic 3: DRAM set up, and its test passed */
++	sunxi_diag_buzz(3, 250);
++
+ 	sunxi_spl_store_dram_size(gd->ram_size);
+ 
+ 	/*
+@@ -866,15 +888,55 @@
+ 	return 0;
+ }
+ 
++#ifdef CONFIG_XPL_BUILD
+ int board_late_init(void)
+ {
++	return 0;
++}
++#else
++int board_late_init(void)
++{
++	char cmd[96], *s = (char *)0x43200000UL;
++	int adc = sunxi_diag_gpadc1(), n;
++
+ #ifdef CONFIG_USB_ETHER
+ 	usb_ether_init();
+ #endif
++	/*
++	 * Diagnostic 5: U-Boot runs. Then the DRAM it was given, one long
++	 * buzz each 256 MiB (four for 1 GiB), and GPADC0 channel 1's eighth
++	 * of 1.8 V in short ones. The same in diag-uboot.txt on the card's
++	 * boot partition.
++	 */
++	sunxi_diag_buzz(5, 250);
++	sunxi_diag_buzz((int)(gd->ram_size >> 28), 800);
++	sunxi_diag_buzz(sunxi_diag_gpadc1_eighth(adc), 250);
++	n = snprintf(s, 512, "stage=uboot\ndram_mib=%lu\ngpadc1=%d\ngpadc1_mv=%d\neighth=%d\n",
++		     (unsigned long)(gd->ram_size >> 20), adc,
++		     adc < 0 ? -1 : adc * 1800 / 4096, sunxi_diag_gpadc1_eighth(adc));
++	snprintf(cmd, sizeof(cmd), "fatwrite mmc 0:1 0x%lx diag-uboot.txt 0x%x",
++		 (unsigned long)s, n);
++	run_command(cmd, 0);
+ 
+ 	return 0;
+ }
+ 
++/* Diagnostic 6: U-Boot jumps to the kernel */
++void board_quiesce_devices(void)
++{
++	char cmd[96], *s = (char *)0x43200000UL;
++	int n;
++
++	n = snprintf(s, 512, "stage=kernel\nbootargs=%s\n", env_get("bootargs") ?: "");
++	if (n > 511)
++		n = 511;
++	snprintf(cmd, sizeof(cmd), "fatwrite mmc 0:1 0x%lx diag-kernel.txt 0x%x",
++		 (unsigned long)s, n);
++	run_command(cmd, 0);
++	sunxi_diag_buzz(6, 250);
++}
++#endif
++
+ static void bluetooth_dt_fixup(void *blob)
+ {
+ 	/* Some devices ship with a Bluetooth controller default address.
