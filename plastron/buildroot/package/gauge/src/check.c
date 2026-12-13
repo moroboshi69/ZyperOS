@@ -673,8 +673,8 @@ static void asked(void)
 }
 
 /* "dark on" (ZyperOS's FN switch on Lights Off): nothing shows, not the bar,
- * the level, a pattern, files moving or the low red, until "dark off"; a
- * preview and L2+R2, which are asked for, still do */
+ * the level, a pattern, files moving, the low red or MENU's previews, until
+ * "dark off"; L2+R2, a press made on purpose, still does */
 static void dark(void)
 {
 	struct lights_cfg c = cfg("auto battery");
@@ -696,7 +696,10 @@ static void dark(void)
 	lights_line(&s, &c, "dark on", 0);
 	CHECK(at(&c, &s, 0) == 0 && at(&c, &s, 150) == 0 && at(&c, &s, 300) == 0, "dark: not even the low red");
 	lights_line(&s, &c, "preview bar", 500);
-	CHECK(at(&c, &s, 900) == BAR(1), "dark: a preview still shows");
+	CHECK(at(&c, &s, 900) == 0, "dark: no preview either, LED Lights' page open");
+	lights_line(&s, &c, "dark off", 950);
+	CHECK(at(&c, &s, 950) != 0, "dark off with the page open: its preview again");
+	lights_line(&s, &c, "dark on", 960);
 	lights_line(&s, &c, "preview off", 1000);
 	lights_ask(&s, 1000);
 	CHECK(at(&c, &s, 1000) == L_RED, "dark: L2+R2 still flashes the level");
@@ -971,6 +974,13 @@ static void rest(void)
 	lights_line(&s, &c, "dark on", 0);
 	l = look_at(&c, &s, 0, 0, &bits);
 	CHECK(!bits && !l.rest, "dark on: no rest colour either");
+	/* ...nor the look at rest's preview, which LED Lights' page plays
+	 * while its cursor is on Color, Effect, Brightness or a zone: flipped
+	 * there, the switch left them lit (1.1.2-rc.2 on a Smart Pro) */
+	lights_line(&s, &c, "preview rest FF7A70 steady medium", 0);
+	l = look_at(&c, &s, 0, 0, &bits);
+	CHECK(!bits && !l.rest, "dark on: no preview of the rest colour either");
+	lights_line(&s, &c, "preview off", 0);
 	lights_line(&s, &c, "dark off", 0);
 	l = look_at(&c, &s, 0, 0, &bits);
 	CHECK(!bits && l.rest && l.rgb == 0xff8000, "dark off: the rest colour is back");

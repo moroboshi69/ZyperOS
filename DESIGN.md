@@ -4569,8 +4569,10 @@ silence), and is hidden only when Low Battery is off. L2+R2 flashes the
 battery level over all of it, four times in 2 s, in every setting.
 
 **Dark** (the FN switch on Lights Off, 11.82): while the switch is on, no
-light shows, the low battery's red included; MENU's previews on this page
-and L2+R2, which are asked for, still do. The launcher tells the gauge
+light shows, the low battery's red and this page's previews included; only
+L2+R2, a press made on purpose, still does. *(1.1.2-rc.2 let the previews
+show: on this page, where one always plays, the switch turned nothing off,
+while its note says the lights stay dark.)* The launcher tells the gauge
 `dark on` and `dark off` on its FIFO, at its start and at each flip, and the
 gauge keeps it until told otherwise; an older gauge leaves both lines alone.
 
@@ -12156,7 +12158,7 @@ has the switch (`fn_switch`); none elsewhere, and no word of one.
 | **Mute** | every output silent, headphones too; the corner's crossed speaker and the volume bar's Muted (11.6, 11.12) | every handheld with the switch |
 | **Fast Forward** | a game at Fast Forward's speed (the Hotkeys list's, 11.61); 1x again as it goes off; the hotkeys still step it between | every one |
 | **Night Mode** | Night Mode on (11.42), whatever its own row says, at its own warmth; off, as that row says | a display with a table |
-| **Lights Off** | the LED lights dark, but MENU's previews and L2+R2 (11.27) | handhelds with lights |
+| **Lights Off** | the LED lights dark, MENU's previews too, but L2+R2 (11.27) | handhelds with lights |
 | **Wi-Fi Off** | the radio off; back on as it goes off, if Wi-Fi was on | handhelds with Wi-Fi |
 | **Nothing** | nothing | every one |
 
