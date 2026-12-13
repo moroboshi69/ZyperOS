@@ -14,4 +14,4 @@ CHECKS += check-gauge
 #| Battery Level or level lines whatever the setting says, and L2+R2 ignored; and an RGB frame's
 #| colour at rest, its brightest channel at the Brightness's level and each channel the light its
 #| sRGB number stands for (the red accent at Medium 40 8 6, not 40 19 18), dark in a zone turned
-#| off; and the FN switch's Lights Off: every light dark, LED Lights' previews too, but L2+R2
+#| off and under the FN switch's Lights Off

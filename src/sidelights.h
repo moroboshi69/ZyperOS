@@ -157,8 +157,8 @@ const char *side_glow_note(void);
 #define SIDE_LIGHTS_DONE     "done"     /* a File Transfer batch or a Scraper run finished */
 #define SIDE_LIGHTS_CHEER    "cheer"    /* an achievement unlocked */
 /* The FN switch on Lights Off (src/fnswitch.h): every light dark while the
- * switch holds it, MENU's previews too, but L2+R2, a press made on purpose;
- * a state the gauge keeps until told otherwise, so it is said at the start
+ * switch holds it, but MENU's previews and L2+R2, which are asked for; a
+ * state the gauge keeps until told otherwise, so it is said at the start
  * and at each flip. An older gauge leaves both lines alone. */
 #define SIDE_LIGHTS_DARK_ON  "dark on"
 #define SIDE_LIGHTS_DARK_OFF "dark off"

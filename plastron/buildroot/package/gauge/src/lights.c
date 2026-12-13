@@ -598,11 +598,7 @@ int lights_frame(const struct lights_cfg *c, struct lights_state *s, long now, i
 	}
 
 	/* Dark (the FN switch's Lights Off): nothing of that shows, and nothing
-	 * of it wakes the gauge, MENU's previews included. Only L2+R2, below,
-	 * still shows: a press made on purpose, after the switch. The previews
-	 * once showed too, so on MENU > LED Lights' page, where one always
-	 * plays, the switch turned nothing off (1.1.2-rc.2 on a Smart Pro, its
-	 * Effect on Steady), while its note says the lights stay dark */
+	 * of it wakes the gauge. What is asked for, below, still does */
 	if (s->dark) {
 		bits = 0;
 		w = IDLE_MS;
@@ -614,9 +610,6 @@ int lights_frame(const struct lights_cfg *c, struct lights_state *s, long now, i
 	if (s->pv_part != PV_NONE) {
 		if (now - s->pv_last >= PREVIEW_HOLD_MS) {
 			s->pv_part = PV_NONE;
-		} else if (s->dark) {
-			/* kept, dark, so it plays again at "dark off" */
-			soon(&w, s->pv_last + PREVIEW_HOLD_MS - now);
 		} else if (s->pv_part == PV_REST) {
 			bits = 0;
 			busy = 0;
@@ -653,8 +646,9 @@ int lights_frame(const struct lights_cfg *c, struct lights_state *s, long now, i
 		bits |= L_RED;
 
 	/* The rest colour, when nothing else has anything to say; none while
-	 * dark (the FN switch's Lights Off), its preview's neither */
-	if (busy || s->dark)
+	 * dark (the FN switch's Lights Off), but its own preview, which is asked
+	 * for */
+	if (busy || (s->dark && s->pv_part != PV_REST))
 		rest_show(s, REST_OFF, 0, now, &w);
 	else if (s->pv_part == PV_REST)
 		rest_show(s, s->pv_rest, s->pv_rgb, now, &w);
