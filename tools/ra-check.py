@@ -702,8 +702,26 @@ def _dc_open(path, want):
     return None
 
 
+def _m3u_first(path):
+    """An .m3u's first disc, as rcheevos reads it, or None"""
+    for line in open(path, encoding="utf-8", errors="replace"):
+        line = line.strip()
+        if line and not line.startswith("#"):
+            first = _sibling(path, line.split("|")[0])
+            return None if first.lower().endswith(".m3u") else first
+    return None
+
+
 def dc_md5(path):
-    """RA's Dreamcast hash (rc_hash_dreamcast), or None"""
+    """RA's Dreamcast hash (rc_hash_dreamcast), or None. An .m3u is its
+    first disc's (src/rahash.c, ra_hash_dc)"""
+    if path.lower().endswith(".m3u"):
+        try:
+            path = _m3u_first(path)
+        except OSError:
+            return None
+        if path is None:
+            return None
     katana = b"SEGA SEGAKATANA "
     t = _dc_open(path, 3)
     ip = t.read(t.first, 256) if t else b""

@@ -9573,8 +9573,8 @@ current Snes9x has no frameskip option of its own, so fast forward draws
 every frame it runs on it (src/coreopts.c).
 
 Beehive packs (`.hive`, https://github.com/moroboshi69/beehive) add a core
-to four shelves the same way, each second after the stock default, which
-stays the default: **snes9x_beehive** on the SNES,
+to four shelves the same way, each the shelf's default, first, with the
+stock cores after it on the Core row: **snes9x_beehive** on the SNES,
 **genesis_plus_gx_beehive** on the Genesis and the Sega CD, and
 **mednafen_pce_fast_beehive** on the TurboGrafx-16 (contributed by Sean B.
 Moore, the forks' author). Each is a fork of the stock core with one thing
@@ -9583,8 +9583,12 @@ tracks, an MSU-MD game's ROM and CD audio, or a Sega CD or PC Engine CD
 disc, its data compressed with seekable zstd and its audio as Ogg Vorbis or
 FLAC. Every other game plays as on the stock core. Built in the same image
 by the same script from a pinned commit of each fork, two builds the same
-bytes. A pack starts once the shelf's Core row has chosen the fork: the
-launcher's core is the shelf's, not the file's. The Genesis gains PicoDrive
+bytes. The launcher's core is the shelf's, not the file's, so the fork is
+the default (since 2026-12-14): a pack
+opens on it, and every other game plays as on the stock core. The stock
+cores stay as choices, Snes9x 2010 and PicoDrive the lighter ones, and a
+choice on record is kept. A resume point left by the stock default before
+then starts fresh and says so (below). The Genesis gains PicoDrive
 on its Core row too. A resume point is one core's own: "Snes9x Beehive",
 "Genesis Plus GX Beehive" and "Beetle PCE Fast Beehive", apart from the
 stock cores' names (src/corestate.c). Their options are the stock cores'

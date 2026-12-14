@@ -114,23 +114,23 @@ int main(void)
 	      !strcmp(cst_library("genesis_plus_gx_beehive"), "Genesis Plus GX Beehive") &&
 	      !strcmp(cst_library("mednafen_pce_fast_beehive"), "Beetle PCE Fast Beehive"),
 	      "the Beehive cores by their own names");
-	CHECK(cst_other_core("Snes9x 2010", "snes9x_beehive", "snes9x2010,snes9x_beehive,snes9x") &&
-	      cst_other_core("Snes9x Beehive", "snes9x", "snes9x2010,snes9x_beehive,snes9x") &&
-	      !cst_other_core("Snes9x Beehive", "snes9x_beehive", "snes9x2010,snes9x_beehive,snes9x"),
+	CHECK(cst_other_core("Snes9x 2010", "snes9x_beehive", "snes9x_beehive,snes9x2010,snes9x") &&
+	      cst_other_core("Snes9x Beehive", "snes9x", "snes9x_beehive,snes9x2010,snes9x") &&
+	      !cst_other_core("Snes9x Beehive", "snes9x_beehive", "snes9x_beehive,snes9x2010,snes9x"),
 	      "a SNES game moved to or from Snes9x Beehive: fresh; left on it: a resume");
 	CHECK(cst_other_core("Genesis Plus GX", "genesis_plus_gx_beehive",
-	                     "genesis_plus_gx,genesis_plus_gx_beehive,picodrive") &&
+	                     "genesis_plus_gx_beehive,genesis_plus_gx,picodrive") &&
 	      cst_other_core("Genesis Plus GX Beehive", "genesis_plus_gx",
-	                     "genesis_plus_gx,genesis_plus_gx_beehive,picodrive") &&
+	                     "genesis_plus_gx_beehive,genesis_plus_gx,picodrive") &&
 	      cst_other_core("PicoDrive", "genesis_plus_gx_beehive",
-	                     "genesis_plus_gx,genesis_plus_gx_beehive,picodrive") &&
+	                     "genesis_plus_gx_beehive,genesis_plus_gx,picodrive") &&
 	      !cst_other_core("Genesis Plus GX Beehive", "genesis_plus_gx_beehive",
-	                      "genesis_plus_gx,genesis_plus_gx_beehive,picodrive"),
+	                      "genesis_plus_gx_beehive,genesis_plus_gx,picodrive"),
 	      "the Genesis and Sega CD shelves' three apart, both ways");
 	CHECK(cst_other_core("Beetle PCE Fast", "mednafen_pce_fast_beehive",
-	                     "mednafen_pce_fast,mednafen_pce_fast_beehive") &&
+	                     "mednafen_pce_fast_beehive,mednafen_pce_fast") &&
 	      !cst_other_core("Beetle PCE Fast Beehive", "mednafen_pce_fast_beehive",
-	                      "mednafen_pce_fast,mednafen_pce_fast_beehive"),
+	                      "mednafen_pce_fast_beehive,mednafen_pce_fast"),
 	      "the TurboGrafx-16's two apart");
 	/* The Game Boy Advance's two: mGBA and gpSP */
 	CHECK(cst_library("gpsp") && !strcmp(cst_library("gpsp"), "gpSP"), "gpSP by its own name");

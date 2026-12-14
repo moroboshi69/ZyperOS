@@ -302,6 +302,35 @@ void p8_pad_save(const system_cfg *s, const char *file)
 		fprintf(stderr, "port: couldn't write %s\n", P8_PAD_FILE);
 }
 
+/* An .m3u's first disc, beside it, for a program that opens no .m3u: the
+ * standalone Flycast (config/systems.cfg's Dreamcast line), where a
+ * multi-disc game takes the .m3u its shelf shows and plays its first disc,
+ * as rcheevos hashes it. The first line that is not blank or a "#" comment,
+ * its "|label" left out; false for none, or for one naming another .m3u */
+static bool m3u_first_disc(const char *m3u, char *out, size_t n)
+{
+	FILE *f = card2io_fopen(m3u, "r");
+	const char *slash = strrchr(m3u, '/');
+	char line[LIB_PATH];
+	bool ok = false;
+
+	if (!f) return false;
+	while (fgets(line, sizeof line, f)) {
+		char *b = line;
+
+		b[strcspn(b, "\r\n")] = '\0';
+		while (*b == ' ' || *b == '\t') b++;
+		if (!*b || *b == '#') continue;
+		b[strcspn(b, "|")] = '\0';
+		if (b[0] == '/' || !slash) snprintf(out, n, "%s", b);
+		else snprintf(out, n, "%.*s/%s", (int)(slash - m3u), m3u, b);
+		ok = !lib_ext_allowed(strrchr(out, '.') ? strrchr(out, '.') + 1 : "", "m3u");
+		break;
+	}
+	fclose(f);
+	return ok;
+}
+
 /* `core` in place of the shelf's own: Splore runs on your PICO-8 whichever
  * core the shelf plays its carts on */
 static void launch_port_core(app *a, const system_cfg *s, const char *file, const char *core,
@@ -357,6 +386,21 @@ static void launch_port_core(app *a, const system_cfg *s, const char *file, cons
 		}
 	}
 	snprintf(path, sizeof path, "%s/%s/%s", roms, folder, file);
+	/* A program gets an .m3u's first disc: it has no disc swapping to take
+	 * the list to (the libretro cores' Change Disc is Diatom's) */
+	if (!strncmp(core, RUN_PREFIX, strlen(RUN_PREFIX)) && lib_ext_allowed(
+	        strrchr(file, '.') ? strrchr(file, '.') + 1 : "", "m3u")) {
+		char first[sizeof path];
+
+		if (!m3u_first_disc(path, first, sizeof first)) {
+			fprintf(stderr, "launch: %s names no disc\n", path);
+			if (a->in.pressed[IN_ACCEPT]) uisound_play(DS_SOUND_DENY);
+			result_message(a, s->name, T(S_LAUNCH_COULDNT_START));
+			return;
+		}
+		fprintf(stderr, "launch: %s's first disc, %s\n", file, first);
+		snprintf(path, sizeof path, "%s", first);
+	}
 	/* PortMaster itself: its cached lists and settings as it can start on */
 	if (!strcmp(s->core, PORT_CORE) && !strcasecmp(file, PM_SCRIPT)) pm_heal_config(s->folder);
 	/* Written whole, then renamed into place: launch.sh reads it the moment
