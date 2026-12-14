@@ -178,6 +178,7 @@ cp "$ROOT/LICENSE" "$OUT/Licenses/ZyperOS-LICENSE.md"
 cp "$ROOT/NOTICE" "$OUT/Licenses/ZyperOS-NOTICE.txt"
 cp "$ROOT/TRADEMARK.md" "$OUT/Licenses/ZyperOS-TRADEMARK.md"
 cp "$ROOT/LICENSES/MIT-TortOS.txt" "$OUT/Licenses/"
+cp "$ROOT/LICENSES/MIT-Beehive.txt" "$OUT/Licenses/"   # ZyperOS/beehive's
 # ...and the Open Font License of the font that is on the card for itself,
 # Caveat, which its license says goes with it
 cp "$ROOT/res/fonts/OFL-NotoSansKR.txt" "$OUT/Licenses/"
@@ -198,6 +199,11 @@ sh "$ROOT/mk/core-stamp.sh" check "$VENDOR_DIR" ||
 sh "$ROOT/mk/libco-aarch64.sh" scan "$VENDOR_DIR/cores/"*.so ||
 	{ echo "payload: a core in $VENDOR_DIR has libco's old co_switch" >&2; exit 1; }
 cp "$VENDOR_DIR/cores/"*.so "$P/cores/"
+# beehive, the packer for the .hive packs the Beehive cores play, run over
+# SSH (mk/build-beehive.sh, which mk/build-small-cores.sh --missing runs)
+[ -f "$VENDOR_DIR/beehive" ] ||
+	{ echo "payload: no beehive in $VENDOR_DIR: run mk/build-beehive.sh --missing" >&2; exit 1; }
+cp "$VENDOR_DIR/beehive" "$P/beehive"
 # ScummVM's engine data and GUI theme, from mk/build-scummvm.sh with its core.
 # The core reads them from Bios/scummvm, which launch.sh fills from here: a
 # payload cannot write Bios/ over a player's card, and a ZyperOS update brings

@@ -235,13 +235,13 @@ Every system has a folder under `Roms/`, and a system with nothing in its folder
 | Atari 7800 | `Roms/Atari 7800` | `.a78` `.bin` `.zip` | ProSystem |
 | Master System | `Roms/Master System` | `.sms` `.zip` | Genesis Plus GX |
 | Game Boy | `Roms/Game Boy` | `.gb` `.dmg` `.zip` | mGBA, or Gambatte |
-| Genesis | `Roms/Genesis` | `.md` `.gen` `.bin` `.smd` `.zip` | Genesis Plus GX |
-| TurboGrafx-16 and CD | `Roms/TurboGrafx-16` | `.pce` `.sgx` `.cue` `.ccd` `.chd` `.toc` `.m3u` `.zip` | Beetle PCE Fast |
+| Genesis | `Roms/Genesis` | `.hive` `.md` `.gen` `.bin` `.smd` `.zip` | Genesis Plus GX, Genesis Plus GX Beehive or PicoDrive |
+| TurboGrafx-16 and CD | `Roms/TurboGrafx-16` | `.hive` `.pce` `.sgx` `.cue` `.ccd` `.chd` `.toc` `.m3u` `.zip` | Beetle PCE Fast, or Beetle PCE Fast Beehive |
 | Atari Lynx | `Roms/Atari Lynx` | `.lnx` `.o` `.zip` | Handy |
 | Game Gear | `Roms/Game Gear` | `.gg` `.zip` | Genesis Plus GX |
 | Neo Geo | `Roms/Neo Geo` | `.zip` `.7z` | FinalBurn Neo |
-| SNES | `Roms/SNES` | `.sfc` `.smc` `.zip` | Snes9x 2010, or Snes9x |
-| Sega CD | `Roms/Sega CD` | `.chd` `.cue` `.iso` `.m3u` | PicoDrive |
+| SNES | `Roms/SNES` | `.hive` `.sfc` `.smc` `.zip` | Snes9x 2010, Snes9x Beehive or Snes9x |
+| Sega CD | `Roms/Sega CD` | `.chd` `.cue` `.hive` `.iso` `.m3u` | PicoDrive, Genesis Plus GX Beehive or Genesis Plus GX |
 | 3DO | `Roms/3DO` | `.iso` `.chd` `.cue` | Opera |
 | Doom | `Roms/Doom` | `.wad` `.iwad` `.pwad` `.m3u` | PrBoom |
 | 32X | `Roms/32X` | `.32x` `.zip` | PicoDrive |
@@ -368,6 +368,42 @@ TIC-80 carts are `.tic` files, or `.png` cart images, and run on TIC-80's own co
 
 Dreamcast games run on flycast2021, the 2021 libretro [Flycast](https://github.com/flyinghead/flycast), drawn on the GPU inside the emulator, with saves, states and resume like any other system. Standalone Flycast is the second choice if you add it.
 
+
+### Beehive packs
+
+A Beehive pack (`.hive`) is one game in one file with its music compressed:
+an SNES MSU-1 game (its ROM, `.msu` file and `.pcm` tracks), a Mega Drive
+MSU-MD game (its ROM and the CD image of its music), or a Sega CD or PC
+Engine CD disc. An MSU-1 game of 1 to 2 GB is usually about 100 MB as a pack.
+Put it in the shelf's folder like any other game: `Roms/SNES`,
+`Roms/Genesis`, `Roms/Sega CD` or `Roms/TurboGrafx-16`. The Beehive cores
+play them: Snes9x Beehive, Genesis Plus GX Beehive and Beetle PCE Fast
+Beehive, second on those shelves' Core row ([the system menu](#the-system-menu)).
+Choose it there before starting a pack: the shelf's own default core cannot
+open one. A Beehive core plays the shelf's other games the same as the stock
+core, so it can stay chosen. An MSU-MD pack and a Sega CD pack need the Sega CD BIOS in `Bios/`,
+and a PC Engine CD pack `syscard3.pce`, as their discs do.
+
+Packs are made with `beehive`
+([moroboshi69/beehive](https://github.com/moroboshi69/beehive)). On the
+handheld it is on the card, over SSH ([SSH over the cable](#ssh-over-the-cable)):
+
+```
+/mnt/SDCARD/ZyperOS/beehive pack "/roms/SNES/Super Metroid MSU-1/"
+/mnt/SDCARD/ZyperOS/beehive pack -p high "/roms/Sega CD/Sonic CD (USA).chd"
+```
+
+Each writes the `.hive` beside the game; the originals stay until you delete
+them. A big game takes minutes on a handheld; on a computer, where it is much
+faster, the same tool builds with Rust's `cargo`:
+
+```
+cargo install --locked --git https://github.com/moroboshi69/beehive beehive
+```
+
+`beehive verify` checks a pack, and `beehive chd` makes a `.chd` of a `.cue`,
+`.iso` or Dreamcast `.gdi`, as chdman does. Achievements do not work for a
+`.hive`: its hash is not the game's.
 
 ## Controls and menus
 
@@ -1046,7 +1082,7 @@ The system menu opens on a shelf of games and applies to that system alone:
 | | |
 |---|---|
 | **Games** | how many the shelf found |
-| **Core** | which core runs them; left/right/A choose on a shelf that has two (the Game Boy's and the Game Boy Color's, mGBA or Gambatte; the SNES's, snes9x2010 or snes9x; the Game Boy Advance's, mGBA or gpSP; the Nintendo 64's; the Dreamcast's). The next game started runs on it. A game left on the other core starts fresh and says so: a resume point is one core's own. Its battery save is the same file for both; a cartridge with a clock (Pokémon Gold, Silver and Crystal) keeps the clock apart on Gambatte, in a `.rtc` file beside the save, so after a change of core its clock may need setting again. A game's details (X) say which core it starts on while its shelf has two |
+| **Core** | which core runs them; left/right/A choose on a shelf that has two (the Game Boy's and the Game Boy Color's, mGBA or Gambatte; the SNES's, snes9x2010, snes9x_beehive or snes9x; the Genesis's, genesis_plus_gx, genesis_plus_gx_beehive or picodrive; the Sega CD's, picodrive, genesis_plus_gx_beehive or genesis_plus_gx; the TurboGrafx-16's, mednafen_pce_fast or mednafen_pce_fast_beehive; the Game Boy Advance's, mGBA or gpSP; the Nintendo 64's; the Dreamcast's). The next game started runs on it. A game left on the other core starts fresh and says so: a resume point is one core's own. Its battery save is the same file for both; a cartridge with a clock (Pokémon Gold, Silver and Crystal) keeps the clock apart on Gambatte, in a `.rtc` file beside the save, so after a change of core its clock may need setting again. A game's details (X) say which core it starts on while its shelf has two |
 | **Game Language** | the Nintendo DS shelf's: left/right/A go round `Auto`, English, Español, Français, Deutsch, Italiano, 日本語 and 简体中文, saved the moment it changes. `Auto` is the language of MENU > Language where the DS has it and English where it does not, and the row says which. The next game started speaks it, whatever the language of the `firmware.bin` in `Bios/`. A game whose resume point was left in another language starts fresh in this one, with a note that says so, its battery save kept; a save state you load keeps its own language until Reset |
 | **Super Game Boy** | the Game Boy and Game Boy Color shelves', under Core, on mGBA: `Off` to start with, as before, or `Its Games`, where a game made for the Super Game Boy starts as one, in its own colors and border (no BIOS needed; other games start as before). For this system alone, saved the moment it changes, for the next game started. With its border the picture is 256x224: 2x on the Pixel 2, 3x on the Brick at Sharp Pixels |
 | **Timing** | the Game Boy, Game Boy Color, Game Boy Advance, Nintendo DS and Genesis shelves', under Core (and under Game Language on the DS's): `Smooth` to start with, or `Exact`, for this system alone; left/right/A flip it, saved the moment it changes, for the next game started. The screen refreshes 60.08 times a second and these consoles make 59.7 to 59.9 frames. `Smooth` shows one game frame each refresh, so motion is even, and the game runs up to 0.6% faster than the console: a GBA game 3.5 seconds fast in 10 minutes. `Exact` keeps the console's own speed, for timers and rhythm games, and about every 3 seconds one frame stays on the screen for two refreshes |

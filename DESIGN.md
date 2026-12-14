@@ -9572,6 +9572,27 @@ here too: the header says "Snes9x 2010" or "Snes9x" (src/corestate.c). The
 current Snes9x has no frameskip option of its own, so fast forward draws
 every frame it runs on it (src/coreopts.c).
 
+Beehive packs (`.hive`, https://github.com/moroboshi69/beehive) add a core
+to four shelves the same way, each second after the stock default, which
+stays the default: **snes9x_beehive** on the SNES,
+**genesis_plus_gx_beehive** on the Genesis and the Sega CD, and
+**mednafen_pce_fast_beehive** on the TurboGrafx-16 (contributed by Sean B.
+Moore, the forks' author). Each is a fork of the stock core with one thing
+added, reading a pack: one file holding an MSU-1 game's ROM, data file and
+tracks, an MSU-MD game's ROM and CD audio, or a Sega CD or PC Engine CD
+disc, its data compressed with seekable zstd and its audio as Ogg Vorbis or
+FLAC. Every other game plays as on the stock core. Built in the same image
+by the same script from a pinned commit of each fork, two builds the same
+bytes. A pack starts once the shelf's Core row has chosen the fork: the
+launcher's core is the shelf's, not the file's. The Genesis gains PicoDrive
+on its Core row too. A resume point is one core's own: "Snes9x Beehive",
+"Genesis Plus GX Beehive" and "Beetle PCE Fast Beehive", apart from the
+stock cores' names (src/corestate.c). Their options are the stock cores'
+own, so Genesis Plus GX's automatic frameskip reaches its fork too
+(src/coreopts.c). `beehive`, the packer, is on the card as ZyperOS/beehive,
+static, from mk/build-beehive.sh, which mk/build-small-cores.sh --missing
+runs; it is used over SSH (docs/guide.md, "Beehive packs").
+
 The Game Boy Advance shelf has two cores the same way (my call, after
 1.1.1): **mgba**, the default it always was, or **gpsp**, libretro's gpSP
 (libretro/gpsp at 5819380, the commit ROCKNIX and Batocera pin), for its

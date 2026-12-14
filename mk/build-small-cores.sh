@@ -88,9 +88,16 @@ gambatte|libretro/gambatte-libretro|77f2567d718b8973d02caa2daa8dce4953faf811|45e
 prboom|libretro/libretro-prboom|4849268e7342494193f2bbf2d0128a751cf58da7|36a069cf09053388d719e2694a509cb8d2d152137b66adbef8fccba8373f8879|5acac01568c15e18ce4d590838c20bb86acf5f5bf03f28a394a324b87fe09e74|.|GIT_VERSION=4849268
 snes9x|libretro/snes9x|204ea1c0b851f960cbf223075eb1c25641cb483c|506b07a775401f9357258fdae0fb0638a6e0f82093657d294aa51c046dcee67c|a7a6434d1de91d01725b320f992dac49a1501169ff7dbe6cae56177bb9efeaa4|libretro|GIT_VERSION=204ea1c
 gpsp|libretro/gpsp|5819380c2ffb0900219d700a382ee68c464ebb99|1dfc919966cd58ce1d8f2580041d9bffe2e313d9442260c713ed0286a048a733|35a4971dd3c9685eae2018b688371dc343674b9a4597a87fc60bd92017d9fbea|.|platform=arm64 GIT_VERSION=5819380
+snes9x_beehive|moroboshi69/snes9x-beehive|7b319758be75fddef27b2c3c07baaa4d6957e01a|89d8041b150e4bb5717c66b96b81e6853e39bd7db1bfb8289baa64cf4127b40e|899c9e0146005e87ad99e395606c065fa939608e4b2d66cf3b3207380713f6a4|libretro|GIT_VERSION=7b31975
+genesis_plus_gx_beehive|moroboshi69/genesis-plus-gx-beehive|8ffea7cdfc3b5c4436860cdd39a4180793b32de8|97c160fce493325c19ff0cc495bd458006ce7f68cc9f77e2f99fe2eb7e8e2e0e|17101b3f35c4b5a28c0f88626e70727e781dd8accf2fea806bc6a863bf40f122|.|GIT_VERSION=8ffea7c -f Makefile.libretro
+mednafen_pce_fast_beehive|moroboshi69/beetle-pce-fast-beehive|6752929b41f2c143f2ab8980169ba91e0238fce3|9f28222f4498478e9d715a7e0d6c2da9d7e629465edd2627f911c4fd80a097d8|e8438b84f0f03eb8a9431fd2ee8a4f3119c1e265a4d25c0cf5e2f3f73ce3f781|.|GIT_VERSION=6752929
 '
 
 if [ -n "$MISSING" ]; then
+	# beehive, the packer for the Beehive cores' .hive packs, is not a core
+	# but goes on the card beside them (mk/build-beehive.sh): every card
+	# build's --missing here brings it too
+	ZYPEROS_VENDOR="$VENDOR" sh "$ROOT/mk/build-beehive.sh" --missing
 	# the libretro cores the shelves name, as mk/payload.sh reads them
 	want=" $(awk -F'|' '$1=="sys"{n=split($4, c, ","); for (i = 1; i <= n; i++) {
 	             gsub(/^[ \t]+|[ \t]+$/,"",c[i]); print c[i] } }' "$ROOT/config/systems.cfg" | sort -u | tr '\n' ' ')"
