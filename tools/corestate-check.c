@@ -112,7 +112,8 @@ int main(void)
 	 * GX" is not "Genesis Plus GX Beehive" nor the other way round */
 	CHECK(!strcmp(cst_library("snes9x_beehive"), "Snes9x Beehive") &&
 	      !strcmp(cst_library("genesis_plus_gx_beehive"), "Genesis Plus GX Beehive") &&
-	      !strcmp(cst_library("mednafen_pce_fast_beehive"), "Beetle PCE Fast Beehive"),
+	      !strcmp(cst_library("mednafen_pce_fast_beehive"), "Beetle PCE Fast Beehive") &&
+	      !strcmp(cst_library("yabasanshiro_beehive"), "YabaSanshiro Beehive"),
 	      "the Beehive cores by their own names");
 	CHECK(cst_other_core("Snes9x 2010", "snes9x_beehive", "snes9x_beehive,snes9x2010,snes9x") &&
 	      cst_other_core("Snes9x Beehive", "snes9x", "snes9x_beehive,snes9x2010,snes9x") &&
@@ -132,6 +133,11 @@ int main(void)
 	      !cst_other_core("Beetle PCE Fast Beehive", "mednafen_pce_fast_beehive",
 	                      "mednafen_pce_fast_beehive,mednafen_pce_fast"),
 	      "the TurboGrafx-16's two apart");
+	CHECK(cst_other_core("YabaSanshiro", "yabasanshiro_beehive", "yabasanshiro,yabasanshiro_beehive") &&
+	      cst_other_core("YabaSanshiro Beehive", "yabasanshiro", "yabasanshiro,yabasanshiro_beehive") &&
+	      !cst_other_core("YabaSanshiro Beehive", "yabasanshiro_beehive", "yabasanshiro,yabasanshiro_beehive") &&
+	      !cst_other_core("YabaSanshiro", "yabasanshiro", "yabasanshiro,yabasanshiro_beehive"),
+	      "the Saturn's two apart, both ways");
 	/* The Game Boy Advance's two: mGBA and gpSP */
 	CHECK(cst_library("gpsp") && !strcmp(cst_library("gpsp"), "gpSP"), "gpSP by its own name");
 	CHECK(cst_other_core("mGBA", "gpsp", "mgba,gpsp") && cst_other_core("gpSP", "mgba", "mgba,gpsp"),

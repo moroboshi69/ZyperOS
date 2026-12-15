@@ -267,7 +267,8 @@ if [ -n "$missing" ]; then
 	echo "payload: mk/build-flycast2021.sh, mk/build-scummvm.sh, mk/build-freej2me.sh," >&2
 	echo "payload: mk/build-small-cores.sh, mk/build-ppsspp.sh, mk/build-tic80.sh," >&2
 	echo "payload: mk/build-pcsx-rearmed.sh, mk/build-mupen64plus-next.sh, mk/build-parallel-n64.sh," >&2
-	echo "payload: mk/build-yabasanshiro.sh (and mk/build-openbor.sh for the Pixel 2)" >&2
+	echo "payload: mk/build-yabasanshiro.sh, mk/build-yabasanshiro-beehive.sh" >&2
+	echo "payload: (and mk/build-openbor.sh for the Pixel 2)" >&2
 	# The small cores have one command for all of them; tools/release.sh,
 	# tools/px2-payload.sh and plastron's card builds run it before this
 	small=

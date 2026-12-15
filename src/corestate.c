@@ -50,7 +50,7 @@ static const struct { const char *core, *library; } LIBRARY[] = {
 	 * gpsp_config.h GPSP_NAME, at the commit mk/build-small-cores.sh builds
 	 * (mk/gpsp-check.sh holds the built core to it) */
 	{ "gpsp",             "gpSP" },
-	/* Beehive's (.hive packs), each second on its shelves after the stock
+	/* Beehive's (.hive packs), each first on its shelves, before the stock
 	 * core it is a fork of: the library_name its libretro.c writes, at the
 	 * commit mk/build-small-cores.sh builds (moroboshi69/snes9x-beehive's
 	 * libretro/libretro.cpp, genesis-plus-gx-beehive's libretro/libretro.c,
@@ -64,6 +64,11 @@ static const struct { const char *core, *library; } LIBRARY[] = {
 	{ "picodrive",                 "PicoDrive" },
 	{ "mednafen_pce_fast_beehive", "Beetle PCE Fast Beehive" },
 	{ "mednafen_pce_fast",         "Beetle PCE Fast" },
+	/* The Saturn's two: moroboshi69/yabasanshiro-beehive's and
+	 * libretro/yabause's yabause/src/libretro/libretro.c, at the commits
+	 * mk/build-yabasanshiro-beehive.sh and mk/build-yabasanshiro.sh build */
+	{ "yabasanshiro_beehive",      "YabaSanshiro Beehive" },
+	{ "yabasanshiro",              "YabaSanshiro" },
 };
 
 const char *cst_library(const char *core)

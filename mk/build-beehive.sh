@@ -1,11 +1,12 @@
 #!/bin/sh
 # Build beehive, the command-line packer for Beehive packs (.hive), for the
 # card: https://github.com/moroboshi69/beehive, its packager/ crate (MIT). It
-# makes the .hive files the three Beehive cores play (snes9x_beehive,
-# genesis_plus_gx_beehive, mednafen_pce_fast_beehive; config/systems.cfg)
-# from an MSU-1 folder, an MSU-MD ROM and its CD image, or a Sega CD or PC
-# Engine CD disc (.chd, .cue/.bin, .iso), and makes .chd files of disc games
-# (PlayStation, Saturn and Dreamcast too) with no chdman. It goes on the card
+# makes the .hive files the four Beehive cores play (snes9x_beehive,
+# genesis_plus_gx_beehive, mednafen_pce_fast_beehive, yabasanshiro_beehive;
+# config/systems.cfg) from an MSU-1 folder, an MSU-MD ROM and its CD image,
+# or a Sega CD, PC Engine CD or Saturn disc (.chd, .cue/.bin, .iso), and makes
+# .chd files of disc games (PlayStation and Dreamcast too, and PSP discs as
+# DVD .chd files) with no chdman. It goes on the card
 # as ZyperOS/beehive, run over SSH (docs/guide.md, "Beehive packs"); on a
 # computer the same crate builds with cargo.
 #
@@ -30,9 +31,9 @@ if [ "${1:-}" = --missing ]; then MISSING=1; shift; fi
 WORK=${1:-/tmp/zyperos-beehive}
 
 REPO=moroboshi69/beehive
-PIN=ac83b8fbdb45f42184dcee9fa358450f5e22ef15
-TAR_SHA=41b723495708b653e22302ccbb8d3674d64bac078c932ca2afd9408cd5b768dc
-SHA=58f4001b15ceb73f7120311cddcd6da3a8608fe8ad850fb901fa0e21f2a8db13
+PIN=dc27f8d50ce12bbd718e384d4f6e8539085c3a76
+TAR_SHA=3a78ff7290c76b9b054ffc8e92f79eb2a83360a6636b596160fe3797273be264
+SHA=57683249a62014d751b6b45926e0629f78dcf7f2b7475c1e5a54ce2b13b8978f
 IMAGE=rust:1.100-alpine@sha256:2f8c15e04967a212aa08ed42123f793030e0db65b3d5da840b54cc48ef4bd51b
 
 if [ -n "$MISSING" ] && [ -f "$VENDOR/beehive" ]; then exit 0; fi
