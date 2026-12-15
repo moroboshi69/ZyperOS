@@ -2,12 +2,12 @@
 # Build the Saturn shelf's second core, yabasanshiro_beehive_libretro.so:
 # YabaSanshiro Beehive (moroboshi69/yabasanshiro-beehive, GPL-2.0-or-later),
 # the stock core of mk/build-yabasanshiro.sh, libretro/yabause at 39535a6,
-# and two commits on it that read Beehive packs (.hive) of Saturn discs
-# (yabause/src/beehive, opened by cd-libretro.c beside CUE and CHD) and change
+# with commits on it that read Beehive packs (.hive) of Saturn discs
+# (yabause/src/beehive, opened by cd-libretro.c beside CUE and CHD), change
 # a game's discs from an .m3u (libretro/yabause master's disk control code,
-# and its libretro.h), and its name, so it sits beside the stock core as the
-# other Beehive cores do (mk/build-small-cores.sh). Nothing else in the core
-# changes: it is built as mk/build-yabasanshiro.sh builds the stock one, in
+# and its libretro.h), and name it, so it sits beside the stock core as the
+# other Beehive cores do (mk/build-small-cores.sh); the rest are its README,
+# its tests (tests/beehive) and its CI. Nothing else in the core changes: it is built as mk/build-yabasanshiro.sh builds the stock one, in
 # the same image with the same flags and ZyperOS's same four patches, which
 # apply to it as they do to 39535a6 (mk/build-yabasanshiro.sh says what each
 # is for), and checked the same way, with mk/yabasanshiro-hive-check.c too.
