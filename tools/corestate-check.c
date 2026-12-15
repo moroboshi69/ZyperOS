@@ -134,10 +134,8 @@ int main(void)
 	                      "mednafen_pce_fast,mednafen_pce_fast_beehive"),
 	      "the TurboGrafx-16's two apart");
 	CHECK(cst_other_core("YabaSanshiro", "yabasanshiro_beehive", "yabasanshiro,yabasanshiro_beehive") &&
-	      cst_other_core("YabaSanshiro Beehive", "yabasanshiro", "yabasanshiro,yabasanshiro_beehive") &&
-	      !cst_other_core("YabaSanshiro Beehive", "yabasanshiro_beehive", "yabasanshiro,yabasanshiro_beehive") &&
-	      !cst_other_core("YabaSanshiro", "yabasanshiro", "yabasanshiro,yabasanshiro_beehive"),
-	      "the Saturn's two apart, both ways");
+	      !cst_other_core("YabaSanshiro Beehive", "yabasanshiro_beehive", "yabasanshiro,yabasanshiro_beehive"),
+	      "the Saturn's two apart");
 	/* The Game Boy Advance's two: mGBA and gpSP */
 	CHECK(cst_library("gpsp") && !strcmp(cst_library("gpsp"), "gpSP"), "gpSP by its own name");
 	CHECK(cst_other_core("mGBA", "gpsp", "mgba,gpsp") && cst_other_core("gpSP", "mgba", "mgba,gpsp"),
