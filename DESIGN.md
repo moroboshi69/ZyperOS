@@ -9627,7 +9627,7 @@ static, from mk/build-beehive.sh, which mk/build-small-cores.sh --missing
 runs; it is used over SSH (docs/guide.md, "Beehive packs").
 
 The Saturn shelf gains a fourth fork the same way: **yabasanshiro_beehive**,
-second after the stock yabasanshiro, YabaSanshiro Beehive
+its default, first, with the stock yabasanshiro after it, YabaSanshiro Beehive
 (moroboshi69/yabasanshiro-beehive), the stock core's own commit with a pack
 reader for Saturn discs and the disc changing of libretro/yabause master
 (an .m3u, MENU > Disc), which the stock core at this pin has not. It is
@@ -9639,7 +9639,8 @@ builds the same bytes. Its pack reader is checked in the build container
 read through the core's CD reader from its pack, every data sector the
 disc's and each audio track's loudness lined up with the disc's in place,
 and no file left open. A resume point says "YabaSanshiro Beehive" or
-"YabaSanshiro" (src/corestate.c); its options are the stock core's, so the
+"YabaSanshiro" (src/corestate.c), so one left by the stock core before the
+fork became the default starts fresh and says so; its options are the stock core's, so the
 rotating backgrounds stay on the CPU on both (src/coreopts.c).
 
 The Game Boy Advance shelf has two cores the same way (my call, after
