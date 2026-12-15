@@ -25,8 +25,8 @@
 // -N.pcm tracks, an MSU-MD ROM's disc. A multi-disc game (an .m3u, or discs
 // named "(Disc N)") goes as Beehive lays one out, on a shelf that takes .m3u:
 // its discs in a hidden folder named after it, and an .m3u beside that
-// folder listing them, so it shows once. A shelf that takes no .m3u (the
-// Saturn's) gets the discs as they are.
+// folder listing them, so it shows once. A shelf that takes no .m3u gets the
+// discs as they are.
 //
 // Each file goes to a hidden temporary name in its folder, is synced, read
 // back past this computer's cache and compared, and only then renamed into
@@ -86,7 +86,7 @@ pub const SHELVES: [Shelf; 45] = [
     shelf("3DO", "3DO", &["iso", "chd", "cue"]),
     shelf("DOOM", "Doom", &["wad", "iwad", "pwad", "m3u"]),
     shelf("32X", "32X", &["32x", "zip"]),
-    shelf("SATURN", "Saturn", &["cue", "chd", "iso", "ccd", "mds"]),
+    shelf("SATURN", "Saturn", &["cue", "chd", "iso", "ccd", "mds", "hive", "m3u"]),
     shelf("VB", "Virtual Boy", &["vb", "vboy", "zip"]),
     shelf("PS1", "PlayStation", &["cue", "chd", "pbp", "m3u", "ccd", "toc", "iso", "mdf", "cbn", "exe"]),
     shelf("NEOCD", "Neo Geo CD", &["chd", "cue"]),
@@ -810,8 +810,7 @@ pub fn scan(picked: &[PathBuf], volume: Option<&Path>, progress: &mut dyn FnMut(
     out.conv = kept.iter().map(|g| {
         g.units.iter().map(|u| {
             let files: Vec<PathBuf> = u.files.iter().map(|f| f.0.clone()).collect();
-            let psp = g.tag == Some("PSP") || (ext(&u.main) == "iso" && by_disc(&u.main) == Some("PSP"));
-            convert::unit(&u.main, &files, u.files.iter().map(|f| f.2).sum(), psp.then_some("PSP"))
+            convert::unit(&u.main, &files)
         }).collect()
     }).collect();
     out.found = kept;
@@ -1416,12 +1415,13 @@ mod tests {
         let p = s.placed(ff.id, "PS1").unwrap();
         assert_eq!(p.playlist, Some(("FF.m3u".into(), ".FF/FF (Disc 1).cue\n.FF/FF (Disc 2).cue\n".into())));
         assert!(p.files.iter().all(|(_, rel, _)| rel[0] == ".FF"));
-        // The Saturn's shelf takes no .m3u: its discs go as they are
+        // The Saturn's shelf takes .m3u too (YabaSanshiro Beehive's): laid
+        // out as the PlayStation's
         let pz = found(&s, "Panzer");
         let p = s.placed(pz.id, "SATURN").unwrap();
-        assert_eq!(p.playlist, None);
+        assert_eq!(p.playlist, Some(("Panzer.m3u".into(), ".Panzer/Panzer (Disc 1).cue\n.Panzer/Panzer (Disc 2).cue\n".into())));
         assert_eq!(p.files.iter().map(|(_, r, _)| r.join("/")).collect::<Vec<_>>(),
-                   ["Panzer (Disc 1).cue", "Panzer (Disc 1).bin", "Panzer (Disc 2).cue", "Panzer (Disc 2).bin"]);
+                   [".Panzer/Panzer (Disc 1).cue", ".Panzer/Panzer (Disc 1).bin", ".Panzer/Panzer (Disc 2).cue", ".Panzer/Panzer (Disc 2).bin"]);
         let z = found(&s, "Zelda");
         assert_eq!((z.tag.as_deref(), z.files), (Some("SFC"), 4));
         assert_eq!(s.left_out.len(), 1);

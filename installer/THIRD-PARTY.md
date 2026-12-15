@@ -57,7 +57,7 @@ Add games shows Beehive's bee animations while it compresses and copies games: i
 
 Every Rust crate compiled into the apps, one row for each name and version: what cargo resolves as normal dependencies for each app's targets, procedural macros and what they use among them (they write code into the apps as they build). Crates only build scripts or tests use are not in it, nor is the installer's own crate. The targets: the macOS app is one universal build of `aarch64-apple-darwin` (Apple Silicon) and `x86_64-apple-darwin` (Intel); the Windows app is `x86_64-pc-windows-msvc`; the Linux app is `x86_64-unknown-linux-gnu`.
 
-**418 crates in all**: 337 in the macOS app (337 for Apple Silicon and 337 for Intel, the same set), 337 in the Windows app and 331 in the Linux app.
+**419 crates in all**: 337 in the macOS app (337 for Apple Silicon and 337 for Intel, the same set), 338 in the Windows app and 331 in the Linux app.
 
 | Crate | Version | License | Repository | macOS | Windows | Linux |
 |---|---|---|---|:-:|:-:|:-:|
@@ -79,7 +79,7 @@ Every Rust crate compiled into the apps, one row for each name and version: what
 | `base64` | 0.21.7 | MIT OR Apache-2.0 | <https://github.com/marshallpierce/rust-base64> | ✓ | ✓ | ✓ |
 | `base64` | 0.22.1 | MIT OR Apache-2.0 | <https://github.com/marshallpierce/rust-base64> | ✓ | ✓ | ✓ |
 | `base64` | 0.23.1 | MIT OR Apache-2.0 | <https://github.com/marshallpierce/rust-base64> | ✓ | ✓ | ✓ |
-| `beehive` | 0.2.21 | MIT | none in its metadata; <https://github.com/moroboshi69/beehive> | ✓ | ✓ | ✓ |
+| `beehive` | 0.2.22 | MIT | none in its metadata; <https://github.com/moroboshi69/beehive> | ✓ | ✓ | ✓ |
 | `bit-set` | 0.8.0 | Apache-2.0 OR MIT | <https://github.com/contain-rs/bit-set> | ✓ | ✓ | ✓ |
 | `bit-vec` | 0.8.0 | Apache-2.0 OR MIT | <https://github.com/contain-rs/bit-vec> | ✓ | ✓ | ✓ |
 | `bitflags` | 1.3.2 | MIT/Apache-2.0 | <https://github.com/bitflags/bitflags> | ✓ | ✓ | ✓ |
@@ -446,6 +446,7 @@ Every Rust crate compiled into the apps, one row for each name and version: what
 | `windows-result` | 0.4.1 | MIT OR Apache-2.0 | <https://github.com/microsoft/windows-rs> |  | ✓ |  |
 | `windows-strings` | 0.1.0 | MIT OR Apache-2.0 | <https://github.com/microsoft/windows-rs> |  | ✓ |  |
 | `windows-strings` | 0.5.1 | MIT OR Apache-2.0 | <https://github.com/microsoft/windows-rs> |  | ✓ |  |
+| `windows-sys` | 0.52.0 | MIT OR Apache-2.0 | <https://github.com/microsoft/windows-rs> |  | ✓ |  |
 | `windows-sys` | 0.61.2 | MIT OR Apache-2.0 | <https://github.com/microsoft/windows-rs> |  | ✓ |  |
 | `windows-targets` | 0.52.6 | MIT OR Apache-2.0 | <https://github.com/microsoft/windows-rs> |  | ✓ |  |
 | `windows-threading` | 0.2.1 | MIT OR Apache-2.0 | <https://github.com/microsoft/windows-rs> |  | ✓ |  |

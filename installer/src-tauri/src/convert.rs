@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Games made into what the card plays best before they are copied, as
 //! Beehive's Compress page makes them: a `.hive` (Beehive's packs, for the
-//! Beehive cores) or a `.chd` of a disc, through Beehive's own packager
-//! crate; a PSP disc into a DVD `.chd` (PPSSPP reads the kind
-//! `chdman createdvd` writes); and a `.7z` repacked as a `.zip`, since
+//! Beehive cores) or a `.chd` of a disc, a PSP disc's a DVD `.chd` (PPSSPP
+//! reads the kind `chdman createdvd` writes), all through Beehive's own
+//! packager crate; and a `.7z` repacked as a `.zip`, since
 //! Diatom unpacks `.zip` only, or unpacked for a shelf that takes no `.zip`.
 //! Every file made is read back and checked before it takes its name.
 
 use std::collections::BTreeMap;
-use std::io::{Read, Seek, SeekFrom, Write};
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 
@@ -63,12 +63,11 @@ const CHD_RATIO: f64 = 0.65;
 /// What one disc or cartridge can be made into, and about how big each is
 #[derive(Clone, Debug)]
 pub struct Unit {
+    /// Beehive's game: a disc (a PSP disc's too), an MSU-1 set or an MSU-MD
+    /// game
     pub game: Option<BeeGame>,
-    /// A PSP disc (.iso), for a DVD .chd
-    pub psp: bool,
     /// A .7z: its entries' names and sizes
     pub sevenz: Option<Vec<(String, u64)>>,
-    pub bytes: u64,
 }
 
 /// What a game (all its discs) can be made into, for the page
@@ -88,12 +87,11 @@ pub struct Info {
 }
 
 /// Looks at one disc or cartridge's main file
-pub fn unit(main: &Path, files: &[PathBuf], bytes: u64, tag: Option<&str>) -> Unit {
+pub fn unit(main: &Path, files: &[PathBuf]) -> Unit {
     let ext = main.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
-    let mut u = Unit { game: None, psp: false, sevenz: None, bytes };
+    let mut u = Unit { game: None, sevenz: None };
     match ext.as_str() {
         "7z" => u.sevenz = list_7z(main).ok(),
-        "iso" if tag == Some("PSP") => u.psp = true,
         "cue" | "iso" | "gdi" | "chd" => u.game = BeeGame::open(main).ok(),
         "sfc" | "smc" => {
             if let Some(msu) = files.iter().find(|f| f.extension().is_some_and(|e| e.eq_ignore_ascii_case("msu"))) {
@@ -131,7 +129,7 @@ pub fn info(units: &[Unit]) -> Info {
                     fixed = size(&m.rom) as f64 + m.data.as_deref().map(size).unwrap_or(0) as f64 * DATA_RATIO;
                     no_flac = false;
                 }
-                BeeGame::MsuMd(d) | BeeGame::SegaCd(d) | BeeGame::PceCd(d) | BeeGame::ChdOnly(d) => {
+                BeeGame::MsuMd(d) | BeeGame::SegaCd(d) | BeeGame::PceCd(d) | BeeGame::Saturn(d) | BeeGame::ChdOnly(d) => {
                     audio = d.audio_seconds();
                     let rom = d.rom.as_deref().map(size).unwrap_or(0);
                     fixed = match &d.rom {
@@ -140,11 +138,8 @@ pub fn info(units: &[Unit]) -> Info {
                     };
                     chd = rom + ((d.source_bytes() - rom) as f64 * CHD_RATIO) as u64;
                 }
+                BeeGame::Psp(p) => chd = (p.bytes as f64 * CHD_RATIO) as u64,
             }
-        }
-        if u.psp {
-            mine.push(Make::Chd);
-            chd = (u.bytes as f64 * CHD_RATIO) as u64;
         }
         if let Some(entries) = &u.sevenz {
             mine.push(Make::Zip);
@@ -197,13 +192,6 @@ pub fn make(u: &Unit, main: &Path, make: Make, preset: Preset, dir: &Path, name:
     let out = dir.join(name);
     match make {
         Make::Same => Err("nothing to make".into()),
-        Make::Hive | Make::Chd if u.psp => {
-            if make == Make::Hive {
-                return Err(format!("{} can only be made into a .chd", file_name(main)));
-            }
-            dvd_chd(main, &out, progress, cancel)?;
-            Ok(vec![out])
-        }
         Make::Hive | Make::Chd => {
             let g = u.game.as_ref().ok_or_else(|| format!("{} can't be made into that", file_name(main)))?;
             let format = if make == Make::Hive { OutputFormat::Hive } else { OutputFormat::Chd };
@@ -400,83 +388,6 @@ pub fn unpack_7z(src: &Path, name: &str, out: &Path, progress: &(dyn Fn(f64) + S
     r.map_err(|e| if e == "cancelled" { e } else { format!("Unpacking {}: {e}", file_name(src)) })
 }
 
-/// A DVD image's sector
-const SECTOR: usize = 2048;
-
-/// A PSP disc (.iso) as a DVD .chd at `out`, as `chdman createdvd` writes
-/// one: 2048-byte units, hunks of two, chdman's hard disk codecs (LZMA,
-/// Deflate, Huffman, FLAC), and an empty `DVD ` metadata entry. Read back
-/// whole and compared hunk by hunk before it takes its name.
-pub fn dvd_chd(iso: &Path, out: &Path, progress: &(dyn Fn(f64) + Sync), cancel: &AtomicBool) -> Result<(), String> {
-    use chd::write::{ChdWriteOptions, ChdWriter};
-    let part = part_of(out);
-    let r = (|| {
-        let mut src = std::fs::File::open(iso).map_err(|e| format!("{e}"))?;
-        let len = src.metadata().map_err(|e| format!("{e}"))?.len();
-        if len == 0 || len % SECTOR as u64 != 0 {
-            return Err(format!("it is {len} bytes, not whole 2048-byte sectors"));
-        }
-        let options = ChdWriteOptions::dvd().logical_bytes(len);
-        let (hunk, _) = options.sizes();
-        let hunk = hunk as usize;
-        let file = std::io::BufWriter::new(std::fs::File::create(&part).map_err(|e| format!("{e}"))?);
-        let mut chd = ChdWriter::new(file, options).map_err(|e| format!("{e}"))?;
-        let empty = std::ffi::CString::new("").expect("no NUL");
-        chd.add_metadata(u32::from_be_bytes(DVD_TAG), empty.as_c_str(), true).map_err(|e| format!("{e}"))?;
-        let hunks = len.div_ceil(hunk as u64);
-        let mut buf = vec![0u8; hunk];
-        for n in 0..hunks {
-            if cancelled(cancel) {
-                return Err("cancelled".into());
-            }
-            buf.fill(0);
-            let want = ((len - n * hunk as u64) as usize).min(hunk);
-            src.read_exact(&mut buf[..want]).map_err(|e| format!("{e}"))?;
-            chd.write_hunk(&buf).map_err(|e| format!("{e}"))?;
-            if n % 64 == 0 {
-                progress(0.85 * n as f64 / hunks as f64);
-            }
-        }
-        let w = chd.finish().map_err(|e| format!("{e}"))?;
-        let f = w.into_inner().map_err(|e| format!("{}", e.error()))?;
-        f.sync_all().map_err(|e| format!("{e}"))?;
-        drop(f);
-        // Read back: every hunk as the image has it
-        progress(0.86);
-        let mut c = chd::Chd::open(std::fs::File::open(&part).map_err(|e| format!("{e}"))?, None).map_err(|e| format!("{e}"))?;
-        let h = c.header();
-        if h.hunk_size() as usize != hunk || h.unit_bytes() as usize != SECTOR || h.logical_bytes() != len {
-            return Err("the new .chd's header isn't the image's".into());
-        }
-        src.seek(SeekFrom::Start(0)).map_err(|e| format!("{e}"))?;
-        let mut got = c.get_hunksized_buffer();
-        let mut comp = Vec::new();
-        for n in 0..hunks {
-            if cancelled(cancel) {
-                return Err("cancelled".into());
-            }
-            buf.fill(0);
-            let want = ((len - n * hunk as u64) as usize).min(hunk);
-            src.read_exact(&mut buf[..want]).map_err(|e| format!("{e}"))?;
-            c.hunk(n as u32).map_err(|e| format!("{e}"))?.read_hunk_in(&mut comp, &mut got).map_err(|e| format!("{e}"))?;
-            if got != buf {
-                return Err(format!("hunk {n} read back different from the image"));
-            }
-            if n % 64 == 0 {
-                progress(0.86 + 0.14 * n as f64 / hunks as f64);
-            }
-        }
-        progress(1.0);
-        std::fs::rename(&part, out).map_err(|e| format!("{e}"))
-    })();
-    if r.is_err() {
-        let _ = std::fs::remove_file(&part);
-    }
-    r.map_err(|e| if e == "cancelled" { e } else { format!("Making {} into a .chd: {e}", file_name(iso)) })
-}
-
-/// chdman's DVD metadata tag (DVD_METADATA_TAG, 'DVD ')
-const DVD_TAG: [u8; 4] = *b"DVD ";
 
 #[cfg(test)]
 mod tests {
@@ -489,39 +400,60 @@ mod tests {
         d
     }
 
+    /// A made-up PSP disc (no real game): 21 sectors (an odd count, the last
+    /// hunk half empty), not all alike, with a PSP's primary volume descriptor
+    /// at sector 16, as Beehive's own test makes one (packager/tests/psp.rs)
+    fn fake_psp_iso(path: &Path) -> Vec<u8> {
+        let mut data: Vec<u8> = (0..21 * 2048).map(|i| ((i * 7) ^ (i >> 11)) as u8).collect();
+        let pvd = &mut data[16 * 2048..17 * 2048];
+        pvd[0] = 1;
+        pvd[1..6].copy_from_slice(b"CD001");
+        pvd[6] = 1;
+        pvd[8..40].copy_from_slice(b"PSP GAME                        ");
+        std::fs::write(path, &data).unwrap();
+        data
+    }
+
+    /// A PSP disc made into a DVD .chd by Beehive's packager, as the
+    /// Compress step makes it: .chd only, read back whole by chd
     #[test]
     fn psp_iso_to_dvd_chd() {
         let d = tmp("dvd");
         let iso = d.join("Game.iso");
-        // Five sectors (an odd count: the last hunk half empty), not all alike
-        let data: Vec<u8> = (0..5 * SECTOR).map(|i| ((i * 7) ^ (i >> 11)) as u8).collect();
-        std::fs::write(&iso, &data).unwrap();
-        let out = d.join("Game.chd");
-        dvd_chd(&iso, &out, &|_| {}, &AtomicBool::new(false)).unwrap();
-        assert!(!part_of(&out).exists());
-        let mut c = chd::Chd::open(std::fs::File::open(&out).unwrap(), None).unwrap();
+        let data = fake_psp_iso(&iso);
+        let u = unit(&iso, std::slice::from_ref(&iso));
+        assert!(matches!(u.game, Some(BeeGame::Psp(_))));
+        let i = info(std::slice::from_ref(&u));
+        assert_eq!(i.makes, vec![Make::Chd]);
+        assert!(i.chd > 0);
+        let no = AtomicBool::new(false);
+        let out = make(&u, &iso, Make::Chd, Preset::Handheld, &d, "Game.chd", &[], &|_| {}, &no).unwrap();
+        assert_eq!(out, vec![d.join("Game.chd")]);
+        let mut c = chd::Chd::open(std::fs::File::open(&out[0]).unwrap(), None).unwrap();
         assert_eq!(c.header().unit_bytes(), 2048);
         assert_eq!(c.header().logical_bytes(), data.len() as u64);
         let tags: Vec<u32> = c.metadata_refs().map(|m| { use chd::metadata::MetadataTag; m.unwrap().metatag() }).collect();
-        assert_eq!(tags, vec![u32::from_be_bytes(DVD_TAG)]);
-        // chdman, where it is installed, finds it sound and the same as its own
-        if let Ok(o) = std::process::Command::new("chdman").args(["verify", "-i"]).arg(&out).output() {
+        assert_eq!(tags, vec![beehive::psp::DVD_TAG]);
+        // chdman, where it is installed, finds it sound
+        if let Ok(o) = std::process::Command::new("chdman").args(["verify", "-i"]).arg(&out[0]).output() {
             assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
         }
-        // An image of part sectors is refused, and leaves nothing
-        std::fs::write(&iso, &data[..3000]).unwrap();
-        let bad = d.join("Bad.chd");
-        assert!(dvd_chd(&iso, &bad, &|_| {}, &AtomicBool::new(false)).is_err());
-        assert!(!bad.exists() && !part_of(&bad).exists());
+        // An .iso that is no PSP disc is offered nothing to make
+        std::fs::write(d.join("Other.iso"), vec![0u8; 21 * 2048]).unwrap();
+        let other = d.join("Other.iso");
+        let o = unit(&other, std::slice::from_ref(&other));
+        assert!(info(&[o]).makes.is_empty());
+        std::fs::remove_dir_all(&d).unwrap();
     }
 
-    /// A real PSP disc: PSP_ISO=<.iso> PSP_CHD=<.chd to write>
+    /// A real PSP disc: PSP_ISO=<.iso> PSP_CHD_DIR=<folder for its .chd>
     #[test]
     #[ignore]
     fn a_real_psp_iso() {
         let iso = PathBuf::from(std::env::var("PSP_ISO").expect("PSP_ISO"));
-        let out = PathBuf::from(std::env::var("PSP_CHD").expect("PSP_CHD"));
-        dvd_chd(&iso, &out, &|_| {}, &AtomicBool::new(false)).unwrap();
+        let dir = PathBuf::from(std::env::var("PSP_CHD_DIR").expect("PSP_CHD_DIR"));
+        let u = unit(&iso, std::slice::from_ref(&iso));
+        make(&u, &iso, Make::Chd, Preset::Handheld, &dir, "Game.chd", &[], &|_| {}, &AtomicBool::new(false)).unwrap();
     }
 
     /// testdata/sevenz/game.7z (its make.sh): a made-up 300 KB Game.z64 and
@@ -543,7 +475,7 @@ mod tests {
         assert_eq!(got, want);
         assert_eq!(z.len(), 2);
         // Unpacked: the one game file a shelf of .z64 takes
-        let u = unit(&src, std::slice::from_ref(&src), 705, Some("N64"));
+        let u = unit(&src, std::slice::from_ref(&src));
         let out = make(&u, &src, Make::Unpack, Preset::Handheld, &d, "Game", &["n64", "z64", "v64", "zip"], &|_| {}, &no).unwrap();
         assert_eq!(out, vec![d.join("Game.z64")]);
         assert_eq!(std::fs::read(&out[0]).unwrap(), want);
