@@ -1,23 +1,21 @@
 #!/bin/sh
-# Build the Saturn shelf's second core, yabasanshiro_beehive_libretro.so:
-# YabaSanshiro Beehive (moroboshi69/yabasanshiro-beehive, GPL-2.0-or-later),
-# the stock core of mk/build-yabasanshiro.sh, libretro/yabause at 39535a6,
-# with commits on it that read Beehive packs (.hive) of Saturn discs
-# (yabause/src/beehive, opened by cd-libretro.c beside CUE and CHD), change
-# a game's discs from an .m3u (libretro/yabause master's disk control code,
-# and its libretro.h), and name it, so it sits beside the stock core as the
-# other Beehive cores do (mk/build-small-cores.sh); the rest are its README,
-# its tests (tests/beehive) and its CI. Nothing else in the core changes: it is built as mk/build-yabasanshiro.sh builds the stock one, in
-# the same image with the same flags and ZyperOS's same four patches, which
-# apply to it as they do to 39535a6 (mk/build-yabasanshiro.sh says what each
-# is for), and checked the same way, with mk/yabasanshiro-hive-check.c too.
+# Build yabasanshiro_beehive_libretro.so, YabaSanshiro Beehive
+# (moroboshi69/yabasanshiro-beehive, GPL-2.0-or-later): the Beehive fork of
+# the stock core mk/build-yabasanshiro.sh builds (libretro/yabause 39535a6),
+# which also plays Beehive packs (.hive) and changes discs from an .m3u. The
+# other Beehive cores are built by mk/build-small-cores.sh; this one has its
+# own script for the reason the stock YabaSanshiro has: it is built for
+# OpenGL ES 3 in mk/flycast2021.Dockerfile, with ZyperOS's four YabaSanshiro
+# patches, which apply to it as to 39535a6. Built and checked as
+# mk/build-yabasanshiro.sh builds and checks the stock core (that script says
+# what each patch is for). The fork's own tests check its pack reader.
 #
 # Usage: mk/build-yabasanshiro-beehive.sh [work dir]
 set -e
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 SRC=${1:-/tmp/zyperos-yabasanshiro-beehive}
-PIN=233a803b2510552ccc6892843fab5bf7f80b503b   # moroboshi69/yabasanshiro-beehive: libretro/yabause 39535a6, .hive, .m3u, its name
-TAR_SHA=aad2c2dc7badb1f55e1fc7960c283f79c6f6bbc05e0f2d99fcae086d15534216
+PIN=1431a8035386dc34a2fa9b8e9002d25c60b18f9b   # moroboshi69/yabasanshiro-beehive: libretro/yabause 39535a6, .hive, .m3u, its name
+TAR_SHA=f44477a929c5393e8385c1d2c94f8e59587c287d3a25e8ff847c06176f0c1b52
 SHA=9cfbb2aa68f173b628fc320eab342288b10654ec75a50e7476791847a8eff6c2
 
 command -v docker >/dev/null || { echo "need docker" >&2; exit 1; }
@@ -57,14 +55,6 @@ grep -q "CloseCHD();" "$SRC/yabasanshiro-beehive-$PIN/yabause/src/cd-libretro.c"
 # although plain writes work. The copy builds the same core, byte for byte.
 rm -rf "$SRC/out"
 mkdir -p "$SRC/out"
-# And the Beehive packs, checked after the build too: mk/yabasanshiro-hive-check.c
-# built with the CD reader and the pack reader, reading a pack through the
-# core and holding it to the disc it was made from, data byte for byte and
-# the music lined up. The disc is made up, written here by
-# tools/saturn-hive-fixtures.py (and checked against its manifest), and its
-# pack is tools/fixtures/saturn-hive/saturn-test.hive, made from it by Beehive.
-rm -rf "$SRC/saturn-disc"
-python3 "$ROOT/tools/saturn-hive-fixtures.py" disc "$SRC/saturn-disc"
 # The CD reader is checked after the build, against the same patched tree:
 # mk/yabasanshiro-chd-check.c built with it alone (cd-libretro.c, libchdr and
 # the libretro-common files they read with), loading a CHD and putting it
@@ -73,9 +63,6 @@ python3 "$ROOT/tools/saturn-hive-fixtures.py" disc "$SRC/saturn-disc"
 docker run --rm --platform linux/arm64 -v "$SRC/yabasanshiro-beehive-$PIN:/src:ro" -v "$SRC/out:/out" \
 	-v "$ROOT/mk/yabasanshiro-chd-check.c:/chd-check.c:ro" \
 	-v "$ROOT/tools/fixtures/rahash/ps1-cd.chd:/disc.chd:ro" \
-	-v "$ROOT/mk/yabasanshiro-hive-check.c:/hive-check.c:ro" \
-	-v "$ROOT/tools/fixtures/saturn-hive/saturn-test.hive:/disc.hive:ro" \
-	-v "$SRC/saturn-disc:/saturn-disc:ro" \
 	zyperos-flycast2021 bash -c '
 set -e
 cp -a /src /build
@@ -95,7 +82,7 @@ cp $so /out/
 cd /build/yabause/src
 L=libretro/libretro-common C=libchdr
 F=$C/deps/flac-1.3.3 Z=$C/deps/zlib-1.2.11 M=$C/deps/lzma-19.00
-# the pack reader, which cd-libretro.c calls for a .hive
+# the pack reader, which cd-libretro.c calls for a .hive, linked in for it
 B=beehive ZS=beehive/zstd
 HIVE="$B/beehive.c $B/json_min.c $B/hive_disc.c $B/lec.c $B/stb_vorbis_impl.c
   $ZS/common/entropy_common.c $ZS/common/error_private.c $ZS/common/fse_decompress.c
@@ -115,21 +102,6 @@ gcc -O1 -std=gnu99 -w -D__LIBRETRO__ -D_7ZIP_ST -DFLAC__HAS_OGG=0 -DFLAC__NO_DLL
   $M/src/LzmaEnc.c $M/src/LzFind.c $M/src/LzmaDec.c \
   $Z/adler32.c $Z/crc32.c $Z/inffast.c $Z/inflate.c $Z/inftrees.c $Z/zutil.c -lm
 /tmp/chd-check /disc.chd || { echo "!! a CHD game leaves its files open" >&2; exit 1; }
-gcc -O1 -std=gnu99 -w -D__LIBRETRO__ -D_7ZIP_ST -DFLAC__HAS_OGG=0 -DFLAC__NO_DLL -DHAVE_STDINT_H=1 \
-  -DHAVE_SYS_TIME_H=1 -DHAVE_LROUND -DPACKAGE_VERSION=\"1.3.3\" -DHAVE_C99_VARIADIC_MACROS=1 -DARCH_IS_LINUX=1 \
-  -DZSTD_DISABLE_ASM \
-  -I. -Ilibretro -I$L/include -I$C/include -I$M/include -I$F/include -I$F/src/include -I$Z -I$B -I$ZS \
-  -o /tmp/hive-check /hive-check.c cd-libretro.c junzip.c $HIVE \
-  $L/compat/compat_posix_string.c $L/compat/compat_strl.c $L/compat/fopen_utf8.c $L/encodings/encoding_utf.c \
-  $L/file/file_path.c $L/compat/compat_strcasestr.c $L/vfs/vfs_implementation.c $L/streams/file_stream.c \
-  $L/streams/file_stream_transforms.c \
-  $C/src/libchdr_chd.c $C/src/libchdr_bitstream.c $C/src/libchdr_huffman.c $C/src/libchdr_flac.c \
-  $C/src/libchdr_cdrom.c $F/src/stream_decoder.c $F/src/format.c $F/src/bitreader.c $F/src/crc.c \
-  $F/src/memory.c $F/src/lpc.c $F/src/cpu.c $F/src/md5.c $F/src/fixed.c \
-  $M/src/LzmaEnc.c $M/src/LzFind.c $M/src/LzmaDec.c \
-  $Z/adler32.c $Z/crc32.c $Z/inffast.c $Z/inflate.c $Z/inftrees.c $Z/zutil.c -lm
-/tmp/hive-check /disc.hive "/saturn-disc/Saturn Test.cue" \
-  || { echo "!! the core reads a Beehive pack wrong" >&2; exit 1; }
 '
 SO="$SRC/out/yabasanshiro_beehive_libretro.so"
 GOT=$(shasum -a 256 "$SO" | cut -d' ' -f1)

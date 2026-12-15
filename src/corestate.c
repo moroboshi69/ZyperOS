@@ -52,21 +52,21 @@ static const struct { const char *core, *library; } LIBRARY[] = {
 	{ "gpsp",             "gpSP" },
 	/* Beehive's (.hive packs), each first on its shelves, before the stock
 	 * core it is a fork of: the library_name its libretro.c writes, at the
-	 * commit mk/build-small-cores.sh builds (moroboshi69/snes9x-beehive's
-	 * libretro/libretro.cpp, genesis-plus-gx-beehive's libretro/libretro.c,
-	 * beetle-pce-fast-beehive's MEDNAFEN_CORE_NAME), and the stock ones they
-	 * share a shelf with: libretro/Genesis-Plus-GX's libretro/libretro.c,
-	 * libretro/picodrive's platform/libretro/libretro.c and
-	 * libretro/beetle-pce-fast-libretro's libretro.c */
+	 * commit mk/build-small-cores.sh or mk/build-yabasanshiro-beehive.sh
+	 * builds (moroboshi69/snes9x-beehive's libretro/libretro.cpp,
+	 * genesis-plus-gx-beehive's libretro/libretro.c, beetle-pce-fast-beehive's
+	 * MEDNAFEN_CORE_NAME, yabasanshiro-beehive's yabause/src/libretro/
+	 * libretro.c), and the stock ones they share a shelf with:
+	 * libretro/Genesis-Plus-GX's libretro/libretro.c, libretro/picodrive's
+	 * platform/libretro/libretro.c, libretro/beetle-pce-fast-libretro's
+	 * libretro.c and libretro/yabause's yabause/src/libretro/libretro.c, at
+	 * the commit mk/build-yabasanshiro.sh builds */
 	{ "snes9x_beehive",            "Snes9x Beehive" },
 	{ "genesis_plus_gx_beehive",   "Genesis Plus GX Beehive" },
 	{ "genesis_plus_gx",           "Genesis Plus GX" },
 	{ "picodrive",                 "PicoDrive" },
 	{ "mednafen_pce_fast_beehive", "Beetle PCE Fast Beehive" },
 	{ "mednafen_pce_fast",         "Beetle PCE Fast" },
-	/* The Saturn's two: moroboshi69/yabasanshiro-beehive's and
-	 * libretro/yabause's yabause/src/libretro/libretro.c, at the commits
-	 * mk/build-yabasanshiro-beehive.sh and mk/build-yabasanshiro.sh build */
 	{ "yabasanshiro_beehive",      "YabaSanshiro Beehive" },
 	{ "yabasanshiro",              "YabaSanshiro" },
 };
