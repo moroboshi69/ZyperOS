@@ -12,6 +12,8 @@ mod closed;
 mod device;
 mod drive;
 mod exfat;
+mod convert;
+mod games;
 mod home;
 mod image;
 mod install;
@@ -65,6 +67,42 @@ mod autoplay {
 /// The write under way, if any: its cancel flag.
 #[derive(Default)]
 struct Running(Mutex<Option<Arc<AtomicBool>>>);
+
+/// Add games (games.rs): the last look through the player's folders, whose
+/// games start's picks name by their ids, and the stop for a look running
+#[derive(Default)]
+struct Games {
+    scan: Mutex<Option<games::Scan>>,
+    stop: Arc<AtomicBool>,
+}
+
+#[derive(serde::Serialize, Clone)]
+struct ScanEvent {
+    files: usize,
+}
+
+/// Add games: game `index` of `total` (`name`) starts being made into
+/// something ("make") or sent ("send"), for the bees on the page
+#[derive(serde::Serialize, Clone)]
+struct GamesStep {
+    stage: &'static str,
+    index: usize,
+    total: usize,
+    name: String,
+}
+
+/// Add games, before it starts: for each pick, whether it is on the card
+/// already and whether what it is made into is in the folder kept already
+/// (both asked about), and about how many bytes it needs; the card's free
+/// bytes
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct GamesCheck {
+    on_card: Vec<bool>,
+    made_there: Vec<bool>,
+    bytes: Vec<u64>,
+    free: Option<u64>,
+}
 
 #[derive(serde::Serialize, Clone)]
 struct ProgressEvent {
@@ -404,6 +442,111 @@ async fn pick_pico8(app: AppHandle) -> Result<Option<String>, String> {
     .map_err(|e| e.to_string())?
 }
 
+/// Add games: the system's own chooser, for folders with games in them
+/// (`folders`) or game files: their paths, none when it is closed
+#[tauri::command]
+async fn pick_games(app: AppHandle, folders: bool) -> Result<Vec<String>, String> {
+    use tauri_plugin_dialog::DialogExt;
+    tauri::async_runtime::spawn_blocking(move || {
+        let dialog = app.dialog().file();
+        let picked = if folders {
+            dialog.set_title("Choose folders with your games").blocking_pick_folders()
+        } else {
+            dialog.set_title("Choose your games").blocking_pick_files()
+        };
+        picked
+            .unwrap_or_default()
+            .into_iter()
+            .map(|p| p.into_path().map(|p| p.to_string_lossy().into_owned()).map_err(|e| format!("Opening that: {e}")))
+            .collect()
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Add games: the folder games made into something are kept in
+#[tauri::command]
+async fn pick_keep_folder(app: AppHandle) -> Result<Option<String>, String> {
+    use tauri_plugin_dialog::DialogExt;
+    tauri::async_runtime::spawn_blocking(move || {
+        app.dialog().file().set_title("Choose where to keep the compressed games").blocking_pick_folder()
+            .map(|p| p.into_path().map(|p| p.to_string_lossy().into_owned()).map_err(|e| format!("Opening that: {e}")))
+            .transpose()
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Add games, before it starts: what Beehive's Send to Device asks about
+/// first (games on the card already, compressed games already in the
+/// folder kept, the room)
+#[tauri::command]
+async fn games_check(app: AppHandle, picks: Vec<games::Pick>, card: String, keep: Option<String>)
+    -> Result<GamesCheck, String> {
+    let jobs = {
+        let state = app.state::<Games>();
+        let scan = state.scan.lock().unwrap();
+        let scan = scan.as_ref().ok_or("Look through your folders first.")?;
+        picks.iter().map(|p| scan.job(p)).collect::<Result<Vec<_>, _>>()?
+    };
+    tauri::async_runtime::spawn_blocking(move || {
+        let volume = cards::list().into_iter().find(|c| c.id == card).and_then(|c| c.volume).ok_or(NOT_MOUNTED)?;
+        let volume = PathBuf::from(volume);
+        let keep = keep.map(PathBuf::from);
+        Ok(GamesCheck {
+            on_card: jobs.iter().map(|j| j.on_card(&volume)).collect(),
+            made_there: jobs.iter().map(|j| keep.as_deref().is_some_and(|k| j.made_there(k))).collect(),
+            bytes: jobs.iter().map(games::Job::bytes).collect(),
+            free: portmaster::free_bytes(&volume),
+        })
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Add games: the player's folders and files looked through for games
+/// (games.rs), and which of them the card (`card`, by its id) has already.
+/// "scanning" events say how far it got; stop_scan stops it
+#[tauri::command]
+async fn scan_games(app: AppHandle, paths: Vec<String>, card: Option<String>) -> Result<games::Scan, String> {
+    let volume = card
+        .and_then(|id| cards::list().into_iter().find(|c| c.id == id))
+        .and_then(|c| c.volume)
+        .map(PathBuf::from);
+    let paths: Vec<PathBuf> = paths.into_iter().map(PathBuf::from).collect();
+    let stop = app.state::<Games>().stop.clone();
+    stop.store(false, Ordering::Relaxed);
+    let a = app.clone();
+    let scan = tauri::async_runtime::spawn_blocking(move || {
+        let mut last = std::time::Instant::now();
+        let mut seen = |files: usize| {
+            if last.elapsed().as_millis() >= 200 {
+                let _ = a.emit("scanning", ScanEvent { files });
+                last = std::time::Instant::now();
+            }
+        };
+        games::scan(&paths, volume.as_deref(), &mut seen, &|| stop.load(Ordering::Relaxed))
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+    *app.state::<Games>().scan.lock().unwrap() = Some(scan.clone());
+    Ok(scan)
+}
+
+/// Stops a look through the player's folders
+#[tauri::command]
+fn stop_scan(games: State<Games>) {
+    games.stop.store(true, Ordering::Relaxed);
+}
+
+/// Whether game `id` of the last look is on the card (`card`, by its id)
+/// on shelf `tag`: for a game whose shelf the player chooses
+#[tauri::command]
+fn game_on_card(games: State<Games>, id: usize, tag: String, card: String) -> Result<games::OnCard, String> {
+    let volume = cards::list().into_iter().find(|c| c.id == card).and_then(|c| c.volume).ok_or(NOT_MOUNTED)?;
+    games.scan.lock().unwrap().as_ref().ok_or("Look through your folders first.")?.on_card(id, &tag, Path::new(&volume))
+}
+
 /// A card image to use instead of downloading one, for trying out a build
 /// before it is published: the device's own variable (cards::Spec's
 /// image_var), ZYPEROS_IMAGE for the Pixel, ZYPEROS_BRICK_IMAGE for the Brick
@@ -686,6 +829,117 @@ fn add(
 
 const NOTHING_TO_ADD: &str = "Choose your PICO-8 zip, or PortMaster, first.";
 
+/// Add games (games.rs): the games picked onto the card's ZYPEROS volume,
+/// once the card is found again, still the one chosen. A handheld's Flash
+/// Drive takes them too, as its own volume (drive::volume): only files under
+/// Roms/ are written, never its system. As Beehive does it: the games to
+/// make into something are made first (convert.rs), into `keep` or, to be
+/// deleted after, the app's cache; then sent, one at a time
+#[allow(clippy::too_many_arguments)]
+fn add_games(
+    card_id: &str,
+    size: u64,
+    jobs: &[games::Job],
+    keep: Option<&Path>,
+    cache: Option<&Path>,
+    progress: &mut dyn FnMut(writer::Progress),
+    step: &dyn Fn(GamesStep),
+    cancel: &AtomicBool,
+) -> Result<games::Sent, String> {
+    let card = cards::list()
+        .into_iter()
+        .find(|c| c.id == card_id)
+        .ok_or("The card isn't there anymore. Put it back in and choose it again.")?;
+    if card.size_bytes != size {
+        return Err("The card in that reader changed. Choose it again.".into());
+    }
+    if card.locked {
+        return Err("This card is locked: slide the lock switch on its side up, put it back in, and try again.".into());
+    }
+    // A card in a reader: ZyperOS's, its ZYPEROS made. A Flash Drive: one
+    // whose handheld left its note on it, so ZyperOS's
+    let zyperos = if card.flash_drive {
+        card.handheld.is_some()
+    } else {
+        card.device.is_some() && card.started && card.os.as_deref() == Some("ZyperOS")
+    };
+    if !zyperos {
+        return Err("This card has no ZYPEROS volume with ZyperOS on it for games yet. Nothing was written.".into());
+    }
+    let volume = games_volume(&card)?;
+    if card.flash_drive {
+        drive::volume(&volume)?;
+    }
+    let stopped = || cancel.load(Ordering::Relaxed);
+    let mut sent = games::Sent::default();
+    // Made into something first: in the folder kept, or a folder of the
+    // app's cache that goes when the games are on the card
+    let work = match keep {
+        Some(k) => k.to_path_buf(),
+        None => cache.ok_or("The installer has no cache folder to compress the games in.")?.join("games"),
+    };
+    if keep.is_none() {
+        let _ = std::fs::remove_dir_all(&work);
+    }
+    let to_make: Vec<usize> = (0..jobs.len()).filter(|i| jobs[*i].make != convert::Make::Same).collect();
+    let mut items = Vec::new();
+    let total_make = to_make.len() as u64 * 1000;
+    for (i, job) in jobs.iter().enumerate() {
+        let k = to_make.iter().position(|x| *x == i);
+        if let Some(k) = k {
+            if stopped() {
+                break;
+            }
+            step(GamesStep { stage: "make", index: k, total: to_make.len(), name: job.name().to_string() });
+            let base = k as u64 * 1000;
+            let at = std::sync::Mutex::new(0u64);
+            let mut shown = None;
+            let report = |f: f64| {
+                *at.lock().unwrap() = base + (f.clamp(0.0, 1.0) * 1000.0) as u64;
+            };
+            let made = std::thread::scope(|s| {
+                let h = s.spawn(|| job.prepare(&work, &report, cancel));
+                // The share made, to the page, from this thread (progress
+                // isn't Sync): as the game's packing moves it
+                while !h.is_finished() {
+                    let now = *at.lock().unwrap();
+                    if shown != Some(now) {
+                        progress(writer::Progress::GameMake { done: now, total: total_make });
+                        shown = Some(now);
+                    }
+                    std::thread::park_timeout(std::time::Duration::from_millis(100));
+                }
+                h.join().unwrap_or_else(|_| Err("the compressing stopped unexpectedly".into()))
+            });
+            progress(writer::Progress::GameMake { done: base + 1000, total: total_make });
+            match made {
+                Ok(placed) => {
+                    sent.made += 1;
+                    items.push(games::Item { index: i, name: job.name().to_string(), placed, overwrite: job.overwrite });
+                }
+                Err(_) if stopped() => break,
+                Err(e) => sent.failed.push((job.name().to_string(), e)),
+            }
+        } else {
+            match job.prepare(&work, &|_| {}, cancel) {
+                Ok(placed) => items.push(games::Item { index: i, name: job.name().to_string(), placed, overwrite: job.overwrite }),
+                Err(e) => sent.failed.push((job.name().to_string(), e)),
+            }
+        }
+    }
+    if stopped() {
+        sent.stopped = true;
+    } else {
+        let n = items.len();
+        games::send(&volume, &items, &mut sent, progress,
+                    &|k, name| step(GamesStep { stage: "send", index: k, total: n, name: name.to_string() }), &stopped);
+    }
+    if keep.is_none() {
+        let _ = std::fs::remove_dir_all(&work);
+    }
+    Ok(sent)
+}
+
 /// Update over Flash Drive (drive.rs): the release the handheld takes on its
 /// Update Channel, its System Update files put in one folder on the card the
 /// handheld's Flash Drive is. Only a Flash Drive, never a card in a reader
@@ -744,6 +998,7 @@ enum Job {
     Write(install::Action),
     Add,
     Drive,
+    Games,
 }
 
 /// Starts a job; progress and the end arrive as "progress" and "finished"
@@ -760,7 +1015,7 @@ enum Job {
 #[tauri::command]
 fn start(app: AppHandle, running: State<Running>, card: String, size: u64, device: String, action: String,
          image: Option<String>, pico8: Option<String>, portmaster: Option<bool>, board: Option<String>,
-         systems_off: Option<Vec<String>>)
+         systems_off: Option<Vec<String>>, games: Option<Vec<games::Pick>>, keep: Option<String>)
          -> Result<(), String> {
     let zip = pico8;
     let portmaster = portmaster.unwrap_or(false);
@@ -769,6 +1024,7 @@ fn start(app: AppHandle, running: State<Running>, card: String, size: u64, devic
     let job = match (action.as_str(), install::Action::parse(&action)) {
         ("add", _) => Job::Add,
         ("drive", _) => Job::Drive,
+        ("games", _) => Job::Games,
         (_, Some(a @ (install::Action::Update | install::Action::Fresh))) => Job::Write(a),
         _ => return Err("Unknown action".into()),
     };
@@ -784,6 +1040,19 @@ fn start(app: AppHandle, running: State<Running>, card: String, size: u64, devic
         _ => Vec::new(),
     };
     home::text(&home_off)?;
+    // Add games: each game picked, on its shelf, from the last look
+    let jobs: Vec<games::Job> = if job == Job::Games {
+        let picks = games.unwrap_or_default();
+        if picks.is_empty() {
+            return Err("Choose the games to add first.".into());
+        }
+        let state = app.state::<Games>();
+        let scan = state.scan.lock().unwrap();
+        let scan = scan.as_ref().ok_or("Look through your folders first.")?;
+        picks.iter().map(|p| scan.job(p)).collect::<Result<_, _>>()?
+    } else {
+        Vec::new()
+    };
     let cancel = Arc::new(AtomicBool::new(false));
     {
         let mut slot = running.0.lock().unwrap();
@@ -814,6 +1083,8 @@ fn start(app: AppHandle, running: State<Running>, card: String, size: u64, devic
                 writer::Progress::PortMasterCheck { done, total } => ("pmcheck", done, total),
                 writer::Progress::Formatting { done, total } => ("formatting", done, total),
                 writer::Progress::Seed { done, total } => ("seed", done, total),
+                writer::Progress::GameCopy { done, total } => ("gamecopy", done, total),
+                writer::Progress::GameMake { done, total } => ("gamemake", done, total),
             };
             // A new phase always gets through: the screen tells a stop before
             // anything was written from one after
@@ -832,6 +1103,23 @@ fn start(app: AppHandle, running: State<Running>, card: String, size: u64, devic
         let result = match job {
             Job::Add => add(&card, size, zip.as_deref(), portmaster, cache.as_deref(), &mut progress, &cancel),
             Job::Drive => update_over_drive(&card, size, device, cache.as_deref(), &mut progress, &cancel),
+            Job::Games => {
+                let keep = keep.as_deref().filter(|k| !k.is_empty()).map(Path::new);
+                let step = |s: GamesStep| {
+                    let _ = app.emit("games-step", s);
+                };
+                add_games(&card, size, &jobs, keep, cache.as_deref(), &mut progress, &step, &cancel).and_then(|sent| {
+                    let _ = app.emit("games-copied", &sent);
+                    // Stopped, or the card gone: not finished, nothing to eject
+                    if sent.stopped {
+                        Err("cancelled".into())
+                    } else if sent.card_removed.is_some() {
+                        Err("The card was taken out before every game was on it.".into())
+                    } else {
+                        Ok(())
+                    }
+                })
+            }
             Job::Write(action) => write(&card, size, device, action, local, zip, portmaster, r36s_board, &home_off,
                                         cache.as_deref(), &mut progress, &cancel),
         };
@@ -914,6 +1202,7 @@ fn main() {
     let builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
     builder
         .manage(Running::default())
+        .manage(Games::default())
         .manage(selfupdate::Pending::new(exe))
         .setup(|_app| {
             #[cfg(windows)]
@@ -929,7 +1218,10 @@ fn main() {
         .invoke_handler(tauri::generate_handler![list_cards, latest_zyperos, installer_update, download_update,
                                                  restart_to_update, open_installer_releases, check_image, pick_image,
                                                  check_pico8, pick_pico8, portmaster_latest, boards, start,
-                                                 cancel, handheld_release])
+                                                 cancel, handheld_release, pick_games, scan_games, stop_scan,
+            pick_keep_folder,
+            games_check,
+                                                 game_on_card])
         .run(tauri::generate_context!())
         .expect("ZyperOS Installer could not start");
 }

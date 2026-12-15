@@ -213,7 +213,7 @@ fn linked(parts: &[&str]) -> String {
 /// be under the root's: anything else refuses the job. A part is only made
 /// where none was, so once one is made the ones under it are new too, and a
 /// refusal has written nothing
-fn plain_dir(root: &Path, parts: &[&str]) -> Result<PathBuf, String> {
+pub(crate) fn plain_dir(root: &Path, parts: &[&str]) -> Result<PathBuf, String> {
     let mut at = root.to_path_buf();
     for n in 0..=parts.len() {
         if n > 0 {

@@ -1,0 +1,1639 @@
+// Add games: the player's games, from folders and files on this computer, onto
+// a started card's ZYPEROS volume (or a handheld's Flash Drive, the same
+// volume), each into its shelf's folder, Roms/<folder>, as
+// config/systems.cfg names them (SHELVES, which a test holds to it).
+//
+// Which shelf a game goes on is worked out from what it is, strongest
+// evidence first:
+//
+// 1. a .hive says its system (Beehive's manifest);
+// 2. a disc image's own sectors: a PlayStation, Saturn or Dreamcast disc,
+//    a Sega CD or a PC Engine CD (Beehive's disc readers, as it packs them),
+//    a PSP or a 3DO disc;
+//    a ROM with a disc of its name beside it is an MSU-MD game (Genesis);
+// 3. the folder it is in, or one above it, by a shelf's name (its Roms
+//    folder, its tag, its name, the names other firmwares give the folder:
+//    ALIASES), where that shelf takes the file;
+// 4. its extension, where only one shelf takes it;
+// 5. a zip whose files all belong to one shelf that takes zips.
+//
+// Anything else is shown with the shelves that take it, for the player to
+// choose one, or to leave it out. Nothing is guessed.
+//
+// A game is all of its files: a CUE or GDI sheet with the tracks it names,
+// a .ccd's .img and .sub, an .mds's .mdf, an MSU-1 ROM's .msu and its
+// -N.pcm tracks, an MSU-MD ROM's disc. A multi-disc game (an .m3u, or discs
+// named "(Disc N)") goes as Beehive lays one out, on a shelf that takes .m3u:
+// its discs in a hidden folder named after it, and an .m3u beside that
+// folder listing them, so it shows once. A shelf that takes no .m3u (the
+// Saturn's) gets the discs as they are.
+//
+// Each file goes to a hidden temporary name in its folder, is synced, read
+// back past this computer's cache and compared, and only then renamed into
+// place; a playlist goes last, so a game cut short never shows. Nothing is
+// written but under Roms/: never .userdata, so a card that never started
+// still starts with its setup. The card is not trusted (drive.rs): every
+// folder on the way is a plain folder, no link, under the volume.
+//
+// Files already on the card are asked about, as Beehive's Send to Device
+// asks: a game whose file is there is left unless the player says to
+// overwrite it. Games are made into a .hive, .chd or .zip first where the
+// player chose (convert.rs), as Beehive's Compress page makes them.
+
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::io::{Read, Write};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicBool;
+
+use serde::Serialize;
+use sha2::{Digest, Sha256};
+
+use crate::convert::{self, Make};
+use crate::writer::Progress;
+
+/// A shelf: config/systems.cfg's sys line (tag, Roms folder, extensions)
+pub struct Shelf {
+    pub tag: &'static str,
+    pub folder: &'static str,
+    pub exts: &'static [&'static str],
+}
+
+const fn shelf(tag: &'static str, folder: &'static str, exts: &'static [&'static str]) -> Shelf {
+    Shelf { tag, folder, exts }
+}
+
+/// config/systems.cfg's sys lines, in its order (a test holds the two the
+/// same). Ports is left out: a port is PortMaster's, a folder of its own
+pub const SHELVES: [Shelf; 45] = [
+    shelf("A2600", "Atari 2600", &["a26", "bin", "zip"]),
+    shelf("GW", "Game & Watch", &["mgw"]),
+    shelf("COLECO", "ColecoVision", &["col", "cv", "bin", "rom", "zip"]),
+    shelf("A5200", "Atari 5200", &["a52", "bin", "zip"]),
+    shelf("VECTREX", "Vectrex", &["vec", "bin", "zip"]),
+    shelf("SG1000", "SG-1000", &["sg", "zip"]),
+    shelf("NES", "NES", &["nes", "fds", "unf", "unif", "zip"]),
+    shelf("MSX2", "MSX2", &["rom", "mx1", "mx2", "dsk", "cas", "zip"]),
+    shelf("A7800", "Atari 7800", &["a78", "bin", "zip"]),
+    shelf("SMS", "Master System", &["sms", "zip"]),
+    shelf("GB", "Game Boy", &["gb", "dmg", "zip"]),
+    shelf("MD", "Genesis", &["hive", "md", "gen", "bin", "smd", "zip"]),
+    shelf("PCE", "TurboGrafx-16", &["hive", "pce", "sgx", "cue", "ccd", "chd", "toc", "m3u", "zip"]),
+    shelf("LYNX", "Atari Lynx", &["lnx", "o", "zip"]),
+    shelf("GG", "Game Gear", &["gg", "zip"]),
+    shelf("NEOGEO", "Neo Geo", &["zip", "7z"]),
+    shelf("SFC", "SNES", &["hive", "sfc", "smc", "zip"]),
+    shelf("SEGACD", "Sega CD", &["chd", "cue", "hive", "iso", "m3u"]),
+    shelf("3DO", "3DO", &["iso", "chd", "cue"]),
+    shelf("DOOM", "Doom", &["wad", "iwad", "pwad", "m3u"]),
+    shelf("32X", "32X", &["32x", "zip"]),
+    shelf("SATURN", "Saturn", &["cue", "chd", "iso", "ccd", "mds"]),
+    shelf("VB", "Virtual Boy", &["vb", "vboy", "zip"]),
+    shelf("PS1", "PlayStation", &["cue", "chd", "pbp", "m3u", "ccd", "toc", "iso", "mdf", "cbn", "exe"]),
+    shelf("NEOCD", "Neo Geo CD", &["chd", "cue"]),
+    shelf("N64", "Nintendo 64", &["n64", "z64", "v64", "zip"]),
+    shelf("NGP", "Neo Geo Pocket", &["ngp", "ngc", "ngpc", "npc", "zip"]),
+    shelf("GBC", "Game Boy Color", &["gbc", "cgb", "zip"]),
+    shelf("WS", "WonderSwan", &["ws", "wsc", "zip"]),
+    shelf("NGPC", "Neo Geo Pocket Color", &["ngp", "ngc", "ngpc", "npc", "zip"]),
+    shelf("DC", "Dreamcast", &["chd", "cdi", "gdi", "cue", "m3u"]),
+    shelf("WSC", "WonderSwan Color", &["ws", "wsc", "zip"]),
+    shelf("J2ME", "J2ME", &["jar", "kjx"]),
+    shelf("GBA", "Game Boy Advance", &["gba", "agb", "zip"]),
+    shelf("SCUMMVM", "ScummVM", &["scummvm"]),
+    shelf("PKMINI", "Pokemon Mini", &["min", "zip"]),
+    shelf("OPENBOR", "OpenBOR", &["pak"]),
+    shelf("NDS", "Nintendo DS", &["nds", "zip"]),
+    shelf("PSP", "PSP", &["iso", "cso", "chd", "pbp"]),
+    shelf("PICO8", "PICO-8", &["p8", "png"]),
+    shelf("TIC80", "TIC-80", &["tic", "png"]),
+    shelf("ARCADE", "Arcade", &["zip", "7z"]),
+    shelf("MAME", "MAME", &["zip"]),
+    shelf("NAOMI", "NAOMI", &["zip", "7z"]),
+    shelf("AW", "Atomiswave", &["zip", "7z"]),
+];
+
+/// The names other firmwares and collections give a shelf's folder, beyond
+/// its own Roms folder, tag and name, each as `key` makes it (lower case,
+/// letters and digits only)
+const ALIASES: [(&str, &[&str]); 42] = [
+    ("A2600", &["atari2600", "2600", "atarivcs", "vcs"]),
+    ("GW", &["gameandwatch", "gamewatch", "mgw"]),
+    ("COLECO", &["colecovision", "coleco"]),
+    ("A5200", &["atari5200", "5200"]),
+    ("VECTREX", &["vectrex", "gcevectrex"]),
+    ("SG1000", &["sg1000", "segasg1000"]),
+    ("NES", &["nes", "famicom", "fc", "nintendoentertainmentsystem", "fds", "famicomdisksystem", "familycomputer",
+              "familycomputerdisksystem"]),
+    ("MSX2", &["msx", "msx1", "msx2"]),
+    ("A7800", &["atari7800", "7800"]),
+    ("SMS", &["mastersystem", "sms", "segamastersystem"]),
+    ("GB", &["gb", "gameboy", "nintendogameboy"]),
+    ("MD", &["genesis", "megadrive", "md", "segagenesis", "segamegadrive", "msumd"]),
+    ("PCE", &["pcengine", "pce", "tg16", "turbografx16", "turbografx", "pcenginecd", "pcecd", "tgcd",
+              "turbografxcd", "supergrafx", "sgfx", "pcenginesupergrafx", "pcenginecdturbografxcd"]),
+    ("LYNX", &["lynx", "atarilynx"]),
+    ("GG", &["gamegear", "gg", "segagamegear"]),
+    ("NEOGEO", &["neogeo", "mvs", "aes"]),
+    ("SFC", &["snes", "sfc", "supernintendo", "superfamicom", "supernes", "msu1", "supernintendoentertainmentsystem"]),
+    ("SEGACD", &["segacd", "megacd", "scd", "mcd"]),
+    ("3DO", &["3do", "panasonic3do"]),
+    ("DOOM", &["doom", "prboom"]),
+    ("32X", &["32x", "sega32x", "s32x"]),
+    ("SATURN", &["saturn", "segasaturn"]),
+    ("VB", &["virtualboy", "vb"]),
+    ("PS1", &["playstation", "psx", "ps1", "sonyplaystation"]),
+    ("NEOCD", &["neogeocd", "neocd", "ngcd"]),
+    ("N64", &["n64", "nintendo64"]),
+    ("NGP", &["ngp", "neogeopocket"]),
+    ("GBC", &["gbc", "gameboycolor", "gameboycolour"]),
+    ("WS", &["wonderswan", "ws"]),
+    ("NGPC", &["ngpc", "neogeopocketcolor", "neogeopocketcolour"]),
+    ("DC", &["dreamcast", "dc", "segadreamcast"]),
+    ("WSC", &["wonderswancolor", "wsc"]),
+    ("GBA", &["gba", "gameboyadvance"]),
+    ("SCUMMVM", &["scummvm", "scumm"]),
+    ("PKMINI", &["pokemini", "pokemonmini"]),
+    ("NDS", &["nds", "nintendods"]),
+    ("PSP", &["psp", "playstationportable"]),
+    ("PICO8", &["pico8"]),
+    ("TIC80", &["tic80"]),
+    ("ARCADE", &["arcade", "fbneo", "fba", "finalburn", "finalburnneo", "fbalpha", "cps1", "cps2", "cps3"]),
+    ("MAME", &["mame", "mame2003", "mame2003plus", "mame2010"]),
+    ("AW", &["atomiswave"]),
+];
+
+/// Folders never looked in: hidden ones are not either. Another card's or
+/// collection's saves, firmware, art and the like, which are not games
+const NOT_GAMES: [&str; 20] = [
+    "bios", "saves", "savestates", "states", "screenshots", "cheats", "media", "images", "imgs", "boxart",
+    "snaps", "videos", "manuals", "music", "books", "zyperos", "tortos", "retroarch", "systemvolumeinformation",
+    "macosx",
+];
+
+/// Disc sheets and images, whose own sectors are read (Beehive's readers)
+const DISCS: [&str; 4] = ["chd", "cue", "iso", "gdi"];
+/// Files a game's discs may be, for grouping "(Disc N)" names
+const DISC_LIKE: [&str; 9] = ["chd", "cue", "iso", "gdi", "cdi", "ccd", "mds", "pbp", "toc"];
+/// The most files looked at, and how deep, so a whole disk picked by mistake
+/// ends rather than runs for an hour
+const MAX_FILES: usize = 500_000;
+const MAX_DEPTH: usize = 16;
+
+/// A shelf by its tag
+pub fn shelf_of(tag: &str) -> Option<&'static Shelf> {
+    SHELVES.iter().find(|s| s.tag == tag)
+}
+
+/// A name as folder names are compared: lower case, letters and digits only
+fn key(name: &str) -> String {
+    name.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect()
+}
+
+/// A name without its bracketed parts: "Nintendo 64 (BigEndian)" is
+/// "Nintendo 64"
+fn unbracketed(name: &str) -> String {
+    let mut out = String::new();
+    let mut depth = 0usize;
+    for c in name.chars() {
+        match c {
+            '(' | '[' => depth += 1,
+            ')' | ']' => depth = depth.saturating_sub(1),
+            _ if depth == 0 => out.push(c),
+            _ => {}
+        }
+    }
+    out
+}
+
+/// The shelf a folder's name names: its own Roms folder, its tag, an alias,
+/// with or without its bracketed parts; "Super Nintendo (SFC)" by its
+/// bracketed part too; No-Intro's "Maker - Machine - Other name" by any of
+/// its parts, the last first
+fn folder_shelf(name: &str) -> Option<&'static str> {
+    let by = |k: &str| {
+        if k.is_empty() {
+            return None;
+        }
+        SHELVES.iter().find(|s| key(s.folder) == k || key(s.tag) == k).map(|s| s.tag).or_else(|| {
+            ALIASES.iter().find(|(_, names)| names.contains(&k)).map(|(tag, _)| *tag)
+        })
+    };
+    let bracketed = name.rfind('(').and_then(|open| {
+        let close = name[open..].find(')')? + open;
+        Some(name[open + 1..close].to_string())
+    });
+    let plain = unbracketed(name);
+    std::iter::once(name.to_string())
+        .chain(Some(plain.clone()))
+        .chain(bracketed)
+        .chain(plain.rsplit(" - ").map(str::to_string))
+        .find_map(|n| by(&key(&n)))
+}
+
+fn ext(p: &Path) -> String {
+    p.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default()
+}
+
+fn stem(p: &Path) -> String {
+    p.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default()
+}
+
+fn file_name(p: &Path) -> String {
+    p.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default()
+}
+
+/// The shelves that take a file, by its name: a PNG only as a PICO-8 or
+/// TIC-80 cart (.p8.png, .tic.png), never a picture
+fn takers(p: &Path) -> Vec<&'static str> {
+    let e = ext(p);
+    if e == "png" {
+        let lower = file_name(p).to_ascii_lowercase();
+        return if lower.ends_with(".p8.png") {
+            vec!["PICO8"]
+        } else if lower.ends_with(".tic.png") {
+            vec!["TIC80"]
+        } else {
+            Vec::new()
+        };
+    }
+    // A .7z goes on any shelf: as it is where the shelf takes .7z, repacked
+    // as a .zip where it takes .zip, its game unpacked elsewhere (convert.rs)
+    if e == "7z" {
+        return SHELVES.iter().filter(|s| s.tag != "PORTS").map(|s| s.tag).collect();
+    }
+    SHELVES.iter().filter(|s| s.exts.contains(&e.as_str())).map(|s| s.tag).collect()
+}
+
+/// The one shelf an extension means, where the shelves that take it agree on
+/// which (the Pocket's and the WonderSwan's pairs each take both of theirs:
+/// a file is its own machine's by its extension)
+fn by_extension(p: &Path, takers: &[&'static str]) -> Option<&'static str> {
+    match takers {
+        [one] => Some(one),
+        _ if takers == ["NGP", "NGPC"] => Some(if ext(p) == "ngp" { "NGP" } else { "NGPC" }),
+        _ if takers == ["WS", "WSC"] => Some(if ext(p) == "ws" { "WS" } else { "WSC" }),
+        _ => None,
+    }
+}
+
+/// A .hive's system, from its manifest
+fn by_hive(p: &Path) -> Option<&'static str> {
+    use beehive::manifest::System;
+    Some(match beehive::hive::manifest(p).ok()?.system {
+        System::Snes => "SFC",
+        System::Megadrive => "MD",
+        System::Megacd => "SEGACD",
+        System::Pcecd => "PCE",
+        System::Psx => "PS1",
+        System::Saturn => "SATURN",
+        System::Dreamcast => "DC",
+    })
+}
+
+/// 2048 bytes of user data of a data track's sector, as Beehive reads them
+fn user_data(reader: &mut beehive::disc::DiscReader, track: &beehive::disc::CdTrack, lba: u64) -> Option<Vec<u8>> {
+    let beehive::disc::TrackKind::Data { sector_size, mode } = track.kind else { return None };
+    let at = match (sector_size, mode) {
+        (2048, _) => 0,
+        (_, 1) => 16,
+        _ => 24,
+    };
+    reader.sector(track, lba).ok().and_then(|s| s.get(at..at + 2048).map(<[u8]>::to_vec))
+}
+
+/// A disc's machine, from its own sectors: Beehive's PlayStation, Saturn and
+/// Dreamcast test and its Sega CD and PC Engine CD readers; a PSP disc's
+/// ISO 9660 system "PSP GAME"; a 3DO disc's Opera volume header
+fn by_disc(p: &Path) -> Option<&'static str> {
+    use beehive::discgame::{chd_only_system, DiscGame};
+    use beehive::manifest::System;
+    let toc = beehive::disc::read_image(p).ok()?;
+    match chd_only_system(&toc) {
+        Ok(Some(System::Psx)) => return Some("PS1"),
+        Ok(Some(System::Saturn)) => return Some("SATURN"),
+        Ok(Some(System::Dreamcast)) => return Some("DC"),
+        _ => {}
+    }
+    if DiscGame::open_segacd_toc(p, toc.clone()).is_ok() {
+        return Some("SEGACD");
+    }
+    if DiscGame::open_pcecd_toc(p, toc.clone()).is_ok() {
+        return Some("PCE");
+    }
+    let track = toc.data_tracks().next()?;
+    let mut reader = beehive::disc::DiscReader::open(&toc).ok()?;
+    let first = user_data(&mut reader, track, track.start)?;
+    if first[0] == 1 && first[1..6] == [0x5a; 5] && first[6] == 1 {
+        return Some("3DO");
+    }
+    let pvd = user_data(&mut reader, track, track.start + 16)?;
+    (&pvd[1..6] == b"CD001" && pvd[8..].starts_with(b"PSP GAME")).then_some("PSP")
+}
+
+/// What is in a zip, by the extensions of the files in it (readme files and
+/// pictures aside)
+#[derive(Debug, PartialEq)]
+enum InZip {
+    /// One game, its shelf's, a shelf that takes zips
+    Game(&'static str),
+    /// No game at all (notes, pictures)
+    Nothing,
+    /// The shelves that take zips it could be for: one game a few take, or
+    /// many files, an arcade set's (the shelves that take nothing but
+    /// archives)
+    Could(Vec<&'static str>),
+}
+
+fn in_zip(p: &Path) -> Option<InZip> {
+    let file = std::fs::File::open(p).ok()?;
+    let zip = zip::ZipArchive::new(std::io::BufReader::new(file)).ok()?;
+    let names: Option<Vec<String>> = zip.file_names().map(|n| n.ok().map(|n| n.into_owned())).collect();
+    Some(in_archive(&names?, true))
+}
+
+/// What is in a .7z, as in a zip, its game for any shelf (a shelf that
+/// takes no archive gets it unpacked)
+fn in_7z(p: &Path) -> Option<InZip> {
+    let names: Vec<String> = crate::convert::list_7z(p).ok()?.into_iter().map(|e| e.0).collect();
+    Some(in_archive(&names, false))
+}
+
+/// What the files `names` of an archive are; `zip`: for a zip, whose game
+/// goes on a shelf that takes zips only
+fn in_archive(names: &[String], zip: bool) -> InZip {
+    let zips = |t: &&str| !zip || shelf_of(t).is_some_and(|s| s.exts.contains(&"zip"));
+    let mut games: Vec<Vec<&'static str>> = Vec::new();
+    for name in names {
+        let inner = Path::new(name.as_str());
+        if name.ends_with('/') || matches!(ext(inner).as_str(), "txt" | "nfo" | "diz" | "md" | "jpg" | "png" | "pdf" | "doc" | "rtf" | "htm" | "html") {
+            continue;
+        }
+        let t = takers(inner);
+        if !t.is_empty() {
+            let one = by_extension(inner, &t);
+            games.push(match one {
+                Some(o) => vec![o],
+                None => t,
+            });
+        }
+    }
+    match games.as_slice() {
+        [] => InZip::Nothing,
+        [one] => match one.as_slice() {
+            [t] if zips(t) => InZip::Game(t),
+            _ => InZip::Could(one.iter().copied().filter(zips).collect()),
+        },
+        _ => InZip::Could(SHELVES.iter().filter(|s| s.exts.iter().all(|e| *e == "zip" || *e == "7z")).map(|s| s.tag).collect()),
+    }
+}
+
+/// One disc, or one cartridge: its main file and the files that go with it,
+/// each as a path under the main file's folder
+#[derive(Clone, Debug)]
+struct Unit {
+    main: PathBuf,
+    /// Every file, the main one first: where it is, and its path from the
+    /// main file's folder
+    files: Vec<(PathBuf, Vec<String>, u64)>,
+}
+
+/// A game as it was found
+#[derive(Clone, Debug)]
+struct Found {
+    name: String,
+    units: Vec<Unit>,
+    /// The playlist's name (without .m3u) for a multi-disc game
+    title: Option<String>,
+    tag: Option<&'static str>,
+    choices: Vec<&'static str>,
+    why: String,
+}
+
+/// Whether a game is on the card: nothing of it, all of it as it is here
+/// (same sizes), or a different file of the same name
+#[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum OnCard {
+    New,
+    Same,
+    Different,
+}
+
+/// A game as the page shows it
+#[derive(Serialize, Clone, Debug)]
+pub struct Game {
+    pub id: usize,
+    pub name: String,
+    /// Its shelf; None for one the player chooses
+    pub tag: Option<String>,
+    /// The shelves it could go on, for the player's choice
+    pub choices: Vec<String>,
+    /// How its shelf was known
+    pub why: String,
+    pub bytes: u64,
+    pub files: usize,
+    pub discs: usize,
+    /// On its shelf on the card; for one with no shelf yet, new
+    pub card: OnCard,
+    /// For each shelf it can go on, what it can be made into there (Same,
+    /// as it is, first where it can go as it is)
+    pub makes: BTreeMap<String, Vec<Make>>,
+    /// The sizes of what it can be made into
+    pub info: convert::Info,
+}
+
+/// A file looked at and left out, and why
+#[derive(Serialize, Clone, Debug, PartialEq)]
+pub struct LeftOut {
+    pub path: String,
+    pub why: String,
+}
+
+/// What a look through the player's folders found
+#[derive(Serialize, Clone, Debug, Default)]
+pub struct Scan {
+    pub games: Vec<Game>,
+    pub left_out: Vec<LeftOut>,
+    /// Files looked at that are no game for any shelf (pictures, saves,
+    /// text), only counted
+    pub other: usize,
+    /// The look ended at MAX_FILES
+    pub cut: bool,
+    #[serde(skip)]
+    found: Vec<Found>,
+    /// What each found game's discs can be made into (convert.rs)
+    #[serde(skip)]
+    conv: Vec<Vec<convert::Unit>>,
+}
+
+/// Every file under the picked paths, none hidden, none a link, none in a
+/// folder of NOT_GAMES, none on the card itself
+fn walk(picked: &[PathBuf], volume: Option<&Path>, files: &mut Vec<PathBuf>, left: &mut Vec<LeftOut>,
+        cancelled: &dyn Fn() -> bool) -> bool {
+    let card = volume.and_then(|v| v.canonicalize().ok());
+    let mut stack: Vec<(PathBuf, usize)> = picked.iter().map(|p| (p.clone(), 0)).collect();
+    stack.reverse();
+    // Each folder's files by the type its listing gives (no look at each
+    // file, which on a network share is a trip to the server each)
+    let mut stack: Vec<(PathBuf, usize, Option<std::fs::FileType>)> = stack.into_iter().map(|(p, d)| (p, d, None)).collect();
+    while let Some((p, depth, kind)) = stack.pop() {
+        if cancelled() || files.len() >= MAX_FILES {
+            return files.len() >= MAX_FILES;
+        }
+        let Some(m) = kind.or_else(|| std::fs::symlink_metadata(&p).ok().map(|m| m.file_type())) else { continue };
+        if depth == 0 {
+            if let (Some(card), Ok(real)) = (&card, p.canonicalize()) {
+                if real.starts_with(card) || card.starts_with(&real) {
+                    left.push(LeftOut { path: p.display().to_string(), why: "is on the card itself".into() });
+                    continue;
+                }
+            }
+        }
+        if m.is_file() {
+            files.push(p);
+        } else if m.is_dir() && depth < MAX_DEPTH {
+            if depth > 0 && NOT_GAMES.contains(&key(&file_name(&p)).as_str()) {
+                continue;
+            }
+            let Ok(dir) = std::fs::read_dir(&p) else { continue };
+            let mut kids: Vec<(PathBuf, Option<std::fs::FileType>)> = dir
+                .filter_map(|e| e.ok())
+                .filter(|e| !e.file_name().to_string_lossy().starts_with('.'))
+                .map(|e| (e.path(), e.file_type().ok()))
+                .collect();
+            kids.sort_by(|a, b| a.0.cmp(&b.0));
+            stack.extend(kids.into_iter().rev().map(|(k, t)| (k, depth + 1, t)));
+        }
+    }
+    false
+}
+
+/// The path of `file` from `dir`, by name: None when it is not under it
+fn rel_from(dir: &Path, file: &Path) -> Option<Vec<String>> {
+    let rel = file.strip_prefix(dir).ok()?;
+    let parts: Vec<String> = rel
+        .components()
+        .map(|c| match c {
+            std::path::Component::Normal(n) => Some(n.to_string_lossy().into_owned()),
+            _ => None,
+        })
+        .collect::<Option<_>>()?;
+    (!parts.is_empty()).then_some(parts)
+}
+
+/// A name exFAT takes, as the card's volume is (exfat.rs's exfat_name): 1 to
+/// 255 UTF-16 units, no control characters, none of "*/:<>?\|
+pub fn card_name(name: &str) -> bool {
+    let units = name.encode_utf16().count();
+    (1..=255).contains(&units)
+        && !name.chars().any(|c| (c as u32) < 0x20 || "\"*/:<>?\\|".contains(c))
+        && name != "."
+        && name != ".."
+}
+
+/// The files a sheet names, each one there: a CUE's and a GDI's tracks, a
+/// .ccd's .img and .sub, an .mds's .mdf. Err names one that isn't there
+fn sheet_files(main: &Path) -> Result<Vec<PathBuf>, String> {
+    let dir = main.parent().unwrap_or(Path::new(""));
+    let named = match ext(main).as_str() {
+        "cue" => beehive::disc::cue_files(main),
+        "gdi" => beehive::disc::gdi_files(main),
+        "ccd" => ["img", "sub"].iter().map(|e| dir.join(format!("{}.{e}", stem(main)))).filter(|p| p.is_file()).collect(),
+        "mds" => vec![dir.join(format!("{}.mdf", stem(main)))],
+        _ => Vec::new(),
+    };
+    if matches!(ext(main).as_str(), "cue" | "gdi") && named.is_empty() {
+        return Err("names no track files".into());
+    }
+    for f in &named {
+        if !f.is_file() {
+            return Err(format!("names {}, which isn't there", file_name(f)));
+        }
+    }
+    Ok(named)
+}
+
+fn size(p: &Path) -> u64 {
+    std::fs::metadata(p).map(|m| m.len()).unwrap_or(0)
+}
+
+/// A unit: `main` and `extra`, each by its path from main's folder
+fn unit(main: &Path, extra: &[PathBuf]) -> Result<Unit, String> {
+    let dir = main.parent().unwrap_or(Path::new(""));
+    let mut files = Vec::new();
+    let mut seen = HashSet::new();
+    for f in std::iter::once(main).chain(extra.iter().map(PathBuf::as_path)) {
+        if !seen.insert(f.to_path_buf()) {
+            continue;
+        }
+        let rel = rel_from(dir, f).ok_or_else(|| format!("names {}, outside its folder", f.display()))?;
+        if let Some(bad) = rel.iter().find(|n| !card_name(n)) {
+            return Err(format!("has a name the card can't take: {bad}"));
+        }
+        files.push((f.to_path_buf(), rel, size(f)));
+    }
+    Ok(Unit { main: main.to_path_buf(), files })
+}
+
+/// The shelf a game's main file goes on, and how that was known; None with
+/// the shelves the player can choose from
+fn decide(main: &Path, ancestors: &[String], msu_md: bool)
+    -> Result<(Option<&'static str>, Vec<&'static str>, String), String> {
+    let takers = takers(main);
+    let e = ext(main);
+    let takes = |t: &str| takers.contains(&t);
+    if msu_md {
+        return Ok((Some("MD"), takers, "an MSU-MD game: a Genesis ROM with its disc".into()));
+    }
+    if e == "hive" {
+        if let Some(t) = by_hive(main).filter(|t| takes(t)) {
+            return Ok((Some(t), takers, "its .hive says so".into()));
+        }
+    }
+    if DISCS.contains(&e.as_str()) {
+        if let Some(t) = by_disc(main).filter(|t| takes(t)) {
+            return Ok((Some(t), takers, "read from the disc".into()));
+        }
+    }
+    for name in ancestors {
+        match folder_shelf(name) {
+            Some(t) if takes(t) => return Ok((Some(t), takers, format!("by its folder, {name}"))),
+            // A zip in a shelf's folder whose core can't open it: that
+            // shelf's, packed, never an arcade game by its extension
+            Some(t) if e == "zip" => {
+                let folder = shelf_of(t).map_or(t, |s| s.folder);
+                return Err(format!("is a .{e}, and the {folder} shelf doesn't take .{e} files: unpack it first"));
+            }
+            _ => {}
+        }
+    }
+    if let Some(t) = by_extension(main, &takers) {
+        return Ok((Some(t), takers, format!("by its .{e}")));
+    }
+    if e == "7z" {
+        match in_7z(main) {
+            Some(InZip::Game(t)) => return Ok((Some(t), takers, "by the file in its .7z".into())),
+            Some(InZip::Nothing) => return Err("is a .7z with no game in it".into()),
+            Some(InZip::Could(could)) if !could.is_empty() => return Ok((None, could, String::new())),
+            _ => return Err("is a .7z that can't be read".into()),
+        }
+    }
+    if e == "zip" {
+        match in_zip(main) {
+            Some(InZip::Game(t)) => return Ok((Some(t), takers, "by the file in its zip".into())),
+            Some(InZip::Nothing) => return Err("is a zip with no game in it".into()),
+            Some(InZip::Could(could)) if !could.is_empty() => return Ok((None, could, String::new())),
+            _ => {}
+        }
+    }
+    Ok((None, takers, String::new()))
+}
+
+/// Look through the player's `picked` folders and files for games. `volume`,
+/// the card's, is never looked in, and says which games are on it already
+pub fn scan(picked: &[PathBuf], volume: Option<&Path>, progress: &mut dyn FnMut(usize),
+            cancelled: &dyn Fn() -> bool) -> Scan {
+    let mut out = Scan::default();
+    let mut files = Vec::new();
+    out.cut = walk(picked, volume, &mut files, &mut out.left_out, cancelled);
+    // Each file's folders, nearest first, up to the folder picked (named too)
+    let roots: Vec<PathBuf> = picked.iter().map(|p| if p.is_dir() { p.clone() } else { p.parent().map(Path::to_path_buf).unwrap_or_default() }).collect();
+    let ancestors = |f: &Path| -> Vec<String> {
+        let root = roots.iter().filter(|r| f.starts_with(r)).max_by_key(|r| r.components().count());
+        let mut names = Vec::new();
+        let mut at = f.parent();
+        while let Some(d) = at {
+            names.push(file_name(d));
+            if Some(d) == root.map(PathBuf::as_path) {
+                break;
+            }
+            at = d.parent();
+        }
+        names
+    };
+    let mut claimed: HashSet<PathBuf> = HashSet::new();
+    let mut found: Vec<Found> = Vec::new();
+    let by_lower: HashMap<String, PathBuf> =
+        files.iter().map(|f| (f.to_string_lossy().to_lowercase(), f.clone())).collect();
+    let sibling = |f: &Path, e: &str| -> Option<PathBuf> {
+        let want = f.with_file_name(format!("{}.{e}", stem(f)));
+        by_lower.get(&want.to_string_lossy().to_lowercase()).cloned()
+    };
+    let left = |out: &mut Scan, f: &Path, why: String| out.left_out.push(LeftOut { path: f.display().to_string(), why });
+
+    // A disc and the files its sheet names
+    let disc_unit = |f: &Path| -> Result<Unit, String> { sheet_files(f).and_then(|named| unit(f, &named)) };
+
+    // 1. Playlists, with their discs
+    for (n, f) in files.iter().enumerate() {
+        if ext(f) != "m3u" || cancelled() {
+            continue;
+        }
+        progress(n);
+        let units: Result<Vec<Unit>, String> = beehive::multidisc::read_m3u(f)
+            .map_err(|e| format!("{e:#}"))
+            .and_then(|discs| {
+                if discs.is_empty() {
+                    return Err("lists no discs".into());
+                }
+                discs
+                    .iter()
+                    .map(|d| if d.is_file() { disc_unit(d) } else { Err(format!("lists {}, which isn't there", file_name(d))) })
+                    .collect()
+            });
+        match units {
+            Ok(units) => {
+                for u in &units {
+                    claimed.extend(u.files.iter().map(|(p, _, _)| p.clone()));
+                }
+                claimed.insert(f.clone());
+                let (tag, choices, why) = match decide(&units[0].main, &ancestors(&units[0].main), false) {
+                    Ok(d) => d,
+                    Err(why) => {
+                        left(&mut out, f, why);
+                        continue;
+                    }
+                };
+                // The game's shelf must take every disc's file
+                let tag = tag.filter(|t| units.iter().all(|u| takers(&u.main).contains(t)));
+                let title = stem(f);
+                if !card_name(&format!(".{title}")) || !card_name(&format!("{title}.m3u")) {
+                    left(&mut out, f, format!("has a name the card can't take: {title}"));
+                    continue;
+                }
+                found.push(Found { name: title.clone(), units, title: Some(title), tag, choices, why });
+            }
+            Err(why) => {
+                claimed.insert(f.clone());
+                left(&mut out, f, why)
+            }
+        }
+    }
+    // 2. An MSU-MD ROM claims its disc; an MSU-1 ROM its .msu and tracks
+    let mut msu_md: HashSet<PathBuf> = HashSet::new();
+    let mut extras: HashMap<PathBuf, Vec<PathBuf>> = HashMap::new();
+    for f in &files {
+        if claimed.contains(f) {
+            continue;
+        }
+        match ext(f).as_str() {
+            "md" | "gen" | "bin" | "smd" => {
+                if let Some(disc) = sibling(f, "cue").or_else(|| sibling(f, "chd")).filter(|d| !claimed.contains(d)) {
+                    let mut with = vec![disc.clone()];
+                    if ext(&disc) == "cue" {
+                        with.extend(sheet_files(&disc).unwrap_or_default());
+                    }
+                    // A disc's own track, named by its sheet, is no cartridge
+                    if with.contains(f) {
+                        continue;
+                    }
+                    claimed.extend(with.iter().cloned());
+                    msu_md.insert(f.clone());
+                    extras.insert(f.clone(), with);
+                }
+            }
+            "sfc" | "smc" => {
+                if let Some(msu) = sibling(f, "msu") {
+                    let s = stem(f).to_lowercase();
+                    let mut with = vec![msu];
+                    with.extend(files.iter().filter(|g| {
+                        g.parent() == f.parent() && ext(g) == "pcm" && {
+                            let gs = stem(g).to_lowercase();
+                            gs.strip_prefix(&s).and_then(|r| r.strip_prefix('-')).is_some_and(|n| n.bytes().all(|b| b.is_ascii_digit()) && !n.is_empty())
+                        }
+                    }).cloned());
+                    claimed.extend(with.iter().cloned());
+                    extras.insert(f.clone(), with);
+                }
+            }
+            _ => {}
+        }
+    }
+    // 3. Sheets claim their tracks
+    for f in &files {
+        if claimed.contains(f) || !matches!(ext(f).as_str(), "cue" | "gdi" | "ccd" | "mds") {
+            continue;
+        }
+        if let Ok(named) = sheet_files(f) {
+            claimed.extend(named.into_iter().filter(|n| n != f));
+        }
+    }
+    // 4. Every other file a shelf takes is a game
+    for (n, f) in files.iter().enumerate() {
+        if cancelled() {
+            break;
+        }
+        if claimed.contains(f) {
+            continue;
+        }
+        if takers(f).is_empty() {
+            out.other += 1;
+            continue;
+        }
+        progress(n);
+        let u = match extras.get(f) {
+            Some(with) => unit(f, with),
+            None => disc_unit(f),
+        };
+        match u {
+            Ok(u) => match decide(f, &ancestors(f), msu_md.contains(f)) {
+                Ok((tag, choices, why)) => found.push(Found { name: stem(f), units: vec![u], title: None, tag, choices, why }),
+                Err(why) => left(&mut out, f, why),
+            },
+            Err(why) => left(&mut out, f, why),
+        }
+    }
+    // 5. Discs named "(Disc N)" in one folder, for one shelf, are one game
+    type Set = (PathBuf, String, Option<&'static str>);
+    let mut sets: HashMap<Set, Vec<(usize, usize)>> = HashMap::new();
+    for (i, g) in found.iter().enumerate() {
+        let main = &g.units[0].main;
+        if g.title.is_none() && g.units.len() == 1 && DISC_LIKE.contains(&ext(main).as_str()) {
+            if let Some((title, disc)) = beehive::multidisc::disc_number(&stem(main)) {
+                sets.entry((main.parent().map(Path::to_path_buf).unwrap_or_default(), title, g.tag)).or_default().push((i, disc));
+            }
+        }
+    }
+    let mut gone = HashSet::new();
+    let mut sets: Vec<_> = sets.into_iter().filter(|(_, v)| v.len() > 1).collect();
+    sets.sort_by_key(|(_, v)| v.iter().map(|(i, _)| *i).min());
+    for ((_, title, _), mut discs) in sets {
+        discs.sort_by_key(|(_, d)| *d);
+        let first = discs[0].0;
+        let units = discs.iter().map(|(i, _)| found[*i].units[0].clone()).collect();
+        let g = Found { name: title.clone(), units, title: Some(title), ..found[first].clone() };
+        gone.extend(discs.iter().map(|(i, _)| *i));
+        found.push(g);
+    }
+    let mut kept: Vec<Found> = found.into_iter().enumerate().filter(|(i, _)| !gone.contains(i)).map(|(_, g)| g).collect();
+    kept.sort_by_key(|g| g.name.to_lowercase());
+    out.conv = kept.iter().map(|g| {
+        g.units.iter().map(|u| {
+            let files: Vec<PathBuf> = u.files.iter().map(|f| f.0.clone()).collect();
+            let psp = g.tag == Some("PSP") || (ext(&u.main) == "iso" && by_disc(&u.main) == Some("PSP"));
+            convert::unit(&u.main, &files, u.files.iter().map(|f| f.2).sum(), psp.then_some("PSP"))
+        }).collect()
+    }).collect();
+    out.found = kept;
+    out.games = out.found.iter().zip(&out.conv).enumerate().map(|(id, (g, c))| game(id, g, c, volume)).collect();
+    out
+}
+
+fn game(id: usize, g: &Found, conv: &[convert::Unit], volume: Option<&Path>) -> Game {
+    let files: Vec<&(PathBuf, Vec<String>, u64)> = g.units.iter().flat_map(|u| &u.files).collect();
+    let makes: BTreeMap<String, Vec<Make>> = g.choices.iter().chain(g.tag.iter())
+        .map(|t| (t.to_string(), makes_on(g, conv, t)))
+        .filter(|(_, m)| !m.is_empty())
+        .collect();
+    Game {
+        id,
+        name: g.name.clone(),
+        tag: g.tag.filter(|t| makes.contains_key(*t)).map(str::to_string),
+        choices: g.choices.iter().filter(|t| makes.contains_key(**t)).map(|t| t.to_string()).collect(),
+        info: convert::info(conv),
+        makes,
+        why: g.why.clone(),
+        bytes: files.iter().map(|f| f.2).sum(),
+        files: files.len(),
+        discs: g.units.len(),
+        card: match (g.tag, volume) {
+            (Some(t), Some(v)) => on_card(&place(g, t), v),
+            _ => OnCard::New,
+        },
+    }
+}
+
+/// What game `g` can be made into on shelf `tag`: a .7z as it is where the
+/// shelf takes .7z, else as a .zip where it takes .zip, else its one game
+/// file unpacked; anything else as it is, or into each format Beehive can
+/// make of every disc that the shelf lists
+fn makes_on(g: &Found, conv: &[convert::Unit], tag: &str) -> Vec<Make> {
+    let Some(shelf) = shelf_of(tag) else { return Vec::new() };
+    let takes = |e: &str| shelf.exts.contains(&e);
+    if conv.iter().any(|u| u.sevenz.is_some()) {
+        return if takes("7z") {
+            vec![Make::Same]
+        } else if takes("zip") {
+            vec![Make::Zip]
+        } else if conv.iter().all(|u| u.sevenz.as_ref().is_some_and(|e| convert::one_game(e, shelf.exts).is_some())) {
+            vec![Make::Unpack]
+        } else {
+            Vec::new()
+        };
+    }
+    let mut out = Vec::new();
+    if g.units.iter().all(|u| takers(&u.main).contains(&tag)) {
+        out.push(Make::Same);
+    }
+    for m in convert::info(conv).makes {
+        if m.extension().is_some_and(&takes) && matches!(m, Make::Hive | Make::Chd) {
+            out.push(m);
+        }
+    }
+    out
+}
+
+/// A game laid out on a shelf: each file's path under Roms/<folder>, and the
+/// playlist's name and text for a multi-disc one
+#[derive(Clone, Debug)]
+pub struct Placed {
+    pub folder: &'static str,
+    pub files: Vec<(PathBuf, Vec<String>, u64)>,
+    pub playlist: Option<(String, String)>,
+}
+
+/// `g` on shelf `tag`: a multi-disc game, on a shelf that takes .m3u, in a
+/// hidden folder named after it with the playlist beside it; anything else
+/// as it is
+fn place(g: &Found, tag: &str) -> Placed {
+    let shelf = shelf_of(tag).expect("a shelf's tag");
+    let multi = g.units.len() > 1 || g.title.is_some();
+    match &g.title {
+        Some(title) if multi && shelf.exts.contains(&"m3u") => {
+            let hidden = format!(".{title}");
+            let files = g.units.iter().flat_map(|u| &u.files).map(|(p, rel, n)| {
+                (p.clone(), std::iter::once(hidden.clone()).chain(rel.iter().cloned()).collect(), *n)
+            }).collect();
+            let text: String = g.units.iter().map(|u| format!("{hidden}/{}\n", u.files[0].1.join("/"))).collect();
+            Placed { folder: shelf.folder, files, playlist: Some((format!("{title}.m3u"), text)) }
+        }
+        _ => Placed {
+            folder: shelf.folder,
+            files: g.units.iter().flat_map(|u| u.files.clone()).collect(),
+            playlist: None,
+        },
+    }
+}
+
+fn dest(volume: &Path, folder: &str, rel: &[String]) -> PathBuf {
+    rel.iter().fold(volume.join("Roms").join(folder), |p, n| p.join(n))
+}
+
+/// Whether a placed game is on the card at `volume`
+fn on_card(p: &Placed, volume: &Path) -> OnCard {
+    let mut any = false;
+    let mut all = true;
+    for (_, rel, n) in &p.files {
+        match std::fs::metadata(dest(volume, p.folder, rel)) {
+            Ok(m) if m.len() == *n => any = true,
+            Ok(_) => return OnCard::Different,
+            Err(_) => all = false,
+        }
+    }
+    if let Some((name, text)) = &p.playlist {
+        match std::fs::read(dest(volume, p.folder, std::slice::from_ref(name))) {
+            Ok(t) if t == text.as_bytes() => any = true,
+            Ok(_) => return OnCard::Different,
+            Err(_) => all = false,
+        }
+    }
+    match (any, all) {
+        (true, true) => OnCard::Same,
+        (true, false) => OnCard::Different,
+        _ => OnCard::New,
+    }
+}
+
+/// The player's choice for one game: its shelf (the found one, or one of
+/// its choices), what it is made into there, at which quality, and whether
+/// it overwrites the game on the card (asked, as Beehive's Send to Device
+/// asks); `reuse`: a file made before, in the folder kept, is sent as it is
+#[derive(serde::Deserialize, Clone, Debug)]
+pub struct Pick {
+    pub id: usize,
+    pub tag: String,
+    #[serde(default = "same")]
+    pub make: Make,
+    #[serde(default = "handheld")]
+    pub preset: beehive::pack::Preset,
+    #[serde(default)]
+    pub overwrite: bool,
+    #[serde(default)]
+    pub reuse: bool,
+}
+
+fn same() -> Make {
+    Make::Same
+}
+fn handheld() -> beehive::pack::Preset {
+    beehive::pack::Preset::Handheld
+}
+
+/// One game to add: as found, and as the player chose
+#[derive(Clone, Debug)]
+pub struct Job {
+    found: Found,
+    conv: Vec<convert::Unit>,
+    pub tag: &'static str,
+    pub make: Make,
+    pub preset: beehive::pack::Preset,
+    pub overwrite: bool,
+    pub reuse: bool,
+}
+
+impl Scan {
+    /// Game `id` on shelf `tag`, where it can go there
+    pub fn placed(&self, id: usize, tag: &str) -> Result<Placed, String> {
+        let g = self.found.get(id).ok_or("That game isn't in the list anymore. Look through the folders again.")?;
+        if !g.choices.contains(&tag) {
+            return Err(format!("{} can't go on that shelf.", g.name));
+        }
+        Ok(place(g, tag))
+    }
+
+    /// Whether game `id` is on the card on shelf `tag`
+    pub fn on_card(&self, id: usize, tag: &str, volume: &Path) -> Result<OnCard, String> {
+        Ok(on_card(&self.placed(id, tag)?, volume))
+    }
+
+    /// The player's pick, checked: a shelf the game can go on, made into
+    /// something it can be there
+    pub fn job(&self, p: &Pick) -> Result<Job, String> {
+        let g = self.found.get(p.id).ok_or("That game isn't in the list anymore. Look through the folders again.")?;
+        let tag = *g.choices.iter().find(|t| **t == p.tag).ok_or_else(|| format!("{} can't go on that shelf.", g.name))?;
+        let conv = self.conv[p.id].clone();
+        if !makes_on(g, &conv, tag).contains(&p.make) {
+            return Err(format!("{} can't be made into that for its shelf.", g.name));
+        }
+        Ok(Job { found: g.clone(), conv, tag, make: p.make, preset: p.preset, overwrite: p.overwrite, reuse: p.reuse })
+    }
+}
+
+impl Job {
+    pub fn name(&self) -> &str {
+        &self.found.name
+    }
+
+    /// Each disc's new file's name, for what it is made into
+    fn names(&self) -> Vec<String> {
+        self.found.units.iter().zip(&self.conv).map(|(u, c)| match (self.make, c.sevenz.as_ref()) {
+            (Make::Unpack, Some(entries)) => {
+                let shelf = shelf_of(self.tag).expect("a shelf");
+                convert::one_game(entries, shelf.exts).map(|g| file_name(Path::new(&g))).unwrap_or_default()
+            }
+            (m, _) => format!("{}.{}", stem(&u.main), m.extension().unwrap_or("")),
+        }).collect()
+    }
+
+    /// The game as it goes on the card, before anything is made: names
+    /// only (no sizes), for whether it is there
+    fn planned(&self) -> Placed {
+        if self.make == Make::Same {
+            return place(&self.found, self.tag);
+        }
+        let units = self.names().into_iter().map(|n| crate::games::Unit {
+            main: PathBuf::from(&n),
+            files: vec![(PathBuf::from(&n), vec![n], 0)],
+        }).collect();
+        place(&Found { units, ..self.found.clone() }, self.tag)
+    }
+
+    /// Whether any of its files, or its playlist, is on the card (Beehive
+    /// asks then: Skip, Overwrite)
+    pub fn on_card(&self, volume: &Path) -> bool {
+        let p = self.planned();
+        p.files.iter().any(|(_, rel, _)| dest(volume, p.folder, rel).exists())
+            || p.playlist.as_ref().is_some_and(|(n, _)| dest(volume, p.folder, std::slice::from_ref(n)).exists())
+    }
+
+    /// The folder its new files go in under `base`: a multi-disc game's in
+    /// a hidden folder named after it, beside its playlist, as Beehive
+    /// keeps them
+    fn made_dir(&self, base: &Path) -> PathBuf {
+        match &self.found.title {
+            Some(t) if self.found.units.len() > 1 => base.join(format!(".{t}")),
+            _ => base.to_path_buf(),
+        }
+    }
+
+    /// Whether what it is made into is in `base` already (a folder kept
+    /// from before): asked about, as Beehive asks
+    pub fn made_there(&self, base: &Path) -> bool {
+        self.make != Make::Same && self.names().iter().any(|n| self.made_dir(base).join(n).exists())
+    }
+
+    /// Bytes the card needs for it, about (made into something, the
+    /// estimate)
+    pub fn bytes(&self) -> u64 {
+        let info = convert::info(&self.conv);
+        match self.make {
+            Make::Same => self.found.units.iter().flat_map(|u| &u.files).map(|f| on_disk(f.2)).sum(),
+            Make::Hive => info.hive.get(&self.preset).copied().unwrap_or(0),
+            Make::Chd => info.chd,
+            Make::Zip | Make::Unpack => info.unpacked,
+        }
+    }
+
+    /// Makes the game into what was chosen, in `base`, and lays out what
+    /// was made on its shelf; as it is, just laid out. Returns that and
+    /// whether anything was made
+    pub fn prepare(&self, base: &Path, progress: &(dyn Fn(f64) + Sync), cancel: &AtomicBool)
+        -> Result<Placed, String> {
+        if self.make == Make::Same {
+            return Ok(place(&self.found, self.tag));
+        }
+        let shelf = shelf_of(self.tag).expect("a shelf");
+        let dir = self.made_dir(base);
+        let names = self.names();
+        let n = self.found.units.len() as f64;
+        let mut units = Vec::new();
+        for (i, ((u, c), name)) in self.found.units.iter().zip(&self.conv).zip(&names).enumerate() {
+            let there = dir.join(name);
+            let made = if self.reuse && there.is_file() {
+                vec![there]
+            } else {
+                let _ = std::fs::remove_file(&there);
+                let part = |f: f64| progress((i as f64 + f) / n);
+                convert::make(c, &u.main, self.make, self.preset, &dir, name, shelf.exts, &part, cancel)?
+            };
+            let rel = |f: &PathBuf| vec![file_name(f)];
+            units.push(crate::games::Unit {
+                main: made[0].clone(),
+                files: made.iter().map(|f| (f.clone(), rel(f), size(f))).collect(),
+            });
+        }
+        let placed = place(&Found { units, ..self.found.clone() }, self.tag);
+        // The kept files a whole game too: its playlist beside its folder
+        if let Some((name, text)) = &placed.playlist {
+            std::fs::write(base.join(name), text).map_err(|e| format!("Writing {name}: {e}"))?;
+        }
+        progress(1.0);
+        Ok(placed)
+    }
+}
+
+/// Bytes a file needs on the card: exFAT's clusters, at most 32 KB each
+fn on_disk(n: u64) -> u64 {
+    n.div_ceil(crate::exfat::CLUSTER) * crate::exfat::CLUSTER
+}
+
+/// What a send did, as Beehive's Send to Device reports it
+#[derive(Serialize, Clone, Debug, Default, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Sent {
+    pub copied: usize,
+    /// On the card already, and not to be overwritten
+    pub already_there: usize,
+    pub bytes: u64,
+    /// Games that couldn't be made or copied: name and why
+    pub failed: Vec<(String, String)>,
+    pub stopped: bool,
+    /// The card went away: the picks (by their place in the list) not sent
+    pub card_removed: Option<Vec<usize>>,
+    /// Games made into something first
+    pub made: usize,
+}
+
+/// One game to send: its name, as laid out, and whether it overwrites
+pub struct Item {
+    pub index: usize,
+    pub name: String,
+    pub placed: Placed,
+    pub overwrite: bool,
+}
+
+/// Sends `items` onto the card mounted at `volume`, one game at a time, as
+/// Beehive's Send to Device does: a game on the card already is left unless
+/// it is to be overwritten; each file to a hidden name, read back and
+/// compared, then renamed, a multi-disc game's discs first and its playlist
+/// last; a game that fails is reported and the next one sent; the card
+/// gone stops it, with the games not sent. `step`: game i starts
+pub fn send(volume: &Path, items: &[Item], sent: &mut Sent, progress: &mut dyn FnMut(Progress),
+            step: &dyn Fn(usize, &str), cancelled: &dyn Fn() -> bool) {
+    let total: u64 = items.iter().flat_map(|i| &i.placed.files).map(|f| f.2).sum();
+    let mut done = 0u64;
+    progress(Progress::GameCopy { done, total });
+    for (k, it) in items.iter().enumerate() {
+        if cancelled() {
+            sent.stopped = true;
+            break;
+        }
+        step(k, &it.name);
+        let g = &it.placed;
+        let there = g.files.iter().any(|(_, rel, _)| dest(volume, g.folder, rel).exists())
+            || g.playlist.as_ref().is_some_and(|(n, _)| dest(volume, g.folder, std::slice::from_ref(n)).exists());
+        let bytes: u64 = g.files.iter().map(|f| f.2).sum();
+        if there && !it.overwrite {
+            sent.already_there += 1;
+            done += bytes;
+            progress(Progress::GameCopy { done, total });
+            continue;
+        }
+        let r = (|| -> Result<(), String> {
+            for (src, rel, n) in &g.files {
+                let now = std::fs::metadata(src).map_err(|e| format!("Reading {}: {e}", src.display()))?;
+                if now.len() != *n {
+                    return Err(format!("{} changed since the folders were looked through: look again.", src.display()));
+                }
+                let parts: Vec<&str> = std::iter::once("Roms").chain(std::iter::once(g.folder))
+                    .chain(rel[..rel.len() - 1].iter().map(String::as_str)).collect();
+                let dir = crate::drive::plain_dir(volume, &parts)?;
+                let name = rel.last().expect("a file name");
+                let mut f = std::fs::File::open(src).map_err(|e| format!("Reading {}: {e}", src.display()))?;
+                put(&dir, name, &mut f, *n, &mut |c| progress(Progress::GameCopy { done: done + c, total }), cancelled)?;
+                done += n;
+            }
+            if let Some((name, text)) = &g.playlist {
+                let dir = crate::drive::plain_dir(volume, &["Roms", g.folder])?;
+                put(&dir, name, &mut text.as_bytes(), text.len() as u64, &mut |_| {}, cancelled)?;
+            }
+            Ok(())
+        })();
+        match r {
+            Ok(()) => {
+                sent.copied += 1;
+                sent.bytes += bytes;
+            }
+            Err(_) if cancelled() => {
+                sent.stopped = true;
+                break;
+            }
+            Err(_) if !volume.is_dir() => {
+                sent.card_removed = Some(items[k..].iter().map(|i| i.index).collect());
+                break;
+            }
+            Err(e) => sent.failed.push((it.name.clone(), e)),
+        }
+    }
+    progress(Progress::GameCopy { done: total.max(done), total });
+}
+
+/// `n` bytes from `from` into `dir/name`: to a hidden name, synced, read
+/// back past the cache and compared, then renamed over the name
+fn put(dir: &Path, name: &str, from: &mut dyn Read, n: u64, progress: &mut dyn FnMut(u64),
+       cancelled: &dyn Fn() -> bool) -> Result<(), String> {
+    let part = dir.join(format!(".{name}.part"));
+    let to = dir.join(name);
+    let _ = std::fs::remove_file(&part);
+    let result = (|| {
+        let mut w = std::fs::OpenOptions::new().write(true).create_new(true).open(&part)
+            .map_err(|e| format!("Copying {name} to the card: {e}"))?;
+        let mut want = Sha256::new();
+        let mut buf = vec![0u8; 1 << 20];
+        let mut done = 0u64;
+        loop {
+            if cancelled() {
+                return Err("cancelled".to_string());
+            }
+            let k = from.read(&mut buf).map_err(|e| format!("Reading {name}: {e}"))?;
+            if k == 0 {
+                break;
+            }
+            w.write_all(&buf[..k]).map_err(|e| format!("Copying {name} to the card: {e}"))?;
+            want.update(&buf[..k]);
+            done += k as u64;
+            progress(done);
+        }
+        if done != n {
+            return Err(format!("{name} changed while it was copied. Try again."));
+        }
+        w.sync_all().map_err(|e| format!("Copying {name} to the card: {e}"))?;
+        drop(w);
+        let mut r = crate::portmaster::uncached(&part).map_err(|e| format!("Reading {name} back from the card: {e}"))?;
+        let mut got = Sha256::new();
+        loop {
+            if cancelled() {
+                return Err("cancelled".to_string());
+            }
+            let k = r.read(&mut buf).map_err(|e| format!("Reading {name} back from the card: {e}"))?;
+            if k == 0 {
+                break;
+            }
+            got.update(&buf[..k]);
+        }
+        if got.finalize() != want.finalize() {
+            return Err(format!("The card didn't read back {name} as it was written. The card may be failing: try again, or another card."));
+        }
+        std::fs::rename(&part, &to)
+            .or_else(|_| std::fs::remove_file(&to).and_then(|_| std::fs::rename(&part, &to)))
+            .map_err(|e| format!("Putting {name} on the card: {e}"))
+    })();
+    if result.is_err() {
+        let _ = std::fs::remove_file(&part);
+    }
+    result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn temp(name: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("zyperos-games-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    fn file(at: &Path, rel: &str, bytes: &[u8]) -> PathBuf {
+        let p = at.join(rel);
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(&p, bytes).unwrap();
+        p
+    }
+
+    fn found(s: &Scan, name: &str) -> Game {
+        s.games.iter().find(|g| g.name == name).unwrap_or_else(|| panic!("{name} not in {:?}", s.games)).clone()
+    }
+
+    #[test]
+    fn the_shelves_are_config_systems_cfgs() {
+        let cfg: Vec<(String, String, Vec<String>)> = include_str!("../../../config/systems.cfg")
+            .lines()
+            .filter(|l| l.starts_with("sys|"))
+            .map(|l| l.split('|').collect::<Vec<_>>())
+            .filter(|f| f[4] != "PRT")
+            .map(|f| (f[4].to_string(), f[2].to_string(), f[7].split(',').map(str::to_string).collect()))
+            .collect();
+        let ours: Vec<(String, String, Vec<String>)> = SHELVES
+            .iter()
+            .map(|s| (s.tag.to_string(), s.folder.to_string(), s.exts.iter().map(|e| e.to_string()).collect()))
+            .collect();
+        assert_eq!(ours, cfg, "games.rs's SHELVES is not config/systems.cfg's sys lines");
+        for (tag, _) in ALIASES {
+            assert!(shelf_of(tag).is_some(), "{tag}");
+        }
+        // No alias names two shelves
+        let mut seen = HashMap::new();
+        for (tag, names) in ALIASES {
+            for n in names {
+                assert_eq!(*n, key(n));
+                if let Some(was) = seen.insert(*n, tag) {
+                    panic!("{n} is {was}'s and {tag}'s");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn folder_names() {
+        assert_eq!(folder_shelf("SNES"), Some("SFC"));
+        assert_eq!(folder_shelf("Super Nintendo Entertainment System (SFC)"), Some("SFC"));
+        assert_eq!(folder_shelf("Mega Drive"), Some("MD"));
+        assert_eq!(folder_shelf("psx"), Some("PS1"));
+        assert_eq!(folder_shelf("Game & Watch"), Some("GW"));
+        assert_eq!(folder_shelf("TurboGrafx-16"), Some("PCE"));
+        assert_eq!(folder_shelf("Sega CD"), Some("SEGACD"));
+        assert_eq!(folder_shelf("Neo Geo CD"), Some("NEOCD"));
+        assert_eq!(folder_shelf("Downloads"), None);
+        // No-Intro's and others' names
+        assert_eq!(folder_shelf("Nintendo - Super Nintendo Entertainment System"), Some("SFC"));
+        assert_eq!(folder_shelf("Sega - Mega Drive - Genesis"), Some("MD"));
+        assert_eq!(folder_shelf("Sega - Master System - Mark III"), Some("SMS"));
+        assert_eq!(folder_shelf("Nintendo - Nintendo 64 (BigEndian)"), Some("N64"));
+        assert_eq!(folder_shelf("Nintendo - Family Computer Disk System (FDS)"), Some("NES"));
+        assert_eq!(folder_shelf("NEC - PC Engine - TurboGrafx-16"), Some("PCE"));
+        assert_eq!(folder_shelf("Sony - PlayStation"), Some("PS1"));
+        assert_eq!(folder_shelf("Nintendo - Satellaview"), None);
+    }
+
+    #[test]
+    fn games_by_extension_folder_and_zip() {
+        let d = temp("kinds");
+        file(&d, "Mario.nes", b"NES\x1a");
+        file(&d, "loose/Zelda.gba", b"gba");
+        file(&d, "Pocket/Game.ngc", b"x");
+        file(&d, "Pocket/Old.ngp", b"x");
+        file(&d, "Atari 2600/Pitfall.bin", b"2600");
+        file(&d, "Nintendo 64/Mario 64.7z", b"7z");
+        file(&d, "Arcade/sf2.7z", b"7z");
+        file(&d, "stuff/Mystery.bin", b"??");
+        file(&d, "art/Mario.png", b"png");
+        file(&d, "Cart.p8.png", b"p8");
+        file(&d, "notes.txt", b"t");
+        file(&d, "Bios/scph1001.bin", b"bios");
+        file(&d, ".hidden/Hidden.nes", b"x");
+        let zip = d.join("Tetris.zip");
+        {
+            let mut w = zip::ZipWriter::new(std::fs::File::create(&zip).unwrap());
+            w.start_file("Tetris.gb", zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored)).unwrap();
+            w.write_all(b"gb").unwrap();
+            w.finish().unwrap();
+        }
+        let zipped = |name: &str, files: &[&str]| {
+            let mut w = zip::ZipWriter::new(std::fs::File::create(d.join(name)).unwrap());
+            for f in files {
+                w.start_file(*f, zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored)).unwrap();
+                w.write_all(b"x").unwrap();
+            }
+            w.finish().unwrap();
+        };
+        zipped("Mixed.zip", &["Mixed.rom", "readme.txt"]);
+        zipped("sf2set.zip", &["sf2.01", "sf2.02", "sf2.bin", "sf2_2.bin"]);
+        zipped("Docs.zip", &["readme.txt", "map.jpg"]);
+        let s = scan(std::slice::from_ref(&d), None, &mut |_| {}, &|| false);
+        let tag = |n: &str| found(&s, n).tag;
+        assert_eq!(tag("Mario").as_deref(), Some("NES"));
+        assert_eq!(found(&s, "Mario").why, "by its .nes");
+        assert_eq!(tag("Zelda").as_deref(), Some("GBA"));
+        assert_eq!(tag("Game").as_deref(), Some("NGPC"));
+        assert_eq!(tag("Old").as_deref(), Some("NGP"));
+        assert_eq!(tag("Pitfall").as_deref(), Some("A2600"));
+        assert_eq!(found(&s, "Pitfall").why, "by its folder, Atari 2600");
+        assert_eq!(tag("Mystery"), None);
+        assert_eq!(found(&s, "Mystery").choices, ["A2600", "COLECO", "A5200", "VECTREX", "A7800", "MD"]);
+        assert_eq!(tag("Tetris").as_deref(), Some("GB"));
+        assert_eq!(found(&s, "Tetris").why, "by the file in its zip");
+        assert_eq!(found(&s, "Mixed").choices, ["COLECO", "MSX2"]);
+        assert_eq!(found(&s, "sf2set").choices, ["NEOGEO", "ARCADE", "MAME", "NAOMI", "AW"]);
+        assert_eq!(tag("Cart.p8").as_deref(), Some("PICO8"));
+        assert_eq!(tag("sf2").as_deref(), Some("ARCADE"));
+        assert_eq!(s.left_out, [
+            LeftOut { path: d.join("Docs.zip").display().to_string(), why: "is a zip with no game in it".into() },
+        ]);
+        // A .7z in a shelf's folder goes on that shelf (repacked or unpacked
+        // when the card's copy is made)
+        assert_eq!(tag("Mario 64").as_deref(), Some("N64"));
+        assert_eq!(s.games.len(), 12, "{:?}", s.games);
+        assert_eq!(s.other, 2); // the picture and the note; Bios and .hidden never looked in
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn a_sheet_carries_its_tracks_and_discs_make_one_game() {
+        let d = temp("discs");
+        // Two PlayStation discs by name, in a PSX folder (their sectors are no
+        // disc's, so the folder says)
+        for n in 1..=2 {
+            file(&d, &format!("PSX/FF (Disc {n}).bin"), &[n; 2352]);
+            file(&d, &format!("PSX/FF (Disc {n}).cue"),
+                 format!("FILE \"FF (Disc {n}).bin\" BINARY\n  TRACK 01 MODE2/2352\n    INDEX 01 00:00:00\n").as_bytes());
+        }
+        file(&d, "Saturn/Panzer (Disc 1).cue", b"FILE \"Panzer (Disc 1).bin\" BINARY\n  TRACK 01 MODE1/2352\n    INDEX 01 00:00:00\n");
+        file(&d, "Saturn/Panzer (Disc 1).bin", &[0; 2352]);
+        file(&d, "Saturn/Panzer (Disc 2).cue", b"FILE \"Panzer (Disc 2).bin\" BINARY\n  TRACK 01 MODE1/2352\n    INDEX 01 00:00:00\n");
+        file(&d, "Saturn/Panzer (Disc 2).bin", &[0; 2352]);
+        file(&d, "Sega CD/Broken.cue", b"FILE \"Gone.bin\" BINARY\n  TRACK 01 MODE1/2352\n    INDEX 01 00:00:00\n");
+        // MSU-1: the ROM, its .msu and its tracks
+        file(&d, "SNES/Zelda.sfc", b"rom");
+        file(&d, "SNES/Zelda.msu", b"");
+        file(&d, "SNES/Zelda-1.pcm", b"MSU1....");
+        file(&d, "SNES/Zelda-12.pcm", b"MSU1....");
+        file(&d, "SNES/Zelda-x.pcm", b"MSU1....");
+        let s = scan(std::slice::from_ref(&d), None, &mut |_| {}, &|| false);
+        let ff = found(&s, "FF");
+        assert_eq!((ff.tag.as_deref(), ff.discs, ff.files), (Some("PS1"), 2, 4));
+        let p = s.placed(ff.id, "PS1").unwrap();
+        assert_eq!(p.playlist, Some(("FF.m3u".into(), ".FF/FF (Disc 1).cue\n.FF/FF (Disc 2).cue\n".into())));
+        assert!(p.files.iter().all(|(_, rel, _)| rel[0] == ".FF"));
+        // The Saturn's shelf takes no .m3u: its discs go as they are
+        let pz = found(&s, "Panzer");
+        let p = s.placed(pz.id, "SATURN").unwrap();
+        assert_eq!(p.playlist, None);
+        assert_eq!(p.files.iter().map(|(_, r, _)| r.join("/")).collect::<Vec<_>>(),
+                   ["Panzer (Disc 1).cue", "Panzer (Disc 1).bin", "Panzer (Disc 2).cue", "Panzer (Disc 2).bin"]);
+        let z = found(&s, "Zelda");
+        assert_eq!((z.tag.as_deref(), z.files), (Some("SFC"), 4));
+        assert_eq!(s.left_out.len(), 1);
+        assert!(s.left_out[0].why.contains("Gone.bin"), "{:?}", s.left_out);
+        assert!(s.placed(z.id, "PS1").is_err());
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn a_playlist_keeps_its_discs_together() {
+        let d = temp("m3u");
+        file(&d, "Dreamcast/Skies.m3u", b"#EXTM3U\r\nSkies (Disc 1).chd\r\nSkies (Disc 2).chd\r\n");
+        file(&d, "Dreamcast/Skies (Disc 1).chd", b"not a chd");
+        file(&d, "Dreamcast/Skies (Disc 2).chd", b"not a chd");
+        file(&d, "Dreamcast/Lost.m3u", b"Lost (Disc 1).chd\n");
+        let s = scan(&[d.join("Dreamcast")], None, &mut |_| {}, &|| false);
+        let g = found(&s, "Skies");
+        assert_eq!((g.tag.as_deref(), g.discs), (Some("DC"), 2));
+        assert_eq!(g.why, "by its folder, Dreamcast");
+        assert_eq!(s.placed(g.id, "DC").unwrap().playlist.unwrap().1, ".Skies/Skies (Disc 1).chd\n.Skies/Skies (Disc 2).chd\n");
+        assert_eq!(s.games.len(), 1);
+        assert_eq!(s.left_out, [LeftOut { path: d.join("Dreamcast/Lost.m3u").display().to_string(),
+                                          why: "lists Lost (Disc 1).chd, which isn't there".into() }]);
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn an_msu_md_rom_takes_its_disc() {
+        let d = temp("msumd");
+        file(&d, "games/Sonic.md", b"rom");
+        file(&d, "games/Sonic.cue", b"FILE \"Sonic.bin\" BINARY\n  TRACK 01 AUDIO\n    INDEX 01 00:00:00\n");
+        file(&d, "games/Sonic.bin", &[0; 2352]);
+        let s = scan(std::slice::from_ref(&d), None, &mut |_| {}, &|| false);
+        assert_eq!(s.games.len(), 1);
+        let g = found(&s, "Sonic");
+        assert_eq!((g.tag.as_deref(), g.files), (Some("MD"), 3));
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    /// Picks sent as the job sends them: made into something in `work`
+    /// first, then sent
+    fn send_picks(s: &Scan, card: &Path, work: &Path, picks: &[Pick]) -> (Sent, Vec<Progress>) {
+        let mut sent = Sent::default();
+        let mut items = Vec::new();
+        for (i, p) in picks.iter().enumerate() {
+            let j = s.job(p).unwrap();
+            match j.prepare(work, &|_| {}, &AtomicBool::new(false)) {
+                Ok(placed) => items.push(Item { index: i, name: j.name().into(), placed, overwrite: j.overwrite }),
+                Err(e) => sent.failed.push((j.name().into(), e)),
+            }
+        }
+        let mut seen = Vec::new();
+        send(card, &items, &mut sent, &mut |p| seen.push(p), &|_, _| {}, &|| false);
+        (sent, seen)
+    }
+
+    fn pick(s: &Scan, n: &str, make: Make, overwrite: bool) -> Pick {
+        let g = found(s, n);
+        Pick { id: g.id, tag: g.tag.clone().unwrap(), make, preset: handheld(), overwrite, reuse: false }
+    }
+
+    #[test]
+    fn sends_checks_and_leaves_whats_there() {
+        let d = temp("copy");
+        let src = d.join("src");
+        let card = d.join("card");
+        let work = d.join("work");
+        std::fs::create_dir_all(&card).unwrap();
+        file(&src, "Mario.nes", b"mario");
+        file(&src, "Luigi.nes", b"luigi");
+        file(&src, "Wario.nes", b"wario");
+        file(&card, "Roms/NES/Luigi.nes", b"luigi");
+        file(&card, "Roms/NES/Wario.nes", b"old wario!");
+        for n in 1..=2 {
+            file(&src, &format!("PSX/FF (Disc {n}).chd"), &[n; 10]);
+        }
+        let s = scan(std::slice::from_ref(&src), Some(&card), &mut |_| {}, &|| false);
+        assert_eq!(found(&s, "Mario").card, OnCard::New);
+        assert_eq!(found(&s, "Luigi").card, OnCard::Same);
+        assert_eq!(found(&s, "Wario").card, OnCard::Different);
+        let job = |n: &str| s.job(&pick(&s, n, Make::Same, false)).unwrap();
+        assert!(!job("Mario").on_card(&card) && job("Luigi").on_card(&card) && job("Wario").on_card(&card));
+        let picks: Vec<Pick> = ["Mario", "Luigi", "Wario", "FF"].iter().map(|n| pick(&s, n, Make::Same, false)).collect();
+        let (sent, seen) = send_picks(&s, &card, &work, &picks);
+        assert_eq!((sent.copied, sent.already_there, sent.bytes, sent.failed.len()), (2, 2, 25, 0));
+        assert_eq!(std::fs::read(card.join("Roms/NES/Mario.nes")).unwrap(), b"mario");
+        assert_eq!(std::fs::read(card.join("Roms/NES/Wario.nes")).unwrap(), b"old wario!");
+        assert_eq!(std::fs::read_to_string(card.join("Roms/PlayStation/FF.m3u")).unwrap(),
+                   ".FF/FF (Disc 1).chd\n.FF/FF (Disc 2).chd\n");
+        assert_eq!(std::fs::read(card.join("Roms/PlayStation/.FF/FF (Disc 2).chd")).unwrap(), [2; 10]);
+        assert_eq!(seen.last(), Some(&Progress::GameCopy { done: 35, total: 35 }));
+        // Overwritten when asked; nothing left behind
+        send_picks(&s, &card, &work, &[pick(&s, "Wario", Make::Same, true)]);
+        assert_eq!(std::fs::read(card.join("Roms/NES/Wario.nes")).unwrap(), b"wario");
+        let names: Vec<String> = std::fs::read_dir(card.join("Roms/NES")).unwrap().map(|e| file_name(&e.unwrap().path())).collect();
+        assert!(names.iter().all(|n| !n.ends_with(".part")), "{names:?}");
+        // A game that can't be sent is reported, and the next one goes
+        std::fs::remove_file(card.join("Roms/NES/Mario.nes")).unwrap();
+        std::fs::write(src.join("Luigi.nes"), b"longer luigi").unwrap();
+        let (sent, _) = send_picks(&s, &card, &work, &[pick(&s, "Luigi", Make::Same, true), pick(&s, "Mario", Make::Same, false)]);
+        assert_eq!((sent.copied, sent.failed.len()), (1, 1));
+        assert!(sent.failed[0].1.contains("changed since"), "{:?}", sent.failed);
+        // A shelf it can't be made into for is refused
+        assert!(s.job(&pick(&s, "Mario", Make::Chd, false)).is_err());
+        // The card's own folder is never looked in
+        let s = scan(std::slice::from_ref(&card), Some(&card), &mut |_| {}, &|| false);
+        assert!(s.games.is_empty() && s.left_out[0].why == "is on the card itself");
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn a_7z_is_repacked_or_unpacked_for_its_shelf() {
+        let d = temp("sevenz");
+        let src = d.join("src");
+        let card = d.join("card");
+        let work = d.join("work");
+        std::fs::create_dir_all(&card).unwrap();
+        let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("testdata/sevenz/game.7z");
+        std::fs::create_dir_all(src.join("Nintendo 64")).unwrap();
+        std::fs::create_dir_all(src.join("Arcade")).unwrap();
+        std::fs::copy(&fixture, src.join("Nintendo 64/Game.7z")).unwrap();
+        std::fs::copy(&fixture, src.join("Arcade/sf2.7z")).unwrap();
+        let s = scan(std::slice::from_ref(&src), Some(&card), &mut |_| {}, &|| false);
+        let g = found(&s, "Game");
+        assert_eq!((g.tag.as_deref(), g.makes["N64"].as_slice()), (Some("N64"), [Make::Zip].as_slice()));
+        assert_eq!(found(&s, "sf2").makes["ARCADE"], [Make::Same]);
+        let (sent, _) = send_picks(&s, &card, &work, &[pick(&s, "Game", Make::Zip, false), pick(&s, "sf2", Make::Same, false)]);
+        assert_eq!((sent.copied, sent.failed.len()), (2, 0), "{:?}", sent.failed);
+        let mut z = zip::ZipArchive::new(std::fs::File::open(card.join("Roms/Nintendo 64/Game.zip")).unwrap()).unwrap();
+        assert_eq!(z.by_name("Game.z64").unwrap().size(), 300 * 1024);
+        assert_eq!(std::fs::read(card.join("Roms/Arcade/sf2.7z")).unwrap(), std::fs::read(&fixture).unwrap());
+        assert!(work.join("Game.zip").is_file()); // the folder kept keeps it
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_on_the_card_is_refused() {
+        let d = temp("link");
+        let card = d.join("card");
+        let away = d.join("away");
+        std::fs::create_dir_all(card.join("Roms")).unwrap();
+        std::fs::create_dir_all(&away).unwrap();
+        std::os::unix::fs::symlink(&away, card.join("Roms/NES")).unwrap();
+        let src = file(&d, "src/Mario.nes", b"mario");
+        let s = scan(&[src.parent().unwrap().to_path_buf()], Some(&card), &mut |_| {}, &|| false);
+        let (sent, _) = send_picks(&s, &card, &d.join("work"), &[pick(&s, "Mario", Make::Same, false)]);
+        assert!(sent.failed[0].1.contains("link"), "{:?}", sent.failed);
+        assert_eq!(std::fs::read_dir(&away).unwrap().count(), 0);
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    /// Real games made into what they can best be and sent to a folder:
+    /// GAMES_DIR=<folder> CARD_DIR=<empty folder> cargo test games::tests::a_real_send -- --ignored --nocapture
+    #[test]
+    #[ignore]
+    fn a_real_send() {
+        let dir = PathBuf::from(std::env::var("GAMES_DIR").expect("GAMES_DIR"));
+        let card = PathBuf::from(std::env::var("CARD_DIR").expect("CARD_DIR"));
+        let s = scan(&[dir], Some(&card), &mut |_| {}, &|| false);
+        let picks: Vec<Pick> = s.games.iter().filter_map(|g| {
+            let tag = g.tag.clone()?;
+            let make = *g.makes[&tag].iter().find(|m| **m != Make::Same).unwrap_or(&Make::Same);
+            println!("{} on {tag}: {make:?} of {:?}, about {:?}", g.name, g.makes[&tag], g.info);
+            Some(Pick { id: g.id, tag, make, preset: handheld(), overwrite: false, reuse: false })
+        }).collect();
+        let t = std::time::Instant::now();
+        let (sent, _) = send_picks(&s, &card, &card.join("made"), &picks);
+        println!("{sent:?} in {:?}", t.elapsed());
+    }
+
+    /// What a look through real folders finds, to read:
+    /// GAMES_DIR=<folder> cargo test games::tests::a_real_scan -- --ignored --nocapture
+    #[test]
+    #[ignore]
+    fn a_real_scan() {
+        let dir = PathBuf::from(std::env::var("GAMES_DIR").expect("GAMES_DIR"));
+        let t = std::time::Instant::now();
+        let s = scan(&[dir], None, &mut |_| {}, &|| false);
+        let mut by: std::collections::BTreeMap<String, (usize, u64)> = Default::default();
+        for g in &s.games {
+            let e = by.entry(g.tag.clone().unwrap_or_else(|| "(choose)".into())).or_default();
+            e.0 += 1;
+            e.1 += g.bytes;
+        }
+        println!("{} games in {:?}, {} other files, cut {}", s.games.len(), t.elapsed(), s.other, s.cut);
+        for (t, (n, b)) in &by {
+            println!("  {t:10} {n:6} {:>8} MB", b / 1_000_000);
+        }
+        let mut whys: std::collections::BTreeMap<String, usize> = Default::default();
+        for g in &s.games {
+            *whys.entry(g.why.split(',').next().unwrap().to_string()).or_default() += 1;
+        }
+        println!("why: {whys:?}");
+        for g in s.games.iter().filter(|g| g.tag.is_none()).take(15) {
+            println!("  choose: {} {:?}", g.name, g.choices);
+        }
+        for g in s.games.iter().filter(|g| g.discs > 1).take(10) {
+            println!("  discs: {} {:?} {}", g.name, g.tag, g.discs);
+        }
+        for l in s.left_out.iter().take(15) {
+            println!("  left out: {} {}", l.path, l.why);
+        }
+        println!("left out: {}", s.left_out.len());
+    }
+
+    #[test]
+    fn card_names() {
+        assert!(card_name("Final Fantasy VII (Disc 1).cue"));
+        assert!(!card_name("What?.nes"));
+        assert!(!card_name("a:b"));
+        assert!(!card_name(""));
+        assert!(!card_name(&"x".repeat(256)));
+    }
+}

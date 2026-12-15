@@ -849,3 +849,49 @@ h1 { margin: 0 0 4px; font-size: var(--title); font-weight: 600; }
 @media (prefers-reduced-motion: reduce) {
 	*, *::before, *::after { animation-duration: 1ms !important; transition-duration: 1ms !important; }
 }
+
+/* Add games: the folders picked, each a row with its x; under them, Add
+ * folders and Add files. What was found, a group a shelf, each with how many
+ * are ticked and All and None, opening to its games: a box each, its name,
+ * and in text-dim its size and whether the card has it. A game whose shelf
+ * the player chooses has the shelves that take it to choose from. What was
+ * left out, and why, under a line to open */
+.game-add { display: flex; align-items: center; gap: 2px; padding: 2px 4px; }
+.game-add .hint { margin: 0 0 0 8px; }
+.game-source { display: flex; align-items: center; gap: 10px; padding: 6px 8px; border-radius: var(--radius-row); font-size: var(--meta); color: var(--text); }
+.game-source span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.game-source .x { position: static; flex: none; }
+.game-shelf { margin: 0 0 8px; }
+.game-shelf > summary { display: flex; align-items: center; gap: 2px; margin: 0 0 6px 2px; cursor: pointer; list-style: none; }
+.game-shelf > summary::-webkit-details-marker { display: none; }
+.game-shelf > summary h2 { margin: 0 6px 0 0; font-size: var(--meta); font-weight: 600; color: var(--text); }
+.game-shelf > summary::before { content: "\203A"; display: inline-block; width: 14px; color: var(--text-dim); transition: transform var(--move) var(--out); }
+.game-shelf[open] > summary::before { transform: rotate(90deg); }
+.game-shelf .link:disabled { color: var(--text-dim); opacity: 0.5; background: transparent; }
+.sys.game { padding: 5px 8px; }
+.sys.game .game-name { flex: 1; }
+.sys.game .game-meta { flex: none; color: var(--text-dim); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.sys.game .game-meta.warn { color: var(--warning); }
+.sys.game.there .game-name { color: var(--text-dim); }
+.sys.game select { flex: none; max-width: 170px; font: inherit; color: var(--text); background: var(--surface); border: var(--frame) solid var(--edge); border-radius: var(--radius-row); padding: 2px 4px; }
+#games-left > summary { cursor: pointer; font-size: var(--meta); color: var(--text-dim); margin: 0 0 6px 2px; }
+.game-left { margin: 0; padding: 0 2px 0 18px; font-size: var(--meta); color: var(--text-dim); max-height: 180px; overflow: auto; }
+.game-left li { overflow-wrap: anywhere; margin: 2px 0; }
+
+/* Add games, compressing (Beehive's Compress page): the audio quality on a
+ * slider of Beehive's seven steps, its tick marks under it, the step's words
+ * under those; each game's own format and quality */
+#quality { width: 100%; accent-color: var(--accent); margin: 4px 0 0; }
+.quality-ticks { display: flex; justify-content: space-between; padding: 0 6px; }
+.quality-ticks i { width: 2px; height: 6px; background: var(--edge); border-radius: var(--radius-bar); }
+.quality-ticks i.on { background: var(--accent); }
+.quality-descs span { display: none; margin: 6px 2px 0; }
+.quality-descs span.on { display: block; }
+#compress-list .sys.game select + select { margin-left: 4px; }
+/* Beehive's questions before a send, one at a time under the review */
+.inline-ask { margin-top: 12px; }
+.inline-ask .ask-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 10px; }
+/* Beehive's bee animations on the Write screen */
+.scenes { display: flex; justify-content: center; margin: 14px 0 4px; min-height: 0; }
+.scenes .bee-scene svg, .scenes .send-scene svg { width: 360px; height: 96px; }
+#finished-rest { margin-bottom: 8px; }

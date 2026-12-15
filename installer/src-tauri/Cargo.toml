@@ -31,6 +31,19 @@ fatfs = { version = "0.3", default-features = false, features = ["std", "alloc"]
 # files out: deflate only, through zlib-rs, so pure Rust and nothing to link
 zip = { version = "9.5", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
+# Add games (games.rs): Beehive's readers, for which machine a disc is, a
+# .hive's system, and multi-disc games' playlists; the same commit
+# mk/build-beehive.sh builds Beehive from, or newer
+# chd: the CHD writer Beehive writes CD images with, here for PSP discs (DVD
+# images, chdman createdvd), the same version and features as Beehive's
+chd = { version = "0.4", default-features = false, features = ["std", "fast_lzma", "want_raw_data_sector", "encode"] }
+# crc32fast: a .7z's files checked once repacked as a .zip
+crc32fast = "1"
+# sevenz-rust2: .7z games read, to be repacked as .zip (Diatom unpacks .zip
+# only), pure Rust
+sevenz-rust2 = { version = "0.28", default-features = false, features = ["deflate", "ppmd"] }
+beehive = { git = "https://github.com/moroboshi69/beehive", rev = "109026d9b9d72a790e6386e5ef51c11fb691a5cc" }
+
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 

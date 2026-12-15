@@ -570,6 +570,11 @@ pub enum Progress {
     /// ZyperOS's own files for that partition found in the image, before
     /// anything is written: in bytes of the image read (seed.rs)
     Seed { done: u64, total: u64 },
+    /// Add games (games.rs): the games' bytes copied and read back
+    GameCopy { done: u64, total: u64 },
+    /// Add games: games made into a .hive, .chd or .zip first, in
+    /// thousandths of each game
+    GameMake { done: u64, total: u64 },
 }
 
 /// The image, from its first byte, as many times as asked.

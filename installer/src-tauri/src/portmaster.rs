@@ -357,11 +357,11 @@ pub(crate) fn free_bytes(path: &Path) -> Option<u64> {
     Some(free)
 }
 
-/// A file's bytes as the card has them, not as this computer's memory does
-/// (pico8.rs's read_back, for a file too big to hold whole): its SHA-256
-fn card_sum(path: &Path, total: u64, progress: &mut dyn FnMut(Progress), cancelled: &dyn Fn() -> bool)
-    -> Result<[u8; 32], String> {
-    let mut file = std::fs::File::open(path).map_err(|e| format!("Reading {FILE} back from the card: {e}"))?;
+/// A file opened to be read as the card has it, past this computer's cache:
+/// macOS reads it uncached, Linux drops what it holds of it first (games.rs
+/// reads its copies back through it too)
+pub(crate) fn uncached(path: &Path) -> io::Result<std::fs::File> {
+    let file = std::fs::File::open(path)?;
     #[cfg(target_os = "macos")]
     {
         use std::os::unix::io::AsRawFd;
@@ -374,6 +374,14 @@ fn card_sum(path: &Path, total: u64, progress: &mut dyn FnMut(Progress), cancell
         // SAFETY: a valid descriptor; advice only
         unsafe { libc::posix_fadvise(file.as_raw_fd(), 0, 0, libc::POSIX_FADV_DONTNEED) };
     }
+    Ok(file)
+}
+
+/// A file's bytes as the card has them, not as this computer's memory does
+/// (pico8.rs's read_back, for a file too big to hold whole): its SHA-256
+fn card_sum(path: &Path, total: u64, progress: &mut dyn FnMut(Progress), cancelled: &dyn Fn() -> bool)
+    -> Result<[u8; 32], String> {
+    let mut file = uncached(path).map_err(|e| format!("Reading {FILE} back from the card: {e}"))?;
     let mut hash = Sha256::new();
     let mut buf = vec![0u8; 1 << 20];
     let mut done = 0u64;

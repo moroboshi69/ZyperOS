@@ -39,6 +39,7 @@ MANIFEST = INSTALLER / 'src-tauri' / 'Cargo.toml'
 OUT = INSTALLER / 'THIRD-PARTY.md'
 FONTS = INSTALLER / 'ui' / 'fonts'
 THREE = INSTALLER / 'ui' / 'vendor' / 'three'
+BEEHIVE = INSTALLER / 'ui' / 'beehive'
 SCRIPT = 'tools/third-party-list.py'
 
 # The apps and the targets each one is built for (tools/release.sh): the macOS
@@ -356,6 +357,18 @@ def build():
           f'{url_cell(repo)}), from the files it needs in `ui/vendor/three`: its module and its glTF loader and studio light. '
           + (f'{cell(notice[0])}. ' if notice else '')
           + 'Its license is in [`ui/vendor/three/LICENSE`](ui/vendor/three/LICENSE).')
+        w('')
+
+    # Beehive's bee animations, on the Write screen while Add games
+    # compresses and copies (copied as they are from Beehive's gui/ui)
+    if BEEHIVE.is_dir():
+        notice = [l.strip() for l in read(BEEHIVE / 'LICENSE').splitlines() if l.startswith('Copyright')]
+        w('### Beehive\'s bee animations')
+        w('')
+        w('Add games shows Beehive\'s bee animations while it compresses and copies games: its Compress page\'s and its '
+          'Send to Device\'s (MIT, <https://github.com/moroboshi69/beehive>), in `ui/beehive`, with their pictures in `ui/index.html`. '
+          + (f'{cell(notice[0])}. ' if notice else '')
+          + 'Their license is in [`ui/beehive/LICENSE`](ui/beehive/LICENSE).')
         w('')
 
     # 3 and 4. The crates and how many there are
