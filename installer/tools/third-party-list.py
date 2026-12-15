@@ -315,6 +315,18 @@ def build():
     w('Rust builds its standard library into every program. It comes with the Rust toolchain, not from '
       '`Cargo.lock`, and is under the MIT or Apache 2.0 license, as Rust is.')
     w('')
+    # The exFAT up-case table the games partition is formatted with
+    # (src-tauri/src/exfat.rs), exfatprogs's default
+    upcase = INSTALLER / 'src-tauri' / 'src' / 'exfat-upcase.bin'
+    if not upcase.is_file():
+        fail('src-tauri/src/exfat-upcase.bin is missing')
+    w("### exFAT's up-case table")
+    w('')
+    w('A fresh install formats the card\'s games partition exFAT, as the handheld\'s own mkfs.exfat would, with the '
+      'up-case table that mkfs.exfat writes: `src-tauri/src/exfat-upcase.bin`, the bytes of `default_upcase_table` in '
+      'exfatprogs 1.2.9\'s `include/upcase_table.h` (GPL-2.0-or-later, <https://github.com/exfatprogs/exfatprogs>), '
+      'Copyright (C) 2019 Namjae Jeon. ZyperOS Installer takes it under version 3 of the GPL, as that license allows.')
+    w('')
     w('### Fonts')
     w('')
     fonts = sorted((f for f in FONTS.iterdir() if f.suffix.lower() in ('.ttf', '.otf')), key=lambda f: f.name)

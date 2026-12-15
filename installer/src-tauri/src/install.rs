@@ -147,10 +147,17 @@ pub fn write_here(
         Action::Update => Some(update_skip(source)?),
         Action::Fresh => None,
     };
+    // ZyperOS's own files for the games partition a fresh install makes
+    // (seed.rs), read from the image before the card is opened: an image
+    // they can't be read from is refused before anything is written
+    let seed = match action {
+        Action::Fresh => crate::seed::read(&open, &mut |done, total| progress(Progress::Seed { done, total }), &cancelled)?,
+        Action::Update => None,
+    };
     let mut card = crate::device::open(card_id)?;
     let result = match skip {
         Some(skip) => crate::writer::update(&mut card, &open, len, skip, ROOT, progress, &cancelled).map(|_| ()),
-        None => crate::writer::fresh(&mut card, &open, len, card_bytes, progress, &cancelled),
+        None => crate::writer::fresh(&mut card, &open, len, card_bytes, seed.as_ref(), progress, &cancelled),
     };
     crate::device::close(card, card_id);
     result
@@ -274,12 +281,14 @@ fn parse_line(line: &str) -> Option<Line> {
     let word = f.next()?;
     let num = |s: Option<&str>| s.and_then(|x| x.parse::<u64>().ok());
     match word {
-        "writing" | "checking" | "pico8" | "reading" => {
+        "writing" | "checking" | "pico8" | "reading" | "formatting" | "seed" => {
             let (done, total) = (num(f.next())?, num(f.next())?);
             Some(Line::Progress(match word {
                 "writing" => Progress::Writing { done, total },
                 "checking" => Progress::Checking { done, total },
                 "reading" => Progress::Reading { done, total },
+                "formatting" => Progress::Formatting { done, total },
+                "seed" => Progress::Seed { done, total },
                 _ => Progress::Pico8 { done, total },
             }))
         }
@@ -344,6 +353,8 @@ pub fn helper(args: &[String]) -> i32 {
             Progress::Pico8 { done, total } => ("pico8", done, total),
             Progress::Writing { done, total } => ("writing", done, total),
             Progress::Checking { done, total } => ("checking", done, total),
+            Progress::Formatting { done, total } => ("formatting", done, total),
+            Progress::Seed { done, total } => ("seed", done, total),
         };
         if word != last_word || done == total || last.elapsed().as_millis() >= 200 {
             println!("{word} {done} {total}");

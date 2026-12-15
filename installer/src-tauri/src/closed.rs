@@ -48,7 +48,7 @@ const LISTS: [&str; 4] = ["usr", "share", "zyperos", "closed"];
 
 /// The partition an image's system is in: its second, root A (writer.rs's
 /// update writes up to it)
-const ROOT: usize = 1;
+pub const ROOT: usize = 1;
 
 /// Creality's Sonic Pad SDK, at the commit every release so far took the
 /// files from
@@ -468,7 +468,7 @@ impl<R: Read> Read for Overlay<R> {
 /// The image's partition `index` (0 its boot partition, ROOT its system):
 /// where it starts and how many bytes it is, from the image's own table.
 /// Reads only the head.
-fn span(image: &mut dyn Read, index: usize, what: &str) -> Result<(u64, u64), String> {
+pub(crate) fn span(image: &mut dyn Read, index: usize, what: &str) -> Result<(u64, u64), String> {
     use crate::writer::{table_of, HEAD, SECTOR};
     let mut head = vec![0u8; HEAD];
     image.read_exact(&mut head).map_err(|e| format!("Reading the image: {e}"))?;
@@ -632,7 +632,7 @@ pub(crate) mod tests {
 
     /// An image as the Brick's: a GPT, the boot partition (FAT) at 1 MiB, the
     /// squashfs `root` as its second partition
-    fn image_with(root: &[u8]) -> Vec<u8> {
+    pub(crate) fn image_with(root: &[u8]) -> Vec<u8> {
         let fat = boot_fat();
         let boot_at = 1 << 20;
         let root_at = boot_at + fat.len();

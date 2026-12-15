@@ -1413,8 +1413,8 @@ function show(name) {
 
 const STEPS = ["get", "pico8", "portmaster", "write", "check", "eject"];
 const STEP_OF = { reading: "get", fetching: "get", downloading: "get", verifying: "get", pmdownload: "get", pico8: "pico8",
-	pico8check: "pico8", pmcopy: "portmaster", pmcheck: "portmaster", writing: "write", checking: "check",
-	ejecting: "eject" };
+	pico8check: "pico8", pmcopy: "portmaster", pmcheck: "portmaster", seed: "get", writing: "write", checking: "check",
+	formatting: "check", ejecting: "eject" };
 
 function step(now) {
 	const at = STEPS.indexOf(now);
@@ -1497,6 +1497,9 @@ const WORDS = {
 	verifying: ["Checking the image", "Against the SHA256SUMS beside it, before anything is written."],
 	writing: ["Writing", null],
 	checking: ["Reading back", "Everything written is read back and compared, to be sure the card holds it."],
+	seed: ["Reading ZyperOS from the image", "Its own files, to go onto the card now, so the handheld's first start has nothing to copy."],
+	formatting: ["Making the games partition",
+		"ZYPEROS, over the rest of the card, with ZyperOS on it, then read back and compared. The handheld's first start goes straight to its setup."],
 };
 
 function progress(p) {
@@ -1520,7 +1523,7 @@ function progress(p) {
 		$("cancel").disabled = true;
 		return;
 	}
-	if (p.phase === "writing" || p.phase === "checking") job.wrote = true;
+	if (p.phase === "writing" || p.phase === "checking" || p.phase === "formatting") job.wrote = true;
 	const part = p.total ? p.done / p.total : 0;
 	bar.style.width = part * 100 + "%";
 	// The player's PICO-8, by its two files: copied (into Bios/PICO-8, or the
@@ -1575,7 +1578,7 @@ function progress(p) {
 			: "From GitHub into one folder on the handheld's card, each file checked against the release's SHA256SUMS.";
 		return;
 	}
-	if (["downloading", "verifying", "reading", "fetching"].includes(p.phase) && p.done === p.total)
+	if (["downloading", "verifying", "reading", "fetching", "seed"].includes(p.phase) && p.done === p.total)
 		$("detail").textContent = "Your computer may ask for your password to write the card.";
 }
 
@@ -1616,8 +1619,8 @@ function finish(f) {
 			$("finished-title").textContent = job.action === "fresh" ? "ZyperOS is on the card" : "The card is updated";
 			$("finished-what").textContent = "Put it in " + where + " and turn it on."
 				+ (job.action === "fresh"
-					? " Its first start makes the ZYPEROS partition for your games, so it takes a little longer."
-						+ (job.pico8 ? " It moves your PICO-8 there too." : "")
+					? " ZyperOS is already on its ZYPEROS partition, where your games go, so it starts straight into its setup."
+						+ (job.pico8 ? " Its first start moves your PICO-8 to Bios/PICO-8." : "")
 					: " The games, music and saves are as they were."
 						+ (!job.pico8 ? "" : job.rides ? " Its first start moves " + yours + " to Bios/PICO-8."
 							: " Your " + p8(job.pico8.version) + " is in Bios/PICO-8."))
@@ -2223,7 +2226,8 @@ function demo() {
 				const closed = CLOSED[args.device] ? ["reading", "fetching"] : [];
 				const phases = args.action === "drive" ? (CLOSED[args.device] ? ["fetching"] : []).concat(["downloading"])
 					: args.action === "add" ? (args.portmaster ? ["pmdownload"] : []).concat(p8, pm)
-					: (args.portmaster ? ["pmdownload"] : []).concat(["verifying"], closed, p8, pm, ["writing", "checking"]);
+					: (args.portmaster ? ["pmdownload"] : []).concat(["verifying"], closed, p8, pm,
+						args.action === "fresh" ? ["seed", "writing", "checking", "formatting"] : ["writing", "checking"]);
 				const fail = q.get("fail");
 				const tick = () => {
 					if (stop) return emit("finished", { ok: false, cancelled: true, message: "cancelled" });

@@ -11,6 +11,7 @@ mod carried;
 mod closed;
 mod device;
 mod drive;
+mod exfat;
 mod home;
 mod image;
 mod install;
@@ -18,6 +19,7 @@ mod pico8;
 mod portmaster;
 mod r36s;
 mod release;
+mod seed;
 mod selfupdate;
 mod squashfs;
 mod writer;
@@ -810,6 +812,8 @@ fn start(app: AppHandle, running: State<Running>, card: String, size: u64, devic
                 writer::Progress::PortMaster { done, total } => ("pmdownload", done, total),
                 writer::Progress::PortMasterCopy { done, total } => ("pmcopy", done, total),
                 writer::Progress::PortMasterCheck { done, total } => ("pmcheck", done, total),
+                writer::Progress::Formatting { done, total } => ("formatting", done, total),
+                writer::Progress::Seed { done, total } => ("seed", done, total),
             };
             // A new phase always gets through: the screen tells a stop before
             // anything was written from one after

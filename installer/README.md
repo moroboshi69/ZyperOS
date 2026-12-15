@@ -88,11 +88,16 @@ Add, the extras when nothing can go on that card).
      partition is still mounted (PortMaster's file is downloaded before
      anything is written). Any other card says why it can't be updated.
    - **Erase and install**, any card, never chosen by itself and in
-     warning's color: the card is erased, and ZyperOS goes on. A card has
-     no ZYPEROS partition until its first start makes it, so your PICO-8,
-     if chosen, goes in `pico8/` on the image's boot partition, on its way
-     to the card, and the first start moves it to `Bios/PICO-8`. An update
-     of a card that never started does the same. When the boot partition
+     warning's color: the card is erased, and ZyperOS goes on, with its
+     ZYPEROS partition for your games: made over the rest of the card where
+     the handheld's first start would make it, formatted exFAT as its
+     `mkfs.exfat` formats it (`src-tauri/src/exfat.rs`), with ZyperOS's own
+     files on it from the same image (`src-tauri/src/seed.rs`), all read
+     back before the partition table is written last. The first start finds
+     them there and goes straight to its setup. Your PICO-8, if chosen,
+     still goes in `pico8/` on the image's boot partition, on its way to the
+     card, and the first start moves it to `Bios/PICO-8`. An update of a
+     card that never started does the same. When the boot partition
      has no room for it, the installer says so and writes nothing.
    - **Add PICO-8 or PortMaster** (**Add PICO-8** for a handheld that runs
      no ports), on a card that has started in the handheld: your PICO-8

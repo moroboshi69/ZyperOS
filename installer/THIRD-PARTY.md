@@ -32,6 +32,10 @@ The Windows app does carry Microsoft's WebView2 loader, which finds the system's
 
 Rust builds its standard library into every program. It comes with the Rust toolchain, not from `Cargo.lock`, and is under the MIT or Apache 2.0 license, as Rust is.
 
+### exFAT's up-case table
+
+A fresh install formats the card's games partition exFAT, as the handheld's own mkfs.exfat would, with the up-case table that mkfs.exfat writes: `src-tauri/src/exfat-upcase.bin`, the bytes of `default_upcase_table` in exfatprogs 1.2.9's `include/upcase_table.h` (GPL-2.0-or-later, <https://github.com/exfatprogs/exfatprogs>), Copyright (C) 2019 Namjae Jeon. ZyperOS Installer takes it under version 3 of the GPL, as that license allows.
+
 ### Fonts
 
 The page is set in the fonts in `ui/fonts`. Their names, versions and copyrights are read from the font files, and their license is in [`ui/fonts/OFL.txt`](ui/fonts/OFL.txt), with the Reserved Font Name “RevReading Lexend”.

@@ -64,15 +64,16 @@ sites = {
     "xs_open": (2, 0), "xs_stop": (1, 0), "xs_before_game": (1, 0),
     # MENU > Scraper's page: A with no network, and A with too little room
     "scp_page": (0, 2), "album_art_screen": (1, 0),
-    # A port whose brought files are gone (your PICO-8's, src/pico8.h) and a
-    # port that could not start; Splore with no network joined; a second
+    # A port whose brought files are gone (your PICO-8's, src/pico8.h), a
+    # port that could not start, and a standalone emulator given an .m3u that
+    # names no disc (the Dreamcast's Flycast, its first disc); Splore with no network joined; a second
     # card's game that is no plain file there (src/card2lib.h), a game whose
     # own file is empty or cut short (src/gamefile.h), a zip packed with a
     # method Diatom cannot read, a game's firmware fixed by itself, the
     # original kept (src/biosfile.h), a disc whose firmware is missing or the
     # wrong size, and a core that would not load (src/startfail.h); launch_on
     # is launch's body, launch the game's own core around it
-    "launch_port_core": (0, 2), "splore_open": (0, 1), "launch_on": (0, 6),
+    "launch_port_core": (0, 3), "splore_open": (0, 1), "launch_on": (0, 6),
 }
 for name, counts in sites.items():
     body = function(name)
