@@ -783,26 +783,43 @@ pub fn scan(picked: &[PathBuf], volume: Option<&Path>, progress: &mut dyn FnMut(
             Err(why) => left(&mut out, f, why),
         }
     }
-    // 5. Discs named "(Disc N)" in one folder, for one shelf, are one game
+    // 5. Discs named "(Disc N)" in one folder (or each in a folder named for
+    // it), for one shelf, are one game once all are there, as Beehive groups
+    // them (beehive::multidisc::named_disc, whole_set). A disc from a folder
+    // of its own keeps that folder in the game's, so two discs' same-named
+    // files stay apart.
     type Set = (PathBuf, String, Option<&'static str>);
-    let mut sets: HashMap<Set, Vec<(usize, usize)>> = HashMap::new();
+    let mut sets: HashMap<Set, Vec<(usize, usize, Option<String>)>> = HashMap::new();
     for (i, g) in found.iter().enumerate() {
         let main = &g.units[0].main;
         if g.title.is_none() && g.units.len() == 1 && DISC_LIKE.contains(&ext(main).as_str()) {
-            if let Some((title, disc)) = beehive::multidisc::disc_number(&stem(main)) {
-                sets.entry((main.parent().map(Path::to_path_buf).unwrap_or_default(), title, g.tag)).or_default().push((i, disc));
+            if let Some(d) = beehive::multidisc::named_disc(main) {
+                if d.own_folder.as_deref().is_some_and(|n| !card_name(n)) {
+                    continue;
+                }
+                sets.entry((d.folder, d.title, g.tag)).or_default().push((i, d.disc, d.own_folder));
             }
         }
     }
     let mut gone = HashSet::new();
-    let mut sets: Vec<_> = sets.into_iter().filter(|(_, v)| v.len() > 1).collect();
-    sets.sort_by_key(|(_, v)| v.iter().map(|(i, _)| *i).min());
+    let mut sets: Vec<_> = sets.into_iter()
+        .filter(|(_, v)| beehive::multidisc::whole_set(&v.iter().map(|(_, d, _)| *d).collect::<Vec<_>>()))
+        .collect();
+    sets.sort_by_key(|(_, v)| v.iter().map(|(i, _, _)| *i).min());
     for ((_, title, _), mut discs) in sets {
-        discs.sort_by_key(|(_, d)| *d);
+        discs.sort_by_key(|(_, d, _)| *d);
         let first = discs[0].0;
-        let units = discs.iter().map(|(i, _)| found[*i].units[0].clone()).collect();
+        let units = discs.iter().map(|(i, _, own)| {
+            let mut u = found[*i].units[0].clone();
+            if let Some(own) = own {
+                for f in &mut u.files {
+                    f.1.insert(0, own.clone());
+                }
+            }
+            u
+        }).collect();
         let g = Found { name: title.clone(), units, title: Some(title), ..found[first].clone() };
-        gone.extend(discs.iter().map(|(i, _)| *i));
+        gone.extend(discs.iter().map(|(i, _, _)| *i));
         found.push(g);
     }
     let mut kept: Vec<Found> = found.into_iter().enumerate().filter(|(i, _)| !gone.contains(i)).map(|(_, g)| g).collect();
@@ -1402,6 +1419,23 @@ mod tests {
         file(&d, "Saturn/Panzer (Disc 1).bin", &[0; 2352]);
         file(&d, "Saturn/Panzer (Disc 2).cue", b"FILE \"Panzer (Disc 2).bin\" BINARY\n  TRACK 01 MODE1/2352\n    INDEX 01 00:00:00\n");
         file(&d, "Saturn/Panzer (Disc 2).bin", &[0; 2352]);
+        for n in 1..=2 {
+            file(&d, &format!("Saturn/Saga (USA)/Saga (USA) (Disc {n})/Track 01.bin"), &[0; 2352]);
+            file(&d, &format!("Saturn/Saga (USA)/Saga (USA) (Disc {n})/Saga (USA) (Disc {n}).cue"),
+                 b"FILE \"Track 01.bin\" BINARY\n  TRACK 01 MODE1/2352\n    INDEX 01 00:00:00\n");
+        }
+        for n in 1..=2 {
+            file(&d, &format!("Sega CD/Snatcher (USA) (Disc {n})/Snatcher (USA) (Disc {n}).cue"),
+                 format!("FILE \"Snatcher (USA) (Disc {n}).bin\" BINARY\n  TRACK 01 MODE1/2352\n    INDEX 01 00:00:00\n").as_bytes());
+            file(&d, &format!("Sega CD/Snatcher (USA) (Disc {n})/Snatcher (USA) (Disc {n}).bin"), &[0; 2352]);
+        }
+        for n in [1, 3] {
+            file(&d, &format!("Saturn/Gap (Disc {n}).cue"),
+                 format!("FILE \"Gap (Disc {n}).bin\" BINARY\n  TRACK 01 MODE1/2352\n    INDEX 01 00:00:00\n").as_bytes());
+            file(&d, &format!("Saturn/Gap (Disc {n}).bin"), &[0; 2352]);
+        }
+        file(&d, "Saturn/Lone (Disc 1)/Lone (Disc 2).cue", b"FILE \"Lone (Disc 2).bin\" BINARY\n  TRACK 01 MODE1/2352\n    INDEX 01 00:00:00\n");
+        file(&d, "Saturn/Lone (Disc 1)/Lone (Disc 2).bin", &[0; 2352]);
         file(&d, "Sega CD/Broken.cue", b"FILE \"Gone.bin\" BINARY\n  TRACK 01 MODE1/2352\n    INDEX 01 00:00:00\n");
         // MSU-1: the ROM, its .msu and its tracks
         file(&d, "SNES/Zelda.sfc", b"rom");
@@ -1422,6 +1456,27 @@ mod tests {
         assert_eq!(p.playlist, Some(("Panzer.m3u".into(), ".Panzer/Panzer (Disc 1).cue\n.Panzer/Panzer (Disc 2).cue\n".into())));
         assert_eq!(p.files.iter().map(|(_, r, _)| r.join("/")).collect::<Vec<_>>(),
                    [".Panzer/Panzer (Disc 1).cue", ".Panzer/Panzer (Disc 1).bin", ".Panzer/Panzer (Disc 2).cue", ".Panzer/Panzer (Disc 2).bin"]);
+        // Each disc in a folder of its own, named for it: one game, each
+        // disc's folder kept, so their same-named tracks stay apart
+        let saga = found(&s, "Saga (USA)");
+        assert_eq!((saga.tag.as_deref(), saga.discs, saga.files), (Some("SATURN"), 2, 4));
+        let p = s.placed(saga.id, "SATURN").unwrap();
+        assert_eq!(p.playlist, Some(("Saga (USA).m3u".into(),
+            ".Saga (USA)/Saga (USA) (Disc 1)/Saga (USA) (Disc 1).cue\n.Saga (USA)/Saga (USA) (Disc 2)/Saga (USA) (Disc 2).cue\n".into())));
+        assert_eq!(p.files.iter().map(|(_, r, _)| r.join("/")).collect::<Vec<_>>(),
+                   [".Saga (USA)/Saga (USA) (Disc 1)/Saga (USA) (Disc 1).cue", ".Saga (USA)/Saga (USA) (Disc 1)/Track 01.bin",
+                    ".Saga (USA)/Saga (USA) (Disc 2)/Saga (USA) (Disc 2).cue", ".Saga (USA)/Saga (USA) (Disc 2)/Track 01.bin"]);
+        // The same on every disc shelf: the Sega CD's
+        let sn = found(&s, "Snatcher (USA)");
+        assert_eq!((sn.tag.as_deref(), sn.discs), (Some("SEGACD"), 2));
+        assert_eq!(s.placed(sn.id, "SEGACD").unwrap().playlist.unwrap().1,
+                   ".Snatcher (USA)/Snatcher (USA) (Disc 1)/Snatcher (USA) (Disc 1).cue\n.Snatcher (USA)/Snatcher (USA) (Disc 2)/Snatcher (USA) (Disc 2).cue\n");
+        // A folder named for another disc, or for none, is not the disc's own
+        let other = found(&s, "Lone (Disc 2)");
+        assert_eq!(other.discs, 1);
+        // Discs 1 and 3 with no disc 2 aren't a whole game: each its own, as
+        // Beehive has them
+        assert_eq!((found(&s, "Gap (Disc 1)").discs, found(&s, "Gap (Disc 3)").discs), (1, 1));
         let z = found(&s, "Zelda");
         assert_eq!((z.tag.as_deref(), z.files), (Some("SFC"), 4));
         assert_eq!(s.left_out.len(), 1);

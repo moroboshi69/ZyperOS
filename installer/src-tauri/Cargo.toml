@@ -35,7 +35,7 @@ zip = { version = "9.5", default-features = false, features = ["deflate-flate2-z
 # disc is, a .hive's system, multi-disc games' playlists, and the .hive and
 # .chd files the Compress step makes (a PSP disc's DVD .chd too); the same
 # commit mk/build-beehive.sh builds Beehive from, or newer
-beehive = { git = "https://github.com/moroboshi69/beehive", rev = "dc27f8d50ce12bbd718e384d4f6e8539085c3a76" }
+beehive = { git = "https://github.com/moroboshi69/beehive", rev = "d2e3e868c18d085acc2c92e72c7f12234db1cc08" }
 # crc32fast: a .7z's files checked once repacked as a .zip
 crc32fast = "1"
 # sevenz-rust2: .7z games read, to be repacked as .zip (Diatom unpacks .zip

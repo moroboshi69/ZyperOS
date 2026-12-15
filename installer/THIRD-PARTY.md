@@ -79,7 +79,7 @@ Every Rust crate compiled into the apps, one row for each name and version: what
 | `base64` | 0.21.7 | MIT OR Apache-2.0 | <https://github.com/marshallpierce/rust-base64> | ✓ | ✓ | ✓ |
 | `base64` | 0.22.1 | MIT OR Apache-2.0 | <https://github.com/marshallpierce/rust-base64> | ✓ | ✓ | ✓ |
 | `base64` | 0.23.1 | MIT OR Apache-2.0 | <https://github.com/marshallpierce/rust-base64> | ✓ | ✓ | ✓ |
-| `beehive` | 0.2.22 | MIT | none in its metadata; <https://github.com/moroboshi69/beehive> | ✓ | ✓ | ✓ |
+| `beehive` | 0.2.36 | MIT | none in its metadata; <https://github.com/moroboshi69/beehive> | ✓ | ✓ | ✓ |
 | `bit-set` | 0.8.0 | Apache-2.0 OR MIT | <https://github.com/contain-rs/bit-set> | ✓ | ✓ | ✓ |
 | `bit-vec` | 0.8.0 | Apache-2.0 OR MIT | <https://github.com/contain-rs/bit-vec> | ✓ | ✓ | ✓ |
 | `bitflags` | 1.3.2 | MIT/Apache-2.0 | <https://github.com/bitflags/bitflags> | ✓ | ✓ | ✓ |
