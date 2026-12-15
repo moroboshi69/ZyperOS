@@ -245,7 +245,7 @@ Every system has a folder under `Roms/`, and a system with nothing in its folder
 | 3DO | `Roms/3DO` | `.iso` `.chd` `.cue` | Opera |
 | Doom | `Roms/Doom` | `.wad` `.iwad` `.pwad` `.m3u` | PrBoom |
 | 32X | `Roms/32X` | `.32x` `.zip` | PicoDrive |
-| Saturn | `Roms/Saturn` | `.cue` `.chd` `.iso` `.ccd` `.mds` | YabaSanshiro |
+| Saturn | `Roms/Saturn` | `.cue` `.chd` `.iso` `.ccd` `.mds` `.hive` `.m3u` | YabaSanshiro |
 | Virtual Boy | `Roms/Virtual Boy` | `.vb` `.vboy` `.zip` | Beetle VB |
 | PlayStation | `Roms/PlayStation` | `.cue` `.chd` `.pbp` `.m3u` `.ccd` `.toc` `.iso` `.mdf` `.cbn` `.exe` | PCSX ReARMed |
 | Neo Geo CD | `Roms/Neo Geo CD` | `.chd` `.cue` | NeoCD |
@@ -313,6 +313,8 @@ OpenBOR games are modules, one `.pak` file each, run by OpenBOR itself rather th
 
 Saturn games run on YabaSanshiro and need the Saturn's BIOS in `Bios/` (above). The Saturn is the most a Pixel 2 is asked to run: it runs some games, and not at full speed. Flicky's Flock, a homebrew game, ran at about 37 frames a second of 60; Virtua Fighter 2, in its high-resolution mode, at about a third of its speed.
 
+YabaSanshiro Beehive, the Saturn's second core on the Core row ([the system menu](#the-system-menu)), is the same emulator, and also plays [Beehive packs](#beehive-packs) of Saturn discs and multi-disc games: a game's discs go in a folder of their own with an `.m3u` listing them, and in the game **MENU > Disc** changes the disc. Choose it on the Core row before starting a `.hive` or an `.m3u`: the stock core opens neither.
+
 The Saturn pad has six face buttons, A, B and C in a row with X, Y and Z over them, and L and R on top. Each face cap is the Saturn button it names (A, B, X, Y), **R1** is **C**, **L1** is **Z**, and L2 and R2 are the Saturn's L and R, as most Saturn emulators lay them out. In a game played on A, B and C, such as Virtua Fighter 2, the third one is on R1. The Controls tab in the game's menu changes any of them.
 
 ### PICO-8
@@ -373,16 +375,17 @@ Dreamcast games run on flycast2021, the 2021 libretro [Flycast](https://github.c
 
 A Beehive pack (`.hive`) is one game in one file with its music compressed:
 an SNES MSU-1 game (its ROM, `.msu` file and `.pcm` tracks), a Mega Drive
-MSU-MD game (its ROM and the CD image of its music), or a Sega CD or PC
-Engine CD disc. An MSU-1 game of 1 to 2 GB is usually about 100 MB as a pack.
-Put it in the shelf's folder like any other game: `Roms/SNES`,
-`Roms/Genesis`, `Roms/Sega CD` or `Roms/TurboGrafx-16`. The Beehive cores
-play them: Snes9x Beehive, Genesis Plus GX Beehive and Beetle PCE Fast
+MSU-MD game (its ROM and the CD image of its music), or a Sega CD, PC
+Engine CD or Saturn disc. An MSU-1 game of 1 to 2 GB is usually about 100 MB
+as a pack; Sonic R, a 652 MB Saturn disc, is 67 MB. Put it in the shelf's
+folder like any other game: `Roms/SNES`, `Roms/Genesis`, `Roms/Sega CD`,
+`Roms/TurboGrafx-16` or `Roms/Saturn`. The Beehive cores play them: Snes9x
+Beehive, Genesis Plus GX Beehive, Beetle PCE Fast Beehive and YabaSanshiro
 Beehive, second on those shelves' Core row ([the system menu](#the-system-menu)).
 Choose it there before starting a pack: the shelf's own default core cannot
 open one. A Beehive core plays the shelf's other games the same as the stock
 core, so it can stay chosen. An MSU-MD pack and a Sega CD pack need the Sega CD BIOS in `Bios/`,
-and a PC Engine CD pack `syscard3.pce`, as their discs do.
+a PC Engine CD pack `syscard3.pce` and a Saturn pack the Saturn's BIOS, as their discs do.
 
 Packs are made with `beehive`
 ([moroboshi69/beehive](https://github.com/moroboshi69/beehive)). On the
@@ -402,7 +405,8 @@ cargo install --locked --git https://github.com/moroboshi69/beehive beehive
 ```
 
 `beehive verify` checks a pack, and `beehive chd` makes a `.chd` of a `.cue`,
-`.iso` or Dreamcast `.gdi`, as chdman does. Achievements do not work for a
+`.iso` or Dreamcast `.gdi`, as chdman does; a PSP `.iso` becomes a DVD `.chd`,
+as `chdman createdvd` makes. Achievements do not work for a
 `.hive`: its hash is not the game's.
 
 ## Controls and menus
@@ -1082,7 +1086,7 @@ The system menu opens on a shelf of games and applies to that system alone:
 | | |
 |---|---|
 | **Games** | how many the shelf found |
-| **Core** | which core runs them; left/right/A choose on a shelf that has two (the Game Boy's and the Game Boy Color's, mGBA or Gambatte; the SNES's, snes9x2010, snes9x_beehive or snes9x; the Genesis's, genesis_plus_gx, genesis_plus_gx_beehive or picodrive; the Sega CD's, picodrive, genesis_plus_gx_beehive or genesis_plus_gx; the TurboGrafx-16's, mednafen_pce_fast or mednafen_pce_fast_beehive; the Game Boy Advance's, mGBA or gpSP; the Nintendo 64's; the Dreamcast's). The next game started runs on it. A game left on the other core starts fresh and says so: a resume point is one core's own. Its battery save is the same file for both; a cartridge with a clock (Pokémon Gold, Silver and Crystal) keeps the clock apart on Gambatte, in a `.rtc` file beside the save, so after a change of core its clock may need setting again. A game's details (X) say which core it starts on while its shelf has two |
+| **Core** | which core runs them; left/right/A choose on a shelf that has two (the Game Boy's and the Game Boy Color's, mGBA or Gambatte; the SNES's, snes9x2010, snes9x_beehive or snes9x; the Genesis's, genesis_plus_gx, genesis_plus_gx_beehive or picodrive; the Sega CD's, picodrive, genesis_plus_gx_beehive or genesis_plus_gx; the TurboGrafx-16's, mednafen_pce_fast or mednafen_pce_fast_beehive; the Saturn's, yabasanshiro or yabasanshiro_beehive; the Game Boy Advance's, mGBA or gpSP; the Nintendo 64's; the Dreamcast's). The next game started runs on it. A game left on the other core starts fresh and says so: a resume point is one core's own. Its battery save is the same file for both; a cartridge with a clock (Pokémon Gold, Silver and Crystal) keeps the clock apart on Gambatte, in a `.rtc` file beside the save, so after a change of core its clock may need setting again. A game's details (X) say which core it starts on while its shelf has two |
 | **Game Language** | the Nintendo DS shelf's: left/right/A go round `Auto`, English, Español, Français, Deutsch, Italiano, 日本語 and 简体中文, saved the moment it changes. `Auto` is the language of MENU > Language where the DS has it and English where it does not, and the row says which. The next game started speaks it, whatever the language of the `firmware.bin` in `Bios/`. A game whose resume point was left in another language starts fresh in this one, with a note that says so, its battery save kept; a save state you load keeps its own language until Reset |
 | **Super Game Boy** | the Game Boy and Game Boy Color shelves', under Core, on mGBA: `Off` to start with, as before, or `Its Games`, where a game made for the Super Game Boy starts as one, in its own colors and border (no BIOS needed; other games start as before). For this system alone, saved the moment it changes, for the next game started. With its border the picture is 256x224: 2x on the Pixel 2, 3x on the Brick at Sharp Pixels |
 | **Timing** | the Game Boy, Game Boy Color, Game Boy Advance, Nintendo DS and Genesis shelves', under Core (and under Game Language on the DS's): `Smooth` to start with, or `Exact`, for this system alone; left/right/A flip it, saved the moment it changes, for the next game started. The screen refreshes 60.08 times a second and these consoles make 59.7 to 59.9 frames. `Smooth` shows one game frame each refresh, so motion is even, and the game runs up to 0.6% faster than the console: a GBA game 3.5 seconds fast in 10 minutes. `Exact` keeps the console's own speed, for timers and rhythm games, and about every 3 seconds one frame stays on the screen for two refreshes |

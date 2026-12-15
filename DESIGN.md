@@ -9593,6 +9593,22 @@ own, so Genesis Plus GX's automatic frameskip reaches its fork too
 static, from mk/build-beehive.sh, which mk/build-small-cores.sh --missing
 runs; it is used over SSH (docs/guide.md, "Beehive packs").
 
+The Saturn shelf gains a fourth fork the same way: **yabasanshiro_beehive**,
+second after the stock yabasanshiro, YabaSanshiro Beehive
+(moroboshi69/yabasanshiro-beehive), the stock core's own commit with a pack
+reader for Saturn discs and the disc changing of libretro/yabause master
+(an .m3u, MENU > Disc), which the stock core at this pin has not. It is
+built by its own script, mk/build-yabasanshiro-beehive.sh, as
+mk/build-yabasanshiro.sh builds the stock core: the same image and flags and
+ZyperOS's same four patches (both claim yabasanshiro- in mk/core-stamp.sh), two
+builds the same bytes. Its pack reader is checked in the build container
+(mk/yabasanshiro-hive-check.c): a made-up disc (tools/saturn-hive-fixtures.py)
+read through the core's CD reader from its pack, every data sector the
+disc's and each audio track's loudness lined up with the disc's in place,
+and no file left open. A resume point says "YabaSanshiro Beehive" or
+"YabaSanshiro" (src/corestate.c); its options are the stock core's, so the
+rotating backgrounds stay on the CPU on both (src/coreopts.c).
+
 The Game Boy Advance shelf has two cores the same way (my call, after
 1.1.1): **mgba**, the default it always was, or **gpsp**, libretro's gpSP
 (libretro/gpsp at 5819380, the commit ROCKNIX and Batocera pin), for its

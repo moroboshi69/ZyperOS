@@ -200,7 +200,8 @@ fetch_core neocd             684caf31de3f1efe3c7fa583d0d5db61ce00097c6e8311fa34d
 # Beehive forks second on the SNES, Genesis, Sega CD and TurboGrafx-16 shelves
 # (Beehive packs, .hive), ARE NOT FETCHED either: mk/build-small-cores.sh
 # builds each from a pinned commit of its fork and pins its sha256. Their
-# license rows are in THIRD-PARTY-LICENSES.md.
+# license rows are in THIRD-PARTY-LICENSES.md. yabasanshiro_beehive, the
+# Saturn's, is not fetched either: mk/build-yabasanshiro-beehive.sh builds it.
 
 # gpsp, the Game Boy Advance shelf's second core (libretro's gpSP, beside
 # mgba above, which stays the default), IS NOT FETCHED either: the

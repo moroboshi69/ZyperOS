@@ -62,7 +62,7 @@ Diatom and for plastron, the Linux system under ZyperOS, and ZyperOS's own
 
 The packer for the Beehive cores' `.hive` packs, by Sean B. Moore, under the
 **MIT license** (`LICENSES/MIT-Beehive.txt`, on the card as
-`Licenses/MIT-Beehive.txt`): https://github.com/moroboshi69/beehive at ac83b8f,
+`Licenses/MIT-Beehive.txt`): https://github.com/moroboshi69/beehive at dc27f8d,
 its `packager/` crate, built static by `mk/build-beehive.sh`. It is linked
 with the Rust crates its `Cargo.lock` names, under MIT, Apache-2.0 or both
 (most), BSD-3-Clause (chd, vorbis_rs, zstd), Zlib (zlib-rs), Unlicense or MIT
@@ -122,6 +122,7 @@ that rebuilds it to the same bytes.
 | `tic80_libretro.so` | TIC-80 | MIT | https://github.com/nesbox/TIC-80 at b3dbd59 (v1.4.1), its libretro core with its language runtimes, plus ZyperOS's `mk/patches/tic80-no-state.patch`; built by `mk/build-tic80.sh` |
 | `scummvm_libretro.so` | ScummVM | GPL-3.0-or-later | https://github.com/scummvm/scummvm at 7d2709d (v2026.4.0), its own libretro backend, without OpenGL; with https://github.com/libretro/libretro-deps at bab7d25 and https://github.com/libretro/libretro-common at 879c8d5, the backend's pins, its `libco/aarch64.c` replaced by libretro-common 52781c4's (`mk/patches/libco-aarch64-fpregs.patch`, public domain, as libco); built by `mk/build-scummvm.sh`, not the buildbot. Its engine data files and GUI themes (`ZyperOS/scummvm`, copied to `Bios/scummvm`) are ScummVM's, from the same tree |
 | `yabasanshiro_libretro.so` | Saturn | GPL-2.0-or-later | https://github.com/libretro/yabause at 39535a6 (its yabasanshiro branch; ROCKNIX's yabasanshiro-lr pin), for OpenGL ES 3 with its ARM64 dynarec, plus ZyperOS's `mk/patches/yabasanshiro-unload.patch`, `yabasanshiro-fastforward.patch`, `yabasanshiro-atlas.patch` and `yabasanshiro-chd-close.patch`; built by `mk/build-yabasanshiro.sh`, not the buildbot |
+| `yabasanshiro_beehive_libretro.so` | Saturn (the second core; Beehive packs, .m3u) | GPL-2.0-or-later | https://github.com/moroboshi69/yabasanshiro-beehive at 233a803, libretro/yabause 39535a6 with Beehive (.hive) support by Sean B. Moore and libretro/yabause master's disk control, plus the same four ZyperOS patches; built by `mk/build-yabasanshiro-beehive.sh`, not the buildbot. It carries stb_vorbis (public domain or MIT), zstd's decompressor (BSD-3-Clause) and cdrdao's sector encoder (GPL-2.0-or-later) |
 | `freej2me_plus_libretro.so` | J2ME | GPL-3.0 | https://github.com/TASEmulators/freej2me-plus at bdd5edc, the core and its Java app (`freej2me_plus-lr.jar`, which bundles ObjectWeb ASM, BSD-3-Clause), plus ZyperOS's `mk/patches/freej2me-plus-rumble.patch`, `mk/patches/freej2me-plus-busybox-tar.patch` and `mk/patches/freej2me-plus-close-pipes.patch`; built by `mk/build-freej2me.sh` |
 
 ### The Java runtime J2ME games run on

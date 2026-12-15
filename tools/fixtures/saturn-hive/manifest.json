@@ -1,0 +1,10 @@
+{
+ "disc": {
+  "Saturn Test (Track 01).bin": "109d996b2fe2dc3a652b442fc5799f5e",
+  "Saturn Test (Track 02).bin": "e3d795c089251be6abbf2ea2e2f8d098",
+  "Saturn Test (Track 03).bin": "84d7f2b1bded6dd0e621730d5d102e57",
+  "Saturn Test.cue": "ea86bc2ec09f8a64ad351f43ff2b1277"
+ },
+ "made_with": "beehive 0.2.22",
+ "saturn-test.hive": "537620cb8627cc9a60526210920b0a9c"
+}
