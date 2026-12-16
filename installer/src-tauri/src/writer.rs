@@ -575,6 +575,8 @@ pub enum Progress {
     /// Add games: games made into a .hive, .chd or .zip first, in
     /// thousandths of each game
     GameMake { done: u64, total: u64 },
+    /// Add games: covers fetched and put on the card, in games (art.rs)
+    GameArt { done: u64, total: u64 },
 }
 
 /// The image, from its first byte, as many times as asked.
@@ -671,13 +673,45 @@ pub fn update(
 }
 
 /// A fresh install: the whole image, a blank table first and the real one
-/// last (an MBR's sector, or a GPT's 34, fitted to the card's `card_bytes`).
-/// `image_len` must be a whole number of sectors.
+/// last (an MBR's sector, or a GPT's 34, fitted to the card's `card_bytes`),
+/// with the games partition made here. `image_len` must be a whole number
+/// of sectors.
 pub fn fresh(
     card: &mut dyn Card,
     open: OpenImage,
     image_len: u64,
     card_bytes: u64,
+    seed: Option<&crate::seed::Seed>,
+    progress: &mut dyn FnMut(Progress),
+    cancelled: &dyn Fn() -> bool,
+) -> Result<(), String> {
+    write_fresh(card, open, image_len, card_bytes, true, seed, progress, cancelled)
+}
+
+/// A fresh install that leaves the card's setup to the handheld, as it was
+/// before the installer made the games partition: the image alone, its
+/// table fitted to the card, and no games partition, which the handheld's
+/// first start adds over the rest of the card and fills with ZyperOS
+/// (plastron's datapart and zyperos.init). Faster; no games can go on
+/// before then.
+pub fn fresh_system_only(
+    card: &mut dyn Card,
+    open: OpenImage,
+    image_len: u64,
+    card_bytes: u64,
+    progress: &mut dyn FnMut(Progress),
+    cancelled: &dyn Fn() -> bool,
+) -> Result<(), String> {
+    write_fresh(card, open, image_len, card_bytes, false, None, progress, cancelled)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn write_fresh(
+    card: &mut dyn Card,
+    open: OpenImage,
+    image_len: u64,
+    card_bytes: u64,
+    with_games: bool,
     seed: Option<&crate::seed::Seed>,
     progress: &mut dyn FnMut(Progress),
     cancelled: &dyn Fn() -> bool,
@@ -695,7 +729,7 @@ pub fn fresh(
     }
     // The games partition, into the table and formatted, worked out before
     // anything is written: a card it doesn't fit on is too small
-    let games = games_place(&head, card_bytes)?;
+    let games = if with_games { games_place(&head, card_bytes)? } else { None };
     if let Some(g) = &games {
         add_games(&mut head, g);
     }
@@ -986,6 +1020,21 @@ pub(crate) mod tests {
         let err = fresh(&mut c, &opener(&new), new.len() as u64, FRESH_LEN as u64, Some(&seed), &mut |_| {}, &|| false).unwrap_err();
         assert!(err.contains("didn't read back"), "{err}");
         assert_eq!(partitions(&c.data.into_inner()[..512]), Some([None; 4]), "no table");
+    }
+
+    #[test]
+    fn system_only_leaves_the_games_partition_to_the_handheld() {
+        // The image's table as it is: boot and root, no third entry, so the
+        // handheld's first start adds it
+        let new = image(&[Some(BOOT), Some(ROOT), None, None], 3);
+        let mut c = card(vec![0xEE; FRESH_LEN]);
+        fresh_system_only(&mut c, &opener(&new), new.len() as u64, FRESH_LEN as u64, &mut |_| {}, &|| false).unwrap();
+        let after = c.data.into_inner();
+        let parts = partitions(&after[..512]).unwrap();
+        assert_eq!(parts[0], Some(BOOT));
+        assert_eq!(parts[1], Some(ROOT));
+        assert_eq!(parts[2], None);
+        assert_eq!(&after[512..new.len()], &new[512..]);
     }
 
     #[test]

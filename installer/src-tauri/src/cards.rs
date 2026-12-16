@@ -293,6 +293,10 @@ pub struct Card {
     pub books: u32,
     /// Where its games partition is mounted, if it is
     pub volume: Option<String>,
+    /// The free bytes on that partition, as this computer's system says,
+    /// for the card's bar on the Card step; None when it isn't mounted or
+    /// the system doesn't say
+    pub free_bytes: Option<u64>,
     /// Read-only media: an SD card with its lock switch down
     pub locked: bool,
     /// A ZyperOS handheld's Flash Drive (FLASH_DRIVE_VENDOR): only the
@@ -424,6 +428,7 @@ fn read_version(folder: &Path) -> Option<String> {
 /// partition the disk carries, if any (system_of).
 fn read_contents(card: &mut Card, root: &Path, system: Option<Device>) {
     card.volume = Some(root.to_string_lossy().into_owned());
+    card.free_bytes = crate::portmaster::free_bytes(root);
     card.device = system;
     for os in ["ZyperOS", "TortOS"] {
         let folder = root.join(os);
@@ -483,6 +488,40 @@ mod system {
         }
         disks.retain(|d| d.len() > "disk".len());
         disks
+    }
+
+    pub fn open_games(id: &str) -> Result<(), String> {
+        let all = diskutil(&["list", "-plist", id]).ok_or("The card isn't there anymore.")?;
+        let parts: Vec<plist::Dictionary> = all
+            .as_dictionary()
+            .and_then(|d| d.get("AllDisksAndPartitions"))
+            .and_then(Value::as_array)
+            .and_then(|a| a.first())
+            .and_then(Value::as_dictionary)
+            .and_then(|d| d.get("Partitions"))
+            .and_then(Value::as_array)
+            .map(|a| a.iter().filter_map(Value::as_dictionary).cloned().collect())
+            .unwrap_or_default();
+        let games = parts
+            .iter()
+            .find(|p| is_games(&text(p, "VolumeName")))
+            .ok_or("This computer doesn't see the card's ZYPEROS partition. Take the card out, put it back in, and choose Add games.")?;
+        if !text(games, "MountPoint").is_empty() {
+            return Ok(());
+        }
+        let part = text(games, "DeviceIdentifier");
+        let out = Command::new("diskutil")
+            .args(["mount", &part])
+            .output()
+            .map_err(|e| format!("Opening the card's ZYPEROS partition: {e}"))?;
+        if out.status.success() {
+            Ok(())
+        } else {
+            Err(format!(
+                "This computer couldn't open the card's ZYPEROS partition: {}",
+                String::from_utf8_lossy(&out.stderr).trim()
+            ))
+        }
     }
 
     pub fn list() -> Vec<Card> {
@@ -554,6 +593,7 @@ mod system {
             songs: 0,
             books: 0,
             volume: None,
+            free_bytes: None,
             started,
             pico8: None,
             portmaster: false,
@@ -742,6 +782,7 @@ mod system {
                 songs: 0,
                 books: 0,
                 volume: None,
+                free_bytes: None,
                 started,
                 pico8: None,
                 portmaster: false,
@@ -1001,6 +1042,7 @@ mod system {
                 songs: 0,
                 books: 0,
                 volume: None,
+                free_bytes: None,
                 started,
                 pico8: None,
                 portmaster: false,
@@ -1069,6 +1111,21 @@ pub fn list() -> Vec<Card> {
     system::list()
 }
 
+/// A card just written here with its games partition (Add games now):
+/// that partition mounted, for its games, where this computer does not
+/// mount it by itself. A Mac mounts only the games partition, never the
+/// boot partition, which macOS would write its own folders to. Linux's
+/// list() mounts it (udisksctl), and Windows gives it a letter itself
+pub fn open_games(id: &str) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    return system::open_games(id);
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = id;
+        Ok(())
+    }
+}
+
 /// Whether `id` is a card of `size` bytes this computer has now, one that can
 /// be written: asked again right before a disk is opened for writing, so
 /// nothing but a card from the list, the one the player confirmed, is ever
@@ -1103,7 +1160,7 @@ mod tests {
 
     fn card() -> Card {
         Card { id: "t".into(), name: String::new(), size_bytes: 0, reader: String::new(), locked: false,
-               flash_drive: false, device: None, os: None, version: None, games: 0, songs: 0, books: 0, volume: None, started: true,
+               flash_drive: false, device: None, os: None, version: None, games: 0, songs: 0, books: 0, volume: None, free_bytes: None, started: true,
                pico8: None, portmaster: false, handheld: None }
     }
 

@@ -70,6 +70,27 @@ pub struct Unit {
     pub sevenz: Option<Vec<(String, u64)>>,
 }
 
+impl Unit {
+    /// The shelf of a disc Beehive read, from that read (games.rs's
+    /// decide, so the disc isn't read again to know it)
+    pub fn disc_shelf(&self) -> Option<&'static str> {
+        use beehive::manifest::System;
+        match self.game.as_ref()? {
+            BeeGame::SegaCd(_) => Some("SEGACD"),
+            BeeGame::PceCd(_) => Some("PCE"),
+            BeeGame::Saturn(_) => Some("SATURN"),
+            BeeGame::Psp(_) => Some("PSP"),
+            BeeGame::ChdOnly(d) => match d.system {
+                System::Psx => Some("PS1"),
+                System::Saturn => Some("SATURN"),
+                System::Dreamcast => Some("DC"),
+                _ => None,
+            },
+            BeeGame::Msu1(_) | BeeGame::MsuMd(_) => None,
+        }
+    }
+}
+
 /// What a game (all its discs) can be made into, for the page
 #[derive(Serialize, Clone, Debug, Default)]
 #[serde(rename_all = "camelCase")]
@@ -268,9 +289,12 @@ pub fn repack_7z(src: &Path, out: &Path, progress: &(dyn Fn(f64) + Sync), cancel
     let r = (|| {
         let total: u64 = list_7z(src)?.iter().map(|e| e.1).sum::<u64>().max(1);
         let mut zip = zip::ZipWriter::new(std::fs::File::create(&part).map_err(|e| format!("{e}"))?);
+        // Zip64 only for a file of 4 GiB or more, as Info-ZIP and 7-Zip
+        // write it: Diatom (diatom/src/zip.c) reads a zip's sizes from its
+        // headers, where Zip64 leaves 0xFFFFFFFF, and a small game written
+        // so never started
         let opts = zip::write::SimpleFileOptions::default()
-            .compression_method(zip::CompressionMethod::Deflated)
-            .large_file(true);
+            .compression_method(zip::CompressionMethod::Deflated);
         let mut done = 0u64;
         let mut want: Vec<(String, u32)> = Vec::new();
         let mut buf = vec![0u8; 1 << 20];
@@ -281,7 +305,7 @@ pub fn repack_7z(src: &Path, out: &Path, progress: &(dyn Fn(f64) + Sync), cancel
                 if entry.is_directory() || !entry.has_stream() {
                     return Ok(true);
                 }
-                if let Err(e) = zip.start_file(entry.name(), opts) {
+                if let Err(e) = zip.start_file(entry.name(), opts.large_file(entry.size() >= u64::from(u32::MAX))) {
                     failed = Some(format!("{e}"));
                     return Ok(false);
                 }
@@ -474,6 +498,16 @@ mod tests {
         z.by_name("Game.z64").unwrap().read_to_end(&mut got).unwrap();
         assert_eq!(got, want);
         assert_eq!(z.len(), 2);
+        // A plain zip, as Diatom reads one: each file's sizes in its headers
+        // (no Zip64's 0xFFFFFFFF there), opened by version 2.0
+        let raw = std::fs::read(&zip).unwrap();
+        let le32 = |b: &[u8]| u32::from_le_bytes([b[0], b[1], b[2], b[3]]);
+        let le16 = |b: &[u8]| u16::from_le_bytes([b[0], b[1]]);
+        assert_eq!(le32(&raw[..4]), 0x0403_4b50);
+        assert_eq!((le16(&raw[4..]), le32(&raw[22..])), (20, 300 * 1024), "the local header");
+        let cd = raw.windows(4).position(|w| w == b"PK\x01\x02").unwrap();
+        assert_eq!((le16(&raw[cd + 6..]), le32(&raw[cd + 24..])), (20, 300 * 1024), "the central directory");
+        assert!(!raw.windows(4).any(|w| w == b"PK\x06\x06"), "no Zip64 end record");
         // Unpacked: the one game file a shelf of .z64 takes
         let u = unit(&src, std::slice::from_ref(&src));
         let out = make(&u, &src, Make::Unpack, Preset::Handheld, &d, "Game", &["n64", "z64", "v64", "zip"], &|_| {}, &no).unwrap();

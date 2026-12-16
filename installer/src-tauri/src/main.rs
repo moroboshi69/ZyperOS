@@ -6,11 +6,14 @@
 // system opens a disk are his, adapted for ZyperOS; the page is ZyperOS's own.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod art;
+mod bios;
 mod cards;
 mod carried;
 mod closed;
 mod device;
 mod drive;
+mod esmedia;
 mod exfat;
 mod convert;
 mod games;
@@ -23,6 +26,7 @@ mod r36s;
 mod release;
 mod seed;
 mod selfupdate;
+mod shrink;
 mod squashfs;
 mod writer;
 
@@ -69,26 +73,138 @@ mod autoplay {
 struct Running(Mutex<Option<Arc<AtomicBool>>>);
 
 /// Add games (games.rs): the last look through the player's folders, whose
-/// games start's picks name by their ids, and the stop for a look running
+/// games start's picks name by their ids, and the stop for the look
+/// running. A look asked for while another runs stops that one, and only
+/// the last asked for is kept: a look that ends after a newer one began is
+/// the page's no longer, and its ids name other games (each look is
+/// numbered, and the page names the look its picks are from)
 #[derive(Default)]
 struct Games {
     scan: Mutex<Option<games::Scan>>,
-    stop: Arc<AtomicBool>,
+    /// Each folder's own look, and the card it looked at (its volume): a
+    /// folder added is looked through alone, the others' looks taken from
+    /// here, joined in the page's order (games::merge)
+    looked: Mutex<Vec<(PathBuf, Option<PathBuf>, games::Scan)>>,
+    stop: Mutex<Arc<AtomicBool>>,
+    asked: std::sync::atomic::AtomicU64,
 }
 
-#[derive(serde::Serialize, Clone)]
-struct ScanEvent {
-    files: usize,
+/// The last look, when it is the one the page names (`scan`, its number)
+fn scan_named<'a>(games: &'a Games, scan: u64) -> Result<std::sync::MutexGuard<'a, Option<games::Scan>>, String> {
+    let s = games.scan.lock().unwrap();
+    match s.as_ref() {
+        None => Err("Look through your folders first.".into()),
+        Some(x) if x.id != scan => Err("The games found changed since this list was made. Look through your folders again.".into()),
+        Some(_) => Ok(s),
+    }
+}
+
+/// The EmulationStation lists over the games picked (esmedia.rs), how many
+/// of the look's games each is over, and what of them to bring
+struct MediaPlan {
+    lists: Vec<esmedia::List>,
+    games_in: Vec<usize>,
+    want: esmedia::Bring,
 }
 
 /// Add games: game `index` of `total` (`name`) starts being made into
-/// something ("make") or sent ("send"), for the bees on the page
+/// something ("make"), sent ("send") or given its cover ("art"), for the
+/// bees on the page; `job`, its place in the picks, for the page's queue.
+/// "bios": the BIOS files picked, copied after the games
+/// "made": a game made into a .hive with music, for the page's player
+/// "media": file `index` of `total` of an EmulationStation list's covers
+/// and videos onto the shelf whose tag is `name`, after the games
 #[derive(serde::Serialize, Clone)]
 struct GamesStep {
     stage: &'static str,
     index: usize,
     total: usize,
     name: String,
+    job: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    music: Option<Music>,
+}
+
+/// A .hive just made, whose music the page's player can play while the
+/// rest are compressed, as Beehive's Music Player plays a pack's: its
+/// tracks (MSU-1 number, seconds) and its box art
+#[derive(serde::Serialize, Clone)]
+struct Music {
+    path: PathBuf,
+    cover: Option<PathBuf>,
+    tracks: Vec<(u16, f64)>,
+}
+
+impl Music {
+    fn of(hive: &Path, cover: Option<&Path>) -> Option<Music> {
+        let m = beehive::hive::manifest(hive).ok()?;
+        let tracks: Vec<(u16, f64)> = m.tracks.iter().map(|t| (t.number, t.samples as f64 / 44_100.0)).collect();
+        (!tracks.is_empty()).then(|| Music { path: hive.to_path_buf(), cover: cover.map(Path::to_path_buf), tracks })
+    }
+}
+
+/// The player's tracks open, by the number each was opened as (Beehive's
+/// track_open, track_read and track_close)
+#[derive(Default)]
+struct Streams {
+    next: std::sync::atomic::AtomicU32,
+    open: Mutex<std::collections::HashMap<u32, Arc<Mutex<beehive::hive::TrackStream>>>>,
+}
+
+#[derive(serde::Serialize)]
+struct OpenedTrack {
+    id: u32,
+    /// Its length in sample frames, at 44.1 kHz
+    frames: u64,
+}
+
+/// Opens one track of a .hive made for the player, which reads it a piece
+/// at a time with track_read, so it starts at once, and closes it
+#[tauri::command]
+async fn track_open(streams: State<'_, Streams>, path: PathBuf, number: u16) -> Result<OpenedTrack, String> {
+    let stream = tauri::async_runtime::spawn_blocking(move || beehive::hive::TrackStream::open(&path, number).map_err(|e| format!("{e:#}")))
+        .await
+        .map_err(|e| e.to_string())??;
+    let frames = stream.frames();
+    let id = streams.next.fetch_add(1, Ordering::Relaxed);
+    streams.open.lock().unwrap().insert(id, Arc::new(Mutex::new(stream)));
+    Ok(OpenedTrack { id, frames })
+}
+
+/// The next (up to) `frames` frames of an opened track, as little-endian
+/// 32-bit floats: the left channel's, then the right's. Empty at its end
+#[tauri::command]
+async fn track_read(streams: State<'_, Streams>, id: u32, frames: usize) -> Result<tauri::ipc::Response, String> {
+    let stream = streams.open.lock().unwrap().get(&id).cloned().ok_or("that track was closed")?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let samples = stream.lock().unwrap().read(frames.min(441_000)).map_err(|e| format!("{e:#}"))?;
+        Ok(tauri::ipc::Response::new(samples.iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<u8>>()))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+fn track_close(streams: State<'_, Streams>, id: u32) {
+    streams.open.lock().unwrap().remove(&id);
+}
+
+/// The player's box art: the picture's bytes, only one fetched for a game
+/// being added (art.rs puts them in the app's cache)
+/// The encoder this computer has for making videos smaller (shrink.rs):
+/// "AVFoundation" on a Mac, ffmpeg's path elsewhere, None where there is none
+#[tauri::command]
+fn video_encoder() -> Option<String> {
+    shrink::video_encoder()
+}
+
+#[tauri::command]
+fn cover_bytes(app: AppHandle, path: PathBuf) -> Result<tauri::ipc::Response, String> {
+    let cache = app.path().app_cache_dir().map_err(|e| e.to_string())?;
+    if !path.starts_with(&cache) {
+        return Err("Not a cover the installer fetched.".into());
+    }
+    std::fs::read(&path).map(tauri::ipc::Response::new).map_err(|e| e.to_string())
 }
 
 /// Add games, before it starts: for each pick, whether it is on the card
@@ -98,6 +214,9 @@ struct GamesStep {
 #[derive(serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 struct GamesCheck {
+    /// Each pick that can't be sent, and why (None for one that can): the
+    /// page takes it out and lists it with the games that can't be added
+    refused: Vec<Option<String>>,
     on_card: Vec<bool>,
     made_there: Vec<bool>,
     bytes: Vec<u64>,
@@ -380,10 +499,46 @@ async fn check_image(path: String) -> Result<LocalImage, String> {
         .map_err(|e| e.to_string())?
 }
 
-/// The system's own file chooser, for a card image. None when it is closed
-/// without one.
+/// A folder of the player's looked through, its folders too, for the BIOS
+/// files the installer knows by name (bios.rs): read for their sizes, never
+/// kept. None when the dialog is closed without one.
 #[tauri::command]
-async fn pick_image(app: AppHandle) -> Result<Option<LocalImage>, String> {
+async fn find_bios(app: AppHandle) -> Result<Option<Vec<bios::Found>>, String> {
+    use tauri_plugin_dialog::DialogExt;
+    tauri::async_runtime::spawn_blocking(move || {
+        match app.dialog().file().set_title("Choose a folder to look for BIOS files in").blocking_pick_folder().map(|p| p.into_path()) {
+            None => Ok(None),
+            Some(Ok(dir)) => Ok(Some(bios::look(&dir, games::MAX_DEPTH, &|| false).iter().filter_map(|p| bios::found(p)).collect())),
+            Some(Err(e)) => Err(format!("Opening that folder: {e}")),
+        }
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// The player's own copy of a BIOS, for the BIOS panel: read for its size,
+/// never kept. None when the dialog is closed without one.
+#[tauri::command]
+async fn pick_bios(app: AppHandle, key: String) -> Result<Option<bios::Found>, String> {
+    use tauri_plugin_dialog::DialogExt;
+    let what = bios::ALL.iter().find(|b| b.key == key).ok_or("Unknown BIOS")?;
+    let title = format!("Choose your {}", what.names[0].rsplit('/').next().unwrap_or(what.names[0]));
+    tauri::async_runtime::spawn_blocking(move || {
+        match app.dialog().file().set_title(title).blocking_pick_file().map(|p| p.into_path()) {
+            None => Ok(None),
+            Some(Ok(path)) => bios::chosen(&key, &path).map(Some),
+            Some(Err(e)) => Err(format!("Opening that file: {e}")),
+        }
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// The system's own file chooser, for a card image: its path, for
+/// check_image next (the page says it is reading it meanwhile, as
+/// pick_pico8's zip). None when it is closed without one.
+#[tauri::command]
+async fn pick_image(app: AppHandle) -> Result<Option<String>, String> {
     use tauri_plugin_dialog::DialogExt;
     tauri::async_runtime::spawn_blocking(move || {
         let picked = app
@@ -394,7 +549,7 @@ async fn pick_image(app: AppHandle) -> Result<Option<LocalImage>, String> {
             .blocking_pick_file();
         match picked.map(|p| p.into_path()) {
             None => Ok(None),
-            Some(Ok(path)) => inspect(&path).map(Some),
+            Some(Ok(path)) => Ok(Some(path.to_string_lossy().into_owned())),
             Some(Err(e)) => Err(format!("Opening that file: {e}")),
         }
     })
@@ -481,22 +636,23 @@ async fn pick_keep_folder(app: AppHandle) -> Result<Option<String>, String> {
 /// first (games on the card already, compressed games already in the
 /// folder kept, the room)
 #[tauri::command]
-async fn games_check(app: AppHandle, picks: Vec<games::Pick>, card: String, keep: Option<String>)
+async fn games_check(app: AppHandle, scan: u64, picks: Vec<games::Pick>, card: String, keep: Option<String>)
     -> Result<GamesCheck, String> {
     let jobs = {
         let state = app.state::<Games>();
-        let scan = state.scan.lock().unwrap();
-        let scan = scan.as_ref().ok_or("Look through your folders first.")?;
-        picks.iter().map(|p| scan.job(p)).collect::<Result<Vec<_>, _>>()?
+        let scan = scan_named(&state, scan)?;
+        let scan = scan.as_ref().expect("named");
+        picks.iter().map(|p| scan.job(p)).collect::<Vec<_>>()
     };
     tauri::async_runtime::spawn_blocking(move || {
         let volume = cards::list().into_iter().find(|c| c.id == card).and_then(|c| c.volume).ok_or(NOT_MOUNTED)?;
         let volume = PathBuf::from(volume);
         let keep = keep.map(PathBuf::from);
         Ok(GamesCheck {
-            on_card: jobs.iter().map(|j| j.on_card(&volume)).collect(),
-            made_there: jobs.iter().map(|j| keep.as_deref().is_some_and(|k| j.made_there(k))).collect(),
-            bytes: jobs.iter().map(games::Job::bytes).collect(),
+            refused: jobs.iter().map(|j| j.as_ref().err().cloned()).collect(),
+            on_card: jobs.iter().map(|j| j.as_ref().is_ok_and(|j| j.on_card(&volume))).collect(),
+            made_there: jobs.iter().map(|j| j.as_ref().is_ok_and(|j| keep.as_deref().is_some_and(|k| j.made_there(k)))).collect(),
+            bytes: jobs.iter().map(|j| j.as_ref().map_or(0, games::Job::bytes)).collect(),
             free: portmaster::free_bytes(&volume),
         })
     })
@@ -508,43 +664,103 @@ async fn games_check(app: AppHandle, picks: Vec<games::Pick>, card: String, keep
 /// (games.rs), and which of them the card (`card`, by its id) has already.
 /// "scanning" events say how far it got; stop_scan stops it
 #[tauri::command]
-async fn scan_games(app: AppHandle, paths: Vec<String>, card: Option<String>) -> Result<games::Scan, String> {
+async fn scan_games(app: AppHandle, paths: Vec<String>, card: Option<String>, media: Option<games::MediaLook>) -> Result<games::Scan, String> {
+    // what of the games' lists and media to read: the Covers and videos
+    // switches on
+    let want = media.unwrap_or(games::MediaLook::ALL);
     let volume = card
         .and_then(|id| cards::list().into_iter().find(|c| c.id == id))
         .and_then(|c| c.volume)
         .map(PathBuf::from);
     let paths: Vec<PathBuf> = paths.into_iter().map(PathBuf::from).collect();
-    let stop = app.state::<Games>().stop.clone();
-    stop.store(false, Ordering::Relaxed);
+    let state = app.state::<Games>();
+    let me = state.asked.fetch_add(1, Ordering::SeqCst) + 1;
+    // The look before, if it still runs, stopped: this one is the page's
+    let stop = Arc::new(AtomicBool::new(false));
+    std::mem::replace(&mut *state.stop.lock().unwrap(), stop.clone()).store(true, Ordering::Relaxed);
+    let kept = state.looked.lock().unwrap().clone();
     let a = app.clone();
     let scan = tauri::async_runtime::spawn_blocking(move || {
+        // To the page five times a second, and at once when a stage starts
         let mut last = std::time::Instant::now();
-        let mut seen = |files: usize| {
-            if last.elapsed().as_millis() >= 200 {
-                let _ = a.emit("scanning", ScanEvent { files });
+        let mut stage = std::mem::discriminant(&games::ScanProgress::Looking { files: 0 });
+        let mut seen = |p: games::ScanProgress| {
+            let now = std::mem::discriminant(&p);
+            if now != stage || last.elapsed().as_millis() >= 200 {
+                let _ = a.emit("scanning", p);
                 last = std::time::Instant::now();
+                stage = now;
             }
         };
-        games::scan(&paths, volume.as_deref(), &mut seen, &|| stop.load(Ordering::Relaxed))
+        // Each folder: its look kept when it was against this card, else
+        // looked through now. One stopped part way is not kept. A kept one
+        // that didn't read media now switched on reads that only: its lists
+        // and media again, not its games
+        let mut looked = Vec::new();
+        for p in &paths {
+            let had = kept.iter().find(|(at, card, _)| at == p && *card == volume);
+            let s = match had {
+                Some((_, _, s)) if s.looked.has(want) => s.clone(),
+                Some((_, _, s)) => {
+                    let mut s = s.clone();
+                    let look = s.looked.or(want);
+                    games::look_media(&mut s, std::slice::from_ref(p), look, &mut seen);
+                    s
+                }
+                None => games::scan_with(std::slice::from_ref(p), volume.as_deref(), want, &mut seen, &|| stop.load(Ordering::Relaxed)),
+            };
+            if stop.load(Ordering::Relaxed) {
+                break;
+            }
+            looked.push((p.clone(), volume.clone(), s));
+        }
+        let all = stop.load(Ordering::Relaxed);
+        (games::merge(looked.iter().map(|(_, _, s)| s.clone()).collect()), looked, all)
     })
     .await
     .map_err(|e| e.to_string())?;
-    *app.state::<Games>().scan.lock().unwrap() = Some(scan.clone());
+    let (mut scan, looked, stopped) = scan;
+    scan.id = me;
+    let state = app.state::<Games>();
+    let mut kept = state.scan.lock().unwrap();
+    if state.asked.load(Ordering::SeqCst) != me {
+        return Err("A newer look began.".into());
+    }
+    // the folders now picked, as far as the look got
+    if !stopped {
+        *state.looked.lock().unwrap() = looked;
+    }
+    *kept = Some(scan.clone());
     Ok(scan)
+}
+
+/// Every BIOS the installer knows, and which the card (`card`, by its id)
+/// has in its Bios folder: for the BIOS panel, which works with no game
+/// folder looked through
+#[derive(serde::Serialize)]
+struct BiosInfo {
+    known: &'static [bios::Bios],
+    on_card: Vec<(&'static str, &'static str, bool)>,
+}
+
+#[tauri::command]
+fn bios_info(card: Option<String>) -> BiosInfo {
+    let volume = card.and_then(|id| cards::list().into_iter().find(|c| c.id == id)).and_then(|c| c.volume);
+    BiosInfo { known: bios::ALL, on_card: volume.map(|v| bios::on_card(Path::new(&v))).unwrap_or_default() }
 }
 
 /// Stops a look through the player's folders
 #[tauri::command]
 fn stop_scan(games: State<Games>) {
-    games.stop.store(true, Ordering::Relaxed);
+    games.stop.lock().unwrap().store(true, Ordering::Relaxed);
 }
 
 /// Whether game `id` of the last look is on the card (`card`, by its id)
 /// on shelf `tag`: for a game whose shelf the player chooses
 #[tauri::command]
-fn game_on_card(games: State<Games>, id: usize, tag: String, card: String) -> Result<games::OnCard, String> {
+fn game_on_card(games: State<Games>, scan: u64, id: usize, tag: String, card: String) -> Result<games::OnCard, String> {
     let volume = cards::list().into_iter().find(|c| c.id == card).and_then(|c| c.volume).ok_or(NOT_MOUNTED)?;
-    games.scan.lock().unwrap().as_ref().ok_or("Look through your folders first.")?.on_card(id, &tag, Path::new(&volume))
+    scan_named(&games, scan)?.as_ref().expect("named").on_card(id, &tag, Path::new(&volume))
 }
 
 /// A card image to use instead of downloading one, for trying out a build
@@ -840,8 +1056,10 @@ fn add_games(
     card_id: &str,
     size: u64,
     jobs: &[games::Job],
+    bios: &[bios::Pick],
     keep: Option<&Path>,
     cache: Option<&Path>,
+    media: &MediaPlan,
     progress: &mut dyn FnMut(writer::Progress),
     step: &dyn Fn(GamesStep),
     cancel: &AtomicBool,
@@ -881,6 +1099,8 @@ fn add_games(
     if keep.is_none() {
         let _ = std::fs::remove_dir_all(&work);
     }
+    // A pause left from a job before is not this one's
+    *PAUSED.lock().unwrap() = false;
     let to_make: Vec<usize> = (0..jobs.len()).filter(|i| jobs[*i].make != convert::Make::Same).collect();
     let mut items = Vec::new();
     let total_make = to_make.len() as u64 * 1000;
@@ -890,12 +1110,13 @@ fn add_games(
             if stopped() {
                 break;
             }
-            step(GamesStep { stage: "make", index: k, total: to_make.len(), name: job.name().to_string() });
+            step(GamesStep { stage: "make", index: k, total: to_make.len(), name: job.name().to_string(), job: Some(i), music: None });
             let base = k as u64 * 1000;
             let at = std::sync::Mutex::new(0u64);
             let mut shown = None;
             let report = |f: f64| {
                 *at.lock().unwrap() = base + (f.clamp(0.0, 1.0) * 1000.0) as u64;
+                pause_point(cancel);
             };
             let made = std::thread::scope(|s| {
                 let h = s.spawn(|| job.prepare(&work, &report, cancel));
@@ -915,14 +1136,47 @@ fn add_games(
             match made {
                 Ok(placed) => {
                     sent.made += 1;
-                    items.push(games::Item { index: i, name: job.name().to_string(), placed, overwrite: job.overwrite });
+                    let compressed = matches!(job.make, convert::Make::Hive | convert::Make::Chd);
+                    // A .hive gets its pictures inside, as Beehive's packs
+                    // have them (art.rs), before it goes on the card
+                    let mut cover = None;
+                    if job.make == convert::Make::Hive {
+                        if let Some(cache) = cache {
+                            match placed.files.first().map(|f| art::into_hive(&f.0, placed.folder, job.name(), cache)) {
+                                Some(Ok(Ok(pic))) => cover = Some(pic),
+                                Some(Ok(Err(art::Cover::NoMatch))) => sent.no_cover.push((job.name().to_string(), "libretro-thumbnails has no box art that fits it".into())),
+                                Some(Ok(Err(_))) | None => {}
+                                Some(Err(e)) => sent.no_cover.push((job.name().to_string(), e)),
+                            }
+                        }
+                    }
+                    // Its pictures went inside it, so it is a new size: what
+                    // the copy is checked against
+                    let mut placed = placed;
+                    if job.make == convert::Make::Hive {
+                        let measured: Result<(), String> = placed.files.iter_mut().try_for_each(|f| {
+                            f.2 = std::fs::metadata(&f.0).map_err(|e| format!("Reading {}: {e}", f.0.display()))?.len();
+                            Ok(())
+                        });
+                        if let Err(e) = measured {
+                            sent.failed.push((job.name().to_string(), e));
+                            continue;
+                        }
+                    }
+                    if job.make == convert::Make::Hive {
+                        if let Some(music) = placed.files.first().and_then(|f| Music::of(&f.0, cover.as_deref())) {
+                            step(GamesStep { stage: "made", index: k, total: to_make.len(), name: job.name().to_string(), job: Some(i), music: Some(music) });
+                        }
+                    }
+                    items.push(games::Item { index: i, name: job.name().to_string(), placed, overwrite: job.overwrite, compressed, cover });
                 }
                 Err(_) if stopped() => break,
                 Err(e) => sent.failed.push((job.name().to_string(), e)),
             }
         } else {
             match job.prepare(&work, &|_| {}, cancel) {
-                Ok(placed) => items.push(games::Item { index: i, name: job.name().to_string(), placed, overwrite: job.overwrite }),
+                Ok(placed) => items.push(games::Item { index: i, name: job.name().to_string(), placed, overwrite: job.overwrite,
+                                                      compressed: false, cover: None }),
                 Err(e) => sent.failed.push((job.name().to_string(), e)),
             }
         }
@@ -932,7 +1186,121 @@ fn add_games(
     } else {
         let n = items.len();
         games::send(&volume, &items, &mut sent, progress,
-                    &|k, name| step(GamesStep { stage: "send", index: k, total: n, name: name.to_string() }), &stopped);
+                    &|k, name| step(GamesStep { stage: "send", index: k, total: n, name: name.to_string(), job: Some(items[k].index), music: None }), &stopped);
+        // What the games copied were before they were made into anything:
+        // the room compressing saved
+        sent.source_bytes = sent.copied_items.iter().map(|&k| jobs[items[k].index].source_bytes()).sum();
+        // Each EmulationStation list over the games copied, onto their
+        // shelves (esmedia.rs): their entries, as each game is named on the
+        // card, and their covers and videos; a list's every cover and video,
+        // and every entry, when all its games were picked and copied
+        let want = media.want;
+        if !stopped() && (want.details || want.covers || want.videos) {
+            let mut shelves: std::collections::BTreeMap<(usize, &'static str), Vec<usize>> = Default::default();
+            for &k in &sent.copied_items {
+                if let Some(m) = &jobs[items[k].index].media {
+                    shelves.entry((m.list, items[k].placed.folder)).or_default().push(k);
+                }
+            }
+            let picked_in = |li: usize| jobs.iter().filter(|j| j.media.as_ref().is_some_and(|m| m.list == li)).count();
+            for ((li, folder), ks) in &shelves {
+                if stopped() {
+                    break;
+                }
+                let Some(list) = media.lists.get(*li) else { continue };
+                let whole = picked_in(*li) == media.games_in.get(*li).copied().unwrap_or(usize::MAX) && ks.len() == picked_in(*li);
+                let files: Vec<(PathBuf, bool)> = if whole {
+                    esmedia::everything(list, true, true).into_iter().map(|(p, _, v)| (p, v)).collect()
+                } else {
+                    let mut f: Vec<(PathBuf, bool)> = Vec::new();
+                    for &k in ks {
+                        let m = jobs[items[k].index].media.as_ref().expect("grouped by its media");
+                        for (p, v) in m.covers.iter().map(|c| (&c.0, false)).chain(m.videos.iter().map(|c| (&c.0, true))) {
+                            if !f.iter().any(|(q, _)| q == p) {
+                                f.push((p.clone(), v));
+                            }
+                        }
+                    }
+                    f
+                };
+                let s = esmedia::ShelfMedia {
+                    list,
+                    folder,
+                    games: ks.iter().map(|&k| (jobs[items[k].index].media.as_ref().and_then(|m| m.entry), games::launch_of(&items[k].placed))).collect(),
+                    whole,
+                    media: files,
+                };
+                let tag = jobs[items[ks[0]].index].tag;
+                let each = |done: usize, total: usize| {
+                    step(GamesStep { stage: "media", index: done, total, name: tag.to_string(), job: None, music: None });
+                };
+                // Each made smaller first where asked (shrink.rs), kept in the
+                // cache; one that can't be goes as it is, and is reported
+                let unshrunk = std::cell::RefCell::new(Vec::new());
+                let sizes = std::cell::Cell::new((0u64, 0u64));
+                let make = |p: &Path, video: bool| -> Result<PathBuf, String> {
+                    let made = match (cache, video, want.cover_level, want.video_level) {
+                        (Some(c), false, Some(l), _) => Some(shrink::cover(p, l, c)),
+                        (Some(c), true, _, Some(l)) => Some(shrink::video(p, l, c)),
+                        _ => None,
+                    };
+                    let Some(made) = made else { return Ok(p.to_path_buf()) };
+                    let to = made.unwrap_or_else(|e| {
+                        unshrunk.borrow_mut().push((p.display().to_string(), e));
+                        p.to_path_buf()
+                    });
+                    let len = |f: &Path| std::fs::metadata(f).map(|m| m.len()).unwrap_or(0);
+                    let (a, b) = sizes.get();
+                    sizes.set((a + len(p), b + len(&to)));
+                    Ok(to)
+                };
+                let r = esmedia::bring(&volume, &s, want, &games::put_file, &make, &each, &stopped, &mut sent.media);
+                sent.media.as_they_were.append(&mut unshrunk.borrow_mut());
+                let (a, b) = sizes.get();
+                sent.media.bytes_before += a;
+                sent.media.bytes_after += b;
+                if let Err(e) = r {
+                    sent.media.failed.push((list.dir.join("gamelist.xml").display().to_string(), e));
+                }
+            }
+        }
+        // Each compressed game copied gets its cover on the card (art.rs),
+        // where libretro has one: a .hive's the one put inside it
+        if let Some(cache) = cache {
+            let copied: Vec<usize> = std::mem::take(&mut sent.copied_items).into_iter().filter(|&k| items[k].compressed).collect();
+            let total = copied.len() as u64;
+            for (done, &k) in copied.iter().enumerate() {
+                if stopped() {
+                    break;
+                }
+                progress(writer::Progress::GameArt { done: done as u64, total });
+                let it = &items[k];
+                // One whose own list brought its cover has it
+                if want.covers && jobs[it.index].media.as_ref().is_some_and(|m| !m.covers.is_empty()) {
+                    continue;
+                }
+                step(GamesStep { stage: "art", index: done, total: copied.len(), name: it.name.clone(), job: Some(it.index), music: None });
+                let rel = games::launch_of(&it.placed);
+                let r = match &it.cover {
+                    Some(pic) => art::place(&volume, it.placed.folder, &rel, pic, &games::put_file),
+                    // A .hive with none found has said so already
+                    None if it.placed.files.first().is_some_and(|f| f.0.extension().is_some_and(|e| e == "hive")) => continue,
+                    None => art::cover(&volume, it.placed.folder, &rel, &it.name, cache, &games::put_file),
+                };
+                match r {
+                    Ok(art::Cover::Put(_)) => sent.covers += 1,
+                    Ok(art::Cover::Had | art::Cover::NoCollection) => {}
+                    Ok(art::Cover::NoMatch) => sent.no_cover.push((it.name.clone(), "libretro-thumbnails has no box art that fits it".into())),
+                    Err(e) => sent.no_cover.push((it.name.clone(), e)),
+                }
+            }
+            progress(writer::Progress::GameArt { done: total, total });
+        }
+        // The BIOS files picked, into Bios/ (bios.rs)
+        if !stopped() && !bios.is_empty() {
+            step(GamesStep { stage: "bios", index: 0, total: bios.len(), name: String::new(), job: None, music: None });
+            (sent.bios, sent.bios_failed) = bios::copy(&volume, bios, &games::put_file);
+        }
     }
     if keep.is_none() {
         let _ = std::fs::remove_dir_all(&work);
@@ -1015,7 +1383,8 @@ enum Job {
 #[tauri::command]
 fn start(app: AppHandle, running: State<Running>, card: String, size: u64, device: String, action: String,
          image: Option<String>, pico8: Option<String>, portmaster: Option<bool>, board: Option<String>,
-         systems_off: Option<Vec<String>>, games: Option<Vec<games::Pick>>, keep: Option<String>)
+         systems_off: Option<Vec<String>>, games: Option<Vec<games::Pick>>, keep: Option<String>,
+         bios: Option<Vec<bios::Pick>>, scan: Option<u64>, media: Option<esmedia::Bring>)
          -> Result<(), String> {
     let zip = pico8;
     let portmaster = portmaster.unwrap_or(false);
@@ -1025,7 +1394,7 @@ fn start(app: AppHandle, running: State<Running>, card: String, size: u64, devic
         ("add", _) => Job::Add,
         ("drive", _) => Job::Drive,
         ("games", _) => Job::Games,
-        (_, Some(a @ (install::Action::Update | install::Action::Fresh))) => Job::Write(a),
+        (_, Some(a)) => Job::Write(a),
         _ => return Err("Unknown action".into()),
     };
     let local = image.filter(|p| !p.is_empty()).map(PathBuf::from);
@@ -1036,20 +1405,30 @@ fn start(app: AppHandle, running: State<Running>, card: String, size: u64, devic
     // The home's systems, for an erase only (the page's Systems step), and
     // checked before anything is downloaded
     let home_off = match job {
-        Job::Write(install::Action::Fresh) => systems_off.unwrap_or_default(),
+        Job::Write(install::Action::Fresh | install::Action::FreshLater) => systems_off.unwrap_or_default(),
         _ => Vec::new(),
     };
     home::text(&home_off)?;
-    // Add games: each game picked, on its shelf, from the last look
+    let bios = bios.unwrap_or_default();
+    // Add games: each game picked, on its shelf, from the last look, and
+    // the EmulationStation lists over them
+    let mut plan = MediaPlan { lists: Vec::new(), games_in: Vec::new(), want: media.unwrap_or_default() };
     let jobs: Vec<games::Job> = if job == Job::Games {
         let picks = games.unwrap_or_default();
-        if picks.is_empty() {
+        if picks.is_empty() && bios.is_empty() {
             return Err("Choose the games to add first.".into());
         }
-        let state = app.state::<Games>();
-        let scan = state.scan.lock().unwrap();
-        let scan = scan.as_ref().ok_or("Look through your folders first.")?;
-        picks.iter().map(|p| scan.job(p)).collect::<Result<_, _>>()?
+        // (BIOS files only: no look needed, none may have been made)
+        if picks.is_empty() {
+            Vec::new()
+        } else {
+            let state = app.state::<Games>();
+            let scan = scan_named(&state, scan.ok_or("Look through your folders first.")?)?;
+            let scan = scan.as_ref().expect("named");
+            plan.lists = scan.es.clone();
+            plan.games_in = (0..scan.es.len()).map(|li| scan.media.iter().flatten().filter(|m| m.list == li).count()).collect();
+            picks.iter().map(|p| scan.job(p)).collect::<Result<_, _>>()?
+        }
     } else {
         Vec::new()
     };
@@ -1085,6 +1464,7 @@ fn start(app: AppHandle, running: State<Running>, card: String, size: u64, devic
                 writer::Progress::Seed { done, total } => ("seed", done, total),
                 writer::Progress::GameCopy { done, total } => ("gamecopy", done, total),
                 writer::Progress::GameMake { done, total } => ("gamemake", done, total),
+                writer::Progress::GameArt { done, total } => ("gameart", done, total),
             };
             // A new phase always gets through: the screen tells a stop before
             // anything was written from one after
@@ -1108,7 +1488,7 @@ fn start(app: AppHandle, running: State<Running>, card: String, size: u64, devic
                 let step = |s: GamesStep| {
                     let _ = app.emit("games-step", s);
                 };
-                add_games(&card, size, &jobs, keep, cache.as_deref(), &mut progress, &step, &cancel).and_then(|sent| {
+                add_games(&card, size, &jobs, &bios, keep, cache.as_deref(), &plan, &mut progress, &step, &cancel).and_then(|sent| {
                     let _ = app.emit("games-copied", &sent);
                     // Stopped, or the card gone: not finished, nothing to eject
                     if sent.stopped {
@@ -1124,8 +1504,10 @@ fn start(app: AppHandle, running: State<Running>, card: String, size: u64, devic
                                         cache.as_deref(), &mut progress, &cancel),
         };
         // A card that finished well is ejected, ready to take out; one that
-        // didn't stays, to be written again
-        let eject = result.is_ok().then(|| {
+        // didn't stays, to be written again. One set up here for its games
+        // (Add games now) stays too: the page goes on to Add games for it
+        let keep_in = job == Job::Write(install::Action::Fresh);
+        let eject = (result.is_ok() && !keep_in).then(|| {
             let _ = app.emit("progress", ProgressEvent { phase: "ejecting", done: 0, total: 0 });
             device::eject(&card)
         });
@@ -1173,11 +1555,47 @@ fn board_for(device: cards::Device, board: Option<&str>) -> Result<Option<&'stat
     }
 }
 
-/// Stops the job at the next chunk.
+/// The games partition of a card just set up here (Add games now), opened
+/// for Add games where this computer doesn't open it itself
+#[tauri::command]
+async fn open_games(card: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || cards::open_games(&card)).await.map_err(|e| e.to_string())?
+}
+
+/// A card ejected for taking out: one set up here for its games whose
+/// player chose not to add any now
+#[tauri::command]
+async fn eject_card(card: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || device::eject(&card)).await.map_err(|e| e.to_string())?
+}
+
+/// Stops the job at the next chunk; a compressing paused wakes to stop.
 #[tauri::command]
 fn cancel(running: State<Running>) {
     if let Some(c) = running.0.lock().unwrap().as_ref() {
+        // Under the pause's lock, so a pause about to wait sees it
+        let _held = PAUSED.lock().unwrap();
         c.store(true, Ordering::Relaxed);
+        RESUME.notify_all();
+    }
+}
+
+/// Add games' compressing, paused (the page's Pause) or going on: it stops
+/// where the game being compressed next says how far it got
+static PAUSED: Mutex<bool> = Mutex::new(false);
+static RESUME: std::sync::Condvar = std::sync::Condvar::new();
+
+#[tauri::command]
+fn pause_compressing(paused: bool) {
+    *PAUSED.lock().unwrap() = paused;
+    RESUME.notify_all();
+}
+
+/// Waits here while compressing is paused, until it goes on or is stopped
+fn pause_point(cancel: &AtomicBool) {
+    let mut paused = PAUSED.lock().unwrap();
+    while *paused && !cancel.load(Ordering::Relaxed) {
+        paused = RESUME.wait(paused).unwrap();
     }
 }
 
@@ -1203,6 +1621,7 @@ fn main() {
     builder
         .manage(Running::default())
         .manage(Games::default())
+        .manage(Streams::default())
         .manage(selfupdate::Pending::new(exe))
         .setup(|_app| {
             #[cfg(windows)]
@@ -1216,7 +1635,7 @@ fn main() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![list_cards, latest_zyperos, installer_update, download_update,
-                                                 restart_to_update, open_installer_releases, check_image, pick_image,
+                                                 restart_to_update, open_installer_releases, check_image, pick_image, pick_bios, find_bios, bios_info, pause_compressing, track_open, track_read, track_close, cover_bytes, video_encoder, open_games, eject_card,
                                                  check_pico8, pick_pico8, portmaster_latest, boards, start,
                                                  cancel, handheld_release, pick_games, scan_games, stop_scan,
             pick_keep_folder,

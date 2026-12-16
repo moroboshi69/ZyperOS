@@ -1,0 +1,350 @@
+// BIOS files for the games Add games copies: which a game needs, which are
+// optional, and the player's own files copied into the card's Bios/ folder.
+// Never downloaded: only files the player has are copied.
+//
+// What a game needs is what the launcher refuses a game without, from
+// config/systems.cfg (a test holds the two the same): a shelf's disc bios
+// for its disc games (the sys line's last field: a TurboGrafx-CD game's
+// syscard3.pce), a `bios|tag|names` line's for every game on its shelf (the
+// ColecoVision's), a `bios|tag|names|extensions` line's for those types of
+// file (an .fds image's disksys.rom, on the NES shelf, a zip holding one
+// too). The names after the first are other names for the same file, any one
+// will do, as the launcher takes them (src/biosfile.h); the sizes are the
+// `firmware|name|bytes` lines', a file of another size being no copy the
+// core can start.
+//
+// Optional ones are this installer's own list, said as optional: a core that
+// runs without its BIOS and does more with it (the Game Boy Advance's boot
+// animation), as config/systems.cfg's notes and docs/guide.md say.
+
+use serde::Serialize;
+use std::path::{Path, PathBuf};
+
+/// One BIOS file a shelf's games take, as the page shows it
+#[derive(Serialize, Clone, Debug, PartialEq)]
+pub struct Bios {
+    /// Which, for the games that need it ("PCE-disc", "NES-fds")
+    pub key: &'static str,
+    pub tag: &'static str,
+    /// Its names in Bios/ (a folder in it for some), the first the one asked
+    /// for: any one will do
+    pub names: &'static [&'static str],
+    /// The sizes a good copy is; none to judge by being there alone
+    pub sizes: &'static [u64],
+    /// What it is for, said on the page
+    pub what: &'static str,
+    pub optional: bool,
+}
+
+const fn need(key: &'static str, tag: &'static str, names: &'static [&'static str], sizes: &'static [u64],
+              what: &'static str) -> Bios {
+    Bios { key, tag, names, sizes, what, optional: false }
+}
+
+const fn may(key: &'static str, tag: &'static str, names: &'static [&'static str], sizes: &'static [u64],
+             what: &'static str) -> Bios {
+    Bios { key, tag, names, sizes, what, optional: true }
+}
+
+/// Every BIOS the installer knows: those a game needs (config/systems.cfg),
+/// then the optional ones
+pub const ALL: &[Bios] = &[
+    need("PCE-disc", "PCE", &["syscard3.pce"], &[262144, 262656], "TurboGrafx-CD games"),
+    need("SEGACD-disc", "SEGACD", &["bios_CD_U.bin"], &[131072], "Sega CD games"),
+    need("3DO-disc", "3DO", &["panafz10.bin"], &[1048576], "3DO games"),
+    need("SATURN-disc", "SATURN", &["saturn_bios.bin", "sega_101.bin", "mpr-17933.bin"], &[524288], "Saturn games"),
+    need("PS1-disc", "PS1", &["scph5501.bin"], &[524288], "PlayStation games"),
+    need("NEOCD-disc", "NEOCD", &["neocd/neocd.bin"], &[524288], "Neo Geo CD games"),
+    need("DC-disc", "DC", &["dc/dc_boot.bin"], &[2097152], "Dreamcast games"),
+    need("COLECO-all", "COLECO", &["coleco.rom", "colecovision.rom", "os7.u2"], &[8192], "ColecoVision games"),
+    need("NES-fds", "NES", &["disksys.rom"], &[8192], "Famicom Disk System games (.fds)"),
+    may("GB-boot", "GB", &["gb_bios.bin"], &[256], "the Game Boy's start-up logo"),
+    may("GBC-boot", "GBC", &["gbc_bios.bin"], &[2304], "the Game Boy Color's start-up logo"),
+    may("GBA-boot", "GBA", &["gba_bios.bin"], &[16384], "the Game Boy Advance's boot animation"),
+    may("A7800-boot", "A7800", &["7800 BIOS (U).rom"], &[], "the Atari logo at start"),
+    may("A5200-bios", "A5200", &["5200.rom"], &[], "the Atari 5200's own BIOS; it runs without"),
+    may("PKMINI-bios", "PKMINI", &["bios.min"], &[], "the Pokémon Mini's own BIOS; it runs without"),
+    may("NDS-bios7", "NDS", &["bios7.bin"], &[16384], "encrypted DS dumps"),
+    may("NDS-bios9", "NDS", &["bios9.bin"], &[4096], "encrypted DS dumps"),
+    may("NDS-firmware", "NDS", &["firmware.bin"], &[131072, 262144, 524288], "the DS's own start screen"),
+];
+
+/// The launcher's disc images (src/library.c's DISC_EXTS), and a Beehive
+/// pack, which is one disc too
+const DISC: &[&str] = &["m3u", "chd", "cue", "ccd", "toc", "iso", "cso", "img", "pbp", "mdf", "cbn", "bin", "mds", "hive"];
+
+fn ext(p: &Path) -> String {
+    p.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default()
+}
+
+/// Whether a zip holds an .fds image (a Famicom Disk System game in a zip on
+/// the NES shelf)
+fn zip_has_fds(p: &Path) -> bool {
+    let Ok(file) = std::fs::File::open(p) else { return false };
+    let Ok(zip) = zip::ZipArchive::new(std::io::BufReader::new(file)) else { return false };
+    let has = zip.file_names().any(|n| n.is_ok_and(|n| n.to_ascii_lowercase().ends_with(".fds")));
+    has
+}
+
+/// The BIOS a game whose main file is `main` needs on shelf `tag`, by key
+pub fn needs(tag: &str, main: &Path) -> Option<&'static str> {
+    let e = ext(main);
+    match tag {
+        "NES" if e == "fds" || (e == "zip" && zip_has_fds(main)) => Some("NES-fds"),
+        "COLECO" => Some("COLECO-all"),
+        _ => ALL
+            .iter()
+            .find(|b| !b.optional && b.tag == tag && b.key.ends_with("-disc"))
+            .filter(|_| DISC.contains(&e.as_str()) || e == "gdi" || e == "cdi")
+            .map(|b| b.key),
+    }
+}
+
+/// The known BIOS a file named `name` is, by its name in Bios/ (the last
+/// part of a name with a folder), any case
+pub fn by_name(name: &str) -> Option<(&'static Bios, &'static str)> {
+    let name = name.to_ascii_lowercase();
+    ALL.iter().find_map(|b| {
+        b.names
+            .iter()
+            .find(|n| n.rsplit('/').next().is_some_and(|last| last.to_ascii_lowercase() == name))
+            .map(|n| (b, *n))
+    })
+}
+
+/// Whether `bytes` is a size a good copy of `b` is
+pub fn good_size(b: &Bios, bytes: u64) -> bool {
+    b.sizes.is_empty() || b.sizes.contains(&bytes)
+}
+
+/// A BIOS file found among the player's files, or chosen
+#[derive(Serialize, Clone, Debug, PartialEq)]
+pub struct Found {
+    pub key: &'static str,
+    /// Its name in Bios/, folder and all ("dc/dc_boot.bin")
+    pub name: &'static str,
+    pub path: String,
+    pub bytes: u64,
+    /// A size a good copy is
+    pub good: bool,
+}
+
+/// `path` as a BIOS file, when its name is one
+pub fn found(path: &Path) -> Option<Found> {
+    let file = path.file_name()?.to_string_lossy().into_owned();
+    let (b, name) = by_name(&file)?;
+    let bytes = std::fs::metadata(path).ok()?.len();
+    Some(Found { key: b.key, name, path: path.to_string_lossy().into_owned(), bytes, good: good_size(b, bytes) })
+}
+
+/// Which of each BIOS's names the card at `volume` has in Bios/, and whether
+/// it is a good copy: by key
+pub fn on_card(volume: &Path) -> Vec<(&'static str, &'static str, bool)> {
+    let mut out = Vec::new();
+    for b in ALL {
+        // The first name there, as the launcher takes it
+        if let Some((n, len)) = b.names.iter().find_map(|n| {
+            let p = n.split('/').fold(volume.join("Bios"), |p, part| p.join(part));
+            std::fs::metadata(&p).ok().filter(|m| m.is_file()).map(|m| (*n, m.len()))
+        }) {
+            out.push((b.key, n, good_size(b, len)));
+        }
+    }
+    out
+}
+
+/// The files under `dir` (its folders too, `depth` deep, none hidden, no
+/// link followed) named as a BIOS the installer knows: a player's BIOS
+/// folder, wherever its files are in it
+pub fn look(dir: &Path, depth: usize, cancelled: &dyn Fn() -> bool) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    let mut stack = vec![(dir.to_path_buf(), 0usize)];
+    let mut seen = 0usize;
+    while let Some((d, at)) = stack.pop() {
+        if cancelled() || seen >= crate::games::MAX_FILES {
+            break;
+        }
+        let Ok(list) = std::fs::read_dir(&d) else { continue };
+        for e in list.filter_map(|e| e.ok()) {
+            let name = e.file_name().to_string_lossy().into_owned();
+            if name.starts_with('.') {
+                continue;
+            }
+            let Ok(t) = e.file_type() else { continue };
+            seen += 1;
+            if t.is_dir() && at < depth {
+                stack.push((e.path(), at + 1));
+            } else if t.is_file() && by_name(&name).is_some() {
+                out.push(e.path());
+            }
+        }
+    }
+    out.sort();
+    out
+}
+
+/// A BIOS file to copy, as the page picks it: which, and the player's file
+#[derive(serde::Deserialize, Clone, Debug)]
+pub struct Pick {
+    pub key: String,
+    pub path: String,
+}
+
+/// `path` as BIOS `key`, chosen for it: named in Bios/ as its file is where
+/// that is one of the BIOS's names, else as the name asked for
+pub fn chosen(key: &str, path: &Path) -> Result<Found, String> {
+    let b = ALL.iter().find(|b| b.key == key).ok_or("Unknown BIOS")?;
+    let file = path.file_name().map(|n| n.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
+    let name = b
+        .names
+        .iter()
+        .find(|n| n.rsplit('/').next().is_some_and(|last| last.to_ascii_lowercase() == file))
+        .unwrap_or(&b.names[0]);
+    let bytes = std::fs::metadata(path).map_err(|e| format!("Reading {}: {e}", path.display()))?.len();
+    Ok(Found { key: b.key, name, path: path.to_string_lossy().into_owned(), bytes, good: good_size(b, bytes) })
+}
+
+/// Each BIOS picked into the card's Bios/ folder at `volume`, through
+/// `put` (games.rs's: written to a hidden name, read back, renamed): the
+/// names copied, and those that weren't with why. A file of a size no good
+/// copy is goes nowhere: the core would not start with it
+pub fn copy(volume: &Path, picks: &[Pick], put: &dyn Fn(&Path, &str, &Path) -> Result<(), String>)
+            -> (Vec<String>, Vec<(String, String)>) {
+    let (mut done, mut failed) = (Vec::new(), Vec::new());
+    for p in picks {
+        let f = match chosen(&p.key, Path::new(&p.path)) {
+            Ok(f) => f,
+            Err(e) => {
+                failed.push((p.key.clone(), e));
+                continue;
+            }
+        };
+        if !f.good {
+            failed.push((f.name.to_string(), format!("{} bytes is no size a good copy of it is", f.bytes)));
+            continue;
+        }
+        let mut dir = volume.join("Bios");
+        let mut parts: Vec<&str> = f.name.split('/').collect();
+        let last = parts.pop().unwrap_or(f.name);
+        for d in parts {
+            dir = dir.join(d);
+        }
+        let r = std::fs::create_dir_all(&dir)
+            .map_err(|e| format!("Making {} on the card: {e}", dir.display()))
+            .and_then(|_| put(&dir, last, Path::new(&f.path)));
+        match r {
+            Ok(()) => done.push(f.name.to_string()),
+            Err(e) => failed.push((f.name.to_string(), e)),
+        }
+    }
+    (done, failed)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The BIOS a game needs is config/systems.cfg's: every disc bios, every
+    /// bios line, with its sizes; and nothing more
+    #[test]
+    fn the_needed_bios_is_config_systems_cfgs() {
+        let cfg = include_str!("../../../config/systems.cfg");
+        let mut want: Vec<(String, Vec<String>)> = Vec::new();
+        let mut sizes: std::collections::HashMap<String, Vec<u64>> = Default::default();
+        for line in cfg.lines() {
+            let f: Vec<&str> = line.split('|').collect();
+            match f.as_slice() {
+                ["sys", _, _, _, tag, _, _, _, disc] if !disc.is_empty() => {
+                    want.push((format!("{tag}-disc"), disc.split(',').map(str::to_string).collect()))
+                }
+                ["bios", tag, names] => want.push((format!("{tag}-all"), names.split(',').map(str::to_string).collect())),
+                ["bios", tag, names, exts] => {
+                    want.push((format!("{tag}-{exts}"), names.split(',').map(str::to_string).collect()))
+                }
+                ["firmware", name, bytes] => {
+                    sizes.insert(name.to_string(), bytes.split(',').map(|b| b.parse().unwrap()).collect());
+                }
+                _ => {}
+            }
+        }
+        let have: Vec<(String, Vec<String>)> = ALL
+            .iter()
+            .filter(|b| !b.optional)
+            .map(|b| (b.key.to_string(), b.names.iter().map(|n| n.to_string()).collect()))
+            .collect();
+        assert_eq!(have, want);
+        for b in ALL.iter().filter(|b| !b.optional) {
+            assert_eq!(b.sizes.to_vec(), sizes[b.names[0]], "{}", b.key);
+        }
+        for b in ALL {
+            assert!(crate::games::SHELVES.iter().any(|s| s.tag == b.tag), "{} is no shelf's", b.tag);
+        }
+    }
+
+    #[test]
+    fn what_a_game_needs() {
+        assert_eq!(needs("PCE", Path::new("Dracula X.cue")), Some("PCE-disc"));
+        assert_eq!(needs("PCE", Path::new("Dracula X.hive")), Some("PCE-disc"));
+        assert_eq!(needs("PCE", Path::new("Bonk.zip")), None, "a HuCard needs none");
+        assert_eq!(needs("SATURN", Path::new("Nights.chd")), Some("SATURN-disc"));
+        assert_eq!(needs("DC", Path::new("Crazy Taxi.gdi")), Some("DC-disc"));
+        assert_eq!(needs("COLECO", Path::new("Zaxxon.col")), Some("COLECO-all"));
+        assert_eq!(needs("NES", Path::new("Metroid.fds")), Some("NES-fds"));
+        assert_eq!(needs("NES", Path::new("Metroid.nes")), None);
+        assert_eq!(needs("SNES", Path::new("Zelda.sfc")), None);
+        let optional = |tag: &str| ALL.iter().filter(|b| b.optional && b.tag == tag).count();
+        assert_eq!((optional("GBA"), optional("NDS")), (1, 3));
+        assert_eq!(by_name("SCPH5501.BIN").map(|(b, n)| (b.key, n)), Some(("PS1-disc", "scph5501.bin")));
+        assert_eq!(by_name("dc_boot.bin").map(|(_, n)| n), Some("dc/dc_boot.bin"));
+        assert_eq!(by_name("sega_101.bin").map(|(b, _)| b.key), Some("SATURN-disc"));
+        assert_eq!(by_name("readme.txt"), None);
+    }
+
+    #[test]
+    fn a_zip_holding_an_fds_image_needs_disksys() {
+        let dir = std::env::temp_dir().join(format!("zyperos-bios-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let zip = dir.join("Zelda no Densetsu (Japan).zip");
+        let mut w = zip::ZipWriter::new(std::fs::File::create(&zip).unwrap());
+        w.start_file("Zelda no Densetsu (Japan).fds", zip::write::SimpleFileOptions::default()).unwrap();
+        std::io::Write::write_all(&mut w, b"FDS").unwrap();
+        w.finish().unwrap();
+        assert_eq!(needs("NES", &zip), Some("NES-fds"));
+        let card = dir.join("card");
+        std::fs::create_dir_all(card.join("Bios").join("dc")).unwrap();
+        std::fs::write(card.join("Bios").join("disksys.rom"), vec![0u8; 8192]).unwrap();
+        std::fs::write(card.join("Bios").join("dc").join("dc_boot.bin"), vec![0u8; 5]).unwrap();
+        let on = on_card(&card);
+        assert!(on.contains(&("NES-fds", "disksys.rom", true)), "{on:?}");
+        assert!(on.contains(&("DC-disc", "dc/dc_boot.bin", false)), "{on:?}");
+        let f = found(&card.join("Bios").join("disksys.rom")).unwrap();
+        assert_eq!((f.key, f.name, f.good), ("NES-fds", "disksys.rom", true));
+        // Copied in, a folder made for one that has one; a bad size refused
+        let mine = dir.join("mine");
+        std::fs::create_dir_all(&mine).unwrap();
+        std::fs::write(mine.join("DC_BOOT.BIN"), vec![1u8; 2097152]).unwrap();
+        std::fs::write(mine.join("my ps1 bios.bin"), vec![1u8; 524288]).unwrap();
+        std::fs::write(mine.join("scph5501.bin"), vec![1u8; 3]).unwrap();
+        assert_eq!(chosen("DC-disc", &mine.join("DC_BOOT.BIN")).unwrap().name, "dc/dc_boot.bin");
+        let picks = [
+            Pick { key: "DC-disc".into(), path: mine.join("DC_BOOT.BIN").to_string_lossy().into() },
+            Pick { key: "PS1-disc".into(), path: mine.join("my ps1 bios.bin").to_string_lossy().into() },
+            Pick { key: "PS1-disc".into(), path: mine.join("scph5501.bin").to_string_lossy().into() },
+        ];
+        let put = |d: &Path, n: &str, from: &Path| std::fs::copy(from, d.join(n)).map(|_| ()).map_err(|e| e.to_string());
+        let (done, failed) = copy(&card, &picks, &put);
+        assert_eq!(done, ["dc/dc_boot.bin", "scph5501.bin"]);
+        assert_eq!(failed.len(), 1, "{failed:?}");
+        assert_eq!(std::fs::metadata(card.join("Bios/dc/dc_boot.bin")).unwrap().len(), 2097152);
+        assert_eq!(std::fs::metadata(card.join("Bios/scph5501.bin")).unwrap().len(), 524288);
+        // A folder looked through, its folders too, for the names known
+        std::fs::create_dir_all(mine.join("Sony").join(".hidden")).unwrap();
+        std::fs::write(mine.join("Sony").join("SCPH5501.BIN"), b"x").unwrap();
+        std::fs::write(mine.join("Sony").join(".hidden").join("bios7.bin"), b"x").unwrap();
+        std::fs::write(mine.join("readme.txt"), b"x").unwrap();
+        let names: Vec<String> = look(&mine, 16, &|| false).iter()
+            .map(|p| p.strip_prefix(&mine).unwrap().to_string_lossy().into_owned()).collect();
+        assert_eq!(names, ["DC_BOOT.BIN", "Sony/SCPH5501.BIN", "scph5501.bin"]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

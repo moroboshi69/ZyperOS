@@ -45,7 +45,7 @@ use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::convert::{self, Make};
@@ -176,8 +176,8 @@ const DISCS: [&str; 4] = ["chd", "cue", "iso", "gdi"];
 const DISC_LIKE: [&str; 9] = ["chd", "cue", "iso", "gdi", "cdi", "ccd", "mds", "pbp", "toc"];
 /// The most files looked at, and how deep, so a whole disk picked by mistake
 /// ends rather than runs for an hour
-const MAX_FILES: usize = 500_000;
-const MAX_DEPTH: usize = 16;
+pub(crate) const MAX_FILES: usize = 500_000;
+pub(crate) const MAX_DEPTH: usize = 16;
 
 /// A shelf by its tag
 pub fn shelf_of(tag: &str) -> Option<&'static Shelf> {
@@ -185,6 +185,16 @@ pub fn shelf_of(tag: &str) -> Option<&'static Shelf> {
 }
 
 /// A name as folder names are compared: lower case, letters and digits only
+/// A folder of BIOS files by its name: "bios", "BIOS Files", "bios_files",
+/// "PS1 BIOS", "Bios-Collection". Nothing in one, at any depth, is a game:
+/// BIOS files are added in the BIOS panel only (bios.rs), never by the
+/// games' look, whatever their type (scph1001.bin is a .bin like a game)
+fn bios_folder(name: &str) -> bool {
+    let k = key(name);
+    k.starts_with("bios") || k.ends_with("bios")
+        || name.split(|c: char| !c.is_alphanumeric()).any(|w| w.eq_ignore_ascii_case("bios"))
+}
+
 fn key(name: &str) -> String {
     name.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect()
 }
@@ -440,6 +450,38 @@ pub struct Game {
     pub makes: BTreeMap<String, Vec<Make>>,
     /// The sizes of what it can be made into
     pub info: convert::Info,
+    /// For each shelf it can go on, the BIOS it needs there, by bios.rs's
+    /// key; a shelf where it needs none is left out
+    pub needs: BTreeMap<String, String>,
+    /// Its main file (a multi-disc game's first disc), where it is: which
+    /// folder picked it is from
+    pub path: String,
+    /// Each disc's main file's name, for a game of more than one
+    pub disc_names: Vec<String>,
+    /// Its EmulationStation list's entry and media, where it has a list
+    pub media: Option<MediaInfo>,
+}
+
+/// A game's EmulationStation media, for the page: its list (by its place in
+/// the look's lists), whether it has an entry there, its covers' and videos'
+/// bytes
+#[derive(Serialize, Clone, Debug)]
+pub struct MediaInfo {
+    pub list: usize,
+    pub entry: bool,
+    pub covers: u64,
+    pub videos: u64,
+}
+
+/// An EmulationStation list over the games, for the page: its folder, its
+/// entries, and every cover's and video's bytes in its media folders (all
+/// brought when all its games are added)
+#[derive(Serialize, Clone, Debug)]
+pub struct ListInfo {
+    pub dir: String,
+    pub entries: usize,
+    pub covers: u64,
+    pub videos: u64,
 }
 
 /// A file looked at and left out, and why
@@ -449,9 +491,39 @@ pub struct LeftOut {
     pub why: String,
 }
 
+/// Which of the games' EmulationStation lists, box art and videos a look
+/// reads: the page's Covers and videos switches, so one switched off is
+/// never looked for (and a folder of them never walked)
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MediaLook {
+    pub details: bool,
+    pub covers: bool,
+    pub videos: bool,
+}
+
+impl MediaLook {
+    pub const ALL: MediaLook = MediaLook { details: true, covers: true, videos: true };
+    pub const NONE: MediaLook = MediaLook { details: false, covers: false, videos: false };
+    /// Everything `other` reads, this one read too
+    pub fn has(self, other: MediaLook) -> bool {
+        (self.details || !other.details) && (self.covers || !other.covers) && (self.videos || !other.videos)
+    }
+    pub fn or(self, other: MediaLook) -> MediaLook {
+        MediaLook { details: self.details || other.details, covers: self.covers || other.covers, videos: self.videos || other.videos }
+    }
+}
+
+impl Default for MediaLook {
+    fn default() -> Self {
+        MediaLook::NONE
+    }
+}
+
 /// What a look through the player's folders found
 #[derive(Serialize, Clone, Debug, Default)]
 pub struct Scan {
+    /// Its number, the page's to name it by (main.rs keeps the last)
+    pub id: u64,
     pub games: Vec<Game>,
     pub left_out: Vec<LeftOut>,
     /// Files looked at that are no game for any shelf (pictures, saves,
@@ -459,6 +531,20 @@ pub struct Scan {
     pub other: usize,
     /// The look ended at MAX_FILES
     pub cut: bool,
+    /// The BIOS the card has in Bios/: key, name, whether a good copy
+    pub bios_on_card: Vec<(&'static str, &'static str, bool)>,
+    /// Every BIOS the installer knows (bios.rs), for the page's panel
+    pub bios_known: &'static [crate::bios::Bios],
+    /// The EmulationStation lists over the games (esmedia.rs), as each game's
+    /// media names them by its place here
+    pub lists: Vec<ListInfo>,
+    #[serde(skip)]
+    pub es: Vec<crate::esmedia::List>,
+    /// Each found game's media: its list's, by its place in `es`
+    #[serde(skip)]
+    pub media: Vec<Option<crate::esmedia::GameMedia>>,
+    /// What of the lists and media it read (look_media)
+    pub looked: MediaLook,
     #[serde(skip)]
     found: Vec<Found>,
     /// What each found game's discs can be made into (convert.rs)
@@ -469,7 +555,7 @@ pub struct Scan {
 /// Every file under the picked paths, none hidden, none a link, none in a
 /// folder of NOT_GAMES, none on the card itself
 fn walk(picked: &[PathBuf], volume: Option<&Path>, files: &mut Vec<PathBuf>, left: &mut Vec<LeftOut>,
-        cancelled: &dyn Fn() -> bool) -> bool {
+        progress: &mut dyn FnMut(ScanProgress), cancelled: &dyn Fn() -> bool) -> bool {
     let card = volume.and_then(|v| v.canonicalize().ok());
     let mut stack: Vec<(PathBuf, usize)> = picked.iter().map(|p| (p.clone(), 0)).collect();
     stack.reverse();
@@ -482,6 +568,12 @@ fn walk(picked: &[PathBuf], volume: Option<&Path>, files: &mut Vec<PathBuf>, lef
         }
         let Some(m) = kind.or_else(|| std::fs::symlink_metadata(&p).ok().map(|m| m.file_type())) else { continue };
         if depth == 0 {
+            // A BIOS folder picked, or a folder or file picked from inside one
+            let folders = if m.is_dir() { Some(p.as_path()) } else { p.parent() };
+            if folders.is_some_and(|f| f.components().any(|c| bios_folder(&c.as_os_str().to_string_lossy()))) {
+                left.push(LeftOut { path: p.display().to_string(), why: "is in a BIOS folder: add BIOS files in the BIOS panel".into() });
+                continue;
+            }
             if let (Some(card), Ok(real)) = (&card, p.canonicalize()) {
                 if real.starts_with(card) || card.starts_with(&real) {
                     left.push(LeftOut { path: p.display().to_string(), why: "is on the card itself".into() });
@@ -491,8 +583,9 @@ fn walk(picked: &[PathBuf], volume: Option<&Path>, files: &mut Vec<PathBuf>, lef
         }
         if m.is_file() {
             files.push(p);
+            progress(ScanProgress::Looking { files: files.len() });
         } else if m.is_dir() && depth < MAX_DEPTH {
-            if depth > 0 && NOT_GAMES.contains(&key(&file_name(&p)).as_str()) {
+            if depth > 0 && (NOT_GAMES.contains(&key(&file_name(&p)).as_str()) || bios_folder(&file_name(&p))) {
                 continue;
             }
             let Ok(dir) = std::fs::read_dir(&p) else { continue };
@@ -577,7 +670,9 @@ fn unit(main: &Path, extra: &[PathBuf]) -> Result<Unit, String> {
 
 /// The shelf a game's main file goes on, and how that was known; None with
 /// the shelves the player can choose from
-fn decide(main: &Path, ancestors: &[String], msu_md: bool)
+/// `disc`: its shelf as Beehive's read of it said (convert::Unit's
+/// disc_shelf), so a disc Beehive knows isn't read again here
+fn decide(main: &Path, ancestors: &[String], msu_md: bool, disc: Option<&'static str>)
     -> Result<(Option<&'static str>, Vec<&'static str>, String), String> {
     let takers = takers(main);
     let e = ext(main);
@@ -591,7 +686,7 @@ fn decide(main: &Path, ancestors: &[String], msu_md: bool)
         }
     }
     if DISCS.contains(&e.as_str()) {
-        if let Some(t) = by_disc(main).filter(|t| takes(t)) {
+        if let Some(t) = disc.filter(|t| takes(t)).or_else(|| by_disc(main).filter(|t| takes(t))) {
             return Ok((Some(t), takers, "read from the disc".into()));
         }
     }
@@ -631,11 +726,49 @@ fn decide(main: &Path, ancestors: &[String], msu_md: bool)
 
 /// Look through the player's `picked` folders and files for games. `volume`,
 /// the card's, is never looked in, and says which games are on it already
-pub fn scan(picked: &[PathBuf], volume: Option<&Path>, progress: &mut dyn FnMut(usize),
+/// How far a look through the player's folders has got, for the page: a
+/// count that moves at every stage, so a long look never looks stuck; with
+/// the system (its shelf's tag) of the game at, where it is known: when
+/// reading, the one its folders name, before its file says (none when no
+/// folder names one)
+#[derive(Serialize, Clone, Debug, PartialEq)]
+#[serde(tag = "stage", rename_all = "camelCase")]
+pub enum ScanProgress {
+    /// Listing the folders: the files found so far
+    Looking { files: usize },
+    /// Opening each game found, its disc read once: `done` of `total`, and
+    /// the one being read
+    Reading { done: usize, total: usize, name: String, system: Option<&'static str> },
+    /// Putting multi-disc games together
+    Sorting { games: usize },
+    /// Each game looked for on the card, its files' sizes read there: `done`
+    /// of `total` (over a card reader the slowest part of a big folder's look)
+    Checking { done: usize, total: usize, system: Option<&'static str> },
+    /// Each game's game list (gamelist.xml) entry, covers and video looked
+    /// for beside it, then each list's media folders added up: `done` of
+    /// `total` (over a network share many small looks, a long wait)
+    Media { done: usize, total: usize, system: Option<&'static str> },
+}
+
+#[cfg(test)]
+pub(crate) fn scan(picked: &[PathBuf], volume: Option<&Path>, progress: &mut dyn FnMut(ScanProgress),
+            cancelled: &dyn Fn() -> bool) -> Scan {
+    scan_with(picked, volume, MediaLook::ALL, progress, cancelled)
+}
+
+/// A look, reading of the games' lists and media what `look` asks (the
+/// page's Covers and videos switches)
+pub fn scan_with(picked: &[PathBuf], volume: Option<&Path>, look: MediaLook, progress: &mut dyn FnMut(ScanProgress),
             cancelled: &dyn Fn() -> bool) -> Scan {
     let mut out = Scan::default();
     let mut files = Vec::new();
-    out.cut = walk(picked, volume, &mut files, &mut out.left_out, cancelled);
+    out.cut = walk(picked, volume, &mut files, &mut out.left_out, &mut *progress, cancelled);
+    out.bios_on_card = volume.map(crate::bios::on_card).unwrap_or_default();
+    out.bios_known = crate::bios::ALL;
+    // A BIOS file the installer knows by its name, outside a BIOS folder,
+    // is no game either (scph5501.bin would be one for a shelf that takes
+    // .bin); it is added in the BIOS panel, as every BIOS file is
+    files.retain(|f| crate::bios::found(f).is_none());
     // Each file's folders, nearest first, up to the folder picked (named too)
     let roots: Vec<PathBuf> = picked.iter().map(|p| if p.is_dir() { p.clone() } else { p.parent().map(Path::to_path_buf).unwrap_or_default() }).collect();
     let ancestors = |f: &Path| -> Vec<String> {
@@ -663,13 +796,26 @@ pub fn scan(picked: &[PathBuf], volume: Option<&Path>, progress: &mut dyn FnMut(
 
     // A disc and the files its sheet names
     let disc_unit = |f: &Path| -> Result<Unit, String> { sheet_files(f).and_then(|named| unit(f, &named)) };
+    // What each unit can be made into (convert.rs), from Beehive's one read
+    // of it, which also says a disc's shelf; kept for out.conv, by its file
+    let mut convs: HashMap<PathBuf, convert::Unit> = HashMap::new();
+    let mut read = |u: &Unit| -> Option<&'static str> {
+        let paths: Vec<PathBuf> = u.files.iter().map(|f| f.0.clone()).collect();
+        let c = convert::unit(&u.main, &paths);
+        let shelf = c.disc_shelf();
+        convs.insert(u.main.clone(), c);
+        shelf
+    };
 
     // 1. Playlists, with their discs
-    for (n, f) in files.iter().enumerate() {
+    let playlists = files.iter().filter(|f| ext(f) == "m3u").count();
+    let mut done = 0;
+    for f in &files {
         if ext(f) != "m3u" || cancelled() {
             continue;
         }
-        progress(n);
+        progress(ScanProgress::Reading { done, total: playlists, name: stem(f), system: ancestors(f).iter().find_map(|n| folder_shelf(n)) });
+        done += 1;
         let units: Result<Vec<Unit>, String> = beehive::multidisc::read_m3u(f)
             .map_err(|e| format!("{e:#}"))
             .and_then(|discs| {
@@ -687,7 +833,8 @@ pub fn scan(picked: &[PathBuf], volume: Option<&Path>, progress: &mut dyn FnMut(
                     claimed.extend(u.files.iter().map(|(p, _, _)| p.clone()));
                 }
                 claimed.insert(f.clone());
-                let (tag, choices, why) = match decide(&units[0].main, &ancestors(&units[0].main), false) {
+                let shelves: Vec<Option<&'static str>> = units.iter().map(&mut read).collect();
+                let (tag, choices, why) = match decide(&units[0].main, &ancestors(&units[0].main), false, shelves[0]) {
                     Ok(d) => d,
                     Err(why) => {
                         left(&mut out, f, why);
@@ -758,31 +905,42 @@ pub fn scan(picked: &[PathBuf], volume: Option<&Path>, progress: &mut dyn FnMut(
             claimed.extend(named.into_iter().filter(|n| n != f));
         }
     }
-    // 4. Every other file a shelf takes is a game
-    for (n, f) in files.iter().enumerate() {
+    // 4. Every other file a shelf takes is a game. A .md only in a Genesis
+    // or Mega Drive folder, or with its MSU-MD disc: elsewhere most are
+    // notes (Markdown, a README.md)
+    let notes = |f: &Path| ext(f) == "md" && !msu_md.contains(f) && !ancestors(f).iter().any(|n| folder_shelf(n) == Some("MD"));
+    let game_file = |f: &Path| !takers(f).is_empty() && !notes(f);
+    let total = files.iter().filter(|f| !claimed.contains(*f) && game_file(f)).count();
+    let mut done = 0;
+    for f in &files {
         if cancelled() {
             break;
         }
         if claimed.contains(f) {
             continue;
         }
-        if takers(f).is_empty() {
+        if !game_file(f) {
             out.other += 1;
             continue;
         }
-        progress(n);
+        progress(ScanProgress::Reading { done, total, name: stem(f), system: ancestors(f).iter().find_map(|n| folder_shelf(n)) });
+        done += 1;
         let u = match extras.get(f) {
             Some(with) => unit(f, with),
             None => disc_unit(f),
         };
         match u {
-            Ok(u) => match decide(f, &ancestors(f), msu_md.contains(f)) {
-                Ok((tag, choices, why)) => found.push(Found { name: stem(f), units: vec![u], title: None, tag, choices, why }),
-                Err(why) => left(&mut out, f, why),
-            },
+            Ok(u) => {
+                let shelf = read(&u);
+                match decide(f, &ancestors(f), msu_md.contains(f), shelf) {
+                    Ok((tag, choices, why)) => found.push(Found { name: stem(f), units: vec![u], title: None, tag, choices, why }),
+                    Err(why) => left(&mut out, f, why),
+                }
+            }
             Err(why) => left(&mut out, f, why),
         }
     }
+    progress(ScanProgress::Sorting { games: found.len() });
     // 5. Discs named "(Disc N)" in one folder (or each in a folder named for
     // it), for one shelf, are one game once all are there, as Beehive groups
     // them (beehive::multidisc::named_disc, whole_set). A disc from a folder
@@ -825,13 +983,113 @@ pub fn scan(picked: &[PathBuf], volume: Option<&Path>, progress: &mut dyn FnMut(
     let mut kept: Vec<Found> = found.into_iter().enumerate().filter(|(i, _)| !gone.contains(i)).map(|(_, g)| g).collect();
     kept.sort_by_key(|g| g.name.to_lowercase());
     out.conv = kept.iter().map(|g| {
-        g.units.iter().map(|u| {
+        g.units.iter().map(|u| convs.remove(&u.main).unwrap_or_else(|| {
             let files: Vec<PathBuf> = u.files.iter().map(|f| f.0.clone()).collect();
             convert::unit(&u.main, &files)
-        }).collect()
+        })).collect()
     }).collect();
     out.found = kept;
-    out.games = out.found.iter().zip(&out.conv).enumerate().map(|(id, (g, c))| game(id, g, c, volume)).collect();
+    let total = out.found.len();
+    out.games = out.found.iter().zip(&out.conv).enumerate().map(|(id, (g, c))| {
+        if volume.is_some() {
+            progress(ScanProgress::Checking { done: id, total, system: g.tag });
+        }
+        game(id, g, c, volume)
+    }).collect();
+    look_media(&mut out, picked, look, progress);
+    out
+}
+
+/// 6. Each game's EmulationStation list and media (esmedia.rs), as much as
+/// `look` asks, read again from the start: the nearest gamelist.xml over
+/// its first file, up to the folder picked; its entry, covers and video
+/// there. With none of them asked, no list is read at all
+pub fn look_media(out: &mut Scan, picked: &[PathBuf], look: MediaLook, progress: &mut dyn FnMut(ScanProgress)) {
+    out.media.clear();
+    out.lists.clear();
+    out.es.clear();
+    for g in &mut out.games {
+        g.media = None;
+    }
+    out.looked = look;
+    let games_n = out.found.len();
+    if look == MediaLook::NONE {
+        out.media = vec![None; games_n];
+        return;
+    }
+    let roots: Vec<PathBuf> = picked.iter().map(|p| if p.is_dir() { p.clone() } else { p.parent().map(Path::to_path_buf).unwrap_or_default() }).collect();
+    let mut lists: Vec<crate::esmedia::List> = Vec::new();
+    let mut list_at: HashMap<PathBuf, Option<usize>> = HashMap::new();
+    for (id, g) in out.found.iter().enumerate() {
+        progress(ScanProgress::Media { done: id, total: games_n, system: g.tag });
+        let Some(u) = g.units.first() else { out.media.push(None); continue };
+        let root = roots.iter().filter(|r| u.main.starts_with(r)).max_by_key(|r| r.components().count()).cloned();
+        let mut li = None;
+        let mut at = u.main.parent();
+        while let Some(d) = at {
+            let got = *list_at.entry(d.to_path_buf()).or_insert_with(|| {
+                ["gamelist.xml", "gameList.xml"].iter().map(|n| d.join(n)).find(|p| p.is_file())
+                    .and_then(|p| crate::esmedia::read(&p))
+                    .map(|l| { lists.push(l); lists.len() - 1 })
+            });
+            if got.is_some() || root.as_deref() == Some(d) {
+                li = got;
+                break;
+            }
+            at = d.parent();
+        }
+        let media = li.map(|li| {
+            let list = &lists[li];
+            let rels: Vec<Vec<String>> = g.units.iter().filter_map(|u| rel_from(&list.dir, &u.main)).collect();
+            crate::esmedia::find(list, li, &rels, look.covers, look.videos)
+        });
+        if let Some(m) = &media {
+            out.games[id].media = Some(MediaInfo { list: m.list, entry: m.entry.is_some(), covers: m.cover_bytes(), videos: m.video_bytes() });
+        }
+        out.media.push(media);
+    }
+    // (each list's folders counted as one game more)
+    let total = games_n + lists.len();
+    out.lists = lists.iter().enumerate().map(|(k, l)| {
+        progress(ScanProgress::Media { done: games_n + k, total, system: None });
+        let all = crate::esmedia::everything(l, look.covers, look.videos);
+        ListInfo {
+            dir: l.dir.display().to_string(),
+            entries: l.entries.len(),
+            covers: all.iter().filter(|a| !a.2).map(|a| a.1).sum(),
+            videos: all.iter().filter(|a| a.2).map(|a| a.1).sum(),
+        }
+    }).collect();
+    out.es = lists;
+}
+
+/// Looks through each folder apart, kept, joined into one (main.rs keeps
+/// each folder's look, so adding a folder looks through that one only): in
+/// their order, each one's games numbered on from the ones before, its
+/// game lists after theirs. Each look was against the same card
+pub fn merge(parts: Vec<Scan>) -> Scan {
+    // (what of the media every part read: a part reads it again when not)
+    let looked = parts.iter().map(|p| p.looked).reduce(|a, b| MediaLook { details: a.details && b.details, covers: a.covers && b.covers, videos: a.videos && b.videos });
+    let mut out = Scan { bios_known: crate::bios::ALL, looked: looked.unwrap_or(MediaLook::ALL), ..Default::default() };
+    for p in parts {
+        let (games, lists) = (out.games.len(), out.es.len());
+        out.games.extend(p.games.into_iter().map(|mut g| {
+            g.id += games;
+            if let Some(m) = &mut g.media {
+                m.list += lists;
+            }
+            g
+        }));
+        out.media.extend(p.media.into_iter().map(|m| m.map(|mut m| { m.list += lists; m })));
+        out.found.extend(p.found);
+        out.conv.extend(p.conv);
+        out.lists.extend(p.lists);
+        out.es.extend(p.es);
+        out.left_out.extend(p.left_out);
+        out.other += p.other;
+        out.cut |= p.cut;
+        out.bios_on_card = p.bios_on_card;
+    }
     out
 }
 
@@ -841,7 +1099,15 @@ fn game(id: usize, g: &Found, conv: &[convert::Unit], volume: Option<&Path>) -> 
         .map(|t| (t.to_string(), makes_on(g, conv, t)))
         .filter(|(_, m)| !m.is_empty())
         .collect();
+    let needs: BTreeMap<String, String> = match g.units.first() {
+        Some(u) => makes.keys().filter_map(|t| crate::bios::needs(t, &u.main).map(|k| (t.clone(), k.to_string()))).collect(),
+        None => BTreeMap::new(),
+    };
     Game {
+        needs,
+        path: g.units.first().map(|u| u.main.to_string_lossy().into_owned()).unwrap_or_default(),
+        disc_names: if g.units.len() > 1 { g.units.iter().map(|u| file_name(&u.main)).collect() } else { Vec::new() },
+        media: None,
         id,
         name: g.name.clone(),
         tag: g.tag.filter(|t| makes.contains_key(*t)).map(str::to_string),
@@ -985,6 +1251,15 @@ pub struct Job {
     pub preset: beehive::pack::Preset,
     pub overwrite: bool,
     pub reuse: bool,
+    /// Its EmulationStation entry and media, where it has a list
+    pub media: Option<crate::esmedia::GameMedia>,
+}
+
+impl Job {
+    /// The game's files' bytes, as they are on the player's computer
+    pub fn source_bytes(&self) -> u64 {
+        self.found.units.iter().flat_map(|u| &u.files).map(|f| f.2).sum()
+    }
 }
 
 impl Scan {
@@ -1011,7 +1286,8 @@ impl Scan {
         if !makes_on(g, &conv, tag).contains(&p.make) {
             return Err(format!("{} can't be made into that for its shelf.", g.name));
         }
-        Ok(Job { found: g.clone(), conv, tag, make: p.make, preset: p.preset, overwrite: p.overwrite, reuse: p.reuse })
+        Ok(Job { found: g.clone(), conv, tag, make: p.make, preset: p.preset, overwrite: p.overwrite, reuse: p.reuse,
+                 media: self.media.get(p.id).cloned().flatten() })
     }
 }
 
@@ -1138,6 +1414,22 @@ pub struct Sent {
     pub card_removed: Option<Vec<usize>>,
     /// Games made into something first
     pub made: usize,
+    /// Covers put on the card (art.rs)
+    pub covers: usize,
+    /// Games copied that got no cover: name and why
+    pub no_cover: Vec<(String, String)>,
+    /// What the games copied were, in bytes, before any was made into
+    /// something (bytes is what went on the card)
+    pub source_bytes: u64,
+    /// BIOS files copied into Bios/, by their names there
+    pub bios: Vec<String>,
+    /// BIOS files not copied: name and why
+    pub bios_failed: Vec<(String, String)>,
+    /// EmulationStation lists' entries, covers and videos brought (esmedia.rs)
+    pub media: crate::esmedia::Brought,
+    /// The items copied, by their place in the send's list, for their covers
+    #[serde(skip)]
+    pub copied_items: Vec<usize>,
 }
 
 /// One game to send: its name, as laid out, and whether it overwrites
@@ -1146,6 +1438,11 @@ pub struct Item {
     pub name: String,
     pub placed: Placed,
     pub overwrite: bool,
+    /// Compressed into a .hive or .chd: its box art goes on the card with
+    /// it (art.rs). Games copied as they are get none
+    pub compressed: bool,
+    /// A .hive's box art, fetched when its pictures went into it
+    pub cover: Option<PathBuf>,
 }
 
 /// Sends `items` onto the card mounted at `volume`, one game at a time, as
@@ -1199,6 +1496,7 @@ pub fn send(volume: &Path, items: &[Item], sent: &mut Sent, progress: &mut dyn F
             Ok(()) => {
                 sent.copied += 1;
                 sent.bytes += bytes;
+                sent.copied_items.push(k);
             }
             Err(_) if cancelled() => {
                 sent.stopped = true;
@@ -1212,6 +1510,22 @@ pub fn send(volume: &Path, items: &[Item], sent: &mut Sent, progress: &mut dyn F
         }
     }
     progress(Progress::GameCopy { done: total.max(done), total });
+}
+
+/// A placed game's launch file from its shelf's folder: its playlist, for a
+/// multi-disc game, else its first file
+pub fn launch_of(p: &Placed) -> Vec<String> {
+    match &p.playlist {
+        Some((name, _)) => vec![name.clone()],
+        None => p.files.first().map(|f| f.1.clone()).unwrap_or_default(),
+    }
+}
+
+/// The file `from` into `dir/name`, as put does it
+pub fn put_file(dir: &Path, name: &str, from: &Path) -> Result<(), String> {
+    let n = std::fs::metadata(from).map_err(|e| format!("Reading {}: {e}", from.display()))?.len();
+    let mut f = std::fs::File::open(from).map_err(|e| format!("Reading {}: {e}", from.display()))?;
+    put(dir, name, &mut f, n, &mut |_| {}, &|| false)
 }
 
 /// `n` bytes from `from` into `dir/name`: to a hidden name, synced, read
@@ -1516,6 +1830,22 @@ mod tests {
         std::fs::remove_dir_all(&d).unwrap();
     }
 
+    /// A .md is a Genesis game in a Genesis or Mega Drive folder; elsewhere
+    /// it is notes (a README.md), counted with the other files
+    #[test]
+    fn a_md_is_a_game_only_in_a_genesis_folder() {
+        let d = temp("md-notes");
+        file(&d, "Mega Drive/Sonic.md", b"rom");
+        file(&d, "Tools/README.md", b"# Notes\n");
+        file(&d, "README.md", b"# Notes\n");
+        let s = scan(std::slice::from_ref(&d), None, &mut |_| {}, &|| false);
+        assert_eq!(s.games.iter().map(|g| g.name.as_str()).collect::<Vec<_>>(), ["Sonic"]);
+        assert_eq!(found(&s, "Sonic").tag.as_deref(), Some("MD"));
+        assert_eq!(s.other, 2);
+        assert!(s.left_out.is_empty(), "{:?}", s.left_out);
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
     /// Picks sent as the job sends them: made into something in `work`
     /// first, then sent
     fn send_picks(s: &Scan, card: &Path, work: &Path, picks: &[Pick]) -> (Sent, Vec<Progress>) {
@@ -1524,7 +1854,7 @@ mod tests {
         for (i, p) in picks.iter().enumerate() {
             let j = s.job(p).unwrap();
             match j.prepare(work, &|_| {}, &AtomicBool::new(false)) {
-                Ok(placed) => items.push(Item { index: i, name: j.name().into(), placed, overwrite: j.overwrite }),
+                Ok(placed) => items.push(Item { index: i, name: j.name().into(), placed, overwrite: j.overwrite, compressed: false, cover: None }),
                 Err(e) => sent.failed.push((j.name().into(), e)),
             }
         }
@@ -1626,6 +1956,77 @@ mod tests {
         let (sent, _) = send_picks(&s, &card, &d.join("work"), &[pick(&s, "Mario", Make::Same, false)]);
         assert!(sent.failed[0].1.contains("link"), "{:?}", sent.failed);
         assert_eq!(std::fs::read_dir(&away).unwrap().count(), 0);
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn nothing_in_a_bios_folder_is_a_game() {
+        let d = temp("biosdirs");
+        file(&d, "PlayStation/Crash.bin", b"game");
+        file(&d, "PlayStation/Crash.cue", b"FILE \"Crash.bin\" BINARY\n  TRACK 01 MODE2/2352\n    INDEX 01 00:00:00\n");
+        for f in ["Bios/scph1001.bin", "BIOS Files/psx/scph7001.bin", "bios_files/gba.gba", "PS1 BIOS/x.bin", "Bios-Collection/deep/er/neogeo.zip", "PlayStation/scph5501.bin"] {
+            file(&d, f, b"bios");
+        }
+        let s = scan(std::slice::from_ref(&d), None, &mut |_| {}, &|| false);
+        let names: Vec<&str> = s.games.iter().map(|g| g.name.as_str()).collect();
+        assert_eq!(names, ["Crash"]);
+        // a BIOS folder picked itself, or a file picked from one: left out, saying why
+        let s = scan(&[d.join("Bios"), d.join("BIOS Files/psx/scph7001.bin")], None, &mut |_| {}, &|| false);
+        assert!(s.games.is_empty());
+        assert_eq!(s.left_out.len(), 2);
+        assert!(s.left_out.iter().all(|l| l.why.contains("BIOS panel")), "{:?}", s.left_out);
+        // a game's own name with "bios" in it is not a folder of them
+        assert!(bios_folder("BIOS") && bios_folder("bios files") && bios_folder("PS1-BIOS") && bios_folder("BiosFiles"));
+        assert!(!bios_folder("Biohazard") && !bios_folder("SNES"));
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn folders_looked_through_apart_and_joined_are_as_one_look() {
+        let d = temp("merge");
+        let card = d.join("card");
+        std::fs::create_dir_all(&card).unwrap();
+        let list = |name: &str| format!("<gameList><game><path>./{name}.sfc</path><name>{name}</name><image>./images/{name}.png</image></game></gameList>");
+        for (dir, name) in [("one/SNES", "Mario"), ("two/SNES", "Zelda")] {
+            file(&d, &format!("{dir}/{name}.sfc"), b"rom");
+            file(&d, &format!("{dir}/images/{name}.png"), b"png!");
+            file(&d, &format!("{dir}/gamelist.xml"), list(name).as_bytes());
+        }
+        let (one, two) = (d.join("one"), d.join("two"));
+        let both = scan(&[one.clone(), two.clone()], Some(&card), &mut |_| {}, &|| false);
+        let joined = merge(vec![
+            scan(&[one], Some(&card), &mut |_| {}, &|| false),
+            scan(&[two], Some(&card), &mut |_| {}, &|| false),
+        ]);
+        let names = |s: &Scan| s.games.iter().map(|g| (g.id, g.name.clone(), g.media.as_ref().map(|m| (m.list, m.covers)))).collect::<Vec<_>>();
+        assert_eq!(names(&joined), names(&both));
+        assert_eq!(names(&joined)[1], (1, "Zelda".to_string(), Some((1, 4))));
+        assert_eq!((joined.es.len(), joined.media[1].as_ref().map(|m| m.list)), (2, Some(1)));
+        assert_eq!(joined.es[1].dir, d.join("two/SNES"));
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn media_switched_off_is_never_looked_for_and_read_alone_when_on() {
+        let d = temp("medialook");
+        file(&d, "SNES/Mario.sfc", b"rom");
+        file(&d, "SNES/images/Mario.png", b"png!");
+        file(&d, "SNES/videos/Mario.mp4", b"video!");
+        file(&d, "SNES/gamelist.xml", b"<gameList><game><path>./Mario.sfc</path><name>Mario</name></game></gameList>");
+        let off = MediaLook::NONE;
+        let s = scan_with(std::slice::from_ref(&d), None, off, &mut |_| {}, &|| false);
+        assert_eq!((s.games.len(), s.es.len(), s.media.len(), s.looked), (1, 0, 1, off));
+        assert!(s.games[0].media.is_none() && s.media[0].is_none());
+        // names and details only: the list, no box art or video looked at
+        let details = MediaLook { details: true, covers: false, videos: false };
+        let mut s = scan_with(std::slice::from_ref(&d), None, details, &mut |_| {}, &|| false);
+        assert_eq!(s.games[0].media.as_ref().map(|m| (m.entry, m.covers, m.videos)), Some((true, 0, 0)));
+        assert_eq!((s.lists[0].covers, s.lists[0].videos), (0, 0));
+        // box art switched on after: read, and only it, the games as they were
+        let more = s.looked.or(MediaLook { details: false, covers: true, videos: false });
+        look_media(&mut s, std::slice::from_ref(&d), more, &mut |_| {});
+        assert_eq!(s.games[0].media.as_ref().map(|m| (m.entry, m.covers, m.videos)), Some((true, 4, 0)));
+        assert!(s.looked.has(details) && !s.looked.has(MediaLook::ALL));
         std::fs::remove_dir_all(&d).unwrap();
     }
 

@@ -41,6 +41,13 @@ crc32fast = "1"
 # sevenz-rust2: .7z games read, to be repacked as .zip (Diatom unpacks .zip
 # only), pure Rust
 sevenz-rust2 = { version = "0.28", default-features = false, features = ["deflate", "ppmd"] }
+# Box art from the player's game lists made smaller (shrink.rs): PNG and
+# JPEG read, shrunk to the size ZyperOS draws a cover at, and a PNG's colours
+# cut to a palette with imagequant (pngquant's library, GPL-3.0 as this
+# installer is) and written by png; pure Rust, nothing to link
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+imagequant = { version = "4", default-features = false }
+png = "0.18"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
@@ -54,6 +61,17 @@ semver = "1"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 plist = "1"
+# Video snaps from the player's game lists made smaller (shrink.rs) by the
+# Mac's own H.264 encoder, AVFoundation: thin bindings over the system's
+# frameworks, the objc2 Tauri brings already, so the installer grows little
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString", "NSDictionary", "NSValue", "NSURL", "NSError", "NSArray", "NSGeometry", "NSObject"] }
+objc2-av-foundation = { version = "0.3", default-features = false, features = ["std", "block2", "dispatch2", "objc2-core-media", "objc2-core-video", "objc2-core-foundation", "AVAsset", "AVAssetTrack", "AVAssetReader", "AVAssetReaderOutput", "AVAssetWriter", "AVAssetWriterInput", "AVMediaFormat", "AVVideoSettings"] }
+objc2-core-media = { version = "0.3", default-features = false, features = ["std", "CMTime", "CMSampleBuffer", "CMFormatDescription", "CMBase", "objc2-core-video"] }
+objc2-core-foundation = { version = "0.3", default-features = false, features = ["std", "CFCGTypes"] }
+objc2-core-video = { version = "0.3", default-features = false, features = ["std", "CVPixelBuffer", "CVImageBuffer", "CVBuffer"] }
+block2 = "0.6"
+dispatch2 = "0.3"
 
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.58", features = ["Win32_Foundation", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_IO", "Win32_System_Ioctl", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }

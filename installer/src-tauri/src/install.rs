@@ -19,6 +19,9 @@ pub enum Action {
     Update,
     /// A fresh install: the image says which table it has
     Fresh,
+    /// A fresh install that leaves the card's setup to the handheld's first
+    /// start: no games partition made here (writer::fresh_system_only)
+    FreshLater,
 }
 
 impl Action {
@@ -26,6 +29,7 @@ impl Action {
         match s {
             "update" => Some(Action::Update),
             "fresh" => Some(Action::Fresh),
+            "fresh-later" => Some(Action::FreshLater),
             _ => None,
         }
     }
@@ -34,6 +38,7 @@ impl Action {
         match self {
             Action::Update => "update",
             Action::Fresh => "fresh",
+            Action::FreshLater => "fresh-later",
         }
     }
 }
@@ -94,7 +99,7 @@ pub fn write_here(
     let p8 = pico8.map(crate::pico8::load).transpose()?;
     // An erase only: an update keeps the started card's own home
     let home = match action {
-        Action::Fresh => crate::home::text(home_off)?,
+        Action::Fresh | Action::FreshLater => crate::home::text(home_off)?,
         _ => None,
     };
     let mut folders: Vec<(&str, &crate::closed::Files)> = Vec::new();
@@ -145,18 +150,21 @@ pub fn write_here(
     // An update's start, from the image, before the card is opened
     let skip = match action {
         Action::Update => Some(update_skip(source)?),
-        Action::Fresh => None,
+        Action::Fresh | Action::FreshLater => None,
     };
     // ZyperOS's own files for the games partition a fresh install makes
     // (seed.rs), read from the image before the card is opened: an image
     // they can't be read from is refused before anything is written
     let seed = match action {
         Action::Fresh => crate::seed::read(&open, &mut |done, total| progress(Progress::Seed { done, total }), &cancelled)?,
-        Action::Update => None,
+        Action::Update | Action::FreshLater => None,
     };
     let mut card = crate::device::open(card_id)?;
     let result = match skip {
         Some(skip) => crate::writer::update(&mut card, &open, len, skip, ROOT, progress, &cancelled).map(|_| ()),
+        None if action == Action::FreshLater => {
+            crate::writer::fresh_system_only(&mut card, &open, len, card_bytes, progress, &cancelled)
+        }
         None => crate::writer::fresh(&mut card, &open, len, card_bytes, seed.as_ref(), progress, &cancelled),
     };
     crate::device::close(card, card_id);
@@ -350,7 +358,8 @@ pub fn helper(args: &[String]) -> i32 {
             | Progress::PortMasterCopy { .. }
             | Progress::PortMasterCheck { .. }
             | Progress::GameCopy { .. }
-            | Progress::GameMake { .. } => return,
+            | Progress::GameMake { .. }
+            | Progress::GameArt { .. } => return,
             Progress::Reading { done, total } => ("reading", done, total),
             Progress::Pico8 { done, total } => ("pico8", done, total),
             Progress::Writing { done, total } => ("writing", done, total),
@@ -410,6 +419,7 @@ mod tests {
         }
         assert!(parse_line("something else").is_none());
         assert_eq!(Action::parse("fresh").map(Action::word), Some("fresh"));
+        assert_eq!(Action::parse("fresh-later").map(Action::word), Some("fresh-later"));
         assert_eq!(Action::parse("update").map(Action::word), Some("update"));
     }
 
