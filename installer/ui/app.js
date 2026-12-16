@@ -2012,6 +2012,14 @@ function typeOf(x) {
 	else if (x.tag === "PCE" && (ext === "pce" || ext === "sgx")) kind = "HuCard";
 	else if (ext === "zip" || ext === "7z") kind = "Archive";
 	else kind = ["PICO8", "TIC80", "LOWRES", "J2ME", "OPENBOR"].includes(x.tag) ? "Cart" : "Cartridge";
+	// An MSU game: its ROM with what goes with it, as the look grouped them
+	const stem = x.path.split(/[\\/]/).pop().replace(/\.[^.]*$/, "");
+	if (x.msu && x.msu.kind === "MSU-1")
+		return { kind: "MSU-1 · " + plural(x.msu.tracks, "track", "tracks"), ext: ext ? "." + ext : "",
+			title: "An MSU-1 game: " + stem + "." + ext + " with " + stem + ".msu and " + plural(x.msu.tracks, ".pcm track", ".pcm tracks") + ", " + size(x.bytes) + " in all" };
+	if (x.msu && x.msu.kind === "MSU-MD")
+		return { kind: "MSU-MD · with CD", ext: ext ? "." + ext : "",
+			title: "An MSU-MD game: " + stem + "." + ext + " with its disc" + (x.msu.disc ? ", " + x.msu.disc : "") + ", " + size(x.bytes) + " in all" };
 	return { kind: x.discs > 1 ? kind + " · " + x.discs + " discs" : kind, ext: ext ? "." + ext : "" };
 }
 
@@ -2137,6 +2145,7 @@ function gameRow(x, dups) {
 	const t = typeOf(x);
 	const type = cell("gt-type");
 	type.append(cell("gt-kind", t.kind), cell("gt-ext", t.ext));
+	type.title = t.title || "";
 	const s = savingOf(x);
 	// compressed: its format and about how big; and the share it saves
 	const made = cell("gt-made gt-num");
@@ -3674,7 +3683,16 @@ function renderQueue() {
 		el.style.setProperty("--sys", SYS_COLOR.get(x.tag) || "var(--text-dim)");
 		el.querySelector(".q-ic").textContent = x.st === "made" ? Q_ICON.ok : Q_ICON[look];
 		el.querySelector(".q-name div").textContent = x.name;
-		el.querySelector(".q-sub").textContent = x.st === "bad" ? x.why : x.sub;
+		// (a game compressed: what it was, what it is now, and the share saved)
+		const subEl = el.querySelector(".q-sub");
+		if (x.st !== "bad" && x.sizes) {
+			const [before, after] = x.sizes;
+			const pct = before ? Math.round((1 - after / before) * 100) : 0;
+			const saved = document.createElement("span");
+			saved.className = "q-saved";
+			saved.textContent = size(before) + " → " + size(after) + (pct > 0 ? " · saves " + pct + "%" : "");
+			subEl.replaceChildren(x.sub + " · ", saved);
+		} else subEl.textContent = x.st === "bad" ? x.why : x.sub;
 		const st = el.querySelector(".q-st");
 		if (x.st === "run" && x.stage === "make") {
 			st.replaceChildren("Compressing · " + Math.round(x.share * 100) + "%");
@@ -3740,6 +3758,11 @@ function took(ms) {
 
 function gamesStep(st) {
 	if (st.stage === "made") return musicAdd(st);
+	// A game just compressed: its real sizes, before and after, on its row
+	if (st.stage === "sized") {
+		if (state.queue && state.queue[st.job]) { state.queue[st.job].sizes = st.sizes; renderQueue(); }
+		return;
+	}
 	state.games.step = st;
 	queueStep(st);
 	if (st.stage === "bios") {
@@ -4693,6 +4716,8 @@ function demo() {
 						if (i !== demo.gameAt || phases[phase] !== demo.stageAt) {
 							// The game before made into a .hive: its music
 							const was = demo.stageAt === "gamemake" && demo.gameAt != null ? made[demo.gameAt] : null;
+							if (was) emit("games-step", { stage: "sized", index: demo.gameAt, total: made.length, name: demo.lastScan.games[was.id].name,
+								job: args.games.indexOf(was), sizes: [demo.lastScan.games[was.id].bytes, Math.round(demo.lastScan.games[was.id].bytes * (was.make === "hive" ? 0.19 : 0.65))] });
 							if (was && was.make === "hive")
 								emit("games-step", { stage: "made", index: demo.gameAt, total: made.length, name: demo.lastScan.games[was.id].name,
 									job: args.games.indexOf(was), music: { path: "/demo/" + was.id + ".hive", cover: null,

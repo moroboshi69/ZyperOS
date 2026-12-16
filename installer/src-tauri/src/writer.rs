@@ -367,7 +367,7 @@ fn write_volume(
                 let &(o, len) = place.get(&n).ok_or_else(|| "A file of ZyperOS's that the card has no room for".to_string())?;
                 let end = off + piece.len() as u64;
                 // Whole sectors from a sector's start; only a file's end short
-                if off % SECTOR != 0 || end > len || (piece.len() as u64 % SECTOR != 0 && end != len) {
+                if !off.is_multiple_of(SECTOR) || end > len || (!(piece.len() as u64).is_multiple_of(SECTOR) && end != len) {
                     return Err("A file of ZyperOS's in pieces this installer can't place".into());
                 }
                 padded.clear();

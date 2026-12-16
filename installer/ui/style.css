@@ -1358,3 +1358,5 @@ h1 { margin: 0 0 4px; font-size: var(--title); font-weight: 600; }
 .q-row.can-play:hover { background: color-mix(in srgb, var(--accent) 10%, transparent); }
 .q-row.playing { background: color-mix(in srgb, var(--accent) 16%, transparent); }
 .q-row.playing .q-name div:first-child::after { content: " ♪"; color: var(--accent-ink); }
+/* a compressed game's sizes, before and after, and what it saved: green */
+.q-row .q-saved { color: var(--accent-ink); }

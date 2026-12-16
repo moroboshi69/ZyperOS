@@ -123,6 +123,10 @@ struct GamesStep {
     job: Option<usize>,
     #[serde(skip_serializing_if = "Option::is_none")]
     music: Option<Music>,
+    /// A game just compressed ("sized"): its files' bytes before, and what
+    /// it was made into after, as they are on disk
+    #[serde(skip_serializing_if = "Option::is_none")]
+    sizes: Option<(u64, u64)>,
 }
 
 /// A .hive just made, whose music the page's player can play while the
@@ -1125,7 +1129,7 @@ fn add_games(
             if stopped() {
                 break;
             }
-            step(GamesStep { stage: "make", index: k, total: to_make.len(), name: job.name().to_string(), job: Some(i), music: None });
+            step(GamesStep { stage: "make", index: k, total: to_make.len(), name: job.name().to_string(), job: Some(i), music: None, sizes: None });
             let base = k as u64 * 1000;
             let at = std::sync::Mutex::new(0u64);
             let mut shown = None;
@@ -1166,9 +1170,10 @@ fn add_games(
                         }
                     }
                     // Its pictures went inside it, so it is a new size: what
-                    // the copy is checked against
+                    // the copy is checked against (and a .chd measured too,
+                    // for the page's savings)
                     let mut placed = placed;
-                    if job.make == convert::Make::Hive {
+                    if compressed {
                         let measured: Result<(), String> = placed.files.iter_mut().try_for_each(|f| {
                             f.2 = std::fs::metadata(&f.0).map_err(|e| format!("Reading {}: {e}", f.0.display()))?.len();
                             Ok(())
@@ -1178,9 +1183,14 @@ fn add_games(
                             continue;
                         }
                     }
+                    if compressed {
+                        let after = placed.files.iter().map(|f| f.2).sum();
+                        step(GamesStep { stage: "sized", index: k, total: to_make.len(), name: job.name().to_string(), job: Some(i), music: None,
+                                         sizes: Some((job.source_bytes(), after)) });
+                    }
                     if job.make == convert::Make::Hive {
                         if let Some(music) = placed.files.first().and_then(|f| Music::of(&f.0, cover.as_deref())) {
-                            step(GamesStep { stage: "made", index: k, total: to_make.len(), name: job.name().to_string(), job: Some(i), music: Some(music) });
+                            step(GamesStep { stage: "made", index: k, total: to_make.len(), name: job.name().to_string(), job: Some(i), music: Some(music), sizes: None });
                         }
                     }
                     items.push(games::Item { index: i, name: job.name().to_string(), placed, overwrite: job.overwrite, compressed, cover });
@@ -1201,7 +1211,7 @@ fn add_games(
     } else {
         let n = items.len();
         games::send(&volume, &items, &mut sent, progress,
-                    &|k, name| step(GamesStep { stage: "send", index: k, total: n, name: name.to_string(), job: Some(items[k].index), music: None }), &stopped);
+                    &|k, name| step(GamesStep { stage: "send", index: k, total: n, name: name.to_string(), job: Some(items[k].index), music: None, sizes: None }), &stopped);
         // What the games copied were before they were made into anything:
         // the room compressing saved
         sent.source_bytes = sent.copied_items.iter().map(|&k| jobs[items[k].index].source_bytes()).sum();
@@ -1247,7 +1257,7 @@ fn add_games(
                 };
                 let tag = jobs[items[ks[0]].index].tag;
                 let each = |done: usize, total: usize| {
-                    step(GamesStep { stage: "media", index: done, total, name: tag.to_string(), job: None, music: None });
+                    step(GamesStep { stage: "media", index: done, total, name: tag.to_string(), job: None, music: None, sizes: None });
                 };
                 // Each made smaller first where asked (shrink.rs), kept in the
                 // cache; one that can't be goes as it is, and is reported
@@ -1294,7 +1304,7 @@ fn add_games(
                 if want.covers && jobs[it.index].media.as_ref().is_some_and(|m| !m.covers.is_empty()) {
                     continue;
                 }
-                step(GamesStep { stage: "art", index: done, total: copied.len(), name: it.name.clone(), job: Some(it.index), music: None });
+                step(GamesStep { stage: "art", index: done, total: copied.len(), name: it.name.clone(), job: Some(it.index), music: None, sizes: None });
                 let rel = games::launch_of(&it.placed);
                 let r = match &it.cover {
                     Some(pic) => art::place(&volume, it.placed.folder, &rel, pic, &games::put_file),
@@ -1313,7 +1323,7 @@ fn add_games(
         }
         // The BIOS files picked, into Bios/ (bios.rs)
         if !stopped() && !bios.is_empty() {
-            step(GamesStep { stage: "bios", index: 0, total: bios.len(), name: String::new(), job: None, music: None });
+            step(GamesStep { stage: "bios", index: 0, total: bios.len(), name: String::new(), job: None, music: None, sizes: None });
             (sent.bios, sent.bios_failed) = bios::copy(&volume, bios, &games::put_file);
         }
     }

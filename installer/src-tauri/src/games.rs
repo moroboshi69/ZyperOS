@@ -460,6 +460,20 @@ pub struct Game {
     pub disc_names: Vec<String>,
     /// Its EmulationStation list's entry and media, where it has a list
     pub media: Option<MediaInfo>,
+    /// An MSU-1 or MSU-MD game: which, and what goes with its ROM
+    pub msu: Option<Msu>,
+}
+
+/// What an MSU game is, for the page's Type column: an MSU-1 ROM with its
+/// .msu and its numbered .pcm tracks, or an MSU-MD ROM with its disc
+#[derive(Serialize, Clone, Debug, PartialEq)]
+pub struct Msu {
+    /// "MSU-1" or "MSU-MD"
+    pub kind: &'static str,
+    /// An MSU-1 game's tracks
+    pub tracks: usize,
+    /// An MSU-MD game's disc: its sheet or .chd's name
+    pub disc: Option<String>,
 }
 
 /// A game's EmulationStation media, for the page: its list (by its place in
@@ -1000,10 +1014,11 @@ pub fn scan_with(picked: &[PathBuf], volume: Option<&Path>, look: MediaLook, pro
     out
 }
 
-/// 6. Each game's EmulationStation list and media (esmedia.rs), as much as
-/// `look` asks, read again from the start: the nearest gamelist.xml over
-/// its first file, up to the folder picked; its entry, covers and video
-/// there. With none of them asked, no list is read at all
+/// The look's step 6: each game's EmulationStation list and media
+/// (esmedia.rs), as much as `look` asks, read again from the start: the
+/// nearest gamelist.xml over its first file, up to the folder picked; its
+/// entry, covers and video there. With none of them asked, no list is read
+/// at all
 pub fn look_media(out: &mut Scan, picked: &[PathBuf], look: MediaLook, progress: &mut dyn FnMut(ScanProgress)) {
     out.media.clear();
     out.lists.clear();
@@ -1103,7 +1118,18 @@ fn game(id: usize, g: &Found, conv: &[convert::Unit], volume: Option<&Path>) -> 
         Some(u) => makes.keys().filter_map(|t| crate::bios::needs(t, &u.main).map(|k| (t.clone(), k.to_string()))).collect(),
         None => BTreeMap::new(),
     };
+    // (as Beehive read it: its game an MSU-1 set or an MSU-MD disc)
+    let msu = conv.first().and_then(|c| match c.game.as_ref()? {
+        beehive::game::Game::Msu1(m) => Some(Msu { kind: "MSU-1", tracks: m.tracks.len(), disc: None }),
+        beehive::game::Game::MsuMd(_) => Some(Msu {
+            kind: "MSU-MD",
+            tracks: 0,
+            disc: files.iter().map(|f| file_name(&f.0)).find(|n| matches!(ext(Path::new(n)).as_str(), "cue" | "chd")),
+        }),
+        _ => None,
+    });
     Game {
+        msu,
         needs,
         path: g.units.first().map(|u| u.main.to_string_lossy().into_owned()).unwrap_or_default(),
         disc_names: if g.units.len() > 1 { g.units.iter().map(|u| file_name(&u.main)).collect() } else { Vec::new() },
@@ -1793,6 +1819,7 @@ mod tests {
         assert_eq!((found(&s, "Gap (Disc 1)").discs, found(&s, "Gap (Disc 3)").discs), (1, 1));
         let z = found(&s, "Zelda");
         assert_eq!((z.tag.as_deref(), z.files), (Some("SFC"), 4));
+        assert_eq!(z.msu, Some(Msu { kind: "MSU-1", tracks: 2, disc: None }));
         assert_eq!(s.left_out.len(), 1);
         assert!(s.left_out[0].why.contains("Gone.bin"), "{:?}", s.left_out);
         assert!(s.placed(z.id, "PS1").is_err());
@@ -1827,6 +1854,7 @@ mod tests {
         assert_eq!(s.games.len(), 1);
         let g = found(&s, "Sonic");
         assert_eq!((g.tag.as_deref(), g.files), (Some("MD"), 3));
+        assert_eq!(g.msu, Some(Msu { kind: "MSU-MD", tracks: 0, disc: Some("Sonic.cue".into()) }));
         std::fs::remove_dir_all(&d).unwrap();
     }
 
