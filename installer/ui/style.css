@@ -1105,6 +1105,17 @@ h1 { margin: 0 0 4px; font-size: var(--title); font-weight: 600; }
 .gt-group .gt-name { grid-column: 2 / -1; }
 .gt-group .gt-title { font-weight: 600; }
 .gt-count { color: var(--text-dim); font-variant-numeric: tabular-nums; }
+/* Computer | Card: the games to add, or the card's own */
+.gt-view { display: inline-flex; border: var(--frame) solid var(--edge); border-radius: var(--radius-row); overflow: hidden; flex: none; }
+.gt-view button { all: unset; cursor: pointer; padding: 5px 10px; font-size: var(--meta); color: var(--text-soft); white-space: nowrap; }
+.gt-view button + button { border-left: var(--frame) solid var(--edge); }
+.gt-view button:hover { color: var(--text); }
+.gt-view button[aria-pressed="true"] { background: var(--raised); color: var(--text); font-weight: 600; }
+.gt-view button:focus-visible { box-shadow: inset 0 0 0 2px rgba(var(--accent-ink-rgb), 0.5); }
+.gt-vn { color: var(--text-dim); font-weight: 400; font-variant-numeric: tabular-nums; }
+.gt-oncard .gt-row { grid-template-columns: 30px minmax(90px, 1fr) minmax(56px, 84px) minmax(56px, 72px) 64px minmax(72px, 96px); }
+.gt-added { color: var(--text-soft); white-space: nowrap; }
+.gt-empty { padding: 14px 12px; color: var(--text-dim); font-size: var(--meta); }
 .gt-disc { min-height: 24px; color: var(--text-dim); font-size: 11.5px; }
 .gt-disc .gt-name { padding-left: 30px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block; }
 

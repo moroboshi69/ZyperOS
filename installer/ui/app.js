@@ -263,6 +263,10 @@ const state = {
 	games: { paths: [], scan: null, scanCard: null, scanning: false, progress: null, error: null, on: new Set(),
 		shelf: {}, there: {}, open: new Set(), copied: null, bios: {},
 		sort: { key: "system", dir: 1 }, sel: new Set(), anchor: null, tickAnchor: null, search: "", hideThere: false,
+		// Computer | Card: the games to add, or the card's own (card_games),
+		// read for the card and the read named (cardFor), again after a
+		// write or Check it again (cardAsk)
+		view: "add", cardGames: null, cardFor: null, cardAsk: 0, cardError: null, cardSort: { key: "system", dir: 1 },
 		refused: new Map(), discsOpen: new Set(), biosFound: [], biosSkip: new Set(), checkCopies: false, biosAll: false, biosLooking: false, biosNote: null,
 		compress: true, make: "hive", preset: "handheld", own: {}, keep: false, keepDir: null, rest: null,
 		// What of the EmulationStation lists beside the games goes with them
@@ -490,6 +494,7 @@ function chainGames() {
 	const job = state.job;
 	state.chain = { picks: job.picks, job };
 	state.afterWrite = true;
+	state.games.cardAsk++;
 	state.opened = false;
 	state.openError = null;
 	step("write");
@@ -584,6 +589,7 @@ $("skip-games-b").addEventListener("click", () => {
 // for the same card, still in. The track starts again from the games
 function toGames() {
 	state.afterWrite = true;
+	state.games.cardAsk++;
 	state.opened = false;
 	state.openError = null;
 	state.action = "games";
@@ -2160,6 +2166,7 @@ function renderBios() {
 $("card-check").addEventListener("click", async () => {
 	const g = state.games, card = selected();
 	g.cardChanged = false;
+	g.cardAsk++;
 	render();
 	if (!card) return;
 	try {
@@ -2849,8 +2856,12 @@ function renderTable() {
 	const g = state.games;
 	const scan = g.scan;
 	const table = $("games-table");
-	table.hidden = !(scan && addable().length);
-	$("gt-tools").hidden = table.hidden;
+	const onCard = !!gamesCard();
+	if (!onCard) g.view = "add";
+	const has = !!(scan && addable().length);
+	table.hidden = g.view !== "add" || !has;
+	$("gt-tools").hidden = !has && !onCard;
+	renderCardTable();
 	if (table.hidden) return renderSpace();
 	const body = $("gt-body");
 	const dups = duplicates();
@@ -2892,7 +2903,7 @@ function renderTable() {
 	const onShown = shown.filter((x) => g.on.has(x.id)).length;
 	$("gt-all").checked = onShown > 0 && onShown === shown.length;
 	$("gt-all").indeterminate = onShown > 0 && onShown < shown.length;
-	for (const b of document.querySelectorAll(".gt-sort")) {
+	for (const b of document.querySelectorAll(".gt-sort[data-sort]")) {
 		const on = b.dataset.sort === g.sort.key;
 		b.setAttribute("aria-sort", on ? (g.sort.dir > 0 ? "ascending" : "descending") : "none");
 		b.classList.toggle("on", on);
@@ -2900,6 +2911,110 @@ function renderTable() {
 	$("gt-hide-there").checked = g.hideThere;
 	if ($("gt-search").value !== g.search) $("gt-search").value = g.search;
 	renderSpace();
+}
+
+// ---- the card's games (Computer | Card) ---------------------------------
+
+// The card's games read for `card` (card_games): once for each card, and
+// again after a write or Check it again (cardAsk). None for a card about to
+// be erased
+function cardGamesFor(card) {
+	const g = state.games, want = card ? card.id + "\n" + g.cardAsk : null;
+	if (g.cardFor === want) return;
+	g.cardFor = want;
+	g.cardGames = null;
+	g.cardError = null;
+	if (!want) return;
+	invoke("card_games", { card: card.id }).then((list) => {
+		if (g.cardFor !== want) return;
+		g.cardGames = list.map((x, i) => ({ ...x, id: i }));
+		render();
+	}, (e) => {
+		if (g.cardFor !== want) return;
+		g.cardError = sentence(String(e));
+		render();
+	});
+}
+
+// The date a game came onto the card: "Dec 16", with the year when it isn't this one
+function addedText(secs) {
+	if (secs == null) return "—";
+	const d = new Date(secs * 1000);
+	const opts = d.getFullYear() === new Date().getFullYear() ? { month: "short", day: "numeric" } : { month: "short", day: "numeric", year: "numeric" };
+	return d.toLocaleDateString("en-US", opts);
+}
+
+function cardCompare(key) {
+	const name = (a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: "base" });
+	switch (key) {
+	case "system": return (a, b) => (SYS_ORDER.get(a.tag) ?? 999) - (SYS_ORDER.get(b.tag) ?? 999) || name(a, b);
+	case "type": return (a, b) => iconOf(a).localeCompare(iconOf(b)) || extOf(a).localeCompare(extOf(b)) || name(a, b);
+	case "size": return (a, b) => a.bytes - b.bytes || name(a, b);
+	case "added": return (a, b) => (a.added ?? 0) - (b.added ?? 0) || name(a, b);
+	default: return name;
+	}
+}
+
+function cardRow(x) {
+	const r = document.createElement("div");
+	r.className = "gt-row gt-game";
+	r.style.setProperty("--sys", SYS_COLOR.get(x.tag) || "transparent");
+	r.setAttribute("role", "row");
+	const name = cell("gt-name");
+	name.append(cell("gt-title", x.name));
+	name.title = x.folder + "/" + x.file;
+	const t = typeOf(x);
+	const type = cell("gt-type");
+	type.append(typeIcon(x), cell("gt-ext", t.ext));
+	type.title = t.title || t.kind;
+	const sz = cell("gt-size gt-num", size(x.bytes));
+	sz.title = plural(x.files, "file", "files");
+	r.append(cell("gt-tick"), name, systemChip(x.tag, x), type, sz, cell("gt-added", addedText(x.added)));
+	return r;
+}
+
+// The Card view: the card's games, found and sorted as the Computer list's
+function renderCardTable() {
+	const g = state.games, card = gamesCard();
+	const table = $("card-table");
+	for (const b of document.querySelectorAll(".gt-view [data-view]")) b.setAttribute("aria-pressed", String(b.dataset.view === g.view));
+	$("gt-vn-add").textContent = g.scan ? addable().length : "";
+	$("gt-vn-card").textContent = g.cardGames ? g.cardGames.length : "";
+	$("gt-hide-there").closest("label").hidden = g.view !== "add" || gamesFirst();
+	document.querySelector(".gt-view").hidden = !card;
+	$("gt-add-empty").hidden = g.view !== "add" || !card || !!(g.scan && addable().length) || g.scanning;
+	table.hidden = g.view !== "card" || !card;
+	if (table.hidden) return;
+	const body = $("ct-body");
+	const q = g.search.trim().toLowerCase();
+	const list = (g.cardGames || []).filter((x) => !q || x.name.toLowerCase().includes(q)).sort(cardCompare(g.cardSort.key));
+	if (g.cardSort.dir < 0) list.reverse();
+	const key = JSON.stringify([g.cardFor, g.cardError, !!g.cardGames, q, g.cardSort]);
+	if (body.dataset.key !== key) {
+		body.dataset.key = key;
+		const empty = (text) => { const e = cell("gt-empty", text); return [e]; };
+		body.replaceChildren(...(g.cardError ? empty(g.cardError) : !g.cardGames ? empty("Reading the card…")
+			: !g.cardGames.length ? empty("No games on the card yet.") : !list.length ? empty("No game on the card matches.") : list.map(cardRow)));
+	}
+	for (const b of table.querySelectorAll(".gt-sort[data-csort]")) {
+		const on = b.dataset.csort === g.cardSort.key;
+		b.setAttribute("aria-sort", on ? (g.cardSort.dir > 0 ? "ascending" : "descending") : "none");
+		b.classList.toggle("on", on);
+	}
+}
+
+for (const b of document.querySelectorAll(".gt-view [data-view]")) {
+	b.addEventListener("click", () => {
+		state.games.view = b.dataset.view;
+		render();
+	});
+}
+for (const b of document.querySelectorAll(".gt-sort[data-csort]")) {
+	b.addEventListener("click", () => {
+		const s = state.games.cardSort;
+		if (s.key === b.dataset.csort) s.dir = -s.dir; else { s.key = b.dataset.csort; s.dir = b.dataset.csort === "size" || b.dataset.csort === "added" ? -1 : 1; }
+		render();
+	});
 }
 
 // The EmulationStation lists over the games selected (games.rs's media): how
@@ -3140,7 +3255,7 @@ $("gt-all").addEventListener("change", (e) => {
 	tickAll(shownGames().map((x) => x.id), e.target.checked);
 	render();
 });
-for (const b of document.querySelectorAll(".gt-sort")) {
+for (const b of document.querySelectorAll(".gt-sort[data-sort]")) {
 	b.addEventListener("click", () => {
 		const s = state.games.sort;
 		if (s.key === b.dataset.sort) s.dir = -s.dir; else { s.key = b.dataset.sort; s.dir = b.dataset.sort === "size" ? -1 : 1; }
@@ -3234,6 +3349,7 @@ function renderGames(card) {
 	const first = gamesFirst();
 	if (first) card = null;
 	cardIndexFor(card);
+	cardGamesFor(card);
 	$("card-changed").hidden = !g.cardChanged;
 	$("games-table").classList.toggle("erased", first);
 	$("gt-hide-there").closest("label").hidden = first;
@@ -3278,7 +3394,7 @@ function renderGames(card) {
 	renderTable();
 	// With the table, the count goes on its search line
 	const tools = !$("gt-tools").hidden;
-	$("gt-count").textContent = tools ? status.textContent : "";
+	$("gt-count").textContent = !tools ? "" : g.view === "card" ? (g.cardGames ? plural(g.cardGames.length, "game", "games") + " on the card" : "") : status.textContent;
 	if (tools) status.hidden = true;
 	// What can't be added, and why
 	const left = cantAdd();
@@ -6267,6 +6383,15 @@ function demo() {
 				: ["/Users/you/Downloads/Tetris (World).gb"]);
 			case "stop_scan": return Promise.resolve();
 			case "game_on_card": return Promise.resolve("new");
+			// The card's games: a few of each kind (cardgames.rs)
+			case "card_games": return Promise.resolve([
+				["SFC", "SNES", "Super Metroid (Japan, USA).sfc", "Super Metroid (Japan, USA)", 3145728, 1, 1, 1734300000],
+				["SFC", "SNES", "Chrono Trigger (USA).hive", "Chrono Trigger (USA)", 43e6, 1, 1, 1765800000],
+				["PS1", "PlayStation", "Final Fantasy VII (USA).m3u", "Final Fantasy VII (USA)", 1.9e9, 4, 3, 1765900000],
+				["PCE", "TurboGrafx-16", "Ys Book I & II (Japan).chd", "Ys Book I & II (Japan)", 380e6, 1, 1, 1765700000],
+				["GB", "Game Boy", "Tetris (World).gb", "Tetris (World)", 32768, 1, 1, 1700000000],
+				["ARCADE", "Arcade", "mslugx.zip", "mslugx", 50e6, 1, 1, 1765000000],
+			].map(([tag, folder, file, name, bytes, files, discs, added]) => ({ tag, folder, file, name, path: "/Volumes/ZYPEROS/Roms/" + folder + "/" + file, bytes, files, discs, added })));
 			case "pick_keep_folder": return Promise.resolve("/Users/you/Games/Compressed");
 			// What the card has: the games found on it, and 2 GB free
 			// (?full for 200 MB)

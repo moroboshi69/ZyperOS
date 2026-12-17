@@ -300,6 +300,10 @@
 		     ⌘-click, shift-click, ⌘A; Space selects what is chosen), a box each
 		     for what goes on the card (app.js, renderTable) -->
 		<div class="gt-tools" id="gt-tools" hidden>
+			<span class="gt-view" role="group" aria-label="Which games">
+				<button type="button" data-view="add" aria-pressed="true" title="Games in the added folders and files, to copy to the card">Computer <span class="gt-vn" id="gt-vn-add"></span></button>
+				<button type="button" data-view="card" aria-pressed="false" title="Games already on the card">Card <span class="gt-vn" id="gt-vn-card"></span></button>
+			</span>
 			<span class="gt-count" id="gt-count"></span>
 			<input type="search" id="gt-search" placeholder="Find a game" aria-label="Find a game" autocomplete="off" spellcheck="false">
 			<label class="gt-hide"><input type="checkbox" id="gt-hide-there"> Hide games already on the card</label>
@@ -315,6 +319,18 @@
 				<button type="button" class="gt-sort" data-sort="card">On card</button>
 			</div>
 			<div class="gt-body" id="gt-body" tabindex="0" aria-label="Games found"></div>
+		</div>
+		<div class="gt-empty" id="gt-add-empty" hidden>Add folders or files to list their games here.</div>
+		<div class="gt gt-oncard" id="card-table" hidden>
+			<div class="gt-row gt-head" role="row">
+				<span class="gt-tick"></span>
+				<button type="button" class="gt-sort" data-csort="name">Name</button>
+				<button type="button" class="gt-sort" data-csort="system">System</button>
+				<button type="button" class="gt-sort" data-csort="type">Type</button>
+				<button type="button" class="gt-sort gt-num" data-csort="size">Size</button>
+				<button type="button" class="gt-sort" data-csort="added" title="When the game was copied to the card">Added</button>
+			</div>
+			<div class="gt-body" id="ct-body" tabindex="0" aria-label="Games on the card"></div>
 		</div>
 		<!-- What the games selected come to, against the card's free room -->
 		<div class="space" id="games-space" hidden>

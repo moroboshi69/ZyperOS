@@ -10,6 +10,7 @@ mod art;
 mod bios;
 mod cards;
 mod cardindex;
+mod cardgames;
 mod cardlib;
 mod carried;
 mod closed;
@@ -939,6 +940,18 @@ async fn measure_game(app: AppHandle, scan: u64, id: usize) -> Result<convert::I
     })
     .await
     .map_err(|e| e.to_string())
+}
+
+/// The games on the card `card`, as its shelves list them (cardgames.rs)
+#[tauri::command]
+async fn card_games(card: String) -> Result<Vec<cardgames::CardGame>, String> {
+    let volume = cards::list()
+        .into_iter()
+        .find(|c| c.id == card)
+        .and_then(|c| c.volume)
+        .map(PathBuf::from)
+        .ok_or("That card isn't connected anymore.")?;
+    tauri::async_runtime::spawn_blocking(move || cardgames::list(&volume)).await.map_err(|e| e.to_string())
 }
 
 /// Add games: the player's folders and files looked through for games
@@ -2511,7 +2524,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![test_build, list_cards, latest_zyperos, installer_update, download_update,
                                                  restart_to_update, open_installer_releases, check_image, pick_image, pick_bios, find_bios, bios_info, card_usage, index_card, session::session_load, session::session_save, session::session_clear, games_room, measure_game, pm_prefetch, pm_prefetch_stop, session::made_kept, session::made_clear, pause_compressing, track_open, track_read, track_close, cover_bytes, video_encoder, open_games, eject_card,
                                                  check_pico8, pick_pico8, portmaster_latest, boards, start,
-                                                 cancel, prefetch, prefetch_stop, handheld_release, pick_games, scan_games, stop_scan,
+                                                 cancel, prefetch, prefetch_stop, handheld_release, pick_games, scan_games, card_games, stop_scan,
             pick_keep_folder,
             games_check,
                                                  game_on_card])
