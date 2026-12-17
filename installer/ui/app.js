@@ -2810,6 +2810,7 @@ function gameRow(x, dups) {
 		d.title = dups.get(x.id) + " games named " + x.name + " for " + SHELF_NAME[x.tag] + " were found: select only the one you want.";
 		name.append(d);
 	}
+	name.append(infoButton(x));
 	name.title = x.path + (x.why ? "\nFound " + x.why : "");
 	const t = typeOf(x);
 	const type = cell("gt-type");
@@ -2962,14 +2963,34 @@ function cardCompare(key) {
 	}
 }
 
+// A row's ⓘ: the game's info sheet (also a double-click, or Return)
+function infoButton(x) {
+	const b = document.createElement("button");
+	b.type = "button";
+	b.className = "row-i";
+	b.dataset.info = x.id;
+	b.title = "Info: its details, box art, video, files and saves. Also double-click, or Return.";
+	b.setAttribute("aria-label", "Info about " + x.name);
+	b.textContent = "ⓘ";
+	return b;
+}
+// The rows' games in their order, and the one at `id`
+function cardShown() { return renderCardTable.list || []; }
+function openSheetFor(card, id) {
+	const list = card ? cardShown() : renderTable.games || [];
+	const at = list.findIndex((x) => x.id === id);
+	if (at >= 0) sheetOpen(list, at, card);
+}
+
 function cardRow(x) {
 	const r = document.createElement("div");
 	r.className = "gt-row gt-game";
 	r.style.setProperty("--sys", SYS_COLOR.get(x.tag) || "transparent");
 	r.setAttribute("role", "row");
 	const name = cell("gt-name");
-	name.append(cell("gt-title", x.name));
+	name.append(cell("gt-title", x.name), infoButton(x));
 	name.title = x.folder + "/" + x.file;
+	r.dataset.cid = x.id;
 	const t = typeOf(x);
 	const type = cell("gt-type");
 	type.append(typeIcon(x), cell("gt-ext", t.ext));
@@ -2996,6 +3017,7 @@ function renderCardTable() {
 	const q = g.search.trim().toLowerCase();
 	const list = (g.cardGames || []).filter((x) => !q || x.name.toLowerCase().includes(q)).sort(cardCompare(g.cardSort.key));
 	if (g.cardSort.dir < 0) list.reverse();
+	renderCardTable.list = list;
 	const key = JSON.stringify([g.cardFor, g.cardError, !!g.cardGames, q, g.cardSort]);
 	if (body.dataset.key !== key) {
 		body.dataset.key = key;
@@ -3023,6 +3045,263 @@ for (const b of document.querySelectorAll(".gt-sort[data-csort]")) {
 		render();
 	});
 }
+
+// ---- a game's info sheet ----------------------------------------------------
+
+// An element: its tag, its attributes (class, text, on<event>), its children
+function h(tag, attrs, ...kids) {
+	const e = document.createElement(tag);
+	for (const [k, v] of Object.entries(attrs || {})) {
+		if (v == null || v === false) continue;
+		if (k === "class") e.className = v;
+		else if (k === "text") e.textContent = v;
+		else if (k.startsWith("on")) e.addEventListener(k.slice(2), v);
+		else e.setAttribute(k, v === true ? "" : v);
+	}
+	for (const c of kids.flat()) if (c != null && c !== false) e.append(c);
+	return e;
+}
+
+const sheet = { list: [], at: 0, card: false, info: null, ask: 0, urls: [] };
+const dateText = (secs, year) => secs == null ? "—" : new Date(secs * 1000).toLocaleDateString("en-US", year === false
+	? { month: "short", day: "numeric" } : { month: "short", day: "numeric", year: "numeric" });
+const minutes = (s) => s < 60 ? "under a minute" : s < 3600 ? Math.round(s / 60) + " min" : (s / 3600).toFixed(1).replace(/\.0$/, "") + " h";
+const SLOT_NAME = { battery: "Battery save", auto: "Auto state", undo: "Undo state" };
+
+// The info sheet of the game `at` of `list` (the rows shown): the card's
+// games or the computer's
+function sheetOpen(list, at, card) {
+	Object.assign(sheet, { list, at, card });
+	$("sheet-veil").hidden = false;
+	sheetDraw();
+	$("sheet").querySelector(".s-close").focus({ preventScroll: true });
+}
+function sheetClose() {
+	$("sheet-veil").hidden = true;
+	sheetFree();
+	$("sheet").replaceChildren();
+}
+function sheetFree() {
+	sheet.ask++;
+	for (const u of sheet.urls) URL.revokeObjectURL(u);
+	sheet.urls = [];
+}
+function sheetStep(by) {
+	const to = sheet.at + by;
+	if (to < 0 || to >= sheet.list.length) return;
+	sheet.at = to;
+	sheetDraw();
+}
+
+// Bytes from a command as a URL the page may show: a data: URL for a
+// picture, a blob: one for a video
+async function bytesUrl(cmd, args, type) {
+	let b = await invoke(cmd, args);
+	if (!(b instanceof ArrayBuffer)) b = new Uint8Array(b).buffer;
+	const blob = new Blob([b], { type });
+	if (type.startsWith("video/")) { const u = URL.createObjectURL(blob); sheet.urls.push(u); return u; }
+	return new Promise((ok) => { const r = new FileReader(); r.onload = () => ok(r.result); r.readAsDataURL(blob); });
+}
+
+function fact(k, v, mono) {
+	return h("tr", null, h("th", { text: k }), h("td", { class: mono ? "s-mono" : null }, v));
+}
+function sec(title, open, body, side) {
+	return h("details", { class: "s-sec", open }, h("summary", null, title, side ? h("span", { class: "s-sa" }, side) : null), body);
+}
+function stars(n) {
+	const f = Math.round(n / 4);
+	return h("span", { class: "s-stars", title: "ScreenScraper's score: " + n + " of 20" }, "★".repeat(f), h("i", { text: "★".repeat(5 - f) }));
+}
+
+// The SHA-1 of the game's file, worked out as the sheet opens; a big one
+// only when asked, as it reads the whole file
+function sha1Cell(card, path, bytes) {
+	const td = h("span", { text: "Reading…" });
+	const ask = sheet.ask;
+	const read = () => {
+		td.textContent = "Reading…";
+		invoke("game_sha1", { card, path }).then((v) => { if (ask === sheet.ask) td.textContent = v; },
+			(e) => { if (ask === sheet.ask) td.textContent = sentence(String(e)); });
+	};
+	if (bytes > 256e6) td.replaceChildren(h("button", { type: "button", class: "link", text: "Read it (" + size(bytes) + ")", onclick: read }));
+	else read();
+	return td;
+}
+
+function sheetDraw() {
+	sheetFree();
+	const x = sheet.list[sheet.at];
+	if (!x) return sheetClose();
+	const t = typeOf(x), card = sheet.card;
+	const head = h("div", { class: "s-head" },
+		h("div", null,
+			h("div", { class: "s-eyebrow" }, systemChip(x.tag, x), h("span", { class: "s-vchip", text: t.ext || "—" }),
+				card ? null : h("label", { class: "s-copy", title: "Selected: copied to the card." },
+					h("input", { type: "checkbox", id: "s-copy", checked: state.games.on.has(x.id),
+						onchange: (e) => { tickAll([x.id], e.target.checked); render(); } }), "Copy to the card")),
+			h("h2", { id: "sheet-name" }, card ? h("span", { class: "s-fav", id: "s-fav", hidden: true, title: "A favorite on the handheld." }, "★ ") : null, x.name)),
+		h("div", { class: "s-navs" },
+			h("button", { type: "button", class: "s-nav", title: "Previous game (←)", "aria-label": "Previous game", disabled: sheet.at === 0, onclick: () => sheetStep(-1) }, "‹"),
+			h("span", { class: "s-pos", text: (sheet.at + 1).toLocaleString() + " of " + sheet.list.length.toLocaleString() }),
+			h("button", { type: "button", class: "s-nav", title: "Next game (→)", "aria-label": "Next game", disabled: sheet.at >= sheet.list.length - 1, onclick: () => sheetStep(1) }, "›"),
+			h("button", { type: "button", class: "s-nav s-close", title: "Close (Esc)", "aria-label": "Close", onclick: sheetClose }, "×")));
+	const body = h("div", { class: "s-scroll" });
+	$("sheet").replaceChildren(head, body);
+	if (card) sheetCard(x, body); else sheetComputer(x, body, t);
+}
+
+// A computer's game: what it is, where, and what it takes on the card
+function sheetComputer(x, body, t) {
+	const s = savingOf(x);
+	const facts = h("table", { class: "s-facts" },
+		fact("Location", x.path, true),
+		fact("Type", t.kind + (t.ext ? " · " + t.ext : "")),
+		fact("Size", size(x.bytes) + (x.files > 1 ? " · " + plural(x.files, "file", "files") : "")),
+		s ? fact("Compressed", "About " + size(s.bytes) + " as a ." + s.make + ", " + s.pct + "% less") : null,
+		fact("On the card", x.card === "same" ? (x.card_as ? "Yes, as ." + x.card_as : "Yes, the same file") : x.card === "different" ? "A different file of this name" : "Not yet"),
+		fact("SHA-1", sha1Cell(null, x.path, x.bytes), true));
+	const files = x.disc_names && x.disc_names.length ? x.disc_names : [x.path.split(/[\\/]/).pop()];
+	body.append(h("div", { class: "s-right" }, facts),
+		sec("Files (" + files.length + ")", false, h("table", { class: "s-parts" },
+			h("tr", null, h("th", { text: "Name" })), files.map((n) => h("tr", null, h("td", { class: "s-mono", text: n }))))));
+}
+
+// A card's game: what the handheld keeps of it, read from the card
+function sheetCard(x, body) {
+	const ask = sheet.ask;
+	body.append(h("p", { class: "s-note", text: "Reading the card…" }));
+	invoke("card_game_info", { card: gamesCard().id, tag: x.tag, folder: x.folder, file: x.file, name: x.name, own: !!x.own }).then(
+		(info) => { if (ask === sheet.ask) sheetCardInfo(x, body, info); },
+		(e) => { if (ask === sheet.ask) body.replaceChildren(h("p", { class: "s-note", text: sentence(String(e)) })); });
+}
+
+function sheetCardInfo(x, body, info) {
+	const cardId = gamesCard().id, t = typeOf(x), r = info.record, d = r && r.details, shelf = SHELF_NAME[x.tag] || x.tag;
+	$("s-fav").hidden = !(r && r.favorite);
+	// Pictures: box art and video, from the card's .media
+	const pic = (name, has, video) => {
+		const box = h("div", { class: "s-pic-box" + (has ? "" : " empty") }, has ? h("span", { class: "s-none", text: "Loading…" }) : h("span", { class: "s-none", text: "No " + name.toLowerCase() }));
+		if (has) bytesUrl("card_media", { card: cardId, folder: x.folder, name: x.name, video }, video ? "video/mp4" : "image/png").then(
+			(u) => box.replaceChildren(video ? h("video", { src: u, controls: true, loop: true, muted: true, preload: "metadata" }) : h("img", { src: u, alt: "" })),
+			() => box.replaceChildren(h("span", { class: "s-none", text: "Can't be read" })));
+		return h("figure", { class: "s-pic" + (video ? "" : " tall") }, box, h("figcaption", { text: name + (has ? " · " + size(has) : "") }));
+	};
+	const left = h("div", { class: "s-left" }, pic("Box art", info.art, false), pic("Video", info.video, true));
+	// Details, as the handheld downloaded or imported them
+	const region = (x.name.match(/\(((?:USA|Japan|Europe|World|Asia|Korea|Brazil|Germany|France|Spain|Italy)[^)]*)\)/) || [])[1];
+	const detail = d ? [h("table", { class: "s-facts" },
+		d.year ? fact("Year", d.year) : null, d.developer ? fact("Developer", d.developer) : null, d.publisher ? fact("Publisher", d.publisher) : null,
+		d.genres ? fact("Genre", d.genres) : null, d.players ? fact("Players", d.players) : null, region ? fact("Region", region) : null,
+		d.score != null ? fact("Score", stars(d.score)) : null, d.esrb ? fact("Rating", d.esrb) : null,
+		d.es ? fact("Name in gamelist.xml", d.es) : null, d.scraped ? fact("Downloaded", dateText(d.scraped)) : null),
+		d.synopsis ? h("p", { class: "s-text", text: d.synopsis }) : null]
+		: [h("p", { class: "s-note", text: r ? "No details yet." : "The card has no library yet: the handheld makes it at its first start." })];
+	if (r && r.ss_miss) detail.push(h("p", { class: "s-note", text: "Not found on ScreenScraper, " + dateText(r.ss_miss) + "." }));
+	// What it takes on the card: its files, pictures, list and saves
+	const savesBytes = info.saves.reduce((n, v) => n + v.bytes, 0);
+	const filesBytes = info.files.reduce((n, f) => n + (f.bytes || 0), 0);
+	const all = filesBytes + (info.art || 0) + (info.video || 0) + (info.set_bytes || 0) + (info.pack_bytes || 0) + savesBytes;
+	const facts = h("table", { class: "s-facts" },
+		fact("Location", x.folder + "/" + x.file, true),
+		fact("Type", t.kind + (t.ext ? " · " + t.ext : "")),
+		fact("Size", size(filesBytes) + (info.files.length > 1 ? " · " + plural(info.files.length, "file", "files") : "")),
+		fact("Added", dateText(x.added)),
+		fact("On the card", size(all) + " with its box art, video and saves"),
+		fact("SHA-1", sha1Cell(cardId, x.path, x.bytes), true));
+	body.replaceChildren(h("div", { class: "s-top" }, left, h("div", { class: "s-right" }, sec("Details", true, detail), facts)));
+	// On the handheld: its own settings, or its shelf's
+	if (r) {
+		const own = (v, word) => v ? v.charAt(0).toUpperCase() + v.slice(1) : "Same as " + word;
+		body.append(sec("On the handheld", false, h("table", { class: "s-facts" },
+			fact("Favorite", r.favorite ? "Yes" : "No"),
+			fact("Core", r.core || "Shelf's choice"),
+			fact("Name", r.user_title || "The file's"),
+			fact("Buttons", r.own_buttons ? "Its own" : "Same as " + shelf),
+			fact("Rumble", own(r.rumble, shelf)),
+			x.tag === "N64" ? fact("Controller Pak", r.pak ? own(r.pak) : "Memory") : null)));
+		const ss = r.sessions;
+		if (ss.length) {
+			const total = ss.reduce((n, v) => n + v.seconds, 0), by = ss.slice().sort((a, b) => a.start - b.start);
+			body.append(sec("Play history", false, h("table", { class: "s-facts" },
+				fact("Times played", ss.length.toLocaleString()),
+				fact("Play time", minutes(total) + " · about " + minutes(total / ss.length) + " a time"),
+				fact("First played", dateText(by[0].start)),
+				fact("Last played", dateText(by[by.length - 1].start)),
+				fact("Recent", by.slice(-5).reverse().map((v) => dateText(v.start, false) + ", " + minutes(v.seconds)).join(" · ")))));
+		} else body.append(h("p", { class: "s-note", text: "Play history: never played." }));
+	}
+	// Achievements, from the card's list and what the library says is earned
+	if (info.set && info.set.achievements.length) {
+		const list = info.set.achievements, got = list.filter((a) => a.earned).length;
+		const shown = h("div", { hidden: true });
+		const toggle = h("button", { type: "button", class: "link", text: "Show", onclick: () => {
+			shown.hidden = !shown.hidden;
+			toggle.textContent = shown.hidden ? "Show" : "Close";
+			if (!shown.hidden && !shown.childElementCount) shown.append(achList(x, list, cardId));
+		} });
+		body.append(h("div", null,
+			h("div", { class: "s-ach-h" }, "Achievements: " + got + " of " + list.length + " earned", h("span", { class: "s-sa" }, toggle)),
+			h("div", { class: "s-ach-bar" }, h("i", { style: "width:" + Math.round(got / list.length * 100) + "%" })), shown));
+	}
+	// Its files, then what goes with it
+	const rows = info.files.map((f) => [f === info.files[0] ? "Game" : "", f.name, f.bytes]);
+	if (info.art) rows.push(["Box art", ".media/" + x.name + ".png", info.art]);
+	if (info.video) rows.push(["Video", ".media/" + x.name + ".mp4", info.video]);
+	if (info.set_bytes) rows.push(["Achievements", ".cheevos/" + x.name + ".set", info.set_bytes]);
+	if (info.pack_bytes) rows.push(["Badges", ".cheevos/badges/" + x.name + ".pack", info.pack_bytes]);
+	body.append(sec("Files (" + rows.length + ")", false, h("table", { class: "s-parts" },
+		h("tr", null, h("th"), h("th", { text: "Name" }), h("th", { text: "Size" })),
+		rows.map(([w, n, b]) => h("tr", { class: b == null ? "bad" : null }, h("td", { text: w }), h("td", { class: "s-mono", text: n }), h("td", { class: "num", text: b == null ? "Missing" : size(b) }))))));
+	body.append(sec("Saves (" + info.saves.length + ")", false, info.saves.length
+		? h("table", { class: "s-parts" }, h("tr", null, h("th", { text: "Name" }), h("th", { text: "Kind" }), h("th", { text: "Date" }), h("th", { text: "Size" })),
+			info.saves.map((v) => h("tr", null, h("td", { class: "s-mono", text: v.path.split("/").pop() }),
+				h("td", { text: SLOT_NAME[v.kind] || "Save state " + v.kind }), h("td", { text: dateText(v.modified) }), h("td", { class: "num", text: size(v.bytes) }))))
+		: h("p", { class: "s-note", text: "No saves." })));
+}
+
+// The list of achievements, their badges read from the card as shown
+function achList(x, list, cardId) {
+	const grid = h("div", { class: "s-ach-list" });
+	for (const a of list) {
+		const img = h("img", { class: "s-badge", alt: "" });
+		if (a.badge) bytesUrl("card_badge", { card: cardId, folder: x.folder, name: x.name, badge: a.badge }, "image/png").then((u) => { img.src = u; }, () => {});
+		grid.append(h("div", { class: "s-ach" + (a.earned ? "" : " locked"), title: a.description },
+			img, h("div", null, h("b", { text: a.title }), a.description),
+			h("em", null, String(a.points), a.earned ? h("small", { text: "Earned" }) : null)));
+	}
+	return h("div", null, h("p", { class: "s-note", text: "From the card: .cheevos/" + x.name + ".set. A badge missing from the card shows blank." }), grid);
+}
+
+$("sheet-veil").addEventListener("click", (e) => { if (e.target.id === "sheet-veil") sheetClose(); });
+// Opening it: a row's ⓘ, a double-click on a row, or Return on the
+// highlighted one
+for (const [body, card] of [["gt-body", false], ["ct-body", true]]) {
+	$(body).addEventListener("click", (e) => {
+		const b = e.target.closest("[data-info]");
+		if (!b) return;
+		e.stopPropagation();
+		openSheetFor(card, +b.dataset.info);
+	}, true);
+	$(body).addEventListener("dblclick", (e) => {
+		const r = e.target.closest(card ? "[data-cid]" : "[data-id]");
+		if (!r || e.target.closest("input, label, button")) return;
+		openSheetFor(card, +(card ? r.dataset.cid : r.dataset.id));
+	});
+}
+$("gt-body").addEventListener("keydown", (e) => {
+	if (e.key !== "Enter" || state.games.anchor == null || e.target.closest("input, button")) return;
+	e.preventDefault();
+	openSheetFor(false, state.games.anchor);
+});
+document.addEventListener("keydown", (e) => {
+	if ($("sheet-veil").hidden) return;
+	if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); sheetClose(); }
+	else if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && !(e.target.closest && e.target.closest("input, select, textarea, video"))) {
+		e.preventDefault();
+		sheetStep(e.key === "ArrowLeft" ? -1 : 1);
+	}
+}, true);
 
 // The EmulationStation lists over the games selected (games.rs's media): how
 // many lists, how many games have media, and the covers' and videos' bytes;
@@ -6394,6 +6673,31 @@ function demo() {
 				: ["/Users/you/Downloads/Tetris (World).gb"]);
 			case "stop_scan": return Promise.resolve();
 			case "game_on_card": return Promise.resolve("new");
+			// A card game's sheet (cardinfo.rs): Chrono Trigger with everything,
+			// the others with little
+			case "card_game_info": {
+				const full = args.name.startsWith("Chrono");
+				const now = Math.floor(Date.now() / 1000);
+				return Promise.resolve({
+					record: { details: full ? { title: "Chrono Trigger", year: "1995", publisher: "Square", developer: "Square", players: "1", genres: "Role-playing", esrb: "E", score: 19,
+						synopsis: "A boy, a princess and a robot travel through time to stop the end of the world.", scraped: now - 86400 * 30, es: "" } : null,
+						user_title: full ? "Chrono Trigger MSU" : null, favorite: full, ss_miss: full ? null : now - 86400 * 3,
+						sessions: full ? [1, 3, 8, 12].map((d) => ({ start: now - 86400 * d, seconds: 1800 + d * 300 })) : [],
+						rumble: full ? "low" : null, pak: null, core: null, own_buttons: full },
+					set: full ? { game: 319, achievements: [1, 2, 3, 4, 5].map((i) => ({ id: i, points: i * 5, title: "Achievement " + i, description: "Do thing " + i + ".", badge: "b" + i, earned: i < 3 })) } : null,
+					files: full ? [{ name: args.file, bytes: 43e6 }] : [{ name: args.file, bytes: 3e6 }, ...(args.file.endsWith(".m3u") ? [{ name: "Disc 1.chd", bytes: 6e8 }, { name: "Disc 2.chd", bytes: null }] : [])],
+					art: full ? 300e3 : null, video: null, set_bytes: full ? 6e3 : null, pack_bytes: full ? 40e3 : null,
+					saves: full ? [{ path: "Saves/Chrono Trigger (USA).srm", kind: "battery", bytes: 8192, modified: now - 86400 }, { path: ".userdata/shared/.zyperos/SNES/Chrono Trigger (USA).hive.1.state", kind: "1", bytes: 28e3, modified: now - 86400 * 2 }] : [],
+				});
+			}
+			case "card_media": case "card_badge": return new Promise((ok) => {
+				const c = document.createElement("canvas");
+				c.width = 60; c.height = 80;
+				const x = c.getContext("2d");
+				x.fillStyle = cmd === "card_badge" ? "#c8a040" : "#3a6ea5"; x.fillRect(0, 0, 60, 80);
+				c.toBlob((b) => b.arrayBuffer().then(ok), "image/png");
+			});
+			case "game_sha1": return new Promise((ok) => setTimeout(() => ok("a9993e364706816aba3e25717850c26c9cd0d89d"), 300));
 			// The card's games: a few of each kind (cardgames.rs)
 			case "card_games": return Promise.resolve([
 				["SFC", "SNES", "Super Metroid (Japan, USA).sfc", "Super Metroid (Japan, USA)", 3145728, 1, 1, 1734300000],

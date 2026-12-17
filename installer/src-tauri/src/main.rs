@@ -11,6 +11,7 @@ mod bios;
 mod cards;
 mod cardindex;
 mod cardgames;
+mod cardinfo;
 mod cardlib;
 mod carried;
 mod closed;
@@ -952,6 +953,65 @@ async fn card_games(card: String) -> Result<Vec<cardgames::CardGame>, String> {
         .map(PathBuf::from)
         .ok_or("That card isn't connected anymore.")?;
     tauri::async_runtime::spawn_blocking(move || cardgames::list(&volume)).await.map_err(|e| e.to_string())
+}
+
+/// The card `card`'s volume, while it is connected
+fn card_volume(card: &str) -> Result<PathBuf, String> {
+    cards::list()
+        .into_iter()
+        .find(|c| c.id == card)
+        .and_then(|c| c.volume)
+        .map(PathBuf::from)
+        .ok_or_else(|| "That card isn't connected anymore.".to_string())
+}
+
+/// What the info sheet shows of a game on the card (cardinfo.rs)
+#[tauri::command]
+async fn card_game_info(card: String, tag: String, folder: String, file: String, name: String, own: bool) -> Result<cardinfo::Info, String> {
+    let volume = card_volume(&card)?;
+    let hooked = games::SHELVES.iter().any(|s| s.folder == folder && s.exts.contains(&"scummvm"));
+    tauri::async_runtime::spawn_blocking(move || cardinfo::read(&volume, &tag, &folder, &file, &name, own, hooked))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// A game's box art (a .png) or video (an .mp4) on the card, its bytes
+#[tauri::command]
+async fn card_media(card: String, folder: String, name: String, video: bool) -> Result<tauri::ipc::Response, String> {
+    let path = cardinfo::media_path(&card_volume(&card)?, &folder, &name, video)?;
+    let bytes = tauri::async_runtime::spawn_blocking(move || std::fs::read(&path).map_err(|e| e.to_string()))
+        .await
+        .map_err(|e| e.to_string())??;
+    Ok(tauri::ipc::Response::new(bytes))
+}
+
+/// An achievement's badge from the card, a .png's bytes
+#[tauri::command]
+async fn card_badge(card: String, folder: String, name: String, badge: String) -> Result<tauri::ipc::Response, String> {
+    let volume = card_volume(&card)?;
+    let bytes = tauri::async_runtime::spawn_blocking(move || cardlib::badge(&volume, &folder, &name, &badge))
+        .await
+        .map_err(|e| e.to_string())?
+        .ok_or("No badge.")?;
+    Ok(tauri::ipc::Response::new(bytes))
+}
+
+/// The SHA-1 of a game's file: on the card (`card` and the path below it),
+/// or a file of the computer's a look found
+#[tauri::command]
+async fn game_sha1(card: Option<String>, path: String) -> Result<String, String> {
+    let path = match card {
+        Some(card) => {
+            let volume = card_volume(&card)?;
+            let p = PathBuf::from(&path);
+            if !p.starts_with(&volume) || p.components().any(|c| matches!(c, std::path::Component::ParentDir)) {
+                return Err("Not a file on the card.".into());
+            }
+            p
+        }
+        None => PathBuf::from(path),
+    };
+    tauri::async_runtime::spawn_blocking(move || cardinfo::sha1(&path)).await.map_err(|e| e.to_string())?
 }
 
 /// Add games: the player's folders and files looked through for games
@@ -2596,7 +2656,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![test_build, list_cards, latest_zyperos, installer_update, download_update,
                                                  restart_to_update, open_installer_releases, check_image, pick_image, pick_bios, find_bios, bios_info, card_usage, index_card, session::session_load, session::session_save, session::session_clear, games_room, measure_game, pm_prefetch, pm_prefetch_stop, session::made_kept, session::made_clear, pause_compressing, track_open, track_read, track_close, cover_bytes, video_encoder, open_games, eject_card,
                                                  check_pico8, pick_pico8, portmaster_latest, boards, start,
-                                                 cancel, prefetch, prefetch_stop, handheld_release, pick_games, scan_games, card_games, stop_scan,
+                                                 cancel, prefetch, prefetch_stop, handheld_release, pick_games, scan_games, card_games, card_game_info, card_media, card_badge, game_sha1, stop_scan,
             pick_keep_folder,
             games_check,
                                                  game_on_card])

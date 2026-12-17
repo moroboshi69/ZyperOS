@@ -27,6 +27,8 @@ lzma-rust2 = { version = "0.20", default-features = false, features = ["std", "x
 # to install alongside on Linux
 ureq = { version = "3", default-features = false, features = ["rustls"] }
 sha2 = "0.11"
+# The info sheet's SHA-1 of a game, the hash the game databases name it by
+sha1 = "0.11"
 # The Brick's closed files into its boot partition's FAT (closed.rs), in
 # memory before the image is written: no card is mounted, on any system.
 # Long names (alloc), no clock (a fixed date)

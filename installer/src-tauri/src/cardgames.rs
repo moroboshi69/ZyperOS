@@ -54,6 +54,8 @@ pub struct CardGame {
     pub files: usize,
     /// Discs, for a game of more than one
     pub discs: usize,
+    /// It is a folder of its own (a disc set, a ScummVM game)
+    pub own: bool,
     /// When it came onto the card, seconds since 1970: its file's date, or
     /// its folder's for a game that is one, as Recently Added has it
     /// (library.c, lib_added)
@@ -433,22 +435,6 @@ fn loose_m3u(file: &str, dir: usize) -> bool {
     !own.contains('/') && ext_index(own, SET_EXTS) == Some(0)
 }
 
-/// Every file under `dir`, and their bytes
-fn tree(dir: &Path, depth: usize) -> (usize, u64) {
-    let mut n = (0, 0);
-    let Ok(list) = std::fs::read_dir(dir) else { return n };
-    for e in list.flatten() {
-        let Ok(m) = e.metadata() else { continue };
-        if m.is_dir() && depth < DEPTH {
-            let (c, b) = tree(&e.path(), depth + 1);
-            n = (n.0 + c, n.1 + b);
-        } else if m.is_file() {
-            n = (n.0 + 1, n.1 + m.len());
-        }
-    }
-    n
-}
-
 /// One shelf's games, as the handheld lists them
 pub fn shelf(volume: &Path, tag: &'static str, folder: &'static str, exts: &[&str]) -> Vec<CardGame> {
     let root = volume.join("Roms").join(folder);
@@ -489,34 +475,68 @@ pub fn shelf(volume: &Path, tag: &'static str, folder: &'static str, exts: &[&st
                 .ok()
                 .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
                 .map(|d| d.as_secs() as i64);
-            CardGame { tag, folder, path: path.display().to_string(), file, name, bytes, files, discs, added }
+            CardGame { tag, folder, path: path.display().to_string(), file, name, bytes, files, discs, own: own_folder, added }
         })
         .collect()
 }
 
-/// A game's files and bytes, as Delete Game takes them: a game that is a
-/// folder, the folder; else its file, what its sheet names, and what is
-/// kept beside it by its stem
-fn game_files(root: &Path, file: &str, name: &str, own_folder: bool) -> (usize, u64) {
-    if own_folder {
-        if let Some((dir, _)) = file.rsplit_once('/') {
-            return tree(&root.join(dir), 0);
+/// One of a game's files: its path in the console's folder, and its size,
+/// none for one its sheet names that isn't there
+#[derive(Serialize, Clone, Debug, PartialEq)]
+pub struct Part {
+    pub name: String,
+    pub bytes: Option<u64>,
+}
+
+/// Every file under `rel` in `root`, by its path there
+fn tree_parts(root: &Path, rel: &str, depth: usize, out: &mut Vec<Part>) {
+    let Ok(list) = std::fs::read_dir(root.join(rel)) else { return };
+    let mut list: Vec<_> = list.flatten().collect();
+    list.sort_by_key(|e| e.file_name().to_string_lossy().to_lowercase());
+    for e in list {
+        let Ok(m) = e.metadata() else { continue };
+        let name = join(rel, &e.file_name().to_string_lossy());
+        if m.is_dir() && depth < DEPTH {
+            tree_parts(root, &name, depth + 1, out);
+        } else if m.is_file() {
+            out.push(Part { name, bytes: Some(m.len()) });
         }
     }
-    let mut paths = vec![file.to_string()];
+}
+
+/// A game's files, as Delete Game takes them: a game that is a folder, the
+/// folder's; else its file, what its sheet names (there or not), and what
+/// is kept beside it by its stem
+pub fn game_parts(root: &Path, file: &str, name: &str, own_folder: bool) -> Vec<Part> {
+    let mut out = Vec::new();
+    if own_folder {
+        if let Some((dir, _)) = file.rsplit_once('/') {
+            tree_parts(root, dir, 0, &mut out);
+            return out;
+        }
+    }
+    let mut named = vec![file.to_string()];
     if sheet_is(file) {
-        sheet_read(root, file, &mut paths, 0);
+        sheet_read(root, file, &mut named, 0);
     }
     let dir = file.rfind('/').map_or(String::new(), |i| file[..=i].to_string());
-    for side in sheet_sides(file) {
-        paths.push(format!("{dir}{name}.{side}"));
-    }
+    let sides: Vec<String> = sheet_sides(file).iter().map(|side| format!("{dir}{name}.{side}")).collect();
     let mut seen = std::collections::HashSet::new();
-    paths
-        .iter()
-        .filter(|p| seen.insert(p.to_lowercase()))
-        .filter_map(|p| std::fs::metadata(root.join(p)).ok().filter(|m| m.is_file()))
-        .fold((0, 0), |(n, b), m| (n + 1, b + m.len()))
+    for p in named.iter().chain(&sides) {
+        if !seen.insert(p.to_lowercase()) {
+            continue;
+        }
+        let bytes = std::fs::metadata(root.join(p)).ok().filter(|m| m.is_file()).map(|m| m.len());
+        // a side file is the game's only when it is there
+        if bytes.is_some() || !sides.contains(p) {
+            out.push(Part { name: p.clone(), bytes });
+        }
+    }
+    out
+}
+
+fn game_files(root: &Path, file: &str, name: &str, own_folder: bool) -> (usize, u64) {
+    game_parts(root, file, name, own_folder).iter().filter_map(|p| p.bytes).fold((0, 0), |(n, b), x| (n + 1, b + x))
 }
 
 /// Every shelf's games on the card at `volume`
