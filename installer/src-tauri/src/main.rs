@@ -387,7 +387,37 @@ impl Music {
 #[derive(Default)]
 struct Streams {
     next: std::sync::atomic::AtomicU32,
-    open: Mutex<std::collections::HashMap<u32, Arc<Mutex<beehive::hive::TrackStream>>>>,
+    open: Mutex<std::collections::HashMap<u32, Arc<Mutex<PlayStream>>>>,
+}
+
+/// A track the player has open: from a .hive, or CD audio from a .chd
+/// (Beehive's PlayStream)
+enum PlayStream {
+    Hive(beehive::hive::TrackStream),
+    Chd(beehive::chd_info::ChdAudioStream),
+}
+
+impl PlayStream {
+    fn open(path: &Path, number: u16) -> Result<PlayStream, String> {
+        Ok(if path.extension().is_some_and(|x| x.eq_ignore_ascii_case("chd")) {
+            PlayStream::Chd(beehive::chd_info::ChdAudioStream::open(path, number).map_err(|e| format!("{e:#}"))?)
+        } else {
+            PlayStream::Hive(beehive::hive::TrackStream::open(path, number).map_err(|e| format!("{e:#}"))?)
+        })
+    }
+    fn frames(&self) -> u64 {
+        match self {
+            PlayStream::Hive(s) => s.frames(),
+            PlayStream::Chd(s) => s.frames(),
+        }
+    }
+    fn read(&mut self, max: usize) -> Result<Vec<f32>, String> {
+        match self {
+            PlayStream::Hive(s) => s.read(max),
+            PlayStream::Chd(s) => s.read(max),
+        }
+        .map_err(|e| format!("{e:#}"))
+    }
 }
 
 #[derive(serde::Serialize)]
@@ -397,11 +427,12 @@ struct OpenedTrack {
     frames: u64,
 }
 
-/// Opens one track of a .hive made for the player, which reads it a piece
-/// at a time with track_read, so it starts at once, and closes it
+/// Opens one track of a .hive (or a .chd's CD audio) for the player, which
+/// reads it a piece at a time with track_read, so it starts at once, and
+/// closes it
 #[tauri::command]
 async fn track_open(streams: State<'_, Streams>, path: PathBuf, number: u16) -> Result<OpenedTrack, String> {
-    let stream = tauri::async_runtime::spawn_blocking(move || beehive::hive::TrackStream::open(&path, number).map_err(|e| format!("{e:#}")))
+    let stream = tauri::async_runtime::spawn_blocking(move || PlayStream::open(&path, number))
         .await
         .map_err(|e| e.to_string())??;
     let frames = stream.frames();
@@ -416,7 +447,7 @@ async fn track_open(streams: State<'_, Streams>, path: PathBuf, number: u16) -> 
 async fn track_read(streams: State<'_, Streams>, id: u32, frames: usize) -> Result<tauri::ipc::Response, String> {
     let stream = streams.open.lock().unwrap().get(&id).cloned().ok_or("that track was closed")?;
     tauri::async_runtime::spawn_blocking(move || {
-        let samples = stream.lock().unwrap().read(frames.min(441_000)).map_err(|e| format!("{e:#}"))?;
+        let samples = stream.lock().unwrap().read(frames.min(441_000))?;
         Ok(tauri::ipc::Response::new(samples.iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<u8>>()))
     })
     .await
@@ -996,22 +1027,76 @@ async fn card_badge(card: String, folder: String, name: String, badge: String) -
     Ok(tauri::ipc::Response::new(bytes))
 }
 
-/// The SHA-1 of a game's file: on the card (`card` and the path below it),
-/// or a file of the computer's a look found
-#[tauri::command]
-async fn game_sha1(card: Option<String>, path: String) -> Result<String, String> {
-    let path = match card {
+/// A game's file the sheet asks about: one on the card (`card`, the path
+/// below its volume), or one a look through the computer's folders found
+fn sheet_path(app: &AppHandle, card: Option<String>, path: String) -> Result<PathBuf, String> {
+    let p = PathBuf::from(&path);
+    match card {
         Some(card) => {
             let volume = card_volume(&card)?;
-            let p = PathBuf::from(&path);
             if !p.starts_with(&volume) || p.components().any(|c| matches!(c, std::path::Component::ParentDir)) {
                 return Err("Not a file on the card.".into());
             }
-            p
         }
-        None => PathBuf::from(path),
-    };
+        None => {
+            let state = app.state::<Games>();
+            let scan = state.scan.lock().unwrap();
+            if !scan.as_ref().is_some_and(|s| s.games.iter().any(|g| g.path == path)) {
+                return Err("Not a game the look found.".into());
+            }
+        }
+    }
+    Ok(p)
+}
+
+/// The SHA-1 of a game's file
+#[tauri::command]
+async fn game_sha1(app: AppHandle, card: Option<String>, path: String) -> Result<String, String> {
+    let path = sheet_path(&app, card, path)?;
     tauri::async_runtime::spawn_blocking(move || cardinfo::sha1(&path)).await.map_err(|e| e.to_string())?
+}
+
+/// A .hive's or .chd's music: (track number, seconds) each
+#[tauri::command]
+async fn game_tracks(app: AppHandle, card: Option<String>, path: String) -> Result<Vec<(u16, f64)>, String> {
+    let path = sheet_path(&app, card, path)?;
+    tauri::async_runtime::spawn_blocking(move || cardinfo::tracks(&path)).await.map_err(|e| e.to_string())?
+}
+
+/// Beehive's Check this file, for a .hive, a .chd, or a .m3u of them
+#[tauri::command]
+async fn game_check(app: AppHandle, card: Option<String>, path: String) -> Result<cardinfo::Checked, String> {
+    let path = sheet_path(&app, card, path)?;
+    tauri::async_runtime::spawn_blocking(move || cardinfo::check(&path)).await.map_err(|e| e.to_string())?
+}
+
+/// A game's file shown in the computer's file manager, selected
+#[tauri::command]
+fn show_game(app: AppHandle, card: Option<String>, path: String) -> Result<(), String> {
+    let path = sheet_path(&app, card, path)?;
+    #[cfg(target_os = "macos")]
+    let r = std::process::Command::new("open").arg("-R").arg(&path).spawn();
+    #[cfg(windows)]
+    let r = std::process::Command::new("explorer").arg(format!("/select,{}", path.display())).spawn();
+    #[cfg(target_os = "linux")]
+    let r = std::process::Command::new("xdg-open").arg(path.parent().unwrap_or(&path)).spawn();
+    r.map(|_| ()).map_err(|e| e.to_string())
+}
+
+/// A computer's game's box art or video from its EmulationStation list's
+/// media (its first), the bytes
+#[tauri::command]
+async fn scan_media(app: AppHandle, scan: u64, id: usize, video: bool) -> Result<tauri::ipc::Response, String> {
+    let path = {
+        let games = app.state::<Games>();
+        let s = scan_named(&games, scan)?;
+        let m = s.as_ref().expect("named").media.get(id).cloned().flatten().ok_or("No media.")?;
+        (if video { m.videos } else { m.covers }).into_iter().next().ok_or("No media.")?.0
+    };
+    let bytes = tauri::async_runtime::spawn_blocking(move || std::fs::read(&path).map_err(|e| e.to_string()))
+        .await
+        .map_err(|e| e.to_string())??;
+    Ok(tauri::ipc::Response::new(bytes))
 }
 
 /// Add games: the player's folders and files looked through for games
@@ -2656,7 +2741,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![test_build, list_cards, latest_zyperos, installer_update, download_update,
                                                  restart_to_update, open_installer_releases, check_image, pick_image, pick_bios, find_bios, bios_info, card_usage, index_card, session::session_load, session::session_save, session::session_clear, games_room, measure_game, pm_prefetch, pm_prefetch_stop, session::made_kept, session::made_clear, pause_compressing, track_open, track_read, track_close, cover_bytes, video_encoder, open_games, eject_card,
                                                  check_pico8, pick_pico8, portmaster_latest, boards, start,
-                                                 cancel, prefetch, prefetch_stop, handheld_release, pick_games, scan_games, card_games, card_game_info, card_media, card_badge, game_sha1, stop_scan,
+                                                 cancel, prefetch, prefetch_stop, handheld_release, pick_games, scan_games, card_games, card_game_info, card_media, card_badge, game_sha1, game_tracks, game_check, show_game, scan_media, stop_scan,
             pick_keep_folder,
             games_check,
                                                  game_on_card])

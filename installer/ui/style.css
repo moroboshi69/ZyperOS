@@ -1598,3 +1598,11 @@ h1 { margin: 0 0 4px; font-size: var(--title); font-weight: 600; }
 .s-ach .s-badge { width: 40px; height: 40px; border-radius: 8px; background: var(--raised); object-fit: cover; }
 .s-ach.locked .s-badge { filter: grayscale(1) brightness(.6); }
 .s-copy { margin-left: 10px; display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--text); }
+.s-acts { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 14px; margin-top: 4px; }
+.s-acts .link { padding: 0; }
+.s-said { font-size: var(--meta); color: var(--text-soft); }
+.s-said.bad { color: var(--warning); }
+.s-tracks td:first-child { width: 28px; padding-right: 0; }
+.s-play { all: unset; cursor: pointer; width: 22px; height: 22px; border-radius: 99px; text-align: center; line-height: 22px; font-size: 10px; background: var(--raised); color: var(--text); }
+.s-play:hover, .s-play.on { background: var(--accent-ink); color: var(--surface); }
+.s-play:focus-visible { box-shadow: 0 0 0 2px rgba(var(--accent-ink-rgb), 0.5); }

@@ -3083,6 +3083,7 @@ function sheetClose() {
 }
 function sheetFree() {
 	sheet.ask++;
+	sheetStop();
 	for (const u of sheet.urls) URL.revokeObjectURL(u);
 	sheet.urls = [];
 }
@@ -3101,6 +3102,122 @@ async function bytesUrl(cmd, args, type) {
 	const blob = new Blob([b], { type });
 	if (type.startsWith("video/")) { const u = URL.createObjectURL(blob); sheet.urls.push(u); return u; }
 	return new Promise((ok) => { const r = new FileReader(); r.onload = () => ok(r.result); r.readAsDataURL(blob); });
+}
+
+// A picture box: box art, or a video, read by `load` (a URL), or none
+function picBox(name, has, video, load) {
+	const box = h("div", { class: "s-pic-box" + (has ? "" : " empty") }, h("span", { class: "s-none", text: has ? "Loading…" : "No " + name.toLowerCase() }));
+	if (has) load().then(
+		(u) => box.replaceChildren(video
+			? h("video", { src: u, controls: true, loop: true, muted: true, preload: "metadata", onerror: () => box.replaceChildren(h("span", { class: "s-none", text: "Can't be played" })) })
+			: h("img", { src: u, alt: "" })),
+		() => box.replaceChildren(h("span", { class: "s-none", text: "Can't be read" })));
+	return h("figure", { class: "s-pic" + (video ? "" : " tall") }, box, h("figcaption", { text: name + (has ? " · " + size(has) : "") }));
+}
+
+// What the sheet can do with the game's file: show it in Finder, and
+// check a .hive or .chd (or a .m3u of them) as Beehive does
+const CHECKABLE = new Set(["hive", "chd", "m3u"]);
+const isMac = /Mac/.test(navigator.userAgent);
+function sheetActs(card, path, ext) {
+	const ask = sheet.ask;
+	ext = (ext || "").replace(/^\./, "");
+	const said = h("span", { class: "s-said", role: "status" });
+	const check = CHECKABLE.has(ext) ? h("button", { type: "button", class: "link", text: "Check file", title: "Reads the whole file and compares every hash, as Beehive's Check does.", onclick: () => {
+		check.disabled = true;
+		said.className = "s-said";
+		said.textContent = "Checking…";
+		invoke("game_check", { card, path }).then((r) => {
+			if (ask !== sheet.ask) return;
+			said.textContent = "No damage found" + (r.tracks ? ": " + plural(r.tracks, "track", "tracks") + (r.codec ? ", " + r.codec : "") : "") + ".";
+		}, (e) => {
+			if (ask !== sheet.ask) return;
+			said.className = "s-said bad";
+			said.textContent = "Damaged: " + sentence(String(e));
+		}).finally(() => { check.disabled = false; });
+	} }) : null;
+	const show = h("button", { type: "button", class: "link", text: isMac ? "Show in Finder" : "Show in folder", onclick: () => {
+		invoke("show_game", { card, path }).catch((e) => { said.className = "s-said bad"; said.textContent = sentence(String(e)); });
+	} });
+	return h("div", { class: "s-acts" }, show, check, said);
+}
+
+// The game's music (a .hive's tracks, a .chd's CD audio), each to play
+function sheetMusic(body, card, path, ext) {
+	ext = (ext || "").replace(/^\./, "");
+	if (ext !== "hive" && ext !== "chd") return;
+	const ask = sheet.ask, at = h("div");
+	body.append(at);
+	invoke("game_tracks", { card, path }).then((list) => {
+		if (ask !== sheet.ask || !list.length) return;
+		const total = list.reduce((n, t) => n + t[1], 0);
+		at.replaceChildren(sec("Music (" + list.length + ")", false, h("table", { class: "s-parts s-tracks" },
+			h("tr", null, h("th"), h("th", { text: "Track" }), h("th", { text: "Length" })),
+			list.map(([n, secs]) => {
+				const b = h("button", { type: "button", class: "s-play", "aria-label": "Play track " + n, title: "Play", text: "▶" });
+				b.addEventListener("click", () => sheetPlay(b, path, n, secs));
+				return h("tr", null, h("td", null, b), h("td", { text: "Track " + n }), h("td", { class: "num", text: clock(secs) }));
+			})), clock(total) + " in all"));
+	}, () => {});
+}
+
+// One track played from the sheet, read a piece at a time as the music
+// player reads one (musicLoad); the installer's music paused for it
+const sp = { btn: null, id: null, srcs: [], out: null, ask: 0 };
+function sheetStop() {
+	sp.ask++;
+	for (const v of sp.srcs) { try { v.stop(); } catch (e) { /* not started */ } v.disconnect(); }
+	sp.srcs = [];
+	if (sp.id !== null) { invoke("track_close", { id: sp.id }); sp.id = null; }
+	if (sp.btn) { sp.btn.textContent = "▶"; sp.btn.title = "Play"; sp.btn.classList.remove("on"); sp.btn = null; }
+}
+async function sheetPlay(btn, path, number) {
+	const again = sp.btn === btn;
+	sheetStop();
+	if (again) return;
+	if (music.playing) musicPause();
+	const ctx = musicAudio(), me = sp.ask;
+	if (ctx.state === "suspended") ctx.resume();
+	if (!sp.out) { sp.out = ctx.createGain(); sp.out.connect(ctx.destination); }
+	sp.btn = btn;
+	btn.textContent = "■";
+	btn.title = "Stop";
+	btn.classList.add("on");
+	let at = ctx.currentTime + 0.05, last = null;
+	try {
+		const r = await invoke("track_open", { path, number });
+		if (me !== sp.ask) { invoke("track_close", { id: r.id }); return; }
+		sp.id = r.id;
+		for (;;) {
+			// a few seconds ahead of what plays, as the player keeps it
+			while (at - ctx.currentTime > AHEAD) {
+				await new Promise((ok) => setTimeout(ok, 250));
+				if (me !== sp.ask) return;
+			}
+			let data = await invoke("track_read", { id: r.id, frames: last ? PIECE : FIRST_PIECE });
+			if (me !== sp.ask) return;
+			if (!(data instanceof ArrayBuffer)) data = new Uint8Array(data).buffer;
+			if (!data.byteLength) break;
+			const f = new Float32Array(data), n = f.length / 2;
+			const buf = ctx.createBuffer(2, n, RATE);
+			buf.copyToChannel(f.subarray(0, n), 0);
+			buf.copyToChannel(f.subarray(n), 1);
+			const src = ctx.createBufferSource();
+			src.buffer = buf;
+			src.connect(sp.out);
+			if (at < ctx.currentTime) at = ctx.currentTime + 0.02;
+			src.start(at);
+			at += buf.duration;
+			sp.srcs.push(src);
+			last = src;
+		}
+		if (last) last.onended = () => { if (me === sp.ask) sheetStop(); };
+		else sheetStop();
+	} catch (e) {
+		if (me !== sp.ask) return;
+		sheetStop();
+		btn.title = sentence(String(e));
+	}
 }
 
 function fact(k, v, mono) {
@@ -3162,8 +3279,14 @@ function sheetComputer(x, body, t) {
 		fact("On the card", x.card === "same" ? (x.card_as ? "Yes, as ." + x.card_as : "Yes, the same file") : x.card === "different" ? "A different file of this name" : "Not yet"),
 		fact("SHA-1", sha1Cell(null, x.path, x.bytes), true));
 	const files = x.disc_names && x.disc_names.length ? x.disc_names : [x.path.split(/[\\/]/).pop()];
-	body.append(h("div", { class: "s-right" }, facts),
-		sec("Files (" + files.length + ")", false, h("table", { class: "s-parts" },
+	const m = x.media, scan = state.games.scan.id;
+	const left = m && (m.covers || m.videos) ? h("div", { class: "s-left" },
+		picBox("Box art", m.covers, false, () => bytesUrl("scan_media", { scan, id: x.id, video: false }, "image/png")),
+		picBox("Video", m.videos, true, () => bytesUrl("scan_media", { scan, id: x.id, video: true }, "video/mp4"))) : null;
+	const right = h("div", { class: "s-right" }, facts, sheetActs(null, x.path, t.ext));
+	body.append(left ? h("div", { class: "s-top" }, left, right) : right);
+	sheetMusic(body, null, x.path, t.ext);
+	body.append(sec("Files (" + files.length + ")", false, h("table", { class: "s-parts" },
 			h("tr", null, h("th", { text: "Name" })), files.map((n) => h("tr", null, h("td", { class: "s-mono", text: n }))))));
 }
 
@@ -3180,13 +3303,8 @@ function sheetCardInfo(x, body, info) {
 	const cardId = gamesCard().id, t = typeOf(x), r = info.record, d = r && r.details, shelf = SHELF_NAME[x.tag] || x.tag;
 	$("s-fav").hidden = !(r && r.favorite);
 	// Pictures: box art and video, from the card's .media
-	const pic = (name, has, video) => {
-		const box = h("div", { class: "s-pic-box" + (has ? "" : " empty") }, has ? h("span", { class: "s-none", text: "Loading…" }) : h("span", { class: "s-none", text: "No " + name.toLowerCase() }));
-		if (has) bytesUrl("card_media", { card: cardId, folder: x.folder, name: x.name, video }, video ? "video/mp4" : "image/png").then(
-			(u) => box.replaceChildren(video ? h("video", { src: u, controls: true, loop: true, muted: true, preload: "metadata" }) : h("img", { src: u, alt: "" })),
-			() => box.replaceChildren(h("span", { class: "s-none", text: "Can't be read" })));
-		return h("figure", { class: "s-pic" + (video ? "" : " tall") }, box, h("figcaption", { text: name + (has ? " · " + size(has) : "") }));
-	};
+	const pic = (name, has, video) => picBox(name, has, video,
+		() => bytesUrl("card_media", { card: cardId, folder: x.folder, name: x.name, video }, video ? "video/mp4" : "image/png"));
 	const left = h("div", { class: "s-left" }, pic("Box art", info.art, false), pic("Video", info.video, true));
 	// Details, as the handheld downloaded or imported them
 	const region = (x.name.match(/\(((?:USA|Japan|Europe|World|Asia|Korea|Brazil|Germany|France|Spain|Italy)[^)]*)\)/) || [])[1];
@@ -3209,7 +3327,8 @@ function sheetCardInfo(x, body, info) {
 		fact("Added", dateText(x.added)),
 		fact("On the card", size(all) + " with its box art, video and saves"),
 		fact("SHA-1", sha1Cell(cardId, x.path, x.bytes), true));
-	body.replaceChildren(h("div", { class: "s-top" }, left, h("div", { class: "s-right" }, sec("Details", true, detail), facts)));
+	body.replaceChildren(h("div", { class: "s-top" }, left, h("div", { class: "s-right" }, sec("Details", true, detail), facts, sheetActs(cardId, x.path, t.ext))));
+	sheetMusic(body, cardId, x.path, t.ext);
 	// On the handheld: its own settings, or its shelf's
 	if (r) {
 		const own = (v, word) => v ? v.charAt(0).toUpperCase() + v.slice(1) : "Same as " + word;
@@ -6695,6 +6814,16 @@ function demo() {
 				c.width = 60; c.height = 80;
 				const x = c.getContext("2d");
 				x.fillStyle = cmd === "card_badge" ? "#c8a040" : "#3a6ea5"; x.fillRect(0, 0, 60, 80);
+				c.toBlob((b) => b.arrayBuffer().then(ok), "image/png");
+			});
+			case "game_tracks": return Promise.resolve(/Chrono|\.chd$/.test(args.path) ? [1, 2, 3, 4, 5].map((n) => [n, 60 + n * 17.5]) : []);
+			case "game_check": return new Promise((ok, no) => setTimeout(() => /Final/.test(args.path) ? no("disc 2: hunk 812 doesn't match its CRC") : ok({ tracks: 5, codec: "opus", bytes: 43e6 }), 400));
+			case "show_game": return Promise.resolve();
+			case "scan_media": return new Promise((ok) => {
+				const c = document.createElement("canvas");
+				c.width = 60; c.height = 80;
+				const x = c.getContext("2d");
+				x.fillStyle = "#6a8f3a"; x.fillRect(0, 0, 60, 80);
 				c.toBlob((b) => b.arrayBuffer().then(ok), "image/png");
 			});
 			case "game_sha1": return new Promise((ok) => setTimeout(() => ok("a9993e364706816aba3e25717850c26c9cd0d89d"), 300));

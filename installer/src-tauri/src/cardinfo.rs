@@ -136,6 +136,64 @@ pub fn sha1(path: &Path) -> Result<String, String> {
     Ok(h.finalize().iter().map(|b| format!("{b:02x}")).collect())
 }
 
+/// A game file's music, as Beehive's Info panel lists it: a .hive's tracks
+/// (a PC Engine CD's spoken warning, track 1, left out, as the player does)
+/// or a .chd's audio tracks; (number, seconds). None for any other file
+pub fn tracks(path: &Path) -> Result<Vec<(u16, f64)>, String> {
+    let ext = path.extension().and_then(|x| x.to_str()).unwrap_or("").to_ascii_lowercase();
+    match ext.as_str() {
+        "hive" => {
+            let m = beehive::hive::manifest(path).map_err(|e| format!("{e:#}"))?;
+            let warning = |n: u16| m.system == beehive::manifest::System::Pcecd && n == 1;
+            Ok(m.tracks.iter().filter(|t| !warning(t.number)).map(|t| (t.number, t.samples as f64 / 44_100.0)).collect())
+        }
+        "chd" => {
+            let d = beehive::chd_info::read_disc(path).map_err(|e| format!("{e:#}"))?;
+            Ok(d.tracks.iter().filter(|t| t.is_audio()).map(|t| (t.number as u16, t.seconds())).collect())
+        }
+        _ => Ok(Vec::new()),
+    }
+}
+
+/// What a check of a .hive or .chd found, as Beehive's Check this file
+#[derive(Serialize, Debug)]
+pub struct Checked {
+    pub tracks: usize,
+    pub codec: String,
+    pub bytes: u64,
+}
+
+/// Beehive's "Check this file" (its check_file): a .hive read back whole
+/// and every hash compared (beehive verify), a .chd's every hunk read and
+/// its SHA-1 compared (chdman verify), a .m3u's discs each
+pub fn check(path: &Path) -> Result<Checked, String> {
+    if beehive::multidisc::is_m3u(path) {
+        let list = beehive::multidisc::read_m3u(path).map_err(|e| format!("{e:#}"))?;
+        let mut sum = Checked { tracks: 0, codec: String::new(), bytes: 0 };
+        for (i, d) in list.iter().enumerate() {
+            let r = check(d).map_err(|e| format!("disc {}: {e}", i + 1))?;
+            if i == 0 {
+                sum.codec = r.codec;
+            }
+            sum.tracks += r.tracks;
+            sum.bytes += r.bytes;
+        }
+        return Ok(sum);
+    }
+    let bytes = std::fs::metadata(path).map(|m| m.len()).unwrap_or(0);
+    let ext = path.extension().and_then(|x| x.to_str()).unwrap_or("").to_ascii_lowercase();
+    if ext == "chd" {
+        let disc = beehive::chd_info::read_disc(path).map_err(|e| format!("{e:#}"))?;
+        beehive::chd_info::verify(path, &std::sync::atomic::AtomicBool::new(false)).map_err(|e| format!("{e:#}"))?;
+        return Ok(Checked { tracks: disc.tracks.iter().filter(|t| t.is_audio()).count(), codec: "cd".into(), bytes });
+    }
+    let m = beehive::verify::verify(path).map_err(|e| format!("{e:#}"))?;
+    let mut codecs: Vec<&str> = m.tracks.iter().map(|t| t.codec.extension()).collect();
+    codecs.sort();
+    codecs.dedup();
+    Ok(Checked { tracks: m.tracks.len(), codec: codecs.join(", "), bytes })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -177,5 +235,62 @@ mod tests {
         std::fs::write(&d, b"abc").unwrap();
         assert_eq!(sha1(&d).unwrap(), "a9993e364706816aba3e25717850c26c9cd0d89d");
         std::fs::remove_file(&d).unwrap();
+    }
+
+    /// A .hive's music listed and its check passed, as Beehive lists and
+    /// checks it; a file that isn't one has no tracks, and a damaged one fails
+    #[test]
+    fn a_hives_tracks_and_check() {
+        let dir = std::env::temp_dir().join(format!("zyperos-cardinfo-hive-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        beehive::testpack::generate(&dir.join("src")).unwrap();
+        let msu = dir.join("src").join(format!("{}.msu", beehive::testpack::BASE_NAME));
+        let game = beehive::game::Game::open(&msu).unwrap();
+        let hive = dir.join("a.hive");
+        let opts = beehive::pack::PackOptions {
+            preset: beehive::pack::Preset::Smallest,
+            audio: None,
+            data: beehive::manifest::DataCodec::ZstdSeekable,
+            zstd_level: 3,
+            title: None,
+        };
+        game.make(&hive, beehive::pack::OutputFormat::Hive, &opts, &|_| {}, &std::sync::atomic::AtomicBool::new(false)).unwrap();
+        let m = beehive::hive::manifest(&hive).unwrap();
+        let t = tracks(&hive).unwrap();
+        assert_eq!(t.len(), m.tracks.len());
+        assert!(!t.is_empty() && t.iter().all(|(_, s)| *s > 0.0), "{t:?}");
+        let c = check(&hive).unwrap();
+        assert_eq!((c.tracks, c.bytes), (m.tracks.len(), std::fs::metadata(&hive).unwrap().len()));
+        assert!(tracks(&msu).unwrap().is_empty());
+        // a byte in its middle changed: the check finds it
+        let mut b = std::fs::read(&hive).unwrap();
+        let mid = b.len() / 2;
+        b[mid] ^= 0xff;
+        std::fs::write(&hive, b).unwrap();
+        assert!(check(&hive).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A .chd's CD audio listed and its check passed, as Beehive lists and
+    /// checks one: a disc of a data track and two audio tracks
+    #[test]
+    fn a_chds_tracks_and_check() {
+        let dir = std::env::temp_dir().join(format!("zyperos-cardinfo-chd-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        // 300 sectors of data, then 150 (2 s) and 225 (3 s) of audio
+        let mut bin = vec![0u8; 300 * 2352];
+        bin.extend((0..(375 * 2352)).map(|i| (i % 251) as u8));
+        std::fs::write(dir.join("d.bin"), bin).unwrap();
+        std::fs::write(dir.join("d.cue"), "FILE \"d.bin\" BINARY\n  TRACK 01 MODE1/2352\n    INDEX 01 00:00:00\n  TRACK 02 AUDIO\n    INDEX 01 00:04:00\n  TRACK 03 AUDIO\n    INDEX 01 00:06:00\n").unwrap();
+        let toc = beehive::disc::read_image(&dir.join("d.cue")).unwrap();
+        let chd = dir.join("d.chd");
+        beehive::chd_write::write_chd(&toc, &chd, &|_| {}, &std::sync::atomic::AtomicBool::new(false)).unwrap();
+        let t = tracks(&chd).unwrap();
+        assert_eq!(t.iter().map(|x| x.0).collect::<Vec<_>>(), vec![2, 3]);
+        assert!((t[0].1 - 2.0).abs() < 0.01 && (t[1].1 - 3.0).abs() < 0.01, "{t:?}");
+        let c = check(&chd).unwrap();
+        assert_eq!((c.tracks, c.codec.as_str()), (2, "cd"));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
