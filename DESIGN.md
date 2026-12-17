@@ -8932,6 +8932,21 @@ reads its first 8192 bytes as they are). Without it:
   game that cannot run. The disc and ColecoVision firmware say it the same
   way now ("Needs coleco.rom in Bios").
 
+**Firmware said after a refusal.** Some firmware cannot be asked for before
+a game starts: FinalBurn Neo takes `neogeo.zip` from beside the game as well
+as from `Bios/`, and flycast2021 has its own paths for NAOMI's and
+Atomiswave's. A Beehive pack (`.hive`) is a disc, but not one the launcher
+knows as one (src/library.c), so its shelf's disc BIOS was never checked.
+When the core refuses such a game (Diatom's `ERROR code=rom_unreadable`, or
+its exit 4 the slow way), the launcher looks then (bios_check_refused,
+src/biosfile.c): a pack on a disc-BIOS shelf is judged as a disc is, and a
+shelf's `bios-after` names (`bios-after|NEOGEO|neogeo.zip`,
+`bios-after|NAOMI|dc/naomi.zip`, `bios-after|AW|dc/awbios.zip`) by being in
+`Bios/`. A missing or wrong one is said on the shelf in the same words
+("Needs neogeo.zip in Bios") instead of the game coming back with nothing
+said, and the log names the file. Nothing is asked before the start, so a
+game the core runs from elsewhere is never refused. `make check-bios`.
+
 In the game, L1 turns the disk to its next side while it is out of the drive,
 and R1 puts it in or takes it out, as FCEUmm has them (11.28). Each press is
 said in a pop-up (11.22's kind, at once, 1.5 s), a small line over a large
