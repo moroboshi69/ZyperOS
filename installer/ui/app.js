@@ -199,6 +199,9 @@ const state = {
 	// The image downloading while the player chooses (prefetchSync): for
 	// which image, and where it is ("prefetch" events)
 	prefetchFor: null,
+	// The handheld the player went on from (Next, a later step, a restored
+	// session, Done): its image downloads from then; another chosen stops it
+	deviceOk: null,
 	prefetch: null,
 	release: null,
 	// The devices the release row installs (latest_zyperos): null until it
@@ -270,7 +273,7 @@ const state = {
 		refused: new Map(), discsOpen: new Set(), biosFound: [], biosSkip: new Set(), checkCopies: false, biosAll: false, biosLooking: false, biosNote: null,
 		compress: true, make: "hive", preset: "handheld", own: {}, keep: false, keepDir: null, rest: null,
 		// What of the EmulationStation lists beside the games goes with them
-		media: { details: true, covers: true, videos: true, coverShrink: true, coverLevel: "balanced", videoShrink: true, videoLevel: "balanced" },
+		media: { details: true, covers: true, videos: true, coverShrink: false, coverLevel: "balanced", videoShrink: false, videoLevel: "balanced" },
 		// The encoder this computer has for videos (video_encoder): undefined
 		// until asked, null for none
 		encoder: undefined },
@@ -913,6 +916,8 @@ function go(step) {
 	// Leaving Add Files: Compress lists what's selected there now (a game
 	// deselected on Compress itself stays listed while it's there)
 	if (state.step === "games" && step !== "games") state.games.compressIds = [];
+	// On from the handheld page: its image downloads (prefetchSync)
+	if (FLOW.indexOf(step) > FLOW.indexOf("device")) state.deviceOk = state.device;
 	state.step = step;
 	if (step === "games" && state.games.paths.length && !state.games.scan && !state.games.scanning) scanGames();
 	state.reached = Math.max(state.reached, FLOW.indexOf(step));
@@ -957,7 +962,7 @@ function setOn(group, value) {
 }
 
 const HEADS = {
-	device: () => ["Which handheld is the card for?", null],
+	device: () => ["Which handheld?", null],
 	// With no card, the empty box says what to do
 	setup: () => ["When will you add games?", "For a new install. Updating a card keeps its games as they are."],
 	card: () => ["Which card?", state.cards.length ? "Cards show up here by themselves when you insert them." : null],
@@ -1071,11 +1076,11 @@ function renderNow() {
 // ---- the background download and the status line ----------------------
 
 // The ZyperOS image downloaded while the player chooses (main.rs, prefetch):
-// from the handheld's pick, for a write from the release; stopped for an
+// from the handheld gone on from (deviceOk), for a write from the release; stopped for an
 // image file of the player's, or for a job that writes no image. A write
 // takes it (begin); none is asked again until another choice
 function prefetchWanted() {
-	if (!state.device || state.source !== "release") return null;
+	if (!state.device || state.deviceOk !== state.device || state.source !== "release") return null;
 	if (["games", "drive"].includes(state.action)) return null;
 	return IMAGE_OF[state.device];
 }
@@ -1720,7 +1725,7 @@ function renderReview(card) {
 		? state.image.name + (state.image.checksum ? "" : ", no SHA256SUMS beside it") : zyperos() + ", from GitHub"]);
 	if (applies("systems", card)) {
 		const all = systemsFor(state.device).length, off = plan.systemsOff.length;
-		rows.push(["systems", "Systems", off ? (all - off) + " of " + all + " on the home" : "All on the home"]);
+		rows.push(["systems", "Systems", off ? (all - off) + " of " + all : "All " + all]);
 	}
 	// Two to a line, each its label, value and Change on one line, the values
 	// lined up; ZyperOS (an image file's name can be long) across both,
@@ -1792,7 +1797,7 @@ function renderReview(card) {
 		: fresh
 			// The facts only, in order: what the boxes above don't say
 			? [[{ warn: "Erases everything on the card" + (has.length ? ", including " + has.join(", ") : "") + "." }],
-				[steps("Write ZyperOS")]]
+				[steps("Install ZyperOS")]]
 			// (one step alone needs no list)
 			: [["Keeps the games, music and saves on the card.", noAdd],
 				plan.gamesNow ? [steps("Update ZyperOS")] : []];
@@ -2007,12 +2012,14 @@ function biosFile(b) {
 	return b.names[0].split("/").pop();
 }
 
-// Add Files' three panes, each folded by its title and kept so: folded,
-// what it holds in a line beside the title, in the warning color when it
-// needs the player (a BIOS file missing or the wrong size)
+// Add Files' three panes, each folded by its title: folded, what it holds
+// in a line beside the title, in the warning color when it needs the player
+// (a BIOS file missing or the wrong size). Game files and Covers and videos
+// open in every run; BIOS files is kept as it was left
 const FOLDED = "zyperos-installer.folded";
+const FOLD_KEPT = ["bios"];
 const folded = (() => {
-	try { return new Set(JSON.parse(localStorage.getItem(FOLDED) || "[]")); } catch (_) { return new Set(); }
+	try { return new Set(JSON.parse(localStorage.getItem(FOLDED) || "[]").filter((k) => FOLD_KEPT.includes(k))); } catch (_) { return new Set(); }
 })();
 const FOLD_PANE = { sources: "sources-pane", media: "media-pane", bios: "bios-panel" };
 document.addEventListener("click", (e) => {
@@ -2020,7 +2027,7 @@ document.addEventListener("click", (e) => {
 	if (!b) return;
 	const k = b.dataset.fold;
 	if (folded.has(k)) folded.delete(k); else folded.add(k);
-	try { localStorage.setItem(FOLDED, JSON.stringify([...folded])); } catch (_) { /* not kept */ }
+	try { localStorage.setItem(FOLDED, JSON.stringify([...folded].filter((k) => FOLD_KEPT.includes(k)))); } catch (_) { /* not kept */ }
 	renderFolds();
 });
 function foldSummaries() {
@@ -3419,6 +3426,8 @@ function renderGames(card) {
 // is chosen again for it
 function setDevice(id, byHand) {
 	state.device = id;
+	// (the card said its handheld past the handheld page: gone on with it)
+	if (FLOW.indexOf(state.step) > FLOW.indexOf("device")) state.deviceOk = id;
 	state.deviceByHand = byHand;
 	state.action = defaultAction(selected());
 	state.actionByHand = false;
@@ -5375,6 +5384,7 @@ $("finished-rest").addEventListener("click", () => {
 // review again, every choice as it was
 $("finished-back").addEventListener("click", () => {
 	state.games.rest = null;
+	state.deviceOk = state.device;
 	if (state.finishedOk) {
 		state.cardId = null;
 		state.action = null;
@@ -6013,6 +6023,7 @@ function sessionRestore(saved, carry) {
 	s.offer = null;
 	s.unfinished = !!saved.unfinished;
 	state.device = saved.device;
+	state.deviceOk = saved.device;
 	state.deviceByHand = true;
 	if (saved.board) state.board = saved.board;
 	state.action = "games";

@@ -1174,6 +1174,74 @@ fn private_dir(cache: Option<&Path>) -> Result<PathBuf, String> {
     Ok(dir)
 }
 
+/// The lock this installer holds while it runs, beside its download folders:
+/// held, they are a running installer's; free, their installer has quit
+static DOWNLOADS_HELD: std::sync::OnceLock<std::fs::File> = std::sync::OnceLock::new();
+
+fn downloads_lock(dir: &Path, pid: u32) -> PathBuf {
+    dir.join(format!("zyperos-installer-{pid}.lock"))
+}
+
+/// The download folders left by installers that stopped before they could
+/// remove them (quit mid-download, a crash, a restart), removed as this one
+/// starts; this one's own lock taken first, so the next does the same for
+/// it. A folder is kept while its installer's lock is held, and a lock is
+/// let go by the system as its process ends, however it ends. A folder from
+/// an installer before the lock (none beside it) is left over too.
+fn clear_left_downloads(cache: &Path) {
+    let dir = cache.join("downloads");
+    if let Err(e) = std::fs::create_dir_all(&dir) {
+        eprintln!("downloads folder {}: {e}", dir.display());
+        return;
+    }
+    let me = std::process::id();
+    match std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(downloads_lock(&dir, me)) {
+        Ok(f) => match f.try_lock() {
+            Ok(()) => { let _ = DOWNLOADS_HELD.set(f); }
+            Err(e) => eprintln!("downloads lock: {e}"),
+        },
+        Err(e) => eprintln!("downloads lock: {e}"),
+    }
+    let Ok(list) = std::fs::read_dir(&dir) else { return };
+    // each installer's folders and lock, by its process id
+    let mut by: std::collections::BTreeMap<u32, (Vec<PathBuf>, bool)> = Default::default();
+    for e in list.flatten() {
+        let name = e.file_name().to_string_lossy().into_owned();
+        let Some(rest) = name.strip_prefix("zyperos-installer-") else { continue };
+        if let Some(pid) = rest.strip_suffix(".lock").and_then(|p| p.parse::<u32>().ok()) {
+            by.entry(pid).or_default().1 = true;
+        } else if let Some(pid) = rest.split('-').next().and_then(|p| p.parse::<u32>().ok()) {
+            if e.file_type().is_ok_and(|t| t.is_dir()) {
+                by.entry(pid).or_default().0.push(e.path());
+            }
+        }
+    }
+    for (pid, (folders, locked)) in by {
+        if pid == me {
+            continue;
+        }
+        let lock = downloads_lock(&dir, pid);
+        if locked {
+            let free = std::fs::OpenOptions::new().write(true).open(&lock).map(|f| f.try_lock().is_ok());
+            match free {
+                Ok(true) => {}
+                Ok(false) => continue,
+                Err(e) => { eprintln!("{}: {e}", lock.display()); continue; }
+            }
+        }
+        for f in folders {
+            if let Err(e) = std::fs::remove_dir_all(&f) {
+                eprintln!("left download {}: {e}", f.display());
+            }
+        }
+        if locked {
+            if let Err(e) = std::fs::remove_file(&lock) {
+                eprintln!("{}: {e}", lock.display());
+            }
+        }
+    }
+}
+
 /// The image to write, ready: downloaded and checked, or the local file
 /// checked against the SHA256SUMS beside it. Returns its path and, for a
 /// download, the folder it is in, to be removed after.
@@ -2511,6 +2579,10 @@ fn main() {
         .manage(Streams::default())
         .manage(selfupdate::Pending::new(exe))
         .setup(|_app| {
+            // what installers that stopped short left in the cache
+            if let Ok(cache) = _app.path().app_cache_dir() {
+                std::thread::spawn(move || clear_left_downloads(&cache));
+            }
             #[cfg(windows)]
             if let Some(Ok(hwnd)) = _app.get_webview_window("main").map(|w| w.hwnd()) {
                 autoplay::watch(hwnd.0 as isize);
@@ -2536,6 +2608,40 @@ fn main() {
                 app.state::<prefetch::Prefetch>().quit();
             }
         });
+}
+
+#[cfg(test)]
+mod left_downloads_tests {
+    use super::*;
+
+    #[test]
+    fn only_a_quit_installers_downloads_go() {
+        let cache = std::env::temp_dir().join(format!("zyperos-left-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&cache);
+        let dir = cache.join("downloads");
+        std::fs::create_dir_all(&dir).unwrap();
+        // one running (its lock held), one that quit (its lock free), one
+        // from before the lock, and someone else's folder
+        let running = dir.join("zyperos-installer-11-00aa");
+        let quit = dir.join("zyperos-installer-22-00bb");
+        let old = dir.join("zyperos-installer-33-00cc");
+        let other = dir.join("something-else");
+        for d in [&running, &quit, &old, &other] {
+            std::fs::create_dir_all(d.join("x")).unwrap();
+            std::fs::write(d.join("x/image.img.xz"), b"part").unwrap();
+        }
+        let held = std::fs::File::create(downloads_lock(&dir, 11)).unwrap();
+        held.lock().unwrap();
+        std::fs::File::create(downloads_lock(&dir, 22)).unwrap();
+        clear_left_downloads(&cache);
+        assert!(running.exists() && downloads_lock(&dir, 11).exists(), "a running installer's stays");
+        assert!(!quit.exists() && !downloads_lock(&dir, 22).exists(), "a quit installer's goes");
+        assert!(!old.exists(), "one from before the lock goes");
+        assert!(other.exists(), "nothing else is touched");
+        assert!(downloads_lock(&dir, std::process::id()).exists(), "this one's lock is taken");
+        drop(held);
+        std::fs::remove_dir_all(&cache).unwrap();
+    }
 }
 
 #[cfg(test)]
