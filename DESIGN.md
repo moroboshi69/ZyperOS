@@ -9734,9 +9734,9 @@ current Snes9x has no frameskip option of its own, so fast forward draws
 every frame it runs on it (src/coreopts.c).
 
 Beehive packs (`.hive`, https://github.com/moroboshi69/beehive) add a core
-to five shelves the same way, each the shelf's default, first, with the
-stock core after it on the Core row: **snes9x_beehive** on the SNES,
-**genesis_plus_gx_beehive** on the Genesis and the Sega CD,
+to five shelves the same way, each second after the stock default, which
+stays the default, except on the TurboGrafx-16 (below): **snes9x_beehive**
+on the SNES, **genesis_plus_gx_beehive** on the Genesis and the Sega CD,
 **mednafen_supergrafx_beehive** on the TurboGrafx-16 and
 **yabasanshiro_beehive** on the Saturn (contributed by Sean B. Moore, the
 forks' author). Each is a fork of the stock core with one thing added,
@@ -9751,20 +9751,17 @@ three in the small cores' image by mk/build-small-cores.sh, and
 YabaSanshiro Beehive by mk/build-yabasanshiro-beehive.sh as
 mk/build-yabasanshiro.sh builds the stock one, for OpenGL ES 3 with
 ZyperOS's same four patches (both claim yabasanshiro- in mk/core-stamp.sh).
-Each fork's own tests check its pack reader. The launcher's core is the
-shelf's, not the file's, so the fork is the default (since 2026-12-14): a
-pack opens on it, and every other game plays as on the stock core. The
-stock cores stay as choices, Snes9x 2010 and PicoDrive the lighter ones,
-and a choice on record is kept. The Genesis gains PicoDrive on its Core row
-too. A resume point is one core's own: "Snes9x Beehive", "Genesis Plus GX
-Beehive", "Beetle SuperGrafx Beehive" and "YabaSanshiro Beehive", apart from
-the stock cores' names (src/corestate.c), so one left by the stock default
-before then starts fresh and says so (below). Their options are the stock
-cores' own, so Genesis Plus GX's automatic frameskip reaches its fork too,
-and the Saturn's rotating backgrounds stay on the CPU on both
-(src/coreopts.c). `beehive`, the packer, is on the card as ZyperOS/beehive,
-static, from mk/build-beehive.sh, which mk/build-small-cores.sh --missing
-runs; it is used over SSH (docs/guide.md, "Beehive packs").
+Each fork's own tests check its pack reader. A pack starts once the shelf's
+Core row has chosen the fork: the launcher's core is the shelf's, not the
+file's. The Genesis gains PicoDrive on its Core row too. A resume point is
+one core's own: "Snes9x Beehive", "Genesis Plus GX Beehive", "Beetle PCE
+Fast Beehive" and "YabaSanshiro Beehive", apart from the stock cores' names
+(src/corestate.c). Their options are the stock cores' own, so Genesis Plus
+GX's automatic frameskip reaches its fork too, and the Saturn's rotating
+backgrounds stay on the CPU on both (src/coreopts.c). `beehive`, the
+packer, is on the card as ZyperOS/beehive, static, from mk/build-beehive.sh,
+which mk/build-small-cores.sh --missing runs; it is used over SSH
+(docs/guide.md, "Beehive packs").
 
 The Game Boy Advance shelf has two cores the same way (my call, after
 1.1.1): **mgba**, the default it always was, or **gpsp**, libretro's gpSP
