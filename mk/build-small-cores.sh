@@ -48,6 +48,14 @@
 #                the dynarec on x86 alone, and on aarch64 would run every
 #                game on the interpreter. Plain C, not patched, so no stamp;
 #                mk/gpsp-check.sh holds the build to its dynarec.
+#   mednafen_supergrafx_beehive  PC Engine and SuperGrafx (Beetle SuperGrafx
+#                with Beehive packs, moroboshi69/beetle-supergrafx-beehive),
+#                the default core of the TurboGrafx-16 shelf, Beetle PCE Fast
+#                the second (config/systems.cfg): Mednafen's pce_fast with the
+#                SuperGrafx, which Beetle PCE Fast lacks, on the commit
+#                ROCKNIX pins (9c11dcd), and the PC Engine CD's .hive packs.
+#                C++, its CHD reader libretro-common's own. Not patched, so
+#                no stamp.
 #
 # A core's patches are mk/patches/<core>-*.patch, applied in name order to the
 # unpacked source; a core built with any gets its stamp (mk/core-stamp.sh), so
@@ -90,7 +98,7 @@ snes9x|libretro/snes9x|204ea1c0b851f960cbf223075eb1c25641cb483c|506b07a775401f93
 gpsp|libretro/gpsp|5819380c2ffb0900219d700a382ee68c464ebb99|1dfc919966cd58ce1d8f2580041d9bffe2e313d9442260c713ed0286a048a733|35a4971dd3c9685eae2018b688371dc343674b9a4597a87fc60bd92017d9fbea|.|platform=arm64 GIT_VERSION=5819380
 snes9x_beehive|moroboshi69/snes9x-beehive|7b319758be75fddef27b2c3c07baaa4d6957e01a|89d8041b150e4bb5717c66b96b81e6853e39bd7db1bfb8289baa64cf4127b40e|899c9e0146005e87ad99e395606c065fa939608e4b2d66cf3b3207380713f6a4|libretro|GIT_VERSION=7b31975
 genesis_plus_gx_beehive|moroboshi69/genesis-plus-gx-beehive|8ffea7cdfc3b5c4436860cdd39a4180793b32de8|97c160fce493325c19ff0cc495bd458006ce7f68cc9f77e2f99fe2eb7e8e2e0e|17101b3f35c4b5a28c0f88626e70727e781dd8accf2fea806bc6a863bf40f122|.|GIT_VERSION=8ffea7c -f Makefile.libretro
-mednafen_pce_fast_beehive|moroboshi69/beetle-pce-fast-beehive|6752929b41f2c143f2ab8980169ba91e0238fce3|9f28222f4498478e9d715a7e0d6c2da9d7e629465edd2627f911c4fd80a097d8|e8438b84f0f03eb8a9431fd2ee8a4f3119c1e265a4d25c0cf5e2f3f73ce3f781|.|GIT_VERSION=6752929
+mednafen_supergrafx_beehive|moroboshi69/beetle-supergrafx-beehive|171ecd7c02010f776794b26474b05e052bcd168d|327a19f8ef7d4f3b6574d3e3bbb8a6e00b80cac4f3dfad68f014d1aee9d26dbe|d76ca1e0d0ee5a41a5d599cf7c1247e5066a34c3f6b2b67c1e54d7288f87c59d|.|GIT_VERSION=171ecd7
 '
 
 if [ -n "$MISSING" ]; then
