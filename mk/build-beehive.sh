@@ -2,7 +2,7 @@
 # Build beehive, the command-line packer for Beehive packs (.hive), for the
 # card: https://github.com/moroboshi69/beehive, its packager/ crate (MIT). It
 # makes the .hive files the four Beehive cores play (snes9x_beehive,
-# genesis_plus_gx_beehive, mednafen_pce_fast_beehive, yabasanshiro_beehive;
+# genesis_plus_gx_beehive, mednafen_supergrafx_beehive, yabasanshiro_beehive;
 # config/systems.cfg) from an MSU-1 folder, an MSU-MD ROM and its CD image,
 # or a Sega CD, PC Engine CD or Saturn disc (.chd, .cue/.bin, .iso), and makes
 # .chd files of disc games (PlayStation and Dreamcast too, and PSP discs as
