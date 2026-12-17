@@ -43,12 +43,16 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::time::Instant;
+
+use crate::cardindex::CardIndex;
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::convert::{self, Make};
+#[cfg(test)]
 use crate::writer::Progress;
 
 /// A shelf: config/systems.cfg's sys line (tag, Roms folder, extensions)
@@ -462,6 +466,9 @@ pub struct Game {
     pub media: Option<MediaInfo>,
     /// An MSU-1 or MSU-MD game: which, and what goes with its ROM
     pub msu: Option<Msu>,
+    /// On the card as what it's made into, not as it is here: that file's
+    /// extension ("hive")
+    pub card_as: Option<&'static str>,
 }
 
 /// What an MSU game is, for the page's Type column: an MSU-1 ROM with its
@@ -538,6 +545,9 @@ impl Default for MediaLook {
 pub struct Scan {
     /// Its number, the page's to name it by (main.rs keeps the last)
     pub id: u64,
+    /// The reading of the card its games were looked for in (cardindex.rs)
+    #[serde(skip)]
+    pub card_read: u64,
     pub games: Vec<Game>,
     pub left_out: Vec<LeftOut>,
     /// Files looked at that are no game for any shelf (pictures, saves,
@@ -764,20 +774,48 @@ pub enum ScanProgress {
     Media { done: usize, total: usize, system: Option<&'static str> },
 }
 
+/// The speed tests' games (main.rs's and games.rs's): `each` of every
+/// folder of `from` (":"-separated; "=same" after one, sent as they are),
+/// each made into the best it can be: .hive, .chd, .zip
+#[cfg(test)]
+pub(crate) fn speed_jobs(from: &str, each: usize, reuse: bool) -> Vec<Job> {
+    let mut jobs = Vec::new();
+    for dir in from.split(':') {
+        let (dir, same) = dir.strip_suffix("=same").map_or((dir, false), |d| (d, true));
+        let t = Instant::now();
+        let s = scan(&[PathBuf::from(dir)], None, &mut |_| {}, &|| false);
+        println!("{dir}: {} games, looked through in {:.1} s", s.games.len(), t.elapsed().as_secs_f64());
+        for g in s.games.iter().filter(|g| g.tag.is_some()).take(each) {
+            let tag = g.tag.clone().unwrap();
+            let makes = &g.makes[&tag];
+            let best = [Make::Hive, Make::Chd, Make::Zip, Make::Same].into_iter().find(|m| makes.contains(m)).unwrap();
+            let make = if same && makes.contains(&Make::Same) { Make::Same } else { best };
+            let p = Pick { id: g.id, tag, make, preset: handheld(), overwrite: true, reuse };
+            jobs.push(s.job(&p).unwrap());
+        }
+    }
+    jobs
+}
+
 #[cfg(test)]
 pub(crate) fn scan(picked: &[PathBuf], volume: Option<&Path>, progress: &mut dyn FnMut(ScanProgress),
             cancelled: &dyn Fn() -> bool) -> Scan {
-    scan_with(picked, volume, MediaLook::ALL, progress, cancelled)
+    let card = volume.map(CardIndex::read);
+    scan_with(picked, card.as_ref(), MediaLook::ALL, progress, cancelled)
 }
 
 /// A look, reading of the games' lists and media what `look` asks (the
 /// page's Covers and videos switches)
-pub fn scan_with(picked: &[PathBuf], volume: Option<&Path>, look: MediaLook, progress: &mut dyn FnMut(ScanProgress),
+/// `card`: the card's files, read once (cardindex.rs), the games looked for
+/// there
+pub fn scan_with(picked: &[PathBuf], card: Option<&CardIndex>, look: MediaLook, progress: &mut dyn FnMut(ScanProgress),
             cancelled: &dyn Fn() -> bool) -> Scan {
+    let volume = card.map(|c| c.volume.as_path());
     let mut out = Scan::default();
     let mut files = Vec::new();
     out.cut = walk(picked, volume, &mut files, &mut out.left_out, &mut *progress, cancelled);
-    out.bios_on_card = volume.map(crate::bios::on_card).unwrap_or_default();
+    out.bios_on_card = card.map(crate::bios::on_card).unwrap_or_default();
+    out.card_read = card.map_or(0, |c| c.read);
     out.bios_known = crate::bios::ALL;
     // A BIOS file the installer knows by its name, outside a BIOS folder,
     // is no game either (scph5501.bin would be one for a shelf that takes
@@ -1004,11 +1042,20 @@ pub fn scan_with(picked: &[PathBuf], volume: Option<&Path>, look: MediaLook, pro
     }).collect();
     out.found = kept;
     let total = out.found.len();
-    out.games = out.found.iter().zip(&out.conv).enumerate().map(|(id, (g, c))| {
-        if volume.is_some() {
+    // What each game can be made into, and the BIOS it needs, worked out
+    // several games at a time: a NES zip is opened to see whether it holds
+    // a Disk System game, and over a network share each open waits on the
+    // network (measured: 1,684 NES zips, 14.3 s one at a time, 1.9 s eight
+    // at a time); then each game looked for on the card, in order
+    let wants: Vec<(BTreeMap<String, Vec<Make>>, BTreeMap<String, String>)> = {
+        use rayon::prelude::*;
+        out.found.par_iter().zip(&out.conv).map(|(g, c)| wants(g, c)).collect()
+    };
+    out.games = out.found.iter().zip(&out.conv).zip(wants).enumerate().map(|(id, ((g, c), (makes, needs)))| {
+        if card.is_some() {
             progress(ScanProgress::Checking { done: id, total, system: g.tag });
         }
-        game(id, g, c, volume)
+        game(id, g, c, makes, needs, card)
     }).collect();
     look_media(&mut out, picked, look, progress);
     out
@@ -1108,8 +1155,9 @@ pub fn merge(parts: Vec<Scan>) -> Scan {
     out
 }
 
-fn game(id: usize, g: &Found, conv: &[convert::Unit], volume: Option<&Path>) -> Game {
-    let files: Vec<&(PathBuf, Vec<String>, u64)> = g.units.iter().flat_map(|u| &u.files).collect();
+/// What game `g` can be made into on each shelf it can go on, and the BIOS
+/// it needs there, by key
+fn wants(g: &Found, conv: &[convert::Unit]) -> (BTreeMap<String, Vec<Make>>, BTreeMap<String, String>) {
     let makes: BTreeMap<String, Vec<Make>> = g.choices.iter().chain(g.tag.iter())
         .map(|t| (t.to_string(), makes_on(g, conv, t)))
         .filter(|(_, m)| !m.is_empty())
@@ -1118,6 +1166,12 @@ fn game(id: usize, g: &Found, conv: &[convert::Unit], volume: Option<&Path>) -> 
         Some(u) => makes.keys().filter_map(|t| crate::bios::needs(t, &u.main).map(|k| (t.clone(), k.to_string()))).collect(),
         None => BTreeMap::new(),
     };
+    (makes, needs)
+}
+
+fn game(id: usize, g: &Found, conv: &[convert::Unit], makes: BTreeMap<String, Vec<Make>>, needs: BTreeMap<String, String>,
+        card: Option<&CardIndex>) -> Game {
+    let files: Vec<&(PathBuf, Vec<String>, u64)> = g.units.iter().flat_map(|u| &u.files).collect();
     // (as Beehive read it: its game an MSU-1 set or an MSU-MD disc)
     let msu = conv.first().and_then(|c| match c.game.as_ref()? {
         beehive::game::Game::Msu1(m) => Some(Msu { kind: "MSU-1", tracks: m.tracks.len(), disc: None }),
@@ -1128,6 +1182,7 @@ fn game(id: usize, g: &Found, conv: &[convert::Unit], volume: Option<&Path>) -> 
         }),
         _ => None,
     });
+    let card_state = card_state(g, &makes, card);
     Game {
         msu,
         needs,
@@ -1144,10 +1199,8 @@ fn game(id: usize, g: &Found, conv: &[convert::Unit], volume: Option<&Path>) -> 
         bytes: files.iter().map(|f| f.2).sum(),
         files: files.len(),
         discs: g.units.len(),
-        card: match (g.tag, volume) {
-            (Some(t), Some(v)) => on_card(&place(g, t), v),
-            _ => OnCard::New,
-        },
+        card: card_state.0,
+        card_as: card_state.1,
     }
 }
 
@@ -1217,22 +1270,66 @@ fn dest(volume: &Path, folder: &str, rel: &[String]) -> PathBuf {
     rel.iter().fold(volume.join("Roms").join(folder), |p, n| p.join(n))
 }
 
-/// Whether a placed game is on the card at `volume`
-fn on_card(p: &Placed, volume: &Path) -> OnCard {
+/// Whether a game is on the card: as it is here, or else as what it's made
+/// into (a .hive, .chd or .zip of its name there), that file's extension
+fn card_state(g: &Found, makes: &BTreeMap<String, Vec<Make>>, card: Option<&CardIndex>) -> (OnCard, Option<&'static str>) {
+    match (g.tag, card) {
+        (Some(t), Some(c)) => match on_card(&place(g, t), c) {
+            OnCard::New => makes.get(t).into_iter().flatten()
+                .filter(|m| matches!(m, Make::Hive | Make::Chd | Make::Zip))
+                .find(|m| there_by_name(&planned_as(g, t, &made_names(g, **m)), c))
+                .map_or((OnCard::New, None), |m| (OnCard::Same, m.extension())),
+            seen => (seen, None),
+        },
+        _ => (OnCard::New, None),
+    }
+}
+
+/// The names a game's units take made into `make` (not Unpack: those come
+/// from inside its .7z): each one's own name with the make's extension
+fn made_names(g: &Found, make: Make) -> Vec<String> {
+    g.units.iter().map(|u| format!("{}.{}", stem(&u.main), make.extension().unwrap_or(""))).collect()
+}
+
+/// A game as it goes on shelf `tag` under the names `names` (one a unit):
+/// names only, no sizes, for whether it is there
+fn planned_as(g: &Found, tag: &'static str, names: &[String]) -> Placed {
+    let units = names.iter().map(|n| Unit {
+        main: PathBuf::from(n),
+        files: vec![(PathBuf::from(n), vec![n.clone()], 0)],
+    }).collect();
+    place(&Found { units, ..g.clone() }, tag)
+}
+
+/// Whether every file of a planned game (and its playlist) is on the card,
+/// by name
+fn there_by_name(p: &Placed, card: &CardIndex) -> bool {
+    let v = card.volume.as_path();
+    p.files.iter().all(|(_, rel, _)| card.size(&dest(v, p.folder, rel)).is_some())
+        && p.playlist.as_ref().is_none_or(|(n, _)| card.size(&dest(v, p.folder, std::slice::from_ref(n))).is_some())
+}
+
+/// Whether a placed game is on the card (by its index)
+fn on_card(p: &Placed, card: &CardIndex) -> OnCard {
+    let volume = card.volume.as_path();
     let mut any = false;
     let mut all = true;
     for (_, rel, n) in &p.files {
-        match std::fs::metadata(dest(volume, p.folder, rel)) {
-            Ok(m) if m.len() == *n => any = true,
-            Ok(_) => return OnCard::Different,
-            Err(_) => all = false,
+        match card.size(&dest(volume, p.folder, rel)) {
+            Some(len) if len == *n => any = true,
+            Some(_) => return OnCard::Different,
+            None => all = false,
         }
     }
     if let Some((name, text)) = &p.playlist {
-        match std::fs::read(dest(volume, p.folder, std::slice::from_ref(name))) {
-            Ok(t) if t == text.as_bytes() => any = true,
-            Ok(_) => return OnCard::Different,
-            Err(_) => all = false,
+        let at = dest(volume, p.folder, std::slice::from_ref(name));
+        match card.size(&at).map(|_| std::fs::read(&at)) {
+            None => all = false,
+            Some(r) => match r {
+                Ok(t) if t == text.as_bytes() => any = true,
+                Ok(_) => return OnCard::Different,
+                Err(_) => all = false,
+            },
         }
     }
     match (any, all) {
@@ -1289,25 +1386,41 @@ impl Job {
 }
 
 impl Scan {
+    /// Each game, and the BIOS files, looked for again on the card as it is
+    /// read now (after a send, or the player's Check it again): the folders
+    /// aren't looked through again
+    pub fn recheck(&mut self, card: &CardIndex) {
+        for (g, f) in self.games.iter_mut().zip(&self.found) {
+            (g.card, g.card_as) = card_state(f, &g.makes, Some(card));
+        }
+        self.bios_on_card = crate::bios::on_card(card);
+        self.card_read = card.read;
+    }
+
     /// Game `id` on shelf `tag`, where it can go there
     pub fn placed(&self, id: usize, tag: &str) -> Result<Placed, String> {
         let g = self.found.get(id).ok_or("That game isn't in the list anymore. Look through the folders again.")?;
         if !g.choices.contains(&tag) {
-            return Err(format!("{} can't go on that shelf.", g.name));
+            return Err(format!("{} can't be copied to that shelf.", g.name));
         }
         Ok(place(g, tag))
     }
 
     /// Whether game `id` is on the card on shelf `tag`
-    pub fn on_card(&self, id: usize, tag: &str, volume: &Path) -> Result<OnCard, String> {
-        Ok(on_card(&self.placed(id, tag)?, volume))
+    pub fn on_card(&self, id: usize, tag: &str, card: &CardIndex) -> Result<OnCard, String> {
+        Ok(on_card(&self.placed(id, tag)?, card))
     }
 
     /// The player's pick, checked: a shelf the game can go on, made into
     /// something it can be there
+    /// Game `id`'s discs or cartridges, as the look read them, to measure
+    pub fn units(&self, id: usize) -> Option<Vec<convert::Unit>> {
+        self.conv.get(id).cloned()
+    }
+
     pub fn job(&self, p: &Pick) -> Result<Job, String> {
         let g = self.found.get(p.id).ok_or("That game isn't in the list anymore. Look through the folders again.")?;
-        let tag = *g.choices.iter().find(|t| **t == p.tag).ok_or_else(|| format!("{} can't go on that shelf.", g.name))?;
+        let tag = *g.choices.iter().find(|t| **t == p.tag).ok_or_else(|| format!("{} can't be copied to that shelf.", g.name))?;
         let conv = self.conv[p.id].clone();
         if !makes_on(g, &conv, tag).contains(&p.make) {
             return Err(format!("{} can't be made into that for its shelf.", g.name));
@@ -1339,11 +1452,14 @@ impl Job {
         if self.make == Make::Same {
             return place(&self.found, self.tag);
         }
-        let units = self.names().into_iter().map(|n| crate::games::Unit {
-            main: PathBuf::from(&n),
-            files: vec![(PathBuf::from(&n), vec![n], 0)],
-        }).collect();
-        place(&Found { units, ..self.found.clone() }, self.tag)
+        planned_as(&self.found, self.tag, &self.names())
+    }
+
+    /// Whether it's a game to make that the card has (by the names it
+    /// would have, as `send` looks) and the player said to skip: then it
+    /// isn't made at all
+    pub fn skipped(&self, volume: &Path) -> bool {
+        self.make != Make::Same && !self.overwrite && self.on_card(volume)
     }
 
     /// Whether any of its files, or its playlist, is on the card (Beehive
@@ -1421,7 +1537,7 @@ impl Job {
 }
 
 /// Bytes a file needs on the card: exFAT's clusters, at most 32 KB each
-fn on_disk(n: u64) -> u64 {
+pub fn on_disk(n: u64) -> u64 {
     n.div_ceil(crate::exfat::CLUSTER) * crate::exfat::CLUSTER
 }
 
@@ -1438,6 +1554,8 @@ pub struct Sent {
     pub stopped: bool,
     /// The card went away: the picks (by their place in the list) not sent
     pub card_removed: Option<Vec<usize>>,
+    /// The card filled up: the picks not sent
+    pub card_full: Option<Vec<usize>>,
     /// Games made into something first
     pub made: usize,
     /// Covers put on the card (art.rs)
@@ -1471,14 +1589,63 @@ pub struct Item {
     pub cover: Option<PathBuf>,
 }
 
-/// Sends `items` onto the card mounted at `volume`, one game at a time, as
-/// Beehive's Send to Device does: a game on the card already is left unless
-/// it is to be overwritten; each file to a hidden name, read back and
-/// compared, then renamed, a multi-disc game's discs first and its playlist
-/// last; a game that fails is reported and the next one sent; the card
-/// gone stops it, with the games not sent. `step`: game i starts
+/// How sending one game went
+pub enum Sending {
+    Copied,
+    /// On the card already, and not to be overwritten
+    There,
+    Failed(String),
+    Stopped,
+    /// The card went away
+    CardGone,
+}
+
+/// Sends one game onto the card mounted at `volume`, as Beehive's Send to
+/// Device does: on the card already, it is left unless it is to be
+/// overwritten; else its files are put as one (put_all: each to a hidden
+/// name, renamed when all are there, a multi-disc game's playlist last).
+/// `progress`: its bytes so far
+pub fn send_one(volume: &Path, it: &Item, progress: &mut dyn FnMut(u64), cancelled: &dyn Fn() -> bool, check: bool) -> Sending {
+    let g = &it.placed;
+    let there = g.files.iter().any(|(_, rel, _)| dest(volume, g.folder, rel).exists())
+        || g.playlist.as_ref().is_some_and(|(n, _)| dest(volume, g.folder, std::slice::from_ref(n)).exists());
+    if there && !it.overwrite {
+        return Sending::There;
+    }
+    let bytes: u64 = g.files.iter().map(|f| f.2).sum();
+    let r = (|| -> Result<(), String> {
+        let mut puts: Vec<Put> = Vec::new();
+        for (src, rel, n) in &g.files {
+            let now = std::fs::metadata(src).map_err(|e| format!("Reading {}: {e}", src.display()))?;
+            if now.len() != *n {
+                return Err(format!("{} changed since the folders were looked through: look again.", src.display()));
+            }
+            let parts: Vec<&str> = std::iter::once("Roms").chain(std::iter::once(g.folder))
+                .chain(rel[..rel.len() - 1].iter().map(String::as_str)).collect();
+            let dir = crate::drive::plain_dir(volume, &parts)?;
+            puts.push((dir, rel.last().expect("a file name").clone(), From::File(src), *n));
+        }
+        if let Some((name, text)) = &g.playlist {
+            let dir = crate::drive::plain_dir(volume, &["Roms", g.folder])?;
+            puts.push((dir, name.clone(), From::Bytes(text.as_bytes()), text.len() as u64));
+        }
+        put_all(&puts, &mut |c| progress(c.min(bytes)), cancelled, check)
+    })();
+    match r {
+        Ok(()) => Sending::Copied,
+        Err(_) if cancelled() => Sending::Stopped,
+        Err(_) if !volume.is_dir() => Sending::CardGone,
+        Err(e) => Sending::Failed(e),
+    }
+}
+
+/// Sends `items` onto the card one game at a time (send_one): a game that
+/// fails is reported and the next one sent; the card gone stops it, with
+/// the games not sent. `step`: game i starts. (The tests' send: the job
+/// copies each game as it's ready, main.rs)
+#[cfg(test)]
 pub fn send(volume: &Path, items: &[Item], sent: &mut Sent, progress: &mut dyn FnMut(Progress),
-            step: &dyn Fn(usize, &str), cancelled: &dyn Fn() -> bool) {
+            step: &dyn Fn(usize, &str), cancelled: &dyn Fn() -> bool, check: bool) {
     let total: u64 = items.iter().flat_map(|i| &i.placed.files).map(|f| f.2).sum();
     let mut done = 0u64;
     progress(Progress::GameCopy { done, total });
@@ -1488,52 +1655,27 @@ pub fn send(volume: &Path, items: &[Item], sent: &mut Sent, progress: &mut dyn F
             break;
         }
         step(k, &it.name);
-        let g = &it.placed;
-        let there = g.files.iter().any(|(_, rel, _)| dest(volume, g.folder, rel).exists())
-            || g.playlist.as_ref().is_some_and(|(n, _)| dest(volume, g.folder, std::slice::from_ref(n)).exists());
-        let bytes: u64 = g.files.iter().map(|f| f.2).sum();
-        if there && !it.overwrite {
-            sent.already_there += 1;
-            done += bytes;
-            progress(Progress::GameCopy { done, total });
-            continue;
-        }
-        let r = (|| -> Result<(), String> {
-            for (src, rel, n) in &g.files {
-                let now = std::fs::metadata(src).map_err(|e| format!("Reading {}: {e}", src.display()))?;
-                if now.len() != *n {
-                    return Err(format!("{} changed since the folders were looked through: look again.", src.display()));
-                }
-                let parts: Vec<&str> = std::iter::once("Roms").chain(std::iter::once(g.folder))
-                    .chain(rel[..rel.len() - 1].iter().map(String::as_str)).collect();
-                let dir = crate::drive::plain_dir(volume, &parts)?;
-                let name = rel.last().expect("a file name");
-                let mut f = std::fs::File::open(src).map_err(|e| format!("Reading {}: {e}", src.display()))?;
-                put(&dir, name, &mut f, *n, &mut |c| progress(Progress::GameCopy { done: done + c, total }), cancelled)?;
-                done += n;
-            }
-            if let Some((name, text)) = &g.playlist {
-                let dir = crate::drive::plain_dir(volume, &["Roms", g.folder])?;
-                put(&dir, name, &mut text.as_bytes(), text.len() as u64, &mut |_| {}, cancelled)?;
-            }
-            Ok(())
-        })();
-        match r {
-            Ok(()) => {
+        let bytes: u64 = it.placed.files.iter().map(|f| f.2).sum();
+        let base = done;
+        match send_one(volume, it, &mut |c| progress(Progress::GameCopy { done: base + c, total }), cancelled, check) {
+            Sending::Copied => {
                 sent.copied += 1;
                 sent.bytes += bytes;
                 sent.copied_items.push(k);
             }
-            Err(_) if cancelled() => {
+            Sending::There => sent.already_there += 1,
+            Sending::Failed(e) => sent.failed.push((it.name.clone(), e)),
+            Sending::Stopped => {
                 sent.stopped = true;
                 break;
             }
-            Err(_) if !volume.is_dir() => {
+            Sending::CardGone => {
                 sent.card_removed = Some(items[k..].iter().map(|i| i.index).collect());
                 break;
             }
-            Err(e) => sent.failed.push((it.name.clone(), e)),
         }
+        done += bytes;
+        progress(Progress::GameCopy { done, total });
     }
     progress(Progress::GameCopy { done: total.max(done), total });
 }
@@ -1547,67 +1689,203 @@ pub fn launch_of(p: &Placed) -> Vec<String> {
     }
 }
 
-/// The file `from` into `dir/name`, as put does it
-pub fn put_file(dir: &Path, name: &str, from: &Path) -> Result<(), String> {
-    let n = std::fs::metadata(from).map_err(|e| format!("Reading {}: {e}", from.display()))?.len();
-    let mut f = std::fs::File::open(from).map_err(|e| format!("Reading {}: {e}", from.display()))?;
-    put(dir, name, &mut f, n, &mut |_| {}, &|| false)
+/// Where a send's copying spends its time, part by part (put's): what
+/// the send's log says at its end, and the speed test (a_speed_test).
+/// Nanoseconds, and the files and bytes put
+pub struct Times {
+    pub read: AtomicU64,
+    pub write: AtomicU64,
+    pub sync: AtomicU64,
+    pub check: AtomicU64,
+    pub rename: AtomicU64,
+    pub files: AtomicU64,
+    pub bytes: AtomicU64,
 }
 
-/// `n` bytes from `from` into `dir/name`: to a hidden name, synced, read
-/// back past the cache and compared, then renamed over the name
-fn put(dir: &Path, name: &str, from: &mut dyn Read, n: u64, progress: &mut dyn FnMut(u64),
-       cancelled: &dyn Fn() -> bool) -> Result<(), String> {
-    let part = dir.join(format!(".{name}.part"));
-    let to = dir.join(name);
-    let _ = std::fs::remove_file(&part);
+pub static TIMES: Times = Times {
+    read: AtomicU64::new(0),
+    write: AtomicU64::new(0),
+    sync: AtomicU64::new(0),
+    check: AtomicU64::new(0),
+    rename: AtomicU64::new(0),
+    files: AtomicU64::new(0),
+    bytes: AtomicU64::new(0),
+};
+
+impl Times {
+    pub fn reset(&self) {
+        for a in [&self.read, &self.write, &self.sync, &self.check, &self.rename, &self.files, &self.bytes] {
+            a.store(0, Ordering::Relaxed);
+        }
+    }
+
+    fn add(a: &AtomicU64, since: Instant) {
+        a.fetch_add(since.elapsed().as_nanos() as u64, Ordering::Relaxed);
+    }
+
+    /// One line: each part's seconds, the files and the MB a second written
+    pub fn report(&self) -> String {
+        let s = |a: &AtomicU64| a.load(Ordering::Relaxed) as f64 / 1e9;
+        let (read, write, sync, check, rename) = (s(&self.read), s(&self.write), s(&self.sync), s(&self.check), s(&self.rename));
+        let all = read + write + sync + check + rename;
+        let mb = self.bytes.load(Ordering::Relaxed) as f64 / 1e6;
+        format!("copy times: {:.1} s in all for {} files, {:.0} MB ({:.1} MB/s): reading the source {read:.1} s, \
+                 writing {write:.1} s, flushing {sync:.1} s, reading back {check:.1} s, renaming {rename:.1} s",
+                all, self.files.load(Ordering::Relaxed), mb, if all > 0.0 { mb / all } else { 0.0 })
+    }
+}
+
+/// The file `from` into `dir/name`, as put does it (a BIOS file, a cover,
+/// a video: each on its own); `check`: read back and compared
+pub fn put_file(dir: &Path, name: &str, from: &Path, check: bool) -> Result<(), String> {
+    let n = std::fs::metadata(from).map_err(|e| format!("Reading {}: {e}", from.display()))?.len();
+    put_all(&[(dir.to_path_buf(), name.to_string(), From::File(from), n)], &mut |_| {}, &|| false, check)
+}
+
+/// Where a file put comes from: a file (opened when its turn comes, so a
+/// game of a hundred tracks holds one open at a time) or bytes (a playlist)
+pub enum From<'a> {
+    File(&'a Path),
+    Bytes(&'a [u8]),
+}
+
+/// One file to put: its folder, its name, where from and its bytes
+type Put<'a> = (PathBuf, String, From<'a>, u64);
+
+/// The files of one game into the card, as Beehive's Send to Device puts
+/// them: each to a hidden name, then renamed over its own when all are on
+/// the card, in their order (a multi-disc game's playlist last), so a copy
+/// cut short never looks finished. Each file is handed to the card as it's
+/// written (fsync), and the card told to write out what it holds once, for
+/// them all (F_FULLFSYNC, macOS's; Rust's sync_all asks that for every
+/// file, the slow part of many small ones). `check`: each read back past
+/// the cache and compared before any is renamed. `progress`: the bytes of
+/// them all so far
+fn put_all(files: &[Put], progress: &mut dyn FnMut(u64), cancelled: &dyn Fn() -> bool, check: bool) -> Result<(), String> {
+    let mut parts: Vec<(PathBuf, PathBuf, String, Vec<u8>, u64)> = Vec::new();
     let result = (|| {
-        let mut w = std::fs::OpenOptions::new().write(true).create_new(true).open(&part)
-            .map_err(|e| format!("Copying {name} to the card: {e}"))?;
-        let mut want = Sha256::new();
         let mut buf = vec![0u8; 1 << 20];
-        let mut done = 0u64;
-        loop {
-            if cancelled() {
-                return Err("cancelled".to_string());
+        let mut before = 0u64;
+        for (dir, name, from, n) in files {
+            let mut from: Box<dyn Read + '_> = match from {
+                From::File(p) => Box::new(std::fs::File::open(p).map_err(|e| format!("Reading {}: {e}", p.display()))?),
+                From::Bytes(b) => Box::new(*b),
+            };
+            let part = dir.join(format!(".{name}.part"));
+            let _ = std::fs::remove_file(&part);
+            let mut w = std::fs::OpenOptions::new().write(true).create_new(true).open(&part)
+                .map_err(|e| format!("Copying {name} to the card: {e}"))?;
+            parts.push((part.clone(), dir.join(name), name.clone(), Vec::new(), *n));
+            let mut want = Sha256::new();
+            let mut done = 0u64;
+            loop {
+                if cancelled() {
+                    return Err("cancelled".to_string());
+                }
+                let t = Instant::now();
+                let k = from.read(&mut buf).map_err(|e| format!("Reading {name}: {e}"))?;
+                Times::add(&TIMES.read, t);
+                if k == 0 {
+                    break;
+                }
+                let t = Instant::now();
+                w.write_all(&buf[..k]).map_err(|e| format!("Copying {name} to the card: {e}"))?;
+                Times::add(&TIMES.write, t);
+                if check {
+                    want.update(&buf[..k]);
+                }
+                done += k as u64;
+                progress(before + done);
             }
-            let k = from.read(&mut buf).map_err(|e| format!("Reading {name}: {e}"))?;
-            if k == 0 {
-                break;
+            if done != *n {
+                return Err(format!("{name} changed while it was copied. Try again."));
             }
-            w.write_all(&buf[..k]).map_err(|e| format!("Copying {name} to the card: {e}"))?;
-            want.update(&buf[..k]);
-            done += k as u64;
-            progress(done);
+            let t = Instant::now();
+            handed(&w).map_err(|e| format!("Copying {name} to the card: {e}"))?;
+            Times::add(&TIMES.sync, t);
+            parts.last_mut().expect("just pushed").3 = want.finalize().to_vec();
+            before += *n;
         }
-        if done != n {
-            return Err(format!("{name} changed while it was copied. Try again."));
+        // Everything handed to the card, written out by it, once
+        if let Some((last, ..)) = parts.last() {
+            let t = Instant::now();
+            written_out(last).map_err(|e| format!("Copying to the card: {e}"))?;
+            Times::add(&TIMES.sync, t);
         }
-        w.sync_all().map_err(|e| format!("Copying {name} to the card: {e}"))?;
-        drop(w);
-        let mut r = crate::portmaster::uncached(&part).map_err(|e| format!("Reading {name} back from the card: {e}"))?;
-        let mut got = Sha256::new();
-        loop {
-            if cancelled() {
-                return Err("cancelled".to_string());
+        if check {
+            let t = Instant::now();
+            for (part, _, name, want, _) in &parts {
+                let mut r = crate::portmaster::uncached(part).map_err(|e| format!("Reading {name} back from the card: {e}"))?;
+                let mut got = Sha256::new();
+                loop {
+                    if cancelled() {
+                        return Err("cancelled".to_string());
+                    }
+                    let k = r.read(&mut buf).map_err(|e| format!("Reading {name} back from the card: {e}"))?;
+                    if k == 0 {
+                        break;
+                    }
+                    got.update(&buf[..k]);
+                }
+                if got.finalize().as_slice() != want.as_slice() {
+                    return Err(format!("The card didn't read back {name} as it was written. The card may be failing: try again, or use another card."));
+                }
             }
-            let k = r.read(&mut buf).map_err(|e| format!("Reading {name} back from the card: {e}"))?;
-            if k == 0 {
-                break;
-            }
-            got.update(&buf[..k]);
+            Times::add(&TIMES.check, t);
         }
-        if got.finalize() != want.finalize() {
-            return Err(format!("The card didn't read back {name} as it was written. The card may be failing: try again, or another card."));
+        let t = Instant::now();
+        for (part, to, name, _, n) in &parts {
+            std::fs::rename(part, to)
+                .or_else(|_| std::fs::remove_file(to).and_then(|_| std::fs::rename(part, to)))
+                .map_err(|e| format!("Putting {name} on the card: {e}"))?;
+            TIMES.files.fetch_add(1, Ordering::Relaxed);
+            TIMES.bytes.fetch_add(*n, Ordering::Relaxed);
         }
-        std::fs::rename(&part, &to)
-            .or_else(|_| std::fs::remove_file(&to).and_then(|_| std::fs::rename(&part, &to)))
-            .map_err(|e| format!("Putting {name} on the card: {e}"))
+        Times::add(&TIMES.rename, t);
+        Ok(())
     })();
     if result.is_err() {
-        let _ = std::fs::remove_file(&part);
+        for (part, ..) in &parts {
+            let _ = std::fs::remove_file(part);
+        }
     }
     result
+}
+
+/// A file's bytes handed to the card (macOS: fsync only, not F_FULLFSYNC,
+/// which `written_out` asks once for a game)
+fn handed(f: &std::fs::File) -> std::io::Result<()> {
+    #[cfg(target_os = "macos")]
+    {
+        use std::os::unix::io::AsRawFd;
+        // SAFETY: a valid descriptor
+        if unsafe { libc::fsync(f.as_raw_fd()) } != 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        Ok(())
+    }
+    #[cfg(not(target_os = "macos"))]
+    f.sync_all()
+}
+
+/// The card told to write out what it holds (macOS: F_FULLFSYNC, through any
+/// file on it; elsewhere each file's fsync did that already)
+fn written_out(any: &Path) -> std::io::Result<()> {
+    #[cfg(target_os = "macos")]
+    {
+        use std::os::unix::io::AsRawFd;
+        let f = std::fs::File::open(any)?;
+        // SAFETY: a valid descriptor, and F_FULLFSYNC takes no argument
+        if unsafe { libc::fcntl(f.as_raw_fd(), libc::F_FULLFSYNC) } != 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        Ok(())
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = any;
+        Ok(())
+    }
 }
 
 #[cfg(test)]
@@ -1887,8 +2165,39 @@ mod tests {
             }
         }
         let mut seen = Vec::new();
-        send(card, &items, &mut sent, &mut |p| seen.push(p), &|_, _| {}, &|| false);
+        send(card, &items, &mut sent, &mut |p| seen.push(p), &|_, _| {}, &|| false, true);
         (sent, seen)
+    }
+
+    #[test]
+    fn a_game_to_make_that_the_card_has_and_is_skipped_is_never_made() {
+        let d = temp("skipmake");
+        let card = d.join("card");
+        std::fs::create_dir_all(&card).unwrap();
+        std::fs::create_dir_all(d.join("games/Nintendo 64")).unwrap();
+        std::fs::copy(Path::new(env!("CARGO_MANIFEST_DIR")).join("testdata/sevenz/game.7z"), d.join("games/Nintendo 64/Game.7z")).unwrap();
+        std::fs::create_dir_all(d.join("games/Arcade")).unwrap();
+        std::fs::copy(Path::new(env!("CARGO_MANIFEST_DIR")).join("testdata/sevenz/game.7z"), d.join("games/Arcade/sf2.7z")).unwrap();
+        let s = scan(&[d.join("games")], None, &mut |_| {}, &|| false);
+        let job = |make, overwrite| s.job(&pick(&s, "Game", make, overwrite)).unwrap();
+        // Not on the card: made
+        assert!(!job(Make::Zip, false).skipped(&card));
+        // A zip of its name on the card (any bytes: a new one would differ
+        // anyway): skipped, unless it's to be overwritten
+        let p = job(Make::Zip, false).planned();
+        let there = dest(&card, p.folder, &p.files[0].1);
+        std::fs::create_dir_all(there.parent().unwrap()).unwrap();
+        std::fs::write(&there, b"an older pack").unwrap();
+        assert!(job(Make::Zip, false).skipped(&card));
+        assert!(!job(Make::Zip, true).skipped(&card));
+        // Copied as it is: never made, so nothing to skip here (send does)
+        let same = s.job(&pick(&s, "sf2", Make::Same, false)).unwrap();
+        let p = same.planned();
+        let there = dest(&card, p.folder, &p.files[0].1);
+        std::fs::create_dir_all(there.parent().unwrap()).unwrap();
+        std::fs::write(&there, b"").unwrap();
+        assert!(same.on_card(&card) && !same.skipped(&card));
+        std::fs::remove_dir_all(&d).unwrap();
     }
 
     fn pick(s: &Scan, n: &str, make: Make, overwrite: bool) -> Pick {
@@ -2078,6 +2387,47 @@ mod tests {
     }
 
     /// What a look through real folders finds, to read:
+    /// The speed test: a real send to a card, timed part by part. The first
+    /// SEND_EACH games (by name) of each of SEND_FROM's folders (":" between
+    /// them), each made into what compresses it best (.hive, then .chd,
+    /// then .zip), in SEND_WORK (kept: a game made there before is used
+    /// again, so runs after the first time only the copy), then sent to the
+    /// card at SEND_TO, over what's there. A folder ending "=same" sends its
+    /// games as they are (a loose MSU-1 set: many small files).
+    /// SEND_FROM=<a>:<b>=same SEND_EACH=3 SEND_WORK=<folder> SEND_TO=/Volumes/ZYPEROS \
+    ///   cargo test --release games::tests::a_speed_test -- --ignored --nocapture
+    #[test]
+    #[ignore]
+    fn a_speed_test() {
+        let var = |k: &str| std::env::var(k).unwrap_or_else(|_| panic!("{k}"));
+        let each: usize = var("SEND_EACH").parse().unwrap();
+        let (work, card) = (PathBuf::from(var("SEND_WORK")), PathBuf::from(var("SEND_TO")));
+        let cancel = AtomicBool::new(false);
+        let jobs = speed_jobs(&var("SEND_FROM"), each, true);
+        let mut items = Vec::new();
+        let (mut source, mut made_bytes) = (0u64, 0u64);
+        let t = Instant::now();
+        for (i, j) in jobs.iter().enumerate() {
+            let one = Instant::now();
+            let placed = j.prepare(&work, &|_| {}, &cancel).unwrap();
+            let after: u64 = placed.files.iter().map(|f| f.2).sum();
+            source += j.source_bytes();
+            made_bytes += after;
+            println!("  {:?} {:50} {:>6} MB -> {:>6} MB in {:.1} s", j.make, j.name(), j.source_bytes() / 1_000_000, after / 1_000_000,
+                     one.elapsed().as_secs_f64());
+            items.push(Item { index: i, name: j.name().into(), placed, overwrite: true, compressed: j.make != Make::Same, cover: None });
+        }
+        println!("made: {} games, {} MB -> {} MB, {:.1} s", jobs.len(), source / 1_000_000, made_bytes / 1_000_000, t.elapsed().as_secs_f64());
+        TIMES.reset();
+        let mut sent = Sent::default();
+        let t = Instant::now();
+        // SEND_CHECK=0: not read back
+        let check = std::env::var("SEND_CHECK").map_or(true, |v| v != "0");
+        send(&card, &items, &mut sent, &mut |_| {}, &|_, _| {}, &|| false, check);
+        println!("sent: {} copied, {} failed {:?}, {:.1} s", sent.copied, sent.failed.len(), sent.failed, t.elapsed().as_secs_f64());
+        println!("{}", TIMES.report());
+    }
+
     /// GAMES_DIR=<folder> cargo test games::tests::a_real_scan -- --ignored --nocapture
     #[test]
     #[ignore]

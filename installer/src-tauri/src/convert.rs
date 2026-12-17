@@ -13,6 +13,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 
 use beehive::game::Game as BeeGame;
+use beehive::measure::Measured;
 use beehive::pack::{OutputFormat, Preset};
 use serde::{Deserialize, Serialize};
 
@@ -131,9 +132,25 @@ fn size(p: &Path) -> u64 {
 
 /// What every one of `units` can be made into, and the sizes
 pub fn info(units: &[Unit]) -> Info {
+    info_measured(units, &[])
+}
+
+/// Each unit measured from samples of its own music and data, as
+/// Beehive's Compress page measures a game (beehive::measure): None for
+/// one with nothing to measure (a .chd only, a cartridge, a .7z)
+pub fn measure(units: &[Unit]) -> Vec<Option<Measured>> {
+    let no = AtomicBool::new(false);
+    units.iter().map(|u| u.game.as_ref().and_then(|g| beehive::measure::measure(g, &no).ok())).collect()
+}
+
+/// info(), its .hive sizes from what measure() found (Beehive's estimate:
+/// stored + data × its measured share + music seconds × its measured rate),
+/// each unit not measured as info() has it
+pub fn info_measured(units: &[Unit], measured: &[Option<Measured>]) -> Info {
     let mut out = Info::default();
     let mut makes: Option<Vec<Make>> = None;
-    for u in units {
+    for (k, u) in units.iter().enumerate() {
+        let m = measured.get(k).and_then(Option::as_ref);
         let mut mine = Vec::new();
         let (mut fixed, mut audio, mut chd, mut no_flac) = (0f64, 0f64, 0u64, true);
         if let Some(g) = &u.game {
@@ -144,10 +161,11 @@ pub fn info(units: &[Unit]) -> Info {
                 });
             }
             match g {
-                BeeGame::Msu1(m) => {
-                    let tracks: Vec<u64> = m.tracks.iter().map(|(_, p)| size(p)).collect();
+                BeeGame::Msu1(ms) => {
+                    let tracks: Vec<u64> = ms.tracks.iter().map(|(_, p)| size(p)).collect();
                     audio = tracks.iter().map(|b| b.saturating_sub(8) as f64 / 4.0 / 44_100.0).sum();
-                    fixed = size(&m.rom) as f64 + m.data.as_deref().map(size).unwrap_or(0) as f64 * DATA_RATIO;
+                    fixed = size(&ms.rom) as f64
+                        + ms.data.as_deref().map(size).unwrap_or(0) as f64 * m.and_then(|m| m.data_ratio).unwrap_or(DATA_RATIO);
                     no_flac = false;
                 }
                 BeeGame::MsuMd(d) | BeeGame::SegaCd(d) | BeeGame::PceCd(d) | BeeGame::Saturn(d) | BeeGame::ChdOnly(d) => {
@@ -155,7 +173,7 @@ pub fn info(units: &[Unit]) -> Info {
                     let rom = d.rom.as_deref().map(size).unwrap_or(0);
                     fixed = match &d.rom {
                         Some(_) => rom as f64,
-                        None => d.data_bytes() as f64 * DISC_DATA_RATIO,
+                        None => d.data_bytes() as f64 * m.and_then(|m| m.data_ratio).unwrap_or(DISC_DATA_RATIO),
                     };
                     chd = rom + ((d.source_bytes() - rom) as f64 * CHD_RATIO) as u64;
                 }
@@ -169,7 +187,8 @@ pub fn info(units: &[Unit]) -> Info {
         }
         out.no_flac |= no_flac && mine.contains(&Make::Hive);
         for p in Preset::ALL {
-            let rate = audio_rate(if no_flac { p.without_flac() } else { p });
+            let rate = m.and_then(|m| m.audio_rates.get(&p).copied())
+                .unwrap_or_else(|| audio_rate(if no_flac { p.without_flac() } else { p }));
             *out.hive.entry(p).or_default() += (fixed + audio * rate) as u64;
         }
         out.chd += chd;
@@ -196,7 +215,9 @@ pub fn fraction(p: &beehive::pack::Progress, has_data: bool, chd: bool) -> Optio
     }
     match p {
         P::Found { .. } => Some(0.02),
-        P::Track { done, total, .. } => Some(0.02 + if has_data { 0.68 } else { 0.88 } * (*done as f64 / *total as f64)),
+        // Reading and encoding, as it goes; a finished track's own event moves nothing
+        P::Work { done, total } => Some(0.02 + if has_data { 0.68 } else { 0.88 } * if *total > 0 { *done as f64 / *total as f64 } else { 1.0 }),
+        P::Track { .. } => None,
         P::Data { done, total } => Some(0.7 + 0.25 * if *total > 0 { *done as f64 / *total as f64 } else { 1.0 }),
         P::Writing => Some(if has_data { 0.7 } else { 0.92 }),
         P::Verifying => Some(0.96),

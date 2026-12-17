@@ -46,11 +46,14 @@ class SendScene {
   }
   fraction(f) {
     f = Math.max(0, Math.min(1, f));
-    this.el.dataset.bar = Math.round(f * this.bars);
+    // (only when it changes: each set restyles the scene)
+    const bar = String(Math.round(f * this.bars));
+    if (this.el.dataset.bar !== bar) this.el.dataset.bar = bar;
     this.overall((Math.max(0, this.current) + f) / this.total);
   }
   overall(p) {
-    this.el.dataset.tod = Math.min(4, Math.floor(p * 5));
+    const tod = String(Math.min(4, Math.floor(p * 5)));
+    if (this.el.dataset.tod !== tod) this.el.dataset.tod = tod;
     this.pendingTired = p < 1 / 3 ? 0 : p < 2 / 3 ? 1 : 2;
   }
   // A game is on the card: a tick on the handheld's screen, a flower by the fence.

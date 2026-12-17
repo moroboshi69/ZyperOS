@@ -318,6 +318,12 @@ pub struct Card {
     /// the drive's root (drive.rs), for Update over Flash Drive. None
     /// before a ZyperOS that writes it, and on every card
     pub handheld: Option<crate::drive::Handheld>,
+    /// Its games partition's own id, as the system gives it (diskutil's
+    /// VolumeUUID, lsblk's UUID, Windows's volume serial number): the same
+    /// card known again once it is back in, for an Add games session
+    /// resumed. New only when the partition is formatted again. None when
+    /// there is none to read
+    pub volume_id: Option<String>,
 }
 
 /// A Flash Drive mounted at `root`: its volume, and the handheld's note on it
@@ -359,7 +365,7 @@ fn flash_drive_vendor(vendor: &str) -> bool {
 /// What the page says of a handheld's Flash Drive (app.js's FLASH_DRIVE,
 /// held to this by a test)
 pub const FLASH_DRIVE: &str =
-    "A handheld's Flash Drive: only the ZYPEROS part of its card. To install or update, put the card in a card reader.";
+    "This is the handheld's Flash Drive, which shows only the card's ZYPEROS partition. To install or update, insert the card in a card reader.";
 
 const AUDIO: &[&str] = &["mp3", "m4a", "m4b", "aac", "flac", "ogg", "opus", "wav"];
 
@@ -505,7 +511,7 @@ mod system {
         let games = parts
             .iter()
             .find(|p| is_games(&text(p, "VolumeName")))
-            .ok_or("This computer doesn't see the card's ZYPEROS partition. Take the card out, put it back in, and choose Add games.")?;
+            .ok_or("This computer can't see the card's ZYPEROS partition. Remove the card, insert it again, and choose Add games and more.")?;
         if !text(games, "MountPoint").is_empty() {
             return Ok(());
         }
@@ -598,6 +604,7 @@ mod system {
             pico8: None,
             portmaster: false,
             handheld: None,
+            volume_id: None,
         };
         // A handheld's Flash Drive: the whole disk is its ZYPEROS, with no
         // partition table, which macOS mounts as the disk itself. Nothing of
@@ -625,6 +632,7 @@ mod system {
         if let Some(name) = main.map(|p| text(p, "VolumeName")).filter(|n| !n.is_empty()) {
             card.name = name;
         }
+        card.volume_id = main.map(|p| text(p, "VolumeUUID")).filter(|u| !u.is_empty());
         match main.map(|p| text(p, "MountPoint")).filter(|m| !m.is_empty()) {
             Some(m) => read_contents(&mut card, Path::new(&m), system),
             None => card.device = system,
@@ -653,7 +661,7 @@ mod system {
 
     pub(super) fn lsblk() -> Option<String> {
         let out = Command::new("lsblk")
-            .args(["-J", "-b", "-o", "NAME,PATH,SIZE,RM,HOTPLUG,RO,TYPE,VENDOR,MODEL,LABEL,FSTYPE,MOUNTPOINT"])
+            .args(["-J", "-b", "-o", "NAME,PATH,SIZE,RM,HOTPLUG,RO,TYPE,VENDOR,MODEL,LABEL,UUID,FSTYPE,MOUNTPOINT"])
             .output()
             .ok()?;
         out.status.success().then(|| String::from_utf8_lossy(&out.stdout).into_owned())
@@ -787,6 +795,7 @@ mod system {
                 pico8: None,
                 portmaster: false,
                 handheld: None,
+                volume_id: None,
             };
             // A handheld's Flash Drive, by its vendor (lsblk's VENDOR, the
             // drive's inquiry as the kernel keeps it in the disk's
@@ -814,6 +823,7 @@ mod system {
             if let Some(l) = main.map(|p| text(p, "label")).filter(|l| !l.is_empty()) {
                 card.name = l.to_string();
             }
+            card.volume_id = main.map(|p| text(p, "uuid")).filter(|u| !u.is_empty()).map(str::to_string);
             match main.map(|p| text(p, "mountpoint")).filter(|m| !m.is_empty()) {
                 Some(m) => read_contents(&mut card, Path::new(m), system),
                 None => card.device = system,
@@ -907,6 +917,14 @@ mod system {
         unsafe { GetVolumeInformationW(PCWSTR(root.as_ptr()), Some(&mut name), None, None, None, None) }.ok()?;
         let len = name.iter().position(|&c| c == 0).unwrap_or(name.len());
         Some(String::from_utf16_lossy(&name[..len]))
+    }
+
+    /// A volume's serial number, set when it was formatted
+    fn serial(letter: char) -> Option<String> {
+        let root = wide(&format!("{letter}:\\"));
+        let mut serial = 0u32;
+        unsafe { GetVolumeInformationW(PCWSTR(root.as_ptr()), None, Some(&mut serial), None, None, None) }.ok()?;
+        Some(format!("{:04X}-{:04X}", serial >> 16, serial & 0xFFFF))
     }
 
     /// What the disk says of itself (Described): STORAGE_DEVICE_DESCRIPTOR,
@@ -1047,6 +1065,7 @@ mod system {
                 pico8: None,
                 portmaster: false,
                 handheld: None,
+                volume_id: None,
             };
             if flash_drive {
                 if let Some((_, l)) = volumes.iter().find(|(_, l)| !l.is_empty()) {
@@ -1061,6 +1080,7 @@ mod system {
             match games {
                 Some((letter, l)) => {
                     card.name = if l.is_empty() { format!("{letter}:") } else { l };
+                    card.volume_id = serial(letter);
                     read_contents(&mut card, Path::new(&format!("{letter}:\\")), system);
                 }
                 // Not started yet, or nothing readable on it: what its boot
@@ -1150,7 +1170,7 @@ fn writable_in(cards: &[Card], id: &str, size: u64) -> Result<(), String> {
 
 /// What a write asked of a handheld's Flash Drive says
 pub fn flash_drive_refused() -> String {
-    format!("This is {} Nothing was written.", FLASH_DRIVE.replacen("A handheld's", "a handheld's", 1))
+    format!("{FLASH_DRIVE} Nothing was written.")
 }
 
 #[cfg(test)]
@@ -1161,7 +1181,7 @@ mod tests {
     fn card() -> Card {
         Card { id: "t".into(), name: String::new(), size_bytes: 0, reader: String::new(), locked: false,
                flash_drive: false, device: None, os: None, version: None, games: 0, songs: 0, books: 0, volume: None, free_bytes: None, started: true,
-               pico8: None, portmaster: false, handheld: None }
+               pico8: None, portmaster: false, handheld: None, volume_id: None }
     }
 
     #[test]
@@ -1436,7 +1456,7 @@ mod tests {
         let cards = [flash, locked, ok];
         assert_eq!(writable_in(&cards, "c", 0), Ok(()));
         assert_eq!(writable_in(&cards, "t", 8), Err(flash_drive_refused()));
-        assert!(flash_drive_refused().starts_with("This is a handheld's Flash Drive: only the ZYPEROS part of its card."));
+        assert!(flash_drive_refused().starts_with("This is the handheld's Flash Drive, which shows only the card's ZYPEROS partition."));
         assert!(flash_drive_refused().ends_with("Nothing was written."));
         assert!(writable_in(&cards, "l", 0).is_err());
         assert!(writable_in(&cards, "c", 1).is_err(), "another size: another card");

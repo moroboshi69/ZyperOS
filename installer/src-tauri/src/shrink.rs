@@ -8,12 +8,25 @@
 // artshrink.c does (image's thumbnail), never made larger; then a PNG's
 // colours cut to a palette of 256 by imagequant, pngquant's own library, at
 // the quality the level asks (pngquant's --quality min-max: one it can't
-// reach that low keeps its colours, as pngquant leaves such a file alone),
-// and a JPEG written again at the level's quality. A copy no smaller than
-// the file it came from is not used: the file goes as it is.
+// reach that low keeps its colours, as pngquant leaves such a file alone).
+// A copy no smaller than the file it came from is not used: the file goes
+// as it is.
+//
+// A JPEG is always made a PNG so, whatever its size, and whether it comes
+// out smaller or not: ZyperOS draws PNG covers (src/main.c starts its
+// picture loader for PNG alone), so a .jpg on the card shows nothing.
+//
+// A PNG drawn at its own size already (512 or less on its longest edge)
+// and of 256 colours already goes as it is, not tried: there is nothing
+// left to take out of it. On a collection of those, trying them saved
+// almost nothing (2 of 63 smaller, by 4.6 KB in all), while each over 512
+// was a tenth to two fifths smaller. A small one of full colour is tried:
+// the palette alone takes much of it.
 //
 // Each is made once: kept in the installer's cache by its path, size, time
-// and level, so a second card takes them from there.
+// and level, so a second card takes them from there; and one that came out
+// no smaller is remembered so (its `.same` beside where the copy would be),
+// so it is not tried again.
 
 use std::path::{Path, PathBuf};
 
@@ -28,11 +41,11 @@ pub const COVER_EDGE: u32 = 512;
 pub enum CoverLevel {
     /// Shrunk to the size it is drawn at, every colour kept
     Lossless,
-    /// And a palette, pngquant's quality 70-95; a JPEG at 88
+    /// And a palette, pngquant's quality 70-95
     Sharp,
-    /// The player's own script's: pngquant's quality 40-60; a JPEG at 78
+    /// The player's own script's: pngquant's quality 40-60
     Balanced,
-    /// pngquant's quality 20-45; a JPEG at 65
+    /// pngquant's quality 20-45
     Smallest,
 }
 
@@ -44,14 +57,6 @@ impl CoverLevel {
             CoverLevel::Sharp => Some((70, 95)),
             CoverLevel::Balanced => Some((40, 60)),
             CoverLevel::Smallest => Some((20, 45)),
-        }
-    }
-    fn jpeg(self) -> u8 {
-        match self {
-            CoverLevel::Lossless => 95,
-            CoverLevel::Sharp => 88,
-            CoverLevel::Balanced => 78,
-            CoverLevel::Smallest => 65,
         }
     }
     fn name(self) -> &'static str {
@@ -78,6 +83,22 @@ fn kept(cache: &Path, src: &Path, how: &str, ext: &str) -> Result<PathBuf, Strin
     Ok(cache.join("media").join(format!("{hex}.{ext}")))
 }
 
+/// Where a made copy that came out no smaller is remembered: an empty file
+/// beside where the copy would have been kept
+fn same(to: &Path) -> PathBuf {
+    to.with_extension("same")
+}
+
+/// That `to`'s copy came out no smaller, remembered
+fn remember_same(to: &Path) -> Result<(), String> {
+    keep(&same(to), &[])
+}
+
+/// A file's size
+fn len(path: &Path) -> Result<u64, String> {
+    std::fs::metadata(path).map(|m| m.len()).map_err(|e| format!("Reading {}: {e}", path.display()))
+}
+
 /// Writes `bytes` to `to` through a part file, so a stop half way leaves no
 /// half a copy in the cache
 fn keep(to: &Path, bytes: &[u8]) -> Result<(), String> {
@@ -88,25 +109,54 @@ fn keep(to: &Path, bytes: &[u8]) -> Result<(), String> {
     std::fs::rename(&part, to).map_err(|e| format!("Writing {}: {e}", to.display()))
 }
 
+/// Whether `p` is a JPEG by its name: a cover that goes on the card as a PNG
+pub fn is_jpeg(p: &Path) -> bool {
+    p.extension().map(|e| e.to_string_lossy().to_lowercase()).is_some_and(|e| e == "jpg" || e == "jpeg")
+}
+
 /// Box art `src` made smaller at `level`, kept in `cache`: the file to send
-/// (`src` itself where no copy is smaller)
+/// (`src` itself where no copy is smaller). A JPEG always a PNG
 pub fn cover(src: &Path, level: CoverLevel, cache: &Path) -> Result<PathBuf, String> {
-    let ext = src.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
-    let jpeg = matches!(ext.as_str(), "jpg" | "jpeg");
-    if !jpeg && ext != "png" {
+    let jpeg = is_jpeg(src);
+    if !jpeg && !src.extension().is_some_and(|e| e.eq_ignore_ascii_case("png")) {
         return Ok(src.to_path_buf());
     }
-    let to = kept(cache, src, &format!("cover-{}", level.name()), if jpeg { "jpg" } else { "png" })?;
+    // Drawn at its own size and of 256 colours already: as it is (its
+    // header only, read)
+    if !jpeg && done_already(src)? {
+        return Ok(src.to_path_buf());
+    }
+    let to = kept(cache, src, &format!("cover-{}", level.name()), "png")?;
     if to.is_file() {
         return Ok(to);
     }
-    let made = cover_bytes(src, level, jpeg)?;
-    let had = std::fs::metadata(src).map(|m| m.len()).unwrap_or(0);
-    if made.len() as u64 >= had {
+    if !jpeg && same(&to).is_file() {
+        return Ok(src.to_path_buf());
+    }
+    let made = cover_bytes(src, level)?;
+    if !jpeg && made.len() as u64 >= len(src)? {
+        remember_same(&to)?;
         return Ok(src.to_path_buf());
     }
     keep(&to, &made)?;
     Ok(to)
+}
+
+/// Whether PNG `src` is drawn at its own size (COVER_EDGE or less on its
+/// longest edge) and of a palette already, by its header (IHDR: its width,
+/// height and colour type, 3 for a palette's)
+fn done_already(src: &Path) -> Result<bool, String> {
+    use std::io::Read;
+    let mut head = [0u8; 26];
+    std::fs::File::open(src)
+        .and_then(|mut f| f.read_exact(&mut head))
+        .map_err(|e| format!("Reading {}: {e}", src.display()))?;
+    if head[..8] != *b"\x89PNG\r\n\x1a\n" || head[12..16] != *b"IHDR" {
+        return Err(format!("{} isn't a PNG this can read", src.display()));
+    }
+    let w = u32::from_be_bytes(head[16..20].try_into().unwrap());
+    let h = u32::from_be_bytes(head[20..24].try_into().unwrap());
+    Ok(w.max(h) <= COVER_EDGE && head[25] == 3)
 }
 
 /// The size a picture of `w` by `h` is drawn at, at most: its longest edge
@@ -120,20 +170,13 @@ fn drawn(w: u32, h: u32) -> (u32, u32) {
     (((w as f64 * k).round() as u32).max(1), ((h as f64 * k).round() as u32).max(1))
 }
 
-fn cover_bytes(src: &Path, level: CoverLevel, jpeg: bool) -> Result<Vec<u8>, String> {
+fn cover_bytes(src: &Path, level: CoverLevel) -> Result<Vec<u8>, String> {
     let bytes = std::fs::read(src).map_err(|e| format!("Reading {}: {e}", src.display()))?;
     let img = image::load_from_memory(&bytes).map_err(|e| format!("{} isn't a picture this can read: {e}", src.display()))?;
     let rgba = img.to_rgba8();
     let (w, h) = drawn(rgba.width(), rgba.height());
     let rgba = if (w, h) == rgba.dimensions() { rgba } else { image::imageops::thumbnail(&rgba, w, h) };
     let mut out = Vec::new();
-    if jpeg {
-        let rgb = image::DynamicImage::ImageRgba8(rgba).to_rgb8();
-        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, level.jpeg())
-            .encode_image(&rgb)
-            .map_err(|e| format!("Writing {}: {e}", src.display()))?;
-        return Ok(out);
-    }
     if let Some((min, max)) = level.quality() {
         if let Some(png) = paletted(&rgba, min, max)? {
             return Ok(png);
@@ -231,13 +274,71 @@ mod tests {
     }
 
     #[test]
-    fn a_jpeg_stays_a_jpeg_and_one_no_smaller_goes_as_it_is() {
+    fn a_small_cover_of_256_colours_goes_as_it_is_untried_and_one_of_full_colour_is_paletted() {
+        let d = dir("own");
+        // a palette's already, from a cover made smaller before
+        let full = d.join("Full.png");
+        picture(400, 512).save(&full).unwrap();
+        let once = cover(&full, CoverLevel::Balanced, &d.join("cache")).unwrap();
+        assert_ne!(once, full, "full colour at its own size: paletted");
+        assert!(std::fs::metadata(&once).unwrap().len() < std::fs::metadata(&full).unwrap().len());
+        let src = d.join("Contra.png");
+        std::fs::copy(&once, &src).unwrap();
+        let cache = d.join("cache2");
+        assert_eq!(cover(&src, CoverLevel::Smallest, &cache).unwrap(), src);
+        assert!(!cache.exists(), "nothing made for it");
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    #[test]
+    fn a_cover_no_smaller_is_remembered_and_not_tried_again() {
+        let d = dir("same");
+        // 600 by 600 of 256 colours, every pixel any of them: shrunk,
+        // Lossless keeps every colour the averaging makes, far more bytes
+        let src = d.join("Noise.png");
+        let mut seed = 7u32;
+        let mut next = || {
+            seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+            (seed >> 16) as u8
+        };
+        let palette: Vec<u8> = (0..256 * 3).map(|_| next()).collect();
+        let pixels: Vec<u8> = (0..600 * 600).map(|_| next()).collect();
+        let mut enc = png::Encoder::new(std::io::BufWriter::new(std::fs::File::create(&src).unwrap()), 600, 600);
+        enc.set_color(png::ColorType::Indexed);
+        enc.set_palette(palette);
+        enc.write_header().unwrap().write_image_data(&pixels).unwrap();
+        let cache = d.join("cache");
+        assert_eq!(cover(&src, CoverLevel::Lossless, &cache).unwrap(), src);
+        let to = kept(&cache, &src, "cover-lossless", "png").unwrap();
+        assert!(same(&to).is_file(), "remembered");
+        assert!(!to.exists());
+        // remembered: not made again (a copy kept there would be taken)
+        std::fs::remove_file(same(&to)).unwrap();
+        keep(&same(&to), &[]).unwrap();
+        let before = std::fs::metadata(same(&to)).unwrap().modified().unwrap();
+        assert_eq!(cover(&src, CoverLevel::Lossless, &cache).unwrap(), src);
+        assert_eq!(std::fs::metadata(same(&to)).unwrap().modified().unwrap(), before);
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    #[test]
+    fn a_jpeg_is_always_made_a_png_and_one_no_smaller_goes_as_it_is() {
         let d = dir("jpg");
         let src = d.join("Columns.jpg");
         image::DynamicImage::ImageRgba8(picture(900, 1200)).to_rgb8().save(&src).unwrap();
         let made = cover(&src, CoverLevel::Smallest, &d.join("cache")).unwrap();
-        assert_eq!(made.extension().unwrap(), "jpg");
+        assert_eq!(made.extension().unwrap(), "png");
         assert_eq!(image::open(&made).unwrap().height(), 512);
+        // small already, and a PNG no smaller than it: a PNG all the same
+        let small = d.join("Tiny.jpg");
+        let rgb = image::DynamicImage::ImageRgba8(picture(200, 280)).to_rgb8();
+        let mut out = Vec::new();
+        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 10).encode_image(&rgb).unwrap();
+        std::fs::write(&small, out).unwrap();
+        let png_of = cover(&small, CoverLevel::Lossless, &d.join("cache")).unwrap();
+        assert_ne!(png_of, small);
+        assert_eq!(image::ImageFormat::from_path(&png_of).unwrap(), image::ImageFormat::Png);
+        assert_eq!(image::open(&png_of).unwrap().height(), 280);
         // one made already: no copy of it is smaller, so it goes as it is
         let png = d.join("Sonic.png");
         picture(900, 1200).save(&png).unwrap();
@@ -323,6 +424,9 @@ pub fn video(src: &Path, level: VideoLevel, cache: &Path) -> Result<PathBuf, Str
     if to.is_file() {
         return Ok(to);
     }
+    if same(&to).is_file() {
+        return Ok(src.to_path_buf());
+    }
     let dir = to.parent().ok_or("no folder")?;
     std::fs::create_dir_all(dir).map_err(|e| format!("Making {}: {e}", dir.display()))?;
     let part = to.with_extension("part.mp4");
@@ -332,10 +436,9 @@ pub fn video(src: &Path, level: VideoLevel, cache: &Path) -> Result<PathBuf, Str
         let _ = std::fs::remove_file(&part);
         return Err(e);
     }
-    let had = std::fs::metadata(src).map(|m| m.len()).unwrap_or(0);
-    let got = std::fs::metadata(&part).map(|m| m.len()).unwrap_or(u64::MAX);
-    if got >= had {
-        let _ = std::fs::remove_file(&part);
+    if len(&part)? >= len(src)? {
+        std::fs::remove_file(&part).map_err(|e| format!("Removing {}: {e}", part.display()))?;
+        remember_same(&to)?;
         return Ok(src.to_path_buf());
     }
     std::fs::rename(&part, &to).map_err(|e| format!("Writing {}: {e}", to.display()))?;

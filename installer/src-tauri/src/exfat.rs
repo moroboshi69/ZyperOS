@@ -80,6 +80,8 @@ pub struct Volume {
     /// Each file with any bytes: its node in the tree given, where its bytes
     /// go from the partition's start, and its length
     pub files: Vec<(usize, u64, u64)>,
+    /// Clusters in use: the bitmap's, up-case table's, folders' and files'
+    pub used: u64,
 }
 
 fn round_up(n: u64, to: u64) -> u64 {
@@ -351,6 +353,7 @@ impl Volume {
             len,
             patches: Vec::new(),
             files,
+            used,
         };
         let boot = v.boot_region(serial);
         v.patches.push((0, boot.clone()));

@@ -20,7 +20,7 @@
       },
       "captures": "",
       "facts": [
-        { "value": "2", "unit": "s", "label": "From power to play", "note": true },
+        { "value": "2", "unit": "seconds", "label": "From power to play", "note": true },
         { "value": "45", "label": "Systems to explore" },
         { "value": "2", "label": "Players. One handheld." }
       ],
@@ -110,8 +110,8 @@
       },
       "facts": [
         { "value": "45", "label": "Systems to explore", "note": true },
-        { "value": "16:9", "label": "The launcher across its wide screen" },
-        { "value": "2", "label": "Sticks, both in your games" }
+        { "value": "16:9", "label": "Widescreen ratio" },
+        { "value": "2", "label": "Analog sticks" }
       ],
       "fact_note": "*Testers are still trying the Dreamcast, Nintendo 64, PSP and Saturn on it.",
       "hidden_systems": [],
@@ -169,7 +169,7 @@
         "controls-tab": "The in-game Controls tab with button remapping and an R36S drawing that highlights the selected buttons."
       },
       "facts": [
-        { "value": "0", "label": "Closed files on its card" },
+        { "value": "Growing", "label": "Support for R36S clone boards" },
         { "value": "45", "label": "Systems on its shelves", "note": true },
         { "value": "2", "label": "Sticks in your games, L3 and R3 too" }
       ],
@@ -300,8 +300,8 @@
       },
       "facts": [
         { "value": "45", "label": "Systems on its shelves", "note": true },
-        { "value": "16:9", "label": "The launcher across its wide screen" },
-        { "value": "2", "label": "Sticks in your games, L3 and R3 too" }
+        { "value": "16:9", "label": "Widescreen ratio" },
+        { "value": "2", "label": "Analog sticks, L3 and R3 too" }
       ],
       "fact_note": "*In testing: nobody has played them on a Smart Pro S yet.",
       "hidden_systems": [],

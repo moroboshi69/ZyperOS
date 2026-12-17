@@ -16,6 +16,10 @@ tauri = { version = "2", features = [] }
 tauri-plugin-dialog = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+# A watch on the card's folders (macOS's FSEvents, Linux's inotify,
+# Windows's ReadDirectoryChangesW): a change the installer didn't make tells
+# Add Files to read the card again (main.rs, watch_card)
+notify = "8"
 # Both devices' images are .img.xz: a pure-Rust decoder, so nothing to link
 # on three systems, and no encoder
 lzma-rust2 = { version = "0.20", default-features = false, features = ["std", "xz"] }
@@ -35,7 +39,7 @@ zip = { version = "9.5", default-features = false, features = ["deflate-flate2-z
 # disc is, a .hive's system, multi-disc games' playlists, and the .hive and
 # .chd files the Compress step makes (a PSP disc's DVD .chd too); the same
 # commit mk/build-beehive.sh builds Beehive from, or newer
-beehive = { git = "https://github.com/moroboshi69/beehive", rev = "d2e3e868c18d085acc2c92e72c7f12234db1cc08" }
+beehive = { git = "https://github.com/moroboshi69/beehive", rev = "f1e0bb2b9a484daa535e1dd546454ac0b1256fab" }
 # crc32fast: a .7z's files checked once repacked as a .zip
 crc32fast = "1"
 # sevenz-rust2: .7z games read, to be repacked as .zip (Diatom unpacks .zip
@@ -51,6 +55,9 @@ png = "0.18"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
+# Beehive's compressing threads (its rayon pool), given background priority
+# as they start (main.rs, Background)
+rayon = "1"
 
 # The installer's own updates, on the systems where it replaces itself
 # (selfupdate.rs): Tauri's updater checks, downloads and checks the signature.

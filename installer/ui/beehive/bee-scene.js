@@ -3,6 +3,8 @@
 //   bee.start()        a run begins            bee.progress(p)   overall fraction, 0..1
 //   bee.gameDone()     a game was compressed   bee.gameFailed()  a game failed
 //   bee.finish()       the run ended normally  bee.stop()        the user pressed Stop
+//   bee.finish(true)   the same, the finished meadow then left still, not faded
+//                      (ZyperOS Installer: its copy goes on beside it)
 "use strict";
 (() => {
 const SLOTS = [24, 33, 41, 48, 56, 63, 70, 77, 86, 91, 28, 45, 60, 73, 37, 66];
@@ -33,7 +35,7 @@ const SUN = {
 
 class BeeScene {
   constructor(el) {
-    this.el = el; this.timers = []; this.flowers = 0; this.pendingTired = 0;
+    this.el = el; this.timers = []; this.flowers = 0; this.pendingTired = 0; this.shown = {};
     // Tiredness changes only between trips, so the flight never jumps.
     document.addEventListener("visibilitychange", () => el.classList.toggle("paused", document.hidden));
     el.querySelector(".a-bee").addEventListener("animationiteration", (e) => {
@@ -67,24 +69,29 @@ class BeeScene {
   sky(f) {
     const st = this.stages();
     const i = Math.min(3, Math.floor(f)), t = Math.min(1, f - i), a = st[i], b = st[i + 1];
-    this.el.dataset.tod = Math.round(f);
+    // Only what changes is set: each colour set restyles every pixel of the
+    // scene, and between games most stay the same whole number
+    const set = (n, k, v) => { if (this.shown[k] !== v) { this.shown[k] = v; n(v); } };
+    const tod = String(Math.round(f));
+    set((v) => (this.el.dataset.tod = v), "tod", tod);
     SKY_VARS.forEach((v, k) => {
       const c = a.colours[k].map((x, j) => Math.round(mix(x, b.colours[k][j], t)));
-      this.el.style.setProperty(v, `rgb(${c.join(",")})`);
+      set((x) => this.el.style.setProperty(v, x), v, `rgb(${c.join(",")})`);
     });
-    this.q(".sun-g").style.transform = `translate(${mix(a.sun[0], b.sun[0], t)}px, ${mix(a.sun[1], b.sun[1], t)}px)`;
+    set((x) => (this.q(".sun-g").style.transform = x), "sun", `translate(${Math.round(mix(a.sun[0], b.sun[0], t))}px, ${Math.round(mix(a.sun[1], b.sun[1], t))}px)`);
     // From the first game on, the stars fade and the moon sinks, so even the night's
     // early hours move on: the stars are gone by dawn, the moon sets behind the hills.
     const stars = st[0].stars > 0 ? Math.max(0, 1 - f / 2.6) : mix(a.stars, b.stars, t);
     const moon = mix(a.moon, b.moon, t);
     for (const [sel, o] of [[".moon-g", moon], [".stars", stars]]) {
       const n = this.q(sel);
-      n.style.display = o > 0.01 ? "inline" : "none";
-      n.style.opacity = o;
+      set((x) => (n.style.display = x), sel + "d", o > 0.01 ? "inline" : "none");
+      set((x) => (n.style.opacity = x), sel + "o", String(Math.round(o * 100) / 100));
     }
-    this.q(".moon-g").style.transform = `translate(0px, ${Math.min(f, 3) * 4}px)`;
+    set((x) => (this.q(".moon-g").style.transform = x), "moon", `translate(0px, ${Math.round(Math.min(f, 3) * 4)}px)`);
   }
   clearSky() {
+    this.shown = {};
     SKY_VARS.forEach((v) => this.el.style.removeProperty(v));
     for (const sel of [".sun-g", ".moon-g", ".stars"]) {
       const n = this.q(sel);
@@ -97,7 +104,7 @@ class BeeScene {
     this.qa("*").forEach((n) => n.getAnimations && n.getAnimations().forEach((a) => a.effect?.target === n && !(a instanceof CSSAnimation) && a.cancel()));
     this.qa(".a-bee, .mini, .cloud, .upper").forEach((n) => (n.style.transform = ""));
     this.q(".garden").replaceChildren(); this.q(".dropped").replaceChildren();
-    this.el.classList.remove("idle", "leaving", "done", "stopped", "shrug", "putdown", "carrying", "raining", "run");
+    this.el.classList.remove("idle", "leaving", "done", "stopped", "shrug", "putdown", "carrying", "raining", "run", "rested");
     this.flowers = 0;
   }
   start() {
@@ -149,7 +156,7 @@ class BeeScene {
     if (then) a.finished.then(then, () => {});
     return a;
   }
-  finish() {
+  finish(stay) {
     if (!this.el.classList.contains("run")) return;
     this.freeze();
     this.el.classList.add("done");
@@ -167,7 +174,7 @@ class BeeScene {
       for (let k = 0; k <= 12; k++) spin.push(ring[(start + k) % 12]);
       this.path(m, [this.pos(m), ...spin], 30);
     });
-    this.later(reduced() ? 2200 : 3400, () => this.fadeOut());
+    this.later(reduced() ? 2200 : 3400, () => (stay ? this.el.classList.add("rested") : this.fadeOut()));
   }
   stop() {
     if (!this.el.classList.contains("run")) return;

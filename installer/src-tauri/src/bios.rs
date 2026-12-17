@@ -139,13 +139,13 @@ pub fn found(path: &Path) -> Option<Found> {
 
 /// Which of each BIOS's names the card at `volume` has in Bios/, and whether
 /// it is a good copy: by key
-pub fn on_card(volume: &Path) -> Vec<(&'static str, &'static str, bool)> {
+pub fn on_card(card: &crate::cardindex::CardIndex) -> Vec<(&'static str, &'static str, bool)> {
     let mut out = Vec::new();
     for b in ALL {
         // The first name there, as the launcher takes it
         if let Some((n, len)) = b.names.iter().find_map(|n| {
-            let p = n.split('/').fold(volume.join("Bios"), |p, part| p.join(part));
-            std::fs::metadata(&p).ok().filter(|m| m.is_file()).map(|m| (*n, m.len()))
+            let p = n.split('/').fold(card.volume.join("Bios"), |p, part| p.join(part));
+            card.size(&p).map(|len| (*n, len))
         }) {
             out.push((b.key, n, good_size(b, len)));
         }
@@ -314,7 +314,7 @@ mod tests {
         std::fs::create_dir_all(card.join("Bios").join("dc")).unwrap();
         std::fs::write(card.join("Bios").join("disksys.rom"), vec![0u8; 8192]).unwrap();
         std::fs::write(card.join("Bios").join("dc").join("dc_boot.bin"), vec![0u8; 5]).unwrap();
-        let on = on_card(&card);
+        let on = on_card(&crate::cardindex::CardIndex::read(&card));
         assert!(on.contains(&("NES-fds", "disksys.rom", true)), "{on:?}");
         assert!(on.contains(&("DC-disc", "dc/dc_boot.bin", false)), "{on:?}");
         let f = found(&card.join("Bios").join("disksys.rom")).unwrap();

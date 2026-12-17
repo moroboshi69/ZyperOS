@@ -287,7 +287,7 @@ pub fn everything(list: &List, covers: bool, videos: bool) -> Vec<(PathBuf, u64,
 }
 
 /// What goes onto one shelf from one list: the games added (their entries,
-/// each as its launch file on the card is named), and the media
+/// each as its launch file on the card is named)
 pub struct ShelfMedia<'a> {
     pub list: &'a List,
     pub folder: &'static str,
@@ -296,7 +296,6 @@ pub struct ShelfMedia<'a> {
     pub games: Vec<(Option<usize>, Vec<String>)>,
     /// Every entry of the list, its games all added (a whole folder)
     pub whole: bool,
-    pub media: Vec<(PathBuf, bool)>,
 }
 
 /// What to bring: details (names, synopses and the rest), covers, videos
@@ -330,15 +329,16 @@ pub struct Brought {
     pub bytes_after: u64,
 }
 
-/// One list's media and entries onto shelf `s.folder` of the card at
-/// `volume`: each picture and video through `put` (read back and compared;
-/// `make` may give a smaller copy to send in its place), into the same path
-/// from the shelf as from the list's folder; then the entries merged into
-/// the shelf's gamelist.xml
+/// One list's media `files` and entries onto shelf `s.folder` of the card
+/// at `volume`, all at once, as a send does them in turn: each picture and
+/// video (send_file), then the entries merged into the shelf's
+/// gamelist.xml (write_entries)
+#[cfg(test)]
 #[allow(clippy::too_many_arguments)]
 pub fn bring(
     volume: &Path,
     s: &ShelfMedia,
+    files: &[(PathBuf, bool)],
     want: Bring,
     put: &dyn Fn(&Path, &str, &Path) -> Result<(), String>,
     make: &dyn Fn(&Path, bool) -> Result<PathBuf, String>,
@@ -346,35 +346,87 @@ pub fn bring(
     cancelled: &dyn Fn() -> bool,
     out: &mut Brought,
 ) -> Result<(), String> {
-    let shelf = volume.join("Roms").join(s.folder);
-    // The media: those wanted, each to its path from the shelf
     let mut placed: HashMap<PathBuf, String> = HashMap::new();
-    let wanted: Vec<&(PathBuf, bool)> = s.media.iter().filter(|(_, v)| if *v { want.videos } else { want.covers }).collect();
+    let wanted: Vec<&(PathBuf, bool)> = files.iter().filter(|(_, v)| wanted(want, *v)).collect();
     for (k, (p, video)) in wanted.iter().map(|m| (&m.0, &m.1)).enumerate() {
         if cancelled() {
             return Ok(());
         }
         each(k, wanted.len());
-        let Ok(rel) = p.strip_prefix(&s.list.dir) else { continue };
-        let parts: Vec<String> = rel.components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect();
-        let Some((name, dirs)) = parts.split_last() else { continue };
-        if !parts.iter().all(|n| crate::games::card_name(n)) {
-            out.failed.push((p.display().to_string(), "has a name the card can't take".into()));
-            continue;
-        }
-        let dir = dirs.iter().fold(shelf.clone(), |d, n| d.join(n));
-        let sent = make(p, *video).and_then(|from| {
-            std::fs::create_dir_all(&dir).map_err(|e| format!("Making {}: {e}", dir.display()))?;
-            put(&dir, name, &from)
-        });
-        match sent {
-            Ok(()) => {
-                if *video { out.videos += 1 } else { out.covers += 1 }
-                placed.insert(p.clone(), format!("./{}", parts.join("/")));
-            }
-            Err(e) => out.failed.push((p.display().to_string(), e)),
+        if let Some(to) = send_file(volume, s.list, s.folder, p, *video, want, put, make, out) {
+            placed.insert(p.clone(), to);
         }
     }
+    if cancelled() {
+        return Ok(());
+    }
+    write_entries(volume, s, want, &placed, out)
+}
+
+/// Whether a picture (or with `video`, a video) is wanted
+pub fn wanted(want: Bring, video: bool) -> bool {
+    if video { want.videos } else { want.covers }
+}
+
+/// One picture or video `p` of `list` onto shelf `folder` of the card at
+/// `volume`, through `put` (read back and compared; `make` may give a
+/// smaller copy to send in its place), into the same path from the shelf as
+/// from the list's folder; a JPEG cover named .png, as `make` makes it a
+/// PNG (shrink.rs: ZyperOS draws PNG covers). Returns that path as an
+/// entry names it ("./media/…"); None when it isn't wanted, or couldn't go
+/// (said in `out`)
+#[allow(clippy::too_many_arguments)]
+pub fn send_file(
+    volume: &Path,
+    list: &List,
+    folder: &str,
+    p: &Path,
+    video: bool,
+    want: Bring,
+    put: &dyn Fn(&Path, &str, &Path) -> Result<(), String>,
+    make: &dyn Fn(&Path, bool) -> Result<PathBuf, String>,
+    out: &mut Brought,
+) -> Option<String> {
+    if !wanted(want, video) {
+        return None;
+    }
+    let shelf = volume.join("Roms").join(folder);
+    let rel = p.strip_prefix(&list.dir).ok()?;
+    let mut parts: Vec<String> = rel.components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect();
+    if !video && crate::shrink::is_jpeg(p) {
+        let last = parts.last_mut()?;
+        let stem = last.rsplit_once('.').map(|(a, _)| a.to_string())?;
+        *last = stem + ".png";
+    }
+    let (name, dirs) = parts.split_last()?;
+    if !parts.iter().all(|n| crate::games::card_name(n)) {
+        out.failed.push((p.display().to_string(), "has a name the card can't take".into()));
+        return None;
+    }
+    let dir = dirs.iter().fold(shelf, |d, n| d.join(n));
+    let sent = make(p, video).and_then(|from| {
+        std::fs::create_dir_all(&dir).map_err(|e| format!("Making {}: {e}", dir.display()))?;
+        put(&dir, name, &from)
+    });
+    match sent {
+        Ok(()) => {
+            if video { out.videos += 1 } else { out.covers += 1 }
+            Some(format!("./{}", parts.join("/")))
+        }
+        Err(e) => {
+            out.failed.push((p.display().to_string(), e));
+            None
+        }
+    }
+}
+
+/// The entries of the games `s.games` (and with `s.whole` every entry of
+/// the list) merged into shelf `s.folder`'s gamelist.xml: each game's as it
+/// is on the card, its media named where `placed` put them (a list's path
+/// to each, by its file on this computer)
+pub fn write_entries(volume: &Path, s: &ShelfMedia, want: Bring, placed: &HashMap<PathBuf, String>, out: &mut Brought)
+    -> Result<(), String> {
+    let shelf = volume.join("Roms").join(s.folder);
     // The entries: each game's as it is on the card
     let mut entries = Vec::new();
     let mut named: Vec<Option<usize>> = s.games.iter().map(|g| g.0).collect();
@@ -407,7 +459,7 @@ pub fn bring(
         if idx.is_none() || (e.field("image").is_none() && e.field("thumbnail").is_none() && e.field("video").is_none()) {
             if let Some(l) = launch {
                 let stem = l.last().map(|n| n.rsplit_once('.').map(|(a, _)| a.to_string()).unwrap_or(n.clone())).unwrap_or_default();
-                for (p, to) in &placed {
+                for (p, to) in placed {
                     let file = p.file_name().map(|f| f.to_string_lossy().to_lowercase()).unwrap_or_default();
                     if !file.starts_with(&stem.to_lowercase()) {
                         continue;
@@ -430,7 +482,7 @@ pub fn bring(
             entries.push(e);
         }
     }
-    if entries.is_empty() || cancelled() {
+    if entries.is_empty() {
         return Ok(());
     }
     std::fs::create_dir_all(&shelf).map_err(|e| format!("Making {}: {e}", shelf.display()))?;
@@ -542,11 +594,10 @@ mod tests {
         std::fs::write(shelf.join("gamelist.xml"), "<gameList>\n<game><path>./Sonic CD.chd</path><image>./.media/Sonic CD.png</image><rating>0.9</rating></game>\n<game><path>./Other.chd</path><name>Other</name></game>\n</gameList>").unwrap();
         let s = ShelfMedia {
             list: &list, folder: "SEGACD", games: vec![(Some(0), vec!["Sonic CD.chd".into()])], whole: false,
-            media: vec![(src.join("images/Sonic CD.png"), false), (src.join("videos/Sonic CD.mp4"), true)],
         };
         let put = |dir: &Path, name: &str, from: &Path| std::fs::copy(from, dir.join(name)).map(|_| ()).map_err(|e| e.to_string());
         let mut out = Brought::default();
-        bring(&card, &s, Bring { details: true, covers: true, videos: false, ..Default::default() }, &put, &|p, _| Ok(p.to_path_buf()), &|_, _| {}, &|| false, &mut out).unwrap();
+        bring(&card, &s, &[(src.join("images/Sonic CD.png"), false), (src.join("videos/Sonic CD.mp4"), true)], Bring { details: true, covers: true, videos: false, ..Default::default() }, &put, &|p, _| Ok(p.to_path_buf()), &|_, _| {}, &|| false, &mut out).unwrap();
         assert_eq!((out.entries, out.covers, out.videos), (1, 1, 0));
         assert!(shelf.join("images/Sonic CD.png").is_file());
         assert!(!shelf.join("videos").exists());
@@ -573,15 +624,35 @@ mod tests {
         std::fs::write(src.join("images/Tetris.png"), vec![7u8; 5000]).unwrap();
         std::fs::write(src.join("smaller.bin"), b"tiny").unwrap();
         let list = List { dir: src.clone(), entries: parse("<gameList><game><path>./Tetris.gb</path><image>./images/Tetris.png</image></game></gameList>").unwrap() };
-        let s = ShelfMedia { list: &list, folder: "GB", games: vec![(Some(0), vec!["Tetris.gb".into()])], whole: false,
-                             media: vec![(src.join("images/Tetris.png"), false)] };
+        let s = ShelfMedia { list: &list, folder: "GB", games: vec![(Some(0), vec!["Tetris.gb".into()])], whole: false };
         let put = |dir: &Path, name: &str, from: &Path| std::fs::copy(from, dir.join(name)).map(|_| ()).map_err(|e| e.to_string());
         let small = src.join("smaller.bin");
         let mut out = Brought::default();
-        bring(&card, &s, Bring { details: true, covers: true, videos: true, ..Default::default() }, &put, &|_, _| Ok(small.clone()), &|_, _| {}, &|| false, &mut out).unwrap();
+        bring(&card, &s, &[(src.join("images/Tetris.png"), false)], Bring { details: true, covers: true, videos: true, ..Default::default() }, &put, &|_, _| Ok(small.clone()), &|_, _| {}, &|| false, &mut out).unwrap();
         assert_eq!(std::fs::read(card.join("Roms/GB/images/Tetris.png")).unwrap(), b"tiny");
         let e = parse(&std::fs::read_to_string(card.join("Roms/GB/gamelist.xml")).unwrap()).unwrap();
         assert_eq!(e[0].field("image"), Some("./images/Tetris.png"));
+        std::fs::remove_dir_all(src).unwrap();
+        std::fs::remove_dir_all(card).unwrap();
+    }
+
+    #[test]
+    fn a_jpeg_cover_goes_on_as_a_png_named_so_in_its_entry() {
+        let src = dir("jpg-src");
+        let card = dir("jpg-card");
+        std::fs::create_dir_all(src.join("images")).unwrap();
+        std::fs::write(src.join("images/Contra-image.JPG"), b"jpeg").unwrap();
+        std::fs::write(src.join("made.png"), b"png").unwrap();
+        let list = List { dir: src.clone(), entries: parse("<gameList><game><path>./Contra.nes</path><image>./images/Contra-image.JPG</image></game></gameList>").unwrap() };
+        let s = ShelfMedia { list: &list, folder: "NES", games: vec![(Some(0), vec!["Contra.nes".into()])], whole: false };
+        let put = |dir: &Path, name: &str, from: &Path| std::fs::copy(from, dir.join(name)).map(|_| ()).map_err(|e| e.to_string());
+        let made = src.join("made.png");
+        let mut out = Brought::default();
+        bring(&card, &s, &[(src.join("images/Contra-image.JPG"), false)], Bring { details: true, covers: true, videos: true, ..Default::default() }, &put, &|_, _| Ok(made.clone()), &|_, _| {}, &|| false, &mut out).unwrap();
+        assert_eq!(std::fs::read(card.join("Roms/NES/images/Contra-image.png")).unwrap(), b"png");
+        assert!(!card.join("Roms/NES/images/Contra-image.JPG").exists());
+        let e = parse(&std::fs::read_to_string(card.join("Roms/NES/gamelist.xml")).unwrap()).unwrap();
+        assert_eq!(e[0].field("image"), Some("./images/Contra-image.png"));
         std::fs::remove_dir_all(src).unwrap();
         std::fs::remove_dir_all(card).unwrap();
     }

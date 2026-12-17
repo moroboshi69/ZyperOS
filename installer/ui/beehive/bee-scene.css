@@ -274,3 +274,6 @@
 
 /* No room for it in a narrow window */
 @media (max-width: 760px) { .bee-scene { display: none !important; } }
+
+/* Finished and left still (bee.finish(true)): the meadow as it ended, nothing moving */
+.bee-scene.rested, .bee-scene.rested * { animation: none !important; }

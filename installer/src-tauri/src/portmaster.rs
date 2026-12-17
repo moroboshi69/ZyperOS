@@ -300,7 +300,7 @@ pub fn fetch(
                 file.sync_all().map_err(|e| format!("Saving PortMaster's file: {e}"))?;
                 return Err("cancelled".into());
             }
-            let n = body.read(&mut buf).map_err(|e| format!("Downloading {FILE}: {e}. Try again: it goes on from there."))?;
+            let n = body.read(&mut buf).map_err(|e| format!("Downloading {FILE}: {e}. Try again to resume the download."))?;
             if n == 0 {
                 break;
             }
@@ -318,7 +318,7 @@ pub fn fetch(
     }
     drop(file);
     if have != total {
-        return Err(format!("The download of {FILE} stopped at {have} of {total} bytes. Try again: it goes on from there."));
+        return Err(format!("The download of {FILE} stopped at {have} of {total} bytes. Try again to resume the download."));
     }
     if let Err(e) = check(hash).and_then(|()| whole(&part)) {
         let _ = std::fs::remove_file(&part);
@@ -458,7 +458,7 @@ pub fn copy_to(
         let want: [u8; 32] = want.finalize().into();
         if card_sum(&part, total, progress, cancelled)? != want {
             return Err(format!(
-                "The card didn't read back {FILE} as it was written. The card may be failing: try again, or another card."
+                "The card didn't read back {FILE} as it was written. The card may be failing: try again, or use another card."
             ));
         }
         std::fs::rename(&part, &dest)
@@ -580,7 +580,7 @@ mod tests {
         let (base, asked) = fake_github(file.clone(), digest.clone(), true, 4, Some(100_000));
         let r = latest_from(&base, &(base.clone() + "/")).unwrap();
         let e = fetch(&r, &cache, &mut |_| {}, &|| false).unwrap_err();
-        assert!(e.contains("goes on from there"), "{e}");
+        assert!(e.contains("resume the download"), "{e}");
         let part = cache.join("portmaster/2026.11.17-0700").join(format!("{FILE}.part"));
         assert_eq!(std::fs::metadata(&part).unwrap().len(), 100_000);
         let mut last = None;

@@ -59,7 +59,7 @@ function sceneRun(lane, kind, ctl) {
 	const requestAnimationFrame = (fn) => window.requestAnimationFrame((t) => { if (alive()) fn(t); });
 	const quiet = (p) => p;
 
-	// A pixel picture from rows of letters, each a colour in `pal` ("." none)
+	// A pixel picture from rows of letters, each a color in `pal` ("." none)
 	function pix(rows, pal, c = 2) {
 		const h = rows.length, w = Math.max(...rows.map((r) => r.length));
 		const d = {};

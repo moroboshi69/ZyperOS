@@ -14,7 +14,8 @@
         "width": 780,
         "height": 810,
         "minWidth": 640,
-        "minHeight": 620
+        "minHeight": 620,
+        "acceptFirstMouse": true
       }
     ],
     "security": {

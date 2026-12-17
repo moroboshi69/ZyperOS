@@ -391,7 +391,7 @@ fn write_volume(
     card.sync().map_err(|e| format!("Flushing the card: {e}"))?;
     card.drop_cache().map_err(|e| format!("Clearing the card's cache: {e}"))?;
     let failing = |pos: u64| {
-        format!("The card didn't read back what was written, at byte {pos}. The card may be failing: try again, or another card.")
+        format!("The card didn't read back what was written, at byte {pos}. The card may be failing: try again, or use another card.")
     };
     card.seek(SeekFrom::Start(at)).map_err(|e| format!("Seeking on the card: {e}"))?;
     let mut read = 0;
@@ -438,7 +438,7 @@ fn put_checked(card: &mut dyn Card, at: u64, data: &[u8]) -> Result<(), String> 
     card.read_exact(&mut back).map_err(|e| format!("Reading a partition table: {e}"))?;
     if back != data {
         return Err("The card didn't read back its new partition table. The card may be failing: \
-                    try again, or another card."
+                    try again, or use another card."
             .into());
     }
     Ok(())
@@ -636,7 +636,7 @@ fn write_span(
         if let Some(i) = buf[..n].iter().zip(&back[..n]).position(|(a, b)| a != b) {
             return Err(format!(
                 "The card didn't read back what was written, at byte {}. The card may be failing: \
-                 try again, or another card.",
+                 try again, or use another card.",
                 at + i as u64
             ));
         }
@@ -686,6 +686,21 @@ pub fn fresh(
     cancelled: &dyn Fn() -> bool,
 ) -> Result<(), String> {
     write_fresh(card, open, image_len, card_bytes, true, seed, progress, cancelled)
+}
+
+/// The room for games a fresh install leaves on a card of `card_bytes`
+/// from the image `open` (`image_len` bytes): its games partition's free
+/// clusters' bytes once formatted with ZyperOS's own files on it (`seed`),
+/// as write_fresh makes it. None for an image that makes no games partition
+pub fn games_room(open: OpenImage, image_len: u64, card_bytes: u64, seed: Option<&crate::seed::Seed>) -> Result<Option<u64>, String> {
+    let head = read_head(&mut *open().map_err(|e| format!("Opening the image: {e}"))?)?;
+    table_of(&head).ok_or("The image has no partition table")?;
+    if card_bytes < image_len {
+        return Err("This card is too small for ZyperOS.".into());
+    }
+    let Some(g) = games_place(&head, card_bytes)? else { return Ok(None) };
+    let v = crate::exfat::Volume::new(g.part.start, g.part.sectors, 0, 0, seed.map_or(&[], |s| &s.nodes))?;
+    Ok(Some((u64::from(v.clusters) - v.used) * crate::exfat::CLUSTER))
 }
 
 /// A fresh install that leaves the card's setup to the handheld, as it was
@@ -939,6 +954,25 @@ pub(crate) mod tests {
         assert_eq!(u64::from_le_bytes(b[64..72].try_into().unwrap()), start, "the volume's offset");
         assert_eq!(u64::from_le_bytes(b[72..80].try_into().unwrap()), sectors, "the volume's length");
         assert_eq!(b[..12 * 512], b[12 * 512..24 * 512], "the boot region's copy");
+    }
+
+    #[test]
+    fn the_room_for_games_is_the_free_room_the_written_games_partition_has() {
+        let parts = [Some(BOOT), Some(ROOT)];
+        let new = image(&parts, 3);
+        let room = games_room(&opener(&new), new.len() as u64, FRESH_LEN as u64, None).unwrap().unwrap();
+        let mut c = fresh_card(&image(&parts, 1));
+        fresh(&mut c, &opener(&new), new.len() as u64, FRESH_LEN as u64, None, &mut |_| {}, &|| false).unwrap();
+        let after = c.data.into_inner();
+        // The volume as written: its clusters, less those its bitmap (at the
+        // heap's start) has in use
+        let b = &after[8192 * 512..];
+        let heap = u32::from_le_bytes(b[88..92].try_into().unwrap()) as usize * 512;
+        let clusters = u32::from_le_bytes(b[92..96].try_into().unwrap()) as u64;
+        let bitmap = &b[heap..heap + clusters.div_ceil(8) as usize];
+        let used: u64 = bitmap.iter().map(|x| u64::from(x.count_ones())).sum();
+        assert!(used > 0);
+        assert_eq!(room, (clusters - used) * crate::exfat::CLUSTER);
     }
 
     #[test]
