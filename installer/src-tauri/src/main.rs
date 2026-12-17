@@ -10,6 +10,7 @@ mod art;
 mod bios;
 mod cards;
 mod cardindex;
+mod cardlib;
 mod carried;
 mod closed;
 mod device;

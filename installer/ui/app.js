@@ -2681,7 +2681,6 @@ function compareBy(key) {
 	case "type": return (a, b) => typeOf(a).kind.localeCompare(typeOf(b).kind) || typeOf(a).ext.localeCompare(typeOf(b).ext) || name(a, b);
 	case "size": return (a, b) => a.bytes - b.bytes || name(a, b);
 	case "made": return (a, b) => ((savingOf(a) || { bytes: a.bytes }).bytes - (savingOf(b) || { bytes: b.bytes }).bytes) || name(a, b);
-	case "saves": return (a, b) => ((savingOf(a) || { pct: 0 }).pct - (savingOf(b) || { pct: 0 }).pct) || name(a, b);
 	case "card": return (a, b) => CARD_ORDER[a.card] - CARD_ORDER[b.card] || name(a, b);
 	default: return name;
 	}
@@ -2713,9 +2712,57 @@ function cell(cls, text) {
 	return c;
 }
 
-function systemChip(tag) {
-	const c = cell("gt-sys", SHELF_NAME[tag] || tag);
+// The System column's chip: a short name where the shelf's doesn't fit it,
+// and the add-on an MSU or CD game is for; the game stays on its shelf, as
+// the chip's hover says
+const SYS_SHORT = { SMS: "SMS", GW: "G&W", PCE: "TG-16", GBC: "GBC", GBA: "GBA", NGP: "NGP", NGPC: "NGPC", WS: "WS", WSC: "WSC", PKMINI: "PokéMini" };
+const extOf = (x) => (x.path.match(/\.([^./\\]+)$/) || ["", ""])[1].toLowerCase();
+function sysLabel(tag, x) {
+	const ext = x ? extOf(x) : "";
+	if (x && tag === "SFC" && (ext === "hive" || (x.msu && x.msu.kind === "MSU-1"))) return "MSU-1";
+	if (x && tag === "MD" && (ext === "hive" || (x.msu && x.msu.kind === "MSU-MD"))) return "MSU-MD";
+	if (x && tag === "PCE" && ["cue", "ccd", "chd", "toc", "m3u", "iso", "hive"].includes(ext)) return "TG-16 CD";
+	return SYS_SHORT[tag] || SHELF_NAME[tag] || tag;
+}
+
+function systemChip(tag, x) {
+	const label = sysLabel(tag, x);
+	const c = cell("gt-sys", label);
 	c.style.setProperty("--sys", SYS_COLOR.get(tag) || "var(--text-dim)");
+	if (label !== SHELF_NAME[tag]) c.title = "On the " + SHELF_NAME[tag] + " shelf.";
+	return c;
+}
+
+// The Type column's icon, by what the game came on: a disc, a cartridge, a
+// floppy for computer games, an arcade cabinet for arcade boards, a Game &
+// Watch's screen, a phone for J2ME
+const ICON_SVG = {
+	disc: '<circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" stroke-width="1.4"/><circle cx="8" cy="8" r="1.8" fill="none" stroke="currentColor" stroke-width="1.4"/>',
+	cart: '<path d="M2.5 1H11.3L13.5 3.2V15H2.5Z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="miter"/><path d="M4 3.6H11.5" stroke="currentColor" stroke-width=".9"/><rect x="4.2" y="5.3" width="7.6" height="6.2" fill="currentColor" opacity=".6"/><path d="M7 12.8H9L8 13.9Z" fill="currentColor"/>',
+	floppy: '<path d="M2.2 2.2H12.4L13.8 3.6V13.8H2.2Z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="miter"/><rect x="5" y="2.2" width="5.6" height="3.6" fill="currentColor" opacity=".6"/><rect x="4.2" y="8.4" width="7.6" height="5.4" fill="none" stroke="currentColor" stroke-width=".9"/>',
+	arcade: '<path d="M4 1.4H12V7L13 9.2V14.6H3V9.2L4 7Z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="miter"/><path d="M4 3.4H12M3 9.2H13" stroke="currentColor" stroke-width=".9"/><rect x="5.3" y="4.5" width="5.4" height="3.4" fill="currentColor" opacity=".6"/><path d="M6 10.2V11.6M9.2 11.2H10.8" stroke="currentColor" stroke-width="1.1" stroke-linecap="round"/>',
+	lcd: '<rect x="1.6" y="3.6" width="12.8" height="8.8" rx=".6" fill="none" stroke="currentColor" stroke-width="1.2"/><rect x="5" y="5.4" width="6" height="5.2" fill="currentColor" opacity=".6"/><path d="M2.8 8H4.2M3.5 7.3V8.7" stroke="currentColor" stroke-width=".9"/><circle cx="12.6" cy="8" r=".8" fill="currentColor"/>',
+	phone: '<rect x="4.4" y="1.4" width="7.2" height="13.2" rx=".8" fill="none" stroke="currentColor" stroke-width="1.2"/><rect x="5.8" y="3" width="4.4" height="4" fill="currentColor" opacity=".6"/><path d="M6.2 9H7M9 9H9.8M6.2 10.8H7M9 10.8H9.8M6.2 12.6H7M9 12.6H9.8" stroke="currentColor" stroke-width=".9"/>',
+};
+const COMPUTER_SHELVES = new Set(["MSX2", "DOOM", "SCUMMVM", "OPENBOR", "PRT"]);
+const ARCADE_SHELVES = new Set(["ARCADE", "MAME", "NAOMI", "AW", "NEOGEO"]);
+const DISC_SHELVES = new Set(["SEGACD", "3DO", "SATURN", "PS1", "NEOCD", "DC", "PSP"]);
+function iconOf(x) {
+	const ext = extOf(x);
+	if (COMPUTER_SHELVES.has(x.tag) || ext === "fds" || (x.needs && x.needs.NES === "NES-fds")) return "floppy";
+	if (ARCADE_SHELVES.has(x.tag)) return "arcade";
+	if (x.tag === "GW") return "lcd";
+	if (x.tag === "J2ME") return "phone";
+	if (DISC_SHELVES.has(x.tag) || x.msu || ext === "hive" || (x.tag === "PCE" && ["cue", "ccd", "chd", "toc", "m3u", "iso"].includes(ext))) return "disc";
+	return "cart";
+}
+function typeIcon(x) {
+	const i = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+	i.setAttribute("viewBox", "0 0 16 16");
+	i.setAttribute("aria-hidden", "true");
+	i.innerHTML = ICON_SVG[iconOf(x)];
+	const c = cell("gt-ico");
+	c.append(i);
 	return c;
 }
 
@@ -2752,25 +2799,21 @@ function gameRow(x, dups) {
 	name.title = x.path + (x.why ? "\nFound " + x.why : "");
 	const t = typeOf(x);
 	const type = cell("gt-type");
-	type.append(cell("gt-kind", t.kind), cell("gt-ext", t.ext));
-	type.title = t.title || "";
+	type.append(typeIcon(x), cell("gt-ext", t.ext));
+	type.title = t.title || t.kind;
 	const s = savingOf(x);
-	// compressed: its format and about how big; and the share it saves
+	// compressed: about how big, and the share it saves
 	const made = cell("gt-made gt-num");
-	const pct = cell("gt-pct gt-num");
 	if (s) {
-		made.append(cell("gt-can", "." + s.make), cell("gt-madesize", size(s.bytes)));
+		made.append(cell("gt-madesize", size(s.bytes)), cell("gt-pct", "· " + s.pct + "%"));
 		made.title = "As a ." + s.make + (s.make === "hive" ? " at " + qualityName(s.preset) + " audio quality" : "")
-			+ ": about " + size(s.bytes) + ". An estimate from how much music and data it has.";
-		pct.textContent = s.pct + "%";
-		pct.title = "About " + size(s.saves) + " less than " + size(x.bytes);
+			+ ": about " + size(s.bytes) + ", " + size(s.saves) + " less than " + size(x.bytes) + ". An estimate from how much music and data it has.";
 	} else {
 		made.textContent = "—";
-		pct.textContent = "—";
-		pct.classList.add("none");
 	}
-	const card = cell("gt-card", x.card === "same" ? (x.card_as ? "On the card as ." + x.card_as : "On the card") : x.card === "different" ? "Different file there" : "");
-	r.append(tick, name, systemChip(x.tag), type, cell("gt-size gt-num", size(x.bytes)), made, pct, card);
+	const card = cell("gt-card", x.card === "same" ? "Same" : x.card === "different" ? "Different" : "Not yet");
+	card.title = x.card === "same" ? (x.card_as ? "On the card as ." + x.card_as : "On the card") : x.card === "different" ? "A different file of this name is on the card" : "Not on the card";
+	r.append(tick, name, systemChip(x.tag, x), type, cell("gt-size gt-num", size(x.bytes)), made, card);
 	return r;
 }
 
@@ -2812,7 +2855,7 @@ function renderTable() {
 	const body = $("gt-body");
 	const dups = duplicates();
 	const order = tableOrder();
-	// (and what compressing makes of each, for its Compressed and Savings)
+	// (and what compressing makes of each, for its Compressed)
 	const key = JSON.stringify([g.sort, g.search, g.hideThere, [...g.open], [...g.discsOpen], g.paths, scan.id, [...g.refused.keys()],
 		g.compress, g.make, g.preset, g.own]);
 	if (body.dataset.key !== key) {
@@ -3100,7 +3143,7 @@ $("gt-all").addEventListener("change", (e) => {
 for (const b of document.querySelectorAll(".gt-sort")) {
 	b.addEventListener("click", () => {
 		const s = state.games.sort;
-		if (s.key === b.dataset.sort) s.dir = -s.dir; else { s.key = b.dataset.sort; s.dir = b.dataset.sort === "size" || b.dataset.sort === "saves" ? -1 : 1; }
+		if (s.key === b.dataset.sort) s.dir = -s.dir; else { s.key = b.dataset.sort; s.dir = b.dataset.sort === "size" ? -1 : 1; }
 		render();
 	});
 }
@@ -6275,7 +6318,7 @@ function demo() {
 						g("Chrono Trigger (USA)", "SFC", 4194304),
 						g("Zelda no Densetsu (Japan)", "NES", 131000, { ext: "zip", why: "by its folder, NES", needs: { NES: "NES-fds" } }),
 						g("Super Metroid (Japan, USA)", "SFC", 3145728, { card: "same" }),
-						g("Zelda - A Link to the Past (MSU-1)", "SFC", 1048576 * 312, { files: 64, why: "by its .sfc",
+						g("Zelda - A Link to the Past (MSU-1)", "SFC", 1048576 * 312, { files: 64, why: "by its .sfc", msu: { kind: "MSU-1", tracks: 62 },
 							makes: { SFC: ["same", "hive"] }, info: { makes: ["hive"], hive: hive(1.2e6, 1.6), chd: 0, unpacked: 0, noFlac: false } }),
 						g("Final Fantasy VII (USA)", "PS1", 2101e6, { discs: 3, files: 6, why: "read from the disc", needs: { PS1: "PS1-disc" },
 							disc_names: ["Final Fantasy VII (USA) (Disc 1).cue", "Final Fantasy VII (USA) (Disc 2).cue", "Final Fantasy VII (USA) (Disc 3).cue"],

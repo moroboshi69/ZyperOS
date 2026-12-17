@@ -52,6 +52,9 @@ sevenz-rust2 = { version = "0.28", default-features = false, features = ["deflat
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 imagequant = { version = "4", default-features = false }
 png = "0.18"
+# The handheld's library on the card (cardlib.rs), read for Add Files' info
+# sheet: SQLite built in (bundled), so nothing to install on any system
+rusqlite = { version = "0.44", features = ["bundled"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

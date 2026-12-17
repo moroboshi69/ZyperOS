@@ -1066,9 +1066,9 @@ h1 { margin: 0 0 4px; font-size: var(--title); font-weight: 600; }
 .gt { border: var(--frame) solid var(--edge); border-radius: var(--radius-row); background: var(--surface); overflow: hidden; }
 /* The name keeps room for its start however narrow the window: the other
    columns give way first, down to what still reads */
-.gt-row { display: grid; grid-template-columns: 30px minmax(90px, 1fr) minmax(72px, 104px) minmax(56px, 96px) 64px minmax(92px, 112px) 58px minmax(52px, 82px); align-items: center; gap: 8px; padding: 0 10px 0 6px; min-height: 30px; font-size: var(--meta); }
+.gt-row { display: grid; grid-template-columns: 30px minmax(90px, 1fr) minmax(56px, 84px) minmax(56px, 72px) 64px minmax(92px, 116px) minmax(52px, 82px); align-items: center; gap: 8px; padding: 0 10px 0 6px; min-height: 30px; font-size: var(--meta); }
 /* A card about to be erased (Add games now): no On the card column */
-.gt.erased .gt-row { grid-template-columns: 30px minmax(90px, 1fr) minmax(72px, 104px) minmax(56px, 96px) 64px minmax(92px, 112px) 58px; }
+.gt.erased .gt-row { grid-template-columns: 30px minmax(90px, 1fr) minmax(56px, 84px) minmax(56px, 72px) 64px minmax(92px, 116px); }
 .gt.erased .gt-card, .gt.erased .gt-sort[data-sort="card"] { display: none; }
 .gt-head { min-height: 32px; border-bottom: var(--frame) solid var(--edge); background: var(--raised); }
 .gt-sort { all: unset; cursor: pointer; font-size: 11.5px; font-weight: 600; color: var(--text-soft); white-space: nowrap; }
@@ -1090,8 +1090,9 @@ h1 { margin: 0 0 4px; font-size: var(--title); font-weight: 600; }
 .gt-discs, .gt-chev { all: unset; flex: none; width: 12px; text-align: center; color: var(--text-dim); cursor: pointer; transition: transform var(--move) var(--out); }
 .gt-discs.open, .gt-group.open .gt-chev { transform: rotate(90deg); }
 .gt-sys { justify-self: start; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 1px 8px 1px 7px; border-radius: 99px; font-size: 11px; color: var(--text); background: color-mix(in srgb, var(--sys) 22%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--sys) 55%, transparent); }
-.gt-type { display: flex; gap: 5px; min-width: 0; white-space: nowrap; overflow: hidden; }
-.gt-kind { color: var(--text-soft); overflow: hidden; text-overflow: ellipsis; }
+.gt-type { display: flex; align-items: center; gap: 5px; min-width: 0; white-space: nowrap; overflow: hidden; }
+.gt-ico { display: inline-flex; color: var(--text-soft); flex: none; }
+.gt-ico svg { width: 13px; height: 13px; display: block; }
 .gt-ext { color: var(--text-dim); font-variant-ligatures: none; }
 .gt-num { text-align: right; font-variant-numeric: tabular-nums; }
 .gt-size { color: var(--text-soft); }
