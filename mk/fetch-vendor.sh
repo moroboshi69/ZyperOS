@@ -196,7 +196,7 @@ fetch_core neocd             684caf31de3f1efe3c7fa583d0d5db61ce00097c6e8311fa34d
 # mk/build-small-cores.sh builds it from a pinned commit and pins its sha256,
 # as it does gambatte. Its license row is in THIRD-PARTY-LICENSES.md.
 
-# snes9x_beehive, genesis_plus_gx_beehive, mednafen_pce_fast_beehive and
+# snes9x_beehive, genesis_plus_gx_beehive, mednafen_supergrafx_beehive and
 # yabasanshiro_beehive, the Beehive forks first on the SNES, Genesis, Sega
 # CD, TurboGrafx-16 and Saturn shelves (Beehive packs, .hive), ARE NOT
 # FETCHED either: mk/build-small-cores.sh (the Saturn's,

@@ -243,6 +243,9 @@ const state = {
 	// another is
 	boards: {},
 	board: "not-sure",
+	// A rumble motor the owner added (r36s.rs, MOTOR): ticked beside a
+	// board that can take one (motorFits), off until it is
+	motor: false,
 	// Update over Flash Drive: the ZyperOS the handheld takes on its Update
 	// Channel (handheld_release), by "<device> <channel>": {version} or
 	// {error}, and the key being asked
@@ -393,6 +396,24 @@ function boardFor(device, action) {
 	const boards = state.boards[device];
 	if (action === "games" || !boards || !boards.length) return null;
 	return boards.find((b) => b.id === state.board) || boards[0];
+}
+
+// Whether a board can take a motor its owner added (r36s.rs, motor_fits): a
+// genuine board on the R36S's own tree with no zy_board= line of its own and
+// no handheld named, Not sure included
+function motorFits(b) {
+	return !!b && !b.clone && !b.parts && !b.handheld;
+}
+
+// The motor ticked, for the board a write takes (boardFor)
+function motorFor(b) {
+	return state.motor && motorFits(b);
+}
+
+// What the write is told: the board's id, and "+motor" when the motor
+// goes (r36s.rs, pick)
+function boardValue(b, motor) {
+	return b ? b.id + (motor ? "+motor" : "") : null;
 }
 
 // The R36S's board by its name, with its panel where the name doesn't say it
@@ -1542,6 +1563,23 @@ function renderBoards() {
 		b.classList.toggle("on", on);
 		b.setAttribute("aria-checked", on);
 	}
+	renderMotor();
+}
+
+// The motor's switch, beside a board that can take one: what it does, and
+// its state
+function renderMotor() {
+	const b = boardFor(state.device, state.action);
+	const fits = motorFits(b);
+	$("motor-group").hidden = !fits;
+	if (!fits) return;
+	const on = state.motor;
+	$("motor-row").classList.toggle("on", on);
+	$("motor-row").setAttribute("aria-checked", on);
+	$("motor-value").textContent = on ? "On" : "Off";
+	$("motor-what").textContent = on
+		? "It runs when a game rumbles, and stays still the rest of the time."
+		: "Only if you or a shop fitted one inside it. Without this, it runs all the time.";
 }
 
 function renderSource() {
@@ -1656,7 +1694,8 @@ function renderReview(card) {
 	$("review-size").textContent = size(card.size_bytes);
 
 	const rows = [
-		["device", "Handheld", DEVICE[state.device] + (plan.board ? " · " + boardLabel(plan.board) : "")],
+		["device", "Handheld", DEVICE[state.device] + (plan.board ? " · " + boardLabel(plan.board) : "")
+			+ (plan.motor ? " · rumble motor added" : "")],
 		["action", "What to do", games ? "Add games and more" : fresh ? "Erase and install"
 			: drive ? "Update over Flash Drive" : "Update card"],
 	];
@@ -1828,7 +1867,8 @@ function planFor(card) {
 			keepDir: state.games.compress && state.games.keep ? state.games.keepDir : null };
 	}
 	// (PICO-8 and PortMaster: on Add Files, with the games, after the write)
-	return { card, device: state.device, action, pico8: null, rides: false, board: boardFor(state.device, action),
+	const board = boardFor(state.device, action);
+	return { card, device: state.device, action, pico8: null, rides: false, board, motor: motorFor(board),
 		portmaster: false, systemsOff: applies("systems", card) ? systemsOff(state.device) : [],
 		// The handheld's first start sets the card up (install.rs's FreshLater)
 		later: action === "fresh" && state.setup === "later",
@@ -3388,6 +3428,10 @@ document.querySelector("[data-group=setup]").addEventListener("click", (e) => {
 	state.setup = b.dataset.value;
 	render();
 });
+$("motor-row").addEventListener("click", () => {
+	state.motor = !state.motor;
+	render();
+});
 $("boards").addEventListener("click", (e) => {
 	const b = e.target.closest("[data-value]");
 	if (!b) return;
@@ -3715,7 +3759,7 @@ async function begin() {
 		await invoke("start", { card: c.card.id, size: c.card.size_bytes, device: c.device,
 			action: c.later ? "fresh-later" : c.action,
 			image: local ? state.image.path : null, pico8: c.pico8 ? c.pico8.path : null,
-			portmaster: !!c.portmaster || !!c.gamesPm, board: c.board ? c.board.id : null, systemsOff: c.systemsOff,
+			portmaster: !!c.portmaster || !!c.gamesPm, board: boardValue(c.board, c.motor), systemsOff: c.systemsOff,
 			games: picks, keep: sends ? c.keepDir : null, bios: sends ? c.bios : null, resume: sends ? !!c.resume : null,
 			scan: sends && state.games.scan ? state.games.scan.id : null,
 			media: sends ? mediaPick() : null, check: sends ? state.games.checkCopies : null });
@@ -5956,6 +6000,8 @@ function demo() {
 		{"id": "rgb20s", "name": "Powkiddy RGB20S", "group": "common", "panel": "rgb20s", "parts": "rgb20s"},
 		{"id": "hl-r36h-v20", "name": "HL-R36H-V20", "group": "common", "panel": "4", "handheld": "r36h"},
 		{"id": "hl-r36h-v21", "name": "HL-R36H-V21", "group": "common", "panel": "4v22", "handheld": "r36h"},
+		{"id": "hl-r46h-v20", "name": "HL-R46H-V20", "group": "common", "panel": "r46h", "handheld": "r46h", "parts": "r46h"},
+		{"id": "hl-r46h-v22", "name": "HL-R46H-V22", "group": "common", "panel": "r46hv22", "handheld": "r46h", "parts": "r46hv22"},
 		{"id": "y02", "name": "R36S-Y02", "group": "other", "panel": "0"},
 		{"id": "r36xx-v21", "name": "R36XX-V21", "group": "other", "panel": "4v22", "parts": "r36xx"},
 		{"id": "rk3326-d3", "name": "RK3326-D3", "group": "other", "panel": "4"},
@@ -5972,13 +6018,20 @@ function demo() {
 		{"id": "k36p4", "name": "K36 · Panel 4", "group": "clone", "panel": null, "clone": "k36p4"},
 		{"id": "ultrav1", "name": "R36 Ultra · V1", "group": "clone", "panel": null, "clone": "ultrav1"},
 		{"id": "ultrav2", "name": "R36 Ultra · V2", "group": "clone", "panel": null, "clone": "ultrav2"},
+		{"id": "ss2551", "name": "Y3506_V05_20251215 · 2551 (Panel 3)", "group": "clone", "panel": null, "clone": "ss2551"},
+		{"id": "ss2601", "name": "Y3506_V05_20251215 · 2601 (Panel 5)", "group": "clone", "panel": null, "clone": "ss2601"},
+		{"id": "ssp1", "name": "Y3506 · Panel 1", "group": "clone", "panel": null, "clone": "ssp1"},
+		{"id": "ssp2", "name": "Y3506 · Panel 2", "group": "clone", "panel": null, "clone": "ssp2"},
+		{"id": "ssp4", "name": "Y3506 · Panel 4", "group": "clone", "panel": null, "clone": "ssp4"},
 		{"id": "panel-0", "name": "Panel 0", "group": "panel", "panel": "0"},
 		{"id": "panel-1", "name": "Panel 1", "group": "panel", "panel": "1"},
 		{"id": "panel-2", "name": "Panel 2", "group": "panel", "panel": "2"},
 		{"id": "panel-3", "name": "Panel 3", "group": "panel", "panel": "3"},
 		{"id": "panel-4", "name": "Panel 4", "group": "panel", "panel": "4"},
 		{"id": "panel-4v22", "name": "Panel 4v22", "group": "panel", "panel": "4v22"},
-		{"id": "panel-plus", "name": "Panel Plus (720x720)", "group": "panel", "panel": "plus"}
+		{"id": "panel-plus", "name": "Panel Plus (720x720)", "group": "panel", "panel": "plus"},
+		{"id": "panel-r46h", "name": "Panel R46H (1024x768)", "group": "panel", "panel": "r46h"},
+		{"id": "panel-r46hv22", "name": "Panel R46H V22", "group": "panel", "panel": "r46hv22"}
 	]/* /r36s-boards */;
 	$("ver").textContent = q.get("ver") || "1.0.6";
 	demo.api = {
