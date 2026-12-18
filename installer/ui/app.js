@@ -3402,7 +3402,10 @@ function sheetCardInfo(x, body, info) {
 		fact("Added", dateText(x.added)),
 		fact("On the card", size(all) + " with its box art, video and saves"),
 		fact("SHA-1", sha1Cell(cardId, x.path, x.bytes), true));
-	body.replaceChildren(h("div", { class: "s-top" }, left, h("div", { class: "s-right" }, sec("Details", true, detail), facts, sheetActs(cardId, x.path, t.ext, x))));
+	const hist = detHist(x), detSec = sec("Details", true, detail, r && d ? [
+		hist.length ? h("button", { type: "button", class: "link", text: "Undo", title: "Put back the details as they were before your last change.", onclick: (e) => { e.preventDefault(); detWrite(x, hist[hist.length - 1], "Undone.", () => hist.pop()); } }) : null,
+		h("button", { type: "button", class: "link", text: "Edit", onclick: (e) => { e.preventDefault(); detEdit(x, d, detSec); } })] : null);
+	body.replaceChildren(h("div", { class: "s-top" }, left, h("div", { class: "s-right" }, detSec, facts, sheetActs(cardId, x.path, t.ext, x))));
 	sheetMusic(body, cardId, x.path, t.ext);
 	// On the handheld: its own settings, or its shelf's, changed as its rows change them
 	if (r) body.append(...sheetHand(x, info));
@@ -3433,6 +3436,64 @@ function sheetCardInfo(x, body, info) {
 			info.saves.map((v) => h("tr", null, h("td", { class: "s-mono", text: v.path.split("/").pop() }),
 				h("td", { text: SLOT_NAME[v.kind] || "Save state " + v.kind }), h("td", { text: dateText(v.modified) }), h("td", { class: "num", text: size(v.bytes) }))))
 		: h("p", { class: "s-note", text: "No saves." })));
+}
+
+// The details' undo list, for this run of the installer, by card and game
+const DET_HIST = new Map();
+function detHist(x) {
+	const k = gamesCard().id + "\n" + x.folder + "\n" + x.file;
+	if (!DET_HIST.has(k)) DET_HIST.set(k, []);
+	return DET_HIST.get(k);
+}
+const DET_FIELDS = [["year", "Year", 7], ["developer", "Developer", 95], ["publisher", "Publisher", 95], ["genres", "Genre", 127], ["players", "Players", 7]];
+const detOf = (d) => ({ year: d.year, publisher: d.publisher, developer: d.developer, players: d.players, genres: d.genres, synopsis: d.synopsis, es: d.es || null });
+
+// The details written to the card, then the sheet read again
+function detWrite(x, details, said, done) {
+	const ask = sheet.ask;
+	invoke("card_details", { card: gamesCard().id, folder: x.folder, file: x.file, details }).then(() => {
+		if (done) done();
+		if (ask !== sheet.ask) return;
+		sheet.said = said;
+		sheetDraw();
+	}, (e) => {
+		if (ask !== sheet.ask) return;
+		const m = $("s-det-said");
+		if (m) {
+			m.className = "s-said bad";
+			m.textContent = sentence(String(e));
+			m.closest(".s-edit").querySelectorAll("input, textarea, button").forEach((el) => { el.disabled = false; });
+		}
+		else { sheet.said = sentence(String(e)); sheetDraw(); }
+	});
+}
+
+// Edit: the details as fields, saved to the card's library
+function detEdit(x, d, secEl) {
+	const ins = DET_FIELDS.map(([k, label, max]) => [k, h("input", { type: "text", class: "s-name", value: d[k] || "", maxlength: max, "aria-label": label, spellcheck: "false" })]);
+	const text = h("textarea", { class: "s-name s-syn", rows: 5, maxlength: 4095, "aria-label": "Description" });
+	text.value = d.synopsis || "";
+	const back = () => sheetDraw();
+	const save = () => {
+		const now = detOf(d), want = { ...Object.fromEntries(ins.map(([k, el]) => [k, el.value.trim()])), synopsis: text.value.trim(), es: null };
+		if (DET_FIELDS.every(([k]) => want[k] === (now[k] || "")) && want.synopsis === (now.synopsis || "")) return back();
+		form.querySelectorAll("input, textarea, button").forEach((e) => { e.disabled = true; });
+		detWrite(x, want, "Details saved.", () => detHist(x).push(now));
+	};
+	const form = h("div", { class: "s-ask s-edit" },
+		h("table", { class: "s-facts" }, ins.map(([k, el]) => fact(DET_FIELDS.find((f) => f[0] === k)[1], el)), fact("Description", text)),
+		d.es ? h("p", { class: "s-note", text: "Once saved, gamelist.xml no longer updates these." }) : null,
+		h("p", null, h("button", { type: "button", class: "link", text: "Save", onclick: save }), " ", h("button", { type: "button", class: "link", text: "Cancel", onclick: back }), " ",
+			h("span", { class: "s-said", id: "s-det-said", role: "status" })));
+	form.addEventListener("keydown", (e) => {
+		if (e.key === "Escape") { e.preventDefault(); back(); }
+		else if (e.key === "Enter" && e.target.tagName === "INPUT") { e.preventDefault(); save(); }
+	});
+	secEl.open = true;
+	secEl.querySelector(".s-sa").hidden = true;
+	[...secEl.children].slice(1).forEach((c) => c.remove());
+	secEl.append(form);
+	ins[0][1].focus();
 }
 
 const RUMBLE = { off: "Off", low: "Low", medium: "Medium", full: "Full" };
@@ -6946,6 +7007,12 @@ function demo() {
 			case "game_tracks": return Promise.resolve(/Chrono|\.chd$/.test(args.path) ? [1, 2, 3, 4, 5].map((n) => [n, 60 + n * 17.5]) : []);
 			case "game_check": return new Promise((ok, no) => setTimeout(() => /Final/.test(args.path) ? no("disc 2: hunk 812 doesn't match its CRC") : ok({ tracks: 5, codec: "opus", bytes: 43e6 }), 400));
 			case "show_game": return Promise.resolve();
+			case "card_details": return new Promise((ok, no) => setTimeout(() => {
+				if (args.details.year.length > 7) return no("Year is too long: 7 characters at most.");
+				const g = ((demo.set = demo.set || {})[args.file] = demo.set[args.file] || {});
+				g.details = { title: "Chrono Trigger", esrb: "E", score: 19, scraped: Math.floor(Date.now() / 1000) - 86400 * 30, ...args.details, es: args.details.es || "" };
+				ok();
+			}, 200));
 			case "card_set": return new Promise((ok, no) => setTimeout(() => {
 				const g = ((demo.set = demo.set || {})[args.file] = demo.set[args.file] || {}), c = args.change;
 				if (c.what === "rumble" && /Final/.test(args.file)) return no("The card couldn't be written: attempt to write a readonly database");

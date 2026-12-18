@@ -1613,3 +1613,6 @@ h1 { margin: 0 0 4px; font-size: var(--title); font-weight: 600; }
 .s-hand select { font: inherit; font-size: 12.5px; padding: 2px 4px; border-radius: 6px; border: 1px solid var(--edge); background: var(--raised); color: var(--text); }
 .s-hand input[type=checkbox] { vertical-align: -2px; margin: 0 4px 0 0; }
 .s-said:empty { display: none; }
+.s-edit .s-facts td { width: 100%; }
+.s-edit input.s-name, .s-edit textarea.s-name { width: 100%; box-sizing: border-box; }
+.s-syn { resize: vertical; font-family: inherit; }

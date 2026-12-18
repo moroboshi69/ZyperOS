@@ -1111,6 +1111,13 @@ async fn card_set(card: String, tag: String, folder: String, file: String, chang
     tauri::async_runtime::spawn_blocking(move || cardset::change(&volume, &tag, &folder, &file, change)).await.map_err(|e| e.to_string())?
 }
 
+/// A card's game's details as the player writes them (cardset.rs)
+#[tauri::command]
+async fn card_details(card: String, folder: String, file: String, details: cardset::Edit) -> Result<(), String> {
+    let volume = card_volume(&card)?;
+    tauri::async_runtime::spawn_blocking(move || cardset::details_set(&volume, &folder, &file, details)).await.map_err(|e| e.to_string())?
+}
+
 /// A game's file shown in the computer's file manager, selected
 #[tauri::command]
 fn show_game(app: AppHandle, card: Option<String>, path: String) -> Result<(), String> {
@@ -2782,7 +2789,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![test_build, list_cards, latest_zyperos, installer_update, download_update,
                                                  restart_to_update, open_installer_releases, check_image, pick_image, pick_bios, find_bios, bios_info, card_usage, index_card, session::session_load, session::session_save, session::session_clear, games_room, measure_game, pm_prefetch, pm_prefetch_stop, session::made_kept, session::made_clear, pause_compressing, track_open, track_read, track_close, cover_bytes, video_encoder, open_games, eject_card,
                                                  check_pico8, pick_pico8, portmaster_latest, boards, start,
-                                                 cancel, prefetch, prefetch_stop, handheld_release, pick_games, scan_games, card_games, card_game_info, card_media, card_badge, game_sha1, game_tracks, game_check, show_game, scan_media, card_delete, card_rename, card_set, stop_scan,
+                                                 cancel, prefetch, prefetch_stop, handheld_release, pick_games, scan_games, card_games, card_game_info, card_media, card_badge, game_sha1, game_tracks, game_check, show_game, scan_media, card_delete, card_rename, card_set, card_details, stop_scan,
             pick_keep_folder,
             games_check,
                                                  game_on_card])

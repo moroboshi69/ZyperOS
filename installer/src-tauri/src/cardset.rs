@@ -275,6 +275,57 @@ pub fn change(volume: &Path, tag: &str, folder: &str, file: &str, c: Change) -> 
     .map_err(locked)
 }
 
+/// A game's details as the player writes them, and gamelist.xml's mark:
+/// None for the player's own (an edit), the mark it had for an undo
+#[derive(serde::Deserialize, Debug)]
+pub struct Edit {
+    pub year: String,
+    pub publisher: String,
+    pub developer: String,
+    pub players: String,
+    pub genres: String,
+    pub synopsis: String,
+    pub es: Option<String>,
+}
+
+/// The details' fields and their room in game_meta (src/db.h)
+const ROOM: &[(&str, usize)] = &[("Year", 8), ("Publisher", 96), ("Developer", 96), ("Players", 8), ("Genre", 128), ("Description", 4096)];
+
+/// The game's row given the player's details. Its gamelist.xml mark goes
+/// with an edit: the handheld's import writes the list's details again
+/// over a row it marked whose details differ (esmedia.c, es_import), and
+/// leaves a titled row without the mark alone, as another writer's
+pub fn details_set(volume: &Path, folder: &str, file: &str, e: Edit) -> Result<(), String> {
+    let vals = [&e.year, &e.publisher, &e.developer, &e.players, &e.genres, &e.synopsis];
+    for (v, (name, room)) in vals.iter().zip(ROOM) {
+        if v.len() >= *room {
+            return Err(format!("{name} is too long: {} characters at most.", room - 1));
+        }
+        if v.chars().any(|c| (c as u32) < 0x20 && c != '\n') {
+            return Err(format!("{name} has a character the handheld can't show."));
+        }
+    }
+    let lib = crate::carddel::open_library(volume).map_err(|_| "The card has no library yet. Start the handheld from it once.".to_string())?;
+    let has_es = lib.prepare("SELECT es FROM games LIMIT 0").is_ok();
+    let es = e.es.filter(|v| !v.is_empty());
+    let sql = if has_es {
+        "UPDATE games SET year=?1, publisher=?2, developer=?3, players=?4, genres=?5, synopsis=?6, es=?9 WHERE folder=?7 AND file=?8"
+    } else {
+        "UPDATE games SET year=?1, publisher=?2, developer=?3, players=?4, genres=?5, synopsis=?6 WHERE folder=?7 AND file=?8"
+    };
+    let mut st = lib.prepare(sql).map_err(|e| format!("The card couldn't be written: {e}"))?;
+    let n = if has_es {
+        st.execute(params![e.year, e.publisher, e.developer, e.players, e.genres, e.synopsis, folder, file, es])
+    } else {
+        st.execute(params![e.year, e.publisher, e.developer, e.players, e.genres, e.synopsis, folder, file])
+    }
+    .map_err(|e| format!("The card couldn't be written: {e}"))?;
+    if n == 0 {
+        return Err("The game has no details on the card anymore.".into());
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -337,6 +388,23 @@ mod tests {
         assert!(change(&v, tag, "Game Boy", "t.gb", Change::Core("nope".into())).is_err());
         change(&v, tag, "Game Boy", "t.gb", Change::Core(String::new())).unwrap();
         assert_eq!(hand(&v, tag, "Game Boy", "t.gb"), Hand { cores: h.cores.clone(), shelf_core: h.shelf_core.clone(), ..Hand::default() });
+        let _ = std::fs::remove_dir_all(&v);
+    }
+
+    #[test]
+    fn details_edited_and_undone() {
+        let v = std::env::temp_dir().join(format!("zyperos-cardset-d-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&v);
+        let lib = db(&v.join(".userdata/shared/.zyperos/library.db"));
+        lib.execute_batch("CREATE TABLE games(folder TEXT, file TEXT, year TEXT, publisher TEXT, developer TEXT, players TEXT, genres TEXT, esrb TEXT, note TEXT, synopsis TEXT, scraped INTEGER, title TEXT, renamed INTEGER, es TEXT, PRIMARY KEY(folder,file)); INSERT INTO games VALUES('SNES','a.sfc','1995','Square','Square','1','RPG','E','19','Old.',1,'A',0,'A');").unwrap();
+        let ed = |y: &str, es: Option<&str>| Edit { year: y.into(), publisher: "Square".into(), developer: "Square".into(), players: "1".into(), genres: "RPG".into(), synopsis: "New.\nTwo lines.".into(), es: es.map(String::from) };
+        details_set(&v, "SNES", "a.sfc", ed("1994", None)).unwrap();
+        let row = |c: &Connection| c.query_row("SELECT year, synopsis, es, title, note FROM games", [], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, Option<String>>(2)?, r.get::<_, String>(3)?, r.get::<_, String>(4)?))).unwrap();
+        assert_eq!(row(&lib), ("1994".into(), "New.\nTwo lines.".into(), None, "A".into(), "19".into()));
+        details_set(&v, "SNES", "a.sfc", ed("1995", Some("A"))).unwrap();
+        assert_eq!(row(&lib).2.as_deref(), Some("A"));
+        assert!(details_set(&v, "SNES", "a.sfc", ed("19950101", None)).unwrap_err().contains("Year"));
+        assert!(details_set(&v, "SNES", "b.sfc", ed("1995", None)).is_err());
         let _ = std::fs::remove_dir_all(&v);
     }
 
