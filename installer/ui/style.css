@@ -1606,3 +1606,6 @@ h1 { margin: 0 0 4px; font-size: var(--title); font-weight: 600; }
 .s-play { all: unset; cursor: pointer; width: 22px; height: 22px; border-radius: 99px; text-align: center; line-height: 22px; font-size: 10px; background: var(--raised); color: var(--text); }
 .s-play:hover, .s-play.on { background: var(--accent-ink); color: var(--surface); }
 .s-play:focus-visible { box-shadow: 0 0 0 2px rgba(var(--accent-ink-rgb), 0.5); }
+.s-acts .link.warn, .s-ask .link.warn { color: var(--warning); }
+.s-ask { display: block; margin-top: 4px; font-size: var(--meta); color: var(--text); }
+.s-ask .link { padding: 0 2px; }

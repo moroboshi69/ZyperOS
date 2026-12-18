@@ -10,6 +10,7 @@ mod art;
 mod bios;
 mod cards;
 mod cardindex;
+mod carddel;
 mod cardgames;
 mod cardinfo;
 mod cardlib;
@@ -1068,6 +1069,16 @@ async fn game_tracks(app: AppHandle, card: Option<String>, path: String) -> Resu
 async fn game_check(app: AppHandle, card: Option<String>, path: String) -> Result<cardinfo::Checked, String> {
     let path = sheet_path(&app, card, path)?;
     tauri::async_runtime::spawn_blocking(move || cardinfo::check(&path)).await.map_err(|e| e.to_string())?
+}
+
+/// Delete Game, as the handheld's (carddel.rs): the game and everything
+/// it keeps of it, held against every other game on the card
+#[tauri::command]
+async fn card_delete(card: String, tag: String, folder: String, file: String) -> Result<carddel::Deleted, String> {
+    let volume = card_volume(&card)?;
+    tauri::async_runtime::spawn_blocking(move || carddel::delete(&volume, &tag, &folder, &file))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 /// A game's file shown in the computer's file manager, selected
@@ -2741,7 +2752,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![test_build, list_cards, latest_zyperos, installer_update, download_update,
                                                  restart_to_update, open_installer_releases, check_image, pick_image, pick_bios, find_bios, bios_info, card_usage, index_card, session::session_load, session::session_save, session::session_clear, games_room, measure_game, pm_prefetch, pm_prefetch_stop, session::made_kept, session::made_clear, pause_compressing, track_open, track_read, track_close, cover_bytes, video_encoder, open_games, eject_card,
                                                  check_pico8, pick_pico8, portmaster_latest, boards, start,
-                                                 cancel, prefetch, prefetch_stop, handheld_release, pick_games, scan_games, card_games, card_game_info, card_media, card_badge, game_sha1, game_tracks, game_check, show_game, scan_media, stop_scan,
+                                                 cancel, prefetch, prefetch_stop, handheld_release, pick_games, scan_games, card_games, card_game_info, card_media, card_badge, game_sha1, game_tracks, game_check, show_game, scan_media, card_delete, stop_scan,
             pick_keep_folder,
             games_check,
                                                  game_on_card])

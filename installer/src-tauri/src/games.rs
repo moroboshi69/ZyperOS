@@ -55,6 +55,20 @@ use crate::convert::{self, Make};
 #[cfg(test)]
 use crate::writer::Progress;
 
+/// A shelf's first core, config/systems.cfg's: what Delete Game asks of
+/// it (fbneo, mame2003_plus, flycast, OpenBOR). The handheld runs a shelf
+/// of more than one on the one chosen; none of those whose choice would
+/// change Delete's plan has a second core that is one of these four
+pub fn shelf_core(tag: &str) -> String {
+    include_str!("../../../config/systems.cfg")
+        .lines()
+        .filter_map(|l| l.strip_prefix("sys|"))
+        .map(|l| l.split('|').collect::<Vec<_>>())
+        .find(|f| f.len() > 4 && f[3] == tag)
+        .map(|f| f[2].split(',').next().unwrap_or("").to_string())
+        .unwrap_or_default()
+}
+
 /// A shelf: config/systems.cfg's sys line (tag, Roms folder, extensions)
 pub struct Shelf {
     pub tag: &'static str,
@@ -1908,6 +1922,13 @@ mod tests {
 
     fn found(s: &Scan, name: &str) -> Game {
         s.games.iter().find(|g| g.name == name).unwrap_or_else(|| panic!("{name} not in {:?}", s.games)).clone()
+    }
+
+    #[test]
+    fn a_shelfs_core_is_its_first() {
+        assert_eq!((shelf_core("ARCADE"), shelf_core("MAME"), shelf_core("NAOMI"), shelf_core("DC")), ("fbneo".into(), "mame2003_plus".into(), "flycast2021".into(), "flycast2021".into()));
+        assert!(shelf_core("OPENBOR").contains("OpenBOR"));
+        assert_eq!(shelf_core("NOPE"), "");
     }
 
     #[test]

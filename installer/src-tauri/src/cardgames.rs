@@ -62,6 +62,17 @@ pub struct CardGame {
     pub added: Option<i64>,
 }
 
+impl CardGame {
+    /// The length of the folders of games it is kept in, before its own
+    /// part (the handheld's game_entry.dir): "RPGs" of "RPGs/FF7.chd", and
+    /// of "RPGs/FF7/ff7.cue" for a game that is its folder; 0 at the top
+    pub fn dir(&self) -> usize {
+        let parent = |f: &str| f.rfind('/').map_or("", |i| &f[..i]).to_string();
+        let kept = if self.own { parent(&parent(&self.file)) } else { parent(&self.file) };
+        kept.len()
+    }
+}
+
 fn ext_of(name: &str) -> Option<&str> {
     let base = name.rsplit('/').next().unwrap_or(name);
     match base.rfind('.') {
@@ -335,29 +346,32 @@ fn ext_is(name: &str, ext: &str) -> bool {
     ext_of(name).is_some_and(|e| e.eq_ignore_ascii_case(ext))
 }
 
-fn sheet_is(name: &str) -> bool {
+pub(crate) fn sheet_is(name: &str) -> bool {
     ["cue", "gdi", "toc", "m3u"].iter().any(|e| ext_is(name, e))
 }
 
 /// What the sheet at `rel` in the console's folder `root` names, as paths in
 /// that folder, an .m3u's sheets read for their tracks too at `depth` 0
-/// (sheet.c, sheet_read)
-fn sheet_read(root: &Path, rel: &str, names: &mut Vec<String>, depth: usize) {
+/// (sheet.c, sheet_read). True when a name leads out of the folder, which
+/// Delete Game refuses (its sheet_names.outside)
+pub(crate) fn sheet_read(root: &Path, rel: &str, names: &mut Vec<String>, depth: usize) -> bool {
+    let mut outside = false;
     use std::io::Read;
     let dir = rel.rfind('/').map_or("", |i| &rel[..i]);
     let (m3u, gdi) = (ext_is(rel, "m3u"), ext_is(rel, "gdi"));
     let mut buf = Vec::new();
-    let Ok(f) = std::fs::File::open(root.join(rel)) else { return };
+    let Ok(f) = std::fs::File::open(root.join(rel)) else { return false };
     if f.take(SHEET_MAX).read_to_end(&mut buf).is_err() {
-        return;
+        return false;
     }
     let text = String::from_utf8_lossy(&buf);
-    let mut add = |raw: &str| {
-        if let Some(r) = sheet_join(dir, raw) {
+    let mut add = |raw: &str| match sheet_join(dir, raw) {
+        Some(r) => {
             if !names.iter().any(|n| n.eq_ignore_ascii_case(&r)) {
                 names.push(r);
             }
         }
+        None => outside = true,
     };
     for (i, line) in text.split(['\r', '\n']).filter(|l| !l.is_empty()).enumerate() {
         let mut p = line.trim_start_matches([' ', '\t']);
@@ -413,14 +427,15 @@ fn sheet_read(root: &Path, rel: &str, names: &mut Vec<String>, depth: usize) {
         for i in 0..n {
             if sheet_is(&names[i]) && !ext_is(&names[i], "m3u") {
                 let r = names[i].clone();
-                sheet_read(root, &r, names, depth + 1);
+                outside |= sheet_read(root, &r, names, depth + 1);
             }
         }
     }
+    outside
 }
 
 /// The files kept beside a game's file by its stem (sheet.c, sheet_sides)
-fn sheet_sides(file: &str) -> &'static [&'static str] {
+pub(crate) fn sheet_sides(file: &str) -> &'static [&'static str] {
     for (ext, with) in [("ccd", &["img", "sub"][..]), ("mds", &["mdf"][..]), ("mdf", &["mds"][..]), ("cue", &["sbi"][..])] {
         if ext_is(file, ext) {
             return with;

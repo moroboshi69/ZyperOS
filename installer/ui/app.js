@@ -3119,10 +3119,11 @@ function picBox(name, has, video, load) {
 // check a .hive or .chd (or a .m3u of them) as Beehive does
 const CHECKABLE = new Set(["hive", "chd", "m3u"]);
 const isMac = /Mac/.test(navigator.userAgent);
-function sheetActs(card, path, ext) {
+function sheetActs(card, path, ext, x) {
 	const ask = sheet.ask;
 	ext = (ext || "").replace(/^\./, "");
-	const said = h("span", { class: "s-said", role: "status" });
+	const said = h("span", { class: "s-said", role: "status", text: sheet.said || "" });
+	sheet.said = "";
 	const check = CHECKABLE.has(ext) ? h("button", { type: "button", class: "link", text: "Check file", title: "Reads the whole file and compares every hash, as Beehive's Check does.", onclick: () => {
 		check.disabled = true;
 		said.className = "s-said";
@@ -3139,7 +3140,37 @@ function sheetActs(card, path, ext) {
 	const show = h("button", { type: "button", class: "link", text: isMac ? "Show in Finder" : "Show in folder", onclick: () => {
 		invoke("show_game", { card, path }).catch((e) => { said.className = "s-said bad"; said.textContent = sentence(String(e)); });
 	} });
-	return h("div", { class: "s-acts" }, show, check, said);
+	// Delete, as the handheld's Delete Game: asked first, in the sheet
+	const del = card && x ? h("button", { type: "button", class: "link warn", text: "Delete…", title: "Delete from the card, with its box art, video, achievements, saves and states, as the handheld's Delete Game.", onclick: () => {
+		const ok = h("button", { type: "button", class: "link warn", text: "Delete", onclick: () => sheetDelete(x, said, row) });
+		const row = h("span", { class: "s-ask" }, "Delete " + x.name + " from the card? ", ok, " ", h("button", { type: "button", class: "link", text: "Cancel", onclick: () => row.replaceWith(acts) }));
+		acts.replaceWith(row);
+		ok.focus();
+	} }) : null;
+	const acts = h("div", { class: "s-acts" }, show, check, del, said);
+	return acts;
+}
+
+// The game deleted from the card, then the next one's sheet, the card read again
+function sheetDelete(x, said, row) {
+	const ask = sheet.ask;
+	row.replaceChildren("Deleting " + x.name + "…");
+	invoke("card_delete", { card: gamesCard().id, tag: x.tag, folder: x.folder, file: x.file }).then((r) => {
+		const d = r.done;
+		const left = d.failed ? " " + plural(d.failed, "file", "files") + " couldn't be deleted." : "";
+		const text = "Deleted " + x.name + ": " + size(d.bytes) + " freed." + left;
+		state.games.cardAsk++;
+		render();
+		if (ask !== sheet.ask) return;
+		sheet.list = sheet.list.filter((y) => y !== x);
+		if (!sheet.list.length) return sheetClose();
+		sheet.at = Math.min(sheet.at, sheet.list.length - 1);
+		sheet.said = text;
+		sheetDraw();
+	}, (e) => {
+		if (ask !== sheet.ask) return;
+		row.replaceChildren(h("span", { class: "s-said bad", text: sentence(String(e)) }));
+	});
 }
 
 // The game's music (a .hive's tracks, a .chd's CD audio), each to play
@@ -3327,7 +3358,7 @@ function sheetCardInfo(x, body, info) {
 		fact("Added", dateText(x.added)),
 		fact("On the card", size(all) + " with its box art, video and saves"),
 		fact("SHA-1", sha1Cell(cardId, x.path, x.bytes), true));
-	body.replaceChildren(h("div", { class: "s-top" }, left, h("div", { class: "s-right" }, sec("Details", true, detail), facts, sheetActs(cardId, x.path, t.ext))));
+	body.replaceChildren(h("div", { class: "s-top" }, left, h("div", { class: "s-right" }, sec("Details", true, detail), facts, sheetActs(cardId, x.path, t.ext, x))));
 	sheetMusic(body, cardId, x.path, t.ext);
 	// On the handheld: its own settings, or its shelf's
 	if (r) {
@@ -6819,6 +6850,8 @@ function demo() {
 			case "game_tracks": return Promise.resolve(/Chrono|\.chd$/.test(args.path) ? [1, 2, 3, 4, 5].map((n) => [n, 60 + n * 17.5]) : []);
 			case "game_check": return new Promise((ok, no) => setTimeout(() => /Final/.test(args.path) ? no("disc 2: hunk 812 doesn't match its CRC") : ok({ tracks: 5, codec: "opus", bytes: 43e6 }), 400));
 			case "show_game": return Promise.resolve();
+			case "card_delete": return new Promise((ok, no) => setTimeout(() => /mslug/.test(args.file) ? no("mslugx is a BIOS set the other games need. It stays.")
+				: (demo.deleted = (demo.deleted || new Set()).add(args.file), ok({ done: { game_gone: true, files: 6, folders: 1, bytes: 43e6, failed: 0, kept: 0 }, rows: 4, lists: 0 })), 300));
 			case "scan_media": return new Promise((ok) => {
 				const c = document.createElement("canvas");
 				c.width = 60; c.height = 80;
@@ -6835,7 +6868,7 @@ function demo() {
 				["PCE", "TurboGrafx-16", "Ys Book I & II (Japan).chd", "Ys Book I & II (Japan)", 380e6, 1, 1, 1765700000],
 				["GB", "Game Boy", "Tetris (World).gb", "Tetris (World)", 32768, 1, 1, 1700000000],
 				["ARCADE", "Arcade", "mslugx.zip", "mslugx", 50e6, 1, 1, 1765000000],
-			].map(([tag, folder, file, name, bytes, files, discs, added]) => ({ tag, folder, file, name, path: "/Volumes/ZYPEROS/Roms/" + folder + "/" + file, bytes, files, discs, added })));
+			].filter((r) => !(demo.deleted && demo.deleted.has(r[2]))).map(([tag, folder, file, name, bytes, files, discs, added]) => ({ tag, folder, file, name, path: "/Volumes/ZYPEROS/Roms/" + folder + "/" + file, bytes, files, discs, added })));
 			case "pick_keep_folder": return Promise.resolve("/Users/you/Games/Compressed");
 			// What the card has: the games found on it, and 2 GB free
 			// (?full for 200 MB)
