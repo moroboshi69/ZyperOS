@@ -208,12 +208,12 @@
 	     player chooses, and what was left out and why (app.js,
 	     renderGames(); games.rs) -->
 	<section class="step" data-step="games" hidden>
-		<!-- Add Files' sources, as a row of buttons, each with what it holds
+		<!-- Add Files' sources, as a row of tabs, each with what it holds
 		     beside it and its pane under it (app.js, popOpen): one open at a time -->
 		<div class="src-row" id="src-row">
-			<button class="src-btn" type="button" id="src-files" data-pop="pop-files" aria-expanded="false" aria-haspopup="dialog">Game files… <span class="scope" id="sources-sum"></span></button>
-			<button class="src-btn" type="button" id="src-bios" data-pop="pop-bios" aria-expanded="false" aria-haspopup="dialog">BIOS files… <span class="scope" id="bios-sum"></span></button>
-			<button class="src-btn" type="button" id="src-media" data-pop="pop-media" aria-expanded="false" aria-haspopup="dialog"><span aria-hidden="true">↓</span> Box art and videos… <span class="scope" id="media-sum"></span></button>
+			<button class="src-btn" type="button" id="src-files" data-pop="pop-files" aria-expanded="false" aria-haspopup="dialog">Game files <span class="scope" id="sources-sum"></span></button>
+			<button class="src-btn" type="button" id="src-bios" data-pop="pop-bios" aria-expanded="false" aria-haspopup="dialog">BIOS files <span class="scope" id="bios-sum"></span></button>
+			<button class="src-btn" type="button" id="src-media" data-pop="pop-media" aria-expanded="false" aria-haspopup="dialog">Box art and videos <span class="scope" id="media-sum"></span></button>
 			<!-- Add games and more: the player's PICO-8 zip, and PortMaster
 			     for use without Wi-Fi, each checked once added -->
 			<button class="src-btn src-extra" type="button" id="games-pico8" hidden>Add PICO-8</button>
@@ -221,7 +221,7 @@
 		</div>
 		<!-- Game files…: Add, then each folder or file added with its x -->
 		<div class="src-pop" id="pop-files" role="dialog" aria-label="Game files" hidden>
-			<div class="fm-add"><button class="link add-b" type="button" data-addmenu><svg class="add-i" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.6" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 4.9v6.2M4.9 8h6.2" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>Add</button><span class="hint" id="games-drop">folders or files, or drop them on this window</span></div>
+			<div class="pane-top"><button class="link add-b" type="button" data-addmenu><svg class="add-i" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.6" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 4.9v6.2M4.9 8h6.2" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>Add</button><span class="hint" id="games-drop">folders or files, or drop them on this window</span></div>
 			<div class="list" id="game-sources"></div>
 			<p class="pop-none" id="sources-none">Nothing added yet</p>
 		</div>
@@ -232,9 +232,9 @@
 		</div>
 		<!-- BIOS files…: those the games selected need, those on the card,
 		     the optional ones folded; each its box to copy it or not -->
-		<div class="src-pop" id="pop-bios" role="dialog" aria-labelledby="bios-head" hidden>
+		<div class="src-pop" id="pop-bios" role="dialog" aria-label="BIOS files" hidden>
 			<section class="bios-panel" id="bios-panel">
-				<div class="bios-top"><h2 id="bios-head">BIOS files</h2><span class="bios-found" id="bios-found" hidden></span><button class="link add-b keep-width" type="button" id="bios-look" title="Choose a folder to look in for BIOS files"><span><svg class="add-i" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.6" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 4.9v6.2M4.9 8h6.2" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>Add</span><span><i class="spin" aria-hidden="true"></i>Looking…</span></button></div>
+				<div class="pane-top"><button class="link add-b keep-width" type="button" id="bios-look" title="Choose a folder to look in for BIOS files"><span><svg class="add-i" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.6" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 4.9v6.2M4.9 8h6.2" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>Add</span><span><i class="spin" aria-hidden="true"></i>Looking…</span></button><span class="hint">folder</span><span class="bios-found" id="bios-found" hidden></span></div>
 				<p class="bios-sub" id="bios-sub"></p>
 				<div id="bios-rows"></div>
 				<p class="bm-note">Copied to the card's Bios folder. Clear a box to leave that file behind.</p>
@@ -245,7 +245,7 @@
 		     covers and videos each made smaller or not (shrink.rs) -->
 		<div class="src-pop" id="pop-media" role="dialog" aria-labelledby="media-head" hidden>
 		<section class="media-pane" id="media-pane" hidden>
-			<h2 class="mh" id="media-head">Copy existing media to card</h2>
+			<h2 class="mh" id="media-head">Copy local media to card</h2>
 			<!-- looked for once the games are in the table (app.js, scanMedia) -->
 			<div class="media-looking" id="media-looking" role="status" hidden>
 				<span id="media-looking-what"></span>
@@ -262,7 +262,7 @@
 				<span class="media-name" id="media-covers-name">Box art</span>
 				<span class="media-what" data-what="covers"></span>
 				<select id="cover-level" aria-label="Box art size">
-					<option value="">Full size</option>
+					<option value="">Original</option>
 					<option value="lossless">Smaller · Lossless</option>
 					<option value="sharp">Smaller · Sharp</option>
 					<option value="balanced">Smaller · Balanced</option>
@@ -274,7 +274,7 @@
 				<span class="media-name" id="media-videos-name">Videos</span>
 				<span class="media-what" data-what="videos"></span>
 				<select id="video-level" aria-label="Video size">
-					<option value="">Full size</option>
+					<option value="">Original</option>
 					<option value="light">Smaller · Light</option>
 					<option value="balanced">Smaller · Balanced</option>
 					<option value="small">Smaller · Small</option>
@@ -287,7 +287,7 @@
 			<p class="pop-none" id="media-none">No box art or videos came with your games.</p>
 		<!-- Box art downloaded now, put on the card by Install (app.js, dlRun) -->
 		<section class="dl-pane" id="dl-pane" aria-labelledby="dl-head">
-			<h2 class="mh" id="dl-head">Download and add</h2>
+			<h2 class="mh" id="dl-head">Scrape and add new media to the card</h2>
 			<p class="dl-scope" id="dl-scope"></p>
 			<label class="dl-row"><input type="checkbox" id="dl-art" checked> Box art</label>
 			<div class="dl-row dl-keep"><span>Existing media</span>
@@ -300,7 +300,8 @@
 			<div class="dl-kept" id="dl-kept"></div>
 			<div class="dl-go"><span class="s-said" id="dl-said" role="status"></span>
 				<button type="button" id="dl-stop" hidden>Stop</button>
-				<button type="button" class="go" id="dl-go">Download</button></div>
+				<button type="button" class="go" id="dl-go">Download Media</button></div>
+			<p class="dl-why" id="dl-why"></p>
 		</section>
 		</div>
 		<!-- The card changed under the installer (main.rs's watch): read it again? -->

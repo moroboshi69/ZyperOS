@@ -1072,6 +1072,59 @@ async fn card_art_remove(card: String, folder: String, name: String) -> Result<(
     std::fs::remove_file(&p).map_err(|e| format!("Deleting {}: {e}", p.display()))
 }
 
+static VIDEO_PICK: std::sync::Mutex<Option<PathBuf>> = std::sync::Mutex::new(None);
+
+/// A video for a card's game chosen on this computer: an MP4
+#[tauri::command]
+async fn pick_video_file(app: AppHandle) -> Result<Option<String>, String> {
+    use tauri_plugin_dialog::DialogExt;
+    tauri::async_runtime::spawn_blocking(move || {
+        let picked = pickers::start(&app, pickers::VIDEO, app.dialog().file().set_title("Choose the video").add_filter("MP4 videos", &["mp4"])).blocking_pick_file();
+        let picked = picked.map(|p| p.into_path().map_err(|e| format!("Opening that: {e}"))).transpose()?;
+        if let Some(d) = picked.as_ref().and_then(|p| p.parent()) {
+            pickers::keep(&app, pickers::VIDEO, d);
+        }
+        *VIDEO_PICK.lock().unwrap() = picked.clone();
+        Ok(picked.map(|p| p.to_string_lossy().into_owned()))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// A card's game given the video chosen (pick_video_file), as it is, in
+/// ZyperOS's own .media, where the handheld looks first
+/// (cardinfo::game_media), replacing what it had there. Its bytes
+#[tauri::command]
+async fn card_video_put(card: String, folder: String, name: String) -> Result<u64, String> {
+    let volume = card_volume(&card)?;
+    let picked = VIDEO_PICK.lock().unwrap().take().ok_or("Choose a video first.")?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let dir = volume.join("Roms").join(&folder).join(".media");
+        std::fs::create_dir_all(&dir).map_err(|e| format!("Making {}: {e}", dir.display()))?;
+        let to = format!("{name}.mp4");
+        games::put_file(&dir, &to, &picked, true)?;
+        Ok(std::fs::metadata(dir.join(&to)).map(|m| m.len()).unwrap_or(0))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// A card's game's video in ZyperOS's own .media deleted, as
+/// card_art_remove deletes its box art: only there
+#[tauri::command]
+async fn card_video_remove(card: String, folder: String, name: String) -> Result<(), String> {
+    let volume = card_volume(&card)?;
+    let p = volume.join("Roms").join(&folder).join(".media").join(format!("{name}.mp4"));
+    std::fs::remove_file(&p).map_err(|e| format!("Deleting {}: {e}", p.display()))
+}
+
+/// A BIOS file deleted from the card's Bios folder (bios::delete_on_card)
+#[tauri::command]
+async fn card_bios_delete(card: String, key: String) -> Result<(), String> {
+    let volume = card_volume(&card)?;
+    tauri::async_runtime::spawn_blocking(move || bios::delete_on_card(&volume, &key)).await.map_err(|e| e.to_string())?
+}
+
 /// The downloads kept on this computer, in bytes
 #[tauri::command]
 async fn art_kept(app: AppHandle) -> Result<u64, String> {
@@ -1494,6 +1547,19 @@ async fn scan_media(app: AppHandle, scan: u64, id: usize, video: bool) -> Result
         .await
         .map_err(|e| e.to_string())??;
     Ok(tauri::ipc::Response::new(bytes))
+}
+
+/// Game `id`'s details in its folder's gamelist.xml, as the handheld would
+/// import them (esmedia::details); None where it has none
+#[tauri::command]
+fn scan_details(app: AppHandle, scan: u64, id: usize) -> Result<Option<esmedia::EsDetails>, String> {
+    let games = app.state::<Games>();
+    let s = scan_named(&games, scan)?;
+    let s = s.as_ref().expect("named");
+    let Some(m) = s.media.get(id).cloned().flatten() else { return Ok(None) };
+    let (Some(list), Some(at)) = (s.es.get(m.list), m.entry) else { return Ok(None) };
+    let g = s.games.get(id).ok_or("No such game.")?;
+    Ok(list.entries.get(at).and_then(|e| esmedia::details(e, &g.name)))
 }
 
 /// Add games: the player's folders and files looked through for games
@@ -3178,9 +3244,9 @@ fn main() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![test_build, list_cards, latest_zyperos, installer_update, download_update,
-                                                 restart_to_update, open_installer_releases, check_image, pick_image, pick_bios, find_bios, bios_info, card_usage, index_card, session::session_load, session::session_save, session::session_clear, games_room, measure_game, pm_prefetch, pm_prefetch_stop, session::made_kept, session::made_clear, pause_compressing, track_open, track_read, track_close, cover_bytes, video_encoder, open_games, eject_card,
+                                                 restart_to_update, open_installer_releases, check_image, pick_image, pick_bios, find_bios, card_bios_delete, bios_info, card_usage, index_card, session::session_load, session::session_save, session::session_clear, games_room, measure_game, pm_prefetch, pm_prefetch_stop, session::made_kept, session::made_clear, pause_compressing, track_open, track_read, track_close, cover_bytes, video_encoder, open_games, eject_card,
                                                  check_pico8, pick_pico8, portmaster_latest, boards, start,
-                                                 cancel, prefetch, prefetch_stop, handheld_release, pick_games, scan_games, card_games, art_fetch, art_kept, art_forget, pick_art_file, card_art_put, card_art_remove, card_game_info, card_media, card_badge, game_sha1, game_tracks, game_check, show_game, scan_media, card_delete, card_rename, card_title, card_set, card_details, backup_folder, pick_backup_folder, card_backup, card_backup_stop, show_backup, game_parts, game_save_music, card_compress_offer, card_compress, card_compress_stop, pick_replace_file, card_replace_preview, card_replace, card_replace_stop, pick_missing_file, card_add_missing, stop_scan,
+                                                 cancel, prefetch, prefetch_stop, handheld_release, pick_games, scan_games, card_games, art_fetch, art_kept, art_forget, pick_art_file, card_art_put, card_art_remove, pick_video_file, card_video_put, card_video_remove, card_game_info, card_media, card_badge, game_sha1, game_tracks, game_check, show_game, scan_media, scan_details, card_delete, card_rename, card_title, card_set, card_details, backup_folder, pick_backup_folder, card_backup, card_backup_stop, show_backup, game_parts, game_save_music, card_compress_offer, card_compress, card_compress_stop, pick_replace_file, card_replace_preview, card_replace, card_replace_stop, pick_missing_file, card_add_missing, stop_scan,
             pick_keep_folder,
             games_check,
                                                  game_on_card])

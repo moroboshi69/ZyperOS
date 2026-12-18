@@ -153,6 +153,19 @@ pub fn on_card(card: &crate::cardindex::CardIndex) -> Vec<(&'static str, &'stati
     out
 }
 
+/// BIOS `key`'s file deleted from the card's Bios folder: the first of its
+/// names there, the one on_card finds and the launcher takes
+pub fn delete_on_card(volume: &Path, key: &str) -> Result<(), String> {
+    let b = ALL.iter().find(|b| b.key == key).ok_or("That BIOS file isn't known.")?;
+    let p = b
+        .names
+        .iter()
+        .map(|n| n.split('/').fold(volume.join("Bios"), |p, part| p.join(part)))
+        .find(|p| p.is_file())
+        .ok_or("It isn't on the card anymore.")?;
+    std::fs::remove_file(&p).map_err(|e| format!("Deleting {}: {e}", p.display()))
+}
+
 /// The files under `dir` (its folders too, `depth` deep, none hidden, no
 /// link followed) named as a BIOS the installer knows: a player's BIOS
 /// folder, wherever its files are in it
@@ -319,6 +332,11 @@ mod tests {
         assert!(on.contains(&("DC-disc", "dc/dc_boot.bin", false)), "{on:?}");
         let f = found(&card.join("Bios").join("disksys.rom")).unwrap();
         assert_eq!((f.key, f.name, f.good), ("NES-fds", "disksys.rom", true));
+        // Deleted from the card: the one in a folder too; then not there
+        delete_on_card(&card, "DC-disc").unwrap();
+        assert!(!card.join("Bios").join("dc").join("dc_boot.bin").exists());
+        assert!(delete_on_card(&card, "DC-disc").is_err());
+        assert!(card.join("Bios").join("disksys.rom").exists());
         // Copied in, a folder made for one that has one; a bad size refused
         let mine = dir.join("mine");
         std::fs::create_dir_all(&mine).unwrap();

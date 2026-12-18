@@ -308,3 +308,52 @@ fn a_hives_parts_and_music() {
     assert!(again.ends_with("Robo Aleste (USA) (2)"), "never over the first");
     std::fs::remove_dir_all(&dest).unwrap();
 }
+
+#[test]
+#[ignore]
+fn a_real_lists_details() {
+    let text = std::fs::read_to_string(var("LIST")).unwrap();
+    let entries = crate::esmedia::parse(&text).expect("a list");
+    let mut with = 0;
+    for e in &entries {
+        let stem = e.field("path").unwrap_or("").rsplit('/').next().unwrap_or("").rsplit_once('.').map(|x| x.0.to_string()).unwrap_or_default();
+        if let Some(d) = crate::esmedia::details(e, &stem) {
+            if with < 3 {
+                println!("{stem}: {:?} · {} · {} · {} · score {:?} · {} chars", d.title, d.year, d.developer, d.genres, d.score, d.synopsis.len());
+            }
+            with += 1;
+        }
+    }
+    println!("{with} of {} entries with details", entries.len());
+}
+
+#[test]
+#[ignore]
+fn a_real_cards_bios_and_video() {
+    // BIOS Delete, as card_bios_delete does: the file gone, then put back
+    let v = var("CARD");
+    let bin = v.join("Bios").join("bios_CD_U.bin");
+    let keep = std::fs::read(&bin).expect("bios_CD_U.bin on the card");
+    assert!(crate::bios::on_card(&crate::cardindex::CardIndex::read(&v)).iter().any(|b| b.0 == "SEGACD-disc"));
+    crate::bios::delete_on_card(&v, "SEGACD-disc").unwrap();
+    assert!(!bin.exists());
+    assert!(!crate::bios::on_card(&crate::cardindex::CardIndex::read(&v)).iter().any(|b| b.0 == "SEGACD-disc"));
+    assert!(crate::bios::delete_on_card(&v, "SEGACD-disc").is_err());
+    std::fs::write(&bin, &keep).unwrap();
+    println!("BIOS deleted and put back: {} bytes", keep.len());
+    // A video chosen, as card_video_put does, then deleted as card_video_remove does
+    let shelf = v.join("Roms").join("Genesis");
+    let file = "Sonic The Hedgehog (USA, Europe).md";
+    let name = "Sonic The Hedgehog (USA, Europe)";
+    std::fs::write(shelf.join(file), vec![0u8; 512 * 1024]).unwrap();
+    let dir = shelf.join(".media");
+    std::fs::create_dir_all(&dir).unwrap();
+    crate::games::put_file(&dir, &format!("{name}.mp4"), &var("VIDEO"), true).unwrap();
+    let (_, vid) = cardinfo::game_media(&v, "Genesis", file, name, None);
+    println!("video: {:?}", vid);
+    assert_eq!(vid.as_deref(), Some(dir.join(format!("{name}.mp4")).as_path()));
+    std::fs::remove_file(dir.join(format!("{name}.mp4"))).unwrap();
+    assert_eq!(cardinfo::game_media(&v, "Genesis", file, name, None).1, None);
+    std::fs::remove_file(shelf.join(file)).unwrap();
+    let _ = std::fs::remove_dir(&dir);
+}

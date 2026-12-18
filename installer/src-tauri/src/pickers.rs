@@ -19,6 +19,7 @@ pub const BACKUP: &str = "backup";
 pub const REPLACE: &str = "replace";
 pub const MISSING: &str = "missing";
 pub const ART: &str = "art";
+pub const VIDEO: &str = "video";
 
 fn file(app: &AppHandle) -> Option<PathBuf> {
     match app.path().app_config_dir() {

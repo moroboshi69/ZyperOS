@@ -89,6 +89,41 @@ impl Entry {
     }
 }
 
+/// A game's details in a list, as the handheld reads them (esmedia.c,
+/// details_of): `name` its file's stem, whose own name in the list is no
+/// title of its own; the year from any date ES writes, 1970 none; the
+/// rating out of 20
+#[derive(serde::Serialize, Debug, Default, PartialEq)]
+pub struct EsDetails {
+    pub title: String,
+    pub synopsis: String,
+    pub year: String,
+    pub genres: String,
+    pub players: String,
+    pub developer: String,
+    pub publisher: String,
+    pub score: Option<u32>,
+}
+
+pub fn details(e: &Entry, name: &str) -> Option<EsDetails> {
+    let f = |tag: &str| e.field(tag).map(|v| unescape(v).trim_matches([' ', '\t', '\n', '\r']).to_string()).unwrap_or_default();
+    let title = f("name");
+    let date = f("releasedate");
+    let year = if date.len() >= 4 && date.bytes().take(4).all(|b| b.is_ascii_digit()) && &date[..4] != "1970" { date[..4].to_string() } else { String::new() };
+    let score = f("rating").parse::<f64>().ok().filter(|r| *r > 0.0 && *r <= 1.0).map(|r| (r * 20.0 + 0.5) as u32);
+    let d = EsDetails {
+        title: if title != name { crate::cardrn::title_text(&title) } else { String::new() },
+        synopsis: f("desc"),
+        year,
+        genres: f("genre"),
+        players: f("players"),
+        developer: f("developer"),
+        publisher: f("publisher"),
+        score,
+    };
+    (d != EsDetails::default()).then_some(d)
+}
+
 fn unescape(s: &str) -> String {
     s.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&apos;", "'").replace("&amp;", "&")
 }
@@ -548,6 +583,12 @@ mod tests {
         assert_eq!(e[0].attrs, " id=\"3\" source=\"ScreenScraper.fr\"");
         assert_eq!(e[0].field("path"), Some("./Sonic &amp; Knuckles.md"));
         assert_eq!(e[0].field("rating"), None);
+        let d = details(&e[0], "Sonic & Knuckles").expect("a desc");
+        assert_eq!((d.title.as_str(), d.synopsis.as_str(), d.score), ("", "Go.", None), "its stem is no title of its own");
+        let e = parse("<gameList><game><path>./a.md</path><name>Alpha &amp; Co</name><releasedate>19961121T000000</releasedate><rating>0.9</rating><players>1-2</players></game><game><path>./b.md</path><releasedate>19700101T000000</releasedate></game></gameList>").unwrap();
+        let d = details(&e[0], "a").unwrap();
+        assert_eq!((d.title.as_str(), d.year.as_str(), d.score, d.players.as_str()), ("Alpha & Co", "1996", Some(18), "1-2"));
+        assert_eq!(details(&e[1], "b"), None, "1970 is ES's no date");
         assert!(parse("<html></html>").is_none());
     }
 
