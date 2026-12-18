@@ -11,6 +11,7 @@ mod bios;
 mod cards;
 mod cardindex;
 mod cardbak;
+mod cardcomp;
 mod carddel;
 mod cardgames;
 mod cardrn;
@@ -1200,6 +1201,48 @@ fn show_backup(dir: String) -> Result<(), String> {
     #[cfg(target_os = "linux")]
     let r = std::process::Command::new("xdg-open").arg(&dir).spawn();
     r.map(|_| ()).map_err(|e| e.to_string())
+}
+
+static COMPRESS_STOP: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+#[derive(Clone, serde::Serialize)]
+struct CompressProgress {
+    step: &'static str,
+    done: f64,
+}
+
+/// What Compress offers for a card's game (cardcomp.rs)
+#[tauri::command]
+async fn card_compress_offer(card: String, tag: String, folder: String, file: String) -> Result<cardcomp::Offer, String> {
+    let volume = card_volume(&card)?;
+    tauri::async_runtime::spawn_blocking(move || cardcomp::offer(&volume, &tag, &folder, &file)).await.map_err(|e| e.to_string())?
+}
+
+/// A card's game compressed, "compress-progress" telling how far
+#[tauri::command]
+async fn card_compress(app: AppHandle, card: String, tag: String, folder: String, file: String, make: convert::Make, preset: beehive::pack::Preset) -> Result<cardcomp::Compressed, String> {
+    let volume = card_volume(&card)?;
+    COMPRESS_STOP.store(false, std::sync::atomic::Ordering::Relaxed);
+    tauri::async_runtime::spawn_blocking(move || {
+        // told ten times a second at most
+        let last = Mutex::new(std::time::Instant::now());
+        let progress = |step: &str, done: f64| {
+            let mut l = last.lock().unwrap();
+            if l.elapsed().as_millis() >= 100 {
+                *l = std::time::Instant::now();
+                let step = if step == "make" { "make" } else { "copy" };
+                let _ = app.emit("compress-progress", CompressProgress { step, done });
+            }
+        };
+        cardcomp::compress(&volume, &tag, &folder, &file, make, preset, &progress, &COMPRESS_STOP)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+fn card_compress_stop() {
+    COMPRESS_STOP.store(true, std::sync::atomic::Ordering::Relaxed);
 }
 
 /// A game's file shown in the computer's file manager, selected
@@ -2873,7 +2916,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![test_build, list_cards, latest_zyperos, installer_update, download_update,
                                                  restart_to_update, open_installer_releases, check_image, pick_image, pick_bios, find_bios, bios_info, card_usage, index_card, session::session_load, session::session_save, session::session_clear, games_room, measure_game, pm_prefetch, pm_prefetch_stop, session::made_kept, session::made_clear, pause_compressing, track_open, track_read, track_close, cover_bytes, video_encoder, open_games, eject_card,
                                                  check_pico8, pick_pico8, portmaster_latest, boards, start,
-                                                 cancel, prefetch, prefetch_stop, handheld_release, pick_games, scan_games, card_games, card_game_info, card_media, card_badge, game_sha1, game_tracks, game_check, show_game, scan_media, card_delete, card_rename, card_set, card_details, backup_folder, pick_backup_folder, card_backup, card_backup_stop, show_backup, stop_scan,
+                                                 cancel, prefetch, prefetch_stop, handheld_release, pick_games, scan_games, card_games, card_game_info, card_media, card_badge, game_sha1, game_tracks, game_check, show_game, scan_media, card_delete, card_rename, card_set, card_details, backup_folder, pick_backup_folder, card_backup, card_backup_stop, show_backup, card_compress_offer, card_compress, card_compress_stop, stop_scan,
             pick_keep_folder,
             games_check,
                                                  game_on_card])

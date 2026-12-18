@@ -171,6 +171,16 @@ impl Builder {
 
 /// The plan of what goes with it (gamedel.c, gd_plan_make)
 pub fn plan(card: &Card, g: &Game, others: &[Other]) -> Result<Plan, Refused> {
+    plan_of(card, g, others, false)
+}
+
+/// The game's own files alone, without what another game shares: step 1
+/// of Delete's plan, for Compress's old files
+pub fn game_files(card: &Card, g: &Game, others: &[Other]) -> Result<Plan, Refused> {
+    plan_of(card, g, others, true)
+}
+
+fn plan_of(card: &Card, g: &Game, others: &[Other], only_game: bool) -> Result<Plan, Refused> {
     if !part_ok(g.folder) || !file_ok(g.file, g.dir) || !part_ok(g.name) {
         return Err(Refused::Outside(g.file.to_string()));
     }
@@ -257,6 +267,14 @@ pub fn plan(card: &Card, g: &Game, others: &[Other]) -> Result<Plan, Refused> {
                 }
             }
         }
+    }
+
+    if only_game {
+        if let Some(bad) = b.bad {
+            return Err(bad);
+        }
+        hold(&mut b.paths, card, &romdir)?;
+        return Ok(Plan { paths: b.paths, kept: b.kept });
     }
 
     // 2. Its saves, flat in Saves/ by the stem, and the cores' own

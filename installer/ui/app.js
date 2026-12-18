@@ -3163,8 +3163,71 @@ function sheetActs(card, path, ext, x, info) {
 	} }) : null;
 	const bak = card && x && info ? h("button", { type: "button", class: "link", text: isMac ? "Copy to Mac…" : "Copy to computer…",
 		title: "Copy the game, its box art, video, achievements and saves to a folder, at their paths on the card.", onclick: () => acts.replaceWith(sheetBackup(x, info)) }) : null;
-	const acts = h("div", { class: "s-acts" }, show, check, ren, bak, del, said);
+	// Compress: offered once the card says what the game can be made into
+	const comp = h("button", { type: "button", class: "link", text: "Compress…", hidden: true, title: "Make it a .chd or a .hive. Shows the space it frees first." });
+	if (card && x && info) invoke("card_compress_offer", { card, tag: x.tag, folder: x.folder, file: x.file }).then((o) => {
+		if (ask !== sheet.ask || !o.makes.length) return;
+		comp.hidden = false;
+		comp.onclick = () => acts.replaceWith(sheetCompress(x, info, o));
+	}, () => {});
+	const acts = h("div", { class: "s-acts" }, show, check, ren, comp, bak, del, said);
 	return acts;
+}
+
+// Compress: the formats the shelf takes with the space each frees, then
+// the job, made on this computer, copied to the card and checked there
+function sheetCompress(x, info, o) {
+	const ask = sheet.ask;
+	let make = o.makes.includes("chd") ? "chd" : o.makes[0];
+	let preset = o.no_flac && state.games.preset === "archival" ? "high" : state.games.preset;
+	const after = () => make === "chd" ? o.chd : o.hive[preset];
+	const line = h("span");
+	const draw = () => {
+		const a = after();
+		line.textContent = size(o.bytes) + " → about " + size(a) + (o.bytes > a ? " · frees about " + size(o.bytes - a) : "");
+	};
+	const opts = h("div", { class: "s-bks" }, o.makes.map((m) => h("label", { class: "s-bk" },
+		h("input", { type: "radio", name: "s-make", value: m, checked: m === make, onchange: () => { make = m; qual.hidden = m !== "hive"; draw(); } }), " " + MAKE_NAME[m])));
+	const qual = h("label", { hidden: make !== "hive" }, "Music quality ",
+		h("select", { class: "s-name", style: "width:auto", onchange: (e) => { preset = e.target.value; draw(); } },
+			QUALITY.filter((q) => !(o.no_flac && q.id === "archival")).map((q) => h("option", { value: q.id, text: q.name, selected: q.id === preset }))));
+	const said = h("span", { class: "s-said", role: "status" });
+	const cancel = h("button", { type: "button", class: "link", text: "Cancel", onclick: () => row.replaceWith(sheetActs(gamesCard().id, x.path, typeOf(x).ext, x, info)) });
+	const go = h("button", { type: "button", class: "link", text: "Compress", onclick: () => {
+		row.querySelectorAll("input, select, button").forEach((e) => { e.disabled = true; });
+		const stop = h("button", { type: "button", class: "link warn", text: "Stop", onclick: () => { stop.disabled = true; invoke("card_compress_stop"); } });
+		go.replaceWith(stop);
+		said.className = "s-said";
+		said.textContent = "Compressing…";
+		const off = listen("compress-progress", (e) => {
+			if (ask === sheet.ask) said.textContent = (e.payload.step === "make" ? "Compressing… " : "Copying to the card and checking… ") + Math.floor(e.payload.done * 100) + "%";
+		});
+		invoke("card_compress", { card: gamesCard().id, tag: x.tag, folder: x.folder, file: x.file, make, preset }).then((r) => {
+			if (r.new_file !== x.file) {
+				x.path = x.path.slice(0, x.path.length - x.file.length) + r.new_file;
+				x.file = r.new_file;
+			}
+			state.games.cardAsk++;
+			render();
+			if (ask !== sheet.ask) return;
+			sheet.said = "Compressed: " + size(r.before) + " → " + size(r.after) + (r.before > r.after ? ", " + size(r.before - r.after) + " freed." : ".")
+				+ (r.failed ? " " + plural(r.failed, "old file", "old files") + " couldn't be deleted." : "");
+			sheetDraw();
+		}, (e) => {
+			if (ask !== sheet.ask) return;
+			stop.replaceWith(go);
+			row.querySelectorAll("input, select, button").forEach((el) => { el.disabled = false; });
+			said.className = "s-said" + (/^Stopped/.test(String(e)) ? "" : " bad");
+			said.textContent = sentence(String(e));
+		}).finally(() => Promise.resolve(off).then((f) => f && f()));
+	} });
+	const row = h("div", { class: "s-ask s-backup" },
+		h("p", null, h("b", { text: "Compress" })), opts, qual, h("p", null, line),
+		h("p", { class: "s-note", text: "Made on this " + (isMac ? "Mac" : "computer") + ", copied to the card and checked there. Only then are the old files deleted. Saves, states and box art stay with it." }),
+		h("p", null, go, " ", cancel, " ", said));
+	row.addEventListener("keydown", (e) => { if (e.key === "Escape" && !cancel.disabled) { e.preventDefault(); cancel.click(); } });
+	draw();
+	return row;
 }
 
 // Copy to Mac: what to copy and where, then the copy with its progress
@@ -7065,6 +7128,25 @@ function demo() {
 			case "game_tracks": return Promise.resolve(/Chrono|\.chd$/.test(args.path) ? [1, 2, 3, 4, 5].map((n) => [n, 60 + n * 17.5]) : []);
 			case "game_check": return new Promise((ok, no) => setTimeout(() => /Final/.test(args.path) ? no("disc 2: hunk 812 doesn't match its CRC") : ok({ tracks: 5, codec: "opus", bytes: 43e6 }), 400));
 			case "show_game": return Promise.resolve();
+			case "card_compress_offer": return Promise.resolve(/\.(m3u|cue|chd)$/.test(args.file)
+				? { makes: args.tag === "PS1" ? ["chd"] : args.file.endsWith(".chd") ? ["hive"] : ["hive", "chd"], chd: 1.3e9, hive: { smallest: 6e8, tiny: 6.2e8, small: 6.4e8, handheld: 6.8e8, balanced: 7.4e8, high: 8e8, archival: 1.5e9 }, bytes: 1.9e9, no_flac: true }
+				: { makes: [], chd: 0, hive: {}, bytes: 0, no_flac: false });
+			case "card_compress_stop": demo.compStop = true; return Promise.resolve();
+			case "card_compress": return new Promise((ok, no) => {
+				demo.compStop = false;
+				let n = 0;
+				const tick = setInterval(() => {
+					n += 1;
+					emit("compress-progress", { step: n <= 6 ? "make" : "copy", done: n <= 6 ? n / 6 : (n - 6) / 4 });
+					if (demo.compStop) { clearInterval(tick); no("Stopped. The card is as it was."); }
+					else if (n === 10) {
+						clearInterval(tick);
+						const nf = args.file.endsWith(".m3u") ? args.file : args.file.replace(/\.[^.]*$/, "." + args.make);
+						if (nf !== args.file) (demo.renamed = demo.renamed || {})[args.file] = nf;
+						ok({ new_file: nf, before: 1.9e9, after: args.make === "chd" ? 1.3e9 : 6.8e8, rows: 2, lists: 0, kept: 0, failed: 0 });
+					}
+				}, 80);
+			});
 			case "backup_folder": return Promise.resolve("/Users/you/Documents/ZyperOS backups");
 			case "pick_backup_folder": return Promise.resolve("/Users/you/Desktop");
 			case "card_backup_stop": demo.bakStop = true; return Promise.resolve();

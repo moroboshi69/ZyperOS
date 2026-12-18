@@ -791,7 +791,7 @@ fn copy_file(from: &Path, to: &Path) -> bool {
 
 /// `from` to `to`, never over another file; a change of case alone goes
 /// through a name of its own (move)
-fn move_to(from: &Path, to: &Path) -> bool {
+pub(crate) fn move_to(from: &Path, to: &Path) -> bool {
     if same_file(from, to) {
         if from == to {
             return true;
@@ -865,13 +865,29 @@ pub fn run(p: &Plan) -> Done {
 /// The library following the game to its new file and name (gr_follow):
 /// its row, favorite, own settings, art sources and play sessions
 pub fn follow(lib: &Connection, folder: &str, tag: &str, file: &str, name: &str, new_file: &str, new_name: &str) -> rusqlite::Result<usize> {
-    let mv = |a: String, b: String| lib.execute("UPDATE OR REPLACE settings SET key=?1 WHERE key=?2", params![b, a]);
-    let mut n = lib.execute("UPDATE OR REPLACE games SET file=?1, title='', renamed=1, es=NULL WHERE folder=?2 AND file=?3", params![new_file, folder, file])?;
+    let n = lib.execute("UPDATE OR REPLACE games SET file=?1, title='', renamed=1, es=NULL WHERE folder=?2 AND file=?3", params![new_file, folder, file])?;
     // a file renamed shows its new name: no player's name, under either
     if has_table(lib, "user_titles")? {
         lib.execute("DELETE FROM user_titles WHERE folder=?1 AND file IN (?2, ?3)", params![folder, file, new_file])?;
     }
-    n += mv(format!("fav.{tag}\t{file}"), format!("fav.{tag}\t{new_file}"))?;
+    Ok(n + move_keys(lib, folder, tag, file, name, new_file, new_name)?)
+}
+
+/// The library following a game whose file alone changed, its name kept
+/// (Compress: a .cue made a .chd): its row and the player's name for it
+/// as they are, its settings, favorite, art sources and sessions
+pub fn refile(lib: &Connection, folder: &str, tag: &str, file: &str, name: &str, new_file: &str) -> rusqlite::Result<usize> {
+    let n = lib.execute("UPDATE OR REPLACE games SET file=?1 WHERE folder=?2 AND file=?3", params![new_file, folder, file])?;
+    if has_table(lib, "user_titles")? {
+        lib.execute("UPDATE OR REPLACE user_titles SET file=?1 WHERE folder=?2 AND file=?3", params![new_file, folder, file])?;
+    }
+    Ok(n + move_keys(lib, folder, tag, file, name, new_file, name)?)
+}
+
+/// The settings keys a game keeps by its file and name, moved
+fn move_keys(lib: &Connection, folder: &str, tag: &str, file: &str, name: &str, new_file: &str, new_name: &str) -> rusqlite::Result<usize> {
+    let mv = |a: String, b: String| if a == b { Ok(0) } else { lib.execute("UPDATE OR REPLACE settings SET key=?1 WHERE key=?2", params![b, a]) };
+    let mut n = mv(format!("fav.{tag}\t{file}"), format!("fav.{tag}\t{new_file}"))?;
     for pre in ["pak", "map", "stick", "hotkeys", "rumble", "lstick", "cheats", "cheats-asked", "cheats-crash"] {
         n += mv(format!("{pre}.{tag}.{file}"), format!("{pre}.{tag}.{new_file}"))?;
     }

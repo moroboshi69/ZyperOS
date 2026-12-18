@@ -183,8 +183,13 @@ pub fn check(path: &Path) -> Result<Checked, String> {
         }
         return Ok(sum);
     }
+    check_as(path, &path.extension().and_then(|x| x.to_str()).unwrap_or("").to_ascii_lowercase())
+}
+
+/// The same for a file whose name doesn't say its kind yet (a .part):
+/// `ext` "chd" for a .chd, anything else a .hive
+pub fn check_as(path: &Path, ext: &str) -> Result<Checked, String> {
     let bytes = std::fs::metadata(path).map(|m| m.len()).unwrap_or(0);
-    let ext = path.extension().and_then(|x| x.to_str()).unwrap_or("").to_ascii_lowercase();
     if ext == "chd" {
         let disc = beehive::chd_info::read_disc(path).map_err(|e| format!("{e:#}"))?;
         beehive::chd_info::verify(path, &std::sync::atomic::AtomicBool::new(false)).map_err(|e| format!("{e:#}"))?;
