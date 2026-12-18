@@ -3119,7 +3119,7 @@ function picBox(name, has, video, load) {
 // check a .hive or .chd (or a .m3u of them) as Beehive does
 const CHECKABLE = new Set(["hive", "chd", "m3u"]);
 const isMac = /Mac/.test(navigator.userAgent);
-function sheetActs(card, path, ext, x) {
+function sheetActs(card, path, ext, x, info) {
 	const ask = sheet.ask;
 	ext = (ext || "").replace(/^\./, "");
 	const said = h("span", { class: "s-said", role: "status", text: sheet.said || "" });
@@ -3161,8 +3161,66 @@ function sheetActs(card, path, ext, x) {
 		input.focus();
 		input.select();
 	} }) : null;
-	const acts = h("div", { class: "s-acts" }, show, check, ren, del, said);
+	const bak = card && x && info ? h("button", { type: "button", class: "link", text: isMac ? "Copy to Mac…" : "Copy to computer…",
+		title: "Copy the game, its box art, video, achievements and saves to a folder, at their paths on the card.", onclick: () => acts.replaceWith(sheetBackup(x, info)) }) : null;
+	const acts = h("div", { class: "s-acts" }, show, check, ren, bak, del, said);
 	return acts;
+}
+
+// Copy to Mac: what to copy and where, then the copy with its progress
+function sheetBackup(x, info) {
+	const ask = sheet.ask, saves = info.saves.length, sets = (info.set_bytes || 0) + (info.pack_bytes || 0);
+	const filesBytes = info.files.reduce((n, f) => n + (f.bytes || 0), 0);
+	const box = (k, label, bytes, on) => h("label", { class: "s-bk" }, h("input", { type: "checkbox", "data-k": k, checked: on, onchange: count }), " " + label + " · " + size(bytes));
+	const kinds = h("div", { class: "s-bks" },
+		box("game", "The game", filesBytes, true),
+		info.art ? box("art", "Box art", info.art, true) : null,
+		info.video ? box("video", "Video", info.video, true) : null,
+		sets ? box("cheevos", "Achievements", sets, true) : null,
+		saves ? box("saves", plural(saves, "save", "saves"), info.saves.reduce((n, v) => n + v.bytes, 0), true) : null);
+	const where = h("span", { class: "s-mono", text: "…" });
+	let dest = null;
+	invoke("backup_folder").then((d) => { dest = d; where.textContent = d || "Choose a folder."; count(); });
+	const choose = h("button", { type: "button", class: "link", text: "Choose…", onclick: () => invoke("pick_backup_folder").then((d) => { if (d) { dest = d; where.textContent = d; count(); } }) });
+	const said = h("span", { class: "s-said", role: "status" });
+	const cancel = h("button", { type: "button", class: "link", text: "Cancel", onclick: () => row.replaceWith(sheetActs(gamesCard().id, x.path, typeOf(x).ext, x, info)) });
+	const what = () => Object.fromEntries(["game", "art", "video", "cheevos", "saves"].map((k) => [k, !!(kinds.querySelector(`[data-k=${k}]`) || {}).checked]));
+	const go = h("button", { type: "button", class: "link", text: "Copy", onclick: () => {
+		row.querySelectorAll("input, button").forEach((e) => { e.disabled = true; });
+		const stop = h("button", { type: "button", class: "link warn", text: "Stop", onclick: () => { stop.disabled = true; invoke("card_backup_stop"); } });
+		go.replaceWith(stop);
+		said.className = "s-said";
+		said.textContent = "Copying…";
+		const off = listen("backup-progress", (e) => { if (ask === sheet.ask && e.payload.total) said.textContent = "Copying… " + Math.floor(e.payload.done / e.payload.total * 100) + "%"; });
+		invoke("card_backup", { card: gamesCard().id, tag: x.tag, folder: x.folder, file: x.file, name: x.name, own: !!x.own, what: what(), dest }).then((b) => {
+			if (ask !== sheet.ask) return;
+			stop.remove();
+			cancel.textContent = "Done";
+			cancel.disabled = false;
+			said.replaceChildren("Copied " + plural(b.files, "file", "files") + ", " + size(b.bytes) + ", to " + b.dir + ". ",
+				h("button", { type: "button", class: "link", text: isMac ? "Show in Finder" : "Show in folder", onclick: () => invoke("show_backup", { dir: b.dir }) }));
+		}, (e) => {
+			if (ask !== sheet.ask) return;
+			stop.replaceWith(go);
+			row.querySelectorAll("input, button").forEach((el) => { el.disabled = false; });
+			count();
+			said.className = "s-said" + (/^Stopped/.test(String(e)) ? "" : " bad");
+			said.textContent = /^Stopped/.test(String(e)) ? "Stopped. Nothing was kept." : sentence(String(e));
+		}).finally(() => Promise.resolve(off).then((f) => f && f()));
+	} });
+	function count() {
+		const w = what();
+		if (go) go.disabled = !dest || !Object.values(w).some(Boolean);
+	}
+	const row = h("div", { class: "s-ask s-backup" },
+		h("p", null, h("b", { text: isMac ? "Copy to Mac" : "Copy to computer" })),
+		kinds,
+		h("p", null, "To ", where, " ", choose),
+		h("p", { class: "s-note", text: "In a folder named after the game, at their paths on the card." }),
+		h("p", null, go, " ", cancel, " ", said));
+	row.addEventListener("keydown", (e) => { if (e.key === "Escape" && !cancel.disabled) { e.preventDefault(); cancel.click(); } });
+	count();
+	return row;
 }
 
 // The game renamed on the card, its sheet read again under its new name
@@ -3405,7 +3463,7 @@ function sheetCardInfo(x, body, info) {
 	const hist = detHist(x), detSec = sec("Details", true, detail, r && d ? [
 		hist.length ? h("button", { type: "button", class: "link", text: "Undo", title: "Put back the details as they were before your last change.", onclick: (e) => { e.preventDefault(); detWrite(x, hist[hist.length - 1], "Undone.", () => hist.pop()); } }) : null,
 		h("button", { type: "button", class: "link", text: "Edit", onclick: (e) => { e.preventDefault(); detEdit(x, d, detSec); } })] : null);
-	body.replaceChildren(h("div", { class: "s-top" }, left, h("div", { class: "s-right" }, detSec, facts, sheetActs(cardId, x.path, t.ext, x))));
+	body.replaceChildren(h("div", { class: "s-top" }, left, h("div", { class: "s-right" }, detSec, facts, sheetActs(cardId, x.path, t.ext, x, info))));
 	sheetMusic(body, cardId, x.path, t.ext);
 	// On the handheld: its own settings, or its shelf's, changed as its rows change them
 	if (r) body.append(...sheetHand(x, info));
@@ -7007,6 +7065,20 @@ function demo() {
 			case "game_tracks": return Promise.resolve(/Chrono|\.chd$/.test(args.path) ? [1, 2, 3, 4, 5].map((n) => [n, 60 + n * 17.5]) : []);
 			case "game_check": return new Promise((ok, no) => setTimeout(() => /Final/.test(args.path) ? no("disc 2: hunk 812 doesn't match its CRC") : ok({ tracks: 5, codec: "opus", bytes: 43e6 }), 400));
 			case "show_game": return Promise.resolve();
+			case "backup_folder": return Promise.resolve("/Users/you/Documents/ZyperOS backups");
+			case "pick_backup_folder": return Promise.resolve("/Users/you/Desktop");
+			case "card_backup_stop": demo.bakStop = true; return Promise.resolve();
+			case "show_backup": return Promise.resolve();
+			case "card_backup": return new Promise((ok, no) => {
+				demo.bakStop = false;
+				let n = 0;
+				const tick = setInterval(() => {
+					n += 1;
+					emit("backup-progress", { done: n * 10, total: 100 });
+					if (demo.bakStop) { clearInterval(tick); no("Stopped."); }
+					else if (n === 10) { clearInterval(tick); ok({ dir: args.dest + "/" + args.name, files: Object.values(args.what).filter(Boolean).length, bytes: 43e6 }); }
+				}, 80);
+			});
 			case "card_details": return new Promise((ok, no) => setTimeout(() => {
 				if (args.details.year.length > 7) return no("Year is too long: 7 characters at most.");
 				const g = ((demo.set = demo.set || {})[args.file] = demo.set[args.file] || {});

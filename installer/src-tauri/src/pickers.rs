@@ -15,6 +15,7 @@ pub const BIOS: &str = "bios";
 pub const IMAGE: &str = "image";
 pub const PICO8: &str = "pico8";
 pub const KEEP: &str = "keep";
+pub const BACKUP: &str = "backup";
 
 fn file(app: &AppHandle) -> Option<PathBuf> {
     match app.path().app_config_dir() {
@@ -43,6 +44,11 @@ fn all(app: &AppHandle) -> BTreeMap<String, String> {
 }
 
 /// `dialog` opening in `section`'s last folder, when it is still there
+/// The folder last chosen for `section`, while it is there
+pub fn last(app: &AppHandle, section: &str) -> Option<PathBuf> {
+    all(app).remove(section).map(PathBuf::from).filter(|p| p.is_dir())
+}
+
 pub fn start(app: &AppHandle, section: &str, dialog: FileDialogBuilder<tauri::Wry>) -> FileDialogBuilder<tauri::Wry> {
     match all(app).remove(section).map(PathBuf::from).filter(|p| p.is_dir()) {
         Some(dir) => dialog.set_directory(dir),

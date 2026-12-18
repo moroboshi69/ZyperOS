@@ -1616,3 +1616,7 @@ h1 { margin: 0 0 4px; font-size: var(--title); font-weight: 600; }
 .s-edit .s-facts td { width: 100%; }
 .s-edit input.s-name, .s-edit textarea.s-name { width: 100%; box-sizing: border-box; }
 .s-syn { resize: vertical; font-family: inherit; }
+.s-backup { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; border: 1px solid var(--edge); border-radius: 8px; }
+.s-backup p { margin: 0; }
+.s-bks { display: flex; flex-wrap: wrap; gap: 4px 16px; }
+.s-bk input { vertical-align: -2px; margin: 0; }

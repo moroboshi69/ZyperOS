@@ -10,6 +10,7 @@ mod art;
 mod bios;
 mod cards;
 mod cardindex;
+mod cardbak;
 mod carddel;
 mod cardgames;
 mod cardrn;
@@ -1116,6 +1117,89 @@ async fn card_set(card: String, tag: String, folder: String, file: String, chang
 async fn card_details(card: String, folder: String, file: String, details: cardset::Edit) -> Result<(), String> {
     let volume = card_volume(&card)?;
     tauri::async_runtime::spawn_blocking(move || cardset::details_set(&volume, &folder, &file, details)).await.map_err(|e| e.to_string())?
+}
+
+/// Copy to Mac: Stop's flag, and the folders it made, the only ones
+/// show_backup opens
+static BACKUP_STOP: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static BACKED: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
+
+#[derive(Clone, serde::Serialize)]
+struct BackupProgress {
+    done: u64,
+    total: u64,
+}
+
+/// Where Copy to Mac puts a game: the folder last chosen, else the
+/// Documents folder's "ZyperOS backups"
+#[tauri::command]
+fn backup_folder(app: AppHandle) -> Option<String> {
+    pickers::last(&app, pickers::BACKUP)
+        .or_else(|| app.path().document_dir().ok().map(|d| d.join("ZyperOS backups")))
+        .map(|p| p.to_string_lossy().into_owned())
+}
+
+#[tauri::command]
+async fn pick_backup_folder(app: AppHandle) -> Result<Option<String>, String> {
+    use tauri_plugin_dialog::DialogExt;
+    tauri::async_runtime::spawn_blocking(move || {
+        let picked = pickers::start(&app, pickers::BACKUP, app.dialog().file().set_title("Choose where to copy the game")).blocking_pick_folder();
+        let picked = picked.map(|p| p.into_path().map_err(|e| format!("Opening that: {e}"))).transpose()?;
+        if let Some(d) = &picked {
+            pickers::keep(&app, pickers::BACKUP, d);
+        }
+        Ok(picked.map(|p| p.to_string_lossy().into_owned()))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// A card's game copied to the computer (cardbak.rs), "backup-progress"
+/// telling how far
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+async fn card_backup(app: AppHandle, card: String, tag: String, folder: String, file: String, name: String, own: bool, what: cardbak::What, dest: String) -> Result<cardbak::Backed, String> {
+    let volume = card_volume(&card)?;
+    let hooked = games::SHELVES.iter().any(|s| s.folder == folder && s.exts.contains(&"scummvm"));
+    BACKUP_STOP.store(false, std::sync::atomic::Ordering::Relaxed);
+    let b = tauri::async_runtime::spawn_blocking(move || {
+        let info = cardinfo::read(&volume, &tag, &folder, &file, &name, own, hooked)?;
+        let rels = cardbak::paths(&volume, &info, &folder, &name, what);
+        // told ten times a second at most, and at the end
+        let last = std::cell::Cell::new(std::time::Instant::now());
+        let progress = |done: u64, total: u64| {
+            if done == total || last.get().elapsed().as_millis() >= 100 {
+                last.set(std::time::Instant::now());
+                let _ = app.emit("backup-progress", BackupProgress { done, total });
+            }
+        };
+        cardbak::backup(&volume, &rels, Path::new(&dest), &name, &progress, &BACKUP_STOP)
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+    BACKED.lock().unwrap().push(PathBuf::from(&b.dir));
+    Ok(b)
+}
+
+#[tauri::command]
+fn card_backup_stop() {
+    BACKUP_STOP.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// A folder Copy to Mac made, shown in the file manager
+#[tauri::command]
+fn show_backup(dir: String) -> Result<(), String> {
+    let dir = PathBuf::from(dir);
+    if !BACKED.lock().unwrap().contains(&dir) {
+        return Err("Not a folder this installer made.".into());
+    }
+    #[cfg(target_os = "macos")]
+    let r = std::process::Command::new("open").arg("-R").arg(&dir).spawn();
+    #[cfg(windows)]
+    let r = std::process::Command::new("explorer").arg(format!("/select,{}", dir.display())).spawn();
+    #[cfg(target_os = "linux")]
+    let r = std::process::Command::new("xdg-open").arg(&dir).spawn();
+    r.map(|_| ()).map_err(|e| e.to_string())
 }
 
 /// A game's file shown in the computer's file manager, selected
@@ -2789,7 +2873,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![test_build, list_cards, latest_zyperos, installer_update, download_update,
                                                  restart_to_update, open_installer_releases, check_image, pick_image, pick_bios, find_bios, bios_info, card_usage, index_card, session::session_load, session::session_save, session::session_clear, games_room, measure_game, pm_prefetch, pm_prefetch_stop, session::made_kept, session::made_clear, pause_compressing, track_open, track_read, track_close, cover_bytes, video_encoder, open_games, eject_card,
                                                  check_pico8, pick_pico8, portmaster_latest, boards, start,
-                                                 cancel, prefetch, prefetch_stop, handheld_release, pick_games, scan_games, card_games, card_game_info, card_media, card_badge, game_sha1, game_tracks, game_check, show_game, scan_media, card_delete, card_rename, card_set, card_details, stop_scan,
+                                                 cancel, prefetch, prefetch_stop, handheld_release, pick_games, scan_games, card_games, card_game_info, card_media, card_badge, game_sha1, game_tracks, game_check, show_game, scan_media, card_delete, card_rename, card_set, card_details, backup_folder, pick_backup_folder, card_backup, card_backup_stop, show_backup, stop_scan,
             pick_keep_folder,
             games_check,
                                                  game_on_card])
