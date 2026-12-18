@@ -1,5 +1,6 @@
 //! What the handheld keeps about the card's games, read for Add Files' info
-//! sheet: its library database (<card>/.zyperos/library.db, src/db.c), a
+//! sheet: its library database (<card>/.userdata/shared/.zyperos/library.db,
+//! P_SHARED's, src/db.c), a
 //! game's achievement list (Roms/<folder>/.cheevos/<name>.set,
 //! src/cheevos.c) and the list's badges (.cheevos/badges/<name>.pack,
 //! src/rapack.h). Read only, as the handheld wrote them; nothing here writes
@@ -17,7 +18,6 @@
 //!                                            set's RetroAchievements number (src/cheevos.c)
 //!   rumble.<tag>.<file>                      its own Rumble level (src/rumble.c)
 //!   pak.<tag>.<file>                         an N64 game's Pak (src/game_menu.c)
-//!   core.<tag>.<file>                        its own core (src/main.c)
 //!   map.<tag>.<file>                         its own buttons (src/gamedel.c)
 //!
 //! and the games, user_titles and ss_miss tables by the Roms folder and file.
@@ -29,7 +29,7 @@ use rusqlite::{Connection, OpenFlags, OptionalExtension};
 
 /// The library database of the card at `volume`
 pub fn db_path(volume: &Path) -> PathBuf {
-    volume.join(".zyperos").join("library.db")
+    volume.join(".userdata/shared/.zyperos/library.db")
 }
 
 pub struct Library {
@@ -79,8 +79,6 @@ pub struct Record {
     pub rumble: Option<String>,
     /// An N64 game's Pak: rumble or memory
     pub pak: Option<String>,
-    /// Its own core
-    pub core: Option<String>,
     /// It has buttons of its own
     pub own_buttons: bool,
 }
@@ -199,7 +197,6 @@ impl Library {
             rumble: self.get(&format!("rumble.{tag}.{file}")).filter(|v| ["off", "low", "medium", "full"].contains(&v.as_str())),
             // As the handheld reads it (gm_pak_value): memory, or else rumble
             pak: self.get(&format!("pak.{tag}.{file}")).map(|v| if v == "memory" { "memory".into() } else { "rumble".into() }),
-            core: self.get(&format!("core.{tag}.{file}")).filter(|v| !v.is_empty()),
             own_buttons: self.get(&format!("map.{tag}.{file}")).is_some(),
         }
     }
@@ -352,7 +349,7 @@ mod tests {
     /// A library as src/db.c makes one, with an older card's games table
     /// (no title, renamed or es) when `old`
     fn library(dir: &Path, old: bool) -> Connection {
-        std::fs::create_dir_all(dir.join(".zyperos")).unwrap();
+        std::fs::create_dir_all(db_path(dir).parent().unwrap()).unwrap();
         let c = Connection::open(db_path(dir)).unwrap();
         c.execute_batch("PRAGMA journal_mode=WAL; CREATE TABLE settings(key TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL);").unwrap();
         if old {
@@ -395,7 +392,6 @@ mod tests {
         kv(&c, "sess.1700000200.1.SFC\tSuper Metroid.sfc", "99\texit");
         kv(&c, "sess.1700000300.1.MD\tEarthBound (USA).sfc", "99\texit");
         kv(&c, "rumble.SFC.EarthBound (USA).sfc", "low");
-        kv(&c, "core.SFC.EarthBound (USA).sfc", "snes9x");
         kv(&c, "map.SFC.EarthBound (USA).sfc", "x");
         drop(c);
         let lib = Library::open(&d).unwrap().unwrap();
@@ -405,7 +401,7 @@ mod tests {
         assert_eq!(r.user_title.as_deref(), Some("Mother 2"));
         assert!(r.favorite && r.own_buttons);
         assert_eq!(r.sessions, vec![Session { start: 1700000000, seconds: 60 }, Session { start: 1700000100, seconds: 600 }]);
-        assert_eq!((r.rumble.as_deref(), r.core.as_deref(), r.pak.as_deref()), (Some("low"), Some("snes9x"), None));
+        assert_eq!((r.rumble.as_deref(), r.pak.as_deref()), (Some("low"), None));
         let none = lib.record("SNES", "SFC", "Nothing.sfc");
         assert_eq!(none, Record::default());
     }

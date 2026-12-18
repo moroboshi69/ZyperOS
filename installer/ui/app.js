@@ -3404,27 +3404,8 @@ function sheetCardInfo(x, body, info) {
 		fact("SHA-1", sha1Cell(cardId, x.path, x.bytes), true));
 	body.replaceChildren(h("div", { class: "s-top" }, left, h("div", { class: "s-right" }, sec("Details", true, detail), facts, sheetActs(cardId, x.path, t.ext, x))));
 	sheetMusic(body, cardId, x.path, t.ext);
-	// On the handheld: its own settings, or its shelf's
-	if (r) {
-		const own = (v, word) => v ? v.charAt(0).toUpperCase() + v.slice(1) : "Same as " + word;
-		body.append(sec("On the handheld", false, h("table", { class: "s-facts" },
-			fact("Favorite", r.favorite ? "Yes" : "No"),
-			fact("Core", r.core || "Shelf's choice"),
-			fact("Name", r.user_title || "The file's"),
-			fact("Buttons", r.own_buttons ? "Its own" : "Same as " + shelf),
-			fact("Rumble", own(r.rumble, shelf)),
-			x.tag === "N64" ? fact("Controller Pak", r.pak ? own(r.pak) : "Memory") : null)));
-		const ss = r.sessions;
-		if (ss.length) {
-			const total = ss.reduce((n, v) => n + v.seconds, 0), by = ss.slice().sort((a, b) => a.start - b.start);
-			body.append(sec("Play history", false, h("table", { class: "s-facts" },
-				fact("Times played", ss.length.toLocaleString()),
-				fact("Play time", minutes(total) + " · about " + minutes(total / ss.length) + " a time"),
-				fact("First played", dateText(by[0].start)),
-				fact("Last played", dateText(by[by.length - 1].start)),
-				fact("Recent", by.slice(-5).reverse().map((v) => dateText(v.start, false) + ", " + minutes(v.seconds)).join(" · ")))));
-		} else body.append(h("p", { class: "s-note", text: "Play history: never played." }));
-	}
+	// On the handheld: its own settings, or its shelf's, changed as its rows change them
+	if (r) body.append(...sheetHand(x, info));
 	// Achievements, from the card's list and what the library says is earned
 	if (info.set && info.set.achievements.length) {
 		const list = info.set.achievements, got = list.filter((a) => a.earned).length;
@@ -3452,6 +3433,75 @@ function sheetCardInfo(x, body, info) {
 			info.saves.map((v) => h("tr", null, h("td", { class: "s-mono", text: v.path.split("/").pop() }),
 				h("td", { text: SLOT_NAME[v.kind] || "Save state " + v.kind }), h("td", { text: dateText(v.modified) }), h("td", { class: "num", text: size(v.bytes) }))))
 		: h("p", { class: "s-note", text: "No saves." })));
+}
+
+const RUMBLE = { off: "Off", low: "Low", medium: "Medium", full: "Full" };
+const PAK = { memory: "Controller Pak", rumble: "Rumble Pak" };
+
+// The game's settings on the handheld and its play history, as sections
+// that read the card again after each change
+function sheetHand(x, info) {
+	const r = info.record, hd = info.hand, shelf = SHELF_NAME[x.tag] || x.tag, ask = sheet.ask;
+	const said = h("p", { class: "s-said", role: "status" });
+	const parts = [];
+	const again = () => invoke("card_game_info", { card: gamesCard().id, tag: x.tag, folder: x.folder, file: x.file, name: x.name, own: !!x.own }).then((i) => {
+		if (ask !== sheet.ask) return;
+		const open = parts.map((p) => p.open);
+		const fresh = sheetHand(x, i);
+		fresh.forEach((p, k) => { if (p.tagName === "DETAILS" && open[k] != null) p.open = open[k]; });
+		parts[0].before(...fresh);
+		parts.forEach((p) => p.remove());
+		$("s-fav").hidden = !(i.record && i.record.favorite);
+		return fresh;
+	});
+	const set = (change, value, done) => {
+		parts[0].querySelectorAll("select, input, button").forEach((e) => { e.disabled = true; });
+		invoke("card_set", { card: gamesCard().id, tag: x.tag, folder: x.folder, file: x.file, change: value === undefined ? { what: change } : { what: change, value } })
+			.then(() => again().then((f) => { if (f && done) (f[0].querySelector(".s-said") || {}).textContent = done; }), (e) => {
+				if (ask !== sheet.ask) return;
+				again().then((f) => { const m = f && f[0].querySelector(".s-said"); if (m) { m.className = "s-said bad"; m.textContent = sentence(String(e)); } });
+			});
+	};
+	const select = (label, value, opts, change) => h("select", { "aria-label": label, onchange: (e) => set(change, e.target.value) },
+		opts.map(([v, t]) => h("option", { value: v, text: t, selected: v === value })));
+	const link = (text, onclick, warn) => h("button", { type: "button", class: "link" + (warn ? " warn" : ""), text, onclick });
+	const cores = hd.cores.length > 1 ? select("Core", hd.core_differs ? "differs" : hd.core || "",
+		[...(hd.core_differs ? [["differs", "Differs by handheld"]] : []), ...hd.cores.map((c) => [c, c ? c : "Shelf's choice (" + hd.shelf_core + ")"])], "core") : null;
+	const rows = h("table", { class: "s-facts s-hand" },
+		fact("Favorite", h("label", null, h("input", { type: "checkbox", checked: r.favorite, onchange: (e) => set("favorite", e.target.checked) }), " Show on Favorites")),
+		fact("Core", cores || (hd.core || hd.shelf_core || "—")),
+		fact("Name", r.user_title ? h("span", null, r.user_title + " ", link("Use the file's", () => {
+			parts[0].querySelectorAll("select, input, button").forEach((e) => { e.disabled = true; });
+			invoke("card_rename", { card: gamesCard().id, tag: x.tag, folder: x.folder, file: x.file, name: "" }).then(() => { state.games.cardAsk++; render(); return again(); },
+				(e) => again().then((f) => { const m = f && f[0].querySelector(".s-said"); if (m) { m.className = "s-said bad"; m.textContent = sentence(String(e)); } }));
+		})) : "The file's"),
+		fact("Buttons", r.own_buttons ? h("span", null, "Its own ", link("Use " + shelf + "'s", () => set("reset_buttons", undefined, "Its buttons are " + shelf + "'s again."))) : "Same as " + shelf),
+		fact("Rumble", select("Rumble", r.rumble || "", [["", "Same as " + shelf], ...Object.entries(RUMBLE)], "rumble")),
+		x.tag === "N64" ? fact("Pak", select("Pak", r.pak || "", [["", "Same as " + shelf], ...Object.entries(PAK)], "pak")) : null);
+	const note = hd.no_handheld ? h("p", { class: "s-note", text: "No handheld has started from this card yet: Core can't be saved." }) : null;
+	parts.push(sec("On the handheld", false, h("div", null, rows, note, said)));
+	const ss = r.sessions;
+	if (ss.length) {
+		const total = ss.reduce((n, v) => n + v.seconds, 0), by = ss.slice().sort((a, b) => a.start - b.start);
+		const table = h("table", { class: "s-facts" },
+			fact("Times played", ss.length.toLocaleString()),
+			fact("Play time", minutes(total) + " · about " + minutes(total / ss.length) + " a time"),
+			fact("First played", dateText(by[0].start)),
+			fact("Last played", dateText(by[by.length - 1].start)),
+			fact("Recent", by.slice(-5).reverse().map((v) => dateText(v.start, false) + ", " + minutes(v.seconds)).join(" · ")));
+		const clear = link("Clear", (e) => {
+			e.preventDefault();
+			const sum = parts[1];
+			sum.open = true;
+			const row = h("p", { class: "s-ask" }, "Clear the play history of " + x.name + "? ",
+				link("Clear", () => { row.querySelectorAll("button").forEach((b) => { b.disabled = true; }); set("clear_plays", undefined, "Play history cleared."); }, true), " ",
+				link("Cancel", () => row.remove()));
+			sum.querySelector(".s-ask")?.remove();
+			sum.append(row);
+		}, true);
+		parts.push(sec("Play history", false, table, clear));
+	} else parts.push(h("p", { class: "s-note", text: "Play history: never played." }));
+	return parts;
 }
 
 // The list of achievements, their badges read from the card as shown
@@ -6878,10 +6928,11 @@ function demo() {
 						synopsis: "A boy, a princess and a robot travel through time to stop the end of the world.", scraped: now - 86400 * 30, es: "" } : null,
 						user_title: full ? "Chrono Trigger MSU" : null, favorite: full, ss_miss: full ? null : now - 86400 * 3,
 						sessions: full ? [1, 3, 8, 12].map((d) => ({ start: now - 86400 * d, seconds: 1800 + d * 300 })) : [],
-						rumble: full ? "low" : null, pak: null, core: null, own_buttons: full },
+						rumble: full ? "low" : null, pak: null, own_buttons: full, ...(demo.set && demo.set[args.file]) },
 					set: full ? { game: 319, achievements: [1, 2, 3, 4, 5].map((i) => ({ id: i, points: i * 5, title: "Achievement " + i, description: "Do thing " + i + ".", badge: "b" + i, earned: i < 3 })) } : null,
 					files: full ? [{ name: args.file, bytes: 43e6 }] : [{ name: args.file, bytes: 3e6 }, ...(args.file.endsWith(".m3u") ? [{ name: "Disc 1.chd", bytes: 6e8 }, { name: "Disc 2.chd", bytes: null }] : [])],
 					art: full ? 300e3 : null, video: null, set_bytes: full ? 6e3 : null, pack_bytes: full ? 40e3 : null,
+					hand: { core: (demo.set && demo.set[args.file] && demo.set[args.file].core) || null, core_differs: false, cores: args.tag === "SFC" ? ["", "snes9x", "bsnes"] : [], shelf_core: args.tag === "SFC" ? "snes9x" : "", no_handheld: false, ...(demo.set && demo.set[args.file] && demo.set[args.file].hand) },
 					saves: full ? [{ path: "Saves/Chrono Trigger (USA).srm", kind: "battery", bytes: 8192, modified: now - 86400 }, { path: ".userdata/shared/.zyperos/SNES/Chrono Trigger (USA).hive.1.state", kind: "1", bytes: 28e3, modified: now - 86400 * 2 }] : [],
 				});
 			}
@@ -6895,8 +6946,23 @@ function demo() {
 			case "game_tracks": return Promise.resolve(/Chrono|\.chd$/.test(args.path) ? [1, 2, 3, 4, 5].map((n) => [n, 60 + n * 17.5]) : []);
 			case "game_check": return new Promise((ok, no) => setTimeout(() => /Final/.test(args.path) ? no("disc 2: hunk 812 doesn't match its CRC") : ok({ tracks: 5, codec: "opus", bytes: 43e6 }), 400));
 			case "show_game": return Promise.resolve();
+			case "card_set": return new Promise((ok, no) => setTimeout(() => {
+				const g = ((demo.set = demo.set || {})[args.file] = demo.set[args.file] || {}), c = args.change;
+				if (c.what === "rumble" && /Final/.test(args.file)) return no("The card couldn't be written: attempt to write a readonly database");
+				if (c.what === "favorite") g.favorite = c.value;
+				else if (c.what === "core") g.hand = { core: c.value || null };
+				else if (c.what === "rumble") g.rumble = c.value || null;
+				else if (c.what === "pak") g.pak = c.value || null;
+				else if (c.what === "reset_buttons") g.own_buttons = false;
+				else if (c.what === "clear_plays") g.sessions = [];
+				ok();
+			}, 200));
 			case "card_rename": return new Promise((ok, no) => setTimeout(() => {
 				const t = args.name.trim();
+				if (!t && /Chrono/.test(args.file)) {
+					((demo.set = demo.set || {})[args.file] = demo.set[args.file] || {}).user_title = null;
+					return ok({ done: { game_moved: false, moved: 0, copied: 0, failed: 0, es_list: false }, new_file: args.file, new_name: args.file.replace(/\.[^.]*$/, ""), rows: 1, lists: 0, shown: true });
+				}
 				if (!t || /[\/\\:*?"<>|]/.test(t) || /^\.|\.$/.test(t)) return no("That name can't be a file's: no / \\ : * ? \" < > |, and no dot first or last.");
 				if (t === args.file.replace(/\.[^.]*$/, "")) return no("That's its name already.");
 				if (/^tetris/i.test(t)) return no("Another game, or one of its files, has that name.");
@@ -6922,6 +6988,7 @@ function demo() {
 				["PS1", "PlayStation", "Final Fantasy VII (USA).m3u", "Final Fantasy VII (USA)", 1.9e9, 4, 3, 1765900000],
 				["PCE", "TurboGrafx-16", "Ys Book I & II (Japan).chd", "Ys Book I & II (Japan)", 380e6, 1, 1, 1765700000],
 				["GB", "Game Boy", "Tetris (World).gb", "Tetris (World)", 32768, 1, 1, 1700000000],
+				["N64", "Nintendo 64", "Super Mario 64 (USA).z64", "Super Mario 64 (USA)", 8388608, 1, 1, 1760000000],
 				["ARCADE", "Arcade", "mslugx.zip", "mslugx", 50e6, 1, 1, 1765000000],
 			].filter((r) => !(demo.deleted && demo.deleted.has(r[2]))).map((r) => demo.renamed && demo.renamed[r[2]] ? [r[0], r[1], demo.renamed[r[2]], demo.renamed[r[2]].replace(/\.[^.]*$/, ""), ...r.slice(4)] : r).map(([tag, folder, file, name, bytes, files, discs, added]) => ({ tag, folder, file, name, path: "/Volumes/ZYPEROS/Roms/" + folder + "/" + file, bytes, files, discs, added })));
 			case "pick_keep_folder": return Promise.resolve("/Users/you/Games/Compressed");

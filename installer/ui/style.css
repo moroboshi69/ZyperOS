@@ -1610,3 +1610,6 @@ h1 { margin: 0 0 4px; font-size: var(--title); font-weight: 600; }
 .s-ask { display: block; margin-top: 4px; font-size: var(--meta); color: var(--text); }
 .s-ask .link { padding: 0 2px; }
 .s-name { font: inherit; font-size: 12.5px; padding: 3px 6px; border-radius: 6px; border: 1px solid var(--edge); background: var(--raised); color: var(--text); width: min(360px, 60%); }
+.s-hand select { font: inherit; font-size: 12.5px; padding: 2px 4px; border-radius: 6px; border: 1px solid var(--edge); background: var(--raised); color: var(--text); }
+.s-hand input[type=checkbox] { vertical-align: -2px; margin: 0 4px 0 0; }
+.s-said:empty { display: none; }

@@ -41,6 +41,8 @@ pub struct Info {
     pub set_bytes: Option<u64>,
     pub pack_bytes: Option<u64>,
     pub saves: Vec<Save>,
+    /// Its settings kept per handheld, and the Core row's choices
+    pub hand: crate::cardset::Hand,
 }
 
 fn stem(name: &str) -> &str {
@@ -107,6 +109,7 @@ pub fn read(volume: &Path, tag: &str, folder: &str, file: &str, name: &str, own:
         set_bytes: meta(&cardlib::set_path(volume, folder, name)).map(|m| m.0),
         pack_bytes: meta(&badges.join(format!("{name}.pack"))).map(|m| m.0),
         saves: saves(volume, folder, file, name, hooked),
+        hand: crate::cardset::hand(volume, tag, folder, file),
     })
 }
 
