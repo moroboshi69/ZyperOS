@@ -208,38 +208,53 @@
 	     player chooses, and what was left out and why (app.js,
 	     renderGames(); games.rs) -->
 	<section class="step" data-step="games" hidden>
-		<div class="games-top" id="games-top">
-		<div class="group sources-pane" id="sources-pane">
-			<h2><button class="fold" type="button" data-fold="sources" aria-expanded="true" aria-controls="game-sources"><svg class="chev" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 4.5l3.5 3.5 3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="fold-title">Game Files</span><span class="fold-sum" id="sources-sum"></span></button></h2>
-			<div class="list" id="game-sources">
-				<div class="game-add">
-					<button class="link" type="button" id="games-folders">Add folders</button>
-					<button class="link" type="button" id="games-files">Add files</button>
-					<!-- Add games and more: the player's PICO-8 zip, and PortMaster
-					     for use without Wi-Fi, as rows at the top of the table -->
-					<button class="link" type="button" id="games-pico8" hidden>Add PICO-8</button>
-					<button class="link" type="button" id="games-pm" hidden>Add PortMaster</button>
-					<span class="hint" id="games-drop">or drop them on this window</span>
-				</div>
-			</div>
+		<!-- Add Files' sources, as a row of buttons, each with what it holds
+		     beside it and its pane under it (app.js, popOpen): one open at a time -->
+		<div class="src-row" id="src-row">
+			<button class="src-btn" type="button" id="src-files" data-pop="pop-files" aria-expanded="false" aria-haspopup="dialog">Game files… <span class="scope" id="sources-sum"></span></button>
+			<button class="src-btn" type="button" id="src-bios" data-pop="pop-bios" aria-expanded="false" aria-haspopup="dialog">BIOS files… <span class="scope" id="bios-sum"></span></button>
+			<button class="src-btn" type="button" id="src-media" data-pop="pop-media" aria-expanded="false" aria-haspopup="dialog"><span aria-hidden="true">↓</span> Box art and videos… <span class="scope" id="media-sum"></span></button>
+			<!-- Add games and more: the player's PICO-8 zip, and PortMaster
+			     for use without Wi-Fi, each checked once added -->
+			<button class="src-btn src-extra" type="button" id="games-pico8" hidden>Add PICO-8</button>
+			<button class="src-btn src-extra" type="button" id="games-pm" hidden>Add PortMaster</button>
 		</div>
-		<!-- Beside them, once a game list (gamelist.xml) is found with them:
-		     their names and details, covers and videos onto the card with
-		     them (esmedia.rs), so ZyperOS shows them without scraping; each
-		     a switch, covers and videos each made smaller or not
-		     (shrink.rs) -->
-		<div class="games-side">
-		<section class="media-pane" id="media-pane" hidden aria-labelledby="media-head">
-			<h2 id="media-head"><button class="fold" type="button" data-fold="media" aria-expanded="true" aria-controls="media-pane"><svg class="chev" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 4.5l3.5 3.5 3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="fold-title">Covers and videos</span><span class="fold-sum" id="media-sum"></span></button></h2>
+		<!-- Game files…: Add, then each folder or file added with its x -->
+		<div class="src-pop" id="pop-files" role="dialog" aria-label="Game files" hidden>
+			<div class="fm-add"><button class="link add-b" type="button" data-addmenu><svg class="add-i" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.6" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 4.9v6.2M4.9 8h6.2" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>Add</button><span class="hint" id="games-drop">folders or files, or drop them on this window</span></div>
+			<div class="list" id="game-sources"></div>
+			<p class="pop-none" id="sources-none">Nothing added yet</p>
+		</div>
+		<!-- Add's menu: the system's own picker for folders, or for files -->
+		<div class="src-pop add-menu" id="add-menu" role="menu" hidden>
+			<button type="button" role="menuitem" id="games-folders">Folders… <small>everything inside</small></button>
+			<button type="button" role="menuitem" id="games-files">Files… <small>single games</small></button>
+		</div>
+		<!-- BIOS files…: those the games selected need, those on the card,
+		     the optional ones folded; each its box to copy it or not -->
+		<div class="src-pop" id="pop-bios" role="dialog" aria-labelledby="bios-head" hidden>
+			<section class="bios-panel" id="bios-panel">
+				<div class="bios-top"><h2 id="bios-head">BIOS files</h2><span class="bios-found" id="bios-found" hidden></span><button class="link add-b keep-width" type="button" id="bios-look" title="Choose a folder to look in for BIOS files"><span><svg class="add-i" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.6" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 4.9v6.2M4.9 8h6.2" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>Add</span><span><i class="spin" aria-hidden="true"></i>Looking…</span></button></div>
+				<p class="bios-sub" id="bios-sub"></p>
+				<div id="bios-rows"></div>
+				<p class="bm-note">Copied to the card's Bios folder. Clear a box to leave that file behind.</p>
+			</section>
+		</div>
+		<!-- Box art and videos…: what came with the games (a game list,
+		     gamelist.xml, found with them: esmedia.rs), copied with them,
+		     covers and videos each made smaller or not (shrink.rs) -->
+		<div class="src-pop" id="pop-media" role="dialog" aria-labelledby="media-head" hidden>
+		<section class="media-pane" id="media-pane" hidden>
+			<h2 class="mh" id="media-head">Copy existing media to card</h2>
 			<!-- looked for once the games are in the table (app.js, scanMedia) -->
 			<div class="media-looking" id="media-looking" role="status" hidden>
 				<span id="media-looking-what"></span>
 				<span class="games-wait-bar"><i id="media-looking-bar"></i></span>
 			</div>
-			<div class="media-row media-cols" aria-hidden="true"><span class="media-col-copy">Copy</span><span class="media-what"></span><span class="media-col-small">Compress</span></div>
+			<div class="media-row media-cols" aria-hidden="true"><span class="media-col-copy">Copy</span><span class="media-name">Media</span><span class="media-what">Found</span><span class="media-col-small">Add compression</span></div>
 			<div class="media-row">
 				<button class="sw" type="button" role="switch" data-media="details" aria-labelledby="media-details-name"></button>
-				<span class="media-name" id="media-details-name">Names and details</span>
+				<span class="media-name" id="media-details-name">Game details</span>
 				<span class="media-what" data-what="details"></span>
 			</div>
 			<div class="media-row">
@@ -269,18 +284,8 @@
 			<p class="media-note" id="media-level-what"></p>
 			<p class="media-note" id="media-note"></p>
 		</section>
+			<p class="pop-none" id="media-none">No box art or videos came with your games.</p>
 		</div>
-		</div>
-		<!-- The BIOS files the games selected need, as wide as the games table:
-		     two to a row, each its file, what it's for, where it stands -->
-		<section class="bios-panel" id="bios-panel" hidden aria-labelledby="bios-head">
-			<div class="bios-top"><h2 id="bios-head"><button class="fold" type="button" data-fold="bios" aria-expanded="true" aria-controls="bios-rows"><svg class="chev" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 4.5l3.5 3.5 3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="fold-title">BIOS files</span><span class="fold-sum" id="bios-sum"></span></button></h2><span class="bios-found" id="bios-found" hidden></span><button class="link keep-width" type="button" id="bios-look"><span>Look in a folder</span><span><i class="spin" aria-hidden="true"></i>Looking…</span></button></div>
-			<p class="bios-sub" id="bios-sub"></p>
-			
-			<div id="bios-rows"></div>
-			<button class="link bios-all" type="button" id="bios-all" hidden></button>
-			<!-- The BIOS files the card has that the games selected don't need -->
-		</section>
 		<!-- The card changed under the installer (main.rs's watch): read it again? -->
 		<p class="card-changed" id="card-changed" hidden><span>Files have changed on the card.</span>
 			<button class="link" type="button" id="card-check">Check it again</button></p>
@@ -305,9 +310,15 @@
 				<button type="button" data-view="card" aria-pressed="false" title="Games already on the card">Card <span class="gt-vn" id="gt-vn-card"></span></button>
 			</span>
 			<span class="gt-count" id="gt-count"></span>
+			<span class="free" id="gt-free" hidden></span>
+			<span class="hl-bar" id="hl-bar" hidden><b id="hl-n"></b> <button type="button" class="link" id="hl-sel">Select</button> · <button type="button" class="link" id="hl-desel">Deselect</button></span>
+			<button type="button" class="src-btn" id="ct-del" hidden disabled>Delete…</button>
 			<input type="search" id="gt-search" placeholder="Find a game" aria-label="Find a game" autocomplete="off" spellcheck="false">
 			<label class="gt-hide"><input type="checkbox" id="gt-hide-there"> Hide games already on the card</label>
 		</div>
+		<p class="card-note" id="card-note" role="status" hidden></p>
+		<!-- A row's right-click menu -->
+		<div class="src-pop row-menu" id="row-menu" role="menu" hidden></div>
 		<div class="gt" id="games-table" hidden>
 			<div class="gt-row gt-head" role="row">
 				<label class="gt-tick" title="Select every game shown"><input type="checkbox" id="gt-all" aria-label="Select every game shown"></label>
@@ -317,26 +328,34 @@
 				<button type="button" class="gt-sort gt-num" data-sort="size">Size</button>
 				<button type="button" class="gt-sort gt-num" data-sort="made" title="About how big each game is once compressed, and the share that saves">Compressed</button>
 				<button type="button" class="gt-sort" data-sort="card">On card</button>
+				<span class="art-h"><button type="button" class="gt-sort" data-sort="art" title="Sort by box art: missing first.">Art</button><button type="button" class="ii" data-legend title="✓ has one · • missing · ↓ downloading · green ✓ downloaded, copied to the card with the games · — no video" aria-label="What the marks mean">ⓘ</button></span>
+				<button type="button" class="gt-sort art-h" data-sort="video" title="Sort by video: missing first.">Video</button>
 			</div>
 			<div class="gt-body" id="gt-body" tabindex="0" aria-label="Games found"></div>
 		</div>
-		<div class="gt-empty" id="gt-add-empty" hidden>Add folders or files to list their games here.</div>
+		<!-- Nothing added yet: where to start, and what's optional -->
+		<div class="drop-first" id="gt-add-empty" hidden>
+			<b>Add the folders your games and BIOS files are in</b>
+			<span class="drop-sub" id="drop-sub"></span>
+			<button type="button" class="go add-b" data-addmenu><svg class="add-i" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.6" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 4.9v6.2M4.9 8h6.2" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>Add</button>
+			<span class="hint" id="drop-hint">folders or files, or drop them on this window</span>
+		</div>
 		<div class="gt gt-oncard" id="card-table" hidden>
 			<div class="gt-row gt-head" role="row">
-				<span class="gt-tick"></span>
+				<label class="gt-tick" title="Select every game shown"><input type="checkbox" id="ct-all" aria-label="Select every game shown"></label>
 				<button type="button" class="gt-sort" data-csort="name">Name</button>
 				<button type="button" class="gt-sort" data-csort="system">System</button>
 				<button type="button" class="gt-sort" data-csort="type">Type</button>
 				<button type="button" class="gt-sort gt-num" data-csort="size">Size</button>
-				<button type="button" class="gt-sort" data-csort="added" title="When the game was copied to the card">Added</button>
+				<button type="button" class="gt-sort" data-csort="added" title="When the game was copied to the card.">Added</button>
+				<button type="button" class="gt-sort gt-num" data-csort="media" title="Space its box art and video take on the card.">Media</button>
+				<button type="button" class="gt-sort gt-num" data-csort="saves" title="Saves and save states on the card.">Saves</button>
+				<span class="art-h"><button type="button" class="gt-sort" data-csort="art" title="Sort by box art: missing first.">Art</button><button type="button" class="ii" data-legend title="✓ has one · • missing · ↓ downloading · green ✓ downloaded, copied to the card with the games · — no video" aria-label="What the marks mean">ⓘ</button></span>
+				<button type="button" class="gt-sort art-h" data-csort="video" title="Sort by video: missing first.">Video</button>
 			</div>
 			<div class="gt-body" id="ct-body" tabindex="0" aria-label="Games on the card"></div>
 		</div>
 		<!-- What the games selected come to, against the card's free room -->
-		<div class="space" id="games-space" hidden>
-			<div class="space-bar"><i id="space-used"></i><i id="space-new"></i></div>
-			<p class="space-text" id="space-text"></p>
-		</div>
 		<!-- Straight after a card set up here (Add games now): on to
 		     with no games, set up for the handheld all the same -->
 		<p class="skip-games" id="skip-games" hidden><button class="link" type="button" id="skip-games-b">Skip for now</button> · ZyperOS is installed. Copy games later with Add games and more.</p>
@@ -561,6 +580,7 @@
 	</div>
 </div>
 
+<div class="sheet-veil" id="del-veil" hidden><div class="sheet del-sheet" id="del-box" role="alertdialog" aria-modal="true" aria-labelledby="del-title"></div></div>
 <div class="sheet-veil" id="sheet-veil" hidden><div class="sheet" id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-name"></div></div>
 
 <div class="drop" id="drop" hidden><span id="drop-what">Drop the card image to use it</span></div>

@@ -93,6 +93,36 @@ fn saves(volume: &Path, folder: &str, file: &str, name: &str, hooked: bool) -> V
     out
 }
 
+/// What the card list shows beside each game: its box art's and video's
+/// bytes, how many saves and states it has, and whether it's a favorite,
+/// found as `read` finds them for one game, each folder read once
+pub fn facts(volume: &Path, games: &mut [crate::cardgames::CardGame]) {
+    use std::collections::HashMap;
+    fn files(dir: &Path) -> HashMap<String, u64> {
+        std::fs::read_dir(dir).into_iter().flatten().flatten()
+            .filter_map(|e| { let m = e.metadata().ok().filter(|m| m.is_file())?; Some((e.file_name().to_string_lossy().into_owned(), m.len())) })
+            .collect()
+    }
+    let flat = files(&volume.join("Saves"));
+    let mut dirs: HashMap<String, HashMap<String, u64>> = HashMap::new();
+    let mut at = |rel: String| -> HashMap<String, u64> { dirs.entry(rel.clone()).or_insert_with(|| files(&volume.join(&rel))).clone() };
+    let favs = Library::open(volume).ok().flatten().map(|l| l.favorites()).unwrap_or_default();
+    for g in games.iter_mut() {
+        let hooked = crate::games::SHELVES.iter().any(|s| s.folder == g.folder && s.exts.contains(&"scummvm"));
+        let media = at(format!("Roms/{}/.media", g.folder));
+        g.art = media.get(&format!("{}.png", g.name)).copied();
+        g.video = media.get(&format!("{}.mp4", g.name)).copied();
+        let st = stem(base(&g.file)).to_string();
+        let own = at(format!("Saves/{}", g.folder));
+        let states = at(format!("{STATES}/{}", g.folder));
+        let sb = state_base(&g.file, &g.name, hooked).to_string();
+        g.saves = ["srm", "sav", "dsv"].iter().filter(|e| flat.contains_key(&format!("{st}.{e}"))).count()
+            + ["srm", "rtc"].iter().filter(|e| own.contains_key(&format!("{st}.{e}"))).count()
+            + SLOTS.iter().filter(|s| states.contains_key(&format!("{sb}.{s}.state"))).count();
+        g.favorite = favs.contains(&format!("{}\t{}", g.tag, g.file));
+    }
+}
+
 /// What the sheet shows of the game `file` (its launch path) named `name`
 /// on the `folder` shelf tagged `tag`
 pub fn read(volume: &Path, tag: &str, folder: &str, file: &str, name: &str, own: bool, hooked: bool) -> Result<Info, String> {
@@ -234,6 +264,13 @@ mod tests {
             (".userdata/shared/.zyperos/SNES/Zelda.sfc.2.state", "2", 5),
         ]);
         assert!(media_path(&d, "SNES", "../x", false).is_err());
+        // the same, for the card list: every game's at once
+        put(&d, "Roms/SNES/Zelda (Rev 1).sfc", b"rom2");
+        let mut list = crate::cardgames::list(&d);
+        list.sort_by(|a, b| a.file.cmp(&b.file));
+        facts(&d, &mut list);
+        let got: Vec<_> = list.iter().map(|g| (g.file.as_str(), g.art, g.video, g.saves, g.favorite)).collect();
+        assert_eq!(got, vec![("Zelda (Rev 1).sfc", None, None, 1, false), ("Zelda.sfc", Some(4), None, 3, false)]);
         std::fs::remove_dir_all(&d).unwrap();
     }
 

@@ -270,6 +270,7 @@ const state = {
 		// read for the card and the read named (cardFor), again after a
 		// write or Check it again (cardAsk)
 		view: "add", cardGames: null, cardFor: null, cardAsk: 0, cardError: null, cardSort: { key: "system", dir: 1 },
+		cardOn: new Set(), cardSel: new Set(), cardAnchor: null, cardTickAnchor: null, just: new Set(),
 		refused: new Map(), discsOpen: new Set(), biosFound: [], biosSkip: new Set(), checkCopies: false, biosAll: false, biosLooking: false, biosNote: null,
 		compress: true, make: "hive", preset: "handheld", own: {}, keep: false, keepDir: null, rest: null,
 		// What of the EmulationStation lists beside the games goes with them
@@ -688,7 +689,7 @@ function renderExtraLinks() {
 		const b = $(id), x = rows.find((y) => y.key === key);
 		b.classList.toggle("added", !!x);
 		b.classList.toggle("warn", !!x && x.warn);
-		b.replaceChildren(x ? name : "Add " + name);
+		b.replaceChildren(x ? name : "+ " + name);
 		if (x) {
 			const m = document.createElement("span");
 			m.className = "mark";
@@ -705,7 +706,7 @@ function renderExtraLinks() {
 			m.textContent = " · " + has;
 			b.append(m);
 		}
-		b.title = !x ? (has ? name + " " + has + ". Click to replace it." : "")
+		b.title = !x ? (has ? name + " " + has + ". Click to replace it." : key === "pico8" ? "Add PICO-8: choose your PICO-8 zip." : "Add PortMaster, for its ports without Wi-Fi.")
 			: x.warn ? x.name + ": " + sentence(x.what) + " Click to remove it."
 			: x.what ? x.what + "…" : x.name + (x.bytes ? ", " + size(x.bytes) : "") + (has ? ", replacing the card's" : "") + ". Click to remove it.";
 	}
@@ -1033,6 +1034,7 @@ function renderNow() {
 		state.step = before[before.length - 1] || "device";
 	}
 
+	if (state.step !== "games" && document.querySelector(".src-pop:not([hidden])")) popClose();
 	for (const s of document.querySelectorAll(".step")) s.hidden = s.dataset.step !== state.step;
 	$("main").dataset.step = state.step;
 	const [title, sub] = HEADS[state.step](card);
@@ -2012,36 +2014,20 @@ function biosFile(b) {
 	return b.names[0].split("/").pop();
 }
 
-// Add Files' three panes, each folded by its title: folded, what it holds
-// in a line beside the title, in the warning color when it needs the player
-// (a BIOS file missing or the wrong size). Game files and Covers and videos
-// open in every run; BIOS files is kept as it was left
-const FOLDED = "zyperos-installer.folded";
-const FOLD_KEPT = ["bios"];
-const folded = (() => {
-	try { return new Set(JSON.parse(localStorage.getItem(FOLDED) || "[]").filter((k) => FOLD_KEPT.includes(k))); } catch (_) { return new Set(); }
-})();
-const FOLD_PANE = { sources: "sources-pane", media: "media-pane", bios: "bios-panel" };
-document.addEventListener("click", (e) => {
-	const b = e.target.closest(".fold");
-	if (!b) return;
-	const k = b.dataset.fold;
-	if (folded.has(k)) folded.delete(k); else folded.add(k);
-	try { localStorage.setItem(FOLDED, JSON.stringify([...folded].filter((k) => FOLD_KEPT.includes(k)))); } catch (_) { /* not kept */ }
-	renderFolds();
-});
+// Add Files' sources, each a button with what it holds beside it, in the
+// warning color when it needs the player (a BIOS file missing or the wrong
+// size), and its pane under it: one open at a time, closed by Esc, a click
+// outside it, or its button again
 function foldSummaries() {
 	const g = state.games;
 	const out = {};
-	const ex = [pico8Sends() && "PICO-8", pmSends() && "PortMaster"].filter(Boolean).map((t) => " · " + t).join("");
-	out.sources = !g.paths.length ? [ex ? ex.slice(3) : "Nothing added yet"]
-		: !g.scan ? [plural(g.paths.length, "place", "places") + " added" + ex]
-		: [gamesN(addable().length) + " found · " + picked().length.toLocaleString() + " selected" + ex];
+	out.sources = !g.paths.length ? [""]
+		: !g.scan ? [plural(g.paths.length, "place", "places")]
+		: [gamesN(addable().length)];
 	const w = g.media, m = mediaOf();
-	const on = [w.details && "names", w.covers && "box art", w.videos && "videos"].filter(Boolean);
+	const on = [w.details && "details", w.covers && "box art", w.videos && "videos"].filter(Boolean);
 	const bytes = (w.covers ? m.covers : 0) + (w.videos ? m.videos : 0);
-	const t = on.join(", ");
-	out.media = !on.length ? ["Off"] : [t.charAt(0).toUpperCase() + t.slice(1) + (bytes ? " · " + size(bytes) : "")];
+	out.media = !g.scan || !picked().length ? [""] : !on.length ? ["off"] : [bytes ? size(bytes) : on.length === 3 ? "on" : on.join(", ")];
 	let missing = 0, wrong = 0, copy = 0;
 	for (const [b] of biosNeeded()) {
 		const mine = biosMine(b.key), card = biosOnCard(b.key);
@@ -2051,21 +2037,86 @@ function foldSummaries() {
 		else if (!card && !b.optional) missing++;
 	}
 	const parts = [missing && missing + " missing", wrong && wrong + " wrong size", copy && copy + " to copy"].filter(Boolean);
-	out.bios = [parts.join(" · ") || "Nothing to add", missing + wrong > 0];
+	out.bios = [parts.join(" · ") || "All set", missing + wrong > 0];
 	return out;
 }
 function renderFolds() {
 	if (state.step !== "games") return;
 	const sums = foldSummaries();
-	for (const [k, id] of Object.entries(FOLD_PANE)) {
-		const shut = folded.has(k);
-		$(id).classList.toggle("folded", shut);
-		document.querySelector(`.fold[data-fold="${k}"]`).setAttribute("aria-expanded", String(!shut));
+	for (const k of ["sources", "media", "bios"]) {
 		const sum = $(k + "-sum");
 		sum.textContent = sums[k][0];
 		sum.classList.toggle("warn", !!sums[k][1]);
 	}
+	$("sources-none").hidden = state.games.paths.length > 0;
+	$("src-files").title = !state.games.paths.length ? "Add the folders or files your games are in." : plural(state.games.paths.length, "place", "places") + " added. Click to see them, add more, or remove one.";
+	$("media-none").hidden = !$("media-pane").hidden;
 }
+// The pane under its button, at the button's left edge, moved left only as
+// far as it must to fit
+function popAt(pop, anchor) {
+	pop.hidden = false;
+	const host = pop.offsetParent || document.body;
+	const h = host.getBoundingClientRect(), r = anchor.getBoundingClientRect();
+	const room = document.documentElement.clientWidth - 8;
+	const left = Math.max(8, Math.min(r.left, room - pop.offsetWidth));
+	pop.style.left = (left - h.left + host.scrollLeft) + "px";
+	pop.style.top = (r.bottom + 4 - h.top + host.scrollTop) + "px";
+}
+function popClose() {
+	for (const p of document.querySelectorAll(".src-pop:not([hidden])")) p.hidden = true;
+	for (const b of document.querySelectorAll("[data-pop]")) b.setAttribute("aria-expanded", "false");
+}
+function popOpen(id, anchor) {
+	const pop = $(id);
+	popClose();
+	popAt(pop, anchor);
+	anchor.setAttribute("aria-expanded", "true");
+	const f = pop.querySelector("button:not([disabled]), input:not([disabled]), select:not([disabled])");
+	if (f) f.focus({ preventScroll: true });
+}
+document.addEventListener("click", (e) => {
+	// (a click that redrew what it was on, such as a folder's ×, was inside)
+	if (!e.target.isConnected) return;
+	const b = e.target.closest("[data-pop]");
+	if (b) {
+		if ($(b.dataset.pop).hidden) popOpen(b.dataset.pop, b); else popClose();
+		return;
+	}
+	// Add: its menu, over the pane it's in
+	const add = e.target.closest("[data-addmenu]");
+	const m = $("add-menu");
+	if (add) {
+		if (!m.hidden && m.anchor === add) { m.hidden = true; return; }
+		m.anchor = add;
+		popAt(m, add);
+		m.querySelector("button").focus({ preventScroll: true });
+		return;
+	}
+	if (e.target.closest("#add-menu")) { m.hidden = true; return; }
+	if (!e.target.closest(".src-pop")) popClose();
+	else m.hidden = true;
+});
+// Esc closes the top one: Add's menu, then the pane
+document.addEventListener("keydown", (e) => {
+	if (e.key !== "Escape") return;
+	const m = $("add-menu");
+	const open = [...document.querySelectorAll(".src-pop:not([hidden])")];
+	if (!open.length) return;
+	e.preventDefault();
+	e.stopImmediatePropagation();
+	if (!m.hidden) { m.hidden = true; if (m.anchor) m.anchor.focus({ preventScroll: true }); return; }
+	const b = document.querySelector(`[data-pop="${open[0].id}"]`);
+	popClose();
+	if (b) b.focus({ preventScroll: true });
+}, true);
+$("add-menu").addEventListener("keydown", (e) => {
+	if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+	e.preventDefault();
+	const items = [...$("add-menu").querySelectorAll("button")];
+	const i = items.indexOf(document.activeElement);
+	items[(i + (e.key === "ArrowDown" ? 1 : items.length - 1)) % items.length].focus();
+});
 
 function renderBios() {
 	const g = state.games;
@@ -2077,7 +2128,7 @@ function renderBios() {
 	const forGames = rows.some(([b, n]) => n > 0 || b.optional);
 	const carded = rows.some(([b]) => biosOnCard(b.key));
 	$("bios-sub").textContent = !(g.scan && g.scan.games.length)
-		? "Some games start only with their system's BIOS file. Find yours with Look in a folder: they're copied to the card's Bios folder."
+		? "Some games start only with their system's BIOS file. Find yours with Add."
 			+ (carded ? " Those already on the card are listed." : "")
 		: forGames ? ""
 		: "None of your selected games needs a BIOS file." + (carded ? " Those listed are already on the card." : "");
@@ -2091,28 +2142,28 @@ function renderBios() {
 	note.textContent = g.biosNote || (fresh.size ? plural(fresh.size, "found to copy", "found to copy") : "");
 	note.hidden = !note.textContent;
 	note.classList.toggle("warn", !!g.biosNote);
-	// The ones that need the player first: missing (and wanted), a wrong
-	// copy, one found to copy; then those on the card. Never by its checkbox
-	// box, so ticking one leaves it where it is. Four shown, the rest
-	// behind Show all: the pane never scrolls
+	// Grouped: those the games selected need (the ones that need the player
+	// first: missing, a wrong copy, one found to copy), those on the card,
+	// then the optional ones, folded. Never by its box, so selecting one
+	// leaves it where it is
 	const need = ([b]) => {
 		const mine = biosMine(b.key), card = biosOnCard(b.key);
 		if (mine && !mine.good) return 0;
-		if (!mine && !(card && card.good)) return b.optional ? 3 : 0;
+		if (!mine && !(card && card.good)) return 0;
 		if (mine && mine.good) return 1;
 		return 2;
 	};
-	const all = rows.slice().sort((x, y) => need(x) - need(y));
-	const SHOWN = 4;
-	const more = $("bios-all");
-	more.hidden = all.length <= SHOWN;
-	more.textContent = g.biosAll ? "Show fewer ▴" : "Show all " + all.length + " ▾";
-	const shown = g.biosAll ? all : all.slice(0, SHOWN);
-	const key = JSON.stringify(shown.map(([b, n]) => [b.key, n, biosMine(b.key), biosOnCard(b.key), g.biosSkip.has(b.key)]));
+	const sorted = rows.slice().sort((x, y) => need(x) - need(y));
+	const needed = sorted.filter(([b, n]) => !b.optional && n > 0);
+	const onCard = sorted.filter((r) => !needed.includes(r) && biosOnCard(r[0].key) && !biosMine(r[0].key));
+	const optional = sorted.filter((r) => !needed.includes(r) && !onCard.includes(r));
+	const groups = [["Needed by the selected games", needed], ["Already on the card", onCard], ["Optional", optional]];
+	const shown = groups.flatMap(([, r]) => r);
+	const key = JSON.stringify([g.biosAll, groups.map(([, r]) => r.map(([b, n]) => [b.key, n, biosMine(b.key), biosOnCard(b.key), g.biosSkip.has(b.key)]))]);
 	const box = $("bios-rows");
 	if (box.dataset.key === key) return;
 	box.dataset.key = key;
-	box.replaceChildren(...shown.map(([b, n]) => {
+	const row = ([b, n]) => {
 		// The whole row chooses the player's copy of it (all but its box)
 		const r = document.createElement("div");
 		r.className = "bios-row";
@@ -2166,8 +2217,29 @@ function renderBios() {
 			: "Nothing of yours to copy: click the row to choose your copy";
 		tick.setAttribute("aria-label", "Copy " + biosFile(b) + " onto the card");
 		r.append(tick, name, st, what);
+		r.title = what.textContent + ". " + r.title;
 		return r;
-	}));
+	};
+	const out = [];
+	for (const [title, r] of groups) {
+		if (!r.length) continue;
+		if (title === "Optional") {
+			const f = document.createElement("button");
+			f.type = "button";
+			f.className = "bm-fold";
+			f.id = "bios-all";
+			f.setAttribute("aria-expanded", String(!!g.biosAll));
+			f.textContent = "Optional (" + r.length + ") " + (g.biosAll ? "▾" : "▸");
+			out.push(f);
+			if (g.biosAll) out.push(...r.map(row));
+			continue;
+		}
+		const h = document.createElement("div");
+		h.className = "bm-h";
+		h.textContent = title;
+		out.push(h, ...r.map(row));
+	}
+	box.replaceChildren(...out);
 }
 
 $("card-check").addEventListener("click", async () => {
@@ -2187,10 +2259,13 @@ $("card-check").addEventListener("click", async () => {
 	if (g.paths.length) scanGames();
 	else render();
 });
-$("bios-all").addEventListener("click", () => {
+$("bios-rows").addEventListener("click", (e) => {
+	if (!e.target.closest("#bios-all")) return;
+	e.stopPropagation();
 	state.games.biosAll = !state.games.biosAll;
 	render();
-});
+	$("bios-all").focus({ preventScroll: true });
+}, true);
 $("bios-look").addEventListener("click", async () => {
 	const g = state.games;
 	if (g.biosLooking) return;
@@ -2696,6 +2771,8 @@ function compareBy(key) {
 	case "size": return (a, b) => a.bytes - b.bytes || name(a, b);
 	case "made": return (a, b) => ((savingOf(a) || { bytes: a.bytes }).bytes - (savingOf(b) || { bytes: b.bytes }).bytes) || name(a, b);
 	case "card": return (a, b) => CARD_ORDER[a.card] - CARD_ORDER[b.card] || name(a, b);
+	case "art": return (a, b) => !!(a.media && a.media.covers) - !!(b.media && b.media.covers) || name(a, b);
+	case "video": return (a, b) => !!(a.media && a.media.videos) - !!(b.media && b.media.videos) || name(a, b);
 	default: return name;
 	}
 }
@@ -2780,6 +2857,14 @@ function typeIcon(x) {
 	return c;
 }
 
+// A game's box art or video as a mark: ✓ has one, • missing; no video is
+// "—", as videos come only from the games' own game lists
+function artMark(kind, bytes) {
+	const c = cell("art " + (bytes ? "has" : kind === "video" ? "none" : "missing"), bytes ? "✓" : kind === "video" ? "—" : "•");
+	c.title = bytes ? (kind === "video" ? "Has a video, " : "Has box art, ") + size(bytes) + "." : kind === "video" ? "No video." : "No box art.";
+	return c;
+}
+
 function gameRow(x, dups) {
 	const g = state.games;
 	const r = document.createElement("div");
@@ -2828,7 +2913,8 @@ function gameRow(x, dups) {
 	}
 	const card = cell("gt-card", x.card === "same" ? "Same" : x.card === "different" ? "Different" : "Not yet");
 	card.title = x.card === "same" ? (x.card_as ? "On the card as ." + x.card_as : "On the card") : x.card === "different" ? "A different file of this name is on the card" : "Not on the card";
-	r.append(tick, name, systemChip(x.tag, x), type, cell("gt-size gt-num", size(x.bytes)), made, card);
+	const m = x.media || {};
+	r.append(tick, name, systemChip(x.tag, x), type, cell("gt-size gt-num", size(x.bytes)), made, card, artMark("art", m.covers), artMark("video", m.videos));
 	return r;
 }
 
@@ -2876,7 +2962,7 @@ function renderTable() {
 	const order = tableOrder();
 	// (and what compressing makes of each, for its Compressed)
 	const key = JSON.stringify([g.sort, g.search, g.hideThere, [...g.open], [...g.discsOpen], g.paths, scan.id, [...g.refused.keys()],
-		g.compress, g.make, g.preset, g.own]);
+		g.compress, g.make, g.preset, g.own, scan.looked]);
 	if (body.dataset.key !== key) {
 		const kids = [];
 		for (const row of order.rows) {
@@ -2959,6 +3045,10 @@ function cardCompare(key) {
 	case "type": return (a, b) => iconOf(a).localeCompare(iconOf(b)) || extOf(a).localeCompare(extOf(b)) || name(a, b);
 	case "size": return (a, b) => a.bytes - b.bytes || name(a, b);
 	case "added": return (a, b) => (a.added ?? 0) - (b.added ?? 0) || name(a, b);
+	case "media": return (a, b) => ((a.art || 0) + (a.video || 0)) - ((b.art || 0) + (b.video || 0)) || name(a, b);
+	case "saves": return (a, b) => a.saves - b.saves || name(a, b);
+	case "art": return (a, b) => !!a.art - !!b.art || name(a, b);
+	case "video": return (a, b) => !!a.video - !!b.video || name(a, b);
 	default: return name;
 	}
 }
@@ -2982,22 +3072,31 @@ function openSheetFor(card, id) {
 	if (at >= 0) sheetOpen(list, at, card);
 }
 
+// A card game's key: its shelf's folder and launch path, kept across reads
+const ckey = (x) => x.folder + "\n" + x.file;
 function cardRow(x) {
 	const r = document.createElement("div");
 	r.className = "gt-row gt-game";
 	r.style.setProperty("--sys", SYS_COLOR.get(x.tag) || "transparent");
 	r.setAttribute("role", "row");
+	const tick = h("label", { class: "gt-tick" }, h("input", { type: "checkbox", "data-ctick": x.id, "aria-label": "Select " + x.name }));
 	const name = cell("gt-name");
+	if (x.favorite) name.append(h("span", { class: "gt-fav", title: "A favorite on the handheld.", text: "★" }));
 	name.append(cell("gt-title", x.name), infoButton(x));
 	name.title = x.folder + "/" + x.file;
 	r.dataset.cid = x.id;
+	r.dataset.key = ckey(x);
 	const t = typeOf(x);
 	const type = cell("gt-type");
 	type.append(typeIcon(x), cell("gt-ext", t.ext));
 	type.title = t.title || t.kind;
 	const sz = cell("gt-size gt-num", size(x.bytes));
 	sz.title = plural(x.files, "file", "files");
-	r.append(cell("gt-tick"), name, systemChip(x.tag, x), type, sz, cell("gt-added", addedText(x.added)));
+	const media = (x.art || 0) + (x.video || 0);
+	const mc = cell("gt-num gt-media", media ? size(media) : "—");
+	const sv = cell("gt-num gt-saves", x.saves ? String(x.saves) : "—");
+	sv.title = x.saves ? plural(x.saves, "save or state", "saves and states") + " on the card." : "No saves.";
+	r.append(tick, name, systemChip(x.tag, x), type, sz, cell("gt-added", addedText(x.added)), mc, sv, artMark("art", x.art), artMark("video", x.video));
 	return r;
 }
 
@@ -3022,14 +3121,319 @@ function renderCardTable() {
 	if (body.dataset.key !== key) {
 		body.dataset.key = key;
 		const empty = (text) => { const e = cell("gt-empty", text); return [e]; };
+		// by system: each system's heading, with how many
+		const rows = [];
+		let tag = null;
+		for (const x of list) {
+			if (g.cardSort.key === "system" && x.tag !== tag) {
+				tag = x.tag;
+				const n = list.filter((y) => y.tag === tag).length;
+				const gr = h("div", { class: "gt-row gt-group grp", "data-cgroup": tag }, h("span", { class: "gt-tick" }), h("span", { class: "gt-name" }, cell("gt-title", SHELF_NAME[tag] || tag), cell("gt-count", String(n))));
+				gr.style.setProperty("--sys", SYS_COLOR.get(tag) || "var(--text-dim)");
+				rows.push(gr);
+			}
+			rows.push(cardRow(x));
+		}
 		body.replaceChildren(...(g.cardError ? empty(g.cardError) : !g.cardGames ? empty("Reading the card…")
-			: !g.cardGames.length ? empty("No games on the card yet.") : !list.length ? empty("No game on the card matches.") : list.map(cardRow)));
+			: !g.cardGames.length ? empty("No games on the card yet.") : !list.length ? empty("No game on the card matches.") : rows));
 	}
+	// Selected and highlighted, as they stand
+	for (const r of body.querySelectorAll("[data-cid]")) {
+		const k = r.dataset.key;
+		r.querySelector("input").checked = g.cardOn.has(k);
+		r.classList.toggle("on", g.cardSel.has(k));
+		const x = cardShown().find((y) => ckey(y) === k);
+		r.classList.toggle("just", !!x && g.justCard === card.id && g.just.has(x.tag + "\n" + x.name));
+	}
+	const onShown = list.filter((x) => g.cardOn.has(ckey(x))).length;
+	$("ct-all").checked = onShown > 0 && onShown === list.length;
+	$("ct-all").indeterminate = onShown > 0 && onShown < list.length;
 	for (const b of table.querySelectorAll(".gt-sort[data-csort]")) {
 		const on = b.dataset.csort === g.cardSort.key;
+		if (!b.dataset.tip && !b.title) b.title = "Sort by " + b.textContent.toLowerCase() + ". Click again to reverse.";
 		b.setAttribute("aria-sort", on ? (g.cardSort.dir > 0 ? "ascending" : "descending") : "none");
 		b.classList.toggle("on", on);
 	}
+}
+
+
+// ---- the Card table: selecting and highlighting, as the Computer one ------
+
+function cardKeys() { return cardShown().map(ckey); }
+// The games of the last copy to this card that are on it
+function justN() {
+	const g = state.games, card = gamesCard();
+	if (!card || g.justCard !== card.id || !g.cardGames) return 0;
+	return g.cardGames.filter((x) => g.just.has(x.tag + "\n" + x.name)).length;
+}
+function cardTick(keys, on) {
+	const g = state.games;
+	if (on === undefined) on = keys.some((k) => !g.cardOn.has(k));
+	for (const k of keys) if (on) g.cardOn.add(k); else g.cardOn.delete(k);
+}
+function chooseCardRow(k, e) {
+	const g = state.games, keys = cardKeys();
+	if (e.shiftKey && g.cardAnchor != null && keys.includes(g.cardAnchor)) {
+		const a = keys.indexOf(g.cardAnchor), b = keys.indexOf(k);
+		if (!(e.metaKey || e.ctrlKey)) g.cardSel.clear();
+		for (const x of keys.slice(Math.min(a, b), Math.max(a, b) + 1)) g.cardSel.add(x);
+	} else if (e.metaKey || e.ctrlKey) {
+		if (g.cardSel.has(k)) g.cardSel.delete(k); else g.cardSel.add(k);
+		g.cardAnchor = k;
+	} else {
+		g.cardSel = new Set([k]);
+		g.cardAnchor = k;
+	}
+}
+$("ct-body").addEventListener("click", (e) => {
+	const g = state.games;
+	const row = e.target.closest("[data-cid]");
+	if (!row) return;
+	const k = row.dataset.key;
+	const tick = e.target.closest("[data-ctick]");
+	if (tick) {
+		// a box of a game among several highlighted selects them all;
+		// shift-click every game from the last box clicked
+		const keys = cardKeys();
+		if (g.cardSel.has(k) && g.cardSel.size > 1) cardTick([...g.cardSel], tick.checked);
+		else if (e.shiftKey && g.cardTickAnchor != null && keys.includes(g.cardTickAnchor)) {
+			const a = keys.indexOf(g.cardTickAnchor), b = keys.indexOf(k);
+			cardTick(keys.slice(Math.min(a, b), Math.max(a, b) + 1), tick.checked);
+		} else cardTick([k], tick.checked);
+		g.cardTickAnchor = k;
+		return render();
+	}
+	if (e.target.closest(".gt-tick")) return;
+	chooseCardRow(k, e);
+	$("ct-body").focus({ preventScroll: true });
+	render();
+});
+$("ct-body").addEventListener("keydown", (e) => {
+	const g = state.games, keys = cardKeys();
+	if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "a") {
+		e.preventDefault();
+		g.cardSel = new Set(keys);
+		return render();
+	}
+	if (e.key === " " && g.cardSel.size) {
+		e.preventDefault();
+		cardTick([...g.cardSel]);
+		return render();
+	}
+	if ((e.key === "ArrowDown" || e.key === "ArrowUp") && keys.length) {
+		e.preventDefault();
+		const at = keys.indexOf(g.cardAnchor);
+		const next = keys[Math.max(0, Math.min(keys.length - 1, at < 0 ? 0 : at + (e.key === "ArrowDown" ? 1 : -1)))];
+		if (e.shiftKey) g.cardSel.add(next); else g.cardSel = new Set([next]);
+		g.cardAnchor = next;
+		render();
+		const el = [...$("ct-body").querySelectorAll("[data-key]")].find((r) => r.dataset.key === next);
+		if (el) el.scrollIntoView({ block: "nearest" });
+	}
+});
+$("ct-all").addEventListener("change", (e) => {
+	cardTick(cardKeys(), e.target.checked);
+	render();
+});
+
+// The highlighted games (two or more): selected or deselected at once
+function hlKeys() {
+	const g = state.games;
+	return g.view === "card" ? [...g.cardSel] : [...g.sel];
+}
+function renderHl() {
+	const n = hlKeys().length;
+	$("hl-bar").hidden = n < 2 || $("gt-tools").hidden;
+	$("hl-n").textContent = n + " highlighted";
+}
+for (const [id, on] of [["hl-sel", true], ["hl-desel", false]]) $(id).addEventListener("click", () => {
+	if (state.games.view === "card") cardTick(hlKeys(), on); else tickAll(hlKeys(), on);
+	render();
+});
+// Esc, with nothing over the page: the highlights cleared
+document.addEventListener("keydown", (e) => {
+	if (e.key !== "Escape" || state.step !== "games" || !$("sheet-veil").hidden || document.querySelector(".src-pop:not([hidden])")) return;
+	const g = state.games;
+	if (!g.sel.size && !g.cardSel.size) return;
+	g.sel.clear();
+	g.cardSel.clear();
+	render();
+});
+
+// A row's right-click menu: select it (or the highlighted ones), select its
+// system's, its info, Show in Finder, and on Card Rename
+function rowMenu(e, items) {
+	e.preventDefault();
+	const m = $("row-menu");
+	popClose();
+	delete m.dataset.legend;
+	m.replaceChildren(...items.map((it) => it instanceof Node ? it : it === "-" ? h("div", { class: "sep" })
+		: h("button", { type: "button", role: "menuitem", onclick: () => { popClose(); it[1](); } }, it[0], it[2] ? h("small", { text: it[2] }) : null)));
+	m.hidden = false;
+	const host = m.offsetParent || document.body, hr = host.getBoundingClientRect();
+	const left = Math.max(8, Math.min(e.clientX, document.documentElement.clientWidth - m.offsetWidth - 8));
+	const top = Math.min(e.clientY, document.documentElement.clientHeight - m.offsetHeight - 8);
+	m.style.left = (left - hr.left + host.scrollLeft) + "px";
+	m.style.top = (top - hr.top + host.scrollTop) + "px";
+	m.querySelector("button")?.focus({ preventScroll: true });
+}
+for (const card of [false, true]) {
+	$(card ? "ct-body" : "gt-body").addEventListener("contextmenu", (e) => {
+		const g = state.games;
+		const grp = e.target.closest(card ? "[data-cgroup]" : "[data-group]");
+		const list = card ? cardShown() : renderTable.games || [];
+		const of = (tag) => list.filter((x) => x.tag === tag);
+		const selAll = (tag) => () => { if (card) cardTick(of(tag).map(ckey), true); else tickAll(shownGames().filter((x) => x.tag === tag).map((x) => x.id), true); render(); };
+		if (grp) {
+			const tag = card ? grp.dataset.cgroup : grp.dataset.group;
+			return rowMenu(e, [["Select all " + (SHELF_NAME[tag] || tag), selAll(tag), "(" + (card ? of(tag).length : shownGames().filter((x) => x.tag === tag).length) + ")"]]);
+		}
+		const row = e.target.closest(card ? "[data-cid]" : "[data-id]");
+		if (!row) return;
+		const id = +(card ? row.dataset.cid : row.dataset.id), x = list.find((y) => y.id === id);
+		if (!x) return;
+		const k = card ? ckey(x) : id, hl = card ? g.cardSel : g.sel;
+		if (!hl.has(k)) { if (card) { g.cardSel = new Set([k]); g.cardAnchor = k; } else { g.sel = new Set([k]); g.anchor = k; } render(); }
+		const many = (card ? g.cardSel : g.sel).size > 1;
+		const keys = [...(card ? g.cardSel : g.sel)];
+		const on = card ? keys.every((y) => g.cardOn.has(y)) : keys.every((y) => g.on.has(y));
+		const word = (on ? "Deselect" : "Select") + (many ? " " + keys.length + " highlighted" : "");
+		const items = [[word, () => { if (card) cardTick(keys, !on); else tickAll(keys, !on); render(); }],
+			["Select all " + (SHELF_NAME[x.tag] || x.tag), selAll(x.tag), "(" + of(x.tag).length + ")"], "-",
+			["Info…", () => openSheetFor(card, id), isMac ? "⌘I" : "Ctrl+I"],
+			[isMac ? "Show in Finder" : "Show in folder", () => invoke("show_game", { card: card ? gamesCard().id : null, path: x.path }).catch(() => {})]];
+		if (card) items.push(["Rename…", () => { openSheetFor(true, id); sheetPane("Rename", x, sheetRenameAsk(x)); }]);
+		rowMenu(e, items);
+	});
+}
+$("row-menu").addEventListener("keydown", (e) => {
+	if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+	e.preventDefault();
+	const items = [...$("row-menu").querySelectorAll("button")];
+	const i = items.indexOf(document.activeElement);
+	items[(i + (e.key === "ArrowDown" ? 1 : items.length - 1)) % items.length].focus();
+});
+// The marks' meaning, from the ⓘ by Art
+document.addEventListener("click", (e) => {
+	const b = e.target.closest("[data-legend]");
+	if (!b) return;
+	e.stopPropagation();
+	const m = $("row-menu");
+	if (!m.hidden && m.dataset.legend) { popClose(); return; }
+	const r = b.getBoundingClientRect();
+	rowMenu({ preventDefault() {}, clientX: r.left, clientY: r.bottom + 4 }, [h("div", { class: "mh legend" },
+		h("p", null, h("span", { class: "art has", text: "✓" }), " Has one"),
+		h("p", null, h("span", { class: "art missing", text: "•" }), " Missing"),
+		h("p", null, h("span", { class: "art got", text: "✓" }), " Downloaded: copied to the card with the games"),
+		h("p", null, h("span", { class: "art none", text: "—" }), " No video. Videos come only from your game lists."))]);
+	m.dataset.legend = "1";
+}, true);
+
+
+// ---- Delete, for the games selected on Card ---------------------------------
+
+// The card's games selected, as shown
+function cardPicked() {
+	const g = state.games;
+	return cardShown().filter((x) => g.cardOn.has(ckey(x)));
+}
+function renderDelete() {
+	const g = state.games, card = gamesCard(), b = $("ct-del");
+	b.hidden = g.view !== "card" || !card || $("gt-tools").hidden;
+	if (b.hidden) return;
+	const n = cardPicked().length;
+	b.disabled = !n || card.locked;
+	b.textContent = n ? "Delete… · " + n.toLocaleString() : "Delete…";
+	b.title = card.locked ? "The card is locked." : n ? "Delete the selected games from the card, with their box art, videos and saves." : "Select the games to delete.";
+}
+$("ct-del").addEventListener("click", () => delAsk(cardPicked()));
+$("ct-body").addEventListener("keydown", (e) => {
+	if ((e.key === "Delete" || e.key === "Backspace") && !$("ct-del").disabled && !$("ct-del").hidden) {
+		e.preventDefault();
+		delAsk(cardPicked());
+	}
+});
+
+const del = { list: [], stop: false, running: false };
+function delClose() {
+	if (del.running) return;
+	$("del-veil").hidden = true;
+	$("ct-body").focus({ preventScroll: true });
+}
+// The games to delete, what goes with them, and Delete
+function delAsk(list) {
+	if (!list.length) return;
+	del.list = list;
+	del.stop = false;
+	const n = list.length, c = (f) => list.filter(f).length;
+	const art = c((x) => x.art), vid = c((x) => x.video), sv = list.reduce((t, x) => t + (x.saves || 0), 0);
+	const frees = list.reduce((t, x) => t + x.bytes + (x.art || 0) + (x.video || 0), 0);
+	const also = [art && "box art (" + art + ")", vid && plural(vid, "video", "videos") + " (" + vid + ")", sv && "saves and states (" + sv + ")"].filter(Boolean);
+	const names = list.slice(0, 6).map((x) => x.name).join(", ") + (n > 6 ? ", and " + (n - 6) + " more" : "");
+	const said = h("span", { class: "s-said", role: "status" });
+	const cancel = h("button", { type: "button", "data-cancel": "", text: "Cancel", onclick: () => { if (del.running) { del.stop = true; cancel.disabled = true; } else delClose(); } });
+	const go = h("button", { type: "button", class: "go warn", text: "Delete", onclick: () => delRun(said, cancel, go) });
+	$("del-box").replaceChildren(
+		h("h2", { id: "del-title", text: n === 1 ? "Delete this game from the card?" : "Delete " + n.toLocaleString() + " games from the card?" }),
+		h("p", { class: "del-names", text: names }),
+		h("p", { class: "s-note", text: "Also deleted: " + (n === 1 ? "its" : "their") + " " + [...also, "details and play history"].join(", ") + ". Frees about " + size(frees) + "." }),
+		h("p", { class: "s-note", text: "As the handheld's Delete Game. This can't be undone." }),
+		h("div", { class: "p-foot" }, said, cancel, go));
+	$("del-veil").hidden = false;
+	go.focus();
+}
+// One game after another, as the handheld deletes them; Stop between games
+async function delRun(said, cancel, go) {
+	const g = state.games, card = gamesCard();
+	if (!card) return;
+	del.running = true;
+	go.disabled = true;
+	cancel.textContent = "Stop";
+	let done = 0, bytes = 0, files = 0;
+	const failed = [];
+	for (const x of del.list) {
+		if (del.stop) break;
+		said.className = "s-said";
+		said.textContent = "Deleting " + (done + failed.length + 1) + " of " + del.list.length + ": " + x.name;
+		try {
+			const r = await invoke("card_delete", { card: card.id, tag: x.tag, folder: x.folder, file: x.file });
+			done++;
+			bytes += r.done.bytes;
+			files += r.done.failed;
+			g.cardOn.delete(ckey(x));
+			g.cardSel.delete(ckey(x));
+		} catch (e) {
+			failed.push(x.name + " (" + sentence(String(e)).replace(/\.$/, "") + ")");
+		}
+	}
+	del.running = false;
+	g.cardAsk++;
+	render();
+	said.className = "s-said" + (failed.length || files ? " bad" : "");
+	said.textContent = (done ? "Deleted " + gamesN(done) + ": " + size(bytes) + " freed." : "Nothing deleted.")
+		+ (del.stop && done + failed.length < del.list.length ? " Stopped." : "")
+		+ (files ? " " + plural(files, "file", "files") + " couldn't be deleted." : "")
+		+ (failed.length ? " Not deleted: " + failed.join("; ") + "." : "");
+	cancel.remove();
+	const done_ = h("button", { type: "button", class: "go", text: "Done", onclick: delClose });
+	go.replaceWith(done_);
+	done_.focus();
+}
+document.addEventListener("keydown", (e) => {
+	if (e.key !== "Escape" || $("del-veil").hidden) return;
+	e.stopImmediatePropagation();
+	e.preventDefault();
+	if (!del.running) delClose();
+}, true);
+
+// The games selected don't fit, said over the table. (No card, a locked
+// one or another card: the Card step's note, the flow back there)
+function renderCardNote() {
+	const g = state.games, note = $("card-note");
+	const text = state.step === "games" && gamesCard() && g.view === "add" && renderSpace.over
+		? "The card is full. Delete games on Card, or select fewer games to add." : null;
+	note.hidden = !text;
+	note.textContent = text || "";
 }
 
 for (const b of document.querySelectorAll(".gt-view [data-view]")) {
@@ -3041,7 +3445,7 @@ for (const b of document.querySelectorAll(".gt-view [data-view]")) {
 for (const b of document.querySelectorAll(".gt-sort[data-csort]")) {
 	b.addEventListener("click", () => {
 		const s = state.games.cardSort;
-		if (s.key === b.dataset.csort) s.dir = -s.dir; else { s.key = b.dataset.csort; s.dir = b.dataset.csort === "size" || b.dataset.csort === "added" ? -1 : 1; }
+		if (s.key === b.dataset.csort) s.dir = -s.dir; else { s.key = b.dataset.csort; s.dir = ["size", "added", "media", "saves"].includes(b.dataset.csort) ? -1 : 1; }
 		render();
 	});
 }
@@ -3115,65 +3519,127 @@ function picBox(name, has, video, load) {
 	return h("figure", { class: "s-pic" + (video ? "" : " tall") }, box, h("figcaption", { text: name + (has ? " · " + size(has) : "") }));
 }
 
-// What the sheet can do with the game's file: show it in Finder, and
-// check a .hive or .chd (or a .m3u of them) as Beehive does
+// What the sheet can do with the game: icons under its pictures, each
+// opening its own pane over the sheet (sheetPane); Delete set apart
 const CHECKABLE = new Set(["hive", "chd", "m3u"]);
 const isMac = /Mac/.test(navigator.userAgent);
+const ICONS = {
+	ren: ["Rename. Its box art, video, saves, states, achievements and settings on the handheld follow it.", '<path d="M4 14.5V16h1.5l8.4-8.4-1.5-1.5L4 14.5Zm11.2-7.8a.6.6 0 0 0 0-.9l-1-1a.6.6 0 0 0-.9 0l-.8.8 1.9 1.9.8-.8Z"/>'],
+	compress: ["Compress, to .chd or a Beehive pack. Shows the space it frees first.", '<path d="M7 3v4H3m10-4v4h4M7 17v-4H3m10 4v-4h4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>'],
+	replace: ["Replace the game file with another version. Its box art, video and saves stay with it.", '<path d="M15.5 8A6 6 0 0 0 4.6 6.3M4.5 12a6 6 0 0 0 10.9 1.7M4.4 3.5v3h3m8.2 10v-3h-3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>'],
+	backup: [(isMac ? "Copy to this Mac" : "Copy to this computer") + ": the game, box art, video, achievements and saves, to a folder you choose.", '<path d="M10 3.5v8m-3.2-3.2L10 11.5l3.2-3.2M4 13v3h12v-3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>'],
+	finder: [isMac ? "Show in Finder." : "Show in its folder.", '<path d="M3 5.5h5l1.5 1.5H17v8.5H3z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><circle cx="10" cy="11.3" r="2" fill="none" stroke="currentColor" stroke-width="1.3"/>'],
+	del: ["Delete from the card, with its box art, video, achievements, saves and states, as the handheld's Delete Game.", '<path d="M5.5 5.5l9 9m0-9-9 9" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>'],
+};
+function icon(id, onclick, label) {
+	const b = h("button", { type: "button", class: "s-ico" + (label ? " s-ico-l" : ""), "data-i": id, title: ICONS[id][0], "aria-label": ICONS[id][0], onclick });
+	b.innerHTML = '<svg viewBox="0 0 20 20" aria-hidden="true">' + ICONS[id][1] + "</svg>";
+	if (label) b.append(label);
+	return b;
+}
 function sheetActs(card, path, ext, x, info) {
 	const ask = sheet.ask;
-	ext = (ext || "").replace(/^\./, "");
-	const said = h("span", { class: "s-said", role: "status", text: sheet.said || "" });
+	const said = h("p", { class: "s-said s-msg", role: "status", text: sheet.said || "" });
 	sheet.said = "";
-	const check = CHECKABLE.has(ext) ? h("button", { type: "button", class: "link", text: "Check file", title: "Reads the whole file and compares every hash, as Beehive's Check does.", onclick: () => {
-		check.disabled = true;
-		said.className = "s-said";
-		said.textContent = "Checking…";
-		invoke("game_check", { card, path }).then((r) => {
-			if (ask !== sheet.ask) return;
-			said.textContent = "No damage found" + (r.tracks ? ": " + plural(r.tracks, "track", "tracks") + (r.codec ? ", " + r.codec : "") : "") + ".";
-		}, (e) => {
-			if (ask !== sheet.ask) return;
-			said.className = "s-said bad";
-			said.textContent = "Damaged: " + sentence(String(e));
-		}).finally(() => { check.disabled = false; });
-	} }) : null;
-	const show = h("button", { type: "button", class: "link", text: isMac ? "Show in Finder" : "Show in folder", onclick: () => {
-		invoke("show_game", { card, path }).catch((e) => { said.className = "s-said bad"; said.textContent = sentence(String(e)); });
-	} });
-	// Delete, as the handheld's Delete Game: asked first, in the sheet
-	const del = card && x ? h("button", { type: "button", class: "link warn", text: "Delete…", title: "Delete from the card, with its box art, video, achievements, saves and states, as the handheld's Delete Game.", onclick: () => {
-		const ok = h("button", { type: "button", class: "link warn", text: "Delete", onclick: () => sheetDelete(x, said, row) });
-		const row = h("span", { class: "s-ask" }, "Delete " + x.name + " from the card? ", ok, " ", h("button", { type: "button", class: "link", text: "Cancel", onclick: () => row.replaceWith(acts) }));
-		acts.replaceWith(row);
-		ok.focus();
-	} }) : null;
-	// Rename, as the handheld's: in the sheet, the name it has to change
-	const ren = card && x ? h("button", { type: "button", class: "link", text: "Rename…", title: "Rename the game. Its box art, video, saves, states, achievements and settings on the handheld follow it.", onclick: () => {
-		const input = h("input", { type: "text", class: "s-name", value: x.name, spellcheck: "false", "aria-label": "New name" });
-		const go = () => sheetRename(x, input.value, row);
-		input.addEventListener("keydown", (e) => {
-			if (e.key === "Enter") { e.preventDefault(); go(); }
-			else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); row.replaceWith(acts); }
-		});
-		const row = h("span", { class: "s-ask" }, input, " ", h("button", { type: "button", class: "link", text: "Rename", onclick: go }), " ",
-			h("button", { type: "button", class: "link", text: "Cancel", onclick: () => row.replaceWith(acts) }));
-		acts.replaceWith(row);
-		input.focus();
-		input.select();
-	} }) : null;
-	const bak = card && x && info ? h("button", { type: "button", class: "link", text: isMac ? "Copy to Mac…" : "Copy to computer…",
-		title: "Copy the game, its box art, video, achievements and saves to a folder, at their paths on the card.", onclick: () => acts.replaceWith(sheetBackup(x, info)) }) : null;
-	// Compress: offered once the card says what the game can be made into
-	const comp = h("button", { type: "button", class: "link", text: "Compress…", hidden: true, title: "Make it a .chd or a .hive. Shows the space it frees first." });
-	if (card && x && info) invoke("card_compress_offer", { card, tag: x.tag, folder: x.folder, file: x.file }).then((o) => {
+	const show = () => invoke("show_game", { card, path }).catch((e) => { said.className = "s-said s-msg bad"; said.textContent = sentence(String(e)); });
+	if (!(card && x && info)) return h("div", { class: "s-acts" }, h("div", { class: "s-icons" }, icon("finder", show, isMac ? "Show in Finder" : "Show in folder")), said);
+	const comp = icon("compress", null);
+	comp.hidden = true;
+	invoke("card_compress_offer", { card, tag: x.tag, folder: x.folder, file: x.file }).then((o) => {
 		if (ask !== sheet.ask || !o.makes.length) return;
 		comp.hidden = false;
-		comp.onclick = () => acts.replaceWith(sheetCompress(x, info, o));
+		comp.onclick = () => sheetPane("Compress", x, sheetCompress(x, info, o));
 	}, () => {});
-	const rep = card && x && info && !/\.m3u$/i.test(x.file) ? h("button", { type: "button", class: "link", text: "Replace…",
-		title: "Put another file in its place, under its name: its box art, video and saves stay with it.", onclick: () => acts.replaceWith(sheetReplace(x, info)) }) : null;
-	const acts = h("div", { class: "s-acts" }, show, check, ren, comp, rep, bak, del, said);
-	return acts;
+	const row = h("div", { class: "s-icons" },
+		icon("ren", () => sheetPane("Rename", x, sheetRenameAsk(x))),
+		comp,
+		/\.m3u$/i.test(x.file) ? null : icon("replace", () => sheetPane("Replace the game file", x, sheetReplace(x, info))),
+		icon("backup", () => sheetPane(isMac ? "Copy to this Mac" : "Copy to this computer", x, sheetBackup(x, info))),
+		icon("finder", show),
+		h("span", { class: "s-gap" }),
+		icon("del", () => sheetPane("Delete from the card", x, sheetDeleteAsk(x, info))));
+	return h("div", { class: "s-acts" }, row, said);
+}
+
+// Check: a facts row for a .hive or .chd (or a .m3u of them), read whole
+// and every hash compared, as Beehive's Check does
+function checkFact(card, path, ext) {
+	ext = (ext || "").replace(/^\./, "");
+	if (!CHECKABLE.has(ext)) return null;
+	const ask = sheet.ask;
+	const say = h("span", { text: "Not checked yet" });
+	const go = h("button", { type: "button", class: "link", text: "Check now", title: "Reads the whole file and compares every hash, as Beehive's Check does.", onclick: () => {
+		go.hidden = true;
+		say.className = "";
+		say.textContent = "Checking…";
+		invoke("game_check", { card, path }).then((r) => {
+			if (ask !== sheet.ask) return;
+			say.textContent = "No damage found" + (r.tracks ? ": " + plural(r.tracks, "track", "tracks") + (r.codec ? ", " + r.codec : "") : "") + ".";
+		}, (e) => {
+			if (ask !== sheet.ask) return;
+			say.className = "bad";
+			say.textContent = "Damaged: " + sentence(String(e));
+		}).finally(() => { go.hidden = false; go.textContent = "Check again"; });
+	} });
+	return fact("Check", h("span", null, say, " · ", go));
+}
+
+// An action's own pane over the sheet: its title, the game's name, what it
+// asks, then its buttons; Esc or × is its Cancel (none while it runs)
+function sheetPane(title, x, row) {
+	for (const p of $("sheet").querySelectorAll(".s-pane")) p.remove();
+	row.classList.add("p-body");
+	row.lastElementChild.classList.add("p-foot");
+	const pane = h("div", { class: "s-pane", role: "dialog", "aria-label": title },
+		h("div", { class: "p-head" }, h("h3", { text: title }), h("span", { class: "p-of", text: x.name }),
+			h("button", { type: "button", class: "s-nav s-close", "aria-label": "Cancel", title: "Cancel (Esc)", onclick: () => paneEsc(pane) }, "×")),
+		row);
+	$("sheet").append(pane);
+	const f = row.querySelector("input:not([disabled]), select:not([disabled])") || row.querySelector(".p-foot button:not([disabled])");
+	if (f) { f.focus({ preventScroll: true }); if (f.select && f.type === "text") f.select(); }
+	return pane;
+}
+function paneClose(el) {
+	const p = el.closest(".s-pane");
+	if (p) p.remove();
+	const b = $("sheet").querySelector(".s-ico");
+	if (b) b.focus({ preventScroll: true });
+}
+// (its Cancel, or Done once it's done; nothing while it runs)
+function paneEsc(p) {
+	const c = p.querySelector("[data-cancel]");
+	if (c && !c.disabled) c.click();
+}
+function cancelBtn(text = "Cancel") {
+	const b = h("button", { type: "button", "data-cancel": "", text });
+	b.onclick = () => paneClose(b);
+	return b;
+}
+
+// Rename: the name it has, to change; Return renames
+function sheetRenameAsk(x) {
+	const ext = (x.file.match(/\.[^.\/]*$/) || [""])[0];
+	const input = h("input", { type: "text", class: "p-in", value: x.name, spellcheck: "false", "aria-label": "New name" });
+	const go = h("button", { type: "button", class: "go", text: "Rename", onclick: () => sheetRename(x, input.value, row) });
+	input.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); go.click(); } });
+	const row = h("div", null,
+		h("p", null, input, h("span", { class: "p-ext", text: ext })),
+		h("p", { class: "s-note", text: "Its box art, video, saves, states, achievements and settings on the handheld are renamed with it, so they stay linked." }),
+		h("div", null, h("span", { class: "s-said", role: "status" }), cancelBtn(), go));
+	return row;
+}
+
+// Delete: what goes with it, asked first
+function sheetDeleteAsk(x, info) {
+	const also = [info.art && "box art", info.video && "video", (info.set_bytes || info.pack_bytes) && "achievements", info.saves.length && plural(info.saves.length, "save", "saves")].filter(Boolean);
+	const said = h("span", { class: "s-said", role: "status" });
+	const go = h("button", { type: "button", class: "go warn", text: "Delete", onclick: () => sheetDelete(x, said, row) });
+	const row = h("div", null,
+		h("p", null, "Delete ", h("b", { text: x.name }), " from the card?"),
+		also.length ? h("p", { class: "s-note", text: "Also deleted: its " + also.join(", ") + ", and its states." }) : null,
+		h("p", { class: "s-note", text: "As the handheld's Delete Game. This can't be undone." }),
+		h("div", null, said, cancelBtn(), go));
+	return row;
 }
 
 // Compress: the formats the shelf takes with the space each frees, then
@@ -3194,10 +3660,10 @@ function sheetCompress(x, info, o) {
 		h("select", { class: "s-name", style: "width:auto", onchange: (e) => { preset = e.target.value; draw(); } },
 			QUALITY.filter((q) => !(o.no_flac && q.id === "archival")).map((q) => h("option", { value: q.id, text: q.name, selected: q.id === preset }))));
 	const said = h("span", { class: "s-said", role: "status" });
-	const cancel = h("button", { type: "button", class: "link", text: "Cancel", onclick: () => row.replaceWith(sheetActs(gamesCard().id, x.path, typeOf(x).ext, x, info)) });
-	const go = h("button", { type: "button", class: "link", text: "Compress", onclick: () => {
+	const cancel = cancelBtn();
+	const go = h("button", { type: "button", class: "go", text: "Compress", onclick: () => {
 		row.querySelectorAll("input, select, button").forEach((e) => { e.disabled = true; });
-		const stop = h("button", { type: "button", class: "link warn", text: "Stop", onclick: () => { stop.disabled = true; invoke("card_compress_stop"); } });
+		const stop = h("button", { type: "button", class: "warn", text: "Stop", onclick: () => { stop.disabled = true; invoke("card_compress_stop"); } });
 		go.replaceWith(stop);
 		said.className = "s-said";
 		said.textContent = "Compressing…";
@@ -3224,10 +3690,9 @@ function sheetCompress(x, info, o) {
 		}).finally(() => Promise.resolve(off).then((f) => f && f()));
 	} });
 	const row = h("div", { class: "s-ask s-backup" },
-		h("p", null, h("b", { text: "Compress" })), opts, qual, h("p", null, line),
+		opts, qual, h("p", null, line),
 		h("p", { class: "s-note", text: "Made on this " + (isMac ? "Mac" : "computer") + ", copied to the card and checked there. Only then are the old files deleted. Saves, states and box art stay with it." }),
-		h("p", null, go, " ", cancel, " ", said));
-	row.addEventListener("keydown", (e) => { if (e.key === "Escape" && !cancel.disabled) { e.preventDefault(); cancel.click(); } });
+		h("div", null, said, cancel, go));
 	draw();
 	return row;
 }
@@ -3239,12 +3704,11 @@ function sheetReplace(x, info) {
 	const picked = h("span", { class: "s-note", text: "No file chosen." });
 	const cmp = h("div");
 	const said = h("span", { class: "s-said", role: "status" });
-	const back = () => row.replaceWith(sheetActs(gamesCard().id, x.path, typeOf(x).ext, x, info));
-	const cancel = h("button", { type: "button", class: "link", text: "Cancel", onclick: back });
+	const cancel = cancelBtn();
 	const args = { card: gamesCard().id, tag: x.tag, folder: x.folder, file: x.file };
-	const go = h("button", { type: "button", class: "link", text: "Replace", disabled: true, onclick: () => {
+	const go = h("button", { type: "button", class: "go", text: "Replace", disabled: true, onclick: () => {
 		row.querySelectorAll("button").forEach((e) => { e.disabled = true; });
-		const stop = h("button", { type: "button", class: "link warn", text: "Stop", onclick: () => { stop.disabled = true; invoke("card_replace_stop"); } });
+		const stop = h("button", { type: "button", class: "warn", text: "Stop", onclick: () => { stop.disabled = true; invoke("card_replace_stop"); } });
 		go.replaceWith(stop);
 		said.className = "s-said";
 		said.textContent = "Copying to the card…";
@@ -3267,7 +3731,7 @@ function sheetReplace(x, info) {
 			said.textContent = sentence(String(e));
 		}).finally(() => Promise.resolve(off).then((f) => f && f()));
 	} });
-	const choose = h("button", { type: "button", class: "link", text: "Choose a file…", onclick: () => invoke("pick_replace_file", { tag: x.tag }).then((p) => {
+	const choose = h("button", { type: "button", text: "Choose a file…", onclick: () => invoke("pick_replace_file", { tag: x.tag }).then((p) => {
 		if (!p || ask !== sheet.ask) return;
 		picked.textContent = p.split(/[\\/]/).pop();
 		go.disabled = true;
@@ -3283,11 +3747,9 @@ function sheetReplace(x, info) {
 		}, (e) => { if (ask === sheet.ask) { said.className = "s-said bad"; said.textContent = sentence(String(e)); } });
 	}) });
 	const row = h("div", { class: "s-ask s-backup" },
-		h("p", null, h("b", { text: "Replace" })),
 		h("p", null, choose, " ", picked), cmp,
 		h("p", { class: "s-note", text: "The new file takes this game's name, so its box art, video and saves stay with it. It's copied to the card and checked before the old files are deleted." }),
-		h("p", null, go, " ", cancel, " ", said));
-	row.addEventListener("keydown", (e) => { if (e.key === "Escape" && !cancel.disabled) { e.preventDefault(); back(); } });
+		h("div", null, said, cancel, go));
 	return row;
 }
 
@@ -3305,13 +3767,13 @@ function sheetBackup(x, info) {
 	const where = h("span", { class: "s-mono", text: "…" });
 	let dest = null;
 	invoke("backup_folder").then((d) => { dest = d; where.textContent = d || "Choose a folder."; count(); });
-	const choose = h("button", { type: "button", class: "link", text: "Choose…", onclick: () => invoke("pick_backup_folder").then((d) => { if (d) { dest = d; where.textContent = d; count(); } }) });
+	const choose = h("button", { type: "button", text: "Choose…", onclick: () => invoke("pick_backup_folder").then((d) => { if (d) { dest = d; where.textContent = d; count(); } }) });
 	const said = h("span", { class: "s-said", role: "status" });
-	const cancel = h("button", { type: "button", class: "link", text: "Cancel", onclick: () => row.replaceWith(sheetActs(gamesCard().id, x.path, typeOf(x).ext, x, info)) });
+	const cancel = cancelBtn();
 	const what = () => Object.fromEntries(["game", "art", "video", "cheevos", "saves"].map((k) => [k, !!(kinds.querySelector(`[data-k=${k}]`) || {}).checked]));
-	const go = h("button", { type: "button", class: "link", text: "Copy", onclick: () => {
+	const go = h("button", { type: "button", class: "go", text: "Copy", onclick: () => {
 		row.querySelectorAll("input, button").forEach((e) => { e.disabled = true; });
-		const stop = h("button", { type: "button", class: "link warn", text: "Stop", onclick: () => { stop.disabled = true; invoke("card_backup_stop"); } });
+		const stop = h("button", { type: "button", class: "warn", text: "Stop", onclick: () => { stop.disabled = true; invoke("card_backup_stop"); } });
 		go.replaceWith(stop);
 		said.className = "s-said";
 		said.textContent = "Copying…";
@@ -3337,12 +3799,10 @@ function sheetBackup(x, info) {
 		if (go) go.disabled = !dest || !Object.values(w).some(Boolean);
 	}
 	const row = h("div", { class: "s-ask s-backup" },
-		h("p", null, h("b", { text: isMac ? "Copy to Mac" : "Copy to computer" })),
 		kinds,
 		h("p", null, "To ", where, " ", choose),
 		h("p", { class: "s-note", text: "In a folder named after the game, at their paths on the card." }),
-		h("p", null, go, " ", cancel, " ", said));
-	row.addEventListener("keydown", (e) => { if (e.key === "Escape" && !cancel.disabled) { e.preventDefault(); cancel.click(); } });
+		h("div", null, said, cancel, go));
 	count();
 	return row;
 }
@@ -3380,7 +3840,9 @@ function sheetRename(x, typed, row) {
 // The game deleted from the card, then the next one's sheet, the card read again
 function sheetDelete(x, said, row) {
 	const ask = sheet.ask;
-	row.replaceChildren("Deleting " + x.name + "…");
+	row.querySelectorAll("button").forEach((e) => { e.disabled = true; });
+	said.className = "s-said";
+	said.textContent = "Deleting…";
 	invoke("card_delete", { card: gamesCard().id, tag: x.tag, folder: x.folder, file: x.file }).then((r) => {
 		const d = r.done;
 		const left = d.failed ? " " + plural(d.failed, "file", "files") + " couldn't be deleted." : "";
@@ -3395,86 +3857,171 @@ function sheetDelete(x, said, row) {
 		sheetDraw();
 	}, (e) => {
 		if (ask !== sheet.ask) return;
-		row.replaceChildren(h("span", { class: "s-said bad", text: sentence(String(e)) }));
+		row.querySelectorAll("button").forEach((el) => { el.disabled = false; });
+		said.className = "s-said bad";
+		said.textContent = sentence(String(e));
 	});
 }
 
-// The game's music (a .hive's tracks, a .chd's CD audio), each to play
+// The game's music (a .hive's tracks, a .chd's CD audio): a list, each
+// track played by its ▶ or a double-click, and a small player under the
+// sheet that goes on to the next track (Space plays or pauses)
 function sheetMusic(body, card, path, ext) {
 	ext = (ext || "").replace(/^\./, "");
-	if (ext !== "hive" && ext !== "chd") return;
 	const ask = sheet.ask, at = h("div");
 	body.append(at);
+	if (ext !== "hive" && ext !== "chd") return;
 	invoke("game_tracks", { card, path }).then((list) => {
 		if (ask !== sheet.ask || !list.length) return;
 		const total = list.reduce((n, t) => n + t[1], 0);
+		sm.list = list.map(([number, secs]) => ({ hive: path, number, secs }));
+		sm.rows = list.map(([n, secs], i) => {
+			const b = h("button", { type: "button", class: "s-play", "aria-label": "Play track " + n, title: "Play this track.", text: "▶", onclick: () => smToggle(i) });
+			return h("tr", { class: "s-track", ondblclick: () => smPlay(i, 0) },
+				h("td", null, b), h("td", { class: "num", text: String(n) }), h("td", { text: "Track " + n }), h("td", { class: "num", text: clock(secs) }));
+		});
 		at.replaceChildren(sec("Music (" + list.length + ")", false, h("table", { class: "s-parts s-tracks" },
-			h("tr", null, h("th"), h("th", { text: "Track" }), h("th", { text: "Length" })),
-			list.map(([n, secs]) => {
-				const b = h("button", { type: "button", class: "s-play", "aria-label": "Play track " + n, title: "Play", text: "▶" });
-				b.addEventListener("click", () => sheetPlay(b, path, n, secs));
-				return h("tr", null, h("td", null, b), h("td", { text: "Track " + n }), h("td", { class: "num", text: clock(secs) }));
-			})), clock(total) + " in all"));
+			h("tr", null, h("th"), h("th", { class: "num", text: "#" }), h("th", { text: "Track" }), h("th", { class: "num", text: "Length" })), sm.rows), clock(total) + " in all"));
+		$("sheet").append(smBar());
+		smDraw();
 	}, () => {});
 }
 
-// One track played from the sheet, read a piece at a time as the music
-// player reads one (musicLoad); the installer's music paused for it
-const sp = { btn: null, id: null, srcs: [], out: null, ask: 0 };
-function sheetStop() {
-	sp.ask++;
-	for (const v of sp.srcs) { try { v.stop(); } catch (e) { /* not started */ } v.disconnect(); }
-	sp.srcs = [];
-	if (sp.id !== null) { invoke("track_close", { id: sp.id }); sp.id = null; }
-	if (sp.btn) { sp.btn.textContent = "▶"; sp.btn.title = "Play"; sp.btn.classList.remove("on"); sp.btn = null; }
+// The sheet's player: Beehive's way of playing a track (musicLoad's pieces,
+// scheduled a few seconds ahead), apart from the installer's own music,
+// which it pauses
+const sm = { list: [], rows: [], index: -1, td: null, playing: false, cursor: 0, at: 0, segs: [], timer: 0, endT: 0, out: null, vol: 0.8, bar: null };
+function smBar() {
+	const range = (cls, label, max, value, on) => h("input", { type: "range", class: cls, min: "0", max, value, "aria-label": label, title: label + ".", oninput: on });
+	const pos = range("mp-pos", "Move through the track", "1000", "0", (e) => {
+		const it = sm.list[sm.index < 0 ? 0 : sm.index];
+		if (!it) return;
+		const to = Math.min(it.secs - 0.1, e.target.value / 1000 * it.secs);
+		if (sm.playing) smPlay(Math.max(0, sm.index), to); else { if (sm.index < 0) sm.index = 0; sm.cursor = to; smDraw(); }
+	});
+	sm.bar = h("div", { class: "s-mp" },
+		h("button", { type: "button", class: "mp-prev", title: "Previous track.", "aria-label": "Previous track", text: "⏮", onclick: () => smSkip(-1) }),
+		h("button", { type: "button", class: "mp-big", title: "Play or pause (Space).", "aria-label": "Play", text: "▶", onclick: () => smToggle(Math.max(0, sm.index)) }),
+		h("button", { type: "button", class: "mp-next", title: "Next track.", "aria-label": "Next track", text: "⏭", onclick: () => smSkip(1) }),
+		h("span", { class: "mp-name" }), pos, h("span", { class: "mp-t" }),
+		h("span", { class: "mp-v", "aria-hidden": "true", text: "🔈" }),
+		range("mp-vol", "Volume", "100", String(Math.round(sm.vol * 100)), (e) => { sm.vol = e.target.value / 100; if (sm.out) sm.out.gain.value = sm.vol; }));
+	return sm.bar;
 }
-async function sheetPlay(btn, path, number) {
-	const again = sp.btn === btn;
-	sheetStop();
-	if (again) return;
-	if (music.playing) musicPause();
-	const ctx = musicAudio(), me = sp.ask;
-	if (ctx.state === "suspended") ctx.resume();
-	if (!sp.out) { sp.out = ctx.createGain(); sp.out.connect(ctx.destination); }
-	sp.btn = btn;
-	btn.textContent = "■";
-	btn.title = "Stop";
-	btn.classList.add("on");
-	let at = ctx.currentTime + 0.05, last = null;
-	try {
-		const r = await invoke("track_open", { path, number });
-		if (me !== sp.ask) { invoke("track_close", { id: r.id }); return; }
-		sp.id = r.id;
-		for (;;) {
-			// a few seconds ahead of what plays, as the player keeps it
-			while (at - ctx.currentTime > AHEAD) {
-				await new Promise((ok) => setTimeout(ok, 250));
-				if (me !== sp.ask) return;
-			}
-			let data = await invoke("track_read", { id: r.id, frames: last ? PIECE : FIRST_PIECE });
-			if (me !== sp.ask) return;
-			if (!(data instanceof ArrayBuffer)) data = new Uint8Array(data).buffer;
-			if (!data.byteLength) break;
-			const f = new Float32Array(data), n = f.length / 2;
-			const buf = ctx.createBuffer(2, n, RATE);
-			buf.copyToChannel(f.subarray(0, n), 0);
-			buf.copyToChannel(f.subarray(n), 1);
-			const src = ctx.createBufferSource();
-			src.buffer = buf;
-			src.connect(sp.out);
-			if (at < ctx.currentTime) at = ctx.currentTime + 0.02;
-			src.start(at);
-			at += buf.duration;
-			sp.srcs.push(src);
-			last = src;
+function smDraw() {
+	if (!sm.bar || !sm.bar.isConnected) return;
+	const i = Math.max(0, sm.index), it = sm.list[i], p = sm.playing ? smPos() : sm.cursor;
+	const big = sm.bar.querySelector(".mp-big");
+	big.textContent = sm.playing ? "❚❚" : "▶";
+	big.setAttribute("aria-label", sm.playing ? "Pause" : "Play");
+	sm.bar.querySelector(".mp-prev").disabled = sm.index <= 0 && !sm.playing;
+	sm.bar.querySelector(".mp-next").disabled = i >= sm.list.length - 1;
+	sm.bar.querySelector(".mp-name").textContent = it ? "Track " + it.number : "";
+	sm.bar.querySelector(".mp-t").textContent = it ? clock(p) + " / " + clock(it.secs) : "";
+	const pos = sm.bar.querySelector(".mp-pos");
+	if (document.activeElement !== pos) pos.value = it ? Math.round(p / it.secs * 1000) : 0;
+	sm.rows.forEach((r, k) => {
+		const on = k === sm.index && (sm.playing || sm.cursor > 0);
+		r.classList.toggle("on", on);
+		r.style.setProperty("--p", on ? Math.min(100, p / sm.list[k].secs * 100).toFixed(1) + "%" : "0%");
+		const b = r.querySelector(".s-play");
+		b.textContent = k === sm.index && sm.playing ? "❚❚" : "▶";
+		b.title = k === sm.index && sm.playing ? "Pause." : "Play this track.";
+	});
+}
+function smToggle(i) {
+	if (i === sm.index && sm.playing) smPause();
+	else smPlay(i, i === sm.index ? sm.cursor : 0);
+}
+function smClear() {
+	for (const s of sm.segs) { try { s.src.stop(); } catch (e) { /* not started */ } s.src.disconnect(); }
+	sm.segs = [];
+	clearTimeout(sm.endT);
+	sm.endT = 0;
+}
+function smPos() {
+	if (!sm.segs.length) return sm.cursor;
+	const now = musicAudio().currentTime;
+	const s = sm.segs.find((x) => x.start <= now && now < x.end);
+	if (s) return s.pos + (now - s.start);
+	return now < sm.segs[0].start ? sm.segs[0].pos : sm.cursor;
+}
+function smFill() {
+	const td = sm.td;
+	if (!td || !sm.playing) return;
+	const ctx = musicAudio();
+	while (sm.at < ctx.currentTime + AHEAD) {
+		const frame = Math.floor(sm.cursor * RATE + 1e-6);
+		let ci = -1;
+		for (let i = td.chunks.length - 1; i >= 0; i--) if (td.starts[i] <= frame) { ci = frame < td.starts[i] + td.chunks[i].length ? i : -1; break; }
+		if (ci < 0) {
+			// its end: the next track once this one has played out
+			if ((td.done || td.error) && !sm.endT) sm.endT = setTimeout(() => { sm.endT = 0; smSkip(1, true); }, (Math.max(sm.at, ctx.currentTime) - ctx.currentTime) * 1000);
+			return;
 		}
-		if (last) last.onended = () => { if (me === sp.ask) sheetStop(); };
-		else sheetStop();
-	} catch (e) {
-		if (me !== sp.ask) return;
-		sheetStop();
-		btn.title = sentence(String(e));
+		if (sm.at < ctx.currentTime) sm.at = ctx.currentTime + 0.02;
+		const buf = td.chunks[ci], cs = td.starts[ci] / RATE;
+		const dur = cs + buf.duration - sm.cursor;
+		if (dur <= 1e-5) { sm.cursor = cs + buf.duration; continue; }
+		const src = ctx.createBufferSource();
+		src.buffer = buf;
+		src.connect(sm.out);
+		src.start(sm.at, sm.cursor - cs, dur);
+		sm.segs.push({ src, start: sm.at, end: sm.at + dur, pos: sm.cursor });
+		sm.at += dur;
+		sm.cursor += dur;
 	}
+}
+function smPlay(index, pos) {
+	const it = sm.list[index];
+	if (!it) return;
+	const ctx = musicAudio();
+	if (music.playing) musicPause();
+	smClear();
+	if (!sm.out) { sm.out = ctx.createGain(); sm.out.connect(ctx.destination); }
+	sm.out.gain.value = sm.vol;
+	if (sm.index !== index || !sm.td) {
+		if (sm.td) sm.td.closed = true;
+		sm.index = index;
+		sm.td = musicLoad(it);
+	}
+	sm.cursor = Math.max(0, Math.min(pos, it.secs));
+	sm.at = ctx.currentTime + 0.05;
+	sm.playing = true;
+	if (ctx.state === "suspended") ctx.resume();
+	smFill();
+	clearInterval(sm.timer);
+	sm.timer = setInterval(() => {
+		if (!sm.playing) { clearInterval(sm.timer); return; }
+		smFill();
+		smDraw();
+	}, 250);
+	smDraw();
+}
+function smPause() {
+	sm.cursor = smPos();
+	smClear();
+	sm.playing = false;
+	clearInterval(sm.timer);
+	smDraw();
+}
+function smSkip(by, ended) {
+	const to = sm.index + by;
+	if (to < 0) return smPlay(Math.max(0, sm.index), 0);
+	if (to >= sm.list.length) {
+		if (ended) { smPause(); sm.cursor = 0; smDraw(); }
+		return;
+	}
+	if (sm.td) { sm.td.closed = true; sm.td = null; }
+	if (sm.playing) smPlay(to, 0);
+	else { sm.index = to; sm.cursor = 0; smDraw(); }
+}
+// The sheet closed or another game's drawn: it stops
+function sheetStop() {
+	smClear();
+	if (sm.td) sm.td.closed = true;
+	clearInterval(sm.timer);
+	Object.assign(sm, { list: [], rows: [], index: -1, td: null, playing: false, cursor: 0, bar: null });
 }
 
 function fact(k, v, mono) {
@@ -3534,17 +4081,30 @@ function sheetComputer(x, body, t) {
 		fact("Size", size(x.bytes) + (x.files > 1 ? " · " + plural(x.files, "file", "files") : "")),
 		s ? fact("Compressed", "About " + size(s.bytes) + " as a ." + s.make + ", " + s.pct + "% less") : null,
 		fact("On the card", x.card === "same" ? (x.card_as ? "Yes, as ." + x.card_as : "Yes, the same file") : x.card === "different" ? "A different file of this name" : "Not yet"),
+		willTake(x, s),
+		checkFact(null, x.path, t.ext),
 		fact("SHA-1", sha1Cell(null, x.path, x.bytes), true));
 	const files = x.disc_names && x.disc_names.length ? x.disc_names : [x.path.split(/[\\/]/).pop()];
-	const m = x.media, scan = state.games.scan.id;
-	const left = m && (m.covers || m.videos) ? h("div", { class: "s-left" },
-		picBox("Box art", m.covers, false, () => bytesUrl("scan_media", { scan, id: x.id, video: false }, "image/png")),
-		picBox("Video", m.videos, true, () => bytesUrl("scan_media", { scan, id: x.id, video: true }, "video/mp4"))) : null;
-	const right = h("div", { class: "s-right" }, facts, sheetActs(null, x.path, t.ext));
-	body.append(left ? h("div", { class: "s-top" }, left, right) : right);
+	const m = x.media || {}, scan = state.games.scan.id;
+	const left = h("div", { class: "s-left" },
+		h("div", { class: "s-pics" },
+			picBox("Box art", m.covers, false, () => bytesUrl("scan_media", { scan, id: x.id, video: false }, "image/png")),
+			picBox("Video", m.videos, true, () => bytesUrl("scan_media", { scan, id: x.id, video: true }, "video/mp4"))),
+		sheetActs(null, x.path, t.ext));
+	body.append(h("div", { class: "s-top" }, left, h("div", { class: "s-right" }, facts)));
 	sheetMusic(body, null, x.path, t.ext);
 	body.append(sec("Files (" + files.length + ")", false, h("table", { class: "s-parts" },
 			h("tr", null, h("th", { text: "Name" })), files.map((n) => h("tr", null, h("td", { class: "s-mono", text: n }))))));
+}
+
+// What it takes on the card, as it'll be copied: the game (compressed, if
+// it's to be), and the box art and video switched on
+function willTake(x, s) {
+	const w = state.games.media, m = x.media || {};
+	const game = s ? s.bytes : x.bytes;
+	const art = w.covers ? m.covers || 0 : 0, vid = w.videos ? m.videos || 0 : 0;
+	const with_ = [art && "box art", vid && "video"].filter(Boolean);
+	return fact("Will take", (s ? "About " : "") + size(game + art + vid) + (with_.length ? " with its " + with_.join(" and ") : ""));
 }
 
 // A card's game: what the handheld keeps of it, read from the card
@@ -3562,7 +4122,7 @@ function sheetCardInfo(x, body, info) {
 	// Pictures: box art and video, from the card's .media
 	const pic = (name, has, video) => picBox(name, has, video,
 		() => bytesUrl("card_media", { card: cardId, folder: x.folder, name: x.name, video }, video ? "video/mp4" : "image/png"));
-	const left = h("div", { class: "s-left" }, pic("Box art", info.art, false), pic("Video", info.video, true));
+	const left = h("div", { class: "s-left" }, h("div", { class: "s-pics" }, pic("Box art", info.art, false), pic("Video", info.video, true)), sheetActs(cardId, x.path, t.ext, x, info));
 	// Details, as the handheld downloaded or imported them
 	const region = (x.name.match(/\(((?:USA|Japan|Europe|World|Asia|Korea|Brazil|Germany|France|Spain|Italy)[^)]*)\)/) || [])[1];
 	const detail = d ? [h("table", { class: "s-facts" },
@@ -3583,12 +4143,12 @@ function sheetCardInfo(x, body, info) {
 		fact("Size", size(filesBytes) + (info.files.length > 1 ? " · " + plural(info.files.length, "file", "files") : "")),
 		fact("Added", dateText(x.added)),
 		fact("On the card", size(all) + " with its box art, video and saves"),
+		checkFact(cardId, x.path, t.ext),
 		fact("SHA-1", sha1Cell(cardId, x.path, x.bytes), true));
 	const hist = detHist(x), detSec = sec("Details", true, detail, r && d ? [
 		hist.length ? h("button", { type: "button", class: "link", text: "Undo", title: "Put back the details as they were before your last change.", onclick: (e) => { e.preventDefault(); detWrite(x, hist[hist.length - 1], "Undone.", () => hist.pop()); } }) : null,
 		h("button", { type: "button", class: "link", text: "Edit", onclick: (e) => { e.preventDefault(); detEdit(x, d, detSec); } })] : null);
-	body.replaceChildren(h("div", { class: "s-top" }, left, h("div", { class: "s-right" }, detSec, facts, sheetActs(cardId, x.path, t.ext, x, info))));
-	sheetMusic(body, cardId, x.path, t.ext);
+	body.replaceChildren(h("div", { class: "s-top" }, left, h("div", { class: "s-right" }, detSec, facts)));
 	// On the handheld: its own settings, or its shelf's, changed as its rows change them
 	if (r) body.append(...sheetHand(x, info));
 	// Achievements, from the card's list and what the library says is earned
@@ -3604,6 +4164,7 @@ function sheetCardInfo(x, body, info) {
 			h("div", { class: "s-ach-h" }, "Achievements: " + got + " of " + list.length + " earned", h("span", { class: "s-sa" }, toggle)),
 			h("div", { class: "s-ach-bar" }, h("i", { style: "width:" + Math.round(got / list.length * 100) + "%" })), shown));
 	}
+	sheetMusic(body, cardId, x.path, t.ext);
 	// Its files, then what goes with it
 	const rows = info.files.map((f) => [f === info.files[0] ? "Game" : "", f.name, f.bytes]);
 	if (info.art) rows.push(["Box art", ".media/" + x.name + ".png", info.art]);
@@ -3776,15 +4337,36 @@ for (const [body, card] of [["gt-body", false], ["ct-body", true]]) {
 		openSheetFor(card, +(card ? r.dataset.cid : r.dataset.id));
 	});
 }
-$("gt-body").addEventListener("keydown", (e) => {
-	if (e.key !== "Enter" || state.games.anchor == null || e.target.closest("input, button")) return;
+// Return on the table, or ⌘I anywhere on Add Files, opens the highlighted
+// game's (the one the arrows and clicks last chose)
+function sheetKey(e) {
+	const card = state.games.view === "card";
+	const id = card ? (cardShown().find((x) => ckey(x) === state.games.cardAnchor) || {}).id : state.games.anchor;
+	if (id == null) return false;
 	e.preventDefault();
-	openSheetFor(false, state.games.anchor);
+	openSheetFor(card, id);
+	return true;
+}
+for (const body of ["gt-body", "ct-body"]) $(body).addEventListener("keydown", (e) => {
+	if (e.key === "Enter" && !e.target.closest("input, button")) sheetKey(e);
+});
+document.addEventListener("keydown", (e) => {
+	if (state.step !== "games" || !$("sheet-veil").hidden || !(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== "i") return;
+	if (e.target.closest && e.target.closest("input[type=search], input[type=text], textarea")) return;
+	sheetKey(e);
 });
 document.addEventListener("keydown", (e) => {
 	if ($("sheet-veil").hidden) return;
 	// (Esc in a rename's name is that rename's Cancel)
-	if (e.key === "Escape" && !(e.target.closest && e.target.closest(".s-ask"))) { e.preventDefault(); e.stopPropagation(); sheetClose(); }
+	const pane = $("sheet").querySelector(".s-pane");
+	if (e.key === " " && !pane && sm.list.length && !(e.target.closest && e.target.closest("input, select, textarea, button, video, summary"))) {
+		e.preventDefault();
+		smToggle(Math.max(0, sm.index));
+		return;
+	}
+	if (e.key === "Escape" && pane) { e.preventDefault(); e.stopPropagation(); paneEsc(pane); }
+	else if (pane) return;
+	else if (e.key === "Escape" && !(e.target.closest && e.target.closest(".s-ask"))) { e.preventDefault(); e.stopPropagation(); sheetClose(); }
 	else if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && !(e.target.closest && e.target.closest("input, select, textarea, video"))) {
 		e.preventDefault();
 		sheetStep(e.key === "ArrowLeft" ? -1 : 1);
@@ -3869,10 +4451,18 @@ function renderMedia() {
 	const enc = g.encoder;
 	// Before a look, or one that didn't read it: nothing to say yet
 	const known = (k) => g.scan && picked().length && looked[k] && w[k];
+	// Found: how many of the selected games have each, its size in its hover
+	const sel = picked().filter((x) => x.game.card !== "same" && x.game.media).map((x) => x.game.media);
+	const n = { details: sel.filter((d) => d.entry).length, covers: sel.filter((d) => d.covers).length, videos: sel.filter((d) => d.videos).length };
 	const what = {
-		details: !known("details") ? "" : m.lists ? "from " + plural(m.lists, "game list", "game lists") : "no game lists found",
-		covers: !known("covers") ? "" : m.covers ? size(m.covers) : "none found",
-		videos: !known("videos") ? "" : m.videos ? size(m.videos) : "none found",
+		details: !known("details") ? "" : String(n.details),
+		covers: !known("covers") ? "" : String(n.covers),
+		videos: !known("videos") ? "" : String(n.videos),
+	};
+	const whatTip = {
+		details: !known("details") ? "" : m.lists ? "From " + plural(m.lists, "game list", "game lists") + "." : "No game lists found.",
+		covers: !known("covers") ? "" : m.covers ? size(m.covers) + " of box art." : "None found.",
+		videos: !known("videos") ? "" : m.videos ? size(m.videos) + " of videos." : "None found.",
 	};
 	for (const b of document.querySelectorAll("#media-pane [data-media]")) {
 		const k = b.dataset.media;
@@ -3881,7 +4471,9 @@ function renderMedia() {
 		b.disabled = !has;
 		b.setAttribute("aria-checked", has && w[k]);
 		b.closest(".media-row").classList.toggle("off", !has || !w[k]);
-		b.closest(".media-row").querySelector("[data-what]").textContent = what[k];
+		const wh = b.closest(".media-row").querySelector("[data-what]");
+		wh.textContent = what[k];
+		wh.title = whatTip[k];
 	}
 	$("media-pane").querySelector("[data-media=details]").title = "Merged into the card's own game list, paths fixed for games compressed to .chd or .hive.";
 	const cl = $("cover-level");
@@ -3914,18 +4506,33 @@ function renderSpace() {
 	const on = picked().filter((x) => x.game.card !== "same");
 	const need = on.reduce((n, x) => n + x.bytes, 0) + mediaBytes() + extrasBytes();
 	const saved = on.reduce((n, x) => n + Math.max(0, x.game.bytes - x.bytes), 0);
-	const box = $("games-space");
+	const box = $("gt-free");
 	// A card about to be erased: the room ZyperOS will leave for games
 	const room = gamesFirst() && card ? gamesRoom(card) : null;
-	box.hidden = (!g.scan && !extraRows().length) || !card || (room ? false : card.free_bytes == null);
-	if (box.hidden) return;
+	renderSpace.over = false;
+	box.hidden = $("gt-tools").hidden || !card || (room ? false : card.free_bytes == null);
+	renderDelete();
+	if (box.hidden) return renderCardNote();
 	const total = card.size_bytes, free = room ? room.bytes : card.free_bytes, used = total - free;
-	$("space-used").style.width = Math.min(100, used / total * 100) + "%";
-	$("space-new").style.width = Math.max(0, Math.min(100 - used / total * 100, need / total * 100)) + "%";
-	box.classList.toggle("over", need > free);
-	$("space-text").textContent = (need > free ? "Too big: " : "") + (on.length && !extrasBytes() ? "The games selected need about " : "What's selected needs about ") + size(need) + " of the "
-		+ (room ? (room.exact ? "" : "about ") + size(free) + " ZyperOS leaves for games" : size(free) + " free on the card")
-		+ (saved > 0 ? " · compressing saves about " + size(saved) : "") + ".";
+	const pct = (n) => Math.max(0, Math.min(100, n / total * 100)) + "%";
+	const bar = h("span", { class: "free-bar" }, h("i", { style: "width:" + pct(used) }));
+	let text, tip;
+	if (g.view === "card") {
+		const sel = cardPicked(), frees = sel.reduce((t, x) => t + x.bytes + (x.art || 0) + (x.video || 0), 0);
+		text = sel.length ? size(free) + " free · deleting " + sel.length.toLocaleString() + " frees " + size(frees) : size(free) + " free of " + size(total);
+		tip = "Space on the card. Deleting the selected games frees their files, box art, videos and saves.";
+	} else {
+		renderSpace.over = need > free;
+		bar.append(h("i", { class: "need", style: "left:" + pct(used) + ";width:" + pct(Math.min(need, free)) }));
+		const of = room ? (room.exact ? "" : "about ") + size(free) + " for games" : size(free) + " free";
+		text = renderSpace.over ? "Needs " + size(need) + ", " + of : of + " · selected need " + size(need);
+		tip = (room ? "The room ZyperOS leaves for games on the card" : "Space on the card") + ", and what the selected games take, compressed where they will be"
+			+ (saved > 0 ? ". Compressing saves about " + size(saved) : "") + ".";
+	}
+	box.classList.toggle("over", renderSpace.over);
+	box.replaceChildren(bar, text);
+	box.title = tip;
+	renderCardNote();
 }
 
 // The room for games ZyperOS leaves on `card` once erased ({bytes, exact}):
@@ -4079,12 +4686,6 @@ $("gt-body").addEventListener("click", (e) => {
 	$("gt-body").focus({ preventScroll: true });
 	render();
 });
-$("gt-body").addEventListener("dblclick", (e) => {
-	const row = e.target.closest(".gt-game");
-	if (!row || e.target.closest(".gt-tick")) return;
-	tickAll([+row.dataset.id]);
-	render();
-});
 // ⌘A chooses every game shown; Space ticks (or unticks) the games chosen;
 // the arrows move the choice, shift with them adding to it
 $("gt-body").addEventListener("keydown", (e) => {
@@ -4134,7 +4735,6 @@ function renderGames(card) {
 	if (g.scan && (card ? g.scanCard !== card.id : g.scanCard != null) && !g.scanning) scanGames();
 	// The folders picked, each with its x
 	const sources = $("game-sources");
-	const add = sources.querySelector(".game-add");
 	const key = JSON.stringify(g.paths);
 	if (sources.dataset.key !== key) {
 		sources.replaceChildren(...g.paths.map((path) => {
@@ -4149,26 +4749,31 @@ function renderGames(card) {
 			x.title = "Remove";
 			x.setAttribute("aria-label", "Remove " + path);
 			x.innerHTML = "&times;";
+			t.title = path;
 			r.append(t, x);
 			return r;
-		}), add);
+		}));
 		sources.dataset.key = key;
 	}
-	$("games-drop").hidden = !TAURI;
+	$("games-drop").textContent = TAURI ? "folders or files, or drop them on this window" : "folders or files";
+	$("drop-hint").textContent = $("games-drop").textContent;
+	$("drop-sub").textContent = gamesWithUpdate() ? "Optional. Choose Next to update the card without adding any."
+		: "Each game is copied to its system's shelf, and each BIOS file to the card's Bios folder.";
 	const status = $("games-status");
 	const scan = g.scan;
 	status.hidden = !scan;
 	if (scan) {
 		const all = addable(), on = picked();
-		status.textContent = gamesN(all.length) + " found · " + on.length.toLocaleString() + " selected, "
-			+ size(on.reduce((n, x) => n + x.bytes, 0)) + (scan.cut ? " · The look stopped at 500,000 files: pick fewer folders." : "");
+		status.textContent = gamesN(all.length) + " · " + on.length.toLocaleString() + " selected" + (scan.cut ? " · The look stopped at 500,000 files: pick fewer folders." : "");
 	}
 	renderFolds();
 	renderWait();
 	renderTable();
 	// With the table, the count goes on its search line
 	const tools = !$("gt-tools").hidden;
-	$("gt-count").textContent = !tools ? "" : g.view === "card" ? (g.cardGames ? plural(g.cardGames.length, "game", "games") + " on the card" : "") : status.textContent;
+	$("gt-count").textContent = !tools ? "" : g.view === "card" ? (g.cardGames ? plural(g.cardGames.length, "game", "games") + " on the card"
+		+ (g.cardOn.size ? " · " + g.cardOn.size.toLocaleString() + " selected" : "") + (justN() ? " · " + justN() + " just added" : "") : "") : status.textContent;
+	renderHl();
 	if (tools) status.hidden = true;
 	// What can't be added, and why
 	const left = cantAdd();
@@ -6029,6 +6634,12 @@ function finish(f) {
 		}
 		$("finished-back").textContent = f.ok ? "Done" : "Back";
 		renderRest();
+		// The games copied: marked "just added" on Card, for this card
+		if (sent && sent.copied && job.card) {
+			const bad = new Set((failed || []).map((x) => Array.isArray(x) ? x[0] : x));
+			state.games.just = new Set((job.games || []).filter((x) => !bad.has(x.name)).map((x) => x.tag + "\n" + x.name));
+			state.games.justCard = job.card.id;
+		}
 		state.finishedOk = !!f.ok;
 		state.job = null;
 		// (stopped by the player: neither)
@@ -6444,6 +7055,91 @@ setInterval(() => {
 	}
 }, 40);
 
+
+// ---- hover boxes -----------------------------------------------------------
+
+// What each control does, where its own code gives it no hover text
+const TIPS = [
+	["#src-files", "Add the folders or files your games are in, see them, or remove one."],
+	["#src-bios", "BIOS files the selected games need, those already on the card, and optional ones."],
+	["#src-media", "Box art, videos and game details to copy to the card with the games."],
+	["[data-addmenu]", "Add game folders (every game inside them) or single game files."],
+	["#games-folders", "Choose folders: every game inside them is listed."],
+	["#games-files", "Choose single game files."],
+	["#game-sources [data-path]", "Remove from the list. Nothing is deleted."],
+	['[data-media="details"]', "Copy game names, descriptions and other details from gamelist.xml files in the added game folders to the card."],
+	['[data-media="covers"]', "Copy box art images found in the added game folders to the card."],
+	['[data-media="videos"]', "Copy video previews found in the added game folders to the card."],
+	['[data-view="add"]', "Games in the added folders and files, to copy to the card."],
+	['[data-view="card"]', "Games already on the card."],
+	["#gt-search", "Show only games whose name contains this text."],
+	["#gt-hide-there", "Hide games that are already on the card."],
+	["#bios-all", "BIOS files no selected game needs. Some games use them when present."],
+	["#next", "Go on to the next step."],
+	["#back", "Back to the step before."],
+];
+function applyTips(root) {
+	for (const [q, t] of TIPS) {
+		for (const el of root.querySelectorAll(q)) if (!el.title && !el.dataset.tip) el.title = t;
+	}
+	// A media row's name says what its switch does
+	for (const row of root.querySelectorAll(".media-row")) {
+		const sw = row.querySelector(".sw"), nm = row.querySelector(".media-name");
+		if (sw && nm) nm.dataset.tip = sw.title || sw.dataset.tip || "";
+	}
+}
+// The browser's own hover box never shows: every title, set at load, by a
+// redraw or on a new row, becomes this box's text at once, shown after a
+// second, one at a time
+const untitle = (n) => {
+	if (n.nodeType !== 1) return;
+	for (const el of [n, ...n.querySelectorAll("[title]")]) {
+		if (!el.hasAttribute("title")) continue;
+		const t = el.getAttribute("title");
+		if (t) {
+			el.dataset.tip = t;
+			// (still named for a screen reader where it had no other name)
+			if (!el.hasAttribute("aria-label") && !el.textContent.trim()) el.setAttribute("aria-label", t);
+		} else delete el.dataset.tip;
+		el.removeAttribute("title");
+	}
+};
+const tip = document.createElement("div");
+tip.className = "tip";
+tip.setAttribute("role", "tooltip");
+tip.hidden = true;
+document.body.append(tip);
+let tipT = 0, tipEl = null;
+function tipHide() { clearTimeout(tipT); tip.hidden = true; tipEl = null; }
+function tipArm(el) {
+	if (el === tipEl) return;
+	tipHide();
+	if (!el || !el.dataset.tip) return;
+	tipEl = el;
+	tipT = setTimeout(() => {
+		if (!el.isConnected || !el.dataset.tip) return;
+		tip.textContent = el.dataset.tip;
+		tip.hidden = false;
+		const r = el.getBoundingClientRect(), t = tip.getBoundingClientRect();
+		const below = r.bottom + 6 + t.height < innerHeight;
+		tip.style.left = Math.max(6, Math.min(innerWidth - t.width - 6, r.left + r.width / 2 - t.width / 2)) + "px";
+		tip.style.top = (below ? r.bottom + 6 : r.top - 6 - t.height) + "px";
+	}, 1000);
+}
+function tipsStart() {
+	applyTips(document.body);
+	untitle(document.body);
+	new MutationObserver((ms) => {
+		for (const m of ms) {
+			if (m.type === "attributes") untitle(m.target);
+			else m.addedNodes.forEach((n) => { if (n.nodeType === 1) { applyTips(n.parentNode || n); untitle(n); } });
+		}
+	}).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["title"] });
+	document.addEventListener("mouseover", (e) => tipArm(e.target.closest("[data-tip]")));
+	document.addEventListener("focusin", (e) => { if (e.target.matches(":focus-visible")) tipArm(e.target.closest("[data-tip]")); });
+	for (const ev of ["mousedown", "keydown", "scroll", "focusout"]) document.addEventListener(ev, (e) => { if (ev !== "keydown" || e.key !== "Shift") tipHide(); }, true);
+}
+tipsStart();
 
 // ---- start ---------------------------------------------------------------
 
@@ -7292,7 +7988,8 @@ function demo() {
 				["GB", "Game Boy", "Tetris (World).gb", "Tetris (World)", 32768, 1, 1, 1700000000],
 				["N64", "Nintendo 64", "Super Mario 64 (USA).z64", "Super Mario 64 (USA)", 8388608, 1, 1, 1760000000],
 				["ARCADE", "Arcade", "mslugx.zip", "mslugx", 50e6, 1, 1, 1765000000],
-			].filter((r) => !(demo.deleted && demo.deleted.has(r[2]))).map((r) => demo.renamed && demo.renamed[r[2]] ? [r[0], r[1], demo.renamed[r[2]], demo.renamed[r[2]].replace(/\.[^.]*$/, ""), ...r.slice(4)] : r).map(([tag, folder, file, name, bytes, files, discs, added]) => ({ tag, folder, file, name, path: "/Volumes/ZYPEROS/Roms/" + folder + "/" + file, bytes, files, discs, added })));
+			].filter((r) => !(demo.deleted && demo.deleted.has(r[2]))).map((r) => demo.renamed && demo.renamed[r[2]] ? [r[0], r[1], demo.renamed[r[2]], demo.renamed[r[2]].replace(/\.[^.]*$/, ""), ...r.slice(4)] : r).map(([tag, folder, file, name, bytes, files, discs, added], i) => ({ tag, folder, file, name, path: "/Volumes/ZYPEROS/Roms/" + folder + "/" + file, bytes, files, discs, added,
+				art: i % 3 === 2 ? null : 180000 + i * 41000, video: i < 2 ? 4.2e6 + i * 1e6 : null, saves: [2, 0, 5, 1, 0, 3, 0][i] || 0, favorite: i === 0 || i === 3 })));
 			case "pick_keep_folder": return Promise.resolve("/Users/you/Games/Compressed");
 			// What the card has: the games found on it, and 2 GB free
 			// (?full for 200 MB)

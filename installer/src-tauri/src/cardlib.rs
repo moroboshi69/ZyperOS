@@ -104,6 +104,17 @@ impl Library {
         Ok(Some(Library { conn, columns }))
     }
 
+    /// The games marked favorite, each as "<tag>\t<file>" (fav.<tag>\t<file>)
+    pub fn favorites(&self) -> std::collections::HashSet<String> {
+        let mut out = std::collections::HashSet::new();
+        if let Ok(mut st) = self.conn.prepare("SELECT key FROM settings WHERE key >= 'fav.' AND key < 'fav/'") {
+            if let Ok(rows) = st.query_map([], |r| r.get::<_, String>(0)) {
+                out.extend(rows.flatten().filter_map(|k| k.strip_prefix("fav.").map(str::to_string)));
+            }
+        }
+        out
+    }
+
     fn get(&self, key: &str) -> Option<String> {
         self.conn
             .query_row("SELECT value FROM settings WHERE key = ?1", [key], |r| r.get(0))
@@ -400,6 +411,7 @@ mod tests {
         assert_eq!((det.title.as_str(), det.score, det.es.as_str(), det.scraped), ("EarthBound", Some(18), "Earthbound", Some(1700000000)));
         assert_eq!(r.user_title.as_deref(), Some("Mother 2"));
         assert!(r.favorite && r.own_buttons);
+        assert_eq!(lib.favorites().into_iter().collect::<Vec<_>>(), vec!["SFC\tEarthBound (USA).sfc".to_string()]);
         assert_eq!(r.sessions, vec![Session { start: 1700000000, seconds: 60 }, Session { start: 1700000100, seconds: 600 }]);
         assert_eq!((r.rumble.as_deref(), r.pak.as_deref()), (Some("low"), None));
         let none = lib.record("SNES", "SFC", "Nothing.sfc");

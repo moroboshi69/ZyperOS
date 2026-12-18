@@ -989,7 +989,13 @@ async fn card_games(card: String) -> Result<Vec<cardgames::CardGame>, String> {
         .and_then(|c| c.volume)
         .map(PathBuf::from)
         .ok_or("That card isn't connected anymore.")?;
-    tauri::async_runtime::spawn_blocking(move || cardgames::list(&volume)).await.map_err(|e| e.to_string())
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut list = cardgames::list(&volume);
+        cardinfo::facts(&volume, &mut list);
+        list
+    })
+    .await
+    .map_err(|e| e.to_string())
 }
 
 /// The card `card`'s volume, while it is connected

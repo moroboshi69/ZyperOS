@@ -60,6 +60,12 @@ pub struct CardGame {
     /// its folder's for a game that is one, as Recently Added has it
     /// (library.c, lib_added)
     pub added: Option<i64>,
+    /// Beside it, for the card list (cardinfo::facts): its box art's and
+    /// video's bytes, its saves and states, and whether it's a favorite
+    pub art: Option<u64>,
+    pub video: Option<u64>,
+    pub saves: usize,
+    pub favorite: bool,
 }
 
 impl CardGame {
@@ -490,7 +496,7 @@ pub fn shelf(volume: &Path, tag: &'static str, folder: &'static str, exts: &[&st
                 .ok()
                 .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
                 .map(|d| d.as_secs() as i64);
-            CardGame { tag, folder, path: path.display().to_string(), file, name, bytes, files, discs, own: own_folder, added }
+            CardGame { tag, folder, path: path.display().to_string(), file, name, bytes, files, discs, own: own_folder, added, art: None, video: None, saves: 0, favorite: false }
         })
         .collect()
 }
