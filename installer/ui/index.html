@@ -285,6 +285,23 @@
 			<p class="media-note" id="media-note"></p>
 		</section>
 			<p class="pop-none" id="media-none">No box art or videos came with your games.</p>
+		<!-- Box art downloaded now, put on the card by Install (app.js, dlRun) -->
+		<section class="dl-pane" id="dl-pane" aria-labelledby="dl-head">
+			<h2 class="mh" id="dl-head">Download and add</h2>
+			<p class="dl-scope" id="dl-scope"></p>
+			<label class="dl-row"><input type="checkbox" id="dl-art" checked> Box art</label>
+			<div class="dl-row dl-keep"><span>Existing media</span>
+				<span class="seg" role="group" aria-label="Existing media">
+					<button type="button" data-how="missing" title="Download only for games without box art. Existing box art is kept.">Keep</button>
+					<button type="button" data-how="all" title="Download for every selected game. Existing box art is replaced.">Replace</button>
+				</span></div>
+			<div class="dl-src"><div class="src-h">Download from</div>
+				<div class="src-o">Free box art library <span class="ii" title="Box art only, no account needed (libretro-thumbnails on GitHub).">ⓘ</span></div></div>
+			<div class="dl-kept" id="dl-kept"></div>
+			<div class="dl-go"><span class="s-said" id="dl-said" role="status"></span>
+				<button type="button" id="dl-stop" hidden>Stop</button>
+				<button type="button" class="go" id="dl-go">Download</button></div>
+		</section>
 		</div>
 		<!-- The card changed under the installer (main.rs's watch): read it again? -->
 		<p class="card-changed" id="card-changed" hidden><span>Files have changed on the card.</span>
@@ -313,12 +330,15 @@
 			<span class="free" id="gt-free" hidden></span>
 			<span class="hl-bar" id="hl-bar" hidden><b id="hl-n"></b> <button type="button" class="link" id="hl-sel">Select</button> · <button type="button" class="link" id="hl-desel">Deselect</button></span>
 			<button type="button" class="src-btn" id="ct-del" hidden disabled>Delete…</button>
+			<button type="button" class="src-btn warn" id="ct-probs" aria-pressed="false" hidden>⚠ Problems</button>
 			<input type="search" id="gt-search" placeholder="Find a game" aria-label="Find a game" autocomplete="off" spellcheck="false">
 			<label class="gt-hide"><input type="checkbox" id="gt-hide-there"> Hide games already on the card</label>
 		</div>
 		<p class="card-note" id="card-note" role="status" hidden></p>
 		<!-- A row's right-click menu -->
 		<div class="src-pop row-menu" id="row-menu" role="menu" hidden></div>
+		<!-- A card game's problem, how it's fixed, and the fix (app.js, probBox) -->
+		<div class="src-pop prob-box" id="prob-box" role="dialog" aria-label="Problem" hidden></div>
 		<div class="gt" id="games-table" hidden>
 			<div class="gt-row gt-head" role="row">
 				<label class="gt-tick" title="Select every game shown"><input type="checkbox" id="gt-all" aria-label="Select every game shown"></label>

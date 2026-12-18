@@ -1736,7 +1736,8 @@ h1 { margin: 0 0 4px; font-size: var(--title); font-weight: 600; }
 .art { justify-self: center; width: 22px; height: 18px; line-height: 18px; font-size: 12px; text-align: center; border-radius: 99px; cursor: default; }
 .art.has { color: var(--text-dim); }
 .art.missing { color: var(--warning); }
-.art.got { color: var(--accent-ink); background: rgba(var(--accent-ink-rgb), 0.18); font-weight: 700; }
+.art.got, .art.regot { color: var(--accent-ink); background: rgba(var(--accent-ink-rgb), 0.18); font-weight: 700; }
+.art.download, .art.replace { color: var(--accent-ink); }
 .art.none { color: var(--text-dim); opacity: .6; }
 .gt-fav { color: var(--warning); margin-right: 4px; font-size: 11px; }
 .gt-row.just { animation: just 4s ease-out; }
@@ -1772,3 +1773,39 @@ h1 { margin: 0 0 4px; font-size: var(--title); font-weight: 600; }
 .del-sheet .del-names { margin: 0 0 10px; font-size: var(--meta); color: var(--text); max-height: 6.5em; overflow: auto; }
 .del-sheet .p-foot { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin-top: 14px; }
 .del-sheet .p-foot .s-said { margin-right: auto; font-size: var(--meta); }
+
+/* Download and add, in the box art pane */
+.dl-pane { border-top: 1px solid var(--border); margin-top: 10px; padding-top: 8px; }
+.dl-pane .mh { margin: 0 0 6px; }
+.dl-scope { margin: 0 0 8px; font-size: var(--meta); color: var(--text-dim); }
+.dl-scope b { color: var(--text); }
+.dl-row { display: flex; align-items: center; gap: 10px; margin: 6px 0; font-size: var(--meta); }
+.dl-keep .seg { display: inline-flex; border: 1px solid var(--border); border-radius: 99px; overflow: hidden; }
+.dl-keep .seg button { border: 0; border-radius: 0; background: none; padding: 3px 12px; font: inherit; color: var(--text-dim); cursor: pointer; }
+.dl-keep .seg button[aria-pressed="true"] { background: var(--raised); color: var(--text); font-weight: 600; }
+.dl-src { border-top: 1px solid var(--border); margin-top: 8px; padding-top: 8px; font-size: var(--meta); }
+.dl-src .src-h { font-size: 10.5px; letter-spacing: .06em; text-transform: uppercase; color: var(--text-dim); margin-bottom: 4px; }
+.dl-kept { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-top: 10px; font-size: var(--meta); color: var(--text-dim); }
+.dl-go { display: flex; align-items: center; justify-content: flex-end; gap: 8px; border-top: 1px solid var(--border); margin-top: 8px; padding-top: 8px; }
+.dl-go .s-said { margin-right: auto; font-size: var(--meta); }
+.dl-go .s-said.bad { color: var(--warning); }
+
+/* Problems: the row's ⚠, the box by it, the sheet's block */
+.gt-prob { border: 0; background: none; padding: 0 4px 0 0; color: var(--warning); font: inherit; cursor: pointer; }
+#ct-probs[aria-pressed="true"] { background: rgba(var(--warning-rgb, 255, 170, 60), 0.18); }
+.prob-box { width: 420px; padding: 12px 14px; font-size: var(--meta); }
+.prob-box p { margin: 4px 0 8px; }
+.prob-box .pb-h { font-weight: 700; color: var(--warning); }
+.prob-box .pb-k { font-size: 10.5px; letter-spacing: .06em; text-transform: uppercase; color: var(--text-dim); }
+.prob-box .pb-go { display: flex; gap: 8px; justify-content: flex-end; align-items: center; }
+.prob-box .pb-go button, .s-prob-go button { white-space: nowrap; }
+.prob-box .s-said:empty { display: none; }
+.s-prob { border: 1px solid var(--warning); border-radius: 8px; padding: 8px 10px; margin-bottom: 10px; font-size: var(--meta); }
+.s-prob > b { color: var(--warning); }
+.s-prob-how { margin-top: 6px; color: var(--text-dim); }
+.s-prob-go { display: flex; gap: 8px; justify-content: flex-end; align-items: center; margin-top: 8px; }
+.s-prob-go .s-said { margin-right: auto; }
+
+/* A card game's box art: Download, From a file…, Remove */
+.s-pic-acts { display: flex; flex-wrap: wrap; gap: 4px 10px; margin-top: 2px; font-size: var(--meta); }
+.s-pic + .s-said, .s-pic .s-said { font-size: var(--meta); margin: 2px 0 0; }

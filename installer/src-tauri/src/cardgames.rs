@@ -66,6 +66,8 @@ pub struct CardGame {
     pub video: Option<u64>,
     pub saves: usize,
     pub favorite: bool,
+    /// The files its sheet names that aren't on the card (cardprob)
+    pub missing: Vec<String>,
 }
 
 impl CardGame {
@@ -496,7 +498,7 @@ pub fn shelf(volume: &Path, tag: &'static str, folder: &'static str, exts: &[&st
                 .ok()
                 .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
                 .map(|d| d.as_secs() as i64);
-            CardGame { tag, folder, path: path.display().to_string(), file, name, bytes, files, discs, own: own_folder, added, art: None, video: None, saves: 0, favorite: false }
+            CardGame { tag, folder, path: path.display().to_string(), file, name, bytes, files, discs, own: own_folder, added, art: None, video: None, saves: 0, favorite: false, missing: Vec::new() }
         })
         .collect()
 }

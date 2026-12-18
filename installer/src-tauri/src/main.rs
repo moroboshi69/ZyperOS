@@ -7,10 +7,13 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod art;
+#[cfg(test)]
+mod realcard;
 mod bios;
 mod cards;
 mod cardindex;
 mod cardbak;
+mod cardprob;
 mod cardcomp;
 mod carddel;
 mod cardgames;
@@ -998,6 +1001,91 @@ async fn card_games(card: String) -> Result<Vec<cardgames::CardGame>, String> {
     .map_err(|e| e.to_string())
 }
 
+/// A game's box art (its shelf by its tag) downloaded now from
+/// libretro-thumbnails into the cache (art.rs), for the copy to put on the card: the picture and its bytes,
+/// or None where there is none that fits
+#[tauri::command]
+async fn art_fetch(app: AppHandle, tag: String, name: String) -> Result<Option<(String, u64)>, String> {
+    let cache = app.path().app_cache_dir().map_err(|_| "This computer has no folder for the installer's own files.".to_string())?;
+    let folder = games::SHELVES.iter().find(|s| s.tag == tag).map(|s| s.folder).ok_or("That shelf isn't known.")?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let got = art::fetch_cover(&cache, &folder, &name)?;
+        Ok(got.map(|p| {
+            let bytes = std::fs::metadata(&p).map(|m| m.len()).unwrap_or(0);
+            (p.display().to_string(), bytes)
+        }))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+static ART_PICK: std::sync::Mutex<Option<PathBuf>> = std::sync::Mutex::new(None);
+
+/// Box art for a card's game chosen on this computer: a PNG or a JPEG
+#[tauri::command]
+async fn pick_art_file(app: AppHandle) -> Result<Option<String>, String> {
+    use tauri_plugin_dialog::DialogExt;
+    tauri::async_runtime::spawn_blocking(move || {
+        let picked = pickers::start(&app, pickers::ART, app.dialog().file().set_title("Choose the box art").add_filter("Pictures", &["png", "jpg", "jpeg"])).blocking_pick_file();
+        let picked = picked.map(|p| p.into_path().map_err(|e| format!("Opening that: {e}"))).transpose()?;
+        if let Some(d) = picked.as_ref().and_then(|p| p.parent()) {
+            pickers::keep(&app, pickers::ART, d);
+        }
+        *ART_PICK.lock().unwrap() = picked.clone();
+        Ok(picked.map(|p| p.to_string_lossy().into_owned()))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// A card's game given box art, replacing what it had, where the handheld
+/// looks first (art::place): `download`, from the free box art library;
+/// else the file chosen (pick_art_file), a JPEG made a PNG as Install
+/// makes one (shrink::cover). Its bytes on the card
+#[tauri::command]
+async fn card_art_put(app: AppHandle, card: String, tag: String, folder: String, file: String, name: String, download: bool) -> Result<u64, String> {
+    let volume = card_volume(&card)?;
+    let cache = app.path().app_cache_dir().map_err(|_| "This computer has no folder for the installer's own files.".to_string())?;
+    let picked = if download { None } else { Some(ART_PICK.lock().unwrap().take().ok_or("Choose a picture first.")?) };
+    tauri::async_runtime::spawn_blocking(move || {
+        let shelf = games::SHELVES.iter().find(|s| s.tag == tag && s.folder == folder).ok_or("That shelf isn't known.")?;
+        let pic = match picked {
+            None => art::fetch_cover(&cache, shelf.folder, &name)?.ok_or("The free box art library has none for this game.")?,
+            Some(p) => shrink::cover(&p, shrink::CoverLevel::Lossless, &cache)?,
+        };
+        let rel: Vec<String> = file.split('/').map(str::to_string).collect();
+        let put = |d: &Path, n: &str, f: &Path| games::put_file(d, n, f, true);
+        art::place(&volume, shelf.folder, &rel, &pic, &put, true)?;
+        let (art, _) = cardinfo::game_media(&volume, shelf.folder, &file, &name, cardinfo::shelf_list(&volume, shelf.folder).as_ref());
+        Ok(art.and_then(|p| std::fs::metadata(p).ok()).map(|m| m.len()).unwrap_or(0))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// A card's game's box art in ZyperOS's own .media deleted, as the
+/// handheld's Delete Game deletes it (gamedel.c): only there
+#[tauri::command]
+async fn card_art_remove(card: String, folder: String, name: String) -> Result<(), String> {
+    let volume = card_volume(&card)?;
+    let p = volume.join("Roms").join(&folder).join(".media").join(format!("{name}.png"));
+    std::fs::remove_file(&p).map_err(|e| format!("Deleting {}: {e}", p.display()))
+}
+
+/// The downloads kept on this computer, in bytes
+#[tauri::command]
+async fn art_kept(app: AppHandle) -> Result<u64, String> {
+    let cache = app.path().app_cache_dir().map_err(|e| e.to_string())?;
+    tauri::async_runtime::spawn_blocking(move || art::kept_bytes(&cache)).await.map_err(|e| e.to_string())
+}
+
+/// The downloads kept, deleted
+#[tauri::command]
+async fn art_forget(app: AppHandle) -> Result<(), String> {
+    let cache = app.path().app_cache_dir().map_err(|e| e.to_string())?;
+    tauri::async_runtime::spawn_blocking(move || art::forget_kept(&cache)).await.map_err(|e| e.to_string())?
+}
+
 /// The card `card`'s volume, while it is connected
 fn card_volume(card: &str) -> Result<PathBuf, String> {
     cards::list()
@@ -1020,9 +1108,12 @@ async fn card_game_info(card: String, tag: String, folder: String, file: String,
 
 /// A game's box art (a .png) or video (an .mp4) on the card, its bytes
 #[tauri::command]
-async fn card_media(card: String, folder: String, name: String, video: bool) -> Result<tauri::ipc::Response, String> {
-    let path = cardinfo::media_path(&card_volume(&card)?, &folder, &name, video)?;
-    let bytes = tauri::async_runtime::spawn_blocking(move || std::fs::read(&path).map_err(|e| e.to_string()))
+async fn card_media(card: String, folder: String, file: String, name: String, video: bool) -> Result<tauri::ipc::Response, String> {
+    let volume = card_volume(&card)?;
+    let bytes = tauri::async_runtime::spawn_blocking(move || {
+        let path = cardinfo::media_path(&volume, &folder, &file, &name, video)?;
+        std::fs::read(&path).map_err(|e| e.to_string())
+    })
         .await
         .map_err(|e| e.to_string())??;
     Ok(tauri::ipc::Response::new(bytes))
@@ -1090,6 +1181,23 @@ async fn card_delete(card: String, tag: String, folder: String, file: String) ->
     tauri::async_runtime::spawn_blocking(move || carddel::delete(&volume, &tag, &folder, &file))
         .await
         .map_err(|e| e.to_string())?
+}
+
+/// The name the shelf shows for a card's game, its file keeping its own;
+/// "" for the file's (cardrn::shown_set, the handheld's gr_shown_set)
+#[tauri::command]
+async fn card_title(card: String, tag: String, folder: String, file: String, name: String) -> Result<(), String> {
+    let volume = card_volume(&card)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let lib = carddel::open_library(&volume).map_err(|_| "The card has no library yet. Start the handheld from it once.".to_string())?;
+        let me = cardgames::list(&volume).into_iter().find(|g| g.tag == tag && g.folder == folder && g.file == file).ok_or("The game isn't on the card anymore.")?;
+        cardrn::shown_set(&lib, &folder, &file, &me.name, &name).map_err(|w| match w {
+            cardrn::Why::Same => "That's its name already.".to_string(),
+            _ => "The card couldn't be written.".to_string(),
+        })
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 /// Rename, as the handheld's (cardrn.rs): a game whose file keeps its
@@ -1194,6 +1302,23 @@ fn card_backup_stop() {
     BACKUP_STOP.store(true, std::sync::atomic::Ordering::Relaxed);
 }
 
+/// Files inside a .hive, as Beehive lists them (cardinfo::hive_parts)
+#[tauri::command]
+async fn game_parts(app: AppHandle, card: Option<String>, path: String) -> Result<Vec<cardinfo::HivePart>, String> {
+    let path = sheet_path(&app, card, path)?;
+    tauri::async_runtime::spawn_blocking(move || cardinfo::hive_parts(&path)).await.map_err(|e| e.to_string())?
+}
+
+/// A game's music saved into a new folder in `dest`, as Beehive saves a
+/// playlist's (cardinfo::save_music); the folder, for Show in Finder
+#[tauri::command]
+async fn game_save_music(app: AppHandle, card: Option<String>, path: String, game: String, dest: String) -> Result<String, String> {
+    let path = sheet_path(&app, card, path)?;
+    let dir = tauri::async_runtime::spawn_blocking(move || cardinfo::save_music(&path, &game, Path::new(&dest))).await.map_err(|e| e.to_string())??;
+    BACKED.lock().unwrap().push(dir.clone());
+    Ok(dir.to_string_lossy().into_owned())
+}
+
 /// A folder Copy to Mac made, shown in the file manager
 #[tauri::command]
 fn show_backup(dir: String) -> Result<(), String> {
@@ -1220,9 +1345,9 @@ struct CompressProgress {
 
 /// What Compress offers for a card's game (cardcomp.rs)
 #[tauri::command]
-async fn card_compress_offer(card: String, tag: String, folder: String, file: String) -> Result<cardcomp::Offer, String> {
+async fn card_compress_offer(card: String, tag: String, folder: String, file: String, measure: Option<bool>) -> Result<cardcomp::Offer, String> {
     let volume = card_volume(&card)?;
-    tauri::async_runtime::spawn_blocking(move || cardcomp::offer(&volume, &tag, &folder, &file)).await.map_err(|e| e.to_string())?
+    tauri::async_runtime::spawn_blocking(move || cardcomp::offer(&volume, &tag, &folder, &file, measure.unwrap_or(false))).await.map_err(|e| e.to_string())?
 }
 
 /// A card's game compressed, "compress-progress" telling how far
@@ -1272,6 +1397,36 @@ async fn pick_replace_file(app: AppHandle, tag: String) -> Result<Option<String>
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+static MISSING_PICK: std::sync::Mutex<Option<PathBuf>> = std::sync::Mutex::new(None);
+
+/// A file a card game's sheet names and the card hasn't, chosen on this
+/// computer: its kind only
+#[tauri::command]
+async fn pick_missing_file(app: AppHandle, name: String) -> Result<Option<String>, String> {
+    use tauri_plugin_dialog::DialogExt;
+    let ext = Path::new(&name).extension().map(|e| e.to_string_lossy().into_owned()).unwrap_or_default();
+    tauri::async_runtime::spawn_blocking(move || {
+        let title = format!("Choose {}", Path::new(&name).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default());
+        let picked = pickers::start(&app, pickers::MISSING, app.dialog().file().set_title(title).add_filter(&ext, &[ext.as_str()])).blocking_pick_file();
+        let picked = picked.map(|p| p.into_path().map_err(|e| format!("Opening that: {e}"))).transpose()?;
+        if let Some(d) = picked.as_ref().and_then(|p| p.parent()) {
+            pickers::keep(&app, pickers::MISSING, d);
+        }
+        *MISSING_PICK.lock().unwrap() = picked.clone();
+        Ok(picked.map(|p| p.to_string_lossy().into_owned()))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// The file chosen copied to the card under the name the sheet gives it
+#[tauri::command]
+async fn card_add_missing(card: String, folder: String, file: String, name: String) -> Result<(), String> {
+    let volume = card_volume(&card)?;
+    let picked = MISSING_PICK.lock().unwrap().take().ok_or_else(|| "Choose a file first.".to_string())?;
+    tauri::async_runtime::spawn_blocking(move || cardprob::add_missing(&volume, &folder, &file, &name, &picked)).await.map_err(|e| e.to_string())?
 }
 
 fn replace_pick() -> Result<PathBuf, String> {
@@ -1837,19 +1992,40 @@ fn closed_files(
     )
 }
 
+/// Box art downloaded for a game already on the card, to put beside it: its
+/// shelf's folder, its launch path there, its name, the picture
+#[derive(serde::Deserialize, Clone)]
+struct CardArt {
+    folder: String,
+    file: String,
+    name: String,
+    cover: PathBuf,
+    #[serde(default)]
+    replace: bool,
+}
+
 /// A compressed game's cover on the card (art.rs), where libretro has one:
 /// a .hive's the one put inside it. One whose own list brings its cover
 /// has it already. What happened, in `sent`
 #[allow(clippy::too_many_arguments)]
 fn game_art(volume: &Path, it: &games::Item, job: &games::Job, want: esmedia::Bring, cache: Option<&Path>,
             put: &dyn Fn(&Path, &str, &Path) -> Result<(), String>, sent: &mut games::Sent) {
+    let rel = games::launch_of(&it.placed);
+    // Box art downloaded for it on the page: that, over its list's with Replace
+    if let Some(pic) = &job.cover {
+        match art::place(volume, it.placed.folder, &rel, pic, put, job.replace_cover) {
+            Ok(art::Cover::Put(_)) => sent.covers += 1,
+            Ok(_) => {}
+            Err(e) => sent.no_cover.push((it.name.clone(), e)),
+        }
+        return;
+    }
     let Some(cache) = cache else { return };
     if want.covers && job.media.as_ref().is_some_and(|m| !m.covers.is_empty()) {
         return;
     }
-    let rel = games::launch_of(&it.placed);
     let r = match &it.cover {
-        Some(pic) => art::place(volume, it.placed.folder, &rel, pic, put),
+        Some(pic) => art::place(volume, it.placed.folder, &rel, pic, put, false),
         // A .hive with none found has said so already
         None if it.placed.files.first().is_some_and(|f| f.0.extension().is_some_and(|e| e == "hive")) => return,
         None => art::cover(volume, it.placed.folder, &rel, &it.name, cache, put),
@@ -1983,6 +2159,7 @@ fn add_games(
     size: u64,
     jobs: &[games::Job],
     bios: &[bios::Pick],
+    card_art: &[CardArt],
     keep: Option<&Path>,
     cache: Option<&Path>,
     media: &MediaPlan,
@@ -2450,9 +2627,9 @@ fn add_games(
         }
         // Each compressed game copied gets its cover on the card (art.rs),
         // where libretro has one, those not seen to in the copy's spare time
-        if cache.is_some() {
+        if cache.is_some() || jobs.iter().any(|j| j.cover.is_some()) {
             let copied: Vec<usize> = std::mem::take(&mut sent.copied_items).into_iter()
-                .filter(|&k| items[k].compressed && !side.arted.contains(&k)).collect();
+                .filter(|&k| (items[k].compressed || jobs[items[k].index].cover.is_some()) && !side.arted.contains(&k)).collect();
             let total = copied.len() as u64;
             for (done, &k) in copied.iter().enumerate() {
                 if stopped() {
@@ -2472,6 +2649,25 @@ fn add_games(
         if !stopped() && !bios.is_empty() {
             step(GamesStep { stage: "bios", index: 0, total: bios.len(), name: String::new(), job: None, music: None, sizes: None, bytes: None, of: None });
             (sent.bios, sent.bios_failed) = bios::copy(&volume, bios, &put);
+        }
+        // Box art downloaded for games already on the card: that alone
+        // goes on, beside each (art.rs, place)
+        let total = card_art.len() as u64;
+        for (done, a) in card_art.iter().enumerate() {
+            if stopped() {
+                break;
+            }
+            tell(writer::Progress::GameArt { done: done as u64, total });
+            step(GamesStep { stage: "art", index: done, total: card_art.len(), name: a.name.clone(), job: None, music: None, sizes: None, bytes: None, of: None });
+            let rel: Vec<String> = a.file.split('/').map(str::to_string).collect();
+            match art::place(&volume, &a.folder, &rel, &a.cover, &put, a.replace) {
+                Ok(art::Cover::Put(_)) => sent.covers += 1,
+                Ok(_) => {}
+                Err(e) => sent.no_cover.push((a.name.clone(), e)),
+            }
+        }
+        if total > 0 {
+            tell(writer::Progress::GameArt { done: total, total });
         }
     }
     if keep.is_none() {
@@ -2557,7 +2753,7 @@ fn start(app: AppHandle, running: State<Running>, card: String, size: u64, devic
          image: Option<String>, pico8: Option<String>, portmaster: Option<bool>, board: Option<String>,
          systems_off: Option<Vec<String>>, games: Option<Vec<games::Pick>>, keep: Option<String>,
          bios: Option<Vec<bios::Pick>>, scan: Option<u64>, media: Option<esmedia::Bring>, check: Option<bool>,
-         resume: Option<bool>)
+         resume: Option<bool>, card_art: Option<Vec<CardArt>>)
          -> Result<(), String> {
     let zip = pico8;
     let portmaster = portmaster.unwrap_or(false);
@@ -2579,6 +2775,7 @@ fn start(app: AppHandle, running: State<Running>, card: String, size: u64, devic
     };
     home::text(&home_off)?;
     let bios = bios.unwrap_or_default();
+    let card_art = card_art.unwrap_or_default();
     // Add games: each game picked, on its shelf, from the last look, and
     // the EmulationStation lists over them
     let mut plan = MediaPlan { lists: Vec::new(), games_in: Vec::new(), want: media.unwrap_or_default() };
@@ -2687,7 +2884,7 @@ fn start(app: AppHandle, running: State<Running>, card: String, size: u64, devic
                     Ok((p8, pm))
                 })();
                 extras.and_then(|(p8, pm)| {
-                add_games(&card, size, &jobs, &bios, keep, cache.as_deref(), &plan, check.unwrap_or(false), resume.unwrap_or(false), &mut progress, &step, &cancel).and_then(|sent| {
+                add_games(&card, size, &jobs, &bios, &card_art, keep, cache.as_deref(), &plan, check.unwrap_or(false), resume.unwrap_or(false), &mut progress, &step, &cancel).and_then(|sent| {
                     let _ = app.emit("games-copied", &sent);
                     // Stopped, or the card gone: not finished, nothing to eject
                     if sent.stopped {
@@ -2983,7 +3180,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![test_build, list_cards, latest_zyperos, installer_update, download_update,
                                                  restart_to_update, open_installer_releases, check_image, pick_image, pick_bios, find_bios, bios_info, card_usage, index_card, session::session_load, session::session_save, session::session_clear, games_room, measure_game, pm_prefetch, pm_prefetch_stop, session::made_kept, session::made_clear, pause_compressing, track_open, track_read, track_close, cover_bytes, video_encoder, open_games, eject_card,
                                                  check_pico8, pick_pico8, portmaster_latest, boards, start,
-                                                 cancel, prefetch, prefetch_stop, handheld_release, pick_games, scan_games, card_games, card_game_info, card_media, card_badge, game_sha1, game_tracks, game_check, show_game, scan_media, card_delete, card_rename, card_set, card_details, backup_folder, pick_backup_folder, card_backup, card_backup_stop, show_backup, card_compress_offer, card_compress, card_compress_stop, pick_replace_file, card_replace_preview, card_replace, card_replace_stop, stop_scan,
+                                                 cancel, prefetch, prefetch_stop, handheld_release, pick_games, scan_games, card_games, art_fetch, art_kept, art_forget, pick_art_file, card_art_put, card_art_remove, card_game_info, card_media, card_badge, game_sha1, game_tracks, game_check, show_game, scan_media, card_delete, card_rename, card_title, card_set, card_details, backup_folder, pick_backup_folder, card_backup, card_backup_stop, show_backup, game_parts, game_save_music, card_compress_offer, card_compress, card_compress_stop, pick_replace_file, card_replace_preview, card_replace, card_replace_stop, pick_missing_file, card_add_missing, stop_scan,
             pick_keep_folder,
             games_check,
                                                  game_on_card])
@@ -3071,7 +3268,7 @@ mod tests {
         };
         let cancel = AtomicBool::new(false);
         let work = PathBuf::from(var("SEND_WORK"));
-        let sent = super::add_games(&card.id, card.size_bytes, &jobs, &[], Some(&work), None, &plan, check, false, &mut progress, &step, &cancel).unwrap();
+        let sent = super::add_games(&card.id, card.size_bytes, &jobs, &[], &[], Some(&work), None, &plan, check, false, &mut progress, &step, &cancel).unwrap();
         at(&format!("done: {} copied, {} made, {} failed {:?}, {} MB on the card, card full {:?}",
                     sent.copied, sent.made, sent.failed.len(), sent.failed, sent.bytes / 1_000_000, sent.card_full));
         println!("first progress: {:?}", first.lock().unwrap());

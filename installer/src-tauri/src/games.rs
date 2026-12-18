@@ -804,7 +804,7 @@ pub(crate) fn speed_jobs(from: &str, each: usize, reuse: bool) -> Vec<Job> {
             let makes = &g.makes[&tag];
             let best = [Make::Hive, Make::Chd, Make::Zip, Make::Same].into_iter().find(|m| makes.contains(m)).unwrap();
             let make = if same && makes.contains(&Make::Same) { Make::Same } else { best };
-            let p = Pick { id: g.id, tag, make, preset: handheld(), overwrite: true, reuse };
+            let p = Pick { id: g.id, tag, make, preset: handheld(), overwrite: true, reuse, cover: None, replace_cover: false };
             jobs.push(s.job(&p).unwrap());
         }
     }
@@ -1369,6 +1369,12 @@ pub struct Pick {
     pub overwrite: bool,
     #[serde(default)]
     pub reuse: bool,
+    /// Box art downloaded for it before the copy (art.rs, fetch), put on
+    /// the card with it; over the one it has, with `replace_cover`
+    #[serde(default)]
+    pub cover: Option<PathBuf>,
+    #[serde(default)]
+    pub replace_cover: bool,
 }
 
 fn same() -> Make {
@@ -1388,6 +1394,9 @@ pub struct Job {
     pub preset: beehive::pack::Preset,
     pub overwrite: bool,
     pub reuse: bool,
+    /// Box art downloaded for it, and whether it replaces the card's
+    pub cover: Option<PathBuf>,
+    pub replace_cover: bool,
     /// Its EmulationStation entry and media, where it has a list
     pub media: Option<crate::esmedia::GameMedia>,
 }
@@ -1440,6 +1449,7 @@ impl Scan {
             return Err(format!("{} can't be made into that for its shelf.", g.name));
         }
         Ok(Job { found: g.clone(), conv, tag, make: p.make, preset: p.preset, overwrite: p.overwrite, reuse: p.reuse,
+                 cover: p.cover.clone(), replace_cover: p.replace_cover,
                  media: self.media.get(p.id).cloned().flatten() })
     }
 }
@@ -2223,7 +2233,7 @@ mod tests {
 
     fn pick(s: &Scan, n: &str, make: Make, overwrite: bool) -> Pick {
         let g = found(s, n);
-        Pick { id: g.id, tag: g.tag.clone().unwrap(), make, preset: handheld(), overwrite, reuse: false }
+        Pick { id: g.id, tag: g.tag.clone().unwrap(), make, preset: handheld(), overwrite, reuse: false, cover: None, replace_cover: false }
     }
 
     #[test]
@@ -2400,7 +2410,7 @@ mod tests {
             let tag = g.tag.clone()?;
             let make = *g.makes[&tag].iter().find(|m| **m != Make::Same).unwrap_or(&Make::Same);
             println!("{} on {tag}: {make:?} of {:?}, about {:?}", g.name, g.makes[&tag], g.info);
-            Some(Pick { id: g.id, tag, make, preset: handheld(), overwrite: false, reuse: false })
+            Some(Pick { id: g.id, tag, make, preset: handheld(), overwrite: false, reuse: false, cover: None, replace_cover: false })
         }).collect();
         let t = std::time::Instant::now();
         let (sent, _) = send_picks(&s, &card, &card.join("made"), &picks);

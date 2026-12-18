@@ -17,6 +17,8 @@ pub const PICO8: &str = "pico8";
 pub const KEEP: &str = "keep";
 pub const BACKUP: &str = "backup";
 pub const REPLACE: &str = "replace";
+pub const MISSING: &str = "missing";
+pub const ART: &str = "art";
 
 fn file(app: &AppHandle) -> Option<PathBuf> {
     match app.path().app_config_dir() {

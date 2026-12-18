@@ -28,11 +28,12 @@ pub fn paths(volume: &Path, info: &crate::cardinfo::Info, folder: &str, name: &s
     if w.game {
         out.extend(info.files.iter().filter(|f| f.bytes.is_some()).map(|f| format!("{roms}/{}", f.name)));
     }
-    if w.art && info.art.is_some() {
-        out.push(format!("{roms}/.media/{name}.png"));
+    // where the handheld finds them: its own .media, or a scraped list's
+    if w.art {
+        out.extend(info.art_at.clone());
     }
-    if w.video && info.video.is_some() {
-        out.push(format!("{roms}/.media/{name}.mp4"));
+    if w.video {
+        out.extend(info.video_at.clone());
     }
     if w.cheevos {
         for p in [format!("{roms}/.cheevos/{name}.set"), format!("{roms}/.cheevos/badges/{name}.pack")] {

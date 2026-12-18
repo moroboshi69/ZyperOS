@@ -37,6 +37,10 @@ pub struct Info {
     /// Its box art's and video's sizes, when the card has them
     pub art: Option<u64>,
     pub video: Option<u64>,
+    /// Where they are, from the card's top ("Roms/NES/images/x-image.png"):
+    /// ZyperOS's own .media, or EmulationStation's (game_media)
+    pub art_at: Option<String>,
+    pub video_at: Option<String>,
     /// Its achievement list's and badges' sizes
     pub set_bytes: Option<u64>,
     pub pack_bytes: Option<u64>,
@@ -93,6 +97,36 @@ fn saves(volume: &Path, folder: &str, file: &str, name: &str, hooked: bool) -> V
     out
 }
 
+/// A game's box art and video on the card, found as the handheld finds them
+/// (src/esmedia.h): ZyperOS's own .media/<name>.png and .mp4 first, then
+/// what the shelf's gamelist.xml names for it (`list`, read once a shelf),
+/// then by its name in EmulationStation's media folders (esmedia.rs, find)
+pub fn game_media(volume: &Path, folder: &str, file: &str, name: &str, list: Option<&crate::esmedia::List>) -> (Option<PathBuf>, Option<PathBuf>) {
+    let root = volume.join("Roms").join(folder);
+    let own = |ext: &str| Some(root.join(".media").join(format!("{name}.{ext}"))).filter(|p| p.is_file());
+    let (mut art, mut video) = (own("png"), own("mp4"));
+    if art.is_none() || video.is_none() {
+        let empty = crate::esmedia::List { dir: root.clone(), entries: Vec::new() };
+        let rel: Vec<String> = file.split('/').map(str::to_string).collect();
+        let m = crate::esmedia::find(list.unwrap_or(&empty), 0, &[rel], art.is_none(), video.is_none());
+        art = art.or_else(|| m.covers.into_iter().next().map(|c| c.0));
+        video = video.or_else(|| m.videos.into_iter().next().map(|c| c.0));
+    }
+    (art, video)
+}
+
+/// A path's last part, any case, as a list's <path> or a launch path ends:
+/// the key a list's entries are found by
+fn last_name(p: &str) -> String {
+    let p = p.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&apos;", "'").replace("&amp;", "&");
+    p.rsplit(['/', '\\']).next().unwrap_or(&p).to_lowercase()
+}
+
+/// A shelf's gamelist.xml, read, where it has one
+pub fn shelf_list(volume: &Path, folder: &str) -> Option<crate::esmedia::List> {
+    crate::esmedia::read(&volume.join("Roms").join(folder).join("gamelist.xml"))
+}
+
 /// What the card list shows beside each game: its box art's and video's
 /// bytes, how many saves and states it has, and whether it's a favorite,
 /// found as `read` finds them for one game, each folder read once
@@ -106,12 +140,37 @@ pub fn facts(volume: &Path, games: &mut [crate::cardgames::CardGame]) {
     let flat = files(&volume.join("Saves"));
     let mut dirs: HashMap<String, HashMap<String, u64>> = HashMap::new();
     let mut at = |rel: String| -> HashMap<String, u64> { dirs.entry(rel.clone()).or_insert_with(|| files(&volume.join(&rel))).clone() };
+    // each shelf's list once, its entries by their file's name, so a game
+    // is looked for among its few namesakes and not the whole list
+    type Indexed = (crate::esmedia::List, HashMap<String, Vec<usize>>);
+    let mut lists: HashMap<&'static str, Option<Indexed>> = HashMap::new();
     let favs = Library::open(volume).ok().flatten().map(|l| l.favorites()).unwrap_or_default();
     for g in games.iter_mut() {
+        g.missing = crate::cardprob::missing(volume, g.folder, &g.file);
         let hooked = crate::games::SHELVES.iter().any(|s| s.folder == g.folder && s.exts.contains(&"scummvm"));
         let media = at(format!("Roms/{}/.media", g.folder));
         g.art = media.get(&format!("{}.png", g.name)).copied();
         g.video = media.get(&format!("{}.mp4", g.name)).copied();
+        // else EmulationStation's, as the handheld falls back to them
+        if g.art.is_none() || g.video.is_none() {
+            let shelf = lists.entry(g.folder).or_insert_with(|| shelf_list(volume, g.folder).map(|l| {
+                let mut by: HashMap<String, Vec<usize>> = HashMap::new();
+                for (i, e) in l.entries.iter().enumerate() {
+                    if let Some(p) = e.field("path") {
+                        by.entry(last_name(p)).or_default().push(i);
+                    }
+                }
+                (l, by)
+            }));
+            let few = shelf.as_ref().map(|(l, by)| crate::esmedia::List {
+                dir: l.dir.clone(),
+                entries: by.get(&last_name(&g.file)).into_iter().flatten().map(|&i| l.entries[i].clone()).collect(),
+            });
+            let (a, v) = game_media(volume, g.folder, &g.file, &g.name, few.as_ref());
+            let len = |p: Option<PathBuf>| p.and_then(|p| std::fs::metadata(p).ok()).map(|m| m.len());
+            g.art = g.art.or_else(|| len(a));
+            g.video = g.video.or_else(|| len(v));
+        }
         let st = stem(base(&g.file)).to_string();
         let own = at(format!("Saves/{}", g.folder));
         let states = at(format!("{STATES}/{}", g.folder));
@@ -128,14 +187,16 @@ pub fn facts(volume: &Path, games: &mut [crate::cardgames::CardGame]) {
 pub fn read(volume: &Path, tag: &str, folder: &str, file: &str, name: &str, own: bool, hooked: bool) -> Result<Info, String> {
     let lib = Library::open(volume)?;
     let root = volume.join("Roms").join(folder);
-    let media = root.join(".media");
+    let (art, video) = game_media(volume, folder, file, name, shelf_list(volume, folder).as_ref());
     let badges = root.join(".cheevos").join("badges");
     Ok(Info {
         record: lib.as_ref().map(|l| l.record(folder, tag, file)),
         set: cardlib::read_set(volume, folder, name, lib.as_ref()),
         files: game_parts(&root, file, name, own),
-        art: meta(&media.join(format!("{name}.png"))).map(|m| m.0),
-        video: meta(&media.join(format!("{name}.mp4"))).map(|m| m.0),
+        art: art.as_deref().and_then(meta).map(|m| m.0),
+        video: video.as_deref().and_then(meta).map(|m| m.0),
+        art_at: art.as_deref().and_then(|p| p.strip_prefix(volume).ok()).map(|p| p.to_string_lossy().replace('\\', "/")),
+        video_at: video.as_deref().and_then(|p| p.strip_prefix(volume).ok()).map(|p| p.to_string_lossy().replace('\\', "/")),
         set_bytes: meta(&cardlib::set_path(volume, folder, name)).map(|m| m.0),
         pack_bytes: meta(&badges.join(format!("{name}.pack"))).map(|m| m.0),
         saves: saves(volume, folder, file, name, hooked),
@@ -145,11 +206,13 @@ pub fn read(volume: &Path, tag: &str, folder: &str, file: &str, name: &str, own:
 
 /// A file of the card's for the page to show: its box art or video, by the
 /// game's name, nothing else
-pub fn media_path(volume: &Path, folder: &str, name: &str, video: bool) -> Result<PathBuf, String> {
-    if [folder, name].iter().any(|s| s.is_empty() || s.contains(['/', '\\']) || *s == "..") {
+pub fn media_path(volume: &Path, folder: &str, file: &str, name: &str, video: bool) -> Result<PathBuf, String> {
+    if [folder, name].iter().any(|s| s.is_empty() || s.contains(['/', '\\']) || *s == "..")
+        || file.is_empty() || file.split('/').any(|p| p.is_empty() || p == "..") {
         return Err("Not a game's name.".into());
     }
-    Ok(volume.join("Roms").join(folder).join(".media").join(format!("{name}.{}", if video { "mp4" } else { "png" })))
+    let (art, vid) = game_media(volume, folder, file, name, shelf_list(volume, folder).as_ref());
+    (if video { vid } else { art }).ok_or_else(|| "None on the card.".to_string())
 }
 
 /// The SHA-1 of the file at `path`, as hex
@@ -186,6 +249,95 @@ pub fn tracks(path: &Path) -> Result<Vec<(u16, f64)>, String> {
         }
         _ => Ok(Vec::new()),
     }
+}
+
+/// One part stored in a .hive, as Beehive's info lists it (its hive_info's
+/// parts): what it is, its entry, its bytes stored and as it was
+#[derive(Serialize, Debug)]
+pub struct HivePart {
+    pub label: String,
+    pub entry: String,
+    pub bytes: u64,
+    pub original: Option<u64>,
+}
+
+/// Files inside a .hive, as Beehive lists them; a .m3u's first disc
+pub fn hive_parts(path: &Path) -> Result<Vec<HivePart>, String> {
+    fn err<E: std::fmt::Display>(e: E) -> String { format!("{e:#}") }
+    if beehive::multidisc::is_m3u(path) {
+        let first = beehive::multidisc::read_m3u(path).map_err(err)?.into_iter().next().ok_or("The .m3u lists no discs.")?;
+        return hive_parts(&first);
+    }
+    if !path.extension().is_some_and(|e| e.eq_ignore_ascii_case("hive")) {
+        return Ok(Vec::new());
+    }
+    let m = beehive::hive::manifest(path).map_err(err)?;
+    let sizes: std::collections::HashMap<String, u64> = beehive::hive::entry_sizes(path).map_err(err)?.into_iter().collect();
+    let entry = |e: &str| sizes.get(e).copied().unwrap_or(0);
+    let part = |label: String, e: &str, original: Option<u64>| HivePart { label, entry: e.to_string(), bytes: entry(e), original };
+    let mut parts = vec![part("Table of contents".into(), beehive::manifest::MANIFEST_PATH, None)];
+    if let Some(r) = &m.rom {
+        parts.push(part("ROM".into(), &r.path, None));
+    }
+    if let Some(d) = &m.data {
+        parts.push(part("MSU-1 data".into(), &d.path, Some(d.size)));
+    }
+    if let Some(disc) = &m.disc {
+        if let Some(d) = &disc.data {
+            let n = disc.toc.iter().filter(|t| t.kind == beehive::manifest::TocTrackType::Data).count();
+            parts.push(part(if n == 1 { "Disc data track".into() } else { format!("Disc data ({n} tracks)") }, &d.path, Some(d.sectors * u64::from(d.sector_size))));
+            if let Some(x) = &d.exceptions {
+                parts.push(part("Disc sectors kept whole".into(), &x.path, None));
+            }
+        }
+    }
+    for t in &m.tracks {
+        parts.push(part(format!("Track {}", t.number), &t.path, Some(t.samples * 4)));
+    }
+    Ok(parts)
+}
+
+/// A game's music saved into a new folder `<dest>/<game>`, as Beehive's
+/// export_tracks writes a playlist's: each track as stored (Ogg Vorbis or
+/// FLAC; uncompressed ones as WAV), "NN - Game - Track N", and an .m3u8 of
+/// them in order. A .m3u's discs, one after another. The folder made
+pub fn save_music(path: &Path, game: &str, dest: &Path) -> Result<PathBuf, String> {
+    fn err<E: std::fmt::Display>(e: E) -> String { format!("{e:#}") }
+    let hives = if beehive::multidisc::is_m3u(path) { beehive::multidisc::read_m3u(path).map_err(err)? } else { vec![path.to_path_buf()] };
+    let safe = |s: &str| s.chars().map(|c| if "/\\:*?\"<>|".contains(c) || c.is_control() { '_' } else { c }).collect::<String>().trim().to_string();
+    let name = safe(game);
+    let mut folder = dest.join(&name);
+    let mut n = 2;
+    while folder.exists() {
+        folder = dest.join(format!("{name} ({n})"));
+        n += 1;
+    }
+    let mut m3u = String::from("#EXTM3U\n");
+    let mut i = 0;
+    for (d, hive) in hives.iter().enumerate() {
+        let (mut zip, m) = beehive::verify::open(hive).map_err(err)?;
+        let warning = |n: u16| m.system == beehive::manifest::System::Pcecd && n == 1;
+        for t in m.tracks.iter().filter(|t| !warning(t.number)) {
+            if i == 0 {
+                std::fs::create_dir_all(&folder).map_err(|e| format!("Making {}: {e}", folder.display()))?;
+            }
+            i += 1;
+            let bytes = beehive::verify::read_entry(&mut zip, &t.path).map_err(err)?;
+            let (bytes, ext) = match t.codec {
+                beehive::manifest::AudioCodec::Pcm => (beehive::hive::wav(&beehive::hive::decode(&bytes, t.codec).map_err(err)?), "wav"),
+                c => (bytes, c.extension()),
+            };
+            let track = if hives.len() > 1 { format!("Disc {} Track {}", d + 1, t.number) } else { format!("Track {}", t.number) };
+            let file = format!("{i:02} - {name} - {track}.{ext}");
+            std::fs::write(folder.join(&file), bytes).map_err(|e| format!("Writing {file}: {e}"))?;
+            m3u.push_str(&format!("#EXTINF:{},{game} - {track}\n{file}\n", t.samples / 44_100));
+        }
+    }
+    if i == 0 {
+        return Err("The game has no music to save.".into());
+    }
+    std::fs::write(folder.join(format!("{name}.m3u8")), m3u).map_err(|e| format!("Writing the playlist: {e}"))?;
+    Ok(folder)
 }
 
 /// What a check of a .hive or .chd found, as Beehive's Check this file
@@ -263,7 +415,8 @@ mod tests {
             ("Saves/SNES/Zelda.rtc", "battery", 3),
             (".userdata/shared/.zyperos/SNES/Zelda.sfc.2.state", "2", 5),
         ]);
-        assert!(media_path(&d, "SNES", "../x", false).is_err());
+        assert!(media_path(&d, "SNES", "Zelda.sfc", "../x", false).is_err());
+        assert_eq!(media_path(&d, "SNES", "Zelda.sfc", "Zelda", false).unwrap(), d.join("Roms/SNES/.media/Zelda.png"));
         // the same, for the card list: every game's at once
         put(&d, "Roms/SNES/Zelda (Rev 1).sfc", b"rom2");
         let mut list = crate::cardgames::list(&d);
@@ -271,7 +424,53 @@ mod tests {
         facts(&d, &mut list);
         let got: Vec<_> = list.iter().map(|g| (g.file.as_str(), g.art, g.video, g.saves, g.favorite)).collect();
         assert_eq!(got, vec![("Zelda (Rev 1).sfc", None, None, 1, false), ("Zelda.sfc", Some(4), None, 3, false)]);
+        // A shelf another system scraped: its list's <image> for one game,
+        // images/<name>-image.png by name for another, its <video> too
+        put(&d, "Roms/NES/a.zip", b"a");
+        put(&d, "Roms/NES/b.zip", b"b");
+        put(&d, "Roms/NES/c & d.zip", b"c");
+        put(&d, "Roms/NES/images/cd.png", b"art-cd");
+        put(&d, "Roms/NES/gamelist.xml", b"<gameList><game><path>./c &amp; d.zip</path><image>./images/cd.png</image></game><game><path>./a.zip</path><image>./images/a-image.png</image><video>./videos/a-video.mp4</video></game></gameList>");
+        put(&d, "Roms/NES/images/a-image.png", b"art-a");
+        put(&d, "Roms/NES/videos/a-video.mp4", b"vid");
+        put(&d, "Roms/NES/images/b-image.png", b"art-bb");
+        let mut list = crate::cardgames::list(&d);
+        list.retain(|g| g.folder == "NES");
+        list.sort_by(|a, b| a.file.cmp(&b.file));
+        facts(&d, &mut list);
+        let got: Vec<_> = list.iter().map(|g| (g.file.as_str(), g.art, g.video)).collect();
+        assert_eq!(got, vec![("a.zip", Some(5), Some(3)), ("b.zip", Some(6), None), ("c & d.zip", Some(6), None)]);
+        assert_eq!(media_path(&d, "NES", "a.zip", "a", false).unwrap(), d.join("Roms/NES/images/a-image.png"));
+        let i = read(&d, "NES", "NES", "b.zip", "b", false, false).unwrap();
+        assert_eq!((i.art, i.art_at.as_deref()), (Some(6), Some("Roms/NES/images/b-image.png")));
+        // ZyperOS's own first, as the handheld takes it
+        put(&d, "Roms/NES/.media/a.png", b"own");
+        assert_eq!(media_path(&d, "NES", "a.zip", "a", false).unwrap(), d.join("Roms/NES/.media/a.png"));
         std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    /// The card in CARD (its volume), read only: how many games have box art
+    /// and videos, and how long it takes. `CARD=/Volumes/ZYPEROS cargo test
+    /// -- --ignored --nocapture a_real_cards_facts`
+    #[test]
+    #[ignore]
+    fn a_real_cards_facts() {
+        let v = PathBuf::from(std::env::var("CARD").expect("CARD"));
+        let t = std::time::Instant::now();
+        let mut list = crate::cardgames::list(&v);
+        let listed = t.elapsed();
+        facts(&v, &mut list);
+        let mut by: std::collections::BTreeMap<&str, (usize, usize, usize)> = Default::default();
+        for g in &list {
+            let e = by.entry(g.folder).or_default();
+            e.0 += 1;
+            e.1 += g.art.is_some() as usize;
+            e.2 += g.video.is_some() as usize;
+        }
+        for (f, (n, a, vi)) in &by {
+            println!("{f}: {n} games, {a} with box art, {vi} with a video");
+        }
+        println!("listed in {listed:?}, facts in {:?}", t.elapsed() - listed);
     }
 
     #[test]

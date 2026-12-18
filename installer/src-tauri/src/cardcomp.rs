@@ -100,12 +100,16 @@ fn units(romdir: &Path, file: &str) -> Result<Vec<(String, Vec<PathBuf>, convert
         .collect()
 }
 
-pub fn offer(volume: &Path, tag: &str, folder: &str, file: &str) -> Result<Offer, String> {
+/// `measure`: its .hive sizes from samples of its own music and data, a
+/// second or two read from the card, as Beehive's Compress page and the
+/// Computer list's Compress measure a game (measure_game); without, the first
+/// estimate, enough to say whether there is anything to offer
+pub fn offer(volume: &Path, tag: &str, folder: &str, file: &str, measure: bool) -> Result<Offer, String> {
     let romdir = volume.join("Roms").join(folder);
     let shelf = crate::games::SHELVES.iter().find(|s| s.tag == tag).ok_or("Not a shelf this installer knows.")?;
     let us = units(&romdir, file)?;
     let conv: Vec<convert::Unit> = us.iter().map(|u| u.2.clone()).collect();
-    let info = convert::info(&conv);
+    let info = if measure { convert::info_measured(&conv, &convert::measure(&conv)) } else { convert::info(&conv) };
     let now = ext_of(&us[0].0);
     let makes: Vec<Make> = info
         .makes
@@ -199,7 +203,7 @@ pub fn compress(volume: &Path, tag: &str, folder: &str, file: &str, make: Make, 
     let romdir = volume.join("Roms").join(folder);
     let all = crate::cardgames::list(volume);
     let me = all.iter().find(|g| g.tag == tag && g.folder == folder && g.file == file).ok_or("That game isn't on the card anymore.")?;
-    if !offer(volume, tag, folder, file)?.makes.contains(&make) {
+    if !offer(volume, tag, folder, file, false)?.makes.contains(&make) {
         return Err("That game can't be made into that here.".into());
     }
     let ext = make.extension().ok_or("Nothing to make.")?;
@@ -368,7 +372,7 @@ mod tests {
         std::fs::write(v.join("Collections/X.txt"), "/Roms/PlayStation/A.cue\n").unwrap();
         let lib = rusqlite::Connection::open(v.join(".userdata/shared/.zyperos/library.db")).unwrap();
         lib.execute_batch("CREATE TABLE settings(key TEXT PRIMARY KEY, value TEXT); CREATE TABLE games(folder TEXT, file TEXT, title TEXT, renamed INTEGER, es TEXT, PRIMARY KEY(folder,file)); INSERT INTO games VALUES('PlayStation','A.cue','Alpha',0,NULL); INSERT INTO settings VALUES('fav.PS1\tA.cue','1');").unwrap();
-        let o = offer(&v, "PS1", "PlayStation", "A.cue").unwrap();
+        let o = offer(&v, "PS1", "PlayStation", "A.cue", false).unwrap();
         assert!(o.makes.contains(&Make::Chd), "{o:?}");
         let c = compress(&v, "PS1", "PlayStation", "A.cue", Make::Chd, Preset::Handheld, &|_, _| {}, &AtomicBool::new(false)).unwrap();
         assert_eq!((c.new_file.as_str(), c.failed), ("A.chd", 0), "{c:?}");
@@ -379,7 +383,7 @@ mod tests {
         assert_eq!((file.as_str(), title.as_str()), ("A.chd", "Alpha"));
         assert!(lib.query_row("SELECT 1 FROM settings WHERE key='fav.PS1\tA.chd'", [], |_| Ok(())).is_ok());
         // a .chd isn't offered a .chd again
-        assert!(!offer(&v, "PS1", "PlayStation", "A.chd").unwrap().makes.contains(&Make::Chd));
+        assert!(!offer(&v, "PS1", "PlayStation", "A.chd", false).unwrap().makes.contains(&Make::Chd));
         let _ = std::fs::remove_dir_all(&v);
     }
 

@@ -441,7 +441,39 @@ pub fn cover(
     }
     let Some((c, name)) = find(cache, folder, title)? else { return Ok(Cover::NoMatch) };
     let pic = picture(&cache.join("art"), c, Kind::Boxart, &name)?;
-    place(volume, folder, rel, &pic, put)
+    place(volume, folder, rel, &pic, put, false)
+}
+
+/// A game's box art downloaded into the cache now, to be put on the card
+/// later (the page's Download): its picture, or None where its shelf's
+/// collections have none that fits
+pub fn fetch_cover(cache: &Path, folder: &str, title: &str) -> Result<Option<PathBuf>, String> {
+    if collections(folder).is_empty() {
+        return Ok(None);
+    }
+    let Some((c, name)) = find(cache, folder, title)? else { return Ok(None) };
+    picture(&cache.join("art"), c, Kind::Boxart, &name).map(Some)
+}
+
+/// The pictures downloaded and kept, in bytes
+pub fn kept_bytes(cache: &Path) -> u64 {
+    fn walk(d: &Path) -> u64 {
+        std::fs::read_dir(d).into_iter().flatten().flatten().map(|e| match e.file_type() {
+            Ok(t) if t.is_dir() => walk(&e.path()),
+            Ok(t) if t.is_file() => e.metadata().map(|m| m.len()).unwrap_or(0),
+            _ => 0,
+        }).sum()
+    }
+    walk(&cache.join("art"))
+}
+
+/// The pictures kept, deleted: they download again when needed
+pub fn forget_kept(cache: &Path) -> Result<(), String> {
+    match std::fs::remove_dir_all(cache.join("art")) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(format!("The downloads couldn't be deleted: {e}")),
+    }
 }
 
 /// The folder an existing gamelist.xml keeps its pictures in, from the
@@ -475,6 +507,7 @@ pub fn place(
     rel: &[String],
     pic: &Path,
     put: &dyn Fn(&Path, &str, &Path) -> Result<(), String>,
+    replace: bool,
 ) -> Result<Cover, String> {
     let shelf = volume.join("Roms").join(folder);
     let (launch, parents) = rel.split_last().ok_or("a game with no file")?;
@@ -491,7 +524,7 @@ pub fn place(
         None => parents.iter().cloned().chain(std::iter::once(".media".to_string())).collect(),
     };
     let dir = at.iter().fold(shelf.clone(), |p, n| p.join(n));
-    if dir.join(&png).is_file() {
+    if dir.join(&png).is_file() && !replace {
         return Ok(Cover::Had);
     }
     std::fs::create_dir_all(&dir).map_err(|e| format!("Making {}: {e}", dir.display()))?;
@@ -707,13 +740,28 @@ mod tests {
         std::fs::create_dir_all(&sat).unwrap();
         std::fs::write(sat.join("gamelist.xml"), "<gameList><game><path>./a.chd</path><image>./images/a.png</image></game></gameList>").unwrap();
         let pic = cache.join("art").join("NEC_-_PC_Engine_CD_-_TurboGrafx-CD").join("Named_Boxarts").join("Akumajou Dracula X - Chi no Rondo (Japan).png");
-        let got = place(&volume, "Saturn", &["Nights (USA).hive".into()], &pic, &copy).unwrap();
+        let got = place(&volume, "Saturn", &["Nights (USA).hive".into()], &pic, &copy, false).unwrap();
         assert_eq!(got, Cover::Put("./images/Nights (USA).png".into()));
         assert!(sat.join("images").join("Nights (USA).png").is_file());
         assert!(std::fs::read_to_string(sat.join("gamelist.xml")).unwrap().contains("<path>./Nights (USA).hive</path>\n\t\t<image>./images/Nights (USA).png</image>"));
         // Asked again: it has one now
         assert_eq!(cover(&volume, "TurboGrafx-16", &rel, "Akumajou Dracula X - Chi no Rondo (Japan)", &cache, &copy).unwrap(), Cover::Had);
         assert_eq!(cover(&volume, "PICO-8", &["a.p8.png".into()], "a", &cache, &copy).unwrap(), Cover::NoCollection);
+        // A download (the page's): kept, then put over the one it had only
+        // when told to replace it
+        let got = fetch_cover(&cache, "TurboGrafx-16", "Akumajou Dracula X - Chi no Rondo (Japan)").unwrap().unwrap();
+        assert_eq!(got, cache.join("art").join("NEC_-_PC_Engine_CD_-_TurboGrafx-CD").join("Named_Boxarts").join("Akumajou Dracula X - Chi no Rondo (Japan).png"));
+        assert_eq!(fetch_cover(&cache, "PICO-8", "a").unwrap(), None);
+        let nights = sat.join("images").join("Nights (USA).png");
+        std::fs::write(&nights, b"old").unwrap();
+        assert_eq!(place(&volume, "Saturn", &["Nights (USA).hive".into()], &got, &copy, false).unwrap(), Cover::Had);
+        assert_eq!(std::fs::read(&nights).unwrap(), b"old");
+        assert_eq!(place(&volume, "Saturn", &["Nights (USA).hive".into()], &got, &copy, true).unwrap(), Cover::Put("./images/Nights (USA).png".into()));
+        assert_eq!(std::fs::read(&nights).unwrap(), b"\x89PNG picture");
+        assert!(kept_bytes(&cache) >= 13);
+        forget_kept(&cache).unwrap();
+        assert_eq!(kept_bytes(&cache), 0);
+        forget_kept(&cache).unwrap();
         let _ = std::fs::remove_dir_all(&dir);
     }
 

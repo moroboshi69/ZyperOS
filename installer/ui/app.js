@@ -271,6 +271,7 @@ const state = {
 		// write or Check it again (cardAsk)
 		view: "add", cardGames: null, cardFor: null, cardAsk: 0, cardError: null, cardSort: { key: "system", dir: 1 },
 		cardOn: new Set(), cardSel: new Set(), cardAnchor: null, cardTickAnchor: null, just: new Set(),
+		art: { on: true, how: "missing", dl: new Map(), running: false, stop: false, kept: null, ask: false, said: "", bad: false },
 		refused: new Map(), discsOpen: new Set(), biosFound: [], biosSkip: new Set(), checkCopies: false, biosAll: false, biosLooking: false, biosNote: null,
 		compress: true, make: "hive", preset: "handheld", own: {}, keep: false, keepDir: null, rest: null,
 		// What of the EmulationStation lists beside the games goes with them
@@ -783,7 +784,7 @@ function gamesWithWrite(card = selected()) {
 // Anything added on Add Files, for an update: games, BIOS files, PICO-8 or
 // PortMaster (with nothing, a plain update)
 function anyAdded() {
-	return picked().length > 0 || biosPicks().length > 0 || pico8Sends() || pmSends();
+	return picked().length > 0 || biosPicks().length > 0 || pico8Sends() || pmSends() || cardArtList().length > 0;
 }
 
 // The card Add Files looks at: none for one about to be erased
@@ -842,7 +843,7 @@ function problem(step, card) {
 		for (const x of extraRows()) if (x.what) return { text: x.what + ".", wait: true };
 		// Games, BIOS files, or both: BIOS files alone go on too (and PICO-8
 		// or PortMaster alone)
-		const bios = biosPicks().length > 0 || pico8Sends() || pmSends();
+		const bios = biosPicks().length > 0 || pico8Sends() || pmSends() || cardArtList().length > 0;
 		// (Update card: adding is optional, nothing added a plain update)
 		const optional = gamesWithUpdate(card);
 		if (g.scanning) return { text: "Please wait while your games are looked through." };
@@ -1715,6 +1716,8 @@ function renderReview(card) {
 	if (fresh) rows.push(["setup", "Set up", plan.later ? "Later: your handheld sets up the card" : "Now: the card is set up here"]);
 	if ((games || plan.gamesNow) && plan.games.length) rows.push(["games", "Games", gamesN(plan.games.length) + " · " + size(plan.bytes)]);
 	const bios = games || plan.gamesNow ? biosPicks() : [];
+	const artN = games ? artCopied() : 0, cardArtN = games ? cardArtList().length : 0;
+	if (artN + cardArtN) rows.push(["games", "Box art", "Downloaded for " + gamesN(artN + cardArtN)]);
 	if (bios.length) rows.push(["games", "BIOS files", bios.length > 2 ? plural(bios.length, "file", "files") : bios.map((b) => b.path.split("/").pop()).join(", ")]);
 	// PICO-8 and PortMaster added on Add Files, each its own box
 	const p8Now = (games || plan.gamesNow) && (plan.pico8 || plan.gamesPico8);
@@ -1791,6 +1794,9 @@ function renderReview(card) {
 				state.games.checkCopies ? "Each is read back and compared before it is put in place." : "",
 				resumed ? "" : "Games already on the card are asked about first."] : [],
 			bios.length ? [(bios.length === 1 ? "The BIOS file is" : "The BIOS files are") + " copied to the card's Bios folder."] : [],
+			artN + cardArtN ? [artN ? "Box art downloaded for " + gamesN(artN) + " is copied with them." : "",
+				cardArtN ? "Box art downloaded for " + gamesN(cardArtN) + " already on the card is put beside them." : "",
+				[...state.games.art.dl.values()].some((d) => d.st === "regot") ? "Downloaded box art replaces the box art those games had." : ""] : [],
 			[plan.pico8 ? yours + " is copied to Bios/PICO-8." : "", pmLine],
 			unchanged,
 		]
@@ -2072,6 +2078,7 @@ function popOpen(id, anchor) {
 	popClose();
 	popAt(pop, anchor);
 	anchor.setAttribute("aria-expanded", "true");
+	if (id === "pop-media") artKept();
 	const f = pop.querySelector("button:not([disabled]), input:not([disabled]), select:not([disabled])");
 	if (f) f.focus({ preventScroll: true });
 }
@@ -2763,6 +2770,7 @@ function shownGames() {
 	return addable().filter((x) => (!q || x.name.toLowerCase().includes(q)) && !(g.hideThere && x.card === "same"));
 }
 
+const ART_ORDER = { missing: 0, none: 0, download: 1, replace: 1, got: 2, regot: 2, has: 3 };
 function compareBy(key) {
 	const name = (a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: "base" });
 	switch (key) {
@@ -2771,7 +2779,7 @@ function compareBy(key) {
 	case "size": return (a, b) => a.bytes - b.bytes || name(a, b);
 	case "made": return (a, b) => ((savingOf(a) || { bytes: a.bytes }).bytes - (savingOf(b) || { bytes: b.bytes }).bytes) || name(a, b);
 	case "card": return (a, b) => CARD_ORDER[a.card] - CARD_ORDER[b.card] || name(a, b);
-	case "art": return (a, b) => !!(a.media && a.media.covers) - !!(b.media && b.media.covers) || name(a, b);
+	case "art": return (a, b) => ART_ORDER[artState(a, false)] - ART_ORDER[artState(b, false)] || name(a, b);
 	case "video": return (a, b) => !!(a.media && a.media.videos) - !!(b.media && b.media.videos) || name(a, b);
 	default: return name;
 	}
@@ -2914,7 +2922,7 @@ function gameRow(x, dups) {
 	const card = cell("gt-card", x.card === "same" ? "Same" : x.card === "different" ? "Different" : "Not yet");
 	card.title = x.card === "same" ? (x.card_as ? "On the card as ." + x.card_as : "On the card") : x.card === "different" ? "A different file of this name is on the card" : "Not on the card";
 	const m = x.media || {};
-	r.append(tick, name, systemChip(x.tag, x), type, cell("gt-size gt-num", size(x.bytes)), made, card, artMark("art", m.covers), artMark("video", m.videos));
+	r.append(tick, name, systemChip(x.tag, x), type, cell("gt-size gt-num", size(x.bytes)), made, card, artCell(x, false), artMark("video", m.videos));
 	return r;
 }
 
@@ -2984,6 +2992,8 @@ function renderTable() {
 			r.querySelector("input").checked = g.on.has(id);
 			r.classList.toggle("on", g.sel.has(id));
 			r.classList.toggle("there", byId.get(id)?.card === "same");
+			const x = byId.get(id), old = r.querySelector(".art");
+			if (x && old) old.replaceWith(artCell(x, false));
 		} else if (r.dataset.group != null) {
 			const list = order.rows.find((x) => x.group === r.dataset.group).list;
 			const on = list.filter((x) => g.on.has(x.id)).length;
@@ -3047,7 +3057,7 @@ function cardCompare(key) {
 	case "added": return (a, b) => (a.added ?? 0) - (b.added ?? 0) || name(a, b);
 	case "media": return (a, b) => ((a.art || 0) + (a.video || 0)) - ((b.art || 0) + (b.video || 0)) || name(a, b);
 	case "saves": return (a, b) => a.saves - b.saves || name(a, b);
-	case "art": return (a, b) => !!a.art - !!b.art || name(a, b);
+	case "art": return (a, b) => ART_ORDER[artState(a, true)] - ART_ORDER[artState(b, true)] || name(a, b);
 	case "video": return (a, b) => !!a.video - !!b.video || name(a, b);
 	default: return name;
 	}
@@ -3081,6 +3091,7 @@ function cardRow(x) {
 	r.setAttribute("role", "row");
 	const tick = h("label", { class: "gt-tick" }, h("input", { type: "checkbox", "data-ctick": x.id, "aria-label": "Select " + x.name }));
 	const name = cell("gt-name");
+	if (x.missing && x.missing.length) name.append(h("button", { type: "button", class: "gt-prob", "data-prob": x.id, title: "A problem. Click to see it and fix it.", "aria-label": "A problem", text: "⚠" }));
 	if (x.favorite) name.append(h("span", { class: "gt-fav", title: "A favorite on the handheld.", text: "★" }));
 	name.append(cell("gt-title", x.name), infoButton(x));
 	name.title = x.folder + "/" + x.file;
@@ -3096,7 +3107,7 @@ function cardRow(x) {
 	const mc = cell("gt-num gt-media", media ? size(media) : "—");
 	const sv = cell("gt-num gt-saves", x.saves ? String(x.saves) : "—");
 	sv.title = x.saves ? plural(x.saves, "save or state", "saves and states") + " on the card." : "No saves.";
-	r.append(tick, name, systemChip(x.tag, x), type, sz, cell("gt-added", addedText(x.added)), mc, sv, artMark("art", x.art), artMark("video", x.video));
+	r.append(tick, name, systemChip(x.tag, x), type, sz, cell("gt-added", addedText(x.added)), mc, sv, artCell(x, true), artMark("video", x.video));
 	return r;
 }
 
@@ -3114,10 +3125,11 @@ function renderCardTable() {
 	if (table.hidden) return;
 	const body = $("ct-body");
 	const q = g.search.trim().toLowerCase();
-	const list = (g.cardGames || []).filter((x) => !q || x.name.toLowerCase().includes(q)).sort(cardCompare(g.cardSort.key));
+	if (g.probs && !(g.cardGames || []).some(hasProb)) g.probs = false;
+	const list = (g.cardGames || []).filter((x) => (!q || x.name.toLowerCase().includes(q)) && (!g.probs || hasProb(x))).sort(cardCompare(g.cardSort.key));
 	if (g.cardSort.dir < 0) list.reverse();
 	renderCardTable.list = list;
-	const key = JSON.stringify([g.cardFor, g.cardError, !!g.cardGames, q, g.cardSort]);
+	const key = JSON.stringify([g.cardFor, g.cardError, !!g.cardGames, q, g.cardSort, !!g.probs, g.cardGames && g.cardGames.filter(hasProb).map((x) => x.missing.length)]);
 	if (body.dataset.key !== key) {
 		body.dataset.key = key;
 		const empty = (text) => { const e = cell("gt-empty", text); return [e]; };
@@ -3143,6 +3155,8 @@ function renderCardTable() {
 		r.querySelector("input").checked = g.cardOn.has(k);
 		r.classList.toggle("on", g.cardSel.has(k));
 		const x = cardShown().find((y) => ckey(y) === k);
+		const old = r.querySelector(".art");
+		if (x && old) old.replaceWith(artCell(x, true));
 		r.classList.toggle("just", !!x && g.justCard === card.id && g.just.has(x.tag + "\n" + x.name));
 	}
 	const onShown = list.filter((x) => g.cardOn.has(ckey(x))).length;
@@ -3330,6 +3344,163 @@ document.addEventListener("click", (e) => {
 }, true);
 
 
+
+// ---- box art downloaded now, put on the card by Install --------------------
+//
+// From libretro-thumbnails (art.rs), one game at a time, into the
+// installer's cache on this computer. Install copies each with its game,
+// or alone beside a game already on the card. Keep downloads only for
+// games with none; Replace downloads for every game selected, over theirs
+
+const artKey = (x, card) => (card ? "k\n" + ckey(x) : "c\n" + x.path);
+function artHas(x, card) {
+	return card ? !!x.art : !!(x.media && x.media.covers);
+}
+// A game's box art as it stands: has / missing, downloading or replacing,
+// downloaded (got, regot), none in the library
+function artState(x, card) {
+	const d = state.games.art.dl.get(artKey(x, card));
+	return d ? d.st : artHas(x, card) ? "has" : "missing";
+}
+const ART_WORD = { has: "✓", missing: "•", download: "↓", replace: "↻", got: "✓", regot: "✓", none: "•" };
+const ART_TIP = { has: "Has box art", missing: "No box art", download: "Downloading", replace: "Downloading a replacement",
+	got: "Downloaded. Copied to the card with Install.", regot: "Downloaded. Replaces the old box art with Install.", none: "None in the free box art library" };
+function artCell(x, card) {
+	const st = artState(x, card);
+	const c = cell("art " + (st === "none" ? "missing" : st), ART_WORD[st]);
+	const d = state.games.art.dl.get(artKey(x, card));
+	c.title = ART_TIP[st] + (st === "has" ? ", " + size(card ? x.art : x.media.covers) : d && d.bytes ? ", " + size(d.bytes) : "") + ".";
+	return c;
+}
+// The games selected in the view shown: those the pane downloads for
+function artScope() {
+	const g = state.games, card = g.view === "card";
+	return { card, list: card ? cardPicked() : picked().map((p) => p.game).filter((x) => x.card !== "same") };
+}
+function artTodo() {
+	const a = state.games.art, { card, list } = artScope();
+	return list.filter((x) => {
+		const st = artState(x, card);
+		if (st === "got" || st === "regot") return a.how === "all" && st === "got" && artHas(x, card) ? false : false;
+		if (st === "none") return false;
+		return a.how === "all" || !artHas(x, card);
+	});
+}
+function artKept() {
+	invoke("art_kept").then((n) => { state.games.art.kept = n; renderDl(); }, () => {});
+}
+function renderDl() {
+	const g = state.games, a = g.art, pane = $("dl-pane");
+	if (!pane) return;
+	const { card, list } = artScope();
+	const todo = artTodo();
+	$("media-pane").hidden = card;
+	const n = list.length;
+	$("dl-scope").replaceChildren(...(n ? [h("b", { text: gamesN(n) + " selected" }), " from the games list."] : [h("b", { text: "No games selected." }), " Select from the games list."]));
+	$("dl-art").checked = a.on;
+	$("dl-art").disabled = a.running;
+	for (const b of pane.querySelectorAll("[data-how]")) {
+		b.setAttribute("aria-pressed", String(b.dataset.how === a.how));
+		b.disabled = a.running;
+	}
+	const kept = $("dl-kept");
+	if (a.ask && a.kept) {
+		kept.replaceChildren(h("span", { text: "Delete " + size(a.kept) + " of downloaded box art from this Mac? It downloads again when needed." }),
+			h("span", null, h("button", { type: "button", class: "link warn", "data-kept": "yes", text: "Delete" }), " ", h("button", { type: "button", class: "link", "data-kept": "no", text: "Cancel" })));
+	} else {
+		kept.replaceChildren(h("span", { text: "Downloads kept on this Mac: " + (a.kept == null ? "…" : a.kept ? size(a.kept) : "none"),
+			title: "Box art downloaded before, kept so it isn't downloaded again." }),
+			a.kept ? h("button", { type: "button", class: "link", "data-kept": "ask", text: "Delete…", disabled: a.running }) : "");
+	}
+	const go = $("dl-go");
+	go.hidden = a.running;
+	go.disabled = !a.on || !todo.length;
+	go.textContent = todo.length ? "Download for " + gamesN(todo.length) : "Download";
+	go.title = !n ? "Select the games to download box art for." : !todo.length ? (a.how === "missing" ? "Every game selected has box art. Choose Replace to download new box art." : "Downloaded already.") : "";
+	$("dl-stop").hidden = !a.running;
+	$("dl-said").textContent = a.said || "";
+	$("dl-said").className = "s-said" + (a.bad ? " bad" : "");
+}
+async function dlRun() {
+	const g = state.games, a = g.art, { card } = artScope();
+	const todo = artTodo();
+	if (!todo.length) return;
+	a.running = true;
+	a.stop = false;
+	a.bad = false;
+	for (const x of todo) a.dl.set(artKey(x, card), { st: artHas(x, card) ? "replace" : "download" });
+	let got = 0, none = 0, done = 0;
+	render();
+	for (const x of todo) {
+		const k = artKey(x, card);
+		if (a.stop) { a.dl.delete(k); continue; }
+		a.said = "Downloading " + (done + 1) + " of " + todo.length + ": " + x.name;
+		renderDl();
+		try {
+			const r = await invoke("art_fetch", { tag: x.tag, name: x.name });
+			if (r) { a.dl.set(k, { st: artHas(x, card) ? "regot" : "got", path: r[0], bytes: r[1] }); got++; }
+			else { a.dl.set(k, { st: "none" }); none++; }
+		} catch (e) {
+			a.dl.delete(k);
+			a.bad = true;
+			a.said = sentence(String(e));
+			a.stop = true;
+		}
+		done++;
+		render();
+	}
+	for (const [k, d] of a.dl) if (d.st === "download" || d.st === "replace") a.dl.delete(k);
+	a.running = false;
+	if (!a.bad) a.said = (got ? "Downloaded box art for " + gamesN(got) + ". Install copies it to the card." : "Nothing downloaded.")
+		+ (none ? " None in the library for " + gamesN(none) + "." : "") + (a.stop ? " Stopped." : "");
+	artKept();
+	render();
+}
+// The downloads Install takes: for each Computer game copied, and for
+// games already on the card
+function artFor(x) {
+	const d = state.games.art.dl.get(artKey(x, false));
+	return d && d.path ? { cover: d.path, replace_cover: d.st === "regot" } : { cover: null, replace_cover: false };
+}
+$("dl-art").addEventListener("change", (e) => { state.games.art.on = e.target.checked; renderDl(); });
+$("dl-go").addEventListener("click", dlRun);
+$("dl-stop").addEventListener("click", () => { state.games.art.stop = true; });
+$("dl-pane").addEventListener("click", (e) => {
+	const a = state.games.art;
+	const how = e.target.closest("[data-how]");
+	if (how && !a.running) { a.how = how.dataset.how; return renderDl(); }
+	const k = e.target.closest("[data-kept]");
+	if (!k) return;
+	if (k.dataset.kept === "ask") a.ask = true;
+	else if (k.dataset.kept === "no") a.ask = false;
+	else if (k.dataset.kept === "yes") {
+		a.ask = false;
+		invoke("art_forget").then(() => {
+			// downloads not yet copied go with them
+			for (const [key, d] of a.dl) if (d.path) a.dl.delete(key);
+			a.said = "Deleted the downloads.";
+			artKept();
+			render();
+		}, (err) => { a.said = sentence(String(err)); a.bad = true; renderDl(); });
+	}
+	renderDl();
+});
+
+function cardArtList() {
+	const g = state.games;
+	if (!gamesCard() || !g.cardGames) return [];
+	const out = [];
+	for (const x of g.cardGames) {
+		const d = g.art.dl.get(artKey(x, true));
+		if (d && d.path) out.push({ folder: x.folder, file: x.file, name: x.name, cover: d.path, replace: d.st === "regot" });
+	}
+	return out;
+}
+function artCopied() {
+	const g = state.games;
+	return picked().filter((p) => p.game.card !== "same" && artFor(p.game).cover).length;
+}
+
 // ---- Delete, for the games selected on Card ---------------------------------
 
 // The card's games selected, as shown
@@ -3347,6 +3518,76 @@ function renderDelete() {
 	b.title = card.locked ? "The card is locked." : n ? "Delete the selected games from the card, with their box art, videos and saves." : "Select the games to delete.";
 }
 $("ct-del").addEventListener("click", () => delAsk(cardPicked()));
+
+// Problems: what is wrong with a card game, found exactly (cardprob.rs): a
+// sheet naming a file that isn't on the card
+const hasProb = (x) => !!(x.missing && x.missing.length);
+function probText(x) {
+	const sh = "." + x.file.split(".").pop().toLowerCase(), names = x.missing.map((n) => n.split("/").pop());
+	return names.length === 1 ? names[0] + ", named in the " + sh + ", isn't on the card."
+		: names.length + " files named in the " + sh + " aren't on the card: " + names.join(", ") + ".";
+}
+function renderProbs() {
+	const g = state.games, card = gamesCard(), b = $("ct-probs");
+	const n = (g.cardGames || []).filter(hasProb).length;
+	b.hidden = g.view !== "card" || !card || $("gt-tools").hidden || !n;
+	if (b.hidden) return;
+	b.textContent = "⚠ Problems · " + n.toLocaleString();
+	b.setAttribute("aria-pressed", String(!!g.probs));
+	b.title = g.probs ? "Show every game." : "Show only games with a problem.";
+}
+$("ct-probs").addEventListener("click", () => { state.games.probs = !state.games.probs; render(); });
+// The problem, how it's fixed, and the fix: in a box by the row's ⚠, and
+// at the top of the game's sheet. `done`: after a file is added
+function probParts(x, said, done) {
+	const choose = h("button", { type: "button", class: "go", text: "Choose the file…", title: "Choose " + x.missing[0].split("/").pop() + " on this " + (isMac ? "Mac" : "computer") + ". It's copied to the card under that name and checked." });
+	choose.onclick = async () => {
+		const name = x.missing[0];
+		const path = await invoke("pick_missing_file", { name }).catch((e) => { said.className = "s-said bad"; said.textContent = sentence(String(e)); });
+		if (!path) return;
+		choose.disabled = true;
+		said.className = "s-said";
+		said.textContent = "Copying to the card and checking…";
+		invoke("card_add_missing", { card: gamesCard().id, folder: x.folder, file: x.file, name }).then(() => {
+			x.missing = x.missing.filter((n) => n !== name);
+			state.games.cardAsk++;
+			done(name.split("/").pop() + " added.");
+		}, (e) => { choose.disabled = false; said.className = "s-said bad"; said.textContent = sentence(String(e)); });
+	};
+	const replace = h("button", { type: "button", text: "Replace the game…", title: "Replace the game with a complete copy from this " + (isMac ? "Mac" : "computer") + "." });
+	const where = " on this " + (isMac ? "Mac" : "computer");
+	return { text: probText(x), how: (x.missing.length > 1 ? "Choose each missing file" + where + ", one at a time" : "Choose the missing file" + where) + ", or replace the game with a complete copy.", choose, replace };
+}
+function probBox(anchor, x) {
+	const box = $("prob-box"), said = h("span", { class: "s-said", role: "status" });
+	const draw = (msg) => {
+		const p = probParts(x, said, (m) => { render(); if (hasProb(x)) draw(m); else { said.textContent = m; box.replaceChildren(h("p", null, said), h("div", { class: "pb-go" }, close())); } });
+		p.replace.onclick = () => { popClose(); sheet.then = "replace"; openSheetFor(true, x.id); };
+		said.textContent = msg || "";
+		box.replaceChildren(h("div", { class: "pb-h", text: "⚠ " + x.name }), h("p", null, p.text), h("div", { class: "pb-k", text: "How to fix it" }), h("p", null, p.how),
+			h("p", null, said), h("div", { class: "pb-go" }, close(), p.replace, p.choose));
+	};
+	const close = () => h("button", { type: "button", text: "Close", onclick: popClose });
+	draw();
+	popOpen("prob-box", anchor);
+}
+$("ct-body").addEventListener("click", (e) => {
+	const b = e.target.closest("[data-prob]");
+	if (!b) return;
+	e.stopPropagation();
+	const x = cardShown().find((y) => String(y.id) === b.dataset.prob);
+	if (x) probBox(b, x);
+}, true);
+// In the sheet
+function sheetProb(x) {
+	if (!hasProb(x)) return null;
+	const said = h("span", { class: "s-said", role: "status" });
+	const p = probParts(x, said, (m) => { sheet.said = m; sheetDraw(); });
+	p.replace.onclick = () => $("sheet").querySelector('.s-ico[data-i="replace"]')?.click();
+	return h("div", { class: "s-prob" }, h("b", null, "⚠ Problem "), p.text,
+		h("div", { class: "s-prob-how" }, h("b", null, "How to fix it "), p.how),
+		h("div", { class: "s-prob-go" }, said, p.replace, p.choose));
+}
 $("ct-body").addEventListener("keydown", (e) => {
 	if ((e.key === "Delete" || e.key === "Backspace") && !$("ct-del").disabled && !$("ct-del").hidden) {
 		e.preventDefault();
@@ -3558,6 +3799,11 @@ function sheetActs(card, path, ext, x, info) {
 		icon("finder", show),
 		h("span", { class: "s-gap" }),
 		icon("del", () => sheetPane("Delete from the card", x, sheetDeleteAsk(x, info))));
+	// Replace asked for from a problem's box
+	if (sheet.then === "replace") {
+		sheet.then = null;
+		queueMicrotask(() => row.querySelector('[data-i="replace"]')?.click());
+	}
 	return h("div", { class: "s-acts" }, row, said);
 }
 
@@ -3631,7 +3877,9 @@ function sheetRenameAsk(x) {
 
 // Delete: what goes with it, asked first
 function sheetDeleteAsk(x, info) {
-	const also = [info.art && "box art", info.video && "video", (info.set_bytes || info.pack_bytes) && "achievements", info.saves.length && plural(info.saves.length, "save", "saves")].filter(Boolean);
+	// (the handheld's Delete takes its own .media; a scraped list's stay)
+	const own = (at) => !!at && at.split("/")[2] === ".media";
+	const also = [own(info.art_at) && "box art", own(info.video_at) && "video", (info.set_bytes || info.pack_bytes) && "achievements", info.saves.length && plural(info.saves.length, "save", "saves")].filter(Boolean);
 	const said = h("span", { class: "s-said", role: "status" });
 	const go = h("button", { type: "button", class: "go warn", text: "Delete", onclick: () => sheetDelete(x, said, row) });
 	const row = h("div", null,
@@ -3650,10 +3898,17 @@ function sheetCompress(x, info, o) {
 	let preset = o.no_flac && state.games.preset === "archival" ? "high" : state.games.preset;
 	const after = () => make === "chd" ? o.chd : o.hive[preset];
 	const line = h("span");
+	let measuring = o.makes.includes("hive");
 	const draw = () => {
 		const a = after();
-		line.textContent = size(o.bytes) + " → about " + size(a) + (o.bytes > a ? " · frees about " + size(o.bytes - a) : "");
+		line.textContent = size(o.bytes) + " → about " + size(a) + (o.bytes > a ? " · frees about " + size(o.bytes - a) : "")
+			+ (measuring && make === "hive" ? " · measuring…" : "");
 	};
+	// The .hive sizes measured from the game's own music and data, as the
+	// Computer list's Compress measures one
+	if (measuring) invoke("card_compress_offer", { card: gamesCard().id, tag: x.tag, folder: x.folder, file: x.file, measure: true })
+		.then((m) => { o.hive = m.hive; o.no_flac = m.no_flac; }, () => {})
+		.finally(() => { measuring = false; if (ask === sheet.ask) draw(); });
 	const opts = h("div", { class: "s-bks" }, o.makes.map((m) => h("label", { class: "s-bk" },
 		h("input", { type: "radio", name: "s-make", value: m, checked: m === make, onchange: () => { make = m; qual.hidden = m !== "hive"; draw(); } }), " " + MAKE_NAME[m])));
 	const qual = h("label", { hidden: make !== "hive" }, "Music quality ",
@@ -3881,10 +4136,49 @@ function sheetMusic(body, card, path, ext) {
 				h("td", null, b), h("td", { class: "num", text: String(n) }), h("td", { text: "Track " + n }), h("td", { class: "num", text: clock(secs) }));
 		});
 		at.replaceChildren(sec("Music (" + list.length + ")", false, h("table", { class: "s-parts s-tracks" },
-			h("tr", null, h("th"), h("th", { class: "num", text: "#" }), h("th", { text: "Track" }), h("th", { class: "num", text: "Length" })), sm.rows), clock(total) + " in all"));
+			h("tr", null, h("th"), h("th", { class: "num", text: "#" }), h("th", { text: "Track" }), h("th", { class: "num", text: "Length" })), sm.rows),
+			h("span", null, clock(total) + " in all", ext === "hive" ? [" · ", musicSave(card, path)] : null)));
 		$("sheet").append(smBar());
 		smDraw();
 	}, () => {});
+	sheetInside(body, card, path, ext);
+}
+
+// Save all to Mac: the game's music into a new folder where Copy to Mac
+// puts games, as Beehive saves a playlist's (game_save_music)
+function musicSave(card, path) {
+	const ask = sheet.ask, x = sheet.list[sheet.at];
+	const b = h("button", { type: "button", class: "link", text: "Save all to " + (isMac ? "Mac" : "computer"), title: "Save every track into a new folder, with a playlist, as stored: Ogg Vorbis or FLAC." });
+	b.onclick = (e) => {
+		e.preventDefault();
+		b.disabled = true;
+		b.textContent = "Saving…";
+		invoke("backup_folder").then((dest) => invoke("game_save_music", { card, path, game: x.name, dest })).then((dir) => {
+			if (ask !== sheet.ask) return;
+			b.replaceWith(h("span", null, "Saved. ", h("button", { type: "button", class: "link", text: isMac ? "Show in Finder" : "Show in its folder", onclick: (e) => { e.preventDefault(); invoke("show_backup", { dir }); } })));
+		}, (err) => { if (ask !== sheet.ask) return; b.disabled = false; b.textContent = sentence(String(err)); b.classList.add("bad"); });
+	};
+	return b;
+}
+
+// Files inside a .hive, as Beehive's info lists them, read when opened
+function sheetInside(body, card, path, ext) {
+	if (ext !== "hive") return;
+	const ask = sheet.ask, at = h("div", null, h("p", { class: "s-note", text: "Reading…" }));
+	const s = sec("Files inside", false, at);
+	let read = false;
+	s.addEventListener("toggle", () => {
+		if (!s.open || read) return;
+		read = true;
+		invoke("game_parts", { card, path }).then((parts) => {
+			if (ask !== sheet.ask) return;
+			s.querySelector("summary").firstChild.textContent = "Files inside (" + parts.length + ")";
+			at.replaceChildren(h("table", { class: "s-parts" },
+				h("tr", null, h("th"), h("th", { text: "Stored as" }), h("th", { class: "num", text: "Size" }), h("th", { class: "num", text: "Uncompressed" })),
+				parts.map((p) => h("tr", null, h("td", { text: p.label }), h("td", { class: "s-mono", text: p.entry }), h("td", { class: "num", text: size(p.bytes) }), h("td", { class: "num", text: p.original ? size(p.original) : "" })))));
+		}, (e) => { if (ask === sheet.ask) at.replaceChildren(h("p", { class: "s-note bad", text: sentence(String(e)) })); });
+	});
+	body.append(s);
 }
 
 // The sheet's player: Beehive's way of playing a track (musicLoad's pieces,
@@ -4116,13 +4410,44 @@ function sheetCard(x, body) {
 		(e) => { if (ask === sheet.ask) body.replaceChildren(h("p", { class: "s-note", text: sentence(String(e)) })); });
 }
 
+// A card game's box art: downloaded, or a picture chosen on this computer,
+// put where the handheld looks first; Remove for ZyperOS's own .media one,
+// as the handheld's Delete Game removes it
+function sheetArt(x, info, fig) {
+	const ask = sheet.ask, said = h("p", { class: "s-said", role: "status" });
+	const own = !!info.art_at && info.art_at === "Roms/" + x.folder + "/.media/" + x.name + ".png";
+	const links = [];
+	const busy = (on) => links.forEach((b) => { b.disabled = on; });
+	const fail = (e) => { if (ask !== sheet.ask) return; busy(false); said.className = "s-said bad"; said.textContent = sentence(String(e)); };
+	const done = (m) => { state.games.cardAsk++; render(); if (ask !== sheet.ask) return; sheet.said = m; sheetDraw(); };
+	const put = (download, m) => {
+		busy(true);
+		said.className = "s-said";
+		said.textContent = download ? "Downloading…" : "Copying to the card…";
+		invoke("card_art_put", { card: gamesCard().id, tag: x.tag, folder: x.folder, file: x.file, name: x.name, download }).then(() => done(m), fail);
+	};
+	const link = (text, title, onclick, warn) => { const b = h("button", { type: "button", class: "link" + (warn ? " warn" : ""), text, title, onclick }); links.push(b); return b; };
+	const where = isMac ? "Mac" : "computer";
+	fig.append(h("div", { class: "s-pic-acts" },
+		link(info.art ? "Download again" : "Download", "Download box art from the free box art library and put it on the card" + (info.art ? ", replacing this one." : "."), () => put(true, "Box art downloaded.")),
+		link("From a file…", "Choose a PNG or JPEG on this " + where + " and put it on the card" + (info.art ? ", replacing this one." : "."), async () => {
+			const p = await invoke("pick_art_file").catch(fail);
+			if (p) put(false, "Box art added.");
+		}),
+		own ? link("Remove", "Delete this box art from the card.", () => {
+			busy(true);
+			invoke("card_art_remove", { card: gamesCard().id, folder: x.folder, name: x.name }).then(() => done("Box art removed."), fail);
+		}, true) : null), said);
+	return fig;
+}
+
 function sheetCardInfo(x, body, info) {
 	const cardId = gamesCard().id, t = typeOf(x), r = info.record, d = r && r.details, shelf = SHELF_NAME[x.tag] || x.tag;
 	$("s-fav").hidden = !(r && r.favorite);
 	// Pictures: box art and video, from the card's .media
 	const pic = (name, has, video) => picBox(name, has, video,
-		() => bytesUrl("card_media", { card: cardId, folder: x.folder, name: x.name, video }, video ? "video/mp4" : "image/png"));
-	const left = h("div", { class: "s-left" }, h("div", { class: "s-pics" }, pic("Box art", info.art, false), pic("Video", info.video, true)), sheetActs(cardId, x.path, t.ext, x, info));
+		() => bytesUrl("card_media", { card: cardId, folder: x.folder, file: x.file, name: x.name, video }, video ? "video/mp4" : "image/png"));
+	const left = h("div", { class: "s-left" }, h("div", { class: "s-pics" }, sheetArt(x, info, pic("Box art", info.art, false)), pic("Video", info.video, true)), sheetActs(cardId, x.path, t.ext, x, info));
 	// Details, as the handheld downloaded or imported them
 	const region = (x.name.match(/\(((?:USA|Japan|Europe|World|Asia|Korea|Brazil|Germany|France|Spain|Italy)[^)]*)\)/) || [])[1];
 	const detail = d ? [h("table", { class: "s-facts" },
@@ -4148,7 +4473,7 @@ function sheetCardInfo(x, body, info) {
 	const hist = detHist(x), detSec = sec("Details", true, detail, r && d ? [
 		hist.length ? h("button", { type: "button", class: "link", text: "Undo", title: "Put back the details as they were before your last change.", onclick: (e) => { e.preventDefault(); detWrite(x, hist[hist.length - 1], "Undone.", () => hist.pop()); } }) : null,
 		h("button", { type: "button", class: "link", text: "Edit", onclick: (e) => { e.preventDefault(); detEdit(x, d, detSec); } })] : null);
-	body.replaceChildren(h("div", { class: "s-top" }, left, h("div", { class: "s-right" }, detSec, facts)));
+	body.replaceChildren(h("div", { class: "s-top" }, left, h("div", { class: "s-right" }, sheetProb(x), detSec, facts)));
 	// On the handheld: its own settings, or its shelf's, changed as its rows change them
 	if (r) body.append(...sheetHand(x, info));
 	// Achievements, from the card's list and what the library says is earned
@@ -4167,8 +4492,10 @@ function sheetCardInfo(x, body, info) {
 	sheetMusic(body, cardId, x.path, t.ext);
 	// Its files, then what goes with it
 	const rows = info.files.map((f) => [f === info.files[0] ? "Game" : "", f.name, f.bytes]);
-	if (info.art) rows.push(["Box art", ".media/" + x.name + ".png", info.art]);
-	if (info.video) rows.push(["Video", ".media/" + x.name + ".mp4", info.video]);
+	// (from the shelf's folder: its own .media, or a scraped list's folder)
+	const inShelf = (at) => at.replace(/^Roms\/[^/]+\//, "");
+	if (info.art) rows.push(["Box art", inShelf(info.art_at), info.art]);
+	if (info.video) rows.push(["Video", inShelf(info.video_at), info.video]);
 	if (info.set_bytes) rows.push(["Achievements", ".cheevos/" + x.name + ".set", info.set_bytes]);
 	if (info.pack_bytes) rows.push(["Badges", ".cheevos/badges/" + x.name + ".pack", info.pack_bytes]);
 	body.append(sec("Files (" + rows.length + ")", false, h("table", { class: "s-parts" },
@@ -4269,16 +4596,32 @@ function sheetHand(x, info) {
 	const select = (label, value, opts, change) => h("select", { "aria-label": label, onchange: (e) => set(change, e.target.value) },
 		opts.map(([v, t]) => h("option", { value: v, text: t, selected: v === value })));
 	const link = (text, onclick, warn) => h("button", { type: "button", class: "link" + (warn ? " warn" : ""), text, onclick });
+	// The name the shelf shows, the file keeping its own (db_user_title)
+	const title = (name, done) => {
+		parts[0].querySelectorAll("select, input, button").forEach((e) => { e.disabled = true; });
+		invoke("card_title", { card: gamesCard().id, tag: x.tag, folder: x.folder, file: x.file, name }).then(() => { state.games.cardAsk++; render(); return again(); },
+			(e) => { e = String(e); return again().then((f) => { const m = f && f[0].querySelector(".s-said"); if (m) { m.className = "s-said bad"; m.textContent = sentence(e); } }); })
+			.then((f) => { if (f && !f[0].querySelector(".s-said.bad")) f[0].querySelector(".s-said").textContent = done; });
+	};
+	const nameLink = (text) => {
+		const b = link(text, () => {
+			const input = h("input", { type: "text", class: "s-name", value: r.user_title || x.name, maxlength: 255, "aria-label": "Name" });
+			const save = () => title(input.value, input.value.trim() ? "Name saved." : "The shelf shows the file's name again.");
+			input.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); save(); } else if (e.key === "Escape") { e.stopPropagation(); again(); } });
+			// (an .s-ask: Esc is this edit's Cancel, not the sheet's close)
+			b.closest("td").replaceChildren(h("span", { class: "s-ask" }, input, " ", link("Save", save), " ", link("Cancel", () => again())));
+			input.select();
+		});
+		b.title = "Type the name the shelf shows. The file keeps its name.";
+		return b;
+	};
 	const cores = hd.cores.length > 1 ? select("Core", hd.core_differs ? "differs" : hd.core || "",
 		[...(hd.core_differs ? [["differs", "Differs by handheld"]] : []), ...hd.cores.map((c) => [c, c ? c : "Shelf's choice (" + hd.shelf_core + ")"])], "core") : null;
 	const rows = h("table", { class: "s-facts s-hand" },
 		fact("Favorite", h("label", null, h("input", { type: "checkbox", checked: r.favorite, onchange: (e) => set("favorite", e.target.checked) }), " Show on Favorites")),
 		fact("Core", cores || (hd.core || hd.shelf_core || "—")),
-		fact("Name", r.user_title ? h("span", null, r.user_title + " ", link("Use the file's", () => {
-			parts[0].querySelectorAll("select, input, button").forEach((e) => { e.disabled = true; });
-			invoke("card_rename", { card: gamesCard().id, tag: x.tag, folder: x.folder, file: x.file, name: "" }).then(() => { state.games.cardAsk++; render(); return again(); },
-				(e) => again().then((f) => { const m = f && f[0].querySelector(".s-said"); if (m) { m.className = "s-said bad"; m.textContent = sentence(String(e)); } }));
-		})) : "The file's"),
+		fact("Name", r.user_title ? h("span", null, r.user_title + " ", nameLink("Edit"), " ", link("Use the file's", () => title("", "The shelf shows the file's name again.")))
+			: h("span", null, "The file's ", nameLink("Give it a name"))),
 		fact("Buttons", r.own_buttons ? h("span", null, "Its own ", link("Use " + shelf + "'s", () => set("reset_buttons", undefined, "Its buttons are " + shelf + "'s again."))) : "Same as " + shelf),
 		fact("Rumble", select("Rumble", r.rumble || "", [["", "Same as " + shelf], ...Object.entries(RUMBLE)], "rumble")),
 		x.tag === "N64" ? fact("Pak", select("Pak", r.pak || "", [["", "Same as " + shelf], ...Object.entries(PAK)], "pak")) : null);
@@ -4495,6 +4838,7 @@ function renderMedia() {
 	if (w.videos && enc && w.videoShrink) say.push("videos " + box + ", " + Math.round((vbr + abr) * 60 / 8 / 100) / 10 + " MB a minute");
 	$("media-level-what").textContent = say.length ? "Smaller: " + say.join(" · ") : "";
 	$("media-note").textContent = w.videos && enc === null ? "Videos go at full size: making them smaller needs ffmpeg." : "";
+	renderDl();
 	$("media-head").title = "Manuals and screenshots stay behind: ZyperOS shows neither. Each cover and video made smaller is kept, so a second card takes them from there.";
 }
 
@@ -4512,6 +4856,7 @@ function renderSpace() {
 	renderSpace.over = false;
 	box.hidden = $("gt-tools").hidden || !card || (room ? false : card.free_bytes == null);
 	renderDelete();
+	renderProbs();
 	if (box.hidden) return renderCardNote();
 	const total = card.size_bytes, free = room ? room.bytes : card.free_bytes, used = total - free;
 	const pct = (n) => Math.max(0, Math.min(100, n / total * 100)) + "%";
@@ -5162,7 +5507,7 @@ async function askGames(card, c, resume) {
 	const g = state.games;
 	// BIOS files only: nothing to check
 	if (!c.games.length) return [];
-	const picks = c.games.map((x) => ({ id: x.id, tag: x.tag, make: x.make, preset: x.preset, overwrite: false, reuse: false }));
+	const picks = c.games.map((x) => ({ id: x.id, tag: x.tag, make: x.make, preset: x.preset, overwrite: false, reuse: false, ...artFor(x.game) }));
 	let check;
 	try {
 		check = await invoke("games_check", { scan: g.scan.id, picks, card: card.id, keep: c.keepDir, erased: c.action === "fresh" && !!c.gamesNow });
@@ -5296,13 +5641,17 @@ async function begin() {
 	show("working");
 	renderStatus();
 	try {
+		// the downloads this copy takes: done with once it ends well (finish)
+		state.games.art.sent = games ? [...picks.filter((p) => p.cover).map((p) => artKey(state.games.scan.games[p.id], false)),
+			...cardArtList().map((a) => "k\n" + a.folder + "\n" + a.file)] : [];
 		await invoke("start", { card: c.card.id, size: c.card.size_bytes, device: c.device,
 			action: c.later ? "fresh-later" : c.action,
 			image: local ? state.image.path : null, pico8: c.pico8 ? c.pico8.path : null,
 			portmaster: !!c.portmaster || !!c.gamesPm, board: boardValue(c.board, c.motor), systemsOff: c.systemsOff,
 			games: picks, keep: sends ? c.keepDir : null, bios: sends ? c.bios : null, resume: sends ? !!c.resume : null,
 			scan: sends && state.games.scan ? state.games.scan.id : null,
-			media: sends ? mediaPick() : null, check: sends ? state.games.checkCopies : null });
+			media: sends ? mediaPick() : null, check: sends ? state.games.checkCopies : null,
+			cardArt: games ? cardArtList() : null });
 	} catch (e) {
 		finish({ ok: false, cancelled: false, message: String(e) });
 	}
@@ -6634,6 +6983,9 @@ function finish(f) {
 		}
 		$("finished-back").textContent = f.ok ? "Done" : "Back";
 		renderRest();
+		// The downloads it took are on the card now
+		if (f.ok) for (const k of state.games.art.sent || []) state.games.art.dl.delete(k);
+		state.games.art.sent = [];
 		// The games copied: marked "just added" on Card, for this card
 		if (sent && sent.copied && job.card) {
 			const bad = new Set((failed || []).map((x) => Array.isArray(x) ? x[0] : x));
@@ -7870,7 +8222,8 @@ function demo() {
 						rumble: full ? "low" : null, pak: null, own_buttons: full, ...(demo.set && demo.set[args.file]) },
 					set: full ? { game: 319, achievements: [1, 2, 3, 4, 5].map((i) => ({ id: i, points: i * 5, title: "Achievement " + i, description: "Do thing " + i + ".", badge: "b" + i, earned: i < 3 })) } : null,
 					files: full ? [{ name: args.file, bytes: 43e6 }] : [{ name: args.file, bytes: 3e6 }, ...(args.file.endsWith(".m3u") ? [{ name: "Disc 1.chd", bytes: 6e8 }, { name: "Disc 2.chd", bytes: null }] : [])],
-					art: full ? 300e3 : null, video: null, set_bytes: full ? 6e3 : null, pack_bytes: full ? 40e3 : null,
+					art: demo.art && args.name in demo.art ? demo.art[args.name] || null : full ? 300e3 : null, video: null, set_bytes: full ? 6e3 : null, pack_bytes: full ? 40e3 : null,
+					art_at: (demo.art && args.name in demo.art ? demo.art[args.name] : full) ? "Roms/" + args.folder + "/.media/" + args.name + ".png" : null, video_at: null,
 					hand: { core: (demo.set && demo.set[args.file] && demo.set[args.file].core) || null, core_differs: false, cores: args.tag === "SFC" ? ["", "snes9x", "bsnes"] : [], shelf_core: args.tag === "SFC" ? "snes9x" : "", no_handheld: false, ...(demo.set && demo.set[args.file] && demo.set[args.file].hand) },
 					saves: full ? [{ path: "Saves/Chrono Trigger (USA).srm", kind: "battery", bytes: 8192, modified: now - 86400 }, { path: ".userdata/shared/.zyperos/SNES/Chrono Trigger (USA).hive.1.state", kind: "1", bytes: 28e3, modified: now - 86400 * 2 }] : [],
 				});
@@ -7925,6 +8278,11 @@ function demo() {
 				}, 80);
 			});
 			case "backup_folder": return Promise.resolve("/Users/you/Documents/ZyperOS backups");
+			case "game_parts": return new Promise((ok) => setTimeout(() => ok([
+				{ label: "Table of contents", entry: "manifest.json", bytes: 6338, original: null },
+				{ label: "Disc data track", entry: "disc/data.zst", bytes: 5787367, original: 13002752 },
+				...[2, 3, 4].map((n) => ({ label: "Track " + n, entry: "tracks/" + n + ".ogg", bytes: 1.4e6, original: 4.2e7 }))]), 200));
+			case "game_save_music": return new Promise((ok) => setTimeout(() => ok(args.dest + "/" + args.game), 500));
 			case "pick_backup_folder": return Promise.resolve("/Users/you/Desktop");
 			case "card_backup_stop": demo.bakStop = true; return Promise.resolve();
 			case "show_backup": return Promise.resolve();
@@ -7955,6 +8313,10 @@ function demo() {
 				else if (c.what === "clear_plays") g.sessions = [];
 				ok();
 			}, 200));
+			case "card_title": return new Promise((ok) => setTimeout(() => {
+				((demo.set = demo.set || {})[args.file] = demo.set[args.file] || {}).user_title = args.name.trim().replace(/\s+/g, " ") || null;
+				ok();
+			}, 200));
 			case "card_rename": return new Promise((ok, no) => setTimeout(() => {
 				const t = args.name.trim();
 				if (!t && /Chrono/.test(args.file)) {
@@ -7980,6 +8342,19 @@ function demo() {
 			});
 			case "game_sha1": return new Promise((ok) => setTimeout(() => ok("a9993e364706816aba3e25717850c26c9cd0d89d"), 300));
 			// The card's games: a few of each kind (cardgames.rs)
+			// Box art downloads: one a moment, none for arcade boards
+			case "art_fetch": return new Promise((ok) => setTimeout(() => {
+				demo.kept = (demo.kept ?? 182e6) + 120e3;
+				ok(args.tag === "ARCADE" ? null : ["/Users/you/Library/Caches/zyperos/art/" + args.name + ".png", 120e3]);
+			}, 250));
+			case "art_kept": return Promise.resolve(demo.kept ?? 182e6);
+			case "pick_art_file": return Promise.resolve("/Users/you/Pictures/cover.jpg");
+			case "card_art_put": return new Promise((ok, no) => setTimeout(() => {
+				if (args.download && args.tag === "ARCADE") return no("The free box art library has none for this game.");
+				((demo.art = demo.art || {})[args.name] = 150000); ok(150000);
+			}, 400));
+			case "card_art_remove": (demo.art = demo.art || {})[args.name] = 0; return Promise.resolve();
+			case "art_forget": demo.kept = 0; return Promise.resolve();
 			case "card_games": return Promise.resolve([
 				["SFC", "SNES", "Super Metroid (Japan, USA).sfc", "Super Metroid (Japan, USA)", 3145728, 1, 1, 1734300000],
 				["SFC", "SNES", "Chrono Trigger (USA).hive", "Chrono Trigger (USA)", 43e6, 1, 1, 1765800000],
@@ -7987,9 +8362,14 @@ function demo() {
 				["PCE", "TurboGrafx-16", "Ys Book I & II (Japan).chd", "Ys Book I & II (Japan)", 380e6, 1, 1, 1765700000],
 				["GB", "Game Boy", "Tetris (World).gb", "Tetris (World)", 32768, 1, 1, 1700000000],
 				["N64", "Nintendo 64", "Super Mario 64 (USA).z64", "Super Mario 64 (USA)", 8388608, 1, 1, 1760000000],
+				["SEGACD", "Sega CD", "Lunar - The Silver Star (USA).cue", "Lunar - The Silver Star (USA)", 612e6, 21, 1, 1765600000],
 				["ARCADE", "Arcade", "mslugx.zip", "mslugx", 50e6, 1, 1, 1765000000],
 			].filter((r) => !(demo.deleted && demo.deleted.has(r[2]))).map((r) => demo.renamed && demo.renamed[r[2]] ? [r[0], r[1], demo.renamed[r[2]], demo.renamed[r[2]].replace(/\.[^.]*$/, ""), ...r.slice(4)] : r).map(([tag, folder, file, name, bytes, files, discs, added], i) => ({ tag, folder, file, name, path: "/Volumes/ZYPEROS/Roms/" + folder + "/" + file, bytes, files, discs, added,
-				art: i % 3 === 2 ? null : 180000 + i * 41000, video: i < 2 ? 4.2e6 + i * 1e6 : null, saves: [2, 0, 5, 1, 0, 3, 0][i] || 0, favorite: i === 0 || i === 3 })));
+				art: i % 3 === 2 ? null : 180000 + i * 41000, video: i < 2 ? 4.2e6 + i * 1e6 : null, saves: [2, 0, 5, 1, 0, 3, 0][i] || 0, favorite: i === 0 || i === 3,
+				// a sheet naming files the card hasn't (cardprob.rs)
+				missing: /\.cue$/.test(file) ? ["Lunar - The Silver Star (USA) (Track 14).bin", "Lunar - The Silver Star (USA) (Track 15).bin"].filter((n) => !(demo.added || new Set()).has(n)) : [] })));
+			case "pick_missing_file": return Promise.resolve("/Users/you/Games/" + args.name.split("/").pop());
+			case "card_add_missing": return new Promise((ok) => setTimeout(() => { (demo.added = demo.added || new Set()).add(args.name); ok(); }, 400));
 			case "pick_keep_folder": return Promise.resolve("/Users/you/Games/Compressed");
 			// What the card has: the games found on it, and 2 GB free
 			// (?full for 200 MB)
