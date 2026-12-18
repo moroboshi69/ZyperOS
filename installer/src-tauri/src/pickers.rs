@@ -16,6 +16,7 @@ pub const IMAGE: &str = "image";
 pub const PICO8: &str = "pico8";
 pub const KEEP: &str = "keep";
 pub const BACKUP: &str = "backup";
+pub const REPLACE: &str = "replace";
 
 fn file(app: &AppHandle) -> Option<PathBuf> {
     match app.path().app_config_dir() {

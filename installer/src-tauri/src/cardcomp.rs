@@ -130,7 +130,24 @@ pub struct Compressed {
     pub failed: usize,
 }
 
-fn copy_to_card(from: &Path, to: &Path, progress: &dyn Fn(f64), stop: &AtomicBool) -> Result<(), String> {
+/// `from` copied to `to` on the card through a .part, its size checked,
+/// and a .chd's or .hive's every hash, before it takes its name
+pub(crate) fn copy_to_card(from: &Path, to: &Path, progress: &dyn Fn(f64), stop: &AtomicBool) -> Result<(), String> {
+    copy_part(from, to, progress, stop)?;
+    let part = PathBuf::from(format!("{}.part", to.display()));
+    if std::fs::symlink_metadata(to).is_ok() {
+        let _ = std::fs::remove_file(&part);
+        return Err(format!("{} is on the card already.", to.display()));
+    }
+    std::fs::rename(&part, to).map_err(|e| {
+        let _ = std::fs::remove_file(&part);
+        e.to_string()
+    })
+}
+
+/// `from` copied to `to`.part, its size checked, and a .chd's or .hive's
+/// every hash; the .part left for the caller to name
+pub(crate) fn copy_part(from: &Path, to: &Path, progress: &dyn Fn(f64), stop: &AtomicBool) -> Result<(), String> {
     use std::io::{Read, Write};
     let part = PathBuf::from(format!("{}.part", to.display()));
     let r = (|| -> Result<(), String> {
@@ -157,19 +174,22 @@ fn copy_to_card(from: &Path, to: &Path, progress: &dyn Fn(f64), stop: &AtomicBoo
         let _ = std::fs::remove_file(&part);
     }
     r?;
-    // checked on the card, as Check file does, before it takes its name
-    if let Err(e) = crate::cardinfo::check_as(&part, &to.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default()) {
+    let fail = |e: String| {
         let _ = std::fs::remove_file(&part);
-        return Err(format!("{} didn't check out on the card: {e}", to.file_name().unwrap_or_default().to_string_lossy()));
+        Err(e)
+    };
+    let (want, got) = (std::fs::metadata(from).map(|m| m.len()).unwrap_or(0), std::fs::metadata(&part).map(|m| m.len()).unwrap_or(u64::MAX));
+    if want != got {
+        return fail(format!("{} came out {got} bytes, not {want}.", to.file_name().unwrap_or_default().to_string_lossy()));
     }
-    if std::fs::symlink_metadata(to).is_ok() {
-        let _ = std::fs::remove_file(&part);
-        return Err(format!("{} is on the card already.", to.display()));
+    // checked on the card, as Check file does
+    let ext = to.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
+    if matches!(ext.as_str(), "chd" | "hive") {
+        if let Err(e) = crate::cardinfo::check_as(&part, &ext) {
+            return fail(format!("{} didn't check out on the card: {e}", to.file_name().unwrap_or_default().to_string_lossy()));
+        }
     }
-    std::fs::rename(&part, to).map_err(|e| {
-        let _ = std::fs::remove_file(&part);
-        e.to_string()
-    })
+    Ok(())
 }
 
 /// The game at `file` on the `tag` shelf compressed to `make`;
@@ -247,34 +267,7 @@ pub fn compress(volume: &Path, tag: &str, folder: &str, file: &str, make: Make, 
         file.to_string()
     } else {
         let nf = new_of(file);
-        let sb = carddel::state_base(file, &me.name, hooked).to_string();
-        let nb = carddel::state_base(&nf, &me.name, hooked).to_string();
-        let st = card.states.join(folder);
-        if sb != nb {
-            for s in ["auto", "1", "2", "3", "4", "5", "6", "undo"] {
-                for e in ["state", "bmp"] {
-                    let a = st.join(format!("{sb}.{s}.{e}"));
-                    if a.exists() {
-                        crate::cardrn::move_to(&a, &st.join(format!("{nb}.{s}.{e}")));
-                    }
-                }
-            }
-            let a = st.join(format!("{sb}.auto.lang"));
-            if a.exists() {
-                crate::cardrn::move_to(&a, &st.join(format!("{nb}.auto.lang")));
-            }
-        }
-        if let Some(c) = &card.cheats {
-            let a = c.join(folder).join(format!("{}.cht", file.rsplit('/').next().unwrap_or(file)));
-            if a.exists() {
-                crate::cardrn::move_to(&a, &c.join(folder).join(format!("{}.cht", nf.rsplit('/').next().unwrap_or(&nf))));
-            }
-        }
-        if let Ok(lib) = carddel::open_library(volume) {
-            rows = crate::cardrn::refile(&lib, folder, tag, file, &me.name, &nf).unwrap_or(0);
-        }
-        lists = crate::cardrn::follow_collections(volume, folder, file, &nf);
-        crate::cardrn::es_list_rename(&card.roms, folder, file, &me.name, &nf, &[]);
+        (rows, lists) = follow_file(volume, &card, tag, folder, file, &me.name, &nf, hooked);
         nf
     };
 
@@ -306,6 +299,43 @@ pub fn compress(volume: &Path, tag: &str, folder: &str, file: &str, make: Make, 
         }
     }
     Ok(Compressed { new_file, before, after, rows, lists, kept, failed })
+}
+
+/// What the handheld keeps by a game's launch file following it to
+/// `nf`, its name kept: its states and their pictures, its cheats by the
+/// file's name, its library rows, collection lines and gamelist.xml path.
+/// The rows and lists changed
+#[allow(clippy::too_many_arguments)]
+pub fn follow_file(volume: &Path, card: &Card, tag: &str, folder: &str, file: &str, name: &str, nf: &str, hooked: bool) -> (usize, usize) {
+    let sb = carddel::state_base(file, name, hooked).to_string();
+    let nb = carddel::state_base(nf, name, hooked).to_string();
+    let st = card.states.join(folder);
+    if sb != nb {
+        let mut moves: Vec<(String, String)> = Vec::new();
+        for s in ["auto", "1", "2", "3", "4", "5", "6", "undo"] {
+            for e in ["state", "bmp"] {
+                moves.push((format!("{sb}.{s}.{e}"), format!("{nb}.{s}.{e}")));
+            }
+        }
+        moves.push((format!("{sb}.auto.lang"), format!("{nb}.auto.lang")));
+        for (from, to) in moves {
+            let a = st.join(from);
+            if a.exists() {
+                crate::cardrn::move_to(&a, &st.join(to));
+            }
+        }
+    }
+    if let Some(c) = &card.cheats {
+        let base = |f: &str| f.rsplit('/').next().unwrap_or(f).to_string();
+        let a = c.join(folder).join(format!("{}.cht", base(file)));
+        if a.exists() {
+            crate::cardrn::move_to(&a, &c.join(folder).join(format!("{}.cht", base(nf))));
+        }
+    }
+    let rows = carddel::open_library(volume).ok().and_then(|lib| crate::cardrn::refile(&lib, folder, tag, file, name, nf).ok()).unwrap_or(0);
+    let lists = crate::cardrn::follow_collections(volume, folder, file, nf);
+    crate::cardrn::es_list_rename(&card.roms, folder, file, name, nf, &[]);
+    (rows, lists)
 }
 
 #[cfg(test)]

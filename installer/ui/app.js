@@ -3170,7 +3170,9 @@ function sheetActs(card, path, ext, x, info) {
 		comp.hidden = false;
 		comp.onclick = () => acts.replaceWith(sheetCompress(x, info, o));
 	}, () => {});
-	const acts = h("div", { class: "s-acts" }, show, check, ren, comp, bak, del, said);
+	const rep = card && x && info && !/\.m3u$/i.test(x.file) ? h("button", { type: "button", class: "link", text: "Replace…",
+		title: "Put another file in its place, under its name: its box art, video and saves stay with it.", onclick: () => acts.replaceWith(sheetReplace(x, info)) }) : null;
+	const acts = h("div", { class: "s-acts" }, show, check, ren, comp, rep, bak, del, said);
 	return acts;
 }
 
@@ -3227,6 +3229,65 @@ function sheetCompress(x, info, o) {
 		h("p", null, go, " ", cancel, " ", said));
 	row.addEventListener("keydown", (e) => { if (e.key === "Escape" && !cancel.disabled) { e.preventDefault(); cancel.click(); } });
 	draw();
+	return row;
+}
+
+// Replace: a file chosen on this computer, what it would copy shown, then
+// the copy, checked, and the old files deleted
+function sheetReplace(x, info) {
+	const ask = sheet.ask;
+	const picked = h("span", { class: "s-note", text: "No file chosen." });
+	const cmp = h("div");
+	const said = h("span", { class: "s-said", role: "status" });
+	const back = () => row.replaceWith(sheetActs(gamesCard().id, x.path, typeOf(x).ext, x, info));
+	const cancel = h("button", { type: "button", class: "link", text: "Cancel", onclick: back });
+	const args = { card: gamesCard().id, tag: x.tag, folder: x.folder, file: x.file };
+	const go = h("button", { type: "button", class: "link", text: "Replace", disabled: true, onclick: () => {
+		row.querySelectorAll("button").forEach((e) => { e.disabled = true; });
+		const stop = h("button", { type: "button", class: "link warn", text: "Stop", onclick: () => { stop.disabled = true; invoke("card_replace_stop"); } });
+		go.replaceWith(stop);
+		said.className = "s-said";
+		said.textContent = "Copying to the card…";
+		const off = listen("replace-progress", (e) => { if (ask === sheet.ask) said.textContent = "Copying to the card and checking… " + Math.floor(e.payload * 100) + "%"; });
+		invoke("card_replace", args).then((r) => {
+			if (r.new_file !== x.file) {
+				x.path = x.path.slice(0, x.path.length - x.file.length) + r.new_file;
+				x.file = r.new_file;
+			}
+			state.games.cardAsk++;
+			render();
+			if (ask !== sheet.ask) return;
+			sheet.said = "Replaced." + (r.failed ? " " + plural(r.failed, "file", "files") + " couldn't be moved." : "");
+			sheetDraw();
+		}, (e) => {
+			if (ask !== sheet.ask) return;
+			stop.replaceWith(go);
+			row.querySelectorAll("button").forEach((el) => { el.disabled = false; });
+			said.className = "s-said" + (/^Stopped/.test(String(e)) ? "" : " bad");
+			said.textContent = sentence(String(e));
+		}).finally(() => Promise.resolve(off).then((f) => f && f()));
+	} });
+	const choose = h("button", { type: "button", class: "link", text: "Choose a file…", onclick: () => invoke("pick_replace_file", { tag: x.tag }).then((p) => {
+		if (!p || ask !== sheet.ask) return;
+		picked.textContent = p.split(/[\\/]/).pop();
+		go.disabled = true;
+		cmp.replaceChildren();
+		said.className = "s-said";
+		said.textContent = "";
+		return invoke("card_replace_preview", args).then((v) => {
+			if (ask !== sheet.ask) return;
+			cmp.replaceChildren(h("table", { class: "s-facts" },
+				fact("Now", x.file + " · " + size(v.old_bytes)),
+				fact("New", v.files.map((f) => f[0]).join(", ") + " · " + size(v.bytes))));
+			go.disabled = false;
+		}, (e) => { if (ask === sheet.ask) { said.className = "s-said bad"; said.textContent = sentence(String(e)); } });
+	}) });
+	const row = h("div", { class: "s-ask s-backup" },
+		h("p", null, h("b", { text: "Replace" })),
+		h("p", null, choose, " ", picked), cmp,
+		h("p", { class: "s-note", text: "The new file takes this game's name, so its box art, video and saves stay with it. It's copied to the card and checked before the old files are deleted." }),
+		h("p", null, go, " ", cancel, " ", said));
+	row.addEventListener("keydown", (e) => { if (e.key === "Escape" && !cancel.disabled) { e.preventDefault(); back(); } });
 	return row;
 }
 
@@ -7144,6 +7205,26 @@ function demo() {
 						const nf = args.file.endsWith(".m3u") ? args.file : args.file.replace(/\.[^.]*$/, "." + args.make);
 						if (nf !== args.file) (demo.renamed = demo.renamed || {})[args.file] = nf;
 						ok({ new_file: nf, before: 1.9e9, after: args.make === "chd" ? 1.3e9 : 6.8e8, rows: 2, lists: 0, kept: 0, failed: 0 });
+					}
+				}, 80);
+			});
+			case "pick_replace_file": return Promise.resolve(args.tag === "PS1" ? "/Users/you/Games/PlayStation/Other.cue" : "/Users/you/Games/SNES/Super Metroid (Japan, USA) (Rev 1).smc");
+			case "card_replace_preview": return new Promise((ok, no) => setTimeout(() => args.tag === "PS1"
+				? no("Other.bin is on the card already, and isn't this game's.")
+				: ok({ new_file: args.file.replace(/\.[^.]*$/, ".smc"), files: [[args.file.replace(/\.[^.]*$/, ".smc"), 3145728]], bytes: 3145728, old_bytes: 3145728 }), 150));
+			case "card_replace_stop": demo.repStop = true; return Promise.resolve();
+			case "card_replace": return new Promise((ok, no) => {
+				demo.repStop = false;
+				let n = 0;
+				const tick = setInterval(() => {
+					n += 1;
+					emit("replace-progress", n / 8);
+					if (demo.repStop) { clearInterval(tick); no("Stopped. The card is as it was."); }
+					else if (n === 8) {
+						clearInterval(tick);
+						const nf = args.file.replace(/\.[^.]*$/, ".smc");
+						(demo.renamed = demo.renamed || {})[args.file] = nf;
+						ok({ new_file: nf, bytes: 3145728, old_bytes: 3145728, rows: 1, failed: 0 });
 					}
 				}, 80);
 			});
