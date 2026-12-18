@@ -1609,3 +1609,4 @@ h1 { margin: 0 0 4px; font-size: var(--title); font-weight: 600; }
 .s-acts .link.warn, .s-ask .link.warn { color: var(--warning); }
 .s-ask { display: block; margin-top: 4px; font-size: var(--meta); color: var(--text); }
 .s-ask .link { padding: 0 2px; }
+.s-name { font: inherit; font-size: 12.5px; padding: 3px 6px; border-radius: 6px; border: 1px solid var(--edge); background: var(--raised); color: var(--text); width: min(360px, 60%); }

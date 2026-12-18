@@ -3147,8 +3147,52 @@ function sheetActs(card, path, ext, x) {
 		acts.replaceWith(row);
 		ok.focus();
 	} }) : null;
-	const acts = h("div", { class: "s-acts" }, show, check, del, said);
+	// Rename, as the handheld's: in the sheet, the name it has to change
+	const ren = card && x ? h("button", { type: "button", class: "link", text: "Rename…", title: "Rename the game. Its box art, video, saves, states, achievements and settings on the handheld follow it.", onclick: () => {
+		const input = h("input", { type: "text", class: "s-name", value: x.name, spellcheck: "false", "aria-label": "New name" });
+		const go = () => sheetRename(x, input.value, row);
+		input.addEventListener("keydown", (e) => {
+			if (e.key === "Enter") { e.preventDefault(); go(); }
+			else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); row.replaceWith(acts); }
+		});
+		const row = h("span", { class: "s-ask" }, input, " ", h("button", { type: "button", class: "link", text: "Rename", onclick: go }), " ",
+			h("button", { type: "button", class: "link", text: "Cancel", onclick: () => row.replaceWith(acts) }));
+		acts.replaceWith(row);
+		input.focus();
+		input.select();
+	} }) : null;
+	const acts = h("div", { class: "s-acts" }, show, check, ren, del, said);
 	return acts;
+}
+
+// The game renamed on the card, its sheet read again under its new name
+function sheetRename(x, typed, row) {
+	const ask = sheet.ask, was = x.name;
+	let said = row.querySelector(".s-said");
+	if (!said) row.append(" ", said = h("span", { class: "s-said", role: "status" }));
+	said.className = "s-said";
+	said.textContent = "Renaming…";
+	row.querySelectorAll("button, input").forEach((e) => { e.disabled = true; });
+	invoke("card_rename", { card: gamesCard().id, tag: x.tag, folder: x.folder, file: x.file, name: typed }).then((r) => {
+		const d = r.done;
+		if (!r.shown) {
+			x.path = x.path.slice(0, x.path.length - x.file.length) + r.new_file;
+			x.file = r.new_file;
+			x.name = r.new_name;
+		}
+		state.games.cardAsk++;
+		render();
+		if (ask !== sheet.ask) return;
+		sheet.said = r.shown ? "Shown on the handheld as " + typed.trim() + ". Its file keeps its name."
+			: "Renamed " + was + "." + (d.failed ? " " + plural(d.failed, "file", "files") + " couldn't be renamed." : "");
+		sheetDraw();
+	}, (e) => {
+		if (ask !== sheet.ask) return;
+		row.querySelectorAll("button, input").forEach((el) => { el.disabled = false; });
+		said.className = "s-said bad";
+		said.textContent = sentence(String(e));
+		row.querySelector("input").focus();
+	});
 }
 
 // The game deleted from the card, then the next one's sheet, the card read again
@@ -3446,7 +3490,8 @@ $("gt-body").addEventListener("keydown", (e) => {
 });
 document.addEventListener("keydown", (e) => {
 	if ($("sheet-veil").hidden) return;
-	if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); sheetClose(); }
+	// (Esc in a rename's name is that rename's Cancel)
+	if (e.key === "Escape" && !(e.target.closest && e.target.closest(".s-ask"))) { e.preventDefault(); e.stopPropagation(); sheetClose(); }
 	else if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && !(e.target.closest && e.target.closest("input, select, textarea, video"))) {
 		e.preventDefault();
 		sheetStep(e.key === "ArrowLeft" ? -1 : 1);
@@ -6850,6 +6895,16 @@ function demo() {
 			case "game_tracks": return Promise.resolve(/Chrono|\.chd$/.test(args.path) ? [1, 2, 3, 4, 5].map((n) => [n, 60 + n * 17.5]) : []);
 			case "game_check": return new Promise((ok, no) => setTimeout(() => /Final/.test(args.path) ? no("disc 2: hunk 812 doesn't match its CRC") : ok({ tracks: 5, codec: "opus", bytes: 43e6 }), 400));
 			case "show_game": return Promise.resolve();
+			case "card_rename": return new Promise((ok, no) => setTimeout(() => {
+				const t = args.name.trim();
+				if (!t || /[\/\\:*?"<>|]/.test(t) || /^\.|\.$/.test(t)) return no("That name can't be a file's: no / \\ : * ? \" < > |, and no dot first or last.");
+				if (t === args.file.replace(/\.[^.]*$/, "")) return no("That's its name already.");
+				if (/^tetris/i.test(t)) return no("Another game, or one of its files, has that name.");
+				if (/mslug/.test(args.file)) return ok({ done: { game_moved: false, moved: 0, copied: 0, failed: 0, es_list: false }, new_file: args.file, new_name: "mslugx", rows: 1, lists: 0, shown: true });
+				const ext = (args.file.match(/\.[^.]*$/) || [""])[0];
+				(demo.renamed = demo.renamed || {})[args.file] = t + ext;
+				ok({ done: { game_moved: true, moved: 5, copied: 0, failed: 0, es_list: false }, new_file: t + ext, new_name: t, rows: 3, lists: 0, shown: false });
+			}, 300));
 			case "card_delete": return new Promise((ok, no) => setTimeout(() => /mslug/.test(args.file) ? no("mslugx is a BIOS set the other games need. It stays.")
 				: (demo.deleted = (demo.deleted || new Set()).add(args.file), ok({ done: { game_gone: true, files: 6, folders: 1, bytes: 43e6, failed: 0, kept: 0 }, rows: 4, lists: 0 })), 300));
 			case "scan_media": return new Promise((ok) => {
@@ -6868,7 +6923,7 @@ function demo() {
 				["PCE", "TurboGrafx-16", "Ys Book I & II (Japan).chd", "Ys Book I & II (Japan)", 380e6, 1, 1, 1765700000],
 				["GB", "Game Boy", "Tetris (World).gb", "Tetris (World)", 32768, 1, 1, 1700000000],
 				["ARCADE", "Arcade", "mslugx.zip", "mslugx", 50e6, 1, 1, 1765000000],
-			].filter((r) => !(demo.deleted && demo.deleted.has(r[2]))).map(([tag, folder, file, name, bytes, files, discs, added]) => ({ tag, folder, file, name, path: "/Volumes/ZYPEROS/Roms/" + folder + "/" + file, bytes, files, discs, added })));
+			].filter((r) => !(demo.deleted && demo.deleted.has(r[2]))).map((r) => demo.renamed && demo.renamed[r[2]] ? [r[0], r[1], demo.renamed[r[2]], demo.renamed[r[2]].replace(/\.[^.]*$/, ""), ...r.slice(4)] : r).map(([tag, folder, file, name, bytes, files, discs, added]) => ({ tag, folder, file, name, path: "/Volumes/ZYPEROS/Roms/" + folder + "/" + file, bytes, files, discs, added })));
 			case "pick_keep_folder": return Promise.resolve("/Users/you/Games/Compressed");
 			// What the card has: the games found on it, and 2 GB free
 			// (?full for 200 MB)

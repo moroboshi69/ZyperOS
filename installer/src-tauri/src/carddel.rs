@@ -555,11 +555,12 @@ pub fn open_library(volume: &Path) -> rusqlite::Result<Connection> {
 }
 
 /// A collection's line names the game: its folder in any case, its path
-/// as it is (collect.c, coll_parse and line_is)
-fn line_is(line: &str, folder: &str, file: &str) -> bool {
+/// as it is (collect.c, coll_parse and line_is); the folder as the line
+/// writes it
+pub fn line_folder(line: &str, folder: &str, file: &str) -> Option<String> {
     let l = line.trim_start_matches([' ', '\t']);
     if l.is_empty() || l.starts_with('#') {
-        return false;
+        return None;
     }
     let l = l.trim_end_matches([' ', '\t']).replace('\\', "/");
     let p = if let Some(r) = l.strip_prefix("/Roms/") {
@@ -573,9 +574,13 @@ fn line_is(line: &str, folder: &str, file: &str) -> bool {
     };
     let p = p.trim_start_matches('/');
     match p.find('/') {
-        Some(i) if i > 0 && i + 1 < p.len() => p[..i].eq_ignore_ascii_case(folder) && &p[i + 1..] == file,
-        _ => false,
+        Some(i) if i > 0 && i + 1 < p.len() && p[..i].eq_ignore_ascii_case(folder) && &p[i + 1..] == file => Some(p[..i].to_string()),
+        _ => None,
     }
+}
+
+fn line_is(line: &str, folder: &str, file: &str) -> bool {
+    line_folder(line, folder, file).is_some()
 }
 
 /// The game's lines taken out of every collection, each list written whole
