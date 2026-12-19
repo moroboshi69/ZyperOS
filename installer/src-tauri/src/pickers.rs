@@ -20,6 +20,10 @@ pub const REPLACE: &str = "replace";
 pub const MISSING: &str = "missing";
 pub const ART: &str = "art";
 pub const VIDEO: &str = "video";
+pub const AV_MUSIC: &str = "av-music";
+pub const AV_MENU: &str = "av-menu";
+pub const AV_BOOKS: &str = "av-books";
+pub const AV_VIDEOS: &str = "av-videos";
 
 fn file(app: &AppHandle) -> Option<PathBuf> {
     match app.path().app_config_dir() {

@@ -7,6 +7,8 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod art;
+mod audio;
+mod audioconv;
 #[cfg(test)]
 mod realcard;
 mod bios;
@@ -284,8 +286,9 @@ struct Side {
 
 enum SideJob {
     /// A picture or video of list `list`, onto shelf `folder`, for game
-    /// `name`: file `n` of its `of`
-    Media { list: usize, folder: &'static str, path: PathBuf, video: bool, name: String, n: usize, of: usize },
+    /// `name`: file `n` of its `of`. `whole`: one of the list's every
+    /// file, sent once all its games are copied (`name` the shelf's tag)
+    Media { list: usize, folder: &'static str, path: PathBuf, video: bool, name: String, n: usize, of: usize, whole: bool },
     /// Item `k`'s box art
     Art(usize),
 }
@@ -475,6 +478,63 @@ fn track_close(streams: State<'_, Streams>, id: u32) {
 #[tauri::command]
 fn video_encoder() -> Option<String> {
     shrink::video_encoder()
+}
+
+/// Audio and Video: what was added for one part, laid out as it goes on
+/// the card (audio.rs), the card's files seen
+#[tauri::command]
+async fn scan_audio(kind: audio::Kind, paths: Vec<String>, card: Option<String>) -> Result<Vec<audio::Item>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let volume = card.and_then(|id| cards::list().into_iter().find(|c| c.id == id)).and_then(|c| c.volume).map(PathBuf::from);
+        audio::scan(kind, &paths, volume.as_deref())
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
+/// The card's music, menu music, audiobooks and videos, for the Card view
+#[tauri::command]
+async fn card_audio(card: String) -> Result<Vec<audio::OnCard>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let c = cards::list().into_iter().find(|c| c.id == card).ok_or("The card isn't there anymore.")?;
+        let volume = c.volume.ok_or("The card's ZYPEROS volume is not mounted.")?;
+        Ok(audio::on_card(Path::new(&volume)))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Folders and files the Card view's Delete took off the card: the bytes freed
+#[tauri::command]
+async fn card_audio_delete(card: String, names: Vec<(audio::Kind, String)>) -> Result<u64, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let c = cards::list().into_iter().find(|c| c.id == card).ok_or("The card isn't there anymore.")?;
+        let volume = c.volume.ok_or("The card's ZYPEROS volume is not mounted.")?;
+        audio::delete(Path::new(&volume), &names)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// The screen of the handheld a card is for (its board's own where the
+/// board names another handheld): Audio and Video's "Fit the screen"
+#[tauri::command]
+fn handheld_screen(device: String, board: Option<String>) -> Option<(u32, u32)> {
+    let d = cards::Device::from_id(&device)?;
+    let carried = board.as_deref().filter(|b| !b.is_empty()).and_then(r36s::pick).and_then(|(b, _)| b.handheld);
+    cards::screen(carried.unwrap_or(d.spec().id))
+}
+
+/// A song's bytes, for the list's ▶ (its own audio files only)
+#[tauri::command]
+async fn audio_bytes(path: PathBuf) -> Result<tauri::ipc::Response, String> {
+    let ext = path.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
+    if !["mp3", "m4a", "m4b", "mp4", "aac", "flac", "ogg", "oga", "opus", "wav"].contains(&ext.as_str()) {
+        return Err("Not a song.".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || std::fs::read(&path).map(tauri::ipc::Response::new).map_err(|e| e.to_string()))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -904,6 +964,37 @@ async fn pick_games(app: AppHandle, folders: bool) -> Result<Vec<String>, String
         .unwrap_or_default();
         if let Some(d) = picked.first().and_then(|p| p.as_path()).and_then(pickers::around) {
             pickers::keep(&app, pickers::GAMES, d);
+        }
+        picked
+            .into_iter()
+            .map(|p| p.into_path().map(|p| p.to_string_lossy().into_owned()).map_err(|e| format!("Opening that: {e}")))
+            .collect()
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Audio and Video: folders or files for one part, its own last folder
+/// remembered (pickers.rs)
+#[tauri::command]
+async fn pick_av(app: AppHandle, kind: audio::Kind, folders: bool) -> Result<Vec<String>, String> {
+    use tauri_plugin_dialog::DialogExt;
+    let (key, what) = match kind {
+        audio::Kind::Music => (pickers::AV_MUSIC, "music"),
+        audio::Kind::Menu => (pickers::AV_MENU, "menu music"),
+        audio::Kind::Books => (pickers::AV_BOOKS, "audiobooks"),
+        audio::Kind::Videos => (pickers::AV_VIDEOS, "videos"),
+    };
+    tauri::async_runtime::spawn_blocking(move || {
+        let dialog = pickers::start(&app, key, app.dialog().file());
+        let picked = if folders {
+            dialog.set_title(format!("Choose folders with your {what}")).blocking_pick_folders()
+        } else {
+            dialog.set_title(format!("Choose your {what}")).blocking_pick_files()
+        }
+        .unwrap_or_default();
+        if let Some(d) = picked.first().and_then(|p| p.as_path()).and_then(pickers::around) {
+            pickers::keep(&app, key, d);
         }
         picked
             .into_iter()
@@ -2026,8 +2117,14 @@ fn write(
         let handheld = device.carried().then(|| device.id());
         install::run(card_id, action, &path, card_size, &closed, rides, board, handheld, home_off, progress, cancel)
     });
-    if let Some(dir) = folder {
-        let _ = std::fs::remove_dir_all(dir);
+    // A download goes once written; a write that failed gives it back to
+    // the prefetch, so trying again doesn't download it again
+    match (folder, prefetched) {
+        (Some(dir), Some(p)) if result.is_err() => p.give_back(device.image(), path, dir),
+        (Some(dir), _) => {
+            let _ = std::fs::remove_dir_all(dir);
+        }
+        (None, _) => {}
     }
     result
 }
@@ -2104,64 +2201,164 @@ fn game_art(volume: &Path, it: &games::Item, job: &games::Job, want: esmedia::Br
     }
 }
 
-/// Games compressed while ZyperOS is written (Add games now, the games
-/// chosen before the write): made in turn, on their own thread, into the
-/// folder the send that follows makes them in, which takes each one made
-/// as it is (a resumed session's way: convert.rs names a file only once it
-/// is whole). The send tells it to stop after the game it is on, and waits
-/// for that game only when it comes to it (ahead_handover)
+/// Games compressed before the send that copies them: Compress now, and a
+/// new install's games, chosen while ZyperOS installs. Made in turn, on a
+/// thread of their own, into the folder the send makes them in, which takes
+/// each one made as it is (a resumed session's way: convert.rs names a file
+/// only once it is whole). The page gives the list again whenever it
+/// changes (compress_ahead): a game added joins the queue, one taken off it
+/// is dropped, the one under way stopped if it is. The send tells it to
+/// stop after the game it is on, and waits for that game only when it
+/// comes to it (ahead_handover)
 struct Ahead {
-    /// Stop after the game under way
+    /// The games to make, as the page last gave them
+    queue: Arc<Mutex<Vec<games::Job>>>,
+    /// Stop after the game under way: the send began
     stop: Arc<AtomicBool>,
-    /// Stop now: the write failed or was stopped (what is made is kept)
+    /// Stop now (what is made is kept)
     abort: Arc<AtomicBool>,
-    /// The index in the send's jobs of the game being made; usize::MAX once
-    /// it has finished
-    at: Arc<std::sync::atomic::AtomicUsize>,
+    /// The game under way, by its key, and its own stop: set when it is
+    /// taken off the list
+    current: Arc<Mutex<Option<(String, Arc<AtomicBool>)>>>,
     thread: std::thread::JoinHandle<()>,
 }
 static AHEAD: Mutex<Option<Ahead>> = Mutex::new(None);
+/// Each game made ahead, by the file it was made into, and its key: one
+/// found made at another quality is made again
+static AHEAD_MADE: Mutex<Option<std::collections::HashMap<PathBuf, String>>> = Mutex::new(None);
 
-/// The games `jobs` to compress, made into `work` one at a time from now
-/// (Ahead), told to the page as Add games' compressing is ("games-step"
-/// make and sized, "progress" gamemake)
-fn ahead_start(app: &AppHandle, jobs: Vec<games::Job>, work: PathBuf) {
+/// What the compressing ahead is doing, for the page's line at the top
+/// left: the game under way, how far, which of how many
+#[derive(serde::Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+struct AheadNow {
+    /// Games made of the list's
+    done: usize,
+    total: usize,
+    /// The one under way and its share made; none once the list is done
+    name: Option<String>,
+    part: f64,
+}
+
+/// The list's games still to make, in its order, and which of them `key`
+/// is: for the page's counts
+fn ahead_place(queue: &[games::Job], key: &str) -> (usize, usize) {
+    let to_make: Vec<&games::Job> = queue.iter().filter(|j| j.make != convert::Make::Same).collect();
+    (to_make.iter().position(|j| j.key() == key).unwrap_or(0), to_make.len())
+}
+
+/// The games `jobs` to make ahead, into `work`: the list replaced, the
+/// thread started if it isn't running. `fresh`: the folder emptied first,
+/// and anything under way stopped
+fn ahead_set(app: &AppHandle, jobs: Vec<games::Job>, work: PathBuf, fresh: bool) {
+    if fresh {
+        ahead_abort();
+        let _ = std::fs::remove_dir_all(&work);
+        *AHEAD_MADE.lock().unwrap() = Some(Default::default());
+    }
+    // One made here before at another quality is made again: its files,
+    // each recorded with the key it was made for, go
+    if let Some(made) = AHEAD_MADE.lock().unwrap().as_ref() {
+        for j in &jobs {
+            for f in j.made_files(&work) {
+                if made.get(&f).is_some_and(|k| *k != j.key()) {
+                    let _ = std::fs::remove_file(&f);
+                }
+            }
+        }
+    }
+    let mut slot = AHEAD.lock().unwrap();
+    if let Some(a) = slot.as_ref().filter(|a| !a.thread.is_finished() && !a.stop.load(Ordering::SeqCst)) {
+        *a.queue.lock().unwrap() = jobs.clone();
+        // The game under way: stopped if it's off the list now, else told
+        // to the page again at its place in this one
+        if let Some((key, cut)) = a.current.lock().unwrap().as_ref() {
+            match jobs.iter().position(|j| j.key() == *key) {
+                None => cut.store(true, Ordering::SeqCst),
+                Some(i) => {
+                    let (k, n) = ahead_place(&jobs, key);
+                    let _ = app.emit("games-step", GamesStep { stage: "make", index: k, total: n, name: jobs[i].name().to_string(), job: Some(i), music: None, sizes: None, bytes: None, of: None });
+                }
+            }
+        }
+        return;
+    }
+    if let Some(old) = slot.take() {
+        old.abort.store(true, Ordering::SeqCst);
+        if let Some((_, cut)) = old.current.lock().unwrap().as_ref() {
+            cut.store(true, Ordering::SeqCst);
+        }
+        let _ = old.thread.join();
+    }
+    let queue = Arc::new(Mutex::new(jobs));
     let stop = Arc::new(AtomicBool::new(false));
     let abort = Arc::new(AtomicBool::new(false));
-    let at = Arc::new(std::sync::atomic::AtomicUsize::new(0));
-    let (s, a, n, app) = (stop.clone(), abort.clone(), at.clone(), app.clone());
+    let current: Arc<Mutex<Option<(String, Arc<AtomicBool>)>>> = Arc::new(Mutex::new(None));
+    let (q, s, a, cur, app) = (queue.clone(), stop.clone(), abort.clone(), current.clone(), app.clone());
     let thread = std::thread::spawn(move || {
         let _bg = Background::now();
-        let to_make: Vec<usize> = (0..jobs.len()).filter(|i| jobs[*i].make != convert::Make::Same).collect();
-        let total = to_make.len() as u64 * 1000;
-        for (k, &i) in to_make.iter().enumerate() {
-            if s.load(Ordering::SeqCst) || a.load(Ordering::Relaxed) {
+        // Those made, or that couldn't be (the send makes them again, and
+        // says why), by key
+        let mut tried: std::collections::HashSet<String> = Default::default();
+        loop {
+            if s.load(Ordering::SeqCst) || a.load(Ordering::SeqCst) {
                 break;
             }
-            n.store(i, Ordering::SeqCst);
-            let job = &jobs[i];
-            let mut job = job.clone();
-            job.reuse = true;
-            let step = |stage: &'static str, sizes: Option<(u64, u64)>| {
-                let _ = app.emit("games-step", GamesStep { stage, index: k, total: to_make.len(), name: job.name().to_string(), job: Some(i), music: None, sizes, bytes: None, of: None });
+            let next = {
+                let list = q.lock().unwrap();
+                list.iter().enumerate().find(|(_, j)| j.make != convert::Make::Same && !tried.contains(&j.key()) && !j.made_there(&work))
+                    .map(|(i, j)| (i, j.clone(), ahead_place(&list, &j.key())))
             };
-            step("make", None);
-            let base = k as u64 * 1000;
+            let tell = |q: &[games::Job], name: Option<String>, part: f64| {
+                let done = q.iter().filter(|j| j.make != convert::Make::Same && j.made_there(&work)).count();
+                let total = q.iter().filter(|j| j.make != convert::Make::Same).count();
+                let _ = app.emit("ahead", AheadNow { done, total, name, part });
+            };
+            let Some((i, job, (k, n))) = next else {
+                tell(&q.lock().unwrap(), None, 0.0);
+                break;
+            };
+            let key = job.key();
+            let cut = Arc::new(AtomicBool::new(false));
+            *cur.lock().unwrap() = Some((key.clone(), cut.clone()));
+            let mut job = job;
+            job.reuse = true;
+            let step = |stage: &'static str, sizes: Option<(u64, u64)>, music: Option<Music>| {
+                let _ = app.emit("games-step", GamesStep { stage, index: k, total: n, name: job.name().to_string(), job: Some(i), music, sizes, bytes: None, of: None });
+            };
+            step("make", None, None);
+            tell(&q.lock().unwrap(), Some(job.name().to_string()), 0.0);
             let last = Mutex::new(std::time::Instant::now());
             let report = |f: f64| {
                 let mut l = last.lock().unwrap();
                 if l.elapsed().as_millis() >= 250 {
                     *l = std::time::Instant::now();
-                    let _ = app.emit("progress", ProgressEvent { phase: "gamemake", done: base + (f.clamp(0.0, 1.0) * 1000.0) as u64, total });
+                    let _ = app.emit("progress", ProgressEvent { phase: "gamemake", done: k as u64 * 1000 + (f.clamp(0.0, 1.0) * 1000.0) as u64, total: n as u64 * 1000 });
+                    tell(&q.lock().unwrap(), Some(job.name().to_string()), f);
                 }
-                pause_point(&a);
+                if a.load(Ordering::SeqCst) {
+                    cut.store(true, Ordering::SeqCst);
+                }
+                pause_point(&cut);
             };
+            let made = job.prepare(&work, &report, &cut);
+            *cur.lock().unwrap() = None;
+            // Taken off the list while it was made: dropped, not tried
+            if cut.load(Ordering::SeqCst) {
+                continue;
+            }
+            tried.insert(key.clone());
             // A game that couldn't be made is made again by the send,
             // which says why
-            if let Ok(placed) = job.prepare(&work, &report, &a) {
+            if let Ok(placed) = made {
+                if let Some(m) = AHEAD_MADE.lock().unwrap().as_mut() {
+                    for f in &placed.files {
+                        m.insert(f.0.clone(), key.clone());
+                    }
+                }
                 let after = placed.files.iter().filter_map(|f| std::fs::metadata(&f.0).ok()).map(|m| m.len()).sum();
                 if matches!(job.make, convert::Make::Hive | convert::Make::Chd) {
-                    step("sized", Some((job.source_bytes(), after)));
+                    step("sized", Some((job.source_bytes(), after)), None);
                 }
                 // Its music, to the page's player now, as Add games gives it
                 // once a .hive is made: no cover yet (the send puts the
@@ -2169,27 +2366,23 @@ fn ahead_start(app: &AppHandle, jobs: Vec<games::Job>, work: PathBuf) {
                 // then)
                 if job.make == convert::Make::Hive {
                     if let Some(music) = placed.files.first().and_then(|f| Music::of(&f.0, None)) {
-                        let _ = app.emit("games-step", GamesStep { stage: "made", index: k, total: to_make.len(), name: job.name().to_string(),
-                                                                   job: Some(i), music: Some(music), sizes: None, bytes: None, of: None });
+                        step("made", None, Some(music));
                     }
                 }
             }
-            let _ = app.emit("progress", ProgressEvent { phase: "gamemake", done: base + 1000, total });
+            let _ = app.emit("progress", ProgressEvent { phase: "gamemake", done: k as u64 * 1000 + 1000, total: n as u64 * 1000 });
         }
-        n.store(usize::MAX, Ordering::SeqCst);
     });
-    let old = AHEAD.lock().unwrap().replace(Ahead { stop, abort, at, thread });
-    if let Some(old) = old {
-        old.abort.store(true, Ordering::SeqCst);
-        let _ = old.thread.join();
-    }
+    *slot = Some(Ahead { queue, stop, abort, current, thread });
 }
 
-/// The games compressed ahead stopped now, what is made kept: the write
-/// failed or was stopped
+/// The games compressed ahead stopped now, what is made kept
 fn ahead_abort() {
     let Some(a) = AHEAD.lock().unwrap().take() else { return };
     a.abort.store(true, Ordering::SeqCst);
+    if let Some((_, cut)) = a.current.lock().unwrap().as_ref() {
+        cut.store(true, Ordering::SeqCst);
+    }
     // (a pause holding it, woken to stop)
     {
         let _held = PAUSED.lock().unwrap();
@@ -2198,19 +2391,144 @@ fn ahead_abort() {
     let _ = a.thread.join();
 }
 
-/// The send about to make game `i`: the compressing ahead, if it is on that
-/// game or one before it, waited for, so that game is made once (it stops
-/// after the game it is on, told so as the send began)
-fn ahead_handover(i: usize) {
+/// The send about to make `job`: the compressing ahead told to stop after
+/// the game it is on, and waited for if that is this one, so it is made once
+fn ahead_handover(job: &games::Job) {
     let mut slot = AHEAD.lock().unwrap();
     let Some(a) = slot.as_ref() else { return };
     a.stop.store(true, Ordering::SeqCst);
-    if a.at.load(Ordering::SeqCst) > i {
+    let on_it = a.current.lock().unwrap().as_ref().is_some_and(|(k, _)| *k == job.key());
+    if !on_it {
         return;
     }
     let a = slot.take().expect("there");
     drop(slot);
     let _ = a.thread.join();
+}
+
+/// The page's list of games to compress ahead (Compress now, and a new
+/// install's games chosen while ZyperOS installs), given again whenever it
+/// changes: none stops it. `fresh`: a new session's, the folder emptied
+/// first
+#[tauri::command]
+fn compress_ahead(app: AppHandle, games: Vec<games::Pick>, scan: Option<u64>, keep: Option<String>, fresh: bool) -> Result<(), String> {
+    let keep = keep.filter(|k| !k.is_empty()).map(PathBuf::from);
+    let cache = app.path().app_cache_dir().ok();
+    let work = keep.clone().or_else(|| cache.map(|c| c.join(MADE))).ok_or("The installer has no cache folder to compress the games in.")?;
+    let jobs: Vec<games::Job> = if games.is_empty() {
+        Vec::new()
+    } else {
+        let state = app.state::<Games>();
+        let scan = scan_named(&state, scan.ok_or("Look through your folders first.")?)?;
+        let scan = scan.as_ref().expect("named");
+        games.iter().map(|p| scan.job(p)).collect::<Result<_, _>>()?
+    };
+    ahead_set(&app, jobs, work, fresh && keep.is_none());
+    Ok(())
+}
+
+/// Audio and video made ahead (Compress now): each file the page sends
+/// made into what it asks, in turn, into the cache the copy takes them from
+/// (audioconv.rs's make, shrink.rs's film), so the copy finds them made.
+/// The page gives the list again whenever it changes; none stops it. The
+/// copy stops it before its own audio (av_ahead_stop), the file under way
+/// finished, so none is made twice at once
+struct AvAhead {
+    queue: Arc<Mutex<Vec<audio::Pick>>>,
+    stop: Arc<AtomicBool>,
+    thread: std::thread::JoinHandle<()>,
+}
+static AV_AHEAD: Mutex<Option<AvAhead>> = Mutex::new(None);
+
+/// For the page's ring: files made of those to make, and the one under way
+#[derive(serde::Serialize, Clone)]
+struct AvAheadNow {
+    done: usize,
+    total: usize,
+    name: Option<String>,
+}
+
+/// One file made as the copy will make it: Some where it made a file
+fn av_make(pick: &audio::Pick, cache: &Path, cancelled: &dyn Fn() -> bool) -> Result<bool, String> {
+    let src = Path::new(&pick.path);
+    match (pick.kind, pick.to, pick.fit) {
+        (audio::Kind::Videos, _, Some((w, h))) => shrink::film(src, w, h, cache).map(|p| p != src),
+        (audio::Kind::Videos, ..) => Ok(false),
+        (_, Some(to), _) => audioconv::make(src, to, pick.must_convert(), cache, cancelled).map(|p| p.is_some()),
+        _ => Ok(false),
+    }
+}
+
+fn av_ahead_stop() {
+    let Some(a) = AV_AHEAD.lock().unwrap().take() else { return };
+    a.stop.store(true, Ordering::SeqCst);
+    {
+        let _held = PAUSED.lock().unwrap();
+        RESUME.notify_all();
+    }
+    let _ = a.thread.join();
+}
+
+#[tauri::command]
+fn compress_ahead_av(app: AppHandle, av: Vec<audio::Pick>) -> Result<(), String> {
+    let cache = app.path().app_cache_dir().map_err(|_| "The installer has no cache folder to compress in.".to_string())?;
+    let av: Vec<audio::Pick> = av.into_iter().filter(|p| p.to.is_some() || p.fit.is_some()).collect();
+    let mut slot = AV_AHEAD.lock().unwrap();
+    if let Some(a) = slot.as_ref().filter(|a| !a.thread.is_finished() && !a.stop.load(Ordering::SeqCst)) {
+        if av.is_empty() {
+            a.stop.store(true, Ordering::SeqCst);
+        } else {
+            *a.queue.lock().unwrap() = av;
+        }
+        return Ok(());
+    }
+    if let Some(old) = slot.take() {
+        old.stop.store(true, Ordering::SeqCst);
+        let _ = old.thread.join();
+    }
+    if av.is_empty() {
+        let _ = app.emit("ahead-av", AvAheadNow { done: 0, total: 0, name: None });
+        return Ok(());
+    }
+    let queue = Arc::new(Mutex::new(av));
+    let stop = Arc::new(AtomicBool::new(false));
+    let (q, st) = (queue.clone(), stop.clone());
+    let thread = std::thread::spawn(move || {
+        let _bg = Background::now();
+        // by path and what it's made into: those made, or that couldn't be
+        // (the copy makes them again, and says why)
+        let mut tried: std::collections::HashSet<String> = Default::default();
+        let key = |p: &audio::Pick| format!("{}|{:?}|{:?}", p.path, p.to, p.fit);
+        loop {
+            pause_point(&st);
+            if st.load(Ordering::SeqCst) {
+                break;
+            }
+            let (next, total) = {
+                let list = q.lock().unwrap();
+                (list.iter().find(|p| !tried.contains(&key(p))).cloned(), list.len())
+            };
+            let done = q.lock().unwrap().iter().filter(|p| tried.contains(&key(p))).count();
+            let Some(pick) = next else {
+                let _ = app.emit("ahead-av", AvAheadNow { done, total, name: None });
+                break;
+            };
+            let name = Path::new(&pick.path).file_name().map(|n| n.to_string_lossy().into_owned());
+            let _ = app.emit("ahead-av", AvAheadNow { done, total, name });
+            let cancelled = || {
+                pause_point(&st);
+                st.load(Ordering::SeqCst)
+            };
+            // one that can't be made: the copy makes it again, and says why
+            let made = av_make(&pick, &cache, &cancelled);
+            if made.as_ref().is_err_and(|e| e == "cancelled") {
+                break;
+            }
+            tried.insert(key(&pick));
+        }
+    });
+    *slot = Some(AvAhead { queue, stop, thread });
+    Ok(())
 }
 
 /// Add games (games.rs): the games picked onto the card's ZYPEROS volume,
@@ -2226,6 +2544,7 @@ fn add_games(
     jobs: &[games::Job],
     bios: &[bios::Pick],
     card_art: &[CardArt],
+    av: &[audio::Pick],
     keep: Option<&Path>,
     cache: Option<&Path>,
     media: &MediaPlan,
@@ -2323,8 +2642,10 @@ fn add_games(
     let want = media.want;
     // Each cover and video made smaller first where asked (shrink.rs), kept
     // in the cache; one that can't be goes as it is, and is reported
-    let unshrunk = std::cell::RefCell::new(Vec::new());
-    let sizes = std::cell::Cell::new((0u64, 0u64));
+    // (shared with the thread that reads covers and videos ahead of the
+    // card at the end, below)
+    let unshrunk = std::sync::Mutex::new(Vec::new());
+    let sizes = std::sync::Mutex::new((0u64, 0u64));
     let make = |p: &Path, video: bool| -> Result<PathBuf, String> {
         // A JPEG cover goes as a PNG, made smaller or not (shrink.rs): one
         // that can't be made one doesn't go
@@ -2345,13 +2666,13 @@ fn add_games(
             Ok(to) => to,
             Err(e) if jpeg => return Err(format!("Making it a PNG: {e}")),
             Err(e) => {
-                unshrunk.borrow_mut().push((p.display().to_string(), e));
+                unshrunk.lock().unwrap().push((p.display().to_string(), e));
                 p.to_path_buf()
             }
         };
         let len = |f: &Path| std::fs::metadata(f).map(|m| m.len()).unwrap_or(0);
-        let (a, b) = sizes.get();
-        sizes.set((a + len(p), b + len(&to)));
+        let mut s = sizes.lock().unwrap();
+        *s = (s.0 + len(p), s.1 + len(&to));
         Ok(to)
     };
     // The copy's spare time: whenever it waits for the next game to be
@@ -2378,7 +2699,7 @@ fn add_games(
                     *at.lock().unwrap() = base + (f.clamp(0.0, 1.0) * 1000.0) as u64;
                     pause_point(cancel);
                 };
-                ahead_handover(i);
+                ahead_handover(job);
                 let made = std::thread::scope(|s| {
                     let h = s.spawn(|| {
                         let _bg = Background::now();
@@ -2503,6 +2824,8 @@ fn add_games(
         };
         // A game just copied: its covers and videos, and a compressed one's
         // box art, queued for the copy's spare time
+        // How many of the games picked are in list `li`
+        let picked_in = |li: usize| jobs.iter().filter(|j| j.media.as_ref().is_some_and(|m| m.list == li)).count();
         let queue_side = |side: &mut Side, sent: &games::Sent, items: &[games::Item]| {
             let k = items.len() - 1;
             if sent.copied_items.last() != Some(&k) {
@@ -2515,10 +2838,27 @@ fn add_games(
                     .filter(|(_, v)| esmedia::wanted(want, *v)).collect();
                 let of = files.len();
                 for (n, (path, video)) in files.into_iter().enumerate() {
-                    side.queue.push_back(SideJob::Media { list: m.list, folder: it.placed.folder, path, video, name: it.name.clone(), n, of });
+                    side.queue.push_back(SideJob::Media { list: m.list, folder: it.placed.folder, path, video, name: it.name.clone(), n, of, whole: false });
+                }
+                // This game the last of its list's: every game of the list
+                // picked and now on the card, so every cover and video its
+                // entries name goes (as the end does for it, below), now in
+                // the copy's spare time. Not before: a game of it that
+                // failed would leave them there for nothing
+                let on_shelf = sent.copied_items.iter()
+                    .filter(|&&c| jobs[items[c].index].media.as_ref().is_some_and(|x| x.list == m.list) && items[c].placed.folder == it.placed.folder)
+                    .count();
+                let whole = picked_in(m.list) == media.games_in.get(m.list).copied().unwrap_or(usize::MAX) && on_shelf == picked_in(m.list);
+                if let Some(l) = media.lists.get(m.list).filter(|_| whole) {
+                    let rest: Vec<(PathBuf, bool)> = esmedia::named(l, want.covers, want.videos).into_iter()
+                        .map(|(p, _, v)| (p, v)).filter(|(_, v)| esmedia::wanted(want, *v)).collect();
+                    let of = rest.len();
+                    for (n, (path, video)) in rest.into_iter().enumerate() {
+                        side.queue.push_back(SideJob::Media { list: m.list, folder: it.placed.folder, path, video, name: jobs[it.index].tag.to_string(), n, of, whole: true });
+                    }
                 }
             }
-            if it.compressed && cache.is_some() {
+            if (it.compressed || want.download_art) && cache.is_some() {
                 side.queue.push_back(SideJob::Art(k));
             }
         };
@@ -2526,13 +2866,13 @@ fn add_games(
         let side_step = |side: &mut Side, sent: &mut games::Sent, items: &[games::Item]| {
             let Some(job) = side.queue.pop_front() else { return };
             match job {
-                SideJob::Media { list, folder, path, video, name, n, of } => {
+                SideJob::Media { list, folder, path, video, name, n, of, whole } => {
                     let Some(l) = media.lists.get(list) else { return };
                     let done = side.placed.entry((list, folder)).or_default();
                     if done.contains_key(&path) {
                         return;
                     }
-                    step(GamesStep { stage: "side", index: n, total: of, name, job: None, music: None, sizes: None, bytes: None, of: None });
+                    step(GamesStep { stage: if whole { "side-list" } else { "side" }, index: n, total: of, name, job: None, music: None, sizes: None, bytes: None, of: None });
                     let to = esmedia::send_file(&volume, l, folder, &path, video, want, &put, &make, &mut sent.media);
                     side.placed.entry((list, folder)).or_default().insert(path, to);
                 }
@@ -2633,8 +2973,8 @@ fn add_games(
         // Each EmulationStation list over the games copied, onto their
         // shelves (esmedia.rs): their covers and videos not sent in the
         // copy's spare time, then their entries, as each game is named on
-        // the card; a list's every cover and video, and every entry, when
-        // all its games were picked and copied
+        // the card; every cover and video a list's entries name, and every
+        // entry, when all its games were picked and copied
         if !stopped() && (want.details || want.covers || want.videos) {
             let mut shelves: std::collections::BTreeMap<(usize, &'static str), Vec<usize>> = Default::default();
             for &k in &sent.copied_items {
@@ -2650,14 +2990,19 @@ fn add_games(
                 }
                 let Some(list) = media.lists.get(*li) else { continue };
                 let whole = picked_in(*li) == media.games_in.get(*li).copied().unwrap_or(usize::MAX) && ks.len() == picked_in(*li);
-                let files: Vec<(PathBuf, bool)> = if whole {
-                    esmedia::everything(list, true, true).into_iter().map(|(p, _, v)| (p, v)).collect()
-                } else {
-                    let mut f: Vec<(PathBuf, bool)> = Vec::new();
+                // (a whole list's: every cover and video its entries name,
+                // with each game's own found by its name)
+                let files: Vec<(PathBuf, bool)> = {
+                    let mut f: Vec<(PathBuf, bool)> = if whole {
+                        esmedia::named(list, want.covers, want.videos).into_iter().map(|(p, _, v)| (p, v)).collect()
+                    } else {
+                        Vec::new()
+                    };
+                    let mut seen: std::collections::HashSet<PathBuf> = f.iter().map(|(p, _)| p.clone()).collect();
                     for &k in ks {
                         let m = jobs[items[k].index].media.as_ref().expect("grouped by its media");
                         for (p, v) in m.covers.iter().map(|c| (&c.0, false)).chain(m.videos.iter().map(|c| (&c.0, true))) {
-                            if !f.iter().any(|(q, _)| q == p) {
+                            if seen.insert(p.clone()) {
                                 f.push((p.clone(), v));
                             }
                         }
@@ -2668,15 +3013,88 @@ fn add_games(
                 let left: Vec<(PathBuf, bool)> = files.into_iter().filter(|(p, v)| esmedia::wanted(want, *v) && !done.contains_key(p)).collect();
                 let tag = jobs[items[ks[0]].index].tag;
                 let mut placed: std::collections::HashMap<PathBuf, String> = done.into_iter().filter_map(|(p, to)| Some((p, to?))).collect();
-                for (k, (p, video)) in left.iter().enumerate() {
-                    if stopped() {
-                        break;
+                // Read (and made smaller) ahead of the card on a thread of
+                // their own, a batch at a time, while the batch before is
+                // written: a slow source's wait and the card's overlap. Each
+                // batch onto the card as a game's files go, with one flush
+                // for all of it (games::put_many), not one for each file
+                step(GamesStep { stage: "media", index: 0, total: left.len(), name: tag.to_string(), job: None, music: None, sizes: None, bytes: None, of: Some((n, lists)) });
+                std::thread::scope(|sc| {
+                    let (to_card, batches) = std::sync::mpsc::sync_channel::<Vec<(PathBuf, bool, Result<esmedia::Ready, String>)>>(1);
+                    let (left, make, volume, stopped) = (&left, &make, &volume, &stopped);
+                    sc.spawn(move || {
+                        let mut batch = Vec::new();
+                        let mut bytes = 0u64;
+                        for (p, video) in left {
+                            if stopped() {
+                                return;
+                            }
+                            let Some(r) = esmedia::ready(volume, list, folder, p, *video, make) else { continue };
+                            bytes += r.as_ref().map(|r| r.bytes.len() as u64).unwrap_or(0);
+                            batch.push((p.clone(), *video, r));
+                            if batch.len() >= esmedia::BATCH_FILES || bytes >= esmedia::BATCH_BYTES {
+                                bytes = 0;
+                                if to_card.send(std::mem::take(&mut batch)).is_err() {
+                                    return;
+                                }
+                            }
+                        }
+                        if !batch.is_empty() {
+                            let _ = to_card.send(batch);
+                        }
+                    });
+                    let mut k = 0usize;
+                    for batch in batches {
+                        if stopped() {
+                            break;
+                        }
+                        let mut go: Vec<(PathBuf, bool, esmedia::Ready)> = Vec::new();
+                        for (p, video, r) in batch {
+                            match r {
+                                Ok(r) => go.push((p, video, r)),
+                                Err(e) => {
+                                    sent.media.failed.push((p.display().to_string(), e));
+                                    k += 1;
+                                }
+                            }
+                        }
+                        let made = go.iter().try_for_each(|(_, _, r)| std::fs::create_dir_all(&r.dir).map_err(|e| format!("Making {}: {e}", r.dir.display())));
+                        let files: Vec<(PathBuf, String, &[u8])> = go.iter().map(|(_, _, r)| (r.dir.clone(), r.name.clone(), r.bytes.as_slice())).collect();
+                        let sizes: Vec<u64> = files.iter().map(|f| f.2.len() as u64).collect();
+                        let at = k;
+                        let mut shown = at;
+                        let mut progress = |b: u64| {
+                            // the file the bytes are in, as the page counts them
+                            let mut sum = 0u64;
+                            let i = sizes.iter().take_while(|&&n| { sum += n; sum <= b }).count();
+                            if at + i != shown {
+                                shown = at + i;
+                                step(GamesStep { stage: "media", index: shown, total: left.len(), name: tag.to_string(), job: None, music: None, sizes: None, bytes: None, of: Some((n, lists)) });
+                            }
+                        };
+                        let put = made.and_then(|_| games::put_many(&files, &mut progress, &stopped, check));
+                        let count = files.len();
+                        drop(files);
+                        match put {
+                            Ok(()) => {
+                                for (p, video, r) in go {
+                                    if video { sent.media.videos += 1 } else { sent.media.covers += 1 }
+                                    placed.insert(p, r.entry);
+                                }
+                            }
+                            Err(e) if stopped() => {
+                                let _ = e;
+                                break;
+                            }
+                            Err(e) => {
+                                for (p, ..) in &go {
+                                    sent.media.failed.push((p.display().to_string(), e.clone()));
+                                }
+                            }
+                        }
+                        k += count;
                     }
-                    step(GamesStep { stage: "media", index: k, total: left.len(), name: tag.to_string(), job: None, music: None, sizes: None, bytes: None, of: Some((n, lists)) });
-                    if let Some(to) = esmedia::send_file(&volume, list, folder, p, *video, want, &put, &make, &mut sent.media) {
-                        placed.insert(p.clone(), to);
-                    }
-                }
+                });
                 if stopped() {
                     break;
                 }
@@ -2692,10 +3110,11 @@ fn add_games(
             }
         }
         // Each compressed game copied gets its cover on the card (art.rs),
-        // where libretro has one, those not seen to in the copy's spare time
+        // where libretro has one, those not seen to in the copy's spare time;
+        // every game, with Download missing box art
         if cache.is_some() || jobs.iter().any(|j| j.cover.is_some()) {
             let copied: Vec<usize> = std::mem::take(&mut sent.copied_items).into_iter()
-                .filter(|&k| (items[k].compressed || jobs[items[k].index].cover.is_some()) && !side.arted.contains(&k)).collect();
+                .filter(|&k| (items[k].compressed || jobs[items[k].index].cover.is_some() || want.download_art) && !side.arted.contains(&k)).collect();
             let total = copied.len() as u64;
             for (done, &k) in copied.iter().enumerate() {
                 if stopped() {
@@ -2707,14 +3126,113 @@ fn add_games(
             }
             tell(writer::Progress::GameArt { done: total, total });
         }
-        sent.media.as_they_were.append(&mut unshrunk.borrow_mut());
-        let (a, b) = sizes.get();
+        sent.media.as_they_were.append(&mut unshrunk.lock().unwrap());
+        let (a, b) = *sizes.lock().unwrap();
         sent.media.bytes_before += a;
         sent.media.bytes_after += b;
         // The BIOS files picked, into Bios/ (bios.rs)
         if !stopped() && !bios.is_empty() {
             step(GamesStep { stage: "bios", index: 0, total: bios.len(), name: String::new(), job: None, music: None, sizes: None, bytes: None, of: None });
             (sent.bios, sent.bios_failed) = bios::copy(&volume, bios, &put);
+        }
+        // Music, menu music, audiobooks and videos, into the card's own
+        // folders (audio.rs): one on the card already, the same size, stays.
+        // What Compress now made is in the cache; it stops first
+        if !av.is_empty() {
+            av_ahead_stop();
+        }
+        for (k, pick) in av.iter().enumerate() {
+            if stopped() {
+                break;
+            }
+            let name = Path::new(&pick.path).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            let r = audio::plays(pick).and_then(|()| audio::place(&volume, pick)).and_then(|(dir, file)| {
+                let src = Path::new(&pick.path);
+                let bytes = std::fs::metadata(src).map_err(|e| format!("Reading {}: {e}", pick.path))?.len();
+                step(GamesStep { stage: "audio", index: k, total: av.len(), name: name.clone(), job: None, music: None, sizes: None, bytes: Some(bytes), of: None });
+                // Made smaller or converted first where asked, kept in the
+                // cache: one that can't be goes as it is, and is reported,
+                // unless its part can't play it as it is
+                let must = pick.must_convert();
+                let made: Option<PathBuf> = match (pick.kind, pick.to, pick.fit, cache) {
+                    (audio::Kind::Videos, _, Some((w, h)), Some(c)) => {
+                        let _bg = Background::now();
+                        match shrink::film(src, w, h, c) {
+                            Ok(p) if p != src => Some(p),
+                            Ok(_) => None,
+                            Err(e) => {
+                                sent.audio_as_they_were.push((name.clone(), e));
+                                None
+                            }
+                        }
+                    }
+                    (audio::Kind::Videos, ..) => None,
+                    (_, Some(to), _, Some(c)) => {
+                        let _bg = Background::now();
+                        match audioconv::make(src, to, must, c, &stopped) {
+                            Ok(p) => p,
+                            Err(e) if e == "cancelled" || must => return Err(e),
+                            Err(e) => {
+                                sent.audio_as_they_were.push((name.clone(), e));
+                                None
+                            }
+                        }
+                    }
+                    (_, Some(_), _, None) if must => return Err("The installer has no cache folder to convert it in.".into()),
+                    _ => None,
+                };
+                let (from, file) = match &made {
+                    Some(m) => {
+                        let ext = m.extension().map(|e| e.to_string_lossy().into_owned()).unwrap_or_default();
+                        (m.as_path(), Path::new(&file).with_extension(ext).to_string_lossy().into_owned())
+                    }
+                    None => (src, file),
+                };
+                let out = std::fs::metadata(from).map_err(|e| format!("Reading {}: {e}", from.display()))?.len();
+                if std::fs::metadata(dir.join(&file)).is_ok_and(|m| m.len() == out) {
+                    // (made for nothing: the card has it)
+                    if let Some(m) = &made {
+                        std::fs::remove_file(m).map_err(|e| format!("Deleting {}: {e}", m.display()))?;
+                    }
+                    return Ok(false);
+                }
+                if portmaster::free_bytes(&volume).is_some_and(|free| free < games::on_disk(out)) {
+                    return Err("The card is full.".into());
+                }
+                std::fs::create_dir_all(&dir).map_err(|e| format!("Making {} on the card: {e}", dir.display()))?;
+                put(&dir, &file, from)?;
+                if let Some(m) = &made {
+                    sent.audio_made += 1;
+                    sent.audio_bytes_before += bytes;
+                    sent.audio_bytes_after += out;
+                    // The compressed copy, as After they're on the card
+                    // says: kept in the folder chosen, laid out as on the
+                    // card, or deleted
+                    if let Some(k) = keep {
+                        let to = k.join(dir.strip_prefix(&volume).unwrap_or(&dir));
+                        std::fs::create_dir_all(&to)
+                            .and_then(|()| std::fs::copy(m, to.join(&file)))
+                            .map_err(|e| format!("Keeping it in {}: {e}", to.display()))?;
+                    }
+                    std::fs::remove_file(m).map_err(|e| format!("Deleting {}: {e}", m.display()))?;
+                }
+                Ok(true)
+            });
+            match r {
+                Ok(true) => sent.audio += 1,
+                Ok(false) => sent.audio_there += 1,
+                Err(e) if e == "cancelled" => break,
+                Err(e) => {
+                    let full = e == "The card is full.";
+                    sent.audio_failed.push((name, e));
+                    if full {
+                        break;
+                    }
+                }
+            }
+        }
+        if !av.is_empty() {
+            step(GamesStep { stage: "audio", index: av.len(), total: av.len(), name: String::new(), job: None, music: None, sizes: None, bytes: None, of: None });
         }
         // Box art downloaded for games already on the card: that alone
         // goes on, beside each (art.rs, place)
@@ -2819,7 +3337,7 @@ fn start(app: AppHandle, running: State<Running>, card: String, size: u64, devic
          image: Option<String>, pico8: Option<String>, portmaster: Option<bool>, board: Option<String>,
          systems_off: Option<Vec<String>>, games: Option<Vec<games::Pick>>, keep: Option<String>,
          bios: Option<Vec<bios::Pick>>, scan: Option<u64>, media: Option<esmedia::Bring>, check: Option<bool>,
-         resume: Option<bool>, card_art: Option<Vec<CardArt>>)
+         resume: Option<bool>, card_art: Option<Vec<CardArt>>, audio: Option<Vec<audio::Pick>>)
          -> Result<(), String> {
     let zip = pico8;
     let portmaster = portmaster.unwrap_or(false);
@@ -2842,17 +3360,18 @@ fn start(app: AppHandle, running: State<Running>, card: String, size: u64, devic
     home::text(&home_off)?;
     let bios = bios.unwrap_or_default();
     let card_art = card_art.unwrap_or_default();
+    let av = audio.unwrap_or_default();
     // Add games: each game picked, on its shelf, from the last look, and
     // the EmulationStation lists over them
     let mut plan = MediaPlan { lists: Vec::new(), games_in: Vec::new(), want: media.unwrap_or_default() };
     // Add games now, and Update card with games, the games chosen before:
-    // compressed while ZyperOS is written (ahead_start), into the folder the
+    // compressed while ZyperOS is written (ahead_set), into the folder the
     // send after makes them in
     let ahead = matches!(job, Job::Write(install::Action::Fresh | install::Action::Update))
         && games.as_ref().is_some_and(|g| !g.is_empty());
     let jobs: Vec<games::Job> = if job == Job::Games || ahead {
         let picks = games.unwrap_or_default();
-        if picks.is_empty() && bios.is_empty() && !ahead && zip.is_none() && !portmaster {
+        if picks.is_empty() && bios.is_empty() && av.is_empty() && card_art.is_empty() && !ahead && zip.is_none() && !portmaster {
             return Err("Choose the games to add first.".into());
         }
         // (BIOS files only: no look needed, none may have been made)
@@ -2888,6 +3407,13 @@ fn start(app: AppHandle, running: State<Running>, card: String, size: u64, devic
         // at once, each told four times a second
         let mut last: std::collections::HashMap<&'static str, std::time::Instant> = Default::default();
         let mut progress = |p: writer::Progress| {
+            // A new install's Pause (the page's, with its games' compressing)
+            // holds the write between its blocks. The Linux helper writes in
+            // its own process, which reads no pause: there it goes on
+            if matches!(p, writer::Progress::Writing { .. } | writer::Progress::Checking { .. }
+                | writer::Progress::Formatting { .. } | writer::Progress::Seed { .. }) {
+                pause_point(&cancel);
+            }
             let (phase, done, total) = match p {
                 writer::Progress::Downloading { done, total } => ("downloading", done, total),
                 writer::Progress::Verifying { done, total } => ("verifying", done, total),
@@ -2925,10 +3451,7 @@ fn start(app: AppHandle, running: State<Running>, card: String, size: u64, devic
             let keep = keep.as_deref().filter(|k| !k.is_empty()).map(PathBuf::from);
             let work = keep.clone().or_else(|| cache.as_ref().map(|c| c.join(MADE)));
             if let Some(work) = work {
-                if keep.is_none() && !resume.unwrap_or(false) {
-                    let _ = std::fs::remove_dir_all(&work);
-                }
-                ahead_start(&app, jobs.clone(), work);
+                ahead_set(&app, jobs.clone(), work, keep.is_none() && !resume.unwrap_or(false));
             }
         }
         let result = match job {
@@ -2950,7 +3473,7 @@ fn start(app: AppHandle, running: State<Running>, card: String, size: u64, devic
                     Ok((p8, pm))
                 })();
                 extras.and_then(|(p8, pm)| {
-                add_games(&card, size, &jobs, &bios, &card_art, keep, cache.as_deref(), &plan, check.unwrap_or(false), resume.unwrap_or(false), &mut progress, &step, &cancel).and_then(|sent| {
+                add_games(&card, size, &jobs, &bios, &card_art, &av, keep, cache.as_deref(), &plan, check.unwrap_or(false), resume.unwrap_or(false), &mut progress, &step, &cancel).and_then(|sent| {
                     let _ = app.emit("games-copied", &sent);
                     // Stopped, or the card gone: not finished, nothing to eject
                     if sent.stopped {
@@ -2994,6 +3517,7 @@ fn start(app: AppHandle, running: State<Running>, card: String, size: u64, devic
         // and what was made is kept for the next try
         if ahead && result.is_err() {
             ahead_abort();
+            av_ahead_stop();
         }
         // The card stays in: the finished page's Eject ejects it
         // (eject_card), when the player says so, as Beehive leaves it
@@ -3177,8 +3701,9 @@ fn prefetch_stop(prefetched: State<prefetch::Prefetch>) {
     prefetched.stop();
 }
 
-/// Add games' compressing, paused (the page's Pause) or going on: it stops
-/// where the game being compressed next says how far it got
+/// Add games' compressing and copying, and New Install's write where it is
+/// done here (install.rs, write_here), paused (the page's Pause) or going
+/// on: each stops at its next pause point
 static PAUSED: Mutex<bool> = Mutex::new(false);
 static RESUME: std::sync::Condvar = std::sync::Condvar::new();
 
@@ -3214,8 +3739,15 @@ fn main() {
     selfupdate::remove_kept_aside(&exe);
     // Beehive compresses on rayon's shared threads: each one background
     // work for its life (Background), the window first. Made before any
-    // compressing asks for them
-    if let Err(e) = rayon::ThreadPoolBuilder::new().start_handler(|_| std::mem::forget(Background::now())).build_global() {
+    // compressing asks for them. Two of the computer's cores are left out
+    // of them (the maintainer's choice), so the window, its scenes, the
+    // music and the copy keep cores of their own however long it runs
+    let cores = std::thread::available_parallelism().map_or(1, |n| n.get());
+    if let Err(e) = rayon::ThreadPoolBuilder::new()
+        .num_threads(cores.saturating_sub(2).max(1))
+        .start_handler(|_| std::mem::forget(Background::now()))
+        .build_global()
+    {
         eprintln!("compressing threads: {e}");
     }
     let builder = tauri::Builder::default().plugin(tauri_plugin_dialog::init());
@@ -3244,7 +3776,7 @@ fn main() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![test_build, list_cards, latest_zyperos, installer_update, download_update,
-                                                 restart_to_update, open_installer_releases, check_image, pick_image, pick_bios, find_bios, card_bios_delete, bios_info, card_usage, index_card, session::session_load, session::session_save, session::session_clear, games_room, measure_game, pm_prefetch, pm_prefetch_stop, session::made_kept, session::made_clear, pause_compressing, track_open, track_read, track_close, cover_bytes, video_encoder, open_games, eject_card,
+                                                 restart_to_update, open_installer_releases, check_image, pick_image, pick_bios, find_bios, card_bios_delete, bios_info, card_usage, index_card, session::session_load, session::session_save, session::session_clear, games_room, measure_game, pm_prefetch, pm_prefetch_stop, session::made_kept, session::made_clear, pause_compressing, compress_ahead, track_open, track_read, track_close, cover_bytes, handheld_screen, compress_ahead_av, pick_av, scan_audio, card_audio, card_audio_delete, audio_bytes, video_encoder, open_games, eject_card,
                                                  check_pico8, pick_pico8, portmaster_latest, boards, start,
                                                  cancel, prefetch, prefetch_stop, handheld_release, pick_games, scan_games, card_games, art_fetch, art_kept, art_forget, pick_art_file, card_art_put, card_art_remove, pick_video_file, card_video_put, card_video_remove, card_game_info, card_media, card_badge, game_sha1, game_tracks, game_check, show_game, scan_media, scan_details, card_delete, card_rename, card_title, card_set, card_details, backup_folder, pick_backup_folder, card_backup, card_backup_stop, show_backup, game_parts, game_save_music, card_compress_offer, card_compress, card_compress_stop, pick_replace_file, card_replace_preview, card_replace, card_replace_stop, pick_missing_file, card_add_missing, stop_scan,
             pick_keep_folder,
@@ -3334,7 +3866,7 @@ mod tests {
         };
         let cancel = AtomicBool::new(false);
         let work = PathBuf::from(var("SEND_WORK"));
-        let sent = super::add_games(&card.id, card.size_bytes, &jobs, &[], &[], Some(&work), None, &plan, check, false, &mut progress, &step, &cancel).unwrap();
+        let sent = super::add_games(&card.id, card.size_bytes, &jobs, &[], &[], &[], Some(&work), None, &plan, check, false, &mut progress, &step, &cancel).unwrap();
         at(&format!("done: {} copied, {} made, {} failed {:?}, {} MB on the card, card full {:?}",
                     sent.copied, sent.made, sent.failed.len(), sent.failed, sent.bytes / 1_000_000, sent.card_full));
         println!("first progress: {:?}", first.lock().unwrap());

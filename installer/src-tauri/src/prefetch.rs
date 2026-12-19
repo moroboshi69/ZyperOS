@@ -43,6 +43,8 @@ pub type Report = Arc<dyn Fn(Status) + Send + Sync>;
 #[derive(Default)]
 pub struct Prefetch {
     job: Mutex<Option<Job>>,
+    /// The version of the image a write last took, for give_back
+    taken: Mutex<String>,
     /// Stopped downloads' threads, for a test to wait for
     #[cfg(test)]
     stopped: Mutex<Vec<std::thread::JoinHandle<()>>>,
@@ -238,6 +240,7 @@ impl Prefetch {
             st = shared.changed.wait(st).unwrap();
         }
         let Some(Ok(path)) = st.outcome.take() else { unreachable!("an outcome, checked above") };
+        *self.taken.lock().unwrap() = st.version.clone();
         drop(st);
         // The write's now: forgotten here, so no stop removes its folder
         let mut job = self.job.lock().unwrap();
@@ -245,6 +248,25 @@ impl Prefetch {
             *job = None;
         }
         Some(Ok((path, dir)))
+    }
+}
+
+impl Prefetch {
+    /// A write that took `image`'s download and failed gives it back,
+    /// downloaded and checked still, for the next try (a New Install goes
+    /// back to Review then): ready at once, as if just downloaded. Unless
+    /// another download has begun since: then its folder goes
+    pub fn give_back(&self, image: Device, path: PathBuf, dir: PathBuf) {
+        let mut job = self.job.lock().unwrap();
+        if job.is_some() {
+            remove(&dir);
+            return;
+        }
+        let bytes = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
+        let version = self.taken.lock().unwrap().clone();
+        let state = State { version, done: bytes, total: bytes, outcome: Some(Ok(path)) };
+        let shared = Arc::new(Shared { state: Mutex::new(state), changed: Condvar::new(), cancel: AtomicBool::new(false) });
+        *job = Some(Job { image, dir, shared, thread: std::thread::spawn(|| {}) });
     }
 }
 
@@ -481,6 +503,48 @@ mod tests {
         drop(tx2);
         p.settle();
         assert!(!b.exists(), "a stop removes the folder");
+    }
+
+    #[test]
+    fn a_failed_write_gives_it_back_ready_for_the_next() {
+        let p = Prefetch::default();
+        let dir = folder("back");
+        let (tx, rx) = mpsc::channel();
+        p.start(dev("brick"), || Ok(dir.clone()), stepped(rx), quiet()).unwrap();
+        tx.send(None).unwrap();
+        let (path, d) = p.take(dev("brick"), &mut |_| {}, &AtomicBool::new(false)).unwrap().unwrap();
+        p.give_back(dev("brick"), path.clone(), d);
+        // the page asks again: told it's ready, with its version, and no
+        // download begun
+        let told = Arc::new(Mutex::new(Vec::new()));
+        let t = told.clone();
+        p.start(dev("brick"), || panic!("no new folder"), Box::new(|_, _, _, _| panic!("no new download")), Arc::new(move |s| t.lock().unwrap().push(s))).unwrap();
+        let told = told.lock().unwrap();
+        assert!(told.len() == 1 && told[0].ready && told[0].version == "1.1.1", "ready at once: {told:?}");
+        assert_eq!(p.ready(dev("brick")), Some(path.clone()));
+        // the next write takes it, without waiting
+        let (again, d) = p.take(dev("brick"), &mut |_| {}, &AtomicBool::new(false)).unwrap().unwrap();
+        assert_eq!(again, path);
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn given_back_after_another_began_it_goes() {
+        let p = Prefetch::default();
+        let a = folder("back-a");
+        let (tx, rx) = mpsc::channel();
+        p.start(dev("brick"), || Ok(a.clone()), stepped(rx), quiet()).unwrap();
+        tx.send(None).unwrap();
+        let (path, d) = p.take(dev("brick"), &mut |_| {}, &AtomicBool::new(false)).unwrap().unwrap();
+        let b = folder("back-b");
+        let (tx2, rx2) = mpsc::channel::<Option<u64>>();
+        p.start(dev("pixel2"), || Ok(b.clone()), stepped(rx2), quiet()).unwrap();
+        p.give_back(dev("brick"), path, d);
+        assert!(!a.exists(), "the old one's folder is removed");
+        assert!(p.ready(dev("brick")).is_none());
+        p.stop();
+        drop(tx2);
+        p.settle();
     }
 
     #[test]

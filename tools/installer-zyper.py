@@ -12,7 +12,9 @@ tools/installer-zyper.c, built here with the computer's compiler ($CC, else
 cc). What he holds or wears on top is drawn here, in cells of the same size:
 an SD card or a game cartridge in his mouth, headphones; and for the working
 screen's scenes (scenes.js) a bone, the paper, a sock or a boot in his mouth,
-and those and a fire hydrant on their own (prop-*.svg).
+and those and a fire hydrant on their own (prop-*.svg). The choice tiles'
+scenes come from tools/installer-zyper-scenes.py: pose-*.svg, scene-*.svg
+and scenes.json.
 
 The heads share one box, so they lay exactly over each other (a blink is
 head-shut over head); so do a pose's frames. app.js's ZYPER says how many
@@ -287,6 +289,12 @@ def files():
         p = Pic(0, 0)
         p.put(rows, 0, 0)
         out["prop-" + name + ".svg"] = p.svg("")
+    # the choice tiles' scenes (tools/installer-zyper-scenes.py)
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("izs", os.path.join(os.path.dirname(os.path.abspath(__file__)), "installer-zyper-scenes.py"))
+    izs = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(izs)
+    out.update(izs.files())
     return out
 
 

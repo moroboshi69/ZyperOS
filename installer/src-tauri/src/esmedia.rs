@@ -22,14 +22,6 @@ use std::path::{Path, PathBuf};
 /// ES_LIST_MAX: some fifty thousand games with their synopses
 const LIST_MAX: u64 = 64 * 1024 * 1024;
 
-/// ES's media folders, as src/esmedia.c's DIRS: each cover's or video's
-/// folder from the list's, and whether it holds videos
-const MEDIA_DIRS: [(&str, bool); 10] = [
-    ("images", false), ("media/box2dfront", false), ("media/images", false), ("boxart", false),
-    ("downloaded_images", false), ("media/marquees", false), ("media/wheel", false),
-    ("videos", true), ("media/videos", true), ("downloaded_videos", true),
-];
-
 /// Covers by a game's name in the media folders, in src/esmedia.c's order
 const COVER_NAMES: [(&str, &str); 16] = [
     ("images", "-thumb.png"), ("images", "-thumb.jpg"), ("images", "-image.png"), ("images", "-image.jpg"),
@@ -50,11 +42,23 @@ const DROPPED_TAGS: [&str; 12] = [
     "manual", "screenshot", "titleshot", "fanart", "boxback", "map", "bezel", "cartridge", "mix", "wheel", "magazine", "thumb",
 ];
 
-/// A game list read: its folder and its entries
+/// A game list read: its folder and its entries, and the covers and videos
+/// its entries name, once the look has found them (`named`)
 #[derive(Clone, Debug)]
 pub struct List {
     pub dir: PathBuf,
     pub entries: Vec<Entry>,
+    pub named: Option<Named>,
+}
+
+/// The covers and videos a list's entries name that are there, each once,
+/// its size and whether it is a video; `covers`, `videos`: which were looked
+/// for
+#[derive(Clone, Debug, Default)]
+pub struct Named {
+    pub files: Vec<(PathBuf, u64, bool)>,
+    pub covers: bool,
+    pub videos: bool,
 }
 
 /// One <game> of a list: its <game ...> tag's attributes, and its fields in
@@ -190,7 +194,7 @@ pub fn read(path: &Path) -> Option<List> {
     }
     let bytes = std::fs::read(path).ok()?;
     let text = String::from_utf8_lossy(&bytes);
-    Some(List { dir: path.parent()?.to_path_buf(), entries: parse(&text)? })
+    Some(List { dir: path.parent()?.to_path_buf(), entries: parse(&text)?, named: None })
 }
 
 /// A path as an entry names it ("./images/x.png", or a whole path from the
@@ -289,36 +293,35 @@ pub fn find(list: &List, li: usize, rels: &[Vec<String>], covers: bool, videos: 
     m
 }
 
-/// Every cover and video in a list's media folders, for a folder whose games
-/// are all added: each, and whether it is a video. Covers and videos only
-/// when asked for: a folder of one not wanted is never walked
-pub fn everything(list: &List, covers: bool, videos: bool) -> Vec<(PathBuf, u64, bool)> {
-    let mut out = Vec::new();
-    for (d, video) in MEDIA_DIRS.into_iter().filter(|(_, v)| if *v { videos } else { covers }) {
-        let mut stack = vec![list.dir.join(d)];
-        while let Some(p) = stack.pop() {
-            let Ok(rd) = std::fs::read_dir(&p) else { continue };
-            for e in rd.flatten() {
-                let name = e.file_name().to_string_lossy().into_owned();
-                if name.starts_with('.') {
-                    continue;
-                }
-                match e.file_type() {
-                    Ok(t) if t.is_dir() => stack.push(e.path()),
-                    Ok(t) if t.is_file() => {
-                        let low = name.to_lowercase();
-                        let ok = if video { low.ends_with(".mp4") } else { low.ends_with(".png") || low.ends_with(".jpg") || low.ends_with(".jpeg") };
-                        if ok {
-                            out.push((e.path(), e.metadata().map(|m| m.len()).unwrap_or(0), video));
-                        }
-                    }
-                    _ => {}
+/// Every cover and video a list's entries name that is there: each once,
+/// its size, and whether it is a video, only of the kinds asked for. The
+/// look's (`List::named`) when it found those kinds; else looked for now
+pub fn named(list: &List, covers: bool, videos: bool) -> Vec<(PathBuf, u64, bool)> {
+    let found = match &list.named {
+        Some(n) if (n.covers || !covers) && (n.videos || !videos) => std::borrow::Cow::Borrowed(n),
+        _ => std::borrow::Cow::Owned(look_named(list, covers, videos)),
+    };
+    found.files.iter().filter(|f| if f.2 { videos } else { covers }).cloned().collect()
+}
+
+/// The covers and videos (those asked for) a list's entries name that are
+/// there: what a list whose games all go brings with it
+pub fn look_named(list: &List, covers: bool, videos: bool) -> Named {
+    let mut files: Vec<(PathBuf, u64, bool)> = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    for e in &list.entries {
+        let tags = COVER_TAGS.iter().filter(|_| covers).map(|t| (*t, false)).chain(std::iter::once((VIDEO_TAG, true)).filter(|_| videos));
+        for (tag, video) in tags {
+            if let Some(p) = e.field(tag).and_then(|v| resolve(&list.dir, v)) {
+                if seen.insert(p.clone()) {
+                    let n = bytes(&p);
+                    files.push((p, n, video));
                 }
             }
         }
     }
-    out.sort();
-    out
+    files.sort();
+    Named { files, covers, videos }
 }
 
 /// What goes onto one shelf from one list: the games added (their entries,
@@ -345,6 +348,11 @@ pub struct Bring {
     /// Videos made smaller on the way, None to copy them as they are
     #[serde(default, rename = "videoLevel")]
     pub video_level: Option<crate::shrink::VideoLevel>,
+    /// Box art downloaded (art.rs) for every game copied that has none found
+    /// beside it nor on the card, as compressed games always get theirs:
+    /// Basic's "Download missing box art"
+    #[serde(default, rename = "downloadArt")]
+    pub download_art: bool,
 }
 
 #[derive(Default, Debug, Clone, PartialEq, serde::Serialize)]
@@ -425,6 +433,50 @@ pub fn send_file(
     if !wanted(want, video) {
         return None;
     }
+    let (dir, name, entry) = match target(volume, list, folder, p, video)? {
+        Ok(t) => t,
+        Err(e) => {
+            out.failed.push((p.display().to_string(), e));
+            return None;
+        }
+    };
+    let sent = make(p, video).and_then(|from| {
+        std::fs::create_dir_all(&dir).map_err(|e| format!("Making {}: {e}", dir.display()))?;
+        put(&dir, &name, &from)
+    });
+    match sent {
+        Ok(()) => {
+            if video { out.videos += 1 } else { out.covers += 1 }
+            Some(entry)
+        }
+        Err(e) => {
+            out.failed.push((p.display().to_string(), e));
+            None
+        }
+    }
+}
+
+/// Covers and videos go onto the card in batches of at most this many
+/// files and bytes (main.rs): one flush of the card for each batch, where
+/// each file had one; read ahead one batch, so at most two in memory; and
+/// a batch is what a stop or a card taken out mid-way leaves unfinished
+pub const BATCH_FILES: usize = 64;
+pub const BATCH_BYTES: u64 = 32 << 20;
+
+/// A cover or video read and ready to go onto the card: the folder it goes
+/// in, its name, its path as an entry names it, and its bytes
+pub struct Ready {
+    pub dir: PathBuf,
+    pub name: String,
+    pub entry: String,
+    pub bytes: Vec<u8>,
+}
+
+/// Where cover or video `p` of `list` goes on shelf `folder`: into the
+/// same path from the shelf as from the list's folder, a JPEG cover named
+/// .png (as `make` makes it one): its folder, name and path as an entry
+/// names it. None when it isn't in the list's folder
+fn target(volume: &Path, list: &List, folder: &str, p: &Path, video: bool) -> Option<Result<(PathBuf, String, String), String>> {
     let shelf = volume.join("Roms").join(folder);
     let rel = p.strip_prefix(&list.dir).ok()?;
     let mut parts: Vec<String> = rel.components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect();
@@ -435,24 +487,21 @@ pub fn send_file(
     }
     let (name, dirs) = parts.split_last()?;
     if !parts.iter().all(|n| crate::games::card_name(n)) {
-        out.failed.push((p.display().to_string(), "has a name the card can't take".into()));
-        return None;
+        return Some(Err("has a name the card can't take".into()));
     }
     let dir = dirs.iter().fold(shelf, |d, n| d.join(n));
-    let sent = make(p, video).and_then(|from| {
-        std::fs::create_dir_all(&dir).map_err(|e| format!("Making {}: {e}", dir.display()))?;
-        put(&dir, name, &from)
-    });
-    match sent {
-        Ok(()) => {
-            if video { out.videos += 1 } else { out.covers += 1 }
-            Some(format!("./{}", parts.join("/")))
-        }
-        Err(e) => {
-            out.failed.push((p.display().to_string(), e));
-            None
-        }
-    }
+    Some(Ok((dir, name.clone(), format!("./{}", parts.join("/")))))
+}
+
+/// Cover or video `p` made (`make`, as send_file) and read, ready for the
+/// card; None when it isn't in the list's folder
+pub fn ready(volume: &Path, list: &List, folder: &str, p: &Path, video: bool, make: &(dyn Fn(&Path, bool) -> Result<PathBuf, String> + Sync)) -> Option<Result<Ready, String>> {
+    let to = target(volume, list, folder, p, video)?;
+    Some(to.and_then(|(dir, name, entry)| {
+        let from = make(p, video)?;
+        let bytes = std::fs::read(&from).map_err(|e| format!("Reading {}: {e}", from.display()))?;
+        Ok(Ready { dir, name, entry, bytes })
+    }))
 }
 
 /// The entries of the games `s.games` (and with `s.whole` every entry of
@@ -601,7 +650,7 @@ mod tests {
             std::fs::write(p, b"12345").unwrap();
         }
         let text = "<gameList><game><path>/home/pi/roms/megadrive/USA/Sonic.md</path><image>/home/pi/roms/megadrive/media/images/Odd Name.png</image><manual>./manuals/Sonic.pdf</manual></game><game><path>./Columns.md</path><image>./screenshots/Columns.png</image></game></gameList>";
-        let list = List { dir: d.clone(), entries: parse(text).unwrap() };
+        let list = List { dir: d.clone(), entries: parse(text).unwrap(), named: None };
         // its entry by the end of a whole path; its cover by the entry, a
         // whole path by its end; its video by its name
         let m = find(&list, 0, &[vec!["USA".into(), "Sonic.md".into()]], true, true);
@@ -613,9 +662,31 @@ mod tests {
         assert_eq!(m.entry, Some(1));
         assert_eq!(m.covers, vec![(d.join("images/Columns-thumb.png"), 5)]);
         assert!(m.videos.is_empty());
-        let all = everything(&list, true, true);
-        assert_eq!(all.len(), 3, "{all:?}");
+        // all the list's: only what its entries name, a screenshot not
+        let all = named(&list, true, true);
+        assert_eq!(all, vec![(d.join("media/images/Odd Name.png"), 5, false)]);
         std::fs::remove_dir_all(d).unwrap();
+    }
+
+    #[test]
+    fn a_cover_is_made_ready_for_its_shelf_as_send_file_would_put_it() {
+        let src = dir("ready");
+        let p = src.join("images/Contra.jpg");
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(&p, [0xFF, 0xD8, 0xFF, 0xE0]).unwrap();
+        let list = List { dir: src.clone(), entries: Vec::new(), named: None };
+        let made = src.join("made.png");
+        std::fs::write(&made, b"png").unwrap();
+        let make = |_: &Path, _: bool| -> Result<PathBuf, String> { Ok(made.clone()) };
+        let r = ready(Path::new("/card"), &list, "NES", &p, false, &make).unwrap().unwrap();
+        // a JPEG cover goes as the PNG made of it, under the same path
+        assert_eq!(r.dir, Path::new("/card/Roms/NES/images"));
+        assert_eq!(r.name, "Contra.png");
+        assert_eq!(r.entry, "./images/Contra.png");
+        assert_eq!(r.bytes, b"png");
+        // one from outside the list's folder isn't the list's
+        assert!(ready(Path::new("/card"), &list, "NES", Path::new("/elsewhere/x.png"), false, &make).is_none());
+        std::fs::remove_dir_all(src).unwrap();
     }
 
     #[test]
@@ -628,7 +699,7 @@ mod tests {
             std::fs::write(p, b"pic").unwrap();
         }
         let text = "<gameList><game id=\"9\"><path>./Sonic CD.cue</path><name>Sonic CD</name><desc>Time travel.</desc><image>./images/Sonic CD.png</image><video>./videos/Sonic CD.mp4</video><manual>./manuals/Sonic CD.pdf</manual><favorite>true</favorite></game></gameList>";
-        let list = List { dir: src.clone(), entries: parse(text).unwrap() };
+        let list = List { dir: src.clone(), entries: parse(text).unwrap(), named: None };
         let shelf = card.join("Roms").join("SEGACD");
         std::fs::create_dir_all(&shelf).unwrap();
         // the card's own list: the game with a cover fetched and a rating
@@ -664,7 +735,7 @@ mod tests {
         std::fs::create_dir_all(src.join("images")).unwrap();
         std::fs::write(src.join("images/Tetris.png"), vec![7u8; 5000]).unwrap();
         std::fs::write(src.join("smaller.bin"), b"tiny").unwrap();
-        let list = List { dir: src.clone(), entries: parse("<gameList><game><path>./Tetris.gb</path><image>./images/Tetris.png</image></game></gameList>").unwrap() };
+        let list = List { dir: src.clone(), entries: parse("<gameList><game><path>./Tetris.gb</path><image>./images/Tetris.png</image></game></gameList>").unwrap(), named: None };
         let s = ShelfMedia { list: &list, folder: "GB", games: vec![(Some(0), vec!["Tetris.gb".into()])], whole: false };
         let put = |dir: &Path, name: &str, from: &Path| std::fs::copy(from, dir.join(name)).map(|_| ()).map_err(|e| e.to_string());
         let small = src.join("smaller.bin");
@@ -684,7 +755,7 @@ mod tests {
         std::fs::create_dir_all(src.join("images")).unwrap();
         std::fs::write(src.join("images/Contra-image.JPG"), b"jpeg").unwrap();
         std::fs::write(src.join("made.png"), b"png").unwrap();
-        let list = List { dir: src.clone(), entries: parse("<gameList><game><path>./Contra.nes</path><image>./images/Contra-image.JPG</image></game></gameList>").unwrap() };
+        let list = List { dir: src.clone(), entries: parse("<gameList><game><path>./Contra.nes</path><image>./images/Contra-image.JPG</image></game></gameList>").unwrap(), named: None };
         let s = ShelfMedia { list: &list, folder: "NES", games: vec![(Some(0), vec!["Contra.nes".into()])], whole: false };
         let put = |dir: &Path, name: &str, from: &Path| std::fs::copy(from, dir.join(name)).map(|_| ()).map_err(|e| e.to_string());
         let made = src.join("made.png");

@@ -569,6 +569,9 @@ pub struct Scan {
     pub other: usize,
     /// The look ended at MAX_FILES
     pub cut: bool,
+    /// The picked paths that are folders, as picked (the others are files):
+    /// the page names them ("2 folders added", "1 folder and 1 file added")
+    pub folders: Vec<String>,
     /// The BIOS the card has in Bios/: key, name, whether a good copy
     pub bios_on_card: Vec<(&'static str, &'static str, bool)>,
     /// Every BIOS the installer knows (bios.rs), for the page's panel
@@ -725,12 +728,12 @@ fn decide(main: &Path, ancestors: &[String], msu_md: bool, disc: Option<&'static
     }
     if DISCS.contains(&e.as_str()) {
         if let Some(t) = disc.filter(|t| takes(t)).or_else(|| by_disc(main).filter(|t| takes(t))) {
-            return Ok((Some(t), takers, "read from the disc".into()));
+            return Ok((Some(t), takers, "by reading the disc".into()));
         }
     }
     for name in ancestors {
         match folder_shelf(name) {
-            Some(t) if takes(t) => return Ok((Some(t), takers, format!("by its folder, {name}"))),
+            Some(t) if takes(t) => return Ok((Some(t), takers, format!("by folder: {name}"))),
             // A zip in a shelf's folder whose core can't open it: that
             // shelf's, packed, never an arcade game by its extension
             Some(t) if e == "zip" => {
@@ -741,7 +744,7 @@ fn decide(main: &Path, ancestors: &[String], msu_md: bool, disc: Option<&'static
         }
     }
     if let Some(t) = by_extension(main, &takers) {
-        return Ok((Some(t), takers, format!("by its .{e}")));
+        return Ok((Some(t), takers, format!("by extension: .{e}")));
     }
     if e == "7z" {
         match in_7z(main) {
@@ -826,6 +829,7 @@ pub fn scan_with(picked: &[PathBuf], card: Option<&CardIndex>, look: MediaLook, 
             cancelled: &dyn Fn() -> bool) -> Scan {
     let volume = card.map(|c| c.volume.as_path());
     let mut out = Scan::default();
+    out.folders = picked.iter().filter(|p| p.is_dir()).map(|p| p.to_string_lossy().into_owned()).collect();
     let mut files = Vec::new();
     out.cut = walk(picked, volume, &mut files, &mut out.left_out, &mut *progress, cancelled);
     out.bios_on_card = card.map(crate::bios::on_card).unwrap_or_default();
@@ -1126,9 +1130,13 @@ pub fn look_media(out: &mut Scan, picked: &[PathBuf], look: MediaLook, progress:
     }
     // (each list's folders counted as one game more)
     let total = games_n + lists.len();
-    out.lists = lists.iter().enumerate().map(|(k, l)| {
+    // (each list's own covers and videos found once, here, kept for the
+    // copy: it doesn't look through the folders again)
+    out.lists = lists.iter_mut().enumerate().map(|(k, l)| {
         progress(ScanProgress::Media { done: games_n + k, total, system: None });
-        let all = crate::esmedia::everything(l, look.covers, look.videos);
+        let named = crate::esmedia::look_named(l, look.covers, look.videos);
+        let all = named.files.clone();
+        l.named = Some(named);
         ListInfo {
             dir: l.dir.display().to_string(),
             entries: l.entries.len(),
@@ -1164,6 +1172,7 @@ pub fn merge(parts: Vec<Scan>) -> Scan {
         out.left_out.extend(p.left_out);
         out.other += p.other;
         out.cut |= p.cut;
+        out.folders.extend(p.folders);
         out.bios_on_card = p.bios_on_card;
     }
     out
@@ -1510,6 +1519,21 @@ impl Job {
         self.make != Make::Same && self.names().iter().any(|n| self.made_dir(base).join(n).exists())
     }
 
+    /// Which game this is, as made: its files, what it is made into and at
+    /// which quality (the same game at another quality is another)
+    pub fn key(&self) -> String {
+        let mains: Vec<&Path> = self.found.units.iter().map(|u| u.main.as_path()).collect();
+        format!("{mains:?}|{:?}|{:?}", self.make, self.preset)
+    }
+
+    /// The files it is made into in `base` (none for a game copied as it is)
+    pub fn made_files(&self, base: &Path) -> Vec<PathBuf> {
+        if self.make == Make::Same {
+            return Vec::new();
+        }
+        self.names().iter().map(|n| self.made_dir(base).join(n)).collect()
+    }
+
     /// Bytes the card needs for it, about (made into something, the
     /// estimate)
     pub fn bytes(&self) -> u64 {
@@ -1595,6 +1619,18 @@ pub struct Sent {
     pub bios_failed: Vec<(String, String)>,
     /// EmulationStation lists' entries, covers and videos brought (esmedia.rs)
     pub media: crate::esmedia::Brought,
+    /// Audio and video files copied (audio.rs), those on the card already,
+    /// and those not copied: name and why
+    pub audio: usize,
+    pub audio_there: usize,
+    pub audio_failed: Vec<(String, String)>,
+    /// Of those copied: how many were made smaller or converted first
+    /// (audioconv.rs, shrink.rs's film), their bytes before and after, and
+    /// those that couldn't be and went as they are: name and why
+    pub audio_made: usize,
+    pub audio_bytes_before: u64,
+    pub audio_bytes_after: u64,
+    pub audio_as_they_were: Vec<(String, String)>,
     /// The items copied, by their place in the send's list, for their covers
     #[serde(skip)]
     pub copied_items: Vec<usize>,
@@ -1764,6 +1800,15 @@ impl Times {
 pub fn put_file(dir: &Path, name: &str, from: &Path, check: bool) -> Result<(), String> {
     let n = std::fs::metadata(from).map_err(|e| format!("Reading {}: {e}", from.display()))?.len();
     put_all(&[(dir.to_path_buf(), name.to_string(), From::File(from), n)], &mut |_| {}, &|| false, check)
+}
+
+/// Files already read put onto the card together (put_all): each to a
+/// hidden name, handed to the card, then the card told to write out once
+/// for them all, and only then each renamed into place. `progress`: the
+/// bytes of them all written so far
+pub fn put_many(files: &[(PathBuf, String, &[u8])], progress: &mut dyn FnMut(u64), cancelled: &dyn Fn() -> bool, check: bool) -> Result<(), String> {
+    let puts: Vec<Put> = files.iter().map(|(d, n, b)| (d.clone(), n.clone(), From::Bytes(b), b.len() as u64)).collect();
+    put_all(&puts, progress, cancelled, check)
 }
 
 /// Where a file put comes from: a file (opened when its turn comes, so a
@@ -1993,6 +2038,19 @@ mod tests {
     }
 
     #[test]
+    fn the_folders_picked_are_named_apart_from_the_files() {
+        let d = temp("picked");
+        file(&d, "SNES/Chrono Trigger.sfc", b"sfc");
+        file(&d, "Mario.nes", b"NES\x1a");
+        let picked = [d.join("SNES"), d.join("Mario.nes")];
+        let parts: Vec<Scan> = picked.iter().map(|p| scan(std::slice::from_ref(p), None, &mut |_| {}, &|| false)).collect();
+        assert_eq!(parts[0].folders, vec![d.join("SNES").to_string_lossy().into_owned()]);
+        assert!(parts[1].folders.is_empty());
+        // as main.rs joins a look per picked path
+        assert_eq!(merge(parts).folders, vec![d.join("SNES").to_string_lossy().into_owned()]);
+    }
+
+    #[test]
     fn games_by_extension_folder_and_zip() {
         let d = temp("kinds");
         file(&d, "Mario.nes", b"NES\x1a");
@@ -2029,12 +2087,12 @@ mod tests {
         let s = scan(std::slice::from_ref(&d), None, &mut |_| {}, &|| false);
         let tag = |n: &str| found(&s, n).tag;
         assert_eq!(tag("Mario").as_deref(), Some("NES"));
-        assert_eq!(found(&s, "Mario").why, "by its .nes");
+        assert_eq!(found(&s, "Mario").why, "by extension: .nes");
         assert_eq!(tag("Zelda").as_deref(), Some("GBA"));
         assert_eq!(tag("Game").as_deref(), Some("NGPC"));
         assert_eq!(tag("Old").as_deref(), Some("NGP"));
         assert_eq!(tag("Pitfall").as_deref(), Some("A2600"));
-        assert_eq!(found(&s, "Pitfall").why, "by its folder, Atari 2600");
+        assert_eq!(found(&s, "Pitfall").why, "by folder: Atari 2600");
         assert_eq!(tag("Mystery"), None);
         assert_eq!(found(&s, "Mystery").choices, ["A2600", "COLECO", "A5200", "VECTREX", "A7800", "MD"]);
         assert_eq!(tag("Tetris").as_deref(), Some("GB"));
@@ -2145,7 +2203,7 @@ mod tests {
         let s = scan(&[d.join("Dreamcast")], None, &mut |_| {}, &|| false);
         let g = found(&s, "Skies");
         assert_eq!((g.tag.as_deref(), g.discs), (Some("DC"), 2));
-        assert_eq!(g.why, "by its folder, Dreamcast");
+        assert_eq!(g.why, "by folder: Dreamcast");
         assert_eq!(s.placed(g.id, "DC").unwrap().playlist.unwrap().1, ".Skies/Skies (Disc 1).chd\n.Skies/Skies (Disc 2).chd\n");
         assert_eq!(s.games.len(), 1);
         assert_eq!(s.left_out, [LeftOut { path: d.join("Dreamcast/Lost.m3u").display().to_string(),

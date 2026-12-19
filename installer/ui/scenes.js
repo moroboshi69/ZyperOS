@@ -25,8 +25,9 @@ class Scenes {
 		this.ctl = null;
 	}
 	// One of "paper", "bone", "hydrant", "sock"; the same one again goes on
+	// (one resting, finish(), starts over)
 	start(kind) {
-		if (kind === this.kind) return;
+		if (kind === this.kind && this.ctl && this.ctl.on) return;
 		this.stop();
 		this.kind = kind;
 		this.ctl = { on: true, pct: 0, what: "ZYPEROS" };
@@ -38,8 +39,16 @@ class Scenes {
 		this.ctl = null;
 		this.kind = null;
 		this.lane.replaceChildren();
+		this.lane.classList.remove("rested");
 		this.lane.style.background = "";
 		this.lane.hidden = true;
+	}
+	// Its job done: Zyper's round goes `rounds` more times, then the scene
+	// rests, every part still where it is, as Beehive's scenes rest after
+	// their finish. Again while it finishes, nothing
+	finish(rounds) {
+		if (!this.ctl || this.ctl.left !== undefined) return;
+		this.ctl.left = rounds;
 	}
 	// The paper's headline: what is downloading, how far along
 	progress(pct, what) {
@@ -58,6 +67,17 @@ function sceneRun(lane, kind, ctl) {
 	const clearInterval = (id) => window.clearInterval(id);
 	const requestAnimationFrame = (fn) => window.requestAnimationFrame((t) => { if (alive()) fn(t); });
 	const quiet = (p) => p;
+	// Each round of Zyper's (a scene's own loop) starts here: false once
+	// finish()'s rounds are done, when every loop and timer stops and the
+	// lane holds still
+	const roundOn = () => {
+		if (ctl.left === undefined || ctl.left-- > 0) return true;
+		ctl.on = false;
+		// (the clouds, lights and the like that loop without end held too)
+		for (const a of lane.getAnimations({ subtree: true })) a.pause();
+		lane.classList.add("rested");
+		return false;
+	};
 
 	// A pixel picture from rows of letters, each a color in `pal` ("." none)
 	function pix(rows, pal, c = 2) {
@@ -171,16 +191,13 @@ function sceneRun(lane, kind, ctl) {
 			// it leaves his hand
 			paperboy() {
 				const b = piece(lane, pix(BIKE, { h: "#d8432f", f: "#e8b98f", b: "#3a7bd5", j: "#3a3533", k: K }, 3), 0, 70, 1);
-				const t0 = performance.now();
-				return new Promise((res) => {
-					let thrown = false;
-					(function ride() {
-						const x = 540 - (performance.now() - t0) * 0.09;
-						b.style.left = x + "px"; b.style.bottom = (70 + (Math.floor(x / 6) % 2)) + "px";
-						if (!thrown && x < 400) { thrown = true; res({ x: x + 6, y: 50 }); }
-						if (x > -40) requestAnimationFrame(ride); else b.remove();
-					})();
-				});
+				// across at 0.09 px a ms, the bike a pixel up and down every 6 px
+				// (one animation each, run by the web view, not a frame at a time
+				// here: a moved left restyles and lays out the lane each frame)
+				const ms = (540 + 40) / 0.09;
+				b.animate([{ transform: "translateX(540px)" }, { transform: "translateX(-40px)" }], { duration: ms, easing: "linear" }).finished.then(() => b.remove(), () => {});
+				b.firstElementChild.animate([{ transform: "translateY(0)" }, { transform: "translateY(-1px)" }], { duration: 12 / 0.09, iterations: Infinity, easing: "steps(2, jump-none)" });
+				return new Promise((res) => setTimeout(() => res({ x: 400 + 6, y: 50 }), (540 - 400) / 0.09));
 			},
 			// the thump: the birds take off and come back later; the flag pops up
 			thump() {
@@ -203,7 +220,7 @@ function sceneRun(lane, kind, ctl) {
 		sky(lane, "#6fb2ea 0%,#a9d4f2 60%,#d9eef7 100%");
 		for (let i = 0; i < 3; i++) cross(piece(lane, pix(CLOUD, { w: "#ffffff", s: "#dde6ee" }, 3), 0, 150 + i * 12, 0), -80, 540, rnd(50000, 80000), rnd(0, 50000));
 		// a plane, far up, its trail
-		const plane = piece(lane, '<div style="width:60px;height:2px;background:linear-gradient(90deg,#fff0,#ffffffcc)"></div><div style="position:absolute;left:58px;top:-1px;width:6px;height:3px;background:#dfe3e8"></div>', 0, 182, 0);
+		const plane = piece(lane, '<div style="width:60px;height:2px;background:linear-gradient(90deg,#fff0,#ffffffcc)"></div><div style="position:absolute;left:58px;top:-1px;width:6px;height:3px;background:#dfe3e8"></div>', 0, Math.min(182, lane.clientHeight - 18), 0);
 		cross(plane, -80, 560, 45000, rnd(0, 45000));
 		// the house
 		const house = '<svg width="220" height="150" shape-rendering="crispEdges">'
@@ -386,7 +403,7 @@ function sceneRun(lane, kind, ctl) {
 			+ '<polygon points="0,110 80,64 150,96 230,56 330,100 420,62 520,104 520,110" fill="#7fa7a0"/></svg>', 0, 40, 0);
 		// birds in a V, crossing high up
 		quiet((async function geese() { for (;;) { await later(rnd(8000, 15000));
-			const v = piece(lane, [0, 1, 2, 3, 4].map((i) => '<div style="position:absolute;left:' + (i * 10) + "px;top:" + Math.abs(i - 2) * 6 + 'px">' + pix(BIRD_UP, { k: "#3d4a55" }, 2) + "</div>").join(""), 0, 170, 0);
+			const v = piece(lane, [0, 1, 2, 3, 4].map((i) => '<div style="position:absolute;left:' + (i * 10) + "px;top:" + Math.abs(i - 2) * 6 + 'px">' + pix(BIRD_UP, { k: "#3d4a55" }, 2) + "</div>").join(""), 0, Math.min(170, lane.clientHeight - 30), 0);
 			v.style.width = "60px";
 			const fl = setInterval(() => v.querySelectorAll("div").forEach((d, i) => d.innerHTML = pix((Date.now() / 200 + i) % 2 < 1 ? BIRD_UP : BIRD_DOWN, { k: "#3d4a55" }, 2)), 200);
 			v.animate([{ transform: "translateX(560px)" }, { transform: "translateX(-80px)" }], { duration: 16000 }).onfinish = () => { clearInterval(fl); v.remove(); };
@@ -484,7 +501,9 @@ function sceneRun(lane, kind, ctl) {
 			const [w, h] = box[pose];
 			this.w = w * CELL;
 			this.el.src = "zyper/" + pose + "-" + (f % N[pose]) + ".svg";
-			this.el.style.width = this.w + "px"; this.el.style.height = h * CELL + "px";
+			// (its size set only when it changes: each set restyles it)
+			const size = this.w + "x" + h;
+			if (this.size !== size) { this.size = size; this.el.style.width = this.w + "px"; this.el.style.height = h * CELL + "px"; }
 			at(this.el, this.x - this.w / 2, this.y, 0, this.dir < 0);
 		}
 		async play(pose, frames, ms) { for (let f = 0; f < frames; f++) { this.put(pose, f); await wait(ms); } }
@@ -500,13 +519,15 @@ function sceneRun(lane, kind, ctl) {
 		for (let k = 0; k < n; k++) {
 			const b = document.createElement("div"); b.className = "bit"; b.style.background = colors[k % colors.length]; lane.append(b);
 			const vx = (Math.random() - 0.5) * spread, vy = up * (0.6 + Math.random() * 0.6);
-			const t0 = performance.now();
-			(function fly() {
-				const t = (performance.now() - t0) / life;
-				if (t >= 1) return b.remove();
-				at(b, x + vx * t, Math.max(0, y + vy * t - 140 * t * t)); b.style.opacity = 1 - t * t;
-				requestAnimationFrame(fly);
-			})();
+			// its arc and fade as one animation, run by the web view (each
+			// step moved here was the lane restyled and laid out again)
+			at(b, x, y);
+			const frames = [];
+			for (let i = 0; i <= 16; i++) {
+				const t = i / 16, dy = Math.max(0, y + vy * t - 140 * t * t) - y;
+				frames.push({ transform: "translate(" + vx * t + "px," + -dy + "px)", opacity: 1 - t * t });
+			}
+			b.animate(frames, { duration: life, easing: "linear" }).finished.then(() => b.remove(), () => {});
 		}
 	}
 
@@ -515,6 +536,7 @@ function sceneRun(lane, kind, ctl) {
 		const z = new Dog(lane); z.x = 90; let scrap = null, round = 0;
 		const HEAD = ["%w% %p% DOWNLOADED", "EXTRA! STILL DOWNLOADING: %p%", "LOCAL DOG EATS NEWS · %p%"];
 		for (;;) {
+			if (!roundOn()) return;
 			await z.play("wag", 12, 110);
 			// thrown in from off the lane, spinning, bounces twice
 			// the paperboy rides by and throws it
@@ -561,6 +583,7 @@ function sceneRun(lane, kind, ctl) {
 		const z = new Dog(lane); let n = 0, mounds = [];
 		const tally = document.createElement("span"); tally.className = "tally"; lane.append(tally);
 		for (;;) {
+			if (!roundOn()) return;
 			z.x = -70; z.dir = 1;
 			await z.go("carry-bone", 170, 3.5, 75);
 			await z.go("sniff", 210, 1.5, 110); z.turn(); await z.go("sniff", 190, 1.5, 110); z.turn();
@@ -620,6 +643,7 @@ function sceneRun(lane, kind, ctl) {
 		const z = new Dog(lane); let round = 0;
 		const h = prop(lane, "hydrant"); h.style.zIndex = 6; const HX = 360; at(h, HX, 0);
 		for (;;) {
+			if (!roundOn()) return;
 			z.x = -70; z.dir = 1;
 			await z.go("sniff", HX - 40, 2, 100);
 			await z.play("sniff", 10, 140);
@@ -655,6 +679,7 @@ function sceneRun(lane, kind, ctl) {
 		const z = new Dog(lane);
 		const line = document.createElement("div"); line.className = "line"; line.style.cssText += "left:222px;width:264px;bottom:134px;z-index:2"; lane.append(line);
 		for (;;) {
+			if (!roundOn()) return;
 			const s = prop(lane, "sock"); let sw = 0;
 			const swing = setInterval(() => { sw += 0.2; at(s, 340, 94, Math.sin(sw) * 8); s.style.transformOrigin = "50% 0"; }, 40);
 			z.x = -60; z.dir = 1;

@@ -13,42 +13,55 @@ const reduced = () => motionless.matches;
 class SendScene {
   constructor(el) {
     this.el = el; this.timers = []; this.total = 1; this.current = -1; this.flowers = 0; this.pendingTired = 0;
-    this.bars = el.querySelectorAll(".bar").length;
+    // The handheld screen's bars and tick, marked on themselves ("on"), not
+    // on the scene: a mark on the scene restyles every pixel of it
+    this.barEls = [...el.querySelectorAll(".bar")]; this.bars = this.barEls.length; this.lit = 0;
+    this.ticks = [...el.querySelectorAll(".check")];
     document.addEventListener("visibilitychange", () => el.classList.toggle("paused", document.hidden));
-    el.querySelector(".a-bee").addEventListener("animationiteration", (e) => {
-      if (e.animationName.endsWith("send-fly") && el.dataset.tired !== String(this.pendingTired)) el.dataset.tired = this.pendingTired;
+    // Drawn into a canvas (scene-canvas.js); the bee tires between his trips,
+    // at a loop's start
+    this.art = new SceneCanvas(el, {
+      onIteration: (name) => {
+        if (name.endsWith("send-fly") && el.dataset.tired !== String(this.pendingTired)) el.dataset.tired = this.pendingTired;
+      },
     });
   }
   q(s) { return this.el.querySelector(s); }
   qa(s) { return [...this.el.querySelectorAll(s)]; }
   later(ms, fn) { this.timers.push(setTimeout(fn, ms)); }
+  // The first `n` bars lit, only those that change touched
+  bar(n) {
+    if (n === this.lit) return;
+    this.barEls.forEach((b, i) => { if ((i < n) !== (i < this.lit)) b.classList.toggle("on", i < n); });
+    this.lit = n;
+  }
+  tick(on) { this.ticks.forEach((t) => t.classList.toggle("on", on)); }
   reset() {
     this.timers.forEach(clearTimeout); this.timers = [];
     this.qa("*").forEach((n) => n.getAnimations && n.getAnimations().forEach((a) => !(a instanceof CSSAnimation) && a.effect?.target === n && a.cancel()));
     this.qa(".a-bee, .mini, .cloud, .hh").forEach((n) => (n.style.transform = ""));
     this.q(".garden").replaceChildren(); this.q(".dropped").replaceChildren();
-    this.el.classList.remove("idle", "leaving", "done", "stopped", "shrug", "putdown", "carrying", "raining", "dizzy", "level", "run");
+    this.el.classList.remove("idle", "leaving", "done", "stopped", "shrug", "putdown", "carrying", "raining", "dizzy", "run");
+    this.bar(0); this.tick(false);
     this.flowers = 0;
   }
   start(total) {
     this.reset();
     this.total = Math.max(1, total); this.current = -1;
-    Object.assign(this.el.dataset, { tod: 0, tired: 0, bar: 0 });
+    Object.assign(this.el.dataset, { tod: 0, tired: 0 });
     this.pendingTired = 0;
-    void this.el.offsetWidth;
+    this.art.flush();
     this.el.classList.add("run");
   }
   game(i) {
     while (this.current >= 0 && this.current < i) { this.current++; this.sent(); }
     this.current = i;
-    this.el.dataset.bar = 0;
+    this.bar(0);
     this.overall(i / this.total);
   }
   fraction(f) {
     f = Math.max(0, Math.min(1, f));
-    // (only when it changes: each set restyles the scene)
-    const bar = String(Math.round(f * this.bars));
-    if (this.el.dataset.bar !== bar) this.el.dataset.bar = bar;
+    this.bar(Math.round(f * this.bars));
     this.overall((Math.max(0, this.current) + f) / this.total);
   }
   overall(p) {
@@ -58,8 +71,8 @@ class SendScene {
   }
   // A game is on the card: a tick on the handheld's screen, a flower by the fence.
   sent() {
-    this.el.classList.add("level");
-    this.later(1200, () => this.el.classList.remove("level"));
+    this.tick(true);
+    this.later(1200, () => this.tick(false));
     const x = SLOTS[this.flowers % SLOTS.length], c = ["fa", "fb", "fc", "fy"][this.flowers % 4];
     this.flowers++;
     const g = document.createElementNS(NS, "g");
@@ -71,13 +84,14 @@ class SendScene {
     this.q(".garden").append(g);
   }
   freeze() {
-    const carrying = getComputedStyle(this.q(".held")).opacity === "1";
-    const parts = this.qa(".a-bee, .mini, .cloud").map((n) => [n, getComputedStyle(n).transform]);
-    this.el.classList.remove("run", "level");
+    const carrying = this.art.opacity(this.q(".held")) === 1;
+    const parts = this.qa(".a-bee, .mini, .cloud").map((n) => [n, this.art.transform(n)]);
+    this.el.classList.remove("run");
+    this.tick(false);
     for (const [n, t] of parts) n.style.transform = t === "none" ? "" : t;
     return carrying;
   }
-  pos(n) { const m = new DOMMatrixReadOnly(getComputedStyle(n).transform); return [Math.round(m.e), Math.round(m.f)]; }
+  pos(n) { const m = new DOMMatrixReadOnly(this.art.transform(n)); return [Math.round(m.e), Math.round(m.f)]; }
   path(n, pts, speed, then, iterations = 1) {
     const frames = [], lens = [];
     let total = 0;
@@ -87,14 +101,14 @@ class SendScene {
       frames.push({ transform: `translate(${p[0]}px, ${p[1]}px)`, offset: acc / total, easing: i < lens.length ? `steps(${lens[i]})` : "linear" });
       if (i < lens.length) acc += lens[i];
     });
-    const a = n.animate(frames, { duration: reduced() ? 0 : (total / speed) * 1000, fill: "forwards", iterations: reduced() ? 1 : iterations });
+    const a = this.art.animate(n, frames, { duration: reduced() ? 0 : (total / speed) * 1000, fill: "forwards", iterations: reduced() ? 1 : iterations });
     if (then) a.finished.then(then, () => {});
     return a;
   }
   done() {
     if (!this.el.classList.contains("run")) return;
     if (this.current >= 0) this.sent();
-    this.el.dataset.bar = this.bars;
+    this.bar(this.bars);
     this.freeze();
     this.el.classList.add("done");
     const bee = this.q(".a-bee"), [bx, by] = this.pos(bee);
@@ -104,7 +118,7 @@ class SendScene {
     for (let k = 0; k <= 20; k++) { const a = Math.PI / 2 + (k / 20) * 2 * Math.PI; loop.push([Math.round(85 + 6 * Math.cos(a)), Math.round(3 + 4 * Math.sin(a))]); }
     this.path(bee, [[bx, by], loop[0]], 30, () => this.path(bee, loop, 22, null, LOOPS));
     // the handheld hops for joy
-    if (!reduced()) this.q(".hh").animate([0, -3, -4, -3, 0, 0, -2, 0].map((y) => ({ transform: `translateY(${y}px)` })),
+    if (!reduced()) this.art.animate(this.q(".hh"), [0, -3, -4, -3, 0, 0, -2, 0].map((y) => ({ transform: `translateY(${y}px)` })),
       { duration: 1100, easing: "step-end", delay: 300, iterations: 5, endDelay: 300 });
     // every small bee circles it
     const minis = this.qa(".mini"), ring = [];
@@ -125,7 +139,7 @@ class SendScene {
     const bee = this.q(".a-bee"), [bx, by] = this.pos(bee);
     const shrug = () => {
       this.el.classList.add("shrug");
-      if (!reduced()) this.q(".upper").animate([{ transform: "none" }, { transform: "translateY(-1px)" }, { transform: "none" }, { transform: "translateY(-1px)" }, { transform: "none" }],
+      if (!reduced()) this.art.animate(this.q(".upper"), [{ transform: "none" }, { transform: "translateY(-1px)" }, { transform: "none" }, { transform: "translateY(-1px)" }, { transform: "none" }],
         { duration: 700, easing: "step-end", delay: 150 });
       this.later(reason === "failed" ? 3600 : 1700, () => this.fadeOut());
     };

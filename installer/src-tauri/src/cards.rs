@@ -1169,6 +1169,21 @@ fn writable_in(cards: &[Card], id: &str, size: u64) -> Result<(), String> {
 }
 
 /// What a write asked of a handheld's Flash Drive says
+/// Each handheld's screen as it is held, width by height, from its panel
+/// in its profile (src/device/<id>_profile.c's panel_w and panel_h, the
+/// two swapped where the panel is turned a quarter): Audio and Video's
+/// "Fit the screen". Held to the profiles by a test
+const SCREENS: &[(&str, u32, u32)] = &[
+    ("pixel2", 640, 480), ("brick", 1024, 768), ("smartpro", 1280, 720), ("r36s", 640, 480), ("g350", 640, 480),
+    ("smartpros", 1280, 720), ("r36splus", 720, 720), ("r36h", 640, 480), ("rgb20s", 640, 480), ("brickpro", 1024, 768),
+    ("r46h", 1024, 768),
+];
+
+/// The screen of the handheld `id` (one of config/handhelds)
+pub fn screen(id: &str) -> Option<(u32, u32)> {
+    SCREENS.iter().find(|s| s.0 == id).map(|s| (s.1, s.2))
+}
+
 pub fn flash_drive_refused() -> String {
     format!("{FLASH_DRIVE} Nothing was written.")
 }
@@ -1730,6 +1745,17 @@ mod tests {
             })
         };
         let handhelds = fs::read_to_string(repo.join("config/handhelds")).unwrap();
+        // Every handheld's screen, as its profile's panel is held
+        for id in handhelds.lines().filter(|l| !l.trim().is_empty() && !l.starts_with('#')).filter_map(|l| l.split_whitespace().next()) {
+            let profile = fs::read_to_string(repo.join(format!("src/device/{id}_profile.c"))).unwrap();
+            let num = |k: &str| -> u32 {
+                let at = profile.find(&format!(".{k} = ")).unwrap_or_else(|| panic!("{id}: no {k}")) + k.len() + 4;
+                profile[at..].chars().take_while(|c| c.is_ascii_digit()).collect::<String>().parse().unwrap()
+            };
+            let (w, h) = (num("panel_w"), num("panel_h"));
+            let turned = matches!(num("turn"), 90 | 270);
+            assert_eq!(screen(id), Some(if turned { (h, w) } else { (w, h) }), "{id}'s screen");
+        }
         for d in Device::all() {
             let s = d.spec();
             assert!(!s.id.is_empty() && s.id.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit()), "{}", s.id);

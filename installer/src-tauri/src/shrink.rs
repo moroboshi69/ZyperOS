@@ -411,16 +411,42 @@ pub fn video_encoder() -> Option<String> {
     ffmpeg().map(|p| p.display().to_string())
 }
 
+/// A video this computer can make smaller: AVFoundation opens it on a Mac,
+/// ffmpeg anything elsewhere, where it is installed
+pub fn film_reads(src: &Path) -> bool {
+    #[cfg(target_os = "macos")]
+    return mac::reads(src);
+    #[cfg(not(target_os = "macos"))]
+    ffmpeg().is_some()
+}
+
 /// ffmpeg on the PATH
 fn ffmpeg() -> Option<PathBuf> {
     let name = if cfg!(windows) { "ffmpeg.exe" } else { "ffmpeg" };
     std::env::split_paths(&std::env::var_os("PATH")?).map(|d| d.join(name)).find(|p| p.is_file())
 }
 
+/// (box width, box height, video kbit/s, ffmpeg crf, sound kbit/s), as
+/// VideoLevel::how gives them
+pub type How = (u32, u32, u32, u32, u32);
+
 /// Video `src` made smaller at `level`, kept in `cache`: the file to send
 /// (`src` itself where the copy is no smaller)
 pub fn video(src: &Path, level: VideoLevel, cache: &Path) -> Result<PathBuf, String> {
-    let to = kept(cache, src, &format!("video-{}", level.name()), "mp4")?;
+    made(src, level.how(), &format!("video-{}", level.name()), cache)
+}
+
+/// A film or an episode for the Videos part, made to fit inside `bw` by
+/// `bh` (720p, 480p, or the handheld's screen): its picture's bits a second
+/// by its area, 900 kbit/s at 640x480 as the snaps' Balanced has it, from
+/// 700 to 2,500 (720p); its sound at 128 kbit/s, as Light's
+pub fn film(src: &Path, bw: u32, bh: u32, cache: &Path) -> Result<PathBuf, String> {
+    let vbr = ((900.0 * (bw * bh) as f64 / (640.0 * 480.0)) as u32).clamp(700, 2500);
+    made(src, (bw, bh, vbr, 23, 128), &format!("film-{bw}x{bh}"), cache)
+}
+
+fn made(src: &Path, how: How, tag: &str, cache: &Path) -> Result<PathBuf, String> {
+    let to = kept(cache, src, tag, "mp4")?;
     if to.is_file() {
         return Ok(to);
     }
@@ -431,7 +457,7 @@ pub fn video(src: &Path, level: VideoLevel, cache: &Path) -> Result<PathBuf, Str
     std::fs::create_dir_all(dir).map_err(|e| format!("Making {}: {e}", dir.display()))?;
     let part = to.with_extension("part.mp4");
     let _ = std::fs::remove_file(&part);
-    let made = encode(src, &part, level);
+    let made = encode(src, &part, how);
     if let Err(e) = made {
         let _ = std::fs::remove_file(&part);
         return Err(e);
@@ -446,9 +472,9 @@ pub fn video(src: &Path, level: VideoLevel, cache: &Path) -> Result<PathBuf, Str
 }
 
 #[cfg(not(target_os = "macos"))]
-fn encode(src: &Path, out: &Path, level: VideoLevel) -> Result<(), String> {
+fn encode(src: &Path, out: &Path, how: How) -> Result<(), String> {
     let ff = ffmpeg().ok_or("ffmpeg is needed to make videos smaller, and it isn't installed")?;
-    let (bw, bh, _, crf, abr) = level.how();
+    let (bw, bh, _, crf, abr) = how;
     // the shape it is shown at (its width times its pixel aspect), fitted
     // inside the box, never larger, each side even (both sides from the
     // shown shape: force_original_aspect_ratio fits by the stored one, and
@@ -471,8 +497,8 @@ fn encode(src: &Path, out: &Path, level: VideoLevel) -> Result<(), String> {
 }
 
 #[cfg(target_os = "macos")]
-fn encode(src: &Path, out: &Path, level: VideoLevel) -> Result<(), String> {
-    mac::encode(src, out, level)
+fn encode(src: &Path, out: &Path, how: How) -> Result<(), String> {
+    mac::encode(src, out, how)
 }
 
 #[cfg(target_os = "macos")]
@@ -518,8 +544,21 @@ mod mac {
         unsafe { Retained::cast_unchecked(o.retain()) }
     }
 
-    pub fn encode(src: &Path, out: &Path, level: VideoLevel) -> Result<(), String> {
-        let (bw, bh, vbr, _, abr) = level.how();
+    /// AVFoundation finds a picture in it (not in an MKV, an AVI or a
+    /// WebM, which it doesn't open)
+    pub fn reads(src: &Path) -> bool {
+        unsafe {
+            let url = NSURL::fileURLWithPath(&NSString::from_str(&src.to_string_lossy()));
+            let asset = AVURLAsset::URLAssetWithURL_options(&url, None);
+            let Ok(video) = key(AVMediaTypeVideo, "video") else { return false };
+            #[allow(deprecated)]
+            let found = asset.tracksWithMediaType(video).firstObject().is_some();
+            found
+        }
+    }
+
+    pub fn encode(src: &Path, out: &Path, how: How) -> Result<(), String> {
+        let (bw, bh, vbr, _, abr) = how;
         let bad = |what: &str, e: Option<Retained<objc2_foundation::NSError>>| {
             format!("{what}: {}", e.map(|e| e.localizedDescription().to_string()).unwrap_or_else(|| "no reason given".into()))
         };
@@ -686,6 +725,40 @@ mod video_tests {
         assert_eq!(fit(720.0, 480.0, 640, 480), (640, 426), "3:2 as wide and shorter");
         assert_eq!(fit(640.0, 480.0, 320, 240), (320, 240));
         assert_eq!(fit(256.0, 224.0, 640, 480), (256, 224), "never made larger");
+    }
+
+    /// A film in the folder ZYPEROS_TEST_VIDEOS names (film.mp4, 1280x720,
+    /// and film.mkv, the same in an MKV) made to fit a 640x480 screen, its
+    /// length kept; the MKV readable here only where ffmpeg makes it, and
+    /// each one's bitrate read for the page's estimate (audio.rs's scan)
+    #[test]
+    #[ignore]
+    fn a_film_is_made_to_fit_the_screen() {
+        let dir = PathBuf::from(std::env::var("ZYPEROS_TEST_VIDEOS").expect("ZYPEROS_TEST_VIDEOS"));
+        let cache = dir.join("cache-film");
+        let _ = std::fs::remove_dir_all(&cache);
+        let src = dir.join("film.mp4");
+        assert!(film_reads(&src));
+        assert_eq!(film_reads(&dir.join("film.mkv")), !cfg!(target_os = "macos"), "AVFoundation opens no MKV");
+        let made = film(&src, 640, 480, &cache).unwrap();
+        assert_ne!(made, src);
+        let (a, b) = (std::fs::metadata(&src).unwrap().len(), std::fs::metadata(&made).unwrap().len());
+        assert!(b < a / 3, "{a} -> {b}");
+        let line = std::process::Command::new("ffprobe")
+            .args(["-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height:format=duration", "-of", "csv=p=0"])
+            .arg(&made).output().unwrap();
+        let text = String::from_utf8_lossy(&line.stdout);
+        assert!(text.starts_with("640,360"), "{text}");
+        let secs: f64 = text.lines().last().unwrap().trim().parse().unwrap();
+        assert!((secs - 8.0).abs() < 0.2, "{secs}");
+        let items = crate::audio::scan(crate::audio::Kind::Videos, &[dir.join("film.mp4").display().to_string(), dir.join("film.mkv").display().to_string()], None);
+        for it in &items {
+            let t = &it.tracks[0];
+            // 8 MB over 8 seconds: about 8,000 kbit/s
+            assert!(t.kbps.is_some_and(|k| (7500..8500).contains(&k)), "{}: {:?}", t.rel, t.kbps);
+        }
+        assert_eq!(items.len(), 2);
+        let _ = std::fs::remove_dir_all(&cache);
     }
 
     /// Snaps in the folder ZYPEROS_TEST_VIDEOS names (wide.mp4, 640x480 at

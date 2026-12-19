@@ -89,7 +89,12 @@ pub fn write_here(
     progress: &mut dyn FnMut(Progress),
     cancel: &AtomicBool,
 ) -> Result<(), String> {
-    let cancelled = || cancel.load(Ordering::Relaxed);
+    // Asked between chunks: the page's Pause holds the write here, as it
+    // holds the compressing and the copy (main.rs, pause_point)
+    let cancelled = || {
+        crate::pause_point(cancel);
+        cancel.load(Ordering::Relaxed)
+    };
     crate::cards::writable(card_id, card_bytes)?;
     let len = crate::image::size(source).map_err(|e| format!("Reading the image: {e}"))?;
     let plain = || crate::image::open(source);

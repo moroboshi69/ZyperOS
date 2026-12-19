@@ -34,6 +34,10 @@
 .send-scene { flex: none; display: inline-block; line-height: 0; border-radius: 8px; overflow: hidden; transition: opacity .4s; }
 .send-scene svg { display: block; width: 240px; height: 64px; }
 .send-scene.idle { display: none; }
+/* Drawn into a canvas (scene-canvas.js): the SVG and these styles are the
+   scene, read, not shown */
+.send-scene.canvas svg { display: none; }
+.send-scene .scene-canvas { display: block; width: 240px; height: 64px; }
 .send-scene.leaving { opacity: 0; }
 .send-scene.run .wings { animation: send-flap .16s step-end infinite; }
 .send-scene.run .bob { animation: send-bob .48s step-end infinite; }
@@ -117,17 +121,8 @@
 @keyframes send-hh-normal { 0% { opacity: 1; } 60% { opacity: 0; } 88% { opacity: 1; } 100% { opacity: 1; } }
 .send-scene .bar { opacity: 0; }
 .send-scene .check { opacity: 0; }
-.send-scene.level .check { opacity: 1; }
-.send-scene[data-bar="1"] .bar:nth-child(-n+1) { opacity: 1; }
-.send-scene[data-bar="2"] .bar:nth-child(-n+2) { opacity: 1; }
-.send-scene[data-bar="3"] .bar:nth-child(-n+3) { opacity: 1; }
-.send-scene[data-bar="4"] .bar:nth-child(-n+4) { opacity: 1; }
-.send-scene[data-bar="5"] .bar:nth-child(-n+5) { opacity: 1; }
-.send-scene[data-bar="6"] .bar:nth-child(-n+6) { opacity: 1; }
-.send-scene[data-bar="7"] .bar:nth-child(-n+7) { opacity: 1; }
-.send-scene[data-bar="8"] .bar:nth-child(-n+8) { opacity: 1; }
-.send-scene[data-bar="9"] .bar:nth-child(-n+9) { opacity: 1; }
-.send-scene[data-bar="10"] .bar:nth-child(-n+10) { opacity: 1; }
+/* lit by send-scene.js on the bars and the tick themselves (bar, tick) */
+.send-scene .bar.on, .send-scene .check.on { opacity: 1; }
 .send-scene .face, .send-scene .sweat, .send-scene .ant, .send-scene .wings-fast { opacity: 0; }
 .send-scene .f-normal, .send-scene .ant-n { opacity: 1; }
 .send-scene.done .face { opacity: 0; }

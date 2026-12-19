@@ -17,6 +17,7 @@ const reduced = () => motionless.matches;
 const SKY_VARS = ["--sky0", "--sky1", "--sky2", "--sky3", "--sun", "--sun2", "--cloud", "--cloud2", "--hill", "--hill2",
   "--tree", "--tree2", "--treehi", "--trunk", "--grass", "--grass2", "--grasshi"];
 const dark = matchMedia("(prefers-color-scheme: dark)");
+const SKY_STEPS = 16;
 const rgb = (c) => {
   c = c.trim();
   const m = c.match(/^#([0-9a-f]{6})$/i);
@@ -38,8 +39,11 @@ class BeeScene {
     this.el = el; this.timers = []; this.flowers = 0; this.pendingTired = 0; this.shown = {};
     // Tiredness changes only between trips, so the flight never jumps.
     document.addEventListener("visibilitychange", () => el.classList.toggle("paused", document.hidden));
-    el.querySelector(".a-bee").addEventListener("animationiteration", (e) => {
-      if (e.animationName.startsWith("bee-meadow-fly") && el.dataset.tired !== String(this.pendingTired)) el.dataset.tired = this.pendingTired;
+    // Drawn into a canvas (scene-canvas.js); the bee tires between trips
+    this.art = new SceneCanvas(el, {
+      onIteration: (name) => {
+        if (name.startsWith("bee-meadow-fly") && el.dataset.tired !== String(this.pendingTired)) el.dataset.tired = this.pendingTired;
+      },
     });
   }
   q(s) { return this.el.querySelector(s); }
@@ -67,6 +71,11 @@ class BeeScene {
   }
   // The sky at f, from 0 (night, or morning in the light theme) to 4 (sunrise, or evening).
   sky(f) {
+    // In steps, SKY_STEPS between two times of day: each step sets the sky's
+    // colours on the scene, and every pixel of it is drawn again. A step is
+    // a few levels of a colour, too small to see, where every progress the
+    // compressing reports moved them by one
+    f = Math.round(f * SKY_STEPS) / SKY_STEPS;
     const st = this.stages();
     const i = Math.min(3, Math.floor(f)), t = Math.min(1, f - i), a = st[i], b = st[i + 1];
     // Only what changes is set: each colour set restyles every pixel of the
@@ -110,7 +119,7 @@ class BeeScene {
   start() {
     this.reset();
     this.el.dataset.tod = 0; this.el.dataset.tired = 0; this.pendingTired = 0;
-    void this.el.offsetWidth;
+    this.art.flush();
     this.el.classList.add("run");
   }
   progress(p) {
@@ -129,19 +138,19 @@ class BeeScene {
     this.q(".garden").append(g);
   }
   gameFailed() {
-    this.el.classList.remove("raining"); void this.el.offsetWidth;
+    this.el.classList.remove("raining"); this.art.flush();
     this.el.classList.add("raining");
     this.later(4000, () => this.el.classList.remove("raining"));
   }
   // Freeze every moving part where it is, then stop the loop.
   freeze() {
-    const carrying = getComputedStyle(this.q(".held")).opacity === "1";
-    const parts = this.qa(".a-bee, .mini, .cloud").map((n) => [n, getComputedStyle(n).transform]);
+    const carrying = this.art.opacity(this.q(".held")) === 1;
+    const parts = this.qa(".a-bee, .mini, .cloud").map((n) => [n, this.art.transform(n)]);
     this.el.classList.remove("run");
     for (const [n, t] of parts) n.style.transform = t === "none" ? "" : t;
     return carrying;
   }
-  pos(n) { const m = new DOMMatrixReadOnly(getComputedStyle(n).transform); return [Math.round(m.e), Math.round(m.f)]; }
+  pos(n) { const m = new DOMMatrixReadOnly(this.art.transform(n)); return [Math.round(m.e), Math.round(m.f)]; }
   // Hop through points in whole pixels at `speed` px per second (Web Animations, one call).
   path(n, pts, speed, then) {
     const frames = [], lens = [];
@@ -152,7 +161,7 @@ class BeeScene {
       frames.push({ transform: `translate(${p[0]}px, ${p[1]}px)`, offset: acc / total, easing: i < lens.length ? `steps(${lens[i]})` : "linear" });
       if (i < lens.length) acc += lens[i];
     });
-    const a = n.animate(frames, { duration: reduced() ? 0 : (total / speed) * 1000, fill: "forwards" });
+    const a = this.art.animate(n, frames, { duration: reduced() ? 0 : (total / speed) * 1000, fill: "forwards" });
     if (then) a.finished.then(then, () => {});
     return a;
   }
@@ -184,7 +193,7 @@ class BeeScene {
     const [bx, by] = this.pos(bee);
     const shrug = () => {
       this.el.classList.add("shrug");
-      if (!reduced()) this.q(".upper").animate([{ transform: "none" }, { transform: "translateY(-1px)" }, { transform: "none" }, { transform: "translateY(-1px)" }, { transform: "none" }],
+      if (!reduced()) this.art.animate(this.q(".upper"), [{ transform: "none" }, { transform: "translateY(-1px)" }, { transform: "none" }, { transform: "translateY(-1px)" }, { transform: "none" }],
         { duration: 700, easing: "step-end", delay: 150 });
       this.later(reduced() ? 1500 : 1600, () => this.fadeOut());
     };

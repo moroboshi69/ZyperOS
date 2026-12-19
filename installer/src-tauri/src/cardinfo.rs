@@ -106,7 +106,7 @@ pub fn game_media(volume: &Path, folder: &str, file: &str, name: &str, list: Opt
     let own = |ext: &str| Some(root.join(".media").join(format!("{name}.{ext}"))).filter(|p| p.is_file());
     let (mut art, mut video) = (own("png"), own("mp4"));
     if art.is_none() || video.is_none() {
-        let empty = crate::esmedia::List { dir: root.clone(), entries: Vec::new() };
+        let empty = crate::esmedia::List { dir: root.clone(), entries: Vec::new(), named: None };
         let rel: Vec<String> = file.split('/').map(str::to_string).collect();
         let m = crate::esmedia::find(list.unwrap_or(&empty), 0, &[rel], art.is_none(), video.is_none());
         art = art.or_else(|| m.covers.into_iter().next().map(|c| c.0));
@@ -165,6 +165,7 @@ pub fn facts(volume: &Path, games: &mut [crate::cardgames::CardGame]) {
             let few = shelf.as_ref().map(|(l, by)| crate::esmedia::List {
                 dir: l.dir.clone(),
                 entries: by.get(&last_name(&g.file)).into_iter().flatten().map(|&i| l.entries[i].clone()).collect(),
+                named: None,
             });
             let (a, v) = game_media(volume, g.folder, &g.file, &g.name, few.as_ref());
             let len = |p: Option<PathBuf>| p.and_then(|p| std::fs::metadata(p).ok()).map(|m| m.len());

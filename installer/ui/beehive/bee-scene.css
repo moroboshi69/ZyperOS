@@ -34,6 +34,10 @@
 .bee-scene { flex: none; display: inline-block; line-height: 0; border-radius: 8px; overflow: hidden; transition: opacity .4s; }
 .bee-scene svg { display: block; width: 240px; height: 64px; }
 .bee-scene.idle { display: none; }
+/* Drawn into a canvas (scene-canvas.js): the SVG and these styles are the
+   scene, read, not shown */
+.bee-scene.canvas svg { display: none; }
+.bee-scene .scene-canvas { display: block; width: 240px; height: 64px; }
 .bee-scene.leaving { opacity: 0; }
 .bee-scene .dusk-only { display: none; }
 :root[data-theme="dark"] .bee-scene .dusk-only { display: inline; }
