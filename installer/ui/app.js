@@ -8020,6 +8020,14 @@ function sfx(name) {
 	}
 	Sfx.play(ctx, ctx.destination, name);
 }
+// Zyper standing beside what he says, or at the end: clicked, he barks (ending.js's bark, as a sound effect)
+const ZYPER_BARK = { style: "happy", size: 1 };
+document.addEventListener("click", (e) => {
+	if (!e.target.closest || !e.target.closest(".say .zy, #zyper") || !settings.sfx) return;
+	const ctx = musicAudio();
+	if (ctx.state !== "running") ctx.resume();
+	Ending.bark(ctx, ctx.destination, ctx.currentTime + 0.02, ZYPER_BARK.style, ZYPER_BARK.size);
+});
 for (const ev of ["pointerdown", "keydown"]) document.addEventListener(ev, () => {
 	const ctx = musicAudio();
 	if (ctx.state === "suspended") ctx.resume().catch(() => {});
