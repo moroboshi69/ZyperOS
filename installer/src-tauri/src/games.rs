@@ -372,11 +372,24 @@ enum InZip {
     Could(Vec<&'static str>),
 }
 
-fn in_zip(p: &Path) -> Option<InZip> {
+/// What is in a zip, and whether it holds an .fds image (bios::needs, so
+/// the zip isn't opened again for that)
+fn in_zip(p: &Path) -> Option<(InZip, bool)> {
+    let names = zip_names(p)?;
+    Some((in_archive(&names, true), has_fds(&names)))
+}
+
+/// The names of the files in a zip, its list read from its end
+pub fn zip_names(p: &Path) -> Option<Vec<String>> {
     let file = std::fs::File::open(p).ok()?;
     let zip = zip::ZipArchive::new(std::io::BufReader::new(file)).ok()?;
-    let names: Option<Vec<String>> = zip.file_names().map(|n| n.ok().map(|n| n.into_owned())).collect();
-    Some(in_archive(&names?, true))
+    zip.file_names().map(|n| n.ok().map(|n| n.into_owned())).collect()
+}
+
+/// Whether a zip's files `names` include an .fds image (a Famicom Disk
+/// System game in a zip on the NES shelf)
+pub fn has_fds(names: &[String]) -> bool {
+    names.iter().any(|n| n.to_ascii_lowercase().ends_with(".fds"))
 }
 
 /// What is in a .7z, as in a zip, its game for any shelf (a shelf that
@@ -435,6 +448,9 @@ struct Found {
     tag: Option<&'static str>,
     choices: Vec<&'static str>,
     why: String,
+    /// Whether its zip holds an .fds image, where its zip was read for its
+    /// shelf (decide): bios::needs doesn't open it again
+    fds: Option<bool>,
 }
 
 /// Whether a game is on the card: nothing of it, all of it as it is here
@@ -742,6 +758,13 @@ fn unit(main: &Path, extra: &[PathBuf]) -> Result<Unit, String> {
 /// `disc`: its shelf as Beehive's read of it said (convert::Unit's
 /// disc_shelf), so a disc Beehive knows isn't read again here
 fn decide(main: &Path, ancestors: &[String], msu_md: bool, disc: Option<&'static str>)
+    -> Result<(Option<&'static str>, Vec<&'static str>, String, Option<bool>), String> {
+    // (what a zip read for its shelf says of an .fds in it, kept: Found::fds)
+    let mut fds = None;
+    decide_shelf(main, ancestors, msu_md, disc, &mut fds).map(|(t, c, w)| (t, c, w, fds))
+}
+
+fn decide_shelf(main: &Path, ancestors: &[String], msu_md: bool, disc: Option<&'static str>, fds: &mut Option<bool>)
     -> Result<(Option<&'static str>, Vec<&'static str>, String), String> {
     let takers = takers(main);
     let e = ext(main);
@@ -783,7 +806,11 @@ fn decide(main: &Path, ancestors: &[String], msu_md: bool, disc: Option<&'static
         }
     }
     if e == "zip" {
-        match in_zip(main) {
+        let read = in_zip(main).map(|(what, f)| {
+            *fds = Some(f);
+            what
+        });
+        match read {
             Some(InZip::Game(t)) => return Ok((Some(t), takers, "by the file in its zip".into())),
             Some(InZip::Nothing) => return Err("is a zip with no game in it".into()),
             Some(InZip::Could(could)) if !could.is_empty() => return Ok((None, could, String::new())),
@@ -934,7 +961,7 @@ pub fn scan_with(picked: &[PathBuf], card: Option<&CardIndex>, look: MediaLook, 
                 }
                 claimed.insert(f.clone());
                 let shelves: Vec<Option<&'static str>> = units.iter().map(&mut read).collect();
-                let (tag, choices, why) = match decide(&units[0].main, &ancestors(&units[0].main), false, shelves[0]) {
+                let (tag, choices, why, fds) = match decide(&units[0].main, &ancestors(&units[0].main), false, shelves[0]) {
                     Ok(d) => d,
                     Err(why) => {
                         left(&mut out, f, why);
@@ -948,7 +975,7 @@ pub fn scan_with(picked: &[PathBuf], card: Option<&CardIndex>, look: MediaLook, 
                     left(&mut out, f, format!("has a name the card can't take: {title}"));
                     continue;
                 }
-                found.push(Found { name: title.clone(), units, title: Some(title), tag, choices, why });
+                found.push(Found { name: title.clone(), units, title: Some(title), tag, choices, why, fds });
             }
             Err(why) => {
                 claimed.insert(f.clone());
@@ -1036,7 +1063,7 @@ pub fn scan_with(picked: &[PathBuf], card: Option<&CardIndex>, look: MediaLook, 
             Ok(u) => {
                 let shelf = read(&u);
                 match decide(f, &ancestors(f), msu_md.contains(f), shelf) {
-                    Ok((tag, choices, why)) => found.push(Found { name: stem(f), units: vec![u], title: None, tag, choices, why }),
+                    Ok((tag, choices, why, fds)) => found.push(Found { name: stem(f), units: vec![u], title: None, tag, choices, why, fds }),
                     Err(why) => left(&mut out, f, why),
                 }
             }
@@ -1227,7 +1254,7 @@ fn wants(g: &Found, conv: &[convert::Unit]) -> (BTreeMap<String, Vec<Make>>, BTr
         .filter(|(_, m)| !m.is_empty())
         .collect();
     let needs: BTreeMap<String, String> = match g.units.first() {
-        Some(u) => makes.keys().filter_map(|t| crate::bios::needs(t, &u.main).map(|k| (t.clone(), k.to_string()))).collect(),
+        Some(u) => makes.keys().filter_map(|t| crate::bios::needs(t, &u.main, g.fds).map(|k| (t.clone(), k.to_string()))).collect(),
         None => BTreeMap::new(),
     };
     (makes, needs)
@@ -1476,7 +1503,7 @@ fn chosen_set(entries: &[Entry], grp: &DiscGroup) -> Result<Chosen, String> {
     let fits = |t: &&'static str| units.iter().all(|u| takers(&u.main).contains(t));
     let tag = first.tag.filter(fits);
     let choices = first.choices.iter().copied().filter(fits).collect();
-    Ok((used, (Found { name: grp.name.clone(), units, title: Some(grp.name.clone()), tag, choices, why: first.why.clone() }, conv)))
+    Ok((used, (Found { name: grp.name.clone(), units, title: Some(grp.name.clone()), tag, choices, why: first.why.clone(), fds: None }, conv)))
 }
 
 /// The playlist the copy would write for discs `paths` on this computer,
@@ -2290,6 +2317,34 @@ mod tests {
         assert!(parts[1].folders.is_empty());
         // as main.rs joins a look per picked path
         assert_eq!(merge(parts).folders, vec![d.join("SNES").to_string_lossy().into_owned()]);
+    }
+
+    /// A zip's list read, small or big, and an .fds in it seen
+    #[test]
+    fn a_zips_list_small_or_big() {
+        let dir = std::env::temp_dir().join(format!("zyperos-ziplist-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let make = |name: &str, bytes: usize| {
+            let p = dir.join(name);
+            let mut w = zip::ZipWriter::new(std::fs::File::create(&p).unwrap());
+            let stored = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+            w.start_file("Game (Japan).fds", stored).unwrap();
+            std::io::Write::write_all(&mut w, &vec![7u8; bytes]).unwrap();
+            w.start_file("readme.txt", stored).unwrap();
+            w.finish().unwrap();
+            p
+        };
+        let small = make("small.zip", 1000);
+        let big = make("big.zip", 3 << 20);
+        for p in [&small, &big] {
+            let names = zip_names(p).unwrap();
+            assert_eq!(names, ["Game (Japan).fds", "readme.txt"], "{}", p.display());
+            assert!(has_fds(&names));
+        }
+        assert_eq!(zip_names(&dir.join("none.zip")), None);
+        std::fs::write(dir.join("broken.zip"), b"not a zip").unwrap();
+        assert_eq!(zip_names(&dir.join("broken.zip")), None);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

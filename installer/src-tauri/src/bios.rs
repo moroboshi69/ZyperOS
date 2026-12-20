@@ -80,17 +80,16 @@ fn ext(p: &Path) -> String {
 /// Whether a zip holds an .fds image (a Famicom Disk System game in a zip on
 /// the NES shelf)
 fn zip_has_fds(p: &Path) -> bool {
-    let Ok(file) = std::fs::File::open(p) else { return false };
-    let Ok(zip) = zip::ZipArchive::new(std::io::BufReader::new(file)) else { return false };
-    let has = zip.file_names().any(|n| n.is_ok_and(|n| n.to_ascii_lowercase().ends_with(".fds")));
-    has
+    crate::games::zip_names(p).is_some_and(|n| crate::games::has_fds(&n))
 }
 
-/// The BIOS a game whose main file is `main` needs on shelf `tag`, by key
-pub fn needs(tag: &str, main: &Path) -> Option<&'static str> {
+/// The BIOS a game whose main file is `main` needs on shelf `tag`, by key.
+/// `fds`: whether its zip holds an .fds, where the look read the zip
+/// already (the zip is opened here only when it didn't)
+pub fn needs(tag: &str, main: &Path, fds: Option<bool>) -> Option<&'static str> {
     let e = ext(main);
     match tag {
-        "NES" if e == "fds" || (e == "zip" && zip_has_fds(main)) => Some("NES-fds"),
+        "NES" if e == "fds" || (e == "zip" && fds.unwrap_or_else(|| zip_has_fds(main))) => Some("NES-fds"),
         "COLECO" => Some("COLECO-all"),
         _ => ALL
             .iter()
@@ -296,15 +295,15 @@ mod tests {
 
     #[test]
     fn what_a_game_needs() {
-        assert_eq!(needs("PCE", Path::new("Dracula X.cue")), Some("PCE-disc"));
-        assert_eq!(needs("PCE", Path::new("Dracula X.hive")), Some("PCE-disc"));
-        assert_eq!(needs("PCE", Path::new("Bonk.zip")), None, "a HuCard needs none");
-        assert_eq!(needs("SATURN", Path::new("Nights.chd")), Some("SATURN-disc"));
-        assert_eq!(needs("DC", Path::new("Crazy Taxi.gdi")), Some("DC-disc"));
-        assert_eq!(needs("COLECO", Path::new("Zaxxon.col")), Some("COLECO-all"));
-        assert_eq!(needs("NES", Path::new("Metroid.fds")), Some("NES-fds"));
-        assert_eq!(needs("NES", Path::new("Metroid.nes")), None);
-        assert_eq!(needs("SNES", Path::new("Zelda.sfc")), None);
+        assert_eq!(needs("PCE", Path::new("Dracula X.cue"), None), Some("PCE-disc"));
+        assert_eq!(needs("PCE", Path::new("Dracula X.hive"), None), Some("PCE-disc"));
+        assert_eq!(needs("PCE", Path::new("Bonk.zip"), None), None, "a HuCard needs none");
+        assert_eq!(needs("SATURN", Path::new("Nights.chd"), None), Some("SATURN-disc"));
+        assert_eq!(needs("DC", Path::new("Crazy Taxi.gdi"), None), Some("DC-disc"));
+        assert_eq!(needs("COLECO", Path::new("Zaxxon.col"), None), Some("COLECO-all"));
+        assert_eq!(needs("NES", Path::new("Metroid.fds"), None), Some("NES-fds"));
+        assert_eq!(needs("NES", Path::new("Metroid.nes"), None), None);
+        assert_eq!(needs("SNES", Path::new("Zelda.sfc"), None), None);
         let optional = |tag: &str| ALL.iter().filter(|b| b.optional && b.tag == tag).count();
         assert_eq!((optional("GBA"), optional("NDS")), (1, 3));
         assert_eq!(by_name("SCPH5501.BIN").map(|(b, n)| (b.key, n)), Some(("PS1-disc", "scph5501.bin")));
@@ -322,7 +321,10 @@ mod tests {
         w.start_file("Zelda no Densetsu (Japan).fds", zip::write::SimpleFileOptions::default()).unwrap();
         std::io::Write::write_all(&mut w, b"FDS").unwrap();
         w.finish().unwrap();
-        assert_eq!(needs("NES", &zip), Some("NES-fds"));
+        assert_eq!(needs("NES", &zip, None), Some("NES-fds"));
+        // what the look read of the zip already is taken, not read again
+        assert_eq!(needs("NES", &zip, Some(false)), None);
+        assert_eq!(needs("NES", &dir.join("not there.zip"), Some(true)), Some("NES-fds"));
         let card = dir.join("card");
         std::fs::create_dir_all(card.join("Bios").join("dc")).unwrap();
         std::fs::write(card.join("Bios").join("disksys.rom"), vec![0u8; 8192]).unwrap();
