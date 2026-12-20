@@ -620,8 +620,6 @@ img.zy, .zy img { image-rendering: pixelated; display: block; }
 /* Zyper says something: a bubble pointing at him */
 .say { display: flex; align-items: flex-end; gap: 10px; }
 .say .zy { flex: none; }
-/* clicked, he barks */
-.say .zy, #zyper { cursor: pointer; }
 .bubble {
 	position: relative;
 	margin-bottom: 14px;
