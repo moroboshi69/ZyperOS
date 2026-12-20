@@ -490,7 +490,7 @@ mod tests {
         write(d.join("src/Album/02.mp3"), "x").unwrap();
         let items = scan(Kind::Music, &[d.join("src/Album").display().to_string()], Some(&card));
         assert_eq!(items[0].tracks.iter().map(|t| t.there).collect::<Vec<_>>(), [true, false]);
-        let pick = Pick { kind: Kind::Music, path: items[0].tracks[1].path.clone(), dest: "Album".into(), rel: "02.mp3".into(), to: None, fit: None };
+        let pick = Pick { kind: Kind::Music, path: items[0].tracks[1].path.clone(), dest: "Album".into(), rel: "02.mp3".into(), to: None, fit: None, tags: None, cover: None, poster: None };
         assert_eq!(place(&card, &pick).unwrap(), (card.join("Music/Album"), "02.mp3".to_string()));
         assert!(place(&card, &Pick { rel: "../x.mp3".into(), ..pick.clone() }).is_err());
         assert!(plays(&pick).is_ok());
