@@ -1598,6 +1598,8 @@ section[data-step=compress] #quality-card { margin: 0 0 10px; }
 .lanes[hidden] { display: none; }
 .lanes.one { grid-template-columns: 1fr; width: min(420px, 100%); }
 .lane { padding: 10px 12px 8px; border: var(--frame) solid var(--edge); border-radius: var(--radius-row); background: var(--surface); min-width: 0; }
+/* the progress page's panels stand on the page, no box (agreed 2026-12-20; the edge kept, clear, so nothing moves) */
+#working .lane { border-color: transparent; background: none; }
 .lane[hidden] { display: none; }
 /* (fenced off: its thousands of pixels change nothing outside it) */
 .lane-scene { position: relative; display: block; width: 240px; height: 64px; margin: 0 auto 8px; overflow: hidden; border-radius: 8px; contain: strict; }

@@ -961,6 +961,8 @@ const SCENE_MAX = 150, SCENE_MIN = 64;
 function sceneFit() {
 	const W = $("working"), sl = $("scene-lane");
 	if (W.hidden || $("zy-lane").hidden || !$("zy-lane").contains(sl)) return;
+	// (not while a height glides: its frames aren't the height to measure from; it fits again at the end)
+	if ([sl, $("zy-lane")].some((el) => el.getAnimations().some((x) => x.id === "glide-h" && x.playState === "running"))) return;
 	sl.style.height = SCENE_MAX + "px";
 	const over = Math.max(0, W.scrollHeight - W.clientHeight);
 	sl.style.height = Math.max(SCENE_MIN, SCENE_MAX - over) + "px";
@@ -968,6 +970,28 @@ function sceneFit() {
 new ResizeObserver(() => sceneFit()).observe($("working"));
 new ResizeObserver(() => sceneFit()).observe($("lanes"));
 new ResizeObserver(() => sceneFit()).observe($("zy-lane"));
+
+// A box whose height changes glides there on the shared spring, never jumps: the ZyperOS panel
+// losing its figures' line once installed, its scene fitted shorter when the copy panel comes
+function glideHeights(els, done) {
+	const last = new Map();
+	const ro = new ResizeObserver((list) => {
+		for (const e of list) {
+			const el = e.target;
+			if (el.getAnimations().some((x) => x.id === "glide-h" && x.playState === "running")) continue;
+			const h = el.getBoundingClientRect().height, was = last.get(el);
+			last.set(el, h);
+			// (not from or to hidden, nor a pixel's change, nor with motion reduced)
+			if (!was || !h || Math.abs(was - h) < 2 || matchMedia("(prefers-reduced-motion: reduce)").matches) continue;
+			const a = el.animate([{ height: was + "px", overflow: "hidden" }, { height: h + "px", overflow: "hidden" }],
+				{ duration: 420, easing: getComputedStyle(document.documentElement).getPropertyValue("--mk-spring").trim() || "ease-out" });
+			a.id = "glide-h";
+			a.finished.then(() => { last.set(el, el.getBoundingClientRect().height); if (done) done(); }, () => {});
+		}
+	});
+	for (const el of els) ro.observe(el);
+}
+glideHeights([$("zy-lane"), $("scene-lane")], () => sceneFit());
 
 function installPanel() {
 	const s = state.install;
