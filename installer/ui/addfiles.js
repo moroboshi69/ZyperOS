@@ -1,44 +1,105 @@
 // Add Files (Easy and Advanced), the Problem fixer, Review's rows and the rest
 // agreed in the mockup (_mockup/easy-advanced.html), over app.js: it works
-// on app.js's state and page (its globals, through E)
+// on app.js's state and page (its globals, through zApp below)
+// app.js's top-level names, reached directly: app.js and this file are both page scripts, so they share one
+// global scope. (This file reached them through eval before, which the app's security policy refuses: it has no
+// 'unsafe-eval'. So none of this file ran in the app; the browser demo, with no policy, hid it.) The functions
+// it replaces with its own versions have setters too
+const zApp = {
+	get $() { return $; },
+	get AV_CZ() { return AV_CZ; },
+	get AV_KINDS() { return AV_KINDS; },
+	get AV_MIME() { return AV_MIME; },
+	get DEMO_AV_FILE() { return DEMO_AV_FILE; },
+	get DEMO_AV_PICK() { return DEMO_AV_PICK; },
+	get FLOW() { return FLOW; },
+	get SHELF_NAME() { return SHELF_NAME; },
+	get TAURI() { return TAURI; },
+	get addGamePaths() { return addGamePaths; },
+	get addable() { return addable; },
+	get artState() { return artState; },
+	get artTodo() { return artTodo; },
+	get avAdd() { return avAdd; },
+	get avBecomes() { return avBecomes; },
+	get avConverts() { return avConverts; },
+	get avCzGroups() { return avCzGroups; }, set avCzGroups(f) { avCzGroups = f; },
+	get avItemKey() { return avItemKey; },
+	get avItems() { return avItems; }, set avItems(f) { avItems = f; },
+	get avOn() { return avOn; },
+	get avOptions() { return avOptions; },
+	get avStop() { return avStop; },
+	get avTrackKey() { return avTrackKey; },
+	get avWont() { return avWont; },
+	get basicBiosMissing() { return basicBiosMissing; },
+	get biosAllFound() { return biosAllFound; },
+	get bytesUrl() { return bytesUrl; },
+	get cantAdd() { return cantAdd; },
+	get cardStage() { return cardStage; },
+	get chooseCardRow() { return chooseCardRow; }, set chooseCardRow(f) { chooseCardRow = f; },
+	get chooseRow() { return chooseRow; }, set chooseRow(f) { chooseRow = f; },
+	get ckey() { return ckey; },
+	get delAsk() { return delAsk; },
+	get demo() { return demo; },
+	get duplicates() { return duplicates; },
+	get gamesCard() { return gamesCard; },
+	get go() { return go; },
+	get hasProb() { return hasProb; },
+	get invoke() { return invoke; },
+	get mediaOf() { return mediaOf; },
+	get music() { return music; },
+	get picked() { return picked; },
+	get popClose() { return popClose; },
+	get probText() { return probText; },
+	get render() { return render; },
+	get renderAvList() { return renderAvList; }, set renderAvList(f) { renderAvList = f; },
+	get renderCardTable() { return renderCardTable; },
+	get renderCzAv() { return renderCzAv; }, set renderCzAv(f) { renderCzAv = f; },
+	get renderDl() { return renderDl; },
+	get renderStatus() { return renderStatus; },
+	get selected() { return selected; },
+	get settings() { return settings; },
+	get size() { return size; },
+	get sm() { return sm; },
+	get sortHeads() { return sortHeads; },
+	get stageCard() { return stageCard; },
+	get state() { return state; },
+};
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 (async () => {
-	// app.js's globals (its top-level let and const) through a global eval; it
-	// runs after app.js, which has set them up
-	const w = window, E = (x) => w.eval(x);
+	const w = window;
 	const d = document, $ = (x) => d.getElementById(x);
 	// the browser's demo (no app around it): its sample files and figures; never in the app
-	const DEMO = !E("TAURI");
+	const DEMO = !zApp.TAURI;
 	// Easy is the app's Basic place (state.basic), its tiles swapped for Easy's box and table
 	const sx = d.createElement("div");
 	sx.className = "sx";
 	$("basic-tiles").after(sx);
 
-	const SN = (t) => E("SHELF_NAME")[t] || t;
+	const SN = (t) => zApp.SHELF_NAME[t] || t;
 	const names = (list, n = 3) => list.length <= n ? list.join(", ") : list.slice(0, n).join(", ") + " and " + (list.length - n) + " more";
 	const sys = (list) => (list.length > 1 ? list.length + " systems: " : "") + names(list);
-	const size = (b) => E("size")(b);
+	const size = (b) => zApp.size(b);
 	const btns = '<div class="sx-btns"><button type="button" class="go" data-sx-add>Add Folders…</button><button type="button" data-sx-add>Add Files…</button></div>';
 	let whichOpen = false;
 	const draw = () => {
-		if (!E("state.basic")) return;
-		const picked = E("picked()");
-		const g = E("state.games");
+		if (!zApp.state.basic) return;
+		const picked = zApp.picked();
+		const g = zApp.state.games;
 		const gsys = [...new Set(picked.map((x) => SN(x.tag)))];
-		const bios = E("biosAllFound()"), bsys = [...new Set(bios.map((f) => SN(f.tag || (f.key || "").split("-")[0])).filter(Boolean))];
-		const miss = E("basicBiosMissing()");
+		const bios = zApp.biosAllFound(), bsys = [...new Set(bios.map((f) => SN(f.tag || (f.key || "").split("-")[0])).filter(Boolean))];
+		const miss = zApp.basicBiosMissing();
 		const msys = [...new Set(miss.map(([b]) => SN(b.tag)))];
 		const av = {};
 		for (const k of ["music", "menu", "books", "videos"]) {
 			let n = 0, b = 0, f = new Set();
-			for (const it of E(`avItems(${JSON.stringify(k)})`)) for (const t of it.tracks)
-				if (E("avOn")(k, it, t)) { n++; b += t.bytes; f.add(it.source + "\n" + it.name); }
+			for (const it of (zApp.avItems((k)))) for (const t of it.tracks)
+				if (zApp.avOn(k, it, t)) { n++; b += t.bytes; f.add(it.source + "\n" + it.name); }
 			av[k] = { n, b, f: f.size };
 		}
-		const cant = E("cantAdd()");
+		const cant = zApp.cantAdd();
 		const empty = !g.paths.length && !Object.values(av).some((x) => x.f) && !bios.length;
 		const AR = w.__mkArt;
-		const key = JSON.stringify([empty, picked.length, gsys, bios.length, msys, av, cant.length, whichOpen, g.scanning, E("mediaOf()"), E("state.games.media"), AR && [AR.on, AR.run && AR.run.at, AR.got.size, AR.miss.size]]);
+		const key = JSON.stringify([empty, picked.length, gsys, bios.length, msys, av, cant.length, whichOpen, g.scanning, zApp.mediaOf(), zApp.state.games.media, AR && [AR.on, AR.run && AR.run.at, AR.got.size, AR.miss.size]]);
 		if (sx.dataset.key === key) return;
 		sx.dataset.key = key;
 		if (empty) {
@@ -57,7 +118,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 				unit(bios.length, "file", "files") + (miss.length ? `<br><span class="sx-miss">${miss.length} missing</span>` : ""),
 				"Bios" + (miss.length ? `<br><button type="button" class="sx-btn sx-fix" data-sx-bios>Add BIOS files…</button>` : ""), miss.length ? "warn" : "");
 		}
-		const md = E("mediaOf()"), mw = E("state.games.media");
+		const md = zApp.mediaOf(), mw = zApp.state.games.media;
 		const mb = (mw.covers ? md.covers : 0) + (mw.videos ? md.videos : 0);
 		if (md.games) rows += row("▧", "Box art and game videos", sys(gsys), unit(md.games, "game", "games") + " · " + size(mb), "Each system's images and videos");
 		const avRow = (k, i, n, u1, u2, to) => av[k].f ? row(i, n, unit(av[k].f, "folder", "folders"), unit(av[k].n, u1, u2) + " · " + size(av[k].b), to) : "";
@@ -81,7 +142,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 	};
 	sx.addEventListener("click", async (e) => {
 		if (e.target.closest("[data-which]")) { whichOpen = !whichOpen; draw(); return; }
-		if (e.target.closest("[data-sx-bios]")) { E(`$("bios-look").click()`); return; }
+		if (e.target.closest("[data-sx-bios]")) { (zApp.$("bios-look").click()); return; }
 		if (e.target.closest("[data-sx-art]")) { w.__mkArt.on = true; return; }
 		const add = e.target.closest("[data-sx-add]");
 		if (add) addPick(/Folders/.test(add.textContent));
@@ -90,23 +151,25 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 	// songs and videos no game claimed go on to Audio and Video (avRoute), as a drop does
 	const addPick = async (folders) => {
 		{
-		if (E("TAURI")) {
-			try { E("addGamePaths")(await E("invoke")("pick_games", { folders })); } catch (err) { E("state.games").error = String(err); E("render()"); }
+		if (zApp.TAURI) {
+			try { zApp.addGamePaths(await zApp.invoke("pick_games", { folders })); } catch (err) { zApp.state.games.error = String(err); zApp.render(); }
 			return;
 		}
 		// (the browser's demo: its sample drop, games, songs, an audiobook and a video, sorted as Easy sorts them)
-		E(`addGamePaths(["/Users/you/Games/SNES", "/Users/you/Games/PlayStation"]);
-			avAdd("music", DEMO_AV_PICK.music.concat(DEMO_AV_PICK.menu)); avAdd("books", DEMO_AV_PICK.books); avAdd("videos", DEMO_AV_PICK.videos.concat(DEMO_AV_FILE.videos));
+		(() => {zApp.addGamePaths(["/Users/you/Games/SNES", "/Users/you/Games/PlayStation"]);
+			zApp.avAdd("music", zApp.DEMO_AV_PICK.music.concat(zApp.DEMO_AV_PICK.menu)); zApp.avAdd("books", zApp.DEMO_AV_PICK.books); zApp.avAdd("videos", zApp.DEMO_AV_PICK.videos.concat(zApp.DEMO_AV_FILE.videos));
 			// videos on the card too: a film and a series
-			if (!demo.cardAv.some((x) => x.kind === "videos")) demo.cardAv.push({ kind: "videos", name: "Blade Runner 2049 (2017).mp4", dir: false, files: 1, bytes: 2.6e9 }, { kind: "videos", name: "Cosmos - A Spacetime Odyssey", dir: true, files: 4, bytes: 1.9e9 }, { kind: "videos", name: "Arrival (2016).mp4", dir: false, files: 1, bytes: 2.1e9 });
-			invoke("find_bios").then((f) => { state.games.biosFound.push(...f); render(); });
+			if (!zApp.demo.cardAv.some((x) => x.kind === "videos")) zApp.demo.cardAv.push({ kind: "videos", name: "Blade Runner 2049 (2017).mp4", dir: false, files: 1, bytes: 2.6e9 }, { kind: "videos", name: "Cosmos - A Spacetime Odyssey", dir: true, files: 4, bytes: 1.9e9 }, { kind: "videos", name: "Arrival (2016).mp4", dir: false, files: 1, bytes: 2.1e9 });
+			zApp.invoke("find_bios").then((f) => { zApp.state.games.biosFound.push(...f); zApp.render(); });
 			// sample settings that make every file smaller, so each row has a Compressed value
-			Object.assign(state.av.cz, { lossy: "ogg-128", books: "ogg-48", video: "fit" });`);
-		setTimeout(() => E(`for (const k of AV_KINDS) for (const it of state.av.items[k]) for (const t of it.tracks) {
+			Object.assign(zApp.state.av.cz, { lossy: "ogg-128", books: "ogg-48", video: "fit" });
+})();
+		setTimeout(() => (() => {for (const k of zApp.AV_KINDS) for (const it of zApp.state.av.items[k]) for (const t of it.tracks) {
 				t.decodes = true;
 				t.kbps = t.kbps || (k === "videos" ? 4200 : t.lossless ? 900 : 256);
 			}
-			render()`), 1500);
+			zApp.render()
+})(), 1500);
 		}
 	};
 	setInterval(draw, 300);
@@ -117,7 +180,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 	// only once (a file already routed isn't added again)
 	const routed = new Set();
 	const avRoute = () => {
-		const scan = E("state.games.scan");
+		const scan = zApp.state.games.scan;
 		if (!scan || !scan.av || !scan.av.length) return;
 		const add = { music: new Set(), books: new Set(), videos: new Set() };
 		for (const a of scan.av) {
@@ -127,15 +190,15 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 			const k = a.video ? "videos" : book ? "books" : "music";
 			add[k].add(a.whole ? a.path.replace(/[\\/][^\\/]*$/, "") : a.path);
 		}
-		for (const [k, ps] of Object.entries(add)) if (ps.size) E("avAdd")(k, [...ps]);
+		for (const [k, ps] of Object.entries(add)) if (ps.size) zApp.avAdd(k, [...ps]);
 	};
 	setInterval(avRoute, 500);
 
 	// Moving a folder (its key) or one file (its key and its path in the folder) to another part
 	const moveTo = (key, to, rel) => {
 		w.__mv = { key, to, rel: rel || null };
-		E(`(() => {
-			const { key, to, rel } = window.__mv, [from, source, name] = key.split("\\n"), a = state.av;
+		((() => {
+			const { key, to, rel } = window.__mv, [from, source, name] = key.split("\n"), a = zApp.state.av;
 			const i = a.items[from].findIndex((it) => it.source === source && it.name === name);
 			if (i < 0) return;
 			const fit = (t) => { t.wont = to === "menu" && !["MP3", "OGG"].includes(t.ext) ? "Menu Music plays MP3 and Ogg, not " + t.ext + "." : null; };
@@ -145,13 +208,13 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 				if (j < 0) return;
 				const [t] = src.tracks.splice(j, 1);
 				if (!src.tracks.length) a.items[from].splice(i, 1);
-				it = { ...src, name: src.name + " · " + rel.replace(/\\.[^.]+$/, ""), tracks: [t] };
+				it = { ...src, name: src.name + " · " + rel.replace(/\.[^.]+$/, ""), tracks: [t] };
 			} else it = a.items[from].splice(i, 1)[0];
 			for (const t of it.tracks) fit(t);
 			a.items[to].push(it);
 			if (!a.paths[to].includes(source)) a.paths[to].push(source);
-			render();
-		})()`);
+			zApp.render();
+		})());
 	};
 
 	// ---- Album art: which albums and books carry a picture, and the lookups for the rest
@@ -195,9 +258,9 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 			(async () => {
 				let u = ph;
 				try {
-					const path = await E("invoke")(cmd, cmd === "tmdb_poster" ? { url, dest: null } : { url });
+					const path = await zApp.invoke(cmd, cmd === "tmdb_poster" ? { url, dest: null } : { url });
 					picPath.set(url, path);
-					u = await E("bytesUrl")("lookup_picture", { path }, /\.png$/i.test(path) ? "image/png" : "image/jpeg");
+					u = await zApp.bytesUrl("lookup_picture", { path }, /\.png$/i.test(path) ? "image/png" : "image/jpeg");
 				} catch (_) { /* its stand-in stays */ }
 				pics.set(url, u); picWait.delete(url);
 				for (const im of d.querySelectorAll("img")) if (im.getAttribute("src") === ph) im.src = u;
@@ -211,7 +274,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 	// an album or book looked up (MusicBrainz and the Cover Art Archive; Open Library): its releases, each with its cover
 	const artFind = async (a) => {
 		const [ar, al] = split(a.name);
-		const list = await E("invoke")("album_art_find", { kind: a.k === "books" ? "book" : "album", artist: ar === "Various Artists" ? "" : ar, albumOrTitle: al, tracks: a.n || null });
+		const list = await zApp.invoke("album_art_find", { kind: a.k === "books" ? "book" : "album", artist: ar === "Various Artists" ? "" : ar, albumOrTitle: al, tracks: a.n || null });
 		RELEASES[a.name] = list.map((r, i) => ({ t: r.title, y: r.year || "", what: r.what, src: r.source, hue: i, url: r.image_url }));
 		if (RELEASES[a.name].length === 1) FOUND[a.name] = RELEASES[a.name][0].src; else delete FOUND[a.name];
 		// (the first, taken where there's one or in Easy: its picture fetched now, for the copy)
@@ -233,7 +296,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 	w.__mkArt = art;
 	const albums = () => {
 		const out = [];
-		for (const k of ["music", "books"]) for (const it of E(`avItems(${JSON.stringify(k)})`)) out.push({ k, name: it.name, n: it.tracks.length });
+		for (const k of ["music", "books"]) for (const it of (zApp.avItems((k)))) out.push({ k, name: it.name, n: it.tracks.length });
 		return out;
 	};
 	const artOfAlbum = (name) => art.got.has(name) ? "dl" : art.ask.has(name) ? "choose" : TAGGED.has(name) && !(art.how === "all" && art.got.has(name)) ? "tags" : art.miss.has(name) ? "notfound" : "none";
@@ -310,16 +373,18 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 			<label class="dl-row"><input type="checkbox" id="mk-art-on"${art.on ? " checked" : ""}> Download missing album art</label>
 			<div class="dl-row dl-keep"><span>Existing art</span> <span class="seg" role="group" aria-label="Existing art"><button type="button" data-how="missing" aria-pressed="${art.how === "missing"}" data-tip="Download only for albums with no art. Art in the files is kept.">Keep</button><button type="button" data-how="all" aria-pressed="${art.how === "all"}" data-tip="Download for every album, art in the files too.">Replace</button></span></div>
 			<div class="dl-src"><div class="src-h">Download from</div><div class="src-o">MusicBrainz and the Cover Art Archive <span class="ii" data-tip="Albums: looked up by artist, album and number of songs, as the handheld's Album Art does. No account needed. One lookup a second.">ⓘ</span></div><div class="src-o">Open Library <span class="ii" data-tip="Audiobooks: looked up by title and author. No account needed.">ⓘ</span></div></div>
-			${r ? `<span class="games-wait-bar mk-artbar"><i style="width:${Math.round(r.at / r.all * 100)}%"></i></span>` : ""}
+			${r ? `<span class="games-wait-bar mk-artbar"><i></i></span>` : ""}
 			<div class="dl-go"><span class="s-said" role="status"></span>${r ? '<button type="button" id="mk-art-stop">Stop</button>' : ""}<button type="button" class="go" id="mk-art-go"${r || !art.on || (!need && art.how === "missing") || !al.length ? " disabled" : ""}>Download Album Art</button></div>
 			<p class="dl-why">${why}</p>`;
+		// (its width set here, not in the HTML: the app's security policy drops style attributes written as HTML)
+		const bar = sec.querySelector(".mk-artbar i"); if (bar) bar.style.width = Math.round(r.at / r.all * 100) + "%";
 	};
 	setInterval(artPane, 300);
 
 	// ---- Video posters and details from TMDB, as a kind of media: the films and shows on the list (Computer)
 	const pst = { on: true, copy: true, ask: [] };
 	const vidWhats = () => {
-		const l = E(`(state.av.items.videos || []).map((it) => ({ key: avItemKey("videos", it), name: it.name, rels: it.tracks.map((t) => [t.rel, t.ext]) }))`) || [];
+		const l = ((zApp.state.av.items.videos || []).map((it) => ({ key: zApp.avItemKey("videos", it), name: it.name, rels: it.tracks.map((t) => [t.rel, t.ext]) }))) || [];
 		return l.map((x) => { const all = x.rels.map(([n, ext]) => ({ name: n, ext })); return { onCard: false, k: "videos", name: x.name, itemKey: x.key, all, tracks: all }; });
 	};
 	// one match, or one of the year in the name: taken; more than one: left for the user to pick in its info
@@ -409,7 +474,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 	const dlStart = () => { dlWas = true; pickAfter = true; };
 	const tabDl = () => {
 		const t = d.getElementById("src-media"); if (!t) return;
-		const ga = E("({ run: state.games.art.running, said: state.games.art.said || '' })"), r = art.run;
+		const ga = (({ run: zApp.state.games.art.running, said: zApp.state.games.art.said || '' })), r = art.run;
 		const busy = !!(ga.run || r);
 		let el = t.querySelector(".mk-tabdl");
 		if (busy && false) {
@@ -438,9 +503,9 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 	// a tab's mark, clicked: opens what fixes it. On the page where the page can (a filter, the BIOS pane, the match
 	// picker); the Problem fixer where it can't (to be designed: one problem at a time, with what fixes each)
 	const listShow = (av, chipKey) => {
-		E("popClose()");
+		zApp.popClose();
 		const kinds = [...d.querySelectorAll("#list-kind button")]; if (kinds[av ? 1 : 0]) kinds[av ? 1 : 0].click();
-		const v = d.querySelector('[data-view="add"]'); if (v && E("state.games.view") !== "add") v.click();
+		const v = d.querySelector('[data-view="add"]'); if (v && zApp.state.games.view !== "add") v.click();
 		setTimeout(() => { const key = lkey(); chip[key] = new Set([chipKey]); applyChoice(key); }, 350);
 	};
 	// ---- the Problem fixer: a window over the page, one step per kind of problem (SD card's first), each with what's
@@ -496,13 +561,13 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 	// are said to (the copy converts them); what can't be added or played says why
 	const PXreal = () => {
 		const out = [], nm = (p) => String(p || "").split(/[\\/]/).pop(), dir = (p) => String(p || "").replace(/[\\/][^\\/]*$/, "");
-		const miss = E("(state.games.cardGames || []).filter(hasProb)");
+		const miss = ((zApp.state.games.cardGames || []).filter(zApp.hasProb));
 		if (miss.length) out.push({ where: "SD card", what: miss.some((x) => /\.(cue|gdi|ccd|mds)$/i.test(x.file)) ? "A disc sheet lists a file that isn't there" : "A game lists a file that isn't there",
-			unit: ["game", "games"], games: miss, items: miss.map((x) => ({ name: x.file, note: E("probText")(x) })),
+			unit: ["game", "games"], games: miss, items: miss.map((x) => ({ name: x.file, note: zApp.probText(x) })),
 			fixes: [[miss.reduce((n, x) => n + x.missing.length, 0) > 1 ? "Choose the files…" : "Choose the file…", miss.length > 1 ? "Missing files chosen" : "Missing file chosen", "missing"]] });
 		// the card's .m3u problems (cardprob.rs), each once: the same one is on every disc's row
 		const probs = new Map();
-		for (const x of E("state.games.cardGames || []")) for (const p of x.problems || []) { const k = p.kind + "\n" + p.folder + "\n" + (p.file || p.game) + "\n" + (p.discs || []).join("\n"); if (!probs.has(k)) probs.set(k, p); }
+		for (const x of (zApp.state.games.cardGames || [])) for (const p of x.problems || []) { const k = p.kind + "\n" + p.folder + "\n" + (p.file || p.game) + "\n" + (p.discs || []).join("\n"); if (!probs.has(k)) probs.set(k, p); }
 		const pk = (kind) => [...probs.values()].filter((p) => p.kind === kind);
 		if (pk("no_m3u").length) out.push({ where: "SD card", what: "Discs of one game with no .m3u", unit: ["game", "games"], m3uMake: pk("no_m3u"),
 			note: "An .m3u makes them one game on the handheld, its discs changed from its menu.",
@@ -514,7 +579,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 			items: pk("m3u_outside").map((p) => ({ name: nm(p.file), note: p.lines.join(" · ") })), none: "The handheld can't open those. Delete the game and copy it again." });
 		if (pk("empty_m3u").length) out.push({ where: "SD card", what: "An empty .m3u", unit: ["file", "files"],
 			items: pk("empty_m3u").map((p) => ({ name: nm(p.file), note: p.folder })), none: "It lists no discs. Delete it, or the game, from the SD card list." });
-		const scan = E("state.games.scan"), dups = E("duplicates()");
+		const scan = zApp.state.games.scan, dups = zApp.duplicates();
 		if (scan && dups.size) {
 			const groups = new Map();
 			for (const g of scan.games) if (dups.has(g.id)) { const k = g.tag + "\n" + g.name; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(g); }
@@ -522,18 +587,18 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 				items: gs.map((g) => ({ name: nm(g.path), note: size(g.bytes || 0) + " · " + dir(g.path) })), fixes: [["Keep the selected copy", "One copy kept", "dup"]] });
 		}
 		const conv = [], cant = [];
-		for (const k of E("AV_KINDS")) for (const it of E("avItems")(k)) for (const t of it.tracks) if (t.wont && E("avOn")(k, it, t)) (t.converts ? conv : cant).push({ name: nm(t.rel || t.path), note: it.name });
+		for (const k of zApp.AV_KINDS) for (const it of zApp.avItems(k)) for (const t of it.tracks) if (t.wont && zApp.avOn(k, it, t)) (t.converts ? conv : cant).push({ name: nm(t.rel || t.path), note: it.name });
 		if (conv.length) out.push({ where: "This computer", what: "Songs the handheld can't play", unit: ["song", "songs"], note: "Only the copies on the SD card are converted, as they're copied.",
 			items: conv, fixes: [["Convert " + (conv.length === 1 ? "it" : "all " + conv.length) + " to MP3", "Converted to MP3 when copied"]] });
 		if (cant.length) out.push({ where: "This computer", what: "Files that can't play where they go", unit: ["file", "files"], items: cant,
 			none: "Nothing to fix here: they can't be converted. Move them to another type in Audio and Video, or leave them out." });
-		const ca = E("cantAdd()");
+		const ca = zApp.cantAdd();
 		const noShelf = ca.filter((x) => x.noShelf), other = ca.filter((x) => !x.noShelf);
 		if (noShelf.length) out.push({ where: "This computer", what: "No system found for these files", unit: ["file", "files"], items: noShelf.map((x) => ({ name: nm(x.path), note: dir(x.path) })),
 			none: "Move each into a folder named for its system (SNES, Game Boy, PlayStation…), then add the folder again." });
 		if (other.length) out.push({ where: "This computer", what: "Files that can't be added", unit: ["file", "files"], items: other.map((x) => ({ name: nm(x.path), note: x.why })),
 			none: "Nothing to fix here: each says why it's left out." });
-		const bm = E("basicBiosMissing()");
+		const bm = zApp.basicBiosMissing();
 		if (bm.length) out.push({ where: "BIOS", what: "BIOS files missing", unit: ["file", "files"], items: bm.map(([b, n]) => ({ name: SN(b.tag) + " · " + b.names[0], note: n + (n === 1 ? " game won't" : " games won't") + " start without it." })),
 			fixes: [["Open the BIOS tab", "BIOS tab opened", "bios"]] });
 		return out;
@@ -796,7 +861,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 			{ duration: 760, easing: "cubic-bezier(.5,0,.8,.4)", fill: "forwards" }).finished.then(() => { bc.remove(); row.append(kc); why(); kc.animate([{ transform: "scale(.4)" }, { transform: "none" }], { duration: 380, easing: SPRING }); });
 	};
 	const fixer = () => {
-		E("popClose()");
+		zApp.popClose();
 		if (d.getElementById("mk-px")) return;
 		const steps = DEMO ? PX() : PXreal(), res = steps.map(() => null);
 		// what was fixed, for Review's Fixes row (not opening the BIOS tab, not keeping things as they are, not failures)
@@ -982,27 +1047,27 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 				if (btn.dataset.act === "missing") {
 					(async () => {
 						for (const x of st.games) for (const name of [...x.missing]) {
-							const path = await E("invoke")("pick_missing_file", { name }).catch((err) => { toast(String(err)); return null; });
+							const path = await zApp.invoke("pick_missing_file", { name }).catch((err) => { toast(String(err)); return null; });
 							if (!path) { btn.focus({ preventScroll: true }); return; }
-							const card = E("gamesCard()").id, { folder, file } = x;
-							E("stageCard")("Add “" + name.split("/").pop() + "” to “" + x.name + "”", () => E("invoke")("card_add_missing", { card, folder, file, name }));
+							const card = zApp.gamesCard().id, { folder, file } = x;
+							zApp.stageCard("Add “" + name.split("/").pop() + "” to “" + x.name + "”", () => zApp.invoke("card_add_missing", { card, folder, file, name }));
 							x.missing = x.missing.filter((n) => n !== name);
 						}
-						E("render()");
+						zApp.render();
 						zFix(() => done(btn.dataset.t));
 					})();
 					return;
 				}
 				// each .m3u made at Copy Files, with its discs moved in beside it
 				if (btn.dataset.act === "m3umake") {
-					const card = E("gamesCard()").id;
-					for (const p of st.m3uMake) E("stageCard")("Make “" + p.game + ".m3u” of " + p.discs.length + " discs", () => E("invoke")("card_make_m3u", { card, system: p.tag, name: p.game, discs: p.discs }));
+					const card = zApp.gamesCard().id;
+					for (const p of st.m3uMake) zApp.stageCard("Make “" + p.game + ".m3u” of " + p.discs.length + " discs", () => zApp.invoke("card_make_m3u", { card, system: p.tag, name: p.game, discs: p.discs }));
 				}
 				// the copy chosen stays selected, the others don't
 				if (btn.dataset.act === "dup") {
-					const k = +((body.querySelector('input[name="mk-px-dup"]:checked') || {}).value || 0), g = E("state.games");
+					const k = +((body.querySelector('input[name="mk-px-dup"]:checked') || {}).value || 0), g = zApp.state.games;
 					st.ids.forEach((id, j) => { if (j === k) g.on.add(id); else { g.on.delete(id); g.sel.delete(id); } });
-					E("render()");
+					zApp.render();
 				}
 				if (DEMO && /…$/.test(btn.textContent)) toast("(mockup) the file picker or editor opens here");
 				zFix(() => done(btn.dataset.t));
@@ -1078,22 +1143,22 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		av: [{ name: "Broken Song.mp3", why: "The file is damaged and can't be read." }],
 		bios: [{ name: "scph5501.bin", why: "Doesn't match a known version: PlayStation games may not start with it." }],
 	};
-	const samplesIn = () => DEMO && E(`state.av.items.music.some((x) => x.name === "Beck - Morning Phase")`);
+	const samplesIn = () => DEMO && (zApp.state.av.items.music.some((x) => x.name === "Beck - Morning Phase"));
 	const pl = (n, one, many) => n + " " + (n === 1 ? one : many);
 	const issuesOf = (tab) => {
 		const L = [];
 		if (tab === "games") {
-			const st = E(`({ cant: cantAdd().length, dups: [...new Set([...duplicates().keys()].map((id) => { const x = addable().find((y) => y.id === id); return x ? x.tag + "|" + x.name.toLowerCase() : id; }))].length, repl: addable().filter((x) => x.card === "different").length })`);
+			const st = (({ cant: zApp.cantAdd().length, dups: [...new Set([...duplicates().keys()].map((id) => { const x = zApp.addable().find((y) => y.id === id); return x ? x.tag + "|" + x.name.toLowerCase() : id; }))].length, repl: zApp.addable().filter((x) => x.card === "different").length }));
 			const bios = Object.values(gameStatus(false)).filter((l) => l.some((x) => x[0] === "bios")).length;
-			if (st.cant) L.push(["warn", pl(st.cant, "file can't be added", "files can't be added"), () => fixer(E("cantAdd().map((x) => ({ name: x.name || x.path || '', why: x.why || x.warn || '' }))"))]);
+			if (st.cant) L.push(["warn", pl(st.cant, "file can't be added", "files can't be added"), () => fixer((zApp.cantAdd().map((x) => ({ name: x.name || x.path || '', why: x.why || x.warn || '' }))))]);
 			if (bios) L.push(["warn", pl(bios, "game needs a missing BIOS", "games need a missing BIOS"), () => setTimeout(() => selectTab("bios"), 0)]);
 			if (st.dups) L.push(["choose", pl(st.dups, "duplicate game", "duplicate games"), () => listShow(false, "dup")]);
 			if (st.repl) L.push(["choose", pl(st.repl, "game will replace a different version", "games will replace a different version"), () => listShow(false, "repl")]);
 			// the SD card's games: a sheet's missing file, .m3u problems (each once: on every disc's row)
-			const cp = E(`(() => { const s = new Set(); let miss = 0; for (const x of state.games.cardGames || []) { if (hasProb(x)) miss++; for (const p of x.problems || []) s.add(p.kind + "|" + p.folder + "|" + (p.file || p.game)); } return { miss, m3u: s.size }; })()`);
+			const cp = ((() => { const s = new Set(); let miss = 0; for (const x of zApp.state.games.cardGames || []) { if (zApp.hasProb(x)) miss++; for (const p of x.problems || []) s.add(p.kind + "|" + p.folder + "|" + (p.file || p.game)); } return { miss, m3u: s.size }; })());
 			if (cp.miss + cp.m3u) L.push(["warn", pl(cp.miss + cp.m3u, "problem on the SD card", "problems on the SD card"), () => fixer()]);
 		} else if (tab === "av") {
-			const wont = E("AV_KINDS.reduce((n, k) => n + avWont(k).length, 0)");
+			const wont = (zApp.AV_KINDS.reduce((n, k) => n + zApp.avWont(k).length, 0));
 			if (wont) L.push(["warn", pl(wont, "unsupported file", "unsupported files"), () => listShow(true, "bad")]);
 			if (TEST_ISSUES.av.length && samplesIn()) L.push(["warn", pl(TEST_ISSUES.av.length, "corrupted file", "corrupted files"), () => fixer(TEST_ISSUES.av)]);
 		} else if (tab === "bios") {
@@ -1184,7 +1249,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		const go = w.handheldGo;
 		if (go) w.handheldGo = function (id) {
 			const hero = d.getElementById("hero"), shot = d.getElementById("hero-shot");
-			const swap = !stillMo() && id && hero && !hero.hidden && shot && id !== E("state.device");
+			const swap = !stillMo() && id && hero && !hero.hidden && shot && id !== zApp.state.device;
 			let ghost = null;
 			if (swap) {
 				const r = shot.getBoundingClientRect();
@@ -1346,24 +1411,24 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 			f.addEventListener("change", (e) => {
 				const c = e.target.closest("[data-dl]"); if (!c) return;
 				if (c.dataset.dl === "posters") pst.on = c.checked;
-				else if (c.dataset.dl === "covers") E(`state.games.art.on = ${c.checked}; renderDl()`);
+				else if (c.dataset.dl === "covers") (() => { zApp.state.games.art.on = (c.checked); zApp.renderDl() })();
 				else { art.on = c.checked; if (!art.on) artStop(); }
 				mediaDraw();
 			});
 			f.addEventListener("click", (e) => {
 				const b = e.target.closest("button"); if (!b) return;
 				if (b.classList.contains("mk-ss")) { toast("Would open ScreenScraper sign-in: needs the app's own developer registration first"); return; }
-				if (b.dataset.mhow) { const how = b.dataset.mhow; art.how = how; E(`state.games.art.how = ${JSON.stringify(how)}; renderDl()`); }
+				if (b.dataset.mhow) { const how = b.dataset.mhow; art.how = how; (() => { zApp.state.games.art.how = (how); zApp.renderDl() })(); }
 				else if (b.id === "mk-mgo") {
-					E("popClose()");
-					const onlyPicks = !E("state.games.art.on && artTodo().length") && !(art.on && wanted().length) && !(pst.on && vidWhats().some((x) => !pickedOf(x) && (oneMatch(x) || !looked(x))));
+					zApp.popClose();
+					const onlyPicks = !(zApp.state.games.art.on && zApp.artTodo().length) && !(art.on && wanted().length) && !(pst.on && vidWhats().some((x) => !pickedOf(x) && (oneMatch(x) || !looked(x))));
 					if (onlyPicks) { const n = choices().length; toast("Nothing to download. " + n + (n === 1 ? " item needs" : " items need") + " a choice."); return; }
 					dlStart();
-					if (E("state.games.art.on && artTodo().length")) d.getElementById("dl-go").click();
+					if ((zApp.state.games.art.on && zApp.artTodo().length)) d.getElementById("dl-go").click();
 					if (art.on) { if (art.how === "all") art.redo = new Set(albums().map((a) => a.name)); artRun(); }
 					if (pst.on) pstRun();
-				} else if (b.classList.contains("mk-pickall")) { E("popClose()"); pickAll(); return;
-				} else if (b.id === "mk-mstop") { if (E("state.games.art.running")) d.getElementById("dl-stop").click(); artStop(); art.redo.clear(); }
+				} else if (b.classList.contains("mk-pickall")) { zApp.popClose(); pickAll(); return;
+				} else if (b.id === "mk-mstop") { if (zApp.state.games.art.running) d.getElementById("dl-stop").click(); artStop(); art.redo.clear(); }
 				mediaDraw();
 			});
 			// the games' box art switch is the download's too: one switch per kind
@@ -1374,7 +1439,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 	const mediaDraw = () => {
 		const mp = d.getElementById("media-pane"); if (!mp || !mp.querySelector(".mk-artrow")) return;
 		mp.hidden = false;
-		const ga = E("({ on: state.games.art.on, run: state.games.art.running, said: state.games.art.said, todo: artTodo().length, how: state.games.art.how })");
+		const ga = (({ on: zApp.state.games.art.on, run: zApp.state.games.art.running, said: zApp.state.games.art.said, todo: zApp.artTodo().length, how: zApp.state.games.art.how }));
 		const al = albums(), r = art.run, need = wanted().length;
 		const have = al.filter((a) => artOfAlbum(a.name) === "tags" || art.got.has(a.name)).length, nf = al.filter((a) => art.miss.has(a.name));
 		const set = (el, t) => { if (el && el.textContent !== t) el.textContent = t; };
@@ -1388,7 +1453,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 			el.animate([{ height: from + "px", opacity: from ? 1 : 0 }, { height: to + "px", opacity: to ? 1 : 0 }], { duration: 360, easing: SPRING });
 		};
 		set(mp.querySelector('[data-miss="details"]'), "–");
-		const indexing = E("!!(state.games.scanning || state.games.mediaLooking)");
+		const indexing = (!!(zApp.state.games.scanning || zApp.state.games.mediaLooking));
 		set(mp.querySelector('[data-miss="covers"]'), indexing ? "…" : String(ga.todo));
 		set(mp.querySelector('[data-miss="videos"]'), "–");
 		const sw = mp.querySelector("#mk-art-sw"); sw.setAttribute("aria-checked", String(art.copy));
@@ -1423,45 +1488,45 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
 	// ---- games lists: a Status column after the name; ★ at the name's end; the › in a fixed slot; ⚠ by a system missing a BIOS file
 	// each game's statuses besides Problem and Duplicate (which the app marks itself): [kind, icon, words]
-	const gameStatus = (card) => E(`(() => {
-		const o = {}, miss = new Set(basicBiosMissing().map(([b]) => b.tag));
-		const bios = (x) => miss.has(x.tag) ? [["bios", "⚠", SHELF_NAME[x.tag] + " BIOS missing: the game won't start until it's added"]] : [];
-		if (${card}) {
-			for (const x of state.games.cardGames || []) {
+	const gameStatus = (card) => ((() => {
+		const o = {}, miss = new Set(zApp.basicBiosMissing().map(([b]) => b.tag));
+		const bios = (x) => miss.has(x.tag) ? [["bios", "⚠", zApp.SHELF_NAME[x.tag] + " BIOS missing: the game won't start until it's added"]] : [];
+		if ((card)) {
+			for (const x of zApp.state.games.cardGames || []) {
 				const l = bios(x);
-				if (/\\.(cue|iso|gdi|ccd|cdi|toc)$/i.test(x.file) && !(x.missing && x.missing.length)) l.push(["could", "⇣", "Could be compressed to .chd, freeing space: Compress in its info"]);
+				if (/\.(cue|iso|gdi|ccd|cdi|toc)$/i.test(x.file) && !(x.missing && x.missing.length)) l.push(["could", "⇣", "Could be compressed to .chd, freeing space: Compress in its info"]);
 				o[x.id] = l;
 			}
 		} else {
-			for (const x of addable()) {
+			for (const x of zApp.addable()) {
 				const l = bios(x);
 				if (x.card === "different") l.push(["repl", "↻", "A different file of this name is on the card: copying replaces it"]);
 				if (x.card === "same") l.push(["same", "✓", "Already on the card, the same file: skipped"]);
 				const row = document.querySelector('#gt-body .gt-game[data-id="' + x.id + '"] .gt-made');
-				if (x.card !== "same" && row && !/^\\s*[—-]?\\s*$/.test(row.textContent)) l.push(["make", "⇄", "Compressed before copying: " + row.textContent.trim()]);
+				if (x.card !== "same" && row && !/^\s*[—-]?\s*$/.test(row.textContent)) l.push(["make", "⇄", "Compressed before copying: " + row.textContent.trim()]);
 				o[x.id] = l;
 			}
 		}
-		return o; })()`);
+		return o; })());
 	// demo games, so each status has an example: a duplicate, a different file on the card, one copied as it is; a card game that could be compressed
-	if (DEMO) setInterval(() => E(`(() => {
-		const sc = state.games.scan; if (!sc || !sc.games || sc.games.some((x) => x.name === "EarthBound (USA)")) return;
+	if (DEMO) setInterval(() => ((() => {
+		const sc = zApp.state.games.scan; if (!sc || !sc.games || sc.games.some((x) => x.name === "EarthBound (USA)")) return;
 		const base = sc.games.find((x) => x.name === "Chrono Trigger (USA)"); if (!base) return;
 		const add = (o) => sc.games.push({ ...structuredClone(base), ...o });
 		add({ id: 100, name: "Chrono Trigger (USA)", path: "/Users/you/Games/SNES/Backups/Chrono Trigger (USA).sfc" });
 		add({ id: 101, name: "Mega Man X (USA)", path: "/Users/you/Games/SNES/Mega Man X (USA).sfc", bytes: 1572864, card: "different" });
 		add({ id: 102, name: "EarthBound (USA)", path: "/Users/you/Games/SNES/EarthBound (USA).sfc", bytes: 3145728, card: "new" });
-		duplicates.of = null; document.getElementById("gt-body").dataset.key = ""; render(); })()`), 500);
-	setInterval(() => E(`(() => { const g = state.games; if (!g.cardGames || g.cardGames.some((x) => x.name === "Sonic CD (USA)")) return;
+		zApp.duplicates.of = null; document.getElementById("gt-body").dataset.key = ""; zApp.render(); })()), 500);
+	setInterval(() => ((() => { const g = zApp.state.games; if (!g.cardGames || g.cardGames.some((x) => x.name === "Sonic CD (USA)")) return;
 		const l = g.cardGames.find((x) => /Lunar/.test(x.name)); if (!l) return;
 		g.cardGames.push({ ...structuredClone(l), id: g.cardGames.length, name: "Sonic CD (USA)", file: "Sonic CD (USA).cue", bytes: 540e6, files: 35, missing: [] });
-		render(); })()`), 500);
+		zApp.render(); })()), 500);
 
 	// searching Audio and Video reaches everything in the list: closed types open while searching (as closed systems do on Games), and the card's folders are searched inside
-	E(`{
-		const orig = renderAvList;
-		renderAvList = function () {
-			const g = state.games, a = state.av, q = (g.search || "").trim().toLowerCase();
+	(() => {{
+		const orig = zApp.renderAvList;
+		zApp.renderAvList = function () {
+			const g = zApp.state.games, a = zApp.state.av, q = (g.search || "").trim().toLowerCase();
 			if (!q) { if (a.mkShut) { a.shut = a.mkShut; a.mkShut = null; } return orig(); }
 			if (!a.mkShut) { a.mkShut = new Set(a.shut); a.shut = new Set(); }
 			if (g.view !== "card" || !a.card || !window.parent.__mkFileHitFrom) return orig();
@@ -1470,14 +1535,16 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 			const s = g.search; a.card = hits; g.search = "";
 			try { return orig(); } finally { a.card = full; g.search = s; }
 		};
-	}`);
+	}
+})();
 	// a plain click on the one selected game deselects it (Computer and Card); Shift and Command clicks as before
-	E(`{
-		const a = chooseRow;
-		chooseRow = function (id, e) { const g = state.games; if (!e.shiftKey && !e.metaKey && !e.ctrlKey && g.sel.size === 1 && g.sel.has(id)) { g.sel.clear(); g.anchor = null; return; } return a(id, e); };
-		const b = chooseCardRow;
-		chooseCardRow = function (k, e) { const g = state.games; if (!e.shiftKey && !e.metaKey && !e.ctrlKey && g.cardSel.size === 1 && g.cardSel.has(k)) { g.cardSel.clear(); g.cardAnchor = null; return; } return b(k, e); };
-	}`);
+	(() => {{
+		const a = zApp.chooseRow;
+		zApp.chooseRow = function (id, e) { const g = zApp.state.games; if (!e.shiftKey && !e.metaKey && !e.ctrlKey && g.sel.size === 1 && g.sel.has(id)) { g.sel.clear(); g.anchor = null; return; } return a(id, e); };
+		const b = zApp.chooseCardRow;
+		zApp.chooseCardRow = function (k, e) { const g = zApp.state.games; if (!e.shiftKey && !e.metaKey && !e.ctrlKey && g.cardSel.size === 1 && g.cardSel.has(k)) { g.cardSel.clear(); g.cardAnchor = null; return; } return b(k, e); };
+	}
+})();
 	// each tab gets a small caret, so it reads as something that opens
 	setInterval(() => { for (const b of d.querySelectorAll(".src-row .src-btn:not(.src-extra)")) if (!b.querySelector(".mk-caret")) { const c = d.createElement("span"); c.className = "mk-caret"; c.textContent = "▾"; c.setAttribute("aria-hidden", "true"); b.append(c); } }, 500);
 	let stSort = 0;
@@ -1486,23 +1553,23 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 	const AV_CHIPS = [["bad", "⚠", "Can't play", ["bad"]], ["conv", "⇄", "Converts", ["conv"]]];
 	const chip = { add: new Set(), card: new Set(), "add-av": new Set(), "card-av": new Set() };
 	// which list the Filter is for: games or Audio and Video, on the computer or the card
-	const isAv = () => E("state.av.kind") === "audio" && !d.getElementById("av-table").hidden;
-	const lkey = () => E("state.games.view") + (isAv() ? "-av" : "");
+	const isAv = () => zApp.state.av.kind === "audio" && !d.getElementById("av-table").hidden;
+	const lkey = () => zApp.state.games.view + (isAv() ? "-av" : "");
 	const chipsOf = (key) => key.endsWith("-av") ? AV_CHIPS : CHIPS;
 	// Audio and Video: every file's status, open or not: {track: [item, part, kinds]}
-	const avKinds = (key) => key !== "add-av" ? {} : E(`(() => { const o = {};
-		for (const k of AV_KINDS) for (const it of avItems(k)) for (const t of it.tracks) {
-			const conv = !!t.wont && avConverts(t);
-			o[avTrackKey(k, it, t)] = [avItemKey(k, it), k, t.wont ? [conv ? "conv" : "bad"] : []];
+	const avKinds = (key) => key !== "add-av" ? {} : ((() => { const o = {};
+		for (const k of zApp.AV_KINDS) for (const it of zApp.avItems(k)) for (const t of it.tracks) {
+			const conv = !!t.wont && zApp.avConverts(t);
+			o[zApp.avTrackKey(k, it, t)] = [zApp.avItemKey(k, it), k, t.wont ? [conv ? "conv" : "bad"] : []];
 		}
-		return o; })()`);
+		return o; })());
 	const kindsOf = (key) => key.endsWith("-av") ? avKinds(key) : allKinds(key === "card");
 	// every game's statuses, open or not: {id: [tag, kinds]}
 	const allKinds = (card) => {
 		const gs = gameStatus(card);
-		const meta = E(card
-			? `(state.games.cardGames || []).map((x) => [x.id, x.tag, !!(x.missing && x.missing.length), ""])`
-			: `(() => { const l = addable(); const n = {}; for (const x of l) n[x.name] = (n[x.name] || 0) + 1; return l.map((x) => [x.id, x.tag, false, n[x.name] > 1 ? "dup" : ""]); })()`);
+		const meta = card
+			? (zApp.state.games.cardGames || []).map((x) => [x.id, x.tag, !!(x.missing && x.missing.length), ""])
+			: (() => { const l = zApp.addable(); const n = {}; for (const x of l) n[x.name] = (n[x.name] || 0) + 1; return l.map((x) => [x.id, x.tag, false, n[x.name] > 1 ? "dup" : ""]); })();
 		const o = {};
 		for (const [id, tag, prob, dup] of meta) {
 			const k = (gs[id] || []).map((x) => x[0]);
@@ -1565,7 +1632,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 			// open the systems that have some
 			const want = fWant(view);
 			const tags = [...new Set(Object.values(allKinds(view === "card")).filter(([, k]) => k.some((x) => want.includes(x))).map(([t]) => t))];
-			E(`(() => { const g = state.games; const s = g.view === "card" ? (g.cardOpen = g.cardOpen || new Set()) : g.open; for (const t of ${JSON.stringify(tags)}) s.add(t); for (const id of ["gt-body", "ct-body"]) { const b = document.getElementById(id); if (b) b.dataset.key = ""; } render(); })()`);
+			((() => { const g = zApp.state.games; const s = g.view === "card" ? (g.cardOpen = g.cardOpen || new Set()) : g.open; for (const t of (tags)) s.add(t); for (const id of ["gt-body", "ct-body"]) { const b = document.getElementById(id); if (b) b.dataset.key = ""; } zApp.render(); })());
 		}
 		drawChips(); chipFilter();
 	};
@@ -1602,7 +1669,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 	};
 	const chipFilter = () => {
 		if (isAv()) { avFilter(lkey()); return; }
-		const view = E("state.games.view");
+		const view = zApp.state.games.view;
 		const body = d.getElementById(view === "card" ? "ct-body" : "gt-body");
 		if (!body) return;
 		const want = fWant(view), c = want.length ? [0, 0, 0, want] : null;
@@ -1700,8 +1767,8 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 			// a system whose games have a status: said on its row, open or folded (from the games, not the rows shown)
 			const card = body.id === "ct-body";
 			const per = new Map();
-			if (card) for (const x of E("renderCardTable.all || []")) { if (x.missing && x.missing.length) { const c = per.get(x.tag) || { p: 0, d: 0 }; c.p++; per.set(x.tag, c); } }
-			else { const dm = E("[...duplicates().keys()]"), all = E("addable()"); for (const x of all) if (dm.includes(x.id)) { const c = per.get(x.tag) || { p: 0, d: 0 }; c.d++; per.set(x.tag, c); } }
+			if (card) for (const x of (zApp.renderCardTable.all || [])) { if (x.missing && x.missing.length) { const c = per.get(x.tag) || { p: 0, d: 0 }; c.p++; per.set(x.tag, c); } }
+			else { const dm = ([...duplicates().keys()]), all = zApp.addable(); for (const x of all) if (dm.includes(x.id)) { const c = per.get(x.tag) || { p: 0, d: 0 }; c.d++; per.set(x.tag, c); } }
 			for (const g of body.querySelectorAll(".gt-group")) {
 				const tag = g.dataset.group || g.dataset.cgroup, c = per.get(tag);
 				let m = g.querySelector(".mk-gst");
@@ -1711,14 +1778,14 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 				if (m.textContent !== text) m.textContent = text;
 			}
 			// a system missing a BIOS file: ⚠ beside its name
-			const miss = new Map(E("basicBiosMissing()").map(([b]) => [b.tag, b]));
+			const miss = new Map(zApp.basicBiosMissing().map(([b]) => [b.tag, b]));
 			for (const g of body.querySelectorAll(".gt-group")) {
 				const tag = g.dataset.group || g.dataset.cgroup;
 				const has = g.querySelector(".mk-bios");
 				if (miss.has(tag) && !has) {
 					const b = miss.get(tag), w2 = d.createElement("button");
 					w2.type = "button"; w2.className = "mk-bios"; w2.textContent = "⚠ BIOS missing";
-					w2.title = "Missing BIOS for " + (E(`SHELF_NAME[${JSON.stringify(tag)}]`) || tag) + ": " + (b.names || []).join(", ") + ". These games won't start without it. Click to add it.";
+					w2.title = "Missing BIOS for " + ((zApp.SHELF_NAME[(tag)]) || tag) + ": " + (b.names || []).join(", ") + ". These games won't start without it. Click to add it.";
 					w2.addEventListener("click", (e) => { e.stopPropagation(); d.getElementById("src-bios").click(); });
 					g.querySelector(".gt-title").after(w2);
 					const gs = g.querySelector(".mk-gst"); if (gs) w2.after(gs);
@@ -1978,20 +2045,20 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 	// ---- Audio and Video: the Status column (⚠ won't play there, ⇄ converted, a green dot otherwise); folders and parts say what's inside
 	{
 		// the demo has nothing that won't play: a Menu Music folder for it, as one dropped there would be
-		if (DEMO) setInterval(() => E(`(() => { if (state.av.items.menu.some((it) => it.name === "Arcade Loops") || !state.av.items.music.some((x) => x.name === "Beck - Morning Phase")) return;
+		if (DEMO) setInterval(() => ((() => { if (zApp.state.av.items.menu.some((it) => it.name === "Arcade Loops") || !zApp.state.av.items.music.some((x) => x.name === "Beck - Morning Phase")) return;
 			const src = "/Users/you/Music/Menu Loops";
-			state.av.items.menu.push({ kind: "menu", source: src, name: "Arcade Loops", dest: "Arcade Loops", tracks: [
+			zApp.state.av.items.menu.push({ kind: "menu", source: src, name: "Arcade Loops", dest: "Arcade Loops", tracks: [
 				{ rel: "01 Title Theme.mp3", path: src + "/Arcade Loops/01 Title Theme.mp3", ext: "MP3", bytes: 3.1e6, kbps: 192 },
 				{ rel: "02 Select Screen.wav", path: src + "/Arcade Loops/02 Select Screen.wav", ext: "WAV", bytes: 21e6, kbps: 1411, lossless: true, wont: "Menu Music only supports MP3 and Ogg.", converts: true },
 				{ rel: "03 High Scores.mid", path: src + "/Arcade Loops/03 High Scores.mid", ext: "MID", bytes: 42e3, kbps: 2, wont: "Menu Music only supports MP3 and Ogg. MIDI files can't be converted." },
 				{ rel: "04 Game Over.ogg", path: src + "/Arcade Loops/04 Game Over.ogg", ext: "OGG", bytes: 2.2e6, kbps: 160 } ] });
-			if (!state.av.paths.menu.length) state.av.paths.menu.push(src);
-			render(); })()`), 400);
+			if (!zApp.state.av.paths.menu.length) zApp.state.av.paths.menu.push(src);
+			zApp.render(); })()), 400);
 		// (for testing the downloads: more to look up, added once the sample files are in, as the app's sample drop replaces the lists)
-		if (DEMO) setInterval(() => E(`(() => { if (!state.av.items.music.some((x) => x.name === "Beck - Morning Phase") || state.av.items.music.some((x) => x.name === "Massive Attack - Mezzanine")) return;
+		if (DEMO) setInterval(() => ((() => { if (!zApp.state.av.items.music.some((x) => x.name === "Beck - Morning Phase") || zApp.state.av.items.music.some((x) => x.name === "Massive Attack - Mezzanine")) return;
 			// more to look up: albums and books with no art in their files, films and shows
 			const T = (dir, names, ext, kb, mb) => names.map((n, i) => ({ rel: String(i + 1).padStart(2, "0") + " " + n + "." + ext.toLowerCase(), path: dir + "/" + String(i + 1).padStart(2, "0") + " " + n + "." + ext.toLowerCase(), ext, bytes: mb * 1e6, kbps: kb }));
-			const album = (k, src, name, songs, ext, kb, mb) => state.av.items[k].push({ kind: k, source: src, name, dest: name, tracks: T(src + "/" + name, songs, ext, kb, mb) });
+			const album = (k, src, name, songs, ext, kb, mb) => zApp.state.av.items[k].push({ kind: k, source: src, name, dest: name, tracks: T(src + "/" + name, songs, ext, kb, mb) });
 			const M = "/Users/you/Music/More";
 			album("music", M, "Massive Attack - Mezzanine", ["Angel", "Risingson", "Teardrop", "Inertia Creeps"], "MP3", 256, 10);
 			album("music", M, "Radiohead - OK Computer", ["Airbag", "Paranoid Android", "Subterranean Homesick Alien", "Exit Music"], "M4A", 256, 9);
@@ -2002,27 +2069,27 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 			album("books", B, "Frank Herbert - Dune", ["Part 1", "Part 2", "Part 3"], "M4B", 64, 180);
 			album("books", B, "Andy Weir - The Martian", ["Part 1", "Part 2"], "M4B", 64, 160);
 			const V = "/Users/you/Movies";
-			const film = (n, mb, ext) => state.av.items.videos.push({ kind: "videos", source: V, name: n, dest: "", tracks: [{ rel: n, path: V + "/" + n, ext: ext || "MP4", bytes: mb * 1e6, kbps: 4000 }] });
+			const film = (n, mb, ext) => zApp.state.av.items.videos.push({ kind: "videos", source: V, name: n, dest: "", tracks: [{ rel: n, path: V + "/" + n, ext: ext || "MP4", bytes: mb * 1e6, kbps: 4000 }] });
 			film("Interstellar (2014).mp4", 3100); film("Dune (2021).mp4", 2900); film("The Thing.mp4", 1800); film("Blade Runner.mp4", 2200); film("Home Movies 2019.mp4", 640);
-			state.av.items.videos.push({ kind: "videos", source: V, name: "The Office", dest: "The Office", tracks: T(V + "/The Office", ["Pilot", "Diversity Day", "Health Care", "The Alliance"], "MP4", 1500, 210) });
-			for (const t of state.av.items.music.find((x) => x.name.startsWith("Daft Punk - Random")).tracks) t.lossless = true;
-			render(); })()`), 500);
+			zApp.state.av.items.videos.push({ kind: "videos", source: V, name: "The Office", dest: "The Office", tracks: T(V + "/The Office", ["Pilot", "Diversity Day", "Health Care", "The Alliance"], "MP4", 1500, 210) });
+			for (const t of zApp.state.av.items.music.find((x) => x.name.startsWith("Daft Punk - Random")).tracks) t.lossless = true;
+			zApp.render(); })()), 500);
 		const avStatus = () => {
 			const body = d.getElementById("av-body"); if (!body) return;
-			const card = E("state.games.view") === "card";
-			const info = card ? null : E(`(() => { const o = {};
-				for (const k of AV_KINDS) { let pb = 0, pc = 0;
-					for (const it of avItems(k)) { let b = 0, c = 0;
+			const card = zApp.state.games.view === "card";
+			const info = card ? null : ((() => { const o = {};
+				for (const k of zApp.AV_KINDS) { let pb = 0, pc = 0;
+					for (const it of zApp.avItems(k)) { let b = 0, c = 0;
 						for (const t of it.tracks) {
-							const conv = !!t.wont && avConverts(t), x = conv ? avBecomes(k, t) : null;
-							o[avTrackKey(k, it, t)] = t.wont ? (conv ? ["conv", "Converted to " + (x ? x.fmt.toUpperCase() : "MP3") + ": " + t.wont] : ["bad", t.wont]) : ["ok"];
+							const conv = !!t.wont && zApp.avConverts(t), x = conv ? zApp.avBecomes(k, t) : null;
+							o[zApp.avTrackKey(k, it, t)] = t.wont ? (conv ? ["conv", "Converted to " + (x ? x.fmt.toUpperCase() : "MP3") + ": " + t.wont] : ["bad", t.wont]) : ["ok"];
 							if (t.wont && !conv) b++; else if (conv) c++;
 						}
-						o[avItemKey(k, it)] = [b ? "bad" : "ok", b, c]; pb += b; pc += c;
+						o[zApp.avItemKey(k, it)] = [b ? "bad" : "ok", b, c]; pb += b; pc += c;
 					}
 					o["part|" + k] = [pb ? "bad" : "ok", pb, pc];
 				}
-				return o; })()`);
+				return o; })());
 			for (const r of body.querySelectorAll(".gt-row:not(.mk-empty):not(.mk-ghost)")) {
 				const key = r.dataset.avTrack || r.dataset.avItem || (r.dataset.avPart ? "part|" + r.dataset.avPart : null);
 				const st = card || !info || !key ? ["ok"] : info[key] || ["ok"];
@@ -2073,7 +2140,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		const appJobs = w.statusJobs;
 		w.statusJobs = function () {
 			const jobs = appJobs();
-			const ga = E("({ run: state.games.art.running, said: state.games.art.said || '' })");
+			const ga = (({ run: zApp.state.games.art.running, said: zApp.state.games.art.said || '' }));
 			const m = ga.said.match(/Downloading (\d+) of (\d+): (.*)/);
 			if (ga.run) jobs.push({ key: "boxart", state: "down", label: "Box art ·", pct: m ? m[1] + " of " + m[2] : "", frac: m ? (m[1] - 1) / m[2] : 0.25, title: m ? "Downloading box art: " + m[3] : "Downloading box art" });
 			else if (/^Downloaded box art/.test(ga.said)) jobs.push({ key: "boxart", state: "done", label: ga.said.replace(/^Downloaded box art for /, "Box art · ").replace(/\. Install.*$/, ""), pct: "", frac: 1, title: ga.said });
@@ -2085,7 +2152,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 			}
 			return jobs;
 		};
-		setInterval(() => E("renderStatus()"), 250);
+		setInterval(() => zApp.renderStatus(), 250);
 	}
 
 	// ---- what a row is: its part, folder, file, figures, and its tags
@@ -2097,16 +2164,16 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 	const numOf = (f) => { const m = f.match(/^(\d+)/); return m ? +m[1] : null; };
 	const whatOf = (row) => {
 		if (!row) return null;
-		const onCard = E("state.games.view") === "card";
+		const onCard = zApp.state.games.view === "card";
 		if (onCard) {
 			let k, name, file = null;
 			if (row.dataset.avTrack && row.dataset.avTrack.startsWith("card\n")) { const id = row.dataset.avTrack.split("\n"); k = id[1]; name = id[2]; file = id.slice(3).join("\n"); }
 			else { const t = row.querySelector("[data-av-ctick]"); if (!t) return null; [k, name] = t.dataset.avCtick.split("\n"); }
-			const item = (E("state.av.card") || []).find((x) => x.kind === k && x.name === name);
+			const item = (zApp.state.av.card || []).find((x) => x.kind === k && x.name === name);
 			if (!item) return null;
 			const list = item.dir ? filesOf(k, name, item) : [[name, name.split(".").pop().toUpperCase(), item.bytes]];
 			// (the card's own place: where it's mounted, then the part's folder)
-			const vol = (E("selected()") || {}).volume || "", base = vol + "/" + PLACE[k] + "/";
+			const vol = (zApp.selected() || {}).volume || "", base = vol + "/" + PLACE[k] + "/";
 			const tracks = list.map(([f, ext, b, secs, kbps]) => ({ name: f, ext, bytes: b, kbps: kbps || KBPS[k], secs: secs || lenOf(k, b), path: base + (item.dir ? name + "/" + f : name) }));
 			const one = file ? tracks.find((t) => t.name === file) : null;
 			if (file && !one) return null;
@@ -2116,14 +2183,14 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		const key = row.dataset.avItem || row.dataset.avTrack;
 		if (!key) return null;
 		w.__row = key;
-		const r = E(`(() => {
-			const id = window.__row.split("\\n"), k = id[0], it = avItems(k).find((x) => x.source === id[1] && x.name === id[2]);
+		const r = ((() => {
+			const id = window.__row.split("\n"), k = id[0], it = zApp.avItems(k).find((x) => x.source === id[1] && x.name === id[2]);
 			if (!it) return null;
-			const rel = id.length > 3 ? id.slice(3).join("\\n") : null;
+			const rel = id.length > 3 ? id.slice(3).join("\n") : null;
 			const tr = it.tracks.map((t) => ({ name: t.rel, path: t.path, ext: t.ext, bytes: t.bytes, kbps: t.lossless ? null : (t.kbps || 256), lossless: !!t.lossless, secs: t.bytes * 8 / ((t.kbps || (t.lossless ? 900 : 256)) * 1000), there: !!t.there, path: t.path,
-				made: (() => { const b = avBecomes(k, t); return b ? b.bytes : null; })(), on: avOn(k, it, t) }));
+				made: (() => { const b = zApp.avBecomes(k, t); return b ? b.bytes : null; })(), on: zApp.avOn(k, it, t) }));
 			return { k, name: it.name, source: it.source, rel, tracks: rel ? tr.filter((t) => t.name === rel) : tr, all: tr };
-		})()`);
+		})());
 		if (!r) return null;
 		const itemKey = key.split("\n").slice(0, 3).join("\n");
 		return { onCard, k: r.k, name: r.name, file: r.rel, rel: r.rel, folder: !r.rel, tracks: r.tracks, all: r.all, itemKey,
@@ -2178,7 +2245,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		cmClose();
 		infoRows = [...d.querySelectorAll("#av-body .av-item, #av-body .av-track")].filter((r) => whatOf(r));
 		const i = infoRows.indexOf(row);
-		E("avStop()");
+		zApp.avStop();
 		showInfo(i < 0 ? 0 : i, play);
 	};
 	// drawn again with what's come in (files, tags, pictures), unless a song plays: never cut off
@@ -2220,7 +2287,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		const many = what.tracks.length > 1;
 		const trackRows = what.tracks.map((t, j) => `<tr class="s-track" data-j="${j}"><td><button type="button" class="s-play" data-j="${j}" title="Play">▶</button></td><td class="num">${numOf(t.name) || j + 1}</td><td>${esc(titleOf(t.name))}</td><td class="num">${hms(t.secs)}</td></tr>`).join("");
 		const playWord = what.k === "books" ? "Play book" : video ? "Play" : many ? "Play album" : "Play";
-		sh.innerHTML = `<div class="s-head"><div><div class="s-eyebrow"><span class="gt-sys" style="--sys: ${sysColor};">${PLACE[what.k]}</span><span class="s-vchip">.${esc(ext.toLowerCase())}</span>${what.onCard ? '<span class="s-vchip">On the card</span>' : ""}</div>
+		sh.innerHTML = `<div class="s-head"><div><div class="s-eyebrow"><span class="gt-sys">${PLACE[what.k]}</span><span class="s-vchip">.${esc(ext.toLowerCase())}</span>${what.onCard ? '<span class="s-vchip">On the card</span>' : ""}</div>
 			<h2>${esc(video ? (what.folder && !isLoose(what) ? what.name : tagOf(what, t1 || what.tracks[0], "title") || tg.title) : isLoose(what) || t1 ? tagOf(what, t1 || what.tracks[0], "title") : tagOf(what, what.tracks[0], "album"))}</h2>
 			<div class="s-acts s-head-acts"><div class="s-icons">
 				${video ? "" : `<button type="button" class="s-ico s-ico-l mk-playall">▶ ${playWord}</button>`}
@@ -2233,6 +2300,8 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 			<div class="s-right"><details class="s-sec" open><summary>Details</summary><div>${details}<p class="s-note">${tagNote(what)}</p></div></details>${facts(where)}</div></div>
 			${video ? "" : `<details class="s-sec" open><summary>${many ? (what.k === "books" ? "Parts" : "Tracks") + " (" + what.tracks.length + ")" : "Track"}</summary><table class="s-parts s-tracks"><tr><th></th><th class="num">#</th><th>${what.k === "books" ? "Part" : "Track"}</th><th class="num">Length</th></tr>${trackRows}</table><span>${hms(total)} in all</span></details>`}
 			</div>`;
+		// (the kind's color set here, not in the HTML: the app's security policy drops style attributes written as HTML)
+		sh.querySelector(".s-eyebrow .gt-sys").style.setProperty("--sys", sysColor);
 		if (!video) sh.append(mp.bar(what));
 		iv.hidden = false;
 		sh.querySelector(".s-close").onclick = infoClose;
@@ -2240,7 +2309,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		const pa = sh.querySelector(".mk-playall"); if (pa) pa.onclick = () => mp.toggle(Math.max(0, mp.i));
 		for (const b of sh.querySelectorAll(".s-play")) b.onclick = () => mp.toggle(+b.dataset.j);
 		for (const r of sh.querySelectorAll("tr.s-track")) r.ondblclick = () => mp.play(+r.dataset.j);
-		sh.querySelector('[data-a="finder"]').onclick = () => DEMO ? toast("Opens Finder at " + what.path) : E("invoke")("show_av", { path: what.path }).catch((err) => toast(String(err)));
+		sh.querySelector('[data-a="finder"]').onclick = () => DEMO ? toast("Opens Finder at " + what.path) : zApp.invoke("show_av", { path: what.path }).catch((err) => toast(String(err)));
 		const rn = sh.querySelector('[data-a="rename"]'); if (rn) rn.onclick = () => renameOnCard(what);
 		const dl = sh.querySelector('[data-a="delete"]'); if (dl) dl.onclick = () => deleteOnCard(what);
 		const ga = sh.querySelector('[data-a="getart"]'); if (ga) ga.onclick = () => artFindOne(what);
@@ -2282,7 +2351,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		const r = rtags.get(t.path);
 		if (r === undefined) {
 			rtags.set(t.path, null);
-			E("invoke")("tags_read", { path: t.path }).then((x) => { rtags.set(t.path, x); refreshInfo(); }, () => rtags.set(t.path, { fields: {} }));
+			zApp.invoke("tags_read", { path: t.path }).then((x) => { rtags.set(t.path, x); refreshInfo(); }, () => rtags.set(t.path, { fields: {} }));
 			return "";
 		}
 		const v = r && r.fields ? r.fields[TAGKEY[f] || f] : null;
@@ -2346,7 +2415,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 			if (act === "find") { if (coverOf(what)) setTag(what, what.tracks, "cover", "", "the cover"); artFindOne(what); return; }
 			if (act === "pick" && !DEMO) {
 				// a picture on the computer: shown here, put in the copies' tags at the copy (one Undo step)
-				E("invoke")("pick_cover_file").then((pc) => {
+				zApp.invoke("pick_cover_file").then((pc) => {
 					if (!pc) return;
 					const view = tview(what);
 					record(view, "change the cover of " + (what.tracks.length === 1 ? "“" + what.tracks[0].name + "”" : what.tracks.length + " files"), () => {
@@ -2403,7 +2472,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 	const tmdbFind = async (q, year) => {
 		const key = q.trim();
 		if (DEMO || !key || TMDB[key]) return TMDB[key] || [];
-		const list = await E("invoke")("tmdb_search", { query: key, year: year ? +year : null, kind: null });
+		const list = await zApp.invoke("tmdb_search", { query: key, year: year ? +year : null, kind: null });
 		return (TMDB[key] = list.map((m) => ({ t: m.title, y: m.year || "", tv: m.kind === "tv", g: "", by: m.maker || "", plot: m.overview || "", id: m.id, kind: m.kind, url: m.poster_url })));
 	};
 	const yearOf = (what) => (what.name.match(/\((\d{4})\)/) || [])[1] || null;
@@ -2413,12 +2482,12 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 	// a match taken: its genres and director or creator (TMDB's details), a show's episode titles, by season
 	const tmdbFill = async (what, m) => {
 		if (DEMO || m.filled) return;
-		const dt = await E("invoke")("tmdb_details", { kind: m.kind, id: m.id });
+		const dt = await zApp.invoke("tmdb_details", { kind: m.kind, id: m.id });
 		m.g = (dt.genres || []).join(", "); m.by = dt.maker || m.by; m.plot = dt.plot || m.plot;
 		if (m.tv) {
 			m.epsBy = {};
 			for (const sn of new Set(allOf(what).map((t) => seOf(t.name)[0]))) {
-				const sd = await E("invoke")("tmdb_season", { id: m.id, season: sn }).catch(() => null);
+				const sd = await zApp.invoke("tmdb_season", { id: m.id, season: sn }).catch(() => null);
 				if (sd) for (const e of sd.episodes) m.epsBy[sn + "x" + e.number] = e.title;
 			}
 		}
@@ -2522,12 +2591,12 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 			let what;
 			if (view === "add") {
 				w.__mi = x.type === "item" ? x.key : x.itemKey;
-				const r = E(`(() => { const [k, so, nm] = window.__mi.split("\\n"), it = state.av.items[k].find((y) => y.source === so && y.name === nm); return it ? { k, name: it.name, rels: it.tracks.map((t) => [t.rel, t.ext]) } : null; })()`);
+				const r = ((() => { const [k, so, nm] = window.__mi.split("\n"), it = zApp.state.av.items[k].find((y) => y.source === so && y.name === nm); return it ? { k, name: it.name, rels: it.tracks.map((t) => [t.rel, t.ext]) } : null; })());
 				if (!r) continue;
 				const all = r.rels.map(([n, ext]) => ({ name: n, ext }));
 				what = { onCard: false, k: r.k, name: r.name, itemKey: w.__mi, all, tracks: x.type === "item" ? all : all.filter((t) => t.name === x.rel) };
 			} else {
-				const it = (E("state.av.card") || []).find((y) => y.kind === x.k && y.name === x.name); if (!it) continue;
+				const it = (zApp.state.av.card || []).find((y) => y.kind === x.k && y.name === x.name); if (!it) continue;
 				const all = it.dir ? filesOf(x.k, x.name, it).map(([n, ext]) => ({ name: n, ext })) : [{ name: x.name, ext: x.name.split(".").pop().toUpperCase() }];
 				what = { onCard: true, k: x.k, name: x.name, item: it, all, tracks: x.type === "cfile" ? all.filter((t) => t.name === x.file) : all };
 			}
@@ -2601,17 +2670,17 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		sp.setAttribute("aria-pressed", String(!m));
 		sp.title = m ? "Sound: muted (click to unmute)" : "Sound: on (click to mute everything)";
 		sp.setAttribute("aria-label", "Mute");
-		E(`settings.sfx = ${!m}`);
+		(zApp.settings.sfx = (!m));
 		hush();
 	};
 	// (the mockup holds the app's own sounds silent; the real app would put one gain in front of them)
 	const hush = () => {
 		const m = w.__mkMuted;
-		E(`(() => { const m = ${m};
-			if (typeof music !== "undefined" && music.out && music.out.gain) music.out.gain.value = m ? 0 : 1;
-			if (state.av.play && state.av.play.audio) state.av.play.audio.muted = m;
-			if (typeof sm !== "undefined" && sm.out) sm.out.gain.value = m ? 0 : sm.vol;
-		})()`);
+		((() => {
+			if (typeof zApp.music !== "undefined" && zApp.music.out && zApp.music.out.gain) zApp.music.out.gain.value = m ? 0 : 1;
+			if (zApp.state.av.play && zApp.state.av.play.audio) zApp.state.av.play.audio.muted = m;
+			if (typeof zApp.sm !== "undefined" && zApp.sm.out) zApp.sm.out.gain.value = m ? 0 : zApp.sm.vol;
+		})());
 	};
 	setInterval(hush, 200);
 	w.__mkSetMuted = setMuted;
@@ -2644,7 +2713,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 			el.querySelector(".mp-prev").onclick = () => this.skip(-1);
 			el.querySelector(".mp-next").onclick = () => this.skip(1);
 			el.querySelector(".mp-big").onclick = () => this.toggle(Math.max(0, this.i));
-			el.querySelector(".mp-pos").oninput = (e) => { const t = this.what.tracks[Math.max(0, this.i)]; if (!t) return; this.pos = e.target.value / 1000 * t.secs; this.t0 = performance.now() - this.pos * 1000; if (this.audio && E("TAURI")) this.audio.currentTime = this.pos; this.draw(); };
+			el.querySelector(".mp-pos").oninput = (e) => { const t = this.what.tracks[Math.max(0, this.i)]; if (!t) return; this.pos = e.target.value / 1000 * t.secs; this.t0 = performance.now() - this.pos * 1000; if (this.audio && zApp.TAURI) this.audio.currentTime = this.pos; this.draw(); };
 			el.querySelector(".mp-vol").oninput = (e) => { this.vol = e.target.value / 100; this.loud(); };
 			el.querySelector(".mk-mute").onclick = () => { setMuted(!mutedNow()); this.loud(); };
 			this.el = el;
@@ -2657,12 +2726,12 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 			const t = this.what.tracks[j];
 			// the file itself, read whole (audio_bytes) as the list's ▶ does; its own length once the page knows it.
 			// (The browser's demo plays its short tone, over and over.)
-			const real = E("TAURI");
+			const real = zApp.TAURI;
 			const ask = (this.ask = (this.ask || 0) + 1);
 			try {
-				const bytes = await E("invoke")("audio_bytes", { path: real ? t.path : "x" });
+				const bytes = await zApp.invoke("audio_bytes", { path: real ? t.path : "x" });
 				if (ask !== this.ask) return;
-				const mime = real ? (E("AV_MIME")[String(t.ext || "").toUpperCase()] || "audio/mpeg").split(";")[0] : "audio/wav";
+				const mime = real ? (zApp.AV_MIME[String(t.ext || "").toUpperCase()] || "audio/mpeg").split(";")[0] : "audio/wav";
 				this.url = URL.createObjectURL(new Blob([bytes], { type: mime }));
 				this.audio = new w.Audio(this.url); this.audio.loop = !real; this.loud();
 				const a = this.audio;
@@ -2689,9 +2758,9 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		},
 		halt() { clearInterval(this.timer); if (this.audio) { this.audio.pause(); this.audio = null; } if (this.url) { URL.revokeObjectURL(this.url); this.url = null; } },
 		// (in the app the file stays loaded while paused, and goes on from where it was)
-		pause() { if (this.audio && E("TAURI")) { clearInterval(this.timer); this.audio.pause(); } else this.halt(); this.playing = false; this.draw(); },
+		pause() { if (this.audio && zApp.TAURI) { clearInterval(this.timer); this.audio.pause(); } else this.halt(); this.playing = false; this.draw(); },
 		resume() {
-			if (this.audio && E("TAURI")) {
+			if (this.audio && zApp.TAURI) {
 				this.playing = true; this.audio.play().catch(() => {});
 				this.timer = setInterval(() => { this.pos = this.audio ? this.audio.currentTime : this.pos; this.draw(); }, 250);
 				return this.draw();
@@ -2735,7 +2804,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		v.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.stopPropagation(); done(false); } if (e.key === "Enter") done(true); });
 		if (inp) { inp.focus(); inp.setSelectionRange(0, inp.value.replace(/\.[^.]+$/, "").length); } else v.querySelector(".mk-no").focus();
 	});
-	const redrawCard = () => { E(`state.av.cdel.clear(); $("av-body").dataset.key = ""; render()`); };
+	const redrawCard = () => { (() => { zApp.state.av.cdel.clear(); zApp.$("av-body").dataset.key = ""; zApp.render() })(); };
 	const renameOnCard = async (what) => {
 		const old = what.file || what.name;
 		const nn = await ask("Rename", null, "Rename", false, old);
@@ -2746,7 +2815,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		else {
 			const v = fileCache.get(what.k + "\n" + old); if (v) { fileCache.delete(what.k + "\n" + old); fileCache.set(what.k + "\n" + nn, v); }
 			w.__rn = { k: what.k, old, nn };
-			E(`(() => { const { k, old, nn } = window.__rn, x = state.av.card.find((x) => x.kind === k && x.name === old); if (x) x.name = nn; })()`);
+			((() => { const { k, old, nn } = window.__rn, x = zApp.state.av.card.find((x) => x.kind === k && x.name === old); if (x) x.name = nn; })());
 		}
 		});
 		redrawCard(); mvToast("Renamed to “" + nn + "”", "card", "undo");
@@ -2758,7 +2827,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		w.__nf = { k, nn };
 		record("card", "new folder “" + nn + "”", () => {
 			cardOps = [...cardOps, { op: "folder", to: nn, in: PLACE[k], ...realOp({ op: "mkdir", kind: k, name: nn }) }];
-			E(`(() => { const { k, nn } = window.__nf; state.av.card.push({ kind: k, name: nn, dir: true, files: 0, bytes: 0 }); })()`);
+			((() => { const { k, nn } = window.__nf; zApp.state.av.card.push({ kind: k, name: nn, dir: true, files: 0, bytes: 0 }); })());
 		});
 		redrawCard(); mvToast("New folder “" + nn + "” in " + PLACE[k], "card", "undo");
 	};
@@ -2772,10 +2841,10 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 			const fl = filesOf(what.k, what.name, what.item), fi = fl.findIndex((x) => x[0] === what.file);
 			if (fi >= 0) fl.splice(fi, 1);
 			w.__dl = { k: what.k, name: what.name, b };
-			E(`(() => { const { k, name, b } = window.__dl, x = state.av.card.find((x) => x.kind === k && x.name === name); if (x) { x.files--; x.bytes -= b; if (!x.files) state.av.card.splice(state.av.card.indexOf(x), 1); } })()`);
+			((() => { const { k, name, b } = window.__dl, x = zApp.state.av.card.find((x) => x.kind === k && x.name === name); if (x) { x.files--; x.bytes -= b; if (!x.files) zApp.state.av.card.splice(zApp.state.av.card.indexOf(x), 1); } })());
 		} else {
 			w.__dl = { k: what.k, name: what.name };
-			E(`(() => { const { k, name } = window.__dl, i = state.av.card.findIndex((x) => x.kind === k && x.name === name); if (i >= 0) state.av.card.splice(i, 1); })()`);
+			((() => { const { k, name } = window.__dl, i = zApp.state.av.card.findIndex((x) => x.kind === k && x.name === name); if (i >= 0) zApp.state.av.card.splice(i, 1); })());
 		}
 		});
 		if (!iv.hidden) infoClose();
@@ -2791,8 +2860,8 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 	// Moving on the card: a folder, or one of its files, to another part
 	const moveOnCard = (k, name, file, to) => {
 		w.__mc = { k, name, file, to };
-		E(`(() => {
-			const { k, name, file, to } = window.__mc, list = state.av.card;
+		((() => {
+			const { k, name, file, to } = window.__mc, list = zApp.state.av.card;
 			const i = list.findIndex((x) => x.kind === k && x.name === name);
 			if (i < 0) return;
 			const x = list[i];
@@ -2805,10 +2874,10 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 				if (!x.files) list.splice(i, 1);
 				list.push({ kind: to, name: file, dir: false, files: 1, bytes: each });
 			}
-			state.av.cdel.clear();
-			$("av-body").dataset.key = "";
-			render();
-		})()`);
+			zApp.state.av.cdel.clear();
+			zApp.$("av-body").dataset.key = "";
+			zApp.render();
+		})());
 	};
 
 	// ---- Dragging on Audio and Video: an album, folder or file to another type; a file to another album or folder.
@@ -2835,8 +2904,8 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		return { conv, fits };
 	};
 	const srcFiles = (src) => {
-		if (src.view === "add") { w.__mvq = src.type === "item" ? src.key : src.itemKey; return E(`(() => { const [k, so, nm] = window.__mvq.split("\\n"), it = state.av.items[k].find((x) => x.source === so && x.name === nm); return it ? it.tracks.map((t) => ({ name: t.rel.split("/").pop(), rel: t.rel, ext: t.ext, bad: !!t.wont && !t.converts })) : []; })()`).filter((f) => src.type === "item" || f.rel === src.rel); }
-		const x = (E("state.av.card") || []).find((y) => y.kind === src.k && y.name === src.name);
+		if (src.view === "add") { w.__mvq = src.type === "item" ? src.key : src.itemKey; return ((() => { const [k, so, nm] = window.__mvq.split("\n"), it = zApp.state.av.items[k].find((x) => x.source === so && x.name === nm); return it ? it.tracks.map((t) => ({ name: t.rel.split("/").pop(), rel: t.rel, ext: t.ext, bad: !!t.wont && !t.converts })) : []; })()).filter((f) => src.type === "item" || f.rel === src.rel); }
+		const x = (zApp.state.av.card || []).find((y) => y.kind === src.k && y.name === src.name);
 		if (!x) return [];
 		if (src.type === "cfile") return filesOf(src.k, src.name, x).filter((f) => f[0] === src.file).map(([f, ext]) => ({ name: f, ext }));
 		return x.dir ? filesOf(src.k, src.name, x).map(([f, ext]) => ({ name: f, ext })) : [{ name: x.name, ext: x.name.split(".").pop().toUpperCase() }];
@@ -2844,7 +2913,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 	const where = (k, sub) => PLACE[k] + (sub ? " › " + sub : "");
 	// what a row is, to drag or to drop on
 	const srcOf = (row) => {
-		const card = E("state.games.view") === "card";
+		const card = zApp.state.games.view === "card";
 		if (!row || row.dataset.avPart) return null;
 		if (!card) {
 			if (row.dataset.avItem) { const [k, , name] = row.dataset.avItem.split("\n"); return { view: "add", type: "item", key: row.dataset.avItem, k, name, from: where(k) }; }
@@ -2854,7 +2923,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		if (row.dataset.avTrack && row.dataset.avTrack.startsWith("card\n")) { const id = row.dataset.avTrack.split("\n"); return { view: "card", type: "cfile", k: id[1], name: id[2], file: id.slice(3).join("\n"), from: where(id[1], id[2]) }; }
 		const t = row.querySelector("[data-av-ctick]");
 		if (!t) return null;
-		const [k, name] = t.dataset.avCtick.split("\n"), x = (E("state.av.card") || []).find((y) => y.kind === k && y.name === name);
+		const [k, name] = t.dataset.avCtick.split("\n"), x = (zApp.state.av.card || []).find((y) => y.kind === k && y.name === name);
 		return x ? { view: "card", type: "citem", k, name, dir: !!x.dir, from: where(k) } : null;
 	};
 	const tgtOf = (row, src) => {
@@ -2879,14 +2948,14 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 	// what each change does on the card at Copy Files (card_apply_changes), in the order made
 	const realOp = (o) => ({ real: o, seq: ++opSeq });
 	const snap = (view) => view === "add"
-		? JSON.stringify({ s: E(`JSON.stringify({ items: state.av.items, paths: state.av.paths })`), m: mvMarks.add, t: tags.add })
-		: JSON.stringify({ c: E("state.av.card"), f: [...fileCache], m: mvMarks.card, o: [...cardOpen], t: tags.card, z: cmpCard, x: cardOps, v: cardMv });
+		? JSON.stringify({ s: JSON.stringify({ items: zApp.state.av.items, paths: zApp.state.av.paths }), m: mvMarks.add, t: tags.add })
+		: JSON.stringify({ c: zApp.state.av.card, f: [...fileCache], m: mvMarks.card, o: [...cardOpen], t: tags.card, z: cmpCard, x: cardOps, v: cardMv });
 	const load = (view, json) => {
 		const o = JSON.parse(json);
 		tags[view] = o.t || {};
 		if (!iv.hidden) setTimeout(() => { if (!iv.hidden && infoRows.length) showInfo(infoAt); }, 50);
-		if (view === "add") { w.__mvs = o.s; E(`(() => { const o = JSON.parse(window.__mvs); state.av.items = o.items; state.av.paths = o.paths; $("av-body").dataset.key = ""; render(); })()`); mvMarks.add = o.m; }
-		else { w.__mvs = JSON.stringify(o.c); E(`state.av.card = JSON.parse(window.__mvs)`); fileCache.clear(); for (const [k, v] of o.f) fileCache.set(k, v); mvMarks.card = o.m; cmpCard = o.z || {}; cardOps = o.x || []; cardMv = o.v || []; cardOpen.clear(); for (const k of o.o) cardOpen.add(k); redrawCard(); }
+		if (view === "add") { w.__mvs = o.s; ((() => { const o = JSON.parse(window.__mvs); zApp.state.av.items = o.items; zApp.state.av.paths = o.paths; zApp.$("av-body").dataset.key = ""; zApp.render(); })()); mvMarks.add = o.m; }
+		else { w.__mvs = JSON.stringify(o.c); (zApp.state.av.card = JSON.parse(window.__mvs)); fileCache.clear(); for (const [k, v] of o.f) fileCache.set(k, v); mvMarks.card = o.m; cmpCard = o.z || {}; cardOps = o.x || []; cardMv = o.v || []; cardOpen.clear(); for (const k of o.o) cardOpen.add(k); redrawCard(); }
 	};
 	const lc = (t) => t.charAt(0).toLowerCase() + t.slice(1);
 	const record = (view, label, fn) => {
@@ -2906,14 +2975,14 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 	// ⌘-click adds or takes one, ⇧-click the run between, ⌘A all, Esc or empty space none; the chevron opens and closes
 	const hl = { add: new Set(), card: new Set() };
 	let hlAnchor = null;
-	const vkey = () => E("state.games.view") === "card" ? "card" : "add";
+	const vkey = () => zApp.state.games.view === "card" ? "card" : "add";
 	const idOf = (s) => s.type === "item" || s.type === "track" ? s.key : s.type === "citem" ? s.k + "\n" + s.name : s.k + "\n" + s.name + "\n" + s.file;
 	// a highlighted thing from its id, shown or not
 	const srcFromId = (view, id) => {
 		const p = id.split("\n");
 		if (view === "add") return p.length === 3 ? { view, type: "item", key: id, k: p[0], name: p[2], from: where(p[0]) }
 			: { view, type: "track", key: id, itemKey: p.slice(0, 3).join("\n"), k: p[0], rel: p.slice(3).join("\n"), name: p.slice(3).join("\n").split("/").pop(), from: where(p[0], p[2]) };
-		if (p.length === 2) { const x = (E("state.av.card") || []).find((y) => y.kind === p[0] && y.name === p[1]); return x ? { view, type: "citem", k: p[0], name: p[1], dir: !!x.dir, from: where(p[0]) } : null; }
+		if (p.length === 2) { const x = (zApp.state.av.card || []).find((y) => y.kind === p[0] && y.name === p[1]); return x ? { view, type: "citem", k: p[0], name: p[1], dir: !!x.dir, from: where(p[0]) } : null; }
 		return { view, type: "cfile", k: p[0], name: p[1], file: p.slice(2).join("\n"), from: where(p[0], p[1]) };
 	};
 	// the highlighted ones to act on: an album with some of its own songs counts once, as the album
@@ -2965,7 +3034,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 	const hlPrune = () => {
 		if (!isAvList()) return;
 		const view = vkey(), set = hl[view];
-		for (const id of [...set]) if (!srcFromId(view, id) || (view === "add" && !E(`(() => { const p = ${JSON.stringify(id)}.split("\\n"), it = (state.av.items[p[0]] || []).find((x) => x.source === p[1] && x.name === p[2]); return !!it && (p.length === 3 || it.tracks.some((t) => t.rel === p.slice(3).join("\\n"))); })()`)) || (view === "card" && id.split("\n").length === 3 && !(() => { const p = id.split("\n"), x = (E("state.av.card") || []).find((y) => y.kind === p[0] && y.name === p[1]); return x && filesOf(p[0], p[1], x).some((f) => f[0] === p.slice(2).join("\n")); })())) set.delete(id);
+		for (const id of [...set]) if (!srcFromId(view, id) || (view === "add" && !((() => { const p = (id).split("\n"), it = (zApp.state.av.items[p[0]] || []).find((x) => x.source === p[1] && x.name === p[2]); return !!it && (p.length === 3 || it.tracks.some((t) => t.rel === p.slice(3).join("\n"))); })())) || (view === "card" && id.split("\n").length === 3 && !(() => { const p = id.split("\n"), x = (zApp.state.av.card || []).find((y) => y.kind === p[0] && y.name === p[1]); return x && filesOf(p[0], p[1], x).some((f) => f[0] === p.slice(2).join("\n")); })())) set.delete(id);
 		hlDraw();
 	};
 	setInterval(hlPrune, 600);
@@ -2973,10 +3042,10 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
 	// the highlighted ones' actions: a small bar over the list's foot (it moves nothing), as soon as two are highlighted
 	const pill = d.createElement("div"); pill.className = "mk-hlpill"; pill.hidden = true; d.body.append(pill);
-	const gamesCardList = () => E("state.step") === "games" && E("state.games.view") === "card" && E("state.av.kind") !== "audio";
+	const gamesCardList = () => zApp.state.step === "games" && zApp.state.games.view === "card" && zApp.state.av.kind !== "audio";
 	const hlPill = () => {
 		if (gamesCardList()) {
-			const n = E("state.games.cardSel.size");
+			const n = zApp.state.games.cardSel.size;
 			pill.hidden = !n;
 			if (!n) return;
 			const key = "g" + n;
@@ -3001,19 +3070,19 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 	};
 	const hlTick = (on) => {
 		w.__hlt = { ids: hlSrcs("add").map((x) => x.key), on };
-		E(`(() => { const { ids, on } = window.__hlt, a = state.av;
-			for (const id of ids) { const p = id.split("\\n"), it = a.items[p[0]].find((x) => x.source === p[1] && x.name === p[2]); if (!it) continue;
-				for (const t of it.tracks) if (p.length === 3 || t.rel === p.slice(3).join("\\n")) { const k = id.split("\\n").slice(0, 3).join("\\n") + "\\n" + t.rel; if (on) a.off.delete(k); else a.off.add(k); } }
-			render(); })()`);
+		((() => { const { ids, on } = window.__hlt, a = zApp.state.av;
+			for (const id of ids) { const p = id.split("\n"), it = a.items[p[0]].find((x) => x.source === p[1] && x.name === p[2]); if (!it) continue;
+				for (const t of it.tracks) if (p.length === 3 || t.rel === p.slice(3).join("\n")) { const k = id.split("\n").slice(0, 3).join("\n") + "\n" + t.rel; if (on) a.off.delete(k); else a.off.add(k); } }
+			zApp.render(); })());
 	};
 	const hlDelete = async () => {
 		const srcs = hlSrcs("card");
-		const sizeOf = (x) => { const it = (E("state.av.card") || []).find((y) => y.kind === x.k && y.name === x.name); if (!it) return 0; return x.type === "cfile" ? (filesOf(x.k, x.name, it).find((f) => f[0] === x.file) || [0, 0, 0])[2] : it.bytes; };
+		const sizeOf = (x) => { const it = (zApp.state.av.card || []).find((y) => y.kind === x.k && y.name === x.name); if (!it) return 0; return x.type === "cfile" ? (filesOf(x.k, x.name, it).find((f) => f[0] === x.file) || [0, 0, 0])[2] : it.bytes; };
 		const b = srcs.reduce((m, x) => m + sizeOf(x), 0);
 		const one = srcs.length === 1 ? "“" + (srcs[0].file || srcs[0].name) + "”" : srcs.length + " items";
 		record("card", "delete " + one, () => {
 		cardOps = [...cardOps, ...srcs.map((x) => ({ op: "delete", from: x.file || x.name, b: sizeOf(x), ...realOp({ op: "delete", kind: x.k, path: x.type === "cfile" ? x.name + "/" + x.file : x.name }) }))];
-		const list = E("state.av.card");
+		const list = zApp.state.av.card;
 		for (const x of srcs) {
 			const it = list.find((y) => y.kind === x.k && y.name === x.name); if (!it) continue;
 			if (x.type === "cfile") { const fl = filesOf(x.k, x.name, it), fi = fl.findIndex((f) => f[0] === x.file); if (fi >= 0) { it.bytes -= fl[fi][2]; it.files--; fl.splice(fi, 1); } if (!it.files) list.splice(list.indexOf(it), 1); }
@@ -3023,11 +3092,11 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		hl.card.clear(); redrawCard(); mvToast("Deleted " + one, "card", "undo");
 	};
 	// the card's highlighted games: the app's own Delete sheet, for them
-	const gamesDelete = () => E(`(() => { const g = state.games, list = (g.cardGames || []).filter((x) => g.cardSel.has(ckey(x))); if (list.length) delAsk(list); })()`);
-	setInterval(() => { if (E("state.step") === "games") hlPill(); else pill.hidden = true; }, 300);
+	const gamesDelete = () => ((() => { const g = zApp.state.games, list = (g.cardGames || []).filter((x) => g.cardSel.has(zApp.ckey(x))); if (list.length) zApp.delAsk(list); })());
+	setInterval(() => { if (zApp.state.step === "games") hlPill(); else pill.hidden = true; }, 300);
 	// with no boxes on the card, a system's "0 of 2" (how many ticked) is just how many
 	const cardCounts = () => {
-		if (E("state.games.view") !== "card") return;
+		if (zApp.state.games.view !== "card") return;
 		for (const c of d.querySelectorAll("#ct-body .gt-group .gt-count, #av-body .gt-group .gt-count")) { const t = c.textContent.replace(/^\s*[\d,]+ of ([\d,]+)/, (_, n) => n + (c.closest("#ct-body") ? (n === "1" ? " game" : " games") : "")); if (t !== c.textContent) c.textContent = t; }
 	};
 	setInterval(cardCounts, 300);
@@ -3035,7 +3104,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 	// ⌘⌫ deletes what's highlighted on the card, as the Finder's Move to Trash
 	d.addEventListener("keydown", (e) => {
 		if (!(e.metaKey || e.ctrlKey) || (e.key !== "Backspace" && e.key !== "Delete") || (e.target.closest && e.target.closest("input, textarea, [contenteditable]"))) return;
-		if (gamesCardList()) { if (E("state.games.cardSel.size")) { e.preventDefault(); gamesDelete(); } return; }
+		if (gamesCardList()) { if (zApp.state.games.cardSel.size) { e.preventDefault(); gamesDelete(); } return; }
 		if (isAvList() && vkey() === "card" && hl.card.size) { e.preventDefault(); hlDelete(); }
 	});
 	// the card games' right-click menu: no Select or Deselect (no boxes there now); Delete at its foot
@@ -3045,11 +3114,11 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 			const m = d.getElementById("row-menu"); if (!m || m.hidden) return;
 			for (const b of [...m.children]) if (b.tagName === "BUTTON" && /^(Select|Deselect)/.test(b.firstChild.textContent)) b.remove();
 			while (m.firstElementChild && m.firstElementChild.classList.contains("sep")) m.firstElementChild.remove();
-			const n = E("state.games.cardSel.size");
+			const n = zApp.state.games.cardSel.size;
 			const sep = d.createElement("div"); sep.className = "sep";
 			const b = d.createElement("button"); b.type = "button"; b.setAttribute("role", "menuitem"); b.className = "mk-danger";
 			b.append(n > 1 ? "Delete " + n + " games…" : "Delete…"); const k = d.createElement("small"); k.textContent = "⌘⌫"; b.append(k);
-			b.onclick = () => { E("popClose()"); gamesDelete(); };
+			b.onclick = () => { zApp.popClose(); gamesDelete(); };
 			if (m.children.length) m.append(sep);
 			m.append(b);
 		}, 0);
@@ -3058,7 +3127,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 	// its actions, run from the footer (b: the button clicked, for where the Move to menu opens)
 	const pillAct = (act, b) => {
 		const view = vkey();
-		if (act === "gclear") { E("state.games.cardSel.clear(); render()"); hlPill(); return; }
+		if (act === "gclear") { (() => { zApp.state.games.cardSel.clear(); zApp.render() })(); hlPill(); return; }
 		if (act === "gdel") { gamesDelete(); return; }
 		if (act === "clear") { hl[view].clear(); hlDraw(); }
 		else if (act === "sel" || act === "desel") hlTick(act === "sel");
@@ -3098,26 +3167,26 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 			let id = null;
 			if (view === "add") {
 				w.__mv = { op: src.type === "item" ? "item" : tgt.item ? "track-item" : "track-kind", key: src.type === "item" ? src.key : src.itemKey, rel: src.rel || null, to: tgt.k, tkey: tgt.item || null, fits: fit.fits };
-				id = E(`(() => {
-					const { op, key, rel, to, tkey, fits } = window.__mv, a = state.av, [from, source, name] = key.split("\\n");
+				id = ((() => {
+					const { op, key, rel, to, tkey, fits } = window.__mv, a = zApp.state.av, [from, source, name] = key.split("\n");
 					const i = a.items[from].findIndex((it) => it.source === source && it.name === name);
 					if (i < 0) return null;
 					const src = a.items[from][i];
 					const fit = (t, f) => { if (f) { t.wont = f[0]; t.converts = f[1]; } };
 					a.shut.delete(to);
-					if (op === "item") { a.items[from].splice(i, 1); src.kind = to; src.tracks.forEach((t, j) => fit(t, fits[j])); a.items[to].push(src); if (!a.paths[to].includes(source)) a.paths[to].push(source); render(); return [to, source, name].join("\\n"); }
+					if (op === "item") { a.items[from].splice(i, 1); src.kind = to; src.tracks.forEach((t, j) => fit(t, fits[j])); a.items[to].push(src); if (!a.paths[to].includes(source)) a.paths[to].push(source); zApp.render(); return [to, source, name].join("\n"); }
 					const j = src.tracks.findIndex((t) => t.rel === rel);
 					if (j < 0) return null;
 					const [t] = src.tracks.splice(j, 1); fit(t, fits[0]);
 					if (!src.tracks.length) a.items[from].splice(i, 1);
-					if (op === "track-kind") { const nm = rel.split("/").pop(); a.items[to].push({ ...src, kind: to, name: nm, dest: "", tracks: [t] }); if (!a.paths[to].includes(source)) a.paths[to].push(source); render(); return [to, source, nm].join("\\n"); }
-					const [k2, s2, n2] = tkey.split("\\n"), it2 = a.items[k2].find((x) => x.source === s2 && x.name === n2);
-					it2.tracks.push(t); a.open.add(tkey); render(); return tkey + "\\n" + rel;
-				})()`);
+					if (op === "track-kind") { const nm = rel.split("/").pop(); a.items[to].push({ ...src, kind: to, name: nm, dest: "", tracks: [t] }); if (!a.paths[to].includes(source)) a.paths[to].push(source); zApp.render(); return [to, source, nm].join("\n"); }
+					const [k2, s2, n2] = tkey.split("\n"), it2 = a.items[k2].find((x) => x.source === s2 && x.name === n2);
+					it2.tracks.push(t); a.open.add(tkey); zApp.render(); return tkey + "\n" + rel;
+				})());
 			} else {
-				const list = E("state.av.card"), i = list.findIndex((y) => y.kind === src.k && y.name === src.name), x = list[i];
+				const list = zApp.state.av.card, i = list.findIndex((y) => y.kind === src.k && y.name === src.name), x = list[i];
 				if (!x) return;
-				E(`state.av.shut.delete(${JSON.stringify(tgt.k)})`);
+				(zApp.state.av.shut.delete((tgt.k)));
 				if (src.type === "citem" && x.dir && !tgt.folder) {
 					cardMv = [...cardMv, realOp({ op: "move", from_kind: src.k, from: x.name, to_kind: tgt.k, to: x.name })];
 					const v = fileCache.get(src.k + "\n" + x.name); if (v) { fileCache.delete(src.k + "\n" + x.name); fileCache.set(tgt.k + "\n" + x.name, v); }
@@ -3173,16 +3242,16 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 	// at an album's level, its ▶ where an album's chevron is; albums and folders first, loose files below, each by name
 	const byName = (x, y) => x.localeCompare(y, undefined, { numeric: true, sensitivity: "base" });
 	const looseSort = () => {
-		if (E("state.step") !== "games") return;
-		E(`(() => { const a = state.av; let changed = false;
-			for (const k of AV_KINDS) {
+		if (zApp.state.step !== "games") return;
+		((() => { const a = zApp.state.av; let changed = false;
+			for (const k of zApp.AV_KINDS) {
 				const list = a.items[k], out = [];
 				for (const it of list) { if (!it.dest && it.tracks.length > 1) { changed = true; for (const t of it.tracks) out.push({ ...it, name: t.rel.split("/").pop(), dest: "", tracks: [t] }); } else out.push(it); }
 				const sorted = out.slice().sort((x, y) => (!x.dest - !y.dest) || x.name.localeCompare(y.name, undefined, { numeric: true, sensitivity: "base" }));
 				if (sorted.length !== list.length || sorted.some((x, i) => x !== list[i])) { a.items[k] = sorted; changed = true; }
 			}
-			if (changed) { $("av-body").dataset.key = ""; render(); } })()`);
-		const card = E("state.av.card");
+			if (changed) { zApp.$("av-body").dataset.key = ""; zApp.render(); } })());
+		const card = zApp.state.av.card;
 		if (card) {
 			const sorted = card.slice().sort((x, y) => (x.kind === y.kind ? 0 : ["music", "menu", "books", "videos"].indexOf(x.kind) - ["music", "menu", "books", "videos"].indexOf(y.kind)) || (!x.dir - !y.dir) || byName(x.name, y.name));
 			if (sorted.some((x, i) => x !== card[i])) { card.splice(0, card.length, ...sorted); redrawCard(); }
@@ -3193,14 +3262,14 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 	const playBtn = (k, id, path, ext, name) => {
 		const b = d.createElement("button"); b.type = "button"; b.className = "av-play mk-lplay";
 		if (k === "videos") { b.dataset.mkVideo = name; b.dataset.path = path; b.title = "Play"; b.textContent = "▶"; return b; }
-		const on = E("state.av.play && state.av.play.id") === id;
+		const on = (zApp.state.av.play && zApp.state.av.play.id) === id;
 		b.dataset.avPlay = id; b.dataset.path = path; b.dataset.ext = ext;
 		b.classList.toggle("on", on); b.title = on ? "Stop" : "Play a preview"; b.textContent = on ? "■" : "▶";
 		return b;
 	};
 	const looseRows = () => {
-		const body = d.getElementById("av-body"); if (!body || !isAvList() || E("state.games.view") === "card") return;
-		const loose = E(`(() => { const o = {}; for (const k of AV_KINDS) for (const it of avItems(k)) if (!it.dest && it.tracks.length === 1) { const t = it.tracks[0]; o[avItemKey(k, it)] = [k, avTrackKey(k, it, t), t.path, t.ext, it.name]; } return o; })()`);
+		const body = d.getElementById("av-body"); if (!body || !isAvList() || zApp.state.games.view === "card") return;
+		const loose = ((() => { const o = {}; for (const k of zApp.AV_KINDS) for (const it of zApp.avItems(k)) if (!it.dest && it.tracks.length === 1) { const t = it.tracks[0]; o[zApp.avItemKey(k, it)] = [k, zApp.avTrackKey(k, it, t), t.path, t.ext, it.name]; } return o; })());
 		for (const r of body.querySelectorAll(":scope > .av-item[data-av-item]")) {
 			const l = loose[r.dataset.avItem];
 			r.classList.toggle("mk-loose", !!l);
@@ -3214,12 +3283,12 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 	w.__mkLoose = looseRows;
 
 	// the list's rows: draggable, and a moved one says where from
-	const isAvList = () => !["bios", "media"].includes(w.__mkTab) && E("state.av.kind") === "audio" && !d.getElementById("av-table").hidden && E("state.step") === "games";
+	const isAvList = () => !["bios", "media"].includes(w.__mkTab) && zApp.state.av.kind === "audio" && !d.getElementById("av-table").hidden && zApp.state.step === "games";
 	const mvDecorate = () => {
 		const body = d.getElementById("av-body"); if (!body || !isAvList()) return;
 		// every type stays in the list, empty or not, in its place: a place to drop on, and nothing jumps when its last thing leaves
 		{
-			const q = (E("state.games.search") || "").trim();
+			const q = (zApp.state.games.search || "").trim();
 			const order = ["music", "menu", "books", "videos"];
 			for (const e of body.querySelectorAll(":scope > .mk-empty")) if (q || body.querySelector(`:scope > [data-av-part="${e.dataset.avPart}"]:not(.mk-empty)`)) e.remove();
 			{ const es = [...body.querySelectorAll(":scope > .mk-empty")]; const last = [...body.children].filter((r) => !r.classList.contains("mk-empty") && !r.classList.contains("mk-ghost")).pop(); if (es.length && last && es.some((e) => e.compareDocumentPosition(last) & 4)) for (const e of es) body.append(e); }
@@ -3231,7 +3300,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 				body.append(g);
 			}
 		}
-		const view = E("state.games.view"), m = mvMarks[view === "card" ? "card" : "add"];
+		const view = zApp.state.games.view, m = mvMarks[view === "card" ? "card" : "add"];
 		for (const r of body.children) {
 			if (r.dataset.avPart) continue;
 			const s = srcOf(r); if (!s) continue;
@@ -3283,12 +3352,12 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 	// a closed place under the pointer that the dragged thing could go into: opened after a moment, as the Finder's spring-loaded folders
 	const closedPlace = (row) => {
 		if (!row) return null;
-		if (row.dataset.avPart) return E(`state.av.shut.has(${JSON.stringify(row.dataset.avPart)})`) ? row : null;
+		if (row.dataset.avPart) return (zApp.state.av.shut.has((row.dataset.avPart))) ? row : null;
 		const folderish = drag.src.type === "item" || (drag.src.type === "citem" && drag.src.dir);
 		if (folderish) return null;
-		if (row.dataset.avItem) return E(`state.av.open.has(${JSON.stringify(row.dataset.avItem)})`) ? null : row;
+		if (row.dataset.avItem) return (zApp.state.av.open.has((row.dataset.avItem))) ? null : row;
 		const t = row.querySelector("[data-av-ctick]"); if (!t || row.classList.contains("mk-file")) return null;
-		const x = (E("state.av.card") || []).find((y) => y.kind + "\n" + y.name === t.dataset.avCtick);
+		const x = (zApp.state.av.card || []).find((y) => y.kind + "\n" + y.name === t.dataset.avCtick);
 		return x && x.dir && !cardOpen.has(t.dataset.avCtick) ? row : null;
 	};
 	let spring = null;
@@ -3378,7 +3447,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 	const bar = d.createElement("span");
 	bar.id = "mk-mvbar";
 	bar.innerHTML = `<button type="button" class="src-btn mk-mvb" data-mv="undo" aria-label="Undo"><svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path d="M5.5 3.5 2.5 6.5l3 3M2.8 6.5H10a3.5 3.5 0 0 1 0 7H7" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button><button type="button" class="src-btn mk-mvb" data-mv="redo" aria-label="Redo"><svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path d="M10.5 3.5l3 3-3 3M13.2 6.5H6a3.5 3.5 0 0 0 0 7h3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button><button type="button" class="src-btn mk-mvb mk-mvreset" data-mv="reset" aria-label="Reset moves"><svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path d="M2.8 8a5.2 5.2 0 1 0 1.6-3.8M2.6 2.2v3h3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>`;
-	bar.addEventListener("click", (e) => { const b = e.target.closest("[data-mv]"); if (!b || b.disabled) return; const view = E("state.games.view") === "card" ? "card" : "add"; ({ undo, redo, reset })[b.dataset.mv](view); });
+	bar.addEventListener("click", (e) => { const b = e.target.closest("[data-mv]"); if (!b || b.disabled) return; const view = zApp.state.games.view === "card" ? "card" : "add"; ({ undo, redo, reset })[b.dataset.mv](view); });
 	const mvBar = () => {
 		if (w.__mkNoteSync) w.__mkNoteSync();
 		const tools = d.getElementById("gt-tools"); if (!tools) return;
@@ -3387,7 +3456,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		// folds open and shut (the search box beside it eases to fit)
 		bar.classList.toggle("mk-baroff", !av); bar.inert = !av;
 		if (!av) return;
-		const view = E("state.games.view") === "card" ? "card" : "add", h = hist[view];
+		const view = zApp.state.games.view === "card" ? "card" : "add", h = hist[view];
 		bar.style.visibility = "visible";
 		const [u, r, z] = bar.children;
 		u.disabled = !h.u.length; r.disabled = !h.r.length;
@@ -3401,7 +3470,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 	d.addEventListener("keydown", (e) => {
 		if (!(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== "z" || (e.target.closest && e.target.closest("input, textarea, [contenteditable]")) || !isAvList()) return;
 		e.preventDefault();
-		const view = E("state.games.view") === "card" ? "card" : "add";
+		const view = zApp.state.games.view === "card" ? "card" : "add";
 		e.shiftKey ? redo(view) : undo(view);
 	});
 
@@ -3416,9 +3485,9 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 	}, true);
 	d.addEventListener("click", (e) => { if (e.target.closest && e.target.closest(".mk-cmpbox")) e.stopPropagation(); }, true);
 	// the column heading's box: every item on the card
-	const cmpAllKeys = () => (E("state.av.card") || []).map((x) => x.kind + "\n" + x.name);
+	const cmpAllKeys = () => (zApp.state.av.card || []).map((x) => x.kind + "\n" + x.name);
 	setInterval(() => {
-		if (E("state.games.view") !== "card") { const o = d.querySelector(".mk-cmphead"); if (o) o.remove(); return; }
+		if (zApp.state.games.view !== "card") { const o = d.querySelector(".mk-cmphead"); if (o) o.remove(); return; }
 		const head = d.querySelector("#av-table .gt-head"); if (!head) return;
 		const col = [...head.children].find((c) => /^Compressed/.test(c.textContent.trim())); if (!col) return;
 		let b = col.querySelector(".mk-cmphead");
@@ -3428,7 +3497,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		inp.checked = ks.length > 0 && sts.every((x) => x === "all"); inp.indeterminate = !inp.checked && sts.some(Boolean);
 	}, 300);
 	const cmpEntries = () => {
-		const list = E("state.av.card"), out = [];
+		const list = zApp.state.av.card, out = [];
 		for (const ck of Object.keys(cmpCard)) {
 			const p = ck.split("\n"), it = list.find((y) => y.kind === p[0] && y.name === p[1]); if (!it) continue;
 			const b = p.length === 3 ? (filesOf(p[0], p[1], it).find((f) => f[0] === p[2]) || [0, 0, 0])[2] : it.bytes;
@@ -3506,12 +3575,12 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 	const rvCard = () => {
 		const sum = d.getElementById("summary"); if (!sum) return;
 		let row = d.getElementById("mk-rv-card");
-		const more = E("cardStage").map((x) => x.line);
+		const more = zApp.cardStage.map((x) => x.line);
 		if (!cardOps.length && !more.length) { rvDrop("mk-rv-card"); return; }
 		if (!row) { row = d.createElement("div"); row.id = "mk-rv-card"; row.className = "row wide"; }
 		const mo = (w) => more.filter((l) => l.startsWith(w)).length, other = more.length - mo("Delete") - mo("Rename");
 		const n = (op) => cardOps.filter((x) => x.op === op).length, dl = n("delete") + mo("Delete"), rn = n("rename") + mo("Rename"), nf = n("folder");
-		const freed = cardOps.reduce((m, x) => m + (x.b || 0), 0) + E("cardStage.reduce((n, x) => n + (x.bytes || 0), 0)");
+		const freed = cardOps.reduce((m, x) => m + (x.b || 0), 0) + (zApp.cardStage.reduce((n, x) => n + (x.bytes || 0), 0));
 		const head = [dl && (dl === 1 ? "1 delete" : dl + " deletes") + (freed ? " · frees " + size(freed) : ""), rn && (rn === 1 ? "1 rename" : rn + " renames"), nf && (nf === 1 ? "1 new folder" : nf + " new folders"),
 			other && (other === 1 ? "1 other change" : other + " other changes")].filter(Boolean).join(" · ");
 		const line = (x) => x.op === "delete" ? `Delete “${esc(x.from)}” · ${size(x.b)}` : x.op === "rename" ? `Rename “${esc(x.from)}” → “${esc(x.to)}”` : `New folder “${esc(x.to)}” in ${esc(x.in)}`;
@@ -3538,9 +3607,9 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 	};
 	setInterval(rvFixes, 500);
 	new w.MutationObserver(rvFixes).observe(d.getElementById("summary"), { childList: true });
-	d.addEventListener("click", (e) => { if (!e.target.closest || !e.target.closest("[data-mk-rvfix]")) return; E(`go("games")`); setTimeout(() => w.__mkFixer(), 400); });
+	d.addEventListener("click", (e) => { if (!e.target.closest || !e.target.closest("[data-mk-rvfix]")) return; zApp.go("games"); setTimeout(() => w.__mkFixer(), 400); });
 	// its Change goes back to Add Files, on the card's Audio and Video list
-	d.addEventListener("click", (e) => { if (!e.target.closest || !e.target.closest("[data-mk-rvback]")) return; E(`state.games.view = "card"; state.av.kind = "audio"; go("games")`); });
+	d.addEventListener("click", (e) => { if (!e.target.closest || !e.target.closest("[data-mk-rvback]")) return; (() => { zApp.state.games.view = "card"; zApp.state.av.kind = "audio"; zApp.go("games") })(); });
 
 	// Right-click on a row: what can be done with it, here
 	const cm = d.createElement("div");
@@ -3552,11 +3621,11 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 	d.addEventListener("scroll", cmClose, true);
 	const PLACE = { music: "Music", menu: "Menu Music", books: "Audiobooks", videos: "Videos" };
 	// a part's folder on the card, where the card is mounted
-	const cardBase = (k) => ((E("selected()") || {}).volume || "") + "/" + PLACE[k] + "/";
+	const cardBase = (k) => ((zApp.selected() || {}).volume || "") + "/" + PLACE[k] + "/";
 	const finder = "Show in Finder";
 	$("av-body").addEventListener("contextmenu", (e) => {
 		const part = e.target.closest(".gt-group[data-av-part]");
-		if (part && E("state.games.view") === "card") {
+		if (part && zApp.state.games.view === "card") {
 			e.preventDefault();
 			const k = part.dataset.avPart;
 			cmShow(PLACE[k], [["New folder in " + PLACE[k] + "…", () => newFolderOnCard(k)]], e.clientX, e.clientY);
@@ -3584,7 +3653,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		for (const r of d.querySelectorAll(".mk-cmrow")) r.classList.remove("mk-cmrow");
 		row.classList.add("mk-cmrow");
 		cm.dataset.for = "";
-		const onCard = E("state.games.view") === "card";
+		const onCard = zApp.state.games.view === "card";
 		const track = row.classList.contains("av-track");
 		const tick = row.querySelector('input[type="checkbox"]');
 		const play = row.querySelector("[data-av-play], [data-mk-video]");
@@ -3615,7 +3684,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 				...(DEMO ? [["Copy to " + (isMac ? "Mac" : "computer") + "…", () => toast("Copied “" + (what.file || what.name) + "” to ~/Music (you'd choose where)")]] : []),
 				(() => { const ck = what.k + "\n" + what.name + (what.file ? "\n" + what.file : ""), on = cmpState(ck) === "all"; return [on ? "Don't compress" : "Compress", () => cmpApply([ck], !on, "“" + (what.file || what.name) + "”")]; })());
 		}
-		items.push(["sep"], [finder, () => DEMO || !what ? toast("Opens Finder at " + (what ? what.path : "it")) : E("invoke")("show_av", { path: what.path }).catch((err) => toast(String(err)))]);
+		items.push(["sep"], [finder, () => DEMO || !what ? toast("Opens Finder at " + (what ? what.path : "it")) : zApp.invoke("show_av", { path: what.path }).catch((err) => toast(String(err)))]);
 		if (onCard && what) items.push(["sep"], ["Delete", () => deleteOnCard(what), null, null, true]);
 		else if (!track && what) items.push(["sep"], ["Take off the list", () => { const rm = row.querySelector("[data-av-rm]"); if (rm) rm.click(); }]);
 		cmShow(head, items, x, y, alignRight);
@@ -3646,8 +3715,8 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 	const totals = () => {
 		for (const row of d.querySelectorAll("#av-body .gt-group[data-av-part]:not(.mk-empty):not(.mk-ghost)")) {
 			const k = row.dataset.avPart;
-			if (E("state.games.view") === "card") {
-				const its = (E("state.av.card") || []).filter((x) => x.kind === k);
+			if (zApp.state.games.view === "card") {
+				const its = (zApp.state.av.card || []).filter((x) => x.kind === k);
 				const key = "card" + JSON.stringify(its.map((x) => [x.bytes, x.dir]));
 				if (row.dataset.tot === key) continue;
 				row.dataset.tot = key;
@@ -3660,15 +3729,15 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 				const l = d.createElement("span"); l.className = "mk-cc num mk-tot"; l.style.gridColumn = "4"; l.textContent = hms(its.reduce((m, x) => m + lenOf(k, x.bytes), 0)); row.append(l);
 				continue;
 			}
-			const t = E(`(() => {
+			const t = ((() => {
 				let n = 0, on = 0, b = 0, made = 0, there = 0, all = 0, secs = 0;
-				for (const it of avItems(${JSON.stringify(k)})) for (const t of it.tracks) {
+				for (const it of zApp.avItems((k))) for (const t of it.tracks) {
 					all++; if (t.there) there++;
 					secs += t.bytes * 8 / ((t.kbps || 256) * 1000);
-					if (avOn(${JSON.stringify(k)}, it, t)) { on++; b += t.bytes; const x = avBecomes(${JSON.stringify(k)}, t); made += x ? x.bytes : t.bytes; }
+					if (zApp.avOn((k), it, t)) { on++; b += t.bytes; const x = zApp.avBecomes((k), t); made += x ? x.bytes : t.bytes; }
 				}
 				return { all, on, b, made, there, secs: Math.round(secs) };
-			})()`);
+			})());
 			const key = JSON.stringify(t);
 			if (row.dataset.tot === key) continue;
 			row.dataset.tot = key;
@@ -3700,7 +3769,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 	const KBPS = { music: 256, menu: 192, books: 64, videos: 1800 };
 	const hms = (sec) => { sec = Math.round(sec); const h = Math.floor(sec / 3600), m = Math.floor(sec / 60) % 60, x = sec % 60; return h ? h + " h " + m + " m" : m + ":" + String(x).padStart(2, "0"); };
 	const lenOf = (k, bytes) => bytes * 8 / (KBPS[k] * 1000);
-	const onComputer = (k, name) => E("AV_KINDS").some((kk) => E(`avItems(${JSON.stringify(kk)})`).some((it) => it.name === name)) ? "Yes" : "No";
+	const onComputer = (k, name) => zApp.AV_KINDS.some((kk) => (zApp.avItems((kk))).some((it) => it.name === name)) ? "Yes" : "No";
 	// ---- Easy and Advanced: what each does (tooltips), a line under Easy's title, and the list's line glowing the first time Advanced opens
 	let advGlowed = false, wasEasy = null;
 	setInterval(() => {
@@ -3722,11 +3791,11 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 	let tabSel = "games", passTab = false;
 	const kindBtn = (i) => d.querySelectorAll("#list-kind button")[i];
 	const selectTab = (k) => {
-		E("popClose()");
+		zApp.popClose();
 		if (k !== "media") { const lk = d.querySelector("#mk-mcrun .mk-lk"); if (lk) { const x = lk.querySelector(".mk-lk-x"); if (x) x.click(); } }
 		tabSel = k; w.__mkTab = k;
-		if (k === "av") { if (E("state.av.kind") !== "audio") kindBtn(1).click(); }
-		else if (E("state.av.kind") === "audio") kindBtn(0).click();
+		if (k === "av") { if (zApp.state.av.kind !== "audio") kindBtn(1).click(); }
+		else if (zApp.state.av.kind === "audio") kindBtn(0).click();
 		tabsDraw(); if (w.__mkMvBar) w.__mkMvBar();
 	};
 	// open a tab's own pane (the folders, or Media) under another button
@@ -3754,7 +3823,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 	}, true);
 	// the BIOS list
 	const biosRows = () => {
-		const found = E("biosAllFound()"), miss = E("basicBiosMissing()"), SN = (t) => E("SHELF_NAME")[t] || t;
+		const found = zApp.biosAllFound(), miss = zApp.basicBiosMissing(), SN = (t) => zApp.SHELF_NAME[t] || t;
 		const rows = [];
 		for (const [b, n] of miss) for (const nm of b.names) rows.push({ name: nm, sys: SN(b.tag), size: b.sizes ? b.sizes[0] : 0, bad: true, n, what: b.what });
 		for (const f of found) rows.push({ name: f.name, sys: SN((f.key || "").split("-")[0]), size: f.bytes, path: f.path });
@@ -3792,7 +3861,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		if (!on) { if (t) t.hidden = true; return; }
 		if (!t) { t = d.createElement("div"); t.id = "mk-bios-table"; t.className = "mk-bt"; d.getElementById("gt-add-empty").after(t); }
 		t.hidden = false;
-		const card = E("state.games.view") === "card";
+		const card = zApp.state.games.view === "card";
 		const rows = biosRows().filter((r) => !card || !r.bad);
 		const html = `<div class="mk-bt-row mk-bt-head"><span></span><span>Name</span><span>System</span><span class="num">Size</span><span>${card ? "Backed up" : "Status"}</span></div><div class="mk-bt-body">`
 			+ rows.map((r) => `<div class="mk-bt-row${r.bad ? " bad" : ""}"><span>${r.bad ? '<span class="mk-bt-warn">⚠</span>' : '<input type="checkbox" checked aria-label="Copy ' + esc(r.name) + '">'}</span><span class="mk-bt-name">${esc(r.name)}${r.path && !card ? `<small>${esc(r.path)}</small>` : card ? "<small>Bios/" + esc(r.name) + "</small>" : ""}</span><span>${esc(r.sys)}</span><span class="num">${size(r.size)}</span><span>${card ? "Yes" : r.bad ? `<span class="mk-bt-st">Missing: ${r.n === 1 ? "1 game won't start" : r.n + " games won't start"}<button type="button" class="link" data-mk-bfind>Find…</button></span>` : "Found · copied to your SD card"}</span></div>`).join("") + "</div>";
@@ -3808,7 +3877,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 	const CZA_VMAP = [0, 1, 1, 2, 4];
 	const cza = { on: false, q: 3, k: { covers: 3, album: 3, posters: 3, videos: 2 } };
 	const czaKinds = () => {
-		const md = E("mediaOf()");
+		const md = zApp.mediaOf();
 		const al = albums().length, vp = vidWhats().length;
 		return [
 			{ k: "covers", name: "Game box art", n: md.games, unit: ["picture", "pictures"], b: md.covers, vid: false, app: "cover-level" },
@@ -3897,7 +3966,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		new w.MutationObserver(() => {
 			const neu = main.querySelector(":scope > .step:not([hidden])");
 			if (!neu || !lastStep || neu === lastStep || stillMo()) return;
-			const FLOW = E("FLOW"), dir = FLOW.indexOf(neu.dataset.step) >= FLOW.indexOf(lastStep.dataset.step) ? 1 : -1;
+			const FLOW = zApp.FLOW, dir = FLOW.indexOf(neu.dataset.step) >= FLOW.indexOf(lastStep.dataset.step) ? 1 : -1;
 			lastStep.dataset.mkDisp = lastDisp; hold(lastStep, main, lastRect, dir, lastScr);
 			enter(neu, dir);
 			if (head && head.textContent !== lastHead) enter(head, dir);
@@ -4048,25 +4117,25 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		// kind's setting; changed, its menu is in the accent color, the kind's menu says Mixed and the slider Custom. The
 		// kind's menu or the slider sets every album under it again. Sizes come from the app's own avBecomes, run with
 		// the album's setting in place of its kind's
-		w.eval(`(() => {
-			const ovr = state.av.czAlbum = new Map();
-			const orig = avCzGroups, origR = renderCzAv;
-			avCzGroups = function () {
+		((() => {
+			const ovr = zApp.state.av.czAlbum = new Map();
+			const orig = zApp.avCzGroups, origR = zApp.renderCzAv;
+			zApp.avCzGroups = function () {
 				const groups = orig();
 				if (!ovr.size) return groups;
-				const c = state.av.cz;
+				const c = zApp.state.av.cz;
 				for (const g in groups) for (const x of groups[g]) {
 					const v = ovr.get(g + "|" + (x.it.dest ? x.it.name : "\u0001s")); if (v == null) continue;
-					const was = c[g]; c[g] = v; try { x.to = avBecomes(x.k, x.t); } finally { c[g] = was; }
+					const was = c[g]; c[g] = v; try { x.to = zApp.avBecomes(x.k, x.t); } finally { c[g] = was; }
 				}
 				return groups;
 			};
-			renderCzAv = function () { origR(); if (window.__mkAlbumMenus) window.__mkAlbumMenus(); };
-		})()`);
+			zApp.renderCzAv = function () { origR(); if (window.__mkAlbumMenus) window.__mkAlbumMenus(); };
+		})());
 		const albumMenus = () => {
 			const tbl = d.getElementById("cz-av-table"); if (!tbl) return;
-			const st = w.eval("state"), c = st.av.cz, ovr = st.av.czAlbum, AV = w.eval("AV_CZ"), opts = w.eval("avOptions");
-			const groups = w.eval("avCzGroups()");
+			const st = zApp.state, c = st.av.cz, ovr = st.av.czAlbum, AV = zApp.AV_CZ, opts = zApp.avOptions;
+			const groups = zApp.avCzGroups();
 			let g = null, inSingles = false, names = new Set();
 			const menu = (row, key) => {
 				const v = ovr.has(key) ? ovr.get(key) : c[g], changed = ovr.has(key) && ovr.get(key) !== c[g];
@@ -4109,7 +4178,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 				["#card-table [data-csort=added]", () => "When the game was copied to the SD card."],
 				["#card-table [data-csort=media]", () => "Space its box art and video take on the SD card."],
 				["#card-table [data-csort=saves]", () => "Saves and save states on the SD card."],
-				["#av-table [data-avsort=card]", () => w.eval("state.games.view") === "card" ? "Yes: a copy is in your added folders · No: not found there" : "Not yet: not on the SD card · Same: already there · Some: part of it is there"],
+				["#av-table [data-avsort=card]", () => zApp.state.games.view === "card" ? "Yes: a copy is in your added folders · No: not found there" : "Not yet: not on the SD card · Same: already there · Some: part of it is there"],
 			];
 			const heads = () => {
 				for (const [sel, tip] of II) {
@@ -4149,12 +4218,12 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 							const was = mine; mine = html; note.innerHTML = html; note.classList.add("mk-hlnote");
 							if (!was && !stillMo()) note.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 220, easing: "ease-out" });
 						} else if (!html && mine) {
-							mine = null; note.classList.remove("mk-hlnote"); note.textContent = ""; w.eval("render()");
+							mine = null; note.classList.remove("mk-hlnote"); note.textContent = ""; zApp.render();
 							if (!stillMo()) note.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 220, easing: "ease-out" });
 						}
 						// SD card changes waiting: counted after the selected count ("… selected · 2 SD card changes waiting")
 						if (!html) {
-							const n = w.__mkPending && E("state.step") === "games" ? w.__mkPending() : 0, tail = n ? " · " + n + " SD card " + (n === 1 ? "change" : "changes") + " waiting" : "";
+							const n = w.__mkPending && zApp.state.step === "games" ? w.__mkPending() : 0, tail = n ? " · " + n + " SD card " + (n === 1 ? "change" : "changes") + " waiting" : "";
 							const base = note.textContent.replace(/ · \d+ SD card changes? waiting$/, "");
 							if (note.textContent !== base + tail) note.textContent = base + tail;
 						}
@@ -4173,9 +4242,9 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		// Audio and Video's list sorts by its headings, as the games lists do: parts keep their order; albums and folders
 		// sort inside each part, songs inside each album (by Name, songs keep their track order). Computer and SD card
 		// each keep their own. Size and Compressed start largest first
-		w.eval(`(() => {
-			const S = state.av.sort = { comp: { key: "name", dir: 1 }, card: { key: "name", dir: 1 } };
-			const made = (k, t) => { const to = avBecomes(k, t); return to ? to.bytes : t.bytes; };
+		((() => {
+			const S = zApp.state.av.sort = { comp: { key: "name", dir: 1 }, card: { key: "name", dir: 1 } };
+			const made = (k, t) => { const to = zApp.avBecomes(k, t); return to ? to.bytes : t.bytes; };
 			const by = (key, k, it) => key === "type" ? [...new Set(it.tracks.map((t) => t.ext))].join(",")
 				: key === "size" ? it.tracks.reduce((m, t) => m + t.bytes, 0)
 				: key === "made" ? it.tracks.reduce((m, t) => m + made(k, t), 0)
@@ -4189,15 +4258,15 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 			const tby = (key, k, t) => key === "type" ? t.ext : key === "size" ? t.bytes : key === "made" ? made(k, t) : key === "card" ? (t.there ? 1 : 0) : key === "len" ? secs(t) : key === "q" ? q(t) : null;
 			const cmp = (x, y, dir) => (typeof x === "string" ? x.localeCompare(y, undefined, { numeric: true }) : x - y) * dir;
 			const sorted = (list, f, dir) => list.map((v, i) => [v, f(v), i]).sort((p, q) => (p[1] == null ? 0 : cmp(p[1], q[1], dir)) || p[2] - q[2]).map((p) => p[0]);
-			const origL = renderAvList, origItems = avItems;
-			renderAvList = function () {
-				const onCard = state.games.view === "card", so = onCard ? S.card : S.comp;
-				const card = state.av.card;
-				if (onCard && card) state.av.card = sorted(card, (x) => so.key === "size" || so.key === "len" ? x.bytes : so.key === "name" ? x.name.toLowerCase() : null, so.dir);
-				avItems = (k) => sorted(origItems(k), (it) => by(so.key, k, it), so.dir).map((it) => ({ ...it, tracks: sorted(it.tracks, (t) => tby(so.key, k, t), so.dir) }));
-				try { origL(); } finally { avItems = origItems; }
+			const origL = zApp.renderAvList, origItems = zApp.avItems;
+			zApp.renderAvList = function () {
+				const onCard = zApp.state.games.view === "card", so = onCard ? S.card : S.comp;
+				const card = zApp.state.av.card;
+				if (onCard && card) zApp.state.av.card = sorted(card, (x) => so.key === "size" || so.key === "len" ? x.bytes : so.key === "name" ? x.name.toLowerCase() : null, so.dir);
+				zApp.avItems = (k) => sorted(origItems(k), (it) => by(so.key, k, it), so.dir).map((it) => ({ ...it, tracks: sorted(it.tracks, (t) => tby(so.key, k, t), so.dir) }));
+				try { origL(); } finally { zApp.avItems = origItems; }
 			};
-		})()`);
+		})());
 		{
 			const head = d.querySelector("#av-table .gt-head");
 			const KEYS = ["name", "type", "size", "made", "card"];
@@ -4206,25 +4275,25 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 				// (its contents moved over as they are: the Name heading holds the status mark)
 				b.dataset.avsort = KEYS[i]; b.title = "Sort by " + [...sp.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent).join("").trim().toLowerCase(); b.append(...sp.childNodes); sp.replaceWith(b);
 			}
-			const sortOf = () => { const st = w.eval("state"); return st.games.view === "card" ? st.av.sort.card : st.av.sort.comp; };
+			const sortOf = () => { const st = zApp.state; return st.games.view === "card" ? st.av.sort.card : st.av.sort.comp; };
 			// (each one's "Sort by …" from what it reads now: the SD card list renames On card to Backed up)
 			const mark = () => {
-				w.eval("sortHeads")(head.querySelectorAll("[data-avsort]"), "avsort", sortOf());
+				zApp.sortHeads(head.querySelectorAll("[data-avsort]"), "avsort", sortOf());
 				for (const b of head.querySelectorAll("[data-avsort]")) { const t = "Sort by " + [...b.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent).join("").trim().toLowerCase(); if (b.dataset.tip !== t) { b.dataset.tip = t; b.removeAttribute("title"); } }
 			};
 			head.addEventListener("click", (e) => {
 				const b = e.target.closest("[data-avsort]"); if (!b) return;
 				const so = sortOf(), k = b.dataset.avsort;
 				if (so.key === k) so.dir = -so.dir; else { so.key = k; so.dir = ["size", "made", "len", "q"].includes(k) ? -1 : 1; }
-				w.eval("render()"); mark();
+				zApp.render(); mark();
 			});
 			mark(); setInterval(mark, 400);
 		}
 		d.addEventListener("change", (e) => {
 			const s = e.target.closest && e.target.closest("select.mk-alb");
-			if (s) { const ovr = w.eval("state").av.czAlbum, g = s.dataset.mkAlb.split("|")[0]; if (s.value === w.eval("state").av.cz[g]) ovr.delete(s.dataset.mkAlb); else ovr.set(s.dataset.mkAlb, s.value); w.eval("render()"); return; }
+			if (s) { const ovr = zApp.state.av.czAlbum, g = s.dataset.mkAlb.split("|")[0]; if (s.value === zApp.state.av.cz[g]) ovr.delete(s.dataset.mkAlb); else ovr.set(s.dataset.mkAlb, s.value); zApp.render(); return; }
 			const k = e.target.closest && e.target.closest("select[data-cz]");
-			if (k) { const ovr = w.eval("state").av.czAlbum; for (const key of [...ovr.keys()]) if (key.startsWith(k.dataset.cz + "|")) ovr.delete(key); }
+			if (k) { const ovr = zApp.state.av.czAlbum; for (const key of [...ovr.keys()]) if (key.startsWith(k.dataset.cz + "|")) ovr.delete(key); }
 		}, true);
 		// Audio and Video's slider: five stops, each a choice for every kind (Balanced is what the rows start at)
 		const AVQ = [
@@ -4245,10 +4314,10 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 					<input type="range" id="mk-czav-r" min="0" max="4" step="1" aria-label="Audio and Video Quality"><div class="quality-ticks mk-czav-ticks" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
 					<p class="mk-cza-desc" id="mk-czav-desc"></p>`;
 				sh.after(g);
-				g.querySelector("#mk-czav-r").addEventListener("input", (e) => { avq = +e.target.value; w.eval("state").av.czAlbum.clear(); Object.assign(w.eval("state").av.cz, AVQ[avq][2]); w.eval("render()"); });
+				g.querySelector("#mk-czav-r").addEventListener("input", (e) => { avq = +e.target.value; zApp.state.av.czAlbum.clear(); Object.assign(zApp.state.av.cz, AVQ[avq][2]); zApp.render(); });
 			}
-			const c = w.eval("state").av.cz, on = !c.copy;
-			const mixed = Object.entries(AVQ[avq][2]).some(([k, v]) => c[k] !== v) || [...w.eval("state").av.czAlbum].some(([k, v]) => v !== c[k.split("|")[0]]);
+			const c = zApp.state.av.cz, on = !c.copy;
+			const mixed = Object.entries(AVQ[avq][2]).some(([k, v]) => c[k] !== v) || [...zApp.state.av.czAlbum].some(([k, v]) => v !== c[k.split("|")[0]]);
 			g.classList.toggle("off", !on);
 			const r = g.querySelector("#mk-czav-r"); r.disabled = !on; if (+r.value !== avq) r.value = avq;
 			g.querySelectorAll(".mk-czav-ticks i").forEach((t, i) => t.classList.toggle("on", on && i === avq));
@@ -4481,12 +4550,12 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 	const mItems = (card) => {
 		const out = [];
 		if (card) {
-			for (const x of E("(state.games.cardGames || []).map((x) => ({ name: x.name, tag: x.tag, art: !!x.art }))")) out.push({ g: "games", id: "g" + x.name, name: x.name, sub: SN(x.tag), pic: x.art ? artOf(x.name, x.tag) : "", st: x.art ? "ok" : "miss", words: x.art ? "On your SD card" : "Missing", src: "" });
-			for (const x of E("state.av.card")) { const g = x.kind === "videos" ? "videos" : "albums"; let h = 0; for (const c of x.name) h = (h * 31 + c.charCodeAt(0)) % 7; const ok = h > 1;
+			for (const x of ((zApp.state.games.cardGames || []).map((x) => ({ name: x.name, tag: x.tag, art: !!x.art })))) out.push({ g: "games", id: "g" + x.name, name: x.name, sub: SN(x.tag), pic: x.art ? artOf(x.name, x.tag) : "", st: x.art ? "ok" : "miss", words: x.art ? "On your SD card" : "Missing", src: "" });
+			for (const x of zApp.state.av.card) { const g = x.kind === "videos" ? "videos" : "albums"; let h = 0; for (const c of x.name) h = (h * 31 + c.charCodeAt(0)) % 7; const ok = h > 1;
 				out.push({ g, id: g + x.name, name: x.name.replace(/\.[^.]+$/, ""), sub: { music: "Album", menu: "Menu Music", books: "Audiobook", videos: x.dir ? "TV show" : "Movie" }[x.kind] || "", pic: ok ? artOf(x.name, x.kind) : "", poster: g === "videos", st: ok ? "ok" : "miss", words: ok ? "On your SD card" : "Missing", src: "" }); }
 			return out;
 		}
-		for (const x of E("addable().map((x) => ({ name: x.name, tag: x.tag, st: artState(x, false) }))")) {
+		for (const x of (zApp.addable().map((x) => ({ name: x.name, tag: x.tag, st: zApp.artState(x, false) })))) {
 			const [st, words, src] = { has: ["ok", "On your computer", "Your files"], got: ["ok", "Downloaded", "Free box art library"], regot: ["ok", "Downloaded", "Free box art library"], missing: ["miss", "Missing", ""], none: ["nf", "Not found", "Free box art library"], download: ["busy", "Downloading…", ""], replace: ["busy", "Downloading…", ""] }[x.st] || ["miss", "Missing", ""];
 			out.push({ g: "games", id: "g" + x.name, name: x.name, sub: SN(x.tag), pic: st === "ok" ? artOf(x.name, x.tag) : "", st, words, src });
 		}
@@ -4528,7 +4597,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 			});
 		}
 		v.hidden = false;
-		const card = E("state.games.view") === "card";
+		const card = zApp.state.games.view === "card";
 		// the settings at the top: the Media pane's table, inline (This computer only)
 		const strip = d.getElementById("mk-mstrip"), mp = d.getElementById("media-pane");
 		if (mp && mp.parentElement !== strip) strip.append(mp);
@@ -4586,7 +4655,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		if (hd.dataset.h !== html) { hd.dataset.h = html; hd.innerHTML = html; }
 	};
 	const tabsDraw = () => {
-		if (tabSel !== "bios" && tabSel !== "media") tabSel = E("state.av.kind") === "audio" ? "av" : "games";
+		if (tabSel !== "bios" && tabSel !== "media") tabSel = zApp.state.av.kind === "audio" ? "av" : "games";
 		w.__mkTab = tabSel;
 		for (const [id, k] of [["src-files", "games"], ["src-av", "av"], ["src-bios", "bios"], ["src-media", "media"]]) {
 			const t = d.getElementById(id); if (!t) continue;
@@ -4605,12 +4674,12 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		const tools = d.getElementById("gt-tools"); if (!tools) return;
 		let fb = d.getElementById("mk-folders");
 		if (!fb) { fb = d.createElement("button"); fb.type = "button"; fb.id = "mk-folders"; fb.className = "src-btn mk-foldbtn";
-			fb.onclick = (e) => { e.stopPropagation(); if (tabSel === "media") { mdlClick(); return; } const [tab, id] = tabSel === "av" ? ["src-av", "pop-av"] : tabSel === "bios" ? ["src-bios", "pop-bios"] : ["src-files", "pop-files"], p = d.getElementById(id); if (p && !p.hidden) { E("popClose()"); return; } paneUnder(tab, id, fb, false); };
+			fb.onclick = (e) => { e.stopPropagation(); if (tabSel === "media") { mdlClick(); return; } const [tab, id] = tabSel === "av" ? ["src-av", "pop-av"] : tabSel === "bios" ? ["src-bios", "pop-bios"] : ["src-files", "pop-files"], p = d.getElementById(id); if (p && !p.hidden) { zApp.popClose(); return; } paneUnder(tab, id, fb, false); };
 			let g = tools.querySelector('[data-view="card"]'); while (g && g.parentElement !== tools) g = g.parentElement; (g || tools.firstElementChild).after(fb); }
 		fb.classList.toggle("mk-fboff", tabSel === "media"); fb.inert = tabSel === "media";
 		if (tabSel === "media") { /* Download Missing is in the tab's settings */ }
 		else {
-		const n = tabSel === "av" ? E("AV_KINDS.reduce((n, k) => n + state.av.paths[k].length, 0)") : E("state.games.paths.length");
+		const n = tabSel === "av" ? (zApp.AV_KINDS.reduce((n, k) => n + zApp.state.av.paths[k].length, 0)) : zApp.state.games.paths.length;
 		const ft = '<svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path d="M1.8 4.2c0-.7.5-1.2 1.2-1.2h3l1.4 1.5h5.6c.7 0 1.2.5 1.2 1.2v6.4c0 .7-.5 1.2-1.2 1.2H3c-.7 0-1.2-.5-1.2-1.2z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/><path d="M8 7v4M6 9h4" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>' + (tabSel === "bios" ? "Add BIOS folder" : tabSel === "av" ? "Add A/V folders" : "Add game folders");
 		if (fb.dataset.h !== ft) { const first = !fb.dataset.h; const put = () => { fb.dataset.h = ft; fb.innerHTML = ft; }; if (first) put(); else widthEase(fb, put); }
 		const ftip = tabSel === "av" ? "Add or remove folders of music, audiobooks and videos" : tabSel === "bios" ? "Add a folder that has your BIOS files" : "Add or remove folders of games and BIOS files";
@@ -4633,7 +4702,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 	};
 	setInterval(() => {
 		const box = d.getElementById("gt-add-empty"); if (!box || box.hidden) return;
-		const [h, sub] = EMPTY[E("state.av.kind") === "audio" ? "av" : "games"] || EMPTY.games;
+		const [h, sub] = EMPTY[zApp.state.av.kind === "audio" ? "av" : "games"] || EMPTY.games;
 		const html = `<b>${h}</b><span class="drop-sub">${sub}</span><div class="sx-btns"><button type="button" class="go" data-mk-add>Add Folders…</button><button type="button" data-mk-add>Add Files…</button></div><span class="hint">Or drag folders here.</span><span id="drop-sub" hidden></span><span id="drop-hint" hidden></span>`;
 		if (box.dataset.mk !== html) { box.dataset.mk = html; box.innerHTML = html; }
 	}, 200);
@@ -4685,7 +4754,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		if (nr.nextElementSibling !== tools) tools.before(nr);
 		if (n.parentElement !== nr) nr.prepend(n);
 		const fr = d.getElementById("gt-free"); if (fr && fr.parentElement !== nr) nr.append(fr);
-		const t = (typeof tabSel !== "undefined" && tabSel === "bios" ? { add: "BIOS files your games need. Selected files are copied to your SD card.", card: "BIOS files on your SD card." } : typeof tabSel !== "undefined" && tabSel === "media" ? { add: "Artwork and details for the files you add. Downloads are copied to your SD card.", card: "Artwork on your SD card." } : VIEWNOTE)[E("state.games.view")] || "";
+		const t = (typeof tabSel !== "undefined" && tabSel === "bios" ? { add: "BIOS files your games need. Selected files are copied to your SD card.", card: "BIOS files on your SD card." } : typeof tabSel !== "undefined" && tabSel === "media" ? { add: "Artwork and details for the files you add. Downloads are copied to your SD card.", card: "Artwork on your SD card." } : VIEWNOTE)[zApp.state.games.view] || "";
 		if (n.dataset.text !== t) { const was = n.dataset.text; textSwap(n, t); if (was) noteGlow(n); }
 	}, 200);
 	// ---- compressing what's on the card: the Compression page's settings, chosen per item; made after Review
@@ -4693,7 +4762,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 	const CMPN = { music: "128 kbps MP3", menu: "128 kbps MP3", books: "48 kbps M4B", videos: "1000 kbps MP4" };
 	let cmpCard = {};
 	const cmpAfter = (k, b) => Math.round(b * CMPK[k] / KBPS[k]);
-	const cmpFiles = (k, name) => { const it = (E("state.av.card") || []).find((y) => y.kind === k && y.name === name); return it && it.dir ? filesOf(k, name, it).map((f) => f[0]) : []; };
+	const cmpFiles = (k, name) => { const it = (zApp.state.av.card || []).find((y) => y.kind === k && y.name === name); return it && it.dir ? filesOf(k, name, it).map((f) => f[0]) : []; };
 	const cmpState = (ck) => {
 		const p = ck.split("\n");
 		if (cmpOn(ck)) return "all";
@@ -4727,23 +4796,23 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		for (const [id, e] of Object.entries(tags.card)) {
 			const [, k, name, ...file] = id.split("\n"), path = cardBase(k) + name + (file.length ? "/" + file.join("\n") : "");
 			const set = tagSet(e), cover = e.cover === "none" ? { path: null } : e.cover === "pick" && e.coverPath ? { path: e.coverPath } : null;
-			if (Object.keys(set).length || cover) await E("invoke")("tags_write", { path, set, cover });
+			if (Object.keys(set).length || cover) await zApp.invoke("tags_write", { path, set, cover });
 		}
 	};
 	// at Copy Files, before the copy (app.js's begin): every change in the order made, then the tags the card's files were given
 	w.cardOpsCount = () => cardOps.filter((x) => x.real).length + cardMv.length + Object.keys(tags.card).length;
 	w.cardOpsRun = async () => {
-		const card = E("selected()");
+		const card = zApp.selected();
 		const ops = [...cardOps, ...cardMv].filter((x) => x.real).sort((a, b) => a.seq - b.seq).map((x) => x.real);
 		if (ops.length) {
-			const res = await E("invoke")("card_apply_changes", { card: card.id, ops });
+			const res = await zApp.invoke("card_apply_changes", { card: card.id, ops });
 			const bad = res.find((r) => !r.done);
 			if (bad) throw new Error(bad.what + ": " + (bad.error || "not done"));
 		}
 		await tagsRun("card");
 		cardOps = []; cardMv = []; mvForget("card"); tags.card = {}; fileCache.clear();
 	};
-	w.__mkPending = () => cardOps.length + Object.keys(mvMarks.card).length + cmpEntries().length + Object.keys(tags.card).length + E("cardStage.length");
+	w.__mkPending = () => cardOps.length + Object.keys(mvMarks.card).length + cmpEntries().length + Object.keys(tags.card).length + zApp.cardStage.length;
 
 	const cmpSet = (ck, on) => {
 		const p = ck.split("\n"), ik = p[0] + "\n" + p[1], fs = cmpFiles(p[0], p[1]);
@@ -4784,25 +4853,25 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 	};
 	setInterval(cardHead, 300);
 	const compCells = () => {
-		if (E("state.games.view") === "card") return;
+		if (zApp.state.games.view === "card") return;
 		for (const row of d.querySelectorAll("#av-body .av-item[data-av-item], #av-body .av-track[data-av-track]")) {
 			if (row.querySelector(".mk-cc")) continue;
 			w.__row = row.dataset.avItem || row.dataset.avTrack;
-			const f = E(`(() => {
-				const id = window.__row.split("\\n"), k = id[0], it = avItems(k).find((x) => x.source === id[1] && x.name === id[2]);
+			const f = ((() => {
+				const id = window.__row.split("\n"), k = id[0], it = zApp.avItems(k).find((x) => x.source === id[1] && x.name === id[2]);
 				if (!it) return null;
-				const tr = id.length > 3 ? it.tracks.filter((t) => t.rel === id.slice(3).join("\\n")) : it.tracks;
+				const tr = id.length > 3 ? it.tracks.filter((t) => t.rel === id.slice(3).join("\n")) : it.tracks;
 				const q = (t) => t.lossless ? "Lossless" : (t.kbps || 256) + " kbps";
 				const qs = [...new Set(tr.map(q))];
 				return { secs: tr.reduce((m, t) => m + t.bytes * 8 / ((t.kbps || (t.lossless ? 900 : 256)) * 1000), 0), q: qs.length === 1 ? qs[0] : "Mixed" };
-			})()`);
+			})());
 			if (!f) continue;
 			for (const [col, text] of [["4", hms(f.secs)], ["5", f.q]]) { const c = d.createElement("span"); c.className = "mk-cc num"; c.style.gridColumn = col; c.textContent = text; row.append(c); }
 		}
 	};
 	setInterval(compCells, 300);
 	// the last column's name, as the list shows
-	setInterval(() => { const h = d.getElementById("av-h-card"); if (h) h.textContent = E("state.games.view") === "card" ? "Backed up" : "On card"; }, 300);
+	setInterval(() => { const h = d.getElementById("av-h-card"); if (h) h.textContent = zApp.state.games.view === "card" ? "Backed up" : "On card"; }, 300);
 	const fileCache = new Map();
 	// a card folder's files: the app reads them from the card (card_av_files), once, then draws again
 	const filesOf = (k, name, item) => {
@@ -4811,12 +4880,12 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 			if (DEMO) fileCache.set(key, cardFiles(k, name, item.files, item.bytes));
 			else {
 				fileCache.set(key, []);
-				const card = E("selected()");
-				if (card) E("invoke")("card_av_files", { card: card.id, kind: k, folder: name }).then((fs) => {
+				const card = zApp.selected();
+				if (card) zApp.invoke("card_av_files", { card: card.id, kind: k, folder: name }).then((fs) => {
 					if (fileCache.get(key) && fileCache.get(key).length) return;
 					fileCache.set(key, fs.map((f) => [f.name, String(f.ext || f.name.split(".").pop()).toUpperCase(), f.bytes, f.secs || 0, f.lossless ? null : f.kbps || 0]));
 					for (const r of d.querySelectorAll("#av-body .av-item")) delete r.dataset.mk;
-					E("render()");
+					zApp.render();
 					refreshInfo();
 				}, (err) => toast(String(err)));
 			}
@@ -4825,17 +4894,17 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 	};
 	w.__mkFiles = { filesOf, fileCache };
 	// search reaches inside the card's folders: a folder whose files match shows, open, with just those files
-	const fq = () => (E("state.games.search") || "").trim().toLowerCase();
+	const fq = () => (zApp.state.games.search || "").trim().toLowerCase();
 	window.__mkFileHitFrom = (x, q) => w.__mkFileHit(x, q);
 	w.__mkFileHit = (x, q) => !!x.dir && filesOf(x.kind, x.name, x).some(([f]) => f.toLowerCase().includes(q));
 	const cardRows = () => {
-		if (E("state.games.view") !== "card" || E("state.av.kind") !== "audio") return;
+		if (zApp.state.games.view !== "card" || zApp.state.av.kind !== "audio") return;
 		for (const row of d.querySelectorAll("#av-body .av-item:not(.mk-file)")) {
 			if (row.dataset.mk) continue;
 			const tick = row.querySelector("[data-av-ctick]");
 			if (!tick) continue;
 			const [k, name] = tick.dataset.avCtick.split("\n");
-			const item = (E("state.av.card") || []).find((x) => x.kind === k && x.name === name);
+			const item = (zApp.state.av.card || []).find((x) => x.kind === k && x.name === name);
 			if (!item) { row.dataset.mk = "1"; continue; }
 			// a file on its own: at an album's level, with its type, length and quality
 			if (!item.dir) {
@@ -4876,7 +4945,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		const q = fq(), byFile = q && !name.toLowerCase().includes(q);
 		{ const ch = row.querySelector(".gt-discs"); if (ch) ch.classList.toggle("open", cardOpen.has(key) || !!byFile); }
 		if (!cardOpen.has(key) && !byFile) return;
-		const playing = E("state.av.play && state.av.play.id");
+		const playing = (zApp.state.av.play && zApp.state.av.play.id);
 		let after = row;
 		for (const [f, ext, b] of filesOf(k, name, item).filter(([f]) => !byFile || f.toLowerCase().includes(q))) {
 			const id = "card\n" + key + "\n" + f, path = cardBase(k) + name + "/" + f;
@@ -4905,7 +4974,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 			b.dataset.mkVideo = r.querySelector(".gt-title") ? r.querySelector(".gt-title").textContent : "Video";
 			// (its file: the track's, by the row's key)
 			w.__vt = r.dataset.avTrack;
-			b.dataset.path = E(`(() => { const p = window.__vt.split("\n"), it = state.av.items[p[0]].find((x) => x.source === p[1] && x.name === p[2]), t = it && it.tracks.find((x) => x.rel === p.slice(3).join("\n")); return t ? t.path : ""; })()`) || "";
+			b.dataset.path = ((() => { const p = window.__vt.split("\n"), it = zApp.state.av.items[p[0]].find((x) => x.source === p[1] && x.name === p[2]), t = it && it.tracks.find((x) => x.rel === p.slice(3).join("\n")); return t ? t.path : ""; })()) || "";
 			gap.replaceWith(b);
 		}
 	};
@@ -4914,8 +4983,8 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 	const videoSrc = async (path) => {
 		if (DEMO) return "../_mockup/sample-video.mp4";
 		if (!path) throw new Error("That video's file isn't known.");
-		await E("invoke")("video_allow", { path });
-		return E("TAURI").core.convertFileSrc(path);
+		await zApp.invoke("video_allow", { path });
+		return zApp.TAURI.core.convertFileSrc(path);
 	};
 	w.__mkVideoSrc = videoSrc;
 	// the video player: a window over the page, closed with × or Esc
@@ -4930,7 +4999,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		const b = e.target.closest("[data-mk-video]");
 		if (!b) return;
 		e.stopPropagation();
-		E("avStop()");
+		zApp.avStop();
 		vp.querySelector("b").textContent = b.dataset.mkVideo;
 		const v = vp.querySelector("video");
 		vp.hidden = false;
