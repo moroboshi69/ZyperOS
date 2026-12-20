@@ -9251,7 +9251,7 @@ dropEvents((p) => {
 	if (state.screen !== "main") return;
 	const games = state.step === "games";
 	if (p.type === "enter" && p.paths && p.paths.length)
-		$("drop-what").textContent = games ? "Drop your games to add them"
+		$("drop-what").textContent = games ? "Drop to add them"
 			: isZip(p.paths[0]) ? "Drop your PICO-8 zip to use it" : "Drop the card image to use it";
 	if (p.type === "enter" || p.type === "over") $("drop").hidden = false;
 	else $("drop").hidden = true;

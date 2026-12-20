@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>ZyperOS Installer</title>
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="addfiles.css">
 <!-- Beehive's bee animations (MIT, github.com/moroboshi69/beehive): its
      Compress page's while games are compressed, its Send to Device's while
      they are copied -->
@@ -50,7 +51,7 @@
 <div class="status-row"><div class="status-line" id="status-line" role="status"><span class="st-idle" id="status-idle">Nothing running in the background</span></div>
 <!-- Add Files, Basic or Advanced: the same place on both pages, the one
      used last remembered; what's added carries over (app.js, renderMode) -->
-<span class="gt-view add-mode" id="add-mode" role="group" aria-label="Add Files"><button type="button" data-mode="basic" aria-pressed="true">Basic</button><button type="button" data-mode="adv" aria-pressed="false">Advanced</button></span></div>
+<span class="gt-view add-mode" id="add-mode" role="group" aria-label="Add Files"><button type="button" data-mode="basic" aria-pressed="true">Easy</button><button type="button" data-mode="adv" aria-pressed="false">Advanced</button></span></div>
 
 <!-- The steps, one on screen at a time, each one choice (app.js's FLOW): the
      handheld, the card, what to do, the R36S's board, which ZyperOS, the
@@ -346,7 +347,7 @@
 		     for what goes on the card (app.js, renderTable) -->
 		<!-- Small labels over the toolbar's controls, faint lines between them
 		     (app.js, toolLabels) -->
-		<div class="gt-labels" id="gt-labels" aria-hidden="true" hidden><span data-for="games-view">Showing files on</span><span data-for="list-kind">List<b id="gt-labels-n"></b></span><span data-for="cz">Compression</span></div>
+		<div class="gt-labels" id="gt-labels" aria-hidden="true" hidden><span data-for="games-view">Showing files from</span><span data-for="list-kind">List<b id="gt-labels-n"></b></span><span data-for="cz">Compression</span></div>
 		<div class="gt-tools" id="gt-tools" hidden>
 			<span class="gt-view" id="games-view" role="group" aria-label="Which games">
 				<button type="button" data-view="add" aria-pressed="true" title="Games in the added folders and files, to copy to the card">Computer <span class="gt-vn" id="gt-vn-add"></span></button>
@@ -691,6 +692,7 @@
 <script src="ending.js"></script>
 <script src="sfx.js"></script>
 <script src="app.js"></script>
+<script src="addfiles.js"></script>
 <script src="beehive/dance.js"></script>
 </body>
 </html>

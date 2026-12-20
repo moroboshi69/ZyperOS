@@ -519,6 +519,18 @@ pub struct ListInfo {
     pub videos: u64,
 }
 
+/// A song or video among what was picked that no game claimed (a CD's
+/// tracks beside its .cue, an MSU-1 pack's, a game's own video are the
+/// game's): Add Files puts it with Audio and Video. `whole`: every song or
+/// video in its folder is one of these, so the folder can be added as one
+/// album or show
+#[derive(Serialize, Clone, Debug, PartialEq)]
+pub struct AvLoose {
+    pub path: String,
+    pub video: bool,
+    pub whole: bool,
+}
+
 /// A file looked at and left out, and why
 #[derive(Serialize, Clone, Debug, PartialEq)]
 pub struct LeftOut {
@@ -567,6 +579,8 @@ pub struct Scan {
     /// Files looked at that are no game for any shelf (pictures, saves,
     /// text), only counted
     pub other: usize,
+    /// The songs and videos among them (AvLoose)
+    pub av: Vec<AvLoose>,
     /// The look ended at MAX_FILES
     pub cut: bool,
     /// The picked paths that are folders, as picked (the others are files):
@@ -855,6 +869,8 @@ pub fn scan_with(picked: &[PathBuf], card: Option<&CardIndex>, look: MediaLook, 
         names
     };
     let mut claimed: HashSet<PathBuf> = HashSet::new();
+    // (the songs and videos among the files no shelf takes, and whether each is a video)
+    let mut av: Vec<(PathBuf, bool)> = Vec::new();
     let mut found: Vec<Found> = Vec::new();
     let by_lower: HashMap<String, PathBuf> =
         files.iter().map(|f| (f.to_string_lossy().to_lowercase(), f.clone())).collect();
@@ -991,6 +1007,9 @@ pub fn scan_with(picked: &[PathBuf], card: Option<&CardIndex>, look: MediaLook, 
         }
         if !game_file(f) {
             out.other += 1;
+            if let Some(video) = crate::audio::av_of(&ext(f)) {
+                av.push((f.clone(), video));
+            }
             continue;
         }
         progress(ScanProgress::Reading { done, total, name: stem(f), system: ancestors(f).iter().find_map(|n| folder_shelf(n)) });
@@ -1076,6 +1095,12 @@ pub fn scan_with(picked: &[PathBuf], card: Option<&CardIndex>, look: MediaLook, 
         game(id, g, c, makes, needs, card)
     }).collect();
     look_media(&mut out, picked, look, progress);
+    // The songs and videos no game claimed, a game's own media left out;
+    // whole: no claimed song or video shares their folder
+    let media: HashSet<&PathBuf> = out.media.iter().flatten().flat_map(|m| m.covers.iter().chain(&m.videos).map(|c| &c.0)).collect();
+    let loose: HashSet<&PathBuf> = av.iter().map(|a| &a.0).filter(|f| !media.contains(f)).collect();
+    let shared = |dir: Option<&Path>| files.iter().any(|g| g.parent() == dir && crate::audio::av_of(&ext(g)).is_some() && !loose.contains(g));
+    out.av = av.iter().filter(|a| loose.contains(&a.0)).map(|(f, video)| AvLoose { path: f.display().to_string(), video: *video, whole: !shared(f.parent()) }).collect();
     out
 }
 
@@ -1171,6 +1196,7 @@ pub fn merge(parts: Vec<Scan>) -> Scan {
         out.es.extend(p.es);
         out.left_out.extend(p.left_out);
         out.other += p.other;
+        out.av.extend(p.av);
         out.cut |= p.cut;
         out.folders.extend(p.folders);
         out.bios_on_card = p.bios_on_card;

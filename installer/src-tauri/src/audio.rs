@@ -62,7 +62,7 @@ impl Kind {
     }
 
     /// The files this part takes at all: those that are its kind, played or not
-    fn takes(self, ext: &str) -> bool {
+    pub(crate) fn takes(self, ext: &str) -> bool {
         match self {
             Kind::Videos => VIDEO.contains(&ext),
             // (an .mp4 under Music is the same container as an .m4a)
@@ -410,6 +410,18 @@ pub fn delete(volume: &Path, names: &[(Kind, String)]) -> Result<u64, String> {
     Ok(freed)
 }
 
+/// Whether a file of `ext` is a song (Some(false)) or a video (Some(true))
+/// Audio and Video can copy, or neither: Easy sorts what no game claimed by it
+pub fn av_of(ext: &str) -> Option<bool> {
+    if Kind::Videos.takes(ext) {
+        Some(true)
+    } else if Kind::Music.takes(ext) {
+        Some(false)
+    } else {
+        None
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -477,3 +489,4 @@ mod tests {
         std::fs::remove_dir_all(&d).unwrap();
     }
 }
+
