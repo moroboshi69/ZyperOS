@@ -3433,16 +3433,28 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		}
 		return out;
 	};
+	// Review's own rows, at the summary's end in this order: each row put in place once, and
+	// nothing moved when they already are (several watchers each pushing its row last moved
+	// one another's rows without end and hung the page)
+	const RV_ORDER = ["mk-rv-cmp", "mk-rv-moves", "mk-rv-tags", "mk-rv-card", "mk-rv-fix"];
+	const rvWant = new Map();
+	const rvPlace = (sum, row) => {
+		if (row) rvWant.set(row.id, row);
+		const want = RV_ORDER.map((id) => rvWant.get(id)).filter(Boolean);
+		const tail = [...sum.children].slice(-want.length);
+		if (want.length && !want.every((r, i) => tail[i] === r)) sum.append(...want);
+	};
+	const rvDrop = (id) => { const r = rvWant.get(id) || d.getElementById(id); if (r) r.remove(); rvWant.delete(id); };
 	const rvCmp = () => {
 		const sum = d.getElementById("summary"); if (!sum) return;
 		const xs = cmpEntries(), only = xs.filter((x) => x.only).length;
 		let row = d.getElementById("mk-rv-cmp");
-		if (!xs.length) { if (row) row.remove(); return; }
+		if (!xs.length) { rvDrop("mk-rv-cmp"); return; }
 		if (!row) { row = d.createElement("div"); row.id = "mk-rv-cmp"; row.className = "row wide"; }
 		const b = xs.reduce((m, x) => m + x.b, 0), a = xs.reduce((m, x) => m + x.a, 0);
 		const html = `<span class="key">Compress</span><span class="text"><b>${xs.length === 1 ? "1 item" : xs.length + " items"} · saves ${size(b - a)}</b><span class="mk-rvsub">Each file is compressed, checked, then replaced.</span>${only ? `<span class="mk-cmpwarn">⚠ ${only === 1 ? "1 item isn't" : only + " items aren't"} backed up. Compressing can't be undone.</span>` : ""}<span class="mk-rvlist">${xs.map((x) => `<span>“${esc(x.label)}”: ${size(x.b)} → ${size(x.a)}</span>`).join("")}</span></span><button class="link" type="button" data-mk-rvback>Change</button>`;
 		if (row.innerHTML !== html) row.innerHTML = html;
-		if (sum.lastElementChild !== row) sum.append(row);
+		rvPlace(sum, row);
 	};
 	setInterval(rvCmp, 400);
 	// Easy: the artwork downloads during the install, first, before the files are copied; Review says how much
@@ -3464,25 +3476,24 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		const sum = d.getElementById("summary"); if (!sum) return;
 		const ms = Object.values(mvMarks.card);
 		let row = d.getElementById("mk-rv-moves");
-		if (!ms.length) { if (row) row.remove(); return; }
+		if (!ms.length) { rvDrop("mk-rv-moves"); return; }
 		if (!row) { row = d.createElement("div"); row.id = "mk-rv-moves"; row.className = "row wide"; }
 		const conv = ms.filter((x) => x.conv).length;
 		const head = (ms.length === 1 ? "1 move" : ms.length + " moves") + " on the SD card" + (conv ? " · " + conv + " converted to MP3" : "");
 		const html = `<span class="key">Moves</span><span class="text"><b>${head}</b><span class="mk-rvsub">Done first. Nothing is copied.${conv ? " Converting takes longer." : ""}</span><span class="mk-rvlist">${ms.map((x) => `<span>“${esc(x.what)}”: ${esc(x.from)} → ${esc(x.to)}</span>`).join("")}</span></span><button class="link" type="button" data-mk-rvback>Change</button>`;
 		if (row.innerHTML !== html) row.innerHTML = html;
-		const last = sum.lastElementChild;
-		if (last !== row) sum.append(row);
+		rvPlace(sum, row);
 	};
 	const rvTags = () => {
 		const sum = d.getElementById("summary"); if (!sum) return;
 		const nc = Object.keys(tags.card).length, na = Object.keys(tags.add).length;
 		let row = d.getElementById("mk-rv-tags");
-		if (!nc && !na) { if (row) row.remove(); return; }
+		if (!nc && !na) { rvDrop("mk-rv-tags"); return; }
 		if (!row) { row = d.createElement("div"); row.id = "mk-rv-tags"; row.className = "row wide"; }
 		const parts = [nc && (nc === 1 ? "1 file" : nc + " files") + " on the SD card", na && (na === 1 ? "1 file" : na + " files") + " being copied"].filter(Boolean);
 		const html = `<span class="key">Tags</span><span class="text"><b>${parts.join(" · ")}</b><span class="mk-rvsub">Only the tags change.${na ? " Your original files aren't changed." : ""}</span></span><button class="link" type="button" data-mk-rvback>Change</button>`;
 		if (row.innerHTML !== html) row.innerHTML = html;
-		if (sum.lastElementChild !== row) sum.append(row);
+		rvPlace(sum, row);
 	};
 	setInterval(rvTags, 500);
 	new w.MutationObserver(rvTags).observe(d.getElementById("summary"), { childList: true });
@@ -3493,7 +3504,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		const sum = d.getElementById("summary"); if (!sum) return;
 		let row = d.getElementById("mk-rv-card");
 		const more = E("cardStage").map((x) => x.line);
-		if (!cardOps.length && !more.length) { if (row) row.remove(); return; }
+		if (!cardOps.length && !more.length) { rvDrop("mk-rv-card"); return; }
 		if (!row) { row = d.createElement("div"); row.id = "mk-rv-card"; row.className = "row wide"; }
 		const mo = (w) => more.filter((l) => l.startsWith(w)).length, other = more.length - mo("Delete") - mo("Rename");
 		const n = (op) => cardOps.filter((x) => x.op === op).length, dl = n("delete") + mo("Delete"), rn = n("rename") + mo("Rename"), nf = n("folder");
@@ -3503,7 +3514,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		const line = (x) => x.op === "delete" ? `Delete “${esc(x.from)}” · ${size(x.b)}` : x.op === "rename" ? `Rename “${esc(x.from)}” → “${esc(x.to)}”` : `New folder “${esc(x.to)}” in ${esc(x.in)}`;
 		const html = `<span class="key">SD card</span><span class="text"><b>${head}</b><span class="mk-rvsub">Done first, before copying.</span><span class="mk-rvlist">${cardOps.map((x) => `<span>${line(x)}</span>`).join("")}${more.map((l) => `<span>${esc(l)}</span>`).join("")}</span></span><button class="link" type="button" data-mk-rvback>Change</button>`;
 		if (row.innerHTML !== html) row.innerHTML = html;
-		if (sum.lastElementChild !== row) sum.append(row);
+		rvPlace(sum, row);
 	};
 	setInterval(rvCard, 500);
 	new w.MutationObserver(rvCard).observe(d.getElementById("summary"), { childList: true });
@@ -3514,13 +3525,13 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		for (const k of sum.querySelectorAll(".key")) if (k.textContent === "Compressed files") k.textContent = "Compressed copies";
 		const xs = w.__mkFixRes || [], nc = xs.filter((x) => x.card).length;
 		let row = d.getElementById("mk-rv-fix");
-		if (!xs.length) { if (row) row.remove(); return; }
+		if (!xs.length) { rvDrop("mk-rv-fix"); return; }
 		if (!row) { row = d.createElement("div"); row.id = "mk-rv-fix"; row.className = "row wide"; }
 		const head = (xs.length === 1 ? "1 fix" : xs.length + " fixes") + (nc ? " · " + nc + " on the SD card" : "");
 		const sub = nc === xs.length ? "Done first, before copying." : nc ? "SD card fixes are done first. Your original files aren't changed." : "Done to the copies. Your original files aren't changed.";
 		const html = `<span class="key">Fixes</span><span class="text"><b>${head}</b><span class="mk-rvsub">${sub}</span><span class="mk-rvlist">${xs.map((x) => `<span>${esc(x.what)}: ${esc(x.text)}</span>`).join("")}</span></span><button class="link" type="button" data-mk-rvfix>Change</button>`;
 		if (row.innerHTML !== html) row.innerHTML = html;
-		if (sum.lastElementChild !== row) sum.append(row);
+		rvPlace(sum, row);
 	};
 	setInterval(rvFixes, 500);
 	new w.MutationObserver(rvFixes).observe(d.getElementById("summary"), { childList: true });
@@ -3578,10 +3589,12 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		const head = row.querySelector(".gt-title") ? row.querySelector(".gt-title").textContent : "";
 		const isMac = true;
 		const what = whatOf(row);
-		if (what && what.folder && (what.k === "music" || what.k === "books")) items.push([what.k === "books" ? "Play book" : "Play album", () => openInfo(row, true)]);
+		// (a loose file, a video beside the folders, is a file: no folder to open)
+		const isFile = track || !!what && (onCard ? !what.folder : what.all.length === 1 && what.all[0].name === what.name);
+		if (what && !isFile && (what.k === "music" || what.k === "books")) items.push([what.k === "books" ? "Play book" : "Play album", () => openInfo(row, true)]);
 		else if (play) items.push([play.classList.contains("on") ? "Stop" : (play.dataset.mkVideo || onCard ? "Play" : "Play a preview"), () => play.click()]);
 		if (what) items.push(["Info…", () => openInfo(row)]);
-		if (!track && what) {
+		if (!isFile && what) {
 			const open = !!row.querySelector(".gt-discs.open");
 			items.push([open ? "Close folder" : "Open folder", () => row.querySelector(".gt-name").click()]);
 		}
@@ -3589,13 +3602,13 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		const others = (from) => Object.entries(PLACE).filter(([k]) => k !== from);
 		if (!onCard && what) {
 			const moveKey = what.itemKey, rel = what.rel || null;
-			items.push(["sep"], ["Move " + (track ? "this file" : "this folder") + " to", null, others(what.k).map(([k, n]) => [n, () => { const sr = srcOf(row); if (sr) mvDo(sr, { k }); }])]);
+			items.push(["sep"], ["Move " + (isFile ? "this file" : "this folder") + " to", null, others(what.k).map(([k, n]) => [n, () => { const sr = srcOf(row); if (sr) mvDo(sr, { k }); }])]);
 		}
 		if (onCard && what) {
 			items.push(["sep"],
 				["Rename…", () => renameOnCard(what)],
 				...(what.folder ? [["New folder in " + PLACE[what.k] + "…", () => newFolderOnCard(what.k)]] : []),
-				["Move " + (track ? "this file" : "this folder") + " to", null, others(what.k).map(([k, n]) => [n, () => { const sr = srcOf(row); if (sr) mvDo(sr, { k }); }])],
+				["Move " + (isFile ? "this file" : "this folder") + " to", null, others(what.k).map(([k, n]) => [n, () => { const sr = srcOf(row); if (sr) mvDo(sr, { k }); }])],
 				...(DEMO ? [["Copy to " + (isMac ? "Mac" : "computer") + "…", () => toast("Copied “" + (what.file || what.name) + "” to ~/Music (you'd choose where)")]] : []),
 				(() => { const ck = what.k + "\n" + what.name + (what.file ? "\n" + what.file : ""), on = cmpState(ck) === "all"; return [on ? "Don't compress" : "Compress", () => cmpApply([ck], !on, "“" + (what.file || what.name) + "”")]; })());
 		}
