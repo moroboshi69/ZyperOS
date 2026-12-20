@@ -5375,6 +5375,8 @@ function h(tag, attrs, ...kids) {
 		if (k === "class") e.className = v;
 		else if (k === "text") e.textContent = v;
 		else if (k.startsWith("on")) e.addEventListener(k.slice(2), v);
+		// (through the element's style: the app's security policy drops a style attribute set as one)
+		else if (k === "style") e.style.cssText = v;
 		else e.setAttribute(k, v === true ? "" : v);
 	}
 	for (const c of kids.flat()) if (c != null && c !== false) e.append(c);
@@ -8899,7 +8901,7 @@ function renderLaneRows(kind) {
 			stEl.replaceChildren(Math.round(x.share * 100) + "%");
 			const bar = document.createElement("div");
 			bar.className = "q-mini";
-			bar.innerHTML = '<i style="width:' + x.share * 100 + '%"></i>';
+			bar.innerHTML = "<i></i>"; bar.firstChild.style.width = x.share * 100 + "%";
 			stEl.append(bar);
 		} else if (kind === "make") {
 			stEl.textContent = st === "ok" ? "Compressed" : st === "bad" ? "Failed" : "Waiting";

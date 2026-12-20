@@ -4061,8 +4061,9 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 			const fits = !free || all1 <= free;
 			const st = `Everything: ${sz(all0)} → ~ ${sz(all1)}` + (free ? (fits ? ". Fits on your SD card." : `. ${sz(all1 - free)} more than your SD card has free.`) : ".");
 			const sum = d.getElementById("mk-cz-sum"); sum.classList.toggle("warn", !fits); textSwap(sum, st);
-			// the free space as on Add Files: the bar and its words, copied from there
-			const gf = d.getElementById("gt-free"), cf = d.getElementById("mk-cz-free"); if (gf && cf && cf.dataset.h !== gf.innerHTML) { cf.dataset.h = gf.innerHTML; cf.innerHTML = gf.innerHTML; }
+			// the free space as on Add Files: the bar and its words, copied from there (as nodes: their widths are set
+			// through style, which the app's security policy drops from HTML)
+			const gf = d.getElementById("gt-free"), cf = d.getElementById("mk-cz-free"); if (gf && cf && cf.dataset.h !== gf.innerHTML) { cf.dataset.h = gf.innerHTML; cf.replaceChildren(...[...gf.childNodes].map((n) => n.cloneNode(true))); }
 		};
 		setInterval(czDraw, 300);
 		// the compressed copies' choice, in plain words (index.html 481–483)
