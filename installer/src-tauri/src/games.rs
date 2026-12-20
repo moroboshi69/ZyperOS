@@ -1319,6 +1319,12 @@ fn dest(volume: &Path, folder: &str, rel: &[String]) -> PathBuf {
     rel.iter().fold(volume.join("Roms").join(folder), |p, n| p.join(n))
 }
 
+/// Each of a game's files, from where it is copied, and where it goes on
+/// the card at `volume` (as send_one puts it)
+pub fn card_paths(volume: &Path, g: &Placed) -> Vec<(PathBuf, PathBuf)> {
+    g.files.iter().map(|(src, rel, _)| (src.clone(), dest(volume, g.folder, rel))).collect()
+}
+
 /// Whether a game is on the card: as it is here, or else as what it's made
 /// into (a .hive, .chd or .zip of its name there), that file's extension
 fn card_state(g: &Found, makes: &BTreeMap<String, Vec<Make>>, card: Option<&CardIndex>) -> (OnCard, Option<&'static str>) {
@@ -1447,12 +1453,12 @@ impl Scan {
     /// Each game, and the BIOS files, looked for again on the card as it is
     /// read now (after a send, or the player's Check it again): the folders
     /// aren't looked through again
-    pub fn recheck(&mut self, card: &CardIndex) {
+    pub fn recheck(&mut self, card: Option<&CardIndex>) {
         for (g, f) in self.games.iter_mut().zip(&self.found) {
-            (g.card, g.card_as) = card_state(f, &g.makes, Some(card));
+            (g.card, g.card_as) = card_state(f, &g.makes, card);
         }
-        self.bios_on_card = crate::bios::on_card(card);
-        self.card_read = card.read;
+        self.bios_on_card = card.map(crate::bios::on_card).unwrap_or_default();
+        self.card_read = card.map_or(0, |c| c.read);
     }
 
     /// Game `id` on shelf `tag`, where it can go there

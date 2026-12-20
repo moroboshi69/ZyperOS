@@ -6,7 +6,10 @@
 // system opens a disk are his, adapted for ZyperOS; the page is ZyperOS's own.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+#[macro_use]
+mod applog;
 mod art;
+mod cardclean;
 mod audio;
 mod audioconv;
 #[cfg(test)]
@@ -160,7 +163,7 @@ fn watch_card(app: &AppHandle, volume: &Path) {
     let made = notify::recommended_watcher(move |r: notify::Result<notify::Event>| {
         let e = match r {
             Ok(e) => e,
-            Err(e) => return eprintln!("the card's watch: {e}"),
+            Err(e) => return log_line!("the card's watch: {e}"),
         };
         let cf = a.state::<CardFiles>();
         if cf.writing.load(Ordering::SeqCst) || cf.told.load(Ordering::SeqCst) {
@@ -179,10 +182,10 @@ fn watch_card(app: &AppHandle, volume: &Path) {
             // The volume, for Roms or Bios made after the watch began
             match watcher.watch(volume, notify::RecursiveMode::Recursive) {
                 Ok(()) => *w = Some((volume.to_path_buf(), watcher)),
-                Err(e) => eprintln!("the card's watch on {}: {e}", volume.display()),
+                Err(e) => log_line!("the card's watch on {}: {e}", volume.display()),
             }
         }
-        Err(e) => eprintln!("the card's watch: {e}"),
+        Err(e) => log_line!("the card's watch: {e}"),
     }
 }
 
@@ -208,12 +211,59 @@ async fn index_card(app: AppHandle, card: Option<String>, again: Option<bool>) -
 #[derive(Default)]
 struct Games {
     scan: Mutex<Option<games::Scan>>,
-    /// Each folder's own look, and the card it looked at (its volume): a
-    /// folder added is looked through alone, the others' looks taken from
-    /// here, joined in the page's order (games::merge)
+    /// Each folder's own look, and the card it was last checked against
+    /// (its volume): a folder added is looked through alone, the others'
+    /// looks taken from here, joined in the page's order (games::merge).
+    /// Kept until the app closes: a folder taken off the list keeps its
+    /// look for when it is added again, and a look is kept across cards,
+    /// only checked against the card in now (Scan::recheck)
     looked: Mutex<Vec<(PathBuf, Option<PathBuf>, games::Scan)>>,
+    /// A watch on each folder looked through (watch_folder): its flag set
+    /// when anything in it changes on disk, so its kept look is not used
+    /// again, and the folder is looked through anew
+    watched: Mutex<std::collections::HashMap<PathBuf, (Arc<AtomicBool>, notify::RecommendedWatcher)>>,
     stop: Mutex<Arc<AtomicBool>>,
     asked: std::sync::atomic::AtomicU64,
+}
+
+/// Folder `p`'s change flag: set by a watch on it (FSEvents on a Mac,
+/// inotify, ReadDirectoryChangesW) whenever anything in it changes on disk,
+/// as the card's own watch does (watch_card). Started the first time the
+/// folder is looked through, set until then. None when the folder can't be
+/// watched (the log says why): its kept look is never trusted then
+fn watch_folder(games: &Games, p: &Path) -> Option<Arc<AtomicBool>> {
+    use notify::Watcher;
+    let mut w = games.watched.lock().unwrap();
+    if let Some((flag, _)) = w.get(p) {
+        return Some(flag.clone());
+    }
+    let flag = Arc::new(AtomicBool::new(true));
+    let f = flag.clone();
+    let at = p.to_path_buf();
+    let made = notify::recommended_watcher(move |r: notify::Result<notify::Event>| match r {
+        // (an access is no change: reading the folder for a look reports
+        // some on Linux)
+        Ok(e) if matches!(e.kind, notify::EventKind::Access(_)) => {}
+        Ok(_) => f.store(true, Ordering::SeqCst),
+        Err(e) => {
+            log_line!("the watch on {}: {e}", at.display());
+            f.store(true, Ordering::SeqCst);
+        }
+    });
+    let mut watcher = match made {
+        Ok(w) => w,
+        Err(e) => {
+            log_line!("the watch on {}: {e}", p.display());
+            return None;
+        }
+    };
+    let mode = if p.is_dir() { notify::RecursiveMode::Recursive } else { notify::RecursiveMode::NonRecursive };
+    if let Err(e) = watcher.watch(p, mode) {
+        log_line!("the watch on {}: {e}", p.display());
+        return None;
+    }
+    w.insert(p.to_path_buf(), (flag.clone(), watcher));
+    Some(flag)
 }
 
 /// The last look, when it is the one the page names (`scan`, its number)
@@ -265,6 +315,11 @@ struct GamesStep {
     /// how many, for the copy's bar after the games
     #[serde(skip_serializing_if = "Option::is_none")]
     of: Option<(usize, usize)>,
+    /// A game copied ("sent"): where each of its files went on the card,
+    /// from the file it was copied from, so the page's player plays its
+    /// music from the card once the cache it was made in goes
+    #[serde(skip_serializing_if = "Option::is_none")]
+    to: Option<Vec<(PathBuf, PathBuf)>>,
 }
 
 /// What the compressing hands the copy: a game made, to copy; or one that
@@ -325,7 +380,7 @@ impl Background {
             let read = unsafe { libc::pthread_get_qos_class_np(libc::pthread_self(), &mut was, &mut prio) } == 0;
             let set = unsafe { libc::pthread_set_qos_class_self_np(libc::qos_class_t::QOS_CLASS_UTILITY, 0) };
             if set != 0 {
-                eprintln!("background priority: {}", std::io::Error::from_raw_os_error(set));
+                log_line!("background priority: {}", std::io::Error::from_raw_os_error(set));
             }
             Background { was: (read && set == 0 && !matches!(was, libc::qos_class_t::QOS_CLASS_UNSPECIFIED)).then_some(was) }
         }
@@ -341,7 +396,7 @@ impl Drop for Background {
             // SAFETY: this thread's own class set back
             let r = unsafe { libc::pthread_set_qos_class_self_np(was, 0) };
             if r != 0 {
-                eprintln!("background priority back: {}", std::io::Error::from_raw_os_error(r));
+                log_line!("background priority back: {}", std::io::Error::from_raw_os_error(r));
             }
         }
     }
@@ -358,7 +413,7 @@ impl Awake {
         {
             match std::process::Command::new("/usr/bin/caffeinate").args(["-i", "-w", &std::process::id().to_string()]).spawn() {
                 Ok(c) => return Awake(Some(c)),
-                Err(e) => eprintln!("caffeinate: {e}: the computer may sleep while the games are copied"),
+                Err(e) => log_line!("caffeinate: {e}: the computer may sleep while the games are copied"),
             }
         }
         Awake(None)
@@ -369,7 +424,7 @@ impl Drop for Awake {
     fn drop(&mut self) {
         if let Some(c) = &mut self.0 {
             if let Err(e) = c.kill().and_then(|_| c.wait().map(|_| ())) {
-                eprintln!("caffeinate: {e}");
+                log_line!("caffeinate: {e}");
             }
         }
     }
@@ -1149,7 +1204,9 @@ async fn card_art_put(app: AppHandle, card: String, tag: String, folder: String,
         };
         let rel: Vec<String> = file.split('/').map(str::to_string).collect();
         let put = |d: &Path, n: &str, f: &Path| games::put_file(d, n, f, true);
-        art::place(&volume, shelf.folder, &rel, &pic, &put, true)?;
+        let placed = art::place(&volume, shelf.folder, &rel, &pic, &put, true);
+        sweep_folder(&volume, shelf.folder);
+        placed?;
         let (art, _) = cardinfo::game_media(&volume, shelf.folder, &file, &name, cardinfo::shelf_list(&volume, shelf.folder).as_ref());
         Ok(art.and_then(|p| std::fs::metadata(p).ok()).map(|m| m.len()).unwrap_or(0))
     })
@@ -1196,7 +1253,9 @@ async fn card_video_put(card: String, folder: String, name: String) -> Result<u6
         let dir = volume.join("Roms").join(&folder).join(".media");
         std::fs::create_dir_all(&dir).map_err(|e| format!("Making {}: {e}", dir.display()))?;
         let to = format!("{name}.mp4");
-        games::put_file(&dir, &to, &picked, true)?;
+        let put = games::put_file(&dir, &to, &picked, true);
+        sweep_folder(&volume, &folder);
+        put?;
         Ok(std::fs::metadata(dir.join(&to)).map(|m| m.len()).unwrap_or(0))
     })
     .await
@@ -1325,7 +1384,7 @@ async fn game_check(app: AppHandle, card: Option<String>, path: String) -> Resul
 #[tauri::command]
 async fn card_delete(card: String, tag: String, folder: String, file: String) -> Result<carddel::Deleted, String> {
     let volume = card_volume(&card)?;
-    tauri::async_runtime::spawn_blocking(move || carddel::delete(&volume, &tag, &folder, &file))
+    tauri::async_runtime::spawn_blocking(move || swept(&volume, &folder, carddel::delete(&volume, &tag, &folder, &file)))
         .await
         .map_err(|e| e.to_string())?
 }
@@ -1336,12 +1395,15 @@ async fn card_delete(card: String, tag: String, folder: String, file: String) ->
 async fn card_title(card: String, tag: String, folder: String, file: String, name: String) -> Result<(), String> {
     let volume = card_volume(&card)?;
     tauri::async_runtime::spawn_blocking(move || {
-        let lib = carddel::open_library(&volume).map_err(|_| "The card has no library yet. Start the handheld from it once.".to_string())?;
-        let me = cardgames::list(&volume).into_iter().find(|g| g.tag == tag && g.folder == folder && g.file == file).ok_or("The game isn't on the card anymore.")?;
-        cardrn::shown_set(&lib, &folder, &file, &me.name, &name).map_err(|w| match w {
-            cardrn::Why::Same => "That's its name already.".to_string(),
-            _ => "The card couldn't be written.".to_string(),
-        })
+        let r = (|| {
+            let lib = carddel::open_library(&volume).map_err(|_| "The card has no library yet. Start the handheld from it once.".to_string())?;
+            let me = cardgames::list(&volume).into_iter().find(|g| g.tag == tag && g.folder == folder && g.file == file).ok_or("The game isn't on the card anymore.")?;
+            cardrn::shown_set(&lib, &folder, &file, &me.name, &name).map_err(|w| match w {
+                cardrn::Why::Same => "That's its name already.".to_string(),
+                _ => "The card couldn't be written.".to_string(),
+            })
+        })();
+        swept(&volume, &folder, r)
     })
     .await
     .map_err(|e| e.to_string())?
@@ -1354,7 +1416,8 @@ async fn card_title(card: String, tag: String, folder: String, file: String, nam
 async fn card_rename(card: String, tag: String, folder: String, file: String, name: String) -> Result<cardrn::Renamed, String> {
     let volume = card_volume(&card)?;
     tauri::async_runtime::spawn_blocking(move || {
-        cardrn::rename(&volume, &tag, &folder, &file, &name).map_err(|w| match w {
+        let r = cardrn::rename(&volume, &tag, &folder, &file, &name);
+        swept(&volume, &folder, r).map_err(|w| match w {
             cardrn::Why::BadName => "That name can't be a file's: no / \\ : * ? \" < > |, and no dot first or last.".to_string(),
             cardrn::Why::Same => "That's its name already.".to_string(),
             cardrn::Why::Taken(_) => "Another game, or one of its files, has that name.".to_string(),
@@ -1372,14 +1435,14 @@ async fn card_rename(card: String, tag: String, folder: String, file: String, na
 #[tauri::command]
 async fn card_set(card: String, tag: String, folder: String, file: String, change: cardset::Change) -> Result<(), String> {
     let volume = card_volume(&card)?;
-    tauri::async_runtime::spawn_blocking(move || cardset::change(&volume, &tag, &folder, &file, change)).await.map_err(|e| e.to_string())?
+    tauri::async_runtime::spawn_blocking(move || swept(&volume, &folder, cardset::change(&volume, &tag, &folder, &file, change))).await.map_err(|e| e.to_string())?
 }
 
 /// A card's game's details as the player writes them (cardset.rs)
 #[tauri::command]
 async fn card_details(card: String, folder: String, file: String, details: cardset::Edit) -> Result<(), String> {
     let volume = card_volume(&card)?;
-    tauri::async_runtime::spawn_blocking(move || cardset::details_set(&volume, &folder, &file, details)).await.map_err(|e| e.to_string())?
+    tauri::async_runtime::spawn_blocking(move || swept(&volume, &folder, cardset::details_set(&volume, &folder, &file, details))).await.map_err(|e| e.to_string())?
 }
 
 /// Copy to Mac: Stop's flag, and the folders it made, the only ones
@@ -1482,6 +1545,39 @@ fn show_backup(dir: String) -> Result<(), String> {
     r.map(|_| ()).map_err(|e| e.to_string())
 }
 
+/// Whether each of the player's music files is there (a game's .hive or
+/// .chd): a game whose file wasn't found comes back in the music list once
+/// it is (the card put back in)
+#[tauri::command]
+async fn music_there(paths: Vec<PathBuf>) -> Vec<bool> {
+    tauri::async_runtime::spawn_blocking(move || paths.iter().map(|p| p.is_file()).collect())
+        .await
+        .unwrap_or_else(|e| {
+            log_line!("music_there: {e}");
+            Vec::new()
+        })
+}
+
+/// This run's log file (applog.rs), for the page to name: the file to send
+/// when something went wrong
+#[tauri::command]
+fn log_path() -> Result<String, String> {
+    applog::path().map(|p| p.to_string_lossy().into_owned()).ok_or_else(|| "The installer has no log file this time.".into())
+}
+
+/// This run's log file shown in the file manager, as show_backup does
+#[tauri::command]
+fn show_log() -> Result<(), String> {
+    let path = applog::path().ok_or("The installer has no log file this time.")?;
+    #[cfg(target_os = "macos")]
+    let r = std::process::Command::new("open").arg("-R").arg(&path).spawn();
+    #[cfg(windows)]
+    let r = std::process::Command::new("explorer").arg(format!("/select,{}", path.display())).spawn();
+    #[cfg(target_os = "linux")]
+    let r = std::process::Command::new("xdg-open").arg(path.parent().unwrap_or(&path)).spawn();
+    r.map(|_| ()).map_err(|e| e.to_string())
+}
+
 static COMPRESS_STOP: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 #[derive(Clone, serde::Serialize)]
@@ -1513,7 +1609,7 @@ async fn card_compress(app: AppHandle, card: String, tag: String, folder: String
                 let _ = app.emit("compress-progress", CompressProgress { step, done });
             }
         };
-        cardcomp::compress(&volume, &tag, &folder, &file, make, preset, &progress, &COMPRESS_STOP)
+        swept(&volume, &folder, cardcomp::compress(&volume, &tag, &folder, &file, make, preset, &progress, &COMPRESS_STOP))
     })
     .await
     .map_err(|e| e.to_string())?
@@ -1577,7 +1673,7 @@ async fn pick_missing_file(app: AppHandle, name: String) -> Result<Option<String
 async fn card_add_missing(card: String, folder: String, file: String, name: String) -> Result<(), String> {
     let volume = card_volume(&card)?;
     let picked = MISSING_PICK.lock().unwrap().remove(&name).ok_or_else(|| "Choose a file first.".to_string())?;
-    tauri::async_runtime::spawn_blocking(move || cardprob::add_missing(&volume, &folder, &file, &name, &picked)).await.map_err(|e| e.to_string())?
+    tauri::async_runtime::spawn_blocking(move || swept(&volume, &folder, cardprob::add_missing(&volume, &folder, &file, &name, &picked))).await.map_err(|e| e.to_string())?
 }
 
 fn replace_pick() -> Result<PathBuf, String> {
@@ -1607,7 +1703,7 @@ async fn card_replace(app: AppHandle, card: String, tag: String, folder: String,
                 let _ = app.emit("replace-progress", done);
             }
         };
-        cardrep::replace(&volume, &tag, &folder, &file, &picked, &progress, &REPLACE_STOP)
+        swept(&volume, &folder, cardrep::replace(&volume, &tag, &folder, &file, &picked, &progress, &REPLACE_STOP))
     })
     .await
     .map_err(|e| e.to_string())?
@@ -1679,6 +1775,9 @@ async fn scan_games(app: AppHandle, paths: Vec<String>, card: Option<String>, me
     let stop = Arc::new(AtomicBool::new(false));
     std::mem::replace(&mut *state.stop.lock().unwrap(), stop.clone()).store(true, Ordering::Relaxed);
     let kept = state.looked.lock().unwrap().clone();
+    // Each folder's change flag (watch_folder), its watch started now if
+    // this is its first look
+    let flags: Vec<Option<Arc<AtomicBool>>> = paths.iter().map(|p| watch_folder(&state, p)).collect();
     let a = app.clone();
     let scan = tauri::async_runtime::spawn_blocking(move || {
         // To the page five times a second, and at once when a stage starts
@@ -1692,20 +1791,36 @@ async fn scan_games(app: AppHandle, paths: Vec<String>, card: Option<String>, me
                 stage = now;
             }
         };
-        // Each folder: its look kept when it was against this card, else
-        // looked through now. One stopped part way is not kept. A kept one
-        // that didn't read media now switched on reads that only: its lists
-        // and media again, not its games
+        // Each folder: its look kept from before, whatever card it was
+        // against, when nothing in it changed on disk since (its watch's
+        // flag), else looked through now. One stopped part way is not kept.
+        // A kept one that didn't read media now switched on reads that only:
+        // its lists and media again, not its games. A kept look of a folder
+        // on the card in now (or holding it) is not used: a look leaves
+        // those out
         // The card's files, read once (cardindex.rs): every folder's games
         // looked for in them; a kept look checked against them again when
         // the card was read since (after a send, or Check it again)
         let card = volume.as_deref().map(|v| card_index(&a, v, false));
         let mut looked = Vec::new();
         // The folders still to look through, counted down on the page
-        let had_of = |p: &PathBuf| kept.iter().find(|(at, card, _)| at == p && *card == volume);
-        let mut left = paths.iter().filter(|p| had_of(p).is_none_or(|(_, _, s)| !s.looked.has(want))).count();
-        for p in &paths {
-            let had = had_of(p);
+        let real = |p: &Path| p.canonicalize().ok();
+        let card_real = volume.as_deref().and_then(real);
+        let on_card = |p: &Path| card_real.as_ref().is_some_and(|c| real(p).is_some_and(|r| r.starts_with(c) || c.starts_with(&r)));
+        let unchanged = |i: usize| flags[i].as_ref().is_some_and(|f| !f.load(Ordering::SeqCst));
+        let had: Vec<Option<&(PathBuf, Option<PathBuf>, games::Scan)>> = paths.iter().enumerate()
+            .map(|(i, p)| kept.iter().find(|(at, _, _)| at == p).filter(|_| unchanged(i) && !on_card(p)))
+            .collect();
+        let had_of = |i: usize| had[i];
+        let mut left = (0..paths.len()).filter(|&i| had_of(i).is_none_or(|(_, _, s)| !s.looked.has(want))).count();
+        for (i, p) in paths.iter().enumerate() {
+            let had = had_of(i);
+            // Looked at from here: a change from now on is a change since
+            if had.is_none() {
+                if let Some(f) = &flags[i] {
+                    f.store(false, Ordering::SeqCst);
+                }
+            }
             if had.is_none_or(|(_, _, s)| !s.looked.has(want)) {
                 let _ = a.emit("scan-folders", left);
                 left -= 1;
@@ -1720,10 +1835,10 @@ async fn scan_games(app: AppHandle, paths: Vec<String>, card: Option<String>, me
                 }
                 None => games::scan_with(std::slice::from_ref(p), card.as_deref(), want, &mut seen, &|| stop.load(Ordering::Relaxed)),
             };
-            if let Some(c) = &card {
-                if s.card_read != c.read {
-                    s.recheck(c);
-                }
+            // Checked against the card in now (none: no game on a card), when
+            // it wasn't against this reading of it
+            if s.card_read != card.as_ref().map_or(0, |c| c.read) {
+                s.recheck(card.as_deref());
             }
             if stop.load(Ordering::Relaxed) {
                 break;
@@ -1742,9 +1857,12 @@ async fn scan_games(app: AppHandle, paths: Vec<String>, card: Option<String>, me
     if state.asked.load(Ordering::SeqCst) != me {
         return Err("A newer look began.".into());
     }
-    // the folders now picked, as far as the look got
+    // the folders now picked, as far as the look got, in place of their
+    // looks before; every other folder's kept, for the rest of the session
     if !stopped {
-        *state.looked.lock().unwrap() = looked;
+        let mut all = state.looked.lock().unwrap();
+        all.retain(|(p, _, _)| !looked.iter().any(|(q, _, _)| q == p));
+        all.extend(looked);
     }
     *kept = Some(scan.clone());
     Ok(scan)
@@ -1897,16 +2015,16 @@ fn downloads_lock(dir: &Path, pid: u32) -> PathBuf {
 fn clear_left_downloads(cache: &Path) {
     let dir = cache.join("downloads");
     if let Err(e) = std::fs::create_dir_all(&dir) {
-        eprintln!("downloads folder {}: {e}", dir.display());
+        log_line!("downloads folder {}: {e}", dir.display());
         return;
     }
     let me = std::process::id();
     match std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(downloads_lock(&dir, me)) {
         Ok(f) => match f.try_lock() {
             Ok(()) => { let _ = DOWNLOADS_HELD.set(f); }
-            Err(e) => eprintln!("downloads lock: {e}"),
+            Err(e) => log_line!("downloads lock: {e}"),
         },
-        Err(e) => eprintln!("downloads lock: {e}"),
+        Err(e) => log_line!("downloads lock: {e}"),
     }
     let Ok(list) = std::fs::read_dir(&dir) else { return };
     // each installer's folders and lock, by its process id
@@ -1932,17 +2050,17 @@ fn clear_left_downloads(cache: &Path) {
             match free {
                 Ok(true) => {}
                 Ok(false) => continue,
-                Err(e) => { eprintln!("{}: {e}", lock.display()); continue; }
+                Err(e) => { log_line!("{}: {e}", lock.display()); continue; }
             }
         }
         for f in folders {
             if let Err(e) = std::fs::remove_dir_all(&f) {
-                eprintln!("left download {}: {e}", f.display());
+                log_line!("left download {}: {e}", f.display());
             }
         }
         if locked {
             if let Err(e) = std::fs::remove_file(&lock) {
-                eprintln!("{}: {e}", lock.display());
+                log_line!("{}: {e}", lock.display());
             }
         }
     }
@@ -2026,6 +2144,36 @@ fn older(what: &str, device: cards::Device) -> String {
 const NOT_MOUNTED: &str = "The card's ZYPEROS volume is not mounted.";
 
 /// Where a started card's PICO-8 goes: its mounted games partition
+/// The installer's own ._ files on card `card_id`'s volume deleted
+/// (cardclean.rs, a workaround): none where the app has no tag, or the card
+/// has no volume mounted (a write that wrote only the system partition, or
+/// a card taken out), which the log says
+fn sweep_card(card_id: &str, size: u64) {
+    if cardclean::own_tag().is_none() {
+        return;
+    }
+    match find(card_id, size).and_then(|c| games_volume(&c)) {
+        Ok(v) => cardclean::sweep_own(&v),
+        Err(e) => log_line!("._ files: not looked for: {e}"),
+    }
+}
+
+/// The installer's own ._ files in a system's folder on the card deleted,
+/// after a Card tab edit there (cardclean.rs, a workaround)
+fn sweep_folder(volume: &Path, folder: &str) {
+    if games::SHELVES.iter().any(|s| s.folder == folder) {
+        cardclean::sweep_own(&volume.join("Roms").join(folder));
+    }
+}
+
+/// `r`, an edit's result, once the system's folder it was in is swept
+/// (sweep_folder), whether it went well or not: a failed edit may have
+/// written some
+fn swept<T>(volume: &Path, folder: &str, r: T) -> T {
+    sweep_folder(volume, folder);
+    r
+}
+
 fn games_volume(card: &cards::Card) -> Result<PathBuf, String> {
     card.volume.as_ref().map(PathBuf::from).ok_or_else(|| format!("{NOT_MOUNTED} Nothing was written."))
 }
@@ -2284,7 +2432,7 @@ fn ahead_set(app: &AppHandle, jobs: Vec<games::Job>, work: PathBuf, fresh: bool)
                 None => cut.store(true, Ordering::SeqCst),
                 Some(i) => {
                     let (k, n) = ahead_place(&jobs, key);
-                    let _ = app.emit("games-step", GamesStep { stage: "make", index: k, total: n, name: jobs[i].name().to_string(), job: Some(i), music: None, sizes: None, bytes: None, of: None });
+                    let _ = app.emit("games-step", GamesStep { stage: "make", index: k, total: n, name: jobs[i].name().to_string(), job: Some(i), music: None, sizes: None, bytes: None, of: None, to: None });
                 }
             }
         }
@@ -2331,7 +2479,7 @@ fn ahead_set(app: &AppHandle, jobs: Vec<games::Job>, work: PathBuf, fresh: bool)
             let mut job = job;
             job.reuse = true;
             let step = |stage: &'static str, sizes: Option<(u64, u64)>, music: Option<Music>| {
-                let _ = app.emit("games-step", GamesStep { stage, index: k, total: n, name: job.name().to_string(), job: Some(i), music, sizes, bytes: None, of: None });
+                let _ = app.emit("games-step", GamesStep { stage, index: k, total: n, name: job.name().to_string(), job: Some(i), music, sizes, bytes: None, of: None, to: None });
             };
             step("make", None, None);
             tell(&q.lock().unwrap(), Some(job.name().to_string()), 0.0);
@@ -2629,7 +2777,7 @@ fn add_games(
     let skipped: Vec<bool> = jobs.iter().map(|j| j.skipped(&volume)).collect();
     for (i, job) in jobs.iter().enumerate().filter(|(i, _)| skipped[*i]) {
         sent.already_there += 1;
-        step(GamesStep { stage: "skipped", index: i, total: jobs.len(), name: job.name().to_string(), job: Some(i), music: None, sizes: None, bytes: None, of: None });
+        step(GamesStep { stage: "skipped", index: i, total: jobs.len(), name: job.name().to_string(), job: Some(i), music: None, sizes: None, bytes: None, of: None, to: None });
     }
     let to_make: Vec<usize> = (0..jobs.len()).filter(|i| jobs[*i].make != convert::Make::Same && !skipped[*i]).collect();
     let as_is: Vec<usize> = (0..jobs.len()).filter(|i| jobs[*i].make == convert::Make::Same && !skipped[*i]).collect();
@@ -2698,7 +2846,7 @@ fn add_games(
                     break;
                 }
                 let job = &jobs[i];
-                step(GamesStep { stage: "make", index: k, total: to_make.len(), name: job.name().to_string(), job: Some(i), music: None, sizes: None, bytes: None, of: None });
+                step(GamesStep { stage: "make", index: k, total: to_make.len(), name: job.name().to_string(), job: Some(i), music: None, sizes: None, bytes: None, of: None, to: None });
                 let base = k as u64 * 1000;
                 let at = std::sync::Mutex::new(0u64);
                 let mut shown = None;
@@ -2767,11 +2915,11 @@ fn add_games(
                     }
                     let after = placed.files.iter().map(|f| f.2).sum();
                     step(GamesStep { stage: "sized", index: k, total: to_make.len(), name: job.name().to_string(), job: Some(i), music: None,
-                                     sizes: Some((job.source_bytes(), after)), bytes: None, of: None });
+                                     sizes: Some((job.source_bytes(), after)), bytes: None, of: None, to: None });
                 }
                 if job.make == convert::Make::Hive {
                     if let Some(music) = placed.files.first().and_then(|f| Music::of(&f.0, cover.as_deref())) {
-                        step(GamesStep { stage: "made", index: k, total: to_make.len(), name: job.name().to_string(), job: Some(i), music: Some(music), sizes: None, bytes: None, of: None });
+                        step(GamesStep { stage: "made", index: k, total: to_make.len(), name: job.name().to_string(), job: Some(i), music: Some(music), sizes: None, bytes: None, of: None, to: None });
                     }
                 }
                 let _ = tx.send(Made::Item(games::Item { index: i, name: job.name().to_string(), placed, overwrite: job.overwrite, compressed, cover }));
@@ -2797,7 +2945,7 @@ fn add_games(
             if portmaster::free_bytes(&volume).is_some_and(|free| free < need) {
                 return false;
             }
-            step(GamesStep { stage: "send", index: copied_n, total: jobs.len(), name: it.name.clone(), job: Some(i), music: None, sizes: None, bytes: Some(bytes), of: None });
+            step(GamesStep { stage: "send", index: copied_n, total: jobs.len(), name: it.name.clone(), job: Some(i), music: None, sizes: None, bytes: Some(bytes), of: None, to: None });
             copied_n += 1;
             let base = *done;
             let r = games::send_one(&volume, &it, &mut |c| tell(writer::Progress::GameCopy { done: base + c, total }), &held, check);
@@ -2808,8 +2956,10 @@ fn add_games(
             // ("sent", or "unsent" when it couldn't be), not once the next
             // game starts
             if matches!(r, games::Sending::Copied | games::Sending::There | games::Sending::Failed(_)) {
-                let stage = if matches!(r, games::Sending::Failed(_)) { "unsent" } else { "sent" };
-                step(GamesStep { stage, index: copied_n - 1, total: jobs.len(), name: it.name.clone(), job: Some(i), music: None, sizes: None, bytes: None, of: None });
+                let failed = matches!(r, games::Sending::Failed(_));
+                let stage = if failed { "unsent" } else { "sent" };
+                let to = (!failed).then(|| games::card_paths(&volume, &it.placed));
+                step(GamesStep { stage, index: copied_n - 1, total: jobs.len(), name: it.name.clone(), job: Some(i), music: None, sizes: None, bytes: None, of: None, to });
             }
             match r {
                 games::Sending::Copied => {
@@ -2879,13 +3029,13 @@ fn add_games(
                     if done.contains_key(&path) {
                         return;
                     }
-                    step(GamesStep { stage: if whole { "side-list" } else { "side" }, index: n, total: of, name, job: None, music: None, sizes: None, bytes: None, of: None });
+                    step(GamesStep { stage: if whole { "side-list" } else { "side" }, index: n, total: of, name, job: None, music: None, sizes: None, bytes: None, of: None, to: None });
                     let to = esmedia::send_file(&volume, l, folder, &path, video, want, &put, &make, &mut sent.media);
                     side.placed.entry((list, folder)).or_default().insert(path, to);
                 }
                 SideJob::Art(k) => {
                     side.arted.insert(k);
-                    step(GamesStep { stage: "side-art", index: 0, total: 1, name: items[k].name.clone(), job: None, music: None, sizes: None, bytes: None, of: None });
+                    step(GamesStep { stage: "side-art", index: 0, total: 1, name: items[k].name.clone(), job: None, music: None, sizes: None, bytes: None, of: None, to: None });
                     game_art(&volume, &items[k], &jobs[items[k].index], want, cache, &put, sent);
                 }
             }
@@ -2928,7 +3078,7 @@ fn add_games(
                             side_step(&mut side, &mut sent, &items);
                             continue;
                         }
-                        step(GamesStep { stage: "wait", index: 0, total: 0, name: String::new(), job: None, music: None, sizes: None, bytes: None, of: None });
+                        step(GamesStep { stage: "wait", index: 0, total: 0, name: String::new(), job: None, music: None, sizes: None, bytes: None, of: None, to: None });
                         match rx.recv() {
                             Ok(m) => m,
                             Err(_) => break,
@@ -2965,7 +3115,7 @@ fn add_games(
         tell(writer::Progress::GameCopy { done: total.max(done), total });
         maker.join().unwrap_or_default()
     });
-    eprintln!("{}", games::TIMES.report());
+    log_line!("{}", games::TIMES.report());
     sent.made += made_report.made;
     sent.failed.extend(made_report.failed);
     sent.no_cover.extend(made_report.no_cover);
@@ -3025,7 +3175,7 @@ fn add_games(
                 // written: a slow source's wait and the card's overlap. Each
                 // batch onto the card as a game's files go, with one flush
                 // for all of it (games::put_many), not one for each file
-                step(GamesStep { stage: "media", index: 0, total: left.len(), name: tag.to_string(), job: None, music: None, sizes: None, bytes: None, of: Some((n, lists)) });
+                step(GamesStep { stage: "media", index: 0, total: left.len(), name: tag.to_string(), job: None, music: None, sizes: None, bytes: None, of: Some((n, lists)), to: None });
                 std::thread::scope(|sc| {
                     let (to_card, batches) = std::sync::mpsc::sync_channel::<Vec<(PathBuf, bool, Result<esmedia::Ready, String>)>>(1);
                     let (left, make, volume, stopped) = (&left, &make, &volume, &stopped);
@@ -3076,7 +3226,7 @@ fn add_games(
                             let i = sizes.iter().take_while(|&&n| { sum += n; sum <= b }).count();
                             if at + i != shown {
                                 shown = at + i;
-                                step(GamesStep { stage: "media", index: shown, total: left.len(), name: tag.to_string(), job: None, music: None, sizes: None, bytes: None, of: Some((n, lists)) });
+                                step(GamesStep { stage: "media", index: shown, total: left.len(), name: tag.to_string(), job: None, music: None, sizes: None, bytes: None, of: Some((n, lists)), to: None });
                             }
                         };
                         let put = made.and_then(|_| games::put_many(&files, &mut progress, &stopped, check));
@@ -3128,7 +3278,7 @@ fn add_games(
                     break;
                 }
                 tell(writer::Progress::GameArt { done: done as u64, total });
-                step(GamesStep { stage: "art", index: done, total: copied.len(), name: items[k].name.clone(), job: Some(items[k].index), music: None, sizes: None, bytes: None, of: None });
+                step(GamesStep { stage: "art", index: done, total: copied.len(), name: items[k].name.clone(), job: Some(items[k].index), music: None, sizes: None, bytes: None, of: None, to: None });
                 game_art(&volume, &items[k], &jobs[items[k].index], want, cache, &put, &mut sent);
             }
             tell(writer::Progress::GameArt { done: total, total });
@@ -3139,7 +3289,7 @@ fn add_games(
         sent.media.bytes_after += b;
         // The BIOS files picked, into Bios/ (bios.rs)
         if !stopped() && !bios.is_empty() {
-            step(GamesStep { stage: "bios", index: 0, total: bios.len(), name: String::new(), job: None, music: None, sizes: None, bytes: None, of: None });
+            step(GamesStep { stage: "bios", index: 0, total: bios.len(), name: String::new(), job: None, music: None, sizes: None, bytes: None, of: None, to: None });
             (sent.bios, sent.bios_failed) = bios::copy(&volume, bios, &put);
         }
         // Music, menu music, audiobooks and videos, into the card's own
@@ -3156,7 +3306,7 @@ fn add_games(
             let r = audio::plays(pick).and_then(|()| audio::place(&volume, pick)).and_then(|(dir, file)| {
                 let src = Path::new(&pick.path);
                 let bytes = std::fs::metadata(src).map_err(|e| format!("Reading {}: {e}", pick.path))?.len();
-                step(GamesStep { stage: "audio", index: k, total: av.len(), name: name.clone(), job: None, music: None, sizes: None, bytes: Some(bytes), of: None });
+                step(GamesStep { stage: "audio", index: k, total: av.len(), name: name.clone(), job: None, music: None, sizes: None, bytes: Some(bytes), of: None, to: None });
                 // Made smaller or converted first where asked, kept in the
                 // cache: one that can't be goes as it is, and is reported,
                 // unless its part can't play it as it is
@@ -3239,7 +3389,7 @@ fn add_games(
             }
         }
         if !av.is_empty() {
-            step(GamesStep { stage: "audio", index: av.len(), total: av.len(), name: String::new(), job: None, music: None, sizes: None, bytes: None, of: None });
+            step(GamesStep { stage: "audio", index: av.len(), total: av.len(), name: String::new(), job: None, music: None, sizes: None, bytes: None, of: None, to: None });
         }
         // Box art downloaded for games already on the card: that alone
         // goes on, beside each (art.rs, place)
@@ -3249,7 +3399,7 @@ fn add_games(
                 break;
             }
             tell(writer::Progress::GameArt { done: done as u64, total });
-            step(GamesStep { stage: "art", index: done, total: card_art.len(), name: a.name.clone(), job: None, music: None, sizes: None, bytes: None, of: None });
+            step(GamesStep { stage: "art", index: done, total: card_art.len(), name: a.name.clone(), job: None, music: None, sizes: None, bytes: None, of: None, to: None });
             let rel: Vec<String> = a.file.split('/').map(str::to_string).collect();
             match art::place(&volume, &a.folder, &rel, &a.cover, &put, a.replace) {
                 Ok(art::Cover::Put(_)) => sent.covers += 1,
@@ -3461,65 +3611,72 @@ fn start(app: AppHandle, running: State<Running>, card: String, size: u64, devic
                 ahead_set(&app, jobs.clone(), work, keep.is_none() && !resume.unwrap_or(false));
             }
         }
-        let result = match job {
-            Job::Drive => update_over_drive(&card, size, device, cache.as_deref(), &mut progress, &cancel),
-            Job::Games => {
-                let keep = keep.as_deref().filter(|k| !k.is_empty()).map(Path::new);
-                let step = |s: GamesStep| {
-                    let _ = app.emit("games-step", s);
-                };
-                // The player's PICO-8 zip read, and PortMaster's file
-                // downloaded (or the one kept), before anything is written,
-                // as Add did them; copied after the games
-                let extras = (|| -> Result<_, String> {
-                    if portmaster && !device.spec().ports {
-                        return Err("This card's handheld runs no ports, so PortMaster isn't offered for it.".into());
-                    }
-                    let p8 = zip.as_deref().map(pico8::load).transpose()?;
-                    let pm = portmaster.then(|| portmaster_file(cache.as_deref(), &mut progress, &cancel)).transpose()?;
-                    Ok((p8, pm))
-                })();
-                extras.and_then(|(p8, pm)| {
-                add_games(&card, size, &jobs, &bios, &card_art, &av, keep, cache.as_deref(), &plan, check.unwrap_or(false), resume.unwrap_or(false), &mut progress, &step, &cancel).and_then(|sent| {
-                    let _ = app.emit("games-copied", &sent);
-                    // Stopped, or the card gone: not finished, nothing to eject
-                    if sent.stopped {
-                        Err("cancelled".into())
-                    } else if sent.card_removed.is_some() {
-                        Err("The card was taken out before every game was on it.".into())
-                    } else if sent.card_full.is_some() {
-                        Err("The card is full: not every game fit on it.".into())
-                    } else {
+        // A panic in the job is told as its failure: the page always hears
+        // "finished" and moves on, and what follows here (the Running slot
+        // freed, the compressing ahead stopped) still runs. Caught on this
+        // thread, which owns everything the end needs; no one joins it
+        // (build 19 stayed on "Adding your files" when it ended without a
+        // word). The panic itself is in the log, with where (applog.rs)
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match job {
+                Job::Drive => update_over_drive(&card, size, device, cache.as_deref(), &mut progress, &cancel),
+                Job::Games => {
+                    let keep = keep.as_deref().filter(|k| !k.is_empty()).map(Path::new);
+                    let step = |s: GamesStep| {
+                        let _ = app.emit("games-step", s);
+                    };
+                    // The player's PICO-8 zip read, and PortMaster's file
+                    // downloaded (or the one kept), before anything is written,
+                    // as Add did them; copied after the games
+                    let extras = (|| -> Result<_, String> {
+                        if portmaster && !device.spec().ports {
+                            return Err("This card's handheld runs no ports, so PortMaster isn't offered for it.".into());
+                        }
+                        let p8 = zip.as_deref().map(pico8::load).transpose()?;
+                        let pm = portmaster.then(|| portmaster_file(cache.as_deref(), &mut progress, &cancel)).transpose()?;
+                        Ok((p8, pm))
+                    })();
+                    extras.and_then(|(p8, pm)| {
+                    add_games(&card, size, &jobs, &bios, &card_art, &av, keep, cache.as_deref(), &plan, check.unwrap_or(false), resume.unwrap_or(false), &mut progress, &step, &cancel).and_then(|sent| {
+                        let _ = app.emit("games-copied", &sent);
+                        // Stopped, or the card gone: not finished, nothing to eject
+                        if sent.stopped {
+                            Err("cancelled".into())
+                        } else if sent.card_removed.is_some() {
+                            Err("The card was taken out before every game was on it.".into())
+                        } else if sent.card_full.is_some() {
+                            Err("The card is full: not every game fit on it.".into())
+                        } else {
+                            Ok(())
+                        }
+                    })
+                    .and_then(|()| {
+                        if p8.is_none() && pm.is_none() {
+                            return Ok(());
+                        }
+                        let volume = games_volume(&find(&card, size)?)?;
+                        let cancelled = || cancel.load(Ordering::Relaxed);
+                        if let Some(p8) = &p8 {
+                            pico8::copy_to(&volume, p8, &mut progress, &cancelled)?;
+                        }
+                        if let Some(file) = &pm {
+                            portmaster::copy_to(&volume, file, &mut progress, &cancelled)?;
+                        }
                         Ok(())
-                    }
-                })
-                .and_then(|()| {
-                    if p8.is_none() && pm.is_none() {
-                        return Ok(());
-                    }
-                    let volume = games_volume(&find(&card, size)?)?;
-                    let cancelled = || cancel.load(Ordering::Relaxed);
-                    if let Some(p8) = &p8 {
-                        pico8::copy_to(&volume, p8, &mut progress, &cancelled)?;
-                    }
-                    if let Some(file) = &pm {
-                        portmaster::copy_to(&volume, file, &mut progress, &cancelled)?;
-                    }
-                    Ok(())
-                })
-                })
-            }
-            Job::Write(action) => {
-                // An erase with Add games now, or Update card with games:
-                // PortMaster's file downloaded first, so a failed download
-                // writes nothing; it is copied with the games, after
-                // (Job::Games takes the one kept)
-                let pm_first = matches!(action, install::Action::Fresh | install::Action::Update) && portmaster;
-                let first = if pm_first { portmaster_file(cache.as_deref(), &mut progress, &cancel).map(|_| ()) } else { Ok(()) };
-                first.and_then(|()| write(&card, size, device, action, local, zip, portmaster && !pm_first, r36s_board.as_deref(), &home_off,
-                                          cache.as_deref(), app.try_state::<prefetch::Prefetch>().as_deref(), &mut progress, &cancel))
-            }
-        };
+                    })
+                    })
+                }
+                Job::Write(action) => {
+                    // An erase with Add games now, or Update card with games:
+                    // PortMaster's file downloaded first, so a failed download
+                    // writes nothing; it is copied with the games, after
+                    // (Job::Games takes the one kept)
+                    let pm_first = matches!(action, install::Action::Fresh | install::Action::Update) && portmaster;
+                    let first = if pm_first { portmaster_file(cache.as_deref(), &mut progress, &cancel).map(|_| ()) } else { Ok(()) };
+                    first.and_then(|()| write(&card, size, device, action, local, zip, portmaster && !pm_first, r36s_board.as_deref(), &home_off,
+                                              cache.as_deref(), app.try_state::<prefetch::Prefetch>().as_deref(), &mut progress, &cancel))
+                }
+            }))
+        .unwrap_or_else(|p| Err(format!("The installer stopped unexpectedly ({}). Its log has the details.", applog::panic_text(&*p))));
         // The write failed or stopped: the games compressed ahead stop too,
         // and what was made is kept for the next try
         if ahead && result.is_err() {
@@ -3534,7 +3691,15 @@ fn start(app: AppHandle, running: State<Running>, card: String, size: u64, devic
         if let Some(r) = app.try_state::<Running>() {
             *r.0.lock().unwrap() = None;
         }
+        // The installer's own ._ files on the card, once it's done writing
+        // (cardclean.rs, a workaround)
+        sweep_card(&card, size);
         let cancelled = matches!(&result, Err(e) if e == "cancelled");
+        if let Err(e) = &result {
+            if !cancelled {
+                log_line!("{action}: {e}");
+            }
+        }
         let (ok, message) = match result {
             Ok(()) => (true, String::new()),
             Err(e) => (false, e),
@@ -3740,6 +3905,8 @@ fn main() {
         println!("{}", serde_json::to_string_pretty(&cards::list()).unwrap_or_default());
         return;
     }
+    // Every panic in the log, with where it happened (applog.rs)
+    applog::hook_panics();
     // Read now: an update on Windows renames this exe before it restarts
     let exe = std::env::current_exe().unwrap_or_default();
     #[cfg(windows)]
@@ -3755,7 +3922,7 @@ fn main() {
         .start_handler(|_| std::mem::forget(Background::now()))
         .build_global()
     {
-        eprintln!("compressing threads: {e}");
+        log_line!("compressing threads: {e}");
     }
     let builder = tauri::Builder::default().plugin(tauri_plugin_dialog::init());
     #[cfg(any(target_os = "macos", windows))]
@@ -3768,6 +3935,12 @@ fn main() {
         .manage(Streams::default())
         .manage(selfupdate::Pending::new(exe))
         .setup(|_app| {
+            // The log, in the app's log folder: the lines said so far, then
+            // the rest of the run (applog.rs)
+            match _app.path().app_log_dir() {
+                Ok(dir) => if let Err(e) = applog::open(&dir) { log_line!("the log: {e}") },
+                Err(e) => log_line!("the log: no log folder: {e}"),
+            }
             // what installers that stopped short left in the cache
             if let Ok(cache) = _app.path().app_cache_dir() {
                 std::thread::spawn(move || clear_left_downloads(&cache));
@@ -3783,7 +3956,7 @@ fn main() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![test_build, list_cards, latest_zyperos, installer_update, download_update,
-                                                 restart_to_update, open_installer_releases, check_image, pick_image, pick_bios, find_bios, card_bios_delete, bios_info, card_usage, index_card, session::session_load, session::session_save, session::session_clear, games_room, measure_game, pm_prefetch, pm_prefetch_stop, session::made_kept, session::made_clear, pause_compressing, compress_ahead, track_open, track_read, track_close, cover_bytes, handheld_screen, compress_ahead_av, pick_av, scan_audio, card_audio, card_audio_delete, audio_bytes, video_encoder, open_games, eject_card,
+                                                 restart_to_update, open_installer_releases, log_path, show_log, music_there, check_image, pick_image, pick_bios, find_bios, card_bios_delete, bios_info, card_usage, index_card, session::session_load, session::session_save, session::session_clear, games_room, measure_game, pm_prefetch, pm_prefetch_stop, session::made_kept, session::made_clear, pause_compressing, compress_ahead, track_open, track_read, track_close, cover_bytes, handheld_screen, compress_ahead_av, pick_av, scan_audio, card_audio, card_audio_delete, audio_bytes, video_encoder, open_games, eject_card,
                                                  check_pico8, pick_pico8, portmaster_latest, boards, start,
                                                  cancel, prefetch, prefetch_stop, handheld_release, pick_games, scan_games, card_games, art_fetch, art_kept, art_forget, pick_art_file, card_art_put, card_art_remove, pick_video_file, card_video_put, card_video_remove, card_game_info, card_media, card_badge, game_sha1, game_tracks, game_check, show_game, scan_media, scan_details, card_delete, card_rename, card_title, card_set, card_details, backup_folder, pick_backup_folder, card_backup, card_backup_stop, show_backup, game_parts, game_save_music, card_compress_offer, card_compress, card_compress_stop, pick_replace_file, card_replace_preview, card_replace, card_replace_stop, pick_missing_file, card_add_missing, stop_scan,
             pick_keep_folder,
