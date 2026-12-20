@@ -6318,9 +6318,9 @@ function sheetCardPics(x, info, cardId) {
 	const load = (video) => () => bytesUrl("card_media", { card: cardId, folder: x.folder, file: x.file, name: x.name, video }, video ? "video/mp4" : "image/png");
 	const art = picBox("Box art", info.art, false, load(false),
 		(url) => closeUpOpen({ title: "Box art", bytes: info.art, where: info.art_at, url, video: false,
-			acts: [["Download again", artDownload], ["Choose a file…", artFile], ownArt ? ["Delete", artDelete, true, "Delete this box art from the card?"] : null],
+			acts: [info.art_library ? ["Download again", artDownload] : null, ["Choose a file…", artFile], ownArt ? ["Delete", artDelete, true, "Delete this box art from the card?"] : null],
 			note: ownArt ? "" : theirs("box art") }),
-		[link("Download", "Download box art from the free box art library and put it on the card.", artDownload),
+		[info.art_library ? link("Download", "Download box art from the free box art library and put it on the card.", artDownload) : null,
 			link("Choose a file…", "Choose a PNG or JPEG on this " + where + " and put it on the card.", artFile)]);
 	const vid = picBox("Video", info.video, true, load(true),
 		(url) => closeUpOpen({ title: "Video", bytes: info.video, where: info.video_at, url, video: true,
@@ -10891,6 +10891,7 @@ function demo() {
 					video: demo.vid && args.name in demo.vid ? demo.vid[args.name] || null : full ? 4.2e6 : null, set_bytes: full ? 6e3 : null, pack_bytes: full ? 40e3 : null,
 					art_at: (demo.art && args.name in demo.art ? demo.art[args.name] : full) ? "Roms/" + args.folder + "/.media/" + args.name + ".png" : null,
 					video_at: (demo.vid && args.name in demo.vid ? demo.vid[args.name] : full) ? "Roms/" + args.folder + "/.media/" + args.name + ".mp4" : null,
+					art_library: !["PICO-8", "OpenBOR", "J2ME"].includes(args.folder),
 					hand: { core: (demo.set && demo.set[args.file] && demo.set[args.file].core) || null, core_differs: false, cores: args.tag === "SFC" ? ["", "snes9x", "bsnes"] : [], shelf_core: args.tag === "SFC" ? "snes9x" : "", no_handheld: false, ...(demo.set && demo.set[args.file] && demo.set[args.file].hand) },
 					saves: full ? [{ path: "Saves/Chrono Trigger (USA).srm", kind: "battery", bytes: 8192, modified: now - 86400 }, { path: ".userdata/shared/.zyperos/SNES/Chrono Trigger (USA).hive.1.state", kind: "1", bytes: 28e3, modified: now - 86400 * 2 }] : [],
 				});
@@ -11048,6 +11049,7 @@ function demo() {
 				["N64", "Nintendo 64", "Super Mario 64 (USA).z64", "Super Mario 64 (USA)", 8388608, 1, 1, 1760000000],
 				["SEGACD", "Sega CD", "Lunar - The Silver Star (USA).cue", "Lunar - The Silver Star (USA)", 612e6, 21, 1, 1765600000],
 				["ARCADE", "Arcade", "mslugx.zip", "mslugx", 50e6, 1, 1, 1765000000],
+				["PICO8", "PICO-8", "celeste.p8.png", "celeste", 32768, 1, 1, 1764000000],
 			].filter((r) => !(demo.deleted && demo.deleted.has(r[2]))).map((r) => demo.renamed && demo.renamed[r[2]] ? [r[0], r[1], demo.renamed[r[2]], demo.renamed[r[2]].replace(/\.[^.]*$/, ""), ...r.slice(4)] : r).map(([tag, folder, file, name, bytes, files, discs, added], i) => ({ tag, folder, file, name, path: "/Volumes/ZYPEROS/Roms/" + folder + "/" + file, bytes, files, discs, added,
 				art: i % 3 === 2 ? null : 180000 + i * 41000, video: i < 2 ? 4.2e6 + i * 1e6 : null, saves: [2, 0, 5, 1, 0, 3, 0][i] || 0, favorite: i === 0 || i === 3,
 				// a sheet naming files the card hasn't (cardprob.rs)

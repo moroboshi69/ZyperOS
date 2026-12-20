@@ -41,6 +41,9 @@ pub struct Info {
     /// ZyperOS's own .media, or EmulationStation's (game_media)
     pub art_at: Option<String>,
     pub video_at: Option<String>,
+    /// The free box art library has a collection for its shelf (art.rs):
+    /// Download is offered only then (PICO-8, OpenBOR and J2ME have none)
+    pub art_library: bool,
     /// Its achievement list's and badges' sizes
     pub set_bytes: Option<u64>,
     pub pack_bytes: Option<u64>,
@@ -199,6 +202,7 @@ pub fn read(volume: &Path, tag: &str, folder: &str, file: &str, name: &str, own:
         video: video.as_deref().and_then(meta).map(|m| m.0),
         art_at: art.as_deref().and_then(|p| p.strip_prefix(volume).ok()).map(|p| p.to_string_lossy().replace('\\', "/")),
         video_at: video.as_deref().and_then(|p| p.strip_prefix(volume).ok()).map(|p| p.to_string_lossy().replace('\\', "/")),
+        art_library: !crate::art::collections(folder).is_empty(),
         set_bytes: meta(&cardlib::set_path(volume, folder, name)).map(|m| m.0),
         pack_bytes: meta(&badges.join(format!("{name}.pack"))).map(|m| m.0),
         saves: saves(volume, folder, file, name, hooked),
