@@ -1050,7 +1050,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 							const path = await zApp.invoke("pick_missing_file", { name }).catch((err) => { toast(String(err)); return null; });
 							if (!path) { btn.focus({ preventScroll: true }); return; }
 							const card = zApp.gamesCard().id, { folder, file } = x;
-							zApp.stageCard("Add “" + name.split("/").pop() + "” to “" + x.name + "”", () => zApp.invoke("card_add_missing", { card, folder, file, name }));
+							zApp.stageCard("Add “" + name.split("/").pop() + "” to “" + x.name + "”", ["card_add_missing", { card, folder, file, name }]);
 							x.missing = x.missing.filter((n) => n !== name);
 						}
 						zApp.render();
@@ -1061,7 +1061,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 				// each .m3u made at Copy Files, with its discs moved in beside it
 				if (btn.dataset.act === "m3umake") {
 					const card = zApp.gamesCard().id;
-					for (const p of st.m3uMake) zApp.stageCard("Make “" + p.game + ".m3u” of " + p.discs.length + " discs", () => zApp.invoke("card_make_m3u", { card, system: p.tag, name: p.game, discs: p.discs }));
+					for (const p of st.m3uMake) zApp.stageCard("Make “" + p.game + ".m3u” of " + p.discs.length + " discs", ["card_make_m3u", { card, system: p.tag, name: p.game, discs: p.discs }]);
 				}
 				// the copy chosen stays selected, the others don't
 				if (btn.dataset.act === "dup") {
@@ -2956,16 +2956,23 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 	const realOp = (o) => ({ real: o, seq: ++opSeq });
 	const snap = (view) => view === "add"
 		? JSON.stringify({ s: JSON.stringify({ items: zApp.state.av.items, paths: zApp.state.av.paths }), m: mvMarks.add, t: tags.add })
-		: JSON.stringify({ c: zApp.state.av.card, f: [...fileCache], m: mvMarks.card, o: [...cardOpen], t: tags.card, z: cmpCard, x: cardOps, v: cardMv });
+		: JSON.stringify({ c: zApp.state.av.card, f: [...fileCache], m: mvMarks.card, o: [...cardOpen], t: tags.card, z: cmpCard, x: cardOps, v: cardMv, g: w.cardWaitSnap() });
 	const load = (view, json) => {
 		const o = JSON.parse(json);
 		tags[view] = o.t || {};
 		if (!iv.hidden) setTimeout(() => { if (!iv.hidden && infoRows.length) showInfo(infoAt); }, 50);
 		if (view === "add") { w.__mvs = o.s; ((() => { const o = JSON.parse(window.__mvs); zApp.state.av.items = o.items; zApp.state.av.paths = o.paths; zApp.$("av-body").dataset.key = ""; zApp.render(); })()); mvMarks.add = o.m; }
-		else { w.__mvs = JSON.stringify(o.c); (zApp.state.av.card = JSON.parse(window.__mvs)); fileCache.clear(); for (const [k, v] of o.f) fileCache.set(k, v); mvMarks.card = o.m; cmpCard = o.z || {}; cardOps = o.x || []; cardMv = o.v || []; cardOpen.clear(); for (const k of o.o) cardOpen.add(k); redrawCard(); }
+		else { w.__mvs = JSON.stringify(o.c); (zApp.state.av.card = JSON.parse(window.__mvs)); fileCache.clear(); for (const [k, v] of o.f) fileCache.set(k, v); mvMarks.card = o.m; cmpCard = o.z || {}; cardOps = o.x || []; cardMv = o.v || []; cardOpen.clear(); for (const k of o.o) cardOpen.add(k); if (o.g) w.cardWaitLoad(o.g); redrawCard(); }
 	};
 	const lc = (t) => t.charAt(0).toLowerCase() + t.slice(1);
+	let recording = false;
 	const record = (view, label, fn) => {
+		// (one step: a change made inside another is part of it)
+		if (recording) return fn();
+		recording = true;
+		try { recordOne(view, label, fn); } finally { recording = false; }
+	};
+	const recordOne = (view, label, fn) => {
 		const h = hist[view], before = snap(view);
 		if (!h.base) h.base = before;
 		fn();
@@ -2974,6 +2981,9 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 	};
 	const mvForget = (view) => { hist[view] = { u: [], r: [], base: null }; mvMarks[view] = {}; mvBar(); };
 	w.__mkMvForget = mvForget;
+	// the games' changes on the SD card (app.js, cardChange): one step each in the card list's history, and its toast
+	w.cardRecord = (label, fn) => record("card", label, fn);
+	w.cardToast = (text) => mvToast(text, "card", "undo");
 	const undo = (view) => { const h = hist[view], e = h.u.pop(); if (!e) return; load(view, e.before); h.r.push(e); mvBar(); mvToast("Undone: " + e.label, view, "redo"); };
 	const redo = (view) => { const h = hist[view], e = h.r.pop(); if (!e) return; load(view, e.after); h.u.push(e); mvBar(); mvToast("Redone: " + e.label, view, "undo"); };
 	const reset = (view) => { const h = hist[view]; if (!h.base || snap(view) === h.base) return; const base = h.base; record(view, "Reset moves", () => load(view, base)); mvToast(view === "card" ? "Moves on the card taken back" : "Everything back where it was sorted", view, "undo"); };
@@ -3058,7 +3068,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 			const key = "g" + n;
 			if (pill.dataset.key === key) return;
 			pill.dataset.key = key;
-			pill.innerHTML = `<b>${n === 1 ? "1 game" : n + " games"} highlighted</b><button type="button" data-hp="gdel" class="danger">Delete…</button><button type="button" data-hp="gclear" aria-label="Clear the highlights" title="Clear the highlights">×</button>`;
+			pill.innerHTML = `<b>${n === 1 ? "1 game" : n + " games"} highlighted</b><button type="button" data-hp="gdel" class="danger">Delete</button><button type="button" data-hp="gclear" aria-label="Clear the highlights" title="Clear the highlights">×</button>`;
 			const body = d.getElementById("ct-body").getBoundingClientRect();
 			pill.style.left = (body.left + body.width / 2) + "px"; pill.style.top = (body.bottom - 54) + "px";
 			return;
@@ -3124,7 +3134,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 			const n = zApp.state.games.cardSel.size;
 			const sep = d.createElement("div"); sep.className = "sep";
 			const b = d.createElement("button"); b.type = "button"; b.setAttribute("role", "menuitem"); b.className = "mk-danger";
-			b.append(n > 1 ? "Delete " + n + " games…" : "Delete…"); const k = d.createElement("small"); k.textContent = "⌘⌫"; b.append(k);
+			b.append(n > 1 ? "Delete " + n + " games" : "Delete"); const k = d.createElement("small"); k.textContent = "⌘⌫"; b.append(k);
 			b.onclick = () => { zApp.popClose(); gamesDelete(); };
 			if (m.children.length) m.append(sep);
 			m.append(b);
@@ -3455,11 +3465,13 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 	bar.id = "mk-mvbar";
 	bar.innerHTML = `<button type="button" class="src-btn mk-mvb" data-mv="undo" aria-label="Undo"><svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path d="M5.5 3.5 2.5 6.5l3 3M2.8 6.5H10a3.5 3.5 0 0 1 0 7H7" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button><button type="button" class="src-btn mk-mvb" data-mv="redo" aria-label="Redo"><svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path d="M10.5 3.5l3 3-3 3M13.2 6.5H6a3.5 3.5 0 0 0 0 7h3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button><button type="button" class="src-btn mk-mvb mk-mvreset" data-mv="reset" aria-label="Reset moves"><svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path d="M2.8 8a5.2 5.2 0 1 0 1.6-3.8M2.6 2.2v3h3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>`;
 	bar.addEventListener("click", (e) => { const b = e.target.closest("[data-mv]"); if (!b || b.disabled) return; const view = zApp.state.games.view === "card" ? "card" : "add"; ({ undo, redo, reset })[b.dataset.mv](view); });
+	// where Undo works: Audio and Video's lists, and the SD card's Games list (its renames and deletes)
+	const undoHere = () => isAvList() || (zApp.state.step === "games" && zApp.state.games.view === "card" && (w.__mkTab || "games") === "games" && !isEasy());
 	const mvBar = () => {
 		if (w.__mkNoteSync) w.__mkNoteSync();
 		const tools = d.getElementById("gt-tools"); if (!tools) return;
 		if (!bar.isConnected) tools.append(bar);
-		const av = isAvList();
+		const av = undoHere();
 		// folds open and shut (the search box beside it eases to fit)
 		bar.classList.toggle("mk-baroff", !av); bar.inert = !av;
 		if (!av) return;
@@ -3469,13 +3481,14 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		u.disabled = !h.u.length; r.disabled = !h.r.length;
 		u.dataset.tip = u.title = h.u.length ? "Undo " + lc(h.u[h.u.length - 1].label) + " (⌘Z)" : "Nothing to undo";
 		r.dataset.tip = r.title = h.r.length ? "Redo " + lc(h.r[h.r.length - 1].label) + " (⇧⌘Z)" : "Nothing to redo";
-		const moved = !!h.base && (Object.keys(mvMarks[view]).length > 0 || Object.keys(tags[view]).length > 0);
+		const moved = !!h.base && (Object.keys(mvMarks[view]).length > 0 || Object.keys(tags[view]).length > 0
+			|| (view === "card" && (cardOps.length > 0 || zApp.cardStage.length > 0)));
 		z.disabled = !moved;
 		z.dataset.tip = z.title = view === "card" ? "Reset all changes to the SD card" : "Reset all changes";
 	};
 	setInterval(mvBar, 400); w.__mkMvBar = mvBar;
 	d.addEventListener("keydown", (e) => {
-		if (!(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== "z" || (e.target.closest && e.target.closest("input, textarea, [contenteditable]")) || !isAvList()) return;
+		if (!(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== "z" || (e.target.closest && e.target.closest("input, textarea, [contenteditable]")) || !undoHere()) return;
 		e.preventDefault();
 		const view = zApp.state.games.view === "card" ? "card" : "add";
 		e.shiftKey ? redo(view) : undo(view);

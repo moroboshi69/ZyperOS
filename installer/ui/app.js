@@ -550,7 +550,7 @@ function makeOver() {
 // after PortMaster's download (progress)
 function gamesHead(c) {
 	if (!c.games.length && (c.audio || []).length) {
-		$("phase").textContent = "Copying " + plural(c.audio.length, "audio file", "audio files");
+		$("phase").textContent = "Copying " + plural(c.audio.length, "audio or video file", "audio and video files");
 		$("detail").textContent = "Copies to the card's Music, Menu Music, Audiobooks and Videos folders.";
 	} else if (!c.games.length) {
 		$("phase").textContent = "Copying " + plural(c.bios.length, "BIOS file", "BIOS files") + " to Bios";
@@ -1318,7 +1318,7 @@ function pickSaid(card) {
 	case "games": {
 		if (state.basic) return basicSaid(card);
 		const n = picked().length, an = avPicks().length;
-		return n || an ? [n && gamesN(n), an && plural(an, "audio file", "audio files")].filter(Boolean).join(" and ") + " selected · copied "
+		return n || an ? [n && gamesN(n), an && plural(an, "audio or video file", "audio and video files")].filter(Boolean).join(" and ") + " selected · copied "
 			+ (state.action === "games" ? "after Review" : "once ZyperOS is installed") : "";
 	}
 	// What goes to the card, and its room
@@ -1600,7 +1600,7 @@ function statusJobs() {
 	const ga = a && !a.error && a.total ? a : { done: 0, total: 0 }, va = v && !v.error && v.total ? v : { done: 0, total: 0 };
 	if (!page && (err || ga.total || va.total)) {
 		const total = ga.total + va.total, done = ga.done + va.done, name = ga.name || va.name;
-		const made = [ga.total && gamesN(ga.done), va.total && plural(va.done, "audio file", "audio files")].filter(Boolean).join(", ");
+		const made = [ga.total && gamesN(ga.done), va.total && plural(va.done, "audio or video file", "audio and video files")].filter(Boolean).join(", ");
 		jobs.push({ key: "compress", ...(err ? { state: "failed", label: "Compressing stopped", pct: "", frac: 0, title: sentence(err) }
 			: name ? { state: "down", label: "Compressing ·", pct: Math.min(done + 1, total) + " of " + total, frac: ga.name ? ga.part : done / total,
 				title: "Compressing " + name + (ga.name ? " · " + Math.round(ga.part * 100) + "%" : "") + ". Kept for the copy." }
@@ -2286,13 +2286,13 @@ function renderReview(card) {
 	if (fresh) rows.push(["setup", "Games", plan.later ? "Later" : "Now"]);
 	const av = plan.audio || [];
 	if ((games || plan.gamesNow) && (plan.games.length || av.length)) rows.push(["files", "Files", [plan.games.length && gamesN(plan.games.length) + " · " + size(plan.bytes),
-		av.length && plural(av.length, "audio file", "audio files") + " · " + size(avBytes(av))].filter(Boolean).join(", ")]);
+		av.length && plural(av.length, "audio or video file", "audio and video files") + " · " + size(avBytes(av))].filter(Boolean).join(", ")]);
 	// Add games and files: how they're compressed, checked and kept, each
 	// changed here (Verify and Compressed files by their menus)
 	if (games && (plan.games.length || av.length)) {
 		const can = picked().filter((x) => convertible(x.game)).length || av.some((p) => p.to || p.fit);
 		const avMade = av.filter((p) => p.to || p.fit).length;
-		const said = [plan.made && plan.made + " of " + gamesN(plan.games.length), avMade && avMade + " of " + plural(av.length, "audio file", "audio files")].filter(Boolean).join(", ");
+		const said = [plan.made && plan.made + " of " + gamesN(plan.games.length), avMade && avMade + " of " + plural(av.length, "audio or video file", "audio and video files")].filter(Boolean).join(", ");
 		rows.push([can ? "compress" : null, "Compression", said || "None"]);
 		rows.push(["menu:verify", "Verify", state.games.checkCopies ? "On (slower)" : "Off"]);
 		if (plan.made || avMade) rows.push(["menu:keep", "Compressed files", plan.keepDir ? "Keep in " + plan.keepDir : "Delete after copying"]);
@@ -4257,7 +4257,7 @@ function renderAvDelete() {
 	const a = state.av, b = $("ct-del"), card = gamesCard();
 	const n = a.cdel.size;
 	b.disabled = !n || !card || card.locked;
-	b.textContent = n ? "Delete… · " + n.toLocaleString() : "Delete…";
+	b.textContent = n ? "Delete · " + n.toLocaleString() : "Delete";
 	b.title = card && card.locked ? "The card is locked." : n ? "Delete the selected folders from the card." : "Select the folders to delete.";
 }
 function avDelAsk() {
@@ -5191,7 +5191,7 @@ function renderDelete() {
 	if (state.av.kind === "audio") return renderAvDelete();
 	const n = cardPicked().length;
 	b.disabled = !n || card.locked;
-	b.textContent = n ? "Delete… · " + n.toLocaleString() : "Delete…";
+	b.textContent = n ? "Delete · " + n.toLocaleString() : "Delete";
 	b.title = card.locked ? "The card is locked." : n ? "Delete the selected games from the card, with their box art, videos and saves." : "Select the games to delete.";
 }
 $("ct-del").addEventListener("click", () => state.av.kind === "audio" ? avDelAsk() : delAsk(cardPicked()));
@@ -5199,26 +5199,52 @@ $("ct-del").addEventListener("click", () => state.av.kind === "audio" ? avDelAsk
 // ---- SD card changes wait for Copy Files ---------------------------------
 //
 // Nothing on the card changes before Copy Files: each change is a line for
-// Review and the call that makes it, made in order before the copy (begin).
-// Audio and Video's moves, renames and deletes are kept apart (addfiles.js,
-// with their Undo) and made first (window.cardOpsRun)
+// Review and the call that makes it ([command, its arguments]), made in order
+// before the copy (begin). Audio and Video's moves, renames and deletes are
+// kept apart (addfiles.js) and made first (window.cardOpsRun). Every change is
+// in the SD card list's one undo history (addfiles.js, window.cardRecord):
+// Undo, Redo, ⌘Z and Reset take games' changes back as they do the others
 const cardStage = [];
-function stageCard(line, run, key, bytes) {
-	cardStage.push({ line, run, key, bytes });
+// a change to the SD card, as one step of that history
+function cardChange(label, fn) {
+	if (window.cardRecord) window.cardRecord(label.charAt(0).toLowerCase() + label.slice(1), fn);
+	else fn();
 	render();
 }
-// a card game's waiting changes: deleted ones leave the list, renamed ones show their new name
-const cardWait = { del: new Set(), ren: new Map(), to: new Map() };
+function stageCard(line, call, key, bytes) {
+	cardChange(line, () => cardStage.push({ line, call, key, bytes }));
+}
+// a card game's waiting changes: deleted ones leave the list, renamed ones show their new name;
+// `was`, each renamed game's name on the card, kept through undo and redo (the list shows it again)
+const cardWait = { del: new Set(), ren: new Map(), to: new Map(), was: new Map() };
 const cardGone = (x) => cardWait.del.has(ckey(x));
+// the waiting game changes, for the undo history: kept and put back whole
+function cardWaitSnap() {
+	return { s: cardStage.map((x) => ({ ...x })), del: [...cardWait.del], ren: [...cardWait.ren], to: [...cardWait.to] };
+}
+function cardWaitLoad(o) {
+	cardStage.splice(0, cardStage.length, ...o.s.map((x) => ({ ...x })));
+	cardWait.del = new Set(o.del);
+	cardWait.ren = new Map(o.ren);
+	cardWait.to = new Map(o.to);
+	for (const x of state.games.cardGames || []) {
+		const key = ckey(x);
+		if (cardWait.to.has(key)) x.name = cardWait.to.get(key);
+		else if (cardWait.was.has(key)) x.name = cardWait.was.get(key);
+	}
+	render();
+}
 async function cardStageRun() {
 	if (window.cardOpsRun) await window.cardOpsRun();
 	while (cardStage.length) {
-		await cardStage[0].run();
+		const [cmd, args] = cardStage[0].call;
+		await invoke(cmd, args);
 		cardStage.shift();
 	}
 	cardWait.del.clear();
 	cardWait.ren.clear();
 	cardWait.to.clear();
+	cardWait.was.clear();
 	state.games.cardAsk++;
 }
 
@@ -5250,7 +5276,7 @@ function probParts(x, said, done) {
 		if (!path) return;
 		// (copied to the card, under the name the sheet gives it, and checked, at Copy Files)
 		const card = gamesCard().id, { folder, file } = x;
-		stageCard("Add “" + name.split("/").pop() + "” to “" + x.name + "”", () => invoke("card_add_missing", { card, folder, file, name }));
+		stageCard("Add “" + name.split("/").pop() + "” to “" + x.name + "”", ["card_add_missing", { card, folder, file, name }]);
 		x.missing = x.missing.filter((n) => n !== name);
 		done(name.split("/").pop() + " is added at Copy Files.");
 	};
@@ -5303,25 +5329,12 @@ function delClose() {
 }
 // The games to delete, what goes with them, and Delete
 function delAsk(list) {
-	if (!list.length) return;
-	del.list = list;
-	del.stop = false;
-	const n = list.length, c = (f) => list.filter(f).length;
-	const art = c((x) => x.art), vid = c((x) => x.video), sv = list.reduce((t, x) => t + (x.saves || 0), 0);
-	const frees = list.reduce((t, x) => t + x.bytes + (x.art || 0) + (x.video || 0), 0);
-	const also = [art && "box art (" + art + ")", vid && plural(vid, "video", "videos") + " (" + vid + ")", sv && "saves and states (" + sv + ")"].filter(Boolean);
-	const names = list.slice(0, 6).map((x) => x.name).join(", ") + (n > 6 ? ", and " + (n - 6) + " more" : "");
-	const said = h("span", { class: "s-said", role: "status" });
-	const cancel = h("button", { type: "button", "data-cancel": "", text: "Cancel", onclick: () => { if (del.running) { del.stop = true; cancel.disabled = true; } else delClose(); } });
-	const go = h("button", { type: "button", class: "go warn", text: "Delete", onclick: () => delRun(said, cancel, go) });
-	$("del-box").replaceChildren(
-		h("h2", { id: "del-title", text: n === 1 ? "Delete this game from the card?" : "Delete " + n.toLocaleString() + " games from the card?" }),
-		h("p", { class: "del-names", text: names }),
-		h("p", { class: "s-note", text: "Also deleted: " + (n === 1 ? "its" : "their") + " " + [...also, "details and play history"].join(", ") + ". Frees about " + size(frees) + "." }),
-		h("p", { class: "s-note", text: "As the handheld's Delete Game, at Copy Files. It can't be undone then." }),
-		h("div", { class: "p-foot" }, said, cancel, go));
-	$("del-veil").hidden = false;
-	go.focus();
+	const card = gamesCard();
+	if (!list.length || !card) return;
+	// (no question: it waits for Copy Files, in the SD card list's undo history)
+	const what = list.length === 1 ? "“" + list[0].name + "”" : list.length.toLocaleString() + " games";
+	cardChange("Delete " + what, () => { for (const x of list) delStage(card.id, x); });
+	if (window.cardToast) window.cardToast("Deleted " + what);
 }
 // One game after another, as the handheld deletes them; Stop between games
 async function delRun(said, cancel, go) {
@@ -5573,7 +5586,8 @@ function sheetActs(card, path, ext, x, info) {
 		icon("backup", () => sheetPane(isMac ? "Copy to this Mac" : "Copy to this computer", x, sheetBackup(x, info))),
 		icon("finder", show),
 		h("span", { class: "s-gap" }),
-		icon("del", () => sheetPane("Delete from the card", x, sheetDeleteAsk(x, info))));
+		// (no question: it waits for Copy Files, with Undo)
+		icon("del", () => sheetDelete(x)));
 	// Replace asked for from a problem's box
 	if (sheet.then === "replace") {
 		sheet.then = null;
@@ -5843,12 +5857,16 @@ function sheetRename(x, typed, row) {
 	{
 		// (made at Copy Files; its file's new name read back then)
 		const key = ckey(x), { tag, folder, file } = x, card = gamesCard().id, name = typed.trim();
-		for (let i = cardStage.length - 1; i >= 0; i--) if (cardStage[i].key === key) cardStage.splice(i, 1);
-		if (!cardWait.ren.has(key)) cardWait.ren.set(key, was);
-		if (name !== cardWait.ren.get(key)) stageCard("Rename “" + cardWait.ren.get(key) + "” to “" + name + "”", () => invoke("card_rename", { card, tag, folder, file, name }), key);
-		else cardWait.ren.delete(key);
-		if (cardWait.ren.has(key)) cardWait.to.set(key, name); else cardWait.to.delete(key);
-		x.name = name;
+		if (!cardWait.was.has(key)) cardWait.was.set(key, was);
+		cardChange("Rename “" + was + "” to “" + name + "”", () => {
+			for (let i = cardStage.length - 1; i >= 0; i--) if (cardStage[i].key === key) cardStage.splice(i, 1);
+			if (!cardWait.ren.has(key)) cardWait.ren.set(key, was);
+			if (name !== cardWait.ren.get(key)) stageCard("Rename “" + cardWait.ren.get(key) + "” to “" + name + "”", ["card_rename", { card, tag, folder, file, name }], key);
+			else cardWait.ren.delete(key);
+			if (cardWait.ren.has(key)) cardWait.to.set(key, name); else cardWait.to.delete(key);
+			x.name = name;
+		});
+		if (window.cardToast) window.cardToast("Renamed to “" + name + "”");
 		sheet.said = "Renamed at Copy Files.";
 		render();
 		return sheetDraw();
@@ -5890,13 +5908,14 @@ function delStage(card, x) {
 	g.cardOn.delete(key);
 	g.cardSel.delete(key);
 	const { tag, folder, file } = x;
-	stageCard("Delete “" + x.name + "”", () => invoke("card_delete", { card, tag, folder, file }), key, x.bytes + (x.art || 0) + (x.video || 0));
+	stageCard("Delete “" + x.name + "”", ["card_delete", { card, tag, folder, file }], key, x.bytes + (x.art || 0) + (x.video || 0));
 }
 // The game deleted from the card, then the next one's sheet, the card read again
 function sheetDelete(x, said, row) {
 	const ask = sheet.ask;
 	{
-		delStage(gamesCard().id, x);
+		cardChange("Delete “" + x.name + "”", () => delStage(gamesCard().id, x));
+		if (window.cardToast) window.cardToast("Deleted “" + x.name + "”");
 		sheet.list = sheet.list.filter((y) => y !== x);
 		if (!sheet.list.length) return sheetClose();
 		sheet.at = Math.min(sheet.at, sheet.list.length - 1);
@@ -8987,7 +9006,7 @@ function doneScene(job, sent) {
 	// (ZyperOS first, when it was installed with them)
 	const boxes = [...(job.installed && job.release ? [[job.release, "ZyperOS"]] : []),
 		[sent.copied.toLocaleString(), sent.copied === 1 ? "game added" : "games added"]];
-	if (sent.audio) boxes.push([sent.audio.toLocaleString(), sent.audio === 1 ? "audio file added" : "audio files added"]);
+	if (sent.audio) boxes.push([sent.audio.toLocaleString(), sent.audio === 1 ? "audio or video file added" : "audio and video files added"]);
 	// (the games' and the audio's)
 	const saved = (sent.made ? sent.sourceBytes - sent.bytes : 0) + (sent.audioMade ? Math.max(0, sent.audioBytesBefore - sent.audioBytesAfter) : 0);
 	if (saved > 0) boxes.push([size(saved), "saved by compressing"]);
@@ -9093,16 +9112,16 @@ function gamesStep(st) {
 	if (st.stage === "send") send.game(st.index);
 }
 
-// Copying: the audio files copied of those sent (games-step "audio")
+// Copying: the audio and video files copied of those sent (games-step "audio")
 function avCount() {
 	const n = state.job && state.job.audio ? state.job.audio.length : 0;
-	return n ? " · " + (state.avDone || 0).toLocaleString() + " of " + plural(n, "audio file", "audio files") : "";
+	return n ? " · " + (state.avDone || 0).toLocaleString() + " of " + plural(n, "audio or video file", "audio and video files") : "";
 }
 function avStep(st) {
 	state.avDone = Math.min(st.index, st.total);
 	state.copyFiles = null;
 	if (!state.queue) {
-		$("phase").textContent = "Copying " + plural(st.total, "audio file", "audio files");
+		$("phase").textContent = "Copying " + plural(st.total, "audio or video file", "audio and video files");
 		$("detail").textContent = st.name ? st.name + " · " + (st.index + 1).toLocaleString() + " of " + st.total.toLocaleString() : "";
 		return;
 	}
@@ -9171,10 +9190,10 @@ function finish(f) {
 		if (sent && sent.copied) parts.push("Copied " + gamesN(sent.copied) + " (" + size(sent.bytes) + ")");
 		if (sent && sent.made) parts.push(sent.made + " compressed");
 		if (sent && sent.alreadyThere) parts.push(sent.alreadyThere + " already there");
-		// the audio and video files next: "82 audio files"
-		if (sent && sent.audio) parts.push(plural(sent.audio, "audio file", "audio files"));
+		// the audio and video files next: "82 audio and video files"
+		if (sent && sent.audio) parts.push(plural(sent.audio, "audio or video file", "audio and video files"));
 		if (sent && sent.audioMade) parts.push(sent.audioMade + " compressed" + (sent.audioBytesBefore > sent.audioBytesAfter ? ", " + size(sent.audioBytesBefore - sent.audioBytesAfter) + " smaller" : ""));
-		if (sent && sent.audioThere) parts.push(plural(sent.audioThere, "audio file", "audio files") + " already there");
+		if (sent && sent.audioThere) parts.push(plural(sent.audioThere, "audio or video file", "audio and video files") + " already there");
 		const md = sent && sent.media;
 		const covers = (sent ? sent.covers : 0) + (md ? md.covers : 0), videos = md ? md.videos : 0;
 		if (covers && covers === videos) parts.push("box art and videos for " + gamesN(covers));
@@ -11000,13 +11019,20 @@ function demo() {
 			case "pick_keep_folder": return Promise.resolve("/Users/you/Games/Compressed");
 			// What the card has: the games found on it, and 2 GB free
 			// (?full for 200 MB)
-			case "games_check": return Promise.resolve({
-				refused: args.picks.map((p) => q.has("refuse") && demo.lastScan.games[p.id].tag === "GB" ? "Tetris (World) can't be copied to that shelf." : null),
-				onCard: args.picks.map((p) => !args.erased && demo.lastScan.games[p.id].card !== "new"),
-				madeThere: args.picks.map(() => false),
-				bytes: args.picks.map((p) => demo.lastScan.games[p.id].bytes),
-				// (none for a card about to be erased, as main.rs has it)
-				free: args.erased ? null : q.has("full") ? 2e8 : 2e9 });
+			// (as main.rs: the look asked for, or it changed; a game not in it, refused)
+			case "games_check": {
+				if (!demo.lastScan || args.scan !== demo.scanId)
+					return Promise.reject(demo.lastScan ? "The games found changed since this list was made. Look through your folders again." : "Look through your folders first.");
+				const G = (p) => demo.lastScan.games[p.id];
+				return Promise.resolve({
+					refused: args.picks.map((p) => !G(p) ? "That game isn't in the list anymore. Look through the folders again."
+						: q.has("refuse") && G(p).tag === "GB" ? "Tetris (World) can't be copied to that shelf." : null),
+					onCard: args.picks.map((p) => !args.erased && !!G(p) && G(p).card !== "new"),
+					madeThere: args.picks.map(() => false),
+					bytes: args.picks.map((p) => G(p) ? G(p).bytes : 0),
+					// (none for a card about to be erased, as main.rs has it)
+					free: args.erased ? null : q.has("full") ? 2e8 : 2e9 });
+			}
 			case "scan_games": return new Promise((resolve) => {
 				let files = 0, done = 0;
 				// What to bring: none on the first look (app.js, scanGames), the
