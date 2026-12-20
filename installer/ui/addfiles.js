@@ -76,6 +76,11 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 	w.__mkDrawn = () => { drawn++; };
 	for (const ev of ["click", "keydown", "input", "change", "drop", "pointerup"]) d.addEventListener(ev, () => { drawn++; }, true);
 	const onChange = (fn) => { let seen = -1; return () => { if (seen === drawn) return; seen = drawn; fn(); }; };
+	// The app's lists these checks read (the games that can be added, those selected, the BIOS files missing), worked out
+	// once for each drawn: the app keeps them only for its own redraw, and each walks every game (~15 ms a call with 14,500)
+	const lists = { at: -1, v: null };
+	const now = (k, f) => { if (lists.at !== drawn) { lists.at = drawn; lists.v = new Map(); } if (!lists.v.has(k)) lists.v.set(k, f()); return lists.v.get(k); };
+	const addable = () => now("addable", zApp.addable), picked = () => now("picked", zApp.picked), biosMissing = () => now("bios", zApp.basicBiosMissing);
 	// the browser's demo (no app around it): its sample files and figures; never in the app
 	const DEMO = !zApp.TAURI;
 	// Easy is the app's Basic place (state.basic), its tiles swapped for Easy's box and table
@@ -91,11 +96,11 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 	let whichOpen = false;
 	const draw = () => {
 		if (!zApp.state.basic) return;
-		const picked = zApp.picked();
+		const on = picked();
 		const g = zApp.state.games;
-		const gsys = [...new Set(picked.map((x) => SN(x.tag)))];
+		const gsys = [...new Set(on.map((x) => SN(x.tag)))];
 		const bios = zApp.biosAllFound(), bsys = [...new Set(bios.map((f) => SN(f.tag || (f.key || "").split("-")[0])).filter(Boolean))];
-		const miss = zApp.basicBiosMissing();
+		const miss = biosMissing();
 		const msys = [...new Set(miss.map(([b]) => SN(b.tag)))];
 		const av = {};
 		for (const k of ["music", "menu", "books", "videos"]) {
@@ -107,7 +112,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		const cant = zApp.cantAdd();
 		const empty = !g.paths.length && !Object.values(av).some((x) => x.f) && !bios.length;
 		const AR = w.__mkArt;
-		const key = JSON.stringify([empty, picked.length, gsys, bios.length, msys, av, cant.length, whichOpen, g.scanning, zApp.mediaOf(), zApp.state.games.media, AR && [AR.on, AR.run && AR.run.at, AR.got.size, AR.miss.size]]);
+		const key = JSON.stringify([empty, on.length, gsys, bios.length, msys, av, cant.length, whichOpen, g.scanning, zApp.mediaOf(), zApp.state.games.media, AR && [AR.on, AR.run && AR.run.at, AR.got.size, AR.miss.size]]);
 		if (sx.dataset.key === key) return;
 		sx.dataset.key = key;
 		if (empty) {
@@ -118,7 +123,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		const unit = (n, one, many) => n.toLocaleString() + " " + (n === 1 ? one : many);
 		let rows = row("", "Type", "Systems or folders", "Amount", "Goes to on the card", "sx-head");
 		if (g.scanning) rows += row("▣", "Games", "Looking…", "", "");
-		else if (picked.length) rows += row("▣", "Games", sys(gsys), unit(picked.length, "game", "games") + " · " + size(picked.reduce((m, x) => m + x.bytes, 0)), "Each system's folder in Roms");
+		else if (on.length) rows += row("▣", "Games", sys(gsys), unit(on.length, "game", "games") + " · " + size(on.reduce((m, x) => m + x.bytes, 0)), "Each system's folder in Roms");
 		if (bios.length || miss.length) {
 			const which = miss.map(([b]) => SN(b.tag) + ": " + (b.names || []).join(", ")).join("<br>");
 			rows += row(miss.length ? "⚠" : "⚙", "BIOS files",
@@ -606,7 +611,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 			none: "Move each into a folder named for its system (SNES, Game Boy, PlayStation…), then add the folder again." });
 		if (other.length) out.push({ where: "This computer", what: "Files that can't be added", unit: ["file", "files"], items: other.map((x) => ({ name: nm(x.path), note: x.why })),
 			none: "Nothing to fix here: each says why it's left out." });
-		const bm = zApp.basicBiosMissing();
+		const bm = biosMissing();
 		if (bm.length) out.push({ where: "BIOS", what: "BIOS files missing", unit: ["file", "files"], items: bm.map(([b, n]) => ({ name: SN(b.tag) + " · " + b.names[0], note: n + (n === 1 ? " game won't" : " games won't") + " start without it." })),
 			fixes: [["Open the BIOS tab", "BIOS tab opened", "bios"]] });
 		return out;
@@ -1156,7 +1161,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 	const issuesOf = (tab) => {
 		const L = [];
 		if (tab === "games") {
-			const st = (({ cant: zApp.cantAdd().length, dups: [...new Set([...duplicates().keys()].map((id) => { const x = zApp.addable().find((y) => y.id === id); return x ? x.tag + "|" + x.name.toLowerCase() : id; }))].length, repl: zApp.addable().filter((x) => x.card === "different").length }));
+			const st = (({ cant: zApp.cantAdd().length, dups: [...new Set([...duplicates().keys()].map((id) => { const x = addable().find((y) => y.id === id); return x ? x.tag + "|" + x.name.toLowerCase() : id; }))].length, repl: addable().filter((x) => x.card === "different").length }));
 			const bios = Object.values(gameStatus(false)).filter((l) => l.some((x) => x[0] === "bios")).length;
 			if (st.cant) L.push(["warn", pl(st.cant, "file can't be added", "files can't be added"), () => fixer((zApp.cantAdd().map((x) => ({ name: x.name || x.path || '', why: x.why || x.warn || '' }))))]);
 			if (bios) L.push(["warn", pl(bios, "game needs a missing BIOS", "games need a missing BIOS"), () => setTimeout(() => selectTab("bios"), 0)]);
@@ -1509,11 +1514,11 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 	// each game's statuses besides Problem and Duplicate (which the app marks itself): [kind, icon, words]
 	// (worked out once for the list as it is: the rows drawn as it scrolls ask again)
 	const stMemo = { add: null, card: null };
-	const stSig = (card) => { const g = zApp.state.games; return [card ? g.cardGames : g.scan, d.getElementById(card ? "ct-body" : "gt-body")?.dataset.key, zApp.basicBiosMissing().map(([b]) => b.tag).join()]; };
+	const stSig = (card) => { const g = zApp.state.games; return [card ? g.cardGames : g.scan, d.getElementById(card ? "ct-body" : "gt-body")?.dataset.key, biosMissing().map(([b]) => b.tag).join()]; };
 	const sameSig = (a, b) => a && a.length === b.length && a.every((x, i) => x === b[i]);
 	const gameStatus = (card) => { const k = card ? "card" : "add", sig = stSig(card); if (!sameSig(stMemo[k]?.sig, sig)) stMemo[k] = { sig, o: gameStatus1(card) }; return stMemo[k].o; };
 	const gameStatus1 = (card) => ((() => {
-		const o = {}, miss = new Set(zApp.basicBiosMissing().map(([b]) => b.tag));
+		const o = {}, miss = new Set(biosMissing().map(([b]) => b.tag));
 		const bios = (x) => miss.has(x.tag) ? [["bios", "⚠", zApp.SHELF_NAME[x.tag] + " BIOS missing: the game won't start until it's added"]] : [];
 		if ((card)) {
 			for (const x of zApp.state.games.cardGames || []) {
@@ -1523,7 +1528,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 			}
 		} else {
 			// each game's Compressed, from what compressing makes of it (as its cell says): every game, drawn or not
-			for (const x of zApp.addable()) {
+			for (const x of addable()) {
 				const l = bios(x);
 				if (x.card === "different") l.push(["repl", "↻", "A different file of this name is on the card: copying replaces it"]);
 				if (x.card === "same") l.push(["same", "✓", "Already on the card, the same file: not copied"]);
@@ -1596,7 +1601,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		const meta = card
 			? (zApp.state.games.cardGames || []).map((x) => [x.id, x.tag, !!(x.missing && x.missing.length), ""])
 			// (a duplicate as its ⧉ says: the same name on the same shelf, duplicates())
-			: (() => { const dm = zApp.duplicates(); return zApp.addable().map((x) => [x.id, x.tag, false, dm.has(x.id) ? "dup" : ""]); })();
+			: (() => { const dm = zApp.duplicates(); return addable().map((x) => [x.id, x.tag, false, dm.has(x.id) ? "dup" : ""]); })();
 		const o = {};
 		for (const [id, tag, prob, dup] of meta) {
 			const k = (gs[id] || []).map((x) => x[0]);
@@ -1803,7 +1808,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 			const card = body.id === "ct-body";
 			const per = new Map();
 			if (card) for (const x of (zApp.renderCardTable.all || [])) { if (x.missing && x.missing.length) { const c = per.get(x.tag) || { p: 0, d: 0 }; c.p++; per.set(x.tag, c); } }
-			else { const dm = ([...duplicates().keys()]), all = zApp.addable(); for (const x of all) if (dm.includes(x.id)) { const c = per.get(x.tag) || { p: 0, d: 0 }; c.d++; per.set(x.tag, c); } }
+			else { const dm = ([...duplicates().keys()]), all = addable(); for (const x of all) if (dm.includes(x.id)) { const c = per.get(x.tag) || { p: 0, d: 0 }; c.d++; per.set(x.tag, c); } }
 			for (const g of body.querySelectorAll(".gt-group")) {
 				const tag = g.dataset.group || g.dataset.cgroup, c = per.get(tag);
 				let m = g.querySelector(".mk-gst");
@@ -1813,7 +1818,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 				if (m.textContent !== text) m.textContent = text;
 			}
 			// a system missing a BIOS file: ⚠ beside its name
-			const miss = new Map(zApp.basicBiosMissing().map(([b]) => [b.tag, b]));
+			const miss = new Map(biosMissing().map(([b]) => [b.tag, b]));
 			for (const g of body.querySelectorAll(".gt-group")) {
 				const tag = g.dataset.group || g.dataset.cgroup;
 				const has = g.querySelector(".mk-bios");
@@ -3855,7 +3860,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 	}, true);
 	// the BIOS list
 	const biosRows = () => {
-		const found = zApp.biosAllFound(), miss = zApp.basicBiosMissing(), SN = (t) => zApp.SHELF_NAME[t] || t;
+		const found = zApp.biosAllFound(), miss = biosMissing(), SN = (t) => zApp.SHELF_NAME[t] || t;
 		const rows = [];
 		for (const [b, n] of miss) for (const nm of b.names) rows.push({ name: nm, sys: SN(b.tag), size: b.sizes ? b.sizes[0] : 0, bad: true, n, what: b.what });
 		for (const f of found) rows.push({ name: f.name, sys: SN((f.key || "").split("-")[0]), size: f.bytes, path: f.path });
@@ -4592,7 +4597,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 				out.push({ g, id: g + x.name, name: x.name.replace(/\.[^.]+$/, ""), sub: { music: "Album", menu: "Menu Music", books: "Audiobook", videos: x.dir ? "TV show" : "Movie" }[x.kind] || "", pic: ok ? artOf(x.name, x.kind) : "", poster: g === "videos", st: ok ? "ok" : "miss", words: ok ? "On your SD card" : "Missing", src: "" }); }
 			return out;
 		}
-		for (const x of (zApp.addable().map((x) => ({ name: x.name, tag: x.tag, st: zApp.artState(x, false) })))) {
+		for (const x of (addable().map((x) => ({ name: x.name, tag: x.tag, st: zApp.artState(x, false) })))) {
 			const [st, words, src] = { has: ["ok", "On your computer", "Your files"], got: ["ok", "Downloaded", "Free box art library"], regot: ["ok", "Downloaded", "Free box art library"], missing: ["miss", "Missing", ""], none: ["nf", "Not found", "Free box art library"], download: ["busy", "Downloading…", ""], replace: ["busy", "Downloading…", ""] }[x.st] || ["miss", "Missing", ""];
 			out.push({ g: "games", id: "g" + x.name, name: x.name, sub: SN(x.tag), pic: st === "ok" ? artOf(x.name, x.tag) : "", st, words, src });
 		}

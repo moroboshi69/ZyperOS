@@ -769,14 +769,14 @@ function applies(step, card) {
 	if (step === "compress" && state.basic) return false;
 	// Add games: the games, and how to compress those that can be
 	if (a === "games") return ["device", "card", "action", "games"].includes(step) || (step === "review" && !state.basic)
-		|| (step === "compress" && (picked().some((x) => convertible(x.game)) || avChanges() || avStays()
+		|| (step === "compress" && (pickedConvertible().length > 0 || avChanges() || avStays()
 			// (all deselected there, the page stays, to select one again)
 			|| (state.games.compressScan === state.games.scan && !!(state.games.compressIds || []).length)));
 	// Add games now, and Update card: the games chosen before the write, on
 	// Add Files and Compress, and sent once ZyperOS is on (one job)
 	if (gamesWithWrite(card)) {
 		if (step === "games") return true;
-		if (step === "compress") return picked().some((x) => convertible(x.game)) || avChanges() || avStays()
+		if (step === "compress") return pickedConvertible().length > 0 || avChanges() || avStays()
 			|| (state.games.compressScan === state.games.scan && !!(state.games.compressIds || []).length);
 	}
 	if (step === "games" || step === "compress") return false;
@@ -1359,8 +1359,11 @@ function stale() {
 function render() {
 	const outer = !memo;
 	if (outer) memo = {};
-	try { renderNow(); } finally { if (outer) memo = null; }
-	if (outer) { renderScenes(); toolLabels(); renderStatus(); soundFixFor(gamesCard()); }
+	// (the redraw's last parts read the same lists, so inside it too)
+	try {
+		renderNow();
+		if (outer) { renderScenes(); toolLabels(); renderStatus(); soundFixFor(gamesCard()); }
+	} finally { if (outer) memo = null; }
 	// (the Add Files layer's checks of the lists run again only after this, or after the player acts: addfiles.js, onChange)
 	if (outer && window.__mkDrawn) window.__mkDrawn();
 }
@@ -2303,7 +2306,7 @@ function renderReview(card) {
 	// Add games and files: how they're compressed, checked and kept, each
 	// changed here (Verify and Compressed files by their menus)
 	if (games && (plan.games.length || av.length)) {
-		const can = picked().filter((x) => convertible(x.game)).length || av.some((p) => p.to || p.fit);
+		const can = pickedConvertible().length || av.some((p) => p.to || p.fit);
 		const avMade = av.filter((p) => p.to || p.fit).length;
 		const said = [plan.made && plan.made + " of " + gamesN(plan.games.length), avMade && avMade + " of " + plural(av.length, "audio or video file", "audio and video files")].filter(Boolean).join(", ");
 		rows.push([can ? "compress" : null, "Compression", said || "None"]);
@@ -2546,9 +2549,16 @@ function picked() {
 	if (memo && memo.picked) return memo.picked;
 	const out = addable().filter((x) => g.on.has(x.id)).map((x) => {
 		const make = makeOf(x), preset = presetOf(x);
-		return { id: x.id, name: x.name, tag: shelfOf(x), make, preset, bytes: estimateOf(x, make, preset), game: x };
+		return { id: x.id, name: x.name, tag: shelfOf(x), make, preset, bytes: estimateOf(x, make, preset), conv: convertible(x), game: x };
 	});
 	if (memo) memo.picked = out;
+	return out;
+}
+// The games selected that can be compressed (picked's conv), kept for the redraw as picked is
+function pickedConvertible() {
+	if (memo && memo.conv) return memo.conv;
+	const out = picked().filter((x) => x.conv);
+	if (memo) memo.conv = out;
 	return out;
 }
 
@@ -3063,7 +3073,7 @@ measureNext.failed = new Set();
 function renderCompress() {
 	if (state.step !== "compress") return;
 	const g = state.games;
-	const list = picked().filter((x) => convertible(x.game));
+	const list = pickedConvertible();
 	// The games listed here: every one selected that can be compressed, and
 	// stays listed when deselected here (deselected: neither compressed nor
 	// added), until the games are looked through again
@@ -7231,7 +7241,7 @@ $("gt-body").addEventListener("keydown", (e) => {
 // Compress now, in the list's toolbar: off each time the installer opens
 function renderCompressNow() {
 	const g = state.games;
-	const can = (!!g.scan && picked().some((x) => convertible(x.game))) || avChanges();
+	const can = (!!g.scan && pickedConvertible().length > 0) || avChanges();
 	$("cz").hidden = g.view !== "add" || (!g.scan && !avPicks().length) || state.basic;
 	$("cz-sw").setAttribute("aria-checked", String(!!state.compressNow));
 	$("cz-sw").disabled = !can && !state.compressNow;
