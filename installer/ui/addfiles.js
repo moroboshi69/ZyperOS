@@ -2340,7 +2340,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		// the cover: a picture chosen, removed, or looked up
 		for (const b of sh.querySelectorAll("[data-cv]")) b.onclick = () => {
 			const act = b.dataset.cv;
-			if (act === "find") { setTag(what, what.tracks, "cover", null, "the cover"); artFindOne(what); return; }
+			if (act === "find") { if (coverOf(what)) setTag(what, what.tracks, "cover", "", "the cover"); artFindOne(what); return; }
 			if (act === "pick" && !DEMO) {
 				// a picture on the computer: shown here, put in the copies' tags at the copy (one Undo step)
 				E("invoke")("pick_cover_file").then((pc) => {
