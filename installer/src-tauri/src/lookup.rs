@@ -188,3 +188,60 @@ pub async fn lookup_picture(app: tauri::AppHandle, path: String) -> Result<tauri
     })
     .await
 }
+
+/// A video on the computer or the card, let through the asset protocol for
+/// the info pane to stream (a film is too big to read whole, as audio_bytes
+/// does a song). Only that file, and only a video
+#[tauri::command]
+pub fn video_allow(app: tauri::AppHandle, path: String) -> Result<(), String> {
+    use tauri::Manager;
+    let p = PathBuf::from(&path);
+    let ext = p.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
+    if crate::audio::av_of(&ext) != Some(true) || !p.is_file() {
+        return Err("That isn't a video.".to_string());
+    }
+    app.asset_protocol_scope().allow_file(&p).map_err(|e| format!("Opening the video: {e}"))
+}
+
+/// An audio or video file, or the folder it's in, shown in the computer's
+/// file manager, selected (as show_game does a game's)
+#[tauri::command]
+pub fn show_av(path: String) -> Result<(), String> {
+    let p = PathBuf::from(&path);
+    let ext = p.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
+    if !(p.is_dir() || (p.is_file() && crate::audio::av_of(&ext).is_some())) {
+        return Err("That file isn't there anymore.".to_string());
+    }
+    #[cfg(target_os = "macos")]
+    let r = std::process::Command::new("open").arg("-R").arg(&p).spawn();
+    #[cfg(windows)]
+    let r = std::process::Command::new("explorer").arg(format!("/select,{}", p.display())).spawn();
+    #[cfg(target_os = "linux")]
+    let r = std::process::Command::new("xdg-open").arg(p.parent().unwrap_or(&p)).spawn();
+    r.map(|_| ()).map_err(|e| e.to_string())
+}
+
+/// A picture chosen on the computer for an album's or book's cover: its path
+/// (put in the copy's tags at the copy) and a data: URL to show it
+#[derive(serde::Serialize)]
+pub struct CoverPick {
+    pub path: String,
+    pub data: String,
+}
+
+#[tauri::command]
+pub async fn pick_cover_file(app: tauri::AppHandle) -> Result<Option<CoverPick>, String> {
+    use tauri_plugin_dialog::DialogExt;
+    blocking(move || {
+        let picked = crate::pickers::start(&app, crate::pickers::ART, app.dialog().file().set_title("Choose the cover").add_filter("Pictures", &["png", "jpg", "jpeg"])).blocking_pick_file();
+        let Some(p) = picked.map(|p| p.into_path().map_err(|e| format!("Opening that: {e}"))).transpose()? else { return Ok(None) };
+        if let Some(d) = p.parent() {
+            crate::pickers::keep(&app, crate::pickers::ART, d);
+        }
+        let bytes = std::fs::read(&p).map_err(|e| format!("Reading the picture: {e}"))?;
+        let kind = image_kind(&bytes).ok_or("That file isn't a picture.")?;
+        let mime = if kind == "png" { "image/png" } else { "image/jpeg" };
+        Ok(Some(CoverPick { path: p.to_string_lossy().into_owned(), data: format!("data:{mime};base64,{}", crate::audioconv::base64(&bytes)) }))
+    })
+    .await
+}

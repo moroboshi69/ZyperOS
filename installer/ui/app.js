@@ -1319,7 +1319,7 @@ function render() {
 	const outer = !memo;
 	if (outer) memo = {};
 	try { renderNow(); } finally { if (outer) memo = null; }
-	if (outer) { renderScenes(); toolLabels(); renderStatus(); }
+	if (outer) { renderScenes(); toolLabels(); renderStatus(); soundFixFor(gamesCard()); }
 }
 
 // The toolbar's labels, each over its control, the list's count beside
@@ -1561,6 +1561,12 @@ function statusJobs() {
 			? { state: "down", label: "Indexing " + name + n, pct: "", frac: 0.25, title: "Looking through " + g.paths.join(", ") + " for games, BIOS files and media." }
 			: { state: "done", label: "Indexed " + name + n, pct: "", frac: 1, title: g.paths.join(", ") + ": looked through." }) });
 	}
+	// The card's videos' sound fixed (soundfix.rs): MP3 sound labeled as MP4 audio, which the handheld plays silent
+	const sf = state.soundFix;
+	if (!page && sf && sf.show) jobs.push({ key: "sound", ...(sf.error ? { state: "failed", label: "Checking video sound stopped", pct: "", frac: 0, title: sentence(sf.error) }
+		: sf.over ? { state: "done", label: sf.fixed ? "Sound fixed in " + plural(sf.fixed, "video", "videos") : "Video sound checked", pct: "", frac: 1,
+			title: sf.fixed ? plural(sf.fixed, "video", "videos") + " on the card had MP3 sound labeled so the handheld played them silent: relabeled." : "Every video on the card plays with sound." }
+		: { state: "down", label: "Checking video sound ·", pct: Math.min(sf.done + 1, sf.all || 1) + " of " + (sf.all || "…"), frac: sf.all ? sf.done / sf.all : 0, title: "Checking each video on the card for sound the handheld can't play." }) });
 	// Compress now: games and audio on one ring, counted together
 	const a = state.ahead, v = state.aheadAv;
 	const err = (a && a.error) || (v && v.error);
@@ -3636,12 +3642,13 @@ function avPicks() {
 		if (avOn(k, it, t)) {
 			// and what it is made into first, and about its size as copied
 			const b = avBecomes(k, t);
-			out.push({ kind: k, path: t.path, dest: it.dest, rel: t.rel, bytes: t.bytes, after: b ? b.bytes : t.bytes,
+			out.push({ kind: k, path: t.path, dest: it.dest, rel: t.rel, bytes: t.bytes, after: b ? b.bytes : t.bytes, key: avTrackKey(k, it, t), item: it.name,
 				to: b && !b.box ? { fmt: b.fmt, kbps: b.kbps } : null, fit: b && b.box || null });
 		}
 	return out;
 }
-const avSend = (p) => ({ kind: p.kind, path: p.path, dest: p.dest, rel: p.rel, to: p.to, fit: p.fit });
+// (with the tags changed in its info, its album art and a video's poster: Add Files' window.avExtras)
+const avSend = (p) => ({ kind: p.kind, path: p.path, dest: p.dest, rel: p.rel, to: p.to, fit: p.fit, ...(window.avExtras ? window.avExtras(p) : {}) });
 // (as copied: made smaller, where it will be)
 const avBytes = (picks = avPicks()) => picks.reduce((n, p) => n + p.after, 0);
 const avLooking = () => AV_KINDS.some((k) => state.av.looking[k]);
@@ -4736,7 +4743,7 @@ function renderCardTable() {
 	const list = every ? all : all.filter((x) => open.has(x.tag));
 	renderCardTable.all = all;
 	renderCardTable.list = list;
-	const key = JSON.stringify([g.cardFor, g.cardError, !!g.cardGames, q, g.cardSort, !!g.probs, [...open], g.cardGames && g.cardGames.filter(hasProb).map((x) => x.missing.length)]);
+	const key = JSON.stringify([g.cardFor, g.cardError, !!g.cardGames, [...cardWait.del], [...cardWait.to], q, g.cardSort, !!g.probs, [...open], g.cardGames && g.cardGames.filter(hasProb).map((x) => x.missing.length)]);
 	if (body.dataset.key !== key) {
 		body.dataset.key = key;
 		const empty = (text) => { const e = cell("gt-empty", text); return [e]; };
@@ -5169,8 +5176,8 @@ $("ct-del").addEventListener("click", () => state.av.kind === "audio" ? avDelAsk
 // Audio and Video's moves, renames and deletes are kept apart (addfiles.js,
 // with their Undo) and made first (window.cardOpsRun)
 const cardStage = [];
-function stageCard(line, run, key) {
-	cardStage.push({ line, run, key });
+function stageCard(line, run, key, bytes) {
+	cardStage.push({ line, run, key, bytes });
 	render();
 }
 // a card game's waiting changes: deleted ones leave the list, renamed ones show their new name
@@ -5854,7 +5861,7 @@ function delStage(card, x) {
 	g.cardOn.delete(key);
 	g.cardSel.delete(key);
 	const { tag, folder, file } = x;
-	stageCard("Delete “" + x.name + "”", () => invoke("card_delete", { card, tag, folder, file }), key);
+	stageCard("Delete “" + x.name + "”", () => invoke("card_delete", { card, tag, folder, file }), key, x.bytes + (x.art || 0) + (x.video || 0));
 }
 // The game deleted from the card, then the next one's sheet, the card read again
 function sheetDelete(x, said, row) {
@@ -9945,6 +9952,20 @@ function renderWait() {
 }
 
 listen("progress", (e) => progress(e.payload));
+// Add Files on a ZyperOS card: its videos' sound checked once, and fixed where it's labeled wrong (soundfix.rs)
+listen("sound-fix", (e) => { if (state.soundFix) { Object.assign(state.soundFix, e.payload); renderStatus(); } });
+function soundFixFor(card) {
+	if (!TAURI || !card || !card.volume || card.locked || card.os !== "ZyperOS" || state.step !== "games") return;
+	if (state.soundFix && state.soundFix.card === card.id) return;
+	const sf = state.soundFix = { card: card.id, done: 0, all: 0, show: false };
+	// (the ring shows once there's a video to check)
+	invoke("card_sound_fix", { cardRoot: card.volume }).then((r) => {
+		Object.assign(sf, { over: true, fixed: r.fixed, show: sf.show || r.fixed > 0 });
+		if (r.failed && r.failed.length) sf.error = r.failed.map(([p, err]) => p.split("/").pop() + ": " + err).join("; ");
+		renderStatus();
+	}, (err) => { sf.error = String(err); sf.show = true; renderStatus(); });
+}
+listen("sound-fix", (e) => { if (state.soundFix && e.payload.all) { state.soundFix.show = true; renderStatus(); } });
 listen("scan-folders", (e) => {
 	const g = state.games;
 	g.foldersLeft = e.payload;
@@ -10942,6 +10963,9 @@ function demo() {
 				art: i % 3 === 2 ? null : 180000 + i * 41000, video: i < 2 ? 4.2e6 + i * 1e6 : null, saves: [2, 0, 5, 1, 0, 3, 0][i] || 0, favorite: i === 0 || i === 3,
 				// a sheet naming files the card hasn't (cardprob.rs)
 				missing: /\.cue$/.test(file) ? ["Lunar - The Silver Star (USA) (Track 14).bin", "Lunar - The Silver Star (USA) (Track 15).bin"].filter((n) => !(demo.added || new Set()).has(n)) : [] })));
+			// the SD card's changes at Copy Files: each made
+			case "card_apply_changes": return Promise.resolve(args.ops.map((o) => ({ what: o.op, done: true, error: null })));
+			case "tags_write": case "card_make_m3u": return Promise.resolve(null);
 			case "pick_missing_file": return Promise.resolve("/Users/you/Games/" + args.name.split("/").pop());
 			case "card_add_missing": return new Promise((ok) => setTimeout(() => { (demo.added = demo.added || new Set()).add(args.name); ok(); }, 400));
 			case "pick_keep_folder": return Promise.resolve("/Users/you/Games/Compressed");

@@ -300,6 +300,19 @@ pub struct Pick {
     /// A video: made to fit this box first (shrink.rs's film)
     #[serde(default)]
     pub fit: Option<(u32, u32)>,
+    /// Tags changed in the info pane, written into the card's copy once it's
+    /// there (tags.rs's write); the computer's file is never changed. A field
+    /// set to null is removed
+    #[serde(default)]
+    pub tags: Option<std::collections::BTreeMap<String, Option<String>>>,
+    /// A picture for the copy's tags (album art), as tags_write takes it
+    #[serde(default)]
+    pub cover: Option<crate::tags::CoverSet>,
+    /// A video's poster, a picture on the computer: put beside a film as
+    /// `<its name>.jpg`, or in a show's folder as cover.jpg, where ZyperOS
+    /// looks for them
+    #[serde(default)]
+    pub poster: Option<String>,
 }
 
 impl Pick {

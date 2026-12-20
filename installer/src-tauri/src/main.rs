@@ -2670,6 +2670,26 @@ struct AvAheadNow {
 }
 
 /// One file made as the copy will make it: Some where it made a file
+/// What goes with an audio or video file once its copy is on the card: the
+/// tags changed in the info pane and its picture (tags.rs's write, read back
+/// there), and a video's poster
+fn av_extras(volume: &Path, pick: &audio::Pick, dir: &Path, file: &str, put: &dyn Fn(&Path, &str, &Path) -> Result<(), String>) -> Result<(), String> {
+    let none = std::collections::BTreeMap::new();
+    let set = pick.tags.as_ref().unwrap_or(&none);
+    if !set.is_empty() || pick.cover.is_some() {
+        tags::write(&dir.join(file), set, pick.cover.as_ref()).map_err(|e| format!("{file}: {e}"))?;
+    }
+    if let Some(poster) = &pick.poster {
+        let (at, name) = if pick.dest.is_empty() {
+            (dir.to_path_buf(), format!("{}.jpg", Path::new(file).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default()))
+        } else {
+            (volume.join(pick.kind.folder()).join(&pick.dest), "cover.jpg".to_string())
+        };
+        put(&at, &name, Path::new(poster))?;
+    }
+    Ok(())
+}
+
 fn av_make(pick: &audio::Pick, cache: &Path, cancelled: &dyn Fn() -> bool) -> Result<bool, String> {
     let src = Path::new(&pick.path);
     match (pick.kind, pick.to, pick.fit) {
@@ -3413,7 +3433,9 @@ fn add_games(
                 };
                 let out = std::fs::metadata(from).map_err(|e| format!("Reading {}: {e}", from.display()))?.len();
                 if std::fs::metadata(dir.join(&file)).is_ok_and(|m| m.len() == out) {
-                    // (made for nothing: the card has it)
+                    // (made for nothing: the card has it; its tags and
+                    // poster as asked still)
+                    av_extras(&volume, pick, &dir, &file, &put)?;
                     if let Some(m) = &made {
                         std::fs::remove_file(m).map_err(|e| format!("Deleting {}: {e}", m.display()))?;
                     }
@@ -3424,6 +3446,7 @@ fn add_games(
                 }
                 std::fs::create_dir_all(&dir).map_err(|e| format!("Making {} on the card: {e}", dir.display()))?;
                 put(&dir, &file, from)?;
+                av_extras(&volume, pick, &dir, &file, &put)?;
                 if let Some(m) = &made {
                     sent.audio_made += 1;
                     sent.audio_bytes_before += bytes;
@@ -4030,7 +4053,7 @@ fn main() {
             games_check,
                                                  game_on_card,
                                                  tmdb::tmdb_search, tmdb::tmdb_details, tmdb::tmdb_season,
-                                                 tmdb::tmdb_poster, albumart::album_art_find, albumart::album_art_get, lookup::lookup_picture])
+                                                 tmdb::tmdb_poster, albumart::album_art_find, albumart::album_art_get, lookup::lookup_picture, lookup::video_allow, lookup::show_av, lookup::pick_cover_file])
         .build(tauri::generate_context!())
         .expect("ZyperOS Installer could not start")
         .run(|app, event| {

@@ -84,11 +84,13 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		if (e.target.closest("[data-sx-bios]")) { E(`$("bios-look").click()`); return; }
 		if (e.target.closest("[data-sx-art]")) { w.__mkArt.on = true; return; }
 		const add = e.target.closest("[data-sx-add]");
-		if (!add) return;
-		// Add Folders… / Add Files…: whatever is picked goes through the games' look, and the songs and videos no game
-		// claimed go on to Audio and Video (avRoute), as a drop does
+		if (add) addPick(/Folders/.test(add.textContent));
+	});
+	// Add Folders… / Add Files… (Easy's and Advanced's): whatever is picked goes through the games' look, and the
+	// songs and videos no game claimed go on to Audio and Video (avRoute), as a drop does
+	const addPick = async (folders) => {
+		{
 		if (E("TAURI")) {
-			const folders = /Folders/.test(add.textContent);
 			try { E("addGamePaths")(await E("invoke")("pick_games", { folders })); } catch (err) { E("state.games").error = String(err); E("render()"); }
 			return;
 		}
@@ -105,7 +107,8 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 				t.kbps = t.kbps || (k === "videos" ? 4200 : t.lossless ? 900 : 256);
 			}
 			render()`), 1500);
-	});
+		}
+	};
 	setInterval(draw, 300);
 	// Every drop and every pick, in Easy and Advanced alike, goes through the games' look; the songs and videos in it
 	// that no game claimed (scan.av) go to Audio and Video: videos to Videos; a song to Audiobooks when it's an .m4b
@@ -211,6 +214,8 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		const list = await E("invoke")("album_art_find", { kind: a.k === "books" ? "book" : "album", artist: ar === "Various Artists" ? "" : ar, albumOrTitle: al, tracks: a.n || null });
 		RELEASES[a.name] = list.map((r, i) => ({ t: r.title, y: r.year || "", what: r.what, src: r.source, hue: i, url: r.image_url }));
 		if (RELEASES[a.name].length === 1) FOUND[a.name] = RELEASES[a.name][0].src; else delete FOUND[a.name];
+		// (the first, taken where there's one or in Easy: its picture fetched now, for the copy)
+		if (RELEASES[a.name][0]) picFor(RELEASES[a.name][0].url, "album_art_get", "about:blank#" + RELEASES[a.name][0].url);
 	};
 	// one album's art looked up from its info: one release is taken, more are asked, none says so
 	const artFindOne = async (what) => {
@@ -331,7 +336,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		const list = (all, first) => {
 			const from = first ? null : bx.getBoundingClientRect().height;
 			box.querySelector(".mk-lk-list").innerHTML = ms.slice(0, all ? ms.length : LK_MAX).map((m, i) => `<button type="button" class="mk-lk-m" data-i="${i}"><img class="mk-sqimg" src="${relPic(name, m, artOf(al + " ".repeat(m.hue), ar))}" alt=""><span><b>${esc(m.t)}</b> <i>${m.y} · ${esc(m.what)}</i><small>${esc(m.src)}</small></span></button>`).join("") + (all ? "" : lkMore(ms.length));
-			for (const b of box.querySelectorAll(".mk-lk-m")) b.onclick = () => { const m = ms[+b.dataset.i]; art.ask.delete(name); art.got.set(name, m.src); art.pick.set(name, m); toast("Cover added: " + (name.split(" - ").slice(1).join(" - ") || name)); done(true); };
+			for (const b of box.querySelectorAll(".mk-lk-m")) b.onclick = () => { const m = ms[+b.dataset.i]; art.ask.delete(name); art.got.set(name, m.src); art.pick.set(name, m); picFor(m.url, "album_art_get", "about:blank#" + m.url); toast("Cover added: " + (name.split(" - ").slice(1).join(" - ") || name)); done(true); };
 			const mo = box.querySelector(".mk-lk-more"); if (mo) mo.onclick = () => list(true);
 			if (!first) lkFit(bx, from);
 		};
@@ -495,6 +500,20 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		if (miss.length) out.push({ where: "SD card", what: miss.some((x) => /\.(cue|gdi|ccd|mds)$/i.test(x.file)) ? "A disc sheet lists a file that isn't there" : "A game lists a file that isn't there",
 			unit: ["game", "games"], games: miss, items: miss.map((x) => ({ name: x.file, note: E("probText")(x) })),
 			fixes: [[miss.reduce((n, x) => n + x.missing.length, 0) > 1 ? "Choose the files…" : "Choose the file…", miss.length > 1 ? "Missing files chosen" : "Missing file chosen", "missing"]] });
+		// the card's .m3u problems (cardprob.rs), each once: the same one is on every disc's row
+		const probs = new Map();
+		for (const x of E("state.games.cardGames || []")) for (const p of x.problems || []) { const k = p.kind + "\n" + p.folder + "\n" + (p.file || p.game) + "\n" + (p.discs || []).join("\n"); if (!probs.has(k)) probs.set(k, p); }
+		const pk = (kind) => [...probs.values()].filter((p) => p.kind === kind);
+		if (pk("no_m3u").length) out.push({ where: "SD card", what: "Discs of one game with no .m3u", unit: ["game", "games"], m3uMake: pk("no_m3u"),
+			note: "An .m3u makes them one game on the handheld, its discs changed from its menu.",
+			items: pk("no_m3u").map((p) => ({ name: p.game, note: p.discs.length + " discs · " + p.discs.map(nm).join(", ") })), fixes: [["Make " + (pk("no_m3u").length === 1 ? "the .m3u" : "each .m3u"), "Made at Copy Files", "m3umake"]] });
+		if (pk("disc_missing").length) out.push({ where: "SD card", what: "An .m3u lists a disc that isn't there", unit: ["game", "games"],
+			items: pk("disc_missing").map((p) => ({ name: nm(p.file), note: (p.missing.length === 1 ? "Disc " : "Discs ") + p.missing.join(", ") + " of " + p.discs.length + " missing" })),
+			none: "Add the missing disc to the computer's list and copy it, or delete the game and copy it whole." });
+		if (pk("m3u_outside").length) out.push({ where: "SD card", what: "An .m3u lists files outside its folder", unit: ["game", "games"],
+			items: pk("m3u_outside").map((p) => ({ name: nm(p.file), note: p.lines.join(" · ") })), none: "The handheld can't open those. Delete the game and copy it again." });
+		if (pk("empty_m3u").length) out.push({ where: "SD card", what: "An empty .m3u", unit: ["file", "files"],
+			items: pk("empty_m3u").map((p) => ({ name: nm(p.file), note: p.folder })), none: "It lists no discs. Delete it, or the game, from the SD card list." });
 		const scan = E("state.games.scan"), dups = E("duplicates()");
 		if (scan && dups.size) {
 			const groups = new Map();
@@ -519,6 +538,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 			fixes: [["Open the BIOS tab", "BIOS tab opened", "bios"]] });
 		return out;
 	};
+	w.__mkPXreal = PXreal;
 	const SYSTEMS = ["Game Boy", "Game Boy Color", "Game Boy Advance", "NES", "SNES", "Sega Genesis", "PlayStation"];
 	const pxCount = (st) => st.items.length + " " + (st.items.length === 1 ? st.unit[0] : st.unit[1]);
 	// Zyper patches the problem: he waits beside "Fix problems" with the first aid kit (white cross on green, ISO 7010's
@@ -973,6 +993,11 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 					})();
 					return;
 				}
+				// each .m3u made at Copy Files, with its discs moved in beside it
+				if (btn.dataset.act === "m3umake") {
+					const card = E("gamesCard()").id;
+					for (const p of st.m3uMake) E("stageCard")("Make “" + p.game + ".m3u” of " + p.discs.length + " discs", () => E("invoke")("card_make_m3u", { card, system: p.tag, name: p.game, discs: p.discs }));
+				}
 				// the copy chosen stays selected, the others don't
 				if (btn.dataset.act === "dup") {
 					const k = +((body.querySelector('input[name="mk-px-dup"]:checked') || {}).value || 0), g = E("state.games");
@@ -1061,6 +1086,9 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 			if (bios) L.push(["warn", pl(bios, "game needs a missing BIOS", "games need a missing BIOS"), () => setTimeout(() => selectTab("bios"), 0)]);
 			if (st.dups) L.push(["choose", pl(st.dups, "duplicate game", "duplicate games"), () => listShow(false, "dup")]);
 			if (st.repl) L.push(["choose", pl(st.repl, "game will replace a different version", "games will replace a different version"), () => listShow(false, "repl")]);
+			// the SD card's games: a sheet's missing file, .m3u problems (each once: on every disc's row)
+			const cp = E(`(() => { const s = new Set(); let miss = 0; for (const x of state.games.cardGames || []) { if (hasProb(x)) miss++; for (const p of x.problems || []) s.add(p.kind + "|" + p.folder + "|" + (p.file || p.game)); } return { miss, m3u: s.size }; })()`);
+			if (cp.miss + cp.m3u) L.push(["warn", pl(cp.miss + cp.m3u, "problem on the SD card", "problems on the SD card"), () => fixer()]);
 		} else if (tab === "av") {
 			const wont = E("AV_KINDS.reduce((n, k) => n + avWont(k).length, 0)");
 			if (wont) L.push(["warn", pl(wont, "unsupported file", "unsupported files"), () => listShow(true, "bad")]);
@@ -2099,6 +2127,12 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 			path: r.rel || (r.all.length === 1 && !r.all[0].name.includes("/") && r.all[0].name === r.name) ? r.tracks[0] && r.tracks[0].path : r.source + "/" + r.name };
 	};
 	const tagsOf = (what, t) => {
+		if (!DEMO) {
+			const t0 = t || what.tracks[0], g = (f) => realTag(t0, f), [nar, nal] = split(what.name.replace(/\.[^.]+$/, ""));
+			const n = t ? numOf(t.name.split("/").pop()) || what.all.indexOf(t) + 1 : null;
+			return { title: g("title") || (t ? titleOf(t.name.split("/").pop()) : nal), artist: g("artist") || nar, album: g("album") || nal, year: g("year"), genre: g("genre"),
+				track: g("track") || (n ? n + " of " + what.all.length : null), narrator: what.k === "books" ? g("narrator") || null : null };
+		}
 		const [artist, album] = what.k === "books" ? (what.name === "The Hobbit" ? ["J. R. R. Tolkien", "The Hobbit"] : ["Sergei Prokofiev", what.name]) : split(what.name);
 		const [year, genre] = ART[artist] || [1999, what.k === "books" ? "Audiobook" : "Pop"];
 		const n = t ? (numOf(t.name) || what.all.indexOf(t) + 1) : null;
@@ -2144,6 +2178,8 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		E("avStop()");
 		showInfo(i < 0 ? 0 : i, play);
 	};
+	// drawn again with what's come in (files, tags, pictures), unless a song plays: never cut off
+	const refreshInfo = () => { if (!iv.hidden && !mp.playing && infoRows.length) showInfo(infoAt); };
 	const showInfo = (i, play) => {
 		mp.stop();
 		infoAt = i;
@@ -2159,12 +2195,13 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		const sysColor = { music: "#8FBF3F", menu: "#D9A441", books: "#5B9BD5", videos: "#C0679A" }[what.k];
 		const cov = video ? null : coverOf(what);
 		const pic = video
-			? (/^(mkv|avi)$/i.test(ext) ? `<figure class="s-pic"><div class="s-pic-box s-pic-vid"><span class="s-none">Can't be played</span></div><figcaption>Video · ${size(bytes)}</figcaption></figure>` : `<figure class="s-pic"><div class="s-pic-box mk-vbox"><video src="../_mockup/sample-video.mp4" controls playsinline preload="metadata"></video></div><figcaption>Video · ${size(bytes)}</figcaption></figure>`)
+			? (/^(mkv|avi)$/i.test(ext) ? `<figure class="s-pic"><div class="s-pic-box s-pic-vid"><span class="s-none">Can't be played</span></div><figcaption>Video · ${size(bytes)}</figcaption></figure>` : `<figure class="s-pic"><div class="s-pic-box mk-vbox"><video data-vsrc="${esc((t1 || what.tracks[0] || {}).path || what.path || "")}" controls playsinline preload="metadata"></video></div><figcaption>Video · ${size(bytes)}</figcaption></figure>`)
 			: (() => {
 				const st = what.k === "videos" ? "tags" : artOfAlbum(what.name), word = what.k === "books" ? "Cover" : "Album art";
 				const acts = tagRO(what) ? "" : `<div class="mk-covacts"><button type="button" class="link" data-cv="pick">Change…</button>${cov === "none" ? "" : ' · <button type="button" class="link" data-cv="none">Remove</button>'} · <button type="button" class="link" data-cv="find">Find online</button></div>`;
 				if (cov === "none") return `<figure class="s-pic"><div class="s-pic-box mk-sq mk-noart"><span>${esc(tg.album)}</span><small>${esc(tg.artist)}</small></div><figcaption>${word} · removed <span class="mk-tdot" title="${dotTip(what)}">●</span></figcaption>${acts}</figure>`;
-				if (cov === "pick") return `<figure class="s-pic"><div class="s-pic-box mk-sq"><img src="${artOf(tg.album + " ", tg.artist + " ")}" alt=""></div><figcaption>${word} · cover.jpg, chosen · 1000 × 1000 <span class="mk-tdot" title="${dotTip(what)}">●</span></figcaption>${acts}</figure>`;
+				const ce = tags[tview(what)][tid(what, what.tracks[0])] || {};
+				if (cov === "pick") return `<figure class="s-pic"><div class="s-pic-box mk-sq"><img src="${ce.coverData || artOf(tg.album + " ", tg.artist + " ")}" alt=""></div><figcaption>${word} · ${esc(ce.coverPath ? ce.coverPath.split("/").pop() : "cover.jpg")}, chosen${DEMO ? " · 1000 × 1000" : ""} <span class="mk-tdot" title="${dotTip(what)}">●</span></figcaption>${acts}</figure>`;
 				const busy = art.run && art.run.now === what.name;
 				if (st === "choose") return `<figure class="s-pic"><div class="s-pic-box mk-sq mk-noart"><span>${esc(tg.album)}</span><small>${esc(tg.artist)}</small></div><figcaption>Multiple releases found · <button type="button" class="link" data-relpick="1">Choose…</button></figcaption></figure>`;
 				if (st === "tags") return `<figure class="s-pic"><div class="s-pic-box mk-sq"><img src="${artOf(tg.album, tg.artist)}" alt=""></div><figcaption>${word} · in the files · 600 × 600</figcaption>${acts}</figure>`;
@@ -2200,11 +2237,13 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		const pa = sh.querySelector(".mk-playall"); if (pa) pa.onclick = () => mp.toggle(Math.max(0, mp.i));
 		for (const b of sh.querySelectorAll(".s-play")) b.onclick = () => mp.toggle(+b.dataset.j);
 		for (const r of sh.querySelectorAll("tr.s-track")) r.ondblclick = () => mp.play(+r.dataset.j);
-		sh.querySelector('[data-a="finder"]').onclick = () => toast("Opens Finder at " + what.path);
+		sh.querySelector('[data-a="finder"]').onclick = () => DEMO ? toast("Opens Finder at " + what.path) : E("invoke")("show_av", { path: what.path }).catch((err) => toast(String(err)));
 		const rn = sh.querySelector('[data-a="rename"]'); if (rn) rn.onclick = () => renameOnCard(what);
 		const dl = sh.querySelector('[data-a="delete"]'); if (dl) dl.onclick = () => deleteOnCard(what);
 		const ga = sh.querySelector('[data-a="getart"]'); if (ga) ga.onclick = () => artFindOne(what);
 		tagWire(what, t1);
+		// the video: its file, streamed
+		for (const v of sh.querySelectorAll("video[data-vsrc]")) videoSrc(v.dataset.vsrc).then((u) => { if (v.isConnected) v.src = u; }, () => {});
 		if (play && !video) mp.play(0);
 	};
 
@@ -2226,10 +2265,25 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 	// a loose file: its name is the song's, "Artist - Title.ext"; it has no album until one is typed
 	const isLoose = (what) => what.tracks.length === 1 && /\.[a-z0-9]{2,4}$/i.test(what.name);
 	const baseTag = (what, t, f) => {
+		if (!DEMO) return realTag(t || what.tracks[0], f);
 		if (isLoose(what) && what.k !== "videos") { const [ar, ti] = split(what.name.replace(/\.[^.]+$/, "")); const y = (ART[ar] || [1999, "Pop"]); return { title: ti, artist: ar, album: "", albumartist: ar, track: "", disc: "", year: y[0], genre: y[1], narrator: "" }[f]; }
 		const tg = tagsOf(what, t);
 		if (what.k === "videos") { const nm = (t ? t.name : what.name).replace(/\.[^.]+$/, ""), y = (nm.match(/\((\d{4})\)/) || (what.name.match(/\((\d{4})\)/)) || [])[1]; return { title: isLoose(what) ? nm.replace(/\s*\(\d{4}\)$/, "") : t ? titleOf(t.name) : what.name, show: what.name, season: 1, episode: t ? numOf(t.name) || 1 : "", year: y || "", genre: "", plot: "" }[f]; }
 		return { title: tg.title, artist: tg.artist, album: tg.album, albumartist: tg.artist, track: tg.track, disc: "1 of 1", year: tg.year, genre: tg.genre, narrator: tg.narrator }[f];
+	};
+	// the app: each file's own tags (tags_read), read once; the pane drawn again when they're in, unless a song plays
+	const rtags = new Map();
+	const TAGKEY = { albumartist: "album_artist" };
+	const realTag = (t, f) => {
+		if (!t || !t.path) return "";
+		const r = rtags.get(t.path);
+		if (r === undefined) {
+			rtags.set(t.path, null);
+			E("invoke")("tags_read", { path: t.path }).then((x) => { rtags.set(t.path, x); refreshInfo(); }, () => rtags.set(t.path, { fields: {} }));
+			return "";
+		}
+		const v = r && r.fields ? r.fields[TAGKEY[f] || f] : null;
+		return v == null ? "" : String(v);
 	};
 	const tagOf = (what, t, f) => { const e = tags[tview(what)][tid(what, t)]; return e && f in e ? e[f] : baseTag(what, t, f); };
 	const edited = (what, t, f) => { const e = tags[tview(what)][tid(what, t)]; return !!e && f in e; };
@@ -2287,6 +2341,18 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		for (const b of sh.querySelectorAll("[data-cv]")) b.onclick = () => {
 			const act = b.dataset.cv;
 			if (act === "find") { setTag(what, what.tracks, "cover", null, "the cover"); artFindOne(what); return; }
+			if (act === "pick" && !DEMO) {
+				// a picture on the computer: shown here, put in the copies' tags at the copy (one Undo step)
+				E("invoke")("pick_cover_file").then((pc) => {
+					if (!pc) return;
+					const view = tview(what);
+					record(view, "change the cover of " + (what.tracks.length === 1 ? "“" + what.tracks[0].name + "”" : what.tracks.length + " files"), () => {
+						for (const t of what.tracks) { const id = tid(what, t); tags[view][id] = { ...(tags[view][id] || {}), cover: "pick", coverPath: pc.path, coverData: pc.data }; }
+					});
+					toast("Cover chosen: " + pc.path.split("/").pop()); showInfo(infoAt);
+				}, (err) => toast(String(err)));
+				return;
+			}
 			setTag(what, what.tracks, "cover", act, "the cover");
 			toast(act === "pick" ? "Cover chosen: cover.jpg (you'd choose it)" : "Cover removed"); showInfo(infoAt);
 		};
@@ -2353,6 +2419,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 				if (sd) for (const e of sd.episodes) m.epsBy[sn + "x" + e.number] = e.title;
 			}
 		}
+		if (m.url) picFor(m.url, "tmdb_poster", "about:blank#" + m.url);
 		m.filled = true;
 	};
 	const applyNow = async (what, m) => { await tmdbFill(what, m); apply(what, m); };
@@ -2671,7 +2738,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		const nn = await ask("Rename", null, "Rename", false, old);
 		if (!nn || nn === old) return;
 		record("card", "rename “" + old + "”", () => {
-		cardOps = [...cardOps, { op: "rename", from: old, to: nn }];
+		cardOps = [...cardOps, { op: "rename", from: old, to: nn, ...realOp({ op: "rename", kind: what.k, from: what.file ? what.name + "/" + old : old, to: nn }) }];
 		if (what.file) { const f = filesOf(what.k, what.name, what.item).find((x) => x[0] === old); if (f) f[0] = nn; }
 		else {
 			const v = fileCache.get(what.k + "\n" + old); if (v) { fileCache.delete(what.k + "\n" + old); fileCache.set(what.k + "\n" + nn, v); }
@@ -2687,7 +2754,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		if (!nn) return;
 		w.__nf = { k, nn };
 		record("card", "new folder “" + nn + "”", () => {
-			cardOps = [...cardOps, { op: "folder", to: nn, in: PLACE[k] }];
+			cardOps = [...cardOps, { op: "folder", to: nn, in: PLACE[k], ...realOp({ op: "mkdir", kind: k, name: nn }) }];
 			E(`(() => { const { k, nn } = window.__nf; state.av.card.push({ kind: k, name: nn, dir: true, files: 0, bytes: 0 }); })()`);
 		});
 		redrawCard(); mvToast("New folder “" + nn + "” in " + PLACE[k], "card", "undo");
@@ -2697,7 +2764,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		const name = what.file || what.name;
 		// waits for Copy Files, like a move, so it can be undone: no question first
 		record("card", "delete “" + name + "”", () => {
-		cardOps = [...cardOps, { op: "delete", from: name, b }];
+		cardOps = [...cardOps, { op: "delete", from: name, b, ...realOp({ op: "delete", kind: what.k, path: what.file ? what.name + "/" + what.file : what.name }) }];
 		if (what.file) {
 			const fl = filesOf(what.k, what.name, what.item), fi = fl.findIndex((x) => x[0] === what.file);
 			if (fi >= 0) fl.splice(fi, 1);
@@ -2805,16 +2872,18 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 	const mvMarks = { add: {}, card: {} };
 	const hist = { add: { u: [], r: [], base: null }, card: { u: [], r: [], base: null } };
 	// renames, deletes and new folders on the SD card, waiting for Copy Files (in the card list's undo history)
-	let cardOps = [];
+	let cardOps = [], cardMv = [], opSeq = 0;
+	// what each change does on the card at Copy Files (card_apply_changes), in the order made
+	const realOp = (o) => ({ real: o, seq: ++opSeq });
 	const snap = (view) => view === "add"
 		? JSON.stringify({ s: E(`JSON.stringify({ items: state.av.items, paths: state.av.paths })`), m: mvMarks.add, t: tags.add })
-		: JSON.stringify({ c: E("state.av.card"), f: [...fileCache], m: mvMarks.card, o: [...cardOpen], t: tags.card, z: cmpCard, x: cardOps });
+		: JSON.stringify({ c: E("state.av.card"), f: [...fileCache], m: mvMarks.card, o: [...cardOpen], t: tags.card, z: cmpCard, x: cardOps, v: cardMv });
 	const load = (view, json) => {
 		const o = JSON.parse(json);
 		tags[view] = o.t || {};
 		if (!iv.hidden) setTimeout(() => { if (!iv.hidden && infoRows.length) showInfo(infoAt); }, 50);
 		if (view === "add") { w.__mvs = o.s; E(`(() => { const o = JSON.parse(window.__mvs); state.av.items = o.items; state.av.paths = o.paths; $("av-body").dataset.key = ""; render(); })()`); mvMarks.add = o.m; }
-		else { w.__mvs = JSON.stringify(o.c); E(`state.av.card = JSON.parse(window.__mvs)`); fileCache.clear(); for (const [k, v] of o.f) fileCache.set(k, v); mvMarks.card = o.m; cmpCard = o.z || {}; cardOps = o.x || []; cardOpen.clear(); for (const k of o.o) cardOpen.add(k); redrawCard(); }
+		else { w.__mvs = JSON.stringify(o.c); E(`state.av.card = JSON.parse(window.__mvs)`); fileCache.clear(); for (const [k, v] of o.f) fileCache.set(k, v); mvMarks.card = o.m; cmpCard = o.z || {}; cardOps = o.x || []; cardMv = o.v || []; cardOpen.clear(); for (const k of o.o) cardOpen.add(k); redrawCard(); }
 	};
 	const lc = (t) => t.charAt(0).toLowerCase() + t.slice(1);
 	const record = (view, label, fn) => {
@@ -2940,7 +3009,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		const b = srcs.reduce((m, x) => m + sizeOf(x), 0);
 		const one = srcs.length === 1 ? "“" + (srcs[0].file || srcs[0].name) + "”" : srcs.length + " items";
 		record("card", "delete " + one, () => {
-		cardOps = [...cardOps, ...srcs.map((x) => ({ op: "delete", from: x.file || x.name, b: sizeOf(x) }))];
+		cardOps = [...cardOps, ...srcs.map((x) => ({ op: "delete", from: x.file || x.name, b: sizeOf(x), ...realOp({ op: "delete", kind: x.k, path: x.type === "cfile" ? x.name + "/" + x.file : x.name }) }))];
 		const list = E("state.av.card");
 		for (const x of srcs) {
 			const it = list.find((y) => y.kind === x.k && y.name === x.name); if (!it) continue;
@@ -3047,12 +3116,14 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 				if (!x) return;
 				E(`state.av.shut.delete(${JSON.stringify(tgt.k)})`);
 				if (src.type === "citem" && x.dir && !tgt.folder) {
+					cardMv = [...cardMv, realOp({ op: "move", from_kind: src.k, from: x.name, to_kind: tgt.k, to: x.name })];
 					const v = fileCache.get(src.k + "\n" + x.name); if (v) { fileCache.delete(src.k + "\n" + x.name); fileCache.set(tgt.k + "\n" + x.name, v); }
 					x.kind = tgt.k; id = tgt.k + "\n" + x.name;
 				} else {
 					let f, ext, b;
 					if (src.type === "cfile") { const fl = filesOf(src.k, src.name, x), fi = fl.findIndex((e) => e[0] === src.file); [f, ext, b] = fl[fi]; fl.splice(fi, 1); x.files--; x.bytes -= b; if (!x.files) list.splice(list.indexOf(x), 1); }
 					else { f = x.name; ext = f.split(".").pop().toUpperCase(); b = x.bytes; list.splice(i, 1); }
+					cardMv = [...cardMv, realOp({ op: "move", from_kind: src.k, from: src.type === "cfile" ? src.name + "/" + src.file : x.name, to_kind: tgt.k, to: tgt.folder ? tgt.folder + "/" + f : f })];
 					if (tgt.folder) { const y = list.find((z) => z.kind === tgt.k && z.name === tgt.folder); filesOf(tgt.k, tgt.folder, y).push([f, ext, b]); y.files++; y.bytes += b; cardOpen.add(tgt.k + "\n" + tgt.folder); id = tgt.k + "\n" + tgt.folder + "\n" + f; }
 					else { list.push({ kind: tgt.k, name: f, dir: false, files: 1, bytes: b }); id = tgt.k + "\n" + f; }
 				}
@@ -3118,7 +3189,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 	// a loose file's ▶: a song's preview, or the video player
 	const playBtn = (k, id, path, ext, name) => {
 		const b = d.createElement("button"); b.type = "button"; b.className = "av-play mk-lplay";
-		if (k === "videos") { b.dataset.mkVideo = name; b.title = "Play"; b.textContent = "▶"; return b; }
+		if (k === "videos") { b.dataset.mkVideo = name; b.dataset.path = path; b.title = "Play"; b.textContent = "▶"; return b; }
 		const on = E("state.av.play && state.av.play.id") === id;
 		b.dataset.avPlay = id; b.dataset.path = path; b.dataset.ext = ext;
 		b.classList.toggle("on", on); b.title = on ? "Stop" : "Play a preview"; b.textContent = on ? "■" : "▶";
@@ -3424,10 +3495,11 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		const more = E("cardStage").map((x) => x.line);
 		if (!cardOps.length && !more.length) { if (row) row.remove(); return; }
 		if (!row) { row = d.createElement("div"); row.id = "mk-rv-card"; row.className = "row wide"; }
-		const n = (op) => cardOps.filter((x) => x.op === op).length, dl = n("delete"), rn = n("rename"), nf = n("folder");
-		const freed = cardOps.reduce((m, x) => m + (x.b || 0), 0);
-		const head = [dl && (dl === 1 ? "1 delete" : dl + " deletes") + " · frees " + size(freed), rn && (rn === 1 ? "1 rename" : rn + " renames"), nf && (nf === 1 ? "1 new folder" : nf + " new folders"),
-			more.length && (more.length === 1 ? "1 other change" : more.length + " other changes")].filter(Boolean).join(" · ");
+		const mo = (w) => more.filter((l) => l.startsWith(w)).length, other = more.length - mo("Delete") - mo("Rename");
+		const n = (op) => cardOps.filter((x) => x.op === op).length, dl = n("delete") + mo("Delete"), rn = n("rename") + mo("Rename"), nf = n("folder");
+		const freed = cardOps.reduce((m, x) => m + (x.b || 0), 0) + E("cardStage.reduce((n, x) => n + (x.bytes || 0), 0)");
+		const head = [dl && (dl === 1 ? "1 delete" : dl + " deletes") + (freed ? " · frees " + size(freed) : ""), rn && (rn === 1 ? "1 rename" : rn + " renames"), nf && (nf === 1 ? "1 new folder" : nf + " new folders"),
+			other && (other === 1 ? "1 other change" : other + " other changes")].filter(Boolean).join(" · ");
 		const line = (x) => x.op === "delete" ? `Delete “${esc(x.from)}” · ${size(x.b)}` : x.op === "rename" ? `Rename “${esc(x.from)}” → “${esc(x.to)}”` : `New folder “${esc(x.to)}” in ${esc(x.in)}`;
 		const html = `<span class="key">SD card</span><span class="text"><b>${head}</b><span class="mk-rvsub">Done first, before copying.</span><span class="mk-rvlist">${cardOps.map((x) => `<span>${line(x)}</span>`).join("")}${more.map((l) => `<span>${esc(l)}</span>`).join("")}</span></span><button class="link" type="button" data-mk-rvback>Change</button>`;
 		if (row.innerHTML !== html) row.innerHTML = html;
@@ -3524,10 +3596,10 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 				["Rename…", () => renameOnCard(what)],
 				...(what.folder ? [["New folder in " + PLACE[what.k] + "…", () => newFolderOnCard(what.k)]] : []),
 				["Move " + (track ? "this file" : "this folder") + " to", null, others(what.k).map(([k, n]) => [n, () => { const sr = srcOf(row); if (sr) mvDo(sr, { k }); }])],
-				["Copy to " + (isMac ? "Mac" : "computer") + "…", () => toast("Copied “" + (what.file || what.name) + "” to ~/Music (you'd choose where)")],
+				...(DEMO ? [["Copy to " + (isMac ? "Mac" : "computer") + "…", () => toast("Copied “" + (what.file || what.name) + "” to ~/Music (you'd choose where)")]] : []),
 				(() => { const ck = what.k + "\n" + what.name + (what.file ? "\n" + what.file : ""), on = cmpState(ck) === "all"; return [on ? "Don't compress" : "Compress", () => cmpApply([ck], !on, "“" + (what.file || what.name) + "”")]; })());
 		}
-		items.push(["sep"], [finder, () => toast("Opens Finder at " + (what ? what.path : "it"))]);
+		items.push(["sep"], [finder, () => DEMO || !what ? toast("Opens Finder at " + (what ? what.path : "it")) : E("invoke")("show_av", { path: what.path }).catch((err) => toast(String(err)))]);
 		if (onCard && what) items.push(["sep"], ["Delete", () => deleteOnCard(what), null, null, true]);
 		else if (!track && what) items.push(["sep"], ["Take off the list", () => { const rm = row.querySelector("[data-av-rm]"); if (rm) rm.click(); }]);
 		cmShow(head, items, x, y, alignRight);
@@ -4433,7 +4505,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 			v.addEventListener("click", (e) => {
 				const c = e.target.closest("[data-mc]");
 				if (c) { const r = mItems(false).find((x) => x.id === c.dataset.row), ch = r && mChoices(r)[+c.dataset.mc]; if (!ch) return;
-					if (r.album) { art.ask.delete(r.album); art.got.set(r.album, ch.m.src); art.pick.set(r.album, ch.m); art.miss.delete(r.album); toast("Cover added: " + r.name); } else { applyNow(r.video, ch.m).then(() => mediaTab(), (err) => toast(String(err))); }
+					if (r.album) { art.ask.delete(r.album); art.got.set(r.album, ch.m.src); art.pick.set(r.album, ch.m); picFor(ch.m.url, "album_art_get", "about:blank#" + ch.m.url); art.miss.delete(r.album); toast("Cover added: " + r.name); } else { applyNow(r.video, ch.m).then(() => mediaTab(), (err) => toast(String(err))); }
 					mt.open.delete(r.id); mt.more.delete(r.id); return mediaTab(); }
 				const mo = e.target.closest("[data-mmore]"); if (mo) { mt.more.add(mo.dataset.mmore); return mediaTab(); }
 				if (e.target.closest("#mk-mcgo")) { pickAll(null, d.getElementById("mk-mcrun")); return mediaTab(); }
@@ -4555,7 +4627,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		const nx = d.getElementById("next"); if (!nx) return;
 		const tip = nx.disabled ? "Add files first" : ""; if ((nx.dataset.tip || "") !== tip) { if (tip) nx.dataset.tip = tip; else delete nx.dataset.tip; }
 	}, 300);
-	d.addEventListener("click", (e) => { if (e.target.closest && e.target.closest("[data-mk-add]")) { e.preventDefault(); const b = d.querySelector(".sx [data-sx-add]"); if (b) b.click(); } }, true);
+	d.addEventListener("click", (e) => { const b = e.target.closest && e.target.closest("[data-mk-add]"); if (b) { e.preventDefault(); addPick(/Folders/.test(b.textContent)); } }, true);
 	// ---- which list this is: the buttons say it, and a line above the list
 	// on switching lists, the line glows white, then keeps a gentle pulse
 	const noteGlow = (n) => {
@@ -4614,6 +4686,47 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 	};
 	// SD card changes waiting for Copy Files (defined once what it counts exists), counted as Review counts them:
 	// each delete, rename, new folder, move, item compressed and file with changed tags
+	// a tag entry as tags_write takes it: changed fields ("" removes one), a removed cover; a match's poster
+	const tagSet = (e) => {
+		const set = {};
+		for (const [f, v] of Object.entries(e || {})) if (!["tmdb", "cover", "coverPath", "coverData"].includes(f)) set[TAGKEY[f] || f] = v === "" || v == null ? null : String(v);
+		return set;
+	};
+	const posterOf2 = (e) => e && e.tmdb && e.tmdb.url ? picPath.get(e.tmdb.url) || null : null;
+	w.avExtras = (p) => {
+		const e = tags.add[p.key], out = {}, set = tagSet(e);
+		if (Object.keys(set).length && !/\.(mkv|avi|mid|midi)$/i.test(p.path)) out.tags = set;
+		if (p.kind === "music" || p.kind === "books") {
+			const m = art.got.has(p.item) ? relOf(p.item) : null;
+			if (m && picPath.get(m.url)) out.cover = { path: picPath.get(m.url) };
+		}
+		if (e && e.cover === "none") out.cover = { path: null };
+		if (e && e.cover === "pick" && e.coverPath) out.cover = { path: e.coverPath };
+		if (p.kind === "videos" && posterOf2(e)) out.poster = posterOf2(e);
+		return out;
+	};
+	// the card's files' tags (Card view): written in place, at Copy Files
+	const tagsRun = async (view) => {
+		if (view !== "card") return;
+		for (const [id, e] of Object.entries(tags.card)) {
+			const [, k, name, ...file] = id.split("\n"), path = cardBase(k) + name + (file.length ? "/" + file.join("\n") : "");
+			const set = tagSet(e), cover = e.cover === "none" ? { path: null } : e.cover === "pick" && e.coverPath ? { path: e.coverPath } : null;
+			if (Object.keys(set).length || cover) await E("invoke")("tags_write", { path, set, cover });
+		}
+	};
+	// at Copy Files, before the copy (app.js's begin): every change in the order made, then the tags the card's files were given
+	w.cardOpsCount = () => cardOps.filter((x) => x.real).length + cardMv.length + Object.keys(tags.card).length;
+	w.cardOpsRun = async () => {
+		const card = E("selected()");
+		const ops = [...cardOps, ...cardMv].filter((x) => x.real).sort((a, b) => a.seq - b.seq).map((x) => x.real);
+		if (ops.length) {
+			const res = await E("invoke")("card_apply_changes", { card: card.id, ops });
+			const bad = res.find((r) => !r.done);
+			if (bad) throw new Error(bad.what + ": " + (bad.error || "not done"));
+		}
+		await tagsRun("card");
+		cardOps = []; cardMv = []; mvForget("card"); tags.card = {}; fileCache.clear();
+	};
 	w.__mkPending = () => cardOps.length + Object.keys(mvMarks.card).length + cmpEntries().length + Object.keys(tags.card).length + E("cardStage.length");
 
 	const cmpSet = (ck, on) => {
@@ -4675,9 +4788,23 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 	// the last column's name, as the list shows
 	setInterval(() => { const h = d.getElementById("av-h-card"); if (h) h.textContent = E("state.games.view") === "card" ? "Backed up" : "On card"; }, 300);
 	const fileCache = new Map();
+	// a card folder's files: the app reads them from the card (card_av_files), once, then draws again
 	const filesOf = (k, name, item) => {
 		const key = k + "\n" + name;
-		if (!fileCache.has(key)) fileCache.set(key, cardFiles(k, name, item.files, item.bytes));
+		if (!fileCache.has(key)) {
+			if (DEMO) fileCache.set(key, cardFiles(k, name, item.files, item.bytes));
+			else {
+				fileCache.set(key, []);
+				const card = E("selected()");
+				if (card) E("invoke")("card_av_files", { card: card.id, kind: k, folder: name }).then((fs) => {
+					if (fileCache.get(key) && fileCache.get(key).length) return;
+					fileCache.set(key, fs.map((f) => [f.name, String(f.ext || f.name.split(".").pop()).toUpperCase(), f.bytes, f.secs || 0, f.lossless ? null : f.kbps || 0]));
+					for (const r of d.querySelectorAll("#av-body .av-item")) delete r.dataset.mk;
+					E("render()");
+					refreshInfo();
+				}, (err) => toast(String(err)));
+			}
+		}
 		return fileCache.get(key);
 	};
 	w.__mkFiles = { filesOf, fileCache };
@@ -4742,7 +4869,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 			r.dataset.avTrack = id;
 			r.style.setProperty("--sys", row.style.getPropertyValue("--sys"));
 			const play = k === "videos"
-				? `<button type="button" class="av-play" data-mk-video="${f}" title="Play">▶</button>`
+				? `<button type="button" class="av-play" data-mk-video="${esc(f)}" data-path="${esc(path)}" title="Play">▶</button>`
 				: `<button type="button" class="av-play${playing === id ? " on" : ""}" data-av-play="${id}" data-path="${path}" data-ext="${ext}" title="${playing === id ? "Stop" : "Play a preview"}">${playing === id ? "■" : "▶"}</button>`;
 			r.innerHTML = `<label class="gt-tick"><input type="checkbox" aria-label="Select ${f}"></label><span class="gt-name">${play}<span class="gt-title">${f}</span></span><span class="gt-type"><span class="gt-ext">${ext}</span></span><span class="gt-num gt-size">${size(b)}</span>`;
 			cardCells(r, k, b, null, key + "\n" + f);
@@ -4760,10 +4887,21 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 			const b = d.createElement("button");
 			b.type = "button"; b.className = "av-play"; b.title = "Play"; b.textContent = "▶";
 			b.dataset.mkVideo = r.querySelector(".gt-title") ? r.querySelector(".gt-title").textContent : "Video";
+			// (its file: the track's, by the row's key)
+			w.__vt = r.dataset.avTrack;
+			b.dataset.path = E(`(() => { const p = window.__vt.split("\n"), it = state.av.items[p[0]].find((x) => x.source === p[1] && x.name === p[2]), t = it && it.tracks.find((x) => x.rel === p.slice(3).join("\n")); return t ? t.path : ""; })()`) || "";
 			gap.replaceWith(b);
 		}
 	};
 	setInterval(videoPlays, 300);
+	// a video's source: the file itself, streamed (the app lets that one file through its asset protocol); the demo's sample
+	const videoSrc = async (path) => {
+		if (DEMO) return "../_mockup/sample-video.mp4";
+		if (!path) throw new Error("That video's file isn't known.");
+		await E("invoke")("video_allow", { path });
+		return E("TAURI").core.convertFileSrc(path);
+	};
+	w.__mkVideoSrc = videoSrc;
 	// the video player: a window over the page, closed with × or Esc
 	const vp = d.createElement("div");
 	vp.className = "mk-vp"; vp.hidden = true;
@@ -4779,9 +4917,8 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		E("avStop()");
 		vp.querySelector("b").textContent = b.dataset.mkVideo;
 		const v = vp.querySelector("video");
-		v.src = "../_mockup/sample-video.mp4";
 		vp.hidden = false;
-		v.play();
+		videoSrc(b.dataset.path).then((u) => { if (vp.hidden) return; v.src = u; v.play().catch(() => {}); }, (err) => { vclose(); toast(String(err)); });
 	}, true);
 	const decorate = () => {
 		for (const row of d.querySelectorAll("#av-body .av-item, #av-body .av-track")) {
