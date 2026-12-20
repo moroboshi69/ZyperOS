@@ -50,7 +50,9 @@ mod release;
 mod seed;
 mod selfupdate;
 mod shrink;
+mod soundfix;
 mod squashfs;
+mod tags;
 mod tmdb;
 mod writer;
 
@@ -590,9 +592,15 @@ async fn audio_bytes(path: PathBuf) -> Result<tauri::ipc::Response, String> {
     if !["mp3", "m4a", "m4b", "mp4", "aac", "flac", "ogg", "oga", "opus", "wav"].contains(&ext.as_str()) {
         return Err("Not a song.".into());
     }
-    tauri::async_runtime::spawn_blocking(move || std::fs::read(&path).map(tauri::ipc::Response::new).map_err(|e| e.to_string()))
-        .await
-        .map_err(|e| e.to_string())?
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut b = std::fs::read(&path).map_err(|e| e.to_string())?;
+        // MP3 sound in an MP4 relabeled so it plays here (soundfix.rs), in
+        // this copy only
+        soundfix::fix_bytes(&mut b);
+        Ok(tauri::ipc::Response::new(b))
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -1318,7 +1326,12 @@ async fn card_media(card: String, folder: String, file: String, name: String, vi
     let volume = card_volume(&card)?;
     let bytes = tauri::async_runtime::spawn_blocking(move || {
         let path = cardinfo::media_path(&volume, &folder, &file, &name, video)?;
-        std::fs::read(&path).map_err(|e| e.to_string())
+        let mut b = std::fs::read(&path).map_err(|e| e.to_string())?;
+        // (a video's MP3 sound relabeled so it plays here: soundfix.rs)
+        if video {
+            soundfix::fix_bytes(&mut b);
+        }
+        Ok::<_, String>(b)
     })
         .await
         .map_err(|e| e.to_string())??;
@@ -1737,7 +1750,14 @@ async fn scan_media(app: AppHandle, scan: u64, id: usize, video: bool) -> Result
         let m = s.as_ref().expect("named").media.get(id).cloned().flatten().ok_or("No media.")?;
         (if video { m.videos } else { m.covers }).into_iter().next().ok_or("No media.")?.0
     };
-    let bytes = tauri::async_runtime::spawn_blocking(move || std::fs::read(&path).map_err(|e| e.to_string()))
+    let bytes = tauri::async_runtime::spawn_blocking(move || {
+        let mut b = std::fs::read(&path).map_err(|e| e.to_string())?;
+        // (a video's MP3 sound relabeled so it plays here: soundfix.rs)
+        if video {
+            soundfix::fix_bytes(&mut b);
+        }
+        Ok::<_, String>(b)
+    })
         .await
         .map_err(|e| e.to_string())??;
     Ok(tauri::ipc::Response::new(bytes))
@@ -3960,6 +3980,7 @@ fn main() {
                                                  check_pico8, pick_pico8, portmaster_latest, boards, start,
                                                  cancel, prefetch, prefetch_stop, handheld_release, pick_games, scan_games, card_games, art_fetch, art_kept, art_forget, pick_art_file, card_art_put, card_art_remove, pick_video_file, card_video_put, card_video_remove, card_game_info, card_media, card_badge, game_sha1, game_tracks, game_check, show_game, scan_media, scan_details, card_delete, card_rename, card_title, card_set, card_details, backup_folder, pick_backup_folder, card_backup, card_backup_stop, show_backup, game_parts, game_save_music, card_compress_offer, card_compress, card_compress_stop, pick_replace_file, card_replace_preview, card_replace, card_replace_stop, pick_missing_file, card_add_missing, stop_scan,
             pick_keep_folder,
+            tags::tags_read, tags::tags_cover, tags::tags_write, soundfix::video_sound_check, soundfix::video_sound_fix, soundfix::card_sound_fix,
             games_check,
                                                  game_on_card,
                                                  tmdb::tmdb_search, tmdb::tmdb_details, tmdb::tmdb_season,

@@ -1868,6 +1868,12 @@ fn put_all(files: &[Put], progress: &mut dyn FnMut(u64), cancelled: &dyn Fn() ->
         let mut buf = vec![0u8; 1 << 20];
         let mut before = 0u64;
         for (dir, name, from, n) in files {
+            // a video's MP3 sound labeled so the player plays it, in the
+            // copy written (soundfix.rs); the source never changes
+            let relabel = match from {
+                From::File(p) => crate::soundfix::copy_offsets(name, Some(p), None)?,
+                From::Bytes(b) => crate::soundfix::copy_offsets(name, None, Some(b))?,
+            };
             let mut from: Box<dyn Read + '_> = match from {
                 From::File(p) => Box::new(std::fs::File::open(p).map_err(|e| format!("Reading {}: {e}", p.display()))?),
                 From::Bytes(b) => Box::new(*b),
@@ -1889,6 +1895,7 @@ fn put_all(files: &[Put], progress: &mut dyn FnMut(u64), cancelled: &dyn Fn() ->
                 if k == 0 {
                     break;
                 }
+                crate::soundfix::patch(&mut buf[..k], done, &relabel);
                 let t = Instant::now();
                 w.write_all(&buf[..k]).map_err(|e| format!("Copying {name} to the card: {e}"))?;
                 Times::add(&TIMES.write, t);
