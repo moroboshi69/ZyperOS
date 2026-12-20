@@ -1328,7 +1328,9 @@ function pickSaid(card) {
 	case "games": {
 		if (state.basic) return basicSaid(card);
 		const n = picked().length, an = avPicks().length;
-		return n || an ? [n && gamesN(n), an && plural(an, "audio or video file", "audio and video files")].filter(Boolean).join(" and ") + " selected · copied "
+		// (and, when none of it can be compressed, that the Compress page is skipped for it)
+		return n || an ? [n && gamesN(n), an && plural(an, "audio or video file", "audio and video files")].filter(Boolean).join(" and ") + " selected"
+			+ (applies("compress", card) ? "" : " · nothing to compress") + " · copied "
 			+ (state.action === "games" ? "after Review" : "once ZyperOS is installed") : "";
 	}
 	// What goes to the card, and its room
@@ -2246,7 +2248,7 @@ function renderSystems(card) {
 	const note = $("sys-pico8-note");
 	if (note) {
 		note.hidden = !pico8Sends();
-		note.textContent = state.systemsOff.has("PICO8") ? "Your PICO-8 is still copied to the card" : "On, for the PICO-8 you added";
+		note.textContent = state.systemsOff.has("PICO8") ? "Your PICO-8 still goes on the card" : "On, for the PICO-8 you added";
 	}
 	for (const g of box.querySelectorAll(".sys-type")) {
 		const tags = [...g.querySelectorAll(".sys:not([hidden])")].map((l) => l.dataset.tag);
@@ -2394,8 +2396,8 @@ function renderReview(card) {
 				state.games.checkCopies ? "Each is read back and compared before it is put in place." : "",
 				resumed ? "" : "Games already on the card are asked about first."] : [],
 			bios.length ? [(bios.length === 1 ? "The BIOS file is" : "The BIOS files are") + " copied to the card's Bios folder."] : [],
-			artN + cardArtN ? [artN ? "Box art downloaded for " + gamesN(artN) + " is copied with them." : "",
-				cardArtN ? "Box art downloaded for " + gamesN(cardArtN) + " already on the card is put beside them." : "",
+			artN + cardArtN ? [artN ? "Box art for " + gamesN(artN) + " is downloaded and copied with them." : "",
+				cardArtN ? "Box art for " + gamesN(cardArtN) + " already on the card is downloaded and put beside them." : "",
 				[...state.games.art.dl.values()].some((d) => d.st === "regot") ? "Downloaded box art replaces the box art those games had." : ""] : [],
 			[plan.pico8 ? yours + " is copied to Bios/PICO-8." : "", pmLine],
 			unchanged,
@@ -2805,7 +2807,7 @@ function renderBios() {
 			st.textContent = "Not copied";
 			st.title = mine.path;
 		} else if (mine && mine.good) {
-			st.textContent = card && card.good ? "Replaces the card's" : "Copied from your files";
+			st.textContent = card && card.good ? "Replaces the card's" : "Copied from your files at Copy Files";
 			st.classList.add("good");
 			st.title = mine.path;
 		} else if (mine) {
@@ -2833,7 +2835,7 @@ function renderBios() {
 		const can = !!(mine && mine.good);
 		tick.disabled = !can;
 		tick.checked = can && !skip;
-		tick.title = can ? (skip ? "Not copied onto the card: select to copy it" : "Copied onto the card: deselect to leave it out")
+		tick.title = can ? (skip ? "Not copied onto the card: select to copy it" : "Copied at Copy Files: deselect to leave it out")
 			: "Nothing of yours to copy: click the row to choose your copy";
 		tick.setAttribute("aria-label", "Copy " + biosFile(b) + " onto the card");
 		r.append(tick, name, st, what);
@@ -3326,7 +3328,9 @@ function applyScan(scan) {
 		// What was selected, by where each game is, as it is now (selected or
 		// deselected while the new folder was read), kept for each game found
 		// again; numbers can change, so the rest goes
-		const before = g.scan ? new Map(g.scan.games.map((x) => [x.path, g.on.has(x.id)])) : new Map();
+		const kept = !g.scan && g.keepOn ? g.keepOn : null;
+		const before = g.scan ? new Map(g.scan.games.map((x) => [x.path, g.on.has(x.id)])) : kept || new Map();
+		g.keepOn = null;
 		const wasOpen = g.scan ? g.open : null;
 		g.scan = scan;
 		g.on = new Set();
@@ -3351,7 +3355,7 @@ function applyScan(scan) {
 		for (const x of scan.games) {
 			if (!x.tag && !(r && g.shelf[x.id])) continue;
 			if (r && r.carry && r.ticked.has(x.path) && x.card === "same") { r.done = (r.done || 0) + 1; continue; }
-			if (r ? r.ticked.has(x.path) : before.has(x.path) ? before.get(x.path) : x.card === "new") g.on.add(x.id);
+			if (r ? r.ticked.has(x.path) : before.has(x.path) ? before.get(x.path) && !(kept && x.card === "same") : x.card === "new") g.on.add(x.id);
 		}
 		if (r && r.carry && state.session.resume) state.session.resume.done = r.done || 0;
 		g.restore = null;
@@ -5014,7 +5018,7 @@ document.addEventListener("click", (e) => {
 	rowMenu({ preventDefault() {}, clientX: r.left, clientY: r.bottom + 4 }, [h("div", { class: "mh legend" },
 		h("p", null, h("span", { class: "art has", text: "✓" }), " Has one"),
 		h("p", null, h("span", { class: "art missing", text: "•" }), " Missing"),
-		h("p", null, h("span", { class: "art got", text: "✓" }), " Downloaded: copied to the card with the games"),
+		h("p", null, h("span", { class: "art got", text: "✓" }), " Downloaded · copied with the games at Copy Files"),
 		h("p", null, h("span", { class: "art none", text: "—" }), " No video. Videos come only from your game lists."))]);
 	m.dataset.legend = "1";
 }, true);
@@ -5040,7 +5044,7 @@ function artState(x, card) {
 }
 const ART_WORD = { has: "✓", missing: "•", download: "↓", replace: "↻", got: "✓", regot: "✓", none: "•" };
 const ART_TIP = { has: "Has box art", missing: "No box art", download: "Downloading", replace: "Downloading a replacement",
-	got: "Downloaded. Copied to the card with Install.", regot: "Downloaded. Replaces the old box art with Install.", none: "None in the free box art library" };
+	got: "Downloaded · copied at Copy Files", regot: "Downloaded · replaces the old box art at Copy Files", none: "None in the free box art library" };
 function artCell(x, card) {
 	const st = artState(x, card);
 	const c = cell("art " + (st === "none" ? "missing" : st), ART_WORD[st]);
@@ -5877,7 +5881,7 @@ function sheetRename(x, typed, row) {
 			if (cardWait.ren.has(key)) cardWait.to.set(key, name); else cardWait.to.delete(key);
 			x.name = name;
 		});
-		if (window.cardToast) window.cardToast("Renamed to “" + name + "”");
+		if (window.cardToast) window.cardToast("Renamed to “" + name + "” at Copy Files");
 		sheet.said = "Renamed at Copy Files.";
 		render();
 		return sheetDraw();
@@ -5927,7 +5931,7 @@ function sheetDelete(x, said, row) {
 	const ask = sheet.ask;
 	{
 		cardChange("Delete “" + x.name + "”", () => delStage(gamesCard().id, x));
-		if (window.cardToast) window.cardToast("Deleted “" + x.name + "”");
+		if (window.cardToast) window.cardToast("“" + x.name + "” deleted at Copy Files");
 		sheet.list = sheet.list.filter((y) => y !== x);
 		if (!sheet.list.length) return sheetClose();
 		sheet.at = Math.min(sheet.at, sheet.list.length - 1);
@@ -6198,7 +6202,7 @@ function sheetDraw() {
 	const head = h("div", { class: "s-head" },
 		h("div", null,
 			h("div", { class: "s-eyebrow" }, systemChip(x.tag, x), h("span", { class: "s-vchip", text: t.ext || "—" }),
-				card ? null : h("label", { class: "s-copy", title: "Selected: copied to the card." },
+				card ? null : h("label", { class: "s-copy", title: "Selected: copied at Copy Files." },
 					h("input", { type: "checkbox", id: "s-copy", checked: state.games.on.has(x.id),
 						onchange: (e) => { tickAll([x.id], e.target.checked); render(); } }), "Copy to the card")),
 			h("h2", { id: "sheet-name" }, card ? h("span", { class: "s-fav", id: "s-fav", hidden: true, title: "A favorite on the handheld." }, "★ ") : null, x.name)),
@@ -6293,7 +6297,7 @@ function sheetCardPics(x, info, cardId) {
 			for (let i = cardStage.length - 1; i >= 0; i--) if (cardStage[i].key === key) cardStage.splice(i, 1);
 			cardStage.push({ line, call, key });
 		});
-		if (window.cardToast) window.cardToast(toast);
+		if (window.cardToast) window.cardToast(toast + " at Copy Files");
 		if (ask !== sheet.ask) return;
 		closeUpShut();
 		sheet.said = toast + " at Copy Files.";
@@ -9190,6 +9194,9 @@ function avStep(st) {
 
 function finish(f) {
 	if (state.install && !state.install.over) return installEnd(f);
+	// ZyperOS on the card before this ended (a New Install's write done, its
+	// files after it): Back from a stop goes on to Add games, not the erase
+	state.finishedOsOn = !!((state.job && state.job.installed) || (state.install && state.install.over));
 	// (the copy after a New Install's write, or ZyperOS alone: the install's over)
 	if (state.install) { state.install = null; renderStatus(); $("working").classList.remove("install-wait"); }
 	sceneHome();
@@ -9328,7 +9335,11 @@ function finish(f) {
 				: f.message || "Something went wrong.";
 			head.classList.toggle("bad", !f.cancelled);
 			$("finished-what").textContent = failLine.trim() + (failLine ? " " : "") + "A game cut short leaves nothing behind. Go back to add the remaining games.";
-			state.games.scan = null;
+			// what was selected, kept for the folders' next read (applyScan): the
+			// games now on the card come back deselected, the rest as they were
+			const gs = state.games;
+			if (gs.scan) gs.keepOn = new Map(gs.scan.games.map((x) => [x.path, gs.on.has(x.id)]));
+			gs.scan = null;
 			if (!f.cancelled) zy.classList.add("tilt");
 		}
 		$("finished-back").textContent = f.ok ? "Done" : "Back";
@@ -9473,12 +9484,23 @@ $("finished-back").addEventListener("click", () => {
 		state.action = null;
 		state.step = "card";
 		state.reached = FLOW.indexOf("card");
+	} else if (state.finishedOsOn) {
+		// A New Install stopped once ZyperOS was on the card: on to Add games
+		// for it, what was selected kept, never the erase again
+		state.eraseFor = null;
+		toGames();
+		const g = state.games;
+		if (g.paths.length && !g.scan && !g.scanning) scanGames();
+		return;
 	} else {
 		state.step = "review";
 		// The look was let go once games went on the card (finish): read
 		// the folders again, for what is on the card now
 		const g = state.games;
 		if (applies("games") && g.paths.length && !g.scan && !g.scanning) scanGames();
+		// ZyperOS's download, given back by the write that stopped: asked for
+		// again (ready at once), or New Install's button waits on it forever
+		state.prefetchFor = null;
 	}
 	state.eraseFor = null;
 	show("main");

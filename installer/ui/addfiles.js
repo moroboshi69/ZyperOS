@@ -1521,7 +1521,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 			for (const x of zApp.addable()) {
 				const l = bios(x);
 				if (x.card === "different") l.push(["repl", "↻", "A different file of this name is on the card: copying replaces it"]);
-				if (x.card === "same") l.push(["same", "✓", "Already on the card, the same file: skipped"]);
+				if (x.card === "same") l.push(["same", "✓", "Already on the card, the same file: not copied"]);
 				const mt = made.get(x.id);
 				if (x.card !== "same" && mt != null && !/^\s*[—-]?\s*$/.test(mt)) l.push(["make", "⇄", "Compressed before copying: " + mt.trim()]);
 				o[x.id] = l;
@@ -2839,7 +2839,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 			((() => { const { k, old, nn } = window.__rn, x = zApp.state.av.card.find((x) => x.kind === k && x.name === old); if (x) x.name = nn; })());
 		}
 		});
-		redrawCard(); mvToast("Renamed to “" + nn + "”", "card", "undo");
+		redrawCard(); mvToast("Renamed to “" + nn + "” at Copy Files", "card", "undo");
 		if (!iv.hidden) infoClose();
 	};
 	const newFolderOnCard = async (k) => {
@@ -2869,7 +2869,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		}
 		});
 		if (!iv.hidden) infoClose();
-		redrawCard(); mvToast("Deleted “" + name + "”", "card", "undo");
+		redrawCard(); mvToast("“" + name + "” deleted at Copy Files", "card", "undo");
 	};
 	// double-click a row: its info
 	$("av-body").addEventListener("dblclick", (e) => {
@@ -3900,7 +3900,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		// (none yet: the empty box says what to add, in its place)
 		if (!rows.length && !card) { t.hidden = true; return; }
 		const html = `<div class="mk-bt-row mk-bt-head"><span></span><span>Name</span><span>System</span><span class="num">Size</span><span>${card ? "Backed up" : "Status"}</span></div><div class="mk-bt-body">`
-			+ rows.map((r) => `<div class="mk-bt-row${r.bad ? " bad" : ""}"><span>${r.bad ? '<span class="mk-bt-warn">⚠</span>' : '<input type="checkbox" checked aria-label="Copy ' + esc(r.name) + '">'}</span><span class="mk-bt-name">${esc(r.name)}${r.path && !card ? `<small>${esc(r.path)}</small>` : card ? "<small>Bios/" + esc(r.name) + "</small>" : ""}</span><span>${esc(r.sys)}</span><span class="num">${size(r.size)}</span><span>${card ? "Yes" : r.bad ? `<span class="mk-bt-st">Missing: ${r.n === 1 ? "1 game won't start" : r.n + " games won't start"}<button type="button" class="link" data-mk-bfind>Find…</button></span>` : "Found · copied to your SD card"}</span></div>`).join("") + "</div>";
+			+ rows.map((r) => `<div class="mk-bt-row${r.bad ? " bad" : ""}"><span>${r.bad ? '<span class="mk-bt-warn">⚠</span>' : '<input type="checkbox" checked aria-label="Copy ' + esc(r.name) + '">'}</span><span class="mk-bt-name">${esc(r.name)}${r.path && !card ? `<small>${esc(r.path)}</small>` : card ? "<small>Bios/" + esc(r.name) + "</small>" : ""}</span><span>${esc(r.sys)}</span><span class="num">${size(r.size)}</span><span>${card ? "Yes" : r.bad ? `<span class="mk-bt-st">Missing: ${r.n === 1 ? "1 game won't start" : r.n + " games won't start"}<button type="button" class="link" data-mk-bfind>Find…</button></span>` : "Found · copied at Copy Files"}</span></div>`).join("") + "</div>";
 		if (t.dataset.h !== html) { t.dataset.h = html; t.innerHTML = html; }
 	};
 	d.addEventListener("click", (e) => { if (e.target.closest && e.target.closest("[data-mk-bfind]")) { e.preventDefault(); const b = d.getElementById("bios-look"); if (b) b.click(); else toast("Opens a file picker to find the BIOS file"); } }, true);
@@ -4207,7 +4207,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		};
 		// column headings that need saying get an ⓘ, as Art has: hover for one line; the heading itself still sorts
 		{
-			const VIDEO = "✓ has one · • missing · ↓ downloading · green ✓ downloaded, copied to the SD card with the games";
+			const VIDEO = "✓ has one · • missing · ↓ downloading · green ✓ downloaded, copied with the games at Copy Files";
 			const II = [
 				["#games-table [data-sort=card]", () => "Not yet: not on the SD card · Same: already there · Different: another version is there"],
 				["#games-table [data-sort=video]", () => VIDEO],
@@ -4643,7 +4643,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		// Compress: a menu on every kind of picture (album art and posters as box art); the menus say just the level
 		if (mp && !mp.querySelector("[data-mkcz]")) {
 			const src = mp.querySelector('.media-row select');
-			for (const [rs, k, tip] of [[".mk-artrow", "album", "Album art copied to your SD card"], [".mk-pstrow", "posters", "Video posters copied to your SD card"]]) {
+			for (const [rs, k, tip] of [[".mk-artrow", "album", "Album art copied at Copy Files"], [".mk-pstrow", "posters", "Video posters copied at Copy Files"]]) {
 				const row = mp.querySelector(rs), fill = row && row.querySelector(".mk-fill");
 				if (!src || !fill) continue;
 				const sel = src.cloneNode(true); sel.removeAttribute("id"); sel.dataset.mkcz = k; sel.value = src.value; sel.dataset.tip = tip;
@@ -4796,7 +4796,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		if (nr.nextElementSibling !== tools) tools.before(nr);
 		if (n.parentElement !== nr) nr.prepend(n);
 		const fr = d.getElementById("gt-free"); if (fr && fr.parentElement !== nr) nr.append(fr);
-		const t = (typeof tabSel !== "undefined" && tabSel === "bios" ? { add: "BIOS files your games need. Selected files are copied to your SD card.", card: "BIOS files on your SD card." } : typeof tabSel !== "undefined" && tabSel === "media" ? { add: "Artwork and details for the files you add. Downloads are copied to your SD card.", card: "Artwork on your SD card." } : VIEWNOTE)[zApp.state.games.view] || "";
+		const t = (typeof tabSel !== "undefined" && tabSel === "bios" ? { add: "BIOS files your games need. Selected files are copied at Copy Files.", card: "BIOS files on your SD card." } : typeof tabSel !== "undefined" && tabSel === "media" ? { add: "Artwork and details for the files you add. Downloads are copied to your SD card.", card: "Artwork on your SD card." } : VIEWNOTE)[zApp.state.games.view] || "";
 		if (n.dataset.text !== t) { const was = n.dataset.text; textSwap(n, t); if (was) noteGlow(n); }
 	}, 200);
 	// ---- compressing what's on the card: the Compression page's settings, chosen per item; made after Review
