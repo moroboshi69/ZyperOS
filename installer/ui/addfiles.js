@@ -1037,12 +1037,15 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 			if (stillMo()) return draw();
 			const h0 = card.getBoundingClientRect().height;
 			if (busy) busy.cancel();
+			// (the step going out takes no more clicks: a quick second Skip would skip a step not yet seen)
+			body.inert = true;
 			const out = body.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 110, easing: "ease-in", fill: "forwards" });
 			busy = out;
 			out.finished.then(() => {
 				out.cancel(); busy = null;
 				card.getAnimations().forEach((a) => a.id === "mk-pxh" && a.cancel());
 				const hs = card.getBoundingClientRect().height;
+				body.inert = false;
 				draw();
 				const h1 = card.getBoundingClientRect().height;
 				card.style.overflow = "hidden";
