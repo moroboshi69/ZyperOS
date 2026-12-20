@@ -68,6 +68,8 @@ pub struct CardGame {
     pub favorite: bool,
     /// The files its sheet names that aren't on the card (cardprob)
     pub missing: Vec<String>,
+    /// Its other problems, with what their fixes need (cardprob::Problem)
+    pub problems: Vec<crate::cardprob::Problem>,
 }
 
 impl CardGame {
@@ -442,6 +444,33 @@ pub(crate) fn sheet_read(root: &Path, rel: &str, names: &mut Vec<String>, depth:
     outside
 }
 
+/// The lines of the .m3u at `rel` in the console's folder `root` that name
+/// a disc, read as sheet_read reads them: each as written, and its path in
+/// that folder, none for one that leads out of it (sheet_join). None for an
+/// .m3u that can't be read
+pub(crate) fn m3u_lines(root: &Path, rel: &str) -> Option<Vec<(String, Option<String>)>> {
+    use std::io::Read;
+    let dir = rel.rfind('/').map_or("", |i| &rel[..i]);
+    let mut buf = Vec::new();
+    std::fs::File::open(root.join(rel)).ok()?.take(SHEET_MAX).read_to_end(&mut buf).ok()?;
+    let text = String::from_utf8_lossy(&buf);
+    let mut out = Vec::new();
+    for (i, line) in text.split(['\r', '\n']).filter(|l| !l.is_empty()).enumerate() {
+        let mut p = line.trim_start_matches([' ', '\t']);
+        if i == 0 {
+            p = p.strip_prefix('\u{feff}').unwrap_or(p);
+        }
+        if p.is_empty() || p.starts_with('#') {
+            continue;
+        }
+        let w = p.trim_end_matches([' ', '\t']);
+        if !w.is_empty() {
+            out.push((w.to_string(), sheet_join(dir, w)));
+        }
+    }
+    Some(out)
+}
+
 /// The files kept beside a game's file by its stem (sheet.c, sheet_sides)
 pub(crate) fn sheet_sides(file: &str) -> &'static [&'static str] {
     for (ext, with) in [("ccd", &["img", "sub"][..]), ("mds", &["mdf"][..]), ("mdf", &["mds"][..]), ("cue", &["sbi"][..])] {
@@ -498,7 +527,7 @@ pub fn shelf(volume: &Path, tag: &'static str, folder: &'static str, exts: &[&st
                 .ok()
                 .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
                 .map(|d| d.as_secs() as i64);
-            CardGame { tag, folder, path: path.display().to_string(), file, name, bytes, files, discs, own: own_folder, added, art: None, video: None, saves: 0, favorite: false, missing: Vec::new() }
+            CardGame { tag, folder, path: path.display().to_string(), file, name, bytes, files, discs, own: own_folder, added, art: None, video: None, saves: 0, favorite: false, missing: Vec::new(), problems: Vec::new() }
         })
         .collect()
 }

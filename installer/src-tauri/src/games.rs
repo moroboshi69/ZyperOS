@@ -191,7 +191,7 @@ const NOT_GAMES: [&str; 20] = [
 /// Disc sheets and images, whose own sectors are read (Beehive's readers)
 const DISCS: [&str; 4] = ["chd", "cue", "iso", "gdi"];
 /// Files a game's discs may be, for grouping "(Disc N)" names
-const DISC_LIKE: [&str; 9] = ["chd", "cue", "iso", "gdi", "cdi", "ccd", "mds", "pbp", "toc"];
+pub(crate) const DISC_LIKE: [&str; 9] = ["chd", "cue", "iso", "gdi", "cdi", "ccd", "mds", "pbp", "toc"];
 /// The most files looked at, and how deep, so a whole disk picked by mistake
 /// ends rather than runs for an hour
 pub(crate) const MAX_FILES: usize = 500_000;
@@ -591,6 +591,20 @@ pub struct Scan {
     /// What each found game's discs can be made into (convert.rs)
     #[serde(skip)]
     conv: Vec<Vec<convert::Unit>>,
+    /// A group the player chose that couldn't be made: its name (as
+    /// `path`) and why; its discs stay games of their own
+    pub ungrouped: Vec<LeftOut>,
+}
+
+/// Discs the player put together as one game (the Make .m3u pane, the
+/// Problem fixer's disc steps): its name, and each disc's main file on this
+/// computer, in disc order. Made after the look (regroup), from the games
+/// it found, so the discs may come from several folders picked; a disc the
+/// automatic grouping put in a game is taken out of it
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct DiscGroup {
+    pub name: String,
+    pub discs: Vec<String>,
 }
 
 /// Every file under the picked paths, none hidden, none a link, none in a
@@ -1173,6 +1187,7 @@ pub fn merge(parts: Vec<Scan>) -> Scan {
         out.other += p.other;
         out.cut |= p.cut;
         out.folders.extend(p.folders);
+        out.ungrouped.extend(p.ungrouped);
         out.bios_on_card = p.bios_on_card;
     }
     out
@@ -1274,11 +1289,7 @@ fn place(g: &Found, tag: &str) -> Placed {
     let multi = g.units.len() > 1 || g.title.is_some();
     match &g.title {
         Some(title) if multi && shelf.exts.contains(&"m3u") => {
-            let hidden = format!(".{title}");
-            let files = g.units.iter().flat_map(|u| &u.files).map(|(p, rel, n)| {
-                (p.clone(), std::iter::once(hidden.clone()).chain(rel.iter().cloned()).collect(), *n)
-            }).collect();
-            let text: String = g.units.iter().map(|u| format!("{hidden}/{}\n", u.files[0].1.join("/"))).collect();
+            let (files, text) = hidden_set(title, &g.units);
             Placed { folder: shelf.folder, files, playlist: Some((format!("{title}.m3u"), text)) }
         }
         _ => Placed {
@@ -1287,6 +1298,198 @@ fn place(g: &Found, tag: &str) -> Placed {
             playlist: None,
         },
     }
+}
+
+/// A multi-disc game's discs laid out as Beehive lays one out: every file
+/// in the hidden folder ".<title>", and the playlist's text, a line for
+/// each disc's main file in order (".<title>/<disc>")
+fn hidden_set(title: &str, units: &[Unit]) -> (Vec<(PathBuf, Vec<String>, u64)>, String) {
+    let hidden = format!(".{title}");
+    let files = units.iter().flat_map(|u| &u.files).map(|(p, rel, n)| {
+        (p.clone(), std::iter::once(hidden.clone()).chain(rel.iter().cloned()).collect(), *n)
+    }).collect();
+    let text: String = units.iter().map(|u| format!("{hidden}/{}\n", u.files[0].1.join("/"))).collect();
+    (files, text)
+}
+
+/// Discs put together as one game's, in order: a disc from a folder named
+/// for it alone keeps that folder (named_disc's own_folder, as the
+/// automatic grouping does), and no two of their files may land on one
+/// name in the game's folder (exFAT's names are case-blind)
+fn as_set(units: Vec<Unit>) -> Result<Vec<Unit>, String> {
+    let mut seen = HashSet::new();
+    let mut out = Vec::new();
+    for mut u in units {
+        if let Some(own) = beehive::multidisc::named_disc(&u.main).and_then(|d| d.own_folder) {
+            if !card_name(&own) {
+                return Err(format!("has a name the card can't take: {own}"));
+            }
+            for f in &mut u.files {
+                f.1.insert(0, own.clone());
+            }
+        }
+        for f in &u.files {
+            let at = f.1.join("/").to_lowercase();
+            if !seen.insert(at) {
+                return Err(format!("two discs have a file named {}", f.1.join("/")));
+            }
+        }
+        out.push(u);
+    }
+    Ok(out)
+}
+
+/// A disc's unit as found alone: the folder named for it alone that the
+/// automatic grouping (or as_set) put in front of its files taken off again
+fn plain(mut u: Unit) -> Unit {
+    if let Some(own) = beehive::multidisc::named_disc(&u.main).and_then(|d| d.own_folder) {
+        if u.files.iter().all(|f| f.1.len() > 1 && f.1[0] == own) {
+            for f in &mut u.files {
+                f.1.remove(0);
+            }
+        }
+    }
+    u
+}
+
+/// The player's disc groups made in a look's games (scan_games, after the
+/// folders' looks are joined, so a group's discs may come from several of
+/// them): each group one game of its discs in its order, under its name.
+/// A disc is taken from the game it was found in; the discs of a game left
+/// are each a game of their own (the group it was split from no longer
+/// whole). A group that can't be made is listed in `ungrouped` and changes
+/// nothing. The games' media are looked for again after (look_media)
+pub fn regroup(out: &mut Scan, picked: &[PathBuf], groups: &[DiscGroup], card: Option<&CardIndex>) {
+    if groups.is_empty() {
+        return;
+    }
+    // each found game with what it can be made into, and its game for the
+    // page where nothing of it changed
+    let mut entries: Vec<Entry> = std::mem::take(&mut out.found)
+        .into_iter()
+        .zip(std::mem::take(&mut out.conv))
+        .zip(std::mem::take(&mut out.games).into_iter().map(Some))
+        .map(|((f, c), g)| (f, c, g))
+        .collect();
+    for grp in groups {
+        match chosen_set(&entries, grp) {
+            Ok((used, made)) => {
+                // the games the discs came from: what's left of each, a
+                // game of its own for each disc
+                let mut from: Vec<usize> = used.iter().map(|(e, _)| *e).collect();
+                from.sort_unstable();
+                from.dedup();
+                let mut left = Vec::new();
+                for &e in &from {
+                    let (f, c, _) = &entries[e];
+                    for (k, (u, cu)) in f.units.iter().zip(c).enumerate() {
+                        if !used.contains(&(e, k)) {
+                            let u = plain(u.clone());
+                            left.push((Found { name: stem(&u.main), units: vec![u], title: None, ..f.clone() }, vec![cu.clone()], None));
+                        }
+                    }
+                }
+                for &e in from.iter().rev() {
+                    entries.remove(e);
+                }
+                entries.extend(left);
+                entries.push((made.0, made.1, None));
+            }
+            Err(why) => out.ungrouped.push(LeftOut { path: grp.name.clone(), why }),
+        }
+    }
+    entries.sort_by_key(|(f, _, _)| f.name.to_lowercase());
+    for (id, (f, c, g)) in entries.into_iter().enumerate() {
+        let g = match g {
+            Some(mut g) => {
+                g.id = id;
+                g
+            }
+            None => {
+                let (makes, needs) = wants(&f, &c);
+                game(id, &f, &c, makes, needs, card)
+            }
+        };
+        out.found.push(f);
+        out.conv.push(c);
+        out.games.push(g);
+    }
+    let look = out.looked;
+    look_media(out, picked, look, &mut |_| {});
+}
+
+/// A found game with what its discs can be made into, and its game for
+/// the page where nothing of it changed (regroup)
+type Entry = (Found, Vec<convert::Unit>, Option<Game>);
+
+/// The game a player's group makes, and where each of its discs was (its
+/// game's place in `entries`, the disc's in that game); Err says why it
+/// can't be made
+type Chosen = (Vec<(usize, usize)>, (Found, Vec<convert::Unit>));
+fn chosen_set(entries: &[Entry], grp: &DiscGroup) -> Result<Chosen, String> {
+    if grp.name.trim().is_empty() || !card_name(&format!(".{}", grp.name)) || !card_name(&format!("{}.m3u", grp.name)) {
+        return Err(format!("has a name the card can't take: {}", grp.name));
+    }
+    if grp.discs.is_empty() {
+        return Err("names no discs".into());
+    }
+    let mut used = Vec::new();
+    for d in &grp.discs {
+        let want = Path::new(d);
+        let at = entries.iter().enumerate().find_map(|(e, (f, _, _))| f.units.iter().position(|u| u.main == want).map(|k| (e, k)))
+            .ok_or_else(|| format!("{} isn't a disc found here", file_name(want)))?;
+        if used.contains(&at) {
+            return Err(format!("names {} twice", file_name(want)));
+        }
+        used.push(at);
+    }
+    let units = as_set(used.iter().map(|&(e, k)| plain(entries[e].0.units[k].clone())).collect())?;
+    let conv = used.iter().map(|&(e, k)| entries[e].1[k].clone()).collect();
+    let first = &entries[used[0].0].0;
+    // The game's shelf must take every disc's file
+    let fits = |t: &&'static str| units.iter().all(|u| takers(&u.main).contains(t));
+    let tag = first.tag.filter(fits);
+    let choices = first.choices.iter().copied().filter(fits).collect();
+    Ok((used, (Found { name: grp.name.clone(), units, title: Some(grp.name.clone()), tag, choices, why: first.why.clone() }, conv)))
+}
+
+/// The playlist the copy would write for discs `paths` on this computer,
+/// in order, as one game (the Make .m3u pane's, nothing written): its
+/// name, the playlist's name and text, and each file with its path in the
+/// shelf's folder on the card. `name`: the player's, else the name the
+/// discs share without "(Disc N)", else the first one's
+#[derive(Serialize, Clone, Debug, PartialEq)]
+pub struct M3uPlan {
+    pub name: String,
+    pub m3u: String,
+    pub text: String,
+    pub files: Vec<(String, String)>,
+}
+
+pub fn m3u_plan(paths: &[PathBuf], name: Option<&str>) -> Result<M3uPlan, String> {
+    let first = paths.first().ok_or("No discs chosen.")?;
+    let titled = |p: &Path| beehive::multidisc::disc_number(&stem(p)).map_or_else(|| stem(p), |(t, _)| t);
+    let name = match name.map(str::trim).filter(|n| !n.is_empty()) {
+        Some(n) => n.to_string(),
+        None => titled(first),
+    };
+    if !card_name(&format!(".{name}")) || !card_name(&format!("{name}.m3u")) {
+        return Err(format!("The card can't take the name {name}."));
+    }
+    let units = paths.iter().map(|p| {
+        if !p.is_file() {
+            return Err(format!("{} isn't there.", p.display()));
+        }
+        sheet_files(p).and_then(|named| unit(p, &named)).map_err(|why| format!("{} {why}.", file_name(p)))
+    }).collect::<Result<Vec<Unit>, String>>()?;
+    let units = as_set(units).map_err(|why| format!("The discs: {why}."))?;
+    let (files, text) = hidden_set(&name, &units);
+    Ok(M3uPlan {
+        m3u: format!("{name}.m3u"),
+        name,
+        text,
+        files: files.into_iter().map(|(p, rel, _)| (p.display().to_string(), rel.join("/"))).collect(),
+    })
 }
 
 fn dest(volume: &Path, folder: &str, rel: &[String]) -> PathBuf {
@@ -1939,7 +2142,7 @@ fn handed(f: &std::fs::File) -> std::io::Result<()> {
 
 /// The card told to write out what it holds (macOS: F_FULLFSYNC, through any
 /// file on it; elsewhere each file's fsync did that already)
-fn written_out(any: &Path) -> std::io::Result<()> {
+pub(crate) fn written_out(any: &Path) -> std::io::Result<()> {
     #[cfg(target_os = "macos")]
     {
         use std::os::unix::io::AsRawFd;
@@ -2190,6 +2393,72 @@ mod tests {
         assert_eq!(s.left_out.len(), 1);
         assert!(s.left_out[0].why.contains("Gone.bin"), "{:?}", s.left_out);
         assert!(s.placed(z.id, "PS1").is_err());
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn the_players_groups_are_one_game_each_in_their_order() {
+        let d = temp("groups");
+        // two discs grouped by name, a disc of a near-miss name, and one in
+        // another folder picked apart
+        file(&d, "PSX/Quest (Disc 1).chd", b"not a chd");
+        file(&d, "PSX/Quest (Disc 2).chd", b"not a chd");
+        file(&d, "PSX/Quest - Disc Three.chd", b"not a chd");
+        file(&d, "More/PSX/Quest (Disc 4).chd", b"not a chd");
+        file(&d, "PSX/Solo.chd", b"not a chd");
+        let picked = [d.join("PSX"), d.join("More")];
+        let looks: Vec<Scan> = picked.iter().map(|p| scan(std::slice::from_ref(p), None, &mut |_| {}, &|| false)).collect();
+        let mut s = merge(looks.clone());
+        assert_eq!(found(&s, "Quest").discs, 2, "grouped by name on its own");
+        let disc = |rel: &str| d.join(rel).display().to_string();
+        let groups = [DiscGroup {
+            name: "Quest Saga".into(),
+            discs: vec![disc("PSX/Quest (Disc 2).chd"), disc("PSX/Quest (Disc 1).chd"), disc("PSX/Quest - Disc Three.chd"), disc("More/PSX/Quest (Disc 4).chd")],
+        }];
+        regroup(&mut s, &picked, &groups, None);
+        assert!(s.ungrouped.is_empty(), "{:?}", s.ungrouped);
+        let g = found(&s, "Quest Saga");
+        assert_eq!((g.tag.as_deref(), g.discs), (Some("PS1"), 4));
+        assert_eq!(s.placed(g.id, "PS1").unwrap().playlist.unwrap(), ("Quest Saga.m3u".to_string(),
+            ".Quest Saga/Quest (Disc 2).chd\n.Quest Saga/Quest (Disc 1).chd\n.Quest Saga/Quest - Disc Three.chd\n.Quest Saga/Quest (Disc 4).chd\n".to_string()));
+        assert_eq!(s.games.iter().map(|g| g.name.as_str()).collect::<Vec<_>>(), ["Quest Saga", "Solo"]);
+        assert!(s.games.iter().enumerate().all(|(i, g)| g.id == i));
+        // a group taking part of the automatic one: the disc left is a game
+        // of its own; one naming a disc not found changes nothing
+        let mut s = merge(looks);
+        regroup(&mut s, &picked, &[
+            DiscGroup { name: "Two".into(), discs: vec![disc("PSX/Quest (Disc 2).chd"), disc("PSX/Quest - Disc Three.chd")] },
+            DiscGroup { name: "Nope".into(), discs: vec![disc("PSX/Gone.chd")] },
+            DiscGroup { name: "Bad/Name".into(), discs: vec![disc("PSX/Solo.chd")] },
+        ], None);
+        let mut names: Vec<(&str, usize)> = s.games.iter().map(|g| (g.name.as_str(), g.discs)).collect();
+        names.sort();
+        assert_eq!(names, [("Quest (Disc 1)", 1), ("Quest (Disc 4)", 1), ("Solo", 1), ("Two", 2)]);
+        assert_eq!(s.ungrouped.iter().map(|l| l.path.as_str()).collect::<Vec<_>>(), ["Nope", "Bad/Name"]);
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn the_playlist_planned_is_the_one_the_copy_writes() {
+        let d = temp("plan");
+        file(&d, "Saturn/Panzer (Disc 1).cue", b"FILE \"Panzer (Disc 1).bin\" BINARY\n  TRACK 01 MODE1/2352\n    INDEX 01 00:00:00\n");
+        file(&d, "Saturn/Panzer (Disc 1).bin", &[0; 2352]);
+        file(&d, "Saturn/Panzer (Disc 2).cue", b"FILE \"Panzer (Disc 2).bin\" BINARY\n  TRACK 01 MODE1/2352\n    INDEX 01 00:00:00\n");
+        file(&d, "Saturn/Panzer (Disc 2).bin", &[0; 2352]);
+        let discs = [d.join("Saturn/Panzer (Disc 1).cue"), d.join("Saturn/Panzer (Disc 2).cue")];
+        let p = m3u_plan(&discs, None).unwrap();
+        let s = scan(&[d.join("Saturn")], None, &mut |_| {}, &|| false);
+        let placed = s.placed(found(&s, "Panzer").id, "SATURN").unwrap();
+        assert_eq!((p.name.as_str(), p.m3u.as_str()), ("Panzer", "Panzer.m3u"));
+        assert_eq!(Some((p.m3u.clone(), p.text.clone())), placed.playlist);
+        assert_eq!(p.files.iter().map(|f| f.1.as_str()).collect::<Vec<_>>(),
+                   [".Panzer/Panzer (Disc 1).cue", ".Panzer/Panzer (Disc 1).bin", ".Panzer/Panzer (Disc 2).cue", ".Panzer/Panzer (Disc 2).bin"]);
+        // the player's name and order
+        let p = m3u_plan(&[discs[1].clone(), discs[0].clone()], Some("Panzer Dragoon")).unwrap();
+        assert_eq!(p.text, ".Panzer Dragoon/Panzer (Disc 2).cue\n.Panzer Dragoon/Panzer (Disc 1).cue\n");
+        assert!(m3u_plan(&discs, Some("a:b")).is_err());
+        assert!(m3u_plan(&[d.join("Saturn/Gone.cue")], None).is_err());
+        assert!(m3u_plan(&[], None).is_err());
         std::fs::remove_dir_all(&d).unwrap();
     }
 

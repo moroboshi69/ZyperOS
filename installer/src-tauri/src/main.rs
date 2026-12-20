@@ -16,6 +16,8 @@ mod cards;
 mod cardindex;
 mod cardbak;
 mod cardprob;
+mod cardav;
+mod cardm3u;
 mod cardcomp;
 mod carddel;
 mod cardgames;
@@ -514,6 +516,46 @@ async fn card_audio_delete(card: String, names: Vec<(audio::Kind, String)>) -> R
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+/// The files of one of the card's Audio and Video folders (cardav.rs):
+/// `kind` "music", "menu", "books" or "videos"; `folder` a path under its
+/// folder, "" for the folder itself
+#[tauri::command]
+async fn card_av_files(card: String, kind: audio::Kind, folder: String) -> Result<Vec<cardav::AvFile>, String> {
+    let volume = card_volume(&card)?;
+    tauri::async_runtime::spawn_blocking(move || cardav::files(&volume, kind, &folder)).await.map_err(|e| e.to_string())?
+}
+
+/// The SD card changes staged in the Card view (renames, moves, new
+/// folders, deletes), made in order when Copy Files starts, before the
+/// copy (cardav::apply); "card-changes" events say how far it got
+#[tauri::command]
+async fn card_apply_changes(app: AppHandle, card: String, ops: Vec<cardav::Op>) -> Result<Vec<cardav::Applied>, String> {
+    let volume = card_volume(&card)?;
+    tauri::async_runtime::spawn_blocking(move || cardav::apply(&volume, &ops, &mut |p| { let _ = app.emit("card-changes", p); }))
+        .await
+        .map_err(|e| e.to_string())
+}
+
+/// Make .m3u on the card (cardm3u.rs): `discs`, launch files in the
+/// shelf's folder of `system` (its tag or folder), made one game `name`
+#[tauri::command]
+async fn card_make_m3u(app: AppHandle, card: String, system: String, name: String, discs: Vec<String>) -> Result<cardm3u::Made, String> {
+    let volume = card_volume(&card)?;
+    app.state::<CardFiles>().writing.store(true, Ordering::SeqCst);
+    let a = app.clone();
+    let r = tauri::async_runtime::spawn_blocking(move || cardm3u::make(&volume, &system, &name, &discs)).await.map_err(|e| e.to_string());
+    card_written(&a);
+    r?
+}
+
+/// The playlist the copy would write for discs on this computer, in
+/// order, as one game (games::m3u_plan): nothing is written
+#[tauri::command]
+async fn m3u_plan(paths: Vec<String>, name: Option<String>) -> Result<games::M3uPlan, String> {
+    let paths: Vec<PathBuf> = paths.into_iter().map(PathBuf::from).collect();
+    tauri::async_runtime::spawn_blocking(move || games::m3u_plan(&paths, name.as_deref())).await.map_err(|e| e.to_string())?
 }
 
 /// The screen of the handheld a card is for (its board's own where the
@@ -1657,7 +1699,9 @@ fn scan_details(app: AppHandle, scan: u64, id: usize) -> Result<Option<esmedia::
 /// (games.rs), and which of them the card (`card`, by its id) has already.
 /// "scanning" events say how far it got; stop_scan stops it
 #[tauri::command]
-async fn scan_games(app: AppHandle, paths: Vec<String>, card: Option<String>, media: Option<games::MediaLook>) -> Result<games::Scan, String> {
+/// `groups`: discs the player put together as one game, each made one
+/// after the folders' looks are joined (games::regroup)
+async fn scan_games(app: AppHandle, paths: Vec<String>, card: Option<String>, media: Option<games::MediaLook>, groups: Option<Vec<games::DiscGroup>>) -> Result<games::Scan, String> {
     // what of the games' lists and media to read: the Covers and videos
     // switches on
     let want = media.unwrap_or(games::MediaLook::ALL);
@@ -1724,7 +1768,9 @@ async fn scan_games(app: AppHandle, paths: Vec<String>, card: Option<String>, me
             looked.push((p.clone(), volume.clone(), s));
         }
         let all = stop.load(Ordering::Relaxed);
-        (games::merge(looked.iter().map(|(_, _, s)| s.clone()).collect()), looked, all)
+        let mut joined = games::merge(looked.iter().map(|(_, _, s)| s.clone()).collect());
+        games::regroup(&mut joined, &paths, &groups.unwrap_or_default(), card.as_deref());
+        (joined, looked, all)
     })
     .await
     .map_err(|e| e.to_string())?;
@@ -3776,7 +3822,7 @@ fn main() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![test_build, list_cards, latest_zyperos, installer_update, download_update,
-                                                 restart_to_update, open_installer_releases, check_image, pick_image, pick_bios, find_bios, card_bios_delete, bios_info, card_usage, index_card, session::session_load, session::session_save, session::session_clear, games_room, measure_game, pm_prefetch, pm_prefetch_stop, session::made_kept, session::made_clear, pause_compressing, compress_ahead, track_open, track_read, track_close, cover_bytes, handheld_screen, compress_ahead_av, pick_av, scan_audio, card_audio, card_audio_delete, audio_bytes, video_encoder, open_games, eject_card,
+                                                 restart_to_update, open_installer_releases, check_image, pick_image, pick_bios, find_bios, card_bios_delete, bios_info, card_usage, index_card, session::session_load, session::session_save, session::session_clear, games_room, measure_game, pm_prefetch, pm_prefetch_stop, session::made_kept, session::made_clear, pause_compressing, compress_ahead, track_open, track_read, track_close, cover_bytes, handheld_screen, compress_ahead_av, pick_av, scan_audio, card_audio, card_audio_delete, card_av_files, card_apply_changes, card_make_m3u, m3u_plan, audio_bytes, video_encoder, open_games, eject_card,
                                                  check_pico8, pick_pico8, portmaster_latest, boards, start,
                                                  cancel, prefetch, prefetch_stop, handheld_release, pick_games, scan_games, card_games, art_fetch, art_kept, art_forget, pick_art_file, card_art_put, card_art_remove, pick_video_file, card_video_put, card_video_remove, card_game_info, card_media, card_badge, game_sha1, game_tracks, game_check, show_game, scan_media, scan_details, card_delete, card_rename, card_title, card_set, card_details, backup_folder, pick_backup_folder, card_backup, card_backup_stop, show_backup, game_parts, game_save_music, card_compress_offer, card_compress, card_compress_stop, pick_replace_file, card_replace_preview, card_replace, card_replace_stop, pick_missing_file, card_add_missing, stop_scan,
             pick_keep_folder,

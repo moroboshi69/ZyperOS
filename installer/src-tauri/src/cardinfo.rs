@@ -145,6 +145,7 @@ pub fn facts(volume: &Path, games: &mut [crate::cardgames::CardGame]) {
     type Indexed = (crate::esmedia::List, HashMap<String, Vec<usize>>);
     let mut lists: HashMap<&'static str, Option<Indexed>> = HashMap::new();
     let favs = Library::open(volume).ok().flatten().map(|l| l.favorites()).unwrap_or_default();
+    crate::cardprob::find(volume, games);
     for g in games.iter_mut() {
         g.missing = crate::cardprob::missing(volume, g.folder, &g.file);
         let hooked = crate::games::SHELVES.iter().any(|s| s.folder == g.folder && s.exts.contains(&"scummvm"));
