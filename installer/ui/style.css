@@ -475,18 +475,19 @@ picture { display: contents; }
 	align-items: center;
 	min-width: 0;
 	padding: 12px 8px 10px;
-	background: var(--surface);
-	border: var(--frame) solid var(--edge);
+	/* no boxes in either view (agreed 2026-12-20): the edge kept, clear, so nothing moves */
+	background: none;
+	border: var(--frame) solid transparent;
 	border-radius: var(--radius-panel);
-	box-shadow: var(--card-lift);
 	color: var(--text);
 	transition: transform var(--move) var(--out), border-color var(--quick) var(--out), background var(--quick) var(--out);
 }
-.pick:hover:not(.on) { transform: translateY(-2px); border-color: var(--text-dim); }
+.pick:hover:not(.on) { transform: translateY(-2px); }
 /* No boxes before one is chosen (agreed 2026-12-18): the handhelds stand on
  * the page, a shadow under each; pointing at one lifts it, its shadow lit */
 section:not(.chosen) .picks { gap: 22px 12px; }
-section:not(.chosen) .pick { background: none; border: 0; box-shadow: none; padding: 8px 4px 4px; }
+/* (its edge none, and clear: a border: 0 is the text color, which faded on each switch of views) */
+section:not(.chosen) .pick { border: 0 solid transparent; padding: 8px 4px 4px; }
 section:not(.chosen) .pick .pic { position: relative; height: 165px; }
 section:not(.chosen) .pick .pic::after { content: ""; position: absolute; left: 14%; right: 14%; bottom: -8px; height: 16px; border-radius: 50%;
 	background: radial-gradient(closest-side, rgba(0, 0, 0, 0.6), transparent); z-index: 0; transition: background var(--quick) var(--out); }
@@ -519,7 +520,8 @@ section:not(.chosen) .pick:focus-visible .pick-name b { color: var(--accent-ink)
 }
 .pick-name b { font-weight: 600; font-size: var(--menu); }
 .pick .test, .pick .pick-note { font-size: var(--meta); color: var(--text-dim); }
-.pick.on { border-color: var(--accent-ink); }
+/* the chosen one: its name in the accent, no box */
+.pick.on .pick-name b { color: var(--accent-ink); }
 
 .chosen .picks { display: flex; justify-content: center; gap: 8px; margin-top: 16px; }
 .chosen .pick { width: 78px; flex: none; padding: 6px 4px; border-radius: var(--radius-row); }
@@ -527,8 +529,7 @@ section:not(.chosen) .pick:focus-visible .pick-name b { color: var(--accent-ink)
 .chosen .pick-name b { font-size: 11px; font-weight: 400; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 68px; }
 .chosen .pick .test, .chosen .pick .pick-note { display: none; }
 /* the chosen one in the strip, ringed: clicked again, it deselects */
-.chosen .pick.on { opacity: 1; border-color: var(--accent-ink); }
-.chosen .pick.on:hover { border-color: var(--text-dim); }
+.chosen .pick.on { opacity: 1; }
 
 .hero {
 	display: grid;
@@ -536,10 +537,9 @@ section:not(.chosen) .pick:focus-visible .pick-name b { color: var(--accent-ink)
 	gap: 22px;
 	align-items: center;
 	padding: 18px 22px;
-	background: var(--surface);
-	border: var(--frame) solid var(--accent-ink);
+	/* no box (agreed 2026-12-20): the handheld and its words stand on the page */
+	border: var(--frame) solid transparent;
 	border-radius: var(--radius-panel);
-	box-shadow: var(--card-lift), var(--ring);
 }
 .hero-shot { position: relative; display: block; justify-self: center; }
 .hero-shot .pick-poster { filter: drop-shadow(0 12px 20px rgba(var(--ink-rgb), 0.4)); }
