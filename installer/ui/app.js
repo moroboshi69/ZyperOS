@@ -4619,7 +4619,7 @@ function cardGamesFor(card) {
 	if (!want) return;
 	invoke("card_games", { card: card.id }).then((list) => {
 		if (g.cardFor !== want) return;
-		g.cardGames = list.map((x, i) => ({ ...x, id: i }));
+		g.cardGames = list.map((x, i) => ({ ...x, id: i, name: cardWait.to.get(ckey(x)) || x.name }));
 		// its systems open, as the Computer list's, when there are few games
 		// (on each read, as the Computer list on each look: the ones opened stay)
 		const was = g.cardOpenFor === card.id && g.cardOpen ? g.cardOpen : null;
@@ -4724,7 +4724,7 @@ function renderCardTable() {
 	const body = $("ct-body");
 	const q = g.search.trim().toLowerCase();
 	if (g.probs && !(g.cardGames || []).some(hasProb)) g.probs = false;
-	const all = inSystems((g.cardGames || []).filter((x) => (!q || x.name.toLowerCase().includes(q)) && (!g.probs || hasProb(x))), cardCompare, g.cardSort);
+	const all = inSystems((g.cardGames || []).filter((x) => !cardGone(x) && (!q || x.name.toLowerCase().includes(q)) && (!g.probs || hasProb(x))), cardCompare, g.cardSort);
 	const open = g.cardOpen || new Set(), every = !!q || !!g.probs;
 	const list = every ? all : all.filter((x) => open.has(x.tag));
 	renderCardTable.all = all;
@@ -5162,16 +5162,23 @@ $("ct-del").addEventListener("click", () => state.av.kind === "audio" ? avDelAsk
 // Audio and Video's moves, renames and deletes are kept apart (addfiles.js,
 // with their Undo) and made first (window.cardOpsRun)
 const cardStage = [];
-function stageCard(line, run) {
-	cardStage.push({ line, run });
+function stageCard(line, run, key) {
+	cardStage.push({ line, run, key });
 	render();
 }
+// a card game's waiting changes: deleted ones leave the list, renamed ones show their new name
+const cardWait = { del: new Set(), ren: new Map(), to: new Map() };
+const cardGone = (x) => cardWait.del.has(ckey(x));
 async function cardStageRun() {
 	if (window.cardOpsRun) await window.cardOpsRun();
 	while (cardStage.length) {
 		await cardStage[0].run();
 		cardStage.shift();
 	}
+	cardWait.del.clear();
+	cardWait.ren.clear();
+	cardWait.to.clear();
+	state.games.cardAsk++;
 }
 
 // Problems: what is wrong with a card game, found exactly (cardprob.rs): a
@@ -5270,7 +5277,7 @@ function delAsk(list) {
 		h("h2", { id: "del-title", text: n === 1 ? "Delete this game from the card?" : "Delete " + n.toLocaleString() + " games from the card?" }),
 		h("p", { class: "del-names", text: names }),
 		h("p", { class: "s-note", text: "Also deleted: " + (n === 1 ? "its" : "their") + " " + [...also, "details and play history"].join(", ") + ". Frees about " + size(frees) + "." }),
-		h("p", { class: "s-note", text: "As the handheld's Delete Game. This can't be undone." }),
+		h("p", { class: "s-note", text: "As the handheld's Delete Game, at Copy Files. It can't be undone then." }),
 		h("div", { class: "p-foot" }, said, cancel, go));
 	$("del-veil").hidden = false;
 	go.focus();
@@ -5279,6 +5286,11 @@ function delAsk(list) {
 async function delRun(said, cancel, go) {
 	const g = state.games, card = gamesCard();
 	if (!card) return;
+	// (waits for Copy Files, as every SD card change does)
+	for (const x of del.list) delStage(card.id, x);
+	del.list = [];
+	render();
+	return delClose();
 	del.running = true;
 	go.disabled = true;
 	cancel.textContent = "Stop";
@@ -5605,7 +5617,7 @@ function sheetDeleteAsk(x, info) {
 	const row = h("div", null,
 		h("p", null, "Delete ", h("b", { text: x.name }), " from the card?"),
 		also.length ? h("p", { class: "s-note", text: "Also deleted: its " + also.join(", ") + ", and its states." }) : null,
-		h("p", { class: "s-note", text: "As the handheld's Delete Game. This can't be undone." }),
+		h("p", { class: "s-note", text: "As the handheld's Delete Game, at Copy Files. It can't be undone then." }),
 		h("div", null, said, cancelBtn(), go));
 	return row;
 }
@@ -5785,6 +5797,19 @@ function sheetBackup(x, info) {
 // The game renamed on the card, its sheet read again under its new name
 function sheetRename(x, typed, row) {
 	const ask = sheet.ask, was = x.name;
+	{
+		// (made at Copy Files; its file's new name read back then)
+		const key = ckey(x), { tag, folder, file } = x, card = gamesCard().id, name = typed.trim();
+		for (let i = cardStage.length - 1; i >= 0; i--) if (cardStage[i].key === key) cardStage.splice(i, 1);
+		if (!cardWait.ren.has(key)) cardWait.ren.set(key, was);
+		if (name !== cardWait.ren.get(key)) stageCard("Rename “" + cardWait.ren.get(key) + "” to “" + name + "”", () => invoke("card_rename", { card, tag, folder, file, name }), key);
+		else cardWait.ren.delete(key);
+		if (cardWait.ren.has(key)) cardWait.to.set(key, name); else cardWait.to.delete(key);
+		x.name = name;
+		sheet.said = "Renamed at Copy Files.";
+		render();
+		return sheetDraw();
+	}
 	let said = row.querySelector(".s-said");
 	if (!said) row.append(" ", said = h("span", { class: "s-said", role: "status" }));
 	said.className = "s-said";
@@ -5812,9 +5837,29 @@ function sheetRename(x, typed, row) {
 	});
 }
 
+// A card game's delete, made at Copy Files; a rename waiting for it gives way
+function delStage(card, x) {
+	const key = ckey(x), g = state.games;
+	for (let i = cardStage.length - 1; i >= 0; i--) if (cardStage[i].key === key) cardStage.splice(i, 1);
+	cardWait.ren.delete(key);
+	cardWait.to.delete(key);
+	cardWait.del.add(key);
+	g.cardOn.delete(key);
+	g.cardSel.delete(key);
+	const { tag, folder, file } = x;
+	stageCard("Delete “" + x.name + "”", () => invoke("card_delete", { card, tag, folder, file }), key);
+}
 // The game deleted from the card, then the next one's sheet, the card read again
 function sheetDelete(x, said, row) {
 	const ask = sheet.ask;
+	{
+		delStage(gamesCard().id, x);
+		sheet.list = sheet.list.filter((y) => y !== x);
+		if (!sheet.list.length) return sheetClose();
+		sheet.at = Math.min(sheet.at, sheet.list.length - 1);
+		sheet.said = x.name + " is deleted at Copy Files.";
+		return sheetDraw();
+	}
 	row.querySelectorAll("button").forEach((e) => { e.disabled = true; });
 	said.className = "s-said";
 	said.textContent = "Deleting…";

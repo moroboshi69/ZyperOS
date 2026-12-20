@@ -2021,7 +2021,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 			let k, name, file = null;
 			if (row.dataset.avTrack && row.dataset.avTrack.startsWith("card\n")) { const id = row.dataset.avTrack.split("\n"); k = id[1]; name = id[2]; file = id.slice(3).join("\n"); }
 			else { const t = row.querySelector("[data-av-ctick]"); if (!t) return null; [k, name] = t.dataset.avCtick.split("\n"); }
-			const item = E("state.av.card").find((x) => x.kind === k && x.name === name);
+			const item = (E("state.av.card") || []).find((x) => x.kind === k && x.name === name);
 			if (!item) return null;
 			const list = item.dir ? filesOf(k, name, item) : [[name, name.split(".").pop().toUpperCase(), item.bytes]];
 			// (the card's own place: where it's mounted, then the part's folder)
@@ -2368,7 +2368,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 				const all = r.rels.map(([n, ext]) => ({ name: n, ext }));
 				what = { onCard: false, k: r.k, name: r.name, itemKey: w.__mi, all, tracks: x.type === "item" ? all : all.filter((t) => t.name === x.rel) };
 			} else {
-				const it = E("state.av.card").find((y) => y.kind === x.k && y.name === x.name); if (!it) continue;
+				const it = (E("state.av.card") || []).find((y) => y.kind === x.k && y.name === x.name); if (!it) continue;
 				const all = it.dir ? filesOf(x.k, x.name, it).map(([n, ext]) => ({ name: n, ext })) : [{ name: x.name, ext: x.name.split(".").pop().toUpperCase() }];
 				what = { onCard: true, k: x.k, name: x.name, item: it, all, tracks: x.type === "cfile" ? all.filter((t) => t.name === x.file) : all };
 			}
@@ -2675,7 +2675,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 	};
 	const srcFiles = (src) => {
 		if (src.view === "add") { w.__mvq = src.type === "item" ? src.key : src.itemKey; return E(`(() => { const [k, so, nm] = window.__mvq.split("\\n"), it = state.av.items[k].find((x) => x.source === so && x.name === nm); return it ? it.tracks.map((t) => ({ name: t.rel.split("/").pop(), rel: t.rel, ext: t.ext, bad: !!t.wont && !t.converts })) : []; })()`).filter((f) => src.type === "item" || f.rel === src.rel); }
-		const x = E("state.av.card").find((y) => y.kind === src.k && y.name === src.name);
+		const x = (E("state.av.card") || []).find((y) => y.kind === src.k && y.name === src.name);
 		if (!x) return [];
 		if (src.type === "cfile") return filesOf(src.k, src.name, x).filter((f) => f[0] === src.file).map(([f, ext]) => ({ name: f, ext }));
 		return x.dir ? filesOf(src.k, src.name, x).map(([f, ext]) => ({ name: f, ext })) : [{ name: x.name, ext: x.name.split(".").pop().toUpperCase() }];
@@ -2693,7 +2693,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		if (row.dataset.avTrack && row.dataset.avTrack.startsWith("card\n")) { const id = row.dataset.avTrack.split("\n"); return { view: "card", type: "cfile", k: id[1], name: id[2], file: id.slice(3).join("\n"), from: where(id[1], id[2]) }; }
 		const t = row.querySelector("[data-av-ctick]");
 		if (!t) return null;
-		const [k, name] = t.dataset.avCtick.split("\n"), x = E("state.av.card").find((y) => y.kind === k && y.name === name);
+		const [k, name] = t.dataset.avCtick.split("\n"), x = (E("state.av.card") || []).find((y) => y.kind === k && y.name === name);
 		return x ? { view: "card", type: "citem", k, name, dir: !!x.dir, from: where(k) } : null;
 	};
 	const tgtOf = (row, src) => {
@@ -2750,7 +2750,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		const p = id.split("\n");
 		if (view === "add") return p.length === 3 ? { view, type: "item", key: id, k: p[0], name: p[2], from: where(p[0]) }
 			: { view, type: "track", key: id, itemKey: p.slice(0, 3).join("\n"), k: p[0], rel: p.slice(3).join("\n"), name: p.slice(3).join("\n").split("/").pop(), from: where(p[0], p[2]) };
-		if (p.length === 2) { const x = E("state.av.card").find((y) => y.kind === p[0] && y.name === p[1]); return x ? { view, type: "citem", k: p[0], name: p[1], dir: !!x.dir, from: where(p[0]) } : null; }
+		if (p.length === 2) { const x = (E("state.av.card") || []).find((y) => y.kind === p[0] && y.name === p[1]); return x ? { view, type: "citem", k: p[0], name: p[1], dir: !!x.dir, from: where(p[0]) } : null; }
 		return { view, type: "cfile", k: p[0], name: p[1], file: p.slice(2).join("\n"), from: where(p[0], p[1]) };
 	};
 	// the highlighted ones to act on: an album with some of its own songs counts once, as the album
@@ -2802,7 +2802,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 	const hlPrune = () => {
 		if (!isAvList()) return;
 		const view = vkey(), set = hl[view];
-		for (const id of [...set]) if (!srcFromId(view, id) || (view === "add" && !E(`(() => { const p = ${JSON.stringify(id)}.split("\\n"), it = (state.av.items[p[0]] || []).find((x) => x.source === p[1] && x.name === p[2]); return !!it && (p.length === 3 || it.tracks.some((t) => t.rel === p.slice(3).join("\\n"))); })()`)) || (view === "card" && id.split("\n").length === 3 && !(() => { const p = id.split("\n"), x = E("state.av.card").find((y) => y.kind === p[0] && y.name === p[1]); return x && filesOf(p[0], p[1], x).some((f) => f[0] === p.slice(2).join("\n")); })())) set.delete(id);
+		for (const id of [...set]) if (!srcFromId(view, id) || (view === "add" && !E(`(() => { const p = ${JSON.stringify(id)}.split("\\n"), it = (state.av.items[p[0]] || []).find((x) => x.source === p[1] && x.name === p[2]); return !!it && (p.length === 3 || it.tracks.some((t) => t.rel === p.slice(3).join("\\n"))); })()`)) || (view === "card" && id.split("\n").length === 3 && !(() => { const p = id.split("\n"), x = (E("state.av.card") || []).find((y) => y.kind === p[0] && y.name === p[1]); return x && filesOf(p[0], p[1], x).some((f) => f[0] === p.slice(2).join("\n")); })())) set.delete(id);
 		hlDraw();
 	};
 	setInterval(hlPrune, 600);
@@ -2845,7 +2845,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 	};
 	const hlDelete = async () => {
 		const srcs = hlSrcs("card");
-		const sizeOf = (x) => { const it = E("state.av.card").find((y) => y.kind === x.k && y.name === x.name); if (!it) return 0; return x.type === "cfile" ? (filesOf(x.k, x.name, it).find((f) => f[0] === x.file) || [0, 0, 0])[2] : it.bytes; };
+		const sizeOf = (x) => { const it = (E("state.av.card") || []).find((y) => y.kind === x.k && y.name === x.name); if (!it) return 0; return x.type === "cfile" ? (filesOf(x.k, x.name, it).find((f) => f[0] === x.file) || [0, 0, 0])[2] : it.bytes; };
 		const b = srcs.reduce((m, x) => m + sizeOf(x), 0);
 		const one = srcs.length === 1 ? "“" + (srcs[0].file || srcs[0].name) + "”" : srcs.length + " items";
 		record("card", "delete " + one, () => {
@@ -3123,7 +3123,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		if (folderish) return null;
 		if (row.dataset.avItem) return E(`state.av.open.has(${JSON.stringify(row.dataset.avItem)})`) ? null : row;
 		const t = row.querySelector("[data-av-ctick]"); if (!t || row.classList.contains("mk-file")) return null;
-		const x = E("state.av.card").find((y) => y.kind + "\n" + y.name === t.dataset.avCtick);
+		const x = (E("state.av.card") || []).find((y) => y.kind + "\n" + y.name === t.dataset.avCtick);
 		return x && x.dir && !cardOpen.has(t.dataset.avCtick) ? row : null;
 	};
 	let spring = null;
@@ -3251,7 +3251,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 	}, true);
 	d.addEventListener("click", (e) => { if (e.target.closest && e.target.closest(".mk-cmpbox")) e.stopPropagation(); }, true);
 	// the column heading's box: every item on the card
-	const cmpAllKeys = () => E("state.av.card").map((x) => x.kind + "\n" + x.name);
+	const cmpAllKeys = () => (E("state.av.card") || []).map((x) => x.kind + "\n" + x.name);
 	setInterval(() => {
 		if (E("state.games.view") !== "card") { const o = d.querySelector(".mk-cmphead"); if (o) o.remove(); return; }
 		const head = d.querySelector("#av-table .gt-head"); if (!head) return;
@@ -3468,7 +3468,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		for (const row of d.querySelectorAll("#av-body .gt-group[data-av-part]:not(.mk-empty):not(.mk-ghost)")) {
 			const k = row.dataset.avPart;
 			if (E("state.games.view") === "card") {
-				const its = E("state.av.card").filter((x) => x.kind === k);
+				const its = (E("state.av.card") || []).filter((x) => x.kind === k);
 				const key = "card" + JSON.stringify(its.map((x) => [x.bytes, x.dir]));
 				if (row.dataset.tot === key) continue;
 				row.dataset.tot = key;
@@ -4514,7 +4514,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 	const CMPN = { music: "128 kbps MP3", menu: "128 kbps MP3", books: "48 kbps M4B", videos: "1000 kbps MP4" };
 	let cmpCard = {};
 	const cmpAfter = (k, b) => Math.round(b * CMPK[k] / KBPS[k]);
-	const cmpFiles = (k, name) => { const it = E("state.av.card").find((y) => y.kind === k && y.name === name); return it && it.dir ? filesOf(k, name, it).map((f) => f[0]) : []; };
+	const cmpFiles = (k, name) => { const it = (E("state.av.card") || []).find((y) => y.kind === k && y.name === name); return it && it.dir ? filesOf(k, name, it).map((f) => f[0]) : []; };
 	const cmpState = (ck) => {
 		const p = ck.split("\n");
 		if (cmpOn(ck)) return "all";
@@ -4601,7 +4601,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 			const tick = row.querySelector("[data-av-ctick]");
 			if (!tick) continue;
 			const [k, name] = tick.dataset.avCtick.split("\n");
-			const item = E("state.av.card").find((x) => x.kind === k && x.name === name);
+			const item = (E("state.av.card") || []).find((x) => x.kind === k && x.name === name);
 			if (!item) { row.dataset.mk = "1"; continue; }
 			// a file on its own: at an album's level, with its type, length and quality
 			if (!item.dir) {
