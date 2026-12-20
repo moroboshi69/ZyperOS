@@ -1604,7 +1604,15 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 	// one Filter button beside Find; its menu lists the statuses the list has, with how many; any chosen show only those games
 	const chipBar = d.createElement("span");
 	chipBar.className = "mk-filter";
-	chipBar.innerHTML = `<button type="button" class="src-btn mk-fbtn" aria-haspopup="true"><svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><path d="M2 3h12l-4.6 5.4V13l-2.8 1.2V8.4z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg><span class="mk-flabel">Filter</span><span class="mk-fn" hidden></span></button><button type="button" class="mk-fclear" aria-label="Show every game" title="Show every game" hidden>×</button>`;
+	chipBar.innerHTML = `<button type="button" class="src-btn mk-fbtn" aria-haspopup="true"><svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><path d="M2 3h12l-4.6 5.4V13l-2.8 1.2V8.4z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg><span class="mk-flabel">Filter</span><span class="mk-fn" hidden></span></button><button type="button" class="mk-fclear" aria-label="Show every game" title="Show every game" hidden>×</button><button type="button" class="src-btn mk-fbtn mk-gbtn" aria-label="Group by system"><svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><path d="M2 3.5h12M5 6.5h9M5 9h9M2 12h12" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg></button>`;
+	// Group by system, both games lists: on, games under their systems; off, one list
+	chipBar.querySelector(".mk-gbtn").addEventListener("click", (e) => {
+		e.stopPropagation();
+		const g = zApp.state.games;
+		g.group = !g.group;
+		g.only = g.cardOnly = null;
+		zApp.render(); drawChips();
+	});
 	const drawChips = () => {
 		if (!d.getElementById("gt-tools")) return;
 		if (!chipBar.isConnected) d.getElementById("gt-search").after(chipBar);
@@ -1620,6 +1628,8 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		{ const b = chipBar.querySelector(".mk-fbtn"), f = chipBar.querySelector(".mk-fn"); const tip = n ? "Filter: " + (n === 1 ? label : on.map((c) => c[2]).concat(hid ? ["Not on the card"] : []).join(", ")) : "Filter"; if (b.dataset.tip !== tip) { b.dataset.tip = tip; b.title = tip; } b.setAttribute("aria-label", tip); f.hidden = !n; if (f.textContent !== String(n)) f.textContent = n; }
 		chipBar.querySelector(".mk-fbtn").classList.toggle("on", n > 0);
 		chipBar.querySelector(".mk-fclear").hidden = !n;
+		{ const b = chipBar.querySelector(".mk-gbtn"), on = !!zApp.state.games.group, tip = on ? "Group by system: on" : "Group by system: off";
+			b.hidden = view.endsWith("-av"); b.classList.toggle("mk-gon", on); b.setAttribute("aria-pressed", String(on)); if (b.dataset.tip !== tip) b.dataset.tip = tip; }
 	};
 	const fOpenMenu = () => {
 		const view = lkey(), C = chipsOf(view);

@@ -341,7 +341,10 @@ header.top { position: relative; }
 #gt-tools > #gt-search { order: 10 !important; margin-left: 4px !important; flex: 1 1 0 !important; min-width: 0 !important; max-width: none !important; width: auto !important; }
 #gt-tools > #gt-search, #gt-tools > .mk-filter { transition: flex-grow 1s var(--mk-jiggle), max-width 1s var(--mk-jiggle), padding 1s var(--mk-jiggle), opacity .2s, border-width .26s, margin 1s var(--mk-jiggle); }
 #gt-tools > #gt-search.mk-srchoff { flex-grow: 0 !important; padding-left: 0 !important; padding-right: 0 !important; border-width: 0 !important; opacity: 0; pointer-events: none; }
-#gt-tools > .mk-filter { max-width: 60px; overflow: hidden; }
+#gt-tools > .mk-filter { max-width: 100px; overflow: hidden; }
+/* Group by system: lit softly while on (its usual state), not filled as a filter is */
+.mk-gbtn.mk-gon { color: var(--accent) !important; border-color: color-mix(in srgb, var(--accent) 45%, transparent) !important; }
+.gt-group.only .gt-title { color: var(--accent); }
 #gt-tools > .mk-filter.mk-srchoff { max-width: 0; opacity: 0; pointer-events: none; margin-left: -8px !important; }
 @media (prefers-reduced-motion: reduce) { #gt-tools > #gt-search, #gt-tools > .mk-filter { transition: none; } }
 #gt-tools > .mk-filter { order: 11 !important; }

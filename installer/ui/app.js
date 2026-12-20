@@ -277,6 +277,8 @@ const state = {
 		// read for the card and the read named (cardFor), again after a
 		// write or Check it again (cardAsk)
 		view: "add", cardGames: null, cardFor: null, cardAsk: 0, cardError: null, cardSort: { key: "name", dir: 1 },
+		// Group by system (both lists), and the one system shown alone in each
+		group: true, only: null, cardOnly: null,
 		cardOn: new Set(), cardSel: new Set(), cardAnchor: null, cardTickAnchor: null, just: new Set(), justFirst: new Map(),
 		art: { on: true, how: "missing", dl: new Map(), running: false, stop: false, kept: null, ask: false, said: "", bad: false },
 		refused: new Map(), discsOpen: new Set(), biosFound: [], biosSkip: new Set(), checkCopies: false, biosAll: false, biosLooking: false, biosNote: null, biosAsk: null, biosDeleting: false,
@@ -4404,18 +4406,28 @@ function compareBy(key) {
 	}
 }
 
-// A list's order: in its systems, in their order, and inside each by the
-// heading chosen (`by`, of compareBy or cardCompare), either way; System
-// itself, or none, by name
-function inSystems(list, compare, sort) {
+// A list's order. Grouped by system (Group by system on): the systems in
+// their order, or by their games' total size when sorted by Size, and
+// inside each by the heading chosen (`by`, of compareBy or cardCompare),
+// either way; System itself, or none, by name. Not grouped: one list, by
+// the heading chosen, System included
+function inSystems(list, compare, sort, grouped = state.games.group) {
+	if (!grouped) return list.sort((a, b) => sort.dir * compare(sort.key)(a, b));
 	const by = sort.key === "system" ? "name" : sort.key, dir = sort.key === "system" ? 1 : sort.dir;
 	const inner = compare(by);
-	return list.sort((a, b) => (SYS_ORDER.get(a.tag) ?? 999) - (SYS_ORDER.get(b.tag) ?? 999) || dir * inner(a, b));
+	let sys = (a, b) => (SYS_ORDER.get(a.tag) ?? 999) - (SYS_ORDER.get(b.tag) ?? 999);
+	if (by === "size") {
+		const total = new Map();
+		for (const x of list) total.set(x.tag, (total.get(x.tag) || 0) + x.bytes);
+		const order = sys;
+		sys = (a, b) => dir * (total.get(a.tag) - total.get(b.tag)) || order(a, b);
+	}
+	return list.sort((a, b) => sys(a, b) || dir * inner(a, b));
 }
 // The headings' state: the one the games are sorted by inside their systems
 // (Name for System), and what a click on one does
 function sortHeads(heads, attr, sort) {
-	const key = sort.key === "system" ? "name" : sort.key;
+	const key = sort.key === "system" && state.games.group ? "name" : sort.key;
 	for (const b of heads) {
 		const k = b.dataset[attr], on = k === key;
 		if (!b.dataset.tip && !b.title) b.title = k === "system" ? "Sort by system"
@@ -4425,8 +4437,9 @@ function sortHeads(heads, attr, sort) {
 	}
 }
 function sortClick(sort, key, firstDown) {
-	const was = sort.key === "system" ? "name" : sort.key;
-	if (key === "system") { sort.key = "name"; sort.dir = 1; }
+	const grouped = state.games.group;
+	const was = sort.key === "system" && grouped ? "name" : sort.key;
+	if (key === "system" && grouped) { sort.key = "name"; sort.dir = 1; }
 	else if (was === key) sort.dir = -sort.dir;
 	else { sort.key = key; sort.dir = firstDown.includes(key) ? -1 : 1; }
 	render();
@@ -4436,8 +4449,13 @@ function sortClick(sort, key, firstDown) {
 // heading (all open while searching)
 function tableOrder() {
 	const g = state.games;
-	const list = inSystems(shownGames(), compareBy, g.sort);
+	// (one system alone: its heading clicked)
+	const list = inSystems(shownGames().filter((x) => !g.only || x.tag === g.only), compareBy, g.sort);
 	const rows = [], games = [];
+	if (!g.group) {
+		for (const x of list) { rows.push({ game: x }); games.push(x); }
+		return { rows, games };
+	}
 	let tag = null;
 	for (const x of list) {
 		if (x.tag !== tag) {
@@ -4583,8 +4601,9 @@ function discRows(x) {
 function groupRow(tag, list) {
 	const g = state.games;
 	const r = document.createElement("div");
-	r.className = "gt-row gt-group" + (g.open.has(tag) || g.search.trim() ? " open" : "");
+	r.className = "gt-row gt-group" + (g.open.has(tag) || g.search.trim() ? " open" : "") + (g.only === tag ? " only" : "");
 	r.dataset.group = tag;
+	r.title = g.only === tag ? "Show every system" : "Show only " + SHELF_NAME[tag];
 	r.style.setProperty("--sys", SYS_COLOR.get(tag) || "var(--text-dim)");
 	const tick = document.createElement("label");
 	tick.className = "gt-tick";
@@ -4614,7 +4633,7 @@ function renderTable() {
 	const dups = duplicates();
 	const order = tableOrder();
 	// (and what compressing makes of each, for its Compressed)
-	const key = JSON.stringify([g.sort, g.search, g.hideThere, [...g.open], [...g.discsOpen], g.paths, scan.id, [...g.refused.keys()],
+	const key = JSON.stringify([g.sort, g.group, g.only, g.search, g.hideThere, [...g.open], [...g.discsOpen], g.paths, scan.id, [...g.refused.keys()],
 		g.compress, g.make, g.preset, g.own, scan.looked]);
 	if (body.dataset.key !== key) {
 		const kids = [];
@@ -4778,12 +4797,12 @@ function renderCardTable() {
 	const body = $("ct-body");
 	const q = g.search.trim().toLowerCase();
 	if (g.probs && !(g.cardGames || []).some(hasProb)) g.probs = false;
-	const all = inSystems((g.cardGames || []).filter((x) => !cardGone(x) && (!q || x.name.toLowerCase().includes(q)) && (!g.probs || hasProb(x))), cardCompare, g.cardSort);
-	const open = g.cardOpen || new Set(), every = !!q || !!g.probs;
+	const all = inSystems((g.cardGames || []).filter((x) => !cardGone(x) && (!g.cardOnly || x.tag === g.cardOnly) && (!q || x.name.toLowerCase().includes(q)) && (!g.probs || hasProb(x))), cardCompare, g.cardSort);
+	const open = g.cardOpen || new Set(), every = !!q || !!g.probs || !g.group;
 	const list = every ? all : all.filter((x) => open.has(x.tag));
 	renderCardTable.all = all;
 	renderCardTable.list = list;
-	const key = JSON.stringify([g.cardFor, g.cardError, !!g.cardGames, [...cardWait.del], [...cardWait.to], q, g.cardSort, !!g.probs, [...open], g.cardGames && g.cardGames.filter(hasProb).map((x) => x.missing.length)]);
+	const key = JSON.stringify([g.cardFor, g.cardError, !!g.cardGames, [...cardWait.del], [...cardWait.to], q, g.cardSort, g.group, g.cardOnly, !!g.probs, [...open], g.cardGames && g.cardGames.filter(hasProb).map((x) => x.missing.length)]);
 	if (body.dataset.key !== key) {
 		body.dataset.key = key;
 		const empty = (text) => { const e = cell("gt-empty", text); return [e]; };
@@ -4791,11 +4810,11 @@ function renderCardTable() {
 		const rows = [];
 		let tag = null;
 		for (const x of all) {
-			if (x.tag !== tag) {
+			if (x.tag !== tag && g.group) {
 				tag = x.tag;
-				const n = all.filter((y) => y.tag === tag).length;
 				const name = SHELF_NAME[tag] || tag;
-				const gr = h("div", { class: "gt-row gt-group" + (every || open.has(tag) ? " open" : ""), "data-cgroup": tag },
+				const gr = h("div", { class: "gt-row gt-group" + (every || open.has(tag) ? " open" : "") + (g.cardOnly === tag ? " only" : ""), "data-cgroup": tag,
+					title: g.cardOnly === tag ? "Show every system" : "Show only " + name },
 					h("label", { class: "gt-tick" }, h("input", { type: "checkbox", "data-cgroup-tick": tag, "aria-label": "Select every " + name + " game shown" })),
 					h("span", { class: "gt-name" }, cell("gt-chev", "›"), cell("gt-title", name), cell("gt-count")));
 				gr.style.setProperty("--sys", SYS_COLOR.get(tag) || "var(--text-dim)");
@@ -4875,7 +4894,10 @@ $("ct-body").addEventListener("click", (e) => {
 	if (grp) {
 		if (e.target.closest(".gt-tick")) return;
 		const open = g.cardOpen || (g.cardOpen = new Set()), tag = grp.dataset.cgroup;
-		if (open.has(tag)) open.delete(tag); else open.add(tag);
+		// as the computer's list: the chevron folds, the rest shows it alone
+		if (e.target.closest(".gt-chev")) { if (open.has(tag)) open.delete(tag); else open.add(tag); }
+		else if (g.cardOnly === tag) g.cardOnly = null;
+		else { g.cardOnly = tag; open.add(tag); }
 		return render();
 	}
 	const row = e.target.closest("[data-cid]");
@@ -6922,7 +6944,11 @@ $("gt-body").addEventListener("click", (e) => {
 	if (group) {
 		if (e.target.closest(".gt-tick")) return;
 		const tag = group.dataset.group;
-		if (g.open.has(tag)) g.open.delete(tag); else g.open.add(tag);
+		// its chevron folds it; the rest of its row shows it alone, open, or
+		// every system again
+		if (e.target.closest(".gt-chev")) { if (g.open.has(tag)) g.open.delete(tag); else g.open.add(tag); }
+		else if (g.only === tag) g.only = null;
+		else { g.only = tag; g.open.add(tag); }
 		return render();
 	}
 	const row = e.target.closest(".gt-game");
