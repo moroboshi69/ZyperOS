@@ -8574,7 +8574,7 @@ function laneStep(st) {
 			: "Covers and videos · " + (st.stage === "side-list" ? SHELF_NAME[st.name] || st.name : st.name);
 		figText("copy-figs", "");
 		$("copy-one").style.width = (st.total ? st.index / st.total * 100 : 0) + "%";
-		laneBarText("copy-one", st.stage === "side-art" ? "Box art" : "Files", st.stage !== "side-art" && st.total > 1 ? (st.index + 1) + " of " + st.total : "");
+		laneBarText("copy-one", st.stage === "side-art" ? "Box art" : "Files", st.stage !== "side-art" && st.total > 1 ? (st.index + 1) + " of " + st.total : "", true);
 		L.copy.bytes = 0;
 		return renderLanes();
 	}
@@ -8583,8 +8583,9 @@ function laneStep(st) {
 		L.copy.bytes = st.bytes || 0;
 		$("copy-one").style.width = "0";
 		$("copy-now").textContent = (SHELF_NAME[r.tag] || r.tag) + " · " + r.name;
-		laneBarText("copy-all", "Games", null);
-		laneBarText("copy-one", "Game", L.copy.bytes ? sizeOf(0, L.copy.bytes) : "");
+		// (the game's own bar named by its system, as the covers' bars are)
+		laneBarText("copy-all", "Games", null, true);
+		laneBarText("copy-one", SHELF_NAME[r.tag] || r.tag, L.copy.bytes ? sizeOf(0, L.copy.bytes) : "", true);
 	} else {
 		// After the games: covers and videos, box art, the BIOS files, a part
 		// of its own, its bars from its own start (not the games' full bar)
@@ -8602,7 +8603,7 @@ function laneStep(st) {
 		if (st.stage === "bios") {
 			$("copy-now").textContent = plural(st.total, "BIOS file", "BIOS files") + " into Bios";
 			$("copy-one").style.width = "0";
-			laneBarText("copy-all", "BIOS files", "");
+			laneBarText("copy-all", "BIOS files", "", true);
 			laneBarText("copy-one", "", "");
 		} else if (st.stage === "media") {
 			// (the count above the bars says the files, not the games done)
@@ -8614,12 +8615,12 @@ function laneStep(st) {
 			$("copy-one").style.width = part * 100 + "%";
 			L.copy.fM = (k + part) / n;
 			figText("copy-figs", "");
-			laneBarText("copy-all", "Covers and videos", n > 1 ? (k + 1) + " of " + n + " lists" : "");
-			laneBarText("copy-one", SHELF_NAME[st.name] || st.name, st.index.toLocaleString() + " of " + st.total.toLocaleString() + " files");
+			laneBarText("copy-all", "Covers and videos", n > 1 ? (k + 1) + " of " + n + " lists" : "", true);
+			laneBarText("copy-one", SHELF_NAME[st.name] || st.name, st.index.toLocaleString() + " of " + st.total.toLocaleString() + " files", true);
 		} else if (st.stage === "art") {
 			$("copy-now").textContent = "Box art for " + st.name + " · " + (st.index + 1) + " of " + st.total;
 			$("copy-one").style.width = "0";
-			laneBarText("copy-all", "Box art", (st.index + 1) + " of " + st.total);
+			laneBarText("copy-all", "Box art", (st.index + 1) + " of " + st.total, true);
 			laneBarText("copy-one", "", "");
 		}
 	}
@@ -8634,10 +8635,27 @@ function sizeOf(a, b) {
 }
 // A bar's words: what it measures at its left, how far at its right (null:
 // left as it is)
-function laneBarText(id, left, right) {
+// A bar's name and figures, set only when they change. `roll`: a name that
+// changes now and then (a part, a system) scrolls up, the old one out above
+// and the new one in from below, on the shared spring; figures, and names
+// that change many times a second, change in place
+function laneBarText(id, left, right, roll) {
 	const l = $(id + "-l"), r = $(id + "-r");
-	if (left != null && l.textContent !== left) l.textContent = left;
+	if (left != null && (l.dataset.text ?? l.textContent) !== left) barRoll(l, left, roll);
 	if (right != null && r.textContent !== right) r.textContent = right;
+}
+function barRoll(l, text, roll) {
+	const was = l.dataset.text ?? l.textContent;
+	l.dataset.text = text;
+	l.getAnimations({ subtree: true }).forEach((a) => a.cancel());
+	if (!roll || !was || !text || !l.getClientRects().length || matchMedia("(prefers-reduced-motion: reduce)").matches) { l.textContent = text; return; }
+	const old = document.createElement("span"), nu = document.createElement("span");
+	old.className = "roll-old"; old.textContent = was;
+	nu.className = "roll-new"; nu.textContent = text;
+	l.replaceChildren(nu, old);
+	old.animate([{ transform: "none", opacity: 1 }, { transform: "translateY(-100%)", opacity: 0 }], { duration: 260, easing: "ease-in", fill: "forwards" });
+	nu.animate([{ transform: "translateY(100%)", opacity: 0 }, { transform: "none", opacity: 1 }], { duration: 520, delay: 90, easing: getComputedStyle(document.documentElement).getPropertyValue("--mk-spring").trim() || "ease-out", fill: "backwards" })
+		.finished.then(() => { if (l.dataset.text === text) l.textContent = text; }, () => {});
 }
 // The copy's whole job, for its ring: each part's share by its bytes
 function copyWhole() {
@@ -8787,7 +8805,7 @@ function laneProgress(p) {
 			const sAll = sys.reduce((a, x) => a + x.bytes, 0);
 			const sDone = sys.reduce((a, x) => a + (x.mk === "ok" || x.mk === "bad" ? x.bytes : x.mk === "run" ? x.bytes * x.share : 0), 0);
 			$("make-all").style.width = (sAll ? sDone / sAll : 0) * 100 + "%";
-			laneBarText("make-all", SHELF_NAME[r.tag] || r.tag, (sys.indexOf(r) + 1) + " of " + sys.length);
+			laneBarText("make-all", SHELF_NAME[r.tag] || r.tag, (sys.indexOf(r) + 1) + " of " + sys.length, true);
 			laneBarText("make-one", "Game", null);
 		}
 		laneFigs("make-figs", done, all, laneRate(lane, done));
@@ -8818,7 +8836,7 @@ function laneProgress(p) {
 	if (p.phase === "gameart") {
 		$("copy-all").parentElement.classList.remove("busy");
 		$("copy-all").style.width = p.done / p.total * 100 + "%";
-		laneBarText("copy-all", "Box art", null);
+		laneBarText("copy-all", "Box art", null, true);
 		return;
 	}
 	if (p.phase === "gamecopy") {
@@ -8836,7 +8854,7 @@ function laneProgress(p) {
 		}
 		lane.w.g = p.total;
 		lane.fG = p.done / p.total;
-		laneBarText("copy-all", "Games", q.filter((r) => r.cp === "ok").length.toLocaleString() + " of " + q.length.toLocaleString());
+		laneBarText("copy-all", "Games", q.filter((r) => r.cp === "ok").length.toLocaleString() + " of " + q.length.toLocaleString(), true);
 		laneFigs("copy-figs", p.done, p.total, laneRate(lane, p.done));
 		laneRings();
 		if (sendOn) send.overall(p.done / p.total);
@@ -9140,7 +9158,7 @@ function avStep(st) {
 	$("copy-one").style.width = "0";
 	if (L) {
 		L.copy.fA = st.total ? st.index / st.total : 1;
-		laneBarText("copy-all", "Audio", st.total ? Math.min(st.index + 1, st.total).toLocaleString() + " of " + st.total.toLocaleString() : "");
+		laneBarText("copy-all", "Audio", st.total ? Math.min(st.index + 1, st.total).toLocaleString() + " of " + st.total.toLocaleString() : "", true);
 		laneBarText("copy-one", "", "");
 		laneRings();
 	}
@@ -11177,7 +11195,7 @@ function demo() {
 					// After the games: two lists' covers and videos, a file at a
 					// time, then the BIOS files
 					const extras = () => {
-						const lists = args.media ? ["snes", "psx"] : [];
+						const lists = args.media ? ["SFC", "PS1"] : []; // (each list by its system's tag, as main.rs sends it)
 						let li = 0, f = 0, biosSent = false, avAt = 0;
 						const tick = () => {
 							if (stop) return end();

@@ -1617,6 +1617,10 @@ section[data-step=compress] #quality-card { margin: 0 0 10px; }
 /* (its words' columns fixed: a number that grows never moves a bar, and
    both panels' bars line up) */
 .lane-bars .bar-l { color: var(--text-soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* a bar's name scrolling up when it changes (laneBarText): the new one in from below, the old one out above */
+.lane-bars .bar-l { position: relative; }
+.bar-l .roll-new { display: block; overflow: hidden; text-overflow: ellipsis; }
+.bar-l .roll-old { position: absolute; inset: 0; overflow: hidden; text-overflow: ellipsis; }
 .lane-bars .bar-r { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: right; }
 .lane-bar > div { height: 100%; width: 0; background: var(--accent-ink); border-radius: 3px; transition: width 250ms linear; }
 .lane-bar.one { height: 6px; }
