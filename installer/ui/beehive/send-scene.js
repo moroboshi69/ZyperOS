@@ -73,6 +73,9 @@ class SendScene {
   sent() {
     this.tick(true);
     this.later(1200, () => this.tick(false));
+    // Every place in flower: one more would only be drawn over the one
+    // there, a part more to draw each frame for nothing new to see
+    if (this.flowers >= SLOTS.length) return;
     const x = SLOTS[this.flowers % SLOTS.length], c = ["fa", "fb", "fc", "fy"][this.flowers % 4];
     this.flowers++;
     const g = document.createElementNS(NS, "g");

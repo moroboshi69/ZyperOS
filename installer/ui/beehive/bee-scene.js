@@ -127,6 +127,9 @@ class BeeScene {
     this.pendingTired = p < 1 / 3 ? 0 : p < 2 / 3 ? 1 : 2;
   }
   gameDone() {
+    // Every place in flower: one more would only be drawn over the one
+    // there, a part more to draw each frame for nothing new to see
+    if (this.flowers >= SLOTS.length) return;
     const x = SLOTS[this.flowers % SLOTS.length], c = ["fa", "fb", "fc"][this.flowers % 3];
     this.flowers++;
     const g = document.createElementNS(NS, "g");

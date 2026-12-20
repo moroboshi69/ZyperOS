@@ -1529,6 +1529,19 @@ function statusJobs() {
 			: { state: "down", label: (s.how === "check" ? "Checking" : "Installing") + " ZyperOS ·", pct, frac: s.f,
 				title: (s.how === "check" ? "Reading the card back to check ZyperOS" + rel : "Installing ZyperOS" + rel) + " · " + pct + ". Your files are copied once it's done." }) });
 	}
+	// Adding files: each panel's whole job, its ring up top (the panel's bars
+	// are its part and its game)
+	const L = state.lanes;
+	if (page && L && state.queue && state.queue.length) {
+		const making = state.queue.filter((r) => r.make).length;
+		if (making) {
+			const f = L.make.over ? 1 : L.make.whole || 0, pct = Math.floor(f * 100) + "%";
+			jobs.push({ key: "make", ...(L.make.over ? { state: "done", label: "Compressed", pct: "", frac: 1, title: plural(making, "game", "games") + " compressed." }
+				: { state: "down", label: "Compressing ·", pct, frac: f, title: "Compressing " + plural(making, "game", "games") + " · " + pct + "." }) });
+		}
+		const f = copyWhole(), pct = Math.floor(f * 100) + "%";
+		jobs.push({ key: "copy", state: "down", label: "Copying ·", pct, frac: f, title: "Copying to the card: games, then covers and videos and audio · " + pct + "." });
+	}
 	// The added folders looked through: turning while it looks (how long
 	// isn't known), the files found; then done, with a tick. The full path
 	// on hover
@@ -1578,8 +1591,9 @@ function renderStatus() {
 		const set = (sel, text) => { const x = e.querySelector(sel); if (x.textContent !== text) x.textContent = text; };
 		set(".st-label", j.label);
 		set(".pct", j.pct);
-		e.querySelector(".f").style.strokeDashoffset = String(50.27 * (1 - j.frac));
-		e.title = j.title;
+		const off = (50.27 * (1 - j.frac)).toFixed(2), fill = e.querySelector(".f");
+		if (fill.style.strokeDashoffset !== off) fill.style.strokeDashoffset = off;
+		if (e.title !== j.title) e.title = j.title;
 	}
 }
 
@@ -8284,12 +8298,16 @@ function queueStart(c) {
 	for (const k of LANES) {
 		$(k + "-rows").hidden = true;
 		$(k + "-rows").scrollTop = 0;
-		$(k + "-more").textContent = "Details…";
 		$(k + "-more").setAttribute("aria-expanded", "false");
 		$(k + "-all").style.width = "0";
 		$(k + "-one").style.width = "0";
 		$(k + "-figs").textContent = "";
+		laneBarText(k + "-all", "", "");
+		laneBarText(k + "-one", "", "");
 	}
+	// The copy's ring, its parts by their bytes: the games, then covers and
+	// videos, the audio (copyWhole)
+	state.lanes.copy.w = { g: state.queue.reduce((n, r) => n + r.bytes, 0), m: mediaBytes(), a: avBytes() };
 	for (const id of ["make-all-eta", "make-one-eta", "copy-all-eta"]) setEta(id, 0);
 	$("make-now").textContent = "Starting";
 	$("copy-head").textContent = "Copying";
@@ -8339,6 +8357,7 @@ function laneStep(st) {
 		$("copy-now").textContent = "Waiting for compression";
 		figText("copy-figs", "");
 		$("copy-one").style.width = "0";
+		laneBarText("copy-one", "Game", "");
 		L.copy.bytes = 0;
 		return renderLanes();
 	}
@@ -8349,8 +8368,9 @@ function laneStep(st) {
 	if (st.stage === "side" || st.stage === "side-art" || st.stage === "side-list") {
 		$("copy-now").textContent = st.stage === "side-art" ? "Box art · " + st.name
 			: "Covers and videos · " + (st.stage === "side-list" ? SHELF_NAME[st.name] || st.name : st.name);
-		figText("copy-figs", st.stage !== "side-art" && st.total > 1 ? (st.index + 1) + " of " + st.total + " files" : "");
+		figText("copy-figs", "");
 		$("copy-one").style.width = (st.total ? st.index / st.total * 100 : 0) + "%";
+		laneBarText("copy-one", st.stage === "side-art" ? "Box art" : "Files", st.stage !== "side-art" && st.total > 1 ? (st.index + 1) + " of " + st.total : "");
 		L.copy.bytes = 0;
 		return renderLanes();
 	}
@@ -8359,12 +8379,15 @@ function laneStep(st) {
 		L.copy.bytes = st.bytes || 0;
 		$("copy-one").style.width = "0";
 		$("copy-now").textContent = (SHELF_NAME[r.tag] || r.tag) + " · " + r.name;
+		laneBarText("copy-all", "Games", null);
+		laneBarText("copy-one", "Game", L.copy.bytes ? sizeOf(0, L.copy.bytes) : "");
 	} else {
 		// After the games: covers and videos, box art, the BIOS files, a part
 		// of its own, its bars from its own start (not the games' full bar)
-		if (L.copy.avOn) { L.copy.avOn = false; L.copy.extras = false; }
+		if (L.copy.avOn) { L.copy.avOn = false; L.copy.extras = false; L.copy.fA = 1; }
 		if (!L.copy.extras) {
 			L.copy.extras = true;
+			L.copy.fG = 1;
 			setEta("copy-all-eta", 0);
 			$("copy-head").textContent = "Covers, videos and BIOS";
 			figText("copy-figs", "");
@@ -8375,6 +8398,8 @@ function laneStep(st) {
 		if (st.stage === "bios") {
 			$("copy-now").textContent = plural(st.total, "BIOS file", "BIOS files") + " into Bios";
 			$("copy-one").style.width = "0";
+			laneBarText("copy-all", "BIOS files", "");
+			laneBarText("copy-one", "", "");
 		} else if (st.stage === "media") {
 			// (the count above the bars says the files, not the games done)
 			state.copyFiles = [st.index, st.total];
@@ -8383,13 +8408,47 @@ function laneStep(st) {
 			$("copy-now").textContent = "Covers and videos for " + (SHELF_NAME[st.name] || st.name) + (n > 1 ? " · list " + (k + 1) + " of " + n : "");
 			$("copy-all").style.width = (k + part) / n * 100 + "%";
 			$("copy-one").style.width = part * 100 + "%";
-			figText("copy-figs", st.index.toLocaleString() + " of " + st.total.toLocaleString() + " files");
+			L.copy.fM = (k + part) / n;
+			figText("copy-figs", "");
+			laneBarText("copy-all", "Covers and videos", n > 1 ? (k + 1) + " of " + n + " lists" : "");
+			laneBarText("copy-one", SHELF_NAME[st.name] || st.name, st.index.toLocaleString() + " of " + st.total.toLocaleString() + " files");
 		} else if (st.stage === "art") {
 			$("copy-now").textContent = "Box art for " + st.name + " · " + (st.index + 1) + " of " + st.total;
 			$("copy-one").style.width = "0";
+			laneBarText("copy-all", "Box art", (st.index + 1) + " of " + st.total);
+			laneBarText("copy-one", "", "");
 		}
 	}
+	laneRings();
 	renderLanes();
+}
+
+// "1.8 of 2.1 GB", the unit once when both share it
+function sizeOf(a, b) {
+	const x = size(a), y = size(b), [n, u] = x.split(" ");
+	return u && y.endsWith(" " + u) ? n + " of " + y : x + " of " + y;
+}
+// A bar's words: what it measures at its left, how far at its right (null:
+// left as it is)
+function laneBarText(id, left, right) {
+	const l = $(id + "-l"), r = $(id + "-r");
+	if (left != null && l.textContent !== left) l.textContent = left;
+	if (right != null && r.textContent !== right) r.textContent = right;
+}
+// The copy's whole job, for its ring: each part's share by its bytes
+function copyWhole() {
+	const c = state.lanes.copy, w = c.w || { g: 1, m: 0, a: 0 }, all = w.g + w.m + w.a;
+	return all ? Math.min(1, (w.g * (c.fG || 0) + w.m * (c.fM || 0) + w.a * (c.fA || 0)) / all) : 0;
+}
+// The rings up top drawn again when a whole percent of either changes
+let ringsKey = "";
+function laneRings() {
+	const L = state.lanes;
+	if (!L) return;
+	const key = Math.floor((L.make.whole || 0) * 100) + "|" + Math.floor(copyWhole() * 100) + "|" + L.make.over;
+	if (key === ringsKey) return;
+	ringsKey = key;
+	renderStatus();
 }
 
 // Its speed from the last few seconds: bytes a second
@@ -8414,8 +8473,9 @@ function figText(id, text) {
 }
 function laneFigsShow(id) {
 	const f = FIGS[id];
-	let t = [f.text, f.all && (f.all === "…" ? f.all : "about " + f.all + " left"), f.one && f.one !== "…" && "this game about " + f.one]
-		.filter(Boolean).join(" · ");
+	let t = [f.text, f.all && (f.all === "…" ? f.all : "about " + f.all + " left")].filter(Boolean).join(" · ");
+	// (compressing's game: its time left at its bar's right)
+	if (id === "make-figs") laneBarText("make-one", null, !f.one ? "" : f.one === "…" ? "…" : "about " + f.one);
 	// (nothing to say yet: blank, its room kept)
 	if (t === "…") t = "";
 	if ($(id).textContent !== t) $(id).textContent = t;
@@ -8516,8 +8576,18 @@ function laneProgress(p) {
 		const all = rows.reduce((a, x) => a + x.bytes, 0);
 		const done = rows.reduce((a, x) => a + (x.mk === "ok" || x.mk === "bad" ? x.bytes : x.mk === "run" ? x.bytes * x.share : 0), 0);
 		const part = p.done >= p.total ? 1 : all ? done / all : p.done / p.total;
-		$("make-all").style.width = part * 100 + "%";
+		lane.whole = part;
+		// The system's bar: its games' bytes, as the whole job's
+		if (r) {
+			const sys = rows.filter((x) => x.tag === r.tag);
+			const sAll = sys.reduce((a, x) => a + x.bytes, 0);
+			const sDone = sys.reduce((a, x) => a + (x.mk === "ok" || x.mk === "bad" ? x.bytes : x.mk === "run" ? x.bytes * x.share : 0), 0);
+			$("make-all").style.width = (sAll ? sDone / sAll : 0) * 100 + "%";
+			laneBarText("make-all", SHELF_NAME[r.tag] || r.tag, (sys.indexOf(r) + 1) + " of " + sys.length);
+			laneBarText("make-one", "Game", null);
+		}
 		laneFigs("make-figs", done, all, laneRate(lane, done));
+		laneRings();
 		laneTimes();
 		if (beeOn) bee.progress(part);
 		// All made: the bees' work is done, the copy goes on
@@ -8527,6 +8597,10 @@ function laneProgress(p) {
 			lane.at = null;
 			$("make-now").textContent = "All compressed";
 			figText("make-figs", "");
+			$("make-all").style.width = "100%";
+			$("make-one").style.width = "100%";
+			laneBarText("make-all", null, "");
+			laneRings();
 			// The bees' victory loop, then the finished meadow left still and
 			// Zyper napping in front of it while the copy goes on
 			if (beeOn) { bee.gameDone(); bee.finish(true); beeOn = false; frolic.cheer(); setTimeout(() => { if (lane.over) { makeRested = true; renderFoot(); } }, 3600); }
@@ -8540,6 +8614,7 @@ function laneProgress(p) {
 	if (p.phase === "gameart") {
 		$("copy-all").parentElement.classList.remove("busy");
 		$("copy-all").style.width = p.done / p.total * 100 + "%";
+		laneBarText("copy-all", "Box art", null);
 		return;
 	}
 	if (p.phase === "gamecopy") {
@@ -8550,8 +8625,16 @@ function laneProgress(p) {
 		lane.rate = copyClock(lane, p.done) || lane.rate || 0;
 		laneTimes();
 		$("copy-all").style.width = p.done / p.total * 100 + "%";
-		if (lane.bytes) $("copy-one").style.width = Math.min(1, (p.done - lane.base) / lane.bytes) * 100 + "%";
+		if (lane.bytes) {
+			const got = Math.min(lane.bytes, Math.max(0, p.done - lane.base));
+			$("copy-one").style.width = got / lane.bytes * 100 + "%";
+			laneBarText("copy-one", null, sizeOf(got, lane.bytes));
+		}
+		lane.w.g = p.total;
+		lane.fG = p.done / p.total;
+		laneBarText("copy-all", "Games", q.filter((r) => r.cp === "ok").length.toLocaleString() + " of " + q.length.toLocaleString());
 		laneFigs("copy-figs", p.done, p.total, laneRate(lane, p.done));
+		laneRings();
 		if (sendOn) send.overall(p.done / p.total);
 	}
 }
@@ -8676,7 +8759,6 @@ for (const k of LANES) {
 	$(k + "-more").addEventListener("click", () => {
 		const rows = $(k + "-rows");
 		rows.hidden = !rows.hidden;
-		$(k + "-more").textContent = rows.hidden ? "Details…" : "Hide details";
 		$(k + "-more").setAttribute("aria-expanded", String(!rows.hidden));
 		if (!rows.hidden && state.lanes) { state.lanes[k].follow = true; renderLaneRows(k); }
 	});
@@ -8841,6 +8923,8 @@ function avStep(st) {
 	const L = state.lanes;
 	if (L && !L.copy.avOn) {
 		L.copy.avOn = true;
+		L.copy.fG = 1;
+		if (L.copy.extras) L.copy.fM = 1;
 		setEta("copy-all-eta", 0);
 		$("copy-head").textContent = "Audio and video";
 		figText("copy-figs", "");
@@ -8849,6 +8933,12 @@ function avStep(st) {
 	$("copy-now").textContent = st.name;
 	$("copy-all").style.width = (st.total ? st.index / st.total * 100 : 100) + "%";
 	$("copy-one").style.width = "0";
+	if (L) {
+		L.copy.fA = st.total ? st.index / st.total : 1;
+		laneBarText("copy-all", "Audio", st.total ? Math.min(st.index + 1, st.total).toLocaleString() + " of " + st.total.toLocaleString() : "");
+		laneBarText("copy-one", "", "");
+		laneRings();
+	}
 	renderLanes();
 }
 
@@ -9758,7 +9848,84 @@ if (lastHandheld()) setDevice(lastHandheld(), false);
 render();
 refresh();
 setInterval(refresh, 2000);
+// (the demo's ?autorun starts clean: no last session of an earlier run, cut
+// off part way, to offer)
+if (!TAURI && new URLSearchParams(location.search).has("autorun")) localStorage.removeItem("zyperos-installer.demo-session");
 sessionLaunch();
+// The demo's ?autorun (no app): Add Files with its sample games and audio,
+// on through the steps to the copy, the ZyperOS panel over it as a New
+// Install's, so a browser's own profiler can watch the busiest page
+if (!TAURI && new URLSearchParams(location.search).has("autorun")) (async () => {
+	const w = (ms) => new Promise((r) => setTimeout(r, ms));
+	await w(1500);
+	state.cards = await invoke("list_cards"); state.cardId = "disk29"; cardChanged();
+	state.action = "games"; go("games"); render();
+	for (const k of ["music", "menu", "books", "videos"]) avAdd(k, DEMO_AV_PICK[k]);
+	addGamePaths(await invoke("pick_games", { folders: true }));
+	for (let i = 0; i < 50 && !(picked().length >= 3 && !state.games.scanning); i++) await w(200);
+	await w(2500);
+	for (let i = 0; i < 6 && state.screen !== "working"; i++) {
+		$("next").click(); await w(1200);
+		const anyway = [...document.querySelectorAll("button")].find((b) => b.offsetParent && b.textContent.trim().startsWith("Copy Anyway"));
+		if (anyway) { anyway.click(); await w(500); }
+	}
+	// (?autorun=downloading: the scene of the download's phase, not the write's)
+	const phase = new URLSearchParams(location.search).get("autorun") || "writing";
+	state.install = { copy: true, how: phase, f: 0.4, phase, release: "1.1.2" }; installPanel();
+	// (&off=bee,send,zy,bars: those parts hidden, to weigh each one apart)
+	const off = (new URLSearchParams(location.search).get("off") || "").split(",");
+	const hide = { bee: "#make-scene", send: "#copy-scene", zy: "#scene-lane", bars: ".lane-bars" };
+	for (const k of off) if (hide[k]) for (const el of document.querySelectorAll(hide[k])) el.style.display = "none";
+	// (&nohas: the progress page's :has() rule taken out, the same done by
+	// a class, to weigh what WebKit's checks of it cost)
+	if (new URLSearchParams(location.search).has("nohas")) {
+		for (const sh of document.styleSheets) {
+			let rules; try { rules = sh.cssRules; } catch { continue; }
+			for (let i = rules.length - 1; i >= 0; i--) if (rules[i].selectorText && rules[i].selectorText.startsWith("#working:has(")) sh.deleteRule(i);
+		}
+		const st = document.createElement("style");
+		st.textContent = "#working.has-lanes :is(#steps, #phase, #detail) { display: none; }";
+		document.head.append(st);
+		$("working").classList.toggle("has-lanes", !$("lanes").hidden);
+	}
+	// (&seq=0: the cases of DEMO_SEQ one after another in this one tab, so
+	// a profiler watches one page: 2 s into each copy scene a request for
+	// mark-N, the sign to sample, then on to the next; mark-end after the
+	// last. A case's folder, old/, is one a test server gives another copy
+	// scene in)
+	const DEMO_SEQ = [["oldzy/", ""], ["", ""], ["", "off=zy"]];
+	const seq = new URLSearchParams(location.search).get("seq");
+	if (seq !== null) {
+		const i = +seq, scene = $("send-scene");
+		while (!scene.classList.contains("run")) await w(100);
+		// the compressing's bee beside it, on its panel: its sky on, a
+		// flower each 4 s
+		$("lanes").classList.remove("one"); $("lane-make").hidden = false;
+		bee.start();
+		let bp = 0;
+		setInterval(() => { bp = Math.min(1, bp + 0.004); bee.progress(bp); }, 250);
+		setInterval(() => bee.gameDone(), 4000);
+		await w(2000);
+		fetch(`mark-${i}`).catch(() => {});
+		await w(4000);
+		// that it moved: a canvas's pixels changed in a second, or an SVG's
+		// running animations
+		const pair = [scene, $("bee-scene")];
+		const cvs = pair.map((s) => s.querySelector("canvas"));
+		const px = (cv) => cv.getContext("2d").getImageData(0, 0, cv.width, cv.height).data;
+		const was = cvs.map((cv) => cv && px(cv)); await w(1000);
+		const report = pair.map((s, k) => {
+			const cv = cvs[k], moved = cv ? px(cv).filter((v, j) => v !== was[k][j]).length : 0;
+			const live = s.getAnimations({ subtree: true }).filter((a) => a.playState !== "idle").length;
+			return `${s.id}-${cv ? "canvas" : "svg"}-moved-${moved}-live-${live}-wide-${s.clientWidth}`;
+		}).join("-");
+		fetch(`mark-${i}-${report}-zy-${scenes.kind}-${$("scene-lane").clientWidth}-win-${innerWidth}`).catch(() => {});
+		const next = DEMO_SEQ[i + 1];
+		if (next) location.replace(`/${next[0]}index.html?release&autorun&seq=${i + 1}&${next[1]}`);
+		else fetch("mark-end").catch(() => {});
+	}
+})();
+
 // ---- sessions ----------------------------------------------------------------
 
 // The Add games session, kept as the player goes (session.rs), so a quit

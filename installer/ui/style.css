@@ -454,10 +454,10 @@ picture { display: contents; }
 
 /* Cards, Beehive's way in ZyperOS's colors: raised off the ground on a soft
  * lift, the chosen one ringed in the accent */
-:root { --mark: var(--accent-ink); --card-lift: 0 1px 2px rgba(var(--ink-rgb), 0.06), 0 6px 18px rgba(var(--ink-rgb), 0.07);
+:root { --mark: var(--accent-ink); --lane-game: #2f7fc4; --card-lift: 0 1px 2px rgba(var(--ink-rgb), 0.06), 0 6px 18px rgba(var(--ink-rgb), 0.07);
 	--ring: 0 0 0 4px rgba(var(--accent-rgb), 0.28); }
 @media (prefers-color-scheme: dark) {
-	:root { --mark: var(--accent); --card-lift: 0 1px 2px rgba(0, 0, 0, 0.35), 0 8px 24px rgba(0, 0, 0, 0.25);
+	:root { --mark: var(--accent); --lane-game: #6cb4ee; --card-lift: 0 1px 2px rgba(0, 0, 0, 0.35), 0 8px 24px rgba(0, 0, 0, 0.25);
 		--ring: 0 0 0 5px rgba(var(--accent-rgb), 0.12); }
 }
 
@@ -1598,14 +1598,25 @@ section[data-step=compress] #quality-card { margin: 0 0 10px; }
 .lane-count { color: var(--text-dim); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .lane-now { margin: 4px 0 6px; font-size: var(--meta); color: var(--text-soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-height: 1.3em; }
 .lane-bar { width: 100%; }
-/* The bars across the whole lane, level in both; the times left in the
-   figures under them (laneFigsShow) */
-.lane-bars { display: grid; }
+/* The bars level in both lanes: what each measures at its left, how far at
+   its right (laneBarText); the part's bar in the accent, the game's in blue */
+.lane-bars { display: grid; grid-template-columns: 8em 1fr 7.5em; align-items: center; column-gap: 10px; row-gap: 6px; font-size: 11.5px; color: var(--text-dim); font-variant-numeric: tabular-nums; }
+/* (ZyperOS's panel: its one bar, unnamed, across the panel) */
+.zy-lane .lane-bars { display: block; }
+/* (its words' columns fixed: a number that grows never moves a bar, and
+   both panels' bars line up) */
+.lane-bars .bar-l { color: var(--text-soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lane-bars .bar-r { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: right; }
 .lane-bar > div { height: 100%; width: 0; background: var(--accent-ink); border-radius: 3px; transition: width 250ms linear; }
-.lane-bar.one { height: 3px; margin-top: 5px; }
-.lane-bar.one > div { background: var(--mark); }
-.lane-figs { margin: 6px 0 2px; font-size: 11.5px; color: var(--text-dim); font-variant-numeric: tabular-nums; min-height: 1.3em; }
-.lane-more { font-size: 11.5px; }
+.lane-bar.one { height: 6px; }
+.lane-bar.one > div { background: var(--lane-game); }
+/* The figures one line (… when long), Details a chevron at its right end */
+.lane-figs { display: flex; align-items: center; gap: 8px; margin: 8px 0 0; font-size: 11.5px; color: var(--text-dim); font-variant-numeric: tabular-nums; min-height: 22px; }
+.lane-figs > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lane-more { flex: none; width: 26px; height: 22px; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--accent-ink); cursor: pointer; display: grid; place-items: center; }
+.lane-more:hover { background: var(--raised); }
+.lane-more svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; transition: transform 150ms; }
+.lane-more[aria-expanded="true"] svg { transform: rotate(180deg); }
 .lane-rows { height: 200px; margin-top: 6px; padding: 4px 0; }
 .lane-rows[hidden] { display: none; }
 .lane-rows .q-row .q-st { min-width: 80px; }
@@ -2024,8 +2035,6 @@ section[data-step=compress] #quality-card { margin: 0 0 10px; }
 #working { justify-content: flex-start; padding-top: 12px; padding-bottom: 12px; }
 /* With the two panels: no step marks, and no lines over them (the panels say it) */
 #working:has(#lanes:not([hidden])) :is(#steps, #phase, #detail) { display: none; }
-/* A figures line keeps two lines of room, so nothing moves as it fills */
-.lane-figs { min-height: 2lh; }
 /* Auto-play on the player bar, at its right end; the name column gives way */
 #player .player-tx { flex: 0 1 280px; }
 .auto-play { display: inline-flex; flex: none; align-items: center; gap: 7px; font-size: var(--meta); color: var(--text-soft); white-space: nowrap; }

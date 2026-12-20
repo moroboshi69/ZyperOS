@@ -189,6 +189,17 @@ function at(list, p, own) {
   return mix(list.prop, f.v ?? own, g.v ?? own, t);
 }
 
+// An animation run to its end, held: its last frame, where it fills
+// forwards, set as the part's own
+function hold(n, a) {
+  const ph = phase(a, Infinity);
+  if (!ph) return;
+  const k = a.tracks, b = n.base;
+  if (k.transform) b.transform = at(k.transform, ph[1], b.transform);
+  if (k.translate) b.translate = at(k.translate, ph[1], b.translate);
+  if (k.opacity) b.opacity = at(k.opacity, ph[1], b.opacity);
+}
+
 // ---- the scene ----------------------------------------------------------------
 
 class SceneCanvas {
@@ -231,7 +242,7 @@ class SceneCanvas {
   build(e) {
     const tag = e.tagName.toLowerCase();
     if (tag === "defs" || tag === "title" || tag === "desc") return null;
-    const n = { el: e, rect: tag === "rect", kids: [], anims: [], base: null, m: ID, op: 1 };
+    const n = { el: e, rect: tag === "rect", kids: [], anims: [], ended: [], base: null, m: ID, op: 1 };
     if (n.rect) {
       n.x = +e.getAttribute("x") || 0; n.y = +e.getAttribute("y") || 0;
       n.w = +e.getAttribute("width") || 0; n.h = +e.getAttribute("height") || 0;
@@ -250,7 +261,7 @@ class SceneCanvas {
   // Each part's own style read again, from `top` down: its place, opacity,
   // fill, whether it shows, and the CSS animations it runs. An animation
   // still named keeps its start, as a web view keeps it
-  refresh(top) {
+  refresh(tops) {
     const now = performance.now();
     // Rects side by side alike in class, style and fill are styled alike
     // (no rule here looks at a part's place among its siblings): one read
@@ -259,13 +270,13 @@ class SceneCanvas {
     const walk = (n) => {
       const e = n.el;
       let key = null;
-      if (n.rect && !n.anims.length) {
+      if (n.rect && !n.anims.length && !n.ended.length) {
         key = (e.getAttribute("class") || "") + "|" + (e.getAttribute("style") || "") + "|" + (e.getAttribute("fill") || "");
         let mine = alike.get(e.parentNode);
         if (!mine) alike.set(e.parentNode, (mine = new Map()));
         const first = mine.get(key);
         // (one that runs animations is read alone: each runs its own)
-        if (first && !first.anims.length) { n.hidden = first.hidden; n.base = first.base; n.fill = first.fill; return; }
+        if (first && !first.anims.length && !first.ended.length) { n.hidden = first.hidden; n.base = first.base; n.fill = first.fill; return; }
         if (!first) mine.set(key, n);
       }
       const cs = getComputedStyle(e);
@@ -275,16 +286,20 @@ class SceneCanvas {
       n.base = { transform: ID, translate: matrix(cs.translate, "translate"), opacity: parseFloat(cs.opacity) };
       if (n.rect) n.fill = cs.fill;
       const named = cs.animationName;
-      if (named === "none" && !n.anims.length) { n.kids.forEach(walk); return; }
+      if (named === "none" && !n.anims.length && !n.ended.length) { n.kids.forEach(walk); return; }
       const names = named.split(",").map((s) => s.trim());
       const list = (p) => cs.getPropertyValue(p).split(/,(?![^(]*\))/).map((s) => s.trim());
       const durs = list("animation-duration"), delays = list("animation-delay"), counts = list("animation-iteration-count");
       const dirs = list("animation-direction"), fillm = list("animation-fill-mode"), timing = list("animation-timing-function"), plays = list("animation-play-state");
       const pick = (arr, i) => arr[i % arr.length];
-      const old = n.anims;
-      n.anims = [];
+      const old = n.anims, over = n.ended;
+      n.anims = []; n.ended = [];
       names.forEach((name, i) => {
         if (name === "none") return;
+        // (one run to its end stays ended while its style names it, as a
+        // web view's does)
+        const done = over.find((a) => a.name === name);
+        if (done) { n.ended.push(done); return; }
         const frames = cssFrames(name);
         if (!frames) return;
         const was = old.find((a) => a.name === name);
@@ -303,8 +318,7 @@ class SceneCanvas {
       });
       n.kids.forEach(walk);
     };
-    const n = this.nodes.get(top);
-    if (n) walk(n);
+    for (const top of [].concat(tops)) { const n = this.nodes.get(top); if (n) walk(n); }
     // A part's transform is read only from one drawn (a web view gives an
     // undrawn one's as none): the SVG drawn for the reading, unseen and
     // with no animations, and hidden again before any frame. Inside a
@@ -316,8 +330,9 @@ class SceneCanvas {
     if (!this.stale) for (const k of seen) {
       const cs = getComputedStyle(k.el);
       k.base.transform = matrix(cs.transform);
-      if (k.anims.length) { k.base.opacity = parseFloat(cs.opacity); k.base.translate = matrix(cs.translate, "translate"); }
+      if (k.anims.length || k.ended.length) { k.base.opacity = parseFloat(cs.opacity); k.base.translate = matrix(cs.translate, "translate"); }
     }
+    for (const k of seen) for (const a of k.ended) hold(k, a);
     this.svg.removeAttribute("data-probe");
     this.settle();
     this.wake();
@@ -353,7 +368,7 @@ class SceneCanvas {
   }
 
   changed(records) {
-    let all = false;
+    let all = false, gone = false;
     const tops = new Set();
     for (const r of records) {
       if (r.type === "childList") {
@@ -362,16 +377,20 @@ class SceneCanvas {
         p.kids = [];
         for (const c of r.target.children) { const k = this.nodes.get(c) || this.build(c); if (k) p.kids.push(k); }
         for (const c of r.addedNodes) if (c.nodeType === 1) tops.add(c);
+        if (r.removedNodes.length) gone = true;
       } else if (r.target === this.el) all = true;
       else tops.add(r.target);
     }
     if (all) return this.refresh(this.svg);
-    // only the highest parts changed, once each
-    for (const t of tops) {
-      let up = t.parentNode, under = false;
-      while (up && up !== this.svg) { if (tops.has(up)) { under = true; break; } up = up.parentNode; }
-      if (!under && t.isConnected) this.refresh(t);
-    }
+    // only the highest parts changed, once each, read in one pass
+    const read = [...tops].filter((t) => {
+      let up = t.parentNode;
+      while (up && up !== this.svg) { if (tops.has(up)) return false; up = up.parentNode; }
+      return t.isConnected;
+    });
+    if (read.length) this.refresh(read);
+    // (only parts taken out: what is drawn, settled again)
+    else if (gone) this.settle();
   }
 
   // The style changes made so far taken in now, as a forced style flush
@@ -434,12 +453,14 @@ class SceneCanvas {
       this.targets = new Set(scripted.keys());
       this.settle();
     }
+    const ended = [];
     for (const n of this.live) {
       let tf = n.base.transform, tr = n.base.translate, op = n.base.opacity;
       for (const a of n.anims) {
         const tt = a.held != null ? a.held : t;
         const ph = phase(a, tt - a.start);
         if (a.held == null && (a.iters === Infinity || tt - a.start < a.delay + a.dur * a.iters)) moving = true;
+        else if (a.held == null) ended.push([n, a]);
         if (!ph) continue;
         if (ph[0] !== a.iter) { if (a.iter >= 0) this.onIteration(a.name, ph[0]); a.iter = ph[0]; }
         const k = a.tracks;
@@ -456,6 +477,17 @@ class SceneCanvas {
       const m = isId(tr) ? tf : isId(tf) ? tr : mul(tr, tf);
       if (!same(m, n.m) || op !== n.op) this.dirty = true;
       n.m = m; n.mt = tf; n.op = op;
+    }
+    // Run to their end: the last frame, where they fill forwards, is the
+    // part's own state from now on, a still part drawn in its picture (a
+    // flower grown is grass and petals as any other)
+    if (ended.length) {
+      for (const [n, a] of ended) {
+        n.anims.splice(n.anims.indexOf(a), 1);
+        n.ended.push(a);
+        hold(n, a);
+      }
+      this.settle();
     }
     return moving;
   }
