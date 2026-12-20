@@ -5155,6 +5155,25 @@ function renderDelete() {
 }
 $("ct-del").addEventListener("click", () => state.av.kind === "audio" ? avDelAsk() : delAsk(cardPicked()));
 
+// ---- SD card changes wait for Copy Files ---------------------------------
+//
+// Nothing on the card changes before Copy Files: each change is a line for
+// Review and the call that makes it, made in order before the copy (begin).
+// Audio and Video's moves, renames and deletes are kept apart (addfiles.js,
+// with their Undo) and made first (window.cardOpsRun)
+const cardStage = [];
+function stageCard(line, run) {
+	cardStage.push({ line, run });
+	render();
+}
+async function cardStageRun() {
+	if (window.cardOpsRun) await window.cardOpsRun();
+	while (cardStage.length) {
+		await cardStage[0].run();
+		cardStage.shift();
+	}
+}
+
 // Problems: what is wrong with a card game, found exactly (cardprob.rs): a
 // sheet naming a file that isn't on the card
 const hasProb = (x) => !!(x.missing && x.missing.length);
@@ -5181,14 +5200,11 @@ function probParts(x, said, done) {
 		const name = x.missing[0];
 		const path = await invoke("pick_missing_file", { name }).catch((e) => { said.className = "s-said bad"; said.textContent = sentence(String(e)); });
 		if (!path) return;
-		choose.disabled = true;
-		said.className = "s-said";
-		said.textContent = "Copying to the card and checking…";
-		invoke("card_add_missing", { card: gamesCard().id, folder: x.folder, file: x.file, name }).then(() => {
-			x.missing = x.missing.filter((n) => n !== name);
-			state.games.cardAsk++;
-			done(name.split("/").pop() + " added.");
-		}, (e) => { choose.disabled = false; said.className = "s-said bad"; said.textContent = sentence(String(e)); });
+		// (copied to the card, under the name the sheet gives it, and checked, at Copy Files)
+		const card = gamesCard().id, { folder, file } = x;
+		stageCard("Add “" + name.split("/").pop() + "” to “" + x.name + "”", () => invoke("card_add_missing", { card, folder, file, name }));
+		x.missing = x.missing.filter((n) => n !== name);
+		done(name.split("/").pop() + " is added at Copy Files.");
 	};
 	const replace = h("button", { type: "button", text: "Replace the game…", title: "Replace the game with a complete copy from this " + (isMac ? "Mac" : "computer") + "." });
 	const where = " on this " + (isMac ? "Mac" : "computer");
@@ -7566,6 +7582,11 @@ async function begin() {
 		// the downloads this copy takes: done with once it ends well (finish)
 		state.games.art.sent = games ? [...picks.filter((p) => p.cover).map((p) => artKey(state.games.scan.games[p.id], false)),
 			...cardArtList().map((a) => "k\n" + a.folder + "\n" + a.file)] : [];
+		// the SD card's own changes first (an erase makes them moot)
+		if (games && cardStage.length + (window.cardOpsCount ? window.cardOpsCount() : 0)) {
+			$("phase").textContent = "Making the SD card's changes";
+			await cardStageRun();
+		} else if (!games) cardStage.length = 0;
 		await invoke("start", { card: c.card.id, size: c.card.size_bytes, device: c.device,
 			action: c.later ? "fresh-later" : c.action,
 			image: local ? state.image.path : null, pico8: c.pico8 ? c.pico8.path : null,

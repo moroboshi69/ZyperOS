@@ -7,6 +7,8 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 	// runs after app.js, which has set them up
 	const w = window, E = (x) => w.eval(x);
 	const d = document, $ = (x) => d.getElementById(x);
+	// the browser's demo (no app around it): its sample files and figures; never in the app
+	const DEMO = !E("TAURI");
 	// Easy is the app's Basic place (state.basic), its tiles swapped for Easy's box and table
 	const sx = d.createElement("div");
 	sx.className = "sx";
@@ -434,6 +436,39 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 			items: [{ name: "PlayStation · scph5501.bin", note: "PlayStation games won't start without it." }],
 			fixes: [["Open the BIOS tab", "BIOS tab opened", "bios"]] },
 	].sort((x, y) => ["SD card", "This computer", "BIOS"].indexOf(x.where) - ["SD card", "This computer", "BIOS"].indexOf(y.where));
+	// The real problems, each kind a step, the SD card's first, with only the fixes the app can make: a sheet's
+	// missing file chosen (added at Copy Files), one copy of a duplicate kept, the BIOS tab opened; songs that convert
+	// are said to (the copy converts them); what can't be added or played says why
+	const PXreal = () => {
+		const out = [], nm = (p) => String(p || "").split(/[\\/]/).pop(), dir = (p) => String(p || "").replace(/[\\/][^\\/]*$/, "");
+		const miss = E("(state.games.cardGames || []).filter(hasProb)");
+		if (miss.length) out.push({ where: "SD card", what: miss.some((x) => /\.(cue|gdi|ccd|mds)$/i.test(x.file)) ? "A disc sheet lists a file that isn't there" : "A game lists a file that isn't there",
+			unit: ["game", "games"], games: miss, items: miss.map((x) => ({ name: x.file, note: E("probText")(x) })),
+			fixes: [[miss.reduce((n, x) => n + x.missing.length, 0) > 1 ? "Choose the files…" : "Choose the file…", miss.length > 1 ? "Missing files chosen" : "Missing file chosen", "missing"]] });
+		const scan = E("state.games.scan"), dups = E("duplicates()");
+		if (scan && dups.size) {
+			const groups = new Map();
+			for (const g of scan.games) if (dups.has(g.id)) { const k = g.tag + "\n" + g.name; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(g); }
+			for (const gs of groups.values()) out.push({ where: "This computer", what: "Two copies of the same game", unit: ["game", "games"], dup: true, ids: gs.map((g) => g.id),
+				items: gs.map((g) => ({ name: nm(g.path), note: size(g.bytes || 0) + " · " + dir(g.path) })), fixes: [["Keep the selected copy", "One copy kept", "dup"]] });
+		}
+		const conv = [], cant = [];
+		for (const k of E("AV_KINDS")) for (const it of E("avItems")(k)) for (const t of it.tracks) if (t.wont && E("avOn")(k, it, t)) (t.converts ? conv : cant).push({ name: nm(t.rel || t.path), note: it.name });
+		if (conv.length) out.push({ where: "This computer", what: "Songs the handheld can't play", unit: ["song", "songs"], note: "Only the copies on the SD card are converted, as they're copied.",
+			items: conv, fixes: [["Convert " + (conv.length === 1 ? "it" : "all " + conv.length) + " to MP3", "Converted to MP3 when copied"]] });
+		if (cant.length) out.push({ where: "This computer", what: "Files that can't play where they go", unit: ["file", "files"], items: cant,
+			none: "Nothing to fix here: they can't be converted. Move them to another type in Audio and Video, or leave them out." });
+		const ca = E("cantAdd()");
+		const noShelf = ca.filter((x) => x.noShelf), other = ca.filter((x) => !x.noShelf);
+		if (noShelf.length) out.push({ where: "This computer", what: "No system found for these files", unit: ["file", "files"], items: noShelf.map((x) => ({ name: nm(x.path), note: dir(x.path) })),
+			none: "Move each into a folder named for its system (SNES, Game Boy, PlayStation…), then add the folder again." });
+		if (other.length) out.push({ where: "This computer", what: "Files that can't be added", unit: ["file", "files"], items: other.map((x) => ({ name: nm(x.path), note: x.why })),
+			none: "Nothing to fix here: each says why it's left out." });
+		const bm = E("basicBiosMissing()");
+		if (bm.length) out.push({ where: "BIOS", what: "BIOS files missing", unit: ["file", "files"], items: bm.map(([b, n]) => ({ name: SN(b.tag) + " · " + b.names[0], note: n + (n === 1 ? " game won't" : " games won't") + " start without it." })),
+			fixes: [["Open the BIOS tab", "BIOS tab opened", "bios"]] });
+		return out;
+	};
 	const SYSTEMS = ["Game Boy", "Game Boy Color", "Game Boy Advance", "NES", "SNES", "Sega Genesis", "PlayStation"];
 	const pxCount = (st) => st.items.length + " " + (st.items.length === 1 ? st.unit[0] : st.unit[1]);
 	// Zyper patches the problem: he waits beside "Fix problems" with the first aid kit (white cross on green, ISO 7010's
@@ -693,7 +728,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 	const fixer = () => {
 		E("popClose()");
 		if (d.getElementById("mk-px")) return;
-		const steps = PX(), res = steps.map(() => null);
+		const steps = DEMO ? PX() : PXreal(), res = steps.map(() => null);
 		// what was fixed, for Review's Fixes row (not opening the BIOS tab, not keeping things as they are, not failures)
 		const pub = () => { w.__mkFixRes = steps.map((st, k) => res[k] && res[k].fixed && st.where !== "BIOS" && !/^Kept/.test(res[k].text) ? { card: st.where === "SD card", what: st.what, text: res[k].text } : null).filter(Boolean); };
 		let i = 0, one = -1, oneRes = [];
@@ -873,7 +908,28 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 					const next = (k) => { if (k >= games.length) { zFix(() => done(btn.dataset.t)); return; } w.__mkM3u({ ...games[k], onDone: () => next(k + 1), onCancel: () => btn.focus({ preventScroll: true }) }); };
 					next(0); return;
 				}
-				if (/…$/.test(btn.textContent)) toast("(mockup) the file picker or editor opens here");
+				// each missing file chosen in turn, added to the card at Copy Files; Cancel on one leaves the step as it was
+				if (btn.dataset.act === "missing") {
+					(async () => {
+						for (const x of st.games) for (const name of [...x.missing]) {
+							const path = await E("invoke")("pick_missing_file", { name }).catch((err) => { toast(String(err)); return null; });
+							if (!path) { btn.focus({ preventScroll: true }); return; }
+							const card = E("gamesCard()").id, { folder, file } = x;
+							E("stageCard")("Add “" + name.split("/").pop() + "” to “" + x.name + "”", () => E("invoke")("card_add_missing", { card, folder, file, name }));
+							x.missing = x.missing.filter((n) => n !== name);
+						}
+						E("render()");
+						zFix(() => done(btn.dataset.t));
+					})();
+					return;
+				}
+				// the copy chosen stays selected, the others don't
+				if (btn.dataset.act === "dup") {
+					const k = +((body.querySelector('input[name="mk-px-dup"]:checked') || {}).value || 0), g = E("state.games");
+					st.ids.forEach((id, j) => { if (j === k) g.on.add(id); else { g.on.delete(id); g.sel.delete(id); } });
+					E("render()");
+				}
+				if (DEMO && /…$/.test(btn.textContent)) toast("(mockup) the file picker or editor opens here");
 				zFix(() => done(btn.dataset.t));
 			});
 			const fb = body.querySelector(".mk-px-do, .mk-px-skip"); if (fb) fb.focus({ preventScroll: true });
@@ -944,7 +1000,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		av: [{ name: "Broken Song.mp3", why: "The file is damaged and can't be read." }],
 		bios: [{ name: "scph5501.bin", why: "Doesn't match a known version: PlayStation games may not start with it." }],
 	};
-	const samplesIn = () => E(`state.av.items.music.some((x) => x.name === "Beck - Morning Phase")`);
+	const samplesIn = () => DEMO && E(`state.av.items.music.some((x) => x.name === "Beck - Morning Phase")`);
 	const pl = (n, one, many) => n + " " + (n === 1 ? one : many);
 	const issuesOf = (tab) => {
 		const L = [];
@@ -1307,7 +1363,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		}
 		return o; })()`);
 	// demo games, so each status has an example: a duplicate, a different file on the card, one copied as it is; a card game that could be compressed
-	setInterval(() => E(`(() => {
+	if (DEMO) setInterval(() => E(`(() => {
 		const sc = state.games.scan; if (!sc || !sc.games || sc.games.some((x) => x.name === "EarthBound (USA)")) return;
 		const base = sc.games.find((x) => x.name === "Chrono Trigger (USA)"); if (!base) return;
 		const add = (o) => sc.games.push({ ...structuredClone(base), ...o });
@@ -1841,7 +1897,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 	// ---- Audio and Video: the Status column (⚠ won't play there, ⇄ converted, a green dot otherwise); folders and parts say what's inside
 	{
 		// the demo has nothing that won't play: a Menu Music folder for it, as one dropped there would be
-		setInterval(() => E(`(() => { if (state.av.items.menu.some((it) => it.name === "Arcade Loops") || !state.av.items.music.some((x) => x.name === "Beck - Morning Phase")) return;
+		if (DEMO) setInterval(() => E(`(() => { if (state.av.items.menu.some((it) => it.name === "Arcade Loops") || !state.av.items.music.some((x) => x.name === "Beck - Morning Phase")) return;
 			const src = "/Users/you/Music/Menu Loops";
 			state.av.items.menu.push({ kind: "menu", source: src, name: "Arcade Loops", dest: "Arcade Loops", tracks: [
 				{ rel: "01 Title Theme.mp3", path: src + "/Arcade Loops/01 Title Theme.mp3", ext: "MP3", bytes: 3.1e6, kbps: 192 },
@@ -1851,7 +1907,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 			if (!state.av.paths.menu.length) state.av.paths.menu.push(src);
 			render(); })()`), 400);
 		// (for testing the downloads: more to look up, added once the sample files are in, as the app's sample drop replaces the lists)
-		setInterval(() => E(`(() => { if (!state.av.items.music.some((x) => x.name === "Beck - Morning Phase") || state.av.items.music.some((x) => x.name === "Massive Attack - Mezzanine")) return;
+		if (DEMO) setInterval(() => E(`(() => { if (!state.av.items.music.some((x) => x.name === "Beck - Morning Phase") || state.av.items.music.some((x) => x.name === "Massive Attack - Mezzanine")) return;
 			// more to look up: albums and books with no art in their files, films and shows
 			const T = (dir, names, ext, kb, mb) => names.map((n, i) => ({ rel: String(i + 1).padStart(2, "0") + " " + n + "." + ext.toLowerCase(), path: dir + "/" + String(i + 1).padStart(2, "0") + " " + n + "." + ext.toLowerCase(), ext, bytes: mb * 1e6, kbps: kb }));
 			const album = (k, src, name, songs, ext, kb, mb) => state.av.items[k].push({ kind: k, source: src, name, dest: name, tracks: T(src + "/" + name, songs, ext, kb, mb) });
@@ -1968,11 +2024,13 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 			const item = E("state.av.card").find((x) => x.kind === k && x.name === name);
 			if (!item) return null;
 			const list = item.dir ? filesOf(k, name, item) : [[name, name.split(".").pop().toUpperCase(), item.bytes]];
-			const tracks = list.map(([f, ext, b]) => ({ name: f, ext, bytes: b, kbps: KBPS[k], secs: lenOf(k, b) }));
+			// (the card's own place: where it's mounted, then the part's folder)
+			const vol = (E("selected()") || {}).volume || "", base = vol + "/" + PLACE[k] + "/";
+			const tracks = list.map(([f, ext, b, secs, kbps]) => ({ name: f, ext, bytes: b, kbps: kbps || KBPS[k], secs: secs || lenOf(k, b), path: base + (item.dir ? name + "/" + f : name) }));
 			const one = file ? tracks.find((t) => t.name === file) : null;
 			if (file && !one) return null;
 			return { onCard, k, name, file, folder: !file && item.dir, item, tracks: one ? [one] : tracks, all: tracks,
-				path: "/Volumes/ZYPEROS/" + PLACE[k] + "/" + name + (file ? "/" + file : ""), elsewhere: onComputer(k, name) };
+				path: base + name + (file ? "/" + file : ""), elsewhere: onComputer(k, name) };
 		}
 		const key = row.dataset.avItem || row.dataset.avTrack;
 		if (!key) return null;
@@ -1981,7 +2039,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 			const id = window.__row.split("\\n"), k = id[0], it = avItems(k).find((x) => x.source === id[1] && x.name === id[2]);
 			if (!it) return null;
 			const rel = id.length > 3 ? id.slice(3).join("\\n") : null;
-			const tr = it.tracks.map((t) => ({ name: t.rel, ext: t.ext, bytes: t.bytes, kbps: t.lossless ? null : (t.kbps || 256), lossless: !!t.lossless, secs: t.bytes * 8 / ((t.kbps || (t.lossless ? 900 : 256)) * 1000), there: !!t.there, path: t.path,
+			const tr = it.tracks.map((t) => ({ name: t.rel, path: t.path, ext: t.ext, bytes: t.bytes, kbps: t.lossless ? null : (t.kbps || 256), lossless: !!t.lossless, secs: t.bytes * 8 / ((t.kbps || (t.lossless ? 900 : 256)) * 1000), there: !!t.there, path: t.path,
 				made: (() => { const b = avBecomes(k, t); return b ? b.bytes : null; })(), on: avOn(k, it, t) }));
 			return { k, name: it.name, source: it.source, rel, tracks: rel ? tr.filter((t) => t.name === rel) : tr, all: tr };
 		})()`);
@@ -2425,7 +2483,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 			el.querySelector(".mp-prev").onclick = () => this.skip(-1);
 			el.querySelector(".mp-next").onclick = () => this.skip(1);
 			el.querySelector(".mp-big").onclick = () => this.toggle(Math.max(0, this.i));
-			el.querySelector(".mp-pos").oninput = (e) => { const t = this.what.tracks[Math.max(0, this.i)]; if (!t) return; this.pos = e.target.value / 1000 * t.secs; this.t0 = performance.now() - this.pos * 1000; this.draw(); };
+			el.querySelector(".mp-pos").oninput = (e) => { const t = this.what.tracks[Math.max(0, this.i)]; if (!t) return; this.pos = e.target.value / 1000 * t.secs; this.t0 = performance.now() - this.pos * 1000; if (this.audio && E("TAURI")) this.audio.currentTime = this.pos; this.draw(); };
 			el.querySelector(".mp-vol").oninput = (e) => { this.vol = e.target.value / 100; this.loud(); };
 			el.querySelector(".mk-mute").onclick = () => { setMuted(!mutedNow()); this.loud(); };
 			this.el = el;
@@ -2436,15 +2494,26 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 			this.halt();
 			this.i = j; this.pos = 0; this.playing = true; this.t0 = performance.now();
 			const t = this.what.tracks[j];
-			// (the sample's sound: the demo's short tone, over and over; the real app plays the file)
+			// the file itself, read whole (audio_bytes) as the list's ▶ does; its own length once the page knows it.
+			// (The browser's demo plays its short tone, over and over.)
+			const real = E("TAURI");
+			const ask = (this.ask = (this.ask || 0) + 1);
 			try {
-				const bytes = await E(`invoke("audio_bytes", { path: "x" })`);
-				this.url = URL.createObjectURL(new Blob([bytes], { type: "audio/wav" }));
-				this.audio = new w.Audio(this.url); this.audio.loop = true; this.loud(); this.audio.play().catch(() => {});
-			} catch (_) { /* silent */ }
+				const bytes = await E("invoke")("audio_bytes", { path: real ? t.path : "x" });
+				if (ask !== this.ask) return;
+				const mime = real ? (E("AV_MIME")[String(t.ext || "").toUpperCase()] || "audio/mpeg").split(";")[0] : "audio/wav";
+				this.url = URL.createObjectURL(new Blob([bytes], { type: mime }));
+				this.audio = new w.Audio(this.url); this.audio.loop = !real; this.loud();
+				const a = this.audio;
+				a.addEventListener("loadedmetadata", () => { if (real && isFinite(a.duration) && a.duration > 0) { t.secs = a.duration; this.draw(); } });
+				a.addEventListener("ended", () => { if (this.audio !== a) return; if (this.i < this.what.tracks.length - 1) this.play(this.i + 1); else this.stop(); });
+				a.addEventListener("error", () => { if (this.audio !== a) return; this.stop(); toast("“" + titleOf(t.name) + "” couldn't be played here."); });
+				a.play().catch(() => {});
+			} catch (err) { if (ask === this.ask) { this.stop(); toast(String(err)); } return; }
 			this.timer = setInterval(() => {
-				this.pos = (performance.now() - this.t0) / 1000;
-				if (this.pos >= t.secs) { if (this.i < this.what.tracks.length - 1) this.play(this.i + 1); else this.stop(); return; }
+				// the audio's own clock in the app; the demo's tone loops, so its time is counted here
+				this.pos = real && this.audio ? this.audio.currentTime : (performance.now() - this.t0) / 1000;
+				if (!real && this.pos >= t.secs) { if (this.i < this.what.tracks.length - 1) this.play(this.i + 1); else this.stop(); return; }
 				this.draw();
 			}, 250);
 			this.draw();
@@ -2458,8 +2527,16 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 			if (b) { b.setAttribute("aria-pressed", String(on)); b.title = on ? "Mute everything" : "Unmute"; }
 		},
 		halt() { clearInterval(this.timer); if (this.audio) { this.audio.pause(); this.audio = null; } if (this.url) { URL.revokeObjectURL(this.url); this.url = null; } },
-		pause() { this.halt(); this.playing = false; this.draw(); },
-		resume() { const keep = this.pos, j = this.i; this.play(j).then(() => { this.pos = keep; this.t0 = performance.now() - keep * 1000; this.draw(); }); },
+		// (in the app the file stays loaded while paused, and goes on from where it was)
+		pause() { if (this.audio && E("TAURI")) { clearInterval(this.timer); this.audio.pause(); } else this.halt(); this.playing = false; this.draw(); },
+		resume() {
+			if (this.audio && E("TAURI")) {
+				this.playing = true; this.audio.play().catch(() => {});
+				this.timer = setInterval(() => { this.pos = this.audio ? this.audio.currentTime : this.pos; this.draw(); }, 250);
+				return this.draw();
+			}
+			const keep = this.pos, j = this.i; this.play(j).then(() => { this.pos = keep; this.t0 = performance.now() - keep * 1000; this.draw(); });
+		},
 		toggle(j) { if (this.playing && j === this.i) this.pause(); else if (!this.playing && j === this.i && this.pos > 0) this.resume(); else this.play(j); },
 		skip(n) { const j = Math.min(this.what.tracks.length - 1, Math.max(0, this.i + n)); this.play(j); },
 		stop() { this.halt(); this.playing = false; this.i = -1; this.pos = 0; this.draw(); },
@@ -3253,13 +3330,15 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 	const rvCard = () => {
 		const sum = d.getElementById("summary"); if (!sum) return;
 		let row = d.getElementById("mk-rv-card");
-		if (!cardOps.length) { if (row) row.remove(); return; }
+		const more = E("cardStage").map((x) => x.line);
+		if (!cardOps.length && !more.length) { if (row) row.remove(); return; }
 		if (!row) { row = d.createElement("div"); row.id = "mk-rv-card"; row.className = "row wide"; }
 		const n = (op) => cardOps.filter((x) => x.op === op).length, dl = n("delete"), rn = n("rename"), nf = n("folder");
 		const freed = cardOps.reduce((m, x) => m + (x.b || 0), 0);
-		const head = [dl && (dl === 1 ? "1 delete" : dl + " deletes") + " · frees " + size(freed), rn && (rn === 1 ? "1 rename" : rn + " renames"), nf && (nf === 1 ? "1 new folder" : nf + " new folders")].filter(Boolean).join(" · ");
+		const head = [dl && (dl === 1 ? "1 delete" : dl + " deletes") + " · frees " + size(freed), rn && (rn === 1 ? "1 rename" : rn + " renames"), nf && (nf === 1 ? "1 new folder" : nf + " new folders"),
+			more.length && (more.length === 1 ? "1 other change" : more.length + " other changes")].filter(Boolean).join(" · ");
 		const line = (x) => x.op === "delete" ? `Delete “${esc(x.from)}” · ${size(x.b)}` : x.op === "rename" ? `Rename “${esc(x.from)}” → “${esc(x.to)}”` : `New folder “${esc(x.to)}” in ${esc(x.in)}`;
-		const html = `<span class="key">SD card</span><span class="text"><b>${head}</b><span class="mk-rvsub">Done first, before copying.</span><span class="mk-rvlist">${cardOps.map((x) => `<span>${line(x)}</span>`).join("")}</span></span><button class="link" type="button" data-mk-rvback>Change</button>`;
+		const html = `<span class="key">SD card</span><span class="text"><b>${head}</b><span class="mk-rvsub">Done first, before copying.</span><span class="mk-rvlist">${cardOps.map((x) => `<span>${line(x)}</span>`).join("")}${more.map((l) => `<span>${esc(l)}</span>`).join("")}</span></span><button class="link" type="button" data-mk-rvback>Change</button>`;
 		if (row.innerHTML !== html) row.innerHTML = html;
 		if (sum.lastElementChild !== row) sum.append(row);
 	};
@@ -3295,6 +3374,8 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 	d.addEventListener("keydown", (e) => { if (e.key === "Escape") cmClose(); });
 	d.addEventListener("scroll", cmClose, true);
 	const PLACE = { music: "Music", menu: "Menu Music", books: "Audiobooks", videos: "Videos" };
+	// a part's folder on the card, where the card is mounted
+	const cardBase = (k) => ((E("selected()") || {}).volume || "") + "/" + PLACE[k] + "/";
 	const finder = "Show in Finder";
 	$("av-body").addEventListener("contextmenu", (e) => {
 		const part = e.target.closest(".gt-group[data-av-part]");
@@ -4442,7 +4523,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 	};
 	// SD card changes waiting for Copy Files (defined once what it counts exists), counted as Review counts them:
 	// each delete, rename, new folder, move, item compressed and file with changed tags
-	w.__mkPending = () => cardOps.length + Object.keys(mvMarks.card).length + cmpEntries().length + Object.keys(tags.card).length;
+	w.__mkPending = () => cardOps.length + Object.keys(mvMarks.card).length + cmpEntries().length + Object.keys(tags.card).length + E("cardStage.length");
 
 	const cmpSet = (ck, on) => {
 		const p = ck.split("\n"), ik = p[0] + "\n" + p[1], fs = cmpFiles(p[0], p[1]);
@@ -4530,7 +4611,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 				cardCells(row, k, item.bytes, name, k + "\n" + name);
 				const c = row.querySelector(".gt-count"); if (c) c.remove();
 				const st = row.querySelector(".gt-name > .mk-avst"); if (st) st.remove();
-				if (!row.querySelector(".mk-lplay")) row.querySelector(".gt-title").before(playBtn(k, "card\n" + k + "\n" + name, "/Volumes/ZYPEROS/" + PLACE[k] + "/" + name, ext, name));
+				if (!row.querySelector(".mk-lplay")) row.querySelector(".gt-title").before(playBtn(k, "card\n" + k + "\n" + name, cardBase(k) + name, ext, name));
 				continue;
 			}
 			row.dataset.mk = "1";
@@ -4564,7 +4645,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		const playing = E("state.av.play && state.av.play.id");
 		let after = row;
 		for (const [f, ext, b] of filesOf(k, name, item).filter(([f]) => !byFile || f.toLowerCase().includes(q))) {
-			const id = "card\n" + key + "\n" + f, path = "/Volumes/ZYPEROS/" + k + "/" + name + "/" + f;
+			const id = "card\n" + key + "\n" + f, path = cardBase(k) + name + "/" + f;
 			const r = d.createElement("div");
 			r.className = "gt-row gt-game av-track mk-file" + (playing === id ? " playing" : "");
 			r.dataset.avTrack = id;

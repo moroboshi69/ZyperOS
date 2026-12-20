@@ -1543,7 +1543,9 @@ async fn pick_replace_file(app: AppHandle, tag: String) -> Result<Option<String>
     .map_err(|e| e.to_string())?
 }
 
-static MISSING_PICK: std::sync::Mutex<Option<PathBuf>> = std::sync::Mutex::new(None);
+/// (one for each missing file named, by its name: SD card changes wait for
+/// Copy Files, so several can be chosen before any is copied)
+static MISSING_PICK: std::sync::Mutex<std::collections::BTreeMap<String, PathBuf>> = std::sync::Mutex::new(std::collections::BTreeMap::new());
 
 /// A file a card game's sheet names and the card hasn't, chosen on this
 /// computer: its kind only
@@ -1558,7 +1560,9 @@ async fn pick_missing_file(app: AppHandle, name: String) -> Result<Option<String
         if let Some(d) = picked.as_ref().and_then(|p| p.parent()) {
             pickers::keep(&app, pickers::MISSING, d);
         }
-        *MISSING_PICK.lock().unwrap() = picked.clone();
+        if let Some(p) = &picked {
+            MISSING_PICK.lock().unwrap().insert(name.clone(), p.clone());
+        }
         Ok(picked.map(|p| p.to_string_lossy().into_owned()))
     })
     .await
@@ -1569,7 +1573,7 @@ async fn pick_missing_file(app: AppHandle, name: String) -> Result<Option<String
 #[tauri::command]
 async fn card_add_missing(card: String, folder: String, file: String, name: String) -> Result<(), String> {
     let volume = card_volume(&card)?;
-    let picked = MISSING_PICK.lock().unwrap().take().ok_or_else(|| "Choose a file first.".to_string())?;
+    let picked = MISSING_PICK.lock().unwrap().remove(&name).ok_or_else(|| "Choose a file first.".to_string())?;
     tauri::async_runtime::spawn_blocking(move || cardprob::add_missing(&volume, &folder, &file, &name, &picked)).await.map_err(|e| e.to_string())?
 }
 
