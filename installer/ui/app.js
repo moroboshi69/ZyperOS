@@ -348,6 +348,13 @@ function cardName(c) {
 	if (c.device && !c.started) return "New " + DEVICE[c.device] + " card";
 	return c.name || c.reader || "Card";
 }
+// The card's name with the reader it's in ("ZYPEROS · C200"), so two cards
+// of one name in two readers are told apart; a handheld's Flash Drive by
+// its name alone
+function cardFull(c) {
+	const reader = !c.flash_drive && c.reader && c.reader !== cardName(c) ? c.reader : "";
+	return cardName(c) + (reader ? " · " + reader : "");
+}
 
 function contents(c) {
 	const parts = [];
@@ -380,7 +387,8 @@ function choosable(c) {
 	return !c.locked && (!c.flash_drive || !!c.handheld);
 }
 
-// One line for a card's row: what is on it, and the reader it is in
+// One line for a card's row: what is on it (its reader is beside its name,
+// cardFull)
 function describe(c) {
 	const parts = [];
 	if (c.flash_drive && !c.handheld) return [FLASH_DRIVE, true];
@@ -402,7 +410,6 @@ function describe(c) {
 		const has = contents(c);
 		if (has.length) parts.push(has.join(", "));
 	}
-	if (c.reader && c.reader !== c.name) parts.push(c.reader);
 	if (c.size_bytes > LARGE) return ["Large disk: make sure it is your card · " + parts.join(" · "), true];
 	return [parts.join(" · "), false];
 }
@@ -901,7 +908,7 @@ async function copyFiles() {
 	$("working").classList.toggle("games", picks.length > 0);
 	$("working").classList.add("install");
 	$("working-title").textContent = "New Install";
-	$("working-card").textContent = cardName(card) + " · " + size(card.size_bytes) + " · for " + THE[c.device];
+	$("working-card").textContent = cardFull(card) + " · " + size(card.size_bytes) + " · for " + THE[c.device];
 	$("phase").textContent = "";
 	$("detail").textContent = "";
 	sceneStop();
@@ -1284,7 +1291,7 @@ const HEADS = {
 	setup: () => ["Games: Now or Later", null],
 	// With no card, the empty box says what to do
 	card: () => ["Choose your card", state.cards.length ? "Cards appear here when inserted." : null],
-	action: (card) => ["Choose what to do", card ? "This card: " + cardName(card) + " · " + size(card.size_bytes) : null],
+	action: (card) => ["Choose what to do", card ? "This card: " + cardFull(card) + " · " + size(card.size_bytes) : null],
 	board: () => ["Choose your board", null],
 	source: () => ["Choose your ZyperOS", !state.release && state.releaseError ? "No release can be downloaded now: choose an image file."
 		: state.release && state.devices && !state.devices.includes(state.device)
@@ -1304,7 +1311,7 @@ function pickSaid(card) {
 	switch (state.step) {
 	case "device": return say(state.device && (DEVICES.find((x) => x.id === state.device) || {}).name);
 	case "setup": return say(state.setup === "now" ? "Add games now" : state.setup === "later" ? "Add games later" : "");
-	case "card": return say(card && cardName(card));
+	case "card": return say(card && cardFull(card));
 	case "action": return say({ update: "Update", fresh: "New Install", games: "Add games and files", drive: "Update over Flash Drive" }[state.action]);
 	case "board": {
 		const b = (state.boards[state.device] || []).find((x) => x.id === state.board);
@@ -1803,17 +1810,16 @@ function renderCards() {
 		b.setAttribute("role", "radio");
 		b.disabled = !choosable(c);
 		// Its line says only what's on it: the system and handheld are in its
-		// tag, the reader on pointing at it
+		// tag, the reader beside its name
 		const [said, warn] = describe(c);
 		let what = said;
 		if (!warn && !c.flash_drive && c.device) what = [!c.started ? "Not started yet" : !c.volume ? "Games partition not mounted"
 			: contents(c).join(" · ") || "No games yet", typeof c.pico8 === "string" ? p8(c.pico8) : "", c.portmaster ? "PortMaster file" : ""].filter(Boolean).join(" · ");
 		else if (!warn && !c.flash_drive) what = ["No ZyperOS", ...contents(c)].join(" · ");
-		if (c.reader) b.title = c.reader;
 		b.innerHTML = `<span class="sd" aria-hidden="true"></span>
 			<span class="text"><b><span class="card-name"></span></b><span class="card-what"></span></span><span class="value"></span>`;
 		b.querySelector(".sd").classList.toggle("zy", !!c.device);
-		b.querySelector(".card-name").textContent = cardName(c);
+		b.querySelector(".card-name").textContent = cardFull(c);
 		if (c.device && c.version) {
 			const badge = document.createElement("span");
 			badge.className = "badge";
@@ -2275,11 +2281,9 @@ function renderReview(card) {
 	const games = action === "games";
 	const plan = planFor(card);
 	// The card with its reader; under it, what's on it before this
-	const reader = card.reader && card.reader !== card.name ? card.reader : "";
-	$("review-name").textContent = cardName(card) + (reader ? " · " + reader : "");
+	$("review-name").textContent = cardFull(card);
 	const [line, odd] = describe(card);
-	const bare = reader && line.endsWith(" · " + reader) ? line.slice(0, -(reader.length + 3)) : line;
-	$("review-detail").textContent = odd ? bare : "On it now: " + bare;
+	$("review-detail").textContent = odd ? line : "On it now: " + line;
 	$("review-size").textContent = size(card.size_bytes);
 
 	const rows = [
@@ -2453,7 +2457,7 @@ function renderReview(card) {
 	$("erase-check").checked = fresh && state.eraseFor === eraseKey(card);
 	// (pulsing in red until it's selected)
 	$("review-box").classList.toggle("arm", fresh && !$("erase-check").checked);
-	$("erase-text").textContent = "Erase SD card: " + cardName(card) + (reader ? " · " + reader : "") + ", " + size(card.size_bytes);
+	$("erase-text").textContent = "Erase SD card: " + cardFull(card) + ", " + size(card.size_bytes);
 	renderReviewDl();
 	$("review-hint").textContent = drive || games ? "" : gamesFirst()
 		? "Next: Add Files while ZyperOS installs. Your computer may ask for your password."
@@ -7504,7 +7508,7 @@ function step(now) {
 // Where the PICO-8 step says the files go
 function pico8Where(job) {
 	return job.rides ? "Copies to the boot partition. The first start moves it to Bios/PICO-8."
-		: "Copies to Bios/PICO-8 on " + cardName(job.card) + ".";
+		: "Copies to Bios/PICO-8 on " + cardFull(job.card) + ".";
 }
 
 // Asks, below the review, what to do (Beehive's inline questions): `text`,
@@ -7672,7 +7676,7 @@ async function begin() {
 	// (an erase with games added now compresses them during the write: the
 	// music can start then)
 	$("working-title").textContent = games ? (c.games.length || (c.audio || []).length ? "Adding your files" : c.pico8 || c.portmaster ? "Adding " + [c.pico8 && "PICO-8", c.portmaster && "PortMaster"].filter(Boolean).join(" and ") : "Copying your BIOS files") : c.action === "fresh" ? "Installing ZyperOS" : drive ? "Copying the update" : "Updating the card";
-	$("working-card").textContent = cardName(c.card) + " · " + size(c.card.size_bytes) + " · for " + THE[c.device];
+	$("working-card").textContent = cardFull(c.card) + " · " + size(c.card.size_bytes) + " · for " + THE[c.device];
 	// A local image without a SHA256SUMS has nothing to check first; Add
 	// games and more gets PortMaster only
 	const unchecked = local && !state.image.checksum;
@@ -7848,7 +7852,7 @@ function progress(p) {
 			+ (speed > 0 ? " · " + (speed / 1e6).toFixed(1) + " MB/s" + eta((p.total - p.done) / speed) : "");
 		$("detail").textContent = {
 			pmdownload: "Downloads the full installer from PortMaster's GitHub. Kept on this computer for the next card.",
-			pmcopy: "Copies to " + PM_FOLDER + " on " + cardName(job.card) + ".",
+			pmcopy: "Copies to " + PM_FOLDER + " on " + cardFull(job.card) + ".",
 			pmcheck: "Reads back from the card and compares.",
 		}[p.phase];
 		// Add games: PortMaster's file got (or found kept) before the games,
