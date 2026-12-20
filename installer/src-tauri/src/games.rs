@@ -181,11 +181,14 @@ const ALIASES: [(&str, &[&str]); 42] = [
 ];
 
 /// Folders never looked in: hidden ones are not either. Another card's or
-/// collection's saves, firmware, art and the like, which are not games
-const NOT_GAMES: [&str; 20] = [
+/// collection's saves, firmware, art and the like, which are not games; and
+/// its ports, which are PortMaster's (added with + PortMaster, never read as
+/// games: their own sounds went to Music as songs no game claimed), and its
+/// themes (spruceOS's, CrossMix's and TrimUI's each have a sound/bgm.mp3)
+const NOT_GAMES: [&str; 24] = [
     "bios", "saves", "savestates", "states", "screenshots", "cheats", "media", "images", "imgs", "boxart",
     "snaps", "videos", "manuals", "music", "books", "zyperos", "tortos", "retroarch", "systemvolumeinformation",
-    "macosx",
+    "macosx", "ports", "portmaster", "themes", "theme",
 ];
 
 /// Disc sheets and images, whose own sectors are read (Beehive's readers)
@@ -2414,6 +2417,10 @@ mod tests {
         file(&d, "notes.txt", b"t");
         file(&d, "Bios/scph1001.bin", b"bios");
         file(&d, ".hidden/Hidden.nes", b"x");
+        file(&d, "Ports/PortMaster/pylibs/resources/soundtest.mp3", b"mp3");
+        file(&d, "Ports/Doom/doom.sh", b"sh");
+        file(&d, "PortMaster/themes/default_theme/click.ogg", b"ogg");
+        file(&d, "Themes/Spruce/sound/bgm.mp3", b"mp3");
         let zip = d.join("Tetris.zip");
         {
             let mut w = zip::ZipWriter::new(std::fs::File::create(&zip).unwrap());
@@ -2456,7 +2463,8 @@ mod tests {
         // when the card's copy is made)
         assert_eq!(tag("Mario 64").as_deref(), Some("N64"));
         assert_eq!(s.games.len(), 12, "{:?}", s.games);
-        assert_eq!(s.other, 2); // the picture and the note; Bios and .hidden never looked in
+        assert_eq!(s.other, 2); // the picture and the note; Bios, .hidden, Ports, PortMaster and Themes never looked in
+        assert!(s.av.is_empty(), "{:?}", s.av);
         std::fs::remove_dir_all(&d).unwrap();
     }
 

@@ -187,20 +187,40 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 	};
 	setInterval(draw, 300);
 	// Every drop and every pick, in Easy and Advanced alike, goes through the games' look; the songs and videos in it
-	// that no game claimed (scan.av) go to Audio and Video: videos to Videos; a song to Audiobooks when it's an .m4b
-	// or a folder in its path is named Audiobooks, Audiobook or Books, else to Music (nothing to Menu Music from a
-	// drop). A folder whose songs or videos are all such goes as one album or show; the others one file each. Each
+	// that no game claimed (scan.av) go to Audio and Video (in Advanced, the videos only; in Easy, songs only from
+	// folders with no game in them or above them): videos to Videos; a song in a bgmusic or bgm folder (a system's menu music)
+	// to Menu Music; to Audiobooks when it's an .m4b or a folder in its path is named Audiobooks, Audiobook or Books; else to
+	// Music. A folder whose songs or videos are all such goes as one album or show; the others one file each. Each
 	// only once (a file already routed isn't added again)
 	const routed = new Set();
 	const avRoute = () => {
 		const scan = zApp.state.games.scan;
 		if (!scan || !scan.av || !scan.av.length) return;
-		const add = { music: new Set(), books: new Set(), videos: new Set() };
+		const add = { music: new Set(), menu: new Set(), books: new Set(), videos: new Set() };
+		// Easy: a song comes in only when no folder it sits in, up to the folder dropped, holds a game itself: a
+		// system's folder (roms/nes/theme.mp3) or a game's (psx/Game/bgm/1.ogg) brings none; roms/bgmusic, beside the
+		// systems' folders, and a folder of albums do
+		const sep = /[\\/]/, roots = (scan.folders || zApp.state.games.paths || []).slice().sort((x, y) => y.length - x.length);
+		const dirOf = (f) => f.replace(/[\\/][^\\/]*$/, "");
+		const gamed = new Set(scan.games.map((x) => dirOf(x.path)));
+		const nearGame = (f) => {
+			const r = roots.find((r) => f.startsWith(r) && sep.test(f.charAt(r.length)));
+			if (!r) return false;
+			// (the folder dropped counts only for the songs right in it: a game loose there says nothing of its folders)
+			for (let d = dirOf(f); d.length > r.length; d = dirOf(d)) if (gamed.has(d)) return true;
+			return dirOf(f) === r && gamed.has(r);
+		};
 		for (const a of scan.av) {
 			if (routed.has(a.path)) continue;
 			routed.add(a.path);
+			// (in Advanced, a games folder brings no songs: Audio and Video has its own Add)
+			if (!zApp.state.basic && !a.video) continue;
+			if (!a.video && nearGame(a.path)) continue;
+			// (a system's own menu music: Menu Music. ArkOS's roms/bgmusic, AmberELEC's roms/bgm, the JELOS family's
+			// and EmuELEC's roms/BGM)
+			const menu = !a.video && /(^|[\\/])(bgmusic|bgm)([\\/])/i.test(a.path);
 			const book = /\.m4b$/i.test(a.path) || /(^|[\\/])(audiobooks?|books)([\\/])/i.test(a.path);
-			const k = a.video ? "videos" : book ? "books" : "music";
+			const k = a.video ? "videos" : menu ? "menu" : book ? "books" : "music";
 			add[k].add(a.whole ? a.path.replace(/[\\/][^\\/]*$/, "") : a.path);
 		}
 		for (const [k, ps] of Object.entries(add)) if (ps.size) zApp.avAdd(k, [...ps]);
