@@ -12,6 +12,7 @@ mod audioconv;
 #[cfg(test)]
 mod realcard;
 mod bios;
+mod albumart;
 mod cards;
 mod cardindex;
 mod cardbak;
@@ -35,6 +36,7 @@ mod games;
 mod home;
 mod image;
 mod install;
+mod lookup;
 mod pico8;
 mod prefetch;
 mod pickers;
@@ -46,6 +48,7 @@ mod seed;
 mod selfupdate;
 mod shrink;
 mod squashfs;
+mod tmdb;
 mod writer;
 
 use std::path::{Path, PathBuf};
@@ -3785,7 +3788,9 @@ fn main() {
                                                  cancel, prefetch, prefetch_stop, handheld_release, pick_games, scan_games, card_games, art_fetch, art_kept, art_forget, pick_art_file, card_art_put, card_art_remove, pick_video_file, card_video_put, card_video_remove, card_game_info, card_media, card_badge, game_sha1, game_tracks, game_check, show_game, scan_media, scan_details, card_delete, card_rename, card_title, card_set, card_details, backup_folder, pick_backup_folder, card_backup, card_backup_stop, show_backup, game_parts, game_save_music, card_compress_offer, card_compress, card_compress_stop, pick_replace_file, card_replace_preview, card_replace, card_replace_stop, pick_missing_file, card_add_missing, stop_scan,
             pick_keep_folder,
             games_check,
-                                                 game_on_card])
+                                                 game_on_card,
+                                                 tmdb::tmdb_search, tmdb::tmdb_details, tmdb::tmdb_season,
+                                                 tmdb::tmdb_poster, albumart::album_art_find, albumart::album_art_get])
         .build(tauri::generate_context!())
         .expect("ZyperOS Installer could not start")
         .run(|app, event| {
