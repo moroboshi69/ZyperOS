@@ -59,6 +59,7 @@ const zApp = {
 	get selected() { return selected; },
 	get settings() { return settings; },
 	get size() { return size; },
+	get savingOf() { return savingOf; },
 	get sm() { return sm; },
 	get sortHeads() { return sortHeads; },
 	get stageCard() { return stageCard; },
@@ -1505,7 +1506,12 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
 	// ---- games lists: a Status column after the name; ★ at the name's end; the › in a fixed slot; ⚠ by a system missing a BIOS file
 	// each game's statuses besides Problem and Duplicate (which the app marks itself): [kind, icon, words]
-	const gameStatus = (card) => ((() => {
+	// (worked out once for the list as it is: the rows drawn as it scrolls ask again)
+	const stMemo = { add: null, card: null };
+	const stSig = (card) => { const g = zApp.state.games; return [card ? g.cardGames : g.scan, d.getElementById(card ? "ct-body" : "gt-body")?.dataset.key, zApp.basicBiosMissing().map(([b]) => b.tag).join()]; };
+	const sameSig = (a, b) => a && a.length === b.length && a.every((x, i) => x === b[i]);
+	const gameStatus = (card) => { const k = card ? "card" : "add", sig = stSig(card); if (!sameSig(stMemo[k]?.sig, sig)) stMemo[k] = { sig, o: gameStatus1(card) }; return stMemo[k].o; };
+	const gameStatus1 = (card) => ((() => {
 		const o = {}, miss = new Set(zApp.basicBiosMissing().map(([b]) => b.tag));
 		const bios = (x) => miss.has(x.tag) ? [["bios", "⚠", zApp.SHELF_NAME[x.tag] + " BIOS missing: the game won't start until it's added"]] : [];
 		if ((card)) {
@@ -1515,15 +1521,13 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 				o[x.id] = l;
 			}
 		} else {
-			// each game's Compressed cell, found in one pass over the list (one search of the page per game took seconds)
-			const made = new Map();
-			for (const e of document.querySelectorAll("#gt-body .gt-game[data-id] .gt-made")) made.set(+e.closest(".gt-game").dataset.id, e.textContent);
+			// each game's Compressed, from what compressing makes of it (as its cell says): every game, drawn or not
 			for (const x of zApp.addable()) {
 				const l = bios(x);
 				if (x.card === "different") l.push(["repl", "↻", "A different file of this name is on the card: copying replaces it"]);
 				if (x.card === "same") l.push(["same", "✓", "Already on the card, the same file: not copied"]);
-				const mt = made.get(x.id);
-				if (x.card !== "same" && mt != null && !/^\s*[—-]?\s*$/.test(mt)) l.push(["make", "⇄", "Compressed before copying: " + mt.trim()]);
+				const sv = x.card !== "same" && zApp.savingOf(x);
+				if (sv) l.push(["make", "⇄", "Compressed before copying: " + zApp.size(sv.bytes) + " · " + sv.pct + "%"]);
 				o[x.id] = l;
 			}
 		}
@@ -1585,11 +1589,13 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		return o; })());
 	const kindsOf = (key) => key.endsWith("-av") ? avKinds(key) : allKinds(key === "card");
 	// every game's statuses, open or not: {id: [tag, kinds]}
-	const allKinds = (card) => {
-		const gs = gameStatus(card);
+	const kMemo = { add: null, card: null };
+	const allKinds = (card) => { const k = card ? "card" : "add", gs = gameStatus(card); if (kMemo[k]?.gs !== gs) kMemo[k] = { gs, o: allKinds1(card, gs) }; return kMemo[k].o; };
+	const allKinds1 = (card, gs) => {
 		const meta = card
 			? (zApp.state.games.cardGames || []).map((x) => [x.id, x.tag, !!(x.missing && x.missing.length), ""])
-			: (() => { const l = zApp.addable(); const n = {}; for (const x of l) n[x.name] = (n[x.name] || 0) + 1; return l.map((x) => [x.id, x.tag, false, n[x.name] > 1 ? "dup" : ""]); })();
+			// (a duplicate as its ⧉ says: the same name on the same shelf, duplicates())
+			: (() => { const dm = zApp.duplicates(); return zApp.addable().map((x) => [x.id, x.tag, false, dm.has(x.id) ? "dup" : ""]); })();
 		const o = {};
 		for (const [id, tag, prob, dup] of meta) {
 			const k = (gs[id] || []).map((x) => x[0]);
@@ -1699,27 +1705,25 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 	};
 	const chipFilter = () => {
 		if (isAv()) { avFilter(lkey()); return; }
-		const view = zApp.state.games.view;
-		const body = d.getElementById(view === "card" ? "ct-body" : "gt-body");
-		if (!body) return;
-		const want = fWant(view), c = want.length ? [0, 0, 0, want] : null;
-		let show = true, groupOf = null, any = new Map();
-		const rows = [...body.children];
-		for (const r of rows) {
-			if (r.classList.contains("gt-group")) { groupOf = r; any.set(r, false); r.style.display = ""; continue; }
-			if (r.classList.contains("gt-game")) {
-				const k = (r.querySelector(".mk-stc")?.dataset.kinds || "").split(" ");
-				show = !c || k.some((x) => c[3].includes(x));
-				if (show && groupOf) any.set(groupOf, true);
-			}
-			if (r.classList.contains("gt-game") || r.classList.contains("gt-disc")) r.style.display = show ? "" : "none";
-		}
-		if (c) {
-			const all = allKinds(view === "card");
-			const tags = new Set(Object.values(all).filter(([, k]) => k.some((x) => c[3].includes(x))).map(([t]) => t));
-			for (const [g] of any) g.style.display = tags.has(g.dataset.group || g.dataset.cgroup) ? "" : "none";
-		}
+		// the games lists keep, as they're put in order, only the games the Filter wants (keepOf): every
+		// game, drawn or not, and a system with none of them left out
+		const g = zApp.state.games;
+		const key = JSON.stringify([fWant("add"), fWant("card")]);
+		if (g.keepKey === key) return;
+		g.keepKey = key;
+		zApp.render();
 	};
+	{
+		const g = zApp.state.games;
+		// asked once per game as a list is put in order: what it's checked against, worked out once for
+		// that pass (until the page's next task), not once per game
+		const now = { add: null, card: null };
+		const pass = (card) => { const k = card ? "card" : "add"; if (!now[k]) { now[k] = { kinds: allKinds(card), want: fWant(k) }; queueMicrotask(() => { now[k] = null; }); } return now[k]; };
+		g.keepOf = (x, card) => { if (!chip[card ? "card" : "add"].size) return true; const p = pass(card); if (!p.want.length) return true; const k = p.kinds[x.id]; return !!k && k[1].some((y) => p.want.includes(y)); };
+		// a game's most pressing status, for the ⚠ sort (problems first)
+		const RANK = { prob: 0, bios: 1, dup: 2, repl: 3, make: 4, could: 4, same: 5 };
+		g.rankOf = (x, card) => { const k = pass(card).kinds[x.id]; return k ? Math.min(9, ...k[1].map((y) => RANK[y] ?? 9)) : 9; };
+	}
 	setInterval(onChange(drawChips), 400);
 	const freeShort = () => {
 		const f = d.getElementById("gt-free"); if (!f) return;
@@ -1765,7 +1769,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 			const head = table.querySelector(".gt-head");
 			if (head && !head.querySelector(".mk-sth")) {
 				const b = d.createElement("button"); b.type = "button"; b.className = "gt-sort mk-sth"; b.textContent = "⚠"; b.title = "Sort by status"; b.setAttribute("aria-label", "Status");
-				b.addEventListener("click", (e) => { e.stopPropagation(); stSort = stSort === 1 ? 0 : 1; for (const x of d.querySelectorAll(".mk-sth")) x.classList.toggle("on", !!stSort); sortStatus(); });
+				b.addEventListener("click", (e) => { e.stopPropagation(); stSort = stSort === 1 ? 0 : 1; for (const x of d.querySelectorAll(".mk-sth")) x.classList.toggle("on", !!stSort); zApp.state.games.stSort = !!stSort; zApp.render(); });
 				head.querySelector(".gt-sort").before(b);
 			}
 			const gs = gameStatus(body.id === "ct-body");
@@ -1823,23 +1827,6 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 			}
 		}
 		chipFilter();
-	};
-	// problems first, inside each system, as the other sorts keep systems together
-	const sortStatus = () => {
-		for (const body of [d.getElementById("gt-body"), d.getElementById("ct-body")]) {
-			if (!body) continue;
-			const rows = [...body.children];
-			let i = 0;
-			while (i < rows.length) {
-				if (!rows[i].classList.contains("gt-game")) { i++; continue; }
-				let j = i; while (j < rows.length && !rows[j].classList.contains("gt-group")) j++;
-				const block = rows.slice(i, j).filter((r) => r.classList.contains("gt-game"));
-				const rank = (r) => +(r.querySelector(".mk-stc")?.dataset.rank ?? 9);
-				const sorted = [...block].sort((a, b) => rank(a) - rank(b));
-				if (sorted.some((r, k) => r !== block[k])) { const after = rows[i - 1]; let at = after; for (const r of sorted) { at.after(r); at = r; } }
-				i = j;
-			}
-		}
 	};
 	// ---- opening and closing a system (or a game's discs, an album) is animated: new rows fade in and slide
 	// down, rows that go fade out, the rows below glide to their places; only transform and opacity

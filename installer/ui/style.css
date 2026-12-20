@@ -2300,3 +2300,6 @@ section[data-step=compress] #quality-card { margin: 0 0 10px; }
 @media (prefers-reduced-motion: reduce) { .st-job[data-key="index"].is-down .st-ring { animation: none; } }
 .foot-verify { margin-left: auto; font-size: var(--meta); color: var(--text-soft); white-space: nowrap; }
 .foot-verify[hidden] { display: none; }
+
+/* A games list's rows not drawn: their room, held (app.js, drawRows) */
+.gt-fill { flex: none; pointer-events: none; }

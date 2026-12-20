@@ -4411,10 +4411,14 @@ function compareBy(key) {
 // inside each by the heading chosen (`by`, of compareBy or cardCompare),
 // either way; System itself, or none, by name. Not grouped: one list, by
 // the heading chosen, System included
+// Sorted by status (its ⚠ heading): the games with the most pressing status
+// first, inside each system or in the one list (rankOf: addfiles.js)
 function inSystems(list, compare, sort, grouped = state.games.group) {
-	if (!grouped) return list.sort((a, b) => sort.dir * compare(sort.key)(a, b));
+	const g = state.games, card = compare === cardCompare;
+	const rank = g.stSort && g.rankOf ? (a, b) => g.rankOf(a, card) - g.rankOf(b, card) : () => 0;
+	if (!grouped) { const by = compare(sort.key); return list.sort((a, b) => rank(a, b) || sort.dir * by(a, b)); }
 	const by = sort.key === "system" ? "name" : sort.key, dir = sort.key === "system" ? 1 : sort.dir;
-	const inner = compare(by);
+	const by2 = compare(by), inner = (a, b) => rank(a, b) * dir || by2(a, b);
 	let sys = (a, b) => (SYS_ORDER.get(a.tag) ?? 999) - (SYS_ORDER.get(b.tag) ?? 999);
 	if (by === "size") {
 		const total = new Map();
@@ -4450,7 +4454,8 @@ function sortClick(sort, key, firstDown) {
 function tableOrder() {
 	const g = state.games;
 	// (one system alone: its heading clicked)
-	const list = inSystems(shownGames().filter((x) => !g.only || x.tag === g.only), compareBy, g.sort);
+	// (and those the Filter keeps: keepOf, addfiles.js)
+	const list = inSystems(shownGames().filter((x) => (!g.only || x.tag === g.only) && (!g.keepOf || g.keepOf(x, false))), compareBy, g.sort);
 	const rows = [], games = [];
 	if (!g.group) {
 		for (const x of list) { rows.push({ game: x }); games.push(x); }
@@ -4465,6 +4470,87 @@ function tableOrder() {
 		if (g.open.has(tag) || g.search.trim()) { rows.push({ game: x }); games.push(x); }
 	}
 	return { rows, games };
+}
+
+// ---- long lists: only the rows near the screen are drawn ----------------
+// A games list's rows are made as they come within ROW_BUFFER screens of
+// what shows, above and below; a spacer holds the room of the rest. (Every
+// row drawn, 14,629 games made 43,700 elements, and each change to the page
+// went over them all.) `items`: { key, kind, make } in order, each row made
+// once until the list changes (setRows)
+const ROW_BUFFER = 2;
+const ROW_H = { game: 30, group: 40, disc: 24, empty: 30 };
+const ROW_GAP = 4, GROUP_TOP = 12;
+function setRows(body, items) {
+	body._items = items;
+	body._made = new Map();
+	body._a = body._b = -1;
+	if (!body._fills) {
+		body._fills = [0, 1].map(() => { const f = document.createElement("div"); f.className = "gt-fill"; f.setAttribute("aria-hidden", "true"); return f; });
+		body._hk = new Map();
+		body._kh = {};
+		// (once a frame, as it scrolls)
+		body.addEventListener("scroll", () => {
+			if (!body._raf) body._raf = requestAnimationFrame(() => { body._raf = 0; drawRows(body); });
+		}, { passive: true });
+		// (and as its box grows or shrinks: a pane above it closing, the window)
+		new ResizeObserver(() => drawRows(body)).observe(body);
+	}
+}
+// Each row's top, by what it measured when drawn (by its kind until then)
+function rowTops(body) {
+	const items = body._items, n = items.length, top = new Float64Array(n + 1);
+	for (let i = 0; i < n; i++) {
+		const it = items[i];
+		top[i + 1] = top[i] + (body._hk.get(it.key) ?? body._kh[it.kind] ?? ROW_H[it.kind]) + (it.kind === "group" && i ? GROUP_TOP : 0) + ROW_GAP;
+	}
+	return top;
+}
+function drawRows(body) {
+	const items = body._items;
+	if (!items || body.closest("[hidden]")) return;
+	const n = items.length, top = (body._top = rowTops(body));
+	const st = body.scrollTop, vh = Math.min(body.clientHeight || innerHeight, innerHeight), pad = vh * ROW_BUFFER;
+	// still covered, with half the buffer to spare: as it is, the rows drawn freshened
+	const drawn = body._a >= 0 && top[body._a] <= Math.max(0, st - pad / 2) && (body._b >= n || top[body._b] >= st + vh + pad / 2);
+	if (!drawn) {
+		let a = 0, b = n;
+		for (let lo = 0, hi = n; lo < hi;) { const m = (lo + hi) >> 1; if (top[m + 1] <= st - pad) lo = a = m + 1; else hi = m; }
+		for (let lo = a, hi = n; lo < hi;) { const m = (lo + hi) >> 1; if (top[m] >= st + vh + pad) hi = b = m; else lo = m + 1; }
+		const kids = [];
+		const [over, under] = body._fills;
+		if (a > 0) { over.style.height = top[a] - ROW_GAP + "px"; kids.push(over); }
+		for (let i = a; i < b; i++) {
+			let el = body._made.get(items[i].key);
+			if (!el) body._made.set(items[i].key, (el = items[i].make()));
+			el._rowKey = items[i].key;
+			kids.push(el);
+		}
+		if (b < n) { under.style.height = Math.max(0, top[n] - top[b] - ROW_GAP) + "px"; kids.push(under); }
+		body.replaceChildren(...kids);
+		body._a = a;
+		body._b = b;
+	}
+	const rows = [...body.children].filter((r) => r._rowKey);
+	if (body._fresh) body._fresh(rows);
+	if (!drawn) {
+		// what each row drawn measures, for the rows' tops from now on
+		for (const r of rows) {
+			const kind = items[body._a + rows.indexOf(r)]?.kind, h = r.offsetHeight;
+			if (!h) continue;
+			body._hk.set(r._rowKey, h);
+			if (kind && body._kh[kind] == null) body._kh[kind] = h;
+		}
+	}
+}
+// The row `key` brought on screen, as near as it is (the arrow keys)
+function showRow(body, key) {
+	const i = (body._items || []).findIndex((it) => it.key === key);
+	if (i < 0) return;
+	const top = rowTops(body), t = top[i], b = top[i + 1] - ROW_GAP, st = body.scrollTop, vh = body.clientHeight;
+	if (t < st) body.scrollTop = t;
+	else if (b > st + vh) body.scrollTop = b - vh;
+	drawRows(body);
 }
 
 function cell(cls, text) {
@@ -4631,26 +4717,50 @@ function renderTable() {
 	if (table.hidden) return renderSpace();
 	const body = $("gt-body");
 	const dups = duplicates();
-	const order = tableOrder();
 	// (and what compressing makes of each, for its Compressed)
-	const key = JSON.stringify([g.sort, g.group, g.only, g.search, g.hideThere, [...g.open], [...g.discsOpen], g.paths, scan.id, [...g.refused.keys()],
+	const key = JSON.stringify([g.sort, g.group, g.only, g.stSort, g.keepKey, g.search, g.hideThere, [...g.open], [...g.discsOpen], g.paths, scan.id, [...g.refused.keys()],
 		g.compress, g.make, g.preset, g.own, scan.looked]);
+	// The order kept while nothing it's made from changes: a click on a box
+	// sorted all 14,500 games again. (By box art or video, worked out each
+	// time: downloads change those without the rest)
+	const by = g.sort.key;
+	const order = renderTable.order && renderTable.orderKey === key && renderTable.orderOf === scan && by !== "art" && by !== "video"
+		? renderTable.order : tableOrder();
+	renderTable.order = order;
+	renderTable.orderKey = key;
+	renderTable.orderOf = scan;
 	if (body.dataset.key !== key) {
-		const kids = [];
+		const items = [];
 		for (const row of order.rows) {
-			if (row.group) kids.push(groupRow(row.group, row.list));
+			if (row.group) items.push({ key: "s" + row.group, kind: "group", make: () => groupRow(row.group, row.list) });
 			else {
-				kids.push(gameRow(row.game, dups));
-				if (g.discsOpen.has(row.game.id)) kids.push(...discRows(row.game));
+				const x = row.game;
+				items.push({ key: "g" + x.id, kind: "game", make: () => gameRow(x, dups) });
+				if (g.discsOpen.has(x.id)) discRows(x).forEach((el, i) => items.push({ key: "d" + x.id + "." + i, kind: "disc", make: () => el }));
 			}
 		}
-		body.replaceChildren(...(kids.length || !g.search.trim() ? kids : [cell("gt-empty", "No game matches.")]));
+		if (!items.length && g.search.trim()) items.push({ key: "none", kind: "empty", make: () => cell("gt-empty", "No game matches.") });
+		setRows(body, items);
 		body.dataset.key = key;
 		renderTable.games = order.games;
 	}
-	// Ticks, choices and counts, as they stand
-	const byId = new Map(order.games.map((x) => [x.id, x]));
-	for (const r of body.children) {
+	// Ticks, choices and counts, as they stand: of the rows drawn, now and
+	// as each is drawn
+	let byId = null;
+	body._fresh = (rows) => { byId = byId || new Map(order.games.map((x) => [x.id, x])); freshGames(rows, byId, order); };
+	drawRows(body);
+	const shown = shownGames();
+	const onShown = shown.filter((x) => g.on.has(x.id)).length;
+	$("gt-all").checked = onShown > 0 && onShown === shown.length;
+	$("gt-all").indeterminate = onShown > 0 && onShown < shown.length;
+	sortHeads(document.querySelectorAll(".gt-sort[data-sort]"), "sort", g.sort);
+	$("gt-hide-there").checked = g.hideThere;
+	if ($("gt-search").value !== g.search) $("gt-search").value = g.search;
+	renderSpace();
+}
+function freshGames(rows, byId, order) {
+	const g = state.games;
+	for (const r of rows) {
 		if (r.dataset.id != null) {
 			const id = +r.dataset.id;
 			r.querySelector("input").checked = g.on.has(id);
@@ -4667,14 +4777,6 @@ function renderTable() {
 			r.querySelector(".gt-count").textContent = on + " of " + list.length + " · " + size(list.reduce((n, x) => n + x.bytes, 0));
 		}
 	}
-	const shown = shownGames();
-	const onShown = shown.filter((x) => g.on.has(x.id)).length;
-	$("gt-all").checked = onShown > 0 && onShown === shown.length;
-	$("gt-all").indeterminate = onShown > 0 && onShown < shown.length;
-	sortHeads(document.querySelectorAll(".gt-sort[data-sort]"), "sort", g.sort);
-	$("gt-hide-there").checked = g.hideThere;
-	if ($("gt-search").value !== g.search) $("gt-search").value = g.search;
-	renderSpace();
 }
 
 // ---- the card's games (Computer | Card) ---------------------------------
@@ -4797,40 +4899,56 @@ function renderCardTable() {
 	const body = $("ct-body");
 	const q = g.search.trim().toLowerCase();
 	if (g.probs && !(g.cardGames || []).some(hasProb)) g.probs = false;
-	const all = inSystems((g.cardGames || []).filter((x) => !cardGone(x) && (!g.cardOnly || x.tag === g.cardOnly) && (!q || x.name.toLowerCase().includes(q)) && (!g.probs || hasProb(x))), cardCompare, g.cardSort);
+	const all = inSystems((g.cardGames || []).filter((x) => !cardGone(x) && (!g.cardOnly || x.tag === g.cardOnly) && (!g.keepOf || g.keepOf(x, true)) && (!q || x.name.toLowerCase().includes(q)) && (!g.probs || hasProb(x))), cardCompare, g.cardSort);
 	const open = g.cardOpen || new Set(), every = !!q || !!g.probs || !g.group;
 	const list = every ? all : all.filter((x) => open.has(x.tag));
 	renderCardTable.all = all;
 	renderCardTable.list = list;
-	const key = JSON.stringify([g.cardFor, g.cardError, !!g.cardGames, [...cardWait.del], [...cardWait.to], q, g.cardSort, g.group, g.cardOnly, !!g.probs, [...open], g.cardGames && g.cardGames.filter(hasProb).map((x) => x.missing.length)]);
+	const key = JSON.stringify([g.cardFor, g.cardError, !!g.cardGames, [...cardWait.del], [...cardWait.to], q, g.cardSort, g.group, g.cardOnly, g.stSort, g.keepKey, !!g.probs, [...open], g.cardGames && g.cardGames.filter(hasProb).map((x) => x.missing.length)]);
 	if (body.dataset.key !== key) {
 		body.dataset.key = key;
-		const empty = (text) => { const e = cell("gt-empty", text); return [e]; };
+		const empty = (text) => [{ key: "none", kind: "empty", make: () => cell("gt-empty", text) }];
 		// by system: each system's heading, with how many
 		const rows = [];
 		let tag = null;
 		for (const x of all) {
 			if (x.tag !== tag && g.group) {
-				tag = x.tag;
-				const name = SHELF_NAME[tag] || tag;
-				const gr = h("div", { class: "gt-row gt-group" + (every || open.has(tag) ? " open" : "") + (g.cardOnly === tag ? " only" : ""), "data-cgroup": tag,
+				const tag2 = (tag = x.tag);
+				rows.push({ key: "s" + tag2, kind: "group", make: () => cardGroupRow(tag2, every, open) });
+			}
+			if (every || open.has(x.tag)) rows.push({ key: "c" + ckey(x), kind: "game", make: () => cardRow(x) });
+		}
+		setRows(body, g.cardError ? empty(g.cardError) : !g.cardGames ? empty("Reading the card…")
+			: !g.cardGames.length ? empty("No games on the card yet.") : !all.length ? empty("No game on the card matches.") : rows);
+	}
+	body._fresh = (rows) => freshCard(rows, all, card);
+	drawRows(body);
+	const onShown = all.filter((x) => g.cardOn.has(ckey(x))).length;
+	$("ct-all").checked = onShown > 0 && onShown === all.length;
+	$("ct-all").indeterminate = onShown > 0 && onShown < all.length;
+	sortHeads(table.querySelectorAll(".gt-sort[data-csort]"), "csort", g.cardSort);
+}
+// A system's heading on the card's list
+function cardGroupRow(tag, every, open) {
+	const g = state.games;
+	const name = SHELF_NAME[tag] || tag;
+	const gr = h("div", { class: "gt-row gt-group" + (every || open.has(tag) ? " open" : "") + (g.cardOnly === tag ? " only" : ""), "data-cgroup": tag,
 					title: g.cardOnly === tag ? "Show every system" : "Show only " + name },
 					h("label", { class: "gt-tick" }, h("input", { type: "checkbox", "data-cgroup-tick": tag, "aria-label": "Select every " + name + " game shown" })),
 					h("span", { class: "gt-name" }, cell("gt-chev", "›"), cell("gt-title", name), cell("gt-count")));
-				gr.style.setProperty("--sys", SYS_COLOR.get(tag) || "var(--text-dim)");
-				rows.push(gr);
-			}
-			if (every || open.has(x.tag)) rows.push(cardRow(x));
-		}
-		body.replaceChildren(...(g.cardError ? empty(g.cardError) : !g.cardGames ? empty("Reading the card…")
-			: !g.cardGames.length ? empty("No games on the card yet.") : !all.length ? empty("No game on the card matches.") : rows));
-	}
-	// Selected and highlighted, as they stand
-	for (const r of body.querySelectorAll("[data-cid]")) {
+	gr.style.setProperty("--sys", SYS_COLOR.get(tag) || "var(--text-dim)");
+	return gr;
+}
+// The card list's rows drawn, as they stand: selected and highlighted
+function freshCard(rows, all, card) {
+	const g = state.games;
+	const byKey = new Map(cardShown().map((y) => [ckey(y), y]));
+	for (const r of rows) {
+		if (r.dataset.cid == null) continue;
 		const k = r.dataset.key;
 		r.querySelector("input").checked = g.cardOn.has(k);
 		r.classList.toggle("on", g.cardSel.has(k));
-		const x = cardShown().find((y) => ckey(y) === k);
+		const x = byKey.get(k);
 		const old = r.querySelector(".art");
 		if (x && old) old.replaceWith(artCell(x, true));
 		// once, from when the row was first drawn: drawn again (a sort, a
@@ -4840,17 +4958,13 @@ function renderCardTable() {
 		r.classList.toggle("just", just);
 		r.style.animationDelay = just ? -(Date.now() - first) + "ms" : "";
 	}
-	const onShown = all.filter((x) => g.cardOn.has(ckey(x))).length;
-	$("ct-all").checked = onShown > 0 && onShown === all.length;
-	$("ct-all").indeterminate = onShown > 0 && onShown < all.length;
 	// each system's box: every game of it shown selected, some, or none
-	for (const b of body.querySelectorAll("[data-cgroup-tick]")) {
+	for (const b of rows.map((r) => r.querySelector("[data-cgroup-tick]")).filter(Boolean)) {
 		const of = all.filter((x) => x.tag === b.dataset.cgroupTick), on = of.filter((x) => g.cardOn.has(ckey(x))).length;
 		b.checked = on > 0 && on === of.length;
 		b.indeterminate = on > 0 && on < of.length;
 		b.closest("[data-cgroup]").querySelector(".gt-count").textContent = on + " of " + of.length + " · " + size(of.reduce((n, x) => n + x.bytes, 0));
 	}
-	sortHeads(table.querySelectorAll(".gt-sort[data-csort]"), "csort", g.cardSort);
 }
 
 
@@ -4940,8 +5054,7 @@ $("ct-body").addEventListener("keydown", (e) => {
 		if (e.shiftKey) g.cardSel.add(next); else g.cardSel = new Set([next]);
 		g.cardAnchor = next;
 		render();
-		const el = [...$("ct-body").querySelectorAll("[data-key]")].find((r) => r.dataset.key === next);
-		if (el) el.scrollIntoView({ block: "nearest" });
+		showRow($("ct-body"), "c" + next);
 	}
 });
 $("ct-all").addEventListener("change", (e) => {
@@ -6994,8 +7107,7 @@ $("gt-body").addEventListener("keydown", (e) => {
 		if (e.shiftKey) g.sel.add(next); else g.sel = new Set([next]);
 		g.anchor = next;
 		render();
-		const el = $("gt-body").querySelector('[data-id="' + next + '"]');
-		if (el) el.scrollIntoView({ block: "nearest" });
+		showRow($("gt-body"), "g" + next);
 	}
 });
 
