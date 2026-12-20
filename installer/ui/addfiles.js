@@ -1231,10 +1231,11 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 				if (o.easing === HH_EASE) o = { ...o, easing: SPRING, duration: 640 };
 				else if (o.easing === "ease-out" && Array.isArray(kf) && kf[0] && kf[0].opacity === 0) o = { ...o, easing: SPRING, duration: 460 };
 			}
-			// the handheld screen's glides: about 25 px past the mark as seen (11 px of the move, the picture's growth adding
-			// the rest), then four swings each way, each a little over half the last, over about 1.7 s (a swing measured as a share of the move overshot by 50-60 px there)
+			// the handheld screen's glides, as set with the maintainer on sliders (2026-12-20): 7.5 px of the move past the mark,
+			// eight half-swings, each 51% of the last, over 1.8 times the glide's length (a swing measured as a share of the
+			// move overshot by 50-60 px there)
 			if (o && typeof o === "object" && o.easing === SPRING && this.closest && this.closest('section[data-step="device"]')) {
-				const far = kfDist(kf); if (far > 20) o = { ...o, easing: mkJiggle(Math.min(0.095, 11 / far), 0.55, 9), duration: Math.round((o.duration || 400) * 2.6) };
+				const far = kfDist(kf); if (far > 20) o = { ...o, easing: mkJiggle(Math.min(0.095, 7.5 / far), 0.51, 8), duration: Math.round((o.duration || 400) * 1.8) };
 				return own.call(this, kf, o);
 			}
 			if (o && typeof o === "object" && o.easing === SPRING) { const [ez, t] = springFor(kfDist(kf), vertical(kf)); if (t > 0) o = { ...o, easing: ez, duration: Math.round((o.duration || 400) * (1 + 1.6 * t)) }; }
