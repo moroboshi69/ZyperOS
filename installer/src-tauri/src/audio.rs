@@ -52,7 +52,7 @@ impl Kind {
         }
     }
 
-    fn name(self) -> &'static str {
+    pub(crate) fn name(self) -> &'static str {
         match self {
             Kind::Music => "Music",
             Kind::Menu => "Menu Music",
@@ -72,7 +72,7 @@ impl Kind {
 
     /// Why a file of `ext` wouldn't play here, `depth` folders below the
     /// card's folder; None when it would
-    fn wont_play(self, ext: &str, depth: usize) -> Option<String> {
+    pub(crate) fn wont_play(self, ext: &str, depth: usize) -> Option<String> {
         match self {
             Kind::Menu if !MENU.contains(&ext) => Some(format!("Menu Music plays MP3 and Ogg, not {}.", ext.to_uppercase())),
             Kind::Menu if depth > MENU_DEPTH => Some(format!("Menu Music plays tracks at most {MENU_DEPTH} folders deep.")),
@@ -83,11 +83,11 @@ impl Kind {
     }
 }
 
-fn ext_of(p: &Path) -> Option<String> {
+pub(crate) fn ext_of(p: &Path) -> Option<String> {
     p.extension().map(|e| e.to_string_lossy().to_lowercase())
 }
 
-fn hidden(p: &Path) -> bool {
+pub(crate) fn hidden(p: &Path) -> bool {
     p.file_name().is_some_and(|n| n.to_string_lossy().starts_with('.'))
 }
 
@@ -147,7 +147,7 @@ fn files(kind: Kind, dir: &Path, depth: usize, out: &mut Vec<PathBuf>) {
 /// Matroska's specification lays them out (EBML: each element an ID and a
 /// size, each a variable-length number). Info comes before the first
 /// Cluster, so the file's start holds it
-fn ebml_secs(path: &Path) -> Option<f64> {
+pub(crate) fn ebml_secs(path: &Path) -> Option<f64> {
     use std::io::Read;
     let mut buf = Vec::new();
     std::fs::File::open(path).ok()?.take(1 << 20).read_to_end(&mut buf).ok()?;
@@ -312,7 +312,7 @@ impl Pick {
 
 /// A name the page sent, as folders under the card's: plain names only,
 /// never up or out of it
-fn safe(rel: &str) -> Option<Vec<&str>> {
+pub(crate) fn safe(rel: &str) -> Option<Vec<&str>> {
     if rel.is_empty() {
         return Some(Vec::new());
     }
