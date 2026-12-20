@@ -499,7 +499,9 @@ section:not(.chosen) .pick:focus-visible .pick-name b { color: var(--accent-ink)
 .pick .test { display: inline-block; margin-top: 4px; padding: 1px 8px; border-radius: 999px; font-size: 11px; color: var(--text-soft);
 	background: color-mix(in srgb, var(--text-dim) 18%, var(--surface)); }
 /* while the pictures glide, nothing else moves them */
-.hh-moving .pick, .hh-moving .pick:hover { transition: none; transform: none; }
+/* (the grid's own hover lift, section:not(.chosen) .pick:hover, outranked the line above: the tile under the pointer
+ * jumped 4 px mid-swing) */
+.hh-moving .pick, .hh-moving .pick:hover, .hh-moving section:not(.chosen) .pick:hover { transition: none; transform: none; }
 #hero { cursor: pointer; }
 .pick .pic { display: none; height: 150px; width: 100%; }
 .pick.pictured .pic { display: block; }

@@ -289,7 +289,10 @@ const state = {
 };
 // Add Files, Basic (tiles, copied as they are) or Advanced (the list,
 // compression): the one used last, Basic at first
-state.basic = (() => { try { return localStorage.getItem("zyperos-installer.add-mode") !== "adv"; } catch (_) { return true; } })();
+// Add Files opens on Easy every time the app starts; Advanced is a click away (the choice isn't kept: the
+// last run's Advanced was opening it there. The old key goes)
+state.basic = true;
+try { localStorage.removeItem("zyperos-installer.add-mode"); } catch (_) { /* nothing kept */ }
 
 // ---- words ---------------------------------------------------------------
 
@@ -3444,7 +3447,6 @@ $("add-mode").addEventListener("click", (e) => {
 	const b = e.target.closest("[data-mode]");
 	if (!b || (b.dataset.mode === "basic") === state.basic) return;
 	state.basic = b.dataset.mode === "basic";
-	try { localStorage.setItem("zyperos-installer.add-mode", state.basic ? "basic" : "adv"); } catch (_) { /* not kept */ }
 	popClose();
 	$("add-menu").hidden = true;
 	render();
@@ -4732,7 +4734,8 @@ function renderCardTable() {
 	$("gt-vn-card").textContent = g.cardGames ? g.cardGames.length : "";
 	$("gt-hide-there").closest("label").hidden = g.view !== "add" || gamesFirst();
 	$("games-view").hidden = !card;
-	$("gt-add-empty").hidden = g.view !== "add" || !card || !!(g.scan && addable().length) || g.scanning;
+	// (a New Install's Add Files has no card list, the card being erased, but its empty page and Add button show)
+	$("gt-add-empty").hidden = g.view !== "add" || (!card && !gamesFirst()) || !!(g.scan && addable().length) || g.scanning;
 	table.hidden = g.view !== "card" || !card;
 	if (table.hidden) return;
 	const body = $("ct-body");

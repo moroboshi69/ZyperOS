@@ -97,6 +97,8 @@
 /* games lists: Status after Name */
 .gt.mk-st:not(.gt-oncard):not(.erased) .gt-row { grid-template-columns: 26px 12px minmax(120px, 1fr) 84px 48px 58px minmax(84px, 112px) 64px 36px 48px; }
 .gt.mk-st.erased .gt-row { grid-template-columns: 26px 12px minmax(120px, 1fr) 84px 48px 58px minmax(84px, 104px) 36px 48px; }
+/* a New Install has no On card column: its heading's ⓘ box goes with it (it held a column, and Video wrapped) */
+.gt.erased .gt-head .mk-iih:has(> [data-sort="card"]) { display: none; }
 .gt.mk-st.gt-oncard .gt-row { grid-template-columns: 26px 12px minmax(120px, 1fr) 84px 48px 58px 80px 56px 48px 36px 48px; }
 .mk-stc { display: flex; align-items: center; min-width: 0; overflow: hidden; white-space: nowrap; }
 .mk-stc .gt-prob { padding: 0; font-size: var(--meta); color: var(--warning); }

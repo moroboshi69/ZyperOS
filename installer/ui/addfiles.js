@@ -1231,6 +1231,12 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 				if (o.easing === HH_EASE) o = { ...o, easing: SPRING, duration: 640 };
 				else if (o.easing === "ease-out" && Array.isArray(kf) && kf[0] && kf[0].opacity === 0) o = { ...o, easing: SPRING, duration: 460 };
 			}
+			// the handheld screen's glides: about 25 px past the mark as seen (11 px of the move, the picture's growth adding
+			// the rest), then four swings each way, each a little over half the last, over about 1.7 s (a swing measured as a share of the move overshot by 50-60 px there)
+			if (o && typeof o === "object" && o.easing === SPRING && this.closest && this.closest('section[data-step="device"]')) {
+				const far = kfDist(kf); if (far > 20) o = { ...o, easing: mkJiggle(Math.min(0.095, 11 / far), 0.55, 9), duration: Math.round((o.duration || 400) * 2.6) };
+				return own.call(this, kf, o);
+			}
 			if (o && typeof o === "object" && o.easing === SPRING) { const [ez, t] = springFor(kfDist(kf), vertical(kf)); if (t > 0) o = { ...o, easing: ez, duration: Math.round((o.duration || 400) * (1 + 1.6 * t)) }; }
 			return own.call(this, kf, o);
 		};
@@ -3863,6 +3869,8 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		t.hidden = false;
 		const card = zApp.state.games.view === "card";
 		const rows = biosRows().filter((r) => !card || !r.bad);
+		// (none yet: the empty box says what to add, in its place)
+		if (!rows.length && !card) { t.hidden = true; return; }
 		const html = `<div class="mk-bt-row mk-bt-head"><span></span><span>Name</span><span>System</span><span class="num">Size</span><span>${card ? "Backed up" : "Status"}</span></div><div class="mk-bt-body">`
 			+ rows.map((r) => `<div class="mk-bt-row${r.bad ? " bad" : ""}"><span>${r.bad ? '<span class="mk-bt-warn">⚠</span>' : '<input type="checkbox" checked aria-label="Copy ' + esc(r.name) + '">'}</span><span class="mk-bt-name">${esc(r.name)}${r.path && !card ? `<small>${esc(r.path)}</small>` : card ? "<small>Bios/" + esc(r.name) + "</small>" : ""}</span><span>${esc(r.sys)}</span><span class="num">${size(r.size)}</span><span>${card ? "Yes" : r.bad ? `<span class="mk-bt-st">Missing: ${r.n === 1 ? "1 game won't start" : r.n + " games won't start"}<button type="button" class="link" data-mk-bfind>Find…</button></span>` : "Found · copied to your SD card"}</span></div>`).join("") + "</div>";
 		if (t.dataset.h !== html) { t.dataset.h = html; t.innerHTML = html; }
@@ -4690,7 +4698,9 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		// always there, first in the row: adding folders works from any list
 		fb.hidden = false;
 		// on the BIOS tab, the games' list and its empty box step aside
-		for (const id of ["games-table", "card-table", "av-table", "gt-add-empty", "games-left", "skip-games", "card-note", "games-status"]) { const el = d.getElementById(id); if (el) el.classList.toggle("mk-tabhide", tabSel === "bios" || tabSel === "media"); }
+		// (with no BIOS files found yet, the empty box stays, saying what to add: the BIOS list alone was a page with no way on)
+		const noBios = tabSel === "bios" && !biosRows().length;
+		for (const id of ["games-table", "card-table", "av-table", "gt-add-empty", "games-left", "skip-games", "card-note", "games-status"]) { const el = d.getElementById(id); if (el) el.classList.toggle("mk-tabhide", (tabSel === "bios" && !(noBios && id === "gt-add-empty")) || tabSel === "media"); }
 		// the search box and Filter fold away on the BIOS tab, and open again on the others
 		for (const el of d.querySelectorAll("#gt-tools > #gt-search, #gt-tools > .mk-filter")) { el.classList.remove("mk-tabhide"); el.classList.toggle("mk-srchoff", tabSel === "bios" || tabSel === "media"); if (el.id === "gt-search") el.tabIndex = tabSel === "bios" || tabSel === "media" ? -1 : 0; }
 		biosDraw(); mediaTab();
@@ -4700,10 +4710,11 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 	const EMPTY = {
 		games: ["Add your games", "Choose the folders on your computer that have your games and BIOS files. Games are sorted by system."],
 		av: ["Add your music, audiobooks and videos", "Choose the folders on your computer that have them. They're sorted by type."],
+		bios: ["Add your BIOS files", "Choose the folders on your computer that have them. Each goes to the card's Bios folder."],
 	};
 	setInterval(() => {
 		const box = d.getElementById("gt-add-empty"); if (!box || box.hidden) return;
-		const [h, sub] = EMPTY[zApp.state.av.kind === "audio" ? "av" : "games"] || EMPTY.games;
+		const [h, sub] = EMPTY[tabSel === "bios" ? "bios" : zApp.state.av.kind === "audio" ? "av" : "games"] || EMPTY.games;
 		const html = `<b>${h}</b><span class="drop-sub">${sub}</span><div class="sx-btns"><button type="button" class="go" data-mk-add>Add Folders…</button><button type="button" data-mk-add>Add Files…</button></div><span class="hint">Or drag folders here.</span><span id="drop-sub" hidden></span><span id="drop-hint" hidden></span>`;
 		if (box.dataset.mk !== html) { box.dataset.mk = html; box.innerHTML = html; }
 	}, 200);
