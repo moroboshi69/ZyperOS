@@ -1301,11 +1301,15 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		const last = new WeakMap(); let vw = w.innerWidth, vh = w.innerHeight;
 		// its edges as laid out, unmoved by a press (a pressed button is drawn 2% smaller, which moved both edges)
 		const edges = (e) => { let x = 0, n = e; while (n) { x += n.offsetLeft; n = n.offsetParent; } return [x, x + e.offsetWidth]; };
-		const keep = () => { if (w.innerWidth !== vw || w.innerHeight !== vh) { vw = w.innerWidth; vh = w.innerHeight; } for (const e of d.querySelectorAll(FIELDS)) { const r = e.getBoundingClientRect(); if (r.width) last.set(e, [r.width, r.height, vw, vh, ...edges(e)]); } w.requestAnimationFrame(keep); };
+		// (the fields found again only after elements are added or removed: a search of the whole page each frame was
+		// half a core with thousands of games listed)
+		let fields = null;
+		const keep = () => { if (w.innerWidth !== vw || w.innerHeight !== vh) { vw = w.innerWidth; vh = w.innerHeight; } if (!fields) fields = [...d.querySelectorAll(FIELDS)]; for (const e of fields) { const r = e.getBoundingClientRect(); if (r.width) last.set(e, [r.width, r.height, vw, vh, ...edges(e)]); } w.requestAnimationFrame(keep); };
 		w.requestAnimationFrame(keep);
 		// (another sizing animation of its own, not this watcher's: left alone)
 		const sizing = (e) => e.getAnimations().some((a) => a.id !== "mk-field" && a.effect?.getKeyframes?.().some((k) => "width" in k || "height" in k || "maxWidth" in k));
 		new MutationObserver((ms) => {
+			if (ms.some((m) => m.type === "childList")) fields = null;
 			if (stillMo()) return;
 			const hit = new Set();
 			for (const m of ms) {
@@ -1511,12 +1515,15 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 				o[x.id] = l;
 			}
 		} else {
+			// each game's Compressed cell, found in one pass over the list (one search of the page per game took seconds)
+			const made = new Map();
+			for (const e of document.querySelectorAll("#gt-body .gt-game[data-id] .gt-made")) made.set(+e.closest(".gt-game").dataset.id, e.textContent);
 			for (const x of zApp.addable()) {
 				const l = bios(x);
 				if (x.card === "different") l.push(["repl", "↻", "A different file of this name is on the card: copying replaces it"]);
 				if (x.card === "same") l.push(["same", "✓", "Already on the card, the same file: skipped"]);
-				const row = document.querySelector('#gt-body .gt-game[data-id="' + x.id + '"] .gt-made');
-				if (x.card !== "same" && row && !/^\s*[—-]?\s*$/.test(row.textContent)) l.push(["make", "⇄", "Compressed before copying: " + row.textContent.trim()]);
+				const mt = made.get(x.id);
+				if (x.card !== "same" && mt != null && !/^\s*[—-]?\s*$/.test(mt)) l.push(["make", "⇄", "Compressed before copying: " + mt.trim()]);
 				o[x.id] = l;
 			}
 		}
