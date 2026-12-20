@@ -363,16 +363,43 @@ pub struct CardFixed {
     pub failed: Vec<(String, String)>,
 }
 
-/// Every video on the card at `root` checked and relabeled where it needs
-/// it, those in `record` unchanged since skipped. `progress(done, all)`
-/// after each
-pub fn card_fix(root: &Path, record: &mut Checked, progress: &mut dyn FnMut(usize, usize)) -> Result<CardFixed, String> {
+/// What card_check found: each video whose sound needs relabeling, with
+/// the system it's for, and each that couldn't be read, with why
+#[derive(Serialize, Debug, Default, PartialEq)]
+pub struct CardCheck {
+    pub needs: Vec<(String, String)>,
+    pub failed: Vec<(String, String)>,
+}
+
+/// Every video on the card at `root` read, nothing written: those that need
+/// their sound relabeled listed, the rest marked in `record` (those there
+/// unchanged since skipped). `progress(done, all)` after each. The card is
+/// written only at Copy Files (fix_listed)
+pub fn card_check(root: &Path, record: &mut Checked, progress: &mut dyn FnMut(usize, usize)) -> Result<CardCheck, String> {
     let videos = card_videos(root)?;
     let all = videos.len();
+    let mut out = CardCheck::default();
+    for (i, (p, system)) in videos.iter().enumerate() {
+        match record.seen(p).and_then(|seen| if seen { Ok(false) } else { check(p) }) {
+            Ok(true) => out.needs.push((p.display().to_string(), system.clone())),
+            Ok(false) => {
+                if let Err(e) = record.mark(p) {
+                    out.failed.push((p.display().to_string(), e));
+                }
+            }
+            Err(e) => out.failed.push((p.display().to_string(), e)),
+        }
+        progress(i + 1, all);
+    }
+    Ok(out)
+}
+
+/// The videos card_check listed relabeled, each then marked in `record`
+pub fn fix_listed(videos: &[(String, String)], record: &mut Checked, progress: &mut dyn FnMut(usize, usize)) -> CardFixed {
     let mut out = CardFixed::default();
     for (i, (p, system)) in videos.iter().enumerate() {
-        let r = record.seen(p).and_then(|seen| if seen { Ok(false) } else { fix(p) });
-        match r.and_then(|fixed| record.mark(p).map(|()| fixed)) {
+        let p = Path::new(p);
+        match fix(p).and_then(|fixed| record.mark(p).map(|()| fixed)) {
             Ok(true) => {
                 out.fixed += 1;
                 if !out.systems.contains(system) {
@@ -382,8 +409,17 @@ pub fn card_fix(root: &Path, record: &mut Checked, progress: &mut dyn FnMut(usiz
             Ok(false) => {}
             Err(e) => out.failed.push((p.display().to_string(), e)),
         }
-        progress(i + 1, all);
+        progress(i + 1, videos.len());
     }
+    out
+}
+
+/// card_check, then fix_listed of what it found
+#[cfg(test)]
+pub fn card_fix(root: &Path, record: &mut Checked, progress: &mut dyn FnMut(usize, usize)) -> Result<CardFixed, String> {
+    let found = card_check(root, record, progress)?;
+    let mut out = fix_listed(&found.needs, record, &mut |_, _| {});
+    out.failed.extend(found.failed);
     Ok(out)
 }
 
@@ -420,27 +456,52 @@ pub async fn video_sound_fix(path: String) -> Result<SoundFixed, String> {
         .map_err(|e| e.to_string())?
 }
 
-/// A ZyperOS card's videos (card_fix), when Add Files opens it: "sound-fix"
-/// events {done, all} as it goes, then "sound-fixed" with what it did, which
-/// it also returns. The record of videos checked is in the app's data folder
-#[tauri::command]
-pub async fn card_sound_fix(app: AppHandle, card_root: String) -> Result<CardFixed, String> {
-    let root = PathBuf::from(&card_root);
+/// The card at `card_root`, mounted and not locked, and the record of the
+/// videos checked, in the app's data folder
+fn sound_card(app: &AppHandle, card_root: &str) -> Result<(PathBuf, PathBuf), String> {
+    let root = PathBuf::from(card_root);
     if !root.is_dir() {
         return Err("The card's ZYPEROS volume is not mounted.".into());
     }
-    if crate::cards::list().iter().any(|c| c.locked && c.volume.as_deref() == Some(card_root.as_str())) {
+    if crate::cards::list().iter().any(|c| c.locked && c.volume.as_deref() == Some(card_root)) {
         return Err("This card is locked.".into());
     }
     let file = app.path().app_data_dir().map_err(|_| "This computer has no folder for the installer's own files.".to_string())?.join("sound-checked.tsv");
+    Ok((root, file))
+}
+
+/// A ZyperOS card's videos read when Add Files opens it (card_check), the
+/// card not written: "sound-fix" events {done, all} as it goes; the videos
+/// to fix, for Copy Files (card_sound_fix)
+#[tauri::command]
+pub async fn card_sound_check(app: AppHandle, card_root: String) -> Result<CardCheck, String> {
+    let (root, file) = sound_card(&app, &card_root)?;
     let a = app.clone();
-    let out = tauri::async_runtime::spawn_blocking(move || {
+    tauri::async_runtime::spawn_blocking(move || {
         let mut record = Checked::load(&file)?;
-        let r = card_fix(&root, &mut record, &mut |done, all| {
+        let r = card_check(&root, &mut record, &mut |done, all| {
             let _ = a.emit("sound-fix", SoundFixProgress { done, all });
         });
         record.save(&file)?;
         r
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// At Copy Files: the videos card_sound_check found relabeled (fix_listed)
+#[tauri::command]
+pub async fn card_sound_fix(app: AppHandle, card_root: String, videos: Vec<(String, String)>) -> Result<CardFixed, String> {
+    let (root, file) = sound_card(&app, &card_root)?;
+    // (only videos on this card)
+    if let Some((p, _)) = videos.iter().find(|(p, _)| !Path::new(p).starts_with(&root)) {
+        return Err(format!("{p} isn't on this card."));
+    }
+    let out = tauri::async_runtime::spawn_blocking(move || {
+        let mut record = Checked::load(&file)?;
+        let r = fix_listed(&videos, &mut record, &mut |_, _| {});
+        record.save(&file)?;
+        Ok::<_, String>(r)
     })
     .await
     .map_err(|e| e.to_string())??;
@@ -620,6 +681,11 @@ pub mod tests {
 
         let p = nes.join("Mario.mp4");
         assert!(check(&p).unwrap());
+        // checked alone: listed, the card unchanged
+        let before = std::fs::read(&p).unwrap();
+        let found = card_check(&card, &mut Checked::default(), &mut |_, _| {}).unwrap();
+        assert_eq!(found.needs.iter().map(|(_, s)| s.as_str()).collect::<Vec<_>>(), ["NES", "Videos"]);
+        assert_eq!(std::fs::read(&p).unwrap(), before, "the check writes nothing");
         let mut record = Checked::default();
         let mut seen = Vec::new();
         let r = card_fix(&card, &mut record, &mut |done, all| seen.push((done, all))).unwrap();

@@ -1688,7 +1688,10 @@ fn card_compress_stop() {
 }
 
 /// Replace: the file last chosen for it, the only one it copies
-static REPLACE_PICK: Mutex<Option<PathBuf>> = Mutex::new(None);
+/// Every file Replace's dialog gave: SD card changes wait for Copy Files, so
+/// several games can each have theirs before any is copied. Only these are
+/// copied (card_replace names one)
+static REPLACE_PICK: Mutex<std::collections::BTreeSet<PathBuf>> = Mutex::new(std::collections::BTreeSet::new());
 static REPLACE_STOP: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// Replace's file chosen, among the kinds its shelf takes
@@ -1702,7 +1705,9 @@ async fn pick_replace_file(app: AppHandle, tag: String) -> Result<Option<String>
         if let Some(d) = picked.as_ref().and_then(|p| p.parent()) {
             pickers::keep(&app, pickers::REPLACE, d);
         }
-        *REPLACE_PICK.lock().unwrap() = picked.clone();
+        if let Some(p) = &picked {
+            REPLACE_PICK.lock().unwrap().insert(p.clone());
+        }
         Ok(picked.map(|p| p.to_string_lossy().into_owned()))
     })
     .await
@@ -1743,23 +1748,25 @@ async fn card_add_missing(card: String, folder: String, file: String, name: Stri
     tauri::async_runtime::spawn_blocking(move || swept(&volume, &folder, cardprob::add_missing(&volume, &folder, &file, &name, &picked))).await.map_err(|e| e.to_string())?
 }
 
-fn replace_pick() -> Result<PathBuf, String> {
-    REPLACE_PICK.lock().unwrap().clone().ok_or_else(|| "Choose a file first.".to_string())
+/// `picked`, if Replace's dialog gave it
+fn replace_pick(picked: &str) -> Result<PathBuf, String> {
+    let p = PathBuf::from(picked);
+    if REPLACE_PICK.lock().unwrap().contains(&p) { Ok(p) } else { Err("Choose a file first.".to_string()) }
 }
 
 #[tauri::command]
-async fn card_replace_preview(card: String, tag: String, folder: String, file: String) -> Result<cardrep::Preview, String> {
+async fn card_replace_preview(card: String, tag: String, folder: String, file: String, picked: String) -> Result<cardrep::Preview, String> {
     let volume = card_volume(&card)?;
-    let picked = replace_pick()?;
+    let picked = replace_pick(&picked)?;
     tauri::async_runtime::spawn_blocking(move || cardrep::preview(&volume, &tag, &folder, &file, &picked)).await.map_err(|e| e.to_string())?
 }
 
 /// A card's game's file replaced by the one chosen, "replace-progress"
 /// telling how far
 #[tauri::command]
-async fn card_replace(app: AppHandle, card: String, tag: String, folder: String, file: String) -> Result<cardrep::Replaced, String> {
+async fn card_replace(app: AppHandle, card: String, tag: String, folder: String, file: String, picked: String) -> Result<cardrep::Replaced, String> {
     let volume = card_volume(&card)?;
-    let picked = replace_pick()?;
+    let picked = replace_pick(&picked)?;
     REPLACE_STOP.store(false, std::sync::atomic::Ordering::Relaxed);
     tauri::async_runtime::spawn_blocking(move || {
         let last = Mutex::new(std::time::Instant::now());
@@ -4061,7 +4068,7 @@ fn main() {
                                                  check_pico8, pick_pico8, portmaster_latest, boards, start,
                                                  cancel, prefetch, prefetch_stop, handheld_release, pick_games, scan_games, card_games, art_fetch, art_kept, art_forget, pick_art_file, card_art_put, card_art_remove, pick_video_file, card_video_put, card_video_remove, card_game_info, card_media, card_badge, game_sha1, game_tracks, game_check, show_game, scan_media, scan_details, card_delete, card_rename, card_title, card_set, card_details, backup_folder, pick_backup_folder, card_backup, card_backup_stop, show_backup, game_parts, game_save_music, card_compress_offer, card_compress, card_compress_stop, pick_replace_file, card_replace_preview, card_replace, card_replace_stop, pick_missing_file, card_add_missing, stop_scan,
             pick_keep_folder,
-            tags::tags_read, tags::tags_cover, tags::tags_write, soundfix::video_sound_check, soundfix::video_sound_fix, soundfix::card_sound_fix,
+            tags::tags_read, tags::tags_cover, tags::tags_write, soundfix::video_sound_check, soundfix::video_sound_fix, soundfix::card_sound_check, soundfix::card_sound_fix,
             games_check,
                                                  game_on_card,
                                                  tmdb::tmdb_search, tmdb::tmdb_details, tmdb::tmdb_season,

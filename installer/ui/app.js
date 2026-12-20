@@ -1151,7 +1151,7 @@ function problem(step, card) {
 		// or PortMaster alone)
 		// (and changes to the SD card alone go on too: they're made at Copy Files, so with nothing else
 		// to copy, Next is still the way to them; addfiles.js, __mkPending, counts every one waiting)
-		const cardWaits = (window.__mkPending ? window.__mkPending() : cardStage.length) > 0;
+		const cardWaits = (window.__mkPending ? window.__mkPending() : cardStage.length) + (soundWaits() ? 1 : 0) > 0;
 		const bios = biosPicks().length > 0 || pico8Sends() || pmSends() || cardArtList().length > 0 || avPicks().length > 0 || cardWaits;
 		// (Update card: adding is optional, nothing added a plain update)
 		const optional = gamesWithUpdate(card) || !!state.install;
@@ -1607,8 +1607,8 @@ function statusJobs() {
 	// The card's videos' sound fixed (soundfix.rs): MP3 sound labeled as MP4 audio, which the handheld plays silent
 	const sf = state.soundFix;
 	if (!page && sf && sf.show) jobs.push({ key: "sound", ...(sf.error ? { state: "failed", label: "Checking video and sound stopped", pct: "", frac: 0, title: sentence(sf.error) }
-		: sf.over ? { state: "done", label: sf.fixed ? "Sound fixed in " + plural(sf.fixed, "video", "videos") : "Video and sound checked", pct: "", frac: 1,
-			title: sf.fixed ? plural(sf.fixed, "video", "videos") + " on the card had MP3 sound labeled so the handheld played them silent: relabeled." : "Every video on the card plays with sound." }
+		: sf.over ? { state: "done", label: sf.needs.length ? "Sound fix for " + plural(sf.needs.length, "video", "videos") + " at Copy Files" : "Video and sound checked", pct: "", frac: 1,
+			title: sf.needs.length ? plural(sf.needs.length, "video", "videos") + " on the card have MP3 sound labeled so the handheld plays them silent: relabeled at Copy Files." : "Every video on the card plays with sound." }
 		: { state: "down", label: "Checking video and sound ·", pct: Math.min(sf.done + 1, sf.all || 1) + " of " + (sf.all || "…"), frac: sf.all ? sf.done / sf.all : 0, title: "Checking each video on the card for sound the handheld can't play." }) });
 	// Compress now: games and audio on one ring, counted together
 	const a = state.ahead, v = state.aheadAv;
@@ -2600,9 +2600,14 @@ function biosKnown() {
 	return (g.scan && g.scan.bios_known) || (g.biosInfo && g.biosInfo.known) || null;
 }
 
-// A BIOS's copy on the card, and the player's to copy, by key
+// A BIOS's copy on the card, and the player's to copy, by key: none for
+// one whose delete waits for Copy Files (biosGone)
+function biosGone(key) {
+	return cardStage.some((x) => x.key === "bios\n" + key);
+}
 function biosOnCard(key) {
 	const g = state.games;
+	if (biosGone(key)) return null;
 	const list = g.scan && g.scanCard === g.biosInfoFor ? g.scan.bios_on_card : g.biosInfo && g.biosInfo.on_card;
 	const c = list ? list.find((x) => x[0] === key) : null;
 	return c ? { name: c[1], good: c[2] } : null;
@@ -2779,11 +2784,12 @@ function renderBios() {
 	};
 	const sorted = rows.slice().sort((x, y) => need(x) - need(y));
 	const needed = sorted.filter(([b, n]) => !b.optional && n > 0);
-	const onCard = sorted.filter((r) => !needed.includes(r) && biosOnCard(r[0].key) && !biosMine(r[0].key));
+	// (one whose delete waits for Copy Files stays here, saying so)
+	const onCard = sorted.filter((r) => !needed.includes(r) && (biosOnCard(r[0].key) || biosGone(r[0].key)) && !biosMine(r[0].key));
 	const optional = sorted.filter((r) => !needed.includes(r) && !onCard.includes(r));
 	const groups = [["Needed by the selected games", needed], ["Already on the card", onCard], ["Optional", optional]];
 	const shown = groups.flatMap(([, r]) => r);
-	const key = JSON.stringify([g.biosAll, g.biosAsk, !!g.biosDeleting, groups.map(([, r]) => r.map(([b, n]) => [b.key, n, biosMine(b.key), biosOnCard(b.key), g.biosSkip.has(b.key)]))]);
+	const key = JSON.stringify([g.biosAll, g.biosAsk, !!g.biosDeleting, groups.map(([, r]) => r.map(([b, n]) => [b.key, n, biosMine(b.key), biosOnCard(b.key), biosGone(b.key), g.biosSkip.has(b.key)]))]);
 	const box = $("bios-rows");
 	if (box.dataset.key === key) return;
 	box.dataset.key = key;
@@ -2816,6 +2822,9 @@ function renderBios() {
 			st.textContent = "Wrong size: " + size(mine.bytes);
 			st.classList.add("warn");
 			st.title = mine.path + " is no size a good copy of " + biosFile(b) + " is. It won't be copied.";
+		} else if (biosGone(b.key)) {
+			st.textContent = "Deleted at Copy Files";
+			st.classList.add("warn");
 		} else if (card && card.good) {
 			st.textContent = "On the card";
 			st.classList.add("good");
@@ -2933,22 +2942,12 @@ $("bios-rows").addEventListener("click", async (e) => {
 	if (no) g.biosAsk = null;
 	if (!yes) return render();
 	const card = selected();
-	if (!card || g.biosDeleting) return;
-	g.biosDeleting = true;
-	render();
-	try {
-		await invoke("card_bios_delete", { card: card.id, key: yes.dataset.biosYes });
-		g.biosNote = null;
-		await invoke("index_card", { card: card.id, again: true });
-	} catch (err) {
-		g.biosNote = sentence(String(err));
-	}
+	if (!card) return;
+	// deleted at Copy Files, as every change to the card (its row says so; Undo takes it back)
+	const key = yes.dataset.biosYes, c = biosOnCard(key), b = (biosKnown() || []).find((x) => x.key === key);
 	g.biosAsk = null;
-	g.biosDeleting = false;
-	g.biosInfoFor = undefined;
-	delete state.usage[card.id];
-	if (g.paths.length) scanGames();
-	else render();
+	stageCard("Delete BIOS file “" + (c ? c.name : b ? biosFile(b) : key) + "”", ["card_bios_delete", { card: card.id, key }], "bios\n" + key);
+	if (window.cardToast) window.cardToast("“" + (c ? c.name : key) + "” deleted at Copy Files");
 });
 
 // A row's box: copied or not; anywhere else in the row (or Enter or Space
@@ -4041,7 +4040,7 @@ function renderAvList() {
 	let files = 0, sel = 0, can = 0;
 	if (onCard) {
 		for (const k of AV_KINDS) {
-			const items = (a.card || []).filter((x) => x.kind === k && (!q || x.name.toLowerCase().includes(q)));
+			const items = avCardList().filter((x) => x.kind === k && (!q || x.name.toLowerCase().includes(q)));
 			if (!items.length) continue;
 			const shut = a.shut.has(k);
 			const c = items.filter((x) => a.cdel.has(k + "\n" + x.name)).length;
@@ -4088,7 +4087,7 @@ function renderAvList() {
 	// Select all, and the count
 	const all = $("av-all");
 	if (onCard) {
-		const n = (a.card || []).length;
+		const n = avCardList().length;
 		all.checked = n > 0 && a.cdel.size === n;
 		all.indeterminate = a.cdel.size > 0 && a.cdel.size < n;
 		all.disabled = !n;
@@ -4195,7 +4194,7 @@ $("av-all").addEventListener("change", (e) => {
 	const a = state.av, on = e.target.checked;
 	if (state.games.view === "card") {
 		a.cdel.clear();
-		if (on) for (const x of a.card || []) a.cdel.add(x.kind + "\n" + x.name);
+		if (on) for (const x of avCardList()) a.cdel.add(x.kind + "\n" + x.name);
 	} else {
 		a.off.clear();
 		if (!on) for (const k of AV_KINDS) for (const it of avItems(k)) for (const t of it.tracks) a.off.add(avTrackKey(k, it, t));
@@ -4218,7 +4217,7 @@ $("av-body").addEventListener("click", (e) => {
 	if (t.matches("[data-av-ctick]")) { if (t.checked) a.cdel.add(t.dataset.avCtick); else a.cdel.delete(t.dataset.avCtick); return render(); }
 	if (t.matches("[data-av-ptick]")) {
 		const k = t.dataset.avPtick;
-		if (state.games.view === "card") { for (const x of (a.card || []).filter((x) => x.kind === k)) if (t.checked) a.cdel.add(k + "\n" + x.name); else a.cdel.delete(k + "\n" + x.name); }
+		if (state.games.view === "card") { for (const x of avCardList().filter((x) => x.kind === k)) if (t.checked) a.cdel.add(k + "\n" + x.name); else a.cdel.delete(k + "\n" + x.name); }
 		else for (const it of avItems(k)) for (const tr of it.tracks) set(avTrackKey(k, it, tr), t.checked);
 		return render();
 	}
@@ -4275,9 +4274,16 @@ function renderAvDelete() {
 	b.textContent = n ? "Delete · " + n.toLocaleString() : "Delete";
 	b.title = card && card.locked ? "The card is locked." : n ? "Delete the selected folders from the card." : "Select the folders to delete.";
 }
+// The card's audio and video folders, those waiting to be deleted (avDelAsk) left out
+function avGone(x) {
+	return cardStage.some((c) => c.call[0] === "card_audio_delete" && c.call[1].names.some(([k, n]) => k === x.kind && n === x.name));
+}
+function avCardList() {
+	return (state.av.card || []).filter((x) => !avGone(x));
+}
 function avDelAsk() {
 	const a = state.av, card = gamesCard();
-	const list = (a.card || []).filter((x) => a.cdel.has(x.kind + "\n" + x.name));
+	const list = avCardList().filter((x) => a.cdel.has(x.kind + "\n" + x.name));
 	if (!card || !list.length) return;
 	const n = list.length;
 	const frees = list.reduce((t, x) => t + x.bytes, 0);
@@ -4285,31 +4291,19 @@ function avDelAsk() {
 	const said = h("span", { class: "s-said", role: "status" });
 	const cancel = h("button", { type: "button", "data-cancel": "", text: "Cancel", onclick: () => delClose() });
 	const go = h("button", { type: "button", class: "go warn", text: "Delete" });
-	go.onclick = async () => {
-		go.disabled = cancel.disabled = true;
-		del.running = true;
-		said.className = "s-said";
-		said.textContent = "Deleting…";
-		try {
-			await invoke("card_audio_delete", { card: card.id, names: list.map((x) => [x.kind, x.name]) });
-			del.running = false;
-			a.cdel.clear();
-			delClose();
-			// (the card's list, and what the computer's files find there, again)
-			a.for = undefined;
-			refresh();
-		} catch (e) {
-			del.running = false;
-			cancel.disabled = false;
-			said.className = "s-said bad";
-			said.textContent = sentence(String(e));
-			await avCardLoad(true);
-		}
+	// deleted at Copy Files, as every change to the card: gone from the list until then (avGone), Undo takes it back
+	go.onclick = () => {
+		const names = list.map((x) => [x.kind, x.name]);
+		stageCard(n === 1 ? "Delete “" + list[0].name + "”" : "Delete " + n.toLocaleString() + " audio and video folders",
+			["card_audio_delete", { card: card.id, names }], "av\n" + names.map((x) => x.join("\t")).join("\n"), frees);
+		a.cdel.clear();
+		delClose();
+		if (window.cardToast) window.cardToast((n === 1 ? "“" + list[0].name + "”" : n.toLocaleString() + " folders") + " deleted at Copy Files");
 	};
 	$("del-box").replaceChildren(
 		h("h2", { id: "del-title", text: n === 1 ? "Delete this folder from the card?" : "Delete " + n.toLocaleString() + " folders from the card?" }),
 		h("p", { class: "del-names", text: names }),
-		h("p", { class: "s-note", text: "Frees about " + size(frees) + ". This can't be undone." }),
+		h("p", { class: "s-note", text: "Frees about " + size(frees) + ". Deleted at Copy Files." }),
 		h("div", { class: "p-foot" }, said, cancel, go));
 	$("del-veil").hidden = false;
 	go.focus();
@@ -4854,6 +4848,12 @@ function openSheetFor(card, id) {
 	if (at >= 0) sheetOpen(list, at, card);
 }
 
+// A card game a favorite on the handheld: a Favorite waiting for Copy Files shown as made
+function favOf(x) {
+	const fav = stagedFor(x).filter((c) => c.call[0] === "card_set" && c.call[1].change.what === "favorite").pop();
+	return !!(fav ? fav.call[1].change.value : x.favorite);
+}
+const favStar = () => h("span", { class: "gt-fav", title: "A favorite on the handheld.", text: "★" });
 // A card game's key: its shelf's folder and launch path, kept across reads
 const ckey = (x) => x.folder + "\n" + x.file;
 function cardRow(x) {
@@ -4864,7 +4864,7 @@ function cardRow(x) {
 	const tick = h("label", { class: "gt-tick" }, h("input", { type: "checkbox", "data-ctick": x.id, "aria-label": "Select " + x.name }));
 	const name = cell("gt-name");
 	if (x.missing && x.missing.length) name.append(h("button", { type: "button", class: "gt-prob", "data-prob": x.id, title: "A problem. Click to see it and fix it.", "aria-label": "A problem", text: "⚠" }));
-	if (x.favorite) name.append(h("span", { class: "gt-fav", title: "A favorite on the handheld.", text: "★" }));
+	if (favOf(x)) name.append(favStar());
 	name.append(cell("gt-title", x.name), infoButton(x));
 	name.title = x.folder + "/" + x.file;
 	r.dataset.cid = x.id;
@@ -4951,6 +4951,9 @@ function freshCard(rows, all, card) {
 		const x = byKey.get(k);
 		const old = r.querySelector(".art");
 		if (x && old) old.replaceWith(artCell(x, true));
+		// (its star: a Favorite waiting for Copy Files)
+		const star = r.querySelector(".gt-fav"), on = x && favOf(x);
+		if (x && !!star !== on) { if (star) star.remove(); else r.querySelector(".gt-name > .gt-title").before(favStar()); }
 		// once, from when the row was first drawn: drawn again (a sort, a
 		// search), it carries on from there and doesn't play again
 		const jk = x && x.tag + "\n" + x.name, first = x && g.justCard === card.id && g.just.has(jk) ? (g.justFirst.get(jk) ?? g.justFirst.set(jk, Date.now()).get(jk)) : null;
@@ -5362,6 +5365,44 @@ function cardChange(label, fn) {
 function stageCard(line, call, key, bytes) {
 	cardChange(line, () => cardStage.push({ line, call, key, bytes }));
 }
+// As stageCard, taking the place of the change waiting under the same key
+// (a game's file compressed, then replaced: only the last is made)
+function stageOnce(line, call, key) {
+	cardChange(line, () => {
+		for (let i = cardStage.length - 1; i >= 0; i--) if (cardStage[i].key === key) cardStage.splice(i, 1);
+		cardStage.push({ line, call, key });
+	});
+}
+// A card game's changes waiting for Copy Files, in the order made
+function stagedFor(x) {
+	return cardStage.filter((c) => c.call[1] && c.call[1].folder === x.folder && c.call[1].file === x.file);
+}
+// The change waiting under `key` taken out (a setting put back as the card has it)
+function unstage(line, key) {
+	if (!cardStage.some((c) => c.key === key)) return;
+	cardChange(line, () => { for (let i = cardStage.length - 1; i >= 0; i--) if (cardStage[i].key === key) cardStage.splice(i, 1); });
+}
+// What the card says of a game (card_game_info) with its settings, name and
+// details waiting for Copy Files laid over it; the card's own in .base
+function infoWaiting(x, info) {
+	if (!info.record) return info;
+	const r = { ...info.record }, hand = { ...info.hand };
+	for (const c of stagedFor(x)) {
+		const [cmd, a] = c.call;
+		if (cmd === "card_title") r.user_title = a.name.trim().replace(/\s+/g, " ") || null;
+		else if (cmd === "card_details") r.details = { ...(r.details || {}), ...a.details };
+		else if (cmd === "card_set") {
+			const { what, value } = a.change;
+			if (what === "favorite") r.favorite = value;
+			else if (what === "rumble") r.rumble = value || null;
+			else if (what === "pak") r.pak = value || null;
+			else if (what === "reset_buttons") r.own_buttons = false;
+			else if (what === "clear_plays") r.sessions = [];
+			else if (what === "core") { hand.core = value; hand.core_differs = false; }
+		}
+	}
+	return { ...info, record: r, hand, base: info.base || info };
+}
 // a card game's waiting changes: deleted ones leave the list, renamed ones show their new name;
 // `was`, each renamed game's name on the card, kept through undo and redo (the list shows it again)
 const cardWait = { del: new Set(), ren: new Map(), to: new Map(), was: new Map() };
@@ -5382,13 +5423,34 @@ function cardWaitLoad(o) {
 	}
 	render();
 }
+// The card's videos whose sound waits to be fixed (soundFixFor): their Review line
+function soundWaits() {
+	const sf = state.soundFix, card = gamesCard();
+	return sf && sf.over && sf.needs && sf.needs.length && card && sf.card === card.id ? sf : null;
+}
+function soundLine() {
+	const sf = soundWaits();
+	return sf ? "Fix the sound of " + plural(sf.needs.length, "video", "videos") : null;
+}
 async function cardStageRun() {
 	// (how many, for the finished page)
-	state.cardChangesMade = cardStage.length + (window.cardOpsCount ? window.cardOpsCount() : 0);
+	const sf = soundWaits();
+	state.cardChangesMade = cardStage.length + (window.cardOpsCount ? window.cardOpsCount() : 0) + (sf ? 1 : 0);
+	if (sf) {
+		const r = await invoke("card_sound_fix", { cardRoot: sf.root, videos: sf.needs });
+		if (r.failed.length) throw new Error(r.failed.map(([p, err]) => p.split("/").pop() + ": " + err).join("; "));
+		sf.needs = [];
+		sf.fixed = r.fixed;
+	}
 	if (window.cardOpsRun) await window.cardOpsRun();
+	// a game's file renamed by one change (a rename, Compress, Replace): the changes after it name the new one
+	const moved = new Map();
 	while (cardStage.length) {
 		const [cmd, args] = cardStage[0].call;
-		await invoke(cmd, args);
+		const was = args.folder != null && args.file != null ? args.folder + "\n" + args.file : null;
+		const now = was && moved.has(was) ? { ...args, file: moved.get(was) } : args;
+		const r = await invoke(cmd, now);
+		if (was && r && r.new_file && r.new_file !== now.file) moved.set(was, r.new_file);
 		cardStage.shift();
 	}
 	cardWait.del.clear();
@@ -5396,6 +5458,8 @@ async function cardStageRun() {
 	cardWait.to.clear();
 	cardWait.was.clear();
 	state.games.cardAsk++;
+	// (the card's audio and video read again)
+	state.av.cardFor = null;
 }
 
 // Problems: what is wrong with a card game, found exactly (cardprob.rs): a
@@ -5856,6 +5920,14 @@ function sheetCompress(x, info, o) {
 	const said = h("span", { class: "s-said", role: "status" });
 	const cancel = cancelBtn();
 	const go = h("button", { type: "button", class: "go", text: "Compress", onclick: () => {
+		// made at Copy Files, as every change to the card (a later Compress or Replace of the game takes its place)
+		{
+			const as = make === "hive" ? ".hive, " + (QUALITY.find((q) => q.id === preset) || { name: preset }).name + " quality" : "." + make;
+			stageOnce("Compress “" + x.name + "” to " + as, ["card_compress", { card: gamesCard().id, tag: x.tag, folder: x.folder, file: x.file, make, preset }], "file\n" + ckey(x));
+			if (window.cardToast) window.cardToast("“" + x.name + "” compressed at Copy Files");
+			sheet.said = "Compressed to " + as + " at Copy Files.";
+			return sheetDraw();
+		}
 		row.querySelectorAll("input, select, button").forEach((e) => { e.disabled = true; });
 		const stop = h("button", { type: "button", class: "warn", text: "Stop", onclick: () => { stop.disabled = true; invoke("card_compress_stop"); } });
 		go.replaceWith(stop);
@@ -5885,7 +5957,7 @@ function sheetCompress(x, info, o) {
 	} });
 	const row = h("div", { class: "s-ask s-backup" },
 		opts, qual, h("p", null, line),
-		h("p", { class: "s-note", text: "Made on this " + (isMac ? "Mac" : "computer") + ", copied to the card and checked there. Only then are the old files deleted. Saves, states and box art stay with it." }),
+		h("p", { class: "s-note", text: "Made at Copy Files, on this " + (isMac ? "Mac" : "computer") + ", copied to the card and checked there. Only then are the old files deleted. Saves, states and box art stay with it." }),
 		h("div", null, said, cancel, go));
 	draw();
 	return row;
@@ -5899,8 +5971,16 @@ function sheetReplace(x, info) {
 	const cmp = h("div");
 	const said = h("span", { class: "s-said", role: "status" });
 	const cancel = cancelBtn();
-	const args = { card: gamesCard().id, tag: x.tag, folder: x.folder, file: x.file };
+	const args = { card: gamesCard().id, tag: x.tag, folder: x.folder, file: x.file, picked: null };
 	const go = h("button", { type: "button", class: "go", text: "Replace", disabled: true, onclick: () => {
+		// made at Copy Files, as every change to the card (a later Compress or Replace of the game takes its place)
+		{
+			const name = args.picked.split(/[\\/]/).pop();
+			stageOnce("Replace “" + x.name + "” with “" + name + "”", ["card_replace", { ...args }], "file\n" + ckey(x));
+			if (window.cardToast) window.cardToast("“" + x.name + "” replaced at Copy Files");
+			sheet.said = "Replaced with “" + name + "” at Copy Files.";
+			return sheetDraw();
+		}
 		row.querySelectorAll("button").forEach((e) => { e.disabled = true; });
 		const stop = h("button", { type: "button", class: "warn", text: "Stop", onclick: () => { stop.disabled = true; invoke("card_replace_stop"); } });
 		go.replaceWith(stop);
@@ -5927,6 +6007,7 @@ function sheetReplace(x, info) {
 	} });
 	const choose = h("button", { type: "button", text: "Choose a file…", onclick: () => invoke("pick_replace_file", { tag: x.tag }).then((p) => {
 		if (!p || ask !== sheet.ask) return;
+		args.picked = p;
 		picked.textContent = p.split(/[\\/]/).pop();
 		go.disabled = true;
 		cmp.replaceChildren();
@@ -5942,7 +6023,7 @@ function sheetReplace(x, info) {
 	}) });
 	const row = h("div", { class: "s-ask s-backup" },
 		h("p", null, choose, " ", picked), cmp,
-		h("p", { class: "s-note", text: "The new file takes this game's name, so its box art, video and saves stay with it. It's copied to the card and checked before the old files are deleted." }),
+		h("p", { class: "s-note", text: "The new file takes this game's name, so its box art, video and saves stay with it. At Copy Files it's copied to the card and checked before the old files are deleted." }),
 		h("div", null, said, cancel, go));
 	return row;
 }
@@ -6410,7 +6491,7 @@ function sheetCard(x, body) {
 	const ask = sheet.ask;
 	body.append(h("p", { class: "s-note", text: "Reading the card…" }));
 	invoke("card_game_info", { card: gamesCard().id, tag: x.tag, folder: x.folder, file: x.file, name: x.name, own: !!x.own }).then(
-		(info) => { if (ask === sheet.ask) sheetCardInfo(x, body, info); },
+		(info) => { if (ask === sheet.ask) sheetCardInfo(x, body, infoWaiting(x, info)); },
 		(e) => { if (ask === sheet.ask) body.replaceChildren(h("p", { class: "s-note", text: sentence(String(e)) })); });
 }
 
@@ -6501,9 +6582,11 @@ function sheetCardInfo(x, body, info) {
 		fact("On the card", size(all) + withIts([info.art && "box art", info.video && "video", info.set_bytes && "achievements", info.saves.length && "saves"])),
 		checkFact(cardId, x.path, t.ext),
 		fact("SHA-1", sha1Cell(cardId, x.path, x.bytes), true));
+	// (the card's own details, under those waiting for Copy Files)
+	const baseD = (info.base && info.base.record && info.base.record.details) || d;
 	const hist = detHist(x), detSec = sec("Details", true, detail, r && d ? [
-		hist.length ? h("button", { type: "button", class: "link", text: "Undo", title: "Put back the details as they were before your last change.", onclick: (e) => { e.preventDefault(); detWrite(x, hist[hist.length - 1], "Undone.", () => hist.pop()); } }) : null,
-		h("button", { type: "button", class: "link", text: "Edit", onclick: (e) => { e.preventDefault(); detEdit(x, d, detSec); } })] : null);
+		hist.length ? h("button", { type: "button", class: "link", text: "Undo", title: "Put back the details as they were before your last change.", onclick: (e) => { e.preventDefault(); detWrite(x, hist[hist.length - 1], "Undone.", () => hist.pop(), baseD); } }) : null,
+		h("button", { type: "button", class: "link", text: "Edit", onclick: (e) => { e.preventDefault(); detEdit(x, d, detSec, baseD); } })] : null);
 	body.replaceChildren(h("div", { class: "s-top" }, left, h("div", { class: "s-right" }, sheetProb(x), detSec, facts)));
 	// On the handheld: its own settings, or its shelf's, changed as its rows change them
 	if (r) body.append(...sheetHand(x, info));
@@ -6537,8 +6620,18 @@ const DET_FIELDS = [["year", "Year", 7], ["developer", "Developer", 95], ["publi
 const detOf = (d) => ({ year: d.year, publisher: d.publisher, developer: d.developer, players: d.players, genres: d.genres, synopsis: d.synopsis, es: d.es || null });
 
 // The details written to the card, then the sheet read again
-function detWrite(x, details, said, done) {
+function detWrite(x, details, said, done, base) {
 	const ask = sheet.ask;
+	// written at Copy Files, as every change to the card; put back as the card has them, nothing waits
+	{
+		const key = "det\n" + ckey(x), line = "Change the details of “" + x.name + "”";
+		const same = base && JSON.stringify(detOf(base)) === JSON.stringify(detOf({ ...base, ...details }));
+		if (same) unstage(line, key);
+		else stageOnce(line, ["card_details", { card: gamesCard().id, folder: x.folder, file: x.file, details }], key);
+		if (done) done();
+		sheet.said = same ? said : said.replace(/\.$/, " at Copy Files.");
+		return sheetDraw();
+	}
 	invoke("card_details", { card: gamesCard().id, folder: x.folder, file: x.file, details }).then(() => {
 		if (done) done();
 		if (ask !== sheet.ask) return;
@@ -6557,7 +6650,7 @@ function detWrite(x, details, said, done) {
 }
 
 // Edit: the details as fields, saved to the card's library
-function detEdit(x, d, secEl) {
+function detEdit(x, d, secEl, baseD) {
 	const ins = DET_FIELDS.map(([k, label, max]) => [k, h("input", { type: "text", class: "s-name", value: d[k] || "", maxlength: max, "aria-label": label, spellcheck: "false" })]);
 	const text = h("textarea", { class: "s-name s-syn", rows: 5, maxlength: 4095, "aria-label": "Description" });
 	text.value = d.synopsis || "";
@@ -6566,7 +6659,7 @@ function detEdit(x, d, secEl) {
 		const now = detOf(d), want = { ...Object.fromEntries(ins.map(([k, el]) => [k, el.value.trim()])), synopsis: text.value.trim(), es: null };
 		if (DET_FIELDS.every(([k]) => want[k] === (now[k] || "")) && want.synopsis === (now.synopsis || "")) return back();
 		form.querySelectorAll("input, textarea, button").forEach((e) => { e.disabled = true; });
-		detWrite(x, want, "Details saved.", () => detHist(x).push(now));
+		detWrite(x, want, "Details saved.", () => detHist(x).push(now), baseD);
 	};
 	const form = h("div", { class: "s-ask s-edit" },
 		h("table", { class: "s-facts" }, ins.map(([k, el]) => fact(DET_FIELDS.find((f) => f[0] === k)[1], el)), fact("Description", text)),
@@ -6594,6 +6687,7 @@ function sheetHand(x, info) {
 	const parts = [];
 	const again = () => invoke("card_game_info", { card: gamesCard().id, tag: x.tag, folder: x.folder, file: x.file, name: x.name, own: !!x.own }).then((i) => {
 		if (ask !== sheet.ask) return;
+		i = infoWaiting(x, i);
 		const open = parts.map((p) => p.open);
 		const fresh = sheetHand(x, i);
 		fresh.forEach((p, k) => { if (p.tagName === "DETAILS" && open[k] != null) p.open = open[k]; });
@@ -6603,6 +6697,20 @@ function sheetHand(x, info) {
 		return fresh;
 	});
 	const set = (change, value, done) => {
+		// made at Copy Files, as every change to the card; put back as the card has it, nothing waits
+		{
+			const key = "set\n" + ckey(x) + "\n" + change, b = info.base || info, br = b.record, what = {
+				favorite: value ? "Add “" + x.name + "” to Favorites" : "Take “" + x.name + "” off Favorites",
+				core: "Start “" + x.name + "” with " + (value || "its shelf's core"),
+				rumble: "Rumble for “" + x.name + "”: " + (RUMBLE[value] || "same as " + shelf),
+				pak: "Pak for “" + x.name + "”: " + (PAK[value] || "same as " + shelf),
+				reset_buttons: "Give “" + x.name + "” " + shelf + "'s buttons",
+				clear_plays: "Clear the play history of “" + x.name + "”" }[change];
+			const now = { favorite: br.favorite, core: b.hand.core_differs ? null : b.hand.core || "", rumble: br.rumble || "", pak: br.pak || "" }[change];
+			if (now !== undefined && now === value) unstage(what, key);
+			else stageOnce(what, ["card_set", { card: gamesCard().id, tag: x.tag, folder: x.folder, file: x.file, change: value === undefined ? { what: change } : { what: change, value } }], key);
+			return again().then((f) => { if (f && done) (f[0].querySelector(".s-said") || {}).textContent = done.replace(/\.$/, " at Copy Files."); });
+		}
 		parts[0].querySelectorAll("select, input, button").forEach((e) => { e.disabled = true; });
 		invoke("card_set", { card: gamesCard().id, tag: x.tag, folder: x.folder, file: x.file, change: value === undefined ? { what: change } : { what: change, value } })
 			.then(() => again().then((f) => { if (f && done) (f[0].querySelector(".s-said") || {}).textContent = done; }), (e) => {
@@ -6615,6 +6723,15 @@ function sheetHand(x, info) {
 	const link = (text, onclick, warn) => h("button", { type: "button", class: "link" + (warn ? " warn" : ""), text, onclick });
 	// The name the shelf shows, the file keeping its own (db_user_title)
 	const title = (name, done) => {
+		// made at Copy Files, as every change to the card; put back as the card has it, nothing waits
+		{
+			const key = "title\n" + ckey(x), clean = name.trim().replace(/\s+/g, " ");
+			const line = clean ? "Show “" + x.name + "” as “" + clean + "”" : "Show “" + x.name + "” by its file's name";
+			const same = clean === ((info.base || info).record.user_title || "");
+			if (same) unstage(line, key);
+			else stageOnce(line, ["card_title", { card: gamesCard().id, tag: x.tag, folder: x.folder, file: x.file, name }], key);
+			return again().then((f) => { if (f) f[0].querySelector(".s-said").textContent = same ? done : done.replace(/\.$/, " at Copy Files."); });
+		}
 		parts[0].querySelectorAll("select, input, button").forEach((e) => { e.disabled = true; });
 		invoke("card_title", { card: gamesCard().id, tag: x.tag, folder: x.folder, file: x.file, name }).then(() => { state.games.cardAsk++; render(); return again(); },
 			(e) => { e = String(e); return again().then((f) => { const m = f && f[0].querySelector(".s-said"); if (m) { m.className = "s-said bad"; m.textContent = sentence(e); } }); })
@@ -7855,7 +7972,7 @@ async function begin() {
 			...cardArtList().map((a) => "k\n" + a.folder + "\n" + a.file)] : [];
 		// the SD card's own changes first (an erase makes them moot)
 		state.cardChangesMade = 0;
-		if (games && cardStage.length + (window.cardOpsCount ? window.cardOpsCount() : 0)) {
+		if (games && cardStage.length + (window.cardOpsCount ? window.cardOpsCount() : 0) + (soundWaits() ? 1 : 0)) {
 			$("phase").textContent = "Making the SD card's changes";
 			await cardStageRun();
 		} else if (!games) cardStage.length = 0;
@@ -10205,15 +10322,17 @@ function renderWait() {
 }
 
 listen("progress", (e) => progress(e.payload));
-// Add Files on a ZyperOS card: its videos' sound checked once, and fixed where it's labeled wrong (soundfix.rs)
+// Add Files on a ZyperOS card: its videos' sound checked once (soundfix.rs), the card not written; those labeled
+// wrong fixed at Copy Files, first of its changes (cardStageRun). Not in the undo history: found, not chosen
 listen("sound-fix", (e) => { if (state.soundFix) { Object.assign(state.soundFix, e.payload); renderStatus(); } });
 function soundFixFor(card) {
 	if (!TAURI || !card || !card.volume || card.locked || card.os !== "ZyperOS" || state.step !== "games") return;
 	if (state.soundFix && state.soundFix.card === card.id) return;
 	const sf = state.soundFix = { card: card.id, done: 0, all: 0, show: false };
 	// (the ring shows once there's a video to check)
-	invoke("card_sound_fix", { cardRoot: card.volume }).then((r) => {
-		Object.assign(sf, { over: true, fixed: r.fixed, show: sf.show || r.fixed > 0 });
+	invoke("card_sound_check", { cardRoot: card.volume }).then((r) => {
+		Object.assign(sf, { over: true, needs: r.needs, root: card.volume, show: sf.show || r.needs.length > 0 });
+		render();
 		if (r.failed && r.failed.length) sf.error = r.failed.map(([p, err]) => p.split("/").pop() + ": " + err).join("; ");
 		renderStatus();
 	}, (err) => { sf.error = String(err); sf.show = true; renderStatus(); });

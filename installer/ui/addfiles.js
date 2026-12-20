@@ -59,6 +59,7 @@ const zApp = {
 	get selected() { return selected; },
 	get settings() { return settings; },
 	get size() { return size; },
+	get soundLine() { return soundLine; },
 	get savingOf() { return savingOf; },
 	get sm() { return sm; },
 	get sortHeads() { return sortHeads; },
@@ -3606,7 +3607,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 	const rvCard = () => {
 		const sum = d.getElementById("summary"); if (!sum) return;
 		let row = d.getElementById("mk-rv-card");
-		const more = zApp.cardStage.map((x) => x.line);
+		const more = zApp.cardStage.map((x) => x.line).concat(zApp.soundLine() || []);
 		if (!cardOps.length && !more.length) { rvDrop("mk-rv-card"); return; }
 		if (!row) { row = d.createElement("div"); row.id = "mk-rv-card"; row.className = "row wide"; }
 		const mo = (w) => more.filter((l) => l.startsWith(w)).length, other = more.length - mo("Delete") - mo("Rename");
@@ -4851,7 +4852,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		await tagsRun("card");
 		cardOps = []; cardMv = []; mvForget("card"); tags.card = {}; fileCache.clear();
 	};
-	w.__mkPending = () => cardOps.length + Object.keys(mvMarks.card).length + cmpEntries().length + Object.keys(tags.card).length + zApp.cardStage.length;
+	w.__mkPending = () => cardOps.length + Object.keys(mvMarks.card).length + cmpEntries().length + Object.keys(tags.card).length + zApp.cardStage.length + (zApp.soundLine() ? 1 : 0);
 
 	const cmpSet = (ck, on) => {
 		const p = ck.split("\n"), ik = p[0] + "\n" + p[1], fs = cmpFiles(p[0], p[1]);
