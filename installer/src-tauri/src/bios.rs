@@ -99,6 +99,24 @@ pub fn needs(tag: &str, main: &Path, fds: Option<bool>) -> Option<&'static str> 
     }
 }
 
+/// As `needs`, but none on a shelf whose every BIOS its games can need the
+/// card already has a good copy of (`have`, by key): its games' files aren't
+/// looked at then (a NES zip isn't opened). Any system in ALL, as it is
+/// added, by its own rows. The card about to be erased by a New Install
+/// isn't asked about, so `have` is empty there
+pub fn needs_unless(tag: &str, main: &Path, fds: Option<bool>, have: &std::collections::BTreeSet<&'static str>) -> Option<&'static str> {
+    let mut theirs = ALL.iter().filter(|b| !b.optional && b.tag == tag).peekable();
+    if theirs.peek().is_some() && theirs.all(|b| have.contains(b.key)) {
+        return None;
+    }
+    needs(tag, main, fds).filter(|k| !have.contains(k))
+}
+
+/// The keys of the BIOS the card has a good copy of (on_card's list)
+pub fn good(on_card: &[(&'static str, &'static str, bool)]) -> std::collections::BTreeSet<&'static str> {
+    on_card.iter().filter(|(_, _, ok)| *ok).map(|(k, _, _)| *k).collect()
+}
+
 /// The known BIOS a file named `name` is, by its name in Bios/ (the last
 /// part of a name with a folder), any case
 pub fn by_name(name: &str) -> Option<(&'static Bios, &'static str)> {
@@ -310,6 +328,23 @@ mod tests {
         assert_eq!(by_name("dc_boot.bin").map(|(_, n)| n), Some("dc/dc_boot.bin"));
         assert_eq!(by_name("sega_101.bin").map(|(b, _)| b.key), Some("SATURN-disc"));
         assert_eq!(by_name("readme.txt"), None);
+    }
+
+    #[test]
+    fn a_shelf_whose_bios_the_card_has_looks_at_no_file() {
+        let have = |k: &[&'static str]| k.iter().copied().collect::<std::collections::BTreeSet<_>>();
+        // a zip that isn't there: opening it would say "no .fds"; with the
+        // card's disksys.rom it isn't opened, nor asked
+        let gone = Path::new("/nowhere/Zelda no Densetsu (Japan).zip");
+        assert_eq!(needs_unless("NES", gone, Some(true), &have(&[])), Some("NES-fds"));
+        assert_eq!(needs_unless("NES", gone, Some(true), &have(&["NES-fds"])), None);
+        // every system by its rows in ALL: a disc game, its BIOS on the card or not
+        assert_eq!(needs_unless("PS1", Path::new("/x/Game.cue"), None, &have(&[])), Some("PS1-disc"));
+        assert_eq!(needs_unless("PS1", Path::new("/x/Game.cue"), None, &have(&["PS1-disc"])), None);
+        assert_eq!(needs_unless("COLECO", Path::new("/x/Game.zip"), None, &have(&["COLECO-all"])), None);
+        // another system's BIOS doesn't count; a shelf with none needs none
+        assert_eq!(needs_unless("PS1", Path::new("/x/Game.cue"), None, &have(&["SATURN-disc"])), Some("PS1-disc"));
+        assert_eq!(needs_unless("SNES", Path::new("/x/Game.sfc"), None, &have(&[])), None);
     }
 
     #[test]

@@ -604,6 +604,10 @@ pub struct Scan {
     pub folders: Vec<String>,
     /// The BIOS the card has in Bios/: key, name, whether a good copy
     pub bios_on_card: Vec<(&'static str, &'static str, bool)>,
+    /// The BIOS the games' needs were worked out without (good on the card
+    /// then): looked for again when one of them is gone (recheck)
+    #[serde(skip)]
+    pub needs_have: std::collections::BTreeSet<&'static str>,
     /// Every BIOS the installer knows (bios.rs), for the page's panel
     pub bios_known: &'static [crate::bios::Bios],
     /// The EmulationStation lists over the games (esmedia.rs), as each game's
@@ -1125,9 +1129,12 @@ pub fn scan_with(picked: &[PathBuf], card: Option<&CardIndex>, look: MediaLook, 
     // a Disk System game, and over a network share each open waits on the
     // network (measured: 1,684 NES zips, 14.3 s one at a time, 1.9 s eight
     // at a time); then each game looked for on the card, in order
+    // (none for a BIOS the card already has a good copy of: no zip opened for it)
+    out.needs_have = crate::bios::good(&out.bios_on_card);
     let wants: Vec<(BTreeMap<String, Vec<Make>>, BTreeMap<String, String>)> = {
         use rayon::prelude::*;
-        out.found.par_iter().zip(&out.conv).map(|(g, c)| wants(g, c)).collect()
+        let have = &out.needs_have;
+        out.found.par_iter().zip(&out.conv).map(|(g, c)| wants(g, c, have)).collect()
     };
     out.games = out.found.iter().zip(&out.conv).zip(wants).enumerate().map(|(id, ((g, c), (makes, needs)))| {
         if card.is_some() {
@@ -1242,19 +1249,20 @@ pub fn merge(parts: Vec<Scan>) -> Scan {
         out.folders.extend(p.folders);
         out.ungrouped.extend(p.ungrouped);
         out.bios_on_card = p.bios_on_card;
+        out.needs_have.extend(p.needs_have);
     }
     out
 }
 
 /// What game `g` can be made into on each shelf it can go on, and the BIOS
-/// it needs there, by key
-fn wants(g: &Found, conv: &[convert::Unit]) -> (BTreeMap<String, Vec<Make>>, BTreeMap<String, String>) {
+/// it needs there, by key: none the card has a good copy of (`have`)
+fn wants(g: &Found, conv: &[convert::Unit], have: &std::collections::BTreeSet<&'static str>) -> (BTreeMap<String, Vec<Make>>, BTreeMap<String, String>) {
     let makes: BTreeMap<String, Vec<Make>> = g.choices.iter().chain(g.tag.iter())
         .map(|t| (t.to_string(), makes_on(g, conv, t)))
         .filter(|(_, m)| !m.is_empty())
         .collect();
     let needs: BTreeMap<String, String> = match g.units.first() {
-        Some(u) => makes.keys().filter_map(|t| crate::bios::needs(t, &u.main, g.fds).map(|k| (t.clone(), k.to_string()))).collect(),
+        Some(u) => makes.keys().filter_map(|t| crate::bios::needs_unless(t, &u.main, g.fds, have).map(|k| (t.clone(), k.to_string()))).collect(),
         None => BTreeMap::new(),
     };
     (makes, needs)
@@ -1459,7 +1467,7 @@ pub fn regroup(out: &mut Scan, picked: &[PathBuf], groups: &[DiscGroup], card: O
                 g
             }
             None => {
-                let (makes, needs) = wants(&f, &c);
+                let (makes, needs) = wants(&f, &c, &out.needs_have);
                 game(id, &f, &c, makes, needs, card)
             }
         };
@@ -1689,6 +1697,15 @@ impl Scan {
         }
         self.bios_on_card = card.map(crate::bios::on_card).unwrap_or_default();
         self.card_read = card.map_or(0, |c| c.read);
+        // a BIOS the needs were worked out without, gone from the card (or
+        // another card): its games' needs worked out again
+        let have = crate::bios::good(&self.bios_on_card);
+        if !self.needs_have.is_subset(&have) {
+            for ((g, f), c) in self.games.iter_mut().zip(&self.found).zip(&self.conv) {
+                g.needs = wants(f, c, &have).1;
+            }
+            self.needs_have = have;
+        }
     }
 
     /// Game `id` on shelf `tag`, where it can go there
@@ -2320,6 +2337,40 @@ mod tests {
     }
 
     /// A zip's list read, small or big, and an .fds in it seen
+    #[test]
+    fn no_bios_looked_for_when_the_card_has_a_good_copy() {
+        let dir = std::env::temp_dir().join(format!("zyperos-needs-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let src = dir.join("src").join("NES");
+        std::fs::create_dir_all(&src).unwrap();
+        let zip = src.join("Zelda no Densetsu (Japan).zip");
+        let mut w = zip::ZipWriter::new(std::fs::File::create(&zip).unwrap());
+        w.start_file("Zelda no Densetsu (Japan).fds", zip::write::SimpleFileOptions::default()).unwrap();
+        std::io::Write::write_all(&mut w, &[0u8; 64]).unwrap();
+        w.finish().unwrap();
+        let card = dir.join("card");
+        std::fs::create_dir_all(card.join("Roms")).unwrap();
+        std::fs::create_dir_all(card.join("Bios")).unwrap();
+        let picked = [dir.join("src")];
+        // (the Famicom Disk System's: a zip can go on other shelves, with their own)
+        let need = |s: &Scan| s.games.iter().flat_map(|g| g.needs.values().cloned()).filter(|k| k == "NES-fds").collect::<Vec<_>>();
+        // no card (a New Install's, about to be erased): the zip is checked
+        let none = scan(&picked, None, &mut |_| {}, &|| false);
+        assert_eq!(need(&none), ["NES-fds"]);
+        // a card with no disksys.rom, or a bad one: checked
+        std::fs::write(card.join("Bios").join("disksys.rom"), vec![0u8; 5]).unwrap();
+        assert_eq!(need(&scan(&picked, Some(&card), &mut |_| {}, &|| false)), ["NES-fds"]);
+        // a good copy on the card: nothing looked for
+        std::fs::write(card.join("Bios").join("disksys.rom"), vec![0u8; 8192]).unwrap();
+        let mut s = scan(&picked, Some(&card), &mut |_| {}, &|| false);
+        assert!(need(&s).is_empty(), "{:?}", need(&s));
+        // deleted from the card since: looked for again
+        std::fs::remove_file(card.join("Bios").join("disksys.rom")).unwrap();
+        s.recheck(Some(&CardIndex::read(&card)));
+        assert_eq!(need(&s), ["NES-fds"]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn a_zips_list_small_or_big() {
         let dir = std::env::temp_dir().join(format!("zyperos-ziplist-{}", std::process::id()));
