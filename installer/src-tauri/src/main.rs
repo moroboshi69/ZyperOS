@@ -3790,7 +3790,7 @@ fn main() {
             games_check,
                                                  game_on_card,
                                                  tmdb::tmdb_search, tmdb::tmdb_details, tmdb::tmdb_season,
-                                                 tmdb::tmdb_poster, albumart::album_art_find, albumart::album_art_get])
+                                                 tmdb::tmdb_poster, albumart::album_art_find, albumart::album_art_get, lookup::lookup_picture])
         .build(tauri::generate_context!())
         .expect("ZyperOS Installer could not start")
         .run(|app, event| {

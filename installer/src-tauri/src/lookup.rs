@@ -169,3 +169,22 @@ mod tests {
         assert_eq!(loose("Simon & Garfunkel"), loose("simon and garfunkel"));
     }
 }
+
+/// A picture downloaded to the cache, read for the page to show (its
+/// pictures are data: URLs only, tauri.conf.json's img-src). Only files in
+/// the cache folder, by the name save_image gave them
+#[tauri::command]
+pub async fn lookup_picture(app: tauri::AppHandle, path: String) -> Result<tauri::ipc::Response, String> {
+    let dir = cache(&app)?;
+    blocking(move || {
+        let p = PathBuf::from(&path);
+        let inside = p.parent().is_some_and(|d| d == dir) && p.file_name().is_some_and(|n| !n.to_string_lossy().starts_with('.'));
+        if !inside {
+            return Err("That picture isn't one the installer downloaded.".to_string());
+        }
+        let bytes = std::fs::read(&p).map_err(|e| format!("Reading the picture: {e}"))?;
+        image_kind(&bytes).ok_or("That file isn't a picture.")?;
+        Ok(tauri::ipc::Response::new(bytes))
+    })
+    .await
+}

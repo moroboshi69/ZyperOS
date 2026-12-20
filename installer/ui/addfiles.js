@@ -153,10 +153,11 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
 	// ---- Album art: which albums and books carry a picture, and the lookups for the rest
 	// (MusicBrainz, then the Cover Art Archive's front cover at 500 px, as MP4's Album Art; a book's cover from Open Library)
-	const TAGGED = new Set(["Carpenter Brut - Trilogy", "Coldplay - A Rush of Blood to the Head", "Beck - Morning Phase"]);
-	const FOUND = { "Massive Attack - Mezzanine": "Cover Art Archive", "Air - Moon Safari": "Cover Art Archive", "Andy Weir - The Martian": "Open Library", "Portishead - Third": "Cover Art Archive", "Natalie Merchant - The House Carpenter's Daughter": "Cover Art Archive", "Gunship - Gunship (2015)": "Cover Art Archive", "Peter And The Wolf": "Open Library" };
+	// (the demo's; the app's are filled from the files' tags and the lookups below)
+	const TAGGED = new Set(DEMO ? ["Carpenter Brut - Trilogy", "Coldplay - A Rush of Blood to the Head", "Beck - Morning Phase"] : []);
+	const FOUND = !DEMO ? {} : { "Massive Attack - Mezzanine": "Cover Art Archive", "Air - Moon Safari": "Cover Art Archive", "Andy Weir - The Martian": "Open Library", "Portishead - Third": "Cover Art Archive", "Natalie Merchant - The House Carpenter's Daughter": "Cover Art Archive", "Gunship - Gunship (2015)": "Cover Art Archive", "Peter And The Wolf": "Open Library" };
 	// albums and books with more than one release or edition, each with its own cover: the user picks
-	const RELEASES = {
+	const RELEASES = !DEMO ? {} : {
 		"Portishead - Third": [
 			{ t: "Third", y: 2008, what: "CD · Island · 11 tracks", src: "Cover Art Archive", hue: 0 },
 			{ t: "Third", y: 2008, what: "Vinyl box set · Island · 11 tracks", src: "Cover Art Archive", hue: 1 },
@@ -179,7 +180,51 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 			{ t: "Peter and the Wolf", y: 1994, what: "Audiobook · narrated by Sting", src: "Open Library", hue: 0 },
 			{ t: "Peter and the Wolf", y: 2004, what: "Audiobook · anniversary edition", src: "Open Library", hue: 1 }],
 	};
-	const art = { on: true, copy: true, how: "missing", got: new Map(), miss: new Set(), ask: new Set(), run: null, redo: new Set() };
+	const art = { on: true, copy: true, how: "missing", got: new Map(), miss: new Set(), ask: new Set(), run: null, redo: new Set(), pick: new Map() };
+	// ---- the app's lookups: pictures downloaded to the installer's cache and shown as data: URLs (its pages
+	// take no others); each drawn first as its stand-in, swapped in where that shows once it's here
+	const pics = new Map(), picPath = new Map(), picWait = new Set();
+	const picFor = (url, cmd, ph) => {
+		if (DEMO || !url) return ph;
+		if (pics.has(url)) return pics.get(url);
+		if (!picWait.has(url)) {
+			picWait.add(url);
+			(async () => {
+				let u = ph;
+				try {
+					const path = await E("invoke")(cmd, cmd === "tmdb_poster" ? { url, dest: null } : { url });
+					picPath.set(url, path);
+					u = await E("bytesUrl")("lookup_picture", { path }, /\.png$/i.test(path) ? "image/png" : "image/jpeg");
+				} catch (_) { /* its stand-in stays */ }
+				pics.set(url, u); picWait.delete(url);
+				for (const im of d.querySelectorAll("img")) if (im.getAttribute("src") === ph) im.src = u;
+			})();
+		}
+		return ph;
+	};
+	// the release taken for an album: the one chosen, or its only one
+	const relOf = (name) => art.pick.get(name) || (RELEASES[name] || [])[0] || null;
+	const relPic = (name, m, ph) => m && m.url ? picFor(m.url, "album_art_get", ph) : ph;
+	// an album or book looked up (MusicBrainz and the Cover Art Archive; Open Library): its releases, each with its cover
+	const artFind = async (a) => {
+		const [ar, al] = split(a.name);
+		const list = await E("invoke")("album_art_find", { kind: a.k === "books" ? "book" : "album", artist: ar === "Various Artists" ? "" : ar, albumOrTitle: al, tracks: a.n || null });
+		RELEASES[a.name] = list.map((r, i) => ({ t: r.title, y: r.year || "", what: r.what, src: r.source, hue: i, url: r.image_url }));
+		if (RELEASES[a.name].length === 1) FOUND[a.name] = RELEASES[a.name][0].src; else delete FOUND[a.name];
+	};
+	// one album's art looked up from its info: one release is taken, more are asked, none says so
+	const artFindOne = async (what) => {
+		if (!DEMO) {
+			art.run = { at: 0, all: 1, now: what.name }; showInfo(infoAt);
+			try { await artFind({ k: what.k, name: what.name, n: (what.all || what.tracks).length }); } catch (err) { art.run = null; toast(String(err)); return showInfo(infoAt); }
+			art.run = null;
+		}
+		const ms = RELEASES[what.name] || [];
+		if (ms.length > 1 && !isEasy()) { art.ask.add(what.name); art.miss.delete(what.name); toast("More than one release found: choose one"); }
+		else if (ms.length || FOUND[what.name]) { art.got.set(what.name, (ms[0] || {}).src || FOUND[what.name]); art.miss.delete(what.name); toast("Cover found on " + art.got.get(what.name)); }
+		else { art.miss.add(what.name); toast("No cover found online"); }
+		showInfo(infoAt);
+	};
 	w.__mkArt = art;
 	const albums = () => {
 		const out = [];
@@ -197,18 +242,19 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 			if (art.run !== run) return;
 			const a = todo[art.run.at];
 			art.run.now = a.name;
-			setTimeout(() => {
+			const look = DEMO ? new Promise((ok) => setTimeout(ok, 1000)) : artFind(a).catch((err) => { art.err = String(err); });
+			look.then(() => {
 				if (art.run !== run) return;
 				art.redo.delete(a.name);
 				// a cover found replaces what was there; none found keeps it
 				// (Easy takes the first release; Advanced asks)
-				if (RELEASES[a.name] && RELEASES[a.name].length > 1 && isEasy()) { art.got.set(a.name, RELEASES[a.name][0].src); art.miss.delete(a.name); }
+				if (RELEASES[a.name] && RELEASES[a.name].length > 1 && isEasy()) { art.got.set(a.name, RELEASES[a.name][0].src); art.pick.set(a.name, RELEASES[a.name][0]); art.miss.delete(a.name); }
 				else if (RELEASES[a.name] && RELEASES[a.name].length > 1) { art.ask.add(a.name); art.miss.delete(a.name); }
 				else if (FOUND[a.name]) { art.got.set(a.name, FOUND[a.name]); art.miss.delete(a.name); } else if (!art.got.has(a.name) && !TAGGED.has(a.name)) art.miss.add(a.name);
 				art.run.at++;
-				if (art.run.at >= todo.length) { art.run = null; return; }
+				if (art.run.at >= todo.length) { art.run = null; if (art.err) { toast(art.err); art.err = null; } return; }
 				step();
-			}, 1000);
+			});
 		};
 		step();
 	};
@@ -284,8 +330,8 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		const bx = box.querySelector(".mk-lk-box");
 		const list = (all, first) => {
 			const from = first ? null : bx.getBoundingClientRect().height;
-			box.querySelector(".mk-lk-list").innerHTML = ms.slice(0, all ? ms.length : LK_MAX).map((m, i) => `<button type="button" class="mk-lk-m" data-i="${i}"><img class="mk-sqimg" src="${artOf(al + " ".repeat(m.hue), ar)}" alt=""><span><b>${esc(m.t)}</b> <i>${m.y} · ${esc(m.what)}</i><small>${esc(m.src)}</small></span></button>`).join("") + (all ? "" : lkMore(ms.length));
-			for (const b of box.querySelectorAll(".mk-lk-m")) b.onclick = () => { const m = ms[+b.dataset.i]; art.ask.delete(name); art.got.set(name, m.src); toast("Cover added: " + (name.split(" - ").slice(1).join(" - ") || name)); done(true); };
+			box.querySelector(".mk-lk-list").innerHTML = ms.slice(0, all ? ms.length : LK_MAX).map((m, i) => `<button type="button" class="mk-lk-m" data-i="${i}"><img class="mk-sqimg" src="${relPic(name, m, artOf(al + " ".repeat(m.hue), ar))}" alt=""><span><b>${esc(m.t)}</b> <i>${m.y} · ${esc(m.what)}</i><small>${esc(m.src)}</small></span></button>`).join("") + (all ? "" : lkMore(ms.length));
+			for (const b of box.querySelectorAll(".mk-lk-m")) b.onclick = () => { const m = ms[+b.dataset.i]; art.ask.delete(name); art.got.set(name, m.src); art.pick.set(name, m); toast("Cover added: " + (name.split(" - ").slice(1).join(" - ") || name)); done(true); };
 			const mo = box.querySelector(".mk-lk-more"); if (mo) mo.onclick = () => list(true);
 			if (!first) lkFit(bx, from);
 		};
@@ -338,13 +384,17 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 	const matchesOf = (g) => { const key = Object.keys(TMDB).find((x) => x.toLowerCase() === qOf(g).toLowerCase()); return key ? TMDB[key] : []; };
 	// one match, the one of the year in the name, or in Easy the first
 	const oneMatch = (g) => { const ms = matchesOf(g), yr = (g.name.match(/\((\d{4})\)/) || [])[1]; return ms.length === 1 ? ms[0] : (yr && ms.find((m) => String(m.y) === yr)) || (isEasy() && ms[0]) || null; };
-	const pstRun = (quiet) => {
-		pst.ask = []; let took = 0;
+	const pstRun = async (quiet) => {
+		if (pst.run) return;
+		pst.run = true; pst.ask = []; let took = 0, bad = null;
 		for (const g of vidWhats()) {
 			if (pickedOf(g) && art.how !== "all") continue;
+			if (!bad) try { await tmdbFind(qOf(g), yearOf(g)); } catch (err) { bad = String(err); }
 			const ms = matchesOf(g), one = oneMatch(g);
-			if (one) { apply(g, one); took++; } else if (ms.length) pst.ask.push(qOf(g));
+			if (one) { try { await applyNow(g, one); took++; } catch (err) { bad = bad || String(err); } } else if (ms.length) pst.ask.push(qOf(g));
 		}
+		pst.run = false;
+		if (bad) toast(bad);
 		if (!quiet) toast(took + (took === 1 ? " poster" : " posters") + " downloaded" + (pst.ask.length ? ". " + pst.ask.length + " need a choice." : ""));
 	};
 
@@ -1275,7 +1325,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 				if (b.dataset.mhow) { const how = b.dataset.mhow; art.how = how; E(`state.games.art.how = ${JSON.stringify(how)}; renderDl()`); }
 				else if (b.id === "mk-mgo") {
 					E("popClose()");
-					const onlyPicks = !E("state.games.art.on && artTodo().length") && !(art.on && wanted().length) && !(pst.on && vidWhats().some((x) => !pickedOf(x) && oneMatch(x)));
+					const onlyPicks = !E("state.games.art.on && artTodo().length") && !(art.on && wanted().length) && !(pst.on && vidWhats().some((x) => !pickedOf(x) && (oneMatch(x) || !looked(x))));
 					if (onlyPicks) { const n = choices().length; toast("Nothing to download. " + n + (n === 1 ? " item needs" : " items need") + " a choice."); return; }
 					dlStart();
 					if (E("state.games.art.on && artTodo().length")) d.getElementById("dl-go").click();
@@ -1321,7 +1371,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		const how = art.how;
 		for (const b of mp.querySelectorAll("[data-mhow]")) { b.setAttribute("aria-pressed", String(b.dataset.mhow === how)); b.disabled = !!(r || ga.run); }
 		const vw = vidWhats(), vhave = vw.filter((x) => pickedOf(x)).length;
-		const vtodo = vw.filter((x) => (how === "all" || !pickedOf(x)) && !!oneMatch(x));
+		const vtodo = vw.filter((x) => (how === "all" || !pickedOf(x)) && (!!oneMatch(x) || !looked(x)));
 		const vmiss = how === "all" ? vw.length : vw.length - vhave, vneed = vtodo.length;
 		pst.ask = vw.filter((x) => !pickedOf(x) && !oneMatch(x) && (matchesOf(x).length > 1)).map(qOf);
 		mp.querySelector("#mk-pst-sw").setAttribute("aria-checked", String(pst.copy)); mp.querySelector(".mk-pstrow").classList.toggle("off", !pst.copy);
@@ -2118,7 +2168,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 				const busy = art.run && art.run.now === what.name;
 				if (st === "choose") return `<figure class="s-pic"><div class="s-pic-box mk-sq mk-noart"><span>${esc(tg.album)}</span><small>${esc(tg.artist)}</small></div><figcaption>Multiple releases found · <button type="button" class="link" data-relpick="1">Choose…</button></figcaption></figure>`;
 				if (st === "tags") return `<figure class="s-pic"><div class="s-pic-box mk-sq"><img src="${artOf(tg.album, tg.artist)}" alt=""></div><figcaption>${word} · in the files · 600 × 600</figcaption>${acts}</figure>`;
-				if (st === "dl") return `<figure class="s-pic"><div class="s-pic-box mk-sq"><img src="${artOf(tg.album, tg.artist)}" alt=""></div><figcaption>${word} · downloaded from ${art.got.get(what.name)} · 500 × 500</figcaption>${acts}</figure>`;
+				if (st === "dl") return `<figure class="s-pic"><div class="s-pic-box mk-sq"><img src="${relPic(what.name, relOf(what.name), artOf(tg.album, tg.artist))}" alt=""></div><figcaption>${word} · downloaded from ${art.got.get(what.name)}${DEMO ? " · 500 × 500" : ""}</figcaption>${acts}</figure>`;
 				return `<figure class="s-pic"><div class="s-pic-box mk-sq mk-noart"><span>${esc(tg.album)}</span><small>${esc(tg.artist)}</small></div><figcaption>${busy ? "Looking it up…" : st === "notfound" ? word + " · not found. The handheld makes a cover like this one." : "No " + word.toLowerCase() + " yet"}</figcaption>${acts.replace(/ · <button type="button" class="link" data-cv="none">Remove<\/button>/, "")}</figure>`;
 			})();
 		const details = tagTable(what, t1);
@@ -2153,7 +2203,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		sh.querySelector('[data-a="finder"]').onclick = () => toast("Opens Finder at " + what.path);
 		const rn = sh.querySelector('[data-a="rename"]'); if (rn) rn.onclick = () => renameOnCard(what);
 		const dl = sh.querySelector('[data-a="delete"]'); if (dl) dl.onclick = () => deleteOnCard(what);
-		const ga = sh.querySelector('[data-a="getart"]'); if (ga) ga.onclick = () => { if (FOUND[what.name]) art.got.set(what.name, FOUND[what.name]); else art.miss.add(what.name); showInfo(infoAt); };
+		const ga = sh.querySelector('[data-a="getart"]'); if (ga) ga.onclick = () => artFindOne(what);
 		tagWire(what, t1);
 		if (play && !video) mp.play(0);
 	};
@@ -2236,7 +2286,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		// the cover: a picture chosen, removed, or looked up
 		for (const b of sh.querySelectorAll("[data-cv]")) b.onclick = () => {
 			const act = b.dataset.cv;
-			if (act === "find") { if (FOUND[what.name]) art.got.set(what.name, FOUND[what.name]); else art.miss.add(what.name); setTag(what, what.tracks, "cover", null, "the cover"); toast(FOUND[what.name] ? "Cover found on " + FOUND[what.name] : "No cover found online"); showInfo(infoAt); return; }
+			if (act === "find") { setTag(what, what.tracks, "cover", null, "the cover"); artFindOne(what); return; }
 			setTag(what, what.tracks, "cover", act, "the cover");
 			toast(act === "pick" ? "Cover chosen: cover.jpg (you'd choose it)" : "Cover removed"); showInfo(infoAt);
 		};
@@ -2248,7 +2298,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 	// ---- Films and shows looked up on TMDB, as Kodi does: found by name and year, the matches shown to pick from;
 	// the poster goes where ZyperOS looks (Film.jpg beside a film, cover.jpg in a show's folder), the details into
 	// the MP4's tags (MKV and AVI: the poster only). The real app: TMDB's search and details calls, with the app's key.
-	const TMDB = {
+	const TMDB = !DEMO ? {} : {
 		"Arrival": [
 			{ t: "Arrival", y: 2016, tv: false, g: "Science Fiction, Drama", by: "Denis Villeneuve", plot: "When twelve spacecraft appear around the world, a linguist is brought in to learn how to talk with those inside them." },
 			{ t: "The Arrival", y: 1996, tv: false, g: "Science Fiction, Thriller", by: "David Twohy", plot: "A radio astronomer picks up a signal from space and finds that someone wants it kept quiet." }],
@@ -2280,10 +2330,37 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 			{ t: "Cosmos: A Personal Voyage", y: 1980, tv: true, g: "Documentary", by: "PBS", plot: "Carl Sagan's journey through the universe and the history of science.", eps: ["The Shores of the Cosmic Ocean", "One Voice in the Cosmic Fugue", "The Harmony of the Worlds", "Heaven and Hell"] }],
 	};
 	const qOf = (what) => what.name.replace(/\.[^.]+$/, "").replace(/\s*\(\d{4}\)\s*$/, "");
+	// the app's TMDB search, kept by what was searched (the year in a name, "Arrival (2016)", puts its matches first)
+	const tmdbFind = async (q, year) => {
+		const key = q.trim();
+		if (DEMO || !key || TMDB[key]) return TMDB[key] || [];
+		const list = await E("invoke")("tmdb_search", { query: key, year: year ? +year : null, kind: null });
+		return (TMDB[key] = list.map((m) => ({ t: m.title, y: m.year || "", tv: m.kind === "tv", g: "", by: m.maker || "", plot: m.overview || "", id: m.id, kind: m.kind, url: m.poster_url })));
+	};
+	const yearOf = (what) => (what.name.match(/\((\d{4})\)/) || [])[1] || null;
+	const looked = (what) => DEMO || !!TMDB[qOf(what)];
+	// a show's episode by its name: S01E02, 1x02, or its number in the folder (season 1)
+	const seOf = (f) => { const n = f.split("/").pop(), x = n.match(/S(\d{1,2})\s*E(\d{1,3})/i) || n.match(/\b(\d{1,2})x(\d{2,3})\b/); return x ? [+x[1], +x[2]] : [1, numOf(n)]; };
+	// a match taken: its genres and director or creator (TMDB's details), a show's episode titles, by season
+	const tmdbFill = async (what, m) => {
+		if (DEMO || m.filled) return;
+		const dt = await E("invoke")("tmdb_details", { kind: m.kind, id: m.id });
+		m.g = (dt.genres || []).join(", "); m.by = dt.maker || m.by; m.plot = dt.plot || m.plot;
+		if (m.tv) {
+			m.epsBy = {};
+			for (const sn of new Set(allOf(what).map((t) => seOf(t.name)[0]))) {
+				const sd = await E("invoke")("tmdb_season", { id: m.id, season: sn }).catch(() => null);
+				if (sd) for (const e of sd.episodes) m.epsBy[sn + "x" + e.number] = e.title;
+			}
+		}
+		m.filled = true;
+	};
+	const applyNow = async (what, m) => { await tmdbFill(what, m); apply(what, m); };
 	const posterOf = (m) => {
 		let h = 0; for (const c of m.t) h = (h * 31 + c.charCodeAt(0)) % 360;
 		const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 300"><defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="hsl(${h},45%,30%)"/><stop offset="1" stop-color="hsl(${(h + 40) % 360},55%,10%)"/></linearGradient></defs><rect width="200" height="300" fill="url(#g)"/><circle cx="100" cy="115" r="58" fill="hsla(${(h + 160) % 360},60%,65%,.3)"/><text x="100" y="236" text-anchor="middle" font-family="Helvetica,Arial" font-size="${m.t.length > 16 ? 15 : 20}" font-weight="700" fill="#fff">${esc(m.t).slice(0, 26)}</text><text x="100" y="262" text-anchor="middle" font-family="Helvetica,Arial" font-size="14" fill="rgba(255,255,255,.7)">${m.y}</text></svg>`;
-		return "data:image/svg+xml;utf8," + encodeURIComponent(svg);
+		const ph = "data:image/svg+xml;utf8," + encodeURIComponent(svg);
+		return m.url ? picFor(m.url, "tmdb_poster", ph) : ph;
 	};
 	const allOf = (what) => what.all || what.tracks;
 	const pickedOf = (what) => { const e = tags[tview(what)][tid(what, allOf(what)[0])]; return e && e.tmdb ? e.tmdb : null; };
@@ -2302,7 +2379,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 			e.tmdb = m;
 			if (mp4) {
 				e.year = String(m.y); e.genre = m.g; e.plot = m.plot;
-				if (m.tv) { e.show = m.t; const n = numOf(t.name) || j + 1; if (m.eps && m.eps[n - 1]) e.title = m.eps[n - 1]; }
+				if (m.tv) { e.show = m.t; const n = numOf(t.name.split("/").pop()) || j + 1, [sn, ep] = seOf(t.name); if (m.epsBy && m.epsBy[sn + "x" + (ep || n)]) e.title = m.epsBy[sn + "x" + (ep || n)]; else if (m.eps && m.eps[n - 1]) e.title = m.eps[n - 1]; }
 				else e.title = m.t;
 			}
 			tags[view][id] = e;
@@ -2329,10 +2406,22 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		let all = false;
 		const draw = (q, first) => {
 			const bx = box.querySelector(".mk-lk-box"), from = first ? null : bx.getBoundingClientRect().height;
-			const key = Object.keys(TMDB).find((k) => k.toLowerCase().startsWith(q.toLowerCase().trim()) || q.toLowerCase().trim().startsWith(k.toLowerCase().split(" - ")[0]));
-			const ms = key ? TMDB[key] : [];
+			const key = DEMO ? Object.keys(TMDB).find((k) => k.toLowerCase().startsWith(q.toLowerCase().trim()) || q.toLowerCase().trim().startsWith(k.toLowerCase().split(" - ")[0])) : q.trim();
+			// (the app: searched once typing stops; "Searching…" meanwhile)
+			if (!DEMO && key && !TMDB[key]) {
+				box.querySelector(".mk-lk-list").innerHTML = `<p class="mk-lk-none">Searching…</p>`;
+				clearTimeout(box.wait);
+				box.wait = setTimeout(() => tmdbFind(key, q.trim() === qOf(what) ? yearOf(what) : null).then(() => { if (box.isConnected && box.querySelector(".mk-lk-q").value === q) draw(q); },
+					(err) => { if (box.isConnected) box.querySelector(".mk-lk-list").innerHTML = `<p class="mk-lk-none">${esc(String(err))}</p>`; }), first ? 0 : 400);
+				return;
+			}
+			const ms = key ? TMDB[key] || [] : [];
 			box.querySelector(".mk-lk-list").innerHTML = ms.length ? ms.slice(0, all ? ms.length : LK_MAX).map((m, i) => `<button type="button" class="mk-lk-m" data-i="${i}"><img src="${posterOf(m)}" alt=""><span><b>${esc(m.t)}</b> <i>${m.y} · ${m.tv ? "TV show" + (m.eps ? " · " + m.eps.length + " episodes" : "") : "Movie"} · ${esc(m.by)}</i><small>${esc(m.plot)}</small></span></button>`).join("") + (all ? "" : lkMore(ms.length)) : `<p class="mk-lk-none">Nothing found for “${esc(q)}”. Try another name.</p>`;
-			for (const b of box.querySelectorAll(".mk-lk-m")) b.onclick = () => { box.remove(); apply(what, ms[+b.dataset.i]); if (after) after(true); else { lkPrevH = null; showInfo(infoAt); } };
+			for (const b of box.querySelectorAll(".mk-lk-m")) b.onclick = async () => {
+				b.disabled = true;
+				try { await tmdbFill(what, ms[+b.dataset.i]); } catch (err) { b.disabled = false; toast(String(err)); return; }
+				box.remove(); apply(what, ms[+b.dataset.i]); if (after) after(true); else { lkPrevH = null; showInfo(infoAt); }
+			};
 			const mo = box.querySelector(".mk-lk-more"); if (mo) mo.onclick = () => { all = true; draw(q); };
 			if (!first) lkFit(bx, from);
 		};
@@ -2395,15 +2484,17 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		sh.querySelector(".s-close").onclick = infoClose;
 		// each looked up: one match is taken; more than one, asked one after another
 		const la = sh.querySelector("[data-lkall]");
-		if (la) la.onclick = () => {
+		if (la) la.onclick = async () => {
 			const ask = [];
 			let took = 0;
+			la.disabled = true;
 			for (const g of groups) {
+				try { await tmdbFind(qOf(g), yearOf(g)); } catch (err) { toast(String(err)); break; }
 				const key = Object.keys(TMDB).find((x) => x.toLowerCase() === qOf(g).toLowerCase());
 				const ms = key ? TMDB[key] : [];
-				const yr = (g.name.match(/\((\d{4})\)/) || [])[1];
+				const yr = yearOf(g);
 				const one = ms.length === 1 ? ms[0] : yr ? ms.find((m) => String(m.y) === yr) : null;
-				if (one) { apply(g, one); took++; } else ask.push(g);
+				if (one) { try { await applyNow(g, one); took++; } catch (err) { ask.push(g); } } else ask.push(g);
 			}
 			const next = () => { const g = ask.shift(); if (g) lookup(g, next); else { toast(took + " matched automatically"); multiInfo(view); } };
 			next();
@@ -4326,7 +4417,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 	const M_FILT = [["all", "All"], ["miss", "Missing"], ["choose", "Needs a choice"], ["dl", "Downloaded"]];
 	const mIn = (f, r) => f === "all" || (f === "miss" ? r.st === "miss" || r.st === "nf" : f === "choose" ? r.st === "choose" : r.words === "Downloaded");
 	const M_GROUP = { games: "Games · box art", albums: "Music and audiobooks · album art", videos: "Videos · posters and details" };
-	const mChoices = (r) => r.album ? (RELEASES[r.album] || []).map((m) => { const [ar, al] = split(r.album); return { pic: artOf(al + " ".repeat(m.hue), ar), t: m.t, sub: m.y + " · " + m.what, m }; })
+	const mChoices = (r) => r.album ? (RELEASES[r.album] || []).map((m) => { const [ar, al] = split(r.album); return { pic: relPic(r.album, m, artOf(al + " ".repeat(m.hue), ar)), t: m.t, sub: m.y + " · " + m.what, m }; })
 		: r.video ? matchesOf(r.video).map((m) => ({ pic: posterOf(m), t: m.t, sub: m.y + " · " + (m.tv ? "TV show" : "Movie") + (m.by ? " · " + m.by : ""), m, poster: true })) : [];
 	const mediaTab = () => {
 		let v = d.getElementById("mk-media-view");
@@ -4342,7 +4433,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 			v.addEventListener("click", (e) => {
 				const c = e.target.closest("[data-mc]");
 				if (c) { const r = mItems(false).find((x) => x.id === c.dataset.row), ch = r && mChoices(r)[+c.dataset.mc]; if (!ch) return;
-					if (r.album) { art.ask.delete(r.album); art.got.set(r.album, ch.m.src); art.miss.delete(r.album); toast("Cover added: " + r.name); } else apply(r.video, ch.m);
+					if (r.album) { art.ask.delete(r.album); art.got.set(r.album, ch.m.src); art.pick.set(r.album, ch.m); art.miss.delete(r.album); toast("Cover added: " + r.name); } else { applyNow(r.video, ch.m).then(() => mediaTab(), (err) => toast(String(err))); }
 					mt.open.delete(r.id); mt.more.delete(r.id); return mediaTab(); }
 				const mo = e.target.closest("[data-mmore]"); if (mo) { mt.more.add(mo.dataset.mmore); return mediaTab(); }
 				if (e.target.closest("#mk-mcgo")) { pickAll(null, d.getElementById("mk-mcrun")); return mediaTab(); }
