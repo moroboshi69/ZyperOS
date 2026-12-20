@@ -2536,10 +2536,17 @@ function addable() {
 	const g = state.games;
 	if (!g.scan) return [];
 	if (memo && memo.addable) return memo.addable;
-	const out = g.scan.games.filter((x) => x.tag && g.paths.some((p) => under(x.path, p)) && !g.refused.has(x.id));
-	if (memo) memo.addable = out;
-	return out;
+	// (kept while the look, its folders and the games Copy Files turned away are the same: the folder list and the
+	// look are replaced, never changed in place; refused only grows, at Copy Files' check)
+	const a = ADDABLE;
+	if (a.scan !== g.scan || a.paths !== g.paths || a.refused !== g.refused || a.n !== g.refused.size) {
+		Object.assign(a, { scan: g.scan, paths: g.paths, refused: g.refused, n: g.refused.size,
+			out: g.scan.games.filter((x) => x.tag && g.paths.some((p) => under(x.path, p)) && !g.refused.has(x.id)) });
+	}
+	if (memo) memo.addable = a.out;
+	return a.out;
 }
+const ADDABLE = { scan: null, paths: null, refused: null, n: 0, out: [] };
 
 // The games selected, each with its shelf, what it is made into there, at
 // which quality, and about how big that is: {id, name, tag, make, preset, bytes}
@@ -2547,13 +2554,27 @@ function picked() {
 	const g = state.games;
 	if (!g.scan) return [];
 	if (memo && memo.picked) return memo.picked;
+	// each game's entry kept from the last time, while what it's made from is the same: the choices for every
+	// game (Compress, Basic, the format and quality chosen, the sizes measured) and its own (its game, its own
+	// format and quality). A click then works out only the game it changed, not every one selected
+	const all = [g.compress, state.basic, g.make, g.preset, MEASURED.size].join("\n");
+	if (PICK.all !== all) { PICK.all = all; PICK.of = new WeakMap(); }
 	const out = addable().filter((x) => g.on.has(x.id)).map((x) => {
-		const make = makeOf(x), preset = presetOf(x);
-		return { id: x.id, name: x.name, tag: shelfOf(x), make, preset, bytes: estimateOf(x, make, preset), conv: convertible(x), game: x };
+		const own = g.own[x.id], om = own ? own.make : null, op = own ? own.preset : null;
+		let c = PICK.of.get(x);
+		if (!c || c.om !== om || c.op !== op || c.name !== x.name || c.tag !== x.tag || c.bytes !== x.bytes || c.makes !== x.makes || c.info !== x.info) {
+			const make = makeOf(x), preset = presetOf(x);
+			c = { om, op, name: x.name, tag: x.tag, bytes: x.bytes, makes: x.makes, info: x.info,
+				e: Object.freeze({ id: x.id, name: x.name, tag: shelfOf(x), make, preset, bytes: estimateOf(x, make, preset), conv: convertible(x), game: x }) };
+			PICK.of.set(x, c);
+		}
+		return c.e;
 	});
 	if (memo) memo.picked = out;
 	return out;
 }
+// (picked's entries, by game, and what every one was made with)
+const PICK = { all: null, of: new WeakMap() };
 // The games selected that can be compressed (picked's conv), kept for the redraw as picked is
 function pickedConvertible() {
 	if (memo && memo.conv) return memo.conv;
@@ -2581,6 +2602,12 @@ function biosAllFound() {
 // shelves, any other found among the player's files, suggested, and every
 // one already in the card's Bios folder: [bios, games needing it]
 function biosNeeded() {
+	if (memo && memo.bios) return memo.bios;
+	const out = biosNeededNow();
+	if (memo) memo.bios = out;
+	return out;
+}
+function biosNeededNow() {
 	const known = biosKnown();
 	if (!known) return [];
 	const on = picked();
@@ -6888,9 +6915,22 @@ document.addEventListener("keydown", (e) => {
 // The EmulationStation lists over the games selected (games.rs's media): how
 // many lists, how many games have media, and the covers' and videos' bytes;
 // a list whose every game is selected brings all its media (esmedia.rs)
+// Each gamelist's games in a look, counted once for it
+const LIST_SIZES = new WeakMap();
+function listSizes(scan) {
+	let m = LIST_SIZES.get(scan);
+	if (!m) {
+		m = new Map();
+		for (const x of scan.games) if (x.media) m.set(x.media.list, (m.get(x.media.list) || 0) + 1);
+		LIST_SIZES.set(scan, m);
+	}
+	return m;
+}
 function mediaOf() {
 	const scan = state.games.scan;
+	if (memo && memo.media) return memo.media;
 	const out = { lists: 0, games: 0, entries: 0, covers: 0, videos: 0 };
+	if (memo) memo.media = out;
 	if (!scan || !scan.lists) return out;
 	const on = picked().filter((x) => x.game.card !== "same" && x.game.media);
 	const by = new Map();
@@ -6900,7 +6940,7 @@ function mediaOf() {
 		by.get(li).push(x.game);
 	}
 	for (const [li, games] of by) {
-		const all = scan.games.filter((x) => x.media && x.media.list === li).length;
+		const all = listSizes(scan).get(li) || 0;
 		out.lists++;
 		out.games += games.length;
 		if (games.length === all) {
@@ -10510,10 +10550,17 @@ function sessionCardName(want) {
 }
 
 // What is chosen now, or null when there is no Add games session to keep
+// Each game's path in a look, by its id, made once for it
+const PATHS_BY_ID = new WeakMap();
+function pathsById(scan) {
+	let m = PATHS_BY_ID.get(scan);
+	if (!m) PATHS_BY_ID.set(scan, m = new Map(scan.games.map((x) => [String(x.id), x.path])));
+	return m;
+}
 function sessionNow() {
 	const g = state.games, card = selected();
 	if (state.action !== "games" || !g.paths.length || !card || !g.scan || g.scanning) return null;
-	const at = new Map(g.scan.games.map((x) => [String(x.id), x.path]));
+	const at = pathsById(g.scan);
 	const byPath = (o) => Object.fromEntries(Object.entries(o).map(([id, v]) => [at.get(id), v]).filter(([p]) => p));
 	return {
 		v: SESSION_V, unfinished: state.session.unfinished, at: Date.now(),

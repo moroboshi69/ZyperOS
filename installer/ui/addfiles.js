@@ -1542,10 +1542,12 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 	if (DEMO) setInterval(() => ((() => {
 		const sc = zApp.state.games.scan; if (!sc || !sc.games || sc.games.some((x) => x.name === "EarthBound (USA)")) return;
 		const base = sc.games.find((x) => x.name === "Chrono Trigger (USA)"); if (!base) return;
-		const add = (o) => sc.games.push({ ...structuredClone(base), ...o });
-		add({ id: 100, name: "Chrono Trigger (USA)", path: "/Users/you/Games/SNES/Backups/Chrono Trigger (USA).sfc" });
-		add({ id: 101, name: "Mega Man X (USA)", path: "/Users/you/Games/SNES/Mega Man X (USA).sfc", bytes: 1572864, card: "different" });
-		add({ id: 102, name: "EarthBound (USA)", path: "/Users/you/Games/SNES/EarthBound (USA).sfc", bytes: 3145728, card: "new" });
+		// (a new look with them, as the app's looks are replaced, never changed in place: what's kept by look starts again)
+		const add = (o) => ({ ...structuredClone(base), ...o });
+		zApp.state.games.scan = { ...sc, games: [...sc.games,
+			add({ id: 100, name: "Chrono Trigger (USA)", path: "/Users/you/Games/SNES/Backups/Chrono Trigger (USA).sfc" }),
+			add({ id: 101, name: "Mega Man X (USA)", path: "/Users/you/Games/SNES/Mega Man X (USA).sfc", bytes: 1572864, card: "different" }),
+			add({ id: 102, name: "EarthBound (USA)", path: "/Users/you/Games/SNES/EarthBound (USA).sfc", bytes: 3145728, card: "new" })] };
 		zApp.duplicates.of = null; document.getElementById("gt-body").dataset.key = ""; zApp.render(); })()), 500);
 	setInterval(() => ((() => { const g = zApp.state.games; if (!g.cardGames || g.cardGames.some((x) => x.name === "Sonic CD (USA)")) return;
 		const l = g.cardGames.find((x) => /Lunar/.test(x.name)); if (!l) return;
