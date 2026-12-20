@@ -1218,7 +1218,9 @@ async fn art_fetch(app: AppHandle, tag: String, name: String) -> Result<Option<(
     .map_err(|e| e.to_string())?
 }
 
-static ART_PICK: std::sync::Mutex<Option<PathBuf>> = std::sync::Mutex::new(None);
+// Every picture and video chosen in the pickers this session: a card change made at Copy Files
+// names the one it puts (card_art_put, card_video_put), and only one chosen here is taken
+static ART_PICK: std::sync::Mutex<Vec<PathBuf>> = std::sync::Mutex::new(Vec::new());
 
 /// Box art for a card's game chosen on this computer: a PNG or a JPEG
 #[tauri::command]
@@ -1230,7 +1232,9 @@ async fn pick_art_file(app: AppHandle) -> Result<Option<String>, String> {
         if let Some(d) = picked.as_ref().and_then(|p| p.parent()) {
             pickers::keep(&app, pickers::ART, d);
         }
-        *ART_PICK.lock().unwrap() = picked.clone();
+        if let Some(p) = &picked {
+            ART_PICK.lock().unwrap().push(p.clone());
+        }
         Ok(picked.map(|p| p.to_string_lossy().into_owned()))
     })
     .await
@@ -1242,10 +1246,10 @@ async fn pick_art_file(app: AppHandle) -> Result<Option<String>, String> {
 /// else the file chosen (pick_art_file), a JPEG made a PNG as Install
 /// makes one (shrink::cover). Its bytes on the card
 #[tauri::command]
-async fn card_art_put(app: AppHandle, card: String, tag: String, folder: String, file: String, name: String, download: bool) -> Result<u64, String> {
+async fn card_art_put(app: AppHandle, card: String, tag: String, folder: String, file: String, name: String, download: bool, from: Option<String>) -> Result<u64, String> {
     let volume = card_volume(&card)?;
     let cache = app.path().app_cache_dir().map_err(|_| "This computer has no folder for the installer's own files.".to_string())?;
-    let picked = if download { None } else { Some(ART_PICK.lock().unwrap().take().ok_or("Choose a picture first.")?) };
+    let picked = if download { None } else { Some(chosen(&ART_PICK, from).ok_or("Choose a picture first.")?) };
     tauri::async_runtime::spawn_blocking(move || {
         let shelf = games::SHELVES.iter().find(|s| s.tag == tag && s.folder == folder).ok_or("That shelf isn't known.")?;
         let pic = match picked {
@@ -1273,7 +1277,13 @@ async fn card_art_remove(card: String, folder: String, name: String) -> Result<(
     std::fs::remove_file(&p).map_err(|e| format!("Deleting {}: {e}", p.display()))
 }
 
-static VIDEO_PICK: std::sync::Mutex<Option<PathBuf>> = std::sync::Mutex::new(None);
+static VIDEO_PICK: std::sync::Mutex<Vec<PathBuf>> = std::sync::Mutex::new(Vec::new());
+
+/// The file named, if it is one chosen in that picker this session
+fn chosen(picks: &std::sync::Mutex<Vec<PathBuf>>, from: Option<String>) -> Option<PathBuf> {
+    let from = PathBuf::from(from?);
+    picks.lock().unwrap().iter().find(|p| **p == from).cloned()
+}
 
 /// A video for a card's game chosen on this computer: an MP4
 #[tauri::command]
@@ -1285,7 +1295,9 @@ async fn pick_video_file(app: AppHandle) -> Result<Option<String>, String> {
         if let Some(d) = picked.as_ref().and_then(|p| p.parent()) {
             pickers::keep(&app, pickers::VIDEO, d);
         }
-        *VIDEO_PICK.lock().unwrap() = picked.clone();
+        if let Some(p) = &picked {
+            VIDEO_PICK.lock().unwrap().push(p.clone());
+        }
         Ok(picked.map(|p| p.to_string_lossy().into_owned()))
     })
     .await
@@ -1296,9 +1308,9 @@ async fn pick_video_file(app: AppHandle) -> Result<Option<String>, String> {
 /// ZyperOS's own .media, where the handheld looks first
 /// (cardinfo::game_media), replacing what it had there. Its bytes
 #[tauri::command]
-async fn card_video_put(card: String, folder: String, name: String) -> Result<u64, String> {
+async fn card_video_put(card: String, folder: String, name: String, from: Option<String>) -> Result<u64, String> {
     let volume = card_volume(&card)?;
-    let picked = VIDEO_PICK.lock().unwrap().take().ok_or("Choose a video first.")?;
+    let picked = chosen(&VIDEO_PICK, from).ok_or("Choose a video first.")?;
     tauri::async_runtime::spawn_blocking(move || {
         let dir = volume.join("Roms").join(&folder).join(".media");
         std::fs::create_dir_all(&dir).map_err(|e| format!("Making {}: {e}", dir.display()))?;

@@ -68,6 +68,12 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 (async () => {
 	const w = window;
 	const d = document, $ = (x) => d.getElementById(x);
+	// What the checks that walk every row of the lists read changes only when the app draws (app.js, render) or the
+	// player acts: each runs once after either, not on every tick (on every tick they kept the page busy with thousands of rows)
+	let drawn = 0;
+	w.__mkDrawn = () => { drawn++; };
+	for (const ev of ["click", "keydown", "input", "change", "drop", "pointerup"]) d.addEventListener(ev, () => { drawn++; }, true);
+	const onChange = (fn) => { let seen = -1; return () => { if (seen === drawn) return; seen = drawn; fn(); }; };
 	// the browser's demo (no app around it): its sample files and figures; never in the app
 	const DEMO = !zApp.TAURI;
 	// Easy is the app's Basic place (state.basic), its tiles swapped for Easy's box and table
@@ -1357,7 +1363,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 			}
 		}
 	};
-	setInterval(tabMarks, 400);
+	setInterval(onChange(tabMarks), 400);
 	d.addEventListener("click", (e) => {
 		const m = e.target.closest && e.target.closest(".src-btn .mk-warnmk, .src-btn .mk-choosemk");
 		if (!m) return;
@@ -1697,7 +1703,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 			for (const [g] of any) g.style.display = tags.has(g.dataset.group || g.dataset.cgroup) ? "" : "none";
 		}
 	};
-	setInterval(drawChips, 400);
+	setInterval(onChange(drawChips), 400);
 	const freeShort = () => {
 		const f = d.getElementById("gt-free"); if (!f) return;
 		for (const n of f.childNodes) if (n.nodeType === 3) {
@@ -1731,7 +1737,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		const opt = d.getElementById("cz-opt");
 		if (cz && opt && !cz.querySelector(".mk-czn")) { const n = d.createElement("span"); n.className = "mk-czn"; n.textContent = "Settings on the next page"; opt.after(n); const tx = cz.querySelector(".cz-tx"); if (tx) tx.dataset.tip = "Compress the selected games now, using the settings on the next page."; }
 	};
-	setInterval(oneRow, 400);
+	setInterval(onChange(oneRow), 400);
 	const sortMark = () => { for (const x of d.querySelectorAll(".mk-nmenu")) { x.classList.toggle("on", !!stSort); x.querySelector(".mk-nm-by").textContent = stSort ? "Status " : ""; } };
 	d.addEventListener("click", (e) => { if (!e.target.closest(".mk-nmenu")) d.querySelector(".mk-sortmenu")?.remove(); });
 	const statusCols = () => {
@@ -2139,7 +2145,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 	const stObs = new MutationObserver(() => { if (stBusy) return; stBusy = true; try { statusCols(); } finally { stObs.takeRecords(); stBusy = false; } });
 	const stWatch = () => { for (const id of ["gt-body", "ct-body"]) { const b = d.getElementById(id); if (b && !b.dataset.mkObs) { b.dataset.mkObs = 1; stObs.observe(b, { childList: true, subtree: true }); } } };
 	stWatch(); statusCols();
-	setInterval(() => { stWatch(); stBusy = true; try { statusCols(); } finally { stObs.takeRecords(); stBusy = false; } }, 1000);
+	setInterval(onChange(() => { stWatch(); stBusy = true; try { statusCols(); } finally { stObs.takeRecords(); stBusy = false; } }), 1000);
 
 	// ---- the downloads' rings in the top status line, beside Indexing (no bars in the pane)
 	let artDone = null;
@@ -2708,7 +2714,8 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 	};
 	setInterval(() => {
 		const m = mutedNow();
-		for (const v of d.querySelectorAll(".mk-isheet video, .mk-vp video, #sheet video[controls], .s-zoom video")) { tieVideo(v); if (v.muted !== m) v.muted = m; }
+		// (the page's videos by their tag, then the ones in a sheet: one selector over the whole page cost more with every row)
+		for (const v of d.getElementsByTagName("video")) if (v.matches(".mk-isheet video, .mk-vp video, #sheet video[controls], .s-zoom video")) { tieVideo(v); if (v.muted !== m) v.muted = m; }
 	}, 200);
 	const mp = {
 		what: null, i: -1, playing: false, pos: 0, t0: 0, timer: 0, audio: null, url: null, el: null, vol: 0.8,
@@ -3116,7 +3123,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		if (zApp.state.games.view !== "card") return;
 		for (const c of d.querySelectorAll("#ct-body .gt-group .gt-count, #av-body .gt-group .gt-count")) { const t = c.textContent.replace(/^\s*[\d,]+ of ([\d,]+)/, (_, n) => n + (c.closest("#ct-body") ? (n === "1" ? " game" : " games") : "")); if (t !== c.textContent) c.textContent = t; }
 	};
-	setInterval(cardCounts, 300);
+	setInterval(onChange(cardCounts), 300);
 	for (const id of ["ct-body", "av-body"]) new w.MutationObserver(cardCounts).observe(d.getElementById(id), { childList: true, subtree: true, characterData: true });
 	// ⌘⌫ deletes what's highlighted on the card, as the Finder's Move to Trash
 	d.addEventListener("keydown", (e) => {
@@ -4246,9 +4253,11 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 						}
 						// SD card changes waiting: counted after the selected count ("… selected · 2 SD card changes waiting")
 						if (!html) {
-							const n = w.__mkPending && zApp.state.step === "games" ? w.__mkPending() : 0, tail = n ? " · " + n + " SD card " + (n === 1 ? "change" : "changes") + " waiting" : "";
-							const base = note.textContent.replace(/ · \d+ SD card changes? waiting$/, "");
-							if (note.textContent !== base + tail) note.textContent = base + tail;
+							const n = w.__mkPending && zApp.state.step === "games" ? w.__mkPending() : 0, said = n + " SD card " + (n === 1 ? "change" : "changes") + " waiting";
+							// (alone when nothing else is said: no "·" before it)
+							const base = note.textContent.replace(/(^| · )\d+ SD card changes? waiting$/, "");
+							const want = !n ? base : base ? base + " · " + said : said;
+							if (note.textContent !== want) note.textContent = want;
 						}
 					} finally { busy = false; }
 				};
@@ -4719,7 +4728,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		for (const el of d.querySelectorAll("#gt-tools > #gt-search, #gt-tools > .mk-filter")) { el.classList.remove("mk-tabhide"); el.classList.toggle("mk-srchoff", tabSel === "bios" || tabSel === "media"); if (el.id === "gt-search") el.tabIndex = tabSel === "bios" || tabSel === "media" ? -1 : 0; }
 		biosDraw(); mediaTab();
 	};
-	setInterval(tabsDraw, 200);
+	setInterval(onChange(tabsDraw), 200);
 	// ---- an empty list: what to add, the two buttons, and dragging
 	const EMPTY = {
 		games: ["Add your games", "Choose the folders on your computer that have your games and BIOS files. Games are sorted by system."],
@@ -4733,11 +4742,11 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		if (box.dataset.mk !== html) { box.dataset.mk = html; box.innerHTML = html; }
 	}, 200);
 	// the footer with nothing added, and Review's tooltip
-	setInterval(() => {
+	setInterval(onChange(() => {
 		for (const el of d.querySelectorAll("footer *, .foot *, #bar *")) if (el.childElementCount === 0 && el.textContent === "Add the folders your games are in, or find your BIOS files.") el.textContent = "Add files to get started";
 		const nx = d.getElementById("next"); if (!nx) return;
 		const tip = nx.disabled ? "Add files first" : ""; if ((nx.dataset.tip || "") !== tip) { if (tip) nx.dataset.tip = tip; else delete nx.dataset.tip; }
-	}, 300);
+	}), 300);
 	d.addEventListener("click", (e) => { const b = e.target.closest && e.target.closest("[data-mk-add]"); if (b) { e.preventDefault(); addPick(/Folders/.test(b.textContent)); } }, true);
 	// ---- which list this is: the buttons say it, and a line above the list
 	// on switching lists, the line glows white, then keeps a gentle pulse
@@ -5041,7 +5050,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		}
 	};
 	new w.MutationObserver(decorate).observe($("av-body"), { childList: true });
-	setInterval(decorate, 300);
+	setInterval(onChange(decorate), 300);
 	// every cell and row the mockup adds to the Audio and Video list goes back in the same moment the list redraws (playing a song redraws it), before the screen paints: nothing shifts
 	{
 		let busy = false;

@@ -1140,7 +1140,10 @@ function problem(step, card) {
 		for (const x of extraRows()) if (x.what) return { text: x.what + ".", wait: true };
 		// Games, BIOS files, or both: BIOS files alone go on too (and PICO-8
 		// or PortMaster alone)
-		const bios = biosPicks().length > 0 || pico8Sends() || pmSends() || cardArtList().length > 0 || avPicks().length > 0;
+		// (and changes to the SD card alone go on too: they're made at Copy Files, so with nothing else
+		// to copy, Next is still the way to them; addfiles.js, __mkPending, counts every one waiting)
+		const cardWaits = (window.__mkPending ? window.__mkPending() : cardStage.length) > 0;
+		const bios = biosPicks().length > 0 || pico8Sends() || pmSends() || cardArtList().length > 0 || avPicks().length > 0 || cardWaits;
 		// (Update card: adding is optional, nothing added a plain update)
 		const optional = gamesWithUpdate(card) || !!state.install;
 		if (g.scanning) return { text: "Please wait while your games are looked through." };
@@ -1347,6 +1350,8 @@ function render() {
 	if (outer) memo = {};
 	try { renderNow(); } finally { if (outer) memo = null; }
 	if (outer) { renderScenes(); toolLabels(); renderStatus(); soundFixFor(gamesCard()); }
+	// (the Add Files layer's checks of the lists run again only after this, or after the player acts: addfiles.js, onChange)
+	if (outer && window.__mkDrawn) window.__mkDrawn();
 }
 
 // The toolbar's labels, each over its control, the list's count beside
@@ -1590,10 +1595,10 @@ function statusJobs() {
 	}
 	// The card's videos' sound fixed (soundfix.rs): MP3 sound labeled as MP4 audio, which the handheld plays silent
 	const sf = state.soundFix;
-	if (!page && sf && sf.show) jobs.push({ key: "sound", ...(sf.error ? { state: "failed", label: "Checking video sound stopped", pct: "", frac: 0, title: sentence(sf.error) }
-		: sf.over ? { state: "done", label: sf.fixed ? "Sound fixed in " + plural(sf.fixed, "video", "videos") : "Video sound checked", pct: "", frac: 1,
+	if (!page && sf && sf.show) jobs.push({ key: "sound", ...(sf.error ? { state: "failed", label: "Checking video and sound stopped", pct: "", frac: 0, title: sentence(sf.error) }
+		: sf.over ? { state: "done", label: sf.fixed ? "Sound fixed in " + plural(sf.fixed, "video", "videos") : "Video and sound checked", pct: "", frac: 1,
 			title: sf.fixed ? plural(sf.fixed, "video", "videos") + " on the card had MP3 sound labeled so the handheld played them silent: relabeled." : "Every video on the card plays with sound." }
-		: { state: "down", label: "Checking video sound ·", pct: Math.min(sf.done + 1, sf.all || 1) + " of " + (sf.all || "…"), frac: sf.all ? sf.done / sf.all : 0, title: "Checking each video on the card for sound the handheld can't play." }) });
+		: { state: "down", label: "Checking video and sound ·", pct: Math.min(sf.done + 1, sf.all || 1) + " of " + (sf.all || "…"), frac: sf.all ? sf.done / sf.all : 0, title: "Checking each video on the card for sound the handheld can't play." }) });
 	// Compress now: games and audio on one ring, counted together
 	const a = state.ahead, v = state.aheadAv;
 	const err = (a && a.error) || (v && v.error);
@@ -5235,6 +5240,8 @@ function cardWaitLoad(o) {
 	render();
 }
 async function cardStageRun() {
+	// (how many, for the finished page)
+	state.cardChangesMade = cardStage.length + (window.cardOpsCount ? window.cardOpsCount() : 0);
 	if (window.cardOpsRun) await window.cardOpsRun();
 	while (cardStage.length) {
 		const [cmd, args] = cardStage[0].call;
@@ -5901,7 +5908,8 @@ function sheetRename(x, typed, row) {
 // A card game's delete, made at Copy Files; a rename waiting for it gives way
 function delStage(card, x) {
 	const key = ckey(x), g = state.games;
-	for (let i = cardStage.length - 1; i >= 0; i--) if (cardStage[i].key === key) cardStage.splice(i, 1);
+	// (its waiting changes go: a rename, its box art and video)
+	for (let i = cardStage.length - 1; i >= 0; i--) if ([key, "art\n" + key, "video\n" + key].includes(cardStage[i].key)) cardStage.splice(i, 1);
 	cardWait.ren.delete(key);
 	cardWait.to.delete(key);
 	cardWait.del.add(key);
@@ -6273,26 +6281,33 @@ function sheetCardPics(x, info, cardId) {
 	const ownArt = info.art_at === media + ".png", ownVid = info.video_at === media + ".mp4";
 	const said = h("p", { class: "s-said", role: "status" });
 	const at = { card: cardId, tag: x.tag, folder: x.folder, file: x.file, name: x.name };
-	// a change: said where it was asked for, the sheet drawn again once done
-	const run = (out, busy, job, done) => {
-		out.className = "s-said" + (out === said ? "" : " cu-said");
-		out.textContent = busy;
-		return job().then(() => { state.games.cardAsk++; render(); if (ask !== sheet.ask) return; closeUpShut(); sheet.said = done; sheetDraw(); },
-			(e) => { if (ask !== sheet.ask) return; out.className = "s-said bad" + (out === said ? "" : " cu-said"); out.textContent = sentence(String(e)); });
+	// (as every change to the SD card, made at Copy Files, in the card list's undo history: a later
+	// change to the same game's box art, or video, takes the place of the one waiting)
+	const stageMedia = (what, line, call, toast) => {
+		const key = what + "\n" + ckey(x);
+		cardChange(line, () => {
+			for (let i = cardStage.length - 1; i >= 0; i--) if (cardStage[i].key === key) cardStage.splice(i, 1);
+			cardStage.push({ line, call, key });
+		});
+		if (window.cardToast) window.cardToast(toast);
+		if (ask !== sheet.ask) return;
+		closeUpShut();
+		sheet.said = toast + " at Copy Files.";
+		sheetDraw();
 	};
-	const artDownload = (out) => run(out, "Downloading…", () => invoke("card_art_put", { ...at, download: true }), "Box art downloaded.");
+	const artDownload = () => stageMedia("art", "Download box art for “" + x.name + "”", ["card_art_put", { ...at, download: true, from: null }], "Box art downloaded");
 	const artFile = async (out) => {
 		const p = await invoke("pick_art_file").catch((e) => { out.className = "s-said bad"; out.textContent = sentence(String(e)); });
-		if (p) return run(out, "Copying to the card…", () => invoke("card_art_put", { ...at, download: false }), "Box art added.");
+		if (p) return stageMedia("art", "Add box art to “" + x.name + "”", ["card_art_put", { ...at, download: false, from: p }], "Box art added");
 		closeUp.el?.querySelectorAll("button").forEach((b) => { b.disabled = false; });
 	};
-	const artDelete = (out) => run(out, "Deleting…", () => invoke("card_art_remove", { card: cardId, folder: x.folder, name: x.name }), "Box art deleted.");
+	const artDelete = () => stageMedia("art", "Delete the box art of “" + x.name + "”", ["card_art_remove", { card: cardId, folder: x.folder, name: x.name }], "Box art deleted");
 	const vidFile = async (out) => {
 		const p = await invoke("pick_video_file").catch((e) => { out.className = "s-said bad"; out.textContent = sentence(String(e)); });
-		if (p) return run(out, "Copying to the card…", () => invoke("card_video_put", { card: cardId, folder: x.folder, name: x.name }), "Video added.");
+		if (p) return stageMedia("video", "Add a video to “" + x.name + "”", ["card_video_put", { card: cardId, folder: x.folder, name: x.name, from: p }], "Video added");
 		closeUp.el?.querySelectorAll("button").forEach((b) => { b.disabled = false; });
 	};
-	const vidDelete = (out) => run(out, "Deleting…", () => invoke("card_video_remove", { card: cardId, folder: x.folder, name: x.name }), "Video deleted.");
+	const vidDelete = () => stageMedia("video", "Delete the video of “" + x.name + "”", ["card_video_remove", { card: cardId, folder: x.folder, name: x.name }], "Video deleted");
 	const theirs = (what) => "This " + what + " came with the shelf's gamelist.xml. Only ZyperOS's own can be deleted here.";
 	// a missing one's links: off while one runs, on again if it changed nothing
 	const link = (text, title, job) => h("button", { type: "button", class: "link", text, title, onclick: (e) => {
@@ -7148,13 +7163,16 @@ async function refresh() {
 		if (cards.some((c) => !was.has(c.id))) sfx("cardIn");
 		else if (state.cards.some((c) => !now.has(c.id))) sfx("cardOut");
 	}
+	// (the cards as they were: the page is drawn again only when what the look found differs,
+	// not every two seconds; a page with thousands of rows was drawn again each time)
+	const same = looked && JSON.stringify(cards) === JSON.stringify(state.cards);
 	state.cards = cards;
 	// Up to the Card step, the only card is chosen; with several, none until
 	// one is clicked. Past it, the card chosen stays chosen while it is out,
 	// and nothing else is chosen in its place
 	if (!cards.some((c) => c.id === state.cardId) && FLOW.indexOf(state.step) <= FLOW.indexOf("card"))
 		state.cardId = cards.length === 1 && choosable(cards[0]) ? cards[0].id : null;
-	if (state.cardId !== before) cardChanged(); else render();
+	if (state.cardId !== before) cardChanged(); else if (!same) render();
 }
 
 // A zip chosen or dropped: checked (check_pico8), "Checking the zip"
@@ -7690,6 +7708,7 @@ async function begin() {
 		state.games.art.sent = games ? [...picks.filter((p) => p.cover).map((p) => artKey(state.games.scan.games[p.id], false)),
 			...cardArtList().map((a) => "k\n" + a.folder + "\n" + a.file)] : [];
 		// the SD card's own changes first (an erase makes them moot)
+		state.cardChangesMade = 0;
 		if (games && cardStage.length + (window.cardOpsCount ? window.cardOpsCount() : 0)) {
 			$("phase").textContent = "Making the SD card's changes";
 			await cardStageRun();
@@ -9257,9 +9276,11 @@ function finish(f) {
 				: job.installed ? "ZyperOS Installed"
 				: biosOnly && !p8z && !pmOn ? "The BIOS files are on the card"
 				: !sent || (!sent.copied && !sent.audio) ? (p8z || pmOn ? [p8z && "PICO-8", pmOn && "PortMaster"].filter(Boolean).join(" and ") + (p8z && pmOn ? " are" : " is") + " on the card"
-					: failed.length ? "No games were added" : "Already on the device")
+					: failed.length ? "No games were added" : state.cardChangesMade ? "SD card changed" : "Already on the device")
 				: "Files Added";
-			$("finished-what").textContent = (parts.length ? parts.join(" · ") : "") + failLine + biosLine + avLine + avAs + mediaLine + asWas + noCover;
+			// (changes made to the SD card: said first when they were all there was)
+			const cardLine = state.cardChangesMade && !(sent && (sent.copied || sent.audio)) ? plural(state.cardChangesMade, "SD card change made", "SD card changes made") + ". " : "";
+			$("finished-what").textContent = cardLine + (parts.length ? parts.join(" · ") : "") + failLine + biosLine + avLine + avAs + mediaLine + asWas + noCover;
 			// What to do next, on its own line
 			$("finished-how").textContent = !sent || !sent.copied ? ""
 				: job.installed ? "Insert the card in " + where + " and turn it on. It starts directly into ZyperOS's setup."
@@ -9808,7 +9829,9 @@ const stillZyper = matchMedia("(prefers-reduced-motion: reduce)");
 setInterval(() => {
 	if (stillZyper.matches) return;
 	const now = performance.now();
-	for (const img of document.querySelectorAll("img[data-zy]")) {
+	// (the page's pictures, a list the page keeps, not a search of every element: 25 times a second, over thousands of rows)
+	for (const img of document.images) {
+		if (!img.dataset.zy) continue;
 		watch(img);
 		if (!shown.has(img)) continue;
 		const [n, ms] = ZYPER[img.dataset.zy];
