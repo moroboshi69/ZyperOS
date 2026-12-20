@@ -29,7 +29,7 @@ fn file(app: &AppHandle) -> Option<PathBuf> {
     match app.path().app_config_dir() {
         Ok(d) => Some(d.join("pickers.json")),
         Err(e) => {
-            eprintln!("pickers: no settings folder: {e}");
+            log_line!("pickers: no settings folder: {e}");
             None
         }
     }
@@ -39,13 +39,13 @@ fn all(app: &AppHandle) -> BTreeMap<String, String> {
     let Some(path) = file(app) else { return BTreeMap::new() };
     match std::fs::read(&path) {
         Ok(bytes) => serde_json::from_slice(&bytes).unwrap_or_else(|e| {
-            eprintln!("pickers: {} unreadable, started afresh: {e}", path.display());
+            log_line!("pickers: {} unreadable, started afresh: {e}", path.display());
             BTreeMap::new()
         }),
         // none kept yet
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => BTreeMap::new(),
         Err(e) => {
-            eprintln!("pickers: reading {}: {e}", path.display());
+            log_line!("pickers: reading {}: {e}", path.display());
             BTreeMap::new()
         }
     }
@@ -75,7 +75,7 @@ pub fn keep(app: &AppHandle, section: &str, folder: &Path) {
         .map_or(Ok(()), std::fs::create_dir_all)
         .and_then(|()| std::fs::write(&path, serde_json::to_vec_pretty(&map).expect("a map of strings")));
     if let Err(e) = written {
-        eprintln!("pickers: keeping {}: {e}", path.display());
+        log_line!("pickers: keeping {}: {e}", path.display());
     }
 }
 

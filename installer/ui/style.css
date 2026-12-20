@@ -1324,6 +1324,13 @@ h1 { margin: 0 0 4px; font-size: var(--title); font-weight: 600; }
 .player-menu img, .player-menu .none { width: 28px; height: 28px; border-radius: 4px; object-fit: cover; flex: none; background: var(--raised); }
 .player-menu span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .player-menu small { color: var(--text-dim); flex: none; }
+/* a game whose file wasn't found (player-skip.html): said under the name, and
+   dimmed in the list, not clickable */
+.player-sub .skip { color: var(--warn, #e8b54a); }
+.player-menu button.mk-gone { color: var(--text-dim); cursor: default; }
+.player-menu button.mk-gone:hover { background: none; }
+.player-menu button.mk-gone small { color: var(--warn, #e8b54a); }
+.player-menu button.mk-gone img { opacity: 0.4; }
 .tp { width: 30px; height: 30px; padding: 0; border: 0; background: transparent; display: grid; place-items: center; border-radius: 50%; flex: none; }
 .tp svg { width: 15px; height: 15px; }
 .tp.play { width: 36px; height: 36px; background: var(--accent); color: var(--on-accent); }

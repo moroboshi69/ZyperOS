@@ -782,7 +782,7 @@ mod video_tests {
             let line = String::from_utf8_lossy(&probe.stdout).trim().to_string();
             let a = std::fs::metadata(&src).unwrap().len();
             let b = std::fs::metadata(&made).unwrap().len();
-            eprintln!("{name} {level:?}: {line}, {a} -> {b} bytes in {:?}", t.elapsed());
+            log_line!("{name} {level:?}: {line}, {a} -> {b} bytes in {:?}", t.elapsed());
             let f: Vec<&str> = line.split(',').collect();
             assert_eq!((f[1].parse::<u32>().unwrap(), f[2].parse::<u32>().unwrap()), want, "{name}");
             let fps: Vec<f64> = f[4].split('/').map(|x| x.parse().unwrap()).collect();

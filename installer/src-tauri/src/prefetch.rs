@@ -420,7 +420,7 @@ impl PmPrefetch {
 fn remove(dir: &Path) {
     if let Err(e) = std::fs::remove_dir_all(dir) {
         if e.kind() != std::io::ErrorKind::NotFound {
-            eprintln!("removing the download {}: {e}", dir.display());
+            log_line!("removing the download {}: {e}", dir.display());
         }
     }
 }

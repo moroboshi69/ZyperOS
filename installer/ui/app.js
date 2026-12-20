@@ -586,6 +586,13 @@ function chainCard(card) {
 	gamesScreen(c, false);
 	renderTrack(selected());
 	$("copy-now").textContent = "Starting";
+	// The erase gave the card a new identity (its new ZYPEROS partition's
+	// id): the session kept at Copy Files is saved again with it, or a
+	// resume would take it for a different card. (sessionMark keeps the
+	// saved session as it was when nothing of Add games is chosen now, and
+	// the action here is the write's)
+	const s = state.session;
+	if (s.saved) s.saved = { ...s.saved, card: sessionCard(card) };
 	sessionMark(true);
 	invoke("start", { card: card.id, size: card.size_bytes, device: c.device, action: "games",
 		image: null, pico8: c.gamesPico8 ? c.gamesPico8.path : null, portmaster: !!c.gamesPm, board: null, systemsOff: [],
@@ -7987,12 +7994,13 @@ function musicAdd(st) {
 		renderMusicMenu();
 		return;
 	}
-	const first = !music.list.length;
+	// (the first music, or the first since every game's file was not found)
+	const first = music.list.every((x) => x.gone), at = music.list.length;
 	m.tracks.forEach(([number, secs], n) => music.list.push({ hive: m.path, number, secs, name: st.name, n: n + 1, of: m.tracks.length, cover: m.cover, art: null, job: st.job }));
 	if (first) {
-		music.index = 0;
-		musicCover(music.list[0]);
-		if (settings.autoMusic && music.ctx && music.ctx.state === "running") musicPlayFrom(0, 0);
+		music.index = at;
+		musicCover(music.list[at]);
+		if (settings.autoMusic && music.ctx && music.ctx.state === "running") musicPlayFrom(at, 0);
 	}
 	renderPlayer();
 	renderMusicMenu();
@@ -8004,7 +8012,7 @@ function renderMusicMenu() {
 	const menu = $("player-menu");
 	const packs = [];
 	music.list.forEach((it, i) => { if (it.n === 1) packs.push(i); });
-	const key = packs.length + ":" + music.index + ":" + packs.map((i) => music.list[i].art ? 1 : 0).join("");
+	const key = packs.length + ":" + music.index + ":" + packs.map((i) => (music.list[i].art ? 1 : 0) + (music.list[i].gone || "")).join("");
 	if (menu.dataset.key === key) return;
 	menu.dataset.key = key;
 	const now = music.list[music.index];
@@ -8014,11 +8022,15 @@ function renderMusicMenu() {
 		b.setAttribute("role", "menuitem");
 		b.dataset.at = i;
 		b.classList.toggle("on", !!now && now.hive === it.hive);
+		// a game whose file wasn't found: dimmed, not clickable, back when
+		// it is (musicRecheck)
+		b.classList.toggle("mk-gone", !!it.gone);
+		if (it.gone) b.setAttribute("aria-disabled", "true");
 		const art = it.art ? Object.assign(document.createElement("img"), { src: it.art, alt: "" }) : Object.assign(document.createElement("i"), { className: "none" });
 		const name = document.createElement("span");
 		name.textContent = it.name;
 		const n = document.createElement("small");
-		n.textContent = plural(it.of, "track", "tracks");
+		n.textContent = it.gone ? it.gone[0].toUpperCase() + it.gone.slice(1) : plural(it.of, "track", "tracks");
 		b.append(art, name, n);
 		return b;
 	}));
@@ -8026,14 +8038,14 @@ function renderMusicMenu() {
 function musicMenu(open) {
 	const menu = $("player-menu");
 	if (open == null) open = menu.hidden;
-	if (open) renderMusicMenu();
+	if (open) { renderMusicMenu(); musicRecheck(); }
 	menu.hidden = !open;
 	$("player-name").setAttribute("aria-expanded", String(open));
 }
 $("player-name").addEventListener("click", (e) => { e.stopPropagation(); musicMenu(); });
 $("player-menu").addEventListener("click", (e) => {
 	const b = e.target.closest("button[data-at]");
-	if (!b) return;
+	if (!b || b.classList.contains("mk-gone")) return;
 	musicMenu(false);
 	const to = +b.dataset.at;
 	if (music.td) { music.td.closed = true; music.td = null; }
@@ -8108,6 +8120,8 @@ function musicLoad(it) {
 			}
 		} catch (e) {
 			td.error = String(e);
+			// (its end, or the skip, at once: not at the next tick)
+			if (music.td === td) musicFill();
 		} finally {
 			if (id !== null) invoke("track_close", { id });
 		}
@@ -8128,7 +8142,8 @@ function musicFill() {
 			// Its end: the next track when this one has played out
 			if (td.done || td.error) {
 				const end = Math.max(music.at, ctx.currentTime);
-				if (!music.endTimer) music.endTimer = setTimeout(() => { music.endTimer = 0; musicSkip(1, true); }, (end - ctx.currentTime) * 1000);
+				// (one it couldn't open or read: its game's tracks skipped)
+				if (!music.endTimer) music.endTimer = setTimeout(() => { music.endTimer = 0; if (td.error) musicGone(td); else musicSkip(1, true); }, (end - ctx.currentTime) * 1000);
 			}
 			return;
 		}
@@ -8197,9 +8212,11 @@ function musicPause() {
 	if (typeof danceUpdate === "function") danceUpdate();
 }
 
-// The track before or after; at the list's end it stops
+// The track before or after (a game whose file wasn't found passed over);
+// at the list's end it stops
 function musicSkip(by, ended) {
-	const to = music.index + by;
+	let to = music.index + by;
+	while (music.list[to] && music.list[to].gone) to += by;
 	if (to < 0) return musicPlayFrom(music.index, 0);
 	if (to >= music.list.length) {
 		if (ended) { musicPause(); music.cursor = 0; renderPlayer(); }
@@ -8208,6 +8225,53 @@ function musicSkip(by, ended) {
 	if (music.td) { music.td.closed = true; music.td = null; }
 	if (music.playing) musicPlayFrom(to, 0);
 	else { music.index = to; music.cursor = 0; musicCover(music.list[to]); renderPlayer(); }
+}
+
+// A track it couldn't open or read (build 19's: its game's .hive in the cache
+// the copy deleted): every track of that game skipped at once, and the next
+// game it can open played (on from this one, then from the top); the line
+// under the name says so until the track after. Nothing left: the player
+// says so, its buttons off
+function musicGone(td) {
+	const it = td.it;
+	const why = /no such file|not found|os error 2/i.test(td.error || "") ? "file not found" : "couldn't be opened";
+	for (const x of music.list) if (x.hive === it.hive) x.gone = why;
+	if (music.td === td) music.td = null;
+	const n = music.list.length;
+	let to = -1;
+	for (let k = 1; k <= n && to < 0; k++) if (!music.list[(music.index + k) % n].gone) to = (music.index + k) % n;
+	music.note = to < 0 ? null : { text: "Skipped " + it.name + ": " + why, at: to };
+	if (to < 0) { musicPause(); music.cursor = 0; }
+	else if (music.playing) musicPlayFrom(to, 0);
+	else { music.index = to; music.cursor = 0; musicCover(music.list[to]); }
+	renderPlayer();
+	renderMusicMenu();
+}
+
+// A game copied ("sent"): its tracks play from where it went on the card,
+// so they keep playing once the cache it was made in goes (add_games). The
+// track playing reads on from the file it has open
+function musicMoved(to) {
+	const at = new Map(to);
+	for (const x of music.list) if (at.has(x.hive)) { x.hive = at.get(x.hive); x.gone = null; }
+	renderPlayer();
+	renderMusicMenu();
+}
+
+// The games whose file wasn't found, looked for again (the card put back
+// in): back in the list, and playable, when it is there
+function musicRecheck() {
+	const gone = [...new Set(music.list.filter((x) => x.gone).map((x) => x.hive))];
+	if (!gone.length) return;
+	invoke("music_there", { paths: gone }).then((there) => {
+		const back = new Set(gone.filter((_, i) => there[i]));
+		if (!back.size) return;
+		for (const x of music.list) if (back.has(x.hive)) x.gone = null;
+		// (nothing was left: the first one back is the one to play)
+		if (music.list[music.index] && music.list[music.index].gone) music.index = music.list.findIndex((x) => !x.gone);
+		renderPlayer();
+		renderMusicMenu();
+	}, (e) => console.error("Looking for the music's files: " + e));
 }
 
 // While it plays: the next pieces scheduled, and the time shown
@@ -8228,6 +8292,7 @@ function musicClose() {
 	music.td = null;
 	music.list = [];
 	music.index = -1;
+	music.note = null;
 	music.playing = false;
 	music.cursor = 0;
 	clearInterval(music.timer);
@@ -8241,9 +8306,27 @@ function renderPlayer() {
 	const it = music.list[music.index];
 	$("player").hidden = !it || state.screen !== "working";
 	if (!it) return;
+	// Nothing left to open (musicGone): said, and the buttons off
+	const none = music.list.every((x) => x.gone);
+	for (const id of ["pl-play", "pl-rew", "pl-ff"]) $(id).disabled = none;
+	if (none) {
+		$("player-name").textContent = "No music to play";
+		$("player-sub").textContent = "Its files weren't found";
+		$("player-at").textContent = $("player-len").textContent = clock(0);
+		$("player-bar").style.width = $("scrub-knob").style.left = "0%";
+		$("player-art").hidden = true;
+		$("player-none").hidden = false;
+		$("pl-play").classList.remove("on");
+		$("pl-prev").disabled = $("pl-next").disabled = true;
+		return;
+	}
 	$("player-name").textContent = it.name;
-	const packs = new Set(music.list.map((x) => x.hive)).size;
-	$("player-sub").textContent = "Track " + it.n + " of " + it.of + (packs > 1 ? " · " + packs + " games' music to choose from" : " · from its finished .hive");
+	const packs = new Set(music.list.filter((x) => !x.gone).map((x) => x.hive)).size;
+	// A game skipped: said until the track after the one played instead
+	if (music.note && music.note.at !== music.index) music.note = null;
+	const sub = "Track " + it.n + " of " + it.of + (music.note ? " · " : packs > 1 ? " · " + packs + " games' music to choose from" : " · from its finished .hive");
+	if (music.note) $("player-sub").replaceChildren(sub, Object.assign(document.createElement("span"), { className: "skip", textContent: music.note.text }));
+	else $("player-sub").textContent = sub;
 	const at = scrubbing != null ? scrubbing : Math.min(musicPos(), it.secs);
 	const share = (it.secs ? at / it.secs * 100 : 0) + "%";
 	$("player-at").textContent = clock(at);
@@ -8258,8 +8341,8 @@ function renderPlayer() {
 	play.classList.toggle("on", music.playing);
 	play.title = music.playing ? "Pause" : "Play";
 	play.setAttribute("aria-label", play.title);
-	$("pl-prev").disabled = music.index <= 0 && at < 2;
-	$("pl-next").disabled = music.index >= music.list.length - 1;
+	$("pl-prev").disabled = !music.list.slice(0, music.index).some((x) => !x.gone) && at < 2;
+	$("pl-next").disabled = !music.list.slice(music.index + 1).some((x) => !x.gone);
 }
 $("pl-play").addEventListener("click", () => music.playing ? musicPause() : musicPlayFrom(music.index, music.cursor));
 $("pl-prev").addEventListener("click", () => musicPos() > 2 ? (music.playing ? musicPlayFrom(music.index, 0) : (music.cursor = 0, renderPlayer())) : musicSkip(-1));
@@ -8856,6 +8939,7 @@ function took(ms) {
 
 function gamesStep(st) {
 	if (st.stage === "made") return musicAdd(st);
+	if (st.stage === "sent" && st.to) musicMoved(st.to);
 	if (state.screen !== "working" || !state.job) return;
 	const q = state.queue;
 	// Add games now, while ZyperOS is written: the compressing on its panel
