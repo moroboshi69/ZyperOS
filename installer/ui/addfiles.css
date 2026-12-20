@@ -323,8 +323,6 @@ body.mk-small header.top .where { padding-top: 0 !important; display: flex; alig
 body.mk-small header.top .where b { display: inline !important; font-size: 14px; }
 /* (no !important: it would override the animation) */
 body.mk-small nav.track { padding-bottom: 4px; }
-/* mockup only: where the Mac's window buttons sit */
-header.top::before { content: ""; position: absolute; left: 20px; top: 14px; width: 52px; height: 12px; background: radial-gradient(circle at 6px 6px, #ff5f57 5.5px, transparent 6px), radial-gradient(circle at 26px 6px, #febc2e 5.5px, transparent 6px), radial-gradient(circle at 46px 6px, #28c840 5.5px, transparent 6px); }
 header.top { position: relative; }
 /* the toolbar between the tabs and the list: one row */
 #gt-labels { display: none !important; }
