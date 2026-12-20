@@ -52,6 +52,10 @@ symphonia = { version = "0.5", default-features = false, features = ["mp3", "aac
 vorbis_rs = "0.5.6"
 mp3lame-encoder = "0.3"
 id3 = "1"
+# The Review page's tag editing (tags.rs): one reader and writer for ID3v2,
+# MP4 atoms (music, audiobooks and videos), Vorbis comments (Ogg, Opus, FLAC)
+# and their pictures, pure Rust
+lofty = "0.26"
 # crc32fast: a .7z's files checked once repacked as a .zip
 crc32fast = "1"
 # sevenz-rust2: .7z games read, to be repacked as .zip (Diatom unpacks .zip

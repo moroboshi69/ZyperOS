@@ -57,7 +57,7 @@ Add games shows Beehive's bee animations while it compresses and copies games: i
 
 Every Rust crate compiled into the apps, one row for each name and version: what cargo resolves as normal dependencies for each app's targets, procedural macros and what they use among them (they write code into the apps as they build). Crates only build scripts or tests use are not in it, nor is the installer's own crate. The targets: the macOS app is one universal build of `aarch64-apple-darwin` (Apple Silicon) and `x86_64-apple-darwin` (Intel); the Windows app is `x86_64-pc-windows-msvc`; the Linux app is `x86_64-unknown-linux-gnu`.
 
-**462 crates in all**: 379 in the macOS app (378 for Apple Silicon and 379 for Intel), 375 in the Windows app and 372 in the Linux app.
+**467 crates in all**: 384 in the macOS app (383 for Apple Silicon and 384 for Intel), 380 in the Windows app and 377 in the Linux app.
 
 | Crate | Version | License | Repository | macOS | Windows | Linux |
 |---|---|---|---|:-:|:-:|:-:|
@@ -92,7 +92,7 @@ Every Rust crate compiled into the apps, one row for each name and version: what
 | `brotli` | 9.0.0 | BSD-3-Clause AND MIT | <https://github.com/dropbox/rust-brotli> | ✓ | ✓ | ✓ |
 | `brotli-decompressor` | 6.0.1 | BSD-3-Clause/MIT | <https://github.com/dropbox/rust-brotli-decompressor> | ✓ | ✓ | ✓ |
 | `bytemuck` | 1.25.2 | Zlib OR Apache-2.0 OR MIT | <https://github.com/Lokathor/bytemuck> | ✓ | ✓ | ✓ |
-| `byteorder` | 1.5.0 | Unlicense OR MIT | <https://github.com/BurntSushi/byteorder> | ✓ | ✓ | ✓ |
+| `byteorder` | 1.5.1 | Unlicense OR MIT | <https://github.com/BurntSushi/byteorder> | ✓ | ✓ | ✓ |
 | `byteorder-lite` | 0.1.0 | Unlicense OR MIT | <https://github.com/image-rs/byteorder-lite> | ✓ | ✓ | ✓ |
 | `bytes` | 1.12.1 | MIT | <https://github.com/tokio-rs/bytes> | ✓ | ✓ | ✓ |
 | `cairo-rs` | 0.18.5 | MIT | <https://github.com/gtk-rs/gtk-rs-core> |  |  | ✓ |
@@ -135,6 +135,7 @@ Every Rust crate compiled into the apps, one row for each name and version: what
 | `darling` | 0.24.1 | MIT | <https://github.com/TedDriggs/darling> | ✓ | ✓ | ✓ |
 | `darling_core` | 0.24.1 | MIT | <https://github.com/TedDriggs/darling> | ✓ | ✓ | ✓ |
 | `darling_macro` | 0.24.1 | MIT | <https://github.com/TedDriggs/darling> | ✓ | ✓ | ✓ |
+| `data-encoding` | 2.11.1 | MIT | <https://github.com/ia0/data-encoding> | ✓ | ✓ | ✓ |
 | `dbus` | 0.9.12 | Apache-2.0/MIT | <https://github.com/diwic/dbus-rs> |  |  | ✓ |
 | `deranged` | 0.5.8 | MIT OR Apache-2.0 | <https://github.com/jhpratt/deranged> | ✓ | ✓ | ✓ |
 | `derive_more` | 2.1.1 | MIT | <https://github.com/JelteF/derive_more> | ✓ | ✓ | ✓ |
@@ -169,7 +170,7 @@ Every Rust crate compiled into the apps, one row for each name and version: what
 | `field-offset` | 0.3.6 | MIT OR Apache-2.0 | <https://github.com/Diggsey/rust-field-offset> |  |  | ✓ |
 | `filetime` | 0.2.29 | MIT/Apache-2.0 | <https://github.com/alexcrichton/filetime> | ✓ |  |  |
 | `flacenc` | 0.5.1 | Apache-2.0 | <https://github.com/yotarok/flacenc-rs/> | ✓ | ✓ | ✓ |
-| `flate2` | 1.1.10 | MIT OR Apache-2.0 | <https://github.com/rust-lang/flate2-rs> | ✓ | ✓ | ✓ |
+| `flate2` | 1.1.11 | MIT OR Apache-2.0 | <https://github.com/rust-lang/flate2-rs> | ✓ | ✓ | ✓ |
 | `fnv` | 1.0.7 | Apache-2.0 / MIT | <https://github.com/servo/rust-fnv> | ✓ | ✓ | ✓ |
 | `foldhash` | 0.2.0 | Zlib | <https://github.com/orlp/foldhash> | ✓ | ✓ | ✓ |
 | `foreign-types` | 0.5.0 | MIT/Apache-2.0 | <https://github.com/sfackler/foreign-types> | ✓ |  |  |
@@ -255,7 +256,9 @@ Every Rust crate compiled into the apps, one row for each name and version: what
 | `libsqlite3-sys` | 0.41.0 | MIT | <https://github.com/rusqlite/rusqlite> | ✓ | ✓ | ✓ |
 | `litemap` | 0.8.3 | Unicode-3.0 | <https://github.com/unicode-org/icu4x> | ✓ | ✓ | ✓ |
 | `lock_api` | 0.4.14 | MIT OR Apache-2.0 | <https://github.com/Amanieu/parking_lot> | ✓ | ✓ | ✓ |
-| `log` | 0.4.34 | MIT OR Apache-2.0 | <https://github.com/rust-lang/log> | ✓ | ✓ | ✓ |
+| `lofty` | 0.26.0 | MIT OR Apache-2.0 | <https://github.com/Serial-ATA/lofty-rs> | ✓ | ✓ | ✓ |
+| `lofty_attr` | 0.14.0 | MIT OR Apache-2.0 | <https://github.com/Serial-ATA/lofty-rs> | ✓ | ✓ | ✓ |
+| `log` | 0.4.35 | MIT OR Apache-2.0 | <https://github.com/rust-lang/log> | ✓ | ✓ | ✓ |
 | `lzma-rust2` | 0.20.1 | Apache-2.0 | <https://github.com/hasenbanck/lzma-rust2/> | ✓ | ✓ | ✓ |
 | `lzma-rust2` | 0.22.0 | Apache-2.0 | <https://github.com/hasenbanck/lzma-rust2/> | ✓ | ✓ | ✓ |
 | `lzma-rust2` | 0.26.1 | Apache-2.0 | <https://github.com/hasenbanck/lzma-rust2/> | ✓ | ✓ | ✓ |
@@ -295,6 +298,7 @@ Every Rust crate compiled into the apps, one row for each name and version: what
 | `objc2-quartz-core` | 0.3.2 | Zlib OR Apache-2.0 OR MIT | <https://github.com/madsmtm/objc2> | ✓ |  |  |
 | `objc2-web-kit` | 0.3.2 | Zlib OR Apache-2.0 OR MIT | <https://github.com/madsmtm/objc2> | ✓ |  |  |
 | `ogg_next_sys` | 0.1.5 | BSD-3-Clause | <https://github.com/ComunidadAylas/vorbis-rs> | ✓ | ✓ | ✓ |
+| `ogg_pager` | 0.8.0 | MIT OR Apache-2.0 | <https://github.com/Serial-ATA/lofty-rs> | ✓ | ✓ | ✓ |
 | `once_cell` | 1.21.4 | MIT OR Apache-2.0 | <https://github.com/matklad/once_cell> | ✓ | ✓ | ✓ |
 | `once_cell_polyfill` | 1.70.2 | MIT OR Apache-2.0 | <https://github.com/polyfill-rs/once_cell_polyfill> |  | ✓ |  |
 | `option-ext` | 0.2.0 | MPL-2.0 | <https://github.com/soc/option-ext.git> | ✓ | ✓ | ✓ |
@@ -303,6 +307,7 @@ Every Rust crate compiled into the apps, one row for each name and version: what
 | `pango-sys` | 0.18.0 | MIT | <https://github.com/gtk-rs/gtk-rs-core> |  |  | ✓ |
 | `parking_lot` | 0.12.5 | MIT OR Apache-2.0 | <https://github.com/Amanieu/parking_lot> | ✓ | ✓ | ✓ |
 | `parking_lot_core` | 0.9.12 | MIT OR Apache-2.0 | <https://github.com/Amanieu/parking_lot> | ✓ | ✓ | ✓ |
+| `paste` | 1.0.15 | MIT OR Apache-2.0 | <https://github.com/dtolnay/paste> | ✓ | ✓ | ✓ |
 | `percent-encoding` | 2.3.2 | MIT OR Apache-2.0 | <https://github.com/servo/rust-url/> | ✓ | ✓ | ✓ |
 | `phf` | 0.13.1 | MIT | <https://github.com/rust-phf/rust-phf> | ✓ | ✓ | ✓ |
 | `phf_generator` | 0.13.1 | MIT | <https://github.com/rust-phf/rust-phf> | ✓ | ✓ | ✓ |
