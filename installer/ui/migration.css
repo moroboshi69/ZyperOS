@@ -169,6 +169,10 @@ main { position: relative; }
    in every flow that shows it (the user, 2026-12-21) */
 [data-group=source].list, [data-group=setup].tiles { grid-template-columns: repeat(2, minmax(0, 320px)); justify-content: center; gap: 14px; }
 [data-group=source] .row, [data-group=setup] .tile { min-height: 283px; }
+/* Games now or later's tag in the tile's corner, where Choose your ZyperOS puts its version (the user, 2026-12-21:
+   option A, so both pages' tiles are the same height) */
+[data-group=setup] .tile { position: relative; }
+[data-group=setup] .tile > .tag { position: absolute; top: 14px; right: 16px; margin: 0; z-index: 1; }
 
 /* how many card readers a choice uses */
 .tile.imp-os { position: relative; }
