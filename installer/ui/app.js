@@ -1163,6 +1163,53 @@ function chipsSync() { for (const e of document.querySelectorAll(".save-ref")) s
 
 // Save to Card: what was chosen, checked as Add games checks it, and the
 // progress page; compressing starts at once, the copy once ZyperOS is on
+// Save to Card's window, where no Review lists what it writes: each kind copied and its size, the total, and any
+// change waiting for the card (deleted, changed: none after an erase, but said if there are), then Cancel or Save
+// to Card. Esc and a click beside it are Cancel
+function saveAsk() {
+	saveAskShut();
+	const card = selected(), rows = [];
+	const row = (what, n, bytes) => { if (n || bytes) rows.push([what, n, bytes]); };
+	const games = picked().filter((x) => x.game.card !== "same");
+	row("Games", games.length ? plural(games.length, "game", "games") : "", games.reduce((n, x) => n + x.bytes, 0));
+	const md = mediaOf();
+	if (mediaBytes()) row("Box art and videos", md.games ? "For " + plural(md.games, "game", "games") : "", mediaBytes());
+	const av = avPicks();
+	row("Audio and video", av.length ? plural(av.length, "file", "files") : "", avBytes(av));
+	const found = new Map(biosAllFound().map((f) => [f.path, f])), bios = biosPicks().map((b) => found.get(b.path) || b);
+	row("BIOS files", bios.length ? plural(bios.length, "file", "files") : "", bios.reduce((n, b) => n + (b.bytes || 0), 0));
+	if (pico8Sends() || pmSends()) row([pico8Sends() && "PICO-8", pmSends() && "PortMaster"].filter(Boolean).join(" and "), "", extrasBytes());
+	const total = rows.reduce((n, r) => n + r[2], 0);
+	const del = cardStage.filter((c) => /^Delete/.test(c.line)), chg = cardStage.filter((c) => !/^Delete/.test(c.line));
+	const tr = (a, b, c, cls) => h("tr", cls ? { class: cls } : null, h("th", { text: a }), h("td", { text: b }), h("td", { class: "sa-n", text: c }));
+	const list = (title, cs) => cs.length ? [h("h3", { class: "sa-h", text: title + " · " + cs.length }), h("ul", { class: "sa-list" }, ...cs.map((c) => h("li", { text: c.line })))] : [];
+	const cancel = h("button", { type: "button", text: "Cancel", onclick: saveAskShut });
+	const go = h("button", { type: "button", class: "go", text: saveName(), onclick: () => { saveAskShut(); copyFiles(); } });
+	const box = h("div", { class: "cu-card sa-card", role: "dialog", "aria-modal": "true", "aria-label": saveName() },
+		h("div", { class: "cu-top" }, h("b", { text: saveName() }), h("span", { text: (card ? cardFull(card) + " · " + size(card.size_bytes) : "") })),
+		h("p", { class: "sa-lead", text: "The last step. Everything listed here is written to the card." }),
+		rows.length ? h("table", { class: "s-facts sa-table" }, h("tbody", null, ...rows.map((r) => tr(r[0], r[1], size(r[2]))),
+			tr("Copied", "", size(total) + (state.games.compress ? ", before compression" : ""), "sa-total")))
+			: h("p", { class: "sa-note", text: "Nothing is selected, so nothing is copied." }),
+		...list("Deleted from the card", del), ...list("Changed on the card", chg),
+		del.length || chg.length ? null : h("p", { class: "sa-note", text: "Nothing on the card is deleted or changed: ZyperOS was just installed on it." }),
+		h("div", { class: "sa-acts" }, cancel, go));
+	saveAsk.el = h("div", { class: "cu-veil sa-veil", onclick: (e) => { if (e.target === saveAsk.el) saveAskShut(); } }, box);
+	saveAsk.key = (e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); saveAskShut(); } };
+	document.addEventListener("keydown", saveAsk.key, true);
+	document.body.append(saveAsk.el);
+	if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
+		saveAsk.el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 200 });
+		box.animate([{ transform: "scale(.96)" }, { transform: "none" }], { duration: 420, easing: REF_SPRING });
+	}
+	go.focus({ preventScroll: true });
+}
+function saveAskShut() {
+	if (saveAsk.key) document.removeEventListener("keydown", saveAsk.key, true);
+	saveAsk.el?.remove();
+	saveAsk.el = saveAsk.key = null;
+}
+
 async function copyFiles() {
 	const s = state.install;
 	if (!s || s.copy || s.how === "failed") return;
@@ -1562,8 +1609,9 @@ function next() {
 	if (state.step === "games") state.games.compressIds = [];
 	const f = flow(card);
 	const i = f.indexOf(state.step);
-	// New Install: the last page's Save to Card
-	if (state.install && i + 1 >= f.length) { sfx("next"); return copyFiles(); }
+	// New Install: the last page's Save to Card. With no Review in front of it (Advanced's Compression Settings;
+	// Easy's last page is its Review), asked first in a window of what's written (the user, 2026-12-21)
+	if (state.install && i + 1 >= f.length) { sfx("next"); return state.step === "summary" ? copyFiles() : saveAsk(); }
 	if (i < 0 || i + 1 >= f.length) return;
 	// on to the erase's warning: a bonk, not a chime
 	sfx(f[i + 1] === "review" && state.action === "fresh" ? "warn" : "next");
