@@ -2357,13 +2357,53 @@ section[data-step=compress] #quality-card { margin: 0 0 10px; }
 /* A games list's rows not drawn: their room, held (app.js, drawRows) */
 .gt-fill { flex: none; pointer-events: none; }
 
+/* the pointer at what's next (app.js, cuePlay) */
+.cue-arrow { position: fixed; z-index: 30; pointer-events: none; opacity: 0; color: var(--accent); }
+.cue-arrow svg { display: block; width: 100%; height: 100%; fill: currentColor; }
 /* A button named in a note: that button made small (app.js, SAVE and chipped), its green, its weight, in the line
    without making it taller. Its own colors always: a note's color for its words (a waiting change in the accent,
    down to three classes deep) never reaches the chip's */
 /* a chip clicked makes the control it names glow (app.js's refGlow): it shows it can be clicked */
-/* the pointer at what's next (app.js, cuePlay) */
-.cue-arrow { position: fixed; z-index: 30; pointer-events: none; opacity: 0; color: var(--accent); }
-.cue-arrow svg { display: block; width: 100%; height: 100%; fill: currentColor; }
 .btn-ref, .btn-ref-toggle { cursor: pointer; transition: filter 180ms ease-out; }
 .btn-ref:hover, .btn-ref-toggle:hover { filter: brightness(1.12); }
 :root .btn-ref.btn-ref.btn-ref { display: inline-block; padding: 0 6px; border-radius: 5px; background: var(--accent); color: var(--on-accent); font-weight: 600; font-size: .88em; line-height: 1.45; vertical-align: baseline; white-space: nowrap; }
+
+/* ---- Help (help.js): a button in the header, and a panel over the page ---- */
+.help-btn { display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 10px 0 7px; margin-left: 6px; border-radius: 999px;
+	background: transparent; color: var(--accent); border: 1.5px solid var(--accent); font-size: 12.5px; font-weight: 600; }
+.help-btn svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+.help-btn svg .dot { fill: currentColor; stroke: none; }
+.help-btn[aria-expanded="true"] { background: color-mix(in srgb, var(--accent) 20%, transparent); }
+.help { position: fixed; right: 14px; width: 292px; z-index: 31; overflow: auto; box-sizing: border-box; background: var(--surface);
+	border: 1px solid var(--edge); border-radius: 14px; padding: 12px 14px 14px; box-shadow: 0 12px 40px rgba(0, 0, 0, .45); font-size: 13px; }
+.help-h { display: flex; align-items: baseline; gap: 8px; margin-bottom: 6px; }
+.help-h b { font-size: 14px; }
+.help-h span { color: var(--text-dim); flex: 1; text-align: right; }
+.help-h2 { margin-top: 14px; }
+.help-x { border: 0; background: none; color: var(--text-dim); font-size: 18px; line-height: 1; padding: 0 2px; }
+.help-steps, .help-path { list-style: none; margin: 0; padding: 0; }
+.help-steps li { display: grid; grid-template-columns: 20px 1fr; column-gap: 9px; row-gap: 2px; padding: 7px 0; border-top: 1px solid color-mix(in srgb, var(--edge) 60%, transparent); }
+.help-steps li:first-child { border-top: 0; }
+.help-steps .tick { grid-row: span 2; width: 18px; height: 18px; border-radius: 50%; border: 1.5px solid var(--edge); display: grid; place-items: center; box-sizing: border-box;
+	font-size: 10.5px; font-weight: 700; color: var(--text-dim); margin-top: 1px; }
+.help-steps .t { font-weight: 600; }
+.help-steps .how, .help-path .how { color: var(--text-dim); line-height: 1.45; }
+.help-steps li.ok .t { color: var(--text-dim); }
+.help-steps li.ok .tick { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.help-steps li.now .tick { border-color: var(--accent); color: var(--accent); }
+.help-steps li.now .t { color: var(--accent); }
+.help-steps li.opt .tick { border-style: dashed; }
+/* Coming up: the pages in order, on a line from this page down to the copy */
+.help-path { margin-top: 2px; }
+.help-path li { position: relative; display: grid; grid-template-columns: 22px 1fr; column-gap: 10px; row-gap: 1px; padding-bottom: 12px; }
+.help-path li::before { content: ""; position: absolute; left: 10px; top: 22px; bottom: -1px; width: 2px; border-radius: 1px; background: var(--edge); }
+.help-path li:last-child { padding-bottom: 0; }
+.help-path li:last-child::before { content: none; }
+.help-path .dot { grid-row: span 2; width: 22px; height: 22px; border-radius: 50%; border: 1.5px solid var(--edge); display: grid; place-items: center; box-sizing: border-box;
+	font-size: 11px; font-weight: 700; color: var(--text-dim); background: var(--surface); position: relative; z-index: 1; }
+.help-path .dot svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linejoin: round; }
+.help-path .t { font-weight: 600; line-height: 22px; }
+.help-path li.here .dot { border-color: var(--accent); background: var(--accent); color: var(--on-accent); }
+.help-path li.here .t { color: var(--accent); }
+.help-path li.here::before { background: linear-gradient(var(--accent), var(--edge)); }
+.help-path li.end .dot { border-style: dashed; color: var(--text); }

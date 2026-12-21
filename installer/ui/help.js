@@ -1,0 +1,126 @@
+// ---- Help: what this page asks, step by step, and the pages still ahead ----
+// (the user, 2026-12-21) The app has to be as simple as possible; pages with many choices (Advanced, Compression
+// Settings) can overwhelm. 'Help', in the header, opens a panel over the page, never moving it: On this page, the
+// page's steps in order, each ticked as it's done and the one to do next lit; Coming up, the pages still ahead on a
+// line down to the copy, each with a line on what it asks. A button named is a chip (a click makes it glow, app.js's
+// refGlow); an option, in single quotes. Like any overlay it closes on a click outside it, or Esc.
+(() => {
+	const panel = $("help"), btn = $("help-btn");
+	const q = (s, r = document) => r.querySelector(s), qa = (s, r = document) => [...r.querySelectorAll(s)];
+	const shown = (e) => !!e && e.getClientRects().length > 0 && !e.closest("[hidden], .gone");
+	const nextOn = () => { const n = $("next"); return shown(n) && !n.disabled; };
+	const esc = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
+	const chip = (t, ref) => `<span class="btn-ref" data-ref="${esc(ref)}">${esc(t)}</span>`;
+	const NEXT = () => chip(($("next").textContent || "Next").trim(), "#next");
+	const adv = () => q('#add-mode [data-mode="adv"]')?.getAttribute("aria-pressed") === "true";
+	const noGames = () => qa(".go[data-sx-add], .go[data-mk-add]").some(shown);
+	// a step: its title, how it's done (words, chips), and whether it's done (true or false; null: it's optional)
+	const next = { t: "Next page", how: () => "Click " + NEXT() + ".", done: () => false };
+	const PAGES = {
+		device: () => [
+			{ t: "Choose your handheld", how: () => "Click it in the row at the bottom.", done: nextOn },
+			{ t: "Moving from another system?", how: () => "Turn on 'I'll be migrating from another operating system'.", done: null },
+			next],
+		setup: () => [
+			{ t: "Games now or later", how: () => "'Add games now' adds them with this install. 'Add games later' installs ZyperOS alone.", done: nextOn },
+			next],
+		card: () => [
+			{ t: "Insert your card", how: () => "Put the SD card in this computer's reader. It shows here once it's in.", done: () => qa("#cards > *").some(shown) },
+			{ t: "Choose your card", how: () => "Click it in the list.", done: nextOn },
+			next],
+		action: () => [
+			{ t: "Choose what to do", how: () => "'Update' keeps everything on the card. 'New Install' erases it first. 'Add games and files' only adds.", done: nextOn },
+			next],
+		"imp-new": () => PAGES.action(),
+		source: () => [{ t: "Choose which ZyperOS", how: () => "The latest release is already chosen. Most people keep it.", done: nextOn }, next],
+		board: () => [{ t: "Choose your board", how: () => "Choose the one that matches your R36S.", done: nextOn }, next],
+		systems: () => [{ t: "Choose your systems", how: () => "Only the selected ones are put on the card.", done: nextOn }, next],
+		"imp-src": () => [
+			{ t: "Insert the old card", how: () => "Or use 'Choose a folder…' for a backup on this computer.", done: null },
+			{ t: "Choose what you're migrating from", how: () => "Click the system that's on the old card.", done: nextOn },
+			next],
+		"imp-backup": () => [{ t: "Back up the old card", how: () => "It's copied to this computer first, then to the new card.", done: nextOn }, next],
+		"imp-sum": () => [
+			{ t: "Check what's copied", how: () => "Each row that's on is copied. Turn off what you don't want.", done: () => true },
+			{ t: "If it doesn't fit", how: () => "The bar turns red. Switch off systems with " + chip("Systems", ".imp-sys-b") + ", or choose games one by one in 'Advanced'.", done: nextOn },
+			next],
+		games: () => adv() ? [
+			{ t: "Add your games", how: () => "Click " + chip("Add Folders…", ".go[data-mk-add], #games-folders") + " and choose the folders with your games.", done: () => !noGames() },
+			{ t: "Choose what's copied", how: () => "Only selected rows are copied. A system's checkbox selects all its games.", done: () => !noGames() && nextOn() },
+			{ t: "Look for ⚠", how: () => "It marks something missing, like a BIOS file. Click it to see what.", done: null },
+			{ t: "Music, BIOS and box art", how: () => "Each has a tab at the top: 'Audio and Video', 'BIOS', 'Artwork'.", done: null },
+			next] : [
+			{ t: "Add your games", how: () => "Click " + chip("Add Folders…", ".go[data-sx-add]") + " and choose the folders with your games, music and videos. They're sorted for you.", done: () => !noGames() },
+			{ t: "Box art", how: () => "Select 'Download missing box art' for covers.", done: null },
+			next],
+		compress: () => [
+			{ t: "Nothing to change", how: () => "The recommended settings are chosen, and the bar at the top says if it fits. Most people go straight to the next page.", done: () => true },
+			{ t: "Each tab compresses its own", how: () => "'Games', 'Audio and Video' and 'Artwork'. Each tab says what it saves.", done: null },
+			{ t: "Games", how: () => "'Compress' is on. Each game gets the best kind: '.hive' is smallest and plays in the Beehive cores, '.chd' plays everywhere. Change one in its row only if you need to.", done: null },
+			{ t: "Sound", how: () => "'Game Audio Quality' at 'Handheld' suits the speaker. Slide it right for headphones.", done: null },
+			{ t: "Compressed copies", how: () => "Deleted after copying, or kept in a folder so next time's faster.", done: null },
+			next],
+		summary: () => PAGES.review(),
+		review: () => [
+			{ t: "Check the list", how: () => "What's written to the card, and the space it takes.", done: null },
+			{ t: "Write to the card", how: () => "Click " + NEXT() + ". Keep the card in until it's done.", done: () => false }],
+		"imp-review": () => PAGES.review(),
+		working: () => [
+			{ t: "Keep the card in", how: () => "Taking it out now can leave it half written.", done: () => false },
+			{ t: "Wait for Finished", how: () => "It shows when everything's on the card. You can walk away.", done: () => false }],
+		finished: () => [
+			{ t: "Take the card out", how: () => "Click " + chip("Eject Card", "#eject") + ", then put the card in your handheld.", done: () => false }],
+	};
+	const ABOUT = { card: "Choose the card", action: "Choose what to do", "imp-new": "Choose what to do", source: "Choose which ZyperOS", board: "Choose the board",
+		setup: "Games now or later", systems: "Choose the systems", games: "Add your games",
+		compress: "Choose how games are compressed. Optional: the recommended setting is chosen.",
+		summary: "Check everything before it's written", review: "Check everything before it's written", "imp-review": "Check what's copied, before it starts",
+		"imp-src": "Choose what you're migrating from", "imp-backup": "Back up the old card", "imp-sum": "Check what's copied", device: "Choose the handheld" };
+	const page = () => state.screen === "working" || state.screen === "finished" ? state.screen : state.step;
+	// this page, the pages after it, then the copy: [step number, name, what it asks]
+	const ahead = () => {
+		if (state.screen !== "main") return [];
+		const f = flow(selected()), at = f.indexOf(state.step);
+		if (at < 0) return [];
+		return f.slice(at).map((s, i) => [at + i + 1, TRACK[s] || s, i ? ABOUT[s] || "" : "You're here"])
+			.concat([[null, "Copying", "Keep the card in until it's done. You can walk away."]]);
+	};
+	const CARD = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 1.5h5l3 3v10h-8z M6.5 4v2.5 M8.5 4v2.5 M10.5 5v1.5"/></svg>';
+	let open = false, drawn = "";
+	function draw() {
+		if (!open) return;
+		const steps = (PAGES[page()] || (() => [next]))();
+		const now = steps.find((s) => s.done !== null && !s.done());
+		const name = state.screen === "working" ? "Copying" : state.screen === "finished" ? "Finished" : TRACK[state.step] || "";
+		const path = ahead();
+		const html = `<div class="help-h"><b>On this page</b><span>${esc(name)}</span><button type="button" class="help-x" aria-label="Close">×</button></div>
+			<ol class="help-steps">${steps.map((s, i) => { const d = s.done === null ? null : s.done();
+				return `<li class="${d === true ? "ok" : s === now ? "now" : ""}${d === null ? " opt" : ""}"><span class="tick">${d === true ? "✓" : d === null ? "" : i + 1}</span><span class="t">${esc(s.t)}</span><span class="how">${s.how()}</span></li>`; }).join("")}</ol>`
+			+ (path.length ? `<div class="help-h help-h2"><b>Coming up</b></div>
+			<ol class="help-path">${path.map(([n, t, w], i) => `<li class="${i === 0 ? "here" : n === null ? "end" : ""}"><span class="dot">${n === null ? CARD : n}</span><span class="t">${esc(t)}</span><span class="how">${esc(w)}</span></li>`).join("")}</ol>` : "");
+		if (html !== drawn) { panel.innerHTML = html; drawn = html; }
+	}
+	function toggle(on) {
+		if (on === open) return;
+		open = on;
+		btn.setAttribute("aria-expanded", String(on));
+		// between the step bar and the footer, whatever the window's height
+		const body = q(".body").getBoundingClientRect();
+		Object.assign(panel.style, { top: body.top + 8 + "px", bottom: innerHeight - body.bottom + 8 + "px" });
+		if (on) {
+			drawn = ""; panel.hidden = false; draw();
+			panel.animate([{ opacity: 0, translate: "24px 0" }, { opacity: 1, translate: "0 0" }], { duration: 420, easing: REF_SPRING });
+		} else panel.animate([{ opacity: 1, translate: "0 0" }, { opacity: 0, translate: "24px 0" }], { duration: 240, easing: "ease-in" })
+			.finished.then(() => { if (!open) panel.hidden = true; });
+	}
+	btn.addEventListener("click", () => toggle(!open));
+	panel.addEventListener("click", (e) => { if (e.target.closest(".help-x")) toggle(false); });
+	// a click outside it closes it (and still does what it does), as does Esc
+	document.addEventListener("pointerdown", (e) => { if (open && !panel.contains(e.target) && !btn.contains(e.target)) toggle(false); }, true);
+	document.addEventListener("keydown", (e) => { if (open && e.key === "Escape") toggle(false); });
+	addEventListener("resize", () => { if (open) { const body = q(".body").getBoundingClientRect(); Object.assign(panel.style, { top: body.top + 8 + "px", bottom: innerHeight - body.bottom + 8 + "px" }); } });
+	// kept up to date as the page changes (once a frame at most)
+	let k = 0;
+	new MutationObserver((list) => { if (open && !k && list.some((m) => !panel.contains(m.target))) k = requestAnimationFrame(() => { k = 0; draw(); }); })
+		.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["hidden", "disabled", "class", "aria-pressed", "aria-checked"] });
+})();
