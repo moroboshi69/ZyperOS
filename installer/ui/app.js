@@ -1712,6 +1712,7 @@ function renderNow() {
 	renderCompress();
 	renderMedia();
 	renderReview(card);
+	$("hero-restored").hidden = !restoredAs("device");
 	renderBasic(card);
 	renderSummary(card);
 	renderMode();
@@ -2546,6 +2547,20 @@ function renderSystems(card) {
 // The review: the card by name, reader, disk and size; each choice with a
 // way back to its step; what happens to the card; for an erase, a box to
 // checkbox that names the card and its size
+// Whether a choice is still as Restore last session filled it in (sessionRestore): Review's row, and the handheld
+function restoredAs(step) {
+	const r = state.session.restored, g = state.games;
+	if (!r) return false;
+	switch (step) {
+	case "device": return state.device === r.device && (!r.board || state.board === r.board);
+	case "action": return state.action === "games";
+	case "files": return JSON.stringify(g.paths.slice().sort()) === r.paths;
+	case "compress": return JSON.stringify([g.compress, g.make, g.preset]) === r.makes;
+	case "menu:verify": return !!g.checkCopies === r.verify;
+	case "menu:keep": return JSON.stringify([!!g.keep, g.keepDir || null]) === r.keep;
+	}
+	return false;
+}
 function renderReview(card) {
 	if (state.step === "review" && $("games-ask").parentElement.closest(".step").dataset.step !== "review") $("review-ask-home").after($("games-ask"));
 	if (state.step !== "review") return;
@@ -2620,8 +2635,9 @@ function renderReview(card) {
 		run = 0;
 	}
 	const sum = $("summary");
+	for (const r of rows) r[3] = restoredAs(r[0]);
 	const key = JSON.stringify(rows);
-	if (sum.dataset.key !== key) sum.replaceChildren(...rows.map(([step, key, value], i) => {
+	if (sum.dataset.key !== key) sum.replaceChildren(...rows.map(([step, key, value, restored], i) => {
 		const r = document.createElement("div");
 		r.className = "row" + (wideRow([step, key]) || alone.has(i) ? " wide" : "");
 		const k = document.createElement("span");
@@ -2633,6 +2649,7 @@ function renderReview(card) {
 		b.textContent = value;
 		b.title = value;
 		v.append(b);
+		if (restored) v.append(Object.assign(document.createElement("span"), { className: "tag-restored", textContent: "Restored", title: "From your last session" }));
 		const change = document.createElement("button");
 		change.className = "link";
 		change.type = "button";
@@ -3916,11 +3933,14 @@ function renderSummary(card) {
 		rows.push(row("art", "Box art", (found ? "Found beside the games" : "None found beside the games") + (g.dlArt ? (found ? "; the rest downloaded while copying" : "; downloaded while copying") : ""),
 			found ? size(mediaBytes()) : ""));
 	}
+	// (the games' folders, as Restore last session filled them in: a Restored tag, until they're changed)
+	for (const r of rows) r[4] = r[0] === "games" && restoredAs("files");
 	const t = $("sum-table"), tk = JSON.stringify(rows);
 	if (t.dataset.key !== tk) {
 		t.dataset.key = tk;
-		t.replaceChildren(...rows.map(([k, name, what, total]) => h("div", { class: "sum-row" },
-			h("span", { class: "sum-k" }, basicIcon(k), name), h("span", { class: "sum-v", text: what, title: what }), h("span", { class: "sum-s", text: total }))));
+		t.replaceChildren(...rows.map(([k, name, what, total, restored]) => h("div", { class: "sum-row" },
+			h("span", { class: "sum-k" }, basicIcon(k), name, restored ? h("span", { class: "tag-restored", text: "Restored", title: "From your last session" }) : false),
+			h("span", { class: "sum-v", text: what, title: what }), h("span", { class: "sum-s", text: total }))));
 	}
 	// Add games and files: those the card has already
 	const there = card && !gamesFirst() ? addable().filter((x) => x.card !== "new" && !g.on.has(x.id)).length : 0;
@@ -11148,6 +11168,7 @@ $("resume-card-other").addEventListener("click", () => {
 // Start fresh: nothing chosen, the session gone, and the games the cache
 // compressed for it (never a folder kept)
 function sessionFresh() {
+	state.session.restored = null;
 	const s = state.session, g = state.games;
 	s.held = false;
 	s.resume = null;
@@ -11188,6 +11209,9 @@ function sessionRestore(saved, carry) {
 	g.paths = [];
 	g.scan = null;
 	g.restore = { ticked: new Set(saved.ticked || []), shelf: saved.shelf || {}, own: saved.own || {}, carry };
+	// what Restore last session filled in, so each shows a Restored tag until it's changed (the user, 2026-12-21)
+	s.restored = { device: saved.device, board: saved.board || null, paths: JSON.stringify(saved.paths.slice().sort()),
+		makes: JSON.stringify([saved.compress, saved.make, saved.preset]), verify: !!saved.checkCopies, keep: JSON.stringify([!!saved.keep, saved.keepDir || null]) };
 	s.resume = { stage: "card", card: saved.card, paths: saved.paths.slice(), carry, tried: new Set(), makes: makesKey(saved) };
 	state.cardId = null;
 	state.step = "card";

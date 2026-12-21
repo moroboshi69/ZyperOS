@@ -2417,3 +2417,8 @@ section[data-step=compress] #quality-card { margin: 0 0 10px; }
 .kb-ring { outline: 2px solid var(--accent); outline-offset: 3px; }
 .mq kbd, #note-key kbd { display: inline-block; padding: 0 6px; margin: 0 2px; border-radius: 5px; border: 1px solid var(--edge); border-bottom-width: 2px;
 	font: inherit; font-size: .92em; line-height: 1.5; color: var(--text); background: var(--raised, rgba(255, 255, 255, .06)); }
+
+/* A choice Restore last session filled in, until it's changed (app.js, restoredAs) */
+.tag-restored { flex: none; display: inline-block; margin-left: 8px; padding: 0 7px; border-radius: 999px; font-size: 10.5px; font-weight: 600; line-height: 17px;
+	letter-spacing: .02em; color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); white-space: nowrap; vertical-align: 1px; }
+.tag-restored[hidden] { display: none; }
