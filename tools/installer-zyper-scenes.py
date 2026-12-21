@@ -320,7 +320,8 @@ def bones():
     # zoomies: flat out across and back, twice
     for lap in range(2):
         for i in range(6):
-            f.append(pile + [lay("Z:run-%d" % (i % 8), -10 + i * 10, 0, False)])
+            # (the first lap from where he bowed: he had hopped 20 back to start it)
+            f.append(pile + [lay("Z:run-%d" % (i % 8), zx + i * 8 if lap == 0 else -10 + i * 10, 0, False)])
         for i in range(6):
             f.append(pile + [lay("Z:run-%d" % (i % 8), 50 - i * 10, 0, True)])
     # chasing his tail: round and round
@@ -334,6 +335,33 @@ def bones():
     for i in range(18):
         hearts = [lay(HEART, zx + 30, 12 - (i % 9))] if i % 9 < 7 else []
         f.append(pile + [lay("Z:flop-%d" % (i % 6), zx, 0)] + hearts)
+    # Back to the start without a cut (the user, 2026-12-21: the pile had just vanished): the bones tumble off the
+    # page, rolling end over end off the right edge one after another; he watches, then runs off left as he does for
+    # each bone, and the scene begins again with him bringing the first one in
+    order = sorted(range(len(PILE)), key=lambda k: -PILE[k][0])
+    bits = {k: [float(PILE[k][0]), float(PILE[k][1]), 0.0, 0.0, None] for k in range(len(PILE))}
+    for i in range(60):
+        layers = []
+        for j, k in enumerate(order):
+            b = bits[k]
+            if i == j * 2:
+                b[2] = 3.0 + (k % 3) * 0.6; b[3] = -2.0; b[4] = 0
+            if b[4] is not None:
+                b[0] += b[2]; b[1] += b[3]; b[3] += 0.7
+                floor = GROUND + 1 - sprites[bone_at((int(PILE[k][2][4:]) // 45 * 45 + (b[4] + 1) * 45) % 360 - 180)].h
+                if b[1] > floor:
+                    b[1] = floor; b[3] = -b[3] * 0.45
+                b[4] += 1
+            if b[0] < W:
+                deg = PILE[k][2] if b[4] is None else (int(PILE[k][2][4:]) // 45 * 45 + b[4] * 45) % 360 - 180
+                layers.append(lay(PILE[k][2] if b[4] is None else bone_at(deg), round(b[0]), round(b[1])))
+        if not layers:
+            break
+        z_ = lay("Z:flop-%d" % (i % 6), zx, 0)
+        f.append(layers + [z_])
+    # all gone: off he runs, to where he comes in with the first one
+    for i in range(5):
+        f.append([lay("Z:run-%d" % (i % 8), round(zx + (-26 - zx) * (i + 1) / 5), 0, True)])
     return {"ms": 70, "frames": f}
 
 
@@ -624,6 +652,15 @@ def tinker():
         nm = "hop-%d" % (i % 6) if i < 12 else "thrill-%d" % (i % 6)
         f.append([lay(cn, cx - 2, GROUND + 1 - cp.h), lay("Z:" + nm, zx - 4, 0)] + orbit + gl +
                  [lay(CHECK, cx + cp.w // 2 - 5, 2 - (1 if i % 6 < 3 else 0))])
+    # Back to the start without a cut (the user, 2026-12-21: the big card had just become the small one): it shrinks
+    # back down a stage at a time, a puff at each, as he steps back to his place and nods
+    for stage in (2, 1, 0):
+        cn, cp = card(stage)
+        for i in range(4):
+            puff = [lay(PUFF[min(2, i)], cx + cp.w // 2 - 3, GROUND - cp.h - 3)] if i < 3 else []
+            frame("nod-%d" % (i % 2), stage, puff)
+    for i in range(2):
+        frame("nod-%d" % (i % 2), 0)
     return {"ms": 70, "frames": f}
 
 
@@ -690,6 +727,7 @@ PUFF = [sprite("puff-%d" % i, r) for i, r in enumerate((
     ("W....W", "......", "W....W")))]
 
 CX = 54   # the castle's left
+BALL = sprite("cannonball", (".kkk.", "kkkEk", "kkkkk", "kkkkk", ".kkk."))
 
 
 def stone(w, h, seed):
@@ -816,6 +854,37 @@ def super_zyper():
             sp[0] += sp[2]; sp[1] += sp[3]; sp[3] += 0.25; sp[5] += 1
         sparks[:] = [sp for sp in sparks if sp[5] < 6]
         f.append(layers)
+    # Back to the start without a cut (the user, 2026-12-21: the castle had just vanished as the scene began again):
+    # a cannonball comes in from the right and blows the castle apart, every piece flying off the edges; he jumps at
+    # the bang, then walks back to where he wagged at the start
+    whole = castle(n, door=True, flag=True)
+    hit = (CX + 20, G - 16)
+    for i in range(8):
+        t = i / 7
+        bx = round(W + 4 - (W + 4 - hit[0]) * t)
+        by = round(hit[1] - 14 * math.sin(math.pi * min(1, t * 0.9 + 0.1)) * (1 - t) - 2)
+        f.append(whole + [lay("Z:hero-%d" % (i % 6), 2, 0), lay(BALL, bx - 2, by - 2)])
+    bits = []          # [layer, vx, vy]
+    for k, l in enumerate(whole):
+        cx_, cy_ = l[1] + l[3] / 2, l[2] + l[4] / 2
+        dx, dy = cx_ - hit[0], cy_ - hit[1]
+        d = max(4, math.hypot(dx, dy))
+        v = 3.2 + (k % 4) * 0.9
+        bits.append([list(l), dx / d * v + (k % 3 - 1) * 0.6, dy / d * v - 2.6 - (k % 5) * 0.4])
+    booms = [(hit[0] - 6, hit[1] - 4, 0), (hit[0] + 4, hit[1] - 8, 1), (hit[0] - 1, hit[1] + 2, 2), (hit[0] + 8, hit[1] + 1, 3)]
+    for i in range(16):
+        layers = []
+        for b in bits:
+            l = b[0]
+            if -l[3] < l[1] < W and l[2] < 42:
+                layers.append([l[0], round(l[1]), round(l[2])] + l[3:])
+            l[1] += b[1]; l[2] += b[2]; b[2] += 0.55
+        for bx, by, at in booms:
+            if at <= i < at + 6:
+                layers.append(lay(PUFF[min(2, (i - at) // 2)], bx, by))
+        pose_ = "jump-%d" % (i % 8) if i < 8 else "hero-%d" % (i % 6)
+        f.append(layers + [lay("Z:" + pose_, 2, 0)])
+    walk(f, "walk", 8, 2, 6, 3)
     return {"ms": 70, "frames": f}
 
 
