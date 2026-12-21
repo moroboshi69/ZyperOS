@@ -1557,6 +1557,8 @@ function renderNow() {
 	// way: what's chosen on this page
 	const text = stop ? stop.text : pickSaid(card);
 	if (note.textContent !== text) note.textContent = text;
+	const more = noteMore();
+	if ($("note-more").textContent !== more) $("note-more").textContent = more;
 	renderFoot();
 	renderModel();
 	sessionTick();
@@ -3139,6 +3141,21 @@ function presetOf(x) {
 	return p === "archival" && x.info && x.info.noFlac ? "high" : p;
 }
 // About how big a game is once made into `make`
+// A second message for the footer's marquee: a games list with games whose made size can't be known before they're
+// copied (an old card's Linux partition: games.rs, from_card), on the pages that show those sizes
+function noteMore() {
+	const g = state.games;
+	if (!["games", "compress"].includes(state.step) || !g.scan || !g.scan.games.some((x) => x.info && x.info.unknown)) return "";
+	return "Compressed sizes appear as each game is copied: games on this card's Linux partition can't be measured before. Space is counted at full size.";
+}
+
+// A folder of games as the page names it: one standing for an old card's games (migration.js) by that card's name
+const PATH_NAMES = new Map();
+function pathShown(p) {
+	for (const [root, name] of PATH_NAMES) if (p === root || p.startsWith(root + "/") || p.startsWith(root + "\\")) return name + p.slice(root.length);
+	return p;
+}
+
 function estimateOf(x, make, preset) {
 	const i = measuredOf(x) || x.info || {};
 	if (make === "hive") return (i.hive && i.hive[preset]) || x.bytes;
@@ -3161,7 +3178,7 @@ function measureNext() {
 	const g = state.games;
 	if (state.step !== "compress" || measureNext.busy || !g.scan) return;
 	const x = (g.compressIds || []).map((id) => g.scan.games[id])
-		.find((x) => x && makeOf(x) === "hive" && !MEASURED.has(measureKey(x)) && !measureNext.failed.has(measureKey(x)));
+		.find((x) => x && makeOf(x) === "hive" && !(x.info && x.info.unknown) && !MEASURED.has(measureKey(x)) && !measureNext.failed.has(measureKey(x)));
 	if (!x) return;
 	measureNext.busy = true;
 	const scan = g.scan.id;
@@ -3293,10 +3310,12 @@ function renderCompress() {
 				return c;
 			};
 			const same = x.make === "same";
+			// (an old card's disc not read yet: its size made not known before it's copied)
+			const unknown = !same && x.game.info && x.game.info.unknown && !measuredOf(x.game);
 			const pct = Math.round((1 - x.bytes / x.game.bytes) * 100);
 			row.append(cell("cmp-now", size(x.game.bytes)), cell("cmp-arrow", "→"),
-				cell("cmp-after", same ? "same" : "~ " + size(x.bytes)),
-				cell("cmp-pct" + (same || pct <= 0 ? " none" : ""), same ? "" : pct > 0 ? pct + "% smaller" : pct < 0 ? -pct + "% bigger" : "no smaller"));
+				cell("cmp-after", same ? "same" : unknown ? "Unknown" : "~ " + size(x.bytes)),
+				cell("cmp-pct" + (same || unknown || pct <= 0 ? " none" : ""), same || unknown ? "" : pct > 0 ? pct + "% smaller" : pct < 0 ? -pct + "% bigger" : "no smaller"));
 			return row;
 		}));
 	}
@@ -3622,7 +3641,7 @@ function renderBasic(card) {
 	const missing = basicBiosMissing();
 	const tiles = [
 		{ k: "games", name: "Games", what: "Folders with your games. Each game goes to its system.", add: "Add game folders",
-			items: g.paths.map((p) => { const [n, b] = basicGamesIn(p); return [p, looking ? "Looking…" : gamesN(n) + " · " + size(b)]; }),
+			items: g.paths.map((p) => { const [n, b] = basicGamesIn(p); return [pathShown(p), looking ? "Looking…" : gamesN(n) + " · " + size(b)]; }),
 			left: looking || !left.length ? "" : plural(left.length, "file", "files") + " left out" + (untagged === left.length ? ": no system found for " + (left.length === 1 ? "it" : "them") : ""),
 			warn: false },
 		{ k: "bios", name: "BIOS", what: "Files some systems need to start games.", add: "Add BIOS files",
@@ -4464,6 +4483,8 @@ function savingOf(x) {
 	const make = makeOf(x);
 	if (make !== "hive" && make !== "chd") return null;
 	const preset = presetOf(x);
+	// (an old card's disc not read yet: its size made isn't known, counted at its full size)
+	if (x.info && x.info.unknown && !measuredOf(x)) return { make, preset, bytes: x.bytes, saves: 0, pct: 0, unknown: true };
 	const bytes = estimateOf(x, make, preset);
 	const saves = Math.max(0, x.bytes - bytes);
 	return { make, preset, bytes, saves, pct: x.bytes ? Math.round(saves / x.bytes * 100) : 0 };
@@ -4771,7 +4792,10 @@ function gameRow(x, dups) {
 	const s = savingOf(x);
 	// compressed: about how big, and the share it saves
 	const made = cell("gt-made gt-num");
-	if (s) {
+	if (s && s.unknown) {
+		made.append(cell("gt-madesize", "Unknown"));
+		made.title = "As ." + s.make + ": its size shows once it's copied";
+	} else if (s) {
 		made.append(cell("gt-madesize", size(s.bytes)), cell("gt-pct", "· " + s.pct + "%"));
 		made.title = "As ." + s.make + (s.make === "hive" ? ", " + qualityName(s.preset) + " quality" : "")
 			+ ": ~ " + size(s.bytes) + ", " + size(s.saves) + " smaller (estimate)";
@@ -7526,15 +7550,15 @@ function renderGames(card) {
 			const r = document.createElement("div");
 			r.className = "game-source";
 			const t = document.createElement("span");
-			t.textContent = path;
+			t.textContent = pathShown(path);
 			const x = document.createElement("button");
 			x.className = "x";
 			x.type = "button";
 			x.dataset.path = path;
 			x.title = "Remove";
-			x.setAttribute("aria-label", "Remove " + path);
+			x.setAttribute("aria-label", "Remove " + pathShown(path));
 			x.innerHTML = "&times;";
-			t.title = path;
+			t.title = pathShown(path);
 			r.append(t, x);
 			return r;
 		}));
@@ -11703,6 +11727,7 @@ function demo() {
 					// (none for a card about to be erased, as main.rs has it)
 					free: args.erased ? null : q.has("full") ? 2e8 : 2e9 });
 			}
+			case "import_card_games": return Promise.resolve("/Users/you/Library/Caches/ZyperOS Installer/old-card/disk4-1/roms");
 			case "scan_games": return new Promise((resolve) => {
 				let files = 0, done = 0;
 				// What to bring: none on the first look (app.js, scanGames), the
@@ -11764,7 +11789,17 @@ function demo() {
 							makes: { PCE: ["same", "hive", "chd"] }, info: { makes: ["hive", "chd"], hive: hive(60e6, 0.9), chd: 380e6, unpacked: 0, noFlac: true } }),
 						g("Sonic CD (USA)", "SEGACD", 410e6, { ext: "chd", path: "/Users/you/Games/Sega CD/chd/Sonic CD (USA).chd", why: "by reading the disc", needs: { SEGACD: "SEGACD-disc" } }),
 						g("Pitfall!", null, 4096, { choices: ["A2600", "COLECO", "A5200", "VECTREX", "A7800", "MD"] }),
-					].map((x, id) => ({ id, ...x }));
+					];
+					// an old card's Linux partition (import_card_games): its discs not read, their sizes made not known
+					const old = (args.paths || []).find((p) => p.includes("/old-card/"));
+					if (old) games.push(
+						g("Final Fantasy IX (USA)", "PS1", 3.2e9, { discs: 4, files: 8, why: "by folder: psx", path: old + "/psx/Final Fantasy IX (USA) (Disc 1).cue",
+							disc_names: [1, 2, 3, 4].map((d) => "Final Fantasy IX (USA) (Disc " + d + ").cue"),
+							makes: { PS1: ["same", "chd"] }, info: { makes: ["chd"], hive: {}, chd: 0, unpacked: 0, noFlac: true, unknown: true } }),
+						g("Lunar - The Silver Star (USA)", "SEGACD", 540e6, { files: 30, why: "by folder: segacd", path: old + "/segacd/Lunar - The Silver Star (USA).cue",
+							makes: { SEGACD: ["same", "hive", "chd"] }, info: { makes: ["hive", "chd"], hive: {}, chd: 0, unpacked: 0, noFlac: true, unknown: true } }),
+						g("Pokemon - Emerald Version (USA)", "GBA", 16777216, { why: "by folder: gba", path: old + "/gba/Pokemon - Emerald Version (USA).gba" }));
+					games.forEach((x, id) => { x.id = id; });
 					// EmulationStation lists beside the SNES and PlayStation
 					// games (games.rs's media, esmedia.rs)
 					const MEDIA = { SFC: 0, PS1: 1 };

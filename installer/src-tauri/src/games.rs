@@ -52,6 +52,9 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::convert::{self, Make};
+
+mod from_card;
+pub use from_card::{scan_card, Fetch};
 #[cfg(test)]
 use crate::writer::Progress;
 
@@ -456,6 +459,9 @@ struct Found {
     fds: Option<bool>,
     /// A ScummVM game: its folder copied whole, as it is, nothing in it read
     whole: bool,
+    /// On an old card's Linux partition: its files read from there into
+    /// their places in the card's copy here when it is copied (from_card)
+    fetch: Option<std::sync::Arc<from_card::Fetch>>,
 }
 
 /// Whether a game is on the card: nothing of it, all of it as it is here
@@ -965,7 +971,7 @@ pub fn scan_with(picked: &[PathBuf], card: Option<&CardIndex>, look: MediaLook, 
             Ok(u) => found.push(Found {
                 name: if loose { format!("{} (loose files)", file_name(&dir)) } else { file_name(&game) },
                 units: vec![u], title: None, tag: Some("SCUMMVM"), choices: vec!["SCUMMVM"],
-                why: "by folder: a ScummVM game, copied whole".into(), fds: None, whole: true }),
+                why: "by folder: a ScummVM game, copied whole".into(), fds: None, whole: true, fetch: None }),
             Err(why) => left(&mut out, &game, why),
         }
     }
@@ -1024,7 +1030,7 @@ pub fn scan_with(picked: &[PathBuf], card: Option<&CardIndex>, look: MediaLook, 
                     left(&mut out, f, format!("has a name the card can't take: {title}"));
                     continue;
                 }
-                found.push(Found { name: title.clone(), units, title: Some(title), tag, choices, why, fds, whole: false });
+                found.push(Found { name: title.clone(), units, title: Some(title), tag, choices, why, fds, whole: false, fetch: None });
             }
             Err(why) => {
                 claimed.insert(f.clone());
@@ -1112,13 +1118,29 @@ pub fn scan_with(picked: &[PathBuf], card: Option<&CardIndex>, look: MediaLook, 
             Ok(u) => {
                 let shelf = read(&u);
                 match decide(f, &ancestors(f), msu_md.contains(f), shelf) {
-                    Ok((tag, choices, why, fds)) => found.push(Found { name: stem(f), units: vec![u], title: None, tag, choices, why, fds, whole: false }),
+                    Ok((tag, choices, why, fds)) => found.push(Found { name: stem(f), units: vec![u], title: None, tag, choices, why, fds, whole: false, fetch: None }),
                     Err(why) => left(&mut out, f, why),
                 }
             }
             Err(why) => left(&mut out, f, why),
         }
     }
+    finish(&mut out, found, convs, card, picked, look, progress);
+    // The songs and videos no game claimed, a game's own media left out;
+    // whole: no claimed song or video shares their folder
+    let media: HashSet<&PathBuf> = out.media.iter().flatten().flat_map(|m| m.covers.iter().chain(&m.videos).map(|c| &c.0)).collect();
+    let loose: HashSet<&PathBuf> = av.iter().map(|a| &a.0).filter(|f| !media.contains(f)).collect();
+    let shared = |dir: Option<&Path>| files.iter().any(|g| g.parent() == dir && crate::audio::av_of(&ext(g)).is_some() && !loose.contains(g));
+    out.av = av.iter().filter(|a| loose.contains(&a.0)).map(|(f, video)| AvLoose { path: f.display().to_string(), video: *video, whole: !shared(f.parent()) }).collect();
+    out
+}
+
+/// The look's last steps, a folder's or an old card's (from_card.rs): discs
+/// named "(Disc N)" put together, what each game can be made into (`convs`,
+/// by each unit's main file; read here where it isn't there) and the BIOS it
+/// needs, each looked for on the card, and its list's media
+fn finish(out: &mut Scan, mut found: Vec<Found>, mut convs: HashMap<PathBuf, convert::Unit>, card: Option<&CardIndex>,
+          picked: &[PathBuf], look: MediaLook, progress: &mut dyn FnMut(ScanProgress)) {
     progress(ScanProgress::Sorting { games: found.len() });
     // 5. Discs named "(Disc N)" in one folder (or each in a folder named for
     // it), for one shelf, are one game once all are there, as Beehive groups
@@ -1187,14 +1209,7 @@ pub fn scan_with(picked: &[PathBuf], card: Option<&CardIndex>, look: MediaLook, 
         }
         game(id, g, c, makes, needs, card)
     }).collect();
-    look_media(&mut out, picked, look, progress);
-    // The songs and videos no game claimed, a game's own media left out;
-    // whole: no claimed song or video shares their folder
-    let media: HashSet<&PathBuf> = out.media.iter().flatten().flat_map(|m| m.covers.iter().chain(&m.videos).map(|c| &c.0)).collect();
-    let loose: HashSet<&PathBuf> = av.iter().map(|a| &a.0).filter(|f| !media.contains(f)).collect();
-    let shared = |dir: Option<&Path>| files.iter().any(|g| g.parent() == dir && crate::audio::av_of(&ext(g)).is_some() && !loose.contains(g));
-    out.av = av.iter().filter(|a| loose.contains(&a.0)).map(|(f, video)| AvLoose { path: f.display().to_string(), video: *video, whole: !shared(f.parent()) }).collect();
-    out
+    look_media(out, picked, look, progress);
 }
 
 /// The look's step 6: each game's EmulationStation list and media
@@ -1565,7 +1580,7 @@ fn chosen_set(entries: &[Entry], grp: &DiscGroup) -> Result<Chosen, String> {
     let fits = |t: &&'static str| units.iter().all(|u| takers(&u.main).contains(t));
     let tag = first.tag.filter(fits);
     let choices = first.choices.iter().copied().filter(fits).collect();
-    Ok((used, (Found { name: grp.name.clone(), units, title: Some(grp.name.clone()), tag, choices, why: first.why.clone(), fds: None, whole: false }, conv)))
+    Ok((used, (Found { name: grp.name.clone(), units, title: Some(grp.name.clone()), tag, choices, why: first.why.clone(), fds: None, whole: false, fetch: None }, conv)))
 }
 
 /// The playlist the copy would write for discs `paths` on this computer,
@@ -1914,15 +1929,49 @@ impl Job {
     /// whether anything was made
     pub fn prepare(&self, base: &Path, progress: &(dyn Fn(f64) + Sync), cancel: &AtomicBool)
         -> Result<Placed, String> {
+        // a game on an old card's Linux partition: its files read from there
+        // first, and its discs read here (from_card.rs)
+        let read_here;
+        let made = self.make != Make::Same && self.reuse && self.made_files(base).iter().all(|f| f.is_file());
+        let conv = match &self.found.fetch {
+            // (not where what it's made into is made already: nothing is read)
+            Some(f) if !made => {
+                read_here = f.fetch_game(&self.found.units, self.make != Make::Same)?;
+                read_here.as_ref().unwrap_or(&self.conv)
+            }
+            _ => &self.conv,
+        };
         if self.make == Make::Same {
             return Ok(self.edited(place(&self.found, self.tag)));
         }
+        if !made && !convert::info(conv).makes.contains(&self.make) {
+            self.let_go();
+            return Err(format!("{} can't be made into a .{}: reading its disc found it can't",
+                               self.found.name, self.make.extension().unwrap_or("")));
+        }
+        let made = self.make_from(base, conv, progress, cancel);
+        // (what was read from the old card isn't needed once it's made)
+        self.let_go();
+        made
+    }
+
+    /// Its files read from an old card's Linux partition for its copy let
+    /// go, once copied or made into something: the sheets and box art the
+    /// look read stay
+    pub fn let_go(&self) {
+        if let Some(f) = &self.found.fetch {
+            f.let_go(&self.found.units);
+        }
+    }
+
+    fn make_from(&self, base: &Path, conv: &[convert::Unit], progress: &(dyn Fn(f64) + Sync), cancel: &AtomicBool)
+        -> Result<Placed, String> {
         let shelf = shelf_of(self.tag).expect("a shelf");
         let dir = self.made_dir(base);
         let names = self.names();
         let n = self.found.units.len() as f64;
         let mut units = Vec::new();
-        for (i, ((u, c), name)) in self.found.units.iter().zip(&self.conv).zip(&names).enumerate() {
+        for (i, ((u, c), name)) in self.found.units.iter().zip(conv).zip(&names).enumerate() {
             let there = dir.join(name);
             let made = if self.reuse && there.is_file() {
                 vec![there]

@@ -251,6 +251,25 @@ async fn import_plan(source: migsource::Source, os: Option<otheros::Os>, games: 
     .map_err(|e| e.to_string())?
 }
 
+/// An old card's games folder on its Linux partition, for the Games tab: the
+/// folder here its games are looked through in, as a folder picked is (its
+/// sheets, lists and box art read into it; games::scan_card)
+#[tauri::command]
+fn import_card_games(app: AppHandle, source: migsource::Source, games: String) -> Result<String, String> {
+    let migsource::Source::Ext4 { card, slot } = &source else { return Err("That card's games are in a folder: add it as one.".into()) };
+    let cache = app.path().app_cache_dir().map_err(|_| "This computer has no folder for the installer's own files.".to_string())?;
+    // (one copy for each card and partition, by its name: a card's disk name)
+    let name: String = format!("{card}-{slot}").chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' { c } else { '_' }).collect();
+    let mirror = cache.join("old-card").join(name);
+    let top = migsource::top(&source);
+    let games = Path::new(&games).strip_prefix(&top).map(|g| g.to_string_lossy().into_owned()).unwrap_or(games);
+    let games = games.trim_matches('/').to_string();
+    let at = games.split('/').filter(|n| !n.is_empty()).fold(mirror.clone(), |p, n| p.join(n));
+    std::fs::create_dir_all(&at).map_err(|e| format!("{}: {e}", at.display()))?;
+    app.state::<Games>().old_cards.lock().unwrap().insert(at.clone(), (games::Fetch { src: source.clone(), mirror }, games));
+    Ok(at.to_string_lossy().into_owned())
+}
+
 /// The Migration Assistant's Card Backup (migbackup.rs): the source copied
 /// whole to a new folder `name` in `parent`, each file checked, progress as
 /// "migration-backup-progress" { done, total } in bytes (card_backup's
@@ -340,6 +359,10 @@ struct Games {
     watched: Mutex<std::collections::HashMap<PathBuf, (Arc<AtomicBool>, notify::RecommendedWatcher)>>,
     stop: Mutex<Arc<AtomicBool>>,
     asked: std::sync::atomic::AtomicU64,
+    /// The old cards whose games are on a Linux partition (games.rs,
+    /// from_card): by the folder here that stands for their games folder,
+    /// the card and that folder on it (import_card_games)
+    old_cards: Mutex<std::collections::HashMap<PathBuf, (games::Fetch, String)>>,
 }
 
 /// Folder `p`'s change flag: set by a watch on it (FSEvents on a Mac,
@@ -2109,7 +2132,12 @@ async fn scan_games(app: AppHandle, paths: Vec<String>, card: Option<String>, me
     let kept = state.looked.lock().unwrap().clone();
     // Each folder's change flag (watch_folder), its watch started now if
     // this is its first look
-    let flags: Vec<Option<Arc<AtomicBool>>> = paths.iter().map(|p| watch_folder(&state, p)).collect();
+    // (an old card's games aren't watched: the card isn't written while it's migrated from, and its copy here
+    // changes only as games are read for copying; its look is kept once made)
+    let old_cards = state.old_cards.lock().unwrap().clone();
+    let flags: Vec<Option<Arc<AtomicBool>>> = paths.iter()
+        .map(|p| if old_cards.contains_key(p) { Some(Arc::new(AtomicBool::new(false))) } else { watch_folder(&state, p) })
+        .collect();
     let a = app.clone();
     let scan = tauri::async_runtime::spawn_blocking(move || {
         // To the page five times a second, and at once when a stage starts
@@ -2165,7 +2193,17 @@ async fn scan_games(app: AppHandle, paths: Vec<String>, card: Option<String>, me
                     games::look_media(&mut s, std::slice::from_ref(p), look, &mut seen);
                     s
                 }
-                None => games::scan_with(std::slice::from_ref(p), card.as_deref(), want, &mut seen, &|| stop.load(Ordering::Relaxed)),
+                None => match old_cards.get(p) {
+                    Some((fetch, dir)) => match migsource::Reader::open(&fetch.src) {
+                        Ok(r) => games::scan_card(&r, fetch, dir, card.as_deref(), want, &mut seen, &|| stop.load(Ordering::Relaxed)),
+                        Err(why) => {
+                            let mut s = games::Scan::default();
+                            s.left_out.push(games::LeftOut { path: dir.clone(), why: format!("couldn't be read: {why}") });
+                            s
+                        }
+                    },
+                    None => games::scan_with(std::slice::from_ref(p), card.as_deref(), want, &mut seen, &|| stop.load(Ordering::Relaxed)),
+                },
             };
             // Checked against the card in now (none: no game on a card), when
             // it wasn't against this reading of it
@@ -3435,13 +3473,17 @@ fn add_games(
             match jobs[i].prepare(&work, &|_| {}, cancel) {
                 Ok(placed) => {
                     let it = games::Item { index: i, name: jobs[i].name().to_string(), placed, overwrite: jobs[i].overwrite, compressed: false, cover: None };
-                    if !copy(it, total, &mut done, &mut sent, &mut items) {
+                    let went = copy(it, total, &mut done, &mut sent, &mut items);
+                    // (an old card's game, read here for its copy: let go once copied)
+                    jobs[i].let_go();
+                    if !went {
                         going = false;
                         break;
                     }
                     queue_side(&mut side, &sent, &items);
                 }
                 Err(e) => {
+                    jobs[i].let_go();
                     resolved.borrow_mut().insert(i);
                     sent.failed.push((jobs[i].name().to_string(), e));
                 }
@@ -4371,7 +4413,7 @@ fn main() {
             }
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![test_build, import_detect, import_detect_in, import_card_ext4, import_plan, import_backup, import_backup_stop, import_backup_delete, import_backup_parent, import_pick_folder, card_add_save, card_add_state, card_restore_save, card_state_picture, picked_picture, pick_save_file, pick_state_files, list_cards, latest_zyperos, installer_update, download_update,
+        .invoke_handler(tauri::generate_handler![test_build, import_detect, import_detect_in, import_card_ext4, import_card_games, import_plan, import_backup, import_backup_stop, import_backup_delete, import_backup_parent, import_pick_folder, card_add_save, card_add_state, card_restore_save, card_state_picture, picked_picture, pick_save_file, pick_state_files, list_cards, latest_zyperos, installer_update, download_update,
                                                  restart_to_update, open_installer_releases, log_path, show_log, log_page, music_there, check_image, pick_image, pick_bios, find_bios, card_bios_delete, bios_info, card_usage, index_card, session::session_load, session::session_save, session::session_clear, games_room, measure_game, pm_prefetch, pm_prefetch_stop, session::made_kept, session::made_clear, pause_compressing, compress_ahead, track_open, track_read, track_close, cover_bytes, handheld_screen, compress_ahead_av, pick_av, scan_audio, card_audio, card_audio_delete, audio_bytes, video_encoder, open_games, eject_card, card_av_files, card_apply_changes, card_make_m3u, m3u_plan,
                                                  check_pico8, pick_pico8, portmaster_latest, boards, start,
                                                  cancel, prefetch, prefetch_stop, handheld_release, pick_games, scan_games, card_games, art_fetch, art_kept, art_forget, pick_art_file, card_art_put, card_art_remove, pick_video_file, card_video_put, card_video_remove, card_game_info, card_media, card_badge, game_sha1, game_tracks, game_check, show_game, scan_media, scan_details, card_delete, card_rename, card_title, card_set, card_details, backup_folder, pick_backup_folder, card_backup, card_backup_stop, show_backup, game_parts, game_save_music, card_compress_offer, card_compress, card_compress_stop, pick_replace_file, card_replace_preview, card_replace, card_replace_stop, pick_missing_file, card_add_missing, scummvm_info, card_scummvm, card_scummvm_save, stop_scan,

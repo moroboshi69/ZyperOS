@@ -967,6 +967,8 @@ img.zy, .zy img { image-rendering: pixelated; display: block; }
 /* (#bottom: above addfiles.css's #bottom > .note, which would size the row to the words the marquee shows) */
 #bottom > #note.mq-off { visibility: hidden; flex: 1 1 0; min-width: 0; }
 #pending-n.mq-off, #note-spin.mq-off { display: none !important; }
+/* (a message only the marquee shows: app.js, noteMore) */
+#bottom > #note-more { display: none !important; }
 #bottom.mq-on { padding-top: 40px; }
 /* the line: a soft raised strip in the page's own neutral, lit a little more in the middle, a hairline under it and a
    faint light along its top */

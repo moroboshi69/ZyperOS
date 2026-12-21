@@ -69,6 +69,10 @@ pub struct Unit {
     pub game: Option<BeeGame>,
     /// A .7z: its entries' names and sizes
     pub sevenz: Option<Vec<(String, u64)>>,
+    /// What a disc not read yet can likely be made into, by its system and
+    /// type: one on an old card's Linux partition (games.rs, from_card),
+    /// read when it is copied; its sizes not known before
+    pub guess: Vec<Make>,
 }
 
 impl Unit {
@@ -106,12 +110,14 @@ pub struct Info {
     pub unpacked: u64,
     /// Lossless isn't for it (Beehive's cores for discs have no FLAC)
     pub no_flac: bool,
+    /// Its sizes made aren't known: a disc not read yet (Unit::guess)
+    pub unknown: bool,
 }
 
 /// Looks at one disc or cartridge's main file
 pub fn unit(main: &Path, files: &[PathBuf]) -> Unit {
     let ext = main.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
-    let mut u = Unit { game: None, sevenz: None };
+    let mut u = Unit { game: None, sevenz: None, guess: Vec::new() };
     match ext.as_str() {
         "7z" => u.sevenz = list_7z(main).ok(),
         "cue" | "iso" | "gdi" | "chd" => u.game = BeeGame::open(main).ok(),
@@ -179,6 +185,10 @@ pub fn info_measured(units: &[Unit], measured: &[Option<Measured>]) -> Info {
                 }
                 BeeGame::Psp(p) => chd = (p.bytes as f64 * CHD_RATIO) as u64,
             }
+        }
+        if u.game.is_none() && !u.guess.is_empty() {
+            mine.extend(u.guess.iter().copied());
+            out.unknown = true;
         }
         if let Some(entries) = &u.sevenz {
             mine.push(Make::Zip);

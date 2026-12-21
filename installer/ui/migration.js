@@ -156,7 +156,9 @@
 	const sysOf = (it) => /^(Roms|Saves)\//.test(it.to) ? it.to.split("/")[1] : null;
 	const sysOn = (it) => { const s = sysOf(it); return !s || M.sys[s] !== false; };
 	// Advanced, from a folder: Add Files sends the games, music and videos itself (its tabs list them)
-	const viaAddFiles = (it) => M.adv && M.from && M.from.src && M.from.src.kind === "folder" && ["game", "music", "menumusic", "video"].includes(it.kind);
+	// (from an old card's Linux partition, its games: the Games tab lists them too, from_card in games.rs)
+	const viaAddFiles = (it) => M.adv && M.from && M.from.src && (M.from.src.kind === "folder" ? ["game", "music", "menumusic", "video"].includes(it.kind)
+		: M.from.src.kind === "ext4" && it.kind === "game");
 	const kept = () => M.plan ? M.plan.items.filter((it) => M.on[KIND[it.kind]] !== false && sysOn(it)) : [];
 	const need = () => kept().filter((it) => !viaAddFiles(it)).reduce((t, it) => t + it.bytes, 0)
 		+ (M.adv ? picked().reduce((t, x) => t + x.bytes, 0) : 0);
@@ -685,10 +687,22 @@
 		filledFrom = null;
 	}
 	function fillFromOld(again) {
-		if (!M.plan || !M.from || !M.from.src || M.from.src.kind !== "folder") return;
+		if (!M.plan || !M.from || !M.from.src) return;
 		if (filledFrom === M.from.key && !again) return;
 		unfill();
 		filledFrom = M.from.key;
+		// an old card's Linux partition: its games looked through where the installer reads them into (main.rs,
+		// import_card_games), named for the card
+		if (M.from.src.kind === "ext4") {
+			const from = M.from;
+			invoke("import_card_games", { source: from.src, games: from.games || "" }).then((at) => {
+				if (filledFrom !== from.key) return;
+				PATH_NAMES.set(at, (srcName(from) || "Old") + " card");
+				if (!state.games.paths.includes(at)) { filled.games.push(at); addGamePaths([at]); }
+			}).catch((e) => { M.error = sentence(String(e && e.message || e)); render(); });
+			return;
+		}
+		if (M.from.src.kind !== "folder") return;
 		const root = M.from.src.path.replace(/\/+$/, "");
 		const games = M.from.games ? String(M.from.games) : root;
 		const gp = games.startsWith("/") || /^[A-Z]:/i.test(games) ? games : root + "/" + games;
@@ -736,7 +750,9 @@
 		const none = !M.from && !flowing;
 		$("mig-sum").textContent = none || !M.plan ? "" : rows.filter(([k]) => M.on[k] !== false).length + " of " + rows.length;
 		const key = JSON.stringify([M.on, M.sys, M.from && M.from.key, M.from && M.from.src, !!M.plan, M.reading, M.error, M.backup, M.pct, pick, none,
-			sources().map((s) => s.key + s.os), [...migOpen], free()]);
+			sources().map((s) => s.key + s.os), [...migOpen], free(),
+			// (the room line counts the games selected in the other tabs: need)
+			M.adv ? need() : 0]);
 		if (migPanel.dataset.key === key) return;
 		migPanel.dataset.key = key;
 		if (none || !M.from) {

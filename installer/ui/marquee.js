@@ -97,7 +97,8 @@
 		if (!foot || !note || !next) return;
 		const working = work && !work.hidden;
 		const count = nb && !nb.hidden && nb.textContent.trim() ? nb : null;
-		const msgs = working ? [] : [note.textContent.trim() ? note : null, count].filter(Boolean);
+		const more = $$("note-more");
+		const msgs = working ? [] : [note.textContent.trim() ? note : null, more && more.textContent.trim() ? more : null, count].filter(Boolean);
 		note.classList.toggle("mq-off", !working);
 		if (nb) nb.classList.toggle("mq-off", !working);
 		const sp = $$("note-spin"); if (sp) sp.classList.toggle("mq-off", !working);
