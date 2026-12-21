@@ -602,9 +602,14 @@ async fn card_av_files(card: String, kind: audio::Kind, folder: String) -> Resul
 #[tauri::command]
 async fn card_apply_changes(app: AppHandle, card: String, ops: Vec<cardav::Op>) -> Result<Vec<cardav::Applied>, String> {
     let volume = card_volume(&card)?;
-    tauri::async_runtime::spawn_blocking(move || cardav::apply(&volume, &ops, &mut |p| { let _ = app.emit("card-changes", p); }))
+    log_line!("card changes: {}", ops.len());
+    let done = tauri::async_runtime::spawn_blocking(move || cardav::apply(&volume, &ops, &mut |p| { let _ = app.emit("card-changes", p); }))
         .await
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.to_string())?;
+    for a in done.iter().filter(|a| !a.done) {
+        log_line!("card change not made: {}: {}", a.what, a.error.as_deref().unwrap_or("(no reason given)"));
+    }
+    Ok(done)
 }
 
 /// Make .m3u on the card (cardm3u.rs): `discs`, launch files in the
@@ -1641,6 +1646,15 @@ fn log_path() -> Result<String, String> {
     applog::path().map(|p| p.to_string_lossy().into_owned()).ok_or_else(|| "The installer has no log file this time.".into())
 }
 
+/// A line from the page in the log: its errors, and each command that
+/// failed (app.js). Held to 4 KB, a line at a time
+#[tauri::command]
+fn log_page(line: String) {
+    let mut line: String = line.chars().filter(|c| *c != '\r').take(4096).collect();
+    line = line.replace('\n', " | ");
+    log_line!("page: {line}");
+}
+
 /// This run's log file shown in the file manager, as show_backup does
 #[tauri::command]
 fn show_log() -> Result<(), String> {
@@ -1877,6 +1891,7 @@ fn scan_details(app: AppHandle, scan: u64, id: usize) -> Result<Option<esmedia::
 /// `groups`: discs the player put together as one game, each made one
 /// after the folders' looks are joined (games::regroup)
 async fn scan_games(app: AppHandle, paths: Vec<String>, card: Option<String>, media: Option<games::MediaLook>, groups: Option<Vec<games::DiscGroup>>) -> Result<games::Scan, String> {
+    log_line!("look: {} folders: {}", paths.len(), paths.join(" | "));
     // what of the games' lists and media to read: the Covers and videos
     // switches on
     let want = media.unwrap_or(games::MediaLook::ALL);
@@ -1983,7 +1998,22 @@ async fn scan_games(app: AppHandle, paths: Vec<String>, card: Option<String>, me
         all.extend(looked);
     }
     *kept = Some(scan.clone());
+    log_scan(&scan, stopped);
     Ok(scan)
+}
+
+/// A look in the log: its games by shelf, and each file left out with why
+fn log_scan(scan: &games::Scan, stopped: bool) {
+    let mut by: std::collections::BTreeMap<&str, usize> = Default::default();
+    for g in &scan.games {
+        *by.entry(g.tag.as_deref().unwrap_or("no shelf")).or_default() += 1;
+    }
+    let shelves: Vec<String> = by.iter().map(|(t, n)| format!("{t} {n}")).collect();
+    log_line!("look: {} games{} ({}); {} left out", scan.games.len(), if stopped { ", stopped part way" } else { "" },
+              shelves.join(", "), scan.left_out.len());
+    for l in &scan.left_out {
+        log_line!("left out: {}: {}", l.path, l.why);
+    }
 }
 
 /// Every BIOS the installer knows, and which the card (`card`, by its id)
@@ -2850,6 +2880,16 @@ fn add_games(
     // Each file read back and compared after it's written, as the Review
     // page's switch says (off: Beehive's Send doesn't)
     let put = |d: &Path, n: &str, f: &Path| games::put_file(d, n, f, check);
+    // The log: what was chosen, by shelf and what each is made into
+    {
+        let mut by: std::collections::BTreeMap<(&str, String), usize> = Default::default();
+        for j in jobs {
+            *by.entry((j.tag, format!("{:?}", j.make).to_lowercase())).or_default() += 1;
+        }
+        let shelves: Vec<String> = by.iter().map(|((t, m), n)| format!("{t} {n} as {m}")).collect();
+        log_line!("copy: {} games ({}); {} BIOS files; {} audio and video files; read back: {check}; resume: {resume}",
+                  jobs.len(), shelves.join(", "), bios.len(), av.len());
+    }
     let card = cards::list()
         .into_iter()
         .find(|c| c.id == card_id)
@@ -3073,6 +3113,8 @@ fn add_games(
         let resolved: std::cell::RefCell<std::collections::HashSet<usize>> = Default::default();
         let mut copied_n = 0usize;
         tell(writer::Progress::GameCopy { done, total });
+        // (the log: each shelf as its first game starts)
+        let mut shelf_now: Option<&'static str> = None;
         // One game onto the card; false: the copy stops (the card gone or
         // full, or stopped)
         let mut copy = |it: games::Item, total: u64, done: &mut u64, sent: &mut games::Sent, items: &mut Vec<games::Item>| -> bool {
@@ -3080,8 +3122,13 @@ fn add_games(
             let i = it.index;
             // Room for it on the card, looked at before it's copied
             let need: u64 = it.placed.files.iter().map(|f| games::on_disk(f.2)).sum();
-            if portmaster::free_bytes(&volume).is_some_and(|free| free < need) {
+            if let Some(free) = portmaster::free_bytes(&volume).filter(|&free| free < need) {
+                log_line!("copy: {} needs {} MB; the card has {} MB free", it.name, need / 1_000_000, free / 1_000_000);
                 return false;
+            }
+            if shelf_now != Some(it.placed.folder) {
+                shelf_now = Some(it.placed.folder);
+                log_line!("copy: Roms/{} ({} of {} games started)", it.placed.folder, copied_n, jobs.len());
             }
             step(GamesStep { stage: "send", index: copied_n, total: jobs.len(), name: it.name.clone(), job: Some(i), music: None, sizes: None, bytes: Some(bytes), of: None, to: None });
             copied_n += 1;
@@ -3563,6 +3610,7 @@ fn add_games(
     if keep.is_none() {
         let _ = std::fs::remove_dir_all(&work);
     }
+    sent.log();
     Ok(sent)
 }
 
@@ -3657,6 +3705,9 @@ fn start(app: AppHandle, running: State<Running>, card: String, size: u64, devic
     };
     let local = image.filter(|p| !p.is_empty()).map(PathBuf::from);
     let zip = zip.filter(|p| !p.is_empty()).map(PathBuf::from);
+    log_line!("start: {action} on a {} GB card for the {}; image: {}; PICO-8: {}; PortMaster: {portmaster}; games: {}; BIOS: {}; audio and video: {}",
+              size / 1_000_000_000, device.id(), local.as_ref().map(|p| p.display().to_string()).unwrap_or_else(|| "the release".into()),
+              zip.is_some(), games.as_ref().map_or(0, |g| g.len()), bios.as_ref().map_or(0, |b| b.len()), audio.as_ref().map_or(0, |a| a.len()));
     // The home's systems, for an erase only (the page's Systems step), and
     // checked before anything is downloaded
     let home_off = match job {
@@ -3844,10 +3895,10 @@ fn start(app: AppHandle, running: State<Running>, card: String, size: u64, devic
         // (cardclean.rs, a workaround)
         sweep_card(&card, size);
         let cancelled = matches!(&result, Err(e) if e == "cancelled");
-        if let Err(e) = &result {
-            if !cancelled {
-                log_line!("{action}: {e}");
-            }
+        match &result {
+            Ok(()) => log_line!("{action}: done"),
+            Err(_) if cancelled => log_line!("{action}: stopped"),
+            Err(e) => log_line!("{action}: failed: {e}"),
         }
         let (ok, message) = match result {
             Ok(()) => (true, String::new()),
@@ -4105,7 +4156,7 @@ fn main() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![test_build, import_detect, list_cards, latest_zyperos, installer_update, download_update,
-                                                 restart_to_update, open_installer_releases, log_path, show_log, music_there, check_image, pick_image, pick_bios, find_bios, card_bios_delete, bios_info, card_usage, index_card, session::session_load, session::session_save, session::session_clear, games_room, measure_game, pm_prefetch, pm_prefetch_stop, session::made_kept, session::made_clear, pause_compressing, compress_ahead, track_open, track_read, track_close, cover_bytes, handheld_screen, compress_ahead_av, pick_av, scan_audio, card_audio, card_audio_delete, audio_bytes, video_encoder, open_games, eject_card, card_av_files, card_apply_changes, card_make_m3u, m3u_plan,
+                                                 restart_to_update, open_installer_releases, log_path, show_log, log_page, music_there, check_image, pick_image, pick_bios, find_bios, card_bios_delete, bios_info, card_usage, index_card, session::session_load, session::session_save, session::session_clear, games_room, measure_game, pm_prefetch, pm_prefetch_stop, session::made_kept, session::made_clear, pause_compressing, compress_ahead, track_open, track_read, track_close, cover_bytes, handheld_screen, compress_ahead_av, pick_av, scan_audio, card_audio, card_audio_delete, audio_bytes, video_encoder, open_games, eject_card, card_av_files, card_apply_changes, card_make_m3u, m3u_plan,
                                                  check_pico8, pick_pico8, portmaster_latest, boards, start,
                                                  cancel, prefetch, prefetch_stop, handheld_release, pick_games, scan_games, card_games, art_fetch, art_kept, art_forget, pick_art_file, card_art_put, card_art_remove, pick_video_file, card_video_put, card_video_remove, card_game_info, card_media, card_badge, game_sha1, game_tracks, game_check, show_game, scan_media, scan_details, card_delete, card_rename, card_title, card_set, card_details, backup_folder, pick_backup_folder, card_backup, card_backup_stop, show_backup, game_parts, game_save_music, card_compress_offer, card_compress, card_compress_stop, pick_replace_file, card_replace_preview, card_replace, card_replace_stop, pick_missing_file, card_add_missing, scummvm_info, card_scummvm, card_scummvm_save, stop_scan,
             pick_keep_folder,

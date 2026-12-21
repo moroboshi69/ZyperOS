@@ -16,7 +16,7 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 /// The runs kept: this one's file and the ones before it
 pub const KEEP: usize = 5;
 /// One run's file at most; past it one line says so and the rest is left out
-pub const CAP: u64 = 1 << 20;
+pub const CAP: u64 = 8 << 20;
 /// This run's file's name; those before it are installer.1.log and on
 pub const NAME: &str = "installer.log";
 

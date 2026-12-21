@@ -25,7 +25,26 @@
 
 const $ = (id) => document.getElementById(id);
 const TAURI = window.__TAURI__ || null;
-const invoke = TAURI ? TAURI.core.invoke : demo().invoke;
+const invokeRaw = TAURI ? TAURI.core.invoke : demo().invoke;
+// A line in the installer's log (applog.rs): what the page did that went wrong. Never waited on, and a log
+// that can't take it says nothing
+function logPage(line) {
+	if (TAURI) invokeRaw("log_page", { line: String(line) }).catch(() => {});
+}
+// Every command; one that fails is in the log with its error (its arguments are left out: they're the
+// player's paths and picks, and can be large)
+// This run's log shown in the file manager (the finished page's Show Log)
+// (one that can't be shown says why beside the button)
+function showLog(btn) {
+	const said = btn.nextElementSibling;
+	said.textContent = "";
+	if (!TAURI) { said.textContent = " (demo: the log opens in " + (isMac ? "Finder" : "the file manager") + " here)"; return; }
+	invoke("show_log").catch((e) => { said.textContent = " " + sentence(String(e)); });
+}
+const invoke = (cmd, args) => invokeRaw(cmd, args).catch((e) => { logPage(cmd + " failed: " + e); throw e; });
+// The page's own errors, and promises that failed with nothing to catch them
+window.addEventListener("error", (e) => logPage("error: " + e.message + " at " + (e.filename || "").split("/").pop() + ":" + e.lineno + ":" + e.colno + (e.error && e.error.stack ? " | " + e.error.stack : "")));
+window.addEventListener("unhandledrejection", (e) => logPage("unhandled: " + (e.reason && e.reason.stack ? e.reason.stack : String(e.reason))));
 const listen = TAURI ? TAURI.event.listen : demo().listen;
 
 // Every device the page knows, in its order: cards.rs's DEVICES, whose test
@@ -1241,6 +1260,7 @@ function go(step) {
 	if (state.step === "games" && step !== "games") state.games.compressIds = [];
 	// On from the handheld page: its image downloads (prefetchSync)
 	if (FLOW.indexOf(step) > FLOW.indexOf("device")) state.deviceOk = state.device;
+	if (state.step !== step) logPage("step: " + step);
 	state.step = step;
 	if (step === "games" && state.games.paths.length && !state.games.scan && !state.games.scanning) scanGames();
 	state.reached = Math.max(state.reached, FLOW.indexOf(step));
@@ -8019,6 +8039,7 @@ async function begin() {
 	if (!card || blocker(card) || (state.step !== "review" && state.step !== "summary")) return;
 	if (gamesFirst()) return installFirst(card);
 	const c = planFor(card);
+	logPage("start clicked: " + c.action + (c.gamesNow ? " with games" : "") + ", " + c.games.length + " games");
 	let picks = null;
 	if (c.action === "games" || c.gamesNow) {
 		// The rest of a send the card's removal stopped, as asked then
@@ -9853,6 +9874,7 @@ $("finished-rest").addEventListener("click", () => {
 
 // Done: the next card, for the same handheld. Back (a stop, a problem): the
 // review again, every choice as it was
+$("finished-log").addEventListener("click", (e) => showLog(e.currentTarget));
 $("finished-back").addEventListener("click", () => {
 	state.games.rest = null;
 	state.deviceOk = state.device;

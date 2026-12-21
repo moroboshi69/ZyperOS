@@ -905,6 +905,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		zApp.popClose();
 		if (d.getElementById("mk-px")) return;
 		const steps = DEMO ? PX() : PXreal(), res = steps.map(() => null);
+		logPage("fixer opened: " + steps.map((st) => st.where + ": " + st.what + " (" + st.items.length + ")").join("; "));
 		// what was fixed, for Review's Fixes row (not opening the BIOS tab, not keeping things as they are, not failures)
 		const pub = () => { w.__mkFixRes = steps.map((st, k) => res[k] && res[k].fixed && st.where !== "BIOS" && !/^Kept/.test(res[k].text) ? { card: st.where === "SD card", what: st.what, text: res[k].text } : null).filter(Boolean); };
 		let i = 0, one = -1, oneRes = [];
@@ -1147,6 +1148,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		};
 		const done = (t) => {
 			const st = steps[i];
+			logPage("fixer: " + st.where + ": " + st.what + " (" + st.items.length + "): " + (t ? (one >= 0 ? "one fixed: " : "fixed: ") + t : "skipped"));
 			if (one >= 0) {
 				oneRes[one] = t;
 				if (one + 1 < st.items.length) { one++; if (!t) zWince(); return swap(1); }

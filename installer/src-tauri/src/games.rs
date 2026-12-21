@@ -1999,6 +1999,41 @@ pub struct Sent {
     pub copied_items: Vec<usize>,
 }
 
+impl Sent {
+    /// What the copy did, in the log: its counts, then every game, cover,
+    /// video, BIOS file and audio file not copied, each with why, in full
+    /// (the finished page names only the first few)
+    pub fn log(&self) {
+        log_line!("copy: {} games copied ({} MB, {} made into something first), {} on the card already, {} not copied{}",
+                  self.copied, self.bytes / 1_000_000, self.made, self.already_there, self.failed.len(),
+                  if self.stopped { "; stopped" } else { "" });
+        if let Some(rest) = &self.card_removed {
+            log_line!("copy: the card was taken out; {} games not sent", rest.len());
+        }
+        if let Some(rest) = &self.card_full {
+            log_line!("copy: the card is full; {} games not sent", rest.len());
+        }
+        let m = &self.media;
+        log_line!("copy: lists: {} entries, {} covers, {} videos; {} not copied", m.entries, m.covers, m.videos, m.failed.len());
+        log_line!("copy: box art for {} games; {} got none", self.covers, self.no_cover.len());
+        log_line!("copy: {} BIOS files; {} not copied", self.bios.len(), self.bios_failed.len());
+        log_line!("copy: {} audio and video files, {} on the card already; {} not copied", self.audio, self.audio_there, self.audio_failed.len());
+        let each = |what: &str, list: &[(String, String)]| {
+            for (name, why) in list {
+                log_line!("not copied: {what}: {name}: {why}");
+            }
+        };
+        each("game", &self.failed);
+        each("cover or video", &m.failed);
+        each("box art", &self.no_cover);
+        each("BIOS file", &self.bios_failed);
+        each("audio or video file", &self.audio_failed);
+        for (name, why) in m.as_they_were.iter().chain(&self.audio_as_they_were) {
+            log_line!("copied as it was (not made smaller): {name}: {why}");
+        }
+    }
+}
+
 /// One game to send: its name, as laid out, and whether it overwrites
 pub struct Item {
     pub index: usize,
