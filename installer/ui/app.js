@@ -9759,6 +9759,8 @@ function finish(f) {
 		if (mig && mig.copied) parts.push(plural(mig.copied, "file", "files") + " from the old card");
 		if (mig && mig.backups) parts.push(plural(mig.backups, "older save", "older saves") + " kept as .bak");
 		if (mig && mig.left.length) parts.push(plural(mig.left.length, "file", "files") + " left as the card had " + (mig.left.length === 1 ? "it" : "them"));
+		if (mig && mig.dreamcastFull && mig.dreamcastFull.length) parts.push(plural(mig.dreamcastFull.length, "Dreamcast save", "Dreamcast saves") + " not copied: the memory card is full");
+		if (mig && mig.dreamcastGames && mig.dreamcastGames.length) parts.push(plural(mig.dreamcastGames.length, "VMU game", "VMU games") + " not copied");
 		const failed = sent ? sent.failed : [];
 		// Games with no cover, and why: none that fits, or GitHub not reached
 		const noCover = sent && sent.noCover && sent.noCover.length ? " No box art for " + sent.noCover.map(([n, why]) => n + " (" + why + ")").join("; ") + "." : "";
@@ -11562,6 +11564,8 @@ function demo() {
 					}
 				}
 				for (const b of ["scph5501.bin", "gba_bios.bin"]) add("bios", (rock ? "bios/" : "Bios/PS/") + b, "Bios/" + b, 524288);
+				// a Dreamcast memory card with 4 saves (migplan.rs, Item.holds)
+				items.push({ kind: "vmu", from: rock ? "bios/dc/vmu_save_A1.bin" : "Bios/dc/vmu_save_A1.bin", to: "Bios/dc/vmu_save_A1.bin", bytes: 131072, modified: 1766300000, convert: null, shelf: null, holds: 4 });
 				for (let i = 0; i < (rock ? 24 : 0); i++) add("music", "roms/music/Song " + (i + 1) + ".mp3", "Music/Song " + (i + 1) + ".mp3", 6e6);
 				if (rock) add("gamelist", "roms/snes/gamelist.xml", "Roms/Super Nintendo (SFC)/gamelist.xml", 40000);
 				else add("collection", "Collections/RPGs.txt", "Collections/RPGs.txt", 900);

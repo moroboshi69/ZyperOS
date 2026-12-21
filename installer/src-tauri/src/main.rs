@@ -48,6 +48,7 @@ mod ext4card;
 mod migbackup;
 mod migcopy;
 mod migplan;
+mod vmu;
 mod migsource;
 mod otheros;
 mod pico8;

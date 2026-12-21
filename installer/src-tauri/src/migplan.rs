@@ -64,6 +64,9 @@ pub enum Kind {
     /// A ZyperOS card's library (favorites, play time, achievements, its games' details), merged into the new
     /// card's (migcopy.rs)
     Library,
+    /// A Dreamcast memory card, merged save by save into the card's one (vmu.rs): every one a system keeps
+    /// (Knulli's one a controller port, A1 to D1) into ZyperOS's one
+    Vmu,
 }
 
 /// What is done to a file on its way, beyond the copy
@@ -99,6 +102,9 @@ pub struct Item {
     /// (PSP/SAVEDATA/<its id>), copied only where the card has no folder of that name, never mixed with one there
     #[serde(default)]
     pub whole: Option<String>,
+    /// The saves it holds, for a Dreamcast memory card
+    #[serde(default)]
+    pub holds: Option<u32>,
 }
 
 /// One thing that doesn't come over, and why
@@ -425,7 +431,7 @@ fn save_ext(x: &str) -> &str {
 }
 
 fn item(kind: Kind, from: &str, to: &str, e: &Entry, convert: Option<Convert>, shelf: &'static str) -> Item {
-    Item { kind, from: from.to_string(), to: to.to_string(), bytes: e.bytes, modified: e.modified, convert, shelf: Some(shelf.to_string()), whole: None }
+    Item { kind, from: from.to_string(), to: to.to_string(), bytes: e.bytes, modified: e.modified, convert, shelf: Some(shelf.to_string()), whole: None, holds: None }
 }
 
 /// A folder of plain files (BIOS, music, video) to one on the card, its
@@ -446,6 +452,7 @@ fn plain(r: &Reader, dir: &str, to: &str, kind: Kind, plan: &mut Plan, flatten_t
             convert: None,
             shelf: None,
             whole: None,
+            holds: None,
         });
     }
     if row.files > 0 {
@@ -486,6 +493,7 @@ pub fn plan(r: &Reader, os: Option<Os>, games: &str) -> Plan {
     let first = |list: &[&str]| list.iter().find_map(|d| find(r, d));
     if let Some(d) = first(p.bios) {
         plain(r, &d, "Bios", Kind::Bios, &mut plan, os == Some(Os::MinUI));
+        memory_cards(r, &mut plan, "Bios/dc/vmu_save_A1.bin");
     }
     if let Some(d) = first(p.menu_music) {
         plain(r, &d, "Menu Music", Kind::MenuMusic, &mut plan, false);
@@ -565,7 +573,8 @@ pub fn plan(r: &Reader, os: Option<Os>, games: &str) -> Plan {
     let parent = |p: &str| p.rsplit_once('/').map_or(String::new(), |(d, _)| d.to_string());
     plan.items.retain(|i| {
         // (the accounts are rows of the settings' database, not a file of their own)
-        let fresh = i.kind == Kind::Accounts || seen.insert(i.to.to_lowercase());
+        // (and every Dreamcast memory card goes into the card's one)
+        let fresh = matches!(i.kind, Kind::Accounts | Kind::Vmu) || seen.insert(i.to.to_lowercase());
         if !fresh {
             *doubles.entry((parent(&i.from), parent(&i.to))).or_default() += 1;
         }
@@ -618,6 +627,7 @@ fn save_by_name(dir: &str, f: &Entry, shelf: &'static str, folder: &str, os: Opt
         convert,
         shelf: Some(shelf.to_string()),
         whole: None,
+        holds: None,
     });
 }
 
@@ -625,6 +635,49 @@ fn save_by_name(dir: &str, f: &Entry, shelf: &'static str, folder: &str, os: Opt
 /// emulators wrote them): Saves/<game>.<type> and Saves/<its system>/<game>.<type> (src/syncd.c's
 /// syncd_save_dir), with their clocks (.rtc); the states in .userdata/shared/.zyperos/<its system>/, each slot
 /// with its picture (src/gamedel.c), not the one Undo keeps. Their backups (.bak) stay on the old card
+/// A Flycast memory card's name: vmu_save_<port A-D><slot 1-2>.bin
+fn is_vmu(name: &str) -> bool {
+    let n = name.to_ascii_lowercase();
+    n.strip_prefix("vmu_save_").and_then(|r| r.strip_suffix(".bin")).is_some_and(|p| {
+        let b = p.as_bytes();
+        b.len() == 2 && (b'a'..=b'd').contains(&b[0]) && (b'1'..=b'2').contains(&b[1])
+    })
+}
+
+/// The Dreamcast memory cards among the BIOS just planned (Knulli's in bios/, RetroArch's Flycast's in bios/dc/,
+/// a ZyperOS card's in Bios/dc/), each made one to merge into the card's `to` (vmu.rs), A1 first: one with no
+/// saves left out, one that can't be read said so
+fn memory_cards(r: &Reader, plan: &mut Plan, to: &str) {
+    let base = |p: &str| p.rsplit('/').next().unwrap_or(p).to_string();
+    let mut cards: Vec<Item> = Vec::new();
+    plan.items.retain(|i| {
+        if i.kind == Kind::Bios && is_vmu(&base(&i.from)) {
+            cards.push(i.clone());
+            return false;
+        }
+        true
+    });
+    cards.sort_by_key(|i| base(&i.from).to_ascii_lowercase());
+    for i in cards {
+        memory_card(r, plan, i, to);
+    }
+}
+
+/// One Dreamcast memory card, to merge into the card's `to`, with the saves it holds: one with none left out,
+/// one that can't be read said so
+fn memory_card(r: &Reader, plan: &mut Plan, mut i: Item, to: &str) {
+    match r.read(&i.from).and_then(|b| crate::vmu::image(&b)).and_then(|img| crate::vmu::saves(&img)) {
+        Ok(s) if s.is_empty() => {}
+        Ok(s) => {
+            i.kind = Kind::Vmu;
+            i.to = to.to_string();
+            i.holds = Some(s.len() as u32);
+            plan.items.push(i);
+        }
+        Err(e) => plan.skipped.push(Skip { path: i.from, reason: e, files: 1 }),
+    }
+}
+
 fn zyperos_saves(r: &Reader, stems: &BTreeMap<String, Vec<&'static str>>, plan: &mut Plan) {
     const BATTERY: [&str; 4] = ["srm", "sav", "dsv", "rtc"];
     let one = |shelf: Option<&'static str>, from: String, f: &Entry, kind: Kind, plan: &mut Plan| {
@@ -637,6 +690,7 @@ fn zyperos_saves(r: &Reader, stems: &BTreeMap<String, Vec<&'static str>>, plan: 
             convert: None,
             shelf: shelf.map(str::to_string),
             whole: None,
+            holds: None,
         });
     };
     if let Some(saves) = find(r, "saves") {
@@ -647,6 +701,17 @@ fn zyperos_saves(r: &Reader, stems: &BTreeMap<String, Vec<&'static str>>, plan: 
                     // flat: the game it is named for says its system, where only one has that name
                     let shelf = stems.get(&stem(&e.name).to_lowercase()).filter(|v| v.iter().collect::<BTreeSet<_>>().len() == 1).map(|v| v[0]);
                     one(shelf, from, &e, Kind::Save, plan);
+                }
+                continue;
+            }
+            // the standalone Flycast's memory card (config/systems.cfg), to its place
+            if e.name == "flycast" {
+                let mut cards: Vec<Entry> = r.list(&from).into_iter().filter(|f| !f.dir && is_vmu(&f.name)).collect();
+                cards.sort_by_key(|f| f.name.to_ascii_lowercase());
+                for f in cards {
+                    let it = Item { kind: Kind::Vmu, from: join(&from, &f.name), to: String::new(), bytes: f.bytes, modified: f.modified,
+                                    convert: None, shelf: None, whole: None, holds: None };
+                    memory_card(r, plan, it, "Saves/flycast/vmu_save_A1.bin");
                 }
                 continue;
             }
@@ -684,7 +749,7 @@ fn handhelds(r: &Reader, plan: &mut Plan) {
         let dir = join(&ud, &dev.name);
         let files = r.list(&dir);
         let one = |kind: Kind, from: String, e: &Entry, plan: &mut Plan| {
-            plan.items.push(Item { kind, to: from.clone(), from, bytes: e.bytes, modified: e.modified, convert: None, shelf: None, whole: None });
+            plan.items.push(Item { kind, to: from.clone(), from, bytes: e.bytes, modified: e.modified, convert: None, shelf: None, whole: None, holds: None });
         };
         let Some(db) = files.iter().find(|e| !e.dir && e.name == "zyperos.db") else { continue };
         let from = join(&dir, &db.name);
@@ -734,6 +799,7 @@ fn psp_saves(r: &Reader, stick: &str, plan: &mut Plan) {
                 convert: None,
                 shelf: Some("PSP".to_string()),
                 whole: Some(whole.clone()),
+                holds: None,
             });
         }
     }
@@ -752,6 +818,7 @@ fn collections(r: &Reader, plan: &mut Plan) {
             convert: Some(Convert::Lines),
             shelf: None,
             whole: None,
+            holds: None,
         });
     }
 }

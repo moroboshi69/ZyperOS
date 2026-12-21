@@ -46,6 +46,12 @@ pub struct Sent {
     pub backups: u32,
     /// Files left because the card had another of the same name
     pub left: Vec<String>,
+    /// Dreamcast saves left out: the card's memory card had too few free blocks (vmu.rs)
+    #[serde(rename = "dreamcastFull")]
+    pub dreamcast_full: Vec<String>,
+    /// VMU games (mini-games) left out: one is never moved on a memory card (vmu.rs)
+    #[serde(rename = "dreamcastGames")]
+    pub dreamcast_games: Vec<String>,
 }
 
 /// The library tables, as src/db.c makes them (SCHEMA, GAMES_SCHEMA, USER_TITLES_SCHEMA, SS_MISS_SCHEMA)
@@ -233,6 +239,8 @@ pub fn write(
     let mut whole: std::collections::HashMap<&str, bool> = std::collections::HashMap::new();
     // each state's picture goes where its state went: the ending its backup name took (".bak"), or "" for its own
     let mut states: std::collections::HashMap<String, String> = std::collections::HashMap::new();
+    // each Dreamcast memory card of the card, kept as a backup once, before this copy first changes it
+    let mut vmu_kept: std::collections::HashSet<String> = std::collections::HashSet::new();
     for (i, it) in m.items.iter().enumerate() {
         if cancelled() {
             return Err("Stopped.".into());
@@ -261,6 +269,29 @@ pub fn write(
             }
             Kind::Accounts => {
                 merge_db(&r, it, &to, cache, DEVICE_SCHEMA, ACCOUNTS)?;
+                sent.copied += 1;
+                continue;
+            }
+            Kind::Vmu => {
+                let old = crate::vmu::image(&r.read(&it.from)?)?;
+                let had = to.exists();
+                let mut img = if had {
+                    crate::vmu::image(&std::fs::read(&to).map_err(|e| format!("{}: {e}", to.display()))?)?
+                } else {
+                    crate::vmu::blank()
+                };
+                let merged = crate::vmu::merge(&mut img, &old)?;
+                sent.dreamcast_full.extend(merged.full);
+                sent.dreamcast_games.extend(merged.games);
+                if merged.added + merged.replaced == 0 {
+                    continue;
+                }
+                if had && vmu_kept.insert(it.to.clone()) {
+                    let bak = backup_name(&dir, &name);
+                    std::fs::copy(&to, dir.join(&bak)).map_err(|e| format!("{}: {e}", to.display()))?;
+                    sent.backups += 1;
+                }
+                put_many(&[(dir.clone(), name.clone(), img.as_slice())], &mut |_| {}, &|| false, check)?;
                 sent.copied += 1;
                 continue;
             }
@@ -609,6 +640,54 @@ mod tests {
         let accounts: Vec<Item> = p.items.iter().filter(|i| i.kind == Kind::Accounts).cloned().collect();
         assert_eq!(get(accounts), "language=fr look.accent=green ra.token=t ra.user=me volume=12");
         for d in [old, card] {
+            std::fs::remove_dir_all(d).unwrap();
+        }
+    }
+
+    #[test]
+    fn dreamcast_memory_cards_merge() {
+        use crate::vmu::tests::card as vmu;
+        let names = |b: &[u8]| {
+            let mut n: Vec<String> = crate::vmu::saves(&crate::vmu::image(b).unwrap()).unwrap().into_iter().map(|s| s.name).collect();
+            n.sort();
+            n
+        };
+        let old = temp("vmu");
+        let card = temp("vmu-card");
+        // Knulli's four, one a controller port: A1 empty (as on a real card), B1 and C1 with saves
+        put_at(&old, "userdata/bios/vmu_save_A1.bin", &crate::vmu::blank());
+        put_at(&old, "userdata/bios/vmu_save_B1.bin", &vmu(&[("SONICADV_INT", 10, 0x02, 1)]));
+        put_at(&old, "userdata/bios/vmu_save_C1.bin", &vmu(&[("SHENMUE_____", 20, 0x01, 2)]));
+        put_at(&old, "userdata/bios/dc_boot.bin", b"bios");
+        put_at(&old, "roms/dreamcast/Shenmue.chd", b"g");
+        // the ZyperOS card's own, with an older Sonic and a game of its own
+        put_at(&card, "Bios/dc/vmu_save_A1.bin", &vmu(&[("SONICADV_INT", 8, 0x01, 3), ("CRAZYTAXI___", 4, 0x05, 4)]));
+        let src = Source::Folder { path: old.clone() };
+        let p = plan(&Reader::open(&src).unwrap(), Some(Os::Knulli), "roms");
+        let cards: Vec<(&str, &str, Option<u32>)> = p.items.iter().filter(|i| i.kind == Kind::Vmu).map(|i| (i.from.as_str(), i.to.as_str(), i.holds)).collect();
+        assert_eq!(cards, [("userdata/bios/vmu_save_B1.bin", "Bios/dc/vmu_save_A1.bin", Some(1)),
+                           ("userdata/bios/vmu_save_C1.bin", "Bios/dc/vmu_save_A1.bin", Some(1))]);
+        assert!(p.items.iter().any(|i| i.kind == Kind::Bios && i.to == "Bios/dc_boot.bin"));
+        let m = Migration { source: src, items: p.items.into_iter().filter(|i| i.kind == Kind::Vmu).collect() };
+        let sent = write(&card, &m, &card.join(".cache"), false, &mut |_, _| {}, &|| false).unwrap();
+        let after = std::fs::read(card.join("Bios/dc/vmu_save_A1.bin")).unwrap();
+        assert_eq!(after.len(), crate::vmu::SIZE);
+        assert_eq!(names(&after), ["CRAZYTAXI___", "SHENMUE_____", "SONICADV_INT"].map(String::from));
+        // the card's own, as it was, kept once
+        assert_eq!(names(&std::fs::read(card.join("Bios/dc/vmu_save_A1.bin.bak")).unwrap()), ["CRAZYTAXI___", "SONICADV_INT"].map(String::from));
+        assert!(!card.join("Bios/dc/vmu_save_A1.bin.bak2").exists());
+        assert_eq!((sent.copied, sent.backups), (2, 1));
+
+        // from a ZyperOS card: the standalone Flycast's to its own place, onto a card with none
+        let zy = temp("vmu-zy");
+        let card2 = temp("vmu-zy-card");
+        put_at(&zy, "Saves/flycast/vmu_save_A1.bin", &vmu(&[("SOULCALIBUR_", 6, 0x01, 5)]));
+        let src = Source::Folder { path: zy.clone() };
+        let p = plan(&Reader::open(&src).unwrap(), Some(Os::ZyperOS), "Roms");
+        let m = Migration { source: src, items: p.items.into_iter().filter(|i| i.kind == Kind::Vmu).collect() };
+        write(&card2, &m, &card2.join(".cache"), false, &mut |_, _| {}, &|| false).unwrap();
+        assert_eq!(names(&std::fs::read(card2.join("Saves/flycast/vmu_save_A1.bin")).unwrap()), ["SOULCALIBUR_".to_string()]);
+        for d in [old, card, zy, card2] {
             std::fs::remove_dir_all(d).unwrap();
         }
     }
