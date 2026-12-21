@@ -526,7 +526,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 	const dlDone = () => {
 		dlWas = false;
 		const cs = pickAfter ? choices() : []; pickAfter = false;
-		if (cs.length) toast("Downloads complete. " + cs.length + (cs.length === 1 ? " item needs" : " items need") + " a choice in Artwork and Details.");
+		if (cs.length) toast("Downloads complete. " + cs.length + (cs.length === 1 ? " item needs" : " items need") + " a choice in Artwork.");
 		else toast("Downloads complete");
 	};
 	setInterval(tabDl, 250);
@@ -4571,7 +4571,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 			}
 		}, 200);
 	}
-	// ---- Artwork and Details: a tab with its settings at the top and every item's artwork below; a choice
+	// ---- Artwork (its details too): a tab with its settings at the top and every item's artwork below; a choice
 	// between matches is made in the item's row
 	const DL_ICON = '<svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path d="M8 2.5v8M4.6 7.4 8 10.8l3.4-3.4M3 13.5h10" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 	const mdlBusy = () => { const st = d.getElementById("mk-mstop"); return !!st && !st.hidden; };
@@ -4771,12 +4771,12 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 			const t = d.getElementById(id); if (!t) continue;
 			t.classList.toggle("mk-tabon", tabSel === k); t.setAttribute("aria-selected", tabSel === k);
 			const tn = [...t.childNodes].find((n) => n.nodeType === 3 && n.textContent.trim());
-			const name = { games: "Games", av: "Audio and Video", bios: "BIOS", media: "Artwork and Details" }[k];
+			const name = { games: "Games", av: "Audio and Video", bios: "BIOS", media: "Artwork" }[k];
 			if (tn && tn.textContent.trim() !== name) tn.textContent = name + " ";
 			const tip = { games: "Your games", av: "Your music, audiobooks and videos", bios: "BIOS files your games need", media: "Box art, album art, posters and details" }[k];
 			if (t.dataset.tip !== tip) t.dataset.tip = tip;
 		}
-		// Artwork and Details: a tab again, after BIOS
+		// Artwork: a tab again, after BIOS
 		{ const m = d.getElementById("src-media"), bt = d.getElementById("src-bios"); if (m && bt && bt.nextElementSibling !== m) bt.after(m); if (m) m.classList.remove("mk-mediabtn"); }
 		// the Games | Audio and Video buttons go: the tabs do it
 		const lk = d.getElementById("list-kind"); if (lk && lk.style.display !== "none") lk.style.display = "none";

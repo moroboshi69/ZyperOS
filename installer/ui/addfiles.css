@@ -592,7 +592,7 @@ section[data-step="compress"] .sec-head .sec-sw { margin-left: auto; }
 .mk-cza-k { color: var(--text); font-weight: 600; }
 .mk-cza-n { color: var(--text-dim); }
 .mk-cza-s { color: var(--text-soft); text-align: right; }
-/* the Artwork and Details tab: no Compress column (it's on the Compress page) */
+/* the Artwork tab: no Compress column (it's on the Compress page) */
 #mk-mstrip .media-col-small, #mk-mstrip .media-row select, #mk-mstrip .media-row .mk-fill { display: none !important; }
 /* the settings, one row per kind; the actions in one row under them */
 #mk-mstrip #media-head, #mk-mstrip .mk-dlwhat, #mk-mstrip .media-col-copy { display: none !important; }
@@ -609,7 +609,7 @@ section[data-step="compress"] .sec-head .sec-sw { margin-left: auto; }
 #mk-mstrip .mk-mgo #mk-mgo, #mk-mstrip .mk-mgo #mk-mstop { white-space: nowrap; }
 /* wide enough for the longest label, "Download Missing (999)", so its width never changes with the count */
 #mk-mstrip .mk-slot { width: 226px; }
-/* Artwork and Details */
+/* Artwork */
 #mk-mchoose { border: var(--frame) solid var(--edge); border-radius: 12px; padding: 12px 14px; display: flex; flex-direction: column; gap: 12px; }
 #mk-mchoose[hidden] { display: none; }
 .mk-mh { margin: 0; font-size: 14px; font-weight: 700; color: var(--text); }
