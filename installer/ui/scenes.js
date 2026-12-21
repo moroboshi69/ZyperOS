@@ -538,10 +538,10 @@ function sceneRun(lane, kind, ctl) {
 
 	// 1 · The morning paper
 	async function paperScene(lane) {
-		const z = new Dog(lane); z.x = 90; let scrap = null, round = 0;
+		const z = new Dog(lane); z.x = 90; let scrap = null, ride = 0, round = 0;
 		const HEAD = ["%w% %p% DOWNLOADED", "EXTRA! STILL DOWNLOADING: %p%", "LOCAL DOG EATS NEWS · %p%"];
 		for (;;) {
-			if (!roundOn()) return;
+			if (!roundOn()) { clearInterval(ride); return; }
 			await z.play("wag", 12, 110);
 			// thrown in from off the lane, spinning, bounces twice
 			// the paperboy rides by and throws it
@@ -552,6 +552,9 @@ function sceneRun(lane, kind, ctl) {
 			for (const h of [10, 4]) { for (let t = 0; t <= 1; t += 0.1) { at(p, x -= 1, h * Math.sin(Math.PI * t), r -= 6); await wait(16); } }
 			at(p, x, 0, 0);
 			await z.play("look", 6, 90);
+			// last round's scrap, shaken off as he bows: it flutters down and fades (it had hung in the air as he
+			// ran off, its ride ended with the round, the user, 2026-12-21)
+			if (scrap) { clearInterval(ride); flutter(scrap); scrap = null; }
 			await z.play("bow", 12, 70);
 			z.dir = 1; await z.go("run", x - 30, 9, 40);
 			p.remove();
@@ -571,15 +574,24 @@ function sceneRun(lane, kind, ctl) {
 			for (let k = 0; k < 14; k++) { z.put("shake", k); flat.style.transform = "rotate(" + (k % 2 ? 6 : -6) + "deg)"; if (k > 5) bits(lane, 60, 30, ["#e9e4d6", "#b9b3a3", "#222"], 3, 160, 90); await wait(60); }
 			flat.remove();
 			// innocent, a scrap left on his head
-			if (!scrap) { scrap = document.createElement("div"); scrap.className = "bit"; scrap.style.cssText += "width:9px;height:6px;background:#e9e4d6;outline:2px solid #2b2d2c;z-index:3"; lane.append(scrap); }
+			{ scrap = document.createElement("div"); scrap.className = "bit"; scrap.style.cssText += "width:9px;height:6px;background:#e9e4d6;outline:2px solid #2b2d2c;z-index:3"; lane.append(scrap); }
 			// the scrap rides on his head, wherever he goes
-			const ride = setInterval(() => at(scrap, z.x + z.dir * 26 - 4, z.pose === "look" ? 104 : 96, -14 * z.dir), 30);
+			const s = scrap; ride = setInterval(() => at(s, z.x + z.dir * 26 - 4, z.pose === "look" ? 104 : 96, -14 * z.dir), 30);
 			z.dir = 1; z.put("look", 0);
 			await z.play("look", 12, 100);
 			await z.go("walk", 90, 3, 100);
-			clearInterval(ride);
 			round++;
-			if (round % 2 === 0) { scrap.remove(); scrap = null; }
+		}
+		// down from where it was, swaying side to side as paper falls, then gone
+		async function flutter(el) {
+			const x0 = parseFloat(el.style.left), y0 = parseFloat(el.style.bottom) - GROUND;
+			for (let k = 0, y = y0; y > 0; k++) {
+				y = Math.max(0, y - 2.2);
+				at(el, x0 + 10 * Math.sin(k / 6) - k * 0.4, y, 24 * Math.sin(k / 6 + 1));
+				await wait(16);
+			}
+			for (let o = 1; o > 0; o -= 0.08) { el.style.opacity = o; await wait(30); }
+			el.remove();
 		}
 	}
 
