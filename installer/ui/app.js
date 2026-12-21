@@ -983,6 +983,106 @@ document.addEventListener("click", (e) => {
 	e.stopPropagation();
 	refGlow(el);
 }, true);
+// ---- the pointer: the eye drawn to what's next ----------------------------
+// (the user, 2026-12-21) A small arrow bobs toward the one thing the page waits for: what fixes a page that's too
+// full (Systems), Add Folders… while there are no games, Done when it's finished, else Next once it's on. Nothing
+// while the page waits on a pick among equals (an arrow on one would read as a recommendation), never on Erase
+// and Install, and nothing while a dialog or menu is open. It repeats until anything's clicked, typed or scrolled,
+// then waits a quiet spell and starts again; clicking the control itself ends it there. It sits below the control,
+// as a tooltip does; above, left or right only where there's no room below or it would cover something
+const CUE = { gap: 2500, quiet: 10000, size: 14, off: 10, bob: 4, play: 2200 };
+function cueTarget() {
+	const shown = (e) => {
+		if (!e || !e.getClientRects().length || e.closest("[hidden], [inert], .gone")) return false;
+		const r = e.getBoundingClientRect();
+		return r.width > 0 && r.bottom > 0 && r.top < innerHeight && r.right > 0 && r.left < innerWidth;
+	};
+	const any = (sel) => [...document.querySelectorAll(sel)].find(shown) || null;
+	if (any('[aria-modal="true"], .menu, .add-menu, .src-pop')) return null;
+	if (any('.btn-ref[data-ref=".imp-sys-b"]')) return any(".imp-sys-b");
+	const add = any(".go[data-sx-add], .go[data-mk-add]");
+	if (add) return add;
+	const fin = $("finished-back");
+	if (shown(fin) && fin.textContent.trim() === "Done") return fin;
+	const next = $("next");
+	return shown(next) && !next.disabled && !next.classList.contains("erase") && !next.classList.contains("dl") ? next : null;
+}
+const cue = { el: null, used: false, timer: 0, quietTill: 0, arrow: null, kick: 0 };
+// what the arrow would cover at a point: a control, a picture, or words, not a panel's background
+const covers = (x, y) => document.elementsFromPoint(x, y).some((e) => e !== cue.arrow && !cue.arrow.contains(e)
+	&& (e.matches("button, a, input, select, textarea, label, img, svg, canvas, video")
+		|| [...e.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim())));
+function cuePlay(el) {
+	const r = el.getBoundingClientRect(), s = CUE.size, o = CUE.off;
+	const at = { below: [r.left + r.width / 2 - s / 2, r.bottom + o, 0, -1, 0], above: [r.left + r.width / 2 - s / 2, r.top - o - s, 0, 1, 180],
+		left: [r.left - o - s, r.top + r.height / 2 - s / 2, 1, 0, 90], right: [r.right + o, r.top + r.height / 2 - s / 2, -1, 0, -90] };
+	if (!cue.arrow) {
+		const t = document.createElement("template");
+		t.innerHTML = '<span class="cue-arrow" aria-hidden="true"><svg viewBox="0 0 14 14"><path d="M7 2.5 12.5 11h-11z"/></svg></span>';
+		cue.arrow = t.content.firstChild;
+		document.body.append(cue.arrow);
+	}
+	const fits = ([x, y]) => x >= 0 && y >= 0 && x + s <= innerWidth && y + s <= innerHeight
+		&& ![[x, y], [x + s, y], [x, y + s], [x + s, y + s], [x + s / 2, y + s / 2]].some(([px, py]) => covers(px, py));
+	cue.arrow.hidden = true; // (not counted as covering anything while it's measured)
+	const side = ["below", "above", "left", "right"].find((k) => fits(at[k])) || "below";
+	cue.arrow.hidden = false;
+	const [x, y, dx, dy, turn] = at[side];
+	Object.assign(cue.arrow.style, { left: x + "px", top: y + "px", width: s + "px", height: s + "px", rotate: turn + "deg" });
+	const go = (k) => `${dx * k}px ${dy * k}px`;
+	const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+	cue.arrow.animate(still
+		? [{ opacity: 0 }, { opacity: 1, offset: 0.2 }, { opacity: 1, offset: 0.8 }, { opacity: 0 }]
+		: [{ opacity: 0, translate: go(-8) }, { opacity: 1, translate: go(0), offset: 0.15 }, { translate: go(CUE.bob), offset: 0.3 }, { translate: go(0), offset: 0.45 },
+			{ translate: go(CUE.bob), offset: 0.6 }, { opacity: 1, translate: go(0), offset: 0.8 }, { opacity: 0, translate: go(0) }],
+	{ duration: CUE.play, easing: "ease-in-out", id: "cue" });
+	// Next's own arrow slides ahead with it
+	const chev = el === $("next") && !still && el.querySelector("svg.chev");
+	if (chev) chev.animate([{ translate: "0 0" }, { translate: "4px 0", offset: 0.25 }, { translate: "0 0", offset: 0.5 }, { translate: "4px 0", offset: 0.75 }, { translate: "0 0" }],
+		{ duration: 1200, easing: "ease-in-out", id: "cue" });
+}
+function cueStop() {
+	clearTimeout(cue.timer);
+	for (const a of document.getAnimations()) if (a.id === "cue") a.cancel();
+}
+// the next play: now, or once the quiet spell's out; after whatever's moving on the page has settled, so the arrow
+// lands where the control comes to rest
+function cueLater(wait) {
+	clearTimeout(cue.timer);
+	cue.timer = setTimeout(async () => {
+		const quiet = cue.quietTill - performance.now();
+		if (quiet > 0) return cueLater(quiet);
+		const moving = document.getAnimations().filter((a) => a.id !== "cue" && a.playState === "running" && isFinite(a.effect?.getComputedTiming().endTime));
+		if (moving.length) { await Promise.allSettled(moving.map((a) => a.finished)); return cueLater(0); }
+		const el = cueTarget();
+		if (el !== cue.el) { cue.el = el; cue.used = false; }
+		if (!el || cue.used) return;
+		cuePlay(el);
+		cueLater(CUE.play + CUE.gap);
+	}, Math.max(0, wait));
+}
+// what's pointed at, checked whenever the page changes (once a frame at most)
+function cueCheck() {
+	if (cue.kick) return;
+	cue.kick = requestAnimationFrame(() => {
+		cue.kick = 0;
+		const el = cueTarget();
+		if (el === cue.el) return;
+		cueStop();
+		cue.el = el; cue.used = false;
+		if (el) cueLater(0);
+	});
+}
+new MutationObserver((list) => { if (list.some((m) => !cue.arrow || !cue.arrow.contains(m.target))) cueCheck(); })
+	.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["hidden", "disabled", "class", "inert", "aria-modal"] });
+addEventListener("resize", cueCheck);
+// anything done: the pointer goes quiet; the control itself clicked: it's done there
+for (const type of ["pointerdown", "keydown", "wheel"]) addEventListener(type, (e) => {
+	if (type === "pointerdown" && cue.el && cue.el.contains(e.target)) cue.used = true;
+	cue.quietTill = performance.now() + CUE.quiet;
+	cueStop();
+	if (cue.el && !cue.used) cueLater(CUE.quiet);
+}, { capture: true, passive: true });
 // A note's words into an element (sayText); a tooltip or label, which can't hold a chip, with the name in quotes
 function sayText(e, s) { if (hasMarks(s)) e.replaceChildren(...chipped(s)); else e.textContent = s; }
 const plainSave = (s) => !hasMarks(s) ? s : s.split(MARKS).map((part) => part === SAVE ? (saveAt.here ? "'" + saveAt.name + "'" : stepAhead())
