@@ -4936,6 +4936,8 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 	{
 		const cap = (t) => t.charAt(0).toUpperCase() + t.slice(1);
 		const nb = d.getElementById("pending-n"), foot = d.getElementById("bottom");
+		// the count as it shows: in the footer's marquee line (marquee.js), the first copy there
+		const shownCount = () => d.querySelector('.mq [data-mq-of="pending-n"]:not([tabindex="-1"])') || nb;
 		// the card's files (Audio and Video: deletes, renames, new folders, moves) are one tree, each change made on the
 		// ones before it: a step of the history that made one, still waiting, is a line; its Revert puts the files back as
 		// they were before it, and so takes every later file change with it (the user's choice). Read once per step
@@ -5065,7 +5067,8 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 				if (h0 && h0 !== h1 && !stillMo()) pop.animate([{ height: h0 + "px", overflow: "hidden" }, { height: h1 + "px", overflow: "hidden" }], { duration: 420, easing: SPRING });
 			}
 			if (!open) return;
-			const fr = foot.getBoundingClientRect(), x = nb.getBoundingClientRect().left - 12;
+			// (at the count as it shows: its copy in the footer's marquee line, marquee.js)
+			const fr = foot.getBoundingClientRect(), x = shownCount().getBoundingClientRect().left - 12;
 			pop.style.left = Math.max(12, Math.min(x, w.innerWidth - pop.offsetWidth - 12)) + "px";
 			pop.style.bottom = (w.innerHeight - fr.top + 8) + "px";
 		};
@@ -5074,65 +5077,10 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		pop.querySelector(".pending-all").addEventListener("click", revertAll);
 		// (by where the click began: a Revert redraws its line, so its button has left the panel by the time this runs)
 		d.addEventListener("click", (e) => { const p = e.composedPath(); if (open && !p.includes(pop) && !p.includes(nb)) setOpen(false); });
-		d.addEventListener("keydown", (e) => { if (open && e.key === "Escape") { e.stopPropagation(); setOpen(false); nb.focus(); } }, true);
-		// the footer's row keeps Back, the note and Next where they are; what doesn't fit between Back and Next rises onto
-		// lines above it, under the note's left edge, and the footer grows upward to hold them, and back, on the spring
-		// (the user, 2026-12-20). In turn: the count of changes waiting, on a line of its own; then the note too (a
-		// highlight's words and actions), with the count after it on its line, or on one more above
-		// its words' width on one line, whatever its box's or how it wraps
-		const words = (e) => { const ws = e.style.whiteSpace; e.style.whiteSpace = "nowrap"; const g = d.createRange(); g.selectNodeContents(e); const v = g.getBoundingClientRect().width; e.style.whiteSpace = ws; return v; };
-		const fontCtx = d.createElement("canvas").getContext("2d");
-		let mode = 0, grow = null, lastH = foot.offsetHeight;
-		const room = () => {
-			const note = d.getElementById("note"), cs = getComputedStyle(foot), gap = parseFloat(cs.columnGap) || 0;
-			const inner = foot.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
-			// the row without the note and the count; where the note starts in it
-			let rowW = 0, k = 0, x = 0, before = true;
-			for (const e of foot.children) {
-				if (e === note) { before = false; continue; }
-				if (e === nb || e.hidden || getComputedStyle(e).display === "none") continue;
-				const wd = e.getBoundingClientRect().width; rowW += wd; k++;
-				if (before) x += wd + gap;
-			}
-			const free = inner - rowW - gap * k, top = inner - x;
-			const nw = words(note), count = !nb.hidden;
-			// the count beside the note: its "· " and its pull left (addfiles.css); on its own line, neither (measured in
-			// its own font, so the test reads the same in either look)
-			const dotW = (fontCtx.font = getComputedStyle(nb).font, fontCtx.measureText("· ").width);
-			const bare = nb.offsetWidth - (foot.classList.contains("count-alone") || !nw ? 0 : dotW);
-			const beside = nw ? gap - 10 + dotW + bare : bare;
-			const want = !count ? (nw <= free ? 0 : 2) : nw + beside <= free ? 0 : nw <= free ? 1 : nw + beside <= top ? 2 : 3;
-			const turn = want !== mode, shown = foot.getBoundingClientRect().height;
-			const was = turn ? [note.getBoundingClientRect(), nb.getBoundingClientRect()] : null;
-			if (turn) {
-				if (grow) { grow.onfinish = grow.oncancel = null; grow.cancel(); grow = null; }
-				mode = want; foot.classList.add("foot-rows");
-				foot.classList.toggle("note-up", mode >= 2); foot.classList.toggle("count-alone", mode === 1 || mode === 3);
-			}
-			// each above line under the note's left edge, filling its line so nothing else joins it
-			const fill = (wd) => Math.max(0, inner - x - wd - 1) + "px";
-			const nWd = Math.min(nw, top);
-			note.style.marginLeft = mode >= 2 ? x + "px" : ""; note.style.maxWidth = mode >= 2 ? top + "px" : "";
-			note.style.marginRight = mode === 2 && count ? "0px" : mode >= 2 ? fill(nWd) : "";
-			nb.style.marginLeft = mode === 1 || mode === 3 ? x + "px" : "";
-			nb.style.marginRight = mode === 1 || mode === 3 ? fill(bare) : mode === 2 ? fill(nWd + beside) : "";
-			if (!turn && grow) return;
-			const to = foot.offsetHeight;
-			d.documentElement.style.setProperty("--foot-h", to + "px");
-			if (!turn && Math.abs(to - lastH) < 1) return;
-			const from = turn ? shown : lastH; lastH = to;
-			const rest = () => { grow = null; if (!mode) foot.classList.remove("foot-rows"); };
-			if (Math.abs(from - to) < 1 || stillMo()) { rest(); return; }
-			grow = foot.animate([{ height: from + "px", overflow: "hidden" }, { height: to + "px", overflow: "hidden" }], { duration: 420, easing: SPRING });
-			grow.onfinish = grow.oncancel = rest;
-			// the note and the count glide from where they were to their new places, on the same spring
-			if (was) [note, nb].forEach((e, i) => { const a = was[i], z = e.getBoundingClientRect(); if (a.width && z.width && (Math.abs(a.left - z.left) > 1 || Math.abs(a.top - z.top) > 1)) e.animate([{ transform: `translate(${a.left - z.left}px, ${a.top - z.top}px)` }, { transform: "none" }], { duration: 420, easing: SPRING }); });
-		};
-		const both = () => { draw(); room(); };
-		w.addEventListener("resize", both);
-		setInterval(both, 400);
-		new w.MutationObserver(room).observe(d.getElementById("note"), { childList: true, characterData: true, subtree: true });
-		w.__mkPendingDraw = both;
+		d.addEventListener("keydown", (e) => { if (open && e.key === "Escape") { e.stopPropagation(); setOpen(false); shownCount().focus(); } }, true);
+		w.addEventListener("resize", draw);
+		setInterval(draw, 400);
+		w.__mkPendingDraw = draw;
 	}
 
 	const cmpSet = (ck, on) => {

@@ -749,32 +749,9 @@ body:has(#games-view [data-view="card"][aria-pressed="true"]) #hl-bar { display:
 section[data-step="device"] .pick .pic, #hero-shot { will-change: transform; }
 /* while the pictures glide: no lift, but the tiles' boxes fade in and out rather than pop */
 .hh-moving .pick, .hh-moving .pick:hover { transition: background-color .32s ease, border-color .32s ease, box-shadow .32s ease !important; }
-/* the footer on one line: the note never wraps */
-/* the footer on one line: the note never wraps; the SD card changes waiting, counted right after it (its own button:
-   pending), push what's after them right. What doesn't fit between Back and Next takes lines above them,
-   under the note's left edge, and the footer grows upward to hold them, on the spring (addfiles.js, pending: room) */
+/* the footer's note, in the row while working (its words in the marquee line otherwise, marquee.js): on one line */
 #bottom > .note { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 0 1 auto; margin-right: auto; }
-/* (rows packed from the bottom while lines are above the footer's own, and while the footer shrinks back: centered in
-   the shrinking footer, its row jumped up and rode back down) */
-#bottom.foot-rows { flex-wrap: wrap-reverse; align-content: flex-start; row-gap: 2px; }
-/* (the footer's own row kept as tall as alone, so nothing in it moves: alone it filled the footer, 56px less its padding
-   and top border (style.css .bottom); under the lines above it was as tall as Back, 34px, and Back and Next moved) */
-#bottom.foot-rows > #back { margin-block: calc((56px - 2 * 9px - var(--frame) - 34px) / 2); }
-/* the count alone above: the note stays in the row, sized from nothing, not from its words (by its words it took the
-   line and pushed Next onto one of its own) */
-#bottom.count-alone:not(.note-up) > .note { margin-right: auto; flex: 1 1 0; }
-#bottom.count-alone > .pending-n { order: 99; }
-#bottom.count-alone > .pending-n::before { content: none; }
-/* the note above too: Next keeps its place at the right; the note's words wrap if wider than the line, which grows */
-#bottom.note-up > .note { order: 98; flex: none; white-space: normal; }
-#bottom.note-up > .pending-n { order: 99; }
-#bottom.note-up > #next { margin-left: auto; }
-#bottom > .note:has(+ .pending-n:not([hidden])) { margin-right: 0; }
 #bottom > .foot-verify { margin-left: 0; }
-#bottom > .pending-n { flex: none; height: auto; margin: 0 auto 0 -10px; padding: 2px 6px; white-space: nowrap; font-size: var(--meta); }
-#bottom > .pending-n::before { content: "· "; color: var(--text-soft); }
-#bottom > .note:empty + .pending-n { margin-left: -6px; }
-#bottom > .note:empty + .pending-n::before { content: none; }
 /* the SD card changes waiting, opened from their count: above the footer */
 .pending-pop { position: fixed; z-index: 150; width: min(480px, calc(100vw - 24px)); box-sizing: border-box; padding: 10px 12px 8px;
 	border-radius: 12px; background: var(--raised); box-shadow: 0 0 0 1px var(--edge), 0 10px 28px rgba(0, 0, 0, .35);
@@ -794,7 +771,7 @@ section[data-step="device"] .pick .pic, #hero-shot { will-change: transform; }
 #mk-czhint span { font-size: 11.5px; color: var(--text-dim); }
 #mk-czhint + #next { margin-left: 0; }
 .mk-hi { color: var(--text-dim); font-size: 10.5px; }
-/* (above the footer as tall as it is: it grows upward with lines above its row, addfiles.js pending, and covered them) */
+/* (above the footer as tall as it is: it grows by the marquee line above its row, marquee.js, which it covered) */
 .mk-toast { position: fixed; left: 50%; bottom: calc(var(--foot-h, 56px) + 28px); transition: bottom .42s var(--mk-spring); transform: translateX(-50%); z-index: 140; background: var(--raised); color: var(--text); border: var(--frame) solid var(--edge); border-radius: 10px; padding: 9px 14px; font-size: 13px; box-shadow: 0 8px 24px rgba(0,0,0,.4); }
 .mk-toast[hidden] { display: none; }
 .mk-iveil { z-index: 110; }
