@@ -33,7 +33,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::Serialize;
 
-use crate::games::{folder_shelf, shelf_of, SHELVES};
+use crate::games::{folder_shelf, shelf_of};
 use crate::migsource::{Entry, Reader};
 use crate::otheros::Os;
 

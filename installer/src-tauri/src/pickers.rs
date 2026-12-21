@@ -24,6 +24,7 @@ pub const AV_MUSIC: &str = "av-music";
 pub const AV_MENU: &str = "av-menu";
 pub const AV_BOOKS: &str = "av-books";
 pub const AV_VIDEOS: &str = "av-videos";
+pub const SAVES: &str = "saves";
 
 fn file(app: &AppHandle) -> Option<PathBuf> {
     match app.path().app_config_dir() {

@@ -12,7 +12,7 @@ use crate::cardgames::{game_parts, Part};
 use crate::cardlib::{self, Library, Record, Set};
 
 /// The states folder, a folder for each console (src/gamedel.h, gd_card)
-const STATES: &str = ".userdata/shared/.zyperos";
+pub(crate) const STATES: &str = ".userdata/shared/.zyperos";
 /// Its state slots (gamedel.c, SLOTS)
 const SLOTS: &[&str] = &["auto", "1", "2", "3", "4", "5", "6", "undo"];
 
@@ -25,6 +25,39 @@ pub struct Save {
     pub bytes: u64,
     /// When it was written, seconds since 1970
     pub modified: Option<i64>,
+    /// A state's picture beside it (<base>.<slot>.bmp, gamedel.c), its path below the card
+    pub picture: Option<String>,
+    /// The older ones kept beside it (<name>.bak, .bak2...: migcopy.rs, cardsaves.rs), oldest name first
+    pub backups: Vec<Backup>,
+}
+
+#[derive(Serialize, Debug, PartialEq)]
+pub struct Backup {
+    pub path: String,
+    pub bytes: u64,
+    pub modified: Option<i64>,
+    /// A state backup's picture, kept with the same ending (<base>.<slot>.bmp.bak2)
+    pub picture: Option<String>,
+}
+
+/// A state's picture's path beside it: <base>.<slot>.bmp for <base>.<slot>.state
+pub(crate) fn picture_of(state: &str) -> Option<String> {
+    state.strip_suffix(".state").map(|b| format!("{b}.bmp"))
+}
+
+/// The backups of `rel` (below `volume`): <name>.bak, <name>.bak2... as its folder has them, each with its ending
+pub(crate) fn backups_of(volume: &Path, rel: &str) -> Vec<(String, String)> {
+    let (dir, name) = rel.rsplit_once('/').unwrap_or(("", rel));
+    let mut out: Vec<(u32, String, String)> = std::fs::read_dir(volume.join(dir)).into_iter().flatten().flatten()
+        .filter_map(|e| {
+            let n = e.file_name().to_string_lossy().into_owned();
+            let end = n.strip_prefix(name)?.strip_prefix(".bak")?;
+            let k = if end.is_empty() { 1 } else { end.parse::<u32>().ok().filter(|k| *k >= 2)? };
+            Some((k, format!("{dir}/{n}"), format!(".bak{end}")))
+        })
+        .collect();
+    out.sort();
+    out.into_iter().map(|(_, p, end)| (p, end)).collect()
 }
 
 #[derive(Serialize, Debug)]
@@ -52,14 +85,14 @@ pub struct Info {
     pub hand: crate::cardset::Hand,
 }
 
-fn stem(name: &str) -> &str {
+pub(crate) fn stem(name: &str) -> &str {
     match name.rfind('.') {
         Some(i) if i > 0 => &name[..i],
         _ => name,
     }
 }
 
-fn base(file: &str) -> &str {
+pub(crate) fn base(file: &str) -> &str {
     file.rsplit('/').next().unwrap_or(file)
 }
 
@@ -72,19 +105,26 @@ fn meta(p: &Path) -> Option<(u64, Option<i64>)> {
 /// What the states folder calls a game: its launch file's base, or on a
 /// hooked shelf its folder's name, and a PSP game's for its EBOOT.PBP
 /// (gamedel.c, state_base)
-fn state_base<'a>(file: &'a str, name: &'a str, hooked: bool) -> &'a str {
+pub(crate) fn state_base<'a>(file: &'a str, name: &'a str, hooked: bool) -> &'a str {
     let b = base(file);
     if b.len() != file.len() && (hooked || b.eq_ignore_ascii_case("EBOOT.PBP")) { name } else { b }
 }
 
 /// Its saves, flat in Saves/ by its stem and in its console's folder there,
 /// and its states (gamedel.c, steps 2 and 3)
-fn saves(volume: &Path, folder: &str, file: &str, name: &str, hooked: bool) -> Vec<Save> {
+pub(crate) fn saves_of(volume: &Path, folder: &str, file: &str, name: &str, hooked: bool) -> Vec<Save> {
     let st = stem(base(file));
     let mut out = Vec::new();
     let mut add = |rel: String, kind: &str| {
         if let Some((bytes, modified)) = meta(&volume.join(&rel)) {
-            out.push(Save { path: rel, kind: kind.to_string(), bytes, modified });
+            let pic = |p: &str| picture_of(p).filter(|b| volume.join(b).is_file());
+            let picture = pic(&rel);
+            let backups = backups_of(volume, &rel).into_iter().filter_map(|(path, end)| {
+                let (bytes, modified) = meta(&volume.join(&path))?;
+                let picture = picture_of(&rel).map(|b| format!("{b}{end}")).filter(|b| volume.join(b).is_file());
+                Some(Backup { path, bytes, modified, picture })
+            }).collect();
+            out.push(Save { path: rel, kind: kind.to_string(), bytes, modified, picture, backups });
         }
     };
     for ext in ["srm", "sav", "dsv"] {
@@ -205,7 +245,7 @@ pub fn read(volume: &Path, tag: &str, folder: &str, file: &str, name: &str, own:
         art_library: !crate::art::collections(folder).is_empty(),
         set_bytes: meta(&cardlib::set_path(volume, folder, name)).map(|m| m.0),
         pack_bytes: meta(&badges.join(format!("{name}.pack"))).map(|m| m.0),
-        saves: saves(volume, folder, file, name, hooked),
+        saves: saves_of(volume, folder, file, name, hooked),
         hand: crate::cardset::hand(volume, tag, folder, file),
     })
 }

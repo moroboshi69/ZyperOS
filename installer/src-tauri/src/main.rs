@@ -30,6 +30,7 @@ mod cardrep;
 mod cardrn;
 mod cardset;
 mod cardinfo;
+mod cardsaves;
 mod cardlib;
 mod carried;
 mod closed;
@@ -802,7 +803,10 @@ struct FinishedEvent {
 /// disks, which takes a moment, so it runs off the window's thread.
 #[tauri::command]
 async fn list_cards() -> Vec<cards::Card> {
-    tauri::async_runtime::spawn_blocking(cards::list).await.unwrap_or_default()
+    let cards = tauri::async_runtime::spawn_blocking(cards::list).await.unwrap_or_default();
+    // (an old card read directly, migsource.rs, let go once it's out)
+    migsource::keep_only(&cards.iter().map(|c| c.id.clone()).collect::<Vec<_>>());
+    cards
 }
 
 /// What the release row installs: for the screen to say which ZyperOS, and to
@@ -1486,6 +1490,94 @@ async fn card_game_info(card: String, tag: String, folder: String, file: String,
     tauri::async_runtime::spawn_blocking(move || cardinfo::read(&volume, &tag, &folder, &file, &name, own, hooked))
         .await
         .map_err(|e| e.to_string())?
+}
+
+/// A game's Saves section (cardsaves.rs), each made at Save to Card: a save file added, the one there kept as
+/// a backup
+#[tauri::command]
+async fn card_add_save(card: String, folder: String, file: String, from: String) -> Result<String, String> {
+    let volume = card_volume(&card)?;
+    tauri::async_runtime::spawn_blocking(move || cardsaves::add_save(&volume, &folder, &file, Path::new(&from)))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// A state added to a game's slot, with its picture when one was picked; the one there kept as a backup
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+async fn card_add_state(card: String, folder: String, file: String, name: String, slot: String, from: String,
+                        picture: Option<String>) -> Result<String, String> {
+    let volume = card_volume(&card)?;
+    let hooked = games::SHELVES.iter().any(|s| s.folder == folder && s.exts.contains(&"scummvm"));
+    tauri::async_runtime::spawn_blocking(move || {
+        cardsaves::add_state(&volume, &folder, &file, &name, hooked, &slot, Path::new(&from), picture.as_deref().map(Path::new))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// A save or state swapped with its backup (restoring again undoes it)
+#[tauri::command]
+async fn card_restore_save(card: String, folder: String, file: String, path: String, backup: String) -> Result<(), String> {
+    let _ = (folder, file);
+    let volume = card_volume(&card)?;
+    tauri::async_runtime::spawn_blocking(move || cardsaves::restore(&volume, &path, &backup))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// A state's picture on the card, as a PNG
+#[tauri::command]
+async fn card_state_picture(card: String, path: String) -> Result<tauri::ipc::Response, String> {
+    let volume = card_volume(&card)?;
+    let b = tauri::async_runtime::spawn_blocking(move || cardsaves::picture_png(&volume, &path))
+        .await
+        .map_err(|e| e.to_string())??;
+    Ok(tauri::ipc::Response::new(b))
+}
+
+/// A picture picked on this computer for a state, as a PNG, to show before it's copied
+#[tauri::command]
+async fn picked_picture(path: String) -> Result<tauri::ipc::Response, String> {
+    let b = tauri::async_runtime::spawn_blocking(move || cardsaves::png_of(Path::new(&path)))
+        .await
+        .map_err(|e| e.to_string())??;
+    Ok(tauri::ipc::Response::new(b))
+}
+
+/// A save file to add to a game (.srm, .sav, .dsv)
+#[tauri::command]
+async fn pick_save_file(app: AppHandle) -> Result<Option<String>, String> {
+    use tauri_plugin_dialog::DialogExt;
+    tauri::async_runtime::spawn_blocking(move || {
+        let d = app.dialog().file().set_title("Choose a save file").add_filter("Save files", &["srm", "sav", "dsv"]);
+        let picked = pickers::start(&app, pickers::SAVES, d).blocking_pick_file();
+        let picked = picked.map(|p| p.into_path().map_err(|e| format!("Opening that: {e}"))).transpose()?;
+        if let Some(p) = &picked {
+            pickers::keep(&app, pickers::SAVES, p.parent().unwrap_or(p));
+        }
+        Ok(picked.map(|p| p.to_string_lossy().into_owned()))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// A state to add to a game, and its picture if one is picked with it (a .state, and a .bmp, .png or .jpg)
+#[tauri::command]
+async fn pick_state_files(app: AppHandle) -> Result<Vec<String>, String> {
+    use tauri_plugin_dialog::DialogExt;
+    tauri::async_runtime::spawn_blocking(move || {
+        let d = app.dialog().file().set_title("Choose a state, and its picture")
+            .add_filter("States and pictures", &["state", "bmp", "png", "jpg", "jpeg"]);
+        let picked = pickers::start(&app, pickers::SAVES, d).blocking_pick_files().unwrap_or_default();
+        let picked: Vec<PathBuf> = picked.into_iter().map(|p| p.into_path().map_err(|e| format!("Opening that: {e}"))).collect::<Result<_, _>>()?;
+        if let Some(p) = picked.first() {
+            pickers::keep(&app, pickers::SAVES, p.parent().unwrap_or(p));
+        }
+        Ok(picked.into_iter().map(|p| p.to_string_lossy().into_owned()).collect())
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 /// A game's box art (a .png) or video (an .mp4) on the card, its bytes
@@ -4270,7 +4362,7 @@ fn main() {
             }
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![test_build, import_detect, import_detect_in, import_card_ext4, import_plan, import_backup, import_backup_stop, import_backup_delete, import_backup_parent, import_pick_folder, list_cards, latest_zyperos, installer_update, download_update,
+        .invoke_handler(tauri::generate_handler![test_build, import_detect, import_detect_in, import_card_ext4, import_plan, import_backup, import_backup_stop, import_backup_delete, import_backup_parent, import_pick_folder, card_add_save, card_add_state, card_restore_save, card_state_picture, picked_picture, pick_save_file, pick_state_files, list_cards, latest_zyperos, installer_update, download_update,
                                                  restart_to_update, open_installer_releases, log_path, show_log, log_page, music_there, check_image, pick_image, pick_bios, find_bios, card_bios_delete, bios_info, card_usage, index_card, session::session_load, session::session_save, session::session_clear, games_room, measure_game, pm_prefetch, pm_prefetch_stop, session::made_kept, session::made_clear, pause_compressing, compress_ahead, track_open, track_read, track_close, cover_bytes, handheld_screen, compress_ahead_av, pick_av, scan_audio, card_audio, card_audio_delete, audio_bytes, video_encoder, open_games, eject_card, card_av_files, card_apply_changes, card_make_m3u, m3u_plan,
                                                  check_pico8, pick_pico8, portmaster_latest, boards, start,
                                                  cancel, prefetch, prefetch_stop, handheld_release, pick_games, scan_games, card_games, art_fetch, art_kept, art_forget, pick_art_file, card_art_put, card_art_remove, pick_video_file, card_video_put, card_video_remove, card_game_info, card_media, card_badge, game_sha1, game_tracks, game_check, show_game, scan_media, scan_details, card_delete, card_rename, card_title, card_set, card_details, backup_folder, pick_backup_folder, card_backup, card_backup_stop, show_backup, game_parts, game_save_music, card_compress_offer, card_compress, card_compress_stop, pick_replace_file, card_replace_preview, card_replace, card_replace_stop, pick_missing_file, card_add_missing, scummvm_info, card_scummvm, card_scummvm_save, stop_scan,

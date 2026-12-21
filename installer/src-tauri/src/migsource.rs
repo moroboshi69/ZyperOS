@@ -189,9 +189,16 @@ pub fn open_as_card(card: &str, file: std::fs::File) {
     OPEN.lock().unwrap().insert(card.to_string(), Arc::new(file));
 }
 
-/// A card taken out: its disk let go, so the one put in next is opened anew
+/// A test's card let go
+#[cfg(test)]
 pub fn forget(card: &str) {
     OPEN.lock().unwrap_or_else(|p| p.into_inner()).remove(card);
+}
+
+/// The cards in the readers now: the disks of those taken out let go, so a card put in under the same name is
+/// opened anew
+pub fn keep_only(cards: &[String]) {
+    OPEN.lock().unwrap_or_else(|p| p.into_inner()).retain(|c, _| cards.contains(c));
 }
 
 /// The ext4 partitions on a card, by their slots and names
