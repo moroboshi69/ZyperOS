@@ -24,6 +24,13 @@
 // from card to card, so a system folder's games and saves may be another
 // system's: the card's own folders count most.
 //
+// A card's other partitions' names are signs too, where the card is known
+// (2026-12-21): a ROCKNIX card's boot partition is named ROCKNIX, an
+// UnofficialOS card's UNOFFICIALOS (its own source), an AURKNIX card's
+// AURKNIX; their games folders are made alike, so only that name tells them
+// apart, and a games card alone is all three. EmuELEC's (a K36 clone's
+// system) are EMUELEC and EEROMS.
+//
 // Each system's points are added up. One well ahead of the rest is the
 // card's system (`sure`); two close together are both offered, for the
 // player to say which; none with enough points is an unknown card, read
@@ -101,9 +108,9 @@ const ENOUGH: u32 = 6;
 const AHEAD: u32 = 4;
 
 /// The folders whose names are read a level down
-const LOOK_IN: [&str; 15] = [
+const LOOK_IN: [&str; 16] = [
     "roms", "userdata", "saves", "muos", "es-de", "retroarch", ".userdata", "config", "emus", "emu", "system", "share",
-    "storage", "games", "easyroms",
+    "storage", "games", "easyroms", "themes",
 ];
 
 /// A folder's names, lower case, the macOS ._ files left out
@@ -128,12 +135,13 @@ fn names(dir: &Path) -> BTreeMap<String, (String, bool)> {
 struct Tree {
     top: BTreeMap<String, (String, bool)>,
     under: BTreeMap<String, BTreeMap<String, (String, bool)>>,
-    /// The volume's own name, when the folder picked is a volume
-    label: Option<String>,
+    /// The names of the card's partitions, lower case: the volume picked
+    /// (when the folder picked is one) and the card's others, where known
+    labels: BTreeSet<String>,
 }
 
 impl Tree {
-    fn read(root: &Path) -> Tree {
+    fn read(root: &Path, labels: &[String]) -> Tree {
         let top = names(root);
         let mut under = BTreeMap::new();
         for (k, (n, dir)) in &top {
@@ -145,12 +153,14 @@ impl Tree {
             under.insert(".userdata/shared".into(), names(&root.join(n).join("shared")));
         }
         // a games folder picked by itself: its own names are the system folders
-        let label = root
-            .parent()
-            .filter(|p| p == &Path::new("/Volumes"))
-            .and_then(|_| root.file_name())
-            .map(|n| n.to_string_lossy().to_lowercase());
-        Tree { top, under, label }
+        let mut labels: BTreeSet<String> = labels.iter().map(|l| l.trim().to_lowercase()).filter(|l| !l.is_empty()).collect();
+        labels.extend(
+            root.parent()
+                .filter(|p| p == &Path::new("/Volumes"))
+                .and_then(|_| root.file_name())
+                .map(|n| n.to_string_lossy().to_lowercase()),
+        );
+        Tree { top, under, labels }
     }
 
     /// Whether a path of lower-case names is there: "bgmusic",
@@ -203,7 +213,9 @@ const SIGNS: &[(Os, &[Sign])] = &[
     (Os::ZyperOS, &[(".userdata/shared/.zyperos", 10), ("zyperos", 3), ("menu music", 4), ("audiobooks", 1)]),
     (Os::ArkOS, &[("bgmusic", 6), ("launchimages", 4), ("shutdownimages", 4), ("tools", 1), ("backup", 1), ("movies", 1),
         ("roms/bgmusic", 6), ("roms/launchimages", 4), ("easyroms", 2)]),
-    (Os::AmberELEC, &[("bgm", 6), ("gamedata", 4), ("homebrew", 2), ("roms/bgm", 6), ("roms/gamedata", 4)]),
+    // (ports_scripts and overlays_priority: EmuELEC's, seen on a K36 clone's card, 2026-12-21)
+    (Os::AmberELEC, &[("bgm", 6), ("gamedata", 4), ("homebrew", 2), ("roms/bgm", 6), ("roms/gamedata", 4),
+        ("ports_scripts", 5), ("overlays_priority", 4), ("roms/ports_scripts", 5), ("roms/overlays_priority", 4)]),
     (Os::Rocknix, &[("imageviewer", 5), ("gallery.html", 3), ("config/emulationstation", 3), ("roms/imageviewer", 5),
         ("roms/gallery.html", 3)]),
     (Os::Knulli, &[("userdata/system", 6), ("userdata/decorations", 3), ("userdata/kodi", 3), ("userdata/extractions", 2),
@@ -219,7 +231,8 @@ const SIGNS: &[(Os, &[Sign])] = &[
 
 /// System folders only one system names that way: points for each one there
 const SYSTEM_NAMES: &[(Os, &[&str], u32)] = &[
-    (Os::Anbernic, &["poke", "varcade", "hbmame", "ons", "pgm2", "mdcd", "pcecd"], 2),
+    // (not hbmame: arkos4clone makes one too)
+    (Os::Anbernic, &["poke", "varcade", "ons", "pgm2", "mdcd", "pcecd"], 2),
     (Os::Knulli, &["gb2players", "gbc2players", "emulators", "plugnplay", "odcommander", "megadrivejp", "msx2+"], 2),
     (Os::Rocknix, &["gbah", "gbch", "megadriveh", "gamegearh", "ndsiware", "megadrive-msu"], 2),
     (Os::ArkOS, &["snes-hacks", "msumd", "turbografxcd"], 2),
@@ -241,13 +254,24 @@ fn member(os: Os, t: &Tree) -> String {
         Os::Knulli if t.has("userdata/theme-customizations") || t.has("theme-customizations") => "Knulli".into(),
         Os::Knulli => "Knulli or Batocera".into(),
         Os::TrimUI if t.has("system") && t.has("data") => "CrossMix".into(),
+        // ROCKNIX, AURKNIX and UnofficialOS make their games folders alike: the boot partition's name says which
+        Os::Rocknix if t.labels.contains("unofficialos") => "UnofficialOS".into(),
+        Os::Rocknix if t.labels.contains("aurknix") => "AURKNIX".into(),
+        Os::Rocknix if t.labels.contains("rocknix") => "ROCKNIX".into(),
+        Os::Rocknix => "ROCKNIX, AURKNIX or UnofficialOS".into(),
+        Os::AmberELEC
+            if t.labels.contains("emuelec") || t.labels.contains("eeroms") || t.has("ports_scripts") || t.has("roms/ports_scripts") =>
+        {
+            "EmuELEC".into()
+        }
         _ => os.name().into(),
     }
 }
 
 /// Which system the card or backup at `root` comes from
-pub fn detect(root: &Path) -> Detection {
-    let t = Tree::read(root);
+/// `labels`: the names of the card's partitions, where the card is known
+pub fn detect(root: &Path, labels: &[String]) -> Detection {
+    let t = Tree::read(root, labels);
     let systems = t.systems();
     let mut points: BTreeMap<Os, (u32, Vec<String>)> = BTreeMap::new();
     let mut add = |os: Os, n: u32, why: String| {
@@ -277,13 +301,29 @@ pub fn detect(root: &Path) -> Detection {
     if shelves >= 3 {
         add(Os::ZyperOS, 6, format!("{shelves} ZyperOS system folders"));
     }
-    // the card's own name: EASYROMS is ArkOS's, GAMES AmberELEC's, SHARE Knulli's
-    match t.label.as_deref() {
-        Some("easyroms") => add(Os::ArkOS, 3, "card named EASYROMS".into()),
-        Some("games") => add(Os::AmberELEC, 2, "card named GAMES".into()),
-        Some("share") => add(Os::Knulli, 3, "card named SHARE".into()),
-        Some("zyperos") => add(Os::ZyperOS, 3, "card named ZYPEROS".into()),
-        _ => {}
+    // TrimUI's own system: its themes are named "TRIMUI <name>" (its SD card packages, 2026-12-21), its video
+    // player a system folder, and Emus, Imgs and RetroArch side by side
+    if t.under.get("themes").is_some_and(|m| m.keys().any(|k| k.starts_with("trimui "))) {
+        add(Os::TrimUI, 6, "themes named TRIMUI".into());
+    }
+    if systems.contains("ffmpeg") {
+        add(Os::TrimUI, 2, "system folder FFMPEG".into());
+    }
+    if t.has("emus") && t.has("imgs") && t.has("retroarch") {
+        add(Os::TrimUI, 3, "Emus, Imgs and RetroArch".into());
+    }
+    // the card's partitions' names: EASYROMS is ArkOS's, GAMES AmberELEC's, SHARE Knulli's; a boot partition names its system
+    for l in &t.labels {
+        match l.as_str() {
+            "easyroms" => add(Os::ArkOS, 3, "card named EASYROMS".into()),
+            "games" => add(Os::AmberELEC, 2, "card named GAMES".into()),
+            "eeroms" => add(Os::AmberELEC, 3, "card named EEROMS".into()),
+            "emuelec" => add(Os::AmberELEC, 6, "partition named EMUELEC".into()),
+            "share" => add(Os::Knulli, 3, "card named SHARE".into()),
+            "zyperos" => add(Os::ZyperOS, 3, "card named ZYPEROS".into()),
+            "rocknix" | "unofficialos" | "aurknix" => add(Os::Rocknix, 6, format!("partition named {}", l.to_uppercase())),
+            _ => {}
+        }
     }
     let mut candidates: Vec<Candidate> = points
         .into_iter()
@@ -331,7 +371,7 @@ mod tests {
     }
 
     fn sure(d: &Path) -> (Os, String) {
-        let r = detect(d);
+        let r = detect(d, &[]);
         assert!(r.sure, "not sure: {:?}", r.candidates);
         (r.candidates[0].os, r.candidates[0].name.clone())
     }
@@ -347,7 +387,7 @@ mod tests {
                 "userdata/decorations", "userdata/kodi", "userdata/music", "userdata/extractions"], Os::Knulli, "Knulli or Batocera"),
             ("knulli-share", &["roms/gba", "bios", "saves", "system", "decorations", "kodi", "music", "extractions", "recordings"], Os::Knulli, "Knulli or Batocera"),
             ("rocknix", &["config/emulationstation", "config/retroarch", "roms/gba", "roms/gbah", "roms/gbch", "roms/music",
-                "roms/mplayer", "roms/savestates", "roms/gallery.html"], Os::Rocknix, "ROCKNIX"),
+                "roms/mplayer", "roms/savestates", "roms/gallery.html"], Os::Rocknix, "ROCKNIX, AURKNIX or UnofficialOS"),
             ("amberelec", &["BGM", "bios", "gamedata", "homebrew", "mplayer", "savestates", "gba", "gbh", "snesh"], Os::AmberELEC, "AmberELEC"),
             ("anbernic", &["Ebook", "Emu", "Music", "Roms/GBA", "Roms/SFC", "Roms/POKE", "Roms/VARCADE", "Roms/FC.zip", "Video",
                 "anbernic/bezels", "bios", "save", "saves_RA/Roms/SFC", "states_RA/Roms/SFC"], Os::Anbernic, "Anbernic"),
@@ -375,11 +415,49 @@ mod tests {
     }
 
     #[test]
+    fn a_boot_partition_names_its_system() {
+        // ROCKNIX's STORAGE as all three make it; the card's boot partition says which
+        let paths = ["config/emulationstation", "config/retroarch", "roms/gba", "roms/gbah", "roms/gbch", "roms/savestates"];
+        let d = tree("rocknix-family", &paths);
+        for (label, name) in [("ROCKNIX", "ROCKNIX"), ("UNOFFICIALOS", "UnofficialOS"), ("AURKNIX", "AURKNIX")] {
+            let r = detect(&d, &[label.into(), "STORAGE".into()]);
+            assert!(r.sure, "{label}: {:?}", r.candidates);
+            assert_eq!((r.candidates[0].os, r.candidates[0].name.as_str()), (Os::Rocknix, name), "{label}");
+        }
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn an_emuelec_card_is_no_arkos_card() {
+        // the K36 clone's EEROMS (the real copy, 2026-12-21): ArkOS's bgmusic and launchimages, and EmuELEC's own folders
+        let d = tree("emuelec", &["BGM", "bgmusic", "launchimages", "bios", "bezels", "downloads", "mplayer", "ports",
+            "ports_scripts", "overlays_priority", "savestates", "screenshots", "splash", "tools", "gba", "gbah", "gbch", "gamegearh", "snes"]);
+        let r = detect(&d, &["EEROMS".into(), "EMUELEC".into(), "STORAGE".into()]);
+        assert!(r.sure, "{:?}", r.candidates);
+        assert_eq!((r.candidates[0].os, r.candidates[0].name.as_str()), (Os::AmberELEC, "EmuELEC"));
+        // and without the card's names, its folders alone
+        let r = detect(&d, &[]);
+        assert_eq!(r.candidates[0].os, Os::AmberELEC, "{:?}", r.candidates);
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn trimuis_own_system() {
+        // the TrimUI Brick's SD card package, 20241105
+        let d = tree("trimui", &["Apps", "Emus/NDS", "Imgs/GBA", "Ports", "RetroArch/.retroarch", "Roms/GBA", "Roms/FFMPEG",
+            "Themes/TRIMUI Default", ".config"]);
+        let r = detect(&d, &[]);
+        assert!(r.sure, "{:?}", r.candidates);
+        assert_eq!((r.candidates[0].os, r.candidates[0].name.as_str()), (Os::TrimUI, "TrimUI"));
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
     fn the_games_folder_is_found() {
         let d = tree("games", &["Roms/GBA", "anbernic", "saves_RA"]);
-        assert_eq!(detect(&d).games, Some(d.join("Roms")));
+        assert_eq!(detect(&d, &[]).games, Some(d.join("Roms")));
         let a = tree("games-top", &["bgmusic", "launchimages", "gba"]);
-        assert_eq!(detect(&a).games, Some(a.clone()));
+        assert_eq!(detect(&a, &[]).games, Some(a.clone()));
         std::fs::remove_dir_all(&d).unwrap();
         std::fs::remove_dir_all(&a).unwrap();
     }
@@ -388,10 +466,10 @@ mod tests {
     fn a_folder_of_games_alone_is_no_system() {
         // EmulationStation's lowercase names are many systems': they say nothing
         let d = tree("plain", &["gba", "snes", "psx", "bios", "ports", "themes"]);
-        let r = detect(&d);
+        let r = detect(&d, &[]);
         assert!(!r.sure && r.candidates.is_empty(), "{:?}", r.candidates);
         let e = tree("empty", &[]);
-        assert!(detect(&e).candidates.is_empty());
+        assert!(detect(&e, &[]).candidates.is_empty());
         std::fs::remove_dir_all(&d).unwrap();
         std::fs::remove_dir_all(&e).unwrap();
     }
@@ -400,7 +478,7 @@ mod tests {
     fn two_systems_close_together_are_both_offered() {
         // a games folder copied whole from a spruceOS card onto an Onion one
         let d = tree("both", &["RApp", "Roms/A30PORTS", "Roms/EBOOKS", "Roms/MAME2003PLUS"]);
-        let r = detect(&d);
+        let r = detect(&d, &[]);
         assert!(!r.sure);
         let oses: Vec<Os> = r.candidates.iter().map(|c| c.os).collect();
         assert_eq!(oses, [Os::Spruce, Os::Onion], "{:?}", r.candidates);
@@ -422,7 +500,7 @@ mod tests {
     fn real_copies() {
         let Ok(list) = std::env::var("ZYPEROS_IMPORT_SAMPLES") else { return };
         for p in list.split(':').filter(|p| !p.is_empty()) {
-            let r = detect(Path::new(p));
+            let r = detect(Path::new(p), &[]);
             println!("{p}: sure={} games={:?}", r.sure, r.games);
             for c in &r.candidates {
                 println!("    {} {} {:?}", c.name, c.points, c.signs);

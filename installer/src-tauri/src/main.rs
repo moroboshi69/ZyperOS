@@ -204,8 +204,11 @@ fn watch_card(app: &AppHandle, volume: &Path) {
 /// Which handheld system the card or backup folder at `path` comes from
 /// (otheros.rs): its folders' names only, read away from the page
 #[tauri::command]
-async fn import_detect(path: String) -> Result<otheros::Detection, String> {
-    tauri::async_runtime::spawn_blocking(move || otheros::detect(Path::new(&path))).await.map_err(|e| e.to_string())
+/// `labels`: the names of the card's partitions, where the page knows the card
+async fn import_detect(path: String, labels: Option<Vec<String>>) -> Result<otheros::Detection, String> {
+    tauri::async_runtime::spawn_blocking(move || otheros::detect(Path::new(&path), &labels.unwrap_or_default()))
+        .await
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
