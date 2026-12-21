@@ -964,7 +964,8 @@ img.zy, .zy img { image-rendering: pixelated; display: block; }
 /* ---- the footer's marquee (marquee.js): the note and the SD card changes waiting, in a line of their own above Back
    and Next, the window's width. The note keeps its room in the row (what follows it stays where it was); the count and
    the spinner leave it */
-#note.mq-off { visibility: hidden; flex: 1 1 0; min-width: 0; }
+/* (#bottom: above addfiles.css's #bottom > .note, which would size the row to the words the marquee shows) */
+#bottom > #note.mq-off { visibility: hidden; flex: 1 1 0; min-width: 0; }
 #pending-n.mq-off, #note-spin.mq-off { display: none !important; }
 #bottom.mq-on { padding-top: 40px; }
 /* the line: a soft raised strip in the page's own neutral, lit a little more in the middle, a hairline under it and a

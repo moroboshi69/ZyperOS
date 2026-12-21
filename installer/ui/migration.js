@@ -156,7 +156,8 @@
 	const kept = () => M.plan ? M.plan.items.filter((it) => M.on[KIND[it.kind]] !== false && sysOn(it)) : [];
 	const need = () => kept().filter((it) => !viaAddFiles(it)).reduce((t, it) => t + it.bytes, 0)
 		+ (M.adv ? picked().reduce((t, x) => t + x.bytes, 0) : 0);
-	const free = () => { const c = selected(); return c && c.free_bytes != null ? c.free_bytes : null; };
+	// the room on the new card: after New Install's erase, what ZyperOS leaves (app.js, gamesRoom)
+	const free = () => { const c = selected(); return !c ? null : M.install ? gamesRoom(c).bytes : c.free_bytes != null ? c.free_bytes : null; };
 	migrationSend = () => {
 		if (!M.picked || !M.plan || !M.from || !M.from.src) return null;
 		const items = kept().filter((it) => !viaAddFiles(it));
@@ -203,7 +204,9 @@
 	const mig = h("label", { class: "imp-mig" }, migSw, h("span", { id: "imp-mig-l", text: "I'll be migrating from another operating system" }));
 	const migNote = h("p", { class: "imp-mig-note" }, h("span", { class: "imp-mig-i", "aria-hidden": "true" }, icon("card")), h("span", { text: "Uses a second SD card reader, backs up your old card to this computer first, or copies from an existing backup." }));
 	const migBox = h("div", { class: "imp-mig-box" }, mig, migNote);
-	$("main").append(migBox);
+	// in Choose your handheld: over its top right; above the handhelds when they're all shown (no hero), in the flow
+	const devStep = document.querySelector('.step[data-step="device"]');
+	devStep.insertBefore(migBox, devStep.querySelector(".picks"));
 	migSw.addEventListener("click", (e) => {
 		e.preventDefault();
 		M.picked = !M.picked;
@@ -372,7 +375,7 @@
 		}
 		render();
 	}
-	listen("migration-backup-progress", (e) => { M.pct = Math.floor(e.payload.done / Math.max(1, e.payload.total) * 100); if (M.backup === "running") drawNow(); });
+	listen("migration-backup-progress", (e) => { M.pct = Math.floor(e.payload.done / Math.max(1, e.payload.total) * 100); if (M.backup === "running") { drawNow(); drawMig(); } });
 	let notice = false;
 	function drawBackup() {
 		const s = S["imp-backup"];
@@ -418,12 +421,12 @@
 		return rows;
 	}
 	function room() {
-		const n = need(), fr = free(), ok = fr == null || n <= fr;
+		const n = need(), fr = free(), ok = fr == null || n <= fr, where = M.install ? "after the install" : "on this card";
 		const bar = h("i");
 		bar.style.width = fr ? Math.min(100, n / fr * 100) + "%" : "0%";
 		return h("div", { class: "imp-room" + (ok ? "" : " over") },
 			h("span", { class: "imp-room-bar" }, bar),
-			h("span", { text: fr == null ? gb(n) : ok ? `${gb(n)} of ${gb(fr)} free on this card` : `${gb(n)}; ${gb(fr)} free on this card. Turn off ${gb(n - fr)}.` }));
+			h("span", { text: fr == null ? gb(n) : ok ? `${gb(n)} of ${gb(fr)} free ${where}` : `${gb(n)}; ${gb(fr)} free ${where}. Turn off ${gb(n - fr)}.` }));
 	}
 	const busyLine = () => M.reading ? h("p", { class: "imp-reading", text: "Reading the " + srcName(M.from) + " card…" })
 		: M.error ? h("p", { class: "imp-err", text: M.error }) : null;
@@ -482,7 +485,11 @@
 	renderNow = function () {
 		// from What to do's tile: the app's Add games and files, once past What to do (its tile isn't shown selected)
 		if (M.picked && M.later) state.action = state.step === "action" ? null : "games";
-		else if (M.picked && M.install !== null && state.step !== "device") state.action = M.install ? "fresh" : "games";
+		else if (M.picked && M.install !== null && state.step !== "device") {
+			state.action = M.install ? "fresh" : "games";
+			// New Install: the app's Add games now (the write, then the games and these files on the same screen)
+			if (M.install) state.setup = "now";
+		}
 		rn();
 		if (M.picked || state.step === "games") lookAtCards();
 		const on = IMP.includes(state.step) && state.screen === "main";
@@ -570,7 +577,14 @@
 				M.from = s;
 				return backUp(s);
 			}
-			if (state.step === "imp-review") { sfx("next"); return begin(); }
+			if (state.step === "imp-review") {
+				sfx("next");
+				// New Install: the app's Add games now, the write started (installFirst), then Save to Card at once
+				// (copyFiles): the working page waits for the write, and these files go on after it
+				const b = begin();
+				if (M.install && state.install) copyFiles();
+				return b;
+			}
 			const f = flow(selected());
 			sfx("next");
 			// an ext4 card picked: read now (on a Mac, the password)
@@ -763,7 +777,8 @@
 						["When the footer says so, remove the " + name + " card and insert the ZyperOS card. The migration reads from the backup from then on."],
 						["Turn off anything you don't want copied."],
 						["Click ", chip(SAVE), ". Afterward, keep the backup or delete it."]]))),
-			h("p", { class: "imp-how-warn" }, icon("warn"), h("span", { text: EXT4_WARN.replace("this card", "the " + name + " card") })),
+			// (a card this computer can't read, or none chosen yet)
+			!M.from || M.from.ext4 ? h("p", { class: "imp-how-warn" }, icon("warn"), h("span", { text: EXT4_WARN.replace("this card", "the " + name + " card") })) : "",
 			h("p", { class: "imp-how-foot", text: "The installer can't tell how many readers this computer has, only which cards are in them." }));
 		how = h("div", { class: "cu-veil imp-how-veil" }, card);
 		const shut = () => {

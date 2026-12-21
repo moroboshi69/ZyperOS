@@ -958,7 +958,8 @@ async function copyFiles() {
 	}
 	c.bios = biosPicks();
 	c.made = picks.filter((p) => (p.make === "hive" || p.make === "chd" || p.make === "zip" || p.make === "unpack") && !p.reuse).length;
-	const nothing = !picks.length && !c.bios.length && !c.gamesPico8 && !c.gamesPm && !(c.audio || []).length;
+	// (the Migration Assistant's files are something too, migration.js)
+	const nothing = !picks.length && !c.bios.length && !c.gamesPico8 && !c.gamesPm && !(c.audio || []).length && !migrationSend();
 	state.games.lastPicks = picks;
 	if (picks.length) sessionMark(true);
 	state.lastFlow = flow(card);
@@ -1213,7 +1214,8 @@ function problem(step, card) {
 		// (and changes to the SD card alone go on too: they're made at Save to Card, so with nothing else
 		// to copy, Next is still the way to them; addfiles.js, __mkPending, counts every one waiting)
 		const cardWaits = (window.__mkPending ? window.__mkPending() : cardStage.length) + (soundWaits() ? 1 : 0) > 0;
-		const bios = biosPicks().length > 0 || pico8Sends() || pmSends() || cardArtList().length > 0 || avPicks().length > 0 || cardWaits;
+		// (and the Migration Assistant's files from the old card, migration.js)
+		const bios = biosPicks().length > 0 || pico8Sends() || pmSends() || cardArtList().length > 0 || avPicks().length > 0 || cardWaits || !!migrationSend();
 		// (Update card: adding is optional, nothing added a plain update)
 		const optional = gamesWithUpdate(card) || !!state.install;
 		if (g.scanning) return { text: "Please wait while your games are looked through." };
@@ -9670,8 +9672,7 @@ function finish(f) {
 	// it starts afresh
 	if (f.ok && job.action === "games") { aheadFresh = true; aheadKey = ""; state.aheadUsed = false; state.ahead = null; }
 	// ZyperOS on the card, on to its games: the ending as it goes
-	// (or the Migration Assistant's files, migration.js, with no games picked)
-	if (f.ok && (job.action === "fresh" || job.action === "update") && (job.gamesNow || migrationSend()) && !job.skipped) return chainGames();
+	if (f.ok && (job.action === "fresh" || job.action === "update") && job.gamesNow && !job.skipped) return chainGames();
 	if (f.ok && job.action === "fresh" && !job.later && !job.skipped) { musicFinale(true); return toGames(); }
 	if (job.action === "games") state.afterWrite = false;
 	// What the card has now, for Audio and Video's list
