@@ -763,8 +763,11 @@ def super_zyper():
     n = 0
     left = True
     built = 0
+    # (the first pass flies on from where he took off, not from off the left edge: he had jumped back there)
+    first = True
     while built < len(CASTLE) or falling:
-        xs = range(-30, 70, 7) if left else range(70, -30, -7)
+        xs = range(zx, 70, 7) if first else range(-30, 70, 7) if left else range(70, -30, -7)
+        first = False
         drops = [CASTLE[i] for i in range(built, min(built + 3, len(CASTLE)))]
         built += len(drops)
         for x in xs:
@@ -793,9 +796,12 @@ def super_zyper():
             puffs[:] = [pf for pf in puffs if pf[2] < 3]
         left = not left
     # the last pass: the flag planted
-    for i, x in enumerate(range(70, 20, -7)):
+    for i, x in enumerate(range(70, 6, -7)):
         flag = x < CX + 20
         f.append(castle(n, door=True, flag=flag) + [lay("Z:fly-%d" % (len(f) % 6), x, -10, True)])
+    # and comes down where he stands as a hero, his takeoff played back (he had jumped there from the air)
+    for i, (x, y) in enumerate([(5, -7), (3, -4), (2, -2), (2, 0)]):
+        f.append(castle(n, door=True, flag=True) + [lay("Z:takeoff-%d" % (3 - i), x, y, True)])
     # lands a hero, fireworks over the castle
     sparks = []
     for i in range(26):
