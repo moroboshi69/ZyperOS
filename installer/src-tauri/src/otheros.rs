@@ -261,12 +261,12 @@ pub fn detect(root: &Path, labels: &[String]) -> Detection {
     detect_in(&Source::Folder { path: root.to_path_buf() }, labels).expect("a folder always opens")
 }
 
-/// The same, from any source: a folder, or a card's ext4 partition
+/// The same, from any source: a folder, or a card's partition the installer reads itself
 pub fn detect_in(src: &Source, labels: &[String]) -> Result<Detection, String> {
     let r = Reader::open(src)?;
     let root = match src {
         Source::Folder { path } => Some(path.as_path()),
-        Source::Ext4 { .. } | Source::Split { .. } => None,
+        Source::Ext4 { .. } | Source::Exfat { .. } | Source::Split { .. } => None,
     };
     let t = Tree::read(&r, root, labels);
     let systems = t.systems();

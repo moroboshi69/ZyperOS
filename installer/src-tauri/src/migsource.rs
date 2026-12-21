@@ -1,7 +1,9 @@
 // Where the Migration Assistant reads the old card from: a folder (a card's
 // FAT or exFAT volume the computer mounted, a backup on the computer, or on
-// Linux any mounted partition, ext4 included) or an ext4 partition read by
-// the installer itself on a Mac or Windows (ext4card.rs). Everything after
+// Linux any mounted partition, ext4 included), an ext4 partition read by
+// the installer itself on a Mac or Windows (ext4card.rs), or an exFAT one
+// the computer won't mount, read the same way (exfatcard.rs: ROCKNIX's and
+// AURKNIX's games partition on a Mac). Everything after
 // (otheros.rs's detection, the copy) reads through a Source, and never
 // writes to it.
 //
@@ -16,6 +18,7 @@ use std::sync::{Arc, Mutex};
 
 use serde::{Deserialize, Serialize};
 
+use crate::exfatcard::{exfat_partitions, ExfatCard};
 use crate::ext4card::{ext4_partitions, Ext4Card, Ext4Partition};
 
 /// One name in a folder of a source
@@ -37,6 +40,9 @@ pub enum Source {
     /// A card's ext4 partition: the card (disk4, \\.\PhysicalDrive2) and
     /// the partition's slot in its table
     Ext4 { card: String, slot: usize },
+    /// A card's exFAT partition the computer won't mount, read by the
+    /// installer itself, as an ext4 one
+    Exfat { card: String, slot: usize },
     /// A card with its games on a partition of their own (AURKNIX's exFAT
     /// GAMES, a ROCKNIX games card) and its system's own files on its Linux
     /// partition: `.config` read from `linux`, everything else from `games`
@@ -52,6 +58,7 @@ const LINUX_ONLY: &str = ".config";
 pub enum Reader {
     Folder(PathBuf),
     Ext4(Ext4Card),
+    Exfat(ExfatCard),
     Split(Box<Reader>, Box<Reader>),
 }
 
@@ -67,6 +74,15 @@ impl Reader {
                     .find(|p| p.slot == *slot)
                     .ok_or_else(|| "That partition isn't on the card any more.".to_string())?;
                 Ok(Reader::Ext4(Ext4Card::open(disk, &p)?))
+            }
+            Source::Exfat { card, slot } => {
+                let disk = raw(card)?;
+                let parts = exfat_partitions(&mut disk.clone()).map_err(|e| format!("Reading the card: {e}"))?;
+                let p = parts
+                    .into_iter()
+                    .find(|p| p.slot == *slot)
+                    .ok_or_else(|| "That partition isn't on the card any more.".to_string())?;
+                Ok(Reader::Exfat(ExfatCard::open(disk, &p)?))
             }
             Source::Split { games, linux } => Ok(Reader::Split(Box::new(Reader::open(games)?), Box::new(Reader::open(linux)?))),
         }
@@ -115,6 +131,13 @@ impl Reader {
                 .filter(|e| e.name != ".DS_Store")
                 .map(|e| Entry { name: e.name, dir: e.dir, bytes: e.bytes, modified: e.modified })
                 .collect(),
+            Reader::Exfat(c) => c
+                .list(&Self::abs(dir))
+                .unwrap_or_default()
+                .into_iter()
+                .filter(|e| e.name != ".DS_Store")
+                .map(|e| Entry { name: e.name, dir: e.dir, bytes: e.bytes, modified: e.modified })
+                .collect(),
             // (its top: the games partition's names, and the Linux partition's LINUX_ONLY in place of any there)
             Reader::Split(g, l) if dir.trim_matches('/').is_empty() => {
                 let mut out: Vec<Entry> = g.list(dir).into_iter().filter(|e| e.name != LINUX_ONLY).collect();
@@ -136,6 +159,7 @@ impl Reader {
         match self {
             Reader::Folder(root) => root.join(path).exists(),
             Reader::Ext4(c) => c.exists(&Self::abs(path)),
+            Reader::Exfat(c) => c.exists(&Self::abs(path)),
             Reader::Split(g, l) => Self::side(g, l, path).exists(path),
         }
     }
@@ -148,6 +172,7 @@ impl Reader {
                 io::copy(&mut f, to).map_err(|e| format!("{path}: {e}"))
             }
             Reader::Ext4(c) => c.copy(&Self::abs(path), to),
+            Reader::Exfat(c) => c.copy(&Self::abs(path), to),
             Reader::Split(g, l) => Self::side(g, l, path).copy(path, to),
         }
     }
@@ -157,7 +182,7 @@ impl Reader {
     pub fn in_folder(&self, path: &str) -> Option<PathBuf> {
         match self {
             Reader::Folder(root) => Some(root.join(path)),
-            Reader::Ext4(_) => None,
+            Reader::Ext4(_) | Reader::Exfat(_) => None,
             Reader::Split(g, l) => Self::side(g, l, path).in_folder(path),
         }
     }
@@ -242,31 +267,48 @@ pub fn card_ext4(card: &str) -> Result<Vec<Ext4Partition>, String> {
     ext4_partitions(&mut raw(card)?).map_err(|e| format!("Reading the card: {e}"))
 }
 
-/// One of a card's ext4 partitions, as the page is told of it
+/// One of a card's partitions the computer doesn't read as a volume, as the
+/// page is told of it
 #[derive(Debug, Clone, Serialize)]
-pub struct CardExt4 {
+pub struct CardPart {
     pub slot: usize,
     pub label: String,
+    /// "ext4" or "exfat": the Source kind it's read as
+    pub fs: &'static str,
+    pub bytes: u64,
     /// Where it is mounted, on Linux: then it is read as a folder there
     pub mounted: Option<String>,
 }
 
-/// A card's ext4 partitions: read by the installer itself on a Mac and
-/// Windows; on Linux mounted read-only through udisks, as the desktop would,
-/// only now, when the Migration Assistant asks (a card's ext4 partitions are
+/// A card's partitions for the installer to read itself: its ext4 ones, and
+/// on a Mac and Windows its exFAT ones (a Mac mounts none under a FAT32
+/// mark, nor a dirty one, ROCKNIX's games partition being both; one the
+/// computer did mount is read there, as a folder, and its card never comes
+/// here). Read by the installer itself on a Mac and Windows; on Linux the
+/// ext4 ones mounted read-only through udisks, as the desktop would, only
+/// now, when the Migration Assistant asks (a card's ext4 partitions are
 /// never mounted when it goes in: a mount writes to an ext4 partition)
-pub fn card_ext4_parts(card: &str) -> Result<Vec<CardExt4>, String> {
+pub fn card_parts(card: &str) -> Result<Vec<CardPart>, String> {
     #[cfg(any(target_os = "macos", windows))]
-    return Ok(card_ext4(card)?.into_iter().map(|p| CardExt4 { slot: p.slot, label: p.label, mounted: None }).collect());
+    {
+        let mut out: Vec<CardPart> = card_ext4(card)?
+            .into_iter()
+            .map(|p| CardPart { slot: p.slot, label: p.label, fs: "ext4", bytes: p.bytes, mounted: None })
+            .collect();
+        let ex = exfat_partitions(&mut raw(card)?).map_err(|e| format!("Reading the card: {e}"))?;
+        out.extend(ex.into_iter().map(|p| CardPart { slot: p.slot, label: p.label, fs: "exfat", bytes: p.bytes, mounted: None }));
+        out.sort_by_key(|p| p.slot);
+        Ok(out)
+    }
     #[cfg(target_os = "linux")]
     return linux_ext4(card);
 }
 
 #[cfg(target_os = "linux")]
-fn linux_ext4(card: &str) -> Result<Vec<CardExt4>, String> {
+fn linux_ext4(card: &str) -> Result<Vec<CardPart>, String> {
     use std::process::Command;
     let out = Command::new("lsblk")
-        .args(["-J", "-o", "PATH,LABEL,FSTYPE,MOUNTPOINT", card])
+        .args(["-J", "-b", "-o", "PATH,LABEL,FSTYPE,MOUNTPOINT,SIZE", card])
         .output()
         .map_err(|e| format!("lsblk: {e}"))?;
     let v: serde_json::Value = serde_json::from_slice(&out.stdout).map_err(|e| format!("lsblk: {e}"))?;
@@ -290,16 +332,27 @@ fn linux_ext4(card: &str) -> Result<Vec<CardExt4>, String> {
             // "Mounted /dev/sdb2 at /media/user/STORAGE"
             mounted = String::from_utf8_lossy(&o.stdout).trim().split_once(" at ").map(|(_, m)| m.trim_end_matches('.').to_string());
         }
-        found.push(CardExt4 { slot, label: text(p, "label"), mounted });
+        let bytes = p.get("size").and_then(|x| x.as_u64()).unwrap_or(0);
+        found.push(CardPart { slot, label: text(p, "label"), fs: "ext4", bytes, mounted });
     }
     Ok(found)
+}
+
+/// The card and partition a source reads by itself (an ext4 or exFAT one,
+/// or a split card's games side when it is one); None for a folder
+pub fn card_part(src: &Source) -> Option<(&str, usize)> {
+    match src {
+        Source::Folder { .. } => None,
+        Source::Ext4 { card, slot } | Source::Exfat { card, slot } => Some((card, *slot)),
+        Source::Split { games, .. } => card_part(games),
+    }
 }
 
 /// The source's own top: a folder's path, or "/" in an ext4 partition
 pub fn top(src: &Source) -> PathBuf {
     match src {
         Source::Folder { path } => path.clone(),
-        Source::Ext4 { .. } => Path::new("/").to_path_buf(),
+        Source::Ext4 { .. } | Source::Exfat { .. } => Path::new("/").to_path_buf(),
         Source::Split { games, .. } => top(games),
     }
 }
@@ -389,6 +442,38 @@ mod tests {
             }
             for s in plan.skipped.iter().take(15) {
                 println!("      not: {} ({}) {}", s.path, s.files, s.reason);
+            }
+        }
+        // an exFAT partition read by the installer itself, with the Linux one as a split card, as the page makes it
+        let ex = exfat_partitions(&mut raw(&card).unwrap()).unwrap();
+        for g in &ex {
+            println!("exfat slot {}: {} ({} MB)", g.slot, g.label, g.bytes >> 20);
+            let gs = Source::Exfat { card: card.clone(), slot: g.slot };
+            let r = Reader::open(&gs).unwrap();
+            let top: Vec<String> = r.list("").into_iter().map(|e| if e.dir { e.name + "/" } else { e.name }).collect();
+            println!("    top: {}", top.join(" "));
+            let Some(l) = parts.iter().find(|p| p.label.eq_ignore_ascii_case("STORAGE")).or(parts.last()) else { continue };
+            let src = Source::Split { games: Box::new(gs), linux: Box::new(Source::Ext4 { card: card.clone(), slot: l.slot }) };
+            let d = crate::otheros::detect_in(&src, &labels).unwrap();
+            for c in d.candidates.iter().take(3) {
+                println!("    split seen as {} ({} points){}", c.name, c.points, if d.sure { "" } else { ", not sure" });
+            }
+            let os = d.candidates.first().map(|c| c.os);
+            let games = d.games.as_ref().map(|g| g.to_string_lossy().trim_start_matches('/').to_string()).unwrap_or_default();
+            let r = Reader::open(&src).unwrap();
+            let plan = crate::migplan::plan(&r, os, &games);
+            println!("    split plan: {} items, {} MB, {} not copied (games in '{games}')", plan.items.len(), plan.items.iter().map(|i| i.bytes).sum::<u64>() >> 20, plan.skipped.len());
+            for row in &plan.rows {
+                println!("      {} → {} ({} files, {} MB)", row.from, row.becomes, row.files, row.bytes >> 20);
+            }
+            for s in plan.skipped.iter().take(15) {
+                println!("      not: {} ({}) {}", s.path, s.files, s.reason);
+            }
+            // a save read whole through the reader, as the copy reads it
+            if let Some(it) = plan.items.iter().find(|i| i.kind == crate::migplan::Kind::Save) {
+                let n = r.read(&it.from).unwrap().len() as u64;
+                println!("    read {}: {n} bytes (listed {})", it.from, it.bytes);
+                assert_eq!(n, it.bytes);
             }
         }
     }

@@ -131,11 +131,17 @@
 		render();
 		try {
 			if (!s.src) {
-				// ext4: the card's partitions read by the installer (a Mac asks for the password); Linux mounts them
-				const parts = await invoke("import_card_ext4", { card: s.card.id });
-				const p = parts.find((x) => /storage|games|roms|share/i.test(x.label)) || parts[parts.length - 1];
-				if (!p) throw new Error("This card has no partition the installer can read.");
-				s.src = p.mounted ? { kind: "folder", path: p.mounted } : { kind: "ext4", card: s.card.id, slot: p.slot };
+				// the card's partitions read by the installer (a Mac asks for the password; Linux mounts them): its
+				// ext4 ones, and an exFAT one this computer didn't mount (ROCKNIX's and AURKNIX's games partition, which
+				// a Mac never mounts): with both, the games from the exFAT one and the system's own files from the
+				// Linux one, as a split card (migsource.rs)
+				const parts = await invoke("import_card_parts", { card: s.card.id });
+				const at = (p) => p.mounted ? { kind: "folder", path: p.mounted } : { kind: p.fs, card: s.card.id, slot: p.slot };
+				const linux = parts.filter((x) => x.fs === "ext4");
+				const lp = linux.find((x) => /storage|games|roms|share/i.test(x.label)) || linux[linux.length - 1];
+				const gp = parts.filter((x) => x.fs === "exfat").sort((a, b) => b.bytes - a.bytes)[0];
+				if (!lp && !gp) throw new Error("This card has no partition the installer can read.");
+				s.src = gp && lp ? { kind: "split", games: at(gp), linux: at(lp) } : at(gp || lp);
 			}
 			if (!s.det) s.det = await invoke("import_detect_in", { source: s.src, labels: (s.card && s.card.labels) || [] });
 			const top = s.det.candidates[0];
@@ -159,7 +165,7 @@
 	// Advanced, from a folder: Add Files sends the games, music and videos itself (its tabs list them)
 	// (from an old card's Linux partition, its games: the Games tab lists them too, from_card in games.rs)
 	const viaAddFiles = (it) => M.adv && M.from && M.from.src && (M.from.src.kind === "folder" ? ["game", "music", "menumusic", "video"].includes(it.kind)
-		: M.from.src.kind === "ext4" && ["game", "music", "menumusic", "video"].includes(it.kind));
+		: ["game", "music", "menumusic", "video"].includes(it.kind));
 	const kept = () => M.plan ? M.plan.items.filter((it) => M.on[KIND[it.kind]] !== false && sysOn(it)) : [];
 	const need = () => kept().filter((it) => !viaAddFiles(it)).reduce((t, it) => t + it.bytes, 0)
 		+ (M.adv ? picked().reduce((t, x) => t + x.bytes, 0) + avBytes() : 0);
@@ -216,7 +222,7 @@
 		M.linuxBusy = true;
 		render();
 		try {
-			const parts = await invoke("import_card_ext4", { card: s.card.id });
+			const parts = (await invoke("import_card_parts", { card: s.card.id })).filter((x) => x.fs === "ext4");
 			const p = parts.find((x) => /storage/i.test(x.label)) || parts[0];
 			if (!p) throw new Error("This card has no Linux partition.");
 			const linux = p.mounted ? { kind: "folder", path: p.mounted } : { kind: "ext4", card: s.card.id, slot: p.slot };
@@ -730,9 +736,10 @@
 		if (filledFrom === M.from.key && !again) return;
 		unfill();
 		filledFrom = M.from.key;
-		// an old card's Linux partition: its games looked through where the installer reads them into (main.rs,
-		// import_card_games), named for the card
-		if (M.from.src.kind === "ext4") {
+		// a partition the installer reads itself (an old card's Linux one, an exFAT one this computer didn't
+		// mount): its games looked through where the installer reads them into (main.rs, import_card_games),
+		// named for the card
+		if (M.from.src.kind !== "folder") {
 			const from = M.from;
 			const named = (srcName(from) || "Old") + " card";
 			invoke("import_card_games", { source: from.src, games: from.games || "" }).then((at) => {
@@ -756,7 +763,6 @@
 			}
 			return;
 		}
-		if (M.from.src.kind !== "folder") return;
 		const root = M.from.src.path.replace(/\/+$/, "");
 		const games = M.from.games ? String(M.from.games) : root;
 		const gp = games.startsWith("/") || /^[A-Z]:/i.test(games) ? games : root + "/" + games;

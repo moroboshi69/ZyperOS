@@ -11596,6 +11596,11 @@ function demo() {
 		// ?split: an AURKNIX card with a GAMES partition this computer mounts, its STORAGE one it can't (migration.js)
 		{ id: "disk35", name: "GAMES", size_bytes: 63864569856, reader: "USB Reader", locked: false, device: null, labels: ["AURKNIX", "GAMES"],
 			os: null, version: null, games: 0, songs: 0, books: 0, volume: "/Volumes/GAMES", free_bytes: 20e9, started: true },
+	]).concat(!q.has("aurknix") ? [] : [
+		// ?aurknix: an AURKNIX card on a Mac: its exFAT GAMES partition marked FAT32, which a Mac never mounts, and its
+		// STORAGE (migration.js reads both itself, as a split card)
+		{ id: "disk36", name: "", size_bytes: 62500000000, reader: "USB Reader", locked: false, device: null, labels: ["AURKNIX"],
+			os: null, version: null, games: 0, songs: 0, books: 0, volume: null, started: true },
 	]).concat(!q.has("more") ? [] : [
 		{ id: "disk31", name: "ZYPEROS", size_bytes: 63864569856, reader: "Card Reader", locked: false, device: "brick",
 			os: "ZyperOS", version: "0.1.0", games: 57, songs: 0, books: 0, volume: "/Volumes/ZYPEROS 1", started: true,
@@ -12019,17 +12024,18 @@ function demo() {
 			// the Migration Assistant (migration.js): the ROMS card is NextUI's, ?ext4's ROCKNIX's
 			case "import_detect_in": {
 				const src = args.source;
-				const rock = src.kind === "ext4" || /ROCKNIX|GAMES/.test(src.path || "");
-				const top = /GAMES/.test(src.path || "");
+				const rock = src.kind === "ext4" || src.kind === "split" || /ROCKNIX|GAMES/.test(src.path || "");
+				const top = src.kind === "split" || /GAMES/.test(src.path || "");
 				const zy = /ZYPEROS/.test(src.path || "");
 				if (zy) return Promise.resolve({ candidates: [{ os: "zyperos", name: "ZyperOS", points: 20, signs: ["ZyperOS"] }], sure: true, games: "Roms" });
 				return new Promise((ok) => setTimeout(() => ok(rock
-					? { candidates: [{ os: "rocknix", name: top ? "AURKNIX" : "ROCKNIX", points: 14, signs: ["roms/imageviewer", "partition ROCKNIX"] }], sure: true, games: top ? src.path : "roms" }
+					? { candidates: [{ os: "rocknix", name: top ? "AURKNIX" : "ROCKNIX", points: 14, signs: ["roms/imageviewer", "partition ROCKNIX"] }], sure: true, games: top ? src.path || "" : "roms" }
 					: { candidates: [{ os: "minui", name: "NextUI", points: 17, signs: [".system", "Roms/* (TAG)"] }, { os: "spruce", name: "spruceOS", points: 3, signs: ["Saves"] }], sure: true, games: "Roms" }), 300));
 			}
-			case "import_card_ext4":
+			case "import_card_parts":
 				// (a Mac asks for the password here)
-				return new Promise((ok) => setTimeout(() => ok([{ slot: 0, label: "ROCKNIX", mounted: null }, { slot: 1, label: "STORAGE", mounted: null }]), 600));
+				return new Promise((ok) => setTimeout(() => ok([{ slot: 1, label: "STORAGE", fs: "ext4", bytes: 7.8e9, mounted: null }]
+					.concat(args.card === "disk36" ? [{ slot: 2, label: "GAMES", fs: "exfat", bytes: 52.5e9, mounted: null }] : [])), 600));
 			case "import_plan": {
 				const rock = args.os === "rocknix";
 				const r = rock ? "roms/" : "Roms/";
