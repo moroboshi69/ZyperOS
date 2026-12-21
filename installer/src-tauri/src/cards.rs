@@ -324,6 +324,10 @@ pub struct Card {
     /// resumed. New only when the partition is formatted again. None when
     /// there is none to read
     pub volume_id: Option<String>,
+    /// Its partitions' names, as this computer's system reads them (none
+    /// for a partition it can't read, an ext4 one on a Mac): the Migration
+    /// Assistant names an old card's system by them (otheros.rs)
+    pub labels: Vec<String>,
 }
 
 /// A Flash Drive mounted at `root`: its volume, and the handheld's note on it
@@ -584,7 +588,10 @@ mod system {
         let system = partitions.iter().find_map(|p| system_of(&text(p, "VolumeName")));
         let started = system.is_none() || partitions.iter().any(|p| is_games(&text(p, "VolumeName")));
         let size = info.get("TotalSize").and_then(Value::as_unsigned_integer).unwrap_or(0);
+        let labels: Vec<String> =
+            partitions.iter().map(|p| text(p, "VolumeName")).filter(|n| !n.is_empty()).collect();
         let mut card = Card {
+            labels,
             id: text(disk, "DeviceIdentifier"),
             name: text(info, "MediaName"),
             size_bytes: size,
@@ -777,6 +784,7 @@ mod system {
             let started = system.is_none() || parts.iter().any(|p| is_games(text(p, "label")));
             let model = text(d, "model");
             let mut card = Card {
+                labels: parts.iter().map(|p| text(p, "label").to_string()).filter(|n| !n.is_empty()).collect(),
                 id: text(d, "path").to_string(),
                 name: if model.is_empty() { name.to_string() } else { model.to_string() },
                 size_bytes: size,
@@ -1047,6 +1055,7 @@ mod system {
             let games = volumes.iter().find(|(_, l)| system.is_none() || is_games(l)).cloned();
             let reader = if product.is_empty() { format!("Removable drive {disk}") } else { product };
             let mut card = Card {
+                labels: volumes.iter().map(|(_, l)| l.clone()).filter(|n| !n.is_empty()).collect(),
                 id: format!("\\\\.\\PhysicalDrive{disk}"),
                 name: reader.clone(),
                 size_bytes: size,
@@ -1196,7 +1205,7 @@ mod tests {
     fn card() -> Card {
         Card { id: "t".into(), name: String::new(), size_bytes: 0, reader: String::new(), locked: false,
                flash_drive: false, device: None, os: None, version: None, games: 0, songs: 0, books: 0, volume: None, free_bytes: None, started: true,
-               pico8: None, portmaster: false, handheld: None, volume_id: None }
+               pico8: None, portmaster: false, handheld: None, volume_id: None, labels: Vec::new() }
     }
 
     #[test]

@@ -237,7 +237,7 @@ async fn import_detect_in(source: migsource::Source, labels: Option<Vec<String>>
 /// that comes over and where, each that doesn't and why, and the summary's
 /// rows. `games`: the detection's games folder, from the source's top
 #[tauri::command]
-async fn import_plan(source: migsource::Source, os: otheros::Os, games: String) -> Result<migplan::Plan, String> {
+async fn import_plan(source: migsource::Source, os: Option<otheros::Os>, games: String) -> Result<migplan::Plan, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let r = migsource::Reader::open(&source)?;
         let top = migsource::top(&source);
@@ -250,7 +250,8 @@ async fn import_plan(source: migsource::Source, os: otheros::Os, games: String) 
 
 /// The Migration Assistant's Card Backup (migbackup.rs): the source copied
 /// whole to a new folder `name` in `parent`, each file checked, progress as
-/// "backup-progress" { done, total } in bytes. Stopped by import_backup_stop
+/// "migration-backup-progress" { done, total } in bytes (card_backup's
+/// "backup-progress" is a game's). Stopped by import_backup_stop
 #[tauri::command]
 async fn import_backup(app: AppHandle, source: migsource::Source, parent: String, name: String)
                        -> Result<migbackup::Backup, String> {
@@ -260,10 +261,33 @@ async fn import_backup(app: AppHandle, source: migsource::Source, parent: String
         let mut last = std::time::Instant::now();
         migbackup::backup(&source, Path::new(&parent), &name, &mut |done, total| {
             if done == total || last.elapsed().as_millis() >= 200 {
-                let _ = app.emit("backup-progress", serde_json::json!({ "done": done, "total": total }));
+                let _ = app.emit("migration-backup-progress", serde_json::json!({ "done": done, "total": total }));
                 last = std::time::Instant::now();
             }
         }, &stop)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Where Card Backup puts a card: Documents/ZyperOS Backups, made if it
+/// isn't there, and its free bytes
+#[tauri::command]
+fn import_backup_parent(app: AppHandle) -> Result<(String, Option<u64>), String> {
+    let d = app.path().document_dir().map_err(|e| e.to_string())?.join("ZyperOS Backups");
+    std::fs::create_dir_all(&d).map_err(|e| format!("{}: {e}", d.display()))?;
+    let free = portmaster::free_bytes(&d);
+    Ok((d.to_string_lossy().into_owned(), free))
+}
+
+/// A card's backup folder on this computer, to migrate from
+#[tauri::command]
+async fn import_pick_folder(app: AppHandle) -> Result<Option<String>, String> {
+    use tauri_plugin_dialog::DialogExt;
+    tauri::async_runtime::spawn_blocking(move || {
+        let picked = pickers::start(&app, pickers::BACKUP, app.dialog().file().set_title("Choose the card's backup")).blocking_pick_folder();
+        let picked = picked.map(|p| p.into_path().map_err(|e| format!("Opening that: {e}"))).transpose()?;
+        Ok(picked.map(|p| p.to_string_lossy().into_owned()))
     })
     .await
     .map_err(|e| e.to_string())?
@@ -4246,7 +4270,7 @@ fn main() {
             }
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![test_build, import_detect, import_detect_in, import_card_ext4, import_plan, import_backup, import_backup_stop, import_backup_delete, list_cards, latest_zyperos, installer_update, download_update,
+        .invoke_handler(tauri::generate_handler![test_build, import_detect, import_detect_in, import_card_ext4, import_plan, import_backup, import_backup_stop, import_backup_delete, import_backup_parent, import_pick_folder, list_cards, latest_zyperos, installer_update, download_update,
                                                  restart_to_update, open_installer_releases, log_path, show_log, log_page, music_there, check_image, pick_image, pick_bios, find_bios, card_bios_delete, bios_info, card_usage, index_card, session::session_load, session::session_save, session::session_clear, games_room, measure_game, pm_prefetch, pm_prefetch_stop, session::made_kept, session::made_clear, pause_compressing, compress_ahead, track_open, track_read, track_close, cover_bytes, handheld_screen, compress_ahead_av, pick_av, scan_audio, card_audio, card_audio_delete, audio_bytes, video_encoder, open_games, eject_card, card_av_files, card_apply_changes, card_make_m3u, m3u_plan,
                                                  check_pico8, pick_pico8, portmaster_latest, boards, start,
                                                  cancel, prefetch, prefetch_stop, handheld_release, pick_games, scan_games, card_games, art_fetch, art_kept, art_forget, pick_art_file, card_art_put, card_art_remove, pick_video_file, card_video_put, card_video_remove, card_game_info, card_media, card_badge, game_sha1, game_tracks, game_check, show_game, scan_media, scan_details, card_delete, card_rename, card_title, card_set, card_details, backup_folder, pick_backup_folder, card_backup, card_backup_stop, show_backup, game_parts, game_save_music, card_compress_offer, card_compress, card_compress_stop, pick_replace_file, card_replace_preview, card_replace, card_replace_stop, pick_missing_file, card_add_missing, scummvm_info, card_scummvm, card_scummvm_save, stop_scan,

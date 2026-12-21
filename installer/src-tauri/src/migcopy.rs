@@ -232,7 +232,7 @@ mod tests {
         put_at(&card, "Collections/RPGs.txt", b"/Roms/SNES/Chrono Trigger.sfc\n");
         let src = Source::Folder { path: old.clone() };
         let r = Reader::open(&src).unwrap();
-        let p = plan(&r, Os::MinUI, "Roms");
+        let p = plan(&r, Some(Os::MinUI), "Roms");
         let m = Migration { source: src, items: p.items.into_iter().filter(|i| i.kind != Kind::Game).collect() };
         let sent = write(&card, &m, &cache, true, &mut |_, _| {}, &|| false).unwrap();
         let read = |p: &str| std::fs::read(card.join(p)).unwrap();
@@ -261,7 +261,7 @@ mod tests {
         put_at(&old, "Roms/GBA/Imgs/Game.jpg", jpg.get_ref());
         put_at(&old, "Roms/GBA/Game.gba", b"g");
         let src = Source::Folder { path: old.clone() };
-        let p = plan(&Reader::open(&src).unwrap(), Os::Onion, "Roms");
+        let p = plan(&Reader::open(&src).unwrap(), Some(Os::Onion), "Roms");
         let m = Migration { source: src, items: p.items.into_iter().filter(|i| i.kind == Kind::Art).collect() };
         write(&card, &m, &card, false, &mut |_, _| {}, &|| false).unwrap();
         let png = std::fs::read(card.join("Roms/Game Boy Advance/.media/Game.png")).unwrap();
@@ -278,7 +278,7 @@ mod tests {
         let Ok(dir) = std::env::var("ZYPEROS_EXT4_TEST_CARD") else { return };
         crate::migsource::open_as_card("test-copy", std::fs::File::open(Path::new(&dir).join("card.img")).unwrap());
         let src = Source::Ext4 { card: "test-copy".into(), slot: 0 };
-        let p = plan(&Reader::open(&src).unwrap(), Os::Rocknix, "roms");
+        let p = plan(&Reader::open(&src).unwrap(), Some(Os::Rocknix), "roms");
         let card = temp("ext4-card");
         let m = Migration { source: src, items: p.items };
         let sent = write(&card, &m, &card.join(".cache"), true, &mut |_, _| {}, &|| false).unwrap();

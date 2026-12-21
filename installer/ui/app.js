@@ -46,6 +46,8 @@ const invoke = (cmd, args) => invokeRaw(cmd, args).catch((e) => { logPage(cmd + 
 window.addEventListener("error", (e) => logPage("error: " + e.message + " at " + (e.filename || "").split("/").pop() + ":" + e.lineno + ":" + e.colno + (e.error && e.error.stack ? " | " + e.error.stack : "")));
 window.addEventListener("unhandledrejection", (e) => logPage("unhandled: " + (e.reason && e.reason.stack ? e.reason.stack : String(e.reason))));
 const listen = TAURI ? TAURI.event.listen : demo().listen;
+// The Migration Assistant's files for start (migration.js sets it): its source and the plan's items kept, or null
+let migrationSend = () => null;
 
 // Every device the page knows, in its order: cards.rs's DEVICES, whose test
 // the_page_has_the_same_devices holds this copy to it. Its name, its name in
@@ -629,7 +631,7 @@ function chainCard(card) {
 		image: null, pico8: c.gamesPico8 ? c.gamesPico8.path : null, portmaster: !!c.gamesPm, board: null, systemsOff: [],
 		games: ch.picks || [], keep: c.keepDir, bios: c.bios, resume: true,
 		scan: state.games.scan ? state.games.scan.id : null,
-		media: mediaPick(), check: state.games.checkCopies, audio: (c.audio || []).map(avSend) })
+		media: mediaPick(), check: state.games.checkCopies, audio: (c.audio || []).map(avSend), migration: migrationSend() })
 		.catch((e) => finish({ ok: false, cancelled: false, message: String(e) }));
 }
 
@@ -7930,7 +7932,7 @@ function orderSteps() {
 }
 const STEP_OF = { reading: "get", fetching: "get", downloading: "get", verifying: "get", pmdownload: "get", pico8: "pico8",
 	pico8check: "pico8", pmcopy: "portmaster", pmcheck: "portmaster", seed: "get", writing: "write", checking: "check", gamecopy: "write", gameart: "write", gamemake: "make",
-	formatting: "check" };
+	formatting: "check", migrating: "write" };
 
 function step(now) {
 	// Add games compresses and copies at once: both lit while both go
@@ -8172,7 +8174,8 @@ async function begin() {
 			games: picks, keep: sends ? c.keepDir : null, bios: sends ? c.bios : null, resume: sends ? !!c.resume : null,
 			scan: sends && state.games.scan ? state.games.scan.id : null,
 			media: sends ? mediaPick() : null, check: sends ? state.games.checkCopies : null,
-			cardArt: games ? cardArtList() : null, audio: games ? (c.audio || []).map(avSend) : null });
+			cardArt: games ? cardArtList() : null, audio: games ? (c.audio || []).map(avSend) : null,
+			migration: games ? migrationSend() : null });
 	} catch (e) {
 		finish({ ok: false, cancelled: false, message: String(e) });
 	}
@@ -8206,6 +8209,7 @@ const WORDS = {
 	gamecopy: ["Copying games", "Copies each game to its system's folder in Roms/."],
 	gamemake: ["Compressing", "Converts each game to .hive or .chd on this computer and verifies it before copying."],
 	gameart: ["Getting box art", "Downloads cover art from libretro-thumbnails and adds it to each system's game list."],
+	migrating: ["Copying from the old card", "Copies saves, box art, music and the rest from the old card."],
 	formatting: ["Making the games partition",
 		"Formats the remaining space on the card as ZYPEROS, writes ZyperOS's files to it, and reads them back to verify."],
 };
@@ -8217,7 +8221,7 @@ const WORDS = {
 const WORK_ZYPER = {
 	downloading: "run", fetching: "run", pmdownload: "run",
 	writing: "carry-card", formatting: "carry-card", seed: "carry-card", pico8: "carry-card", pmcopy: "carry-card",
-	gamecopy: "carry-game", gameart: "wag",
+	gamecopy: "carry-game", gameart: "wag", migrating: "carry-game",
 };
 // A scene of his for each long wait (scenes.js): the paper fetched while
 // something downloads, a bone buried while the card is written, the hydrant
@@ -8254,7 +8258,7 @@ function progress(p) {
 	const job = state.job;
 	if (!job || state.screen !== "working") return;
 	// Add games: its two panels only (the bar and Zyper's lane are hidden)
-	if ((job.action === "games" || job.gamesNow) && state.queue && state.queue.length && (p.phase === "gamemake" || p.phase === "gamecopy" || p.phase === "gameart")) {
+	if ((job.action === "games" || job.gamesNow) && state.queue && state.queue.length && (p.phase === "gamemake" || p.phase === "gamecopy" || p.phase === "gameart" || p.phase === "migrating")) {
 		if (p.phase === "gamecopy" && p.done > 0) job.wrote = true;
 		return laneProgress(p);
 	}
@@ -9308,6 +9312,13 @@ function laneProgress(p) {
 		$("copy-all").parentElement.classList.remove("busy");
 		$("copy-all").style.width = p.done / p.total * 100 + "%";
 		laneBarText("copy-all", "Box art", null, true);
+		return;
+	}
+	// the Migration Assistant's files from the old card, after the games (migration.js)
+	if (p.phase === "migrating") {
+		$("copy-all").parentElement.classList.remove("busy");
+		$("copy-all").style.width = (p.total ? p.done / p.total * 100 : 100) + "%";
+		laneBarText("copy-all", "From the old card", p.done.toLocaleString() + " of " + p.total.toLocaleString(), true);
 		return;
 	}
 	if (p.phase === "gamecopy") {

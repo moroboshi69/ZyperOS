@@ -235,8 +235,13 @@ struct Places {
     states: &'static [&'static str],
 }
 
-fn places(os: Os) -> Places {
+fn places(os: Option<Os>) -> Places {
     const NONE: &[&str] = &[];
+    let Some(os) = os else {
+        // a card no system's signs name: its games and its bios folder, nothing guessed
+        return Places { bios: &["bios"], menu_music: NONE, music: NONE, video: NONE, saves_by_system: NONE, saves_by_core: NONE,
+                        states: NONE };
+    };
     match os {
         Os::ArkOS => Places {
             bios: &["bios"], menu_music: &["bgmusic", "roms/bgmusic"], music: NONE,
@@ -426,9 +431,10 @@ fn plain(r: &Reader, dir: &str, to: &str, kind: Kind, plan: &mut Plan, flatten_t
     }
 }
 
-/// The plan for the source `r`, from system `os`, its games in `games`
-/// (otheros.rs's Detection.games, from the source's top; "" for its top)
-pub fn plan(r: &Reader, os: Os, games: &str) -> Plan {
+/// The plan for the source `r`, from system `os` (None: a card no system's
+/// signs name), its games in `games` (otheros.rs's Detection.games, from
+/// the source's top; "" for its top)
+pub fn plan(r: &Reader, os: Option<Os>, games: &str) -> Plan {
     let mut plan = Plan::default();
     let mut stems: BTreeMap<String, Vec<&'static str>> = BTreeMap::new();
     let p = places(os);
@@ -456,7 +462,7 @@ pub fn plan(r: &Reader, os: Os, games: &str) -> Plan {
     }
     let first = |list: &[&str]| list.iter().find_map(|d| find(r, d));
     if let Some(d) = first(p.bios) {
-        plain(r, &d, "Bios", Kind::Bios, &mut plan, os == Os::MinUI);
+        plain(r, &d, "Bios", Kind::Bios, &mut plan, os == Some(Os::MinUI));
     }
     if let Some(d) = first(p.menu_music) {
         plain(r, &d, "Menu Music", Kind::MenuMusic, &mut plan, false);
@@ -512,14 +518,14 @@ pub fn plan(r: &Reader, os: Os, games: &str) -> Plan {
             plan.skipped.push(Skip { path: d, reason: STATES.into(), files: n });
         }
     }
-    if os == Os::ArkOS {
+    if os == Some(Os::ArkOS) {
         plan.skipped.push(Skip {
             path: "Collections".into(),
             reason: "ArkOS keeps its collections on its system partition, which can't be read".into(),
             files: 0,
         });
     }
-    if os == Os::MinUI {
+    if os == Some(Os::MinUI) {
         collections(r, &mut plan);
     }
     // the same file named twice (gb and gbh both on Game Boy): the first kept
@@ -553,7 +559,7 @@ pub fn plan(r: &Reader, os: Os, games: &str) -> Plan {
 
 /// A save in a folder of saves, to Saves/<shelf>/<game>.<type>: MinUI's
 /// "Game.gba.sav" is Game.srm; NextUI's compressed .srm unpacked
-fn save_by_name(dir: &str, f: &Entry, shelf: &'static str, folder: &str, os: Os, plan: &mut Plan) {
+fn save_by_name(dir: &str, f: &Entry, shelf: &'static str, folder: &str, os: Option<Os>, plan: &mut Plan) {
     let x = ext(&f.name);
     if is_state(&f.name) || !SAVES.contains(&x.as_str()) {
         return;
@@ -562,7 +568,7 @@ fn save_by_name(dir: &str, f: &Entry, shelf: &'static str, folder: &str, os: Os,
     if shelf_of(shelf).is_some_and(|s| s.exts.contains(&ext(&name).as_str())) {
         name = stem(&name).to_string();
     }
-    let convert = (os == Os::MinUI && x == "srm").then_some(Convert::Rzip);
+    let convert = (os == Some(Os::MinUI) && x == "srm").then_some(Convert::Rzip);
     let to = format!("Saves/{folder}/{name}.{}", save_ext(&x));
     plan.items.push(Item {
         kind: Kind::Save,
@@ -686,7 +692,7 @@ mod tests {
             ("nds/backup/Pokemon.dsv", b"d"), ("nds/Pokemon.nds", b"n"),
         ]);
         let r = Reader::open(&Source::Folder { path: d.clone() }).unwrap();
-        let p = plan(&r, Os::ArkOS, "");
+        let p = plan(&r, Some(Os::ArkOS), "");
         assert_eq!(to_of(&p, "gba/Golden Sun (USA).gba").as_deref(), Some("Roms/Game Boy Advance/Golden Sun (USA).gba"));
         assert_eq!(to_of(&p, "gba/Golden Sun (USA).srm").as_deref(), Some("Saves/Game Boy Advance/Golden Sun (USA).srm"));
         assert_eq!(to_of(&p, "gba/gamelist.xml").as_deref(), Some("Roms/Game Boy Advance/gamelist.xml"));
@@ -718,7 +724,7 @@ mod tests {
             ("Collections/RPGs.txt", b"/Roms/Game Boy Advance (GBA)/Golden Sun.gba\n"), (".system/x", b"x"),
         ]);
         let r = Reader::open(&Source::Folder { path: d.clone() }).unwrap();
-        let p = plan(&r, Os::MinUI, "Roms");
+        let p = plan(&r, Some(Os::MinUI), "Roms");
         assert_eq!(to_of(&p, "Roms/Game Boy Advance (GBA)/Golden Sun.gba").as_deref(), Some("Roms/Game Boy Advance/Golden Sun.gba"));
         assert_eq!(to_of(&p, "Roms/Game Boy Advance (GBA)/.res/Golden Sun.gba.png").as_deref(), Some("Roms/Game Boy Advance/.media/Golden Sun.png"));
         assert_eq!(to_of(&p, "Saves/GBA/Golden Sun.gba.sav").as_deref(), Some("Saves/Game Boy Advance/Golden Sun.srm"));
@@ -738,7 +744,7 @@ mod tests {
             ("Saves/CurrentProfile/states/gpSP/Golden Sun.state", b"x"), ("Media/Music/a.mp3", b"a"),
         ]);
         let r = Reader::open(&Source::Folder { path: d.clone() }).unwrap();
-        let p = plan(&r, Os::Onion, "Roms");
+        let p = plan(&r, Some(Os::Onion), "Roms");
         assert_eq!(to_of(&p, "Saves/CurrentProfile/saves/gpSP/Golden Sun.srm").as_deref(), Some("Saves/Game Boy Advance/Golden Sun.srm"));
         assert_eq!(to_of(&p, "Roms/GBA/Imgs/Golden Sun.png").as_deref(), Some("Roms/Game Boy Advance/.media/Golden Sun.png"));
         assert_eq!(to_of(&p, "Media/Music/a.mp3").as_deref(), Some("Music/a.mp3"));
@@ -751,7 +757,7 @@ mod tests {
     fn n64_saves_join() {
         let d = tree("n64", &[("n64/Zelda.z64", b"z"), ("n64/Zelda.eep", &[1u8; 0x200]), ("n64/Zelda.mpk", &[2u8; 0x8000])]);
         let r = Reader::open(&Source::Folder { path: d.clone() }).unwrap();
-        let p = plan(&r, Os::ArkOS, "");
+        let p = plan(&r, Some(Os::ArkOS), "");
         let s = p.items.iter().find(|i| i.to == "Saves/Nintendo 64/Zelda.srm").expect("one save");
         assert!(matches!(&s.convert, Some(Convert::N64 { parts }) if parts.len() == 2));
         let j = n64_join(&[("eep", &[1u8; 0x200]), ("mpk", &[2u8; 0x8000])]);
@@ -792,7 +798,7 @@ mod tests {
             };
             let games = d.games.as_ref().and_then(|g| g.strip_prefix(path).ok()).map(|g| g.to_string_lossy().into_owned()).unwrap_or_default();
             let r = Reader::open(&src).unwrap();
-            let p = plan(&r, c.os, &games);
+            let p = plan(&r, Some(c.os), &games);
             println!("{path}: {} — {} items, {} not copied", c.name, p.items.len(), p.skipped.len());
             for row in &p.rows {
                 println!("    {} → {} ({} files, {} MB)", row.from, row.becomes, row.files, row.bytes >> 20);
