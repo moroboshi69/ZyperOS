@@ -12054,7 +12054,7 @@ function demo() {
 					madeThere: args.picks.map(() => false),
 					bytes: args.picks.map((p) => G(p) ? G(p).bytes : 0),
 					// (none for a card about to be erased, as main.rs has it)
-					free: args.erased ? null : q.has("full") ? 2e8 : 2e9 });
+					free: args.erased ? null : q.has("full") ? 2e8 : (state.cards.find((c) => c.id === args.card) || {}).free_bytes ?? 2e9 });
 			}
 			case "import_card_games": return Promise.resolve("/Users/you/Library/Caches/ZyperOS Installer/old-card/disk4-1/roms");
 			case "import_card_av": return Promise.resolve("/Users/you/Library/Caches/ZyperOS Installer/old-card/disk4-1/" + args.dir);
