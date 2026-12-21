@@ -62,7 +62,7 @@ Diatom and for plastron, the Linux system under ZyperOS, and ZyperOS's own
 
 The packer for the Beehive cores' `.hive` packs, by Sean B. Moore, under the
 **MIT license** (`LICENSES/MIT-Beehive.txt`, on the card as
-`Licenses/MIT-Beehive.txt`): https://github.com/moroboshi69/beehive at dc27f8d,
+`Licenses/MIT-Beehive.txt`): https://github.com/moroboshi69/beehive at 93281fa,
 its `packager/` crate, built static by `mk/build-beehive.sh`. It is linked
 with the Rust crates its `Cargo.lock` names, under MIT, Apache-2.0 or both
 (most), BSD-3-Clause (chd, vorbis_rs, zstd), Zlib (zlib-rs), Unlicense or MIT

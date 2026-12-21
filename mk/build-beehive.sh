@@ -31,9 +31,9 @@ if [ "${1:-}" = --missing ]; then MISSING=1; shift; fi
 WORK=${1:-/tmp/zyperos-beehive}
 
 REPO=moroboshi69/beehive
-PIN=dc27f8d50ce12bbd718e384d4f6e8539085c3a76
-TAR_SHA=3a78ff7290c76b9b054ffc8e92f79eb2a83360a6636b596160fe3797273be264
-SHA=57683249a62014d751b6b45926e0629f78dcf7f2b7475c1e5a54ce2b13b8978f
+PIN=93281fa59c373d7d7f35f1374ddfedaa4088fc67
+TAR_SHA=656866c9d493c37cd2e07c2970488fa73a7d2008477da1797f2df56eddae1880
+SHA=1d837e6063b92474b5f2a109585e2dfe23d01ea2b9f06be22febc80ebdc8bdfe
 IMAGE=rust:1.100-alpine@sha256:2f8c15e04967a212aa08ed42123f793030e0db65b3d5da840b54cc48ef4bd51b
 
 if [ -n "$MISSING" ] && [ -f "$VENDOR/beehive" ]; then exit 0; fi
