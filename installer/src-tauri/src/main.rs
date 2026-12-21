@@ -1492,6 +1492,15 @@ async fn card_art_remove(card: String, folder: String, name: String) -> Result<(
 static VIDEO_PICK: std::sync::Mutex<Vec<PathBuf>> = std::sync::Mutex::new(Vec::new());
 
 /// The file named, if it is one chosen in that picker this session
+/// The videos a send's games take in place of their own: each one picked
+/// with pick_video_file, as card_video_put takes only those
+fn picked_videos(picks: &[games::Pick]) -> Result<(), String> {
+    for v in picks.iter().filter_map(|p| p.video.as_ref()) {
+        chosen(&VIDEO_PICK, Some(v.display().to_string())).ok_or("Choose the video again: that one wasn't picked here.")?;
+    }
+    Ok(())
+}
+
 fn chosen(picks: &std::sync::Mutex<Vec<PathBuf>>, from: Option<String>) -> Option<PathBuf> {
     let from = PathBuf::from(from?);
     picks.lock().unwrap().iter().find(|p| **p == from).cloned()
@@ -2785,6 +2794,19 @@ struct CardArt {
 fn game_art(volume: &Path, it: &games::Item, job: &games::Job, want: esmedia::Bring, cache: Option<&Path>,
             put: &dyn Fn(&Path, &str, &Path) -> Result<(), String>, sent: &mut games::Sent) {
     let rel = games::launch_of(&it.placed);
+    // A video chosen on its sheet: in ZyperOS's own .media, by its file's name, as card_video_put puts one
+    if let Some(vid) = &job.video {
+        let stem = rel.last().and_then(|l| Path::new(l).file_stem()).map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+        let dir = volume.join("Roms").join(it.placed.folder).join(".media");
+        match std::fs::create_dir_all(&dir).map_err(|e| format!("Making {}: {e}", dir.display())).and_then(|_| put(&dir, &format!("{stem}.mp4"), vid)) {
+            Ok(()) => sent.media.videos += 1,
+            Err(e) => sent.media.failed.push((format!("{} (video)", it.name), e)),
+        }
+    }
+    // Its box art removed on its sheet: none put there
+    if job.no_cover {
+        return;
+    }
     // Box art downloaded for it on the page: that, over its list's with Replace
     if let Some(pic) = &job.cover {
         match art::place(volume, it.placed.folder, &rel, pic, put, job.replace_cover) {
@@ -3032,6 +3054,7 @@ fn compress_ahead(app: AppHandle, games: Vec<games::Pick>, scan: Option<u64>, ke
         let state = app.state::<Games>();
         let scan = scan_named(&state, scan.ok_or("Look through your folders first.")?)?;
         let scan = scan.as_ref().expect("named");
+        picked_videos(&games)?;
         games.iter().map(|p| scan.job(p)).collect::<Result<_, _>>()?
     };
     ahead_set(&app, jobs, work, fresh && keep.is_none());
@@ -3502,8 +3525,10 @@ fn add_games(
                     .count();
                 let whole = picked_in(m.list) == media.games_in.get(m.list).copied().unwrap_or(usize::MAX) && on_shelf == picked_in(m.list);
                 if let Some(l) = media.lists.get(m.list).filter(|_| whole) {
+                    // (but what a game's sheet took off)
+                    let off: std::collections::HashSet<&PathBuf> = jobs.iter().flat_map(|j| &j.dropped).collect();
                     let rest: Vec<(PathBuf, bool)> = esmedia::named(l, want.covers, want.videos).into_iter()
-                        .map(|(p, _, v)| (p, v)).filter(|(_, v)| esmedia::wanted(want, *v)).collect();
+                        .map(|(p, _, v)| (p, v)).filter(|(p, v)| esmedia::wanted(want, *v) && !off.contains(p)).collect();
                     let of = rest.len();
                     for (n, (path, video)) in rest.into_iter().enumerate() {
                         side.queue.push_back(SideJob::Media { list: m.list, folder: it.placed.folder, path, video, name: jobs[it.index].tag.to_string(), n, of, whole: true });
@@ -3650,7 +3675,9 @@ fn add_games(
                 // with each game's own found by its name)
                 let files: Vec<(PathBuf, bool)> = {
                     let mut f: Vec<(PathBuf, bool)> = if whole {
-                        esmedia::named(list, want.covers, want.videos).into_iter().map(|(p, _, v)| (p, v)).collect()
+                        // (but what a game's sheet took off)
+                        let off: std::collections::HashSet<&PathBuf> = ks.iter().flat_map(|&k| &jobs[items[k].index].dropped).collect();
+                        esmedia::named(list, want.covers, want.videos).into_iter().map(|(p, _, v)| (p, v)).filter(|(p, _)| !off.contains(p)).collect()
                     } else {
                         Vec::new()
                     };
@@ -4059,6 +4086,7 @@ fn start(app: AppHandle, running: State<Running>, card: String, size: u64, devic
             let scan = scan.as_ref().expect("named");
             plan.lists = scan.es.clone();
             plan.games_in = (0..scan.es.len()).map(|li| scan.media.iter().flatten().filter(|m| m.list == li).count()).collect();
+            picked_videos(&picks)?;
             picks.iter().map(|p| scan.job(p)).collect::<Result<_, _>>()?
         }
     } else {

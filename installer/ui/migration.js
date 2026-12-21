@@ -326,7 +326,8 @@
 	HEADS["imp-src"] = () => ["Migration Assistant", "Select what you're migrating from, and click " + nextAfter("imp-src") + ". To copy straight from a card, insert it first."];
 	HEADS["imp-backup"] = () => ["Card Backup", null];
 	HEADS["imp-new"] = () => ["Choose what to do", null];
-	const fromLine = () => "From: " + srcName(M.from) + (M.from && M.from.card ? " · " + (M.from.card.name || "") : "") + (srcSize(M.from) ? " · " + srcSize(M.from) : "");
+	// (a card with no volume name, one a Mac doesn't mount, or one named as its system: said once)
+	const fromLine = () => { const n = M.from && M.from.card && M.from.card.name; return "From: " + srcName(M.from) + (n && n !== srcName(M.from) ? " · " + n : "") + (srcSize(M.from) ? " · " + srcSize(M.from) : ""); };
 	HEADS["imp-sum"] = () => ["Migration Settings", fromLine()];
 	// what the old system is, said whole: its card, or its backup on this computer
 	const fromWhat = () => !M.from ? "" : M.from.folder ? (M.from.os ? "the " + M.from.os + " backup" : "the backup")
@@ -515,7 +516,7 @@
 		host.dataset.roomH = String(hh);
 		host.dataset.roomT = text;
 		if (!was || !hh || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-		if (Math.abs(was - hh) >= 2) r.animate([{ height: was + "px", overflow: "hidden" }, { height: hh + "px", overflow: "hidden" }], { duration: 420, easing: SPRING });
+		if (Math.abs(was - hh) >= 2) r.animate([{ height: was + "px", overflow: "clip" }, { height: hh + "px", overflow: "clip" }], { duration: 420, easing: SPRING });
 		if (said !== text) r.lastElementChild.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 180, easing: "ease-out" });
 	}
 	const busyLine = () => M.reading ? h("p", { class: "imp-reading", text: "Reading the " + srcName(M.from) + " card…" })
@@ -595,6 +596,8 @@
 		migSw.setAttribute("aria-checked", String(M.picked && !M.later));
 		migBox.hidden = state.step !== "device" || state.screen !== "main";
 		migNote.classList.toggle("on", M.picked && !M.later);
+		// (on its pages the note below says what's chosen: the app's own line for that, a message of its own, stays empty)
+		if (IMP.includes(state.step) || state.step === "action" && M.picked && M.later) $("note-pick").textContent = "";
 		if (state.step === "action" && M.picked && M.later) {
 			$("next").disabled = false;
 			$("note").textContent = "Migration Assistant selected";
@@ -776,9 +779,8 @@
 		}
 	}
 
-	// ---- the Migration tab: always there in Advanced, always the last tab (the user, 2026-12-21); during a
-	// migration Advanced opens on it and it stays in the accent color; otherwise plain, and How It Works doesn't open
-	// on its own. With no old card chosen, the cards to choose from
+	// ---- the Migration tab: only in a migration's Advanced page, always the last tab (the user, 2026-12-21); Advanced
+	// opens on it and it stays in the accent color
 	const migBtn = h("button", { class: "src-btn src-mig", type: "button", id: "src-mig", role: "tab", "aria-selected": "false", hidden: true,
 		"data-tip": "Saves, favorites and settings from the old card" },
 		h("span", { class: "tab-i imp-mig-i", "aria-hidden": "true" }, icon("card")), "Migration ", h("span", { class: "scope", id: "mig-sum" }));
@@ -794,8 +796,32 @@
 	}, true);
 	migBtn.addEventListener("click", () => { popClose(); migTab = true; drawMig(); });
 	const MIG_KEYS = ["saves", "states", "library", "settings", "wifi", "accounts", "fav", "coll", "art", "bios"];
+	// Add Files' two views during a migration, named for what each lists (the user, 2026-12-21): the old card, its
+	// backup or a folder | the new card. Two cards of one name told apart by their sizes (by neither, if those match
+	// too). The new card's side not there on a New Install: it's erased before anything is copied. Outside a
+	// migration, null: This computer | Manage SD card
+	window.zMigViews = () => {
+		if (!(M.picked && M.adv) || !M.from) return null;
+		const c = M.from, card = selected();
+		const oldWord = c.backedUp ? "Backup" : c.folder ? "Folder" : "Old card";
+		const oldName = c.folder && !c.backedUp ? (c.path || "").replace(/\/+$/, "").split("/").pop() : srcName(c);
+		const newName = card ? card.name || "SD card" : "";
+		const oldGB = c.card ? Math.round(c.card.size_bytes / 1e9) : c.backedUp ? Math.round(c.backedUp.bytes / 1e9) : null;
+		const newGB = card ? Math.round(card.size_bytes / 1e9) : null;
+		const same = !!newName && oldName.toLowerCase() === newName.toLowerCase();
+		const bySize = same && oldGB != null && newGB != null && oldGB !== newGB;
+		const add = same ? oldWord + (bySize ? " · " + oldGB + " GB" : "") : oldWord + ": " + oldName;
+		const onCard = M.install ? null : same ? "New card" + (bySize ? " · " + newGB + " GB" : "") : "New card: " + newName;
+		const tipAdd = oldWord + ": " + oldName + (c.backedUp ? " · " + c.backedUp.path : c.folder ? " · " + c.path : c.card ? " · " + (c.card.reader || "") + " · " + srcSize(c) : "");
+		const tipCard = card ? "New card: " + newName + " · " + (card.reader || "") + " · " + Math.round(card.size_bytes / 1e9) + " GB" : "";
+		return { add, card: onCard, tipAdd, tipCard };
+	};
 	function drawMig() {
-		const on = state.step === "games" && state.screen === "main" && !state.basic, flowing = M.picked && M.adv;
+		// (only during a migration, its Advanced page: the user, 2026-12-21, reversing "always there in Advanced". Outside
+		// one it was a second way into the same job that worked differently, and a migration left for Add games and files
+		// opened on it, still selected)
+		const flowing = M.picked && M.adv, on = state.step === "games" && state.screen === "main" && !state.basic && flowing;
+		if (!on) migTab = false;
 		migBtn.hidden = !on;
 		migBtn.classList.toggle("mig-flow", flowing);
 		if (on && M.openMig) { M.openMig = false; migTab = true; }

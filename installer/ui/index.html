@@ -531,6 +531,7 @@
 		<div class="what" id="review-box">
 			<div id="review-what"></div>
 			<label class="check" id="erase-row"><input type="checkbox" id="erase-check"><span id="erase-text"></span></label>
+			<p class="hint erase-lock" id="erase-lock" hidden>Once started, the steps before this one can't be changed.</p>
 			<!-- Add games: each file read back after it's copied, off as Beehive's Send has it -->
 			<label class="check" id="check-row"><input type="checkbox" id="check-copies"><span>Check each file after copying (slower)</span></label>
 		</div>
@@ -669,6 +670,11 @@
 	
 	<i class="spin note-spin" id="note-spin" aria-hidden="true" hidden></i>
 	<p class="note" id="note" aria-live="polite"></p>
+	<!-- What's chosen on this page, a marquee message beside the note's (app.js) -->
+	<p class="note" id="note-pick" hidden></p>
+	<!-- Steps that can't be gone back to, said while they're behind (app.js, lockedTo) -->
+	<p class="note" id="note-lock" hidden></p>
+	<p class="note" id="note-last" hidden></p>
 	<p class="note" id="note-more" hidden></p>
 	<!-- With the keyboard in use: Return and what it presses (app.js, keyDraw) -->
 	<p class="note" id="note-key" hidden></p>

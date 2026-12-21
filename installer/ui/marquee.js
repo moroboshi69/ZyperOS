@@ -99,7 +99,8 @@
 		const count = nb && !nb.hidden && nb.textContent.trim() ? nb : null;
 		const more = $$("note-more");
 		const keys = $$("note-key"), last = $$("restore-last"), mig = $$("imp-mig-note"), cardSay = $$("note-card");
-		const msgs = working ? [] : [note.textContent.trim() ? note : null, mig && mig.classList.contains("on") && state.step === "device" ? mig : null, cardSay && cardSay.textContent.trim() ? cardSay : null, more && more.textContent.trim() ? more : null, keys && keys.textContent.trim() ? keys : null, last && !last.hidden ? last : null, count].filter(Boolean);
+		const pickM = $$("note-pick"), lockM = $$("note-lock"), lastM = $$("note-last");
+		const msgs = working ? [] : [note.textContent.trim() ? note : null, pickM && pickM.textContent.trim() ? pickM : null, lockM && lockM.textContent.trim() ? lockM : null, lastM && lastM.textContent.trim() ? lastM : null, mig && mig.classList.contains("on") && state.step === "device" ? mig : null, cardSay && cardSay.textContent.trim() ? cardSay : null, more && more.textContent.trim() ? more : null, keys && keys.textContent.trim() ? keys : null, last && !last.hidden ? last : null, count].filter(Boolean);
 		note.classList.toggle("mq-off", !working);
 		if (nb) nb.classList.toggle("mq-off", !working);
 		const sp = $$("note-spin"); if (sp) sp.classList.toggle("mq-off", !working);

@@ -947,6 +947,38 @@ const hasMarks = (s) => typeof s === "string" && MARKS.test(s);
 // The control: the chip's data-ref, else the button on the page with the chip's words. The glow eases in on the
 // shared spring, pulses twice, and eases out
 const REF_SPRING = (() => { const z = 0.6, wn = 8.5, wd = wn * Math.sqrt(1 - z * z), pts = []; for (let i = 0; i <= 60; i++) { const t = i / 60; pts.push((1 - Math.exp(-z * wn * t) * (Math.cos(wd * t) + (z * wn / wd) * Math.sin(wd * t))).toFixed(4)); } pts[60] = "1"; return "linear(" + pts.join(", ") + ")"; })();
+// The shared spring as a function of time (0..1 → 0..1), for what WAAPI can't animate: a scroll
+const springAt = (t) => { const z = 0.6, wn = 8.5, wd = wn * Math.sqrt(1 - z * z); return t >= 1 ? 1 : 1 - Math.exp(-z * wn * t) * (Math.cos(wd * t) + (z * wn / wd) * Math.sin(wd * t)); };
+function springScroll(sc, to) {
+	const from = sc.scrollTop, t0 = performance.now(), D = 520;
+	if (matchMedia("(prefers-reduced-motion: reduce)").matches) { sc.scrollTop = to; return; }
+	const step = (now) => { const k = Math.min(1, (now - t0) / D); sc.scrollTop = from + (to - from) * springAt(k); if (k < 1) requestAnimationFrame(step); };
+	requestAnimationFrame(step);
+}
+// Something a click opened (a Why?, a section, a list) that ends out of its scroller's view: scrolled the least that
+// shows it, on the shared spring, never so far that the line clicked leaves the top (the user, 2026-12-21: as most
+// apps do). Measured once what opened has finished growing: the nearest box around the click that grew
+function showOpened(t) {
+	const anc = [];
+	for (let e = t; e && e !== document.body; e = e.parentElement) anc.push([e, e.getBoundingClientRect().height]);
+	const finite = () => document.getAnimations().filter((a) => a.playState === "running" && a.effect && isFinite(a.effect.getComputedTiming().endTime));
+	requestAnimationFrame(() => requestAnimationFrame(async () => {
+		await Promise.all(finite().map((a) => a.finished.catch(() => null)));
+		const grew = anc.find(([e, h0]) => e.isConnected && e.getBoundingClientRect().height > h0 + 4);
+		if (!grew) return;
+		let sc = grew[0].parentElement;
+		while (sc && sc !== document.body) { const o = getComputedStyle(sc).overflowY; if ((o === "auto" || o === "scroll") && sc.scrollHeight > sc.clientHeight + 1) break; sc = sc.parentElement; }
+		if (!sc || sc === document.body) return;
+		const r = grew[0].getBoundingClientRect(), v = sc.getBoundingClientRect(), line = (t.isConnected ? t : grew[0]).getBoundingClientRect();
+		const over = r.bottom - v.bottom + 8, room = line.top - v.top - 8;
+		const by = Math.min(over, room);
+		if (by >= 1) springScroll(sc, Math.min(sc.scrollHeight - sc.clientHeight, sc.scrollTop + by));
+	}));
+}
+document.addEventListener("click", (e) => {
+	const t = e.target.closest && e.target.closest("button, summary, [role=button], label, .gt-sys, .av-item, [data-fold]");
+	if (t && !t.closest("#bottom, #track, .cu-veil")) showOpened(t);
+}, true);
 function refTarget(chip) {
 	const seen = (e) => !!e.offsetParent && !e.closest(".btn-ref, .btn-ref-toggle");
 	if (chip.dataset.ref) return [...document.querySelectorAll(chip.dataset.ref)].find(seen) || null;
@@ -1255,7 +1287,7 @@ function glideHeights(els, done) {
 			last.set(el, h);
 			// (not from or to hidden, nor a pixel's change, nor with motion reduced)
 			if (!was || !h || Math.abs(was - h) < 2 || matchMedia("(prefers-reduced-motion: reduce)").matches) continue;
-			const a = el.animate([{ height: was + "px", overflow: "hidden" }, { height: h + "px", overflow: "hidden" }],
+			const a = el.animate([{ height: was + "px", overflow: "clip" }, { height: h + "px", overflow: "clip" }],
 				{ duration: 420, easing: getComputedStyle(document.documentElement).getPropertyValue("--mk-spring").trim() || "ease-out" });
 			a.id = "glide-h";
 			a.finished.then(() => { last.set(el, el.getBoundingClientRect().height); if (done) done(); }, () => {});
@@ -1274,7 +1306,9 @@ function glideTo(outer, inner) {
 		if (!was || !h || Math.abs(was - h) < 2 || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
 		const from = outer.getAnimations().some((x) => x.id === "glide-to" && x.playState === "running") ? outer.getBoundingClientRect().height : was;
 		for (const a of outer.getAnimations()) if (a.id === "glide-to") a.cancel();
-		const a = outer.animate([{ height: from + "px", overflow: "hidden" }, { height: h + "px", overflow: "hidden" }], { duration: 420, easing: REF_SPRING });
+		// (clip, not hidden: hidden makes the box a formatting context of its own, so the first line's top margin stops
+		// collapsing through it while it glides, and that line dropped 4px, then jumped back as the glide ended)
+		const a = outer.animate([{ height: from + "px", overflow: "clip" }, { height: h + "px", overflow: "clip" }], { duration: 420, easing: REF_SPRING });
 		a.id = "glide-to";
 	}).observe(inner);
 }
@@ -1435,8 +1469,8 @@ function problem(step, card) {
 		const bios = biosPicks().length > 0 || pico8Sends() || pmSends() || cardArtList().length > 0 || avPicks().length > 0 || cardWaits || !!migrationSend();
 		// (Update card: adding is optional, nothing added a plain update)
 		const optional = gamesWithUpdate(card) || !!state.install;
-		if (g.scanning) return { text: "Please wait while your games are indexed." };
-		if (avLooking()) return { text: "Please wait while your audio and video files are indexed." };
+		if (g.scanning) return { text: "Indexing games…" };
+		if (avLooking()) return { text: "Indexing audio and video…" };
 		if (state.av.error) return { text: sentence(state.av.error), warn: true };
 		if (g.error) return { text: sentence(g.error), warn: true };
 		if (!g.paths.length) return bios || optional ? null : { text: "Add the folders your games are in, or find your BIOS files." };
@@ -1509,6 +1543,12 @@ function eraseKey(card) {
 	return card ? card.id + " " + card.size_bytes : null;
 }
 
+// The last step that can't be gone back to: a New Install's Review, once ZyperOS is written ahead of its games (it
+// can't be chosen again on that card); -1 otherwise
+const LOCKED = "ZyperOS already installed to card. Earlier steps unavailable.";
+function lockedTo(f) {
+	return gamesFirst() && state.install && state.install.how !== "failed" ? f.indexOf("review") : -1;
+}
 function go(step) {
 	if (gamesFirst() && state.screen === "main") {
 		const f = flow(selected());
@@ -1747,6 +1787,12 @@ function renderNow() {
 	const f = flow(card);
 	const at = f.indexOf(state.step);
 	const locked = !!state.install && state.install.how !== "failed" && at <= f.indexOf("games");
+	// said in the marquee, a message of its own, while those steps are behind this one
+	const lockSay = state.screen === "main" && lockedTo(f) >= 0 && at > lockedTo(f) ? LOCKED : "";
+	if ($("note-lock").textContent !== lockSay) $("note-lock").textContent = lockSay;
+	// Review: that it's the last step, a message of its own (the user, 2026-12-21: Save to Card writes it all)
+	const lastSay = state.screen === "main" && (state.step === "review" || state.step === "imp-review") && !gamesFirst() ? "Last step: everything listed here is written to the card." : "";
+	if ($("note-last").textContent !== lastSay) $("note-last").textContent = lastSay;
 	$("back").classList.toggle("gone", at <= 0 || locked);
 	if (at > 0) footLabel($("back"), TRACK[f[at - 1]], -1);
 	// its tooltip: what's chosen on that page, so nobody goes back just to look (the user, 2026-12-21)
@@ -1779,10 +1825,14 @@ function renderNow() {
 	const note = $("note");
 	note.classList.toggle("warn", !!(stop && stop.warn));
 	$("note-spin").hidden = !(stop && stop.wait) || state.screen === "working";
-	// Set only when it changes: it is read out when it does. Nothing in the
-	// way: what's chosen on this page
-	const text = stop ? stop.text : pickSaid(card);
+	// Set only when it changes: it is read out when it does. What's in the
+	// way (Indexing games…, Choose a card) and what's chosen on this page are
+	// messages of their own in the marquee, side by side (marquee.js): one
+	// slot they took turns in flipped back and forth as indexing came and went
+	const text = stop ? stop.text : "";
 	if (note.textContent !== text) note.textContent = text;
+	const pick = pickSaid(card), pickNow = pick && pick !== text ? pick : "";
+	if ($("note-pick").textContent !== pickNow) $("note-pick").textContent = pickNow;
 	const more = noteMore();
 	if ($("note-more").textContent !== more) $("note-more").textContent = more;
 	renderFoot();
@@ -1810,8 +1860,13 @@ function footLabel(b, text, way) {
 // from the handheld gone on from (deviceOk), for a write from the release; stopped for an
 // image file of the player's, or for a job that writes no image. A write
 // takes it (begin); none is asked again until another choice
+// (none while a write has the download, a New Install's write running or its
+// job still going: it was taken, so the Review after it asks again. Kept,
+// that note said a download was on its way that never came, and New
+// Install's button waited on it for good)
 function prefetchWanted() {
 	if (!state.device || state.deviceOk !== state.device || state.source !== "release") return null;
+	if (state.install || state.job) return null;
 	if (["games", "drive"].includes(state.action)) return null;
 	return IMAGE_OF[state.device];
 }
@@ -2042,10 +2097,13 @@ function renderTrack(card) {
 	const seen = items.map((s, i) => s !== "write" && (!main || FLOW.indexOf(s) <= state.reached || i < at));
 	const ok = items.map((s, i) => seen[i] && (!main || !problem(s, card)));
 	const bad = items.map((s, i) => main && i < at && !ok[i]);
-	const open = items.map((s, i) => main && i !== at && seen[i] && (i < at || ok.slice(0, i).every(Boolean)));
+	// ZyperOS written ahead of a New Install's games: the steps up to Review can't be gone back to (go), dimmed with no
+	// hover and saying why (the user, 2026-12-21)
+	const lockTo = main ? lockedTo(f) : -1;
+	const open = items.map((s, i) => main && i !== at && i > lockTo && seen[i] && (i < at || ok.slice(0, i).every(Boolean)));
 	// Drawn again only when it changes, so the focus stays on its buttons
 	// through the look for cards every two seconds
-	const key = JSON.stringify([items, at, main, ok, open, adds]);
+	const key = JSON.stringify([items, at, main, ok, open, adds, lockTo]);
 	// The header says where: the step's number and name
 	const where = Math.min(at, items.length - 1);
 	$("where-n").textContent = "Step " + (where + 1) + " of " + items.length;
@@ -2085,7 +2143,10 @@ function renderTrack(card) {
 		}
 		b.dataset.step = s;
 		b.disabled = !open[i];
-		b.title = name(s);
+		li.classList.toggle("locked", i <= lockTo);
+		b.title = i <= lockTo ? name(s) + ": " + LOCKED : name(s);
+		// (a disabled button shows no tooltip of its own: its row's)
+		if (i <= lockTo) li.title = b.title; else li.removeAttribute("title");
 		if (i === at) b.setAttribute("aria-current", "step"); else b.removeAttribute("aria-current");
 		b.querySelector(".n").textContent = i + 1;
 		b.querySelector(".label").textContent = name(s);
@@ -2899,6 +2960,8 @@ function renderReview(card) {
 	// (pulsing in red until it's selected)
 	$("review-box").classList.toggle("arm", fresh && !$("erase-check").checked);
 	$("erase-text").textContent = "Erase SD card: " + cardFull(card) + ", " + size(card.size_bytes);
+	// a New Install with its games now: ZyperOS is written first, and the steps before can't be changed after
+	$("erase-lock").hidden = !gamesFirst();
 	renderReviewDl();
 	$("review-hint").textContent = drive || games ? "" : gamesFirst()
 		? "Next: Add Files while ZyperOS installs. Your computer may ask for your password."
@@ -3388,6 +3451,8 @@ $("bios-look").addEventListener("click", async () => {
 	render();
 	try {
 		const found = await invoke("find_bios");
+		// (looked once: a file still missing after it is offered to choose by itself, Easy's BIOS row)
+		if (found) g.biosLooked = true;
 		if (found) {
 			const have = new Set(biosAllFound().map((f) => f.path));
 			g.biosFound.push(...found.filter((f) => !have.has(f.path)));
@@ -4109,10 +4174,10 @@ function renderSummary(card) {
 	const ck = JSON.stringify([left, [...open]]);
 	if ($("cant").dataset.key === ck) return;
 	$("cant").dataset.key = ck;
-	$("cant").replaceChildren(...[...by].map(([sys, files]) => h("div", { class: "cant-row" },
+	$("cant").replaceChildren(...[...by].map(([sys, files]) => h("div", { class: "cant-row", "data-fold": sys },
 		h("div", { class: "cant-head" }, h("b", { text: sys }), h("span", { text: plural(files.length, "file", "files") }),
 			h("button", { type: "button", class: "cant-why", "data-sys": sys, "aria-expanded": String(open.has(sys)), text: open.has(sys) ? "Hide" : "Why?" })),
-		h("div", { class: "cant-files", hidden: !open.has(sys) }, files.map((f) => h("div", { class: "cant-file" },
+		h("div", { class: "cant-files", hidden: !open.has(sys) }, files.map((f) => h("div", { class: "cant-file", "data-fold": sys + "\n" + (f.path || f.name) },
 			h("span", { class: "cant-n", text: f.name, title: f.path }), h("span", { class: "cant-w", text: sentence(f.why.charAt(0).toUpperCase() + f.why.slice(1)) }),
 			f.adv ? h("button", { type: "button", class: "link cant-adv", text: "Fix in Advanced", title: "Advanced converts it to a format the handheld plays" })
 				: h("span", { class: "cant-fix", text: "Fix on your computer" })))))));
@@ -5160,11 +5225,7 @@ function gameRow(x, dups) {
 		name.append(open);
 	}
 	name.append(cell("gt-title", x.name));
-	if (dups.has(x.id)) {
-		const d = cell("gt-dup", "Duplicate?");
-		d.title = dups.get(x.id) + " games named " + x.name + " for " + SHELF_NAME[x.tag] + " were found: select only the one you want.";
-		name.append(d);
-	}
+	dupMark(name, x, dups);
 	name.append(infoButton(x));
 	name.title = x.path + (x.why ? "\nFound " + x.why : "");
 	const t = typeOf(x);
@@ -5274,12 +5335,27 @@ function renderTable() {
 	if ($("gt-search").value !== g.search) $("gt-search").value = g.search;
 	renderSpace();
 }
+// A game's Duplicate? mark, in its name cell after the title: there while
+// another selected game has its name and system. Which games those are
+// changes with every tick (duplicates() counts only the selected), so a row
+// kept from before gets it, or loses it, as it's ticked (freshGames)
+// (Add Files' status column may have moved it out of the name cell: looked
+// for in the whole row)
+function dupMark(name, x, dups) {
+	let d = (name.closest(".gt-row") || name).querySelector(".gt-dup");
+	if (!dups.has(x.id)) { if (d) d.remove(); return; }
+	if (!d) { d = cell("gt-dup", "Duplicate?"); name.querySelector(".gt-title").after(d); }
+	d.title = dups.get(x.id) + " games named " + x.name + " for " + SHELF_NAME[x.tag] + " were found: select only the one you want.";
+}
 function freshGames(rows, byId, order) {
 	const g = state.games;
+	const dups = duplicates();
 	for (const r of rows) {
 		if (r.dataset.id != null) {
 			const id = +r.dataset.id;
 			r.querySelector("input").checked = g.on.has(id);
+			const nm = r.querySelector(".gt-name");
+			if (nm && byId.get(id)) dupMark(nm, byId.get(id), dups);
 			r.classList.toggle("on", g.sel.has(id));
 			r.classList.toggle("there", byId.get(id)?.card === "same");
 			const x = byId.get(id), old = r.querySelector(".art");
@@ -5809,6 +5885,15 @@ async function dlRun() {
 }
 // The downloads Install takes: for each Computer game copied, and for
 // games already on the card
+// A computer's game's box art and video as its sheet set them (sheetComputer): its own removed, or a file chosen in its
+// place. Kept by the game's path, so a look through the folders again keeps them
+const MINE = new Map();
+function mineFor(x) {
+	const m = MINE.get(x.path);
+	if (!m) return {};
+	return { ...(m.art === "none" ? { no_cover: true, cover: null } : m.art ? { cover: m.art, replace_cover: true } : {}),
+		...(m.vid === "none" ? { no_video: true } : m.vid ? { video: m.vid } : {}) };
+}
 function artFor(x) {
 	const d = state.games.art.dl.get(artKey(x, false));
 	return d && d.path ? { cover: d.path, replace_cover: d.st === "regot" } : { cover: null, replace_cover: false };
@@ -6228,19 +6313,29 @@ async function bytesUrl(cmd, args, type) {
 // what puts one there, in its empty box
 function picBox(name, has, video, load, open, links) {
 	const box = h("div", { class: "s-pic-box" + (has ? "" : " empty") }, h("span", { class: "s-none", text: has ? "Loading…" : "No " + name.toLowerCase() }));
+	// a video this computer can't play: said in its box, which is no longer a ▶ with a close-up to open (the ▶ sat on
+	// the words, and the close-up showed nothing)
+	let dead = false;
+	const cant = () => {
+		dead = true;
+		box.replaceChildren(h("span", { class: "s-none", text: "Can't be played" }));
+		box.classList.add("s-pic-still");
+		box.classList.remove("s-pic-open");
+		box.removeAttribute("tabindex"); box.removeAttribute("role"); box.removeAttribute("aria-label"); box.removeAttribute("title");
+	};
 	if (has) load().then((u) => {
 		box.replaceChildren(video
-			? h("video", { src: u + "#t=0.1", muted: true, preload: "metadata", playsinline: true, tabindex: -1, onerror: () => box.replaceChildren(h("span", { class: "s-none", text: "Can't be played" })) })
+			? h("video", { src: u + "#t=0.1", muted: true, preload: "metadata", playsinline: true, tabindex: -1, onerror: cant })
 			: h("img", { src: u, alt: "" }));
-		if (!open) return;
+		if (!open || dead) return;
 		box.classList.add("s-pic-open");
 		if (video) box.classList.add("s-pic-vid");
 		box.tabIndex = 0;
 		box.setAttribute("role", "button");
 		box.setAttribute("aria-label", name + ": close-up");
-		box.title = name + ": click for a close-up";
-		box.addEventListener("click", () => open(u));
-		box.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(u); } });
+		box.title = name + ": click for a close-up and its options";
+		box.addEventListener("click", () => { if (!dead) open(u); });
+		box.addEventListener("keydown", (e) => { if (!dead && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); open(u); } });
 	}, () => box.replaceChildren(h("span", { class: "s-none", text: "Can't be read" })));
 	else if (links && links.length) box.append(h("div", { class: "s-pic-acts" }, links));
 	return h("figure", { class: "s-pic" + (video ? "" : " tall") }, box, h("figcaption", { text: name + (has ? " · " + size(has) : "") }));
@@ -6970,6 +7065,61 @@ function sheetDraw() {
 	if (card) sheetCard(x, body); else sheetComputer(x, body, t);
 }
 
+// A computer's game's box art and video on its sheet, each with Change… and Remove under it and in its close-up
+// (the user, 2026-12-21, as an album's cover has): Change… copies a file chosen here in place of its own; Remove
+// copies none (its own file on the computer stays). Both undone by Put back
+function minePics(x, m, scan) {
+	const mine = MINE.get(x.path) || {};
+	const set = (k, v) => {
+		const n = { ...(MINE.get(x.path) || {}) };
+		if (v == null) delete n[k]; else n[k] = v;
+		if (k === "art" && v !== undefined) delete n.artData;
+		if (n.art || n.vid) MINE.set(x.path, n); else MINE.delete(x.path);
+		closeUpShut();
+		sheetDraw();
+	};
+	const pickArt = async () => {
+		const pc = await invoke("pick_cover_file").catch((e) => { toast(sentence(String(e))); });
+		if (pc) { MINE.set(x.path, { ...(MINE.get(x.path) || {}), art: pc.path, artData: pc.data }); closeUpShut(); sheetDraw(); }
+	};
+	const pickVid = async () => {
+		const p = await invoke("pick_video_file").catch((e) => { toast(sentence(String(e))); });
+		if (p) set("vid", p);
+	};
+	// (Change…, Remove and Put back are in a picture's close-up, not on the sheet (the user, 2026-12-21); one with
+	// nothing to open, removed or a video chosen, has them in its empty box, as a missing one has its links)
+	const acts = (has, change, remove, back) => h("div", { class: "s-pic-acts" },
+		...(back ? [h("button", { type: "button", class: "link", text: "Put back", title: "Copies its own again.", onclick: back })] : []),
+		h("button", { type: "button", class: "link", text: has || back ? "Change…" : "Choose a file…", title: has || back ? "Chooses a file on this computer, copied in place of this one." : "Chooses a file on this computer, copied with the game.", onclick: change }),
+		...(has ? [h("button", { type: "button", class: "link", text: "Remove", title: "Isn't copied to the card. The file on this computer stays.", onclick: remove })] : []));
+	const fig = (word, box, caption, links) => h("figure", { class: "s-pic" + (word === "Box art" ? " tall" : "") }, box, h("figcaption", { text: caption }), links);
+	const own = (f) => f;
+	// box art: chosen (its picture shown), removed, or its own
+	let art;
+	if (mine.art === "none") art = fig("Box art", h("div", { class: "s-pic-box empty" }, h("span", { class: "s-none", text: "Removed" }),
+		acts(false, pickArt, null, () => set("art", undefined))), "Box art · not copied");
+	else if (mine.art) {
+		const box = h("div", { class: "s-pic-box s-pic-open", tabindex: 0, role: "button", "aria-label": "Box art: close-up", title: "Box art: click for a close-up and its options" }, h("img", { src: mine.artData || "", alt: "" }));
+		const open = () => closeUpOpen({ title: "Box art", url: mine.artData, video: false, where: mine.art,
+			acts: [["Change…", pickArt], ["Remove", () => set("art", "none")], ["Put back", () => set("art", undefined)]] });
+		box.addEventListener("click", open);
+		box.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(); } });
+		art = fig("Box art", box, "Box art · " + mine.art.split(/[\\/]/).pop() + ", chosen");
+	} else art = own(picBox("Box art", m.covers, false, () => bytesUrl("scan_media", { scan, id: x.id, video: false }, "image/png"),
+		(url) => closeUpOpen({ title: "Box art", bytes: m.covers, url, video: false, acts: [["Change…", pickArt], ["Remove", () => set("art", "none")]] }),
+		[acts(false, pickArt)]));
+	// video: chosen (named; shown on the card once copied), removed, or its own
+	let vid;
+	if (mine.vid === "none") vid = fig("Video", h("div", { class: "s-pic-box empty" }, h("span", { class: "s-none", text: "Removed" }),
+		acts(false, pickVid, null, () => set("vid", undefined))), "Video · not copied");
+	else if (mine.vid) vid = fig("Video", h("div", { class: "s-pic-box empty" }, h("span", { class: "s-none", text: mine.vid.split(/[\\/]/).pop() }),
+		acts(true, pickVid, () => set("vid", "none"), () => set("vid", undefined))), "Video · chosen");
+	else vid = own(picBox("Video", m.videos, true, () => bytesUrl("scan_media", { scan, id: x.id, video: true }, "video/mp4"),
+		(url) => closeUpOpen({ title: "Video", bytes: m.videos, url, video: true, acts: [["Change…", pickVid], ["Remove", () => set("vid", "none")]] }),
+		[acts(false, pickVid)]));
+	return [art, vid];
+}
+
 // A computer's game: what it is, where, and what it takes on the card
 function sheetComputer(x, body, t) {
 	const s = savingOf(x);
@@ -6984,11 +7134,7 @@ function sheetComputer(x, body, t) {
 		fact("SHA-1", sha1Cell(null, x.path, x.bytes), true));
 	const files = x.disc_names && x.disc_names.length ? x.disc_names : [x.path.split(/[\\/]/).pop()];
 	const m = x.media || {}, scan = state.games.scan.id;
-	const open = (title, bytes, video) => (url) => closeUpOpen({ title, bytes, url, video });
-	const left = h("div", { class: "s-left" },
-		h("div", { class: "s-pics" },
-			picBox("Box art", m.covers, false, () => bytesUrl("scan_media", { scan, id: x.id, video: false }, "image/png"), open("Box art", m.covers, false)),
-			picBox("Video", m.videos, true, () => bytesUrl("scan_media", { scan, id: x.id, video: true }, "video/mp4"), open("Video", m.videos, true))));
+	const left = h("div", { class: "s-left" }, h("div", { class: "s-pics" }, ...minePics(x, m, scan)));
 	headActs(sheetActs(null, x.path, t.ext));
 	// Details, from its folder's gamelist.xml, as the handheld will import them
 	const det = h("div", null, h("p", { class: "s-note", text: m.entry ? "Reading…" : "No details: no gamelist.xml entry names it." }));
@@ -7141,13 +7287,13 @@ function sheetCardPics(x, info, cardId) {
 	const load = (video) => () => bytesUrl("card_media", { card: cardId, folder: x.folder, file: x.file, name: x.name, video }, video ? "video/mp4" : "image/png");
 	const art = picBox("Box art", info.art, false, load(false),
 		(url) => closeUpOpen({ title: "Box art", bytes: info.art, where: info.art_at, url, video: false,
-			acts: [info.art_library ? ["Download again", artDownload] : null, ["Choose a file…", artFile], ownArt ? ["Delete", artDelete, true, "Delete this box art from the card?"] : null],
+			acts: [info.art_library ? ["Download again", artDownload] : null, ["Change…", artFile], ownArt ? ["Remove", artDelete, true, "Remove this box art from the card at " + SAVE + "?"] : null],
 			note: ownArt ? "" : theirs("box art") }),
 		[info.art_library ? link("Download", "Download box art from the free box art library and put it on the card.", artDownload) : null,
 			link("Choose a file…", "Choose a PNG or JPEG on this " + where + " and put it on the card.", artFile)]);
 	const vid = picBox("Video", info.video, true, load(true),
 		(url) => closeUpOpen({ title: "Video", bytes: info.video, where: info.video_at, url, video: true,
-			acts: [["Choose a file…", vidFile], ownVid ? ["Delete", vidDelete, true, "Delete this video from the card?"] : null],
+			acts: [["Change…", vidFile], ownVid ? ["Remove", vidDelete, true, "Remove this video from the card at " + SAVE + "?"] : null],
 			note: ownVid ? "" : theirs("video") }),
 		[link("Choose a file…", "Choose an MP4 on this " + where + " and put it on the card.", vidFile)]);
 	return h("div", { class: "s-pics" }, art, vid, said);
@@ -8471,7 +8617,7 @@ async function askGames(card, c, resume) {
 	const by = (x) => SHELF_NAME[x.tag] || x.tag || "";
 	c.games = [...c.games].sort((a, b) => by(a).localeCompare(by(b), undefined, { sensitivity: "base" })
 		|| a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: "base" }));
-	const picks = c.games.map((x) => ({ id: x.id, tag: x.tag, make: x.make, preset: x.preset, overwrite: false, reuse: false, ...artFor(x.game),
+	const picks = c.games.map((x) => ({ id: x.id, tag: x.tag, make: x.make, preset: x.preset, overwrite: false, reuse: false, ...artFor(x.game), ...mineFor(x.game),
 		scummvm: x.tag === "SCUMMVM" && SCUMM_EDITS.has(x.game.path) ? SCUMM_EDITS.get(x.game.path) : null }));
 	let check;
 	try {
@@ -8540,7 +8686,7 @@ async function installFirst(card) {
 	state.runStarted ||= state.install.started;
 	state.job = null;
 	// The image downloaded while the player chose is the write's now
-	if (!local) state.prefetch = null;
+	if (!local) state.prefetch = null, state.prefetchFor = null;
 	go("games");
 	renderStatus();
 	try {
@@ -8558,7 +8704,8 @@ async function begin() {
 	if (!card || blocker(card) || (state.step !== "review" && state.step !== "imp-review" && state.step !== "summary")) return;
 	if (gamesFirst()) return installFirst(card);
 	const c = planFor(card);
-	logPage("start clicked: " + c.action + (c.gamesNow ? " with games" : "") + ", " + c.games.length + " games");
+	// (a plan with no games has no list: a New Install with games later, an Update with nothing added)
+	logPage("start clicked: " + c.action + (c.gamesNow ? " with games" : "") + ", " + (c.games ? c.games.length : 0) + " games");
 	let picks = null;
 	if (c.action === "games" || c.gamesNow) {
 		// The rest of a send the card's removal stopped, as asked then
@@ -8628,7 +8775,7 @@ async function begin() {
 	$("cancel").disabled = false;
 	// The image downloaded while the player chose is the write's now: it
 	// says how the rest of it goes
-	if (!drive && !games && !local) state.prefetch = null;
+	if (!drive && !games && !local) state.prefetch = null, state.prefetchFor = null;
 	show("working");
 	renderStatus();
 	try {
@@ -12164,6 +12311,9 @@ function demo() {
 			}, 400));
 			case "card_art_remove": (demo.art = demo.art || {})[args.name] = 0; return Promise.resolve();
 			case "pick_video_file": return Promise.resolve("/Users/you/Movies/preview.mp4");
+			case "pick_cover_file": return Promise.resolve((() => { const c = document.createElement("canvas"); c.width = 300; c.height = 400; const g = c.getContext("2d");
+				g.fillStyle = "#2b5d8a"; g.fillRect(0, 0, 300, 400); g.fillStyle = "#fff"; g.font = "bold 34px sans-serif"; g.fillText("cover.jpg", 60, 210);
+				return { path: "/Users/you/Pictures/cover.jpg", data: c.toDataURL("image/jpeg") }; })());
 			case "card_video_put": return new Promise((ok) => setTimeout(() => { (demo.vid = demo.vid || {})[args.name] = 3.1e6; ok(3.1e6); }, 400));
 			case "card_video_remove": (demo.vid = demo.vid || {})[args.name] = 0; return Promise.resolve();
 			case "art_forget": demo.kept = 0; return Promise.resolve();

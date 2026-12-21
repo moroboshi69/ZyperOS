@@ -114,7 +114,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		const cant = zApp.cantAdd();
 		const empty = !g.paths.length && !Object.values(av).some((x) => x.f) && !bios.length;
 		const AR = w.__mkArt;
-		const key = JSON.stringify([empty, on.length, gsys, bios.length, msys, av, cant.length, whichOpen, g.scanning, zApp.mediaOf(), zApp.state.games.media, AR && [AR.on, AR.run && AR.run.at, AR.got.size, AR.miss.size]]);
+		const key = JSON.stringify([empty, on.length, gsys, bios.length, msys, av, cant.length, whichOpen, g.scanning, !!g.biosLooked, zApp.mediaOf(), zApp.state.games.media, AR && [AR.on, AR.run && AR.run.at, AR.got.size, AR.miss.size]]);
 		if (sx.dataset.key === key) return;
 		sx.dataset.key = key;
 		if (empty) {
@@ -131,7 +131,9 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 			rows += row(miss.length ? "⚠" : "⚙", "BIOS files",
 				(bios.length ? sys(bsys) : "None found") + (miss.length ? `<br><span class="sx-miss">Missing for ${names(msys)}: their games won't start.</span> <button type="button" class="sx-link" data-which>${whichOpen ? "Hide" : "Which files?"}</button>${whichOpen ? "<br>" + which : ""}` : ""),
 				unit(bios.length, "file", "files") + (miss.length ? `<br><span class="sx-miss">${miss.length} missing</span>` : ""),
-				"Bios" + (miss.length ? `<br><button type="button" class="sx-btn sx-fix" data-sx-bios>Add BIOS files…</button>` : ""), miss.length ? "warn" : "");
+				"Bios" + (miss.length ? `<br><button type="button" class="sx-btn sx-fix" data-sx-bios>Add BIOS files…</button>` : "")
+				// a look that left some missing: each one chosen by itself (the user, 2026-12-21)
+				+ (miss.length && g.biosLooked ? miss.map(([b]) => `<br><button type="button" class="sx-link" data-sx-pick="${b.key}" title="Chooses this file on your computer">Choose ${String((b.names || [])[0] || SN(b.tag) + " BIOS").replace(/&/g, "&amp;").replace(/</g, "&lt;")}…</button>`).join("") : ""), miss.length ? "warn" : "");
 		}
 		const md = zApp.mediaOf(), mw = zApp.state.games.media;
 		const mb = (mw.covers ? md.covers : 0) + (mw.videos ? md.videos : 0);
@@ -158,6 +160,17 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 	sx.addEventListener("click", async (e) => {
 		if (e.target.closest("[data-which]")) { whichOpen = !whichOpen; draw(); return; }
 		if (e.target.closest("[data-sx-bios]")) { (zApp.$("bios-look").click()); return; }
+		const bp = e.target.closest("[data-sx-pick]");
+		if (bp) {
+			// (chosen: one of the BIOS files found too, so the row and Easy's total count it, as a look's do)
+			zApp.invoke("pick_bios", { key: bp.dataset.sxPick }).then((f) => {
+				const g = zApp.state.games;
+				if (f) { g.bios[f.key] = f; if (!g.biosFound.some((x) => x.path === f.path)) g.biosFound.push(f); }
+				zApp.render();
+			},
+				(err) => { zApp.state.games.error = String(err); zApp.render(); });
+			return;
+		}
 		if (e.target.closest("[data-sx-art]")) { w.__mkArt.on = true; return; }
 		const add = e.target.closest("[data-sx-add]");
 		if (add) addPick(/Folders/.test(add.textContent));
@@ -1746,8 +1759,16 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		allBtn.disabled = !pick.size && !hidePick;
 		allBtn.addEventListener("click", () => { pick.clear(); hidePick = false; for (const x of menu.querySelectorAll("input")) x.checked = false; allBtn.disabled = true; });
 		menu.querySelector(".mk-fgo").addEventListener("click", () => { chip[view] = pick; menu.remove(); if (hideIn && hideIn.checked !== hidePick) hideIn.click(); applyChoice(view); });
-		chipBar.append(menu);
+		// under the button, but not inside the Filter box: that clips what spills out of it, so it can slide shut beside
+		// the search (addfiles.css, #gt-tools > .mk-filter), and the menu was cut to the button's own height
+		const at = chipBar.querySelector(".mk-fbtn").getBoundingClientRect();
+		menu.classList.add("mk-fmenu-out");
+		menu.style.left = Math.round(at.left) + "px"; menu.style.top = Math.round(at.bottom + 4) + "px";
+		d.body.append(menu);
 	};
+	// (placed on the window: the page moving under it puts it away)
+	d.addEventListener("scroll", (e) => { const m = d.querySelector(".mk-fmenu"); if (m && !(e.target.nodeType === 1 && m.contains(e.target))) m.remove(); }, true);
+	w.addEventListener("resize", () => d.querySelector(".mk-fmenu")?.remove());
 	const applyChoice = (view) => {
 		if (view.endsWith("-av")) { drawChips(); chipFilter(); if (chip[view].size) avOpenMatches(view); return; }
 		if (chip[view].size) {
@@ -1758,9 +1779,9 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		}
 		drawChips(); chipFilter();
 	};
-	chipBar.querySelector(".mk-fbtn").addEventListener("click", (e) => { e.stopPropagation(); const m = chipBar.querySelector(".mk-fmenu"); if (m) m.remove(); else fOpenMenu(); });
-	chipBar.querySelector(".mk-fclear").addEventListener("click", (e) => { e.stopPropagation(); const view = lkey(); chip[view].clear(); chipBar.querySelector(".mk-fmenu")?.remove(); const hi = d.getElementById("gt-hide-there"); if (hi && hi.checked) hi.click(); applyChoice(view); });
-	d.addEventListener("click", (e) => { if (!e.target.closest(".mk-filter")) chipBar.querySelector(".mk-fmenu")?.remove(); });
+	chipBar.querySelector(".mk-fbtn").addEventListener("click", (e) => { e.stopPropagation(); const m = d.querySelector(".mk-fmenu"); if (m) m.remove(); else fOpenMenu(); });
+	chipBar.querySelector(".mk-fclear").addEventListener("click", (e) => { e.stopPropagation(); const view = lkey(); chip[view].clear(); d.querySelector(".mk-fmenu")?.remove(); const hi = d.getElementById("gt-hide-there"); if (hi && hi.checked) hi.click(); applyChoice(view); });
+	d.addEventListener("click", (e) => { if (!e.target.closest(".mk-filter, .mk-fmenu")) d.querySelector(".mk-fmenu")?.remove(); });
 	// Audio and Video: the folders (and their types) with a match open, so their files show
 	const avOpenMatches = (view) => {
 		const want = fWant(view), all = kindsOf(view);
@@ -2104,14 +2125,20 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 	// the other folds redraw their rows (Compression's Audio and Video folders, the BIOS Optional list, "Why?"):
 	// rows that come fade in and slide down, rows that go fade out, the rest glide to their places
 	const ROWS = ".cpav-row, .cpav-sub, .bm-row, .bm-fold, .bm-h, #pop-bios .bios-row, #pop-bios li, .cant-row, .cant-head, .cant-files, .cant-file, .cant-fix";
-	const foldKey = (r) => r.dataset.czOpen || r.id || (r.className.split(" ")[0] + "|" + r.textContent.slice(0, 60));
+	// a row matched to itself by what it is: the fold it's in (data-fold, as Review's "Can't be copied" rows have) and
+	// its kind; failing that, its words without its buttons' (a Why? that turns to Hide is the same row). Matching by
+	// the words alone took every "Fix on your computer" for one, and slid the row above from the clicked one's place
+	const plain = (r) => { const c = r.cloneNode(true); for (const b of c.querySelectorAll("button")) b.remove(); return c.textContent.slice(0, 60); };
+	const foldKey = (r) => r.dataset.czOpen || r.id || (r.closest("[data-fold]") ? r.closest("[data-fold]").dataset.fold + "|" + r.className.split(" ")[0]
+		: r.className.split(" ")[0] + "|" + plain(r));
 	d.addEventListener("click", (e) => {
 		const t = e.target;
 		const op = t.closest && t.closest("[data-cz-open], #bios-all, .cant-why");
 		if (!op || calm()) return;
 		const box = op.closest(".cpav, #pop-bios, .pop, #games-left, section") || op.parentElement.parentElement;
 		const before = new Map();
-		for (const r of box.querySelectorAll(ROWS)) before.set(foldKey(r), { top: r.getBoundingClientRect().top, el: r });
+		// (only rows drawn: a row hidden before the click measures 0, and flew in from there)
+		for (const r of box.querySelectorAll(ROWS)) if (r.getClientRects().length) before.set(foldKey(r), { top: r.getBoundingClientRect().top, el: r });
 		requestAnimationFrame(() => {
 			const ease = "cubic-bezier(.2,.8,.3,1)", now = new Set(); let k = 0;
 			for (const r of box.querySelectorAll(ROWS)) {
@@ -2142,6 +2169,34 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		const watchPics = () => { for (const b of d.querySelectorAll("#sheet .s-pic-box")) if (!b.dataset.mkRo) { b.dataset.mkRo = 1; ro.observe(b); } };
 		new MutationObserver(watchPics).observe(d.body, { childList: true, subtree: true });
 		watchPics();
+	}
+
+	// ---- (2b) the game sheet's sections: one wholly below the pictures takes the sheet's whole width (the user,
+	// 2026-12-21). One a section opening or closing moves below them, or back up beside them, widens or narrows on the
+	// spring. Pulled left over the pictures' column, empty there, by a negative margin: one beside them keeps its place
+	{
+		const wide = new WeakMap();	// each section's pull, as last set
+		const lay = (top) => {
+			const left = top.querySelector(":scope > .s-left"), right = top.querySelector(":scope > .s-right");
+			if (!left || !right || !left.getClientRects().length) return;
+			const bottom = left.getBoundingClientRect().bottom, pull = right.getBoundingClientRect().left - left.getBoundingClientRect().left;
+			const calm = w.matchMedia("(prefers-reduced-motion: reduce)").matches;
+			for (const c of right.children) {
+				if (!c.getClientRects().length) continue;
+				const want = c.getBoundingClientRect().top - (parseFloat(c.style.marginTop) || 0) >= bottom + 1 ? pull : 0, was = wide.get(c) || 0;
+				if (Math.abs(want - was) < 1) continue;
+				wide.set(c, want);
+				c.style.marginLeft = want ? -want + "px" : "";
+				if (!calm && c.isConnected) c.animate([{ marginLeft: -was + "px" }, { marginLeft: -want + "px" }], { duration: 420, easing: SPRING });
+			}
+		};
+		const seen = new WeakSet();
+		// (laid out in the next frame, not inside the observer: a section widened there changes the height it watches, and
+		// that is the browser's "ResizeObserver loop")
+		const ro2 = new ResizeObserver((ents) => { const tops = new Set(ents.map((en) => en.target.closest(".s-top")).filter(Boolean)); w.requestAnimationFrame(() => tops.forEach(lay)); });
+		const watch = () => { for (const top of d.querySelectorAll("#sheet .s-top")) if (!seen.has(top)) { seen.add(top); for (const k of top.children) ro2.observe(k); lay(top); } };
+		new MutationObserver(watch).observe(d.body, { childList: true, subtree: true });
+		watch();
 	}
 
 	// ---- Audio and Video: the Status column (⚠ won't play there, ⇄ converted, a green dot otherwise); folders and parts say what's inside
@@ -3082,9 +3137,20 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 	// the games' changes on the SD card (app.js, cardChange): one step each in the card list's history, and its toast
 	w.cardRecord = (label, fn) => record("card", label, fn);
 	w.cardToast = (text) => mvToast(text, "card", "undo");
-	const undo = (view) => { const h = hist[view], e = h.u.pop(); if (!e) return; load(view, e.before); h.r.push(e); mvBar(); mvToast("Undone: " + e.label, view, "redo"); };
-	const redo = (view) => { const h = hist[view], e = h.r.pop(); if (!e) return; load(view, e.after); h.u.push(e); mvBar(); mvToast("Redone: " + e.label, view, "undo"); };
-	const reset = (view) => { const h = hist[view]; if (!h.base || snap(view) === h.base) return; const base = h.base; record(view, "Reset moves", () => load(view, base)); mvToast(view === "card" ? "Moves on the card taken back" : "Everything back where it was sorted", view, "undo"); };
+	// a step's label said as done, for Undid:, Redid: and their tips (the user, 2026-12-21): "move “X” to Music" is
+	// "moved “X” to Music". Labels are made as orders (record's callers, app.js cardChange): their first word turned
+	const PAST = { add: "added", change: "changed", choose: "chose", compress: "compressed", copy: "copied", delete: "deleted",
+		download: "downloaded", edit: "edited", look: "looked", make: "made", move: "moved", put: "put", remove: "removed",
+		rename: "renamed", replace: "replaced", reset: "reset", restore: "restored", revert: "reverted", set: "set", turn: "turned" };
+	const past = (label) => {
+		const t = lc(label), m = t.match(/^(don't compress|new folder) /);
+		if (m) return (m[1] === "new folder" ? "made the new folder " : "turned off compression for ") + t.slice(m[0].length);
+		const w = t.split(" ")[0];
+		return PAST[w] ? PAST[w] + t.slice(w.length) : t;
+	};
+	const undo = (view) => { const h = hist[view], e = h.u.pop(); if (!e) return; load(view, e.before); h.r.push(e); mvBar(); mvToast("Undid: " + past(e.label), view, "redo"); };
+	const redo = (view) => { const h = hist[view], e = h.r.pop(); if (!e) return; load(view, e.after); h.u.push(e); mvBar(); mvToast("Redid: " + past(e.label), view, "undo"); };
+	const reset = (view) => { const h = hist[view]; if (!h.base || snap(view) === h.base) return; const base = h.base; record(view, "reset all changes", () => load(view, base)); mvToast(view === "card" ? "All changes to the SD card reset" : "All changes reset", view, "undo"); };
 
 	// ---- Highlighting on Audio and Video, as on Games and in the Finder: a click highlights (again, un-highlights),
 	// ⌘-click adds or takes one, ⇧-click the run between, ⌘A all, Esc or empty space none; the chevron opens and closes
@@ -3578,8 +3644,8 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		bar.style.visibility = "visible";
 		const [u, r, z] = bar.children;
 		u.disabled = !h.u.length; r.disabled = !h.r.length;
-		u.dataset.tip = u.title = h.u.length ? "Undo " + lc(h.u[h.u.length - 1].label) + " (⌘Z)" : "Nothing to undo";
-		r.dataset.tip = r.title = h.r.length ? "Redo " + lc(h.r[h.r.length - 1].label) + " (⇧⌘Z)" : "Nothing to redo";
+		u.dataset.tip = u.title = h.u.length ? "Undo: " + past(h.u[h.u.length - 1].label) + " (⌘Z)" : "Nothing to undo";
+		r.dataset.tip = r.title = h.r.length ? "Redo: " + past(h.r[h.r.length - 1].label) + " (⇧⌘Z)" : "Nothing to redo";
 		const moved = !!h.base && (Object.keys(mvMarks[view]).length > 0 || Object.keys(tags[view]).length > 0
 			|| (view === "card" && (cardOps.length > 0 || zApp.cardStage.length > 0)));
 		z.disabled = !moved;
@@ -3770,7 +3836,9 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 	}, true);
 	const openMenu = (row, x, y, alignRight) => {
 		for (const r of d.querySelectorAll(".mk-cmrow")) r.classList.remove("mk-cmrow");
-		row.classList.add("mk-cmrow");
+		// a right-click rings the row it's for, as Finder does; ⋯ is in the row already, lit while its menu is open, and
+		// the ring there read as the row being selected
+		if (!alignRight) row.classList.add("mk-cmrow");
 		cm.dataset.for = "";
 		const onCard = zApp.state.games.view === "card";
 		const track = row.classList.contains("av-track");
@@ -4630,7 +4698,9 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		const seen = new Map();
 		const keep = () => {
 			const list = d.querySelector(SX + " .sx-list");
-			if (list) for (const r of list.children) if (!r.getAnimations().some((x) => x.id === "mk-sxrow")) { const c = getComputedStyle(r); seen.set(key(r), { h: r.getBoundingClientRect().height, bg: c.backgroundColor, el: r }); }
+			// (only rows drawn: in Advanced the table is hidden and every row measures 0, and back in Easy each eased open
+			// from that, the table squashed and growing)
+			if (list) for (const r of list.children) if (r.getClientRects().length && !r.getAnimations().some((x) => x.id === "mk-sxrow")) { const c = getComputedStyle(r); seen.set(key(r), { h: r.getBoundingClientRect().height, bg: c.backgroundColor, el: r }); }
 			w.requestAnimationFrame(keep);
 		};
 		w.requestAnimationFrame(keep);
@@ -4875,10 +4945,21 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 	{ const tight = () => { const n = d.getElementById("mk-viewnote"); if (n && !n.classList.contains("mk-swapping")) { const room = n.parentElement ? n.parentElement.clientWidth - [...n.parentElement.children].filter((x) => x !== n && x.getClientRects().length).reduce((a, x) => a + x.getBoundingClientRect().width, 0) - 12 : Infinity; const r = d.createRange(); r.selectNodeContents(n); n.classList.toggle("mk-tight", r.getBoundingClientRect().width + 12 > room); } w.requestAnimationFrame(tight); }; w.requestAnimationFrame(tight); }
 	const VIEWNOTE = () => ({ add: "Choose files from your computer to copy to your SD card. Nothing is copied until " + CLICK + ".", card: "Manage files on your SD card. Nothing changes until " + CLICK + "." });
 	setInterval(() => {
-		for (const [v, t] of [["add", "This computer"], ["card", "Manage SD card"]]) {
+		// during a migration each side named for what it lists (migration.js, zMigViews): the old card, its backup or a
+		// folder | the new card, which isn't there on a New Install (erased first). A long name is cut short with …, the
+		// whole of it, and the reader, on hover
+		const mv = w.zMigViews ? w.zMigViews() : null;
+		for (const [v, t, tip] of mv ? [["add", mv.add, mv.tipAdd], ["card", mv.card, mv.tipCard]] : [["add", "This computer", ""], ["card", "Manage SD card", ""]]) {
 			const b = d.querySelector(`#gt-tools [data-view="${v}"]`); if (!b) continue;
-			const tn = [...b.childNodes].find((n) => n.nodeType === 3 && n.textContent.trim());
-			if (tn && tn.textContent.trim() !== t) tn.textContent = t + " ";
+			if (b.hidden !== !t) b.hidden = !t;
+			if (!t) { if (v === "card" && zApp.state.games.view === "card") { zApp.state.games.view = "add"; zApp.render(); } continue; }
+			let nm = b.querySelector(":scope > .mk-vname");
+			if (!nm) { nm = d.createElement("span"); nm.className = "mk-vname"; for (const n of [...b.childNodes]) if (n.nodeType === 3 && n.textContent.trim()) n.remove(); b.prepend(nm); }
+			if (nm.textContent !== t) nm.textContent = t;
+			// (the app's tooltips keep a title in data-tip: the plain one kept from before, put back after)
+			if (!("mkTip0" in b.dataset)) b.dataset.mkTip0 = b.dataset.tip || b.title || "";
+			const want = tip || b.dataset.mkTip0;
+			if (b.dataset.tip !== want) { b.dataset.tip = want; b.removeAttribute("title"); }
 		}
 		const tools = d.getElementById("gt-tools"); if (!tools || tools.hidden) return;
 		let n = d.getElementById("mk-viewnote");
@@ -5085,7 +5166,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 					return li;
 				}));
 				const h1 = pop.offsetHeight;
-				if (h0 && h0 !== h1 && !stillMo()) pop.animate([{ height: h0 + "px", overflow: "hidden" }, { height: h1 + "px", overflow: "hidden" }], { duration: 420, easing: SPRING });
+				if (h0 && h0 !== h1 && !stillMo()) pop.animate([{ height: h0 + "px", overflow: "clip" }, { height: h1 + "px", overflow: "clip" }], { duration: 420, easing: SPRING });
 			}
 			if (!open) return;
 			// (at the count as it shows: its copy in the footer's marquee line, marquee.js)
@@ -5112,7 +5193,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		delete cmpCard[ck];
 	};
 	const cmpApply = (cks, on, label) => {
-		record("card", (on ? "Compress " : "Don't compress ") + label, () => { for (const ck of cks) cmpSet(ck, on); });
+		record("card", (on ? "Turn on compression for " : "Don't compress ") + label, () => { for (const ck of cks) cmpSet(ck, on); });
 		redrawCard();
 	};
 	const ckOf = (x) => x.k + "\n" + x.name + (x.type === "cfile" ? "\n" + x.file : "");

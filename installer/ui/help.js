@@ -14,6 +14,9 @@
 	const NEXT = () => chip(($("next").textContent || "Next").trim(), "#next");
 	const adv = () => q('#add-mode [data-mode="adv"]')?.getAttribute("aria-pressed") === "true";
 	const noGames = () => qa(".go[data-sx-add], .go[data-mk-add]").some(shown);
+	// during a migration's Advanced page (migration.js): what the old files are, named as its view switch names them
+	const migrating = () => !!(window.zMigViews && window.zMigViews());
+	const oldOne = () => /^Backup/.test(window.zMigViews().add) ? "the backup" : "the old card";
 	// a step: its title, how it's done (words, chips), and whether it's done (true or false; null: it's optional)
 	const next = { t: "Next page", how: () => "Click " + NEXT() + ".", done: () => false };
 	const PAGES = {
@@ -44,7 +47,14 @@
 			{ t: "Check what's copied", how: () => "Each row that's on is copied. Turn off what you don't want.", done: () => true },
 			{ t: "If it doesn't fit", how: () => "The bar turns red. Switch off systems with " + chip("Systems", ".imp-sys-b") + ", or choose games one by one in 'Advanced'.", done: nextOn },
 			next],
-		games: () => adv() ? [
+		// a migration's Advanced page: Add Files filled from the old card (or its backup), the Migration tab last
+		games: () => migrating() ? [
+			{ t: "Check " + oldOne() + "'s files", how: () => "They're listed and selected already. Only selected rows are copied.", done: () => true },
+			{ t: "Choose what's copied", how: () => "A system's checkbox selects all its games.", done: nextOn },
+			{ t: "Saves and settings", how: () => "In the " + chip("Migration", "#src-mig") + " tab.", done: null },
+			{ t: "Add more", how: () => "Optional: " + chip("Add Folders…", ".go[data-mk-add], #games-folders") + " adds games from this computer.", done: null },
+			{ t: "Look for ⚠", how: () => "It marks something missing, like a BIOS file. Click it to see what.", done: null },
+			next] : adv() ? [
 			{ t: "Add your games", how: () => "Click " + chip("Add Folders…", ".go[data-mk-add], #games-folders") + " and choose the folders with your games.", done: () => !noGames() },
 			{ t: "Choose what's copied", how: () => "Only selected rows are copied. A system's checkbox selects all its games.", done: () => !noGames() && nextOn() },
 			{ t: "Look for ⚠", how: () => "It marks something missing, like a BIOS file. Click it to see what.", done: null },
@@ -79,6 +89,7 @@
 		const f = flow(selected()), at = f.indexOf(state.step);
 		if (at < 0) return [];
 		return f.slice(at).map((s, i) => [at + i + 1, TRACK[s] || s, i ? ABOUT[s] || "" : "You're here"])
+			.map((r) => r[1] === TRACK.games && r[2] === ABOUT.games && migrating() ? [r[0], r[1], "Choose what's copied from " + oldOne()] : r)
 			.concat([[null, "Copying", "Keep the card in until it's done. You can walk away."]]);
 	};
 	const CARD = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 1.5h5l3 3v10h-8z M6.5 4v2.5 M8.5 4v2.5 M10.5 5v1.5"/></svg>';
@@ -104,7 +115,8 @@
 		const body = q(".body").getBoundingClientRect();
 		Object.assign(panel.style, { top: body.top + 8 + "px", bottom: innerHeight - body.bottom + 8 + "px" });
 		if (on) {
-			drawn = ""; panel.hidden = false; draw();
+			// (from its top each time: it kept where it was last scrolled to)
+			drawn = ""; panel.hidden = false; draw(); panel.scrollTop = 0;
 			panel.animate([{ opacity: 0, translate: "24px 0" }, { opacity: 1, translate: "0 0" }], { duration: 420, easing: REF_SPRING });
 		} else panel.animate([{ opacity: 1, translate: "0 0" }, { opacity: 0, translate: "24px 0" }], { duration: 240, easing: "ease-in" })
 			.finished.then(() => { if (!open) panel.hidden = true; });

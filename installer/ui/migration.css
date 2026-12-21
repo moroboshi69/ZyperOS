@@ -165,9 +165,10 @@ main { position: relative; }
 .imp-no-zy { margin: 14px 2px 0; color: var(--text-soft); }
 .imp-no-zy[hidden] { display: none; }
 
-/* Choose your ZyperOS: its two choices the size of Choose what to do's tiles */
-[data-group=source].list { grid-template-columns: repeat(2, minmax(0, 320px)); justify-content: center; }
-[data-group=source] .row { min-height: 283px; }
+/* Choose your ZyperOS: its two choices the size of Choose what to do's tiles; Games now or later's two the same,
+   in every flow that shows it (the user, 2026-12-21) */
+[data-group=source].list, [data-group=setup].tiles { grid-template-columns: repeat(2, minmax(0, 320px)); justify-content: center; gap: 14px; }
+[data-group=source] .row, [data-group=setup] .tile { min-height: 283px; }
 
 /* how many card readers a choice uses */
 .tile.imp-os { position: relative; }

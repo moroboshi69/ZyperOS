@@ -882,7 +882,7 @@ pub(crate) fn speed_jobs(from: &str, each: usize, reuse: bool) -> Vec<Job> {
             let makes = &g.makes[&tag];
             let best = [Make::Hive, Make::Chd, Make::Zip, Make::Same].into_iter().find(|m| makes.contains(m)).unwrap();
             let make = if same && makes.contains(&Make::Same) { Make::Same } else { best };
-            let p = Pick { id: g.id, tag, make, preset: handheld(), overwrite: true, reuse, cover: None, replace_cover: false, scummvm: None };
+            let p = Pick { id: g.id, tag, make, preset: handheld(), overwrite: true, reuse, cover: None, replace_cover: false, no_cover: false, no_video: false, video: None, scummvm: None };
             jobs.push(s.job(&p).unwrap());
         }
     }
@@ -1723,6 +1723,16 @@ pub struct Pick {
     pub cover: Option<PathBuf>,
     #[serde(default)]
     pub replace_cover: bool,
+    /// Its own box art, or video, removed on its sheet: not copied (the
+    /// file on the computer stays as it is)
+    #[serde(default)]
+    pub no_cover: bool,
+    #[serde(default)]
+    pub no_video: bool,
+    /// A video chosen on its sheet (main.rs, pick_video_file): copied in
+    /// place of its own
+    #[serde(default)]
+    pub video: Option<PathBuf>,
     /// A ScummVM game's .scummvm text, edited on its sheet: the card gets
     /// it in place of the file's own
     #[serde(default)]
@@ -1749,6 +1759,13 @@ pub struct Job {
     /// Box art downloaded for it, and whether it replaces the card's
     pub cover: Option<PathBuf>,
     pub replace_cover: bool,
+    /// No box art for it: its own removed on its sheet (Pick)
+    pub no_cover: bool,
+    /// A video chosen for it, in place of its own (Pick)
+    pub video: Option<PathBuf>,
+    /// Its own box art and videos its sheet took off (Pick): left out of
+    /// its list's too, where a whole list's go by the names its entries give
+    pub dropped: Vec<PathBuf>,
     /// Its EmulationStation entry and media, where it has a list
     pub media: Option<crate::esmedia::GameMedia>,
     /// A ScummVM game's .scummvm text, edited (Pick)
@@ -1822,10 +1839,21 @@ impl Scan {
         if !makes_on(g, &conv, tag).contains(&p.make) {
             return Err(format!("{} can't be made into that for its shelf.", g.name));
         }
+        // (its own box art, or video, removed or replaced on its sheet: not brought with its list's entry)
+        let mut dropped = Vec::new();
+        let media = self.media.get(p.id).cloned().flatten().map(|mut m| {
+            if p.no_cover || p.cover.is_some() && p.replace_cover {
+                dropped.extend(m.covers.drain(..).map(|c| c.0));
+            }
+            if p.no_video || p.video.is_some() {
+                dropped.extend(m.videos.drain(..).map(|c| c.0));
+            }
+            m
+        });
         Ok(Job { found: g.clone(), conv, tag, make: p.make, preset: p.preset, overwrite: p.overwrite, reuse: p.reuse,
-                 cover: p.cover.clone(), replace_cover: p.replace_cover,
-                 scummvm: if g.whole { p.scummvm.clone() } else { None },
-                 media: self.media.get(p.id).cloned().flatten() })
+                 cover: if p.no_cover { None } else { p.cover.clone() }, replace_cover: p.replace_cover, no_cover: p.no_cover,
+                 video: if p.no_video { None } else { p.video.clone() }, dropped,
+                 scummvm: if g.whole { p.scummvm.clone() } else { None }, media })
     }
 }
 
@@ -2976,7 +3004,7 @@ mod tests {
 
     fn pick(s: &Scan, n: &str, make: Make, overwrite: bool) -> Pick {
         let g = found(s, n);
-        Pick { id: g.id, tag: g.tag.clone().unwrap(), make, preset: handheld(), overwrite, reuse: false, cover: None, replace_cover: false, scummvm: None }
+        Pick { id: g.id, tag: g.tag.clone().unwrap(), make, preset: handheld(), overwrite, reuse: false, cover: None, replace_cover: false, no_cover: false, no_video: false, video: None, scummvm: None }
     }
 
     #[test]
@@ -3141,6 +3169,34 @@ mod tests {
         std::fs::remove_dir_all(&d).unwrap();
     }
 
+    #[test]
+    fn box_art_or_video_removed_or_replaced_on_its_sheet_is_not_brought_with_its_list() {
+        let d = temp("mediapick");
+        file(&d, "SNES/Mario.sfc", b"rom");
+        file(&d, "SNES/images/Mario.png", b"png!");
+        file(&d, "SNES/videos/Mario.mp4", b"video!");
+        file(&d, "SNES/gamelist.xml", b"<gameList><game><path>./Mario.sfc</path><name>Mario</name></game></gameList>");
+        let s = scan_with(std::slice::from_ref(&d), None, MediaLook::ALL, &mut |_| {}, &|| false);
+        let both = |j: &Job| j.media.as_ref().map(|m| (m.covers.len(), m.videos.len()));
+        let mut p = pick(&s, "Mario", Make::Same, false);
+        assert_eq!(both(&s.job(&p).unwrap()), Some((1, 1)));
+        // removed: neither copied, nor a cover put in its place
+        p.no_cover = true;
+        p.no_video = true;
+        p.cover = Some(d.join("other.png"));
+        let j = s.job(&p).unwrap();
+        assert_eq!((both(&j), j.cover.is_some(), j.no_cover, j.video.is_some()), (Some((0, 0)), false, true, false));
+        assert_eq!(j.dropped, vec![d.join("SNES/images/Mario.png"), d.join("SNES/videos/Mario.mp4")]);
+        // replaced: a chosen video in place of its own, a chosen picture over its list's
+        let mut p = pick(&s, "Mario", Make::Same, false);
+        p.video = Some(d.join("mine.mp4"));
+        p.cover = Some(d.join("mine.png"));
+        p.replace_cover = true;
+        let j = s.job(&p).unwrap();
+        assert_eq!((both(&j), j.video.clone(), j.cover.clone()), (Some((0, 0)), Some(d.join("mine.mp4")), Some(d.join("mine.png"))));
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
     /// Real games made into what they can best be and sent to a folder:
     /// GAMES_DIR=<folder> CARD_DIR=<empty folder> cargo test games::tests::a_real_send -- --ignored --nocapture
     #[test]
@@ -3153,7 +3209,7 @@ mod tests {
             let tag = g.tag.clone()?;
             let make = *g.makes[&tag].iter().find(|m| **m != Make::Same).unwrap_or(&Make::Same);
             println!("{} on {tag}: {make:?} of {:?}, about {:?}", g.name, g.makes[&tag], g.info);
-            Some(Pick { id: g.id, tag, make, preset: handheld(), overwrite: false, reuse: false, cover: None, replace_cover: false, scummvm: None })
+            Some(Pick { id: g.id, tag, make, preset: handheld(), overwrite: false, reuse: false, cover: None, replace_cover: false, no_cover: false, no_video: false, video: None, scummvm: None })
         }).collect();
         let t = std::time::Instant::now();
         let (sent, _) = send_picks(&s, &card, &card.join("made"), &picks);

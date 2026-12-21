@@ -292,6 +292,8 @@
 .mk-fbtn .mk-fn { position: absolute; top: -5px; right: -5px; min-width: 16px; height: 16px; padding: 0 4px; box-sizing: border-box; border-radius: 8px; background: var(--accent); color: #10130a; font-size: 10.5px; font-weight: 700; line-height: 16px; text-align: center; }
 .mk-fbtn .mk-fn[hidden] { display: none; }
 .mk-fmenu { left: 0; right: auto; min-width: 230px; }
+/* (on the window, under the Filter button: addfiles.js fOpenMenu places it) */
+.mk-fmenu.mk-fmenu-out { position: fixed; right: auto; }
 .mk-fhead { font-size: 11px !important; color: var(--text-dim) !important; text-transform: uppercase; letter-spacing: .04em; padding: 4px 10px 2px !important; }
 .mk-fopt { display: grid; grid-template-columns: 16px 16px 1fr auto; align-items: center; gap: 8px; padding: 6px 10px; border-radius: 6px; font-size: 13px; cursor: pointer; }
 .mk-fopt:hover { background: var(--raised); }
@@ -826,3 +828,7 @@ section[data-step="device"] .pick .pic, #hero-shot { will-change: transform; }
 .mk-vp video { width: 100%; border-radius: 8px; background: #000; display: block; }
 /* a folder's files: a quieter shade of the folder's own color, on the computer and the card */
 #av-table .av-track:not(.playing):not(.on) { background: color-mix(in srgb, var(--surface) 22%, transparent) !important; }
+
+/* the view switch's names (addfiles.js): during a migration a card's name, cut short with … past a set width */
+#gt-tools [data-view] > .mk-vname { display: inline-block; max-width: 190px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
+#gt-tools [data-view][hidden] { display: none !important; }
