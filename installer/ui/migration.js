@@ -352,7 +352,9 @@
 
 	// ---- Card Backup --------------------------------------------------------
 	let parent = null;
-	const backupOld = () => oldCards().find((s) => s.os !== "ZyperOS") || null;
+	// the card to back up: the one old card in; with two in, none, until one is taken out (never a guess)
+	const backupOlds = () => oldCards().filter((s) => s.os !== "ZyperOS");
+	const backupOld = () => { const l = backupOlds(); return l.length === 1 ? l[0] : null; };
 	async function backUp(s) {
 		if (!s) return;
 		M.backup = "running";
@@ -385,7 +387,7 @@
 		const old = M.from || backupOld();
 		const at = { ask: 0, running: 1, swap: 2, done: 3 }[st];
 		const name = old ? srcName(old) : "old";
-		const steps = [["Insert the card for the system you're migrating from", at === 0 ? (old ? srcName(old) + " · " + (old.card ? old.card.name : "") : "Remove any other card first.") : srcName(old) + " · " + srcSize(old)],
+		const steps = [["Insert the card for the system you're migrating from", at === 0 ? (old ? srcName(old) + " · " + (old.card ? old.card.name : "") : backupOlds().length > 1 ? backupOlds().length + " old cards are in. Remove all but the one to back up." : "Remove any other card first.") : srcName(old) + " · " + srcSize(old)],
 			["Back up the " + (at === 0 ? "card" : name + " card"), at === 1 ? "Copying… " + M.pct + "%" : at > 1 && old && old.backedUp ? gb(old.backedUp.bytes) + " copied" : ""],
 			[M.later ? "Insert the ZyperOS card" : "Insert the destination card", at === 2 ? "Remove the " + name + " card." : ""],
 			[M.later ? "Migration Settings" : "Choose your ZyperOS destination card", ""]];
@@ -393,7 +395,7 @@
 		bar.firstChild.style.width = M.pct + "%";
 		s.replaceChildren(
 			h("div", { class: "sum-table" },
-				row("card", old ? name + " card" : "Old card", old ? srcLine(old) : "Not inserted", old && old.card ? srcSize(old) : ""),
+				row("card", old ? name + " card" : "Old card", old ? srcLine(old) : backupOlds().length > 1 ? backupOlds().length + " inserted" : "Not inserted", old && old.card ? srcSize(old) : ""),
 				row("computer", "This computer", "Saved to Documents/ZyperOS Backups", parent && parent[1] != null ? gb(parent[1]) + " free" : "")),
 			h("ol", { class: "imp-steps" }, ...steps.map(([t, d], i) => h("li", { class: i < at ? "done" : i === at ? "now" : "" },
 				h("b", { text: t }), d ? h("span", { text: d }) : ""))),
@@ -528,7 +530,7 @@
 		} else if (state.step === "imp-backup") {
 			if (M.backup !== "done") footLabel(nx, "Back Up", 1);
 			nx.disabled = M.backup === "running" || M.backup === "swap" || (M.backup === "ask" && !backupOld());
-			$("note").textContent = { ask: backupOld() ? "" : "Waiting for the old card…", running: "", swap: M.later ? "Waiting for the ZyperOS card…" : "Waiting for the destination card…", done: "" }[M.backup];
+			$("note").textContent = { ask: backupOld() ? "" : backupOlds().length > 1 ? "Remove all but one old card." : "Waiting for the old card…", running: "", swap: M.later ? "Waiting for the ZyperOS card…" : "Waiting for the destination card…", done: "" }[M.backup];
 		} else if (state.step === "imp-new") {
 			nx.disabled = M.install === null;
 			$("note").textContent = M.install === null ? "" : (M.install ? "New Install" : "Add games and files") + " selected";
