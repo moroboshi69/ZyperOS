@@ -69,7 +69,7 @@
 			{ t: "Keep the card in", how: () => "Taking it out now can leave it half written.", done: () => false },
 			{ t: "Wait for Finished", how: () => "It shows when everything's on the card. You can walk away.", done: () => false }],
 		finished: () => [
-			{ t: "Take the card out", how: () => "Click " + chip("Eject Card", "#eject") + ", then put the card in your handheld.", done: () => false }],
+			{ t: "Take the card out", how: () => "Click " + chip("Eject Card", "#finished-eject") + ", then put the card in your handheld.", done: () => false }],
 	};
 	const ABOUT = { card: "Choose the card", action: "Choose what to do", "imp-new": "Choose what to do", source: "Choose which ZyperOS", board: "Choose the board",
 		setup: "Games now or later", systems: "Choose the systems", games: "Add your games",
@@ -124,3 +124,41 @@
 	new MutationObserver((list) => { if (open && !k && list.some((m) => !panel.contains(m.target))) k = requestAnimationFrame(() => { k = 0; draw(); }); })
 		.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["hidden", "disabled", "class", "aria-pressed", "aria-checked"] });
 })();
+
+// ---- What's new: once, on the first launch after an update, a short list; OK, Esc or a click outside puts it away
+// for good (the user, 2026-12-21). Written for each release, three or four lines; a first install shows none
+const WHATS_NEW = {
+	"1.0.7": { when: "Dec 2026", lines: [
+		"Migrate your games from ROCKNIX and other systems",
+		"Help explains each page, and what comes next",
+		"A pointer shows what to click next. Return clicks it.",
+		"Questions are asked before copying, never during it",
+	] },
+};
+function whatsNew(v) {
+	const key = "zyperos-installer.seen-version", seen = localStorage.getItem(key);
+	localStorage.setItem(key, v);
+	const n = WHATS_NEW[v];
+	if (!seen || seen === v || !n) return;
+	const box = $("whats-new");
+	box.replaceChildren(
+		h("div", { class: "wn-h" }, h("b", { text: "What's new in " + v }), h("small", { text: n.when })),
+		h("ul", null, n.lines.map((t) => h("li", { text: t }))),
+		h("div", { class: "wn-foot" }, h("button", { type: "button", class: "go", id: "whats-new-ok", text: "OK" })));
+	box.hidden = false;
+	box.animate([{ opacity: 0, scale: "0.96" }, { opacity: 1, scale: "1" }], { duration: 420, easing: REF_SPRING });
+	const close = () => {
+		if (box.hidden) return;
+		document.removeEventListener("pointerdown", outside, true);
+		document.removeEventListener("keydown", esc, true);
+		box.animate([{ opacity: 1 }, { opacity: 0, scale: "0.97" }], { duration: 200, easing: "ease-in" }).finished.then(() => { box.hidden = true; });
+	};
+	const outside = (e) => { if (!box.contains(e.target)) close(); };
+	const esc = (e) => { if (e.key === "Escape") { e.preventDefault(); close(); } };
+	$("whats-new-ok").addEventListener("click", close);
+	document.addEventListener("pointerdown", outside, true);
+	document.addEventListener("keydown", esc, true);
+	$("whats-new-ok").focus();
+}
+if (TAURI) TAURI.app.getVersion().then(whatsNew);
+else whatsNew(new URLSearchParams(location.search).get("ver") || $("ver").textContent || "1.0.6");

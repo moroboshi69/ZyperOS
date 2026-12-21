@@ -1014,6 +1014,9 @@ function cueTarget() {
 	if (any('.btn-ref[data-ref=".imp-sys-b"]')) return any(".imp-sys-b");
 	const add = any(".go[data-sx-add], .go[data-mk-add]");
 	if (add) return add;
+	// Finished: Eject Card first, while the card can come out (green), then Done
+	const ej = $("finished-eject");
+	if (shown(ej) && !ej.disabled && ej.classList.contains("go") && ej.style.visibility !== "hidden") return ej;
 	const fin = $("finished-back");
 	if (shown(fin) && fin.textContent.trim() === "Done") return fin;
 	const next = $("next");
@@ -8263,6 +8266,8 @@ function show(name) {
 	if (name !== "working") { musicFadeOut(); scenes.stop(); }
 	if (name === "working") compressPaused = false;
 	state.screen = name;
+	// (a run that ended without its ending sound, stopped: the next starts its own count)
+	if (name === "finished") state.runStarted = null;
 	renderFoot();
 	renderUpdate();
 	renderTrack(selected());
@@ -8416,6 +8421,7 @@ async function installFirst(card) {
 	const local = state.source === "file" && state.image;
 	state.install = { card, device: c.device, release: local ? null : state.release, how: "write", f: 0, error: "",
 		started: Date.now(), copy: false, over: false, bytes: null };
+	state.runStarted ||= state.install.started;
 	state.job = null;
 	// The image downloaded while the player chose is the write's now
 	if (!local) state.prefetch = null;
@@ -8469,6 +8475,8 @@ async function begin() {
 	state.migrated = null;
 	state.avDone = 0;
 	state.job.started = Date.now();
+	// (the whole run's start: a New Install's write, then its games, is one run)
+	state.runStarted ||= state.job.started;
 	if (sends && c.games.length) queueStart(c); else { state.queue = null; state.lanes = null; $("lanes").hidden = true; }
 	if (c.gamesNow && state.queue) $("copy-now").textContent = "Copied after ZyperOS is installed";
 	$("working").classList.toggle("games", !!games && c.games.length > 0);
@@ -8905,7 +8913,11 @@ function musicFinale(won) {
 	const now = ctx.currentTime;
 	const fading = musicFadeOut();
 	const at = fading ? now + FADE : now + 0.05;
-	if (!settings.sfx) return;
+	// only after a long one, 30 s or more from Save to Card: a short copy's over before anyone's walked away, and a
+	// sound each few seconds was too much (the user, 2026-12-21)
+	const took = state.runStarted ? Date.now() - state.runStarted : 0;
+	state.runStarted = null;
+	if (!settings.sfx || took < 30000) return;
 	if (won) Ending.play(ctx, ctx.destination, { ...ENDING, at });
 	else Ending.sad(ctx, ctx.destination, { ...FAILING, at });
 }
@@ -10263,8 +10275,13 @@ function ejectRender() {
 	const ejected = !!e && e.done;
 	b.hidden = !there && !ejected;
 	b.style.visibility = ejected ? "hidden" : "";
-	b.textContent = e && e.busy ? "Ejecting" : e && e.flash ? "Eject Flash Drive" : "Eject Card";
-	b.disabled = !!(e && e.busy);
+	// (the one look for a button at work: busyButton's two labels, the button as wide as the wider)
+	const said = e && e.flash ? ["Eject Flash Drive", "Ejecting…"] : ["Eject Card", "Ejecting…"];
+	if (b.querySelector(".bz-a")?.textContent !== said[0]) {
+		b.classList.add("bz");
+		b.replaceChildren(h("span", { class: "bz-a", text: said[0] }), h("span", { class: "bz-b", "aria-hidden": "true" }, h("i", { class: "spin" }), said[1]));
+	}
+	busySet(b, !!(e && e.busy));
 	b.classList.toggle("go", !!e && e.ok);
 	$("finished-back").classList.toggle("go", !there || !e.ok);
 	const note = $("finished-ejected");

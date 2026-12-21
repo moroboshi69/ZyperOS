@@ -2437,3 +2437,13 @@ section[data-step=compress] #quality-card { margin: 0 0 10px; }
 /* Compression Settings: a choice under Keep them in a folder, there only with one */
 .check.sub { margin-left: 26px; }
 .check.sub:has(input:disabled) { opacity: .45; }
+
+/* What's new (help.js): over the page, once after an update */
+.whats-new { position: fixed; left: 50%; top: 22%; translate: -50% 0; z-index: 40; width: min(440px, calc(100vw - 40px)); box-sizing: border-box;
+	padding: 18px 20px 16px; border-radius: 14px; background: var(--surface); border: 1px solid var(--edge); box-shadow: 0 18px 60px rgba(0, 0, 0, .55); }
+.whats-new[hidden] { display: none; }
+.wn-h { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+.wn-h b { font-size: 16px; }
+.wn-h small { color: var(--text-dim); }
+.whats-new ul { margin: 10px 0 14px; padding-left: 18px; line-height: 1.6; color: var(--text-soft); }
+.wn-foot { display: flex; justify-content: flex-end; }
