@@ -216,6 +216,8 @@
 		render();
 	});
 	function reset() {
+		// (what Advanced put in Add Files from the old card goes with it)
+		unfill();
 		Object.assign(M, { from: null, one: null, install: null, plan: null, adv: false, backup: "ask", error: null, sys: {} });
 		state.action = null;
 	}
@@ -616,22 +618,33 @@
 		if (sy) { e.preventDefault(); M.sys[sy.dataset.impSys] = M.sys[sy.dataset.impSys] === false; return render(); }
 		if (t.closest("[data-imp-open]")) { M.open = !M.open; return render(); }
 		if (t.closest('#add-mode [data-mode="adv"]') && state.step === "imp-sum") { e.stopPropagation(); fillFromOld(); M.adv = true; M.openMig = true; state.basic = false; go("games"); return; }
-		if (t.closest('#add-mode [data-mode="basic"]') && state.step === "games" && M.picked && M.adv) { e.stopPropagation(); popClose(); M.adv = false; go("imp-sum"); return; }
+		if (t.closest('#add-mode [data-mode="basic"]') && state.step === "games" && M.picked && M.adv) { e.stopPropagation(); popClose(); M.adv = false; unfill(); go("imp-sum"); return; }
 	}, true);
 
 	// ---- Advanced: Add Files' lists filled from the old card, once a source
-	let filledFrom = null;
+	// (what it added, and only that, taken off again when Easy is chosen or the source changes: Easy sends them
+	// itself, so left there they went twice, once as added files and once in the migration's own)
+	let filledFrom = null, filled = { games: [], av: [] };
+	function unfill() {
+		for (const p of filled.games) removeGamePath(p);
+		for (const [k, d] of filled.av) avRemoveSource(k, d);
+		filled = { games: [], av: [] };
+		filledFrom = null;
+	}
 	function fillFromOld(again) {
 		if (!M.plan || !M.from || !M.from.src || M.from.src.kind !== "folder") return;
 		if (filledFrom === M.from.key && !again) return;
+		unfill();
 		filledFrom = M.from.key;
 		const root = M.from.src.path.replace(/\/+$/, "");
 		const games = M.from.games ? String(M.from.games) : root;
-		addGamePaths([games.startsWith("/") || /^[A-Z]:/i.test(games) ? games : root + "/" + games]);
+		const gp = games.startsWith("/") || /^[A-Z]:/i.test(games) ? games : root + "/" + games;
+		if (!state.games.paths.includes(gp)) { filled.games.push(gp); addGamePaths([gp]); }
 		const dirs = (kind) => [...new Set(M.plan.items.filter((it) => it.kind === kind).map((it) => root + "/" + it.from.split("/").slice(0, -1).join("/")))];
 		const top = (list) => list.filter((d) => !list.some((o) => o !== d && d.startsWith(o + "/")));
 		for (const [k, kind] of [["music", "music"], ["menu", "menumusic"], ["videos", "video"]]) {
-			const d = top(dirs(kind));
+			const d = top(dirs(kind)).filter((x) => !state.av.paths[k].includes(x));
+			for (const x of d) filled.av.push([k, x]);
 			if (d.length) avAdd(k, d);
 		}
 	}
