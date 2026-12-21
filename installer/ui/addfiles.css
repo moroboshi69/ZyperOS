@@ -502,6 +502,9 @@ section[data-step="compress"] #verify-row { display: none !important; }
 .mk-px-card { width: min(580px, calc(100% - 48px)); max-height: calc(100% - 48px); display: flex; flex-direction: column; border-radius: 14px; background: var(--surface); border: var(--frame) solid var(--edge); box-shadow: 0 16px 48px rgba(0,0,0,.5); }
 .mk-px-top { display: flex; align-items: center; gap: 12px; padding: 14px 16px 0 22px; }
 .mk-px-top h3 { margin: 0; font-size: 17px; }
+/* the title, and under it Zyper's button: wake him to help, or put him to bed */
+.mk-px-tt { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; }
+.mk-pxz-bed { font-size: 12.5px; padding: 0; white-space: nowrap; }
 .mk-px-of { margin-left: auto; font-size: 12.5px; color: var(--text-dim); font-variant-numeric: tabular-nums; }
 .mk-px-body { display: flex; flex-direction: column; min-height: 0; padding: 10px 22px 16px; }
 .mk-px-where { align-self: flex-start; font-size: 11px; font-weight: 600; letter-spacing: .02em; padding: 2px 8px; border-radius: 99px; color: var(--text-soft); background: color-mix(in srgb, var(--text-dim) 16%, transparent); }
