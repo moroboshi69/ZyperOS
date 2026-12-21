@@ -27,6 +27,7 @@ const zApp = {
 	get avItems() { return avItems; }, set avItems(f) { avItems = f; },
 	get avOn() { return avOn; },
 	get avOptions() { return avOptions; },
+	get pathShown() { return pathShown; },
 	get avStop() { return avStop; },
 	get avTrackKey() { return avTrackKey; },
 	get avWont() { return avWont; },
@@ -180,7 +181,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 })();
 		setTimeout(() => (() => {for (const k of zApp.AV_KINDS) for (const it of zApp.state.av.items[k]) for (const t of it.tracks) {
 				t.decodes = true;
-				t.kbps = t.kbps || (k === "videos" ? 4200 : t.lossless ? 900 : 256);
+				if (!t.unread) t.kbps = t.kbps || (k === "videos" ? 4200 : t.lossless ? 900 : 256);
 			}
 			zApp.render()
 })(), 1500);
@@ -2289,8 +2290,8 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 			const id = window.__row.split("\n"), k = id[0], it = zApp.avItems(k).find((x) => x.source === id[1] && x.name === id[2]);
 			if (!it) return null;
 			const rel = id.length > 3 ? id.slice(3).join("\n") : null;
-			const tr = it.tracks.map((t) => ({ name: t.rel, path: t.path, ext: t.ext, bytes: t.bytes, kbps: t.lossless ? null : (t.kbps || 256), lossless: !!t.lossless, secs: t.bytes * 8 / ((t.kbps || (t.lossless ? 900 : 256)) * 1000), there: !!t.there, path: t.path,
-				made: (() => { const b = zApp.avBecomes(k, t); return b ? b.bytes : null; })(), on: zApp.avOn(k, it, t) }));
+			const tr = it.tracks.map((t) => ({ name: t.rel, path: t.path, ext: t.ext, bytes: t.bytes, kbps: t.lossless ? null : (t.kbps || 256), lossless: !!t.lossless, secs: t.unread ? null : t.bytes * 8 / ((t.kbps || (t.lossless ? 900 : 256)) * 1000), unread: !!t.unread, there: !!t.there, path: t.path,
+				made: (() => { const b = zApp.avBecomes(k, t); return b && !b.unknown ? b.bytes : null; })(), madeUnknown: !!(zApp.avBecomes(k, t) || {}).unknown, on: zApp.avOn(k, it, t) }));
 			return { k, name: it.name, source: it.source, rel, tracks: rel ? tr.filter((t) => t.name === rel) : tr, all: tr };
 		})());
 		if (!r) return null;
@@ -2360,14 +2361,16 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		const t1 = what.file ? what.tracks[0] : null;
 		const tg = tagsOf(what, t1);
 		const video = what.k === "videos";
+		// (an old card's video, not read yet: its length and bitrate not known, and it isn't here to play)
+		const unread = what.tracks.some((t) => t.unread);
 		const total = what.tracks.reduce((m, t) => m + t.secs, 0), bytes = what.tracks.reduce((m, t) => m + t.bytes, 0);
 		const ext = (t1 || what.tracks[0] || {}).ext || "";
-		const quality = (t) => t.lossless ? "Lossless" : t.kbps + " kbps";
+		const quality = (t) => t.unread ? "Unknown" : t.lossless ? "Lossless" : t.kbps + " kbps";
 		const qs = [...new Set(what.tracks.map(quality))];
 		const sysColor = { music: "#8FBF3F", menu: "#D9A441", books: "#5B9BD5", videos: "#C0679A" }[what.k];
 		const cov = video ? null : coverOf(what);
 		const pic = video
-			? (/^(mkv|avi)$/i.test(ext) ? `<figure class="s-pic"><div class="s-pic-box s-pic-vid"><span class="s-none">Can't be played</span></div><figcaption>Video · ${size(bytes)}</figcaption></figure>` : `<figure class="s-pic"><div class="s-pic-box mk-vbox"><video data-vsrc="${esc((t1 || what.tracks[0] || {}).path || what.path || "")}" controls playsinline preload="metadata"></video></div><figcaption>Video · ${size(bytes)}</figcaption></figure>`)
+			? (unread || /^(mkv|avi)$/i.test(ext) ? `<figure class="s-pic"><div class="s-pic-box s-pic-vid s-pic-still"><span class="s-none">${unread ? "On the old card" : "Can't be played"}</span></div><figcaption>Video · ${size(bytes)}</figcaption></figure>` : `<figure class="s-pic"><div class="s-pic-box mk-vbox"><video data-vsrc="${esc((t1 || what.tracks[0] || {}).path || what.path || "")}" controls playsinline preload="metadata"></video></div><figcaption>Video · ${size(bytes)}</figcaption></figure>`)
 			: (() => {
 				const st = what.k === "videos" ? "tags" : artOfAlbum(what.name), word = what.k === "books" ? "Cover" : "Album art";
 				const acts = tagRO(what) ? "" : `<div class="mk-covacts"><button type="button" class="link" data-cv="pick">Change…</button>${cov === "none" ? "" : ' · <button type="button" class="link" data-cv="none">Remove</button>'} · <button type="button" class="link" data-cv="find">Find online</button></div>`;
@@ -2382,10 +2385,10 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 			})();
 		const details = tagTable(what, t1);
 		const where = what.onCard
-			? [["On the card", esc(what.path), true], ["Type", esc(ext) + " · " + (qs.length === 1 ? qs[0] : "Mixed") + (video ? "" : " · 44.1 kHz · stereo")], ["Length", hms(total)], ["Size", size(bytes)], ["On computer", what.elsewhere]]
-			: [["Location", esc(what.path), true], ["Type", esc(ext) + " · " + (qs.length === 1 ? qs[0] : "Mixed") + (video ? "" : " · 44.1 kHz · stereo")], ["Length", hms(total)], ["Size", size(bytes)],
+			? [["On the card", esc(what.path), true], ["Type", esc(ext) + " · " + (qs.length === 1 ? qs[0] : "Mixed") + (video ? "" : " · 44.1 kHz · stereo")], ["Length", unread ? "Unknown" : hms(total)], ["Size", size(bytes)], ["On computer", what.elsewhere]]
+			: [["Location", esc(zApp.pathShown(what.path)), true], ["Type", esc(ext) + " · " + (qs.length === 1 ? qs[0] : "Mixed") + (video ? "" : " · 44.1 kHz · stereo")], ["Length", unread ? "Unknown" : hms(total)], ["Size", size(bytes)],
 				["On the card", what.tracks.every((t) => t.there) ? "Same" : what.tracks.some((t) => t.there) ? "Some" : "Not yet"],
-				["Will take", (() => { const m = what.tracks.reduce((n, t) => n + (t.on ? (t.made || t.bytes) : 0), 0); return m ? size(m) + (what.tracks.some((t) => t.made) ? " once compressed" : "") : "Nothing: not selected"; })()]];
+				["Will take", (() => { const m = what.tracks.reduce((n, t) => n + (t.on ? (t.made || t.bytes) : 0), 0); return !m ? "Nothing: not selected" : what.tracks.some((t) => t.on && t.madeUnknown) ? "Unknown" : size(m) + (what.tracks.some((t) => t.made) ? " once compressed" : ""); })()]];
 		const many = what.tracks.length > 1;
 		const trackRows = what.tracks.map((t, j) => `<tr class="s-track" data-j="${j}"><td><button type="button" class="s-play" data-j="${j}" title="Play">▶</button></td><td class="num">${numOf(t.name) || j + 1}</td><td>${esc(titleOf(t.name))}</td><td class="num">${hms(t.secs)}</td></tr>`).join("");
 		const playWord = what.k === "books" ? "Play book" : video ? "Play" : many ? "Play album" : "Play";
@@ -2394,7 +2397,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 			<div class="s-acts s-head-acts"><div class="s-icons">
 				${video ? "" : `<button type="button" class="s-ico s-ico-l mk-playall">▶ ${playWord}</button>`}
 				${video ? '<button type="button" class="s-ico s-ico-l" data-lk="1">Look up details…</button>' : ""}
-				<button type="button" class="s-ico s-ico-l" data-a="finder">Show in Finder</button>
+				${unread ? "" : `<button type="button" class="s-ico s-ico-l" data-a="finder">Show in Finder</button>`}
 				${what.onCard ? '<button type="button" class="s-ico s-ico-l" data-a="rename">Rename…</button><button type="button" class="s-ico s-ico-l mk-danger" data-a="delete">Delete</button>' : ""}
 			</div></div></div>
 			<div class="s-navs"><button type="button" class="s-nav" data-n="-1" ${i <= 0 ? "disabled" : ""} title="Previous (←)">‹</button><span class="s-pos">${i + 1} of ${infoRows.length}</span><button type="button" class="s-nav" data-n="1" ${i >= infoRows.length - 1 ? "disabled" : ""} title="Next (→)">›</button><button type="button" class="s-nav s-close" title="Close (Esc)">×</button></div></div>
@@ -2411,7 +2414,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		const pa = sh.querySelector(".mk-playall"); if (pa) pa.onclick = () => mp.toggle(Math.max(0, mp.i));
 		for (const b of sh.querySelectorAll(".s-play")) b.onclick = () => mp.toggle(+b.dataset.j);
 		for (const r of sh.querySelectorAll("tr.s-track")) r.ondblclick = () => mp.play(+r.dataset.j);
-		sh.querySelector('[data-a="finder"]').onclick = () => DEMO ? toast("Opens Finder at " + what.path) : zApp.invoke("show_av", { path: what.path }).catch((err) => toast(String(err)));
+		if (sh.querySelector('[data-a="finder"]')) sh.querySelector('[data-a="finder"]').onclick = () => DEMO ? toast("Opens Finder at " + what.path) : zApp.invoke("show_av", { path: what.path }).catch((err) => toast(String(err)));
 		const rn = sh.querySelector('[data-a="rename"]'); if (rn) rn.onclick = () => renameOnCard(what);
 		const dl = sh.querySelector('[data-a="delete"]'); if (dl) dl.onclick = () => deleteOnCard(what);
 		const ga = sh.querySelector('[data-a="getart"]'); if (ga) ga.onclick = () => artFindOne(what);
@@ -3382,14 +3385,15 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 	};
 	const looseRows = () => {
 		const body = d.getElementById("av-body"); if (!body || !isAvList() || zApp.state.games.view === "card") return;
-		const loose = ((() => { const o = {}; for (const k of zApp.AV_KINDS) for (const it of zApp.avItems(k)) if (!it.dest && it.tracks.length === 1) { const t = it.tracks[0]; o[zApp.avItemKey(k, it)] = [k, zApp.avTrackKey(k, it, t), t.path, t.ext, it.name]; } return o; })());
+		const loose = ((() => { const o = {}; for (const k of zApp.AV_KINDS) for (const it of zApp.avItems(k)) if (!it.dest && it.tracks.length === 1) { const t = it.tracks[0]; o[zApp.avItemKey(k, it)] = [k, zApp.avTrackKey(k, it, t), t.path, t.ext, it.name, t.unread]; } return o; })());
 		for (const r of body.querySelectorAll(":scope > .av-item[data-av-item]")) {
 			const l = loose[r.dataset.avItem];
 			r.classList.toggle("mk-loose", !!l);
 			if (!l) continue;
 			const nm = r.querySelector(".gt-name"); if (!nm) continue;
 			const cnt = nm.querySelector(".gt-count"); if (cnt) cnt.remove();
-			if (!nm.querySelector(".mk-lplay")) nm.querySelector(".gt-title").before(playBtn(l[0], l[1], l[2], l[3], l[4]));
+			// (an old card's video, not read yet: a gap where its ▶ would be)
+			if (!nm.querySelector(".mk-lplay")) nm.querySelector(".gt-title").before(l[5] ? Object.assign(d.createElement("span"), { className: "av-play-gap mk-lplay" }) : playBtn(l[0], l[1], l[2], l[3], l[4]));
 		}
 	};
 	setInterval(looseRows, 300);
@@ -3800,7 +3804,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 				...(DEMO ? [["Copy to " + (isMac ? "Mac" : "computer") + "…", () => toast("Copied “" + (what.file || what.name) + "” to ~/Music (you'd choose where)")]] : []),
 				(() => { const ck = what.k + "\n" + what.name + (what.file ? "\n" + what.file : ""), on = cmpState(ck) === "all"; return [on ? "Don't compress" : "Compress", () => cmpApply([ck], !on, "“" + (what.file || what.name) + "”")]; })());
 		}
-		items.push(["sep"], [finder, () => DEMO || !what ? toast("Opens Finder at " + (what ? what.path : "it")) : zApp.invoke("show_av", { path: what.path }).catch((err) => toast(String(err)))]);
+		if (!(what && what.tracks.some((t) => t.unread))) items.push(["sep"], [finder, () => DEMO || !what ? toast("Opens Finder at " + (what ? what.path : "it")) : zApp.invoke("show_av", { path: what.path }).catch((err) => toast(String(err)))]);
 		if (onCard && what) items.push(["sep"], ["Delete", () => deleteOnCard(what), null, null, true]);
 		else if (!track && what) items.push(["sep"], ["Take off the list", () => { const rm = row.querySelector("[data-av-rm]"); if (rm) rm.click(); }]);
 		cmShow(head, items, x, y, alignRight);
@@ -3846,13 +3850,14 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 				continue;
 			}
 			const t = ((() => {
-				let n = 0, on = 0, b = 0, made = 0, there = 0, all = 0, secs = 0;
+				let n = 0, on = 0, b = 0, made = 0, there = 0, all = 0, secs = 0, unread = 0, unknown = 0;
 				for (const it of zApp.avItems((k))) for (const t of it.tracks) {
 					all++; if (t.there) there++;
-					secs += t.bytes * 8 / ((t.kbps || 256) * 1000);
-					if (zApp.avOn((k), it, t)) { on++; b += t.bytes; const x = zApp.avBecomes((k), t); made += x ? x.bytes : t.bytes; }
+					// (an old card's video, not read yet: its length not known, nor its size made smaller)
+					if (t.unread) unread++; else secs += t.bytes * 8 / ((t.kbps || 256) * 1000);
+					if (zApp.avOn((k), it, t)) { on++; b += t.bytes; const x = zApp.avBecomes((k), t); made += x ? x.bytes : t.bytes; if (x && x.unknown) unknown++; }
 				}
-				return { all, on, b, made, there, secs: Math.round(secs) };
+				return { all, on, b, made, there, secs: Math.round(secs), unread, unknown };
 			})());
 			const key = JSON.stringify(t);
 			if (row.dataset.tot === key) continue;
@@ -3864,9 +3869,9 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 			const pct = t.b && t.made < t.b ? Math.round(100 * (1 - t.made / t.b)) : 0;
 			// (in the folder rows' own columns: Size 5, Compressed 6, On card 7)
 			const cell = (cls, col, html) => { const c = d.createElement("span"); c.className = cls + " mk-tot"; c.style.gridColumn = col; c.innerHTML = html; row.append(c); };
-			cell("mk-cc num", "4", hms(t.secs));
+			cell("mk-cc num", "4", t.unread ? "Unknown" : hms(t.secs));
 			cell("gt-num gt-size", "6", size(t.b));
-			cell("gt-made gt-num", "7", pct ? `<span class="gt-madesize">${size(t.made)}</span><span class="gt-pct">· ${pct}%</span>` : "—");
+			cell("gt-made gt-num", "7", t.unknown ? `<span class="gt-madesize">Unknown</span>` : pct ? `<span class="gt-madesize">${size(t.made)}</span><span class="gt-pct">· ${pct}%</span>` : "—");
 			cell("gt-card", "8", t.there === t.all ? "Same" : t.there ? "Some" : "Not yet");
 		}
 	};
@@ -4367,8 +4372,8 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 				: key === "q" ? Math.max(...it.tracks.map(q))
 				: it.name.toLowerCase();
 			// (length from size and bitrate, as the list's Length column works it out; Quality: lossless above any bitrate)
-			const secs = (t) => t.bytes * 8 / ((t.kbps || (t.lossless ? 900 : 256)) * 1000);
-			const q = (t) => t.lossless ? 1e6 : (t.kbps || 256);
+			const secs = (t) => t.unread ? 0 : t.bytes * 8 / ((t.kbps || (t.lossless ? 900 : 256)) * 1000);
+			const q = (t) => t.unread ? 0 : t.lossless ? 1e6 : (t.kbps || 256);
 			const tby = (key, k, t) => key === "type" ? t.ext : key === "size" ? t.bytes : key === "made" ? made(k, t) : key === "card" ? (t.there ? 1 : 0) : key === "len" ? secs(t) : key === "q" ? q(t) : null;
 			const cmp = (x, y, dir) => (typeof x === "string" ? x.localeCompare(y, undefined, { numeric: true }) : x - y) * dir;
 			const sorted = (list, f, dir) => list.map((v, i) => [v, f(v), i]).sort((p, q) => (p[1] == null ? 0 : cmp(p[1], q[1], dir)) || p[2] - q[2]).map((p) => p[0]);
@@ -5130,12 +5135,13 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 				const id = window.__row.split("\n"), k = id[0], it = zApp.avItems(k).find((x) => x.source === id[1] && x.name === id[2]);
 				if (!it) return null;
 				const tr = id.length > 3 ? it.tracks.filter((t) => t.rel === id.slice(3).join("\n")) : it.tracks;
-				const q = (t) => t.lossless ? "Lossless" : (t.kbps || 256) + " kbps";
+				// (an old card's video, not read yet: its length and bitrate not known)
+				const q = (t) => t.unread ? "Unknown" : t.lossless ? "Lossless" : (t.kbps || 256) + " kbps";
 				const qs = [...new Set(tr.map(q))];
-				return { secs: tr.reduce((m, t) => m + t.bytes * 8 / ((t.kbps || (t.lossless ? 900 : 256)) * 1000), 0), q: qs.length === 1 ? qs[0] : "Mixed" };
+				return { secs: tr.some((t) => t.unread) ? null : tr.reduce((m, t) => m + t.bytes * 8 / ((t.kbps || (t.lossless ? 900 : 256)) * 1000), 0), q: qs.length === 1 ? qs[0] : "Mixed" };
 			})());
 			if (!f) continue;
-			for (const [col, text] of [["4", hms(f.secs)], ["5", f.q]]) { const c = d.createElement("span"); c.className = "mk-cc num"; c.style.gridColumn = col; c.textContent = text; row.append(c); }
+			for (const [col, text] of [["4", f.secs == null ? "Unknown" : hms(f.secs)], ["5", f.q]]) { const c = d.createElement("span"); c.className = "mk-cc num"; c.style.gridColumn = col; c.textContent = text; row.append(c); }
 		}
 	};
 	setInterval(compCells, 300);
@@ -5238,12 +5244,14 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		for (const r of d.querySelectorAll('#av-body .av-track[data-av-track^="videos"]')) {
 			const gap = r.querySelector(".av-play-gap");
 			if (!gap) continue;
+			// (its file: the track's, by the row's key; an old card's video, not read yet, isn't here to play)
+			w.__vt = r.dataset.avTrack;
+			const t = ((() => { const p = window.__vt.split("\n"), it = zApp.state.av.items[p[0]].find((x) => x.source === p[1] && x.name === p[2]); return it && it.tracks.find((x) => x.rel === p.slice(3).join("\n")); })());
+			if (t && t.unread) continue;
 			const b = d.createElement("button");
 			b.type = "button"; b.className = "av-play"; b.title = "Play"; b.textContent = "▶";
 			b.dataset.mkVideo = r.querySelector(".gt-title") ? r.querySelector(".gt-title").textContent : "Video";
-			// (its file: the track's, by the row's key)
-			w.__vt = r.dataset.avTrack;
-			b.dataset.path = ((() => { const p = window.__vt.split("\n"), it = zApp.state.av.items[p[0]].find((x) => x.source === p[1] && x.name === p[2]), t = it && it.tracks.find((x) => x.rel === p.slice(3).join("\n")); return t ? t.path : ""; })()) || "";
+			b.dataset.path = t ? t.path : "";
 			gap.replaceWith(b);
 		}
 	};

@@ -158,10 +158,10 @@
 	// Advanced, from a folder: Add Files sends the games, music and videos itself (its tabs list them)
 	// (from an old card's Linux partition, its games: the Games tab lists them too, from_card in games.rs)
 	const viaAddFiles = (it) => M.adv && M.from && M.from.src && (M.from.src.kind === "folder" ? ["game", "music", "menumusic", "video"].includes(it.kind)
-		: M.from.src.kind === "ext4" && it.kind === "game");
+		: M.from.src.kind === "ext4" && ["game", "music", "menumusic", "video"].includes(it.kind));
 	const kept = () => M.plan ? M.plan.items.filter((it) => M.on[KIND[it.kind]] !== false && sysOn(it)) : [];
 	const need = () => kept().filter((it) => !viaAddFiles(it)).reduce((t, it) => t + it.bytes, 0)
-		+ (M.adv ? picked().reduce((t, x) => t + x.bytes, 0) : 0);
+		+ (M.adv ? picked().reduce((t, x) => t + x.bytes, 0) + avBytes() : 0);
 	// the room on the new card: after New Install's erase, what ZyperOS leaves (app.js, gamesRoom)
 	const free = () => { const c = selected(); return !c ? null : M.install ? gamesRoom(c).bytes : c.free_bytes != null ? c.free_bytes : null; };
 	migrationSend = () => {
@@ -695,11 +695,26 @@
 		// import_card_games), named for the card
 		if (M.from.src.kind === "ext4") {
 			const from = M.from;
+			const named = (srcName(from) || "Old") + " card";
 			invoke("import_card_games", { source: from.src, games: from.games || "" }).then((at) => {
 				if (filledFrom !== from.key) return;
-				PATH_NAMES.set(at, (srcName(from) || "Old") + " card");
+				PATH_NAMES.set(at, named);
 				if (!state.games.paths.includes(at)) { filled.games.push(at); addGamePaths([at]); }
 			}).catch((e) => { M.error = sentence(String(e && e.message || e)); render(); });
+			// its music, menu music and videos the same way: each folder they're in, the outermost
+			const cardDirs = (kind) => [...new Set(M.plan.items.filter((it) => it.kind === kind).map((it) => it.from.split("/").slice(0, -1).join("/")))];
+			const outer = (list) => list.filter((d) => !list.some((o) => o !== d && d.startsWith(o + "/")));
+			for (const [k, kind] of [["music", "music"], ["menu", "menumusic"], ["videos", "video"]]) {
+				for (const d of outer(cardDirs(kind))) {
+					invoke("import_card_av", { source: from.src, dir: d }).then((at) => {
+						if (filledFrom !== from.key) return;
+						PATH_NAMES.set(at, named);
+						if (state.av.paths[k].includes(at)) return;
+						filled.av.push([k, at]);
+						avAdd(k, [at]);
+					}).catch((e) => { M.error = sentence(String(e && e.message || e)); render(); });
+				}
+			}
 			return;
 		}
 		if (M.from.src.kind !== "folder") return;

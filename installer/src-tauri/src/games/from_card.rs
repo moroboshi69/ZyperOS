@@ -30,8 +30,38 @@ const PICTURES: &[&str] = &["png", "jpg", "jpeg", "webp", "gif"];
 const ART: &[&str] = &["media", "images", "imgs", "boxart", "snaps"];
 
 impl Fetch {
+    /// The files under `dir` on the card, to `depth` folders, none hidden:
+    /// each its place here and size
+    pub fn files_under(&self, r: &Reader, dir: &str, depth: usize) -> Vec<(PathBuf, u64)> {
+        let mut out = Vec::new();
+        let mut stack = vec![(dir.trim_matches('/').to_string(), 0)];
+        while let Some((d, n)) = stack.pop() {
+            for e in r.list(&d).into_iter().filter(|e| !e.name.starts_with('.')) {
+                let at = if d.is_empty() { e.name.clone() } else { format!("{d}/{}", e.name) };
+                if e.dir {
+                    if n < depth {
+                        stack.push((at, n + 1));
+                    }
+                } else {
+                    out.push((self.here(&at), e.bytes));
+                }
+            }
+        }
+        out.sort();
+        out
+    }
+
+    /// One file here read from the card, its size as the card lists it
+    pub fn get_one(&self, r: &Reader, p: &Path) -> Result<(), String> {
+        let from = self.there(p).ok_or_else(|| format!("{} isn't on the old card", p.display()))?;
+        let (dir, name) = from.rsplit_once('/').unwrap_or(("", from.as_str()));
+        let bytes = r.list(dir).into_iter().find(|e| e.name == name && !e.dir).map(|e| e.bytes)
+            .ok_or_else(|| format!("{from} isn't on the old card anymore"))?;
+        self.get(r, p, bytes)
+    }
+
     /// `path` on the card (from its top, "/"-separated): its place here
-    fn here(&self, path: &str) -> PathBuf {
+    pub fn here(&self, path: &str) -> PathBuf {
         path.split('/').filter(|n| !n.is_empty()).fold(self.mirror.clone(), |p, n| p.join(n))
     }
 
@@ -474,6 +504,33 @@ mod tests {
         assert!(e.starts_with("Sonic can't be made into a .chd"), "{e}");
         assert!(!here.join("roms/segacd/Sonic.bin").exists() && here.join("roms/segacd/Sonic.cue").exists());
         for d in [old, here, work] {
+            std::fs::remove_dir_all(d).unwrap();
+        }
+    }
+
+    /// An old card's videos listed by the card's listing, unread, laid out
+    /// as a folder's are; one read here when asked for, the same bytes
+    #[test]
+    fn an_old_cards_videos() {
+        let old = temp("av");
+        let here = temp("av-here");
+        put(&old, "mplayer/Show/S01/e1.mp4", &[1u8; 50]);
+        put(&old, "mplayer/Show/e2.mp4", &[2u8; 60]);
+        put(&old, "mplayer/Film.mkv", &[3u8; 70]);
+        put(&old, "mplayer/notes.txt", b"x");
+        let src = Source::Folder { path: old.clone() };
+        let r = Reader::open(&src).unwrap();
+        let fetch = Fetch { src, mirror: here.clone() };
+        let root = fetch.here("mplayer");
+        let files = fetch.files_under(&r, "mplayer", crate::audio::DEPTH);
+        let items = crate::audio::listed(crate::audio::Kind::Videos, "old", &root, &files, None);
+        let got: Vec<(&str, &str, Vec<(&str, u64)>)> = items.iter()
+            .map(|i| (i.name.as_str(), i.dest.as_str(), i.tracks.iter().map(|t| (t.rel.as_str(), t.bytes)).collect())).collect();
+        assert_eq!(got, [("Show", "Show", vec![("S01/e1.mp4", 50), ("e2.mp4", 60)]), ("Singles", "", vec![("Film.mkv", 70)])]);
+        assert!(items[0].tracks.iter().all(|t| t.kbps.is_none()) && !root.join("Film.mkv").exists());
+        fetch.get_one(&r, &root.join("Film.mkv")).unwrap();
+        assert_eq!(std::fs::read(root.join("Film.mkv")).unwrap(), [3u8; 70]);
+        for d in [old, here] {
             std::fs::remove_dir_all(d).unwrap();
         }
     }

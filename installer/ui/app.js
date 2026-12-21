@@ -3145,8 +3145,13 @@ function presetOf(x) {
 // copied (an old card's Linux partition: games.rs, from_card), on the pages that show those sizes
 function noteMore() {
 	const g = state.games;
-	if (!["games", "compress"].includes(state.step) || !g.scan || !g.scan.games.some((x) => x.info && x.info.unknown)) return "";
-	return "Compressed sizes appear as each game is copied: games on this card's Linux partition can't be measured before. Space is counted at full size.";
+	if (!["games", "compress"].includes(state.step)) return "";
+	// what's there: games and videos on an old card's Linux partition (games.rs's from_card, audio.rs's listed)
+	const games = !!g.scan && g.scan.games.some((x) => x.info && x.info.unknown);
+	const videos = (state.av.items.videos || []).some((it) => it.tracks.some((t) => t.unread));
+	if (!games && !videos) return "";
+	return "Compressed sizes appear as each " + (games && videos ? "game and video" : games ? "game" : "video")
+		+ " is copied: they're on this card's Linux partition and can't be measured before. Space is counted at full size.";
 }
 
 // A folder of games as the page names it: one standing for an old card's games (migration.js) by that card's name
@@ -3649,7 +3654,7 @@ function renderBasic(card) {
 			left: g.biosLooking ? "Looking…" : g.biosNote || (missing.length ? (missing.length === 1 ? (SHELF_NAME[missing[0][0].tag] || missing[0][0].tag) + "'s BIOS is" : "BIOS for " + missing.length + " systems are") + " still missing" : ""),
 			warn: !g.biosLooking && (!!g.biosNote || missing.length > 0) },
 		...AV_KINDS.map((k) => ({ k, name: AV_NAME[k], what: AV_TILE[k][0], add: AV_TILE[k][1],
-			items: state.av.paths[k].map((p) => [p, state.av.looking[k] ? "Looking…" : avSaid(k, p)]),
+			items: state.av.paths[k].map((p) => [pathShown(p), state.av.looking[k] ? "Looking…" : avSaid(k, p)]),
 			left: state.av.looking[k] ? "" : avLeft(k), warn: !state.av.looking[k] && avWont(k).length > 0 })),
 	];
 	const key = JSON.stringify(tiles);
@@ -3879,8 +3884,11 @@ function avBecomes(k, t) {
 	if (c.copy) return null;
 	if (k === "videos") {
 		// (decodes: this computer can make it smaller, shrink.rs's film_reads)
-		if (c.video === "keep" || !t.kbps || !t.decodes) return null;
+		if (c.video === "keep" || !t.decodes) return null;
 		const [w, h] = avBox();
+		// (an old card's video, not read yet: made smaller once it's read for its copy, its size then not known)
+		if (t.unread) return { fmt: "mp4", box: [w, h], bytes: t.bytes, unknown: true };
+		if (!t.kbps) return null;
 		const rate = Math.min(2500, Math.max(700, Math.round(900 * w * h / (640 * 480)))) + 128;
 		return rate < t.kbps ? { fmt: "mp4", box: [w, h], bytes: Math.round(t.bytes * rate / t.kbps) } : null;
 	}
@@ -3945,7 +3953,7 @@ function renderCzAv() {
 	if (!shown.length) return;
 	const sz = (b, after, out) => out
 		? `<span class="cpav-b">${size(b)}</span><span class="cpav-a">→</span><span class="cpav-z">Left out</span><span class="cpav-p"></span>`
-		: `<span class="cpav-b">${size(b)}</span><span class="cpav-a">→</span><span class="cpav-z">${after !== b ? "~ " + size(after) : "same"}</span>`
+		: `<span class="cpav-b">${size(b)}</span><span class="cpav-a">→</span><span class="cpav-z">${Number.isNaN(after) ? "Unknown" : after !== b ? "~ " + size(after) : "same"}</span>`
 			+ `<span class="cpav-p">${b && after < b ? Math.round((1 - after / b) * 100) + "% smaller" : ""}</span>`;
 	const esc = (x) => String(x).replace(/[&<>"]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[ch]);
 	let before = 0, after = 0, files = 0;
@@ -3967,7 +3975,8 @@ function renderCzAv() {
 		// opened: its albums and folders; Albums and Singles where there are both
 		const albums = new Map(), singles = [];
 		for (const x of list) {
-			const af1 = x.to ? x.to.bytes : x.t.bytes;
+			// (an old card's video, not read yet: its size made smaller not known)
+			const af1 = x.to ? (x.to.unknown ? NaN : x.to.bytes) : x.t.bytes;
 			if (!x.it.dest) { singles.push([x.t.rel.split("/").pop().replace(/\.[^.]+$/, ""), 1, x.t.bytes, af1, new Set([x.t.ext])]); continue; }
 			const al = albums.get(x.it.name) || [x.it.name, 0, 0, 0, new Set()];
 			al[1]++; al[2] += x.t.bytes; al[3] += af1; al[4].add(x.t.ext);
@@ -3989,7 +3998,7 @@ function renderCzAv() {
 		return `<div class="cpav-row"><span class="cpav-n"><button type="button" class="cpav-o${open ? " open" : ""}" data-cz-open="${g}" aria-expanded="${open}" aria-label="Show the folders of ${label}">›</button>`
 			+ `<span>${label}${hint ? `<small>${esc(hint)}</small>` : ""}</span></span>`
 			+ `<select data-cz="${g}" aria-label="${label}"${c.copy && g !== "menu" ? " disabled" : ""}>${avOptions(os, c[g])}</select>`
-			+ `<span class="cpav-f">${plural(list.length, "file", "files")}</span>${sz(b, af, out)}</div>` + sub;
+			+ `<span class="cpav-f">${plural(list.length, "file", "files")}</span>${sz(b, list.some((x) => x.to && x.to.unknown) ? NaN : af, out)}</div>` + sub;
 	}).join("");
 	const box = $("cz-av-table");
 	if (box.dataset.html !== rows) { box.innerHTML = rows; box.dataset.html = rows; }
@@ -4272,6 +4281,11 @@ function avMadeCell(pairs) {
 	const made = cell("gt-made gt-num");
 	const ch = pairs.filter(([, to]) => to);
 	if (!ch.length) { made.textContent = "—"; return made; }
+	if (ch.some(([, to]) => to.unknown)) {
+		made.append(cell("gt-madesize", "Unknown"));
+		made.title = "As MP4: its size shows once it's copied";
+		return made;
+	}
 	// (all of them as copied, those left as they are too)
 	const b = pairs.reduce((n, [t]) => n + t.bytes, 0), a = pairs.reduce((n, [t, to]) => n + (to ? to.bytes : t.bytes), 0);
 	made.append(cell("gt-madesize", size(a)), cell("gt-pct", "· " + Math.max(0, Math.round((1 - a / b) * 100)) + "%"));
@@ -11069,6 +11083,17 @@ function demoAvScan(kind, paths, cardId) {
 			decodes: kind === "videos" ? ["MP4", "MOV", "M4V"].includes(ext) : ext !== "OPUS",
 			converts: kind === "menu" && ext !== "MP3" && ext !== "OGG" && ext !== "OPUS" })) });
 	}
+	// an old card's folders (import_card_av): its songs read in, its videos listed unread (audio.rs's listed)
+	for (const source of paths.filter((p) => p.includes("/old-card/"))) {
+		const video = kind === "videos";
+		const files = video ? [["Show", "S01/Episode 1.mp4", 412e6], ["Show", "S01/Episode 2.mp4", 398e6], ["", "Film.mkv", 1.4e9]]
+			: [["Album", "01 Intro.mp3", 6.1e6], ["Album", "02 Theme.mp3", 7.4e6]];
+		for (const dest of [...new Set(files.map((f) => f[0]))]) out.push({ kind, name: dest || "Singles", dest, source, tracks: files.filter((f) => f[0] === dest).map(([d, rel, bytes]) => {
+			const ext = rel.split(".").pop().toUpperCase();
+			return { path: source + "/" + (d ? d + "/" : "") + rel, rel, bytes, ext, there: false, wont: null, kbps: video ? null : 256, lossless: false,
+				decodes: true, converts: false, unread: video };
+		}) });
+	}
 	return out;
 }
 const DEMO_KBPS = { FLAC: 900, WAV: 1411, MP3: 256, M4A: 256, M4B: 64, OGG: 192, OPUS: 128, AAC: 256, MP4: 4000, MKV: 6000, MOV: 8000, AVI: 3000 };
@@ -11594,6 +11619,7 @@ function demo() {
 				if (rock) items.push({ kind: "pscard", from: ".config/duckstation/memcards/shared_card_1.mcd", to: "Saves/pcsx-card2.mcd", bytes: 131072, modified: 1766300000, convert: null, shelf: null, holds: 3 });
 				items.push({ kind: "vmu", from: rock ? "bios/dc/vmu_save_A1.bin" : "Bios/dc/vmu_save_A1.bin", to: "Bios/dc/vmu_save_A1.bin", bytes: 131072, modified: 1766300000, convert: null, shelf: null, holds: 4 });
 				for (let i = 0; i < (rock ? 24 : 0); i++) add("music", "roms/music/Song " + (i + 1) + ".mp3", "Music/Song " + (i + 1) + ".mp3", 6e6);
+				if (rock) add("video", "roms/mplayer/Film.mkv", "Videos/Film.mkv", 1.4e9);
 				if (rock) add("gamelist", "roms/snes/gamelist.xml", "Roms/Super Nintendo (SFC)/gamelist.xml", 40000);
 				else add("collection", "Collections/RPGs.txt", "Collections/RPGs.txt", 900);
 				const skipped = rock ? [{ path: "roms/ports", reason: "Ports run only on ROCKNIX", files: 31 }, { path: "roms/imageviewer", reason: "Not a games folder", files: 12 }]
@@ -11728,6 +11754,7 @@ function demo() {
 					free: args.erased ? null : q.has("full") ? 2e8 : 2e9 });
 			}
 			case "import_card_games": return Promise.resolve("/Users/you/Library/Caches/ZyperOS Installer/old-card/disk4-1/roms");
+			case "import_card_av": return Promise.resolve("/Users/you/Library/Caches/ZyperOS Installer/old-card/disk4-1/" + args.dir);
 			case "scan_games": return new Promise((resolve) => {
 				let files = 0, done = 0;
 				// What to bring: none on the first look (app.js, scanGames), the

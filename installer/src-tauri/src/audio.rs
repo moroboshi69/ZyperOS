@@ -14,6 +14,7 @@
 //! such folders gives each its own, its loose files going straight into the
 //! card's folder ("Singles"). A file added alone goes straight in too.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -28,7 +29,7 @@ const MENU: &[&str] = &["mp3", "ogg"];
 const MENU_DEPTH: usize = 2;
 /// Folders below an added folder looked into, at most: an album's discs,
 /// a series' seasons
-const DEPTH: usize = 4;
+pub(crate) const DEPTH: usize = 4;
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[serde(rename_all = "lowercase")]
@@ -112,6 +113,9 @@ pub struct Track {
     /// It won't play where it is only for its format, and would once
     /// converted (an M4A in Menu Music)
     pub converts: bool,
+    /// On an old card's Linux partition, not read yet (unread): its length
+    /// and bitrate not known, and so its size made smaller
+    pub unread: bool,
 }
 
 /// An album, a book, a series or the loose files of an added folder: its
@@ -228,7 +232,62 @@ fn track(kind: Kind, path: &Path, rel: String, card: Option<&Path>, dest: &str) 
     }
     let wont = kind.wont_play(&ext, depth);
     let converts = wont.is_some() && pr.decodes && kind.wont_play(crate::audioconv::Fmt::Mp3.ext(), depth).is_none();
-    Track { path: path.display().to_string(), rel, bytes, wont, ext: ext.to_uppercase(), there, kbps: pr.kbps, lossless: pr.lossless, decodes: pr.decodes, converts }
+    Track { path: path.display().to_string(), rel, bytes, wont, ext: ext.to_uppercase(), there, kbps: pr.kbps, lossless: pr.lossless, decodes: pr.decodes, converts, unread: false }
+}
+
+/// A video on an old card's Linux partition, not read (games.rs's from_card):
+/// by its name and size, its length and bitrate not known; made smaller where
+/// this computer can make videos smaller, once it is read for its copy
+fn unread(kind: Kind, path: &Path, rel: String, bytes: u64, card: Option<&Path>, dest: &str) -> Track {
+    let ext = ext_of(path).unwrap_or_default();
+    let depth = usize::from(!dest.is_empty()) + rel.matches('/').count();
+    let there = card.is_some_and(|c| {
+        let mut to = c.join(kind.folder());
+        if !dest.is_empty() {
+            to.push(dest);
+        }
+        std::fs::metadata(to.join(&rel)).is_ok_and(|m| m.len() == bytes)
+    });
+    let wont = kind.wont_play(&ext, depth);
+    Track { path: path.display().to_string(), rel, bytes, wont, ext: ext.to_uppercase(), there, kbps: None, lossless: false,
+            decodes: crate::shrink::video_encoder().is_some(), converts: false, unread: true }
+}
+
+/// An old card's videos under `root` (its place here; games.rs's from_card),
+/// from the card's listing of them (`files`, each its place here and size),
+/// laid out as scan lays out a folder's
+pub fn listed(kind: Kind, source: &str, root: &Path, files: &[(PathBuf, u64)], card: Option<&Path>) -> Vec<Item> {
+    let name = |p: &Path| p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let mut subs: BTreeMap<String, (PathBuf, Vec<(PathBuf, u64)>)> = BTreeMap::new();
+    let mut loose = Vec::new();
+    for (f, b) in files.iter().filter(|(f, _)| ext_of(f).is_some_and(|e| kind.takes(&e))) {
+        match f.strip_prefix(root).ok().and_then(|r| r.components().next()).filter(|_| f.parent() != Some(root)) {
+            Some(first) => {
+                let s = root.join(first.as_os_str());
+                subs.entry(name(&s).to_lowercase()).or_insert_with(|| (s, Vec::new())).1.push((f.clone(), *b));
+            }
+            None => loose.push((f.clone(), *b)),
+        }
+    }
+    let mut out = Vec::new();
+    if subs.is_empty() {
+        if !loose.is_empty() {
+            let dest = name(root);
+            let tracks = loose.iter().map(|(f, b)| unread(kind, f, name(f), *b, card, &dest)).collect();
+            out.push(Item { kind, name: dest.clone(), dest, source: source.to_string(), tracks });
+        }
+        return out;
+    }
+    for (_, (s, fs)) in subs {
+        let dest = name(&s);
+        let tracks = fs.iter().map(|(f, b)| unread(kind, f, rel_of(f, &s), *b, card, &dest)).collect();
+        out.push(Item { kind, name: dest.clone(), dest, source: source.to_string(), tracks });
+    }
+    if !loose.is_empty() {
+        let tracks = loose.iter().map(|(f, b)| unread(kind, f, name(f), *b, card, "")).collect();
+        out.push(Item { kind, name: "Singles".into(), dest: String::new(), source: source.to_string(), tracks });
+    }
+    out
 }
 
 fn rel_of(path: &Path, under: &Path) -> String {

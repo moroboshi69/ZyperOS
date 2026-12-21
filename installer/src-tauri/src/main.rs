@@ -251,22 +251,68 @@ async fn import_plan(source: migsource::Source, os: Option<otheros::Os>, games: 
     .map_err(|e| e.to_string())?
 }
 
+/// An old card's music, menu music and video folders on its Linux partition,
+/// for the Audio and Video tab (import_card_av): by the folder here standing
+/// for each, the card and that folder on it
+static OLD_AV: Mutex<Vec<(PathBuf, games::Fetch, String)>> = Mutex::new(Vec::new());
+
+/// An old card's folder `dir` (from its top), as the folder here its files
+/// are read into
+fn old_card_place(app: &AppHandle, source: &migsource::Source, dir: &str) -> Result<(games::Fetch, String, PathBuf), String> {
+    let migsource::Source::Ext4 { card, slot } = source else { return Err("That card's files are in a folder: add it as one.".into()) };
+    let cache = app.path().app_cache_dir().map_err(|_| "This computer has no folder for the installer's own files.".to_string())?;
+    // (one copy for each card and partition, by its name: a card's disk name)
+    let name: String = format!("{card}-{slot}").chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' { c } else { '_' }).collect();
+    let fetch = games::Fetch { src: source.clone(), mirror: cache.join("old-card").join(name) };
+    let top = migsource::top(source);
+    let dir = Path::new(dir).strip_prefix(&top).map(|g| g.to_string_lossy().into_owned()).unwrap_or(dir.to_string());
+    let dir = dir.trim_matches('/').to_string();
+    let at = fetch.here(&dir);
+    std::fs::create_dir_all(&at).map_err(|e| format!("{}: {e}", at.display()))?;
+    Ok((fetch, dir, at))
+}
+
+/// An old card's music, menu music or video folder on its Linux partition,
+/// for the Audio and Video tab: the folder here it is looked through in
+/// (its songs read into it as they're listed, its videos when copied)
+#[tauri::command]
+fn import_card_av(app: AppHandle, source: migsource::Source, dir: String) -> Result<String, String> {
+    let (fetch, dir, at) = old_card_place(&app, &source, &dir)?;
+    let mut all = OLD_AV.lock().unwrap();
+    all.retain(|(p, _, _)| *p != at);
+    all.push((at.clone(), fetch, dir));
+    Ok(at.to_string_lossy().into_owned())
+}
+
+/// A song or video from an old card's Linux partition (import_card_av), read
+/// from it into its place here before it's made smaller or copied (a song
+/// read already, when listed; one let go after an earlier copy, again): let
+/// go when the guard goes, unless it's kept for the copy (the compressing
+/// ahead's), as a game's are (games.rs's let_go)
+struct OldAv(Option<PathBuf>);
+impl Drop for OldAv {
+    fn drop(&mut self) {
+        if let Some(p) = &self.0 {
+            let _ = std::fs::remove_file(p);
+        }
+    }
+}
+fn old_av_read(pick: &audio::Pick) -> Result<OldAv, String> {
+    let p = PathBuf::from(&pick.path);
+    let found = OLD_AV.lock().unwrap().iter().find(|(root, _, _)| p.starts_with(root)).map(|(_, f, _)| f.clone());
+    let Some(fetch) = found else { return Ok(OldAv(None)) };
+    let r = migsource::Reader::open(&fetch.src)?;
+    fetch.get_one(&r, &p)?;
+    Ok(OldAv(Some(p)))
+}
+
 /// An old card's games folder on its Linux partition, for the Games tab: the
 /// folder here its games are looked through in, as a folder picked is (its
 /// sheets, lists and box art read into it; games::scan_card)
 #[tauri::command]
 fn import_card_games(app: AppHandle, source: migsource::Source, games: String) -> Result<String, String> {
-    let migsource::Source::Ext4 { card, slot } = &source else { return Err("That card's games are in a folder: add it as one.".into()) };
-    let cache = app.path().app_cache_dir().map_err(|_| "This computer has no folder for the installer's own files.".to_string())?;
-    // (one copy for each card and partition, by its name: a card's disk name)
-    let name: String = format!("{card}-{slot}").chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' { c } else { '_' }).collect();
-    let mirror = cache.join("old-card").join(name);
-    let top = migsource::top(&source);
-    let games = Path::new(&games).strip_prefix(&top).map(|g| g.to_string_lossy().into_owned()).unwrap_or(games);
-    let games = games.trim_matches('/').to_string();
-    let at = games.split('/').filter(|n| !n.is_empty()).fold(mirror.clone(), |p, n| p.join(n));
-    std::fs::create_dir_all(&at).map_err(|e| format!("{}: {e}", at.display()))?;
-    app.state::<Games>().old_cards.lock().unwrap().insert(at.clone(), (games::Fetch { src: source.clone(), mirror }, games));
+    let (fetch, games, at) = old_card_place(&app, &source, &games)?;
+    app.state::<Games>().old_cards.lock().unwrap().insert(at.clone(), (fetch, games));
     Ok(at.to_string_lossy().into_owned())
 }
 
@@ -683,10 +729,31 @@ fn video_encoder() -> Option<String> {
 async fn scan_audio(kind: audio::Kind, paths: Vec<String>, card: Option<String>) -> Result<Vec<audio::Item>, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let volume = card.and_then(|id| cards::list().into_iter().find(|c| c.id == id)).and_then(|c| c.volume).map(PathBuf::from);
-        audio::scan(kind, &paths, volume.as_deref())
+        // each in its order: an old card's folder (import_card_av) from the card, its songs read in as they're listed,
+        // its videos listed unread; any other as it is
+        let old = OLD_AV.lock().unwrap().clone();
+        let mut out = Vec::new();
+        for p in &paths {
+            let Some((root, fetch, dir)) = old.iter().find(|(root, _, _)| root.as_os_str() == p.as_str()) else {
+                out.extend(audio::scan(kind, std::slice::from_ref(p), volume.as_deref()));
+                continue;
+            };
+            let r = migsource::Reader::open(&fetch.src)?;
+            let files: Vec<(PathBuf, u64)> = fetch.files_under(&r, dir, audio::DEPTH).into_iter()
+                .filter(|(f, _)| audio::ext_of(f).is_some_and(|e| kind.takes(&e))).collect();
+            if kind == audio::Kind::Videos {
+                out.extend(audio::listed(kind, p, root, &files, volume.as_deref()));
+            } else {
+                for (f, b) in &files {
+                    fetch.get(&r, f, *b)?;
+                }
+                out.extend(audio::scan(kind, std::slice::from_ref(p), volume.as_deref()));
+            }
+        }
+        Ok(out)
     })
     .await
-    .map_err(|e| e.to_string())
+    .map_err(|e| e.to_string())?
 }
 
 /// The card's music, menu music, audiobooks and videos, for the Card view
@@ -3012,6 +3079,8 @@ fn av_extras(volume: &Path, pick: &audio::Pick, dir: &Path, file: &str, put: &dy
 }
 
 fn av_make(pick: &audio::Pick, cache: &Path, cancelled: &dyn Fn() -> bool) -> Result<bool, String> {
+    // (an old card's song or video: read here first, kept for its copy, which lets it go)
+    std::mem::forget(old_av_read(pick)?);
     let src = Path::new(&pick.path);
     match (pick.kind, pick.to, pick.fit) {
         (audio::Kind::Videos, _, Some((w, h))) => shrink::film(src, w, h, cache).map(|p| p != src),
@@ -3739,7 +3808,9 @@ fn add_games(
                 break;
             }
             let name = Path::new(&pick.path).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-            let r = audio::plays(pick).and_then(|()| audio::place(&volume, pick)).and_then(|(dir, file)| {
+            // (an old card's song or video, read here for its copy: let go once copied)
+            let held = old_av_read(pick);
+            let r = held.as_ref().map(|_| ()).map_err(Clone::clone).and_then(|()| audio::plays(pick)).and_then(|()| audio::place(&volume, pick)).and_then(|(dir, file)| {
                 let src = Path::new(&pick.path);
                 let bytes = std::fs::metadata(src).map_err(|e| format!("Reading {}: {e}", pick.path))?.len();
                 step(GamesStep { stage: "audio", index: k, total: av.len(), name: name.clone(), job: None, music: None, sizes: None, bytes: Some(bytes), of: None, to: None });
@@ -4413,7 +4484,7 @@ fn main() {
             }
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![test_build, import_detect, import_detect_in, import_card_ext4, import_card_games, import_plan, import_backup, import_backup_stop, import_backup_delete, import_backup_parent, import_pick_folder, card_add_save, card_add_state, card_restore_save, card_state_picture, picked_picture, pick_save_file, pick_state_files, list_cards, latest_zyperos, installer_update, download_update,
+        .invoke_handler(tauri::generate_handler![test_build, import_detect, import_detect_in, import_card_ext4, import_card_games, import_card_av, import_plan, import_backup, import_backup_stop, import_backup_delete, import_backup_parent, import_pick_folder, card_add_save, card_add_state, card_restore_save, card_state_picture, picked_picture, pick_save_file, pick_state_files, list_cards, latest_zyperos, installer_update, download_update,
                                                  restart_to_update, open_installer_releases, log_path, show_log, log_page, music_there, check_image, pick_image, pick_bios, find_bios, card_bios_delete, bios_info, card_usage, index_card, session::session_load, session::session_save, session::session_clear, games_room, measure_game, pm_prefetch, pm_prefetch_stop, session::made_kept, session::made_clear, pause_compressing, compress_ahead, track_open, track_read, track_close, cover_bytes, handheld_screen, compress_ahead_av, pick_av, scan_audio, card_audio, card_audio_delete, audio_bytes, video_encoder, open_games, eject_card, card_av_files, card_apply_changes, card_make_m3u, m3u_plan,
                                                  check_pico8, pick_pico8, portmaster_latest, boards, start,
                                                  cancel, prefetch, prefetch_stop, handheld_release, pick_games, scan_games, card_games, art_fetch, art_kept, art_forget, pick_art_file, card_art_put, card_art_remove, pick_video_file, card_video_put, card_video_remove, card_game_info, card_media, card_badge, game_sha1, game_tracks, game_check, show_game, scan_media, scan_details, card_delete, card_rename, card_title, card_set, card_details, backup_folder, pick_backup_folder, card_backup, card_backup_stop, show_backup, game_parts, game_save_music, card_compress_offer, card_compress, card_compress_stop, pick_replace_file, card_replace_preview, card_replace, card_replace_stop, pick_missing_file, card_add_missing, scummvm_info, card_scummvm, card_scummvm_save, stop_scan,

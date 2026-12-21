@@ -2061,6 +2061,7 @@ section[data-step=compress] #quality-card { margin: 0 0 10px; }
 /* there: a click for its close-up; the video a still, ▶ on it */
 .s-pic-box.s-pic-open { cursor: zoom-in; }
 .s-pic-box.s-pic-open:hover, .s-pic-box.s-pic-open:focus-visible { outline: var(--frame) solid var(--accent-ink); outline-offset: 2px; }
+.s-pic-box.s-pic-vid.s-pic-still::after { content: none; }
 .s-pic-box.s-pic-vid::after { content: "▶"; position: absolute; inset: 0; display: grid; place-items: center; font-size: 22px; color: rgba(255, 255, 255, .85); text-shadow: 0 1px 6px rgba(0, 0, 0, .6); pointer-events: none; }
 .s-pic-box.s-pic-vid video { pointer-events: none; }
 /* the game's icons, under its name */
