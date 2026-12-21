@@ -54,10 +54,10 @@
 			{ t: "Box art", how: () => "Select 'Download missing box art' for covers.", done: null },
 			next],
 		compress: () => [
-			{ t: "Nothing to change", how: () => "The recommended settings are chosen, and the bar at the top says if it fits. Most people go straight to the next page.", done: () => true },
+			{ t: "Off unless you turn it on", how: () => "Your files are copied as they are. If they don't fit, the bar at the top turns red: turn compression on in a tab.", done: () => true },
 			{ t: "Each tab compresses its own", how: () => "'Games', 'Audio and Video' and 'Artwork'. Each tab says what it saves.", done: null },
-			{ t: "Games", how: () => "'Compress' is on. Each game gets the best kind: '.hive' is smallest and plays in the Beehive cores, '.chd' plays everywhere. Change one in its row only if you need to.", done: null },
-			{ t: "Sound", how: () => "'Game Audio Quality' at 'Handheld' suits the speaker. Slide it right for headphones.", done: null },
+			{ t: "Games", how: () => "Turn on 'Compress' in the 'Games' tab. Each game gets the best kind: '.hive' is smallest and plays in the Beehive cores, '.chd' plays everywhere. Change one in its row only if you need to.", done: null },
+			{ t: "Sound", how: () => "With compression on, 'Game Audio Quality' at 'Handheld' suits the speaker. Slide it right for headphones.", done: null },
 			{ t: "Compressed copies", how: () => "Deleted after copying, or kept in a folder so next time's faster.", done: null },
 			next],
 		summary: () => PAGES.review(),

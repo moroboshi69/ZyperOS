@@ -303,7 +303,8 @@ const state = {
 		cardOn: new Set(), cardSel: new Set(), cardAnchor: null, cardTickAnchor: null, just: new Set(), justFirst: new Map(),
 		art: { on: true, how: "missing", dl: new Map(), running: false, stop: false, kept: null, ask: false, said: "", bad: false },
 		refused: new Map(), discsOpen: new Set(), biosFound: [], biosSkip: new Set(), checkCopies: false, biosAll: false, biosLooking: false, biosNote: null, biosAsk: null, biosDeleting: false,
-		compress: true, make: "hive", preset: "handheld", own: {}, keep: false, keepDir: null, rest: null,
+		// (off until it's turned on: games are copied as they are unless the player asks; the user, 2026-12-21)
+		compress: false, make: "hive", preset: "handheld", own: {}, keep: false, keepDir: null, rest: null,
 		// What of the EmulationStation lists beside the games goes with them
 		media: { details: true, covers: true, videos: true, coverShrink: false, coverLevel: "balanced", videoShrink: false, videoLevel: "balanced" },
 		// The encoder this computer has for videos (video_encoder): undefined
@@ -2569,7 +2570,7 @@ function reviewNeed() {
 // What each page asks, in a few words: Help's Coming up, and Next's tooltip
 const PAGE_ASKS = { card: "Choose the card", action: "Choose what to do", "imp-new": "Choose what to do", source: "Choose which ZyperOS", board: "Choose the board",
 	setup: "Games now or later", systems: "Choose the systems", games: "Add your games",
-	compress: "Choose how games are compressed. Optional: the recommended setting is chosen.",
+	compress: "Choose whether files are compressed. Optional: off unless you turn it on.",
 	summary: "Check everything before it's written", review: "Check everything before it's written", "imp-review": "Check what's copied, before it starts",
 	"imp-src": "Choose what you're migrating from", "imp-backup": "Back up the old card", "imp-sum": "Check what's copied", device: "Choose the handheld" };
 // Whether a choice is still as Restore last session filled it in (sessionRestore): Review's row, and the handheld
@@ -2621,9 +2622,12 @@ function renderReview(card) {
 	// changed here (Verify and Compressed files by their menus)
 	if (games && (plan.games.length || av.length)) {
 		const can = pickedConvertible().length || av.some((p) => p.to || p.fit);
-		const avMade = av.filter((p) => p.to || p.fit).length;
+		// (menu music the menu can't play is converted, compression on or off: a row of its own, not compression)
+		const menuConv = av.filter((p) => p.kind === "menu" && p.to).length;
+		const avMade = av.filter((p) => (p.to || p.fit) && p.kind !== "menu").length;
 		const said = [plan.made && plan.made + " of " + gamesN(plan.games.length), avMade && avMade + " of " + plural(av.length, "audio or video file", "audio and video files")].filter(Boolean).join(", ");
 		rows.push([can ? "compress" : null, "Compression", said || "None"]);
+		if (menuConv) rows.push(["compress", "Menu music", plural(menuConv, "file", "files") + " converted, so the menu plays " + (menuConv === 1 ? "it" : "them")]);
 		rows.push(["menu:verify", "Verify", state.games.checkCopies ? "On (slower)" : "Off"]);
 		// the games the card has already: skipped or replaced, said here, not asked game by game once Save to Card is
 		// clicked (the user, 2026-12-21)
@@ -4102,7 +4106,8 @@ function avWont(k) {
 // converted ("leave": left out); Videos made to fit a box. A file at or
 // under the bitrate chosen is kept as it is; a conversion never goes above
 // the file's own. Basic compresses nothing
-state.av.cz = { copy: false, lossless: "ogg-256", lossy: "keep", books: "keep", menu: "mp3-192", video: "fit" };
+// (copied as they are until compressing is turned on, the user, 2026-12-21; files the menu can't play are still converted)
+state.av.cz = { copy: true, lossless: "ogg-256", lossy: "keep", books: "keep", menu: "mp3-192", video: "fit" };
 // the rows opened on the page; the handheld's screen, for Fit the screen
 state.av.czOpen = new Set();
 state.av.screen = null;
