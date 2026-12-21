@@ -257,7 +257,9 @@
 	// ---- Choose your handheld: the switch that starts the Migration Assistant
 	const migSw = h("button", { type: "button", class: "sw", role: "switch", "aria-checked": "false", id: "imp-mig-sw", "aria-labelledby": "imp-mig-l" });
 	const mig = h("label", { class: "imp-mig" }, migSw, h("span", { id: "imp-mig-l", text: "I'll be migrating from another operating system" }));
-	const migNote = h("p", { class: "imp-mig-note" }, h("span", { class: "imp-mig-i", "aria-hidden": "true" }, icon("card")), h("span", { text: "Uses a second SD card reader, backs up your old card to this computer first, or copies from an existing backup." }));
+	// (said in the marquee while the switch is on, marquee.js: under the switch it covered handhelds in the grid, the
+	// user, 2026-12-21)
+	const migNote = h("p", { class: "imp-mig-note", id: "imp-mig-note" }, h("span", { class: "imp-mig-i", "aria-hidden": "true" }, icon("card")), h("span", { text: "Uses a second SD card reader, backs up your old card to this computer first, or copies from an existing backup." }));
 	const migBox = h("div", { class: "imp-mig-box" }, mig, migNote);
 	// in Choose your handheld: over its top right; above the handhelds when they're all shown (no hero), in the flow
 	const devStep = document.querySelector('.step[data-step="device"]');

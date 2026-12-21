@@ -340,7 +340,7 @@ main { position: relative; }
 .imp-reading { margin: 12px 0 0; color: var(--text-soft); font-size: 13px; }
 .imp-bk-after { margin: 14px 0 0; font-size: 13px; color: var(--text-soft); }
 .imp .sum-k svg, .imp-mig-panel .sum-k svg { flex: none; }
-.step[data-step="device"]:has(#hero[hidden]) .imp-mig-box { position: static; margin: -6px 0 18px auto; }
+/* (the switch stays at the top right with every handheld shown too: it never moves, the user, 2026-12-21) */
 
 /* Review: the old system and the ZyperOS card, side by side; the table's column names */
 .imp-ft { display: flex; align-items: center; gap: 16px; margin: 0 0 16px; }
@@ -359,3 +359,6 @@ main { position: relative; }
 .btn-ref-toggle { display: inline-flex; vertical-align: baseline; border: var(--frame) solid var(--edge); border-radius: 10px; overflow: hidden; font-size: .88em; line-height: 1.45; white-space: nowrap; }
 .btn-ref-toggle > span { padding: 0 8px; color: var(--text-soft); }
 .btn-ref-toggle > .on { background: var(--raised); color: var(--text); font-weight: 600; box-shadow: inset 0 0 0 1.5px var(--accent-ink); border-radius: 0 9px 9px 0; }
+
+/* the switch's note is said in the marquee (marquee.js): its own stays out of sight, so the switch alone sits at the top right */
+.imp-mig-box > .imp-mig-note { display: none !important; }

@@ -992,6 +992,10 @@ img.zy, .zy img { image-rendering: pixelated; display: block; }
 .mq-g { display: inline-flex; align-items: center; gap: 16px; flex: none; }
 .mq.mq-run .mq-g { padding-right: 16px; }
 .mq-m { display: inline; }
+/* an icon in a message (the migrating switch's card) sits in the line at the words' size, centered on them: drawn as a
+   block it pushed the words onto a second line */
+.mq-m svg { display: inline-block !important; width: 1.15em !important; height: 1.15em !important; vertical-align: -0.22em; }
+.mq-m .imp-mig-i { margin-right: 6px; }
 .mq-m.warn { color: var(--warning); }
 .mq-spin { margin-right: 8px; vertical-align: middle; }
 /* (a box, so it can move when its end is pressed; its spaces kept as typed) */
