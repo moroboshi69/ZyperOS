@@ -548,7 +548,8 @@ function chainGames() {
 	step("write");
 	$("bar-fill").style.width = "100%";
 	$("phase").textContent = "Opening ZYPEROS";
-	$("detail").textContent = (job.action === "update" ? "ZyperOS is updated." : "ZyperOS is installed.") + " Copying games next.";
+	const only = !(job.picks || []).length && !(job.bios || []).length && !(job.audio || []).length && migrationSend();
+	$("detail").textContent = (job.action === "update" ? "ZyperOS is updated." : "ZyperOS is installed.") + (only ? " Copying from the old card next." : " Copying games next.");
 	refresh();
 }
 
@@ -582,6 +583,9 @@ function gamesHead(c) {
 	if (!c.games.length && (c.audio || []).length) {
 		$("phase").textContent = "Copying " + plural(c.audio.length, "audio or video file", "audio and video files");
 		$("detail").textContent = "Copies to the card's Music, Menu Music, Audiobooks and Videos folders.";
+	} else if (!c.games.length && !c.bios.length && migrationSend()) {
+		// (nothing of Add Files' own: only the Migration Assistant's files, migration.js)
+		[$("phase").textContent, $("detail").textContent] = WORDS.migrating;
 	} else if (!c.games.length) {
 		$("phase").textContent = "Copying " + plural(c.bios.length, "BIOS file", "BIOS files") + " to Bios";
 		$("detail").textContent = "Copies to the card's Bios folder.";
@@ -7943,6 +7947,8 @@ function show(name) {
 	renderUpdate();
 	renderTrack(selected());
 	renderModel();
+	// (the Easy | Advanced switch is Add Files' only: a screen that isn't the main one puts it away)
+	renderMode();
 }
 
 // ---- the write -----------------------------------------------------------
