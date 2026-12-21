@@ -4020,7 +4020,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 				<input type="range" id="mk-cza-q" min="0" max="4" step="1" aria-label="Artwork Quality"><div class="quality-ticks mk-cza-ticks" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
 				<p class="mk-cza-desc" id="mk-cza-desc"></p></div>
 				<div class="group"><div class="mk-cza-rows" id="mk-cza-rows"></div><p class="sec-total" id="mk-cza-total"></p></div>`;
-			sec.querySelector(".compress-end").before(el);
+			(d.getElementById("cz-panes-in") || sec).append(el);
 			el.querySelector("#mk-cza-sw").onclick = () => { cza.on = !cza.on; czaApp(); czaDraw(); };
 			el.querySelector("#mk-cza-q").addEventListener("input", (e) => { cza.q = +e.target.value; for (const k of Object.keys(cza.k)) cza.k[k] = k === "videos" ? CZA_VMAP[cza.q] : cza.q; czaApp(); czaDraw(); });
 			el.addEventListener("change", (e) => { const m = e.target.closest("[data-czak]"); if (!m) return; cza.k[m.dataset.czak] = +m.value; czaApp(); czaDraw(); });
@@ -4177,7 +4177,8 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 				const b = row.querySelector(`[data-cz="${c.k}"]`); b.classList.toggle("mk-tabon", c.k === czTab); b.setAttribute("aria-selected", String(c.k === czTab));
 				const z = czSizes(c); all0 += z.before; all1 += z.after;
 				const t = !z.on ? "Off" : z.before - z.after > 5e5 ? "−" + sz(z.before - z.after) : "";
-				const sc = b.querySelector(".scope"); if (sc.textContent !== t) sc.textContent = t;
+				// (eased to its new width: 'Off' to '−1.0 GB' had pushed the tabs beside it over at once)
+				const sc = b.querySelector(".scope"); if (sc.textContent !== t) widthEase(b, () => { sc.textContent = t; });
 			}
 			const free = bytes(/([\d.]+\s*[KMGT]B) free/.exec(d.body.textContent)?.[1]);
 			const fits = !free || all1 <= free;

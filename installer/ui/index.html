@@ -441,6 +441,9 @@
 	     audio quality on its slider, each game's own choice, and whether
 	     the compressed files are kept -->
 	<section class="step" data-step="compress" hidden>
+		<!-- The tabs' panes in one box, its height eased from one to the next (app.js glideTo): what's below them
+		     slides, never jumps -->
+		<div id="cz-panes"><div id="cz-panes-in">
 		<!-- Games: Beehive's credit (its About text on the bee) and the switch -->
 		<div class="sec-head" id="compress-games-head">
 			<h3>Games</h3>
@@ -476,6 +479,7 @@
 			<div class="cpav" id="cz-av-table"></div>
 			<p class="sec-total" id="cz-av-total"></p>
 		</div>
+		</div></div>
 		<!-- For every file compressed: then, how each is checked -->
 		<div class="compress-end">
 			<div class="group">

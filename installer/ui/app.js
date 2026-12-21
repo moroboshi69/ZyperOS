@@ -1264,6 +1264,22 @@ function glideHeights(els, done) {
 	for (const el of els) ro.observe(el);
 }
 glideHeights([$("zy-lane"), $("scene-lane")], () => sceneFit());
+// A box that glides to the height of what's in it, its inner box watched at its own height: watching the box itself
+// as it glides, its own animation resized it within the frame (a ResizeObserver loop, 2026-12-21)
+function glideTo(outer, inner) {
+	let last = 0;
+	new ResizeObserver(() => {
+		const h = inner.getBoundingClientRect().height, was = last;
+		last = h;
+		if (!was || !h || Math.abs(was - h) < 2 || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+		const from = outer.getAnimations().some((x) => x.id === "glide-to" && x.playState === "running") ? outer.getBoundingClientRect().height : was;
+		for (const a of outer.getAnimations()) if (a.id === "glide-to") a.cancel();
+		const a = outer.animate([{ height: from + "px", overflow: "hidden" }, { height: h + "px", overflow: "hidden" }], { duration: 420, easing: REF_SPRING });
+		a.id = "glide-to";
+	}).observe(inner);
+}
+// Compression Settings' panes: a tab, or the switch, changing them
+glideTo($("cz-panes"), $("cz-panes-in"));
 
 function installPanel() {
 	const s = state.install;
@@ -1966,6 +1982,29 @@ function renderReviewDl() {
 // complete, with a tick. A click goes to a step seen: back to any, forward
 // to one whose steps before it are all complete. A step before this one
 // that is no longer complete (its card taken out) is in warning's color
+// Zyper's speech bubbles ease to the size of what he says next (the user, 2026-12-21: they jumped to it), the words
+// fading in once it's there: whatever sets a bubble's words, the bubble follows. Its size before is the one last seen.
+const bubbleWas = new WeakMap();
+function bubbleFollow(b) {
+	// (its size kept as it's laid out, shown or not yet: a page shown for the first time had it at none)
+	new ResizeObserver(() => {
+		if (b.getAnimations().some((a) => a.id === "bubble-size" && a.playState === "running")) return;
+		const r = b.getBoundingClientRect();
+		if (r.width) bubbleWas.set(b, [r.width, r.height]);
+	}).observe(b);
+	new MutationObserver(() => {
+		const was = bubbleWas.get(b), now = b.getBoundingClientRect();
+		if (now.width) bubbleWas.set(b, [now.width, now.height]);
+		if (!was || !was[0] || !now.width || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+		if (Math.abs(was[0] - now.width) < 1 && Math.abs(was[1] - now.height) < 1) return;
+		for (const a of b.getAnimations()) a.cancel();
+		const box = (w, h) => ({ width: w + "px", height: h + "px", boxSizing: "border-box", overflow: "hidden" });
+		b.animate([box(was[0], was[1]), box(now.width, now.height)], { duration: 420, easing: REF_SPRING }).id = "bubble-size";
+		b.animate([{ color: "transparent" }, { color: "transparent", offset: 0.55 }, {}], { duration: 520 });
+	}).observe(b, { childList: true, characterData: true, subtree: true });
+}
+for (const b of document.querySelectorAll(".bubble")) bubbleFollow(b);
+
 // The jobs by their names on What to do, for the header
 const WORKFLOW = { update: "Update", fresh: "New Install", drive: "Update over Flash Drive", games: "Add games and files", import: "Migration Assistant" };
 function whereSay(wf, page) {
@@ -1973,10 +2012,21 @@ function whereSay(wf, page) {
 	if (!box.firstElementChild) box.replaceChildren(...["where-wf", "where-dot", "where-page"].map((c) => Object.assign(document.createElement("span"), { className: c })));
 	const [w, d, p] = box.children;
 	const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+	// (the parts that stay slide to their new places: the line is right-aligned, so a new page name moved the job
+	// beside it at once)
+	const was = new Map([w, d, p].map((el) => [el, el.getBoundingClientRect().left]));
+	const changed = new Set();
 	for (const [el, t] of [[w, wf], [d, wf ? " · " : ""], [p, page]]) {
 		if (el.textContent === t) continue;
 		el.textContent = t;
+		changed.add(el);
 		if (t && !still) el.animate([{ opacity: 0, transform: "translateY(4px)" }, { opacity: 1, transform: "none" }], { duration: 420, easing: REF_SPRING });
+	}
+	if (still || !changed.size) return;
+	for (const el of [w, d, p]) {
+		if (changed.has(el) || !el.textContent) continue;
+		const dx = was.get(el) - el.getBoundingClientRect().left;
+		if (Math.abs(dx) > 0.5) el.animate([{ transform: `translateX(${dx}px)` }, { transform: "none" }], { duration: 520, easing: REF_SPRING });
 	}
 }
 function renderTrack(card) {
