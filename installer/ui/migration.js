@@ -85,7 +85,8 @@
 		return svg;
 	};
 	const glyph = (k) => h("span", { class: "mark-glyph", "aria-hidden": "true" }, icon(k));
-	const chip = (t, look) => h("span", { class: "btn-ref" + (look ? " btn-ref-" + look : ""), text: t });
+	// (ref: the control it names, where its words alone don't find it; app.js's refTarget)
+	const chip = (t, look, ref) => h("span", { class: "btn-ref" + (look ? " btn-ref-" + look : ""), text: t, "data-ref": ref || null });
 
 	// ---- the old cards in the readers: what each is, read once a card ---------
 	// key: the card's id and volume; value: { card, os, det, src, ext4, label }
@@ -494,7 +495,7 @@
 				// Systems button is)
 				: h("span", {}, `${gb(n)} to copy; ${gb(fr)} free ${where}. Turn off ${gb(n - fr)}: `,
 					...(M.adv ? ["choose fewer games in the Games tab."]
-						: ["switch off systems with ", chip("Systems", "link"), " in the Games row above, or choose games in ", h("span", { class: "btn-ref-toggle", role: "img", "aria-label": "Easy | Advanced, Advanced selected" },
+						: ["switch off systems with ", chip("Systems", "link", ".imp-sys-b"), " in the Games row above, or choose games in ", h("span", { class: "btn-ref-toggle", "data-ref": '#add-mode [data-mode="adv"]', role: "img", "aria-label": "Easy | Advanced, Advanced selected" },
 							h("span", { text: "Easy" }), h("span", { class: "on", text: "Advanced" })), "."])));
 	}
 	// The note on the room left, after a redraw: its height eased from what it was on the shared spring, so what's

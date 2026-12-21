@@ -2360,4 +2360,7 @@ section[data-step=compress] #quality-card { margin: 0 0 10px; }
 /* A button named in a note: that button made small (app.js, SAVE and chipped), its green, its weight, in the line
    without making it taller. Its own colors always: a note's color for its words (a waiting change in the accent,
    down to three classes deep) never reaches the chip's */
+/* a chip clicked makes the control it names glow (app.js's refGlow): it shows it can be clicked */
+.btn-ref, .btn-ref-toggle { cursor: pointer; transition: filter 180ms ease-out; }
+.btn-ref:hover, .btn-ref-toggle:hover { filter: brightness(1.12); }
 :root .btn-ref.btn-ref.btn-ref { display: inline-block; padding: 0 6px; border-radius: 5px; background: var(--accent); color: var(--on-accent); font-weight: 600; font-size: .88em; line-height: 1.45; vertical-align: baseline; white-space: nowrap; }

@@ -942,6 +942,47 @@ function chipped(s) {
 	});
 }
 const hasMarks = (s) => typeof s === "string" && MARKS.test(s);
+// A chip clicked: the control it names glows, brought into view first where it's out of it (the user, 2026-12-21).
+// The control: the chip's data-ref, else the button on the page with the chip's words. The glow eases in on the
+// shared spring, pulses twice, and eases out
+const REF_SPRING = (() => { const z = 0.6, wn = 8.5, wd = wn * Math.sqrt(1 - z * z), pts = []; for (let i = 0; i <= 60; i++) { const t = i / 60; pts.push((1 - Math.exp(-z * wn * t) * (Math.cos(wd * t) + (z * wn / wd) * Math.sin(wd * t))).toFixed(4)); } pts[60] = "1"; return "linear(" + pts.join(", ") + ")"; })();
+function refTarget(chip) {
+	const seen = (e) => !!e.offsetParent && !e.closest(".btn-ref, .btn-ref-toggle");
+	if (chip.dataset.ref) return [...document.querySelectorAll(chip.dataset.ref)].find(seen) || null;
+	const words = chip.textContent.trim();
+	return [...document.querySelectorAll("button, a, [role=button], [role=tab]")].find((e) => seen(e) && e.textContent.trim() === words) || null;
+}
+// how strong: the ring's width and the inner light's reach (px), the light's and the tint's strength (%)
+const REF_GLOW = { ring: 3, reach: 30, light: 60, tint: 28 };
+function refGlow(el) {
+	for (const a of el.getAnimations().filter((x) => x.id === "ref-glow")) a.cancel();
+	const r = el.getBoundingClientRect();
+	if (r.top < 0 || r.bottom > innerHeight) el.scrollIntoView({ block: "nearest", behavior: "smooth" });
+	const accent = getComputedStyle(document.documentElement).getPropertyValue("--accent").trim() || "#c8f560";
+	const cs = getComputedStyle(el), base = cs.boxShadow, bg = cs.backgroundColor;
+	const g = REF_GLOW;
+	// (drawn inside the control, with a tint over it: a row's cells clip what's drawn outside theirs)
+	const glow = (k) => ({
+		boxShadow: `inset 0 0 0 ${g.ring * k}px ${accent}, inset 0 0 ${g.reach * k}px ${g.reach * k / 4}px color-mix(in srgb, ${accent} ${g.light}%, transparent)`
+			+ (base && base !== "none" ? ", " + base : ""),
+		backgroundColor: `color-mix(in srgb, ${accent} ${g.tint * k}%, ${bg === "rgba(0, 0, 0, 0)" ? "transparent" : bg})` });
+	const rest = { boxShadow: base, backgroundColor: bg };
+	const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+	const frames = still
+		? [rest, { ...glow(1), offset: 0.3 }, { ...glow(1), offset: 0.7 }, rest]
+		: [{ ...rest, easing: REF_SPRING }, { ...glow(1), offset: 0.22, easing: "ease-in-out" }, { ...glow(0.55), offset: 0.42, easing: "ease-in-out" },
+			{ ...glow(1), offset: 0.62, easing: "ease-in-out" }, { ...glow(0.55), offset: 0.8, easing: "ease-in-out" }, rest];
+	el.animate(frames, { duration: still ? 900 : 1900, id: "ref-glow" });
+}
+document.addEventListener("click", (e) => {
+	const chip = e.target.closest && e.target.closest(".btn-ref, .btn-ref-toggle");
+	if (!chip) return;
+	const el = refTarget(chip);
+	if (!el) return;
+	e.preventDefault();
+	e.stopPropagation();
+	refGlow(el);
+}, true);
 // A note's words into an element (sayText); a tooltip or label, which can't hold a chip, with the name in quotes
 function sayText(e, s) { if (hasMarks(s)) e.replaceChildren(...chipped(s)); else e.textContent = s; }
 const plainSave = (s) => !hasMarks(s) ? s : s.split(MARKS).map((part) => part === SAVE ? (saveAt.here ? "'" + saveAt.name + "'" : stepAhead())
