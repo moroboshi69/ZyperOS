@@ -266,7 +266,7 @@ pub fn detect_in(src: &Source, labels: &[String]) -> Result<Detection, String> {
     let r = Reader::open(src)?;
     let root = match src {
         Source::Folder { path } => Some(path.as_path()),
-        Source::Ext4 { .. } => None,
+        Source::Ext4 { .. } | Source::Split { .. } => None,
     };
     let t = Tree::read(&r, root, labels);
     let systems = t.systems();
@@ -422,6 +422,18 @@ mod tests {
             assert!(r.sure, "{label}: {:?}", r.candidates);
             assert_eq!((r.candidates[0].os, r.candidates[0].name.as_str()), (Os::Rocknix, name), "{label}");
         }
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn a_games_partition_of_its_own() {
+        // AURKNIX's GAMES (exFAT, fs-resize's third partition): /storage/roms is its top, so the system folders,
+        // bios and savestates are there (AveyondFly/AURKNIX's fs-resize, read 2026-12-21)
+        let d = tree("aurknix-games", &["gba", "snes", "psx", "bios", "savestates", "mplayer", "music", "imageviewer", "ports",
+            "gallery.html"]);
+        let r = detect(&d, &["AURKNIX".into(), "GAMES".into()]);
+        assert!(r.sure, "{:?}", r.candidates);
+        assert_eq!((r.candidates[0].os, r.candidates[0].name.as_str(), r.games.as_deref()), (Os::Rocknix, "AURKNIX", Some(d.as_path())));
         std::fs::remove_dir_all(&d).unwrap();
     }
 

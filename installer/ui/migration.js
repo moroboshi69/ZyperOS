@@ -141,7 +141,7 @@
 			if (!s.os && top) s.os = tileOs(top.name);
 			s.osKey = top ? top.os : null;
 			s.games = s.det.games || "";
-			M.plan = await invoke("import_plan", { source: s.src, os: s.osKey, games: s.games });
+			M.plan = await invoke("import_plan", { source: s.split || s.src, os: s.osKey, games: s.games });
 			s.bytes = M.plan.items.reduce((t, i) => t + i.bytes, 0);
 		} catch (e) {
 			M.error = sentence(String(e && e.message || e));
@@ -167,7 +167,7 @@
 	migrationSend = () => {
 		if (!M.picked || !M.plan || !M.from || !M.from.src) return null;
 		const items = kept().filter((it) => !viaAddFiles(it));
-		return items.length ? { source: M.from.src, items } : null;
+		return items.length ? { source: M.from.split || M.from.src, items } : null;
 	};
 
 	// the summary's rows: each kind, its count and size
@@ -206,6 +206,40 @@
 		if (n("fav")) out.push(["fav", "Favorites", "From gamelist.xml", many(n("fav"), "list")]);
 		if (n("coll")) out.push(["coll", "Collections", "Merged with this card's", many(n("coll"), "collection")]);
 		return out;
+	}
+	// A ROCKNIX-type card read from its games partition (AURKNIX's GAMES, a ROCKNIX games card): DuckStation's memory
+	// cards are on its Linux partition, read only when Read is clicked (a Mac asks for the password)
+	const linuxToo = () => !!(M.from && M.from.card && M.from.src && M.from.src.kind === "folder" && M.from.osKey === "rocknix");
+	async function readLinux() {
+		const s = M.from;
+		M.linuxBusy = true;
+		render();
+		try {
+			const parts = await invoke("import_card_ext4", { card: s.card.id });
+			const p = parts.find((x) => /storage/i.test(x.label)) || parts[0];
+			if (!p) throw new Error("This card has no Linux partition.");
+			const linux = p.mounted ? { kind: "folder", path: p.mounted } : { kind: "ext4", card: s.card.id, slot: p.slot };
+			const split = { kind: "split", games: s.src, linux };
+			const plan = await invoke("import_plan", { source: split, os: s.osKey, games: s.games });
+			if (M.from !== s) return;
+			s.split = split;
+			M.plan = plan;
+		} catch (e) {
+			M.error = sentence(String(e && e.message || e));
+		}
+		M.linuxBusy = false;
+		render();
+	}
+	function linuxRow(gap) {
+		if (!linuxToo()) return null;
+		const s = M.from;
+		const n = s.split ? M.plan.items.filter((it) => it.from.startsWith(".config/")).reduce((t, it) => t + (it.holds || 1), 0) : 0;
+		return h("div", { class: "sum-row imp-row" },
+			h("span", { class: "sum-k" }, h("span", { class: "imp-sw-gap" }), icon("saves"), "Memory cards"),
+			h("span", { class: "sum-v", text: s.split ? "PlayStation, read from the card's Linux partition" : "PlayStation, on the card's Linux partition" }),
+			h("span", { class: "sum-s" }, s.split ? (n ? many(n, "save") : "None there")
+				: h("button", { type: "button", class: "link imp-linux-b", "data-imp-linux": "1", disabled: M.linuxBusy ? "" : null, text: M.linuxBusy ? "Reading…" : "Read" })),
+			gap ? h("span", { class: "imp-chev-gap" }) : null);
 	}
 	// what isn't copied, a line a reason
 	function notRows() {
@@ -446,6 +480,7 @@
 						h("span", { text: f }), h("small", { text: many(r.files, "game") + " · " + gb(r.bytes) }));
 				})));
 		}
+		if (!review) { const l = linuxRow(); if (l) rows.push(l); }
 		return rows;
 	}
 	function room() {
@@ -566,7 +601,7 @@
 		}
 		if (!on) return;
 		const key = JSON.stringify([state.step, M.picked, M.later, M.install, M.one, M.backup, M.pct, M.adv, M.on, M.sys, M.open, M.reading, M.error,
-			M.from && M.from.key, M.from && M.from.src, !!M.plan, state.cardId, state.release, sources().map((s) => s.key + s.os),
+			M.from && M.from.key, M.from && M.from.src, M.from && M.from.split, M.linuxBusy, M.plan && M.plan.items.length, state.cardId, state.release, sources().map((s) => s.key + s.os),
 			state.step === "imp-review" ? picked().map((x) => x.id + x.make) : 0, free()]);
 		if (S[state.step].dataset.key !== key) {
 			S[state.step].dataset.key = key;
@@ -672,6 +707,7 @@
 		const sy = t.closest("[data-imp-sys]");
 		if (sy) { e.preventDefault(); M.sys[sy.dataset.impSys] = M.sys[sy.dataset.impSys] === false; return render(); }
 		if (t.closest("[data-imp-open]")) { M.open = !M.open; return render(); }
+		if (t.closest("[data-imp-linux]") && !M.linuxBusy) { sfx("tap"); readLinux(); return; }
 		if (t.closest('#add-mode [data-mode="adv"]') && state.step === "imp-sum") { e.stopPropagation(); fillFromOld(); M.adv = true; M.openMig = true; state.basic = false; go("games"); return; }
 		if (t.closest('#add-mode [data-mode="basic"]') && state.step === "games" && M.picked && M.adv) { e.stopPropagation(); popClose(); M.adv = false; unfill(); go("imp-sum"); return; }
 	}, true);
@@ -764,7 +800,7 @@
 		const rows = kinds().filter(([k]) => MIG_KEYS.includes(k));
 		const none = !M.from && !flowing;
 		$("mig-sum").textContent = none || !M.plan ? "" : rows.filter(([k]) => M.on[k] !== false).length + " of " + rows.length;
-		const key = JSON.stringify([M.on, M.sys, M.from && M.from.key, M.from && M.from.src, !!M.plan, M.reading, M.error, M.backup, M.pct, pick, none,
+		const key = JSON.stringify([M.on, M.sys, M.from && M.from.key, M.from && M.from.src, M.from && M.from.split, M.linuxBusy, M.plan && M.plan.items.length, M.reading, M.error, M.backup, M.pct, pick, none,
 			sources().map((s) => s.key + s.os), [...migOpen], free(),
 			// (the room line counts the games selected in the other tabs: need)
 			M.adv ? need() : 0]);
@@ -828,7 +864,7 @@
 			h("div", { class: "sum-table" }, ...rows.map(([k, nm, what, total]) => h("div", { class: "sum-row imp-row" + (M.on[k] === false ? " off" : "") },
 				h("span", { class: "sum-k" }, h("button", { type: "button", class: "sw", role: "switch", "aria-checked": String(M.on[k] !== false), "aria-label": nm, "data-imp-on": k }), icon(k), nm),
 				h("span", { class: "sum-v", text: what, title: what }),
-				h("span", { class: "sum-s", text: total }), h("span", { class: "imp-chev-gap" })))),
+				h("span", { class: "sum-s", text: total }), h("span", { class: "imp-chev-gap" }))), linuxRow(true)),
 			h("h2", { class: "cant-h", text: "Not copied" }),
 			h("div", { class: "sum-table imp-not" }, ...not.flatMap(([why, what, n], i) => [h("div", { class: "sum-row" },
 				h("span", { class: "sum-k" }, h("span", { class: "imp-sw-gap" }), icon("skip"), why), h("span", { class: "sum-v", text: what, title: what }), h("span", { class: "sum-s", text: n }), arrow("n" + i, why)), kids("n" + i)])),

@@ -11153,6 +11153,10 @@ function demo() {
 		// ?ext4: an old ROCKNIX card, its games partition one this computer can't read (migration.js)
 		{ id: "disk30", name: "ROCKNIX", size_bytes: 63864569856, reader: "USB Reader", locked: false, device: null, labels: ["ROCKNIX", "STORAGE"],
 			os: null, version: null, games: 0, songs: 0, books: 0, volume: null, started: true },
+	]).concat(!q.has("split") ? [] : [
+		// ?split: an AURKNIX card with a GAMES partition this computer mounts, its STORAGE one it can't (migration.js)
+		{ id: "disk35", name: "GAMES", size_bytes: 63864569856, reader: "USB Reader", locked: false, device: null, labels: ["AURKNIX", "GAMES"],
+			os: null, version: null, games: 0, songs: 0, books: 0, volume: "/Volumes/GAMES", free_bytes: 20e9, started: true },
 	]).concat(!q.has("more") ? [] : [
 		{ id: "disk31", name: "ZYPEROS", size_bytes: 63864569856, reader: "Card Reader", locked: false, device: "brick",
 			os: "ZyperOS", version: "0.1.0", games: 57, songs: 0, books: 0, volume: "/Volumes/ZYPEROS 1", started: true,
@@ -11576,11 +11580,12 @@ function demo() {
 			// the Migration Assistant (migration.js): the ROMS card is NextUI's, ?ext4's ROCKNIX's
 			case "import_detect_in": {
 				const src = args.source;
-				const rock = src.kind === "ext4" || /ROCKNIX/.test(src.path || "");
+				const rock = src.kind === "ext4" || /ROCKNIX|GAMES/.test(src.path || "");
+				const top = /GAMES/.test(src.path || "");
 				const zy = /ZYPEROS/.test(src.path || "");
 				if (zy) return Promise.resolve({ candidates: [{ os: "zyperos", name: "ZyperOS", points: 20, signs: ["ZyperOS"] }], sure: true, games: "Roms" });
 				return new Promise((ok) => setTimeout(() => ok(rock
-					? { candidates: [{ os: "rocknix", name: "ROCKNIX", points: 14, signs: ["roms/imageviewer", "partition ROCKNIX"] }], sure: true, games: "roms" }
+					? { candidates: [{ os: "rocknix", name: top ? "AURKNIX" : "ROCKNIX", points: 14, signs: ["roms/imageviewer", "partition ROCKNIX"] }], sure: true, games: top ? src.path : "roms" }
 					: { candidates: [{ os: "minui", name: "NextUI", points: 17, signs: [".system", "Roms/* (TAG)"] }, { os: "spruce", name: "spruceOS", points: 3, signs: ["Saves"] }], sure: true, games: "Roms" }), 300));
 			}
 			case "import_card_ext4":
@@ -11616,7 +11621,8 @@ function demo() {
 				for (const b of ["scph5501.bin", "gba_bios.bin"]) add("bios", (rock ? "bios/" : "Bios/PS/") + b, "Bios/" + b, 524288);
 				// a Dreamcast memory card with 4 saves (migplan.rs, Item.holds)
 				// DuckStation's shared memory card with 3 saves, into slot 2's
-				if (rock) items.push({ kind: "pscard", from: ".config/duckstation/memcards/shared_card_1.mcd", to: "Saves/pcsx-card2.mcd", bytes: 131072, modified: 1766300000, convert: null, shelf: null, holds: 3 });
+				// (on a split card's Linux partition: only once it's read, migration.js's Read)
+				if (rock && args.source.kind !== "folder") items.push({ kind: "pscard", from: ".config/duckstation/memcards/shared_card_1.mcd", to: "Saves/pcsx-card2.mcd", bytes: 131072, modified: 1766300000, convert: null, shelf: null, holds: 3 });
 				items.push({ kind: "vmu", from: rock ? "bios/dc/vmu_save_A1.bin" : "Bios/dc/vmu_save_A1.bin", to: "Bios/dc/vmu_save_A1.bin", bytes: 131072, modified: 1766300000, convert: null, shelf: null, holds: 4 });
 				for (let i = 0; i < (rock ? 24 : 0); i++) add("music", "roms/music/Song " + (i + 1) + ".mp3", "Music/Song " + (i + 1) + ".mp3", 6e6);
 				if (rock) add("video", "roms/mplayer/Film.mkv", "Videos/Film.mkv", 1.4e9);

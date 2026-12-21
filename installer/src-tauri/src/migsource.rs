@@ -37,13 +37,22 @@ pub enum Source {
     /// A card's ext4 partition: the card (disk4, \\.\PhysicalDrive2) and
     /// the partition's slot in its table
     Ext4 { card: String, slot: usize },
+    /// A card with its games on a partition of their own (AURKNIX's exFAT
+    /// GAMES, a ROCKNIX games card) and its system's own files on its Linux
+    /// partition: `.config` read from `linux`, everything else from `games`
+    Split { games: Box<Source>, linux: Box<Source> },
 }
+
+/// The folder at a split card's top that its Linux partition holds (ROCKNIX's
+/// /storage/.config: DuckStation's memory cards and the system's settings)
+const LINUX_ONLY: &str = ".config";
 
 /// A source opened for reading. Paths in it are relative, "/"-separated,
 /// "" for its top
 pub enum Reader {
     Folder(PathBuf),
     Ext4(Ext4Card),
+    Split(Box<Reader>, Box<Reader>),
 }
 
 impl Reader {
@@ -59,7 +68,14 @@ impl Reader {
                     .ok_or_else(|| "That partition isn't on the card any more.".to_string())?;
                 Ok(Reader::Ext4(Ext4Card::open(disk, &p)?))
             }
+            Source::Split { games, linux } => Ok(Reader::Split(Box::new(Reader::open(games)?), Box::new(Reader::open(linux)?))),
         }
+    }
+
+    /// A split card's reader for `path`: its Linux partition's under
+    /// LINUX_ONLY, else its games partition's
+    fn side<'a>(games: &'a Reader, linux: &'a Reader, path: &str) -> &'a Reader {
+        if path.trim_matches('/').split('/').next() == Some(LINUX_ONLY) { linux } else { games }
     }
 
     fn abs(path: &str) -> String {
@@ -99,6 +115,14 @@ impl Reader {
                 .filter(|e| e.name != ".DS_Store")
                 .map(|e| Entry { name: e.name, dir: e.dir, bytes: e.bytes, modified: e.modified })
                 .collect(),
+            // (its top: the games partition's names, and the Linux partition's LINUX_ONLY in place of any there)
+            Reader::Split(g, l) if dir.trim_matches('/').is_empty() => {
+                let mut out: Vec<Entry> = g.list(dir).into_iter().filter(|e| e.name != LINUX_ONLY).collect();
+                out.extend(l.list(dir).into_iter().filter(|e| e.name == LINUX_ONLY));
+                out.sort_by(|a, b| a.name.cmp(&b.name));
+                out
+            }
+            Reader::Split(g, l) => Self::side(g, l, dir).list(dir),
         }
     }
 
@@ -112,6 +136,7 @@ impl Reader {
         match self {
             Reader::Folder(root) => root.join(path).exists(),
             Reader::Ext4(c) => c.exists(&Self::abs(path)),
+            Reader::Split(g, l) => Self::side(g, l, path).exists(path),
         }
     }
 
@@ -123,6 +148,17 @@ impl Reader {
                 io::copy(&mut f, to).map_err(|e| format!("{path}: {e}"))
             }
             Reader::Ext4(c) => c.copy(&Self::abs(path), to),
+            Reader::Split(g, l) => Self::side(g, l, path).copy(path, to),
+        }
+    }
+
+    /// `path`'s place on this computer, where it is in a folder (a split
+    /// card's games partition, mounted, is one); None on an ext4 partition
+    pub fn in_folder(&self, path: &str) -> Option<PathBuf> {
+        match self {
+            Reader::Folder(root) => Some(root.join(path)),
+            Reader::Ext4(_) => None,
+            Reader::Split(g, l) => Self::side(g, l, path).in_folder(path),
         }
     }
 
@@ -264,12 +300,42 @@ pub fn top(src: &Source) -> PathBuf {
     match src {
         Source::Folder { path } => path.clone(),
         Source::Ext4 { .. } => Path::new("/").to_path_buf(),
+        Source::Split { games, .. } => top(games),
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A split card: `.config` from its Linux partition, the rest from its
+    /// games partition, at one top
+    #[test]
+    fn a_split_source() {
+        let d = std::env::temp_dir().join(format!("zyperos-migsource-split-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        for p in ["games/gba", "games/.config", "linux/.config/duckstation/memcards", "linux/roms"] {
+            std::fs::create_dir_all(d.join(p)).unwrap();
+        }
+        std::fs::write(d.join("games/gba/A.gba"), b"abc").unwrap();
+        std::fs::write(d.join("linux/.config/duckstation/memcards/shared_card_1.mcd"), b"card").unwrap();
+        let src = Source::Split { games: Box::new(Source::Folder { path: d.join("games") }), linux: Box::new(Source::Folder { path: d.join("linux") }) };
+        let r = Reader::open(&src).unwrap();
+        let top: Vec<String> = r.list("").into_iter().map(|e| e.name).collect();
+        assert_eq!(top, [".config", "gba"]);
+        assert_eq!(r.read(".config/duckstation/memcards/shared_card_1.mcd").unwrap(), b"card");
+        assert_eq!(r.read("gba/A.gba").unwrap(), b"abc");
+        assert!(r.exists(".config/duckstation") && !r.exists("roms"));
+        assert_eq!(top_of(&src), d.join("games"));
+        // the page's own shape for it
+        let json = serde_json::to_string(&src).unwrap();
+        assert!(json.starts_with(r#"{"kind":"split","games":{"kind":"folder""#), "{json}");
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    fn top_of(src: &Source) -> PathBuf {
+        top(src)
+    }
 
     #[test]
     fn a_folder_source() {

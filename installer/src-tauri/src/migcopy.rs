@@ -405,9 +405,10 @@ fn put(r: &Reader, it: &Item, bytes: Option<Vec<u8>>, dir: &Path, name: &str, ex
     if let Some(b) = bytes {
         return put_many(&[(dir.to_path_buf(), name.to_string(), &b)], &mut |_| {}, &|| false, check);
     }
-    match r {
-        Reader::Folder(root) if !ext4 => put_file(dir, name, &root.join(&it.from), check),
-        _ => {
+    // (a file in a folder as it is, a split card's games partition's too: in_folder)
+    match r.in_folder(&it.from).filter(|_| !ext4) {
+        Some(p) => put_file(dir, name, &p, check),
+        None => {
             std::fs::create_dir_all(cache).map_err(|e| format!("{}: {e}", cache.display()))?;
             let tmp: PathBuf = cache.join("migration-file");
             {
@@ -762,6 +763,36 @@ mod tests {
         assert!(!card.join("Saves/pcsx-card2.mcd.bak2").exists());
         assert_eq!(sent.backups, 1);
         for d in [old, card] {
+            std::fs::remove_dir_all(d).unwrap();
+        }
+    }
+
+    /// A split card (AURKNIX's GAMES and its STORAGE): the games and their
+    /// saves from GAMES's top, DuckStation's memory cards from the Linux
+    /// partition's .config, in one plan and one copy
+    #[test]
+    fn a_split_card() {
+        use crate::psmc::tests::card as psc;
+        let games = temp("split-games");
+        let linux = temp("split-linux");
+        let card = temp("split-card");
+        put_at(&games, "psx/Rayman (USA).cue", b"g");
+        put_at(&games, "gba/Pokemon.gba", b"rom");
+        put_at(&games, "gba/Pokemon.srm", b"save");
+        put_at(&linux, ".config/duckstation/memcards/Rayman (USA)_1.mcd", &psc(&[("BASLUS-00557RAYMAN", 1, 2)]));
+        let src = Source::Split { games: Box::new(Source::Folder { path: games.clone() }), linux: Box::new(Source::Folder { path: linux.clone() }) };
+        let p = plan(&Reader::open(&src).unwrap(), Some(Os::Rocknix), "");
+        let mut got: Vec<(Kind, &str)> = p.items.iter().filter(|i| matches!(i.kind, Kind::Save | Kind::PsCard | Kind::Game))
+            .map(|i| (i.kind, i.to.as_str())).collect();
+        got.sort();
+        assert_eq!(got, [(Kind::Game, "Roms/Game Boy Advance/Pokemon.gba"), (Kind::Game, "Roms/PlayStation/Rayman (USA).cue"),
+                         (Kind::Save, "Saves/Game Boy Advance/Pokemon.srm"), (Kind::Save, "Saves/PlayStation/Rayman (USA).srm")]);
+        let m = Migration { source: src, items: p.items.into_iter().filter(|i| i.kind == Kind::Save).collect() };
+        write(&card, &m, &card.join(".cache"), false, &mut |_, _| {}, &|| false).unwrap();
+        assert_eq!(std::fs::read(card.join("Saves/Game Boy Advance/Pokemon.srm")).unwrap(), b"save");
+        assert!(crate::psmc::saves(&std::fs::read(card.join("Saves/PlayStation/Rayman (USA).srm")).unwrap()).unwrap()
+            .iter().any(|s| s.name == "BASLUS-00557RAYMAN"));
+        for d in [games, linux, card] {
             std::fs::remove_dir_all(d).unwrap();
         }
     }
