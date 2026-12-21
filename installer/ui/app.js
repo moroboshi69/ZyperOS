@@ -1731,6 +1731,11 @@ function renderNow() {
 	// its tooltip: what's chosen on that page, so nobody goes back just to look (the user, 2026-12-21)
 	const was = at > 0 ? pickSaid(card, f[at - 1]).replace(/ selected$/, "") : "";
 	if (was) $("back").dataset.tip = TRACK[f[at - 1]] + ": " + was; else delete $("back").dataset.tip;
+	// and Next's: the page it goes to and what that page asks (Help's words); on the last page, what it does
+	const to = f[at + 1];
+	const nextTip = to ? "Next page: " + TRACK[to] + (PAGE_ASKS[to] ? ". " + PAGE_ASKS[to] : "") : "Writes everything listed here to the card";
+	$("next").dataset.nextTip = nextTip;
+	if (!$("next").disabled || !$("next").dataset.tip) $("next").dataset.tip = nextTip;
 	const nextB = $("next");
 	// (the Migration Assistant's Review too, migration.js)
 	const review = state.step === "review" || state.step === "imp-review" || (state.step === "summary" && !state.install);
@@ -2561,6 +2566,12 @@ function reviewNeed() {
 	const over = state.games.thereDo === "overwrite";
 	return picked().filter((x) => over || x.game.card !== "same").reduce((n, x) => n + x.bytes, 0) + mediaBytes() + extrasBytes() + avBytes();
 }
+// What each page asks, in a few words: Help's Coming up, and Next's tooltip
+const PAGE_ASKS = { card: "Choose the card", action: "Choose what to do", "imp-new": "Choose what to do", source: "Choose which ZyperOS", board: "Choose the board",
+	setup: "Games now or later", systems: "Choose the systems", games: "Add your games",
+	compress: "Choose how games are compressed. Optional: the recommended setting is chosen.",
+	summary: "Check everything before it's written", review: "Check everything before it's written", "imp-review": "Check what's copied, before it starts",
+	"imp-src": "Choose what you're migrating from", "imp-backup": "Back up the old card", "imp-sum": "Check what's copied", device: "Choose the handheld" };
 // Whether a choice is still as Restore last session filled it in (sessionRestore): Review's row, and the handheld
 function restoredAs(step) {
 	const r = state.session.restored, g = state.games;

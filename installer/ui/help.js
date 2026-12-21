@@ -71,11 +71,7 @@
 		finished: () => [
 			{ t: "Take the card out", how: () => "Click " + chip("Eject Card", "#finished-eject") + ", then put the card in your handheld.", done: () => false }],
 	};
-	const ABOUT = { card: "Choose the card", action: "Choose what to do", "imp-new": "Choose what to do", source: "Choose which ZyperOS", board: "Choose the board",
-		setup: "Games now or later", systems: "Choose the systems", games: "Add your games",
-		compress: "Choose how games are compressed. Optional: the recommended setting is chosen.",
-		summary: "Check everything before it's written", review: "Check everything before it's written", "imp-review": "Check what's copied, before it starts",
-		"imp-src": "Choose what you're migrating from", "imp-backup": "Back up the old card", "imp-sum": "Check what's copied", device: "Choose the handheld" };
+	const ABOUT = PAGE_ASKS;
 	const page = () => state.screen === "working" || state.screen === "finished" ? state.screen : state.step;
 	// this page, the pages after it, then the copy: [step number, name, what it asks]
 	const ahead = () => {

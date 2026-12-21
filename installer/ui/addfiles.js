@@ -1836,8 +1836,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		const v = d.getElementById("games-view"), k = d.getElementById("list-kind");
 		if (v && !v.title) v.title = "Showing files from";
 		if (k && !k.title) k.title = "List";
-		// the footer on one line: no note beside Compression Settings; its tooltip says what the next page is for
-		if (next) { const tip = /Compression Settings/.test(next.textContent) ? "Make games, music and videos smaller, so more fit" : ""; if ((next.dataset.tip || "") !== tip) { if (tip) next.dataset.tip = tip; else delete next.dataset.tip; } }
+		// (Next's tooltip, what the next page is for, is the app's own: app.js, PAGE_ASKS)
 		// the Compressed heading explains itself
 		for (const hd of d.querySelectorAll("#games-table .gt-head > *, #av-table .gt-head > *")) if (/^Compressed/.test(hd.textContent.trim()) && !hd.dataset.mkTip) { hd.dataset.mkTip = 1; hd.dataset.tip = "Size after compression, using the settings on the next page. Your original files aren't changed."; hd.insertAdjacentHTML("beforeend", ` <span class="mk-hi">ⓘ</span>`); }
 		// Options goes: the choices are the next page's; a short note says so, beside the switch
@@ -4848,7 +4847,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 	setInterval(onChange(() => {
 		for (const el of d.querySelectorAll("footer *, .foot *, #bar *")) if (el.childElementCount === 0 && el.textContent === "Add the folders your games are in, or find your BIOS files.") el.textContent = "Add files to get started";
 		const nx = d.getElementById("next"); if (!nx) return;
-		const tip = nx.disabled ? "Add files first" : ""; if ((nx.dataset.tip || "") !== tip) { if (tip) nx.dataset.tip = tip; else delete nx.dataset.tip; }
+		const tip = nx.disabled ? "Add files first" : nx.dataset.nextTip || ""; if ((nx.dataset.tip || "") !== tip) { if (tip) nx.dataset.tip = tip; else delete nx.dataset.tip; }
 	}), 300);
 	d.addEventListener("click", (e) => { const b = e.target.closest && e.target.closest("[data-mk-add]"); if (b) { e.preventDefault(); addPick(/Folders/.test(b.textContent)); } }, true);
 	// ---- which list this is: the buttons say it, and a line above the list
