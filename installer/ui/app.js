@@ -965,7 +965,8 @@ function refGlow(el) {
 	// color, a light spreads around it, and it brightens
 	const probe = document.createElement("i");
 	probe.style.color = accent; document.body.append(probe);
-	const filled = getComputedStyle(probe).color === bg;
+	// (an enabled green button counts even while its color is still easing in)
+	const filled = getComputedStyle(probe).color === bg || el.matches(".go:not(:disabled):not(.erase)");
 	probe.remove();
 	const ink = cs.color;
 	// (else drawn inside the control, with a tint over it: a row's cells clip what's drawn outside theirs)
