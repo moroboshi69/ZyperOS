@@ -52,6 +52,15 @@ pub enum Kind {
     /// A save state from a ZyperOS card, and its picture (<game>.<slot>.bmp, the item after it)
     State,
     Collection,
+    /// From a ZyperOS card, a handheld's own (.userdata/<handheld>/), to the same handheld's folder on the new
+    /// card, so only a handheld of the same model reads them: its settings database (all but what migcopy.rs's
+    /// NOT_SETTINGS keeps back) and the files the launcher keeps beside it from them for the boot screen
+    /// (language, boot-theme, boot-brightness, boot.env)
+    Settings,
+    /// Its accounts, of the same database (migcopy.rs's ACCOUNTS)
+    Accounts,
+    /// Its saved Wi-Fi networks (wifi/wpa_supplicant.conf)
+    Wifi,
     /// A ZyperOS card's library (favorites, play time, achievements, its games' details), merged into the new
     /// card's (migcopy.rs)
     Library,
@@ -528,6 +537,7 @@ pub fn plan(r: &Reader, os: Option<Os>, games: &str) -> Plan {
     }
     if os == Some(Os::ZyperOS) {
         zyperos_saves(r, &stems, &mut plan);
+        handhelds(r, &mut plan);
     }
     for d in p.psp.iter().filter_map(|d| find(r, d)) {
         psp_saves(r, &d, &mut plan);
@@ -554,7 +564,8 @@ pub fn plan(r: &Reader, os: Option<Os>, games: &str) -> Plan {
     let mut doubles: BTreeMap<(String, String), u32> = BTreeMap::new();
     let parent = |p: &str| p.rsplit_once('/').map_or(String::new(), |(d, _)| d.to_string());
     plan.items.retain(|i| {
-        let fresh = seen.insert(i.to.to_lowercase());
+        // (the accounts are rows of the settings' database, not a file of their own)
+        let fresh = i.kind == Kind::Accounts || seen.insert(i.to.to_lowercase());
         if !fresh {
             *doubles.entry((parent(&i.from), parent(&i.to))).or_default() += 1;
         }
@@ -664,6 +675,45 @@ fn zyperos_saves(r: &Reader, stems: &BTreeMap<String, Vec<&'static str>>, plan: 
             }
         }
     }
+}
+
+/// A ZyperOS card's handhelds' own: each .userdata/<handheld>/ (the card's are in shared/) to the same folder
+fn handhelds(r: &Reader, plan: &mut Plan) {
+    let Some(ud) = find(r, ".userdata") else { return };
+    for dev in r.list(&ud).into_iter().filter(|e| e.dir && e.name != "shared" && !e.name.starts_with('.')) {
+        let dir = join(&ud, &dev.name);
+        let files = r.list(&dir);
+        let one = |kind: Kind, from: String, e: &Entry, plan: &mut Plan| {
+            plan.items.push(Item { kind, to: from.clone(), from, bytes: e.bytes, modified: e.modified, convert: None, shelf: None, whole: None });
+        };
+        let Some(db) = files.iter().find(|e| !e.dir && e.name == "zyperos.db") else { continue };
+        let from = join(&dir, &db.name);
+        one(Kind::Settings, from.clone(), db, plan);
+        for f in files.iter().filter(|e| !e.dir && ["language", "boot-theme", "boot-brightness", "boot.env"].contains(&e.name.as_str())) {
+            one(Kind::Settings, join(&dir, &f.name), f, plan);
+        }
+        match has_accounts(r, &from) {
+            Ok(true) => one(Kind::Accounts, from, db, plan),
+            Ok(false) => {}
+            Err(e) => plan.skipped.push(Skip { path: from, reason: format!("The accounts can't be read: {e}"), files: 1 }),
+        }
+        if let Some(w) = find(r, &join(&dir, "wifi/wpa_supplicant.conf")) {
+            if let Some(e) = r.list(&join(&dir, "wifi")).into_iter().find(|e| e.name == "wpa_supplicant.conf") {
+                one(Kind::Wifi, w, &e, plan);
+            }
+        }
+    }
+}
+
+/// Whether the handheld's database `db` holds an account (migcopy.rs's ACCOUNTS), read from a copy
+fn has_accounts(r: &Reader, db: &str) -> Result<bool, String> {
+    let at = std::env::temp_dir().join(format!("zyperos-migplan-{}", std::process::id()));
+    let copy = crate::migcopy::db_copy(r, db, &at)?;
+    let n = rusqlite::Connection::open_with_flags(&copy, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).and_then(|c| {
+        c.query_row(&format!("SELECT count(*) FROM settings WHERE {} AND value != ''", crate::migcopy::ACCOUNTS), [], |row| row.get::<_, i64>(0))
+    });
+    std::fs::remove_dir_all(&at).map_err(|e| format!("{}: {e}", at.display()))?;
+    Ok(n.map_err(|e| e.to_string())? > 0)
 }
 
 /// The PSP saves on a PPSSPP memory stick `stick` (its PSP/SAVEDATA/<a game's id>/...), to ZyperOS's, where

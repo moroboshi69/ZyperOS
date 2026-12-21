@@ -61,6 +61,9 @@
 		compress: "M4 4l6 6 M10 5v5H5 M20 20l-6-6 M14 19v-5h5",
 		states: "M4 7h16v12H4z M9 7l1.5-2.5h3L15 7 M12 10.5a3 3 0 1 0 .01 0",
 		library: "M5 4h3v16H5z M10 4h3v16h-3z M15.5 4.6l2.9-.8 3.6 15.4-2.9.8z",
+		settings: "M4 7h10 M18 7h2 M4 17h2 M10 17h10 M16 5v4 M8 15v4",
+		wifi: "M3.5 9.5a12 12 0 0 1 17 0 M6.5 12.5a7.5 7.5 0 0 1 11 0 M9.5 15.5a3 3 0 0 1 5 0 M12 18.5v.2",
+		accounts: "M12 12a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z M5 20a7 7 0 0 1 14 0",
 		fav: "M12 4.5l2.3 4.7 5.2.8-3.8 3.6.9 5.1L12 16.3l-4.6 2.4.9-5.1-3.8-3.6 5.2-.8z",
 		card: "M7 3h8l4 4v13a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z M10 3v4M13 3v4",
 		folder: "M3.5 6.5a1.5 1.5 0 0 1 1.5-1.5h4l2 2h8a1.5 1.5 0 0 1 1.5 1.5v9a1.5 1.5 0 0 1-1.5 1.5H5a1.5 1.5 0 0 1-1.5-1.5z",
@@ -148,7 +151,7 @@
 	}
 
 	// what each switch's kind is, and the items it keeps
-	const KIND = { game: "games", save: "saves", state: "states", library: "library", bios: "bios", menumusic: "menu", music: "music", video: "videos", art: "art", gamelist: "fav", collection: "coll" };
+	const KIND = { game: "games", save: "saves", state: "states", library: "library", settings: "settings", accounts: "accounts", wifi: "wifi", bios: "bios", menumusic: "menu", music: "music", video: "videos", art: "art", gamelist: "fav", collection: "coll" };
 	// the system folder on the new card an item is a shelf's: Roms/<it>/..., Saves/<it>/...
 	const sysOf = (it) => /^(Roms|Saves)\//.test(it.to) ? it.to.split("/")[1] : null;
 	const sysOn = (it) => { const s = sysOf(it); return !s || M.sys[s] !== false; };
@@ -184,6 +187,11 @@
 		if (n("saves")) out.push(["saves", "Saves", "The newer save is kept", many(n("saves"), "save") + " · " + gb(b("saves"))]);
 		if (n("states")) out.push(["states", "Save states", "The newer state is kept", many(n("states"), "state") + " · " + gb(b("states"))]);
 		if (n("library")) out.push(["library", "Library", "Favorites, play time, achievements", "Merged with this card's"]);
+		// a handheld's own, each to the same handheld's folder (migplan.rs, Kind::Settings): counted by handheld
+		const hands = (k) => (by[k] || []).filter((it) => /\/zyperos\.db$|\/wpa_supplicant\.conf$/.test(it.to)).length;
+		if (hands("settings")) out.push(["settings", "Settings", "For the same handheld", many(hands("settings"), "handheld")]);
+		if (n("wifi")) out.push(["wifi", "Wi-Fi networks", "Added to this card's", many(hands("wifi"), "handheld")]);
+		if (n("accounts")) out.push(["accounts", "Accounts", "RetroAchievements, ScreenScraper", many(n("accounts"), "handheld")]);
 		if (n("bios")) out.push(["bios", "BIOS", where("bios"), many(n("bios"), "file") + " · " + gb(b("bios"))]);
 		if (n("menu")) out.push(["menu", "Menu Music", where("menu"), many(n("menu"), "song") + " · " + gb(b("menu"))]);
 		if (n("music")) out.push(["music", "Music", where("music"), many(n("music"), "song") + " · " + gb(b("music"))]);
@@ -416,7 +424,7 @@
 		for (const [k, name, what, total] of kinds()) {
 			const off = M.on[k] === false;
 			rows.push(h("div", { class: "sum-row imp-row" + (off ? " off" : "") },
-				h("span", { class: "sum-k" }, review && !["saves", "states", "library", "fav"].includes(k) ? h("span", { class: "imp-sw-gap" }) : h("button", { type: "button", class: "sw", role: "switch", "aria-checked": String(!off), "aria-label": name, "data-imp-on": k }), icon(k), name),
+				h("span", { class: "sum-k" }, review && !["saves", "states", "library", "settings", "wifi", "accounts", "fav"].includes(k) ? h("span", { class: "imp-sw-gap" }) : h("button", { type: "button", class: "sw", role: "switch", "aria-checked": String(!off), "aria-label": name, "data-imp-on": k }), icon(k), name),
 				h("span", { class: "sum-v" }, what,
 					k === "games" && !review && !M.adv ? h("button", { type: "button", class: "link imp-sys-b", "aria-expanded": String(M.open), "data-imp-open": "1", text: M.open ? "Hide systems" : "Systems" }) : null),
 				h("span", { class: "sum-s", text: total })));
@@ -674,7 +682,7 @@
 		if (e.target.closest("#src-files, #src-av, #src-bios, #src-media")) { migTab = false; drawMig(); }
 	}, true);
 	migBtn.addEventListener("click", () => { popClose(); migTab = true; drawMig(); });
-	const MIG_KEYS = ["saves", "states", "library", "fav", "coll", "art", "bios"];
+	const MIG_KEYS = ["saves", "states", "library", "settings", "wifi", "accounts", "fav", "coll", "art", "bios"];
 	function drawMig() {
 		const on = state.step === "games" && state.screen === "main" && !state.basic, flowing = M.picked && M.adv;
 		migBtn.hidden = !on;

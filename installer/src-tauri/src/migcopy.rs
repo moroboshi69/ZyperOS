@@ -10,8 +10,10 @@
 //   it (<game>.1.state.bak and <game>.1.bmp.bak: cardinfo.rs's backups);
 // - a collection there too: the old card's games added to its end, each
 //   once;
-// - a ZyperOS card's library there too: the old card's rows added where
-//   the card has none of the same key, the card's own kept (merge_library);
+// - a ZyperOS card's library, or a handheld's settings, there too: the old
+//   card's rows added where the card has none of the same key, the card's
+//   own kept (merge_db); its saved Wi-Fi networks, those the card hasn't
+//   added (merge_wifi);
 // - a gamelist.xml there too: the card's kept (ZyperOS's library already
 //   holds what it said);
 // - any other file there with the same bytes' count: left, the same file.
@@ -55,46 +57,110 @@ const LIBRARY_SCHEMA: &str = "PRAGMA journal_mode=WAL;
     CREATE TABLE IF NOT EXISTS user_titles(folder TEXT NOT NULL, file TEXT NOT NULL, title TEXT NOT NULL, PRIMARY KEY(folder, file));
     CREATE TABLE IF NOT EXISTS ss_miss(folder TEXT NOT NULL, file TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY(folder, file));";
 
-/// The old card's library (`it`) into the new card's at `to`, made if it has none: each row of the old card's
-/// where the new one has none of the same key (a setting, a favorite, a play session, an achievement, a game's
-/// details), the new card's own kept. The old card's is read from a copy in `cache` with its -wal (the rows a
-/// handheld hadn't moved into the file yet), so nothing is written to the old card. The games keep their
-/// folders and files from one ZyperOS card to another, so the rows name the same games.
-fn merge_library(r: &Reader, it: &Item, to: &Path, cache: &Path) -> Result<(), String> {
-    let at = cache.join("migration-library");
+/// The handheld's own database's table, as src/db.c makes it (SCHEMA)
+const DEVICE_SCHEMA: &str = "PRAGMA journal_mode=WAL;
+    CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL);";
+
+/// The settings that are a login, Sync's Accounts (src/syncgroups.c, SG_PRIVATE), and the SteamGridDB key
+/// (src/sgdb.h: "the key belongs to whoever holds the device"): their own switch
+pub(crate) const ACCOUNTS: &str = "key IN ('ra.user', 'ra.token', 'ss.user', 'ss.password', 'sgdb.key')";
+/// The handheld's settings that stay with the old card: Sync's (its identity, and its switches, which would
+/// start it on the new card as another device), the SSH keys (the handheld's identity and who may log in),
+/// the battery's history (a battery's, not the player's), when downloads were last looked for (the new
+/// card's to look for), and the accounts (their own switch)
+const NOT_SETTINGS: &str = "NOT (key GLOB 'sync.*' OR key IN ('authorized_keys', 'dropbear_ed25519_host_key')
+    OR key GLOB 'battery_*' OR key GLOB 'dl.checked.*'
+    OR key IN ('ra.user', 'ra.token', 'ss.user', 'ss.password', 'sgdb.key'))";
+
+/// A database of the old card's (`from`, with its -wal: the rows a handheld hadn't moved into the file yet) copied
+/// into the folder `at`, made for it, so it is read there and nothing is written to the old card (SQLite makes a
+/// -shm beside a WAL database it opens). Its path there
+pub(crate) fn db_copy(r: &Reader, from: &str, at: &Path) -> Result<PathBuf, String> {
     if at.exists() {
-        std::fs::remove_dir_all(&at).map_err(|e| format!("{}: {e}", at.display()))?;
+        std::fs::remove_dir_all(at).map_err(|e| format!("{}: {e}", at.display()))?;
     }
-    std::fs::create_dir_all(&at).map_err(|e| format!("{}: {e}", at.display()))?;
-    let old = at.join("library.db");
-    std::fs::write(&old, r.read(&it.from)?).map_err(|e| format!("{}: {e}", old.display()))?;
-    let wal = format!("{}-wal", it.from);
+    std::fs::create_dir_all(at).map_err(|e| format!("{}: {e}", at.display()))?;
+    let old = at.join("copy.db");
+    std::fs::write(&old, r.read(from)?).map_err(|e| format!("{}: {e}", old.display()))?;
+    let wal = format!("{from}-wal");
     if r.exists(&wal) {
-        std::fs::write(at.join("library.db-wal"), r.read(&wal)?).map_err(|e| format!("{}: {e}", at.display()))?;
+        std::fs::write(at.join("copy.db-wal"), r.read(&wal)?).map_err(|e| format!("{}: {e}", at.display()))?;
     }
+    Ok(old)
+}
+
+/// The old card's database `it` into the new card's at `to`, made with `schema` if it has none: each row of
+/// the old card's tables (of its settings, those `keys` says) where the new one has none of the same key, the
+/// new card's own kept
+fn merge_db(r: &Reader, it: &Item, to: &Path, cache: &Path, schema: &str, keys: &str) -> Result<(), String> {
+    let at = cache.join("migration-db");
+    let old = db_copy(r, &it.from, &at)?;
     let out = (|| -> rusqlite::Result<()> {
         let conn = rusqlite::Connection::open(to)?;
-        conn.execute_batch(LIBRARY_SCHEMA)?;
+        conn.execute_batch(schema)?;
         conn.execute("ATTACH DATABASE ?1 AS o", [old.to_string_lossy()])?;
         let tables: Vec<String> = conn.prepare("SELECT name FROM o.sqlite_master WHERE type = 'table'")?
             .query_map([], |row| row.get(0))?.collect::<Result<_, _>>()?;
-        for t in ["settings", "games", "user_titles", "ss_miss"].into_iter().filter(|t| tables.iter().any(|n| n == t)) {
+        let mine: Vec<String> = conn.prepare("SELECT name FROM main.sqlite_master WHERE type = 'table'")?
+            .query_map([], |row| row.get(0))?.collect::<Result<_, _>>()?;
+        for t in mine.iter().filter(|t| tables.contains(t)) {
             // the columns both have: a card from before title, renamed and es has fewer (src/db.c, games_schema)
             let cols = |db: &str| -> rusqlite::Result<Vec<String>> {
-                conn.prepare(&format!("PRAGMA {db}.table_info({t})"))?.query_map([], |row| row.get(1))?.collect()
+                conn.prepare(&format!("PRAGMA {db}.table_info(\"{t}\")"))?.query_map([], |row| row.get(1))?.collect()
             };
-            let mine = cols("main")?;
-            let both: Vec<String> = cols("o")?.into_iter().filter(|c| mine.contains(c)).map(|c| format!("\"{c}\"")).collect();
+            let theirs = cols("main")?;
+            let both: Vec<String> = cols("o")?.into_iter().filter(|c| theirs.contains(c)).map(|c| format!("\"{c}\"")).collect();
             let list = both.join(", ");
-            conn.execute(&format!("INSERT OR IGNORE INTO main.{t} ({list}) SELECT {list} FROM o.{t}"), [])?;
+            let only = if t == "settings" { keys } else { "1" };
+            conn.execute(&format!("INSERT OR IGNORE INTO main.\"{t}\" ({list}) SELECT {list} FROM o.\"{t}\" WHERE {only}"), [])?;
         }
         conn.execute("DETACH DATABASE o", [])?;
         // all of it in the file itself, nothing left in a -wal when the card is taken out
         conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))?;
         Ok(())
     })();
-    out.map_err(|e| format!("The library couldn't be copied: {e}"))?;
+    out.map_err(|e| format!("{} couldn't be copied: {e}", it.from))?;
     std::fs::remove_dir_all(&at).map_err(|e| format!("{}: {e}", at.display()))
+}
+
+/// The old card's saved Wi-Fi networks (wpa_supplicant.conf, `it`) into the new card's for the same handheld
+/// at `to`: all of them where it has none, else each network it hasn't (by its name) added to its end, its
+/// own kept as they are, as a network from another handheld is saved (src/wifi.h, wifi_remember)
+fn merge_wifi(r: &Reader, it: &Item, to: &Path) -> Result<Option<Vec<u8>>, String> {
+    let ours = String::from_utf8_lossy(&r.read(&it.from)?).into_owned();
+    if !to.exists() {
+        return Ok(Some(ours.into_bytes()));
+    }
+    let have = std::fs::read_to_string(to).map_err(|e| format!("{}: {e}", to.display()))?;
+    let known: Vec<String> = networks(&have).into_iter().filter_map(ssid).collect();
+    let add: Vec<&str> = networks(&ours).into_iter().filter(|n| ssid(n).is_some_and(|s| !known.contains(&s))).collect();
+    if add.is_empty() {
+        return Ok(None);
+    }
+    let mut out = have.trim_end().to_string();
+    for n in add {
+        out.push_str("\n\n");
+        out.push_str(n.trim_end());
+    }
+    out.push('\n');
+    Ok(Some(out.into_bytes()))
+}
+
+/// A wpa_supplicant.conf's network={...} blocks, as written
+fn networks(text: &str) -> Vec<&str> {
+    let mut out = Vec::new();
+    let mut rest = text;
+    while let Some(i) = rest.find("network={") {
+        let Some(j) = rest[i..].find("\n}") else { break };
+        out.push(&rest[i..i + j + 2]);
+        rest = &rest[i + j + 2..];
+    }
+    out
+}
+
+/// A network block's ssid, its quotes kept (src/syncgroups.c's conf_value: a quoted name or hex digits)
+fn ssid(block: &str) -> Option<String> {
+    block.lines().find_map(|l| l.trim().strip_prefix("ssid=").map(|v| v.trim().to_string()))
 }
 
 /// A save's backup name beside `name`: name.bak, then name.bak2...
@@ -182,10 +248,30 @@ pub fn write(
         let to = volume.join(&it.to);
         let (dir, name) = (to.parent().unwrap_or(volume).to_path_buf(), file_name(&to));
         std::fs::create_dir_all(&dir).map_err(|e| format!("Making {}: {e}", dir.display()))?;
-        if it.kind == Kind::Library {
-            merge_library(&r, it, &to, cache)?;
-            sent.copied += 1;
-            continue;
+        match it.kind {
+            Kind::Library => {
+                merge_db(&r, it, &to, cache, LIBRARY_SCHEMA, "1")?;
+                sent.copied += 1;
+                continue;
+            }
+            Kind::Settings if it.to.ends_with("/zyperos.db") => {
+                merge_db(&r, it, &to, cache, DEVICE_SCHEMA, NOT_SETTINGS)?;
+                sent.copied += 1;
+                continue;
+            }
+            Kind::Accounts => {
+                merge_db(&r, it, &to, cache, DEVICE_SCHEMA, ACCOUNTS)?;
+                sent.copied += 1;
+                continue;
+            }
+            Kind::Wifi => {
+                if let Some(b) = merge_wifi(&r, it, &to)? {
+                    put_many(&[(dir.clone(), name.clone(), b.as_slice())], &mut |_| {}, &|| false, check)?;
+                    sent.copied += 1;
+                }
+                continue;
+            }
+            _ => {}
         }
         let mut bytes = converted(&r, it)?;
         if it.kind == Kind::State && !it.to.ends_with(".state") {
@@ -477,6 +563,52 @@ mod tests {
         assert!(before == after && !old.join(".userdata/shared/.zyperos/library.db-shm").exists(), "the old card's library was written");
         assert!(!card.join(".cache/migration-library").exists());
         for d in [old, card, copy] {
+            std::fs::remove_dir_all(d).unwrap();
+        }
+    }
+
+    /// A handheld's own from a ZyperOS card, to the same handheld's folder: its settings but Sync's, the SSH
+    /// keys, the battery's and the accounts; the accounts on their own; the boot screen's files; its Wi-Fi
+    /// networks added to the new card's
+    #[test]
+    fn a_handhelds_own() {
+        let old = temp("dev");
+        let card = temp("dev-card");
+        let dev = ".userdata/r36s";
+        put_at(&old, &format!("{dev}/language"), b"fr\n");
+        put_at(&old, &format!("{dev}/logs/zyperos.log"), b"log");
+        put_at(&old, &format!("{dev}/wifi/wpa_supplicant.conf"),
+               b"ctrl_interface=/var/run\n\nnetwork={\n\tssid=\"Home\"\n\tpsk=\"old\"\n}\n\nnetwork={\n\tssid=\"Cafe\"\n\tkey_mgmt=NONE\n}\n");
+        let o = rusqlite::Connection::open(old.join(dev).join("zyperos.db")).unwrap();
+        o.execute_batch(&format!("{DEVICE_SCHEMA} INSERT INTO settings VALUES ('language', 'fr'), ('volume', '3'), ('sync.on', '1'),
+            ('sync.api.key', 'k'), ('dropbear_ed25519_host_key', 'h'), ('battery_use', '9'), ('ra.user', 'me'), ('ra.token', 't'),
+            ('look.accent', 'green');")).unwrap();
+        drop(o);
+        // the new card: its own volume, and one network of the same name
+        put_at(&card, &format!("{dev}/wifi/wpa_supplicant.conf"), b"network={\n\tssid=\"Home\"\n\tpsk=\"new\"\n}\n");
+        let n = rusqlite::Connection::open(card.join(dev).join("zyperos.db")).unwrap();
+        n.execute_batch(&format!("{DEVICE_SCHEMA} INSERT INTO settings VALUES ('volume', '12');")).unwrap();
+        drop(n);
+        let src = Source::Folder { path: old.clone() };
+        let p = plan(&Reader::open(&src).unwrap(), Some(Os::ZyperOS), "Roms");
+        let kinds = |k: Kind| p.items.iter().filter(|i| i.kind == k).count();
+        assert_eq!((kinds(Kind::Settings), kinds(Kind::Accounts), kinds(Kind::Wifi)), (2, 1, 1), "{:?}", p.items);
+        let get = |items: Vec<Item>| {
+            let m = Migration { source: src.clone(), items };
+            write(&card, &m, &card.join(".cache"), false, &mut |_, _| {}, &|| false).unwrap();
+            let n = rusqlite::Connection::open(card.join(dev).join("zyperos.db")).unwrap();
+            let mut st = n.prepare("SELECT key || '=' || value FROM settings ORDER BY key").unwrap();
+            st.query_map([], |r| r.get::<_, String>(0)).unwrap().collect::<Result<Vec<_>, _>>().unwrap().join(" ")
+        };
+        let no_accounts: Vec<Item> = p.items.iter().filter(|i| matches!(i.kind, Kind::Settings | Kind::Wifi)).cloned().collect();
+        assert_eq!(get(no_accounts), "language=fr look.accent=green volume=12");
+        assert_eq!(std::fs::read(card.join(dev).join("language")).unwrap(), b"fr\n");
+        assert!(!card.join(dev).join("logs").exists());
+        assert_eq!(std::fs::read_to_string(card.join(dev).join("wifi/wpa_supplicant.conf")).unwrap(),
+                   "network={\n\tssid=\"Home\"\n\tpsk=\"new\"\n}\n\nnetwork={\n\tssid=\"Cafe\"\n\tkey_mgmt=NONE\n}\n");
+        let accounts: Vec<Item> = p.items.iter().filter(|i| i.kind == Kind::Accounts).cloned().collect();
+        assert_eq!(get(accounts), "language=fr look.accent=green ra.token=t ra.user=me volume=12");
+        for d in [old, card] {
             std::fs::remove_dir_all(d).unwrap();
         }
     }
