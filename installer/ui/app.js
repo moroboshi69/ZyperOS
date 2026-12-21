@@ -1171,7 +1171,7 @@ function problem(step, card) {
 	case "card":
 		if (state.session.resume && state.session.resume.stage === "card") return { text: "Waiting for the card from your last session." };
 		if (!card && state.cardId) return { text: "The card isn't there anymore. Insert it again, or choose another.", warn: true };
-		if (!state.cards.length) return state.listed ? { text: "Insert a card in this computer." } : { text: "Looking for cards.", wait: true };
+		if (!state.cards.some((c) => !cardLeftOut(c))) return state.listed ? { text: "Insert a card in this computer." } : { text: "Looking for cards.", wait: true };
 		// A handheld's Flash Drive and no card that can be chosen: the card
 		// itself has to go in a reader
 		if (!card && !state.cards.some(choosable) && state.cards.some((c) => c.flash_drive))
@@ -1873,6 +1873,9 @@ function capParts(c, u) {
 	return parts;
 }
 
+// A card the card page leaves out: none, but the Migration Assistant's old card, which can't be the new one, and
+// a card with no ZyperOS where it adds to one (migration.js). Zyper says how many are left, not how many are in
+let cardLeftOut = () => false;
 function renderCards() {
 	const list = $("cards");
 	for (const c of state.cards) usageFor(c);
@@ -1961,8 +1964,10 @@ function renderCards() {
 		return b;
 	}));
 	list.dataset.key = key;
-	list.hidden = !state.cards.length;
-	$("no-card").hidden = !!state.cards.length;
+	[...list.children].forEach((b, i) => { b.hidden = cardLeftOut(state.cards[i]); });
+	const any = state.cards.some((c) => !cardLeftOut(c));
+	list.hidden = !any;
+	$("no-card").hidden = any;
 	const r = resuming();
 	$("no-card-title").textContent = r ? "Insert the card from your last session" : state.listed ? "Insert the card in this computer" : "Looking for cards";
 	$("no-card-what").textContent = r ? sessionCardName(r.card) + ". Your last session resumes once it's in."
@@ -1974,7 +1979,7 @@ function renderCards() {
 // Zyper beside the cards: a jump when one more goes in, then he wags and
 // says what he found on the one chosen
 function renderCardSay() {
-	const n = state.cards.length;
+	const shown = state.cards.filter((c) => !cardLeftOut(c)), n = shown.length;
 	$("card-say").hidden = !n;
 	if (state.cardsSeen !== undefined && n > state.cardsSeen && !stillZyper.matches) {
 		const zy = $("card-zy");
@@ -1986,7 +1991,7 @@ function renderCardSay() {
 	}
 	state.cardsSeen = n;
 	if (!n) return;
-	const c = selected() || (n === 1 ? state.cards[0] : null);
+	const c = selected() || (n === 1 ? shown[0] : null);
 	const r = resuming();
 	const wrong = r ? wrongCards(r) : 0;
 	$("card-say").classList.toggle("wrong", wrong > 0);

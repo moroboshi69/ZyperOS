@@ -464,15 +464,11 @@
 		if (old && state.cardId === old) state.cardId = null;
 		const zyOnly = newCard() && M.install === false;
 		if (zyOnly) { const c = state.cards.find((x) => x.id === state.cardId); if (c && !c.os) state.cardId = null; }
-		const left = state.cards.filter((c) => !(old && c.id === old) && !(zyOnly && !c.os));
+		cardLeftOut = (c) => (!!old && c.id === old) || (zyOnly && !c.os);
+		const left = state.cards.filter((c) => !cardLeftOut(c));
 		if ((old || zyOnly) && left.length === 1 && !state.cardId) state.cardId = left[0].id;
 		rc();
-		let shown = 0;
-		for (const b of $("cards").children) {
-			const c = state.cards.find((x) => x.id === b.dataset.id);
-			b.hidden = (!!old && b.dataset.id === old) || (zyOnly && !!c && !c.os);
-			if (!b.hidden) shown++;
-		}
+		const shown = left.length;
 		let none = $("imp-no-zy");
 		if (!none) { none = h("p", { class: "imp-no-zy", id: "imp-no-zy", text: "No ZyperOS card is inserted. New Install puts ZyperOS on a card." }); $("cards").after(none); }
 		none.hidden = !(zyOnly && shown === 0);
