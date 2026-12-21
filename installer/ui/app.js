@@ -1558,7 +1558,8 @@ const HEADS = {
 	setup: () => ["Games: Now or Later", null],
 	// With no card, the empty box says what to do
 	card: () => ["Choose your card", state.cards.length ? "Cards appear here when inserted." : null],
-	action: (card) => ["Choose what to do", card ? "This card: " + cardFull(card) + " · " + size(card.size_bytes) : null],
+	// (its card's line runs in the marquee: the user, 2026-12-21)
+	action: () => ["Choose what to do", null],
 	board: () => ["Choose your board", null],
 	source: () => ["Choose your ZyperOS", !state.release && state.releaseError ? "No release can be downloaded now: choose an image file."
 		: state.release && state.devices && !state.devices.includes(state.device)
@@ -1703,6 +1704,9 @@ function renderNow() {
 	$("step-title").textContent = title;
 	$("step-sub").textContent = sub || "";
 	$("step-sub").hidden = !sub;
+	// What to do's card, said in the marquee
+	const cardSay = state.step === "action" && card ? "This card: " + cardFull(card) + " · " + size(card.size_bytes) : "";
+	if ($("note-card").textContent !== cardSay) $("note-card").textContent = cardSay;
 
 	renderDevice(card);
 	renderCards();
@@ -1962,6 +1966,19 @@ function renderReviewDl() {
 // complete, with a tick. A click goes to a step seen: back to any, forward
 // to one whose steps before it are all complete. A step before this one
 // that is no longer complete (its card taken out) is in warning's color
+// The jobs by their names on What to do, for the header
+const WORKFLOW = { update: "Update", fresh: "New Install", drive: "Update over Flash Drive", games: "Add games and files", import: "Migration Assistant" };
+function whereSay(wf, page) {
+	const box = $("where-name");
+	if (!box.firstElementChild) box.replaceChildren(...["where-wf", "where-dot", "where-page"].map((c) => Object.assign(document.createElement("span"), { className: c })));
+	const [w, d, p] = box.children;
+	const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+	for (const [el, t] of [[w, wf], [d, wf ? " · " : ""], [p, page]]) {
+		if (el.textContent === t) continue;
+		el.textContent = t;
+		if (t && !still) el.animate([{ opacity: 0, transform: "translateY(4px)" }, { opacity: 1, transform: "none" }], { duration: 420, easing: REF_SPRING });
+	}
+}
 function renderTrack(card) {
 	const main = state.screen === "main";
 	const f = main ? flow(card) : state.lastFlow;
@@ -1982,7 +1999,13 @@ function renderTrack(card) {
 	// The header says where: the step's number and name
 	const where = Math.min(at, items.length - 1);
 	$("where-n").textContent = "Step " + (where + 1) + " of " + items.length;
-	$("where-name").textContent = name(items[where]);
+	// and which job, once What to do is reached: "New Install · Games" (the user, 2026-12-21: so they know where they are);
+	// a part that changes fades in, the rest stays
+	// (a migration's steps begin with its own, chosen on What to do or by the handheld's switch)
+	const ai = f.indexOf("action"), act = !main ? j && j.action : f.includes("imp-src") ? (ai < 0 || at >= ai ? "import" : null)
+		: ai >= 0 && at >= ai ? state.action : null;
+	const wf = act ? WORKFLOW[act] || "" : "", page = name(items[where]);
+	whereSay(wf === page ? "" : wf, page);
 	const list = $("track-list");
 	if (list.dataset.key === key) return;
 	list.dataset.key = key;

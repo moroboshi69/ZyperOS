@@ -320,6 +320,10 @@ picture { display: contents; }
 .tg[aria-pressed="true"] .tg-off, .tg[aria-pressed="false"] .tg-on { display: none; }
 .where { margin-left: auto; text-align: right; font-size: var(--meta); color: var(--text-dim); padding-top: 4px; }
 .where b { display: block; color: var(--text); font-size: var(--menu); font-weight: 600; }
+/* the job, ahead of the page's name: "New Install · Games" */
+.where b > span { display: inline-block; white-space: pre; }
+.where .where-wf { color: var(--mark); }
+.where .where-dot { color: var(--text-dim); font-weight: 400; }
 .chip {
 	margin-left: auto;
 	padding: 4px 10px;
