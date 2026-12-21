@@ -169,7 +169,9 @@
 		if (!M.plan) return [];
 		const by = {};
 		for (const it of M.plan.items.filter(sysOn)) (by[KIND[it.kind]] = by[KIND[it.kind]] || []).push(it);
-		const n = (k) => (by[k] || []).length, b = (k) => (by[k] || []).reduce((t, it) => t + it.bytes, 0);
+		// (a save that is a folder, a PSP one, counted once: migplan.rs, Item.whole)
+		const n = (k) => { const l = by[k] || []; return l.filter((it) => !it.whole).length + new Set(l.filter((it) => it.whole).map((it) => it.whole)).size; };
+		const b = (k) => (by[k] || []).reduce((t, it) => t + it.bytes, 0);
 		const games = M.plan.rows.filter((r) => r.kind === "game");
 		const gamesOn = games.filter((r) => M.sys[r.becomes.slice(5)] !== false);
 		const files = gamesOn.reduce((t, r) => t + r.files, 0);

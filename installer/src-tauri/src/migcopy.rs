@@ -108,11 +108,21 @@ pub fn write(
     let r = Reader::open(&m.source)?;
     let ext4 = matches!(m.source, Source::Ext4 { .. });
     let mut sent = Sent::default();
+    // each whole folder (a PSP save): copied only where the card had none of that name before this copy, decided
+    // at its first file, so its later files find it made and go on with it
+    let mut whole: std::collections::HashMap<&str, bool> = std::collections::HashMap::new();
     for (i, it) in m.items.iter().enumerate() {
         if cancelled() {
             return Err("Stopped.".into());
         }
         progress(i, m.items.len());
+        if let Some(w) = it.whole.as_deref() {
+            let fresh = *whole.entry(w).or_insert_with(|| !volume.join(w).exists());
+            if !fresh {
+                sent.left.push(it.to.clone());
+                continue;
+            }
+        }
         let to = volume.join(&it.to);
         let (dir, name) = (to.parent().unwrap_or(volume).to_path_buf(), file_name(&to));
         std::fs::create_dir_all(&dir).map_err(|e| format!("Making {}: {e}", dir.display()))?;
@@ -249,6 +259,40 @@ mod tests {
         assert!(again.left.is_empty(), "{:?}", again.left);
         for d in [old, card, cache] {
             std::fs::remove_dir_all(d).unwrap();
+        }
+    }
+
+    /// PSP saves (PPSSPP's SAVEDATA, ArkOS's in its PSP games' folder, AmberELEC's in gamedata) to Saves/PSP:
+    /// each save a folder, copied whole where the card has none of its name, the card's own left whole
+    #[test]
+    fn psp_saves_come_over_whole() {
+        for (os, stick) in [(Os::ArkOS, "psp/ppsspp"), (Os::AmberELEC, "gamedata/ppsspp")] {
+            let old = temp("psp");
+            let card = temp("psp-card");
+            put_at(&old, "psp/Game.iso", b"iso");
+            for f in ["PARAM.SFO", "DATA.BIN", "ICON0.PNG"] {
+                put_at(&old, &format!("{stick}/PSP/SAVEDATA/ULUS10041DATA00/{f}"), b"old card");
+                put_at(&old, &format!("{stick}/PSP/SAVEDATA/ULES00151SYS/{f}"), b"old card");
+            }
+            // the card has one of them already, with a file the old card's hasn't
+            put_at(&card, "Saves/PSP/SAVEDATA/ULES00151SYS/PARAM.SFO", b"card");
+            put_at(&card, "Saves/PSP/SAVEDATA/ULES00151SYS/SECURE.BIN", b"card");
+            let src = Source::Folder { path: old.clone() };
+            let p = plan(&Reader::open(&src).unwrap(), Some(os), "");
+            assert!(!p.skipped.iter().any(|s| s.reason.contains("PSP")), "{os:?}: {:?}", p.skipped);
+            let m = Migration { source: src, items: p.items.into_iter().filter(|i| i.kind == Kind::Save).collect() };
+            assert_eq!(m.items.len(), 6, "{os:?}");
+            let sent = write(&card, &m, &card, false, &mut |_, _| {}, &|| false).unwrap();
+            let read = |p: &str| std::fs::read(card.join(p)).unwrap();
+            for f in ["PARAM.SFO", "DATA.BIN", "ICON0.PNG"] {
+                assert_eq!(read(&format!("Saves/PSP/SAVEDATA/ULUS10041DATA00/{f}")), b"old card");
+            }
+            // the card's own: as it was, nothing of the old card's added to it
+            assert_eq!(read("Saves/PSP/SAVEDATA/ULES00151SYS/PARAM.SFO"), b"card");
+            assert!(!card.join("Saves/PSP/SAVEDATA/ULES00151SYS/DATA.BIN").exists());
+            assert_eq!((sent.copied, sent.left.len(), sent.backups), (3, 3, 0));
+            std::fs::remove_dir_all(old).unwrap();
+            std::fs::remove_dir_all(card).unwrap();
         }
     }
 

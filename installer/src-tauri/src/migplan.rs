@@ -81,6 +81,10 @@ pub struct Item {
     pub convert: Option<Convert>,
     /// The shelf it is for, where it is a shelf's
     pub shelf: Option<String>,
+    /// The folder on the card it comes over with, whole or not at all: a PSP save, its files one save together
+    /// (PSP/SAVEDATA/<its id>), copied only where the card has no folder of that name, never mixed with one there
+    #[serde(default)]
+    pub whole: Option<String>,
 }
 
 /// One thing that doesn't come over, and why
@@ -233,6 +237,8 @@ struct Places {
     saves_by_core: &'static [&'static str],
     /// Its save states' folders, said in "Not copied"
     states: &'static [&'static str],
+    /// PPSSPP's memory sticks: folders with its PSP/SAVEDATA in them
+    psp: &'static [&'static str],
 }
 
 fn places(os: Option<Os>) -> Places {
@@ -240,59 +246,59 @@ fn places(os: Option<Os>) -> Places {
     let Some(os) = os else {
         // a card no system's signs name: its games and its bios folder, nothing guessed
         return Places { bios: &["bios"], menu_music: NONE, music: NONE, video: NONE, saves_by_system: NONE, saves_by_core: NONE,
-                        states: NONE };
+                        states: NONE, psp: NONE };
     };
     match os {
         Os::ArkOS => Places {
             bios: &["bios"], menu_music: &["bgmusic", "roms/bgmusic"], music: NONE,
             video: &["movies", "videos", "roms/movies", "roms/videos"], saves_by_system: NONE, saves_by_core: NONE,
-            states: NONE,
+            states: NONE, psp: NONE
         },
         Os::AmberELEC => Places {
             bios: &["bios", "roms/bios"], menu_music: &["bgm", "roms/bgm"], music: NONE, video: &["mplayer", "roms/mplayer"],
-            saves_by_system: NONE, saves_by_core: NONE, states: &["savestates", "roms/savestates"],
+            saves_by_system: NONE, saves_by_core: NONE, states: &["savestates", "roms/savestates"], psp: &["gamedata/ppsspp", "roms/gamedata/ppsspp"]
         },
         Os::Rocknix => Places {
             // (roms/music is its menu music and its music player's library both: thousands of songs on a real
             // card, DSBee, 2026-12-21; the player's music)
             bios: &["bios", "roms/bios"], menu_music: NONE, music: &["music", "roms/music"], video: &["mplayer", "roms/mplayer"],
-            saves_by_system: NONE, saves_by_core: NONE, states: &["savestates", "roms/savestates"],
+            saves_by_system: NONE, saves_by_core: NONE, states: &["savestates", "roms/savestates"], psp: NONE
         },
         Os::Knulli => Places {
             bios: &["bios", "userdata/bios"], menu_music: &["music", "userdata/music"], music: NONE, video: NONE,
-            saves_by_system: &["saves", "userdata/saves"], saves_by_core: NONE, states: NONE,
+            saves_by_system: &["saves", "userdata/saves"], saves_by_core: NONE, states: NONE, psp: &["saves/ppsspp", "userdata/saves/ppsspp"]
         },
         Os::MinUI => Places {
             bios: &["bios"], menu_music: NONE, music: NONE, video: NONE, saves_by_system: &["saves"], saves_by_core: NONE,
-            states: NONE,
+            states: NONE, psp: NONE
         },
         Os::Spruce => Places {
             bios: &["bios"], menu_music: NONE, music: &["roms/media"], video: NONE, saves_by_system: NONE,
-            saves_by_core: &["saves/saves"], states: &["saves/states"],
+            saves_by_core: &["saves/saves"], states: &["saves/states"], psp: NONE
         },
         Os::Onion => Places {
             bios: &["bios"], menu_music: NONE, music: &["media/music"], video: &["media/videos"], saves_by_system: NONE,
-            saves_by_core: &["saves/currentprofile/saves"], states: &["saves/currentprofile/states"],
+            saves_by_core: &["saves/currentprofile/saves"], states: &["saves/currentprofile/states"], psp: NONE
         },
         Os::MuOS => Places {
             bios: &["muos/bios"], menu_music: &["muos/music"], music: NONE, video: NONE, saves_by_system: NONE,
-            saves_by_core: &["muos/save/file"], states: &["muos/save/state"],
+            saves_by_core: &["muos/save/file"], states: &["muos/save/state"], psp: NONE
         },
         Os::TrimUI => Places {
             bios: &["bios"], menu_music: NONE, music: &["roms/music"], video: &["roms/videos"], saves_by_system: NONE,
-            saves_by_core: &["retroarch/.retroarch/saves"], states: &["retroarch/.retroarch/states"],
+            saves_by_core: &["retroarch/.retroarch/saves"], states: &["retroarch/.retroarch/states"], psp: NONE
         },
         Os::Anbernic => Places {
             bios: &["bios"], menu_music: NONE, music: &["music"], video: &["video"], saves_by_system: &["saves_ra/roms"],
-            saves_by_core: NONE, states: &["states_ra"],
+            saves_by_core: NONE, states: &["states_ra"], psp: NONE
         },
         Os::EsDe => Places {
             bios: &["bios", "retroarch/system"], menu_music: NONE, music: &["music"], video: &["movies"], saves_by_system: NONE,
-            saves_by_core: &["retroarch/saves"], states: &["retroarch/states"],
+            saves_by_core: &["retroarch/saves"], states: &["retroarch/states"], psp: NONE
         },
         Os::ZyperOS => Places {
             bios: &["bios"], menu_music: &["menu music"], music: &["music"], video: &["videos"], saves_by_system: NONE,
-            saves_by_core: NONE, states: NONE,
+            saves_by_core: NONE, states: NONE, psp: &["saves"]
         },
     }
 }
@@ -360,9 +366,9 @@ fn system_folder(r: &Reader, dir: &str, shelf: &'static str, plan: &mut Plan, st
             for (_, f) in files_under(r, &sub, 0, &|_| false).into_iter().filter(|(_, f)| ext(&f.name) == "dsv") {
                 plan.items.push(item(Kind::Save, &join(&sub, &f.name), &format!("Saves/{folder}/{}", f.name), &f, None, shelf));
             }
-        } else if low == "ppsspp" {
-            let files = files_under(r, &sub, 8, &|_| false).len() as u32;
-            plan.skipped.push(Skip { path: sub, reason: "PSP saves aren't copied yet".into(), files });
+        } else if low == "ppsspp" && shelf == "PSP" {
+            // ArkOS's and dArkOS's PPSSPP keeps its memory stick in the PSP games' folder
+            psp_saves(r, &sub, plan);
         }
     }
     if games.files > 0 {
@@ -405,7 +411,7 @@ fn save_ext(x: &str) -> &str {
 }
 
 fn item(kind: Kind, from: &str, to: &str, e: &Entry, convert: Option<Convert>, shelf: &'static str) -> Item {
-    Item { kind, from: from.to_string(), to: to.to_string(), bytes: e.bytes, modified: e.modified, convert, shelf: Some(shelf.to_string()) }
+    Item { kind, from: from.to_string(), to: to.to_string(), bytes: e.bytes, modified: e.modified, convert, shelf: Some(shelf.to_string()), whole: None }
 }
 
 /// A folder of plain files (BIOS, music, video) to one on the card, its
@@ -425,6 +431,7 @@ fn plain(r: &Reader, dir: &str, to: &str, kind: Kind, plan: &mut Plan, flatten_t
             modified: e.modified,
             convert: None,
             shelf: None,
+            whole: None,
         });
     }
     if row.files > 0 {
@@ -514,6 +521,9 @@ pub fn plan(r: &Reader, os: Option<Os>, games: &str) -> Plan {
             }
         }
     }
+    for d in p.psp.iter().filter_map(|d| find(r, d)) {
+        psp_saves(r, &d, &mut plan);
+    }
     for d in p.states.iter().filter_map(|d| find(r, d)) {
         let n = files_under(r, &d, 3, &|_| false).len() as u32;
         if n > 0 {
@@ -557,7 +567,9 @@ pub fn plan(r: &Reader, os: Option<Os>, games: &str) -> Plan {
         true
     });
     plan.skipped.extend(states.into_iter().map(|(path, files)| Skip { path, reason: STATES.into(), files }));
-    let saves = plan.items.iter().filter(|i| i.kind == Kind::Save).count() as u32;
+    // (a save that is a folder, a PSP one, counted once)
+    let wholes: BTreeSet<&str> = plan.items.iter().filter(|i| i.kind == Kind::Save).filter_map(|i| i.whole.as_deref()).collect();
+    let saves = (plan.items.iter().filter(|i| i.kind == Kind::Save && i.whole.is_none()).count() + wholes.len()) as u32;
     if saves > 0 {
         let bytes = plan.items.iter().filter(|i| i.kind == Kind::Save).map(|i| i.bytes).sum();
         plan.rows.push(Row { from: "Saves".into(), becomes: "Saves".into(), kind: Kind::Save, files: saves, bytes });
@@ -586,7 +598,31 @@ fn save_by_name(dir: &str, f: &Entry, shelf: &'static str, folder: &str, os: Opt
         modified: f.modified,
         convert,
         shelf: Some(shelf.to_string()),
+        whole: None,
     });
+}
+
+/// The PSP saves on a PPSSPP memory stick `stick` (its PSP/SAVEDATA/<a game's id>/...), to ZyperOS's, where
+/// PPSSPP's memory stick is the save folder the core is given, Saves/ (src/launch_screen.c's --save; libretro.cpp's
+/// memStickDirectory): each save a folder, coming over whole or not at all (Item.whole, migcopy.rs)
+fn psp_saves(r: &Reader, stick: &str, plan: &mut Plan) {
+    let Some(sd) = find(r, &join(stick, "PSP/SAVEDATA")) else { return };
+    for save in r.list(&sd).into_iter().filter(|e| e.dir && !e.name.starts_with('.')) {
+        let whole = format!("Saves/PSP/SAVEDATA/{}", save.name);
+        let sub = join(&sd, &save.name);
+        for (rel, f) in files_under(r, &sub, 2, &|_| false) {
+            plan.items.push(Item {
+                kind: Kind::Save,
+                from: join(&sub, &rel),
+                to: format!("{whole}/{rel}"),
+                bytes: f.bytes,
+                modified: f.modified,
+                convert: None,
+                shelf: Some("PSP".to_string()),
+                whole: Some(whole.clone()),
+            });
+        }
+    }
 }
 
 /// MinUI's and NextUI's Collections/*.txt, their lines rewritten when copied
@@ -601,6 +637,7 @@ fn collections(r: &Reader, plan: &mut Plan) {
             modified: f.modified,
             convert: Some(Convert::Lines),
             shelf: None,
+            whole: None,
         });
     }
 }
