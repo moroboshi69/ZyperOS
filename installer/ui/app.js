@@ -7860,6 +7860,11 @@ async function askGames(card, c, resume) {
 	const g = state.games;
 	// BIOS files only: nothing to check
 	if (!c.games.length) return [];
+	// Copied a system at a time, each one's games by name: the list's own order is by name alone, every
+	// system mixed, and the progress page's bar for a system then started again at almost every game
+	const by = (x) => SHELF_NAME[x.tag] || x.tag || "";
+	c.games = [...c.games].sort((a, b) => by(a).localeCompare(by(b), undefined, { sensitivity: "base" })
+		|| a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: "base" }));
 	const picks = c.games.map((x) => ({ id: x.id, tag: x.tag, make: x.make, preset: x.preset, overwrite: false, reuse: false, ...artFor(x.game) }));
 	let check;
 	try {
