@@ -73,9 +73,6 @@
 	     (offered()), In testing under one no release carries. The chosen
 	     one's picture is its model, turning -->
 	<section class="step" data-step="device" hidden>
-		<!-- The last Add games session, a send of it finished: brought back
-		     on a click, never asked (app.js, sessions) -->
-		<p class="restore-last" id="restore-last" hidden><button class="link" type="button" id="restore-last-go">Restore last session</button> <span id="restore-last-what"></span><span class="restore-kept" id="restore-kept" hidden><span id="restore-kept-what"></span> <button class="link" type="button" id="restore-kept-delete">Delete them</button></span></p>
 		<!-- The chosen handheld, large: its picture (its model, turning, once
 		     drawn), its name and the site's facts for it, and Zyper wagging
 		     beside it (app.js, renderDevice()). The others shrink to a strip
@@ -671,6 +668,9 @@
 	<p class="note" id="note-more" hidden></p>
 	<!-- With the keyboard in use: Return and what it presses (app.js, keyDraw) -->
 	<p class="note" id="note-key" hidden></p>
+	<!-- The last Add games session, a send of it finished: brought back on a click, never asked (app.js, sessions). Said
+	     in the marquee, not on the Handheld page, so the page's choice stays at the top (the user, 2026-12-21) -->
+	<p class="restore-last" id="restore-last" hidden><span id="restore-last-what"></span> · <button class="link" type="button" id="restore-last-go" data-tip="Brings back your last session: its handheld, games and settings">Restore last session</button><span class="restore-kept" id="restore-kept" hidden> · <span id="restore-kept-what"></span> <button class="link" type="button" id="restore-kept-delete" data-tip="Deletes the games compressed in earlier sessions, freeing space on this computer">Delete them</button></span></p>
 	<!-- SD card changes waiting for Save to Card: its count, which opens the list of them above the footer (addfiles.js, pending) -->
 	<button class="link pending-n" type="button" id="pending-n" aria-haspopup="dialog" aria-expanded="false" aria-controls="pending-pop" hidden></button>
 	<span class="powered" id="powered" hidden><span class="gt-can">.hive</span>compression powered by Beehive</span>

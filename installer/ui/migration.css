@@ -341,7 +341,6 @@ main { position: relative; }
 .imp-bk-after { margin: 14px 0 0; font-size: 13px; color: var(--text-soft); }
 .imp .sum-k svg, .imp-mig-panel .sum-k svg { flex: none; }
 .step[data-step="device"]:has(#hero[hidden]) .imp-mig-box { position: static; margin: -6px 0 18px auto; }
-.step[data-step="device"] .restore-last { max-width: calc(55% - 40px); flex-wrap: wrap; }
 
 /* Review: the old system and the ZyperOS card, side by side; the table's column names */
 .imp-ft { display: flex; align-items: center; gap: 16px; margin: 0 0 16px; }

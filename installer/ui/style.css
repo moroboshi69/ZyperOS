@@ -1696,11 +1696,8 @@ section[data-step=compress] #quality-card { margin: 0 0 10px; }
 .resume-box .line { display: block; }
 .resume-box .ask-actions, .resume-card { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
 .restore-last { margin: -4px 2px 12px; font-size: var(--meta); color: var(--text-dim); }
-/* a line each, their words lined up with the page's heading: the link's own padding hangs out to the left
-   (the user, 2026-12-21: it sat 10 px in, the wrapped words under it at the edge) */
-.restore-last:not([hidden]) { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
-.restore-last > .link { margin-left: -10px; }
-.restore-kept { display: flex; align-items: baseline; flex-wrap: wrap; column-gap: 2px; }
+/* said in the marquee (marquee.js), its copy there: the footer's own stays out of sight */
+#restore-last { display: none !important; }
 .restore-kept[hidden] { display: none; }
 .resume-card { margin: 10px 0 0; }
 .card-say.wrong .bubble { color: var(--warning); }

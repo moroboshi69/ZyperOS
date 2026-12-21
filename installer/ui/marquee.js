@@ -98,8 +98,8 @@
 		const working = work && !work.hidden;
 		const count = nb && !nb.hidden && nb.textContent.trim() ? nb : null;
 		const more = $$("note-more");
-		const keys = $$("note-key");
-		const msgs = working ? [] : [note.textContent.trim() ? note : null, more && more.textContent.trim() ? more : null, keys && keys.textContent.trim() ? keys : null, count].filter(Boolean);
+		const keys = $$("note-key"), last = $$("restore-last");
+		const msgs = working ? [] : [note.textContent.trim() ? note : null, more && more.textContent.trim() ? more : null, keys && keys.textContent.trim() ? keys : null, last && !last.hidden ? last : null, count].filter(Boolean);
 		note.classList.toggle("mq-off", !working);
 		if (nb) nb.classList.toggle("mq-off", !working);
 		const sp = $$("note-spin"); if (sp) sp.classList.toggle("mq-off", !working);
