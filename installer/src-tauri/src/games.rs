@@ -240,7 +240,7 @@ fn unbracketed(name: &str) -> String {
 /// with or without its bracketed parts; "Super Nintendo (SFC)" by its
 /// bracketed part too; No-Intro's "Maker - Machine - Other name" by any of
 /// its parts, the last first
-fn folder_shelf(name: &str) -> Option<&'static str> {
+pub(crate) fn folder_shelf(name: &str) -> Option<&'static str> {
     let by = |k: &str| {
         if k.is_empty() {
             return None;

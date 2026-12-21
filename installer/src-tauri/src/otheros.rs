@@ -44,7 +44,7 @@ use serde::Serialize;
 use crate::migsource::{Reader, Source};
 
 /// The systems a card can come from
-#[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[serde(rename_all = "lowercase")]
 pub enum Os {
     ZyperOS,
@@ -167,7 +167,7 @@ impl Tree {
                 if *dir {
                     out.insert(k.clone());
                     // MinUI's "Game Boy Advance (GBA)": its tag as a name too
-                    if let Some(tag) = tag_of(n) {
+                    if let Some(tag) = minui_tag(n) {
                         out.insert(format!("({})", tag.to_lowercase()));
                     }
                 }
@@ -183,7 +183,7 @@ impl Tree {
 
 /// A MinUI system folder's tag: "Game Boy Advance (GBA)" is GBA. A region
 /// in a game's name ("Mario (USA)") is none
-fn tag_of(name: &str) -> Option<&str> {
+pub(crate) fn minui_tag(name: &str) -> Option<&str> {
     const REGIONS: [&str; 8] = ["USA", "US", "EU", "EUR", "JP", "JPN", "UK", "PAL"];
     let inner = name.strip_suffix(')')?.rsplit_once(" (")?.1;
     (!inner.is_empty() && !REGIONS.contains(&inner) && inner.chars().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_'))
@@ -485,10 +485,10 @@ mod tests {
 
     #[test]
     fn a_minui_tag() {
-        assert_eq!(tag_of("Game Boy Advance (GBA)"), Some("GBA"));
-        assert_eq!(tag_of("Arcade (FBN)"), Some("FBN"));
-        assert_eq!(tag_of("Mario (USA)"), None);
-        assert_eq!(tag_of("snes"), None);
+        assert_eq!(minui_tag("Game Boy Advance (GBA)"), Some("GBA"));
+        assert_eq!(minui_tag("Arcade (FBN)"), Some("FBN"));
+        assert_eq!(minui_tag("Mario (USA)"), None);
+        assert_eq!(minui_tag("snes"), None);
     }
 
     /// A ROCKNIX-shaped ext4 card image read by the installer itself

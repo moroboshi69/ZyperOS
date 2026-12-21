@@ -6251,6 +6251,7 @@ dependencies = [
  "dispatch2",
  "ext4-view",
  "fatfs",
+ "flate2",
  "id3",
  "image",
  "imagequant",

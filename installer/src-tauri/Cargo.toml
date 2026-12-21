@@ -72,6 +72,7 @@ png = "0.18"
 # sheet: SQLite built in (bundled), so nothing to install on any system
 rusqlite = { version = "0.44", features = ["bundled"] }
 ext4-view = { version = "1.0.0", features = ["std"] }
+flate2 = "1.1"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
