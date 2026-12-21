@@ -123,7 +123,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		}
 		const row = (i, n, what, c, to, cls = "") => `<div class="sx-row ${cls}"><span class="sx-i">${i}</span><b>${n}</b><span class="sx-what">${what}</span><span class="sx-n">${c}</span><span class="sx-to">${to}</span></div>`;
 		const unit = (n, one, many) => n.toLocaleString() + " " + (n === 1 ? one : many);
-		let rows = row("", "Type", "Systems or folders", "Amount", "Goes to on the card", "sx-head");
+		let rows = row("", "Type", "Systems or folders", "Amount", "On the card", "sx-head");
 		if (g.scanning) rows += row("▣", "Games", "Looking…", "", "");
 		else if (on.length) rows += row("▣", "Games", sys(gsys), unit(on.length, "game", "games") + " · " + size(on.reduce((m, x) => m + x.bytes, 0)), "Each system's folder in Roms");
 		if (bios.length || miss.length) {
