@@ -533,7 +533,11 @@ section:not(.chosen) .pick:focus-visible .pick-name b { color: var(--accent-ink)
 
 .hero {
 	display: grid;
-	grid-template-columns: auto 1fr;
+	/* the picture's column as wide as the widest handheld's (the Smart Pro's, 280 px), each centered in it: the words
+	   beside it stay put from one handheld to the next (the user, 2026-12-21) */
+	grid-template-columns: 280px 1fr;
+	/* and its row as tall as the tallest picture's (270 px): a short one, the Smart Pro's, no longer lifts the words */
+	grid-template-rows: minmax(270px, auto);
 	gap: 22px;
 	align-items: center;
 	padding: 18px 22px;
@@ -2444,3 +2448,6 @@ section[data-step=compress] #quality-card { margin: 0 0 10px; }
 .wn-h small { color: var(--text-dim); }
 .whats-new ul { margin: 10px 0 14px; padding-left: 18px; line-height: 1.6; color: var(--text-soft); }
 .wn-foot { display: flex; justify-content: flex-end; }
+
+/* the facts as tall as the tallest handheld's (R36S's, three lines), so Zyper's line under them stays put */
+#hero-facts { min-height: 76px; align-content: start; }
