@@ -1986,29 +1986,56 @@ function renderTrack(card) {
 	const list = $("track-list");
 	if (list.dataset.key === key) return;
 	list.dataset.key = key;
-	list.replaceChildren(...items.map((s, i) => {
-		const li = document.createElement("li");
+	// Each step's bar kept from one drawing to the next (the user, 2026-12-21: it jumped): a step added or taken away,
+	// the others slide and stretch to their new places on the spring, a new one grows in; a bar reached fills from the
+	// left, one gone back from empties to it
+	const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+	const was = new Map([...list.children].map((li) => [li.dataset.s, { li, r: li.getBoundingClientRect(), fill: li.dataset.fill }]));
+	const lis = items.map((s, i) => {
+		const li = (was.get(s) || {}).li || document.createElement("li");
+		li.dataset.s = s;
 		// Filled from the left up to the step that is on, and that one too;
 		// a step after it is not, even one seen before going back
 		li.classList.toggle("done", i < at && ok[i]);
 		li.classList.toggle("now", i === at);
 		li.classList.toggle("bad", bad[i]);
-		const b = document.createElement("button");
-		b.type = "button";
+		let b = li.firstElementChild;
+		if (!b) {
+			b = document.createElement("button");
+			b.type = "button";
+			const n = document.createElement("span");
+			n.className = "n";
+			const label = document.createElement("span");
+			label.className = "label";
+			b.append(n, label);
+			li.append(b);
+		}
 		b.dataset.step = s;
 		b.disabled = !open[i];
 		b.title = name(s);
-		if (i === at) b.setAttribute("aria-current", "step");
-		const n = document.createElement("span");
-		n.className = "n";
-		n.textContent = i + 1;
-		const label = document.createElement("span");
-		label.className = "label";
-		label.textContent = name(s);
-		b.append(n, label);
-		li.append(b);
+		if (i === at) b.setAttribute("aria-current", "step"); else b.removeAttribute("aria-current");
+		b.querySelector(".n").textContent = i + 1;
+		b.querySelector(".label").textContent = name(s);
 		return li;
-	}));
+	});
+	if (lis.length !== list.children.length || lis.some((li, i) => list.children[i] !== li)) list.replaceChildren(...lis);
+	for (const li of lis) {
+		const fill = li.classList.contains("done") || li.classList.contains("now") || li.classList.contains("bad") ? "1" : "0";
+		const w = was.get(li.dataset.s);
+		li.dataset.fill = fill;
+		if (still) continue;
+		const r = li.getBoundingClientRect();
+		// to its new place and width, from its old; a new one grows from its left edge
+		if (w && (Math.abs(w.r.left - r.left) > 0.5 || Math.abs(w.r.width - r.width) > 0.5))
+			li.animate([{ transform: `translateX(${w.r.left - r.left}px) scaleX(${w.r.width / r.width})` }, { transform: "none" }],
+				{ duration: 520, easing: REF_SPRING });
+		else if (!w && was.size) li.animate([{ transform: "scaleX(0)", opacity: 0 }, { transform: "none", opacity: 1 }], { duration: 520, easing: REF_SPRING });
+		// filled, or emptied, along its length
+		const from = w ? w.fill : "0";
+		if (from !== fill && (w || fill === "1"))
+			li.firstElementChild.animate([{ backgroundSize: (from === "1" ? "100%" : "0%") + " 100%, 100% 100%" }, { backgroundSize: (fill === "1" ? "100%" : "0%") + " 100%, 100% 100%" }],
+				{ duration: 520, easing: REF_SPRING });
+	}
 }
 
 // The chosen handheld, large, with the site's facts for it (3d/devices.json)

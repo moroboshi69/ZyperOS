@@ -365,14 +365,20 @@ picture { display: contents; }
 	padding: 5px 0;
 	border: 0;
 	border-radius: 0;
-	background: var(--track) content-box;
-	transition: background var(--quick) var(--out);
+	/* two layers: the fill over the empty bar, its width the step's progress (app.js renderTrack eases it) */
+	--fill-c: var(--mark);
+	background-image: linear-gradient(var(--fill-c), var(--fill-c)), linear-gradient(var(--track), var(--track));
+	background-clip: content-box;
+	background-origin: content-box;
+	background-repeat: no-repeat;
+	background-position: left center, left center;
+	background-size: 0% 100%, 100% 100%;
 }
-.track .done button { background: var(--mark) content-box; }
-.track .now button { background: var(--mark) content-box; }
-.track .bad button { background: var(--warning) content-box; }
+.track li { transform-origin: left center; }
+.track .done button, .track .now button { background-size: 100% 100%, 100% 100%; }
+.track .bad button { --fill-c: var(--warning); background-size: 100% 100%, 100% 100%; }
 .track button:not(:disabled) { cursor: pointer; }
-.track button:not(:disabled):hover { background: var(--text-soft) content-box; }
+.track button:not(:disabled):hover { --fill-c: var(--text-soft); background-image: linear-gradient(var(--fill-c), var(--fill-c)), linear-gradient(var(--text-soft), var(--text-soft)); }
 .track button:active:not(:disabled) { transform: none; }
 .track .n, .track .label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 
