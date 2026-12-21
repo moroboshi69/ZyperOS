@@ -2412,3 +2412,8 @@ section[data-step=compress] #quality-card { margin: 0 0 10px; }
 .help-path li.here .t { color: var(--accent); }
 .help-path li.here::before { background: linear-gradient(var(--accent), var(--edge)); }
 .help-path li.end .dot { border-style: dashed; color: var(--text); }
+
+/* Return presses it (app.js, keyDraw): a ring while the keyboard's in use, and the key named in the marquee */
+.kb-ring { outline: 2px solid var(--accent); outline-offset: 3px; }
+.mq kbd, #note-key kbd { display: inline-block; padding: 0 6px; margin: 0 2px; border-radius: 5px; border: 1px solid var(--edge); border-bottom-width: 2px;
+	font: inherit; font-size: .92em; line-height: 1.5; color: var(--text); background: var(--raised, rgba(255, 255, 255, .06)); }

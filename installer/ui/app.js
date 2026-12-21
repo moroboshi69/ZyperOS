@@ -1080,12 +1080,50 @@ function cueCheck() {
 	cue.kick = requestAnimationFrame(() => {
 		cue.kick = 0;
 		const el = cueTarget();
+		keyDraw();
 		if (el === cue.el) return;
 		cueStop();
 		cue.el = el; cue.used = false; cue.fresh = true;
 		if (el) cueLater(0);
 	});
 }
+// ---- Return presses what the pointer shows (the user, 2026-12-21): the default button, as in macOS dialogs and
+// installers. Not from a text field, a menu or a control with the keyboard (they keep their own Return), and never
+// the button that writes the card. With the keyboard in use it has a ring, and the marquee says so; mouse users aren't
+// told about keys
+const kb = { on: false, el: null };
+const WRITES = new Set(["review", "summary", "imp-review"]);
+function keyTarget() {
+	const t = cueTarget();
+	return t && !(t.id === "next" && state.screen === "main" && WRITES.has(state.step)) ? t : null;
+}
+function keyDraw() {
+	const t = kb.on ? keyTarget() : null;
+	if (kb.el !== t) { if (kb.el) kb.el.classList.remove("kb-ring"); if (t) t.classList.add("kb-ring"); kb.el = t; }
+	const say = $("note-key");
+	const name = t ? (t.textContent || "").trim() : "";
+	const key = name ? "Press Return for " + name : "";
+	if (say.dataset.key !== key) {
+		say.dataset.key = key;
+		const ref = t ? (t.id ? "#" + t.id : t.matches("[data-mk-add]") ? ".go[data-mk-add]" : t.matches("[data-sx-add]") ? ".go[data-sx-add]" : "") : "";
+		if (key) say.replaceChildren("Press ", Object.assign(document.createElement("kbd"), { textContent: "Return" }), " for ",
+			Object.assign(document.createElement("span"), { className: "btn-ref", textContent: name }));
+		else say.replaceChildren();
+		if (ref) say.querySelector(".btn-ref").dataset.ref = ref;
+	}
+}
+document.addEventListener("keydown", (e) => {
+	if (e.key === "Tab") { kb.on = true; return keyDraw(); }
+	if (e.key !== "Enter" || e.repeat || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || e.defaultPrevented || e.isComposing) return;
+	if (e.target.closest && e.target.closest('input, textarea, select, button, a, summary, label, [contenteditable], [role="button"], [role="radio"], [role="checkbox"], [role="switch"], [role="tab"], [role="option"], [role="menuitem"]')) return;
+	const t = keyTarget();
+	if (!t) return;
+	e.preventDefault();
+	kb.on = true;
+	t.click();
+	keyDraw();
+});
+document.addEventListener("pointerdown", () => { if (kb.on) { kb.on = false; keyDraw(); } }, true);
 new MutationObserver((list) => { if (list.some((m) => !cue.arrow || !cue.arrow.contains(m.target))) cueCheck(); })
 	.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["hidden", "disabled", "class", "inert", "aria-modal"] });
 addEventListener("resize", cueCheck);
