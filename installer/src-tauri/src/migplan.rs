@@ -102,7 +102,8 @@ pub struct Item {
     /// The shelf it is for, where it is a shelf's
     pub shelf: Option<String>,
     /// The folder on the card it comes over with, whole or not at all: a PSP save, its files one save together
-    /// (PSP/SAVEDATA/<its id>), copied only where the card has no folder of that name, never mixed with one there
+    /// (PSP/SAVEDATA/<its id>), copied where the card has no folder of that name or an older one (moved whole to a
+    /// backup first), never mixed with one there
     #[serde(default)]
     pub whole: Option<String>,
     /// The saves it holds, for a Dreamcast memory card
