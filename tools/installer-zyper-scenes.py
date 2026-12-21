@@ -1073,6 +1073,26 @@ def best_in_show():
         f.append(party(pod + [lay("Z:hop-%d" % i, x, y), lay(ROSETTE, x + 34, y + ry - 2 - round(10 * math.sin(math.pi * t)))], k)); k += 1
     for i in range(26):
         f.append(party(pod + [lay("Z:proud-%d" % (i % 6), TX, TY), lay(ROSETTE, TX + 34, TY + ry)], k)); k += 1
+    # Back to the start without a cut (the user, 2026-12-21: he had jumped from the podium back off the left): he hops
+    # down off its far side and prances off the right edge with his rosette, the last confetti settling; the scene
+    # begins again with him trotting in from the left
+    def falling(layers):
+        for c in conf:
+            layers.append(lay(c[2], c[0], c[1]))
+            c[1] += 2
+        conf[:] = [c for c in conf if c[1] < GROUND]
+        return layers
+    DX = TX + 24
+    for i in range(6):
+        t = i / 5
+        x = round(TX + (DX - TX) * t); y = round(TY * (1 - t) - 6 * math.sin(math.pi * t))
+        f.append(falling(pod + [lay("Z:hop-%d" % i, x, y), lay(ROSETTE, x + 34, y + ry)]))
+    x = DX
+    i = 0
+    while x < W or conf:
+        x += 7
+        f.append(falling(pod + ([lay("Z:prance-%d" % (i % 8), x, 0), lay(ROSETTE, x + 34, ry)] if x < W else [])))
+        i += 1
     return {"ms": 70, "frames": f}
 
 
