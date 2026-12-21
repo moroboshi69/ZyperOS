@@ -6001,6 +6001,19 @@ for (const b of document.querySelectorAll(".gt-sort[data-csort]")) {
 // ---- a game's info sheet ----------------------------------------------------
 
 // An element: its tag, its attributes (class, text, on<event>), its children
+// ---- one look for a button at work (the user, 2026-12-21): the same spinner and a word on what it's doing; both labels
+// stacked in one cell, so the button keeps the wider of its two widths and nothing beside it moves
+function busyButton(attrs, idle, working) {
+	return h("button", { type: "button", ...attrs, class: ((attrs && attrs.class) || "") + " bz" },
+		h("span", { class: "bz-a", text: idle }), h("span", { class: "bz-b", "aria-hidden": "true" }, h("i", { class: "spin" }), working));
+}
+function busySet(b, on) {
+	b.setAttribute("aria-busy", String(on));
+	b.disabled = on;
+	b.querySelector(".bz-a").setAttribute("aria-hidden", String(on));
+	b.querySelector(".bz-b").setAttribute("aria-hidden", String(!on));
+	return b;
+}
 function h(tag, attrs, ...kids) {
 	const e = document.createElement(tag);
 	for (const [k, v] of Object.entries(attrs || {})) {
@@ -6585,15 +6598,14 @@ function sheetMusic(body, card, path, ext) {
 // puts games, as Beehive saves a playlist's (game_save_music)
 function musicSave(card, path) {
 	const ask = sheet.ask, x = sheet.list[sheet.at];
-	const b = h("button", { type: "button", class: "link", text: "Save all to " + (isMac ? "Mac" : "computer"), title: "Save every track into a new folder, with a playlist, as stored: Ogg Vorbis or FLAC." });
+	const b = busyButton({ class: "link", title: "Save every track into a new folder, with a playlist, as stored: Ogg Vorbis or FLAC." }, "Save all to " + (isMac ? "Mac" : "computer"), "Saving…");
 	b.onclick = (e) => {
 		e.preventDefault();
-		b.disabled = true;
-		b.textContent = "Saving…";
+		busySet(b, true);
 		invoke("backup_folder").then((dest) => invoke("game_save_music", { card, path, game: x.name, dest })).then((dir) => {
 			if (ask !== sheet.ask) return;
 			b.replaceWith(h("span", null, "Saved. ", h("button", { type: "button", class: "link", text: isMac ? "Show in Finder" : "Show in its folder", onclick: (e) => { e.preventDefault(); invoke("show_backup", { dir }); } })));
-		}, (err) => { if (ask !== sheet.ask) return; b.disabled = false; b.textContent = sentence(String(err)); b.classList.add("bad"); });
+		}, (err) => { if (ask !== sheet.ask) return; busySet(b, false); b.classList.remove("bz"); b.textContent = sentence(String(err)); b.classList.add("bad"); });
 	};
 	return b;
 }

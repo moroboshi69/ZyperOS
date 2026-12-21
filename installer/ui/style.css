@@ -2422,3 +2422,10 @@ section[data-step=compress] #quality-card { margin: 0 0 10px; }
 .tag-restored { flex: none; display: inline-block; margin-left: 8px; padding: 0 7px; border-radius: 999px; font-size: 10.5px; font-weight: 600; line-height: 17px;
 	letter-spacing: .02em; color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); white-space: nowrap; vertical-align: 1px; }
 .tag-restored[hidden] { display: none; }
+
+/* A button at work (app.js, busyButton): its two labels in one cell, the wider setting its width; a spinner and a word
+   on what it's doing while it works */
+.bz { display: inline-grid; }
+.bz > span { grid-area: 1 / 1; display: inline-flex; align-items: center; justify-content: center; gap: 6px; transition: opacity .2s, visibility .2s; }
+.bz .spin { width: 12px; height: 12px; border-width: 1.5px; }
+.bz:not([aria-busy="true"]) > .bz-b, .bz[aria-busy="true"] > .bz-a { opacity: 0; visibility: hidden; }

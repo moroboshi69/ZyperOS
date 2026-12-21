@@ -239,7 +239,7 @@
 			h("span", { class: "sum-k" }, h("span", { class: "imp-sw-gap" }), icon("saves"), "Memory cards"),
 			h("span", { class: "sum-v", text: s.split ? "PlayStation, read from the card's Linux partition" : "PlayStation, on the card's Linux partition" }),
 			h("span", { class: "sum-s" }, s.split ? (n ? many(n, "save") : "None there")
-				: h("button", { type: "button", class: "link imp-linux-b", "data-imp-linux": "1", disabled: M.linuxBusy ? "" : null, text: M.linuxBusy ? "Reading…" : "Read" })),
+				: busySet(busyButton({ class: "link imp-linux-b", "data-imp-linux": "1" }, "Read", "Reading…"), !!M.linuxBusy)),
 			gap ? h("span", { class: "imp-chev-gap" }) : null);
 	}
 	// what isn't copied, a line a reason
