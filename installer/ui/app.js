@@ -7437,24 +7437,42 @@ function renderSpace() {
 	if (box.hidden) return renderCardNote();
 	const total = card.size_bytes, free = room ? room.bytes : card.free_bytes, used = total - free;
 	const pct = (n) => Math.max(0, Math.min(100, n / total * 100)) + "%";
-	const bar = h("span", { class: "free-bar" }, h("i", { style: "width:" + pct(used) }));
-	let text, tip;
+	// (one bar, kept: its parts ease to their new widths on the spring as games are selected, never jumping)
+	const bar = box.querySelector(":scope > .free-bar") || h("span", { class: "free-bar" }, h("i", { class: "used" }), h("i", { class: "need" }));
+	const [usedI, needI] = bar.children;
+	const ease = (el, left, width) => {
+		const from = [el.style.left, el.style.width];
+		if (from[0] === left && from[1] === width) return;
+		const was = el.isConnected ? [getComputedStyle(el).left, getComputedStyle(el).width] : null;
+		el.style.left = left; el.style.width = width;
+		if (was && !matchMedia("(prefers-reduced-motion: reduce)").matches)
+			el.animate([{ left: was[0], width: was[1] }, { left, width }], { duration: 520, easing: REF_SPRING });
+	};
+	ease(usedI, "0%", pct(used));
+	let text, tip, near = false;
 	if (g.view === "card") {
 		// (Audio and Video's list: its folders selected)
 		const sel = state.av.kind === "audio" ? (state.av.card || []).filter((x) => state.av.cdel.has(x.kind + "\n" + x.name)) : cardPicked();
 		const frees = sel.reduce((t, x) => t + x.bytes + (x.art || 0) + (x.video || 0), 0);
 		text = sel.length ? size(free) + " free · deleting " + sel.length.toLocaleString() + " frees " + size(frees) : size(free) + " free of " + size(total);
 		tip = "Space on the card. Deleting the selected games frees their files, box art, videos and saves.";
+		ease(needI, pct(used), "0%");
 	} else {
 		renderSpace.over = need > free;
-		bar.append(h("i", { class: "need", style: "left:" + pct(used) + ";width:" + pct(Math.min(need, free)) }));
+		// amber once what's selected fills the card past 85%, red past full (the user, 2026-12-21)
+		near = !renderSpace.over && used + need > total * 0.85;
+		ease(needI, pct(used), pct(Math.min(need, free)));
 		const of = room ? (room.exact ? "" : "~ ") + size(free) + " for games" : size(free) + " free";
-		text = renderSpace.over ? "Needs " + size(need) + ", " + of : of + " · " + size(need) + " selected";
-		tip = (room ? "Room for games on the card" : "Card space") + " and the size of what's selected, compressed"
+		text = renderSpace.over ? "Over by " + size(need - free) : of + " · " + size(need) + " selected";
+		tip = (renderSpace.over ? "Needs " + size(need) + ", " + of + ". " : "") + (room ? "Room for games on the card" : "Card space") + " and the size of what's selected, compressed"
 			+ (saved > 0 ? " · Compressing saves ~ " + size(saved) : "");
 	}
 	box.classList.toggle("over", renderSpace.over);
-	box.replaceChildren(bar, text);
+	box.classList.toggle("near", near);
+	// (the words alone change when the bar's already there)
+	if (bar.parentNode !== box || box.lastChild === bar) box.replaceChildren(bar, text);
+	else if (box.dataset.said !== text) box.lastChild.textContent = text;
+	box.dataset.said = text;
 	box.title = tip;
 	renderCardNote();
 }

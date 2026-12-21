@@ -2004,6 +2004,8 @@ section[data-step=compress] #quality-card { margin: 0 0 10px; }
 .free-bar i.need { background: var(--accent-ink); }
 .free.over { color: var(--warning); }
 .free.over .free-bar i.need { background: var(--warning); }
+.free.near .free-bar i.need { background: #e0a92a; }
+.free-bar i { transition: background-color .3s; }
 #ct-del:not([disabled]) { color: var(--warning); }
 /* what can't happen on the card */
 .card-note { margin: 4px 0 8px; padding: 8px 12px; border-radius: 8px; font-size: var(--meta); color: var(--warning); background: rgba(255, 170, 60, 0.08); border: 1px solid rgba(255, 170, 60, 0.3); }
