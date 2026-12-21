@@ -1531,9 +1531,9 @@ const HEADS = {
 };
 
 // The footer's words while choosing: the pick on this page, by name
-function pickSaid(card) {
+function pickSaid(card, step = state.step) {
 	const say = (x) => x ? x + " selected" : "";
-	switch (state.step) {
+	switch (step) {
 	case "device": return say(state.device && (DEVICES.find((x) => x.id === state.device) || {}).name);
 	case "setup": return say(state.setup === "now" ? "Add games now" : state.setup === "later" ? "Add games later" : "");
 	case "card": return say(card && cardFull(card));
@@ -1686,6 +1686,9 @@ function renderNow() {
 	const locked = !!state.install && state.install.how !== "failed" && at <= f.indexOf("games");
 	$("back").classList.toggle("gone", at <= 0 || locked);
 	if (at > 0) footLabel($("back"), TRACK[f[at - 1]], -1);
+	// its tooltip: what's chosen on that page, so nobody goes back just to look (the user, 2026-12-21)
+	const was = at > 0 ? pickSaid(card, f[at - 1]).replace(/ selected$/, "") : "";
+	if (was) $("back").dataset.tip = TRACK[f[at - 1]] + ": " + was; else delete $("back").dataset.tip;
 	const nextB = $("next");
 	// (the Migration Assistant's Review too, migration.js)
 	const review = state.step === "review" || state.step === "imp-review" || (state.step === "summary" && !state.install);
