@@ -1155,16 +1155,19 @@ def clone():
         if i >= 6:
             layers.append(lay(SPARK_S, 70 + (i % 2) * 8, 14 + i))
         f.append([l for l in layers if l])
-    # the copy snaps back in like a rubber band; he wobbles
-    for i, x in enumerate((CX - 4, CX + 10, ZX - 8, ZX)):
-        f.append(fl() + [lay(ghost("look-0"), x, 0, False, 0.65 - 0.12 * i), me("look-0")])
+    # he goes into the copy, not it into him (the user, 2026-12-21: the copy is the main one now): he slides to it,
+    # fading, as it firms up
+    for i, x in enumerate((ZX - 4, ZX - 12, CX + 22, CX + 12, CX + 5, CX)):
+        f.append(fl() + [lay(ghost("look-0"), CX, 0, False, round(0.6 + 0.07 * i, 2)), lay("Z:look-0", x, 0, True, round(1 - 0.16 * i, 2))])
+    # a flash, and the copy is him: a wobble, sparks
     for i in range(6):
-        layers = fl() + [me("boing-%d" % i)]
+        layers = fl() + [lay("Z:boing-%d" % i, CX, 0)]
         if i < 3:
-            layers += [lay(SPARK, ZX + 4 - i * 4, 10 - i * 2), lay(SPARK_S, ZX + 36 + i * 4, 12 - i * 2)]
+            layers += [lay(SPARK, CX + 4 - i * 4, 10 - i * 2), lay(SPARK_S, CX + 36 + i * 4, 12 - i * 2)]
         f.append(layers)
-    # back to his file, wagging
-    for i in range(14):
+    # back over to his file, to where the scene begins, wagging
+    walk(f, "walk", 8, CX, ZX, 7, fl())
+    for i in range(12):
         f.append(fl() + [lay("Z:wag-%d" % (i % 6), ZX, 0)])
     return {"ms": 70, "frames": f}
 
