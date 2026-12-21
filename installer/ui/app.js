@@ -988,7 +988,8 @@ document.addEventListener("click", (e) => {
 // full (Systems), Add Folders… while there are no games, Done when it's finished, else Next once it's on. Nothing
 // while the page waits on a pick among equals (an arrow on one would read as a recommendation), never on Erase
 // and Install, and nothing while a dialog or menu is open. It repeats until anything's clicked, typed or scrolled,
-// then waits a quiet spell and starts again; clicking the control itself ends it there. It sits below the control,
+// then waits a quiet spell and starts again; clicking the control itself ends it there. A new page's (or a newly
+// turned-on) control is shown at once, the quiet spell or not: the click that brought it is what it answers. It sits below the control,
 // as a tooltip does; above, left or right only where there's no room below or it would cover something
 const CUE = { gap: 2500, quiet: 10000, size: 14, off: 10, bob: 4, play: 2200 };
 function cueTarget() {
@@ -1007,7 +1008,7 @@ function cueTarget() {
 	const next = $("next");
 	return shown(next) && !next.disabled && !next.classList.contains("erase") && !next.classList.contains("dl") ? next : null;
 }
-const cue = { el: null, used: false, timer: 0, quietTill: 0, arrow: null, kick: 0 };
+const cue = { el: null, used: false, fresh: false, timer: 0, quietTill: 0, arrow: null, kick: 0 };
 // what the arrow would cover at a point: a control, a picture, or words, not a panel's background
 const covers = (x, y) => document.elementsFromPoint(x, y).some((e) => e !== cue.arrow && !cue.arrow.contains(e)
 	&& (e.matches("button, a, input, select, textarea, label, img, svg, canvas, video")
@@ -1051,13 +1052,14 @@ function cueLater(wait) {
 	clearTimeout(cue.timer);
 	cue.timer = setTimeout(async () => {
 		const quiet = cue.quietTill - performance.now();
-		if (quiet > 0) return cueLater(quiet);
+		if (quiet > 0 && !cue.fresh) return cueLater(quiet);
 		const moving = document.getAnimations().filter((a) => a.id !== "cue" && a.playState === "running" && isFinite(a.effect?.getComputedTiming().endTime));
 		if (moving.length) { await Promise.allSettled(moving.map((a) => a.finished)); return cueLater(0); }
 		const el = cueTarget();
-		if (el !== cue.el) { cue.el = el; cue.used = false; }
+		if (el !== cue.el) { cue.el = el; cue.used = false; cue.fresh = true; }
 		if (!el || cue.used) return;
 		cuePlay(el);
+		cue.fresh = false;
 		cueLater(CUE.play + CUE.gap);
 	}, Math.max(0, wait));
 }
@@ -1069,7 +1071,7 @@ function cueCheck() {
 		const el = cueTarget();
 		if (el === cue.el) return;
 		cueStop();
-		cue.el = el; cue.used = false;
+		cue.el = el; cue.used = false; cue.fresh = true;
 		if (el) cueLater(0);
 	});
 }
@@ -1080,6 +1082,7 @@ addEventListener("resize", cueCheck);
 for (const type of ["pointerdown", "keydown", "wheel"]) addEventListener(type, (e) => {
 	if (type === "pointerdown" && cue.el && cue.el.contains(e.target)) cue.used = true;
 	cue.quietTill = performance.now() + CUE.quiet;
+	cue.fresh = false;
 	cueStop();
 	if (cue.el && !cue.used) cueLater(CUE.quiet);
 }, { capture: true, passive: true });
