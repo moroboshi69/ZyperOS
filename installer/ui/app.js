@@ -11069,12 +11069,50 @@ function renderMediaLooking() {
 	bar.style.width = counted ? ((p.done + 1) / p.total * 100) + "%" : "";
 }
 
+// The wait box slides open and shut on the shared spring, so what's under it glides down and back, never jumps
+function waitShow(box, on) {
+	const shutting = box.dataset.shutting === "1";
+	if (on ? !box.hidden && !shutting : box.hidden || shutting) return;
+	const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+	for (const a of box.getAnimations()) if (a.id === "wait-fold") a.cancel();
+	const shut = { height: "0px", paddingTop: "0px", paddingBottom: "0px", marginTop: "0px", marginBottom: "0px", borderTopWidth: "0px", borderBottomWidth: "0px", opacity: 0, overflow: "clip" };
+	if (on) {
+		delete box.dataset.shutting;
+		box.hidden = false;
+		if (still) return;
+		const h = box.getBoundingClientRect().height;
+		box.animate([shut, { height: h + "px", opacity: 1, overflow: "clip" }], { duration: 420, easing: REF_SPRING }).id = "wait-fold";
+		return;
+	}
+	if (still) { box.hidden = true; return; }
+	box.dataset.shutting = "1";
+	const a = box.animate([{ height: box.getBoundingClientRect().height + "px", opacity: 1, overflow: "clip" }, shut], { duration: 420, easing: REF_SPRING, fill: "forwards" });
+	a.id = "wait-fold";
+	a.finished.then(() => { delete box.dataset.shutting; box.hidden = true; a.cancel(); }, () => {});
+}
+
 // Please wait, where the games will be: the look's stage, its bar, about how
 // long is left, with Zyper digging
+// Easy shows only its own box (#basic: style.css, .step.is-basic), so there the wait goes in it, above its list (the
+// user, 2026-12-21: Easy had only the status line's ring, nothing that said files were being found), and is shown
+// while BIOS files or audio and video are looked through too: those have their own lines in Advanced's lists
+const waitHome = { parent: null, next: null };
 function renderWait() {
 	const g = state.games, p = g.progress;
 	const box = $("games-wait");
-	box.hidden = !g.scanning;
+	if (!waitHome.parent) { waitHome.parent = box.parentElement; waitHome.next = box.nextSibling; }
+	const easy = state.basic;
+	if (easy && box.parentElement !== $("basic")) $("basic").insertBefore(box, $("basic-tiles"));
+	if (!easy && box.parentElement !== waitHome.parent) waitHome.parent.insertBefore(box, waitHome.next);
+	const other = easy && !g.scanning && (g.biosLooking || avLooking());
+	waitShow(box, g.scanning || other);
+	if (other) {
+		$("wait-title").textContent = "Please wait: finding your files";
+		$("wait-what").textContent = g.biosLooking ? "Looking for BIOS files" : "Looking through your audio and video";
+		$("wait-bar").parentElement.classList.add("unknown");
+		$("wait-bar").style.width = "";
+		return;
+	}
 	if (!g.scanning) return;
 	const stage = (p && p.stage) || "looking";
 	const counted = stage === "reading" || stage === "checking" || stage === "media";

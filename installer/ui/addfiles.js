@@ -1763,8 +1763,11 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		// the search (addfiles.css, #gt-tools > .mk-filter), and the menu was cut to the button's own height
 		const at = chipBar.querySelector(".mk-fbtn").getBoundingClientRect();
 		menu.classList.add("mk-fmenu-out");
-		menu.style.left = Math.round(at.left) + "px"; menu.style.top = Math.round(at.bottom + 4) + "px";
+		menu.style.top = Math.round(at.bottom + 4) + "px";
 		d.body.append(menu);
+		// from the button's left edge, or where that runs past the window (a narrow one), its right edge on the button's
+		const mw = menu.offsetWidth, vw = d.documentElement.clientWidth;
+		menu.style.left = Math.round(at.left + mw + 8 > vw ? Math.max(8, at.right - mw) : at.left) + "px";
 	};
 	// (placed on the window: the page moving under it puts it away)
 	d.addEventListener("scroll", (e) => { const m = d.querySelector(".mk-fmenu"); if (m && !(e.target.nodeType === 1 && m.contains(e.target))) m.remove(); }, true);
