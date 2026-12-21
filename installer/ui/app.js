@@ -618,7 +618,7 @@ function chainCard(card) {
 	renderTrack(selected());
 	$("copy-now").textContent = "Starting";
 	// The erase gave the card a new identity (its new ZYPEROS partition's
-	// id): the session kept at Copy Files is saved again with it, or a
+	// id): the session kept at Save to Card is saved again with it, or a
 	// resume would take it for a different card. (sessionMark keeps the
 	// saved session as it was when nothing of Add games is chosen now, and
 	// the action here is the write's)
@@ -866,10 +866,10 @@ function flow(card) {
 // ---- ZyperOS installed while the files are chosen -------------------------
 // A New Install with games now: Erase and Install starts the write and goes
 // on to Add Files (installFirst); the write goes on in the background, on
-// its ring at the top left; Copy Files (copyFiles) opens the progress page,
+// its ring at the top left; Save to Card (copyFiles) opens the progress page,
 // where ZyperOS has a panel above Compressing and Copying, and the copy
 // waits for it. state.install: { card, device, release, how: write, check,
-// done or failed, f (0 to 1), error, copy (Copy Files clicked), over }
+// done or failed, f (0 to 1), error, copy (Save to Card clicked), over }
 
 // The write's phases, as one share of the whole: the image written, read
 // back, then the games partition written and read back (writer.rs)
@@ -888,7 +888,7 @@ function installProgress(p) {
 	installPanel();
 }
 
-// The write ended: on to the copy if Copy Files was clicked, else the ring
+// The write ended: on to the copy if Save to Card was clicked, else the ring
 // says so and the copy starts when it is
 function installEnd(f) {
 	const s = state.install;
@@ -902,7 +902,11 @@ function installEnd(f) {
 	render();
 }
 
-// Copy Files: what was chosen, checked as Add games checks it, and the
+// The button that makes the SD card's changes, as the footer names it in this flow: Save to Card, or with
+// ZyperOS updated, Update Card (a note that says which button to click names it, so it's the one on screen)
+function saveName() { return state.action === "update" ? "Update Card" : state.action === "drive" ? "Copy the Update" : "Save to Card"; }
+
+// Save to Card: what was chosen, checked as Add games checks it, and the
 // progress page; compressing starts at once, the copy once ZyperOS is on
 async function copyFiles() {
 	const s = state.install;
@@ -945,7 +949,7 @@ async function copyFiles() {
 	if (s.how === "done") installGoOn();
 }
 
-// ZyperOS on, Copy Files clicked: the files go on (chainGames), or with
+// ZyperOS on, Save to Card clicked: the files go on (chainGames), or with
 // none chosen, the finished page
 function installGoOn() {
 	installPanel();
@@ -1168,7 +1172,7 @@ function problem(step, card) {
 		for (const x of extraRows()) if (x.what) return { text: x.what + ".", wait: true };
 		// Games, BIOS files, or both: BIOS files alone go on too (and PICO-8
 		// or PortMaster alone)
-		// (and changes to the SD card alone go on too: they're made at Copy Files, so with nothing else
+		// (and changes to the SD card alone go on too: they're made at Save to Card, so with nothing else
 		// to copy, Next is still the way to them; addfiles.js, __mkPending, counts every one waiting)
 		const cardWaits = (window.__mkPending ? window.__mkPending() : cardStage.length) + (soundWaits() ? 1 : 0) > 0;
 		const bios = biosPicks().length > 0 || pico8Sends() || pmSends() || cardArtList().length > 0 || avPicks().length > 0 || cardWaits;
@@ -1282,7 +1286,7 @@ function next() {
 	if (state.step === "games") state.games.compressIds = [];
 	const f = flow(card);
 	const i = f.indexOf(state.step);
-	// New Install: the last page's Copy Files
+	// New Install: the last page's Save to Card
 	if (state.install && i + 1 >= f.length) { sfx("next"); return copyFiles(); }
 	if (i < 0 || i + 1 >= f.length) return;
 	// on to the erase's warning: a bonk, not a chime
@@ -1486,7 +1490,7 @@ function renderNow() {
 	const nextB = $("next");
 	const review = state.step === "review" || (state.step === "summary" && !state.install);
 	nextB.disabled = !!stop && !stop.reading;
-	footLabel(nextB, !review ? TRACK[f[at + 1]] || (state.install ? "Copy Files" : "Next") : state.action === "games" ? (state.session.resume ? "Resume" : picked().length ? "Copy Files" : biosPicks().length && !pico8Sends() && !pmSends() ? "Copy BIOS Files" : "Copy Files")
+	footLabel(nextB, !review ? TRACK[f[at + 1]] || (state.install ? "Save to Card" : "Next") : state.action === "games" ? (state.session.resume ? "Resume" : "Save to Card")
 		: state.action === "fresh" ? "Erase and Install" : state.action === "drive" ? "Copy the Update" : "Update Card", 1);
 	nextB.classList.toggle("erase", state.step === "review" && state.action === "fresh");
 	// New Install: "Downloading ZyperOS" while the image downloads, filled
@@ -1598,7 +1602,7 @@ function statusJobs() {
 		const pct = Math.round(s.f * 100) + "%", rel = s.release ? " " + String(s.release).replace(/^v/, "") : "";
 		jobs.push({ key: "install", ...(s.how === "failed" ? { state: "failed", label: "Installing ZyperOS failed", pct: "", frac: 0,
 				title: s.error + " Go back to Review to install again." }
-			: s.how === "done" ? { state: "done", label: "ZyperOS installed", pct: "", frac: 1, title: "ZyperOS" + rel + " is on the card. Copy Files copies your files." }
+			: s.how === "done" ? { state: "done", label: "ZyperOS installed", pct: "", frac: 1, title: "ZyperOS" + rel + " is on the card. Save to Card copies your files." }
 			: { state: "down", label: (s.how === "check" ? "Checking" : "Installing") + " ZyperOS ·", pct, frac: s.f,
 				title: (s.how === "check" ? "Reading the card back to check ZyperOS" + rel : "Installing ZyperOS" + rel) + " · " + pct + ". Your files are copied once it's done." }) });
 	}
@@ -1630,8 +1634,8 @@ function statusJobs() {
 	// The card's videos' sound fixed (soundfix.rs): MP3 sound labeled as MP4 audio, which the handheld plays silent
 	const sf = state.soundFix;
 	if (!page && sf && sf.show) jobs.push({ key: "sound", ...(sf.error ? { state: "failed", label: "Checking video and sound stopped", pct: "", frac: 0, title: sentence(sf.error) }
-		: sf.over ? { state: "done", label: sf.needs.length ? "Sound fix for " + plural(sf.needs.length, "video", "videos") + (sf.no ? " reverted" : " at Copy Files") : "Video and sound checked", pct: "", frac: 1,
-			title: sf.needs.length ? plural(sf.needs.length, "video", "videos") + " on the card have MP3 sound labeled so the handheld plays them silent: " + (sf.no ? "left as they are (reverted)." : "relabeled at Copy Files.") : "Every video on the card plays with sound." }
+		: sf.over ? { state: "done", label: sf.needs.length ? "Sound fix for " + plural(sf.needs.length, "video", "videos") + (sf.no ? " reverted" : " on save") : "Video and sound checked", pct: "", frac: 1,
+			title: sf.needs.length ? plural(sf.needs.length, "video", "videos") + " on the card have MP3 sound labeled so the handheld plays them silent: " + (sf.no ? "left as they are (reverted)." : "relabeled on save.") : "Every video on the card plays with sound." }
 		: { state: "down", label: "Checking video and sound ·", pct: Math.min(sf.done + 1, sf.all || 1) + " of " + (sf.all || "…"), frac: sf.all ? sf.done / sf.all : 0, title: "Checking each video on the card for sound the handheld can't play." }) });
 	// Compress now: games and audio on one ring, counted together
 	const a = state.ahead, v = state.aheadAv;
@@ -2556,8 +2560,8 @@ function addable() {
 	const g = state.games;
 	if (!g.scan) return [];
 	if (memo && memo.addable) return memo.addable;
-	// (kept while the look, its folders and the games Copy Files turned away are the same: the folder list and the
-	// look are replaced, never changed in place; refused only grows, at Copy Files' check)
+	// (kept while the look, its folders and the games Save to Card turned away are the same: the folder list and the
+	// look are replaced, never changed in place; refused only grows, at Save to Card' check)
 	const a = ADDABLE;
 	if (a.scan !== g.scan || a.paths !== g.paths || a.refused !== g.refused || a.n !== g.refused.size) {
 		Object.assign(a, { scan: g.scan, paths: g.paths, refused: g.refused, n: g.refused.size,
@@ -2658,7 +2662,7 @@ function biosKnown() {
 }
 
 // A BIOS's copy on the card, and the player's to copy, by key: none for
-// one whose delete waits for Copy Files (biosGone)
+// one whose delete waits for Save to Card (biosGone)
 function biosGone(key) {
 	return cardStage.some((x) => x.key === "bios\n" + key);
 }
@@ -2841,7 +2845,7 @@ function renderBios() {
 	};
 	const sorted = rows.slice().sort((x, y) => need(x) - need(y));
 	const needed = sorted.filter(([b, n]) => !b.optional && n > 0);
-	// (one whose delete waits for Copy Files stays here, saying so)
+	// (one whose delete waits for Save to Card stays here, saying so)
 	const onCard = sorted.filter((r) => !needed.includes(r) && (biosOnCard(r[0].key) || biosGone(r[0].key)) && !biosMine(r[0].key));
 	const optional = sorted.filter((r) => !needed.includes(r) && !onCard.includes(r));
 	const groups = [["Needed by the selected games", needed], ["Already on the card", onCard], ["Optional", optional]];
@@ -2872,7 +2876,7 @@ function renderBios() {
 			st.textContent = "Not copied";
 			st.title = mine.path;
 		} else if (mine && mine.good) {
-			st.textContent = card && card.good ? "Replaces the card's" : "Copied from your files at Copy Files";
+			st.textContent = card && card.good ? "Replaces the card's" : "Copied from your files on save";
 			st.classList.add("good");
 			st.title = mine.path;
 		} else if (mine) {
@@ -2880,7 +2884,7 @@ function renderBios() {
 			st.classList.add("warn");
 			st.title = mine.path + " is no size a good copy of " + biosFile(b) + " is. It won't be copied.";
 		} else if (biosGone(b.key)) {
-			st.textContent = "Deleted at Copy Files";
+			st.textContent = "Deleted on save";
 			st.classList.add("warn");
 		} else if (card && card.good) {
 			st.textContent = "On the card";
@@ -2903,7 +2907,7 @@ function renderBios() {
 		const can = !!(mine && mine.good);
 		tick.disabled = !can;
 		tick.checked = can && !skip;
-		tick.title = can ? (skip ? "Not copied onto the card: select to copy it" : "Copied at Copy Files: deselect to leave it out")
+		tick.title = can ? (skip ? "Not copied onto the card: select to copy it" : "Copied on save: deselect to leave it out")
 			: "Nothing of yours to copy: click the row to choose your copy";
 		tick.setAttribute("aria-label", "Copy " + biosFile(b) + " onto the card");
 		r.append(tick, name, st, what);
@@ -3000,11 +3004,11 @@ $("bios-rows").addEventListener("click", async (e) => {
 	if (!yes) return render();
 	const card = selected();
 	if (!card) return;
-	// deleted at Copy Files, as every change to the card (its row says so; Undo takes it back)
+	// deleted at Save to Card, as every change to the card (its row says so; Undo takes it back)
 	const key = yes.dataset.biosYes, c = biosOnCard(key), b = (biosKnown() || []).find((x) => x.key === key);
 	g.biosAsk = null;
 	stageCard("Delete BIOS file “" + (c ? c.name : b ? biosFile(b) : key) + "”", ["card_bios_delete", { card: card.id, key }], "bios\n" + key);
-	if (window.cardToast) window.cardToast("“" + (c ? c.name : key) + "” deleted at Copy Files");
+	if (window.cardToast) window.cardToast("“" + (c ? c.name : key) + "” deleted on save");
 });
 
 // A row's box: copied or not; anywhere else in the row (or Enter or Space
@@ -4348,19 +4352,19 @@ function avDelAsk() {
 	const said = h("span", { class: "s-said", role: "status" });
 	const cancel = h("button", { type: "button", "data-cancel": "", text: "Cancel", onclick: () => delClose() });
 	const go = h("button", { type: "button", class: "go warn", text: "Delete" });
-	// deleted at Copy Files, as every change to the card: gone from the list until then (avGone), Undo takes it back
+	// deleted at Save to Card, as every change to the card: gone from the list until then (avGone), Undo takes it back
 	go.onclick = () => {
 		const names = list.map((x) => [x.kind, x.name]);
 		stageCard(n === 1 ? "Delete “" + list[0].name + "”" : "Delete " + n.toLocaleString() + " audio and video folders",
 			["card_audio_delete", { card: card.id, names }], "av\n" + names.map((x) => x.join("\t")).join("\n"), frees);
 		a.cdel.clear();
 		delClose();
-		if (window.cardToast) window.cardToast((n === 1 ? "“" + list[0].name + "”" : n.toLocaleString() + " folders") + " deleted at Copy Files");
+		if (window.cardToast) window.cardToast((n === 1 ? "“" + list[0].name + "”" : n.toLocaleString() + " folders") + " deleted on save");
 	};
 	$("del-box").replaceChildren(
 		h("h2", { id: "del-title", text: n === 1 ? "Delete this folder from the card?" : "Delete " + n.toLocaleString() + " folders from the card?" }),
 		h("p", { class: "del-names", text: names }),
-		h("p", { class: "s-note", text: "Frees about " + size(frees) + ". Deleted at Copy Files." }),
+		h("p", { class: "s-note", text: "Frees about " + size(frees) + ". Deleted on save." }),
 		h("div", { class: "p-foot" }, said, cancel, go));
 	$("del-veil").hidden = false;
 	go.focus();
@@ -4908,7 +4912,7 @@ function openSheetFor(card, id) {
 	if (at >= 0) sheetOpen(list, at, card);
 }
 
-// A card game a favorite on the handheld: a Favorite waiting for Copy Files shown as made
+// A card game a favorite on the handheld: a Favorite waiting for Save to Card shown as made
 function favOf(x) {
 	const fav = stagedFor(x).filter((c) => c.call[0] === "card_set" && c.call[1].change.what === "favorite").pop();
 	return !!(fav ? fav.call[1].change.value : x.favorite);
@@ -5011,7 +5015,7 @@ function freshCard(rows, all, card) {
 		const x = byKey.get(k);
 		const old = r.querySelector(".art");
 		if (x && old) old.replaceWith(artCell(x, true));
-		// (its star: a Favorite waiting for Copy Files)
+		// (its star: a Favorite waiting for Save to Card)
 		const star = r.querySelector(".gt-fav"), on = x && favOf(x);
 		if (x && !!star !== on) { if (star) star.remove(); else r.querySelector(".gt-name > .gt-title").before(favStar()); }
 		// once, from when the row was first drawn: drawn again (a sort, a
@@ -5216,7 +5220,7 @@ document.addEventListener("click", (e) => {
 	rowMenu({ preventDefault() {}, clientX: r.left, clientY: r.bottom + 4 }, [h("div", { class: "mh legend" },
 		h("p", null, h("span", { class: "art has", text: "✓" }), " Has one"),
 		h("p", null, h("span", { class: "art missing", text: "•" }), " Missing"),
-		h("p", null, h("span", { class: "art got", text: "✓" }), " Downloaded · copied with the games at Copy Files"),
+		h("p", null, h("span", { class: "art got", text: "✓" }), " Downloaded · copied with the games on save"),
 		h("p", null, h("span", { class: "art none", text: "—" }), " No video. Videos come only from your game lists."))]);
 	m.dataset.legend = "1";
 }, true);
@@ -5242,7 +5246,7 @@ function artState(x, card) {
 }
 const ART_WORD = { has: "✓", missing: "•", download: "↓", replace: "↻", got: "✓", regot: "✓", none: "•" };
 const ART_TIP = { has: "Has box art", missing: "No box art", download: "Downloading", replace: "Downloading a replacement",
-	got: "Downloaded · copied at Copy Files", regot: "Downloaded · replaces the old box art at Copy Files", none: "None in the free box art library" };
+	got: "Downloaded · copied on save", regot: "Downloaded · replaces the old box art on save", none: "None in the free box art library" };
 function artCell(x, card) {
 	const st = artState(x, card);
 	const c = cell("art " + (st === "none" ? "missing" : st), ART_WORD[st]);
@@ -5407,9 +5411,9 @@ function renderDelete() {
 }
 $("ct-del").addEventListener("click", () => state.av.kind === "audio" ? avDelAsk() : delAsk(cardPicked()));
 
-// ---- SD card changes wait for Copy Files ---------------------------------
+// ---- SD card changes wait for Save to Card ---------------------------------
 //
-// Nothing on the card changes before Copy Files: each change is a line for
+// Nothing on the card changes before Save to Card: each change is a line for
 // Review and the call that makes it ([command, its arguments]), made in order
 // before the copy (begin). Audio and Video's moves, renames and deletes are
 // kept apart (addfiles.js) and made first (window.cardOpsRun). Every change is
@@ -5433,7 +5437,7 @@ function stageOnce(line, call, key) {
 		cardStage.push({ line, call, key });
 	});
 }
-// A card game's changes waiting for Copy Files, in the order made
+// A card game's changes waiting for Save to Card, in the order made
 function stagedFor(x) {
 	return cardStage.filter((c) => c.call[1] && c.call[1].folder === x.folder && c.call[1].file === x.file);
 }
@@ -5443,7 +5447,7 @@ function unstage(line, key) {
 	cardChange(line, () => { for (let i = cardStage.length - 1; i >= 0; i--) if (cardStage[i].key === key) cardStage.splice(i, 1); });
 }
 // What the card says of a game (card_game_info) with its settings, name and
-// details waiting for Copy Files laid over it; the card's own in .base
+// details waiting for Save to Card laid over it; the card's own in .base
 function infoWaiting(x, info) {
 	if (!info.record) return info;
 	const r = { ...info.record }, hand = { ...info.hand };
@@ -5551,11 +5555,11 @@ function probParts(x, said, done) {
 		const name = x.missing[0];
 		const path = await invoke("pick_missing_file", { name }).catch((e) => { said.className = "s-said bad"; said.textContent = sentence(String(e)); });
 		if (!path) return;
-		// (copied to the card, under the name the sheet gives it, and checked, at Copy Files)
+		// (copied to the card, under the name the sheet gives it, and checked, at Save to Card)
 		const card = gamesCard().id, { folder, file } = x;
 		stageCard("Add “" + name.split("/").pop() + "” to “" + x.name + "”", ["card_add_missing", { card, folder, file, name }]);
 		x.missing = x.missing.filter((n) => n !== name);
-		done(name.split("/").pop() + " is added at Copy Files.");
+		done(name.split("/").pop() + " is added on save.");
 	};
 	const replace = h("button", { type: "button", text: "Replace the game…", title: "Replace the game with a complete copy from this " + (isMac ? "Mac" : "computer") + "." });
 	const where = " on this " + (isMac ? "Mac" : "computer");
@@ -5608,7 +5612,7 @@ function delClose() {
 function delAsk(list) {
 	const card = gamesCard();
 	if (!list.length || !card) return;
-	// (no question: it waits for Copy Files, in the SD card list's undo history)
+	// (no question: it waits for Save to Card, in the SD card list's undo history)
 	const what = list.length === 1 ? "“" + list[0].name + "”" : list.length.toLocaleString() + " games";
 	cardChange("Delete " + what, () => { for (const x of list) delStage(card.id, x); });
 	if (window.cardToast) window.cardToast("Deleted " + what);
@@ -5617,7 +5621,7 @@ function delAsk(list) {
 async function delRun(said, cancel, go) {
 	const g = state.games, card = gamesCard();
 	if (!card) return;
-	// (waits for Copy Files, as every SD card change does)
+	// (waits for Save to Card, as every SD card change does)
 	for (const x of del.list) delStage(card.id, x);
 	del.list = [];
 	render();
@@ -5863,7 +5867,7 @@ function sheetActs(card, path, ext, x, info) {
 		icon("backup", () => sheetPane(isMac ? "Copy to this Mac" : "Copy to this computer", x, sheetBackup(x, info))),
 		icon("finder", show),
 		h("span", { class: "s-gap" }),
-		// (no question: it waits for Copy Files, with Undo)
+		// (no question: it waits for Save to Card, with Undo)
 		icon("del", () => sheetDelete(x)));
 	// Replace asked for from a problem's box
 	if (sheet.then === "replace") {
@@ -5951,7 +5955,7 @@ function sheetDeleteAsk(x, info) {
 	const row = h("div", null,
 		h("p", null, "Delete ", h("b", { text: x.name }), " from the card?"),
 		also.length ? h("p", { class: "s-note", text: "Also deleted: its " + also.join(", ") + ", and its states." }) : null,
-		h("p", { class: "s-note", text: "As the handheld's Delete Game, at Copy Files. It can't be undone then." }),
+		h("p", { class: "s-note", text: "As the handheld's Delete Game, on save. It can't be undone then." }),
 		h("div", null, said, cancelBtn(), go));
 	return row;
 }
@@ -5983,12 +5987,12 @@ function sheetCompress(x, info, o) {
 	const said = h("span", { class: "s-said", role: "status" });
 	const cancel = cancelBtn();
 	const go = h("button", { type: "button", class: "go", text: "Compress", onclick: () => {
-		// made at Copy Files, as every change to the card (a later Compress or Replace of the game takes its place)
+		// made at Save to Card, as every change to the card (a later Compress or Replace of the game takes its place)
 		{
 			const as = make === "hive" ? ".hive, " + (QUALITY.find((q) => q.id === preset) || { name: preset }).name + " quality" : "." + make;
 			stageOnce("Compress “" + x.name + "” to " + as, ["card_compress", { card: gamesCard().id, tag: x.tag, folder: x.folder, file: x.file, make, preset }], "file\n" + ckey(x));
-			if (window.cardToast) window.cardToast("“" + x.name + "” compressed at Copy Files");
-			sheet.said = "Compressed to " + as + " at Copy Files.";
+			if (window.cardToast) window.cardToast("“" + x.name + "” compressed on save");
+			sheet.said = "Compressed to " + as + " on save.";
 			return sheetDraw();
 		}
 		row.querySelectorAll("input, select, button").forEach((e) => { e.disabled = true; });
@@ -6020,7 +6024,7 @@ function sheetCompress(x, info, o) {
 	} });
 	const row = h("div", { class: "s-ask s-backup" },
 		opts, qual, h("p", null, line),
-		h("p", { class: "s-note", text: "Made at Copy Files, on this " + (isMac ? "Mac" : "computer") + ", copied to the card and checked there. Only then are the old files deleted. Saves, states and box art stay with it." }),
+		h("p", { class: "s-note", text: "Made on save, on this " + (isMac ? "Mac" : "computer") + ", copied to the card and checked there. Only then are the old files deleted. Saves, states and box art stay with it." }),
 		h("div", null, said, cancel, go));
 	draw();
 	return row;
@@ -6036,12 +6040,12 @@ function sheetReplace(x, info) {
 	const cancel = cancelBtn();
 	const args = { card: gamesCard().id, tag: x.tag, folder: x.folder, file: x.file, picked: null };
 	const go = h("button", { type: "button", class: "go", text: "Replace", disabled: true, onclick: () => {
-		// made at Copy Files, as every change to the card (a later Compress or Replace of the game takes its place)
+		// made at Save to Card, as every change to the card (a later Compress or Replace of the game takes its place)
 		{
 			const name = args.picked.split(/[\\/]/).pop();
 			stageOnce("Replace “" + x.name + "” with “" + name + "”", ["card_replace", { ...args }], "file\n" + ckey(x));
-			if (window.cardToast) window.cardToast("“" + x.name + "” replaced at Copy Files");
-			sheet.said = "Replaced with “" + name + "” at Copy Files.";
+			if (window.cardToast) window.cardToast("“" + x.name + "” replaced on save");
+			sheet.said = "Replaced with “" + name + "” on save.";
 			return sheetDraw();
 		}
 		row.querySelectorAll("button").forEach((e) => { e.disabled = true; });
@@ -6086,7 +6090,7 @@ function sheetReplace(x, info) {
 	}) });
 	const row = h("div", { class: "s-ask s-backup" },
 		h("p", null, choose, " ", picked), cmp,
-		h("p", { class: "s-note", text: "The new file takes this game's name, so its box art, video and saves stay with it. At Copy Files it's copied to the card and checked before the old files are deleted." }),
+		h("p", { class: "s-note", text: "The new file takes this game's name, so its box art, video and saves stay with it. On save it's copied to the card and checked before the old files are deleted." }),
 		h("div", null, said, cancel, go));
 	return row;
 }
@@ -6149,7 +6153,7 @@ function sheetBackup(x, info) {
 function sheetRename(x, typed, row) {
 	const ask = sheet.ask, was = x.name;
 	{
-		// (made at Copy Files; its file's new name read back then)
+		// (made at Save to Card; its file's new name read back then)
 		const key = ckey(x), { tag, folder, file } = x, card = gamesCard().id, name = typed.trim();
 		if (!cardWait.was.has(key)) cardWait.was.set(key, was);
 		cardChange("Rename “" + was + "” to “" + name + "”", () => {
@@ -6160,8 +6164,8 @@ function sheetRename(x, typed, row) {
 			if (cardWait.ren.has(key)) cardWait.to.set(key, name); else cardWait.to.delete(key);
 			x.name = name;
 		});
-		if (window.cardToast) window.cardToast("Renamed to “" + name + "” at Copy Files");
-		sheet.said = "Renamed at Copy Files.";
+		if (window.cardToast) window.cardToast("Renamed to “" + name + "” on save");
+		sheet.said = "Renamed on save.";
 		render();
 		return sheetDraw();
 	}
@@ -6192,7 +6196,7 @@ function sheetRename(x, typed, row) {
 	});
 }
 
-// A card game's delete, made at Copy Files; a rename waiting for it gives way
+// A card game's delete, made at Save to Card; a rename waiting for it gives way
 function delStage(card, x) {
 	const key = ckey(x), g = state.games;
 	// (its waiting changes go: a rename, its box art and video)
@@ -6210,11 +6214,11 @@ function sheetDelete(x, said, row) {
 	const ask = sheet.ask;
 	{
 		cardChange("Delete “" + x.name + "”", () => delStage(gamesCard().id, x));
-		if (window.cardToast) window.cardToast("“" + x.name + "” deleted at Copy Files");
+		if (window.cardToast) window.cardToast("“" + x.name + "” deleted on save");
 		sheet.list = sheet.list.filter((y) => y !== x);
 		if (!sheet.list.length) return sheetClose();
 		sheet.at = Math.min(sheet.at, sheet.list.length - 1);
-		sheet.said = x.name + " is deleted at Copy Files.";
+		sheet.said = x.name + " is deleted on save.";
 		return sheetDraw();
 	}
 	row.querySelectorAll("button").forEach((e) => { e.disabled = true; });
@@ -6481,7 +6485,7 @@ function sheetDraw() {
 	const head = h("div", { class: "s-head" },
 		h("div", null,
 			h("div", { class: "s-eyebrow" }, systemChip(x.tag, x), h("span", { class: "s-vchip", text: t.ext || "—" }),
-				card ? null : h("label", { class: "s-copy", title: "Selected: copied at Copy Files." },
+				card ? null : h("label", { class: "s-copy", title: "Selected: copied on save." },
 					h("input", { type: "checkbox", id: "s-copy", checked: state.games.on.has(x.id),
 						onchange: (e) => { tickAll([x.id], e.target.checked); render(); } }), "Copy to the card")),
 			h("h2", { id: "sheet-name" }, card ? h("span", { class: "s-fav", id: "s-fav", hidden: true, title: "A favorite on the handheld." }, "★ ") : null, x.name)),
@@ -6535,7 +6539,7 @@ function sheetComputer(x, body, t) {
 			h("tr", null, h("th", { text: "Name" })), files.map((n) => h("tr", null, h("td", { class: "s-mono", text: n }))))));
 }
 
-// A ScummVM game's .scummvm edited on its sheet, by its path here: the card gets the text at Copy Files, in
+// A ScummVM game's .scummvm edited on its sheet, by its path here: the card gets the text at Save to Card, in
 // place of the file's own; the file here is left as it is
 const SCUMM_EDITS = new Map();
 
@@ -6576,11 +6580,11 @@ function sheetScummComputer(x, body, ask) {
 		hook.replaceChildren(sec(name, true, scummBox(name, own, now,
 			(t) => { if (t == null) SCUMM_EDITS.delete(x.path); else SCUMM_EDITS.set(x.path, t); },
 			["The game's ScummVM ID. An edit goes to the card only; the file here stays as it is.",
-				"Edited: the card gets this text at Copy Files. The file here stays as it is."])));
+				"Edited: the card gets this text on save. The file here stays as it is."])));
 	}, (e) => { if (ask === sheet.ask) files.replaceChildren(h("p", { class: "s-note", text: sentence(String(e)) })); });
 }
 
-// A ScummVM game on the card: its .scummvm, the edit written at Copy Files (as the card's other changes)
+// A ScummVM game on the card: its .scummvm, the edit written at Save to Card (as the card's other changes)
 function sheetScummCard(x, body, cardId) {
 	const ask = sheet.ask, hook = h("div");
 	body.append(hook);
@@ -6591,7 +6595,7 @@ function sheetScummCard(x, body, cardId) {
 		hook.replaceChildren(sec(name, true, scummBox(name, own, waiting ? waiting.call[1].text : own, (t) => {
 			if (t == null) unstage("Put back “" + name + "” of “" + x.name + "”", key);
 			else stageOnce("Edit “" + name + "” of “" + x.name + "”", ["card_scummvm_save", { card: cardId, folder: x.folder, file: x.file, text: t }], key);
-		}, ["The game's ScummVM ID, which the handheld starts it by.", "Edited: written to the card at Copy Files."])));
+		}, ["The game's ScummVM ID, which the handheld starts it by.", "Edited: written to the card on save."])));
 	}, () => {});
 }
 
@@ -6629,7 +6633,7 @@ function sheetCardPics(x, info, cardId) {
 	const ownArt = info.art_at === media + ".png", ownVid = info.video_at === media + ".mp4";
 	const said = h("p", { class: "s-said", role: "status" });
 	const at = { card: cardId, tag: x.tag, folder: x.folder, file: x.file, name: x.name };
-	// (as every change to the SD card, made at Copy Files, in the card list's undo history: a later
+	// (as every change to the SD card, made at Save to Card, in the card list's undo history: a later
 	// change to the same game's box art, or video, takes the place of the one waiting)
 	const stageMedia = (what, line, call, toast) => {
 		const key = what + "\n" + ckey(x);
@@ -6637,10 +6641,10 @@ function sheetCardPics(x, info, cardId) {
 			for (let i = cardStage.length - 1; i >= 0; i--) if (cardStage[i].key === key) cardStage.splice(i, 1);
 			cardStage.push({ line, call, key });
 		});
-		if (window.cardToast) window.cardToast(toast + " at Copy Files");
+		if (window.cardToast) window.cardToast(toast + " on save");
 		if (ask !== sheet.ask) return;
 		closeUpShut();
-		sheet.said = toast + " at Copy Files.";
+		sheet.said = toast + " on save.";
 		sheetDraw();
 	};
 	const artDownload = () => stageMedia("art", "Download box art for “" + x.name + "”", ["card_art_put", { ...at, download: true, from: null }], "Box art downloaded");
@@ -6706,7 +6710,7 @@ function sheetCardInfo(x, body, info) {
 		fact("On the card", size(all) + withIts([info.art && "box art", info.video && "video", info.set_bytes && "achievements", info.saves.length && "saves"])),
 		checkFact(cardId, x.path, t.ext),
 		fact("SHA-1", sha1Cell(cardId, x.path, x.bytes), true));
-	// (the card's own details, under those waiting for Copy Files)
+	// (the card's own details, under those waiting for Save to Card)
 	const baseD = (info.base && info.base.record && info.base.record.details) || d;
 	const hist = detHist(x), detSec = sec("Details", true, detail, r && d ? [
 		hist.length ? h("button", { type: "button", class: "link", text: "Undo", title: "Put back the details as they were before your last change.", onclick: (e) => { e.preventDefault(); detWrite(x, hist[hist.length - 1], "Undone.", () => hist.pop(), baseD); } }) : null,
@@ -6747,14 +6751,14 @@ const detOf = (d) => ({ year: d.year, publisher: d.publisher, developer: d.devel
 // The details written to the card, then the sheet read again
 function detWrite(x, details, said, done, base) {
 	const ask = sheet.ask;
-	// written at Copy Files, as every change to the card; put back as the card has them, nothing waits
+	// written at Save to Card, as every change to the card; put back as the card has them, nothing waits
 	{
 		const key = "det\n" + ckey(x), line = "Change the details of “" + x.name + "”";
 		const same = base && JSON.stringify(detOf(base)) === JSON.stringify(detOf({ ...base, ...details }));
 		if (same) unstage(line, key);
 		else stageOnce(line, ["card_details", { card: gamesCard().id, folder: x.folder, file: x.file, details }], key);
 		if (done) done();
-		sheet.said = same ? said : said.replace(/\.$/, " at Copy Files.");
+		sheet.said = same ? said : said.replace(/\.$/, " on save.");
 		return sheetDraw();
 	}
 	invoke("card_details", { card: gamesCard().id, folder: x.folder, file: x.file, details }).then(() => {
@@ -6822,7 +6826,7 @@ function sheetHand(x, info) {
 		return fresh;
 	});
 	const set = (change, value, done) => {
-		// made at Copy Files, as every change to the card; put back as the card has it, nothing waits
+		// made at Save to Card, as every change to the card; put back as the card has it, nothing waits
 		{
 			const key = "set\n" + ckey(x) + "\n" + change, b = info.base || info, br = b.record, what = {
 				favorite: value ? "Add “" + x.name + "” to Favorites" : "Take “" + x.name + "” off Favorites",
@@ -6834,7 +6838,7 @@ function sheetHand(x, info) {
 			const now = { favorite: br.favorite, core: b.hand.core_differs ? null : b.hand.core || "", rumble: br.rumble || "", pak: br.pak || "" }[change];
 			if (now !== undefined && now === value) unstage(what, key);
 			else stageOnce(what, ["card_set", { card: gamesCard().id, tag: x.tag, folder: x.folder, file: x.file, change: value === undefined ? { what: change } : { what: change, value } }], key);
-			return again().then((f) => { if (f && done) (f[0].querySelector(".s-said") || {}).textContent = done.replace(/\.$/, " at Copy Files."); });
+			return again().then((f) => { if (f && done) (f[0].querySelector(".s-said") || {}).textContent = done.replace(/\.$/, " on save."); });
 		}
 		parts[0].querySelectorAll("select, input, button").forEach((e) => { e.disabled = true; });
 		invoke("card_set", { card: gamesCard().id, tag: x.tag, folder: x.folder, file: x.file, change: value === undefined ? { what: change } : { what: change, value } })
@@ -6848,14 +6852,14 @@ function sheetHand(x, info) {
 	const link = (text, onclick, warn) => h("button", { type: "button", class: "link" + (warn ? " warn" : ""), text, onclick });
 	// The name the shelf shows, the file keeping its own (db_user_title)
 	const title = (name, done) => {
-		// made at Copy Files, as every change to the card; put back as the card has it, nothing waits
+		// made at Save to Card, as every change to the card; put back as the card has it, nothing waits
 		{
 			const key = "title\n" + ckey(x), clean = name.trim().replace(/\s+/g, " ");
 			const line = clean ? "Show “" + x.name + "” as “" + clean + "”" : "Show “" + x.name + "” by its file's name";
 			const same = clean === ((info.base || info).record.user_title || "");
 			if (same) unstage(line, key);
 			else stageOnce(line, ["card_title", { card: gamesCard().id, tag: x.tag, folder: x.folder, file: x.file, name }], key);
-			return again().then((f) => { if (f) f[0].querySelector(".s-said").textContent = same ? done : done.replace(/\.$/, " at Copy Files."); });
+			return again().then((f) => { if (f) f[0].querySelector(".s-said").textContent = same ? done : done.replace(/\.$/, " on save."); });
 		}
 		parts[0].querySelectorAll("select, input, button").forEach((e) => { e.disabled = true; });
 		invoke("card_title", { card: gamesCard().id, tag: x.tag, folder: x.folder, file: x.file, name }).then(() => { state.games.cardAsk++; render(); return again(); },
@@ -10469,7 +10473,7 @@ function renderWait() {
 
 listen("progress", (e) => progress(e.payload));
 // Add Files on a ZyperOS card: its videos' sound checked once (soundfix.rs), the card not written; those labeled
-// wrong fixed at Copy Files, first of its changes (cardStageRun). Not in the undo history: found, not chosen
+// wrong fixed at Save to Card, first of its changes (cardStageRun). Not in the undo history: found, not chosen
 listen("sound-fix", (e) => { if (state.soundFix) { Object.assign(state.soundFix, e.payload); renderStatus(); } });
 function soundFixFor(card) {
 	if (!TAURI || !card || !card.volume || card.locked || card.os !== "ZyperOS" || state.step !== "games") return;
@@ -11496,7 +11500,7 @@ function demo() {
 				art: i % 3 === 2 ? null : 180000 + i * 41000, video: i < 2 ? 4.2e6 + i * 1e6 : null, saves: [2, 0, 5, 1, 0, 3, 0][i] || 0, favorite: i === 0 || i === 3,
 				// a sheet naming files the card hasn't (cardprob.rs)
 				missing: /\.cue$/.test(file) ? ["Lunar - The Silver Star (USA) (Track 14).bin", "Lunar - The Silver Star (USA) (Track 15).bin"].filter((n) => !(demo.added || new Set()).has(n)) : [] })));
-			// the SD card's changes at Copy Files: each made
+			// the SD card's changes at Save to Card: each made
 			case "card_apply_changes": return Promise.resolve(args.ops.map((o) => ({ what: o.op, done: true, error: null })));
 			case "tags_write": case "card_make_m3u": return Promise.resolve(null);
 			case "pick_missing_file": return Promise.resolve("/Users/you/Games/" + args.name.split("/").pop());

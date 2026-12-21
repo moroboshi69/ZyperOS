@@ -1,6 +1,6 @@
 //! A ScummVM game on the card, for its sheet: its folder's files, and its
 //! .scummvm (the game's ScummVM id, which the handheld starts it by), read,
-//! and written anew when its edit is saved (at Copy Files, as the card's
+//! and written anew when its edit is saved (at Save to Card, as the card's
 //! other fixes are)
 
 use std::path::{Component, Path, PathBuf};

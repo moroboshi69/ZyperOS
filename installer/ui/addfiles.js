@@ -591,7 +591,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 			fixes: [["Open the BIOS tab", "BIOS tab opened", "bios"]] },
 	].sort((x, y) => ["SD card", "This computer", "BIOS"].indexOf(x.where) - ["SD card", "This computer", "BIOS"].indexOf(y.where));
 	// The real problems, each kind a step, the SD card's first, with only the fixes the app can make: a sheet's
-	// missing file chosen (added at Copy Files), one copy of a duplicate kept, the BIOS tab opened; songs that convert
+	// missing file chosen (added at Save to Card), one copy of a duplicate kept, the BIOS tab opened; songs that convert
 	// are said to (the copy converts them); what can't be added or played says why
 	const PXreal = () => {
 		const out = [], nm = (p) => String(p || "").split(/[\\/]/).pop(), dir = (p) => String(p || "").replace(/[\\/][^\\/]*$/, "");
@@ -606,7 +606,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		const pk = (kind) => [...probs.values()].filter((p) => p.kind === kind);
 		if (pk("no_m3u").length) out.push({ where: "SD card", what: "Discs of one game with no .m3u", unit: ["game", "games"], m3uMake: pk("no_m3u"),
 			note: "An .m3u makes them one game on the handheld, its discs changed from its menu.",
-			items: pk("no_m3u").map((p) => ({ name: p.game, note: p.discs.length + " discs · " + p.discs.map(nm).join(", ") })), fixes: [["Make " + (pk("no_m3u").length === 1 ? "the .m3u" : "each .m3u"), "Made at Copy Files", "m3umake"]] });
+			items: pk("no_m3u").map((p) => ({ name: p.game, note: p.discs.length + " discs · " + p.discs.map(nm).join(", ") })), fixes: [["Make " + (pk("no_m3u").length === 1 ? "the .m3u" : "each .m3u"), "Made on save", "m3umake"]] });
 		if (pk("disc_missing").length) out.push({ where: "SD card", what: "An .m3u lists a disc that isn't there", unit: ["game", "games"],
 			items: pk("disc_missing").map((p) => ({ name: nm(p.file), note: (p.missing.length === 1 ? "Disc " : "Discs ") + p.missing.join(", ") + " of " + p.discs.length + " missing" })),
 			none: "Add the missing disc to the computer's list and copy it, or delete the game and copy it whole." });
@@ -1114,7 +1114,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 					const next = (k) => { if (k >= games.length) { zFix(() => done(btn.dataset.t)); return; } w.__mkM3u({ ...games[k], onDone: () => next(k + 1), onCancel: () => btn.focus({ preventScroll: true }) }); };
 					next(0); return;
 				}
-				// each missing file chosen in turn, added to the card at Copy Files; Cancel on one leaves the step as it was
+				// each missing file chosen in turn, added to the card at Save to Card; Cancel on one leaves the step as it was
 				if (btn.dataset.act === "missing") {
 					(async () => {
 						for (const x of st.games) for (const name of [...x.missing]) {
@@ -1129,7 +1129,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 					})();
 					return;
 				}
-				// each .m3u made at Copy Files, with its discs moved in beside it
+				// each .m3u made at Save to Card, with its discs moved in beside it
 				if (btn.dataset.act === "m3umake") {
 					const card = zApp.gamesCard().id;
 					for (const p of st.m3uMake) zApp.stageCard("Make “" + p.game + ".m3u” of " + p.discs.length + " discs", ["card_make_m3u", { card, system: p.tag, name: p.game, discs: p.discs }]);
@@ -2917,7 +2917,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 			((() => { const { k, old, nn } = window.__rn, x = zApp.state.av.card.find((x) => x.kind === k && x.name === old); if (x) x.name = nn; })());
 		}
 		});
-		redrawCard(); mvToast("Renamed to “" + nn + "” at Copy Files", "card", "undo");
+		redrawCard(); mvToast("Renamed to “" + nn + "” on save", "card", "undo");
 		if (!iv.hidden) infoClose();
 	};
 	const newFolderOnCard = async (k) => {
@@ -2933,7 +2933,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 	const deleteOnCard = async (what) => {
 		const n = what.tracks.length, b = what.tracks.reduce((m, t) => m + t.bytes, 0);
 		const name = what.file || what.name;
-		// waits for Copy Files, like a move, so it can be undone: no question first
+		// waits for Save to Card, like a move, so it can be undone: no question first
 		record("card", "delete “" + name + "”", () => {
 		cardOps = [...cardOps, { op: "delete", from: name, b, ...realOp({ op: "delete", kind: what.k, path: what.file ? what.name + "/" + what.file : what.name }) }];
 		if (what.file) {
@@ -2947,7 +2947,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		}
 		});
 		if (!iv.hidden) infoClose();
-		redrawCard(); mvToast("“" + name + "” deleted at Copy Files", "card", "undo");
+		redrawCard(); mvToast("“" + name + "” deleted on save", "card", "undo");
 	};
 	// double-click a row: its info
 	$("av-body").addEventListener("dblclick", (e) => {
@@ -3042,9 +3042,9 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 	// staged and done moves, each list's own: marks say where a thing came from; undo and redo hold whole states
 	const mvMarks = { add: {}, card: {} };
 	const hist = { add: { u: [], r: [], base: null }, card: { u: [], r: [], base: null } };
-	// renames, deletes and new folders on the SD card, waiting for Copy Files (in the card list's undo history)
+	// renames, deletes and new folders on the SD card, waiting for Save to Card (in the card list's undo history)
 	let cardOps = [], cardMv = [], opSeq = 0;
-	// what each change does on the card at Copy Files (card_apply_changes), in the order made
+	// what each change does on the card at Save to Card (card_apply_changes), in the order made
 	const realOp = (o) => ({ real: o, seq: ++opSeq });
 	const snap = (view) => view === "add"
 		? JSON.stringify({ s: JSON.stringify({ items: zApp.state.av.items, paths: zApp.state.av.paths }), m: mvMarks.add, t: tags.add })
@@ -3978,7 +3978,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		// (none yet: the empty box says what to add, in its place)
 		if (!rows.length && !card) { t.hidden = true; return; }
 		const html = `<div class="mk-bt-row mk-bt-head"><span></span><span>Name</span><span>System</span><span class="num">Size</span><span>${card ? "Backed up" : "Status"}</span></div><div class="mk-bt-body">`
-			+ rows.map((r) => `<div class="mk-bt-row${r.bad ? " bad" : ""}"><span>${r.bad ? '<span class="mk-bt-warn">⚠</span>' : '<input type="checkbox" checked aria-label="Copy ' + esc(r.name) + '">'}</span><span class="mk-bt-name">${esc(r.name)}${r.path && !card ? `<small>${esc(r.path)}</small>` : card ? "<small>Bios/" + esc(r.name) + "</small>" : ""}</span><span>${esc(r.sys)}</span><span class="num">${size(r.size)}</span><span>${card ? "Yes" : r.bad ? `<span class="mk-bt-st">Missing: ${r.n === 1 ? "1 game won't start" : r.n + " games won't start"}<button type="button" class="link" data-mk-bfind>Find…</button></span>` : "Found · copied at Copy Files"}</span></div>`).join("") + "</div>";
+			+ rows.map((r) => `<div class="mk-bt-row${r.bad ? " bad" : ""}"><span>${r.bad ? '<span class="mk-bt-warn">⚠</span>' : '<input type="checkbox" checked aria-label="Copy ' + esc(r.name) + '">'}</span><span class="mk-bt-name">${esc(r.name)}${r.path && !card ? `<small>${esc(r.path)}</small>` : card ? "<small>Bios/" + esc(r.name) + "</small>" : ""}</span><span>${esc(r.sys)}</span><span class="num">${size(r.size)}</span><span>${card ? "Yes" : r.bad ? `<span class="mk-bt-st">Missing: ${r.n === 1 ? "1 game won't start" : r.n + " games won't start"}<button type="button" class="link" data-mk-bfind>Find…</button></span>` : "Found · copied on save"}</span></div>`).join("") + "</div>";
 		if (t.dataset.h !== html) { t.dataset.h = html; t.innerHTML = html; }
 	};
 	d.addEventListener("click", (e) => { if (e.target.closest && e.target.closest("[data-mk-bfind]")) { e.preventDefault(); const b = d.getElementById("bios-look"); if (b) b.click(); else toast("Opens a file picker to find the BIOS file"); } }, true);
@@ -4285,7 +4285,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		};
 		// column headings that need saying get an ⓘ, as Art has: hover for one line; the heading itself still sorts
 		{
-			const VIDEO = "✓ has one · • missing · ↓ downloading · green ✓ downloaded, copied with the games at Copy Files";
+			const VIDEO = "✓ has one · • missing · ↓ downloading · green ✓ downloaded, copied with the games on save";
 			const II = [
 				["#games-table [data-sort=card]", () => "Not yet: not on the SD card · Same: already there · Different: another version is there"],
 				["#games-table [data-sort=video]", () => VIDEO],
@@ -4714,7 +4714,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		// Compress: a menu on every kind of picture (album art and posters as box art); the menus say just the level
 		if (mp && !mp.querySelector("[data-mkcz]")) {
 			const src = mp.querySelector('.media-row select');
-			for (const [rs, k, tip] of [[".mk-artrow", "album", "Album art copied at Copy Files"], [".mk-pstrow", "posters", "Video posters copied at Copy Files"]]) {
+			for (const [rs, k, tip] of [[".mk-artrow", "album", "Album art copied on save"], [".mk-pstrow", "posters", "Video posters copied on save"]]) {
 				const row = mp.querySelector(rs), fill = row && row.querySelector(".mk-fill");
 				if (!src || !fill) continue;
 				const sel = src.cloneNode(true); sel.removeAttribute("id"); sel.dataset.mkcz = k; sel.value = src.value; sel.dataset.tip = tip;
@@ -4848,7 +4848,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 	};
 	// the line's words wider than the room it has: cut short with …
 	{ const tight = () => { const n = d.getElementById("mk-viewnote"); if (n && !n.classList.contains("mk-swapping")) { const room = n.parentElement ? n.parentElement.clientWidth - [...n.parentElement.children].filter((x) => x !== n && x.getClientRects().length).reduce((a, x) => a + x.getBoundingClientRect().width, 0) - 12 : Infinity; const r = d.createRange(); r.selectNodeContents(n); n.classList.toggle("mk-tight", r.getBoundingClientRect().width + 12 > room); } w.requestAnimationFrame(tight); }; w.requestAnimationFrame(tight); }
-	const VIEWNOTE = { add: "Choose files from your computer to copy to your SD card. Nothing is copied until you click Copy Files.", card: "Manage files on your SD card. Nothing changes until you click Copy Files." };
+	const VIEWNOTE = () => ({ add: "Choose files from your computer to copy to your SD card. Nothing is copied until you click " + saveName() + ".", card: "Manage files on your SD card. Nothing changes until you click " + saveName() + "." });
 	setInterval(() => {
 		for (const [v, t] of [["add", "This computer"], ["card", "Manage SD card"]]) {
 			const b = d.querySelector(`#gt-tools [data-view="${v}"]`); if (!b) continue;
@@ -4867,7 +4867,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		if (nr.nextElementSibling !== tools) tools.before(nr);
 		if (n.parentElement !== nr) nr.prepend(n);
 		const fr = d.getElementById("gt-free"); if (fr && fr.parentElement !== nr) nr.append(fr);
-		const t = (typeof tabSel !== "undefined" && tabSel === "bios" ? { add: "BIOS files your games need. Selected files are copied at Copy Files.", card: "BIOS files on your SD card." } : typeof tabSel !== "undefined" && tabSel === "media" ? { add: "Artwork and details for the files you add. Downloads are copied to your SD card.", card: "Artwork on your SD card." } : VIEWNOTE)[zApp.state.games.view] || "";
+		const t = (typeof tabSel !== "undefined" && tabSel === "bios" ? { add: "BIOS files your games need. Selected files are copied on save.", card: "BIOS files on your SD card." } : typeof tabSel !== "undefined" && tabSel === "media" ? { add: "Artwork and details for the files you add. Downloads are copied to your SD card.", card: "Artwork on your SD card." } : VIEWNOTE())[zApp.state.games.view] || "";
 		if (n.dataset.text !== t) { const was = n.dataset.text; textSwap(n, t); if (was) noteGlow(n); }
 	}, 200);
 	// ---- compressing what's on the card: the Compression page's settings, chosen per item; made after Review
@@ -4882,7 +4882,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		if (p.length === 2) { const fs = cmpFiles(p[0], p[1]); if (fs.some((f) => cmpCard[ck + "\n" + f])) return "some"; }
 		return null;
 	};
-	// SD card changes waiting for Copy Files (defined once what it counts exists), counted as Review counts them:
+	// SD card changes waiting for Save to Card (defined once what it counts exists), counted as Review counts them:
 	// each delete, rename, new folder, move, item compressed and file with changed tags
 	// a tag entry as tags_write takes it: changed fields ("" removes one), a removed cover; a match's poster
 	const tagSet = (e) => {
@@ -4903,7 +4903,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		if (p.kind === "videos" && posterOf2(e)) out.poster = posterOf2(e);
 		return out;
 	};
-	// the card's files' tags (Card view): written in place, at Copy Files
+	// the card's files' tags (Card view): written in place, at Save to Card
 	const tagsRun = async (view) => {
 		if (view !== "card") return;
 		for (const [id, e] of Object.entries(tags.card)) {
@@ -4912,7 +4912,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 			if (Object.keys(set).length || cover) await zApp.invoke("tags_write", { path, set, cover });
 		}
 	};
-	// at Copy Files, before the copy (app.js's begin): every change in the order made, then the tags the card's files were given
+	// at Save to Card, before the copy (app.js's begin): every change in the order made, then the tags the card's files were given
 	w.cardOpsCount = () => cardOps.filter((x) => x.real).length + cardMv.length + Object.keys(tags.card).length;
 	w.cardOpsRun = async () => {
 		const card = zApp.selected();
@@ -4927,7 +4927,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 	};
 	w.__mkPending = () => cardOps.length + Object.keys(mvMarks.card).length + cmpEntries().length + Object.keys(tags.card).length + zApp.cardStage.length + (zApp.soundLine() ? 1 : 0);
 
-	// ---- SD card changes waiting for Copy Files: the footer's count, beside its note, opens their list above the footer;
+	// ---- SD card changes waiting for Save to Card: the footer's count, beside its note, opens their list above the footer;
 	// each change with its own Revert, and Revert All (the user, 2026-12-20). Each Revert is one step of the card's undo history
 	{
 		const cap = (t) => t.charAt(0).toUpperCase() + t.slice(1);
@@ -5038,7 +5038,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 			if (nb.textContent !== t) nb.textContent = t;
 			nb.hidden = !n;
 			if (!n) { if (open) setOpen(false); shown = []; return; }
-			const st = (n === 1 ? "1 change to the SD card. It's" : n + " changes to the SD card. They're") + " made when you click Copy Files.";
+			const st = (n === 1 ? "1 change to the SD card. It's" : n + " changes to the SD card. They're") + " made when you click " + saveName() + ".";
 			if (say.textContent !== st) say.textContent = st;
 			shown = all;
 			// (a file change's Revert names the later ones it takes with it)

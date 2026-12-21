@@ -597,7 +597,7 @@ async fn card_av_files(card: String, kind: audio::Kind, folder: String) -> Resul
 }
 
 /// The SD card changes staged in the Card view (renames, moves, new
-/// folders, deletes), made in order when Copy Files starts, before the
+/// folders, deletes), made in order when Save to Card starts, before the
 /// copy (cardav::apply); "card-changes" events say how far it got
 #[tauri::command]
 async fn card_apply_changes(app: AppHandle, card: String, ops: Vec<cardav::Op>) -> Result<Vec<cardav::Applied>, String> {
@@ -1232,7 +1232,7 @@ async fn art_fetch(app: AppHandle, tag: String, name: String) -> Result<Option<(
     .map_err(|e| e.to_string())?
 }
 
-// Every picture and video chosen in the pickers this session: a card change made at Copy Files
+// Every picture and video chosen in the pickers this session: a card change made at Save to Card
 // names the one it puts (card_art_put, card_video_put), and only one chosen here is taken
 static ART_PICK: std::sync::Mutex<Vec<PathBuf>> = std::sync::Mutex::new(Vec::new());
 
@@ -1711,7 +1711,7 @@ fn card_compress_stop() {
 }
 
 /// Replace: the file last chosen for it, the only one it copies
-/// Every file Replace's dialog gave: SD card changes wait for Copy Files, so
+/// Every file Replace's dialog gave: SD card changes wait for Save to Card, so
 /// several games can each have theirs before any is copied. Only these are
 /// copied (card_replace names one)
 static REPLACE_PICK: Mutex<std::collections::BTreeSet<PathBuf>> = Mutex::new(std::collections::BTreeSet::new());
@@ -1738,7 +1738,7 @@ async fn pick_replace_file(app: AppHandle, tag: String) -> Result<Option<String>
 }
 
 /// (one for each missing file named, by its name: SD card changes wait for
-/// Copy Files, so several can be chosen before any is copied)
+/// Save to Card, so several can be chosen before any is copied)
 static MISSING_PICK: std::sync::Mutex<std::collections::BTreeMap<String, PathBuf>> = std::sync::Mutex::new(std::collections::BTreeMap::new());
 
 /// A file a card game's sheet names and the card hasn't, chosen on this
@@ -1788,7 +1788,7 @@ async fn card_scummvm(card: String, file: String) -> Result<games::Scumm, String
     tauri::async_runtime::spawn_blocking(move || cardscumm::read(&volume, &file)).await.map_err(|e| e.to_string())?
 }
 
-/// A ScummVM game's .scummvm on the card written as `text`, at Copy Files
+/// A ScummVM game's .scummvm on the card written as `text`, at Save to Card
 #[tauri::command]
 async fn card_scummvm_save(card: String, file: String, text: String) -> Result<(), String> {
     let volume = card_volume(&card)?;

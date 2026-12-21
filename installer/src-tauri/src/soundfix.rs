@@ -374,7 +374,7 @@ pub struct CardCheck {
 /// Every video on the card at `root` read, nothing written: those that need
 /// their sound relabeled listed, the rest marked in `record` (those there
 /// unchanged since skipped). `progress(done, all)` after each. The card is
-/// written only at Copy Files (fix_listed)
+/// written only at Save to Card (fix_listed)
 pub fn card_check(root: &Path, record: &mut Checked, progress: &mut dyn FnMut(usize, usize)) -> Result<CardCheck, String> {
     let videos = card_videos(root)?;
     let all = videos.len();
@@ -472,7 +472,7 @@ fn sound_card(app: &AppHandle, card_root: &str) -> Result<(PathBuf, PathBuf), St
 
 /// A ZyperOS card's videos read when Add Files opens it (card_check), the
 /// card not written: "sound-fix" events {done, all} as it goes; the videos
-/// to fix, for Copy Files (card_sound_fix)
+/// to fix, for Save to Card (card_sound_fix)
 #[tauri::command]
 pub async fn card_sound_check(app: AppHandle, card_root: String) -> Result<CardCheck, String> {
     let (root, file) = sound_card(&app, &card_root)?;
@@ -489,7 +489,7 @@ pub async fn card_sound_check(app: AppHandle, card_root: String) -> Result<CardC
     .map_err(|e| e.to_string())?
 }
 
-/// At Copy Files: the videos card_sound_check found relabeled (fix_listed)
+/// At Save to Card: the videos card_sound_check found relabeled (fix_listed)
 #[tauri::command]
 pub async fn card_sound_fix(app: AppHandle, card_root: String, videos: Vec<(String, String)>) -> Result<CardFixed, String> {
     let (root, file) = sound_card(&app, &card_root)?;

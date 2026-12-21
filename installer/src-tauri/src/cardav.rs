@@ -1,6 +1,6 @@
 //! Audio and Video on the card, for the SD card list: the files in one of
 //! its folders (files), and the changes the player stages there, made in one
-//! go when Copy Files starts, before anything is copied (apply): renames,
+//! go when Save to Card starts, before anything is copied (apply): renames,
 //! moves, new folders and deletes. The parts' folders are audio.rs's
 //! (Kind::folder): Music, Menu Music, Audiobooks and Videos at the card's
 //! top, all on its one exFAT volume, so a move between them is a rename.
