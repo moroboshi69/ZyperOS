@@ -85,7 +85,7 @@
 		return svg;
 	};
 	const glyph = (k) => h("span", { class: "mark-glyph", "aria-hidden": "true" }, icon(k));
-	const chip = (t) => h("span", { class: "btn-ref", text: t });
+	const chip = (t, look) => h("span", { class: "btn-ref" + (look ? " btn-ref-" + look : ""), text: t });
 
 	// ---- the old cards in the readers: what each is, read once a card ---------
 	// key: the card's id and volume; value: { card, os, det, src, ext4, label }
@@ -452,7 +452,25 @@
 		bar.style.width = fr ? Math.min(100, n / fr * 100) + "%" : "0%";
 		return h("div", { class: "imp-room" + (ok ? "" : " over") },
 			h("span", { class: "imp-room-bar" }, bar),
-			h("span", { text: fr == null ? gb(n) : ok ? `${gb(n)} of ${gb(fr)} free ${where}` : `${gb(n)}; ${gb(fr)} free ${where}. Turn off ${gb(n - fr)}.` }));
+			fr == null ? h("span", { text: gb(n) }) : ok ? h("span", { text: `${gb(n)} of ${gb(fr)} free ${where}` })
+				// too much: what to copy, what's free, and where to turn some off (the user, 2026-12-21: say where the
+				// Systems button is)
+				: h("span", {}, `${gb(n)} to copy; ${gb(fr)} free ${where}. Turn off ${gb(n - fr)}: `,
+					...(M.adv ? ["choose fewer games in the Games tab."]
+						: ["switch off systems with ", chip("Systems", "link"), " in the Games row above, or choose games in ", h("span", { class: "btn-ref-toggle", role: "img", "aria-label": "Easy | Advanced, Advanced selected" },
+							h("span", { text: "Easy" }), h("span", { class: "on", text: "Advanced" })), "."])));
+	}
+	// The note on the room left, after a redraw: its height eased from what it was on the shared spring, so what's
+	// under it glides, and its new words faded in (never a jump: the user, 2026-12-20)
+	function roomEase(host) {
+		const r = host.querySelector(".imp-room");
+		if (!r) { delete host.dataset.roomH; return; }
+		const hh = r.getBoundingClientRect().height, was = +host.dataset.roomH || 0, said = host.dataset.roomT, text = r.textContent;
+		host.dataset.roomH = String(hh);
+		host.dataset.roomT = text;
+		if (!was || !hh || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+		if (Math.abs(was - hh) >= 2) r.animate([{ height: was + "px", overflow: "hidden" }, { height: hh + "px", overflow: "hidden" }], { duration: 420, easing: SPRING });
+		if (said !== text) r.lastElementChild.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 180, easing: "ease-out" });
 	}
 	const busyLine = () => M.reading ? h("p", { class: "imp-reading", text: "Reading the " + srcName(M.from) + " card…" })
 		: M.error ? h("p", { class: "imp-err", text: M.error }) : null;
@@ -465,6 +483,7 @@
 			room(),
 			h("h2", { class: "cant-h", text: "Not copied" }),
 			h("div", { class: "sum-table imp-not" }, ...notRows().map(([why, what, n]) => row("skip", why, what, n))));
+		roomEase(s);
 	}
 	function drawReview() {
 		const s = S["imp-review"];
@@ -490,6 +509,7 @@
 			room(),
 			M.install ? h("p", { class: "imp-erase", text: "Erases everything on the card." }) : "",
 			h("label", { class: "check" }, check, h("span", { text: "Check each file after copying (slower)" })));
+		roomEase(s);
 	}
 
 	// ---- Choose your card: the old card is left out (it can't be the new card)
@@ -782,6 +802,7 @@
 			h("div", { class: "sum-table imp-not" }, ...not.flatMap(([why, what, n], i) => [h("div", { class: "sum-row" },
 				h("span", { class: "sum-k" }, h("span", { class: "imp-sw-gap" }), icon("skip"), why), h("span", { class: "sum-v", text: what, title: what }), h("span", { class: "sum-s", text: n }), arrow("n" + i, why)), kids("n" + i)])),
 			room());
+		roomEase(migPanel);
 	}
 	migPanel.addEventListener("click", (e) => {
 		const b = e.target.closest("[data-mx]");

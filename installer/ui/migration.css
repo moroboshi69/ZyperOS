@@ -352,3 +352,11 @@ main { position: relative; }
 .imp-ft-card span { font-size: var(--meta); color: var(--text-soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .imp-ft-arrow { font-size: 22px; color: var(--accent-ink); }
 .imp-heads .sum-k, .imp-heads .sum-v, .imp-heads .sum-s { font-weight: 500; color: var(--text-dim); font-size: var(--meta); }
+
+/* A button named in a note, looking like the one it names: the Games row's Systems link (accent text, its
+   outline), and the Easy | Advanced switch below */
+:root .btn-ref.btn-ref.btn-ref.btn-ref-link { background: none; color: var(--accent-ink); font-weight: 400; border: 1px solid color-mix(in srgb, var(--accent-ink) 45%, transparent); border-radius: 10px; padding: 0 7px; }
+/* the Easy | Advanced switch, small, its Advanced half picked out */
+.btn-ref-toggle { display: inline-flex; vertical-align: baseline; border: var(--frame) solid var(--edge); border-radius: 10px; overflow: hidden; font-size: .88em; line-height: 1.45; white-space: nowrap; }
+.btn-ref-toggle > span { padding: 0 8px; color: var(--text-soft); }
+.btn-ref-toggle > .on { background: var(--raised); color: var(--text); font-weight: 600; box-shadow: inset 0 0 0 1.5px var(--accent-ink); border-radius: 0 9px 9px 0; }
