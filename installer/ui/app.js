@@ -2475,7 +2475,7 @@ function renderSystems(card) {
 	const note = $("sys-pico8-note");
 	if (note) {
 		note.hidden = !pico8Sends();
-		note.textContent = state.systemsOff.has("PICO8") ? "Your PICO-8 still goes on the card" : "On, for the PICO-8 you added";
+		note.textContent = state.systemsOff.has("PICO8") ? "Your PICO-8 is still copied to the card" : "On, for the PICO-8 you added";
 	}
 	for (const g of box.querySelectorAll(".sys-type")) {
 		const tags = [...g.querySelectorAll(".sys:not([hidden])")].map((l) => l.dataset.tag);
@@ -8620,7 +8620,7 @@ function renderFoot() {
 	const pause = $("pause");
 	pause.hidden = !adding;
 	pause.classList.toggle("paused", adding && compressPaused);
-	pause.title = compressPaused ? "Go on" : "Pause";
+	pause.title = compressPaused ? "Resume" : "Pause";
 	pause.setAttribute("aria-label", pause.title);
 	workWhat();
 	// (Compression Settings has it on its Games heading)
