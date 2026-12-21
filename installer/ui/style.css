@@ -2241,6 +2241,9 @@ section[data-step=compress] #quality-card { margin: 0 0 10px; }
 .list-kind button::after { content: attr(data-l); font-weight: 600; height: 0; visibility: hidden; overflow: hidden; }
 /* With Audio and Video's list: the games' lists and what is theirs go */
 .step.av-on :is(#games-table, #card-table, #ct-probs, #hl-bar, #games-left, #gt-add-empty) { display: none !important; }
+/* with no music or videos added, the empty box shows in place of their list (app.js, renderAvList) */
+.step.av-on.av-empty #gt-add-empty { display: flex !important; }
+.step.av-on.av-empty #av-table { display: none !important; }
 /* the list runs down the page like the games lists, on their columns
    (Name across the empty System column; no Art or Video) */
 #av-table .gt-body { max-height: none; overflow: visible; }

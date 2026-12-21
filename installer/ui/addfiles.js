@@ -4800,7 +4800,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		else {
 		const n = tabSel === "av" ? (zApp.AV_KINDS.reduce((n, k) => n + zApp.state.av.paths[k].length, 0)) : zApp.state.games.paths.length;
 		const ft = '<svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path d="M1.8 4.2c0-.7.5-1.2 1.2-1.2h3l1.4 1.5h5.6c.7 0 1.2.5 1.2 1.2v6.4c0 .7-.5 1.2-1.2 1.2H3c-.7 0-1.2-.5-1.2-1.2z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/><path d="M8 7v4M6 9h4" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>' + (tabSel === "bios" ? "Add BIOS folder" : tabSel === "av" ? "Add A/V folders" : "Add game folders");
-		if (fb.dataset.h !== ft) { const first = !fb.dataset.h; const put = () => { fb.dataset.h = ft; fb.innerHTML = ft; }; if (first) put(); else widthEase(fb, put); }
+		if (fb.dataset.h !== ft) { const first = !fb.dataset.h; const put = () => { fb.dataset.h = ft; fb.innerHTML = ft; }; if (first) put(); else { widthEase(fb, put); if (!stillMo()) { for (const c of fb.childNodes) if (c.nodeType === 1) c.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 300, easing: "ease-out" }); fb.animate([{ color: "transparent" }, { color: getComputedStyle(fb).color }], { duration: 300, easing: "ease-out" }); } } }
 		const ftip = tabSel === "av" ? "Add or remove folders of music, audiobooks and videos" : tabSel === "bios" ? "Add a folder that has your BIOS files" : "Add or remove folders of games and BIOS files";
 		if (fb.dataset.tip !== ftip) fb.dataset.tip = ftip;
 		fb.disabled = false; fb.classList.remove("mk-dlbtn");
@@ -4823,10 +4823,26 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		bios: ["Add your BIOS files", "Choose the folders on your computer that have them. Each goes to the card's Bios folder."],
 	};
 	setInterval(() => {
-		const box = d.getElementById("gt-add-empty"); if (!box || box.hidden) return;
+		const box = d.getElementById("gt-add-empty"); if (!box || !box.getClientRects().length) return;
 		const [h, sub] = EMPTY[tabSel === "bios" ? "bios" : zApp.state.av.kind === "audio" ? "av" : "games"] || EMPTY.games;
 		const html = `<b>${h}</b><span class="drop-sub">${sub}</span><div class="sx-btns"><button type="button" class="go" data-mk-add>Add Folders…</button><button type="button" data-mk-add>Add Files…</button></div><span class="hint">Or drag folders here.</span><span id="drop-sub" hidden></span><span id="drop-hint" hidden></span>`;
-		if (box.dataset.mk !== html) { box.dataset.mk = html; box.innerHTML = html; }
+		if (box.dataset.mk === html) return;
+		const was = box.dataset.mk;
+		box.dataset.mk = html;
+		const hb = box.querySelector(":scope > b"), sb = box.querySelector(":scope > .drop-sub");
+		// another tab's words in the same box: the old fade out, the new rise in, and the box's height eases between
+		// them; the buttons stay where they are (the user, 2026-12-21)
+		if (!was || !hb || !sb || stillMo()) { box.innerHTML = html; return; }
+		const from = box.getBoundingClientRect().height;
+		const out = [hb, sb].map((e) => e.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 120, easing: "ease-in", fill: "forwards" }));
+		Promise.all(out.map((x) => x.finished)).then(() => {
+			if (box.dataset.mk !== html) return;
+			hb.textContent = h; sb.textContent = sub;
+			for (const x of out) x.cancel();
+			const to = box.getBoundingClientRect().height;
+			if (Math.abs(to - from) >= 1) box.animate([{ height: from + "px" }, { height: to + "px" }], { duration: 420, easing: SPRING });
+			for (const e of [hb, sb]) e.animate([{ opacity: 0, translate: "0 6px" }, { opacity: 1, translate: "0 0" }], { duration: 420, easing: SPRING });
+		}, () => {});
 	}, 200);
 	// the footer with nothing added, and Review's tooltip
 	setInterval(onChange(() => {

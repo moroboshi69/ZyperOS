@@ -4329,6 +4329,10 @@ function renderAvList() {
 	// (a preview stops once the list goes, or the page)
 	if (!audio || state.screen !== "main" || state.step !== "games") { avStop(); if (!audio) return; }
 	const onCard = g.view === "card";
+	// nothing added yet, on this computer's list: the empty box saying what goes here, with its buttons, as Games has
+	// (the user, 2026-12-21)
+	const none = audio && !onCard && !g.search.trim() && !AV_KINDS.some((k) => a.paths[k].length || a.items[k].length);
+	document.querySelector('.step[data-step="games"]').classList.toggle("av-empty", none);
 	if (onCard) avCardLoad(false);
 	box.classList.toggle("gt-oncard-av", onCard);
 	const q = g.search.trim().toLowerCase();
