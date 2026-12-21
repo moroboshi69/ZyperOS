@@ -11548,6 +11548,15 @@ function demo() {
 					for (let i = 0; i < Math.ceil(n / 6); i++) add("save", (rock ? r + f : ".userdata/shared/" + f) + "/Game " + (i + 1) + ".srm", "Saves/" + shelf + "/Game " + (i + 1) + ".srm", 32768, shelf);
 					for (let i = 0; i < Math.ceil(n / 2); i++) add("art", r + f + (rock ? "/images/Game " : "/.media/Game ") + (i + 1) + ".png", "Roms/" + shelf + "/.media/Game " + (i + 1) + ".png", 90000, shelf);
 				}
+				if (args.os === "zyperos") {
+					// its states (a picture each), and PSP saves, a folder each (migplan.rs's Item.whole)
+					const st = ".userdata/shared/.zyperos/Game Boy Advance (GBA)/";
+					for (let i = 1; i <= 9; i++) for (const x of ["state", "bmp"]) add("state", st + "Game " + i + ".1." + x, st + "Game " + i + ".1." + x, x === "state" ? 196608 : 46000, "Game Boy Advance (GBA)");
+					for (const id of ["ULUS10041DATA00", "ULES00151SYS"]) for (const f of ["PARAM.SFO", "DATA.BIN", "ICON0.PNG"]) {
+						add("save", "Saves/PSP/SAVEDATA/" + id + "/" + f, "Saves/PSP/SAVEDATA/" + id + "/" + f, 80000);
+						items[items.length - 1].whole = "Saves/PSP/SAVEDATA/" + id;
+					}
+				}
 				for (const b of ["scph5501.bin", "gba_bios.bin"]) add("bios", (rock ? "bios/" : "Bios/PS/") + b, "Bios/" + b, 524288);
 				for (let i = 0; i < (rock ? 24 : 0); i++) add("music", "roms/music/Song " + (i + 1) + ".mp3", "Music/Song " + (i + 1) + ".mp3", 6e6);
 				if (rock) add("gamelist", "roms/snes/gamelist.xml", "Roms/Super Nintendo (SFC)/gamelist.xml", 40000);

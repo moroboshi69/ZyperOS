@@ -6,7 +6,8 @@
 // What is already on the card is the player's:
 // - a save there too: the newer kept, the older beside it as a backup
 //   (<save>.bak, then .bak2...), which a game's Saves section can restore
-//   (the user, 2026-12-20);
+//   (the user, 2026-12-20); a save state the same, its picture going with
+//   it (<game>.1.state.bak and <game>.1.bmp.bak: cardinfo.rs's backups);
 // - a collection there too: the old card's games added to its end, each
 //   once;
 // - a gamelist.xml there too: the card's kept (ZyperOS's library already
@@ -111,6 +112,8 @@ pub fn write(
     // each whole folder (a PSP save): copied only where the card had none of that name before this copy, decided
     // at its first file, so its later files find it made and go on with it
     let mut whole: std::collections::HashMap<&str, bool> = std::collections::HashMap::new();
+    // each state's picture goes where its state went: the ending its backup name took (".bak"), or "" for its own
+    let mut states: std::collections::HashMap<String, String> = std::collections::HashMap::new();
     for (i, it) in m.items.iter().enumerate() {
         if cancelled() {
             return Err("Stopped.".into());
@@ -127,22 +130,37 @@ pub fn write(
         let (dir, name) = (to.parent().unwrap_or(volume).to_path_buf(), file_name(&to));
         std::fs::create_dir_all(&dir).map_err(|e| format!("Making {}: {e}", dir.display()))?;
         let mut bytes = converted(&r, it)?;
+        if it.kind == Kind::State && !it.to.ends_with(".state") {
+            // a state's picture, after its state
+            let state = it.to.strip_suffix(".bmp").map(|b| format!("{b}.state")).unwrap_or_default();
+            let end = states.get(&state).cloned().unwrap_or_default();
+            put(&r, it, bytes, &dir, &format!("{name}{end}"), ext4, cache, check)?;
+            continue;
+        }
         if to.exists() {
             match it.kind {
-                Kind::Save => {
+                Kind::Save | Kind::State => {
                     let theirs = std::fs::metadata(&to)
                         .and_then(|m| m.modified())
                         .ok()
                         .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
                         .map_or(0, |d| d.as_secs() as i64);
                     let bak = backup_name(&dir, &name);
+                    let end = bak[name.len()..].to_string();
+                    let picture = crate::cardinfo::picture_of(&name).map(|p| dir.join(p)).filter(|_| it.kind == Kind::State);
                     if it.modified > theirs {
-                        // ours newer: the card's kept as the backup
+                        // ours newer: the card's kept as the backup, a state's picture with it
                         std::fs::rename(&to, dir.join(&bak)).map_err(|e| format!("{}: {e}", to.display()))?;
+                        if let Some(p) = picture.filter(|p| p.exists()) {
+                            let pb = PathBuf::from(format!("{}{end}", p.display()));
+                            std::fs::rename(&p, &pb).map_err(|e| format!("{}: {e}", p.display()))?;
+                        }
+                        states.insert(it.to.clone(), String::new());
                     } else {
                         // the card's newer: ours goes beside it as the backup
                         put(&r, it, bytes.take(), &dir, &bak, ext4, cache, check)?;
                         sent.backups += 1;
+                        states.insert(it.to.clone(), end);
                         continue;
                     }
                     sent.backups += 1;
@@ -294,6 +312,56 @@ mod tests {
             std::fs::remove_dir_all(old).unwrap();
             std::fs::remove_dir_all(card).unwrap();
         }
+    }
+
+    /// From one ZyperOS card to another: battery saves (flat and in their system's folder, with the clock) and
+    /// states with their pictures, to the same places; where both cards have one, the newer kept, the older
+    /// (and its picture) as the backup
+    #[test]
+    fn a_zyperos_card_onto_another() {
+        let old = temp("zy");
+        let card = temp("zy-card");
+        let st = ".userdata/shared/.zyperos/Game Boy Advance";
+        put_at(&old, "Roms/Game Boy Advance/Golden Sun.gba", b"g");
+        put_at(&old, "Roms/Game Boy Advance/Pokemon.gba", b"p");
+        put_at(&old, "Saves/Golden Sun.srm", b"old flat");
+        put_at(&old, "Saves/Game Boy Advance/Pokemon.srm", b"old save");
+        put_at(&old, "Saves/Game Boy Advance/Pokemon.rtc", b"old clock");
+        put_at(&old, "Saves/Game Boy Advance/Pokemon.srm.bak", b"old backup");
+        for (f, d) in [("Golden Sun.1.state", "old 1"), ("Golden Sun.1.bmp", "old 1 pic"), ("Golden Sun.2.state", "old 2"),
+                       ("Golden Sun.2.bmp", "old 2 pic"), ("Golden Sun.undo.state", "undo")] {
+            put_at(&old, &format!("{st}/{f}"), d.as_bytes());
+        }
+        // the new card: slot 1 older than the old card's, slot 2 newer
+        for (f, d) in [("Golden Sun.1.state", "card 1"), ("Golden Sun.1.bmp", "card 1 pic"), ("Golden Sun.2.state", "card 2"),
+                       ("Golden Sun.2.bmp", "card 2 pic")] {
+            put_at(&card, &format!("{st}/{f}"), d.as_bytes());
+        }
+        age(&card.join(format!("{st}/Golden Sun.1.state")), 3600);
+        age(&old.join(format!("{st}/Golden Sun.2.state")), 3600);
+        let src = Source::Folder { path: old.clone() };
+        let p = plan(&Reader::open(&src).unwrap(), Some(Os::ZyperOS), "Roms");
+        let row = p.rows.iter().find(|r| r.kind == Kind::Save).unwrap();
+        assert_eq!(row.files, 2, "the clock and the backup aren't saves");
+        let m = Migration { source: src, items: p.items.into_iter().filter(|i| matches!(i.kind, Kind::Save | Kind::State)).collect() };
+        assert!(m.items.iter().all(|i| i.shelf.as_deref() == Some("GBA")), "{:?}", m.items);
+        write(&card, &m, &card, false, &mut |_, _| {}, &|| false).unwrap();
+        let read = |p: &str| String::from_utf8(std::fs::read(card.join(p)).unwrap()).unwrap();
+        assert_eq!(read("Saves/Golden Sun.srm"), "old flat");
+        assert_eq!(read("Saves/Game Boy Advance/Pokemon.srm"), "old save");
+        assert_eq!(read("Saves/Game Boy Advance/Pokemon.rtc"), "old clock");
+        assert!(!card.join("Saves/Game Boy Advance/Pokemon.srm.bak").exists());
+        assert_eq!(read(&format!("{st}/Golden Sun.1.state")), "old 1");
+        assert_eq!(read(&format!("{st}/Golden Sun.1.bmp")), "old 1 pic");
+        assert_eq!(read(&format!("{st}/Golden Sun.1.state.bak")), "card 1");
+        assert_eq!(read(&format!("{st}/Golden Sun.1.bmp.bak")), "card 1 pic");
+        assert_eq!(read(&format!("{st}/Golden Sun.2.state")), "card 2");
+        assert_eq!(read(&format!("{st}/Golden Sun.2.bmp")), "card 2 pic");
+        assert_eq!(read(&format!("{st}/Golden Sun.2.state.bak")), "old 2");
+        assert_eq!(read(&format!("{st}/Golden Sun.2.bmp.bak")), "old 2 pic");
+        assert!(!card.join(format!("{st}/Golden Sun.undo.state")).exists());
+        std::fs::remove_dir_all(old).unwrap();
+        std::fs::remove_dir_all(card).unwrap();
     }
 
     #[test]

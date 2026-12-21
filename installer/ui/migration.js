@@ -147,7 +147,7 @@
 	}
 
 	// what each switch's kind is, and the items it keeps
-	const KIND = { game: "games", save: "saves", bios: "bios", menumusic: "menu", music: "music", video: "videos", art: "art", gamelist: "fav", collection: "coll" };
+	const KIND = { game: "games", save: "saves", state: "states", bios: "bios", menumusic: "menu", music: "music", video: "videos", art: "art", gamelist: "fav", collection: "coll" };
 	// the system folder on the new card an item is a shelf's: Roms/<it>/..., Saves/<it>/...
 	const sysOf = (it) => /^(Roms|Saves)\//.test(it.to) ? it.to.split("/")[1] : null;
 	const sysOn = (it) => { const s = sysOf(it); return !s || M.sys[s] !== false; };
@@ -170,7 +170,8 @@
 		const by = {};
 		for (const it of M.plan.items.filter(sysOn)) (by[KIND[it.kind]] = by[KIND[it.kind]] || []).push(it);
 		// (a save that is a folder, a PSP one, counted once: migplan.rs, Item.whole)
-		const n = (k) => { const l = by[k] || []; return l.filter((it) => !it.whole).length + new Set(l.filter((it) => it.whole).map((it) => it.whole)).size; };
+		// (a clock (.rtc) and a state's picture go with theirs, uncounted)
+		const n = (k) => { const l = (by[k] || []).filter((it) => !/\.(rtc|bmp)$/i.test(it.to)); return l.filter((it) => !it.whole).length + new Set(l.filter((it) => it.whole).map((it) => it.whole)).size; };
 		const b = (k) => (by[k] || []).reduce((t, it) => t + it.bytes, 0);
 		const games = M.plan.rows.filter((r) => r.kind === "game");
 		const gamesOn = games.filter((r) => M.sys[r.becomes.slice(5)] !== false);
@@ -180,6 +181,7 @@
 		if (M.adv && picked().length) out.push(["games", "Games", "Selected in Advanced", many(picked().length, "game") + " · " + gb(picked().reduce((t, x) => t + x.bytes, 0))]);
 		else if (games.length) out.push(["games", "Games", gamesOn.length + " of " + games.length + " systems", many(files, "game") + " · " + gb(b("games"))]);
 		if (n("saves")) out.push(["saves", "Saves", "The newer save is kept", many(n("saves"), "save") + " · " + gb(b("saves"))]);
+		if (n("states")) out.push(["states", "Save states", "The newer state is kept", many(n("states"), "state") + " · " + gb(b("states"))]);
 		if (n("bios")) out.push(["bios", "BIOS", where("bios"), many(n("bios"), "file") + " · " + gb(b("bios"))]);
 		if (n("menu")) out.push(["menu", "Menu Music", where("menu"), many(n("menu"), "song") + " · " + gb(b("menu"))]);
 		if (n("music")) out.push(["music", "Music", where("music"), many(n("music"), "song") + " · " + gb(b("music"))]);
@@ -412,7 +414,7 @@
 		for (const [k, name, what, total] of kinds()) {
 			const off = M.on[k] === false;
 			rows.push(h("div", { class: "sum-row imp-row" + (off ? " off" : "") },
-				h("span", { class: "sum-k" }, review && !["saves", "fav"].includes(k) ? h("span", { class: "imp-sw-gap" }) : h("button", { type: "button", class: "sw", role: "switch", "aria-checked": String(!off), "aria-label": name, "data-imp-on": k }), icon(k), name),
+				h("span", { class: "sum-k" }, review && !["saves", "states", "fav"].includes(k) ? h("span", { class: "imp-sw-gap" }) : h("button", { type: "button", class: "sw", role: "switch", "aria-checked": String(!off), "aria-label": name, "data-imp-on": k }), icon(k), name),
 				h("span", { class: "sum-v" }, what,
 					k === "games" && !review && !M.adv ? h("button", { type: "button", class: "link imp-sys-b", "aria-expanded": String(M.open), "data-imp-open": "1", text: M.open ? "Hide systems" : "Systems" }) : null),
 				h("span", { class: "sum-s", text: total })));
@@ -670,7 +672,7 @@
 		if (e.target.closest("#src-files, #src-av, #src-bios, #src-media")) { migTab = false; drawMig(); }
 	}, true);
 	migBtn.addEventListener("click", () => { popClose(); migTab = true; drawMig(); });
-	const MIG_KEYS = ["saves", "fav", "coll", "art", "bios"];
+	const MIG_KEYS = ["saves", "states", "fav", "coll", "art", "bios"];
 	function drawMig() {
 		const on = state.step === "games" && state.screen === "main" && !state.basic, flowing = M.picked && M.adv;
 		migBtn.hidden = !on;

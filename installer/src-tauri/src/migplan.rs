@@ -49,6 +49,8 @@ pub enum Kind {
     Art,
     Gamelist,
     Save,
+    /// A save state from a ZyperOS card, and its picture (<game>.<slot>.bmp, the item after it)
+    State,
     Collection,
 }
 
@@ -521,6 +523,9 @@ pub fn plan(r: &Reader, os: Option<Os>, games: &str) -> Plan {
             }
         }
     }
+    if os == Some(Os::ZyperOS) {
+        zyperos_saves(r, &stems, &mut plan);
+    }
     for d in p.psp.iter().filter_map(|d| find(r, d)) {
         psp_saves(r, &d, &mut plan);
     }
@@ -569,7 +574,7 @@ pub fn plan(r: &Reader, os: Option<Os>, games: &str) -> Plan {
     plan.skipped.extend(states.into_iter().map(|(path, files)| Skip { path, reason: STATES.into(), files }));
     // (a save that is a folder, a PSP one, counted once)
     let wholes: BTreeSet<&str> = plan.items.iter().filter(|i| i.kind == Kind::Save).filter_map(|i| i.whole.as_deref()).collect();
-    let saves = (plan.items.iter().filter(|i| i.kind == Kind::Save && i.whole.is_none()).count() + wholes.len()) as u32;
+    let saves = (plan.items.iter().filter(|i| i.kind == Kind::Save && i.whole.is_none() && !i.to.ends_with(".rtc")).count() + wholes.len()) as u32;
     if saves > 0 {
         let bytes = plan.items.iter().filter(|i| i.kind == Kind::Save).map(|i| i.bytes).sum();
         plan.rows.push(Row { from: "Saves".into(), becomes: "Saves".into(), kind: Kind::Save, files: saves, bytes });
@@ -600,6 +605,57 @@ fn save_by_name(dir: &str, f: &Entry, shelf: &'static str, folder: &str, os: Opt
         shelf: Some(shelf.to_string()),
         whole: None,
     });
+}
+
+/// A ZyperOS card's battery saves and save states, each to the same place on the new card (the same handheld's
+/// emulators wrote them): Saves/<game>.<type> and Saves/<its system>/<game>.<type> (src/syncd.c's
+/// syncd_save_dir), with their clocks (.rtc); the states in .userdata/shared/.zyperos/<its system>/, each slot
+/// with its picture (src/gamedel.c), not the one Undo keeps. Their backups (.bak) stay on the old card
+fn zyperos_saves(r: &Reader, stems: &BTreeMap<String, Vec<&'static str>>, plan: &mut Plan) {
+    const BATTERY: [&str; 4] = ["srm", "sav", "dsv", "rtc"];
+    let one = |shelf: Option<&'static str>, from: String, f: &Entry, kind: Kind, plan: &mut Plan| {
+        plan.items.push(Item {
+            kind,
+            to: from.clone(),
+            from,
+            bytes: f.bytes,
+            modified: f.modified,
+            convert: None,
+            shelf: shelf.map(str::to_string),
+            whole: None,
+        });
+    };
+    if let Some(saves) = find(r, "saves") {
+        for e in r.list(&saves) {
+            let from = join(&saves, &e.name);
+            if !e.dir {
+                if BATTERY.contains(&ext(&e.name).as_str()) {
+                    // flat: the game it is named for says its system, where only one has that name
+                    let shelf = stems.get(&stem(&e.name).to_lowercase()).filter(|v| v.iter().collect::<BTreeSet<_>>().len() == 1).map(|v| v[0]);
+                    one(shelf, from, &e, Kind::Save, plan);
+                }
+                continue;
+            }
+            let Some(shelf) = shelf_for(&e.name) else { continue };
+            for (_, f) in files_under(r, &from, 0, &|_| false).into_iter().filter(|(_, f)| BATTERY.contains(&ext(&f.name).as_str())) {
+                one(Some(shelf), join(&from, &f.name), &f, Kind::Save, plan);
+            }
+        }
+    }
+    let Some(states) = find(r, crate::cardinfo::STATES) else { return };
+    for sys in r.list(&states).into_iter().filter(|e| e.dir) {
+        let Some(shelf) = shelf_for(&sys.name) else { continue };
+        let sub = join(&states, &sys.name);
+        let files = files_under(r, &sub, 0, &|_| false);
+        let pictures: BTreeMap<&str, &Entry> = files.iter().map(|(_, f)| (f.name.as_str(), f)).collect();
+        for (_, f) in files.iter().filter(|(_, f)| f.name.ends_with(".state") && !f.name.ends_with(".undo.state")) {
+            one(Some(shelf), join(&sub, &f.name), f, Kind::State, plan);
+            let pic = crate::cardinfo::picture_of(&f.name).unwrap_or_default();
+            if let Some(p) = pictures.get(pic.as_str()) {
+                one(Some(shelf), join(&sub, &pic), p, Kind::State, plan);
+            }
+        }
+    }
 }
 
 /// The PSP saves on a PPSSPP memory stick `stick` (its PSP/SAVEDATA/<a game's id>/...), to ZyperOS's, where
