@@ -1419,8 +1419,8 @@ function problem(step, card) {
 		const bios = biosPicks().length > 0 || pico8Sends() || pmSends() || cardArtList().length > 0 || avPicks().length > 0 || cardWaits || !!migrationSend();
 		// (Update card: adding is optional, nothing added a plain update)
 		const optional = gamesWithUpdate(card) || !!state.install;
-		if (g.scanning) return { text: "Please wait while your games are looked through." };
-		if (avLooking()) return { text: "Please wait while your audio and video are looked through." };
+		if (g.scanning) return { text: "Please wait while your games are indexed." };
+		if (avLooking()) return { text: "Please wait while your audio and video files are indexed." };
 		if (state.av.error) return { text: sentence(state.av.error), warn: true };
 		if (g.error) return { text: sentence(g.error), warn: true };
 		if (!g.paths.length) return bios || optional ? null : { text: "Add the folders your games are in, or find your BIOS files." };
@@ -1883,8 +1883,8 @@ function statusJobs() {
 		const name = g.paths.length > 1 ? plural(g.paths.length, "folder", "folders") : last.split(/[\\/]/).filter(Boolean).pop() || last;
 		const n = " · " + plural(g.indexFiles || 0, "file", "files");
 		jobs.push({ key: "index", ...(g.scanning || g.mediaLooking
-			? { state: "down", label: "Indexing " + name + n, pct: "", frac: 0.25, title: "Looking through " + g.paths.join(", ") + " for games, BIOS files and media." }
-			: { state: "done", label: "Indexed " + name + n, pct: "", frac: 1, title: g.paths.join(", ") + ": looked through." }) });
+			? { state: "down", label: "Indexing " + name + n, pct: "", frac: 0.25, title: "Indexing " + g.paths.join(", ") + " for games, BIOS files and media." }
+			: { state: "done", label: "Indexed " + name + n, pct: "", frac: 1, title: "Indexed: " + g.paths.join(", ") }) });
 	}
 	// The card's videos' sound fixed (soundfix.rs): MP3 sound labeled as MP4 audio, which the handheld plays silent
 	const sf = state.soundFix;
@@ -10868,7 +10868,7 @@ function scanText(p) {
 }
 
 function scanStage(p) {
-	if (!p || p.stage === "looking") return "Looking through your folders · " + ((p && p.files) || 0).toLocaleString() + " files found so far.";
+	if (!p || p.stage === "looking") return "Indexing your folders · " + ((p && p.files) || 0).toLocaleString() + " files found so far.";
 	// (led by the system of the game at, where the look knows it)
 	const sys = p.system ? (SHELF_NAME[p.system] || p.system) + " · " : "";
 	const of = p.total ? " · " + (p.done + 1).toLocaleString() + " of " + p.total.toLocaleString() : "";
