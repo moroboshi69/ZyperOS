@@ -38,7 +38,7 @@ use crate::migsource::{Entry, Reader};
 use crate::otheros::Os;
 
 /// What a file is to the card
-#[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 #[serde(rename_all = "lowercase")]
 pub enum Kind {
     Game,
@@ -53,7 +53,7 @@ pub enum Kind {
 }
 
 /// What is done to a file on its way, beyond the copy
-#[derive(Serialize, Clone, Debug, PartialEq, Eq)]
+#[derive(Serialize, serde::Deserialize, Clone, Debug, PartialEq, Eq)]
 #[serde(tag = "kind", rename_all = "lowercase")]
 pub enum Convert {
     /// A picture made a PNG (ZyperOS's .media covers are PNGs)
@@ -69,7 +69,7 @@ pub enum Convert {
 }
 
 /// One file that comes over
-#[derive(Serialize, Clone, Debug, PartialEq, Eq)]
+#[derive(Serialize, serde::Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct Item {
     pub kind: Kind,
     /// In the source, "/"-separated from its top
@@ -80,7 +80,7 @@ pub struct Item {
     pub modified: i64,
     pub convert: Option<Convert>,
     /// The shelf it is for, where it is a shelf's
-    pub shelf: Option<&'static str>,
+    pub shelf: Option<String>,
 }
 
 /// One thing that doesn't come over, and why
@@ -399,7 +399,7 @@ fn save_ext(x: &str) -> &str {
 }
 
 fn item(kind: Kind, from: &str, to: &str, e: &Entry, convert: Option<Convert>, shelf: &'static str) -> Item {
-    Item { kind, from: from.to_string(), to: to.to_string(), bytes: e.bytes, modified: e.modified, convert, shelf: Some(shelf) }
+    Item { kind, from: from.to_string(), to: to.to_string(), bytes: e.bytes, modified: e.modified, convert, shelf: Some(shelf.to_string()) }
 }
 
 /// A folder of plain files (BIOS, music, video) to one on the card, its
@@ -571,7 +571,7 @@ fn save_by_name(dir: &str, f: &Entry, shelf: &'static str, folder: &str, os: Os,
         bytes: f.bytes,
         modified: f.modified,
         convert,
-        shelf: Some(shelf),
+        shelf: Some(shelf.to_string()),
     });
 }
 

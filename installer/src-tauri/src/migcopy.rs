@@ -1,0 +1,292 @@
+// The Migration Assistant's copy: the plan's files (migplan.rs) onto the
+// ZyperOS card, after the games Add Files sends, by the same writer (each to
+// a hidden name, then renamed into place, read back when the Review page
+// says: games.rs's put_file and put_many).
+//
+// What is already on the card is the player's:
+// - a save there too: the newer kept, the older beside it as a backup
+//   (<save>.bak, then .bak2...), which a game's Saves section can restore
+//   (the user, 2026-12-20);
+// - a collection there too: the old card's games added to its end, each
+//   once;
+// - a gamelist.xml there too: the card's kept (ZyperOS's library already
+//   holds what it said);
+// - any other file there with the same bytes' count: left, the same file.
+//   With another count: left too, and said, as Add Files says a game it
+//   didn't replace.
+//
+// A file from a card's ext4 partition is read into the app's cache first,
+// then sent as any other: the card's raw disk is read in its own order.
+
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+
+use crate::games::{put_file, put_many};
+use crate::migplan::{collection_line, n64_join, unrzip, Convert, Item, Kind};
+use crate::migsource::{Reader, Source};
+
+/// What the page sends: the source and the plan's items the player kept
+#[derive(Deserialize, Clone, Debug)]
+pub struct Migration {
+    pub source: Source,
+    pub items: Vec<Item>,
+}
+
+/// What was done
+#[derive(Serialize, Default, Debug, Clone)]
+pub struct Sent {
+    pub copied: u32,
+    /// Saves kept as backups beside a newer one
+    pub backups: u32,
+    /// Files left because the card had another of the same name
+    pub left: Vec<String>,
+}
+
+/// A save's backup name beside `name`: name.bak, then name.bak2...
+fn backup_name(dir: &Path, name: &str) -> String {
+    let first = format!("{name}.bak");
+    if !dir.join(&first).exists() {
+        return first;
+    }
+    (2..).map(|n| format!("{name}.bak{n}")).find(|b| !dir.join(b).exists()).expect("a free name")
+}
+
+/// The item's bytes, as the card is to have them: converted, or None for a
+/// plain copy
+fn converted(r: &Reader, it: &Item) -> Result<Option<Vec<u8>>, String> {
+    Ok(match &it.convert {
+        None => None,
+        Some(Convert::Rzip) => Some(unrzip(&r.read(&it.from)?)?),
+        Some(Convert::N64 { parts }) => {
+            let mut read = Vec::new();
+            for p in parts {
+                let x = p.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default();
+                read.push((x, r.read(p)?));
+            }
+            let parts: Vec<(&str, &[u8])> = read.iter().map(|(x, d)| (x.as_str(), d.as_slice())).collect();
+            Some(n64_join(&parts))
+        }
+        Some(Convert::Png) => {
+            let img = image::load_from_memory(&r.read(&it.from)?).map_err(|e| format!("{}: {e}", it.from))?;
+            let mut out = std::io::Cursor::new(Vec::new());
+            img.write_to(&mut out, image::ImageFormat::Png).map_err(|e| format!("{}: {e}", it.from))?;
+            Some(out.into_inner())
+        }
+        Some(Convert::Lines) => {
+            let text = String::from_utf8_lossy(&r.read(&it.from)?).into_owned();
+            Some(text.lines().map(collection_line).collect::<Vec<_>>().join("\n").into_bytes())
+        }
+    })
+}
+
+/// A collection's lines added to the one on the card, each game once
+fn merged(on_card: &[u8], ours: &[u8]) -> Vec<u8> {
+    let have = String::from_utf8_lossy(on_card).into_owned();
+    let mut lines: Vec<String> = have.lines().map(str::to_string).collect();
+    for l in String::from_utf8_lossy(ours).lines() {
+        if !l.trim().is_empty() && !l.starts_with('#') && !lines.iter().any(|h| h == l) {
+            lines.push(l.to_string());
+        }
+    }
+    let mut out = lines.join("\n");
+    out.push('\n');
+    out.into_bytes()
+}
+
+/// The items onto the card whose ZYPEROS volume is `volume`. `cache`: a
+/// folder of the app's for an ext4 partition's files on their way.
+/// `progress`: items done, of all
+pub fn write(
+    volume: &Path,
+    m: &Migration,
+    cache: &Path,
+    check: bool,
+    progress: &mut dyn FnMut(usize, usize),
+    cancelled: &dyn Fn() -> bool,
+) -> Result<Sent, String> {
+    let r = Reader::open(&m.source)?;
+    let ext4 = matches!(m.source, Source::Ext4 { .. });
+    let mut sent = Sent::default();
+    for (i, it) in m.items.iter().enumerate() {
+        if cancelled() {
+            return Err("Stopped.".into());
+        }
+        progress(i, m.items.len());
+        let to = volume.join(&it.to);
+        let (dir, name) = (to.parent().unwrap_or(volume).to_path_buf(), file_name(&to));
+        std::fs::create_dir_all(&dir).map_err(|e| format!("Making {}: {e}", dir.display()))?;
+        let mut bytes = converted(&r, it)?;
+        if to.exists() {
+            match it.kind {
+                Kind::Save => {
+                    let theirs = std::fs::metadata(&to)
+                        .and_then(|m| m.modified())
+                        .ok()
+                        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                        .map_or(0, |d| d.as_secs() as i64);
+                    let bak = backup_name(&dir, &name);
+                    if it.modified > theirs {
+                        // ours newer: the card's kept as the backup
+                        std::fs::rename(&to, dir.join(&bak)).map_err(|e| format!("{}: {e}", to.display()))?;
+                    } else {
+                        // the card's newer: ours goes beside it as the backup
+                        put(&r, it, bytes.take(), &dir, &bak, ext4, cache, check)?;
+                        sent.backups += 1;
+                        continue;
+                    }
+                    sent.backups += 1;
+                }
+                Kind::Collection => {
+                    let have = std::fs::read(&to).map_err(|e| format!("{}: {e}", to.display()))?;
+                    let ours = match bytes.take() {
+                        Some(b) => b,
+                        None => r.read(&it.from)?,
+                    };
+                    bytes = Some(merged(&have, &ours));
+                }
+                Kind::Gamelist => continue,
+                _ => {
+                    let len = std::fs::metadata(&to).map(|m| m.len()).unwrap_or(0);
+                    if len != bytes.as_ref().map_or(it.bytes, |b| b.len() as u64) {
+                        sent.left.push(it.to.clone());
+                    }
+                    continue;
+                }
+            }
+        }
+        put(&r, it, bytes, &dir, &name, ext4, cache, check)?;
+        sent.copied += 1;
+    }
+    progress(m.items.len(), m.items.len());
+    Ok(sent)
+}
+
+fn file_name(p: &Path) -> String {
+    p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
+}
+
+/// One item onto the card as `name` in `dir`: bytes made here, a folder's
+/// file as it is, an ext4 partition's through the cache
+#[allow(clippy::too_many_arguments)]
+fn put(r: &Reader, it: &Item, bytes: Option<Vec<u8>>, dir: &Path, name: &str, ext4: bool, cache: &Path, check: bool)
+       -> Result<(), String> {
+    if let Some(b) = bytes {
+        return put_many(&[(dir.to_path_buf(), name.to_string(), &b)], &mut |_| {}, &|| false, check);
+    }
+    match r {
+        Reader::Folder(root) if !ext4 => put_file(dir, name, &root.join(&it.from), check),
+        _ => {
+            std::fs::create_dir_all(cache).map_err(|e| format!("{}: {e}", cache.display()))?;
+            let tmp: PathBuf = cache.join("migration-file");
+            {
+                let mut f = std::fs::File::create(&tmp).map_err(|e| format!("{}: {e}", tmp.display()))?;
+                r.copy(&it.from, &mut f)?;
+            }
+            let out = put_file(dir, name, &tmp, check);
+            let _ = std::fs::remove_file(&tmp);
+            out
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::migplan::plan;
+    use crate::otheros::Os;
+
+    fn temp(name: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("zyperos-migcopy-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    fn put_at(d: &Path, p: &str, data: &[u8]) {
+        std::fs::create_dir_all(d.join(p).parent().unwrap()).unwrap();
+        std::fs::write(d.join(p), data).unwrap();
+    }
+
+    fn age(p: &Path, secs: u64) {
+        let t = std::time::SystemTime::now() - std::time::Duration::from_secs(secs);
+        std::fs::File::options().write(true).open(p).unwrap().set_modified(t).unwrap();
+    }
+
+    #[test]
+    fn an_old_card_onto_a_zyperos_one() {
+        let old = temp("old");
+        let card = temp("card");
+        let cache = temp("cache");
+        put_at(&old, "Roms/GBA/Golden Sun.gba", b"game");
+        put_at(&old, "Roms/GBA/Imgs/Golden Sun.png", b"png");
+        put_at(&old, "Saves/GBA/Golden Sun.gba.sav", b"newer save");
+        put_at(&old, "Saves/GBA/Advance Wars.gba.sav", b"older save");
+        put_at(&old, "Roms/GBA/Advance Wars.gba", b"aw");
+        put_at(&old, "Collections/RPGs.txt", b"/Roms/Game Boy Advance (GBA)/Golden Sun.gba\n");
+        // the card already has: two saves (one older, one newer), and a collection
+        put_at(&card, "Saves/Game Boy Advance/Golden Sun.srm", b"card save");
+        age(&card.join("Saves/Game Boy Advance/Golden Sun.srm"), 3600);
+        put_at(&card, "Saves/Game Boy Advance/Advance Wars.srm", b"card newer");
+        age(&old.join("Saves/GBA/Advance Wars.gba.sav"), 7200);
+        put_at(&card, "Collections/RPGs.txt", b"/Roms/SNES/Chrono Trigger.sfc\n");
+        let src = Source::Folder { path: old.clone() };
+        let r = Reader::open(&src).unwrap();
+        let p = plan(&r, Os::MinUI, "Roms");
+        let m = Migration { source: src, items: p.items.into_iter().filter(|i| i.kind != Kind::Game).collect() };
+        let sent = write(&card, &m, &cache, true, &mut |_, _| {}, &|| false).unwrap();
+        let read = |p: &str| std::fs::read(card.join(p)).unwrap();
+        assert_eq!(read("Saves/Game Boy Advance/Golden Sun.srm"), b"newer save");
+        assert_eq!(read("Saves/Game Boy Advance/Golden Sun.srm.bak"), b"card save");
+        assert_eq!(read("Saves/Game Boy Advance/Advance Wars.srm"), b"card newer");
+        assert_eq!(read("Saves/Game Boy Advance/Advance Wars.srm.bak"), b"older save");
+        assert_eq!(read("Roms/Game Boy Advance/.media/Golden Sun.png"), b"png");
+        assert_eq!(read("Collections/RPGs.txt"), b"/Roms/SNES/Chrono Trigger.sfc\n/Roms/Game Boy Advance/Golden Sun.gba\n");
+        assert_eq!(sent.backups, 2);
+        // again: nothing new, nothing lost
+        let again = write(&card, &m, &cache, false, &mut |_, _| {}, &|| false).unwrap();
+        assert_eq!(read("Collections/RPGs.txt"), b"/Roms/SNES/Chrono Trigger.sfc\n/Roms/Game Boy Advance/Golden Sun.gba\n");
+        assert!(again.left.is_empty(), "{:?}", again.left);
+        for d in [old, card, cache] {
+            std::fs::remove_dir_all(d).unwrap();
+        }
+    }
+
+    #[test]
+    fn a_jpg_becomes_a_png() {
+        let old = temp("jpg");
+        let card = temp("jpg-card");
+        let mut jpg = std::io::Cursor::new(Vec::new());
+        image::RgbImage::new(4, 4).write_to(&mut jpg, image::ImageFormat::Jpeg).unwrap();
+        put_at(&old, "Roms/GBA/Imgs/Game.jpg", jpg.get_ref());
+        put_at(&old, "Roms/GBA/Game.gba", b"g");
+        let src = Source::Folder { path: old.clone() };
+        let p = plan(&Reader::open(&src).unwrap(), Os::Onion, "Roms");
+        let m = Migration { source: src, items: p.items.into_iter().filter(|i| i.kind == Kind::Art).collect() };
+        write(&card, &m, &card, false, &mut |_, _| {}, &|| false).unwrap();
+        let png = std::fs::read(card.join("Roms/Game Boy Advance/.media/Game.png")).unwrap();
+        assert_eq!(&png[..8], b"\x89PNG\r\n\x1a\n");
+        std::fs::remove_dir_all(old).unwrap();
+        std::fs::remove_dir_all(card).unwrap();
+    }
+
+    /// From an ext4 card image (ext4card.rs's a_made_card): a game read off
+    /// the partition onto a card folder, the same bytes
+    #[test]
+    #[ignore]
+    fn from_an_ext4_card() {
+        let Ok(dir) = std::env::var("ZYPEROS_EXT4_TEST_CARD") else { return };
+        crate::migsource::open_as_card("test-copy", std::fs::File::open(Path::new(&dir).join("card.img")).unwrap());
+        let src = Source::Ext4 { card: "test-copy".into(), slot: 0 };
+        let p = plan(&Reader::open(&src).unwrap(), Os::Rocknix, "roms");
+        let card = temp("ext4-card");
+        let m = Migration { source: src, items: p.items };
+        let sent = write(&card, &m, &card.join(".cache"), true, &mut |_, _| {}, &|| false).unwrap();
+        assert_eq!(std::fs::read(card.join("Roms/Game Boy Advance/Pokemon.gba")).unwrap(), std::fs::read(Path::new(&dir).join("Pokemon.gba")).unwrap());
+        assert_eq!(std::fs::read(card.join("Saves/Game Boy Advance/Pokemon.srm")).unwrap(), b"save\n");
+        assert!(card.join("Roms/SNES/game 400.sfc").exists());
+        assert!(sent.copied >= 403, "{sent:?}");
+        crate::migsource::forget("test-copy");
+        std::fs::remove_dir_all(card).unwrap();
+    }
+}

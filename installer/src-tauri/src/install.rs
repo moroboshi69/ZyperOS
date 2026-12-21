@@ -364,7 +364,8 @@ pub fn helper(args: &[String]) -> i32 {
             | Progress::PortMasterCheck { .. }
             | Progress::GameCopy { .. }
             | Progress::GameMake { .. }
-            | Progress::GameArt { .. } => return,
+            | Progress::GameArt { .. }
+            | Progress::Migrating { .. } => return,
             Progress::Reading { done, total } => ("reading", done, total),
             Progress::Pico8 { done, total } => ("pico8", done, total),
             Progress::Writing { done, total } => ("writing", done, total),

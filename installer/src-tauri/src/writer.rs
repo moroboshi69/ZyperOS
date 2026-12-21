@@ -564,6 +564,9 @@ pub enum Progress {
     PortMasterCopy { done: u64, total: u64 },
     /// ...and read back from there
     PortMasterCheck { done: u64, total: u64 },
+    /// The Migration Assistant's files from the old card going on, after
+    /// the games, by count (migcopy.rs)
+    Migrating { done: u64, total: u64 },
     /// A fresh install's games partition formatted, then read back, in
     /// bytes of both (exfat.rs)
     Formatting { done: u64, total: u64 },

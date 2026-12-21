@@ -44,6 +44,7 @@ mod image;
 mod install;
 mod lookup;
 mod ext4card;
+mod migcopy;
 mod migplan;
 mod migsource;
 mod otheros;
@@ -3729,7 +3730,8 @@ fn start(app: AppHandle, running: State<Running>, card: String, size: u64, devic
          image: Option<String>, pico8: Option<String>, portmaster: Option<bool>, board: Option<String>,
          systems_off: Option<Vec<String>>, games: Option<Vec<games::Pick>>, keep: Option<String>,
          bios: Option<Vec<bios::Pick>>, scan: Option<u64>, media: Option<esmedia::Bring>, check: Option<bool>,
-         resume: Option<bool>, card_art: Option<Vec<CardArt>>, audio: Option<Vec<audio::Pick>>)
+         resume: Option<bool>, card_art: Option<Vec<CardArt>>, audio: Option<Vec<audio::Pick>>,
+         migration: Option<migcopy::Migration>)
          -> Result<(), String> {
     let zip = pico8;
     let portmaster = portmaster.unwrap_or(false);
@@ -3766,7 +3768,9 @@ fn start(app: AppHandle, running: State<Running>, card: String, size: u64, devic
         && games.as_ref().is_some_and(|g| !g.is_empty());
     let jobs: Vec<games::Job> = if job == Job::Games || ahead {
         let picks = games.unwrap_or_default();
-        if picks.is_empty() && bios.is_empty() && av.is_empty() && card_art.is_empty() && !ahead && zip.is_none() && !portmaster {
+        if picks.is_empty() && bios.is_empty() && av.is_empty() && card_art.is_empty() && !ahead && zip.is_none() && !portmaster
+            && migration.as_ref().is_none_or(|m| m.items.is_empty())
+        {
             return Err("Choose the games to add first.".into());
         }
         // (BIOS files only: no look needed, none may have been made)
@@ -3826,6 +3830,7 @@ fn start(app: AppHandle, running: State<Running>, card: String, size: u64, devic
                 writer::Progress::GameCopy { done, total } => ("gamecopy", done, total),
                 writer::Progress::GameMake { done, total } => ("gamemake", done, total),
                 writer::Progress::GameArt { done, total } => ("gameart", done, total),
+                writer::Progress::Migrating { done, total } => ("migrating", done, total),
             };
             // A stage's first word always gets through: the screen tells a
             // stop before anything was written from one after
@@ -3888,11 +3893,21 @@ fn start(app: AppHandle, running: State<Running>, card: String, size: u64, devic
                         }
                     })
                     .and_then(|()| {
-                        if p8.is_none() && pm.is_none() {
+                        if p8.is_none() && pm.is_none() && migration.is_none() {
                             return Ok(());
                         }
                         let volume = games_volume(&find(&card, size)?)?;
                         let cancelled = || cancel.load(Ordering::Relaxed);
+                        // the old card's saves, art, music and the rest, after its games (migcopy.rs)
+                        if let Some(m) = &migration {
+                            let scratch = cache.clone().unwrap_or_else(std::env::temp_dir);
+                            let sent = migcopy::write(&volume, m, &scratch, check.unwrap_or(false),
+                                &mut |done, all| progress(writer::Progress::Migrating { done: done as u64, total: all as u64 }),
+                                &cancelled)?;
+                            log_line!("migration: {} files copied, {} saves kept as backups, {} left as the card had them",
+                                      sent.copied, sent.backups, sent.left.len());
+                            let _ = app.emit("migration-copied", &sent);
+                        }
                         if let Some(p8) = &p8 {
                             pico8::copy_to(&volume, p8, &mut progress, &cancelled)?;
                         }
