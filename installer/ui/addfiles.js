@@ -17,6 +17,8 @@ const zApp = {
 	get TAURI() { return TAURI; },
 	get addGamePaths() { return addGamePaths; },
 	get addable() { return addable; },
+	get shelfOf() { return shelfOf; },
+	get tickAll() { return tickAll; },
 	get artState() { return artState; },
 	get artTodo() { return artTodo; },
 	get avAdd() { return avAdd; },
@@ -125,7 +127,9 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		const unit = (n, one, many) => n.toLocaleString() + " " + (n === 1 ? one : many);
 		let rows = row("", "Type", "Systems or folders", "Amount", "On the card", "sx-head");
 		if (g.scanning) rows += row("▣", "Games", "Looking…", "", "");
-		else if (on.length) rows += row("▣", "Games", sys(gsys), unit(on.length, "game", "games") + " · " + size(on.reduce((m, x) => m + x.bytes, 0)), "Each system's folder in Roms");
+		// (kept with every system deselected, so its Choose systems… can select one again)
+		else if (on.length || addable().length) rows += row("▣", "Games", (on.length ? sys(gsys) : "No systems selected") + ' <button type="button" class="sx-link" data-sx-sys>Choose systems…</button>',
+			unit(on.length, "game", "games") + " · " + size(on.reduce((m, x) => m + x.bytes, 0)), "Each system's folder in Roms");
 		if (bios.length || miss.length) {
 			const which = miss.map(([b]) => SN(b.tag) + ": " + (b.names || []).join(", ")).join("<br>");
 			rows += row(miss.length ? "⚠" : "⚙", "BIOS files",
@@ -172,9 +176,50 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 			return;
 		}
 		if (e.target.closest("[data-sx-art]")) { w.__mkArt.on = true; return; }
+		const cs = e.target.closest("[data-sx-sys]");
+		if (cs) { e.stopPropagation(); if (d.querySelector(".sx-sysm")) d.querySelector(".sx-sysm").remove(); else sysMenu(); return; }
 		const add = e.target.closest("[data-sx-add]");
 		if (add) addPick(/Folders/.test(add.textContent));
 	});
+	// Easy's Choose systems…: the systems the added folders hold, each selected while any of its games is; a system
+	// deselected leaves all its games out, as deselecting them in Advanced does; selected again, it takes the games a
+	// look selects first, those not on the card yet (app.js, x.card "new"), so a card's own copy isn't replaced (the user, 2026-12-21: games only, no files or media shown). Styled as the filter menu; Done or a click
+	// elsewhere closes it
+	const sysMenu = () => {
+		const g = zApp.state.games, by = new Map();
+		for (const x of addable()) { const t = zApp.shelfOf(x); if (!by.has(t)) by.set(t, []); by.get(t).push(x); }
+		const list = [...by].sort((a, b) => SN(a[0]).localeCompare(SN(b[0])));
+		const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+		const m = d.createElement("div"); m.className = "mv-menu mk-fmenu mk-fmenu-out sx-sysm";
+		m.innerHTML = `<div class="mk-fhead">Systems copied</div>` + list.map(([t], i) => `<label class="mk-fopt"><input type="checkbox" data-i="${i}"><span>${esc(SN(t))}</span></label>`).join("")
+			+ `<div class="mk-ffoot"><span></span><button type="button" class="mk-fgo">Done</button></div>`;
+		const mark = () => list.forEach(([, xs], i) => {
+			m.querySelector(`[data-i="${i}"]`).checked = xs.some((x) => g.on.has(x.id));
+		});
+		mark();
+		m.addEventListener("click", (e) => e.stopPropagation());
+		m.addEventListener("change", (e) => { const i = e.target.dataset.i; if (i == null) return; const xs = list[+i][1];
+			if (e.target.checked) zApp.tickAll(xs.filter((x) => x.card === "new").map((x) => x.id), true); else zApp.tickAll(xs.map((x) => x.id), false); zApp.render(); mark(); place(); });
+		const shut = () => { m.remove(); d.removeEventListener("click", shut); d.removeEventListener("keydown", key, true); d.removeEventListener("scroll", place, true); };
+		const key = (e) => { if (e.key === "Escape") { e.stopPropagation(); shut(); } };
+		m.querySelector(".mk-fgo").addEventListener("click", shut);
+		d.body.append(m);
+		// under its link, followed as the page scrolls or the table is drawn again (a change redraws it, the link new)
+		function place() {
+			const b = d.querySelector("[data-sx-sys]");
+			if (!b) return shut();
+			const at = b.getBoundingClientRect(), mw = m.offsetWidth, vw = d.documentElement.clientWidth, vh = d.documentElement.clientHeight;
+			m.style.left = Math.round(at.left + mw + 8 > vw ? Math.max(8, at.right - mw) : at.left) + "px";
+			m.style.top = Math.round(Math.min(at.bottom + 4, vh - m.offsetHeight - 8)) + "px";
+		}
+		place();
+		d.addEventListener("scroll", place, true);
+		d.addEventListener("click", shut);
+		d.addEventListener("keydown", key, true);
+	};
+	// the table redrawn or left: the box goes with it
+	w.addEventListener("resize", () => d.querySelector(".sx-sysm")?.remove());
+
 	// Add Folders… / Add Files… (Easy's and Advanced's): whatever is picked goes through the games' look, and the
 	// songs and videos no game claimed go on to Audio and Video (avRoute), as a drop does
 	const addPick = async (folders) => {
@@ -1770,8 +1815,8 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		menu.style.left = Math.round(at.left + mw + 8 > vw ? Math.max(8, at.right - mw) : at.left) + "px";
 	};
 	// (placed on the window: the page moving under it puts it away)
-	d.addEventListener("scroll", (e) => { const m = d.querySelector(".mk-fmenu"); if (m && !(e.target.nodeType === 1 && m.contains(e.target))) m.remove(); }, true);
-	w.addEventListener("resize", () => d.querySelector(".mk-fmenu")?.remove());
+	d.addEventListener("scroll", (e) => { const m = d.querySelector(".mk-fmenu:not(.sx-sysm)"); if (m && !(e.target.nodeType === 1 && m.contains(e.target))) m.remove(); }, true);
+	w.addEventListener("resize", () => d.querySelector(".mk-fmenu:not(.sx-sysm)")?.remove());
 	const applyChoice = (view) => {
 		if (view.endsWith("-av")) { drawChips(); chipFilter(); if (chip[view].size) avOpenMatches(view); return; }
 		if (chip[view].size) {
@@ -1782,9 +1827,9 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		}
 		drawChips(); chipFilter();
 	};
-	chipBar.querySelector(".mk-fbtn").addEventListener("click", (e) => { e.stopPropagation(); const m = d.querySelector(".mk-fmenu"); if (m) m.remove(); else fOpenMenu(); });
-	chipBar.querySelector(".mk-fclear").addEventListener("click", (e) => { e.stopPropagation(); const view = lkey(); chip[view].clear(); d.querySelector(".mk-fmenu")?.remove(); const hi = d.getElementById("gt-hide-there"); if (hi && hi.checked) hi.click(); applyChoice(view); });
-	d.addEventListener("click", (e) => { if (!e.target.closest(".mk-filter, .mk-fmenu")) d.querySelector(".mk-fmenu")?.remove(); });
+	chipBar.querySelector(".mk-fbtn").addEventListener("click", (e) => { e.stopPropagation(); const m = d.querySelector(".mk-fmenu:not(.sx-sysm)"); if (m) m.remove(); else fOpenMenu(); });
+	chipBar.querySelector(".mk-fclear").addEventListener("click", (e) => { e.stopPropagation(); const view = lkey(); chip[view].clear(); d.querySelector(".mk-fmenu:not(.sx-sysm)")?.remove(); const hi = d.getElementById("gt-hide-there"); if (hi && hi.checked) hi.click(); applyChoice(view); });
+	d.addEventListener("click", (e) => { if (!e.target.closest(".mk-filter, .mk-fmenu")) d.querySelector(".mk-fmenu:not(.sx-sysm)")?.remove(); });
 	// Audio and Video: the folders (and their types) with a match open, so their files show
 	const avOpenMatches = (view) => {
 		const want = fWant(view), all = kindsOf(view);

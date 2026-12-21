@@ -297,6 +297,7 @@
 .mk-fhead { font-size: 11px !important; color: var(--text-dim) !important; text-transform: uppercase; letter-spacing: .04em; padding: 4px 10px 2px !important; }
 .mk-fopt { display: grid; grid-template-columns: 16px 16px 1fr auto; align-items: center; gap: 8px; padding: 6px 10px; border-radius: 6px; font-size: 13px; cursor: pointer; }
 .mk-fopt:hover { background: var(--raised); }
+.sx-sysm .mk-fopt { grid-template-columns: 16px 1fr; }
 .mk-fopt i { font-style: normal; text-align: center; }
 .mk-fopt b { font-weight: 600; color: var(--text-dim); }
 .mk-chip-prob i { color: var(--warning); }
