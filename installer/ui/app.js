@@ -10700,18 +10700,42 @@ fetch("zyper/scenes.json").then((r) => r.json()).then((s) => {
 }).catch(() => { /* no scenes: the tiles keep their space, empty */ });
 function drawScene(p) {
 	const f = p.sc.frames[p.i % p.sc.frames.length];
-	while (p.pool.length < f.length) {
-		const img = document.createElement("img");
-		img.alt = "";
-		p.box.append(img);
-		p.pool.push(img);
+	// Every picture the scene shows has elements of its own, made when the scene is first drawn, as many as it shows of
+	// it at once, and never given another picture: a frame only shows and hides them, and those not in it are hidden
+	// but still laid out, so each stays drawn. An element given a new picture each frame drew nothing until that
+	// picture had loaded again, even one shown a few frames before: Zyper blinked out through the castle's blast,
+	// its fireworks and the restart (measured: not complete at the frame's paint, every loop, 2026-12-21)
+	if (!p.els) {
+		p.els = new Map();
+		const most = new Map();
+		for (const fr of p.sc.frames) {
+			const n = new Map();
+			for (const l of fr) n.set(l[0], (n.get(l[0]) || 0) + 1);
+			for (const [src, c] of n) most.set(src, Math.max(most.get(src) || 0, c));
+		}
+		for (const [src, c] of most) {
+			const list = [];
+			for (let k = 0; k < c; k++) {
+				const img = document.createElement("img");
+				img.alt = "";
+				img.src = src;
+				img.style.visibility = "hidden";
+				p.box.append(img);
+				list.push(img);
+			}
+			p.els.set(src, list);
+		}
+		p.shown = new Set();
 	}
-	p.pool.forEach((img, k) => {
-		const l = f[k];
-		if (!l) { img.style.display = "none"; return; }
+	const used = new Map(), now = new Set();
+	f.forEach((l, k) => {
 		const [src, x, y, w, h, flip, alpha] = l;
-		if (img.getAttribute("src") !== src) img.setAttribute("src", src);
-		img.style.display = "";
+		const n = used.get(src) || 0;
+		used.set(src, n + 1);
+		const img = p.els.get(src)[n];
+		now.add(img);
+		img.style.visibility = "";
+		img.style.zIndex = k;
 		img.style.left = x * SCENE_SCALE + "px";
 		img.style.top = y * SCENE_SCALE + "px";
 		img.style.width = w * SCENE_SCALE + "px";
@@ -10719,6 +10743,8 @@ function drawScene(p) {
 		img.style.transform = flip ? "scaleX(-1)" : "";
 		img.style.opacity = alpha == null ? "" : alpha;
 	});
+	for (const img of p.shown) if (!now.has(img)) img.style.visibility = "hidden";
+	p.shown = now;
 }
 let sceneTick = 0;
 function sceneFrame(now) {
@@ -10744,7 +10770,7 @@ function renderScenes() {
 		box.style.width = sc.w * SCENE_SCALE + "px";
 		box.style.height = sc.h * SCENE_SCALE + "px";
 		el.replaceChildren(box);
-		scenePlayers.set(el, { box, sc, i: -1, last: 0, pool: [] });
+		scenePlayers.set(el, { box, sc, i: -1, last: 0 });
 		watch(el);
 	}
 	if (scenePlayers.size && !sceneTick) sceneTick = requestAnimationFrame(sceneFrame);
