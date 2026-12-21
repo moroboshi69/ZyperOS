@@ -163,11 +163,16 @@ mod mac {
 
     pub fn open(disk: &str) -> Result<DeviceCard, String> {
         unmount(disk)?;
+        Ok(DeviceCard { file: authopen(disk, libc::O_RDWR | libc::O_SYNC)? })
+    }
+
+    /// The raw disk through authopen, with `flags`, its volumes left as they are
+    pub fn authopen(disk: &str, flags: libc::c_int) -> Result<File, String> {
         let raw = format!("/dev/r{disk}");
         let (ours, theirs) = UnixStream::pair().map_err(|e| format!("Opening the card: {e}"))?;
         let theirs_fd = std::os::unix::io::IntoRawFd::into_raw_fd(theirs);
         let mut child = Command::new("/usr/libexec/authopen")
-            .args(["-stdoutpipe", "-o", &(libc::O_RDWR | libc::O_SYNC).to_string(), &raw])
+            .args(["-stdoutpipe", "-o", &flags.to_string(), &raw])
             .stdout(unsafe { Stdio::from_raw_fd(theirs_fd) })
             .stderr(Stdio::piped())
             .spawn()
@@ -175,7 +180,7 @@ mod mac {
         let fd = receive_fd(&ours);
         let status = child.wait().map_err(|e| format!("authopen: {e}"))?;
         match fd {
-            Ok(fd) if status.success() => Ok(DeviceCard { file: unsafe { File::from_raw_fd(fd) } }),
+            Ok(fd) if status.success() => Ok(unsafe { File::from_raw_fd(fd) }),
             _ => Err("The card wasn't opened: the password was cancelled or not accepted.".into()),
         }
     }
@@ -408,7 +413,8 @@ mod win {
     use std::os::windows::io::FromRawHandle;
     use windows::core::PCWSTR;
     use windows::Win32::Storage::FileSystem::{
-        CreateFileW, FILE_FLAG_WRITE_THROUGH, FILE_GENERIC_READ, FILE_GENERIC_WRITE, FILE_SHARE_MODE, OPEN_EXISTING,
+        CreateFileW, FILE_FLAG_WRITE_THROUGH, FILE_GENERIC_READ, FILE_GENERIC_WRITE, FILE_SHARE_MODE, FILE_SHARE_READ,
+        FILE_SHARE_WRITE, OPEN_EXISTING,
     };
 
     fn disk_of(id: &str) -> Result<u32, String> {
@@ -470,6 +476,18 @@ mod win {
         let file = unsafe { File::from_raw_handle(h.0) };
         Ok(DeviceCard { file, locks, disk })
     }
+
+    /// For reading only: shared with the system, its volumes left mounted
+    pub fn open_read(id: &str) -> Result<File, String> {
+        disk_of(id)?;
+        let path: Vec<u16> = id.encode_utf16().chain(Some(0)).collect();
+        let h = unsafe {
+            CreateFileW(PCWSTR(path.as_ptr()), FILE_GENERIC_READ.0, FILE_SHARE_READ | FILE_SHARE_WRITE, None,
+                        OPEN_EXISTING, Default::default(), None)
+        }
+        .map_err(|e| format!("Opening the card: {e}"))?;
+        Ok(unsafe { File::from_raw_handle(h.0) })
+    }
 }
 
 /// Hands a written card back to the system: Linux and Windows read the new
@@ -517,6 +535,18 @@ pub fn eject(id: &str) -> Result<(), String> {
 
 /// Why an eject didn't happen, after a few tries
 const BUSY: &str = "Something on this computer still has the card open.";
+
+/// The card's raw disk for reading only, nothing unmounted: the Migration
+/// Assistant reads an ext4 partition through it (ext4card.rs). Only Mac and
+/// Windows: Linux mounts ext4 itself, so a card there is read through its
+/// mounted partitions, as any other.
+#[cfg(any(target_os = "macos", windows))]
+pub fn open_read(id: &str) -> Result<File, String> {
+    #[cfg(target_os = "macos")]
+    return mac::authopen(id, libc::O_RDONLY);
+    #[cfg(windows)]
+    return win::open_read(id);
+}
 
 /// The card for writing. On Linux only the helper, running as root, calls it.
 pub fn open(id: &str) -> Result<DeviceCard, String> {

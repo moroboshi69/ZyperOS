@@ -1,0 +1,300 @@
+// Where the Migration Assistant reads the old card from: a folder (a card's
+// FAT or exFAT volume the computer mounted, a backup on the computer, or on
+// Linux any mounted partition, ext4 included) or an ext4 partition read by
+// the installer itself on a Mac or Windows (ext4card.rs). Everything after
+// (otheros.rs's detection, the copy) reads through a Source, and never
+// writes to it.
+//
+// A card's raw disk is opened once (a Mac asks for the password then) and
+// kept while the installer runs; each read gives its place, so two reads at
+// once never move each other's.
+
+use std::collections::BTreeMap;
+use std::io::{self, Read, Seek, SeekFrom, Write};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+
+use serde::{Deserialize, Serialize};
+
+use crate::ext4card::{ext4_partitions, Ext4Card, Ext4Partition};
+
+/// One name in a folder of a source
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Entry {
+    pub name: String,
+    pub dir: bool,
+    pub bytes: u64,
+    /// Seconds since 1970
+    pub modified: i64,
+}
+
+/// A source, as the page names it
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "lowercase")]
+pub enum Source {
+    /// A folder on this computer
+    Folder { path: PathBuf },
+    /// A card's ext4 partition: the card (disk4, \\.\PhysicalDrive2) and
+    /// the partition's slot in its table
+    Ext4 { card: String, slot: usize },
+}
+
+/// A source opened for reading. Paths in it are relative, "/"-separated,
+/// "" for its top
+pub enum Reader {
+    Folder(PathBuf),
+    Ext4(Ext4Card),
+}
+
+impl Reader {
+    pub fn open(src: &Source) -> Result<Reader, String> {
+        match src {
+            Source::Folder { path } => Ok(Reader::Folder(path.clone())),
+            Source::Ext4 { card, slot } => {
+                let disk = raw(card)?;
+                let parts = ext4_partitions(&mut disk.clone()).map_err(|e| format!("Reading the card: {e}"))?;
+                let p = parts
+                    .into_iter()
+                    .find(|p| p.slot == *slot)
+                    .ok_or_else(|| "That partition isn't on the card any more.".to_string())?;
+                Ok(Reader::Ext4(Ext4Card::open(disk, &p)?))
+            }
+        }
+    }
+
+    fn abs(path: &str) -> String {
+        format!("/{}", path.trim_matches('/'))
+    }
+
+    /// The names in a folder, sorted; the ._ files macOS leaves and
+    /// .DS_Store left out. A folder that isn't there has none
+    pub fn list(&self, dir: &str) -> Vec<Entry> {
+        match self {
+            Reader::Folder(root) => {
+                let mut out: Vec<Entry> = std::fs::read_dir(root.join(dir))
+                    .into_iter()
+                    .flatten()
+                    .flatten()
+                    .filter_map(|e| {
+                        let name = e.file_name().to_string_lossy().into_owned();
+                        if name.starts_with("._") || name == ".DS_Store" {
+                            return None;
+                        }
+                        let m = e.metadata().ok()?;
+                        let modified = m
+                            .modified()
+                            .ok()
+                            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                            .map_or(0, |d| d.as_secs() as i64);
+                        Some(Entry { name, dir: m.is_dir(), bytes: m.len(), modified })
+                    })
+                    .collect();
+                out.sort_by(|a, b| a.name.cmp(&b.name));
+                out
+            }
+            Reader::Ext4(c) => c
+                .list(&Self::abs(dir))
+                .unwrap_or_default()
+                .into_iter()
+                .filter(|e| e.name != ".DS_Store")
+                .map(|e| Entry { name: e.name, dir: e.dir, bytes: e.bytes, modified: e.modified })
+                .collect(),
+        }
+    }
+
+    /// A folder's names, lower case, each with its own name and whether it
+    /// is a folder: what otheros.rs reads signs from
+    pub fn names(&self, dir: &str) -> BTreeMap<String, (String, bool)> {
+        self.list(dir).into_iter().map(|e| (e.name.to_lowercase(), (e.name, e.dir))).collect()
+    }
+
+    pub fn exists(&self, path: &str) -> bool {
+        match self {
+            Reader::Folder(root) => root.join(path).exists(),
+            Reader::Ext4(c) => c.exists(&Self::abs(path)),
+        }
+    }
+
+    /// A file copied into `to`; the bytes copied
+    pub fn copy(&self, path: &str, to: &mut impl Write) -> Result<u64, String> {
+        match self {
+            Reader::Folder(root) => {
+                let mut f = std::fs::File::open(root.join(path)).map_err(|e| format!("{path}: {e}"))?;
+                io::copy(&mut f, to).map_err(|e| format!("{path}: {e}"))
+            }
+            Reader::Ext4(c) => c.copy(&Self::abs(path), to),
+        }
+    }
+
+    /// A small file's bytes (a gamelist, a collection)
+    pub fn read(&self, path: &str) -> Result<Vec<u8>, String> {
+        let mut out = Vec::new();
+        self.copy(path, &mut out)?;
+        Ok(out)
+    }
+}
+
+/// A card's raw disk, opened once, read by place
+#[derive(Clone)]
+pub struct RawDisk {
+    file: Arc<std::fs::File>,
+    at: u64,
+}
+
+impl Read for RawDisk {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        #[cfg(unix)]
+        let n = std::os::unix::fs::FileExt::read_at(&*self.file, buf, self.at)?;
+        #[cfg(windows)]
+        let n = std::os::windows::fs::FileExt::seek_read(&*self.file, buf, self.at)?;
+        self.at += n as u64;
+        Ok(n)
+    }
+}
+
+impl Seek for RawDisk {
+    fn seek(&mut self, to: SeekFrom) -> io::Result<u64> {
+        self.at = match to {
+            SeekFrom::Start(n) => n,
+            SeekFrom::Current(d) => self.at.checked_add_signed(d).ok_or_else(|| io::Error::other("seek before 0"))?,
+            SeekFrom::End(_) => return Err(io::Error::other("a raw disk is read from its start")),
+        };
+        Ok(self.at)
+    }
+}
+
+/// The raw disks opened, by card
+static OPEN: Mutex<BTreeMap<String, Arc<std::fs::File>>> = Mutex::new(BTreeMap::new());
+
+/// A card's raw disk, for reading only: opened the first time (on a Mac,
+/// with the password), kept after
+fn raw(card: &str) -> Result<RawDisk, String> {
+    let mut open = OPEN.lock().unwrap_or_else(|p| p.into_inner());
+    if let Some(f) = open.get(card) {
+        return Ok(RawDisk { file: f.clone(), at: 0 });
+    }
+    #[cfg(any(target_os = "macos", windows))]
+    {
+        let f = Arc::new(crate::device::open_read(card)?);
+        open.insert(card.to_string(), f.clone());
+        Ok(RawDisk { file: f, at: 0 })
+    }
+    #[cfg(not(any(target_os = "macos", windows)))]
+    Err("This computer reads the card's partitions itself.".into())
+}
+
+/// A disk image standing in for a card's raw disk, for the tests
+#[cfg(test)]
+pub fn open_as_card(card: &str, file: std::fs::File) {
+    OPEN.lock().unwrap().insert(card.to_string(), Arc::new(file));
+}
+
+/// A card taken out: its disk let go, so the one put in next is opened anew
+pub fn forget(card: &str) {
+    OPEN.lock().unwrap_or_else(|p| p.into_inner()).remove(card);
+}
+
+/// The ext4 partitions on a card, by their slots and names
+pub fn card_ext4(card: &str) -> Result<Vec<Ext4Partition>, String> {
+    ext4_partitions(&mut raw(card)?).map_err(|e| format!("Reading the card: {e}"))
+}
+
+/// One of a card's ext4 partitions, as the page is told of it
+#[derive(Debug, Clone, Serialize)]
+pub struct CardExt4 {
+    pub slot: usize,
+    pub label: String,
+    /// Where it is mounted, on Linux: then it is read as a folder there
+    pub mounted: Option<String>,
+}
+
+/// A card's ext4 partitions: read by the installer itself on a Mac and
+/// Windows; on Linux mounted read-only through udisks, as the desktop would,
+/// only now, when the Migration Assistant asks (a card's ext4 partitions are
+/// never mounted when it goes in: a mount writes to an ext4 partition)
+pub fn card_ext4_parts(card: &str) -> Result<Vec<CardExt4>, String> {
+    #[cfg(any(target_os = "macos", windows))]
+    return Ok(card_ext4(card)?.into_iter().map(|p| CardExt4 { slot: p.slot, label: p.label, mounted: None }).collect());
+    #[cfg(target_os = "linux")]
+    return linux_ext4(card);
+}
+
+#[cfg(target_os = "linux")]
+fn linux_ext4(card: &str) -> Result<Vec<CardExt4>, String> {
+    use std::process::Command;
+    let out = Command::new("lsblk")
+        .args(["-J", "-o", "PATH,LABEL,FSTYPE,MOUNTPOINT", card])
+        .output()
+        .map_err(|e| format!("lsblk: {e}"))?;
+    let v: serde_json::Value = serde_json::from_slice(&out.stdout).map_err(|e| format!("lsblk: {e}"))?;
+    let text = |p: &serde_json::Value, k: &str| p.get(k).and_then(|x| x.as_str()).unwrap_or("").to_string();
+    let mut found = Vec::new();
+    let kids = v["blockdevices"][0]["children"].as_array().cloned().unwrap_or_default();
+    for (slot, p) in kids.iter().enumerate() {
+        if text(p, "fstype") != "ext4" {
+            continue;
+        }
+        let path = text(p, "path");
+        let mut mounted = Some(text(p, "mountpoint")).filter(|m| !m.is_empty());
+        if mounted.is_none() {
+            let o = Command::new("udisksctl")
+                .args(["mount", "-b", &path, "-o", "ro", "--no-user-interaction"])
+                .output()
+                .map_err(|_| "This computer has no udisksctl to open the card with.".to_string())?;
+            if !o.status.success() {
+                return Err(format!("Opening {path}: {}", String::from_utf8_lossy(&o.stderr).trim()));
+            }
+            // "Mounted /dev/sdb2 at /media/user/STORAGE"
+            mounted = String::from_utf8_lossy(&o.stdout).trim().split_once(" at ").map(|(_, m)| m.trim_end_matches('.').to_string());
+        }
+        found.push(CardExt4 { slot, label: text(p, "label"), mounted });
+    }
+    Ok(found)
+}
+
+/// The source's own top: a folder's path, or "/" in an ext4 partition
+pub fn top(src: &Source) -> PathBuf {
+    match src {
+        Source::Folder { path } => path.clone(),
+        Source::Ext4 { .. } => Path::new("/").to_path_buf(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_folder_source() {
+        let d = std::env::temp_dir().join(format!("zyperos-migsource-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(d.join("roms/gba")).unwrap();
+        std::fs::write(d.join("roms/gba/A.gba"), b"abc").unwrap();
+        std::fs::write(d.join("roms/gba/._A.gba"), b"x").unwrap();
+        let r = Reader::open(&Source::Folder { path: d.clone() }).unwrap();
+        let l = r.list("roms/gba");
+        assert_eq!(l.iter().map(|e| e.name.as_str()).collect::<Vec<_>>(), ["A.gba"]);
+        assert_eq!((l[0].bytes, l[0].dir), (3, false));
+        assert!(r.exists("roms/gba/A.gba") && !r.exists("roms/nes"));
+        assert_eq!(r.read("roms/gba/A.gba").unwrap(), b"abc");
+        assert!(r.list("nothing").is_empty());
+        assert_eq!(r.names("roms").get("gba"), Some(&("gba".to_string(), true)));
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn a_raw_disk_reads_by_place() {
+        let p = std::env::temp_dir().join(format!("zyperos-rawdisk-{}", std::process::id()));
+        std::fs::write(&p, (0..=255u8).collect::<Vec<_>>()).unwrap();
+        let f = Arc::new(std::fs::File::open(&p).unwrap());
+        let mut a = RawDisk { file: f.clone(), at: 0 };
+        let mut b = RawDisk { file: f, at: 0 };
+        a.seek(SeekFrom::Start(200)).unwrap();
+        let mut x = [0u8; 4];
+        b.read_exact(&mut x).unwrap();
+        assert_eq!(x, [0, 1, 2, 3]);
+        a.read_exact(&mut x).unwrap();
+        assert_eq!(x, [200, 201, 202, 203]);
+        std::fs::remove_file(&p).unwrap();
+    }
+}

@@ -41,6 +41,8 @@ use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 
+use crate::migsource::{Reader, Source};
+
 /// The systems a card can come from
 #[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[serde(rename_all = "lowercase")]
@@ -113,22 +115,6 @@ const LOOK_IN: [&str; 16] = [
     "storage", "games", "easyroms", "themes",
 ];
 
-/// A folder's names, lower case, the macOS ._ files left out
-fn names(dir: &Path) -> BTreeMap<String, (String, bool)> {
-    std::fs::read_dir(dir)
-        .into_iter()
-        .flatten()
-        .flatten()
-        .filter_map(|e| {
-            let n = e.file_name().to_string_lossy().into_owned();
-            if n.starts_with("._") || n == ".DS_Store" {
-                return None;
-            }
-            let dir = e.file_type().map(|t| t.is_dir()).unwrap_or(false);
-            Some((n.to_lowercase(), (n, dir)))
-        })
-        .collect()
-}
 
 /// What the signs are looked for in: the names at the top, and a level down
 /// in the folders that hold signs
@@ -141,23 +127,24 @@ struct Tree {
 }
 
 impl Tree {
-    fn read(root: &Path, labels: &[String]) -> Tree {
-        let top = names(root);
+    /// `root`: the folder picked, when the source is one, for the volume's own name
+    fn read(r: &Reader, root: Option<&Path>, labels: &[String]) -> Tree {
+        let top = r.names("");
         let mut under = BTreeMap::new();
         for (k, (n, dir)) in &top {
             if *dir && LOOK_IN.contains(&k.as_str()) {
-                under.insert(k.clone(), names(&root.join(n)));
+                under.insert(k.clone(), r.names(n));
             }
         }
         if let Some((n, _)) = top.get(".userdata") {
-            under.insert(".userdata/shared".into(), names(&root.join(n).join("shared")));
+            under.insert(".userdata/shared".into(), r.names(&format!("{n}/shared")));
         }
         // a games folder picked by itself: its own names are the system folders
         let mut labels: BTreeSet<String> = labels.iter().map(|l| l.trim().to_lowercase()).filter(|l| !l.is_empty()).collect();
         labels.extend(
-            root.parent()
+            root.and_then(|root| root.parent())
                 .filter(|p| p == &Path::new("/Volumes"))
-                .and_then(|_| root.file_name())
+                .and_then(|_| root.and_then(|root| root.file_name()))
                 .map(|n| n.to_string_lossy().to_lowercase()),
         );
         Tree { top, under, labels }
@@ -271,7 +258,17 @@ fn member(os: Os, t: &Tree) -> String {
 /// Which system the card or backup at `root` comes from
 /// `labels`: the names of the card's partitions, where the card is known
 pub fn detect(root: &Path, labels: &[String]) -> Detection {
-    let t = Tree::read(root, labels);
+    detect_in(&Source::Folder { path: root.to_path_buf() }, labels).expect("a folder always opens")
+}
+
+/// The same, from any source: a folder, or a card's ext4 partition
+pub fn detect_in(src: &Source, labels: &[String]) -> Result<Detection, String> {
+    let r = Reader::open(src)?;
+    let root = match src {
+        Source::Folder { path } => Some(path.as_path()),
+        Source::Ext4 { .. } => None,
+    };
+    let t = Tree::read(&r, root, labels);
     let systems = t.systems();
     let mut points: BTreeMap<Os, (u32, Vec<String>)> = BTreeMap::new();
     let mut add = |os: Os, n: u32, why: String| {
@@ -339,9 +336,10 @@ pub fn detect(root: &Path, labels: &[String]) -> Detection {
     }
     candidates.retain(|c| c.points + AHEAD > first);
     // (by the name the folder has: a Mac's disk finds Roms when asked for roms)
-    let games = t.top.get("roms").filter(|(_, dir)| *dir).map(|(n, _)| root.join(n))
-        .or_else(|| (!systems.is_empty()).then(|| root.to_path_buf()));
-    Detection { candidates, sure, games }
+    let top = crate::migsource::top(src);
+    let games = t.top.get("roms").filter(|(_, dir)| *dir).map(|(n, _)| top.join(n))
+        .or_else(|| (!systems.is_empty()).then(|| top.clone()));
+    Ok(Detection { candidates, sure, games })
 }
 
 #[cfg(test)]
@@ -491,6 +489,21 @@ mod tests {
         assert_eq!(tag_of("Arcade (FBN)"), Some("FBN"));
         assert_eq!(tag_of("Mario (USA)"), None);
         assert_eq!(tag_of("snes"), None);
+    }
+
+    /// A ROCKNIX-shaped ext4 card image read by the installer itself
+    /// (ext4card.rs's a_made_card): ZYPEROS_EXT4_TEST_CARD
+    #[test]
+    #[ignore]
+    fn an_ext4_card() {
+        let Ok(dir) = std::env::var("ZYPEROS_EXT4_TEST_CARD") else { return };
+        crate::migsource::open_as_card("test-ext4", std::fs::File::open(Path::new(&dir).join("card.img")).unwrap());
+        let src = Source::Ext4 { card: "test-ext4".into(), slot: 0 };
+        let r = detect_in(&src, &["ROCKNIX".into(), "STORAGE".into()]).unwrap();
+        assert!(r.sure, "{:?}", r.candidates);
+        assert_eq!(r.candidates[0].name, "ROCKNIX");
+        assert_eq!(r.games, Some(PathBuf::from("/roms")));
+        crate::migsource::forget("test-ext4");
     }
 
     /// The real copies, where the machine has them: ZYPEROS_IMPORT_SAMPLES,

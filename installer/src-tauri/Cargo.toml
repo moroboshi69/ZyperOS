@@ -71,6 +71,7 @@ png = "0.18"
 # The handheld's library on the card (cardlib.rs), read for Add Files' info
 # sheet: SQLite built in (bundled), so nothing to install on any system
 rusqlite = { version = "0.44", features = ["bundled"] }
+ext4-view = { version = "1.0.0", features = ["std"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
