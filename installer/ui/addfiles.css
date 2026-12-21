@@ -750,7 +750,39 @@ section[data-step="device"] .pick .pic, #hero-shot { will-change: transform; }
 /* while the pictures glide: no lift, but the tiles' boxes fade in and out rather than pop */
 .hh-moving .pick, .hh-moving .pick:hover { transition: background-color .32s ease, border-color .32s ease, box-shadow .32s ease !important; }
 /* the footer on one line: the note never wraps */
-#bottom > .note { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+/* the footer on one line: the note never wraps; the SD card changes waiting, counted right after it (its own button:
+   pending), push what's after them right. No room for the count there: it takes a line of its own above the footer's,
+   under the note's left edge, and the footer grows upward to hold it, on the spring (addfiles.js, pending: room) */
+#bottom > .note { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 0 1 auto; margin-right: auto; }
+/* (rows packed from the bottom while the count has its line, and while the footer shrinks back: centered in the shrinking
+   footer, its row jumped up and rode back down) */
+#bottom.foot-rows { flex-wrap: wrap-reverse; align-content: flex-start; row-gap: 2px; }
+/* (its note sized from nothing, not from its words: by its words it took the line and pushed Next onto one of its own) */
+#bottom.pending-up > .note { margin-right: auto; flex: 1 1 0; }
+#bottom.pending-up > .pending-n { order: 99; }
+/* (the footer's own row kept as tall as alone, so nothing in it moves: alone it filled the footer, 56px less its padding
+   and top border (style.css .bottom); under the count it was as tall as Back, 34px, and Back, the note and Next moved) */
+#bottom.foot-rows > #back { margin-block: calc((56px - 2 * 9px - var(--frame) - 34px) / 2); }
+#bottom.pending-up > .pending-n::before { content: none; }
+#bottom > .note:has(+ .pending-n:not([hidden])) { margin-right: 0; }
+#bottom > .foot-verify { margin-left: 0; }
+#bottom > .pending-n { flex: none; height: auto; margin: 0 auto 0 -10px; padding: 2px 6px; white-space: nowrap; font-size: var(--meta); }
+#bottom > .pending-n::before { content: "· "; color: var(--text-soft); }
+#bottom > .note:empty + .pending-n { margin-left: -6px; }
+#bottom > .note:empty + .pending-n::before { content: none; }
+/* the SD card changes waiting, opened from their count: above the footer */
+.pending-pop { position: fixed; z-index: 150; width: min(480px, calc(100vw - 24px)); box-sizing: border-box; padding: 10px 12px 8px;
+	border-radius: 12px; background: var(--raised); box-shadow: 0 0 0 1px var(--edge), 0 10px 28px rgba(0, 0, 0, .35);
+	font-size: var(--meta); color: var(--text);
+	opacity: 0; transform: translateY(8px) scale(.98); transform-origin: 20% 100%; pointer-events: none; visibility: hidden;
+	transition: opacity .16s ease-out, transform .38s var(--mk-spring), visibility 0s linear .38s; }
+.pending-pop.on { opacity: 1; transform: none; pointer-events: auto; visibility: visible; transition: opacity .16s ease-out, transform .38s var(--mk-spring), visibility 0s; }
+.pending-head { display: flex; align-items: baseline; gap: 12px; padding-bottom: 6px; }
+.pending-say { flex: 1; margin: 0; color: var(--text-soft); }
+.pending-list { list-style: none; margin: 0; padding: 0; max-height: 40vh; overflow: auto; }
+.pending-list li { display: flex; align-items: center; gap: 10px; padding: 4px 0; border-top: 1px solid var(--edge); }
+.pending-list li span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (prefers-reduced-motion: reduce) { .pending-pop { transition: opacity .16s ease-out; transform: none; } }
 #mk-czhint { margin-left: auto; margin-right: 12px; display: flex; flex-direction: column; align-items: flex-end; line-height: 1.25; }
 #mk-czhint[hidden] { display: none; }
 #mk-czhint b { font-size: 13px; font-weight: 600; color: var(--text-soft); }

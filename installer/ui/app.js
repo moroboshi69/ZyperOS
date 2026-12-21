@@ -1630,8 +1630,8 @@ function statusJobs() {
 	// The card's videos' sound fixed (soundfix.rs): MP3 sound labeled as MP4 audio, which the handheld plays silent
 	const sf = state.soundFix;
 	if (!page && sf && sf.show) jobs.push({ key: "sound", ...(sf.error ? { state: "failed", label: "Checking video and sound stopped", pct: "", frac: 0, title: sentence(sf.error) }
-		: sf.over ? { state: "done", label: sf.needs.length ? "Sound fix for " + plural(sf.needs.length, "video", "videos") + " at Copy Files" : "Video and sound checked", pct: "", frac: 1,
-			title: sf.needs.length ? plural(sf.needs.length, "video", "videos") + " on the card have MP3 sound labeled so the handheld plays them silent: relabeled at Copy Files." : "Every video on the card plays with sound." }
+		: sf.over ? { state: "done", label: sf.needs.length ? "Sound fix for " + plural(sf.needs.length, "video", "videos") + (sf.no ? " reverted" : " at Copy Files") : "Video and sound checked", pct: "", frac: 1,
+			title: sf.needs.length ? plural(sf.needs.length, "video", "videos") + " on the card have MP3 sound labeled so the handheld plays them silent: " + (sf.no ? "left as they are (reverted)." : "relabeled at Copy Files.") : "Every video on the card plays with sound." }
 		: { state: "down", label: "Checking video and sound ·", pct: Math.min(sf.done + 1, sf.all || 1) + " of " + (sf.all || "…"), frac: sf.all ? sf.done / sf.all : 0, title: "Checking each video on the card for sound the handheld can't play." }) });
 	// Compress now: games and audio on one ring, counted together
 	const a = state.ahead, v = state.aheadAv;
@@ -5468,14 +5468,16 @@ function infoWaiting(x, info) {
 const cardWait = { del: new Set(), ren: new Map(), to: new Map(), was: new Map() };
 const cardGone = (x) => cardWait.del.has(ckey(x));
 // the waiting game changes, for the undo history: kept and put back whole
+// (and whether the sound fix found was turned down: the waiting changes' Revert, addfiles.js)
 function cardWaitSnap() {
-	return { s: cardStage.map((x) => ({ ...x })), del: [...cardWait.del], ren: [...cardWait.ren], to: [...cardWait.to] };
+	return { s: cardStage.map((x) => ({ ...x })), del: [...cardWait.del], ren: [...cardWait.ren], to: [...cardWait.to], noSound: !!(state.soundFix && state.soundFix.no) };
 }
 function cardWaitLoad(o) {
 	cardStage.splice(0, cardStage.length, ...o.s.map((x) => ({ ...x })));
 	cardWait.del = new Set(o.del);
 	cardWait.ren = new Map(o.ren);
 	cardWait.to = new Map(o.to);
+	if (state.soundFix) state.soundFix.no = !!o.noSound;
 	for (const x of state.games.cardGames || []) {
 		const key = ckey(x);
 		if (cardWait.to.has(key)) x.name = cardWait.to.get(key);
@@ -5486,7 +5488,7 @@ function cardWaitLoad(o) {
 // The card's videos whose sound waits to be fixed (soundFixFor): their Review line
 function soundWaits() {
 	const sf = state.soundFix, card = gamesCard();
-	return sf && sf.over && sf.needs && sf.needs.length && card && sf.card === card.id ? sf : null;
+	return sf && sf.over && !sf.no && sf.needs && sf.needs.length && card && sf.card === card.id ? sf : null;
 }
 function soundLine() {
 	const sf = soundWaits();

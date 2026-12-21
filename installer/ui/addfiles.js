@@ -34,6 +34,7 @@ const zApp = {
 	get biosAllFound() { return biosAllFound; },
 	get bytesUrl() { return bytesUrl; },
 	get cantAdd() { return cantAdd; },
+	get cardChange() { return cardChange; },
 	get cardStage() { return cardStage; },
 	get chooseCardRow() { return chooseCardRow; }, set chooseCardRow(f) { chooseCardRow = f; },
 	get chooseRow() { return chooseRow; }, set chooseRow(f) { chooseRow = f; },
@@ -1372,6 +1373,11 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		const keep = () => { if (w.innerWidth !== vw || w.innerHeight !== vh) { vw = w.innerWidth; vh = w.innerHeight; } if (!fields) fields = [...d.querySelectorAll(FIELDS)]; for (const e of fields) { const r = e.getBoundingClientRect(); if (r.width) last.set(e, [r.width, r.height, vw, vh, ...edges(e)]); } w.requestAnimationFrame(keep); };
 		w.requestAnimationFrame(keep);
 		// (another sizing animation of its own, not this watcher's: left alone)
+		// a field's own inline styles from before an ease of ours, put back when it ends
+		const own = new WeakMap();
+		const letGo = (e) => { const o = own.get(e); if (!o) return; own.delete(e); [e.style.overflow, e.style.justifyContent, e.style.textAlign, e.style.whiteSpace] = o; };
+		// lines its words take
+		const lines = (e) => { const g = d.createRange(); g.selectNodeContents(e); let n = 0, y = -1e9; for (const q of [...g.getClientRects()].filter((q) => q.width).sort((a, b) => a.top - b.top)) if (q.top - y > q.height / 2) { n++; y = q.top; } return n; };
 		const sizing = (e) => e.getAnimations().some((a) => a.id !== "mk-field" && a.effect?.getKeyframes?.().some((k) => "width" in k || "height" in k || "maxWidth" in k));
 		new MutationObserver((ms) => {
 			if (ms.some((m) => m.type === "childList")) fields = null;
@@ -1387,23 +1393,32 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 				let was = last.get(e); if (!was || was[2] !== w.innerWidth || was[3] !== w.innerHeight || sizing(e)) continue;
 				// its last change still easing: it starts from the size shown, and its real size is measured with that lifted
 				const mine = e.getAnimations().filter((a) => a.id === "mk-field");
-				if (mine.length) { const q = e.getBoundingClientRect(); was = [q.width, q.height, was[2], was[3]]; mine.forEach((a) => a.cancel()); }
+				// (its own styles back at once, not when the cut-short ease's event comes: a later one, saving them first,
+				// had saved the ease's own and put those back at its end, which left the note clipped on one line for good)
+				if (mine.length) { const q = e.getBoundingClientRect(); was = [q.width, q.height, was[2], was[3]]; mine.forEach((a) => { a.onfinish = a.oncancel = null; a.cancel(); }); letGo(e); }
 				const r = e.getBoundingClientRect(); if (!r.width) continue;
-				const dw = Math.abs(r.width - was[0]) > 1, dh = Math.abs(r.height - was[1]) > 1; if (!dw && !dh) continue;
+				let dw = Math.abs(r.width - was[0]) > 1; const dh = Math.abs(r.height - was[1]) > 1;
+				// words on more than one line at the new size: its height eases, not its width (at each width between,
+				// the words fell onto other lines)
+				if (dw && lines(e) > 1) dw = false;
+				if (!dw && !dh) { last.set(e, [r.width, r.height, w.innerWidth, w.innerHeight, ...edges(e)]); continue; }
 				const k0 = {}, k1 = {};
 				if (dw) { k0.width = was[0] + "px"; k1.width = r.width + "px"; }
 				if (dh) { k0.height = was[1] + "px"; k1.height = r.height + "px"; }
-				const ov = e.style.overflow; e.style.overflow = "hidden";
+				own.set(e, [e.style.overflow, e.style.justifyContent, e.style.textAlign, e.style.whiteSpace]);
+				e.style.overflow = "hidden";
+				// (and its words on one line while its width eases: narrower than its words for a moment, the footer's note
+				// took another line and gave it back, each swing, the footer growing and shrinking with it)
+				if (dw) e.style.whiteSpace = "nowrap";
 				// its words pinned to the edge that stays put while it eases (centered, they rode with its middle: half the
 				// change, and every swing); at rest they fill it, so letting go of the pin moves nothing
-				const jc = e.style.justifyContent, ta = e.style.textAlign;
 				if (dw && was[4] !== undefined) {
 					const [l1, r1] = edges(e);
 					const still = Math.abs(r1 - was[5]) < 1.5 ? "end" : Math.abs(l1 - was[4]) < 1.5 ? "start" : "";
 					if (still) { e.style.justifyContent = "flex-" + still; e.style.textAlign = still; }
 				}
 				const an = e.animate([k0, k1], { id: "mk-field", duration: 460, easing: SPRING });
-				an.onfinish = an.oncancel = () => { e.style.overflow = ov; e.style.justifyContent = jc; e.style.textAlign = ta; };
+				an.onfinish = an.oncancel = () => letGo(e);
 				last.set(e, [r.width, r.height, w.innerWidth, w.innerHeight, ...edges(e)]);
 			}
 		}).observe(d.body, { subtree: true, childList: true, characterData: true });
@@ -4321,14 +4336,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 							mine = null; note.classList.remove("mk-hlnote"); note.textContent = ""; zApp.render();
 							if (!stillMo()) note.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 220, easing: "ease-out" });
 						}
-						// SD card changes waiting: counted after the selected count ("… selected · 2 SD card changes waiting")
-						if (!html) {
-							const n = w.__mkPending && zApp.state.step === "games" ? w.__mkPending() : 0, said = n + " SD card " + (n === 1 ? "change" : "changes") + " waiting";
-							// (alone when nothing else is said: no "·" before it)
-							const base = note.textContent.replace(/(^| · )\d+ SD card changes? waiting$/, "");
-							const want = !n ? base : base ? base + " · " + said : said;
-							if (note.textContent !== want) note.textContent = want;
-						}
+						// (SD card changes waiting: counted beside the note, on their own button: pending, below)
 					} finally { busy = false; }
 				};
 				note.addEventListener("click", (e) => { const b = e.target.closest("[data-hl]"); if (b) d.getElementById(b.dataset.hl).click(); const f = e.target.closest("[data-hpf]"); if (f) { e.stopPropagation(); w.__mkPillAct(f.dataset.hpf, f); } });
@@ -4918,6 +4926,188 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		cardOps = []; cardMv = []; mvForget("card"); tags.card = {}; fileCache.clear();
 	};
 	w.__mkPending = () => cardOps.length + Object.keys(mvMarks.card).length + cmpEntries().length + Object.keys(tags.card).length + zApp.cardStage.length + (zApp.soundLine() ? 1 : 0);
+
+	// ---- SD card changes waiting for Copy Files: the footer's count, beside its note, opens their list above the footer;
+	// each change with its own Revert, and Revert All (the user, 2026-12-20). Each Revert is one step of the card's undo history
+	{
+		const cap = (t) => t.charAt(0).toUpperCase() + t.slice(1);
+		const nb = d.getElementById("pending-n"), foot = d.getElementById("bottom");
+		// the card's files (Audio and Video: deletes, renames, new folders, moves) are one tree, each change made on the
+		// ones before it: a step of the history that made one, still waiting, is a line; its Revert puts the files back as
+		// they were before it, and so takes every later file change with it (the user's choice). Read once per step
+		const made = new WeakMap();
+		const madeBy = (e) => {
+			if (!made.has(e)) {
+				const b = JSON.parse(e.before), a = JSON.parse(e.after), had = new Set([...(b.x || []), ...(b.v || [])].map((y) => y.seq));
+				const add = [...(a.x || []), ...(a.v || [])].filter((y) => !had.has(y.seq));
+				made.set(e, { seqs: add.map((y) => y.seq), one: add.length === 1 ? (a.x || []).find((y) => y.seq === add[0].seq) : null });
+			}
+			return made.get(e);
+		};
+		const opText = (x) => x.op === "delete" ? "Delete “" + x.from + "” · " + size(x.b) : x.op === "rename" ? "Rename “" + x.from + "” to “" + x.to + "”" : "New folder “" + x.to + "” in " + x.in;
+		const treeLines = () => {
+			const now = new Set([...cardOps, ...cardMv].map((y) => y.seq)), out = [];
+			hist.card.u.forEach((e) => {
+				const m = madeBy(e);
+				if (m.seqs.some((q) => now.has(q))) out.push({ k: "tree", e, text: m.one ? opText(m.one) : cap(e.label) });
+			});
+			return out;
+		};
+		// an item's tags and compression need the item: gone once its file change is taken back (a folder's name put back, a move undone)
+		const hasItem = (k, name, file) => {
+			const it = (zApp.state.av.card || []).find((y) => y.kind === k && y.name === name);
+			if (!it) return false;
+			if (file == null || !it.dir) return true;
+			const fs = fileCache.get(k + "\n" + name);
+			return !fs || fs.some((f) => f[0] === file);
+		};
+		const revertTree = (e, later) => {
+			record("card", "revert " + lc(e.label) + (later ? " and " + (later === 1 ? "1 later change" : later + " later changes") : ""), () => {
+				const now = JSON.parse(snap("card")), was = JSON.parse(e.before);
+				load("card", JSON.stringify({ ...now, c: was.c, f: was.f, m: was.m, o: was.o, x: was.x, v: was.v }));
+				for (const id of Object.keys(tags.card)) { const [, k, name, ...file] = id.split("\n"); if (!hasItem(k, name, file.length ? file.join("\n") : null)) delete tags.card[id]; }
+				for (const ck of Object.keys(cmpCard)) { const [k, name, file] = ck.split("\n"); if (!hasItem(k, name, file)) delete cmpCard[ck]; }
+			});
+		};
+		// every change waiting, in kinds: the games' (their sheets, BIOS files), the card's files, their tags, their
+		// compression, the sound fix found
+		const lines = () => {
+			const out = zApp.cardStage.map((c, i) => ({ k: "stage", c, i, text: c.line }));
+			out.push(...treeLines());
+			for (const id of Object.keys(tags.card)) { const [, , name, ...file] = id.split("\n"); out.push({ k: "tags", id, text: "Change the tags of “" + (file.length ? file.join("\n") : name) + "”" }); }
+			for (const ck of Object.keys(cmpCard)) { const [k, name, file] = ck.split("\n"); if (hasItem(k, name, file)) out.push({ k: "cmp", ck, text: "Compress “" + (file || name) + "”" }); }
+			const sl = zApp.soundLine();
+			if (sl) out.push({ k: "sound", text: sl });
+			return out;
+		};
+		const revert = (x, all) => {
+			if (x.k === "stage") {
+				// the waiting game changes as they'd be without it: a delete brings its game back, a rename its name (app.js, cardWaitLoad)
+				zApp.cardChange("Revert " + lc(x.text), () => {
+					const o = w.cardWaitSnap(), c = o.s[x.i], key = c.key;
+					o.s.splice(x.i, 1);
+					if (c.call[0] === "card_delete") o.del = o.del.filter((q) => q !== key);
+					if (c.call[0] === "card_rename") { o.ren = o.ren.filter(([q]) => q !== key); o.to = o.to.filter(([q]) => q !== key); }
+					w.cardWaitLoad(o);
+				});
+			} else if (x.k === "tree") revertTree(x.e, all.filter((y) => y.k === "tree" && hist.card.u.indexOf(y.e) > hist.card.u.indexOf(x.e)).length);
+			else if (x.k === "tags") record("card", "revert " + lc(x.text), () => { delete tags.card[x.id]; });
+			else if (x.k === "cmp") record("card", "revert " + lc(x.text), () => { delete cmpCard[x.ck]; });
+			else if (x.k === "sound") zApp.cardChange("Revert " + lc(x.text), () => { const o = w.cardWaitSnap(); o.noSound = true; w.cardWaitLoad(o); });
+			redrawCard();
+			zApp.render();
+		};
+		const revertAll = () => {
+			const all = lines();
+			if (!all.length) return;
+			zApp.cardChange("Revert " + (all.length === 1 ? "1 change" : all.length + " changes") + " to the SD card", () => {
+				const tree = all.find((y) => y.k === "tree");
+				if (tree) revertTree(tree.e, 0);
+				const o = w.cardWaitSnap(), dels = o.s.filter((c) => c.call[0] === "card_delete").map((c) => c.key), rens = new Set(o.s.filter((c) => c.call[0] === "card_rename").map((c) => c.key));
+				o.s = [];
+				o.del = o.del.filter((q) => !dels.includes(q));
+				o.ren = o.ren.filter(([q]) => !rens.has(q)); o.to = o.to.filter(([q]) => !rens.has(q));
+				if (zApp.soundLine()) o.noSound = true;
+				w.cardWaitLoad(o);
+				tags.card = {};
+				cmpCard = {};
+			});
+			redrawCard();
+			zApp.render();
+		};
+
+		// the panel: above the footer, its left edge at the count's; opens and closes, and changes its size, on the spring
+		const pop = d.createElement("div");
+		pop.className = "pending-pop"; pop.id = "pending-pop";
+		pop.setAttribute("role", "dialog"); pop.setAttribute("aria-label", "Changes to the SD card");
+		pop.innerHTML = '<div class="pending-head"><p class="pending-say"></p><button type="button" class="link pending-all">Revert All</button></div><ul class="pending-list"></ul>';
+		pop.inert = true;
+		d.body.append(pop);
+		const say = pop.querySelector(".pending-say"), list = pop.querySelector(".pending-list");
+		let open = false, shown = [];
+		const setOpen = (v) => {
+			open = v;
+			pop.classList.toggle("on", open);
+			pop.inert = !open;
+			nb.setAttribute("aria-expanded", String(open));
+			if (open) draw();
+		};
+		const draw = () => {
+			const all = zApp.state.step === "games" && zApp.state.screen === "main" ? lines() : [];
+			const n = all.length, t = n ? (n === 1 ? "1 SD card change waiting" : n + " SD card changes waiting") : "";
+			if (nb.textContent !== t) nb.textContent = t;
+			nb.hidden = !n;
+			if (!n) { if (open) setOpen(false); shown = []; return; }
+			const st = (n === 1 ? "1 change to the SD card. It's" : n + " changes to the SD card. They're") + " made when you click Copy Files.";
+			if (say.textContent !== st) say.textContent = st;
+			shown = all;
+			// (a file change's Revert names the later ones it takes with it)
+			const trees = all.filter((y) => y.k === "tree");
+			const key = JSON.stringify(all.map((x) => x.text));
+			if (list.dataset.key !== key) {
+				const h0 = open ? pop.offsetHeight : 0;
+				list.dataset.key = key;
+				list.replaceChildren(...all.map((x, i) => {
+					const li = d.createElement("li"), sp = d.createElement("span"), b = d.createElement("button");
+					sp.textContent = x.text; sp.title = x.text;
+					const later = x.k === "tree" ? trees.slice(trees.indexOf(x) + 1) : [];
+					b.type = "button"; b.className = "link"; b.dataset.rv = i; b.textContent = "Revert";
+					b.setAttribute("aria-label", "Revert " + lc(x.text));
+					if (later.length) b.dataset.tip = "Also reverts " + (later.length === 1 ? "1 later change" : later.length + " later changes") + ": " + later.map((y) => y.text).join(", ");
+					li.append(sp, b);
+					return li;
+				}));
+				const h1 = pop.offsetHeight;
+				if (h0 && h0 !== h1 && !stillMo()) pop.animate([{ height: h0 + "px", overflow: "hidden" }, { height: h1 + "px", overflow: "hidden" }], { duration: 420, easing: SPRING });
+			}
+			if (!open) return;
+			const fr = foot.getBoundingClientRect(), x = nb.getBoundingClientRect().left - 12;
+			pop.style.left = Math.max(12, Math.min(x, w.innerWidth - pop.offsetWidth - 12)) + "px";
+			pop.style.bottom = (w.innerHeight - fr.top + 8) + "px";
+		};
+		nb.addEventListener("click", (e) => { e.stopPropagation(); setOpen(!open); });
+		list.addEventListener("click", (e) => { const b = e.target.closest("[data-rv]"); if (b && shown[+b.dataset.rv]) revert(shown[+b.dataset.rv], shown); });
+		pop.querySelector(".pending-all").addEventListener("click", revertAll);
+		// (by where the click began: a Revert redraws its line, so its button has left the panel by the time this runs)
+		d.addEventListener("click", (e) => { const p = e.composedPath(); if (open && !p.includes(pop) && !p.includes(nb)) setOpen(false); });
+		d.addEventListener("keydown", (e) => { if (open && e.key === "Escape") { e.stopPropagation(); setOpen(false); nb.focus(); } }, true);
+		// room for the count beside the note? (the note's whole words, not what shows of them; the rest of the footer as it
+		// is.) None: its own line above, under the note's left edge, filling the line so nothing else joins it; the footer
+		// grows upward to hold it, and back, from the height it shows, on the spring
+		// its words' width, whatever its box's (on the count's own line the note's box fills the row)
+		const words = (e) => { const g = d.createRange(); g.selectNodeContents(e); return g.getBoundingClientRect().width; };
+		let up = false, grow = null; const fontCtx = d.createElement("canvas").getContext("2d");
+		const room = () => {
+			const note = d.getElementById("note"), gap = parseFloat(getComputedStyle(foot).columnGap) || 0;
+			const cs = getComputedStyle(foot), inner = foot.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+			let used = 0, k = 0;
+			for (const e of foot.children) { if (e === nb || e.hidden || getComputedStyle(e).display === "none") continue; used += e === note ? words(note) : e.getBoundingClientRect().width; k++; }
+			// (on its own line it has no "· " before it: measured back, in its own font, so the test reads the same both ways)
+			const dot = up ? (fontCtx.font = getComputedStyle(nb).font, fontCtx.measureText("· ").width) : 0;
+			const want = !nb.hidden && used + gap * k + nb.offsetWidth + dot - 10 > inner;
+			const turn = want !== up, from = turn ? foot.getBoundingClientRect().height : 0, was = turn ? nb.getBoundingClientRect() : null;
+			if (turn) { if (grow) { grow.onfinish = grow.oncancel = null; grow.cancel(); grow = null; } up = want; foot.classList.toggle("pending-up", up); foot.classList.add("foot-rows"); }
+			// (placed with its own line's look, its "· " gone: placed before, it came 29px left of the note, then moved)
+			if (up) {
+				const x = Math.max(0, note.getBoundingClientRect().left - foot.getBoundingClientRect().left - parseFloat(cs.paddingLeft));
+				nb.style.marginLeft = x + "px";
+				nb.style.marginRight = Math.max(0, inner - x - nb.offsetWidth - 1) + "px";
+			} else { nb.style.marginLeft = ""; nb.style.marginRight = ""; }
+			if (!turn) return;
+			const to = foot.offsetHeight, rest = () => { grow = null; if (!up) foot.classList.remove("foot-rows"); };
+			if (Math.abs(from - to) < 1 || stillMo()) { rest(); return; }
+			grow = foot.animate([{ height: from + "px", overflow: "hidden" }, { height: to + "px", overflow: "hidden" }], { duration: 420, easing: SPRING });
+			grow.onfinish = grow.oncancel = rest;
+			// the count glides from where it was to its new place, on the same spring
+			const now = nb.getBoundingClientRect();
+			if (was.width && now.width) nb.animate([{ transform: `translate(${was.left - now.left}px, ${was.top - now.top}px)` }, { transform: "none" }], { duration: 420, easing: SPRING });
+		};
+		const both = () => { draw(); room(); };
+		w.addEventListener("resize", both);
+		setInterval(both, 400);
+		new w.MutationObserver(room).observe(d.getElementById("note"), { childList: true, characterData: true, subtree: true });
+		w.__mkPendingDraw = both;
+	}
 
 	const cmpSet = (ck, on) => {
 		const p = ck.split("\n"), ik = p[0] + "\n" + p[1], fs = cmpFiles(p[0], p[1]);
