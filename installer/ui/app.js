@@ -902,9 +902,24 @@ function installEnd(f) {
 	render();
 }
 
-// The button that makes the SD card's changes, as the footer names it in this flow: Save to Card, or with
-// ZyperOS updated, Update Card (a note that says which button to click names it, so it's the one on screen)
-function saveName() { return state.action === "update" ? "Update Card" : state.action === "drive" ? "Copy the Update" : "Save to Card"; }
+// The button that makes the SD card's changes, as the footer names it in this flow: Save to Card, Resume for a
+// session taken up again, or with ZyperOS updated, Update Card. A note that names it carries SAVE where the name
+// goes, drawn as the button made small (a chip, .btn-ref): every chip on screen follows the footer's button when
+// its name changes (chipsSync, from the footer's drawing), so a note always names the button that's there
+function saveName() {
+	return state.action === "update" ? "Update Card" : state.action === "drive" ? "Copy the Update"
+		: state.action === "games" && state.session.resume ? "Resume" : "Save to Card";
+}
+const SAVE = "\u27e6save\u27e7";
+function chipped(s) {
+	const out = [];
+	s.split(SAVE).forEach((part, i) => { if (i) out.push(h("span", { class: "btn-ref", "data-save": true, text: saveName() })); if (part) out.push(part); });
+	return out;
+}
+// A note's words into an element, its SAVE as the chip (sayText); a tooltip or label, which can't hold one, as 'the name'
+function sayText(e, s) { if (typeof s === "string" && s.includes(SAVE)) e.replaceChildren(...chipped(s)); else e.textContent = s; }
+const plainSave = (s) => typeof s === "string" ? s.split(SAVE).join("'" + SAVE + "'") : s;
+function chipsSync() { const n = saveName(); for (const e of document.querySelectorAll(".btn-ref[data-save]")) if (e.textContent !== n) e.textContent = n; }
 
 // Save to Card: what was chosen, checked as Add games checks it, and the
 // progress page; compressing starts at once, the copy once ZyperOS is on
@@ -1490,8 +1505,9 @@ function renderNow() {
 	const nextB = $("next");
 	const review = state.step === "review" || (state.step === "summary" && !state.install);
 	nextB.disabled = !!stop && !stop.reading;
-	footLabel(nextB, !review ? TRACK[f[at + 1]] || (state.install ? "Save to Card" : "Next") : state.action === "games" ? (state.session.resume ? "Resume" : "Save to Card")
+	footLabel(nextB, !review ? TRACK[f[at + 1]] || (state.install ? "Save to Card" : "Next") : state.action === "games" ? saveName()
 		: state.action === "fresh" ? "Erase and Install" : state.action === "drive" ? "Copy the Update" : "Update Card", 1);
+	chipsSync();
 	nextB.classList.toggle("erase", state.step === "review" && state.action === "fresh");
 	// New Install: "Downloading ZyperOS" while the image downloads, filled
 	// as it goes, and not clicked; one width either way
@@ -1634,8 +1650,8 @@ function statusJobs() {
 	// The card's videos' sound fixed (soundfix.rs): MP3 sound labeled as MP4 audio, which the handheld plays silent
 	const sf = state.soundFix;
 	if (!page && sf && sf.show) jobs.push({ key: "sound", ...(sf.error ? { state: "failed", label: "Checking video and sound stopped", pct: "", frac: 0, title: sentence(sf.error) }
-		: sf.over ? { state: "done", label: sf.needs.length ? "Sound fix for " + plural(sf.needs.length, "video", "videos") + (sf.no ? " reverted" : " on save") : "Video and sound checked", pct: "", frac: 1,
-			title: sf.needs.length ? plural(sf.needs.length, "video", "videos") + " on the card have MP3 sound labeled so the handheld plays them silent: " + (sf.no ? "left as they are (reverted)." : "relabeled on save.") : "Every video on the card plays with sound." }
+		: sf.over ? { state: "done", label: sf.needs.length ? "Sound fix for " + plural(sf.needs.length, "video", "videos") + (sf.no ? " reverted" : " at " + SAVE) : "Video and sound checked", pct: "", frac: 1,
+			title: sf.needs.length ? plural(sf.needs.length, "video", "videos") + " on the card have MP3 sound labeled so the handheld plays them silent: " + (sf.no ? "left as they are (reverted)." : "relabeled at " + SAVE + ".") : "Every video on the card plays with sound." }
 		: { state: "down", label: "Checking video and sound ·", pct: Math.min(sf.done + 1, sf.all || 1) + " of " + (sf.all || "…"), frac: sf.all ? sf.done / sf.all : 0, title: "Checking each video on the card for sound the handheld can't play." }) });
 	// Compress now: games and audio on one ring, counted together
 	const a = state.ahead, v = state.aheadAv;
@@ -1671,12 +1687,12 @@ function renderStatus() {
 		}
 		const cls = "st-job is-" + j.state;
 		if (e.className !== cls) e.className = cls;
-		const set = (sel, text) => { const x = e.querySelector(sel); if (x.textContent !== text) x.textContent = text; };
+		const set = (sel, text) => { const x = e.querySelector(sel); if (x.dataset.t !== text) { x.dataset.t = text; sayText(x, text); } };
 		set(".st-label", j.label);
 		set(".pct", j.pct);
 		const off = (50.27 * (1 - j.frac)).toFixed(2), fill = e.querySelector(".f");
 		if (fill.style.strokeDashoffset !== off) fill.style.strokeDashoffset = off;
-		if (e.title !== j.title) e.title = j.title;
+		if (e.title !== plainSave(j.title)) e.title = plainSave(j.title);
 	}
 }
 
@@ -2876,7 +2892,7 @@ function renderBios() {
 			st.textContent = "Not copied";
 			st.title = mine.path;
 		} else if (mine && mine.good) {
-			st.textContent = card && card.good ? "Replaces the card's" : "Copied from your files on save";
+			sayText(st, card && card.good ? "Replaces the card's" : "Copied from your files at " + SAVE);
 			st.classList.add("good");
 			st.title = mine.path;
 		} else if (mine) {
@@ -2884,7 +2900,7 @@ function renderBios() {
 			st.classList.add("warn");
 			st.title = mine.path + " is no size a good copy of " + biosFile(b) + " is. It won't be copied.";
 		} else if (biosGone(b.key)) {
-			st.textContent = "Deleted on save";
+			sayText(st, "Deleted at " + SAVE);
 			st.classList.add("warn");
 		} else if (card && card.good) {
 			st.textContent = "On the card";
@@ -2907,7 +2923,7 @@ function renderBios() {
 		const can = !!(mine && mine.good);
 		tick.disabled = !can;
 		tick.checked = can && !skip;
-		tick.title = can ? (skip ? "Not copied onto the card: select to copy it" : "Copied on save: deselect to leave it out")
+		tick.title = can ? (skip ? "Not copied onto the card: select to copy it" : plainSave("Copied at " + SAVE + ": deselect to leave it out"))
 			: "Nothing of yours to copy: click the row to choose your copy";
 		tick.setAttribute("aria-label", "Copy " + biosFile(b) + " onto the card");
 		r.append(tick, name, st, what);
@@ -3008,7 +3024,7 @@ $("bios-rows").addEventListener("click", async (e) => {
 	const key = yes.dataset.biosYes, c = biosOnCard(key), b = (biosKnown() || []).find((x) => x.key === key);
 	g.biosAsk = null;
 	stageCard("Delete BIOS file “" + (c ? c.name : b ? biosFile(b) : key) + "”", ["card_bios_delete", { card: card.id, key }], "bios\n" + key);
-	if (window.cardToast) window.cardToast("“" + (c ? c.name : key) + "” deleted on save");
+	if (window.cardToast) window.cardToast("“" + (c ? c.name : key) + "” deleted at " + SAVE);
 });
 
 // A row's box: copied or not; anywhere else in the row (or Enter or Space
@@ -4359,12 +4375,12 @@ function avDelAsk() {
 			["card_audio_delete", { card: card.id, names }], "av\n" + names.map((x) => x.join("\t")).join("\n"), frees);
 		a.cdel.clear();
 		delClose();
-		if (window.cardToast) window.cardToast((n === 1 ? "“" + list[0].name + "”" : n.toLocaleString() + " folders") + " deleted on save");
+		if (window.cardToast) window.cardToast((n === 1 ? "“" + list[0].name + "”" : n.toLocaleString() + " folders") + " deleted at " + SAVE);
 	};
 	$("del-box").replaceChildren(
 		h("h2", { id: "del-title", text: n === 1 ? "Delete this folder from the card?" : "Delete " + n.toLocaleString() + " folders from the card?" }),
 		h("p", { class: "del-names", text: names }),
-		h("p", { class: "s-note", text: "Frees about " + size(frees) + ". Deleted on save." }),
+		h("p", { class: "s-note", text: "Frees about " + size(frees) + ". Deleted at " + SAVE + "." }),
 		h("div", { class: "p-foot" }, said, cancel, go));
 	$("del-veil").hidden = false;
 	go.focus();
@@ -5220,7 +5236,7 @@ document.addEventListener("click", (e) => {
 	rowMenu({ preventDefault() {}, clientX: r.left, clientY: r.bottom + 4 }, [h("div", { class: "mh legend" },
 		h("p", null, h("span", { class: "art has", text: "✓" }), " Has one"),
 		h("p", null, h("span", { class: "art missing", text: "•" }), " Missing"),
-		h("p", null, h("span", { class: "art got", text: "✓" }), " Downloaded · copied with the games on save"),
+		h("p", null, h("span", { class: "art got", text: "✓" }), " Downloaded · copied with the games at " + SAVE),
 		h("p", null, h("span", { class: "art none", text: "—" }), " No video. Videos come only from your game lists."))]);
 	m.dataset.legend = "1";
 }, true);
@@ -5246,7 +5262,7 @@ function artState(x, card) {
 }
 const ART_WORD = { has: "✓", missing: "•", download: "↓", replace: "↻", got: "✓", regot: "✓", none: "•" };
 const ART_TIP = { has: "Has box art", missing: "No box art", download: "Downloading", replace: "Downloading a replacement",
-	got: "Downloaded · copied on save", regot: "Downloaded · replaces the old box art on save", none: "None in the free box art library" };
+	got: "Downloaded · copied at " + SAVE, regot: "Downloaded · replaces the old box art at " + SAVE, none: "None in the free box art library" };
 function artCell(x, card) {
 	const st = artState(x, card);
 	const c = cell("art " + (st === "none" ? "missing" : st), ART_WORD[st]);
@@ -5559,7 +5575,7 @@ function probParts(x, said, done) {
 		const card = gamesCard().id, { folder, file } = x;
 		stageCard("Add “" + name.split("/").pop() + "” to “" + x.name + "”", ["card_add_missing", { card, folder, file, name }]);
 		x.missing = x.missing.filter((n) => n !== name);
-		done(name.split("/").pop() + " is added on save.");
+		done(name.split("/").pop() + " is added at " + SAVE + ".");
 	};
 	const replace = h("button", { type: "button", text: "Replace the game…", title: "Replace the game with a complete copy from this " + (isMac ? "Mac" : "computer") + "." });
 	const where = " on this " + (isMac ? "Mac" : "computer");
@@ -5568,7 +5584,7 @@ function probParts(x, said, done) {
 function probBox(anchor, x) {
 	const box = $("prob-box"), said = h("span", { class: "s-said", role: "status" });
 	const draw = (msg) => {
-		const p = probParts(x, said, (m) => { render(); if (hasProb(x)) draw(m); else { said.textContent = m; box.replaceChildren(h("p", null, said), h("div", { class: "pb-go" }, close())); } });
+		const p = probParts(x, said, (m) => { render(); if (hasProb(x)) draw(m); else { sayText(said, m); box.replaceChildren(h("p", null, said), h("div", { class: "pb-go" }, close())); } });
 		p.replace.onclick = () => { popClose(); sheet.then = "replace"; openSheetFor(true, x.id); };
 		said.textContent = msg || "";
 		box.replaceChildren(h("div", { class: "pb-h", text: "⚠ " + x.name }), h("p", null, p.text), h("div", { class: "pb-k", text: "How to fix it" }), h("p", null, p.how),
@@ -5694,13 +5710,13 @@ function h(tag, attrs, ...kids) {
 	for (const [k, v] of Object.entries(attrs || {})) {
 		if (v == null || v === false) continue;
 		if (k === "class") e.className = v;
-		else if (k === "text") e.textContent = v;
+		else if (k === "text") sayText(e, v);
 		else if (k.startsWith("on")) e.addEventListener(k.slice(2), v);
 		// (through the element's style: the app's security policy drops a style attribute set as one)
 		else if (k === "style") e.style.cssText = v;
-		else e.setAttribute(k, v === true ? "" : v);
+		else e.setAttribute(k, v === true ? "" : plainSave(v));
 	}
-	for (const c of kids.flat()) if (c != null && c !== false) e.append(c);
+	for (const c of kids.flat()) if (c != null && c !== false) { if (typeof c === "string" && c.includes(SAVE)) e.append(...chipped(c)); else e.append(c); }
 	return e;
 }
 
@@ -5955,7 +5971,7 @@ function sheetDeleteAsk(x, info) {
 	const row = h("div", null,
 		h("p", null, "Delete ", h("b", { text: x.name }), " from the card?"),
 		also.length ? h("p", { class: "s-note", text: "Also deleted: its " + also.join(", ") + ", and its states." }) : null,
-		h("p", { class: "s-note", text: "As the handheld's Delete Game, on save. It can't be undone then." }),
+		h("p", { class: "s-note", text: "As the handheld's Delete Game, at " + SAVE + ". It can't be undone then." }),
 		h("div", null, said, cancelBtn(), go));
 	return row;
 }
@@ -5991,8 +6007,8 @@ function sheetCompress(x, info, o) {
 		{
 			const as = make === "hive" ? ".hive, " + (QUALITY.find((q) => q.id === preset) || { name: preset }).name + " quality" : "." + make;
 			stageOnce("Compress “" + x.name + "” to " + as, ["card_compress", { card: gamesCard().id, tag: x.tag, folder: x.folder, file: x.file, make, preset }], "file\n" + ckey(x));
-			if (window.cardToast) window.cardToast("“" + x.name + "” compressed on save");
-			sheet.said = "Compressed to " + as + " on save.";
+			if (window.cardToast) window.cardToast("“" + x.name + "” compressed at " + SAVE);
+			sheet.said = "Compressed to " + as + " at " + SAVE + ".";
 			return sheetDraw();
 		}
 		row.querySelectorAll("input, select, button").forEach((e) => { e.disabled = true; });
@@ -6024,7 +6040,7 @@ function sheetCompress(x, info, o) {
 	} });
 	const row = h("div", { class: "s-ask s-backup" },
 		opts, qual, h("p", null, line),
-		h("p", { class: "s-note", text: "Made on save, on this " + (isMac ? "Mac" : "computer") + ", copied to the card and checked there. Only then are the old files deleted. Saves, states and box art stay with it." }),
+		h("p", { class: "s-note", text: "Made at " + SAVE + ", on this " + (isMac ? "Mac" : "computer") + ", copied to the card and checked there. Only then are the old files deleted. Saves, states and box art stay with it." }),
 		h("div", null, said, cancel, go));
 	draw();
 	return row;
@@ -6044,8 +6060,8 @@ function sheetReplace(x, info) {
 		{
 			const name = args.picked.split(/[\\/]/).pop();
 			stageOnce("Replace “" + x.name + "” with “" + name + "”", ["card_replace", { ...args }], "file\n" + ckey(x));
-			if (window.cardToast) window.cardToast("“" + x.name + "” replaced on save");
-			sheet.said = "Replaced with “" + name + "” on save.";
+			if (window.cardToast) window.cardToast("“" + x.name + "” replaced at " + SAVE);
+			sheet.said = "Replaced with “" + name + "” at " + SAVE + ".";
 			return sheetDraw();
 		}
 		row.querySelectorAll("button").forEach((e) => { e.disabled = true; });
@@ -6090,7 +6106,7 @@ function sheetReplace(x, info) {
 	}) });
 	const row = h("div", { class: "s-ask s-backup" },
 		h("p", null, choose, " ", picked), cmp,
-		h("p", { class: "s-note", text: "The new file takes this game's name, so its box art, video and saves stay with it. On save it's copied to the card and checked before the old files are deleted." }),
+		h("p", { class: "s-note", text: "The new file takes this game's name, so its box art, video and saves stay with it. At " + SAVE + " it's copied to the card and checked before the old files are deleted." }),
 		h("div", null, said, cancel, go));
 	return row;
 }
@@ -6164,8 +6180,8 @@ function sheetRename(x, typed, row) {
 			if (cardWait.ren.has(key)) cardWait.to.set(key, name); else cardWait.to.delete(key);
 			x.name = name;
 		});
-		if (window.cardToast) window.cardToast("Renamed to “" + name + "” on save");
-		sheet.said = "Renamed on save.";
+		if (window.cardToast) window.cardToast("Renamed to “" + name + "” at " + SAVE);
+		sheet.said = "Renamed at " + SAVE + ".";
 		render();
 		return sheetDraw();
 	}
@@ -6214,11 +6230,11 @@ function sheetDelete(x, said, row) {
 	const ask = sheet.ask;
 	{
 		cardChange("Delete “" + x.name + "”", () => delStage(gamesCard().id, x));
-		if (window.cardToast) window.cardToast("“" + x.name + "” deleted on save");
+		if (window.cardToast) window.cardToast("“" + x.name + "” deleted at " + SAVE);
 		sheet.list = sheet.list.filter((y) => y !== x);
 		if (!sheet.list.length) return sheetClose();
 		sheet.at = Math.min(sheet.at, sheet.list.length - 1);
-		sheet.said = x.name + " is deleted on save.";
+		sheet.said = x.name + " is deleted at " + SAVE + ".";
 		return sheetDraw();
 	}
 	row.querySelectorAll("button").forEach((e) => { e.disabled = true; });
@@ -6485,7 +6501,7 @@ function sheetDraw() {
 	const head = h("div", { class: "s-head" },
 		h("div", null,
 			h("div", { class: "s-eyebrow" }, systemChip(x.tag, x), h("span", { class: "s-vchip", text: t.ext || "—" }),
-				card ? null : h("label", { class: "s-copy", title: "Selected: copied on save." },
+				card ? null : h("label", { class: "s-copy", title: "Selected: copied at " + SAVE + "." },
 					h("input", { type: "checkbox", id: "s-copy", checked: state.games.on.has(x.id),
 						onchange: (e) => { tickAll([x.id], e.target.checked); render(); } }), "Copy to the card")),
 			h("h2", { id: "sheet-name" }, card ? h("span", { class: "s-fav", id: "s-fav", hidden: true, title: "A favorite on the handheld." }, "★ ") : null, x.name)),
@@ -6580,7 +6596,7 @@ function sheetScummComputer(x, body, ask) {
 		hook.replaceChildren(sec(name, true, scummBox(name, own, now,
 			(t) => { if (t == null) SCUMM_EDITS.delete(x.path); else SCUMM_EDITS.set(x.path, t); },
 			["The game's ScummVM ID. An edit goes to the card only; the file here stays as it is.",
-				"Edited: the card gets this text on save. The file here stays as it is."])));
+				"Edited: the card gets this text at " + SAVE + ". The file here stays as it is."])));
 	}, (e) => { if (ask === sheet.ask) files.replaceChildren(h("p", { class: "s-note", text: sentence(String(e)) })); });
 }
 
@@ -6595,7 +6611,7 @@ function sheetScummCard(x, body, cardId) {
 		hook.replaceChildren(sec(name, true, scummBox(name, own, waiting ? waiting.call[1].text : own, (t) => {
 			if (t == null) unstage("Put back “" + name + "” of “" + x.name + "”", key);
 			else stageOnce("Edit “" + name + "” of “" + x.name + "”", ["card_scummvm_save", { card: cardId, folder: x.folder, file: x.file, text: t }], key);
-		}, ["The game's ScummVM ID, which the handheld starts it by.", "Edited: written to the card on save."])));
+		}, ["The game's ScummVM ID, which the handheld starts it by.", "Edited: written to the card at " + SAVE + "."])));
 	}, () => {});
 }
 
@@ -6641,10 +6657,10 @@ function sheetCardPics(x, info, cardId) {
 			for (let i = cardStage.length - 1; i >= 0; i--) if (cardStage[i].key === key) cardStage.splice(i, 1);
 			cardStage.push({ line, call, key });
 		});
-		if (window.cardToast) window.cardToast(toast + " on save");
+		if (window.cardToast) window.cardToast(toast + " at " + SAVE);
 		if (ask !== sheet.ask) return;
 		closeUpShut();
-		sheet.said = toast + " on save.";
+		sheet.said = toast + " at " + SAVE + ".";
 		sheetDraw();
 	};
 	const artDownload = () => stageMedia("art", "Download box art for “" + x.name + "”", ["card_art_put", { ...at, download: true, from: null }], "Box art downloaded");
@@ -6758,7 +6774,7 @@ function detWrite(x, details, said, done, base) {
 		if (same) unstage(line, key);
 		else stageOnce(line, ["card_details", { card: gamesCard().id, folder: x.folder, file: x.file, details }], key);
 		if (done) done();
-		sheet.said = same ? said : said.replace(/\.$/, " on save.");
+		sheet.said = same ? said : said.replace(/\.$/, " at " + SAVE + ".");
 		return sheetDraw();
 	}
 	invoke("card_details", { card: gamesCard().id, folder: x.folder, file: x.file, details }).then(() => {
@@ -6838,7 +6854,7 @@ function sheetHand(x, info) {
 			const now = { favorite: br.favorite, core: b.hand.core_differs ? null : b.hand.core || "", rumble: br.rumble || "", pak: br.pak || "" }[change];
 			if (now !== undefined && now === value) unstage(what, key);
 			else stageOnce(what, ["card_set", { card: gamesCard().id, tag: x.tag, folder: x.folder, file: x.file, change: value === undefined ? { what: change } : { what: change, value } }], key);
-			return again().then((f) => { if (f && done) (f[0].querySelector(".s-said") || {}).textContent = done.replace(/\.$/, " on save."); });
+			return again().then((f) => { if (f && done) sayText(f[0].querySelector(".s-said") || h("p"), done.replace(/\.$/, " at " + SAVE + ".")); });
 		}
 		parts[0].querySelectorAll("select, input, button").forEach((e) => { e.disabled = true; });
 		invoke("card_set", { card: gamesCard().id, tag: x.tag, folder: x.folder, file: x.file, change: value === undefined ? { what: change } : { what: change, value } })
@@ -6859,7 +6875,7 @@ function sheetHand(x, info) {
 			const same = clean === ((info.base || info).record.user_title || "");
 			if (same) unstage(line, key);
 			else stageOnce(line, ["card_title", { card: gamesCard().id, tag: x.tag, folder: x.folder, file: x.file, name }], key);
-			return again().then((f) => { if (f) f[0].querySelector(".s-said").textContent = same ? done : done.replace(/\.$/, " on save."); });
+			return again().then((f) => { if (f) sayText(f[0].querySelector(".s-said"), same ? done : done.replace(/\.$/, " at " + SAVE + ".")); });
 		}
 		parts[0].querySelectorAll("select, input, button").forEach((e) => { e.disabled = true; });
 		invoke("card_title", { card: gamesCard().id, tag: x.tag, folder: x.folder, file: x.file, name }).then(() => { state.games.cardAsk++; render(); return again(); },
@@ -10334,7 +10350,7 @@ function tipArm(el) {
 	tipEl = el;
 	tipT = setTimeout(() => {
 		if (!el.isConnected || !el.dataset.tip) return;
-		tip.textContent = el.dataset.tip;
+		sayText(tip, el.dataset.tip);
 		tip.hidden = false;
 		const r = el.getBoundingClientRect(), t = tip.getBoundingClientRect();
 		const below = r.bottom + 6 + t.height < innerHeight;
