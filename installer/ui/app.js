@@ -961,12 +961,22 @@ function refGlow(el) {
 	const accent = getComputedStyle(document.documentElement).getPropertyValue("--accent").trim() || "#c8f560";
 	const cs = getComputedStyle(el), base = cs.boxShadow, bg = cs.backgroundColor;
 	const g = REF_GLOW;
-	// (drawn inside the control, with a tint over it: a row's cells clip what's drawn outside theirs)
-	const glow = (k) => ({
-		boxShadow: `inset 0 0 0 ${g.ring * k}px ${accent}, inset 0 0 ${g.reach * k}px ${g.reach * k / 4}px color-mix(in srgb, ${accent} ${g.light}%, transparent)`
-			+ (base && base !== "none" ? ", " + base : ""),
-		backgroundColor: `color-mix(in srgb, ${accent} ${g.tint * k}%, ${bg === "rgba(0, 0, 0, 0)" ? "transparent" : bg})` });
-	const rest = { boxShadow: base, backgroundColor: bg };
+	// a control filled with the accent (Next, Add Folders…) hides an accent glow: there the ring is its own text's
+	// color, a light spreads around it, and it brightens
+	const probe = document.createElement("i");
+	probe.style.color = accent; document.body.append(probe);
+	const filled = getComputedStyle(probe).color === bg;
+	probe.remove();
+	const ink = cs.color;
+	// (else drawn inside the control, with a tint over it: a row's cells clip what's drawn outside theirs)
+	const glow = filled
+		? (k) => ({ boxShadow: `inset 0 0 0 ${g.ring * k * 0.7}px color-mix(in srgb, ${ink} 70%, transparent), 0 0 ${g.reach * k * 0.6}px ${g.reach * k / 7}px color-mix(in srgb, ${accent} ${g.light}%, transparent)`
+			+ (base && base !== "none" ? ", " + base : ""), filter: `brightness(${1 + 0.18 * k})` })
+		: (k) => ({
+			boxShadow: `inset 0 0 0 ${g.ring * k}px ${accent}, inset 0 0 ${g.reach * k}px ${g.reach * k / 4}px color-mix(in srgb, ${accent} ${g.light}%, transparent)`
+				+ (base && base !== "none" ? ", " + base : ""),
+			backgroundColor: `color-mix(in srgb, ${accent} ${g.tint * k}%, ${bg === "rgba(0, 0, 0, 0)" ? "transparent" : bg})` });
+	const rest = filled ? { boxShadow: base, filter: cs.filter } : { boxShadow: base, backgroundColor: bg };
 	const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
 	const frames = still
 		? [rest, { ...glow(1), offset: 0.3 }, { ...glow(1), offset: 0.7 }, rest]
