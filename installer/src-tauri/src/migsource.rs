@@ -308,6 +308,91 @@ pub fn top(src: &Source) -> PathBuf {
 mod tests {
     use super::*;
 
+    /// A real card in a reader (ZYPEROS_REAL_CARD=disk4), read only: its partition table, what each partition
+    /// starts with, its ext4 partitions, and what the Migration Assistant makes of each. Run with --ignored
+    /// --nocapture; on a Mac, macOS asks for an administrator's password (authopen, read only)
+    #[test]
+    #[ignore]
+    fn a_real_card() {
+        let Ok(card) = std::env::var("ZYPEROS_REAL_CARD") else { return };
+        let mut disk = raw(&card).unwrap();
+        let mut mbr = vec![0u8; 512];
+        disk.seek(SeekFrom::Start(0)).unwrap();
+        disk.read_exact(&mut mbr).unwrap();
+        for slot in 0..4 {
+            let e = &mbr[446 + slot * 16..462 + slot * 16];
+            let (kind, start, n) = (e[4], u32::from_le_bytes(e[8..12].try_into().unwrap()) as u64, u32::from_le_bytes(e[12..16].try_into().unwrap()) as u64);
+            if kind == 0 {
+                continue;
+            }
+            let mut head = vec![0u8; 4096];
+            disk.seek(SeekFrom::Start(start * 512)).unwrap();
+            disk.read_exact(&mut head).unwrap();
+            let fs = if &head[82..90] == b"FAT32   " {
+                "FAT32"
+            } else if &head[3..11] == b"EXFAT   " {
+                "exFAT"
+            } else if &head[3..11] == b"NTFS    " {
+                "NTFS"
+            } else if head[1080..1082] == [0x53, 0xEF] {
+                "ext2/3/4"
+            } else if head.iter().all(|b| *b == 0) {
+                "nothing (all zeros)"
+            } else {
+                "unknown"
+            };
+            println!("slot {slot}: type {kind:#04x}, {} MB at sector {start}, starts as {fs}", n * 512 >> 20);
+            if fs == "unknown" {
+                println!("    {:02x?}", &head[..64]);
+            }
+            // an exFAT boot region (Microsoft's exFAT specification, 3.1 and 3.4): what a computer checks before
+            // it mounts the volume
+            if fs == "exFAT" {
+                let shift = head[108] as u32;
+                let bps = 1u64 << shift;
+                let mut region = vec![0u8; (12 * bps) as usize];
+                disk.seek(SeekFrom::Start(start * 512)).unwrap();
+                disk.read_exact(&mut region).unwrap();
+                let le32 = |o: usize| u32::from_le_bytes(region[o..o + 4].try_into().unwrap()) as u64;
+                let le64 = |o: usize| u64::from_le_bytes(region[o..o + 8].try_into().unwrap());
+                let mut sum: u32 = 0;
+                for (i, b) in region[..(11 * bps) as usize].iter().enumerate() {
+                    if i == 106 || i == 107 || i == 112 {
+                        continue;
+                    }
+                    sum = (if sum & 1 != 0 { 0x8000_0000 } else { 0 }) + (sum >> 1) + *b as u32;
+                }
+                let stored = u32::from_le_bytes(region[(11 * bps) as usize..(11 * bps) as usize + 4].try_into().unwrap());
+                println!("    exFAT: partition offset {} (table {start}), volume length {} sectors of {bps} (partition {} of 512 = {}), fat at {} x{} len {}, heap at {}, {} clusters of {} sectors, root cluster {}, revision {}.{}, flags {:#06x}, signature {:02x}{:02x}, boot checksum {:#010x} stored {:#010x}",
+                    le64(64), le64(72), n, n * 512 / bps, le32(80), region[110], le32(84), le32(88), le32(92), 1u64 << region[109], le32(96), region[105], region[104],
+                    u16::from_le_bytes([region[106], region[107]]), region[510], region[511], sum, stored);
+            }
+        }
+        let parts = card_ext4(&card).unwrap();
+        let labels: Vec<String> = std::env::var("ZYPEROS_REAL_LABELS").unwrap_or_default().split(':').filter(|l| !l.is_empty()).map(str::to_string).collect();
+        for p in &parts {
+            println!("ext4 slot {}: {} ({} MB)", p.slot, p.label, p.bytes >> 20);
+            let src = Source::Ext4 { card: card.clone(), slot: p.slot };
+            let r = Reader::open(&src).unwrap();
+            let top: Vec<String> = r.list("").into_iter().map(|e| if e.dir { e.name + "/" } else { e.name }).collect();
+            println!("    top: {}", top.join(" "));
+            let d = crate::otheros::detect_in(&src, &labels).unwrap();
+            for c in d.candidates.iter().take(4) {
+                println!("    seen as {} ({} points){}", c.name, c.points, if d.sure { "" } else { ", not sure" });
+            }
+            let os = d.candidates.first().map(|c| c.os);
+            let games = d.games.as_ref().map(|g| g.to_string_lossy().trim_start_matches('/').to_string()).unwrap_or_default();
+            let plan = crate::migplan::plan(&r, os, &games);
+            println!("    plan: {} items, {} not copied (games in '{games}')", plan.items.len(), plan.skipped.len());
+            for row in &plan.rows {
+                println!("      {} → {} ({} files, {} MB)", row.from, row.becomes, row.files, row.bytes >> 20);
+            }
+            for s in plan.skipped.iter().take(15) {
+                println!("      not: {} ({}) {}", s.path, s.files, s.reason);
+            }
+        }
+    }
+
     /// A split card: `.config` from its Linux partition, the rest from its
     /// games partition, at one top
     #[test]
