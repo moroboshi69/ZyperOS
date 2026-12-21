@@ -1526,13 +1526,14 @@ function renderNow() {
 	$("back").classList.toggle("gone", at <= 0 || locked);
 	if (at > 0) footLabel($("back"), TRACK[f[at - 1]], -1);
 	const nextB = $("next");
-	const review = state.step === "review" || (state.step === "summary" && !state.install);
+	// (the Migration Assistant's Review too, migration.js)
+	const review = state.step === "review" || state.step === "imp-review" || (state.step === "summary" && !state.install);
 	nextB.disabled = !!stop && !stop.reading;
 	const writes = review ? (state.action === "games" ? saveName() : state.action === "fresh" ? "Erase and Install" : state.action === "drive" ? "Copy the Update" : "Update Card") : null;
 	footLabel(nextB, writes || TRACK[f[at + 1]] || (state.install ? "Save to Card" : "Next"), 1);
 	saveAt.here = !!writes; saveAt.name = writes || saveName();
 	chipsSync();
-	nextB.classList.toggle("erase", state.step === "review" && state.action === "fresh");
+	nextB.classList.toggle("erase", review && state.action === "fresh");
 	// New Install: "Downloading ZyperOS" while the image downloads, filled
 	// as it goes, and not clicked; one width either way
 	const pf = state.prefetch;
@@ -8084,7 +8085,7 @@ async function installFirst(card) {
 
 async function begin() {
 	const card = selected();
-	if (!card || blocker(card) || (state.step !== "review" && state.step !== "summary")) return;
+	if (!card || blocker(card) || (state.step !== "review" && state.step !== "imp-review" && state.step !== "summary")) return;
 	if (gamesFirst()) return installFirst(card);
 	const c = planFor(card);
 	logPage("start clicked: " + c.action + (c.gamesNow ? " with games" : "") + ", " + c.games.length + " games");
@@ -8117,6 +8118,7 @@ async function begin() {
 		// Which ZyperOS, for the finished page (an image file's isn't known)
 		release: drive ? c.version : games || local ? null : state.release };
 	state.games.copied = null;
+	state.migrated = null;
 	state.avDone = 0;
 	state.job.started = Date.now();
 	if (sends && c.games.length) queueStart(c); else { state.queue = null; state.lanes = null; $("lanes").hidden = true; }
@@ -8125,7 +8127,7 @@ async function begin() {
 	$("working").classList.remove("install", "install-wait");
 	// (an erase with games added now compresses them during the write: the
 	// music can start then)
-	$("working-title").textContent = games ? (c.games.length || (c.audio || []).length ? "Adding your files" : c.pico8 || c.portmaster ? "Adding " + [c.pico8 && "PICO-8", c.portmaster && "PortMaster"].filter(Boolean).join(" and ") : "Copying your BIOS files") : c.action === "fresh" ? "Installing ZyperOS" : drive ? "Copying the update" : "Updating the card";
+	$("working-title").textContent = games ? (c.games.length || (c.audio || []).length || migrationSend() ? "Adding your files" : c.pico8 || c.portmaster ? "Adding " + [c.pico8 && "PICO-8", c.portmaster && "PortMaster"].filter(Boolean).join(" and ") : "Copying your BIOS files") : c.action === "fresh" ? "Installing ZyperOS" : drive ? "Copying the update" : "Updating the card";
 	$("working-card").textContent = cardFull(c.card) + " · " + size(c.card.size_bytes) + " · for " + THE[c.device];
 	// A local image without a SHA256SUMS has nothing to check first; Add
 	// games and more gets PortMaster only
@@ -8322,6 +8324,14 @@ function progress(p) {
 	}
 	// Add games: its two panels, not the bar and Zyper's lane
 	if (job.action === "games" && state.queue && state.queue.length) return laneProgress(p);
+	// the Migration Assistant's files from the old card, counted by file (migcopy.rs)
+	if (p.phase === "migrating") {
+		$("phase").textContent = WORDS.migrating[0] + " · " + p.done.toLocaleString() + " of " + plural(p.total, "file", "files");
+		$("detail").textContent = WORDS.migrating[1];
+		$("bar-fill").style.width = (p.total ? p.done / p.total * 100 : 100) + "%";
+		step("write");
+		return;
+	}
 	const speed = rate(job, p.done);
 	if (speed > 0) workZyper(p.phase, (p.total - p.done) / speed);
 	const [verb, what] = WORDS[p.phase];
@@ -9660,7 +9670,8 @@ function finish(f) {
 	// it starts afresh
 	if (f.ok && job.action === "games") { aheadFresh = true; aheadKey = ""; state.aheadUsed = false; state.ahead = null; }
 	// ZyperOS on the card, on to its games: the ending as it goes
-	if (f.ok && (job.action === "fresh" || job.action === "update") && job.gamesNow && !job.skipped) return chainGames();
+	// (or the Migration Assistant's files, migration.js, with no games picked)
+	if (f.ok && (job.action === "fresh" || job.action === "update") && (job.gamesNow || migrationSend()) && !job.skipped) return chainGames();
 	if (f.ok && job.action === "fresh" && !job.later && !job.skipped) { musicFinale(true); return toGames(); }
 	if (job.action === "games") state.afterWrite = false;
 	// What the card has now, for Audio and Video's list
@@ -9710,6 +9721,11 @@ function finish(f) {
 		const p8z = job.pico8 || job.gamesPico8, pmOn = job.portmaster || job.gamesPm;
 		if (f.ok && p8z) parts.push("PICO-8");
 		if (f.ok && pmOn) parts.push("PortMaster");
+		// the Migration Assistant's files from the old card (migcopy.rs's Sent)
+		const mig = state.migrated;
+		if (mig && mig.copied) parts.push(plural(mig.copied, "file", "files") + " from the old card");
+		if (mig && mig.backups) parts.push(plural(mig.backups, "older save", "older saves") + " kept as .bak");
+		if (mig && mig.left.length) parts.push(plural(mig.left.length, "file", "files") + " left as the card had " + (mig.left.length === 1 ? "it" : "them"));
 		const failed = sent ? sent.failed : [];
 		// Games with no cover, and why: none that fits, or GitHub not reached
 		const noCover = sent && sent.noCover && sent.noCover.length ? " No box art for " + sent.noCover.map(([n, why]) => n + " (" + why + ")").join("; ") + "." : "";
@@ -9740,6 +9756,7 @@ function finish(f) {
 			const biosOnly = sent && !sent.copied && !sent.audio && sent.bios && sent.bios.length;
 			$("finished-title").textContent = job.updated ? (sent && sent.copied ? "ZyperOS is updated and your games are copied" : "ZyperOS is updated")
 				: job.installed ? "ZyperOS Installed"
+				: mig && mig.copied && !(sent && sent.copied) ? "Files Migrated"
 				: biosOnly && !p8z && !pmOn ? "The BIOS files are on the card"
 				: !sent || (!sent.copied && !sent.audio) ? (p8z || pmOn ? [p8z && "PICO-8", pmOn && "PortMaster"].filter(Boolean).join(" and ") + (p8z && pmOn ? " are" : " is") + " on the card"
 					: failed.length ? "No games were added" : state.cardChangesMade ? "SD card changed" : "Already on the device")
@@ -9748,7 +9765,7 @@ function finish(f) {
 			const cardLine = state.cardChangesMade && !(sent && (sent.copied || sent.audio)) ? plural(state.cardChangesMade, "SD card change made", "SD card changes made") + ". " : "";
 			$("finished-what").textContent = cardLine + (parts.length ? parts.join(" · ") : "") + failLine + biosLine + avLine + avAs + mediaLine + asWas + noCover;
 			// What to do next, on its own line
-			$("finished-how").textContent = !sent || !sent.copied ? ""
+			$("finished-how").textContent = (!sent || !sent.copied) && !(mig && mig.copied) ? ""
 				: job.installed ? "Insert the card in " + where + " and turn it on. It starts directly into ZyperOS's setup."
 				: flash ? "They're on their systems' shelves on " + where + "."
 				: "Insert the card in " + where + " and turn it on: the games are on their systems' shelves.";
@@ -10574,6 +10591,7 @@ listen("scanning", (e) => {
 	if (state.step === "games") { renderWait(); renderMediaLooking(); }
 });
 listen("games-copied", (e) => { state.games.copied = e.payload; });
+listen("migration-copied", (e) => { state.migrated = e.payload; });
 listen("games-step", (e) => gamesStep(e.payload));
 listen("ahead", (e) => { state.ahead = e.payload; renderStatus(); });
 listen("ahead-av", (e) => { state.aheadAv = e.payload.total ? e.payload : null; renderStatus(); });
@@ -11046,7 +11064,11 @@ function demo() {
 				portmaster: false, volume_id: "1ADACA77-0EAE-3D21-9E34-981E24EB9DC4" },
 		{ id: "disk28", name: "ROMS", size_bytes: 127865454592, reader: "Built In SDXC Reader", locked: false, device: null,
 			os: null, version: null, games: 0, songs: 0, books: 0, volume: "/Volumes/ROMS", free_bytes: 51539607552, started: true, volume_id: "5E1F-09A2" },
-	].concat(!q.has("more") ? [] : [
+	].concat(!q.has("ext4") ? [] : [
+		// ?ext4: an old ROCKNIX card, its games partition one this computer can't read (migration.js)
+		{ id: "disk30", name: "ROCKNIX", size_bytes: 63864569856, reader: "USB Reader", locked: false, device: null, labels: ["ROCKNIX", "STORAGE"],
+			os: null, version: null, games: 0, songs: 0, books: 0, volume: null, started: true },
+	]).concat(!q.has("more") ? [] : [
 		{ id: "disk31", name: "ZYPEROS", size_bytes: 63864569856, reader: "Card Reader", locked: false, device: "brick",
 			os: "ZyperOS", version: "0.1.0", games: 57, songs: 0, books: 0, volume: "/Volumes/ZYPEROS 1", started: true,
 			pico8: "0.2.6", portmaster: true },
@@ -11462,6 +11484,57 @@ function demo() {
 				...[2, 3, 4].map((n) => ({ label: "Track " + n, entry: "tracks/" + n + ".ogg", bytes: 1.4e6, original: 4.2e7 }))]), 200));
 			case "game_save_music": return new Promise((ok) => setTimeout(() => ok(args.dest + "/" + args.game), 500));
 			case "pick_backup_folder": return Promise.resolve("/Users/you/Desktop");
+			// the Migration Assistant (migration.js): the ROMS card is NextUI's, ?ext4's ROCKNIX's
+			case "import_detect_in": {
+				const src = args.source;
+				const rock = src.kind === "ext4" || /ROCKNIX/.test(src.path || "");
+				const zy = /ZYPEROS/.test(src.path || "");
+				if (zy) return Promise.resolve({ candidates: [{ os: "zyperos", name: "ZyperOS", points: 20, signs: ["ZyperOS"] }], sure: true, games: "Roms" });
+				return new Promise((ok) => setTimeout(() => ok(rock
+					? { candidates: [{ os: "rocknix", name: "ROCKNIX", points: 14, signs: ["roms/imageviewer", "partition ROCKNIX"] }], sure: true, games: "roms" }
+					: { candidates: [{ os: "minui", name: "NextUI", points: 17, signs: [".system", "Roms/* (TAG)"] }, { os: "spruce", name: "spruceOS", points: 3, signs: ["Saves"] }], sure: true, games: "Roms" }), 300));
+			}
+			case "import_card_ext4":
+				// (a Mac asks for the password here)
+				return new Promise((ok) => setTimeout(() => ok([{ slot: 0, label: "ROCKNIX", mounted: null }, { slot: 1, label: "STORAGE", mounted: null }]), 600));
+			case "import_plan": {
+				const rock = args.os === "rocknix";
+				const r = rock ? "roms/" : "Roms/";
+				const sys = rock ? [["snes", "Super Nintendo (SFC)", 212], ["gba", "Game Boy Advance (GBA)", 340], ["psx", "PlayStation (PS)", 41], ["n64", "Nintendo 64 (N64)", 28]]
+					: [["Super Nintendo (SFC)", "Super Nintendo (SFC)", 188], ["Game Boy Advance (GBA)", "Game Boy Advance (GBA)", 296], ["PlayStation (PS)", "PlayStation (PS)", 37], ["Sega Genesis (MD)", "Sega Genesis (MD)", 154]];
+				const items = [], rows = [];
+				const add = (kind, from, to, bytes, shelf) => items.push({ kind, from, to, bytes, modified: 1766300000, convert: null, shelf: shelf || null });
+				for (const [f, shelf, n] of sys) {
+					const big = /PS|N64/.test(shelf) ? 4e8 : 2e6;
+					for (let i = 0; i < n; i++) add("game", r + f + "/Game " + (i + 1) + ".zip", "Roms/" + shelf + "/Game " + (i + 1) + ".zip", big, shelf);
+					rows.push({ from: r + f, becomes: "Roms/" + shelf, kind: "game", files: n, bytes: n * big });
+					for (let i = 0; i < Math.ceil(n / 6); i++) add("save", (rock ? r + f : ".userdata/shared/" + f) + "/Game " + (i + 1) + ".srm", "Saves/" + shelf + "/Game " + (i + 1) + ".srm", 32768, shelf);
+					for (let i = 0; i < Math.ceil(n / 2); i++) add("art", r + f + (rock ? "/images/Game " : "/.media/Game ") + (i + 1) + ".png", "Roms/" + shelf + "/.media/Game " + (i + 1) + ".png", 90000, shelf);
+				}
+				for (const b of ["scph5501.bin", "gba_bios.bin"]) add("bios", (rock ? "bios/" : "Bios/PS/") + b, "Bios/" + b, 524288);
+				for (let i = 0; i < (rock ? 24 : 0); i++) add("music", "roms/music/Song " + (i + 1) + ".mp3", "Music/Song " + (i + 1) + ".mp3", 6e6);
+				if (rock) add("gamelist", "roms/snes/gamelist.xml", "Roms/Super Nintendo (SFC)/gamelist.xml", 40000);
+				else add("collection", "Collections/RPGs.txt", "Collections/RPGs.txt", 900);
+				const skipped = rock ? [{ path: "roms/ports", reason: "Ports run only on ROCKNIX", files: 31 }, { path: "roms/imageviewer", reason: "Not a games folder", files: 12 }]
+					: [{ path: ".system", reason: "NextUI's own files", files: 812 }, { path: "Roms/Pico-8 (P8)", reason: "Not a system ZyperOS has", files: 9 }];
+				return new Promise((ok) => setTimeout(() => ok({ items, skipped, rows, notes: [] }), 400));
+			}
+			case "import_backup_parent": return Promise.resolve(["/Users/you/Documents/ZyperOS Backups", 182536110080]);
+			case "import_pick_folder": return Promise.resolve("/Users/you/Documents/ZyperOS Backups/NextUI card 2026-12-20");
+			case "import_backup": {
+				demo.migStop = false;
+				return new Promise((ok, no) => {
+					let n = 0;
+					const t = setInterval(() => {
+						if (demo.migStop) { clearInterval(t); return no("cancelled"); }
+						n++;
+						emit("migration-backup-progress", { done: n * 4e8, total: 40 * 4e8 });
+						if (n >= 40) { clearInterval(t); ok({ path: "/Users/you/Documents/ZyperOS Backups/" + args.name, files: 1904, bytes: 16e9 }); }
+					}, 80);
+				});
+			}
+			case "import_backup_stop": demo.migStop = true; return Promise.resolve();
+			case "import_backup_delete": return Promise.resolve();
 			case "card_backup_stop": demo.bakStop = true; return Promise.resolve();
 			case "show_backup": return Promise.resolve();
 			case "card_backup": return new Promise((ok, no) => {
@@ -11711,6 +11784,14 @@ function demo() {
 						media: args.media && args.games.length ? { entries: args.media.details ? 4 : 0, covers: args.media.covers ? 4 : 0, videos: args.media.videos ? 4 : 0, failed: [] } : null };
 					const end = () => {
 						if (stop) return emit("finished", { ok: false, cancelled: true, message: "cancelled" });
+						if (args.migration && !demo.migDone) {
+							// the old card's files, after the games (main.rs: migcopy::write)
+							const n = args.migration.items.length;
+							demo.migDone = true;
+							for (let k = 1; k <= 10; k++) setTimeout(() => emit("progress", { phase: "migrating", done: Math.round(n * k / 10), total: n }), 200 * k);
+							return setTimeout(() => { emit("migration-copied", { copied: n, backups: 2, left: [] }); end(); }, 2200);
+						}
+						demo.migDone = false;
 						emit("games-copied", sent);
 						if (sent.cardFull) return emit("finished", { ok: false, cancelled: false, message: "" });
 						emit("finished", { ok: true, cancelled: false, message: "" });
@@ -11845,6 +11926,15 @@ function demo() {
 					emit("progress", { phase: phases[phase], done, total });
 					if (done >= total) { phase++; done = 0; }
 					if (phase < phases.length) return setTimeout(tick, 120);
+					if (args.action === "games" && args.migration && !demo.migDone) {
+						// the old card's files, after the games (main.rs: migcopy::write)
+						const n = args.migration.items.length;
+						demo.migDone = true;
+						for (let k = 1; k <= 10; k++) setTimeout(() => emit("progress", { phase: "migrating", done: Math.round(n * k / 10), total: n }), 200 * k);
+						// (on past the last stage: the copy's end)
+						return setTimeout(() => { emit("migration-copied", { copied: n, backups: 2, left: [] }); phase--; done = Infinity; tick(); }, 2200);
+					}
+					demo.migDone = false;
 					if (args.action === "games") {
 						demo.gameAt = demo.stageAt = null;
 						const skipped = args.games.filter((p) => demo.lastScan.games[p.id].card !== "new" && !p.overwrite).length;
