@@ -342,3 +342,13 @@ main { position: relative; }
 .imp .sum-k svg, .imp-mig-panel .sum-k svg { flex: none; }
 .step[data-step="device"]:has(#hero[hidden]) .imp-mig-box { position: static; margin: -6px 0 18px auto; }
 .step[data-step="device"] .restore-last { max-width: calc(55% - 40px); flex-wrap: wrap; }
+
+/* Review: the old system and the ZyperOS card, side by side; the table's column names */
+.imp-ft { display: flex; align-items: center; gap: 16px; margin: 0 0 16px; }
+.imp-ft-card { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; padding: 10px 14px; border: var(--frame) solid var(--edge); border-radius: var(--radius-row); }
+.imp-ft-card.to { border-color: var(--accent-ink); }
+.imp-ft-card small { font-size: var(--meta); color: var(--text-dim); }
+.imp-ft-card b { color: var(--text); }
+.imp-ft-card span { font-size: var(--meta); color: var(--text-soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.imp-ft-arrow { font-size: 22px; color: var(--accent-ink); }
+.imp-heads .sum-k, .imp-heads .sum-v, .imp-heads .sum-s { font-weight: 500; color: var(--text-dim); font-size: var(--meta); }

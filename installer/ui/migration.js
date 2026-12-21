@@ -180,7 +180,10 @@
 		const games = M.plan.rows.filter((r) => r.kind === "game");
 		const gamesOn = games.filter((r) => M.sys[r.becomes.slice(5)] !== false);
 		const files = gamesOn.reduce((t, r) => t + r.files, 0);
-		const where = (k) => [...new Set((by[k] || []).map((it) => it.from.split("/").slice(0, -1).join("/") || "/"))].slice(0, 2).join(", ");
+		const where = (k) => {
+			const f = [...new Set((by[k] || []).map((it) => it.from.split("/").slice(0, -1).join("/") || "/"))].slice(0, 2);
+			return "From the " + f.join(" and ") + (f.length > 1 ? " folders" : " folder");
+		};
 		const out = [];
 		if (M.adv && picked().length) out.push(["games", "Games", "Selected in Advanced", many(picked().length, "game") + " · " + gb(picked().reduce((t, x) => t + x.bytes, 0))]);
 		else if (games.length) out.push(["games", "Games", gamesOn.length + " of " + games.length + " systems", many(files, "game") + " · " + gb(b("games"))]);
@@ -197,7 +200,7 @@
 		if (n("music")) out.push(["music", "Music", where("music"), many(n("music"), "song") + " · " + gb(b("music"))]);
 		if (n("videos")) out.push(["videos", "Videos", where("videos"), many(n("videos"), "video") + " · " + gb(b("videos"))]);
 		if (n("art")) out.push(["art", "Box art", "Beside the games", many(n("art"), "picture") + " · " + gb(b("art"))]);
-		if (n("fav")) out.push(["fav", "Favorites", "gamelist.xml", many(n("fav"), "list")]);
+		if (n("fav")) out.push(["fav", "Favorites", "From gamelist.xml", many(n("fav"), "list")]);
 		if (n("coll")) out.push(["coll", "Collections", "Merged with this card's", many(n("coll"), "collection")]);
 		return out;
 	}
@@ -279,7 +282,10 @@
 	HEADS["imp-new"] = () => ["Choose what to do", null];
 	const fromLine = () => "From: " + srcName(M.from) + (M.from && M.from.card ? " · " + (M.from.card.name || "") : "") + (srcSize(M.from) ? " · " + srcSize(M.from) : "");
 	HEADS["imp-sum"] = () => ["Migration Settings", fromLine()];
-	HEADS["imp-review"] = (card) => ["Review", fromLine() + (card ? "  →  To: " + cardFull(card) + " · " + size(card.size_bytes) : "")];
+	// what the old system is, said whole: its card, or its backup on this computer
+	const fromWhat = () => !M.from ? "" : M.from.folder ? (M.from.os ? "the " + M.from.os + " backup" : "the backup")
+		: M.from.os ? "the " + M.from.os + " card" : "the old card";
+	HEADS["imp-review"] = () => ["Review the migration", "Copy selected items from " + fromWhat() + " to the ZyperOS card."];
 	const newCard = () => M.picked && !M.later;
 	const hc = HEADS.card;
 	HEADS.card = (c) => !newCard() ? hc(c)
@@ -420,7 +426,8 @@
 
 	// ---- Migration Settings and Review -----------------------------------------
 	function sumRows(review) {
-		const rows = [];
+		const rows = review ? [h("div", { class: "sum-row imp-row imp-heads" }, h("span", { class: "sum-k" }, h("span", { class: "imp-sw-gap" }), "Copied"),
+			h("span", { class: "sum-v", text: "Details" }), h("span", { class: "sum-s", text: "Amount" }))] : [];
 		for (const [k, name, what, total] of kinds()) {
 			const off = M.on[k] === false;
 			rows.push(h("div", { class: "sum-row imp-row" + (off ? " off" : "") },
@@ -439,7 +446,7 @@
 		return rows;
 	}
 	function room() {
-		const n = need(), fr = free(), ok = fr == null || n <= fr, where = M.install ? "after the install" : "on this card";
+		const n = need(), fr = free(), ok = fr == null || n <= fr, where = M.install ? "on the ZyperOS card after the install" : "on the ZyperOS card";
 		const bar = h("i");
 		bar.style.width = fr ? Math.min(100, n / fr * 100) + "%" : "0%";
 		return h("div", { class: "imp-room" + (ok ? "" : " over") },
@@ -468,7 +475,16 @@
 		const check = h("input", { type: "checkbox" });
 		check.checked = !!state.games.checkCopies;
 		check.addEventListener("change", () => { state.games.checkCopies = check.checked; });
+		const card = state.cards.find((c) => c.id === state.cardId);
+		const box = (to, label, name, line) => h("div", { class: "imp-ft-card" + (to ? " to" : "") }, h("small", { text: label }), h("b", { text: name }), h("span", { text: line, title: line }));
+		const fromCard = M.from && M.from.card;
+		const strip = h("div", { class: "imp-ft" },
+			box(false, "From", fromWhat().replace(/^the /, "").replace(/^./, (c) => c.toUpperCase()),
+				[fromCard ? fromCard.name : M.from && M.from.path, srcSize(M.from), fromCard ? "not changed" : ""].filter(Boolean).join(" · ")),
+			h("span", { class: "imp-ft-arrow", "aria-hidden": "true", text: "→" }),
+			box(true, "To", "ZyperOS card", card ? cardFull(card) + " · " + size(card.size_bytes) : ""));
 		s.replaceChildren(
+			strip,
 			h("div", { class: "sum-table" }, ...zy, ...sumRows(true), comp),
 			room(),
 			M.install ? h("p", { class: "imp-erase", text: "Erases everything on the card." }) : "",
