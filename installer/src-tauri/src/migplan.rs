@@ -67,6 +67,9 @@ pub enum Kind {
     /// A Dreamcast memory card, merged save by save into the card's one (vmu.rs): every one a system keeps
     /// (Knulli's one a controller port, A1 to D1) into ZyperOS's one
     Vmu,
+    /// A PlayStation memory card no game's file is named for (DuckStation's shared one, one named for a game's
+    /// title), merged save by save into the one every game has in slot 2 (psmc.rs)
+    PsCard,
 }
 
 /// What is done to a file on its way, beyond the copy
@@ -538,6 +541,8 @@ pub fn plan(r: &Reader, os: Option<Os>, games: &str) -> Plan {
                         reason: "Games on more than one system have this name".into(),
                         files: 1,
                     }),
+                    // a PlayStation memory card no game is named for: to the card every game has (ps_cards)
+                    None if is_ps_card(&f.name) => save_by_name(&sub, &f, "PS1", "PlayStation", os, &mut plan),
                     None => plan.skipped.push(Skip { path: join(&sub, &f.name), reason: "No game for this save".into(), files: 1 }),
                 }
             }
@@ -566,6 +571,14 @@ pub fn plan(r: &Reader, os: Option<Os>, games: &str) -> Plan {
     if os == Some(Os::MinUI) {
         collections(r, &mut plan);
     }
+    // DuckStation's memory cards, in its own folder (ROCKNIX's and AmberELEC's standalone DuckStation, on the
+    // system's ext4 partition; likely, not yet seen on a real card)
+    for d in [".config/duckstation/memcards"].iter().filter_map(|d| find(r, d)) {
+        for f in r.list(&d).into_iter().filter(|f| !f.dir && is_ps_card(&f.name)) {
+            save_by_name(&d, &f, "PS1", "PlayStation", os, &mut plan);
+        }
+    }
+    ps_cards(r, &stems, &mut plan);
     // the same file named twice (gb and gbh both on Game Boy, fbneo and mame both Arcade): the first kept, the
     // others one line a folder
     let mut seen = BTreeSet::new();
@@ -574,7 +587,7 @@ pub fn plan(r: &Reader, os: Option<Os>, games: &str) -> Plan {
     plan.items.retain(|i| {
         // (the accounts are rows of the settings' database, not a file of their own)
         // (and every Dreamcast memory card goes into the card's one)
-        let fresh = matches!(i.kind, Kind::Accounts | Kind::Vmu) || seen.insert(i.to.to_lowercase());
+        let fresh = matches!(i.kind, Kind::Accounts | Kind::Vmu | Kind::PsCard) || seen.insert(i.to.to_lowercase());
         if !fresh {
             *doubles.entry((parent(&i.from), parent(&i.to))).or_default() += 1;
         }
@@ -678,6 +691,50 @@ fn memory_card(r: &Reader, plan: &mut Plan, mut i: Item, to: &str) {
     }
 }
 
+/// A PlayStation memory card's file: .mcd (PCSX ReARMed's, DuckStation's) or .mcr
+fn is_ps_card(name: &str) -> bool {
+    matches!(ext(name).as_str(), "mcd" | "mcr")
+}
+
+/// The PlayStation memory cards among the saves planned: one named for a game's file (DuckStation's
+/// <game>_1.mcd too) becomes that game's own, slot 1, <game>.srm (the same 128 KB: psmc.rs); the others are
+/// merged into slot 2's, Saves/pcsx-card2.mcd. One with no saves is left out, one not as the emulators keep
+/// them (a DexDrive .gme) said so.
+fn ps_cards(r: &Reader, stems: &BTreeMap<String, Vec<&'static str>>, plan: &mut Plan) {
+    let ps = |it: &Item| it.kind == Kind::Save && is_ps_card(&it.to) && it.shelf.as_deref().is_none_or(|s| s == "PS1");
+    let (cards, rest): (Vec<Item>, Vec<Item>) = std::mem::take(&mut plan.items).into_iter().partition(ps);
+    plan.items = rest;
+    let ours = |s: &str| stems.get(&s.to_lowercase()).is_some_and(|v| v.contains(&"PS1"));
+    for mut it in cards {
+        let held = r.read(&it.from).and_then(|b| crate::psmc::image(&b)).and_then(|img| crate::psmc::saves(&img));
+        let held = match held {
+            Ok(h) => h,
+            Err(e) => {
+                plan.skipped.push(Skip { path: it.from, reason: e, files: 1 });
+                continue;
+            }
+        };
+        let base = it.from.rsplit('/').next().unwrap_or(&it.from);
+        let mut game = stem(base).to_string();
+        if !ours(&game) {
+            // DuckStation's: the card's slot after the game's name
+            if let Some(g) = game.strip_suffix("_1").or_else(|| game.strip_suffix("_2")).filter(|g| ours(g)) {
+                game = g.to_string();
+            }
+        }
+        if ours(&game) {
+            it.to = format!("Saves/PlayStation/{game}.srm");
+            it.shelf = Some("PS1".into());
+            plan.items.push(it);
+        } else if !held.is_empty() {
+            it.kind = Kind::PsCard;
+            it.to = "Saves/pcsx-card2.mcd".into();
+            it.holds = Some(held.len() as u32);
+            plan.items.push(it);
+        }
+    }
+}
+
 fn zyperos_saves(r: &Reader, stems: &BTreeMap<String, Vec<&'static str>>, plan: &mut Plan) {
     const BATTERY: [&str; 4] = ["srm", "sav", "dsv", "rtc"];
     let one = |shelf: Option<&'static str>, from: String, f: &Entry, kind: Kind, plan: &mut Plan| {
@@ -697,6 +754,11 @@ fn zyperos_saves(r: &Reader, stems: &BTreeMap<String, Vec<&'static str>>, plan: 
         for e in r.list(&saves) {
             let from = join(&saves, &e.name);
             if !e.dir {
+                // the card every PlayStation game has in slot 2 (psmc.rs), merged into the new card's (ps_cards)
+                if e.name.eq_ignore_ascii_case("pcsx-card2.mcd") {
+                    one(Some("PS1"), from, &e, Kind::Save, plan);
+                    continue;
+                }
                 if BATTERY.contains(&ext(&e.name).as_str()) {
                     // flat: the game it is named for says its system, where only one has that name
                     let shelf = stems.get(&stem(&e.name).to_lowercase()).filter(|v| v.iter().collect::<BTreeSet<_>>().len() == 1).map(|v| v[0]);

@@ -52,6 +52,9 @@ pub struct Sent {
     /// VMU games (mini-games) left out: one is never moved on a memory card (vmu.rs)
     #[serde(rename = "dreamcastGames")]
     pub dreamcast_games: Vec<String>,
+    /// PlayStation saves left out: slot 2's card had too few free blocks (psmc.rs)
+    #[serde(rename = "playstationFull")]
+    pub playstation_full: Vec<String>,
 }
 
 /// The library tables, as src/db.c makes them (SCHEMA, GAMES_SCHEMA, USER_TITLES_SCHEMA, SS_MISS_SCHEMA)
@@ -239,7 +242,8 @@ pub fn write(
     let mut whole: std::collections::HashMap<&str, bool> = std::collections::HashMap::new();
     // each state's picture goes where its state went: the ending its backup name took (".bak"), or "" for its own
     let mut states: std::collections::HashMap<String, String> = std::collections::HashMap::new();
-    // each Dreamcast memory card of the card, kept as a backup once, before this copy first changes it
+    // each memory card of the card (Dreamcast, PlayStation slot 2), kept as a backup once, before this copy first
+    // changes it
     let mut vmu_kept: std::collections::HashSet<String> = std::collections::HashSet::new();
     for (i, it) in m.items.iter().enumerate() {
         if cancelled() {
@@ -283,6 +287,30 @@ pub fn write(
                 let merged = crate::vmu::merge(&mut img, &old)?;
                 sent.dreamcast_full.extend(merged.full);
                 sent.dreamcast_games.extend(merged.games);
+                if merged.added + merged.replaced == 0 {
+                    continue;
+                }
+                if had && vmu_kept.insert(it.to.clone()) {
+                    let bak = backup_name(&dir, &name);
+                    std::fs::copy(&to, dir.join(&bak)).map_err(|e| format!("{}: {e}", to.display()))?;
+                    sent.backups += 1;
+                }
+                put_many(&[(dir.clone(), name.clone(), img.as_slice())], &mut |_| {}, &|| false, check)?;
+                sent.copied += 1;
+                continue;
+            }
+            Kind::PsCard => {
+                let old = crate::psmc::image(&r.read(&it.from)?)?;
+                let had = to.exists();
+                let (mut img, theirs) = if had {
+                    let when = std::fs::metadata(&to).and_then(|m| m.modified()).ok()
+                        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs() as i64);
+                    (crate::psmc::image(&std::fs::read(&to).map_err(|e| format!("{}: {e}", to.display()))?)?, when)
+                } else {
+                    (crate::psmc::blank(), 0)
+                };
+                let merged = crate::psmc::merge(&mut img, &old, it.modified > theirs)?;
+                sent.playstation_full.extend(merged.full);
                 if merged.added + merged.replaced == 0 {
                     continue;
                 }
@@ -688,6 +716,52 @@ mod tests {
         write(&card2, &m, &card2.join(".cache"), false, &mut |_, _| {}, &|| false).unwrap();
         assert_eq!(names(&std::fs::read(card2.join("Saves/flycast/vmu_save_A1.bin")).unwrap()), ["SOULCALIBUR_".to_string()]);
         for d in [old, card, zy, card2] {
+            std::fs::remove_dir_all(d).unwrap();
+        }
+    }
+
+    #[test]
+    fn playstation_memory_cards() {
+        use crate::psmc::tests::card as psc;
+        let names = |b: &[u8]| {
+            let mut n: Vec<String> = crate::psmc::saves(b).unwrap().into_iter().map(|s| s.name).collect();
+            n.sort();
+            n
+        };
+        let old = temp("psmc");
+        let card = temp("psmc-card");
+        put_at(&old, "roms/psx/Final Fantasy VII (USA).chd", b"g");
+        put_at(&old, "roms/psx/Rayman (USA).cue", b"g");
+        let mc = ".config/duckstation/memcards";
+        // named for a game's file: that game's own card
+        put_at(&old, &format!("{mc}/Final Fantasy VII (USA)_1.mcd"), &psc(&[("BASCUS-94163FF7", 1, 1)]));
+        // shared, and named for a title no game's file has: into slot 2
+        put_at(&old, &format!("{mc}/shared_card_1.mcd"), &psc(&[("BASLUS-00557RAYMAN", 1, 2), ("BASLUS-00067MASTER", 1, 3)]));
+        put_at(&old, &format!("{mc}/Crash Bandicoot_1.mcd"), &psc(&[("BASCUS-94900CRASH", 2, 4)]));
+        // empty, and not a card the emulators keep
+        put_at(&old, &format!("{mc}/shared_card_2.mcd"), &crate::psmc::blank());
+        put_at(&old, &format!("{mc}/Odd_1.mcd"), &[0u8; 3904]);
+        // the new card's slot 2, with a Rayman of its own (written after the old card's: kept)
+        put_at(&card, "Saves/pcsx-card2.mcd", &psc(&[("BASLUS-00557RAYMAN", 1, 9)]));
+        let src = Source::Folder { path: old.clone() };
+        let p = plan(&Reader::open(&src).unwrap(), Some(Os::Rocknix), "roms");
+        let mut got: Vec<(Kind, &str, Option<u32>)> = p.items.iter().filter(|i| matches!(i.kind, Kind::Save | Kind::PsCard))
+            .map(|i| (i.kind, i.to.as_str(), i.holds)).collect();
+        got.sort();
+        assert_eq!(got, [(Kind::Save, "Saves/PlayStation/Final Fantasy VII (USA).srm", None),
+                         (Kind::PsCard, "Saves/pcsx-card2.mcd", Some(1)), (Kind::PsCard, "Saves/pcsx-card2.mcd", Some(2))]);
+        assert!(p.skipped.iter().any(|s| s.path.ends_with("Odd_1.mcd") && s.reason == "Not a PlayStation memory card ZyperOS reads"));
+        let m = Migration { source: src, items: p.items.into_iter().filter(|i| matches!(i.kind, Kind::Save | Kind::PsCard)).collect() };
+        let sent = write(&card, &m, &card.join(".cache"), false, &mut |_, _| {}, &|| false).unwrap();
+        assert_eq!(names(&std::fs::read(card.join("Saves/PlayStation/Final Fantasy VII (USA).srm")).unwrap()), ["BASCUS-94163FF7".to_string()]);
+        let slot2 = std::fs::read(card.join("Saves/pcsx-card2.mcd")).unwrap();
+        assert_eq!(names(&slot2), ["BASCUS-94900CRASH", "BASLUS-00067MASTER", "BASLUS-00557RAYMAN"].map(String::from));
+        // its own Rayman kept, and the card as it was kept once
+        assert_eq!(crate::psmc::saves(&slot2).unwrap().iter().find(|s| s.name == "BASLUS-00557RAYMAN").unwrap().data[0], 9);
+        assert_eq!(names(&std::fs::read(card.join("Saves/pcsx-card2.mcd.bak")).unwrap()), ["BASLUS-00557RAYMAN".to_string()]);
+        assert!(!card.join("Saves/pcsx-card2.mcd.bak2").exists());
+        assert_eq!(sent.backups, 1);
+        for d in [old, card] {
             std::fs::remove_dir_all(d).unwrap();
         }
     }

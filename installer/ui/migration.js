@@ -151,7 +151,7 @@
 	}
 
 	// what each switch's kind is, and the items it keeps
-	const KIND = { game: "games", save: "saves", state: "states", library: "library", settings: "settings", accounts: "accounts", wifi: "wifi", bios: "bios", menumusic: "menu", music: "music", video: "videos", art: "art", gamelist: "fav", collection: "coll", vmu: "saves" };
+	const KIND = { game: "games", save: "saves", state: "states", library: "library", settings: "settings", accounts: "accounts", wifi: "wifi", bios: "bios", menumusic: "menu", music: "music", video: "videos", art: "art", gamelist: "fav", collection: "coll", vmu: "saves", pscard: "saves" };
 	// the system folder on the new card an item is a shelf's: Roms/<it>/..., Saves/<it>/...
 	const sysOf = (it) => /^(Roms|Saves)\//.test(it.to) ? it.to.split("/")[1] : null;
 	const sysOn = (it) => { const s = sysOf(it); return !s || M.sys[s] !== false; };
@@ -175,7 +175,7 @@
 		for (const it of M.plan.items.filter(sysOn)) (by[KIND[it.kind]] = by[KIND[it.kind]] || []).push(it);
 		// (a save that is a folder, a PSP one, counted once: migplan.rs, Item.whole)
 		// (a clock (.rtc) and a state's picture go with theirs, uncounted)
-		// (a Dreamcast memory card, by the saves it holds: migplan.rs, Item.holds)
+		// (a Dreamcast or PlayStation memory card, by the saves it holds: migplan.rs, Item.holds)
 		const n = (k) => { const l = (by[k] || []).filter((it) => !/\.(rtc|bmp)$/i.test(it.to)); return l.filter((it) => !it.whole).reduce((t, it) => t + (it.holds || 1), 0) + new Set(l.filter((it) => it.whole).map((it) => it.whole)).size; };
 		const b = (k) => (by[k] || []).reduce((t, it) => t + it.bytes, 0);
 		const games = M.plan.rows.filter((r) => r.kind === "game");

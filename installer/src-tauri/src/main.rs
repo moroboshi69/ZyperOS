@@ -49,6 +49,7 @@ mod migbackup;
 mod migcopy;
 mod migplan;
 mod vmu;
+mod psmc;
 mod migsource;
 mod otheros;
 mod pico8;
