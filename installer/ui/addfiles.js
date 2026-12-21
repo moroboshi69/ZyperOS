@@ -600,7 +600,8 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 			fixes: [[miss.reduce((n, x) => n + x.missing.length, 0) > 1 ? "Choose the files…" : "Choose the file…", miss.length > 1 ? "Missing files chosen" : "Missing file chosen", "missing"]] });
 		// the card's .m3u problems (cardprob.rs), each once: the same one is on every disc's row
 		const probs = new Map();
-		for (const x of (zApp.state.games.cardGames || [])) for (const p of x.problems || []) { const k = p.kind + "\n" + p.folder + "\n" + (p.file || p.game) + "\n" + (p.discs || []).join("\n"); if (!probs.has(k)) probs.set(k, p); }
+		// (ScummVM games are their folders, copied whole: never checked for problems)
+		for (const x of (zApp.state.games.cardGames || [])) if (x.tag !== "SCUMMVM") for (const p of x.problems || []) { const k = p.kind + "\n" + p.folder + "\n" + (p.file || p.game) + "\n" + (p.discs || []).join("\n"); if (!probs.has(k)) probs.set(k, p); }
 		const pk = (kind) => [...probs.values()].filter((p) => p.kind === kind);
 		if (pk("no_m3u").length) out.push({ where: "SD card", what: "Discs of one game with no .m3u", unit: ["game", "games"], m3uMake: pk("no_m3u"),
 			note: "An .m3u makes them one game on the handheld, its discs changed from its menu.",
@@ -1188,7 +1189,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 			if (st.dups) L.push(["choose", pl(st.dups, "duplicate game", "duplicate games"), () => listShow(false, "dup")]);
 			if (st.repl) L.push(["choose", pl(st.repl, "game will replace a different version", "games will replace a different version"), () => listShow(false, "repl")]);
 			// the SD card's games: a sheet's missing file, .m3u problems (each once: on every disc's row)
-			const cp = ((() => { const s = new Set(); let miss = 0; for (const x of zApp.state.games.cardGames || []) { if (zApp.hasProb(x)) miss++; for (const p of x.problems || []) s.add(p.kind + "|" + p.folder + "|" + (p.file || p.game)); } return { miss, m3u: s.size }; })());
+			const cp = ((() => { const s = new Set(); let miss = 0; for (const x of zApp.state.games.cardGames || []) { if (zApp.hasProb(x)) miss++; if (x.tag !== "SCUMMVM") for (const p of x.problems || []) s.add(p.kind + "|" + p.folder + "|" + (p.file || p.game)); } return { miss, m3u: s.size }; })());
 			if (cp.miss + cp.m3u) L.push(["warn", pl(cp.miss + cp.m3u, "problem on the SD card", "problems on the SD card"), () => fixer()]);
 		} else if (tab === "av") {
 			const wont = (zApp.AV_KINDS.reduce((n, k) => n + zApp.avWont(k).length, 0));
@@ -1568,7 +1569,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 			add({ id: 100, name: "Chrono Trigger (USA)", path: "/Users/you/Games/SNES/Backups/Chrono Trigger (USA).sfc" }),
 			add({ id: 101, name: "Mega Man X (USA)", path: "/Users/you/Games/SNES/Mega Man X (USA).sfc", bytes: 1572864, card: "different" }),
 			add({ id: 102, name: "EarthBound (USA)", path: "/Users/you/Games/SNES/EarthBound (USA).sfc", bytes: 3145728, card: "new" })] };
-		zApp.duplicates.of = null; document.getElementById("gt-body").dataset.key = ""; zApp.render(); })()), 500);
+		document.getElementById("gt-body").dataset.key = ""; zApp.render(); })()), 500);
 	setInterval(() => ((() => { const g = zApp.state.games; if (!g.cardGames || g.cardGames.some((x) => x.name === "Sonic CD (USA)")) return;
 		const l = g.cardGames.find((x) => /Lunar/.test(x.name)); if (!l) return;
 		g.cardGames.push({ ...structuredClone(l), id: g.cardGames.length, name: "Sonic CD (USA)", file: "Sonic CD (USA).cue", bytes: 540e6, files: 35, missing: [] });

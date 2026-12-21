@@ -4401,16 +4401,19 @@ const CARD_ORDER = { new: 0, different: 1, same: 2 };
 // the same file in two folders), by id: how many there are
 function duplicates() {
 	const g = state.games;
-	if (duplicates.of === g.scan) return duplicates.map;
+	if (memo && memo.dups) return memo.dups;
+	// Only games selected to copy: a copy left out (the Problem fixer's Keep the
+	// selected copy) is no duplicate any more. (ScummVM games are their folders,
+	// copied whole: never checked for problems)
+	const games = addable().filter((x) => x.tag !== "SCUMMVM" && g.on.has(x.id));
 	const count = new Map();
-	for (const x of addable()) count.set(x.tag + "\n" + x.name.toLowerCase(), (count.get(x.tag + "\n" + x.name.toLowerCase()) || 0) + 1);
+	for (const x of games) count.set(x.tag + "\n" + x.name.toLowerCase(), (count.get(x.tag + "\n" + x.name.toLowerCase()) || 0) + 1);
 	const map = new Map();
-	for (const x of addable()) {
+	for (const x of games) {
 		const n = count.get(x.tag + "\n" + x.name.toLowerCase());
 		if (n > 1) map.set(x.id, n);
 	}
-	duplicates.of = g.scan;
-	duplicates.map = map;
+	if (memo) memo.dups = map;
 	return map;
 }
 
@@ -5501,7 +5504,8 @@ async function cardStageRun() {
 
 // Problems: what is wrong with a card game, found exactly (cardprob.rs): a
 // sheet naming a file that isn't on the card
-const hasProb = (x) => !!(x.missing && x.missing.length);
+// (a ScummVM game is its folder, copied whole: never checked for problems)
+const hasProb = (x) => x.tag !== "SCUMMVM" && !!(x.missing && x.missing.length);
 function probText(x) {
 	const sh = "." + x.file.split(".").pop().toLowerCase(), names = x.missing.map((n) => n.split("/").pop());
 	return names.length === 1 ? names[0] + ", named in the " + sh + ", isn't on the card."

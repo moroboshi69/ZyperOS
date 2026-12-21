@@ -454,6 +454,8 @@ struct Found {
     /// Whether its zip holds an .fds image, where its zip was read for its
     /// shelf (decide): bios::needs doesn't open it again
     fds: Option<bool>,
+    /// A ScummVM game: its folder copied whole, as it is, nothing in it read
+    whole: bool,
 }
 
 /// Whether a game is on the card: nothing of it, all of it as it is here
@@ -744,7 +746,12 @@ fn size(p: &Path) -> u64 {
 
 /// A unit: `main` and `extra`, each by its path from main's folder
 fn unit(main: &Path, extra: &[PathBuf]) -> Result<Unit, String> {
-    let dir = main.parent().unwrap_or(Path::new(""));
+    unit_in(main.parent().unwrap_or(Path::new("")), main, extra)
+}
+
+/// A unit whose files keep their paths from `dir` (a ScummVM game's from
+/// its ScummVM folder, so its own folder goes on the card with it)
+fn unit_in(dir: &Path, main: &Path, extra: &[PathBuf]) -> Result<Unit, String> {
     let mut files = Vec::new();
     let mut seen = HashSet::new();
     for f in std::iter::once(main).chain(extra.iter().map(PathBuf::as_path)) {
@@ -897,10 +904,6 @@ pub fn scan_with(picked: &[PathBuf], card: Option<&CardIndex>, look: MediaLook, 
     out.bios_on_card = card.map(crate::bios::on_card).unwrap_or_default();
     out.card_read = card.map_or(0, |c| c.read);
     out.bios_known = crate::bios::ALL;
-    // A BIOS file the installer knows by its name, outside a BIOS folder,
-    // is no game either (scph5501.bin would be one for a shelf that takes
-    // .bin); it is added in the BIOS panel, as every BIOS file is
-    files.retain(|f| crate::bios::found(f).is_none());
     // Each file's folders, nearest first, up to the folder picked (named too)
     let roots: Vec<PathBuf> = picked.iter().map(|p| if p.is_dir() { p.clone() } else { p.parent().map(Path::to_path_buf).unwrap_or_default() }).collect();
     let ancestors = |f: &Path| -> Vec<String> {
@@ -916,6 +919,32 @@ pub fn scan_with(picked: &[PathBuf], card: Option<&CardIndex>, look: MediaLook, 
         }
         names
     };
+    // A ScummVM folder is copied whole, nothing in it read or left out (a
+    // game's INSTALL.EXE is no PlayStation game, a .bin no disc): each folder
+    // in it one game, as the card's list reads them (cardgames.rs), its
+    // .scummvm file its main one, else its first; the files loose beside
+    // them one more. Each keeps its path from the ScummVM folder
+    let mut scumm: BTreeMap<PathBuf, (PathBuf, Vec<PathBuf>)> = BTreeMap::new();
+    files.retain(|f| {
+        let mut at = f.parent();
+        let mut child: Option<&Path> = None;
+        let names = ancestors(f);
+        for name in &names {
+            let Some(d) = at else { break };
+            if folder_shelf(name) == Some("SCUMMVM") {
+                let game = child.unwrap_or(d).to_path_buf();
+                scumm.entry(game).or_insert_with(|| (d.to_path_buf(), Vec::new())).1.push(f.clone());
+                return false;
+            }
+            child = Some(d);
+            at = d.parent();
+        }
+        true
+    });
+    // A BIOS file the installer knows by its name, outside a BIOS folder,
+    // is no game either (scph5501.bin would be one for a shelf that takes
+    // .bin); it is added in the BIOS panel, as every BIOS file is
+    files.retain(|f| crate::bios::found(f).is_none());
     let mut claimed: HashSet<PathBuf> = HashSet::new();
     // (the songs and videos among the files no shelf takes, and whether each is a video)
     let mut av: Vec<(PathBuf, bool)> = Vec::new();
@@ -927,6 +956,19 @@ pub fn scan_with(picked: &[PathBuf], card: Option<&CardIndex>, look: MediaLook, 
         by_lower.get(&want.to_string_lossy().to_lowercase()).cloned()
     };
     let left = |out: &mut Scan, f: &Path, why: String| out.left_out.push(LeftOut { path: f.display().to_string(), why });
+
+    for (game, (dir, mut in_it)) in scumm {
+        in_it.sort();
+        let main = in_it.iter().find(|f| ext(f) == "scummvm").unwrap_or(&in_it[0]).clone();
+        let loose = game == dir;
+        match unit_in(&dir, &main, &in_it) {
+            Ok(u) => found.push(Found {
+                name: if loose { format!("{} (loose files)", file_name(&dir)) } else { file_name(&game) },
+                units: vec![u], title: None, tag: Some("SCUMMVM"), choices: vec!["SCUMMVM"],
+                why: "by folder: a ScummVM game, copied whole".into(), fds: None, whole: true }),
+            Err(why) => left(&mut out, &game, why),
+        }
+    }
 
     // A disc and the files its sheet names
     let disc_unit = |f: &Path| -> Result<Unit, String> { sheet_files(f).and_then(|named| unit(f, &named)) };
@@ -982,7 +1024,7 @@ pub fn scan_with(picked: &[PathBuf], card: Option<&CardIndex>, look: MediaLook, 
                     left(&mut out, f, format!("has a name the card can't take: {title}"));
                     continue;
                 }
-                found.push(Found { name: title.clone(), units, title: Some(title), tag, choices, why, fds });
+                found.push(Found { name: title.clone(), units, title: Some(title), tag, choices, why, fds, whole: false });
             }
             Err(why) => {
                 claimed.insert(f.clone());
@@ -1070,7 +1112,7 @@ pub fn scan_with(picked: &[PathBuf], card: Option<&CardIndex>, look: MediaLook, 
             Ok(u) => {
                 let shelf = read(&u);
                 match decide(f, &ancestors(f), msu_md.contains(f), shelf) {
-                    Ok((tag, choices, why, fds)) => found.push(Found { name: stem(f), units: vec![u], title: None, tag, choices, why, fds }),
+                    Ok((tag, choices, why, fds)) => found.push(Found { name: stem(f), units: vec![u], title: None, tag, choices, why, fds, whole: false }),
                     Err(why) => left(&mut out, f, why),
                 }
             }
@@ -1312,6 +1354,10 @@ fn game(id: usize, g: &Found, conv: &[convert::Unit], makes: BTreeMap<String, Ve
 /// make of every disc that the shelf lists
 fn makes_on(g: &Found, conv: &[convert::Unit], tag: &str) -> Vec<Make> {
     let Some(shelf) = shelf_of(tag) else { return Vec::new() };
+    // a ScummVM game's folder: copied as it is, never made into anything
+    if g.whole {
+        return vec![Make::Same];
+    }
     let takes = |e: &str| shelf.exts.contains(&e);
     if conv.iter().any(|u| u.sevenz.is_some()) {
         return if takes("7z") {
@@ -1514,7 +1560,7 @@ fn chosen_set(entries: &[Entry], grp: &DiscGroup) -> Result<Chosen, String> {
     let fits = |t: &&'static str| units.iter().all(|u| takers(&u.main).contains(t));
     let tag = first.tag.filter(fits);
     let choices = first.choices.iter().copied().filter(fits).collect();
-    Ok((used, (Found { name: grp.name.clone(), units, title: Some(grp.name.clone()), tag, choices, why: first.why.clone(), fds: None }, conv)))
+    Ok((used, (Found { name: grp.name.clone(), units, title: Some(grp.name.clone()), tag, choices, why: first.why.clone(), fds: None, whole: false }, conv)))
 }
 
 /// The playlist the copy would write for discs `paths` on this computer,
@@ -2661,6 +2707,44 @@ mod tests {
         assert_eq!(s.other, 2);
         assert!(s.left_out.is_empty(), "{:?}", s.left_out);
         std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    /// A ScummVM folder is copied whole: each folder in it one game, every
+    /// file in it as it is (an INSTALL.EXE no PlayStation game, a BIOS's
+    /// name no BIOS), into its own folder on the card; the files loose
+    /// beside them one more
+    #[test]
+    fn a_scummvm_folder_is_copied_whole() {
+        let d = temp("scummvm-whole");
+        file(&d, "ScummVM/Monkey Island/monkey.scummvm", b"monkey");
+        file(&d, "ScummVM/Monkey Island/INSTALL.EXE", b"dos");
+        file(&d, "ScummVM/Monkey Island/MONKEY.000", b"data");
+        file(&d, "ScummVM/Loom/INSTALL.EXE", b"dos");
+        file(&d, "ScummVM/Loom/CD/track1.bin", b"data");
+        file(&d, "ScummVM/Loom/scph1001.bin", b"not a bios");
+        file(&d, "ScummVM/notes.txt", b"loose");
+        file(&d, "PlayStation/Demo.exe", b"ps-x exe");
+        let s = scan(std::slice::from_ref(&d), None, &mut |_| {}, &|| false);
+        let mut names: Vec<&str> = s.games.iter().map(|g| g.name.as_str()).collect();
+        names.sort_unstable();
+        assert_eq!(names, ["Demo", "Loom", "Monkey Island", "ScummVM (loose files)"]);
+        assert_eq!(found(&s, "Demo").tag.as_deref(), Some("PS1"));
+        assert!(s.left_out.is_empty(), "{:?}", s.left_out);
+        let card = temp("scummvm-whole-card");
+        for name in ["Monkey Island", "Loom", "ScummVM (loose files)"] {
+            let g = found(&s, name);
+            assert_eq!(g.tag.as_deref(), Some("SCUMMVM"));
+            assert_eq!(g.makes["SCUMMVM"], [Make::Same]);
+        }
+        let mut got: Vec<String> = ["Monkey Island", "Loom", "ScummVM (loose files)"].iter()
+            .flat_map(|n| card_paths(&card, &s.placed(found(&s, n).id, "SCUMMVM").unwrap()))
+            .map(|(_, to)| to.strip_prefix(&card).unwrap().to_string_lossy().into_owned()).collect();
+        got.sort();
+        assert_eq!(got, ["Roms/ScummVM/Loom/CD/track1.bin", "Roms/ScummVM/Loom/INSTALL.EXE", "Roms/ScummVM/Loom/scph1001.bin",
+                         "Roms/ScummVM/Monkey Island/INSTALL.EXE", "Roms/ScummVM/Monkey Island/MONKEY.000", "Roms/ScummVM/Monkey Island/monkey.scummvm",
+                         "Roms/ScummVM/notes.txt"]);
+        std::fs::remove_dir_all(&d).unwrap();
+        std::fs::remove_dir_all(&card).unwrap();
     }
 
     /// Picks sent as the job sends them: made into something in `work`
