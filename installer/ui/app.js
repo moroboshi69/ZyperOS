@@ -2547,6 +2547,17 @@ function renderSystems(card) {
 // The review: the card by name, reader, disk and size; each choice with a
 // way back to its step; what happens to the card; for an erase, a box to
 // checkbox that names the card and its size
+// The games selected that the card has already (an erase has none)
+function thereCount(plan) {
+	if (plan.action === "fresh") return 0;
+	return plan.games.filter((x) => x.game && x.game.card && x.game.card !== "new").length;
+}
+// What Save to Card copies, about: the games (those the card has already only when replaced), box art, PICO-8,
+// PortMaster, and audio and video
+function reviewNeed() {
+	const over = state.games.thereDo === "overwrite";
+	return picked().filter((x) => over || x.game.card !== "same").reduce((n, x) => n + x.bytes, 0) + mediaBytes() + extrasBytes() + avBytes();
+}
 // Whether a choice is still as Restore last session filled it in (sessionRestore): Review's row, and the handheld
 function restoredAs(step) {
 	const r = state.session.restored, g = state.games;
@@ -2600,6 +2611,10 @@ function renderReview(card) {
 		const said = [plan.made && plan.made + " of " + gamesN(plan.games.length), avMade && avMade + " of " + plural(av.length, "audio or video file", "audio and video files")].filter(Boolean).join(", ");
 		rows.push([can ? "compress" : null, "Compression", said || "None"]);
 		rows.push(["menu:verify", "Verify", state.games.checkCopies ? "On (slower)" : "Off"]);
+		// the games the card has already: skipped or replaced, said here, not asked game by game once Save to Card is
+		// clicked (the user, 2026-12-21)
+		const there = thereCount(plan);
+		if (there) rows.push(["menu:there", "On the card", gamesN(there) + " · " + (state.games.thereDo === "overwrite" ? "Replace" : "Skip")]);
 		if (plan.made || avMade) rows.push(["menu:keep", "Compressed files", plan.keepDir ? "Keep in " + plan.keepDir : "Delete after copying"]);
 	}
 	const bios = games || plan.gamesNow ? biosPicks() : [];
@@ -2625,7 +2640,7 @@ function renderReview(card) {
 	// (Files and Compressed files across both too, in their places)
 	const wideRow = (r) => r[0] === "source" || r[0] === "files" || r[0] === "menu:keep" || (r[0] === null && r[1] !== "Compression");
 	const last = (r) => r[0] === "source" || (r[0] === null && r[1] !== "Compression");
-	const order = ["device", "action", "setup", "systems", "files", "compress", null, "menu:verify", "games", "menu:keep"];
+	const order = ["device", "action", "setup", "systems", "files", "compress", null, "menu:verify", "menu:there", "games", "menu:keep"];
 	rows.sort((a, b) => last(a) - last(b) || order.indexOf(a[0]) - order.indexOf(b[0]));
 	// A half with no other beside it (an odd run between wide ones) is wide
 	const alone = new Set();
@@ -2690,7 +2705,7 @@ function renderReview(card) {
 			plan.zips ? [gamesN(plan.zips) + " in .7z files " + (plan.zips === 1 ? "is" : "are") + " repacked as .zip, which ZyperOS opens."] : [],
 			plan.games.length ? ["Each game is copied to its system's folder in Roms/ on the card.",
 				state.games.checkCopies ? "Each is read back and compared before it is put in place." : "",
-				resumed ? "" : "Games already on the card are asked about first."] : [],
+				resumed || !thereCount(plan) ? "" : state.games.thereDo === "overwrite" ? "Games already on the card are replaced." : "Games already on the card are skipped."] : [],
 			bios.length ? [(bios.length === 1 ? "The BIOS file is" : "The BIOS files are") + " copied to the card's Bios folder."] : [],
 			artN + cardArtN ? [artN ? "Box art for " + gamesN(artN) + " is downloaded and copied with them." : "",
 				cardArtN ? "Box art for " + gamesN(cardArtN) + " already on the card is downloaded and put beside them." : "",
@@ -2723,6 +2738,16 @@ function renderReview(card) {
 		left.push({ warn: "ZyperOS " + state.release + " is older than the card's ZyperOS " + card.version + "." });
 	if (!fresh && !games && card.started && !card.volume && !pico8Ok() && !pmWanted())
 		left.push({ warn: "PICO-8 and PortMaster can't be added now: " + lower(NOT_MOUNTED) });
+	// more than fits: said here, before the copy (askGames then doesn't ask)
+	state.games.overSaid = null;
+	if (games) {
+		const need = reviewNeed();
+		if (card.free_bytes != null && need > card.free_bytes) {
+			state.games.overSaid = cardKey(card);
+			left.push({ warn: "Over by " + size(need - card.free_bytes) + ": what's selected needs about " + size(need) + ", and " + size(card.free_bytes)
+				+ " is free. The copy stops when the card is full." });
+		}
+	}
 	$("review-left").hidden = !left.length;
 	$("review-left").replaceChildren(...left.map((x) => {
 		const p = document.createElement("p");
@@ -3547,6 +3572,9 @@ function renderCompress() {
 	}
 	$("keep-no").checked = !g.keep;
 	$("keep-yes").checked = g.keep;
+	// (only with a folder: there's nothing made before to use without one)
+	$("reuse-kept").checked = g.reuseKept !== false;
+	$("reuse-kept").disabled = !g.keep;
 	$("keep-pick").textContent = g.keepDir || "a folder";
 	const zips = picked().filter((x) => x.make === "zip" || x.make === "unpack").length;
 	$("compress-zip").hidden = !zips;
@@ -3572,6 +3600,7 @@ $("compress-list").addEventListener("change", (e) => {
 	render();
 });
 for (const id of ["keep-no", "keep-yes"]) $(id).addEventListener("change", (e) => { state.games.keep = e.target.value === "yes"; render(); });
+$("reuse-kept").addEventListener("change", (e) => { state.games.reuseKept = e.target.checked; render(); });
 $("keep-pick").addEventListener("click", async (e) => {
 	e.preventDefault();
 	try {
@@ -8182,6 +8211,9 @@ function reviewMenu(btn) {
 	const items = btn.dataset.menu === "verify"
 		? [["Off", !g.checkCopies, () => { g.checkCopies = false; }],
 			["On (slower)", g.checkCopies, () => { g.checkCopies = true; }, "Each file is read back from the card and compared."]]
+		: btn.dataset.menu === "there"
+		? [["Skip", g.thereDo !== "overwrite", () => { g.thereDo = "skip"; }, "The card keeps the games it has."],
+			["Replace", g.thereDo === "overwrite", () => { g.thereDo = "overwrite"; }, "Each is copied again, over the card's."]]
 		: [["Delete after copying", !g.keep, () => { g.keep = false; }],
 			["Keep in a folder…", g.keep, async () => {
 				try { const d = await invoke("pick_keep_folder"); if (d) { g.keepDir = d; g.keep = true; } } catch (err) { g.error = String(err); }
@@ -8344,26 +8376,19 @@ async function askGames(card, c, resume) {
 	}
 	$("next").disabled = true;
 	try {
-		const many = check.onCard.filter(Boolean).length > 1;
-		let all = null;
 		for (let i = 0; i < picks.length; i++) {
 			if (!check.onCard[i]) continue;
 			// resumed: sent before the stop, skipped with no question; Basic
 			// skips the games the card has, as its Review says
 			if (resume || state.basic) continue;
-			let a = all || await askInline(c.games[i].name + " is already on the card.",
-				[...(many ? [["Overwrite all", "overwriteAll"], ["Skip all", "skipAll"]] : []), ["Overwrite", "overwrite"], ["Skip", "skip", true]]);
-			if (a === "skipAll" || a === "overwriteAll") { all = a === "skipAll" ? "skip" : "overwrite"; a = all; }
-			picks[i].overwrite = a === "overwrite";
+			// (as Review's On the card row says: Skip unless Replace was chosen there)
+			picks[i].overwrite = g.thereDo === "overwrite";
 		}
-		let same = null;
 		for (let i = 0; i < picks.length; i++) {
 			if (!check.madeThere[i]) continue;
 			if (resume && resume.reuse) { picks[i].reuse = true; continue; }
-			let a = same || await askInline("This game is already compressed: " + c.games[i].name + " is in " + c.keepDir + ".",
-				[["Use it, and the same for the others", "useAll"], ["Make it again", "again"], ["Use it", "use", true]]);
-			if (a === "useAll") { same = "use"; a = "use"; }
-			picks[i].reuse = a === "use";
+			// (as Compression Settings says: used, unless 'Use copies made before' was turned off there)
+			picks[i].reuse = g.reuseKept !== false;
 		}
 		// Room on the card for what isn't there yet, and PICO-8's files and
 		// PortMaster's going with them
@@ -8371,7 +8396,8 @@ async function askGames(card, c, resume) {
 		// (and the audio and video files, those the card hasn't already)
 		const extras = (p8 && p8.bytes || 0) + ((c.portmaster || c.gamesPm) && state.pmRelease ? state.pmRelease.bytes : 0) + avBytes(c.audio || []);
 		const need = check.bytes.reduce((n, b, i) => n + (check.onCard[i] && !picks[i].overwrite ? 0 : b), 0) + extras;
-		if (check.free != null && need > check.free) {
+		// (said on Review already, when its count saw it: then not asked again)
+		if (check.free != null && need > check.free && g.overSaid !== cardKey(card)) {
 			const go = await askInline((extras ? "What's selected needs about " : "These games need about ") + size(need) + ", and only " + size(check.free)
 				+ " is free on the card. Copying would stop when it fills up.", [["Cancel", false], ["Copy Anyway", true, true]]);
 			if (!go) return null;
@@ -11081,7 +11107,7 @@ function sessionTick() {
 	$("restore-last").hidden = !offer;
 	if (offer) {
 		const when = new Date(s.offer.at).toLocaleDateString(undefined, { month: "short", day: "numeric" });
-		$("restore-last-what").textContent = "Last session, " + when + ": " + gamesN((s.offer.ticked || []).length) + " for " + sessionCardName(s.offer.card) + " · ";
+		$("restore-last-what").textContent = "Last session, " + when + ": " + gamesN((s.offer.ticked || []).length) + " for " + sessionCardName(s.offer.card);
 		// The games compressed for it and kept, with a way to delete them
 		if (s.kept === undefined) {
 			s.kept = null;
@@ -11089,8 +11115,8 @@ function sessionTick() {
 		}
 	}
 	$("restore-kept").hidden = !(offer && s.kept);
-	if (offer && s.kept) $("restore-kept-what").textContent = s.keptError ? " · Compressed games kept: " + size(s.kept) + ", couldn't be deleted: " + sentence(s.keptError)
-		: " · Compressed games kept: " + size(s.kept) + " ·";
+	if (offer && s.kept) $("restore-kept-what").textContent = s.keptError ? "Compressed games kept: " + size(s.kept) + ", couldn't be deleted: " + sentence(s.keptError)
+		: "Compressed games kept: " + size(s.kept);
 	// Waiting for the card: Zyper says so (renderCardSay, the empty
 	// list's words), and these answer him
 	const waiting = resuming();
