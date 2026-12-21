@@ -276,6 +276,16 @@ impl Builder {
         }
         self.pairs.push((from, to, copy));
     }
+    /// A save, a state or its picture, and the older ones kept beside it (<name>.bak, .bak2...: the Migration
+    /// Assistant's and a game's Saves section's, cardsaves.rs), each with its ending
+    fn save(&mut self, from: PathBuf, to: PathBuf, copy: bool) {
+        let baks = crate::cardinfo::backups_beside(&from);
+        for (n, end) in baks {
+            let into = PathBuf::from(format!("{}{end}", to.display()));
+            self.pair(from.with_file_name(n), into, copy, false);
+        }
+        self.pair(from, to, copy, false);
+    }
 }
 
 /// The plan of renaming `g` to `typed` (gr_plan_make)
@@ -336,7 +346,7 @@ pub fn plan(card: &Card, g: &Game, others: &[Other], typed: &str) -> Result<Plan
             }
         }
         for e in ["srm", "sav", "dsv"] {
-            b.pair(card.saves.join(format!("{stem}.{e}")), card.saves.join(format!("{to}.{e}")), shared, false);
+            b.save(card.saves.join(format!("{stem}.{e}")), card.saves.join(format!("{to}.{e}")), shared);
         }
         if ext_is(g.file, "pak") && g.core.contains("OpenBOR") {
             let ob = card.saves.join("openbor/Saves");
@@ -379,7 +389,7 @@ pub fn plan(card: &Card, g: &Game, others: &[Other], typed: &str) -> Result<Plan
         let d = card.states.join(g.folder);
         for s in SLOTS {
             for e in ["state", "bmp"] {
-                b.pair(d.join(format!("{ob}.{s}.{e}")), d.join(format!("{nb}.{s}.{e}")), shared, false);
+                b.save(d.join(format!("{ob}.{s}.{e}")), d.join(format!("{nb}.{s}.{e}")), shared);
             }
         }
         b.pair(d.join(format!("{ob}.auto.lang")), d.join(format!("{nb}.auto.lang")), shared, false);
@@ -1027,7 +1037,7 @@ mod tests {
         for f in ["A.cue", "A.sbi", ".media/A.png", ".cheevos/A.set", "images/A-image.png", "images/other.png"] {
             touch(&ps.join(f));
         }
-        for f in ["Saves/A.srm", ".userdata/shared/.zyperos/PS/A.cue.1.state"] {
+        for f in ["Saves/A.srm", "Saves/A.srm.bak2", ".userdata/shared/.zyperos/PS/A.cue.1.state", ".userdata/shared/.zyperos/PS/A.cue.1.state.bak"] {
             touch(&v.join(f));
         }
         std::fs::write(ps.join("gamelist.xml"), "<gameList>\n<game><path>./A.cue</path><image>./images/A-image.png</image><thumbnail>./images/other.png</thumbnail></game>\n<game><path>./B.cue</path></game>\n</gameList>\n").unwrap();
@@ -1046,6 +1056,9 @@ mod tests {
         }
         assert!(!ps.join("A.cue").exists() && v.join("Saves/Alpha.srm").exists() && !v.join("Saves/A.srm").exists());
         assert!(v.join(".userdata/shared/.zyperos/PS/Alpha.cue.1.state").exists());
+        // the older ones kept beside them, with them
+        assert!(v.join("Saves/Alpha.srm.bak2").exists() && !v.join("Saves/A.srm.bak2").exists());
+        assert!(v.join(".userdata/shared/.zyperos/PS/Alpha.cue.1.state.bak").exists());
         assert_eq!(
             std::fs::read_to_string(ps.join("gamelist.xml")).unwrap(),
             "<gameList>\n<game><path>./Alpha.cue</path><image>./images/Alpha-image.png</image><thumbnail>./images/other.png</thumbnail></game>\n<game><path>./B.cue</path></game>\n</gameList>\n"

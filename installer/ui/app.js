@@ -5753,7 +5753,6 @@ const sheet = { list: [], at: 0, card: false, info: null, ask: 0, urls: [] };
 const dateText = (secs, year) => secs == null ? "—" : new Date(secs * 1000).toLocaleDateString("en-US", year === false
 	? { month: "short", day: "numeric" } : { month: "short", day: "numeric", year: "numeric" });
 const minutes = (s) => s < 60 ? "under a minute" : s < 3600 ? Math.round(s / 60) + " min" : (s / 3600).toFixed(1).replace(/\.0$/, "") + " h";
-const SLOT_NAME = { battery: "Battery save", auto: "Auto state", undo: "Undo state" };
 
 // The info sheet of the game `at` of `list` (the rows shown): the card's
 // games or the computer's
@@ -6727,6 +6726,31 @@ function sheetCardPics(x, info, cardId) {
 	return h("div", { class: "s-pics" }, art, vid, said);
 }
 
+// The demo's saves for a game: a save with two backups, Auto and three slots with pictures, slot 2 with a backup
+function demoSaves(now) {
+	const dir = ".userdata/shared/.zyperos/SNES/Chrono Trigger (USA).hive", day = 86400;
+	const st = (slot, ago, bak) => ({ path: dir + "." + slot + ".state", kind: slot, bytes: 28e3, modified: now - ago * day, picture: dir + "." + slot + ".bmp",
+		backups: bak ? [{ path: dir + "." + slot + ".state.bak", bytes: 27e3, modified: now - bak * day, picture: dir + "." + slot + ".bmp.bak" }] : [] });
+	return [
+		{ path: "Saves/SNES/Chrono Trigger (USA).srm", kind: "battery", bytes: 8192, modified: now - day, picture: null,
+			backups: [{ path: "Saves/SNES/Chrono Trigger (USA).srm.bak", bytes: 8192, modified: now - 9 * day, picture: null },
+				{ path: "Saves/SNES/Chrono Trigger (USA).srm.bak2", bytes: 8192, modified: now - 30 * day, picture: null }] },
+		st("auto", 1), st("1", 2), st("2", 5, 12), st("4", 7)];
+}
+// A state's picture in the demo: a PNG of its slot, made here
+function demoPicture(path) {
+	const c = document.createElement("canvas");
+	c.width = 256; c.height = 192;
+	const g = c.getContext("2d"), slot = (path.match(/\.(\w+)\.(bmp|png)/) || [])[1] || "?";
+	const hue = { auto: 200, 1: 30, 2: 120, 3: 280, 4: 340 }[slot] || 60;
+	const sky = g.createLinearGradient(0, 0, 0, 192);
+	sky.addColorStop(0, "hsl(" + hue + ",60%,55%)"); sky.addColorStop(1, "hsl(" + hue + ",50%,25%)");
+	g.fillStyle = sky; g.fillRect(0, 0, 256, 192);
+	g.fillStyle = "hsl(" + hue + ",40%,15%)"; g.fillRect(0, 150, 256, 42);
+	g.fillStyle = "#fff"; g.font = "bold 28px sans-serif"; g.fillText(/\.bak/.test(path) ? slot + " (backup)" : slot, 14, 40);
+	return new Promise((ok) => c.toBlob((b) => b.arrayBuffer().then(ok), "image/png"));
+}
+
 function sheetCardInfo(x, body, info) {
 	const cardId = gamesCard().id, t = typeOf(x), r = info.record, d = r && r.details, shelf = SHELF_NAME[x.tag] || x.tag;
 	$("s-fav").hidden = !(r && r.favorite);
@@ -6776,11 +6800,8 @@ function sheetCardInfo(x, body, info) {
 	body.append(sec("Files (" + rows.length + ")", false, h("table", { class: "s-parts" },
 		h("tr", null, h("th"), h("th", { text: "Name" }), h("th", { text: "Size" })),
 		rows.map(([w, n, b]) => h("tr", { class: b == null ? "bad" : null }, h("td", { text: w }), h("td", { class: "s-mono", text: n }), h("td", { class: "num", text: b == null ? "Missing" : size(b) }))))));
-	body.append(sec("Saves (" + info.saves.length + ")", false, info.saves.length
-		? h("table", { class: "s-parts" }, h("tr", null, h("th", { text: "Name" }), h("th", { text: "Kind" }), h("th", { text: "Date" }), h("th", { text: "Size" })),
-			info.saves.map((v) => h("tr", null, h("td", { class: "s-mono", text: v.path.split("/").pop() }),
-				h("td", { text: SLOT_NAME[v.kind] || "Save state " + v.kind }), h("td", { text: dateText(v.modified) }), h("td", { class: "num", text: size(v.bytes) }))))
-		: h("p", { class: "s-note", text: "No saves." })));
+	// its save file and states, with their backups (saves.js)
+	body.append(sheetSaves(x, info, cardId));
 }
 
 // The details' undo list, for this run of the installer, by card and game
@@ -11384,6 +11405,10 @@ function demo() {
 				demo.avTimer = setInterval(() => { i++; tell(); if (i >= L.length) clearInterval(demo.avTimer); }, 500);
 				return Promise.resolve();
 			}
+			case "pick_save_file": return Promise.resolve("/Users/you/Saves/Chrono Trigger (USA).srm");
+			case "pick_state_files": return Promise.resolve(["/Users/you/States/Chrono Trigger (USA).hive.3.state", "/Users/you/States/Chrono Trigger (USA).hive.3.png"]);
+			case "card_state_picture": return demoPicture(args.path);
+			case "picked_picture": return demoPicture(args.path);
 			case "pick_games": return Promise.resolve(args.folders ? ["/Users/you/Games/SNES", "/Users/you/Games/PlayStation"]
 				: ["/Users/you/Downloads/Tetris (World).gb"]);
 			case "stop_scan": return Promise.resolve();
@@ -11407,7 +11432,7 @@ function demo() {
 					video_at: (demo.vid && args.name in demo.vid ? demo.vid[args.name] : full) ? "Roms/" + args.folder + "/.media/" + args.name + ".mp4" : null,
 					art_library: !["PICO-8", "OpenBOR", "J2ME"].includes(args.folder),
 					hand: { core: (demo.set && demo.set[args.file] && demo.set[args.file].core) || null, core_differs: false, cores: args.tag === "SFC" ? ["", "snes9x", "bsnes"] : [], shelf_core: args.tag === "SFC" ? "snes9x" : "", no_handheld: false, ...(demo.set && demo.set[args.file] && demo.set[args.file].hand) },
-					saves: full ? [{ path: "Saves/Chrono Trigger (USA).srm", kind: "battery", bytes: 8192, modified: now - 86400 }, { path: ".userdata/shared/.zyperos/SNES/Chrono Trigger (USA).hive.1.state", kind: "1", bytes: 28e3, modified: now - 86400 * 2 }] : [],
+					saves: full ? demoSaves(now) : [],
 				});
 			}
 			// a card's video: two seconds of colors, made once (a picture else)

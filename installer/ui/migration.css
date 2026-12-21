@@ -199,6 +199,8 @@ main { position: relative; }
 .imp-sv-h b { font-weight: 600; color: var(--text-soft); }
 .imp-sv td small { display: block; color: var(--text-dim); font-size: 11.5px; }
 .imp-sv td .link { margin-left: 8px; font-size: 12px; }
+.imp-sv td:nth-child(2) { white-space: nowrap; }
+.imp-sv td:nth-child(2) small { white-space: normal; }
 .imp-sv tr.restored small, .imp-sv tr.imp-new small, .imp-st-bak.restored span { color: var(--accent-ink); }
 .imp-sv tr.imp-goes td { color: var(--text-dim); }
 .imp-states { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }

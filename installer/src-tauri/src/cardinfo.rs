@@ -47,17 +47,26 @@ pub(crate) fn picture_of(state: &str) -> Option<String> {
 
 /// The backups of `rel` (below `volume`): <name>.bak, <name>.bak2... as its folder has them, each with its ending
 pub(crate) fn backups_of(volume: &Path, rel: &str) -> Vec<(String, String)> {
-    let (dir, name) = rel.rsplit_once('/').unwrap_or(("", rel));
-    let mut out: Vec<(u32, String, String)> = std::fs::read_dir(volume.join(dir)).into_iter().flatten().flatten()
+    let (dir, _) = rel.rsplit_once('/').unwrap_or(("", rel));
+    backups_beside(&volume.join(rel)).into_iter()
+        .map(|(n, end)| (format!("{dir}/{n}"), end))
+        .collect()
+}
+
+/// The backups beside a save or state at `path` (migcopy.rs, cardsaves.rs): their names, oldest name first,
+/// each with its ending (.bak, .bak2...)
+pub(crate) fn backups_beside(path: &Path) -> Vec<(String, String)> {
+    let (Some(dir), Some(name)) = (path.parent(), path.file_name().map(|n| n.to_string_lossy().into_owned())) else { return Vec::new() };
+    let mut out: Vec<(u32, String, String)> = std::fs::read_dir(dir).into_iter().flatten().flatten()
         .filter_map(|e| {
             let n = e.file_name().to_string_lossy().into_owned();
-            let end = n.strip_prefix(name)?.strip_prefix(".bak")?;
+            let end = n.strip_prefix(name.as_str())?.strip_prefix(".bak")?;
             let k = if end.is_empty() { 1 } else { end.parse::<u32>().ok().filter(|k| *k >= 2)? };
-            Some((k, format!("{dir}/{n}"), format!(".bak{end}")))
+            Some((k, n.clone(), format!(".bak{end}")))
         })
         .collect();
     out.sort();
-    out.into_iter().map(|(_, p, end)| (p, end)).collect()
+    out.into_iter().map(|(_, n, end)| (n, end)).collect()
 }
 
 #[derive(Serialize, Debug)]

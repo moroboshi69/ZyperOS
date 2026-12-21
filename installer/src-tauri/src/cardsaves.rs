@@ -60,16 +60,19 @@ fn keep_as_backups(volume: &Path, rels: &[String]) -> Result<(), String> {
     Ok(())
 }
 
-/// Where a game's battery save goes: where it has one, else Saves/<console>/<stem>.srm, as the handheld writes
-/// it (a DS game's .dsv flat in Saves/, cardinfo.rs)
+/// Where a game's battery save goes: where it has one (the handheld reads Saves/<console>/ first, then Saves/:
+/// src/syncd.c, syncd_save_dir), else flat in Saves/ by its stem, where the handheld writes a game's first save
+/// (src/dsv.h), a DS game's .dsv as DraStic's
 fn save_place(volume: &Path, folder: &str, file: &str, from: &Path) -> String {
-    let have = cardinfo::saves_of(volume, folder, file, "", false).into_iter().find(|s| s.kind == "battery");
-    if let Some(s) = have {
-        return s.path;
+    // (its save, never the cartridge clock beside it, .rtc; the console's folder's first, as the handheld reads)
+    let have: Vec<String> = cardinfo::saves_of(volume, folder, file, "", false).into_iter()
+        .filter(|s| s.kind == "battery" && !s.path.ends_with(".rtc")).map(|s| s.path).collect();
+    if let Some(p) = have.iter().find(|p| p.starts_with(&format!("Saves/{folder}/"))).or(have.first()) {
+        return p.clone();
     }
     let stem = cardinfo::stem(cardinfo::base(file));
     let dsv = from.extension().is_some_and(|e| e.eq_ignore_ascii_case("dsv"));
-    if dsv { format!("Saves/{stem}.dsv") } else { format!("Saves/{folder}/{stem}.srm") }
+    format!("Saves/{stem}.{}", if dsv { "dsv" } else { "srm" })
 }
 
 /// A save file added to a game: the one it has kept as a backup. Its path below the card
@@ -109,6 +112,18 @@ pub fn add_state(volume: &Path, folder: &str, file: &str, name: &str, hooked: bo
         }
     }
     Ok(rel)
+}
+
+/// Where a save or state named for the game's file `was` is now the game's file is `file` (a rename made first
+/// at the same Save to Card moves them, cardrn.rs): the same place, its name's start the game's new one
+pub fn moved(path: &str, was: &str, file: &str, name: &str, hooked: bool) -> Result<String, String> {
+    if was == file {
+        return Ok(path.to_string());
+    }
+    let key = |f: &str| if path.starts_with("Saves/") { cardinfo::stem(cardinfo::base(f)).to_string() } else { cardinfo::state_base(f, name, hooked).to_string() };
+    let (dir, last) = path.rsplit_once('/').ok_or_else(|| format!("Not a save's place: {path}"))?;
+    let rest = last.strip_prefix(&key(was)).ok_or_else(|| format!("{path} isn't {was}'s"))?;
+    Ok(format!("{dir}/{}{rest}", key(file)))
 }
 
 /// A save or state swapped with its backup `backup` (<path>.bak...), its picture with it: restoring again undoes it
@@ -218,11 +233,17 @@ mod tests {
     }
 
     #[test]
-    fn a_game_with_no_save_gets_its_consoles_folder() {
+    fn a_game_with_no_save_gets_one_flat_in_saves() {
         let t = card("gamefolder");
         let v = t.path();
         let from = v.join("x.srm");
         std::fs::write(&from, b"s").unwrap();
+        // a clock alone isn't its save
+        write(v, "Saves/Super Nintendo (SFC)/Chrono Trigger.rtc", b"clock");
+        assert_eq!(add_save(v, "Super Nintendo (SFC)", "Chrono Trigger.sfc", &from).unwrap(), "Saves/Chrono Trigger.srm");
+        assert_eq!(read(v, "Saves/Super Nintendo (SFC)/Chrono Trigger.rtc"), b"clock");
+        // one in the console's folder too: that one, which the handheld reads
+        write(v, "Saves/Super Nintendo (SFC)/Chrono Trigger.srm", b"synced");
         assert_eq!(add_save(v, "Super Nintendo (SFC)", "Chrono Trigger.sfc", &from).unwrap(), "Saves/Super Nintendo (SFC)/Chrono Trigger.srm");
     }
 
@@ -265,5 +286,14 @@ mod tests {
         assert!(restore(v, "Saves/x.srm", "Saves/y.srm").is_err());
         assert!(add_state(v, "SNES", "x.sfc", "x", false, "undo", &v.join("a"), None).is_err());
         assert!(picture_png(v, "Saves/x.srm").is_err());
+    }
+
+    #[test]
+    fn a_rename_first_moves_what_is_restored() {
+        assert_eq!(moved("Saves/GBA/Old.srm.bak", "Old.gba", "New.gba", "New", false).unwrap(), "Saves/GBA/New.srm.bak");
+        assert_eq!(moved(&format!("{STATES}/SNES/Old.sfc.2.state"), "Old.sfc", "New.sfc", "New", false).unwrap(),
+                   format!("{STATES}/SNES/New.sfc.2.state"));
+        assert_eq!(moved("Saves/GBA/Old.srm", "Old.gba", "Old.gba", "Old", false).unwrap(), "Saves/GBA/Old.srm");
+        assert!(moved("Saves/GBA/Other.srm", "Old.gba", "New.gba", "New", false).is_err());
     }
 }

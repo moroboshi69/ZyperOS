@@ -1516,12 +1516,19 @@ async fn card_add_state(card: String, folder: String, file: String, name: String
     .map_err(|e| e.to_string())?
 }
 
-/// A save or state swapped with its backup (restoring again undoes it)
+/// A save or state swapped with its backup (restoring again undoes it). `path` and `backup` were named for the
+/// game's file `was`; `file` is its file now, after a rename made first at the same Save to Card
 #[tauri::command]
-async fn card_restore_save(card: String, folder: String, file: String, path: String, backup: String) -> Result<(), String> {
-    let _ = (folder, file);
+#[allow(clippy::too_many_arguments)]
+async fn card_restore_save(card: String, folder: String, file: String, was: String, name: String, path: String,
+                           backup: String) -> Result<(), String> {
     let volume = card_volume(&card)?;
-    tauri::async_runtime::spawn_blocking(move || cardsaves::restore(&volume, &path, &backup))
+    let hooked = games::SHELVES.iter().any(|s| s.folder == folder && s.exts.contains(&"scummvm"));
+    tauri::async_runtime::spawn_blocking(move || {
+        let path = cardsaves::moved(&path, &was, &file, &name, hooked)?;
+        let backup = cardsaves::moved(&backup, &was, &file, &name, hooked)?;
+        cardsaves::restore(&volume, &path, &backup)
+    })
         .await
         .map_err(|e| e.to_string())?
 }

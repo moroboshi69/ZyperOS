@@ -167,6 +167,18 @@ impl Builder {
             self.paths.push((path, kind));
         }
     }
+    /// A save, a state or its picture, and the older ones kept beside it (<name>.bak, .bak2...: the Migration
+    /// Assistant's and a game's Saves section's, cardsaves.rs)
+    fn save(&mut self, path: PathBuf) {
+        let dir = path.parent().map(Path::to_path_buf);
+        let baks = crate::cardinfo::backups_beside(&path);
+        self.add(Kind::File, path);
+        if let Some(dir) = dir {
+            for (n, _) in baks {
+                self.add(Kind::File, dir.join(n));
+            }
+        }
+    }
 }
 
 /// The plan of what goes with it (gamedel.c, gd_plan_make)
@@ -283,10 +295,10 @@ fn plan_of(card: &Card, g: &Game, others: &[Other], only_game: bool) -> Result<P
         b.kept += 1;
     } else {
         for e in ["srm", "sav", "dsv"] {
-            b.add(Kind::File, card.saves.join(format!("{stem}.{e}")));
+            b.save(card.saves.join(format!("{stem}.{e}")));
         }
         for e in ["srm", "rtc"] {
-            b.add(Kind::File, card.saves.join(g.folder).join(format!("{stem}.{e}")));
+            b.save(card.saves.join(g.folder).join(format!("{stem}.{e}")));
         }
         if g.core == "fbneo" {
             for e in ["nv", "hi", "fs", "memcard"] {
@@ -317,8 +329,8 @@ fn plan_of(card: &Card, g: &Game, others: &[Other], only_game: bool) -> Result<P
         b.kept += 1;
     } else {
         for s in SLOTS {
-            b.add(Kind::File, states.join(format!("{sbase}.{s}.state")));
-            b.add(Kind::File, states.join(format!("{sbase}.{s}.bmp")));
+            b.save(states.join(format!("{sbase}.{s}.state")));
+            b.save(states.join(format!("{sbase}.{s}.bmp")));
         }
         b.add(Kind::File, states.join(format!("{sbase}.auto.lang")));
     }
@@ -733,7 +745,8 @@ mod tests {
         for f in ["A (Track 1).bin", "shared.bin", ".media/A.png", ".media/A.mp4", ".cheevos/A.set", "A.sbi"] {
             touch(&ps.join(f));
         }
-        for f in ["Saves/A.srm", "Saves/PS/A.rtc", ".userdata/shared/.zyperos/PS/A.cue.1.state", ".userdata/shared/.zyperos/PS/A.cue.auto.state"] {
+        for f in ["Saves/A.srm", "Saves/A.srm.bak", "Saves/A.srm.bak2", "Saves/PS/A.rtc", ".userdata/shared/.zyperos/PS/A.cue.1.state",
+                  ".userdata/shared/.zyperos/PS/A.cue.1.state.bak", ".userdata/shared/.zyperos/PS/A.cue.1.bmp.bak", ".userdata/shared/.zyperos/PS/A.cue.auto.state"] {
             touch(&v.join(f));
         }
         let card = Card::of(&v, false);
@@ -745,6 +758,10 @@ mod tests {
         assert!(rel.contains(&"Roms/PS/A (Track 1).bin".into()) && !rel.contains(&"Roms/PS/shared.bin".into()), "{rel:?}");
         assert!(rel.contains(&"Roms/PS/A.sbi".into()) && rel.contains(&"Saves/A.srm".into()) && rel.contains(&"Saves/PS/A.rtc".into()));
         assert!(rel.contains(&".userdata/shared/.zyperos/PS/A.cue.1.state".into()) && rel.contains(&"Roms/PS/.cheevos/A.set".into()));
+        // with the older saves and states kept beside them
+        for f in ["Saves/A.srm.bak", "Saves/A.srm.bak2", ".userdata/shared/.zyperos/PS/A.cue.1.state.bak", ".userdata/shared/.zyperos/PS/A.cue.1.bmp.bak"] {
+            assert!(rel.contains(&f.to_string()), "{f}: {rel:?}");
+        }
         // a path whose folder isn't there is no part of the plan (no
         // Cheats/ here); one whose folder is stays, gone or not
         assert!(!rel.iter().any(|r| r.starts_with("Cheats")) && rel.contains(&"Saves/A.sav".into()));
