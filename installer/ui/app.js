@@ -903,23 +903,44 @@ function installEnd(f) {
 }
 
 // The button that makes the SD card's changes, as the footer names it in this flow: Save to Card, Resume for a
-// session taken up again, or with ZyperOS updated, Update Card. A note that names it carries SAVE where the name
-// goes, drawn as the button made small (a chip, .btn-ref): every chip on screen follows the footer's button when
-// its name changes (chipsSync, from the footer's drawing), so a note always names the button that's there
+// session taken up again, or with ZyperOS updated, Update Card
 function saveName() {
 	return state.action === "update" ? "Update Card" : state.action === "drive" ? "Copy the Update"
 		: state.action === "games" && state.session.resume ? "Resume" : "Save to Card";
 }
-const SAVE = "\u27e6save\u27e7";
-function chipped(s) {
-	const out = [];
-	s.split(SAVE).forEach((part, i) => { if (i) out.push(h("span", { class: "btn-ref", "data-save": true, text: saveName() })); if (part) out.push(part); });
-	return out;
+// A note about when a change is made carries SAVE ("…deleted at SAVE") or CLICK ("Nothing is copied until CLICK").
+// Where the footer's button is the one that makes the changes (Review), they're that button made small, a chip
+// (.btn-ref) with its name as the footer shows it: SAVE the chip, CLICK "you click" and the chip. Before it, a chip
+// would send people looking for a button that isn't on the page (the user, 2026-12-21), so they're the track's last
+// step: "the Add step" (Install, Copy, Update, as the track names it). Each is drawn in a span of its own
+// (.save-ref), drawn again by chipsSync whenever the footer's button or the flow changes
+const SAVE = "\u27e6save\u27e7", CLICK = "\u27e6click\u27e7";
+const MARKS = /(\u27e6save\u27e7|\u27e6click\u27e7)/;
+// where the changes are made: the footer's button there, or the step ahead
+const saveAt = { here: false, name: "Save to Card" };
+const stepAhead = () => "the " + writeName() + " step";
+function saveRefFill(e) {
+	const k = (saveAt.here ? saveAt.name : stepAhead()) + "|" + e.dataset.save;
+	if (e.dataset.k === k) return;
+	e.dataset.k = k;
+	if (!saveAt.here) { e.textContent = stepAhead(); return; }
+	const chip = h("span", { class: "btn-ref", text: saveAt.name });
+	if (e.dataset.save === "click") e.replaceChildren("you click ", chip); else e.replaceChildren(chip);
 }
-// A note's words into an element, its SAVE as the chip (sayText); a tooltip or label, which can't hold one, as 'the name'
-function sayText(e, s) { if (typeof s === "string" && s.includes(SAVE)) e.replaceChildren(...chipped(s)); else e.textContent = s; }
-const plainSave = (s) => typeof s === "string" ? s.split(SAVE).join("'" + SAVE + "'") : s;
-function chipsSync() { const n = saveName(); for (const e of document.querySelectorAll(".btn-ref[data-save]")) if (e.textContent !== n) e.textContent = n; }
+function chipped(s) {
+	return s.split(MARKS).filter((part) => part).map((part) => {
+		if (part !== SAVE && part !== CLICK) return part;
+		const e = h("span", { class: "save-ref", "data-save": part === CLICK ? "click" : "at" });
+		saveRefFill(e);
+		return e;
+	});
+}
+const hasMarks = (s) => typeof s === "string" && MARKS.test(s);
+// A note's words into an element (sayText); a tooltip or label, which can't hold a chip, with the name in quotes
+function sayText(e, s) { if (hasMarks(s)) e.replaceChildren(...chipped(s)); else e.textContent = s; }
+const plainSave = (s) => !hasMarks(s) ? s : s.split(MARKS).map((part) => part === SAVE ? (saveAt.here ? "'" + saveAt.name + "'" : stepAhead())
+	: part === CLICK ? (saveAt.here ? "you click '" + saveAt.name + "'" : stepAhead()) : part).join("");
+function chipsSync() { for (const e of document.querySelectorAll(".save-ref")) saveRefFill(e); }
 
 // Save to Card: what was chosen, checked as Add games checks it, and the
 // progress page; compressing starts at once, the copy once ZyperOS is on
@@ -1505,8 +1526,9 @@ function renderNow() {
 	const nextB = $("next");
 	const review = state.step === "review" || (state.step === "summary" && !state.install);
 	nextB.disabled = !!stop && !stop.reading;
-	footLabel(nextB, !review ? TRACK[f[at + 1]] || (state.install ? "Save to Card" : "Next") : state.action === "games" ? saveName()
-		: state.action === "fresh" ? "Erase and Install" : state.action === "drive" ? "Copy the Update" : "Update Card", 1);
+	const writes = review ? (state.action === "games" ? saveName() : state.action === "fresh" ? "Erase and Install" : state.action === "drive" ? "Copy the Update" : "Update Card") : null;
+	footLabel(nextB, writes || TRACK[f[at + 1]] || (state.install ? "Save to Card" : "Next"), 1);
+	saveAt.here = !!writes; saveAt.name = writes || saveName();
 	chipsSync();
 	nextB.classList.toggle("erase", state.step === "review" && state.action === "fresh");
 	// New Install: "Downloading ZyperOS" while the image downloads, filled
@@ -5718,7 +5740,7 @@ function h(tag, attrs, ...kids) {
 		else if (k === "style") e.style.cssText = v;
 		else e.setAttribute(k, v === true ? "" : plainSave(v));
 	}
-	for (const c of kids.flat()) if (c != null && c !== false) { if (typeof c === "string" && c.includes(SAVE)) e.append(...chipped(c)); else e.append(c); }
+	for (const c of kids.flat()) if (c != null && c !== false) { if (hasMarks(c)) e.append(...chipped(c)); else e.append(c); }
 	return e;
 }
 

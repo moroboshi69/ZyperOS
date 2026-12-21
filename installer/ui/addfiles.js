@@ -3345,7 +3345,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 	// the toast after a move, with Undo (or Redo after an undo)
 	const mvToast = (text, view, act) => {
 		tst.innerHTML = "";
-		tst.append(...(text.includes(SAVE) ? chipped(text) : [text]), " ");
+		tst.append(...chipped(text), " ");
 		const b = d.createElement("button"); b.type = "button"; b.className = "mk-tact"; b.textContent = act === "undo" ? "Undo" : "Redo";
 		b.onclick = () => { tst.hidden = true; act === "undo" ? undo(view) : redo(view); };
 		tst.append(b); tst.hidden = false; clearTimeout(tstT); tstT = setTimeout(() => { tst.hidden = true; }, 6000);
@@ -4852,7 +4852,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 	};
 	// the line's words wider than the room it has: cut short with …
 	{ const tight = () => { const n = d.getElementById("mk-viewnote"); if (n && !n.classList.contains("mk-swapping")) { const room = n.parentElement ? n.parentElement.clientWidth - [...n.parentElement.children].filter((x) => x !== n && x.getClientRects().length).reduce((a, x) => a + x.getBoundingClientRect().width, 0) - 12 : Infinity; const r = d.createRange(); r.selectNodeContents(n); n.classList.toggle("mk-tight", r.getBoundingClientRect().width + 12 > room); } w.requestAnimationFrame(tight); }; w.requestAnimationFrame(tight); }
-	const VIEWNOTE = () => ({ add: "Choose files from your computer to copy to your SD card. Nothing is copied until you click " + SAVE + ".", card: "Manage files on your SD card. Nothing changes until you click " + SAVE + "." });
+	const VIEWNOTE = () => ({ add: "Choose files from your computer to copy to your SD card. Nothing is copied until " + CLICK + ".", card: "Manage files on your SD card. Nothing changes until " + CLICK + "." });
 	setInterval(() => {
 		for (const [v, t] of [["add", "This computer"], ["card", "Manage SD card"]]) {
 			const b = d.querySelector(`#gt-tools [data-view="${v}"]`); if (!b) continue;
@@ -5042,7 +5042,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 			if (nb.textContent !== t) nb.textContent = t;
 			nb.hidden = !n;
 			if (!n) { if (open) setOpen(false); shown = []; return; }
-			const st = (n === 1 ? "1 change to the SD card. It's" : n + " changes to the SD card. They're") + " made when you click " + SAVE + ".";
+			const st = (n === 1 ? "1 change to the SD card. It's" : n + " changes to the SD card. They're") + " made at " + SAVE + ".";
 			if (say.dataset.t !== st) { say.dataset.t = st; sayText(say, st); }
 			shown = all;
 			// (a file change's Revert names the later ones it takes with it)
