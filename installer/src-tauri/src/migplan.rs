@@ -361,7 +361,8 @@ fn system_folder(r: &Reader, dir: &str, shelf: &'static str, plan: &mut Plan, st
                 plan.items.push(item(Kind::Save, &join(&sub, &f.name), &format!("Saves/{folder}/{}", f.name), &f, None, shelf));
             }
         } else if low == "ppsspp" {
-            plan.skipped.push(Skip { path: sub, reason: "PSP saves aren't copied yet".into(), files: 0 });
+            let files = files_under(r, &sub, 8, &|_| false).len() as u32;
+            plan.skipped.push(Skip { path: sub, reason: "PSP saves aren't copied yet".into(), files });
         }
     }
     if games.files > 0 {
@@ -444,7 +445,8 @@ pub fn plan(r: &Reader, os: Option<Os>, games: &str) -> Plan {
         let low = e.name.to_lowercase();
         let dir = join(games, &e.name);
         if low == "ports" {
-            plan.skipped.push(Skip { path: dir, reason: "Ports: add them again with + PortMaster".into(), files: 0 });
+            let files = files_under(r, &dir, 8, &|_| false).len() as u32;
+            plan.skipped.push(Skip { path: dir, reason: "Ports: add them again with + PortMaster".into(), files });
             continue;
         }
         if NOT_SYSTEMS.contains(&low.as_str()) {
@@ -528,17 +530,23 @@ pub fn plan(r: &Reader, os: Option<Os>, games: &str) -> Plan {
     if os == Some(Os::MinUI) {
         collections(r, &mut plan);
     }
-    // the same file named twice (gb and gbh both on Game Boy): the first kept
+    // the same file named twice (gb and gbh both on Game Boy, fbneo and mame both Arcade): the first kept, the
+    // others one line a folder
     let mut seen = BTreeSet::new();
-    let mut doubles = Vec::new();
+    let mut doubles: BTreeMap<(String, String), u32> = BTreeMap::new();
+    let parent = |p: &str| p.rsplit_once('/').map_or(String::new(), |(d, _)| d.to_string());
     plan.items.retain(|i| {
         let fresh = seen.insert(i.to.to_lowercase());
         if !fresh {
-            doubles.push(Skip { path: i.from.clone(), reason: format!("Another file is already {}", i.to), files: 1 });
+            *doubles.entry((parent(&i.from), parent(&i.to))).or_default() += 1;
         }
         fresh
     });
-    plan.skipped.extend(doubles);
+    plan.skipped.extend(doubles.into_iter().map(|((from, to), files)| Skip {
+        path: from,
+        reason: format!("The same names are already in {to}"),
+        files,
+    }));
     // save states beside the games: one line a folder
     let mut states: BTreeMap<String, u32> = BTreeMap::new();
     plan.skipped.retain(|s| {
