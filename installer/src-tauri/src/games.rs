@@ -2216,6 +2216,15 @@ type Put<'a> = (PathBuf, String, From<'a>, u64);
 /// the cache and compared before any is renamed. `progress`: the bytes of
 /// them all so far
 fn put_all(files: &[Put], progress: &mut dyn FnMut(u64), cancelled: &dyn Fn() -> bool, check: bool) -> Result<(), String> {
+    // Two of one name (the card doesn't tell case apart) would share a
+    // hidden name: the second's would take the first's place. Nothing is
+    // put then
+    let mut names = std::collections::HashSet::new();
+    for (dir, name, ..) in files {
+        if !names.insert(dir.join(name).to_string_lossy().to_lowercase()) {
+            return Err(format!("{name} was to be put on the card twice at once. Nothing of these was copied."));
+        }
+    }
     let mut parts: Vec<(PathBuf, PathBuf, String, Vec<u8>, u64)> = Vec::new();
     let result = (|| {
         let mut buf = vec![0u8; 1 << 20];
@@ -2819,6 +2828,18 @@ mod tests {
         std::fs::remove_dir_all(&d).unwrap();
         std::fs::remove_dir_all(&card).unwrap();
         let _ = std::fs::remove_dir_all(&work);
+    }
+
+    #[test]
+    fn a_batch_naming_one_file_twice_puts_nothing() {
+        let card = temp("put-twice");
+        let at = card.join("Roms/NES/images");
+        std::fs::create_dir_all(&at).unwrap();
+        let files = [(at.clone(), "A-image.png".to_string(), &b"one"[..]), (at.clone(), "B.png".into(), &b"b"[..]), (at.clone(), "a-IMAGE.png".into(), &b"two"[..])];
+        let e = put_many(&files, &mut |_| {}, &|| false, true).unwrap_err();
+        assert!(e.contains("a-IMAGE.png"), "{e}");
+        assert_eq!(std::fs::read_dir(&at).unwrap().count(), 0, "nothing put, no hidden parts left");
+        std::fs::remove_dir_all(&card).unwrap();
     }
 
     /// Picks sent as the job sends them: made into something in `work`

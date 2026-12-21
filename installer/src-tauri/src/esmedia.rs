@@ -493,6 +493,49 @@ fn target(volume: &Path, list: &List, folder: &str, p: &Path, video: bool) -> Op
     Some(Ok((dir, name.clone(), format!("./{}", parts.join("/")))))
 }
 
+/// The covers and videos `files` (`list`'s, for shelf `folder`) one for
+/// each file they make on the card: two that would take the same name there
+/// (a JPEG cover and a PNG one of the same name, as `target` names a JPEG
+/// .png; or names apart only in case, which the card doesn't tell apart)
+/// can't both go. The PNG one, or else the first, goes; each other one is
+/// returned with the one put in its place, for its entry to name
+pub fn one_each(volume: &Path, list: &List, folder: &str, files: Vec<(PathBuf, bool)>) -> (Vec<(PathBuf, bool)>, Vec<(PathBuf, PathBuf)>) {
+    let mut at: HashMap<String, usize> = HashMap::new();
+    let mut out: Vec<(PathBuf, bool)> = Vec::new();
+    let mut instead = Vec::new();
+    for (p, video) in files {
+        let key = match target(volume, list, folder, &p, video) {
+            Some(Ok((dir, name, _))) => dir.join(name).to_string_lossy().to_lowercase(),
+            _ => {
+                out.push((p, video));
+                continue;
+            }
+        };
+        match at.get(&key) {
+            None => {
+                at.insert(key, out.len());
+                out.push((p, video));
+            }
+            Some(&i) => {
+                // (a PNG one goes as it is, rather than a JPEG one made into a PNG)
+                if !video && crate::shrink::is_jpeg(&out[i].0) && !crate::shrink::is_jpeg(&p) {
+                    instead.push((std::mem::replace(&mut out[i].0, p.clone()), p));
+                } else {
+                    instead.push((p, out[i].0.clone()));
+                }
+            }
+        }
+    }
+    // (one put in the place of one that was itself put in another's place: the last)
+    for k in 0..instead.len() {
+        while let Some(j) = instead.iter().position(|(a, _)| *a == instead[k].1) {
+            if j == k { break; }
+            instead[k].1 = instead[j].1.clone();
+        }
+    }
+    (out, instead)
+}
+
 /// Cover or video `p` made (`make`, as send_file) and read, ready for the
 /// card; None when it isn't in the list's folder
 pub fn ready(volume: &Path, list: &List, folder: &str, p: &Path, video: bool, make: &(dyn Fn(&Path, bool) -> Result<PathBuf, String> + Sync)) -> Option<Result<Ready, String>> {
@@ -666,6 +709,26 @@ mod tests {
         let all = named(&list, true, true);
         assert_eq!(all, vec![(d.join("media/images/Odd Name.png"), 5, false)]);
         std::fs::remove_dir_all(d).unwrap();
+    }
+
+    #[test]
+    fn two_covers_of_one_name_on_the_card_go_as_one() {
+        // as on a card's NES list: a game's two entries, one naming its
+        // -image.png and one its -image.jpg (made a .png on the card); and
+        // two names apart only in case
+        let d = dir("one-each");
+        let card = dir("one-each-card");
+        let jpg = d.join("images/Demon World Village [n]-image.jpg");
+        let png = d.join("images/Demon World Village [n]-image.png");
+        let (a, b, c) = (d.join("images/Alpha.png"), d.join("images/alpha.PNG"), d.join("images/Beta.png"));
+        let list = List { dir: d.clone(), entries: Vec::new(), named: None };
+        let (go, instead) = one_each(&card, &list, "NES",
+            vec![(jpg.clone(), false), (a.clone(), false), (png.clone(), false), (b.clone(), false), (c.clone(), false)]);
+        // the PNG one goes, in the JPEG one's place in the order; the first of the two in case
+        assert_eq!(go, vec![(png.clone(), false), (a.clone(), false), (c.clone(), false)]);
+        assert_eq!(instead, vec![(jpg, png), (b, a)]);
+        std::fs::remove_dir_all(d).unwrap();
+        std::fs::remove_dir_all(card).unwrap();
     }
 
     #[test]

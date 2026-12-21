@@ -3306,6 +3306,8 @@ fn add_games(
                 };
                 let done = side.placed.remove(&(*li, *folder)).unwrap_or_default();
                 let left: Vec<(PathBuf, bool)> = files.into_iter().filter(|(p, v)| esmedia::wanted(want, *v) && !done.contains_key(p)).collect();
+                // one for each file on the card: two of one name there can't both go (esmedia::one_each)
+                let (left, instead) = esmedia::one_each(&volume, list, folder, left);
                 let tag = jobs[items[ks[0]].index].tag;
                 let mut placed: std::collections::HashMap<PathBuf, String> = done.into_iter().filter_map(|(p, to)| Some((p, to?))).collect();
                 // Read (and made smaller) ahead of the card on a thread of
@@ -3392,6 +3394,12 @@ fn add_games(
                 });
                 if stopped() {
                     break;
+                }
+                // each one left out named as the one put in its place
+                for (p, to) in &instead {
+                    if let Some(at) = placed.get(to).cloned() {
+                        placed.insert(p.clone(), at);
+                    }
                 }
                 let s = esmedia::ShelfMedia {
                     list,
