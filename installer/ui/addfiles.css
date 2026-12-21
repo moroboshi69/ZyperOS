@@ -791,7 +791,9 @@ section[data-step="device"] .pick .pic, #hero-shot { will-change: transform; }
 #list-kind { display: inline-flex; }
 #list-kind button { flex: 1; }
 /* Audio and Video, Computer and Card alike: Name, Type, Length, Quality, Size, Compressed, On card / On computer, Move to */
-#av-table .gt-row { position: relative; padding-right: 8px !important; grid-template-columns: 26px minmax(120px, 1fr) 52px 70px 80px 64px minmax(84px, 112px) 92px 34px !important; }
+#av-table .gt-row { position: relative; padding-right: 8px !important; grid-template-columns: 26px minmax(120px, 1fr) 44px 64px 70px 58px 88px 70px 30px !important; }
+/* (each column as wide as its widest words, headers too, and no wider: the rest to the titles (the user, 2026-12-21).
+   Every row is a grid of its own, so the widths are set, not drawn from the rows' words) */
 #av-table .gt-row > * { grid-row: 1; }
 .mk-dots { grid-column: 9 !important; justify-self: end; font: inherit; font-size: 16px; line-height: 1; letter-spacing: 1px; color: var(--text-dim); background: none; border: 0; border-radius: 6px; padding: 3px 6px; cursor: pointer; }
 .mk-dots:hover, .mk-dots.on { color: var(--text); background: var(--raised); }
@@ -820,6 +822,7 @@ section[data-step="device"] .pick .pic, #hero-shot { will-change: transform; }
 .mk-cm-sep { height: 1px; background: var(--edge); margin: 4px 6px; }
 .mk-cm-subm { display: none; position: absolute; left: 100%; top: -6px; margin-left: 4px; min-width: 150px; background: var(--ground); border: var(--frame) solid var(--edge); border-radius: 10px; padding: 5px; box-shadow: 0 10px 28px rgba(0,0,0,.45); }
 .mk-cm-i.mk-sub:hover > .mk-cm-subm { display: block; }
+.mk-cm.mk-cm-left .mk-cm-subm { left: auto; right: 100%; margin-left: 0; margin-right: 4px; }
 .mk-vp { position: fixed; inset: 0; z-index: 100; background: rgba(0,0,0,.6); display: flex; align-items: center; justify-content: center; }
 .mk-vp[hidden] { display: none; }
 .mk-vp-box { background: var(--ground); border: var(--frame) solid var(--edge); border-radius: 14px; padding: 12px; width: min(720px, 86vw); box-shadow: 0 16px 48px rgba(0,0,0,.5); }

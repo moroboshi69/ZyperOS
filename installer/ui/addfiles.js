@@ -3137,7 +3137,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 	// the games' changes on the SD card (app.js, cardChange): one step each in the card list's history, and its toast
 	w.cardRecord = (label, fn) => record("card", label, fn);
 	w.cardToast = (text) => mvToast(text, "card", "undo");
-	// a step's label said as done, for Undid:, Redid: and their tips (the user, 2026-12-21): "move “X” to Music" is
+	// a step's label said as done, for the Undo: and Redo: toasts and tips (the user, 2026-12-21): "move “X” to Music" is
 	// "moved “X” to Music". Labels are made as orders (record's callers, app.js cardChange): their first word turned
 	const PAST = { add: "added", change: "changed", choose: "chose", compress: "compressed", copy: "copied", delete: "deleted",
 		download: "downloaded", edit: "edited", look: "looked", make: "made", move: "moved", put: "put", remove: "removed",
@@ -3148,8 +3148,8 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		const w = t.split(" ")[0];
 		return PAST[w] ? PAST[w] + t.slice(w.length) : t;
 	};
-	const undo = (view) => { const h = hist[view], e = h.u.pop(); if (!e) return; load(view, e.before); h.r.push(e); mvBar(); mvToast("Undid: " + past(e.label), view, "redo"); };
-	const redo = (view) => { const h = hist[view], e = h.r.pop(); if (!e) return; load(view, e.after); h.u.push(e); mvBar(); mvToast("Redid: " + past(e.label), view, "undo"); };
+	const undo = (view) => { const h = hist[view], e = h.u.pop(); if (!e) return; load(view, e.before); h.r.push(e); mvBar(); mvToast("Undo: " + past(e.label), view, "redo"); };
+	const redo = (view) => { const h = hist[view], e = h.r.pop(); if (!e) return; load(view, e.after); h.u.push(e); mvBar(); mvToast("Redo: " + past(e.label), view, "undo"); };
 	const reset = (view) => { const h = hist[view]; if (!h.base || snap(view) === h.base) return; const base = h.base; record(view, "reset all changes", () => load(view, base)); mvToast(view === "card" ? "All changes to the SD card reset" : "All changes reset", view, "undo"); };
 
 	// ---- Highlighting on Audio and Video, as on Games and in the Finder: a click highlights (again, un-highlights),
@@ -3628,7 +3628,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 	// Undo, Redo and Reset in the toolbar: on Audio and Video once something's been moved there
 	const bar = d.createElement("span");
 	bar.id = "mk-mvbar";
-	bar.innerHTML = `<button type="button" class="src-btn mk-mvb" data-mv="undo" aria-label="Undo"><svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path d="M5.5 3.5 2.5 6.5l3 3M2.8 6.5H10a3.5 3.5 0 0 1 0 7H7" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button><button type="button" class="src-btn mk-mvb" data-mv="redo" aria-label="Redo"><svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path d="M10.5 3.5l3 3-3 3M13.2 6.5H6a3.5 3.5 0 0 0 0 7h3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button><button type="button" class="src-btn mk-mvb mk-mvreset" data-mv="reset" aria-label="Reset moves"><svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path d="M2.8 8a5.2 5.2 0 1 0 1.6-3.8M2.6 2.2v3h3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>`;
+	bar.innerHTML = `<button type="button" class="src-btn mk-mvb" data-mv="undo" aria-label="Undo"><svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path d="M5.5 3.5 2.5 6.5l3 3M2.8 6.5H10a3.5 3.5 0 0 1 0 7H7" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button><button type="button" class="src-btn mk-mvb" data-mv="redo" aria-label="Redo"><svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path d="M10.5 3.5l3 3-3 3M13.2 6.5H6a3.5 3.5 0 0 0 0 7h3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button><button type="button" class="src-btn mk-mvb mk-mvreset" data-mv="reset" aria-label="Reset all changes"><svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path d="M2.8 8a5.2 5.2 0 1 0 1.6-3.8M2.6 2.2v3h3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>`;
 	bar.addEventListener("click", (e) => { const b = e.target.closest("[data-mv]"); if (!b || b.disabled) return; const view = zApp.state.games.view === "card" ? "card" : "add"; ({ undo, redo, reset })[b.dataset.mv](view); });
 	// where Undo works: Audio and Video's lists, and the SD card's Games list (its renames and deletes)
 	const undoHere = () => isAvList() || (zApp.state.step === "games" && zApp.state.games.view === "card" && (w.__mkTab || "games") === "games" && !isEasy());
@@ -3885,6 +3885,9 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		const r = cm.getBoundingClientRect(), vw = d.documentElement.clientWidth, vh = d.documentElement.clientHeight;
 		cm.style.left = Math.max(8, Math.min(alignRight ? x - r.width : x, vw - r.width - 8)) + "px";
 		cm.style.top = Math.min(y, vh - r.height - 8) + "px";
+		// a submenu opens to the left where the right has no room for it (it ran off the window, cut short)
+		const subW = Math.max(0, ...[...cm.querySelectorAll(".mk-cm-subm")].map((m) => { const was = m.style.display; m.style.display = "block"; const w = m.offsetWidth; m.style.display = was; return w; }));
+		cm.classList.toggle("mk-cm-left", cm.getBoundingClientRect().right + subW + 8 > vw);
 		cm.onclick = (ev) => {
 			const el = ev.target.closest(".mk-cm-i");
 			if (!el || el.classList.contains("sub") && !ev.target.closest(".mk-cm-subm")) return;

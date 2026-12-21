@@ -931,33 +931,37 @@ const hasMarks = (s) => typeof s === "string" && MARKS.test(s);
 // The control: the chip's data-ref, else the button on the page with the chip's words. The glow eases in on the
 // shared spring, pulses twice, and eases out
 const REF_SPRING = (() => { const z = 0.6, wn = 8.5, wd = wn * Math.sqrt(1 - z * z), pts = []; for (let i = 0; i <= 60; i++) { const t = i / 60; pts.push((1 - Math.exp(-z * wn * t) * (Math.cos(wd * t) + (z * wn / wd) * Math.sin(wd * t))).toFixed(4)); } pts[60] = "1"; return "linear(" + pts.join(", ") + ")"; })();
-// The shared spring as a function of time (0..1 → 0..1), for what WAAPI can't animate: a scroll
-const springAt = (t) => { const z = 0.6, wn = 8.5, wd = wn * Math.sqrt(1 - z * z); return t >= 1 ? 1 : 1 - Math.exp(-z * wn * t) * (Math.cos(wd * t) + (z * wn / wd) * Math.sin(wd * t)); };
-function springScroll(sc, to) {
-	const from = sc.scrollTop, t0 = performance.now(), D = 520;
-	if (matchMedia("(prefers-reduced-motion: reduce)").matches) { sc.scrollTop = to; return; }
-	const step = (now) => { const k = Math.min(1, (now - t0) / D); sc.scrollTop = from + (to - from) * springAt(k); if (k < 1) requestAnimationFrame(step); };
-	requestAnimationFrame(step);
-}
 // Something a click opened (a Why?, a section, a list) that ends out of its scroller's view: scrolled the least that
-// shows it, on the shared spring, never so far that the line clicked leaves the top (the user, 2026-12-21: as most
-// apps do). Measured once what opened has finished growing: the nearest box around the click that grew
+// shows it, never so far that the line clicked leaves the top (the user, 2026-12-21: as most apps do). Followed a
+// frame at a time while it grows, so the scroll rides the opening's own spring (an opening can start a frame or two
+// after the click, drawn by render). It stops once nothing is animating, or at the player's own scroll, click or key
+let opening = null;
 function showOpened(t) {
+	opening?.stop();
 	const anc = [];
 	for (let e = t; e && e !== document.body; e = e.parentElement) anc.push([e, e.getBoundingClientRect().height]);
-	const finite = () => document.getAnimations().filter((a) => a.playState === "running" && a.effect && isFinite(a.effect.getComputedTiming().endTime));
-	requestAnimationFrame(() => requestAnimationFrame(async () => {
-		await Promise.all(finite().map((a) => a.finished.catch(() => null)));
+	const busy = () => document.getAnimations().some((a) => a.playState === "running" && a.effect && isFinite(a.effect.getComputedTiming().endTime));
+	let quiet = 0, raf = 0;
+	const stop = () => { cancelAnimationFrame(raf); for (const k of ["wheel", "pointerdown", "keydown"]) removeEventListener(k, stop, true); if (opening && opening.stop === stop) opening = null; };
+	const frame = () => {
+		quiet = busy() ? 0 : quiet + 1;
 		const grew = anc.find(([e, h0]) => e.isConnected && e.getBoundingClientRect().height > h0 + 4);
-		if (!grew) return;
-		let sc = grew[0].parentElement;
-		while (sc && sc !== document.body) { const o = getComputedStyle(sc).overflowY; if ((o === "auto" || o === "scroll") && sc.scrollHeight > sc.clientHeight + 1) break; sc = sc.parentElement; }
-		if (!sc || sc === document.body) return;
-		const r = grew[0].getBoundingClientRect(), v = sc.getBoundingClientRect(), line = (t.isConnected ? t : grew[0]).getBoundingClientRect();
-		const over = r.bottom - v.bottom + 8, room = line.top - v.top - 8;
-		const by = Math.min(over, room);
-		if (by >= 1) springScroll(sc, Math.min(sc.scrollHeight - sc.clientHeight, sc.scrollTop + by));
-	}));
+		if (grew) {
+			let sc = grew[0].parentElement;
+			while (sc && sc !== document.body) { const o = getComputedStyle(sc).overflowY; if ((o === "auto" || o === "scroll") && sc.scrollHeight > sc.clientHeight + 1) break; sc = sc.parentElement; }
+			if (sc && sc !== document.body) {
+				const r = grew[0].getBoundingClientRect(), v = sc.getBoundingClientRect(), line = (t.isConnected ? t : grew[0]).getBoundingClientRect();
+				const by = Math.min(r.bottom - v.bottom + 8, line.top - v.top - 8, sc.scrollHeight - sc.clientHeight - sc.scrollTop);
+				if (by >= 0.5) sc.scrollTop += by;
+			}
+		}
+		// (two quiet frames: what render starts after the click has had its chance to begin)
+		if (quiet >= 3) return stop();
+		raf = requestAnimationFrame(frame);
+	};
+	opening = { stop };
+	for (const k of ["wheel", "pointerdown", "keydown"]) addEventListener(k, stop, true);
+	raf = requestAnimationFrame(frame);
 }
 document.addEventListener("click", (e) => {
 	const t = e.target.closest && e.target.closest("button, summary, [role=button], label, .gt-sys, .av-item, [data-fold]");
