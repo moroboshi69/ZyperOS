@@ -52,6 +52,9 @@ pub enum Kind {
     /// A save state from a ZyperOS card, and its picture (<game>.<slot>.bmp, the item after it)
     State,
     Collection,
+    /// A ZyperOS card's library (favorites, play time, achievements, its games' details), merged into the new
+    /// card's (migcopy.rs)
+    Library,
 }
 
 /// What is done to a file on its way, beyond the copy
@@ -643,6 +646,11 @@ fn zyperos_saves(r: &Reader, stems: &BTreeMap<String, Vec<&'static str>>, plan: 
         }
     }
     let Some(states) = find(r, crate::cardinfo::STATES) else { return };
+    // the library: per card, made to go with the card's games to another handheld (src/db.h, DB_LIBRARY)
+    if let Some(e) = r.list(&states).into_iter().find(|e| !e.dir && e.name == "library.db") {
+        let from = join(&states, &e.name);
+        one(None, from, &e, Kind::Library, plan);
+    }
     for sys in r.list(&states).into_iter().filter(|e| e.dir) {
         let Some(shelf) = shelf_for(&sys.name) else { continue };
         let sub = join(&states, &sys.name);

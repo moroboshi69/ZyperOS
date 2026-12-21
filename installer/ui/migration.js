@@ -60,6 +60,7 @@
 		saves: "M5 4h11l3 3v13H5z M8 4v5h7V4 M8 20v-6h8v6",
 		compress: "M4 4l6 6 M10 5v5H5 M20 20l-6-6 M14 19v-5h5",
 		states: "M4 7h16v12H4z M9 7l1.5-2.5h3L15 7 M12 10.5a3 3 0 1 0 .01 0",
+		library: "M5 4h3v16H5z M10 4h3v16h-3z M15.5 4.6l2.9-.8 3.6 15.4-2.9.8z",
 		fav: "M12 4.5l2.3 4.7 5.2.8-3.8 3.6.9 5.1L12 16.3l-4.6 2.4.9-5.1-3.8-3.6 5.2-.8z",
 		card: "M7 3h8l4 4v13a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z M10 3v4M13 3v4",
 		folder: "M3.5 6.5a1.5 1.5 0 0 1 1.5-1.5h4l2 2h8a1.5 1.5 0 0 1 1.5 1.5v9a1.5 1.5 0 0 1-1.5 1.5H5a1.5 1.5 0 0 1-1.5-1.5z",
@@ -147,7 +148,7 @@
 	}
 
 	// what each switch's kind is, and the items it keeps
-	const KIND = { game: "games", save: "saves", state: "states", bios: "bios", menumusic: "menu", music: "music", video: "videos", art: "art", gamelist: "fav", collection: "coll" };
+	const KIND = { game: "games", save: "saves", state: "states", library: "library", bios: "bios", menumusic: "menu", music: "music", video: "videos", art: "art", gamelist: "fav", collection: "coll" };
 	// the system folder on the new card an item is a shelf's: Roms/<it>/..., Saves/<it>/...
 	const sysOf = (it) => /^(Roms|Saves)\//.test(it.to) ? it.to.split("/")[1] : null;
 	const sysOn = (it) => { const s = sysOf(it); return !s || M.sys[s] !== false; };
@@ -182,6 +183,7 @@
 		else if (games.length) out.push(["games", "Games", gamesOn.length + " of " + games.length + " systems", many(files, "game") + " · " + gb(b("games"))]);
 		if (n("saves")) out.push(["saves", "Saves", "The newer save is kept", many(n("saves"), "save") + " · " + gb(b("saves"))]);
 		if (n("states")) out.push(["states", "Save states", "The newer state is kept", many(n("states"), "state") + " · " + gb(b("states"))]);
+		if (n("library")) out.push(["library", "Library", "Favorites, play time, achievements", "Merged with this card's"]);
 		if (n("bios")) out.push(["bios", "BIOS", where("bios"), many(n("bios"), "file") + " · " + gb(b("bios"))]);
 		if (n("menu")) out.push(["menu", "Menu Music", where("menu"), many(n("menu"), "song") + " · " + gb(b("menu"))]);
 		if (n("music")) out.push(["music", "Music", where("music"), many(n("music"), "song") + " · " + gb(b("music"))]);
@@ -414,7 +416,7 @@
 		for (const [k, name, what, total] of kinds()) {
 			const off = M.on[k] === false;
 			rows.push(h("div", { class: "sum-row imp-row" + (off ? " off" : "") },
-				h("span", { class: "sum-k" }, review && !["saves", "states", "fav"].includes(k) ? h("span", { class: "imp-sw-gap" }) : h("button", { type: "button", class: "sw", role: "switch", "aria-checked": String(!off), "aria-label": name, "data-imp-on": k }), icon(k), name),
+				h("span", { class: "sum-k" }, review && !["saves", "states", "library", "fav"].includes(k) ? h("span", { class: "imp-sw-gap" }) : h("button", { type: "button", class: "sw", role: "switch", "aria-checked": String(!off), "aria-label": name, "data-imp-on": k }), icon(k), name),
 				h("span", { class: "sum-v" }, what,
 					k === "games" && !review && !M.adv ? h("button", { type: "button", class: "link imp-sys-b", "aria-expanded": String(M.open), "data-imp-open": "1", text: M.open ? "Hide systems" : "Systems" }) : null),
 				h("span", { class: "sum-s", text: total })));
@@ -672,7 +674,7 @@
 		if (e.target.closest("#src-files, #src-av, #src-bios, #src-media")) { migTab = false; drawMig(); }
 	}, true);
 	migBtn.addEventListener("click", () => { popClose(); migTab = true; drawMig(); });
-	const MIG_KEYS = ["saves", "states", "fav", "coll", "art", "bios"];
+	const MIG_KEYS = ["saves", "states", "library", "fav", "coll", "art", "bios"];
 	function drawMig() {
 		const on = state.step === "games" && state.screen === "main" && !state.basic, flowing = M.picked && M.adv;
 		migBtn.hidden = !on;

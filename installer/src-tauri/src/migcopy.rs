@@ -10,6 +10,8 @@
 //   it (<game>.1.state.bak and <game>.1.bmp.bak: cardinfo.rs's backups);
 // - a collection there too: the old card's games added to its end, each
 //   once;
+// - a ZyperOS card's library there too: the old card's rows added where
+//   the card has none of the same key, the card's own kept (merge_library);
 // - a gamelist.xml there too: the card's kept (ZyperOS's library already
 //   holds what it said);
 // - any other file there with the same bytes' count: left, the same file.
@@ -42,6 +44,57 @@ pub struct Sent {
     pub backups: u32,
     /// Files left because the card had another of the same name
     pub left: Vec<String>,
+}
+
+/// The library tables, as src/db.c makes them (SCHEMA, GAMES_SCHEMA, USER_TITLES_SCHEMA, SS_MISS_SCHEMA)
+const LIBRARY_SCHEMA: &str = "PRAGMA journal_mode=WAL;
+    CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS games(folder TEXT NOT NULL, file TEXT NOT NULL, year TEXT, publisher TEXT, developer TEXT,
+        players TEXT, genres TEXT, esrb TEXT, note TEXT, synopsis TEXT, scraped INTEGER, title TEXT NOT NULL DEFAULT '',
+        renamed INTEGER, es TEXT, PRIMARY KEY(folder, file));
+    CREATE TABLE IF NOT EXISTS user_titles(folder TEXT NOT NULL, file TEXT NOT NULL, title TEXT NOT NULL, PRIMARY KEY(folder, file));
+    CREATE TABLE IF NOT EXISTS ss_miss(folder TEXT NOT NULL, file TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY(folder, file));";
+
+/// The old card's library (`it`) into the new card's at `to`, made if it has none: each row of the old card's
+/// where the new one has none of the same key (a setting, a favorite, a play session, an achievement, a game's
+/// details), the new card's own kept. The old card's is read from a copy in `cache` with its -wal (the rows a
+/// handheld hadn't moved into the file yet), so nothing is written to the old card. The games keep their
+/// folders and files from one ZyperOS card to another, so the rows name the same games.
+fn merge_library(r: &Reader, it: &Item, to: &Path, cache: &Path) -> Result<(), String> {
+    let at = cache.join("migration-library");
+    if at.exists() {
+        std::fs::remove_dir_all(&at).map_err(|e| format!("{}: {e}", at.display()))?;
+    }
+    std::fs::create_dir_all(&at).map_err(|e| format!("{}: {e}", at.display()))?;
+    let old = at.join("library.db");
+    std::fs::write(&old, r.read(&it.from)?).map_err(|e| format!("{}: {e}", old.display()))?;
+    let wal = format!("{}-wal", it.from);
+    if r.exists(&wal) {
+        std::fs::write(at.join("library.db-wal"), r.read(&wal)?).map_err(|e| format!("{}: {e}", at.display()))?;
+    }
+    let out = (|| -> rusqlite::Result<()> {
+        let conn = rusqlite::Connection::open(to)?;
+        conn.execute_batch(LIBRARY_SCHEMA)?;
+        conn.execute("ATTACH DATABASE ?1 AS o", [old.to_string_lossy()])?;
+        let tables: Vec<String> = conn.prepare("SELECT name FROM o.sqlite_master WHERE type = 'table'")?
+            .query_map([], |row| row.get(0))?.collect::<Result<_, _>>()?;
+        for t in ["settings", "games", "user_titles", "ss_miss"].into_iter().filter(|t| tables.iter().any(|n| n == t)) {
+            // the columns both have: a card from before title, renamed and es has fewer (src/db.c, games_schema)
+            let cols = |db: &str| -> rusqlite::Result<Vec<String>> {
+                conn.prepare(&format!("PRAGMA {db}.table_info({t})"))?.query_map([], |row| row.get(1))?.collect()
+            };
+            let mine = cols("main")?;
+            let both: Vec<String> = cols("o")?.into_iter().filter(|c| mine.contains(c)).map(|c| format!("\"{c}\"")).collect();
+            let list = both.join(", ");
+            conn.execute(&format!("INSERT OR IGNORE INTO main.{t} ({list}) SELECT {list} FROM o.{t}"), [])?;
+        }
+        conn.execute("DETACH DATABASE o", [])?;
+        // all of it in the file itself, nothing left in a -wal when the card is taken out
+        conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))?;
+        Ok(())
+    })();
+    out.map_err(|e| format!("The library couldn't be copied: {e}"))?;
+    std::fs::remove_dir_all(&at).map_err(|e| format!("{}: {e}", at.display()))
 }
 
 /// A save's backup name beside `name`: name.bak, then name.bak2...
@@ -129,6 +182,11 @@ pub fn write(
         let to = volume.join(&it.to);
         let (dir, name) = (to.parent().unwrap_or(volume).to_path_buf(), file_name(&to));
         std::fs::create_dir_all(&dir).map_err(|e| format!("Making {}: {e}", dir.display()))?;
+        if it.kind == Kind::Library {
+            merge_library(&r, it, &to, cache)?;
+            sent.copied += 1;
+            continue;
+        }
         let mut bytes = converted(&r, it)?;
         if it.kind == Kind::State && !it.to.ends_with(".state") {
             // a state's picture, after its state
@@ -362,6 +420,65 @@ mod tests {
         assert!(!card.join(format!("{st}/Golden Sun.undo.state")).exists());
         std::fs::remove_dir_all(old).unwrap();
         std::fs::remove_dir_all(card).unwrap();
+    }
+
+    /// A ZyperOS card's library into the new card's: its rows where the new card has none of the same key, read
+    /// with the rows still in its -wal, from a card from before the games table's title, renamed and es; the old
+    /// card's files as they were
+    #[test]
+    fn a_library_merges() {
+        let old = temp("lib");
+        let card = temp("lib-card");
+        let lib = ".userdata/shared/.zyperos/library.db";
+        put_at(&old, "Roms/Game Boy Advance/Golden Sun.gba", b"g");
+        std::fs::create_dir_all(old.join(".userdata/shared/.zyperos")).unwrap();
+        let o = rusqlite::Connection::open(old.join(lib)).unwrap();
+        o.execute_batch("PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0;
+            CREATE TABLE settings(key TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL);
+            CREATE TABLE games(folder TEXT NOT NULL, file TEXT NOT NULL, year TEXT, publisher TEXT, developer TEXT, players TEXT,
+                genres TEXT, esrb TEXT, note TEXT, synopsis TEXT, scraped INTEGER, PRIMARY KEY(folder, file));
+            INSERT INTO settings VALUES ('fav.GBA	Golden Sun.gba', '1'), ('sess.100.GBA	Golden Sun.gba', '600	0'),
+                ('timezone', 'Europe/Paris'), ('chv.1234.5', '1');
+            INSERT INTO games(folder, file, year) VALUES ('Game Boy Advance', 'Golden Sun.gba', '2001');").unwrap();
+        // the old card as a handheld left it: its rows still in the -wal
+        let copy = temp("lib-old");
+        for f in ["library.db", "library.db-wal"] {
+            std::fs::copy(old.join(".userdata/shared/.zyperos").join(f), copy.join(f)).unwrap();
+        }
+        drop(o);
+        for f in ["library.db", "library.db-wal"] {
+            std::fs::copy(copy.join(f), old.join(".userdata/shared/.zyperos").join(f)).unwrap();
+        }
+        let shm = old.join(".userdata/shared/.zyperos/library.db-shm");
+        if shm.exists() {
+            std::fs::remove_file(shm).unwrap();
+        }
+        let before: Vec<Vec<u8>> = ["library.db", "library.db-wal"].iter().map(|f| std::fs::read(old.join(".userdata/shared/.zyperos").join(f)).unwrap()).collect();
+        // the new card has a library: its own timezone, and a favorite of its own
+        let n = rusqlite::Connection::open({ put_at(&card, lib, b""); card.join(lib) }).unwrap();
+        n.execute_batch(LIBRARY_SCHEMA).unwrap();
+        n.execute_batch("INSERT INTO settings VALUES ('timezone', 'Asia/Tokyo'), ('fav.SFC	Mario.sfc', '1');").unwrap();
+        drop(n);
+        let src = Source::Folder { path: old.clone() };
+        let p = plan(&Reader::open(&src).unwrap(), Some(Os::ZyperOS), "Roms");
+        let m = Migration { source: src, items: p.items.into_iter().filter(|i| i.kind == Kind::Library).collect() };
+        assert_eq!(m.items.len(), 1);
+        write(&card, &m, &card.join(".cache"), false, &mut |_, _| {}, &|| false).unwrap();
+        let n = rusqlite::Connection::open(card.join(lib)).unwrap();
+        let get = |k: &str| n.query_row("SELECT value FROM settings WHERE key = ?1", [k], |r| r.get::<_, String>(0)).ok();
+        assert_eq!(get("timezone").as_deref(), Some("Asia/Tokyo"));
+        assert_eq!(get("fav.SFC	Mario.sfc").as_deref(), Some("1"));
+        assert_eq!(get("fav.GBA	Golden Sun.gba").as_deref(), Some("1"));
+        assert_eq!(get("sess.100.GBA	Golden Sun.gba").as_deref(), Some("600	0"));
+        assert_eq!(get("chv.1234.5").as_deref(), Some("1"));
+        let (year, title): (String, String) = n.query_row("SELECT year, title FROM games", [], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
+        assert_eq!((year.as_str(), title.as_str()), ("2001", ""));
+        let after: Vec<Vec<u8>> = ["library.db", "library.db-wal"].iter().map(|f| std::fs::read(old.join(".userdata/shared/.zyperos").join(f)).unwrap()).collect();
+        assert!(before == after && !old.join(".userdata/shared/.zyperos/library.db-shm").exists(), "the old card's library was written");
+        assert!(!card.join(".cache/migration-library").exists());
+        for d in [old, card, copy] {
+            std::fs::remove_dir_all(d).unwrap();
+        }
     }
 
     #[test]

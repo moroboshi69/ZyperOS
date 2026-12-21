@@ -11552,6 +11552,7 @@ function demo() {
 					// its states (a picture each), and PSP saves, a folder each (migplan.rs's Item.whole)
 					const st = ".userdata/shared/.zyperos/Game Boy Advance (GBA)/";
 					for (let i = 1; i <= 9; i++) for (const x of ["state", "bmp"]) add("state", st + "Game " + i + ".1." + x, st + "Game " + i + ".1." + x, x === "state" ? 196608 : 46000, "Game Boy Advance (GBA)");
+					add("library", ".userdata/shared/.zyperos/library.db", ".userdata/shared/.zyperos/library.db", 2400000);
 					for (const id of ["ULUS10041DATA00", "ULES00151SYS"]) for (const f of ["PARAM.SFO", "DATA.BIN", "ICON0.PNG"]) {
 						add("save", "Saves/PSP/SAVEDATA/" + id + "/" + f, "Saves/PSP/SAVEDATA/" + id + "/" + f, 80000);
 						items[items.length - 1].whole = "Saves/PSP/SAVEDATA/" + id;
