@@ -199,15 +199,27 @@ class Frolic {
 		return this.go(me, "wag", victory ? 14 : 8, 0, 100);
 	}
 
+	// A walk to x, at his walking pace: every move of his is walked, run or jumped, never a jump cut
+	async walkTo(me, to) {
+		const d = Math.sign(to - this.x);
+		if (!d) return true;
+		this.dir = d;
+		for (let f = 0; (to - this.x) * d > 3.5; f++) { this.x += d * 3.5; this.put("walk", f); if (!(await this.wait(80, me))) return false; }
+		this.x = to;
+		return true;
+	}
+
 	// Digging a hole and filling it in again, seriously: he digs, the hole
 	// opening under his front paws and the earth he throws back piling up
 	// behind him; a look in; round behind the pile, nosing it back into the
 	// hole as both get smaller; and on top, tamping it down with little hops
 	async digFill(me) {
 		this.dir = this.x > this.room / 2 ? -1 : 1;
-		// room for the pile behind him
-		if (this.dir > 0 && this.x < this.w * 1.1) this.x = this.w * 1.1;
-		if (this.dir < 0 && this.x > this.room - this.w * 1.1) this.x = this.room - this.w * 1.1;
+		// room for the pile behind him: walked to (the user, 2026-12-21: he had jumped there)
+		const facing = this.dir;
+		if (this.dir > 0 && this.x < this.w * 1.1 && !(await this.walkTo(me, this.w * 1.1))) return false;
+		if (this.dir < 0 && this.x > this.room - this.w * 1.1 && !(await this.walkTo(me, this.room - this.w * 1.1))) return false;
+		this.dir = facing;
 		const front = (d = this.dir) => this.x + (d > 0 ? this.w * 0.72 : this.w * 0.28);
 		const holeX = front(), pileX = this.x + (this.dir > 0 ? -this.w * 0.05 : this.w * 1.05);
 		for (let f = 0; f < 30; f++) {
@@ -238,8 +250,9 @@ class Frolic {
 			if (k % 3 === 2) this.puff(pileX + (holeX - pileX) * t);
 			if (!(await this.wait(130, me))) return false;
 		}
-		// on top of it: little hops to tamp it flat
-		this.x = holeX - this.w / 2;
+		// on top of it: little hops to tamp it flat (walked onto: he had jumped there)
+		if (!(await this.walkTo(me, holeX - this.w / 2))) return false;
+		this.dir = dig;
 		for (let n = 0; n < 4; n++) {
 			for (let fr = 0; fr < 8; fr++) {
 				this.y = Math.sin(fr / 7 * Math.PI) * 6;

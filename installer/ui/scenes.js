@@ -512,6 +512,11 @@ function sceneRun(lane, kind, ctl) {
 			for (let f = 0; Math.abs(to - this.x) > speed; f++) { this.x += this.dir * speed; this.put(pose, f); await wait(ms); }
 			this.x = to; this.put(pose, 0);
 		}
+		// a jump that carries him to `to` over its frames (a jump in place, then a move, was a cut)
+		async leap(to, frames, ms, from = 0) {
+			const x0 = this.x;
+			for (let f = from; f < frames; f++) { this.x = x0 + (to - x0) * (f - from + 1) / (frames - from); this.put("jump", f); await wait(ms); }
+		}
 		turn() { this.dir = -this.dir; this.put(this.pose, this.f); }
 		mouth() { return this.x + this.dir * (this.w / 2 - 6); }
 	}
@@ -604,8 +609,8 @@ function sceneRun(lane, kind, ctl) {
 			const b = prop(lane, "bone"); at(b, hx - 16, 22);
 			for (let y = 22; y > -6; y -= 3) { at(b, hx - 16, y, (22 - y) * 4); await wait(30); }
 			b.remove();
-			// kicked back in with his hind legs: the pile flies into the hole
-			z.dir = -1; z.x = hx + 70; z.put("kick", 0);
+			// kicked back in with his hind legs: the pile flies into the hole. He walks round it to there (the user,
+			// 2026-12-21: he had jumped there)
 			await z.go("walk", hx + 62, 2, 90);
 			z.dir = -1;
 			for (let f = 0; f < 24; f++) {
@@ -618,12 +623,13 @@ function sceneRun(lane, kind, ctl) {
 			hole.remove(); pile.remove();
 			const mound = document.createElement("div"); mound.className = "pile"; mound.style.cssText += "width:30px;height:5px;left:" + (hx - 15) + "px"; lane.append(mound); mounds.push(mound);
 			if (mounds.length > 3) mounds.shift().remove();
-			// tamped down, proud
-			z.dir = -1; z.x = hx + 20;
+			// tamped down, proud (walked back to it: he had jumped there)
+			await z.go("walk", hx + 20, 2, 90);
 			for (let k = 0; k < 2; k++) { await z.play("jump", 8, 55); bits(lane, hx, 0, ["#8a5a2b"], 4, 50, 25); }
 			await z.play("look", 12, 100);
 			n++; tally.textContent = "Bones buried: " + n;
-			z.dir = 1; await z.go("walk", 520, 3, 90);
+			// right off the lane, all of him (to 520, its edge, half of him had stayed as the next round began)
+			z.dir = 1; await z.go("walk", 600, 3, 90);
 			// he forgot: digs in the wrong place, comes up with a boot
 			if (n % 2 === 0) {
 				z.x = -70; z.dir = 1;
@@ -649,13 +655,14 @@ function sceneRun(lane, kind, ctl) {
 			await z.play("sniff", 10, 140);
 			// a turn, his back end behind the hydrant
 			z.turn(); await wait(200); z.turn(); await wait(200); z.turn();
-			z.x = HX + 6; z.dir = -1; z.put("look", 0);
+			// (walked round behind it: he had jumped there)
+			await z.go("walk", HX + 6, 2, 90); z.dir = -1; z.put("look", 0);
 			await z.play("look", 6, 120);
 			for (let k = 0; k < 7; k++) { const d = document.createElement("div"); d.className = "drop"; d.style.background = "#e6c84a"; lane.append(d);
 				at(d, HX + 22 + (k % 2) * 6, 10); setTimeout(() => d.remove(), 900); await wait(160); }
 			await z.play("look", 6, 120);
 			// the big dirt kick, at the hydrant
-			z.x = HX - 70; z.dir = -1;
+			await z.go("walk", HX - 70, 2, 90); z.dir = -1;
 			for (let f = 0; f < 18; f++) { z.put("kick", f); if (f % 2) bits(lane, z.x + 46, 4, ["#8a5a2b", "#6b9a3c", "#6b431f"], 4, 70, 50, 500); await wait(75); }
 			round++;
 			if (round % 2 === 0) {
@@ -685,10 +692,9 @@ function sceneRun(lane, kind, ctl) {
 			z.x = -60; z.dir = 1;
 			await z.go("crawl", 250, 2, 110);
 			await z.play("look", 6, 110);
-			z.x = 310; await z.play("jump", 8, 60);
+			await z.leap(310, 8, 60);
 			await z.play("look", 4, 90);
-			z.x = 340; z.put("jump", 0);
-			for (let f = 1; f < 5; f++) { z.put("jump", f); await wait(60); }
+			await z.leap(340, 5, 60);
 			clearInterval(swing); s.remove();
 			// the line twangs
 			let t = 0; const twang = setInterval(() => { t++; line.style.transform = "rotate(" + Math.sin(t) * 3 * Math.exp(-t / 8) + "deg)"; if (t > 30) clearInterval(twang); }, 30);
