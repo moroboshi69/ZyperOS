@@ -4968,8 +4968,10 @@ function renderCardTable() {
 	const g = state.games, card = gamesCard();
 	const table = $("card-table");
 	for (const b of document.querySelectorAll(".gt-view [data-view]")) b.setAttribute("aria-pressed", String(b.dataset.view === g.view));
-	$("gt-vn-add").textContent = g.scan ? addable().length : "";
-	$("gt-vn-card").textContent = g.cardGames ? g.cardGames.length : "";
+	// (written only when it changes: the same count written again is new words to the fields that ease their
+	// width, which cut the ease going and started it again from mid-swing)
+	for (const [id, n] of [["gt-vn-add", g.scan ? String(addable().length) : ""], ["gt-vn-card", g.cardGames ? String(g.cardGames.length) : ""]])
+		if ($(id).textContent !== n) $(id).textContent = n;
 	$("gt-hide-there").closest("label").hidden = g.view !== "add" || gamesFirst();
 	$("games-view").hidden = !card;
 	// (a New Install's Add Files has no card list, the card being erased, but its empty page and Add button show)

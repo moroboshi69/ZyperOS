@@ -1375,7 +1375,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		// (another sizing animation of its own, not this watcher's: left alone)
 		// a field's own inline styles from before an ease of ours, put back when it ends
 		const own = new WeakMap();
-		const letGo = (e) => { const o = own.get(e); if (!o) return; own.delete(e); [e.style.overflow, e.style.justifyContent, e.style.textAlign, e.style.whiteSpace] = o; };
+		const letGo = (e) => { const o = own.get(e); if (!o) return; own.delete(e); [e.style.overflow, e.style.justifyContent, e.style.textAlign, e.style.whiteSpace, e.style.boxSizing] = o; };
 		// lines its words take
 		const lines = (e) => { const g = d.createRange(); g.selectNodeContents(e); let n = 0, y = -1e9; for (const q of [...g.getClientRects()].filter((q) => q.width).sort((a, b) => a.top - b.top)) if (q.top - y > q.height / 2) { n++; y = q.top; } return n; };
 		const sizing = (e) => e.getAnimations().some((a) => a.id !== "mk-field" && a.effect?.getKeyframes?.().some((k) => "width" in k || "height" in k || "maxWidth" in k));
@@ -1405,8 +1405,12 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 				const k0 = {}, k1 = {};
 				if (dw) { k0.width = was[0] + "px"; k1.width = r.width + "px"; }
 				if (dh) { k0.height = was[1] + "px"; k1.height = r.height + "px"; }
-				own.set(e, [e.style.overflow, e.style.justifyContent, e.style.textAlign, e.style.whiteSpace]);
+				own.set(e, [e.style.overflow, e.style.justifyContent, e.style.textAlign, e.style.whiteSpace, e.style.boxSizing]);
 				e.style.overflow = "hidden";
+				// the sizes eased are its outer ones, as measured: a field sized by its content (the Computer | Card
+				// toggle's buttons) took them as its inner width, its padding added on top, so it eased 20px too wide
+				// and snapped back at the end
+				e.style.boxSizing = "border-box";
 				// (and its words on one line while its width eases: narrower than its words for a moment, the footer's note
 				// took another line and gave it back, each swing, the footer growing and shrinking with it)
 				if (dw) e.style.whiteSpace = "nowrap";
