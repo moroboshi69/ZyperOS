@@ -700,63 +700,8 @@ img.zy, .zy img { image-rendering: pixelated; display: block; }
 	color: var(--text-dim);
 }
 
-/* The Systems step: a group's name, how many are on, All and None on one
- * line, and its boxes as many in a line as fit. A box on is the accent with
- * the track's tick; a system off is in text-dim, as is PICO-8's note under
- * its name */
-.sys-head { display: flex; align-items: center; gap: 2px; margin: 0 0 6px 2px; }
-.sys-head h2 { margin: 0 6px 0 0; }
+/* A count beside a heading, dim (Compression's and Artwork's) */
 .sys-count { flex: 1; font-size: var(--meta); color: var(--text-dim); font-variant-numeric: tabular-nums; }
-/* All and None: the choice as it stands in the accent, the other dim until
- * pointed at */
-.sys-head .link[aria-pressed] { color: var(--text-dim); }
-.sys-head .link[aria-pressed]:hover { color: var(--text); }
-.sys-head .link[aria-pressed="true"] { color: var(--accent-ink); }
-.list.sys-list {
-	display: grid;
-	grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
-	gap: 0 4px;
-}
-.sys {
-	display: flex;
-	align-items: center;
-	gap: 10px;
-	min-width: 0;
-	padding: 6px 8px;
-	border-radius: var(--radius-row);
-	color: var(--text);
-	font-size: var(--meta);
-	cursor: pointer;
-}
-.sys[hidden] { display: none; }
-.sys:hover { background: var(--raised); }
-.sys span { min-width: 0; overflow-wrap: anywhere; line-height: 1.25; }
-.sys.off { color: var(--text-dim); }
-.sys-note { display: block; margin-top: 1px; color: var(--text-dim); }
-.sys input {
-	appearance: none;
-	flex: none;
-	position: relative;
-	margin: 0;
-	width: 18px;
-	height: 18px;
-	border: var(--frame) solid var(--edge);
-	border-radius: 5px;
-	background: var(--surface);
-	cursor: pointer;
-}
-.sys input:checked { background: var(--accent); border-color: transparent; color: var(--on-accent); }
-.sys input:checked::after {
-	content: "";
-	position: absolute;
-	inset: 0;
-	margin: auto;
-	width: 12px;
-	height: 12px;
-	background: currentColor;
-	-webkit-mask: var(--tick) center/contain no-repeat;
-	mask: var(--tick) center/contain no-repeat;
-}
 
 /* The R36S's boards: a short row each, its panel at its right end; the
    groups in two columns, placed to be as short as can be (balanceBoards) */
@@ -2319,17 +2264,6 @@ section[data-step=compress] #quality-card { margin: 0 0 10px; }
 /* A file converted to play where it goes (Menu Music's M4A to MP3) */
 #av-table .av-conv { flex: none; padding: 0 6px; border-radius: 99px; font-size: 10.5px; background: rgba(var(--accent-ink-rgb), 0.14); color: var(--accent-ink); }
 #boards + #motor-group { margin-top: 18px; }
-
-/* The systems by type: Consoles and Handhelds four columns, the full width;
- * then Arcade (two columns wide), Computers, Fantasy consoles and Other */
-#sys-types > .sys-type .list.sys-list { grid-template-columns: repeat(4, 1fr); }
-.sys-small { display: grid; grid-template-columns: 2fr 1fr 1fr 1fr; gap: 12px; align-items: start; margin-bottom: 14px; }
-.sys-small .sys-type { margin: 0; }
-.sys-small .list.sys-list { grid-template-columns: 1fr; }
-.sys-small > .sys-type:first-child .list.sys-list { grid-template-columns: 1fr 1fr; }
-.sys-small .sys-head { flex-wrap: wrap; }
-.sys-small .sys-head h2 { white-space: nowrap; }
-.sys-small .sys-head { min-height: 26px; }
 
 /* The choice tiles with Zyper (agreed 2026-12-18): What to do, Games and
  * ZyperOS, every tile 300 px tall, Zyper's scene on top in a 150 px space,

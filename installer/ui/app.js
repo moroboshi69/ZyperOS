@@ -150,9 +150,9 @@ const SYSTEMS = /* systems */[
 
 // The steps, in their order, and their names on the track. Past the review,
 // the track has one more, the write (working and finished)
-const FLOW = ["device", "card", "action", "setup", "board", "source", "systems", "games", "compress", "summary", "review"];
+const FLOW = ["device", "card", "action", "setup", "board", "source", "games", "compress", "summary", "review"];
 const TRACK = { device: "Handheld", setup: "Games", card: "Card", action: "What to do", board: "Board", source: "ZyperOS",
-	systems: "Systems", games: "Add Files", compress: "Compression Settings", summary: "Review", review: "Review", write: "Write" };
+	games: "Add Files", compress: "Compression Settings", summary: "Review", review: "Review", write: "Write" };
 // The last step's name: what the job does (Add for files, Install for ZyperOS)
 function writeName() {
 	return state.action === "games" || (state.action === "fresh" && state.setup === "now") ? "Add"
@@ -249,9 +249,6 @@ const state = {
 	portmaster: false,
 	pmRelease: null,
 	pmError: null,
-	// The systems turned off on the Systems step, by tag: none, so every
-	// system is on the home, until one is turned off
-	systemsOff: new Set(),
 	// update, fresh or add; none until chosen, or update when the card can
 	// take it. Never fresh by itself: erasing is always the player's choice
 	action: null,
@@ -633,7 +630,7 @@ function chainCard(card) {
 	if (s.saved) s.saved = { ...s.saved, card: sessionCard(card) };
 	sessionMark(true);
 	invoke("start", { card: card.id, size: card.size_bytes, device: c.device, action: "games",
-		image: null, pico8: c.gamesPico8 ? c.gamesPico8.path : null, portmaster: !!c.gamesPm, board: null, systemsOff: [],
+		image: null, pico8: c.gamesPico8 ? c.gamesPico8.path : null, portmaster: !!c.gamesPm, board: null,
 		games: ch.picks || [], keep: c.keepDir, bios: c.bios, resume: true,
 		scan: state.games.scan ? state.games.scan.id : null,
 		media: mediaPick(), check: state.games.checkCopies, audio: (c.audio || []).map(avSend), migration: migrationSend() })
@@ -812,21 +809,8 @@ function applies(step, card) {
 	case "action": return !card || !!card.device || !!card.flash_drive;
 	case "board": return !!BOARDS[state.device] && !!(state.boards[state.device] || []).length;
 	case "source": return true;
-	// An erase only: the card's first start sets the home up from it. A
-	// card that has started keeps the handheld's own setting
-	case "systems": return a === "fresh";
 	default: return true;
 	}
-}
-
-// The systems on the Systems step for this device: Ports only where ports run
-function systemsFor(device) {
-	return SYSTEMS.filter((s) => s.tag !== "PRT" || !!PORTS[device]);
-}
-
-// The tags turned off that this device has
-function systemsOff(device) {
-	return systemsFor(device).filter((s) => state.systemsOff.has(s.tag)).map((s) => s.tag);
 }
 
 // Add games now chosen for an erase: the games are chosen before the write
@@ -1508,11 +1492,6 @@ function problem(step, card) {
 			return { text: state.image.name + " is for " + THE[state.image.device] + ". Choose the file for "
 				+ THE[state.device] + ", or go back and choose " + THE[state.image.device] + ".", warn: true };
 		return null;
-	case "systems":
-		// A home with no system on it has nothing to play
-		if (systemsOff(state.device).length === systemsFor(state.device).length)
-			return { text: "Turn on at least one system." };
-		return null;
 	case "review":
 		if (state.install) return null;
 		// Nothing starts while the installer is replacing itself, just
@@ -1621,7 +1600,6 @@ const HEADS = {
 		: state.release && state.devices && !state.devices.includes(state.device)
 			? "The latest release has no card image for " + THE[state.device] + ": choose an image file for it."
 			: null],
-	systems: () => ["Choose your home systems", "Selected systems show on the home shelves. The others stay installed, and MENU > Display > Home Systems turns them back on."],
 	games: () => state.basic ? ["Choose your files", null] : ["Add Files", gamesWithUpdate() ? "Optional. Add the folders your games and BIOS files are in, or choose Review to update without them."
 		: "Add the folders your games and BIOS files are in. Each game is copied to its system's shelf, and each BIOS file to the card's Bios folder."],
 	compress: () => ["Compression Settings", null],
@@ -1643,11 +1621,6 @@ function pickSaid(card, step = state.step) {
 		return say(p && [p.name, p.panel].filter(Boolean).join(" · "));
 	}
 	case "source": return say(state.source === "release" ? state.release && "Latest release " + state.release : state.image && state.image.name);
-	case "systems": {
-		const tags = systemsFor(state.device).map((s) => s.tag);
-		const on = tags.filter((t) => !state.systemsOff.has(t)).length;
-		return say(on === tags.length ? "All " + on : on + " of " + tags.length);
-	}
 	case "summary": return basicSaid(card);
 	case "games": {
 		if (state.basic) return basicSaid(card);
@@ -1769,7 +1742,6 @@ function renderNow() {
 	renderAction(card);
 	renderBoards();
 	renderSource();
-	renderSystems(card);
 	avCardChanged();
 	renderAvTab();
 	renderGames(card);
@@ -2606,114 +2578,6 @@ function renderSource() {
 	setOn("source", state.source);
 }
 
-// The Systems step: a box a system, in the home's order, the systems first
-// and the engines and apps after them, each group with its count and All
-// and None. Made once; then each box follows state.systemsOff. With the
-// player's PICO-8 going on the card, PICO-8 says so: on for it, and the zip
-// still goes on the card when it is turned off
-// The systems by type (agreed 2026-12-18), within a type by maker:
-// Nintendo, Sega, Sony, NEC, SNK, then the rest, each maker's by release.
-// Consoles, Handhelds and Arcade with their count, All and None; the small
-// ones their name only. A system no type names goes in Other
-const SYS_TYPES = [
-	["Consoles", ["NES", "SFC", "N64", "SG1000", "SMS", "MD", "SEGACD", "32X", "SATURN", "DC", "PS1", "PCE", "NEOCD",
-		"A2600", "COLECO", "A5200", "VECTREX", "A7800", "3DO"]],
-	["Handhelds", ["GW", "GB", "VB", "GBC", "GBA", "PKMINI", "NDS", "GG", "PSP", "NGP", "NGPC", "LYNX", "WS", "WSC"]],
-	["Arcade", ["NAOMI", "NEOGEO", "ARCADE", "MAME", "AW"]],
-	["Computers", ["MSX2", "DOOM", "SCUMMVM", "PRT"]],
-	["Fantasy consoles", ["PICO8", "TIC80"]],
-	["Other", ["J2ME", "OPENBOR"]],
-];
-const SYS_BIG = 3;
-function renderSystems(card) {
-	const box = $("sys-types");
-	if (!box.childElementCount) {
-		const placed = new Set(SYS_TYPES.flatMap(([, tags]) => tags));
-		const small = document.createElement("div");
-		small.className = "sys-small";
-		SYS_TYPES.forEach(([title, tags], k) => {
-			if (title === "Other") tags = tags.concat(SYSTEMS.filter((s) => !placed.has(s.tag)).map((s) => s.tag));
-			const g = document.createElement("div");
-			g.className = "group sys-type";
-			g.dataset.type = title;
-			const head = document.createElement("div");
-			head.className = "sys-head";
-			const h = document.createElement("h2");
-			h.id = "sys-type-" + k;
-			h.textContent = title;
-			head.append(h);
-			if (k < SYS_BIG) {
-				const n = document.createElement("span");
-				n.className = "sys-count";
-				head.append(n);
-				for (const [v, t] of [["all", "All"], ["none", "None"]]) {
-					const b = document.createElement("button");
-					b.className = "link";
-					b.type = "button";
-					b.dataset.sys = v;
-					b.textContent = t;
-					b.setAttribute("aria-label", (v === "all" ? "Turn on every one of " : "Turn off every one of ") + title);
-					head.append(b);
-				}
-			}
-			const list = document.createElement("div");
-			list.className = "list sys-list";
-			list.setAttribute("role", "group");
-			list.setAttribute("aria-labelledby", h.id);
-			for (const tag of tags) {
-				const s = SYSTEMS.find((x) => x.tag === tag);
-				if (!s) continue;
-				const label = document.createElement("label");
-				label.className = "sys";
-				label.dataset.tag = s.tag;
-				const input = document.createElement("input");
-				input.type = "checkbox";
-				input.value = s.tag;
-				const name = document.createElement("span");
-				name.textContent = s.name;
-				if (s.tag === "PICO8") {
-					const note = document.createElement("small");
-					note.className = "sys-note";
-					note.id = "sys-pico8-note";
-					note.hidden = true;
-					name.append(note);
-				}
-				label.append(input, name);
-				list.append(label);
-			}
-			g.append(head, list);
-			(k < 2 ? box : small).append(g);
-		});
-		box.append(small);
-	}
-	if (state.step !== "systems") return;
-	const shown = new Set(systemsFor(state.device).map((s) => s.tag));
-	for (const label of box.querySelectorAll(".sys")) {
-		const tag = label.dataset.tag;
-		label.hidden = !shown.has(tag);
-		const on = !state.systemsOff.has(tag);
-		label.querySelector("input").checked = on;
-		label.classList.toggle("off", !on);
-	}
-	const note = $("sys-pico8-note");
-	if (note) {
-		note.hidden = !pico8Sends();
-		note.textContent = state.systemsOff.has("PICO8") ? "Your PICO-8 is still copied to the card" : "On, for the PICO-8 you added";
-	}
-	for (const g of box.querySelectorAll(".sys-type")) {
-		const tags = [...g.querySelectorAll(".sys:not([hidden])")].map((l) => l.dataset.tag);
-		g.hidden = !tags.length;
-		const n = g.querySelector(".sys-count");
-		if (!n) continue;
-		const on = tags.filter((t) => !state.systemsOff.has(t)).length;
-		n.textContent = on + " of " + tags.length;
-		// The choice as it stands, in green: All when every one is on, None
-		// when none is; both stay there to press
-		g.querySelector("[data-sys=all]").setAttribute("aria-pressed", String(on === tags.length));
-		g.querySelector("[data-sys=none]").setAttribute("aria-pressed", String(on === 0));
-	}
-}
-
 // The review: the card by name, reader, disk and size; each choice with a
 // way back to its step; what happens to the card; for an erase, a box to
 // checkbox that names the card and its size
@@ -2730,7 +2594,7 @@ function reviewNeed() {
 }
 // What each page asks, in a few words: Help's Coming up, and Next's tooltip
 const PAGE_ASKS = { card: "Choose the card", action: "Choose what to do", "imp-new": "Choose what to do", source: "Choose which ZyperOS", board: "Choose the board",
-	setup: "Games now or later", systems: "Choose the systems", games: "Add your games",
+	setup: "Games now or later", games: "Add your games",
 	compress: "Choose whether files are compressed. Optional: off unless you turn it on.",
 	summary: "Check everything before it's written", review: "Check everything before it's written", "imp-review": "Check what's copied, before it starts",
 	"imp-src": "Choose what you're migrating from", "imp-backup": "Back up the old card", "imp-sum": "Check what's copied", device: "Choose the handheld" };
@@ -2809,17 +2673,13 @@ function renderReview(card) {
 	if (drive) rows.push([null, "ZyperOS", "ZyperOS " + driveVersion(card) + ", from GitHub · " + channel(card.handheld) + " channel"]);
 	else if (!games) rows.push(["source", "ZyperOS", state.source === "file" && state.image
 		? state.image.name + (state.image.checksum ? "" : ", no SHA256SUMS beside it") : "Latest release " + (state.release || "")]);
-	if (applies("systems", card)) {
-		const all = systemsFor(state.device).length, off = plan.systemsOff.length;
-		rows.push(["systems", "Systems", off ? (all - off) + " of " + all : "All " + all]);
-	}
 	// Two to a line, each its label, value and Change on one line, the values
 	// lined up; ZyperOS (an image file's name can be long) across both,
 	// last, and so the last of an odd number
 	// (Files and Compressed files across both too, in their places)
 	const wideRow = (r) => r[0] === "source" || r[0] === "files" || r[0] === "menu:keep" || (r[0] === null && r[1] !== "Compression");
 	const last = (r) => r[0] === "source" || (r[0] === null && r[1] !== "Compression");
-	const order = ["device", "action", "setup", "systems", "files", "compress", null, "menu:verify", "menu:there", "games", "menu:keep"];
+	const order = ["device", "action", "setup", "files", "compress", null, "menu:verify", "menu:there", "games", "menu:keep"];
 	rows.sort((a, b) => last(a) - last(b) || order.indexOf(a[0]) - order.indexOf(b[0]));
 	// A half with no other beside it (an odd run between wide ones) is wide
 	const alone = new Set();
@@ -2983,12 +2843,12 @@ function planFor(card) {
 	// Update over Flash Drive takes nothing but the update
 	if (action === "drive")
 		return { card, device: state.device, action, pico8: null, rides: false, board: null, portmaster: false,
-			systemsOff: [], version: driveVersion(card) };
+			version: driveVersion(card) };
 	// Add games takes nothing but the games
 	if (action === "games") {
 		const games = picked();
 		return { card, device: state.device, action, pico8: pico8Sends() ? state.pico8 : null, rides: false, board: null, portmaster: pmSends(),
-			systemsOff: [], games, bytes: games.reduce((n, g) => n + g.bytes, 0),
+			games, bytes: games.reduce((n, g) => n + g.bytes, 0),
 			made: games.filter((g) => g.make === "hive" || g.make === "chd").length,
 			zips: games.filter((g) => g.make === "zip" || g.make === "unpack").length,
 			keepDir: (state.games.compress || avChanges()) && !state.basic && state.games.keep ? state.games.keepDir : null, audio: avPicks() };
@@ -2996,7 +2856,7 @@ function planFor(card) {
 	// (PICO-8 and PortMaster: on Add Files, with the games, after the write)
 	const board = boardFor(state.device, action);
 	return { card, device: state.device, action, pico8: null, rides: false, board, motor: motorFor(board),
-		portmaster: false, systemsOff: applies("systems", card) ? systemsOff(state.device) : [],
+		portmaster: false,
 		// The handheld's first start sets the card up (install.rs's FreshLater)
 		later: action === "fresh" && state.setup === "later",
 		// Add games now, and Update card with anything added: sent once
@@ -8256,7 +8116,6 @@ async function usePico8(path) {
 	state.pico8Checking = null;
 	state.pico8 = z;
 	// A PICO-8 added is one to play: on the home, until turned off there
-	if (pico8Ok()) state.systemsOff.delete("PICO8");
 	render();
 }
 
@@ -8424,25 +8283,6 @@ for (const [id, on, level] of [["cover-level", "coverShrink", "coverLevel"], ["v
 		render();
 	});
 }
-
-// A system's box turned over, or a group's All or None
-document.querySelector("[data-step=systems]").addEventListener("change", (e) => {
-	const box = e.target.closest(".sys input");
-	if (!box) return;
-	if (box.checked) state.systemsOff.delete(box.value);
-	else state.systemsOff.add(box.value);
-	render();
-});
-document.querySelector("[data-step=systems]").addEventListener("click", (e) => {
-	const b = e.target.closest("[data-sys]");
-	if (!b) return;
-	// the type's systems this handheld has
-	for (const l of b.closest(".sys-type").querySelectorAll(".sys:not([hidden])")) {
-		if (b.dataset.sys === "all") state.systemsOff.delete(l.dataset.tag);
-		else state.systemsOff.add(l.dataset.tag);
-	}
-	render();
-});
 
 $("check-copies").addEventListener("change", (e) => {
 	state.games.checkCopies = e.target.checked;
@@ -8692,7 +8532,7 @@ async function installFirst(card) {
 	try {
 		await invoke("start", { card: card.id, size: card.size_bytes, device: c.device, action: "fresh",
 			image: local ? state.image.path : null, pico8: c.pico8 ? c.pico8.path : null,
-			portmaster: !!c.portmaster, board: boardValue(c.board, c.motor), systemsOff: c.systemsOff,
+			portmaster: !!c.portmaster, board: boardValue(c.board, c.motor),
 			games: [], keep: null, bios: null, resume: null, scan: null, media: null, check: null, cardArt: null });
 	} catch (e) {
 		installEnd({ ok: false, cancelled: false, message: String(e) });
@@ -8791,7 +8631,7 @@ async function begin() {
 		await invoke("start", { card: c.card.id, size: c.card.size_bytes, device: c.device,
 			action: c.later ? "fresh-later" : c.action,
 			image: local ? state.image.path : null, pico8: c.pico8 ? c.pico8.path : null,
-			portmaster: !!c.portmaster || !!c.gamesPm, board: boardValue(c.board, c.motor), systemsOff: c.systemsOff,
+			portmaster: !!c.portmaster || !!c.gamesPm, board: boardValue(c.board, c.motor),
 			games: picks, keep: sends ? c.keepDir : null, bios: sends ? c.bios : null, resume: sends ? !!c.resume : null,
 			scan: sends && state.games.scan ? state.games.scan.id : null,
 			media: sends ? mediaPick() : null, check: sends ? state.games.checkCopies : null,

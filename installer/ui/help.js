@@ -37,7 +37,6 @@
 		"imp-new": () => PAGES.action(),
 		source: () => [{ t: "Choose which ZyperOS", how: () => "The latest release is already chosen. Most people keep it.", done: nextOn }, next],
 		board: () => [{ t: "Choose your board", how: () => "Choose the one that matches your R36S.", done: nextOn }, next],
-		systems: () => [{ t: "Choose your systems", how: () => "Only the selected ones are put on the card.", done: nextOn }, next],
 		"imp-src": () => [
 			{ t: "Insert the old card", how: () => "Or use 'Choose a folder…' for a backup on this computer.", done: null },
 			{ t: "Choose what you're migrating from", how: () => "Click the system that's on the old card.", done: nextOn },
