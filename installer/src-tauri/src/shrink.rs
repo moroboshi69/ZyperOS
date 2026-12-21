@@ -453,6 +453,20 @@ fn made(src: &Path, how: How, tag: &str, cache: &Path) -> Result<PathBuf, String
     if same(&to).is_file() {
         return Ok(src.to_path_buf());
     }
+    // The Mac's encoder makes the bits a second it is asked for (how's video and sound), so the size a video would
+    // come out at is known before it is made: one the original is no bigger than goes as it is, never encoded (the
+    // user, 2026-12-21: box-art videos of about 150 kbit/s each took 60 to 100 s to make at a level of 396 or more,
+    // then went as they were). ffmpeg elsewhere makes a quality asked (crf), a size known only once it is made
+    #[cfg(target_os = "macos")]
+    if let Some(secs) = mac::seconds(src) {
+        let (_, _, vbr, _, abr) = how;
+        if ((vbr + abr) as f64 * 1000.0 / 8.0 * secs) as u64 >= len(src)? {
+            let dir = to.parent().ok_or("no folder")?;
+            std::fs::create_dir_all(dir).map_err(|e| format!("Making {}: {e}", dir.display()))?;
+            remember_same(&to)?;
+            return Ok(src.to_path_buf());
+        }
+    }
     let dir = to.parent().ok_or("no folder")?;
     std::fs::create_dir_all(dir).map_err(|e| format!("Making {}: {e}", dir.display()))?;
     let part = to.with_extension("part.mp4");
@@ -557,6 +571,17 @@ mod mac {
         }
     }
 
+    /// How long it plays, in seconds, from its file's header: None where
+    /// AVFoundation can't open it or gives no length
+    pub fn seconds(src: &Path) -> Option<f64> {
+        unsafe {
+            let url = NSURL::fileURLWithPath(&NSString::from_str(&src.to_string_lossy()));
+            let asset = AVURLAsset::URLAssetWithURL_options(&url, None);
+            #[allow(deprecated)]
+            let s = asset.duration().seconds();
+            (s.is_finite() && s > 0.0).then_some(s)
+        }
+    }
     pub fn encode(src: &Path, out: &Path, how: How) -> Result<(), String> {
         let (bw, bh, vbr, _, abr) = how;
         let bad = |what: &str, e: Option<Retained<objc2_foundation::NSError>>| {
@@ -787,6 +812,24 @@ mod video_tests {
             assert_eq!((f[1].parse::<u32>().unwrap(), f[2].parse::<u32>().unwrap()), want, "{name}");
             let fps: Vec<f64> = f[4].split('/').map(|x| x.parse().unwrap()).collect();
             assert!(fps[0] / fps[1] <= 30.5, "{name}: {}", f[4]);
+        }
+    }
+
+    /// A video already at fewer bits a second than any level makes
+    /// (ZYPEROS_TEST_LOW_VIDEO: a box-art video of about 150 kbit/s, as
+    /// a list's 640x480 snaps are) goes as it is, unencoded: in well under
+    /// a second, where encoding it took 9 to 24 s for nothing
+    #[test]
+    #[ignore]
+    #[cfg(target_os = "macos")]
+    fn a_video_no_level_can_make_smaller_is_sent_unencoded() {
+        let src = PathBuf::from(std::env::var("ZYPEROS_TEST_LOW_VIDEO").expect("ZYPEROS_TEST_LOW_VIDEO"));
+        for level in [VideoLevel::Light, VideoLevel::Balanced, VideoLevel::Small, VideoLevel::Smallest] {
+            let cache = std::env::temp_dir().join(format!("zyperos-low-video-{level:?}"));
+            let _ = std::fs::remove_dir_all(&cache);
+            let t = std::time::Instant::now();
+            assert_eq!(video(&src, level, &cache).unwrap(), src, "{level:?} sends it as it is");
+            assert!(t.elapsed() < std::time::Duration::from_secs(1), "{level:?} took {:?}", t.elapsed());
         }
     }
 }
