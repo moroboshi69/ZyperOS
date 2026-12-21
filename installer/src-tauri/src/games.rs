@@ -876,7 +876,7 @@ pub(crate) fn speed_jobs(from: &str, each: usize, reuse: bool) -> Vec<Job> {
             let makes = &g.makes[&tag];
             let best = [Make::Hive, Make::Chd, Make::Zip, Make::Same].into_iter().find(|m| makes.contains(m)).unwrap();
             let make = if same && makes.contains(&Make::Same) { Make::Same } else { best };
-            let p = Pick { id: g.id, tag, make, preset: handheld(), overwrite: true, reuse, cover: None, replace_cover: false };
+            let p = Pick { id: g.id, tag, make, preset: handheld(), overwrite: true, reuse, cover: None, replace_cover: false, scummvm: None };
             jobs.push(s.job(&p).unwrap());
         }
     }
@@ -1389,6 +1389,10 @@ pub struct Placed {
     pub folder: &'static str,
     pub files: Vec<(PathBuf, Vec<String>, u64)>,
     pub playlist: Option<(String, String)>,
+    /// A file whose text goes on the card in place of its own: a ScummVM
+    /// game's .scummvm, edited on its sheet (the file here is left as it
+    /// is). Its index in `files`, and the text
+    pub edit: Option<(usize, String)>,
 }
 
 /// `g` on shelf `tag`: a multi-disc game, on a shelf that takes .m3u, in a
@@ -1400,12 +1404,13 @@ fn place(g: &Found, tag: &str) -> Placed {
     match &g.title {
         Some(title) if multi && shelf.exts.contains(&"m3u") => {
             let (files, text) = hidden_set(title, &g.units);
-            Placed { folder: shelf.folder, files, playlist: Some((format!("{title}.m3u"), text)) }
+            Placed { folder: shelf.folder, files, playlist: Some((format!("{title}.m3u"), text)), edit: None }
         }
         _ => Placed {
             folder: shelf.folder,
             files: g.units.iter().flat_map(|u| u.files.clone()).collect(),
             playlist: None,
+            edit: None,
         },
     }
 }
@@ -1703,6 +1708,10 @@ pub struct Pick {
     pub cover: Option<PathBuf>,
     #[serde(default)]
     pub replace_cover: bool,
+    /// A ScummVM game's .scummvm text, edited on its sheet: the card gets
+    /// it in place of the file's own
+    #[serde(default)]
+    pub scummvm: Option<String>,
 }
 
 fn same() -> Make {
@@ -1727,6 +1736,8 @@ pub struct Job {
     pub replace_cover: bool,
     /// Its EmulationStation entry and media, where it has a list
     pub media: Option<crate::esmedia::GameMedia>,
+    /// A ScummVM game's .scummvm text, edited (Pick)
+    pub scummvm: Option<String>,
 }
 
 impl Job {
@@ -1778,6 +1789,17 @@ impl Scan {
         self.conv.get(id).cloned()
     }
 
+    /// A ScummVM game's files as they go on the card (by their path in its
+    /// folder there, and size), and its .scummvm's text; None for any
+    /// other game
+    pub fn scummvm(&self, id: usize) -> Option<Scumm> {
+        let g = self.found.get(id).filter(|g| g.whole)?;
+        let p = place(g, "SCUMMVM");
+        let main = &g.units[0].main;
+        let text = (ext(main) == "scummvm").then(|| read_hook(main)).flatten();
+        Some(Scumm { files: p.files.iter().map(|f| (f.1.join("/"), f.2)).collect(), hook: text.map(|t| (file_name(main), t)) })
+    }
+
     pub fn job(&self, p: &Pick) -> Result<Job, String> {
         let g = self.found.get(p.id).ok_or("That game isn't in the list anymore. Look through the folders again.")?;
         let tag = *g.choices.iter().find(|t| **t == p.tag).ok_or_else(|| format!("{} can't be copied to that shelf.", g.name))?;
@@ -1787,6 +1809,7 @@ impl Scan {
         }
         Ok(Job { found: g.clone(), conv, tag, make: p.make, preset: p.preset, overwrite: p.overwrite, reuse: p.reuse,
                  cover: p.cover.clone(), replace_cover: p.replace_cover,
+                 scummvm: if g.whole { p.scummvm.clone() } else { None },
                  media: self.media.get(p.id).cloned().flatten() })
     }
 }
@@ -1807,11 +1830,23 @@ impl Job {
         }).collect()
     }
 
+    /// `p` with its .scummvm's text edited, where it was: the game's main
+    /// file, its size the text's
+    fn edited(&self, mut p: Placed) -> Placed {
+        let Some(text) = &self.scummvm else { return p };
+        let main = &self.found.units[0].main;
+        if let Some(i) = p.files.iter().position(|f| &f.0 == main && ext(main) == "scummvm") {
+            p.files[i].2 = text.len() as u64;
+            p.edit = Some((i, text.clone()));
+        }
+        p
+    }
+
     /// The game as it goes on the card, before anything is made: names
     /// only (no sizes), for whether it is there
     fn planned(&self) -> Placed {
         if self.make == Make::Same {
-            return place(&self.found, self.tag);
+            return self.edited(place(&self.found, self.tag));
         }
         planned_as(&self.found, self.tag, &self.names())
     }
@@ -1880,7 +1915,7 @@ impl Job {
     pub fn prepare(&self, base: &Path, progress: &(dyn Fn(f64) + Sync), cancel: &AtomicBool)
         -> Result<Placed, String> {
         if self.make == Make::Same {
-            return Ok(place(&self.found, self.tag));
+            return Ok(self.edited(place(&self.found, self.tag)));
         }
         let shelf = shelf_of(self.tag).expect("a shelf");
         let dir = self.made_dir(base);
@@ -2003,15 +2038,19 @@ pub fn send_one(volume: &Path, it: &Item, progress: &mut dyn FnMut(u64), cancell
     let bytes: u64 = g.files.iter().map(|f| f.2).sum();
     let r = (|| -> Result<(), String> {
         let mut puts: Vec<Put> = Vec::new();
-        for (src, rel, n) in &g.files {
-            let now = std::fs::metadata(src).map_err(|e| format!("Reading {}: {e}", src.display()))?;
-            if now.len() != *n {
-                return Err(format!("{} changed since the folders were looked through: look again.", src.display()));
+        for (i, (src, rel, n)) in g.files.iter().enumerate() {
+            let edit = g.edit.as_ref().filter(|e| e.0 == i).map(|e| e.1.as_bytes());
+            if edit.is_none() {
+                let now = std::fs::metadata(src).map_err(|e| format!("Reading {}: {e}", src.display()))?;
+                if now.len() != *n {
+                    return Err(format!("{} changed since the folders were looked through: look again.", src.display()));
+                }
             }
             let parts: Vec<&str> = std::iter::once("Roms").chain(std::iter::once(g.folder))
                 .chain(rel[..rel.len() - 1].iter().map(String::as_str)).collect();
             let dir = crate::drive::plain_dir(volume, &parts)?;
-            puts.push((dir, rel.last().expect("a file name").clone(), From::File(src), *n));
+            let from = match edit { Some(t) => From::Bytes(t), None => From::File(src) };
+            puts.push((dir, rel.last().expect("a file name").clone(), from, *n));
         }
         if let Some((name, text)) = &g.playlist {
             let dir = crate::drive::plain_dir(volume, &["Roms", g.folder])?;
@@ -2066,6 +2105,24 @@ pub fn send(volume: &Path, items: &[Item], sent: &mut Sent, progress: &mut dyn F
         progress(Progress::GameCopy { done, total });
     }
     progress(Progress::GameCopy { done: total.max(done), total });
+}
+
+/// A ScummVM game's files (path in Roms/ScummVM, size) and its .scummvm
+/// (its name, its text), for its sheet
+#[derive(Serialize, Clone, Debug)]
+pub struct Scumm {
+    pub files: Vec<(String, u64)>,
+    pub hook: Option<(String, String)>,
+}
+
+/// A .scummvm's text: a line or two (the game's ScummVM id), so one of
+/// more than 64 KB, or not text, isn't one to show or edit
+pub fn read_hook(p: &Path) -> Option<String> {
+    let m = std::fs::metadata(p).ok()?;
+    if m.len() > 64 * 1024 {
+        return None;
+    }
+    String::from_utf8(std::fs::read(p).ok()?).ok()
 }
 
 /// A placed game's launch file from its shelf's folder: its playlist, for a
@@ -2743,8 +2800,25 @@ mod tests {
         assert_eq!(got, ["Roms/ScummVM/Loom/CD/track1.bin", "Roms/ScummVM/Loom/INSTALL.EXE", "Roms/ScummVM/Loom/scph1001.bin",
                          "Roms/ScummVM/Monkey Island/INSTALL.EXE", "Roms/ScummVM/Monkey Island/MONKEY.000", "Roms/ScummVM/Monkey Island/monkey.scummvm",
                          "Roms/ScummVM/notes.txt"]);
+        // its sheet: the files by their place in Roms/ScummVM, and the .scummvm's text
+        let mi = found(&s, "Monkey Island").id;
+        let sheet = s.scummvm(mi).unwrap();
+        assert_eq!(sheet.files.iter().map(|f| f.0.as_str()).collect::<Vec<_>>(),
+                   ["Monkey Island/monkey.scummvm", "Monkey Island/INSTALL.EXE", "Monkey Island/MONKEY.000"]);
+        assert_eq!(sheet.hook, Some(("monkey.scummvm".into(), "monkey".into())));
+        assert!(s.scummvm(found(&s, "Demo").id).is_none());
+        // an edit of it goes on the card; the file here is left as it was, and the rest copied as they are
+        let work = temp("scummvm-whole-work");
+        let mut p = pick(&s, "Monkey Island", Make::Same, false);
+        p.scummvm = Some("monkey1\n".into());
+        let (sent, _) = send_picks(&s, &card, &work, &[p]);
+        assert!(sent.failed.is_empty(), "{:?}", sent.failed);
+        assert_eq!(std::fs::read(card.join("Roms/ScummVM/Monkey Island/monkey.scummvm")).unwrap(), b"monkey1\n");
+        assert_eq!(std::fs::read(card.join("Roms/ScummVM/Monkey Island/MONKEY.000")).unwrap(), b"data");
+        assert_eq!(std::fs::read(d.join("ScummVM/Monkey Island/monkey.scummvm")).unwrap(), b"monkey");
         std::fs::remove_dir_all(&d).unwrap();
         std::fs::remove_dir_all(&card).unwrap();
+        let _ = std::fs::remove_dir_all(&work);
     }
 
     /// Picks sent as the job sends them: made into something in `work`
@@ -2797,7 +2871,7 @@ mod tests {
 
     fn pick(s: &Scan, n: &str, make: Make, overwrite: bool) -> Pick {
         let g = found(s, n);
-        Pick { id: g.id, tag: g.tag.clone().unwrap(), make, preset: handheld(), overwrite, reuse: false, cover: None, replace_cover: false }
+        Pick { id: g.id, tag: g.tag.clone().unwrap(), make, preset: handheld(), overwrite, reuse: false, cover: None, replace_cover: false, scummvm: None }
     }
 
     #[test]
@@ -2974,7 +3048,7 @@ mod tests {
             let tag = g.tag.clone()?;
             let make = *g.makes[&tag].iter().find(|m| **m != Make::Same).unwrap_or(&Make::Same);
             println!("{} on {tag}: {make:?} of {:?}, about {:?}", g.name, g.makes[&tag], g.info);
-            Some(Pick { id: g.id, tag, make, preset: handheld(), overwrite: false, reuse: false, cover: None, replace_cover: false })
+            Some(Pick { id: g.id, tag, make, preset: handheld(), overwrite: false, reuse: false, cover: None, replace_cover: false, scummvm: None })
         }).collect();
         let t = std::time::Instant::now();
         let (sent, _) = send_picks(&s, &card, &card.join("made"), &picks);

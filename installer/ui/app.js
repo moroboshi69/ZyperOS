@@ -6508,8 +6508,69 @@ function sheetComputer(x, body, t) {
 	}, () => det.replaceChildren(h("p", { class: "s-note", text: "The details couldn't be read." })));
 	body.append(h("div", { class: "s-top" }, left, h("div", { class: "s-right" }, sec("Details", true, det), facts)));
 	sheetMusic(body, null, x.path, t.ext);
+	if (x.tag === "SCUMMVM") return sheetScummComputer(x, body, ask);
 	body.append(sec("Files (" + files.length + ")", false, h("table", { class: "s-parts" },
 			h("tr", null, h("th", { text: "Name" })), files.map((n) => h("tr", null, h("td", { class: "s-mono", text: n }))))));
+}
+
+// A ScummVM game's .scummvm edited on its sheet, by its path here: the card gets the text at Copy Files, in
+// place of the file's own; the file here is left as it is
+const SCUMM_EDITS = new Map();
+
+// A ScummVM game's .scummvm: its text in a box, saved or put back. `own` the file's own text, `now` the text
+// the card gets, `save(text)` keeps an edit (the file's own text: no edit)
+function scummBox(name, own, now, save, note) {
+	const box = h("textarea", { class: "s-scumm s-mono", rows: 3, spellcheck: false, "aria-label": name });
+	box.value = now;
+	const saveB = h("button", { type: "button", class: "go s-scumm-save", text: "Save" });
+	const backB = h("button", { type: "button", class: "s-scumm-back", text: "Revert", title: "Put back the file's own text." });
+	const said = h("p", { class: "s-note s-scumm-note" });
+	let kept = now;
+	const sync = () => {
+		saveB.disabled = box.value === kept;
+		backB.disabled = box.value === own && kept === own;
+		said.textContent = kept === own ? note[0] : note[1];
+	};
+	box.addEventListener("input", sync);
+	saveB.onclick = () => { kept = box.value; save(kept === own ? null : kept); sync(); };
+	backB.onclick = () => { box.value = own; if (kept !== own) { kept = own; save(null); } sync(); };
+	sync();
+	return h("div", { class: "s-scumm-ed" }, box, h("div", { class: "s-scumm-acts" }, said, backB, saveB));
+}
+
+// A ScummVM game on this computer: its folder's files as they go on the card, and its .scummvm
+function sheetScummComputer(x, body, ask) {
+	const files = h("div", null, h("p", { class: "s-note", text: "Reading…" }));
+	const hook = h("div");
+	body.append(sec(x.files + (x.files === 1 ? " file" : " files"), true, files), hook);
+	invoke("scummvm_info", { scan: state.games.scan.id, id: x.id }).then((i) => {
+		if (ask !== sheet.ask) return;
+		files.replaceChildren(h("table", { class: "s-parts" },
+			h("tr", null, h("th", { text: "On the card, in Roms/ScummVM" }), h("th", { class: "s-num", text: "Size" })),
+			i.files.map(([n, b]) => h("tr", null, h("td", { class: "s-mono", text: n }), h("td", { class: "s-num", text: size(b) })))));
+		if (!i.hook) return;
+		const [name, own] = i.hook;
+		const now = SCUMM_EDITS.has(x.path) ? SCUMM_EDITS.get(x.path) : own;
+		hook.replaceChildren(sec(name, true, scummBox(name, own, now,
+			(t) => { if (t == null) SCUMM_EDITS.delete(x.path); else SCUMM_EDITS.set(x.path, t); },
+			["The game's ScummVM ID. An edit goes to the card only; the file here stays as it is.",
+				"Edited: the card gets this text at Copy Files. The file here stays as it is."])));
+	}, (e) => { if (ask === sheet.ask) files.replaceChildren(h("p", { class: "s-note", text: sentence(String(e)) })); });
+}
+
+// A ScummVM game on the card: its .scummvm, the edit written at Copy Files (as the card's other changes)
+function sheetScummCard(x, body, cardId) {
+	const ask = sheet.ask, hook = h("div");
+	body.append(hook);
+	invoke("card_scummvm", { card: cardId, file: x.file }).then((i) => {
+		if (ask !== sheet.ask || !i.hook) return;
+		const [name, own] = i.hook, key = "scummvm\n" + ckey(x);
+		const waiting = stagedFor(x).filter((c) => c.call[0] === "card_scummvm_save").pop();
+		hook.replaceChildren(sec(name, true, scummBox(name, own, waiting ? waiting.call[1].text : own, (t) => {
+			if (t == null) unstage("Put back “" + name + "” of “" + x.name + "”", key);
+			else stageOnce("Edit “" + name + "” of “" + x.name + "”", ["card_scummvm_save", { card: cardId, folder: x.folder, file: x.file, text: t }], key);
+		}, ["The game's ScummVM ID, which the handheld starts it by.", "Edited: written to the card at Copy Files."])));
+	}, () => {});
 }
 
 // " with its box art, video and saves": what of those there is, or nothing
@@ -6632,6 +6693,7 @@ function sheetCardInfo(x, body, info) {
 	// On the handheld: its own settings, or its shelf's, changed as its rows change them
 	if (r) body.append(...sheetHand(x, info));
 	sheetMusic(body, cardId, x.path, t.ext);
+	if (x.tag === "SCUMMVM") sheetScummCard(x, body, cardId);
 	// Its files, then what goes with it
 	const rows = info.files.map((f) => [f === info.files[0] ? "Game" : "", f.name, f.bytes]);
 	// (from the shelf's folder: its own .media, or a scraped list's folder)
@@ -7865,7 +7927,8 @@ async function askGames(card, c, resume) {
 	const by = (x) => SHELF_NAME[x.tag] || x.tag || "";
 	c.games = [...c.games].sort((a, b) => by(a).localeCompare(by(b), undefined, { sensitivity: "base" })
 		|| a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: "base" }));
-	const picks = c.games.map((x) => ({ id: x.id, tag: x.tag, make: x.make, preset: x.preset, overwrite: false, reuse: false, ...artFor(x.game) }));
+	const picks = c.games.map((x) => ({ id: x.id, tag: x.tag, make: x.make, preset: x.preset, overwrite: false, reuse: false, ...artFor(x.game),
+		scummvm: x.tag === "SCUMMVM" && SCUMM_EDITS.has(x.game.path) ? SCUMM_EDITS.get(x.game.path) : null }));
 	let check;
 	try {
 		check = await invoke("games_check", { scan: g.scan.id, picks, card: card.id, keep: c.keepDir, erased: c.action === "fresh" && !!c.gamesNow });
@@ -11308,6 +11371,11 @@ function demo() {
 				}, 80);
 			});
 			case "backup_folder": return Promise.resolve("/Users/you/Documents/ZyperOS backups");
+			// a ScummVM game's files and .scummvm (games.rs, Scan::scummvm; cardscumm.rs)
+			case "scummvm_info": return Promise.resolve({ files: [["Monkey Island/monkey.scummvm", 7], ["Monkey Island/MONKEY.000", 8e3], ["Monkey Island/MONKEY.001", 8.8e6], ["Monkey Island/CD/track1.bin", 9e4]],
+				hook: ["monkey.scummvm", "monkey\n"] });
+			case "card_scummvm": return Promise.resolve({ files: [], hook: ["loom.scummvm", (demo.scumm && demo.scumm[args.file]) || "loom\n"] });
+			case "card_scummvm_save": (demo.scumm = demo.scumm || {})[args.file] = args.text; return Promise.resolve();
 			case "scan_details": return Promise.resolve(args.id === 0 ? { title: "", synopsis: "Crono travels through time to save the world.", year: "1995", genres: "Role-playing", players: "1", developer: "Square", publisher: "Square", score: 18 } : null);
 			case "game_parts": return new Promise((ok) => setTimeout(() => ok([
 				{ label: "Table of contents", entry: "manifest.json", bytes: 6338, original: null },
@@ -11399,6 +11467,7 @@ function demo() {
 				["SEGACD", "Sega CD", "Lunar - The Silver Star (USA).cue", "Lunar - The Silver Star (USA)", 612e6, 21, 1, 1765600000],
 				["ARCADE", "Arcade", "mslugx.zip", "mslugx", 50e6, 1, 1, 1765000000],
 				["PICO8", "PICO-8", "celeste.p8.png", "celeste", 32768, 1, 1, 1764000000],
+				["SCUMMVM", "ScummVM", "Loom/loom.scummvm", "Loom", 9.4e6, 4, 1, 1763000000],
 			].filter((r) => !(demo.deleted && demo.deleted.has(r[2]))).map((r) => demo.renamed && demo.renamed[r[2]] ? [r[0], r[1], demo.renamed[r[2]], demo.renamed[r[2]].replace(/\.[^.]*$/, ""), ...r.slice(4)] : r).map(([tag, folder, file, name, bytes, files, discs, added], i) => ({ tag, folder, file, name, path: "/Volumes/ZYPEROS/Roms/" + folder + "/" + file, bytes, files, discs, added,
 				art: i % 3 === 2 ? null : 180000 + i * 41000, video: i < 2 ? 4.2e6 + i * 1e6 : null, saves: [2, 0, 5, 1, 0, 3, 0][i] || 0, favorite: i === 0 || i === 3,
 				// a sheet naming files the card hasn't (cardprob.rs)
@@ -11480,6 +11549,7 @@ function demo() {
 						g("Daxter (USA)", "PSP", 1.1e9, { why: "by reading the disc", makes: { PSP: ["same", "chd"] },
 							info: { makes: ["chd"], hive: {}, chd: 0.8e9, unpacked: 0, noFlac: true } }),
 						g("Tetris (World)", "GB", 32768, { why: "by extension: .gb" }),
+						g("Monkey Island", "SCUMMVM", 8.9e6, { files: 4, why: "by folder: a ScummVM game, copied whole", path: "/Users/you/Games/ScummVM/Monkey Island/monkey.scummvm" }),
 						g("Bonk's Adventure (USA)", "PCE", 393216, { why: "by extension: .pce" }),
 						g("Dracula X - Rondo of Blood (Japan)", "PCE", 612e6, { ext: "cue", files: 24, why: "by reading the disc", needs: { PCE: "PCE-disc" },
 							makes: { PCE: ["same", "hive", "chd"] }, info: { makes: ["hive", "chd"], hive: hive(60e6, 0.9), chd: 380e6, unpacked: 0, noFlac: true } }),

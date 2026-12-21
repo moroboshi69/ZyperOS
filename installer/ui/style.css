@@ -1752,6 +1752,11 @@ section[data-step=compress] #quality-card { margin: 0 0 10px; }
 .s-edit .s-facts td { width: 100%; }
 .s-edit input.s-name, .s-edit textarea.s-name { width: 100%; box-sizing: border-box; }
 .s-syn { resize: vertical; font-family: inherit; }
+/* A ScummVM game's .scummvm: its text in a box, Revert and Save under it (app.js, scummBox) */
+.s-scumm { width: 100%; box-sizing: border-box; font-size: 12.5px; padding: 6px 8px; border-radius: 6px; border: 1px solid var(--edge); background: var(--raised); color: var(--text); resize: vertical; }
+.s-scumm-acts { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
+.s-scumm-acts .s-note { margin: 0 auto 0 0; }
+.s-parts .s-num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .s-backup { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; border: 1px solid var(--edge); border-radius: 8px; }
 .s-backup p { margin: 0; }
 .s-bks { display: flex; flex-wrap: wrap; gap: 4px 16px; }

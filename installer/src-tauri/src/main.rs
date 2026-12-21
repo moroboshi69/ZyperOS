@@ -17,6 +17,7 @@ mod realcard;
 mod bios;
 mod albumart;
 mod cards;
+mod cardscumm;
 mod cardindex;
 mod cardbak;
 mod cardprob;
@@ -1754,6 +1755,30 @@ async fn card_add_missing(card: String, folder: String, file: String, name: Stri
     let volume = card_volume(&card)?;
     let picked = MISSING_PICK.lock().unwrap().remove(&name).ok_or_else(|| "Choose a file first.".to_string())?;
     tauri::async_runtime::spawn_blocking(move || swept(&volume, &folder, cardprob::add_missing(&volume, &folder, &file, &name, &picked))).await.map_err(|e| e.to_string())?
+}
+
+/// A ScummVM game on the computer: its files as they go on the card, and
+/// its .scummvm's text (games.rs, Scan::scummvm)
+#[tauri::command]
+async fn scummvm_info(app: AppHandle, scan: u64, id: usize) -> Result<games::Scumm, String> {
+    let state = app.state::<Games>();
+    let scan = scan_named(&state, scan)?;
+    scan.as_ref().expect("named").scummvm(id).ok_or_else(|| "That game isn't in the list anymore. Look through the folders again.".to_string())
+}
+
+/// A ScummVM game on the card: its folder's files, and its .scummvm's text
+/// (cardscumm.rs)
+#[tauri::command]
+async fn card_scummvm(card: String, file: String) -> Result<games::Scumm, String> {
+    let volume = card_volume(&card)?;
+    tauri::async_runtime::spawn_blocking(move || cardscumm::read(&volume, &file)).await.map_err(|e| e.to_string())?
+}
+
+/// A ScummVM game's .scummvm on the card written as `text`, at Copy Files
+#[tauri::command]
+async fn card_scummvm_save(card: String, file: String, text: String) -> Result<(), String> {
+    let volume = card_volume(&card)?;
+    tauri::async_runtime::spawn_blocking(move || swept(&volume, "ScummVM", cardscumm::save(&volume, &file, &text))).await.map_err(|e| e.to_string())?
 }
 
 /// `picked`, if Replace's dialog gave it
@@ -4074,7 +4099,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![test_build, import_detect, list_cards, latest_zyperos, installer_update, download_update,
                                                  restart_to_update, open_installer_releases, log_path, show_log, music_there, check_image, pick_image, pick_bios, find_bios, card_bios_delete, bios_info, card_usage, index_card, session::session_load, session::session_save, session::session_clear, games_room, measure_game, pm_prefetch, pm_prefetch_stop, session::made_kept, session::made_clear, pause_compressing, compress_ahead, track_open, track_read, track_close, cover_bytes, handheld_screen, compress_ahead_av, pick_av, scan_audio, card_audio, card_audio_delete, audio_bytes, video_encoder, open_games, eject_card, card_av_files, card_apply_changes, card_make_m3u, m3u_plan,
                                                  check_pico8, pick_pico8, portmaster_latest, boards, start,
-                                                 cancel, prefetch, prefetch_stop, handheld_release, pick_games, scan_games, card_games, art_fetch, art_kept, art_forget, pick_art_file, card_art_put, card_art_remove, pick_video_file, card_video_put, card_video_remove, card_game_info, card_media, card_badge, game_sha1, game_tracks, game_check, show_game, scan_media, scan_details, card_delete, card_rename, card_title, card_set, card_details, backup_folder, pick_backup_folder, card_backup, card_backup_stop, show_backup, game_parts, game_save_music, card_compress_offer, card_compress, card_compress_stop, pick_replace_file, card_replace_preview, card_replace, card_replace_stop, pick_missing_file, card_add_missing, stop_scan,
+                                                 cancel, prefetch, prefetch_stop, handheld_release, pick_games, scan_games, card_games, art_fetch, art_kept, art_forget, pick_art_file, card_art_put, card_art_remove, pick_video_file, card_video_put, card_video_remove, card_game_info, card_media, card_badge, game_sha1, game_tracks, game_check, show_game, scan_media, scan_details, card_delete, card_rename, card_title, card_set, card_details, backup_folder, pick_backup_folder, card_backup, card_backup_stop, show_backup, game_parts, game_save_music, card_compress_offer, card_compress, card_compress_stop, pick_replace_file, card_replace_preview, card_replace, card_replace_stop, pick_missing_file, card_add_missing, scummvm_info, card_scummvm, card_scummvm_save, stop_scan,
             pick_keep_folder,
             tags::tags_read, tags::tags_cover, tags::tags_write, soundfix::video_sound_check, soundfix::video_sound_fix, soundfix::card_sound_check, soundfix::card_sound_fix,
             games_check,
