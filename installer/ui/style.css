@@ -1276,6 +1276,8 @@ h1 { margin: 0 0 4px; font-size: var(--title); font-weight: 600; }
 .quality-ticks { display: flex; justify-content: space-between; padding: 0 6px; }
 .quality-ticks i { width: 2px; height: 6px; background: var(--edge); border-radius: var(--radius-bar); }
 .quality-ticks i.on { background: var(--accent); }
+/* Under a quality slider, what each end gives, as Beehive's Compress page has it */
+.quality-ends { display: flex; justify-content: space-between; margin-top: 4px; font-size: 12px; color: var(--text-soft); }
 .quality-descs span { display: none; margin: 6px 2px 0; }
 .quality-descs span.on { display: block; }
 /* Beehive's questions before a send, one at a time under the review */

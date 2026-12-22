@@ -4109,7 +4109,9 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		if (t.dataset.h !== html) { t.dataset.h = html; t.innerHTML = html; }
 	};
 	d.addEventListener("click", (e) => { if (e.target.closest && e.target.closest("[data-mk-bfind]")) { e.preventDefault(); const b = d.getElementById("bios-look"); if (b) b.click(); else toast("Opens a file picker to find the BIOS file"); } }, true);
-	// ---- the Compress page: an Artwork section, as Game Audio Quality: one slider for every kind, then each kind's own menu
+	// ---- the Compress page: an Artwork section, as Game Audio Quality: one slider for every kind, then each kind's own menu.
+	// Its slider, and Audio and Video's, run as Game Audio Quality's and Beehive's: smallest on the left, the original on
+	// the right (each level's index counts the other way, Original first, so the slider shows 4 - it)
 	const CZA_PIC = [["", "Original"], ["lossless", "Lossless"], ["sharp", "Sharp"], ["balanced", "Balanced"], ["smallest", "Smallest"]];
 	const CZA_VID = [["", "Original"], ["light", "Light"], ["balanced", "Balanced"], ["small", "Small"], ["smallest", "Smallest"]];
 	const CZA_DESC = ["Copied as they are.", "Smaller, with no change to the picture.", "Smaller. Looks the same on the handheld's screen.", "Much smaller. Small changes up close.", "Smallest. Some blur up close."];
@@ -4137,11 +4139,12 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 			el.innerHTML = `<div class="sec-head"><h3>Artwork</h3><span class="sec-sw">Compress<button type="button" class="sw" role="switch" id="mk-cza-sw" aria-label="Compress artwork"></button></span></div>
 				<div class="group mk-cza-q"><h2>Artwork Quality <span class="sys-count" id="mk-cza-name"></span></h2>
 				<input type="range" id="mk-cza-q" min="0" max="4" step="1" aria-label="Artwork Quality"><div class="quality-ticks mk-cza-ticks" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
+				<div class="quality-ends" aria-hidden="true"><span>Smaller files</span><span>Better pictures</span></div>
 				<p class="mk-cza-desc" id="mk-cza-desc"></p></div>
 				<div class="group"><div class="mk-cza-rows" id="mk-cza-rows"></div><p class="sec-total" id="mk-cza-total"></p></div>`;
 			(d.getElementById("cz-panes-in") || sec).append(el);
 			el.querySelector("#mk-cza-sw").onclick = () => { cza.on = !cza.on; czaApp(); czaDraw(); };
-			el.querySelector("#mk-cza-q").addEventListener("input", (e) => { cza.q = +e.target.value; for (const k of Object.keys(cza.k)) cza.k[k] = k === "videos" ? CZA_VMAP[cza.q] : cza.q; czaApp(); czaDraw(); });
+			el.querySelector("#mk-cza-q").addEventListener("input", (e) => { cza.q = 4 - e.target.value; for (const k of Object.keys(cza.k)) cza.k[k] = k === "videos" ? CZA_VMAP[cza.q] : cza.q; czaApp(); czaDraw(); });
 			el.addEventListener("change", (e) => { const m = e.target.closest("[data-czak]"); if (!m) return; cza.k[m.dataset.czak] = +m.value; czaApp(); czaDraw(); });
 		}
 		const ks = czaKinds().filter((x) => x.n);
@@ -4149,8 +4152,8 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		if (!ks.length) return;
 		const sw = el.querySelector("#mk-cza-sw"); sw.setAttribute("aria-checked", String(cza.on));
 		el.classList.toggle("off", !cza.on);
-		const q = el.querySelector("#mk-cza-q"); q.disabled = !cza.on; if (+q.value !== cza.q) q.value = cza.q;
-		el.querySelectorAll(".mk-cza-ticks i").forEach((t, i) => t.classList.toggle("on", cza.on && i === cza.q));
+		const q = el.querySelector("#mk-cza-q"); q.disabled = !cza.on; if (4 - q.value !== cza.q) q.value = 4 - cza.q;
+		el.querySelectorAll(".mk-cza-ticks i").forEach((t, i) => t.classList.toggle("on", cza.on && i === 4 - cza.q));
 		const mixed = ks.some((x) => cza.k[x.k] !== (x.vid ? CZA_VMAP[cza.q] : cza.q));
 		const nm = !cza.on ? "Off" : mixed ? "Custom" : CZA_PIC[cza.q][1];
 		const ne = el.querySelector("#mk-cza-name"); if (ne.textContent !== nm) ne.textContent = nm;
@@ -4550,15 +4553,16 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 				g = d.createElement("div"); g.className = "group mk-cza-q"; g.id = "mk-czav-q";
 				g.innerHTML = `<h2 id="mk-czav-head">Audio and Video Quality <span class="sys-count" id="mk-czav-name"></span></h2>
 					<input type="range" id="mk-czav-r" min="0" max="4" step="1" aria-label="Audio and Video Quality"><div class="quality-ticks mk-czav-ticks" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
+					<div class="quality-ends" aria-hidden="true"><span>Smaller files</span><span>Better sound and video</span></div>
 					<p class="mk-cza-desc" id="mk-czav-desc"></p>`;
 				sh.after(g);
-				g.querySelector("#mk-czav-r").addEventListener("input", (e) => { avq = +e.target.value; zApp.state.av.czAlbum.clear(); Object.assign(zApp.state.av.cz, AVQ[avq][2]); zApp.render(); });
+				g.querySelector("#mk-czav-r").addEventListener("input", (e) => { avq = 4 - e.target.value; zApp.state.av.czAlbum.clear(); Object.assign(zApp.state.av.cz, AVQ[avq][2]); zApp.render(); });
 			}
 			const c = zApp.state.av.cz, on = !c.copy;
 			const mixed = Object.entries(AVQ[avq][2]).some(([k, v]) => c[k] !== v) || [...zApp.state.av.czAlbum].some(([k, v]) => v !== c[k.split("|")[0]]);
 			g.classList.toggle("off", !on);
-			const r = g.querySelector("#mk-czav-r"); r.disabled = !on; if (+r.value !== avq) r.value = avq;
-			g.querySelectorAll(".mk-czav-ticks i").forEach((t, i) => t.classList.toggle("on", on && i === avq));
+			const r = g.querySelector("#mk-czav-r"); r.disabled = !on; if (4 - r.value !== avq) r.value = 4 - avq;
+			g.querySelectorAll(".mk-czav-ticks i").forEach((t, i) => t.classList.toggle("on", on && i === 4 - avq));
 			const nm = !on ? "Off" : mixed ? "Custom" : AVQ[avq][0];
 			const ne = g.querySelector("#mk-czav-name"); if (ne.textContent !== nm) ne.textContent = nm;
 			const ds = !on ? "Copied as they are. Unsupported files are still converted." : mixed ? "Each kind has its own setting below." : AVQ[avq][1];
