@@ -14,6 +14,7 @@ docs/superpowers/
 # copies them in before every build, from design/, res/web and site/
 /ui/fonts/
 /ui/3d/
+/ui/px/
 /ui/zyper.svg
 /ui/zyper-wrong.svg
 /ui/zyper-land.svg

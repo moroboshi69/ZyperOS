@@ -8,6 +8,8 @@ each one has a single home elsewhere, and this copies it from there.
     ui/zyper.svg, zyper-wrong.svg, zyper-land.svg, mark.svg, mark-light.svg
                                             Zyper and the lettering, from res/web
                                             (design/tools/genzyper.py writes them there)
+    ui/px/                                  the site's pixel icons the page shows, from
+                                            site/pixel/icons
     ui/3d/                                  the site's 3D handhelds: site/pixel2.js (the
                                             renderer), site/devices.json (each handheld's
                                             model, poster, frame and light), each model's
@@ -67,8 +69,13 @@ PLAIN = {
     'mark.svg': REPO / 'res' / 'web' / 'mark.svg',
     'mark-light.svg': REPO / 'res' / 'web' / 'mark-light.svg',
 }
+# The site's pixel icons where the page shows one, in place of its own mark
+# (design/tools/site-pixel-icons.py: 20 cells drawn at 4 pixels a cell, so
+# the page shows them at 20 px, one pixel a cell)
+for _icon in ('cart', 'boxart', 'pad'):
+    PLAIN[f'px/{_icon}.png'] = SITE / 'pixel' / 'icons' / f'{_icon}.png'
 # The folders this fills alone: anything else in them goes
-OWNED = ('fonts', '3d')
+OWNED = ('fonts', '3d', 'px')
 # The files site/pixel2.js needs from three.js, by their place in its package
 # (r186 on ships no .min.js: the module and its core as they are)
 THREE_FILES = ['LICENSE', 'package.json', 'build/three.module.js', 'build/three.core.js',
