@@ -325,18 +325,18 @@
 	const nextAfter = (step) => { const f = flow(selected()); return TRACK[f[f.indexOf(step) + 1]]; };
 	HEADS["imp-src"] = () => ["Migration Assistant", "Select what you're migrating from, and click " + nextAfter("imp-src") + ". To copy straight from a card, insert it first."];
 	HEADS["imp-backup"] = () => ["Card Backup", null];
-	HEADS["imp-new"] = () => ["Choose what to do", null];
+	HEADS["imp-new"] = () => ["Choose What to Do", null];
 	// (a card with no volume name, one a Mac doesn't mount, or one named as its system: said once)
 	const fromLine = () => { const n = M.from && M.from.card && M.from.card.name; return "From: " + srcName(M.from) + (n && n !== srcName(M.from) ? " · " + n : "") + (srcSize(M.from) ? " · " + srcSize(M.from) : ""); };
 	HEADS["imp-sum"] = () => ["Migration Settings", fromLine()];
 	// what the old system is, said whole: its card, or its backup on this computer
 	const fromWhat = () => !M.from ? "" : M.from.folder ? (M.from.os ? "the " + M.from.os + " backup" : "the backup")
 		: M.from.os ? "the " + M.from.os + " card" : "the old card";
-	HEADS["imp-review"] = () => ["Review the migration", "Copy selected items from " + fromWhat() + " to the ZyperOS card."];
+	HEADS["imp-review"] = () => ["Review the Migration", "Copy selected items from " + fromWhat() + " to the ZyperOS card."];
 	const newCard = () => M.picked && !M.later;
 	const hc = HEADS.card;
 	HEADS.card = (c) => !newCard() ? hc(c)
-		: ["Choose your ZyperOS destination card", "Insert the card you're migrating to, select it from the choices below, and click " + nextAfter("card") + "."];
+		: ["Choose Your ZyperOS Destination Card", "Insert the card you're migrating to, select it from the choices below, and click " + nextAfter("card") + "."];
 	const trackCard = TRACK.card;
 	Object.defineProperty(TRACK, "card", { get: () => !newCard() ? trackCard : "Destination Card", configurable: true });
 	const trackGames = TRACK.games;
@@ -457,7 +457,7 @@
 		const steps = [["Insert the card for the system you're migrating from", at === 0 ? (old ? srcName(old) + " · " + (old.card ? old.card.name : "") : backupOlds().length > 1 ? backupOlds().length + " old cards are in. Remove all but the one to back up." : "Remove any other card first.") : srcName(old) + " · " + srcSize(old)],
 			["Back up the " + (at === 0 ? "card" : name + " card"), at === 1 ? "Copying… " + M.pct + "%" : at > 1 && old && old.backedUp ? gb(old.backedUp.bytes) + " copied" : ""],
 			[M.later ? "Insert the ZyperOS card" : "Insert the destination card", at === 2 ? "Remove the " + name + " card." : ""],
-			[M.later ? "Migration Settings" : "Choose your ZyperOS destination card", ""]];
+			[M.later ? "Migration Settings" : "Choose Your ZyperOS Destination Card", ""]];
 		const bar = h("div", { class: "imp-bar" }, h("i"));
 		bar.firstChild.style.width = M.pct + "%";
 		s.replaceChildren(

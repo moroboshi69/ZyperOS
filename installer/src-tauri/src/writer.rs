@@ -321,8 +321,8 @@ fn add_games(head: &mut [u8], games: &Games) {
 
 /// The games partition formatted, with ZyperOS's own files in (seed.rs):
 /// the volume's bytes onto the card in chunks, then each of the seed's
-/// files where the volume puts it, as the image gives its bytes; then all of
-/// it read back and compared, as the image is. A file's bytes go on in
+/// files where the volume puts it, as the image gives its bytes; then, with
+/// `verify`, all of it read back and compared, as the image is. A file's bytes go on in
 /// whole sectors, as raw disks insist, its last padded with zeros inside its
 /// last cluster, and are compared by their SHA-256.
 fn write_volume(
@@ -331,12 +331,13 @@ fn write_volume(
     v: &crate::exfat::Volume,
     seed: Option<&crate::seed::Seed>,
     open: OpenImage,
+    verify: bool,
     progress: &mut dyn FnMut(Progress),
     cancelled: &dyn Fn() -> bool,
 ) -> Result<(), String> {
     use sha2::{Digest, Sha256};
     let seed_bytes = seed.map_or(0, |s| s.bytes);
-    let total = 2 * (v.len + seed_bytes);
+    let total = if verify { 2 * (v.len + seed_bytes) } else { v.len + seed_bytes };
     let mut buf = vec![0u8; CHUNK];
     let mut back = vec![0u8; CHUNK];
     progress(Progress::Formatting { done: 0, total });
@@ -389,6 +390,10 @@ fn write_volume(
         }
     }
     card.sync().map_err(|e| format!("Flushing the card: {e}"))?;
+    if !verify {
+        progress(Progress::Formatting { done: total, total });
+        return Ok(());
+    }
     card.drop_cache().map_err(|e| format!("Clearing the card's cache: {e}"))?;
     let failing = |pos: u64| {
         format!("The card didn't read back what was written, at byte {pos}. The card may be failing: try again, or use another card.")
@@ -593,13 +598,14 @@ fn skip_bytes(r: &mut dyn Read, n: u64) -> Result<(), String> {
     Ok(())
 }
 
-/// The image's bytes from..to onto the card at the same offsets, then read
-/// back and compared. `cancelled` is asked between chunks.
+/// The image's bytes from..to onto the card at the same offsets, then, with
+/// `verify`, read back and compared. `cancelled` is asked between chunks.
 fn write_span(
     card: &mut dyn Card,
     open: OpenImage,
     from: u64,
     to: u64,
+    verify: bool,
     progress: &mut dyn FnMut(Progress),
     cancelled: &dyn Fn() -> bool,
 ) -> Result<(), String> {
@@ -621,8 +627,12 @@ fn write_span(
         progress(Progress::Writing { done: at - from, total });
     }
     card.sync().map_err(|e| format!("Flushing the card: {e}"))?;
-    card.drop_cache().map_err(|e| format!("Clearing the card's cache: {e}"))?;
     drop(image);
+    // (the player's Verify data off: written and flushed, not read back)
+    if !verify {
+        return Ok(());
+    }
+    card.drop_cache().map_err(|e| format!("Clearing the card's cache: {e}"))?;
 
     let mut image = open().map_err(|e| format!("Opening the image: {e}"))?;
     let mut back = vec![0u8; CHUNK];
@@ -657,7 +667,8 @@ fn read_head(r: &mut dyn Read) -> Result<Vec<u8>, String> {
 }
 
 /// An update: the system part only, from `skip` to the end of partition
-/// `through`, after checking the card can take it.
+/// `through`, after checking the card can take it; always read back (Verify
+/// data is New Install's).
 pub fn update(
     card: &mut dyn Card,
     open: OpenImage,
@@ -671,24 +682,27 @@ pub fn update(
     let card_head = read_head(card)?;
     let image_head = read_head(&mut *open().map_err(|e| format!("Opening the image: {e}"))?)?;
     let span = plan_update(&image_head, image_len, &card_head, skip, through)?;
-    write_span(card, open, span.from, span.to, progress, cancelled)?;
+    write_span(card, open, span.from, span.to, true, progress, cancelled)?;
     Ok(span)
 }
 
 /// A fresh install: the whole image, a blank table first and the real one
 /// last (an MBR's sector, or a GPT's 34, fitted to the card's `card_bytes`),
 /// with the games partition made here. `image_len` must be a whole number
-/// of sectors.
+/// of sectors. `verify`: the image and the games partition read back and
+/// compared once written (the player's Verify data); the tables always are.
+#[allow(clippy::too_many_arguments)]
 pub fn fresh(
     card: &mut dyn Card,
     open: OpenImage,
     image_len: u64,
     card_bytes: u64,
     seed: Option<&crate::seed::Seed>,
+    verify: bool,
     progress: &mut dyn FnMut(Progress),
     cancelled: &dyn Fn() -> bool,
 ) -> Result<(), String> {
-    write_fresh(card, open, image_len, card_bytes, true, seed, progress, cancelled)
+    write_fresh(card, open, image_len, card_bytes, true, seed, verify, progress, cancelled)
 }
 
 /// The room for games a fresh install leaves on a card of `card_bytes`
@@ -717,10 +731,11 @@ pub fn fresh_system_only(
     open: OpenImage,
     image_len: u64,
     card_bytes: u64,
+    verify: bool,
     progress: &mut dyn FnMut(Progress),
     cancelled: &dyn Fn() -> bool,
 ) -> Result<(), String> {
-    write_fresh(card, open, image_len, card_bytes, false, None, progress, cancelled)
+    write_fresh(card, open, image_len, card_bytes, false, None, verify, progress, cancelled)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -731,6 +746,7 @@ fn write_fresh(
     card_bytes: u64,
     with_games: bool,
     seed: Option<&crate::seed::Seed>,
+    verify: bool,
     progress: &mut dyn FnMut(Progress),
     cancelled: &dyn Fn() -> bool,
 ) -> Result<(), String> {
@@ -769,7 +785,7 @@ fn write_fresh(
     empty[510..512].copy_from_slice(&[0x55, 0xAA]);
     card.write_all(&empty).map_err(|e| format!("Clearing the card's table: {e}"))?;
     card.sync().map_err(|e| format!("Flushing the card: {e}"))?;
-    write_span(card, open, table as u64, image_len, progress, cancelled)?;
+    write_span(card, open, table as u64, image_len, verify, progress, cancelled)?;
     if let Some((fitted_head, tail_at, tail, old_backup)) = fitted {
         // The image's own second header goes, the card's is written at its
         // end, and the primary last
@@ -778,12 +794,12 @@ fn write_fresh(
         }
         // The games partition, which may start over where that copy was
         if let (Some(g), Some(v)) = (&games, &volume) {
-            write_volume(card, g.part.start * SECTOR, v, seed, open, progress, cancelled)?;
+            write_volume(card, g.part.start * SECTOR, v, seed, open, verify, progress, cancelled)?;
         }
         put_checked(card, tail_at, &tail)?;
         head = fitted_head;
     } else if let (Some(g), Some(v)) = (&games, &volume) {
-        write_volume(card, g.part.start * SECTOR, v, seed, open, progress, cancelled)?;
+        write_volume(card, g.part.start * SECTOR, v, seed, open, verify, progress, cancelled)?;
     }
     put_checked(card, 0, &head)
 }
@@ -965,7 +981,7 @@ pub(crate) mod tests {
         let new = image(&parts, 3);
         let room = games_room(&opener(&new), new.len() as u64, FRESH_LEN as u64, None).unwrap().unwrap();
         let mut c = fresh_card(&image(&parts, 1));
-        fresh(&mut c, &opener(&new), new.len() as u64, FRESH_LEN as u64, None, &mut |_| {}, &|| false).unwrap();
+        fresh(&mut c, &opener(&new), new.len() as u64, FRESH_LEN as u64, None, true, &mut |_| {}, &|| false).unwrap();
         let after = c.data.into_inner();
         // The volume as written: its clusters, less those its bitmap (at the
         // heap's start) has in use
@@ -984,7 +1000,7 @@ pub(crate) mod tests {
         let new = image(&parts, 3);
         let mut c = fresh_card(&image(&parts, 1));
         let mut seen = Vec::new();
-        fresh(&mut c, &opener(&new), new.len() as u64, FRESH_LEN as u64, None, &mut |p| seen.push(p), &|| false).unwrap();
+        fresh(&mut c, &opener(&new), new.len() as u64, FRESH_LEN as u64, None, true, &mut |p| seen.push(p), &|| false).unwrap();
         let after = c.data.into_inner();
         assert_eq!(after[512..new.len()], new[512..], "the whole image");
         assert_eq!(after[..446 + 32], new[..446 + 32], "its table's first two entries");
@@ -994,11 +1010,27 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn verify_data_off_writes_the_same_card_and_reads_nothing_back() {
+        let parts = [Some(BOOT), Some(ROOT)];
+        let new = image(&parts, 3);
+        let mut on = fresh_card(&image(&parts, 1));
+        fresh(&mut on, &opener(&new), new.len() as u64, FRESH_LEN as u64, None, true, &mut |_| {}, &|| false).unwrap();
+        let mut off = fresh_card(&image(&parts, 1));
+        let mut seen = Vec::new();
+        fresh(&mut off, &opener(&new), new.len() as u64, FRESH_LEN as u64, None, false, &mut |p| seen.push(p), &|| false).unwrap();
+        let (on, off) = (on.data.into_inner(), off.data.into_inner());
+        // (the games partition's serial and time are each install's own)
+        assert_eq!(on[..8192 * 512], off[..8192 * 512], "the same table and image");
+        assert!(!seen.iter().any(|p| matches!(p, Progress::Checking { .. })), "no read-back");
+        assert!(matches!(seen.last(), Some(Progress::Formatting { done, total }) if done == total));
+    }
+
+    #[test]
     fn a_fresh_install_adds_the_games_partition_as_datapart_would() {
         let parts = [Some(BOOT), Some(ROOT)];
         let new = image(&parts, 3);
         let mut c = fresh_card(&image(&parts, 1));
-        fresh(&mut c, &opener(&new), new.len() as u64, FRESH_LEN as u64, None, &mut |_| {}, &|| false).unwrap();
+        fresh(&mut c, &opener(&new), new.len() as u64, FRESH_LEN as u64, None, true, &mut |_| {}, &|| false).unwrap();
         let after = c.data.into_inner();
         // Entry 3, after root on a 4 MiB boundary, to the card's last sector
         let total = (FRESH_LEN / 512) as u64;
@@ -1025,7 +1057,7 @@ pub(crate) mod tests {
         let seed = crate::seed::read(&opener(&new), &mut |_, _| {}, &|| false).unwrap().unwrap();
         let mut c = fresh_card(&image(&[Some(BOOT), Some(ROOT)], 1));
         let mut seen = Vec::new();
-        fresh(&mut c, &opener(&new), new.len() as u64, FRESH_LEN as u64, Some(&seed), &mut |p| seen.push(p), &|| false).unwrap();
+        fresh(&mut c, &opener(&new), new.len() as u64, FRESH_LEN as u64, Some(&seed), true, &mut |p| seen.push(p), &|| false).unwrap();
         let after = c.data.into_inner();
         assert_exfat(&after, 8192, (FRESH_LEN / 512) as u64 - 8192);
         // Each file at a cluster's start in the games partition
@@ -1049,12 +1081,12 @@ pub(crate) mod tests {
         // A byte in the launcher's clusters, past the folders
         let mut c = fresh_card(&image(&[Some(BOOT), Some(ROOT)], 1));
         let mut probe = fresh_card(&image(&[Some(BOOT), Some(ROOT)], 1));
-        fresh(&mut probe, &opener(&new), new.len() as u64, FRESH_LEN as u64, Some(&seed), &mut |_| {}, &|| false).unwrap();
+        fresh(&mut probe, &opener(&new), new.len() as u64, FRESH_LEN as u64, Some(&seed), true, &mut |_| {}, &|| false).unwrap();
         let after = probe.data.into_inner();
         let elf: Vec<u8> = (0..300_000).map(|i| (i % 251) as u8).collect();
         let o = (8192 * 512..after.len()).step_by(32768).find(|&o| after[o..].starts_with(&elf)).unwrap();
         c.corrupt_at = Some(o as u64 + 1000);
-        let err = fresh(&mut c, &opener(&new), new.len() as u64, FRESH_LEN as u64, Some(&seed), &mut |_| {}, &|| false).unwrap_err();
+        let err = fresh(&mut c, &opener(&new), new.len() as u64, FRESH_LEN as u64, Some(&seed), true, &mut |_| {}, &|| false).unwrap_err();
         assert!(err.contains("didn't read back"), "{err}");
         assert_eq!(partitions(&c.data.into_inner()[..512]), Some([None; 4]), "no table");
     }
@@ -1065,7 +1097,7 @@ pub(crate) mod tests {
         // handheld's first start adds it
         let new = image(&[Some(BOOT), Some(ROOT), None, None], 3);
         let mut c = card(vec![0xEE; FRESH_LEN]);
-        fresh_system_only(&mut c, &opener(&new), new.len() as u64, FRESH_LEN as u64, &mut |_| {}, &|| false).unwrap();
+        fresh_system_only(&mut c, &opener(&new), new.len() as u64, FRESH_LEN as u64, true, &mut |_| {}, &|| false).unwrap();
         let after = c.data.into_inner();
         let parts = partitions(&after[..512]).unwrap();
         assert_eq!(parts[0], Some(BOOT));
@@ -1082,7 +1114,7 @@ pub(crate) mod tests {
         let new = image(&parts, 3);
         let len = FRESH_LEN + 8192 * 512;
         let mut c = card(vec![0xEE; len]);
-        fresh(&mut c, &opener(&new), new.len() as u64, len as u64, None, &mut |_| {}, &|| false).unwrap();
+        fresh(&mut c, &opener(&new), new.len() as u64, len as u64, None, true, &mut |_| {}, &|| false).unwrap();
         let after = c.data.into_inner();
         let total = (len / 512) as u64;
         assert_eq!(partitions(&after[..512]).unwrap()[2], Some(Partition { kind: 0x07, start: 16384, sectors: total - 16384 }));
@@ -1094,7 +1126,7 @@ pub(crate) mod tests {
         let new = image(&[Some(BOOT), Some(ROOT), Some(third)], 3);
         let mut c = fresh_card(&image(&[Some(BOOT), Some(ROOT)], 1));
         let before = c.data.get_ref().clone();
-        let err = fresh(&mut c, &opener(&new), new.len() as u64, FRESH_LEN as u64, None, &mut |_| {}, &|| false).unwrap_err();
+        let err = fresh(&mut c, &opener(&new), new.len() as u64, FRESH_LEN as u64, None, true, &mut |_| {}, &|| false).unwrap_err();
         assert!(err.contains("isn't laid out"), "{err}");
         assert!(c.data.into_inner() == before, "a refusal wrote to the card");
     }
@@ -1105,7 +1137,7 @@ pub(crate) mod tests {
         let new = image(&parts, 3);
         let mut c = card(booted(&image(&parts, 1)));
         let before = c.data.get_ref().clone();
-        let err = fresh(&mut c, &opener(&new), new.len() as u64, CARD_LEN as u64, None, &mut |_| {}, &|| false).unwrap_err();
+        let err = fresh(&mut c, &opener(&new), new.len() as u64, CARD_LEN as u64, None, true, &mut |_| {}, &|| false).unwrap_err();
         assert!(err.contains("too small"), "{err}");
         assert!(c.data.into_inner() == before, "a refusal wrote to the card");
     }
@@ -1116,7 +1148,7 @@ pub(crate) mod tests {
         let new = image(&parts, 3);
         let mut c = fresh_card(&image(&parts, 1));
         c.fail_after = Some(40_000);
-        assert!(fresh(&mut c, &opener(&new), new.len() as u64, FRESH_LEN as u64, None, &mut |_| {}, &|| false).is_err());
+        assert!(fresh(&mut c, &opener(&new), new.len() as u64, FRESH_LEN as u64, None, true, &mut |_| {}, &|| false).is_err());
         let after = c.data.into_inner();
         assert_eq!(partitions(&after[..512]), Some([None; 4]), "an empty table, not a half system");
     }
@@ -1340,7 +1372,7 @@ pub(crate) mod tests {
     fn a_brick_fresh_install_fits_the_gpt_to_the_card() {
         let new = gpt_image(3);
         let mut c = card(gpt_booted(&gpt_image(1)));
-        fresh(&mut c, &opener(&new), new.len() as u64, G_CARD_LEN as u64, None, &mut |_| {}, &|| false).unwrap();
+        fresh(&mut c, &opener(&new), new.len() as u64, G_CARD_LEN as u64, None, true, &mut |_| {}, &|| false).unwrap();
         let after = c.data.into_inner();
         let last = (G_CARD_LEN / 512 - 1) as u64;
         let u64_at = |o: usize| u64::from_le_bytes(after[o..o + 8].try_into().unwrap());
@@ -1375,7 +1407,7 @@ pub(crate) mod tests {
         let new = gpt_image_b(3);
         let mut c = card(gpt_booted(&gpt_image(1)));
         c.data.get_mut().resize(G_FRESH_LEN, 0xEE);
-        fresh(&mut c, &opener(&new), new.len() as u64, G_FRESH_LEN as u64, None, &mut |_| {}, &|| false).unwrap();
+        fresh(&mut c, &opener(&new), new.len() as u64, G_FRESH_LEN as u64, None, true, &mut |_| {}, &|| false).unwrap();
         let after = c.data.into_inner();
         // Entry 5, after root B on a 4 MiB boundary, to the last 1 MiB
         // boundary before the second copy (sfdisk --append)
@@ -1407,11 +1439,11 @@ pub(crate) mod tests {
         let new = seeded_image(3);
         let seed = crate::seed::read(&opener(&new), &mut |_, _| {}, &|| false).unwrap().unwrap();
         let mut c = card(vec![0; len]);
-        fresh(&mut c, &opener(&new), new.len() as u64, len as u64, Some(&seed), &mut |_| {}, &|| false).unwrap();
+        fresh(&mut c, &opener(&new), new.len() as u64, len as u64, Some(&seed), true, &mut |_| {}, &|| false).unwrap();
         std::fs::write(dir.join("mbr.img"), c.data.into_inner()).unwrap();
         let new = gpt_image_b(3);
         let mut c = card(vec![0; len]);
-        fresh(&mut c, &opener(&new), new.len() as u64, len as u64, None, &mut |_| {}, &|| false).unwrap();
+        fresh(&mut c, &opener(&new), new.len() as u64, len as u64, None, true, &mut |_| {}, &|| false).unwrap();
         std::fs::write(dir.join("gpt.img"), c.data.into_inner()).unwrap();
     }
 
@@ -1438,7 +1470,7 @@ pub(crate) mod tests {
         let mut card = std::fs::OpenOptions::new().read(true).write(true).create(true).truncate(true).open(&out).unwrap();
         card.set_len(gb << 30).unwrap();
         let t = std::time::Instant::now();
-        fresh(&mut card, &open, len, gb << 30, seed.as_ref(), &mut |_| {}, &|| false).unwrap();
+        fresh(&mut card, &open, len, gb << 30, seed.as_ref(), true, &mut |_| {}, &|| false).unwrap();
         println!("written in {:?}", t.elapsed());
     }
 
@@ -1452,7 +1484,7 @@ pub(crate) mod tests {
         let new = gpt_image(3);
         let before = gpt_booted(&gpt_image(1));
         let mut c = card(before.clone());
-        assert!(fresh(&mut c, &opener(&new), new.len() as u64, 200 * 512, None, &mut |_| {}, &|| false).unwrap_err().contains("too small"));
+        assert!(fresh(&mut c, &opener(&new), new.len() as u64, 200 * 512, None, true, &mut |_| {}, &|| false).unwrap_err().contains("too small"));
         assert!(c.data.into_inner() == before);
     }
 
@@ -1461,7 +1493,7 @@ pub(crate) mod tests {
         let new = gpt_image(3);
         let mut c = card(gpt_booted(&gpt_image(1)));
         c.fail_after = Some(60_000);
-        assert!(fresh(&mut c, &opener(&new), new.len() as u64, G_CARD_LEN as u64, None, &mut |_| {}, &|| false).is_err());
+        assert!(fresh(&mut c, &opener(&new), new.len() as u64, G_CARD_LEN as u64, None, true, &mut |_| {}, &|| false).is_err());
         let after = c.data.into_inner();
         assert_eq!(partitions(&after[..512]), Some([None; 4]), "an empty MBR");
         assert!(gpt_partitions(&after[..34 * 512]).is_none(), "and no GPT header");

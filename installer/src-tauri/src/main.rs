@@ -2689,6 +2689,7 @@ fn write(
     portmaster: bool,
     board: Option<&str>,
     home_off: &[String],
+    verify: bool,
     cache: Option<&Path>,
     prefetched: Option<&prefetch::Prefetch>,
     progress: &mut dyn FnMut(writer::Progress),
@@ -2737,7 +2738,7 @@ fn write(
         }
         // A handheld another's image carries is named in its card's file
         let handheld = device.carried().then(|| device.id());
-        install::run(card_id, action, &path, card_size, &closed, rides, board, handheld, home_off, progress, cancel)
+        install::run(card_id, action, &path, card_size, &closed, rides, board, handheld, home_off, verify, progress, cancel)
     });
     // A download goes once written; a write that failed gives it back to
     // the prefetch, so trying again doesn't download it again
@@ -4037,8 +4038,10 @@ fn start(app: AppHandle, running: State<Running>, card: String, size: u64, devic
          systems_off: Option<Vec<String>>, games: Option<Vec<games::Pick>>, keep: Option<String>,
          bios: Option<Vec<bios::Pick>>, scan: Option<u64>, media: Option<esmedia::Bring>, check: Option<bool>,
          resume: Option<bool>, card_art: Option<Vec<CardArt>>, audio: Option<Vec<audio::Pick>>,
-         migration: Option<migcopy::Migration>)
+         migration: Option<migcopy::Migration>, verify: Option<bool>)
          -> Result<(), String> {
+    // Verify data: on unless the player turned it off (a fresh install's only)
+    let verify = verify.unwrap_or(true);
     let zip = pico8;
     let portmaster = portmaster.unwrap_or(false);
     let device = cards::Device::from_id(&device).ok_or("Unknown device")?;
@@ -4236,7 +4239,7 @@ fn start(app: AppHandle, running: State<Running>, card: String, size: u64, devic
                     let pm_first = matches!(action, install::Action::Fresh | install::Action::Update) && portmaster;
                     let first = if pm_first { portmaster_file(cache.as_deref(), &mut progress, &cancel).map(|_| ()) } else { Ok(()) };
                     first.and_then(|()| write(&card, size, device, action, local, zip, portmaster && !pm_first, r36s_board.as_deref(), &home_off,
-                                              cache.as_deref(), app.try_state::<prefetch::Prefetch>().as_deref(), &mut progress, &cancel))
+                                              verify, cache.as_deref(), app.try_state::<prefetch::Prefetch>().as_deref(), &mut progress, &cancel))
                 }
             }))
         .unwrap_or_else(|p| Err(format!("The installer stopped unexpectedly ({}). Its log has the details.", applog::panic_text(&*p))));

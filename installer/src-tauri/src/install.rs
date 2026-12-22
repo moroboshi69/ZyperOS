@@ -79,7 +79,9 @@ type BootOver = (u64, std::sync::Arc<Vec<u8>>);
 /// lines in its r36s-boot.txt (carried.rs; None for every other); `home_off`
 /// the systems an erase leaves
 /// off the home, which go in that partition's zyperos-home.txt (home.rs;
-/// none for every system on, and never for an update).
+/// none for every system on, and never for an update); `verify` the
+/// player's Verify data, a fresh install's image and games partition read
+/// back once written (an update's always is).
 #[allow(clippy::too_many_arguments)]
 pub fn write_here(
     card_id: &str,
@@ -91,6 +93,7 @@ pub fn write_here(
     board: Option<&str>,
     handheld: Option<&str>,
     home_off: &[String],
+    verify: bool,
     progress: &mut dyn FnMut(Progress),
     cancel: &AtomicBool,
 ) -> Result<(), String> {
@@ -215,9 +218,9 @@ pub fn write_here(
     let result = match skip {
         Some(skip) => crate::writer::update(&mut card, &open, len, skip, ROOT, progress, &cancelled).map(|_| ()),
         None if action == Action::FreshLater => {
-            crate::writer::fresh_system_only(&mut card, &open, len, card_bytes, progress, &cancelled)
+            crate::writer::fresh_system_only(&mut card, &open, len, card_bytes, verify, progress, &cancelled)
         }
-        None => crate::writer::fresh(&mut card, &open, len, card_bytes, seed.as_ref(), progress, &cancelled),
+        None => crate::writer::fresh(&mut card, &open, len, card_bytes, seed.as_ref(), verify, progress, &cancelled),
     };
     crate::device::close(card, card_id);
     result
@@ -235,13 +238,14 @@ pub fn run(
     board: Option<&str>,
     handheld: Option<&str>,
     home_off: &[String],
+    verify: bool,
     progress: &mut dyn FnMut(Progress),
     cancel: &AtomicBool,
 ) -> Result<(), String> {
     #[cfg(target_os = "linux")]
-    return run_helper(card_id, action, source, card_bytes, closed, pico8, board, handheld, home_off, progress, cancel);
+    return run_helper(card_id, action, source, card_bytes, closed, pico8, board, handheld, home_off, verify, progress, cancel);
     #[cfg(not(target_os = "linux"))]
-    return write_here(card_id, action, source, card_bytes, closed, pico8, board, handheld, home_off, progress, cancel);
+    return write_here(card_id, action, source, card_bytes, closed, pico8, board, handheld, home_off, verify, progress, cancel);
 }
 
 /// No PICO-8 zip, in the helper's arguments; no board; no carried handheld;
@@ -266,6 +270,12 @@ fn home_from_arg(arg: &str) -> Vec<String> {
     if arg == NO_HOME { Vec::new() } else { arg.split(',').map(str::to_string).collect() }
 }
 
+/// Verify data, in the helper's arguments
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+const VERIFY: &str = "verify";
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+const NO_VERIFY: &str = "no-verify";
+
 /// Linux: pkexec runs this program again as root with `--write`, which asks
 /// for the password through the desktop's own prompt.
 #[cfg(target_os = "linux")]
@@ -280,6 +290,7 @@ fn run_helper(
     board: Option<&str>,
     handheld: Option<&str>,
     home_off: &[String],
+    verify: bool,
     progress: &mut dyn FnMut(Progress),
     cancel: &AtomicBool,
 ) -> Result<(), String> {
@@ -295,6 +306,7 @@ fn run_helper(
         .arg(board.unwrap_or(NO_BOARD))
         .arg(handheld.unwrap_or(NO_HANDHELD))
         .arg(home_arg(home_off))
+        .arg(if verify { VERIFY } else { NO_VERIFY })
         .args(&closed.files)
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -359,19 +371,19 @@ fn parse_line(line: &str) -> Option<Line> {
 }
 
 /// The helper: `--write update|fresh CARD SOURCE CARD_BYTES
-/// PICO8 BOARD HANDHELD HOME [CLOSED...]`, run as root on Linux; PICO8 the
+/// PICO8 BOARD HANDHELD HOME VERIFY [CLOSED...]`, run as root on Linux; PICO8 the
 /// player's PICO-8 zip for a card that never started, or `-`, BOARD the
 /// R36S's board whose lines go in its r36s-boot.txt (r36s::writes) or a
 /// handheld's panel for its own boot file (panels::writes), or `-`,
 /// HANDHELD a handheld the image carries, for its brick-boot.txt
 /// (carried.rs), or `-`, HOME the tags of the
-/// systems an erase leaves off the home, with commas (home.rs), or `-`, and
-/// CLOSED the closed files the window fetched and checked. It reads the
+/// systems an erase leaves off the home, with commas (home.rs), or `-`,
+/// VERIFY `verify` or `no-verify` (the player's Verify data), and CLOSED the closed files the window fetched and checked. It reads the
 /// image's lists of them itself, and checks each against them again.
 /// Prints progress at most every few hundred milliseconds.
 pub fn helper(args: &[String]) -> i32 {
-    let usage = "usage: zyperos-installer --write update|fresh CARD SOURCE CARD_BYTES PICO8|- BOARD|- HANDHELD|- HOME|- [CLOSED...]";
-    let (Some(action), Some(card), Some(source), Some(card_bytes), Some(pico8), Some(board), Some(handheld), Some(home)) = (
+    let usage = "usage: zyperos-installer --write update|fresh CARD SOURCE CARD_BYTES PICO8|- BOARD|- HANDHELD|- HOME|- verify|no-verify [CLOSED...]";
+    let (Some(action), Some(card), Some(source), Some(card_bytes), Some(pico8), Some(board), Some(handheld), Some(home), Some(verify)) = (
         args.first().and_then(|a| Action::parse(a)),
         args.get(1),
         args.get(2).map(PathBuf::from),
@@ -380,6 +392,11 @@ pub fn helper(args: &[String]) -> i32 {
         args.get(5).map(String::as_str),
         args.get(6).map(String::as_str),
         args.get(7).map(|a| home_from_arg(a)),
+        args.get(8).and_then(|a| match a.as_str() {
+            VERIFY => Some(true),
+            NO_VERIFY => Some(false),
+            _ => None,
+        }),
     ) else {
         eprintln!("{usage}");
         return 2;
@@ -395,7 +412,7 @@ pub fn helper(args: &[String]) -> i32 {
         eprintln!("{usage}");
         return 2;
     }
-    let files: Vec<PathBuf> = args.iter().skip(8).map(PathBuf::from).collect();
+    let files: Vec<PathBuf> = args.iter().skip(9).map(PathBuf::from).collect();
     let mut last = std::time::Instant::now();
     let mut last_word = "";
     let mut progress = |p: Progress| {
@@ -433,7 +450,7 @@ pub fn helper(args: &[String]) -> i32 {
     let closed = needed_by(&source, &mut |done, total| progress(Progress::Reading { done, total }))
         .map(|list| crate::closed::Fetched { list, files });
     match closed.and_then(|closed| {
-        write_here(card, action, &source, card_bytes, &closed, pico8.as_deref(), board, handheld, &home, &mut progress, &never)
+        write_here(card, action, &source, card_bytes, &closed, pico8.as_deref(), board, handheld, &home, verify, &mut progress, &never)
     }) {
         Ok(()) => {
             println!("ok");

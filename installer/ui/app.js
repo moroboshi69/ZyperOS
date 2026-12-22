@@ -267,6 +267,8 @@ const state = {
 	actionByHand: false,   // the action picked on What to do, not guessed from the card
 	// The review's box, selected for this card ("id size"), for an erase
 	eraseFor: null,
+	// New Install's Verify data: the card read back once written
+	verifyData: true,
 	// The steps of the last write, for the track while it runs and after
 	lastFlow: [],
 	// The furthest step seen (its place in FLOW): the track goes back to any
@@ -899,15 +901,21 @@ function flow(card) {
 // done or failed, f (0 to 1), error, copy (Save to Card clicked), over }
 
 // The write's phases, as one share of the whole: the image written, read
-// back, then the games partition written and read back (writer.rs)
+// back, then the games partition written and read back (writer.rs); with
+// Verify data off, nothing read back
 const INSTALL_PHASES = { reading: [0, 0], fetching: [0, 0], downloading: [0, 0], verifying: [0, 0], seed: [0, 0],
 	writing: [0, 0.6], checking: [0.6, 0.8], formatting: [0.8, 1] };
+const INSTALL_PHASES_UNCHECKED = { ...INSTALL_PHASES, writing: [0, 0.75], checking: [0.75, 0.75], formatting: [0.75, 1] };
 function installProgress(p) {
 	const s = state.install;
-	const [a, b] = INSTALL_PHASES[p.phase];
+	const [a, b] = (s.verify === false ? INSTALL_PHASES_UNCHECKED : INSTALL_PHASES)[p.phase];
 	const part = p.total ? p.done / p.total : 0;
 	s.f = Math.max(s.f, a + (b - a) * part);
-	s.how = p.phase === "checking" || (p.phase === "formatting" && part >= 0.5) ? "check" : "write";
+	// (the time left measured from the first progress: the image's own
+	// download and check before it count for nothing)
+	if (s.f > 0 && !s.moving) s.moving = [Date.now(), s.f];
+	s.part = p.total ? [p.done, p.total] : null;
+	s.how = p.phase === "checking" || (p.phase === "formatting" && s.verify !== false && part >= 0.5) ? "check" : "write";
 	if (p.phase === "writing" && p.total) s.bytes = [p.done, p.total];
 	s.phase = p.phase;
 	if (state.screen === "working" && s.copy) scenes.progress(part * 100, SCENE_WHAT[p.phase]);
@@ -976,7 +984,11 @@ function showOpened(t) {
 	opening?.stop();
 	const anc = [];
 	for (let e = t; e && e !== document.body; e = e.parentElement) anc.push([e, e.getBoundingClientRect().height]);
-	const busy = () => document.getAnimations().some((a) => a.playState === "running" && a.effect && isFinite(a.effect.getComputedTiming().endTime));
+	// (what's moving in the scrolling part the click was in: the cue's arrow and the footer's marquee play on and on
+	// outside it, and counted, kept this watching until a picker's folders filled the page, which then scrolled)
+	const area = anc.map(([e]) => e).find((e) => /auto|scroll/.test(getComputedStyle(e).overflowY)) || document.body;
+	const busy = () => document.getAnimations().some((a) => a.playState === "running" && a.effect && isFinite(a.effect.getComputedTiming().endTime)
+		&& a.effect.target && area.contains(a.effect.target));
 	let quiet = 0, raf = 0;
 	const stop = () => { cancelAnimationFrame(raf); for (const k of ["wheel", "pointerdown", "keydown"]) removeEventListener(k, stop, true); if (opening && opening.stop === stop) opening = null; };
 	const frame = () => {
@@ -1268,7 +1280,7 @@ async function copyFiles() {
 	if (picks.length) sessionMark(true);
 	state.lastFlow = flow(card);
 	state.job = { ...c, card, action: "fresh", gamesNow: true, picks, local: false, wrote: false, copied: false, pmCopied: false,
-		phase: null, samples: [], release: s.release, started: s.started, skipped: nothing };
+		phase: null, samples: [], release: s.release, started: s.started, skipped: nothing, verify: s.verify };
 	s.copy = true;
 	state.games.copied = null;
 	state.avDone = 0;
@@ -1391,21 +1403,28 @@ function installPanel() {
 	const on = !!s && s.copy && state.screen === "working";
 	$("zy-lane").hidden = !on;
 	if (!on) return;
-	const failed = s.how === "failed", done = s.how === "done", check = s.how === "check";
+	const failed = s.how === "failed", done = s.how === "done";
 	// (until ZyperOS is on, the panel is the page's only progress: the old
 	// page's lines and bar wait; after, a copy with no games uses them)
 	$("working").classList.toggle("install-wait", !done);
 	const pct = Math.round(s.f * 100) + "%";
 	const set = (id, t) => { if ($(id).textContent !== t) $(id).textContent = t; };
 	set("zy-release", s.release ? String(s.release).replace(/^v/, "") : "");
+	// (the step it is on, by its own name: the image written, then read back,
+	// then the games partition made)
+	const step = s.phase === "formatting" ? "Making the games partition" : s.phase === "checking" ? "Verifying data"
+		: s.phase && s.phase !== "writing" ? WORDS[s.phase][0] : "Installing ZyperOS";
 	set("zy-now", failed ? "Installing ZyperOS failed: " + s.error.replace(/\.$/, "") + ". Nothing was copied to it."
-		: done ? "Installed ✓" : (check ? "Checking · " : "Installing · ") + pct);
+		: done ? "Installed ✓" : step + " · " + pct);
 	$("zy-now").classList.toggle("warn", failed);
 	// (its figures' line kept only while there are figures to come)
 	$("zy-lane").classList.toggle("over", failed || done);
 	$("zy-bar").style.width = (failed ? 0 : s.f * 100) + "%";
-	set("zy-figs", failed || done ? "" : check ? "Reading the card back to check it"
-		: s.bytes ? MB(s.bytes[0]) + " of " + MB(s.bytes[1]) + " MB" : "");
+	// (its MB where the step has them, the time so far, and about how long is
+	// left of the whole, from how fast it has gone since it began to move)
+	const mb = ["writing", "checking"].includes(s.phase) && s.part ? MB(s.part[0]) + " of " + MB(s.part[1]) + " MB" : "";
+	const m = s.moving, left = m && s.f > m[1] ? (Date.now() - m[0]) / 1000 * (1 - s.f) / (s.f - m[1]) : NaN;
+	set("zy-figs", failed || done ? "" : [mb, sofar((Date.now() - s.started) / 1000)].filter(Boolean).join(" · ") + eta(left));
 	// Zyper's scene for the install's phase, as the install page had it:
 	// bones while it's written, the hydrant while it's read back, the sock
 	// while the games partition is made; held still once it failed (its
@@ -1677,20 +1696,20 @@ function setOn(group, value) {
 
 const HEADS = {
 	// (renderDevice sets its subtitle)
-	device: () => ["Choose your handheld", null],
+	device: () => ["Choose Your Handheld", null],
 	setup: () => ["Games: Now or Later", null],
 	// With no card, the empty box says what to do
-	card: () => ["Choose your card", state.cards.length ? "Cards appear here when inserted." : null],
+	card: () => ["Choose Your Card", state.cards.length ? "Cards appear here when inserted." : null],
 	// (its card's line runs in the marquee: the user, 2026-12-21)
-	action: () => ["Choose what to do", null],
-	board: () => [PANELS[state.device] ? "Choose your screen panel" : "Choose your board",
+	action: () => ["Choose What to Do", null],
+	board: () => [PANELS[state.device] ? "Choose Your Screen Panel" : "Choose Your Board",
 		// An update keeps what the card has (boardKept)
 		state.action === "update" ? "An update keeps the card's " + (PANELS[state.device] ? "panel" : "board") + ". Choose one only to change it." : null],
-	source: () => ["Choose your ZyperOS", !state.release && state.releaseError ? "No release can be downloaded now: choose an image file."
+	source: () => ["Choose Your ZyperOS", !state.release && state.releaseError ? "No release can be downloaded now: choose an image file."
 		: state.release && state.devices && !state.devices.includes(state.device)
 			? "The latest release has no card image for " + THE[state.device] + ": choose an image file for it."
 			: null],
-	games: () => state.basic ? ["Choose your files", null] : ["Add Files", gamesWithUpdate() ? "Optional. Add the folders your games and BIOS files are in, or choose Review to update without them."
+	games: () => state.basic ? ["Choose Your Files", null] : ["Add Files", gamesWithUpdate() ? "Optional. Add the folders your games and BIOS files are in, or choose Review to update without them."
 		: "Add the folders your games and BIOS files are in. Each game is copied to its system's shelf, and each BIOS file to the card's Bios folder."],
 	compress: () => ["Compression Settings", null],
 	summary: () => ["Review", null],
@@ -1996,7 +2015,7 @@ function statusJobs() {
 				title: s.error + " Go back to Review to install again." }
 			: s.how === "done" ? { state: "done", label: "ZyperOS installed", pct: "", frac: 1, title: "ZyperOS" + rel + " is on the card. Save to Card copies your files." }
 			: { state: "down", label: (s.how === "check" ? "Checking" : "Installing") + " ZyperOS ·", pct, frac: s.f,
-				title: (s.how === "check" ? "Reading the card back to check ZyperOS" + rel : "Installing ZyperOS" + rel) + " · " + pct + ". Your files are copied once it's done." }) });
+				title: (s.how === "check" ? "Verifying ZyperOS's data" + rel : "Installing ZyperOS" + rel) + " · " + pct + ". Your files are copied once it's done." }) });
 	}
 	// Adding files: each panel's whole job, its ring up top (the panel's bars
 	// are its part and its game)
@@ -2947,6 +2966,8 @@ function renderReview(card) {
 	}));
 	$("review-box").classList.toggle("erase", fresh);
 	$("erase-row").hidden = !fresh;
+	$("verify-data-row").hidden = !fresh;
+	$("verify-data").checked = state.verifyData;
 	// (Add games and files: Verify is a row of its own above)
 	$("check-row").hidden = true;
 	$("review-box").hidden = games;
@@ -3976,6 +3997,13 @@ const BASIC_ICON = {
 	books: "M5 4.5h11a2 2 0 0 1 2 2v13H7a2 2 0 0 1-2-2z M5 17.5a2 2 0 0 1 2-2h11 M9 8.5h6",
 	videos: "M4.5 6.5h15v11h-15z M10 9.5v5l4.5-2.5z",
 };
+// Review's rows: Add Files' pixel icons (px/, tools/design-files.py), at
+// 20 px, one pixel a cell; the line mark for a row with none (PICO-8, PortMaster)
+const SUM_PX = { games: "cart", bios: "bios", music: "songs", menu: "menu-music", books: "audiobook", videos: "video", art: "boxart" };
+function sumIcon(k) {
+	if (!SUM_PX[k]) return basicIcon(k);
+	return h("img", { class: "px sum-px", src: "px/" + SUM_PX[k] + ".png", width: 20, height: 20, alt: "" });
+}
 function basicIcon(k) {
 	const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
 	svg.setAttribute("viewBox", "0 0 24 24");
@@ -4145,7 +4173,7 @@ function renderSummary(card) {
 	if (t.dataset.key !== tk) {
 		t.dataset.key = tk;
 		t.replaceChildren(...rows.map(([k, name, what, total, restored]) => h("div", { class: "sum-row" },
-			h("span", { class: "sum-k" }, basicIcon(k), name, restored ? h("span", { class: "tag-restored", text: "Restored", title: "From your last session" }) : false),
+			h("span", { class: "sum-k" }, sumIcon(k), name, restored ? h("span", { class: "tag-restored", text: "Restored", title: "From your last session" }) : false),
 			h("span", { class: "sum-v", text: what, title: what }), h("span", { class: "sum-s", text: total }))));
 	}
 	// Add games and files: those the card has already
@@ -8421,6 +8449,10 @@ $("check-copies").addEventListener("change", (e) => {
 	state.games.checkCopies = e.target.checked;
 	render();
 });
+$("verify-data").addEventListener("change", (e) => {
+	state.verifyData = e.target.checked;
+	render();
+});
 $("erase-check").addEventListener("change", (e) => {
 	state.eraseFor = e.target.checked ? eraseKey(selected()) : null;
 	render();
@@ -8655,7 +8687,7 @@ async function installFirst(card) {
 	const c = planFor(card);
 	const local = state.source === "file" && state.image;
 	state.install = { card, device: c.device, release: local ? null : state.release, how: "write", f: 0, error: "",
-		started: Date.now(), copy: false, over: false, bytes: null };
+		started: Date.now(), copy: false, over: false, bytes: null, verify: state.verifyData };
 	state.runStarted ||= state.install.started;
 	state.job = null;
 	// The image downloaded while the player chose is the write's now
@@ -8666,7 +8698,8 @@ async function installFirst(card) {
 		await invoke("start", { card: card.id, size: card.size_bytes, device: c.device, action: "fresh",
 			image: local ? state.image.path : null, pico8: c.pico8 ? c.pico8.path : null,
 			portmaster: !!c.portmaster, board: boardValue(c.board, c.motor),
-			games: [], keep: null, bios: null, resume: null, scan: null, media: null, check: null, cardArt: null });
+			games: [], keep: null, bios: null, resume: null, scan: null, media: null, check: null, cardArt: null,
+			verify: state.verifyData });
 	} catch (e) {
 		installEnd({ ok: false, cancelled: false, message: String(e) });
 	}
@@ -8706,7 +8739,8 @@ async function begin() {
 	state.lastFlow = flow(card);
 	state.job = { ...c, picks, local: !!local, wrote: false, copied: false, pmCopied: false, phase: null, samples: [],
 		// Which ZyperOS, for the finished page (an image file's isn't known)
-		release: drive ? c.version : games || local ? null : state.release };
+		release: drive ? c.version : games || local ? null : state.release,
+		verify: c.action === "fresh" ? state.verifyData : true };
 	state.games.copied = null;
 	state.migrated = null;
 	state.avDone = 0;
@@ -8769,7 +8803,7 @@ async function begin() {
 			scan: sends && state.games.scan ? state.games.scan.id : null,
 			media: sends ? mediaPick() : null, check: sends ? state.games.checkCopies : null,
 			cardArt: games ? cardArtList() : null, audio: games ? (c.audio || []).map(avSend) : null,
-			migration: games ? migrationSend() : null });
+			migration: games ? migrationSend() : null, verify: c.action === "fresh" ? state.verifyData : null });
 	} catch (e) {
 		finish({ ok: false, cancelled: false, message: String(e) });
 	}
@@ -8784,6 +8818,11 @@ function rate(job, done) {
 	return now - t0 > 400 ? ((done - d0) * 1000) / (now - t0) : 0;
 }
 
+// How long something has run: "45 s so far", "3 min so far"
+function sofar(seconds) {
+	if (!isFinite(seconds) || seconds < 1) return "";
+	return seconds < 60 ? Math.round(seconds) + " s so far" : Math.round(seconds / 60) + " min so far";
+}
 function eta(seconds) {
 	if (!isFinite(seconds) || seconds <= 0) return "";
 	if (seconds < 60) return " · about " + Math.max(5, Math.round(seconds / 5) * 5) + " s left";
@@ -8798,7 +8837,7 @@ const WORDS = {
 	downloading: ["Downloading", "Downloads ZyperOS from GitHub."],
 	verifying: ["Checking the image", "Verifies the image before anything is written."],
 	writing: ["Installing ZyperOS", null],
-	checking: ["Reading back", "Reads back everything written and compares it."],
+	checking: ["Verifying data", "Reads back everything written and compares it."],
 	seed: ["Reading ZyperOS from the image", "Reads ZyperOS's files from the image, to write them to the card."],
 	gamecopy: ["Copying games", "Copies each game to its system's folder in Roms/."],
 	gamemake: ["Compressing", "Converts each game to .hive or .chd on this computer and verifies it before copying."],
@@ -8879,7 +8918,7 @@ function progress(p) {
 	if (p.phase === "pico8" || p.phase === "pico8check") {
 		const add = job.action === "games";
 		if (p.phase === "pico8check" && p.done === p.total) job.copied = true;
-		$("phase").textContent = p.phase === "pico8check" ? "Reading back · 2 files"
+		$("phase").textContent = p.phase === "pico8check" ? "Verifying data · 2 files"
 			: p.done === 0 ? "Copying pico8_64 · 1 of 2" : "Copying pico8.dat · 2 of 2";
 		$("detail").textContent = p.phase !== "pico8check" ? pico8Where(job)
 			: add ? "Compares each file with the zip."
@@ -8893,7 +8932,7 @@ function progress(p) {
 	if (p.phase === "pmdownload" || p.phase === "pmcopy" || p.phase === "pmcheck") {
 		if (p.phase === "pmcheck" && p.done === p.total) job.pmCopied = true;
 		const speed = rate(job, p.done);
-		const verb = { pmdownload: "Downloading PortMaster", pmcopy: "Copying PortMaster", pmcheck: "Reading back" }[p.phase];
+		const verb = { pmdownload: "Downloading PortMaster", pmcopy: "Copying PortMaster", pmcheck: "Verifying data" }[p.phase];
 		$("phase").textContent = verb + " · " + MB(p.done) + " of " + MB(p.total) + " MB"
 			+ (speed > 0 ? " · " + (speed / 1e6).toFixed(1) + " MB/s" + eta((p.total - p.done) / speed) : "");
 		$("detail").textContent = {
@@ -8929,7 +8968,7 @@ function progress(p) {
 	const [verb, what] = WORDS[p.phase];
 	// The games partition's bytes go on, then are read back: said, as the
 	// MB count both (writer.rs's write_volume)
-	const twice = p.phase === "formatting" ? (p.done * 2 < p.total ? " · writing" : " · checking") : "";
+	const twice = p.phase === "formatting" && job.verify !== false ? (p.done * 2 < p.total ? " · writing" : " · checking") : "";
 	$("phase").textContent = verb + " · " + MB(p.done) + " of " + MB(p.total) + " MB" + twice
 		+ (speed > 0 ? " · " + (speed / 1e6).toFixed(1) + " MB/s" + eta((p.total - p.done) / speed) : "");
 	$("detail").textContent = what || (job.action === "fresh"
@@ -12663,7 +12702,8 @@ function demo() {
 					: args.action === "drive" ? (CLOSED[args.device] ? ["fetching"] : []).concat(["downloading"])
 					// (PortMaster's file only downloaded: copied with the games, after)
 					: (args.portmaster ? ["pmdownload"] : []).concat(["verifying"], closed, p8,
-						args.action === "fresh" ? ["seed", "writing", "checking", "formatting"] : ["writing", "checking"]);
+						args.action === "fresh" ? ["seed", "writing"].concat(args.verify === false ? [] : ["checking"], ["formatting"])
+						: ["writing"].concat(args.verify === false ? [] : ["checking"]));
 				const fail = q.get("fail");
 				const tick = () => {
 					if (stop) return emit("finished", { ok: false, cancelled: true, message: "cancelled" });

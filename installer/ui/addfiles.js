@@ -945,11 +945,11 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		el.animate([{ transform: "none" }, { transform: "translateX(2px)", offset: .08 }, { transform: "translateX(-1px)", offset: .14 }, { transform: "translateX(5px) rotate(.4deg)", offset: .26 },
 			{ transform: "translateX(-30px) rotate(-.8deg)", offset: .33 }, { transform: "translateX(6px)", offset: .55 }, { transform: "translateX(-3px)", offset: .72 }, { transform: "translateX(1px)", offset: .86 }, { transform: "none" }],
 			{ duration: 700, easing: "linear", composite: "add" });
-		el.animate([{ boxShadow: "inset 0 0 0 0 rgba(226,96,76,0)" }, { boxShadow: "inset 0 0 0 2px rgba(226,96,76,.9)", offset: .3 }, { boxShadow: "inset 0 0 0 0 rgba(226,96,76,0)" }], { duration: 900, easing: "ease-out" });
+		el.animate([{ boxShadow: "inset 0 0 0 0 rgba(var(--warning-rgb), 0)" }, { boxShadow: "inset 0 0 0 2px rgba(var(--warning-rgb), .9)", offset: .3 }, { boxShadow: "inset 0 0 0 0 rgba(var(--warning-rgb), 0)" }], { duration: 900, easing: "ease-out" });
 	};
 	// a bandage stuck on a row, then a ✓ in its place (each its own little canvas on the row). A row that can't be
 	// fixed (data-fail): the bandage won't stick, drops off, and a red ✕ goes on instead; its note says why
-	const drawX = (c) => { px(c, "#7a1f1a", [[0, 0, 2, 2], [5, 0, 2, 2], [0, 5, 2, 2], [5, 5, 2, 2]]); px(c, "#e2604c", [[1, 1], [2, 2], [3, 3], [4, 4], [5, 5], [5, 1], [4, 2], [2, 4], [1, 5]]); px(c, "#ff9b8a", [[3, 3]]); };
+	const drawX = (c) => { px(c, "#7a1f1a", [[0, 0, 2, 2], [5, 0, 2, 2], [0, 5, 2, 2], [5, 5, 2, 2]]); px(c, getComputedStyle(document.documentElement).getPropertyValue("--warning").trim(), [[1, 1], [2, 2], [3, 3], [4, 4], [5, 5], [5, 1], [4, 2], [2, 4], [1, 5]]); px(c, "#ff9b8a", [[3, 3]]); };
 	const zPatch = (row, still) => {
 		row.classList.add("mk-pxz-row");
 		const fail = row.dataset.fail;
@@ -984,7 +984,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		let zAwake = false;
 		const bed = box.querySelector(".mk-pxz-bed");
 		const bedLabel = () => {
-			const t = zAwake ? "Put Zyper to bed. I'll handle this myself!" : "Wake up Zyper to help!";
+			const t = zAwake ? "Put Zyper to Bed" : "Wake Zyper";
 			if (bed.textContent === t) return;
 			if (!bed.textContent || stillMo()) { bed.textContent = t; return; }
 			// (the words change in place: the old fade out, the new fade in)
@@ -3776,7 +3776,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		let row = d.getElementById("mk-rv-art");
 		if (!n) { if (row) row.remove(); return; }
 		if (!row) { row = d.createElement("div"); row.id = "mk-rv-art"; row.className = "sum-row"; }
-		const html = `<span class="sum-k"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 19.5h14"></path></svg>Artwork</span><span class="sum-v" data-tip="Box art, album art and posters. Where there are several matches, the first is used.">Downloaded during install</span><span class="sum-s">${n === 1 ? "1 item" : n + " items"}</span>`;
+		const html = `<span class="sum-k"><img class="px sum-px" src="px/boxart.png" width="20" height="20" alt="">Artwork</span><span class="sum-v" data-tip="Box art, album art and posters. Where there are several matches, the first is used.">Downloaded during install</span><span class="sum-s">${n === 1 ? "1 item" : n + " items"}</span>`;
 		if (row.innerHTML !== html) row.innerHTML = html;
 		if (row.parentElement !== tb || tb.lastElementChild !== row) tb.append(row);
 	};
@@ -4022,7 +4022,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		if (ab.dataset.tip !== at) ab.dataset.tip = at;
 		const easy = isEasy(), title = d.querySelector(".basic-head h1");
 		let n = d.getElementById("mk-easynote");
-		if (easy && title && /Choose your files/.test(title.textContent)) {
+		if (easy && title && /Choose Your Files/.test(title.textContent)) {
 			if (n && n.previousElementSibling !== title.parentElement) { n.remove(); n = null; }
 			if (!n) { n = d.createElement("p"); n.id = "mk-easynote"; n.textContent = "Everything you add is copied. Switch to Advanced to choose files one by one."; title.parentElement.after(n); }
 		} else if (n) n.remove();

@@ -226,7 +226,7 @@
 		     list and no compression (app.js, renderBasic) -->
 		<div class="basic" id="basic">
 			<!-- its title, and + PICO-8 and + PortMaster, Advanced's own links moved here -->
-			<div class="basic-head"><h1>Choose your files</h1><span class="head-extras" id="head-extras"></span></div>
+			<div class="basic-head"><h1>Choose Your Files</h1><span class="head-extras" id="head-extras"></span></div>
 			<div class="basic-tiles" id="basic-tiles"></div>
 			<label class="basic-art"><input type="checkbox" id="basic-art"><span><b>Download missing box art</b><small>Can be slow with large game libraries.</small></span></label>
 		</div>
@@ -524,6 +524,8 @@
 		<div class="what" id="review-box">
 			<div id="review-what"></div>
 			<label class="check" id="erase-row"><input type="checkbox" id="erase-check"><span id="erase-text"></span></label>
+			<!-- New Install: the card read back and compared once written (writer.rs), on unless turned off -->
+			<label class="check" id="verify-data-row"><input type="checkbox" id="verify-data"><span>Verify data after writing</span></label>
 			<p class="hint erase-lock" id="erase-lock" hidden>Once started, the steps before this one can't be changed.</p>
 			<!-- Add games: each file read back after it's copied, off as Beehive's Send has it -->
 			<label class="check" id="check-row"><input type="checkbox" id="check-copies"><span>Check each file after copying (slower)</span></label>

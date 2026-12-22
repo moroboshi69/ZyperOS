@@ -16,7 +16,7 @@
 	// the note's words, read out as they change: the note itself is off the screen, and the line's own copies would be
 	// read twice, and again each time it's rebuilt
 	const said = document.createElement("p"); said.className = "mq-said"; said.setAttribute("aria-live", "polite"); document.body.append(said);
-	let key = "", turn = null, held = false, anims = [], running = false;
+	let key = "", turn = null, held = false, anims = [], running = false, page = null;
 	// the messages still on their way in, by their words
 	const flying = new Set();
 	const v = 45 / 1000;	// its speed, px a millisecond
@@ -123,12 +123,14 @@
 		band.style.left = L + "px"; band.style.width = W + "px"; band.style.top = Math.round(fr.top + 1) + "px"; band.style.height = "30px";
 		const k = msgs.map((m) => m.innerHTML + (m.classList.contains("warn") ? "!" : "")).join("\n") + "|" + ($$("note-spin") && !$$("note-spin").hidden) + "|" + W + "|" + still();
 		if (k === key) return;
+		// (another page: its line starts afresh, its first message in the middle, never in the old page's places)
+		const fresh = page !== state.step; page = state.step;
 		const first = !key; key = k;
 		const vl = view.getBoundingClientRect().left, edge = view.clientWidth;
 		// where each message is on screen now, by its words, so whatever happens next goes on from there (the user,
 		// 2026-12-21: nothing jumps; a new message joins the end; the scroll never starts over)
 		const old = [];
-		if (track.firstChild) {
+		if (track.firstChild && !fresh) {
 			// (gone by in the first copy: the same place in the second)
 			const a = track.firstChild.getBoundingClientRect(), adj = running && track.children.length > 1 && a.left - vl < -a.width ? a.width : 0;
 			for (const m of track.firstChild.querySelectorAll(":scope > .mq-m")) old.push({ t: m.dataset.t, x: m.getBoundingClientRect().left - vl + adj });
@@ -167,12 +169,15 @@
 		const nat = A.map((m) => m.getBoundingClientRect().left - vl);
 		const span = run ? track.firstChild.getBoundingClientRect().width : 0;
 		// the ones on their way in: new, or still coming from before
-		const comers = old.length ? texts.map((t, i) => from[i] === null || flying.has(t) ? i : -1).filter((i) => i >= 0) : [];
+		// (a line starting afresh, on a page of its own or the window's first: its first message in the middle on its own,
+		// the rest coming in after it (the user, 2026-12-21))
+		const start = !old.length;
+		const comers = start ? texts.map((t, i) => i).slice(1) : texts.map((t, i) => from[i] === null || flying.has(t) ? i : -1).filter((i) => i >= 0);
 		flying.clear(); for (const i of comers) flying.add(texts[i]);
 		// the line placed so the first one that was there stays where it was; with none, in from the right edge
 		const anchor = from.findIndex((x, i) => x !== null && !comers.includes(i));
-		let base = anchor >= 0 ? from[anchor] - nat[anchor] : run ? edge : 0;
-		if (!run && !comers.length) base = 0;
+		let base = anchor >= 0 ? from[anchor] - nat[anchor] : start ? (edge - A[0].offsetWidth) / 2 - nat[0] : run ? edge : 0;
+		if (!run && !comers.length && !start) base = 0;
 		track.style.transform = `translateX(${base}px)`;
 		// the line on its way: round and round, from where it is
 		const go = (at) => {
@@ -218,8 +223,9 @@
 			for (const e of piece) last = play(e.animate([{ transform: `translateX(${off}px)` }, { transform: "none" }], { duration: off / v }));
 			last.onfinish = () => arrive(i);
 		}
-		if (!comers.length && run) go(base);
-		if (first && !run) track.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 240, easing: "ease-out" });
+		if (!comers.length) { if (run) go(base); else settle(); }
+		// (a line that starts in place, rather than coming in from the edge, fades in)
+		if (first || fresh) track.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 240, easing: "ease-out" });
 	};
 	// where two messages meet (the user, 2026-12-21: "a bit of a squish… that springs back… show inertia"; then, like a
 	// spring, more at the edges that meet and less toward the middle): the last characters of the one hit and the first of
