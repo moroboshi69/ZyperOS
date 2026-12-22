@@ -9,7 +9,8 @@ each one has a single home elsewhere, and this copies it from there.
                                             Zyper and the lettering, from res/web
                                             (design/tools/genzyper.py writes them there)
     ui/px/                                  the site's pixel icons the page shows, from
-                                            site/pixel/icons
+                                            site/pixel/icons, and the installer's own, from
+                                            icons/ (tools/pixel-icons.py)
     ui/3d/                                  the site's 3D handhelds: site/pixel2.js (the
                                             renderer), site/devices.json (each handheld's
                                             model, poster, frame and light), each model's
@@ -74,6 +75,10 @@ PLAIN = {
 # the page shows them at 20 px, one pixel a cell)
 for _icon in ('cart', 'boxart', 'pad'):
     PLAIN[f'px/{_icon}.png'] = SITE / 'pixel' / 'icons' / f'{_icon}.png'
+# and the installer's own, for the kinds of file the site's have none for
+# (tools/pixel-icons.py draws them as the site's are drawn)
+for _icon in ('songs', 'menu-music', 'audiobook', 'video', 'album', 'bios', 'bios-missing', 'cant-copy'):
+    PLAIN[f'px/{_icon}.png'] = INSTALLER / 'icons' / f'{_icon}.png'
 # The folders this fills alone: anything else in them goes
 OWNED = ('fonts', '3d', 'px')
 # The files site/pixel2.js needs from three.js, by their place in its package

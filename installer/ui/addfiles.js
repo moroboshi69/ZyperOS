@@ -123,8 +123,9 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 			sx.innerHTML = `<div class="sx-drop"><svg class="sx-plus" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.6" fill="none" stroke="currentColor" stroke-width="1.1"/><path d="M8 4.6v6.8M4.6 8h6.8" stroke="currentColor" stroke-width="1.1" stroke-linecap="round"/></svg><b>Add your games, music and videos</b><span class="sx-sub">Choose the folders on your computer that have them. Everything is sorted for you.</span>${btns}<span class="sx-sub">Or drag folders anywhere on this page.</span></div>`;
 			return;
 		}
-		// The site's pixel icon for a row that has one (tools/design-files.py
-		// puts it in px/), at 20 px, one pixel a cell; the rest keep their mark
+		// Each row's pixel icon (tools/design-files.py puts them in px/: the
+		// site's, and the installer's own from tools/pixel-icons.py), at 20 px,
+		// one pixel a cell
 		const px = (name) => `<img class="px" src="px/${name}.png" width="20" height="20" alt="">`;
 		const row = (i, n, what, c, to, cls = "") => `<div class="sx-row ${cls}"><span class="sx-i">${i}</span><b>${n}</b><span class="sx-what">${what}</span><span class="sx-n">${c}</span><span class="sx-to">${to}</span></div>`;
 		const unit = (n, one, many) => n.toLocaleString() + " " + (n === 1 ? one : many);
@@ -135,7 +136,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 			unit(on.length, "game", "games") + " · " + size(on.reduce((m, x) => m + x.bytes, 0)), "Each system's folder in Roms");
 		if (bios.length || miss.length) {
 			const which = miss.map(([b]) => SN(b.tag) + ": " + (b.names || []).join(", ")).join("<br>");
-			rows += row(miss.length ? "⚠" : "⚙", "BIOS files",
+			rows += row(px(miss.length ? "bios-missing" : "bios"), "BIOS files",
 				(bios.length ? sys(bsys) : "None found") + (miss.length ? `<br><span class="sx-miss">Missing for ${names(msys)}: their games won't start.</span> <button type="button" class="sx-link" data-which>${whichOpen ? "Hide" : "Which files?"}</button>${whichOpen ? "<br>" + which : ""}` : ""),
 				unit(bios.length, "file", "files") + (miss.length ? `<br><span class="sx-miss">${miss.length} missing</span>` : ""),
 				"Bios" + (miss.length ? `<br><button type="button" class="sx-btn sx-fix" data-sx-bios>Add BIOS files…</button>` : "")
@@ -146,10 +147,10 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		const mb = (mw.covers ? md.covers : 0) + (mw.videos ? md.videos : 0);
 		if (md.games) rows += row(px("boxart"), "Box art and game videos", sys(gsys), unit(md.games, "game", "games") + " · " + size(mb), "Each system's images and videos");
 		const avRow = (k, i, n, u1, u2, to) => av[k].f ? row(i, n, unit(av[k].f, "folder", "folders"), unit(av[k].n, u1, u2) + " · " + size(av[k].b), to) : "";
-		rows += avRow("music", "♫", "Songs", "song", "songs", "Music");
-		rows += avRow("menu", "♫", "Menu Music", "song", "songs", "Menu Music");
-		rows += avRow("books", "♫", "Audiobooks", "file", "files", "Audiobooks");
-		rows += avRow("videos", "▶", "Videos", "video", "videos", "Videos");
+		rows += avRow("music", px("songs"), "Songs", "song", "songs", "Music");
+		rows += avRow("menu", px("menu-music"), "Menu Music", "song", "songs", "Menu Music");
+		rows += avRow("books", px("audiobook"), "Audiobooks", "file", "files", "Audiobooks");
+		rows += avRow("videos", px("video"), "Videos", "video", "videos", "Videos");
 		{
 			const A = w.__mkArt;
 			if (A && (av.music.f || av.books.f)) {
@@ -158,10 +159,10 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 				const what = r ? `Looking up ${r.at + 1} of ${r.all}: ${esc(r.now)}…`
 					: !A.on ? "Download is off" + (need ? ` · ${need} without art` : "")
 					: need ? `${need} without art` : nf.length ? `Not found: ${nf.map((a) => esc(a.name)).join(", ")}` : "Every album has art";
-				rows += row(px("boxart"), "Album art", what, `${have} of ${al.length} ${al.length === 1 ? "album" : "albums"}`, "Each album's folder" + (!A.on && need ? `<br><button type="button" class="sx-btn" data-sx-art>Download album art</button>` : ""));
+				rows += row(px("album"), "Album art", what, `${have} of ${al.length} ${al.length === 1 ? "album" : "albums"}`, "Each album's folder" + (!A.on && need ? `<br><button type="button" class="sx-btn" data-sx-art>Download album art</button>` : ""));
 			}
 		}
-		if (cant.length) rows += row("!", "Can't be copied", names(cant.map((x) => x.name), 2), unit(cant.length, "file", "files"), '<button type="button" class="sx-btn">Why?</button>', "bad");
+		if (cant.length) rows += row(px("cant-copy"), "Can't be copied", names(cant.map((x) => x.name), 2), unit(cant.length, "file", "files"), '<button type="button" class="sx-btn">Why?</button>', "bad");
 		sx.innerHTML = `<div class="sx-drop small"><span class="sx-l"><svg class="sx-plus" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.6" fill="none" stroke="currentColor" stroke-width="1.1"/><path d="M8 4.6v6.8M4.6 8h6.8" stroke="currentColor" stroke-width="1.1" stroke-linecap="round"/></svg><b>Drag more folders here, or add them</b></span>${btns}</div><div class="sx-list">${rows}</div>`;
 	};
 	sx.addEventListener("click", async (e) => {
