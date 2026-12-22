@@ -49,6 +49,10 @@ The page is set in the fonts in `ui/fonts`. Their names, versions and copyrights
 
 The page draws the handheld's 3D model with three.js 0.187.0 (MIT, <https://github.com/mrdoob/three.js>), from the files it needs in `ui/vendor/three`: its module and its glTF loader and studio light. Copyright © 2010-2026 three.js authors. Its license is in [`ui/vendor/three/LICENSE`](ui/vendor/three/LICENSE).
 
+### ffmpeg and x264
+
+Box-art videos, films and episodes are made smaller by ffmpeg 9.1 (<https://ffmpeg.org>) with x264 at commit b35605ace3dd (<https://code.videolan.org/videolan/x264>), built from their released sources by [`tools/ffmpeg.sh`](tools/ffmpeg.sh), which names each source's address and SHA-256 and every option it is built with, and carried inside the installer's program. With x264 in it, this ffmpeg is under the GNU GPL, version 2 or later (GPL-2.0-or-later), as x264 is; the installer is under GPL-3.0, which that allows. Their sources are at the addresses the script names.
+
 ### Beehive's bee animations
 
 Add games shows Beehive's bee animations while it compresses and copies games: its Compress page's and its Send to Device's (MIT, <https://github.com/moroboshi69/beehive>), in `ui/beehive`, with their pictures in `ui/index.html`. Copyright (c) 2026 Sean B. Moore. Their license is in [`ui/beehive/LICENSE`](ui/beehive/LICENSE).
@@ -57,7 +61,7 @@ Add games shows Beehive's bee animations while it compresses and copies games: i
 
 Every Rust crate compiled into the apps, one row for each name and version: what cargo resolves as normal dependencies for each app's targets, procedural macros and what they use among them (they write code into the apps as they build). Crates only build scripts or tests use are not in it, nor is the installer's own crate. The targets: the macOS app is one universal build of `aarch64-apple-darwin` (Apple Silicon) and `x86_64-apple-darwin` (Intel); the Windows app is `x86_64-pc-windows-msvc`; the Linux app is `x86_64-unknown-linux-gnu`.
 
-**467 crates in all**: 384 in the macOS app (383 for Apple Silicon and 384 for Intel), 380 in the Windows app and 377 in the Linux app.
+**466 crates in all**: 383 in the macOS app (382 for Apple Silicon and 383 for Intel), 382 in the Windows app and 379 in the Linux app.
 
 | Crate | Version | License | Repository | macOS | Windows | Linux |
 |---|---|---|---|:-:|:-:|:-:|
@@ -160,6 +164,7 @@ Every Rust crate compiled into the apps, one row for each name and version: what
 | `equivalent` | 1.0.2 | Apache-2.0 OR MIT | <https://github.com/indexmap-rs/equivalent> | ✓ | ✓ | ✓ |
 | `erased-serde` | 0.4.10 | MIT OR Apache-2.0 | <https://github.com/dtolnay/erased-serde> | ✓ | ✓ | ✓ |
 | `errno` | 0.3.15 | MIT OR Apache-2.0 | <https://github.com/lambda-fairy/rust-errno> | ✓ | ✓ | ✓ |
+| `ext4-view` | 1.0.0 | MIT OR Apache-2.0 | <https://github.com/nicholasbishop/ext4-view-rs> | ✓ | ✓ | ✓ |
 | `extended` | 0.1.0 | MIT | <https://github.com/depp/extended-rs> | ✓ | ✓ | ✓ |
 | `fallible-iterator` | 0.3.0 | MIT/Apache-2.0 | <https://github.com/sfackler/rust-fallible-iterator> | ✓ | ✓ | ✓ |
 | `fallible-streaming-iterator` | 0.1.9 | MIT/Apache-2.0 | <https://github.com/sfackler/fallible-streaming-iterator> | ✓ | ✓ | ✓ |
@@ -218,6 +223,7 @@ Every Rust crate compiled into the apps, one row for each name and version: what
 | `http` | 1.5.0 | MIT OR Apache-2.0 | <https://github.com/hyperium/http> | ✓ | ✓ | ✓ |
 | `http-body` | 1.1.0 | MIT | <https://github.com/hyperium/http-body> | ✓ | ✓ |  |
 | `http-body-util` | 0.1.5 | MIT | <https://github.com/hyperium/http-body> | ✓ | ✓ |  |
+| `http-range` | 0.1.7 | MIT | <https://github.com/bancek/rust-http-range.git> | ✓ | ✓ | ✓ |
 | `httparse` | 1.10.1 | MIT OR Apache-2.0 | <https://github.com/seanmonstar/httparse> | ✓ | ✓ | ✓ |
 | `hybrid-array` | 0.4.15 | MIT OR Apache-2.0 | <https://github.com/RustCrypto/hybrid-array> | ✓ | ✓ | ✓ |
 | `hyper` | 1.12.0 | MIT | <https://github.com/hyperium/hyper> | ✓ | ✓ |  |
@@ -286,11 +292,8 @@ Every Rust crate compiled into the apps, one row for each name and version: what
 | `num-traits` | 0.2.19 | MIT OR Apache-2.0 | <https://github.com/rust-num/num-traits> | ✓ | ✓ | ✓ |
 | `objc2` | 0.6.5 | MIT | <https://github.com/madsmtm/objc2> | ✓ |  |  |
 | `objc2-app-kit` | 0.3.2 | Zlib OR Apache-2.0 OR MIT | <https://github.com/madsmtm/objc2> | ✓ |  |  |
-| `objc2-av-foundation` | 0.3.2 | Zlib OR Apache-2.0 OR MIT | <https://github.com/madsmtm/objc2> | ✓ |  |  |
 | `objc2-core-foundation` | 0.3.2 | Zlib OR Apache-2.0 OR MIT | <https://github.com/madsmtm/objc2> | ✓ |  |  |
-| `objc2-core-media` | 0.3.2 | Zlib OR Apache-2.0 OR MIT | <https://github.com/madsmtm/objc2> | ✓ |  |  |
 | `objc2-core-services` | 0.3.2 | Zlib OR Apache-2.0 OR MIT | <https://github.com/madsmtm/objc2> | ✓ |  |  |
-| `objc2-core-video` | 0.3.2 | Zlib OR Apache-2.0 OR MIT | <https://github.com/madsmtm/objc2> | ✓ |  |  |
 | `objc2-encode` | 4.1.0 | MIT | <https://github.com/madsmtm/objc2> | ✓ |  |  |
 | `objc2-exception-helper` | 0.1.1 | Zlib OR Apache-2.0 OR MIT | <https://github.com/madsmtm/objc2> | ✓ |  |  |
 | `objc2-foundation` | 0.3.2 | MIT | <https://github.com/madsmtm/objc2> | ✓ |  |  |

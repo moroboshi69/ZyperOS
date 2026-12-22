@@ -7624,11 +7624,11 @@ const COVER_LEVELS = {
 	balanced: "Shrunk to the size ZyperOS draws it at, 256 colors, as pngquant's quality 40–60. On a handheld's screen you can't tell them apart.",
 	smallest: "Shrunk to the size ZyperOS draws it at, the fewest colors pngquant's quality 20–45 allows: some banding in skies.",
 };
-// (box, video kbit/s, sound kbit/s): shrink.rs's VideoLevel::how
+// (box, x264's crf, sound kbit/s): shrink.rs's VideoLevel::how
 // The same, in a line under the pane's switches
 // (all drawn at the size ZyperOS shows a cover, 512 on its longest edge)
 const COVER_SHORT = { lossless: "512 px, every color", sharp: "512 px, 256 colors", balanced: "512 px, 256 colors", smallest: "512 px, fewest colors" };
-const VIDEO_LEVELS = { light: ["640×480", 1500, 128], balanced: ["640×480", 900, 96], small: ["480×360", 500, 96], smallest: ["320×240", 300, 96] };
+const VIDEO_LEVELS = { light: ["640×480", 23, 128], balanced: ["640×480", 26, 96], small: ["480×360", 28, 96], smallest: ["320×240", 28, 96] };
 
 function renderMedia() {
 	const w = state.games.media, m = mediaOf();
@@ -7682,15 +7682,14 @@ function renderMedia() {
 	vl.disabled = !w.videos;
 	for (const o of vl.options) if (o.value) o.disabled = !enc;
 	vl.value = enc && w.videoShrink ? w.videoLevel : "";
-	const [box, vbr, abr] = VIDEO_LEVELS[w.videoLevel];
-	vl.title = !enc ? "Making them smaller needs ffmpeg, and it isn't installed." : !w.videoShrink ? "As they are in the games' folders."
-		: "H.264 at 30 frames a second, fitted inside " + box + " the way each is shaped, never stretched or padded."
-		+ (enc === "AVFoundation" ? " About " + Math.round((vbr + abr) * 60 / 8 / 100) / 10 + " MB a minute, by the Mac's own encoder." : " By ffmpeg.");
+	const [box, , abr] = VIDEO_LEVELS[w.videoLevel];
+	vl.title = !enc ? "Videos can't be made smaller on this system." : !w.videoShrink ? "As they are in the games' folders."
+		: "H.264 at 30 frames a second, fitted inside " + box + " the way each is shaped, never stretched or padded. Sound at most " + abr + " kbit/s. Never more bits a second than the original.";
 	const say = [];
 	if (w.covers && w.coverShrink) say.push("box art " + COVER_SHORT[w.coverLevel]);
-	if (w.videos && enc && w.videoShrink) say.push("videos " + box + ", " + Math.round((vbr + abr) * 60 / 8 / 100) / 10 + " MB a minute");
+	if (w.videos && enc && w.videoShrink) say.push("videos " + box);
 	$("media-level-what").textContent = say.length ? "Smaller: " + say.join(" · ") : "";
-	$("media-note").textContent = w.videos && enc === null ? "Videos stay Original: making them smaller needs ffmpeg." : "";
+	$("media-note").textContent = w.videos && enc === null ? "Videos stay Original on this system." : "";
 	renderDl();
 	$("media-head").title = "Manuals and screenshots stay behind: ZyperOS shows neither. Each cover and video made smaller is kept, so a second card takes them from there.";
 }
@@ -11844,7 +11843,7 @@ function demo() {
 				return Promise.resolve();
 			// A made game's music: a drum beat at 120 to 150 a minute, for the
 			// player and the dancing bee
-			case "video_encoder": return Promise.resolve(q.get("encoder") === "none" ? null : "AVFoundation");
+			case "video_encoder": return Promise.resolve(q.get("encoder") === "none" ? null : "ffmpeg");
 			case "track_open": {
 				const id = (demo.tracks = demo.tracks || []).length;
 				demo.tracks.push({ at: 0, frames: 44100 * 40, bpm: 120 + 10 * (args.number % 4) });

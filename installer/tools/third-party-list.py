@@ -4,7 +4,7 @@
 from: its own code's licenses, Tauri, the web view each system draws the
 window with, the fonts in ui/fonts (name, version and copyright read from the
 font files), three.js in ui/vendor/three (read from its package.json and
-LICENSE), and every Rust crate compiled into the three apps, with its
+LICENSE), ffmpeg and x264 (their versions read from tools/ffmpeg.sh), and every Rust crate compiled into the three apps, with its
 license, its repository and which apps carry it.
 
     python3 tools/third-party-list.py            writes THIRD-PARTY.md
@@ -358,6 +358,21 @@ def build():
           + (f'{cell(notice[0])}. ' if notice else '')
           + 'Its license is in [`ui/vendor/three/LICENSE`](ui/vendor/three/LICENSE).')
         w('')
+
+    # ffmpeg with x264, which tools/ffmpeg.sh builds from their sources and
+    # build.rs puts inside the program: their versions read from the script
+    script = read(INSTALLER / 'tools' / 'ffmpeg.sh')
+    pin = dict(re.findall(r'^(FFMPEG_V|X264_REV)=(\S+)$', script, re.M))
+    if len(pin) != 2:
+        fail('tools/ffmpeg.sh names no FFMPEG_V or X264_REV')
+    w('### ffmpeg and x264')
+    w('')
+    w(f'Box-art videos, films and episodes are made smaller by ffmpeg {cell(pin["FFMPEG_V"])} (<https://ffmpeg.org>) with x264 '
+      f'at commit {cell(pin["X264_REV"][:12])} (<https://code.videolan.org/videolan/x264>), built from their released sources '
+      'by [`tools/ffmpeg.sh`](tools/ffmpeg.sh), which names each source\'s address and SHA-256 and every option it is built with, '
+      'and carried inside the installer\'s program. With x264 in it, this ffmpeg is under the GNU GPL, version 2 or later '
+      '(GPL-2.0-or-later), as x264 is; the installer is under GPL-3.0, which that allows. Their sources are at the addresses the script names.')
+    w('')
 
     # Beehive's bee animations, on the Write screen while Add games
     # compresses and copies (copied as they are from Beehive's gui/ui)

@@ -357,11 +357,19 @@ mod tests {
 // snapv_texture): so a snap is made to fit inside the level's box at the
 // shape it is shown at, never stretched, padded or made larger; at 30 frames
 // a second at most (a 60 fps snap's every other frame), H.264 with AAC
-// sound, its index at the front so it starts at once. By the system's own
-// encoder: the Mac's AVFoundation; elsewhere ffmpeg, where it is installed.
+// sound, its index at the front so it starts at once.
+//
+// By ffmpeg with x264, the same on every computer: the installer carries
+// its own (installer/tools/ffmpeg.sh, put inside the program by build.rs and
+// unpacked once to the cache). A level asks x264 for a quality (its crf, as
+// the player's own script did), not a size, so a snap that is small already
+// stays small; and never for more bits a second than the original has, its
+// picture's (x264's -maxrate) or its sound's (the player, 2026-12-18: "never
+// recompress at a higher bitrate"). A copy no smaller than the original is
+// not used: the original goes as it is.
 
-/// How far videos are made smaller: the box each fits inside, its video's
-/// bits a second (AVFoundation's) or ffmpeg's -crf, and its sound's
+/// How far videos are made smaller: the box each fits inside, x264's crf,
+/// and its sound's bits a second
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum VideoLevel {
@@ -372,15 +380,15 @@ pub enum VideoLevel {
 }
 
 impl VideoLevel {
-    /// (box width, box height, video kbit/s, ffmpeg crf, sound kbit/s)
-    pub fn how(self) -> (u32, u32, u32, u32, u32) {
-        match self {
-            VideoLevel::Light => (640, 480, 1500, 23, 128),
-            VideoLevel::Balanced => (640, 480, 900, 26, 96),
-            VideoLevel::Small => (480, 360, 500, 28, 96),
+    pub fn how(self) -> How {
+        let (bw, bh, crf, abr) = match self {
+            VideoLevel::Light => (640, 480, 23, 128),
+            VideoLevel::Balanced => (640, 480, 26, 96),
+            VideoLevel::Small => (480, 360, 28, 96),
             // The player's own script's: 320x240, crf 28, 96k
-            VideoLevel::Smallest => (320, 240, 300, 28, 96),
-        }
+            VideoLevel::Smallest => (320, 240, 28, 96),
+        };
+        How { bw, bh, crf, vmax: None, abr }
     }
     fn name(self) -> &'static str {
         match self {
@@ -392,57 +400,125 @@ impl VideoLevel {
     }
 }
 
+/// How a video is made: the box it fits inside, x264's crf, the most bits a
+/// second its picture may have (kbit/s, before the original's own), and its
+/// sound's (kbit/s, at most the original's)
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct How {
+    pub bw: u32,
+    pub bh: u32,
+    pub crf: u32,
+    pub vmax: Option<u32>,
+    pub abr: u32,
+}
+
 /// A picture of `w` by `h` (as shown) fitted inside `bw` by `bh`: never made
-/// larger, each side even, as H.264 takes (ffmpeg's filter does the same
-/// off the Mac)
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-pub fn fit(w: f64, h: f64, bw: u32, bh: u32) -> (u32, u32) {
+/// larger, each side even, as H.264 takes (the filter encode() gives ffmpeg
+/// does the same)
+#[cfg(test)]
+fn fit(w: f64, h: f64, bw: u32, bh: u32) -> (u32, u32) {
     let k = (bw as f64 / w).min(bh as f64 / h).min(1.0);
     let even = |v: f64| ((v * k / 2.0).round() as u32 * 2).max(2);
     (even(w), even(h))
 }
 
-/// The encoder this computer has for videos: "AVFoundation" on a Mac, the
-/// path of ffmpeg elsewhere where it is installed, None where neither is
+/// The installer's ffmpeg, put in its program by build.rs (none on Android)
+#[cfg(not(target_os = "android"))]
+const FFMPEG: &[u8] = include_bytes!(env!("ZYPEROS_FFMPEG"));
+
+/// The encoder for videos, for the page: the installer's own ffmpeg
 pub fn video_encoder() -> Option<String> {
-    if cfg!(target_os = "macos") {
-        return Some("AVFoundation".into());
+    if cfg!(target_os = "android") {
+        return None;
     }
-    ffmpeg().map(|p| p.display().to_string())
+    Some("ffmpeg".into())
 }
 
-/// A video this computer can make smaller: AVFoundation opens it on a Mac,
-/// ffmpeg anything elsewhere, where it is installed
+/// A video the installer's ffmpeg reads, by its container (installer/tools/
+/// ffmpeg.sh's demuxers): none on Android
 pub fn film_reads(src: &Path) -> bool {
-    #[cfg(target_os = "macos")]
-    return mac::reads(src);
-    #[cfg(not(target_os = "macos"))]
-    ffmpeg().is_some()
+    const READS: &[&str] = &["mp4", "m4v", "mov", "3gp", "mkv", "webm", "avi", "divx", "ts", "m2ts", "mts", "mpg", "mpeg", "vob", "flv", "ogv", "ogm", "wmv", "asf"];
+    !cfg!(target_os = "android") && src.extension().is_some_and(|e| READS.iter().any(|r| e.eq_ignore_ascii_case(r)))
 }
 
-/// ffmpeg on the PATH
-fn ffmpeg() -> Option<PathBuf> {
+/// The installer's ffmpeg, unpacked to `cache` once (named by its own hash,
+/// so a new installer's is a new file)
+#[cfg(not(target_os = "android"))]
+fn ffmpeg(cache: &Path) -> Result<PathBuf, String> {
+    // (one thread at a time: the copy's threads each make videos)
+    static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _one = ONE.lock().map_err(|_| "ffmpeg's unpacking stopped halfway")?;
+    let hex: String = Sha256::digest(FFMPEG)[..8].iter().map(|b| format!("{b:02x}")).collect();
     let name = if cfg!(windows) { "ffmpeg.exe" } else { "ffmpeg" };
-    std::env::split_paths(&std::env::var_os("PATH")?).map(|d| d.join(name)).find(|p| p.is_file())
+    let to = cache.join("ffmpeg").join(hex).join(name);
+    if to.is_file() && len(&to)? == FFMPEG.len() as u64 {
+        return Ok(to);
+    }
+    let dir = to.parent().ok_or("no folder")?;
+    std::fs::create_dir_all(dir).map_err(|e| format!("Making {}: {e}", dir.display()))?;
+    let part = dir.join(format!("{name}.part"));
+    std::fs::write(&part, FFMPEG).map_err(|e| format!("Writing {}: {e}", part.display()))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&part, std::fs::Permissions::from_mode(0o755)).map_err(|e| format!("Making {} runnable: {e}", part.display()))?;
+    }
+    std::fs::rename(&part, &to).map_err(|e| format!("Writing {}: {e}", to.display()))?;
+    Ok(to)
 }
 
-/// (box width, box height, video kbit/s, ffmpeg crf, sound kbit/s), as
-/// VideoLevel::how gives them
-pub type How = (u32, u32, u32, u32, u32);
+#[cfg(target_os = "android")]
+fn ffmpeg(_cache: &Path) -> Result<PathBuf, String> {
+    Err("Videos aren't made smaller on Android".into())
+}
+
+/// What ffmpeg says of a video's first picture and first sound
+#[derive(Debug, Default, PartialEq)]
+struct Streams {
+    /// The picture's bits a second (kbit/s), where the file gives them
+    video_kbps: Option<u32>,
+    /// The sound's bits a second (kbit/s), where the file gives them
+    audio_kbps: Option<u32>,
+    /// The sound is one channel
+    mono: bool,
+}
+
+/// Streams from ffmpeg's report of its input (`ffmpeg -i`, on stderr): its
+/// "Stream #0:n...: Video: ..., 80 kb/s" and "Audio: ..., mono, ..., 64
+/// kb/s" lines, the first of each
+fn streams(report: &str) -> Streams {
+    let mut s = Streams::default();
+    let kbps = |line: &str| {
+        // ("80 kb/s", or "64 kb/s (default)" where the stream is marked)
+        line.split(',').filter_map(|f| f.split_once(" kb/s")?.0.trim().parse::<u32>().ok()).next()
+    };
+    let (mut video, mut audio) = (false, false);
+    for line in report.lines().map(str::trim).filter(|l| l.starts_with("Stream #")) {
+        if !video && line.contains(": Video: ") && !line.contains("(attached pic)") {
+            video = true;
+            s.video_kbps = kbps(line);
+        } else if !audio && line.contains(": Audio: ") {
+            audio = true;
+            s.audio_kbps = kbps(line);
+            s.mono = line.split(',').any(|f| f.trim() == "mono");
+        }
+    }
+    s
+}
 
 /// Video `src` made smaller at `level`, kept in `cache`: the file to send
 /// (`src` itself where the copy is no smaller)
 pub fn video(src: &Path, level: VideoLevel, cache: &Path) -> Result<PathBuf, String> {
-    made(src, level.how(), &format!("video-{}", level.name()), cache)
+    made(src, level.how(), &format!("x264-{}", level.name()), cache)
 }
 
 /// A film or an episode for the Videos part, made to fit inside `bw` by
-/// `bh` (720p, 480p, or the handheld's screen): its picture's bits a second
-/// by its area, 900 kbit/s at 640x480 as the snaps' Balanced has it, from
-/// 700 to 2,500 (720p); its sound at 128 kbit/s, as Light's
+/// `bh` (720p, 480p, or the handheld's screen): x264's crf 23, Light's, its
+/// picture at most 900 kbit/s at 640x480 by its area, from 700 to 2,500
+/// (720p); its sound at 128 kbit/s, as Light's
 pub fn film(src: &Path, bw: u32, bh: u32, cache: &Path) -> Result<PathBuf, String> {
-    let vbr = ((900.0 * (bw * bh) as f64 / (640.0 * 480.0)) as u32).clamp(700, 2500);
-    made(src, (bw, bh, vbr, 23, 128), &format!("film-{bw}x{bh}"), cache)
+    let vmax = ((900.0 * (bw * bh) as f64 / (640.0 * 480.0)) as u32).clamp(700, 2500);
+    made(src, How { bw, bh, crf: 23, vmax: Some(vmax), abr: 128 }, &format!("x264-film-{bw}x{bh}"), cache)
 }
 
 fn made(src: &Path, how: How, tag: &str, cache: &Path) -> Result<PathBuf, String> {
@@ -453,27 +529,16 @@ fn made(src: &Path, how: How, tag: &str, cache: &Path) -> Result<PathBuf, String
     if same(&to).is_file() {
         return Ok(src.to_path_buf());
     }
-    // The Mac's encoder makes the bits a second it is asked for (how's video and sound), so the size a video would
-    // come out at is known before it is made: one the original is no bigger than goes as it is, never encoded (the
-    // user, 2026-12-21: box-art videos of about 150 kbit/s each took 60 to 100 s to make at a level of 396 or more,
-    // then went as they were). ffmpeg elsewhere makes a quality asked (crf), a size known only once it is made
-    #[cfg(target_os = "macos")]
-    if let Some(secs) = mac::seconds(src) {
-        let (_, _, vbr, _, abr) = how;
-        if ((vbr + abr) as f64 * 1000.0 / 8.0 * secs) as u64 >= len(src)? {
-            let dir = to.parent().ok_or("no folder")?;
-            std::fs::create_dir_all(dir).map_err(|e| format!("Making {}: {e}", dir.display()))?;
-            remember_same(&to)?;
-            return Ok(src.to_path_buf());
-        }
-    }
     let dir = to.parent().ok_or("no folder")?;
     std::fs::create_dir_all(dir).map_err(|e| format!("Making {}: {e}", dir.display()))?;
     let part = to.with_extension("part.mp4");
-    let _ = std::fs::remove_file(&part);
-    let made = encode(src, &part, how);
-    if let Err(e) = made {
-        let _ = std::fs::remove_file(&part);
+    if part.exists() {
+        std::fs::remove_file(&part).map_err(|e| format!("Removing {}: {e}", part.display()))?;
+    }
+    if let Err(e) = encode(src, &part, how, cache) {
+        if part.exists() {
+            std::fs::remove_file(&part).map_err(|r| format!("{e}; removing {}: {r}", part.display()))?;
+        }
         return Err(e);
     }
     if len(&part)? >= len(src)? {
@@ -485,258 +550,47 @@ fn made(src: &Path, how: How, tag: &str, cache: &Path) -> Result<PathBuf, String
     Ok(to)
 }
 
-#[cfg(not(target_os = "macos"))]
-fn encode(src: &Path, out: &Path, how: How) -> Result<(), String> {
-    let ff = ffmpeg().ok_or("ffmpeg is needed to make videos smaller, and it isn't installed")?;
-    let (bw, bh, _, crf, abr) = how;
-    // the shape it is shown at (its width times its pixel aspect), fitted
-    // inside the box, never larger, each side even (both sides from the
-    // shown shape: force_original_aspect_ratio fits by the stored one, and
-    // made a 720x480 snap of 8:9 pixels 640x426)
+/// ffmpeg without a console window of its own on Windows
+fn command(ff: &Path) -> std::process::Command {
+    #[allow(unused_mut)]
+    let mut c = std::process::Command::new(ff);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        c.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    }
+    c
+}
+
+fn encode(src: &Path, out: &Path, how: How, cache: &Path) -> Result<(), String> {
+    let ff = ffmpeg(cache)?;
+    // What the original has: ffmpeg reports its input and, given no output,
+    // says so and stops. Its first picture is its first video stream that is
+    // no cover (0:V, as Streams reads it)
+    let o = command(&ff).args(["-nostdin", "-hide_banner", "-i"]).arg(src).output().map_err(|e| format!("Running ffmpeg: {e}"))?;
+    let had = streams(&String::from_utf8_lossy(&o.stderr));
+    let How { bw, bh, crf, vmax, abr } = how;
+    let vmax = match (vmax, had.video_kbps) {
+        (Some(a), Some(b)) => Some(a.min(b)),
+        (a, b) => a.or(b),
+    };
+    let abr = had.audio_kbps.map_or(abr, |k| abr.min(k)).max(8);
     let k = format!("min(1,min({bw}/(iw*sar),{bh}/ih))");
     let scale = format!("scale=w='max(2,trunc(iw*sar*{k}/2)*2)':h='max(2,trunc(ih*{k}/2)*2)',setsar=1,fps='min(30,source_fps)'");
-    let o = std::process::Command::new(ff)
-        .args(["-nostdin", "-hide_banner", "-loglevel", "error", "-y", "-i"])
+    let mut c = command(&ff);
+    c.args(["-nostdin", "-hide_banner", "-loglevel", "error", "-y", "-i"])
         .arg(src)
-        .args(["-map", "0:v:0", "-map", "0:a:0?", "-vf", &scale, "-c:v", "libx264", "-preset", "medium", "-crf", &crf.to_string(),
-               "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", &format!("{abr}k"), "-ac", "2", "-movflags", "+faststart", "-f", "mp4"])
-        .arg(out)
-        .output()
-        .map_err(|e| format!("Running ffmpeg: {e}"))?;
+        .args(["-map", "0:V:0", "-map", "0:a:0?", "-sn", "-dn", "-vf", &scale, "-c:v", "libx264", "-preset", "medium", "-crf", &crf.to_string(), "-pix_fmt", "yuv420p"]);
+    if let Some(v) = vmax {
+        c.args(["-maxrate", &format!("{v}k"), "-bufsize", &format!("{}k", v * 2)]);
+    }
+    c.args(["-c:a", "aac", "-b:a", &format!("{abr}k"), "-ac", if had.mono { "1" } else { "2" }, "-movflags", "+faststart", "-f", "mp4"]).arg(out);
+    let o = c.output().map_err(|e| format!("Running ffmpeg: {e}"))?;
     if !o.status.success() {
         let err = String::from_utf8_lossy(&o.stderr);
         return Err(format!("ffmpeg couldn't make it smaller: {}", err.lines().last().unwrap_or("")));
     }
     Ok(())
-}
-
-#[cfg(target_os = "macos")]
-fn encode(src: &Path, out: &Path, how: How) -> Result<(), String> {
-    mac::encode(src, out, how)
-}
-
-#[cfg(target_os = "macos")]
-mod mac {
-    //! The Mac's own H.264 and AAC encoders, through AVFoundation: an
-    //! AVAssetReader decodes the snap, an AVAssetWriter encodes it at the
-    //! size and bits a second asked, as Apple's sample "Reading and Writing
-    //! Assets" does, each input fed on its own queue when it asks
-    use super::*;
-    use std::cell::Cell;
-    use std::sync::mpsc;
-
-    use block2::RcBlock;
-    use dispatch2::DispatchQueue;
-    use objc2::rc::Retained;
-    use objc2::runtime::AnyObject;
-    use objc2_av_foundation::*;
-    use objc2_core_media::{CMFormatDescription, CMTime, CMVideoFormatDescriptionGetPresentationDimensions};
-    use objc2_foundation::{NSDictionary, NSNumber, NSString, NSURL};
-
-    /// kAudioFormatLinearPCM and kAudioFormatMPEG4AAC (CoreAudioTypes.h)
-    const LPCM: u32 = u32::from_be_bytes(*b"lpcm");
-    const AAC: u32 = u32::from_be_bytes(*b"aac ");
-
-    fn key(k: Option<&'static NSString>, name: &str) -> Result<&'static NSString, String> {
-        k.ok_or_else(|| format!("AVFoundation has no {name}"))
-    }
-
-    fn dict(pairs: &[(&NSString, Retained<AnyObject>)]) -> Retained<NSDictionary<NSString, AnyObject>> {
-        let keys: Vec<&NSString> = pairs.iter().map(|p| p.0).collect();
-        let vals: Vec<&AnyObject> = pairs.iter().map(|p| &*p.1).collect();
-        NSDictionary::from_slices(&keys, &vals)
-    }
-
-    fn num(n: f64) -> Retained<AnyObject> {
-        Retained::into_super(Retained::into_super(NSNumber::new_f64(n))).into()
-    }
-    fn int(n: i64) -> Retained<AnyObject> {
-        Retained::into_super(Retained::into_super(NSNumber::new_i64(n))).into()
-    }
-    fn obj<T: objc2::Message>(o: &T) -> Retained<AnyObject> {
-        // SAFETY: every Objective-C object is an AnyObject
-        unsafe { Retained::cast_unchecked(o.retain()) }
-    }
-
-    /// AVFoundation finds a picture in it (not in an MKV, an AVI or a
-    /// WebM, which it doesn't open)
-    pub fn reads(src: &Path) -> bool {
-        unsafe {
-            let url = NSURL::fileURLWithPath(&NSString::from_str(&src.to_string_lossy()));
-            let asset = AVURLAsset::URLAssetWithURL_options(&url, None);
-            let Ok(video) = key(AVMediaTypeVideo, "video") else { return false };
-            #[allow(deprecated)]
-            let found = asset.tracksWithMediaType(video).firstObject().is_some();
-            found
-        }
-    }
-
-    /// How long it plays, in seconds, from its file's header: None where
-    /// AVFoundation can't open it or gives no length
-    pub fn seconds(src: &Path) -> Option<f64> {
-        unsafe {
-            let url = NSURL::fileURLWithPath(&NSString::from_str(&src.to_string_lossy()));
-            let asset = AVURLAsset::URLAssetWithURL_options(&url, None);
-            #[allow(deprecated)]
-            let s = asset.duration().seconds();
-            (s.is_finite() && s > 0.0).then_some(s)
-        }
-    }
-    pub fn encode(src: &Path, out: &Path, how: How) -> Result<(), String> {
-        let (bw, bh, vbr, _, abr) = how;
-        let bad = |what: &str, e: Option<Retained<objc2_foundation::NSError>>| {
-            format!("{what}: {}", e.map(|e| e.localizedDescription().to_string()).unwrap_or_else(|| "no reason given".into()))
-        };
-        unsafe {
-            let url = NSURL::fileURLWithPath(&NSString::from_str(&src.to_string_lossy()));
-            let asset = AVURLAsset::URLAssetWithURL_options(&url, None);
-            #[allow(deprecated)]
-            let vtrack = asset.tracksWithMediaType(key(AVMediaTypeVideo, "video")?).firstObject().ok_or("It has no video in it")?;
-            #[allow(deprecated)]
-            let atrack = asset.tracksWithMediaType(key(AVMediaTypeAudio, "audio")?).firstObject();
-            // The shape it is shown at: its pixel aspect counted, turned as
-            // it is turned
-            let descs = vtrack.formatDescriptions();
-            let desc = descs.firstObject().ok_or("Its video has no format")?;
-            let desc: &CMFormatDescription = &*(Retained::as_ptr(&desc) as *const CMFormatDescription);
-            let shown = CMVideoFormatDescriptionGetPresentationDimensions(desc, true, false);
-            let t = vtrack.preferredTransform();
-            let turned = t.b.abs() > 0.5;
-            let (w, h) = if turned { (shown.height, shown.width) } else { (shown.width, shown.height) };
-            let (ow, oh) = fit(w, h, bw, bh);
-            let (ew, eh) = if turned { (oh, ow) } else { (ow, oh) };
-
-            let reader = AVAssetReader::assetReaderWithAsset_error(&asset).map_err(|e| bad("Reading it", Some(e)))?;
-            let pix: &NSString = &*(objc2_core_video::kCVPixelBufferPixelFormatTypeKey as *const _ as *const NSString);
-            let vout = AVAssetReaderTrackOutput::assetReaderTrackOutputWithTrack_outputSettings(
-                &vtrack,
-                Some(&dict(&[(pix, int(objc2_core_video::kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange as i64))])),
-            );
-            vout.setAlwaysCopiesSampleData(false);
-            reader.addOutput(&vout);
-            // AVAudioSettings.h's keys, whose values are their names
-            let (fmt, rate, chans, bits) = (NSString::from_str("AVFormatIDKey"), NSString::from_str("AVSampleRateKey"),
-                NSString::from_str("AVNumberOfChannelsKey"), NSString::from_str("AVEncoderBitRateKey"));
-            let aout = atrack.as_ref().map(|a| {
-                let o = AVAssetReaderTrackOutput::assetReaderTrackOutputWithTrack_outputSettings(
-                    a,
-                    Some(&dict(&[(&fmt, int(LPCM as i64)), (&rate, num(44100.0)), (&chans, int(2))])),
-                );
-                o.setAlwaysCopiesSampleData(false);
-                reader.addOutput(&o);
-                o
-            });
-
-            let outurl = NSURL::fileURLWithPath(&NSString::from_str(&out.to_string_lossy()));
-            let writer = AVAssetWriter::assetWriterWithURL_fileType_error(&outurl, key(AVFileTypeMPEG4, "MPEG-4")?)
-                .map_err(|e| bad("Writing it", Some(e)))?;
-            writer.setShouldOptimizeForNetworkUse(true);
-            let props = dict(&[
-                (key(AVVideoAverageBitRateKey, "bit rate")?, int(vbr as i64 * 1000)),
-                (key(AVVideoMaxKeyFrameIntervalKey, "key frames")?, int(60)),
-                (key(AVVideoExpectedSourceFrameRateKey, "frame rate")?, int(30)),
-                (key(AVVideoProfileLevelKey, "profile")?, obj(key(AVVideoProfileLevelH264HighAutoLevel, "High profile")?)),
-            ]);
-            let vin = AVAssetWriterInput::assetWriterInputWithMediaType_outputSettings(
-                key(AVMediaTypeVideo, "video")?,
-                Some(&dict(&[
-                    (key(AVVideoCodecKey, "codec")?, obj(key(AVVideoCodecTypeH264, "H.264")?)),
-                    (key(AVVideoWidthKey, "width")?, int(ew as i64)),
-                    (key(AVVideoHeightKey, "height")?, int(eh as i64)),
-                    // the size asked is the shape it is shown at already
-                    (key(AVVideoScalingModeKey, "scaling")?, obj(key(AVVideoScalingModeResize, "resize")?)),
-                    (key(AVVideoCompressionPropertiesKey, "compression")?, obj(&*props)),
-                ])),
-            );
-            vin.setExpectsMediaDataInRealTime(false);
-            vin.setTransform(t);
-            writer.addInput(&vin);
-            let ain = aout.as_ref().map(|_| {
-                let i = AVAssetWriterInput::assetWriterInputWithMediaType_outputSettings(
-                    AVMediaTypeAudio.expect("audio"),
-                    Some(&dict(&[(&fmt, int(AAC as i64)), (&rate, num(44100.0)), (&chans, int(2)), (&bits, int(abr as i64 * 1000))])),
-                );
-                i.setExpectsMediaDataInRealTime(false);
-                writer.addInput(&i);
-                i
-            });
-
-            if !writer.startWriting() {
-                return Err(bad("Writing it", writer.error()));
-            }
-            if !reader.startReading() {
-                writer.cancelWriting();
-                return Err(bad("Reading it", reader.error()));
-            }
-            writer.startSessionAtSourceTime(CMTime::with_seconds(0.0, 600));
-
-            // Each input fed on its own queue as it asks, until its output
-            // has no more; the video's frames at most 30 a second
-            let (tx, rx) = mpsc::channel::<bool>();
-            let feed = |input: Retained<AVAssetWriterInput>, output: Retained<AVAssetReaderTrackOutput>, frames: bool, name: &str| {
-                let queue = DispatchQueue::new(name, None);
-                let tx = tx.clone();
-                let done = Cell::new(false);
-                let last = Cell::new(f64::NEG_INFINITY);
-                let i2 = input.clone();
-                let block = RcBlock::new(move || {
-                    while !done.get() && i2.isReadyForMoreMediaData() {
-                        match output.copyNextSampleBuffer() {
-                            Some(buf) => {
-                                if frames {
-                                    let at = buf.presentation_time_stamp().seconds();
-                                    // a frame closer than a 30th of a second
-                                    // (less a quarter of a 60th, for jitter)
-                                    // after the last kept is left out
-                                    if at - last.get() < 1.0 / 30.0 - 0.25 / 60.0 {
-                                        continue;
-                                    }
-                                    last.set(at);
-                                }
-                                if !i2.appendSampleBuffer(&buf) {
-                                    done.set(true);
-                                    i2.markAsFinished();
-                                    let _ = tx.send(false);
-                                }
-                            }
-                            None => {
-                                done.set(true);
-                                i2.markAsFinished();
-                                let _ = tx.send(true);
-                            }
-                        }
-                    }
-                });
-                input.requestMediaDataWhenReadyOnQueue_usingBlock(&queue, &block);
-            };
-            let mut inputs = 1;
-            feed(vin.clone(), vout.clone(), true, "zyperos.shrink.video");
-            if let (Some(ain), Some(aout)) = (ain, aout) {
-                feed(ain, aout, false, "zyperos.shrink.audio");
-                inputs += 1;
-            }
-            let mut ok = true;
-            for _ in 0..inputs {
-                ok &= rx.recv().unwrap_or(false);
-            }
-            if !ok || reader.status() == AVAssetReaderStatus::Failed {
-                let why = if reader.status() == AVAssetReaderStatus::Failed { bad("Reading it", reader.error()) } else { bad("Writing it", writer.error()) };
-                reader.cancelReading();
-                writer.cancelWriting();
-                return Err(why);
-            }
-            let (ftx, frx) = mpsc::channel::<()>();
-            let fin = RcBlock::new(move || {
-                let _ = ftx.send(());
-            });
-            writer.finishWritingWithCompletionHandler(&fin);
-            let _ = frx.recv();
-            if writer.status() != AVAssetWriterStatus::Completed {
-                return Err(bad("Writing it", writer.error()));
-            }
-            Ok(())
-        }
-    }
 }
 
 #[cfg(test)]
@@ -752,30 +606,58 @@ mod video_tests {
         assert_eq!(fit(256.0, 224.0, 640, 480), (256, 224), "never made larger");
     }
 
+    #[test]
+    fn ffmpegs_report_gives_each_streams_bits_a_second() {
+        let report = "Input #0, mov,mp4,m4a,3gp,3g2,mj2, from 'a.mp4':\n  Duration: 00:00:30.03, start: 0.000000, bitrate: 151 kb/s\n  \
+            Stream #0:0[0x1](und): Video: h264 (High) (avc1 / 0x31637661), yuv420p(progressive), 640x480 [SAR 1:1 DAR 4:3], 80 kb/s, 30 fps, 30 tbr, 15360 tbn (default)\n  \
+            Stream #0:1[0x2](und): Audio: mp3 (mp3float) (mp4a / 0x6134706D), 44100 Hz, stereo, fltp, 64 kb/s (default)\n";
+        assert_eq!(streams(report), Streams { video_kbps: Some(80), audio_kbps: Some(64), mono: false });
+        // An MKV gives no stream's bits a second; a cover picture is no video
+        let mkv = "  Stream #0:0: Video: mjpeg (Baseline), yuvj420p, 300x300, 90k tbr (attached pic)\n  \
+            Stream #0:1(eng): Video: hevc (Main), yuv420p(tv), 1920x1080, SAR 1:1 DAR 16:9, 23.98 fps (default)\n  \
+            Stream #0:2(eng): Audio: ac3, 48000 Hz, 5.1(side), fltp, 640 kb/s (default)\n  Stream #0:3(jpn): Audio: aac (LC), 48000 Hz, mono, fltp\n";
+        assert_eq!(streams(mkv), Streams { video_kbps: None, audio_kbps: Some(640), mono: false });
+        assert!(streams("  Stream #0:0: Audio: aac (LC), 22050 Hz, mono, fltp, 32 kb/s\n").mono);
+    }
+
+    #[cfg(not(target_os = "android"))]
+    #[test]
+    fn the_installers_ffmpeg_unpacks_once_and_runs() {
+        let cache = std::env::temp_dir().join(format!("zyperos-ffmpeg-test-{}", std::process::id()));
+        let ff = ffmpeg(&cache).unwrap();
+        let when = std::fs::metadata(&ff).unwrap().modified().unwrap();
+        assert_eq!(ffmpeg(&cache).unwrap(), ff);
+        assert_eq!(std::fs::metadata(&ff).unwrap().modified().unwrap(), when, "unpacked once");
+        let o = command(&ff).args(["-hide_banner", "-encoders"]).output().unwrap();
+        let text = String::from_utf8_lossy(&o.stdout);
+        assert!(text.contains("libx264") && text.contains(" aac "), "{text}");
+        std::fs::remove_dir_all(&cache).unwrap();
+    }
+
     /// A film in the folder ZYPEROS_TEST_VIDEOS names (film.mp4, 1280x720,
     /// and film.mkv, the same in an MKV) made to fit a 640x480 screen, its
-    /// length kept; the MKV readable here only where ffmpeg makes it, and
-    /// each one's bitrate read for the page's estimate (audio.rs's scan)
+    /// length kept; and each one's bitrate read for the page's estimate
+    /// (audio.rs's scan)
     #[test]
     #[ignore]
     fn a_film_is_made_to_fit_the_screen() {
         let dir = PathBuf::from(std::env::var("ZYPEROS_TEST_VIDEOS").expect("ZYPEROS_TEST_VIDEOS"));
         let cache = dir.join("cache-film");
         let _ = std::fs::remove_dir_all(&cache);
-        let src = dir.join("film.mp4");
-        assert!(film_reads(&src));
-        assert_eq!(film_reads(&dir.join("film.mkv")), !cfg!(target_os = "macos"), "AVFoundation opens no MKV");
-        let made = film(&src, 640, 480, &cache).unwrap();
-        assert_ne!(made, src);
-        let (a, b) = (std::fs::metadata(&src).unwrap().len(), std::fs::metadata(&made).unwrap().len());
-        assert!(b < a / 3, "{a} -> {b}");
-        let line = std::process::Command::new("ffprobe")
-            .args(["-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height:format=duration", "-of", "csv=p=0"])
-            .arg(&made).output().unwrap();
-        let text = String::from_utf8_lossy(&line.stdout);
-        assert!(text.starts_with("640,360"), "{text}");
-        let secs: f64 = text.lines().last().unwrap().trim().parse().unwrap();
-        assert!((secs - 8.0).abs() < 0.2, "{secs}");
+        for name in ["film.mp4", "film.mkv"] {
+            let src = dir.join(name);
+            let made = film(&src, 640, 480, &cache).unwrap();
+            assert_ne!(made, src);
+            let (a, b) = (std::fs::metadata(&src).unwrap().len(), std::fs::metadata(&made).unwrap().len());
+            assert!(b < a / 3, "{name}: {a} -> {b}");
+            let line = std::process::Command::new("ffprobe")
+                .args(["-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height:format=duration", "-of", "csv=p=0"])
+                .arg(&made).output().unwrap();
+            let text = String::from_utf8_lossy(&line.stdout);
+            assert!(text.starts_with("640,360"), "{name}: {text}");
+            let secs: f64 = text.lines().last().unwrap().trim().parse().unwrap();
+            assert!((secs - 8.0).abs() < 0.2, "{name}: {secs}");
+        }
         let items = crate::audio::scan(crate::audio::Kind::Videos, &[dir.join("film.mp4").display().to_string(), dir.join("film.mkv").display().to_string()], None);
         for it in &items {
             let t = &it.tracks[0];
@@ -787,11 +669,11 @@ mod video_tests {
     }
 
     /// Snaps in the folder ZYPEROS_TEST_VIDEOS names (wide.mp4, 640x480 at
-    /// 60 fps; upright.mp4, 480x640; sar.mp4, 720x480 at 8:9) made smaller by
-    /// this computer's encoder, each to its shape, at most 30 fps, smaller
+    /// 60 fps; upright.mp4, 480x640; sar.mp4, 720x480 at 8:9) made smaller,
+    /// each to its shape, at most 30 fps
     #[test]
     #[ignore]
-    fn videos_are_made_smaller_by_the_systems_encoder() {
+    fn videos_are_made_smaller_each_at_its_shape() {
         let dir = PathBuf::from(std::env::var("ZYPEROS_TEST_VIDEOS").expect("ZYPEROS_TEST_VIDEOS"));
         let cache = dir.join("cache");
         let _ = std::fs::remove_dir_all(&cache);
@@ -815,21 +697,32 @@ mod video_tests {
         }
     }
 
-    /// A video already at fewer bits a second than any level makes
-    /// (ZYPEROS_TEST_LOW_VIDEO: a box-art video of about 150 kbit/s, as
-    /// a list's 640x480 snaps are) goes as it is, unencoded: in well under
-    /// a second, where encoding it took 9 to 24 s for nothing
+    /// A box-art snap of few bits a second already (ZYPEROS_TEST_LOW_VIDEO:
+    /// 640x480, about 80 kbit/s of picture and 64 of sound, as a list's
+    /// snaps often are) made smaller at every level, its picture and its
+    /// sound each at no more bits a second than the original's
     #[test]
     #[ignore]
-    #[cfg(target_os = "macos")]
-    fn a_video_no_level_can_make_smaller_is_sent_unencoded() {
+    fn a_small_snap_is_made_smaller_never_at_more_bits_a_second() {
         let src = PathBuf::from(std::env::var("ZYPEROS_TEST_LOW_VIDEO").expect("ZYPEROS_TEST_LOW_VIDEO"));
+        let rates = |p: &Path| {
+            let o = std::process::Command::new("ffprobe").args(["-v", "error", "-show_entries", "stream=codec_type,bit_rate", "-of", "csv=p=0"]).arg(p).output().unwrap();
+            let t = String::from_utf8_lossy(&o.stdout).to_string();
+            let of = |k: &str| t.lines().find(|l| l.starts_with(k)).and_then(|l| l.split(',').nth(1)?.trim().parse::<u64>().ok()).unwrap();
+            (of("video"), of("audio"))
+        };
+        let (v0, a0) = rates(&src);
         for level in [VideoLevel::Light, VideoLevel::Balanced, VideoLevel::Small, VideoLevel::Smallest] {
             let cache = std::env::temp_dir().join(format!("zyperos-low-video-{level:?}"));
             let _ = std::fs::remove_dir_all(&cache);
             let t = std::time::Instant::now();
-            assert_eq!(video(&src, level, &cache).unwrap(), src, "{level:?} sends it as it is");
-            assert!(t.elapsed() < std::time::Duration::from_secs(1), "{level:?} took {:?}", t.elapsed());
+            let made = video(&src, level, &cache).unwrap();
+            let (a, b) = (std::fs::metadata(&src).unwrap().len(), std::fs::metadata(&made).unwrap().len());
+            let (v, au) = rates(&made);
+            log_line!("{level:?}: {a} -> {b} bytes, picture {v0} -> {v}, sound {a0} -> {au}, in {:?}", t.elapsed());
+            assert_ne!(made, src, "{level:?} made it smaller");
+            assert!(v <= v0 * 105 / 100 && au <= a0 * 105 / 100, "{level:?}: picture {v0} -> {v}, sound {a0} -> {au}");
+            let _ = std::fs::remove_dir_all(&cache);
         }
     }
 }

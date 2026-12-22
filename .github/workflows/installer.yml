@@ -39,10 +39,18 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libgtk-3-dev \
-            libsoup-3.0-dev libjavascriptcoregtk-4.1-dev librsvg2-dev libayatana-appindicator3-dev libxdo-dev
+            libsoup-3.0-dev libjavascriptcoregtk-4.1-dev librsvg2-dev libayatana-appindicator3-dev libxdo-dev nasm
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
         with:
           toolchain: stable
+      # The installer's ffmpeg (installer/tools/ffmpeg.sh), which build.rs puts
+      # inside it: built once for each version of the script
+      - uses: actions/cache@v4
+        with:
+          path: installer/src-tauri/ffmpeg/x86_64-unknown-linux-gnu
+          key: ffmpeg-x86_64-unknown-linux-gnu-${{ hashFiles('installer/tools/ffmpeg.sh') }}
+      - name: ffmpeg
+        run: test -f ffmpeg/x86_64-unknown-linux-gnu/ffmpeg || sh ../tools/ffmpeg.sh
       - name: Tests
         run: cargo test --locked
       - name: Packages
@@ -69,6 +77,22 @@ jobs:
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
         with:
           toolchain: stable
+      # The installer's ffmpeg (installer/tools/ffmpeg.sh), which build.rs puts
+      # inside it, built with MinGW in MSYS2: once for each version of the script.
+      # setup-msys2 is a third-party action, so pinned to a commit (v2.35.0)
+      - uses: actions/cache@v4
+        with:
+          path: installer/src-tauri/ffmpeg/x86_64-pc-windows-msvc
+          key: ffmpeg-x86_64-pc-windows-msvc-${{ hashFiles('installer/tools/ffmpeg.sh') }}
+      - uses: msys2/setup-msys2@44f5200f40cc9c28b5d3fdc83540783f92d61f5e # v2.35.0
+        with:
+          msystem: MINGW64
+          update: false
+          path-type: inherit
+          install: make diffutils bzip2 nasm mingw-w64-x86_64-gcc mingw-w64-x86_64-pkgconf
+      - name: ffmpeg
+        shell: msys2 {0}
+        run: test -f ffmpeg/x86_64-pc-windows-msvc/ffmpeg.exe || sh ../tools/ffmpeg.sh x86_64-pc-windows-msvc
       - name: Tests
         run: cargo test --locked
       - name: Portable exe

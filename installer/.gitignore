@@ -7,3 +7,5 @@
 # Planning notes stay out of the repository
 docs/superpowers/
 .superpowers/
+# installer/tools/ffmpeg.sh builds and downloads here
+/src-tauri/ffmpeg/
