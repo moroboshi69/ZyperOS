@@ -32,6 +32,7 @@ mod cardset;
 mod cardinfo;
 mod cardsaves;
 mod cardlib;
+mod cardfile;
 mod carried;
 mod closed;
 mod device;
@@ -58,6 +59,7 @@ mod prefetch;
 mod pickers;
 mod session;
 mod portmaster;
+mod panels;
 mod r36s;
 mod release;
 mod seed;
@@ -2566,7 +2568,7 @@ fn source(
             }
             None => {
             let latest = release::latest()?;
-            let asset = latest.asset(device.image())?;
+            let asset = latest.asset(device)?;
             let dir = private_dir(cache)?;
             match release::download(&latest, asset, &dir, progress, &cancelled) {
                 Ok(path) => (path, Some(dir)),
@@ -4047,6 +4049,9 @@ fn start(app: AppHandle, running: State<Running>, card: String, size: u64, devic
         (_, Some(a)) => Job::Write(a),
         _ => return Err("Unknown action".into()),
     };
+    if r36s_board.as_deref() == Some(cards::KEEP) && job != Job::Write(install::Action::Update) {
+        return Err("Only an update keeps the card's board".into());
+    }
     let local = image.filter(|p| !p.is_empty()).map(PathBuf::from);
     let zip = zip.filter(|p| !p.is_empty()).map(PathBuf::from);
     log_line!("start: {action} on a {} GB card for the {}; image: {}; PICO-8: {}; PortMaster: {portmaster}; games: {}; BIOS: {}; audio and video: {}",
@@ -4275,19 +4280,42 @@ fn boards(device: String) -> Vec<r36s::Board> {
     cards::Device::from_id(&device).map(|d| d.spec().boards.to_vec()).unwrap_or_default()
 }
 
+/// A device's screen panels, for the page's panel choice (cards::Spec's
+/// panels, panels.rs): none for a device whose units all have one panel,
+/// and for an id this installer doesn't know
+#[tauri::command]
+fn panels(device: String) -> Vec<panels::Panel> {
+    cards::Device::from_id(&device).and_then(|d| d.spec().panels).map(|p| p.rows.to_vec()).unwrap_or_default()
+}
+
 /// The board a write puts the lines of in r36s-boot.txt (r36s::into_boot:
 /// its panel or clone board, a handheld it names, and its parts or the
 /// motor the player ticked): what the page sent, the board's id with
 /// r36s::WITH_MOTOR when the motor is ticked (r36s::pick); None for the
 /// default with nothing ticked (the card's own panel 4) and for every
-/// device with no boards to pick, whatever the page sends
+/// device with no boards to pick, whatever the page sends. For a device
+/// whose panel is picked, the panel's id, whose line goes in its own boot
+/// file (panels::into_boot); None for its card's own default
 fn board_for(device: cards::Device, board: Option<&str>) -> Result<Option<String>, String> {
+    if let Some(p) = device.spec().panels {
+        return match board {
+            None | Some("") => Ok(None),
+            // An update with none picked: the card's own, read from it
+            Some(cards::KEEP) => Ok(Some(cards::KEEP.to_string())),
+            Some(id) => match p.rows.iter().find(|r| r.id == id) {
+                Some(r) => Ok(r.panel.map(|_| id.to_string())),
+                None => Err(format!("Unknown {} panel", device.spec().name)),
+            },
+        };
+    }
     let boards = device.spec().boards;
     if boards.is_empty() {
         return Ok(None);
     }
     match board {
         None | Some("") => Ok(None),
+        // An update with none picked: the card's own lines, read from it
+        Some(cards::KEEP) => Ok(Some(cards::KEEP.to_string())),
         Some(value) => {
             let ours = r36s::pick(value).is_some_and(|(b, _)| boards.iter().any(|o| o.id == b.id));
             if !ours {
@@ -4516,7 +4544,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![test_build, import_detect, import_detect_in, import_card_parts, import_card_games, import_card_av, import_plan, import_backup, import_backup_stop, import_backup_delete, import_backup_parent, import_pick_folder, card_add_save, card_add_state, card_restore_save, card_state_picture, picked_picture, pick_save_file, pick_state_files, list_cards, latest_zyperos, installer_update, download_update,
                                                  restart_to_update, open_installer_releases, log_path, show_log, log_page, music_there, check_image, pick_image, pick_bios, find_bios, card_bios_delete, bios_info, card_usage, index_card, session::session_load, session::session_save, session::session_clear, games_room, measure_game, pm_prefetch, pm_prefetch_stop, session::made_kept, session::made_clear, pause_compressing, compress_ahead, track_open, track_read, track_close, cover_bytes, handheld_screen, compress_ahead_av, pick_av, scan_audio, card_audio, card_audio_delete, audio_bytes, video_encoder, open_games, eject_card, card_av_files, card_apply_changes, card_make_m3u, m3u_plan,
-                                                 check_pico8, pick_pico8, portmaster_latest, boards, start,
+                                                 check_pico8, pick_pico8, portmaster_latest, boards, panels, start,
                                                  cancel, prefetch, prefetch_stop, handheld_release, pick_games, scan_games, card_games, art_fetch, art_kept, art_forget, pick_art_file, card_art_put, card_art_remove, pick_video_file, card_video_put, card_video_remove, card_game_info, card_media, card_badge, game_sha1, game_tracks, game_check, show_game, scan_media, scan_details, card_delete, card_rename, card_title, card_set, card_details, backup_folder, pick_backup_folder, card_backup, card_backup_stop, show_backup, game_parts, game_save_music, card_compress_offer, card_compress, card_compress_stop, pick_replace_file, card_replace_preview, card_replace, card_replace_stop, pick_missing_file, card_add_missing, scummvm_info, card_scummvm, card_scummvm_save, stop_scan,
             pick_keep_folder,
             tags::tags_read, tags::tags_cover, tags::tags_write, soundfix::video_sound_check, soundfix::video_sound_fix, soundfix::card_sound_check, soundfix::card_sound_fix,
@@ -4626,9 +4654,9 @@ mod tests {
         assert_eq!(with_local(&[dev("brick"), dev("pixel2")], &[dev("pixel2")]), vec![dev("pixel2"), dev("brick")]);
     }
 
-    /// Only the R36S gets a panel, and only from a board it knows
+    /// Only the R36S gets a board, and only one it knows
     #[test]
-    fn only_the_r36s_gets_a_panel() {
+    fn only_the_r36s_gets_a_board() {
         use super::board_for;
         let some = |v: &str| Ok(Some(v.to_string()));
         assert_eq!(board_for(dev("r36s"), Some("v22")), some("v22"));
@@ -4646,11 +4674,33 @@ mod tests {
             assert!(board_for(dev("r36s"), Some(no)).is_err(), "{no}");
         }
         assert!(board_for(dev("r36s"), Some("panel-9")).is_err());
-        for d in [dev("pixel2"), dev("brick"), dev("smartpro")] {
+        for d in [dev("pixel2"), dev("brick"), dev("smartpro"), dev("smartpros")] {
             assert_eq!(board_for(d, Some("v22")), Ok(None), "{d:?}");
             assert_eq!(board_for(d, Some("v22+motor")), Ok(None), "{d:?}");
             assert_eq!(board_for(d, None), Ok(None), "{d:?}");
         }
+    }
+
+    /// The G350 and the RG35XX SP get their own panels only: the card's own
+    /// default writes nothing, another panel its id
+    #[test]
+    fn the_g350_and_the_sp_get_their_panel() {
+        use super::board_for;
+        let some = |v: &str| Ok(Some(v.to_string()));
+        assert_eq!(board_for(dev("g350"), Some("g350-panel1")), some("g350-panel1"));
+        assert_eq!(board_for(dev("g350"), Some("g350-panel0")), Ok(None));
+        assert_eq!(board_for(dev("g350"), None), Ok(None));
+        assert_eq!(board_for(dev("rg35xxsp"), Some("rg35xxsp-v2")), some("rg35xxsp-v2"));
+        assert_eq!(board_for(dev("rg35xxsp"), Some("rg35xxsp-plus")), Ok(None));
+        assert_eq!(board_for(dev("g350"), Some("keep")), some("keep"), "an update keeps the card's");
+        assert_eq!(board_for(dev("r36s"), Some("keep")), some("keep"), "the R36S's board lines too");
+        assert_eq!(board_for(dev("pixel2"), Some("keep")), Ok(None), "nothing to keep on the Pixel 2");
+        for (d, no) in [("g350", "rg35xxsp-v2"), ("rg35xxsp", "g350-panel1"), ("g350", "v22"), ("rg35xxsp", "not-sure")] {
+            assert!(board_for(dev(d), Some(no)).is_err(), "{d} {no}");
+        }
+        assert!(board_for(dev("r36s"), Some("g350-panel1")).is_err(), "never on the R36S");
+        assert_eq!(super::panels("g350".into()).len(), 2);
+        assert!(super::panels("r36s".into()).is_empty());
     }
 
     #[test]

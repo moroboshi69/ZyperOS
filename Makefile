@@ -344,7 +344,7 @@ check-px2sim:
 # page (its package/zyperos/zyperos.mk), and ZyperOS Installer has it too.
 # ZyperOS counts from 0.1.0. Change it with
 # tools/set-version.sh, which sets the installer's with it.
-VERSION ?= 1.1.1
+VERSION ?= 1.1.2
 
 # A release, from this Mac (tools/release.sh): the card image of each device
 # in config/devices built clean by plastron from this commit; PUBLISH=1 then
@@ -578,7 +578,7 @@ build-native/collect-check: tools/collect-check.c src/collect.c src/collect.h sr
 
 # The FPS readout (src/hud.h): its text, its pill left of the level bar at
 # both scales, its colors, and Diatom's copies the same. The glyphs against
-# tools/genhudglyphs.py are check-genhudglyphs, beside check-genfirststart and
+# design/tools/genhudglyphs.py are check-genhudglyphs, beside check-genfirststart and
 # out of the suite as it is: another Pillow or FreeType draws other pixels
 check-hud: build-native/hud-check
 	@./build-native/hud-check
@@ -869,15 +869,15 @@ build-native/bootslow-check: tools/bootslow-check.c plastron/buildroot/package/s
 	      -o $@ tools/bootslow-check.c -lz
 
 # The slow start's lines, there for every language and handheld and as wide
-# as tools/genbootslow.py draws them, every line within 896 units. Byte for
+# as design/tools/genbootslow.py draws them, every line within 896 units. Byte for
 # byte is check-genbootslow-drift, out of the suite as check-genfirststart
 # is: another Pillow or FreeType draws other pixels (CI's did, 2026-11-25)
 check-genbootslow:
 	@py='$(PYIMG)'; [ -n "$$py" ] || { echo "check-genbootslow: needs Pillow; set PYIMG" >&2; exit 1; }; \
-	"$$py" -B tools/genbootslow.py --check
+	"$$py" -B design/tools/genbootslow.py --check
 
 # The generators whose files are drawn text, each run with the Pillow its
-# files are drawn with, PYIMG (DRAWN_WITH in each, tools/drawnwith.py):
+# files are drawn with, PYIMG (DRAWN_WITH in each, design/tools/drawnwith.py):
 # another refuses to write them, and says which it needs
 .PHONY: genbootslow genfirststart genloading genclosed genhudglyphs
 genbootslow genfirststart genloading genclosed genhudglyphs:
@@ -887,7 +887,7 @@ genbootslow genfirststart genloading genclosed genhudglyphs:
 .PHONY: check-genbootslow-drift
 check-genbootslow-drift:
 	@py='$(PYIMG)'; [ -n "$$py" ] || { echo "check-genbootslow-drift: needs Pillow; set PYIMG" >&2; exit 1; }; \
-	"$$py" -B tools/genbootslow.py --drift
+	"$$py" -B design/tools/genbootslow.py --drift
 
 # The last start's restart (src/lastboot.h): crashlog's summary in letters
 # and in words, the code "K1W · 0.6 s", said once, the card's copy, the About
@@ -1108,15 +1108,6 @@ build-native/pminstall-check: tools/pminstall-check.c src/pminstall.c src/pminst
 	@mkdir -p build-native
 	$(CC) -std=gnu11 -Wall -Wextra -O1 -g -o $@ tools/pminstall-check.c src/pminstall.c src/sysupdate.c $(I18N_SRC)
 
-# PortMaster's cover in each theme and its page's icon (res/portmaster/*.png)
-# are ZyperOS's art's (res/system-art/original/utility), byte for byte
-.PHONY: check-pmart
-check-pmart:
-	@for f in icon cover-light cover-dark; do \
-		cmp -s res/portmaster/$$f.png res/system-art/original/utility/portmaster-$$f.png || \
-		{ echo "check-pmart: res/portmaster/$$f.png is not res/system-art/original/utility/portmaster-$$f.png" >&2; exit 1; }; \
-	done
-
 # The PortMaster installer itself (res/portmaster/pm-install.py), on this
 # computer against a made-up release served from a folder: an install, a
 # second press, a checksum that does not match, a zip with a member outside
@@ -1256,8 +1247,15 @@ build-native/nightmode-check: tools/nightmode-check.c src/nightmode.c src/nightm
 # paused, B back to the menu and B again to the game; no row without a table;
 # and over your PICO-8 and OpenBOR (--port-menu, as portkeys starts it), the
 # same row on their Display tab and the page over the program
-check-ingame-colors: native
+check-ingame-colors: native build-native/ingame-colors-facts
 	@python3 tools/ingame-colors-check.py
+
+# Each profile's id and whether its display has a table (its screen_colors)
+build-native/ingame-colors-facts: tools/ingame-colors-facts.c src/profile.c FORCE
+	@mkdir -p build-native
+	$(CC) -std=gnu11 -Wall -Wextra -Werror -D_GNU_SOURCE -O1 -Isrc \
+	      -DZYPEROS_PROFILE=device_profile_desktop -DZYPEROS_PROFILES_ALL \
+	      -o $@ tools/ingame-colors-facts.c src/profile.c $(DEVICE_PROFILES)
 
 # The in-game menu over OpenBOR, a PortMaster port and PortMaster itself, a
 # game's tabs since 1.1.0-rc.8: the real launcher in desk mode's dummy window
@@ -1693,6 +1691,28 @@ build-native/emptyhome-check: tools/emptyhome-check.c src/emptyhome.c src/emptyh
 	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -g $$(pkg-config --cflags sdl2) -Isrc \
 	      -o $@ tools/emptyhome-check.c src/emptyhome.c src/canvas.c $(I18N_SRC)
 
+# The RG35XX SP's cable, from the board's two facts to File Transfer's three
+# ways in: the probe (src/device/rg35xxsp_usb.h) walked as the platform walks
+# it, the link it gives, then the empty home's A, MENU's row and Developer
+# Mode's gate through their own functions.
+check-rg35xxsp-cable: build-native/rg35xxsp-cable-check
+	@./build-native/rg35xxsp-cable-check
+
+build-native/rg35xxsp-cable-check: tools/rg35xxsp-cable-check.c src/emptyhome.c src/emptyhome.h \
+                                   src/device/rg35xxsp_usb.c src/device/rg35xxsp_usb.h src/linkowner.c src/sys_menu.c \
+                                   src/wifi_menu.c src/wifi.c src/homesys.c src/menu.c src/game_menu.c \
+                                   src/controls.c src/hotkeys.c src/powerhold.c src/remap.c src/ctltab.c \
+                                   src/audioout.c src/sidelights.c src/keyhints.c src/spawn.c \
+                                   src/device/td_model.c src/device/pixel2_model.c \
+                                   src/device/brick_model.c src/canvas.c $(I18N_SRC) FORCE
+	@mkdir -p build-native
+	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -g $$(pkg-config --cflags sdl2) -Isrc \
+	      -o $@ tools/rg35xxsp-cable-check.c src/device/rg35xxsp_usb.c src/linkowner.c src/emptyhome.c src/sys_menu.c \
+	      src/wifi_menu.c src/wifi.c src/homesys.c src/menu.c src/game_menu.c src/controls.c \
+	      src/hotkeys.c src/powerhold.c src/remap.c src/ctltab.c src/audioout.c src/sidelights.c \
+	      src/keyhints.c src/spawn.c src/device/td_model.c src/device/pixel2_model.c \
+	      src/device/brick_model.c src/canvas.c $(I18N_SRC)
+
 check-roundrect: build-native/roundrect-check
 	@./build-native/roundrect-check | tail -1
 
@@ -1746,7 +1766,9 @@ check-mdns: build-native/mdns-check
 
 # Each handheld's own place on its USB cable's network (src/cableid.h): one
 # serial always the same address, MACs and name, two serials two of each,
-# every block a /30 in 10.42.2.0 to 10.42.255.255; with no serial one random
+# every block a /30 in 10.42.2.0 to 10.42.255.255; on a Rockchip SoC the
+# chip's own id from its OTP (a pretend nvmem device), never the device
+# tree's serial there; with no serial one random
 # value kept on the card and in /run, two processes at once keeping one; the
 # built-in Wi-Fi's own MAC address from the same value (the TrimUI
 # handhelds' XR829); and the boot helper plastron's gadget and Wi-Fi scripts
@@ -1851,6 +1873,14 @@ check-gauge:
 	@mkdir -p build-native && $(CC) -std=c11 -D_DEFAULT_SOURCE -Wall -Wextra -Werror -O1 \
 		-o build-native/gauge-check plastron/buildroot/package/gauge/src/check.c \
 		plastron/buildroot/package/gauge/src/lights.c && build-native/gauge-check
+
+# The same gauge run as the R36S runs it, its own board file with each path
+# moved to stand-in files, its light a plain file for red:status's
+# brightness beside a stand-in of the LED's tree node (tools/gauge-run-check.sh).
+# Linux only: signalfd and netlink, as on the device.
+check-gauge-run:
+	@sh tools/gauge-run-check.sh plastron/buildroot/package/gauge/src \
+		plastron/buildroot/board/r36s/rootfs-overlay/etc/default/gauge
 
 # The TrimUI Smart Pro's controls (tools/sppad.h): frames found in its two
 # halves' serial streams however the reads cut them and whatever junk comes
@@ -2274,10 +2304,22 @@ check-portkeys-flow:
 # The design tokens: DESIGN.md's tables, src/design.h, the mock kit's
 # tokens.js and Over The Hare's colors in res/web/app.css (and the play page's
 # in res/web/play/play.css) are all written by
-# tools/designdef.py, and every color meets the contrast DESIGN.md owes it.
+# design/tools/designdef.py, and every color meets the contrast DESIGN.md owes it.
 # `make design` writes them; this only compares.
 check-design:
-	@python3 tools/designdef.py --check
+	@python3 design/tools/designdef.py --check
+
+# The ZyperOS Board (portal/), its Worker's tests in workerd. It needs Node 22
+# or newer and portal/node_modules (cd portal && npm install); without them it
+# says so and skips, as check-simulator does without Swift.
+check-board:
+	@if ! command -v node > /dev/null 2>&1 || [ "$$(node -p 'process.versions.node.split(".")[0]')" -lt 22 ]; then \
+		echo "check-board: skipped (needs Node 22 or newer)"; \
+	elif [ ! -d portal/node_modules ]; then \
+		echo "check-board: skipped (run: cd portal && npm install)"; \
+	else \
+		cd portal && npm test --silent; \
+	fi
 
 # Zyper on the installer's screens (installer/ui/zyper/), drawn by his own
 # models: the head by tools/zyperdef.py, the body by src/zyperbody.c. The
@@ -2346,12 +2388,33 @@ check-border-lists:
 
 # How the Brick's initramfs (plastron's brick-rootswitch) reads the kernel's
 # line: the slot's root the boot script names, and a developer's root update;
-# and that update's write, the watchdog petted all the way (src/rootwrite.h)
+# and that update's write, the watchdog petted all the way (src/rootwrite.h);
+# and both boards' rootswitch.c, as their packages build it: the Brick's with
+# its defaults, the RG35XX SP's with the two defines package/
+# rg35xxsp-rootswitch/rg35xxsp-rootswitch.mk passes (asserted here, so a flag
+# changed or mistyped there fails). rootswitch.c is Linux (devtmpfs, mount(2),
+# /sys), so the two builds are skipped where its headers are not.
 check-rootswitch:
 	@mkdir -p build-native
 	@$(CC) -std=gnu11 -Wall -Wextra -O1 -g -Iplastron/buildroot/package/brick-rootswitch/src \
 	      -o build-native/rootswitch-check tools/rootswitch-check.c
 	@./build-native/rootswitch-check
+	@defines=$$(grep -o -e '-DROOTSWITCH_[A-Z_]*=[01]' \
+	    plastron/buildroot/package/rg35xxsp-rootswitch/rg35xxsp-rootswitch.mk | paste -sd' ' -); \
+	[ "$$defines" = "-DROOTSWITCH_NAMED_PARTS=0 -DROOTSWITCH_ROOT_UPDATE=0" ] || \
+	  { echo "check-rootswitch: rg35xxsp-rootswitch.mk passes '$$defines', not the SP's two defines" >&2; exit 1; }
+	@if [ "$$(uname -s)" != Linux ]; then echo "check-rootswitch: rootswitch.c is Linux; both builds skipped"; exit 0; fi; \
+	$(CC) -std=gnu11 -Wall -Wextra -Werror -O2 -Iplastron/buildroot/package/brick-rootswitch/src \
+	    -o build-native/rootswitch-brick plastron/buildroot/package/brick-rootswitch/src/rootswitch.c && \
+	$(CC) -std=gnu11 -Wall -Wextra -Werror -O2 -Iplastron/buildroot/package/brick-rootswitch/src \
+	    -DROOTSWITCH_NAMED_PARTS=0 -DROOTSWITCH_ROOT_UPDATE=0 \
+	    -o build-native/rootswitch-rg35xxsp plastron/buildroot/package/brick-rootswitch/src/rootswitch.c && \
+	echo "check-rootswitch: the Brick's and the SP's rootswitch both build"
+
+# The RG35XX SP's slot boot, run the way U-Boot runs it (tools/rg35xxsp-boot-check.sh):
+# a slot with its files boots, one without its Image.lz4 falls back to the other
+check-rg35xxsp-boot:
+	@sh tools/rg35xxsp-boot-check.sh
 
 # Where the Brick's first start puts the games partition (its datapart): after
 # root B, partition 5, never over what a card of another layout holds
@@ -2442,15 +2505,17 @@ pixel-gate:
 pixel-gate-warm:
 	@'$(PYIMG)' tools/pixel-gate.py --base '$(BASE)' --warm $(GATE)
 
-# The Chinese UI's cut of Noto Sans SC (tools/cjkfont.py), from the two OTFs
+# The Chinese UI's cut of Noto Sans SC (design/tools/cjkfont.py), from the two OTFs
 # in CJK_SRC; needs fontTools. Only when check-strings says a character is
 # missing from it.
 cjk-font:
 	@[ -n "$(CJK_SRC)" ] || { echo "cjk-font: CJK_SRC=DIR, the folder of NotoSansSC-Regular.otf and -Bold.otf" >&2; exit 1; }
-	python3 tools/cjkfont.py $(CJK_SRC)
+	python3 design/tools/cjkfont.py $(CJK_SRC)
 
 design:
-	python3 tools/designdef.py
+	python3 design/tools/designdef.py
+	@py='$(PYART)'; [ -n "$$py" ] || { echo "design: Pillow 9.1+ is required for design/export; set PYART" >&2; exit 1; }; \
+	"$$py" -B design/tools/export.py
 
 installer-zyper:
 	python3 tools/installer-zyper.py
@@ -2513,14 +2578,14 @@ build-native/bgm-check: tools/bgm-check.c src/bgm.c src/bgm.h src/bgm_menu.c \
 check-bgm-tracks:
 	@python3 -B tools/bgm-tracks.py --check
 
-# The sounds themselves: every WAV in res/sounds/ is what tools/gensounds.py
-# synthesizes from the tones in tools/designdef.py, and there is no other.
+# The sounds themselves: every WAV in design/sounds/ is what design/tools/gensounds.py
+# synthesizes from the tones in design/tools/designdef.py, and there is no other.
 # Standard library only, so it needs nothing check-design does not.
 check-sounds:
-	@python3 -B tools/gensounds.py --check
+	@python3 -B design/tools/gensounds.py --check
 
 sounds:
-	python3 -B tools/gensounds.py
+	python3 -B design/tools/gensounds.py
 
 # A screenshot felt and heard as it is taken (DESIGN.md 9 and 11.61): over
 # your PICO-8, portkeys's shutter player on alsa-lib into stand-ins that write
@@ -2550,8 +2615,8 @@ PY_PIL91 = $(foreach p,$(PY_CANDIDATES),\
               $(shell $(p) -c 'import sys, PIL; sys.exit(tuple(map(int, PIL.__version__.split(".")[:2])) < (9, 1))' 2>/dev/null && echo $(p)))
 PYART ?= $(firstword $(PY_PIL91))
 
-# The system art (res/system-art/original, ZyperOS's own) compiled for the
-# launcher: res/system-icons and src/systemart_data.h (tools/systemart.py).
+# The system art (design/systems/original, ZyperOS's own) compiled for the
+# launcher: design/systems/system-icons and src/systemart_data.h (design/tools/systemart.py).
 # The check holds the compiler, its output against the art, and the art
 # against its own records (tools/systemart-original-check.py, its hashes,
 # poses and timing; tools/systemart-symbol-pixels-check.py, PICO-8's and
@@ -2561,12 +2626,18 @@ PYART ?= $(firstword $(PY_PIL91))
 system-art:
 	@py='$(PYART)'; [ -n "$$py" ] || { echo "Pillow 9.1+ is required; set PYART" >&2; exit 1; }; \
 	"$$py" -c 'import PIL; assert tuple(map(int, PIL.__version__.split(".")[:2])) >= (9,1), "Pillow 9.1+ is required"' && \
-	"$$py" -B tools/systemart.py
+	"$$py" -B design/tools/systemart.py
+
+# design/export/ (the web's pictures at 1x, 2x and 3x, the Android app's lockup
+# at each density) against what design/tools/export.py draws now
+check-design-export:
+	@py='$(PYART)'; [ -n "$$py" ] || { echo "check-design-export: Pillow 9.1+ is required; set PYART" >&2; exit 1; }; \
+	"$$py" -B design/tools/export.py --check
 
 check-systemart:
 	@py='$(PYART)'; [ -n "$$py" ] || { echo "Pillow 9.1+ is required; set PYART" >&2; exit 1; }; \
 	"$$py" -c 'import PIL; assert tuple(map(int, PIL.__version__.split(".")[:2])) >= (9,1), "Pillow 9.1+ is required"' && \
-	"$$py" -B tools/systemart-check.py && "$$py" -B tools/systemart.py --check && \
+	"$$py" -B tools/systemart-check.py && "$$py" -B design/tools/systemart.py --check && \
 	"$$py" -B tools/systemart-original-check.py && "$$py" -B tools/systemart-symbol-pixels-check.py
 
 # What MENU > Controls says: every button on exactly one page, and rows short
@@ -2827,6 +2898,25 @@ device-files:
 	@$(MAKE) --no-print-directory build-native/devicegen
 	@mkdir -p config/device
 	./build-native/devicegen config/device
+
+# The RG35XX SP's own numbers and files (tools/rg35xxsp-features-check.c): its
+# 8% default on its 0..2499 ladder, the H616 codec's DAC control and window,
+# its route switches, its own asound.conf, the deleted headphone switch, the
+# board's packages, and the launcher's route on the PREPROCESSED source, so
+# comments and dead #ifs cannot satisfy it. The binary takes absolute paths
+# and the repository root, so it runs from any working directory.
+check-rg35xxsp-features: build-native/rg35xxsp-features-check
+	@if [ "$$(uname -s)" != Linux ]; then echo "skipped: the SP's launcher file includes <linux/input.h>"; exit 0; fi; \
+	mkdir -p build-native && \
+	SDL="$$(pkg-config --cflags sdl2 2>/dev/null || sdl2-config --cflags 2>/dev/null)"; \
+	$(CC) -std=gnu11 -D_GNU_SOURCE -Isrc $$SDL -DZYPEROS_DEVICE_ID='"rg35xxsp"' -E -P src/device/rg35xxsp.c -o build-native/rg35xxsp-features-launcher.i && \
+	$(CC) -std=gnu11 -D_GNU_SOURCE -Isrc -DZYPEROS_PROFILE=device_profile_rg35xxsp -E -P src/profile.c -o build-native/rg35xxsp-features-profile.i && \
+	./build-native/rg35xxsp-features-check "$(CURDIR)/build-native/rg35xxsp-features-launcher.i" \
+		"$(CURDIR)/build-native/rg35xxsp-features-profile.i" "$(CURDIR)"
+
+build-native/rg35xxsp-features-check: tools/rg35xxsp-features-check.c src/device/rg35xxsp_levels.h FORCE
+	@mkdir -p build-native
+	$(CC) -std=gnu11 -Wall -Wextra -Werror -O1 -g -o $@ tools/rg35xxsp-features-check.c
 
 check-devicegen: build-native/devicegen
 	@mkdir -p build-native/devicegen-out
@@ -3145,6 +3235,7 @@ build-native/artrun-check: tools/artrun-check.c src/artscrape.c src/artscrape.h 
 	@mkdir -p build-native
 	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -g -Isrc -DSS_BUSY_WAIT=0 -DSGDB_BUSY_WAIT=0 -DART_QUIET \
 	      -DINDEX_TMP='"$(CURDIR)/build-native/artrun-check-artindex"' -DDAT_TMP='"$(CURDIR)/build-native/artrun-check-artdat"' \
+	      -DART_RAM='"$(CURDIR)/build-native/artrun-check-ram.png"' \
 	      -o $@ tools/artrun-check.c src/artscrape.c $(CARD2IO_SRC) src/artsrc.c src/urlenc.c src/library.c src/sheet.c src/db.c $(I18N_SRC) -lsqlite3
 
 # SteamGridDB on the device (src/sgdb.h): the real client and a whole run
@@ -3477,39 +3568,39 @@ check-corepins:
 # interface sounds (`make sounds`, above) and the design tokens (`make design`,
 # which writes DESIGN.md's tables, src/design.h, the mock kit's tokens.js and
 # the token block in res/web/app.css). Two have generators of their own, run as
-# they say: tools/gensingles.py writes res/singles.png, and tools/genzyper.py
-# the stills of Zyper and the ZyperOS lettering (res/readme/, res/web/ and
-# src/zypermark.h). PortMaster's covers and icon (res/portmaster/) are copies
-# of the system art's (res/system-art/original/utility), which check-pmart holds.
+# they say: design/tools/gensingles.py writes design/illustrations/singles.png, and design/tools/genzyper.py
+# the stills of Zyper and the ZyperOS lettering (design/brand/, res/web/ and
+# src/zypermark.h). mk/payload.sh takes PortMaster's covers and icon from the
+# system art (design/systems/original/utility), under the card's names.
 boot:
-	python3 tools/genboot.py
+	python3 design/tools/genboot.py
 
-# Two of those generators' art against what they draw now: tools/genloading.py's
-# loading loop and loading.txt in res/loading/, and tools/genfirststart.py's
-# first start's line and bar in res/boot/first-start/. Drawn again into a temp
-# folder and compared, a PNG by its pixels (tools/gendrift.py). Both draw the
+# Two of those generators' art against what they draw now: design/tools/genloading.py's
+# loading loop and loading.txt in design/illustrations/loading/, and design/tools/genfirststart.py's
+# first start's line and bar in design/illustrations/boot/first-start/. Drawn again into a temp
+# folder and compared, a PNG by its pixels (design/tools/gendrift.py). Both draw the
 # same bytes run after run; the first start's line is text, and these pictures
 # are what a Pillow with Raqm draws, the one PYIMG picks first. Not in CHECKS.
 .PHONY: check-genloading check-genfirststart check-genhudglyphs check-genclosed
 # The FPS readout's glyphs (src/hudglyphs.h and Diatom's copy) as
-# tools/genhudglyphs.py draws them, with the Pillow they were drawn with
+# design/tools/genhudglyphs.py draws them, with the Pillow they were drawn with
 check-genhudglyphs:
 	@py='$(PYIMG)'; [ -n "$$py" ] || { echo "check-genhudglyphs: needs Pillow; set PYIMG" >&2; exit 1; }; \
-	"$$py" -B tools/genhudglyphs.py --check
+	"$$py" -B design/tools/genhudglyphs.py --check
 
 check-genloading:
 	@py='$(PYIMG)'; [ -n "$$py" ] || { echo "check-genloading: needs Pillow; set PYIMG" >&2; exit 1; }; \
-	"$$py" -B tools/genloading.py --check
+	"$$py" -B design/tools/genloading.py --check
 
 check-genfirststart:
 	@py='$(PYIMG)'; [ -n "$$py" ] || { echo "check-genfirststart: needs Pillow; set PYIMG" >&2; exit 1; }; \
-	"$$py" -B tools/genfirststart.py --check
+	"$$py" -B design/tools/genfirststart.py --check
 
 # The TrimUI Brick's screen for a card without its closed files, plastron's
-# splash's closed-missing*.bin, as tools/genclosed.py draws it
+# splash's closed-missing*.bin, as design/tools/genclosed.py draws it
 check-genclosed:
 	@py='$(PYIMG)'; [ -n "$$py" ] || { echo "check-genclosed: needs Pillow; set PYIMG" >&2; exit 1; }; \
-	"$$py" -B tools/genclosed.py --check
+	"$$py" -B design/tools/genclosed.py --check
 
 # Fourteen config files became two databases, so properties that used to be
 # obvious from looking at a text file now need asserting - chiefly that a
@@ -3587,12 +3678,12 @@ build-native/stickhero-check: tools/stickhero-check.c src/stickhero.c src/stickh
 	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -g -Isrc \
 	      -o $@ tools/stickhero-check.c src/stickhero.c src/zyperhead.c src/zyperbody.c -lm
 
-# Zyper's pixel head in C (src/zyperhead.c) against tools/zyperdef.py, the
+# Zyper's pixel head in C (src/zyperhead.c) against design/tools/zyperdef.py, the
 # definition: the definition's frames in, each made in C and compared cell
 # for cell; then the rig's poses on the cells, the grid's sizes, and a frame
 # made twice. No SDL.
 check-zyperhead: build-native/zyperhead-check
-	@python3 tools/zyperdef.py cells | ./build-native/zyperhead-check
+	@python3 design/tools/zyperdef.py cells | ./build-native/zyperhead-check
 
 build-native/zyperhead-check: tools/zyperhead-check.c src/zyperhead.c src/zyper.h src/zypermark.h \
                               src/zyperrig.h FORCE
@@ -3837,7 +3928,7 @@ check-logpack: build-native/logpack-check
 
 build-native/logpack-check: tools/logpack-check.c src/logpack.c src/logpack.h FORCE
 	@mkdir -p build-native
-	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -g \
+	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -g -pthread \
 	      -o $@ tools/logpack-check.c src/logpack.c
 
 # The play modes: the last track, the first, a shuffle running out, a track
@@ -4101,9 +4192,9 @@ build-native/mp4art-check: tools/mp4art-check.c src/mp4art.c src/mp4art.h \
 	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -g \
 	      -o $@ tools/mp4art-check.c src/mp4art.c src/urlenc.c src/rajson.c $(I18N_SRC)
 
-# src/zypermark.h is Zyper's shapes, generated from tools/zyperdef.py
+# src/zypermark.h is Zyper's shapes, generated from design/tools/zyperdef.py
 # because C cannot import it; this proves it is current, and that the ground
-# he is drawn on is Salt & Pepper's in tools/designdef.py. Part of `make
+# he is drawn on is Salt & Pepper's in design/tools/designdef.py. Part of `make
 # check`, for the same reason payload.sh refuses a card whose systems.cfg names
 # cores vendor/ does not have: the failure is silent otherwise, and it ships.
 checkmark:
@@ -4493,7 +4584,7 @@ check-layout-shots: native
 check-cardart-shots: native
 	@'$(PYIMG)' tools/cardart-shot-check.py
 
-# The tutorial's Theme and Home Screen previews, res/tour/home-LAYOUT-THEME.png
+# The tutorial's Theme and Home Screen previews, design/illustrations/tour/home-LAYOUT-THEME.png
 # (DESIGN.md 11.10, "The choices"): the launcher's own home screen of a card
 # holding the little shelf's five systems. tour-previews makes them again;
 # check-tour-previews fails when the home screen has changed and they were

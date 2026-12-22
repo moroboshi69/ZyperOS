@@ -39,7 +39,7 @@
 
 /* Zyper's photo on The name's page, at the body's right, the story wrapped
  * in the column left of it (2026-11-06: a photo of him in
- * that section). res/zyper.png, beside the launcher on the card: 300 x 400
+ * that section). zyper.png, beside the launcher on the card (design/brand/zyper-photo.png): 300 x 400
  * with radius.card's corners already cut, and no camera data. */
 #define ABOUT_PHOTO_W 300
 #define ABOUT_PHOTO_H 400
@@ -223,7 +223,7 @@ static void support_header(app *a, const SDL_Rect *r)
 	int foot = r->y + (g_sup.side > r->h ? r->h : g_sup.side);
 	int ny = foot - 2 * line, y = r->y;
 
-	hotpanel_code_in(a->r, r->x, r->y, g_sup.side, g_sup.module, g_sup_page ? SUPPORT_TIP_QR : SUPPORT_DISCORD_QR);
+	hotpanel_code_fill(a->r, r->x, r->y, g_sup.side, g_sup_page ? SUPPORT_TIP_QR : SUPPORT_DISCORD_QR);
 	for (i = 0; i < p->nlines; i++, y += line)
 		ui_text(a->r, fs, p->lines[i], x, ui_line_y(UI_F_META, y), -1, UI_TEXT_SOFT);
 	/* the name and the address at the tile's foot, or under the words */

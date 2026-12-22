@@ -12,6 +12,7 @@
 #include "gamedel.h"
 #include "gamern.h"
 #include "homesys.h"
+#include "macfiles.h"
 #include "mp4c.h"
 #include "mp4keys.h"   /* MP4_TAG */
 #include "pico8.h"
@@ -928,7 +929,7 @@ static bool shots_read_dir(const char *dir, bool openbor, int si, shot_found **f
 		long when;
 		size_t len = strlen(e->d_name);
 
-		if (e->d_name[0] == '.' || len >= sizeof (*f)->file) continue;
+		if (card_hidden_name(e->d_name) || len >= sizeof (*f)->file) continue;
 		if (openbor) {
 			/* No time in OpenBOR's name: its file's, as its wall clock */
 			struct stat st;
@@ -1359,7 +1360,7 @@ static bool free_name(const char *dir, const char *name, char *out, size_t n)
  * where MP4 reads them as an album (ml_album's `singles`): loose, they were
  * on no shelf. Eric's call, 2026-10-05. A name already taken there gets " (2)"
  * and on, so nothing is overwritten. And Singles gets its cover, shipped with
- * ZyperOS (tools/gensingles.py), at Music/.media/Singles.png, where every
+ * ZyperOS (design/tools/gensingles.py), at Music/.media/Singles.png, where every
  * album's is kept, unless it already has one. A rename on the same card, so
  * it costs a folder read when there is nothing to move. */
 static void mp4_tidy_singles(void)
@@ -1378,7 +1379,7 @@ static void mp4_tidy_singles(void)
 	/* Listed first, moved after: renaming out of a folder being read is
 	 * allowed to show or skip entries. */
 	while ((e = readdir(d))) {
-		if (e->d_name[0] == '.' || !ml_is_audio(e->d_name)) continue;
+		if (card_hidden_name(e->d_name) || !ml_is_audio(e->d_name)) continue;
 		if (snprintf(from, sizeof from, "%s/%s", music, e->d_name) >= (int)sizeof from ||
 		    stat(from, &st) != 0 || !S_ISREG(st.st_mode) ||
 		    strlen(e->d_name) >= sizeof loose[0])

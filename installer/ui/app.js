@@ -59,19 +59,24 @@ let migrationSend = () => null;
 // the Powkiddy RGB20S), and the line
 // under its name (note). Which of them it offers is offered()'s
 const DEVICES = /* devices */[
-	{"id": "pixel2", "name": "GKD Pixel 2", "the": "the GKD Pixel 2", "boards": false, "ports": true, "closed": false, "image": "pixel2", "note": ""},
-	{"id": "brick", "name": "TrimUI Brick", "the": "the TrimUI Brick", "boards": false, "ports": true, "closed": true, "image": "brick", "note": ""},
-	{"id": "smartpro", "name": "TrimUI Smart Pro", "the": "the TrimUI Smart Pro", "boards": false, "ports": true, "closed": true, "image": "smartpro", "note": ""},
-	{"id": "r36s", "name": "R36S", "the": "the R36S", "boards": true, "ports": true, "closed": false, "image": "r36s", "note": ""},
-	{"id": "brickpro", "name": "TrimUI Brick Pro", "the": "the TrimUI Brick Pro", "boards": false, "ports": true, "closed": true, "image": "brick", "note": "TG4040 only"},
-	{"id": "g350", "name": "BatleXP G350", "the": "the BatleXP G350", "boards": false, "ports": true, "closed": false, "image": "g350", "note": ""},
-	{"id": "smartpros", "name": "TrimUI Smart Pro S", "the": "the TrimUI Smart Pro S", "boards": false, "ports": true, "closed": true, "image": "smartpros", "note": ""},
-	{"id": "rgb20s", "name": "Powkiddy RGB20S", "the": "the Powkiddy RGB20S", "boards": false, "ports": true, "closed": false, "image": "r36s", "note": ""}
+	{"id": "pixel2", "name": "GKD Pixel 2", "the": "the GKD Pixel 2", "boards": false, "panels": false, "ports": true, "closed": false, "image": "pixel2", "note": ""},
+	{"id": "brick", "name": "TrimUI Brick", "the": "the TrimUI Brick", "boards": false, "panels": false, "ports": true, "closed": true, "image": "brick", "note": ""},
+	{"id": "smartpro", "name": "TrimUI Smart Pro", "the": "the TrimUI Smart Pro", "boards": false, "panels": false, "ports": true, "closed": true, "image": "smartpro", "note": ""},
+	{"id": "r36s", "name": "R36S", "the": "the R36S", "boards": true, "panels": false, "ports": true, "closed": false, "image": "r36s", "note": ""},
+	{"id": "brickpro", "name": "TrimUI Brick Pro", "the": "the TrimUI Brick Pro", "boards": false, "panels": false, "ports": true, "closed": true, "image": "brick", "note": "TG4040 only"},
+	{"id": "g350", "name": "BatleXP G350", "the": "the BatleXP G350", "boards": false, "panels": true, "ports": true, "closed": false, "image": "g350", "note": ""},
+	{"id": "smartpros", "name": "TrimUI Smart Pro S", "the": "the TrimUI Smart Pro S", "boards": false, "panels": false, "ports": true, "closed": true, "image": "smartpros", "note": ""},
+	{"id": "rgb20s", "name": "Powkiddy RGB20S", "the": "the Powkiddy RGB20S", "boards": false, "panels": false, "ports": true, "closed": false, "image": "r36s", "note": ""},
+	{"id": "rg35xxsp", "name": "Anbernic RG35XX SP", "the": "the Anbernic RG35XX SP", "boards": false, "panels": true, "ports": false, "closed": false, "image": "rg35xxsp", "note": ""}
 ]/* /devices */;
 const DEVICE = Object.fromEntries(DEVICES.map((d) => [d.id, d.name]));
 const PORTS = Object.fromEntries(DEVICES.map((d) => [d.id, d.ports]));
 const THE = Object.fromEntries(DEVICES.map((d) => [d.id, d.the]));
 const BOARDS = Object.fromEntries(DEVICES.map((d) => [d.id, d.boards]));
+// Each device whose screen panel is picked instead (panels.rs: the G350's, the
+// RG35XX SP's): its units come with one of a few panels the card can't tell
+// apart, and the Board step lists them
+const PANELS = Object.fromEntries(DEVICES.map((d) => [d.id, d.panels]));
 const IMAGE_OF = Object.fromEntries(DEVICES.map((d) => [d.id, d.image]));
 // A card with ZyperOS for `has` is one for handheld `d`: the same, or the one
 // whose image carries `d` (a Brick Pro's card is the Brick's system with a
@@ -87,7 +92,7 @@ const CLOSED = Object.fromEntries(DEVICES.map((d) => [d.id, d.closed]));
 // newest release carries them too: they are released from the start, before
 // GitHub answers and when it can't be reached, and the release only adds to
 // them (a test kit's image of a device no release carries yet)
-const CARRIED = /* carried-devices */["pixel2", "brick", "r36s", "smartpro", "g350", "smartpros"]/* /carried-devices */;
+const CARRIED = /* carried-devices */["pixel2", "brick", "r36s", "smartpro", "g350", "smartpros", "rg35xxsp"]/* /carried-devices */;
 // The boards' groups, in the page's order (r36s.rs's BOARDS)
 const BOARD_GROUPS = { common: "Most common", other: "Other boards", clone: "Clone boards", panel: "By panel" };
 // The card's own panel, when no board is picked (r36s.rs's DEFAULT_PANEL)
@@ -160,6 +165,9 @@ function writeName() {
 }
 // A shelf's name by its tag (SYSTEMS), for Add games
 const SHELF_NAME = Object.fromEntries(SYSTEMS.map((s) => [s.tag, s.name]));
+// A step's name on the track: the Board step is the Panel step for a device
+// whose screen panel is picked
+const trackName = (s) => s === "board" && PANELS[state.device] ? "Panel" : TRACK[s];
 
 // The device picks, a card a device, from DEVICES: its picture, to scale
 // with the others (its poster, once the site's list is in: readSite()), and
@@ -267,10 +275,11 @@ const state = {
 	reached: 0,
 	job: null,
 	// Each device's boards (boards), by its id, for a device whose board is
-	// picked; and the one picked: "not-sure", the card's own panel 4, until
-	// another is
+	// picked; and the one picked: none until one is, which is the first row
+	// ("Not sure", the card's own panel 4) on an erase, and the card's own
+	// board on an update (boardKept)
 	boards: {},
-	board: "not-sure",
+	board: null,
 	// A rumble motor the owner added (r36s.rs, MOTOR): ticked beside a
 	// board that can take one (motorFits), off until it is
 	motor: false,
@@ -445,19 +454,37 @@ function selected() {
 function boardFor(device, action) {
 	const boards = state.boards[device];
 	if (action === "games" || !boards || !boards.length) return null;
-	return boards.find((b) => b.id === state.board) || boards[0];
+	const pick = boards.find((b) => b.id === state.board);
+	if (pick) return pick;
+	// An update with none picked keeps the card's own (boardKept): the row
+	// its boot file picks where this computer has it mounted (cards.rs's
+	// board), else none shown
+	if (boardKept(device, action)) {
+		const card = selected();
+		return boards.find((b) => card && card.device === device && b.id === card.board) || null;
+	}
+	return boards[0];
+}
+
+// An update of a device whose board or screen panel is picked, with none
+// picked: the write reads the card's own boot file on the card itself and
+// keeps its panel, or the R36S's board lines (cards.rs's KEEP), mounted or
+// not. An erase never keeps
+function boardKept(device, action) {
+	return !!(BOARDS[device] || PANELS[device]) && action === "update"
+		&& !(state.boards[device] || []).some((b) => b.id === state.board);
 }
 
 // Whether a board can take a motor its owner added (r36s.rs, motor_fits): a
 // genuine board on the R36S's own tree with no zy_board= line of its own and
 // no handheld named, Not sure included
 function motorFits(b) {
-	return !!b && !b.clone && !b.parts && !b.handheld;
+	return !!b && !!BOARDS[state.device] && !b.clone && !b.parts && !b.handheld;
 }
 
 // The motor ticked, for the board a write takes (boardFor)
 function motorFor(b) {
-	return state.motor && motorFits(b);
+	return state.motor && motorFits(b) && !boardKept(state.device, state.action);
 }
 
 // What the write is told: the board's id, and "+motor" when the motor
@@ -816,7 +843,7 @@ function applies(step, card) {
 	// What to do: only where there is more than Erase to choose, a card
 	// with a system of this installer's on it; a new card is erased
 	case "action": return !card || !!card.device || !!card.flash_drive;
-	case "board": return !!BOARDS[state.device] && !!(state.boards[state.device] || []).length;
+	case "board": return !!(BOARDS[state.device] || PANELS[state.device]) && !!(state.boards[state.device] || []).length;
 	case "source": return true;
 	default: return true;
 	}
@@ -1571,7 +1598,7 @@ function blocker(card) {
 		// (installing: the steps up to Review are done with)
 		if (state.install && f.indexOf(s) < f.indexOf("games")) continue;
 		const p = problem(s, card);
-		if (p && s !== state.step) return { text: TRACK[s] + ": " + p.text, warn: true, step: s };
+		if (p && s !== state.step) return { text: trackName(s) + ": " + p.text, warn: true, step: s };
 		if (p) return p;
 		if (s === state.step) return null;
 	}
@@ -1656,7 +1683,9 @@ const HEADS = {
 	card: () => ["Choose your card", state.cards.length ? "Cards appear here when inserted." : null],
 	// (its card's line runs in the marquee: the user, 2026-12-21)
 	action: () => ["Choose what to do", null],
-	board: () => ["Choose your board", null],
+	board: () => [PANELS[state.device] ? "Choose your screen panel" : "Choose your board",
+		// An update keeps what the card has (boardKept)
+		state.action === "update" ? "An update keeps the card's " + (PANELS[state.device] ? "panel" : "board") + ". Choose one only to change it." : null],
 	source: () => ["Choose your ZyperOS", !state.release && state.releaseError ? "No release can be downloaded now: choose an image file."
 		: state.release && state.devices && !state.devices.includes(state.device)
 			? "The latest release has no card image for " + THE[state.device] + ": choose an image file for it."
@@ -1827,13 +1856,13 @@ function renderNow() {
 	const lastSay = state.screen === "main" && (state.step === "review" || state.step === "imp-review") && !gamesFirst() ? "Last step: everything listed here is written to the card." : "";
 	if ($("note-last").textContent !== lastSay) $("note-last").textContent = lastSay;
 	$("back").classList.toggle("gone", at <= 0 || locked);
-	if (at > 0) footLabel($("back"), TRACK[f[at - 1]], -1);
+	if (at > 0) footLabel($("back"), trackName(f[at - 1]), -1);
 	// its tooltip: what's chosen on that page, so nobody goes back just to look (the user, 2026-12-21)
 	const was = at > 0 ? pickSaid(card, f[at - 1]).replace(/ selected$/, "") : "";
-	if (was) $("back").dataset.tip = TRACK[f[at - 1]] + ": " + was; else delete $("back").dataset.tip;
+	if (was) $("back").dataset.tip = trackName(f[at - 1]) + ": " + was; else delete $("back").dataset.tip;
 	// and Next's: the page it goes to and what that page asks (Help's words); on the last page, what it does
 	const to = f[at + 1];
-	const nextTip = to ? "Next page: " + TRACK[to] + (PAGE_ASKS[to] ? ". " + PAGE_ASKS[to] : "") : "Writes everything listed here to the card";
+	const nextTip = to ? "Next page: " + trackName(to) + (PAGE_ASKS[to] ? ". " + PAGE_ASKS[to] : "") : "Writes everything listed here to the card";
 	$("next").dataset.nextTip = nextTip;
 	if (!$("next").disabled || !$("next").dataset.tip) $("next").dataset.tip = nextTip;
 	const nextB = $("next");
@@ -1841,7 +1870,7 @@ function renderNow() {
 	const review = state.step === "review" || state.step === "imp-review" || (state.step === "summary" && !state.install);
 	nextB.disabled = !!stop && !stop.reading;
 	const writes = review ? (state.action === "games" ? saveName() : state.action === "fresh" ? "Erase and Install" : state.action === "drive" ? "Copy the Update" : "Update Card") : null;
-	footLabel(nextB, writes || TRACK[f[at + 1]] || (state.install ? "Save to Card" : "Next"), 1);
+	footLabel(nextB, writes || (f[at + 1] && trackName(f[at + 1])) || (state.install ? "Save to Card" : "Next"), 1);
 	saveAt.here = !!writes; saveAt.name = writes || saveName();
 	chipsSync();
 	nextB.classList.toggle("erase", review && state.action === "fresh");
@@ -2126,7 +2155,7 @@ function renderTrack(card) {
 	// (Add games and files, or a new install's games); the job's, once it runs
 	const j = state.job;
 	const adds = main ? writeName() : j && (j.action === "games" || j.gamesNow) ? "Add" : j ? { fresh: "Install", drive: "Copy" }[j.action] || "Update" : writeName();
-	const name = (s) => (s === "write" ? adds : TRACK[s]);
+	const name = (s) => (s === "write" ? adds : trackName(s));
 	const seen = items.map((s, i) => s !== "write" && (!main || FLOW.indexOf(s) <= state.reached || i < at));
 	const ok = items.map((s, i) => seen[i] && (!main || !problem(s, card)));
 	const bad = items.map((s, i) => main && i < at && !ok[i]);
@@ -2136,7 +2165,7 @@ function renderTrack(card) {
 	const open = items.map((s, i) => main && i !== at && i > lockTo && seen[i] && (i < at || ok.slice(0, i).every(Boolean)));
 	// Drawn again only when it changes, so the focus stays on its buttons
 	// through the look for cards every two seconds
-	const key = JSON.stringify([items, at, main, ok, open, adds, lockTo]);
+	const key = JSON.stringify([items, at, main, ok, open, adds, lockTo, trackName("board")]);
 	// The header says where: the step's number and name
 	const where = Math.min(at, items.length - 1);
 	$("where-n").textContent = "Step " + (where + 1) + " of " + items.length;
@@ -2205,7 +2234,20 @@ function renderTrack(card) {
 	}
 }
 
-// The chosen handheld, large, with the site's facts for it (3d/devices.json)
+// Three facts under each handheld's name on the Handheld step, the installer's
+// own (the site's list had them until zyperos.com's home page was redone)
+const HERO_FACTS = {
+	"pixel2": [{"value": "2", "unit": "seconds", "label": "From power to play", "note": true}, {"value": "45", "label": "Systems to explore"}, {"value": "2", "label": "Players. One handheld."}],
+	"brick": [{"value": "45", "label": "Systems to explore", "note": true}, {"value": "Wi-Fi", "label": "Built into the Brick"}, {"value": "0", "label": "Writes to the Brick's own storage"}],
+	"smartpro": [{"value": "45", "label": "Systems to explore", "note": true}, {"value": "16:9", "label": "Widescreen ratio"}, {"value": "2", "label": "Analog sticks"}],
+	"r36s": [{"value": "Growing", "label": "Support for R36S clone boards"}, {"value": "45", "label": "Systems on its shelves", "note": true}, {"value": "2", "label": "Sticks in your games, L3 and R3 too"}],
+	"g350": [{"value": "0", "label": "Closed files on its card"}, {"value": "45", "label": "Systems on its shelves", "note": true}, {"value": "2", "label": "Sticks, plus rumble"}],
+	"smartpros": [{"value": "45", "label": "Systems on its shelves", "note": true}, {"value": "16:9", "label": "Widescreen ratio"}, {"value": "2", "label": "Analog sticks, L3 and R3 too"}],
+	"rgb20s": [{"value": "0", "label": "Closed files on its card"}, {"value": "45", "label": "Systems on its shelves", "note": true}, {"value": "2", "label": "Sticks, plus rumble"}],
+	"brickpro": [{"value": "45", "label": "Systems to explore", "note": true}, {"value": "2", "label": "Sticks, with L3, R3 and HOME"}, {"value": "0", "label": "Writes to the Brick Pro's own storage"}]
+};
+
+// The chosen handheld, large, with its facts (HERO_FACTS)
 // and Zyper wagging beside it; the others a strip under it. Nothing until
 // one is chosen, or until the site's list is in
 function renderHero() {
@@ -2222,7 +2264,7 @@ function renderHero() {
 	$("hero-shot").style.height = fit / r + "px";
 	$("hero-poster").src = "3d/" + d.model.poster;
 	$("hero-name").textContent = DEVICE[d.id];
-	$("hero-facts").replaceChildren(...(d.facts || []).map((f) => {
+	$("hero-facts").replaceChildren(...(HERO_FACTS[d.id] || []).map((f) => {
 		const div = document.createElement("div");
 		const b = document.createElement("b");
 		b.textContent = f.value + (f.unit ? " " + f.unit : "");
@@ -2505,9 +2547,27 @@ function boardTabOf(id) {
 function renderBoards() {
 	const box = $("boards");
 	const boards = state.boards[state.device];
-	if (!boards || !BOARDS[state.device]) return;
+	if (!boards || !(BOARDS[state.device] || PANELS[state.device])) return;
+	$("board-hint").textContent = "If the screen stays black, pick another " + (PANELS[state.device] ? "panel" : "board") + " and install again.";
 	const mk = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
-	if (box.dataset.device !== state.device) {
+	if (box.dataset.device !== state.device && PANELS[state.device]) {
+		box.dataset.device = state.device;
+		const list = mk("div", "list boards board-sure");
+		list.setAttribute("role", "radiogroup");
+		list.setAttribute("aria-label", "Screen panel");
+		for (const b of boards) {
+			const o = mk("button", "row");
+			o.dataset.value = b.id;
+			o.setAttribute("role", "radio");
+			const text = mk("span", "text");
+			text.append(mk("b", "", b.name));
+			if (b.what) text.append(mk("span", "", b.what));
+			o.append(text, mk("span", "value"));
+			list.append(o);
+		}
+		box.replaceChildren(list);
+		boardTab = null;
+	} else if (box.dataset.device !== state.device) {
 		box.dataset.device = state.device;
 		const sure = mk("div", "list boards board-sure");
 		const ns = boards.find((b) => b.id === "not-sure");
@@ -2582,8 +2642,9 @@ function renderBoards() {
 		// the page opens on the selected board's tab, else Original Hardware
 		boardTab = boardTabOf(state.board);
 	}
+	const picked = boardFor(state.device, state.action);
 	for (const b of box.querySelectorAll("[data-value]")) {
-		const on = b.dataset.value === state.board;
+		const on = !!picked && b.dataset.value === picked.id;
 		b.classList.toggle("on", on);
 		b.setAttribute("aria-checked", on);
 	}
@@ -2602,7 +2663,7 @@ function renderBoards() {
 // chosen, so choosing a board moves nothing
 function renderMotor() {
 	const b = boardFor(state.device, state.action);
-	const fits = motorFits(b);
+	const fits = motorFits(b) && !boardKept(state.device, state.action);
 	$("motor-group").hidden = !(state.boards[state.device] || []).some(motorFits);
 	$("motor-group").classList.toggle("gone", !fits);
 	if (!fits) return;
@@ -2706,7 +2767,8 @@ function renderReview(card) {
 	$("review-size").textContent = size(card.size_bytes);
 
 	const rows = [
-		["device", "Handheld", DEVICE[state.device] + (plan.board ? " · " + boardLabel(plan.board) : "")
+		["device", "Handheld", DEVICE[state.device] + (plan.keep ? " · " + (PANELS[state.device] ? "Panel" : "Board") + ": the card's own" + (plan.board ? ", " + boardLabel(plan.board) : "")
+			: plan.board ? " · " + boardLabel(plan.board) : "")
 			+ (plan.motor ? " · rumble motor added" : "")],
 		["action", "What to do", games ? "Add games and files" : fresh ? "New Install"
 			: drive ? "Update over Flash Drive" : "Update"],
@@ -2927,7 +2989,7 @@ function planFor(card) {
 	}
 	// (PICO-8 and PortMaster: on Add Files, with the games, after the write)
 	const board = boardFor(state.device, action);
-	return { card, device: state.device, action, pico8: null, rides: false, board, motor: motorFor(board),
+	return { card, device: state.device, action, pico8: null, rides: false, board, motor: motorFor(board), keep: boardKept(state.device, action),
 		portmaster: false,
 		// The handheld's first start sets the card up (install.rs's FreshLater)
 		later: action === "fresh" && state.setup === "later",
@@ -8702,7 +8764,7 @@ async function begin() {
 		await invoke("start", { card: c.card.id, size: c.card.size_bytes, device: c.device,
 			action: c.later ? "fresh-later" : c.action,
 			image: local ? state.image.path : null, pico8: c.pico8 ? c.pico8.path : null,
-			portmaster: !!c.portmaster || !!c.gamesPm, board: boardValue(c.board, c.motor),
+			portmaster: !!c.portmaster || !!c.gamesPm, board: c.keep ? "keep" : boardValue(c.board, c.motor),
 			games: picks, keep: sends ? c.keepDir : null, bios: sends ? c.bios : null, resume: sends ? !!c.resume : null,
 			scan: sends && state.games.scan ? state.games.scan.id : null,
 			media: sends ? mediaPick() : null, check: sends ? state.games.checkCopies : null,
@@ -10390,7 +10452,7 @@ function finish(f) {
 					+ " Add games and files."
 				: job.action === "fresh" ? " It starts directly into ZyperOS's setup."
 				: " The games, music and saves are kept.")
-			+ (job.board ? " If the screen stays black, pick another board and install again." : "");
+			+ (job.board ? " If the screen stays black, pick another " + (PANELS[job.device] ? "panel" : "board") + " and install again." : "");
 		systemScene(job);
 	} else if (f.cancelled && onlyCopies) {
 		$("finished-title").textContent = "Stopped";
@@ -10654,7 +10716,7 @@ async function findUpdate() {
 // The handheld the card is for, as zyperos.com shows it, from the site's own
 // files: its renderer (3d/pixel2.js), each handheld's model and poster, the
 // ZyperOS screen the site puts on it, and the list that frames and lights
-// each one (3d/devices.json), all copied from site/ by tools/site-3d.py. On
+// each one (3d/devices.json), all copied in by tools/design-files.py. On
 // the Handheld step each card has its poster, all to scale, and the chosen
 // card's picture is its model; no other step has one. In its card it turns
 // slowly, as on the site: a drag turns it,
@@ -11212,6 +11274,9 @@ for (const d of DEVICES.filter((d) => d.boards)) {
 	invoke("boards", { device: d.id }).then((boards) => { state.boards[d.id] = boards; render(); }, () => {});
 }
 if (lastHandheld()) setDevice(lastHandheld(), false);
+for (const d of DEVICES.filter((d) => d.panels)) {
+	invoke("panels", { device: d.id }).then((rows) => { state.boards[d.id] = rows; render(); }, () => {});
+}
 render();
 refresh();
 setInterval(refresh, 2000);
@@ -11708,6 +11773,18 @@ function demo() {
 		// STORAGE (migration.js reads both itself, as a split card)
 		{ id: "disk36", name: "", size_bytes: 62500000000, reader: "USB Reader", locked: false, device: null, labels: ["AURKNIX"],
 			os: null, version: null, games: 0, songs: 0, books: 0, volume: null, started: true },
+	]).concat(!q.has("g350") ? [] : [
+		// ?g350: a started G350 card whose g350-boot.txt picks Panel 1, which
+		// an update starts on
+		{ id: "disk36", name: "ZYPEROS", size_bytes: 63864569856, reader: "USB Reader", locked: false, device: "g350",
+			os: "ZyperOS", version: "1.1.1", games: 20, songs: 0, books: 0, volume: "/Volumes/ZYPEROS", started: true,
+			board: "g350-panel1" },
+	]).concat(!q.has("r36s") ? [] : [
+		// ?r36s: a started R36S card whose r36s-boot.txt names its board,
+		// R36S-V21, which an update starts on
+		{ id: "disk37", name: "ZYPEROS", size_bytes: 31914983424, reader: "USB Reader", locked: false, device: "r36s",
+			os: "ZyperOS", version: "1.1.1", games: 80, songs: 0, books: 0, volume: "/Volumes/ZYPEROS", started: true,
+			board: "v21" },
 	]).concat(!q.has("more") ? [] : [
 		{ id: "disk31", name: "ZYPEROS", size_bytes: 63864569856, reader: "Card Reader", locked: false, device: "brick",
 			os: "ZyperOS", version: "0.1.0", games: 57, songs: 0, books: 0, volume: "/Volumes/ZYPEROS 1", started: true,
@@ -11726,10 +11803,11 @@ function demo() {
 		{"id": "not-sure", "name": "Not sure", "group": "common", "panel": null},
 		{"id": "v12-panel4", "name": "R36S-V12 · panel 4", "group": "common", "panel": "4"},
 		{"id": "v12-panel0", "name": "R36S-V12 · panel 0", "group": "common", "panel": "0"},
-		{"id": "v21", "name": "R36S-V21", "group": "common", "panel": "4v22"},
+		{"id": "v21", "name": "R36S-V21", "group": "common", "panel": "4v22", "light": "green"},
 		{"id": "v21-2537", "name": "R36S-V21 2537 or 2547", "group": "common", "panel": "4"},
 		{"id": "v22", "name": "R36S-V22", "group": "common", "panel": "4v22"},
-		{"id": "v30", "name": "R36S-V30", "group": "common", "panel": "4v22"},
+		{"id": "v22-2534", "name": "R36S-V22 2534", "group": "common", "panel": "4v22", "light": "blue"},
+		{"id": "v30", "name": "R36S-V30", "group": "common", "panel": "4v22", "light": "blue"},
 		{"id": "plus-v20", "name": "R36S Plus-V20", "group": "common", "panel": "plus"},
 		{"id": "rgb20s", "name": "Powkiddy RGB20S", "group": "common", "panel": "rgb20s", "parts": "rgb20s"},
 		{"id": "hl-r36h-v20", "name": "HL-R36H-V20", "group": "common", "panel": "4", "handheld": "r36h"},
@@ -11757,6 +11835,7 @@ function demo() {
 		{"id": "ssp1", "name": "Y3506 · Panel 1", "group": "clone", "panel": null, "clone": "ssp1"},
 		{"id": "ssp2", "name": "Y3506 · Panel 2", "group": "clone", "panel": null, "clone": "ssp2"},
 		{"id": "ssp4", "name": "Y3506 · Panel 4", "group": "clone", "panel": null, "clone": "ssp4"},
+		{"id": "ss2548", "name": "Y3506_V04_20250529 · 2548 (Panel 2)", "group": "clone", "panel": null, "clone": "ss2548"},
 		{"id": "panel-0", "name": "Panel 0", "group": "panel", "panel": "0"},
 		{"id": "panel-1", "name": "Panel 1", "group": "panel", "panel": "1"},
 		{"id": "panel-2", "name": "Panel 2", "group": "panel", "panel": "2"},
@@ -11767,6 +11846,17 @@ function demo() {
 		{"id": "panel-r46h", "name": "Panel R46H (1024x768)", "group": "panel", "panel": "r46h"},
 		{"id": "panel-r46hv22", "name": "Panel R46H V22", "group": "panel", "panel": "r46hv22"}
 	]/* /r36s-boards */;
+	// The panels for the demo: panels.rs's, as JSON, by handheld
+	const panels = /* panels */{
+		"g350": [
+			{"id": "g350-panel0", "name": "Panel 0 · ST7703", "what": "The card's own default.", "panel": null},
+			{"id": "g350-panel1", "name": "Panel 1 · NV3051D", "what": "If the screen stays black with Panel 0, install again with this one.", "panel": "1"}
+		],
+		"rg35xxsp": [
+			{"id": "rg35xxsp-plus", "name": "Plus panel", "what": "The card's own default, the panel most units have.", "panel": null},
+			{"id": "rg35xxsp-v2", "name": "V2 panel", "what": "If the screen stays black with the plus panel, install again with this one.", "panel": "v2"}
+		]
+	}/* /panels */;
 	$("ver").textContent = q.get("ver") || "1.0.6";
 	demo.api = {
 		listen: (name, h) => { (handlers[name] = handlers[name] || []).push(h); return Promise.resolve(); },
@@ -11774,10 +11864,13 @@ function demo() {
 			switch (cmd) {
 			case "list_cards": return Promise.resolve(cards);
 			// ?release for a release to download, the Pixel 2's only; with
-			// ?brick, the Brick's too
-			case "latest_zyperos": return q.has("release")
-				? Promise.resolve({ version: "0.1.0", devices: q.has("brick") ? ["pixel2", "brick"] : ["pixel2"] })
-				: Promise.reject("ZyperOS has no release to download yet. Choose an image file instead.");
+			// ?brick, the Brick's too, which carries the Brick Pro (release.rs's
+			// devices: each handheld whose image the release has)
+			case "latest_zyperos": {
+				if (!q.has("release")) return Promise.reject("ZyperOS has no release to download yet. Choose an image file instead.");
+				const images = q.has("brick") ? ["pixel2", "brick"] : ["pixel2"];
+				return Promise.resolve({ version: "0.1.0", devices: DEVICES.filter((d) => images.includes(d.image)).map((d) => d.id) });
+			}
 			// ?update=available (or page, for Linux's chip) shows a newer
 			// installer; downloading, ready, installing and failed show that
 			// state and stay in it, for a look at each
@@ -11962,6 +12055,7 @@ function demo() {
 			// r36s.rs's BOARDS, as the app gives them (its test
 			// the_pages_demo_has_the_same_boards keeps the two the same)
 			case "boards": return Promise.resolve(args.device === "r36s" ? boards : []);
+			case "panels": return Promise.resolve(panels[args.device] || []);
 			case "cancel": stop = true; return Promise.resolve();
 			// The image downloaded while the player chooses (main.rs, prefetch):
 			// 352 MB over about 15 s; ?fail=prefetch stops it part way

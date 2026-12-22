@@ -50,6 +50,7 @@
 #include "rumble.h"
 #include "remapstore.h"
 #include "resumesave.h"
+#include "syncconfl.h"
 #include "../diatom/include/diatom_save.h"
 #include "shelfbuild.h"
 #include "shots_screen.h"
@@ -567,30 +568,11 @@ void p8_said_shot(app *a, int k)
 	}
 }
 
-/* Wi-Fi on and its saved network joined, for Splore: false when no network
- * was joined in 15 s, or the player pressed B */
+/* Wi-Fi on and its saved network joined, for Splore (menu_runner.c's
+ * wifi_join_saved) */
 static bool splore_join(app *a)
 {
-	unsigned until;
-
-	wait_panel(a, T(S_MENU_WIFI), T(S_WIFI_TURNING_ON));
-	wdog_hold("Wi-Fi");                 /* its waits have no end of their own */
-	if (!wifi_up()) {
-		wdog_release();
-		return false;
-	}
-	wdog_release();
-	wifi_pref_save(true);
-	until = plat_now_ms() + 15000;
-	while (plat_now_ms() < until && a->running) {
-		if (wifi_status(NULL, 0, NULL, 0) == WIFI_CONNECTED && net_internet(NULL)) return true;
-		plat_input_poll(&a->in);
-		if (a->in.quit_requested) { a->running = false; return false; }
-		if (a->in.pressed[IN_BACK]) { uisound_play(DS_SOUND_BACK); return false; }
-		wait_panel(a, T(S_MENU_WIFI), T(S_WIFI_CONNECTING));
-		SDL_Delay(250);
-	}
-	return false;
+	return wifi_join_saved(a);
 }
 
 /* A on Splore's entry: the page while your PICO-8 is not on the card; with
@@ -976,6 +958,35 @@ void launch(app *a)
 	launch_on(a);
 	if (swap) snprintf(s->core, sizeof s->core, "%s", was);
 }
+/* A resume the start does not hand Diatom (another language, another
+ * core, another BIOS, another battery save) is kept, its picture with it:
+ * the state Diatom writes as this game ends would go over it, and with it
+ * where it was left (2026-12-17: a Mario Kart DS race on an R36S, refused
+ * for a save Sync had just brought, went under the title screen's state).
+ * Into the older copies of the states' folder, where Two Saves keeps the
+ * one not picked (src/syncconfl.h): its root .stversions, which Syncthing
+ * does not sync and keeps 30 days. */
+static void keep_refused_resume(const char *st)
+{
+	char dir[1024], vdir[1200], bmp[600];
+	const char *slash = strrchr(st, '/'), *z = strstr(st, "/.zyperos/");
+	size_t sl;
+
+	if (!slash) return;
+	snprintf(dir, sizeof dir, "%.*s", (int)(slash - st), st);
+	if (z && z < slash)
+		snprintf(vdir, sizeof vdir, "%.*s/.stversions%.*s", (int)(z - st + 9), st, (int)(slash - (z + 9)), z + 9);
+	else
+		snprintf(vdir, sizeof vdir, "%s/.stversions", dir);
+	if (!syncconfl_set_aside(dir, vdir, slash + 1)) return;
+	fprintf(stderr, "resume: %s kept in %s, not written over\n", slash + 1, vdir);
+	sl = strlen(slash + 1);
+	if (sl > 6 && !strcmp(slash + 1 + sl - 6, ".state")) {
+		snprintf(bmp, sizeof bmp, "%.*s.bmp", (int)(sl - 6), slash + 1);
+		syncconfl_set_aside(dir, vdir, bmp);
+	}
+}
+
 
 /* After the core refused `file`: firmware that may be why, in the words the
  * shelf says a missing or wrong BIOS in, and to the log; false when none
@@ -1360,6 +1371,7 @@ static void launch_on(app *a)
 			fprintf(stderr, "resumesave: %s: its battery save is not the one its auto state "
 			        "was made with: starting it from the save\n", romfile);
 	}
+	if (ds_fresh || core_fresh || bios_fresh || save_fresh) keep_refused_resume(st);
 	ds_had = ds_lang[0] && stat(st, &ds_before) == 0;
 	quick_bind(a, o, &v->list.items[v->cursor]);
 	/* The scratch, not the Auto card - see pause_preview_path. The card is
@@ -1877,6 +1889,10 @@ static void launch_on(app *a)
 		 * start to its end. This path kept none before, so a game run the
 		 * slow way was on neither Recents nor Played */
 		stats_begin(s->tag, romfile, (unsigned)stats_mono_ms());
+		/* Sync's engine stopped for this game too, as for a resident's: it
+		 * ran beside a game started this way and could put another
+		 * handheld's save under it (syncd_game_end below goes on) */
+		syncd_game_begin();
 		plat_run_on_tick(fallback_tick);
 		{
 			int rc = plat_run(argv, NULL, P_ROOT);

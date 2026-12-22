@@ -464,13 +464,26 @@ mod win {
     }
 
     /// `id` is \\.\PhysicalDriveN.
+    ///
+    /// The disk is opened shared for reading and writing (FILE_SHARE_READ |
+    /// FILE_SHARE_WRITE), as Microsoft's own example of opening a physical
+    /// drive does (Calling DeviceIoControl), and as the card writers people
+    /// know open it. What keeps every file system off the card while it is
+    /// written is its volumes, each locked or dismounted and taken offline
+    /// above (windows_volumes), not the disk's share mode. Opened with no
+    /// sharing at all, the open failed with ERROR_SHARING_VIOLATION
+    /// ("being used by another process", 0x80070020) whenever anything else
+    /// had the disk itself open, even only to read it: Windows' own handling
+    /// of a newly put-in card, an antivirus reading its first sectors, Disk
+    /// Management. A card carrying another system's partitions, which
+    /// Windows offers to format, drew that at the Write step.
     pub fn open(id: &str) -> Result<DeviceCard, String> {
         let disk = disk_of(id)?;
         let locks = windows_volumes::lock(disk)?;
         let path: Vec<u16> = id.encode_utf16().chain(Some(0)).collect();
         let h = unsafe {
-            CreateFileW(PCWSTR(path.as_ptr()), FILE_GENERIC_READ.0 | FILE_GENERIC_WRITE.0, FILE_SHARE_MODE(0),
-                        None, OPEN_EXISTING, FILE_FLAG_WRITE_THROUGH, None)
+            CreateFileW(PCWSTR(path.as_ptr()), FILE_GENERIC_READ.0 | FILE_GENERIC_WRITE.0,
+                        FILE_SHARE_READ | FILE_SHARE_WRITE, None, OPEN_EXISTING, FILE_FLAG_WRITE_THROUGH, None)
         }
         .map_err(|e| format!("Opening the card: {e}"))?;
         let file = unsafe { File::from_raw_handle(h.0) };
