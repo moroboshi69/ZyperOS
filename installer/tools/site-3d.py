@@ -11,7 +11,18 @@ the installer knows (app.js's DEVICES) are copied. The Android app's
 Handheld step shows the same posters to scale: the list and the posters go
 into its assets too (android/app/src/main/assets/3d/), in the same layout.
 
-    python3 tools/site-3d.py            copies them, and removes what the list no longer has
+The models go into the installer packed by gltfpack 1.3 (meshoptimizer's,
+github.com/zeux/meshoptimizer/releases; GLTFPACK names it where it isn't on
+the PATH): geometry quantized (KHR_mesh_quantization, which three.js reads
+itself) and repeated vertices merged, about 30% smaller, the same to the eye
+(no point moves more than 0.003% of the handheld's size). Node names,
+materials and every vertex attribute are kept; texture coordinates stay
+floats, as gltfpack undoes quantized ones only through a material's texture
+and the Screen mesh gets its texture from pixel2.js. ui/3d/packed.json
+records each model's SHA-256 and the site's it was packed from, so the check
+needs no gltfpack.
+
+    python3 tools/site-3d.py            copies them (packing the models), and removes what the list no longer has
     python3 tools/site-3d.py --check    says what differs, and fails, when the copy is not the site's
     python3 tools/site-3d.py --three DIR
                                         copies three.js from DIR (an npm package's node_modules/three)
@@ -28,9 +39,12 @@ Python's standard library only.
 from pathlib import Path
 import argparse
 import filecmp
+import hashlib
 import json
+import os
 import re
 import shutil
+import subprocess
 import sys
 
 INSTALLER = Path(__file__).resolve().parent.parent
@@ -40,6 +54,8 @@ READMES = REPO / 'res' / 'readme'
 OUT = INSTALLER / 'ui' / '3d'
 ANDROID = REPO / 'android' / 'app' / 'src' / 'main' / 'assets' / '3d'
 THREE = INSTALLER / 'ui' / 'vendor' / 'three'
+PACKED = 'packed.json'
+GLTFPACK_ARGS = ['-kn', '-km', '-kv', '-ke', '-vtf']
 # The files site/pixel2.js needs from three.js, by their place in its package
 # (r186 on ships no .min.js: the module and its core as they are)
 THREE_FILES = ['LICENSE', 'package.json', 'build/three.module.js', 'build/three.core.js',
@@ -83,6 +99,37 @@ def files():
     return [(OUT, want), (ANDROID, posters)]
 
 
+def sha(p):
+    return hashlib.sha256(p.read_bytes()).hexdigest()
+
+
+def packed():
+    """ui/3d/packed.json: each model, its SHA-256 and the site's it was made from"""
+    p = OUT / PACKED
+    return json.loads(p.read_text()) if p.is_file() else {}
+
+
+def same(out, k, v, rec):
+    """The copy of `v` at `k` is the site's: a model packed from the site's as it
+    is now, anything else the same bytes"""
+    if not (out / k).is_file():
+        return False
+    if out == OUT and k.endswith('.glb'):
+        r = rec.get(k, {})
+        return r.get('site') == sha(v) and r.get('packed') == sha(out / k)
+    return filecmp.cmp(out / k, v, shallow=False)
+
+
+def gltfpack():
+    g = os.environ.get('GLTFPACK') or shutil.which('gltfpack')
+    if not g:
+        fail('gltfpack 1.3 is needed to pack the models: put it on the PATH or name it in GLTFPACK')
+    v = subprocess.run([g, '-v'], capture_output=True, text=True)
+    if not (v.stdout + v.stderr).startswith('gltfpack 1.3'):
+        fail(f'{g} is not gltfpack 1.3')
+    return g
+
+
 def have(out):
     return {p.relative_to(out).as_posix() for p in out.rglob('*') if p.is_file()} if out.is_dir() else set()
 
@@ -91,9 +138,11 @@ def check():
     bad, n = [], 0
     for out, want in files():
         where = out.relative_to(REPO).as_posix()
+        rec = packed() if out == OUT else {}
         bad += [f'{where}/{k} differs from {v.relative_to(REPO)}' for k, v in sorted(want.items())
-                if not (out / k).is_file() or not filecmp.cmp(out / k, v, shallow=False)]
-        bad += [f'{where}/{k} is not the site\'s any more' for k in sorted(have(out) - set(want))]
+                if not same(out, k, v, rec)]
+        kept = set(want) | ({PACKED} if out == OUT else set())
+        bad += [f'{where}/{k} is not the site\'s any more' for k in sorted(have(out) - kept)]
         n += len(want)
     for line in bad:
         print(f'site-3d: {line}', file=sys.stderr)
@@ -104,10 +153,18 @@ def check():
 
 def copy():
     for out, want in files():
+        rec = {}
         for k, v in want.items():
             (out / k).parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(v, out / k)
-        for k in have(out) - set(want):
+            if out == OUT and k.endswith('.glb'):
+                subprocess.run([gltfpack(), '-i', str(v), '-o', str(out / k), *GLTFPACK_ARGS], check=True, stdout=subprocess.DEVNULL)
+                rec[k] = {'site': sha(v), 'packed': sha(out / k)}
+            else:
+                shutil.copyfile(v, out / k)
+        if out == OUT:
+            (out / PACKED).write_text(json.dumps(rec, indent=1, sort_keys=True) + '\n')
+        kept = set(want) | ({PACKED} if out == OUT else set())
+        for k in have(out) - kept:
             (out / k).unlink()
         for d in sorted((p for p in out.rglob('*') if p.is_dir()), reverse=True):
             if not any(d.iterdir()):
