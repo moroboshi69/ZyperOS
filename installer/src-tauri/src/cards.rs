@@ -1270,7 +1270,7 @@ fn writable_in(cards: &[Card], id: &str, size: u64) -> Result<(), String> {
 const SCREENS: &[(&str, u32, u32)] = &[
     ("pixel2", 640, 480), ("brick", 1024, 768), ("smartpro", 1280, 720), ("r36s", 640, 480), ("g350", 640, 480),
     ("smartpros", 1280, 720), ("r36splus", 720, 720), ("r36h", 640, 480), ("rgb20s", 640, 480), ("brickpro", 1024, 768),
-    ("r46h", 1024, 768),
+    ("r46h", 1024, 768), ("rg35xxsp", 640, 480),
 ];
 
 /// The screen of the handheld `id` (one of config/handhelds)
