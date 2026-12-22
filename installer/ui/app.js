@@ -506,6 +506,15 @@ function updateBlocked(card) {
 	return null;
 }
 
+// The handheld a card is for, when it isn't the one chosen and can be
+// chosen instead; else null
+function otherHandheld(card) {
+	const d = cardDevice(card);
+	return d && state.device && !cardFor(d, state.device) && offered().includes(d) ? d : null;
+}
+// The card and handheld kept together on the Card step (Keep)
+const cardKeptKey = () => { const c = selected(); return c ? c.id + " " + state.device : null; };
+
 // A card with ZyperOS for another handheld than the one chosen
 function otherDevice(card) {
 	return "This card is for " + THE[cardDevice(card)] + ": go back to Handheld to choose it.";
@@ -2391,10 +2400,21 @@ function renderCardSay() {
 	const c = selected() || (n === 1 ? shown[0] : null);
 	const r = resuming();
 	const wrong = r ? wrongCards(r) : 0;
-	$("card-say").classList.toggle("wrong", wrong > 0);
+	// The card chosen is for another handheld: said here, with Use and Keep,
+	// not two steps on (What to do). Kept, it isn't asked again
+	const other = !r && selected() ? otherHandheld(selected()) : null;
+	const asking = other && state.cardKept !== cardKeptKey();
+	$("card-say").classList.toggle("wrong", wrong > 0 || !!asking);
+	if (asking) {
+		$("card-ask-use").textContent = "Use " + DEVICE[other];
+		$("card-ask-keep").textContent = "Keep " + DEVICE[state.device];
+	}
+	waitShow($("card-ask"), !!asking && state.step === "card");
 	let said;
 	if (r) said = wrong ? (wrong > 1 ? "None of these is" : "That's not") + " the card from your last session. It was " + sessionCardName(r.card) + ". Try another card, or start fresh."
 		: "Insert the card from your last session, " + sessionCardName(r.card) + ", to continue.";
+	else if (asking) said = "This card is for " + THE[other] + ". You chose " + THE[state.device] + ".";
+	else if (other) said = "Keeping " + THE[state.device] + ". New Install sets this card up for it.";
 	else if (!c) said = n + " cards here. Which one is it?";
 	else if (c.locked) said = "This one's locked. Slide the switch on its side up.";
 	else if (c.device && c.started && c.games) said = "Found it. Your " + (c.os || "ZyperOS") + " card already has " + plural(c.games, "game", "games") + " on it.";
@@ -11416,6 +11436,17 @@ $("restore-last-go").addEventListener("click", () => {
 	sessionRestore(state.session.offer, false);
 });
 $("resume-card-fresh").addEventListener("click", () => sessionFresh());
+// The card's own handheld chosen in place of the one chosen, the card kept;
+// or the handheld kept, for a New Install
+$("card-ask-use").addEventListener("click", () => {
+	const d = otherHandheld(selected());
+	if (d) setDevice(d, true);
+	render();
+});
+$("card-ask-keep").addEventListener("click", () => {
+	state.cardKept = cardKeptKey();
+	render();
+});
 // The kept games deleted, the session's choices kept: a restore compresses
 // them again
 $("restore-kept-delete").addEventListener("click", async () => {

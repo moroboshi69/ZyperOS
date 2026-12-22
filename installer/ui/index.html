@@ -122,6 +122,9 @@
 		<!-- Resuming: Zyper asks for the session's card by name (and says
 		     when the card in isn't it); these answer him -->
 		<div class="ask-actions resume-card" id="resume-card" hidden><button type="button" id="resume-card-fresh">Start fresh</button><button type="button" id="resume-card-other" hidden>Try another card</button></div>
+		<!-- A card for another handheld than the one chosen: Zyper says so
+		     (renderCardSay), and these answer him -->
+		<div class="ask-actions resume-card" id="card-ask" hidden><button type="button" class="go" id="card-ask-use"></button><button type="button" id="card-ask-keep"></button></div>
 		<!-- No card yet: Zyper walking back and forth with one in his mouth -->
 		<div class="empty" id="no-card">
 			<span class="pace" aria-hidden="true"><img class="zy" data-zy="carry-card" src="zyper/carry-card-0.svg" alt="" width="170" height="137"></span>
