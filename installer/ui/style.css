@@ -1827,6 +1827,8 @@ section[data-step=compress] #quality-card { margin: 0 0 10px; }
  * small pill, "1 missing" in the warning's color */
 .src-row .src-btn:not(.src-extra) { display: inline-flex; align-items: center; gap: 4px; }
 .src-btn .tab-i { width: 13px; height: 13px; flex: none; color: var(--accent-ink); }
+/* (Add Files' pixel icons, at 20 px, one pixel a cell, on the mark's line: the tab keeps its height) */
+.src-btn .tab-px { width: 20px; height: 20px; margin: -4px 0; image-rendering: pixelated; }
 .src-row .src-btn:not(.src-extra) .scope { margin-left: 2px; padding: 0 5px; border-radius: 99px; font-size: var(--meta);
 	background: color-mix(in srgb, var(--text) 9%, transparent); color: var(--text-soft); }
 .src-row .src-btn:not(.src-extra) .scope.warn { background: rgba(var(--warning-rgb), 0.16); color: var(--warning); font-weight: 600; }
