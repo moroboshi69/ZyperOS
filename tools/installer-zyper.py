@@ -26,7 +26,8 @@ import subprocess
 import sys
 import tempfile
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+# (zyperdef and genzyper are ZyperOS's design, in design/tools)
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "design", "tools"))
 import zyperdef as Z  # noqa: E402
 import genzyper as G  # noqa: E402
 
