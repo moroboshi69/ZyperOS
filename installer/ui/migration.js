@@ -870,7 +870,7 @@
 		const c = selected(), l = places(), many1 = l.length > 1;
 		const e = pls.e || (pls.e = h("div", { class: "two two-pl" }, endBtn("from", "plc-b"), arrow(), endBtn("to")));
 		const fresh = state.action === "fresh", os = fresh || c.device ? "ZyperOS" : c.os || "SD", dest = [fresh ? "New ZyperOS card" : c.device ? "ZyperOS card" : c.os ? c.os + " card" : c.name || "SD card", toSub(c, fresh ? DEVICE[state.device] || "" : handheldOf(c))];
-		const from = l.length ? [many1 ? l.length + " places" : l[0].name, many1 ? l.map((x) => x.name).join(", ") : l[0].kind === "folder" || l[0].kind === "backup" ? "On this computer" : l[0].path.split(/[\\/]/).pop()] : ["No files yet", "Add files from this computer"];
+		const from = l.length ? [many1 ? l.length + " places" : l[0].name, many1 ? l.map((x) => x.name).join(", ") : l[0].kind === "folder" || l[0].kind === "backup" ? "On this computer" : l[0].path.split(/[\\/]/).pop()] : state.step === "games" && !state.basic && state.games.view === "card" ? ["No files added", "Optional"] : ["No files yet", "Add from this computer"];
 		const key = JSON.stringify([l.map((x) => [x.kind, x.os, x.path, x.what[0]]), from, dest, os]);
 		if (e.dataset.key !== key) {
 			const first = !e.dataset.key || e.hidden, was = e.dataset.f, wasTo = e.dataset.to; e.dataset.to = JSON.stringify([dest, os]); e.dataset.key = key; e.dataset.f = JSON.stringify(l.map((x) => x.path));
@@ -881,6 +881,7 @@
 			const had = JSON.parse(was || "[]"), now = performance.now(), add = first ? [] : l.filter((x) => !had.includes(x.path) && !(now - (plFlew.get(x.path) || -1e4) < 4000)); for (const x of add) plFlew.set(x.path, now);
 			add.slice(0, 4).forEach((x, i) => { const n = l.indexOf(x), pic = () => pls.e.hidden ? null : [...pls.e.querySelectorAll(".plc > *")].find((y) => y.dataset.at === x.path) || pls.e.querySelector(".plc-n"); fly(pic, addedAt(), i * 90, n < 3 ? null : placePic(x)); });
 		}
+		e.firstElementChild.classList.toggle("plc-0", !l.length);
 		e.classList.toggle("alone", !plFiles(l)); e.firstElementChild.disabled = !plFiles(l);
 		look(e, !l.length || state.screen !== "main" ? "" : state.step === "games" ? !state.basic && state.games.view === "card" ? "to" : "from" : state.step === "compress" ? "from" : "");
 		footTwo(e);
@@ -2609,6 +2610,22 @@
 
 	const show1 = show;
 	show = function (name) { if (name === "main") document.querySelectorAll(".imp-bk-after").forEach((x) => x.remove()); return show1(name); };
+	function backupAsk(os, b, yes) {
+		let el = null;
+		const shut = () => { if (!el) return; const v = el; el = null; document.removeEventListener("keydown", key, true); if (still1()) return v.remove(); v.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 200 }).onfinish = () => v.remove(); };
+		const key = (e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); shut(); } };
+		const cancel = h("button", { type: "button", text: "Cancel", onclick: shut }), bytes = b.bytes || M.from && M.from.bytes;
+		const box = h("div", { class: "cu-card sa-card", role: "dialog", "aria-modal": "true", "aria-label": "Delete Backup" },
+			h("div", { class: "cu-top" }, h("b", { text: "Delete this backup?" }), h("span", { text: [(os || "SD") + " card backup", bytes && gb(bytes)].filter(Boolean).join(" · ") })),
+			h("p", { class: "sa-lead", text: "Deletes the backup from this computer. This cannot be undone." }),
+			h("p", { class: "sa-note", text: "Both SD cards stay as they are." }),
+			h("p", { class: "sa-note", style: "overflow-wrap: anywhere", text: b.path }),
+			h("div", { class: "sa-acts" }, cancel, h("button", { type: "button", class: "go erase", text: "Delete Backup", onclick: () => { shut(); yes(); } })));
+		el = h("div", { class: "cu-veil sa-veil", onclick: (e) => { if (e.target === el) shut(); } }, box);
+		document.addEventListener("keydown", key, true); document.body.append(el);
+		if (!still1()) { el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 200 }); box.animate([{ transform: "scale(.96)" }, { transform: "none" }], { duration: 420, easing: SPRING }); }
+		cancel.focus({ preventScroll: true });
+	}
 	// ---- after the copy: the backup kept or deleted (the user, 2026-12-20)
 	listen("migration-copied", () => {
 		const b = M.from && M.from.backedUp;
@@ -2618,8 +2635,9 @@
 		const said = h("span", { class: "imp-bk-said" });
 		const line = h("p", { class: "imp-bk-after" }, h("span", { text: "The " + srcName(M.from) + " card's backup is in " + b.path + ". " }), keep, " ", del, said);
 		keep.addEventListener("click", () => line.remove());
-		del.addEventListener("click", () => invoke("import_backup_delete", { path: b.path }).then(() => { said.textContent = " Deleted."; keep.remove(); del.remove(); })
-			.catch((e) => { said.textContent = " " + sentence(String(e)); }));
+		// (asked first: it can't be taken back)
+		del.addEventListener("click", () => backupAsk(srcName(M.from), b, () => invoke("import_backup_delete", { path: b.path }).then(() => { said.textContent = " Deleted."; keep.remove(); del.remove(); })
+			.catch((e) => { said.textContent = " " + sentence(String(e)); })));
 		document.querySelectorAll(".imp-bk-after").forEach((x) => x.remove());
 		$("finished-how").after(line);
 	});

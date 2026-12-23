@@ -98,11 +98,25 @@
 .mk-mgo .mk-kept { margin-right: auto; font-size: var(--meta); }
 .mk-mgo .mk-said { font-size: var(--meta); color: var(--text-soft); }
 /* games lists: Status after Name */
-.gt.mk-st:not(.gt-oncard):not(.erased) .gt-row { grid-template-columns: 26px 12px minmax(120px, 1fr) 84px 48px 58px minmax(84px, 112px) 64px 36px 48px; }
-.gt.mk-st.erased .gt-row { grid-template-columns: 26px 12px minmax(120px, 1fr) 84px 48px 58px minmax(84px, 104px) 36px 48px; }
+/* (the user, 2026-12-23: room between the columns, and in a narrow window fewer of them, so the names keep theirs) */
+.gt.mk-st:not(.gt-oncard):not(.erased) .gt-row { gap: 10px; grid-template-columns: 26px 12px minmax(120px, 1fr) 88px 48px 58px 100px 78px 44px 60px; }
+.gt.mk-st.erased .gt-row { gap: 10px; grid-template-columns: 26px 12px minmax(120px, 1fr) 88px 48px 58px 100px 44px 60px; }
+@media (max-width: 899px) {
+	.gt.mk-st:not(.gt-oncard):not(.erased) .gt-row { grid-template-columns: 26px 12px minmax(120px, 1fr) 88px 58px 78px 44px 60px; } .gt.mk-st.erased .gt-row { grid-template-columns: 26px 12px minmax(120px, 1fr) 88px 58px 44px 60px; }
+	.gt.mk-st:not(.gt-oncard) :is(.gt-head, .gt-game) > :is(:nth-child(5), :nth-child(7)) { display: none; }
+}
+@media (max-width: 759px) {
+	.gt.mk-st:not(.gt-oncard):not(.erased) .gt-row { gap: 8px; grid-template-columns: 26px 12px minmax(120px, 1fr) 84px 54px 60px 26px 38px; } .gt.mk-st.erased .gt-row { gap: 8px; grid-template-columns: 26px 12px minmax(120px, 1fr) 84px 54px 26px 38px; }
+	.gt.mk-st .gt-head .ii { display: none; }
+	#gt-tools { flex-wrap: wrap; } #gt-tools > #gt-search { order: 8 !important; flex: 1 1 60% !important; width: auto !important; max-width: none !important; } #gt-tools > :is(.mk-filter, #mk-filter) { order: 9 !important; }
+}
+.gt-view button > :is(span, small, i, b):last-child:not(:first-child) { margin-left: 7px; }
 /* a New Install has no On card column: its heading's ⓘ box goes with it (it held a column, and Video wrapped) */
 .gt.erased .gt-head .mk-iih:has(> [data-sort="card"]) { display: none; }
-.gt.mk-st.gt-oncard .gt-row { grid-template-columns: 26px 12px minmax(120px, 1fr) 84px 48px 58px 80px 56px 48px 36px 48px; }
+/* (nothing is selected in the card's list: no column for a checkbox) */
+.gt.mk-st.gt-oncard .gt-row { gap: 10px; grid-template-columns: 12px minmax(120px, 1fr) 88px 48px 58px 84px 64px 62px 44px 60px; } .gt.mk-st.gt-oncard .gt-row > .gt-tick { display: none; }
+@media (max-width: 899px) { .gt.mk-st.gt-oncard .gt-row { grid-template-columns: 12px minmax(120px, 1fr) 88px 48px 58px 64px 62px 44px 60px; } .gt.mk-st.gt-oncard :is(.gt-head, .gt-game) > :nth-child(7) { display: none; } }
+@media (max-width: 759px) { .gt.mk-st.gt-oncard .gt-row { grid-template-columns: 12px minmax(120px, 1fr) 84px 58px 42px 26px 38px; } .gt.mk-st.gt-oncard :is(.gt-head, .gt-game) > :is(:nth-child(5), :nth-child(8)) { display: none; } }
 .mk-stc { display: flex; align-items: center; min-width: 0; overflow: hidden; white-space: nowrap; }
 .mk-stc .gt-prob { padding: 0; font-size: var(--meta); color: var(--warning); }
 .mk-stc .gt-dup { color: var(--warning); }
@@ -350,7 +364,6 @@ header.top { position: relative; }
 #gt-tools > .mk-filter { max-width: 100px; overflow: hidden; }
 /* Group by system: lit softly while on (its usual state), not filled as a filter is */
 .mk-gbtn.mk-gon { color: var(--accent-ink) !important; border-color: color-mix(in srgb, var(--accent-ink) 45%, transparent) !important; }
-.gt-group.only .gt-title { color: var(--accent-ink); }
 #gt-tools > .mk-filter.mk-srchoff { max-width: 0; opacity: 0; pointer-events: none; margin-left: -8px !important; }
 @media (prefers-reduced-motion: reduce) { #gt-tools > #gt-search, #gt-tools > .mk-filter { transition: none; } }
 #gt-tools > .mk-filter { order: 11 !important; }
@@ -573,6 +586,8 @@ section[data-step="compress"] .sec-head .sec-sw { margin-left: auto; }
 .mk-bt[hidden] { display: none; }
 .mk-bt-row { display: grid; grid-template-columns: 36px minmax(0, 1.6fr) minmax(0, 1fr) 80px minmax(0, 1.8fr); gap: 10px; align-items: center; padding: 10px 14px; border-top: var(--frame) solid var(--edge); font-size: var(--meta); color: var(--text); }
 .mk-bt-head { border-top: 0; font-size: var(--meta); color: var(--text-dim); padding: 8px 14px; }
+.mk-bt-card .mk-bt-row { grid-template-columns: 12px minmax(0, 1.6fr) minmax(0, 1fr) 80px minmax(0, 1.6fr) 34px; }
+.mk-bt-card .mk-dots { grid-column: 6 !important; }
 .mk-bt-row .num { text-align: right; }
 .mk-bt-name small { display: block; font-size: var(--meta); color: var(--text-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mk-bt-row.bad > span:last-child { color: var(--warning); }

@@ -307,7 +307,7 @@ const state = {
 		// write or Check it again (cardAsk)
 		view: "add", cardGames: null, cardFor: null, cardAsk: 0, cardError: null, cardSort: { key: "name", dir: 1 },
 		// Group by system (both lists), and the one system shown alone in each
-		group: true, only: null, cardOnly: null,
+		group: true,
 		cardOn: new Set(), cardSel: new Set(), cardAnchor: null, cardTickAnchor: null, just: new Set(), justFirst: new Map(),
 		art: { on: true, how: "missing", dl: new Map(), running: false, stop: false, kept: null, ask: false, said: "", bad: false },
 		refused: new Map(), discsOpen: new Set(), biosFound: [], biosSkip: new Set(), checkCopies: false, biosAll: false, biosLooking: false, biosNote: null, biosAsk: null, biosDeleting: false,
@@ -1622,7 +1622,7 @@ function problem(step, card) {
 		if (avLooking()) return { text: "Indexing audio and video…" };
 		if (state.av.error) return { text: sentence(state.av.error), warn: true };
 		if (g.error) return { text: sentence(g.error), warn: true };
-		if (!g.paths.length) return bios || optional ? null : { text: "Add files to get started" };
+		if (!g.paths.length) return bios || optional ? null : { text: g.view === "card" ? "Change or add a file to continue" : "Add files to get started" };
 		if (!g.scan) return { text: "Looking for games." };
 		if (!g.scan.games.length) return bios || optional ? null : { text: "No games were found there. Add another folder.", warn: true };
 		if (!picked().length) return bios || optional ? null : { text: "Select the games to add." };
@@ -3648,11 +3648,15 @@ $("bios-rows").addEventListener("click", async (e) => {
 	const card = selected();
 	if (!card) return;
 	// deleted at Save to Card, as every change to the card (its row says so; Undo takes it back)
-	const key = yes.dataset.biosYes, c = biosOnCard(key), b = (biosKnown() || []).find((x) => x.key === key);
 	g.biosAsk = null;
+	biosCardDelete(yes.dataset.biosYes);
+});
+function biosCardDelete(key) {
+	const card = selected(); if (!card) return;
+	const c = biosOnCard(key), b = (biosKnown() || []).find((x) => x.key === key);
 	stageCard("Delete BIOS file “" + (c ? c.name : b ? biosFile(b) : key) + "”", ["card_bios_delete", { card: card.id, key }], "bios\n" + key);
 	if (window.cardToast) window.cardToast("“" + (c ? c.name : key) + "” deleted at " + SAVE);
-});
+}
 
 // A row's box: copied or not; anywhere else in the row (or Enter or Space
 // on it): the player's copy chosen
@@ -5523,9 +5527,8 @@ function sortClick(sort, key, firstDown) {
 // heading (all open while searching)
 function tableOrder() {
 	const g = state.games;
-	// (one system alone: its heading clicked)
-	// (and those the Filter keeps: keepOf, addfiles.js)
-	const list = inSystems(shownGames().filter((x) => (!g.only || x.tag === g.only) && (!g.keepOf || g.keepOf(x, false))), compareBy, g.sort);
+	// (those the Filter keeps: keepOf, addfiles.js)
+	const list = inSystems(shownGames().filter((x) => (!g.keepOf || g.keepOf(x, false))), compareBy, g.sort);
 	const rows = [], games = [];
 	if (!g.group) {
 		for (const x of list) { rows.push({ game: x }); games.push(x); }
@@ -5756,9 +5759,9 @@ function discRows(x) {
 function groupRow(tag, list) {
 	const g = state.games;
 	const r = document.createElement("div");
-	r.className = "gt-row gt-group" + (g.open.has(tag) || g.search.trim() ? " open" : "") + (g.only === tag ? " only" : "");
+	r.className = "gt-row gt-group" + (g.open.has(tag) || g.search.trim() ? " open" : "");
 	r.dataset.group = tag;
-	r.title = g.only === tag ? "Show every system" : "Show only " + SHELF_NAME[tag];
+	r.title = "Open or close " + SHELF_NAME[tag];
 	r.style.setProperty("--sys", SYS_COLOR.get(tag) || "var(--text-dim)");
 	const tick = document.createElement("label");
 	tick.className = "gt-tick";
@@ -5787,7 +5790,7 @@ function renderTable() {
 	const body = $("gt-body");
 	const dups = duplicates();
 	// (and what compressing makes of each, for its Compressed)
-	const key = JSON.stringify([g.sort, g.group, g.only, g.stSort, g.keepKey, g.search, g.hideThere, [...g.open], [...g.discsOpen], g.paths, scan.id, [...g.refused.keys()],
+	const key = JSON.stringify([g.sort, g.group, g.stSort, g.keepKey, g.search, g.hideThere, [...g.open], [...g.discsOpen], g.paths, scan.id, [...g.refused.keys()],
 		g.compress, g.make, g.preset, g.own, scan.looked, MEASURED.size, window.zMigPick ? window.zSizeKey() : null]);
 	// The order kept while nothing it's made from changes: a click on a box
 	// sorted all 14,500 games again. (By box art or video, worked out each
@@ -6004,12 +6007,12 @@ function renderCardTable() {
 	const body = $("ct-body");
 	const q = g.search.trim().toLowerCase();
 	if (g.probs && !(g.cardGames || []).some(hasProb)) g.probs = false;
-	const all = inSystems((g.cardGames || []).filter((x) => !cardGone(x) && (!g.cardOnly || x.tag === g.cardOnly) && (!g.keepOf || g.keepOf(x, true)) && (!q || x.name.toLowerCase().includes(q)) && (!g.probs || hasProb(x))), cardCompare, g.cardSort);
+	const all = inSystems((g.cardGames || []).filter((x) => !cardGone(x) && (!g.keepOf || g.keepOf(x, true)) && (!q || x.name.toLowerCase().includes(q)) && (!g.probs || hasProb(x))), cardCompare, g.cardSort);
 	const open = g.cardOpen || new Set(), every = !!q || !!g.probs || !g.group;
 	const list = every ? all : all.filter((x) => open.has(x.tag));
 	renderCardTable.all = all;
 	renderCardTable.list = list;
-	const key = JSON.stringify([g.cardFor, g.cardError, !!g.cardGames, [...cardWait.del], [...cardWait.to], q, g.cardSort, g.group, g.cardOnly, g.stSort, g.keepKey, !!g.probs, [...open], g.cardGames && g.cardGames.filter(hasProb).map((x) => x.missing.length)]);
+	const key = JSON.stringify([g.cardFor, g.cardError, !!g.cardGames, [...cardWait.del], [...cardWait.to], q, g.cardSort, g.group, g.stSort, g.keepKey, !!g.probs, [...open], g.cardGames && g.cardGames.filter(hasProb).map((x) => x.missing.length)]);
 	if (body.dataset.key !== key) {
 		body.dataset.key = key;
 		const empty = (text) => [{ key: "none", kind: "empty", make: () => cell("gt-empty", text) }];
@@ -6037,8 +6040,8 @@ function renderCardTable() {
 function cardGroupRow(tag, every, open) {
 	const g = state.games;
 	const name = SHELF_NAME[tag] || tag;
-	const gr = h("div", { class: "gt-row gt-group" + (every || open.has(tag) ? " open" : "") + (g.cardOnly === tag ? " only" : ""), "data-cgroup": tag,
-					title: g.cardOnly === tag ? "Show every system" : "Show only " + name },
+	const gr = h("div", { class: "gt-row gt-group" + (every || open.has(tag) ? " open" : ""), "data-cgroup": tag,
+					title: "Open or close " + name },
 					h("label", { class: "gt-tick" }, h("input", { type: "checkbox", "data-cgroup-tick": tag, "aria-label": "Select every " + name + " game shown" })),
 					h("span", { class: "gt-name" }, cell("gt-chev", "›"), cell("gt-title", name), cell("gt-count")));
 	gr.style.setProperty("--sys", SYS_COLOR.get(tag) || "var(--text-dim)");
@@ -6116,10 +6119,8 @@ $("ct-body").addEventListener("click", (e) => {
 	if (grp) {
 		if (e.target.closest(".gt-tick")) return;
 		const open = g.cardOpen || (g.cardOpen = new Set()), tag = grp.dataset.cgroup;
-		// as the computer's list: the chevron folds, the rest shows it alone
-		if (e.target.closest(".gt-chev")) { if (open.has(tag)) open.delete(tag); else open.add(tag); }
-		else if (g.cardOnly === tag) g.cardOnly = null;
-		else { g.cardOnly = tag; open.add(tag); }
+		// as the computer's list: anywhere on it opens or closes it
+		if (open.has(tag)) open.delete(tag); else open.add(tag);
 		return render();
 	}
 	const row = e.target.closest("[data-cid]");
@@ -8541,12 +8542,9 @@ $("gt-body").addEventListener("click", (e) => {
 	if (group) {
 		if (e.target.closest(".gt-tick")) return;
 		const tag = group.dataset.group;
-		// its chevron folds it; the rest of its row shows it alone, open, or
-		// every system again
-		// (with Option, every system as it)
-		if (e.target.closest(".gt-chev")) { if (e.altKey) foldGames(!g.open.has(tag)); else if (g.open.has(tag)) g.open.delete(tag); else g.open.add(tag); }
-		else if (g.only === tag) g.only = null;
-		else { g.only = tag; g.open.add(tag); }
+		// anywhere on it opens or closes it (with Option, every system as it). Its name used to show it alone, which
+		// took every other system off the list with nothing saying so (the user, 2026-12-23); the Filter shows one alone
+		if (e.altKey) foldGames(!g.open.has(tag)); else if (g.open.has(tag)) g.open.delete(tag); else g.open.add(tag);
 		return render();
 	}
 	const row = e.target.closest(".gt-game");
@@ -11821,7 +11819,13 @@ function waitShow(box, on) {
 	a.finished.then(() => { delete box.dataset.shutting; box.hidden = true; a.cancel(); }, () => {});
 }
 
-// Please wait, where the games will be: the look's stage, its bar, about how
+function waitLine(p, stage) {
+	if (stage === "looking") return ((p && p.files) || 0).toLocaleString() + " files found so far";
+	const of = p.total ? (p.done + 1).toLocaleString() + " of " + p.total.toLocaleString() : "", sys = p.system ? SHELF_NAME[p.system] || p.system : "";
+	const parts = stage === "reading" ? [sys, of, p.name] : stage === "checking" ? ["Which games are on it already", of] : stage === "media" ? [sys, of, "This can take a while"] : [gamesN(p.games)];
+	return parts.filter(Boolean).join(" · ");
+}
+// The wait, where the games will be: the look's stage, its bar, about how
 // long is left, with Zyper digging
 // Easy shows only its own box (#basic: style.css, .step.is-basic), so there the wait goes in it, above its list (the
 // user, 2026-12-21: Easy had only the status line's ring, nothing that said files were being found), and is shown
@@ -11837,7 +11841,7 @@ function renderWait() {
 	const other = easy && !g.scanning && (g.biosLooking || avLooking());
 	waitShow(box, g.scanning || other);
 	if (other) {
-		$("wait-title").textContent = "Please wait: finding your files";
+		$("wait-title").textContent = "Finding your files";
 		$("wait-what").textContent = g.biosLooking ? "Looking for BIOS files" : "Looking through your audio and video";
 		$("wait-bar").parentElement.classList.add("unknown");
 		$("wait-bar").style.width = "";
@@ -11846,10 +11850,9 @@ function renderWait() {
 	if (!g.scanning) return;
 	const stage = (p && p.stage) || "looking";
 	const counted = stage === "reading" || stage === "checking" || stage === "media";
-	$("wait-title").textContent = "Please wait: " + (stage === "looking" ? "finding your games"
-		: stage === "reading" ? "reading your games" : stage === "checking" ? "checking your card"
-		: stage === "media" ? "finding covers and videos" : "almost there");
-	$("wait-what").textContent = scanText(p) + (counted ? eta(scanPace(p)) : "");
+	// (what's being done is the title; the line under it says how far, not the same again)
+	$("wait-title").textContent = { looking: "Finding your games", reading: "Reading your games", checking: "Checking your card", media: "Finding covers and videos" }[stage] || "Sorting your games";
+	$("wait-what").textContent = waitLine(p, stage) + foldersText() + (counted ? eta(scanPace(p)) : "");
 	const bar = $("wait-bar");
 	bar.parentElement.classList.toggle("unknown", !counted);
 	bar.style.width = counted ? ((p.done + 1) / p.total * 100) + "%" : "";

@@ -91,7 +91,7 @@
 		if (out) box.say("stop", "The " + (last ? last[0] : "SD card") + " was removed", [(mig() ? "Migration" : "Copying") + " cannot continue until the card is back in this computer.", last && last[1]].filter(Boolean).join(" "), 0);
 		// (over a list, one line: its rows need the height)
 		else if (stop) list ? box.say("stop", stop.sum.replace(HOLD, "") + " will not fit", "Must be fixed to continue", l.length) : box.say("stop", stop.what, stop.stop + " " + stop.sum + ".", l.length);
-		else if (l.length) box.say("soft", l.length === 1 ? l[0].what : l.length + " problems found", window.zProblemSub(l), l.length);
+		else if (l.length) box.say("soft", l.length === 1 ? l[0].what : l.length + " problems found", list ? "" : window.zProblemSub(l), l.length);
 		wrap.classList.toggle("on", !!out || l.length > 0);
 	}
 	const printedSize = (c) => window.zMig.printedSize(c.size_bytes);

@@ -8,6 +8,7 @@
 const zApp = {
 	get $() { return $; },
 	get AV_CZ() { return AV_CZ; },
+	get biosCardDelete() { return biosCardDelete; },
 	get AV_KINDS() { return AV_KINDS; },
 	get AV_MIME() { return AV_MIME; },
 	get DEMO_AV_FILE() { return DEMO_AV_FILE; },
@@ -1803,7 +1804,6 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		e.stopPropagation();
 		const g = zApp.state.games;
 		g.group = !g.group;
-		g.only = g.cardOnly = null;
 		zApp.render(); drawChips();
 	});
 	const drawChips = () => {
@@ -4122,7 +4122,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		// (Manage SD card: the card's own)
 		if (zApp.state.games.view === "card") {
 			return (zApp.biosKnown() || []).map((b) => [b, zApp.biosOnCard(b.key)]).filter(([, c]) => c)
-				.map(([b, c]) => ({ name: c.name, sys: zApp.SHELF_NAME[b.tag] || b.tag, size: c.bytes, fate: { text: c.good ? "On the card" : "On the card, wrong size", on: null, warn: !c.good } }))
+				.map(([b, c]) => ({ key: b.key, name: c.name, sys: zApp.SHELF_NAME[b.tag] || b.tag, size: c.bytes, fate: { text: c.good ? "On the card" : "On the card, wrong size", on: null, warn: !c.good } }))
 				.sort((a, b) => a.sys.localeCompare(b.sys) || a.name.localeCompare(b.name));
 		}
 		const found = zApp.biosAllFound(), miss = biosMissing(), SN = (t) => zApp.SHELF_NAME[t] || t;
@@ -4167,10 +4167,35 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		const rows = biosRows();
 		// (none yet: the empty box says what to add, in its place)
 		if (!rows.length && !card) { t.hidden = true; return; }
-		const html = `<div class="mk-bt-row mk-bt-head"><span></span><span>Name</span><span>System</span><span class="num">Size</span><span>Status</span></div><div class="mk-bt-body">`
-			+ rows.map((r) => `<div class="mk-bt-row${r.bad ? " bad" : ""}"><span>${r.bad ? '<span class="mk-bt-warn">⚠</span>' : r.fate && r.fate.on == null ? "" : '<input type="checkbox"' + (!r.fate || r.fate.on ? " checked" : "") + (r.key ? ' data-mk-bsel="' + esc(r.key) + '"' : "") + ' aria-label="Copy ' + esc(r.name) + '">'}</span><span class="mk-bt-name">${esc(r.name)}${r.path && !card ? `<small>${esc(r.path)}</small>` : card ? "<small>Bios/" + esc(r.name) + "</small>" : ""}</span><span>${esc(r.sys)}</span><span class="num">${size(r.size)}</span><span${r.fate && r.fate.warn ? ' class="mk-bt-warn"' : ""}>${r.bad ? `<span class="mk-bt-st">Missing: ${r.n === 1 ? "1 game won't start" : r.n + " games won't start"}<button type="button" class="link" data-mk-bfind>Find…</button></span>` : esc(plainSave(r.fate ? r.fate.text : "Found · copied at " + SAVE))}</span></div>`).join("") + "</div>";
-		if (t.dataset.h !== html) { t.dataset.h = html; t.innerHTML = html; }
+		t.classList.toggle("mk-bt-card", card);
+		const dots = (r) => card ? `<button type="button" class="mk-dots" data-mk-bdots title="More" aria-label="More for ${esc(r.name)}">⋯</button>` : "";
+		const html = `<div class="mk-bt-row mk-bt-head"><span></span><span>Name</span><span>System</span><span class="num">Size</span><span>Status</span>${card ? "<span></span>" : ""}</div><div class="mk-bt-body">`
+			+ rows.map((r) => `<div class="mk-bt-row${r.bad ? " bad" : ""}"${card ? ` data-mk-bkey="${esc(r.key)}"` : ""}><span>${r.bad ? '<span class="mk-bt-warn">⚠</span>' : r.fate && r.fate.on == null ? "" : '<input type="checkbox"' + (!r.fate || r.fate.on ? " checked" : "") + (r.key ? ' data-mk-bsel="' + esc(r.key) + '"' : "") + ' aria-label="Copy ' + esc(r.name) + '">'}</span><span class="mk-bt-name">${esc(r.name)}${r.path && !card ? `<small>${esc(r.path)}</small>` : card ? "<small>Bios/" + esc(r.name) + "</small>" : ""}</span><span>${esc(r.sys)}</span><span class="num">${size(r.size)}</span><span${r.fate && r.fate.warn ? ' class="mk-bt-warn"' : ""}>${r.bad ? `<span class="mk-bt-st">Missing: ${r.n === 1 ? "1 game won't start" : r.n + " games won't start"}<button type="button" class="link" data-mk-bfind>Find…</button></span>` : esc(plainSave(r.fate ? r.fate.text : "Found · copied at " + SAVE))}</span>${dots(r)}</div>`).join("") + "</div>";
+		if (t.dataset.h === html) return;
+		// (a deletion taken back: its row opens where it was, the others there already)
+		const had = t.dataset.view === "card" && card ? new Set([...t.querySelectorAll("[data-mk-bkey]")].map((r) => r.dataset.mkBkey)) : null;
+		t.dataset.h = html; t.dataset.view = card ? "card" : "add"; t.innerHTML = html;
+		if (had) for (const r of t.querySelectorAll("[data-mk-bkey]")) if (!had.has(r.dataset.mkBkey)) biosFold(r, true);
 	};
+	const biosFold = (r, open) => {
+		if (w.matchMedia("(prefers-reduced-motion: reduce)").matches) return Promise.resolve();
+		const H = r.offsetHeight + "px", shut = { height: "0px", paddingTop: "0px", paddingBottom: "0px", opacity: 0 }, full = { height: H, opacity: 1 };
+		r.style.overflow = "hidden"; r.style.boxSizing = "border-box";
+		return r.animate(open ? [shut, full] : [full, shut], { duration: 420, easing: "linear(0,.35 18%,.86 42%,1.02 62%,1)", fill: open ? "none" : "forwards" }).finished.then(() => { if (open) r.style.overflow = r.style.boxSizing = ""; });
+	};
+	// Manage SD card: Delete on a BIOS file (⋯, or a right click), as its other lists have it: gone at Save to Card, Undo takes it back
+	const biosMenu = (row, x, y, right) => {
+		const key = row.dataset.mkBkey;
+		cmShow("", [["Delete", () => { if (!zApp.biosOnCard(key)) return; biosFold(row, false).then(() => zApp.biosCardDelete(key)); }, null, null, true]], x, y, right);
+	};
+	d.addEventListener("contextmenu", (e) => { const r = e.target.closest && e.target.closest("[data-mk-bkey]"); if (r) { e.preventDefault(); biosMenu(r, e.clientX, e.clientY); } });
+	d.addEventListener("click", (e) => {
+		const b = e.target.closest && e.target.closest("[data-mk-bdots]"); if (!b) return;
+		e.stopPropagation(); e.preventDefault();
+		const row = b.closest("[data-mk-bkey]"), at = "bios " + row.dataset.mkBkey, was = !cm.hidden && cm.dataset.for === at;
+		cmClose(); if (was) return;
+		const r = b.getBoundingClientRect(); biosMenu(row, r.right, r.bottom + 4, true); cm.dataset.for = at; b.classList.add("on");
+	}, true);
 	d.addEventListener("change", (e) => { const t = e.target.closest && e.target.closest("[data-mk-bsel]"); if (t) { zApp.biosSelect(t.dataset.mkBsel, t.checked); biosDraw(); } });
 	d.addEventListener("click", (e) => { if (e.target.closest && e.target.closest("[data-mk-bfind]")) { e.preventDefault(); const b = d.getElementById("bios-look"); if (b) b.click(); else toast("Opens a file picker to find the BIOS file"); } }, true);
 	// ---- the Compress page: an Artwork section, as Game Audio Quality: one slider for every kind, then each kind's own menu.
@@ -5089,7 +5114,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 	};
 	// the line's words wider than the room it has: cut short with …
 	{ const tight = () => { const n = d.getElementById("mk-viewnote"); if (n && !n.classList.contains("mk-swapping")) { const room = n.parentElement ? n.parentElement.clientWidth - [...n.parentElement.children].filter((x) => x !== n && x.getClientRects().length).reduce((a, x) => a + x.getBoundingClientRect().width, 0) - 12 : Infinity; const r = d.createRange(); r.selectNodeContents(n); n.classList.toggle("mk-tight", r.getBoundingClientRect().width + 12 > room); } w.requestAnimationFrame(tight); }; w.requestAnimationFrame(tight); }
-	const VIEWNOTE = () => ({ add: w.zMigPick ? w.zMigPick() : "Choose files from your computer to copy to your SD card. Nothing is copied until " + CLICK + ".", card: "Manage files on your SD card. Nothing changes until " + CLICK + "." });
+	const VIEWNOTE = () => ({ add: w.zMigPick ? w.zMigPick() : "Choose files to copy. Nothing is copied until " + CLICK + ".", card: "Manage files on your SD card. Nothing changes until " + CLICK + "." });
 	setInterval(() => {
 		// during a migration each side named for what it lists (migration.js, zMigViews): the old card, its backup or a
 		// folder | the new card, which isn't there on a New Install (erased first). A long name is cut short with …, the

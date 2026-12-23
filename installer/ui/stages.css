@@ -607,6 +607,8 @@ body.su #cards .su-card.wide { grid-column: span 2; flex-direction: row; align-i
 .duo-kinds { display: flex; gap: 4px; border-bottom: var(--frame) solid var(--edge); }
 .duo-kinds > button { flex: 1 1 0; min-width: 0; position: relative; text-align: left; border: var(--frame) solid var(--edge); border-bottom: 0; border-radius: 10px 10px 0 0; background: color-mix(in srgb, var(--raised) 45%, transparent); padding: 5px 10px; line-height: 1.35; font-size: var(--meta); color: var(--text-soft); cursor: pointer; transition: background-color .2s, color .2s; }
 .duo-kinds > button[hidden] { display: none; }
+@media (max-width: 759px) { .duo-kinds > button { flex: 1 1 auto; padding-inline: 8px; } }
+#bottom .plc-0 .imp-end-t { width: 158px; }
 .duo-kinds > button:hover { color: var(--text); }
 .duo-kinds > button[aria-selected="true"] { background: var(--ground); color: var(--text); }
 .duo-kinds > button[aria-selected="true"]::after { content: ""; position: absolute; left: 0; right: 0; bottom: calc(-1 * var(--frame)); height: var(--frame); background: var(--ground); }
