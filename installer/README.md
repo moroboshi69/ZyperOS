@@ -89,7 +89,7 @@ can be compressed.
    file. The card's ZYPEROS partition is made on this computer, so Add
    Files and Compress follow. **Add games later** installs ZyperOS only.
    The handheld's first start makes the ZYPEROS partition, and everything
-   else is copied after that with **Add games and more!**
+   else is copied after that with **Add games and files**
 3. **Card:** put the card in. It shows up by itself, with what is on it.
    The only card is chosen by itself; with several, click one. A card with
    its lock switch down is shown, but can't be chosen. Past this step, a
@@ -112,7 +112,7 @@ can be compressed.
      with ZyperOS's own files on it from the same image (`src-tauri/src/seed.rs`), all read
      back before the partition table is written last. The first start finds
      them there and goes directly to its setup.
-   - **Add games and more!**, on a card that has started in the handheld:
+   - **Add games and files**, on a card that has started in the handheld:
      your games, BIOS files, PICO-8 and PortMaster's file, chosen on Add
      Files (**Add PICO-8** and **Add PortMaster** beside **Add folders**,
      each marked ✓ once added; a click on it removes it), copied to its
@@ -151,7 +151,7 @@ can be compressed.
    (`hidden=N64,DC`), reads it back, and the card's first start sets Home
    Systems from it (`src-tauri/src/home.rs`). With every system on there
    is no file.
-8. **Add Files** (Add games and more, Erase and install with games added
+8. **Add Files** (Add games and files, Erase and install with games added
    now, and Update card, where it is optional): **Add folders** or **Add files**, or drop them on the window.
    Each game found goes in a table, as Beehive's Library has it: name,
    system, type, size, about how big it is compressed, and whether the card

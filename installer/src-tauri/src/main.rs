@@ -4016,7 +4016,7 @@ enum Job {
 }
 
 /// Starts a job; progress and the end arrive as "progress" and "finished"
-/// events. `action` is update, fresh, games (Add games and more: games, BIOS
+/// events. `action` is update, fresh, games (Add games and files: games, BIOS
 /// files, PICO-8 and PortMaster's file, no system) or drive (Update over
 /// Flash Drive); `size` is the card's size as the player confirmed it;
 /// `image` a local card image, or none to download the latest release;

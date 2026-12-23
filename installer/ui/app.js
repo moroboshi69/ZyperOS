@@ -779,7 +779,7 @@ function pmSize() {
 	return state.pmRelease ? size(state.pmRelease.bytes) : "";
 }
 
-// ---- PICO-8 and PortMaster on Add Files (Add games and more) ----------------
+// ---- PICO-8 and PortMaster on Add Files (Add games and files) ----------------
 
 // Whether Add Files offers them: Add games onto a card in a reader (not a
 // Flash Drive), and Add games now
@@ -12486,7 +12486,7 @@ function demo() {
 			case "open_games": {
 				const c = cards.find((x) => x.id === args.card);
 				if (q.get("open") === "fail")
-					return Promise.reject("This computer can't see the card's ZYPEROS partition. Remove the card, insert it again, and choose Add games and more.");
+					return Promise.reject("This computer can't see the card's ZYPEROS partition. Remove the card, insert it again, and choose Add games and files.");
 				if (q.get("open") === "wait") return new Promise(() => {});
 				if (c) Object.assign(c, { os: "ZyperOS", version: "1.1.1", volume: "/Volumes/ZYPEROS", free_bytes: c.size_bytes - 2e9 });
 				return Promise.resolve();
