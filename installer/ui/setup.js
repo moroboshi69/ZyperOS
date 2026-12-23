@@ -69,7 +69,8 @@
 		try { const p = problem(s, selected()); return p && !(s === "source" && p.wait) ? p : null; } finally { state.eraseFor = e; }
 	};
 	// the erase's step is open: with games now on the ZyperOS step's page, its version settled; with none, on Review's
-	const atErase = () => !Z.M.picked && !state.install && !!selected() && (revStep() || state.step === "source" && mine() && !srcUp && !wrong("source"));
+	// (and while the card is out: it says so, and is Review again once it's back)
+	const atErase = () => !Z.M.picked && !state.install && !!state.cardId && (revStep() || state.step === "source" && mine() && !srcUp && !wrong("source"));
 	// on from a step just answered: to the first one after it not answered yet, or that no longer holds
 	function on(from) {
 		if (!shown()) return render();
@@ -105,7 +106,12 @@
 
 	// ---- the last step: what's erased. The steps above it say the card, the version and the games
 	function eraseDraw() {
-		const c = selected(), fresh = state.action === "fresh", left = $("review-left"), warn = left && !left.hidden ? left.textContent.trim() : "", on = state.eraseFor === eraseKey(c), key = JSON.stringify([c, fresh, warn, on, state.verifyData]);
+		const c = selected(), fresh = state.action === "fresh";
+		if (!c) {
+			er.t.textContent = fresh ? "Erase and install" : "Review"; if (er.key === "out") return; er.key = "out";
+			return er.in.replaceChildren(h("p", { class: "imp-rev-note", text: "The card was taken out. Insert it again to continue." }));
+		}
+		const left = $("review-left"), warn = left && !left.hidden ? left.textContent.trim() : "", on = state.eraseFor === eraseKey(c), key = JSON.stringify([c, fresh, warn, on, state.verifyData]);
 		er.t.textContent = fresh ? "Erase and install" : "Review"; if (er.key === key) return; er.key = key;
 		const has = contents(c), and = (l) => l.length > 1 ? l.slice(0, -1).join(", ") + " and " + l[l.length - 1] : l[0], f = document.activeElement && document.activeElement.id;
 		const os = c.device ? "ZyperOS" : Z.osOf(c), name = (os ? "the " + os + " card" : c.name || "the SD card") + " (" + Z.printedSize(c.size_bytes) + ")";
@@ -157,7 +163,7 @@
 		}
 		// (dim until it's its turn, with the steps after What to do)
 		const erHas = !start && !M.picked && !own && state.action === "fresh" && okd("action") && seen.has("card") || last; er.li.classList.toggle("wf-off", !erHas); er.li.inert = !erHas; er.li.classList.toggle("on", last); er.body.inert = !last;
-		if (erHas) { const t = String(++n); if (er.n.textContent !== t) er.n.textContent = t; if (selected()) eraseDraw(); }
+		if (erHas) { const t = String(++n); if (er.n.textContent !== t) er.n.textContent = t; eraseDraw(); }
 		// (the switch is about which card, so it's there while the card is chosen; one place whether it's on or off)
 		const sw = state.step === "card" && !M.later && !Z.bg(); migLi.classList.toggle("wf-off", !sw); migLi.inert = !sw;
 		ol.classList.toggle("su-own", own);

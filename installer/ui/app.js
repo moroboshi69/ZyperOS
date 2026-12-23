@@ -1933,7 +1933,7 @@ function renderNow() {
 	const lockSay = state.screen === "main" && lockedTo(f) >= 0 && at > lockedTo(f) ? lockWhy() : "";
 	if ($("note-lock").textContent !== lockSay) $("note-lock").textContent = lockSay;
 	// Review: that it's the last step, a message of its own (the user, 2026-12-21: Save to Card writes it all)
-	const lastSay = state.screen === "main" && (state.step === "review" || state.step === "imp-review") && !gamesFirst() && !(state.step === "review" && easyOver()) ? "Last step: everything listed here is written to the card." : "";
+	const lastSay = state.screen === "main" && card && (state.step === "review" || state.step === "imp-review") && !gamesFirst() && !(state.step === "review" && easyOver()) ? "Last step: everything listed here is written to the card." : "";
 	if ($("note-last").textContent !== lastSay) $("note-last").textContent = lastSay;
 	$("back").classList.toggle("gone", at <= 0 || locked);
 	if (at > 0) footLabel($("back"), trackName(f[at - 1]), -1);
