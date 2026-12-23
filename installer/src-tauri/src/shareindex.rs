@@ -57,8 +57,8 @@ struct Share {
     file: std::fs::File,
     kept: HashMap<String, Kept>,
     /// The folders single files are looked for in (file): when each was last checked, and its files by their names
-    /// in lower case with their sizes, none for a folder that isn't there
-    looked: HashMap<String, (Instant, HashMap<String, u64>)>,
+    /// in lower case with their sizes and dates, none for a folder that isn't there
+    looked: HashMap<String, (Instant, HashMap<String, (u64, i64)>)>,
 }
 
 /// How long a folder's files are looked for in what was checked, before its date is asked for again
@@ -91,6 +91,18 @@ pub fn list(dir: &Path) -> Option<io::Result<Vec<Named>>> {
 /// names, one question for the folder rather than for each file. None to look at it itself: not on a share, or one
 /// written over in place
 pub fn file(p: &Path) -> Option<Option<u64>> {
+    found(p).map(|f| f.map(|(bytes, _)| bytes))
+}
+
+/// A file's bytes and date (seconds since 1970), a share's from what is kept of it; None for one that isn't there
+pub fn stamp(p: &Path) -> Option<(u64, i64)> {
+    found(p).unwrap_or_else(|| {
+        let m = std::fs::metadata(p).ok().filter(|m| m.is_file())?;
+        Some((m.len(), named(String::new(), &m).0.modified))
+    })
+}
+
+fn found(p: &Path) -> Option<Option<(u64, i64)>> {
     let index = INDEX.lock().unwrap().clone()?;
     let dir = p.parent()?;
     let (top, share) = share_of(dir)?;
@@ -158,7 +170,7 @@ impl Index {
             .clone()
     }
 
-    pub fn file(&self, dir: &Path, share: &str, rel: &str, name: &str) -> Option<Option<u64>> {
+    pub fn file(&self, dir: &Path, share: &str, rel: &str, name: &str) -> Option<Option<(u64, i64)>> {
         if live(rel, name) {
             return None;
         }
@@ -168,8 +180,8 @@ impl Index {
         if let Some((_, files)) = at.lock().unwrap().looked.get(rel).filter(|(t, _)| t.elapsed() < FRESH) {
             return Some(files.get(&low).copied());
         }
-        let files: HashMap<String, u64> = match self.list(dir, share, rel) {
-            Ok(l) => l.into_iter().filter(|(e, link)| !e.dir && !link).map(|(e, _)| (e.name.to_lowercase(), e.bytes)).collect(),
+        let files: HashMap<String, (u64, i64)> = match self.list(dir, share, rel) {
+            Ok(l) => l.into_iter().filter(|(e, link)| !e.dir && !link).map(|(e, _)| (e.name.to_lowercase(), (e.bytes, e.modified))).collect(),
             Err(e) if matches!(e.kind(), io::ErrorKind::NotFound | io::ErrorKind::NotADirectory) => HashMap::new(),
             Err(_) => return None,
         };
@@ -322,7 +334,7 @@ mod tests {
         assert_eq!(names(&ix().list(&s, "nas/x", "s").unwrap()), ["A.srm 3", "A.zip 4"]);
         // one file at a time: there in any case, not there, in no folder, and a save looked at itself
         let one = ix();
-        assert_eq!(one.file(&s, "nas/x", "s", "a.ZIP"), Some(Some(4)));
+        assert_eq!(one.file(&s, "nas/x", "s", "a.ZIP").flatten().map(|f| f.0), Some(4));
         assert_eq!(one.file(&s, "nas/x", "s", "C.zip"), Some(None));
         assert_eq!(one.file(&at.join("no"), "nas/x", "no", "C.zip"), Some(None));
         assert_eq!(one.file(&s, "nas/x", "s", "A.srm"), None);

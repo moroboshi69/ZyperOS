@@ -34,16 +34,24 @@ pub struct Bios {
     /// What it is for, said on the page
     pub what: &'static str,
     pub optional: bool,
+    /// An optional one only some of its shelf's games take: what `needs` says of those
+    pub with: Option<&'static str>,
 }
 
 const fn need(key: &'static str, tag: &'static str, names: &'static [&'static str], sizes: &'static [u64],
               what: &'static str) -> Bios {
-    Bios { key, tag, names, sizes, what, optional: false }
+    Bios { key, tag, names, sizes, what, optional: false, with: None }
 }
 
 const fn may(key: &'static str, tag: &'static str, names: &'static [&'static str], sizes: &'static [u64],
              what: &'static str) -> Bios {
-    Bios { key, tag, names, sizes, what, optional: true }
+    Bios { key, tag, names, sizes, what, optional: true, with: None }
+}
+
+/// As `may`, for the games `needs` says `with` of
+const fn some(key: &'static str, tag: &'static str, names: &'static [&'static str], sizes: &'static [u64],
+              what: &'static str, with: &'static str) -> Bios {
+    Bios { key, tag, names, sizes, what, optional: true, with: Some(with) }
 }
 
 /// Every BIOS the installer knows: those a game needs (config/systems.cfg),
@@ -67,6 +75,21 @@ pub const ALL: &[Bios] = &[
     may("NDS-bios7", "NDS", &["bios7.bin"], &[16384], "encrypted DS dumps"),
     may("NDS-bios9", "NDS", &["bios9.bin"], &[4096], "encrypted DS dumps"),
     may("NDS-firmware", "NDS", &["firmware.bin"], &[131072, 262144, 524288], "the DS's own start screen"),
+    some("SFC-bsx", "SFC", &["BS-X.bin"], &[1048576], "Satellaview games", "SFC-bsx"),
+    // blueMSX's own machines (Machines/MSX2+ and MSXturboR, their config.ini); a cartridge starts without them, on C-BIOS
+    may("MSX2-msx2p", "MSX2", &["Machines/Shared Roms/MSX2P.rom"], &[32768], "MSX2+ games"),
+    may("MSX2-msx2pext", "MSX2", &["Machines/Shared Roms/MSX2PEXT.rom"], &[16384], "MSX2+ games"),
+    may("MSX2-msx2pmus", "MSX2", &["Machines/Shared Roms/MSX2PMUS.rom"], &[16384], "MSX2+ games"),
+    may("MSX2-disk", "MSX2", &["Machines/Shared Roms/PANASONICDISK.rom"], &[16384], "MSX2+ games"),
+    may("MSX2-msxkanji", "MSX2", &["Machines/Shared Roms/MSXKANJI.rom"], &[32768], "MSX2+ games"),
+    may("MSX2-kanji", "MSX2", &["Machines/Shared Roms/KANJI.rom"], &[262144], "MSX2+ games"),
+    may("MSX2-xbasic2", "MSX2", &["Machines/Shared Roms/XBASIC2.rom"], &[16384], "MSX2+ games"),
+    may("MSX2-moonsound", "MSX2", &["Machines/Shared Roms/MOONSOUND.rom"], &[2097152], "MSX2+ games"),
+    some("MSX2-msxtr", "MSX2", &["Machines/Shared Roms/MSXTR.rom"], &[32768], "MSX turbo R games", "MSX2-turbor"),
+    some("MSX2-msxtrext", "MSX2", &["Machines/Shared Roms/MSXTREXT.rom"], &[16384], "MSX turbo R games", "MSX2-turbor"),
+    some("MSX2-msxtrmus", "MSX2", &["Machines/Shared Roms/MSXTRMUS.rom"], &[16384], "MSX turbo R games", "MSX2-turbor"),
+    some("MSX2-msxtropt", "MSX2", &["Machines/Shared Roms/MSXTROPT.rom"], &[16384], "MSX turbo R games", "MSX2-turbor"),
+    some("MSX2-msxdos23", "MSX2", &["Machines/Shared Roms/MSXDOS23.rom"], &[65536], "MSX turbo R games", "MSX2-turbor"),
 ];
 
 /// The launcher's disc images (src/library.c's DISC_EXTS), and a Beehive
@@ -83,6 +106,14 @@ fn zip_has_fds(p: &Path) -> bool {
     crate::games::zip_names(p).is_some_and(|n| crate::games::has_fds(&n))
 }
 
+/// Whether `main` is in a folder named `name`, its spaces and marks aside ("Nintendo - Satellaview" too)
+fn in_folder(main: &Path, name: &str) -> bool {
+    main.parent().is_some_and(|d| d.iter().any(|p| {
+        let k: String = p.to_string_lossy().chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect();
+        k.ends_with(name)
+    }))
+}
+
 /// The BIOS a game whose main file is `main` needs on shelf `tag`, by key.
 /// `fds`: whether its zip holds an .fds, where the look read the zip
 /// already (the zip is opened here only when it didn't)
@@ -91,6 +122,9 @@ pub fn needs(tag: &str, main: &Path, fds: Option<bool>) -> Option<&'static str> 
     match tag {
         "NES" if e == "fds" || (e == "zip" && fds.unwrap_or_else(|| zip_has_fds(main))) => Some("NES-fds"),
         "COLECO" => Some("COLECO-all"),
+        // (told by their folder: nothing in the file says it)
+        "SFC" => in_folder(main, "satellaview").then_some("SFC-bsx"),
+        "MSX2" => in_folder(main, "msxturbor").then_some("MSX2-turbor"),
         _ => ALL
             .iter()
             .find(|b| !b.optional && b.tag == tag && b.key.ends_with("-disc"))
@@ -241,6 +275,7 @@ pub fn chosen(key: &str, path: &Path) -> Result<Found, String> {
 pub fn copy(volume: &Path, picks: &[Pick], put: &dyn Fn(&Path, &str, &Path) -> Result<(), String>)
             -> (Vec<String>, Vec<(String, String)>) {
     let (mut done, mut failed) = (Vec::new(), Vec::new());
+    let mut machines: std::collections::BTreeSet<PathBuf> = Default::default();
     for p in picks {
         let f = match chosen(&p.key, Path::new(&p.path)) {
             Ok(f) => f,
@@ -263,11 +298,49 @@ pub fn copy(volume: &Path, picks: &[Pick], put: &dyn Fn(&Path, &str, &Path) -> R
             .map_err(|e| format!("Making {} on the card: {e}", dir.display()))
             .and_then(|_| put(&dir, last, Path::new(&f.path)));
         match r {
-            Ok(()) => done.push(f.name.to_string()),
+            Ok(()) => {
+                if f.name.starts_with("Machines/") {
+                    machines.extend(Path::new(&f.path).ancestors().nth(2).filter(|d| d.file_name().is_some_and(|n| n.eq_ignore_ascii_case("Machines"))).map(Path::to_path_buf));
+                }
+                done.push(f.name.to_string())
+            }
             Err(e) => failed.push((f.name.to_string(), e)),
         }
     }
+    for m in machines {
+        if let Err(e) = msx_machines(&m, volume, put) {
+            failed.push(("Machines".into(), e));
+        }
+    }
     (done, failed)
+}
+
+/// blueMSX's own files beside the player's MSX BIOS, without which it starts no machine: each machine's config.ini
+/// in `from` (the Machines folder) and the Databases folder beside it. One on the card already stays
+fn msx_machines(from: &Path, volume: &Path, put: &dyn Fn(&Path, &str, &Path) -> Result<(), String>) -> Result<(), String> {
+    let list = |d: &Path| -> Result<Vec<std::fs::DirEntry>, String> {
+        std::fs::read_dir(d).and_then(|l| l.collect()).map_err(|e| format!("Reading {}: {e}", d.display()))
+    };
+    let mut files: Vec<(PathBuf, String, PathBuf)> = Vec::new();
+    let to = volume.join("Bios");
+    for d in list(from)? {
+        let ini = d.path().join("config.ini");
+        if ini.is_file() {
+            files.push((to.join("Machines").join(d.file_name()), "config.ini".into(), ini));
+        }
+    }
+    let db = from.with_file_name("Databases");
+    if db.is_dir() {
+        files.extend(list(&db)?.into_iter().filter(|f| ext(&f.path()) == "xml").map(|f| (to.join("Databases"), f.file_name().to_string_lossy().into_owned(), f.path())));
+    }
+    for (dir, name, file) in files {
+        if dir.join(&name).exists() {
+            continue;
+        }
+        std::fs::create_dir_all(&dir).map_err(|e| format!("Making {} on the card: {e}", dir.display()))?;
+        put(&dir, &name, &file)?;
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -311,8 +384,32 @@ mod tests {
         }
     }
 
+    /// An MSX BIOS from a Machines folder brings the machines it is for
+    #[test]
+    fn an_msx_bios_brings_its_machines() {
+        let d = std::env::temp_dir().join(format!("zyperos-msx-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        for (f, n) in [("b/Machines/Shared Roms/MSX2P.rom", 32768), ("b/Machines/MSX2+/config.ini", 3), ("b/Databases/msxromdb.xml", 2),
+                       ("card/Bios/Databases/msxromdb.xml", 9)] {
+            std::fs::create_dir_all(d.join(f).parent().unwrap()).unwrap();
+            std::fs::write(d.join(f), vec![1; n]).unwrap();
+        }
+        let rom = d.join("b/Machines/Shared Roms/MSX2P.rom");
+        assert_eq!(look(&d.join("b"), 4, &|| false), [rom.clone()]);
+        let put = |dir: &Path, name: &str, from: &Path| std::fs::copy(from, dir.join(name)).map(|_| ()).map_err(|e| e.to_string());
+        let (done, failed) = copy(&d.join("card"), &[Pick { key: "MSX2-msx2p".into(), path: rom.display().to_string() }], &put);
+        assert_eq!((done, failed), (vec!["Machines/Shared Roms/MSX2P.rom".to_string()], vec![]));
+        assert!(d.join("card/Bios/Machines/MSX2+/config.ini").is_file());
+        assert_eq!(std::fs::metadata(d.join("card/Bios/Databases/msxromdb.xml")).unwrap().len(), 9, "the card's own stays");
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
     #[test]
     fn what_a_game_needs() {
+        assert_eq!(needs("SFC", Path::new("roms/satellaview/Dragon.zip"), None), Some("SFC-bsx"));
+        assert_eq!(needs("SFC", Path::new("roms/snes/Dragon.zip"), None), None);
+        assert_eq!(needs("MSX2", Path::new("roms/msxturbor/Fray.rom"), None), Some("MSX2-turbor"));
+        assert_eq!(needs("MSX2", Path::new("roms/msx2/Fray.m3u"), None), None);
         assert_eq!(needs("PCE", Path::new("Dracula X.cue"), None), Some("PCE-disc"));
         assert_eq!(needs("PCE", Path::new("Dracula X.hive"), None), Some("PCE-disc"));
         assert_eq!(needs("PCE", Path::new("Bonk.zip"), None), None, "a HuCard needs none");

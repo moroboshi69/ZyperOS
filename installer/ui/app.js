@@ -2143,6 +2143,9 @@ function renderStatus() {
 		const set = (sel, text) => { const x = e.querySelector(sel); if (x.dataset.t !== text) { x.dataset.t = text; sayText(x, text); } };
 		set(".st-label", j.label);
 		set(".pct", j.pct);
+		// ("9 of 276" in a slot as wide as "276 of 276": the count moves nothing after it, and never runs into the next ring)
+		const of = /^\S+ of (\S+)$/.exec(j.pct), slot = of ? 2 * of[1].length + 3 + "ch" : "", pe = e.querySelector(".pct");
+		pe.classList.toggle("of", !!of); if (pe.style.width !== slot) pe.style.width = slot;
 		const off = (50.27 * (1 - j.frac)).toFixed(2), fill = e.querySelector(".f");
 		if (fill.style.strokeDashoffset !== off) fill.style.strokeDashoffset = off;
 		if (e.title !== plainSave(j.title)) e.title = plainSave(j.title);
@@ -3188,7 +3191,7 @@ function biosNeededNow() {
 	const g = state.games;
 	const onCard = new Set(((g.scan && g.scanCard === g.biosInfoFor ? g.scan.bios_on_card : g.biosInfo && g.biosInfo.on_card) || []).map((x) => x[0]));
 	return known
-		.filter((b) => (b.optional ? tags.has(b.tag) : need.has(b.key)) || found.has(b.key) || onCard.has(b.key))
+		.filter((b) => (b.with ? need.has(b.with) : b.optional ? tags.has(b.tag) : need.has(b.key)) || found.has(b.key) || onCard.has(b.key))
 		.map((b) => [b, need.get(b.key) || 0]);
 }
 
@@ -3660,14 +3663,19 @@ function estimateOf(x, make, preset) {
 	return x.bytes;
 }
 
+// What a game takes on the card as it's set now, compressed or not
+const sentBytes = (x) => estimateOf(x, makeOf(x), presetOf(x));
+
 // Each game measured on Compress (Beehive's measure_game): its sizes from
 // samples of its own music and data, a second or so each, kept by its file
 // for as long as the installer is open (a look again finds the same game)
 const MEASURED = new Map();
 const measureKey = (x) => x.path + "\n" + x.bytes;
+// (one measured in an earlier run comes with its sizes: convert.rs, info)
 function measuredOf(x) {
-	return MEASURED.get(measureKey(x)) || null;
+	return x.info && x.info.measured ? x.info : MEASURED.get(measureKey(x)) || null;
 }
+const measuredDone = (x) => !!measuredOf(x) || measureNext.failed.has(measureKey(x));
 // The next game listed on Compress to become a .hive or .chd, not measured yet: one
 // at a time, while the page is up
 function measureNext() {
@@ -3675,7 +3683,7 @@ function measureNext() {
 	const sl = !!(window.zSlide && window.zSlide());
 	if (state.step !== "compress" && !sl || measureNext.busy || !g.scan) return;
 	const x = (sl ? zSlideGames() : (g.compressIds || []).map((id) => g.scan.games[id]))
-		.find((x) => x && (sl || madeOf(makeOf(x))) && !(x.info && x.info.unknown) && !MEASURED.has(measureKey(x)) && !measureNext.failed.has(measureKey(x)));
+		.find((x) => x && (sl || madeOf(makeOf(x))) && !(x.info && x.info.unknown) && !measuredDone(x));
 	if (!x) return;
 	measureNext.busy = true;
 	const scan = g.scan.id;
@@ -3689,15 +3697,16 @@ measureNext.failed = new Set();
 // (a .chd's size is measured as a .hive's is: convert.rs)
 const madeOf = (m) => m === "hive" || m === "chd";
 const zSlideGames = () => picked().map((x) => x.game).filter((x) => makesOf(x).some(madeOf) && !(x.info && x.info.unknown));
-const zMeasDone = () => { const all = new Set(zSlideGames().map(measureKey)); return [[...all].filter((k) => MEASURED.has(k) || measureNext.failed.has(k)).length, all.size]; };
+const measCount = (l) => { const all = new Map(l.map((x) => [measureKey(x), x])); return [[...all.values()].filter(measuredDone).length, all.size]; };
+const zMeasDone = () => measCount(zSlideGames());
 window.zPlain = () => picked().filter((x) => !convertible(x.game)).reduce((n, x) => n + estimateOf(x.game, makeOf(x.game), presetOf(x.game)), 0);
 let indexedFor = null;
 // how many of the games to measure are done, [done, all]: null until they are known, or with only one
 window.zMeasured = () => {
 	const g = state.games;
 	if (g.scanning || !g.scan || g.compressScan !== g.scan) return null;
-	const all = new Set(g.compressIds.map((id) => g.scan.games[id]).filter((x) => x && madeOf(makeOf(x)) && !(x.info && x.info.unknown)).map(measureKey));
-	return all.size > 1 ? [[...all].filter((k) => MEASURED.has(k) || measureNext.failed.has(k)).length, all.size] : null;
+	const all = measCount(g.compressIds.map((id) => g.scan.games[id]).filter((x) => x && madeOf(makeOf(x)) && !(x.info && x.info.unknown)));
+	return all[1] > 1 ? all : null;
 };
 window.zIndexed = () => {
 	const g = state.games;
@@ -3705,7 +3714,7 @@ window.zIndexed = () => {
 	if (!g.scan) return !g.paths.length && AV_KINDS.some((k) => (state.av.items[k] || []).length > 0);
 	if (indexedFor === g.scan) return true;
 	if (g.compressScan !== g.scan || measureNext.busy) return false;
-	if (g.compressIds.map((id) => g.scan.games[id]).some((x) => x && madeOf(makeOf(x)) && !(x.info && x.info.unknown) && !MEASURED.has(measureKey(x)) && !measureNext.failed.has(measureKey(x)))) return false;
+	if (g.compressIds.map((id) => g.scan.games[id]).some((x) => x && madeOf(makeOf(x)) && !(x.info && x.info.unknown) && !measuredDone(x))) return false;
 	indexedFor = g.scan;
 	return true;
 };
@@ -3928,7 +3937,8 @@ function renderCompress() {
 	$("quality-card").classList.toggle("no-hive", g.compress && !hives.length);
 	const i = Math.max(0, QUALITY.findIndex((q) => q.id === g.preset));
 	$("quality").value = String(i);
-	$("quality-name").textContent = g.compress ? QUALITY[i].name : "Original";
+	// (games with another quality than the slider's: said beside it)
+	$("quality-name").textContent = !g.compress ? "Original" : QUALITY[i].name + (hives.some((x) => x.preset !== g.preset && !(g.preset === "archival" && x.game.info && x.game.info.noFlac)) ? " · Mixed" : "");
 	// The codec and bitrate on hover: the slider and its line
 	$("quality-head").dataset.tip = CODEC[QUALITY[i].id];
 	$("quality").dataset.tip = CODEC[QUALITY[i].id];
@@ -4085,6 +4095,9 @@ $("compress-list").addEventListener("change", (e) => {
 	const sel = e.target.closest("select[data-id]");
 	if (!sel) return;
 	const own = state.games.own[sel.dataset.id] || (state.games.own[sel.dataset.id] = {});
+	// (set by Migration Settings' slider until now: only what's chosen here is the game's own, and the page's choice
+	// again is none)
+	if (own.auto && (!sel.value || sel.dataset.what === "make")) own.make = own.preset = null;
 	own[sel.dataset.what] = sel.value || null; delete own.auto;
 	render();
 });
@@ -5347,7 +5360,7 @@ function compareBy(key) {
 	switch (key) {
 	case "system": return (a, b) => (SYS_ORDER.get(a.tag) ?? 999) - (SYS_ORDER.get(b.tag) ?? 999) || name(a, b);
 	case "type": return (a, b) => typeOf(a).kind.localeCompare(typeOf(b).kind) || typeOf(a).ext.localeCompare(typeOf(b).ext) || name(a, b);
-	case "size": return (a, b) => a.bytes - b.bytes || name(a, b);
+	case "size": return (a, b) => sentBytes(a) - sentBytes(b) || name(a, b);
 	case "made": return (a, b) => ((savingOf(a) || { bytes: a.bytes }).bytes - (savingOf(b) || { bytes: b.bytes }).bytes) || name(a, b);
 	case "card": return (a, b) => CARD_ORDER[a.card] - CARD_ORDER[b.card] || name(a, b);
 	case "art": return (a, b) => ART_ORDER[artState(a, false)] - ART_ORDER[artState(b, false)] || name(a, b);
@@ -5668,7 +5681,7 @@ function renderTable() {
 	const dups = duplicates();
 	// (and what compressing makes of each, for its Compressed)
 	const key = JSON.stringify([g.sort, g.group, g.only, g.stSort, g.keepKey, g.search, g.hideThere, [...g.open], [...g.discsOpen], g.paths, scan.id, [...g.refused.keys()],
-		g.compress, g.make, g.preset, g.own, scan.looked]);
+		g.compress, g.make, g.preset, g.own, scan.looked, MEASURED.size]);
 	// The order kept while nothing it's made from changes: a click on a box
 	// sorted all 14,500 games again. (By box art or video, worked out each
 	// time: downloads change those without the rest)
@@ -5732,13 +5745,22 @@ function freshGames(rows, byId, order) {
 			r.classList.toggle("there", byId.get(id)?.card === "same");
 			const x = byId.get(id), old = r.querySelector(".art");
 			if (x && old) old.replaceWith(artCell(x, false));
+			const sz = r.querySelector(".gt-size"), now = x ? sentBytes(x) : 0;
+			if (x && sz) {
+				sz.textContent = (now < x.bytes ? "~ " : "") + size(now);
+				sz.title = now < x.bytes ? size(x.bytes) + " before compression" : "";
+			}
 		} else if (r.dataset.group != null) {
 			const list = order.rows.find((x) => x.group === r.dataset.group).list;
-			const on = list.filter((x) => g.on.has(x.id)).length;
+			const sel = list.filter((x) => g.on.has(x.id)), on = sel.length;
 			const box = r.querySelector("input");
 			box.checked = on > 0 && on === list.length;
 			box.indeterminate = on > 0 && on < list.length;
-			r.querySelector(".gt-count").textContent = on + " of " + list.length + " · " + size(list.reduce((n, x) => n + x.bytes, 0));
+			// what's selected as it's copied, compressed or not; with none selected, what's there
+			const was = (on ? sel : list).reduce((n, x) => n + x.bytes, 0), now = on ? sel.reduce((n, x) => n + sentBytes(x), 0) : was, smaller = now < was;
+			const c = r.querySelector(".gt-count");
+			c.textContent = on + " of " + list.length + " · " + (smaller ? "~ " : "") + size(now);
+			c.title = smaller ? size(was) + " before compression" : "";
 		}
 	}
 }
@@ -8792,7 +8814,15 @@ $("motor-row").addEventListener("click", () => {
 });
 $("boards").addEventListener("click", (e) => {
 	const tab = e.target.closest("[data-tab]");
-	if (tab && tab.tagName === "BUTTON") { boardTab = tab.dataset.tab; renderBoards(); return; }
+	if (tab && tab.tagName === "BUTTON") {
+		const pages = $("boards").querySelector(".board-pages"), was = pages.offsetHeight;
+		boardTab = tab.dataset.tab;
+		renderBoards();
+		const now = pages.offsetHeight;
+		if (was !== now && !matchMedia("(prefers-reduced-motion: reduce)").matches)
+			pages.animate([{ height: was + "px", overflow: "clip" }, { height: now + "px", overflow: "clip" }], { duration: 420, easing: "ease-out" });
+		return;
+	}
 	const b = e.target.closest("[data-value]");
 	if (!b) return;
 	state.board = b.dataset.value;
@@ -12741,6 +12771,12 @@ function demo() {
 				if (!rock) add("collection", "Collections/RPGs.txt", "Collections/RPGs.txt", 900);
 				const skipped = rock ? [{ path: "roms/ports", reason: "Ports run only on ROCKNIX", files: 31 }, { path: "roms/imageviewer", reason: "Not a games folder", files: 12 }]
 					: [{ path: ".system", reason: "NextUI's own files", files: 812 }, { path: "Roms/Pico-8 (P8)", reason: "Not a system ZyperOS has", files: 9 }];
+				// (?more: a long list, and every kind of reason migplan.rs gives)
+				if (q.has("more")) {
+					for (let i = 1; i <= 60; i++) skipped.push({ path: "roms/x68000/Game " + i + " (Japan) (Disk " + i + " of 60).zip", reason: "No game for this save", files: 1 });
+					for (const [a, b] of [["snesh", "SNES"], ["gbah", "Game Boy Advance"], ["mame", "Arcade"]]) skipped.push({ path: "roms/" + a, reason: "The same names are already there", files: 12, to: "Roms/" + b });
+					skipped.push({ path: "Collections", reason: "ArkOS keeps its collections on its system partition, which can't be read", files: 0 });
+				}
 				return new Promise((ok) => setTimeout(() => ok({ items, skipped, rows, notes: [] }), 400));
 			}
 			case "import_art_shares": return new Promise((ok) => setTimeout(() => ok({ png: { original: 1, lossless: 0.8, sharp: 0.45, balanced: 0.35, smallest: 0.22 }, jpeg: { original: 1.4, lossless: 1.4, sharp: 0.7, balanced: 0.55, smallest: 0.35 } }), 500));

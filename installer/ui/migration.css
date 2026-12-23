@@ -13,6 +13,22 @@
 .sum-row.off .sum-v, .sum-row.off .sum-s { opacity: .45; }
 .imp-not .sum-k svg { stroke: var(--text-dim); }
 .imp-not .sum-k { color: var(--text-soft); }
+/* what isn't copied: a line a reason, its whole list under it. A long reason wraps in its own column */
+.imp-not .imp-not-row, .imp-mig-panel .imp-not .imp-not-row { display: grid; width: 100%; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr) 84px 24px; padding: 8px 0; border: 0; background: none; font: inherit; font-size: var(--meta); text-align: left; cursor: pointer; }
+.imp-not .imp-nx + .imp-not-row { border-top: 1px solid color-mix(in srgb, var(--edge) 70%, transparent); }
+.imp-not .imp-not-row:hover .sum-k, .imp-not .imp-not-row:hover .imp-chev { color: var(--text); }
+.imp-not .sum-s { text-align: right; }
+.imp-not .sum-k { min-width: 0; } .imp-not .sum-k svg { flex: none; }
+.imp-not .sum-k > span { min-width: 0; overflow-wrap: anywhere; }
+.imp-not .imp-not-row .sum-v { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.imp-not-row[aria-expanded="true"] .imp-chev svg { transform: rotate(90deg); }
+.imp-nx { display: grid; grid-template-rows: 0fr; visibility: hidden; transition: grid-template-rows .4s var(--spring, ease), visibility .4s; }
+.imp-nx.open { grid-template-rows: 1fr; visibility: visible; }
+.imp-nx-in { overflow: hidden auto; min-height: 0; max-height: 300px; overscroll-behavior: contain; }
+.imp-nx-row { display: flex; flex-wrap: wrap; gap: 0 12px; justify-content: space-between; padding: 4px 12px 4px 26px; font-size: var(--meta); color: var(--text-soft); }
+.imp-nx-row > * { min-width: 0; overflow-wrap: anywhere; }
+.imp-nx-row small { color: var(--text-dim); font-variant-numeric: tabular-nums; }
+.imp-nx-row:last-child { padding-bottom: 10px; }
 .imp-room { display: flex; align-items: center; gap: 12px; margin: 14px 2px 0; font-size: var(--meta); color: var(--text-soft); }
 .imp-room-bar { flex: 0 0 160px; height: 6px; border-radius: 99px; background: var(--raised); overflow: hidden; }
 .imp-room-bar i { display: block; height: 100%; background: var(--accent-ink); border-radius: 99px; transition: width .3s; }
@@ -248,32 +264,14 @@ main { position: relative; }
 .imp-chev:hover { background: var(--raised); color: var(--text); }
 .imp-chev svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; transition: transform .35s var(--spring, ease); }
 .imp-chev[aria-expanded="true"] svg { transform: rotate(90deg); }
-.imp-mx { display: grid; grid-template-rows: 0fr; transition: grid-template-rows .4s var(--spring, ease); }
-.imp-mx.open { grid-template-rows: 1fr; }
-.imp-mx-in { overflow: hidden; min-height: 0; }
-.imp-mx-row { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 2fr) auto; gap: 12px; align-items: baseline; padding: 5px 14px 5px 52px; font-size: var(--meta); color: var(--text-soft); }
-.imp-mx-row:first-child { border-top: 1px solid color-mix(in srgb, var(--edge) 70%, transparent); padding-top: 9px; }
-.imp-mx-row:last-child { padding-bottom: 10px; }
-.imp-mx-row small { color: var(--text-dim); font-variant-numeric: tabular-nums; }
-.imp-mx-w { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.imp-mig-panel .imp-mx + .sum-row { border-top: 1px solid color-mix(in srgb, var(--edge) 70%, transparent); }
 .imp-mig-strip-t { flex: none; }
 .imp-mig-strip-t b, .imp-mig-strip-t small { white-space: nowrap; }
 .imp-mig-strip-r { min-width: 0; }
 /* a list's columns line up with its row's: name under the name, where under the description, count under the count */
-.imp-mig-panel .imp-mx-row { grid-template-columns: minmax(190px, 1.1fr) minmax(0, 2fr) auto 28px; padding: 5px 0 5px 0; text-align: left; }
-.imp-mig-panel .imp-mx-row > span { padding-left: 66px; }
-.imp-mig-panel .imp-not .imp-mx-row > span { padding-left: 30px; }
-.imp-mig-panel .imp-mx-row > small:last-child { text-align: right; }
-.imp-mig-panel .imp-mx-row::after { content: ""; }
 /* uniform columns (the user, 2026-12-20): every row and list line of both tables on one grid; the not-copied rows keep the switch's room */
-.imp-mig-panel .sum-row, .imp-mig-panel .imp-mx-row { grid-template-columns: 215px minmax(0, 1fr) 130px 28px; }
-.imp-mig-panel .imp-not .imp-mx-row > span { padding-left: 66px; }
 .imp-mig-panel .sum-s { text-align: right; }
 .imp-mig-panel .imp-sw-gap { width: 32px; }
 .imp-mig-panel .sum-v { white-space: normal; overflow: visible; text-overflow: clip; }
-.imp-mig-panel .imp-mx-row > * { min-width: 0; overflow-wrap: anywhere; }
-.imp-mig-panel .imp-mx-w { white-space: normal; }
 .imp-mig-panel .sum-v { min-width: 0; overflow-wrap: anywhere; }
 /* the strip: what it reads from, and its two links (Back Up This Card…, Change Card…) */
 .imp-mig-strip { position: relative; }
@@ -367,3 +365,5 @@ main { position: relative; }
 
 /* the switch's note is said in the marquee (marquee.js): its own stays out of sight, so the switch alone sits at the top right */
 .imp-mig-box > .imp-mig-note { display: none !important; }
+/* the boards as a step: its tabs in the step's width (24 px less than a page's), on two rows where even so they don't fit */
+.wf-step .board-tabs { flex-wrap: wrap; } .wf-step .board-tabs > button { padding-inline: 13px; }

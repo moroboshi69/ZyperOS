@@ -246,9 +246,9 @@
 			const f = [...new Set((by[k] || []).map((it) => it.from.split("/").slice(0, -1).join("/") || "/"))].slice(0, 2);
 			return "From the " + f.join(" and ") + (f.length > 1 ? " folders" : " folder");
 		};
-		const out = [];
+		const out = [], about = compOn() ? "~ " : "";
 		// (counted as Add Files lists them, a disc's files one game; one already on the card isn't left out)
-		if (M.adv && state.games.scan) { const all = addable().filter((x) => x.card === "new").length, on = picked().filter((x) => x.game.card === "new").length; out.push(["games", "Games", on >= all ? "All of them" : (all - on).toLocaleString() + " left out", picked().length ? many(picked().length, "game") + " · " + gb(picked().reduce((t, x) => t + x.game.bytes, 0)) : "None"]); }
+		if (M.adv && state.games.scan) { const all = addable().filter((x) => x.card === "new").length, on = picked().filter((x) => x.game.card === "new").length; out.push(["games", "Games", on >= all ? "All of them" : (all - on).toLocaleString() + " left out", picked().length ? many(picked().length, "game") + " · " + about + gb(picked().reduce((t, x) => t + x.bytes, 0)) : "None"]); }
 		else if (games.length) out.push(["games", "Games", "All of them, " + many(games.length, "system"), many(files, "game") + " · " + gb(b("games"))]);
 		if (n("saves")) out.push(["saves", "Saves", M.install ? "All of them" : "The newer save is kept", many(n("saves"), "save") + " · " + gb(b("saves"))]);
 		if (n("states")) out.push(["states", "Save states", "The newer state is kept", many(n("states"), "state") + " · " + gb(b("states"))]);
@@ -262,7 +262,7 @@
 		for (const [k, name, one] of [["music", "Music", "song"], ["menu", "Menu Music", "song"], ["books", "Audiobooks", "file"], ["videos", "Videos", "video"]]) {
 			if (!n(k)) continue;
 			const left = M.adv ? avPicks().filter((x) => (x.kind || (x.item && x.item.kind)) === k) : null, got = left ? left.length : n(k);
-			out.push([k, name, got === n(k) ? "All of them" : (n(k) - got).toLocaleString() + " left out", !got ? "None" : many(got, one) + " · " + gb(left ? left.reduce((t, x) => t + (x.bytes || (x.track && x.track.bytes) || 0), 0) : b(k))]);
+			out.push([k, name, got === n(k) ? "All of them" : (n(k) - got).toLocaleString() + " left out", !got ? "None" : many(got, one) + " · " + (left ? about : "") + gb(left ? left.reduce((t, x) => t + (x.after != null ? x.after : x.bytes || (x.track && x.track.bytes) || 0), 0) : b(k))]);
 		}
 		if (n("art")) out.push(["art", "Box art", "Beside the games", many(n("art"), "picture") + " · " + gb(b("art"))]);
 		if (n("fav")) out.push(["fav", "Favorites", "From gamelist.xml", many(n("fav"), "list")]);
@@ -303,16 +303,88 @@
 				: busySet(busyButton({ class: "link imp-linux-b", "data-imp-linux": "1" }, "Read", "Reading…"), !!M.linuxBusy)),
 			gap ? h("span", { class: "imp-chev-gap" }) : null);
 	}
-	// what isn't copied, a line a reason
-	function notRows() {
+	// What isn't copied, by reason, each with every path. With games gone through Add Files' lists, those lists say what is
+	// copied: a folder of no system's name whose games were known by what's in them is not here, and a game file that
+	// couldn't be added is
+	const NO_SYSTEM = "ZyperOS has no system for these";
+	let notAt = [], notIs = [], notSaid = "";
+	function notList() {
 		if (!M.plan) return [];
-		const by = new Map();
+		const g = state.games, scan = M.adv ? g.scan : null, at = [M.plan, scan, scan && scan.games.length];
+		if (at.every((x, i) => x === notAt[i])) return notIs;
+		notAt = at;
+		const src = M.from && M.from.src;
+		const roots = src && src.kind === "folder" ? [[src.path.replace(/\/+$/, ""), ""]] : (M.from && M.from.homes) || [];
+		const rel = (p) => { for (const [r, d] of roots) if (p.startsWith(r + "/")) return (d ? d.replace(/\/+$/, "") + "/" : "") + p.slice(r.length + 1); return null; };
+		const known = scan ? scan.games.filter((x) => x.tag).map((x) => rel(x.path)).filter(Boolean) : [];
+		const by = new Map(), add = (why, x) => by.has(why) ? by.get(why).push(x) : by.set(why, [x]);
+		const stay = [];
 		for (const s of M.plan.skipped) {
-			const e = by.get(s.reason) || { n: 0, files: 0, paths: [] };
-			e.n++; e.files += s.files; e.paths.push(s.path);
-			by.set(s.reason, e);
+			if (s.reason === NO_SYSTEM && known.some((p) => p.startsWith(s.path + "/"))) continue;
+			if (s.reason === NO_SYSTEM) stay.push(s.path + "/");
+			add(s.reason, { path: s.path, note: s.to ? "Already in " + s.to : "", files: s.files });
 		}
-		return [...by].map(([why, e]) => [why, e.paths.slice(0, 3).join(", ") + (e.paths.length > 3 ? " and " + (e.paths.length - 3) + " more" : ""), e.files ? many(e.files, "file") : ""]);
+		if (scan) for (const l of [...scan.left_out, ...scan.games.filter((x) => !x.tag).map((x) => ({ path: x.path, why: "is for more than one system" }))]) {
+			const p = rel(l.path);
+			if (p && !stay.some((d) => p.startsWith(d))) add("Files that can't be added", { path: p, note: l.why, files: 0 });
+		}
+		notIs = [...by].map(([why, items]) => ({ why, items, files: items.reduce((t, x) => t + x.files, 0) || (why === "Files that can't be added" ? items.length : 0) }));
+		notLog();
+		return notIs;
+	}
+	// the whole of it in the installer's log, once each time it changes (log_page takes 4 KB a line)
+	function notLog() {
+		const key = JSON.stringify(notIs);
+		if (key === notSaid) return;
+		notSaid = key;
+		for (const { why, items } of notIs) {
+			const head = "not copied: " + why + " (" + items.length + "): ";
+			let line = head;
+			for (const x of items) {
+				const one = x.path + (x.note ? " [" + x.note + "]" : "") + (x.files ? " (" + x.files + ")" : "") + "; ";
+				if (line.length + one.length > 3800 && line !== head) { logPage(line); line = head; }
+				line += one;
+			}
+			logPage(line);
+		}
+	}
+	// its table: a click on a line opens its whole list. One table a place (`at`), kept as it is until the list changes, so
+	// one that's open stays where it's scrolled
+	const notOpen = new Set(), notMade = {};
+	function notTable(at) {
+		const list = notList(), had = notMade[at];
+		if (had && had.list === list) return had.el;
+		const el = h("div", { class: "sum-table imp-not" }, ...list.flatMap(({ why, items, files }, i) => {
+			const id = "not-" + at + "-" + i, open = notOpen.has(why);
+			const box = h("div", { class: "imp-nx" + (open ? " open" : ""), id }, h("div", { class: "imp-nx-in" }));
+			if (open) notFill(box, items);
+			const names = items.slice(0, 3).map((x) => x.path).join(", ") + (items.length > 3 ? " and " + (items.length - 3).toLocaleString() + " more" : "");
+			const line = h("button", { type: "button", class: "sum-row imp-not-row", "aria-expanded": String(open), "aria-controls": id },
+				h("span", { class: "sum-k" }, icon("skip"), h("span", { text: why })), h("span", { class: "sum-v", text: names }),
+				h("span", { class: "sum-s", text: files ? many(files, "file") : items.length > 1 ? many(items.length, "folder") : "" }), h("span", { class: "imp-chev" }, icon("chev")));
+			line.addEventListener("click", () => {
+				const on = line.getAttribute("aria-expanded") !== "true";
+				if (on) notFill(box, items);
+				line.setAttribute("aria-expanded", String(on));
+				box.offsetHeight;
+				box.classList.toggle("open", on);
+				if (on) notOpen.add(why); else notOpen.delete(why);
+			});
+			return [line, box];
+		}));
+		notMade[at] = { list, el };
+		return el;
+	}
+	function notFill(box, items) {
+		const into = box.firstChild;
+		if (into.firstChild) return;
+		into.append(...items.map((x) => h("div", { class: "imp-nx-row" }, h("span", { text: x.path }), h("small", { text: [x.note, x.files > 1 ? many(x.files, "file") : ""].filter(Boolean).join(" · ") }))));
+	}
+	// `kids` in `box`, those already there never taken out (a list keeps its place)
+	function putIn(box, kids) {
+		const want = kids.filter((k) => k && k.nodeType);
+		for (const n of [...box.childNodes]) if (!want.includes(n)) n.remove();
+		want.forEach((n, i) => { if (box.childNodes[i] !== n) box.insertBefore(n, box.childNodes[i] || null); });
 	}
 
 	// ---- Choose your handheld: the switch that starts the Migration Assistant
@@ -401,7 +473,7 @@
 		const f = fl(c);
 		if (!M.picked) return f;
 		const end = [...(state.step === "imp-backup" ? ["imp-backup"] : []), "imp-sum", ...(M.pick ? [M.pick] : []), "imp-review"];
-		const job = [...(M.later && M.dest && M.dest.os ? ["imp-new"] : []), ...(M.install ? [...(ap("board", c) ? ["board"] : []), ...(newCard() ? [] : ["source"])] : [])];
+		const job = [...(M.later && M.dest && M.dest.os ? ["imp-new"] : []), ...(M.install ? [...(!newCard() && ap("board", c) ? ["board"] : []), ...(newCard() ? [] : ["source"])] : [])];
 		if (M.later) return ["device", "card", "action", ...job, ...end];
 		if (bgOn()) return ["device", "card", "imp-sum", ...(M.pick ? [M.pick] : []), "imp-swap", ...(isPlan() ? [] : job), "imp-review"];
 		return ["device", "card", ...job, ...end];
@@ -574,7 +646,8 @@
 	const boxOf = (e) => { const r = e && e.getBoundingClientRect(); return r && r.width ? { x: r.left, y: r.top, w: r.width, h: r.height } : null; };
 	const FL_PIC = ".sdp, .wf-pc, .fdp, .sd";
 	// where each picture is now: larger on Migration Settings, else in the footer
-	const pageEnd = (k) => { const l = state.screen === "main" && state.step === "imp-sum" ? document.querySelectorAll('.step[data-step="imp-sum"]:not([hidden]) .imp-from .imp-end') : []; const e = l[k === "from" ? 0 : l.length - 1]; const p = e && e.offsetParent ? e.querySelector(FL_PIC) : null; if (!p) return null; const r = p.getBoundingClientRect(), t = $("main").getBoundingClientRect().top; return endAway = r.top + r.height / 2 < t + (endAway ? 12 : 0), endAway ? null : p; };
+	const pagePic = (k) => { const l = state.screen === "main" && state.step === "imp-sum" ? document.querySelectorAll('.step[data-step="imp-sum"]:not([hidden]) .imp-from .imp-end') : [], e = l[k === "from" ? 0 : l.length - 1]; return e && e.offsetParent ? e.querySelector(FL_PIC) : null; };
+	const pageEnd = (k) => { const p = pagePic(k); if (!p) return null; const r = p.getBoundingClientRect(), t = $("main").getBoundingClientRect().top; return endAway = r.top + r.height / 2 < t + (endAway ? 12 : 0), endAway ? null : p; };
 	let endAway = false;
 	const footEnd = (k) => { const e = [twos.e, pls.e].find((x) => x && !x.hidden && x.isConnected && x.offsetParent); return e ? (k === "from" ? e.firstElementChild : e.lastElementChild).querySelector(k === "from" ? ".plc > *, " + FL_PIC : FL_PIC) : null; };
 	const endNow = (k) => pageEnd(k) || footEnd(k), real = (e) => e && !e.classList.contains("none") ? e : null;
@@ -676,7 +749,8 @@
 			const pg = real(pageEnd(k)), ft = real(footEnd(k)), at = pg ? "page" : ft ? "foot" : "";
 			const now = performance.now(), go = flGo[k]; if (at && at !== flLast[k] && !(k === "from" && !M.picked) && !(go && go.at === at && now - go.t < 1000)) {
 				flGo[k] = { at, t: now };
-				const b = flLast[k] || now - flSeen[k] < 3000 && flSpot[k] ? flSpot[k] : k === "to" && flCard ? flCard : flChose && performance.now() - flChose.t < 1500 ? inView(flChose.b) : flSlot || flAny();
+				// (scrolled out of the page: from where it is on it now, not from where it was last seen standing still, which may be the footer)
+				const out = at === "foot" && flLast[k] === "page" ? boxOf(pagePic(k)) : null, b = out ? { ...out, y: Math.max(out.y, $("main").getBoundingClientRect().top - out.h / 2) } : flLast[k] || now - flSeen[k] < 3000 && flSpot[k] ? flSpot[k] : k === "to" && flCard ? flCard : flChose && performance.now() - flChose.t < 1500 ? inView(flChose.b) : flSlot || flAny();
 				fly(() => real(at === "page" ? pageEnd(k) : footEnd(k)), b, k === "to" ? 90 : 0);
 			}
 			flLast[k] = at; if (at) { flSeen[k] = now; const b = boxOf(pg || ft); if (b && !flOn.size) flSpot[k] = b; }
@@ -829,10 +903,14 @@
 		if (r.top > innerHeight / 2) { p.style.bottom = innerHeight - r.top + 8 + "px"; p.style.maxHeight = r.top - 24 + "px"; } else { p.style.top = r.bottom + 8 + "px"; p.style.maxHeight = innerHeight - r.bottom - 24 + "px"; }
 	}
 	// the names only where both fit whole beside the page's own buttons
+	const endSeen = new WeakSet();
 	function endFit() {
-		for (const e of [twos.e, pls.e]) { if (!e || e.hidden || !e.clientWidth) continue; e.classList.remove("tight"); const l = [...e.children], w = l.reduce((n, x) => n + x.scrollWidth, 9 * (l.length - 1)); e.classList.toggle("tight", e.clientWidth <= 500 && w > e.clientWidth); }
+		for (const e of [twos.e, pls.e]) { if (!e) continue;
+			// (their own room too: the footer's words beside them grow as files are copied, with nothing drawn again)
+			if (!endSeen.has(e)) { endSeen.add(e); endRoom.observe(e); }
+			if (e.hidden || !e.clientWidth) continue; e.classList.remove("tight"); const l = [...e.children], w = l.reduce((n, x) => n + x.scrollWidth, 9 * (l.length - 1)); e.classList.toggle("tight", e.clientWidth <= 500 && w > e.clientWidth); }
 	}
-	new ResizeObserver(endFit).observe($("bottom")); new ResizeObserver(endFit).observe($("next"));
+	const endRoom = new ResizeObserver(endFit); endRoom.observe($("bottom")); endRoom.observe($("next"));
 	// drawn with the page: sums change as files are found or taken off; another page closes it
 	function endDraw() {
 		endFit();
@@ -918,11 +996,62 @@
 	const wfHint = () => { const k = wfFrom().filter((s) => s.os && s.os !== "ZyperOS"); return k.length === 1 ? k[0] : null; };
 	// the two cards, picked by the user and never by the app (the user, 2026-12-22): a click, or a card put in when its
 	// step asked for it. One without ZyperOS will be erased, so it's always a click
-	const wfOk = { from: "", to: "" };
+	const wfOk = { from: "", to: "", board: "" };
 	const wfCk = (c) => c.id + cardKey(c);
 	const wfRest = h("div", { class: "wf-rest" }); wfRest.append(...S0().children); S0().append(wfRest);
 	let wfUp = null, wfSaid = "", wfAsked = false;
-	const wfS = [["readers", "How many card readers do you have?"], ["from", "Insert the card you're migrating from"], ["size", "What size is the card you're migrating to?"], ["backup", "Back it up to this computer"], ["out", "Remove the card"], ["to", "Choose the card you're migrating to"], ["keep", "Keep or erase what's on it"], ["ver", "Choose your ZyperOS"]].map(([k, t]) => {
+	// ---- one motion for a page of steps: they open and shut, and the page scrolls, along one curve. The scroll is read off
+	// the opening's own progress, so the open step only ever moves one way
+	const SLIDE_MS = 640, SLIDE = Array.from({ length: 41 }, (_, i) => i === 40 ? 1 : 1 - (1 + 9 * i / 40) * Math.exp(-9 * i / 40));
+	const SLIDE_CSS = "linear(" + SLIDE.map((v) => v.toFixed(4)).join(", ") + ")";
+	document.documentElement.style.setProperty("--slide", SLIDE_CSS);
+	const slideAt = (t) => { const x = Math.min(1, Math.max(0, t)) * 40, i = Math.min(39, Math.floor(x)); return SLIDE[i] + (SLIDE[i + 1] - SLIDE[i]) * (x - i); };
+	// how high something's insides are, whatever it's cut to for now; and a step, as high as it will be
+	const inFull = (n) => { const l = [...n.children].filter((e) => !e.hidden && e.offsetHeight).pop(); return l ? l.getBoundingClientRect().bottom - n.getBoundingClientRect().top + (parseFloat(getComputedStyle(l).marginBottom) || 0) : 0; };
+	const liFull = (li) => {
+		if (li.classList.contains("wf-off")) return 0;
+		const w = li.firstElementChild, b = w.querySelector(":scope > .wf-body");
+		return inFull(w) + (b ? (li.classList.contains("on") ? inFull(b.firstElementChild) : 0) - b.getBoundingClientRect().height : 0);
+	};
+	let rider = null;
+	// at(): the step to show, null once the page is another; to(r): how far to scroll from here, from where the step will be
+	function ride(at, to, key) {
+		if (rider && rider.key === key) { rider.at = at; rider.to = to; return; }
+		const m = $("main"), me = rider = { key, at, to, from: m.scrollTop, p0: 0, a: null, t0: performance.now(), want: null };
+		const pageOf = (li) => li.closest("#su-page") || li.closest(".step");
+		const goal = (li) => {
+			const page = pageOf(li), a = m.getBoundingClientRect(), y = m.scrollTop;
+			let before = 0, all = 0, seen = false;
+			for (const s of page.querySelectorAll(".wf-step")) {
+				if (!s.parentElement.offsetParent) continue;
+				if (s === li) seen = true;
+				const d = liFull(s) - s.getBoundingClientRect().height; all += d; if (!seen) before += d;
+			}
+			const w = li.firstElementChild, top = li.getBoundingClientRect().top - a.top + before, end = top + w.querySelector(":scope > .wf-head").offsetHeight + inFull(w.querySelector(":scope > .wf-body > .wf-in"));
+			const max = page.getBoundingClientRect().bottom - a.top + y + all + (parseFloat(getComputedStyle(m).paddingBottom) || 0) - m.clientHeight;
+			return Math.max(0, Math.min(max, y + me.to({ top, end, view: m.clientHeight })));
+		};
+		// (the opening going on now, the newest where there are two)
+		const opening = (li) => pageOf(li).getAnimations({ subtree: true }).filter((x) => x.playState === "running" && (x.id === "wf-size" || x.transitionProperty === "grid-template-rows")).sort((x, y) => (y.startTime == null ? Infinity : y.startTime) - (x.startTime == null ? Infinity : x.startTime) || 0)[0] || null;
+		const prog = (now) => { if (!me.a) return slideAt((now - me.t0) / SLIDE_MS); const c = me.a.effect.getComputedTiming().progress; return c == null ? me.a.playState === "finished" ? 1 : 0 : c; };
+		const f = (now) => {
+			if (rider !== me) return;
+			const li = me.at(); if (!li || !li.offsetParent) { rider = null; return; }
+			const want = goal(li), a = opening(li);
+			if (a && a !== me.a) { me.a = a; me.from = m.scrollTop; me.p0 = prog(now); }
+			// (what a step holds changed on the way: on from here, over its own time where little of this one's is left)
+			else if (me.want != null && Math.abs(me.want - want) > 1) { me.from = m.scrollTop; me.p0 = prog(now); if (me.p0 > .7) { me.a = null; me.t0 = now; me.p0 = 0; } }
+			me.want = want;
+			const p = still1() ? 1 : prog(now), q = me.p0 >= 1 ? 1 : (p - me.p0) / (1 - me.p0);
+			m.scrollTop = me.from + (want - me.from) * q;
+			if (p < 1) requestAnimationFrame(f); else rider = null;
+		};
+		requestAnimationFrame(f);
+	}
+	// (the user's own scrolling wins)
+	for (const ev of ["wheel", "touchstart", "pointerdown"]) $("main").addEventListener(ev, () => { rider = null; }, { passive: true });
+	window.zMig.ride = ride;
+	const wfS = [["readers", "How many card readers do you have?"], ["from", "Insert the card you're migrating from"], ["size", "What size is the card you're migrating to?"], ["backup", "Back it up to this computer"], ["out", "Remove the card"], ["to", "Choose the card you're migrating to"], ["keep", "Keep or erase what's on it"], ["board", "Choose the board"], ["ver", "Choose your ZyperOS"]].map(([k, t]) => {
 		const x = { k, n: h("span", { class: "wf-n" }), t: h("span", { class: "wf-t", text: t }), a: h("span", { class: "wf-a" }), in: h("div", { class: "wf-in" }), key: "" };
 		x.head = h("button", { type: "button", class: "wf-head", "data-wf": k }, x.n, x.t, x.a, x.ch = h("span", { class: "wf-ch", text: "Change" }));
 		x.body = h("div", { class: "wf-body" }, x.in);
@@ -934,7 +1063,7 @@
 	const wfG = (k) => wfS.find((x) => x.k === k);
 	const wfl = h("ol", { class: "wf", id: "wf", hidden: true }, ...wfS.map((x) => x.li));
 	S0().prepend(wfl);
-	wfl.style.setProperty("--spring", REF_SPRING);
+	wfl.style.setProperty("--spring", "var(--slide)");
 	wfG("readers").in.append(readers);
 	const slot = () => h("span", { class: "rd-slot", "aria-hidden": "true" });
 	// the slot of a step that waits for a card: another card there takes the place of the one that's in it (the user, 2026-12-22)
@@ -957,6 +1086,15 @@
 	// Answered already, with the latest release: opened only to change it
 	const verL = document.querySelector('[data-group="source"]'), verAt = document.createComment(""); verL.before(verAt);
 	let verWas;
+	// the board or the screen panel, for a handheld whose is picked (the user, 2026-12-23): the app's own list, in its step
+	const boardSec = document.querySelector('.step[data-step="board"]'), boardBox = h("div", { class: "wf-rest" });
+	boardBox.append(...boardSec.children); boardSec.append(boardBox);
+	const boardSaid = () => { const b = boardFor(state.device, "fresh"), p = b && boardParts(b); return p ? [p.name, p.panel].filter(Boolean).join(" · ") : ""; };
+	const boardOk = () => { wfOk.board = state.device; wfUp = null; render(); };
+	addEventListener("click", (e) => {
+		if (!e.target.closest || !e.target.closest("#next") || !newCard() || !wfPage() || state.screen !== "main" || wfSaid !== "board") return;
+		e.stopPropagation(); e.preventDefault(); sfx("next"); boardOk();
+	}, true);
 	const verPr = () => wfPr("source", selected());
 	const verDraw = () => { if (verWas === undefined || state.imagePicking || state.imageReading) return; if (state.source === "file" && state.image && state.image !== verWas) wfUp = null; verWas = undefined; };
 	// one reader's swap: the card copied from still in (with no other), and its last moment in the slot as it leaves
@@ -1002,11 +1140,11 @@
 		const seen = () => [...x.in.children].filter((e) => !e.hidden && e.offsetHeight).map((e) => [e, e === fromList ? wfList.set : ""]), was = seen();
 		const a = x.h == null ? x.in.offsetHeight : x.h; change(); const b = x.in.offsetHeight;
 		if (x.li.classList.contains("on") && !still1()) for (const [e, k] of seen()) if (!was.some((w) => w[0] === e && w[1] === k)) e.animate([{ opacity: 0, transform: "translateY(8px)" }, { opacity: 1, transform: "none" }], { duration: 380, easing: "ease-out" });
-		if (a && b && a !== b && x.li.classList.contains("on") && !still1()) x.in.animate([{ height: a + "px" }, { height: b + "px" }], { duration: 640, easing: REF_SPRING });
+		if (a && b && a !== b && x.li.classList.contains("on") && !still1()) x.in.animate([{ height: a + "px" }, { height: b + "px" }], { duration: SLIDE_MS, easing: SLIDE_CSS, id: "wf-size" });
 	}
 	const toWait = () => !!wfHold || !state.cards.some((x) => !cardLeftOut(x));
 	const fromIn = () => !!M.from && (!!M.from.folder || !!M.from.backedUp || state.cards.some(isOld));
-	const wfDone = (k) => k === "readers" ? !!M.readers : k === "from" ? fromIn() && !M.error && (!!M.from.folder || !!M.from.backedUp || wfOk.from === M.from.key) : k === "size" ? !!M.size : k === "backup" ? M.backup === "running" || !!(M.from && M.from.backedUp) : k === "out" ? !outStill() && !outHold : k === "to" ? !!selected() && !wfPr("card", selected()) && !wfAsks() : k === "ver" ? (() => { const p = verPr(); return !p || !!p.wait && !p.reading; })() : false;
+	const wfDone = (k) => k === "readers" ? !!M.readers : k === "from" ? fromIn() && !M.error && (!!M.from.folder || !!M.from.backedUp || wfOk.from === M.from.key) : k === "size" ? !!M.size : k === "backup" ? M.backup === "running" || !!(M.from && M.from.backedUp) : k === "out" ? !outStill() && !outHold : k === "to" ? !!selected() && !wfPr("card", selected()) && !wfAsks() : k === "keep" ? wfHas("ver") : k === "board" ? wfOk.board === state.device : k === "ver" ? (() => { const p = verPr(); return !p || !!p.wait && !p.reading; })() : false;
 	// the card's for another handheld, and Zyper's question isn't answered yet
 	const wfAsks = () => { const c = selected(); return !!c && !!otherHandheld(c) && state.cardKept !== cardKeptKey(); };
 	// (a backup folder needs no backup of its own)
@@ -1016,14 +1154,14 @@
 	const wfSwap = () => state.step === "imp-swap";
 	const wfPage = () => state.step === "card" || wfSwap();
 	// (keep or erase: only a card that has ZyperOS)
-	const wfHas = (k) => k === "out" ? wfSwap() && !!(M.from && M.from.card) : k === "ver" ? (wfSwap() || !wfOne()) && !(selected() && selected().os && !M.fresh) : k === "keep" ? (wfSwap() || !wfOne()) && !!(selected() && selected().os) : k === "to" ? wfSwap() || !wfOne() : wfSwap() ? false : k === "size" || k === "backup" ? wfOne() : true;
-	const wfNext = () => wfS.map((x) => x.k).filter(wfHas).find((k) => !wfDone(k) && !(k === "keep" && wfHas("ver") && !wfDone("ver"))) || (wfHas("to") ? "to" : "backup");
+	const wfHas = (k) => k === "out" ? wfSwap() && !!(M.from && M.from.card) : k === "ver" ? (wfSwap() || !wfOne()) && !(selected() && selected().os && !M.fresh) : k === "board" ? wfHas("ver") && !!(BOARDS[state.device] || PANELS[state.device]) && !!(state.boards[state.device] || []).length : k === "keep" ? (wfSwap() || !wfOne()) && !!(selected() && selected().os) : k === "to" ? wfSwap() || !wfOne() : wfSwap() ? false : k === "size" || k === "backup" ? wfOne() : true;
+	const wfNext = () => wfS.map((x) => x.k).filter(wfHas).find((k) => !wfDone(k)) || (wfHas("ver") ? "ver" : wfHas("to") ? "to" : "backup"); // (the version is the last step, open with the latest release selected)
 	const wfOpen = () => wfHold ? wfHold.k : wfUp && wfHas(wfUp) ? wfUp : wfNext();
 	const wfRead = () => { if (M.readers || !bothIn()) return; M.readers = 2; };
 	function wfFill(x, key, make) { if (x.key === key) return; x.key = key; const f = document.activeElement && document.activeElement.id; x.in.replaceChildren(...make()); if (f && x.in.querySelector("#" + CSS.escape(f))) $(f).focus({ preventScroll: true }); }
 	function wfDraw() {
 		const show = newCard();
-		if (wfl.hidden === show) { wfl.hidden = !show; if (show) { wfG("to").in.append(wfRest); wfG("ver").in.append(verL); } else { verAt.after(verL); wfRest.hidden = false; S0().append(wfRest); } }
+		if (wfl.hidden === show) { wfl.hidden = !show; if (show) { wfG("to").in.append(wfRest); wfG("ver").in.append(verL); wfG("board").in.append(boardBox); } else { verAt.after(verL); boardSec.append(boardBox); wfRest.hidden = false; S0().append(wfRest); } }
 		{ const to = wfSwap() ? S["imp-swap"] : S0(); if (show && wfl.parentNode !== to) { to.prepend(wfl); wfUp = null; wfSaid = ""; wfSeen = null; } }
 		if (!show || !wfPage() || state.screen !== "main") { if (state.step === "device") wfUp = null; wfSaid = ""; wfSeen = null; if (wfHold) { clearTimeout(wfHold.t); wfHold = null; } return; }
 		wfRead(); outSee(); wfNew(); verDraw();
@@ -1107,6 +1245,7 @@
 			if (outStill()) { outSlot.set("out " + M.from.key, () => { const p = picFor(M.from.os, M.from.card); p.classList.add("going-out"); return p; }, "It's backed up. It isn't changed.", false, true); }
 			else if (outHold) outSlot.set("gone", () => h("span", { class: "sdp none" }), (M.from.os ? M.from.os + " card" : "Card") + " removed");
 		}
+		{ const w = "Choose the " + (PANELS[state.device] ? "panel" : "board"), e = wfG("board").t; if (e.textContent !== w) e.textContent = w; }
 		// the card migrated to: its slot until one is in, then the cards
 		if (!shut("to")) wfSized(wfG("to"), () => {
 			const held = wfHold && wfHold.k === "to" ? wfHold : null, wait = !state.cards.some((x) => !cardLeftOut(x)), quiet = open !== "to";
@@ -1115,62 +1254,32 @@
 			else if (wait) toSlot.set("To", () => sdPic("To"), "It can be blank, or have ZyperOS on it.", true, quiet);
 			else { const k = c || state.cards.find((x) => !cardLeftOut(x)); toSlot.set("to " + k.id + cardKey(k), () => picFor(k.os ? "ZyperOS" : "", k), "", false, true); }
 		});
-		const ans = { readers: M.readers === 2 ? "2 card readers" : M.readers ? "1 card reader" : "", from: M.from && M.from.backedUp ? (M.from.os ? M.from.os + " backup" : "Backup") + " · " + gb(M.from.backedUp.bytes) : M.from ? [srcName(M.from) + (M.from.folder ? " backup" : ""), M.from.card && (M.from.os === "ZyperOS" ? handheldOf(M.from.card) : M.from.card.name), srcSize(M.from)].filter(Boolean).join(" · ") : "", backup: M.from && M.from.backedUp ? gb(M.from.backedUp.bytes) + " saved" : "", size: M.size ? M.size + " GB" : "", to: c ? [c.os ? "ZyperOS" : "", c.os && handheldOf(c) || c.name, printedSize(c.size_bytes)].filter(Boolean).join(" · ") : "", keep: M.fresh ? "Erase and install ZyperOS" : "Keep ZyperOS", out: wfDone("out") ? "Removed" : "", ver: state.source === "file" ? state.image ? state.image.name : "Image file" : "Latest release" + (state.release ? " " + state.release : "") };
+		const ans = { readers: M.readers === 2 ? "2 card readers" : M.readers ? "1 card reader" : "", from: M.from && M.from.backedUp ? (M.from.os ? M.from.os + " backup" : "Backup") + " · " + gb(M.from.backedUp.bytes) : M.from ? [srcName(M.from) + (M.from.folder ? " backup" : ""), M.from.card && (M.from.os === "ZyperOS" ? handheldOf(M.from.card) : M.from.card.name), srcSize(M.from)].filter(Boolean).join(" · ") : "", backup: M.from && M.from.backedUp ? gb(M.from.backedUp.bytes) + " saved" : "", size: M.size ? M.size + " GB" : "", to: c ? [c.os ? "ZyperOS" : "", c.os && handheldOf(c) || c.name, printedSize(c.size_bytes)].filter(Boolean).join(" · ") : "", keep: M.fresh ? "Erase and install ZyperOS" : "Keep ZyperOS", board: boardSaid(), out: wfDone("out") ? "Removed" : "", ver: state.source === "file" ? state.image ? state.image.name : "Image file" : "Latest release" + (state.release ? " " + state.release : "") };
 		let n = wfFirst();
 		for (const x of wfS) {
-			const has = wfHas(x.k) && !(wfHold && x.k === "keep"), on = has && x.k === open, done = has && (x.k === "ver" ? !on && wfDone("ver") && wfDone("to") : x.k === "keep" ? !on && wfNext() === "keep" : wfDone(x.k)), can = has && !on && !run && x.k !== "out" && (done || x.k === wfNext() || x.k === "ver" && wfDone("ver"));
+			const has = wfHas(x.k) && !(wfHold && x.k === "keep"), on = has && x.k === open, done = has && (x.k === "ver" ? !on && wfDone("ver") && wfDone("to") && (!wfHas("board") || wfDone("board")) : x.k === "board" ? !on && wfDone("board") && wfDone("to") : x.k === "keep" ? !on && (wfDone("keep") || wfNext() === "keep") : wfDone(x.k)), can = has && !on && !run && x.k !== "out" && (done || x.k === wfNext());
 			// (every step reached opens again, answered or not)
-			{ const w = !done && x.k !== "ver" ? "Choose" : x.k === "backup" ? "View" : "Change"; if (x.ch.textContent !== w) x.ch.textContent = w; }
+			{ const w = !done ? "Choose" : x.k === "backup" ? "View" : "Change"; if (x.ch.textContent !== w) x.ch.textContent = w; }
 			if (has) { const t = String(++n); if (x.n.textContent !== t) x.n.textContent = t; }
 			x.li.classList.toggle("wf-off", !has); x.li.inert = !has;
 			x.li.classList.toggle("on", on); x.li.classList.toggle("done", done); x.li.classList.toggle("can", can);
-			const a = (done || x.k === "ver" && has && wfDone("ver")) && !on ? ans[x.k] : "", ms = !a ? [] : x.k === "readers" ? Array(M.readers).fill("") : x.k === "from" ? [M.from.folder || M.from.backedUp ? "pc" : srcName(M.from)] : x.k === "to" ? [c.os ? "ZyperOS" : ""] : [], ak = JSON.stringify([a, ms]);
+			const a = done && !on ? ans[x.k] : "", ms = !a ? [] : x.k === "readers" ? Array(M.readers).fill("") : x.k === "from" ? [M.from.folder || M.from.backedUp ? "pc" : srcName(M.from)] : x.k === "to" ? [c.os ? "ZyperOS" : ""] : [], ak = JSON.stringify([a, ms]);
 			if (x.ak !== ak) { x.ak = ak; x.a.replaceChildren(...(a ? [ms.length ? h("span", { class: "wf-minis", "aria-hidden": "true" }, ...ms.map((o) => { if (o === "pc") return h("span", { class: "wf-mini-pc" }, icon("computer")); const e = h("span", { class: "wf-mini" + (o === "ZyperOS" ? " zy" : o ? "" : " any") }, x.k === "readers" ? h("i") : null); if (o && o !== "ZyperOS") e.style.setProperty("--hue", hueOf(o)); return e; })) : "", h("span", { text: a })] : [])); }
 			x.head.disabled = !can; x.head.setAttribute("aria-expanded", String(on)); x.body.inert = !on;
 			if (on) x.head.setAttribute("aria-current", "step"); else x.head.removeAttribute("aria-current");
 		}
 		if (wfSaid !== open) { wfSaid = open; wfScroll(); }
+		// (one is selected already, so Next goes on with it)
+		if (open === "board") { footLabel($("next"), "Next", 1); $("next").disabled = false; }
 	}
 	// the open step kept in view (the user, 2026-12-22: "only scroll up enough that all options for the current choice are
 	// shown. I want the user to see as much of the card page flow as possible"): the page sits as far up as shows all of
 	// the step's choices, at its top when they fit; one taller than the window, from its number. The user's own scrolling wins
-	let wfRun = 0, wfEnd = 0, wfNew1 = "";
-	// where the open step will be once the others are shut and it's fully open: [its top, its choices' end]
-	const wfWill = (x) => {
-		let top = x.li.getBoundingClientRect().top;
-		for (const s of wfS) { if (s === x) break; top -= s.body.getBoundingClientRect().height; }
-		const from = x.in.getBoundingClientRect().top, l = [...x.in.children].filter((e) => !e.hidden && e.offsetHeight).pop();
-		return [top, top + x.head.offsetHeight + (l ? l.getBoundingClientRect().bottom - from + 6 : 0)];
+	let wfRode = "";
+	const wfScroll = () => {
+		const fresh = wfRode !== wfSaid; wfRode = wfSaid;
+		ride(() => { const x = !wfl.hidden && wfPage() && state.screen === "main" && wfG(wfSaid); return x ? x.li : null; }, (r) => fresh || r.top < 13 || r.end > r.view - 43 ? Math.min(r.end - (r.view - 44), r.top - 14) : 0, "wf " + wfSaid);
 	};
-	function wfScroll() {
-		wfEnd = performance.now() + 900;
-		if (wfRun) return;
-		const id = wfRun = performance.now(), m = $("main"); let move = wfNew1 !== wfSaid, was = id, v = 0, y = m.scrollTop; wfNew1 = wfSaid;
-		const f = (now) => {
-			if (wfRun !== id) return;
-			const x = wfS.find((x) => x.k === wfSaid);
-			if (!x || wfl.hidden || !wfPage()) { wfRun = 0; return; }
-			const a = m.getBoundingClientRect(), [top, end] = wfWill(x), up = a.top + 14, low = a.bottom - 44;
-			if (wfNew1 !== wfSaid) { wfNew1 = wfSaid; move = true; }
-			if (top < up - 1 || end > low + 1) move = true;
-			let left = 0;
-			if (move) {
-				const want = Math.max(0, Math.min(end - low, top - up) + m.scrollTop);
-				left = want - m.scrollTop;
-				// (a spring that never overshoots, from standing still: it starts as gently as it stops)
-				if (Math.abs(m.scrollTop - y) > 1.5) { y = m.scrollTop; v = 0; }
-				const dt = Math.min(20, Math.max(1, now - was)) / 1000, w = 15;
-				v += (w * w * (want - y) - 2 * w * v) * dt; y += v * dt;
-				if (still1() || Math.abs(left) < 1 && Math.abs(v) < 20) { y = want; v = 0; }
-				m.scrollTop = y;
-			}
-			was = now;
-			if (now < wfEnd || Math.abs(left) > 1.5 && now < wfEnd + 1500) return void requestAnimationFrame(f);
-			wfRun = 0;
-		};
-		requestAnimationFrame(f);
-	}
-	for (const ev of ["wheel", "touchstart", "pointerdown"]) $("main").addEventListener(ev, () => { wfRun = 0; }, { passive: true });
 	{ const ro = new ResizeObserver(() => { if (wfSaid && !wfl.hidden) wfScroll(); }); ro.observe(wfl); ro.observe($("main")); }
 	listen("migration-backup-progress", () => wfDraw());
 	wfl.addEventListener("click", (e) => {
@@ -1178,6 +1287,7 @@
 		// (the version: the release is the answer at once, a file once it's been picked and read; Cancel leaves the step open)
 		const vr = e.target.closest('[data-group="source"] [data-value]');
 		if (vr) { sfx("tap"); if (vr.dataset.value === "file" && (state.imagePicking || state.imageReading)) { wfUp = "ver"; verWas = state.image; } else wfUp = null; return render(); }
+		if (e.target.closest("#boards [data-value]")) return boardOk();
 		if (hd && !hd.disabled) { sfx("tap"); wfUp = hd.dataset.wf === wfNext() ? null : hd.dataset.wf; return render(); }
 		// (a card chosen, or Zyper answered: on to the next step)
 		if (wfUp === "to" && e.target.closest(".wf-rest button")) { wfUp = null; queueMicrotask(render); }
@@ -1211,7 +1321,8 @@
 		if (k === "backup" && tight(M.from)) return { text: "Not enough room on this computer.", warn: true };
 		if (k === "backup") return { text: M.backup === "running" ? "" : "Back up " + (M.from && M.from.os ? "the " + M.from.os + " card." : "the card.") };
 		if (k === "out") return { text: outHold ? "" : wfG("out").t.textContent + "." };
-		if (k === "ver") return verPr() || { text: "" };
+		if (k === "board") return { text: "" };
+		if (k === "ver") return verPr();
 		return !c && !state.cardId && !state.cards.some((x) => !cardLeftOut(x)) ? { text: "Waiting for the card you're migrating to…" } : wfPr("card", c) || (wfAsks() ? { text: "Choose the handheld." } : wfHas("ver") ? verPr() : null);
 	};
 	// (the new card is out while the old one is backed up, as asked: nothing is wrong with the Card step)
@@ -1376,7 +1487,10 @@
 		const own = Object.fromEntries(Object.entries(g.own).filter(([id]) => slMine(id)));
 		for (const x of p.list) own[x.id] = { make: "same", auto: true };
 		for (const a of p.acts.slice(0, n)) if (a.what === "game") own[a.id] = { make: a.make, preset: a.preset || null, auto: true }; else if (a.what === "art") art = a.q; else av[a.kind] = a.v;
-		g.own = own; g.compress = n > 0 || slOwn() > 0; g.make = "chd"; g.preset = "handheld";
+		// (Advanced's own format and quality go with it, to what most of these games have: the user, 2026-12-23. A game with a
+		// setting of its own isn't in the slider's list, so it keeps it)
+		const hives = p.list.map((x) => own[x.id]).filter((o) => o.make === "hive"), small = hives.filter((o) => o.preset === "smallest").length;
+		g.own = own; g.compress = n > 0 || slOwn() > 0; g.make = hives.length ? "hive" : "chd"; g.preset = small * 2 > hives.length ? "smallest" : "handheld";
 		window.zArt(art); slArt(art); slAv(av);
 		M.slideN = n; M.slideSig = slSig(); M.slideKey = slK;
 		// (inside a redraw, the lists it had worked out are from before)
@@ -1422,7 +1536,8 @@
 			h("p", { class: "sl-d" }), h("p", { class: "sl-h" }), h("p", { class: "sl-own" }));
 		// (smaller to the left, as every compression slider here and in Beehive: the user, 2026-12-22, twice. A place on it is a
 		// share of all it can save, so an inch of it is as many MB anywhere)
-		r.addEventListener("input", () => { M.slideV = (100 - r.value) / 100 * slAll(); slApply(slSteps(M.slideV)); render(); });
+		// (kept as its place on the slider: what each place saves changes as the games are measured)
+		r.addEventListener("input", () => { M.slideV = (100 - r.value) / 100; slApply(slSteps(M.slideV * slAll())); render(); });
 		slEl.querySelector(".sl-fit").addEventListener("click", () => { if (r.disabled) return; M.slideV = null; slApply(slStart()); render(); r.focus({ preventScroll: true }); });
 		if (slAnim) { slAnim = false; const el = slEl; requestAnimationFrame(() => { const hh = el.offsetHeight; if (hh) el.animate([{ height: "0px", opacity: 0, overflow: "clip" }, { height: hh + "px", opacity: 1, overflow: "clip" }], { duration: 420, easing: SPRING }); }); }
 		return slEl;
@@ -1434,11 +1549,11 @@
 		if (!ready) setTimeout(measureNext, 0);
 		const custom = ready && M.slideN != null && slSig() !== M.slideSig;
 		// at first, and whenever what's copied or its size changes: just enough again, or as much as was asked for
-		if (ready && !custom) { slPlan(); if (M.slideN == null || M.slideKey !== slK) slApply(M.slideV == null ? slStart() : slSteps(M.slideV)); }
+		if (ready && !custom) { slPlan(); if (M.slideN == null || M.slideKey !== slK) slApply(M.slideV == null ? slStart() : slSteps(M.slideV * slAll())); }
 		const p = ready ? slPlan() : null, n = M.slideN, all = ready ? slAll() : 0, just = ready ? slJust() : null, own = ready ? slOwn() : 0;
 		const pos = (k) => all ? p.sum[k] / all * 100 : 0;
 		r.disabled = !ready || !all;
-		if (ready && n != null) { const v = 100 - Math.round(M.slideV == null ? pos(n) : M.slideV / all * 100); if (+r.value !== v && document.activeElement !== r || M.slideV == null) r.value = String(v); }
+		if (ready && n != null) { const v = 100 - Math.round(M.slideV == null ? pos(n) : M.slideV * 100); if (+r.value !== v && document.activeElement !== r || M.slideV == null) r.value = String(v); }
 		slEl.classList.toggle("wait", !ready);
 		const mk = el(".sl-fit"); mk.classList.toggle("none", !just); if (just) { const x = 1 - pos(just) / 100; mk.style.left = `calc(8px + (100% - 16px) * ${x.toFixed(4)})`; mk.style.setProperty("--x", (-100 * Math.min(1, Math.max(0, x))).toFixed(1) + "%"); mk.style.setProperty("--p", (100 * x).toFixed(1) + "%"); }
 		const [e0, e1] = slEl.querySelectorAll(".sl-ends i"); say(e0, p ? "~ " + gb(p.base - all) : "…"); say(e1, p ? gb(p.base) : "…");
@@ -1447,6 +1562,7 @@
 		say(el(".sl-d"), d);
 		say(el(".sl-h"), ready && picked().some((x) => x.make === "hive") ? "Includes .hive games. Most other devices can't play them, so keep your originals." : "");
 		say(el(".sl-own"), own && !custom ? own + (own === 1 ? " file keeps its" : " files keep their") + " own setting from Advanced." : "");
+		if (ready) for (const [k, , , total] of kinds()) { const e = sec.querySelector(`[data-imp-on="${k}"]`); if (e) say(e.closest(".sum-row").querySelector(".sum-s"), total); }
 		const saved = p ? p.base - t : 0; say(sec.querySelector("[data-one-comp]").closest(".sum-row").querySelector(".sum-s"), saved > 5e5 ? "↓ " + gb(saved) : "");
 		const old = sec.querySelector(".imp-room"), nw = room();
 		if (old && old.outerHTML !== nw.outerHTML) { const had = old.contains(document.activeElement); old.replaceWith(nw); roomEase(sec); if (had) nw.querySelector("button")?.focus({ preventScroll: true }); }
@@ -1506,11 +1622,11 @@
 		const s = S["imp-sum"];
 		const b = busyLine(), ask = srcAsk() ? srcWays() : "";
 		if (b || !M.plan) return s.replaceChildren(srcLineRow(), ask, b && !M.error ? b : "");
-		s.replaceChildren(srcLineRow(), ask,
+		putIn(s, [srcLineRow(), ask,
 			h("div", { class: "sum-table" }, ...sumRows()),
 			room(),
 			h("h2", { class: "cant-h", text: "Not copied" }),
-			h("div", { class: "sum-table imp-not" }, ...notRows().map(([why, what, n]) => row("skip", why, what, n))));
+			notTable("sum")]);
 		roomEase(s);
 	}
 	function drawReview() {
@@ -1828,7 +1944,7 @@
 	const rn2 = renderNow;
 	renderNow = function () { rn2(); revDraw(); bkDraw(); };
 	// Easy | Advanced, where Add Files has it (the same switch): Advanced opens Add Files' Advanced page, filled in
-	const pickNote = () => { const n = need(), f = free(); document.body.classList.toggle("mig-over", f != null && n > f); return gb(n) + " selected" + (f == null ? "." : n > f ? ", " + gb(n - f) + " too much." : " of " + gb(f) + " free."); };
+	const pickNote = () => { const n = need(), f = free(); document.body.classList.toggle("mig-over", f != null && n > f); return (compOn() ? "~ " : "") + gb(n) + " selected" + (f == null ? "." : n > f ? ", " + gb(n - f) + " too much." : " of " + gb(f) + " free."); };
 	const openPage = (p) => { M.pick = p; M.adv = true; state.basic = false; fillFromOld(); go(p); };
 	const AV_ON = ["music", "menu", "books", "videos"], held = {};
 	let looked = null, avSeen = {};
@@ -2069,7 +2185,6 @@
 	const migPanel = h("div", { class: "imp-mig-panel", id: "mig-panel", role: "tabpanel", "aria-label": "Migration", hidden: true });
 	$("src-row").after(migPanel);
 	let migTab = false, pick = false;
-	const migOpen = new Set();
 	const gamesStep = document.querySelector('.step[data-step="games"]');
 	window.addEventListener("click", (e) => {
 		if (!migTab || !e.target.closest) return;
@@ -2117,7 +2232,7 @@
 		const none = !M.from && !flowing;
 		$("mig-sum").textContent = none || !M.plan ? "" : rows.filter(([k]) => M.on[k] !== false).length + " of " + rows.length;
 		const key = JSON.stringify([M.on, M.sys, M.from && M.from.key, M.from && M.from.src, M.from && M.from.split, M.linuxBusy, M.plan && M.plan.items.length, M.reading, M.error, M.backup, M.pct, pick, none,
-			sources().map((s) => s.key + s.os), [...migOpen], free(),
+			sources().map((s) => s.key + s.os), free(),
 			// (the room line counts the games selected in the other tabs: need)
 			M.adv ? need() : 0]);
 		if (migPanel.dataset.key === key) return;
@@ -2170,32 +2285,16 @@
 		if (c.ext4 && !bak && !gone) strip.classList.add("imp-ext4");
 		const b = busyLine();
 		if (b) return migPanel.replaceChildren(strip, b);
-		// a row's own list, opened by its arrow: what isn't copied, by reason, file by file
-		const not = notRows();
-		const LIST = Object.fromEntries(not.map(([why], i) => ["n" + i, M.plan.skipped.filter((s) => s.reason === why).slice(0, 40).map((s) => [s.path, "", s.files ? many(s.files, "file") : ""])]));
-		const kids = (k) => LIST[k] ? h("div", { class: "imp-mx" + (migOpen.has(k) ? " open" : ""), id: "mx-" + k }, h("div", { class: "imp-mx-in" },
-			...LIST[k].map(([n, w, t]) => h("div", { class: "imp-mx-row" }, h("span", { text: n }), h("small", { class: "imp-mx-w", text: w, title: w }), h("small", { text: t }))))) : null;
-		const arrow = (k, nm) => LIST[k] ? h("button", { type: "button", class: "imp-chev", "aria-expanded": String(migOpen.has(k)), "aria-controls": "mx-" + k, "aria-label": nm, "data-mx": k }, icon("chev")) : h("span", { class: "imp-chev-gap" });
-		migPanel.replaceChildren(strip,
+		putIn(migPanel, [strip,
 			h("div", { class: "sum-table" }, ...rows.map(([k, nm, what, total]) => h("div", { class: "sum-row imp-row" + (M.on[k] === false ? " off" : "") },
 				h("span", { class: "sum-k" }, h("button", { type: "button", class: "sw", role: "switch", "aria-checked": String(M.on[k] !== false), "aria-label": nm, "data-imp-on": k }), icon(k), nm),
 				h("span", { class: "sum-v", text: what, title: what }),
 				h("span", { class: "sum-s", text: total }), h("span", { class: "imp-chev-gap" }))), linuxRow(true)),
 			h("h2", { class: "cant-h", text: "Not copied" }),
-			h("div", { class: "sum-table imp-not" }, ...not.flatMap(([why, what, n], i) => [h("div", { class: "sum-row" },
-				h("span", { class: "sum-k" }, h("span", { class: "imp-sw-gap" }), icon("skip"), why), h("span", { class: "sum-v", text: what, title: what }), h("span", { class: "sum-s", text: n }), arrow("n" + i, why)), kids("n" + i)])),
-			room());
+			notTable("mig"),
+			room()]);
 		roomEase(migPanel);
 	}
-	migPanel.addEventListener("click", (e) => {
-		const b = e.target.closest("[data-mx]");
-		if (!b) return;
-		const open = b.getAttribute("aria-expanded") !== "true";
-		b.setAttribute("aria-expanded", String(open));
-		document.getElementById("mx-" + b.dataset.mx).classList.toggle("open", open);
-		if (open) migOpen.add(b.dataset.mx); else migOpen.delete(b.dataset.mx);
-	});
-
 	// ---- How It Works: the steps with two SD card readers and with one, over the page, on the shared spring. Opens
 	// on its own the first time the Migration tab opens during a migration (the user, 2026-12-20)
 	let how = null, howSeen = false;

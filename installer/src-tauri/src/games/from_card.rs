@@ -426,7 +426,7 @@ pub fn scan_card(r: &Reader, fetch: &Fetch, games: &str, card: Option<&CardIndex
     }
     // What each disc can likely be made into, unread
     let convs: HashMap<PathBuf, convert::Unit> = found.iter().flat_map(|g| g.units.iter().map(move |u| {
-        (u.main.clone(), convert::Unit { game: None, sevenz: None, guess: if g.whole { Vec::new() } else { guess(g.tag, &u.main) } })
+        (u.main.clone(), convert::Unit::guessed(if g.whole { Vec::new() } else { guess(g.tag, &u.main) }))
     })).collect();
     finish(&mut out, found, convs, card, std::slice::from_ref(&root), look, progress);
     out

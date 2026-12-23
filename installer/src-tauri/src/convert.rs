@@ -13,7 +13,6 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 
 use beehive::game::Game as BeeGame;
-use beehive::measure::Measured;
 use beehive::pack::{OutputFormat, Preset};
 use serde::{Deserialize, Serialize};
 
@@ -62,11 +61,16 @@ const DISC_DATA_RATIO: f64 = 0.6;
 const CHD_RATIO: f64 = 0.65;
 
 /// What one disc or cartridge can be made into, and about how big each is
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct Unit {
-    /// Beehive's game: a disc (a PSP disc's too), an MSU-1 set or an MSU-MD
-    /// game
-    pub game: Option<BeeGame>,
+    /// What Beehive's read of its game said, kept from the last look where
+    /// its files are as they were (kept.rs); None where it is no game of
+    /// Beehive's
+    read: Option<Facts>,
+    /// Its files, the one that is opened first
+    files: Vec<PathBuf>,
+    /// The game itself, opened when it is measured or made (game)
+    open: std::sync::OnceLock<Option<BeeGame>>,
     /// A .7z: its entries' names and sizes
     pub sevenz: Option<Vec<(String, u64)>>,
     /// What a disc not read yet can likely be made into, by its system and
@@ -75,12 +79,34 @@ pub struct Unit {
     pub guess: Vec<Make>,
 }
 
-impl Unit {
-    /// The shelf of a disc Beehive read, from that read (games.rs's
-    /// decide, so the disc isn't read again to know it)
-    pub fn disc_shelf(&self) -> Option<&'static str> {
+/// What the page needs of a game Beehive read: a disc (a PSP disc's too), an
+/// MSU-1 set or an MSU-MD game
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+struct Facts {
+    /// A disc's shelf
+    shelf: Option<String>,
+    makes: Vec<Make>,
+    /// "MSU-1" and its tracks, or "MSU-MD"
+    msu: Option<(String, usize)>,
+    /// Seconds of music; its core has no FLAC
+    audio: f64,
+    no_flac: bool,
+    /// Bytes a .hive stores as they are, and those it compresses
+    plain: u64,
+    data: u64,
+    /// The same of a .chd
+    chd_plain: u64,
+    chd_data: u64,
+}
+
+impl Facts {
+    fn of(g: &BeeGame) -> Facts {
         use beehive::manifest::System;
-        match self.game.as_ref()? {
+        let makes = g.formats().into_iter().map(|f| match f {
+            OutputFormat::Hive => Make::Hive,
+            OutputFormat::Chd => Make::Chd,
+        }).collect();
+        let shelf = match g {
             BeeGame::SegaCd(_) => Some("SEGACD"),
             BeeGame::PceCd(_) => Some("PCE"),
             BeeGame::Saturn(_) => Some("SATURN"),
@@ -92,7 +118,59 @@ impl Unit {
                 _ => None,
             },
             BeeGame::Msu1(_) | BeeGame::MsuMd(_) => None,
+        }.map(str::to_string);
+        let r = Facts { shelf, makes, no_flac: true, ..Facts::default() };
+        match g {
+            BeeGame::Msu1(ms) => Facts {
+                msu: Some(("MSU-1".into(), ms.tracks.len())),
+                audio: ms.tracks.iter().map(|(_, p)| size(p).saturating_sub(8) as f64 / 4.0 / 44_100.0).sum(),
+                no_flac: false,
+                plain: size(&ms.rom),
+                data: ms.data.as_deref().map(size).unwrap_or(0),
+                ..r
+            },
+            BeeGame::MsuMd(d) | BeeGame::SegaCd(d) | BeeGame::PceCd(d) | BeeGame::Saturn(d) | BeeGame::ChdOnly(d) => {
+                let rom = d.rom.as_deref().map(size).unwrap_or(0);
+                Facts {
+                    msu: matches!(g, BeeGame::MsuMd(_)).then(|| ("MSU-MD".into(), 0)),
+                    audio: d.audio_seconds(),
+                    plain: rom,
+                    data: if d.rom.is_some() { 0 } else { d.data_bytes() },
+                    chd_plain: rom,
+                    chd_data: d.source_bytes() - rom,
+                    ..r
+                }
+            }
+            BeeGame::Psp(p) => Facts { chd_data: p.bytes, ..r },
         }
+    }
+}
+
+impl Unit {
+    /// One not read yet: what it can likely be made into
+    pub fn guessed(guess: Vec<Make>) -> Unit {
+        Unit { guess, ..Unit::default() }
+    }
+
+    /// The shelf of a disc Beehive read, from that read (games.rs's
+    /// decide, so the disc isn't read again to know it)
+    pub fn disc_shelf(&self) -> Option<&str> {
+        self.read.as_ref()?.shelf.as_deref()
+    }
+
+    /// An MSU-1 set and its tracks, or an MSU-MD game
+    pub fn msu(&self) -> Option<(&str, usize)> {
+        self.read.as_ref()?.msu.as_ref().map(|(k, n)| (k.as_str(), *n))
+    }
+
+    /// Beehive's game, opened once
+    pub fn game(&self) -> Option<&BeeGame> {
+        self.read.as_ref()?;
+        self.open.get_or_init(|| BeeGame::open(self.files.first()?).ok()).as_ref()
+    }
+
+    fn paths(&self) -> Vec<&Path> {
+        self.files.iter().map(PathBuf::as_path).collect()
     }
 }
 
@@ -112,22 +190,33 @@ pub struct Info {
     pub no_flac: bool,
     /// Its sizes made aren't known: a disc not read yet (Unit::guess)
     pub unknown: bool,
+    /// Its sizes made are from its own samples (measure), not a usual share
+    pub measured: bool,
 }
 
 /// Looks at one disc or cartridge's main file
 pub fn unit(main: &Path, files: &[PathBuf]) -> Unit {
     let ext = main.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
-    let mut u = Unit { game: None, sevenz: None, guess: Vec::new() };
-    match ext.as_str() {
-        "7z" => u.sevenz = list_7z(main).ok(),
-        "cue" | "iso" | "gdi" | "chd" => u.game = BeeGame::open(main).ok(),
-        "sfc" | "smc" => {
-            if let Some(msu) = files.iter().find(|f| f.extension().is_some_and(|e| e.eq_ignore_ascii_case("msu"))) {
-                u.game = BeeGame::open(msu).ok();
-            }
+    let opened = match ext.as_str() {
+        "cue" | "iso" | "gdi" | "chd" => Some(main),
+        "sfc" | "smc" => files.iter().find(|f| f.extension().is_some_and(|e| e.eq_ignore_ascii_case("msu"))).map(PathBuf::as_path),
+        "md" | "gen" | "bin" | "smd" if files.len() > 1 => Some(main),
+        _ => None,
+    };
+    let mut u = Unit { sevenz: if ext == "7z" { list_7z(main).ok() } else { None }, ..Unit::default() };
+    if let Some(opened) = opened {
+        u.files.push(opened.to_path_buf());
+        u.files.extend(std::iter::once(main).chain(files.iter().map(PathBuf::as_path)).filter(|f| *f != opened).map(Path::to_path_buf));
+        u.files[1..].sort();
+        u.files.dedup();
+        let mut game = None;
+        u.read = crate::kept::of(&format!("game {}", crate::kept::beehive()), &u.paths(), || {
+            game = BeeGame::open(opened).ok();
+            game.as_ref().map(Facts::of)
+        });
+        if game.is_some() {
+            u.open = game.into();
         }
-        "md" | "gen" | "bin" | "smd" if files.len() > 1 => u.game = BeeGame::open(main).ok(),
-        _ => {}
     }
     u
 }
@@ -136,29 +225,48 @@ fn size(p: &Path) -> u64 {
     crate::shareindex::size(p)
 }
 
-/// What every one of `units` can be made into, and the sizes
+/// What every one of `units` can be made into, and the sizes: from its own
+/// samples where they were taken before (measure)
 pub fn info(units: &[Unit]) -> Info {
-    info_measured(units, &[])
+    info_measured(units, &units.iter().map(|u| if u.read.is_some() { crate::kept::of(&sampled(), &u.paths(), || None) } else { None }.unwrap_or_default()).collect::<Vec<_>>())
+}
+
+fn sampled() -> String {
+    format!("measured {}", crate::kept::beehive())
 }
 
 /// What measure() found of one unit: None where there is nothing to measure
-#[derive(Clone, Debug, Default)]
+#[derive(Serialize, Deserialize, Clone, Debug, Default)]
 pub struct Sampled {
-    /// Beehive's own, for a .hive
-    hive: Option<Measured>,
+    /// Beehive's own, for a .hive: bytes a second of music at each quality,
+    /// and the share of its data left
+    hive: Option<(BTreeMap<Preset, f64>, Option<f64>)>,
     /// The share of its disc's bytes left in a .chd
     chd: Option<f64>,
 }
 
 /// Each unit measured from samples of its own music and data: as Beehive's
 /// Compress page measures a game (beehive::measure), and as a .chd's pieces
-/// are compressed (chd_share). Nothing for a cartridge or a .7z
+/// are compressed (chd_share). Nothing for a cartridge or a .7z. Kept for
+/// the next look
 pub fn measure(units: &[Unit]) -> Vec<Sampled> {
     let no = AtomicBool::new(false);
-    units.iter().map(|u| u.game.as_ref().map_or_else(Sampled::default, |g| Sampled {
-        hive: beehive::measure::measure(g, &no).ok(),
-        chd: g.formats().contains(&OutputFormat::Chd).then(|| chd_share(g)).flatten(),
-    })).collect()
+    units.iter().map(|u| {
+        if u.read.is_none() {
+            return Sampled::default();
+        }
+        let mut part = Sampled::default();
+        crate::kept::of(&sampled(), &u.paths(), || {
+            let g = u.game()?;
+            part = Sampled {
+                hive: beehive::measure::measure(g, &no).ok().map(|m| (m.audio_rates, m.data_ratio)),
+                chd: g.formats().contains(&OutputFormat::Chd).then(|| chd_share(g)).flatten(),
+            };
+            // (one that couldn't be read whole isn't kept)
+            let whole = g.formats().iter().all(|f| match f { OutputFormat::Hive => part.hive.is_some(), OutputFormat::Chd => part.chd.is_some() });
+            whole.then(|| part.clone())
+        }).unwrap_or(part)
+    }).collect()
 }
 
 /// Pieces of a disc looked at to know its .chd's size, spread evenly from
@@ -247,39 +355,21 @@ fn cd_pieces(toc: &beehive::disc::DiscToc) -> Option<(Vec<Vec<u8>>, usize)> {
 pub fn info_measured(units: &[Unit], measured: &[Sampled]) -> Info {
     let mut out = Info::default();
     let mut makes: Option<Vec<Make>> = None;
+    let (mut any, mut sampled) = (false, true);
     for (k, u) in units.iter().enumerate() {
-        let m = measured.get(k).and_then(|s| s.hive.as_ref());
-        let chd_left = measured.get(k).and_then(|s| s.chd).unwrap_or(CHD_RATIO);
+        let s = measured.get(k);
+        let hive = s.and_then(|s| s.hive.as_ref());
+        let chd_left = s.and_then(|s| s.chd).unwrap_or(CHD_RATIO);
         let mut mine = Vec::new();
-        let (mut fixed, mut audio, mut chd, mut no_flac) = (0f64, 0f64, 0u64, true);
-        if let Some(g) = &u.game {
-            for f in g.formats() {
-                mine.push(match f {
-                    OutputFormat::Hive => Make::Hive,
-                    OutputFormat::Chd => Make::Chd,
-                });
-            }
-            match g {
-                BeeGame::Msu1(ms) => {
-                    let tracks: Vec<u64> = ms.tracks.iter().map(|(_, p)| size(p)).collect();
-                    audio = tracks.iter().map(|b| b.saturating_sub(8) as f64 / 4.0 / 44_100.0).sum();
-                    fixed = size(&ms.rom) as f64
-                        + ms.data.as_deref().map(size).unwrap_or(0) as f64 * m.and_then(|m| m.data_ratio).unwrap_or(DATA_RATIO);
-                    no_flac = false;
-                }
-                BeeGame::MsuMd(d) | BeeGame::SegaCd(d) | BeeGame::PceCd(d) | BeeGame::Saturn(d) | BeeGame::ChdOnly(d) => {
-                    audio = d.audio_seconds();
-                    let rom = d.rom.as_deref().map(size).unwrap_or(0);
-                    fixed = match &d.rom {
-                        Some(_) => rom as f64,
-                        None => d.data_bytes() as f64 * m.and_then(|m| m.data_ratio).unwrap_or(DISC_DATA_RATIO),
-                    };
-                    chd = rom + ((d.source_bytes() - rom) as f64 * chd_left) as u64;
-                }
-                BeeGame::Psp(p) => chd = (p.bytes as f64 * chd_left) as u64,
-            }
-        }
-        if u.game.is_none() && !u.guess.is_empty() {
+        let nothing = Facts { no_flac: true, ..Facts::default() };
+        let r = u.read.as_ref().unwrap_or(&nothing);
+        mine.extend(r.makes.iter().copied());
+        sampled &= u.read.is_none() || s.is_some_and(|s| s.hive.is_some() || s.chd.is_some());
+        any |= u.read.is_some();
+        let ratio = hive.and_then(|h| h.1).unwrap_or(if r.msu.as_ref().is_some_and(|m| m.0 == "MSU-1") { DATA_RATIO } else { DISC_DATA_RATIO });
+        let (fixed, audio, no_flac) = (r.plain as f64 + r.data as f64 * ratio, r.audio, r.no_flac);
+        let chd = r.chd_plain + (r.chd_data as f64 * chd_left) as u64;
+        if u.read.is_none() && !u.guess.is_empty() {
             mine.extend(u.guess.iter().copied());
             out.unknown = true;
         }
@@ -290,7 +380,7 @@ pub fn info_measured(units: &[Unit], measured: &[Sampled]) -> Info {
         }
         out.no_flac |= no_flac && mine.contains(&Make::Hive);
         for p in Preset::ALL {
-            let rate = m.and_then(|m| m.audio_rates.get(&p).copied())
+            let rate = hive.and_then(|h| h.0.get(&p).copied())
                 .unwrap_or_else(|| audio_rate(if no_flac { p.without_flac() } else { p }));
             *out.hive.entry(p).or_default() += (fixed + audio * rate) as u64;
         }
@@ -301,6 +391,7 @@ pub fn info_measured(units: &[Unit], measured: &[Sampled]) -> Info {
         });
     }
     out.makes = makes.unwrap_or_default();
+    out.measured = any && sampled;
     out
 }
 
@@ -338,7 +429,7 @@ pub fn make(u: &Unit, main: &Path, make: Make, preset: Preset, dir: &Path, name:
     match make {
         Make::Same => Err("nothing to make".into()),
         Make::Hive | Make::Chd => {
-            let g = u.game.as_ref().ok_or_else(|| format!("{} can't be made into that", file_name(main)))?;
+            let g = u.game().ok_or_else(|| format!("{} can't be made into that", file_name(main)))?;
             let format = if make == Make::Hive { OutputFormat::Hive } else { OutputFormat::Chd };
             let preset = match g {
                 BeeGame::Msu1(_) => preset,
@@ -393,6 +484,17 @@ pub fn one_game(entries: &[(String, u64)], takes: &[&str]) -> Option<String> {
 
 /// A .7z's files: names and sizes
 pub fn list_7z(p: &Path) -> Result<Vec<(String, u64)>, String> {
+    let mut why = String::new();
+    crate::kept::of("7z", &[p], || match entries_7z(p) {
+        Ok(l) => Some(l),
+        Err(e) => {
+            why = e;
+            None
+        }
+    }).ok_or(why)
+}
+
+fn entries_7z(p: &Path) -> Result<Vec<(String, u64)>, String> {
     let a = sevenz_rust2::Archive::open(p).map_err(|e| format!("{e}"))?;
     Ok(a.files.iter().filter(|f| f.has_stream() && !f.is_directory()).map(|f| (f.name().to_string(), f.size())).collect())
 }
@@ -570,7 +672,7 @@ mod tests {
         let iso = d.join("Game.iso");
         let data = fake_psp_iso(&iso);
         let u = unit(&iso, std::slice::from_ref(&iso));
-        assert!(matches!(u.game, Some(BeeGame::Psp(_))));
+        assert!(matches!(u.game(), Some(BeeGame::Psp(_))));
         let i = info(std::slice::from_ref(&u));
         assert_eq!(i.makes, vec![Make::Chd]);
         assert!(i.chd > 0);
@@ -611,6 +713,8 @@ mod tests {
             let bcd = |v: u32| ((v / 10) << 4 | v % 10) as u8;
             s[12..16].copy_from_slice(&[bcd(lba / 4500), bcd(lba / 75 % 60), bcd(lba % 75), 2]);
             for b in &mut s[24..2072] { *b = if i % 3 == 0 { noise() } else { (i / 9) as u8 }; }
+            // (a PlayStation disc's volume descriptor)
+            if i == 16 { s[24..30].copy_from_slice(b"\x01CD001"); s[32..43].copy_from_slice(b"PLAYSTATION"); }
             data.extend(s);
         }
         let music: Vec<u8> = (0..300 * 2352).map(|_| noise()).collect();
@@ -630,6 +734,23 @@ mod tests {
         let r = beehive::chd_write::write_chd(&toc, &d.join("Game.chd"), &|_| {}, &no).unwrap();
         let said = share * toc.bytes() as f64;
         assert!((said - r.bytes as f64).abs() < r.bytes as f64 * 0.08, "said {said}, made {}", r.bytes);
+        // Measured, then looked at again after a restart, its tracks' bytes gone (their sizes and dates as they were):
+        // the same sizes, from what was kept
+        let store = || crate::kept::MINE.with(|m| *m.borrow_mut() = Some(std::sync::Arc::new(std::sync::Mutex::new(crate::kept::Store::open(&d.join("kept.jsonl")).unwrap()))));
+        let tracks = [d.join("Game (Track 1).bin"), d.join("Game (Track 2).bin")];
+        store();
+        let u = [unit(&cue, &tracks)];
+        assert!(!info(&u).measured, "not measured yet");
+        let one = info_measured(&u, &measure(&u));
+        assert!(one.measured && one.chd > 0, "{one:?}");
+        for t in &tracks {
+            let m = std::fs::metadata(t).unwrap();
+            std::fs::write(t, vec![0; m.len() as usize]).unwrap();
+            std::fs::File::options().write(true).open(t).unwrap().set_modified(m.modified().unwrap()).unwrap();
+        }
+        store();
+        let two = info(&[unit(&cue, &tracks)]);
+        assert_eq!((two.measured, two.chd, &two.hive, &two.makes), (true, one.chd, &one.hive, &one.makes));
         // the PSP disc's, all of it looked at
         let iso = d.join("Psp.iso");
         fake_psp_iso(&iso);

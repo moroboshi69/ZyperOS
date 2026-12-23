@@ -93,7 +93,7 @@ pub const SHELVES: [Shelf; 45] = [
     shelf("VECTREX", "Vectrex", &["vec", "bin", "zip"]),
     shelf("SG1000", "SG-1000", &["sg", "zip"]),
     shelf("NES", "NES", &["nes", "fds", "unf", "unif", "zip"]),
-    shelf("MSX2", "MSX2", &["rom", "mx1", "mx2", "dsk", "cas", "zip"]),
+    shelf("MSX2", "MSX2", &["rom", "mx1", "mx2", "dsk", "cas", "m3u", "zip"]),
     shelf("A7800", "Atari 7800", &["a78", "bin", "zip"]),
     shelf("SMS", "Master System", &["sms", "zip"]),
     shelf("GB", "Game Boy", &["gb", "dmg", "zip"]),
@@ -145,7 +145,7 @@ const ALIASES: [(&str, &[&str]); 42] = [
     ("SG1000", &["sg1000", "segasg1000"]),
     ("NES", &["nes", "famicom", "fc", "nintendoentertainmentsystem", "fds", "famicomdisksystem", "familycomputer",
               "familycomputerdisksystem"]),
-    ("MSX2", &["msx", "msx1", "msx2"]),
+    ("MSX2", &["msx", "msx1", "msx2", "msx2plus", "msxturbor"]),
     ("A7800", &["atari7800", "7800"]),
     ("SMS", &["mastersystem", "sms", "segamastersystem"]),
     ("GB", &["gb", "gameboy", "nintendogameboy"]),
@@ -155,7 +155,8 @@ const ALIASES: [(&str, &[&str]); 42] = [
     ("LYNX", &["lynx", "atarilynx"]),
     ("GG", &["gamegear", "gg", "segagamegear"]),
     ("NEOGEO", &["neogeo", "mvs", "aes"]),
-    ("SFC", &["snes", "sfc", "supernintendo", "superfamicom", "supernes", "msu1", "supernintendoentertainmentsystem"]),
+    ("SFC", &["snes", "sfc", "supernintendo", "superfamicom", "supernes", "msu1", "supernintendoentertainmentsystem",
+              "snesmsu1", "satellaview"]),
     ("SEGACD", &["segacd", "megacd", "scd", "mcd"]),
     ("3DO", &["3do", "panasonic3do"]),
     ("DOOM", &["doom", "prboom"]),
@@ -175,7 +176,7 @@ const ALIASES: [(&str, &[&str]); 42] = [
     ("SCUMMVM", &["scummvm", "scumm"]),
     ("PKMINI", &["pokemini", "pokemonmini"]),
     ("NDS", &["nds", "nintendods"]),
-    ("PSP", &["psp", "playstationportable"]),
+    ("PSP", &["psp", "playstationportable", "pspminis"]),
     ("PICO8", &["pico8"]),
     ("TIC80", &["tic80"]),
     ("ARCADE", &["arcade", "fbneo", "fba", "finalburn", "finalburnneo", "fbalpha", "cps1", "cps2", "cps3"]),
@@ -314,6 +315,10 @@ fn by_extension(p: &Path, takers: &[&'static str]) -> Option<&'static str> {
 
 /// A .hive's system, from its manifest
 fn by_hive(p: &Path) -> Option<&'static str> {
+    crate::kept::of(&format!("hive {}", crate::kept::beehive()), &[p], || hive_shelf(p).map(str::to_string)).and_then(|t| tag_of(&t))
+}
+
+fn hive_shelf(p: &Path) -> Option<&'static str> {
     use beehive::manifest::System;
     Some(match beehive::hive::manifest(p).ok()?.system {
         System::Snes => "SFC",
@@ -341,6 +346,15 @@ fn user_data(reader: &mut beehive::disc::DiscReader, track: &beehive::disc::CdTr
 /// Dreamcast test and its Sega CD and PC Engine CD readers; a PSP disc's
 /// ISO 9660 system "PSP GAME"; a 3DO disc's Opera volume header
 fn by_disc(p: &Path) -> Option<&'static str> {
+    crate::kept::of(&format!("disc {}", crate::kept::beehive()), &[p], || disc_shelf(p).map(str::to_string)).and_then(|t| tag_of(&t))
+}
+
+/// A shelf's tag, from one kept as text
+fn tag_of(t: &str) -> Option<&'static str> {
+    shelf_of(t).map(|s| s.tag)
+}
+
+fn disc_shelf(p: &Path) -> Option<&'static str> {
     use beehive::discgame::{chd_only_system, DiscGame};
     use beehive::manifest::System;
     let toc = beehive::disc::read_image(p).ok()?;
@@ -389,9 +403,11 @@ fn in_zip(p: &Path) -> Option<(InZip, bool)> {
 
 /// The names of the files in a zip, its list read from its end
 pub fn zip_names(p: &Path) -> Option<Vec<String>> {
-    let file = std::fs::File::open(p).ok()?;
-    let zip = zip::ZipArchive::new(std::io::BufReader::new(file)).ok()?;
-    zip.file_names().map(|n| n.ok().map(|n| n.into_owned())).collect()
+    crate::kept::of("zip", &[p], || {
+        let file = std::fs::File::open(p).ok()?;
+        let zip = zip::ZipArchive::new(std::io::BufReader::new(file)).ok()?;
+        zip.file_names().map(|n| n.ok().map(|n| n.into_owned())).collect()
+    })
 }
 
 /// Whether a zip's files `names` include an .fds image (a Famicom Disk
@@ -751,9 +767,10 @@ pub fn card_name(name: &str) -> bool {
 fn sheet_files(main: &Path) -> Result<Vec<PathBuf>, String> {
     let dir = main.parent().unwrap_or(Path::new(""));
     let named = match ext(main).as_str() {
-        "cue" => beehive::disc::cue_files(main),
-        "gdi" => beehive::disc::gdi_files(main),
-        "ccd" => ["img", "sub"].iter().map(|e| dir.join(format!("{}.{e}", stem(main)))).filter(|p| p.is_file()).collect(),
+        // (one that names none isn't kept)
+        "cue" => crate::kept::of("sheet", &[main], || Some(beehive::disc::cue_files(main)).filter(|l| !l.is_empty())).unwrap_or_default(),
+        "gdi" => crate::kept::of("sheet", &[main], || Some(beehive::disc::gdi_files(main)).filter(|l| !l.is_empty())).unwrap_or_default(),
+        "ccd" => ["img", "sub"].iter().map(|e| dir.join(format!("{}.{e}", stem(main)))).filter(|p| crate::shareindex::is_file(p)).collect(),
         "mds" => vec![dir.join(format!("{}.mdf", stem(main)))],
         _ => Vec::new(),
     };
@@ -1006,7 +1023,7 @@ pub fn scan_with(picked: &[PathBuf], card: Option<&CardIndex>, look: MediaLook, 
     let mut read = |u: &Unit| -> Option<&'static str> {
         let paths: Vec<PathBuf> = u.files.iter().map(|f| f.0.clone()).collect();
         let c = convert::unit(&u.main, &paths);
-        let shelf = c.disc_shelf();
+        let shelf = c.disc_shelf().and_then(tag_of);
         convs.insert(u.main.clone(), c);
         shelf
     };
@@ -1028,7 +1045,7 @@ pub fn scan_with(picked: &[PathBuf], card: Option<&CardIndex>, look: MediaLook, 
                 }
                 discs
                     .iter()
-                    .map(|d| if d.is_file() { disc_unit(d) } else { Err(format!("lists {}, which isn't there", file_name(d))) })
+                    .map(|d| if crate::shareindex::is_file(d) { disc_unit(d) } else { Err(format!("lists {}, which isn't there", file_name(d))) })
                     .collect()
             });
         match units {
@@ -1354,9 +1371,9 @@ fn game(id: usize, g: &Found, conv: &[convert::Unit], makes: BTreeMap<String, Ve
         card: Option<&CardIndex>) -> Game {
     let files: Vec<&(PathBuf, Vec<String>, u64)> = g.units.iter().flat_map(|u| &u.files).collect();
     // (as Beehive read it: its game an MSU-1 set or an MSU-MD disc)
-    let msu = conv.first().and_then(|c| match c.game.as_ref()? {
-        beehive::game::Game::Msu1(m) => Some(Msu { kind: "MSU-1", tracks: m.tracks.len(), disc: None }),
-        beehive::game::Game::MsuMd(_) => Some(Msu {
+    let msu = conv.first().and_then(|c| match c.msu()? {
+        ("MSU-1", tracks) => Some(Msu { kind: "MSU-1", tracks, disc: None }),
+        ("MSU-MD", _) => Some(Msu {
             kind: "MSU-MD",
             tracks: 0,
             disc: files.iter().map(|f| file_name(&f.0)).find(|n| matches!(ext(Path::new(n)).as_str(), "cue" | "chd")),
@@ -2571,7 +2588,7 @@ mod tests {
         assert_eq!(folder_shelf("Nintendo - Family Computer Disk System (FDS)"), Some("NES"));
         assert_eq!(folder_shelf("NEC - PC Engine - TurboGrafx-16"), Some("PCE"));
         assert_eq!(folder_shelf("Sony - PlayStation"), Some("PS1"));
-        assert_eq!(folder_shelf("Nintendo - Satellaview"), None);
+        assert_eq!(folder_shelf("Nintendo - Satellaview"), Some("SFC"));
     }
 
     #[test]

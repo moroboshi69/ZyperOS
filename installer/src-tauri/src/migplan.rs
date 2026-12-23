@@ -120,6 +120,18 @@ pub struct Skip {
     pub reason: String,
     /// Its files, for a folder
     pub files: u32,
+    /// Where the same names already are, for files left behind for that
+    pub to: Option<String>,
+}
+
+/// The page looks for these two (migration.js, notList)
+const NO_SYSTEM: &str = "ZyperOS has no system for these";
+const SAME_NAMES: &str = "The same names are already there";
+
+/// A system's folder with no game in it: Knulli and Batocera make one for every system they have, with a note
+/// in it. Only its own list is read, none of its folders'
+fn is_empty(list: &[Entry]) -> bool {
+    !list.iter().any(|e| !e.name.starts_with('.') && (e.dir || !e.name.eq_ignore_ascii_case("_info.txt")))
 }
 
 /// A row of the summary: a folder of the old card and what it becomes
@@ -146,7 +158,7 @@ pub struct Plan {
 const MORE_NAMES: &[(&str, &str)] = &[
     ("ps", "PS1"), ("ms", "SMS"), ("poke", "PKMINI"), ("pico", "PICO8"), ("pico-8", "PICO8"), ("md", "MD"),
     ("mdcd", "SEGACD"), ("pcecd", "PCE"), ("megadrive-japan", "MD"), ("megadrivejp", "MD"), ("megadrivemsu", "MD"),
-    ("megadrive-msu", "MD"), ("snesmsu1", "SFC"), ("snes-hacks", "SFC"), ("gbh", "GB"), ("gbch", "GBC"),
+    ("megadrive-msu", "MD"), ("snes-hacks", "SFC"), ("gbh", "GB"), ("gbch", "GBC"),
     ("gbah", "GBA"), ("nesh", "NES"), ("snesh", "SFC"), ("genh", "MD"), ("megadriveh", "MD"), ("gamegearh", "GG"),
     ("tg16cd", "PCE"), ("tg16", "PCE"), ("sgfx", "PCE"), ("cps", "ARCADE"), ("fbn", "ARCADE"), ("gw", "GW"),
     ("tic", "TIC80"), ("tic-80", "TIC80"), ("pokemini", "PKMINI"), ("wswan", "WS"), ("wswanc", "WSC"),
@@ -363,7 +375,7 @@ fn system_folder(r: &Reader, dir: &str, shelf: &'static str, plan: &mut Plan, st
         if e.name.eq_ignore_ascii_case("gamelist.xml") && !rel.contains('/') {
             plan.items.push(item(Kind::Gamelist, &from, &format!("Roms/{folder}/gamelist.xml"), &e, None, shelf));
         } else if is_state(&e.name) {
-            plan.skipped.push(Skip { path: from, reason: STATES.into(), files: 1 });
+            plan.skipped.push(Skip { path: from, reason: STATES.into(), files: 1, to: None });
         } else if shelf == "N64" && N64_PARTS.contains(&x.as_str()) {
             n64.entry(stem(&e.name).to_string()).or_default().push((from, e));
         } else if SAVES.contains(&x.as_str()) {
@@ -487,7 +499,7 @@ pub fn plan(r: &Reader, os: Option<Os>, games: &str) -> Plan {
         let low = e.name.to_lowercase();
         let dir = join(games, &e.name);
         if low == "ports" {
-            plan.skipped.push(Skip { path: dir, reason: "Ports: add them again with + PortMaster".into(), files: 0 });
+            plan.skipped.push(Skip { path: dir, reason: "Ports: add them again with + PortMaster".into(), files: 0, to: None });
             continue;
         }
         if NOT_SYSTEMS.contains(&low.as_str()) {
@@ -497,7 +509,8 @@ pub fn plan(r: &Reader, os: Option<Os>, games: &str) -> Plan {
             Some(shelf) => system_folder(r, &dir, shelf, &mut plan, &mut stems),
             // (named, its files not counted: one of these can hold most of a source's files, and none comes over. An
             // EasyRPG folder on a real Knulli backup had 55,000 of the first 70,000, minutes of a network share's time)
-            None => plan.skipped.push(Skip { path: dir, reason: "ZyperOS has no system for these".into(), files: 0 }),
+            None if is_empty(&r.list(&dir)) => {}
+            None => plan.skipped.push(Skip { path: dir, reason: NO_SYSTEM.into(), files: 0, to: None }),
         }
     }
     let first = |list: &[&str]| list.iter().find_map(|d| find(r, d));
@@ -550,10 +563,11 @@ pub fn plan(r: &Reader, os: Option<Os>, games: &str) -> Plan {
                         path: join(&sub, &f.name),
                         reason: "Games on more than one system have this name".into(),
                         files: 1,
+                        to: None,
                     }),
                     // a PlayStation memory card no game is named for: to the card every game has (ps_cards)
                     None if is_ps_card(&f.name) => save_by_name(&sub, &f, "PS1", "PlayStation", os, &mut plan),
-                    None => plan.skipped.push(Skip { path: join(&sub, &f.name), reason: "No game for this save".into(), files: 1 }),
+                    None => plan.skipped.push(Skip { path: join(&sub, &f.name), reason: "No game for this save".into(), files: 1, to: None }),
                 }
             }
         }
@@ -568,7 +582,7 @@ pub fn plan(r: &Reader, os: Option<Os>, games: &str) -> Plan {
     for d in p.states.iter().filter_map(|d| find(r, d)) {
         let n = files_under(r, &d, 3, &|_| false).len() as u32;
         if n > 0 {
-            plan.skipped.push(Skip { path: d, reason: STATES.into(), files: n });
+            plan.skipped.push(Skip { path: d, reason: STATES.into(), files: n, to: None });
         }
     }
     if os == Some(Os::ArkOS) {
@@ -576,6 +590,7 @@ pub fn plan(r: &Reader, os: Option<Os>, games: &str) -> Plan {
             path: "Collections".into(),
             reason: "ArkOS keeps its collections on its system partition, which can't be read".into(),
             files: 0,
+            to: None,
         });
     }
     if os == Some(Os::MinUI) {
@@ -605,8 +620,9 @@ pub fn plan(r: &Reader, os: Option<Os>, games: &str) -> Plan {
     });
     plan.skipped.extend(doubles.into_iter().map(|((from, to), files)| Skip {
         path: from,
-        reason: format!("The same names are already in {to}"),
+        reason: SAME_NAMES.into(),
         files,
+        to: Some(to),
     }));
     // save states beside the games: one line a folder
     let mut states: BTreeMap<String, u32> = BTreeMap::new();
@@ -617,7 +633,7 @@ pub fn plan(r: &Reader, os: Option<Os>, games: &str) -> Plan {
         }
         true
     });
-    plan.skipped.extend(states.into_iter().map(|(path, files)| Skip { path, reason: STATES.into(), files }));
+    plan.skipped.extend(states.into_iter().map(|(path, files)| Skip { path, reason: STATES.into(), files, to: None }));
     // (a save that is a folder, a PSP one, counted once)
     let wholes: BTreeSet<&str> = plan.items.iter().filter(|i| i.kind == Kind::Save).filter_map(|i| i.whole.as_deref()).collect();
     let saves = (plan.items.iter().filter(|i| i.kind == Kind::Save && i.whole.is_none() && !i.to.ends_with(".rtc")).count() + wholes.len()) as u32;
@@ -697,7 +713,7 @@ fn memory_card(r: &Reader, plan: &mut Plan, mut i: Item, to: &str) {
             i.holds = Some(s.len() as u32);
             plan.items.push(i);
         }
-        Err(e) => plan.skipped.push(Skip { path: i.from, reason: e, files: 1 }),
+        Err(e) => plan.skipped.push(Skip { path: i.from, reason: e, files: 1, to: None }),
     }
 }
 
@@ -720,7 +736,7 @@ fn ps_cards(r: &Reader, stems: &BTreeMap<String, Vec<&'static str>>, plan: &mut 
         let held = match held {
             Ok(h) => h,
             Err(e) => {
-                plan.skipped.push(Skip { path: it.from, reason: e, files: 1 });
+                plan.skipped.push(Skip { path: it.from, reason: e, files: 1, to: None });
                 continue;
             }
         };
@@ -832,7 +848,7 @@ fn handhelds(r: &Reader, plan: &mut Plan) {
         match has_accounts(r, &from) {
             Ok(true) => one(Kind::Accounts, from, db, plan),
             Ok(false) => {}
-            Err(e) => plan.skipped.push(Skip { path: from, reason: format!("The accounts can't be read: {e}"), files: 1 }),
+            Err(e) => plan.skipped.push(Skip { path: from, reason: format!("The accounts can't be read: {e}"), files: 1, to: None }),
         }
         if let Some(w) = find(r, &join(&dir, "wifi/wpa_supplicant.conf")) {
             if let Some(e) = r.list(&join(&dir, "wifi")).into_iter().find(|e| e.name == "wpa_supplicant.conf") {
@@ -1017,16 +1033,26 @@ mod tests {
     /// A system ZyperOS has none for, and the ports: named, their folders never listed
     #[test]
     fn folders_that_stay_are_not_listed() {
-        let d = tree("stay", &[("roms/easyrpg/Theia.easyrpg/Map0001.lmu", b"m"), ("roms/ports/Doom/doom.wad", b"w"), ("roms/snes/A.sfc", b"a")]);
+        let d = tree("stay", &[("roms/easyrpg/Theia.easyrpg/Map0001.lmu", b"m"), ("roms/ports/Doom/doom.wad", b"w"), ("roms/snes/A.sfc", b"a"),
+            ("roms/x1/_info.txt", b"i")]);
         let r = Reader::open(&Source::Folder { path: d.clone() }).unwrap();
         let n = std::rc::Rc::new(std::cell::Cell::new(0));
         let seen = n.clone();
         let p = crate::migsource::counting(move |k| seen.set(k), || plan(&r, Some(Os::Knulli), "roms"));
-        assert_eq!(n.get(), 1, "the one game's folder listed");
+        assert_eq!(n.get(), 2, "the one game, and the note in the folder with no game; none of easyrpg's own folders");
         assert_eq!(p.items.len(), 1);
         let stay: Vec<&str> = p.skipped.iter().map(|s| s.path.as_str()).collect();
         assert_eq!(stay, ["roms/easyrpg", "roms/ports"]);
         std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    /// Knulli's folders for more of a system's games
+    #[test]
+    fn folders_of_one_system() {
+        for (name, tag) in [("snes-msu1", "SFC"), ("snesmsu1", "SFC"), ("satellaview", "SFC"), ("pspminis", "PSP"), ("msx1", "MSX2"),
+                            ("msx2+", "MSX2"), ("msxturbor", "MSX2")] {
+            assert_eq!(shelf_for(name), Some(tag), "{name}");
+        }
     }
 
     #[test]

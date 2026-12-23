@@ -24,7 +24,7 @@
 	}), G = (k) => X.find((x) => x.k === k);
 	const migLi = li("mig", "su-mig", mig);
 	const ol = h("ol", { class: "wf", id: "su" }, X[0].li, migLi, ...X.slice(1).map((x) => x.li)), after = h("div", { id: "su-after" });
-	ol.style.setProperty("--spring", REF_SPRING);
+	ol.style.setProperty("--spring", "var(--slide)");
 	const er = { k: "erase", n: h("span", { class: "wf-n" }), t: h("span", { class: "wf-t", text: "Erase and install" }), a: h("span", { class: "wf-a" }), in: h("div", { class: "wf-in" }), ch: h("span", { class: "wf-ch" }) };
 	er.head = h("button", { type: "button", class: "wf-head", disabled: true }, er.n, er.t, er.a, er.ch); er.li = li("erase", "", er.head, h("div", { class: "wf-body" }, er.in)); er.body = er.li.querySelector(".wf-body"); ol.append(er.li);
 	const page = h("div", { id: "su-page" }, ol, after); main.querySelector(".head").after(page);
@@ -164,27 +164,15 @@
 		const key = cur + "|" + own; if (was !== key) { const flip = cur === "card" && /^card\|/.test(was || ""); was = key; if (flip) return; // (the switch, clicked: the page stays put)
 		 if (first) { first = false; main.scrollTop = 0; } else if (!own) see(cur); }
 	}
-	// the open step in view: as little scrolling as shows all of its choices, on a spring with no overshoot
-	let run = 0;
+	// the open step in view: as little scrolling as shows all of its choices, on the steps' own curve
 	function see(k) {
-		const id = run = performance.now(), end = id + 1000; let v = 0, y = main.scrollTop, t0 = id;
-		const f = (now) => {
-			if (run !== id || !shown()) return;
-			const x = k === "erase" ? er : k ? G(k) : null, a = main.getBoundingClientRect(); let want = 0;
-			if (x) {
-				let top = x.li.getBoundingClientRect().top; for (const s of X) { if (s === x) break; top -= s.li.classList.contains("on") ? 0 : s.body.getBoundingClientRect().height; }
-				const low = top + x.head.offsetHeight + x.in.scrollHeight + 8; // (one too long for the window: from the step before it, so what was chosen, and the switch, stay in view)
-				const pv = X.slice(0, x === er ? X.length : X.indexOf(x)).filter((s) => !s.li.classList.contains("wf-off")).pop(), up = pv ? top - pv.head.offsetHeight - (x.k === "card" ? migLi.offsetHeight : 0) - 24 : top;
-				want = Math.max(0, Math.min(low - (a.bottom - 30), up - a.top - 10) + main.scrollTop);
-			}
-			if (Math.abs(main.scrollTop - y) > 1.5) { y = main.scrollTop; v = 0; }
-			const dt = Math.min(20, Math.max(1, now - t0)) / 1000, w = 15; t0 = now; v += (w * w * (want - y) - 2 * w * v) * dt; y += v * dt;
-			if (still() || Math.abs(want - y) < 1 && Math.abs(v) < 20) { y = want; v = 0; }
-			main.scrollTop = y; if (now < end) requestAnimationFrame(f);
-		};
-		requestAnimationFrame(f);
+		Z.ride(() => !shown() ? null : k === "erase" ? er.li : (k ? G(k) : X[0]).li, (r) => {
+			if (!k) return -1e6;
+			// (one too long for the window: from the step before it, so what was chosen, and the switch, stay in view)
+			const at = k === "erase" ? X.length : X.indexOf(G(k)), pv = X.slice(0, at).filter((s) => !s.li.classList.contains("wf-off")).pop();
+			return Math.min(r.end + 8 - (r.view - 30), (pv ? r.top - pv.head.offsetHeight - (k === "card" ? migLi.offsetHeight : 0) - 24 : r.top) - 10);
+		}, "su " + k);
 	}
-	for (const ev of ["wheel", "touchstart", "pointerdown"]) main.addEventListener(ev, () => { run = 0; }, { passive: true });
 	const r0 = render; let deep = false;
 	render = (...a) => {
 		const r = r0(...a);

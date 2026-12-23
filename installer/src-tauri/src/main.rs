@@ -42,6 +42,7 @@ mod exfat;
 mod convert;
 mod games;
 mod home;
+mod kept;
 mod image;
 mod install;
 mod lookup;
@@ -4538,6 +4539,7 @@ fn main() {
             // what installers that stopped short left in the cache
             if let Ok(cache) = _app.path().app_cache_dir() {
                 shareindex::open(cache.join("shares"));
+                kept::open(&cache.join("looked.jsonl"));
                 std::thread::spawn(move || clear_left_downloads(&cache));
             }
             #[cfg(windows)]
