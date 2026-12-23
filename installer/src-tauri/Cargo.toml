@@ -42,6 +42,10 @@ zip = { version = "9.5", default-features = false, features = ["deflate-flate2-z
 # .chd files the Compress step makes (a PSP disc's DVD .chd too); the same
 # commit mk/build-beehive.sh builds Beehive from, or newer
 beehive = { git = "https://github.com/moroboshi69/beehive", rev = "f1e0bb2b9a484daa535e1dd546454ac0b1256fab" }
+# Pieces of a disc compressed as its .chd's are, to know that .chd's size
+# before it is made (convert.rs, chd_share), with Beehive's version and
+# features; and a PSP disc's DVD .chd read back (its test)
+chd = { version = "0.4", default-features = false, features = ["std", "fast_lzma", "want_raw_data_sector", "encode"] }
 # Audio and Video made smaller, and songs Menu Music can't play converted
 # (audioconv.rs): Symphonia decodes them (pure Rust: MP3, AAC and ALAC in
 # M4A/M4B, FLAC, WAV, Ogg Vorbis); vorbis_rs (Beehive's) encodes Ogg, LAME
@@ -98,9 +102,6 @@ windows = { version = "0.58", features = ["Win32_Foundation", "Win32_Security", 
 lzma-rust2 = { version = "0.20", default-features = false, features = ["std", "xz", "encoder"] }
 # selfupdate.rs's version rule, tested on every system
 semver = "1"
-# A PSP disc's DVD .chd read back (convert.rs's test), with Beehive's version
-# and features
-chd = { version = "0.4", default-features = false, features = ["std", "fast_lzma", "want_raw_data_sector", "encode"] }
 
 [profile.release]
 opt-level = "s"

@@ -161,9 +161,46 @@ mod mac {
         Err(io::Error::other("authopen sent no disk"))
     }
 
+    /// Its volumes unmounted, then the raw disk opened. Not opened (the
+    /// password canceled): nothing was written, so the volumes that were
+    /// mounted are mounted again, and the card is as it was
     pub fn open(disk: &str) -> Result<DeviceCard, String> {
+        let had = mounted(disk);
         unmount(disk)?;
-        Ok(DeviceCard { file: authopen(disk, libc::O_RDWR | libc::O_SYNC)? })
+        match authopen(disk, libc::O_RDWR | libc::O_SYNC) {
+            Ok(file) => Ok(DeviceCard { file }),
+            Err(e) => {
+                for part in &had {
+                    let out = Command::new("diskutil").args(["mount", part]).output();
+                    if !out.as_ref().is_ok_and(|o| o.status.success()) {
+                        log_line!("{part} couldn't be mounted again after {disk} wasn't opened: {out:?}");
+                    }
+                }
+                Err(e)
+            }
+        }
+    }
+
+    /// The disk's volumes mounted now, by their partitions (disk4s2; the
+    /// disk itself for one with no partition table)
+    fn mounted(disk: &str) -> Vec<String> {
+        let Ok(out) = Command::new("diskutil").args(["list", "-plist", disk]).output() else { return Vec::new() };
+        plist::Value::from_reader(io::Cursor::new(&out.stdout)).map(|v| mounted_in(&v)).unwrap_or_default()
+    }
+
+    pub(super) fn mounted_in(list: &plist::Value) -> Vec<String> {
+        let mut out = Vec::new();
+        let all = list.as_dictionary().and_then(|d| d.get("AllDisksAndPartitions")).and_then(plist::Value::as_array);
+        for d in all.into_iter().flatten().filter_map(plist::Value::as_dictionary) {
+            let parts = d.get("Partitions").and_then(plist::Value::as_array).into_iter().flatten().filter_map(plist::Value::as_dictionary);
+            for p in std::iter::once(d).chain(parts) {
+                let text = |k: &str| p.get(k).and_then(plist::Value::as_string).unwrap_or_default();
+                if !text("MountPoint").is_empty() {
+                    out.push(text("DeviceIdentifier").to_string());
+                }
+            }
+        }
+        out
     }
 
     /// The raw disk through authopen, with `flags`, its volumes left as they are

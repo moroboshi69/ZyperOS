@@ -8,7 +8,7 @@
 //! Every file made is read back and checked before it takes its name.
 
 use std::collections::BTreeMap;
-use std::io::{Read, Write};
+use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 
@@ -141,22 +141,115 @@ pub fn info(units: &[Unit]) -> Info {
     info_measured(units, &[])
 }
 
-/// Each unit measured from samples of its own music and data, as
-/// Beehive's Compress page measures a game (beehive::measure): None for
-/// one with nothing to measure (a .chd only, a cartridge, a .7z)
-pub fn measure(units: &[Unit]) -> Vec<Option<Measured>> {
+/// What measure() found of one unit: None where there is nothing to measure
+#[derive(Clone, Debug, Default)]
+pub struct Sampled {
+    /// Beehive's own, for a .hive
+    hive: Option<Measured>,
+    /// The share of its disc's bytes left in a .chd
+    chd: Option<f64>,
+}
+
+/// Each unit measured from samples of its own music and data: as Beehive's
+/// Compress page measures a game (beehive::measure), and as a .chd's pieces
+/// are compressed (chd_share). Nothing for a cartridge or a .7z
+pub fn measure(units: &[Unit]) -> Vec<Sampled> {
     let no = AtomicBool::new(false);
-    units.iter().map(|u| u.game.as_ref().and_then(|g| beehive::measure::measure(g, &no).ok())).collect()
+    units.iter().map(|u| u.game.as_ref().map_or_else(Sampled::default, |g| Sampled {
+        hive: beehive::measure::measure(g, &no).ok(),
+        chd: g.formats().contains(&OutputFormat::Chd).then(|| chd_share(g)).flatten(),
+    })).collect()
+}
+
+/// Pieces of a disc looked at to know its .chd's size, spread evenly from
+/// its first to its last
+const CHD_PIECES: u64 = 128;
+
+/// The share of a disc's bytes its .chd keeps: pieces of the disc
+/// compressed by the same crate, codecs and hunks its .chd is written with
+/// (beehive's chd_write and psp). None where it can't be read
+fn chd_share(g: &BeeGame) -> Option<f64> {
+    use chd::write::{ChdWriteOptions, ChdWriter};
+    use rayon::prelude::*;
+    let (options, pieces, raw) = match g {
+        BeeGame::Psp(p) => {
+            let options = ChdWriteOptions::dvd().logical_bytes(p.bytes);
+            let pieces = psp_pieces(p, options.sizes().0 as usize)?;
+            let raw = pieces.iter().map(Vec::len).sum();
+            (options, pieces, raw)
+        }
+        _ => {
+            let (pieces, raw) = cd_pieces(&g.disc()?.toc)?;
+            (ChdWriteOptions::cd().logical_bytes((pieces.len() * beehive::chd_write::HUNK) as u64), pieces, raw)
+        }
+    };
+    if raw == 0 {
+        return None;
+    }
+    let writer = ChdWriter::new(std::io::Cursor::new(Vec::new()), options).ok()?;
+    writer.compressor().ok()?;
+    let made: usize = pieces.par_iter()
+        .map_init(|| writer.compressor().expect("made above"), |by, p| by.compress(p).map(|c| c.len()))
+        .sum::<chd::Result<usize>>().ok()?;
+    Some(made as f64 / raw as f64)
+}
+
+/// Where `CHD_PIECES` pieces of `each` start in `len`, spread evenly, or
+/// every one where there are no more than that
+fn piece_starts(len: u64, each: u64) -> Vec<u64> {
+    let all = len.div_ceil(each);
+    if all <= CHD_PIECES {
+        return (0..all).map(|i| i * each).collect();
+    }
+    (0..CHD_PIECES).map(|i| i * (all - 1) / (CHD_PIECES - 1) * each).collect()
+}
+
+fn psp_pieces(p: &beehive::psp::PspDisc, hunk: usize) -> Option<Vec<Vec<u8>>> {
+    let mut f = std::fs::File::open(&p.image).ok()?;
+    piece_starts(p.bytes, hunk as u64).into_iter().map(|at| {
+        let mut b = vec![0u8; hunk];
+        f.seek(SeekFrom::Start(at)).ok()?;
+        f.read_exact(&mut b[..(p.bytes - at).min(hunk as u64) as usize]).ok()?;
+        Some(b)
+    }).collect()
+}
+
+/// Hunks of a CD image as its .chd has them (each sector in a frame, its
+/// subcode empty, music big-endian), and how many bytes of the image they are
+fn cd_pieces(toc: &beehive::disc::DiscToc) -> Option<(Vec<Vec<u8>>, usize)> {
+    use beehive::{chd_write::{FRAME, HUNK}, disc::{DiscReader, TrackKind}};
+    let total: u64 = toc.tracks.iter().map(|t| t.sectors()).sum();
+    let mut reader = DiscReader::open(toc).ok()?;
+    let mut raw = 0;
+    let mut out = Vec::new();
+    for at in piece_starts(total, (HUNK / FRAME) as u64) {
+        let mut hunk = vec![0u8; HUNK];
+        for (k, frame) in hunk.chunks_exact_mut(FRAME).enumerate() {
+            // sector `n` of all the tracks, end to end
+            let mut n = at + k as u64;
+            let Some(t) = toc.tracks.iter().find(|t| { let here = n < t.sectors(); if !here { n -= t.sectors(); } here }) else { break };
+            let s = reader.sector(t, t.start + n).ok()?;
+            frame[..s.len()].copy_from_slice(s);
+            raw += s.len();
+            if t.kind == TrackKind::Audio {
+                frame[..s.len()].chunks_exact_mut(2).for_each(|b| b.swap(0, 1));
+            }
+        }
+        out.push(hunk);
+    }
+    Some((out, raw))
 }
 
 /// info(), its .hive sizes from what measure() found (Beehive's estimate:
-/// stored + data × its measured share + music seconds × its measured rate),
-/// each unit not measured as info() has it
-pub fn info_measured(units: &[Unit], measured: &[Option<Measured>]) -> Info {
+/// stored + data × its measured share + music seconds × its measured rate)
+/// and its .chd's from its own pieces, each unit not measured as info() has
+/// it
+pub fn info_measured(units: &[Unit], measured: &[Sampled]) -> Info {
     let mut out = Info::default();
     let mut makes: Option<Vec<Make>> = None;
     for (k, u) in units.iter().enumerate() {
-        let m = measured.get(k).and_then(Option::as_ref);
+        let m = measured.get(k).and_then(|s| s.hive.as_ref());
+        let chd_left = measured.get(k).and_then(|s| s.chd).unwrap_or(CHD_RATIO);
         let mut mine = Vec::new();
         let (mut fixed, mut audio, mut chd, mut no_flac) = (0f64, 0f64, 0u64, true);
         if let Some(g) = &u.game {
@@ -181,9 +274,9 @@ pub fn info_measured(units: &[Unit], measured: &[Option<Measured>]) -> Info {
                         Some(_) => rom as f64,
                         None => d.data_bytes() as f64 * m.and_then(|m| m.data_ratio).unwrap_or(DISC_DATA_RATIO),
                     };
-                    chd = rom + ((d.source_bytes() - rom) as f64 * CHD_RATIO) as u64;
+                    chd = rom + ((d.source_bytes() - rom) as f64 * chd_left) as u64;
                 }
-                BeeGame::Psp(p) => chd = (p.bytes as f64 * CHD_RATIO) as u64,
+                BeeGame::Psp(p) => chd = (p.bytes as f64 * chd_left) as u64,
             }
         }
         if u.game.is_none() && !u.guess.is_empty() {
@@ -499,6 +592,60 @@ mod tests {
         let o = unit(&other, std::slice::from_ref(&other));
         assert!(info(&[o]).makes.is_empty());
         std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    /// A CD's .chd, and a PSP disc's, told from pieces of it: all of a
+    /// small one's, so within its header and map of what is then made
+    #[test]
+    fn a_chds_size_is_measured() {
+        let d = tmp("chd-size");
+        let no = AtomicBool::new(false);
+        // a data track of 900 sectors, and one of music that is no pattern
+        let mut seed = 7u32;
+        let mut noise = || { seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345); (seed >> 16) as u8 };
+        let mut data = Vec::new();
+        for i in 0..900u32 {
+            let mut s = vec![0u8; 2352];
+            s[..12].copy_from_slice(&[0, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 0]);
+            let lba = i + 150;
+            let bcd = |v: u32| ((v / 10) << 4 | v % 10) as u8;
+            s[12..16].copy_from_slice(&[bcd(lba / 4500), bcd(lba / 75 % 60), bcd(lba % 75), 2]);
+            for b in &mut s[24..2072] { *b = if i % 3 == 0 { noise() } else { (i / 9) as u8 }; }
+            data.extend(s);
+        }
+        let music: Vec<u8> = (0..300 * 2352).map(|_| noise()).collect();
+        std::fs::write(d.join("Game (Track 1).bin"), &data).unwrap();
+        std::fs::write(d.join("Game (Track 2).bin"), &music).unwrap();
+        let cue = d.join("Game.cue");
+        std::fs::write(&cue, "FILE \"Game (Track 1).bin\" BINARY\n  TRACK 01 MODE2/2352\n    INDEX 01 00:00:00\nFILE \"Game (Track 2).bin\" BINARY\n  TRACK 02 AUDIO\n    INDEX 01 00:00:00\n").unwrap();
+        let toc = beehive::disc::read_image(&cue).unwrap();
+        let (pieces, raw) = cd_pieces(&toc).unwrap();
+        assert!(raw as u64 <= toc.bytes() && !pieces.is_empty());
+        let share = {
+            use chd::write::{ChdWriteOptions, ChdWriter};
+            let w = ChdWriter::new(std::io::Cursor::new(Vec::new()), ChdWriteOptions::cd().logical_bytes((pieces.len() * beehive::chd_write::HUNK) as u64)).unwrap();
+            let mut c = w.compressor().unwrap();
+            pieces.iter().map(|p| c.compress(p).unwrap().len()).sum::<usize>() as f64 / raw as f64
+        };
+        let r = beehive::chd_write::write_chd(&toc, &d.join("Game.chd"), &|_| {}, &no).unwrap();
+        let said = share * toc.bytes() as f64;
+        assert!((said - r.bytes as f64).abs() < r.bytes as f64 * 0.08, "said {said}, made {}", r.bytes);
+        // the PSP disc's, all of it looked at
+        let iso = d.join("Psp.iso");
+        fake_psp_iso(&iso);
+        let u = [unit(&iso, std::slice::from_ref(&iso))];
+        let said = info_measured(&u, &measure(&u)).chd;
+        let made = make(&u[0], &iso, Make::Chd, Preset::Handheld, &d, "Psp.chd", &[], &|_| {}, &no).unwrap();
+        assert!(size(&made[0]).abs_diff(said) < 1024, "said {said}, made {}", size(&made[0]));
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn a_discs_pieces_spread_over_it() {
+        assert_eq!(piece_starts(100, 8), (0..13).map(|i| i * 8).collect::<Vec<u64>>());
+        let s = piece_starts(1 << 30, 8);
+        assert_eq!((s.len() as u64, s[0], *s.last().unwrap()), (CHD_PIECES, 0, (1 << 30) - 8));
+        assert!(piece_starts(0, 8).is_empty());
     }
 
     /// A real PSP disc: PSP_ISO=<.iso> PSP_CHD_DIR=<folder for its .chd>

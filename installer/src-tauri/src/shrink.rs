@@ -151,12 +151,56 @@ fn done_already(src: &Path) -> Result<bool, String> {
     std::fs::File::open(src)
         .and_then(|mut f| f.read_exact(&mut head))
         .map_err(|e| format!("Reading {}: {e}", src.display()))?;
-    if head[..8] != *b"\x89PNG\r\n\x1a\n" || head[12..16] != *b"IHDR" {
+    if !png_head(&head) {
         return Err(format!("{} isn't a PNG this can read", src.display()));
     }
-    let w = u32::from_be_bytes(head[16..20].try_into().unwrap());
-    let h = u32::from_be_bytes(head[20..24].try_into().unwrap());
-    Ok(w.max(h) <= COVER_EDGE && head[25] == 3)
+    Ok(small_already(&head))
+}
+
+fn png_head(b: &[u8]) -> bool {
+    b.len() >= 26 && b[..8] == *b"\x89PNG\r\n\x1a\n" && b[12..16] == *b"IHDR"
+}
+
+/// done_already, of a PNG's bytes (its header's are enough)
+fn small_already(b: &[u8]) -> bool {
+    let edge = |at: usize| u32::from_be_bytes(b[at..at + 4].try_into().unwrap());
+    png_head(b) && edge(16).max(edge(20)) <= COVER_EDGE && b[25] == 3
+}
+
+/// The share of their size box art is left at, at each level (and
+/// "original": none chosen, a JPEG a PNG all the same), PNGs and JPEGs
+/// apart: from up to SAMPLE pictures of each, spread through all of them,
+/// made as a copy would make them. A kind there is none of has none
+#[derive(serde::Serialize, Clone, Debug, Default)]
+pub struct CoverShares {
+    pub png: std::collections::BTreeMap<&'static str, f64>,
+    pub jpeg: std::collections::BTreeMap<&'static str, f64>,
+}
+
+const SAMPLE: usize = 24;
+
+/// `list`: each picture as the source names it; `read` gives its bytes. One
+/// that can't be read or drawn counts for nothing
+pub fn cover_shares(list: &[String], read: &dyn Fn(&str) -> Result<Vec<u8>, String>) -> CoverShares {
+    use rayon::prelude::*;
+    let one = |jpeg: bool| {
+        let all: Vec<&String> = list.iter().filter(|p| is_jpeg(Path::new(p)) == jpeg).collect();
+        let n = all.len().min(SAMPLE);
+        // (read in turn, a card being slowest read in several places at once; made side by side)
+        let bytes: Vec<Vec<u8>> = (0..n).map(|i| all[(i * all.len() + all.len() / 2) / n]).filter_map(|p| read(p).ok()).collect();
+        let levels = [None, Some(CoverLevel::Lossless), Some(CoverLevel::Sharp), Some(CoverLevel::Balanced), Some(CoverLevel::Smallest)];
+        let made: Vec<(usize, Vec<usize>)> = bytes.par_iter().filter_map(|b| {
+            let sizes: Result<Vec<usize>, String> = levels.iter().map(|l| Ok(cover_from(b, jpeg, *l)?.map_or(b.len(), |m| m.len()))).collect();
+            sizes.ok().map(|s| (b.len(), s))
+        }).collect();
+        let raw: usize = made.iter().map(|m| m.0).sum();
+        if raw == 0 {
+            return Default::default();
+        }
+        levels.iter().enumerate()
+            .map(|(k, l)| (l.map_or("original", CoverLevel::name), made.iter().map(|m| m.1[k]).sum::<usize>() as f64 / raw as f64)).collect()
+    };
+    CoverShares { png: one(false), jpeg: one(true) }
 }
 
 /// The size a picture of `w` by `h` is drawn at, at most: its longest edge
@@ -172,7 +216,23 @@ fn drawn(w: u32, h: u32) -> (u32, u32) {
 
 fn cover_bytes(src: &Path, level: CoverLevel) -> Result<Vec<u8>, String> {
     let bytes = std::fs::read(src).map_err(|e| format!("Reading {}: {e}", src.display()))?;
-    let img = image::load_from_memory(&bytes).map_err(|e| format!("{} isn't a picture this can read: {e}", src.display()))?;
+    made_cover(&bytes, level).map_err(|e| format!("{}: {e}", src.display()))
+}
+
+/// Box art's `bytes` as the card is to have them, as `cover` has a file's:
+/// made smaller at `level` (a JPEG always a PNG, at `Lossless` without a
+/// level); None where they go as they are
+pub fn cover_from(bytes: &[u8], jpeg: bool, level: Option<CoverLevel>) -> Result<Option<Vec<u8>>, String> {
+    let Some(level) = level.or(jpeg.then_some(CoverLevel::Lossless)) else { return Ok(None) };
+    if !jpeg && small_already(bytes) {
+        return Ok(None);
+    }
+    let made = made_cover(bytes, level)?;
+    Ok((jpeg || made.len() < bytes.len()).then_some(made))
+}
+
+fn made_cover(bytes: &[u8], level: CoverLevel) -> Result<Vec<u8>, String> {
+    let img = image::load_from_memory(bytes).map_err(|e| format!("not a picture this can read: {e}"))?;
     let rgba = img.to_rgba8();
     let (w, h) = drawn(rgba.width(), rgba.height());
     let rgba = if (w, h) == rgba.dimensions() { rgba } else { image::imageops::thumbnail(&rgba, w, h) };
@@ -184,7 +244,7 @@ fn cover_bytes(src: &Path, level: CoverLevel) -> Result<Vec<u8>, String> {
     }
     let enc = image::codecs::png::PngEncoder::new_with_quality(&mut out, image::codecs::png::CompressionType::Best, image::codecs::png::FilterType::Adaptive);
     image::ImageEncoder::write_image(enc, rgba.as_raw(), w, h, image::ExtendedColorType::Rgba8)
-        .map_err(|e| format!("Writing {}: {e}", src.display()))?;
+        .map_err(|e| e.to_string())?;
     Ok(out)
 }
 
@@ -288,6 +348,34 @@ mod tests {
         assert_eq!(cover(&src, CoverLevel::Smallest, &cache).unwrap(), src);
         assert!(!cache.exists(), "nothing made for it");
         std::fs::remove_dir_all(d).unwrap();
+    }
+
+    #[test]
+    fn how_small_box_art_gets_is_told_from_a_sample() {
+        let mut png = std::io::Cursor::new(Vec::new());
+        picture(700, 900).write_to(&mut png, image::ImageFormat::Png).unwrap();
+        let png = png.into_inner();
+        let mut jpg = std::io::Cursor::new(Vec::new());
+        image::DynamicImage::from(picture(300, 400)).to_rgb8().write_to(&mut jpg, image::ImageFormat::Jpeg).unwrap();
+        let jpg = jpg.into_inner();
+        let list: Vec<String> = (0..60).map(|i| format!("Imgs/{i}.{}", if i % 2 == 0 { "png" } else { "jpg" })).chain(["Imgs/bad.png".into()]).collect();
+        let asked = std::cell::RefCell::new(0);
+        let s = cover_shares(&list, &|p| {
+            *asked.borrow_mut() += 1;
+            if p.contains("bad") { Err("gone".into()) } else if p.ends_with("png") { Ok(png.clone()) } else { Ok(jpg.clone()) }
+        });
+        assert!(asked.into_inner() <= 2 * SAMPLE);
+        // a PNG as it is without a level, and never larger; a JPEG is made a PNG all the same
+        assert_eq!(s.png["original"], 1.0);
+        // each level's share is what a copy at that level leaves of the picture
+        for l in [CoverLevel::Lossless, CoverLevel::Sharp, CoverLevel::Balanced, CoverLevel::Smallest] {
+            let left = cover_from(&png, false, Some(l)).unwrap().map_or(png.len(), |m| m.len());
+            assert!((s.png[l.name()] - left as f64 / png.len() as f64).abs() < 1e-6 && s.png[l.name()] <= 1.0, "{s:?}");
+        }
+        assert_eq!(s.jpeg["original"], s.jpeg["lossless"]);
+        let made = cover_from(&jpg, true, None).unwrap().unwrap();
+        assert!((s.jpeg["original"] - made.len() as f64 / jpg.len() as f64).abs() < 1e-6);
+        assert!(cover_shares(&[], &|_| Err("none".into())).png.is_empty());
     }
 
     #[test]

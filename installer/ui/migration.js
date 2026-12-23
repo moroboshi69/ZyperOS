@@ -175,19 +175,47 @@
 	// the system folder on the new card an item is a shelf's: Roms/<it>/..., Saves/<it>/...
 	const sysOf = (it) => /^(Roms|Saves)\//.test(it.to) ? it.to.split("/")[1] : null;
 	const sysOn = (it) => { const s = sysOf(it); return !s || M.sys[s] !== false; };
-	// Advanced, from a folder: Add Files sends the games, music and videos itself (its tabs list them)
-	// (from an old card's Linux partition, its games: the Games tab lists them too, from_card in games.rs)
-	const viaAddFiles = (it) => M.adv && M.from && M.from.src && (M.from.src.kind === "folder" ? ["game", "music", "menumusic", "audiobook", "video"].includes(it.kind)
-		: ["game", "music", "menumusic", "audiobook", "video"].includes(it.kind));
+	// What Add Files sends itself: the games, music and videos (its tabs list them), and a gamelist.xml with the box art
+	// and videos beside it, which go with their games (esmedia.rs: a JPEG a PNG, a compressed game's new name in its entry).
+	// (a game's videos on a Linux partition or an exFAT one read by the installer aren't read there: from_card.rs)
+	const isVideo = (it) => /\.(mp4|mkv|avi|webm|mov|m4v)$/i.test(it.to);
+	let esFor = null, esIn = new Set();
+	const withList = (it) => {
+		if (esFor !== M.plan) { esFor = M.plan; esIn = new Set(M.plan.items.filter((x) => x.kind === "gamelist").map(sysOf)); }
+		return !/\/\.media\//.test(it.to) && esIn.has(sysOf(it));
+	};
+	const viaAddFiles = (it) => !!(M.adv && M.from && M.from.src) && (["game", "music", "menumusic", "audiobook", "video", "gamelist"].includes(it.kind)
+		|| it.kind === "art" && withList(it) && (M.from.src.kind === "folder" || !isVideo(it)));
+	// how small the box art gets, measured from a sample of it (shrink.rs, cover_shares): { of: the plan, png, jpeg }, null
+	// where it couldn't be read. The art counts at its own size without one
+	let shares = null;
+	const isPic = (it) => it.kind === "art" && /\.(png|jpe?g)$/i.test(it.from);
+	function artShares() {
+		if (!M.plan || !M.from || !M.from.src || shares && shares.of === M.plan) return;
+		const mine = shares = { of: M.plan, wait: true };
+		const files = M.plan.items.filter(isPic).map((it) => it.from);
+		if (!files.length) { mine.wait = false; return; }
+		invoke("import_art_shares", { source: M.from.split || M.from.src, files }).then((r) => Object.assign(mine, r), () => {})
+			.then(() => { mine.wait = false; if (shares === mine) render(); });
+	}
+	const artLevel = () => state.games.media.coverShrink ? state.games.media.coverLevel : "original";
+	const shareOf = (jpeg) => { const s = shares && shares.of === M.plan && shares[jpeg ? "jpeg" : "png"], v = s && s[artLevel()]; return v == null ? 1 : v; };
+	// the art beside a gamelist, sent with its games: its bytes at the plan's own mix of PNGs and JPEGs; videos at full size
+	const esBytes = () => {
+		if (!M.adv) return 0;
+		const w = state.games.media, m = mediaOf(), l = M.plan ? M.plan.items.filter((it) => it.kind === "art" && withList(it) && !isVideo(it)) : [];
+		const all = l.reduce((t, it) => t + it.bytes, 0), left = l.reduce((t, it) => t + it.bytes * shareOf(/\.jpe?g$/i.test(it.from)), 0);
+		return (w.covers ? m.covers * (all ? left / all : 1) : 0) + (w.videos ? m.videos : 0);
+	};
 	const kept = () => M.plan ? M.plan.items.filter((it) => M.on[KIND[it.kind]] !== false && sysOn(it)) : [];
 	const need = () => kept().filter((it) => !viaAddFiles(it)).reduce((t, it) => t + est(it), 0)
-		+ (M.adv ? picked().reduce((t, x) => t + x.bytes, 0) + avBytes() : 0);
+		+ (M.adv ? picked().reduce((t, x) => t + x.bytes, 0) + avBytes() + esBytes() : 0);
 	// the room on the new card: after New Install's erase, what ZyperOS leaves (app.js, gamesRoom)
 	const free = () => { const c = selected(); return !c ? null : M.install ? gamesRoom(c).bytes : c.free_bytes != null ? c.free_bytes : null; };
 	migrationSend = () => {
 		if (!M.picked || !M.plan || !M.from || !M.from.src) return null;
 		const items = kept().filter((it) => !viaAddFiles(it));
-		return items.length ? { source: M.from.split || M.from.src, items } : null;
+		return items.length ? { source: M.from.split || M.from.src, items, coverLevel: state.games.media.coverShrink ? state.games.media.coverLevel : null } : null;
 	};
 
 	// the summary's rows: each kind, its count and size
@@ -208,7 +236,8 @@
 			return "From the " + f.join(" and ") + (f.length > 1 ? " folders" : " folder");
 		};
 		const out = [];
-		if (M.adv && state.games.scan) out.push(["games", "Games", picked().length === files ? "All of them" : (files - picked().length).toLocaleString() + " left out", picked().length ? many(picked().length, "game") + " · " + gb(picked().reduce((t, x) => t + x.game.bytes, 0)) : "None"]);
+		// (counted as Add Files lists them, a disc's files one game; one already on the card isn't left out)
+		if (M.adv && state.games.scan) { const all = addable().filter((x) => x.card === "new").length, on = picked().filter((x) => x.game.card === "new").length; out.push(["games", "Games", on >= all ? "All of them" : (all - on).toLocaleString() + " left out", picked().length ? many(picked().length, "game") + " · " + gb(picked().reduce((t, x) => t + x.game.bytes, 0)) : "None"]); }
 		else if (games.length) out.push(["games", "Games", "All of them, " + many(games.length, "system"), many(files, "game") + " · " + gb(b("games"))]);
 		if (n("saves")) out.push(["saves", "Saves", M.install ? "All of them" : "The newer save is kept", many(n("saves"), "save") + " · " + gb(b("saves"))]);
 		if (n("states")) out.push(["states", "Save states", "The newer state is kept", many(n("states"), "state") + " · " + gb(b("states"))]);
@@ -300,13 +329,33 @@
 		unfill(); compOff(); window.zArt(0);
 		Object.assign(M, { adv: false, slide: false, slideN: null, chose: false, pick: false });
 		state.games.own = {};
+		mediaAll();
 	}
 	function reset() {
 		// (what Advanced put in Add Files from the old card goes with it)
 		unfill();
 		Object.assign(M, { from: null, one: null, readers: null, dest: null, fresh: false, auto: false, srcOpen: false, plan: null, adv: false, backup: "ask", error: null, sys: {}, chose: false, pick: false });
 		compOff();
+		mediaAll();
 		state.action = null;
+	}
+	// what a gamelist brings with its games, by Migration Settings' own switches: its art and videos, its entries
+	// (switched on again after a look without them: that read now)
+	const mediaAll = () => Object.assign(state.games.media, { covers: true, videos: true, details: true });
+	function mediaTurn(k, on) {
+		const w = state.games.media, ks = k === "art" ? ["covers", "videos"] : ["details"], g = state.games;
+		for (const x of ks) w[x] = on;
+		if (on && g.scan && !g.scanning && ks.some((x) => !mediaLooked()[x])) scanGames();
+	}
+	// Migration Settings: what's copied is chosen in Add Files' own lists from the start, filled in from the card, so a game
+	// that has to be converted or repacked is, whether or not a list is opened
+	function throughLists() {
+		if (!M.picked || M.later || M.adv || M.reading || state.step !== "imp-sum" || state.screen !== "main" || !M.plan || !M.from || !M.from.src) return;
+		M.adv = true;
+		state.basic = false;
+		mediaTurn("art", M.on.art !== false);
+		mediaTurn("fav", M.on.fav !== false);
+		queueMicrotask(() => { if (M.adv && M.plan) fillFromOld(); });
 	}
 
 	// ---- What to do: the tile, for a card that has ZyperOS already ------------
@@ -1202,6 +1251,7 @@
 		if (!s) return;
 		M.backup = "running";
 		M.pct = 0;
+		M.bk = null;
 		M.error = null;
 		render();
 		try {
@@ -1224,7 +1274,12 @@
 		}
 		render();
 	}
-	listen("migration-backup-progress", (e) => { M.pct = Math.floor(e.payload.done / Math.max(1, e.payload.total) * 100); if (M.backup === "running") { drawNow(); drawMig(); } });
+	listen("migration-backup-progress", (e) => {
+		const { done, total } = e.payload, now = performance.now(), half = total / 2, b = M.bk || (M.bk = { t0: now, first: now, from: done, total, rate: 0 });
+		// (all copied: reading back starts here, at a speed of its own)
+		if (!b.back && done >= half) { b.rate = now > b.t0 ? (done - b.from) / (now - b.t0) * 1000 : 0; b.back = true; b.t0 = now; b.from = done; }
+		b.done = done;
+		M.pct = Math.floor(e.payload.done / Math.max(1, e.payload.total) * 100); if (M.backup === "running") { drawNow(); drawMig(); } });
 	let notice = false;
 	function drawBackup0() {
 		const s = S["imp-backup"];
@@ -1254,11 +1309,11 @@
 	const compOn = () => state.games.compress || !state.av.cz.copy || state.games.media.coverShrink || state.games.media.videoShrink;
 	function compOff() { state.games.compress = false; state.av.cz.copy = true; state.games.media.coverShrink = state.games.media.videoShrink = false; }
 	window.zMigTotals = () => { if (!(M.picked && state.screen === "main" && M.pick === "compress" && state.games.scan)) return null; const n = need(); return [n + compSaved(), n]; };
-	const est = (it) => it.kind === "art" && state.games.media.coverShrink ? it.bytes * ({ lossless: .85, sharp: .55, smallest: .25 }[state.games.media.coverLevel] || .4) : it.bytes;
+	const est = (it) => isPic(it) ? it.bytes * shareOf(/\.jpe?g$/i.test(it.from)) : it.bytes;
 	// ---- &slide: one slider for everything
 	const slMine = (id) => { const o = state.games.own[id]; return !!o && !o.auto && !!(o.make || o.preset); };
 	const slOwn = () => Object.keys(state.games.own).filter(slMine).length + state.av.czAlbum.size;
-	const slBusy = () => !state.games.scan || state.games.scanning || state.games.mediaLooking || avLooking();
+	const slBusy = () => !state.games.scan || state.games.scanning || state.games.mediaLooking || avLooking() || !!(shares && shares.of === M.plan && shares.wait);
 	const slReady = () => { if (slBusy()) return false; const [a, b] = zMeasDone(); return a >= b; };
 	const slWait = () => { if (slBusy()) return "Calculating space…"; const [a, b] = zMeasDone(); return "Calculating space…" + (b > 1 ? ` ${a} of ${b}` : ""); };
 	// everything the slider can do, in the order it does it: each step's most saved first
@@ -1578,6 +1633,8 @@
 			// New Install: the app's Add games now (the write, then the games and these files on the same screen)
 			if (M.install) state.setup = "now";
 		}
+		throughLists();
+		if (M.picked && M.adv) artShares();
 		follow();
 		rn();
 		if (state.step === "imp-review") { S["imp-review"].hidden = true; S["imp-sum"].hidden = false; if (!S["imp-sum"].firstChild) drawSum(); $("note-last").textContent = ""; }
@@ -1649,10 +1706,11 @@
 			nx.disabled = M.install === null;
 			$("note").textContent = M.install === null ? "" : (M.install ? "Erase and install" : "Keep ZyperOS") + " selected";
 		} else if (state.step === "imp-sum") {
-			nx.disabled = !M.plan || gone() || fromGone() || (free() != null && need() > free()) || M.slide && !slReady() || bgOn() && M.backup === "running";
+			nx.disabled = !M.plan || gone() || fromGone() || (free() != null && need() > free()) || slBusy() || M.slide && !slReady() || bgOn() && M.backup === "running";
 			const big = bgOn() && M.plan && free() != null && need() > free();
 			$("note").textContent = big ? gb(need() - free()) + " too much for " + (isPlan() ? "a " + M.size + " GB card." : "this card.") : bgOn() && M.backup === "running" ? "You can swap cards when the backup is done." : "";
-			$("note").classList.toggle("warn", !!big);
+			if (!$("note").textContent && M.plan && state.games.error && !state.games.scan) { $("note").textContent = sentence(state.games.error); $("note").classList.add("warn"); }
+			else $("note").classList.toggle("warn", !!big);
 		} else if (state.step === "imp-swap") {
 			const p = problem("imp-swap", selected()), big = !p && over();
 			nx.disabled = !!p || big;
@@ -1692,8 +1750,17 @@
 	}
 	tall.addEventListener("change", () => bkDraw());
 	let bkKey = "", bkAsk = false, bkOn = false;
-	const offBytes = () => M.plan ? M.plan.items.reduce((t, it) => t + it.bytes, 0) - kept().reduce((t, it) => t + it.bytes, 0) : 0;
-	const leftSay = () => { const s = Math.max(0, (usedOf(M.from) || 0) - offBytes()) * (1 - (M.pct || 0) / 100) * 2 / 60e6, m = Math.round(s / 60); return m < 1 ? "under 1 min left" : m < 60 ? "about " + m + " min left" : "about " + Math.floor(m / 60) + " hr " + (m % 60 ? m % 60 + " min " : "") + "left"; };
+	// How long the backup has left, by its own speed so far (nothing said for its first seconds): copied from the card,
+	// then read back from this computer, each at its own (until the second has one, the card's)
+	const leftSay = () => {
+		const b = M.bk, now = performance.now();
+		if (!b || now - b.first < 5000 || b.done <= b.from && !b.rate) return "";
+		const rate = now - b.t0 > 3000 && b.done > b.from ? (b.done - b.from) / (now - b.t0) * 1000 : b.rate;
+		if (!rate) return "";
+		const m = Math.round((b.total - b.done) / rate / 60);
+		return m < 1 ? "under 1 min left" : m < 60 ? "about " + m + " min left" : "about " + Math.floor(m / 60) + " hr " + (m % 60 ? m % 60 + " min " : "") + "left";
+	};
+	const dotLeft = () => { const l = leftSay(); return l ? " · " + l : ""; };
 	function bkDraw() {
 		const run = M.backup === "running", on = bgOn() && state.screen === "main" && run;
 		if (!run) bkAsk = false;
@@ -1712,7 +1779,7 @@
 			bkf.replaceChildren(...(bkAsk ? [h("b", { text: "Stop the backup?" }), h("span", { class: "bkf-t", text: "What's been copied is deleted." }), h("button", { type: "button", id: "bkf-no", text: "Keep Going" }), h("button", { type: "button", id: "bkf-yes", text: "Stop" })]
 				: [h("b", { text: "Backing up the " + nm }), h("span", { class: "imp-bar bkf-bar" }, h("i")), h("span", { class: "bkf-t", id: "bkf-left" }), h("button", { type: "button", id: "bkf-stop", text: "Stop" })]));
 			if (!still1()) for (const x of bkf.children) x.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 260, easing: "ease-out" }); }
-		const i = bkf.querySelector(".bkf-bar i"), l = $("bkf-left"), t = (M.pct || 0) + "% · " + leftSay();
+		const i = bkf.querySelector(".bkf-bar i"), l = $("bkf-left"), t = (M.pct || 0) + "%" + dotLeft();
 		if (i) i.style.width = (M.pct || 0) + "%";
 		if (l && l.textContent !== t) l.textContent = t;
 	}
@@ -1735,12 +1802,18 @@
 		if (!M.picked) return l;
 		const page = state.screen !== "main", run = M.backup === "running", nm = M.from && M.from.os ? M.from.os + " card" : "Card", c = nm === "Card" ? "the card" : "the " + nm;
 		if (slow("read", !page && !run && (looking.size > 0 || M.reading || !!M.linuxBusy))) l.push({ key: "mig-read", state: "down", label: "Reading " + (M.reading || M.linuxBusy ? c : "the card"), pct: "", frac: 0.25, title: "Reading what's on the card." });
-		if (run) l.push({ key: "backup", state: "down", label: "Backup ·", pct: (M.pct || 0) + "%", frac: (M.pct || 0) / 100, title: "Backing up " + c + " to this computer · " + (M.pct || 0) + "% · " + leftSay() });
+		if (run) l.push({ key: "backup", state: "down", label: "Backup ·", pct: (M.pct || 0) + "%", frac: (M.pct || 0) / 100, title: "Backing up " + c + " to this computer · " + (M.pct || 0) + "%" + dotLeft() });
 		else if (!page && bgOn()) l.push({ key: "backup", state: "done", label: "Backup done", pct: "", frac: 1, title: gb(M.from.backedUp.bytes) + " saved in " + M.from.backedUp.path });
 		const m = M.slide && !page && !slBusy() ? zMeasDone() : [0, 0];
 		if (slow("space", m[0] < m[1])) l.push({ key: "space", state: "down", label: "Calculating space ·", pct: m[0] + " of " + m[1], frac: m[0] / Math.max(1, m[1]), title: "Compressing a sample of each game to work out the space saved." });
 		return l;
 	};
+	// (Restore last session is for Add Files' choices: kept from a migration, its lists came back as games to add, without
+	// the saves and the rest. Copied again, a game already on the card is known, and isn't copied twice)
+	const sn = sessionNow;
+	sessionNow = function () { return M.picked ? null : sn(); };
+	const sm = sessionMark;
+	sessionMark = function (unfinished) { if (!M.picked) sm(unfinished); };
 	const rn2 = renderNow;
 	renderNow = function () { rn2(); revDraw(); bkDraw(); };
 	// Easy | Advanced, where Add Files has it (the same switch): Advanced opens Add Files' Advanced page, filled in
@@ -1765,7 +1838,8 @@
 		const on = M.on[k] === false, g = state.games;
 		M.on[k] = on;
 		if (!M.adv) return;
-		if (k === "games" && g.scan) {
+		if (k === "art" || k === "fav") mediaTurn(k, on);
+		else if (k === "games" && g.scan) {
 			if (!on) { held.games = new Set(g.on); g.on.clear(); }
 			else for (const x of addable()) if (held.games ? held.games.has(x.id) : x.card === "new") g.on.add(x.id);
 		} else if (AV_ON.includes(k)) {
@@ -1849,7 +1923,7 @@
 		if (!t.closest) return;
 		if (t.closest("#next") && M.picked && M.pick && state.step === M.pick) { e.stopPropagation(); sfx("next"); popClose(); go("imp-sum"); M.pick = false; return render(); }
 		const pk = t.closest("[data-one-pick]");
-		if (pk) { e.stopPropagation(); sfx("next"); if (!M.adv) state.games.sort = { key: "size", dir: -1 }; M.chose = true; openPage("games");
+		if (pk) { e.stopPropagation(); sfx("next"); if (!M.chose) state.games.sort = { key: "size", dir: -1 }; M.chose = true; openPage("games");
 			return void setTimeout(() => $("src-files").click(), 0); }
 		if (t.closest("[data-one-comp]")) { e.stopPropagation(); return slTurn(); }
 		if (t.closest("[data-one-comp]")) {

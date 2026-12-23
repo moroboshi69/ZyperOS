@@ -45,6 +45,8 @@ pub enum Kind {
     Bios,
     MenuMusic,
     Music,
+    /// A ZyperOS card's Audiobooks: no other system has a folder for them
+    Audiobook,
     Video,
     Art,
     Gamelist,
@@ -504,6 +506,9 @@ pub fn plan(r: &Reader, os: Option<Os>, games: &str) -> Plan {
     }
     for d in p.music.iter().filter_map(|d| find(r, d)) {
         plain(r, &d, "Music", Kind::Music, &mut plan, false);
+    }
+    if let Some(d) = find(r, "audiobooks").filter(|_| os == Some(Os::ZyperOS)) {
+        plain(r, &d, "Audiobooks", Kind::Audiobook, &mut plan, false);
     }
     for d in p.video.iter().filter_map(|d| find(r, d)) {
         plain(r, &d, "Videos", Kind::Video, &mut plan, false);

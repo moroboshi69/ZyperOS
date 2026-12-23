@@ -14,7 +14,6 @@ pub const GAMES: &str = "games";
 pub const BIOS: &str = "bios";
 pub const IMAGE: &str = "image";
 pub const PICO8: &str = "pico8";
-pub const KEEP: &str = "keep";
 pub const BACKUP: &str = "backup";
 pub const REPLACE: &str = "replace";
 pub const MISSING: &str = "missing";

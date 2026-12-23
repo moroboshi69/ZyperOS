@@ -565,7 +565,7 @@ function openGames(card) {
 	if (!state.afterWrite || !card || card.volume || !card.started || state.opened) return;
 	state.opened = true;
 	invoke("open_games", { card: card.id }).then(
-		() => refresh(),
+		() => refresh().then(() => { if (state.opened) state.opened = "done"; }),
 		(e) => { state.openError = sentence(String(e)); render(); },
 	);
 }
@@ -638,7 +638,17 @@ function gamesHead(c) {
 // the games sent
 function chainCard(card) {
 	const ch = state.chain;
-	if (!ch || !card) return;
+	if (!ch) return;
+	// Gone, or here with its partition not opened: said, and this goes on by itself once the card is in and open
+	const what = !card ? "gone" : !card.volume && state.opened === "done" ? "shut" : "";
+	if (what !== (ch.what || "")) {
+		ch.what = what;
+		$("phase").textContent = what === "gone" ? "The card was removed" : "Opening ZYPEROS";
+		$("detail").textContent = what === "gone" ? "Insert it again to copy your files."
+			: what ? "This computer hasn't opened the card yet. If it doesn't, remove the card, then insert it again." : "Copying your files next.";
+		if (what === "gone") sfx("warn");
+	}
+	if (!card) { state.opened = false; return; }
 	if (state.openError) {
 		state.chain = null;
 		finish({ ok: false, cancelled: false, message: state.openError });
@@ -699,7 +709,26 @@ function toGames() {
 }
 
 function gamesAble(card) {
-	return !!(card && !card.locked && (card.flash_drive ? card.handheld : card.device && card.started && card.os === "ZyperOS"));
+	return !!(card && !card.locked && (card.flash_drive ? card.handheld : card.device && card.started && (card.os === "ZyperOS" || !card.volume)));
+}
+
+// A ZyperOS card picked whose games partition isn't mounted (seen by its
+// partitions' names alone): the installer opens it, once each time the card
+// goes in. Until then, and where it can't be opened, its Add games tile is
+// grayed and says why (gamesBlocked)
+const CARD_OPEN = { id: null, state: "" };
+function openCard(card) {
+	const shut = card && !card.volume && !card.flash_drive && !card.locked && card.device && card.started;
+	if (!shut) {
+		if (!card || card.volume) CARD_OPEN.id = null;
+		return;
+	}
+	if (state.afterWrite || state.screen !== "main" || CARD_OPEN.id === card.id) return;
+	CARD_OPEN.id = card.id;
+	CARD_OPEN.state = "opening";
+	const done = () => { if (CARD_OPEN.id === card.id) { CARD_OPEN.state = "shut"; render(); } };
+	// (opened: the next look has its volume, and what's on it)
+	invoke("open_games", { card: card.id }).then(() => refresh(), () => {}).then(done);
 }
 
 // Why Add games can't be done on this card, or null if it can
@@ -707,6 +736,8 @@ function gamesBlocked(card) {
 	if (!card) return null;
 	const device = card.flash_drive ? card.handheld.device : card.device;
 	if (!cardFor(device, state.device)) return otherDevice(card);
+	if (!card.volume && !card.flash_drive) return CARD_OPEN.id === card.id && CARD_OPEN.state === "opening" ? "Opening the card…"
+		: "This computer can't open the card. Eject it, then insert it again.";
 	if (!card.volume) return NOT_MOUNTED;
 	return null;
 }
@@ -1839,6 +1870,7 @@ function renderNow() {
 	if (state.action === "games" && !gamesAble(card) && !state.afterWrite) state.action = null;
 	if (state.action !== "drive" && state.action !== "games" && card && card.flash_drive) state.action = defaultAction(card);
 	askDrive(card);
+	openCard(card);
 	openGames(card);
 	// A step with nothing to ask now: the one before it
 	if (state.screen === "main" && !applies(state.step, card)) {
@@ -3623,14 +3655,14 @@ const measureKey = (x) => x.path + "\n" + x.bytes;
 function measuredOf(x) {
 	return MEASURED.get(measureKey(x)) || null;
 }
-// The next game listed on Compress to become a .hive, not measured yet: one
+// The next game listed on Compress to become a .hive or .chd, not measured yet: one
 // at a time, while the page is up
 function measureNext() {
 	const g = state.games;
 	const sl = !!(window.zSlide && window.zSlide());
 	if (state.step !== "compress" && !sl || measureNext.busy || !g.scan) return;
 	const x = (sl ? zSlideGames() : (g.compressIds || []).map((id) => g.scan.games[id]))
-		.find((x) => x && (sl || makeOf(x) === "hive") && !(x.info && x.info.unknown) && !MEASURED.has(measureKey(x)) && !measureNext.failed.has(measureKey(x)));
+		.find((x) => x && (sl || madeOf(makeOf(x))) && !(x.info && x.info.unknown) && !MEASURED.has(measureKey(x)) && !measureNext.failed.has(measureKey(x)));
 	if (!x) return;
 	measureNext.busy = true;
 	const scan = g.scan.id;
@@ -3641,7 +3673,9 @@ function measureNext() {
 		.finally(() => { measureNext.busy = false; render(); measureNext(); });
 }
 measureNext.failed = new Set();
-const zSlideGames = () => picked().map((x) => x.game).filter((x) => makesOf(x).includes("hive") && !(x.info && x.info.unknown));
+// (a .chd's size is measured as a .hive's is: convert.rs)
+const madeOf = (m) => m === "hive" || m === "chd";
+const zSlideGames = () => picked().map((x) => x.game).filter((x) => makesOf(x).some(madeOf) && !(x.info && x.info.unknown));
 const zMeasDone = () => { const all = new Set(zSlideGames().map(measureKey)); return [[...all].filter((k) => MEASURED.has(k) || measureNext.failed.has(k)).length, all.size]; };
 window.zPlain = () => picked().filter((x) => !convertible(x.game)).reduce((n, x) => n + estimateOf(x.game, makeOf(x.game), presetOf(x.game)), 0);
 let indexedFor = null;
@@ -3649,7 +3683,7 @@ let indexedFor = null;
 window.zMeasured = () => {
 	const g = state.games;
 	if (g.scanning || !g.scan || g.compressScan !== g.scan) return null;
-	const all = new Set(g.compressIds.map((id) => g.scan.games[id]).filter((x) => x && makeOf(x) === "hive" && !(x.info && x.info.unknown)).map(measureKey));
+	const all = new Set(g.compressIds.map((id) => g.scan.games[id]).filter((x) => x && madeOf(makeOf(x)) && !(x.info && x.info.unknown)).map(measureKey));
 	return all.size > 1 ? [[...all].filter((k) => MEASURED.has(k) || measureNext.failed.has(k)).length, all.size] : null;
 };
 window.zIndexed = () => {
@@ -3658,7 +3692,7 @@ window.zIndexed = () => {
 	if (!g.scan) return !g.paths.length && AV_KINDS.some((k) => (state.av.items[k] || []).length > 0);
 	if (indexedFor === g.scan) return true;
 	if (g.compressScan !== g.scan || measureNext.busy) return false;
-	if (g.compressIds.map((id) => g.scan.games[id]).some((x) => x && makeOf(x) === "hive" && !(x.info && x.info.unknown) && !MEASURED.has(measureKey(x)) && !measureNext.failed.has(measureKey(x)))) return false;
+	if (g.compressIds.map((id) => g.scan.games[id]).some((x) => x && madeOf(makeOf(x)) && !(x.info && x.info.unknown) && !MEASURED.has(measureKey(x)) && !measureNext.failed.has(measureKey(x)))) return false;
 	indexedFor = g.scan;
 	return true;
 };
@@ -10709,6 +10743,7 @@ function finish(f) {
 		if (mig && mig.dreamcastFull && mig.dreamcastFull.length) parts.push(plural(mig.dreamcastFull.length, "Dreamcast save", "Dreamcast saves") + " not copied: the memory card is full");
 		if (mig && mig.dreamcastGames && mig.dreamcastGames.length) parts.push(plural(mig.dreamcastGames.length, "VMU game", "VMU games") + " not copied");
 		if (mig && mig.playstationFull && mig.playstationFull.length) parts.push(plural(mig.playstationFull.length, "PlayStation save", "PlayStation saves") + " not copied: memory card 2 is full");
+		if (mig && mig.unreadable && mig.unreadable.length) parts.push(plural(mig.unreadable.length, "picture", "pictures") + " not copied: can't be read");
 		const failed = sent ? sent.failed : [];
 		// Games with no cover, and why: none that fits, or GitHub not reached
 		const noCover = sent && sent.noCover && sent.noCover.length ? " No box art for " + sent.noCover.map(([n, why]) => n + " (" + why + ")").join("; ") + "." : "";
@@ -10749,6 +10784,7 @@ function finish(f) {
 			$("finished-what").textContent = cardLine + (parts.length ? parts.join(" · ") : "") + failLine + biosLine + avLine + avAs + mediaLine + asWas + noCover;
 			// What to do next, on its own line
 			$("finished-how").textContent = (!sent || !sent.copied) && !(mig && mig.copied) ? ""
+				: job.updated ? "Insert the card in " + where + " and turn it on. The games, music and saves already on it are kept."
 				: job.installed ? "Insert the card in " + where + " and turn it on. It starts directly into ZyperOS's setup."
 				: flash ? "They're on their systems' shelves on " + where + "."
 				: "Insert the card in " + where + " and turn it on: the games are on their systems' shelves.";
@@ -10790,7 +10826,7 @@ function finish(f) {
 			zy.classList.add("tilt");
 		} else {
 			$("finished-title").textContent = f.cancelled ? "Stopped" : "That didn't work";
-			head.textContent = f.cancelled ? (parts.length ? "Stopped: " + parts.join(" · ") + "." : "Nothing was written.")
+			head.textContent = f.cancelled ? (parts.length ? "Stopped: " + parts.join(" · ") + "." : job.updated ? "ZyperOS is updated. No files were copied." : job.installed ? "ZyperOS is installed. No files were copied." : "Nothing was written.")
 				: f.message || "Something went wrong.";
 			head.classList.toggle("bad", !f.cancelled);
 			$("finished-what").textContent = failLine.trim() + (failLine ? " " : "") + "A game cut short leaves nothing behind. Go back to add the remaining games.";
@@ -10879,6 +10915,14 @@ function finish(f) {
 
 $("cancel").addEventListener("click", () => {
 	$("cancel").disabled = true;
+	// Between ZyperOS and its files (chainGames) no job runs: stopped here
+	if (state.chain && !state.install) {
+		const job = state.chain.job;
+		state.chain = null;
+		state.job = { ...job, action: "games", installed: true, updated: job.action === "update", copied: false };
+		finish({ ok: false, cancelled: true, message: "" });
+		return;
+	}
 	$("phase").textContent = "Stopping";
 	invoke("cancel");
 });
@@ -12677,6 +12721,7 @@ function demo() {
 					: [{ path: ".system", reason: "NextUI's own files", files: 812 }, { path: "Roms/Pico-8 (P8)", reason: "Not a system ZyperOS has", files: 9 }];
 				return new Promise((ok) => setTimeout(() => ok({ items, skipped, rows, notes: [] }), 400));
 			}
+			case "import_art_shares": return new Promise((ok) => setTimeout(() => ok({ png: { original: 1, lossless: 0.8, sharp: 0.45, balanced: 0.35, smallest: 0.22 }, jpeg: { original: 1.4, lossless: 1.4, sharp: 0.7, balanced: 0.55, smallest: 0.35 } }), 500));
 			case "import_backup_parent": return Promise.resolve(["/Users/you/Documents/ZyperOS Backups", /[?&]tight/.test(location.search) ? 41e9 : 182536110080]);
 			case "import_pick_folder": return Promise.resolve("/Users/you/Documents/ZyperOS Backups/NextUI card 2026-12-20");
 			case "import_backup": {
@@ -12791,7 +12836,6 @@ function demo() {
 			case "tags_write": case "card_make_m3u": return Promise.resolve(null);
 			case "pick_missing_file": return Promise.resolve("/Users/you/Games/" + args.name.split("/").pop());
 			case "card_add_missing": return new Promise((ok) => setTimeout(() => { (demo.added = demo.added || new Set()).add(args.name); ok(); }, 400));
-			case "pick_keep_folder": return Promise.resolve("/Users/you/Games/Compressed");
 			// What the card has: the games found on it, and 2 GB free
 			// (?full for 200 MB)
 			// (as main.rs: the look asked for, or it changed; a game not in it, refused)

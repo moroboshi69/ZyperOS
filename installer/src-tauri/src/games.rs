@@ -1945,6 +1945,8 @@ impl Job {
     pub fn bytes(&self) -> u64 {
         let info = convert::info(&self.conv);
         match self.make {
+            // (a disc not read yet has no size made: room for it as it is)
+            Make::Hive | Make::Chd if info.unknown => self.found.units.iter().flat_map(|u| &u.files).map(|f| on_disk(f.2)).sum(),
             Make::Same => self.found.units.iter().flat_map(|u| &u.files).map(|f| on_disk(f.2)).sum(),
             Make::Hive => info.hive.get(&self.preset).copied().unwrap_or(0),
             Make::Chd => info.chd,

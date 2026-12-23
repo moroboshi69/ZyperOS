@@ -330,6 +330,8 @@ async fn import_backup(app: AppHandle, source: migsource::Source, parent: String
     let stop = app.state::<BackupStop>().0.clone();
     stop.store(false, Ordering::SeqCst);
     tauri::async_runtime::spawn_blocking(move || {
+        // (a card can take hours: the computer sleeping would stop it)
+        let _awake = Awake::hold();
         let mut last = std::time::Instant::now();
         migbackup::backup(&source, Path::new(&parent), &name, &mut |done, total| {
             if done == total || last.elapsed().as_millis() >= 200 {
@@ -342,13 +344,12 @@ async fn import_backup(app: AppHandle, source: migsource::Source, parent: String
     .map_err(|e| e.to_string())?
 }
 
-/// Where Card Backup puts a card: Documents/ZyperOS Backups, made if it
-/// isn't there, and its free bytes
+/// Where Card Backup puts a card: Documents/ZyperOS Backups, and the free
+/// bytes for it. Not made here: only a backup makes it (migbackup.rs)
 #[tauri::command]
 fn import_backup_parent(app: AppHandle) -> Result<(String, Option<u64>), String> {
     let d = app.path().document_dir().map_err(|e| e.to_string())?.join("ZyperOS Backups");
-    std::fs::create_dir_all(&d).map_err(|e| format!("{}: {e}", d.display()))?;
-    let free = portmaster::free_bytes(&d);
+    let free = migbackup::free_for(&d);
     Ok((d.to_string_lossy().into_owned(), free))
 }
 
@@ -360,6 +361,18 @@ async fn import_pick_folder(app: AppHandle) -> Result<Option<String>, String> {
         let picked = pickers::start(&app, pickers::BACKUP, app.dialog().file().set_title("Choose the card's backup")).blocking_pick_folder();
         let picked = picked.map(|p| p.into_path().map_err(|e| format!("Opening that: {e}"))).transpose()?;
         Ok(picked.map(|p| p.to_string_lossy().into_owned()))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// How small a source's box art gets at each level, from a sample of
+/// `files` (as import_plan names them): shrink::cover_shares
+#[tauri::command]
+async fn import_art_shares(source: migsource::Source, files: Vec<String>) -> Result<shrink::CoverShares, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let r = migsource::Reader::open(&source)?;
+        Ok(shrink::cover_shares(&files, &|p| r.read(p)))
     })
     .await
     .map_err(|e| e.to_string())?
@@ -602,7 +615,7 @@ impl Awake {
         {
             match std::process::Command::new("/usr/bin/caffeinate").args(["-i", "-w", &std::process::id().to_string()]).spawn() {
                 Ok(c) => return Awake(Some(c)),
-                Err(e) => log_line!("caffeinate: {e}: the computer may sleep while the games are copied"),
+                Err(e) => log_line!("caffeinate: {e}: the computer may sleep during this"),
             }
         }
         Awake(None)
@@ -1322,24 +1335,6 @@ async fn pick_av(app: AppHandle, kind: audio::Kind, folders: bool) -> Result<Vec
             .into_iter()
             .map(|p| p.into_path().map(|p| p.to_string_lossy().into_owned()).map_err(|e| format!("Opening that: {e}")))
             .collect()
-    })
-    .await
-    .map_err(|e| e.to_string())?
-}
-
-/// Add games: the folder games made into something are kept in
-#[tauri::command]
-async fn pick_keep_folder(app: AppHandle) -> Result<Option<String>, String> {
-    use tauri_plugin_dialog::DialogExt;
-    tauri::async_runtime::spawn_blocking(move || {
-        let picked = pickers::start(&app, pickers::KEEP, app.dialog().file().set_title("Choose where to keep the compressed games")).blocking_pick_folder();
-        // (where they're kept: that folder itself, to open in next time)
-        if let Some(d) = picked.as_ref().and_then(|p| p.as_path()) {
-            pickers::keep(&app, pickers::KEEP, d);
-        }
-        picked
-            .map(|p| p.into_path().map(|p| p.to_string_lossy().into_owned()).map_err(|e| format!("Opening that: {e}")))
-            .transpose()
     })
     .await
     .map_err(|e| e.to_string())?
@@ -4545,11 +4540,10 @@ fn main() {
             }
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![test_build, import_detect, import_detect_in, import_card_parts, import_card_games, import_card_av, import_plan, import_backup, import_backup_stop, import_backup_delete, import_backup_parent, import_pick_folder, card_add_save, card_add_state, card_restore_save, card_state_picture, picked_picture, pick_save_file, pick_state_files, list_cards, latest_zyperos, installer_update, download_update,
+        .invoke_handler(tauri::generate_handler![test_build, import_detect, import_detect_in, import_card_parts, import_card_games, import_card_av, import_plan, import_backup, import_backup_stop, import_art_shares, import_backup_delete, import_backup_parent, import_pick_folder, card_add_save, card_add_state, card_restore_save, card_state_picture, picked_picture, pick_save_file, pick_state_files, list_cards, latest_zyperos, installer_update, download_update,
                                                  restart_to_update, open_installer_releases, log_path, show_log, log_page, music_there, check_image, pick_image, pick_bios, find_bios, card_bios_delete, bios_info, card_usage, index_card, session::session_load, session::session_save, session::session_clear, games_room, measure_game, pm_prefetch, pm_prefetch_stop, session::made_kept, session::made_clear, pause_compressing, compress_ahead, track_open, track_read, track_close, cover_bytes, handheld_screen, compress_ahead_av, pick_av, scan_audio, card_audio, card_audio_delete, audio_bytes, video_encoder, open_games, eject_card, card_av_files, card_apply_changes, card_make_m3u, m3u_plan,
                                                  check_pico8, pick_pico8, portmaster_latest, boards, panels, start,
                                                  cancel, prefetch, prefetch_stop, handheld_release, pick_games, scan_games, card_games, art_fetch, art_kept, art_forget, pick_art_file, card_art_put, card_art_remove, pick_video_file, card_video_put, card_video_remove, card_game_info, card_media, card_badge, game_sha1, game_tracks, game_check, show_game, scan_media, scan_details, card_delete, card_rename, card_title, card_set, card_details, backup_folder, pick_backup_folder, card_backup, card_backup_stop, show_backup, game_parts, game_save_music, card_compress_offer, card_compress, card_compress_stop, pick_replace_file, card_replace_preview, card_replace, card_replace_stop, pick_missing_file, card_add_missing, scummvm_info, card_scummvm, card_scummvm_save, stop_scan,
-            pick_keep_folder,
             tags::tags_read, tags::tags_cover, tags::tags_write, soundfix::video_sound_check, soundfix::video_sound_fix, soundfix::card_sound_check, soundfix::card_sound_fix,
             games_check,
                                                  game_on_card,

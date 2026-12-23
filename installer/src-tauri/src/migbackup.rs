@@ -46,6 +46,12 @@ fn all_files(r: &Reader) -> Vec<(String, u64)> {
     out
 }
 
+/// The free bytes there would be in folder `dir`, whether it's there yet or
+/// not: those of the nearest folder over it that is
+pub fn free_for(dir: &Path) -> Option<u64> {
+    dir.ancestors().find(|d| d.is_dir()).and_then(crate::portmaster::free_bytes)
+}
+
 /// A size as the page says it: "3.2 GB", "540 MB"
 fn size_text(b: u64) -> String {
     if b >= 1_000_000_000 {
@@ -93,7 +99,7 @@ pub fn backup(src: &Source, parent: &Path, name: &str, progress: &mut dyn FnMut(
     let r = Reader::open(src)?;
     let files = all_files(&r);
     let bytes: u64 = files.iter().map(|(_, b)| b).sum();
-    if let Some(free) = crate::portmaster::free_bytes(parent) {
+    if let Some(free) = free_for(parent) {
         if free < bytes {
             return Err(format!(
                 "This computer has {} free there, and the card's files need {}.",
@@ -190,6 +196,9 @@ mod tests {
         // stopped: nothing left
         let stopped = backup(&Source::Folder { path: card }, &parent, "Stopped", &mut |_, _| {}, &AtomicBool::new(true));
         assert!(stopped.is_err() && !parent.join("Stopped").exists());
+        // the room asked of a folder not there yet, which stays not there
+        let later = base.join("later/ZyperOS Backups");
+        assert!(free_for(&later).is_some_and(|b| b > 0) && !base.join("later").exists());
         // only its own deleted
         assert!(delete(&base.join("card")).is_err() && base.join("card").exists());
         delete(&b.path).unwrap();

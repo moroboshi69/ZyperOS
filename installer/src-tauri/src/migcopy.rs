@@ -30,12 +30,17 @@ use serde::{Deserialize, Serialize};
 use crate::games::{put_file, put_many};
 use crate::migplan::{collection_line, n64_join, unrzip, Convert, Item, Kind};
 use crate::migsource::{Reader, Source};
+use crate::shrink::{cover_from, is_jpeg, CoverLevel};
 
 /// What the page sends: the source and the plan's items the player kept
 #[derive(Deserialize, Clone, Debug)]
 pub struct Migration {
     pub source: Source,
     pub items: Vec<Item>,
+    /// How far its box art is made smaller (Compression Settings), as Add
+    /// Files' is; None: as it is, a JPEG a PNG all the same
+    #[serde(rename = "coverLevel", default)]
+    pub cover_level: Option<CoverLevel>,
 }
 
 /// What was done
@@ -55,6 +60,8 @@ pub struct Sent {
     /// PlayStation saves left out: slot 2's card had too few free blocks (psmc.rs)
     #[serde(rename = "playstationFull")]
     pub playstation_full: Vec<String>,
+    /// Pictures left out: JPEGs that can't be read, so can't be made the PNG ZyperOS draws
+    pub unreadable: Vec<String>,
 }
 
 /// The library tables, as src/db.c makes them (SCHEMA, GAMES_SCHEMA, USER_TITLES_SCHEMA, SS_MISS_SCHEMA)
@@ -220,17 +227,33 @@ fn converted(r: &Reader, it: &Item) -> Result<Option<Vec<u8>>, String> {
             let parts: Vec<(&str, &[u8])> = read.iter().map(|(x, d)| (x.as_str(), d.as_slice())).collect();
             Some(n64_join(&parts))
         }
-        Some(Convert::Png) => {
-            let img = image::load_from_memory(&r.read(&it.from)?).map_err(|e| format!("{}: {e}", it.from))?;
-            let mut out = std::io::Cursor::new(Vec::new());
-            img.write_to(&mut out, image::ImageFormat::Png).map_err(|e| format!("{}: {e}", it.from))?;
-            Some(out.into_inner())
-        }
+        // (box art, made in write: picture)
+        Some(Convert::Png) => None,
         Some(Convert::Lines) => {
             let text = String::from_utf8_lossy(&r.read(&it.from)?).into_owned();
             Some(text.lines().map(collection_line).collect::<Vec<_>>().join("\n").into_bytes())
         }
     })
+}
+
+/// A picture's bytes, made as Add Files makes a cover's (shrink.rs): None
+/// for one that goes as it is, a PNG that can't be drawn among them. Err:
+/// a JPEG that can't
+fn picture(r: &Reader, it: &Item, level: Option<CoverLevel>) -> Result<Option<Vec<u8>>, String> {
+    let jpeg = is_jpeg(Path::new(&it.from));
+    if !jpeg && level.is_none() {
+        return Ok(None);
+    }
+    match cover_from(&r.read(&it.from)?, jpeg, level) {
+        Err(_) if !jpeg => Ok(None),
+        made => made,
+    }
+}
+
+/// Whether an item is a picture of box art: made smaller, or a PNG
+fn is_picture(it: &Item) -> bool {
+    let end = it.from.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default();
+    it.kind == Kind::Art && matches!(end.as_str(), "png" | "jpg" | "jpeg")
 }
 
 /// A collection's lines added to the one on the card, each game once
@@ -377,6 +400,20 @@ pub fn write(
             _ => {}
         }
         let mut bytes = converted(&r, it)?;
+        if is_picture(it) && (it.convert.is_some() || m.cover_level.is_some() && !is_jpeg(Path::new(&it.from))) {
+            // (one there already is the card's: not made again to be compared)
+            if to.exists() {
+                continue;
+            }
+            match picture(&r, it, m.cover_level) {
+                Ok(b) => bytes = b,
+                Err(e) => {
+                    log_line!("{}: {e}", it.from);
+                    sent.unreadable.push(it.from.clone());
+                    continue;
+                }
+            }
+        }
         if it.kind == Kind::State && !it.to.ends_with(".state") {
             // a state's picture, after its state
             let state = it.to.strip_suffix(".bmp").map(|b| format!("{b}.state")).unwrap_or_default();
@@ -509,7 +546,7 @@ mod tests {
         let src = Source::Folder { path: old.clone() };
         let r = Reader::open(&src).unwrap();
         let p = plan(&r, Some(Os::MinUI), "Roms");
-        let m = Migration { source: src, items: p.items.into_iter().filter(|i| i.kind != Kind::Game).collect() };
+        let m = Migration { source: src, cover_level: None, items: p.items.into_iter().filter(|i| i.kind != Kind::Game).collect() };
         let sent = write(&card, &m, &cache, true, &mut |_, _| {}, &|| false).unwrap();
         let read = |p: &str| std::fs::read(card.join(p)).unwrap();
         assert_eq!(read("Saves/Game Boy Advance/Golden Sun.srm"), b"newer save");
@@ -558,7 +595,7 @@ mod tests {
             let src = Source::Folder { path: old.clone() };
             let p = plan(&Reader::open(&src).unwrap(), Some(os), "");
             assert!(!p.skipped.iter().any(|s| s.reason.contains("PSP")), "{os:?}: {:?}", p.skipped);
-            let m = Migration { source: src, items: p.items.into_iter().filter(|i| i.kind == Kind::Save).collect() };
+            let m = Migration { source: src, cover_level: None, items: p.items.into_iter().filter(|i| i.kind == Kind::Save).collect() };
             assert_eq!(m.items.len(), 9, "{os:?}");
             let sent = write(&card, &m, &card, false, &mut |_, _| {}, &|| false).unwrap();
             let read = |p: &str| std::fs::read(card.join(p)).unwrap();
@@ -610,7 +647,7 @@ mod tests {
         let p = plan(&Reader::open(&src).unwrap(), Some(Os::ZyperOS), "Roms");
         let row = p.rows.iter().find(|r| r.kind == Kind::Save).unwrap();
         assert_eq!(row.files, 2, "the clock and the backup aren't saves");
-        let m = Migration { source: src, items: p.items.into_iter().filter(|i| matches!(i.kind, Kind::Save | Kind::State)).collect() };
+        let m = Migration { source: src, cover_level: None, items: p.items.into_iter().filter(|i| matches!(i.kind, Kind::Save | Kind::State)).collect() };
         assert!(m.items.iter().all(|i| i.shelf.as_deref() == Some("GBA")), "{:?}", m.items);
         write(&card, &m, &card, false, &mut |_, _| {}, &|| false).unwrap();
         let read = |p: &str| String::from_utf8(std::fs::read(card.join(p)).unwrap()).unwrap();
@@ -670,7 +707,7 @@ mod tests {
         drop(n);
         let src = Source::Folder { path: old.clone() };
         let p = plan(&Reader::open(&src).unwrap(), Some(Os::ZyperOS), "Roms");
-        let m = Migration { source: src, items: p.items.into_iter().filter(|i| i.kind == Kind::Library).collect() };
+        let m = Migration { source: src, cover_level: None, items: p.items.into_iter().filter(|i| i.kind == Kind::Library).collect() };
         assert_eq!(m.items.len(), 1);
         write(&card, &m, &card.join(".cache"), false, &mut |_, _| {}, &|| false).unwrap();
         let n = rusqlite::Connection::open(card.join(lib)).unwrap();
@@ -717,7 +754,7 @@ mod tests {
         let kinds = |k: Kind| p.items.iter().filter(|i| i.kind == k).count();
         assert_eq!((kinds(Kind::Settings), kinds(Kind::Accounts), kinds(Kind::Wifi)), (2, 1, 1), "{:?}", p.items);
         let get = |items: Vec<Item>| {
-            let m = Migration { source: src.clone(), items };
+            let m = Migration { source: src.clone(), cover_level: None, items };
             write(&card, &m, &card.join(".cache"), false, &mut |_, _| {}, &|| false).unwrap();
             let n = rusqlite::Connection::open(card.join(dev).join("zyperos.db")).unwrap();
             let mut st = n.prepare("SELECT key || '=' || value FROM settings ORDER BY key").unwrap();
@@ -760,7 +797,7 @@ mod tests {
         assert_eq!(cards, [("userdata/bios/vmu_save_B1.bin", "Bios/dc/vmu_save_A1.bin", Some(1)),
                            ("userdata/bios/vmu_save_C1.bin", "Bios/dc/vmu_save_A1.bin", Some(1))]);
         assert!(p.items.iter().any(|i| i.kind == Kind::Bios && i.to == "Bios/dc_boot.bin"));
-        let m = Migration { source: src, items: p.items.into_iter().filter(|i| i.kind == Kind::Vmu).collect() };
+        let m = Migration { source: src, cover_level: None, items: p.items.into_iter().filter(|i| i.kind == Kind::Vmu).collect() };
         let sent = write(&card, &m, &card.join(".cache"), false, &mut |_, _| {}, &|| false).unwrap();
         let after = std::fs::read(card.join("Bios/dc/vmu_save_A1.bin")).unwrap();
         assert_eq!(after.len(), crate::vmu::SIZE);
@@ -776,7 +813,7 @@ mod tests {
         put_at(&zy, "Saves/flycast/vmu_save_A1.bin", &vmu(&[("SOULCALIBUR_", 6, 0x01, 5)]));
         let src = Source::Folder { path: zy.clone() };
         let p = plan(&Reader::open(&src).unwrap(), Some(Os::ZyperOS), "Roms");
-        let m = Migration { source: src, items: p.items.into_iter().filter(|i| i.kind == Kind::Vmu).collect() };
+        let m = Migration { source: src, cover_level: None, items: p.items.into_iter().filter(|i| i.kind == Kind::Vmu).collect() };
         write(&card2, &m, &card2.join(".cache"), false, &mut |_, _| {}, &|| false).unwrap();
         assert_eq!(names(&std::fs::read(card2.join("Saves/flycast/vmu_save_A1.bin")).unwrap()), ["SOULCALIBUR_".to_string()]);
         for d in [old, card, zy, card2] {
@@ -815,7 +852,7 @@ mod tests {
         assert_eq!(got, [(Kind::Save, "Saves/PlayStation/Final Fantasy VII (USA).srm", None),
                          (Kind::PsCard, "Saves/pcsx-card2.mcd", Some(1)), (Kind::PsCard, "Saves/pcsx-card2.mcd", Some(2))]);
         assert!(p.skipped.iter().any(|s| s.path.ends_with("Odd_1.mcd") && s.reason == "Not a PlayStation memory card ZyperOS reads"));
-        let m = Migration { source: src, items: p.items.into_iter().filter(|i| matches!(i.kind, Kind::Save | Kind::PsCard)).collect() };
+        let m = Migration { source: src, cover_level: None, items: p.items.into_iter().filter(|i| matches!(i.kind, Kind::Save | Kind::PsCard)).collect() };
         let sent = write(&card, &m, &card.join(".cache"), false, &mut |_, _| {}, &|| false).unwrap();
         assert_eq!(names(&std::fs::read(card.join("Saves/PlayStation/Final Fantasy VII (USA).srm")).unwrap()), ["BASCUS-94163FF7".to_string()]);
         let slot2 = std::fs::read(card.join("Saves/pcsx-card2.mcd")).unwrap();
@@ -850,7 +887,7 @@ mod tests {
         got.sort();
         assert_eq!(got, [(Kind::Game, "Roms/Game Boy Advance/Pokemon.gba"), (Kind::Game, "Roms/PlayStation/Rayman (USA).cue"),
                          (Kind::Save, "Saves/Game Boy Advance/Pokemon.srm"), (Kind::Save, "Saves/PlayStation/Rayman (USA).srm")]);
-        let m = Migration { source: src, items: p.items.into_iter().filter(|i| i.kind == Kind::Save).collect() };
+        let m = Migration { source: src, cover_level: None, items: p.items.into_iter().filter(|i| i.kind == Kind::Save).collect() };
         write(&card, &m, &card.join(".cache"), false, &mut |_, _| {}, &|| false).unwrap();
         assert_eq!(std::fs::read(card.join("Saves/Game Boy Advance/Pokemon.srm")).unwrap(), b"save");
         assert!(crate::psmc::saves(&std::fs::read(card.join("Saves/PlayStation/Rayman (USA).srm")).unwrap()).unwrap()
@@ -870,10 +907,40 @@ mod tests {
         put_at(&old, "Roms/GBA/Game.gba", b"g");
         let src = Source::Folder { path: old.clone() };
         let p = plan(&Reader::open(&src).unwrap(), Some(Os::Onion), "Roms");
-        let m = Migration { source: src, items: p.items.into_iter().filter(|i| i.kind == Kind::Art).collect() };
+        let m = Migration { source: src, cover_level: None, items: p.items.into_iter().filter(|i| i.kind == Kind::Art).collect() };
         write(&card, &m, &card, false, &mut |_, _| {}, &|| false).unwrap();
         let png = std::fs::read(card.join("Roms/Game Boy Advance/.media/Game.png")).unwrap();
         assert_eq!(&png[..8], b"\x89PNG\r\n\x1a\n");
+        std::fs::remove_dir_all(old).unwrap();
+        std::fs::remove_dir_all(card).unwrap();
+    }
+
+    /// Box art at the level chosen, never larger than it was; a JPEG that can't be read left out and named, the rest
+    /// copied all the same; again, nothing of it said
+    #[test]
+    fn box_art_is_made_smaller_as_chosen() {
+        let old = temp("small-art");
+        let card = temp("small-art-card");
+        let mut png = std::io::Cursor::new(Vec::new());
+        image::RgbaImage::from_fn(900, 700, |x, y| image::Rgba([(x / 4) as u8, (y / 3) as u8, ((x * y) / 97) as u8, 255]))
+            .write_to(&mut png, image::ImageFormat::Png).unwrap();
+        put_at(&old, "Roms/GBA/Imgs/Big.png", png.get_ref());
+        put_at(&old, "Roms/GBA/Imgs/Odd.png", b"not a picture");
+        put_at(&old, "Roms/GBA/Imgs/Bad.jpg", b"not a picture");
+        put_at(&old, "Roms/GBA/Big.gba", b"g");
+        let src = Source::Folder { path: old.clone() };
+        let p = plan(&Reader::open(&src).unwrap(), Some(Os::Onion), "Roms");
+        let m = Migration { source: src, cover_level: Some(CoverLevel::Smallest), items: p.items.into_iter().filter(|i| i.kind == Kind::Art).collect() };
+        let sent = write(&card, &m, &card, true, &mut |_, _| {}, &|| false).unwrap();
+        let at = card.join("Roms/Game Boy Advance/.media");
+        let big = std::fs::read(at.join("Big.png")).unwrap();
+        assert!(big.len() < png.get_ref().len());
+        assert_eq!(image::load_from_memory(&big).unwrap().width(), crate::shrink::COVER_EDGE);
+        assert_eq!(std::fs::read(at.join("Odd.png")).unwrap(), b"not a picture");
+        assert!(!at.join("Bad.png").exists());
+        assert_eq!((sent.copied, sent.unreadable), (2, vec!["Roms/GBA/Imgs/Bad.jpg".to_string()]));
+        let again = write(&card, &m, &card, false, &mut |_, _| {}, &|| false).unwrap();
+        assert!(again.copied == 0 && again.left.is_empty(), "{again:?}");
         std::fs::remove_dir_all(old).unwrap();
         std::fs::remove_dir_all(card).unwrap();
     }
@@ -888,7 +955,7 @@ mod tests {
         let src = Source::Ext4 { card: "test-copy".into(), slot: 0 };
         let p = plan(&Reader::open(&src).unwrap(), Some(Os::Rocknix), "roms");
         let card = temp("ext4-card");
-        let m = Migration { source: src, items: p.items };
+        let m = Migration { source: src, cover_level: None, items: p.items };
         let sent = write(&card, &m, &card.join(".cache"), true, &mut |_, _| {}, &|| false).unwrap();
         assert_eq!(std::fs::read(card.join("Roms/Game Boy Advance/Pokemon.gba")).unwrap(), std::fs::read(Path::new(&dir).join("Pokemon.gba")).unwrap());
         assert_eq!(std::fs::read(card.join("Saves/Game Boy Advance/Pokemon.srm")).unwrap(), b"save\n");
