@@ -34,6 +34,7 @@ const zApp = {
 	get avTrackKey() { return avTrackKey; },
 	get avWont() { return avWont; },
 	get basicBiosMissing() { return basicBiosMissing; },
+	get biosNeedOf() { return biosNeedOf; },
 	get biosAllFound() { return biosAllFound; },
 	get bytesUrl() { return bytesUrl; },
 	get cantAdd() { return cantAdd; },
@@ -1654,12 +1655,13 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 	// each game's statuses besides Problem and Duplicate (which the app marks itself): [kind, icon, words]
 	// (worked out once for the list as it is: the rows drawn as it scrolls ask again)
 	const stMemo = { add: null, card: null };
-	const stSig = (card) => { const g = zApp.state.games; return [card ? g.cardGames : g.scan, d.getElementById(card ? "ct-body" : "gt-body")?.dataset.key, biosMissing().map(([b]) => b.tag).join()]; };
+	const stSig = (card) => { const g = zApp.state.games; return [card ? g.cardGames : g.scan, d.getElementById(card ? "ct-body" : "gt-body")?.dataset.key, biosMissing().map(([b]) => b.key).join()]; };
 	const sameSig = (a, b) => a && a.length === b.length && a.every((x, i) => x === b[i]);
 	const gameStatus = (card) => { const k = card ? "card" : "add", sig = stSig(card); if (!sameSig(stMemo[k]?.sig, sig)) stMemo[k] = { sig, o: gameStatus1(card) }; return stMemo[k].o; };
 	const gameStatus1 = (card) => ((() => {
-		const o = {}, miss = new Set(biosMissing().map(([b]) => b.tag));
-		const bios = (x) => miss.has(x.tag) ? [["bios", "⚠", zApp.SHELF_NAME[x.tag] + " BIOS missing: the game won't start until it's added"]] : [];
+		const o = {}, gone = biosMissing(), miss = new Set(gone.map(([b]) => b.key));
+		// (only a game that needs the missing file: a cartridge beside the system's disc games doesn't)
+		const bios = (x) => miss.size && miss.has(zApp.biosNeedOf(x, gone)) ? [["bios", "⚠", zApp.SHELF_NAME[x.tag] + " BIOS missing: the game won't start until it's added"]] : [];
 		if ((card)) {
 			for (const x of zApp.state.games.cardGames || []) {
 				const l = bios(x);
@@ -1982,18 +1984,26 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 				if (m.textContent !== text) m.textContent = text;
 			}
 			// a system missing a BIOS file: ⚠ beside its name
-			const miss = new Map(biosMissing().map(([b]) => [b.tag, b]));
+			const miss = new Map(biosMissing().map(([b]) => [b.tag, b])), hit = new Map();
+			if (miss.size) for (const x of card ? zApp.state.games.cardGames || [] : addable()) {
+				const c = hit.get(x.tag) || [0, 0]; c[1]++; if ((gs[x.id] || []).some((l) => l[0] === "bios")) c[0]++; hit.set(x.tag, c);
+			}
 			for (const g of body.querySelectorAll(".gt-group")) {
-				const tag = g.dataset.group || g.dataset.cgroup;
-				const has = g.querySelector(".mk-bios");
-				if (miss.has(tag) && !has) {
-					const b = miss.get(tag), w2 = d.createElement("button");
-					w2.type = "button"; w2.className = "mk-bios"; w2.textContent = "⚠ BIOS missing";
-					w2.title = "Missing BIOS for " + ((zApp.SHELF_NAME[(tag)]) || tag) + ": " + (b.names || []).join(", ") + ". These games won't start without it. Click to add it.";
-					w2.addEventListener("click", (e) => { e.stopPropagation(); d.getElementById("src-bios").click(); });
-					g.querySelector(".gt-title").after(w2);
-					const gs = g.querySelector(".mk-gst"); if (gs) w2.after(gs);
-				} else if (!miss.has(tag) && has) has.remove();
+				const tag = g.dataset.group || g.dataset.cgroup, b = miss.get(tag), [n, all] = hit.get(tag) || [0, 0];
+				let m = g.querySelector(".mk-bios");
+				if (!b || !n) { if (m) m.remove(); continue; }
+				if (!m) {
+					m = d.createElement("button"); m.type = "button"; m.className = "mk-bios";
+					// (a migration has its own list of them; Add Files, its BIOS panel)
+					m.addEventListener("click", (e) => { e.stopPropagation(); (w.zMigPick && d.querySelector('[data-duo-kind="other"]') || d.getElementById("src-bios")).click(); });
+					g.querySelector(".gt-title").after(m);
+					const s = g.querySelector(".mk-gst"); if (s) m.after(s);
+				}
+				const text = n === all ? "⚠ BIOS missing" : "⚠ " + n.toLocaleString() + (n === 1 ? " game needs a BIOS" : " games need a BIOS");
+				if (m.textContent !== text) m.textContent = text;
+				const off = w.zMigPick && w.zMigBios && w.zMigBios(b) === "off";
+				m.title = "Missing BIOS for " + (zApp.SHELF_NAME[tag] || tag) + ": " + (b.names || []).join(", ") + ". " + (n === 1 ? "This game won't" : "These games won't") + " start without it. "
+					+ (off ? "BIOS files aren't selected. Click to select them." : w.zMigPick ? "It isn't with the files you're migrating." : "Click to add it.");
 			}
 		}
 		chipFilter();
@@ -2007,8 +2017,8 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 	d.addEventListener("click", (e) => {
 		const t = e.target;
 		if (!t.closest || t.closest(".gt-tick, input, .mk-bios, .row-i, .mk-dots")) return;
-		const opener = t.closest(".gt-group, .gt-discs");
-		const body = opener && listBodies().find((b) => b.contains(opener));
+		const opener = t.closest(".gt-group, .gt-discs, #gt-fold");
+		const body = opener && (opener.id === "gt-fold" ? d.getElementById("gt-body") : listBodies().find((b) => b.contains(opener)));
 		if (!body || w.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
 		const view = body.getBoundingClientRect();
 		const before = new Map();

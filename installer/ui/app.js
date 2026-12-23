@@ -2995,7 +2995,7 @@ function renderReview(card) {
 	if (games || plan.gamesNow) for (const [b, n] of biosNeeded()) {
 		if (b.optional || !n) continue;
 		const mine = biosMine(b.key), there = biosOnCard(b.key);
-		if ((mine && mine.good && !state.games.biosSkip.has(b.key)) || (there && there.good)) continue;
+		if ((mine && mine.good && !state.games.biosSkip.has(b.key)) || (there && there.good) || biosComing(b)) continue;
 		left.push({ warn: "Missing " + biosFile(b) + " (" + b.what + "): " + plural(n, "game", "games") + " won't start." });
 	}
 	// An update to a release older than the card's (an image file says no
@@ -3250,6 +3250,20 @@ function biosPicks() {
 		.filter((f) => f && f.good).map((f) => ({ key: f.key, path: f.path }));
 }
 
+// A good copy comes with the migration (migration.js: its BIOS files going to the card)
+function biosComing(b) {
+	return !!window.zMigBios && window.zMigBios(b) === "goes";
+}
+
+// The BIOS file a game needs, by key, or null. A look says it of each game; the card's list has only the game's file, which
+// tells for all but a zipped Famicom Disk System game
+const DISC_FILE = /\.(m3u|chd|cue|ccd|toc|iso|cso|img|pbp|mdf|cbn|bin|mds|hive|gdi|cdi)$/i;
+function biosNeedOf(x, missing) {
+	if (x.needs) return x.needs[x.tag] || null;
+	const f = x.file || "", b = missing.find(([m]) => m.tag === x.tag && (m.key.endsWith("-disc") ? DISC_FILE.test(f) : m.key.endsWith("-fds") ? /\.fds$/i.test(f) : true));
+	return b ? b[0].key : null;
+}
+
 function biosFile(b) {
 	return b.names[0].split("/").pop();
 }
@@ -3273,6 +3287,7 @@ function foldSummaries() {
 		const mine = biosMine(b.key), card = biosOnCard(b.key);
 		if (mine && !mine.good) wrong++;
 		else if (mine && mine.good) { if (!g.biosSkip.has(b.key)) copy++; }
+		else if (biosComing(b)) continue;
 		else if (card && !card.good) wrong++;
 		else if (!card && !b.optional) missing++;
 	}
@@ -3878,14 +3893,21 @@ $("compress-list").addEventListener("click", (e) => {
 	$("compress-list").querySelector('[data-cz-sort="' + k + '"]').focus({ preventScroll: true });
 });
 // a bar opened or closed: what's under it glides to its new place, the games shown fade in
-function czToggle(tag) {
+function czToggle(tag, every) {
 	const box = $("compress-list");
+	if (every) return czFold(czOn() ? czF.shut.has(tag) : !czShown.has(tag), tag);
 	czGlide(() => { const l = czOn() ? czF.shut : czShown; if (!l.delete(tag)) l.add(tag); render(); });
 	const bar = box.querySelector('[data-cz-sys="' + tag + '"]');
 	bar.querySelector("button").focus({ preventScroll: true });
 	if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
 	const open = czOn() ? !czF.shut.has(tag) : czShown.has(tag);
 	bar.querySelector(".gt-chev").animate([{ transform: open ? "none" : "rotate(90deg)" }, { transform: open ? "rotate(90deg)" : "none" }], { duration: 220, easing: "ease-out" });
+}
+// every system opened, or closed
+function czFold(open, from) {
+	const box = $("compress-list"), tags = [...box.querySelectorAll("[data-cz-sys]")].map((b) => b.dataset.czSys), l = czOn() ? czF.shut : czShown;
+	czGlide(() => { for (const t of tags) if (open === (l === czShown)) l.add(t); else l.delete(t); render(); });
+	(from ? box.querySelector('[data-cz-sys="' + from + '"] button') : box.querySelector(".gt-fold")).focus({ preventScroll: true });
 }
 function czGlide(change, av) {
 	const box = $(av ? "cz-av-table" : "compress-list"), id = (r) => r.dataset.czSys || r.dataset.row || r.dataset.gl;
@@ -3903,7 +3925,8 @@ function czGlide(change, av) {
 }
 $("compress-list").addEventListener("click", (e) => {
 	const bar = e.target.closest("[data-cz-sys]");
-	if (bar && !e.target.closest("input")) czToggle(bar.dataset.czSys);
+	if (bar && !e.target.closest("input")) czToggle(bar.dataset.czSys, e.altKey);
+	else if (e.target.closest(".gt-fold")) czFold(!e.target.closest(".gt-fold").classList.contains("open"));
 });
 
 // the room on the card for Compression Settings' total
@@ -3986,6 +4009,7 @@ function renderCompress() {
 				b.dataset.czSort = t;
 				b.textContent = CZ_HEADS.find(([k]) => k === t)[1];
 				if (czSort.key === t) { b.classList.add("on"); b.setAttribute("aria-sort", czSort.up ? "ascending" : "descending"); }
+				if (t === "name") { const f = document.createElement("button"); f.type = "button"; f.className = "gt-fold"; f.textContent = "›"; foldArrow(f, groups.some((s) => !shut(s)), !czF.group || groups.length < 2 && !czOn()); c.append(f); }
 				c.append(b);
 			}
 			head.append(c);
@@ -4345,7 +4369,7 @@ function basicBiosFolders() {
 // The BIOS the games need that nothing gives: on the card, or found
 function basicBiosMissing() {
 	return biosNeeded().filter(([b, n]) => !b.optional && n > 0 && !state.games.biosSkip.has(b.key)
-		&& !(biosOnCard(b.key) || {}).good && !(biosMine(b.key) || {}).good);
+		&& !(biosOnCard(b.key) || {}).good && !(biosMine(b.key) || {}).good && !biosComing(b));
 }
 // What Basic copies, in bytes: games, BIOS files, what came with the games,
 // PICO-8 and PortMaster
@@ -5736,6 +5760,8 @@ function renderTable() {
 	const onShown = shown.filter((x) => g.on.has(x.id)).length;
 	$("gt-all").checked = onShown > 0 && onShown === shown.length;
 	$("gt-all").indeterminate = onShown > 0 && onShown < shown.length;
+	// (a search has them all open)
+	foldArrow($("gt-fold"), !!g.search.trim() || shown.some((x) => g.open.has(x.tag)), !g.group || !!g.search.trim() || !shown.length);
 	sortHeads(document.querySelectorAll(".gt-sort[data-sort]"), "sort", g.sort);
 	$("gt-hide-there").checked = g.hideThere;
 	if ($("gt-search").value !== g.search) $("gt-search").value = g.search;
@@ -8453,6 +8479,20 @@ for (const b of document.querySelectorAll(".gt-sort[data-sort]")) {
 	b.addEventListener("click", () => sortClick(state.games.sort, b.dataset.sort, ["size", "made", "zart", "zall"]));
 }
 for (const b of ["gt-body", "ct-body"]) $(b).addEventListener("mousedown", (e) => { if (e.shiftKey) e.preventDefault(); });
+// Every system shown opened, or closed: the arrow over theirs, and Option with one's own
+function foldGames(open) {
+	const g = state.games;
+	for (const t of new Set(shownGames().map((x) => x.tag))) if (open) g.open.add(t); else g.open.delete(t);
+}
+function foldArrow(b, open, off) {
+	b.classList.toggle("open", open);
+	b.classList.toggle("off", off);
+	b.disabled = off;
+	b.setAttribute("aria-expanded", String(open));
+	b.title = open ? "Close every system" : "Open every system";
+	b.setAttribute("aria-label", b.title);
+}
+$("gt-fold").addEventListener("click", () => { foldGames(!$("gt-fold").classList.contains("open")); render(); });
 $("gt-body").addEventListener("click", (e) => {
 	const g = state.games;
 	const discs = e.target.closest("[data-discs]");
@@ -8473,7 +8513,8 @@ $("gt-body").addEventListener("click", (e) => {
 		const tag = group.dataset.group;
 		// its chevron folds it; the rest of its row shows it alone, open, or
 		// every system again
-		if (e.target.closest(".gt-chev")) { if (g.open.has(tag)) g.open.delete(tag); else g.open.add(tag); }
+		// (with Option, every system as it)
+		if (e.target.closest(".gt-chev")) { if (e.altKey) foldGames(!g.open.has(tag)); else if (g.open.has(tag)) g.open.delete(tag); else g.open.add(tag); }
 		else if (g.only === tag) g.only = null;
 		else { g.only = tag; g.open.add(tag); }
 		return render();
@@ -10185,11 +10226,15 @@ function laneStep(st) {
 	if (st.stage === "send") {
 		L.copy.base = L.copy.done;
 		L.copy.bytes = st.bytes || 0;
-		$("copy-one").style.width = "0";
 		$("copy-now").textContent = (SHELF_NAME[r.tag] || r.tag) + " · " + r.name;
-		// (the game's own bar named by its system, as the covers' bars are)
-		laneBarText("copy-all", "Games", null, true);
-		laneBarText("copy-one", SHELF_NAME[r.tag] || r.tag, L.copy.bytes ? sizeOf(0, L.copy.bytes) : "", true);
+		// The system's bar, then the game's, as compressing's are (the whole copy is counted beside its title, and under
+		// them). The system's by its games' bytes: its others are added up here, once a game
+		const sys = state.queue.filter((x) => x.tag === r.tag), sum = (l) => l.reduce((a, x) => a + x.bytes, 0);
+		const over = sys.filter((x) => x !== r && (x.cp === "ok" || x.cp === "bad"));
+		L.copy.sys = { r, all: sum(sys), done: sum(over) };
+		copyBars(0);
+		laneBarText("copy-all", SHELF_NAME[r.tag] || r.tag, (over.length + 1).toLocaleString() + " of " + sys.length.toLocaleString(), true);
+		laneBarText("copy-one", "Game", L.copy.bytes ? sizeOf(0, L.copy.bytes) : "");
 	} else {
 		// After the games: covers and videos, box art, the BIOS files, a part
 		// of its own, its bars from its own start (not the games' full bar)
@@ -10236,6 +10281,12 @@ function laneStep(st) {
 function sizeOf(a, b) {
 	const x = size(a), y = size(b), [n, u] = x.split(" ");
 	return u && y.endsWith(" " + u) ? n + " of " + y : x + " of " + y;
+}
+// The copy's bars: its system's, and its game's, `share` done
+function copyBars(share) {
+	const s = state.lanes.copy.sys;
+	$("copy-all").style.width = (s.all ? (s.done + s.r.bytes * share) / s.all : 0) * 100 + "%";
+	$("copy-one").style.width = share * 100 + "%";
 }
 // A bar's words: what it measures at its left, how far at its right (null:
 // left as it is)
@@ -10457,15 +10508,13 @@ function laneProgress(p) {
 		lane.total = p.total;
 		lane.rate = copyClock(lane, p.done) || lane.rate || 0;
 		laneTimes();
-		$("copy-all").style.width = p.done / p.total * 100 + "%";
 		if (lane.bytes) {
 			const got = Math.min(lane.bytes, Math.max(0, p.done - lane.base));
-			$("copy-one").style.width = got / lane.bytes * 100 + "%";
+			copyBars(got / lane.bytes);
 			laneBarText("copy-one", null, sizeOf(got, lane.bytes));
 		}
 		lane.w.g = p.total;
 		lane.fG = p.done / p.total;
-		laneBarText("copy-all", "Games", q.filter((r) => r.cp === "ok").length.toLocaleString() + " of " + q.length.toLocaleString(), true);
 		laneFigs("copy-figs", p.done, p.total, laneRate(lane, p.done));
 		laneRings();
 		if (sendOn) send.overall(p.done / p.total);

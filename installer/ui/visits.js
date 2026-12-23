@@ -695,15 +695,16 @@
 	function* scram() { Z.back = false; Z.carry = null; const h0 = Z.h, x0 = Z.x; Z.on = null; if (h0 > 1) { yield [Math.sqrt(2 * h0 / G) + .1, (p) => { Z.h = h0 * (1 - p * p); Z.x = x0 + 22 * p; pose({ air: 1, ear: 1 }); }]; Z.h = 0; } if (Z.P.jy > 0) Z.P.jy = 0; yield* go(OFF(), "bolt", { through: true, v: 620 }); Z.hide = true; if (messy()) yield* thump(); }
 	function leave() { if (!on || ending) return; ending = true; halt(); drop(shards.filter((p) => !p.done)); for (const t of things) for (const [k, n] of [["x", 7], ["y", 7], ["r", .06]]) if (Math.abs(t.s[k]) > n && Math.abs(t.to[k]) < .001) t.to[k] = k === "y" && t.k !== "ui" ? 0 : t.s[k]; mound = null;	// (what he has moved stays where it is till the thump)
 		 bodies = bodies.filter((b) => b.part); script = Z ? scram() : null; beat = null; if (Z) { Z.vx = Z.vy = 0; Z.to = { ...REST }; Z.P.spin = 0; } }
-	// ---- when: only where the bees are the only thing moving (copying and compressing), each after a quiet minute, and a spell
+	// ---- when: while ZyperOS is installed and files are compressed and copied, each after a quiet minute, and a spell
 	// between two; every visit once, shuffled, before any comes again, and never the same twice running
 	const names = Object.keys(V); let bag = [], prev = "", busy = 0;
 	const next = () => { if (!bag.length) { bag = names.slice(); for (let i = bag.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [bag[i], bag[j]] = [bag[j], bag[i]]; } if (bag.at(-1) === prev) bag.unshift(bag.pop()); } return prev = bag.pop(); };
-	// (the user, 2026-12-23. Copying: a minute in he comes, and keeps coming whatever anyone does, ten seconds apart, or none in Zyper mode;
+	// (the user, 2026-12-23. Installing and copying: a minute in he comes, and keeps coming whatever anyone does, ten seconds apart, or none in Zyper mode;
 	// only the switch stops him. A backup, with choices to make over it: the same spells, a minute after the last thing anyone did.
 	// Any other page: only in Zyper mode, a quiet minute first, then 30 to 60 seconds apart. Someone back: he's off, and one thump)
 	const IDLE = 60000;
-	const longOne = () => { const f = $q('#rn > [data-run="files"]'), o = $q('#rn > [data-run="os"]'); return typeof state !== "undefined" && state.screen === "working" && !!f && f.classList.contains("on") && !(o && o.classList.contains("on") && !o.classList.contains("wf-off")); };
+	// (installing ZyperOS too: one long wait, the user, 2026-12-23. From it to the files he stays, and the minute isn't waited again)
+	const longOne = () => typeof state !== "undefined" && state.screen === "working" && !!$q('#rn > .on:not(.wf-off):is([data-run="os"], [data-run="files"])');
 	const backing = () => !!$q("#bkf:not([hidden])"), copying = () => longOne(), OURS = ".zv-face, .zv-at"; let calm = true, since = performance.now(), key1 = "";	// calm: a visit asked for by hand, which a moving pointer doesn't end
 	// the first press on a page he has made a mess of only sends him off: nothing under it is pressed
 	let eatClick = 0; const shield = (e) => { if (!e.isTrusted || !on || copying() || e.target.closest && e.target.closest(OURS)) return; if (e.type === "click" ? performance.now() < eatClick : messy()) { if (e.type === "pointerdown") eatClick = performance.now() + 1200; if (e.type === "keydown" && ["Shift", "Control", "Alt", "Meta"].includes(e.key)) return; e.preventDefault(); e.stopPropagation(); } };

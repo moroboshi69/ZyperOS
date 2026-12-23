@@ -629,7 +629,7 @@ body:not(.mig-none) #duo-none { display: none; }
 .gt-z { display: none !important; }
 body.mig-pick #games-table .gt-row, body.mig-pick #games-table .gt-row:not(.gt-group) { grid-template-columns: 26px 12px minmax(0, 1fr) 82px 82px 82px !important; }
 body.mig-pick.mig-flat #games-table .gt-row:not(.gt-group) { grid-template-columns: 26px 12px minmax(0, 1fr) 130px 82px 82px 82px !important; }
-body.mig-pick #games-table .gt-row:not(.gt-group) > :nth-child(n + 5):not(.gt-z) { display: none !important; }
+body.mig-pick #games-table .gt-row:not(.gt-group) > :nth-child(n + 5):not(.gt-z, .gt-fold) { display: none !important; }
 body.mig-pick:not(.mig-flat) #games-table .gt-row:not(.gt-group) > :nth-child(4) { display: none !important; }
 body.mig-pick #games-table .gt-z { display: block !important; text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--text-soft); }
 body.mig-pick #games-table .gt-head > .gt-z.on, body.mig-pick #games-table .gt-row:not(.gt-head) > .gt-z:last-child { color: var(--text); }
@@ -645,3 +645,15 @@ body.mig-mine #gt-tools > * { visibility: hidden; }
 #mig-list .gt-row > .gt-name { grid-column: 2; }
 #mig-list .gt-num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 #mig-list .gt-count { margin-left: 8px; }
+/* the arrow over the systems' own: every one closed, or open. On a migration's Files and Compression; Add Files has Status there */
+.gt-fold { all: unset; box-sizing: border-box; width: 12px; text-align: center; font-size: var(--label); font-weight: 600; line-height: 1; color: var(--text-soft); cursor: pointer; transition: transform var(--move) var(--out), opacity var(--move) var(--out); }
+.gt-fold:hover { color: var(--text); }
+.gt-fold:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; border-radius: 4px; }
+.gt-fold.open { transform: rotate(90deg); }
+.gt-fold.off { opacity: 0; pointer-events: none; }
+.gt-fold::before { content: ""; position: absolute; inset: -10px; }
+#games-table .gt-fold { display: none !important; }
+body.mig-pick #games-table .gt-head { position: relative; }
+body.mig-pick #games-table .gt-head > .gt-fold { display: block !important; position: absolute; left: 40px; top: calc(50% - .5em); }
+body.mig-pick #games-table .gt-head > .mk-sth { visibility: hidden; }
+#compress-list > .cmp-head .gt-fold { position: relative; display: inline-block; margin-right: 8px; }

@@ -225,6 +225,17 @@
 		const items = kept().filter((it) => !viaAddFiles(it)), rest = items.filter((it) => it.kind !== "art");
 		return { rest, art: items.filter((it) => it.kind === "art"), bytes: bytesOf(rest) };
 	});
+	// a BIOS file's good copy among the files migrated (any of its names, at its size): "goes", or "off" with BIOS not selected
+	const biosIn = once(() => {
+		const m = new Map(), goes = new Set(kept());
+		for (const it of M.plan.items) if (it.kind === "bios") m.set(it.to.replace(/^Bios\//i, "").toLowerCase(), [it.bytes, goes.has(it)]);
+		return m;
+	});
+	window.zMigBios = (b) => {
+		if (!M.picked || !M.plan) return null;
+		const l = b.names.map((n) => biosIn().get(n.toLowerCase())).filter((x) => x && (!b.sizes.length || b.sizes.includes(x[0])));
+		return !l.length ? null : l.some((x) => x[1]) ? "goes" : "off";
+	};
 	// Box art Add Files doesn't send (a card with no gamelist.xml: NextUI's, MinUI's), each with the game it's named for, as
 	// it was planned (migplan.rs, own_art): it goes only with a game that goes, and counts as that game's size.
 	// (one of no game in the list goes with any game of its system: `with`)
@@ -713,14 +724,17 @@
 	const FL_BACK = 30, FL_PULL = 14;
 	// (gets there with just the speed that takes it FL_BACK past, then a spring: a limit on the way over held it still in the air)
 	const flArr = (t, ms, far) => { const T = .34, W = 13, Z = .42, D = W * Math.sqrt(1 - Z * Z), s = t * ms, B = Math.min(FL_BACK, far * .25) / far, v = B * W / .588; if (s < T) { const u = s / T, m = v * T; return u * u * (3 - 2 * u) + u * u * (u - 1) * m; } const b = s - T; return 1 + Math.exp(-Z * W * b) * v / D * Math.sin(D * b); };
-	const flOn = new Map();
+	const flOn = new Map(), flAir = { from: null, to: null };
 	// pic(): the picture it becomes, looked for on every frame (the page may be sliding in, or drawn again)
-	function fly(pic, from, delay, own) {
+	// (k: one of the two. Where it is once it's there is kept, for its way back; one sent back before that starts where it is
+	// in the air, and the first flight ends)
+	function fly(pic, from, delay, own, k) {
 		const el = pic(); if (!el || !from || still1() || document.hidden || flOn.size > 5) return;
 		const lay = h("div", { class: "fly " + (el.closest(".two") ? "two" : "imp-from"), "aria-hidden": "true" }), c = own || el.cloneNode(true), id = {}; c.style.margin = "0"; c.style.visibility = "";
 		lay.append(c); document.body.append(lay);
 		let t0 = 0, held = null; const MS = window.zFlyMS || 1200, hold = (e) => { if (held === e) return; if (held) held.style.visibility = ""; held = e; if (e && !own && e.matches(FL_PIC)) e.style.visibility = "hidden"; };
-		const done = () => { hold(null); flOn.delete(id); lay.remove(); };
+		const done = () => { hold(null); flOn.delete(id); lay.remove(); if (k && flAir[k] && flAir[k].c === c) { flAir[k] = null; const at = boxOf(pic()); if (at) flSpot[k] = at; } };
+		const old = k && flAir[k]; if (k) flAir[k] = { c, done }; if (old) old.done();
 		flOn.set(id, done); hold(el);
 		const step = (now) => {
 			if (!flOn.has(id)) return;
@@ -789,8 +803,9 @@
 			const now = performance.now(), go = flGo[k]; if (at && at !== flLast[k] && !(k === "from" && !M.picked) && !(go && go.at === at && now - go.t < 1000)) {
 				flGo[k] = { at, t: now };
 				// (scrolled out of the page: from where it is on it now, not from where it was last seen standing still, which may be the footer)
-				const out = at === "foot" && flLast[k] === "page" ? boxOf(pagePic(k)) : null, b = out ? { ...out, y: Math.max(out.y, $("main").getBoundingClientRect().top - out.h / 2) } : flLast[k] || now - flSeen[k] < 3000 && flSpot[k] ? flSpot[k] : k === "to" && flCard ? flCard : flChose && performance.now() - flChose.t < 1500 ? inView(flChose.b) : flSlot || flAny();
-				fly(() => real(at === "page" ? pageEnd(k) : footEnd(k)), b, k === "to" ? 90 : 0);
+				// (still on its way there: from where it is in the air)
+				const out = at === "foot" && flLast[k] === "page" ? boxOf(pagePic(k)) : null, b = flAir[k] ? boxOf(flAir[k].c) : out ? { ...out, y: Math.max(out.y, $("main").getBoundingClientRect().top - out.h / 2) } : flLast[k] || now - flSeen[k] < 3000 && flSpot[k] ? flSpot[k] : k === "to" && flCard ? flCard : flChose && performance.now() - flChose.t < 1500 ? inView(flChose.b) : flSlot || flAny();
+				fly(() => real(at === "page" ? pageEnd(k) : footEnd(k)), b, flAir[k] ? 0 : k === "to" ? 90 : 0, null, k);
 			}
 			flLast[k] = at; if (at) { flSeen[k] = now; const b = boxOf(pg || ft); if (b && !flOn.size) flSpot[k] = b; }
 		}
