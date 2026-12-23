@@ -583,10 +583,29 @@ function chainGames() {
 	state.openError = null;
 	step("write");
 	$("bar-fill").style.width = "100%";
-	$("phase").textContent = "Opening ZYPEROS";
+	$("phase").textContent = $("copy-now").textContent = "Opening ZYPEROS";
 	const only = !(job.picks || []).length && !(job.bios || []).length && !(job.audio || []).length && migrationSend();
 	$("detail").textContent = (job.action === "update" ? "ZyperOS is updated." : "ZyperOS is installed.") + (only ? " Copying from " + window.zFrom() + " next." : " Copying games next.");
 	refresh();
+}
+
+// What it's waiting for, on the page's own lines and in the copying's panel
+function chainSay() {
+	const w = state.chain && state.chain.what;
+	const [now, then] = w === "gone" ? ["The card was removed", "Insert it again to copy your files."]
+		: w ? ["Waiting for the card", "This computer hasn't opened the card yet. If it doesn't, remove the card, then insert it again."]
+			: ["Opening ZYPEROS", "Copying your files next."];
+	$("phase").textContent = now;
+	$("detail").textContent = then;
+	$("copy-now").textContent = w ? now + ". " + then : now;
+}
+// It ends before its games: ZyperOS is on the card, and nothing else
+function chainEnd(f) {
+	const job = state.chain.job;
+	state.chain = null;
+	state.afterWrite = false;
+	state.job = { ...job, action: "games", installed: true, updated: job.action === "update", copied: false };
+	finish(f);
 }
 
 // Add games' working screen, for its own job and for the games after an
@@ -643,17 +662,11 @@ function chainCard(card) {
 	const what = !card ? "gone" : !card.volume && state.opened === "done" ? "shut" : "";
 	if (what !== (ch.what || "")) {
 		ch.what = what;
-		$("phase").textContent = what === "gone" ? "The card was removed" : "Opening ZYPEROS";
-		$("detail").textContent = what === "gone" ? "Insert it again to copy your files."
-			: what ? "This computer hasn't opened the card yet. If it doesn't, remove the card, then insert it again." : "Copying your files next.";
+		chainSay();
 		if (what === "gone") sfx("warn");
 	}
 	if (!card) { state.opened = false; return; }
-	if (state.openError) {
-		state.chain = null;
-		finish({ ok: false, cancelled: false, message: state.openError });
-		return;
-	}
+	if (state.openError) return chainEnd({ ok: false, cancelled: false, message: state.openError });
 	if (!card.volume) return openGames(card);
 	state.chain = null;
 	state.afterWrite = false;
@@ -10829,7 +10842,10 @@ function finish(f) {
 			head.textContent = f.cancelled ? (parts.length ? "Stopped: " + parts.join(" · ") + "." : job.updated ? "ZyperOS is updated. No files were copied." : job.installed ? "ZyperOS is installed. No files were copied." : "Nothing was written.")
 				: f.message || "Something went wrong.";
 			head.classList.toggle("bad", !f.cancelled);
-			$("finished-what").textContent = failLine.trim() + (failLine ? " " : "") + "A game cut short leaves nothing behind. Go back to add the remaining games.";
+			// (after an install or an update that ended before its files: chainEnd)
+			$("finished-what").textContent = !f.cancelled && !sent && !mig && (job.updated || job.installed)
+				? "ZyperOS is " + (job.updated ? "updated" : "installed") + ". No files were copied. Go back to add them."
+				: failLine.trim() + (failLine ? " " : "") + "A game cut short leaves nothing behind. Go back to add the remaining games.";
 			// what was selected, kept for the folders' next read (applyScan): the
 			// games now on the card come back deselected, the rest as they were
 			const gs = state.games;
@@ -10916,11 +10932,8 @@ function finish(f) {
 $("cancel").addEventListener("click", () => {
 	$("cancel").disabled = true;
 	// Between ZyperOS and its files (chainGames) no job runs: stopped here
-	if (state.chain && !state.install) {
-		const job = state.chain.job;
-		state.chain = null;
-		state.job = { ...job, action: "games", installed: true, updated: job.action === "update", copied: false };
-		finish({ ok: false, cancelled: true, message: "" });
+	if (state.chain && (!state.install || state.install.over)) {
+		chainEnd({ ok: false, cancelled: true, message: "" });
 		return;
 	}
 	$("phase").textContent = "Stopping";
@@ -12236,6 +12249,8 @@ function demo() {
 			os: null, version: null, games: 0, songs: 0, books: 0, volume: null, started: true },
 		flash,
 	]);
+	// ?shut: the ZyperOS card's games partition not mounted by this computer, seen by its partitions' names (app.js, openCard)
+	if (q.has("shut")) Object.assign(cards[0], { volume: null, os: null, version: null, free_bytes: null, games: 0, songs: 0, books: 0 });
 	let stop = false;
 	// The R36S's boards for the demo: r36s.rs's BOARDS, as JSON
 	const boards = /* r36s-boards */[
@@ -12452,7 +12467,7 @@ function demo() {
 			case "measure_game": return new Promise((r) => setTimeout(() => {
 				const i = demo.lastScan.games[args.id].info;
 				r({ ...i, hive: Object.fromEntries(Object.entries(i.hive || {}).map(([k, v]) => [k, Math.round(v * 0.6)])) });
-			}, 800));
+			}, /[?&]fast/.test(location.search) ? 60 : 800));
 			case "bios_info":
 				return Promise.resolve({ known: DEMO_BIOS, on_card: demoBiosOnCard() });
 			case "card_bios_delete":
@@ -12472,6 +12487,7 @@ function demo() {
 				const c = cards.find((x) => x.id === args.card);
 				if (q.get("open") === "fail")
 					return Promise.reject("This computer can't see the card's ZYPEROS partition. Remove the card, insert it again, and choose Add games and more.");
+				if (q.get("open") === "wait") return new Promise(() => {});
 				if (c) Object.assign(c, { os: "ZyperOS", version: "1.1.1", volume: "/Volumes/ZYPEROS", free_bytes: c.size_bytes - 2e9 });
 				return Promise.resolve();
 			}
@@ -12929,7 +12945,9 @@ function demo() {
 					// EmulationStation lists beside the SNES and PlayStation
 					// games (games.rs's media, esmedia.rs)
 					const MEDIA = { SFC: 0, PS1: 1 };
-					for (const x of games) if (any && x.tag in MEDIA)
+					// (a NextUI card has none)
+					const es = any && !oldRoot(state.games.paths);
+					for (const x of games) if (es && x.tag in MEDIA)
 						x.media = { list: MEDIA[x.tag], entry: true, covers: 180000 + x.id * 7000, videos: x.tag === "PS1" ? 6.2e6 : 3.1e6 };
 					const lists = [
 						{ dir: "/Users/you/Games/Super Nintendo", entries: 412, covers: 74e6, videos: 1.2e9 },
@@ -12937,7 +12955,7 @@ function demo() {
 					];
 					demo.lastScan = { games };
 					demo.scanId = (demo.scanId || 0) + 1;
-					if (!any) lists.length = 0;
+					if (!es) lists.length = 0;
 					resolve({ id: demo.scanId, games, lists, looked: m, folders: (args.paths || []).filter((p) => !/\.[a-z0-9]{2,4}$/i.test(p)), bios_known: DEMO_BIOS, bios_on_card: demoBiosOnCard(), other: 12, cut: false, left_out: q.get("games") === "none" ? [] : [
 						{ path: "/Users/you/Games/PlayStation/Broken.cue", why: "Broken.bin is missing" },
 					] });
