@@ -193,7 +193,7 @@
 	let esFor = null, esIn = new Set();
 	const withList = (it) => {
 		if (esFor !== M.plan) { esFor = M.plan; esIn = new Set(M.plan.items.filter((x) => x.kind === "gamelist").map(sysOf)); }
-		return !/\/\.media\//.test(it.to) && esIn.has(sysOf(it));
+		return !it.unlisted && !/\/\.media\//.test(it.to) && esIn.has(sysOf(it));
 	};
 	const viaAddFiles = (it) => !!(M.adv && M.from && M.from.src) && (["game", "music", "menumusic", "audiobook", "video", "gamelist"].includes(it.kind)
 		|| it.kind === "art" && withList(it) && (M.from.src.kind === "folder" || !isVideo(it)));

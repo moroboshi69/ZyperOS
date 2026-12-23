@@ -1365,11 +1365,11 @@ pub fn look_media(out: &mut Scan, picked: &[PathBuf], look: MediaLook, progress:
     }
     // (each list's folders counted as one game more)
     let total = games_n + lists.len();
-    // (each list's own covers and videos found once, here, kept for the
-    // copy: it doesn't look through the folders again)
+    // (each list's covers and videos are its games', each once, kept for the
+    // copy: an entry whose game isn't there brings none)
     out.lists = lists.iter_mut().enumerate().map(|(k, l)| {
         progress(ScanProgress::Media { done: games_n + k, total, system: None });
-        let named = crate::esmedia::look_named(l, look.covers, look.videos);
+        let named = crate::esmedia::of_games(k, &out.media, look.covers, look.videos);
         let all = named.files.clone();
         l.named = Some(named);
         ListInfo {

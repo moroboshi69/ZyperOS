@@ -328,8 +328,59 @@ pub fn named(list: &List, covers: bool, videos: bool) -> Vec<(PathBuf, u64, bool
     found.files.iter().filter(|f| if f.2 { videos } else { covers }).cloned().collect()
 }
 
+/// The covers and videos of the games of list `li` (`media`, each game's),
+/// each once: what the list brings when all its games go
+pub fn of_games(li: usize, media: &[Option<GameMedia>], covers: bool, videos: bool) -> Named {
+    let mut files: Vec<(PathBuf, u64, bool)> = media.iter().flatten().filter(|m| m.list == li)
+        .flat_map(|m| m.covers.iter().map(|c| (c.0.clone(), c.1, false)).chain(m.videos.iter().map(|v| (v.0.clone(), v.1, true)))).collect();
+    files.sort();
+    files.dedup();
+    Named { files, covers, videos }
+}
+
+/// Which files of a list's media folders are its games': `media`, their
+/// paths from the list's folder, and `games`, its games' files' paths; the
+/// same way as a look finds them (`find_by`): those the entry of a game that
+/// is there names, else one named for the game
+pub fn games_files(entries: &[Entry], games: &[String], media: &[String]) -> std::collections::HashSet<String> {
+    let low = |s: &str| s.replace('\\', "/").trim_start_matches("./").to_lowercase();
+    let there: HashMap<String, &String> = media.iter().map(|m| (low(m), m)).collect();
+    // (a path as an entry has it, or a whole one from another computer by its end)
+    let at = |v: &str| {
+        let v = low(&unescape(v));
+        there.get(&v).copied().or_else(|| {
+            let parts: Vec<&str> = v.split('/').filter(|p| !p.is_empty()).collect();
+            (2..=parts.len().min(4)).find_map(|k| there.get(&parts[parts.len() - k..].join("/")).copied())
+        })
+    };
+    // (a game's entry can name its folder)
+    let mut by: HashMap<String, usize> = HashMap::new();
+    for (i, e) in entries.iter().enumerate() {
+        if let Some(p) = e.field("path") {
+            by.entry(low(&unescape(p))).or_insert(i);
+        }
+    }
+    let mut out = std::collections::HashSet::new();
+    for g in games {
+        let g = low(g);
+        let entry = std::iter::successors(Some(g.as_str()), |p| p.rsplit_once('/').map(|(d, _)| d)).find_map(|p| by.get(p)).map(|i| &entries[*i]);
+        let named = |tag: &str| entry.and_then(|e| e.field(tag)).and_then(at);
+        let mut covers: Vec<&String> = COVER_TAGS.iter().filter_map(|t| named(t)).collect();
+        let mut video = named(VIDEO_TAG);
+        let file = g.rsplit('/').next().unwrap_or(&g);
+        let stem = file.rsplit_once('.').map_or(file, |(s, _)| s);
+        let by_name = |names: &[(&str, &str)]| names.iter().find_map(|(d, s)| there.get(&format!("{d}/{stem}{s}")).copied());
+        if covers.is_empty() {
+            covers.extend(by_name(&COVER_NAMES));
+        }
+        video = video.or_else(|| by_name(&VIDEO_NAMES));
+        out.extend(covers.into_iter().chain(video).cloned());
+    }
+    out
+}
+
 /// The covers and videos (those asked for) a list's entries name that are
-/// there: what a list whose games all go brings with it
+/// there: for a list no look found the files of
 pub fn look_named(list: &List, covers: bool, videos: bool) -> Named {
     let mut files: Vec<(PathBuf, u64, bool)> = Vec::new();
     let mut seen = std::collections::HashSet::new();

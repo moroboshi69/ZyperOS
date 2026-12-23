@@ -111,6 +111,9 @@ pub struct Item {
     /// The saves it holds, for a Dreamcast memory card
     #[serde(default)]
     pub holds: Option<u32>,
+    /// Box art and videos from a folder with no gamelist.xml: Add Files, which goes by the lists, doesn't send them
+    #[serde(default)]
+    pub unlisted: bool,
 }
 
 /// One thing that doesn't come over, and why
@@ -126,6 +129,7 @@ pub struct Skip {
 
 /// The page looks for these two (migration.js, notList)
 const NO_SYSTEM: &str = "ZyperOS has no system for these";
+const NO_GAME: &str = "Box art and videos of no game here, or second copies";
 const SAME_NAMES: &str = "The same names are already there";
 
 /// A system's folder with no game in it: Knulli and Batocera make one for every system they have, with a note
@@ -200,6 +204,12 @@ const STATES: &str = "Save states from another system don't load in ZyperOS";
 const SAVES: [&str; 9] = ["srm", "sav", "dsv", "eep", "sra", "fla", "mpk", "mcd", "mcr"];
 /// The N64 standalone emulators' save files, joined into one .srm
 const N64_PARTS: [&str; 4] = ["eep", "mpk", "sra", "fla"];
+
+/// A save's type, on `shelf`: the N64's own only there (a ScummVM game's
+/// music is .fla files too, FLAC)
+fn is_save(x: &str, shelf: &str) -> bool {
+    SAVES.contains(&x) && (shelf == "N64" || !N64_PARTS.contains(&x))
+}
 
 fn ext(name: &str) -> String {
     name.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default()
@@ -369,6 +379,7 @@ fn system_folder(r: &Reader, dir: &str, shelf: &'static str, plan: &mut Plan, st
     };
     let mut games = Row { from: dir.to_string(), becomes: format!("Roms/{folder}"), kind: Kind::Game, files: 0, bytes: 0 };
     let mut n64: BTreeMap<String, Vec<(String, Entry)>> = BTreeMap::new();
+    let mut files: Vec<String> = Vec::new();
     for (rel, e) in files_below(r, dir, top, 4, &leave) {
         let from = join(dir, &rel);
         let x = ext(&e.name);
@@ -378,13 +389,14 @@ fn system_folder(r: &Reader, dir: &str, shelf: &'static str, plan: &mut Plan, st
             plan.skipped.push(Skip { path: from, reason: STATES.into(), files: 1, to: None });
         } else if shelf == "N64" && N64_PARTS.contains(&x.as_str()) {
             n64.entry(stem(&e.name).to_string()).or_default().push((from, e));
-        } else if SAVES.contains(&x.as_str()) {
+        } else if is_save(&x, shelf) {
             let to = format!("Saves/{folder}/{}.{}", stem(&e.name), save_ext(&x));
             plan.items.push(item(Kind::Save, &from, &to, &e, None, shelf));
         } else if exts.contains(x.as_str()) || companion(&x) {
             stems.entry(stem(&e.name).to_lowercase()).or_default().push(shelf);
             games.files += u32::from(!companion(&x) || exts.contains(x.as_str()));
             games.bytes += e.bytes;
+            files.push(rel.clone());
             plan.items.push(item(Kind::Game, &from, &format!("Roms/{folder}/{rel}"), &e, None, shelf));
         }
     }
@@ -397,16 +409,16 @@ fn system_folder(r: &Reader, dir: &str, shelf: &'static str, plan: &mut Plan, st
         it.modified = newest;
         plan.items.push(it);
     }
-    // art: EmulationStation's beside its gamelist, as it is; the others' one picture a game
+    // art, only its games': EmulationStation's as its gamelist names it, or by the games' names where there's no list;
+    // the others' one picture a game
+    let mut media: Vec<(String, Entry)> = Vec::new();
     for e in folders {
         let low = e.name.to_lowercase();
         let sub = join(dir, &e.name);
-        if es && ES_MEDIA.contains(&low.as_str()) {
-            for (rel, f) in files_under(r, &sub, 3, &|_| false) {
-                plan.items.push(item(Kind::Art, &join(&sub, &rel), &format!("Roms/{folder}/{}/{rel}", e.name), &f, None, shelf));
-            }
+        if ES_MEDIA.contains(&low.as_str()) {
+            media.extend(files_under(r, &sub, 3, &|_| false).into_iter().map(|(rel, f)| (format!("{}/{rel}", e.name), f)));
         } else if OWN_ART.contains(&low.as_str()) {
-            own_art(r, &sub, folder, shelf, plan);
+            own_art(r, &sub, folder, shelf, &files, plan);
         } else if low == "backup" && shelf == "NDS" {
             // DraStic's saves (ArkOS's nds/backup): ZyperOS's DSperate takes .dsv over on its first start
             for (_, f) in files_under(r, &sub, 0, &|_| false).into_iter().filter(|(_, f)| ext(&f.name) == "dsv") {
@@ -417,6 +429,26 @@ fn system_folder(r: &Reader, dir: &str, shelf: &'static str, plan: &mut Plan, st
             psp_saves(r, &sub, plan);
         }
     }
+    if !media.is_empty() {
+        let entries = if !es { Vec::new() } else { match r.read(&join(dir, "gamelist.xml")) {
+            Ok(b) => crate::esmedia::parse(&String::from_utf8_lossy(&b)).unwrap_or_default(),
+            Err(e) => {
+                log_line!("the game list in {dir}: {e}");
+                Vec::new()
+            }
+        } };
+        let rels: Vec<String> = media.iter().map(|m| m.0.clone()).collect();
+        let keep = crate::esmedia::games_files(&entries, &files, &rels);
+        let mut left: BTreeMap<String, u32> = BTreeMap::new();
+        for (rel, f) in media {
+            if keep.contains(&rel) {
+                plan.items.push(Item { unlisted: !es, ..item(Kind::Art, &join(dir, &rel), &format!("Roms/{folder}/{rel}"), &f, None, shelf) });
+            } else {
+                *left.entry(join(dir, rel.rsplit_once('/').map_or("", |(d, _)| d))).or_default() += 1;
+            }
+        }
+        plan.skipped.extend(left.into_iter().map(|(path, files)| Skip { path, reason: NO_GAME.into(), files, to: None }));
+    }
     if games.files > 0 {
         plan.rows.push(games);
     }
@@ -424,7 +456,15 @@ fn system_folder(r: &Reader, dir: &str, shelf: &'static str, plan: &mut Plan, st
 
 /// MinUI's .res, NextUI's .media and Imgs: one picture a game, named for it
 /// ("Game.gba.png" or "Game.png"), to Roms/<shelf>/.media/<game>.png
-fn own_art(r: &Reader, dir: &str, folder: &str, shelf: &'static str, plan: &mut Plan) {
+/// (`games`: the games' files' paths, a picture named for one or for its folder)
+fn own_art(r: &Reader, dir: &str, folder: &str, shelf: &'static str, games: &[String], plan: &mut Plan) {
+    let names: BTreeSet<String> = games.iter().flat_map(|g| {
+        let mut parts = g.split('/').map(str::to_lowercase).collect::<Vec<_>>();
+        let file = parts.pop().unwrap_or_default();
+        parts.push(stem(&file).to_string());
+        parts
+    }).collect();
+    let mut left = 0;
     for (rel, f) in files_under(r, dir, 0, &|_| false) {
         let x = ext(&f.name);
         if !matches!(x.as_str(), "png" | "jpg" | "jpeg") {
@@ -435,8 +475,15 @@ fn own_art(r: &Reader, dir: &str, folder: &str, shelf: &'static str, plan: &mut 
         if shelf_of(shelf).is_some_and(|s| s.exts.contains(&ext(&name).as_str())) {
             name = stem(&name).to_string();
         }
+        if !names.contains(&name.to_lowercase()) {
+            left += 1;
+            continue;
+        }
         let convert = (x != "png").then_some(Convert::Png);
         plan.items.push(item(Kind::Art, &join(dir, &rel), &format!("Roms/{folder}/.media/{name}.png"), &f, convert, shelf));
+    }
+    if left > 0 {
+        plan.skipped.push(Skip { path: dir.to_string(), reason: NO_GAME.into(), files: left, to: None });
     }
 }
 
@@ -457,7 +504,7 @@ fn save_ext(x: &str) -> &str {
 }
 
 fn item(kind: Kind, from: &str, to: &str, e: &Entry, convert: Option<Convert>, shelf: &'static str) -> Item {
-    Item { kind, from: from.to_string(), to: to.to_string(), bytes: e.bytes, modified: e.modified, convert, shelf: Some(shelf.to_string()), whole: None, holds: None }
+    Item { kind, from: from.to_string(), to: to.to_string(), bytes: e.bytes, modified: e.modified, convert, shelf: Some(shelf.to_string()), whole: None, holds: None, unlisted: false }
 }
 
 /// A folder of plain files (BIOS, music, video) to one on the card, its
@@ -479,6 +526,7 @@ fn plain(r: &Reader, dir: &str, to: &str, kind: Kind, plan: &mut Plan, flatten_t
             shelf: None,
             whole: None,
             holds: None,
+            unlisted: false,
         });
     }
     if row.files > 0 {
@@ -649,7 +697,7 @@ pub fn plan(r: &Reader, os: Option<Os>, games: &str) -> Plan {
 /// "Game.gba.sav" is Game.srm; NextUI's compressed .srm unpacked
 fn save_by_name(dir: &str, f: &Entry, shelf: &'static str, folder: &str, os: Option<Os>, plan: &mut Plan) {
     let x = ext(&f.name);
-    if is_state(&f.name) || !SAVES.contains(&x.as_str()) {
+    if is_state(&f.name) || !is_save(&x, shelf) {
         return;
     }
     let mut name = stem(&f.name).to_string();
@@ -668,6 +716,7 @@ fn save_by_name(dir: &str, f: &Entry, shelf: &'static str, folder: &str, os: Opt
         shelf: Some(shelf.to_string()),
         whole: None,
         holds: None,
+        unlisted: false,
     });
 }
 
@@ -775,6 +824,7 @@ fn zyperos_saves(r: &Reader, stems: &BTreeMap<String, Vec<&'static str>>, plan: 
             shelf: shelf.map(str::to_string),
             whole: None,
             holds: None,
+            unlisted: false,
         });
     };
     if let Some(saves) = find(r, "saves") {
@@ -799,7 +849,7 @@ fn zyperos_saves(r: &Reader, stems: &BTreeMap<String, Vec<&'static str>>, plan: 
                 cards.sort_by_key(|f| f.name.to_ascii_lowercase());
                 for f in cards {
                     let it = Item { kind: Kind::Vmu, from: join(&from, &f.name), to: String::new(), bytes: f.bytes, modified: f.modified,
-                                    convert: None, shelf: None, whole: None, holds: None };
+                                    convert: None, shelf: None, whole: None, holds: None, unlisted: false };
                     memory_card(r, plan, it, "Saves/flycast/vmu_save_A1.bin");
                 }
                 continue;
@@ -838,7 +888,7 @@ fn handhelds(r: &Reader, plan: &mut Plan) {
         let dir = join(&ud, &dev.name);
         let files = r.list(&dir);
         let one = |kind: Kind, from: String, e: &Entry, plan: &mut Plan| {
-            plan.items.push(Item { kind, to: from.clone(), from, bytes: e.bytes, modified: e.modified, convert: None, shelf: None, whole: None, holds: None });
+            plan.items.push(Item { kind, to: from.clone(), from, bytes: e.bytes, modified: e.modified, convert: None, shelf: None, whole: None, holds: None, unlisted: false });
         };
         let Some(db) = files.iter().find(|e| !e.dir && e.name == "zyperos.db") else { continue };
         let from = join(&dir, &db.name);
@@ -889,6 +939,7 @@ fn psp_saves(r: &Reader, stick: &str, plan: &mut Plan) {
                 shelf: Some("PSP".to_string()),
                 whole: Some(whole.clone()),
                 holds: None,
+                unlisted: false,
             });
         }
     }
@@ -908,6 +959,7 @@ fn collections(r: &Reader, plan: &mut Plan) {
             shelf: None,
             whole: None,
             holds: None,
+            unlisted: false,
         });
     }
 }
@@ -1044,6 +1096,42 @@ mod tests {
         assert_eq!(p.items.len(), 1);
         let stay: Vec<&str> = p.skipped.iter().map(|s| s.path.as_str()).collect();
         assert_eq!(stay, ["roms/easyrpg", "roms/ports"]);
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    /// Box art and videos: a game's own, each once; not a second copy in a folder of theirs, nor one of a game that isn't there
+    #[test]
+    fn only_the_games_own_art() {
+        let list = b"<gameList><game><path>./Contra.nes</path><image>./images/c1.png</image><video>./videos/Contra-video.mp4</video></game>\
+            <game><path>./Gone.nes</path><video>./videos/Gone-video.mp4</video></game></gameList>";
+        let d = tree("ownart", &[("nes/Contra.nes", b"c"), ("nes/Mega Man.nes", b"m"), ("nes/gamelist.xml", list),
+            ("nes/images/c1.png", b"p"), ("nes/images/Contra-image.png", b"p"), ("nes/images/Mega Man-image.png", b"p"),
+            ("nes/videos/Contra-video.mp4", b"v"), ("nes/videos/converted/Contra-video.mp4", b"v"), ("nes/videos/Gone-video.mp4", b"v"),
+            ("nes/videos/Mega Man-video.mp4", b"v"), ("scummvm/Loom/Track1.fla", b"f"), ("scummvm/Loom/loom.scummvm", b"l"), ("n64/Zelda.z64", b"z"), ("n64/Zelda.fla", b"f")]);
+        let r = Reader::open(&Source::Folder { path: d.clone() }).unwrap();
+        let p = plan(&r, Some(Os::Knulli), "");
+        let mut art: Vec<&str> = p.items.iter().filter(|i| i.kind == Kind::Art).map(|i| i.from.as_str()).collect();
+        art.sort();
+        assert_eq!(art, ["nes/images/Mega Man-image.png", "nes/images/c1.png", "nes/videos/Contra-video.mp4", "nes/videos/Mega Man-video.mp4"]);
+        assert!(p.skipped.iter().any(|s| s.path == "nes/videos/converted" && s.reason == NO_GAME && s.files == 1));
+        // a ScummVM game's music is no save; an N64 game's flash save is
+        let saves: Vec<&str> = p.items.iter().filter(|i| i.kind == Kind::Save).map(|i| i.from.as_str()).collect();
+        assert_eq!(saves, ["n64/Zelda.fla"]);
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    /// With no gamelist.xml: by the games' names, in a frontend's folders and in NextUI's; a picture of no game here stays
+    #[test]
+    fn art_with_no_list_goes_by_name() {
+        let d = tree("nolist", &[("nes/Contra.nes", b"c"), ("nes/images/Contra.png", b"p"), ("nes/images/Gone.png", b"p"), ("nes/videos/Contra.mp4", b"v"),
+            ("nes/videos/converted/Contra.mp4", b"v"), ("gba/Golden Sun.gba", b"g"), ("gba/Two Discs/a.m3u", b"m"), ("gba/.media/Golden Sun.png", b"p"),
+            ("gba/.media/Two Discs.png", b"p"), ("gba/.media/bg.png", b"p")]);
+        let r = Reader::open(&Source::Folder { path: d.clone() }).unwrap();
+        let p = plan(&r, Some(Os::MinUI), "");
+        let mut art: Vec<(&str, bool)> = p.items.iter().filter(|i| i.kind == Kind::Art).map(|i| (i.from.as_str(), i.unlisted)).collect();
+        art.sort();
+        assert_eq!(art, [("gba/.media/Golden Sun.png", false), ("gba/.media/Two Discs.png", false), ("nes/images/Contra.png", true), ("nes/videos/Contra.mp4", true)]);
+        assert_eq!(p.skipped.iter().filter(|s| s.reason == NO_GAME).map(|s| s.files).sum::<u32>(), 3);
         std::fs::remove_dir_all(&d).unwrap();
     }
 
