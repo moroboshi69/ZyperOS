@@ -59,7 +59,6 @@
 .sum-row.off .sum-k { text-decoration: none; }
 .sum-row.off .sum-k > :not(.sw) { opacity: .45; }
 .sum-row.off .sum-k { opacity: 1; }
-.imp-sys-b { margin-left: 10px; font-size: var(--meta); }
 .imp-sys { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px 18px; padding: 8px 0 10px 40px; border-top: 1px solid color-mix(in srgb, var(--edge) 70%, transparent); }
 .imp-sys-row { display: flex; align-items: center; gap: 8px; font-size: var(--meta); color: var(--text-soft); cursor: pointer; }
 .imp-sys-row small { margin-left: auto; color: var(--text-dim); font-variant-numeric: tabular-nums; }

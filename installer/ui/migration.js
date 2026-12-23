@@ -261,8 +261,19 @@
 	}; })();
 	const artGoes = () => { const g = state.games, l = artLinks().all.filter((a) => !g.artOff.has(a.shelf)); return M.adv && g.scan ? l.filter((a) => !a.with.length || a.with.some((id) => g.on.has(id))) : l; };
 	const artOwn = (f) => artGoes().reduce((t, a) => t + f(a.b), 0), whole = (b) => b.as + b.jpeg + b.png;
+	// what the lists send of the box art and videos: until it's read, after the games (app.js, scanMedia), as it is in the plan
+	const listArt = once(() => bytesOf(kept().filter((it) => it.kind === "art" && viaAddFiles(it))));
+	const artSent = () => !M.adv || !state.games.scan ? 0 : state.games.media.covers && !mediaLooked().covers ? est(listArt()) : mediaBytes();
 	const need = () => est(own().bytes) + artOwn(est)
-		+ (M.adv ? picked().reduce((t, x) => t + x.bytes, 0) + avBytes() + mediaBytes() : 0);
+		+ (M.adv ? picked().reduce((t, x) => t + x.bytes, 0) + avBytes() + artSent() : 0);
+	// what a folder migrated from holds, its games as they were looked through: the plan names a game's files by their types,
+	// and a ScummVM game's can be any
+	const srcAll = (() => { let of = null, plan = null, out = 0; return () => {
+		const s = state.games.scan;
+		if (!M.adv || !s || !M.plan) return M.from.bytes;
+		if (of !== s || plan !== M.plan) { of = s; plan = M.plan; out = s.games.reduce((t, x) => t + x.bytes, 0) + M.plan.items.reduce((t, i) => t + (i.kind === "game" ? 0 : i.bytes), 0); }
+		return out;
+	}; })();
 	// the room on the new card: after New Install's erase, what ZyperOS leaves (app.js, gamesRoom)
 	const free = () => { const c = selected(); return !c ? null : M.install ? gamesRoom(c).bytes : c.free_bytes != null ? c.free_bytes : null; };
 	migrationSend = () => {
@@ -296,7 +307,7 @@
 		const files = gamesOn.reduce((t, r) => t + r.files, 0);
 		const out = [], about = compOn() ? "~ " : "", artOn = M.on.art !== false;
 		// box art and its videos as they're copied: those sent with their games, and the rest
-		const artNow = () => (M.adv && state.games.scan ? mediaBytes() : 0) + artOwn(est);
+		const artNow = () => artSent() + artOwn(est);
 		// (counted as Add Files lists them, a disc's files one game; one already on the card isn't left out)
 		if (M.adv && state.games.scan) { const all = addable().filter((x) => x.card === "new").length, on = picked().filter((x) => x.game.card === "new").length; out.push(["games", "Games", on >= all ? "All of them" : (all - on).toLocaleString() + " left out", picked().length ? many(picked().length, "game") + " · " + about + gb(picked().reduce((t, x) => t + x.bytes, 0)) : "None"]); }
 		else if (games.length) out.push(["games", "Games", "All of them, " + many(games.length, "system"), many(files, "game") + " · " + gb(b("games"))]);
@@ -669,7 +680,7 @@
 	// the strip over a page's choices; its Settings page and its Review have the same two, larger
 	const TWO = ["games", "compress", "imp-new", "imp-swap", "board", "source"], twos = {};
 	// what each is: a backup's own size, not its card's; a card not in yet only its size
-	const fromSub = (hh) => (M.from.folder || M.from.backedUp ? ["On this computer", M.from.backedUp ? gb(M.from.backedUp.bytes) : M.from.bytes ? gb(M.from.bytes) : ""] : [hh || M.from.card && M.from.card.name, srcSize(M.from)]).filter(Boolean).join(" · ");
+	const fromSub = (hh) => (M.from.folder || M.from.backedUp ? ["On this computer", M.from.backedUp ? gb(M.from.backedUp.bytes) : M.from.bytes ? gb(srcAll()) : ""] : [hh || M.from.card && M.from.card.name, srcSize(M.from)]).filter(Boolean).join(" · ");
 	const toSub = (c, hh) => !c ? "" : c.id === "planned" ? c.gb + " GB" : [hh || c.name, printedSize(c.size_bytes)].filter(Boolean).join(" · ");
 	// in the footer, between Back and Next (the user, 2026-12-22: "somewhere else on the page so they don't take up so much room
 	// at the top? That is prime real estate"): one place on every page, no room taken from the lists
@@ -1578,7 +1589,7 @@
 	function slRow() {
 		return h("div", { class: "sum-row imp-row" },
 			h("span", { class: "sum-k" }, h("button", { type: "button", class: "sw", role: "switch", "aria-checked": String(!!M.slide), "aria-label": "Compress files", "data-one-comp": "1" }), icon("compress"), "Compress files"),
-			h("span", { class: "sum-v" }, h("span", { class: "sl-what", text: "Games, audio, video, artwork" }), M.slide ? h("button", { type: "button", class: "link imp-sys-b", "data-one-comp-open": "1", text: "Advanced…" }) : null),
+			h("span", { class: "sum-v" }, h("span", { class: "sl-what", text: "Games, audio, video, artwork" }), rowButton("compress", "Compression Settings…", "Compression Settings")),
 			h("span", { class: "sum-s" }));
 	}
 	function slPanel() {
@@ -1611,10 +1622,10 @@
 		const mk = el(".sl-fit"); mk.classList.toggle("none", !just); if (just) { const x = 1 - pos(just) / 100; mk.style.left = `calc(8px + (100% - 16px) * ${x.toFixed(4)})`; mk.style.setProperty("--x", (-100 * Math.min(1, Math.max(0, x))).toFixed(1) + "%"); mk.style.setProperty("--p", (100 * x).toFixed(1) + "%"); }
 		const [e0, e1] = slEl.querySelectorAll(".sl-ends i"); say(e0, p ? "~ " + gb(p.base - all) : "…"); say(e1, p ? gb(p.base) : "…");
 		const t = ready ? need() : 0, now = el(".sl-now"); say(now, ready ? "~ " + gb(t) + (f == null ? "" : t <= f ? " · fits" : " · " + gb(t - f) + " too much") : ""); now.classList.toggle("over", ready && f != null && t > f);
-		const [d, hive] = !ready ? [slWait(), 0] : custom ? ["Custom, set in Advanced. Moving the slider replaces it.", 0] : slSay(n);
+		const [d, hive] = !ready ? [slWait(), 0] : custom ? ["Custom, set in Compression Settings. Moving the slider replaces it.", 0] : slSay(n);
 		say(el(".sl-d"), d);
 		say(el(".sl-h"), ready && picked().some((x) => x.make === "hive") ? "Includes .hive games. Most other devices can't play them, so keep your originals." : "");
-		say(el(".sl-own"), own && !custom ? own + (own === 1 ? " file keeps its" : " files keep their") + " own setting from Advanced." : "");
+		say(el(".sl-own"), own && !custom ? own + (own === 1 ? " file keeps its" : " files keep their") + " own setting from Compression Settings." : "");
 		if (ready) for (const [k, , , total] of kinds()) { const e = sec.querySelector(`[data-imp-on="${k}"]`); if (e) say(e.closest(".sum-row").querySelector(".sum-s"), total); }
 		const saved = p ? p.base - t : 0; say(sec.querySelector("[data-one-comp]").closest(".sum-row").querySelector(".sum-s"), saved > 5e5 ? "↓ " + gb(saved) : "");
 		const old = sec.querySelector(".imp-room"), nw = room();
@@ -1627,6 +1638,9 @@
 	const compSaved = () => picked().reduce((t, x) => t + x.game.bytes - x.bytes, 0) + avPicks().reduce((t, x) => t + x.bytes - x.after, 0)
 			+ (M.adv ? mediaBytesFull() - mediaBytes() : 0) + artOwn((b) => whole(b) - est(b));
 
+	// a row's way into its own part of the list (the user, 2026-12-23: a link only there with Compress on couldn't be found)
+	const ROW_LIST = { games: "games", music: "av", menu: "av", books: "av", videos: "av", art: "art" };
+	const rowButton = (k, text, label) => h("button", { type: "button", class: "src-btn one-row", "data-one-row": k, "aria-label": label, text });
 	function sumRows(review) {
 		const rows = review ? [h("div", { class: "sum-row imp-row imp-heads" }, h("span", { class: "sum-k" }, h("span", { class: "imp-sw-gap" }), "Copied"),
 			h("span", { class: "sum-v", text: "Details" }), h("span", { class: "sum-s", text: "Amount" }))] : [];
@@ -1634,8 +1648,7 @@
 			const off = M.on[k] === false;
 			rows.push(h("div", { class: "sum-row imp-row" + (off ? " off" : "") },
 				h("span", { class: "sum-k" }, review && !["saves", "states", "library", "settings", "wifi", "accounts", "fav"].includes(k) ? h("span", { class: "imp-sw-gap" }) : h("button", { type: "button", class: "sw", role: "switch", "aria-checked": String(!off), "aria-label": name, "data-imp-on": k }), icon(k), name),
-				h("span", { class: "sum-v" }, what,
-					null),
+				h("span", { class: "sum-v" }, h("span", { text: what }), review || !ROW_LIST[k] ? null : rowButton(k, "Choose…", "Choose from " + name)),
 				h("span", { class: "sum-s", text: total })));
 		}
 		if (!review) rows.push(slRow());
@@ -1865,7 +1878,9 @@
 		if (!on) return;
 		const key = JSON.stringify([state.step, M.picked, M.later, M.install, M.one, M.backup, M.pct, M.adv, M.on, M.sys, M.open, !!M.slide, M.pick, M.chose, !!state.games.scan, M.adv ? picked().length + avPicks().length : 0, M.reading, M.error,
 			M.from && M.from.key, M.from && M.from.src, M.from && M.from.split, M.linuxBusy, M.plan && M.plan.items.length, state.cardId, state.release, sources().map((s) => s.key + s.os), looking.size, fromGone(), M.srcOpen, M.auto,
-			state.step === "imp-review" ? picked().map((x) => x.id + x.make) : 0, free()]);
+			state.step === "imp-review" ? picked().map((x) => x.id + x.make) : 0, free(),
+			// (every amount it says: the box art is read after the games, with nothing else changed. The size slider writes its own)
+			state.step === "imp-sum" && !M.slide && M.plan ? [need(), ...kinds().map((k) => k[3])] : 0]);
 		if (S[state.step].dataset.key !== key) {
 			S[state.step].dataset.key = key;
 			drawNow();
@@ -2272,7 +2287,16 @@
 			if (compOn()) { compOff(); return render(); }
 			state.games.compress = true; state.av.cz.copy = false; sfx("next"); return openPage("compress");
 		}
-		if (t.closest("[data-one-comp-open]")) { sfx("next"); duo.tab = "games"; return openPage("compress"); }
+		const rb = t.closest("[data-one-row]");
+		if (rb) {
+			const k = rb.dataset.oneRow;
+			e.stopPropagation(); sfx("next");
+			duo.tab = ROW_LIST[k] || "games";
+			if (k === "compress") return openPage("compress");
+			// (Audio and Video's four are one list: the one asked for open, the others closed)
+			if (duo.tab === "av") for (const x of AV_ON) if (x === k) state.av.shut.delete(x); else state.av.shut.add(x);
+			return openFiles();
+		}
 		if (t.closest("#next") && state.step === "action" && M.picked && M.later) { e.stopPropagation(); sfx("next"); return go("imp-new"); }
 		if (t.closest("#next") && IMP.includes(state.step)) {
 			e.stopPropagation();

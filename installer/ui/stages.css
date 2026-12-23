@@ -657,3 +657,9 @@ body.mig-pick #games-table .gt-head { position: relative; }
 body.mig-pick #games-table .gt-head > .gt-fold { display: block !important; position: absolute; left: 40px; top: calc(50% - .5em); }
 body.mig-pick #games-table .gt-head > .mk-sth { visibility: hidden; }
 #compress-list > .cmp-head .gt-fold { position: relative; display: inline-block; margin-right: 8px; }
+/* a Migration Settings row's button to its own list: one column of them, however long the row's words */
+.imp-row .sum-v:has(> .one-row) { display: flex; align-items: center; gap: 12px; }
+.imp-row .sum-v > .one-row { flex: none; min-height: 0; height: 28px; margin: 0; padding: 0 12px; font-size: 13px; white-space: nowrap; }
+.imp-row .sum-v > :first-child:has(+ .one-row) { flex: 0 1 206px; min-width: 0; }
+.sum-row.off .sum-v:has(> .one-row) { opacity: 1; }
+.sum-row.off .sum-v > :first-child:has(+ .one-row) { opacity: .45; }

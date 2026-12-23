@@ -1130,7 +1130,7 @@ function cueTarget() {
 	};
 	const any = (sel) => [...document.querySelectorAll(sel)].find(shown) || null;
 	if (any('[aria-modal="true"], .menu, .add-menu, .src-pop')) return null;
-	if (any('.btn-ref[data-ref=".imp-sys-b"]')) return any(".imp-sys-b");
+	if (any('.btn-ref[data-ref=".imp-room .one-pick"]')) return any(".imp-room .one-pick");
 	const add = any(".go[data-sx-add], .go[data-mk-add]");
 	if (add) return add;
 	// Finished: Eject Card first, while the card can come out (green), then Done

@@ -45,7 +45,7 @@
 		"imp-sum": () => [
 			{ t: "Check where it's copied from", how: () => "The card you're migrating from is found by itself. Click " + chip("Change", ".imp-from .link") + " for a backup.", done: () => true },
 			{ t: "Check what's copied", how: () => "Each row that's on is copied. Turn off what you don't want.", done: () => true },
-			{ t: "If it doesn't fit", how: () => "The bar turns red. Switch off systems with " + chip("Systems", ".imp-sys-b") + ", or choose games one by one in 'Advanced'.", done: nextOn },
+			{ t: "If it doesn't fit", how: () => "The bar turns red. Turn on Compress files, or leave some out with " + chip("Choose what to copy…", ".imp-room .one-pick") + ".", done: nextOn },
 			next],
 		// a migration's Advanced page: Add Files filled from the old card (or its backup), the Migration tab last
 		games: () => migrating() ? [
