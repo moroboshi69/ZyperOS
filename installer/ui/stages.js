@@ -232,7 +232,7 @@
 		"#cz-av > .sec-head", "#mk-czav-q", "#cz-av-head"];
 	// (the lists' fade: stages.css)
 	const fades = () => { for (const id of ["gt-body", "main"]) { const e = $(id); if (!e) continue;
-		const left = /auto|scroll/.test(getComputedStyle(e).overflowY) ? Math.max(0, Math.round(e.scrollHeight - e.clientHeight - e.scrollTop)) : 0, f = left > 1 ? Math.min(36, left) : 0;
+		const left = /auto|scroll/.test(getComputedStyle(e).overflowY) ? Math.max(0, Math.round(e.scrollHeight - e.clientHeight - e.scrollTop)) : 0, f = left > 1 ? Math.min(18, left) : 0;
 		e.classList.toggle("fade-more", f > 0); e.style.setProperty("--fade", f + "px"); } };
 	document.addEventListener("scroll", fades, { capture: true, passive: true }); setInterval(fades, 300);
 	let pins = [], gaps = [];

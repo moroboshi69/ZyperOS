@@ -137,7 +137,8 @@ pub fn write_here(
     // card is opened first and its boot file read on it (cardfile.rs), and
     // the boot partition is made with that panel's line, or the R36S's board
     // lines the card has (r36s.rs, keep_into_boot)
-    let keep = board == Some(crate::cards::KEEP);
+    let keep_motor = board == Some(crate::cards::KEEP_MOTOR);
+    let keep = keep_motor || board == Some(crate::cards::KEEP);
     if keep && action != Action::Update {
         return Err("Only an update keeps the card's board. Nothing was written.".into());
     }
@@ -167,7 +168,7 @@ pub fn write_here(
                 };
             }
             if let Some(card) = kept {
-                boot = crate::r36s::keep_into_boot(boot, card)?;
+                boot = crate::r36s::keep_into_boot(boot, card, keep_motor)?;
             }
             // The handheld the image carries, named in its brick-boot.txt, or
             // its board's lines in r36s-boot.txt (carried.rs), read back the same
@@ -406,7 +407,7 @@ pub fn helper(args: &[String]) -> i32 {
     };
     let pico8 = (pico8 != NO_PICO8).then(|| PathBuf::from(pico8));
     let board = (board != NO_BOARD).then_some(board);
-    if board.is_some_and(|b| !crate::r36s::writes(b) && !crate::panels::writes(b) && b != crate::cards::KEEP) {
+    if board.is_some_and(|b| !crate::r36s::writes(b) && !crate::panels::writes(b) && b != crate::cards::KEEP && b != crate::cards::KEEP_MOTOR) {
         eprintln!("{usage}");
         return 2;
     }

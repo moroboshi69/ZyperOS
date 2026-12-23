@@ -76,7 +76,7 @@ body.mk-small nav.track { padding-bottom: 12px; }
 /* Migration as one page (onepage.py): Add Files' list, cut down to choosing from the old card */
 body.mig-pick :is(#mk-folders, #games-view, #games-pico8, #games-pm, #src-mig, #src-bios, #src-media, #add-mode, #games-undo) { display: none !important; }
 /* (only choosing: a name, its system, its size) */
-body.mig-pick :is(#card-note, #gt-free, #foot-verify, .mk-mvb, .mk-warnmk) { display: none !important; }
+body.mig-pick :is(#gt-free, #foot-verify, .mk-mvb, .mk-warnmk) { display: none !important; }
 body.mig-pick .st-job.is-done { visibility: hidden; }
 body.mig-pick #av-table .gt-row { grid-template-columns: 26px minmax(0, 1fr) 80px !important; }
 body.mig-pick #av-table .gt-row > * { display: none !important; }
@@ -149,7 +149,7 @@ section[data-step="compress"] .cz-pin::before { content: ""; position: absolute;
 .mq { background: none !important; border-color: transparent !important; box-shadow: none !important; }
 #bottom { border-top-color: transparent !important; box-shadow: none !important; }
 /* (agreed 2026-12-22) what scrolls above the marquee fades out at its bottom while there is more below (--fade: as far
-   as there is left to scroll, 36px at most, so it's gone at the end; stages.js) */
+   as there is left to scroll, 18px at most (the user, 2026-12-23: half of what it was), so it's gone at the end; stages.js) */
 .fade-more { -webkit-mask-image: linear-gradient(to top, transparent 0, #000 var(--fade, 0px)); mask-image: linear-gradient(to top, transparent 0, #000 var(--fade, 0px)); }
 /* the marquee's words fade in and out a little at the window's sides (the user, 2026-12-22: "a little bit… not a lot") */
 .mq-view { -webkit-mask-image: linear-gradient(to right, transparent 0, #000 32px, #000 calc(100% - 32px), transparent 100%); mask-image: linear-gradient(to right, transparent 0, #000 32px, #000 calc(100% - 32px), transparent 100%); }
@@ -440,7 +440,7 @@ body.mig-flow-cz #mk-cz-free { display: none !important; }
 .two .end-b { flex: 0 1 auto; margin: 0; padding: 0 8px 0 4px; } .two-pl .imp-end-t > span { max-width: 170px; }
 
 /* (they don't fit, on Review) */
-#sum-over { margin: 12px 0 0; } #sum-over:empty { display: none; } .sa-over { margin: 0 0 10px; }
+.sa-over { margin: 0 0 10px; }
 
 /* The pictures from the card's choice on: one still to be chosen is an outline; nothing copied from anywhere, no source */
 .two .sdp.none { visibility: visible; } .two > .imp-end, .two > .imp-ft-arrow { transition: opacity .3s ease; }

@@ -94,7 +94,7 @@
 		if (state.step === "card" && t.closest("#cards [data-id], #card-ask button")) return later(() => { if (state.step === "card" && selected()) on("card"); });
 		if (state.step === "action" && t.closest('[data-group="action"] [data-value]')) return later(() => { if (state.step === "action" && state.action) on("action"); });
 		if (state.step === "setup" && t.closest('[data-group="setup"] [data-value]')) return later(() => on("setup"));
-		if (state.step === "board" && t.closest("#boards [data-value]")) return later(() => on("board"));
+		if (state.step === "board" && t.closest("#boards [data-value]")) return later(() => askMotor(() => on("board")));
 		if (state.step === "source" && t.closest('[data-value="release"]')) { srcUp = false; return later(() => on("source")); }
 	}, true); // (before the app's own handlers: they draw the list anew, and what was clicked is gone from the page)
 	// (its version open to change: the footer's button settles it, and never erases from there)
@@ -131,7 +131,7 @@
 		if (k === "card") return c ? [c.device ? "ZyperOS" : "", cardName(c), size(c.size_bytes)].filter((x, i, l) => x && l.findIndex((y) => y.toLowerCase() === x.toLowerCase()) === i).join(" · ") : "";
 		if (k === "action") return ACT[state.action] || "";
 		if (k === "setup") return state.setup === "now" ? "Games now" : "Games later";
-		if (k === "board") { const b = sec("board").querySelector('[data-value][aria-checked="true"], [data-value].on'); return b ? b.dataset.tip || (b.querySelector("b") || b).textContent.trim() : ""; }
+		if (k === "board") { const b = sec("board").querySelector('[data-value][aria-checked="true"], [data-value].on'); return b ? (b.dataset.tip || (b.querySelector("b") || b).textContent.trim()) + (motorOn() ? " · Rumble motor" : "") : motorOn() ? "Rumble motor" : ""; }
 		return state.source === "file" ? state.image ? state.image.name : "" : state.release ? "Latest release " + state.release : "Latest release";
 	}
 	const mini = (k) => {

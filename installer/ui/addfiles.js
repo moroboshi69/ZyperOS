@@ -664,7 +664,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 	const PXreal = () => {
 		const out = [], nm = (p) => String(p || "").split(/[\\/]/).pop(), dir = (p) => String(p || "").replace(/[\\/][^\\/]*$/, "");
 		const miss = ((zApp.state.games.cardGames || []).filter(zApp.hasProb));
-		if (miss.length) out.push({ where: "SD card", what: miss.some((x) => /\.(cue|gdi|ccd|mds)$/i.test(x.file)) ? "A disc sheet lists a file that isn't there" : "A game lists a file that isn't there",
+		if (miss.length) out.push({ where: "SD card", what: miss.length > 1 ? "Games on your SD card are missing files" : "A game on your SD card is missing files",
 			unit: ["game", "games"], games: miss, items: miss.map((x) => ({ name: x.file, note: zApp.probText(x) })),
 			fixes: [[miss.reduce((n, x) => n + x.missing.length, 0) > 1 ? "Choose the files…" : "Choose the file…", miss.length > 1 ? "Missing files chosen" : "Missing file chosen", "missing"]] });
 		// the card's .m3u problems (cardprob.rs), each once: the same one is on every disc's row
@@ -672,16 +672,16 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		// (ScummVM games are their folders, copied whole: never checked for problems)
 		for (const x of (zApp.state.games.cardGames || [])) if (x.tag !== "SCUMMVM") for (const p of x.problems || []) { const k = p.kind + "\n" + p.folder + "\n" + (p.file || p.game) + "\n" + (p.discs || []).join("\n"); if (!probs.has(k)) probs.set(k, p); }
 		const pk = (kind) => [...probs.values()].filter((p) => p.kind === kind);
-		if (pk("no_m3u").length) out.push({ where: "SD card", what: "Discs of one game with no .m3u", unit: ["game", "games"], m3uMake: pk("no_m3u"),
-			note: "An .m3u makes them one game on the handheld, its discs changed from its menu.",
+		if (pk("no_m3u").length) out.push({ where: "SD card", what: "A game with several discs needs an .m3u file", unit: ["game", "games"], m3uMake: pk("no_m3u"),
+			note: "An .m3u file combines the discs into one game on the handheld.",
 			items: pk("no_m3u").map((p) => ({ name: p.game, note: p.discs.length + " discs · " + p.discs.map(nm).join(", ") })), fixes: [["Make " + (pk("no_m3u").length === 1 ? "the .m3u" : "each .m3u"), "Made at " + SAVE, "m3umake"]] });
-		if (pk("disc_missing").length) out.push({ where: "SD card", what: "An .m3u lists a disc that isn't there", unit: ["game", "games"],
+		if (pk("disc_missing").length) out.push({ where: "SD card", what: "A game is missing a disc", unit: ["game", "games"],
 			items: pk("disc_missing").map((p) => ({ name: nm(p.file), note: (p.missing.length === 1 ? "Disc " : "Discs ") + p.missing.join(", ") + " of " + p.discs.length + " missing" })),
-			none: "Add the missing disc to the computer's list and copy it, or delete the game and copy it whole." });
-		if (pk("m3u_outside").length) out.push({ where: "SD card", what: "An .m3u lists files outside its folder", unit: ["game", "games"],
-			items: pk("m3u_outside").map((p) => ({ name: nm(p.file), note: p.lines.join(" · ") })), none: "The handheld can't open those. Delete the game and copy it again." });
-		if (pk("empty_m3u").length) out.push({ where: "SD card", what: "An empty .m3u", unit: ["file", "files"],
-			items: pk("empty_m3u").map((p) => ({ name: nm(p.file), note: p.folder })), none: "It lists no discs. Delete it, or the game, from the SD card list." });
+			none: "Add the missing disc in Add Files, or delete the game and copy all of its discs again." });
+		if (pk("m3u_outside").length) out.push({ where: "SD card", what: "A game's discs are in the wrong folder", unit: ["game", "games"],
+			items: pk("m3u_outside").map((p) => ({ name: nm(p.file), note: p.lines.join(" · ") })), none: "The handheld cannot open them there. Delete the game and copy it again." });
+		if (pk("empty_m3u").length) out.push({ where: "SD card", what: "An .m3u file is empty", unit: ["file", "files"],
+			items: pk("empty_m3u").map((p) => ({ name: nm(p.file), note: p.folder })), none: "An .m3u file should list the discs of a game. Delete the empty file from the SD card list." });
 		const scan = zApp.state.games.scan, dups = zApp.duplicates();
 		if (scan && dups.size) {
 			const groups = new Map();
@@ -691,24 +691,24 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		}
 		const conv = [], cant = [];
 		for (const k of zApp.AV_KINDS) for (const it of zApp.avItems(k)) for (const t of it.tracks) if (t.wont && zApp.avOn(k, it, t)) (t.converts ? conv : cant).push({ name: nm(t.rel || t.path), note: it.name });
-		if (conv.length) out.push({ where: "This computer", what: "Songs the handheld can't play", unit: ["song", "songs"], note: "Only the copies on the SD card are converted, as they're copied.",
+		if (conv.length) out.push({ where: "This computer", what: "Some songs cannot be played on the handheld", unit: ["song", "songs"], note: "The copies on the SD card are converted. The originals are not changed.",
 			items: conv, fixes: [["Convert " + (conv.length === 1 ? "it" : "all " + conv.length) + " to MP3", "Converted to MP3 when copied"]] });
-		if (cant.length) out.push({ where: "This computer", what: "Files that can't play where they go", unit: ["file", "files"], items: cant,
-			none: "Nothing to fix here: they can't be converted. Move them to another type in Audio and Video, or leave them out." });
+		if (cant.length) out.push({ where: "This computer", what: "Some files cannot be played on the handheld", unit: ["file", "files"], items: cant,
+			none: "These files cannot be converted. Deselect them, or move them to another type in Audio and Video." });
 		const ca = zApp.cantAdd();
 		const noShelf = ca.filter((x) => x.noShelf), other = ca.filter((x) => !x.noShelf);
-		if (noShelf.length) out.push({ where: "This computer", what: "No system found for these files", unit: ["file", "files"], items: noShelf.map((x) => ({ name: nm(x.path), note: dir(x.path) })),
-			none: "Move each into a folder named for its system (SNES, Game Boy, PlayStation…), then add the folder again." });
-		if (other.length) out.push({ where: "This computer", what: "Files that can't be added", unit: ["file", "files"], items: other.map((x) => ({ name: nm(x.path), note: x.why })),
-			none: "Nothing to fix here: each says why it's left out." });
+		if (noShelf.length) out.push({ where: "This computer", what: "The system for these files is unknown", unit: ["file", "files"], items: noShelf.map((x) => ({ name: nm(x.path), note: dir(x.path) })),
+			none: "Put each file in a folder named after its system, such as SNES or PlayStation, then add that folder." });
+		if (other.length) out.push({ where: "This computer", what: "Some files cannot be added", unit: ["file", "files"], items: other.map((x) => ({ name: nm(x.path), note: x.why })),
+			none: "These files will not be copied. The reason is shown under each one." });
 		const bm = biosMissing();
-		if (bm.length) out.push({ where: "BIOS", what: "BIOS files missing", unit: ["file", "files"], items: bm.map(([b, n]) => ({ name: SN(b.tag) + " · " + b.names[0], note: n + (n === 1 ? " game won't" : " games won't") + " start without it." })),
-			fixes: [["Open the BIOS tab", "BIOS tab opened", "bios"]] });
+		if (bm.length) out.push({ where: "BIOS", what: bm.length === 1 ? "A BIOS file is missing" : "BIOS files are missing", unit: ["file", "files"], items: bm.map(([b, n]) => ({ name: SN(b.tag) + " · " + b.names[0], note: n + (n === 1 ? " game won't" : " games won't") + " start without it." })),
+			fixes: [["Add BIOS Files…", "BIOS files added", "addbios"]] });
 		return out;
 	};
 	w.__mkPXreal = PXreal;
 	const SYSTEMS = ["Game Boy", "Game Boy Color", "Game Boy Advance", "NES", "SNES", "Sega Genesis", "PlayStation"];
-	const pxCount = (st) => st.items.length + " " + (st.items.length === 1 ? st.unit[0] : st.unit[1]);
+	const pxCount = (st) => st.sum ? st.sum : st.items.length + " " + (st.items.length === 1 ? st.unit[0] : st.unit[1]);
 	// Zyper patches the problem: he waits beside "Fix problems" with the first aid kit (white cross on green, ISO 7010's
 	// first aid sign); on Fix he runs out over the window to the problem's row, puts a bandage on it, the bandage turns
 	// into a ✓, and he runs back. Fix all: the first few rows one after another, then he sweeps the rest. Skip: a head
@@ -973,7 +973,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 	const fixer = () => {
 		zApp.popClose();
 		if (d.getElementById("mk-px")) return;
-		const steps = DEMO ? PX() : PXreal(), res = steps.map(() => null);
+		const real = w.zProblems(), steps = DEMO && !real.length ? PX() : real, res = steps.map(() => null);
 		logPage("fixer opened: " + steps.map((st) => st.where + ": " + st.what + " (" + st.items.length + ")").join("; "));
 		// what was fixed, for Review's Fixes row (not opening the BIOS tab, not keeping things as they are, not failures)
 		const pub = () => { w.__mkFixRes = steps.map((st, k) => res[k] && res[k].fixed && st.where !== "BIOS" && !/^Kept/.test(res[k].text) ? { card: st.where === "SD card", what: st.what, text: res[k].text } : null).filter(Boolean); };
@@ -1142,11 +1142,15 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		const fileRow = (x, k, st) => `<div class="mk-px-f"${x.fail ? ` data-fail="${esc(x.fail)}"` : ""}>${st.dup ? `<input type="radio" name="mk-px-dup" value="${k}"${k ? "" : " checked"}>` : ""}<span class="mk-px-fn"><b>${esc(x.name)}</b><small>${esc(x.note || "")}</small></span>${st.pick ? `<select data-k="${k}"><option value="">Choose a system…</option>${SYSTEMS.map((y) => `<option>${y}</option>`).join("")}</select>` : ""}</div>`;
 		const draw = () => {
 			if (i >= steps.length) {
-				const fixed = res.filter((r) => r && r.fixed).length, skipped = res.length - fixed;
+				const fixed = res.filter((r) => r && r.fixed).length;
 				of.textContent = "";
-				body.innerHTML = `<p class="mk-px-what">Done</p><p class="mk-px-sum">Fixed ${fixed} · Skipped ${skipped}</p>
-					<div class="mk-px-list">${steps.map((st, k) => `<div class="mk-px-f"><span class="mk-px-fn"><b>${esc(st.what)}</b><small>${st.where} · ${pxCount(st)}</small></span><span class="mk-px-out${res[k] && res[k].fixed ? " ok" : res[k] && res[k].failed ? " bad" : ""}">${res[k] ? esc(res[k].text) : "Skipped"}</span><span class="mk-px-mark ${res[k] && res[k].failed ? "bad" : res[k] && res[k].fixed ? "ok" : "skip"}" aria-hidden="true">${res[k] && res[k].failed ? "✕" : res[k] && res[k].fixed ? "✓" : "–"}</span></div>`).join("")}</div>
-					<p class="mk-px-note">SD card fixes happen after Review. Undo takes back any of them before then.</p>
+				card.classList.remove("must");
+				// (nothing to fix, or both copies kept: neither is left for later)
+				const wait = steps.filter((st, k) => !res[k] && !st.none && !st.dup && !st.must).length, stop = steps.some((st, k) => st.must && !res[k]), hive = steps.some((st, k) => st.ways && res[k]) ? zApp.picked().filter((x) => x.make === "hive").length : 0;
+				body.innerHTML = `<p class="mk-px-what">Done</p><p class="mk-px-sum">${[stop && "1 must be fixed", fixed && fixed + " fixed", wait && wait + " to fix later"].filter(Boolean).join(" · ")}</p>
+					<div class="mk-px-list">${steps.map((st, k) => `<div class="mk-px-f"><span class="mk-px-fn"><b>${esc(st.what)}</b><small>${[st.must ? "" : st.where, pxCount(st)].filter(Boolean).join(" · ")}</small></span><span class="mk-px-out${res[k] && res[k].fixed ? " ok" : res[k] && res[k].failed ? " bad" : ""}">${res[k] ? esc(res[k].text) : st.must ? "Must be fixed" : st.dup ? "Both kept" : st.none ? "Not changed" : "Fix later"}</span><span class="mk-px-mark ${res[k] && res[k].failed ? "bad" : res[k] && res[k].fixed ? "ok" : "skip"}" aria-hidden="true">${res[k] && res[k].failed ? "✕" : res[k] && res[k].fixed ? "✓" : "–"}</span></div>`).join("")}</div>
+					${hive ? `<div class="mk-px-hive">${w.zProblemTri}<span>${hive === 1 ? "1 game will be a .hive file. It plays" : hive.toLocaleString() + " games will be .hive files. They play"} only in the Beehive cores, which are only in ZyperOS. Keep your originals.</span></div>` : ""}
+					${steps.some((st, k) => st.where === "SD card" && res[k]) ? `<p class="mk-px-note">Nothing on the SD card is changed until after Review.</p>` : ""}
 					<div class="mk-px-foot"><button type="button" class="mk-px-back">‹ Back</button><span></span><button type="button" class="go mk-px-done">Done</button></div>`;
 				body.querySelector(".mk-px-back").onclick = () => go(-1);
 				body.querySelector(".mk-px-done").onclick = close;
@@ -1156,26 +1160,42 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 			of.textContent = "Step " + (i + 1) + " of " + steps.length;
 			const single = one >= 0, items = single ? [st.items[one]] : st.items;
 			let fix = "";
-			if (st.none) fix = "";
+			if (st.none || st.ways) fix = "";
 			else if (single) fix = `<button type="button" class="go mk-px-do" data-t="${esc(st.done)}">${esc(st.one)}</button>`;
 			else if (st.all && st.items.length > 1) fix = `<button type="button" class="go mk-px-do" data-t="${esc(st.done)}">${esc(st.all)}</button>`;
 			else if (st.all) fix = `<button type="button" class="go mk-px-do" data-t="${esc(st.done)}">${esc(st.one)}</button>`;
 			else fix = st.fixes.map(([l, t, act], k) => `<button type="button" class="${k ? "mk-px-alt" : "go"} mk-px-do" data-t="${esc(t)}"${act ? ` data-act="${act}"` : ""}>${esc(l)}</button>`).join("");
-			body.innerHTML = `<span class="mk-px-where">${st.where}</span>
+			card.classList.toggle("must", !!st.must);
+			body.innerHTML = `${st.must ? `<div class="mk-px-stop">${w.zProblemTri}<span><b>${st.where}</b>${st.stop}</span></div>` : `<span class="mk-px-where">${st.where}${st.later ? " · Can be fixed later" : ""}</span>`}
 				<p class="mk-px-what">${esc(st.what)}</p>
 				<p class="mk-px-sum">${single ? st.unit[0][0].toUpperCase() + st.unit[0].slice(1) + " " + (one + 1) + " of " + st.items.length : pxCount(st)}</p>
 				${st.note ? `<p class="mk-px-note">${esc(st.note)}</p>` : ""}
 				<div class="mk-px-list">${items.map((x, k) => fileRow(x, single ? one : k, st)).join("")}</div>
+				${st.ways ? `<div class="mk-px-ways">${st.ways.map((y, k) => `<div class="mk-px-way"><p><b>${esc(y.b)}</b>${esc(y.p)}${y.del ? ` <span class="del">${esc(y.del)}</span>` : ""}</p><button type="button" class="${k ? "mk-px-alt" : "go"}" data-way="${k}">${esc(y.go)}</button></div>`).join("")}</div>` : ""}
 				${st.none ? `<p class="mk-px-none">${esc(st.none)}</p>` : ""}
 				${st.all && st.items.length > 1 && !single ? `<button type="button" class="link mk-px-one">Go through one at a time</button>` : ""}
-				<div class="mk-px-foot"><button type="button" class="mk-px-back"${i || one > 0 ? "" : " disabled"}>‹ Back</button><span></span><button type="button" class="mk-px-skip">Skip</button>${fix}</div>`;
+				${st.ways && steps.length === 1 ? "" : `<div class="mk-px-foot"><button type="button" class="mk-px-back"${i || one > 0 ? "" : " disabled"}>‹ Back</button><span></span><button type="button" class="mk-px-skip">${st.must ? "Next" : st.dup ? "Keep Both" : st.none ? "Next" : "Fix Later"}</button>${fix}</div>`}`;
 			// (Back while he's making a fix: the fix isn't made, and he's home; Skip: it's made at once, as a second Fix)
-			body.querySelector(".mk-px-back").onclick = () => { zStop(); go(-1); };
-			body.querySelector(".mk-px-skip").onclick = () => { if (zThen) zHurry(); else { zStop(); done(null); } };
+			const bk = body.querySelector(".mk-px-back"), sk = body.querySelector(".mk-px-skip");
+			if (bk) bk.onclick = () => { zStop(); go(-1); };
+			if (sk) sk.onclick = () => { if (zThen) zHurry(); else { zStop(); done(null); } };
+			// each way to make it all fit: one made here, or a page to go to
+			body.querySelectorAll("[data-way]").forEach((btn) => btn.onclick = () => {
+				const y = st.ways[+btn.dataset.way];
+				logPage("fixer: " + st.what + ": " + y.go);
+				if (y.leave) { close(); y.leave(); return; }
+				btn.textContent = y.busy; body.querySelectorAll("button").forEach((x) => { x.disabled = true; });
+				// (closed meanwhile: it is made all the same, with nothing to say it here. Not enough even so: the page is read again)
+				y.run().then((ok) => { if (!box.isConnected) return; if (ok) return zFix(() => done(y.said)); steps[i] = w.zProblems().find((x) => x.ways) || st; swap(1); });
+			});
 			const o = body.querySelector(".mk-px-one"); if (o) o.onclick = () => { one = 0; oneRes = []; swap(1); };
 			body.querySelectorAll(".mk-px-do").forEach((btn) => btn.onclick = () => {
 				if (btn.dataset.act === "bios") { close(); const t = d.querySelector('#src-row [data-src="bios"], #src-row .src-btn[data-tab="bios"]') || [...d.querySelectorAll("#src-row .src-btn")].find((x) => /BIOS/.test(x.textContent)); if (t) t.click(); return; }
-				if (st.pick) { const left = [...body.querySelectorAll("select")].filter((x) => !x.value).length; if (left) { toast("Choose a system for each file, or Skip"); return; } }
+				if (st.pick) { const left = [...body.querySelectorAll("select")].filter((x) => !x.value).length; if (left) { toast("Choose a system for each file, or Fix Later"); return; } }
+				if (btn.dataset.act === "addbios") {
+					w.zAddBios().then((ok) => { if (!box.isConnected) return; const left = biosMissing(); if (ok && !left.length) return zFix(() => done(btn.dataset.t)); if (ok) { const now = w.zProblems().find((x) => x.where === "BIOS"); if (now) { steps[i] = now; swap(1); return; } } btn.focus({ preventScroll: true }); });
+					return;
+				}
 				// the Make .m3u pane, one game at a time; the step is fixed once the last is made, Cancel leaves it as it was
 				if (btn.dataset.act === "m3u") {
 					const games = st.m3u.map((x) => ({ ...x, folder: x.folder || x.order.filter((f) => f[0] !== "\u0001") }));
@@ -1211,29 +1231,31 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 				if (DEMO && /…$/.test(btn.textContent)) toast("(mockup) the file picker or editor opens here");
 				zFix(() => done(btn.dataset.t));
 			});
-			const fb = body.querySelector(".mk-px-do, .mk-px-skip"); if (fb) fb.focus({ preventScroll: true });
+			const fb = body.querySelector("[data-way], .mk-px-do, .mk-px-skip"); if (fb) fb.focus({ preventScroll: true });
 			// a step with nothing to fix: he goes and tries anyway, and it doesn't take (once each time it shows)
 			if (st.none && typeof zy !== "undefined" && !stillMo()) setTimeout(() => { if (zAwake && steps[i] === st && !zBusy) zTry(); }, 700);
 		};
 		const done = (t) => {
 			const st = steps[i];
-			logPage("fixer: " + st.where + ": " + st.what + " (" + st.items.length + "): " + (t ? (one >= 0 ? "one fixed: " : "fixed: ") + t : "skipped"));
+			logPage("fixer: " + st.where + ": " + st.what + " (" + st.items.length + "): " + (t ? (one >= 0 ? "one fixed: " : "fixed: ") + t : "left for later"));
+			// gone through: not counted again until it changes
+			if (one < 0 || one + 1 >= st.items.length) w.zProblemLater(st, !t && !oneRes.some(Boolean));
 			if (one >= 0) {
 				oneRes[one] = t;
 				if (one + 1 < st.items.length) { one++; if (!t) zWince(); return swap(1); }
 				const n = oneRes.filter(Boolean).length;
 				const nf = st.items.filter((x, k) => oneRes[k] && x.fail).length;
-				res[i] = n ? { fixed: n > nf, failed: nf, text: st.done + " · " + (n - nf) + " of " + st.items.length + (nf ? " · " + nf + " couldn't be fixed" : "") } : null;
+				res[i] = n ? { fixed: n > nf, failed: nf, text: st.done + " · " + (n - nf) + " of " + st.items.length + (nf ? " · " + nf + " cannot be fixed" : "") } : null;
 				one = -1; i++; pub(); swap(1); return zSync(n ? "fix" : "skip");
 			}
 			const nf = t ? st.items.filter((x) => x.fail).length : 0;
-			res[i] = t ? { fixed: nf < st.items.length, failed: nf, text: nf ? (nf < st.items.length ? t + " · " + nf + " couldn't be fixed" : "Couldn't be fixed") : t } : null;
+			res[i] = t ? { fixed: nf < st.items.length, failed: nf, text: nf ? (nf < st.items.length ? t + " · " + nf + " cannot be fixed" : "Cannot be fixed") : t } : null;
 			i++; pub(); swap(1); zSync(t ? "fix" : "skip");
 		};
 		const go = (dir) => {
 			if (one > 0) { one--; return swap(-1); }
 			if (one === 0) { one = -1; return swap(-1); }
-			if (i > 0) { i--; res[i] = null; pub(); zSync("back"); swap(-1); }
+			if (i > 0) { i--; res[i] = null; w.zProblemLater(steps[i], false); pub(); zSync("back"); swap(-1); }
 		};
 		// a step's change: the old words fade out quickly, the window's height eases to the new step's, the new words
 		// slide in from the side they come from (on the shared spring)
@@ -2456,6 +2478,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 	tst.className = "mk-toast"; tst.hidden = true; d.body.append(tst);
 	let tstT = 0;
 	const toast = (t) => { tst.textContent = t; tst.hidden = false; clearTimeout(tstT); tstT = setTimeout(() => { tst.hidden = true; }, 2600); };
+	w.zToast = toast;
 
 	// ---- the info pane, as a game's: pictures left, details right, ‹ › through the list
 	const iv = d.createElement("div");
@@ -5004,7 +5027,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		// on the BIOS tab, the games' list and its empty box step aside
 		// (with no BIOS files found yet, the empty box stays, saying what to add: the BIOS list alone was a page with no way on)
 		const noBios = tabSel === "bios" && !biosRows().length;
-		for (const id of ["games-table", "card-table", "av-table", "gt-add-empty", "games-left", "skip-games", "card-note", "games-status"]) { const el = d.getElementById(id); if (el) el.classList.toggle("mk-tabhide", (tabSel === "bios" && !(noBios && id === "gt-add-empty")) || tabSel === "media"); }
+		for (const id of ["games-table", "card-table", "av-table", "gt-add-empty", "games-left", "skip-games", "games-status"]) { const el = d.getElementById(id); if (el) el.classList.toggle("mk-tabhide", (tabSel === "bios" && !(noBios && id === "gt-add-empty")) || tabSel === "media"); }
 		// the search box and Filter fold away on the BIOS tab, and open again on the others
 		for (const el of d.querySelectorAll("#gt-tools > #gt-search, #gt-tools > .mk-filter")) { el.classList.remove("mk-tabhide"); el.classList.toggle("mk-srchoff", tabSel === "bios" || tabSel === "media"); if (el.id === "gt-search") el.tabIndex = tabSel === "bios" || tabSel === "media" ? -1 : 0; }
 		biosDraw(); mediaTab();

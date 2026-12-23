@@ -235,6 +235,8 @@ pub static DEVICES: [Spec; 9] = [
 /// keeps its board's lines (r36s.rs's keep_into_boot) or its panel
 /// (panels.rs), whether or not this computer mounted its boot partition
 pub const KEEP: &str = "keep";
+/// The same, with a rumble motor added to the R36S since (r36s::WITH_MOTOR)
+pub const KEEP_MOTOR: &str = "keep+motor";
 
 /// The row of a device's Board step its card's own boot file picks, on its
 /// boot partition mounted at `root`: its panel (panels.rs), or its board by

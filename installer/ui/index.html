@@ -19,6 +19,7 @@
      script. A web view with no import maps or no WebGL shows the posters -->
 <script type="importmap">{ "imports": { "three": "./vendor/three/build/three.module.js", "three/addons/": "./vendor/three/examples/jsm/" } }</script>
 <link rel="stylesheet" href="stages.css">
+<link rel="stylesheet" href="problems.css">
 </head>
 <body>
 <header class="top" data-tauri-drag-region>
@@ -182,21 +183,13 @@
 	<!-- A device whose board is picked (the R36S): its board, for the panel
 	     its card drives (app.js, renderBoards(); the list is r36s.rs's) -->
 	<section class="step" data-step="board" hidden>
-		<div id="boards"></div>
-		<!-- A rumble motor the owner added to a genuine R36S, on the line the
-		     Powkiddy RGB20S has its own: zy_board=motor (app.js,
-		     renderMotor(); r36s.rs, MOTOR). Off until clicked; only for a
-		     board that can take one -->
-		<div class="group" id="motor-group" hidden>
-			<h2>Rumble motor</h2>
-			<div class="list">
-				<button class="row" id="motor-row" role="switch" aria-checked="false">
-					<span class="mark-glyph pxg" aria-hidden="true"><img class="px" src="px/pad.png" width="20" height="20" alt=""></span>
-					<span class="text"><b>A rumble motor added to this R36S</b><span id="motor-what">Only if you or a shop fitted one inside it.</span></span>
-					<span class="value" id="motor-value">Off</span>
-				</button>
-			</div>
+		<!-- A rumble motor the owner added to an R36S (zy_board=motor; r36s.rs, MOTOR) is asked about once a board is
+		     picked (app.js, askMotor). An update that keeps the card's board picks none: asked with this button -->
+		<div class="motor-line" id="motor-line" hidden>
+			<button class="src-btn" type="button" id="motor-ask">Rumble motor…</button>
+			<span id="motor-said"></span>
 		</div>
+		<div id="boards"></div>
 		<p class="hint" id="board-hint">If the screen stays black, pick another board and install again.</p>
 	</section>
 
@@ -374,7 +367,6 @@
 			<label class="gt-hide"><input type="checkbox" id="gt-hide-there"><span id="gt-hide-label"> Hide games already on the card</span></label>
 		</div>
 		<div class="menu cz-pop" id="cz-pop" role="dialog" aria-label="Compress options" hidden></div>
-		<p class="card-note" id="card-note" role="status" hidden></p>
 		<!-- A row's right-click menu -->
 		<div class="src-pop row-menu" id="row-menu" role="menu" hidden></div>
 		<!-- A card game's problem, how it's fixed, and the fix (app.js, probBox) -->
@@ -723,6 +715,7 @@
 <script src="beehive/dance.js"></script>
 <script src="stages.js"></script>
 <script src="setup.js"></script>
+<script src="problems.js"></script>
 <script src="run.js"></script>
 <script src="visits.js"></script>
 </body>

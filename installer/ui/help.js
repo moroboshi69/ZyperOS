@@ -43,9 +43,9 @@
 			next],
 		"imp-backup": () => [{ t: "Back up " + window.zFrom(), how: () => "It's copied to this computer first, then to the card you're migrating to.", done: nextOn }, next],
 		"imp-sum": () => [
-			{ t: "Check where it's copied from", how: () => "The card you're migrating from is found by itself. Click " + chip("Change", ".imp-from .link") + " for a backup.", done: () => true },
+			{ t: "Check where it's copied from", how: () => "The card you're migrating from is found by itself. Click the card, then 'Change source…', for another card or a backup.", done: () => true },
 			{ t: "Check what's copied", how: () => "Each row that's on is copied. Turn off what you don't want.", done: () => true },
-			{ t: "If it doesn't fit", how: () => "The bar turns red. Turn on Compress files, or leave some out with " + chip("Choose what to copy…", ".imp-room .one-pick") + ".", done: nextOn },
+			{ t: "If it doesn't fit", how: () => "The box beside the cards turns red. Click " + chip("Fix It…", ".pb.stop .pb-f") + " to see what you can do.", done: nextOn },
 			next],
 		// a migration's Advanced page: Add Files filled from the old card (or its backup), the Migration tab last
 		games: () => migrating() ? [

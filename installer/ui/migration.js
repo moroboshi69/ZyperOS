@@ -24,7 +24,6 @@
 		later: false,        // from What to do (the card keeps its ZyperOS), not the handheld switch
 		dest: null,          // the card chosen to copy to, by what's on it: { key, os }
 		auto: false,         // the old card was found, not picked
-		srcOpen: false,      // Change on Migration Settings: the ways to copy from, open
 		fresh: false,        // a card with ZyperOS on it: erased and installed again, not kept
 		// what the card asks for: true = New Install, false = Add games and files, null = no card yet
 		get install() { return !this.picked || !this.dest ? null : !this.dest.os || this.fresh; },
@@ -489,7 +488,7 @@
 	function reset() {
 		// (what Advanced put in Add Files from the old card goes with it)
 		unfill();
-		Object.assign(M, { from: null, one: null, readers: null, dest: null, fresh: false, auto: false, srcOpen: false, plan: null, adv: false, backup: "ask", error: null, sys: {}, chose: false, pick: false });
+		Object.assign(M, { from: null, one: null, readers: null, dest: null, fresh: false, auto: false, plan: null, adv: false, backup: "ask", error: null, sys: {}, chose: false, pick: false });
 		compOff();
 		mediaAll();
 		state.action = null;
@@ -551,6 +550,8 @@
 		return ["device", "card", ...job, ...end];
 	};
 	const over = () => { const f = free(); return f != null && need() > f; };
+	// whether all of it goes on the card once it's erased: by the room worked out from the image, never the first guess
+	const eraseFits = () => { const c = selected(); if (!c || !c.os || M.install || c.id === "planned" || !newCard() && !flow(c).includes("imp-new")) return false; const g = gamesRoom(c); return g.exact && need() <= g.bytes; };
 	const pb = problem;
 	problem = (s, c) => M.picked && s === "imp-sum" && M.plan && over() ? { text: "Not enough space on the card.", warn: true } : pb(s, c);
 	const wn = writeName;
@@ -666,8 +667,7 @@
 	function drawSrc() {
 		return;
 	}
-	const srcAsk = () => M.srcOpen || !M.reading && (!M.from || !!M.error);
-	let srcEase = false;
+	const srcAsk = () => !M.reading && (!M.from || !!M.error);
 	function srcWays() {
 		const l = foundOld();
 		const way = (on, key, pic, name, what, warn) => h("button", { class: "tile imp-way" + (on ? " on" : "") + (key ? "" : " imp-wait"), type: "button", role: "radio", "aria-checked": String(!!on), "aria-disabled": key ? null : "true", ...(key === "no" ? { "data-imp-one": "no" } : { "data-imp": key || "" }) },
@@ -682,7 +682,6 @@
 			way(folder, "folder", [icon("folder")], folder ? srcName(M.from) + " backup" : "Copy from a backup folder", folder ? M.from.path : "Uses a backup that's already on this computer.")),
 			h("p", { class: "imp-works", text: "Works with " + Object.keys(ON).filter((x) => x !== "ZyperOS").join(", ") + ", and cards from another ZyperOS handheld." }),
 			M.error ? h("p", { class: "imp-err", text: M.error }) : "");
-		if (srcEase) { srcEase = false; if (!matchMedia("(prefers-reduced-motion: reduce)").matches) requestAnimationFrame(() => { const hh = box.offsetHeight; if (hh) box.animate([{ height: "0px", opacity: 0, overflow: "clip" }, { height: hh + "px", opacity: 1, overflow: "clip" }], { duration: 420, easing: SPRING }); }); }
 		return box;
 	}
 	// a backup: this computer, the system it's from written on its screen
@@ -892,7 +891,8 @@
 	new MutationObserver(() => { if (endsNow && M.picked) endsNow(); }).observe(S["imp-sum"], { attributes: true, attributeFilter: ["hidden"] });
 	const endBtn = (k, cls, ...kids) => h("button", { type: "button", class: "end-b imp-end" + (cls ? " " + cls : ""), "data-end": k, "aria-haspopup": "dialog", "aria-expanded": "false" }, ...kids);
 	const EP = { e: null, k: "", at: "", key: "" }, epAt = () => state.screen + " " + state.step;
-	const epBtn = () => [...document.querySelectorAll(`[data-end="${EP.k}"]`)].find((x) => x.offsetParent && !x.closest(".two-ghost, .fly"));
+	// (the one clicked: Migration Settings has From and To at its top and, scrolled, in the footer. Drawn again, the one in its place)
+	const epBtn = () => { const l = [...document.querySelectorAll(`[data-end="${EP.k}"]`)].filter((x) => x.offsetParent && !x.closest(".two-ghost, .fly")); return l.find((x) => x === EP.b) || l.find((x) => !!x.closest(".two") === EP.foot) || l[0]; };
 	function endClose(focus) {
 		const p = EP.e; if (!p) return;
 		const b = epBtn(); EP.e = null; for (const x of document.querySelectorAll("[data-end]")) x.setAttribute("aria-expanded", "false");
@@ -928,7 +928,7 @@
 		if (M.picked) {
 			const hh = M.from.os === "ZyperOS" ? handheldOf(M.from.card) : "", back = M.from.folder || M.from.backedUp, rows = [epRow(fromPic(), (M.from.os || "Other") + (back ? " backup" : " card"), [fromSub(hh), M.from.path && pathShown(M.from.path)])];
 			const sel = M.plan && !busy ? [epFact("Selected to copy", gb(need()))] : [];
-			return ["Copying from", rows, sel, busy ? [] : [M.plan && !["card", "games"].includes(state.step) ? epGo("Choose what to copy…", () => { M.chose = true; openPage("games"); setTimeout(() => $("src-files").click(), 0); }) : null, state.step !== "card" ? epGo("Change…", () => go("card")) : null]];
+			return ["Copying from", rows, sel, busy ? [] : [M.plan && !["card", "games"].includes(state.step) ? epGo("Choose what to copy…", () => { M.chose = true; openPage("games"); setTimeout(() => $("src-files").click(), 0); }) : null, state.step !== "card" ? epGo("Change source…", () => go("card"), spotBad() ? "src-btn ep-go" : null) : null]];
 		}
 		const l = places(), by = placeBytes(l), g = state.games, all = basicBytes(), sum = [...by.values()].reduce((n, x) => n + x.b, 0), here = state.step === "games" && (state.basic || g.view === "add");
 		const rows = l.map((x) => { const o = by.get(x), li = epRow(placePic(x), x.name, [oneOf(x.what) + " · " + (o.n ? size(o.b) + " selected" : g.scanning && x.what.includes("games") ? "looking…" : "nothing selected"), pathShown(x.path)],
@@ -947,10 +947,10 @@
 		const later = state.action === "fresh" && state.setup === "later" && !M.picked, n = M.picked ? (M.plan ? need() : 0) : basicBytes(), fr = M.picked ? (M.plan ? M.install ? gamesRoom(c).bytes : free() : null) : later ? null : roomLeft(c), facts = [];
 		if (!busy && fr != null) {
 			facts.push(epFact(fresh ? "Free after the install" : cardFreed() ? "Free after deletions" : "Free now", size(fr)));
-			if (n) facts.push(epFact("Selected to copy", size(n)), n > fr ? epFact("Doesn't fit", "Over by " + size(n - fr), "over") : epFact("Free after copying", size(fr - n), "sum"));
+			if (n) facts.push(epFact("Selected to copy", size(n)), n > fr ? epFact("Will not fit", size(n - fr) + " more than it can hold", "over") : epFact("Free after copying", size(fr - n), "sum"));
 		} else if (busy && n) facts.push(epFact("Selected to copy", size(n)));
 		const man = !busy && !M.picked && state.action === "games" && c.volume && canGo("games") && !(state.step === "games" && !state.basic && state.games.view === "card");
-		return ["Copying to", [row], facts, busy ? [] : [man ? epGo("Manage SD card", toManage) : null, state.step !== "card" && (M.picked ? !state.install : canGo("card")) ? epGo("Change card…", () => go("card")) : null]];
+		return ["Copying to", [row], facts, busy ? [] : [man ? epGo("Manage SD card", toManage) : null, state.step !== "card" && (M.picked ? !state.install : canGo("card")) ? epGo("Change card…", () => go("card"), M.picked && spotBad() ? "src-btn ep-go" : null) : null]];
 	}
 	// a place taken off: all that was added from it, and what was chosen in it, back with Undo (the list's own history)
 	const plKey = () => JSON.stringify([state.games.paths, (state.games.biosFound || []).map((f) => f.path)]), plKept = new Map();
@@ -990,7 +990,7 @@
 	// drawn with the page: sums change as files are found or taken off; another page closes it
 	function endDraw() {
 		endFit();
-		for (const [i, x] of [...document.querySelectorAll('.step[data-step="imp-sum"] .imp-from')].flatMap((f) => { const l = [...f.querySelectorAll(".imp-end")]; return l.length > 1 ? [[0, l[0]], [1, l[l.length - 1]]] : []; })) if (!x.dataset.end) { x.dataset.end = i ? "to" : "from"; x.setAttribute("role", "button"); x.tabIndex = 0; x.setAttribute("aria-haspopup", "dialog"); x.setAttribute("aria-expanded", "false"); }
+		for (const [i, x] of [...document.querySelectorAll('.step[data-step="imp-sum"] .imp-from')].flatMap((f) => { const l = [...f.querySelectorAll(".imp-end")]; return l.length > 1 ? [[0, l[0]], [1, l[l.length - 1]]] : []; })) if (!x.dataset.end) { x.dataset.end = i ? "to" : "from"; x.setAttribute("role", "button"); x.tabIndex = 0; x.setAttribute("aria-haspopup", "dialog"); x.setAttribute("aria-expanded", "false"); x.dataset.tip = i ? "See the free space, or change the card" : "See the files, or change the source"; }
 		if (!EP.e || EP.hold) return;
 		if (EP.at !== epAt() || !epBtn()) return endClose();
 		const [title, rows, facts, btns] = EP.k === "from" ? epFrom() : epTo(), fs = facts.filter(Boolean), bs = btns.filter(Boolean), key = JSON.stringify([title, rows.map((x) => x.textContent), fs.map((x) => x.textContent), bs.map((x) => x.textContent)]);
@@ -1003,7 +1003,7 @@
 	}
 	function endOpen(b) {
 		const k = b.dataset.end, same = EP.e && EP.k === k; endClose(); if (same) return;
-		Object.assign(EP, { k, at: epAt(), key: "", hold: false, e: h("div", { class: "end-pop", role: "dialog", tabindex: "-1" }) });
+		Object.assign(EP, { k, b, foot: !!b.closest(".two"), at: epAt(), key: "", hold: false, e: h("div", { class: "end-pop", role: "dialog", tabindex: "-1" }) });
 		document.body.append(EP.e); endDraw(); endPlace(); if (!EP.e) return;
 		EP.e.focus({ preventScroll: true });
 		if (!still1()) EP.e.animate([{ opacity: 0, transform: "translateY(6px)" }, { opacity: 1, transform: "none" }], { duration: 260, easing: SPRING });
@@ -1015,7 +1015,8 @@
 		const b = (e.key === "Enter" || e.key === " ") && e.target.matches && e.target.matches('[data-end][role="button"]') && e.target; if (b) { e.preventDefault(); e.stopPropagation(); endOpen(b); }
 	}, true);
 	addEventListener("resize", () => endClose());
-	window.zMig = { get M() { return M; }, sdPic, newCard: () => newCard(), bg: () => bgOn(), shortOf: (t) => shortOf(t), printedSize, osOf: (c) => { const s = [...seen.values()].find((x) => x.card && x.card.id === c.id); return s && s.os !== "ZyperOS" && s.os || ""; } };
+	window.zMig = { get M() { return M; }, need: () => need(), free: () => free(), over: () => over(), eraseFits: () => eraseFits(), fit: () => fitNow(), least: () => !!M.slide && slReady() && slJust() == null,
+		waiting: () => !!M.slide && !slReady(), list: (tab) => { if (state.step !== "games") openFiles(); duo.tab = tab; render(); }, keep: () => { if (!newCard()) return go("imp-new"); go("card"); wfUp = "keep"; render(); }, sdPic, newCard: () => newCard(), bg: () => bgOn(), shortOf: (t) => shortOf(t), printedSize, osOf: (c) => { const s = [...seen.values()].find((x) => x.card && x.card.id === c.id); return s && s.os !== "ZyperOS" && s.os || ""; } };
 	const wfFirst = () => !wfSwap() && document.body.classList.contains("su") ? 1 : 0;
 	function drawTwos() {
 		const c = selected(), to = c || (M.size && !M.dest ? planned() : null), at = state.step, none = !to && !M.dest;
@@ -1024,7 +1025,7 @@
 		if (!show) { footGone(twos.e); return; }
 		const back = M.from.folder || M.from.backedUp, os = M.from.os, fresh = M.install || !(to && to.os);
 		const two = os === "ZyperOS" && to && to.os, hh = (x) => two && x ? handheldOf(x) : "";
-		const from = [(os || "Other") + (back ? " backup" : " card"), fromSub(hh(M.from.card))], dest = none ? ["No card yet", "The card you're migrating to"] : [fresh ? "New ZyperOS card" : "ZyperOS card", toSub(to, hh(to))];
+		const from = [(os || "Other") + (back ? " backup" : " card"), fromSub(hh(M.from.card))], dest = none ? ["No card yet", "The card you're migrating to"] : [fresh ? "New ZyperOS card" : "ZyperOS card", at === "imp-sum" && spotBad() ? spotBad() + " will not fit" : toSub(to, hh(to))];
 		let e = twos.e;
 		if (!e) e = twos.e = h("div", { class: "two" });
 		const key = JSON.stringify([from, dest, !!back]);
@@ -1034,6 +1035,7 @@
 			e.dataset.key = key;
 			const end = (t, pic, d) => endBtn(t === "From" ? "from" : "to", "", pic, h("span", { class: "imp-end-t" }, h("small", { text: t }), h("b", { text: d[0] }), h("span", { text: d[1], title: d[1] })));
 			e.replaceChildren(end("From", fromPic(shortOf(hh(M.from.card))), from), arrow(), end("To", none ? sdPic("") : sdPic("ZyperOS", "", shortOf(hh(to))), dest));
+			e.lastElementChild.classList.toggle("over", at === "imp-sum" && !!spotBad());
 			if (was) [...e.querySelectorAll(".imp-end")].forEach((x, i) => { if (x.textContent !== was[i]) x.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 320, easing: "ease-out" }); });
 		}
 		look(e, state.screen === "main" && ["games", "compress"].includes(at) ? "from" : "");
@@ -1043,14 +1045,7 @@
 		const c = selected(), two = M.from && M.from.os === "ZyperOS" && c && c.os, hh = (x) => two && x ? handheldOf(x) : "", end = (os, t, d, sub) => h("span", { class: "imp-end" }, t === "From" ? fromPic(sub) : sdPic(os, "", sub), h("span", { class: "imp-end-t" }, h("small", { text: t }), h("b", { text: d[0] }), h("span", { text: d[1], title: d[1] })));
 		return h("div", { class: "imp-from" }, end(M.from ? srcName(M.from) : "", "From", M.from ? [srcName(M.from) + (M.from.folder || M.from.backedUp ? " backup" : " card"), fromSub(hh(M.from.card))] : ["Not chosen", "Choose below"], shortOf(hh(M.from && M.from.card))),
 			arrow(), end("ZyperOS", "To", [M.install ? "New ZyperOS card" : "ZyperOS card", toSub(c, hh(c))], shortOf(hh(c))),
-			M.from && !M.error ? h("button", { type: "button", class: "link", "data-imp-change": "1", "aria-expanded": String(M.srcOpen), text: M.srcOpen ? "Close" : "Change source…" }) : null);
-	}
-	function srcTurn() {
-		sfx("tap");
-		const box = S["imp-sum"].querySelector(".imp-src-box"), end = () => { M.srcOpen = false; render(); };
-		if (!M.srcOpen) { M.srcOpen = true; srcEase = true; return render(); }
-		if (!box || matchMedia("(prefers-reduced-motion: reduce)").matches) return end();
-		box.animate([{ height: box.offsetHeight + "px", opacity: 1, overflow: "clip" }, { height: "0px", opacity: 0, overflow: "clip" }], { duration: 240, easing: "ease-out", fill: "forwards" }).onfinish = end;
+			M.from && !M.error && M.plan ? spotEl() : null);
 	}
 	// an SD card with its system written on it; none, an empty place for one
 	function sdPic(os, cls, sub) {
@@ -1165,11 +1160,11 @@
 	// the board or the screen panel, for a handheld whose is picked (the user, 2026-12-23): the app's own list, in its step
 	const boardSec = document.querySelector('.step[data-step="board"]'), boardBox = h("div", { class: "wf-rest" });
 	boardBox.append(...boardSec.children); boardSec.append(boardBox);
-	const boardSaid = () => { const b = boardFor(state.device, "fresh"), p = b && boardParts(b); return p ? [p.name, p.panel].filter(Boolean).join(" · ") : ""; };
+	const boardSaid = () => { const b = boardFor(state.device, "fresh"), p = b && boardParts(b); return p ? [p.name, p.panel, motorOn() && "Rumble motor"].filter(Boolean).join(" · ") : ""; };
 	const boardOk = () => { wfOk.board = state.device; wfUp = null; render(); };
 	addEventListener("click", (e) => {
 		if (!e.target.closest || !e.target.closest("#next") || !newCard() || !wfPage() || state.screen !== "main" || wfSaid !== "board") return;
-		e.stopPropagation(); e.preventDefault(); sfx("next"); boardOk();
+		e.stopPropagation(); e.preventDefault(); const on = () => { sfx("next"); boardOk(); }; if (motorWaits()) askMotor(on); else on();
 	}, true);
 	const verPr = () => wfPr("source", selected());
 	const verDraw = () => { if (verWas === undefined || state.imagePicking || state.imageReading) return; if (state.source === "file" && state.image && state.image !== verWas) wfUp = null; verWas = undefined; };
@@ -1363,7 +1358,7 @@
 		// (the version: the release is the answer at once, a file once it's been picked and read; Cancel leaves the step open)
 		const vr = e.target.closest('[data-group="source"] [data-value]');
 		if (vr) { sfx("tap"); if (vr.dataset.value === "file" && (state.imagePicking || state.imageReading)) { wfUp = "ver"; verWas = state.image; } else wfUp = null; return render(); }
-		if (e.target.closest("#boards [data-value]")) return boardOk();
+		if (e.target.closest("#boards [data-value]")) return void setTimeout(() => askMotor(boardOk), 0);
 		if (hd && !hd.disabled) { sfx("tap"); wfUp = hd.dataset.wf === wfNext() ? null : hd.dataset.wf; return render(); }
 		// (a card chosen, or Zyper answered: on to the next step)
 		if (wfUp === "to" && e.target.closest(".wf-rest button")) { wfUp = null; queueMicrotask(render); }
@@ -1583,7 +1578,7 @@
 	}
 	window.zSlide = () => M.picked && M.slide && state.step === "imp-sum" && !slBusy();
 	let slEl = null, slAnim = false;
-	function slTurn() {
+	function slTurn(stay) {
 		sfx("tap");
 		const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
 		if (M.slide) {
@@ -1595,7 +1590,7 @@
 		}
 		M.slide = true; M.slideN = null; M.slideV = null; slEl = null; slAnim = !still;
 		M.adv = true; state.basic = false; fillFromOld(); render();
-		if (slEl) slEl.scrollIntoView({ block: "nearest", behavior: still ? "auto" : "smooth" });
+		if (slEl && !stay) slEl.scrollIntoView({ block: "nearest", behavior: still ? "auto" : "smooth" });
 	}
 	function slRow() {
 		return h("div", { class: "sum-row imp-row" },
@@ -1632,15 +1627,38 @@
 		slEl.classList.toggle("wait", !ready);
 		const mk = el(".sl-fit"); mk.classList.toggle("none", !just); if (just) { const x = 1 - pos(just) / 100; mk.style.left = `calc(8px + (100% - 16px) * ${x.toFixed(4)})`; mk.style.setProperty("--x", (-100 * Math.min(1, Math.max(0, x))).toFixed(1) + "%"); mk.style.setProperty("--p", (100 * x).toFixed(1) + "%"); }
 		const [e0, e1] = slEl.querySelectorAll(".sl-ends i"); say(e0, p ? "~ " + gb(p.base - all) : "…"); say(e1, p ? gb(p.base) : "…");
-		const t = ready ? need() : 0, now = el(".sl-now"); say(now, ready ? "~ " + gb(t) + (f == null ? "" : t <= f ? " · fits" : " · " + gb(t - f) + " too much") : ""); now.classList.toggle("over", ready && f != null && t > f);
+		const t = ready ? need() : 0, now = el(".sl-now"); say(now, ready ? "~ " + gb(t) + (f == null ? "" : t <= f ? " · fits" : " · " + gb(t - f) + " larger than what the card can hold") : ""); now.classList.toggle("over", ready && f != null && t > f);
 		const [d, hive] = !ready ? [slWait(), 0] : custom ? ["Custom, set in Compression Settings. Moving the slider replaces it.", 0] : slSay(n);
 		say(el(".sl-d"), d);
 		say(el(".sl-h"), ready && picked().some((x) => x.make === "hive") ? "Includes .hive games. These play only in the Beehive cores, which are only in ZyperOS. Keep your originals." : "");
 		say(el(".sl-own"), own && !custom ? own + (own === 1 ? " file keeps its" : " files keep their") + " own setting from Compression Settings." : "");
 		if (ready) for (const [k, , , total] of kinds()) { const e = sec.querySelector(`[data-imp-on="${k}"]`); if (e) say(e.closest(".sum-row").querySelector(".sum-s"), total); }
 		const saved = p ? p.base - t : 0; say(sec.querySelector("[data-one-comp]").closest(".sum-row").querySelector(".sum-s"), saved > 5e5 ? "↓ " + gb(saved) : "");
-		const old = sec.querySelector(".imp-room"), nw = room();
-		if (old && old.outerHTML !== nw.outerHTML) { const had = old.contains(document.activeElement); old.replaceWith(nw); roomEase(sec); if (had) nw.querySelector("button")?.focus({ preventScroll: true }); }
+		if (ready && fitDone) { const done = fitDone; fitDone = null; done(f == null || t <= f); }
+	}
+
+	// Compress to Fit (problems.js): the slider on, at just enough. Whether everything then fits, once the sizes are known (slDraw)
+	let fitDone = null;
+	const fitNow = () => new Promise((done) => {
+		fitDone = done;
+		if (M.pick) { M.pick = false; go("imp-sum"); }
+		if (!M.slide) return slTurn(true);
+		M.slideV = null;
+		if (slReady()) slApply(slStart());
+		render();
+	});
+	// ---- whether it all fits, right of the two cards, where the rows lose nothing to it (the user, 2026-12-23): the first
+	// problem and the way to fix it (problems.js), or that everything fits. One element, written in place
+	const spotBad = () => { if (!M.plan || M.slide && !slReady()) return ""; const f = free(), n = need(); return f != null && n > f ? gb(n - f) : ""; };
+	let spot = null;
+	const spotEl = () => spot || (spot = window.zProblemBox("spot"));
+	function spotDraw() {
+		if (!spot || !spot.isConnected) return;
+		const f = free(), bad = spotBad(), wait = M.slide && !slReady(), l = window.zProblems();
+		if (wait) return spot.say("wait", slWait().split("…")[0] + "…", slWait().split("… ")[1] || "", 0);
+		if (bad) return spot.say("stop", bad + " will not fit", "Must be fixed to continue", l.length);
+		if (l.length) return spot.say("soft", l.length === 1 ? l[0].what : l.length + " problems found", window.zProblemSub(l), l.length);
+		spot.say("ok", "Everything fits", gb(need()) + " selected" + (f == null ? "" : ", " + gb(f) + " free"), 0);
 	}
 
 	const compWhat = () => { const m = state.games.media;
@@ -1650,7 +1668,7 @@
 			+ (M.adv ? mediaBytesFull() - mediaBytes() : 0) + artOwn((b) => whole(b) - est(b));
 
 	// a row's way into its own part of the list (the user, 2026-12-23: a link only there with Compress on couldn't be found)
-	const ROW_LIST = { games: "games", music: "av", menu: "av", books: "av", videos: "av", art: "art" };
+	const ROW_LIST = { games: "games", bios: "other", music: "av", menu: "av", books: "av", videos: "av", art: "art" };
 	const rowButton = (k, text, label) => h("button", { type: "button", class: "src-btn one-row", "data-one-row": k, "aria-label": label, text });
 	function sumRows(review) {
 		const rows = review ? [h("div", { class: "sum-row imp-row imp-heads" }, h("span", { class: "sum-k" }, h("span", { class: "imp-sw-gap" }), "Copied"),
@@ -1659,7 +1677,7 @@
 			const off = M.on[k] === false;
 			rows.push(h("div", { class: "sum-row imp-row" + (off ? " off" : "") },
 				h("span", { class: "sum-k" }, review && !["saves", "states", "library", "settings", "wifi", "accounts", "fav"].includes(k) ? h("span", { class: "imp-sw-gap" }) : h("button", { type: "button", class: "sw", role: "switch", "aria-checked": String(!off), "aria-label": name, "data-imp-on": k }), icon(k), name),
-				h("span", { class: "sum-v" }, h("span", { text: what }), review || !ROW_LIST[k] ? null : rowButton(k, "Choose…", "Choose from " + name)),
+				h("span", { class: "sum-v" }, h("span", { text: what }), review || !ROW_LIST[k] ? null : rowButton(k, "Change…", "Change " + name)),
 				h("span", { class: "sum-s", text: total })));
 		}
 		if (!review) rows.push(slRow());
@@ -1702,10 +1720,8 @@
 		if (b || !M.plan) return s.replaceChildren(srcLineRow(), ask, b && !M.error ? b : "");
 		putIn(s, [srcLineRow(), ask,
 			h("div", { class: "sum-table" }, ...sumRows()),
-			room(),
 			h("h2", { class: "cant-h", text: "Not copied" }),
 			notTable("sum")]);
-		roomEase(s);
 	}
 	function drawReview() {
 		const s = S["imp-review"];
@@ -1884,11 +1900,11 @@
 			footLabel($("next"), "Migration Settings", 1);
 			$("next").hidden = false;
 			$("next").disabled = !state.games.scan || !!state.games.scanning;
-			$("note").textContent = "";
+			$("note").textContent = $("next").disabled && !state.games.error ? "Migration Settings open when indexing is done" : "";
 		}
 		if (!on) return;
 		const key = JSON.stringify([state.step, M.picked, M.later, M.install, M.one, M.backup, M.pct, M.adv, M.on, M.sys, M.open, !!M.slide, M.pick, M.chose, !!state.games.scan, M.adv ? picked().length + avPicks().length : 0, M.reading, M.error,
-			M.from && M.from.key, M.from && M.from.src, M.from && M.from.split, M.linuxBusy, M.plan && M.plan.items.length, state.cardId, state.release, sources().map((s) => s.key + s.os), looking.size, fromGone(), M.srcOpen, M.auto,
+			M.from && M.from.key, M.from && M.from.src, M.from && M.from.split, M.linuxBusy, M.plan && M.plan.items.length, state.cardId, state.release, sources().map((s) => s.key + s.os), looking.size, fromGone(), M.auto,
 			state.step === "imp-review" ? picked().map((x) => x.id + x.make) : 0, free(),
 			// (every amount it says: the box art is read after the games, with nothing else changed. The size slider writes its own)
 			state.step === "imp-sum" && !M.slide && M.plan ? [need(), ...kinds().map((k) => k[3])] : 0]);
@@ -1898,6 +1914,7 @@
 		}
 		if (late) ends();
 		if (M.slide && state.step === "imp-sum") slDraw();
+		if (state.step === "imp-sum") spotDraw();
 		const nx = $("next");
 		nx.hidden = false;
 		$("back").hidden = false;
@@ -1915,14 +1932,15 @@
 			$("note").textContent = M.install === null ? "" : (M.install ? "Erase and install" : "Keep ZyperOS") + " selected";
 		} else if (state.step === "imp-sum") {
 			nx.disabled = !M.plan || gone() || fromGone() || (free() != null && need() > free()) || slBusy() || M.slide && !slReady() || bgOn() && M.backup === "running";
-			const big = bgOn() && M.plan && free() != null && need() > free();
-			$("note").textContent = big ? gb(need() - free()) + " too much for " + (isPlan() ? "a " + M.size + " GB card." : "this card.") : bgOn() && M.backup === "running" ? "You can swap cards when the backup is done." : "";
+			// (that it doesn't fit is said beside the cards)
+			$("note").textContent = bgOn() && M.backup === "running" ? "You can swap cards when the backup is done." : !M.plan || over() && !M.slide ? ""
+				: M.slide && !slReady() ? "Review opens when the space is calculated" : slBusy() && !state.games.error ? "Review opens when indexing is done" : "";
+			$("note").classList.remove("warn");
 			if (!$("note").textContent && M.plan && state.games.error && !state.games.scan) { $("note").textContent = sentence(state.games.error); $("note").classList.add("warn"); }
-			else $("note").classList.toggle("warn", !!big);
 		} else if (state.step === "imp-swap") {
 			const p = problem("imp-swap", selected()), big = !p && over();
 			nx.disabled = !!p || big;
-			$("note").textContent = p ? p.text : big ? "Not enough space on this card. Leave more out in Migration Settings." : M.install ? eraseSay() : "";
+			$("note").textContent = p ? p.text : big ? "Not enough space on this card. Leave files out in Migration Settings" + (eraseFits() ? ", or choose Erase." : ".") : M.install ? eraseSay() : "";
 			$("note").classList.toggle("warn", big || !!(p && p.warn) || !p && !!M.install);
 		} else {
 			// (named by the app's footer, as its own Review)
@@ -2110,7 +2128,7 @@
 		for (const b of el.querySelectorAll("[data-duo-page]")) { const y = b.dataset.duoPage === state.step; b.setAttribute("aria-selected", String(y)); b.tabIndex = y ? 0 : -1; }
 		const wait = slBusy() || compOn() && !slReady();
 		put(el.querySelector(".duo-sum b"), wait ? slWait() : (compOn() ? "~ " : "") + gb(t) + " selected");
-		const s = el.querySelector(".duo-sum span"); put(s, wait || f == null ? "" : over ? gb(t - f) + " too much" : gb(f - t) + " left"); s.className = over ? "over" : "";
+		const s = el.querySelector(".duo-sum span"); put(s, wait || f == null || over ? "" : gb(f - t) + " left"); s.className = over ? "over" : "";
 		const full = Math.max(t, f || 0, 1) * 1.02;
 		for (const [k] of KINDS) { const i = el.querySelector(".duo-fill .k-" + k); i.style.width = now[k] / full * 100 + "%"; }
 		const fr = el.querySelector(".duo-free"); fr.hidden = f == null; if (f != null) { fr.style.left = f / full * 100 + "%"; put(fr.firstChild, gb(f) + " free"); fr.classList.toggle("low", f / full < .25); }
@@ -2283,7 +2301,7 @@
 		s.det = await invoke("import_detect_in", { source: s.src, labels: [] }).catch(() => null);
 		const top = s.det && s.det.candidates[0];
 		s.os = top ? tileOs(top.name) : null;
-		M.one = null; M.auto = false; M.srcOpen = false; other();
+		M.one = null; M.auto = false; other();
 		await readSource(s);
 		if (state.step === "games") fillFromOld();
 	}
@@ -2294,10 +2312,6 @@
 		const pk = t.closest("[data-one-pick]");
 		if (pk) { e.stopPropagation(); sfx("next"); openFiles(); duo.tab = "games"; return; }
 		if (t.closest("[data-one-comp]")) { e.stopPropagation(); return slTurn(); }
-		if (t.closest("[data-one-comp]")) {
-			if (compOn()) { compOff(); return render(); }
-			state.games.compress = true; state.av.cz.copy = false; sfx("next"); return openPage("compress");
-		}
 		const rb = t.closest("[data-one-row]");
 		if (rb) {
 			const k = rb.dataset.oneRow;
@@ -2350,7 +2364,7 @@
 			if (c.dataset.imp === "folder") return pickFolder();
 			const s = sources().find((x) => x.key === c.dataset.imp);
 			if (!s) return;
-			M.one = null; M.auto = false; M.srcOpen = false;
+			M.one = null; M.auto = false;
 			if (M.from !== s) other();
 			else if (M.plan || M.reading) return render();
 			// a card this computer reads: read now; an ext4 one when Next is clicked (it may ask for the password)
@@ -2358,9 +2372,8 @@
 			else readSource(s).then(() => { if (state.step === "games") fillFromOld(true); });
 			return;
 		}
-		if (t.closest("[data-imp-change]")) return srcTurn();
 		const o = t.closest("[data-imp-one]");
-		if (o) { other(); Object.assign(M, { one: "no", from: null, plan: null, error: null, auto: false, srcOpen: false, backup: "ask" }); sfx("next"); return go("imp-backup"); }
+		if (o) { other(); Object.assign(M, { one: "no", from: null, plan: null, error: null, auto: false, backup: "ask" }); sfx("next"); return go("imp-backup"); }
 		const on = t.closest("[data-imp-on]");
 		if (on) { turn(on.dataset.impOn); return render(); }
 		const sy = t.closest("[data-imp-sys]");

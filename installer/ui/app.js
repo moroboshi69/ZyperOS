@@ -282,9 +282,9 @@ const state = {
 	// board on an update (boardKept)
 	boards: {},
 	board: null,
-	// A rumble motor the owner added (r36s.rs, MOTOR): ticked beside a
-	// board that can take one (motorFits), off until it is
-	motor: false,
+	// A rumble motor the owner added (r36s.rs, MOTOR), and the board it was
+	// answered for (motorKey)
+	motor: false, motorAsked: null,
 	// Update over Flash Drive: the ZyperOS the handheld takes on its Update
 	// Channel (handheld_release), by "<device> <channel>": {version} or
 	// {error}, and the key being asked
@@ -486,12 +486,20 @@ function motorFits(b) {
 	return !!b && !!BOARDS[state.device] && !b.clone && !b.parts && !b.handheld;
 }
 
-// The motor ticked, for the board a write takes (boardFor)
-function motorFor(b) {
-	return state.motor && motorFits(b) && !boardKept(state.device, state.action);
+// The board a write takes, or that the card's own is kept: what an answer is for
+// (a migration's New Install picks its board before it is one: boardFor has none for Add games)
+const motorBoard = () => boardFor(state.device, state.action === "update" ? "update" : "fresh");
+const motorKey = () => state.device + "|" + (boardKept(state.device, state.action) ? "keep" : (motorBoard() || {}).id);
+// Whether the motor is asked about: a board that can take one. A kept board the card doesn't name is asked about too: the
+// write reads its lines, and refuses one that can't (r36s.rs, keep_into_boot)
+function motorAsks() {
+	const b = motorBoard();
+	return boardKept(state.device, state.action) && !b ? !!BOARDS[state.device] : motorFits(b);
 }
+// The motor said to be there, for the board a write takes
+const motorOn = () => state.motor && state.motorAsked === motorKey() && motorAsks();
 
-// What the write is told: the board's id, and "+motor" when the motor
+// What the write is told: the board's id (or "keep"), and "+motor" when the motor
 // goes (r36s.rs, pick)
 function boardValue(b, motor) {
 	return b ? b.id + (motor ? "+motor" : "") : null;
@@ -1130,7 +1138,7 @@ function cueTarget() {
 	};
 	const any = (sel) => [...document.querySelectorAll(sel)].find(shown) || null;
 	if (any('[aria-modal="true"], .menu, .add-menu, .src-pop')) return null;
-	if (any('.btn-ref[data-ref=".imp-room .one-pick"]')) return any(".imp-room .one-pick");
+	if (any(".pb.stop .pb-f")) return any(".pb.stop .pb-f");
 	const add = any(".go[data-sx-add], .go[data-mk-add]");
 	if (add) return add;
 	// Finished: Eject Card first, while the card can come out (green), then Done
@@ -1290,7 +1298,7 @@ function saveAsk() {
 	const box = h("div", { class: "cu-card sa-card", role: "dialog", "aria-modal": "true", "aria-label": saveName() },
 		h("div", { class: "cu-top" }, h("b", { text: saveName() }), h("span", { text: (card ? cardFull(card) + " · " + size(card.size_bytes) : "") })),
 		h("p", { class: "sa-lead", text: "This is the last step before your files are copied." }),
-		easyOver() ? h("div", { class: "what sa-over" }, overLine(basicBytes(), easyOver.free)) : null,
+		easyOver() ? h("div", { class: "what sa-over" }, h("p", { class: "line warn", text: size(basicBytes() - easyOver.free) + " larger than what the card can hold." })) : null,
 		rows.length ? h("table", { class: "s-facts sa-table" }, h("tbody", null, ...rows.map((r) => tr(r[0], r[1], size(r[2]))),
 			tr("Copied", "", size(total) + (state.games.compress ? ", before compression" : ""), "sa-total")))
 			: h("p", { class: "sa-note", text: "Nothing is selected, so nothing is copied." }),
@@ -1650,7 +1658,7 @@ function problem(step, card) {
 		return null;
 	case "summary":
 	case "review":
-		if (easyOver()) return { text: "These files don't fit on the card: over by " + size(basicBytes() - easyOver.free) + ".", warn: true };
+		if (easyOver()) return { text: "", warn: true }; // (said in the box at the top: problems.js)
 		if (step === "summary" || state.install) return null;
 		// Nothing starts while the installer is replacing itself, just
 		// before it restarts
@@ -1779,7 +1787,7 @@ function pickSaid(card, step = state.step) {
 	case "board": {
 		const b = (state.boards[state.device] || []).find((x) => x.id === state.board);
 		const p = b && boardParts(b);
-		return say(p && [p.name, p.panel].filter(Boolean).join(" · "));
+		return say(p && [p.name, p.panel, motorOn() && "Rumble motor"].filter(Boolean).join(" · "));
 	}
 	case "source": return say(state.source === "release" ? state.release && "Latest release " + state.release : state.image && state.image.name);
 	case "summary": return basicSaid(card);
@@ -2755,21 +2763,55 @@ function renderBoards() {
 	renderMotor();
 }
 
-// The motor's switch, beside a board that can take one: what it does, and
-// its state. Its room is kept while another of the handheld's boards is
-// chosen, so choosing a board moves nothing
+// The rumble motor is asked about, not a switch under the boards, which people missed (the user, 2026-12-23): once a board
+// that can take one is picked, or on the way on with Not sure. Its answer is for that board (motorKey): another asks again
 function renderMotor() {
-	const b = boardFor(state.device, state.action);
-	const fits = motorFits(b) && !boardKept(state.device, state.action);
-	$("motor-group").hidden = !(state.boards[state.device] || []).some(motorFits);
-	$("motor-group").classList.toggle("gone", !fits);
-	if (!fits) return;
-	const on = state.motor;
-	$("motor-row").classList.toggle("on", on);
-	$("motor-row").setAttribute("aria-checked", on);
-	$("motor-value").textContent = on ? "On" : "Off";
-	$("motor-what").textContent = on ? "Rumbles only when a game does." : "A stock R36S has no motor. Turn on only if one was added.";
+	const line = boardKept(state.device, state.action) && motorAsks(), on = line && motorOn();
+	$("motor-line").hidden = !line;
+	const text = on ? "On. The motor runs only when a game rumbles." : "If a rumble motor was added to this " + DEVICE[state.device] + ".";
+	if (line && $("motor-said").textContent !== text) $("motor-said").textContent = text;
 }
+// then(): on to what comes next, at once for a board that can't take one. Cancel stays on the boards
+function askMotor(then) {
+	if (!motorAsks()) return then();
+	const kept = boardKept(state.device, state.action), had = state.motorAsked === motorKey(), from = document.activeElement;
+	const shut = () => {
+		document.removeEventListener("keydown", key, true);
+		if (from && from.isConnected) from.focus({ preventScroll: true });
+		if (matchMedia("(prefers-reduced-motion: reduce)").matches) return veil.remove();
+		veil.style.pointerEvents = "none";
+		veil.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 160, easing: "ease-in", fill: "forwards" }).onfinish = () => veil.remove();
+	};
+	const pick = (on) => { sfx("tap"); state.motor = on; state.motorAsked = motorKey(); shut(); render(); then(); };
+	const tile = (on, name, what) => h("button", { type: "button", class: "tile" + (had && state.motor === on ? " on" : ""), onclick: () => pick(on) }, h("b", { text: name }), h("span", { text: what }));
+	const box = h("div", { class: "cu-card sa-card motor-card", role: "dialog", "aria-modal": "true", "aria-labelledby": "motor-t", tabindex: "-1" },
+		h("div", { class: "cu-top" }, h("b", { id: "motor-t", text: "Does this " + DEVICE[state.device] + " have a rumble motor?" })),
+		h("div", { class: "tiles" },
+			tile(false, "No rumble motor", kept ? "Changes nothing on the card." : "An " + DEVICE[state.device] + " does not come with one."),
+			tile(true, "Has a rumble motor", "Runs the added motor only when a game rumbles. Without this, it runs all the time.")),
+		h("div", { class: "sa-acts" }, h("button", { type: "button", text: "Cancel", onclick: shut })));
+	const veil = h("div", { class: "cu-veil sa-veil", onclick: (e) => { if (e.target === veil) shut(); } }, box);
+	const key = (e) => {
+		if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); return shut(); }
+		if (e.key !== "Tab") return;
+		const l = [...box.querySelectorAll("button")], i = l.indexOf(document.activeElement);
+		e.preventDefault(); l[(i + (e.shiftKey ? i < 0 ? 0 : -1 : 1) + l.length) % l.length].focus();
+	};
+	document.addEventListener("keydown", key, true);
+	document.body.append(veil);
+	if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
+		veil.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 200 });
+		box.animate([{ transform: "scale(.96)" }, { transform: "none" }], { duration: 420, easing: REF_SPRING });
+	}
+	(box.querySelector(".tile.on") || box).focus({ preventScroll: true });
+}
+// Next with a board nothing was answered for (Not sure, as the step opens): asked first
+const motorWaits = () => motorAsks() && !boardKept(state.device, state.action) && state.motorAsked !== motorKey();
+addEventListener("click", (e) => {
+	if (!e.target.closest || !e.target.closest("#next") || $("next").disabled || state.screen !== "main" || state.step !== "board" || !motorWaits()) return;
+	e.stopPropagation(); e.preventDefault(); sfx("tap");
+	askMotor(() => $("next").click());
+}, true);
 
 function renderSource() {
 	const rel = document.querySelector('[data-group=source] [data-value="release"]');
@@ -3007,16 +3049,9 @@ function renderReview(card) {
 		left.push({ warn: "ZyperOS " + state.release + " is older than the card's ZyperOS " + card.version + "." });
 	if (!fresh && !games && card.started && !card.volume && !pico8Ok() && !pmWanted())
 		left.push({ warn: "PICO-8 and PortMaster can't be added now: " + lower(NOT_MOUNTED) });
-	// more than fits: said here, before the copy (askGames then doesn't ask)
 	state.games.overSaid = null;
-	if (games) {
-		if (easyOver()) {
-			left.push({ over: overLine(basicBytes(), easyOver.free) });
-		}
-	}
 	$("review-left").hidden = !left.length;
 	$("review-left").replaceChildren(...left.map((x) => {
-		if (x.over) return x.over;
 		const p = document.createElement("p");
 		p.className = "line warn";
 		p.textContent = x.warn;
@@ -3085,7 +3120,7 @@ function planFor(card) {
 	}
 	// (PICO-8 and PortMaster: on Add Files, with the games, after the write)
 	const board = boardFor(state.device, action);
-	return { card, device: state.device, action, pico8: null, rides: false, board, motor: motorFor(board), keep: boardKept(state.device, action),
+	return { card, device: state.device, action, pico8: null, rides: false, board, motor: motorOn(), keep: boardKept(state.device, action),
 		portmaster: false,
 		// The handheld's first start sets the card up (install.rs's FreshLater)
 		later: action === "fresh" && state.setup === "later",
@@ -3564,6 +3599,19 @@ $("bios-rows").addEventListener("click", (e) => {
 	render();
 	$("bios-all").focus({ preventScroll: true });
 }, true);
+// Add BIOS Files…: one or several files from anywhere, each to the system it's for. Whether any was added
+async function addBios() {
+	const g = state.games, got = await invoke("add_bios").catch((e) => { window.zToast(sentence(String(e))); return null; });
+	if (!got) return false;
+	const [found, other] = got, have = new Set(biosAllFound().map((f) => f.path)), bad = found.filter((f) => !f.good);
+	g.biosFound.push(...found.filter((f) => !have.has(f.path)));
+	for (const f of found) g.biosSkip.delete(f.key);
+	if (other.length) window.zToast(other.length === 1 ? "“" + other[0] + "” is not a BIOS file ZyperOS uses" : other.length + " of these are not BIOS files ZyperOS uses");
+	else if (bad.length) window.zToast("“" + bad[0].name.split("/").pop() + "” is the wrong size, so it is not copied");
+	render();
+	return found.some((f) => f.good);
+}
+window.zAddBios = addBios;
 $("bios-look").addEventListener("click", async () => {
 	const g = state.games;
 	if (g.biosLooking) return;
@@ -4531,10 +4579,6 @@ function renderSummary(card) {
 	}
 	// Add games and files: those the card has already
 	const there = card && !gamesFirst() ? addable().filter((x) => x.card !== "new" && !g.on.has(x.id)).length : 0;
-	// (Easy's Review said nothing until Save to Card was pressed)
-	const over = easyOver(), box = $("sum-over") || t.parentElement.insertBefore(h("div", { class: "what", id: "sum-over" }), $("sum-skip"));
-	const ok = over ? [basicBytes(), easyOver.free, state.basic, state.games.compress, canCompress()].join() : "";
-	if ((box.dataset.key || "") !== ok) { box.dataset.key = ok; box.replaceChildren(...(over ? [overLine(basicBytes(), easyOver.free)] : [])); }
 	$("sum-skip").hidden = !there;
 	$("sum-skip").textContent = there ? there.toLocaleString() + " already on the card, skipped" : "";
 	// What can't be copied, by system: none found, or the system's
@@ -6690,43 +6734,12 @@ function canCompress() {
 	state.basic = false;
 	try { return applies("compress"); } finally { state.basic = was; }
 }
-// Review, Easy's too, when they don't fit: by how much, and what can be done (the user, 2026-12-22, "Yes, add it")
-function overLine(need, free) {
-	const b = (t) => h("span", { class: "btn-ref", text: t });
-	const does = state.basic ? ["Switch to ", b("Advanced"), " in ", b("Add Files"), canCompress() ? " to compress files or select fewer." : " to select fewer."]
-		: applies("compress") ? [state.games.compress ? "Compress more in " : "Compress files in ", b("Compression Settings"), ", or select fewer in ", b("Add Files"), "."]
-		: ["Select fewer in ", b("Add Files"), "."];
-	return h("p", { class: "line warn" }, "Over by " + size(need - free) + ": " + size(need) + " selected, " + freeSaid(free) + ". ", ...does);
-}
 // (Easy's own sum, as its footer says it: it never said they don't fit until Review)
 function easyOver() {
 	const free = roomLeft(selected());
 	easyOver.free = free;
 	return free != null && basicBytes() > free;
 }
-renderCardNote.at = $("card-note").parentElement; renderCardNote.next = $("card-note").nextElementSibling;
-function renderCardNote() {
-	const g = state.games, note = $("card-note");
-	const text = state.step === "games" && (gamesCard() || gamesFirst()) && (state.basic ? easyOver() : g.view === "add" && renderSpace.over)
-		? "These files don't fit on the card." : null;
-	note.hidden = !text;
-	// (Easy shows only its own box: under its heading there)
-	const easy = !!text && state.basic, home = renderCardNote;
-	if (easy) { let at = document.querySelector("#basic > .basic-head"); while (at.nextElementSibling && at.nextElementSibling.matches("p:not(.card-note)")) at = at.nextElementSibling; if (at.nextElementSibling !== note) at.after(note); }
-	else if (text && note.parentElement !== home.at) { if (home.next && home.next.parentElement === home.at) home.next.before(note); else home.at.append(note); }
-	// (Compression Settings only when it comes next: something here can be compressed. Easy has none: Advanced does)
-	const cz = !!text && canCompress(), key = text ? text + cz + easy + state.games.compress : "";
-	if (note.dataset.key === key) return;
-	note.dataset.key = key;
-	// (the user, 2026-12-22: hovering says the compression options come later, where the steps have them)
-	if (cz) note.dataset.tip = easy ? "Easy has no compression. In Advanced, compression options are in the next step." : "Compression options are in the next step, Compression Settings.";
-	else delete note.dataset.tip;
-	const b = (t) => h("span", { class: "btn-ref", text: t });
-	note.replaceChildren(...(!text ? [] : easy ? [text + " Switch to ", b("Advanced"), cz ? " to compress them or select fewer." : " to select fewer."]
-		: cz ? [text + (state.games.compress ? " Compress them more in " : " Compress them in "), b("Compression Settings"), ...(gamesFirst() ? [", or select fewer."] : [", select fewer, or delete games in ", b("Manage SD card"), "."])]
-		: gamesFirst() ? [text + " Select fewer."] : [text + " Select fewer, or delete games in ", b("Manage SD card"), "."]));
-}
-
 for (const b of document.querySelectorAll(".gt-view [data-view]")) {
 	b.addEventListener("click", () => {
 		state.games.view = b.dataset.view;
@@ -8340,7 +8353,7 @@ function renderSpace() {
 	box.hidden = $("gt-tools").hidden || !card || (room ? false : card.free_bytes == null);
 	renderDelete();
 	renderProbs();
-	if (box.hidden) return renderCardNote();
+	if (box.hidden) return;
 	const total = card.size_bytes, free = room ? room.bytes : card.free_bytes + (g.view === "card" ? 0 : cardFreed()), used = total - free;
 	const pct = (n) => Math.max(0, Math.min(100, n / total * 100)) + "%";
 	// (one bar, kept: its parts ease to their new widths on the spring as games are selected, never jumping)
@@ -8369,7 +8382,7 @@ function renderSpace() {
 		near = !renderSpace.over && used + need > total * 0.85;
 		ease(needI, pct(used), pct(Math.min(need, free)));
 		const of = room ? (room.exact ? "" : "~ ") + size(free) + " for games" : freeSaid(free);
-		text = renderSpace.over ? "Over by " + size(need - free) : of + " · " + size(need) + " selected";
+		text = renderSpace.over ? size(need - free) + " will not fit" : of + " · " + size(need) + " selected";
 		tip = (renderSpace.over ? "Needs " + size(need) + ", " + of + ". " : "") + (room ? "Room for games on the card" : "Card space") + " and the size of what's selected, compressed"
 			+ (saved > 0 ? " · Compressing saves ~ " + size(saved) : "");
 	}
@@ -8380,7 +8393,6 @@ function renderSpace() {
 	else if (box.dataset.said !== text) box.lastChild.textContent = text;
 	box.dataset.said = text;
 	box.title = tip;
-	renderCardNote();
 }
 
 // The room for games ZyperOS leaves on `card` once erased ({bytes, exact}):
@@ -8928,10 +8940,7 @@ document.querySelector("[data-group=setup]").addEventListener("click", (e) => {
 	state.setup = b.dataset.value;
 	render();
 });
-$("motor-row").addEventListener("click", () => {
-	state.motor = !state.motor;
-	render();
-});
+$("motor-ask").addEventListener("click", () => { sfx("tap"); askMotor(render); });
 $("boards").addEventListener("click", (e) => {
 	const tab = e.target.closest("[data-tab]");
 	if (tab && tab.tagName === "BUTTON") {
@@ -9341,7 +9350,7 @@ async function begin() {
 		await invoke("start", { card: c.card.id, size: c.card.size_bytes, device: c.device,
 			action: c.later ? "fresh-later" : c.action,
 			image: local ? state.image.path : null, pico8: c.pico8 ? c.pico8.path : null,
-			portmaster: !!c.portmaster || !!c.gamesPm, board: c.keep ? "keep" : boardValue(c.board, c.motor),
+			portmaster: !!c.portmaster || !!c.gamesPm, board: c.keep ? boardValue({ id: "keep" }, c.motor) : boardValue(c.board, c.motor),
 			games: picks, keep: sends ? c.keepDir : null, bios: sends ? c.bios : null, resume: sends ? !!c.resume : null,
 			scan: sends && state.games.scan ? state.games.scan.id : null,
 			media: sends ? mediaPick() : null, check: sends ? state.games.checkCopies : null,
@@ -12663,6 +12672,7 @@ function demo() {
 			case "card_bios_delete":
 				demo.biosGone.add(args.key);
 				return new Promise((r) => setTimeout(r, 300));
+			case "add_bios": return Promise.resolve([[{ key: "PCE-cd3", name: "syscard3.pce", path: "/Users/you/BIOS/syscard3.pce", bytes: 262144, good: true }], []]);
 			case "find_bios":
 				return new Promise((resolve) => setTimeout(() => resolve([
 					{ key: "SEGACD-disc", name: "bios_CD_U.bin", path: "/Users/you/BIOS/Sega/bios_CD_U.bin", bytes: 131072, good: true },

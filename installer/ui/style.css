@@ -1992,8 +1992,6 @@ section[data-step=compress] #quality-card { margin: 0 0 10px; }
 .free-bar i { transition: background-color .3s; }
 #ct-del:not([disabled]) { color: var(--warning); }
 /* what can't happen on the card */
-.card-note { margin: 4px 0 8px; padding: 8px 12px; border-radius: var(--radius-row); font-size: var(--meta); color: var(--warning); background: rgba(255, 170, 60, 0.08); border: 1px solid rgba(255, 170, 60, 0.3); }
-.card-note[hidden] { display: none; }
 /* Delete's dialog */
 .del-sheet { width: min(460px, 92vw); padding: 20px 22px; }
 .del-sheet h2 { margin: 0 0 8px; font-size: var(--label); }
@@ -2160,7 +2158,7 @@ section[data-step=compress] #quality-card { margin: 0 0 10px; }
 .basic-head h1 { margin: 0; }
 .head-extras { display: flex; gap: 14px; }
 .head-extras[hidden] { display: none; }
-.step.is-basic > :not(#basic):not(.src-pop) { display: none !important; }
+.step.is-basic > :not(#basic):not(.src-pop):not(.pb-w) { display: none !important; }
 .step:not(.is-basic) > #basic { display: none; }
 .basic-tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
 .bt { height: 232px; display: flex; flex-direction: column; gap: 6px; padding: 14px; background: var(--surface); border: var(--frame) solid var(--edge); border-radius: var(--radius-panel); min-width: 0; box-sizing: border-box; }
@@ -2285,7 +2283,8 @@ section[data-step=compress] #quality-card { margin: 0 0 10px; }
 .cpav-p { color: var(--accent-ink); font-weight: 600; text-align: right; }
 /* A file converted to play where it goes (Menu Music's M4A to MP3) */
 #av-table .av-conv { flex: none; padding: 0 6px; border-radius: 99px; font-size: var(--meta); background: rgba(var(--accent-ink-rgb), 0.14); color: var(--accent-ink); }
-#boards + #motor-group { margin-top: 18px; }
+.motor-line { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 14px; margin-bottom: 14px; font-size: var(--meta); color: var(--text-soft); } .motor-line[hidden] { display: none; } .motor-line .src-btn { margin: 0; }
+.motor-card { width: min(560px, 92vw); padding: 20px 22px; gap: 6px; } .motor-card:focus { outline: none; } .motor-card .cu-top b { font-size: 20px; } .motor-card .tiles { margin-top: 10px; } .motor-card .tile { min-height: 0; }
 
 /* The choice tiles with Zyper (agreed 2026-12-18): What to do, Games and
  * ZyperOS, every tile 300 px tall, Zyper's scene on top in a 150 px space,
