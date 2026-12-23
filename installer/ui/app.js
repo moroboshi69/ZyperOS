@@ -8157,6 +8157,8 @@ function mediaPick() {
 // before they're copied, the usual: the videos' as 24 of a backup's 20,089 came to, the box art's about
 const COVERS_USUAL = { original: 1, lossless: .85, sharp: .55, balanced: .4, smallest: .25 };
 const VIDEOS_USUAL = { light: .9, balanced: .83, small: .67, smallest: .56 };
+// (wait: the box art's only. The videos' start as the size slider moves and take up to minutes: nothing waits for them,
+// the usual shown until they're in)
 const mediaShares = { of: null, covers: null, videos: null, wait: 0 };
 function askShares() {
 	const g = state.games, w = g.media, s = mediaShares;
@@ -8166,8 +8168,8 @@ function askShares() {
 	const ask = (what, on, videos) => {
 		if (!on || s.asked[what] || !lists.some((l) => l[what])) return;
 		const of = s.of;
-		s.asked[what] = true; s.wait += 1;
-		const end = (r) => { if (s.of !== of) return; s[what] = r && Object.keys(r).length ? r : null; s.wait -= 1; render(); };
+		s.asked[what] = true; if (!videos) s.wait += 1;
+		const end = (r) => { if (s.of !== of) return; s[what] = r && Object.keys(r).length ? r : null; if (!videos) s.wait -= 1; render(); };
 		invoke("media_shares", { scan: of, videos }).then(end, () => end(null));
 	};
 	ask("covers", w.covers, false);

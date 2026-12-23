@@ -212,44 +212,58 @@
 	const artLevel = () => state.games.media.coverShrink ? state.games.media.coverLevel : "original";
 	const shareOf = (jpeg) => { const s = shares && shares.of === M.plan && shares[jpeg ? "jpeg" : "png"], v = s && s[artLevel()]; return v == null ? 1 : v; };
 	const kept = () => M.plan ? M.plan.items.filter((it) => M.on[KIND[it.kind]] !== false && sysOn(it)) : [];
-	const need = () => kept().filter((it) => !viaAddFiles(it)).reduce((t, it) => t + est(it), 0)
+	// What's copied beside Add Files' part, and its bytes by how they change (est): sorted out once for a selection, not at
+	// every redraw. A backup of 55,000 files took 90 ms a redraw, a few times over as the size slider moved
+	const once = (work) => { let of = null, sig = "", out = null; return () => {
+		const s = JSON.stringify([M.on, M.sys, M.adv, M.from && M.from.src && M.from.src.kind]);
+		if (of !== M.plan || sig !== s) { out = work(); of = M.plan; sig = s; }
+		return out;
+	}; };
+	const bytesOf = (l) => l.reduce((t, it) => { t[!isPic(it) ? "as" : /\.jpe?g$/i.test(it.from) ? "jpeg" : "png"] += it.bytes; return t; }, { as: 0, jpeg: 0, png: 0 });
+	const est = (b) => b.as + b.jpeg * shareOf(true) + b.png * shareOf(false);
+	const own = once(() => { const items = kept().filter((it) => !viaAddFiles(it)); return { items, bytes: bytesOf(items) }; });
+	const need = () => est(own().bytes)
 		+ (M.adv ? picked().reduce((t, x) => t + x.bytes, 0) + avBytes() + mediaBytes() : 0);
 	// the room on the new card: after New Install's erase, what ZyperOS leaves (app.js, gamesRoom)
 	const free = () => { const c = selected(); return !c ? null : M.install ? gamesRoom(c).bytes : c.free_bytes != null ? c.free_bytes : null; };
 	migrationSend = () => {
 		if (!M.picked || !M.plan || !M.from || !M.from.src) return null;
-		const items = kept().filter((it) => !viaAddFiles(it));
+		const items = own().items;
 		return items.length ? { source: M.from.split || M.from.src, items, coverLevel: state.games.media.coverShrink ? state.games.media.coverLevel : null } : null;
 	};
 
 	// the summary's rows: each kind, its count and size
-	function kinds() {
-		if (!M.plan) return [];
+	const counts = once(() => {
 		const by = {};
 		for (const it of M.plan.items.filter(sysOn)) (by[KIND[it.kind]] = by[KIND[it.kind]] || []).push(it);
 		// (a save that is a folder, a PSP one, counted once: migplan.rs, Item.whole)
 		// (a clock (.rtc) and a state's picture go with theirs, uncounted)
 		// (a Dreamcast or PlayStation memory card, by the saves it holds: migplan.rs, Item.holds)
-		const n = (k) => { const l = (by[k] || []).filter((it) => !/\.(rtc|bmp)$/i.test(it.to)); return l.filter((it) => !it.whole).reduce((t, it) => t + (it.holds || 1), 0) + new Set(l.filter((it) => it.whole).map((it) => it.whole)).size; };
-		const b = (k) => (by[k] || []).reduce((t, it) => t + it.bytes, 0);
-		const games = M.plan.rows.filter((r) => r.kind === "game");
-		const gamesOn = games.filter((r) => M.sys[r.becomes.slice(5)] !== false);
-		const files = gamesOn.reduce((t, r) => t + r.files, 0);
+		const count = (k) => { const l = (by[k] || []).filter((it) => !/\.(rtc|bmp)$/i.test(it.to)); return l.filter((it) => !it.whole).reduce((t, it) => t + (it.holds || 1), 0) + new Set(l.filter((it) => it.whole).map((it) => it.whole)).size; };
+		const size = (k) => (by[k] || []).reduce((t, it) => t + it.bytes, 0);
 		const where = (k) => {
 			const f = [...new Set((by[k] || []).map((it) => it.from.split("/").slice(0, -1).join("/") || "/"))].slice(0, 2);
 			return "From the " + f.join(" and ") + (f.length > 1 ? " folders" : " folder");
 		};
+		// a handheld's own, each to the same handheld's folder (migplan.rs, Kind::Settings): counted by handheld
+		const hands = (k) => by[k].filter((it) => /\/zyperos\.db$|\/wpa_supplicant\.conf$/.test(it.to)).length;
+		return Object.fromEntries(Object.keys(by).map((k) => [k, { n: count(k), b: size(k), hands: hands(k), where: where(k), own: bytesOf(by[k].filter((it) => !viaAddFiles(it))), all: bytesOf(by[k]) }]));
+	});
+	function kinds() {
+		if (!M.plan) return [];
+		const of = counts(), n = (k) => of[k] ? of[k].n : 0, b = (k) => of[k] ? of[k].b : 0, hands = (k) => of[k] ? of[k].hands : 0, where = (k) => of[k].where;
+		const games = M.plan.rows.filter((r) => r.kind === "game");
+		const gamesOn = games.filter((r) => M.sys[r.becomes.slice(5)] !== false);
+		const files = gamesOn.reduce((t, r) => t + r.files, 0);
 		const out = [], about = compOn() ? "~ " : "", artOn = M.on.art !== false;
 		// box art and its videos as they're copied: those sent with their games, and the rest
-		const artNow = () => (M.adv && state.games.scan ? mediaBytes() : 0) + (by.art || []).filter((it) => !(M.adv && state.games.scan && viaAddFiles(it))).reduce((t, it) => t + est(it), 0);
+		const artNow = () => (M.adv && state.games.scan ? mediaBytes() : 0) + (of.art ? est(M.adv && state.games.scan ? of.art.own : of.art.all) : 0);
 		// (counted as Add Files lists them, a disc's files one game; one already on the card isn't left out)
 		if (M.adv && state.games.scan) { const all = addable().filter((x) => x.card === "new").length, on = picked().filter((x) => x.game.card === "new").length; out.push(["games", "Games", on >= all ? "All of them" : (all - on).toLocaleString() + " left out", picked().length ? many(picked().length, "game") + " · " + about + gb(picked().reduce((t, x) => t + x.bytes, 0)) : "None"]); }
 		else if (games.length) out.push(["games", "Games", "All of them, " + many(games.length, "system"), many(files, "game") + " · " + gb(b("games"))]);
 		if (n("saves")) out.push(["saves", "Saves", M.install ? "All of them" : "The newer save is kept", many(n("saves"), "save") + " · " + gb(b("saves"))]);
 		if (n("states")) out.push(["states", "Save states", "The newer state is kept", many(n("states"), "state") + " · " + gb(b("states"))]);
 		if (n("library")) out.push(["library", "Library", "Favorites, play time, achievements", M.install ? "" : "Merged with this card's"]);
-		// a handheld's own, each to the same handheld's folder (migplan.rs, Kind::Settings): counted by handheld
-		const hands = (k) => (by[k] || []).filter((it) => /\/zyperos\.db$|\/wpa_supplicant\.conf$/.test(it.to)).length;
 		if (hands("settings")) out.push(["settings", "Settings", "For the same handheld", many(hands("settings"), "handheld")]);
 		if (n("wifi")) out.push(["wifi", "Wi-Fi networks", M.install ? "All of them" : "Added to this card's", many(hands("wifi"), "handheld")]);
 		if (n("accounts")) out.push(["accounts", "Accounts", "RetroAchievements, ScreenScraper", many(n("accounts"), "handheld")]);
@@ -1428,11 +1442,10 @@
 	const compOn = () => state.games.compress || !state.av.cz.copy || state.games.media.coverShrink || state.games.media.videoShrink;
 	function compOff() { state.games.compress = false; state.av.cz.copy = true; state.games.media.coverShrink = state.games.media.videoShrink = false; }
 	window.zMigTotals = () => { if (!(M.picked && state.screen === "main" && M.pick === "compress" && state.games.scan)) return null; const n = need(); return [n + compSaved(), n]; };
-	const est = (it) => isPic(it) ? it.bytes * shareOf(/\.jpe?g$/i.test(it.from)) : it.bytes;
 	// ---- &slide: one slider for everything
 	const slMine = (id) => { const o = state.games.own[id]; return !!o && !o.auto && !!(o.make || o.preset); };
 	const slOwn = () => Object.keys(state.games.own).filter(slMine).length + state.av.czAlbum.size;
-	const slBusy = () => !state.games.scan || state.games.scanning || state.games.mediaLooking || avLooking() || (M.slide || compOn()) && mediaShares.wait > 0 || !!(shares && shares.of === M.plan && shares.wait);
+	const slBusy = () => !state.games.scan || state.games.scanning || state.games.mediaLooking || avLooking() || mediaShares.wait > 0 || !!(shares && shares.of === M.plan && shares.wait);
 	const slReady = () => { if (slBusy()) return false; const [a, b] = zMeasDone(); return a >= b; };
 	const slWait = () => { if (slBusy()) return "Calculating space…"; const [a, b] = zMeasDone(); return "Calculating space…" + (b > 1 ? ` ${a} of ${b}` : ""); };
 	// everything the slider can do, in the order it does it: each step's most saved first
@@ -1569,7 +1582,7 @@
 		return [state.games.compress && "Games", !state.av.cz.copy && "Audio", !state.av.cz.copy && "Video", (m.coverShrink || m.videoShrink) && "Artwork"].filter(Boolean).map((w, i) => i ? w.toLowerCase() : w).join(", "); };
 	// (the art and videos sent with their games counted with them, never twice)
 	const compSaved = () => picked().reduce((t, x) => t + x.game.bytes - x.bytes, 0) + avPicks().reduce((t, x) => t + x.bytes - x.after, 0)
-			+ (M.adv ? mediaBytesFull() - mediaBytes() : 0) + kept().filter((it) => !viaAddFiles(it)).reduce((t, it) => t + it.bytes - est(it), 0);
+			+ (M.adv ? mediaBytesFull() - mediaBytes() : 0) + ((b) => b.as + b.jpeg + b.png - est(b))(own().bytes);
 
 	function sumRows(review) {
 		const rows = review ? [h("div", { class: "sum-row imp-row imp-heads" }, h("span", { class: "sum-k" }, h("span", { class: "imp-sw-gap" }), "Copied"),
