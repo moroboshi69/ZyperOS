@@ -66,7 +66,7 @@
 		compress: () => [
 			{ t: "Off unless you turn it on", how: () => "Your files are copied as they are. If they don't fit, the bar at the top turns red: turn compression on in a tab.", done: () => true },
 			{ t: "Each tab compresses its own", how: () => "'Games', 'Audio and Video' and 'Artwork'. Each tab says what it saves.", done: null },
-			{ t: "Games", how: () => "Turn on 'Compress' in the 'Games' tab. Each game gets the best kind: '.hive' is smallest and plays in the Beehive cores, '.chd' plays everywhere. Change one in its row only if you need to.", done: null },
+			{ t: "Games", how: () => "Turn on 'Compress' in the 'Games' tab. Games become '.chd' files, which play on most devices. MSU-1 and MSU-MD games become '.hive' files, which play only in the Beehive cores in ZyperOS. Change one in its row if you want the other kind.", done: null },
 			{ t: "Sound", how: () => "With compression on, 'Game Audio Quality' at 'Handheld' suits the speaker. Slide it right for headphones.", done: null },
 			next],
 		summary: () => PAGES.review(),

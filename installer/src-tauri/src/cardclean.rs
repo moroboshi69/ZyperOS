@@ -74,7 +74,7 @@ pub fn sweep(dir: &Path, tag: &[u8]) -> Swept {
                     todo.push(e.path());
                 }
             } else if kind.is_file() && name.starts_with("._") && ours(&e.path(), tag) {
-                match fs::remove_file(e.path()) {
+                match crate::unlink::file(&e.path()) {
                     Ok(()) => out.gone += 1,
                     Err(err) => out.failed.push((e.path(), err.to_string())),
                 }

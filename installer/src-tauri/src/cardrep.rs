@@ -139,7 +139,7 @@ pub fn replace(volume: &Path, tag: &str, folder: &str, file: &str, picked: &Path
         let base = done;
         if let Err(e) = crate::cardcomp::copy_part(src, &to, &|f| progress((base + f * *b as f64) / total), stop) {
             for (p, _) in &parts {
-                let _ = std::fs::remove_file(p);
+                let _ = crate::unlink::file(p);
             }
             return Err(if e == "cancelled" { "Stopped. The card is as it was.".into() } else { e });
         }
@@ -152,7 +152,7 @@ pub fn replace(volume: &Path, tag: &str, folder: &str, file: &str, picked: &Path
     for (p, to) in &parts {
         if std::fs::symlink_metadata(to).is_ok() || std::fs::rename(p, to).is_err() {
             failed += 1;
-            let _ = std::fs::remove_file(p);
+            let _ = crate::unlink::file(p);
         }
     }
     let new_file = j.preview.new_file.clone();

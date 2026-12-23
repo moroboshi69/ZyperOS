@@ -453,6 +453,14 @@ pub struct Done {
     pub bytes: u64,
     pub failed: usize,
     pub kept: usize,
+    /// The first that stayed, and why
+    pub why: Option<String>,
+}
+
+impl Done {
+    fn stayed(&mut self, p: &Path, e: &std::io::Error) {
+        self.why.get_or_insert_with(|| format!("{}: {e}", p.display()));
+    }
 }
 
 /// gamedel.c's TREE_DEPTH
@@ -469,14 +477,16 @@ fn tree_delete(dir: &Path, depth: usize, d: &mut Done) -> bool {
         let Ok(m) = std::fs::symlink_metadata(&p) else { continue };
         if m.is_dir() {
             ok = tree_delete(&p, depth + 1, d) && ok;
-        } else if std::fs::remove_file(&p).is_ok() {
+        } else if let Err(e) = crate::unlink::file(&p) {
+            d.stayed(&p, &e);
+            ok = false;
+        } else {
             d.files += 1;
             d.bytes += m.len();
-        } else {
-            ok = false;
         }
     }
-    if std::fs::remove_dir(dir).is_err() {
+    if let Err(e) = crate::unlink::dir(dir) {
+        d.stayed(dir, &e);
         return false;
     }
     d.folders += 1;
@@ -506,7 +516,7 @@ fn run_one(path: &Path, kind: Kind, d: &mut Done) -> Went {
         }
         // one with something left in it stays, as it should
         Kind::EmptyDir => {
-            if m.is_dir() && std::fs::remove_dir(path).is_ok() {
+            if m.is_dir() && crate::unlink::dir(path).is_ok() {
                 d.folders += 1;
                 Went::Went
             } else {
@@ -514,7 +524,10 @@ fn run_one(path: &Path, kind: Kind, d: &mut Done) -> Went {
             }
         }
         Kind::File => {
-            if m.is_dir() || std::fs::remove_file(path).is_err() {
+            if m.is_dir() {
+                Went::Stayed
+            } else if let Err(e) = crate::unlink::file(path) {
+                d.stayed(path, &e);
                 Went::Stayed
             } else {
                 d.files += 1;
@@ -708,7 +721,7 @@ pub fn delete(volume: &Path, tag: &str, folder: &str, file: &str) -> Result<Dele
     })?;
     let done = run(&plan);
     if !done.game_gone {
-        return Err("The game couldn't be deleted. Is the card locked?".into());
+        return Err(format!("The game cannot be deleted. {}", done.why.unwrap_or_default()).trim_end().to_string());
     }
     // a card the handheld hasn't started from has no library yet
     let rows = match open_library(volume) {

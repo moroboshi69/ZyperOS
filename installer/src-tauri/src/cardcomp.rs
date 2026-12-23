@@ -238,7 +238,7 @@ pub fn compress(volume: &Path, tag: &str, folder: &str, file: &str, make: Make, 
         Ok(a) => a,
         Err(e) => {
             for p in &placed {
-                let _ = std::fs::remove_file(p);
+                let _ = crate::unlink::file(p);
             }
             return Err(if e == "cancelled" { "Stopped. The card is as it was.".into() } else { e });
         }

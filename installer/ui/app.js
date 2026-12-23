@@ -312,7 +312,7 @@ const state = {
 		art: { on: true, how: "missing", dl: new Map(), running: false, stop: false, kept: null, ask: false, said: "", bad: false },
 		refused: new Map(), discsOpen: new Set(), biosFound: [], biosSkip: new Set(), checkCopies: false, biosAll: false, biosLooking: false, biosNote: null, biosAsk: null, biosDeleting: false,
 		// (off until it's turned on: games are copied as they are unless the player asks; the user, 2026-12-21)
-		compress: false, make: "hive", preset: "handheld", own: {}, keep: false, keepDir: null, rest: null,
+		compress: false, make: "chd", preset: "handheld", own: {}, keep: false, keepDir: null, rest: null,
 		// What of the EmulationStation lists beside the games goes with them
 		media: { details: true, covers: true, videos: true, coverShrink: false, coverLevel: "balanced", videoShrink: false, videoLevel: "balanced" },
 		// the systems whose games go without their box art and videos (a migration's Files page)
@@ -3971,7 +3971,7 @@ function renderCompress() {
 	$("compress-off").hidden = g.compress;
 	$("compress-off").textContent = gamesN(list.length) + " · " + size(before) + " · copied as they are";
 	$("compress-bee").dataset.tip = BEE_TIP;
-	{ let n = $("hive-note"); if (!n) { n = document.createElement("span"); n.id = "hive-note"; n.innerHTML = "Most other devices can't play .hive games. <span>Keep your originals.</span>"; $("compress-bee").closest(".sec-by").after(n); }
+	{ let n = $("hive-note"); if (!n) { n = document.createElement("span"); n.id = "hive-note"; n.innerHTML = ".hive games play only in the Beehive cores, which are only in ZyperOS. <span>Keep your originals.</span>"; $("compress-bee").closest(".sec-by").after(n); }
 		n.classList.toggle("off", !(g.compress && list.some((x) => x.make === "hive"))); }
 	$("verify-copies").checked = !!g.checkCopies;
 	// (kept or deleted: only for files compressed)

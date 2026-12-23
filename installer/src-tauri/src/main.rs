@@ -72,6 +72,7 @@ mod soundfix;
 mod squashfs;
 mod tags;
 mod tmdb;
+mod unlink;
 mod writer;
 
 use std::path::{Path, PathBuf};
@@ -1511,7 +1512,7 @@ async fn card_art_put(app: AppHandle, card: String, tag: String, folder: String,
 async fn card_art_remove(card: String, folder: String, name: String) -> Result<(), String> {
     let volume = card_volume(&card)?;
     let p = volume.join("Roms").join(&folder).join(".media").join(format!("{name}.png"));
-    std::fs::remove_file(&p).map_err(|e| format!("Deleting {}: {e}", p.display()))
+    unlink::file(&p).map_err(|e| format!("Deleting {}: {e}", p.display()))
 }
 
 static VIDEO_PICK: std::sync::Mutex<Vec<PathBuf>> = std::sync::Mutex::new(Vec::new());
@@ -1576,7 +1577,7 @@ async fn card_video_put(card: String, folder: String, name: String, from: Option
 async fn card_video_remove(card: String, folder: String, name: String) -> Result<(), String> {
     let volume = card_volume(&card)?;
     let p = volume.join("Roms").join(&folder).join(".media").join(format!("{name}.mp4"));
-    std::fs::remove_file(&p).map_err(|e| format!("Deleting {}: {e}", p.display()))
+    unlink::file(&p).map_err(|e| format!("Deleting {}: {e}", p.display()))
 }
 
 /// A BIOS file deleted from the card's Bios folder (bios::delete_on_card)

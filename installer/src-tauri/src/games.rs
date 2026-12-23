@@ -2119,7 +2119,7 @@ impl Job {
             let made = if self.reuse && there.is_file() {
                 vec![there]
             } else {
-                let _ = std::fs::remove_file(&there);
+                let _ = crate::unlink::file(&there);
                 let part = |f: f64| progress((i as f64 + f) / n);
                 convert::make(c, &u.main, self.make, self.preset, &dir, name, shelf.exts, &part, cancel)?
             };
@@ -2533,7 +2533,7 @@ fn put_all(files: &[Put], progress: &mut dyn FnMut(u64), cancelled: &dyn Fn() ->
         let t = Instant::now();
         for (part, to, name, _, n) in &parts {
             std::fs::rename(part, to)
-                .or_else(|_| std::fs::remove_file(to).and_then(|_| std::fs::rename(part, to)))
+                .or_else(|_| crate::unlink::file(to).and_then(|_| std::fs::rename(part, to)))
                 .map_err(|e| format!("Putting {name} on the card: {e}"))?;
             TIMES.files.fetch_add(1, Ordering::Relaxed);
             TIMES.bytes.fetch_add(*n, Ordering::Relaxed);

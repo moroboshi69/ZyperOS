@@ -231,7 +231,7 @@ fn one(volume: &Path, op: &Op) -> Result<(), String> {
         Op::Delete { kind, path } => {
             let p = at(volume, *kind, path)?;
             let m = std::fs::symlink_metadata(&p).map_err(|_| format!("“{path}” isn't in {} anymore.", kind.folder()))?;
-            let r = if m.is_dir() { std::fs::remove_dir_all(&p) } else { std::fs::remove_file(&p) };
+            let r = if m.is_dir() { crate::unlink::tree(&p) } else { crate::unlink::file(&p) };
             r.map_err(|e| io("Deleting", &p, e))
         }
     }

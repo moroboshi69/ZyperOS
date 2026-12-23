@@ -377,7 +377,7 @@
 	// What isn't copied, by reason, each with every path. With games gone through Add Files' lists, those lists say what is
 	// copied: a folder of no system's name whose games were known by what's in them is not here, and a game file that
 	// couldn't be added is
-	const NO_SYSTEM = "ZyperOS has no system for these";
+	const NO_SYSTEM = "ZyperOS has no system for these", UNUSED = "Folders ZyperOS doesn't use";
 	let notAt = [], notIs = [], notSaid = "";
 	function notList() {
 		if (!M.plan) return [];
@@ -391,8 +391,9 @@
 		const by = new Map(), add = (why, x) => by.has(why) ? by.get(why).push(x) : by.set(why, [x]);
 		const stay = [];
 		for (const s of M.plan.skipped) {
-			if (s.reason === NO_SYSTEM && known.some((p) => p.startsWith(s.path + "/"))) continue;
-			if (s.reason === NO_SYSTEM) stay.push(s.path + "/");
+			const whole = s.reason === NO_SYSTEM || s.reason === UNUSED;
+			if (whole && known.some((p) => p.startsWith(s.path + "/"))) continue;
+			if (whole) stay.push(s.path + "/");
 			add(s.reason, { path: s.path, note: s.to ? "Already in " + s.to : "", files: s.files });
 		}
 		if (scan) for (const l of [...scan.left_out, ...scan.games.filter((x) => !x.tag).map((x) => ({ path: x.path, why: "is for more than one system" }))]) {
@@ -1634,7 +1635,7 @@
 		const t = ready ? need() : 0, now = el(".sl-now"); say(now, ready ? "~ " + gb(t) + (f == null ? "" : t <= f ? " · fits" : " · " + gb(t - f) + " too much") : ""); now.classList.toggle("over", ready && f != null && t > f);
 		const [d, hive] = !ready ? [slWait(), 0] : custom ? ["Custom, set in Compression Settings. Moving the slider replaces it.", 0] : slSay(n);
 		say(el(".sl-d"), d);
-		say(el(".sl-h"), ready && picked().some((x) => x.make === "hive") ? "Includes .hive games. Most other devices can't play them, so keep your originals." : "");
+		say(el(".sl-h"), ready && picked().some((x) => x.make === "hive") ? "Includes .hive games. These play only in the Beehive cores, which are only in ZyperOS. Keep your originals." : "");
 		say(el(".sl-own"), own && !custom ? own + (own === 1 ? " file keeps its" : " files keep their") + " own setting from Compression Settings." : "");
 		if (ready) for (const [k, , , total] of kinds()) { const e = sec.querySelector(`[data-imp-on="${k}"]`); if (e) say(e.closest(".sum-row").querySelector(".sum-s"), total); }
 		const saved = p ? p.base - t : 0; say(sec.querySelector("[data-one-comp]").closest(".sum-row").querySelector(".sum-s"), saved > 5e5 ? "↓ " + gb(saved) : "");
@@ -1794,7 +1795,7 @@
 				M.install ? line("Installs", state.source === "file" && state.image ? state.image.name : "ZyperOS " + (state.release || "")) : null,
 				line("Copies", low(on.map((x) => x[1]))), line("Leaves out", low([...off.map((x) => x[1]), ...some])),
 				saved > 5e5 ? line("Compresses", (state.av.cz.video === "keep" ? compWhat().replace(/, video/, "") : compWhat()) + " · ↓ " + gb(saved)) : null].filter(Boolean))),
-			hive ? h("p", { class: "sa-note", text: "Includes .hive games. Most other devices can't play them, so keep your originals." }) : null,
+			hive ? h("p", { class: "sa-note", text: "Includes .hive games. These play only in the Beehive cores, which are only in ZyperOS. Keep your originals." }) : null,
 			rm, note ? h("p", { class: "imp-rev-note", text: note }) : null,
 			h("label", { class: "check" }, check, h("span", { text: "Check each file after copying (slower)" })),
 			h("div", { class: "sa-acts" }, h("button", { type: "button", id: "imp-rev-no", text: "Cancel", onclick: revShut }), go2)].filter(Boolean);

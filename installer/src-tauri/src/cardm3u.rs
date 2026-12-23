@@ -44,7 +44,7 @@ fn undo(done: &[(PathBuf, PathBuf)], made: &[PathBuf]) -> Result<(), String> {
         }
     }
     for d in made.iter().rev() {
-        if let Err(e) = std::fs::remove_dir(d) {
+        if let Err(e) = crate::unlink::dir(d) {
             first_err.get_or_insert(format!("{} couldn't be taken away: {e}", d.display()));
         }
     }

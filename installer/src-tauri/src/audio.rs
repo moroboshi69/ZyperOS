@@ -499,7 +499,7 @@ pub fn delete(volume: &Path, names: &[(Kind, String)]) -> Result<u64, String> {
         let p = volume.join(kind.folder()).join(name);
         let (mut files, mut bytes) = (0, 0);
         walk(*kind, &p, &mut files, &mut bytes);
-        let r = if p.is_dir() { std::fs::remove_dir_all(&p) } else { std::fs::remove_file(&p) };
+        let r = if p.is_dir() { crate::unlink::tree(&p) } else { crate::unlink::file(&p) };
         r.map_err(|e| format!("Deleting {}: {e}", p.display()))?;
         freed += bytes;
     }

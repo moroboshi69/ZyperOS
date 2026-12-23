@@ -214,7 +214,7 @@ pub fn delete_on_card(volume: &Path, key: &str) -> Result<(), String> {
         .map(|n| n.split('/').fold(volume.join("Bios"), |p, part| p.join(part)))
         .find(|p| p.is_file())
         .ok_or("It isn't on the card anymore.")?;
-    std::fs::remove_file(&p).map_err(|e| format!("Deleting {}: {e}", p.display()))
+    crate::unlink::file(&p).map_err(|e| format!("Deleting {}: {e}", p.display()))
 }
 
 /// The files under `dir` (its folders too, `depth` deep, none hidden, no

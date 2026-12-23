@@ -117,7 +117,7 @@ pub fn backup(src: &Source, parent: &Path, name: &str, progress: &mut dyn FnMut(
         .map_err(|e| format!("{}: {e}", dest.display()))?;
     let out = copy_all(&r, &files, &dest, bytes, progress, stop);
     if out.is_err() {
-        let _ = std::fs::remove_dir_all(&dest);
+        let _ = crate::unlink::tree(&dest);
     }
     out.map(|()| Backup { path: dest, files: files.len() as u32, bytes })
 }
@@ -167,7 +167,7 @@ pub fn delete(path: &Path) -> Result<(), String> {
     if !path.join(NOTE).is_file() {
         return Err("That folder isn't a card backup the installer made.".into());
     }
-    std::fs::remove_dir_all(path).map_err(|e| format!("{}: {e}", path.display()))
+    crate::unlink::tree(path).map_err(|e| format!("{}: {e}", path.display()))
 }
 
 #[cfg(test)]

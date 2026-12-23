@@ -15,14 +15,15 @@
 // - the player's music and video: dArkOS's movies, the ELECs' and
 //   ROCKNIX's mplayer, ArkOS's videos, CrossMix's MUSIC and VIDEOS, Onion's
 //   Media, spruceOS's MEDIA, Anbernic's Music and Video, to Music/ and
-//   Videos/;
+//   Videos/; and a Music, Videos or Audiobooks folder at the top of any
+//   system's card, whatever the system does with it: the player made it;
 // - art: EmulationStation's gamelist.xml and the folders it names (images,
 //   videos...) as they are, which ZyperOS reads itself (src/esmedia.c);
 //   MinUI's .res, NextUI's .media, and Imgs, as Roms/<shelf>/.media/<game>.png;
 // - saves: beside the games (the ES systems), or in a folder of their own,
 //   by system or by the core that wrote them, to Saves/<shelf>/<game>.srm,
 //   as ZyperOS keeps them (src/syncd.c);
-// - collections: MinUI's and NextUI's Collections/*.txt, their lines to the
+// - collections: MinUI's, NextUI's and ZyperOS's Collections/*.txt, their lines to the
 //   new places (src/collect.h reads the same format).
 //
 // Save states never come over from another system (its emulators' states
@@ -45,7 +46,7 @@ pub enum Kind {
     Bios,
     MenuMusic,
     Music,
-    /// A ZyperOS card's Audiobooks: no other system has a folder for them
+    /// An Audiobooks folder: ZyperOS's own, or one the player made (no other system has one)
     Audiobook,
     Video,
     Art,
@@ -127,8 +128,9 @@ pub struct Skip {
     pub to: Option<String>,
 }
 
-/// The page looks for these two (migration.js, notList)
+/// The page looks for these (migration.js, notList)
 const NO_SYSTEM: &str = "ZyperOS has no system for these";
+const UNUSED: &str = "Folders ZyperOS doesn't use";
 const NO_GAME: &str = "Box art and videos of no game here, or second copies";
 const SAME_NAMES: &str = "The same names are already there";
 
@@ -567,16 +569,21 @@ pub fn plan(r: &Reader, os: Option<Os>, games: &str) -> Plan {
         plain(r, &d, "Bios", Kind::Bios, &mut plan, os == Some(Os::MinUI));
         memory_cards(r, &mut plan, "Bios/dc/vmu_save_A1.bin");
     }
-    if let Some(d) = first(p.menu_music) {
-        plain(r, &d, "Menu Music", Kind::MenuMusic, &mut plan, false);
+    let menu_music = first(p.menu_music);
+    if let Some(d) = &menu_music {
+        plain(r, d, "Menu Music", Kind::MenuMusic, &mut plan, false);
     }
-    for d in p.music.iter().filter_map(|d| find(r, d)) {
+    // the system's own folders, and one of the player's at the top (no two of `dirs` are the same: a set)
+    let with_top = |dirs: &[&str], top: &str| -> BTreeSet<String> {
+        dirs.iter().chain([&top]).filter_map(|d| find(r, d)).filter(|d| Some(d) != menu_music.as_ref()).collect()
+    };
+    for d in with_top(p.music, "music") {
         plain(r, &d, "Music", Kind::Music, &mut plan, false);
     }
-    if let Some(d) = find(r, "audiobooks").filter(|_| os == Some(Os::ZyperOS)) {
+    if let Some(d) = find(r, "audiobooks") {
         plain(r, &d, "Audiobooks", Kind::Audiobook, &mut plan, false);
     }
-    for d in p.video.iter().filter_map(|d| find(r, d)) {
+    for d in with_top(p.video, "videos") {
         plain(r, &d, "Videos", Kind::Video, &mut plan, false);
     }
     // saves in folders of their own
@@ -652,7 +659,7 @@ pub fn plan(r: &Reader, os: Option<Os>, games: &str) -> Plan {
             to: None,
         });
     }
-    if os == Some(Os::MinUI) {
+    if matches!(os, Some(Os::MinUI | Os::ZyperOS)) {
         collections(r, &mut plan);
     }
     // DuckStation's memory cards, in its own folder (ROCKNIX's and AmberELEC's standalone DuckStation, on the
@@ -663,6 +670,7 @@ pub fn plan(r: &Reader, os: Option<Os>, games: &str) -> Plan {
         }
     }
     ps_cards(r, &stems, &mut plan);
+    unused(r, games, &p, &mut plan);
     // the same file named twice (gb and gbh both on Game Boy, fbneo and mame both Arcade): the first kept, the
     // others one line a folder
     let mut seen = BTreeSet::new();
@@ -701,6 +709,28 @@ pub fn plan(r: &Reader, os: Option<Os>, games: &str) -> Plan {
         plan.rows.push(Row { from: "Saves".into(), becomes: "Saves".into(), kind: Kind::Save, files: saves, bytes });
     }
     plan
+}
+
+/// The folders at the source's top that nothing is read from: named, their files not counted, as a folder of no
+/// system's games is. Not the games folder nor a place this system keeps something (it can be empty), nor the
+/// computers' own folders
+fn unused(r: &Reader, games: &str, p: &Places, plan: &mut Plan) {
+    const COMPUTERS: &[&str] = &["system volume information", "$recycle.bin", "recycler", "lost+found", "lost.dir", "found.000"];
+    let top = |path: &str| path.split('/').next().unwrap_or_default().to_lowercase();
+    let mut used: BTreeSet<String> = COMPUTERS.iter().map(|d| d.to_string()).collect();
+    used.insert(top(games));
+    for places in [p.bios, p.menu_music, p.music, p.video, p.saves_by_system, p.saves_by_core, p.states, p.psp] {
+        used.extend(places.iter().map(|d| top(d)));
+    }
+    used.extend(["music", "videos", "audiobooks"].map(String::from));
+    used.extend(plan.items.iter().map(|i| top(&i.from)));
+    used.extend(plan.skipped.iter().map(|s| top(&s.path)));
+    for e in r.list("").into_iter().filter(|e| e.dir && !e.name.starts_with('.') && !used.contains(&e.name.to_lowercase())) {
+        // (a source whose games are at its top: a system's empty folder is no folder to name, as in plan)
+        if !is_empty(&r.list(&e.name)) {
+            plan.skipped.push(Skip { path: e.name, reason: UNUSED.into(), files: 0, to: None });
+        }
+    }
 }
 
 /// A save in a folder of saves, to Saves/<shelf>/<game>.<type>: MinUI's
@@ -955,7 +985,7 @@ fn psp_saves(r: &Reader, stick: &str, plan: &mut Plan) {
     }
 }
 
-/// MinUI's and NextUI's Collections/*.txt, their lines rewritten when copied
+/// MinUI's, NextUI's and ZyperOS's Collections/*.txt, their lines rewritten when copied
 fn collections(r: &Reader, plan: &mut Plan) {
     let Some(d) = find(r, "collections") else { return };
     for (_, f) in files_under(r, &d, 0, &|_| false).into_iter().filter(|(_, f)| ext(&f.name) == "txt") {
@@ -1173,6 +1203,32 @@ mod tests {
         assert_eq!(to_of(&p, "Collections/RPGs.txt").as_deref(), Some("Collections/RPGs.txt"));
         assert_eq!(collection_line("/Roms/Game Boy Advance (GBA)/Golden Sun.gba"), "/Roms/Game Boy Advance/Golden Sun.gba");
         assert_eq!(collection_line("# mine"), "# mine");
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    /// The player's own Music, Videos and Audiobooks at the top, on a system with no place for them; any other folder
+    /// there is named; the menu music of a system that keeps it in "music" is not the player's
+    #[test]
+    fn folders_at_the_top() {
+        let files: &[(&str, &[u8])] = &[("Roms/Game Boy (GB)/Tetris.gb", b"g"), ("Music/A/song.mp3", b"m"), ("Videos/clip.mp4", b"v"), ("Audiobooks/Book/1.m4b", b"a"),
+            ("Homework/essay.txt", b"e"), ("Empty/_info.txt", b"i"), ("System Volume Information/x", b"x"), (".system/x", b"x"), ("Saves/GB/none.txt", b"n")];
+        let d = tree("top", files);
+        let p = plan(&Reader::open(&Source::Folder { path: d.clone() }).unwrap(), Some(Os::MinUI), "Roms");
+        assert_eq!(to_of(&p, "Music/A/song.mp3").as_deref(), Some("Music/A/song.mp3"));
+        assert_eq!(to_of(&p, "Videos/clip.mp4").as_deref(), Some("Videos/clip.mp4"));
+        assert_eq!(to_of(&p, "Audiobooks/Book/1.m4b").as_deref(), Some("Audiobooks/Book/1.m4b"));
+        assert_eq!(p.skipped, vec![Skip { path: "Homework".into(), reason: UNUSED.into(), files: 0, to: None }]);
+        std::fs::remove_dir_all(&d).unwrap();
+        let d = tree("topzyper", &[("Roms/SNES/A.sfc", b"a"), ("Collections/Best.txt", b"/Roms/SNES/A.sfc\n")]);
+        let p = plan(&Reader::open(&Source::Folder { path: d.clone() }).unwrap(), Some(Os::ZyperOS), "Roms");
+        assert_eq!(to_of(&p, "Collections/Best.txt").as_deref(), Some("Collections/Best.txt"));
+        assert_eq!(collection_line("/Roms/SNES/A.sfc"), "/Roms/SNES/A.sfc");
+        assert!(p.skipped.is_empty(), "{:?}", p.skipped);
+        std::fs::remove_dir_all(&d).unwrap();
+        let d = tree("topknulli", &[("roms/snes/A.sfc", b"a"), ("music/menu.ogg", b"m"), ("themes/t/t.xml", b"t")]);
+        let p = plan(&Reader::open(&Source::Folder { path: d.clone() }).unwrap(), Some(Os::Knulli), "roms");
+        assert_eq!(p.items.iter().filter(|i| i.from == "music/menu.ogg").map(|i| i.kind).collect::<Vec<_>>(), [Kind::MenuMusic]);
+        assert_eq!(p.skipped.iter().map(|s| s.path.as_str()).collect::<Vec<_>>(), ["themes"]);
         std::fs::remove_dir_all(&d).unwrap();
     }
 
