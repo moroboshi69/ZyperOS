@@ -12316,7 +12316,8 @@ function demo() {
 		listen: (name, h) => { (handlers[name] = handlers[name] || []).push(h); return Promise.resolve(); },
 		invoke: (cmd, args) => {
 			switch (cmd) {
-			case "list_cards": return Promise.resolve(q.has("all") ? cards : cards.filter((c) => c.id === "disk29" || c.name === "ROMS"));
+			// (window.demoIn: the ids of the cards that are in, for one reader's swap)
+			case "list_cards": return Promise.resolve(window.demoIn ? cards.filter((c) => window.demoIn.includes(c.id)) : q.has("all") ? cards : cards.filter((c) => c.id === "disk29" || c.name === "ROMS"));
 			// ?release for a release to download, the Pixel 2's only; with
 			// ?brick, the Brick's too, which carries the Brick Pro (release.rs's
 			// devices: each handheld whose image the release has)
