@@ -12695,6 +12695,11 @@ function demo() {
 				return new Promise((ok) => setTimeout(() => ok([{ slot: 1, label: "STORAGE", fs: "ext4", bytes: 7.8e9, mounted: null }]
 					.concat(args.card === "disk36" ? [{ slot: 2, label: "GAMES", fs: "exfat", bytes: 52.5e9, mounted: null }] : [])), 600));
 			case "import_plan": {
+				// (?slowread: a backup on a network share, its files counted for eight seconds)
+				if (/[?&]slowread/.test(location.search) && !args.counted) {
+					for (let k = 1; k < 32; k++) setTimeout(() => emit("import-reading", k * 1480), k * 250);
+					return new Promise((ok) => setTimeout(() => ok(invoke(cmd, { ...args, counted: true })), 8000));
+				}
 				if (/PHOTOS/.test(args.source.path || "")) return new Promise((ok) => setTimeout(() => ok({ items: [], skipped: [], rows: [], notes: [] }), 400));
 				const rock = args.os === "rocknix";
 				const r = rock ? "roms/" : "Roms/";

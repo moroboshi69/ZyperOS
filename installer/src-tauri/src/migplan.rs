@@ -232,10 +232,16 @@ fn join(a: &str, b: &str) -> String {
 /// Every file under a folder, with its path from the folder, to `depth`
 /// folders down; folders named in `leave` left out
 fn files_under(r: &Reader, dir: &str, depth: usize, leave: &dyn Fn(&str) -> bool) -> Vec<(String, Entry)> {
+    files_below(r, dir, r.list(dir), depth, leave)
+}
+
+/// The same, the folder's own names (`top`) listed already
+fn files_below(r: &Reader, dir: &str, top: Vec<Entry>, depth: usize, leave: &dyn Fn(&str) -> bool) -> Vec<(String, Entry)> {
     let mut out = Vec::new();
+    let mut top = Some(top);
     let mut stack = vec![(String::new(), 0usize)];
     while let Some((rel, d)) = stack.pop() {
-        for e in r.list(&join(dir, &rel)) {
+        for e in top.take().unwrap_or_else(|| r.list(&join(dir, &rel))) {
             let p = join(&rel, &e.name);
             if e.dir {
                 if d < depth && !leave(&e.name) && !e.name.starts_with('.') {
@@ -342,14 +348,16 @@ const NOT_SYSTEMS: &[&str] = &[
 fn system_folder(r: &Reader, dir: &str, shelf: &'static str, plan: &mut Plan, stems: &mut BTreeMap<String, Vec<&'static str>>) {
     let folder = shelf_of(shelf).map_or(shelf, |s| s.folder);
     let exts: BTreeSet<&str> = shelf_of(shelf).map(|s| s.exts.iter().copied().collect()).unwrap_or_default();
-    let es = r.exists(&join(dir, "gamelist.xml"));
+    let top = r.list(dir);
+    let es = top.iter().any(|e| e.name == "gamelist.xml");
+    let folders: Vec<Entry> = top.iter().filter(|e| e.dir).cloned().collect();
     let leave = |n: &str| {
         let low = n.to_lowercase();
         ES_MEDIA.contains(&low.as_str()) || OWN_ART.contains(&low.as_str()) || low == "backup" || low == "ppsspp"
     };
     let mut games = Row { from: dir.to_string(), becomes: format!("Roms/{folder}"), kind: Kind::Game, files: 0, bytes: 0 };
     let mut n64: BTreeMap<String, Vec<(String, Entry)>> = BTreeMap::new();
-    for (rel, e) in files_under(r, dir, 4, &leave) {
+    for (rel, e) in files_below(r, dir, top, 4, &leave) {
         let from = join(dir, &rel);
         let x = ext(&e.name);
         if e.name.eq_ignore_ascii_case("gamelist.xml") && !rel.contains('/') {
@@ -378,7 +386,7 @@ fn system_folder(r: &Reader, dir: &str, shelf: &'static str, plan: &mut Plan, st
         plan.items.push(it);
     }
     // art: EmulationStation's beside its gamelist, as it is; the others' one picture a game
-    for e in r.list(dir).into_iter().filter(|e| e.dir) {
+    for e in folders {
         let low = e.name.to_lowercase();
         let sub = join(dir, &e.name);
         if es && ES_MEDIA.contains(&low.as_str()) {
@@ -479,8 +487,7 @@ pub fn plan(r: &Reader, os: Option<Os>, games: &str) -> Plan {
         let low = e.name.to_lowercase();
         let dir = join(games, &e.name);
         if low == "ports" {
-            let files = files_under(r, &dir, 8, &|_| false).len() as u32;
-            plan.skipped.push(Skip { path: dir, reason: "Ports: add them again with + PortMaster".into(), files });
+            plan.skipped.push(Skip { path: dir, reason: "Ports: add them again with + PortMaster".into(), files: 0 });
             continue;
         }
         if NOT_SYSTEMS.contains(&low.as_str()) {
@@ -488,12 +495,9 @@ pub fn plan(r: &Reader, os: Option<Os>, games: &str) -> Plan {
         }
         match shelf_for(&e.name) {
             Some(shelf) => system_folder(r, &dir, shelf, &mut plan, &mut stems),
-            None => {
-                let n = files_under(r, &dir, 2, &|_| false).len() as u32;
-                if n > 0 {
-                    plan.skipped.push(Skip { path: dir, reason: "ZyperOS has no system for these".into(), files: n });
-                }
-            }
+            // (named, its files not counted: one of these can hold most of a source's files, and none comes over. An
+            // EasyRPG folder on a real Knulli backup had 55,000 of the first 70,000, minutes of a network share's time)
+            None => plan.skipped.push(Skip { path: dir, reason: "ZyperOS has no system for these".into(), files: 0 }),
         }
     }
     let first = |list: &[&str]| list.iter().find_map(|d| find(r, d));
@@ -1007,6 +1011,21 @@ mod tests {
         assert!(!p.items.iter().any(|i| i.from.starts_with("themes")));
         let row = p.rows.iter().find(|r| r.from == "gba").unwrap();
         assert_eq!((row.becomes.as_str(), row.files), ("Roms/Game Boy Advance", 1));
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    /// A system ZyperOS has none for, and the ports: named, their folders never listed
+    #[test]
+    fn folders_that_stay_are_not_listed() {
+        let d = tree("stay", &[("roms/easyrpg/Theia.easyrpg/Map0001.lmu", b"m"), ("roms/ports/Doom/doom.wad", b"w"), ("roms/snes/A.sfc", b"a")]);
+        let r = Reader::open(&Source::Folder { path: d.clone() }).unwrap();
+        let n = std::rc::Rc::new(std::cell::Cell::new(0));
+        let seen = n.clone();
+        let p = crate::migsource::counting(move |k| seen.set(k), || plan(&r, Some(Os::Knulli), "roms"));
+        assert_eq!(n.get(), 1, "the one game's folder listed");
+        assert_eq!(p.items.len(), 1);
+        let stay: Vec<&str> = p.skipped.iter().map(|s| s.path.as_str()).collect();
+        assert_eq!(stay, ["roms/easyrpg", "roms/ports"]);
         std::fs::remove_dir_all(&d).unwrap();
     }
 

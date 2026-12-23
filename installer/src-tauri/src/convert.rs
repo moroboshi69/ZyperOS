@@ -133,7 +133,7 @@ pub fn unit(main: &Path, files: &[PathBuf]) -> Unit {
 }
 
 fn size(p: &Path) -> u64 {
-    std::fs::metadata(p).map(|m| m.len()).unwrap_or(0)
+    crate::shareindex::size(p)
 }
 
 /// What every one of `units` can be made into, and the sizes

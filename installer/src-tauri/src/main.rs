@@ -64,6 +64,7 @@ mod r36s;
 mod release;
 mod seed;
 mod selfupdate;
+mod shareindex;
 mod shrink;
 mod soundfix;
 mod squashfs;
@@ -243,12 +244,20 @@ async fn import_detect_in(source: migsource::Source, labels: Option<Vec<String>>
 /// that comes over and where, each that doesn't and why, and the summary's
 /// rows. `games`: the detection's games folder, from the source's top
 #[tauri::command]
-async fn import_plan(source: migsource::Source, os: Option<otheros::Os>, games: String) -> Result<migplan::Plan, String> {
+async fn import_plan(app: AppHandle, source: migsource::Source, os: Option<otheros::Os>, games: String) -> Result<migplan::Plan, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let r = migsource::Reader::open(&source)?;
         let top = migsource::top(&source);
         let games = std::path::Path::new(&games).strip_prefix(&top).map(|g| g.to_string_lossy().into_owned()).unwrap_or(games);
-        Ok(migplan::plan(&r, os, &games))
+        // The files found so far, to the page five times a second ("import-reading")
+        let mut last = std::time::Instant::now();
+        let say = move |files: usize| {
+            if last.elapsed().as_millis() >= 200 {
+                let _ = app.emit("import-reading", files);
+                last = std::time::Instant::now();
+            }
+        };
+        Ok(migsource::counting(say, || migplan::plan(&r, os, &games)))
     })
     .await
     .map_err(|e| e.to_string())?
@@ -4528,6 +4537,7 @@ fn main() {
             }
             // what installers that stopped short left in the cache
             if let Ok(cache) = _app.path().app_cache_dir() {
+                shareindex::open(cache.join("shares"));
                 std::thread::spawn(move || clear_left_downloads(&cache));
             }
             #[cfg(windows)]

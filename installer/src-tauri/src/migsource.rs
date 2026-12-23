@@ -11,6 +11,7 @@
 // kept while the installer runs; each read gives its place, so two reads at
 // once never move each other's.
 
+use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
@@ -52,6 +53,27 @@ pub enum Source {
 /// The folder at a split card's top that its Linux partition holds (ROCKNIX's
 /// /storage/.config: DuckStation's memory cards and the system's settings)
 const LINUX_ONLY: &str = ".config";
+
+thread_local! {
+    /// The files listed so far on this thread, and who is told (counting)
+    static LISTED: RefCell<Option<Listed>> = const { RefCell::new(None) };
+}
+type Listed = (usize, Box<dyn FnMut(usize)>);
+
+fn listed(n: usize) {
+    LISTED.with_borrow_mut(|l| if let Some((all, say)) = l {
+        *all += n;
+        say(*all);
+    });
+}
+
+/// `work`, its source's folders counted to `say` as they are listed: the files so far
+pub fn counting<T>(say: impl FnMut(usize) + 'static, work: impl FnOnce() -> T) -> T {
+    LISTED.set(Some((0, Box::new(say))));
+    let out = work();
+    LISTED.set(None);
+    out
+}
 
 /// A source opened for reading. Paths in it are relative, "/"-separated,
 /// "" for its top
@@ -103,24 +125,11 @@ impl Reader {
     pub fn list(&self, dir: &str) -> Vec<Entry> {
         match self {
             Reader::Folder(root) => {
-                let mut out: Vec<Entry> = std::fs::read_dir(root.join(dir))
-                    .into_iter()
-                    .flatten()
-                    .flatten()
-                    .filter_map(|e| {
-                        let name = e.file_name().to_string_lossy().into_owned();
-                        if name.starts_with("._") || name == ".DS_Store" {
-                            return None;
-                        }
-                        let m = e.metadata().ok()?;
-                        let modified = m
-                            .modified()
-                            .ok()
-                            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-                            .map_or(0, |d| d.as_secs() as i64);
-                        Some(Entry { name, dir: m.is_dir(), bytes: m.len(), modified })
-                    })
-                    .collect();
+                let at = root.join(dir);
+                // (a folder on a network share from what was kept of it: shareindex.rs)
+                let all = crate::shareindex::list(&at).unwrap_or_else(|| crate::shareindex::read(&at).map(|r| r.0)).unwrap_or_default();
+                let mut out: Vec<Entry> = all.into_iter().map(|(e, _)| e).filter(|e| !e.name.starts_with("._") && e.name != ".DS_Store").collect();
+                listed(out.iter().filter(|e| !e.dir).count());
                 out.sort_by(|a, b| a.name.cmp(&b.name));
                 out
             }

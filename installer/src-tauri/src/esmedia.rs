@@ -211,10 +211,10 @@ fn resolve(dir: &Path, named: &str) -> Option<PathBuf> {
     let found = if whole {
         // its last two parts first (images/x.png), then more of it
         (2..=parts.len().min(4)).map(|k| parts[parts.len() - k..].iter().fold(dir.to_path_buf(), |p, n| p.join(n)))
-            .find(|p| p.is_file())?
+            .find(|p| crate::shareindex::is_file(p))?
     } else {
         let p = parts.iter().fold(dir.to_path_buf(), |p, n| p.join(n));
-        if !p.is_file() {
+        if !crate::shareindex::is_file(&p) {
             return None;
         }
         p
@@ -243,7 +243,7 @@ impl GameMedia {
 }
 
 fn bytes(p: &Path) -> u64 {
-    std::fs::metadata(p).map(|m| m.len()).unwrap_or(0)
+    crate::shareindex::size(p)
 }
 
 /// Game `rels` (its main files' paths from the list's folder, any of which
@@ -280,12 +280,12 @@ pub fn find(list: &List, li: usize, rels: &[Vec<String>], covers: bool, videos: 
     let stem = rels.first().and_then(|r| r.last()).map(|n| match n.rsplit_once('.') { Some((s, _)) => s.to_string(), None => n.clone() });
     if let Some(stem) = stem {
         if covers && m.covers.is_empty() {
-            if let Some(p) = COVER_NAMES.iter().map(|(d, s)| list.dir.join(d).join(format!("{stem}{s}"))).find(|p| p.is_file()) {
+            if let Some(p) = COVER_NAMES.iter().map(|(d, s)| list.dir.join(d).join(format!("{stem}{s}"))).find(|p| crate::shareindex::is_file(p)) {
                 add(&mut m.covers, p);
             }
         }
         if videos && m.videos.is_empty() {
-            if let Some(p) = VIDEO_NAMES.iter().map(|(d, s)| list.dir.join(d).join(format!("{stem}{s}"))).find(|p| p.is_file()) {
+            if let Some(p) = VIDEO_NAMES.iter().map(|(d, s)| list.dir.join(d).join(format!("{stem}{s}"))).find(|p| crate::shareindex::is_file(p)) {
                 add(&mut m.videos, p);
             }
         }

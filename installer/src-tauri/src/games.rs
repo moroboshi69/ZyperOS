@@ -187,11 +187,13 @@ const ALIASES: [(&str, &[&str]); 42] = [
 /// collection's saves, firmware, art and the like, which are not games; and
 /// its ports, which are PortMaster's (added with + PortMaster, never read as
 /// games: their own sounds went to Music as songs no game claimed), and its
-/// themes (spruceOS's, CrossMix's and TrimUI's each have a sound/bgm.mp3)
-const NOT_GAMES: [&str; 24] = [
+/// themes (spruceOS's, CrossMix's and TrimUI's each have a sound/bgm.mp3);
+/// and EasyRPG's games, thousands of pictures and sounds each, which no
+/// shelf takes
+const NOT_GAMES: [&str; 25] = [
     "bios", "saves", "savestates", "states", "screenshots", "cheats", "media", "images", "imgs", "boxart",
     "snaps", "videos", "manuals", "music", "books", "zyperos", "tortos", "retroarch", "systemvolumeinformation",
-    "macosx", "ports", "portmaster", "themes", "theme",
+    "macosx", "ports", "portmaster", "themes", "theme", "easyrpg",
 ];
 
 /// Disc sheets and images, whose own sectors are read (Beehive's readers)
@@ -652,6 +654,19 @@ pub struct DiscGroup {
     pub discs: Vec<String>,
 }
 
+/// What a name in a folder is; neither, a link
+#[derive(Clone, Copy)]
+struct What {
+    file: bool,
+    dir: bool,
+}
+
+impl What {
+    fn of(t: std::fs::FileType) -> What {
+        What { file: t.is_file(), dir: t.is_dir() }
+    }
+}
+
 /// Every file under the picked paths, none hidden, none a link, none in a
 /// folder of NOT_GAMES, none on the card itself
 fn walk(picked: &[PathBuf], volume: Option<&Path>, files: &mut Vec<PathBuf>, left: &mut Vec<LeftOut>,
@@ -661,15 +676,15 @@ fn walk(picked: &[PathBuf], volume: Option<&Path>, files: &mut Vec<PathBuf>, lef
     stack.reverse();
     // Each folder's files by the type its listing gives (no look at each
     // file, which on a network share is a trip to the server each)
-    let mut stack: Vec<(PathBuf, usize, Option<std::fs::FileType>)> = stack.into_iter().map(|(p, d)| (p, d, None)).collect();
+    let mut stack: Vec<(PathBuf, usize, Option<What>)> = stack.into_iter().map(|(p, d)| (p, d, None)).collect();
     while let Some((p, depth, kind)) = stack.pop() {
         if cancelled() || files.len() >= MAX_FILES {
             return files.len() >= MAX_FILES;
         }
-        let Some(m) = kind.or_else(|| std::fs::symlink_metadata(&p).ok().map(|m| m.file_type())) else { continue };
+        let Some(m) = kind.or_else(|| std::fs::symlink_metadata(&p).ok().map(|m| What::of(m.file_type()))) else { continue };
         if depth == 0 {
             // A BIOS folder picked, or a folder or file picked from inside one
-            let folders = if m.is_dir() { Some(p.as_path()) } else { p.parent() };
+            let folders = if m.dir { Some(p.as_path()) } else { p.parent() };
             if folders.is_some_and(|f| f.components().any(|c| bios_folder(&c.as_os_str().to_string_lossy()))) {
                 left.push(LeftOut { path: p.display().to_string(), why: "is in a BIOS folder: add BIOS files in the BIOS panel".into() });
                 continue;
@@ -681,19 +696,26 @@ fn walk(picked: &[PathBuf], volume: Option<&Path>, files: &mut Vec<PathBuf>, lef
                 }
             }
         }
-        if m.is_file() {
+        if m.file {
             files.push(p);
             progress(ScanProgress::Looking { files: files.len() });
-        } else if m.is_dir() && depth < MAX_DEPTH {
+        } else if m.dir && depth < MAX_DEPTH {
             if depth > 0 && (NOT_GAMES.contains(&key(&file_name(&p)).as_str()) || bios_folder(&file_name(&p))) {
                 continue;
             }
-            let Ok(dir) = std::fs::read_dir(&p) else { continue };
-            let mut kids: Vec<(PathBuf, Option<std::fs::FileType>)> = dir
-                .filter_map(|e| e.ok())
-                .filter(|e| !e.file_name().to_string_lossy().starts_with('.'))
-                .map(|e| (e.path(), e.file_type().ok()))
-                .collect();
+            // (on a network share, from what was kept of the folder: shareindex.rs)
+            let mut kids: Vec<(PathBuf, Option<What>)> = match crate::shareindex::list(&p) {
+                Some(Ok(l)) => l.into_iter().filter(|(e, _)| !e.name.starts_with('.'))
+                    .map(|(e, link)| (p.join(&e.name), Some(What { file: !e.dir && !link, dir: e.dir }))).collect(),
+                Some(Err(_)) => continue,
+                None => {
+                    let Ok(dir) = std::fs::read_dir(&p) else { continue };
+                    dir.filter_map(|e| e.ok())
+                        .filter(|e| !e.file_name().to_string_lossy().starts_with('.'))
+                        .map(|e| (e.path(), e.file_type().ok().map(What::of)))
+                        .collect()
+                }
+            };
             kids.sort_by(|a, b| a.0.cmp(&b.0));
             stack.extend(kids.into_iter().rev().map(|(k, t)| (k, depth + 1, t)));
         }
@@ -739,7 +761,7 @@ fn sheet_files(main: &Path) -> Result<Vec<PathBuf>, String> {
         return Err("names no track files".into());
     }
     for f in &named {
-        if !f.is_file() {
+        if !crate::shareindex::is_file(f) {
             return Err(format!("names {}, which isn't there", file_name(f)));
         }
     }
@@ -747,7 +769,7 @@ fn sheet_files(main: &Path) -> Result<Vec<PathBuf>, String> {
 }
 
 fn size(p: &Path) -> u64 {
-    std::fs::metadata(p).map(|m| m.len()).unwrap_or(0)
+    crate::shareindex::size(p)
 }
 
 /// A unit: `main` and `extra`, each by its path from main's folder
@@ -1241,7 +1263,7 @@ pub fn look_media(out: &mut Scan, picked: &[PathBuf], look: MediaLook, progress:
         let mut at = u.main.parent();
         while let Some(d) = at {
             let got = *list_at.entry(d.to_path_buf()).or_insert_with(|| {
-                ["gamelist.xml", "gameList.xml"].iter().map(|n| d.join(n)).find(|p| p.is_file())
+                ["gamelist.xml", "gameList.xml"].iter().map(|n| d.join(n)).find(|p| crate::shareindex::is_file(p))
                     .and_then(|p| crate::esmedia::read(&p))
                     .map(|l| { lists.push(l); lists.len() - 1 })
             });

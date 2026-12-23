@@ -128,18 +128,29 @@
 		}
 	}
 	const srcName = (s) => s ? (s.folder ? s.os || "Folder" : s.os || "Other card") : "";
+	// what's being read, as the ring, the page and the footer say it: a card, a backup, or a folder no system is known of
+	const readName = () => { const s = M.from, bak = s && (s.folder || s.backedUp); return "the " + (s && s.os ? s.os + (bak ? " backup" : " card") : bak ? s.backedUp ? "backup" : "folder" : "card"); };
+	const readN = () => M.readN ? " · " + many(M.readN, "file") : "";
 	const printedSize = (b) => { const n = b / 1e9, p = [4, 8, 16, 32, 64, 128, 256, 512, 1024, 2048].find((x) => n <= x * 1.01 && n >= x * 0.92) || Math.round(n); return p >= 1000 ? Math.round(p / 1000) + " TB" : p + " GB"; };
 	const cardIs = (c) => " (" + [c.name, printedSize(c.size_bytes)].filter(Boolean).join(" · ") + ")";
 	const srcSize = (s) => s && s.card ? printedSize(s.card.size_bytes) : s && s.bytes ? gb(s.bytes) : "";
 	const srcLine = (s) => s.card ? (s.card.name || "") + " · " + s.card.reader : s.path;
 
 	// ---- reading the source picked: its system, then its plan ---------------
+	// (its files counted as they're found: a backup on a network share takes a while)
+	listen("import-reading", (e) => {
+		if (!M.reading) return;
+		M.readN = e.payload;
+		const p = document.querySelector(".imp-reading"); if (p) p.textContent = "Reading " + readName() + "…" + readN();
+		renderStatus();
+	});
 	async function readSource(s) {
 		M.from = s;
 		M.plan = null;
 		M.error = null;
 		M.sys = {};
 		M.reading = true;
+		M.readN = 0;
 		render();
 		try {
 			if (!s.src) {
@@ -1489,7 +1500,7 @@
 		if (Math.abs(was - hh) >= 2) r.animate([{ height: was + "px", overflow: "clip" }, { height: hh + "px", overflow: "clip" }], { duration: 420, easing: SPRING });
 		if (said !== text) r.children[1].animate([{ opacity: 0 }, { opacity: 1 }], { duration: 180, easing: "ease-out" });
 	}
-	const busyLine = () => M.reading ? h("p", { class: "imp-reading", text: "Reading the " + srcName(M.from) + " card…" })
+	const busyLine = () => M.reading ? h("p", { class: "imp-reading", text: "Reading " + readName() + "…" + readN() })
 		: M.error ? h("p", { class: "imp-err", text: M.error }) : null;
 	function drawSum() {
 		const s = S["imp-sum"];
@@ -1696,7 +1707,7 @@
 		$("back").disabled = false;
 		if (state.step === "imp-src") {
 			nx.disabled = !(M.from && (M.plan || M.from.ext4 && !M.reading)) && M.one !== "no";
-			$("note").textContent = M.reading ? "Reading the " + srcName(M.from) + " card…" : M.one === "no" ? "Card Backup selected"
+			$("note").textContent = M.reading ? "Reading " + readName() + "…" : M.one === "no" ? "Card Backup selected"
 				: M.from ? srcName(M.from) + (M.from.folder ? " backup" : " card") + " selected" : "";
 		} else if (state.step === "imp-backup") {
 			if (M.backup !== "done") footLabel(nx, "Back Up", 1);
@@ -1801,7 +1812,7 @@
 		if (slow("image", !!state.imageReading)) l.push({ key: "img-read", state: "down", label: "Reading the image", pct: "", frac: 0.25, title: "Reading " + state.imageReading + "." });
 		if (!M.picked) return l;
 		const page = state.screen !== "main", run = M.backup === "running", nm = M.from && M.from.os ? M.from.os + " card" : "Card", c = nm === "Card" ? "the card" : "the " + nm;
-		if (slow("read", !page && !run && (looking.size > 0 || M.reading || !!M.linuxBusy))) l.push({ key: "mig-read", state: "down", label: "Reading " + (M.reading || M.linuxBusy ? c : "the card"), pct: "", frac: 0.25, title: "Reading what's on the card." });
+		if (slow("read", !page && !run && (looking.size > 0 || M.reading || !!M.linuxBusy))) l.push({ key: "mig-read", state: "down", label: "Reading " + (M.reading ? readName() + (M.readN ? " ·" : "") : M.linuxBusy ? c : "the card"), pct: M.reading && M.readN ? many(M.readN, "file") : "", frac: 0.25, title: "Reading what's " + (M.reading && M.from && (M.from.folder || M.from.backedUp) ? "in the " + (M.from.os || M.from.backedUp ? "backup." : "folder.") : "on the card.") });
 		if (run) l.push({ key: "backup", state: "down", label: "Backup ·", pct: (M.pct || 0) + "%", frac: (M.pct || 0) / 100, title: "Backing up " + c + " to this computer · " + (M.pct || 0) + "%" + dotLeft() });
 		else if (!page && bgOn()) l.push({ key: "backup", state: "done", label: "Backup done", pct: "", frac: 1, title: gb(M.from.backedUp.bytes) + " saved in " + M.from.backedUp.path });
 		const m = M.slide && !page && !slBusy() ? zMeasDone() : [0, 0];
