@@ -927,7 +927,9 @@ mod tests {
         put_at(&old, "Roms/GBA/Imgs/Big.png", png.get_ref());
         put_at(&old, "Roms/GBA/Imgs/Odd.png", b"not a picture");
         put_at(&old, "Roms/GBA/Imgs/Bad.jpg", b"not a picture");
-        put_at(&old, "Roms/GBA/Big.gba", b"g");
+        for g in ["Big", "Odd", "Bad"] {
+            put_at(&old, &format!("Roms/GBA/{g}.gba"), b"g");
+        }
         let src = Source::Folder { path: old.clone() };
         let p = plan(&Reader::open(&src).unwrap(), Some(Os::Onion), "Roms");
         let m = Migration { source: src, cover_level: Some(CoverLevel::Smallest), items: p.items.into_iter().filter(|i| i.kind == Kind::Art).collect() };
