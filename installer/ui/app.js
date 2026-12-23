@@ -315,6 +315,8 @@ const state = {
 		compress: false, make: "hive", preset: "handheld", own: {}, keep: false, keepDir: null, rest: null,
 		// What of the EmulationStation lists beside the games goes with them
 		media: { details: true, covers: true, videos: true, coverShrink: false, coverLevel: "balanced", videoShrink: false, videoLevel: "balanced" },
+		// the systems whose games go without their box art and videos (a migration's Files page)
+		artOff: new Set(),
 		// The encoder this computer has for videos (video_encoder): undefined
 		// until asked, null for none
 		encoder: undefined, dlArt: false },
@@ -5377,6 +5379,8 @@ function compareBy(key) {
 	case "system": return (a, b) => (SYS_ORDER.get(a.tag) ?? 999) - (SYS_ORDER.get(b.tag) ?? 999) || name(a, b);
 	case "type": return (a, b) => typeOf(a).kind.localeCompare(typeOf(b).kind) || typeOf(a).ext.localeCompare(typeOf(b).ext) || name(a, b);
 	case "size": return (a, b) => sentBytes(a) - sentBytes(b) || name(a, b);
+	// (a migration's Files page: a game's box art and videos, and all of it: migration.js)
+	case "zart": case "zall": { const of = window.zSizeOf(key); return (a, b) => of(a) - of(b) || name(a, b); }
 	case "made": return (a, b) => ((savingOf(a) || { bytes: a.bytes }).bytes - (savingOf(b) || { bytes: b.bytes }).bytes) || name(a, b);
 	case "card": return (a, b) => CARD_ORDER[a.card] - CARD_ORDER[b.card] || name(a, b);
 	case "art": return (a, b) => ART_ORDER[artState(a, false)] - ART_ORDER[artState(b, false)] || name(a, b);
@@ -5399,10 +5403,10 @@ function inSystems(list, compare, sort, grouped = state.games.group) {
 	const by = sort.key === "system" ? "name" : sort.key, dir = sort.key === "system" ? 1 : sort.dir;
 	const by2 = compare(by), inner = (a, b) => rank(a, b) * dir || by2(a, b);
 	let sys = (a, b) => (SYS_ORDER.get(a.tag) ?? 999) - (SYS_ORDER.get(b.tag) ?? 999);
-	if (by === "size") {
-		const total = new Map();
+	if (by === "size" || by === "zart" || by === "zall") {
+		const total = new Map(), of = by === "size" ? sentBytes : window.zSizeOf(by);
 		// (as each is copied, compressed or not: the size its system's heading says)
-		for (const x of list) total.set(x.tag, (total.get(x.tag) || 0) + (card ? x.bytes : sentBytes(x)));
+		for (const x of list) total.set(x.tag, (total.get(x.tag) || 0) + (card ? x.bytes : of(x)));
 		const order = sys;
 		sys = (a, b) => dir * (total.get(a.tag) - total.get(b.tag)) || order(a, b);
 	}
@@ -5698,7 +5702,7 @@ function renderTable() {
 	const dups = duplicates();
 	// (and what compressing makes of each, for its Compressed)
 	const key = JSON.stringify([g.sort, g.group, g.only, g.stSort, g.keepKey, g.search, g.hideThere, [...g.open], [...g.discsOpen], g.paths, scan.id, [...g.refused.keys()],
-		g.compress, g.make, g.preset, g.own, scan.looked, MEASURED.size]);
+		g.compress, g.make, g.preset, g.own, scan.looked, MEASURED.size, window.zMigPick ? window.zSizeKey() : null]);
 	// The order kept while nothing it's made from changes: a click on a box
 	// sorted all 14,500 games again. (By box art or video, worked out each
 	// time: downloads change those without the rest)
@@ -5762,6 +5766,7 @@ function freshGames(rows, byId, order) {
 			r.classList.toggle("there", byId.get(id)?.card === "same");
 			const x = byId.get(id), old = r.querySelector(".art");
 			if (x && old) old.replaceWith(artCell(x, false));
+			if (x && window.zMigPick) window.zSizeCells(r, [x]);
 			const sz = r.querySelector(".gt-size"), now = x ? sentBytes(x) : 0;
 			if (x && sz) {
 				sz.textContent = (now < x.bytes ? "~ " : "") + size(now);
@@ -5776,6 +5781,7 @@ function freshGames(rows, byId, order) {
 			// what's selected as it's copied, compressed or not; with none selected, what's there
 			const was = (on ? sel : list).reduce((n, x) => n + x.bytes, 0), now = on ? sel.reduce((n, x) => n + sentBytes(x), 0) : was, smaller = now < was;
 			const c = r.querySelector(".gt-count");
+			if (window.zMigPick) { window.zSizeCells(r, on ? sel : list, !on); c.textContent = on.toLocaleString() + " of " + list.length.toLocaleString(); continue; }
 			c.textContent = on + " of " + list.length + " · " + (smaller ? "~ " : "") + size(now);
 			c.title = smaller ? size(was) + " before compression" : "";
 		}
@@ -6300,6 +6306,7 @@ async function dlRun() {
 // place. Kept by the game's path, so a look through the folders again keeps them
 const MINE = new Map();
 function mineFor(x) {
+	if (state.games.artOff.has(shelfOf(x))) return { no_cover: true, cover: null, no_video: true };
 	const m = MINE.get(x.path);
 	if (!m) return {};
 	return { ...(m.art === "none" ? { no_cover: true, cover: null } : m.art ? { cover: m.art, replace_cover: true } : {}),
@@ -8126,18 +8133,18 @@ function mediaOf() {
 		by.get(li).push(x.game);
 	}
 	for (const [li, games] of by) {
-		const all = listSizes(scan).get(li) || 0;
+		const all = listSizes(scan).get(li) || 0, art = games.filter((x) => !state.games.artOff.has(shelfOf(x)));
 		out.lists++;
-		out.games += games.length;
-		if (games.length === all) {
+		out.games += art.length;
+		if (art.length === all) {
 			const l = scan.lists[li];
 			out.entries += l.entries;
 			out.covers += l.covers;
 			out.videos += l.videos;
 		} else {
 			out.entries += games.filter((x) => x.media.entry).length;
-			out.covers += games.reduce((n, x) => n + x.media.covers, 0);
-			out.videos += games.reduce((n, x) => n + x.media.videos, 0);
+			out.covers += art.reduce((n, x) => n + x.media.covers, 0);
+			out.videos += art.reduce((n, x) => n + x.media.videos, 0);
 		}
 	}
 	return out;
@@ -8181,10 +8188,11 @@ const coversShare = (level) => (mediaShares.covers || COVERS_USUAL)[level] ?? 1;
 const videosShare = (level) => (mediaShares.videos || VIDEOS_USUAL)[level] ?? 1;
 
 // What the media step brings, in bytes as copied, for the space bar; and as it is in the games' folders
+const coversNow = () => { const w = state.games.media; return w.covers ? coversShare(w.coverShrink ? w.coverLevel : "original") : 0; };
+const videosNow = () => { const w = state.games.media; return w.videos ? w.videoShrink && state.games.encoder !== null ? videosShare(w.videoLevel) : 1 : 0; };
 function mediaBytes() {
-	const w = state.games.media, m = mediaOf();
-	return (w.covers ? m.covers * coversShare(w.coverShrink ? w.coverLevel : "original") : 0)
-		+ (w.videos ? m.videos * (w.videoShrink && state.games.encoder !== null ? videosShare(w.videoLevel) : 1) : 0);
+	const m = mediaOf();
+	return m.covers * coversNow() + m.videos * videosNow();
 }
 function mediaBytesFull() {
 	const w = state.games.media, m = mediaOf();
@@ -8442,7 +8450,7 @@ $("gt-all").addEventListener("change", (e) => {
 	render();
 });
 for (const b of document.querySelectorAll(".gt-sort[data-sort]")) {
-	b.addEventListener("click", () => sortClick(state.games.sort, b.dataset.sort, ["size", "made"]));
+	b.addEventListener("click", () => sortClick(state.games.sort, b.dataset.sort, ["size", "made", "zart", "zall"]));
 }
 for (const b of ["gt-body", "ct-body"]) $(b).addEventListener("mousedown", (e) => { if (e.shiftKey) e.preventDefault(); });
 $("gt-body").addEventListener("click", (e) => {
@@ -12820,13 +12828,13 @@ function demo() {
 				const sys = rock ? [["snes", "Super Nintendo (SFC)", 212], ["gba", "Game Boy Advance (GBA)", 340], ["psx", "PlayStation (PS)", 41], ["n64", "Nintendo 64 (N64)", 28]]
 					: [["Super Nintendo (SFC)", "Super Nintendo (SFC)", 1188], ["Game Boy Advance (GBA)", "Game Boy Advance (GBA)", 1296], ["PlayStation (PS)", "PlayStation (PS)", 37], ["Sega Genesis (MD)", "Sega Genesis (MD)", 154], ["Sega CD (SEGACD)", "Sega CD (SEGACD)", 6]];
 				const items = [], rows = [];
-				const add = (kind, from, to, bytes, shelf) => items.push({ kind, from, to, bytes, modified: 1766300000, convert: null, shelf: shelf || null });
+				const add = (kind, from, to, bytes, shelf) => items.push({ kind, from, to, bytes, modified: 1766300000, convert: null, shelf: shelf ? shelf.match(/\((\w+)\)$/)[1].replace(/^PS$/, "PS1") : null });
 				for (const [f, shelf, n] of sys) {
 					let sum = 0;
 					for (let i = 0; i < n; i++) { const o = oldGame(shelf, i); sum += o.bytes; add("game", r + f + "/" + o.name + ".zip", "Roms/" + shelf + "/" + o.name + ".zip", o.bytes, shelf); }
 					rows.push({ from: r + f, becomes: "Roms/" + shelf, kind: "game", files: n, bytes: sum });
 					for (let i = 0; i < Math.ceil(n / 6); i++) add("save", (rock ? r + f : ".userdata/shared/" + f) + "/Game " + (i + 1) + ".srm", "Saves/" + shelf + "/Game " + (i + 1) + ".srm", 32768, shelf);
-					for (let i = 0; i < Math.ceil(n / 2); i++) add("art", r + f + (rock ? "/images/Game " : "/.media/Game ") + (i + 1) + ".png", "Roms/" + shelf + "/.media/Game " + (i + 1) + ".png", 90000, shelf);
+					for (let i = 0; i < Math.ceil(n / 2); i++) { const o = oldGame(shelf, i); add("art", r + f + (rock ? "/images/" : "/.media/") + o.name + ".png", "Roms/" + shelf + "/.media/" + o.name + ".png", 90000, shelf); }
 				}
 				if (args.os === "zyperos") {
 					// its states (a picture each), and PSP saves, a folder each (migplan.rs's Item.whole)

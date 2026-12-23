@@ -78,8 +78,6 @@ body.mig-pick :is(#mk-folders, #games-view, #games-pico8, #games-pm, #src-mig, #
 /* (only choosing: a name, its system, its size) */
 body.mig-pick :is(#card-note, #gt-free, #foot-verify, .mk-mvb, .mk-warnmk) { display: none !important; }
 body.mig-pick .st-job.is-done { visibility: hidden; }
-body.mig-pick #games-table .gt-row:not(.gt-group) { grid-template-columns: 26px 12px minmax(0, 1fr) 150px 80px !important; }
-body.mig-pick #games-table .gt-row:not(.gt-group) > :is(:nth-child(5), :nth-child(n + 7)) { display: none !important; }
 body.mig-pick #av-table .gt-row { grid-template-columns: 26px minmax(0, 1fr) 80px !important; }
 body.mig-pick #av-table .gt-row > * { display: none !important; }
 body.mig-pick #av-table .gt-row > :is(.gt-tick, .gt-name, .gt-size) { display: flex !important; }
@@ -584,3 +582,66 @@ body.su #cards .su-card.wide { grid-column: span 2; flex-direction: row; align-i
 .zv-bits { position: fixed; inset: 0; z-index: 44; pointer-events: none; } .zv-bits span { position: absolute; white-space: pre; display: block; }
 /* (its files counted: room for "250,000 files" from the start, so a growing count never moves the rings after it) */
 #status-line .st-job[data-key="mig-read"] .pct { width: 13ch; margin-left: 0; text-align: left; white-space: nowrap; font-variant-numeric: tabular-nums; }
+
+/* Files | Compression (migration.js, duo): above both pages, outside what scrolls, so it stays where it is */
+#mig-duo { flex: none; padding: 6px var(--pad) 0; --k-games: #5b8def; --k-art: #2bb3ad; --k-av: #d9a441; --k-other: #8a93a0; }
+#mig-duo[hidden] { display: none; }
+#mig-duo.duo-ghost { position: fixed; z-index: 5; pointer-events: none; }
+#mig-duo .k-games { background: var(--k-games); } #mig-duo .k-art { background: var(--k-art); } #mig-duo .k-av { background: var(--k-av); } #mig-duo .k-other { background: var(--k-other); }
+.duo-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 0 8px; }
+.duo-seg { position: relative; display: inline-flex; flex: none; border: var(--frame) solid var(--edge); border-radius: 99px; padding: 2px; }
+.duo-seg button { position: relative; z-index: 1; width: 118px; border: 0; background: none; border-radius: 99px; padding: 4px 0; color: var(--text-soft); cursor: pointer; transition: color .2s; }
+.duo-seg button[aria-selected="true"] { color: var(--on-accent); font-weight: 600; }
+.duo-seg > i { position: absolute; top: 2px; bottom: 2px; left: 2px; width: 118px; border-radius: 99px; background: var(--accent); transition: transform .6s var(--slide); }
+.duo-seg.two > i { transform: translateX(118px); }
+.duo-sum { display: flex; gap: 14px; min-width: 0; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.duo-sum b { font-weight: 400; color: var(--text); }
+.duo-sum > span { font-weight: 600; color: var(--accent-ink); }
+.duo-sum > span.over { color: var(--warning); }
+.duo-bar { position: relative; height: 30px; }
+.duo-fill { display: flex; height: 13px; border-radius: 5px; overflow: hidden; background: var(--surface); }
+.duo-fill > i { flex: none; box-shadow: inset -1.5px 0 0 var(--ground); transition: width .6s var(--slide); }
+.duo-free { position: absolute; top: 0; height: 28px; border-left: 1.5px solid var(--text); transition: left .6s var(--slide); }
+.duo-free > small { position: absolute; right: 5px; bottom: -2px; white-space: nowrap; font-size: var(--meta); line-height: 15px; color: var(--text-dim); }
+.duo-free.low > small { right: auto; left: 5px; }
+.duo-kinds { display: flex; gap: 4px; border-bottom: var(--frame) solid var(--edge); }
+.duo-kinds > button { flex: 1 1 0; min-width: 0; position: relative; text-align: left; border: var(--frame) solid var(--edge); border-bottom: 0; border-radius: 10px 10px 0 0; background: color-mix(in srgb, var(--raised) 45%, transparent); padding: 5px 10px; line-height: 1.35; font-size: var(--meta); color: var(--text-soft); cursor: pointer; transition: background-color .2s, color .2s; }
+.duo-kinds > button[hidden] { display: none; }
+.duo-kinds > button:hover { color: var(--text); }
+.duo-kinds > button[aria-selected="true"] { background: var(--ground); color: var(--text); }
+.duo-kinds > button[aria-selected="true"]::after { content: ""; position: absolute; left: 0; right: 0; bottom: calc(-1 * var(--frame)); height: var(--frame); background: var(--ground); }
+.duo-kinds span { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.duo-kinds span > i { display: inline-block; width: 9px; height: 9px; border-radius: 3px; margin-right: 6px; }
+.duo-kinds small { display: block; font-size: var(--meta); color: var(--text-dim); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.duo-seg button:focus-visible, .duo-kinds > button:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 2px; }
+@media (max-width: 700px) { .duo-seg button, .duo-seg > i { width: 104px; } .duo-seg.two > i { transform: translateX(104px); } }
+@media (prefers-reduced-motion: reduce) { .duo-seg > i, .duo-fill > i, .duo-free { transition: none; } }
+/* (the pages' own tabs and totals are up there) */
+body.mig-duo :is(#mk-noterow, #src-row, #mk-cz-noterow, #mk-cz-tabs > .src-btn) { display: none !important; }
+body.mig-duo #mk-cz-tabs { border: 0; margin: 6px 0 8px; padding: 0; }
+body.mig-duo #gt-tools { margin-top: 8px !important; }
+body.mig-duo #mk-cz-tabs > .cz-tools { flex: 1; margin: 0; }
+body.mig-duo #mk-cz-tabs #cz-find { flex: 1; width: auto; }
+body.mig-none section[data-step="compress"] > :not(#duo-none) { display: none !important; }
+body:not(.mig-none) #duo-none { display: none; }
+#duo-none { margin: 24px 0; text-align: center; color: var(--text-dim); }
+/* Files' columns: the games, their box art and videos, and both */
+.gt-z { display: none !important; }
+body.mig-pick #games-table .gt-row, body.mig-pick #games-table .gt-row:not(.gt-group) { grid-template-columns: 26px 12px minmax(0, 1fr) 82px 82px 82px !important; }
+body.mig-pick.mig-flat #games-table .gt-row:not(.gt-group) { grid-template-columns: 26px 12px minmax(0, 1fr) 130px 82px 82px 82px !important; }
+body.mig-pick #games-table .gt-row:not(.gt-group) > :nth-child(n + 5):not(.gt-z) { display: none !important; }
+body.mig-pick:not(.mig-flat) #games-table .gt-row:not(.gt-group) > :nth-child(4) { display: none !important; }
+body.mig-pick #games-table .gt-z { display: block !important; text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--text-soft); }
+body.mig-pick #games-table .gt-head > .gt-z.on, body.mig-pick #games-table .gt-row:not(.gt-head) > .gt-z:last-child { color: var(--text); }
+body.mig-pick #games-table .gt-group > .gt-name { grid-column: 2 / 4; }
+.z-off > :is(.gt-z, .gt-num) { opacity: .55; }
+/* Files' Box Art and BIOS: a row a system, or a kind */
+#mig-list { display: none !important; }
+body.mig-mine #mig-list { display: flex !important; }
+body.mig-mine :is(#games-table, #av-table) { display: none !important; }
+body.mig-mine #gt-tools > * { visibility: hidden; }
+#mig-list .gt-row { grid-template-columns: 26px minmax(0, 1fr) 82px 82px 82px !important; }
+#mig-list.two .gt-row { grid-template-columns: 26px minmax(0, 1fr) 110px !important; }
+#mig-list .gt-row > .gt-name { grid-column: 2; }
+#mig-list .gt-num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+#mig-list .gt-count { margin-left: 8px; }
