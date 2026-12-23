@@ -2772,6 +2772,14 @@ function renderMotor() {
 	if (line && $("motor-said").textContent !== text) $("motor-said").textContent = text;
 }
 // then(): on to what comes next, at once for a board that can't take one. Cancel stays on the boards
+// The handheld, still, or with its motor turning and the whole of it buzzing (the user, 2026-12-23)
+function motorPic(on) {
+	const s = h("span", { class: "motor-pic" + (on ? " buzz" : ""), "aria-hidden": "true" });
+	const waves = (d) => `<g class="mp-w"><path d="${d[0]}"/><path d="${d[1]}"/></g>`;
+	s.innerHTML = `<svg class="lk-any" viewBox="40 4 250 224"><g class="mp-hh">${window.zHandheld}${on ? `<g transform="translate(165 199) scale(.92)"><circle class="mp-hole" r="17"/><g class="mp-turn"><circle class="mp-rim" r="12"/><path class="mp-mass" d="M-12 0a12 12 0 0 1 24 0z"/></g><circle class="mp-pin" r="2.500"/></g>` : ""}</g>${on
+		? waves(["M88 92q-11 24 0 48", "M72 80q-17 36 0 72"]) + waves(["M242 92q11 24 0 48", "M258 80q17 36 0 72"]) : ""}</svg>`;
+	return s;
+}
 function askMotor(then) {
 	if (!motorAsks()) return then();
 	const kept = boardKept(state.device, state.action), had = state.motorAsked === motorKey(), from = document.activeElement;
@@ -2783,7 +2791,7 @@ function askMotor(then) {
 		veil.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 160, easing: "ease-in", fill: "forwards" }).onfinish = () => veil.remove();
 	};
 	const pick = (on) => { sfx("tap"); state.motor = on; state.motorAsked = motorKey(); shut(); render(); then(); };
-	const tile = (on, name, what) => h("button", { type: "button", class: "tile" + (had && state.motor === on ? " on" : ""), onclick: () => pick(on) }, h("b", { text: name }), h("span", { text: what }));
+	const tile = (on, name, what) => h("button", { type: "button", class: "tile" + (had && state.motor === on ? " on" : ""), onclick: () => pick(on) }, motorPic(on), h("b", { text: name }), h("span", { text: what }));
 	const box = h("div", { class: "cu-card sa-card motor-card", role: "dialog", "aria-modal": "true", "aria-labelledby": "motor-t", tabindex: "-1" },
 		h("div", { class: "cu-top" }, h("b", { id: "motor-t", text: "Does this " + DEVICE[state.device] + " have a rumble motor?" })),
 		h("div", { class: "tiles" },

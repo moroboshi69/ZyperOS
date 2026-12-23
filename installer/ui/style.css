@@ -2440,3 +2440,14 @@ section[data-step=compress] #quality-card { margin: 0 0 10px; }
 .sa-list { margin: 0; padding-left: 18px; font-size: var(--meta); color: var(--text); max-height: 140px; overflow: auto; }
 .sa-note { margin: 12px 0 0; font-size: var(--meta); color: var(--text-dim); }
 .sa-acts { display: flex; justify-content: flex-end; align-items: center; gap: 14px; margin-top: 18px; }
+/* the pop-up's pictures: a handheld without a motor stays still; one with it buzzes, rests, and buzzes again */
+.motor-pic { display: block; height: 150px; margin-bottom: 4px; } .motor-pic svg { display: block; width: 100%; height: 100%; }
+.motor-pic .mp-hole { fill: var(--ground); stroke: #b9bdb8; stroke-width: 1.5; } .motor-pic .mp-rim { fill: #3a3f3b; } .motor-pic .mp-mass { fill: var(--accent-ink); } .motor-pic .mp-pin { fill: #eceeeb; }
+.motor-pic .mp-w path { fill: none; stroke: var(--accent-ink); stroke-width: 4; stroke-linecap: round; }
+.motor-pic.buzz .mp-hh { animation: motor-buzz 2.4s linear infinite; } .motor-pic.buzz .mp-turn { animation: motor-turn 2.4s linear infinite; }
+.motor-pic.buzz .mp-w path { animation: motor-wave 2.4s ease-out infinite; } .motor-pic.buzz .mp-w path + path { animation-delay: .12s; }
+@keyframes motor-buzz { 0%, 50%, 100% { transform: none; } 4%, 12%, 20%, 28%, 36%, 44% { transform: translate(-2.2px, .8px) rotate(-.5deg); } 8%, 16%, 24%, 32%, 40%, 47% { transform: translate(2.2px, -.8px) rotate(.5deg); } }
+.motor-pic .mp-hh { transform-box: fill-box; transform-origin: center; }
+@keyframes motor-turn { 0% { transform: rotate(0); } 50%, 100% { transform: rotate(2160deg); } }
+@keyframes motor-wave { 0%, 60%, 100% { opacity: 0; } 8%, 45% { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .motor-pic * { animation: none !important; } }
