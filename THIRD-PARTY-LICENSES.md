@@ -70,7 +70,9 @@ with the Rust crates its `Cargo.lock` names, under MIT, Apache-2.0 or both
 libraries libogg and libvorbis (Xiph.Org, BSD-3-Clause, through ogg_next_sys
 and aotuv_lancer_vorbis_sys) and zstd (Meta, BSD-3-Clause and BSD-2-Clause,
 through zstd-sys); and with Rust's standard library (MIT or Apache-2.0) and
-musl (MIT).
+musl (MIT). Each part's license and copyright notice is in
+`LICENSES/beehive-notices.txt`, on the card as `Licenses/beehive-notices.txt`,
+written by `mk/beehive-licenses.sh` from what is linked.
 
 ## libretro cores (`vendor/cores/`, shipped as `ZyperOS/cores/`)
 
@@ -84,15 +86,16 @@ that rebuilds it to the same bytes.
 | Core | Systems | License | Source |
 |------|---------|---------|--------|
 | `fceumm_libretro.so` | NES | GPL-2.0-or-later | https://github.com/libretro/libretro-fceumm at 236ccdf |
-| `mednafen_pce_fast_libretro.so` | TurboGrafx-16 and CD (the second core) | GPL-2.0 (Mednafen-derived) | https://github.com/libretro/beetle-pce-fast-libretro at bebe2b1 (no commit in the binary; this one rebuilds the buildbot's bytes, and the file shipped is that build without its .comment section, `mk/fetch-vendor.sh`) |
+| `mednafen_pce_fast_libretro.so` | TurboGrafx-16 and CD | GPL-2.0 (Mednafen-derived) | https://github.com/libretro/beetle-pce-fast-libretro at bebe2b1 (no commit in the binary; this one rebuilds the buildbot's bytes, and the file shipped is that build without its .comment section, `mk/fetch-vendor.sh`) |
 | `mednafen_ngp_libretro.so` | Neo Geo Pocket and Color | GPL-2.0 (Mednafen-derived) | https://github.com/libretro/beetle-ngp-libretro at a50d5ac |
 | `pcsx_rearmed_libretro.so` | PlayStation | GPL-2.0 | https://github.com/libretro/pcsx_rearmed at 7b0e8f8, with ZyperOS's `mk/patches/pcsx_rearmed-memcard-resume.patch` (a memory card that is the same when a state is loaded is not shown to the game as a new card); built by `mk/build-pcsx-rearmed.sh` with the buildbot's toolchain, not by the buildbot |
 | `mgba_libretro.so` | Game Boy, Color and Advance | MPL-2.0 | https://github.com/libretro/mgba at e31759b plus mGBA's fixes 543a197, 685023e and 8485192 (https://github.com/mgba-emu/mgba); `mk/build-mgba-bridge.sh` builds it |
 | `snes9x2010_libretro.so` | SNES | **Non-commercial** | https://github.com/libretro/snes9x2010 at fe690dd |
 | `snes9x_libretro.so` | SNES (the second core) | **Non-commercial** | https://github.com/libretro/snes9x at 204ea1c (Snes9x 1.63), its libretro core; built by `mk/build-small-cores.sh`, not the buildbot |
+| `mednafen_supergrafx_libretro.so` | TurboGrafx-16 and CD, and the SuperGrafx (the second core) | GPL-2.0 (Mednafen-derived) | https://github.com/libretro/beetle-supergrafx-libretro at 9c11dcd (Beetle SuperGrafx v1.29.0), its libretro core, with libretro-common's CHD reader (MIT); built by `mk/build-small-cores.sh`, not the buildbot |
 | `snes9x_beehive_libretro.so` | SNES (the second core; Beehive packs) | **Non-commercial** (Snes9x's) | https://github.com/moroboshi69/snes9x-beehive at 7b31975, libretro's Snes9x with Beehive (.hive) support by Sean B. Moore; built by `mk/build-small-cores.sh`, not the buildbot. It carries stb_vorbis (public domain or MIT), dr_flac (public domain or MIT-0) and zstd's decompressor (BSD-3-Clause), whose notices are in its source |
 | `genesis_plus_gx_beehive_libretro.so` | Genesis and Sega CD (the second core; Beehive packs) | **Non-commercial** (Genesis Plus GX's) | https://github.com/moroboshi69/genesis-plus-gx-beehive at 8ffea7c, Genesis Plus GX with Beehive (.hive) support by Sean B. Moore; built by `mk/build-small-cores.sh`, not the buildbot |
-| `mednafen_supergrafx_beehive_libretro.so` | TurboGrafx-16 and CD, and the SuperGrafx (the default core; Beehive packs) | GPL-2.0 (Mednafen-derived) | https://github.com/moroboshi69/beetle-supergrafx-beehive at 171ecd7, Beetle SuperGrafx (libretro/beetle-supergrafx-libretro 9c11dcd, v1.29.0) with Beehive (.hive) support by Sean B. Moore, and libretro-common's CHD reader (MIT); built by `mk/build-small-cores.sh`, not the buildbot |
+| `mednafen_supergrafx_beehive_libretro.so` | TurboGrafx-16 and CD, and the SuperGrafx (the third core; Beehive packs) | GPL-2.0 (Mednafen-derived) | https://github.com/moroboshi69/beetle-supergrafx-beehive at 171ecd7, Beetle SuperGrafx (libretro/beetle-supergrafx-libretro 9c11dcd, v1.29.0) with Beehive (.hive) support by Sean B. Moore, and libretro-common's CHD reader (MIT); built by `mk/build-small-cores.sh`, not the buildbot |
 | `yabasanshiro_beehive_libretro.so` | Saturn (the second core; Beehive packs) | GPL-2.0-or-later | https://github.com/moroboshi69/yabasanshiro-beehive at 1431a80, YabaSanshiro (libretro/yabause 39535a6) with Beehive (.hive) support by Sean B. Moore and libretro/yabause master's disk control, plus the stock core's four ZyperOS patches; built by `mk/build-yabasanshiro-beehive.sh`, not the buildbot. It carries stb_vorbis (public domain or MIT), zstd's decompressor (BSD-3-Clause) and cdrdao's sector encoder (GPL-2.0-or-later) |
 | `gpsp_libretro.so` | Game Boy Advance (the second core) | GPL-2.0 | https://github.com/libretro/gpsp at 5819380 (gpSP v1.1.0), its libretro core with its ARMv8 dynarec and its built-in BIOS (Normmatt's open GBA BIOS, `bios/`, GPL-2.0); built by `mk/build-small-cores.sh`, not the buildbot |
 | `genesis_plus_gx_libretro.so` | Genesis, Master System, Game Gear | **Non-commercial** | https://github.com/libretro/Genesis-Plus-GX at b9c2316 |
@@ -112,9 +115,9 @@ that rebuilds it to the same bytes.
 | `bluemsx_libretro.so` | MSX2 | GPL-2.0 | https://github.com/libretro/blueMSX-libretro at e3086eb |
 | `opera_libretro.so` | 3DO | **LGPL-2.1 and non-commercial** | https://github.com/libretro/opera-libretro at 370d9a2 |
 | `mame2003_plus_libretro.so` | MAME | **Non-commercial** (the MAME license) | https://github.com/libretro/mame2003-plus-libretro at 91f2f15 |
-| `mednafen_vb_libretro.so` | Virtual Boy | GPL-2.0 (Mednafen-derived) | https://github.com/libretro/beetle-vb-libretro at d5ae54c, built without OpenGL by `mk/build-small-cores.sh`, not the buildbot |
+| `mednafen_vb_libretro.so` | Virtual Boy | GPL-2.0 (Mednafen-derived) | https://github.com/libretro/beetle-vb-libretro at d5ae54c, built without OpenGL and with ZyperOS's `mk/patches/mednafen_vb-frame-pitch.patch` (its speed on a small CPU) by `mk/build-small-cores.sh`, not the buildbot |
 | `vecx_libretro.so` | Vectrex | GPL-3.0 | https://github.com/libretro/libretro-vecx at dccff54, built with its software renderer by `mk/build-small-cores.sh`, not the buildbot |
-| `parallel_n64_libretro.so` | Nintendo 64 (the default) | GPL-2.0 (Mupen64Plus; Glide64, Rice and gles2n64, GPL-2.0-or-later; angrylion-rdp-plus, MIT) | https://github.com/libretro/parallel-n64 at 334998e (the commit ROGUE OS's core names), for OpenGL ES 2, plus ZyperOS's `mk/patches/parallel-n64-andimm64-genimm.patch` (GPL-2.0, as the code it changes), its `libretro-common/libco/aarch64.c` replaced by libretro-common 52781c4's (`mk/patches/libco-aarch64-fpregs.patch`, public domain, as libco); built by `mk/build-parallel-n64.sh`, not the buildbot |
+| `parallel_n64_libretro.so` | Nintendo 64 (the default) | GPL-2.0 (Mupen64Plus; Glide64, Rice and gles2n64, GPL-2.0-or-later; angrylion-rdp-plus, MIT) | https://github.com/libretro/parallel-n64 at 334998e (the commit ROGUE OS's core names), for OpenGL ES 2, plus ZyperOS's `mk/patches/parallel-n64-andimm64-genimm.patch` and `mk/patches/parallel-n64-free-rom-on-unload.patch` (GPL-2.0, as the code they change), its `libretro-common/libco/aarch64.c` replaced by libretro-common 52781c4's (`mk/patches/libco-aarch64-fpregs.patch`, public domain, as libco); built by `mk/build-parallel-n64.sh`, not the buildbot |
 | `mupen64plus_next_libretro.so` | Nintendo 64 | GPL-2.0 (Mupen64Plus, GLideN64) | https://github.com/libretro/mupen64plus-libretro-nx at f275caf (ROCKNIX's mupen64plus-nx-lr pin), for OpenGL ES 3; built by `mk/build-mupen64plus-next.sh`, not the buildbot, with ZyperOS's `mk/patches/mupen64plus-next-new-frame-swap.patch` (GPL-2.0, as the code it changes), its `libretro-common/libco/aarch64.c` replaced by libretro-common 52781c4's (`mk/patches/libco-aarch64-fpregs.patch`, public domain, as libco) |
 | `ppsspp_libretro.so` | PSP | GPL-2.0-or-later | https://github.com/hrydgard/ppsspp at fa50bb1 (v1.20.4, ROCKNIX's ppsspp-lr pin), its libretro core for OpenGL ES, with the submodules it builds from at the commits the tree records, plus ZyperOS's `mk/patches/ppsspp-serialize-size.patch`, `mk/patches/ppsspp-audio-thread.patch`, `mk/patches/ppsspp-context-null.patch`, `mk/patches/ppsspp-gl-draw-range.patch`, `mk/patches/ppsspp-panfrost-blit.patch`, `mk/patches/ppsspp-tc-float-bounds.patch`, `mk/patches/ppsspp-frontend-frameskip.patch`, `mk/patches/ppsspp-boot-unload.patch`, `mk/patches/ppsspp-gl3-frontend-procs.patch`, `mk/patches/ppsspp-gl3-fallback.patch` and `mk/patches/ppsspp-copy-caps.patch`, and four patches of ARM64 speedups from Deadstation Portable (https://github.com/tyrannotorus/emulator-deadstation-portable, GPL-2.0-or-later, a PPSSPP v1.20.4 fork): `mk/patches/ppsspp-vertex-pairs.patch`, `mk/patches/ppsspp-vfpu-jit.patch`, `mk/patches/ppsspp-vfpu-dot.patch` and `mk/patches/ppsspp-jit-blocks.patch`; built by `mk/build-ppsspp.sh`, not the buildbot. Its assets (`ZyperOS/ppsspp`, copied to `Bios/PPSSPP`: the PSP's fonts, the VFPU tables, the game fixes, the system dialogs' languages) are PPSSPP's, from the same tree |
 | `gambatte_libretro.so` | Game Boy and Game Boy Color | GPL-2.0 | https://github.com/libretro/gambatte-libretro at 77f2567, its libretro core, with its network Game Link and ZyperOS's `mk/patches/gambatte-link.patch` (GPL-2.0, as the code it changes); built by `mk/build-small-cores.sh`, not the buildbot |
@@ -194,7 +197,7 @@ copy, the PICO-8 for Raspberry Pi download they bought from Lexaloffle: its
 `pico8_64` and `pico8.dat` go on that player's card only, in `Bios/PICO-8`,
 under Lexaloffle's license. ZyperOS runs it as a separate program through its
 own script (`sd/zyperos/PICO-8.sh`), as it runs OpenBOR. The Splore entry's art
-(`res/pico8`, `tools/genpico8-art.py`) is ZyperOS's own and uses no part of
+(`design/illustrations/pico8`, `design/tools/genpico8-art.py`) is ZyperOS's own and uses no part of
 Lexaloffle's.
 
 ---
@@ -217,49 +220,57 @@ The Pixel 2's PortMaster installer (`res/portmaster/pm-install.py`, ZyperOS's
 own) runs on the system's Python 3. It downloads **PortMaster**
 (https://portmaster.games, MIT, by the PortMaster team) from PortMaster's own
 GitHub releases onto the card when the player asks, and PortMaster updates
-itself from then on. ZyperOS carries no part of PortMaster: the other files
-in `res/portmaster/` are ZyperOS's own settings for it, which launch.sh puts
-in PortMaster's folder before each port, and the Ports shelf's art for its
-entry (`cover-light.png`, `cover-dark.png` and `icon.png`), ZyperOS's own
-system art (`res/system-art/original/utility`) with no part of PortMaster's
-logo or any brand's art, under ZyperOS's own license.
+itself from then on. ZyperOS carries one file of PortMaster's,
+`res/portmaster/harbourmaster-info.py`: `harbourmaster/info.py` of its release
+2026.12.16-1557, unchanged, MIT, Copyright (c) 2023-2025 Jacob (full text in
+`LICENSES/MIT-PortMaster.txt`, on the card's `Licenses/` too), which
+`pm-fix.py` puts into PortMaster 2026.06.23-0015 so an incomplete port.json
+does not keep it from starting. The other files in `res/portmaster/` are
+ZyperOS's own settings for it, which launch.sh puts in PortMaster's folder
+before each port. The Ports shelf's art for its entry
+(`cover-light.png`, `cover-dark.png` and `icon.png` in the card's
+`portmaster` folder) is ZyperOS's own system art
+(`design/systems/original/utility`), with no part of PortMaster's logo or
+any brand's art, under ZyperOS's own license.
 
 ---
 
 ## Files ZyperOS carries
 
-- The system art (`res/system-art/original`, compiled into
-  `res/system-icons`) is ZyperOS's own, under ZyperOS's license: every
+- The system art (`design/systems/original`, compiled into
+  `design/systems/system-icons`) is ZyperOS's own, under ZyperOS's license: every
   console, handheld, shelf symbol, folder and PortMaster's art was drawn for
   ZyperOS, and none of it is taken from another artist's work or from a
-  photograph ([its README](res/system-art/original/README.md) records how
+  photograph ([its README](design/systems/original/README.md) records how
   each was made). The consoles' and programs' names, wordmarks (DOOM,
   PICO-8, TIC-80 and the rest) and hardware designs belong to their owners,
   and no endorsement is implied.
-- `res/fonts/menu.ttf` and `res/fonts/title.ttf` - **Lexend** Regular and
+- `design/fonts/menu.ttf` and `design/fonts/title.ttf` - **Lexend** Regular and
   SemiBold, by The Lexend Project Authors (https://github.com/googlefonts/lexend),
   from Google Fonts, SIL Open Font License 1.1, with the Reserved Font Name
-  "RevReading Lexend"; full text in `res/fonts/OFL.txt`. `menu.ttf` (Regular)
+  "RevReading Lexend"; full text in `design/fonts/OFL.txt`. `menu.ttf` (Regular)
   is the UI face, the in-game menu's, the face of the titles on the cards the
-  launcher generates (src/ui.c) and of tools/gensingles.py's cover;
+  launcher generates (src/ui.c) and of design/tools/gensingles.py's cover;
   `title.ttf` (SemiBold) is the title role's (DESIGN.md 4), the file transfer page's
   bold and the face of system and game titles. The ZyperOS name is not set in a font:
-  tools/zyperdef.py draws its letters as strokes.
-- `res/fonts/zh-menu.otf` and `res/fonts/zh-title.otf` - **Noto Sans SC**
-  2.002 Regular and Bold, and `res/fonts/ja-menu.otf` and
-  `res/fonts/ja-title.otf` - **Noto Sans JP** 2.001 Regular and Bold, by
+  design/tools/zyperdef.py draws its letters as strokes.
+  `design/fonts/web/*.woff2` are the site's and the Board's, the same Lexend as
+  Google Fonts serves it.
+- `design/fonts/zh-menu.otf` and `design/fonts/zh-title.otf` - **Noto Sans SC**
+  2.002 Regular and Bold, and `design/fonts/ja-menu.otf` and
+  `design/fonts/ja-title.otf` - **Noto Sans JP** 2.001 Regular and Bold, by
   Adobe and Google (https://github.com/notofonts/noto-cjk), from Google
   Fonts, SIL Open Font License 1.1, with the Reserved Font Name "Source";
-  full text in `res/fonts/OFL-NotoSansSC.txt` and `OFL-NotoSansJP.txt`. Cut
-  by tools/cjkfont.py to the characters ZyperOS writes and the first level
+  full text in `design/fonts/OFL-NotoSansSC.txt` and `OFL-NotoSansJP.txt`. Cut
+  by design/tools/cjkfont.py to the characters ZyperOS writes and the first level
   of GB 2312 or of JIS X 0208's kanji. The UI's faces in 简体中文 and
   日本語, Lexend having neither, and the faces of Chinese or Japanese text
   in any language.
-- `res/fonts/ko-menu.ttf` and `res/fonts/ko-title.ttf` - **ZyperOS Korean UI**,
+- `design/fonts/ko-menu.ttf` and `design/fonts/ko-title.ttf` - **ZyperOS Korean UI**,
   Regular and Bold subsets of Noto Sans KR variable font v2.002 by Adobe
   (https://github.com/notofonts/noto-cjk), SIL Open Font License 1.1. The
-  full license in `res/fonts/OFL-NotoSansKR.txt` ships in `Licenses/`.
-- `res/fonts/hand.ttf` - **Caveat** SemiBold, by Impallari Type and The
+  full license in `design/fonts/OFL-NotoSansKR.txt` ships in `Licenses/`.
+- `design/fonts/hand.ttf` - **Caveat** SemiBold, by Impallari Type and The
   Caveat Project Authors (https://github.com/googlefonts/caveat), from
   Google Fonts (google/fonts at 82823f5, `ofl/caveat/Caveat[wght].ttf`),
   SIL Open Font License 1.1; full text in `LICENSES/OFL-Caveat.txt`, which
@@ -287,7 +298,7 @@ logo or any brand's art, under ZyperOS's own license.
 
 ## Menu music (`res/bgm/`, shipped as `ZyperOS/res/bgm/`)
 
-Ten free 8-bit tracks, played behind the shelf and the menus with the card's
+Ten free 8-bit tracks and one from a ZyperOS community member, played behind the shelf and the menus with the card's
 own in `Menu Music`, or alone while it has none (`src/bgm.h`). Each is its author's work
 under the license named, taken from the page linked, and is not relicensed
 by this repository's license. `res/bgm/tracks.json` records, for each, the
@@ -299,6 +310,9 @@ the highest peaks of a few held under -1 dBTP) and encoded as MP3 (LAME, VBR
 CC0 1.0 legal code is in `res/bgm/LICENSE-CC0-1.0.txt`, on the card as
 `Licenses/menu-music-CC0-1.0.txt`
 (https://creativecommons.org/publicdomain/zero/1.0/).
+The CC BY 4.0 legal code is in `res/bgm/LICENSE-CC-BY-4.0.txt`, on the card
+as `Licenses/menu-music-CC-BY-4.0.txt`
+(https://creativecommons.org/licenses/by/4.0/).
 
 - **Napping on a Cloud** by **congusbongus**, CC0 1.0,
   <https://opengameart.org/content/napping-on-a-cloud>. Rendered with
@@ -324,6 +338,11 @@ CC0 1.0 legal code is in `res/bgm/LICENSE-CC0-1.0.txt`, on the card as
   <https://opengameart.org/content/the-arplands>. From the WAV master.
 - **Bossa Nova** by **Joth**, CC0 1.0,
   <https://opengameart.org/content/bossa-nova>.
+- **Glyphans** by **Sean B. Moore**, CC BY 4.0,
+  <https://opengameart.org/content/glyphans>. Guitars by Stephen Rebl.
+  Attribution as the author asks: "Glyphans" by Sean B. Moore, licensed
+  CC-BY 4.0, https://opengameart.org/users/moroboshi69. From the MP3 on
+  that page; made in Logic Pro.
 
 ## Sync's engine
 

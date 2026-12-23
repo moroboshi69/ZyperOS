@@ -665,6 +665,26 @@ else
 	fail "the Brick's 1.1.1 without zstd, libpulse and libsndfile: exit $s, $out"
 fi
 
+# And what 1.1.2's lacked on every handheld: what PortMaster's own programs
+# load and no image had (tools/portlibs-census.py): Armagetron Advanced,
+# FreeCiv and Pokemon Reborn each stopped at one of them on the Pixel 2
+cp -R "$D/full" "$D/v112"
+census="libSDL2_net-2.0.so.0 libSDL2_gfx-1.0.so.0 libpixman-1.so.0 libcairo.so.2 libxml2.so.2 libfontconfig.so.1"
+for so in $census; do
+	grep -q "^$so " "$D/names" || fail "$so is not in $LIST: PortMaster's ports load it (tools/portlibs-census.py)"
+	rm -f "$D/v112/usr/lib/$so" "$D/v112/usr/lib/$so.real"
+done
+out=$(sh "$LIBS" "$D/v112" 2>&1)
+s=$?
+if [ "$s" -eq 1 ] && [ "$(printf '%s\n' "$out" | grep -c 'is not in the image')" -eq 6 ] &&
+	printf '%s\n' "$out" | grep -q 'libxml2.so.2 is not in the image (libxml2-compat, BR2_PACKAGE_LIBXML2_COMPAT): Armagetron Advanced' &&
+	printf '%s\n' "$out" | grep -q 'libSDL2_gfx-1.0.so.0 is not in the image (sdl2_gfx, BR2_PACKAGE_SDL2_GFX): 13 ports, FreeCiv' &&
+	printf '%s\n' "$out" | grep -q 'libpixman-1.so.0 is not in the image (pixman, BR2_PACKAGE_PIXMAN): RPG Maker'; then
+	ok "an image without what PortMaster's own programs load (1.1.2's): fails on those six, libxml2.so.2 (Armagetron Advanced), libSDL2_gfx-1.0.so.0 (FreeCiv) and libpixman-1.so.0 (Pokemon Reborn) among them"
+else
+	fail "an image without what PortMaster's own programs load: exit $s, $out"
+fi
+
 # And what 1.1.2-rc.1 lacked on every handheld: ICU, which PortMaster's .NET
 # runtime loads (Stardew Valley Mainline: "Couldn't find a valid ICU package
 # installed on the system"), all three libraries of it
@@ -753,7 +773,8 @@ if [ "$s" -eq 2 ]; then ok "no root folder: an error"; else fail "no root folder
 # makes them (configs/lib32_defconfig); the RK3326 handhelds' systems take
 # them (board/zyperos/ports-lib32.config in their flavor, BR2_PACKAGE_LIB32
 # set there), the A133 and A523 ones, whose GPU drivers are closed 64-bit
-# ones, do not
+# ones, do not, and neither does an image that runs no ports (no HAS_PORTS=1
+# in its sd/<device>/device.sh: the RG35XX SP's), whatever its GPU driver
 echo "the 32-bit ARM libraries:"
 L32=$P/board/zyperos/ports-libs-armhf.txt
 C32=$P/configs/lib32_defconfig
@@ -775,7 +796,10 @@ for flavor in "$P"/board/*/*.flavor; do
 	defc=$(sed -n 's/^DEFCONFIG=//p' "$flavor")
 	[ -n "$dev" ] || continue
 	case " $frags " in *" $F32 "*) has=1 ;; *) has= ;; esac
-	if grep -q '^BR2_PACKAGE_MESA3D_PX2=y' "$P/configs/$defc" && [ "$dev" != qemu ]; then
+	if ! grep -Eq '^HAS_PORTS=1([[:space:]]|$)' "sd/$dev/device.sh" 2>/dev/null; then
+		[ -z "$has" ] && ok "$dev runs no ports (sd/$dev/device.sh): none" ||
+			fail "$dev's flavor ($flavor) takes $F32, but it runs no ports (sd/$dev/device.sh)"
+	elif grep -q '^BR2_PACKAGE_MESA3D_PX2=y' "$P/configs/$defc"; then
 		[ -n "$has" ] && ok "$dev (Mesa's Panfrost, an RK3326): the 32-bit libraries" ||
 			fail "$dev's flavor ($flavor) has no $F32: its 32-bit ports find no loader"
 	else

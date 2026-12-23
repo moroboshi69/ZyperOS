@@ -49,11 +49,14 @@
 #include "nowplaying_looks.h"
 #include "nowplaying_screen.h"
 #include "homesys_screen.h"
+#include "signin_screen.h"
 #include "shots_screen.h"
 #include "levels.h"
 #include "osdbar.h"
 #include "panel.h"
 #include "player2_screen.h"
+#include "report_screen.h"
+#include "testbuild_screen.h"
 #include "link_screen.h"
 #include "pminstall.h"
 #include "portload.h"
@@ -76,6 +79,7 @@
 #include "tourdraw.h"
 #include "update_screen.h"
 #include "usbdrive_screen.h"
+#include "usbport.h"
 #include "xfer_screen.h"
 
 #include <SDL.h>
@@ -125,6 +129,7 @@ int shot_tab_from = -1, shot_tab_ms;
  * Screen Colors' or its Look's list (DESIGN.md 11.42), the cursor on `row` */
 const char *shot_look, *shot_look_page;
 int shot_homesys = -1;     /* --homesys-page ROW: MENU > Home Systems' page */
+int shot_ra = -1;          /* --ra-page ROW: MENU > RetroAchievements' page */
 int shot_lights = -1;      /* --lights-page ROW: MENU > LED Lights' page */
 int shot_lights_pick = -1; /* --lights-pick ROW: that row's list over it (--pick-at for its cursor) */
 const char *shot_sync;     /* --sync KIND: a page of Sync's (src/sync_screen.h) */
@@ -172,7 +177,7 @@ const char *shot_lastboot;
 int shot_ranews;
 /* --cheevos-waiting N: the list's heading with N of its unlocks waiting */
 int shot_cheevos_waiting;
-/* --upnews available|ready|drive: his bubble with System Update's news
+/* --upnews available|ready|drive|room: his bubble with System Update's news
  * instead (drive: a release ZyperOS Installer put on the card over Flash
  * Drive) */
 const char *shot_upnews;
@@ -332,6 +337,8 @@ int shot_sgdb = -1;
 int shot_scraper = -1;
 int shot_about = -1;
 const char *shot_devtools;
+const char *shot_report;
+const char *shot_testbuild;
 /* --about-scroll F: the page scrolled F (0 to 1) of the way down, as Up and
  * Down would leave it, where it is taller than the panel. Left alone it is
  * the top, where it opens. */
@@ -359,8 +366,11 @@ int shot_datetime = -1, shot_datetime_mon = 10;
 int shot_dev = -1;   /* --dev-page [N]: Developer Mode's page on the cable with 1, 12 or no keys (0..2), or the message that
                       * says it is on (3); over Wi-Fi with one key signed in (4); SSH over Wi-Fi's message as it is turned
                       * on (5); over Wi-Fi with no key (6); Wi-Fi up with SSH over Wi-Fi off (7); the cursor on
-                      * Developer Mode (8) */
+                      * the page's last switch (8); with SSH over USB's row where the port is a host by default
+                      * (--device r36s; 9 draws it on any): on, the cursor on it (9); its message as it is turned on (10);
+                      * the message About's hold leaves as it turns Developer Mode off (11) */
 bool shot_usb_dev = true;   /* --usb-ask N plain: without the development image's tile */
+bool shot_usb_ssh;          /* --usb-ask N ssh: Developer Mode's SSH on the cable, its line under the tiles */
 /* --usb-power [N]: What did you plug in?, row N focused (1, Computer,
  * where it starts; 2, Phone); --usb-power said: the message after
  * Computer; --usb-power phone: the message after Phone; --usb-power
@@ -1252,6 +1262,7 @@ static void shot_ask_text(cq_id q, const char *item, char *out, size_t n)
 		cq_text(q, out, n, "Nintendo 64", item ? item : "Tobu Tobu Girl");
 		break;
 	case CQ_HOTKEYS_RESET_SYSTEM: case CQ_BUTTONS_RESET_ALL: case CQ_COREOPTS_RESET:
+	case CQ_COREOPTS_RESET_SHELF: case CQ_COREOPTS_START:
 		cq_text(q, out, n, "Nintendo 64");
 		break;
 	case CQ_STORE_UNUSED_ART: case CQ_STORE_DS_COPIES: case CQ_SNAPS_DELETE_ALL: cq_text(q, out, n, gb); break;
@@ -1264,6 +1275,8 @@ static void shot_ask_text(cq_id q, const char *item, char *out, size_t n)
 	case CQ_SYNC_STOP: cq_text(q, out, n, "Brick 0C11"); break;
 	case CQ_PORT_DELETE: cq_text(q, out, n, item ? item : "Stardew Valley"); break;
 	case CQ_ROLLBACK: cq_text(q, out, n, "1.0.6"); break;
+	/* a test build's first start: its version */
+	case CQ_TEST_START: cq_text(q, out, n, item ? item : "1.1.2-rc.3"); break;
 	case CQ_COLLECT_DELETE: cq_text(q, out, n, item ? item : "Couch Co-op"); break;
 	case CQ_DL_DELETE_VIDEOS: cq_text(q, out, n, mb525); break;
 	case CQ_DL_DELETE_SETS: cq_text(q, out, n, mb38); break;
@@ -1625,7 +1638,7 @@ static void np_shot(app *a)
 				                  ? COV_FOLDER : COV_NONE;
 		}
 	}
-	np_cover(a, shot_np);
+	np_cover(a, shot_np, NULL);
 	if (shot_video >= 0) {
 		if (shot_video_trouble == MPF_TOO_BIG)    mp4v_test_trouble(MPF_TOO_BIG, "av1", 60000);
 		if (shot_video_trouble == MPF_NO_PICTURE) mp4v_test_trouble(MPF_NO_PICTURE, "prores", 23976);
@@ -1731,6 +1744,16 @@ static void shot_draw_look(app *a)
 		eq_preset_choice(&ch);
 		shot_list_draw(a, eq_out_name(g_shot_eq_phones ? EQ_OUT_PHONES : eq_out_of(aout_resolve(&s))), &ch,
 		               menu_most_w(), MENU_ZYPEROS);
+		return;
+	}
+	/* --look-page power ROW: MENU > System > Power Button's page */
+	if (!strcmp(shot_look_page, "power")) {
+		menu_row pr[4];
+		const char *ph;
+		const int pn = power_page_rows(pr, 4, &ph);
+
+		menu_draw(a, ph, pr, pn, shot_look_row >= 0 && shot_look_row < pn ? shot_look_row : 0,
+		          menu_std_width(a), MENU_ZYPEROS);
 		return;
 	}
 	if (!strcmp(shot_look_page, "eq")) {
@@ -1962,7 +1985,7 @@ static void shot_compose_once(app *a)
 			su_view v = *up_view(true);
 
 			/* The card too full: a stand-in free room, not this computer's */
-			if (v.st.state == SU_SPACE) v.card_free = 230000000ull;
+			if (v.st.state == SU_SPACE || su_no_room(&v)) v.card_free = 230000000ull;
 			su_page_build(&v, &p);
 		}
 		update_page_draw(a, T(S_UPDATEPAGE_TITLE), &p, np, nn, NULL);
@@ -1996,6 +2019,16 @@ static void shot_compose_once(app *a)
 	if (shot_devtools) {
 		ui_scrim(a->r, 0);
 		if (!devtools_shot(a, shot_devtools)) fprintf(stderr, "--devtools: no such page: %s\n", shot_devtools);
+		return;
+	}
+	if (shot_report) {
+		ui_scrim(a->r, 0);
+		if (!report_shot(a, shot_report)) fprintf(stderr, "--report: no such state: %s\n", shot_report);
+		return;
+	}
+	if (shot_testbuild) {
+		ui_scrim(a->r, 0);
+		if (!testbuild_shot(a, shot_testbuild)) fprintf(stderr, "--testbuild: no such state: %s\n", shot_testbuild);
 		return;
 	}
 	if (shot_about >= 0) {
@@ -2068,6 +2101,7 @@ static void shot_compose_once(app *a)
 	}
 	if (shot_look_page) shot_draw_look(a);
 	if (shot_homesys >= 0) homesys_shot_draw(a, shot_homesys);
+	if (shot_ra >= 0) ra_shot_draw(a, shot_ra);
 	if (shot_lights >= 0) lights_shot_draw(a, shot_lights);
 	if (shot_sync) sync_shot(a, shot_sync);
 	if (shot_lights_pick >= 0) {
@@ -2182,7 +2216,8 @@ static void shot_compose_once(app *a)
 	else if (shot_info) info_preview(a, true, shot_info == 2 ? T(S_GAMEMENU_DELETE)
 	                                     : shot_info == 3 ? T(S_GAMEMENU_RENAME)
 	                                     : shot_info == 5 ? T(S_COLLECT_ADD)
-	                                     : shot_info == 6 ? T(S_GAMEMENU_BUTTONS) : NULL);
+	                                     : shot_info == 6 ? T(S_GAMEMENU_BUTTONS)
+	                                     : shot_info == 7 ? T(S_PORTMASTER_PORTS_ON) : NULL);
 	if (shot_delete_ask) delete_ask_preview(a);
 	if (shot_collect_page >= 0) collect_page_preview(a, shot_collect_page);
 	if (shot_collect_delete) collect_delete_preview(a);
@@ -2281,12 +2316,14 @@ static void shot_compose_once(app *a)
 		/* The question a computer gets, at rest, as usb_ask asks it: all three tiles,
 		 * or with --usb-ask N plain the two a card without the development image has. In the language that is on, since the
 		 * overflow is in the translation */
-		menu_row tiles[4];
+		menu_row tiles[7];
+		char line[128];
 		int what[4], marks[4];
 		int nt = usb_ask_tiles(tiles, what, marks, shot_usb_dev);
+		int nr = usb_ask_rows(tiles, nt, shot_usb_ssh ? plat_cable_addr() : NULL, line, sizeof line);
 
 		ui_scrim(a->r, 0);
-		tiles_panel(a, PANEL_TILES_GRID, T(S_XFER_COMPUTER_CONNECTED), tiles, marks, nt, shot_usb % nt,
+		tiles_panel(a, PANEL_TILES_GRID, T(S_XFER_COMPUTER_CONNECTED), tiles, marks, nr, shot_usb % nt,
 		            PANEL_REST.panel);
 	}
 	if (shot_scraper_page >= 0) {
@@ -2397,15 +2434,18 @@ static void shot_compose_once(app *a)
 		menu_row rows[DEV_ROWS];
 		int n;
 
+		/* SSH over USB's row, off, where the port is a host by default */
+		int shot_dev_usb = plat_usb_port()->host_default ? 0 : -1;
+
 		ui_scrim(a->r, 0);
 		snprintf(said, sizeof said, TN(S_SSH_SIGNED_IN, 1), 1);
 		if (shot_dev < 3) {
-			n = dev_rows(rows, lines, false, false, true, plat_cable_addr(), NULL, "x7k4mq2d",
+			n = dev_rows(rows, lines, false, shot_dev_usb, false, true, plat_cable_addr(), NULL, "x7k4mq2d",
 			             shot_dev == 0 ? 1 : shot_dev == 1 ? 12 : 0, T(S_SSH_WAITING));
 			menu_draw(a, T(S_XFER_DEV_HEADING), rows, n, DEV_ROW_WIFI, menu_std_width(a), MENU_ZYPEROS);
 		} else if (shot_dev == 4) {
 			/* over Wi-Fi, one key, somebody signed in */
-			n = dev_rows(rows, lines, true, true, true, "192.168.110.68", "zyperos.local", "",
+			n = dev_rows(rows, lines, true, shot_dev_usb, true, true, "192.168.110.68", "zyperos.local", "",
 			             1, said);
 			menu_draw(a, T(S_XFER_DEV_HEADING), rows, n, DEV_ROW_WIFI, menu_std_width(a), MENU_ZYPEROS);
 		} else if (shot_dev == 5) {
@@ -2415,17 +2455,32 @@ static void shot_compose_once(app *a)
 			menu_draw(a, T(S_DEVMODE_WIFI), rows, n, -1, menu_std_width(a), MENU_ZYPEROS);
 		} else if (shot_dev == 6) {
 			/* Wi-Fi up, SSH over Wi-Fi on, and no key on the card */
-			n = dev_rows(rows, lines, true, true, false, "", NULL, "", 0, T(S_SSH_NEEDS_KEY));
+			n = dev_rows(rows, lines, true, shot_dev_usb, true, false, "", NULL, "", 0, T(S_SSH_NEEDS_KEY));
 			menu_draw(a, T(S_XFER_DEV_HEADING), rows, n, DEV_ROW_WIFI, menu_std_width(a), MENU_ZYPEROS);
 		} else if (shot_dev == 7) {
 			/* Wi-Fi up, SSH over Wi-Fi off: SSH stops, as it always has */
-			n = dev_rows(rows, lines, false, false, false, "", NULL, "", 1, T(S_SSH_NOT_WITH_WIFI));
+			n = dev_rows(rows, lines, false, shot_dev_usb, false, false, "", NULL, "", 1, T(S_SSH_NOT_WITH_WIFI));
 			menu_draw(a, T(S_XFER_DEV_HEADING), rows, n, DEV_ROW_WIFI, menu_std_width(a), MENU_ZYPEROS);
 		} else if (shot_dev == 8) {
 			/* the cursor on Developer Mode */
-			n = dev_rows(rows, lines, false, false, true, plat_cable_addr(), NULL, "x7k4mq2d", 1,
+			n = dev_rows(rows, lines, false, shot_dev_usb, false, true, plat_cable_addr(), NULL, "x7k4mq2d", 1,
 			             T(S_SSH_WAITING));
-			menu_draw(a, T(S_XFER_DEV_HEADING), rows, n, DEV_ROW_MODE, menu_std_width(a), MENU_ZYPEROS);
+			menu_draw(a, T(S_XFER_DEV_HEADING), rows, n, shot_dev_usb >= 0 ? DEV_ROW_USB : DEV_ROW_WIFI, menu_std_width(a), MENU_ZYPEROS);
+		} else if (shot_dev == 9) {
+			/* SSH over USB on, the computer's SSH up on the cable */
+			n = dev_rows(rows, lines, false, 1, false, true, plat_cable_addr(), NULL, "x7k4mq2d", 1,
+			             T(S_SSH_WAITING));
+			menu_draw(a, T(S_XFER_DEV_HEADING), rows, n, DEV_ROW_USB, menu_std_width(a), MENU_ZYPEROS);
+		} else if (shot_dev == 10) {
+			char said_lines[4][LB_LINE];
+
+			n = dev_usb_lines(a, said_lines, rows);
+			menu_draw(a, T(S_DEVMODE_USB), rows, n, -1, menu_std_width(a), MENU_ZYPEROS);
+		} else if (shot_dev == 11) {
+			/* the same hold on About turns it off: one line, as
+			 * about_screen leaves it */
+			rows[0] = (menu_row){ T(S_DEVMODE_IS_OFF), NULL, false };
+			menu_draw(a, T(S_SYSMENU_DEVELOPER), rows, 1, -1, 0, MENU_ZYPEROS);
 		} else {
 			rows[0] = (menu_row){ T(S_DEVMODE_IS_ON), NULL, false };
 			rows[1] = (menu_row){ T(S_DEVMODE_WHERE), NULL, false };
@@ -2904,7 +2959,8 @@ static void shot_compose_once(app *a)
 			/* As tick_update_daily picks it: a release found (over
 			 * Flash Drive, the one on the card), or one ready */
 			str_id news = !strcmp(shot_upnews, "ready") ? S_UPDATE_NEWS_READY :
-			              !strcmp(shot_upnews, "drive") ? S_UPDATE_NEWS_DRIVE : S_UPDATE_NEWS_AVAILABLE;
+			              !strcmp(shot_upnews, "drive") ? S_UPDATE_NEWS_DRIVE :
+			              !strcmp(shot_upnews, "room") ? S_UPDATE_NEWS_ROOM : S_UPDATE_NEWS_AVAILABLE;
 
 			snprintf(g_heatpop.line1, sizeof g_heatpop.line1, T(news), "1.0.4");
 			snprintf(g_heatpop.line2, sizeof g_heatpop.line2, "%s", T(S_UPDATE_NEWS_WHERE));
@@ -3413,6 +3469,7 @@ static void shot_tour_draw(app *a)
 		          &c, dev_tutorial_model(plat_profile(), &c));
 		tour_lang_from(&t, (int)i18n_lang());
 		tour_set_music(&t, shot_tour_music);
+		tour_set_empty(&t, no_games(a));
 		/* The sticks step where the handheld has it, and in its own shot */
 		tour_set_sticks(&t, plat_stick_tuning_here() || t.step == TOUR_STICKS);
 		if (t.step == TOUR_STICKS) {

@@ -11,6 +11,7 @@
 #include <sys/stat.h>
 
 #include "i18n.h"
+#include "macfiles.h"
 
 /* What FFmpeg on the device was measured playing, plus the containers those
  * codecs arrive in. An .mp4 is the same container as an .m4a, often with
@@ -31,7 +32,7 @@ static bool ext_in(const char *name, const char *const *list)
 	const char *dot = strrchr(name, '.');
 	int i;
 
-	if (!dot || name[0] == '.') return false;
+	if (!dot || card_hidden_name(name)) return false;
 	for (i = 0; list[i]; i++)
 		if (!strcasecmp(dot + 1, list[i])) return true;
 	return false;
@@ -241,6 +242,15 @@ int ml_album_of(const ml_lib *l, const char *track)
 	return -1;
 }
 
+void ml_file_cover_base(const char *root, const char *path, char *out, size_t n)
+{
+	size_t d = dir_len(path);
+	const char *f = path + (d ? d + 1 : 0), *dot = strrchr(f, '.');
+
+	snprintf(out, n, "%s/%.*s%s.media/%.*s", root, (int)d, path, d ? "/" : "",
+	         (int)(dot ? dot - f : (long)strlen(f)), f);
+}
+
 void ml_cover_base(const char *root, const ml_lib *l, int al, char *out, size_t n)
 {
 	const char *p;
@@ -251,12 +261,7 @@ void ml_cover_base(const char *root, const ml_lib *l, int al, char *out, size_t 
 	p = l->tracks[l->albums[al].first].path;
 	d = dir_len(p);                         /* "Radiohead/The Bends" */
 	if (l->albums[al].solo) {
-		/* Videos/Film.mp4 keeps its in Videos/.media/Film: the .media
-		 * beside the file, named after it without its extension. */
-		const char *f = p + (d ? d + 1 : 0), *dot = strrchr(f, '.');
-
-		snprintf(out, n, "%s/%.*s%s.media/%.*s", root, (int)d, p, d ? "/" : "",
-		         (int)(dot ? dot - f : (long)strlen(f)), f);
+		ml_file_cover_base(root, p, out, n);
 		return;
 	}
 	for (cut = d; cut > 0 && p[cut - 1] != '/'; cut--) { }
@@ -312,7 +317,7 @@ static void list_dir(const char *dir, names *dirs, names *files)
 		char full[LIB_PATH * 2];
 		struct stat st;
 
-		if (e->d_name[0] == '.') continue;
+		if (card_hidden_name(e->d_name)) continue;
 		if (snprintf(full, sizeof full, "%s/%s", dir, e->d_name) >= (int)sizeof full)
 			continue;
 		if (stat(full, &st) != 0) continue;
@@ -547,7 +552,7 @@ bool ml_folder_image(const char *root, const ml_lib *l, int al, char *out, size_
 	while ((e = readdir(d)) && !found) {
 		const char *dot = strrchr(e->d_name, '.');
 
-		if (e->d_name[0] == '.' || !dot) continue;
+		if (card_hidden_name(e->d_name) || !dot) continue;
 		if (strcasecmp(dot, ".jpg") && strcasecmp(dot, ".jpeg") &&
 		    strcasecmp(dot, ".png"))
 			continue;

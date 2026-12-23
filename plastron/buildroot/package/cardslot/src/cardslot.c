@@ -188,7 +188,7 @@ static void op_check_stop(void *ctx, int pid)
 static int op_mount(void *ctx, const cs_part *p)
 {
 	(void)ctx;
-	if (mount(p->dev, CS_MOUNT, p->fs.fs, MS_NOATIME | MS_NODEV | MS_NOSUID | MS_NOEXEC, cs_mount_data(p->fs.fs)) < 0)
+	if (mount(p->dev, CS_MOUNT, p->fs.fs, MS_NOATIME | MS_NODEV | MS_NOSUID, cs_mount_data(p->fs.fs)) < 0)
 		return errno;
 	return 0;
 }
@@ -299,10 +299,11 @@ static cs_machine g_m;
 
 static bool present(void)
 {
-	char path[128];
+	char sys[128], dev[64];
 
-	snprintf(path, sizeof path, "/sys/class/block/%s", g_cfg.disk);
-	return !access(path, F_OK);
+	snprintf(sys, sizeof sys, "/sys/class/block/%s", g_cfg.disk);
+	snprintf(dev, sizeof dev, "/dev/%s", g_cfg.disk);
+	return cs_disk_there(sys, dev);
 }
 
 static void uevents(int nl)

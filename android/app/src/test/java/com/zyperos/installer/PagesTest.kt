@@ -1,7 +1,9 @@
 package com.zyperos.installer
 
 import com.zyperos.installer.core.InstallerData
+import com.zyperos.installer.core.R36sBoot
 import eu.depau.etchdroid.R
+import com.zyperos.installer.ui.finishedOf
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -70,6 +72,23 @@ class PagesTest {
     }
 
     @Test
+    fun readingTheSelectedCardAgainKeepsTheActionChosenForReview() {
+        val initial = at(Step.REVIEW, "r36s", reader(card = r36sCard)).copy(action = Action.FRESH)
+        val selected = pages.selected(initial)!!
+        val reading = initial.copy(readers = listOf(selected.copy(reading = true)))
+        val reread = pages.readersChanged(reading, listOf(selected.copy(card = r36sCard.copy())))
+        assertEquals(Action.FRESH, pages.plan(reread)!!.action)
+        assertEquals(Note(Res(R.string.zy_card_reading_note)), pages.problem(reading, Step.CARD))
+        assertEquals(Note(Res(R.string.zy_need_tick)), pages.problem(reread, Step.REVIEW))
+
+        val ticked = reread.copy(eraseFor = pages.eraseKey(selected))
+        val thatReaderWithAnotherCard = selected.copy(card = r36sCard.copy(label = "OTHER"))
+        val swapped = pages.readersChanged(ticked, listOf(thatReaderWithAnotherCard))
+        assertEquals(Action.UPDATE, swapped.action)
+        assertNull(swapped.eraseFor)
+    }
+
+    @Test
     fun theOnlyReaderIsChosenUpToTheCardStep() {
         val s = pages.setDevice(UiState(), "pixel2")
         assertEquals("r1", pages.readersChanged(s, listOf(reader())).cardKey)
@@ -84,6 +103,81 @@ class PagesTest {
         val stop = pages.blocker(out)!!
         assertEquals(Step.CARD, stop.second)
         assertTrue(stop.first.warn)
+    }
+
+    @Test
+    fun aReaderThatDropsAndComesBackKeepsEveryChoice() {
+        // Each step past the card's, each action, a card with ZyperOS and one without
+        for (step in listOf(Step.ACTION, Step.BOARD, Step.SOURCE, Step.EXTRAS, Step.SYSTEMS, Step.REVIEW)) for (card in listOf(blank, r36sCard)) {
+            val was = at(step, "r36s", reader(card = card)).copy(action = Action.FRESH, board = NOT_SURE)
+            val ticked = was.copy(eraseFor = pages.eraseKey(pages.selected(was)))
+            val gone = pages.readersChanged(ticked, emptyList())
+            assertEquals(Note(Res(R.string.zy_card_gone), true), pages.problem(gone, Step.CARD))
+            // Back under a new key: Android has to be asked again, then the card read again
+            val back = pages.settle(pages.readersChanged(gone, listOf(reader("r2", allowed = false))))
+            assertEquals("r2", back.cardKey)
+            assertEquals(Note(Res(R.string.zy_card_asking)), pages.problem(back, Step.CARD))
+            val read = pages.settle(pages.readersChanged(back, listOf(reader("r2", card = card.copy()))))
+            assertNull(pages.problem(read, Step.CARD))
+            assertEquals(Action.FRESH, read.action)
+            assertEquals(NOT_SURE, read.board)
+            assertEquals(step, read.step)
+            assertNull(read.lost)
+            // The erase is asked about again: the card could have been changed
+            assertNull(read.eraseFor)
+        }
+        // Gone and back between two looks at the list, or back under the same key
+        val erase = at(Step.REVIEW, r = reader(card = pixel2Card)).copy(action = Action.FRESH)
+        val quick = pages.readersChanged(erase, listOf(reader("r2", allowed = false)))
+        assertEquals("r2", quick.cardKey)
+        assertEquals(Action.FRESH, pages.readersChanged(quick, listOf(reader("r2", card = pixel2Card))).action)
+        val same = pages.readersChanged(pages.readersChanged(erase, emptyList()), listOf(reader("r1", allowed = false)))
+        assertEquals(Action.FRESH, pages.readersChanged(same, listOf(reader("r1", card = pixel2Card))).action)
+    }
+
+    @Test
+    fun aReadThatFailsAsTheReaderDropsKeepsEveryChoice() {
+        val erase = at(Step.REVIEW, r = reader(card = blank)).copy(action = Action.FRESH)
+        val failed = pages.settle(pages.readersChanged(erase, listOf(reader(allowed = true).copy(error = Raw("I/O error")))))
+        assertEquals(Note(Raw("I/O error"), true), pages.problem(failed, Step.CARD))
+        assertEquals(Action.FRESH, failed.action)
+        // Read well at the next try, in place or after it went away and came back
+        assertEquals(Action.FRESH, pages.readersChanged(failed, listOf(reader(card = blank))).action)
+        val back = pages.readersChanged(pages.readersChanged(failed, emptyList()), listOf(reader("r2", allowed = false)))
+        assertEquals(Action.FRESH, pages.readersChanged(back, listOf(reader("r2", card = blank))).action)
+        assertEquals(Action.UPDATE, pages.readersChanged(back, listOf(reader("r2", card = pixel2Card))).action)
+    }
+
+    @Test
+    fun anotherCardOrAnotherReaderIsNotTheOneThatDropped() {
+        val erase = at(Step.REVIEW, r = reader(card = blank)).copy(action = Action.FRESH)
+        val gone = pages.readersChanged(erase, emptyList())
+        // Another card in it: what to do is chosen again
+        val back = pages.readersChanged(gone, listOf(reader("r2", allowed = false)))
+        assertEquals(Action.UPDATE, pages.readersChanged(back, listOf(reader("r2", card = pixel2Card))).action)
+        assertNull(pages.readersChanged(back, listOf(reader("r2", card = blank.copy(size = 63_864_569_856)))).action)
+        // Another reader, or two of the same at once: never chosen by itself
+        assertEquals("r1", pages.readersChanged(gone, listOf(reader("r2").copy(id = "other"))).cardKey)
+        assertEquals("r1", pages.readersChanged(gone, listOf(reader("r2"), reader("r3"))).cardKey)
+        // One of the same model that was there all along is not the one that dropped
+        val two = at(Step.REVIEW).copy(readers = listOf(reader(card = pixel2Card), reader("r9", allowed = false)))
+        assertEquals("r1", pages.readersChanged(two, listOf(reader("r9", allowed = false))).cardKey)
+    }
+
+    @Test
+    fun aWriteStartsOnlyForTheReaderItWasMadeReadyFor() {
+        val rel = ReleaseInfo("1.1.2", setOf("pixel2"), Release("v1.1.2", emptyList()))
+        val s = at(Step.REVIEW).copy(action = Action.FRESH, release = rel).let { it.copy(eraseFor = pages.eraseKey(pages.selected(it))) }
+        val working = s.copy(screen = Screen.WORKING, work = Work(pages.plan(s)!!, s.cardKey))
+        assertTrue(pages.ready(working))
+        assertFalse(pages.ready(s))
+        val gone = pages.readersChanged(working, emptyList())
+        assertFalse(pages.ready(gone))
+        val back = pages.readersChanged(pages.readersChanged(gone, listOf(reader("r2", allowed = false))), listOf(reader("r2", card = pixel2Card)))
+        assertFalse(pages.ready(back))
+        // An update has no box to tick: the reader alone tells
+        assertFalse(pages.ready(back.copy(action = Action.UPDATE)))
+        assertTrue(pages.ready(working.copy(action = Action.UPDATE)))
     }
 
     @Test
@@ -190,5 +284,115 @@ class PagesTest {
         val drive = reader(card = CardInfo(0, flashDrive = true))
         assertFalse(pages.choosable(drive))
         assertEquals(Res(R.string.zy_flash_drive) to true, pages.describe(drive))
+    }
+
+    @Test
+    fun theBoardStepAlsoAppliesToAHandheldWithScreenPanels() {
+        val flow = listOf(Step.DEVICE, Step.CARD, Step.ACTION, Step.BOARD, Step.SOURCE, Step.EXTRAS, Step.REVIEW)
+        for (id in listOf("g350", "rg35xxsp")) {
+            val s = at(Step.ACTION, id, reader(card = blank)).copy(action = Action.UPDATE)
+            assertEquals(id, flow, pages.flow(s))
+            // No boards, no motor: only the handheld's panels
+            assertTrue(pages.boards(s).isEmpty())
+            assertEquals(data.panels(id)!!.rows, pages.panelRows(s))
+        }
+        assertFalse(pages.applies(at(Step.ACTION), Step.BOARD))
+        assertTrue(pages.panelRows(at(Step.ACTION)).isEmpty())
+        assertNull(pages.panelFor(at(Step.ACTION)))
+        // The R36S's board step is as it was
+        val r36s = at(Step.ACTION, "r36s", reader(card = blank))
+        assertTrue(pages.applies(r36s, Step.BOARD))
+        assertTrue(pages.panelRows(r36s).isEmpty())
+        assertNull(pages.plan(r36s.copy(action = Action.FRESH, step = Step.REVIEW))!!.panel)
+    }
+
+    @Test
+    fun theFirstPanelIsTheDefaultAndAPickedOneGoesInThePlan() {
+        val s = at(Step.BOARD, "g350", reader(card = blank)).copy(action = Action.FRESH)
+        val rows = data.panels("g350")!!.rows
+        assertEquals(rows[0], pages.panelFor(s))
+        assertNull(pages.plan(s)!!.panel!!.panel)
+        val picked = s.copy(panel = rows[1].id)
+        assertEquals(rows[1], pages.panelFor(picked))
+        assertEquals(rows[1], pages.plan(picked)!!.panel)
+        // A pick left from another handheld is no pick here
+        assertEquals(rows[0], pages.panelFor(s.copy(panel = "rg35xxsp-v2")))
+    }
+
+    @Test
+    fun anUpdateStartsOnThePanelTheCardsOwnFilePicks() {
+        val rows = data.panels("g350")!!.rows
+        val card = CardInfo(15_931_539_456, device = "g350", label = "ZYPEROS", panel = rows[1].id)
+        val update = at(Step.BOARD, "g350", reader(card = card))
+        assertEquals(Action.UPDATE, update.action)
+        assertEquals(rows[1], pages.panelFor(update))
+        // The player's own pick, the first row included, stands
+        assertEquals(rows[0], pages.panelFor(update.copy(panel = rows[0].id)))
+        // An erase starts on the card's own default
+        assertEquals(rows[0], pages.panelFor(update.copy(action = Action.FRESH)))
+    }
+
+    @Test
+    fun theFinishedScreenSaysWhatToDoIfThePanelStaysBlack() {
+        val s = at(Step.REVIEW, "rg35xxsp", reader(card = blank)).copy(action = Action.FRESH)
+        val plan = pages.plan(s)!!
+        assertEquals("Plus panel", plan.panel!!.name)
+        val said = finishedOf(Finished(true, wrote = true, plan = plan)).what
+        assertEquals(Sentences(listOf(Res(R.string.zy_finished_fresh_what, plan.deviceName), Res(R.string.zy_finished_panel))), said)
+    }
+
+    private val r36sLines = R36sBoot.CardLines("4v22", null, "r36h", null, "blue", "hl-r36h-v21")
+    private val r36sCard = CardInfo(15_931_539_456, device = "r36s", label = "ZYPEROS", boardLines = r36sLines)
+
+    @Test
+    fun anUpdateKeepsTheBoardTheCardHasUntilOneIsPicked() {
+        val s = at(Step.BOARD, "r36s", reader(card = r36sCard))
+        assertEquals(Action.UPDATE, s.action)
+        assertTrue(pages.keepsBoard(s))
+        // The card's own board id is the row shown, and its lines go in the image
+        assertEquals("hl-r36h-v21", pages.boardFor(s)!!.id)
+        val plan = pages.plan(s)!!
+        assertTrue(plan.keeps)
+        assertEquals(r36sLines, plan.keepLines)
+        assertEquals("hl-r36h-v21", plan.keepBoard!!.id)
+        assertNull(plan.board)
+        assertNull(plan.writes)
+        // No motor while kept
+        assertFalse(pages.plan(s.copy(motor = true))!!.motor)
+        // A card with no board id (or one that is no board's) shows no row
+        val noId = s.copy(readers = listOf(reader(card = r36sCard.copy(boardLines = r36sLines.let { R36sBoot.CardLines("4v22", null, null, null, null, "future") }))))
+        assertNull(pages.boardFor(noId))
+        assertTrue(pages.plan(noId)!!.keeps)
+        // A card whose lines could not be read, or has none: kept, nothing to write
+        val unread = s.copy(readers = listOf(reader(card = r36sCard.copy(boardLines = null))))
+        assertTrue(pages.keepsBoard(unread))
+        assertNull(pages.boardFor(unread))
+        assertNull(pages.plan(unread)!!.keepLines)
+    }
+
+    @Test
+    fun aPickedBoardNotSureIncludedIsNotKeptAndAnEraseNeverKeeps() {
+        val s = at(Step.BOARD, "r36s", reader(card = r36sCard))
+        val notSure = s.copy(board = NOT_SURE)
+        assertFalse(pages.keepsBoard(notSure))
+        assertEquals(NOT_SURE, pages.boardFor(notSure)!!.id)
+        val p = pages.plan(notSure)!!
+        assertFalse(p.keeps)
+        assertNull(p.keepLines)
+        assertNull(p.keepBoard)
+        // A board picked is written as before, and takes a motor
+        val v21 = pages.plan(s.copy(board = "v21", motor = true))!!
+        assertFalse(v21.keeps)
+        assertEquals("v21", v21.board!!.id)
+        assertTrue(v21.motor)
+        // An erase starts on Not sure and keeps nothing
+        val erase = s.copy(action = Action.FRESH)
+        assertFalse(pages.keepsBoard(erase))
+        assertEquals(NOT_SURE, pages.boardFor(erase)!!.id)
+        assertFalse(pages.plan(erase)!!.keeps)
+        assertNull(pages.plan(erase)!!.keepLines)
+        // And a handheld whose board is not picked keeps nothing
+        assertFalse(pages.keepsBoard(at(Step.SOURCE)))
+        assertFalse(pages.plan(at(Step.SOURCE))!!.keeps)
     }
 }

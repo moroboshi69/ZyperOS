@@ -18,6 +18,7 @@
  * R3, which the launcher names and draws; in a game Diatom gives the core
  * both sticks and both clicks. */
 #include "profile.h"
+#include "pwron_chips.h"
 #include "r36s_buttons.h"   /* its keys and sensors, the R36S Plus's too */
 #include "../i18n_ids.h"   /* S_XFER_CABLE_A_TO_C */
 #include "r36s_input.h"
@@ -139,13 +140,19 @@ const device_profile device_profile_r36s = {
 	 * Battery Level's four steps or the volume's eight (docs/devices/
 	 * r36s.md, "The light") */
 	.side_lights = (1u << LP_BAR) | (1u << LP_LOW) | (1u << LP_DONE) | (1u << LP_CHEER),
+	/* ...on one LED of two colours: LED Lights' Color where its tree names them */
+	.one_light = true,
 	/* A USB adapter on the OTG port, as the Pixel 2 takes one (docs/devices/
 	 * r36s.md, "Wi-Fi"). Most boards have no radio of their own; some, the
 	 * R36S-V22 for one, have an RTL8723BU soldered on the OTG port's own USB
 	 * lines, which the system sees as an adapter in that port (rtl8xxxu,
 	 * rtlwifi/rtl8723bu_nic.bin), so the answer is the same for both */
 	.wifi = DEV_WIFI_ADAPTER,
+	.pwron = &PWRON_RK817,
 	.thermal_zones = r36s_zones,
+	/* 90 C, not the tree's 85: at full load it passes 85 C in about two and
+	 * a half minutes, and its CPU then runs slower about half of the time */
+	.throttle = DEV_THROTTLE_PX30(90),
 	/* None until a real R36S's cutoff is measured: ROCKNIX's battery table
 	 * for it (rk3326-gameconsole-r3xs.dtsi, the BSP's curve) puts 3.38 V at
 	 * 20%, under the design minimum its trees give (3.50 V in its 20260901

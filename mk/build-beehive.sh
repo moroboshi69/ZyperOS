@@ -36,6 +36,11 @@ TAR_SHA=656866c9d493c37cd2e07c2970488fa73a7d2008477da1797f2df56eddae1880
 SHA=1d837e6063b92474b5f2a109585e2dfe23d01ea2b9f06be22febc80ebdc8bdfe
 IMAGE=rust:1.100-alpine@sha256:2f8c15e04967a212aa08ed42123f793030e0db65b3d5da840b54cc48ef4bd51b
 
+# The notices of what is linked into it, which go on the card with it
+# (mk/payload.sh), are this commit's
+grep -q "/beehive at $PIN\$" "$ROOT/LICENSES/beehive-notices.txt" ||
+	{ echo "!! LICENSES/beehive-notices.txt is not for beehive $PIN: run mk/beehive-licenses.sh" >&2; exit 1; }
+
 if [ -n "$MISSING" ] && [ -f "$VENDOR/beehive" ]; then exit 0; fi
 [ -z "$MISSING" ] || echo "build-beehive: $VENDOR lacks beehive; building it now"
 

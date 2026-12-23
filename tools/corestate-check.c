@@ -129,12 +129,18 @@ int main(void)
 	                      "genesis_plus_gx,genesis_plus_gx_beehive,picodrive"),
 	      "the Genesis and Sega CD shelves' three apart, both ways");
 	CHECK(cst_other_core("Beetle PCE Fast", "mednafen_supergrafx_beehive",
-	                     "mednafen_supergrafx_beehive,mednafen_pce_fast") &&
-	      cst_other_core("Beetle SuperGrafx Beehive", "mednafen_pce_fast",
-	                     "mednafen_supergrafx_beehive,mednafen_pce_fast") &&
+	                     "mednafen_pce_fast,mednafen_supergrafx,mednafen_supergrafx_beehive") &&
+	      cst_other_core("Beetle SuperGrafx", "mednafen_supergrafx_beehive",
+	                     "mednafen_pce_fast,mednafen_supergrafx,mednafen_supergrafx_beehive") &&
+	      cst_other_core("Beetle SuperGrafx Beehive", "mednafen_supergrafx",
+	                     "mednafen_pce_fast,mednafen_supergrafx,mednafen_supergrafx_beehive") &&
+	      !cst_other_core("Beetle PCE Fast", "mednafen_pce_fast",
+	                      "mednafen_pce_fast,mednafen_supergrafx,mednafen_supergrafx_beehive") &&
+	      !cst_other_core("Beetle SuperGrafx", "mednafen_supergrafx",
+	                      "mednafen_pce_fast,mednafen_supergrafx,mednafen_supergrafx_beehive") &&
 	      !cst_other_core("Beetle SuperGrafx Beehive", "mednafen_supergrafx_beehive",
-	                      "mednafen_supergrafx_beehive,mednafen_pce_fast"),
-	      "the TurboGrafx-16's two apart, both ways");
+	                      "mednafen_pce_fast,mednafen_supergrafx,mednafen_supergrafx_beehive"),
+	      "the TurboGrafx-16's three apart, and a game left on a stock one resumes on it");
 	CHECK(cst_other_core("YabaSanshiro", "yabasanshiro_beehive", "yabasanshiro,yabasanshiro_beehive") &&
 	      !cst_other_core("YabaSanshiro Beehive", "yabasanshiro_beehive", "yabasanshiro,yabasanshiro_beehive"),
 	      "the Saturn's two apart");

@@ -769,8 +769,8 @@ static void zyperos_menu_online(void)
 	/* ONE ROW, DOWNLOADS, where Scraper was (and Box Art before it): the
 	 * runs, Video Snaps and SteamGridDB's key behind it (my pick in the
 	 * downloads lab, 2026-11-19: one door; DESIGN.md 11.53). The two
-	 * accounts are Connections' rows, each row the account's page (the
-	 * accounts lab, 2026-12-09), and the Achievements row is gone. */
+	 * accounts are Connections' rows (the accounts lab, 2026-12-09),
+	 * RetroAchievements' opening its page, and the Achievements row is gone. */
 	printf("the Downloads row and its screen:\n");
 	ck(PM_SCRAPER == PM_RANDOM + 1 && sys_menu_tab_of(PM_SCRAPER) == PT_GAMES,
 	   "Downloads is in Games, under Random Game");
@@ -788,8 +788,8 @@ static void zyperos_menu_online(void)
 	printf("the two accounts in Connections:\n");
 	ck(sys_menu_tab_of(PM_SS) == PT_CONNECTIONS && sys_menu_tab_of(PM_RA) == PT_CONNECTIONS,
 	   "ScreenScraper and RetroAchievements are in Connections");
-	ck(PM_SS == PM_DEVELOPER + 1 && PM_RA == PM_SS + 1,
-	   "at its bottom, under Developer Mode, ScreenScraper first");
+	ck(PM_SS == PM_USB + 1 && PM_RA == PM_SS + 1,
+	   "at its bottom, under USB Accessories, ScreenScraper first");
 	ck(!strcmp(lbl(&rows[PM_SS]), "ScreenScraper") && !strcmp(val(&rows[PM_SS]), "Link") && rows[PM_SS].live,
 	   "no account: ScreenScraper reads Link, live");
 	ck(!strcmp(lbl(&rows[PM_RA]), "RetroAchievements") && !strcmp(val(&rows[PM_RA]), "Linked as eric") &&
@@ -865,6 +865,25 @@ static void zyperos_menu_online(void)
 		ck(!pr[0].live && !strcmp(val(&pr[0]), "Not in this build"), "a build without its key says so");
 	}
 	{
+		menu_row pr[RAP_ROWS];
+		rap_row pid[RAP_ROWS];
+		char v[96];
+		int m;
+
+		sys_menu_ra_value(NULL, false, v, sizeof v);
+		m = sys_menu_ra_rows(v, true, pr, pid);
+		ck(m == RAP_ROWS && pid[0] == RAP_ACCOUNT && pr[0].live && !strcmp(lbl(&pr[0]), "Account") &&
+		   !strcmp(val(&pr[0]), "Sign in"), "RetroAchievements' page: Account first, Sign in with none");
+		ck(pid[1] == RAP_PROGRESS && pr[1].live && !strcmp(lbl(&pr[1]), "Progress Pop-ups") &&
+		   !strcmp(val(&pr[1]), "On"), "then Progress Pop-ups, On");
+		sys_menu_ra_rows(v, false, pr, pid);
+		ck(!strcmp(val(&pr[1]), "Off"), "Off when it is");
+		sys_menu_ra_value("eric", false, v, sizeof v);
+		ck(!strcmp(v, "Linked as eric"), "signed in: Linked as and the name");
+		sys_menu_ra_value("eric", true, v, sizeof v);
+		ck(!strcmp(v, "Sign in again"), "refused: Sign in again, whoever it was");
+	}
+	{
 		menu_row sr[SG_ROWS];
 		sg_row ids[SG_ROWS];
 		const char *masked = "\xe2\x80\xa2\xe2\x80\xa2\xe2\x80\xa2\xe2\x80\xa2" "1a2b";
@@ -907,6 +926,60 @@ static void zyperos_menu_online(void)
 		   "Delete All last, with what it gives back");
 	}
 
+	/* Report a Bug (src/report_screen.h, DESIGN.md 11.84): right after
+	 * About ZyperOS, in the About tab; it needs nothing to open (no Wi-Fi is
+	 * the code alone), so it is live in every state, says nothing in its
+	 * value column, and opens a screen, so it is plain. */
+	printf("the Report a Bug row:\n");
+	ck(!strcmp(rows[PM_REPORT].label, "Report a Bug"), "it is there");
+	ck(rows[PM_REPORT].live, "and live with the radio down and nobody signed in");
+	ck(!rows[PM_REPORT].value, "and says nothing in the value column");
+	ck(PM_REPORT == PM_ABOUT + 1 && sys_menu_tab_of(PM_REPORT) == PT_ABOUT,
+	   "and sits right after About ZyperOS, in About");
+	ck(b.sound[PM_REPORT] == 0, "a row that opens a screen is plain");
+
+	/* Suggest an Idea (src/report_screen.h, DESIGN.md 11.86): right after
+	 * Report a Bug, on every build, live, nothing in its value column, a
+	 * screen, so plain */
+	printf("the Suggest an Idea row:\n");
+	ck(!strcmp(rows[PM_IDEA].label, "Suggest an Idea"), "it is there");
+	ck(rows[PM_IDEA].live && !rows[PM_IDEA].value, "live, and nothing in its value column");
+	ck(PM_IDEA == PM_REPORT + 1 && sys_menu_tab_of(PM_IDEA) == PT_ABOUT, "and sits right after Report a Bug, in About");
+	ck(b.sound[PM_IDEA] == 0, "a row that opens a screen is plain");
+
+	/* Test This Build (src/testbuild_screen.h, DESIGN.md 11.85): About's
+	 * first row on a test build alone, live, its value the build's name in
+	 * accent-ink, plain */
+	printf("the Test This Build row:\n");
+	ck(!strcmp(rows[PM_TEST].label, "Test This Build"), "it is there on a test build");
+	ck(rows[PM_TEST].live && b.sound[PM_TEST] == 0, "live, and plain");
+	ck(PM_TEST == PM_ABOUT - 1 && sys_menu_tab_of(PM_TEST) == PT_ABOUT, "and sits before About ZyperOS, in About");
+	ck(b.vcol[PM_TEST] == SM_VCOL_INK, "its value in accent-ink");
+	{
+		int k, ink = 0;
+
+		for (k = 0; k < n; k++) ink += b.vcol[k] != 0;
+		ck(ink == 1, "and no other row's");
+	}
+	{
+		menu_row tr[MENU_MAX_ROWS];
+		menu_bufs tb;
+		const char *th;
+		pm_row tab[PM_ROWS];
+		int tn;
+
+		u.test_build = "rc.3";
+		tn = sys_menu_build(&u, tr, &tb, &th);
+		ck(tn == n && !strcmp(val(&tr[PM_TEST]), "rc.3"), "its value the build's name");
+		u.test_build = NULL;
+		u.no_test_build = true;
+		tn = sys_menu_build(&u, tr, &tb, &th);
+		ck(tn == n - 1 && !has_label(tr, tn, "Test This Build"), "not a test build: no row");
+		tn = sys_menu_tab_rows(&u, PT_ABOUT, tab);
+		ck(tab[0] == PM_ABOUT, "and About ZyperOS leads About again");
+		u.no_test_build = false;
+	}
+
 	/* Controls needs nothing of the device - no network, no account, no
 	 * card - so it is live in every state this menu can be in, and it sits
 	 * with About at the end where the rows you only read live. */
@@ -914,7 +987,8 @@ static void zyperos_menu_online(void)
 	ck(!strcmp(rows[PM_CONTROLS].label, "Controls"), "it is there");
 	ck(rows[PM_CONTROLS].live, "and live with the radio down and nobody signed in");
 	ck(!rows[PM_CONTROLS].value, "and says nothing in the value column");
-	ck(PM_CONTROLS == PM_TOUR - 1, "and sits just above Show Tutorial");
+	ck(PM_CONTROLS == PM_TOUR - 1 && PM_CONTROLS == PM_IDEA + 1,
+	   "and sits between Suggest an Idea and Show Tutorial");
 
 	/* The tutorial again (DESIGN.md 11.10): drawn from shapes, so it needs
 	 * no library, no network and no account, and it sits between the two
@@ -948,10 +1022,13 @@ static void zyperos_menu_online(void)
 		tn = sys_menu_tab_rows(&u, PT_ABOUT, tab);
 		ck(dn == n - 1 && !has_label(dr, dn, "Developer Tools") && !strcmp(dr[dn - 1].label, "Show Tutorial"),
 		   "Developer Mode off: no row, and Show Tutorial closes About again");
-		ck(tn == 3 && tab[tn - 1] == PM_TOUR, "About's tab is its three rows");
+		ck(tn == 6 && tab[0] == PM_TEST && tab[1] == PM_ABOUT && tab[2] == PM_REPORT && tab[3] == PM_IDEA &&
+		   tab[tn - 1] == PM_TOUR,
+		   "About's tab on a test build is its six rows, Test This Build first, Report a Bug and Suggest an Idea "
+		   "after About ZyperOS");
 		u.no_devtools = false;
 		tn = sys_menu_tab_rows(&u, PT_ABOUT, tab);
-		ck(tn == 4 && tab[tn - 1] == PM_DEVTOOLS, "with it on, four, Developer Tools last");
+		ck(tn == 7 && tab[tn - 1] == PM_DEVTOOLS, "with it on, seven, Developer Tools last");
 		/* The Developer Mode row and this one go together on a release
 		 * image (sysmenu_screen.c's devtools_offered): neither without it */
 		u.no_developer = true;
@@ -987,8 +1064,8 @@ static void zyperos_menu_online(void)
 	ck(!strcmp(rows[PM_CHANNEL].label, "Update Channel"), "it is there");
 	ck(rows[PM_CHANNEL].live && !strcmp(val(&rows[PM_CHANNEL]), "Stable"), "live, and Stable as it ships");
 	ck(b.sound[PM_CHANNEL] == MENU_SND_RING, "a switch's sound, round its two values");
-	ck(sys_menu_tab_of(PM_CHANNEL) == PT_SYSTEM && PM_CHANNEL == PM_ABOUT - 1,
-	   "and closes System, the tab before About");
+	ck(sys_menu_tab_of(PM_CHANNEL) == PT_SYSTEM && PM_CHANNEL == PM_DEVELOPER - 1 && PM_DEVELOPER == PM_TEST - 1,
+	   "and closes System, the tab before About, but for Developer Mode under it");
 	u.update_test = true;
 	n = sys_menu_build(&u, rows, &b, &heading);
 	ck(!strcmp(val(&rows[PM_CHANNEL]), "Test"), "Test says Test");
@@ -999,21 +1076,26 @@ static void zyperos_menu_online(void)
 	   !strcmp(rows[n - 1].label, "Developer Tools"),
 	   "a card without the program has neither row, and Developer Tools stays last");
 
-	/* Developer Mode (src/usblink.h): a development image's, on or off,
-	 * between Show Tutorial and System Update; a release image has none.
-	 * Built without System Update from here, as the card above left it;
-	 * Developer Mode is ahead of that row, so its index stands. */
+	/* Developer Mode, System's last row (Tarik, 2026-12-19): a development
+	 * image's a switch, on or off (src/usblink.h); a release image's, there
+	 * once it is unlocked, opens its page and has no value. Built without
+	 * System Update from here, as the card above left it. */
 	printf("the Developer Mode row:\n");
-	ck(!strcmp(rows[PM_DEVELOPER].label, "Developer Mode"), "it is there");
-	ck(rows[PM_DEVELOPER].live, "and live");
-	ck(!strcmp(val(&rows[PM_DEVELOPER]), "Off"), "off says Off, a switch's value");
+	ck(sys_menu_tab_of(PM_DEVELOPER) == PT_SYSTEM, "it is in System");
+	ck(has_label(rows, n, "Developer Mode"), "it is there");
+	u.dev_switch = true;
+	n = sys_menu_build(&u, rows, &b, &heading);
+	ck(!strcmp(val_of(rows, n, "Developer Mode"), "Off"), "a development image's off says Off, a switch's value");
 	u.developer = true;
 	n = sys_menu_build(&u, rows, &b, &heading);
-	ck(!strcmp(val(&rows[PM_DEVELOPER]), "On"), "on says On");
+	ck(!strcmp(val_of(rows, n, "Developer Mode"), "On"), "on says On");
+	u.dev_switch = false;
+	n = sys_menu_build(&u, rows, &b, &heading);
+	ck(!strcmp(val_of(rows, n, "Developer Mode"), ""), "a release image's says nothing: it opens its page");
 	u.no_developer = true;
 	n = sys_menu_build(&u, rows, &b, &heading);
 	ck(n == PM_ROWS - 3 && !has_label(rows, n, "Developer Mode"),
-	   "and a release image has none");
+	   "and one that is locked has none");
 	u.no_developer = false;
 	u.developer = false;
 
@@ -1782,6 +1864,16 @@ static void radio_less(void)
 	n = sys_menu_build(&u, rows, &b, &heading);
 	for (i = 0; i < n && strcmp(rows[i].label, "USB Accessories"); i++) ;
 	ck(i < n && rows[i].value && !strcmp(rows[i].value, "Ask"), "and Ask, the default");
+	u.usb_demand = true;
+	u.usb_host = false;
+	n = sys_menu_build(&u, rows, &b, &heading);
+	for (i = 0; i < n && strcmp(rows[i].label, "USB Accessories"); i++) ;
+	ck(i < n && rows[i].value && !strcmp(rows[i].value, "Off"), "demand-host port: USB Accessories reads Off");
+	u.usb_host = true;
+	n = sys_menu_build(&u, rows, &b, &heading);
+	for (i = 0; i < n && strcmp(rows[i].label, "USB Accessories"); i++) ;
+	ck(i < n && rows[i].value && !strcmp(rows[i].value, "On"), "and On when active");
+	u.usb_demand = u.usb_host = false;
 	u.no_usb_wait = false;
 	u.no_usb_power = true;
 	n = sys_menu_build(&u, rows, &b, &heading);
@@ -2295,6 +2387,18 @@ static void info_rows(void)
 	ck(n == INFO_FULL - 3, "no art action either");
 	for (i = 0; i < n; i++)
 		ck(strcmp(lbl(&rows[i]), "Cover and Video"), "no Cover and Video row");
+	/* ...and PortMaster on the card: which card it installs ports on, where
+	 * there are two, then its reinstall */
+	gi.can_reinstall = true;
+	gi.pm_cards = true;
+	n = gi_rows(rows, &gi, true);
+	ck(!strcmp(rows[n - 2].label, "Install Ports On") && rows[n - 2].live &&
+	   !strcmp(val(&rows[n - 2]), "System Card"), "Install Ports On, the system card");
+	gi.pm_second = true;
+	n = gi_rows(rows, &gi, true);
+	ck(!strcmp(val(&rows[n - 2]), "Second Card"), "or the second");
+	ck(!strcmp(rows[n - 1].label, "Reinstall PortMaster"), "then Reinstall PortMaster");
+	gi.can_reinstall = gi.pm_cards = gi.pm_second = false;
 	gi.own_art = false;
 	gi.can_delete = true;
 
@@ -3689,6 +3793,73 @@ static void rumble_row(void)
 	ck(!found, "no motor: no row");
 }
 
+/* MENU > System > Slow Down At (src/throttle.h, DESIGN.md 11.23): where the
+ * kernel has a slow-down trip a row moves (the RK3326 handhelds), under LED
+ * Lights and over Storage, its value the degrees as On-Screen Stats writes
+ * them, stepping round as Charge Limit does; on any other handheld, not
+ * there at all, on no tab. */
+static void throttle_row(void)
+{
+	sys_ui u;
+	menu_bufs b;
+	menu_row rows[MENU_MAX_ROWS];
+	pm_row pm[PM_ROWS], tab[PM_ROWS];
+	const char *heading;
+	int n, k, i, found = 0;
+
+	printf("the Slow Down At row:\n");
+	ck(sys_menu_tab_of(PM_THROTTLE) == PT_SYSTEM && PM_THROTTLE == PM_LIGHTS + 1 && PM_STORAGE == PM_THROTTLE + 1,
+	   "on System, under LED Lights and over Storage");
+	/* The R36S: no radio, no Charge Limit, its one light */
+	memset(&u, 0, sizeof u);
+	u.no_wifi = true;
+	u.no_bt = true;
+	u.cable_xfer = true;
+	u.no_charge_limit = true;
+	u.throttle = 85;
+	n = sys_menu_build(&u, rows, &b, &heading);
+	for (i = 0; i < n; i++)
+		if (!strcmp(lbl(&rows[i]), "Slow Down At")) {
+			found++;
+			ck(rows[i].live, "is live");
+			ck(!strcmp(val(&rows[i]), "85\xc2\xb0" "C"), "85°C names itself");
+			ck(i > 0 && !strcmp(lbl(&rows[i - 1]), "LED Lights"), "directly under LED Lights");
+			ck(i + 1 < n && !strcmp(lbl(&rows[i + 1]), "Storage"), "and directly over Storage");
+			ck(menu_sound_at(b.sound, n, i) == MENU_SND_RING, "steps round, heard on the press");
+		}
+	ck(found == 1, "is there once");
+	u.throttle = 90;
+	n = sys_menu_build(&u, rows, &b, &heading);
+	ck(!strcmp(val_of(rows, n, "Slow Down At"), "90\xc2\xb0" "C"), "90°C names itself");
+	u.throttle = 95;
+	n = sys_menu_build(&u, rows, &b, &heading);
+	ck(!strcmp(val_of(rows, n, "Slow Down At"), "95\xc2\xb0" "C"), "and 95°C");
+	u.tab = PT_SYSTEM;
+	n = sys_menu_tab_rows(&u, PT_SYSTEM, tab);
+	for (k = 0; k < n && tab[k] != PM_THROTTLE; k++) ;
+	ck(k < n && k > 0 && tab[k - 1] == PM_LIGHTS && k + 1 < n && tab[k + 1] == PM_STORAGE,
+	   "on System's page between LED Lights and Storage");
+	u.no_lights = true;
+	n = sys_menu_tab_rows(&u, PT_SYSTEM, tab);
+	for (k = 0; k < n && tab[k] != PM_THROTTLE; k++) ;
+	ck(k < n && k > 0 && tab[k - 1] == PM_SLEEP, "under Auto Off with no lights and no charge limit");
+
+	/* The Brick: no such trip, no row, and the list agrees with the build */
+	u.no_lights = false;
+	u.no_throttle = true;
+	u.tab = PT_TABS;
+	n = sys_menu_build(&u, rows, &b, &heading);
+	k = sys_menu_zyperos_rows(&u, pm);
+	ck(n == k && !has_label(rows, n, "Slow Down At"), "a handheld with no such trip has no row");
+	for (i = 0; i < k; i++) ck(pm[i] != PM_THROTTLE, "and the list does not name it");
+	for (k = 0; k < PT_TABS; k++) {
+		pm_row in[PM_ROWS];
+		int m = sys_menu_tab_rows(&u, (pm_tab)k, in);
+
+		for (i = 0; i < m; i++) ck(in[i] != PM_THROTTLE, "nor any tab");
+	}
+}
+
 /* MENU > LED Lights (src/sidelights.h): on a device with lights of its own,
  * under Charge Limit, saying how many parts are on, opening the page of five
  * switches; on one without, not there at all. The setting's words are
@@ -3810,11 +3981,8 @@ static void power_row(void)
 	sys_menu_build(&u, rows, &b, &heading);
 	ck(!strcmp(rows[PM_POWER].label, "Power Button") && rows[PM_POWER].live,
 	   "it is there and live on every device");
-	ck(!strcmp(val(&rows[PM_POWER]), "Press"), "Press when nothing is set, as it ships");
-	ck(b.sound[PM_POWER] == MENU_SND_RING, "switched on A too, heard as a ring");
-	u.power_hold = true;
-	sys_menu_build(&u, rows, &b, &heading);
-	ck(!strcmp(val(&rows[PM_POWER]), "Hold"), "Hold when it is set");
+	ck(!rows[PM_POWER].value && b.sound[PM_POWER] == 0,
+	   "a row that opens its page (Turn On and Turn Off): no value, and nothing to step in place");
 	u.tab = PT_SYSTEM;
 	n = sys_menu_tab_rows(&u, PT_SYSTEM, tab);
 	for (k = 0; k < n && tab[k] != PM_POWER; k++) ;
@@ -4123,6 +4291,37 @@ static void lights_row(void)
 		   "no lights: no rows");
 	}
 
+	/* One light whose tree names its colours (the R36S's): under the
+	 * parts, a rule and Color with the colour at rest; Red changes no part
+	 * and the count says nothing of it. Its low colour by the board: one
+	 * named, its name; two (the board's not known), "Green or Blue", never
+	 * one of them */
+	{
+		const side_lights one = (1u << LP_BAR) | (1u << LP_LOW) | (1u << LP_DONE) | (1u << LP_CHEER);
+		const side_one rg = { 7, 2, 0 }, rb = { 7, 4, 0 }, either = { 7, 2, 4 };   /* DS_ACCENT: red 7th, green 2nd, blue 4th */
+		const side_lights red = side_one_put(LIGHTS_DEFAULT, true);
+		menu_row rest[LIGHTS_REST_ROWS];
+		int rids[LIGHTS_REST_ROWS];
+
+		n = sys_menu_lights_one_rows(LIGHTS_DEFAULT, rg, rest, rids);
+		ck(n == 2 && rids[0] == LR_NONE && !rest[0].label && !rest[0].live && rids[1] == LR_ONE && rest[1].live,
+		   "a rule, then Color");
+		ck(!strcmp(lbl(&rest[1]), "Color") && !strcmp(val(&rest[1]), "Green"),
+		   "a board whose light is green low: Color Green on a new card, as the light always was");
+		n = sys_menu_lights_one_rows(red, rg, rest, rids);
+		ck(n == 2 && !strcmp(val(&rest[1]), "Red"), "Red: says Red");
+		ck(!strcmp(side_lights_value(red, one, buf, sizeof buf), "All on"), "LED Lights' value counts the parts alone");
+		n = sys_menu_lights_rows(red, one, page, ids);
+		ck(n == 4 && !strcmp(val(&page[0]), "On") && !strcmp(val(&page[3]), "On"), "the parts' rows as they were");
+		n = sys_menu_lights_one_rows(LIGHTS_DEFAULT, rb, rest, rids);
+		ck(n == 2 && !strcmp(val(&rest[1]), "Blue"), "a board whose light is blue low: Blue");
+		n = sys_menu_lights_one_rows(LIGHTS_DEFAULT, either, rest, rids);
+		ck(n == 2 && !strcmp(val(&rest[1]), "Green or Blue"),
+		   "a card that does not say the board's colour: Green or Blue, never Green alone");
+		n = sys_menu_lights_one_rows(red, either, rest, rids);
+		ck(n == 2 && !strcmp(val(&rest[1]), "Red"), "and Red there too");
+	}
+
 	/* RGB lights (DESIGN.md 11.27): under the parts, a rule and the look at
 	 * rest, Color, Effect and Brightness, then each zone On or Off; the
 	 * look's settings change no part and the parts' count says nothing of
@@ -4408,6 +4607,7 @@ int main(void)
 	homesys_rows();
 	shots_menu();
 	lights_row();
+	throttle_row();
 	row_sounds();
 	if (fails) { printf("\n%d menu check(s) failed\n", fails); return 1; }
 	printf("\nok: menus contain what they should\n");

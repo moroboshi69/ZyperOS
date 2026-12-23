@@ -504,8 +504,11 @@ void language_apply(app *a, lang l, bool keep);
 /* PANEL_LINK: the Link Cable's page (src/linkpanel.h) */
 /* PANEL_CONFIRM a question with two answers (src/ds/confirm.h): its rows the
  * question, the left answer and the right, its marks theirs (confirm_show). */
+/* PANEL_REPORT: MENU > About > Report a Bug's screen (src/reportpanel.h),
+ * and Suggest an Idea's */
+/* PANEL_TEST: MENU > About > Test This Build's (src/testbuild_screen.h) */
 enum { PANEL_MENU, PANEL_HOT, PANEL_TILES, PANEL_P2, PANEL_MOVE, PANEL_TILES_GRID, PANEL_LIST,
-       PANEL_LINK, PANEL_CONFIRM };
+       PANEL_LINK, PANEL_CONFIRM, PANEL_REPORT, PANEL_TEST };
 typedef struct {
 	bool     run;            /* ours runs now, as `mode`, and has the name (mdns) */
 	bool     up;             /* sshlink_start or sshlink_start_net said yes */
@@ -679,6 +682,11 @@ bool core_resume_fresh(const system_cfg *s, const char *romfile, const char *st)
 /* A DS game's resume made with another BIOS than this card gives DSperate
  * (src/dsbios.h): it starts from its own save instead, said */
 bool ds_bios_fresh(const system_cfg *s, const char *romfile, const char *st);
+/* A Game Boy Advance game's resume by the BIOS it was made with (src/gbabios.h):
+ * the Use BIOS its run needs, and whether it starts from its save instead */
+const char *gba_use_bios(const system_cfg *s);
+bool gba_bios_fresh(const system_cfg *s, const char *romfile, const char *st,
+                    char *use, size_t use_n);
 void ds_resume_record(const char *st, const char *lang, const struct stat *before,
                       bool had);
 bool two_screens(const system_cfg *s);
@@ -734,7 +742,9 @@ extern const int AUTO_OFF[6];
 extern int g_saver_s;
 extern const int CHARGE_LIMITS[4];
 extern int g_charge_limit;
+extern int g_throttle_c;
 extern bool g_usb_auto;
+extern bool g_usb_host;
 extern bool g_up_test;
 extern unsigned g_usb_wait;
 extern bool shot_usb_menu;
@@ -788,6 +798,7 @@ bool xfer_cable_first(void);
 bool up_have(void);
 bool random_pick(app *a, bool all, int *shelf, int *game);
 void wifi_screen(app *a);
+bool wifi_join_saved(app *a);
 menu_result ra_signin_screen(app *a);
 void usb_power_ask(app *a, unsigned plug);
 void dev_screen(app *a);
