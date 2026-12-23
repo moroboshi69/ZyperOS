@@ -357,3 +357,26 @@ fn a_real_cards_bios_and_video() {
     std::fs::remove_file(shelf.join(file)).unwrap();
     let _ = std::fs::remove_dir(&dir);
 }
+
+/// A game with an accent in its name, stored as handhelds and Windows store it (one letter, not a letter and its
+/// accent), deleted by the name this computer lists it by, and one copied over first: CARD=/Volumes/ZYPEROS
+#[test]
+#[ignore]
+fn a_real_cards_accented_names() {
+    let v = var("CARD");
+    let shelf = v.join("Roms").join("Game Boy");
+    let again = std::env::temp_dir().join("zyperos-accent.gb");
+    std::fs::write(&again, vec![8u8; 50_000]).unwrap();
+    let all = || std::fs::read_dir(&shelf).unwrap().flatten().filter(|e| e.file_name().to_string_lossy().starts_with("ZZ Card T"))
+        .map(|e| (e.file_name(), e.metadata().unwrap().len())).collect::<Vec<_>>();
+    for over in [false, true] {
+        std::fs::write(shelf.join("ZZ Card T\u{e9}st (USA).gb"), vec![7u8; 40_000]).unwrap();
+        let g = cardgames::list(&v).into_iter().find(|g| g.folder == "Game Boy" && g.file.starts_with("ZZ Card T")).expect("listed");
+        if over {
+            crate::games::put_file(&shelf, &g.file, &again, true).unwrap();
+        }
+        println!("copied over {over}: {:?}", all());
+        println!("deleted: {:?}", carddel::delete(&v, "GB", "Game Boy", &g.file).map(|d| format!("{d:?}")));
+        assert!(all().is_empty(), "{:?}", all());
+    }
+}

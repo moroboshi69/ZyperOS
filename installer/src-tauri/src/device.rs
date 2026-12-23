@@ -218,7 +218,7 @@ mod mac {
         let status = child.wait().map_err(|e| format!("authopen: {e}"))?;
         match fd {
             Ok(fd) if status.success() => Ok(unsafe { File::from_raw_fd(fd) }),
-            _ => Err("The card wasn't opened: the password was cancelled or not accepted.".into()),
+            _ => Err("The card wasn't opened: the password was canceled or not accepted.".into()),
         }
     }
 }

@@ -1474,6 +1474,35 @@ pub(crate) mod tests {
         println!("written in {:?}", t.elapsed());
     }
 
+    /// An update of the card a_real_image made, its games partition (SKIP's the partitions left alone) the same
+    /// bytes after: ZYPEROS_IMAGE=<an .img> ZYPEROS_CARD=<that file> cargo test writer::tests::a_real_update -- --ignored
+    #[test]
+    #[ignore]
+    fn a_real_update() {
+        let img = std::env::var("ZYPEROS_IMAGE").expect("ZYPEROS_IMAGE");
+        let open = || -> io::Result<Box<dyn Read + Send>> { Ok(Box::new(io::BufReader::new(std::fs::File::open(&img)?))) };
+        let len = std::fs::metadata(&img).unwrap().len();
+        let mut card = std::fs::OpenOptions::new().read(true).write(true).open(std::env::var("ZYPEROS_CARD").expect("ZYPEROS_CARD")).unwrap();
+        let games = |card: &mut std::fs::File| {
+            let mut head = [0u8; 512];
+            card.seek(SeekFrom::Start(0)).unwrap();
+            card.read_exact(&mut head).unwrap();
+            let last = partitions(&head).unwrap().into_iter().flatten().max_by_key(|p| p.start).unwrap();
+            card.seek(SeekFrom::Start(last.start * 512)).unwrap();
+            let mut left = card.take(40 << 20);
+            let (mut crc, mut buf) = (0u32, vec![0u8; 1 << 20]);
+            while let Ok(n @ 1..) = left.read(&mut buf) {
+                crc = crc32(&[&crc.to_le_bytes()[..], &buf[..n]].concat());
+            }
+            (last.start, crc)
+        };
+        let before = games(&mut card);
+        let t = std::time::Instant::now();
+        update(&mut card, &open, len, crate::install::update_skip(std::path::Path::new(&img)).unwrap(), crate::install::UPDATE_ROOT, &mut |_| {}, &|| false).unwrap();
+        println!("updated in {:?}; games partition {before:?}", t.elapsed());
+        assert_eq!(games(&mut card), before, "the games partition changed");
+    }
+
     #[test]
     fn crc32_is_the_gpts() {
         assert_eq!(crc32(b"123456789"), 0xCBF4_3926);

@@ -1879,10 +1879,13 @@ function renderNow() {
 		b.tabIndex = b.dataset.value === tabTo ? 0 : -1;
 	}
 	// An action this card can no longer take is chosen again
-	if (state.action === "update" && updateBlocked(card)) state.action = null;
-	if (state.action === "drive" && !updatable(card)) state.action = null;
-	// (not a card just set up here, whose games partition is still opening)
-	if (state.action === "games" && !gamesAble(card) && !state.afterWrite) state.action = null;
+	// (no card: it was taken out, and what was chosen is kept for when it's back)
+	if (card) {
+		if (state.action === "update" && updateBlocked(card)) state.action = null;
+		if (state.action === "drive" && !updatable(card)) state.action = null;
+		// (not a card just set up here, whose games partition is still opening)
+		if (state.action === "games" && !gamesAble(card) && !state.afterWrite) state.action = null;
+	}
 	if (state.action !== "drive" && state.action !== "games" && card && card.flash_drive) state.action = defaultAction(card);
 	askDrive(card);
 	openCard(card);
@@ -3231,7 +3234,7 @@ function biosOnCard(key) {
 	if (biosGone(key)) return null;
 	const list = g.scan && g.scanCard === g.biosInfoFor ? g.scan.bios_on_card : g.biosInfo && g.biosInfo.on_card;
 	const c = list ? list.find((x) => x[0] === key) : null;
-	return c ? { name: c[1], good: c[2] } : null;
+	return c ? { name: c[1], good: c[2], bytes: c[3] } : null;
 }
 function biosMine(key) {
 	const g = state.games;
@@ -3248,6 +3251,21 @@ function biosMine(key) {
 function biosPicks() {
 	return biosNeeded().filter(([b]) => !state.games.biosSkip.has(b.key)).map(([b]) => biosMine(b.key))
 		.filter((f) => f && f.good).map((f) => ({ key: f.key, path: f.path }));
+}
+
+// What becomes of a BIOS file found, for its row in the BIOS list: what it says, whether its box is selected (null:
+// it has none, nothing of it to copy), and whether it's a warning
+function biosFate(f) {
+	const mine = biosMine(f.key), card = biosOnCard(f.key);
+	if (!f.good) return { text: "Wrong size: not copied", on: null, warn: true };
+	if (card && card.good && !(mine && mine.path === f.path)) return { text: "Already on the card", on: null };
+	if (!mine || mine.path !== f.path) return { text: "Second copy: not copied", on: null };
+	if (state.games.biosSkip.has(f.key)) return { text: "Not copied", on: false };
+	return { text: "Found · copied at " + SAVE, on: true };
+}
+function biosSelect(key, on) {
+	if (on) state.games.biosSkip.delete(key); else state.games.biosSkip.add(key);
+	render();
 }
 
 // A good copy comes with the migration (migration.js: its BIOS files going to the card)
@@ -11551,7 +11569,7 @@ setInterval(() => {
 		const [n, ms] = ZYPER[img.dataset.zy];
 		// (crossing a lane: by the ground he covers)
 		let s = null;
-		if (img.parentElement.classList.contains("pace") && !img.parentElement.classList.contains("still") && img.naturalWidth) {
+		if (img.parentElement.classList.contains("pace") && !img.parentElement.classList.contains("still") && img.naturalWidth && img.clientWidth) {
 			const x = img.offsetLeft; if (img._x !== undefined) img._d = (img._d || 0) + Math.abs(x - img._x) * img.naturalWidth / img.clientWidth;
 			img._x = x; s = zyStep(img.dataset.zy, img._d || 0);
 		}
@@ -12352,7 +12370,7 @@ function demo() {
 	// ?cardbios: the card's Sega CD BIOS, and the Game Boy's the wrong size;
 	// each gone once deleted
 	demo.biosGone = new Set();
-	const demoBiosOnCard = () => (q.has("cardbios") ? [["SEGACD-disc", "bios_CD_U.bin", true], ["GB-boot", "gb_bios.bin", false]] : [])
+	const demoBiosOnCard = () => (q.has("cardbios") ? [["SEGACD-disc", "bios_CD_U.bin", true, 131072], ["GB-boot", "gb_bios.bin", false, 512]] : [])
 		.filter(([k]) => !demo.biosGone.has(k));
 	// ?no3d: a web view with no WebGL (as WebKitGTK can be), so the cards
 	// show each handheld's poster

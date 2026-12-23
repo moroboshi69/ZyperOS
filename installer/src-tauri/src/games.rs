@@ -654,7 +654,7 @@ pub struct Scan {
     /// the page names them ("2 folders added", "1 folder and 1 file added")
     pub folders: Vec<String>,
     /// The BIOS the card has in Bios/: key, name, whether a good copy
-    pub bios_on_card: Vec<(&'static str, &'static str, bool)>,
+    pub bios_on_card: Vec<(&'static str, &'static str, bool, u64)>,
     /// The BIOS the games' needs were worked out without (good on the card
     /// then): looked for again when one of them is gone (recheck)
     #[serde(skip)]

@@ -2365,7 +2365,7 @@ fn log_scan(scan: &games::Scan, stopped: bool, took: std::time::Duration) {
 #[derive(serde::Serialize)]
 struct BiosInfo {
     known: &'static [bios::Bios],
-    on_card: Vec<(&'static str, &'static str, bool)>,
+    on_card: Vec<(&'static str, &'static str, bool, u64)>,
 }
 
 #[tauri::command]

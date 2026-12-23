@@ -634,6 +634,16 @@ pub fn plan(r: &Reader, os: Option<Os>, games: &str) -> Plan {
             plan.skipped.push(Skip { path: d, reason: STATES.into(), files: n, to: None });
         }
     }
+    // MinUI's and NextUI's save states, a folder a core (.userdata/shared/GBA-gpsp) among its settings
+    if let Some(d) = find(r, ".userdata/shared").filter(|_| os == Some(Os::MinUI)) {
+        for core in r.list(&d).into_iter().filter(|e| e.dir && !e.name.starts_with('.')) {
+            let sub = join(&d, &core.name);
+            let n = r.list(&sub).iter().filter(|f| !f.dir && is_state(&f.name)).count() as u32;
+            if n > 0 {
+                plan.skipped.push(Skip { path: sub, reason: STATES.into(), files: n, to: None });
+            }
+        }
+    }
     if os == Some(Os::ArkOS) {
         plan.skipped.push(Skip {
             path: "Collections".into(),
@@ -1150,9 +1160,11 @@ mod tests {
             ("Roms/Game Boy Advance (GBA)/Golden Sun.gba", b"g"), ("Roms/Game Boy Advance (GBA)/.res/Golden Sun.gba.png", b"p"),
             ("Saves/GBA/Golden Sun.gba.sav", b"s"), ("Bios/PS/scph1001.bin", b"b"), ("Roms/Sony PlayStation (PS)/Crash.chd", b"c"),
             ("Collections/RPGs.txt", b"/Roms/Game Boy Advance (GBA)/Golden Sun.gba\n"), (".system/x", b"x"),
+            (".userdata/shared/GBA-gpsp/Golden Sun.gba.st0", b"s"), (".userdata/shared/GBA-gpsp/minarch.cfg", b"c"), (".userdata/shared/PS-pcsx_rearmed/minarch.cfg", b"c"),
         ]);
         let r = Reader::open(&Source::Folder { path: d.clone() }).unwrap();
         let p = plan(&r, Some(Os::MinUI), "Roms");
+        assert_eq!(p.skipped, vec![Skip { path: ".userdata/shared/GBA-gpsp".into(), reason: STATES.into(), files: 1, to: None }]);
         assert_eq!(to_of(&p, "Roms/Game Boy Advance (GBA)/Golden Sun.gba").as_deref(), Some("Roms/Game Boy Advance/Golden Sun.gba"));
         assert_eq!(to_of(&p, "Roms/Game Boy Advance (GBA)/.res/Golden Sun.gba.png").as_deref(), Some("Roms/Game Boy Advance/.media/Golden Sun.png"));
         assert_eq!(to_of(&p, "Saves/GBA/Golden Sun.gba.sav").as_deref(), Some("Saves/Game Boy Advance/Golden Sun.srm"));

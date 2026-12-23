@@ -36,6 +36,10 @@ const zApp = {
 	get basicBiosMissing() { return basicBiosMissing; },
 	get biosNeedOf() { return biosNeedOf; },
 	get biosAllFound() { return biosAllFound; },
+	get biosFate() { return biosFate; },
+	get biosKnown() { return biosKnown; },
+	get biosOnCard() { return biosOnCard; },
+	get biosSelect() { return biosSelect; },
 	get bytesUrl() { return bytesUrl; },
 	get cantAdd() { return cantAdd; },
 	get cardChange() { return cardChange; },
@@ -4092,10 +4096,16 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 	}, true);
 	// the BIOS list
 	const biosRows = () => {
+		// (Manage SD card: the card's own)
+		if (zApp.state.games.view === "card") {
+			return (zApp.biosKnown() || []).map((b) => [b, zApp.biosOnCard(b.key)]).filter(([, c]) => c)
+				.map(([b, c]) => ({ name: c.name, sys: zApp.SHELF_NAME[b.tag] || b.tag, size: c.bytes, fate: { text: c.good ? "On the card" : "On the card, wrong size", on: null, warn: !c.good } }))
+				.sort((a, b) => a.sys.localeCompare(b.sys) || a.name.localeCompare(b.name));
+		}
 		const found = zApp.biosAllFound(), miss = biosMissing(), SN = (t) => zApp.SHELF_NAME[t] || t;
 		const rows = [];
 		for (const [b, n] of miss) for (const nm of b.names) rows.push({ name: nm, sys: SN(b.tag), size: b.sizes ? b.sizes[0] : 0, bad: true, n, what: b.what });
-		for (const f of found) rows.push({ name: f.name, sys: SN((f.key || "").split("-")[0]), size: f.bytes, path: f.path });
+		for (const f of found) rows.push({ name: f.name, sys: SN((f.key || "").split("-")[0]), size: f.bytes, path: f.path, key: f.key, fate: zApp.biosFate(f) });
 		// more samples, for testing the list (shown once the sample files are added)
 		if (samplesIn()) {
 			const K = 1024, M = K * K, B = "/Users/you/BIOS/";
@@ -4131,13 +4141,14 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		if (!t) { t = d.createElement("div"); t.id = "mk-bios-table"; t.className = "mk-bt"; d.getElementById("gt-add-empty").after(t); }
 		t.hidden = false;
 		const card = zApp.state.games.view === "card";
-		const rows = biosRows().filter((r) => !card || !r.bad);
+		const rows = biosRows();
 		// (none yet: the empty box says what to add, in its place)
 		if (!rows.length && !card) { t.hidden = true; return; }
-		const html = `<div class="mk-bt-row mk-bt-head"><span></span><span>Name</span><span>System</span><span class="num">Size</span><span>${card ? "Backed up" : "Status"}</span></div><div class="mk-bt-body">`
-			+ rows.map((r) => `<div class="mk-bt-row${r.bad ? " bad" : ""}"><span>${r.bad ? '<span class="mk-bt-warn">⚠</span>' : '<input type="checkbox" checked aria-label="Copy ' + esc(r.name) + '">'}</span><span class="mk-bt-name">${esc(r.name)}${r.path && !card ? `<small>${esc(r.path)}</small>` : card ? "<small>Bios/" + esc(r.name) + "</small>" : ""}</span><span>${esc(r.sys)}</span><span class="num">${size(r.size)}</span><span>${card ? "Yes" : r.bad ? `<span class="mk-bt-st">Missing: ${r.n === 1 ? "1 game won't start" : r.n + " games won't start"}<button type="button" class="link" data-mk-bfind>Find…</button></span>` : "Found · copied at " + SAVE}</span></div>`).join("") + "</div>";
+		const html = `<div class="mk-bt-row mk-bt-head"><span></span><span>Name</span><span>System</span><span class="num">Size</span><span>Status</span></div><div class="mk-bt-body">`
+			+ rows.map((r) => `<div class="mk-bt-row${r.bad ? " bad" : ""}"><span>${r.bad ? '<span class="mk-bt-warn">⚠</span>' : r.fate && r.fate.on == null ? "" : '<input type="checkbox"' + (!r.fate || r.fate.on ? " checked" : "") + (r.key ? ' data-mk-bsel="' + esc(r.key) + '"' : "") + ' aria-label="Copy ' + esc(r.name) + '">'}</span><span class="mk-bt-name">${esc(r.name)}${r.path && !card ? `<small>${esc(r.path)}</small>` : card ? "<small>Bios/" + esc(r.name) + "</small>" : ""}</span><span>${esc(r.sys)}</span><span class="num">${size(r.size)}</span><span${r.fate && r.fate.warn ? ' class="mk-bt-warn"' : ""}>${r.bad ? `<span class="mk-bt-st">Missing: ${r.n === 1 ? "1 game won't start" : r.n + " games won't start"}<button type="button" class="link" data-mk-bfind>Find…</button></span>` : esc(plainSave(r.fate ? r.fate.text : "Found · copied at " + SAVE))}</span></div>`).join("") + "</div>";
 		if (t.dataset.h !== html) { t.dataset.h = html; t.innerHTML = html; }
 	};
+	d.addEventListener("change", (e) => { const t = e.target.closest && e.target.closest("[data-mk-bsel]"); if (t) { zApp.biosSelect(t.dataset.mkBsel, t.checked); biosDraw(); } });
 	d.addEventListener("click", (e) => { if (e.target.closest && e.target.closest("[data-mk-bfind]")) { e.preventDefault(); const b = d.getElementById("bios-look"); if (b) b.click(); else toast("Opens a file picker to find the BIOS file"); } }, true);
 	// ---- the Compress page: an Artwork section, as Game Audio Quality: one slider for every kind, then each kind's own menu.
 	// Its slider, and Audio and Video's, run as Game Audio Quality's and Beehive's: smallest on the left, the original on
@@ -4908,11 +4919,12 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 			for (const [rs, k, tip] of [[".mk-artrow", "album", "Album art copied at " + SAVE], [".mk-pstrow", "posters", "Video posters copied at " + SAVE]]) {
 				const row = mp.querySelector(rs), fill = row && row.querySelector(".mk-fill");
 				if (!src || !fill) continue;
-				const sel = src.cloneNode(true); sel.removeAttribute("id"); sel.dataset.mkcz = k; sel.value = src.value; sel.dataset.tip = tip;
+				const sel = src.cloneNode(true); sel.removeAttribute("id"); sel.dataset.mkcz = k; sel.value = src.value; sel.dataset.say = tip;
 				sel.setAttribute("aria-label", "Compress " + (k === "album" ? "album art" : "video posters"));
 				fill.replaceWith(sel);
 			}
 		}
+		if (mp) for (const e of mp.querySelectorAll("[data-mkcz][data-say]")) { const t = plainSave(e.dataset.say); if (e.dataset.tip !== t) e.dataset.tip = t; }
 		if (mp) for (const o of mp.querySelectorAll(".media-row select option")) { const t = o.textContent.replace(/^Smaller · /, ""); if (o.textContent !== t) o.textContent = t; }
 		// one row per kind: Media · On your computer · Missing · Download (its box) · Copy to SD card (its switch)
 		if (mp && mp.querySelector(".mk-artrow") && !mp.dataset.rd) {

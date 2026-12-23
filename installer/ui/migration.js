@@ -1180,7 +1180,7 @@
 		return lo === hi ? "about " + hi : "about " + (u(lo) === u(hi) ? lo.split(" ")[0] : lo) + " to " + hi;
 	};
 	const roomLine = (s) => { const u = usedOf(s), f = pcFree(); return u == null ? (f == null ? "" : "This computer has " + gb(f) + " free.") : "Needs " + gb(u) + " on this computer" + (f == null ? "." : tight(s) ? ", but only " + gb(f) + " is free." : ". " + gb(f) + " is free."); };
-	const askRoom = () => invoke("import_backup_parent").then((p) => { parent = p; wfDraw(); }).catch(() => {});
+	const askRoom = () => invoke("import_backup_parent").then((p) => { parent = p; render(); }).catch(() => {});
 	addEventListener("focus", () => { if (newCard() && wfPage() && M.backup !== "running") askRoom(); });
 	// a card that has just gone in: its step stays until it's been seen in the slot
 	const wfList = { in: fromList, key: "" }, wfTail = { in: fromTail, key: "" };

@@ -147,8 +147,8 @@ pub fn needs_unless(tag: &str, main: &Path, fds: Option<bool>, have: &std::colle
 }
 
 /// The keys of the BIOS the card has a good copy of (on_card's list)
-pub fn good(on_card: &[(&'static str, &'static str, bool)]) -> std::collections::BTreeSet<&'static str> {
-    on_card.iter().filter(|(_, _, ok)| *ok).map(|(k, _, _)| *k).collect()
+pub fn good(on_card: &[(&'static str, &'static str, bool, u64)]) -> std::collections::BTreeSet<&'static str> {
+    on_card.iter().filter(|(_, _, ok, _)| *ok).map(|(k, ..)| *k).collect()
 }
 
 /// The known BIOS a file named `name` is, by its name in Bios/ (the last
@@ -190,7 +190,7 @@ pub fn found(path: &Path) -> Option<Found> {
 
 /// Which of each BIOS's names the card at `volume` has in Bios/, and whether
 /// it is a good copy: by key
-pub fn on_card(card: &crate::cardindex::CardIndex) -> Vec<(&'static str, &'static str, bool)> {
+pub fn on_card(card: &crate::cardindex::CardIndex) -> Vec<(&'static str, &'static str, bool, u64)> {
     let mut out = Vec::new();
     for b in ALL {
         // The first name there, as the launcher takes it
@@ -198,7 +198,7 @@ pub fn on_card(card: &crate::cardindex::CardIndex) -> Vec<(&'static str, &'stati
             let p = n.split('/').fold(card.volume.join("Bios"), |p, part| p.join(part));
             card.size(&p).map(|len| (*n, len))
         }) {
-            out.push((b.key, n, good_size(b, len)));
+            out.push((b.key, n, good_size(b, len), len));
         }
     }
     out
@@ -462,8 +462,8 @@ mod tests {
         std::fs::write(card.join("Bios").join("disksys.rom"), vec![0u8; 8192]).unwrap();
         std::fs::write(card.join("Bios").join("dc").join("dc_boot.bin"), vec![0u8; 5]).unwrap();
         let on = on_card(&crate::cardindex::CardIndex::read(&card));
-        assert!(on.contains(&("NES-fds", "disksys.rom", true)), "{on:?}");
-        assert!(on.contains(&("DC-disc", "dc/dc_boot.bin", false)), "{on:?}");
+        assert!(on.contains(&("NES-fds", "disksys.rom", true, 8192)), "{on:?}");
+        assert!(on.contains(&("DC-disc", "dc/dc_boot.bin", false, 5)), "{on:?}");
         let f = found(&card.join("Bios").join("disksys.rom")).unwrap();
         assert_eq!((f.key, f.name, f.good), ("NES-fds", "disksys.rom", true));
         // Deleted from the card: the one in a folder too; then not there

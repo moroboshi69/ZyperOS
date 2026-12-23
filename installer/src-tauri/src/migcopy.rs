@@ -424,6 +424,15 @@ pub fn write(
         if to.exists() {
             match it.kind {
                 Kind::Save | Kind::State => {
+                    // (the same save, from a migration run before: nothing to copy, and nothing to keep a backup of)
+                    let ours = match bytes.take() {
+                        Some(b) => b,
+                        None => r.read(&it.from)?,
+                    };
+                    if std::fs::read(&to).map_err(|e| format!("{}: {e}", to.display()))? == ours {
+                        continue;
+                    }
+                    bytes = Some(ours);
                     let theirs = std::fs::metadata(&to)
                         .and_then(|m| m.modified())
                         .ok()
@@ -965,5 +974,59 @@ mod tests {
         assert!(sent.copied >= 403, "{sent:?}");
         crate::migsource::forget("test-copy");
         std::fs::remove_dir_all(card).unwrap();
+    }
+
+    /// A migration run again: a save that is the same on both is neither copied nor kept as a backup
+    #[test]
+    fn the_same_save_makes_no_backup() {
+        let (old, card) = (temp("same-old"), temp("same-card"));
+        put_at(&old, "Roms/Game Boy Advance (GBA)/Golden Sun.gba", b"game");
+        put_at(&old, "Saves/GBA/Golden Sun.gba.sav", b"save");
+        let src = Source::Folder { path: old.clone() };
+        let p = plan(&Reader::open(&src).unwrap(), Some(Os::MinUI), "Roms");
+        let m = Migration { source: src, cover_level: None, items: p.items };
+        let first = write(&card, &m, &card, false, &mut |_, _| {}, &|| false).unwrap();
+        assert_eq!((first.copied, first.backups), (2, 0));
+        let again = write(&card, &m, &card, false, &mut |_, _| {}, &|| false).unwrap();
+        assert_eq!((again.copied, again.backups), (0, 0), "{again:?}");
+        assert!(!card.join("Saves/Game Boy Advance/Golden Sun.srm.bak").exists());
+        std::fs::remove_dir_all(old).unwrap();
+        std::fs::remove_dir_all(card).unwrap();
+    }
+
+    /// A whole migration onto a real card: MIG_FROM's files (a card or a copy of one) backed up into MIG_WORK, the
+    /// backup planned and written to the card at MIG_TO with every file checked, then written again, which copies
+    /// nothing. Its new files are left on the card, listed in MIG_WORK/new.txt:
+    /// MIG_FROM=<folder> MIG_TO=/Volumes/ZYPEROS MIG_WORK=<folder> cargo test a_real_migration -- --ignored --nocapture
+    #[test]
+    #[ignore]
+    fn a_real_migration() {
+        let var = |k: &str| std::path::PathBuf::from(std::env::var(k).unwrap_or_else(|_| panic!("{k}")));
+        let (from, card, work) = (var("MIG_FROM"), var("MIG_TO"), var("MIG_WORK"));
+        let t = std::time::Instant::now();
+        let b = crate::migbackup::backup(&Source::Folder { path: from }, &work, "Card backup", &mut |_, _| {}, &std::sync::atomic::AtomicBool::new(false)).unwrap();
+        println!("{:.1} s  backed up: {} files, {} bytes", t.elapsed().as_secs_f64(), b.files, b.bytes);
+        let src = Source::Folder { path: b.path.clone() };
+        let d = crate::otheros::detect_in(&src, &[]).unwrap();
+        let c = d.candidates.first().expect("a system it knows");
+        let games = d.games.as_ref().and_then(|g| g.strip_prefix(&b.path).ok()).map(|g| g.to_string_lossy().into_owned()).unwrap_or_default();
+        let p = plan(&Reader::open(&src).unwrap(), Some(c.os), &games);
+        println!("found {} (games in {games:?}): {} files to copy", c.name, p.items.len());
+        for i in &p.items {
+            println!("    {} -> {}", i.from, i.to);
+        }
+        for s in &p.skipped {
+            println!("    not: {} ({})", s.path, s.reason);
+        }
+        let new: Vec<String> = p.items.iter().map(|i| i.to.clone()).filter(|to| !card.join(to).exists()).collect();
+        std::fs::write(work.join("new.txt"), new.join("\n")).unwrap();
+        let m = Migration { source: src, cover_level: None, items: p.items };
+        let sent = write(&card, &m, &work.join("cache"), true, &mut |_, _| {}, &|| false).unwrap();
+        println!("{:.1} s  copied: {sent:?}", t.elapsed().as_secs_f64());
+        let again = write(&card, &m, &work.join("cache"), true, &mut |_, _| {}, &|| false).unwrap();
+        println!("{:.1} s  again: {again:?}", t.elapsed().as_secs_f64());
+        assert_eq!((again.copied, again.backups), (0, 0), "copied twice");
+        crate::migbackup::delete(&b.path).unwrap();
+        assert!(!b.path.exists());
     }
 }

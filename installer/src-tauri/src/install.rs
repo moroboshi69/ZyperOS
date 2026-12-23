@@ -46,13 +46,16 @@ impl Action {
 /// The partition an update ends with, the root: what follows it stays (the
 /// Brick's layout's state partition, and every card's games partition)
 const ROOT: usize = 2;
+/// The same, for the writer's test on a real image (writer.rs)
+#[cfg(test)]
+pub(crate) const UPDATE_ROOT: usize = ROOT;
 
 /// Where an update of a card for the image at `source` starts: its handheld's
 /// boot loader (cards::Spec's boot_loader_at), the table before it being the
 /// card's own, which stays. From the image itself, which says whose it is by
 /// its boot partition's label, never the caller's word: the helper runs this
 /// as root.
-fn update_skip(source: &Path) -> Result<u64, String> {
+pub(crate) fn update_skip(source: &Path) -> Result<u64, String> {
     let device = crate::image::device_of(source).map_err(|e| format!("Reading the image: {e}"))?;
     let device = device.ok_or("This image isn't ZyperOS for a handheld this installer knows. Nothing was written.")?;
     Ok(device.spec().boot_loader_at)
@@ -331,7 +334,7 @@ fn run_helper(
         (Some(r), _) => r,
         // pkexec's own: 126 the password was dismissed, 127 not authorized
         (None, Some(126)) | (None, Some(127)) => {
-            Err("The card wasn't opened: the password was cancelled or not accepted.".into())
+            Err("The card wasn't opened: the password was canceled or not accepted.".into())
         }
         (None, _) => Err("The helper stopped without saying why.".into()),
     }
