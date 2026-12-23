@@ -210,10 +210,16 @@ pub fn unit(main: &Path, files: &[PathBuf]) -> Unit {
         u.files[1..].sort();
         u.files.dedup();
         let mut game = None;
-        u.read = crate::kept::of(&format!("game {}", crate::kept::beehive()), &u.paths(), || {
-            game = BeeGame::open(opened).ok();
-            game.as_ref().map(Facts::of)
-        });
+        // (a disc no .hive or .chd is made of, a PlayStation or PSP .chd, is an answer too: kept, not opened each look)
+        u.read = crate::kept::of(&format!("game {}", crate::kept::beehive()), &u.paths(), || match BeeGame::open(opened) {
+            Ok(g) => {
+                let f = Facts::of(&g);
+                game = Some(g);
+                Some(Some(f))
+            }
+            // (Beehive says so of a disc it couldn't read past its track list too: only one that reads is kept)
+            Err(e) => (e.is::<beehive::game::NotForBeehive>() && crate::games::disc_reads(opened)).then_some(None),
+        }).flatten();
         if game.is_some() {
             u.open = game.into();
         }

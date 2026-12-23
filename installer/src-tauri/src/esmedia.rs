@@ -252,14 +252,38 @@ fn bytes(p: &Path) -> u64 {
 /// entry, else by the name of its first file in the media folders. Covers
 /// and videos only when asked for: one not wanted is never looked at
 pub fn find(list: &List, li: usize, rels: &[Vec<String>], covers: bool, videos: bool) -> GameMedia {
-    let want: Vec<String> = rels.iter().map(|r| r.join("/").to_lowercase()).collect();
-    let entry = list.entries.iter().position(|e| {
-        e.field("path").is_some_and(|p| {
+    find_by(list, &ByPath::of(list), li, rels, covers, videos)
+}
+
+/// A list's entries by the file their <path> ends in, lower case, each with
+/// that whole path: for a look, which finds every game of a list in it
+pub struct ByPath(HashMap<String, Vec<(usize, String)>>);
+
+impl ByPath {
+    pub fn of(list: &List) -> ByPath {
+        let mut by: HashMap<String, Vec<(usize, String)>> = HashMap::new();
+        for (i, e) in list.entries.iter().enumerate() {
+            let Some(p) = e.field("path") else { continue };
             let p = unescape(p).replace('\\', "/").to_lowercase();
             let p = p.trim_start_matches("./");
-            want.iter().any(|w| p == w || p.ends_with(&format!("/{w}")))
-        })
-    });
+            by.entry(p.rsplit('/').next().unwrap_or(p).to_string()).or_default().push((i, p.to_string()));
+        }
+        ByPath(by)
+    }
+
+    /// The first entry for any of `want`, whole or by its path's end
+    fn entry(&self, want: &[String]) -> Option<usize> {
+        want.iter().filter_map(|w| {
+            let same = self.0.get(w.rsplit('/').next().unwrap_or(w))?;
+            same.iter().find(|(_, p)| p == w || p.ends_with(&format!("/{w}"))).map(|(i, _)| *i)
+        }).min()
+    }
+}
+
+/// find, in a list whose entries are laid out by their paths already
+pub fn find_by(list: &List, by: &ByPath, li: usize, rels: &[Vec<String>], covers: bool, videos: bool) -> GameMedia {
+    let want: Vec<String> = rels.iter().map(|r| r.join("/").to_lowercase()).collect();
+    let entry = by.entry(&want);
     let mut m = GameMedia { list: li, entry, ..Default::default() };
     let add = |v: &mut Vec<(PathBuf, u64)>, p: PathBuf| {
         if !v.iter().any(|(q, _)| *q == p) {

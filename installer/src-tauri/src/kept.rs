@@ -5,9 +5,12 @@
 // already known).
 //
 // Kept by the file's path, size and date: one of another size or date is
-// read again. What is kept is what the file holds, never what the installer
-// made of it, so a newer installer's own rules still apply; what Beehive read
-// is kept by its version too (beehive).
+// read again. A file on a card is kept by the card's own id and its place on
+// it, so the card is known again under another name or on another drive
+// letter, and another card of the same name isn't taken for it. What is kept
+// is what the file holds, never what the installer made of it, so a newer
+// installer's own rules still apply; what Beehive read is kept by its way of
+// reading too (beehive).
 //
 // A line of JSON for each, added as soon as it is known, in the installer's
 // cache folder.
@@ -34,11 +37,20 @@ pub struct Store {
 #[cfg_attr(test, allow(dead_code))]
 static STORE: Mutex<Option<Arc<Mutex<Store>>>> = Mutex::new(None);
 
-fn store() -> Option<Arc<Mutex<Store>>> {
+/// Where they are kept now; for the threads that open files (several.rs)
+pub fn store() -> Option<Arc<Mutex<Store>>> {
     #[cfg(test)]
     return MINE.with(|m| m.borrow().clone());
     #[cfg(not(test))]
     STORE.lock().unwrap().clone()
+}
+
+/// This thread keeps them in `s`: a test's threads in that test's own
+pub fn use_store(s: Option<Arc<Mutex<Store>>>) {
+    #[cfg(test)]
+    MINE.with(|m| *m.borrow_mut() = s);
+    #[cfg(not(test))]
+    let _ = s;
 }
 
 // (each test its own: they write files of one name and size within a second)
@@ -54,7 +66,9 @@ pub fn open(at: &Path) {
 }
 
 /// What `make` says of `files`, from what was kept where they are as they
-/// were. None from `make` (it couldn't be read) isn't kept: it is asked again
+/// were. None from `make` (it couldn't be read) isn't kept: it is asked
+/// again. A "no" that was read (a disc no .hive is made of) is an answer to
+/// keep, not a None: `T` an Option of its own, Some(None)
 pub fn of<T: Serialize + DeserializeOwned>(what: &str, files: &[&Path], make: impl FnOnce() -> Option<T>) -> Option<T> {
     let Some((store, k)) = store().and_then(|s| Some((s, key(what, files)?))) else { return make() };
     if let Some(v) = store.lock().unwrap().get(&k) {
@@ -65,20 +79,58 @@ pub fn of<T: Serialize + DeserializeOwned>(what: &str, files: &[&Path], make: im
     Some(v)
 }
 
-/// The part of `what` that is Beehive's version: the commit Cargo.toml pins
+/// The files a sheet or a playlist in `dir` names, kept as they are from
+/// `dir`: a card's folder may be somewhere else the next time
+pub fn named(what: &str, list: &Path, make: impl FnOnce() -> Option<Vec<PathBuf>>) -> Option<Vec<PathBuf>> {
+    let dir = list.parent().unwrap_or(Path::new(""));
+    // (a whole path kept by an installer before this joins as itself)
+    of(what, &[list], || Some(make()?.into_iter().map(|p| p.strip_prefix(dir).map(Path::to_path_buf).unwrap_or(p)).collect::<Vec<_>>()))
+        .map(|l| l.into_iter().map(|p| dir.join(p)).collect())
+}
+
+/// The part of `what` that says whose reading it is: the Beehive commit that
+/// what is kept was first read by. It moves only when Beehive reads a game
+/// another way (another makes, seconds, bytes or measured size of the same
+/// file), so what was read of a player's games outlives an update that
+/// doesn't. READ_ALIKE has every commit since that reads them the same
 pub fn beehive() -> &'static str {
-    let t = include_str!("../Cargo.toml");
-    t.lines().find(|l| l.starts_with("beehive = ")).and_then(|l| l.split("rev = \"").nth(1)).and_then(|r| r.split('"').next()).unwrap_or("")
+    READ_ALIKE[0]
+}
+
+/// The Beehive commits whose reading of a game is the same, the first the
+/// one kept by. Pinning another (Cargo.toml), look at what changed in its
+/// packager/src between: add it here when a game reads the same, or put it
+/// here alone when it doesn't
+const READ_ALIKE: &[&str] = &[
+    "f1e0bb2b9a484daa535e1dd546454ac0b1256fab",
+    // (an MSU-1 game's folder listed once: the same files found)
+    "d898ef8dea09de3f6ba58f887438b9d3829b73eb",
+];
+
+/// Where each card is mounted, and its id (cards.rs, volume_id)
+static CARDS: Mutex<Vec<(PathBuf, String)>> = Mutex::new(Vec::new());
+
+/// The cards in now (cards::list, each time they're listed)
+pub fn cards(all: &[crate::cards::Card]) {
+    *CARDS.lock().unwrap() = all.iter().filter_map(|c| Some((PathBuf::from(c.volume.as_ref()?), c.volume_id.clone()?))).collect();
+}
+
+/// The place `f` is kept by: on one of `cards`, the card's id and its path
+/// from the card's top; else its whole path
+fn place(cards: &[(PathBuf, String)], f: &Path) -> String {
+    cards.iter().find_map(|(at, id)| Some(format!("card {id}\n{}", f.strip_prefix(at).ok()?.to_string_lossy())))
+        .unwrap_or_else(|| f.to_string_lossy().into_owned())
 }
 
 /// None when one of them isn't there
 fn key(what: &str, files: &[&Path]) -> Option<String> {
     let mut h = Sha256::new();
     h.update(what.as_bytes());
+    let cards = CARDS.lock().unwrap().clone();
     for f in files {
         let (bytes, date) = crate::shareindex::stamp(f)?;
         h.update([0]);
-        h.update(f.to_string_lossy().as_bytes());
+        h.update(place(&cards, f).as_bytes());
         h.update([0]);
         h.update(bytes.to_le_bytes());
         h.update(date.to_le_bytes());
@@ -182,6 +234,43 @@ mod tests {
             std::fs::File::options().write(true).open(&f).unwrap().set_modified(m.modified().unwrap()).unwrap();
         }
         assert_eq!(look(), one);
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    /// A card by its id, whatever its name; a file anywhere else by its path
+    #[test]
+    fn a_card_known_by_its_id() {
+        let at = |v: &str, id: &str| vec![(PathBuf::from(v), id.to_string())];
+        let one = place(&at("/Volumes/ROMS", "A1"), Path::new("/Volumes/ROMS/Roms/x.zip"));
+        assert_eq!(place(&at("/Volumes/NEXTUI", "A1"), Path::new("/Volumes/NEXTUI/Roms/x.zip")), one);
+        assert_ne!(place(&at("/Volumes/ROMS", "B2"), Path::new("/Volumes/ROMS/Roms/x.zip")), one);
+        // (a name that only begins the same is no folder of it)
+        assert_eq!(place(&at("/Volumes/ROMS", "A1"), Path::new("/Volumes/ROMS 1/x.zip")), "/Volumes/ROMS 1/x.zip");
+    }
+
+    /// The Beehive pinned reads games as the one the kept ones were read by: a new pin has to be looked at (READ_ALIKE)
+    #[test]
+    fn the_pinned_beehive_reads_alike() {
+        let t = include_str!("../Cargo.toml");
+        let pin = t.lines().find(|l| l.starts_with("beehive = ")).and_then(|l| l.split("rev = \"").nth(1)).and_then(|r| r.split('"').next()).unwrap();
+        assert!(READ_ALIKE.contains(&pin), "{pin} isn't in kept.rs's READ_ALIKE");
+    }
+
+    /// A no that was read is kept; a file that couldn't be read is asked again
+    #[test]
+    fn a_no_is_kept_a_failure_is_not() {
+        let d = std::env::temp_dir().join(format!("zyperos-kept-no-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let f = d.join("a.chd");
+        std::fs::write(&f, b"1").unwrap();
+        MINE.with(|m| *m.borrow_mut() = Some(Arc::new(Mutex::new(Store::open(&d.join("kept.jsonl")).unwrap()))));
+        assert_eq!(of::<Option<u8>>("t", &[&f], || None), None);
+        assert_eq!(of("t", &[&f], || Some(None::<u8>)), Some(None));
+        assert_eq!(of::<Option<u8>>("t", &[&f], || panic!("asked again")), Some(None));
+        // (and one kept as a plain answer, by an installer before this, still reads)
+        assert_eq!(of("u", &[&f], || Some(7u8)), Some(7));
+        assert_eq!(of::<Option<u8>>("u", &[&f], || panic!("asked again")), Some(Some(7)));
         std::fs::remove_dir_all(&d).unwrap();
     }
 

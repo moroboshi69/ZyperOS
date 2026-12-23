@@ -184,7 +184,7 @@ pub struct Found {
 pub fn found(path: &Path) -> Option<Found> {
     let file = path.file_name()?.to_string_lossy().into_owned();
     let (b, name) = by_name(&file)?;
-    let bytes = std::fs::metadata(path).ok()?.len();
+    let bytes = crate::shareindex::stamp(path)?.0;
     Some(Found { key: b.key, name, path: path.to_string_lossy().into_owned(), bytes, good: good_size(b, bytes) })
 }
 
@@ -222,24 +222,24 @@ pub fn delete_on_card(volume: &Path, key: &str) -> Result<(), String> {
 /// folder, wherever its files are in it
 pub fn look(dir: &Path, depth: usize, cancelled: &dyn Fn() -> bool) -> Vec<PathBuf> {
     let mut out = Vec::new();
+    crate::shareindex::ahead(dir, cancelled);
     let mut stack = vec![(dir.to_path_buf(), 0usize)];
     let mut seen = 0usize;
     while let Some((d, at)) = stack.pop() {
         if cancelled() || seen >= crate::games::MAX_FILES {
             break;
         }
-        let Ok(list) = std::fs::read_dir(&d) else { continue };
-        for e in list.filter_map(|e| e.ok()) {
-            let name = e.file_name().to_string_lossy().into_owned();
+        // (on a network share, from what was kept of the folder)
+        for (p, file, dir) in crate::shareindex::kinds(&d) {
+            let name = p.file_name().unwrap_or_default().to_string_lossy().into_owned();
             if name.starts_with('.') {
                 continue;
             }
-            let Ok(t) = e.file_type() else { continue };
             seen += 1;
-            if t.is_dir() && at < depth {
-                stack.push((e.path(), at + 1));
-            } else if t.is_file() && by_name(&name).is_some() {
-                out.push(e.path());
+            if dir && at < depth {
+                stack.push((p, at + 1));
+            } else if file && by_name(&name).is_some() {
+                out.push(p);
             }
         }
     }

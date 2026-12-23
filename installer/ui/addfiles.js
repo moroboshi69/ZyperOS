@@ -4135,7 +4135,9 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 	const CZA_PIC = [["", "Original"], ["lossless", "Lossless"], ["sharp", "Sharp"], ["balanced", "Balanced"], ["smallest", "Smallest"]];
 	const CZA_VID = [["", "Original"], ["light", "Light"], ["balanced", "Balanced"], ["small", "Small"], ["smallest", "Smallest"]];
 	const CZA_DESC = ["Copied as they are.", "Smaller, with no change to the picture.", "Smaller. Looks the same on the handheld's screen.", "Much smaller. Small changes up close.", "Smallest. Some blur up close."];
-	const CZA_PART = [1, .85, .55, .4, .25], CZA_VPART = [1, .7, .5, .35, .25];
+	const CZA_PART = [1, .85, .55, .4, .25];
+	// (the games' box art and videos by a sample of them: app.js, mediaShares)
+	const czaPart = (x, lv) => !lv ? 1 : x.vid ? videosShare(CZA_VID[lv][0]) : x.k === "covers" ? coversShare(CZA_PIC[lv][0]) : CZA_PART[lv];
 	// the slider's place for videos: Original, Light, Light, Balanced, Smallest (videos have their own names)
 	const CZA_VMAP = [0, 1, 1, 2, 4];
 	const cza = { on: false, q: 3, k: { covers: 3, album: 3, posters: 3, videos: 2 } };
@@ -4168,6 +4170,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 			el.querySelector("#mk-cza-q").addEventListener("input", (e) => { cza.q = 4 - e.target.value; for (const k of Object.keys(cza.k)) cza.k[k] = k === "videos" ? CZA_VMAP[cza.q] : cza.q; czaApp(); czaDraw(); });
 			el.addEventListener("change", (e) => { const m = e.target.closest("[data-czak]"); if (!m) return; cza.k[m.dataset.czak] = +m.value; czaApp(); czaDraw(); });
 		}
+		if (state.step === "compress" && !sec.hidden) askShares();
 		const ks = czaKinds().filter((x) => x.n);
 		el.hidden = !ks.length;
 		if (!ks.length) return;
@@ -4182,7 +4185,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		const de = el.querySelector("#mk-cza-desc"); if (de.textContent !== ds) de.textContent = ds;
 		let before = 0, after = 0;
 		const rows = ks.map((x) => {
-			const lv = cza.on ? cza.k[x.k] : 0, a = x.b * (x.vid ? CZA_VPART : CZA_PART)[lv]; before += x.b; after += a;
+			const lv = cza.on ? cza.k[x.k] : 0, a = x.b * czaPart(x, lv); before += x.b; after += a;
 			const opts = (x.vid ? CZA_VID : CZA_PIC).map(([, l], i) => `<option value="${i}"${i === cza.k[x.k] ? " selected" : ""}>${l}</option>`).join("");
 			return `<div class="mk-cza-row"><span class="mk-cza-k">${x.name}</span><span class="mk-cza-n">${x.n} ${x.n === 1 ? x.unit[0] : x.unit[1]}</span><select data-czak="${x.k}"${cza.on ? "" : " disabled"} aria-label="${x.name} quality">${opts}</select><span class="mk-cza-s">${size(x.b)} → ${size(a)}</span></div>`;
 		}).join("");

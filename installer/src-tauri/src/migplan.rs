@@ -490,6 +490,7 @@ fn plain(r: &Reader, dir: &str, to: &str, kind: Kind, plan: &mut Plan, flatten_t
 /// signs name), its games in `games` (otheros.rs's Detection.games, from
 /// the source's top; "" for its top)
 pub fn plan(r: &Reader, os: Option<Os>, games: &str) -> Plan {
+    r.ahead();
     let mut plan = Plan::default();
     let mut stems: BTreeMap<String, Vec<&'static str>> = BTreeMap::new();
     let p = places(os);

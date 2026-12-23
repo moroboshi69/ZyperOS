@@ -58,7 +58,7 @@ const MP3_RATES: [u32; 9] = [32, 48, 64, 96, 128, 160, 192, 256, 320];
 /// A file looked at: its average bitrate where its length is known, whether
 /// it is lossless (FLAC, ALAC, WAV), whether Symphonia decodes it (Opus and
 /// WMA it doesn't: those can only be copied as they are)
-#[derive(Serialize, Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Serialize, serde::Deserialize, Clone, Copy, Debug, Default, PartialEq)]
 pub struct Probe {
     pub kbps: Option<u32>,
     /// Its length, where its header says it

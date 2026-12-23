@@ -59,6 +59,8 @@ struct Share {
     /// The folders single files are looked for in (file): when each was last checked, and its files by their names
     /// in lower case with their sizes and dates, none for a folder that isn't there
     looked: HashMap<String, (Instant, HashMap<String, (u64, i64)>)>,
+    /// Folders checked ahead of a look, each used once (ahead)
+    ahead: HashMap<String, (Instant, Vec<Named>)>,
 }
 
 /// How long a folder's files are looked for in what was checked, before its date is asked for again
@@ -85,6 +87,28 @@ pub fn list(dir: &Path) -> Option<io::Result<Vec<Named>>> {
     let (top, share) = share_of(dir)?;
     let rel = dir.strip_prefix(&top).ok()?.to_string_lossy().into_owned();
     Some(index.list(dir, &share, &rel))
+}
+
+/// The kept folders under `dir`, on a network share, each checked for
+/// changes several at a time, before a look goes through them one by one:
+/// each check is one short wait on the server (measured: 21.7 s for 2,192
+/// folders one at a time). One that changed is listed when the look is there
+pub fn ahead(dir: &Path, stop: &dyn Fn() -> bool) {
+    let Some(index) = INDEX.lock().unwrap().clone() else { return };
+    let Some((top, share)) = share_of(dir) else { return };
+    let Ok(rel) = dir.strip_prefix(&top) else { return };
+    index.ahead(&top, &share, &rel.to_string_lossy(), stop);
+}
+
+/// What each name in a folder is, hidden ones too: its path, whether it is a
+/// file, whether a folder; neither for a link. A share's from what is kept
+/// of it. None in a folder that can't be read
+pub fn kinds(dir: &Path) -> Vec<(PathBuf, bool, bool)> {
+    match list(dir) {
+        Some(l) => l.unwrap_or_default().into_iter().map(|(e, link)| (dir.join(&e.name), !e.dir && !link, e.dir)).collect(),
+        None => std::fs::read_dir(dir).into_iter().flatten().flatten()
+            .filter_map(|e| e.file_type().ok().map(|t| (e.path(), t.is_file(), t.is_dir()))).collect(),
+    }
 }
 
 /// Whether `p` is a file on a network share, and its size: Some(None) for one that isn't there, from its folder's
@@ -181,7 +205,7 @@ impl Index {
             return Some(files.get(&low).copied());
         }
         let files: HashMap<String, (u64, i64)> = match self.list(dir, share, rel) {
-            Ok(l) => l.into_iter().filter(|(e, link)| !e.dir && !link).map(|(e, _)| (e.name.to_lowercase(), (e.bytes, e.modified))).collect(),
+            Ok(l) => files_of(&l),
             Err(e) if matches!(e.kind(), io::ErrorKind::NotFound | io::ErrorKind::NotADirectory) => HashMap::new(),
             Err(_) => return None,
         };
@@ -190,22 +214,29 @@ impl Index {
         Some(found)
     }
 
+    fn ahead(&self, top: &Path, share: &str, rel: &str, stop: &dyn Fn() -> bool) {
+        let Some(at) = self.share(share) else { return };
+        let under: Vec<String> = {
+            let mut s = at.lock().unwrap();
+            s.ahead.clear();
+            s.kept.keys().filter(|d| Path::new(d).starts_with(rel)).cloned().collect()
+        };
+        let got = crate::several::each(&under, stop, |d| unchanged(&at, &top.join(d), d).ok().flatten().map(|l| (Instant::now(), l)), |_| ());
+        at.lock().unwrap().ahead.extend(under.into_iter().zip(got).filter_map(|(d, l)| Some((d, l.flatten()?))));
+    }
+
     pub fn list(&self, dir: &Path, share: &str, rel: &str) -> io::Result<Vec<Named>> {
         let Some(share) = self.share(share) else { return read(dir).map(|r| r.0) };
-        let before = date(dir)?;
-        let kept = share.lock().unwrap().kept.get(rel).filter(|k| k.m == before).cloned();
-        if let Some(k) = kept {
-            let mut out = Vec::with_capacity(k.e.len());
-            for (name, what, bytes, modified) in k.e {
-                if what == FILE && live(rel, &name) {
-                    let m = std::fs::symlink_metadata(dir.join(&name))?;
-                    out.push(named(name, &m));
-                } else {
-                    out.push((Entry { name, dir: what == DIR, bytes, modified }, what == LINK));
-                }
-            }
-            return Ok(out);
+        let checked = share.lock().unwrap().ahead.remove(rel).filter(|(t, _)| t.elapsed() < FRESH);
+        if let Some((t, l)) = checked {
+            // (its files looked for one by one next: not checked again for that)
+            share.lock().unwrap().looked.insert(rel.to_string(), (t, files_of(&l)));
+            return Ok(l);
         }
+        if let Some(l) = unchanged(&share, dir, rel)? {
+            return Ok(l);
+        }
+        let before = date(dir)?;
         let (out, whole) = read(dir)?;
         // (one changed while it was read isn't kept, nor one with a name that couldn't be looked at)
         if whole && date(dir)? == before {
@@ -220,6 +251,28 @@ impl Index {
         }
         Ok(out)
     }
+}
+
+/// A folder's files, by their names in lower case
+fn files_of(l: &[Named]) -> HashMap<String, (u64, i64)> {
+    l.iter().filter(|(e, link)| !e.dir && !link).map(|(e, _)| (e.name.to_lowercase(), (e.bytes, e.modified))).collect()
+}
+
+/// A folder's names as they are kept, when its date is the one kept; those
+/// written over in place looked at now
+fn unchanged(share: &Mutex<Share>, dir: &Path, rel: &str) -> io::Result<Option<Vec<Named>>> {
+    let before = date(dir)?;
+    let Some(k) = share.lock().unwrap().kept.get(rel).filter(|k| k.m == before).cloned() else { return Ok(None) };
+    let mut out = Vec::with_capacity(k.e.len());
+    for (name, what, bytes, modified) in k.e {
+        if what == FILE && live(rel, &name) {
+            let m = std::fs::symlink_metadata(dir.join(&name))?;
+            out.push(named(name, &m));
+        } else {
+            out.push((Entry { name, dir: what == DIR, bytes, modified }, what == LINK));
+        }
+    }
+    Ok(Some(out))
 }
 
 impl Share {
@@ -252,7 +305,7 @@ impl Share {
             f.into_inner().map_err(|e| e.into_error())?.sync_all()?;
             std::fs::rename(&part, &path)?;
         }
-        Ok(Share { file: std::fs::OpenOptions::new().create(true).append(true).open(&path)?, kept, looked: HashMap::new() })
+        Ok(Share { file: std::fs::OpenOptions::new().create(true).append(true).open(&path)?, kept, looked: HashMap::new(), ahead: HashMap::new() })
     }
 }
 
@@ -385,6 +438,30 @@ mod tests {
             }
         }, &|| false);
         println!("{} games, {:.1} s", scan.games.len(), t.elapsed().as_secs_f64());
+    }
+
+    /// Folders checked ahead are used once, then asked about again; one that changed isn't taken from what was kept
+    #[test]
+    fn folders_checked_ahead() {
+        let at = dir("ahead");
+        let s = at.join("s");
+        std::fs::create_dir(s.join("in")).unwrap();
+        std::fs::write(s.join("A.zip"), b"1").unwrap();
+        std::fs::write(s.join("in/B.zip"), b"1").unwrap();
+        let ix = Index::new(at.join("ix"));
+        ix.list(&s, "nas/x", "s").unwrap();
+        ix.list(&s.join("in"), "nas/x", "s/in").unwrap();
+        std::fs::write(s.join("C.zip"), b"1").unwrap();
+        ix.ahead(&at, "nas/x", "s", &|| false);
+        let ready = |ix: &Index| { let mut k: Vec<String> = ix.share("nas/x").unwrap().lock().unwrap().ahead.keys().cloned().collect(); k.sort(); k };
+        assert_eq!(ready(&ix), ["s/in"]);
+        assert_eq!(names(&ix.list(&s, "nas/x", "s").unwrap()), ["A.zip 1", "C.zip 1", "in ".to_string().as_str()].map(|n| if n == "in " { format!("in {}", std::fs::metadata(s.join("in")).unwrap().len()) } else { n.to_string() }));
+        assert_eq!(names(&ix.list(&s.join("in"), "nas/x", "s/in").unwrap()), ["B.zip 1"]);
+        assert!(ready(&ix).is_empty());
+        // (a file added after is seen by the next look)
+        std::fs::write(s.join("in/D.zip"), b"1").unwrap();
+        assert_eq!(names(&ix.list(&s.join("in"), "nas/x", "s/in").unwrap()), ["B.zip 1", "D.zip 1"]);
+        std::fs::remove_dir_all(&at).unwrap();
     }
 
     #[test]

@@ -130,13 +130,20 @@ pub struct Item {
     pub tracks: Vec<Track>,
 }
 
+/// What is in `dir`, none hidden, by name, and whether each is a folder; a
+/// network share's from what is kept of it (shareindex.rs)
+fn listing(dir: &Path) -> Vec<(PathBuf, bool)> {
+    let mut all: Vec<(PathBuf, bool)> = crate::shareindex::kinds(dir).into_iter().filter(|(p, _, _)| !hidden(p))
+        // (a link is followed)
+        .map(|(p, file, dir)| { let d = dir || (!file && p.is_dir()); (p, d) }).collect();
+    all.sort_by_key(|(p, _)| p.file_name().map(|n| n.to_string_lossy().to_lowercase()));
+    all
+}
+
 /// The files under `dir` this part takes, to `DEPTH` folders, by name
 fn files(kind: Kind, dir: &Path, depth: usize, out: &mut Vec<PathBuf>) {
-    let Ok(rd) = std::fs::read_dir(dir) else { return };
-    let mut all: Vec<PathBuf> = rd.flatten().map(|e| e.path()).filter(|p| !hidden(p)).collect();
-    all.sort_by_key(|p| p.file_name().map(|n| n.to_string_lossy().to_lowercase()));
-    for p in all {
-        if p.is_dir() {
+    for (p, is_dir) in listing(dir) {
+        if is_dir {
             if depth < DEPTH {
                 files(kind, &p, depth + 1, out);
             }
@@ -208,9 +215,27 @@ pub(crate) fn ebml_secs(path: &Path) -> Option<f64> {
     None
 }
 
+/// audioconv.rs's probe, kept with what other files hold (kept.rs), so a
+/// song isn't opened again each look. One no part of which could be read
+/// isn't kept
+fn probed(path: &Path) -> crate::audioconv::Probe {
+    use std::io::Read;
+    crate::kept::of("song", &[path], || {
+        let p = crate::audioconv::probe(path);
+        let reads = || std::fs::File::open(path).and_then(|mut f| f.read_exact(&mut [0])).is_ok();
+        (p != Default::default() || reads()).then_some(p)
+    }).unwrap_or_default()
+}
+
+/// Each of `files` as a track, several opened at once (several.rs); `rel`:
+/// its place in the item
+fn tracks(kind: Kind, files: &[PathBuf], rel: impl Fn(&Path) -> String + Sync, card: Option<&Path>, dest: &str) -> Vec<Track> {
+    crate::several::each(files, &|| false, |f| track(kind, f, rel(f), card, dest), |_| ()).into_iter().flatten().collect()
+}
+
 fn track(kind: Kind, path: &Path, rel: String, card: Option<&Path>, dest: &str) -> Track {
     let ext = ext_of(path).unwrap_or_default();
-    let bytes = std::fs::metadata(path).map(|m| m.len()).unwrap_or(0);
+    let bytes = crate::shareindex::size(path);
     // folders below the card's folder: the item's own, then those in rel
     let depth = usize::from(!dest.is_empty()) + rel.matches('/').count();
     let there = card.is_some_and(|c| {
@@ -220,12 +245,16 @@ fn track(kind: Kind, path: &Path, rel: String, card: Option<&Path>, dest: &str) 
         }
         std::fs::metadata(to.join(&rel)).is_ok_and(|m| m.len() == bytes)
     });
-    let mut pr = crate::audioconv::probe(path);
+    let mut pr = probed(path);
     // a video: its whole bitrate, picture and sound, from its length (its
     // sound track's, the one Symphonia reads; the packets' guess is the
     // sound's alone), for the page's estimate of it made smaller
     if kind == Kind::Videos {
-        let secs = if matches!(ext.as_str(), "mkv" | "webm") { ebml_secs(path) } else { pr.secs };
+        let secs = if matches!(ext.as_str(), "mkv" | "webm") {
+            crate::kept::of("video", &[path], || std::fs::File::open(path).ok().map(|_| ebml_secs(path))).flatten()
+        } else {
+            pr.secs
+        };
         let kbps = secs.filter(|s| *s > 0.5).map(|s| (bytes as f64 * 8.0 / s / 1000.0).round() as u32);
         // (decodes: this computer can make it smaller, shrink.rs)
         pr = crate::audioconv::Probe { kbps, decodes: crate::shrink::film_reads(path), ..Default::default() };
@@ -308,36 +337,31 @@ pub fn scan(kind: Kind, paths: &[String], card: Option<&Path>) -> Vec<Item> {
             }
             continue;
         }
-        let Ok(rd) = std::fs::read_dir(p) else { continue };
-        let mut subs: Vec<PathBuf> = rd.flatten().map(|e| e.path()).filter(|q| q.is_dir() && !hidden(q)).collect();
-        subs.sort_by_key(|q| name(q).to_lowercase());
-        let subs: Vec<(PathBuf, Vec<PathBuf>)> = subs.into_iter().map(|s| {
+        crate::shareindex::ahead(p, &|| false);
+        let (subs, loose): (Vec<_>, Vec<_>) = listing(p).into_iter().partition(|(_, dir)| *dir);
+        let subs: Vec<(PathBuf, Vec<PathBuf>)> = subs.into_iter().map(|(s, _)| {
             let mut f = Vec::new();
             files(kind, &s, 1, &mut f);
             (s, f)
         }).filter(|(_, f)| !f.is_empty()).collect();
-        let mut loose: Vec<PathBuf> = Vec::new();
-        if let Ok(rd) = std::fs::read_dir(p) {
-            loose = rd.flatten().map(|e| e.path()).filter(|q| q.is_file() && !hidden(q) && ext_of(q).is_some_and(|e| kind.takes(&e))).collect();
-            loose.sort_by_key(|q| name(q).to_lowercase());
-        }
+        let loose: Vec<PathBuf> = loose.into_iter().map(|(q, _)| q).filter(|q| ext_of(q).is_some_and(|e| kind.takes(&e))).collect();
         // Its files loose and no folders of them: one album, book or series
         if subs.is_empty() {
             if loose.is_empty() {
                 continue;
             }
             let dest = name(p);
-            let tracks = loose.iter().map(|f| track(kind, f, name(f), card, &dest)).collect();
+            let tracks = tracks(kind, &loose, name, card, &dest);
             out.push(Item { kind, name: dest.clone(), dest, source: source.clone(), tracks });
             continue;
         }
         for (s, f) in subs {
             let dest = name(&s);
-            let tracks = f.iter().map(|t| track(kind, t, rel_of(t, &s), card, &dest)).collect();
+            let tracks = tracks(kind, &f, |t| rel_of(t, &s), card, &dest);
             out.push(Item { kind, name: dest.clone(), dest, source: source.clone(), tracks });
         }
         if !loose.is_empty() {
-            let tracks = loose.iter().map(|f| track(kind, f, name(f), card, "")).collect();
+            let tracks = tracks(kind, &loose, name, card, "");
             out.push(Item { kind, name: "Singles".into(), dest: String::new(), source: source.clone(), tracks });
         }
     }

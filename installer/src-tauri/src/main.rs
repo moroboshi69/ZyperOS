@@ -65,6 +65,7 @@ mod r36s;
 mod release;
 mod seed;
 mod selfupdate;
+mod several;
 mod shareindex;
 mod shrink;
 mod soundfix;
@@ -386,6 +387,23 @@ async fn import_art_shares(source: migsource::Source, files: Vec<String>) -> Res
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+/// How small the box art of look `scan`'s lists gets at each level, or with
+/// `videos`, their videos, from a sample of them (shrink.rs). Empty where
+/// none of them are here to read (an old card's videos, read as they're
+/// copied)
+#[tauri::command]
+async fn media_shares(app: AppHandle, scan: u64, videos: bool) -> Result<std::collections::BTreeMap<&'static str, f64>, String> {
+    let cache = app.path().app_cache_dir().map_err(|_| "This computer has no folder for the installer's own files.".to_string())?;
+    let list: Vec<(PathBuf, u64)> = {
+        let state = app.state::<Games>();
+        let scan = scan_named(&state, scan)?;
+        scan.as_ref().expect("named").media_files(videos)
+    };
+    tauri::async_runtime::spawn_blocking(move || if videos { shrink::video_shares(&list, &cache) } else { shrink::covers_share(&list) })
+        .await
+        .map_err(|e| e.to_string())
 }
 
 /// Stops a Card Backup: what it copied is deleted
@@ -2201,6 +2219,7 @@ fn scan_details(app: AppHandle, scan: u64, id: usize) -> Result<Option<esmedia::
 /// after the folders' looks are joined (games::regroup)
 async fn scan_games(app: AppHandle, paths: Vec<String>, card: Option<String>, media: Option<games::MediaLook>, groups: Option<Vec<games::DiscGroup>>) -> Result<games::Scan, String> {
     log_line!("look: {} folders: {}", paths.len(), paths.join(" | "));
+    let began = std::time::Instant::now();
     // what of the games' lists and media to read: the Covers and videos
     // switches on
     let want = media.unwrap_or(games::MediaLook::ALL);
@@ -2322,18 +2341,18 @@ async fn scan_games(app: AppHandle, paths: Vec<String>, card: Option<String>, me
         all.extend(looked);
     }
     *kept = Some(scan.clone());
-    log_scan(&scan, stopped);
+    log_scan(&scan, stopped, began.elapsed());
     Ok(scan)
 }
 
 /// A look in the log: its games by shelf, and each file left out with why
-fn log_scan(scan: &games::Scan, stopped: bool) {
+fn log_scan(scan: &games::Scan, stopped: bool, took: std::time::Duration) {
     let mut by: std::collections::BTreeMap<&str, usize> = Default::default();
     for g in &scan.games {
         *by.entry(g.tag.as_deref().unwrap_or("no shelf")).or_default() += 1;
     }
     let shelves: Vec<String> = by.iter().map(|(t, n)| format!("{t} {n}")).collect();
-    log_line!("look: {} games{} ({}); {} left out", scan.games.len(), if stopped { ", stopped part way" } else { "" },
+    log_line!("look: {} games{} in {:.1} s ({}); {} left out", scan.games.len(), if stopped { ", stopped part way" } else { "" }, took.as_secs_f64(),
               shelves.join(", "), scan.left_out.len());
     for l in &scan.left_out {
         log_line!("left out: {}: {}", l.path, l.why);
@@ -4552,7 +4571,7 @@ fn main() {
             }
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![test_build, import_detect, import_detect_in, import_card_parts, import_card_games, import_card_av, import_plan, import_backup, import_backup_stop, import_art_shares, import_backup_delete, import_backup_parent, import_pick_folder, card_add_save, card_add_state, card_restore_save, card_state_picture, picked_picture, pick_save_file, pick_state_files, list_cards, latest_zyperos, installer_update, download_update,
+        .invoke_handler(tauri::generate_handler![test_build, import_detect, import_detect_in, import_card_parts, import_card_games, import_card_av, import_plan, import_backup, import_backup_stop, import_art_shares, media_shares, import_backup_delete, import_backup_parent, import_pick_folder, card_add_save, card_add_state, card_restore_save, card_state_picture, picked_picture, pick_save_file, pick_state_files, list_cards, latest_zyperos, installer_update, download_update,
                                                  restart_to_update, open_installer_releases, log_path, show_log, log_page, music_there, check_image, pick_image, pick_bios, find_bios, card_bios_delete, bios_info, card_usage, index_card, session::session_load, session::session_save, session::session_clear, games_room, measure_game, pm_prefetch, pm_prefetch_stop, session::made_kept, session::made_clear, pause_compressing, compress_ahead, track_open, track_read, track_close, cover_bytes, handheld_screen, compress_ahead_av, pick_av, scan_audio, card_audio, card_audio_delete, audio_bytes, video_encoder, open_games, eject_card, card_av_files, card_apply_changes, card_make_m3u, m3u_plan,
                                                  check_pico8, pick_pico8, portmaster_latest, boards, panels, start,
                                                  cancel, prefetch, prefetch_stop, handheld_release, pick_games, scan_games, card_games, art_fetch, art_kept, art_forget, pick_art_file, card_art_put, card_art_remove, pick_video_file, card_video_put, card_video_remove, card_game_info, card_media, card_badge, game_sha1, game_tracks, game_check, show_game, scan_media, scan_details, card_delete, card_rename, card_title, card_set, card_details, backup_folder, pick_backup_folder, card_backup, card_backup_stop, show_backup, game_parts, game_save_music, card_compress_offer, card_compress, card_compress_stop, pick_replace_file, card_replace_preview, card_replace, card_replace_stop, pick_missing_file, card_add_missing, scummvm_info, card_scummvm, card_scummvm_save, stop_scan,

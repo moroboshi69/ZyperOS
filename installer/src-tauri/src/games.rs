@@ -346,7 +346,7 @@ fn user_data(reader: &mut beehive::disc::DiscReader, track: &beehive::disc::CdTr
 /// Dreamcast test and its Sega CD and PC Engine CD readers; a PSP disc's
 /// ISO 9660 system "PSP GAME"; a 3DO disc's Opera volume header
 fn by_disc(p: &Path) -> Option<&'static str> {
-    crate::kept::of(&format!("disc {}", crate::kept::beehive()), &[p], || disc_shelf(p).map(str::to_string)).and_then(|t| tag_of(&t))
+    crate::kept::of(&format!("disc {}", crate::kept::beehive()), &[p], || Some(disc_shelf(p)?.map(str::to_string))).flatten().and_then(|t| tag_of(&t))
 }
 
 /// A shelf's tag, from one kept as text
@@ -354,30 +354,47 @@ fn tag_of(t: &str) -> Option<&'static str> {
     shelf_of(t).map(|s| s.tag)
 }
 
-fn disc_shelf(p: &Path) -> Option<&'static str> {
+/// None when it couldn't be read; Some(None) when it was, and is no disc of
+/// a console known here
+fn disc_shelf(p: &Path) -> Option<Option<&'static str>> {
     use beehive::discgame::{chd_only_system, DiscGame};
     use beehive::manifest::System;
+    // (a DVD's .chd, a PSP game's, is no CD image: nothing in it says which disc it is of)
+    if ext(p) == "chd" && beehive::psp::is_dvd_chd(p) {
+        return Some(None);
+    }
     let toc = beehive::disc::read_image(p).ok()?;
     match chd_only_system(&toc) {
-        Ok(Some(System::Psx)) => return Some("PS1"),
-        Ok(Some(System::Saturn)) => return Some("SATURN"),
-        Ok(Some(System::Dreamcast)) => return Some("DC"),
+        Ok(Some(System::Psx)) => return Some(Some("PS1")),
+        Ok(Some(System::Saturn)) => return Some(Some("SATURN")),
+        Ok(Some(System::Dreamcast)) => return Some(Some("DC")),
         _ => {}
     }
     if DiscGame::open_segacd_toc(p, toc.clone()).is_ok() {
-        return Some("SEGACD");
+        return Some(Some("SEGACD"));
     }
     if DiscGame::open_pcecd_toc(p, toc.clone()).is_ok() {
-        return Some("PCE");
+        return Some(Some("PCE"));
     }
-    let track = toc.data_tracks().next()?;
+    let Some(track) = toc.data_tracks().next() else { return Some(None) };
     let mut reader = beehive::disc::DiscReader::open(&toc).ok()?;
     let first = user_data(&mut reader, track, track.start)?;
     if first[0] == 1 && first[1..6] == [0x5a; 5] && first[6] == 1 {
-        return Some("3DO");
+        return Some(Some("3DO"));
     }
     let pvd = user_data(&mut reader, track, track.start + 16)?;
-    (&pvd[1..6] == b"CD001" && pvd[8..].starts_with(b"PSP GAME")).then_some("PSP")
+    Some((&pvd[1..6] == b"CD001" && pvd[8..].starts_with(b"PSP GAME")).then_some("PSP"))
+}
+
+/// Whether the disc `p` can be read now: a DVD's .chd by its header, a CD
+/// image by its first data sector (one of audio alone by its track list)
+pub(crate) fn disc_reads(p: &Path) -> bool {
+    if ext(p) == "chd" && beehive::psp::is_dvd_chd(p) {
+        return true;
+    }
+    let Ok(toc) = beehive::disc::read_image(p) else { return false };
+    let Some(track) = toc.data_tracks().next() else { return true };
+    beehive::disc::DiscReader::open(&toc).is_ok_and(|mut r| user_data(&mut r, track, track.start).is_some())
 }
 
 /// What is in a zip, by the extensions of the files in it (readme files and
@@ -405,9 +422,13 @@ fn in_zip(p: &Path) -> Option<(InZip, bool)> {
 pub fn zip_names(p: &Path) -> Option<Vec<String>> {
     crate::kept::of("zip", &[p], || {
         let file = std::fs::File::open(p).ok()?;
-        let zip = zip::ZipArchive::new(std::io::BufReader::new(file)).ok()?;
-        zip.file_names().map(|n| n.ok().map(|n| n.into_owned())).collect()
-    })
+        match zip::ZipArchive::new(std::io::BufReader::new(file)) {
+            Ok(zip) => Some(zip.file_names().map(|n| n.ok().map(|n| n.into_owned())).collect()),
+            // (read, and no zip: kept too)
+            Err(zip::result::ZipError::InvalidArchive(_)) => Some(None),
+            Err(_) => None,
+        }
+    }).flatten()
 }
 
 /// Whether a zip's files `names` include an .fds image (a Famicom Disk
@@ -513,8 +534,9 @@ pub struct Game {
     pub makes: BTreeMap<String, Vec<Make>>,
     /// The sizes of what it can be made into
     pub info: convert::Info,
-    /// For each shelf it can go on, the BIOS it needs there, by bios.rs's
-    /// key; a shelf where it needs none is left out
+    /// The BIOS it needs on its shelf, by that shelf and bios.rs's key (one
+    /// with no shelf decided: on each it can go on); a shelf where it needs
+    /// none is left out
     pub needs: BTreeMap<String, String>,
     /// Its main file (a multi-disc game's first disc), where it is: which
     /// folder picked it is from
@@ -768,8 +790,8 @@ fn sheet_files(main: &Path) -> Result<Vec<PathBuf>, String> {
     let dir = main.parent().unwrap_or(Path::new(""));
     let named = match ext(main).as_str() {
         // (one that names none isn't kept)
-        "cue" => crate::kept::of("sheet", &[main], || Some(beehive::disc::cue_files(main)).filter(|l| !l.is_empty())).unwrap_or_default(),
-        "gdi" => crate::kept::of("sheet", &[main], || Some(beehive::disc::gdi_files(main)).filter(|l| !l.is_empty())).unwrap_or_default(),
+        "cue" => crate::kept::named("sheet", main, || Some(beehive::disc::cue_files(main)).filter(|l| !l.is_empty())).unwrap_or_default(),
+        "gdi" => crate::kept::named("sheet", main, || Some(beehive::disc::gdi_files(main)).filter(|l| !l.is_empty())).unwrap_or_default(),
         "ccd" => ["img", "sub"].iter().map(|e| dir.join(format!("{}.{e}", stem(main)))).filter(|p| crate::shareindex::is_file(p)).collect(),
         "mds" => vec![dir.join(format!("{}.mdf", stem(main)))],
         _ => Vec::new(),
@@ -944,6 +966,9 @@ pub fn scan_with(picked: &[PathBuf], card: Option<&CardIndex>, look: MediaLook, 
     let volume = card.map(|c| c.volume.as_path());
     let mut out = Scan::default();
     out.folders = picked.iter().filter(|p| p.is_dir()).map(|p| p.to_string_lossy().into_owned()).collect();
+    for p in picked {
+        crate::shareindex::ahead(p, cancelled);
+    }
     let mut files = Vec::new();
     out.cut = walk(picked, volume, &mut files, &mut out.left_out, &mut *progress, cancelled);
     out.bios_on_card = card.map(crate::bios::on_card).unwrap_or_default();
@@ -970,21 +995,30 @@ pub fn scan_with(picked: &[PathBuf], card: Option<&CardIndex>, look: MediaLook, 
     // .scummvm file its main one, else its first; the files loose beside
     // them one more. Each keeps its path from the ScummVM folder
     let mut scumm: BTreeMap<PathBuf, (PathBuf, Vec<PathBuf>)> = BTreeMap::new();
-    files.retain(|f| {
+    // (its game and its ScummVM folder: the same for every file in a folder,
+    // so worked out once for each)
+    let in_scumm = |f: &Path| -> Option<(PathBuf, PathBuf)> {
         let mut at = f.parent();
         let mut child: Option<&Path> = None;
-        let names = ancestors(f);
-        for name in &names {
-            let Some(d) = at else { break };
+        for name in &ancestors(f) {
+            let d = at?;
             if folder_shelf(name) == Some("SCUMMVM") {
-                let game = child.unwrap_or(d).to_path_buf();
-                scumm.entry(game).or_insert_with(|| (d.to_path_buf(), Vec::new())).1.push(f.clone());
-                return false;
+                return Some((child.unwrap_or(d).to_path_buf(), d.to_path_buf()));
             }
             child = Some(d);
             at = d.parent();
         }
-        true
+        None
+    };
+    let mut by_folder: HashMap<PathBuf, Option<(PathBuf, PathBuf)>> = HashMap::new();
+    files.retain(|f| {
+        let folder = f.parent().unwrap_or(Path::new(""));
+        if !by_folder.contains_key(folder) {
+            by_folder.insert(folder.to_path_buf(), in_scumm(f));
+        }
+        let Some((game, dir)) = &by_folder[folder] else { return true };
+        scumm.entry(game.clone()).or_insert_with(|| (dir.clone(), Vec::new())).1.push(f.clone());
+        false
     });
     // A BIOS file the installer knows by its name, outside a BIOS folder,
     // is no game either (scph5501.bin would be one for a shelf that takes
@@ -1002,11 +1036,17 @@ pub fn scan_with(picked: &[PathBuf], card: Option<&CardIndex>, look: MediaLook, 
     };
     let left = |out: &mut Scan, f: &Path, why: String| out.left_out.push(LeftOut { path: f.display().to_string(), why });
 
-    for (game, (dir, mut in_it)) in scumm {
+    // (several at once: files of types written in place are each looked at)
+    let scumm: Vec<(PathBuf, PathBuf, Vec<PathBuf>)> = scumm.into_iter().map(|(game, (dir, mut in_it))| {
         in_it.sort();
-        let main = in_it.iter().find(|f| ext(f) == "scummvm").unwrap_or(&in_it[0]).clone();
+        (game, dir, in_it)
+    }).collect();
+    let units = crate::several::each(&scumm, cancelled, |(_, dir, in_it)| {
+        unit_in(dir, in_it.iter().find(|f| ext(f) == "scummvm").unwrap_or(&in_it[0]), in_it)
+    }, |_| ());
+    for ((game, dir, _), u) in scumm.into_iter().zip(units) {
         let loose = game == dir;
-        match unit_in(&dir, &main, &in_it) {
+        match u.unwrap_or_else(|| Err("wasn't read: the look was stopped".into())) {
             Ok(u) => found.push(Found {
                 name: if loose { format!("{} (loose files)", file_name(&dir)) } else { file_name(&game) },
                 units: vec![u], title: None, tag: Some("SCUMMVM"), choices: vec!["SCUMMVM"],
@@ -1020,42 +1060,48 @@ pub fn scan_with(picked: &[PathBuf], card: Option<&CardIndex>, look: MediaLook, 
     // What each unit can be made into (convert.rs), from Beehive's one read
     // of it, which also says a disc's shelf; kept for out.conv, by its file
     let mut convs: HashMap<PathBuf, convert::Unit> = HashMap::new();
-    let mut read = |u: &Unit| -> Option<&'static str> {
+    let read = |u: &Unit| -> convert::Unit {
         let paths: Vec<PathBuf> = u.files.iter().map(|f| f.0.clone()).collect();
-        let c = convert::unit(&u.main, &paths);
-        let shelf = c.disc_shelf().and_then(tag_of);
-        convs.insert(u.main.clone(), c);
-        shelf
+        convert::unit(&u.main, &paths)
     };
+    type Decided = Result<(Option<&'static str>, Vec<&'static str>, String, Option<bool>), String>;
+    let system = |f: &Path| ancestors(f).iter().find_map(|n| folder_shelf(n));
 
-    // 1. Playlists, with their discs
-    let playlists = files.iter().filter(|f| ext(f) == "m3u").count();
+    // 1. Playlists, with their discs, several opened at once (several.rs).
+    // The count is of every game in the look: those the lists claim come off
+    // it once they are read
+    let playlists: Vec<&PathBuf> = files.iter().filter(|f| ext(f) == "m3u").collect();
+    let at_most = files.iter().filter(|f| !takers(f).is_empty()).count();
     let mut done = 0;
-    for f in &files {
-        if ext(f) != "m3u" || cancelled() {
-            continue;
+    let lists = crate::several::each(&playlists, cancelled, |f| -> Result<(Vec<Unit>, Vec<convert::Unit>, Decided), String> {
+        let discs = match crate::kept::named("m3u", f, || beehive::multidisc::read_m3u(f).ok().filter(|l| !l.is_empty())) {
+            Some(l) => l,
+            None => beehive::multidisc::read_m3u(f).map_err(|e| format!("{e:#}"))?,
+        };
+        if discs.is_empty() {
+            return Err("lists no discs".into());
         }
-        progress(ScanProgress::Reading { done, total: playlists, name: stem(f), system: ancestors(f).iter().find_map(|n| folder_shelf(n)) });
+        let units: Vec<Unit> = discs
+            .iter()
+            .map(|d| if crate::shareindex::is_file(d) { disc_unit(d) } else { Err(format!("lists {}, which isn't there", file_name(d))) })
+            .collect::<Result<_, _>>()?;
+        let read: Vec<convert::Unit> = units.iter().map(read).collect();
+        let d = decide(&units[0].main, &ancestors(&units[0].main), false, read[0].disc_shelf().and_then(tag_of));
+        Ok((units, read, d))
+    }, |f| {
         done += 1;
-        let units: Result<Vec<Unit>, String> = beehive::multidisc::read_m3u(f)
-            .map_err(|e| format!("{e:#}"))
-            .and_then(|discs| {
-                if discs.is_empty() {
-                    return Err("lists no discs".into());
-                }
-                discs
-                    .iter()
-                    .map(|d| if crate::shareindex::is_file(d) { disc_unit(d) } else { Err(format!("lists {}, which isn't there", file_name(d))) })
-                    .collect()
-            });
-        match units {
-            Ok(units) => {
-                for u in &units {
+        progress(ScanProgress::Reading { done, total: playlists.len() + at_most, name: stem(f), system: system(f) });
+    });
+    for (f, list) in playlists.into_iter().zip(lists) {
+        let Some(list) = list else { continue };
+        claimed.insert(f.clone());
+        match list {
+            Ok((units, read, decided)) => {
+                for (u, c) in units.iter().zip(read) {
                     claimed.extend(u.files.iter().map(|(p, _, _)| p.clone()));
+                    convs.insert(u.main.clone(), c);
                 }
-                claimed.insert(f.clone());
-                let shelves: Vec<Option<&'static str>> = units.iter().map(&mut read).collect();
-                let (tag, choices, why, fds) = match decide(&units[0].main, &ancestors(&units[0].main), false, shelves[0]) {
+                let (tag, choices, why, fds) = match decided {
                     Ok(d) => d,
                     Err(why) => {
                         left(&mut out, f, why);
@@ -1071,15 +1117,16 @@ pub fn scan_with(picked: &[PathBuf], card: Option<&CardIndex>, look: MediaLook, 
                 }
                 found.push(Found { name: title.clone(), units, title: Some(title), tag, choices, why, fds, whole: false, fetch: None });
             }
-            Err(why) => {
-                claimed.insert(f.clone());
-                left(&mut out, f, why)
-            }
+            Err(why) => left(&mut out, f, why),
         }
     }
     // 2. An MSU-MD ROM claims its disc; an MSU-1 ROM its .msu and tracks
     let mut msu_md: HashSet<PathBuf> = HashSet::new();
     let mut extras: HashMap<PathBuf, Vec<PathBuf>> = HashMap::new();
+    let mut tracks: HashMap<&Path, Vec<&PathBuf>> = HashMap::new();
+    for f in files.iter().filter(|f| ext(f) == "pcm") {
+        tracks.entry(f.parent().unwrap_or(Path::new(""))).or_default().push(f);
+    }
     for f in &files {
         if claimed.contains(f) {
             continue;
@@ -1104,12 +1151,10 @@ pub fn scan_with(picked: &[PathBuf], card: Option<&CardIndex>, look: MediaLook, 
                 if let Some(msu) = sibling(f, "msu") {
                     let s = stem(f).to_lowercase();
                     let mut with = vec![msu];
-                    with.extend(files.iter().filter(|g| {
-                        g.parent() == f.parent() && ext(g) == "pcm" && {
-                            let gs = stem(g).to_lowercase();
-                            gs.strip_prefix(&s).and_then(|r| r.strip_prefix('-')).is_some_and(|n| n.bytes().all(|b| b.is_ascii_digit()) && !n.is_empty())
-                        }
-                    }).cloned());
+                    with.extend(tracks.get(f.parent().unwrap_or(Path::new(""))).into_iter().flatten().filter(|g| {
+                        let gs = stem(g).to_lowercase();
+                        gs.strip_prefix(&s).and_then(|r| r.strip_prefix('-')).is_some_and(|n| n.bytes().all(|b| b.is_ascii_digit()) && !n.is_empty())
+                    }).map(|g| (*g).clone()));
                     claimed.extend(with.iter().cloned());
                     extras.insert(f.clone(), with);
                 }
@@ -1131,37 +1176,45 @@ pub fn scan_with(picked: &[PathBuf], card: Option<&CardIndex>, look: MediaLook, 
     // notes (Markdown, a README.md)
     let notes = |f: &Path| ext(f) == "md" && !msu_md.contains(f) && !ancestors(f).iter().any(|n| folder_shelf(n) == Some("MD"));
     let game_file = |f: &Path| !takers(f).is_empty() && !notes(f);
-    let total = files.iter().filter(|f| !claimed.contains(*f) && game_file(f)).count();
-    let mut done = 0;
-    for f in &files {
-        if cancelled() {
-            break;
+    let (games, others): (Vec<&PathBuf>, Vec<&PathBuf>) = files.iter().filter(|f| !claimed.contains(*f)).partition(|f| game_file(f));
+    for f in others {
+        out.other += 1;
+        if let Some(video) = crate::audio::av_of(&ext(f)) {
+            av.push((f.clone(), video));
         }
-        if claimed.contains(f) {
-            continue;
-        }
-        if !game_file(f) {
-            out.other += 1;
-            if let Some(video) = crate::audio::av_of(&ext(f)) {
-                av.push((f.clone(), video));
-            }
-            continue;
-        }
-        progress(ScanProgress::Reading { done, total, name: stem(f), system: ancestors(f).iter().find_map(|n| folder_shelf(n)) });
-        done += 1;
-        let u = match extras.get(f) {
+    }
+    let total = done + games.len();
+    let fds_asked = !crate::bios::good(&out.bios_on_card).contains("NES-fds");
+    let read_games = crate::several::each(&games, cancelled, |f| -> Result<(Unit, convert::Unit, Decided), String> {
+        let u = match extras.get(*f) {
             Some(with) => unit(f, with),
             None => disc_unit(f),
-        };
-        match u {
-            Ok(u) => {
-                let shelf = read(&u);
-                match decide(f, &ancestors(f), msu_md.contains(f), shelf) {
+        }?;
+        let c = read(&u);
+        let mut d = decide(f, &ancestors(f), msu_md.contains(*f), c.disc_shelf().and_then(tag_of));
+        // (a NES zip opened here, with the rest, for the BIOS its game needs: finish asks)
+        if let Ok((Some("NES"), _, _, fds @ None)) = &mut d {
+            if fds_asked && ext(f) == "zip" {
+                *fds = zip_names(f).map(|n| has_fds(&n));
+            }
+        }
+        Ok((u, c, d))
+    }, |f| {
+        done += 1;
+        progress(ScanProgress::Reading { done, total, name: stem(f), system: system(f) });
+    });
+    for (f, g) in games.into_iter().zip(read_games) {
+        match g {
+            Some(Ok((u, c, decided))) => {
+                convs.insert(u.main.clone(), c);
+                match decided {
                     Ok((tag, choices, why, fds)) => found.push(Found { name: stem(f), units: vec![u], title: None, tag, choices, why, fds, whole: false, fetch: None }),
                     Err(why) => left(&mut out, f, why),
                 }
             }
-            Err(why) => left(&mut out, f, why),
+            Some(Err(why)) => left(&mut out, f, why),
+            // (stopped before it was read)
+            None => {}
         }
     }
     finish(&mut out, found, convs, card, picked, look, progress);
@@ -1231,16 +1284,16 @@ fn finish(out: &mut Scan, mut found: Vec<Found>, mut convs: HashMap<PathBuf, con
     out.found = kept;
     let total = out.found.len();
     // What each game can be made into, and the BIOS it needs, worked out
-    // several games at a time: a NES zip is opened to see whether it holds
-    // a Disk System game, and over a network share each open waits on the
-    // network (measured: 1,684 NES zips, 14.3 s one at a time, 1.9 s eight
-    // at a time); then each game looked for on the card, in order
+    // several games at a time: one that wasn't read for it above is opened
+    // now, and over a network share each open waits on the network
+    // (measured: 1,684 NES zips, 14.3 s one at a time, 1.9 s eight at a
+    // time); then each game looked for on the card, in order
     // (none for a BIOS the card already has a good copy of: no zip opened for it)
     out.needs_have = crate::bios::good(&out.bios_on_card);
     let wants: Vec<(BTreeMap<String, Vec<Make>>, BTreeMap<String, String>)> = {
-        use rayon::prelude::*;
         let have = &out.needs_have;
-        out.found.par_iter().zip(&out.conv).map(|(g, c)| wants(g, c, have)).collect()
+        let all: Vec<(&Found, &Vec<convert::Unit>)> = out.found.iter().zip(&out.conv).collect();
+        crate::several::each(&all, &|| false, |(g, c)| wants(g, c, have), |_| ()).into_iter().flatten().collect()
     };
     out.games = out.found.iter().zip(&out.conv).zip(wants).enumerate().map(|(id, ((g, c), (makes, needs)))| {
         if card.is_some() {
@@ -1272,6 +1325,14 @@ pub fn look_media(out: &mut Scan, picked: &[PathBuf], look: MediaLook, progress:
     let roots: Vec<PathBuf> = picked.iter().map(|p| if p.is_dir() { p.clone() } else { p.parent().map(Path::to_path_buf).unwrap_or_default() }).collect();
     let mut lists: Vec<crate::esmedia::List> = Vec::new();
     let mut list_at: HashMap<PathBuf, Option<usize>> = HashMap::new();
+    let list_in = |d: &Path| ["gamelist.xml", "gameList.xml"].iter().map(|n| d.join(n)).find(|p| crate::shareindex::is_file(p)).and_then(|p| crate::esmedia::read(&p));
+    // (the lists in the games' own folders, where most are, read several at once)
+    let mut own: Vec<&Path> = out.found.iter().filter_map(|g| g.units.first()?.main.parent()).collect();
+    own.sort();
+    own.dedup();
+    let mut read: HashMap<&Path, Option<crate::esmedia::List>> = own.iter().copied()
+        .zip(crate::several::each(&own, &|| false, |d| list_in(d), |_| ()).into_iter().map(Option::flatten)).collect();
+    let mut by_path: Vec<crate::esmedia::ByPath> = Vec::new();
     for (id, g) in out.found.iter().enumerate() {
         progress(ScanProgress::Media { done: id, total: games_n, system: g.tag });
         let Some(u) = g.units.first() else { out.media.push(None); continue };
@@ -1280,9 +1341,11 @@ pub fn look_media(out: &mut Scan, picked: &[PathBuf], look: MediaLook, progress:
         let mut at = u.main.parent();
         while let Some(d) = at {
             let got = *list_at.entry(d.to_path_buf()).or_insert_with(|| {
-                ["gamelist.xml", "gameList.xml"].iter().map(|n| d.join(n)).find(|p| crate::shareindex::is_file(p))
-                    .and_then(|p| crate::esmedia::read(&p))
-                    .map(|l| { lists.push(l); lists.len() - 1 })
+                read.remove(d).unwrap_or_else(|| list_in(d)).map(|l| {
+                    by_path.push(crate::esmedia::ByPath::of(&l));
+                    lists.push(l);
+                    lists.len() - 1
+                })
             });
             if got.is_some() || root.as_deref() == Some(d) {
                 li = got;
@@ -1293,7 +1356,7 @@ pub fn look_media(out: &mut Scan, picked: &[PathBuf], look: MediaLook, progress:
         let media = li.map(|li| {
             let list = &lists[li];
             let rels: Vec<Vec<String>> = g.units.iter().filter_map(|u| rel_from(&list.dir, &u.main)).collect();
-            crate::esmedia::find(list, li, &rels, look.covers, look.videos)
+            crate::esmedia::find_by(list, &by_path[li], li, &rels, look.covers, look.videos)
         });
         if let Some(m) = &media {
             out.games[id].media = Some(MediaInfo { list: m.list, entry: m.entry.is_some(), covers: m.cover_bytes(), videos: m.video_bytes() });
@@ -1361,7 +1424,9 @@ fn wants(g: &Found, conv: &[convert::Unit], have: &std::collections::BTreeSet<&'
         .filter(|(_, m)| !m.is_empty())
         .collect();
     let needs: BTreeMap<String, String> = match g.units.first() {
-        Some(u) => makes.keys().filter_map(|t| crate::bios::needs_unless(t, &u.main, g.fds, have).map(|k| (t.clone(), k.to_string()))).collect(),
+        // (on the shelf decided for it, else on each it could go on: a Game Boy zip isn't opened for what it would need as
+        // a NES game)
+        Some(u) => makes.keys().filter(|t| g.tag.is_none_or(|d| d == t.as_str())).filter_map(|t| crate::bios::needs_unless(t, &u.main, g.fds, have).map(|k| (t.clone(), k.to_string()))).collect(),
         None => BTreeMap::new(),
     };
     (makes, needs)
@@ -1858,6 +1923,15 @@ impl Scan {
     /// Game `id`'s discs or cartridges, as the look read them, to measure
     pub fn units(&self, id: usize) -> Option<Vec<convert::Unit>> {
         self.conv.get(id).cloned()
+    }
+
+    /// The pictures its lists name, or with `videos` the videos, and their
+    /// bytes: those that can be read here
+    pub fn media_files(&self, videos: bool) -> Vec<(PathBuf, u64)> {
+        let unread: Vec<&Path> = self.found.iter().filter_map(|g| g.fetch.as_ref()).map(|f| f.mirror.as_path()).take(1).collect();
+        self.es.iter().filter_map(|l| l.named.as_ref()).flat_map(|n| &n.files).filter(|f| f.2 == videos)
+            .filter(|f| !unread.iter().any(|m| f.0.starts_with(m)) || f.0.is_file())
+            .map(|f| (f.0.clone(), f.1)).collect()
     }
 
     /// A ScummVM game's files as they go on the card (by their path in its

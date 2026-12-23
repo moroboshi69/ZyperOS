@@ -2088,17 +2088,19 @@ function statusJobs() {
 		const f = copyWhole(), pct = Math.floor(f * 100) + "%";
 		jobs.push({ key: "copy", state: "down", label: "Copying ·", pct, frac: f, title: "Copying to the card: games, then covers and videos and audio · " + pct + "." });
 	}
-	// The added folders looked through: turning while it looks (how long
-	// isn't known), the files found; then done, with a tick. The full path
-	// on hover
+	// The added folders looked through: turning while its files are found
+	// (how many there are isn't known), then filling as its games are read,
+	// their count and about how long is left; then done, with a tick. The
+	// full path on hover
 	const g = state.games;
 	if (!page && g.paths.length && (g.scanning || g.scan)) {
 		const last = g.paths[g.paths.length - 1];
 		const name = g.paths.length > 1 ? plural(g.paths.length, "folder", "folders") : last.split(/[\\/]/).filter(Boolean).pop() || last;
-		const n = " · " + plural(g.indexFiles || 0, "file", "files");
-		jobs.push({ key: "index", ...(g.scanning || g.mediaLooking
-			? { state: "down", label: "Indexing " + name + n, pct: "", frac: 0.25, title: "Indexing " + g.paths.join(", ") + " for games, BIOS files and media." }
-			: { state: "done", label: "Indexed " + name + n, pct: "", frac: 1, title: "Indexed: " + g.paths.join(", ") }) });
+		const at = g.scanning || g.mediaLooking ? indexAt() : null, title = "Indexing " + g.paths.join(", ") + " for games, BIOS files and media.";
+		jobs.push({ key: "index", ...(at && !at.known
+			? { state: "down is-turn", label: "Finding files in " + name + " · " + (g.indexFiles || 0).toLocaleString(), pct: "", frac: 0.25, title }
+			: at ? { state: "down", label: "Indexing " + name + (at.count ? " ·" : ""), pct: at.count + eta(at.left), frac: at.frac, title: title + (at.long ? " " + INDEX_LONG : "") }
+			: { state: "done", label: "Indexed " + name + " · " + gamesN(g.scan.games.length), pct: "", frac: 1, title: "Indexed: " + g.paths.join(", ") }) });
 	}
 	// The card's videos' sound fixed (soundfix.rs): MP3 sound labeled as MP4 audio, which the handheld plays silent
 	const sf = state.soundFix;
@@ -2127,6 +2129,7 @@ function statusJobs() {
 const RING = '<svg class="st-ring" viewBox="0 0 20 20" aria-hidden="true"><circle class="t" cx="10" cy="10" r="8"/><circle class="f" cx="10" cy="10" r="8" stroke-dasharray="50.27" stroke-dashoffset="50.27"/><path class="tick" d="M6 10.5l2.6 2.6L14 7.6"/><g class="bang"><rect x="9" y="5" width="2" height="7" rx="1"/><circle cx="10" cy="14.6" r="1.2"/></g></svg>';
 function renderStatus() {
 	const line = $("status-line"), jobs = statusJobs();
+	renderIndexNote();
 	$("status-idle").hidden = jobs.length > 0;
 	for (const e of line.querySelectorAll(".st-job")) if (!jobs.some((j) => j.key === e.dataset.key)) e.remove();
 	for (const j of jobs) {
@@ -2139,12 +2142,21 @@ function renderStatus() {
 			line.append(e);
 		}
 		const cls = "st-job is-" + j.state;
-		if (e.className !== cls) e.className = cls;
+		if (e.className !== cls) {
+			// (one that stops turning turns on to the top, where it fills from: never put there at once)
+			const ring = e.querySelector(".st-ring"), turned = e.classList.contains("is-turn") && !/is-turn/.test(cls) && new DOMMatrix(getComputedStyle(ring).transform);
+			e.className = cls;
+			if (turned && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+				const deg = (Math.atan2(turned.b, turned.a) * 180 / Math.PI + 360) % 360;
+				ring.animate([{ transform: `rotate(${deg}deg)` }, { transform: "rotate(360deg)" }], { duration: 500, easing: "ease-out" });
+			}
+		}
 		const set = (sel, text) => { const x = e.querySelector(sel); if (x.dataset.t !== text) { x.dataset.t = text; sayText(x, text); } };
 		set(".st-label", j.label);
 		set(".pct", j.pct);
 		// ("9 of 276" in a slot as wide as "276 of 276": the count moves nothing after it, and never runs into the next ring)
-		const of = /^\S+ of (\S+)$/.exec(j.pct), slot = of ? 2 * of[1].length + 3 + "ch" : "", pe = e.querySelector(".pct");
+		// (and so for one that says how long is left)
+		const of = /^\S+ of (\S+)( · .*)?$/.exec(j.pct), slot = of ? 2 * of[1].length + 3 + (j.key === "index" ? 21 : 0) + "ch" : "", pe = e.querySelector(".pct");
 		pe.classList.toggle("of", !!of); if (pe.style.width !== slot) pe.style.width = slot;
 		const off = (50.27 * (1 - j.frac)).toFixed(2), fill = e.querySelector(".f");
 		if (fill.style.strokeDashoffset !== off) fill.style.strokeDashoffset = off;
@@ -4139,6 +4151,8 @@ async function scanGames() {
 	g.mediaError = null;
 	g.pace = null;
 	g.progress = null;
+	g.indexFrac = 0;
+	g.indexLong = g.mediaAlone = false;
 	g.scanCard = card ? card.id : null;
 	const asked = (scanGames.asked = (scanGames.asked || 0) + 1);
 	render();
@@ -4157,7 +4171,7 @@ async function scanGames() {
 	// the games came from)
 	if (!g.indexFiles && g.scan) g.indexFiles = (g.scan.games || []).reduce((n, x) => n + ((x.files && x.files.length) || 1), 0);
 	render();
-	if (!g.error) scanMedia(asked);
+	if (!g.error) scanMedia(asked, true);
 }
 
 const NO_MEDIA = { details: false, covers: false, videos: false };
@@ -4166,12 +4180,14 @@ const NO_MEDIA = { details: false, covers: false, videos: false };
 // main.rs keeps each folder's games, so this reads only those. The player
 // ticks games meanwhile; Next waits for it (nextBlock). Another look begun
 // since (a folder added, a switch turned on) takes its place
-async function scanMedia(asked) {
+// `on`: straight on from the games' look, its ring going on from there
+async function scanMedia(asked, on) {
 	const g = state.games, want = mediaLook();
 	if (!g.scan || !(want.details || want.covers || want.videos)) return;
 	const had = g.scan.looked || NO_MEDIA;
 	if ((had.details || !want.details) && (had.covers || !want.covers) && (had.videos || !want.videos)) return;
 	g.mediaLooking = true;
+	if (!on) { g.indexFrac = 0; g.indexLong = false; g.mediaAlone = true; }
 	g.pace = null;
 	g.progress = null;
 	render();
@@ -5385,7 +5401,8 @@ function inSystems(list, compare, sort, grouped = state.games.group) {
 	let sys = (a, b) => (SYS_ORDER.get(a.tag) ?? 999) - (SYS_ORDER.get(b.tag) ?? 999);
 	if (by === "size") {
 		const total = new Map();
-		for (const x of list) total.set(x.tag, (total.get(x.tag) || 0) + x.bytes);
+		// (as each is copied, compressed or not: the size its system's heading says)
+		for (const x of list) total.set(x.tag, (total.get(x.tag) || 0) + (card ? x.bytes : sentBytes(x)));
 		const order = sys;
 		sys = (a, b) => dir * (total.get(a.tag) - total.get(b.tag)) || order(a, b);
 	}
@@ -8135,10 +8152,48 @@ function mediaPick() {
 		downloadArt: state.basic && state.games.dlArt };
 }
 
-// What the media step brings, in bytes, for the space bar
+// How small box art and videos get at each level: measured from a sample of the look's own (main.rs, media_shares), the
+// videos' only once they're to be made smaller, as it takes a while. Until then, and for videos that can't be read
+// before they're copied, the usual: the videos' as 24 of a backup's 20,089 came to, the box art's about
+const COVERS_USUAL = { original: 1, lossless: .85, sharp: .55, balanced: .4, smallest: .25 };
+const VIDEOS_USUAL = { light: .9, balanced: .83, small: .67, smallest: .56 };
+const mediaShares = { of: null, covers: null, videos: null, wait: 0 };
+function askShares() {
+	const g = state.games, w = g.media, s = mediaShares;
+	if (!g.scan || g.scanning || g.mediaLooking) return;
+	if (s.of !== g.scan.id) Object.assign(s, { of: g.scan.id, covers: null, videos: null, wait: 0, asked: {} });
+	const lists = g.scan.lists || [];
+	const ask = (what, on, videos) => {
+		if (!on || s.asked[what] || !lists.some((l) => l[what])) return;
+		const of = s.of;
+		s.asked[what] = true; s.wait += 1;
+		const end = (r) => { if (s.of !== of) return; s[what] = r && Object.keys(r).length ? r : null; s.wait -= 1; render(); };
+		invoke("media_shares", { scan: of, videos }).then(end, () => end(null));
+	};
+	ask("covers", w.covers, false);
+	// (whether this computer can make videos smaller is known first)
+	if (g.encoder === undefined) askEncoder();
+	ask("videos", w.videos && w.videoShrink && g.encoder, true);
+}
+const coversShare = (level) => (mediaShares.covers || COVERS_USUAL)[level] ?? 1;
+const videosShare = (level) => (mediaShares.videos || VIDEOS_USUAL)[level] ?? 1;
+
+// What the media step brings, in bytes as copied, for the space bar; and as it is in the games' folders
 function mediaBytes() {
 	const w = state.games.media, m = mediaOf();
+	return (w.covers ? m.covers * coversShare(w.coverShrink ? w.coverLevel : "original") : 0)
+		+ (w.videos ? m.videos * (w.videoShrink && state.games.encoder !== null ? videosShare(w.videoLevel) : 1) : 0);
+}
+function mediaBytesFull() {
+	const w = state.games.media, m = mediaOf();
 	return (w.covers ? m.covers : 0) + (w.videos ? m.videos : 0);
+}
+// (none until it answers; one that can't answer has none to offer)
+function askEncoder() {
+	const g = state.games;
+	if (g.encoder !== undefined) return;
+	g.encoder = null;
+	invoke("video_encoder").then((e) => { g.encoder = e; render(); }, () => {});
 }
 
 // Each level's words (shrink.rs's CoverLevel, VideoLevel): a cover shrunk
@@ -8165,11 +8220,7 @@ function renderMedia() {
 	renderFolds();
 	renderMediaLooking();
 	const looked = mediaLooked();
-	if (g.encoder === undefined) {
-		// none until it answers; one that can't answer has none to offer
-		g.encoder = null;
-		invoke("video_encoder").then((e) => { g.encoder = e; renderMedia(); }, () => {});
-	}
+	askEncoder();
 	const enc = g.encoder;
 	// Before a look, or one that didn't read it: nothing to say yet
 	const known = (k) => g.scan && picked().length && looked[k] && w[k];
@@ -11607,13 +11658,43 @@ function scanStage(p) {
 	return "Processing " + gamesN(p.games) + ".";
 }
 
-// The look's stage as it began, to say how long the rest takes: its count
-// then and when, from which its pace (stages with a count of a total only)
+// How long the rest of the look's stage takes, by its pace over the last 15
+// seconds (stages with a count of a total only): the games read before go by
+// at once, so its pace from the start would say too little
 function scanPace(p) {
 	const g = state.games, now = Date.now();
-	if (!g.pace || g.pace.stage !== p.stage) g.pace = { stage: p.stage, at: now, from: p.done || 0 };
-	const went = p.done - g.pace.from, took = (now - g.pace.at) / 1000;
+	if (!g.pace || g.pace.stage !== p.stage || p.done < g.pace.was[g.pace.was.length - 1][1]) g.pace = { stage: p.stage, was: [[now, p.done || 0]] };
+	const was = g.pace.was;
+	if (was[was.length - 1][1] !== p.done) was.push([now, p.done]);
+	while (was.length > 2 && now - was[1][0] > 15000) was.shift();
+	const went = p.done - was[0][1], took = (now - was[0][0]) / 1000;
 	return p.total && went >= 3 && took >= 1.5 ? ((p.total - p.done) * took) / went : 0;
+}
+
+// How far the whole look is, for its ring: { known: whether its games are counted yet, frac, count, left (seconds),
+// long: a first look that takes minutes }. Each stage's part of it is about its share of the time (a backup's 15,341
+// games: 61 of 67 s reading them, the rest its card and media); the media looked for alone is a look of its own
+const INDEX_PARTS = { reading: [0, .9], sorting: [.9, .9], checking: [.9, .93], media: [.93, 1] };
+const INDEX_LONG = "Indexing a large backup takes several minutes the first time. It's saved for next time.";
+function indexAt() {
+	const g = state.games, p = g.progress, part = p && INDEX_PARTS[p.stage];
+	if (!part) return g.scanning ? { known: false } : { known: true, frac: g.indexFrac || 0, count: "", left: 0, long: !!g.indexLong };
+	const done = p.total ? Math.min(1, p.done / p.total) : 0;
+	let frac = g.mediaAlone ? done : part[0] + (part[1] - part[0]) * done;
+	// (several folders, each looked through in turn)
+	if (g.foldersAll > 1 && g.foldersLeft != null) frac = (g.foldersAll - g.foldersLeft + frac) / g.foldersAll;
+	// (never back: a playlist's discs come off the count once it's read)
+	g.indexFrac = Math.max(g.indexFrac || 0, frac);
+	const left = scanPace(p);
+	if (p.stage === "reading" && left >= 120) g.indexLong = true;
+	const all = p.total || p.games || 0;
+	return { known: true, frac: g.indexFrac, count: Math.min(p.total ? p.done + 1 : all, all).toLocaleString() + " of " + all.toLocaleString(), left, long: !!g.indexLong };
+}
+
+// The footer's message while a large backup is looked through for the first time (marquee.js), on every page
+function renderIndexNote() {
+	const g = state.games, say = (g.scanning || g.mediaLooking) && g.indexLong ? INDEX_LONG : "";
+	if ($("note-index").textContent !== say) $("note-index").textContent = say;
 }
 
 // The covers and videos look, in their pane, while the table is up: how far
@@ -11736,7 +11817,8 @@ listen("prefetch", (e) => {
 });
 listen("scanning", (e) => {
 	state.games.progress = e.payload;
-	if (e.payload.stage === "looking") { state.games.indexFiles = e.payload.files; renderStatus(); }
+	if (e.payload.stage === "looking") state.games.indexFiles = e.payload.files;
+	renderStatus();
 	if (state.step === "games") { renderWait(); renderMediaLooking(); }
 });
 listen("games-copied", (e) => { state.games.copied = e.payload; });
@@ -12779,6 +12861,7 @@ function demo() {
 				}
 				return new Promise((ok) => setTimeout(() => ok({ items, skipped, rows, notes: [] }), 400));
 			}
+			case "media_shares": return new Promise((ok) => setTimeout(() => ok(args.videos ? { light: .9, balanced: .83, small: .67, smallest: .56 } : { original: 1, lossless: .8, sharp: .45, balanced: .35, smallest: .22 }), args.videos ? 1500 : 400));
 			case "import_art_shares": return new Promise((ok) => setTimeout(() => ok({ png: { original: 1, lossless: 0.8, sharp: 0.45, balanced: 0.35, smallest: 0.22 }, jpeg: { original: 1.4, lossless: 1.4, sharp: 0.7, balanced: 0.55, smallest: 0.35 } }), 500));
 			case "import_backup_parent": return Promise.resolve(["/Users/you/Documents/ZyperOS Backups", /[?&]tight/.test(location.search) ? 41e9 : 182536110080]);
 			case "import_pick_folder": return Promise.resolve("/Users/you/Documents/ZyperOS Backups/NextUI card 2026-12-20");

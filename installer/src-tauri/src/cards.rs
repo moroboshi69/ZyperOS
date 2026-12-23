@@ -1222,7 +1222,9 @@ fn described(out: &[u8]) -> Option<Described> {
 }
 
 pub fn list() -> Vec<Card> {
-    system::list()
+    let all = system::list();
+    crate::kept::cards(&all);
+    all
 }
 
 /// A card just written here with its games partition (Add games now):

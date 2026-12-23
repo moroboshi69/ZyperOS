@@ -120,6 +120,14 @@ impl Reader {
         format!("/{}", path.trim_matches('/'))
     }
 
+    /// Every kept folder of a network share checked before a reading goes
+    /// through all of them (shareindex.rs)
+    pub fn ahead(&self) {
+        if let Reader::Folder(root) = self {
+            crate::shareindex::ahead(root, &|| false);
+        }
+    }
+
     /// The names in a folder, sorted; the ._ files macOS leaves and
     /// .DS_Store left out. A folder that isn't there has none
     pub fn list(&self, dir: &str) -> Vec<Entry> {

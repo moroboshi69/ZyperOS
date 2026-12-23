@@ -168,8 +168,8 @@ checksum = "ac07cdecf99051d9a5238b80f35af32cdeba5b336e55d957b318b50137e18da5"
 
 [[package]]
 name = "beehive"
-version = "0.2.39"
-source = "git+https://github.com/moroboshi69/beehive?rev=f1e0bb2b9a484daa535e1dd546454ac0b1256fab#f1e0bb2b9a484daa535e1dd546454ac0b1256fab"
+version = "0.2.41"
+source = "git+https://github.com/moroboshi69/beehive?rev=d898ef8dea09de3f6ba58f887438b9d3829b73eb#d898ef8dea09de3f6ba58f887438b9d3829b73eb"
 dependencies = [
  "anyhow",
  "chd",

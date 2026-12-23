@@ -203,6 +203,21 @@ pub fn cover_shares(list: &[String], read: &dyn Fn(&str) -> Result<Vec<u8>, Stri
     CoverShares { png: one(false), jpeg: one(true) }
 }
 
+/// cover_shares' of the pictures `list` (each with its bytes), PNGs and
+/// JPEGs as one, by how many bytes of each there are
+pub fn covers_share(list: &[(PathBuf, u64)]) -> std::collections::BTreeMap<&'static str, f64> {
+    let names: Vec<String> = list.iter().map(|f| f.0.to_string_lossy().into_owned()).collect();
+    let s = cover_shares(&names, &|p| std::fs::read(p).map_err(|e| e.to_string()));
+    let bytes = |jpeg: bool| list.iter().filter(|f| is_jpeg(&f.0) == jpeg).map(|f| f.1).sum::<u64>() as f64;
+    let (png, jpeg) = (bytes(false), bytes(true));
+    let mut out = std::collections::BTreeMap::new();
+    for l in s.png.keys().chain(s.jpeg.keys()) {
+        // (a kind that couldn't be read at all: as it is)
+        out.insert(*l, (png * s.png.get(l).unwrap_or(&1.0) + jpeg * s.jpeg.get(l).unwrap_or(&1.0)) / (png + jpeg).max(1.0));
+    }
+    out
+}
+
 /// The size a picture of `w` by `h` is drawn at, at most: its longest edge
 /// COVER_EDGE, never larger than it is
 fn drawn(w: u32, h: u32) -> (u32, u32) {
@@ -609,6 +624,68 @@ pub fn film(src: &Path, bw: u32, bh: u32, cache: &Path) -> Result<PathBuf, Strin
     made(src, How { bw, bh, crf: 23, vmax: Some(vmax), abr: 128 }, &format!("x264-film-{bw}x{bh}"), cache)
 }
 
+/// How many videos video_shares makes, to know the rest by
+const VIDEO_SAMPLE: usize = 24;
+
+/// The share of their size box art videos are left at, at each level: from
+/// up to VIDEO_SAMPLE of `list` (each with its bytes), taken evenly through
+/// their bytes, so a big one counts as much as its size, and made as a copy
+/// would make them. Each one's kept (kept.rs). None where none could be made
+pub fn video_shares(list: &[(PathBuf, u64)], cache: &Path) -> std::collections::BTreeMap<&'static str, f64> {
+    use rayon::prelude::*;
+    let levels = [VideoLevel::Light, VideoLevel::Balanced, VideoLevel::Small, VideoLevel::Smallest];
+    let sample = by_bytes(list, VIDEO_SAMPLE);
+    let made: Vec<(Vec<f64>, usize)> = sample.par_iter().filter_map(|(i, times)| {
+        let (src, bytes) = &list[*i];
+        crate::kept::of("video shares", &[src], || match levels.iter().map(|l| sample_share(src, *bytes, *l, cache)).collect::<Result<Vec<f64>, String>>() {
+            Ok(s) => Some(s),
+            Err(e) => {
+                log_line!("a video's size made smaller: {}: {e}", src.display());
+                None
+            }
+        }).filter(|s| s.len() == levels.len()).map(|s| (s, *times))
+    }).collect();
+    let n: usize = made.iter().map(|m| m.1).sum();
+    if n == 0 {
+        return Default::default();
+    }
+    levels.iter().enumerate().map(|(k, l)| (l.name(), made.iter().map(|(s, times)| s[k] * *times as f64).sum::<f64>() / n as f64)).collect()
+}
+
+/// `n` places taken evenly through the bytes of `list`, or every file where
+/// there are no more: which file each is in, and how many are in it
+fn by_bytes(list: &[(PathBuf, u64)], n: usize) -> Vec<(usize, usize)> {
+    let total: u64 = list.iter().map(|f| f.1).sum();
+    let mut out: Vec<(usize, usize)> = Vec::new();
+    let (mut i, mut end) = (0, list.first().map_or(0, |f| f.1));
+    for k in (0..n as u64).filter(|_| total > 0) {
+        let at = total * (2 * k + 1) / (2 * n as u64);
+        while at >= end {
+            i += 1;
+            end += list[i].1;
+        }
+        match out.last_mut() {
+            Some((j, times)) if *j == i => *times += 1,
+            _ => out.push((i, 1)),
+        }
+    }
+    out
+}
+
+/// What a copy of `src` at `level` leaves of its `bytes`: made, looked at
+/// and deleted; all of them where it comes out no smaller (made keeps `src`)
+fn sample_share(src: &Path, bytes: u64, level: VideoLevel, cache: &Path) -> Result<f64, String> {
+    let dir = cache.join("samples");
+    std::fs::create_dir_all(&dir).map_err(|e| format!("Making {}: {e}", dir.display()))?;
+    let name: String = Sha256::digest(src.to_string_lossy().as_bytes())[..8].iter().map(|b| format!("{b:02x}")).collect();
+    let to = dir.join(format!("{name}-{}.mp4", level.name()));
+    let left = encode(src, &to, level.how(), cache).and_then(|_| len(&to));
+    if to.exists() {
+        std::fs::remove_file(&to).map_err(|e| format!("Removing {}: {e}", to.display()))?;
+    }
+    Ok((left? as f64 / bytes.max(1) as f64).min(1.0))
+}
+
 fn made(src: &Path, how: How, tag: &str, cache: &Path) -> Result<PathBuf, String> {
     let to = kept(cache, src, tag, "mp4")?;
     if to.is_file() {
@@ -684,6 +761,30 @@ fn encode(src: &Path, out: &Path, how: How, cache: &Path) -> Result<(), String> 
 #[cfg(test)]
 mod video_tests {
     use super::*;
+
+    #[test]
+    fn a_sample_taken_by_bytes() {
+        let l = |b: &[u64]| b.iter().map(|n| (PathBuf::from("v"), *n)).collect::<Vec<_>>();
+        assert_eq!(by_bytes(&l(&[10, 10, 10, 10]), 4), [(0, 1), (1, 1), (2, 1), (3, 1)]);
+        // (one of half of all the bytes is half of the sample; one of none is never in it)
+        assert_eq!(by_bytes(&l(&[0, 20, 10, 10]), 4), [(1, 2), (2, 1), (3, 1)]);
+        assert_eq!(by_bytes(&l(&[5]), 3), [(0, 3)]);
+        assert!(by_bytes(&l(&[]), 3).is_empty() && by_bytes(&l(&[0, 0]), 3).is_empty());
+    }
+
+    /// The videos in the folder ZYPEROS_TEST_VIDEOS names, by the sample
+    #[test]
+    #[ignore]
+    fn real_videos_shares() {
+        let dir = PathBuf::from(std::env::var("ZYPEROS_TEST_VIDEOS").expect("ZYPEROS_TEST_VIDEOS"));
+        let mut list: Vec<(PathBuf, u64)> = std::fs::read_dir(&dir).unwrap().flatten().filter(|e| e.path().extension().is_some_and(|x| x == "mp4"))
+            .map(|e| (e.path(), e.metadata().unwrap().len())).collect();
+        list.sort();
+        let t = std::time::Instant::now();
+        let cache = std::env::temp_dir().join(format!("zyperos-video-shares-{}", std::process::id()));
+        println!("{} videos: {:?} in {:.1?}", list.len(), video_shares(&list, &cache), t.elapsed());
+        std::fs::remove_dir_all(&cache).unwrap();
+    }
 
     #[test]
     fn a_video_fits_its_box_at_its_own_shape() {

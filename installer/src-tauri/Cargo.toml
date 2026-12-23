@@ -41,7 +41,7 @@ zip = { version = "9.5", default-features = false, features = ["deflate-flate2-z
 # disc is, a .hive's system, multi-disc games' playlists, and the .hive and
 # .chd files the Compress step makes (a PSP disc's DVD .chd too); the same
 # commit mk/build-beehive.sh builds Beehive from, or newer
-beehive = { git = "https://github.com/moroboshi69/beehive", rev = "f1e0bb2b9a484daa535e1dd546454ac0b1256fab" }
+beehive = { git = "https://github.com/moroboshi69/beehive", rev = "d898ef8dea09de3f6ba58f887438b9d3829b73eb" }
 # Pieces of a disc compressed as its .chd's are, to know that .chd's size
 # before it is made (convert.rs, chd_share), with Beehive's version and
 # features; and a PSP disc's DVD .chd read back (its test)
