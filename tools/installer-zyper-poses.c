@@ -102,8 +102,8 @@ int main(void)
 	}
 	/* Skidding to a stop: braced, leaning back, his ears flying forward */
 	for (i = 0; i < 4; i++) {
-		p = rest(); p.gait = ZY_BODY_RUN; p.phase = 0.5f; p.rock = -0.22f + 0.05f * i; p.pitch = 0.8f;
-		p.pant = 1; p.ear = 1; p.squash = 0.9f;
+		p = rest(); p.duck = 0.42f - 0.07f * i; p.rock = -0.2f + 0.05f * i; p.pitch = 0.8f;
+		p.pant = 1; p.ear = 1;
 		body("skid", i, &p, i * 40);
 	}
 	/* At a dog show: stacked, legs square, chin up, still; his chest

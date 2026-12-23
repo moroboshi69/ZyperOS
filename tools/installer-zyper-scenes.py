@@ -257,11 +257,18 @@ GROUND = 41
 W = 100
 
 
+def run_at(cells):
+    """His running picture once he has gone that far: a gallop's step is 26 cells"""
+    return int(abs(cells) / 26.1 * 8) % 8
+
+
 def walk(frames, name, n, x0, x1, steps, still=(), flip=False, carry=None):
     """Zyper walking from x0 to x1 in steps frames, his frames cycling"""
+    # (two cells of ground a frame, his picture by the ground gone by: his paws stay where they are put)
+    steps = max(2, math.ceil(abs(x1 - x0) / 2) + 1)
     for i in range(steps):
-        x = round(x0 + (x1 - x0) * i / max(1, steps - 1))
-        f = "%s-%d" % (name, (len(frames) + i) % n)
+        x = round(x0 + (x1 - x0) * i / (steps - 1))
+        f = "%s-%d" % (name, abs(x - x0) % 12)
         layers = list(still) + [lay("Z:" + f, x, 0, flip)]
         frames.append(layers)
 
@@ -282,23 +289,24 @@ def bones():
         return nx, ny
 
     def trip_in(k, pile, stop):
-        if k < 3:
+        if k < 1:
             walk(f, "carry-bone", 8, -26, stop, 7, pile)
         else:   # excited now: running
-            steps = 5
+            steps = math.ceil((stop + 30) / 6.5) + 1
             for i in range(steps):
                 x = round(-30 + (stop + 30) * i / (steps - 1))
-                nm = "runcarry-%d" % (i % 8)
+                nm = "runcarry-%d" % run_at(x + 30)
                 nx, ny = run_with(nm)
                 f.append(pile + [lay("Z:" + nm, x, 0), lay(BONE, x + nx - 3, ny - 1)])
 
     def trip_out(k, pile, stop):
-        if k < 3:
+        if k < 1:
             walk(f, "walk", 8, stop, -26, 7, pile, flip=True)
         else:
-            for i in range(5):
-                x = round(stop + (-34 - stop) * i / 4)
-                f.append(pile + [lay("Z:run-%d" % (i % 8), x, 0, True)])
+            steps = math.ceil((stop + 34) / 6.5) + 1
+            for i in range(steps):
+                x = round(stop + (-34 - stop) * i / (steps - 1))
+                f.append(pile + [lay("Z:run-%d" % run_at(stop - x), x, 0, True)])
 
     for k in range(len(PILE)):
         pile = [lay(b, x, y) for x, y, b in PILE[:k]]
@@ -319,11 +327,14 @@ def bones():
         f.append(pile + [lay("Z:bow-%d" % i, zx, 0)])
     # zoomies: flat out across and back, twice
     for lap in range(2):
-        for i in range(6):
-            # (the first lap from where he bowed: he had hopped 20 back to start it)
-            f.append(pile + [lay("Z:run-%d" % (i % 8), zx + i * 8 if lap == 0 else -10 + i * 10, 0, False)])
-        for i in range(6):
-            f.append(pile + [lay("Z:run-%d" % (i % 8), 50 - i * 10, 0, True)])
+        # (the first lap from where he bowed: he had hopped 20 back to start it)
+        a = zx if lap == 0 else 0
+        for i in range(8):
+            f.append(pile + [lay("Z:run-%d" % run_at(i * 6.5), round(min(52, a + i * 6.5)), 0, False)])
+        for i in range(9):
+            f.append(pile + [lay("Z:run-%d" % run_at(i * 6.5), round(52 - i * 6.5), 0, True)])
+    # (back to where he stops)
+    walk(f, "walk", 8, 0, zx, 0, pile)
     # chasing his tail: round and round
     for i in range(12):
         f.append(pile + [lay("Z:shake-%d" % (i % 6), zx, 0, i % 4 in (1, 2))])
@@ -360,8 +371,9 @@ def bones():
         z_ = lay("Z:flop-%d" % (i % 6), zx, 0)
         f.append(layers + [z_])
     # all gone: off he runs, to where he comes in with the first one
-    for i in range(5):
-        f.append([lay("Z:run-%d" % (i % 8), round(zx + (-26 - zx) * (i + 1) / 5), 0, True)])
+    for i in range(1, 9):
+        x = round(zx - i * 6.5)
+        f.append([lay("Z:run-%d" % run_at(zx - x), x, 0, True)])
     return {"ms": 70, "frames": f}
 
 
@@ -1026,9 +1038,7 @@ def best_in_show():
     pod = [lay(PODIUM, PX, GROUND + 1 - PODIUM_H)]
     SX = 6                                    # where he stands to be judged
     # trots in, head high
-    for i in range(12):
-        x = round(-44 + (SX + 44) * i / 11)
-        f.append(pod + [lay("Z:prance-%d" % (i % 8), x, 0)])
+    walk(f, "prance", 8, -44, SX, 0, pod)
     for i in range(8):
         f.append(pod + [lay("Z:show-%d" % (i % 6), SX, 0)])
     nx, ny = nose(pose("show-0"))
@@ -1090,8 +1100,8 @@ def best_in_show():
     x = DX
     i = 0
     while x < W or conf:
-        x += 7
-        f.append(falling(pod + ([lay("Z:prance-%d" % (i % 8), x, 0), lay(ROSETTE, x + 34, ry)] if x < W else [])))
+        x += 2
+        f.append(falling(pod + ([lay("Z:prance-%d" % ((x - DX) % 12), x, 0), lay(ROSETTE, x + 34, ry)] if x < W else [])))
         i += 1
     return {"ms": 70, "frames": f}
 
@@ -1199,6 +1209,13 @@ def files():
     out = {}
     for n, p in NEW.items():
         out["pose-" + n + ".svg"] = p.svg("Zyper")
+        if n.startswith("runcarry-"):
+            nx, ny = nose(p)
+            for kind, rows, dy in iz.PROPS + (("card", iz.SD, iz.SD and len(iz.CART) - len(iz.SD) - 2), ("game", iz.CART, 1)):
+                q = p.copy()
+                q.put(rows, nx - 3, ny + dy)
+                q.w = p.w + (4 if kind in ("card", "game") else 9)
+                out["dash-" + kind + "-" + n.split("-")[1] + ".svg"] = q.svg("Zyper")
     used = {l[0] for s in scenes.values() for f in s["frames"] for l in f}
     for n, p in sprites.items():
         if "zyper/scene-" + n + ".svg" in used:

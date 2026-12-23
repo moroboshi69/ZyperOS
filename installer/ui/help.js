@@ -16,7 +16,7 @@
 	const noGames = () => qa(".go[data-sx-add], .go[data-mk-add]").some(shown);
 	// during a migration's Advanced page (migration.js): what the old files are, named as its view switch names them
 	const migrating = () => !!(window.zMigViews && window.zMigViews());
-	const oldOne = () => /^Backup/.test(window.zMigViews().add) ? "the backup" : "the old card";
+	const oldOne = () => /^Backup/.test(window.zMigViews().add) ? "the backup" : window.zFrom();
 	// a step: its title, how it's done (words, chips), and whether it's done (true or false; null: it's optional)
 	const next = { t: "Next page", how: () => "Click " + NEXT() + ".", done: () => false };
 	const PAGES = {
@@ -38,11 +38,12 @@
 		source: () => [{ t: "Choose which ZyperOS", how: () => "The latest release is already chosen. Most people keep it.", done: nextOn }, next],
 		board: () => [{ t: "Choose your board", how: () => "Choose the one that matches your R36S.", done: nextOn }, next],
 		"imp-src": () => [
-			{ t: "Insert the old card", how: () => "Or use 'Choose a folder…' for a backup on this computer.", done: null },
-			{ t: "Choose what you're migrating from", how: () => "Click the system that's on the old card.", done: nextOn },
+			{ t: "Insert the card you're migrating from", how: () => "Or use 'Choose a folder…' for a backup on this computer.", done: null },
+			{ t: "Choose what you're migrating from", how: () => "Click its system.", done: nextOn },
 			next],
-		"imp-backup": () => [{ t: "Back up the old card", how: () => "It's copied to this computer first, then to the new card.", done: nextOn }, next],
+		"imp-backup": () => [{ t: "Back up " + window.zFrom(), how: () => "It's copied to this computer first, then to the card you're migrating to.", done: nextOn }, next],
 		"imp-sum": () => [
+			{ t: "Check where it's copied from", how: () => "The card you're migrating from is found by itself. Click " + chip("Change", ".imp-from .link") + " for a backup.", done: () => true },
 			{ t: "Check what's copied", how: () => "Each row that's on is copied. Turn off what you don't want.", done: () => true },
 			{ t: "If it doesn't fit", how: () => "The bar turns red. Switch off systems with " + chip("Systems", ".imp-sys-b") + ", or choose games one by one in 'Advanced'.", done: nextOn },
 			next],
@@ -67,7 +68,6 @@
 			{ t: "Each tab compresses its own", how: () => "'Games', 'Audio and Video' and 'Artwork'. Each tab says what it saves.", done: null },
 			{ t: "Games", how: () => "Turn on 'Compress' in the 'Games' tab. Each game gets the best kind: '.hive' is smallest and plays in the Beehive cores, '.chd' plays everywhere. Change one in its row only if you need to.", done: null },
 			{ t: "Sound", how: () => "With compression on, 'Game Audio Quality' at 'Handheld' suits the speaker. Slide it right for headphones.", done: null },
-			{ t: "Compressed copies", how: () => "Deleted after copying, or kept in a folder so next time's faster.", done: null },
 			next],
 		summary: () => PAGES.review(),
 		review: () => [

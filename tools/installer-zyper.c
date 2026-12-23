@@ -67,13 +67,13 @@ int main(void)
 	}
 
 	/* Walking, his tongue out and his tail going */
-	for (i = 0; i < 8; i++) {
-		p = rest(); p.gait = ZY_BODY_WALK; p.phase = i / 4.0f; p.wag = 1; p.pant = 1;
+	for (i = 0; i < 12; i++) {
+		p = rest(); p.gait = ZY_BODY_WALK; p.phase = i / 6.0f; p.wag = 1; p.pant = 1;
 		body("walk", i, &p, i * 90);
 	}
 	/* Walking with something in his mouth: the tongue in */
-	for (i = 0; i < 8; i++) {
-		p = rest(); p.gait = ZY_BODY_WALK; p.phase = i / 4.0f; p.wag = 1;
+	for (i = 0; i < 12; i++) {
+		p = rest(); p.gait = ZY_BODY_WALK; p.phase = i / 6.0f; p.wag = 1;
 		body("carry", i, &p, i * 90);
 	}
 	for (i = 0; i < 8; i++) {
@@ -112,8 +112,8 @@ int main(void)
 	}
 	/* The working screen's scenes (installer/ui/scenes.js), from the same
 	 * pose's other fields. Sniffing along: walking slowly, nose down */
-	for (i = 0; i < 8; i++) {
-		p = rest(); p.gait = ZY_BODY_WALK; p.phase = i / 4.0f; p.pitch = -1; p.wag = 0.6f; p.ear = 0.2f;
+	for (i = 0; i < 12; i++) {
+		p = rest(); p.gait = ZY_BODY_WALK; p.phase = i / 6.0f; p.pitch = -1; p.wag = 0.6f; p.ear = 0.2f;
 		body("sniff", i, &p, i * 90);
 	}
 	/* The play bow, wagging */
@@ -148,8 +148,8 @@ int main(void)
 		body("look", i, &p, i * 48);
 	}
 	/* Prancing, his head high, his mouth shut on what he carries */
-	for (i = 0; i < 8; i++) {
-		p = rest(); p.gait = ZY_BODY_WALK; p.phase = i / 4.0f; p.wag = 1; p.pitch = 0.5f;
+	for (i = 0; i < 12; i++) {
+		p = rest(); p.gait = ZY_BODY_WALK; p.phase = i / 6.0f; p.wag = 1; p.pitch = 0.5f;
 		body("prance", i, &p, i * 80);
 	}
 	/* Tired: lying down, eyes shut, his head going down */

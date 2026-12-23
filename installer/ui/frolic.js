@@ -9,6 +9,13 @@
 //   z.cheer()   a game done            z.nap(true|false)   paused or not
 "use strict";
 
+// His walking or running picture once he has covered `cells` of ground (a cell: one of his pictures' own): a walk's step
+// is 12 cells in 12 pictures, a gallop's 26.1 in 8 (src/zyperbody.c). null: a pose that doesn't travel, or creeps
+function zyStep(pose, cells) {
+	if (/^(run|pose-runcarry|dash-\w+)$/.test(pose)) return Math.floor(Math.abs(cells) / 26.1 * 8) % 8;
+	return /^(walk|prance|sniff|carry-\w+)$/.test(pose) ? Math.floor(Math.abs(cells)) % 12 : null;
+}
+
 class Frolic {
 	constructor(box) {
 		this.box = box;
@@ -56,6 +63,9 @@ class Frolic {
 	// ---- drawing --------------------------------------------------------
 
 	put(pose, f) {
+		if (this.lx !== undefined) this.gone = (this.gone || 0) + Math.abs(this.x - this.lx) / this.cell;
+		this.lx = this.x;
+		const st = pose === "sniff" ? null : zyStep(pose, this.gone || 0); if (st !== null) f = st;
 		const list = this.frames[pose];
 		const src = list[((f % list.length) + list.length) % list.length];
 		if (this.img.getAttribute("src") !== src) this.img.setAttribute("src", src);
@@ -145,10 +155,10 @@ class Frolic {
 				this.x += this.dir * 7; this.put("run", f++);
 				if (!(await this.wait(45, me))) return false;
 			}
-			// the skid: his legs braced (one run frame), slowing, dust off his paws
+			// the skid: his legs braced, slowing, dust off his paws
 			for (let k = 0, v = 6; k < 6; k++, v *= 0.6) {
 				this.x = Math.max(0, Math.min(this.room, this.x + this.dir * v));
-				this.put("run", 2);
+				this.put("pose-skid", Math.min(3, k));
 				if (k % 2 === 0) this.puff(this.x + (this.dir > 0 ? this.w * 0.2 : this.w * 0.8));
 				if (!(await this.wait(60, me))) return false;
 			}
@@ -308,5 +318,5 @@ class Frolic {
 }
 // Each pose's frames (app.js's ZYPER has the same), and his feet's height
 // over the scene's bottom: on its far ground, behind the bees
-Frolic.FRAMES = { run: 8, walk: 8, jump: 8, wag: 6, dig: 6, fly: 6, sleep: 6, tired: 6 };
+Frolic.FRAMES = { run: 8, walk: 12, "pose-skid": 4, jump: 8, wag: 6, dig: 6, fly: 6, sleep: 6, tired: 6 };
 Frolic.GROUND = 4;

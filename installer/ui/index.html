@@ -18,6 +18,7 @@
      map into the CSP's script-src at build time, as it does every inline
      script. A web view with no import maps or no WebGL shows the posters -->
 <script type="importmap">{ "imports": { "three": "./vendor/three/build/three.module.js", "three/addons/": "./vendor/three/examples/jsm/" } }</script>
+<link rel="stylesheet" href="stages.css">
 </head>
 <body>
 <header class="top" data-tauri-drag-region>
@@ -456,17 +457,16 @@
 		<p class="sec-total" id="compress-off" hidden></p>
 		<div id="compress-opts">
 			<div class="group" id="make-card">
-				<h2>Make <span class="sys-count" id="make-count"></span></h2>
-				<label class="check"><input type="radio" name="make" value="hive" id="make-hive"><span>.hive <span class="hint">Powered by Beehive: the smallest, for the Beehive cores</span></span></label>
-				<label class="check"><input type="radio" name="make" value="chd" id="make-chd"><span>.chd <span class="hint">A compressed disc image</span></span></label>
+				<h2>Format <span class="sys-count" id="make-count" hidden></span></h2>
+				<label class="check"><input type="radio" name="make" value="hive" id="make-hive"><span>.hive</span></label>
+				<label class="check"><input type="radio" name="make" value="chd" id="make-chd"><span>.chd</span></label>
+				<h2 id="quality-head">Game Audio Quality <span class="sys-count" id="quality-name"></span></h2>
 			</div>
 			<!-- The music in .hive games only: not .chd games, nor Audio and Video -->
 			<div class="group" id="quality-card">
-				<h2 id="quality-head">Game Audio Quality <span class="sys-count" id="quality-name"></span></h2>
 				<input type="range" id="quality" min="0" max="6" step="1" aria-label="Game Audio Quality">
 				<div class="quality-ticks" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
-				<div class="quality-ends" aria-hidden="true"><span>Smaller files</span><span>Better sound</span></div>
-				<div class="quality-descs" id="quality-descs"></div>
+				<div class="quality-ends one"><span>Smaller files</span><div class="quality-descs" id="quality-descs"></div><span>Better sound</span></div>
 			</div>
 			<div class="group">
 				<div class="list" id="compress-list"></div>
@@ -486,13 +486,6 @@
 		</div></div>
 		<!-- For every file compressed: then, how each is checked -->
 		<div class="compress-end">
-			<div class="group">
-				<h2>After they're on the card</h2>
-				<label class="check"><input type="radio" name="keep" value="no" id="keep-no"><span>Delete the compressed copies</span></label>
-				<label class="check"><input type="radio" name="keep" value="yes" id="keep-yes"><span>Keep them in <button class="link" type="button" id="keep-pick">a folder</button></span></label>
-				<!-- Asked here, before the copy, not during it: a game compressed before and kept in the folder is used -->
-				<label class="check sub" id="reuse-row"><input type="checkbox" id="reuse-kept" checked><span>Use copies made before</span></label>
-			</div>
 			<label class="check" id="verify-row"><input type="checkbox" id="verify-copies"><span>Verify copied files (slower)</span></label>
 		</div>
 		<p class="hint" id="compress-zip" hidden></p>
@@ -714,11 +707,17 @@
 <script src="sfx.js"></script>
 <script src="app.js"></script>
 <script src="addfiles.js"></script>
+<script src="zybody.js"></script>
+<script src="hoard.js"></script>
 <script src="migration.js"></script>
 <script src="help.js"></script>
 <script src="tips.js"></script>
 <script src="saves.js"></script>
 <script src="marquee.js"></script>
 <script src="beehive/dance.js"></script>
+<script src="stages.js"></script>
+<script src="setup.js"></script>
+<script src="run.js"></script>
+<script src="visits.js"></script>
 </body>
 </html>

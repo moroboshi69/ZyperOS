@@ -22,7 +22,7 @@
 		["#basic-art", "Covers for your games, from a free box art library, downloaded as they're copied"],
 		// Add Files, Advanced: the lists
 		['input[aria-label^="Add every "], input[aria-label^="Add all of "]', "Selects or clears everything in this group"],
-		['input[data-av-itick], input[data-av-tick], .gt input[type=checkbox][aria-label^="Add "], .sys.game input[data-add]', "Selected ones are copied to the card"],
+		['input[data-av-itick], input[data-av-tick], .gt input[type=checkbox][aria-label^="Add "]', "Selected ones are copied to the card"],
 		['[aria-label^="Show the discs of "]', "Shows each disc of this game"],
 		["#games-left-title", "Files found that can't be copied, and why"],
 		['input[aria-label^="Copy "]', "Selected ones are copied to the card's Bios folder"],

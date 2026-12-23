@@ -16,6 +16,11 @@
 	// the note's words, read out as they change: the note itself is off the screen, and the line's own copies would be
 	// read twice, and again each time it's rebuilt
 	const said = document.createElement("p"); said.className = "mq-said"; said.setAttribute("aria-live", "polite"); document.body.append(said);
+	let lead = null, dogs = new Map();
+	// (the first one belongs to the page, whichever of the footer messages it is)
+	const idOf = (m) => m === lead ? "lead" : m.id || m.textContent;
+	const dogOf = (m) => { const k = idOf(m); if (!dogs.has(k)) dogs.set(k, dogs.size); return dogs.get(k); };
+	view.style.position = "relative";
 	let key = "", turn = null, held = false, anims = [], running = false, page = null;
 	// the messages still on their way in, by their words
 	const flying = new Set();
@@ -31,7 +36,7 @@
 	// a message's copy for the band: its words, and its buttons as stand-ins that click the real ones
 	const copyOf = (m) => {
 		const s = document.createElement("span"); s.className = "mq-m";
-		s.dataset.t = m.textContent;
+		s.dataset.t = m.textContent; s.dataset.k = idOf(m);
 		const c = m.cloneNode(true), sel = "button, a";
 		const real = m.matches(sel) ? [m] : [...m.querySelectorAll(sel)], made = c.matches(sel) ? [c] : [...c.querySelectorAll(sel)];
 		made.forEach((b, i) => { if (real[i] && real[i].id) b.dataset.mqOf = real[i].id; b.removeAttribute("id"); b.classList.remove("mq-off"); b.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); real[i] && real[i].click(); }); });
@@ -45,8 +50,8 @@
 		const body = document.createElement("span"); body.className = "mq-body"; body.append(...nodes);
 		s.replaceChildren(...head, body, ...tail);
 		// the note's look: a warning's color; still waiting on something, its spinner before it
+		s.classList.toggle("warn", m.classList.contains("warn"));
 		if (m.id === "note") {
-			s.classList.toggle("warn", m.classList.contains("warn"));
 			const sp = $$("note-spin");
 			if (sp && !sp.hidden) { const i = document.createElement("i"); i.className = "spin mq-spin"; i.setAttribute("aria-hidden", "true"); s.prepend(i); }
 		}
@@ -57,9 +62,10 @@
 	// Every one of them faces right as drawn, so each is turned to face the way the line goes; each is drawn low in his
 	// frame, so each is raised by his own drawing's middle (measured over all his frames) to sit centered in the line.
 	// [name, frames, ms a frame, width as drawn, his drawing's middle (of 42), flies]
-	const ZY = [["walk", 8, 110, 48, 28], ["carry-bone", 8, 110, 57, 27.5], ["fly", 6, 90, 48, 25.5, true], ["prance", 8, 110, 48, 27.5],
-		["carry-card", 8, 110, 52, 28], ["run", 8, 70, 48, 27], ["carry-sock", 8, 110, 57, 27.5], ["carry-game", 8, 110, 52, 28],
-		["pose-runcarry", 8, 70, 48, 26.5], ["carry-paper", 8, 110, 57, 27.5], ["carry-boot", 8, 110, 57, 27.5]];
+	// (the line goes at 90 of his cells a second: a run, so he runs, with each thing he carries)
+	const ZY = [["run", 8, 70, 48, 27], ["dash-bone", 8, 70, 57, 26.5], ["fly", 6, 90, 48, 25.5, true], ["dash-paper", 8, 70, 57, 26.5],
+		["dash-card", 8, 70, 52, 26.5], ["pose-runcarry", 8, 70, 48, 26.5], ["dash-sock", 8, 70, 57, 26.5],
+		["dash-game", 8, 70, 52, 26.5], ["dash-boot", 8, 70, 57, 26.5]];
 	const dot = (i) => { const s = document.createElement("span"); s.className = "mq-sep";
 		const [n, , , wd, mid, flies] = ZY[i % ZY.length], z = document.createElement("img");
 		z.dataset.mqz = i % ZY.length; z.src = "zyper/" + n + "-0.svg"; z.alt = ""; z.width = wd / 2; z.height = 21;
@@ -71,7 +77,6 @@
 	// the line slows, and standing as it stands. His stride as the app has him walk on the card page (carry-card, 97px a
 	// second at 170px wide, 110ms a frame): 26 of his drawing's units a step cycle; running, his legs reach about twice as
 	// far (run's frames), 52 (likely, by eye). Super Zyper flies on by time. None under Reduce motion, as the app's
-	const STRIDE = { run: 52, "pose-runcarry": 52 };
 	const legs = () => {
 		if (!still() && !band.hidden) {
 			const now = performance.now();
@@ -79,7 +84,7 @@
 				const [n, f, ms, , , flies] = ZY[+z.dataset.mqz], x = z.getBoundingClientRect().left;
 				if (z._x !== undefined) z._d = (z._d || 0) + Math.abs(x - z._x) * 2;	// (in his drawing's units: he's at half size)
 				z._x = x;
-				const i = flies ? Math.floor(now / ms) % f : Math.floor((z._d || 0) / ((STRIDE[n] || 26) / f)) % f;
+				const i = flies ? Math.floor(now / ms) % f : zyStep(n, z._d || 0);
 				const src = "zyper/" + n + "-" + i + ".svg";
 				if (z.getAttribute("src") !== src) z.setAttribute("src", src);
 			}
@@ -89,8 +94,8 @@
 	requestAnimationFrame(legs);
 	// (trail: a dot after the last one too, so the next cycle follows it as the next message would)
 	const group = (msgs, trail) => { const g = document.createElement("span"); g.className = "mq-g";
-		msgs.forEach((m, i) => { if (i) g.append(dot(i - 1)); g.append(copyOf(m)); });
-		if (trail) g.append(dot(msgs.length - 1));
+		msgs.forEach((m, i) => { if (i) g.append(dot(dogOf(m))); g.append(copyOf(m)); });
+		if (trail) g.append(dot(dogOf(msgs[0])));
 		return g; };
 	const tick = () => {
 		const foot = $$("bottom"), note = $$("note"), back = $$("back"), next = $$("next"), nb = $$("pending-n"), work = $$("work-ctl");
@@ -100,7 +105,7 @@
 		const more = $$("note-more");
 		const keys = $$("note-key"), last = $$("restore-last"), mig = $$("imp-mig-note"), cardSay = $$("note-card");
 		const pickM = $$("note-pick"), lockM = $$("note-lock"), lastM = $$("note-last");
-		const msgs = working ? [] : [note.textContent.trim() ? note : null, pickM && pickM.textContent.trim() ? pickM : null, lockM && lockM.textContent.trim() ? lockM : null, lastM && lastM.textContent.trim() ? lastM : null, mig && mig.classList.contains("on") && state.step === "device" ? mig : null, cardSay && cardSay.textContent.trim() ? cardSay : null, more && more.textContent.trim() ? more : null, keys && keys.textContent.trim() ? keys : null, last && !last.hidden ? last : null, count].filter(Boolean);
+		let msgs = working ? [] : [note.textContent.trim() ? note : null, pickM && pickM.textContent.trim() ? pickM : null, lockM && lockM.textContent.trim() ? lockM : null, lastM && lastM.textContent.trim() ? lastM : null, mig && mig.classList.contains("on") && state.step === "device" ? mig : null, cardSay && cardSay.textContent.trim() ? cardSay : null, more && more.textContent.trim() ? more : null, keys && keys.textContent.trim() ? keys : null, last && !last.hidden ? last : null, count, ...document.querySelectorAll(".mq-sample")].filter(Boolean);
 		note.classList.toggle("mq-off", !working);
 		if (nb) nb.classList.toggle("mq-off", !working);
 		const sp = $$("note-spin"); if (sp) sp.classList.toggle("mq-off", !working);
@@ -129,22 +134,54 @@
 		const vl = view.getBoundingClientRect().left, edge = view.clientWidth;
 		// where each message is on screen now, by its words, so whatever happens next goes on from there (the user,
 		// 2026-12-21: nothing jumps; a new message joins the end; the scroll never starts over)
-		const old = [];
-		if (track.firstChild && !fresh) {
+		const old = [], was = running, ow = track.firstChild ? track.firstChild.getBoundingClientRect().width : 0;
+		const seen = (x, w) => x + w > 0 && x < edge;
+		// what's on screen now, to fade out if it goes
+		const shown = first ? [] : [...track.querySelectorAll(".mq-m, .mq-sep")].map((e) => ({ e, b: e.getBoundingClientRect() })).filter((o) => seen(o.b.left - vl, o.b.width));
+		if (track.firstChild && !first) {
 			// (gone by in the first copy: the same place in the second)
 			const a = track.firstChild.getBoundingClientRect(), adj = running && track.children.length > 1 && a.left - vl < -a.width ? a.width : 0;
-			for (const m of track.firstChild.querySelectorAll(":scope > .mq-m")) old.push({ t: m.dataset.t, x: m.getBoundingClientRect().left - vl + adj });
+			for (const m of track.firstChild.querySelectorAll(":scope > .mq-m")) { const b = m.getBoundingClientRect(); old.push({ t: m.dataset.t, k: m.dataset.k, x: b.left - vl, w: b.width }); }
 		}
+		lead = msgs[0];
+		// (the line goes round: in the order they're on screen, the ones gone by at the end again)
+		if (was) for (let n = old.length; n > 0 && old[0].x + old[0].w <= 0; n--) { const o = old.shift(); o.x += ow; old.push(o); }
+		const now = msgs.map((m) => m.textContent);
+		const was1 = (m) => old.find((o) => o.t === m.textContent) || old.find((o) => o.k === idOf(m) && !now.includes(o.t)) || null;
+		let turned = false, place = (m) => { const o = was1(m); return o ? old.indexOf(o) : 1e3; };
+		// (nothing of what's on screen stays, and the first message's place is out of sight: afresh too, never a blank line)
+		if (old.length && !fresh && !msgs.some((m) => { const o = was1(m), x = o && o.x + o.w / 2; return o && x > 0 && x < edge; })) old.length = 0;
+		if (fresh && old.length) {
+			const stay = msgs.filter((m) => old.some((o) => o.t === m.textContent && seen(o.x, o.w)));
+			const o0 = was1(lead), mid = o0 && o0.x + o0.w / 2;
+			// another page with nothing in common on screen: its line starts afresh, its first message in the middle
+			if (!stay.length) old.length = 0;
+			// its first message's place out of sight: right after what stays, so it's the next to be seen
+			else if (!(o0 && (o0.t === lead.textContent || mid > 0 && mid < edge))) {
+				turned = true;
+				if (o0) old.splice(old.indexOf(o0), 1);
+				const after = Math.max(...stay.map((m) => old.indexOf(was1(m)))) + 0.5, p = place;
+				place = (m) => m === lead ? after : p(m);
+			}
+		}
+		if (old.length) { const at = new Map(msgs.map((m) => [m, place(m)])); msgs = [...msgs].sort((a, b) => at.get(a) - at.get(b)); }
 		stop(); track.style.transform = "";
-		const texts = msgs.map((m) => m.textContent);
+		const texts = msgs.map((m) => m.textContent), ids = msgs.map(idOf);
+		// what goes, or whose words change, fades where it was, still on its way
+		for (const g of view.querySelectorAll(".mq-ghost")) g.remove();
+		const gone = (e) => { const m = e.classList.contains("mq-m") ? e : e.nextElementSibling; return m ? !texts.includes(m.dataset.t) : !texts.includes(e.parentElement.querySelector(".mq-m").dataset.t); };
+		const vt = view.getBoundingClientRect().top;
+		if (!still()) for (const { e, b } of shown) {
+			if (!(old.length ? gone(e) : true)) continue;
+			const g = document.createElement("span"); g.className = "mq-ghost"; g.setAttribute("aria-hidden", "true"); g.inert = true;
+			g.style.cssText = "position:absolute;pointer-events:none;white-space:pre;left:" + (b.left - vl) + "px;top:" + (b.top - vt) + "px";
+			const c = e.cloneNode(true); c.style.top = "0"; g.append(c); view.append(g);
+			const a = g.animate([{ opacity: 1, transform: "none" }, { opacity: 0, transform: `translateX(${was ? -160 * v : 0}px)` }], { duration: 160, fill: "forwards" }); a.onfinish = () => g.remove();
+		}
 		// each one's place now: by its words; one whose words changed, by its place in the list
-		const used = new Set();
-		const from = texts.map((t, i) => {
-			let j = old.findIndex((o, n) => !used.has(n) && o.t === t);
-			if (j < 0 && i < old.length && !used.has(i) && !texts.includes(old[i].t)) j = i;
-			if (j < 0) return null;
-			used.add(j); return old[j].x;
-		});
+		const mine = msgs.map(was1);
+		const swapped = mine.map((o, i) => !o || o.t !== texts[i]);
+		const from = mine.map((o) => o ? o.x : null);
 		track.replaceChildren(group(msgs)); band.classList.remove("mq-run", "mq-turn"); band.removeAttribute("title");
 		const gw = track.firstChild.scrollWidth, room = view.clientWidth || W - 30;
 		if (gw > room && still()) {
@@ -167,16 +204,20 @@
 		}
 		const A = [...track.firstChild.querySelectorAll(":scope > .mq-m")], B = run ? [...track.lastChild.querySelectorAll(":scope > .mq-m")] : [];
 		const nat = A.map((m) => m.getBoundingClientRect().left - vl);
+		// (words that change while the line is still: over the old ones' middle)
+		if (!was) A.forEach((m, i) => { if (mine[i] && swapped[i] && !flying.has(ids[i])) from[i] = mine[i].x + (mine[i].w - m.getBoundingClientRect().width) / 2; });
 		const span = run ? track.firstChild.getBoundingClientRect().width : 0;
 		// the ones on their way in: new, or still coming from before
 		// (a line starting afresh, on a page of its own or the window's first: its first message in the middle on its own,
 		// the rest coming in after it (the user, 2026-12-21))
 		const start = !old.length;
-		const comers = start ? texts.map((t, i) => i).slice(1) : texts.map((t, i) => from[i] === null || flying.has(t) ? i : -1).filter((i) => i >= 0);
-		flying.clear(); for (const i of comers) flying.add(texts[i]);
+		let comers = start ? texts.map((t, i) => i).slice(1) : texts.map((t, i) => from[i] === null && !(turned && ids[i] === "lead") || flying.has(ids[i]) ? i : -1).filter((i) => i >= 0);
 		// the line placed so the first one that was there stays where it was; with none, in from the right edge
 		const anchor = from.findIndex((x, i) => x !== null && !comers.includes(i));
 		let base = anchor >= 0 ? from[anchor] - nat[anchor] : start ? (edge - A[0].offsetWidth) / 2 - nat[0] : run ? edge : 0;
+		// (one on its way whose place has moved past it, the message ahead now longer: it moves over with the others)
+		comers = comers.filter((i) => from[i] === null || from[i] - (nat[i] + base) > 0.5);
+		flying.clear(); for (const i of comers) flying.add(ids[i]);
 		if (!run && !comers.length && !start) base = 0;
 		track.style.transform = `translateX(${base}px)`;
 		// the line on its way: round and round, from where it is
@@ -197,10 +238,21 @@
 		};
 		const dotOf = (m) => m && m.previousElementSibling && m.previousElementSibling.classList.contains("mq-sep") ? m.previousElementSibling : null;
 		// the ones that were there and now sit elsewhere (one before them went, or the line re-centered): glide there
-		A.forEach((m, i) => {
-			if (from[i] === null || comers.includes(i)) return;
-			const d = from[i] - (nat[i] + base); if (Math.abs(d) < 0.5) return;
-			for (const e of [m, dotOf(m), B[i], dotOf(B[i])]) if (e) play(e.animate([{ transform: `translateX(${d}px)` }, { transform: "none" }], { duration: Math.max(450, Math.abs(d) / (v * 2.5)), easing: "cubic-bezier(.33, .33, .6, 1)", composite: "add" }));
+		// (all in the same time, so none runs into the next; new words fade in, seen only as far as the ones beside them
+		// have made room)
+		// (the second copy's too: a line now shorter or longer had it somewhere else)
+		const D = A.map((m, i) => comers.includes(i) ? null : from[i] === null ? 0 : from[i] - (nat[i] + base));
+		const D2 = B.map((m, i) => D[i] === null || from[i] === null ? D[i] : D[i] + (was ? ow - span : 0));
+		const all = [...A, ...B], Ds = [...D, ...D2];
+		const glide = { duration: Math.max(450, ...Ds.map((d) => Math.abs(d || 0) / (v * 2.5))), easing: "cubic-bezier(.33, .33, .6, 1)" };
+		all.forEach((m, i) => {
+			const d = Ds[i]; if (d === null) return;
+			const sep = dotOf(m) || (i === A.length ? track.firstChild.lastElementChild : null);
+			if (Math.abs(d) >= 0.5) for (const e of [m, sep]) if (e && (e === m || e.classList.contains("mq-sep"))) play(e.animate([{ transform: `translateX(${d}px)` }, { transform: "none" }], { ...glide, composite: "add" }));
+			if (start || !swapped[i % A.length]) return;
+			const l = Math.max(0, ...Ds.slice(0, i).filter((x) => x !== null).map((x) => x - d)), r = Math.max(0, ...Ds.slice(i + 1).filter((x) => x !== null).map((x) => d - x));
+			if (l || r) play(m.animate([{ clipPath: `inset(-6px ${r}px -6px ${l}px)` }, { clipPath: "inset(-6px 0px -6px 0px)" }], glide));
+			m.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 200, delay: 80, fill: "backwards", easing: "ease-out" });
 		});
 		// everything after an element in the line (both copies), which moves with it when it's pressed
 		const after = (m) => { const out = []; let e = m.nextElementSibling; while (e) { out.push(e); e = e.nextElementSibling; } if (run && m.parentElement === track.firstChild) out.push(track.lastChild); return out; };
@@ -209,7 +261,7 @@
 		// first to arrive sets the line going
 		let moved = false, ahead = -Infinity;
 		const arrive = (i) => {
-			flying.delete(texts[i]);
+			flying.delete(ids[i]);
 			if (i > 0) squish(A[i - 1], dotOf(A[i]), A[i], after(A[i]));
 			if (!moved) { moved = true; if (run) go(base); else settle(); }
 		};
@@ -225,7 +277,7 @@
 		}
 		if (!comers.length) { if (run) go(base); else settle(); }
 		// (a line that starts in place, rather than coming in from the edge, fades in)
-		if (first || fresh) track.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 240, easing: "ease-out" });
+		if (start) track.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 240, easing: "ease-out" });
 	};
 	// where two messages meet (the user, 2026-12-21: "a bit of a squish… that springs back… show inertia"; then, like a
 	// spring, more at the edges that meet and less toward the middle): the last characters of the one hit and the first of

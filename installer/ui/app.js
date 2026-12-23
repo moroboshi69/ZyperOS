@@ -585,7 +585,7 @@ function chainGames() {
 	$("bar-fill").style.width = "100%";
 	$("phase").textContent = "Opening ZYPEROS";
 	const only = !(job.picks || []).length && !(job.bios || []).length && !(job.audio || []).length && migrationSend();
-	$("detail").textContent = (job.action === "update" ? "ZyperOS is updated." : "ZyperOS is installed.") + (only ? " Copying from the old card next." : " Copying games next.");
+	$("detail").textContent = (job.action === "update" ? "ZyperOS is updated." : "ZyperOS is installed.") + (only ? " Copying from " + window.zFrom() + " next." : " Copying games next.");
 	refresh();
 }
 
@@ -989,6 +989,7 @@ function showOpened(t) {
 	const area = anc.map(([e]) => e).find((e) => /auto|scroll/.test(getComputedStyle(e).overflowY)) || document.body;
 	const busy = () => document.getAnimations().some((a) => a.playState === "running" && a.effect && isFinite(a.effect.getComputedTiming().endTime)
 		&& a.effect.target && area.contains(a.effect.target));
+	const sysTag = t.closest("[data-cz-sys]")?.dataset.czSys;
 	let quiet = 0, raf = 0;
 	const stop = () => { cancelAnimationFrame(raf); for (const k of ["wheel", "pointerdown", "keydown"]) removeEventListener(k, stop, true); if (opening && opening.stop === stop) opening = null; };
 	const frame = () => {
@@ -998,7 +999,9 @@ function showOpened(t) {
 			let sc = grew[0].parentElement;
 			while (sc && sc !== document.body) { const o = getComputedStyle(sc).overflowY; if ((o === "auto" || o === "scroll") && sc.scrollHeight > sc.clientHeight + 1) break; sc = sc.parentElement; }
 			if (sc && sc !== document.body) {
-				const r = grew[0].getBoundingClientRect(), v = sc.getBoundingClientRect(), line = (t.isConnected ? t : grew[0]).getBoundingClientRect();
+				const own = t.matches("[data-imp-change]") && sc.querySelector(".imp-src-box"), r = (own || grew[0]).getBoundingClientRect(), view = sc.getBoundingClientRect(), v = { top: view.top, bottom: view.bottom };
+				for (const p of sc.querySelectorAll(".cz-pin, .compress-end")) { const b = p.getBoundingClientRect(); if (!b.height) continue; if (p.matches(".cz-pin")) v.top = Math.max(v.top, b.bottom); else v.bottom = Math.min(v.bottom, b.top); }
+				const line = ((t.isConnected ? t : sysTag && sc.querySelector('.cz-sys[data-cz-sys="' + sysTag + '"]')) || own || grew[0]).getBoundingClientRect();
 				const by = Math.min(r.bottom - v.bottom + 8, line.top - v.top - 8, sc.scrollHeight - sc.clientHeight - sc.scrollTop);
 				if (by >= 0.5) sc.scrollTop += by;
 			}
@@ -1013,7 +1016,8 @@ function showOpened(t) {
 }
 document.addEventListener("click", (e) => {
 	const t = e.target.closest && e.target.closest("button, summary, [role=button], label, .gt-sys, .av-item, [data-fold]");
-	if (t && !t.closest("#bottom, #track, .cu-veil")) showOpened(t);
+	if (t && t.closest("#wf")) opening?.stop();
+	else if (t && !t.closest("#bottom, #track, .cu-veil")) showOpened(t);
 }, true);
 function refTarget(chip) {
 	const seen = (e) => !!e.offsetParent && !e.closest(".btn-ref, .btn-ref-toggle");
@@ -1236,10 +1240,11 @@ function saveAsk() {
 	const tr = (a, b, c, cls) => h("tr", cls ? { class: cls } : null, h("th", { text: a }), h("td", { text: b }), h("td", { class: "sa-n", text: c }));
 	const list = (title, cs) => cs.length ? [h("h3", { class: "sa-h", text: title + " · " + cs.length }), h("ul", { class: "sa-list" }, ...cs.map((c) => h("li", { text: c.line })))] : [];
 	const cancel = h("button", { type: "button", text: "Cancel", onclick: saveAskShut });
-	const go = h("button", { type: "button", class: "go", text: saveName(), onclick: () => { saveAskShut(); copyFiles(); } });
+	const go = h("button", { type: "button", class: "go", disabled: easyOver(), text: saveName(), onclick: () => { saveAskShut(); copyFiles(); } });
 	const box = h("div", { class: "cu-card sa-card", role: "dialog", "aria-modal": "true", "aria-label": saveName() },
 		h("div", { class: "cu-top" }, h("b", { text: saveName() }), h("span", { text: (card ? cardFull(card) + " · " + size(card.size_bytes) : "") })),
-		h("p", { class: "sa-lead", text: "The last step. Everything listed here is written to the card." }),
+		h("p", { class: "sa-lead", text: "This is the last step before your files are copied." }),
+		easyOver() ? h("div", { class: "what sa-over" }, overLine(basicBytes(), easyOver.free)) : null,
 		rows.length ? h("table", { class: "s-facts sa-table" }, h("tbody", null, ...rows.map((r) => tr(r[0], r[1], size(r[2]))),
 			tr("Copied", "", size(total) + (state.games.compress ? ", before compression" : ""), "sa-total")))
 			: h("p", { class: "sa-note", text: "Nothing is selected, so nothing is copied." }),
@@ -1563,7 +1568,7 @@ function problem(step, card) {
 		if (avLooking()) return { text: "Indexing audio and video…" };
 		if (state.av.error) return { text: sentence(state.av.error), warn: true };
 		if (g.error) return { text: sentence(g.error), warn: true };
-		if (!g.paths.length) return bios || optional ? null : { text: "Add the folders your games are in, or find your BIOS files." };
+		if (!g.paths.length) return bios || optional ? null : { text: "Add files to get started" };
 		if (!g.scan) return { text: "Looking for games." };
 		if (!g.scan.games.length) return bios || optional ? null : { text: "No games were found there. Add another folder.", warn: true };
 		if (!picked().length) return bios || optional ? null : { text: "Select the games to add." };
@@ -1574,7 +1579,6 @@ function problem(step, card) {
 		return null;
 	}
 	case "compress":
-		if (state.games.compress && state.games.keep && !state.games.keepDir) return { text: "Choose the folder to keep the compressed games in." };
 		return null;
 	case "source":
 		if (state.source === "release") {
@@ -1598,8 +1602,10 @@ function problem(step, card) {
 			return { text: state.image.name + " is for " + THE[state.image.device] + ". Choose the file for "
 				+ THE[state.device] + ", or go back and choose " + THE[state.image.device] + ".", warn: true };
 		return null;
+	case "summary":
 	case "review":
-		if (state.install) return null;
+		if (easyOver()) return { text: "These files don't fit on the card: over by " + size(basicBytes() - easyOver.free) + ".", warn: true };
+		if (step === "summary" || state.install) return null;
 		// Nothing starts while the installer is replacing itself, just
 		// before it restarts
 		if (update.state === "installing") return { text: "The installer is updating itself. It opens again in a moment." };
@@ -1630,7 +1636,7 @@ function eraseKey(card) {
 
 // The last step that can't be gone back to: a New Install's Review, once ZyperOS is written ahead of its games (it
 // can't be chosen again on that card); -1 otherwise
-const LOCKED = "ZyperOS already installed to card. Earlier steps unavailable.";
+const lockWhy = () => (state.install && state.install.how === "done" ? "ZyperOS installed." : "ZyperOS is installing.") + " Earlier steps unavailable.";
 function lockedTo(f) {
 	return gamesFirst() && state.install && state.install.how !== "failed" ? f.indexOf("review") : -1;
 }
@@ -1742,11 +1748,16 @@ function pickSaid(card, step = state.step) {
 	// What goes to the card, and its room
 	case "compress": {
 		const to = picked().reduce((n, x) => n + estimateOf(x.game, makeOf(x.game), presetOf(x.game)), 0) + avBytes();
-		return "~ " + size(to) + " to copy" + (card && card.free_bytes != null ? " · " + size(card.free_bytes) + " free" : "");
+		const all = window.zMigTotals && window.zMigTotals(), room = card && card.free_bytes != null ? freeSaid(card.free_bytes + cardFreed()) : "";
+		if (!window.zIndexed()) return room;
+		const total = all ? all[1] : to + (window.zPictures || 0), fr = window.zFree();
+		pickOver = fr != null && total > fr;
+		return "~ " + size(total) + " to copy" + (room ? " · " + room : "");
 	}
 	}
 	return "";
 }
+let pickOver = false;
 // A screen panel by its name: "Panel 4", "Panel Plus", "Panel R46H V22"
 function panelName(p) {
 	return "Panel " + ({ plus: "Plus", r46h: "R46H", r46hv22: "R46H V22", rgb20s: "RGB20S", "4v22": "4 V22" }[p] || p);
@@ -1869,10 +1880,10 @@ function renderNow() {
 	const at = f.indexOf(state.step);
 	const locked = !!state.install && state.install.how !== "failed" && at <= f.indexOf("games");
 	// said in the marquee, a message of its own, while those steps are behind this one
-	const lockSay = state.screen === "main" && lockedTo(f) >= 0 && at > lockedTo(f) ? LOCKED : "";
+	const lockSay = state.screen === "main" && lockedTo(f) >= 0 && at > lockedTo(f) ? lockWhy() : "";
 	if ($("note-lock").textContent !== lockSay) $("note-lock").textContent = lockSay;
 	// Review: that it's the last step, a message of its own (the user, 2026-12-21: Save to Card writes it all)
-	const lastSay = state.screen === "main" && (state.step === "review" || state.step === "imp-review") && !gamesFirst() ? "Last step: everything listed here is written to the card." : "";
+	const lastSay = state.screen === "main" && (state.step === "review" || state.step === "imp-review") && !gamesFirst() && !(state.step === "review" && easyOver()) ? "Last step: everything listed here is written to the card." : "";
 	if ($("note-last").textContent !== lastSay) $("note-last").textContent = lastSay;
 	$("back").classList.toggle("gone", at <= 0 || locked);
 	if (at > 0) footLabel($("back"), trackName(f[at - 1]), -1);
@@ -1912,8 +1923,10 @@ function renderNow() {
 	// slot they took turns in flipped back and forth as indexing came and went
 	const text = stop ? stop.text : "";
 	if (note.textContent !== text) note.textContent = text;
+	pickOver = false;
 	const pick = pickSaid(card), pickNow = pick && pick !== text ? pick : "";
 	if ($("note-pick").textContent !== pickNow) $("note-pick").textContent = pickNow;
+	$("note-pick").classList.toggle("warn", pickOver);
 	const more = noteMore();
 	if ($("note-more").textContent !== more) $("note-more").textContent = more;
 	renderFoot();
@@ -1996,7 +2009,7 @@ function imageJob(p) {
 	const frac = p.total ? p.done / p.total : 0;
 	const took = (Date.now() - (p.at || Date.now())) / 1000, went = p.done - (p.from || 0);
 	const rate = took >= 2 && went > 0 ? went / took : 0;
-	return { state: "down", label: name + " ·", pct: Math.floor(frac * 100) + "%", frac,
+	return { state: "down", label: "Downloading " + name + " ·", pct: Math.floor(frac * 100) + "%", frac,
 		title: "Downloading " + name + " · " + (p.total ? size(p.done) + " of " + size(p.total) : "starting")
 			+ (rate ? " · " + size(rate) + "/s" + eta((p.total - p.done) / rate) : "") };
 }
@@ -2191,7 +2204,7 @@ function renderTrack(card) {
 	// and which job, once What to do is reached: "New Install · Games" (the user, 2026-12-21: so they know where they are);
 	// a part that changes fades in, the rest stays
 	// (a migration's steps begin with its own, chosen on What to do or by the handheld's switch)
-	const ai = f.indexOf("action"), act = !main ? j && j.action : f.includes("imp-src") ? (ai < 0 || at >= ai ? "import" : null)
+	const ai = f.indexOf("action"), act = !main ? j && j.action : f.includes("imp-sum") ? (ai < 0 || at >= ai ? "import" : null)
 		: ai >= 0 && at >= ai ? state.action : null;
 	const wf = act ? WORKFLOW[act] || "" : "", page = name(items[where]);
 	whereSay(wf === page ? "" : wf, page);
@@ -2225,7 +2238,7 @@ function renderTrack(card) {
 		b.dataset.step = s;
 		b.disabled = !open[i];
 		li.classList.toggle("locked", i <= lockTo);
-		b.title = i <= lockTo ? name(s) + ": " + LOCKED : name(s);
+		b.title = i <= lockTo ? name(s) + ": " + lockWhy() : name(s);
 		// (a disabled button shows no tooltip of its own: its row's)
 		if (i <= lockTo) li.title = b.title; else li.removeAttribute("title");
 		if (i === at) b.setAttribute("aria-current", "step"); else b.removeAttribute("aria-current");
@@ -2470,7 +2483,7 @@ function renderCardSay() {
 		$("card-ask-use").textContent = "Use " + DEVICE[other];
 		$("card-ask-keep").textContent = "Keep " + DEVICE[state.device];
 	}
-	waitShow($("card-ask"), !!asking && state.step === "card");
+	waitShow($("card-ask"), !!asking && ["card", "imp-swap"].includes(state.step));
 	let said;
 	if (r) said = wrong ? (wrong > 1 ? "None of these is" : "That's not") + " the card from your last session. It was " + sessionCardName(r.card) + ". Try another card, or start fresh."
 		: "Insert the card from your last session, " + sessionCardName(r.card) + ", to continue.";
@@ -2749,7 +2762,7 @@ const PAGE_ASKS = { card: "Choose the card", action: "Choose what to do", "imp-n
 	setup: "Games now or later", games: "Add your games",
 	compress: "Choose whether files are compressed. Optional: off unless you turn it on.",
 	summary: "Check everything before it's written", review: "Check everything before it's written", "imp-review": "Check what's copied, before it starts",
-	"imp-src": "Choose what you're migrating from", "imp-backup": "Back up the old card", "imp-sum": "Check what's copied", device: "Choose the handheld" };
+	"imp-src": "Choose what you're migrating from", "imp-backup": "Back up the card you're migrating from", "imp-sum": "Check what's copied", "imp-swap": "Choose the card you're migrating to", device: "Choose the handheld" };
 // Whether a choice is still as Restore last session filled it in (sessionRestore): Review's row, and the handheld
 function restoredAs(step) {
 	const r = state.session.restored, g = state.games;
@@ -2811,7 +2824,6 @@ function renderReview(card) {
 		// clicked (the user, 2026-12-21)
 		const there = thereCount(plan);
 		if (there) rows.push(["menu:there", "On the card", gamesN(there) + " · " + (state.games.thereDo === "overwrite" ? "Replace" : "Skip")]);
-		if (plan.made || avMade) rows.push(["menu:keep", "Compressed files", plan.keepDir ? "Keep in " + plan.keepDir : "Delete after copying"]);
 	}
 	const bios = games || plan.gamesNow ? biosPicks() : [];
 	const artN = games ? artCopied() : 0, cardArtN = games ? cardArtList().length : 0;
@@ -2893,7 +2905,7 @@ function renderReview(card) {
 			resumed ? ["Continuing from your last session: " + (resumed.done ? gamesN(resumed.done) + " were copied to the card before it stopped, and " : "")
 				+ gamesN(plan.games.length) + (plan.games.length === 1 ? " is" : " are") + " left to add."] : [],
 			plan.made ? [gamesN(plan.made) + (plan.made === 1 ? " is" : " are") + " compressed on this computer" + (plan.made < plan.games.length ? ", while the others are copied." : ", each copied once it's done."),
-				plan.keepDir ? "The compressed files are kept in " + plan.keepDir + "." : "The compressed files are deleted once they're on the card."] : [],
+				plan.keepDir ? "" : ""] : [],
 			plan.zips ? [gamesN(plan.zips) + " in .7z files " + (plan.zips === 1 ? "is" : "are") + " repacked as .zip, which ZyperOS opens."] : [],
 			plan.games.length ? ["Each game is copied to its system's folder in Roms/ on the card.",
 				state.games.checkCopies ? "Each is read back and compared before it is put in place." : "",
@@ -2933,15 +2945,13 @@ function renderReview(card) {
 	// more than fits: said here, before the copy (askGames then doesn't ask)
 	state.games.overSaid = null;
 	if (games) {
-		const need = reviewNeed();
-		if (card.free_bytes != null && need > card.free_bytes) {
-			state.games.overSaid = cardKey(card);
-			left.push({ warn: "Over by " + size(need - card.free_bytes) + ": what's selected needs about " + size(need) + ", and " + size(card.free_bytes)
-				+ " is free. The copy stops when the card is full." });
+		if (easyOver()) {
+			left.push({ over: overLine(basicBytes(), easyOver.free) });
 		}
 	}
 	$("review-left").hidden = !left.length;
 	$("review-left").replaceChildren(...left.map((x) => {
+		if (x.over) return x.over;
 		const p = document.createElement("p");
 		p.className = "line warn";
 		p.textContent = x.warn;
@@ -3534,10 +3544,10 @@ const QUALITY = [
 	{ id: "smallest", name: "Smallest", desc: "~ 20 MB an hour · Muffled · Saves the most" },
 	{ id: "tiny", name: "Tiny", desc: "~ 34 MB an hour · Fine on the speaker" },
 	{ id: "small", name: "Small", desc: "~ 41 MB an hour · A little clearer" },
-	{ id: "handheld", name: "Handheld", desc: "~ 55 MB an hour · Good on headphones · Default" },
+	{ id: "handheld", name: "Handheld", desc: "~ 55 MB an hour · Good on headphones" },
 	{ id: "balanced", name: "Balanced", desc: "~ 80 MB an hour · Higher quality" },
 	{ id: "high", name: "High", desc: "~ 107 MB an hour · Close to the original" },
-	{ id: "archival", name: "Lossless", desc: "300–380 MB an hour · Exactly the original · SNES MSU-1 games only; others use High" },
+	{ id: "archival", name: "Lossless", desc: "300–380 MB an hour · Exactly the original" },
 ];
 const qualityName = (id) => (QUALITY.find((q) => q.id === id) || QUALITY[3]).name;
 const MAKE_NAME = { same: "Original", hive: ".hive", chd: ".chd", zip: ".zip", unpack: "Unpacked" };
@@ -3617,9 +3627,10 @@ function measuredOf(x) {
 // at a time, while the page is up
 function measureNext() {
 	const g = state.games;
-	if (state.step !== "compress" || measureNext.busy || !g.scan) return;
-	const x = (g.compressIds || []).map((id) => g.scan.games[id])
-		.find((x) => x && makeOf(x) === "hive" && !(x.info && x.info.unknown) && !MEASURED.has(measureKey(x)) && !measureNext.failed.has(measureKey(x)));
+	const sl = !!(window.zSlide && window.zSlide());
+	if (state.step !== "compress" && !sl || measureNext.busy || !g.scan) return;
+	const x = (sl ? zSlideGames() : (g.compressIds || []).map((id) => g.scan.games[id]))
+		.find((x) => x && (sl || makeOf(x) === "hive") && !(x.info && x.info.unknown) && !MEASURED.has(measureKey(x)) && !measureNext.failed.has(measureKey(x)));
 	if (!x) return;
 	measureNext.busy = true;
 	const scan = g.scan.id;
@@ -3630,7 +3641,203 @@ function measureNext() {
 		.finally(() => { measureNext.busy = false; render(); measureNext(); });
 }
 measureNext.failed = new Set();
+const zSlideGames = () => picked().map((x) => x.game).filter((x) => makesOf(x).includes("hive") && !(x.info && x.info.unknown));
+const zMeasDone = () => { const all = new Set(zSlideGames().map(measureKey)); return [[...all].filter((k) => MEASURED.has(k) || measureNext.failed.has(k)).length, all.size]; };
+window.zPlain = () => picked().filter((x) => !convertible(x.game)).reduce((n, x) => n + estimateOf(x.game, makeOf(x.game), presetOf(x.game)), 0);
+let indexedFor = null;
+// how many of the games to measure are done, [done, all]: null until they are known, or with only one
+window.zMeasured = () => {
+	const g = state.games;
+	if (g.scanning || !g.scan || g.compressScan !== g.scan) return null;
+	const all = new Set(g.compressIds.map((id) => g.scan.games[id]).filter((x) => x && makeOf(x) === "hive" && !(x.info && x.info.unknown)).map(measureKey));
+	return all.size > 1 ? [[...all].filter((k) => MEASURED.has(k) || measureNext.failed.has(k)).length, all.size] : null;
+};
+window.zIndexed = () => {
+	const g = state.games;
+	if (g.scanning || g.mediaLooking || avLooking()) return false;
+	if (!g.scan) return !g.paths.length && AV_KINDS.some((k) => (state.av.items[k] || []).length > 0);
+	if (indexedFor === g.scan) return true;
+	if (g.compressScan !== g.scan || measureNext.busy) return false;
+	if (g.compressIds.map((id) => g.scan.games[id]).some((x) => x && makeOf(x) === "hive" && !(x.info && x.info.unknown) && !MEASURED.has(measureKey(x)) && !measureNext.failed.has(measureKey(x)))) return false;
+	indexedFor = g.scan;
+	return true;
+};
 
+// the systems whose games are shown on Compression Settings
+const czShown = new Set();
+
+// Find and Filter on Compression Settings. What a filter shows is worked out when it's applied, so a game changed or
+// deselected in the list stays where it is
+const czF = { raw: "", find: "", want: new Set(), ids: null, shut: new Set(), group: true }, avF = { raw: "", find: "", want: new Set(), ids: null, shut: new Set(), group: true };
+const czIsAv = () => window.czTabNow === "av", czNow = () => czIsAv() ? avF : czF;
+const czPlain = (x) => { const m = makesOf(state.games.scan.games[x.id]); return m.includes("same") ? "same" : m.find((k) => k !== "hive" && k !== "chd"); };
+const czComp = (x) => { const o = state.games.own[x.id]; return !(o && o.make && o.make === czPlain(x)); };
+const czHad = new Map();
+function czSet(x, on) {
+	if (on === czComp(x) || !czPlain(x)) return;
+	const o = state.games.own[x.id] || (state.games.own[x.id] = {});
+	delete o.auto;
+	if (on) o.make = czHad.get(x.id) || null; else { czHad.set(x.id, o.make || null); o.make = czPlain(x); }
+}
+const CZ_CHIPS = [
+	["comp", "", "Compressed", (x) => x.make === "hive" || x.make === "chd"], ["same", "", "Not compressed", (x) => x.make !== "hive" && x.make !== "chd"],
+	["own", "✎", "Own format or quality", (x) => { const o = state.games.own[x.id]; return czComp(x) && !!(o && !o.auto && (o.make || o.preset)); }],
+	["hive", "", ".hive", (x) => x.make === "hive"], ["chd", "", ".chd", (x) => x.make === "chd"]];
+const czGames = () => state.games.scan ? state.games.compressIds.map((id) => state.games.scan.games[id]).filter((x) => x && convertible(x)).map((x) => ({ id: x.id, name: x.name, make: makeOf(x) })) : [];
+// Audio and Video's: every file, with its group and what it becomes
+const avRows = () => Object.entries(avCzGroups()).flatMap(([g, l]) => l.map((x) => ({ ...x, g, id: avTrackKey(x.k, x.it, x.t) })));
+const AVF_CHIPS = [
+	["small", "", "Compressed", (x) => !!x.to && !x.to.conv], ["same", "", "Not compressed", (x) => !x.to && !x.t.wont],
+	["own", "✎", "Own format or quality", (x) => { const m = state.av.czAlbum, v = m && m.get(x.g + "|" + (x.it.dest ? x.it.name : "\u0001s")); return v != null && v !== state.av.cz[x.g]; }],
+	["conv", "⚠", "Unsupported", (x) => !!x.t.wont]];
+const avFOn = () => !!(avF.find || avF.ids);
+const avKeep = (x) => (!avF.find || (x.it.name + "\n" + x.t.rel.split("/").pop()).toLowerCase().includes(avF.find)) && (!avF.ids || avF.ids.has(avTrackKey(x.k, x.it, x.t)));
+const czChips = () => czIsAv() ? AVF_CHIPS : CZ_CHIPS, czAll = () => czIsAv() ? avRows() : czGames();
+const czOn = () => !!(czF.find || czF.ids);
+const czKeep = (x) => (!czF.find || x.name.toLowerCase().includes(czF.find)) && (!czF.ids || czF.ids.has(x.id));
+let czTools = null;
+function czToolsDraw() {
+	const row = $("mk-cz-tabs"), from = document.querySelector("#gt-tools .mk-fbtn");
+	if (!row || !from) return;
+	if (!czTools) {
+		czTools = document.createElement("span");
+		czTools.className = "cz-tools mk-filter";
+		const find = document.createElement("input");
+		Object.assign(find, { type: "search", id: "cz-find", placeholder: "Find a game", autocomplete: "off", spellcheck: false });
+		find.setAttribute("aria-label", "Find a game");
+		find.addEventListener("input", () => { const f = czNow(); f.raw = find.value; f.find = f.raw.trim().toLowerCase(); f.shut.clear(); czGlide(render, czIsAv()); });
+		const b = from.cloneNode(true);
+		b.classList.remove("on", "src-btn"); // (in the tabs' row a .src-btn is a tab)
+		b.setAttribute("aria-label", "Filter");
+		b.addEventListener("click", (e) => { e.stopPropagation(); const m = document.querySelector(".mk-fmenu"); if (m) m.remove(); else czMenu(b); });
+		// Group by system, as Add Files' own: off, every row in one list, put in order together
+		const g = document.querySelector("#gt-tools .mk-gbtn").cloneNode(true);
+		g.classList.remove("src-btn");
+		g.addEventListener("click", () => { const f = czNow(); f.group = !f.group; czGlide(render, czIsAv()); });
+		czTools.append(find, b, g);
+	}
+	if (czTools.parentNode !== row) row.append(czTools);
+	const F = czNow(), box = czTools.querySelector("input"), say = czIsAv() ? "Find a file" : "Find a game";
+	if (box.placeholder !== say) { box.placeholder = say; box.setAttribute("aria-label", say); }
+	if (box.value !== F.raw) box.value = F.raw;
+	const gb = czTools.querySelector(".mk-gbtn"), gw = czIsAv() ? ["files", "kind"] : ["games", "system"], gt = F.group ? "Show all " + gw[0] + " in one list, to sort them together" : "Group " + gw[0] + " by " + gw[1];
+	gb.hidden = false; gb.classList.toggle("mk-gon", F.group); gb.setAttribute("aria-pressed", String(F.group));
+	if (gb.dataset.tip !== gt) { gb.dataset.tip = gt; gb.setAttribute("aria-label", "Group by " + gw[1]); }
+	const n = F.want.size, b = czTools.querySelector(".mk-fbtn"), f = b.querySelector(".mk-fn");
+	b.classList.toggle("on", n > 0);
+	f.hidden = !n; f.textContent = n || "";
+	b.dataset.tip = n ? "Filter: " + czChips().filter(([k]) => F.want.has(k)).map((c) => c[2]).join(", ") : "Filter";
+}
+function czMenu(b) {
+	const F = czNow(), av = czIsAv(), chips = czChips(), all = czAll(), pick = new Set(F.want), menu = document.createElement("div");
+	menu.className = "mv-menu mk-fmenu mk-fmenu-out";
+	const el = (tag, cls, text) => { const x = document.createElement(tag); x.className = cls; if (text !== undefined) x.textContent = text; return x; };
+	const clear = el("button", "mk-fall", "Clear"), go = el("button", "mk-fgo", "Apply Filters");
+	clear.type = go.type = "button";
+	clear.disabled = !pick.size;
+	menu.append(el("div", "mk-fhead", "Show only"));
+	for (const [k, mark, name, is] of chips) {
+		const n = all.filter(is).length;
+		if (!n && !pick.has(k)) continue;
+		const l = el("label", "mk-fopt"), i = document.createElement("input");
+		i.type = "checkbox"; i.checked = pick.has(k);
+		i.addEventListener("change", () => { if (i.checked) pick.add(k); else pick.delete(k); clear.disabled = !pick.size; });
+		l.append(i, el("i", "", mark), el("span", "", name), el("b", "", n.toLocaleString()));
+		menu.append(l);
+	}
+	const foot = el("div", "mk-ffoot");
+	foot.append(clear, go);
+	menu.append(foot);
+	menu.addEventListener("click", (e) => e.stopPropagation());
+	clear.addEventListener("click", () => { pick.clear(); for (const i of menu.querySelectorAll("input")) i.checked = false; clear.disabled = true; });
+	go.addEventListener("click", () => { F.want = pick; F.ids = pick.size ? new Set(all.filter((x) => chips.some(([k, , , is]) => pick.has(k) && is(x))).map((x) => x.id)) : null; F.shut.clear(); menu.remove(); czGlide(render, av); });
+	document.body.append(menu);
+	const at = b.getBoundingClientRect();
+	menu.style.top = Math.round(at.bottom + 4) + "px";
+	menu.style.left = Math.round(Math.max(8, Math.min(at.left, document.documentElement.clientWidth - menu.offsetWidth - 8))) + "px";
+}
+function czBar(s, open) {
+	const bar = document.createElement("div");
+	bar.className = "sys game cz-sys" + (open ? " open" : "");
+	bar.dataset.czSys = s.tag;
+	bar.style.setProperty("--sys", SYS_COLOR.get(s.tag) || "var(--text-dim)");
+	const tick = document.createElement("input");
+	tick.type = "checkbox";
+	tick.dataset.czAll = s.tag;
+	tick.setAttribute("aria-label", "Compress every " + s.name + " game");
+	tick.dataset.tip = "Compresses every " + s.name + " game";
+	const name = document.createElement("button");
+	name.type = "button";
+	name.className = "cz-sys-name";
+	name.setAttribute("aria-expanded", String(open));
+	name.append(cell("gt-chev", "›"), cell("gt-title", s.name), cell("gt-count"));
+	bar.append(tick, name, cell("game-meta cmp-now"), cell("game-meta cmp-arrow", "→"), cell("game-meta cmp-after"), cell("game-meta cmp-pct"));
+	return bar;
+}
+// Sorted by its headings: the games in each system, and the systems too by a size or what's saved. The order is worked
+// out at a click on a heading (or for other games), not as sizes change, so nothing moves under the pointer
+const czSort = { key: "name", up: true };
+let czOrder = null;
+const CZ_HEADS = [["name", "Game"], ["make", "Format"], ["preset", "Quality"], ["now", "Now"], ["after", "Compressed"], ["saved", "Saved"]];
+function czInOrder(groups) {
+	const ids = JSON.stringify([czSort, czF.group, groups.flatMap((s) => s.rows.map((x) => x.id)).sort((a, b) => a - b)]);
+	if (!czOrder || czOrder.ids !== ids) {
+		const k = czSort.key, way = czSort.up ? 1 : -1;
+		const made = (x) => x.make === "same" ? x.game.bytes : x.bytes;
+		const sum = (l, f) => l.reduce((n, x) => n + f(x), 0);
+		const val = (l) => { const now = sum(l, (x) => x.game.bytes), after = sum(l, made); return k === "now" ? now : k === "after" ? after : 1 - after / now; };
+		const one = (x) => k === "make" ? MAKE_NAME[x.make] : k === "preset" ? (x.make === "hive" ? QUALITY.findIndex((q) => q.id === x.preset) : -1) : val([x]);
+		const named = (a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: "base" });
+		const cmp = (a, b) => a < b ? -1 : a > b ? 1 : 0;
+		const rows = (czF.group ? groups.map((s) => s.rows) : [groups.flatMap((s) => s.rows)]).flatMap((l) => [...l].sort((a, b) => k === "name" ? named(a, b) * way : cmp(one(a), one(b)) * way || named(a, b)));
+		const sys = [...groups];
+		if (["now", "after", "saved"].includes(k)) { const by = new Map(sys.map((s) => [s, val(s.rows)])); sys.sort((a, b) => cmp(by.get(a), by.get(b)) * way); }
+		else if (k === "name" && !czSort.up) sys.reverse();
+		czOrder = { ids, rows: new Map(rows.map((x, i) => [x.id, i])), sys: new Map(sys.map((s, i) => [s.tag, i])) };
+	}
+	for (const s of groups) s.rows.sort((a, b) => czOrder.rows.get(a.id) - czOrder.rows.get(b.id));
+	return groups.sort((a, b) => czOrder.sys.get(a.tag) - czOrder.sys.get(b.tag));
+}
+$("compress-list").addEventListener("click", (e) => {
+	const h = e.target.closest("[data-cz-sort]");
+	if (!h) return;
+	const k = h.dataset.czSort;
+	// (a size or what's saved: the most first)
+	if (czSort.key === k) czSort.up = !czSort.up; else { czSort.key = k; czSort.up = !["now", "after", "saved"].includes(k); }
+	czGlide(render);
+	$("compress-list").querySelector('[data-cz-sort="' + k + '"]').focus({ preventScroll: true });
+});
+// a bar opened or closed: what's under it glides to its new place, the games shown fade in
+function czToggle(tag) {
+	const box = $("compress-list");
+	czGlide(() => { const l = czOn() ? czF.shut : czShown; if (!l.delete(tag)) l.add(tag); render(); });
+	const bar = box.querySelector('[data-cz-sys="' + tag + '"]');
+	bar.querySelector("button").focus({ preventScroll: true });
+	if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+	const open = czOn() ? !czF.shut.has(tag) : czShown.has(tag);
+	bar.querySelector(".gt-chev").animate([{ transform: open ? "none" : "rotate(90deg)" }, { transform: open ? "rotate(90deg)" : "none" }], { duration: 220, easing: "ease-out" });
+}
+function czGlide(change, av) {
+	const box = $(av ? "cz-av-table" : "compress-list"), id = (r) => r.dataset.czSys || r.dataset.row || r.dataset.gl;
+	const was = new Map([...box.children].filter(id).map((r) => [id(r), r.getBoundingClientRect().top]));
+	change();
+	if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+	const far = $("main").clientHeight;
+	for (const r of box.children) {
+		if (!id(r)) continue;
+		const t = was.get(id(r)), dy = t === undefined ? 0 : t - r.getBoundingClientRect().top;
+		// (new, or from far off: fades in where it lands)
+		if (t === undefined || Math.abs(dy) > far) r.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 260, easing: "ease-out" });
+		else if (Math.abs(dy) > .5) r.animate([{ transform: "translateY(" + dy + "px)" }, { transform: "none" }], { duration: 420, easing: REF_SPRING });
+	}
+}
+$("compress-list").addEventListener("click", (e) => {
+	const bar = e.target.closest("[data-cz-sys]");
+	if (bar && !e.target.closest("input")) czToggle(bar.dataset.czSys);
+});
+
+// the room on the card for Compression Settings' total
+window.zFree = () => { const c = selected(); return !c ? null : state.action === "fresh" ? gamesRoom(c).bytes : c.free_bytes == null ? null : c.free_bytes + cardFreed(); };
 function renderCompress() {
 	if (state.step !== "compress") return;
 	const g = state.games;
@@ -3642,35 +3849,39 @@ function renderCompress() {
 	for (const x of list) if (!g.compressIds.includes(x.id)) g.compressIds.push(x.id);
 	const rowsOf = g.compressIds.map((id) => g.scan.games[id]).filter((x) => x && convertible(x)).map((x) => {
 		const make = makeOf(x), preset = presetOf(x);
-		return { id: x.id, name: x.name, tag: x.tag, make, preset, bytes: estimateOf(x, make, preset), game: x };
+		return { id: x.id, name: x.name, tag: shelfOf(x), make, preset, bytes: estimateOf(x, make, preset), game: x };
 	});
 	$("compress-sw").setAttribute("aria-checked", String(!!g.compress));
-	$("compress-opts").hidden = !g.compress;
+	$("compress-opts").hidden = false;
+	$("compress-opts").classList.toggle("cz-dim", !g.compress);
+	$("compress-opts").inert = !g.compress;
 	// Off: the table goes, and a line says what happens instead
 	const before = list.reduce((n, x) => n + x.game.bytes, 0);
 	$("compress-off").hidden = g.compress;
 	$("compress-off").textContent = gamesN(list.length) + " · " + size(before) + " · copied as they are";
 	$("compress-bee").dataset.tip = BEE_TIP;
+	{ let n = $("hive-note"); if (!n) { n = document.createElement("span"); n.id = "hive-note"; n.innerHTML = "Most other devices can't play .hive games. <span>Keep your originals.</span>"; $("compress-bee").closest(".sec-by").after(n); }
+		n.classList.toggle("off", !(g.compress && list.some((x) => x.make === "hive"))); }
 	$("verify-copies").checked = !!g.checkCopies;
 	// (kept or deleted: only for files compressed)
-	$("keep-no").closest(".group").hidden = !(g.compress && list.length) && !avChanges();
 	// Audio and Video; with only those to change, the games' part goes
 	renderCzAv();
 	const games = rowsOf.length > 0;
-	$("compress-games-head").hidden = !games;
-	if (!games) { $("compress-off").hidden = true; $("compress-opts").hidden = true; }
+	$("compress-games-head").hidden = false;
+	$("compress-off").hidden = true;
 	// The Make switch matters only for games that can be either
 	const either = list.filter((x) => makesOf(x.game).includes("hive") && makesOf(x.game).includes("chd")).length;
-	$("make-card").hidden = either === 0;
+	$("make-card").hidden = false;
 	$("make-hive").checked = g.make !== "chd";
 	$("make-chd").checked = g.make === "chd";
 	$("make-count").textContent = "applies to " + either + " of " + gamesN(list.length);
 	// The slider, only for games made into a .hive (a .chd keeps the music)
 	const hives = list.filter((x) => x.make === "hive");
-	$("quality-card").hidden = !hives.length;
+	$("quality-card").hidden = false;
+	$("quality-card").classList.toggle("no-hive", g.compress && !hives.length);
 	const i = Math.max(0, QUALITY.findIndex((q) => q.id === g.preset));
 	$("quality").value = String(i);
-	$("quality-name").textContent = QUALITY[i].name;
+	$("quality-name").textContent = g.compress ? QUALITY[i].name : "Original";
 	// The codec and bitrate on hover: the slider and its line
 	$("quality-head").dataset.tip = CODEC[QUALITY[i].id];
 	$("quality").dataset.tip = CODEC[QUALITY[i].id];
@@ -3686,19 +3897,32 @@ function renderCompress() {
 	// and the slider), and its size made
 	const box = $("compress-list");
 	// (and its size, again once it's measured)
-	const key = JSON.stringify(rowsOf.map((x) => [x.id, x.make, x.preset, g.own[x.id], x.bytes]));
+	const groups = czInOrder(SYSTEMS.map((s) => ({ tag: s.tag, name: s.name, rows: rowsOf.filter((x) => x.tag === s.tag && czKeep(x)) })).filter((s) => s.rows.length));
+	czToolsDraw();
+	const shut = (s) => czOn() ? czF.shut.has(s.tag) : groups.length > 1 && !czShown.has(s.tag);
+	const key = JSON.stringify([czSort, czOn(), czF.group, groups.map((s) => [s.tag, shut(s), s.rows.map((x) => x.id)]), rowsOf.map((x) => [x.id, x.make, x.preset, g.own[x.id], x.bytes])]);
 	if (box.dataset.key !== key) {
 		box.dataset.key = key;
 		// A header over the columns, each game's row lined up under it
 		const head = document.createElement("div");
 		head.className = "sys game cmp-head";
-		head.setAttribute("aria-hidden", "true");
-		for (const t of ["", "Game", "Format", "Quality", "Now", "", "Compressed", ""]) {
+		for (const t of ["", "name", "make", "preset", "now", "", "after", "saved"]) {
 			const c = document.createElement("span");
-			c.textContent = t;
+			if (t) {
+				const b = document.createElement("button");
+				b.type = "button";
+				b.className = "gt-sort";
+				b.dataset.czSort = t;
+				b.textContent = CZ_HEADS.find(([k]) => k === t)[1];
+				if (czSort.key === t) { b.classList.add("on"); b.setAttribute("aria-sort", czSort.up ? "ascending" : "descending"); }
+				c.append(b);
+			}
 			head.append(c);
 		}
-		box.replaceChildren(head, ...rowsOf.map((x) => {
+		head.firstChild.textContent = "Compress";
+		head.firstChild.className = "cz-ch";
+		head.firstChild.dataset.tip = "Deselected games are still copied, at their original size";
+		const rowFor = (x) => {
 			const row = document.createElement("label");
 			row.className = "sys game";
 			row.dataset.row = x.id;
@@ -3706,11 +3930,12 @@ function renderCompress() {
 			const tick = document.createElement("input");
 			tick.type = "checkbox";
 			tick.dataset.add = x.id;
-			tick.setAttribute("aria-label", "Add " + x.name);
+			tick.setAttribute("aria-label", "Compress " + x.name);
 			const name = document.createElement("span");
 			name.className = "game-name";
 			name.textContent = x.name;
 			name.dataset.tip = x.name;
+			if (!czF.group) { const t = document.createElement("span"); t.className = "cz-of"; t.textContent = SYSTEMS.find((s) => s.tag === x.tag).name; const w = document.createElement("span"); w.className = "cz-t"; w.textContent = x.name; name.replaceChildren(w, t); }
 			row.append(tick);
 			const own = g.own[x.id] || {};
 			const fmt = document.createElement("select");
@@ -3722,8 +3947,8 @@ function renderCompress() {
 			// game has its own; choosing it again puts the game back
 			const m = makesOf(x.game);
 			const pageMake = m.includes(g.make) ? g.make : m.find((k) => k === "hive" || k === "chd");
-			fmt.append(new Option("Page · " + MAKE_NAME[pageMake], ""), ...m.map((k) => new Option(MAKE_NAME[k], k)));
-			fmt.value = own.make && m.includes(own.make) ? own.make : "";
+			fmt.append(...m.map((k) => new Option(MAKE_NAME[k], k === pageMake ? "" : k)));
+			fmt.value = own.make && own.make !== pageMake && m.includes(own.make) ? own.make : "";
 			row.append(name, fmt);
 			if (x.make === "hive") {
 				const q = document.createElement("select");
@@ -3732,13 +3957,12 @@ function renderCompress() {
 				q.setAttribute("aria-label", "Quality for " + x.name);
 				// first "Slider · <quality>", as the format's menu
 				const slid = g.preset === "archival" && x.game.info && x.game.info.noFlac ? "high" : g.preset;
-				q.append(new Option("Slider · " + QUALITY.find((st) => st.id === slid).name, ""));
 				for (const st of QUALITY) {
-					const o = new Option(st.name, st.id);
+					const o = new Option(st.name, st.id === slid ? "" : st.id);
 					if (st.id === "archival" && x.game.info.noFlac) { o.disabled = true; o.textContent = "Lossless (not for this system)"; }
 					q.append(o);
 				}
-				q.value = own.preset || "";
+				q.value = own.preset && own.preset !== slid ? own.preset : "";
 				q.dataset.tip = CODEC[x.preset];
 				row.append(q);
 			} else row.append(document.createElement("span"));
@@ -3756,24 +3980,32 @@ function renderCompress() {
 			const pct = Math.round((1 - x.bytes / x.game.bytes) * 100);
 			row.append(cell("cmp-now", size(x.game.bytes)), cell("cmp-arrow", "→"),
 				cell("cmp-after", same ? "same" : unknown ? "Unknown" : "~ " + size(x.bytes)),
-				cell("cmp-pct" + (same || unknown || pct <= 0 ? " none" : ""), same || unknown ? "" : pct > 0 ? pct + "% smaller" : pct < 0 ? -pct + "% bigger" : "no smaller"));
+				cell("cmp-pct" + (same || unknown || pct <= 0 ? " none" : ""), same || unknown ? "" : pct > 0 ? "↓ " + pct + "%" : pct < 0 ? "↑ " + -pct + "%" : ""));
 			return row;
-		}));
+		};
+		box.replaceChildren(head, ...(czF.group ? groups.flatMap((s) => [czBar(s, !shut(s)), ...(shut(s) ? [] : s.rows.map(rowFor))]) : groups.flatMap((s) => s.rows).sort((a, b) => czOrder.rows.get(a.id) - czOrder.rows.get(b.id)).map(rowFor)));
+		if (!groups.length && czOn()) { const p = document.createElement("p"); p.className = "hint cz-none"; p.textContent = "No games match."; box.append(p); }
+	}
+	if (czF.group) for (const s of groups) {
+		const bar = box.querySelector('[data-cz-sys="' + s.tag + '"]'), on = s.rows.filter(czComp), of = s.rows;
+		const now = of.reduce((n, x) => n + x.game.bytes, 0), after = of.reduce((n, x) => n + (x.make === "same" ? x.game.bytes : x.bytes), 0), pct = Math.round((1 - after / now) * 100);
+		const tick = bar.querySelector("input");
+		tick.checked = on.length === s.rows.length;
+		tick.indeterminate = on.length > 0 && on.length < s.rows.length;
+		const say = (sel, t) => { const c = bar.querySelector(sel); if (c.textContent !== t) c.textContent = t; };
+		say(".gt-count", !g.compress || on.length === s.rows.length ? gamesN(s.rows.length) : on.length + " of " + s.rows.length + " compressed");
+		say(".cmp-now", size(now));
+		say(".cmp-after", after === now ? "same" : "~ " + size(after));
+		say(".cmp-pct", pct > 0 ? "↓ " + pct + "%" : pct < 0 ? "↑ " + -pct + "%" : "");
 	}
 	// As selected now: one deselected is greyed, its menus off
 	for (const row of box.children) {
 		if (!row.dataset.row) continue;
-		const on = g.on.has(+row.dataset.row);
-		row.querySelector("input[data-add]").checked = on;
-		row.classList.toggle("off", !on);
-		for (const s of row.querySelectorAll("select")) s.disabled = !on;
+		const t = row.querySelector("input[data-add]"), on = czComp({ id: +row.dataset.row });
+		t.checked = on;
+		t.disabled = !czPlain({ id: +row.dataset.row });
+		t.dataset.tip = t.disabled ? "Always compressed: ZyperOS can't play the original file" : on ? "Compressed as it's copied" : "Copied at its original size";
 	}
-	$("keep-no").checked = !g.keep;
-	$("keep-yes").checked = g.keep;
-	// (only with a folder: there's nothing made before to use without one)
-	$("reuse-kept").checked = g.reuseKept !== false;
-	$("reuse-kept").disabled = !g.keep;
-	$("keep-pick").textContent = g.keepDir || "a folder";
 	const zips = picked().filter((x) => x.make === "zip" || x.make === "unpack").length;
 	$("compress-zip").hidden = !zips;
 	$("compress-zip").textContent = zips ? gamesN(zips) + " in .7z files " + (zips === 1 ? "is" : "are") + " repacked as .zip, which ZyperOS opens." : "";
@@ -3783,31 +4015,32 @@ function renderCompress() {
 $("compress-sw").addEventListener("click", () => { state.games.compress = !state.games.compress; render(); });
 $("verify-copies").addEventListener("change", (e) => { state.games.checkCopies = e.target.checked; render(); });
 $("foot-verify-box").addEventListener("change", (e) => { state.games.checkCopies = e.target.checked; render(); });
-for (const id of ["make-hive", "make-chd"]) $(id).addEventListener("change", (e) => { state.games.make = e.target.value; render(); });
-$("quality").addEventListener("input", (e) => { state.games.preset = QUALITY[+e.target.value].id; render(); });
+for (const id of ["make-hive", "make-chd"]) $(id).addEventListener("change", (e) => { state.games.make = e.target.value; for (const o of Object.values(state.games.own)) if (o.auto && o.make !== "same") o.make = null; render(); });
+$("quality").addEventListener("input", (e) => { for (const o of Object.values(state.games.own)) if (o.auto) o.preset = null; state.games.preset = QUALITY[+e.target.value].id; render(); });
 $("compress-list").addEventListener("change", (e) => {
+	const all = e.target.closest("input[data-cz-all]");
+	if (all) {
+		for (const id of state.games.compressIds) {
+			const x = state.games.scan.games[id];
+			if (x && convertible(x) && shelfOf(x) === all.dataset.czAll && czKeep(x)) czSet(x, all.checked);
+		}
+		return render();
+	}
 	const add = e.target.closest("input[data-add]");
 	if (add) {
-		if (add.checked) state.games.on.add(+add.dataset.add); else state.games.on.delete(+add.dataset.add);
-		return render();
+		czSet({ id: +add.dataset.add }, add.checked);
+		const at = document.activeElement === add;
+		render();
+		// (its row is drawn again with what it's made into: the keyboard stays on it)
+		if (at) $("compress-list").querySelector('[data-add="' + add.dataset.add + '"]')?.focus({ preventScroll: true });
+		return;
 	}
 	const sel = e.target.closest("select[data-id]");
 	if (!sel) return;
 	const own = state.games.own[sel.dataset.id] || (state.games.own[sel.dataset.id] = {});
-	own[sel.dataset.what] = sel.value || null;
+	own[sel.dataset.what] = sel.value || null; delete own.auto;
 	render();
 });
-for (const id of ["keep-no", "keep-yes"]) $(id).addEventListener("change", (e) => { state.games.keep = e.target.value === "yes"; render(); });
-$("reuse-kept").addEventListener("change", (e) => { state.games.reuseKept = e.target.checked; render(); });
-$("keep-pick").addEventListener("click", async (e) => {
-	e.preventDefault();
-	try {
-		const d = await invoke("pick_keep_folder");
-		if (d) { state.games.keepDir = d; state.games.keep = true; }
-	} catch (err) { state.games.error = String(err); }
-	render();
-});
-
 // A new look through the folders picked, for this card: what was there is
 // forgotten, and the games selected again as found (those the card has, and a
 // different file of the same name, left deselected)
@@ -4049,7 +4282,7 @@ function basicSaid(card) {
 	const n = picked().length + biosPicks().length + (pico8Sends() ? 1 : 0) + (pmSends() ? 1 : 0) + avPicks().length;
 	if (!n) return "";
 	const room = gamesFirst() && card ? gamesRoom(card) : null;
-	const free = room ? (room.exact ? "" : "~ ") + size(room.bytes) + " for games" : card && card.free_bytes != null ? size(card.free_bytes) + " free" : "";
+	const free = room ? (room.exact ? "" : "~ ") + size(room.bytes) + " for games" : card && card.free_bytes != null ? freeSaid(roomLeft(card)) : "";
 	return size(basicBytes()) + " to copy" + (free ? " · " + free : "")
 		+ (state.step === "summary" && state.install ? " · copied once ZyperOS is installed" : "");
 }
@@ -4178,6 +4411,10 @@ function renderSummary(card) {
 	}
 	// Add games and files: those the card has already
 	const there = card && !gamesFirst() ? addable().filter((x) => x.card !== "new" && !g.on.has(x.id)).length : 0;
+	// (Easy's Review said nothing until Save to Card was pressed)
+	const over = easyOver(), box = $("sum-over") || t.parentElement.insertBefore(h("div", { class: "what", id: "sum-over" }), $("sum-skip"));
+	const ok = over ? [basicBytes(), easyOver.free, state.basic, state.games.compress, canCompress()].join() : "";
+	if ((box.dataset.key || "") !== ok) { box.dataset.key = ok; box.replaceChildren(...(over ? [overLine(basicBytes(), easyOver.free)] : [])); }
 	$("sum-skip").hidden = !there;
 	$("sum-skip").textContent = there ? there.toLocaleString() + " already on the card, skipped" : "";
 	// What can't be copied, by system: none found, or the system's
@@ -4395,6 +4632,55 @@ function avOptions(os, cur) {
 	}
 	return out.map((x) => by[x] ? `<optgroup label="${x}">${by[x].join("")}</optgroup>` : x).join("");
 }
+
+// Audio and Video's headings, as the games': the kinds and the files in each put in order at a click, not as sizes change
+const avSort = { key: "name", up: true };
+const AV_HEADS = [["name", "Name"], ["make", "Format"], ["files", "Files"], ["now", "Now"], null, ["after", "Compressed"], ["saved", "Saved"]];
+let avOrder = null;
+// what a row is put in order by: [name, files, now, after, format]
+function avInOrder(kinds, lists) {
+	const k = avSort.key, way = avSort.up ? 1 : -1;
+	const fmt = (x) => x.to ? x.to.fmt + String(x.to.kbps || 0).padStart(4, "0") : x.t.ext.toLowerCase();
+	const add = (m, key, name, x) => { const r = m.get(key) || [name, 0, 0, 0, fmt(x)]; r[1]++; r[2] += x.t.bytes; r[3] += x.to && !x.to.unknown ? x.to.bytes : x.t.bytes; m.set(key, r); };
+	const tops = new Map(), subs = new Map();
+	for (const [g, label] of kinds) for (const x of lists[g]) { add(tops, g, label, x); add(subs, g + "|" + (x.it.dest ? x.it.name : x.t.rel.split("/").pop().replace(/\.[^.]+$/, "")), x.it.dest ? x.it.name : x.t.rel.split("/").pop(), x); }
+	const ids = JSON.stringify([avSort, [...tops.keys()], [...subs.keys()].sort()]);
+	if (!avOrder || avOrder.ids !== ids) {
+		const val = (r) => k === "files" ? r[1] : k === "now" ? r[2] : k === "after" ? r[3] : k === "saved" ? 1 - r[3] / (r[2] || 1) : k === "make" ? r[4] : 0;
+		const cmp = (a, b) => a < b ? -1 : a > b ? 1 : 0, named = (a, b) => a[0].localeCompare(b[0], undefined, { numeric: true, sensitivity: "base" });
+		const rank = (m, byName) => new Map([...m].sort((a, b) => (k === "name" ? byName(a, b) * way : cmp(val(a[1]), val(b[1])) * way || byName(a, b))).map(([key], i) => [key, i]));
+		// (by name, the kinds keep the order they always had)
+		const at = new Map(kinds.map(([g], i) => [g, i]));
+		avOrder = { ids, tops: rank(tops, (a, b) => at.get(a[0]) - at.get(b[0])), subs: rank(subs, (a, b) => named(a[1], b[1])) };
+	}
+	return [...kinds].sort((a, b) => avOrder.tops.get(a[0]) - avOrder.tops.get(b[0]));
+}
+const avSub = (g, l) => l.sort((a, b) => avOrder.subs.get(g + "|" + a[0]) - avOrder.subs.get(g + "|" + b[0]));
+function avHead() {
+	let head = $("cz-av-head");
+	if (!head) {
+		head = document.createElement("div");
+		head.id = "cz-av-head";
+		for (const h of AV_HEADS) {
+			const c = document.createElement("span");
+			if (h) { const b = document.createElement("button"); b.type = "button"; b.className = "gt-sort"; b.dataset.avSort = h[0]; b.textContent = h[1]; c.append(b); }
+			head.append(c);
+		}
+		head.addEventListener("click", (e) => {
+			const b = e.target.closest("[data-av-sort]");
+			if (!b) return;
+			const k = b.dataset.avSort;
+			if (avSort.key === k) avSort.up = !avSort.up; else { avSort.key = k; avSort.up = !["files", "now", "after", "saved"].includes(k); }
+			czGlide(render, true);
+		});
+		$("cz-av-table").before(head);
+	}
+	for (const b of head.querySelectorAll("[data-av-sort]")) {
+		const on = b.dataset.avSort === avSort.key;
+		b.classList.toggle("on", on);
+		if (on) b.setAttribute("aria-sort", avSort.up ? "ascending" : "descending"); else b.removeAttribute("aria-sort");
+	}
+}
 function renderCzAv() {
 	const a = state.av, c = a.cz;
 	avScreen();
@@ -4405,13 +4691,18 @@ function renderCzAv() {
 	const sz = (b, after, out) => out
 		? `<span class="cpav-b">${size(b)}</span><span class="cpav-a">→</span><span class="cpav-z">Left out</span><span class="cpav-p"></span>`
 		: `<span class="cpav-b">${size(b)}</span><span class="cpav-a">→</span><span class="cpav-z">${Number.isNaN(after) ? "Unknown" : after !== b ? "~ " + size(after) : "same"}</span>`
-			+ `<span class="cpav-p">${b && after < b ? Math.round((1 - after / b) * 100) + "% smaller" : ""}</span>`;
+			+ `<span class="cpav-p">${b && after < b ? "↓ " + Math.round((1 - after / b) * 100) + "%" : ""}</span>`;
 	const esc = (x) => String(x).replace(/[&<>"]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[ch]);
 	let before = 0, after = 0, files = 0;
-	const rows = shown.map(([g, label, hint, os]) => {
-		const list = groups[g], out = g === "menu" && c.menu === "leave";
+	avHead();
+	const flt = avFOn(), kept = {};
+	for (const g in groups) kept[g] = flt ? groups[g].filter(avKeep) : groups[g];
+	// (the total: everything copied, whatever the filter shows)
+	for (const [g] of shown) if (g !== "menu" || c.menu !== "leave") { files += groups[g].length; for (const x of groups[g]) { before += x.t.bytes; after += x.to ? x.to.bytes : x.t.bytes; } }
+	const flat = [], isOpen = (k) => flt ? !avF.shut.has(k) : a.czOpen.has(k);
+	const rows = avInOrder(shown.filter(([g]) => kept[g].length), kept).map(([g, label, hint, os]) => {
+		const list = kept[g], full = groups[g], out = g === "menu" && c.menu === "leave";
 		const b = list.reduce((n, x) => n + x.t.bytes, 0), af = list.reduce((n, x) => n + (x.to ? x.to.bytes : x.t.bytes), 0);
-		if (!out) { before += b; after += af; files += list.length; }
 		// what the unsupported row found, and what they become: "M4A in Menu Music → MP3"
 		if (g === "menu") {
 			const by = {};
@@ -4433,24 +4724,36 @@ function renderCzAv() {
 			al[1]++; al[2] += x.t.bytes; al[3] += af1; al[4].add(x.t.ext);
 			albums.set(x.it.name, al);
 		}
-		const one = ([name, n, b1, a1, f], cls, song) => `<div class="cpav-sub${cls}"><span class="cpav-n" title="${esc(name)}">${esc(name)}</span><span class="cpav-f">${song ? [...f][0] : n + " " + [...f].join(", ")}</span>${sz(b1, a1, out)}</div>`;
+		const one = ([name, n, b1, a1, f], cls, song) => `<div class="cpav-sub${cls}" data-gl="${esc(g + "|" + name)}"><span class="cpav-n" title="${esc(name)}">${esc(name)}</span><span class="cpav-f">${song ? [...f][0] : n + " " + [...f].join(", ")}</span>${sz(b1, a1, out)}</div>`;
 		const sum = (l) => l.reduce((m, x) => [m[0] + x[1], m[1] + x[2], m[2] + x[3]], [0, 0, 0]);
 		const unit = g === "video" ? ["video", "videos"] : g === "books" ? ["file", "files"] : ["song", "songs"];
 		const group = (key, name, l, song) => {
-			const o = a.czOpen.has(g + "|" + key), [n, b1, a1] = sum(l);
-			return `<div class="cpav-sub cpav-g"><span class="cpav-n"><button type="button" class="cpav-o${o ? " open" : ""}" data-cz-open="${g}|${key}" aria-expanded="${o}">›</button>${name}</span>`
+			const o = isOpen(g + "|" + key), [n, b1, a1] = sum(l);
+			return `<div class="cpav-sub cpav-g" data-gl="${g}||${key}"><span class="cpav-n"><button type="button" class="cpav-o${o ? " open" : ""}" data-cz-open="${g}|${key}" aria-expanded="${o}">›</button>${name}</span>`
 				+ `<span class="cpav-f">${song ? plural(n, unit[0], unit[1]) : plural(l.length, "folder", "folders") + " · " + plural(n, "file", "files")}</span>${sz(b1, a1, out)}</div>`
 				+ (o ? l.map((x) => one(x, " cpav-in", song)).join("") : "");
 		};
-		const al = [...albums.values()], open = a.czOpen.has(g);
-		const sub = !open ? "" : al.length && singles.length
-			? group("a", g === "video" ? "Series" : g === "books" ? "Books" : "Albums", al, false) + group("s", g === "video" ? "Films" : "Singles", singles, true)
+		const al = avSub(g, [...albums.values()]), open = isOpen(g);
+		avSub(g, singles);
+		const two = full.some((x) => x.it.dest) && full.some((x) => !x.it.dest);
+		if (!avF.group) {
+			const set = (key) => { const m = a.czAlbum, v = (m && m.get(g + "|" + key)) ?? c[g]; return c.copy && g !== "menu" ? "Keep as is" : (os.find(([k]) => k === v) || ["", ""])[1]; };
+			for (const [l, song] of [[al, false], [singles, true]]) for (const x of l) {
+				const fixed = song || g === "menu";
+				flat.push([g + "|" + x[0], `<div class="cpav-sub cpav-flat${fixed ? " mk-alb-row" : ""}" data-gl="${esc(g + "|" + x[0])}"${fixed ? "" : ' data-own="1"'}><span class="cpav-n" title="${esc(x[0])}"><span class="cz-t">${esc(x[0])}</span><span class="cz-of">${label}</span></span>`
+					+ (fixed ? `<span class="cpav-set">${esc(set(song ? "\u0001s" : x[0]))}</span>` : "")
+					+ `<span class="cpav-f">${song ? [...x[4]][0] : x[1] + " " + [...x[4]].join(", ")}</span>${sz(x[2], x[3], out)}</div>`]);
+			}
+			return "";
+		}
+		const sub = !open ? "" : two
+			? (al.length ? group("a", g === "video" ? "Series" : g === "books" ? "Books" : "Albums", al, false) : "") + (singles.length ? group("s", g === "video" ? "Films" : "Singles", singles, true) : "")
 			: (al.length ? al.map((x) => one(x, "", false)) : singles.map((x) => one(x, "", true))).join("");
-		return `<div class="cpav-row"><span class="cpav-n"><button type="button" class="cpav-o${open ? " open" : ""}" data-cz-open="${g}" aria-expanded="${open}" aria-label="Show the folders of ${label}">›</button>`
+		return `<div class="cpav-row" data-gl="${g}"><span class="cpav-n"><button type="button" class="cpav-o${open ? " open" : ""}" data-cz-open="${g}" aria-expanded="${open}" aria-label="Show the folders of ${label}">›</button>`
 			+ `<span>${label}${hint ? `<small>${esc(hint)}</small>` : ""}</span></span>`
 			+ `<select data-cz="${g}" aria-label="${label}"${c.copy && g !== "menu" ? " disabled" : ""}>${avOptions(os, c[g])}</select>`
-			+ `<span class="cpav-f">${plural(list.length, "file", "files")}</span>${sz(b, list.some((x) => x.to && x.to.unknown) ? NaN : af, out)}</div>` + sub;
-	}).join("");
+			+ `<span class="cpav-f">${list.length < full.length ? list.length + " of " : ""}${plural(full.length, "file", "files")}</span>${sz(b, list.some((x) => x.to && x.to.unknown) ? NaN : af, out)}</div>` + sub;
+	}).join("") || flat.sort((x, y) => avOrder.subs.get(x[0]) - avOrder.subs.get(y[0])).map((x) => x[1]).join("") || '<p class="hint cz-none">No files match.</p>';
 	const box = $("cz-av-table");
 	if (box.dataset.html !== rows) { box.innerHTML = rows; box.dataset.html = rows; }
 	$("cz-av-sw").setAttribute("aria-checked", String(!c.copy));
@@ -4461,7 +4764,7 @@ $("cz-av-sw").addEventListener("click", () => { state.av.cz.copy = !state.av.cz.
 $("cz-av-table").addEventListener("click", (e) => {
 	const o = e.target.closest("[data-cz-open]");
 	if (!o) return;
-	const s = state.av.czOpen, k = o.dataset.czOpen;
+	const s = avFOn() ? avF.shut : state.av.czOpen, k = o.dataset.czOpen;
 	if (s.has(k)) s.delete(k); else s.add(k);
 	render();
 });
@@ -6235,12 +6538,56 @@ document.addEventListener("keydown", (e) => {
 
 // The games selected don't fit, said over the table. (No card, a locked
 // one or another card: the Card step's note, the flow back there)
+// What the deletions waiting for Save to Card free (they're made first, before copying), and the room there is then: every
+// sum counts them, or someone who deleted games to make room would still be told the files don't fit
+const cardFreed = () => window.zFreed ? window.zFreed() : 0;
+function roomLeft(c) {
+	if (!c) return null;
+	if (gamesFirst()) return gamesRoom(c).bytes;
+	return c.free_bytes == null ? null : c.free_bytes + cardFreed();
+}
+const freeSaid = (n) => size(n) + (!gamesFirst() && cardFreed() ? " free after deletions" : " free");
+// Whether anything added can be compressed: the step Advanced would have (Easy has none)
+function canCompress() {
+	const was = state.basic;
+	state.basic = false;
+	try { return applies("compress"); } finally { state.basic = was; }
+}
+// Review, Easy's too, when they don't fit: by how much, and what can be done (the user, 2026-12-22, "Yes, add it")
+function overLine(need, free) {
+	const b = (t) => h("span", { class: "btn-ref", text: t });
+	const does = state.basic ? ["Switch to ", b("Advanced"), " in ", b("Add Files"), canCompress() ? " to compress files or select fewer." : " to select fewer."]
+		: applies("compress") ? [state.games.compress ? "Compress more in " : "Compress files in ", b("Compression Settings"), ", or select fewer in ", b("Add Files"), "."]
+		: ["Select fewer in ", b("Add Files"), "."];
+	return h("p", { class: "line warn" }, "Over by " + size(need - free) + ": " + size(need) + " selected, " + freeSaid(free) + ". ", ...does);
+}
+// (Easy's own sum, as its footer says it: it never said they don't fit until Review)
+function easyOver() {
+	const free = roomLeft(selected());
+	easyOver.free = free;
+	return free != null && basicBytes() > free;
+}
+renderCardNote.at = $("card-note").parentElement; renderCardNote.next = $("card-note").nextElementSibling;
 function renderCardNote() {
 	const g = state.games, note = $("card-note");
-	const text = state.step === "games" && gamesCard() && g.view === "add" && renderSpace.over
-		? "The card is full. Delete games on Card, or select fewer games to add." : null;
+	const text = state.step === "games" && (gamesCard() || gamesFirst()) && (state.basic ? easyOver() : g.view === "add" && renderSpace.over)
+		? "These files don't fit on the card." : null;
 	note.hidden = !text;
-	note.textContent = text || "";
+	// (Easy shows only its own box: under its heading there)
+	const easy = !!text && state.basic, home = renderCardNote;
+	if (easy) { let at = document.querySelector("#basic > .basic-head"); while (at.nextElementSibling && at.nextElementSibling.matches("p:not(.card-note)")) at = at.nextElementSibling; if (at.nextElementSibling !== note) at.after(note); }
+	else if (text && note.parentElement !== home.at) { if (home.next && home.next.parentElement === home.at) home.next.before(note); else home.at.append(note); }
+	// (Compression Settings only when it comes next: something here can be compressed. Easy has none: Advanced does)
+	const cz = !!text && canCompress(), key = text ? text + cz + easy + state.games.compress : "";
+	if (note.dataset.key === key) return;
+	note.dataset.key = key;
+	// (the user, 2026-12-22: hovering says the compression options come later, where the steps have them)
+	if (cz) note.dataset.tip = easy ? "Easy has no compression. In Advanced, compression options are in the next step." : "Compression options are in the next step, Compression Settings.";
+	else delete note.dataset.tip;
+	const b = (t) => h("span", { class: "btn-ref", text: t });
+	note.replaceChildren(...(!text ? [] : easy ? [text + " Switch to ", b("Advanced"), cz ? " to compress them or select fewer." : " to select fewer."]
+		: cz ? [text + (state.games.compress ? " Compress them more in " : " Compress them in "), b("Compression Settings"), ...(gamesFirst() ? [", or select fewer."] : [", select fewer, or delete games in ", b("Manage SD card"), "."])]
+		: gamesFirst() ? [text + " Select fewer."] : [text + " Select fewer, or delete games in ", b("Manage SD card"), "."]));
 }
 
 for (const b of document.querySelectorAll(".gt-view [data-view]")) {
@@ -7820,7 +8167,7 @@ function renderSpace() {
 	renderDelete();
 	renderProbs();
 	if (box.hidden) return renderCardNote();
-	const total = card.size_bytes, free = room ? room.bytes : card.free_bytes, used = total - free;
+	const total = card.size_bytes, free = room ? room.bytes : card.free_bytes + (g.view === "card" ? 0 : cardFreed()), used = total - free;
 	const pct = (n) => Math.max(0, Math.min(100, n / total * 100)) + "%";
 	// (one bar, kept: its parts ease to their new widths on the spring as games are selected, never jumping)
 	const bar = box.querySelector(":scope > .free-bar") || h("span", { class: "free-bar" }, h("i", { class: "used" }), h("i", { class: "need" }));
@@ -7847,7 +8194,7 @@ function renderSpace() {
 		// amber once what's selected fills the card past 85%, red past full (the user, 2026-12-21)
 		near = !renderSpace.over && used + need > total * 0.85;
 		ease(needI, pct(used), pct(Math.min(need, free)));
-		const of = room ? (room.exact ? "" : "~ ") + size(free) + " for games" : size(free) + " free";
+		const of = room ? (room.exact ? "" : "~ ") + size(free) + " for games" : freeSaid(free);
 		text = renderSpace.over ? "Over by " + size(need - free) : of + " · " + size(need) + " selected";
 		tip = (renderSpace.over ? "Needs " + size(need) + ", " + of + ". " : "") + (room ? "Room for games on the card" : "Card space") + " and the size of what's selected, compressed"
 			+ (saved > 0 ? " · Compressing saves ~ " + size(saved) : "");
@@ -8484,10 +8831,7 @@ function reviewMenu(btn) {
 		: btn.dataset.menu === "there"
 		? [["Skip", g.thereDo !== "overwrite", () => { g.thereDo = "skip"; }, "The card keeps the games it has."],
 			["Replace", g.thereDo === "overwrite", () => { g.thereDo = "overwrite"; }, "Each is copied again, over the card's."]]
-		: [["Delete after copying", !g.keep, () => { g.keep = false; }],
-			["Keep in a folder…", g.keep, async () => {
-				try { const d = await invoke("pick_keep_folder"); if (d) { g.keepDir = d; g.keep = true; } } catch (err) { g.error = String(err); }
-			}, g.keep && g.keepDir ? g.keepDir : "Choose where they go"]];
+		: [];
 	menu.replaceChildren(...items.flatMap(([label, on, act, note]) => {
 		const b = document.createElement("button");
 		b.type = "button";
@@ -8602,6 +8946,7 @@ function askInline(text, buttons) {
 		}
 		box.append(q, row);
 		$("games-ask").replaceChildren(box);
+		if (!box.offsetParent) { const s = [...document.querySelectorAll("#main .step:not([hidden])")].find((x) => x.offsetParent); if (s) { s.prepend(box); box.scrollIntoView({ block: "nearest" }); } }
 		sfx("warn");
 		(first || row.firstChild).focus();
 	});
@@ -8667,11 +9012,12 @@ async function askGames(card, c, resume) {
 		const p8 = c.pico8 || c.gamesPico8;
 		// (and the audio and video files, those the card hasn't already)
 		const extras = (p8 && p8.bytes || 0) + ((c.portmaster || c.gamesPm) && state.pmRelease ? state.pmRelease.bytes : 0) + avBytes(c.audio || []);
-		const need = check.bytes.reduce((n, b, i) => n + (check.onCard[i] && !picks[i].overwrite ? 0 : b), 0) + extras;
+		const need = check.bytes.reduce((n, b, i) => n + (check.onCard[i] ? 0 : b), 0) + extras;
 		// (said on Review already, when its count saw it: then not asked again)
-		if (check.free != null && need > check.free && g.overSaid !== cardKey(card)) {
-			const go = await askInline((extras ? "What's selected needs about " : "These games need about ") + size(need) + ", and only " + size(check.free)
-				+ " is free on the card. Copying would stop when it fills up.", [["Cancel", false], ["Copy Anyway", true, true]]);
+		const room = check.free == null ? null : check.free + (gamesFirst() ? 0 : cardFreed());
+		if (room != null && need > room) {
+			const go = await askInline((extras ? "What's selected needs about " : "These games need about ") + size(need) + ", and only " + size(room)
+				+ " is free on the card. Nothing was copied.", [["OK", false, true]]);
 			if (!go) return null;
 		}
 		return picks;
@@ -8842,7 +9188,7 @@ const WORDS = {
 	gamecopy: ["Copying games", "Copies each game to its system's folder in Roms/."],
 	gamemake: ["Compressing", "Converts each game to .hive or .chd on this computer and verifies it before copying."],
 	gameart: ["Getting box art", "Downloads cover art from libretro-thumbnails and adds it to each system's game list."],
-	migrating: ["Copying from the old card", "Copies saves, box art, music and the rest from the old card."],
+	migrating: ["Copying your migrated files", "Copies saves, box art, music and the rest to the ZyperOS card."],
 	formatting: ["Making the games partition",
 		"Formats the remaining space on the card as ZYPEROS, writes ZyperOS's files to it, and reads them back to verify."],
 };
@@ -9963,7 +10309,7 @@ function laneProgress(p) {
 	if (p.phase === "migrating") {
 		$("copy-all").parentElement.classList.remove("busy");
 		$("copy-all").style.width = (p.total ? p.done / p.total * 100 : 100) + "%";
-		laneBarText("copy-all", "From the old card", p.done.toLocaleString() + " of " + p.total.toLocaleString(), true);
+		laneBarText("copy-all", "From " + window.zFrom(), p.done.toLocaleString() + " of " + p.total.toLocaleString(), true);
 		return;
 	}
 	if (p.phase === "gamecopy") {
@@ -10357,7 +10703,7 @@ function finish(f) {
 		if (f.ok && pmOn) parts.push("PortMaster");
 		// the Migration Assistant's files from the old card (migcopy.rs's Sent)
 		const mig = state.migrated;
-		if (mig && mig.copied) parts.push(plural(mig.copied, "file", "files") + " from the old card");
+		if (mig && mig.copied) parts.push(plural(mig.copied, "file", "files") + " from " + window.zFrom());
 		if (mig && mig.backups) parts.push(plural(mig.backups, "older save", "older saves") + " kept as .bak");
 		if (mig && mig.left.length) parts.push(plural(mig.left.length, "file", "files") + " left as the card had " + (mig.left.length === 1 ? "it" : "them"));
 		if (mig && mig.dreamcastFull && mig.dreamcastFull.length) parts.push(plural(mig.dreamcastFull.length, "Dreamcast save", "Dreamcast saves") + " not copied: the memory card is full");
@@ -10409,6 +10755,10 @@ function finish(f) {
 			// Games on the card: Zyper flies, and what it came to
 			if (sent && sent.copied) {
 				doneScene(job, sent);
+				zy.hidden = true;
+			} else if (mig && mig.copied) {
+				doneTiles([...(job.installed && job.release ? [[job.release, "ZyperOS"]] : []), [mig.copied.toLocaleString(), mig.copied === 1 ? "file copied" : "files copied"],
+					...(job.started ? [[took(Date.now() - job.started), "start to finish"]] : [])]);
 				zy.hidden = true;
 			}
 			state.games.scan = null;
@@ -10466,7 +10816,7 @@ function finish(f) {
 		state.finishedOk = !!f.ok;
 		state.job = null;
 		// (stopped by the player: neither)
-		if (f.ok && sent && sent.copied && !failed.length) musicFinale(true);
+		if (f.ok && (sent && sent.copied || mig && mig.copied) && !failed.length) musicFinale(true);
 		// Every game on the card (sent, or there already): nothing left to resume
 		if (f.ok && !failed.length) sessionMark(false);
 		else if (!f.ok && !f.cancelled) musicFinale(false);
@@ -10989,7 +11339,7 @@ function renderScenes() {
 // frames each has and how long a frame shows, ms. An <img data-zy="pose">
 // on screen goes through them; with less motion asked for, its first stays
 const ZYPER = {
-	walk: [8, 110], "carry-card": [8, 110], "carry-game": [8, 110], run: [8, 70], wag: [6, 110],
+	walk: [12, 75], "carry-card": [12, 75], "carry-game": [12, 75], run: [8, 70], wag: [6, 110],
 	sleep: [6, 400], fly: [6, 90], jump: [8, 70], dig: [6, 90], tired: [6, 320],
 };
 const stillZyper = matchMedia("(prefers-reduced-motion: reduce)");
@@ -11002,7 +11352,13 @@ setInterval(() => {
 		watch(img);
 		if (!shown.has(img)) continue;
 		const [n, ms] = ZYPER[img.dataset.zy];
-		const src = "zyper/" + img.dataset.zy + "-" + Math.floor(now / ms) % n + ".svg";
+		// (crossing a lane: by the ground he covers)
+		let s = null;
+		if (img.parentElement.classList.contains("pace") && !img.parentElement.classList.contains("still") && img.naturalWidth) {
+			const x = img.offsetLeft; if (img._x !== undefined) img._d = (img._d || 0) + Math.abs(x - img._x) * img.naturalWidth / img.clientWidth;
+			img._x = x; s = zyStep(img.dataset.zy, img._d || 0);
+		}
+		const src = "zyper/" + img.dataset.zy + "-" + (s === null ? Math.floor(now / ms) % n : s) + ".svg";
 		if (img.getAttribute("src") !== src) img.setAttribute("src", src);
 	}
 }, 40);
@@ -11610,7 +11966,7 @@ function sessionRestore(saved, carry) {
 	state.action = "games";
 	state.actionByHand = true;
 	Object.assign(g, {
-		compress: saved.compress, make: saved.make, preset: saved.preset, keep: !!saved.keep, keepDir: saved.keepDir || null,
+		compress: saved.compress, make: saved.make, preset: saved.preset, keep: false, keepDir: null,
 		media: { ...g.media, ...saved.media }, checkCopies: !!saved.checkCopies, hideThere: !!saved.hideThere,
 		bios: saved.bios || {}, biosSkip: new Set(saved.biosSkip || []), biosAll: !!saved.biosAll,
 	});
@@ -11721,7 +12077,7 @@ const DEMO_AV_FILE = { music: ["/Users/you/Music/Daft Punk - Around the World.mp
 	books: ["/Users/you/Audiobooks/The Hobbit.m4b"], videos: ["/Users/you/Videos/Arrival (2016).mp4"] };
 function demoAvScan(kind, paths, cardId) {
 	const out = [];
-	for (const source of paths) for (const [dest, tracks] of DEMO_AV_TREE[source] || []) {
+	for (const source of paths) for (const [dest, tracks] of DEMO_AV_TREE[oldRoot([source]) ? source.replace(oldRoot([source]), "/Volumes/ROMS") : source] || []) {
 		const file = source.endsWith("." + (tracks[0][2] || "").toLowerCase());
 		const there = !!cardId && demo.cardAv.some((x) => x.kind === kind && x.name === dest);
 		out.push({ kind, name: dest || (file ? tracks[0][0] : "Singles"), dest, source, tracks: tracks.map(([rel, bytes, ext]) => ({
@@ -11901,7 +12257,7 @@ function demo() {
 		listen: (name, h) => { (handlers[name] = handlers[name] || []).push(h); return Promise.resolve(); },
 		invoke: (cmd, args) => {
 			switch (cmd) {
-			case "list_cards": return Promise.resolve(cards);
+			case "list_cards": return Promise.resolve(q.has("all") ? cards : cards.filter((c) => c.id === "disk29" || c.name === "ROMS"));
 			// ?release for a release to download, the Pixel 2's only; with
 			// ?brick, the Brick's too, which carries the Brick Pro (release.rs's
 			// devices: each handheld whose image the release has)
@@ -12267,6 +12623,7 @@ function demo() {
 				const rock = src.kind === "ext4" || src.kind === "split" || /ROCKNIX|GAMES/.test(src.path || "");
 				const top = src.kind === "split" || /GAMES/.test(src.path || "");
 				const zy = /ZYPEROS/.test(src.path || "");
+				if (/PHOTOS/.test(src.path || "")) return new Promise((ok) => setTimeout(() => ok({ candidates: [], sure: false, games: "" }), 300));
 				if (zy) return Promise.resolve({ candidates: [{ os: "zyperos", name: "ZyperOS", points: 20, signs: ["ZyperOS"] }], sure: true, games: "Roms" });
 				return new Promise((ok) => setTimeout(() => ok(rock
 					? { candidates: [{ os: "rocknix", name: top ? "AURKNIX" : "ROCKNIX", points: 14, signs: ["roms/imageviewer", "partition ROCKNIX"] }], sure: true, games: top ? src.path || "" : "roms" }
@@ -12277,16 +12634,17 @@ function demo() {
 				return new Promise((ok) => setTimeout(() => ok([{ slot: 1, label: "STORAGE", fs: "ext4", bytes: 7.8e9, mounted: null }]
 					.concat(args.card === "disk36" ? [{ slot: 2, label: "GAMES", fs: "exfat", bytes: 52.5e9, mounted: null }] : [])), 600));
 			case "import_plan": {
+				if (/PHOTOS/.test(args.source.path || "")) return new Promise((ok) => setTimeout(() => ok({ items: [], skipped: [], rows: [], notes: [] }), 400));
 				const rock = args.os === "rocknix";
 				const r = rock ? "roms/" : "Roms/";
 				const sys = rock ? [["snes", "Super Nintendo (SFC)", 212], ["gba", "Game Boy Advance (GBA)", 340], ["psx", "PlayStation (PS)", 41], ["n64", "Nintendo 64 (N64)", 28]]
-					: [["Super Nintendo (SFC)", "Super Nintendo (SFC)", 188], ["Game Boy Advance (GBA)", "Game Boy Advance (GBA)", 296], ["PlayStation (PS)", "PlayStation (PS)", 37], ["Sega Genesis (MD)", "Sega Genesis (MD)", 154]];
+					: [["Super Nintendo (SFC)", "Super Nintendo (SFC)", 1188], ["Game Boy Advance (GBA)", "Game Boy Advance (GBA)", 1296], ["PlayStation (PS)", "PlayStation (PS)", 37], ["Sega Genesis (MD)", "Sega Genesis (MD)", 154], ["Sega CD (SEGACD)", "Sega CD (SEGACD)", 6]];
 				const items = [], rows = [];
 				const add = (kind, from, to, bytes, shelf) => items.push({ kind, from, to, bytes, modified: 1766300000, convert: null, shelf: shelf || null });
 				for (const [f, shelf, n] of sys) {
-					const big = /PS|N64/.test(shelf) ? 4e8 : 2e6;
-					for (let i = 0; i < n; i++) add("game", r + f + "/Game " + (i + 1) + ".zip", "Roms/" + shelf + "/Game " + (i + 1) + ".zip", big, shelf);
-					rows.push({ from: r + f, becomes: "Roms/" + shelf, kind: "game", files: n, bytes: n * big });
+					let sum = 0;
+					for (let i = 0; i < n; i++) { const o = oldGame(shelf, i); sum += o.bytes; add("game", r + f + "/" + o.name + ".zip", "Roms/" + shelf + "/" + o.name + ".zip", o.bytes, shelf); }
+					rows.push({ from: r + f, becomes: "Roms/" + shelf, kind: "game", files: n, bytes: sum });
 					for (let i = 0; i < Math.ceil(n / 6); i++) add("save", (rock ? r + f : ".userdata/shared/" + f) + "/Game " + (i + 1) + ".srm", "Saves/" + shelf + "/Game " + (i + 1) + ".srm", 32768, shelf);
 					for (let i = 0; i < Math.ceil(n / 2); i++) add("art", r + f + (rock ? "/images/Game " : "/.media/Game ") + (i + 1) + ".png", "Roms/" + shelf + "/.media/Game " + (i + 1) + ".png", 90000, shelf);
 				}
@@ -12312,12 +12670,14 @@ function demo() {
 				for (let i = 0; i < (rock ? 24 : 0); i++) add("music", "roms/music/Song " + (i + 1) + ".mp3", "Music/Song " + (i + 1) + ".mp3", 6e6);
 				if (rock) add("video", "roms/mplayer/Film.mkv", "Videos/Film.mkv", 1.4e9);
 				if (rock) add("gamelist", "roms/snes/gamelist.xml", "Roms/Super Nintendo (SFC)/gamelist.xml", 40000);
-				else add("collection", "Collections/RPGs.txt", "Collections/RPGs.txt", 900);
+				else for (const [kind, dir] of [["music", "Music"], ["menumusic", "Menu Music"], ["audiobook", "Audiobooks"], ["video", "Videos"]])
+					for (const [, ts] of DEMO_AV_TREE["/Volumes/ROMS/" + dir]) for (const [rel, bytes] of ts) add(kind, dir + "/" + rel, dir + "/" + rel, bytes);
+				if (!rock) add("collection", "Collections/RPGs.txt", "Collections/RPGs.txt", 900);
 				const skipped = rock ? [{ path: "roms/ports", reason: "Ports run only on ROCKNIX", files: 31 }, { path: "roms/imageviewer", reason: "Not a games folder", files: 12 }]
 					: [{ path: ".system", reason: "NextUI's own files", files: 812 }, { path: "Roms/Pico-8 (P8)", reason: "Not a system ZyperOS has", files: 9 }];
 				return new Promise((ok) => setTimeout(() => ok({ items, skipped, rows, notes: [] }), 400));
 			}
-			case "import_backup_parent": return Promise.resolve(["/Users/you/Documents/ZyperOS Backups", 182536110080]);
+			case "import_backup_parent": return Promise.resolve(["/Users/you/Documents/ZyperOS Backups", /[?&]tight/.test(location.search) ? 41e9 : 182536110080]);
 			case "import_pick_folder": return Promise.resolve("/Users/you/Documents/ZyperOS Backups/NextUI card 2026-12-20");
 			case "import_backup": {
 				demo.migStop = false;
@@ -12326,8 +12686,9 @@ function demo() {
 					const t = setInterval(() => {
 						if (demo.migStop) { clearInterval(t); return no("cancelled"); }
 						n++;
-						emit("migration-backup-progress", { done: n * 4e8, total: 40 * 4e8 });
-						if (n >= 40) { clearInterval(t); ok({ path: "/Users/you/Documents/ZyperOS Backups/" + args.name, files: 1904, bytes: 16e9 }); }
+						const N = /[?&]fast/.test(location.search) ? 40 : /[?&]long/.test(location.search) ? 3000 : 750;
+						emit("migration-backup-progress", { done: n, total: N });
+						if (n >= N) { clearInterval(t); ok({ path: "/Users/you/Documents/ZyperOS Backups/" + args.name, files: 1904, bytes: 76325847040 }); }
 					}, 80);
 				});
 			}
@@ -12443,7 +12804,7 @@ function demo() {
 						: q.has("refuse") && G(p).tag === "GB" ? "Tetris (World) can't be copied to that shelf." : null),
 					onCard: args.picks.map((p) => !args.erased && !!G(p) && G(p).card !== "new"),
 					madeThere: args.picks.map(() => false),
-					bytes: args.picks.map((p) => G(p) ? G(p).bytes : 0),
+					bytes: args.picks.map((p) => { const g = G(p); return !g ? 0 : p.make === "same" ? g.bytes : estimateOf(g, p.make, p.preset); }),
 					// (none for a card about to be erased, as main.rs has it)
 					free: args.erased ? null : q.has("full") ? 2e8 : (state.cards.find((c) => c.id === args.card) || {}).free_bytes ?? 2e9 });
 			}
@@ -12486,7 +12847,7 @@ function demo() {
 						bytes, files: 1, discs: 1, card: "new", makes: { [tag]: ["same"] }, disc_names: [],
 						path: "/Users/you/Games/" + (tag ? SHELF_NAME[tag] : "Misc") + "/" + name + "." + (extra.ext || EXT[tag] || "a26"),
 						info: { makes: [], hive: {}, chd: 0, unpacked: 0, noFlac: false }, ...extra });
-					const games = q.get("games") === "none" ? [] : [
+					const games = oldRoot(state.games.paths) ? oldScan(g, hive) : q.get("games") === "none" ? [] : [
 						g("Chrono Trigger (USA)", "SFC", 4194304),
 						g("Zelda no Densetsu (Japan)", "NES", 131000, { ext: "zip", why: "by folder: NES", needs: { NES: "NES-fds" } }),
 						g("Super Metroid (Japan, USA)", "SFC", 3145728, { card: "same" }),
@@ -12645,7 +13006,7 @@ function demo() {
 						if (stop || copyOver) return;
 						if (demo.paused) return setTimeout(makeTick, 120);
 						if (mkDone === 0) emit("games-step", { stage: "make", index: mk, total: made.length, name: G(made[mk]).name, job: job(made[mk]) });
-						mkDone = Math.min(1000, mkDone + 25);
+						mkDone = Math.min(1000, mkDone + (/[?&]long/.test(location.search) ? 1.5 : 25));
 						emit("progress", { phase: "gamemake", done: mk * 1000 + mkDone, total: made.length * 1000 });
 						if (mkDone < 1000) return setTimeout(makeTick, 120);
 						const p = made[mk], g = G(p), after = Math.round(est(p));
@@ -12685,7 +13046,7 @@ function demo() {
 							emit("games-step", { stage: "send", index: sentN++, total: args.games.length, name: G(cur).name, job: job(cur), bytes: Math.round(est(cur)) });
 						}
 						const b = Math.round(est(cur));
-						const step = Math.max(1, total / 60);
+						const step = Math.max(1, total / (/[?&]long/.test(location.search) ? 25000 : 60));
 						curAt = Math.min(b, curAt + step);
 						emit("progress", { phase: "gamecopy", done: copied + curAt, total });
 						if (curAt >= b) {
@@ -12777,3 +13138,26 @@ function demo() {
 	};
 	return demo.api;
 }
+
+const OLD_NAMES = { PS: ["Ape Escape", "Castlevania - Symphony of the Night", "Chrono Cross", "Crash Bandicoot", "Crash Team Racing", "Dino Crisis", "Driver", "Einhander", "Final Fantasy IX", "Final Fantasy Tactics", "Final Fantasy VII", "Final Fantasy VIII", "Gran Turismo 2", "Grandia", "Intelligent Qube", "Klonoa", "Legend of Mana", "Mega Man Legends", "Mega Man X4", "Metal Gear Solid", "MediEvil", "Oddworld - Abe's Oddysee", "PaRappa the Rapper", "Parasite Eve", "R4 - Ridge Racer Type 4", "Rayman", "Resident Evil 2", "Silent Hill", "Soul Reaver", "Spyro the Dragon", "Suikoden II", "Tekken 3", "Tomba!", "Tony Hawk's Pro Skater 2", "Vagrant Story", "Wipeout XL", "Xenogears"],
+	SFC: ["ActRaiser", "Chrono Trigger", "Contra III", "Donkey Kong Country", "EarthBound", "F-Zero", "Final Fantasy VI", "Kirby Super Star", "Mega Man X", "Secret of Mana", "Star Fox", "Super Mario World", "Super Metroid", "Zelda - A Link to the Past"],
+	GBA: ["Advance Wars", "Astro Boy", "Castlevania - Aria of Sorrow", "Fire Emblem", "Golden Sun", "Mario Kart - Super Circuit", "Metroid Fusion", "Metroid - Zero Mission", "Mother 3", "Wario Land 4", "WarioWare", "Zelda - The Minish Cap"],
+	SEGACD: ["Lunar - Eternal Blue", "Lunar - The Silver Star", "Popful Mail", "Shining Force CD", "Snatcher", "Sonic CD"],
+	MD: ["Comix Zone", "Contra - Hard Corps", "Ecco the Dolphin", "Golden Axe", "Gunstar Heroes", "Phantasy Star IV", "Ristar", "Shining Force II", "Sonic the Hedgehog 2", "Streets of Rage 2", "Vectorman"] };
+function oldGame(shelf, i) {
+	const t = (/\((\w+)\)$/.exec(shelf) || [])[1], r = ((i * 7919 + 13) % 101) / 100, l = OLD_NAMES[t] || [];
+	return { name: l[i] || t + " Game " + (i + 1), bytes: Math.round(t === "PS" || t === "SEGACD" ? 2.6e8 + r * 4.4e8 : t === "N64" ? 8e6 + r * 3e7 : t === "GBA" ? 2e6 + r * 6e6 : 3e5 + r * 2.4e6) };
+}
+// where the sample card's files are: the card itself, or its backup on this computer, which holds the same ones
+function oldRoot(paths) { for (const p of paths) { const m = /^(\/Volumes\/ROMS|\/Users\/you\/Documents\/ZyperOS Backups\/[^/]+)(?=\/|$)/.exec(p); if (m) return m[1]; } return null; }
+function oldScan(g, hive) {
+	const out = [];
+	for (const [shelf, tag, n, ext] of [["Super Nintendo (SFC)", "SFC", 1188, "sfc"], ["Game Boy Advance (GBA)", "GBA", 1296, "gba"], ["PlayStation (PS)", "PS1", 37, "cue"], ["Sega Genesis (MD)", "MD", 154, "md"], ["Sega CD (SEGACD)", "SEGACD", 6, "cue"]])
+		for (let i = 0; i < n; i++) { const o = oldGame(shelf, i); out.push(g(o.name, tag, o.bytes, { path: oldRoot(state.games.paths) + "/Roms/" + shelf + "/" + o.name + "." + ext,
+			...(tag === "PS1" ? { makes: { PS1: ["same", "chd"] }, info: { makes: ["chd"], hive: {}, chd: Math.round(o.bytes * .63), unpacked: 0, noFlac: true } }
+				: tag === "SEGACD" ? { makes: { SEGACD: ["same", "hive", "chd"] }, info: { makes: ["hive", "chd"], hive: hive(o.bytes * .12, .75), chd: Math.round(o.bytes * .63), unpacked: 0, noFlac: true } } : {}) })); }
+	return out;
+}
+
+for (const [dir, from] of [["Music", ["/Users/you/Music/Albums", "/Users/you/Music/Daft Punk - Around the World.mp3"]], ["Menu Music", ["/Users/you/Music/Kavinsky - Nightcall.mp3"]], ["Audiobooks", ["/Users/you/Audiobooks/Peter And The Wolf", "/Users/you/Audiobooks/The Hobbit.m4b"]], ["Videos", ["/Users/you/Videos/Planet Earth"]]])
+	DEMO_AV_TREE["/Volumes/ROMS/" + dir] = from.flatMap((x) => DEMO_AV_TREE[x]).filter(([n]) => !/Portishead/.test(n));

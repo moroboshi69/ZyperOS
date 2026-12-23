@@ -715,7 +715,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 	const ZMOUTH = [ZOX + 44, 22];
 	const ZIMG = {};
 	const zImg = (name) => { if (!ZIMG[name]) { const im = new w.Image(); im.src = "zyper/" + name + ".svg"; ZIMG[name] = im; } return ZIMG[name]; };
-	for (const [n, k] of [["run", 8], ["walk", 8], ["sniff", 8], ["yawn", 6], ["wag", 6], ["pose-tilt", 6], ["pose-proud", 6], ["look", 6], ["pose-nod", 9], ["fly", 6], ["pose-takeoff", 4], ["pose-skid", 4], ["bow", 6], ["tired", 6], ["sleep", 6], ["shake", 6], ["pose-hop", 6]]) for (let f = 0; f < k; f++) zImg(n + "-" + f);
+	for (const [n, k] of [["run", 8], ["walk", 12], ["sniff", 12], ["yawn", 6], ["wag", 6], ["pose-tilt", 6], ["pose-proud", 6], ["look", 6], ["pose-nod", 9], ["fly", 6], ["pose-takeoff", 4], ["pose-skid", 4], ["bow", 6], ["tired", 6], ["sleep", 6], ["shake", 6], ["pose-hop", 6]]) for (let f = 0; f < k; f++) zImg(n + "-" + f);
 	zImg("scene-check"); zImg("scene-puff-1"); zImg("scene-puff-2");
 	const px = (c, col, list) => { c.fillStyle = col; for (const [x, y, ww, hh] of list) c.fillRect(x, y, ww || 1, hh || 1); };
 	// the kit, 16×14, lid shut or lifted
@@ -823,9 +823,9 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 				segs = []; L = 0;
 				for (let k = 1; k < P.length; k++) { const len = Math.hypot(P[k][0] - P[k - 1][0], P[k][1] - P[k - 1][1]); segs.push([P[k - 1], P[k], L, len]); L += len; }
 				sup = gait === "super" || (gait === "auto" && L > 220);
-				g8 = sup ? "fly" : gait === "run" ? "run" : "walk";
+				g8 = sup ? "fly" : gait === "run" || L > 50 ? "run" : "walk";
 				tk = sup ? 4 * FR : 0; ld = sup ? 4 * FR : 0;
-				travel = Math.max(250, L / (sup ? 520 : g8 === "run" ? 240 : 95) * 1000);
+				travel = Math.max(250, L / (sup ? 520 : g8 === "run" ? 130 : 40) * 1000);
 				this.ms = tk + travel + ld;
 			}, run(t, f) {
 				const el = t * this.ms;
@@ -838,7 +838,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 					if (Math.abs(g[1][0] - g[0][0]) > 2) z.flip = g[1][0] < g[0][0];
 				}
 				if (el >= tk + travel) { z.pose = t < 1 ? "pose-skid-" + Math.min(3, Math.floor((el - tk - travel) / FR)) : "wag-0"; return; }
-				z.pose = g8 + "-" + (Math.floor((el - tk) / FR) % (sup ? 6 : 8));
+				z.pose = g8 + "-" + (sup ? Math.floor((el - tk) / FR) % 6 : zyStep(g8, s / ZS));
 			}, end: then });
 		};
 		z.play = (name, frames, times = 1, then) => z.go({ ms: frames * times * (1000 / ZFPS), run(t, f) { z.pose = name + "-" + (f % frames); }, end: then });
@@ -1727,7 +1727,11 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 	// which list the Filter is for: games or Audio and Video, on the computer or the card
 	const isAv = () => zApp.state.av.kind === "audio" && !d.getElementById("av-table").hidden;
 	const lkey = () => zApp.state.games.view + (isAv() ? "-av" : "");
-	const chipsOf = (key) => key.endsWith("-av") ? AV_CHIPS : CHIPS;
+	// (choosing what to copy in a migration: what is selected and what is left out, as they were when the filter was applied)
+	const migPick = () => d.body.classList.contains("mig-pick");
+	const SEL_CHIPS = [["sel", "✓", "Selected", ["sel"]], ["unsel", "–", "Left out", ["unsel"]]];
+	let selWas = null, selV = 0;
+	const chipsOf = (key) => key.endsWith("-av") ? AV_CHIPS : migPick() && key === "add" ? [...SEL_CHIPS, ...CHIPS] : CHIPS;
 	// Audio and Video: every file's status, open or not: {track: [item, part, kinds]}
 	const avKinds = (key) => key !== "add-av" ? {} : ((() => { const o = {};
 		for (const k of zApp.AV_KINDS) for (const it of zApp.avItems(k)) for (const t of it.tracks) {
@@ -1735,7 +1739,14 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 			o[zApp.avTrackKey(k, it, t)] = [zApp.avItemKey(k, it), k, t.wont ? [conv ? "conv" : "bad"] : []];
 		}
 		return o; })());
-	const kindsOf = (key) => key.endsWith("-av") ? avKinds(key) : allKinds(key === "card");
+	const kindsOf = (key, now) => {
+		if (key.endsWith("-av")) return avKinds(key);
+		const all = allKinds(key === "card");
+		if (key !== "add" || !migPick()) return all;
+		const on = !now && selWas || zApp.state.games.on, o = {};
+		for (const id in all) o[id] = [all[id][0], [...all[id][1], on.has(+id) ? "sel" : "unsel"]];
+		return o;
+	};
 	// every game's statuses, open or not: {id: [tag, kinds]}
 	const kMemo = { add: null, card: null };
 	const allKinds = (card) => { const k = card ? "card" : "add", gs = gameStatus(card); if (kMemo[k]?.gs !== gs) kMemo[k] = { gs, o: allKinds1(card, gs) }; return kMemo[k].o; };
@@ -1781,13 +1792,14 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		const l = chipBar.querySelector(".mk-flabel"); if (l.textContent !== label) l.textContent = label;
 		{ const b = chipBar.querySelector(".mk-fbtn"), f = chipBar.querySelector(".mk-fn"); const tip = n ? "Filter: " + (n === 1 ? label : on.map((c) => c[2]).concat(hid ? ["Not on the card"] : []).join(", ")) : "Filter"; if (b.dataset.tip !== tip) { b.dataset.tip = tip; b.title = tip; } b.setAttribute("aria-label", tip); f.hidden = !n; if (f.textContent !== String(n)) f.textContent = n; }
 		chipBar.querySelector(".mk-fbtn").classList.toggle("on", n > 0);
+		chipBar.querySelector(".mk-fbtn").style.display = migPick() && view.endsWith("-av") ? "none" : "";
 		chipBar.querySelector(".mk-fclear").hidden = !n;
-		{ const b = chipBar.querySelector(".mk-gbtn"), on = !!zApp.state.games.group, tip = on ? "Group by system: on" : "Group by system: off";
+		{ const b = chipBar.querySelector(".mk-gbtn"), on = !!zApp.state.games.group, tip = on ? "Show all games in one list, to sort them together" : "Group games by system";
 			b.hidden = view.endsWith("-av"); b.classList.toggle("mk-gon", on); b.setAttribute("aria-pressed", String(on)); if (b.dataset.tip !== tip) b.dataset.tip = tip; }
 	};
 	const fOpenMenu = () => {
 		const view = lkey(), C = chipsOf(view);
-		const all = kindsOf(view);
+		const all = kindsOf(view, true);
 		const ids = Object.keys(all);
 		const count = (c) => ids.filter((id) => kindsList(all[id]).some((k) => c[3].includes(k))).length;
 		const have = C.map((c) => [c, count(c)]).filter(([, n]) => n);
@@ -1807,7 +1819,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		});
 		allBtn.disabled = !pick.size && !hidePick;
 		allBtn.addEventListener("click", () => { pick.clear(); hidePick = false; for (const x of menu.querySelectorAll("input")) x.checked = false; allBtn.disabled = true; });
-		menu.querySelector(".mk-fgo").addEventListener("click", () => { chip[view] = pick; menu.remove(); if (hideIn && hideIn.checked !== hidePick) hideIn.click(); applyChoice(view); });
+		menu.querySelector(".mk-fgo").addEventListener("click", () => { chip[view] = pick; if (view === "add") { selWas = pick.has("sel") || pick.has("unsel") ? new Set(zApp.state.games.on) : null; selV++; } menu.remove(); if (hideIn && hideIn.checked !== hidePick) hideIn.click(); applyChoice(view); });
 		// under the button, but not inside the Filter box: that clips what spills out of it, so it can slide shut beside
 		// the search (addfiles.css, #gt-tools > .mk-filter), and the menu was cut to the button's own height
 		const at = chipBar.querySelector(".mk-fbtn").getBoundingClientRect();
@@ -1826,7 +1838,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		if (chip[view].size) {
 			// open the systems that have some
 			const want = fWant(view);
-			const tags = [...new Set(Object.values(allKinds(view === "card")).filter(([, k]) => k.some((x) => want.includes(x))).map(([t]) => t))];
+			const tags = [...new Set(Object.values(kindsOf(view)).filter(([, k]) => k.some((x) => want.includes(x))).map(([t]) => t))];
 			((() => { const g = zApp.state.games; const s = g.view === "card" ? (g.cardOpen = g.cardOpen || new Set()) : g.open; for (const t of (tags)) s.add(t); for (const id of ["gt-body", "ct-body"]) { const b = document.getElementById(id); if (b) b.dataset.key = ""; } zApp.render(); })());
 		}
 		drawChips(); chipFilter();
@@ -1867,7 +1879,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		// the games lists keep, as they're put in order, only the games the Filter wants (keepOf): every
 		// game, drawn or not, and a system with none of them left out
 		const g = zApp.state.games;
-		const key = JSON.stringify([fWant("add"), fWant("card")]);
+		const key = JSON.stringify([fWant("add"), fWant("card"), selV]);
 		if (g.keepKey === key) return;
 		g.keepKey = key;
 		zApp.render();
@@ -1878,7 +1890,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		// that pass (until the page's next task), not once per game
 		const now = { add: null, card: null };
 		const pass = (card) => { const k = card ? "card" : "add"; if (!now[k]) { now[k] = { kinds: allKinds(card), want: fWant(k) }; queueMicrotask(() => { now[k] = null; }); } return now[k]; };
-		g.keepOf = (x, card) => { if (!chip[card ? "card" : "add"].size) return true; const p = pass(card); if (!p.want.length) return true; const k = p.kinds[x.id]; return !!k && k[1].some((y) => p.want.includes(y)); };
+		g.keepOf = (x, card) => { if (!chip[card ? "card" : "add"].size) return true; const p = pass(card); if (!p.want.length) return true; const k = p.kinds[x.id]; return !!k && (k[1].some((y) => p.want.includes(y)) || !card && !!selWas && p.want.includes(selWas.has(x.id) ? "sel" : "unsel")); };
 		// a game's most pressing status, for the ⚠ sort (problems first)
 		const RANK = { prob: 0, bios: 1, dup: 2, repl: 3, make: 4, could: 4, same: 5 };
 		g.rankOf = (x, card) => { const k = pass(card).kinds[x.id]; return k ? Math.min(9, ...k[1].map((y) => RANK[y] ?? 9)) : 9; };
@@ -2476,7 +2488,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		const sysColor = { music: "#8FBF3F", menu: "#D9A441", books: "#5B9BD5", videos: "#C0679A" }[what.k];
 		const cov = video ? null : coverOf(what);
 		const pic = video
-			? (unread || /^(mkv|avi)$/i.test(ext) ? `<figure class="s-pic"><div class="s-pic-box s-pic-vid s-pic-still"><span class="s-none">${unread ? "On the old card" : "Can't be played"}</span></div><figcaption>Video · ${size(bytes)}</figcaption></figure>` : `<figure class="s-pic"><div class="s-pic-box mk-vbox"><video data-vsrc="${esc((t1 || what.tracks[0] || {}).path || what.path || "")}" controls playsinline preload="metadata"></video></div><figcaption>Video · ${size(bytes)}</figcaption></figure>`)
+			? (unread || /^(mkv|avi)$/i.test(ext) ? `<figure class="s-pic"><div class="s-pic-box s-pic-vid s-pic-still"><span class="s-none">${unread ? "On the card you're migrating from" : "Can't be played"}</span></div><figcaption>Video · ${size(bytes)}</figcaption></figure>` : `<figure class="s-pic"><div class="s-pic-box mk-vbox"><video data-vsrc="${esc((t1 || what.tracks[0] || {}).path || what.path || "")}" controls playsinline preload="metadata"></video></div><figcaption>Video · ${size(bytes)}</figcaption></figure>`)
 			: (() => {
 				const st = what.k === "videos" ? "tags" : artOfAlbum(what.name), word = what.k === "books" ? "Cover" : "Album art";
 				const acts = tagRO(what) ? "" : `<div class="mk-covacts"><button type="button" class="link" data-cv="pick">Change…</button>${cov === "none" ? "" : ' · <button type="button" class="link" data-cv="none">Remove</button>'} · <button type="button" class="link" data-cv="find">Find online</button></div>`;
@@ -3160,13 +3172,13 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 	// what each change does on the card at Save to Card (card_apply_changes), in the order made
 	const realOp = (o) => ({ real: o, seq: ++opSeq });
 	const snap = (view) => view === "add"
-		? JSON.stringify({ s: JSON.stringify({ items: zApp.state.av.items, paths: zApp.state.av.paths }), m: mvMarks.add, t: tags.add })
+		? JSON.stringify({ s: JSON.stringify({ items: zApp.state.av.items, paths: zApp.state.av.paths }), m: mvMarks.add, t: tags.add, p: w.zPlSnap ? w.zPlSnap() : null })
 		: JSON.stringify({ c: zApp.state.av.card, f: [...fileCache], m: mvMarks.card, o: [...cardOpen], t: tags.card, z: cmpCard, x: cardOps, v: cardMv, g: w.cardWaitSnap() });
 	const load = (view, json) => {
 		const o = JSON.parse(json);
 		tags[view] = o.t || {};
 		if (!iv.hidden) setTimeout(() => { if (!iv.hidden && infoRows.length) showInfo(infoAt); }, 50);
-		if (view === "add") { w.__mvs = o.s; ((() => { const o = JSON.parse(window.__mvs); zApp.state.av.items = o.items; zApp.state.av.paths = o.paths; zApp.$("av-body").dataset.key = ""; zApp.render(); })()); mvMarks.add = o.m; }
+		if (view === "add") { w.__mvs = o.s; ((() => { const o = JSON.parse(window.__mvs); zApp.state.av.items = o.items; zApp.state.av.paths = o.paths; zApp.$("av-body").dataset.key = ""; zApp.render(); })()); mvMarks.add = o.m; if (o.p && w.zPlLoad) w.zPlLoad(o.p); }
 		else { w.__mvs = JSON.stringify(o.c); (zApp.state.av.card = JSON.parse(window.__mvs)); fileCache.clear(); for (const [k, v] of o.f) fileCache.set(k, v); mvMarks.card = o.m; cmpCard = o.z || {}; cardOps = o.x || []; cardMv = o.v || []; cardOpen.clear(); for (const k of o.o) cardOpen.add(k); if (o.g) w.cardWaitLoad(o.g); redrawCard(); }
 	};
 	const lc = (t) => t.charAt(0).toLowerCase() + t.slice(1);
@@ -3189,6 +3201,10 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 	// the games' changes on the SD card (app.js, cardChange): one step each in the card list's history, and its toast
 	w.cardRecord = (label, fn) => record("card", label, fn);
 	w.cardToast = (text) => mvToast(text, "card", "undo");
+	// (a place taken off in the source panel: panels.py)
+	w.addRecord = (label, fn) => record("add", label, fn);
+	w.addLast = () => { const u = hist.add.u; return u.length ? u[u.length - 1].label : ""; };
+	w.addUndo = () => undo("add");
 	// a step's label said as done, for the Undo: and Redo: toasts and tips (the user, 2026-12-21): "move “X” to Music" is
 	// "moved “X” to Music". Labels are made as orders (record's callers, app.js cardChange): their first word turned
 	const PAST = { add: "added", change: "changed", choose: "chose", compress: "compressed", copy: "copied", delete: "deleted",
@@ -4123,6 +4139,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 	// the slider's place for videos: Original, Light, Light, Balanced, Smallest (videos have their own names)
 	const CZA_VMAP = [0, 1, 1, 2, 4];
 	const cza = { on: false, q: 3, k: { covers: 3, album: 3, posters: 3, videos: 2 } };
+	w.zArt = (q) => { cza.on = q > 0; if (q) { cza.q = q; for (const k of Object.keys(cza.k)) cza.k[k] = k === "videos" ? CZA_VMAP[q] : q; } czaApp(); czaDraw(); };
 	const czaKinds = () => {
 		const md = zApp.mediaOf();
 		const al = albums().length, vp = vidWhats().length;
@@ -4159,7 +4176,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		const q = el.querySelector("#mk-cza-q"); q.disabled = !cza.on; if (4 - q.value !== cza.q) q.value = 4 - cza.q;
 		el.querySelectorAll(".mk-cza-ticks i").forEach((t, i) => t.classList.toggle("on", cza.on && i === 4 - cza.q));
 		const mixed = ks.some((x) => cza.k[x.k] !== (x.vid ? CZA_VMAP[cza.q] : cza.q));
-		const nm = !cza.on ? "Off" : mixed ? "Custom" : CZA_PIC[cza.q][1];
+		const nm = !cza.on ? "Original" : mixed ? "Custom" : CZA_PIC[cza.q][1];
 		const ne = el.querySelector("#mk-cza-name"); if (ne.textContent !== nm) ne.textContent = nm;
 		const ds = !cza.on ? "Artwork is copied as it is." : mixed ? "Each kind has its own setting below." : CZA_DESC[cza.q];
 		const de = el.querySelector("#mk-cza-desc"); if (de.textContent !== ds) de.textContent = ds;
@@ -4194,7 +4211,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		// a picture of a part, to slide out over it: ids kept (much of a list's look hangs on them; the copy goes after
 		// the real part, so a look-up by id still finds the real one), its scroll places kept, no clicks
 		const picture = (k) => {
-			const g = k.cloneNode(true); g.dataset.mkDisp = getComputedStyle(k).display; g.setAttribute("aria-hidden", "true"); g.inert = true;
+			const g = k.cloneNode(true); for (const x of g.querySelectorAll("input[type=radio]")) x.removeAttribute("name"); g.dataset.mkDisp = getComputedStyle(k).display; g.setAttribute("aria-hidden", "true"); g.inert = true;
 			const all = [k, ...k.querySelectorAll("*")], gall = [g, ...g.querySelectorAll("*")];
 			const scr = all.map((x, i) => [gall[i], x.scrollTop]).filter(([, t]) => t > 0);
 			// (what wasn't showing stays hidden in the picture: the switch changes the page's own marks, which would
@@ -4298,6 +4315,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 			}
 			for (const c of CZ) for (const q of c.parts) { const el = sec.querySelector(q); if (el && !el.dataset.czTab) el.dataset.czTab = c.k; }
 			for (const el of sec.querySelectorAll("[data-cz-tab]")) el.classList.toggle("mk-cz-away", el.dataset.czTab !== czTab);
+			if (w.czTabNow !== czTab) { w.czTabNow = czTab; w.czToolsDraw(); }
 			let all0 = 0, all1 = 0;
 			for (const c of CZ) {
 				const b = row.querySelector(`[data-cz="${c.k}"]`); b.classList.toggle("mk-tabon", c.k === czTab); b.setAttribute("aria-selected", String(c.k === czTab));
@@ -4306,22 +4324,43 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 				// (eased to its new width: 'Off' to '−1.0 GB' had pushed the tabs beside it over at once)
 				const sc = b.querySelector(".scope"); if (sc.textContent !== t) widthEase(b, () => { sc.textContent = t; });
 			}
-			const free = bytes(/([\d.]+\s*[KMGT]B) free/.exec(d.body.textContent)?.[1]);
-			const fits = !free || all1 <= free;
+			{ const n = w.zPlain ? w.zPlain() : 0; all0 += n; all1 += n; const a = czSizes(CZ[2]); w.zPictures = a.after; }
+			const free = w.zFree() ?? bytes(/([\d.]+\s*[KMGT]B) free/.exec(d.body.textContent)?.[1]);
+			const fits = w.zMigTotals && w.zMigTotals() ? w.zMigTotals()[1] <= free : !free || all1 <= free;
+			const tot = w.zMigTotals && w.zMigTotals(); if (tot) { all0 = tot[0]; all1 = tot[1]; }
 			const st = `Everything: ${sz(all0)} → ~ ${sz(all1)}` + (free ? (fits ? ". Fits on your SD card." : `. ${sz(all1 - free)} more than your SD card has free.`) : ".");
-			const sum = d.getElementById("mk-cz-sum"); sum.classList.toggle("warn", !fits); textSwap(sum, st);
+			const sum = d.getElementById("mk-cz-sum"); if (state.step === "compress") {
+			sum.classList.toggle("warn", !fits && w.zIndexed()); 
+			const seen = w.zIndexed(), m = seen ? null : w.zMeasured();
+			// (measuring takes about a second a game: how many are done, so it never looks stuck)
+			const say = seen ? st : "Calculating space…" + (m ? ` ${m[0]} of ${m[1]}` : "");
+			const NUM = /([\d.]+ [KMGT]?B|\d+(?= of \d))/, words = (t) => (t || "").split(NUM).map((x, i) => i % 2 ? "#" : x).join("");
+			if (words(sum.dataset.text) !== words(say)) textSwap(sum, say);
+			else if (sum.dataset.text !== say && !sum.classList.contains("mk-swapping")) {
+				sum.dataset.text = say;
+				const parts = say.split(NUM);
+				if (sum.querySelectorAll(".cz-num").length !== (parts.length - 1) / 2) {
+					const was = sum.textContent.split(NUM);
+					sum.replaceChildren(...was.map((x, i) => { if (!(i % 2)) return d.createTextNode(x); const n = d.createElement("span"); n.className = "cz-num"; n.textContent = x; return n; }));
+				}
+				[...sum.querySelectorAll(".cz-num")].forEach((n, i) => {
+					const t = parts[i * 2 + 1]; if (n.textContent === t) return;
+					const a = n.getBoundingClientRect().width; n.getAnimations().forEach((x) => x.cancel()); n.textContent = t;
+					if (stillMo()) return;
+					const b = n.getBoundingClientRect().width;
+					n.animate([{ opacity: .4 }, { opacity: 1 }], { duration: 240, easing: "ease-out" });
+					if (Math.abs(a - b) > .5) n.animate([{ width: a + "px" }, { width: b + "px" }], { duration: 240, easing: "ease-out" });
+				});
+			}
+			}
 			// the free space as on Add Files: the bar and its words, copied from there (as nodes: their widths are set
 			// through style, which the app's security policy drops from HTML)
 			const gf = d.getElementById("gt-free"), cf = d.getElementById("mk-cz-free"); if (gf && cf && cf.dataset.h !== gf.innerHTML) { cf.dataset.h = gf.innerHTML; cf.replaceChildren(...[...gf.childNodes].map((n) => n.cloneNode(true))); }
 		};
 		setInterval(czDraw, 300);
-		// the compressed copies' choice, in plain words (index.html 481–483)
-		{ const g = d.querySelector(".compress-end .group"); if (g) { const h = g.querySelector("h2"); if (h) h.textContent = "Compressed copies";
-			const no = d.querySelector("#keep-no + span"); if (no) no.textContent = "Delete after copying";
-			const yes = d.querySelector("#keep-yes + span"); const tn = yes && [...yes.childNodes].find((n) => n.nodeType === 3); if (tn) tn.textContent = "Keep in "; } }
 		// each tab's formats, on the page under its slider (Audio and Video: under its heading, until it has a slider)
 		const FMT = {
-			games: [[".hive", "Beehive's compression format. Game data is compressed. CD audio is compressed (Ogg Vorbis). Much smaller for games with CD audio."],
+			games: [[".hive (MSU-1, MSU-MD, Sega CD, PC Engine CD, and Saturn only)", "Beehive's compression format. Game data is compressed. CD audio is compressed (Ogg Vorbis). Much smaller for games with CD audio."],
 				[".chd", "Compressed disk image. Game data and CD audio (FLAC) are compressed in a lossless format."],
 				["Ogg Vorbis", "Compressed audio. Smaller than MP3 at the same quality."],
 				["FLAC", "Lossless audio. Same as the original, about half the size."]],
@@ -4334,7 +4373,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 			art: [[".png", "All pictures are saved as PNG, shrunk to 512 px (the largest ZyperOS shows) and reduced to 256 colors or fewer. Smallest uses the fewest colors and may show banding."],
 				["Lossless", "PNG with every color kept."]],
 		};
-		const SAME = "Files that wouldn't get smaller are copied as they are.", MUST = "Except formats the handheld can't use, which are always converted.";
+		const SAME = "If compressing doesn't save space, the original is copied.", MUST = "Formats the handheld can't use are always converted.";
 		const FMT_NOTE = { games: [SAME], av: [SAME, MUST], art: [SAME, MUST] };
 		// each tab's formats behind a small "Formats" link beside its slider's name: hover shows them, a click opens them in a box
 		const fmtLines = (k) => FMT[k].map(([n, t]) => `<p><b>${n}:</b> ${t}</p>`).join("") + `<p class="mk-fmt-note">${FMT_NOTE[k].join(" ")}</p>`;
@@ -4354,7 +4393,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 			o.querySelector("#mk-fmt-close").focus();
 		};
 		setInterval(() => {
-			for (const [k, head] of [["games", "#quality-head"], ["av", "#mk-czav-head"], ["art", "#mk-cz-art .mk-cza-q h2"]]) {
+			for (const [k, head] of [["games", "#make-card"], ["av", "#mk-czav-head"], ["art", "#mk-cz-art .mk-cza-q h2"]]) {
 				const h = d.querySelector(head);
 				if (!h || h.querySelector(".mk-fi")) continue;
 				const i = d.createElement("button"); i.type = "button"; i.className = "mk-fi link";
@@ -4411,6 +4450,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 					if (mixed) mo.selected = true; else ks.value = c[g];
 					continue;
 				}
+				if (row.classList.contains("cpav-flat")) { g = row.dataset.gl.split("|")[0]; if (row.dataset.own) menu(row, row.dataset.gl); continue; }
 				if (!g || g === "menu") continue;
 				const head = row.querySelector("[data-cz-open]");
 				if (row.classList.contains("cpav-g")) { inSingles = /\|s$/.test(head ? head.dataset.czOpen : ""); if (inSingles) menu(row, g + "|\u0001s"); continue; }
@@ -4549,6 +4589,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 			["Smallest", "Smallest. Some loss on the speaker.", { lossless: "ogg-96", lossy: "ogg-48", books: "ogg-48", menu: "ogg-96", video: "fit" }],
 		];
 		let avq = 2;
+		w.zAVQ = AVQ; w.zAvq = (n) => { avq = n; };
 		setInterval(() => {
 			const av = d.getElementById("cz-av"), sh = av && av.querySelector(":scope > .sec-head");
 			if (!sh) return;
@@ -4567,7 +4608,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 			g.classList.toggle("off", !on);
 			const r = g.querySelector("#mk-czav-r"); r.disabled = !on; if (4 - r.value !== avq) r.value = 4 - avq;
 			g.querySelectorAll(".mk-czav-ticks i").forEach((t, i) => t.classList.toggle("on", on && i === 4 - avq));
-			const nm = !on ? "Off" : mixed ? "Custom" : AVQ[avq][0];
+			const nm = !on ? "Original" : mixed ? "Custom" : AVQ[avq][0];
 			const ne = g.querySelector("#mk-czav-name"); if (ne.textContent !== nm) ne.textContent = nm;
 			const ds = !on ? "Copied as they are. Unsupported files are still converted." : mixed ? "Each kind has its own setting below." : AVQ[avq][1];
 			const de = g.querySelector("#mk-czav-desc"); if (de.textContent !== ds) de.textContent = ds;
@@ -4608,9 +4649,8 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 				e.animate([{ transformOrigin: "0 0", transform: `translate(${a.left - b.left}px, ${a.top - b.top}px) scale(${k})` }, { transformOrigin: "0 0", transform: "none" }], D);
 			}
 		};
-		const isAdd = () => main.dataset.step === "games" || main.dataset.step === "compress";
-		setSmall(isAdd(), true);
-		new MutationObserver(() => setSmall(isAdd())).observe(main, { attributes: true, attributeFilter: ["data-step"] });
+		// (on every page)
+		setSmall(true, true);
 	}
 	// ---- the status rings: a new one appears at the left and the others slide right; one that completes glows
 	// and pulses twice (3.3 seconds), then shrinks to its short name ("Indexed", "Album art"); hovering gives the full words.
@@ -4975,9 +5015,8 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 	}, 200);
 	// the footer with nothing added, and Review's tooltip
 	setInterval(onChange(() => {
-		for (const el of d.querySelectorAll("footer *, .foot *, #bar *")) if (el.childElementCount === 0 && el.textContent === "Add the folders your games are in, or find your BIOS files.") el.textContent = "Add files to get started";
 		const nx = d.getElementById("next"); if (!nx) return;
-		const tip = nx.disabled ? "Add files first" : nx.dataset.nextTip || ""; if ((nx.dataset.tip || "") !== tip) { if (tip) nx.dataset.tip = tip; else delete nx.dataset.tip; }
+		const tip = nx.disabled && state.step === "games" ? "Add files first" : nx.dataset.nextTip || ""; if ((nx.dataset.tip || "") !== tip) { if (tip) nx.dataset.tip = tip; else delete nx.dataset.tip; }
 	}), 300);
 	d.addEventListener("click", (e) => { const b = e.target.closest && e.target.closest("[data-mk-add]"); if (b) { e.preventDefault(); addPick(/Folders/.test(b.textContent)); } }, true);
 	// ---- which list this is: the buttons say it, and a line above the list
@@ -5002,7 +5041,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 	};
 	// the line's words wider than the room it has: cut short with …
 	{ const tight = () => { const n = d.getElementById("mk-viewnote"); if (n && !n.classList.contains("mk-swapping")) { const room = n.parentElement ? n.parentElement.clientWidth - [...n.parentElement.children].filter((x) => x !== n && x.getClientRects().length).reduce((a, x) => a + x.getBoundingClientRect().width, 0) - 12 : Infinity; const r = d.createRange(); r.selectNodeContents(n); n.classList.toggle("mk-tight", r.getBoundingClientRect().width + 12 > room); } w.requestAnimationFrame(tight); }; w.requestAnimationFrame(tight); }
-	const VIEWNOTE = () => ({ add: "Choose files from your computer to copy to your SD card. Nothing is copied until " + CLICK + ".", card: "Manage files on your SD card. Nothing changes until " + CLICK + "." });
+	const VIEWNOTE = () => ({ add: w.zMigPick ? w.zMigPick() : "Choose files from your computer to copy to your SD card. Nothing is copied until " + CLICK + ".", card: "Manage files on your SD card. Nothing changes until " + CLICK + "." });
 	setInterval(() => {
 		// during a migration each side named for what it lists (migration.js, zMigViews): the old card, its backup or a
 		// folder | the new card, which isn't there on a New Install (erased first). A long name is cut short with …, the
@@ -5078,6 +5117,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		}
 	};
 	// at Save to Card, before the copy (app.js's begin): every change in the order made, then the tags the card's files were given
+	w.zFreed = () => cardOps.reduce((m, x) => m + (x.op === "delete" ? x.b || 0 : 0), 0) + zApp.cardStage.reduce((n, x) => n + (/^Delete/.test(x.line) ? x.bytes || 0 : 0), 0);
 	w.cardOpsCount = () => cardOps.filter((x) => x.real).length + cardMv.length + Object.keys(tags.card).length;
 	w.cardOpsRun = async () => {
 		const card = zApp.selected();

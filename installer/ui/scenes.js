@@ -475,8 +475,8 @@ function sceneRun(lane, kind, ctl) {
 
 
 	const CELL = 2.5, GROUND = 20;
-	const N = { walk: 8, run: 8, jump: 8, wag: 6, dig: 6, sleep: 6, tired: 6, fly: 6, sniff: 8, bow: 6, kick: 6, shake: 6, yawn: 6, crawl: 8, look: 6, prance: 8,
-		"carry-bone": 8, "carry-paper": 8, "carry-sock": 8, "carry-boot": 8 };
+	const N = { walk: 12, run: 8, jump: 8, wag: 6, dig: 6, sleep: 6, tired: 6, fly: 6, sniff: 12, bow: 6, kick: 6, shake: 6, yawn: 6, crawl: 8, look: 6, prance: 12,
+		"carry-bone": 12, "carry-paper": 12, "carry-sock": 12, "carry-boot": 12, "dash-sock": 8 };
 	const box = SCENE_BOX;
 	const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 	async function sizes() {
@@ -509,7 +509,7 @@ function sceneRun(lane, kind, ctl) {
 		async play(pose, frames, ms) { for (let f = 0; f < frames; f++) { this.put(pose, f); await wait(ms); } }
 		async go(pose, to, speed, ms) {
 			this.dir = to > this.x ? 1 : -1;
-			for (let f = 0; Math.abs(to - this.x) > speed; f++) { this.x += this.dir * speed; this.put(pose, f); await wait(ms); }
+			for (let f = 0; Math.abs(to - this.x) > speed; f++) { this.x += this.dir * speed; const s = zyStep(pose, (f + 1) * speed / CELL); this.put(pose, s === null ? f : s); await wait(ms); }
 			this.x = to; this.put(pose, 0);
 		}
 		// a jump that carries him to `to` over its frames (a jump in place, then a move, was a cut)
@@ -711,7 +711,7 @@ function sceneRun(lane, kind, ctl) {
 			// the line twangs
 			let t = 0; const twang = setInterval(() => { t++; line.style.transform = "rotate(" + Math.sin(t) * 3 * Math.exp(-t / 8) + "deg)"; if (t > 30) clearInterval(twang); }, 30);
 			for (let f = 5; f < 8; f++) { z.put("jump", f); await wait(60); }
-			z.dir = -1; await z.go("carry-sock", 140, 6, 50);
+			z.dir = -1; await z.go("dash-sock", 140, 6, 50);
 			z.dir = 1; z.put("tired", 0);
 			const ss = prop(lane, "sock"); at(ss, z.x + 26, 0, 90);
 			const zz = document.createElement("span"); zz.className = "zz"; lane.append(zz);
