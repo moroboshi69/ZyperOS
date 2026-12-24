@@ -92,14 +92,15 @@
 		if (!shown()) return render();
 		if (wrong(from)) return render();
 		seen.add(from);
-		const l = setupOf(), i = l.indexOf(from), next = l.slice(i + 1).find((s) => s === "source" ? wrong(s) : !okd(s) || wrong(s)) || (l.includes("source") ? !wrong("source") && flow(selected())[l.length] === "review" ? "review" : "source" : null);
+		const l = setupOf(), i = l.indexOf(from), next = l.slice(i + 1).find((s) => !okd(s) || wrong(s)) || (l.includes("source") ? !wrong("source") && flow(selected())[l.length] === "review" ? "review" : "source" : null);
 		if (!next || next === from) return render();
 		sfx("next"); go(next);
 	}
 	const go1 = go;
 	go = (s) => {
 		if (state.screen === "main" && inSetup(state.step)) { const f = flow(selected()), i = f.indexOf(s); if (i > f.indexOf(state.step)) for (const x of f.slice(0, i)) if (inSetup(x)) seen.add(x); if (i > f.indexOf("action") && state.action) state.actionByHand = true; }
-		srcUp = s === "source" && state.step === "review";
+		// (the version opens to be chosen, the latest release selected, until it has been answered here: never skipped)
+		srcUp = s === "source" && (state.step === "review" || !seen.has("source"));
 		return go1(s);
 	};
 	const later = (fn) => setTimeout(fn, 0);
@@ -117,7 +118,7 @@
 	addEventListener("click", (e) => {
 		if (!e.target.closest || !e.target.closest("#next") || !shown() || state.step !== "source" || !srcUp || !mine() || state.install) return;
 		e.stopPropagation(); e.preventDefault(); if ($("next").disabled) return;
-		sfx("next"); srcUp = false; render();
+		sfx("next"); srcUp = false; seen.add("source"); render();
 	}, true);
 
 	// ---- the last step: what's erased. The steps above it say the card, the version and the games
@@ -158,18 +159,18 @@
 	function draw() {
 		const open = shown(), M = Z.M;
 		document.body.classList.toggle("su-on", open); page.hidden = !open && !(cardStep.parentElement === after && !cardStep.hidden);
-		if (state.image !== srcWas) { srcWas = state.image; if (state.source === "file" && state.image) srcUp = false; }
+		if (state.image !== srcWas) { srcWas = state.image; if (state.source === "file" && state.image) { srcUp = false; seen.add("source"); } }
 		mig.set(Z.newCard());
 		// a migration's cards are steps of their own, right under the handheld
 		const own = Z.newCard(), at = own ? after : G("card").in;
 		if (cardStep.parentElement !== at) { at.append(cardStep); if (open && !still()) cardStep.animate([{ opacity: 0, transform: "translateY(10px)" }, { opacity: 1, transform: "none" }], { duration: 420, easing: "ease-out" }); }
 		if (!open) { was = ""; return; }
-		const l = setupOf(), last = atErase(), cur = last ? "erase" : state.step === "source" && !srcUp && !wrong("source") ? null : state.step, i = cur && !last ? l.indexOf(cur) : l.length;
+		const l = setupOf(), last = atErase(), cur = last ? "erase" : state.step === "source" && Z.M.picked && !srcUp && !wrong("source") ? null : state.step, i = cur && !last ? l.indexOf(cur) : l.length;
 		const start = !state.device || (state.step === "device" && !seen.has("device"));
 		let n = 0;
 		for (const x of X) {
 			const idx = l.indexOf(x.k), act = l.indexOf("action"), known = act < 0 || okd("action") && seen.has("card");
-			const has = idx >= 0 && !(own && x.k === "card") && (x.k === "device" || !start && (idx <= i || x.k === "card" || x.k === "action" || known)), isOn = has && x.k === cur, done = has && !isOn && (x.k === "source" ? !wrong("source") && l.slice(0, idx).every((s) => okd(s)) : idx < i || okd(x.k)) && !!said(x.k);
+			const has = idx >= 0 && !(own && x.k === "card") && (x.k === "device" || !start && (idx <= i || x.k === "card" || x.k === "action" || known)), isOn = has && x.k === cur, done = has && !isOn && (x.k === "source" ? okd("source") && !wrong("source") && l.slice(0, idx).every((s) => okd(s)) : idx < i || okd(x.k)) && !!said(x.k);
 			const can = has && !isOn && (idx < i || done);
 			if (has) { const t = String(++n); if (x.n.textContent !== t) x.n.textContent = t; }
 			x.li.classList.toggle("wf-off", !has); x.li.inert = !has; x.li.classList.toggle("on", isOn); x.li.classList.toggle("done", done); x.li.classList.toggle("can", can);
@@ -205,7 +206,7 @@
 		deep = true;
 		try {
 			const nx = $("next");
-			if (shown() && state.step === "source" && mine() && !state.install && srcUp) { footLabel(nx, "Next", 1); nx.classList.remove("erase", "dl"); nx.style.removeProperty("--fill"); nx.disabled = !!wrong("source"); if ($("note").classList.contains("warn") && !nx.disabled) { $("note").textContent = ""; $("note").classList.remove("warn"); } }
+			if (shown() && state.step === "source" && mine() && !state.install && srcUp) { footLabel(nx, "Next", 1); nx.classList.remove("erase", "dl"); nx.style.removeProperty("--fill"); nx.disabled = !!wrong("source"); if (!nx.disabled) { $("note").textContent = ""; $("note").classList.remove("warn"); } }
 			draw();
 		} finally { deep = false; }
 		return r;

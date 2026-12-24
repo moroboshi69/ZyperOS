@@ -40,7 +40,14 @@
 			{ b: "Copy fewer files", p: "Leaves out the files you deselect.", go: "Choose…", leave: () => { adv("games")(); g.view = "add"; render(); } },
 			state.action !== "fresh" && !gamesFirst() ? { b: "Make room on the card", p: "Deletes games you no longer want from the ZyperOS card.", go: "Manage SD Card…", leave: () => { adv("games")(); g.view = "card"; render(); } } : null].filter(Boolean));
 	}
+	// ZyperOS not installed while the files were chosen: nothing can be copied until it is, so it's the one shown
+	const failed = () => {
+		const s = state.install;
+		if (!s || s.how !== "failed" || state.screen !== "main") return null;
+		return { must: true, where: "Must be fixed", what: "Installing ZyperOS failed", stop: s.error, sum: "", unit: ["", ""], items: [], go: "Install Again…", run: installBack };
+	};
 	window.zProblems = () => {
+		const bad = failed(); if (bad) return [bad];
 		const big = fits(), on = mig(), out = big ? [big] : [];
 		// (in a migration, not the card's own from before it: those show in Add Files)
 		if (on || state.step === "games") for (const s of window.__mkPXreal()) if (!on || s.where !== "SD card") out.push({ ...s, later: !s.none && !s.dup });
@@ -55,12 +62,14 @@
 
 	// ---- the box: say(state, what, more, problems), "stop", "soft", "ok" or "wait"; written in place
 	window.zProblemBox = (cls) => {
-		const i = h("span", { class: "pb-i", "aria-hidden": "true" }), b = h("b"), sm = h("small"), f = h("button", { type: "button", class: "src-btn pb-f", onclick: () => { sfx("tap"); window.__mkFixer(); } });
+		const i = h("span", { class: "pb-i", "aria-hidden": "true" }), b = h("b"), sm = h("small"), f = h("button", { type: "button", class: "src-btn pb-f", onclick: () => { sfx("tap"); if (el.run) el.run(); else window.__mkFixer(); } });
 		i.innerHTML = TRI + '<span class="pb-am">⚠</span>' + OK;
 		const el = h("div", { class: "pb " + cls, role: "status" }, i, h("span", { class: "pb-t" }, b, sm), f), put = (e, t) => { if (e.textContent !== t) e.textContent = t; };
-		el.say = (st, what, more, n) => {
+		// (`way`: what fixes it in one click, its button's name and what it does)
+		el.say = (st, what, more, n, way) => {
+			el.run = way && way.run;
 			for (const k of ["stop", "soft", "ok", "wait"]) el.classList.toggle(k, k === st);
-			put(b, what); put(sm, more); f.hidden = !n; if (n) put(f, n > 1 ? "Fix " + n + " Problems…" : "Fix It…");
+			put(b, what); put(sm, more); f.hidden = !n; if (n) put(f, way ? way.go : n > 1 ? "Fix " + n + " Problems…" : "Fix It…");
 		};
 		return el;
 	};
@@ -90,6 +99,7 @@
 		const out = !c && review && (state.cardId || mig() && M().dest);
 		if (out) box.say("stop", "The " + (last ? last[0] : "SD card") + " was removed", [(mig() ? "Migration" : "Copying") + " cannot continue until the card is back in this computer.", last && last[1]].filter(Boolean).join(" "), 0);
 		// (over a list, one line: its rows need the height)
+		else if (stop && stop.run) box.say("stop", stop.what, stop.stop, 1, stop);
 		else if (stop) list ? box.say("stop", stop.sum.replace(HOLD, "") + " will not fit", "Must be fixed to continue", l.length) : box.say("stop", stop.what, stop.stop + " " + stop.sum + ".", l.length);
 		else if (l.length) box.say("soft", l.length === 1 ? l[0].what : l.length + " problems found", list ? "" : window.zProblemSub(l), l.length);
 		wrap.classList.toggle("on", !!out || l.length > 0);

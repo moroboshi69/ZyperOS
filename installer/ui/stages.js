@@ -24,7 +24,6 @@
 	problem = (s, card) => {
 		const p = problem0(s, card);
 		if (s === "source" && !p && one()) return state.install ? null : problem0("review", card);
-		if (s === "games" && p && p.text) return { ...p, text: p.text.replace("Go back to Review", "Go back to ZyperOS") };
 		return p;
 	};
 	const go0 = go;

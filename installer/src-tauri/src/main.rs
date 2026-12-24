@@ -4414,9 +4414,14 @@ fn board_for(device: cards::Device, board: Option<&str>) -> Result<Option<String
 }
 
 /// The games partition of a card just set up here (Add games now), opened
-/// for Add games where this computer doesn't open it itself
+/// for Add games where this computer doesn't open it itself. Never while a
+/// job runs: a card being written has its volumes unmounted for that, and one
+/// mounted again keeps the card from being opened to write
 #[tauri::command]
-async fn open_games(card: String) -> Result<(), String> {
+async fn open_games(running: State<'_, Running>, card: String) -> Result<(), String> {
+    if running.0.lock().unwrap().is_some() {
+        return Err("A card is being written.".into());
+    }
     tauri::async_runtime::spawn_blocking(move || cards::open_games(&card)).await.map_err(|e| e.to_string())?
 }
 
@@ -4502,6 +4507,11 @@ fn prefetch(app: AppHandle, device: String) -> Result<(), String> {
             }, cancelled)
         }),
         std::sync::Arc::new(move |s| {
+            if s.ready {
+                log_line!("prefetch: ZyperOS {} for the {} is ready, {} bytes", s.version, s.image, s.total);
+            } else if let Some(e) = &s.error {
+                log_line!("prefetch: stopped: {e}");
+            }
             let _ = a.emit("prefetch", s);
         }),
     )

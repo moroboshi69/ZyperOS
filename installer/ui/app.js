@@ -746,6 +746,8 @@ function openCard(card) {
 		if (!card || card.volume) CARD_OPEN.id = null;
 		return;
 	}
+	// (ZyperOS being written to it while the files are chosen: unmounted for that, and left so)
+	if (state.install && !state.install.over) return;
 	if (state.afterWrite || state.screen !== "main" || CARD_OPEN.id === card.id) return;
 	CARD_OPEN.id = card.id;
 	CARD_OPEN.state = "opening";
@@ -959,6 +961,8 @@ function flow(card) {
 // Verify data off, nothing read back
 const INSTALL_PHASES = { reading: [0, 0], fetching: [0, 0], downloading: [0, 0], verifying: [0, 0], seed: [0, 0],
 	writing: [0, 0.6], checking: [0.6, 0.8], formatting: [0.8, 1] };
+const BEFORE_WRITE = { downloading: "Downloading ZyperOS", verifying: "Checking the image", reading: "Reading the image",
+	fetching: "Getting the graphics and Wi-Fi files", seed: "Preparing ZyperOS" };
 const INSTALL_PHASES_UNCHECKED = { ...INSTALL_PHASES, writing: [0, 0.75], checking: [0.75, 0.75], formatting: [0.75, 1] };
 function installProgress(p) {
 	const s = state.install;
@@ -1602,7 +1606,7 @@ function problem(step, card) {
 	case "games": {
 		const g = state.games;
 		if (state.install && state.install.how === "failed")
-			return { text: "Installing ZyperOS failed: " + state.install.error + " Go back to Review to install again.", warn: true };
+			return { text: "Installing ZyperOS failed.", warn: true };
 		// Just set up here: its games partition opened first
 		if (card && !card.volume && state.afterWrite)
 			return state.openError ? { text: state.openError, warn: true } : { text: "Opening the card's ZYPEROS partition.", wait: true };
@@ -2083,8 +2087,12 @@ function statusJobs() {
 	if (s && !(page && s.copy)) {
 		const pct = Math.round(s.f * 100) + "%", rel = s.release ? " " + String(s.release).replace(/^v/, "") : "";
 		jobs.push({ key: "install", ...(s.how === "failed" ? { state: "failed", label: "Installing ZyperOS failed", pct: "", frac: 0,
-				title: s.error + " Go back to Review to install again." }
+				title: s.error }
 			: s.how === "done" ? { state: "done", label: "ZyperOS installed", pct: "", frac: 1, title: "ZyperOS" + rel + " is on the card. Save to Card copies your files." }
+			// (what comes before the write, each by its name with its own percent: it can take half a minute, and the write's stayed at 0%)
+			: !s.phase ? { state: "down", label: "Preparing ZyperOS ·", pct: "0%", frac: 0, title: "Preparing ZyperOS" + rel + ". The card is written after this." }
+			: s.part && BEFORE_WRITE[s.phase] ? { state: "down", label: BEFORE_WRITE[s.phase] + " ·", pct: Math.floor(s.part[0] / s.part[1] * 100) + "%", frac: s.part[0] / s.part[1],
+				title: BEFORE_WRITE[s.phase] + rel + ". The card is written after this." }
 			: { state: "down", label: (s.how === "check" ? "Checking" : "Installing") + " ZyperOS ·", pct, frac: s.f,
 				title: (s.how === "check" ? "Verifying ZyperOS's data" + rel : "Installing ZyperOS" + rel) + " · " + pct + ". Your files are copied once it's done." }) });
 	}
@@ -12557,16 +12565,17 @@ function demo() {
 		invoke: (cmd, args) => {
 			switch (cmd) {
 			// (window.demoIn: the ids of the cards that are in, for one reader's swap)
-			case "list_cards": return Promise.resolve(window.demoIn ? cards.filter((c) => window.demoIn.includes(c.id)) : q.has("all") ? cards : cards.filter((c) => c.id === "disk29" || c.name === "ROMS"));
-			// ?release for a release to download, the Pixel 2's only; with
-			// ?brick, the Brick's too, which carries the Brick Pro (release.rs's
-			// devices: each handheld whose image the release has)
+			// (each look its own, as from the app: one changed since is seen as changed)
+			case "list_cards": return Promise.resolve((window.demoIn ? cards.filter((c) => window.demoIn.includes(c.id)) : q.has("all") ? cards : cards.filter((c) => c.id === "disk29" || c.name === "ROMS")).map((c) => ({ ...c })));
+			// ?release for a release to download, with every handheld's image, as
+			// ZyperOS's releases have; ?images=pixel2,brick for one with only
+			// those (release.rs's devices: each handheld whose image it has)
 			case "latest_zyperos": {
 				// ?offline: GitHub out of reach, until demo.online
 				if (q.has("offline") && !demo.online) return Promise.reject("GitHub cannot be reached: check this computer's connection.");
 				if (!q.has("release")) return Promise.reject("ZyperOS has no release to download yet. Choose an image file instead.");
-				const images = q.has("brick") ? ["pixel2", "brick"] : ["pixel2"];
-				return Promise.resolve({ version: "0.1.0", devices: DEVICES.filter((d) => images.includes(d.image)).map((d) => d.id) });
+				const images = q.has("images") ? q.get("images").split(",") : null;
+				return Promise.resolve({ version: "0.1.0", devices: DEVICES.filter((d) => !images || images.includes(d.image)).map((d) => d.id) });
 			}
 			// ?update=available (or page, for Linux's chip) shows a newer
 			// installer; downloading, ready, installing and failed show that
@@ -12729,6 +12738,8 @@ function demo() {
 			}
 			case "open_games": {
 				const c = cards.find((x) => x.id === args.card);
+				// (as main.rs refuses it; one mounted again while the password is asked is busy, and is not opened)
+				if (demo.writing) { console.error("open_games while a card is written"); return Promise.reject("A card is being written."); }
 				if (q.get("open") === "fail")
 					return Promise.reject("This computer cannot see the card's ZYPEROS partition. Remove the card, insert it again, and choose Add games and files.");
 				if (q.get("open") === "wait") return new Promise(() => {});
@@ -13229,6 +13240,10 @@ function demo() {
 			// written, ?fail=write for a write that fails partway
 			case "start": {
 				stop = false;
+				// The card's volumes unmounted while ZyperOS is written, mounted again if it isn't (device.rs)
+				const wc = args.action === "fresh" && cards.find((x) => x.id === args.card), had = wc && wc.volume;
+				if (wc) { demo.writing = true; wc.volume = null; }
+				const emit0 = emit, emit1 = (n, p) => { if (n === "finished" && wc) { demo.writing = false; if (!p.ok) wc.volume = had; } emit0(n, p); };
 				let phase = 0, done = 0;
 				const p8 = args.pico8 ? ["pico8", "pico8check"] : [];
 				const closed = CLOSED[args.device] ? ["reading", "fetching"] : [];
@@ -13277,7 +13292,7 @@ function demo() {
 						bios: (args.bios || []).map((b) => b.path.split("/").pop()), biosFailed: [], sourceBytes: 0,
 						media: args.media && args.games.length ? { entries: args.media.details ? 4 : 0, covers: args.media.covers ? 4 : 0, videos: args.media.videos ? 4 : 0, failed: [] } : null };
 					const end = () => {
-						if (stop) return emit("finished", { ok: false, cancelled: true, message: "cancelled" });
+						if (stop) return emit1("finished", { ok: false, cancelled: true, message: "cancelled" });
 						if (args.migration && !demo.migDone) {
 							// the old card's files, after the games (main.rs: migcopy::write)
 							const n = args.migration.items.length;
@@ -13287,8 +13302,8 @@ function demo() {
 						}
 						demo.migDone = false;
 						emit("games-copied", sent);
-						if (sent.cardFull) return emit("finished", { ok: false, cancelled: false, message: "" });
-						emit("finished", { ok: true, cancelled: false, message: "" });
+						if (sent.cardFull) return emit1("finished", { ok: false, cancelled: false, message: "" });
+						emit1("finished", { ok: true, cancelled: false, message: "" });
 					};
 					// After the games: two lists' covers and videos, a file at a
 					// time, then the BIOS files
@@ -13387,12 +13402,12 @@ function demo() {
 						: ["writing"].concat(args.verify === false ? [] : ["checking"]));
 				const fail = q.get("fail");
 				const tick = () => {
-					if (stop) return emit("finished", { ok: false, cancelled: true, message: "cancelled" });
+					if (stop) return emit1("finished", { ok: false, cancelled: true, message: "cancelled" });
 					if (fail === "get" && phase === 0 && done > 0)
-						return emit("finished", { ok: false, cancelled: false,
+						return emit1("finished", { ok: false, cancelled: false,
 							message: "Could not download from GitHub: the connection was cut. Check the network and try again." });
 					if (fail === "write" && phases[phase] === "writing" && done > 0)
-						return emit("finished", { ok: false, cancelled: false,
+						return emit1("finished", { ok: false, cancelled: false,
 							message: "The card stopped answering while it was written (Input/output error). Try another reader or card." });
 					// (Pause holds the write too, as main.rs's pause_point does)
 					if (demo.paused && ["gamemake", "writing", "checking", "formatting", "seed"].includes(phases[phase])) return setTimeout(tick, 120);
@@ -13445,9 +13460,9 @@ function demo() {
 						const c = cards.find((x) => x.id === args.card);
 						if (c) Object.assign(c, { device: args.device, os: null, version: null, name: "ZYPEROS", games: 0, songs: 0,
 							books: 0, volume: null, started: true });
-						return emit("finished", { ok: true, cancelled: false, message: "" });
+						return emit1("finished", { ok: true, cancelled: false, message: "" });
 					}
-					emit("finished", { ok: true, cancelled: false, message: "" });
+					emit1("finished", { ok: true, cancelled: false, message: "" });
 				};
 				setTimeout(tick, 300);
 				return Promise.resolve();

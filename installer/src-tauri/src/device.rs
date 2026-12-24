@@ -208,17 +208,32 @@ mod mac {
         let raw = format!("/dev/r{disk}");
         let (ours, theirs) = UnixStream::pair().map_err(|e| format!("Opening the card: {e}"))?;
         let theirs_fd = std::os::unix::io::IntoRawFd::into_raw_fd(theirs);
-        let mut child = Command::new("/usr/libexec/authopen")
+        let child = Command::new("/usr/libexec/authopen")
             .args(["-stdoutpipe", "-o", &flags.to_string(), &raw])
             .stdout(unsafe { Stdio::from_raw_fd(theirs_fd) })
             .stderr(Stdio::piped())
             .spawn()
             .map_err(|e| format!("Could not run authopen: {e}"))?;
         let fd = receive_fd(&ours);
-        let status = child.wait().map_err(|e| format!("authopen: {e}"))?;
+        let out = child.wait_with_output().map_err(|e| format!("authopen: {e}"))?;
         match fd {
-            Ok(fd) if status.success() => Ok(unsafe { File::from_raw_fd(fd) }),
-            _ => Err("The card was not opened: the password was canceled or not accepted.".into()),
+            Ok(fd) if out.status.success() => Ok(unsafe { File::from_raw_fd(fd) }),
+            _ => {
+                let said = String::from_utf8_lossy(&out.stderr);
+                log_line!("authopen did not open {raw}: {}, {}", out.status, said.trim());
+                Err(not_opened(&said))
+            }
+        }
+    }
+
+    /// Why authopen opened nothing, from what it wrote: "authopen: couldn't
+    /// open /dev/rdisk4: Resource busy" once it was allowed to and the disk
+    /// was refused, "AuthorizationCopyRights failed" where it was not allowed
+    pub(super) fn not_opened(said: &str) -> String {
+        match said.lines().find(|l| l.contains("couldn't open")) {
+            Some(l) if l.contains("Resource busy") => format!("The card was not opened. {BUSY} Close it, then install again."),
+            Some(l) => format!("The card was not opened: {}.", l.rsplit(": ").next().unwrap_or(l).trim()),
+            None => "The card was not opened: the password or fingerprint was canceled or not accepted.".into(),
         }
     }
 }
@@ -617,5 +632,20 @@ mod linux_tests {
         assert!(on("/dev/mmcblk0p1", "/dev/mmcblk0") && on("/dev/loop1p2", "/dev/loop1"));
         assert!(!on("/dev/sdba", "/dev/sdb") && !on("/dev/loop10", "/dev/loop1") && !on("/dev/mmcblk01", "/dev/mmcblk0"));
         assert!(!on("/dev/nvme0n10p1", "/dev/nvme0n1") && !on("/dev/loop1p", "/dev/loop1"));
+    }
+}
+
+#[cfg(all(test, target_os = "macos"))]
+mod mac_tests {
+    #[test]
+    fn says_why_the_card_was_not_opened() {
+        let why = super::mac::not_opened;
+        // Allowed, and the disk refused: never said to be the password
+        let busy = why("authopen: couldn't open /dev/rdisk4: Resource busy\n");
+        assert!(busy.contains(super::BUSY) && !busy.contains("password"), "{busy}");
+        assert_eq!(why("authopen: couldn't open /dev/rdisk4: No such file or directory\n"), "The card was not opened: No such file or directory.");
+        for said in ["AuthorizationCopyRights failed: -60006\n", ""] {
+            assert!(why(said).contains("canceled or not accepted"));
+        }
     }
 }
