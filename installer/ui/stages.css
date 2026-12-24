@@ -364,8 +364,19 @@ body.mig-flow-cz #mk-cz-free { display: none !important; }
 .wf-head > .wf-a:empty + .wf-ch { margin-left: auto; } .wf-step.can .wf-head:hover .wf-t { color: var(--text); }
 .imp-way > b .badge { margin-left: 8px; }
 /* one card reader: the size of the card to come, and the backup's line over the footer */
-.wf-sizes { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px; } .wf-in .tile.wf-size { min-height: 0; height: auto; padding: 14px 4px; text-align: center; align-items: center; font-weight: 600; color: var(--text); } .wf-size-p { margin: 10px 0 0; color: var(--text-soft); }
-@media (max-width: 700px) { .wf-sizes { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.wf-sizes { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px; } .wf-in > .wf-sizes { margin-top: 18px; }
+/* a Zyper for each size (sizes.js): his picture a share of the button's width, his feet on one line. 512 GB's is wider than his button, so the step lets it out */
+.wf-in .tile.wf-size { position: relative; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: 8px; min-height: 0; height: auto; padding: 0 0 12px; overflow: visible; text-align: center; font-weight: 600; color: var(--text); }
+.wf-size > b { position: relative; } .zs-p { position: relative; display: block; align-self: stretch; aspect-ratio: 1 / .8; } .zs-p img { position: absolute; left: 50%; bottom: 0; display: block; height: auto; max-width: none; transform: translateX(-58%); transform-origin: 57% 100%; }
+.wf-size.zs-b { z-index: 1; } .wf-step.on .wf-w:has(.wf-sizes), .wf-step.on .wf-in:has(.wf-sizes) { overflow-clip-margin: 24px; }
+/* 512 GB's button, drawn as the pieces it breaks into: a face, its thickness under it, the button's own edge and the broken ones */
+.wf-in .tile.wf-size.zs-b, .wf-in .tile.wf-size.zs-b:hover, .wf-in .tile.wf-size.zs-b.on { background: none; border-color: transparent; box-shadow: none; }
+.zs-o { position: absolute; left: calc(var(--frame) * -1); top: calc(var(--frame) * -1); width: calc(100% + var(--frame) * 2); height: calc(100% + var(--frame) * 2); overflow: visible; pointer-events: none; } .zs-o path { fill: none; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
+.zs-o .fc { fill: color-mix(in srgb, var(--surface) 93%, var(--text)); } .zs-o .th { fill: color-mix(in srgb, var(--surface) 72%, var(--text)); stroke: #0a0b0a; stroke-width: 1px; } .zs-o .rw { stroke: color-mix(in srgb, var(--surface) 60%, var(--text)); stroke-width: 1px; } .zs-o .ow { stroke: var(--text-dim); stroke-width: var(--frame); transition: stroke .2s; }
+.whole .zs-o .fc { fill: var(--surface); stroke: var(--surface); stroke-width: 1px; } .whole .zs-o :is(.th, .rw) { visibility: hidden; } .whole .zs-o .ow { stroke: var(--edge); } .whole:hover .zs-o .ow { stroke: var(--text-dim); } .zs-b.on .zs-o .ow, .zs-fall .ow { stroke: var(--accent-ink); }
+.zs-o .bit { fill: color-mix(in srgb, var(--surface) 70%, var(--text)); } .zs-o .bit.li { fill: var(--text-dim); } .zs-o .ck { stroke: #080908; stroke-width: 1.6px; } .zs-o .ck.lit { stroke: var(--edge); stroke-width: 1px; } .zs-o.next { opacity: 0; } .hit .zs-o.next { opacity: 1; }
+.zs-o.zs-fall { position: fixed; inset: 0; width: 100vw; height: 100vh; z-index: 60; }
+.wf-size-p { margin: 10px 0 0; color: var(--text-soft); }
 .bkf { flex: none; display: flex; align-items: center; gap: 14px; height: 48px; box-sizing: border-box; overflow: hidden; padding: 0 24px; border-top: 1px solid var(--edge); background: var(--surface); white-space: nowrap; } .bkf[hidden] { display: none; }
 .bkf b { font-weight: 600; } .bkf-t { color: var(--text-soft); overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; } .bkf-bar { flex: 1 1 80px; min-width: 60px; height: 8px; margin: 0; } .bkf button { flex: none; height: 32px; padding: 0 14px; } .bkf button:first-of-type { margin-left: auto; }
 .wf-pc { display: grid; place-items: center; height: 86px; } .wf-pc svg { width: 78px; height: 78px; fill: none; stroke: var(--text); stroke-width: 1.2; stroke-linejoin: round; }

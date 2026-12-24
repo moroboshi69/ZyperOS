@@ -1346,7 +1346,7 @@
 			h("span", { class: "tile-scene", "data-scene": scene, "aria-hidden": "true" }), h("b", { text: name }), h("span", { text: what }))))]);
 		renderScenes();
 		for (const b of wfG("keep").in.querySelectorAll("[data-imp-inst]")) { const on = b.dataset.impInst === String(!!M.fresh); b.classList.toggle("on", on); b.setAttribute("aria-checked", String(on)); }
-		if (!shut("size")) wfFill(wfG("size"), String(M.size), () => [h("div", { class: "wf-sizes", role: "radiogroup", "aria-label": "Card size" }, ...[16, 32, 64, 128, 256, 512].map((n) => h("button", { type: "button", class: "tile wf-size" + (M.size === n ? " on" : ""), role: "radio", "aria-checked": String(M.size === n), "data-size": String(n), id: "wf-size-" + n, text: n + " GB" }))),
+		if (!shut("size")) wfFill(wfG("size"), String(M.size), () => [zSizes.make(M.size),
 			h("p", { class: "wf-size-p", text: "It's printed on the card." })]);
 		{ const w = (wfSwap() || M.readers === 1) && toWait() ? "Insert the card you're migrating to" : "Choose the card you're migrating to", e = wfG("to").t; if (e.textContent !== w) e.textContent = w; }
 		{ const w = M.from && M.from.os ? "Remove the " + M.from.os + " card" : "Remove the card you're migrating from", e = wfG("out").t; if (e.textContent !== w) e.textContent = w; }
@@ -1414,7 +1414,11 @@
 			return;
 		}
 		if (e.target.closest("#wf-back") && M.from) { sfx("next"); M.one = "no"; M.auto = false; backUp(M.from).then(() => wfDraw()); return go("imp-sum"); }
-		const sz = e.target.closest("[data-size]"); if (sz) { sfx("tap"); M.size = +sz.dataset.size; wfUp = null; return render(); }
+		const sz = e.target.closest("[data-size]"); if (sz) {
+			sfx("tap");
+			// (512 GB's button breaks first, sizes.js; the step may have been left by then, or the migration turned off)
+			return zSizes.pick(sz, (here) => { if (!M.picked) return; M.size = +sz.dataset.size; if (here) wfUp = null; render(); });
+		}
 	});
 	const wfPr = problem;
 	problem = (st, c) => {
