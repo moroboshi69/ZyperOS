@@ -832,7 +832,7 @@ async fn scan_audio(kind: audio::Kind, paths: Vec<String>, card: Option<String>)
 #[tauri::command]
 async fn card_audio(card: String) -> Result<Vec<audio::OnCard>, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        let c = cards::list().into_iter().find(|c| c.id == card).ok_or("The card isn't there anymore.")?;
+        let c = cards::list().into_iter().find(|c| c.id == card).ok_or("The card is not there anymore.")?;
         let volume = c.volume.ok_or("The card's ZYPEROS volume is not mounted.")?;
         Ok(audio::on_card(Path::new(&volume)))
     })
@@ -844,7 +844,7 @@ async fn card_audio(card: String) -> Result<Vec<audio::OnCard>, String> {
 #[tauri::command]
 async fn card_audio_delete(card: String, names: Vec<(audio::Kind, String)>) -> Result<u64, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        let c = cards::list().into_iter().find(|c| c.id == card).ok_or("The card isn't there anymore.")?;
+        let c = cards::list().into_iter().find(|c| c.id == card).ok_or("The card is not there anymore.")?;
         let volume = c.volume.ok_or("The card's ZYPEROS volume is not mounted.")?;
         audio::delete(Path::new(&volume), &names)
     })
@@ -1197,7 +1197,7 @@ fn inspect(path: &Path) -> Result<LocalImage, String> {
     }
     let meta = std::fs::metadata(path).map_err(|e| format!("Reading {name}: {e}"))?;
     if !meta.is_file() {
-        return Err(format!("{name} isn't a file."));
+        return Err(format!("{name} is not a file."));
     }
     let image_bytes = image::size(path).map_err(|e| format!("Reading {name}: {e}"))?;
     if image_bytes == 0 || image_bytes % writer::SECTOR != 0 {
@@ -1463,7 +1463,7 @@ async fn measure_game(app: AppHandle, scan: u64, id: usize) -> Result<convert::I
     let units = {
         let state = app.state::<Games>();
         let scan = scan_named(&state, scan)?;
-        scan.as_ref().expect("named").units(id).ok_or("That game isn't in the list anymore. Look through the folders again.")?
+        scan.as_ref().expect("named").units(id).ok_or("That game is not in the list anymore. Look through the folders again.")?
     };
     tauri::async_runtime::spawn_blocking(move || {
         let measured = convert::measure(&units);
@@ -1481,7 +1481,7 @@ async fn card_games(card: String) -> Result<Vec<cardgames::CardGame>, String> {
         .find(|c| c.id == card)
         .and_then(|c| c.volume)
         .map(PathBuf::from)
-        .ok_or("That card isn't connected anymore.")?;
+        .ok_or("That card is not connected anymore.")?;
     tauri::async_runtime::spawn_blocking(move || {
         let mut list = cardgames::list(&volume);
         cardinfo::facts(&volume, &mut list);
@@ -1497,7 +1497,7 @@ async fn card_games(card: String) -> Result<Vec<cardgames::CardGame>, String> {
 #[tauri::command]
 async fn art_fetch(app: AppHandle, tag: String, name: String) -> Result<Option<(String, u64)>, String> {
     let cache = app.path().app_cache_dir().map_err(|_| "This computer has no folder for the installer's own files.".to_string())?;
-    let folder = games::SHELVES.iter().find(|s| s.tag == tag).map(|s| s.folder).ok_or("That shelf isn't known.")?;
+    let folder = games::SHELVES.iter().find(|s| s.tag == tag).map(|s| s.folder).ok_or("That shelf is not known.")?;
     tauri::async_runtime::spawn_blocking(move || {
         let got = art::fetch_cover(&cache, &folder, &name)?;
         Ok(got.map(|p| {
@@ -1542,7 +1542,7 @@ async fn card_art_put(app: AppHandle, card: String, tag: String, folder: String,
     let cache = app.path().app_cache_dir().map_err(|_| "This computer has no folder for the installer's own files.".to_string())?;
     let picked = if download { None } else { Some(chosen(&ART_PICK, from).ok_or("Choose a picture first.")?) };
     tauri::async_runtime::spawn_blocking(move || {
-        let shelf = games::SHELVES.iter().find(|s| s.tag == tag && s.folder == folder).ok_or("That shelf isn't known.")?;
+        let shelf = games::SHELVES.iter().find(|s| s.tag == tag && s.folder == folder).ok_or("That shelf is not known.")?;
         let pic = match picked {
             None => art::fetch_cover(&cache, shelf.folder, &name)?.ok_or("The free box art library has none for this game.")?,
             Some(p) => shrink::cover(&p, shrink::CoverLevel::Lossless, &cache)?,
@@ -1575,7 +1575,7 @@ static VIDEO_PICK: std::sync::Mutex<Vec<PathBuf>> = std::sync::Mutex::new(Vec::n
 /// with pick_video_file, as card_video_put takes only those
 fn picked_videos(picks: &[games::Pick]) -> Result<(), String> {
     for v in picks.iter().filter_map(|p| p.video.as_ref()) {
-        chosen(&VIDEO_PICK, Some(v.display().to_string())).ok_or("Choose the video again: that one wasn't picked here.")?;
+        chosen(&VIDEO_PICK, Some(v.display().to_string())).ok_or("Choose the video again: that one was not picked here.")?;
     }
     Ok(())
 }
@@ -1661,7 +1661,7 @@ fn card_volume(card: &str) -> Result<PathBuf, String> {
         .find(|c| c.id == card)
         .and_then(|c| c.volume)
         .map(PathBuf::from)
-        .ok_or_else(|| "That card isn't connected anymore.".to_string())
+        .ok_or_else(|| "That card is not connected anymore.".to_string())
 }
 
 /// What the info sheet shows of a game on the card (cardinfo.rs)
@@ -1859,10 +1859,10 @@ async fn card_title(card: String, tag: String, folder: String, file: String, nam
     tauri::async_runtime::spawn_blocking(move || {
         let r = (|| {
             let lib = carddel::open_library(&volume).map_err(|_| "The card has no library yet. Start the handheld from it once.".to_string())?;
-            let me = cardgames::list(&volume).into_iter().find(|g| g.tag == tag && g.folder == folder && g.file == file).ok_or("The game isn't on the card anymore.")?;
+            let me = cardgames::list(&volume).into_iter().find(|g| g.tag == tag && g.folder == folder && g.file == file).ok_or("The game is not on the card anymore.")?;
             cardrn::shown_set(&lib, &folder, &file, &me.name, &name).map_err(|w| match w {
                 cardrn::Why::Same => "That's its name already.".to_string(),
-                _ => "The card couldn't be written.".to_string(),
+                _ => "The card could not be written.".to_string(),
             })
         })();
         swept(&volume, &folder, r)
@@ -1884,9 +1884,9 @@ async fn card_rename(card: String, tag: String, folder: String, file: String, na
             cardrn::Why::Same => "That's its name already.".to_string(),
             cardrn::Why::Taken(_) => "Another game, or one of its files, has that name.".to_string(),
             cardrn::Why::KeepsName => "Its file keeps its name.".to_string(),
-            cardrn::Why::Gone => "The game isn't on the card anymore.".to_string(),
+            cardrn::Why::Gone => "The game is not on the card anymore.".to_string(),
             cardrn::Why::TooMany => "This game has too many files to rename here. Rename it on the handheld.".to_string(),
-            cardrn::Why::NotSaved => "The card's library couldn't be written. Is the card locked?".to_string(),
+            cardrn::Why::NotSaved => "The card's library could not be written. Is the card locked?".to_string(),
         })
     })
     .await
@@ -2158,7 +2158,7 @@ async fn card_add_missing(card: String, folder: String, file: String, name: Stri
 async fn scummvm_info(app: AppHandle, scan: u64, id: usize) -> Result<games::Scumm, String> {
     let state = app.state::<Games>();
     let scan = scan_named(&state, scan)?;
-    scan.as_ref().expect("named").scummvm(id).ok_or_else(|| "That game isn't in the list anymore. Look through the folders again.".to_string())
+    scan.as_ref().expect("named").scummvm(id).ok_or_else(|| "That game is not in the list anymore. Look through the folders again.".to_string())
 }
 
 /// A ScummVM game on the card: its folder's files, and its .scummvm's text
@@ -2356,7 +2356,7 @@ async fn scan_games(app: AppHandle, paths: Vec<String>, card: Option<String>, me
                         Ok(r) => games::scan_card(&r, fetch, dir, card.as_deref(), want, &mut seen, &|| stop.load(Ordering::Relaxed)),
                         Err(why) => {
                             let mut s = games::Scan::default();
-                            s.left_out.push(games::LeftOut { path: dir.clone(), why: format!("couldn't be read: {why}") });
+                            s.left_out.push(games::LeftOut { path: dir.clone(), why: format!("could not be read: {why}") });
                             s
                         }
                     },
@@ -2496,7 +2496,7 @@ fn find(card_id: &str, size: u64) -> Result<cards::Card, String> {
     let card = cards::list()
         .into_iter()
         .find(|c| c.id == card_id)
-        .ok_or("The card isn't there anymore. Put it back in and choose it again.")?;
+        .ok_or("The card is not there anymore. Put it back in and choose it again.")?;
     // The one confirmed, not another card given the same name by the system
     // since: a card swapped in the same reader gets the same disk
     if card.size_bytes != size {
@@ -2663,7 +2663,7 @@ fn source(
     if let Some(dir) = &folder {
         if image::device_of(&path).ok().flatten() != Some(device.image()) {
             let _ = std::fs::remove_dir_all(dir);
-            return Err(format!("The download isn't ZyperOS for {}. Nothing was written.", device_name(device)));
+            return Err(format!("The download is not ZyperOS for {}. Nothing was written.", device_name(device)));
         }
         if device.carried() && !image::carries(&path, device.image()).is_ok_and(|c| c.contains(&device)) {
             let _ = std::fs::remove_dir_all(dir);
@@ -2776,7 +2776,7 @@ fn write(
     let card = find(card_id, card_size)?;
     // A carried handheld's card is its image's handheld's system
     if action == install::Action::Update && card.device != Some(device.image()) {
-        return Err(format!("This card doesn't have ZyperOS for {} on it to update.", device_name(device)));
+        return Err(format!("This card does not have ZyperOS for {} on it to update.", device_name(device)));
     }
     let p8 = zip.as_deref().map(pico8::load).transpose()?;
     // A started card being updated keeps its games partition: PICO-8 goes
@@ -2789,7 +2789,7 @@ fn write(
     // device that runs ports: the page offers it for nothing else
     if portmaster {
         if !device.spec().ports {
-            return Err(format!("{} runs no ports, so PortMaster isn't offered for it.", device_name(device)));
+            return Err(format!("{} runs no ports, so PortMaster is not offered for it.", device_name(device)));
         }
         if action != install::Action::Update || !card.started {
             return Err(PM_NOT_STARTED.into());
@@ -3307,7 +3307,7 @@ fn add_games(
     let card = cards::list()
         .into_iter()
         .find(|c| c.id == card_id)
-        .ok_or("The card isn't there anymore. Put it back in and choose it again.")?;
+        .ok_or("The card is not there anymore. Put it back in and choose it again.")?;
     if card.size_bytes != size {
         return Err("The card in that reader changed. Choose it again.".into());
     }
@@ -4060,7 +4060,7 @@ fn update_over_drive(
     let card = cards::list()
         .into_iter()
         .find(|c| c.id == card_id)
-        .ok_or("The handheld's Flash Drive isn't there anymore. Start Flash Drive on it again, and choose it again.")?;
+        .ok_or("The handheld's Flash Drive is not there anymore. Start Flash Drive on it again, and choose it again.")?;
     if card.size_bytes != size {
         return Err("The drive changed. Choose it again.".into());
     }
@@ -4269,7 +4269,7 @@ fn start(app: AppHandle, running: State<Running>, card: String, size: u64, devic
                     // as Add did them; copied after the games
                     let extras = (|| -> Result<_, String> {
                         if portmaster && !device.spec().ports {
-                            return Err("This card's handheld runs no ports, so PortMaster isn't offered for it.".into());
+                            return Err("This card's handheld runs no ports, so PortMaster is not offered for it.".into());
                         }
                         let p8 = zip.as_deref().map(pico8::load).transpose()?;
                         let pm = portmaster.then(|| portmaster_file(cache.as_deref(), &mut progress, &cancel)).transpose()?;

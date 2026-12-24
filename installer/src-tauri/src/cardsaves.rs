@@ -122,7 +122,7 @@ pub fn moved(path: &str, was: &str, file: &str, name: &str, hooked: bool) -> Res
     }
     let key = |f: &str| if path.starts_with("Saves/") { cardinfo::stem(cardinfo::base(f)).to_string() } else { cardinfo::state_base(f, name, hooked).to_string() };
     let (dir, last) = path.rsplit_once('/').ok_or_else(|| format!("Not a save's place: {path}"))?;
-    let rest = last.strip_prefix(&key(was)).ok_or_else(|| format!("{path} isn't {was}'s"))?;
+    let rest = last.strip_prefix(&key(was)).ok_or_else(|| format!("{path} is not {was}'s"))?;
     Ok(format!("{dir}/{}{rest}", key(file)))
 }
 
@@ -131,7 +131,7 @@ pub fn restore(volume: &Path, path: &str, backup: &str) -> Result<(), String> {
     let path = below(path)?;
     let backup = below(backup)?;
     let end = backup.strip_prefix(path).filter(|e| *e == ".bak" || e.strip_prefix(".bak").is_some_and(|n| n.parse::<u32>().is_ok_and(|n| n >= 2)))
-        .ok_or_else(|| format!("{backup} isn't a backup of {path}"))?;
+        .ok_or_else(|| format!("{backup} is not a backup of {path}"))?;
     let swap = |a: &str, b: &str| -> Result<(), String> {
         let (pa, pb) = (volume.join(a), volume.join(b));
         match (pa.is_file(), pb.is_file()) {
@@ -147,7 +147,7 @@ pub fn restore(volume: &Path, path: &str, backup: &str) -> Result<(), String> {
         }
     };
     if !volume.join(backup).is_file() {
-        return Err(format!("{backup} isn't on the card"));
+        return Err(format!("{backup} is not on the card"));
     }
     swap(path, backup)?;
     if let Some(pic) = picture_of(path) {

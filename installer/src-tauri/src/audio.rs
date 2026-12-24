@@ -78,7 +78,7 @@ impl Kind {
             Kind::Menu if !MENU.contains(&ext) => Some(format!("Menu Music plays MP3 and Ogg, not {}.", ext.to_uppercase())),
             Kind::Menu if depth > MENU_DEPTH => Some(format!("Menu Music plays tracks at most {MENU_DEPTH} folders deep.")),
             Kind::Videos => None,
-            _ if !AUDIO.contains(&ext) => Some(format!("{} doesn't play {}.", self.name(), ext.to_uppercase())),
+            _ if !AUDIO.contains(&ext) => Some(format!("{} does not play {}.", self.name(), ext.to_uppercase())),
             _ => None,
         }
     }
@@ -441,7 +441,7 @@ pub fn plays(pick: &Pick) -> Result<(), String> {
     let depth = usize::from(!pick.dest.is_empty()) + pick.rel.matches('/').count();
     match pick.kind.wont_play(&ext, depth) {
         Some(why) => Err(why),
-        None if !pick.kind.takes(&ext) => Err(format!("{} isn't one of {}'s files.", pick.path, pick.kind.name())),
+        None if !pick.kind.takes(&ext) => Err(format!("{} is not one of {}'s files.", pick.path, pick.kind.name())),
         None => Ok(()),
     }
 }
@@ -494,7 +494,7 @@ pub fn delete(volume: &Path, names: &[(Kind, String)]) -> Result<u64, String> {
     let mut freed = 0;
     for (kind, name) in names {
         if safe(name).is_none_or(|p| p.len() != 1) {
-            return Err(format!("{name} isn't a name in {}.", kind.folder()));
+            return Err(format!("{name} is not a name in {}.", kind.folder()));
         }
         let p = volume.join(kind.folder()).join(name);
         let (mut files, mut bytes) = (0, 0);

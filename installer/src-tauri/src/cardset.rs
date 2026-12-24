@@ -219,7 +219,7 @@ fn sess_keys(lib: &Connection, tag: &str, file: &str) -> rusqlite::Result<Vec<St
 
 /// One change made, as the handheld's row makes it
 pub fn change(volume: &Path, tag: &str, folder: &str, file: &str, c: Change) -> Result<(), String> {
-    let locked = |e: rusqlite::Error| format!("The card couldn't be written: {e}");
+    let locked = |e: rusqlite::Error| format!("The card could not be written: {e}");
     if let Change::Core(core) = &c {
         let h = hand(volume, tag, folder, file);
         if !h.cores.contains(core) {
@@ -245,7 +245,7 @@ pub fn change(volume: &Path, tag: &str, folder: &str, file: &str, c: Change) -> 
             } else if RUMBLE.contains(&l.as_str()) {
                 put(&lib, &key, Some(&l))
             } else {
-                return Err("That isn't a Rumble level.".into());
+                return Err("That is not a Rumble level.".into());
             }
         }
         Change::Pak(v) => {
@@ -256,7 +256,7 @@ pub fn change(volume: &Path, tag: &str, folder: &str, file: &str, c: Change) -> 
             match v.as_str() {
                 "" => put(&lib, &key, None),
                 "memory" | "rumble" => put(&lib, &key, Some(&v)),
-                _ => return Err("That isn't a Pak.".into()),
+                _ => return Err("That is not a Pak.".into()),
             }
         }
         // This Game's Reset Buttons: its buttons the system's, and its
@@ -313,13 +313,13 @@ pub fn details_set(volume: &Path, folder: &str, file: &str, e: Edit) -> Result<(
     } else {
         "UPDATE games SET year=?1, publisher=?2, developer=?3, players=?4, genres=?5, synopsis=?6 WHERE folder=?7 AND file=?8"
     };
-    let mut st = lib.prepare(sql).map_err(|e| format!("The card couldn't be written: {e}"))?;
+    let mut st = lib.prepare(sql).map_err(|e| format!("The card could not be written: {e}"))?;
     let n = if has_es {
         st.execute(params![e.year, e.publisher, e.developer, e.players, e.genres, e.synopsis, folder, file, es])
     } else {
         st.execute(params![e.year, e.publisher, e.developer, e.players, e.genres, e.synopsis, folder, file])
     }
-    .map_err(|e| format!("The card couldn't be written: {e}"))?;
+    .map_err(|e| format!("The card could not be written: {e}"))?;
     if n == 0 {
         return Err("The game has no details on the card anymore.".into());
     }

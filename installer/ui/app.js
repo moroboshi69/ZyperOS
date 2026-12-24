@@ -603,7 +603,7 @@ function chainGames() {
 function chainSay() {
 	const w = state.chain && state.chain.what;
 	const [now, then] = w === "gone" ? ["The card was removed", "Insert it again to copy your files."]
-		: w ? ["Waiting for the card", "This computer hasn't opened the card yet. If it doesn't, remove the card, then insert it again."]
+		: w ? ["Waiting for the card", "This computer has not opened the card yet. If it does not, remove the card, then insert it again."]
 			: ["Opening ZYPEROS", "Copying your files next."];
 	$("phase").textContent = now;
 	$("detail").textContent = then;
@@ -1570,7 +1570,7 @@ function problem(step, card) {
 		return state.device ? null : { text: "" };
 	case "card":
 		if (state.session.resume && state.session.resume.stage === "card") return { text: "Waiting for the card from your last session." };
-		if (!card && state.cardId) return { text: "The card isn't there anymore. Insert it again, or choose another.", warn: true };
+		if (!card && state.cardId) return { text: "The card is not there anymore. Insert it again, or choose another.", warn: true };
 		if (!state.cards.some((c) => !cardLeftOut(c))) return state.listed ? { text: "Insert a card in this computer." } : { text: "Looking for cards.", wait: true };
 		// A handheld's Flash Drive and no card that can be chosen: the card
 		// itself has to go in a reader
@@ -1629,7 +1629,7 @@ function problem(step, card) {
 		const unsure = picked().find((x) => !x.tag);
 		if (unsure) return { text: "Choose a shelf for " + unsure.name + ", or deselect it.", warn: true };
 		if (g.mediaLooking) return { text: state.basic ? "Still finding box art and videos." : "Still finding covers and videos. You can select games meanwhile." };
-		if (g.mediaError) return { text: "Covers and videos couldn't be found: " + sentence(g.mediaError) + " Turn them off to continue without them.", warn: true };
+		if (g.mediaError) return { text: "Covers and videos could not be found: " + sentence(g.mediaError) + " Turn them off to continue without them.", warn: true };
 		return null;
 	}
 	case "compress":
@@ -2924,7 +2924,7 @@ function renderReview(card) {
 	if (state.step !== "review") return;
 	for (const id of ["summary", "review-box", "review-hint", "review-left"]) $(id).hidden = !card;
 	if (!card) {
-		$("review-name").textContent = "The card isn't there anymore";
+		$("review-name").textContent = "The card is not there anymore";
 		$("review-detail").textContent = "Insert it again, or go back to Card and choose another.";
 		$("review-size").textContent = "";
 		return;
@@ -3076,7 +3076,7 @@ function renderReview(card) {
 		if (b.optional || !n) continue;
 		const mine = biosMine(b.key), there = biosOnCard(b.key);
 		if ((mine && mine.good && !state.games.biosSkip.has(b.key)) || (there && there.good) || biosComing(b)) continue;
-		left.push({ warn: "Missing " + biosFile(b) + " (" + b.what + "): " + plural(n, "game", "games") + " won't start." });
+		left.push({ warn: "Missing " + biosFile(b) + " (" + b.what + "): " + plural(n, "game", "games") + " will not start." });
 	}
 	// An update to a release older than the card's (an image file says no
 	// version: not known)
@@ -3545,7 +3545,7 @@ function renderBios() {
 		} else if (mine) {
 			st.textContent = "Wrong size: " + size(mine.bytes);
 			st.classList.add("warn");
-			st.title = mine.path + " is no size a good copy of " + biosFile(b) + " is. It won't be copied.";
+			st.title = mine.path + " is no size a good copy of " + biosFile(b) + " is. It will not be copied.";
 		} else if (biosGone(b.key)) {
 			sayText(st, "Deleted at " + SAVE);
 			st.classList.add("warn");
@@ -3556,7 +3556,7 @@ function renderBios() {
 			st.textContent = "On the card, wrong size";
 			st.classList.add("warn");
 		} else {
-			st.textContent = b.optional ? "Not on the card" : "Missing: " + (n === 1 ? "it won't start" : "they won't start");
+			st.textContent = b.optional ? "Not on the card" : "Missing: " + (n === 1 ? "it will not start" : "they will not start");
 			if (!b.optional) st.classList.add("warn");
 		}
 		r.title = (mine ? "Click to choose another copy of " : "Click to choose your copy of ") + biosFile(b);
@@ -3582,7 +3582,7 @@ function renderBios() {
 				title: "Delete " + biosFile(b) + " from the card", disabled: !!g.biosDeleting });
 			r.append(del);
 			if (g.biosAsk === b.key) r.append(h("div", { class: "bios-ask" },
-				"Delete " + biosFile(b) + " from the card?" + (b.optional ? "" : " Games that need it won't start."),
+				"Delete " + biosFile(b) + " from the card?" + (b.optional ? "" : " Games that need it will not start."),
 				h("button", { type: "button", class: "link warn", "data-bios-yes": b.key, text: "Delete", disabled: !!g.biosDeleting }),
 				h("button", { type: "button", class: "link", "data-bios-no": b.key, text: "Cancel" })));
 		}
@@ -5088,7 +5088,7 @@ function renderAvTab() {
 			said ? h("button", { class: "link av-show", type: "button", "data-av-show": k, title: "Show them in the list", text: said })
 				: h("span", { class: "av-none", text: "Nothing added yet" })),
 		h("p", { class: "av-plays", text: AV_PLAYS[k] }),
-		left && h("p", { class: "av-warn", text: "⚠ " + left + ". Those aren't copied." }))));
+		left && h("p", { class: "av-warn", text: "⚠ " + left + ". Those are not copied." }))));
 }
 function addIcon() {
 	const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
@@ -5360,7 +5360,7 @@ async function avToggle(id, path, ext) {
 	state.av.play = { id, audio, url };
 	audio.addEventListener("timeupdate", avPlayDraw);
 	audio.addEventListener("ended", () => { if (state.av.play && state.av.play.audio === audio) avStop(); });
-	audio.addEventListener("error", () => { if (state.av.play && state.av.play.audio === audio) { avStop(); state.av.error = "That file couldn't be played here."; render(); } });
+	audio.addEventListener("error", () => { if (state.av.play && state.av.play.audio === audio) { avStop(); state.av.error = "That file could not be played here."; render(); } });
 	audio.play().catch(() => {});
 	render();
 }
@@ -6367,7 +6367,7 @@ function renderDl() {
 	} else {
 		// Box art downloaded before, kept so it isn't downloaded again: one
 		// link to clear it, its size beside it (nothing kept, no line)
-		kept.replaceChildren(...(a.kept ? [h("span", { class: "dl-clear", title: "Box art downloaded before, kept on this computer so it isn't downloaded again." },
+		kept.replaceChildren(...(a.kept ? [h("span", { class: "dl-clear", title: "Box art downloaded before, kept on this computer so it is not downloaded again." },
 			h("button", { type: "button", class: "link", "data-kept": "ask", text: "Clear Download Cache", disabled: a.running }),
 			h("span", { text: size(a.kept) }))] : []));
 	}
@@ -6619,8 +6619,8 @@ async function cardStageRun() {
 const hasProb = (x) => x.tag !== "SCUMMVM" && !!(x.missing && x.missing.length);
 function probText(x) {
 	const sh = "." + x.file.split(".").pop().toLowerCase(), names = x.missing.map((n) => n.split("/").pop());
-	return names.length === 1 ? names[0] + ", named in the " + sh + ", isn't on the card."
-		: names.length + " files named in the " + sh + " aren't on the card: " + names.join(", ") + ".";
+	return names.length === 1 ? names[0] + ", named in the " + sh + ", is not on the card."
+		: names.length + " files named in the " + sh + " are not on the card: " + names.join(", ") + ".";
 }
 function renderProbs() {
 	const g = state.games, card = gamesCard(), b = $("ct-probs");
@@ -6737,7 +6737,7 @@ async function delRun(said, cancel, go) {
 	said.className = "s-said" + (failed.length || files ? " bad" : "");
 	said.textContent = (done ? "Deleted " + gamesN(done) + ": " + size(bytes) + " freed." : "Nothing deleted.")
 		+ (del.stop && done + failed.length < del.list.length ? " Stopped." : "")
-		+ (files ? " " + plural(files, "file", "files") + " couldn't be deleted." : "")
+		+ (files ? " " + plural(files, "file", "files") + " could not be deleted." : "")
 		+ (failed.length ? " Not deleted: " + failed.join("; ") + "." : "");
 	cancel.remove();
 	const done_ = h("button", { type: "button", class: "go", text: "Done", onclick: delClose });
@@ -7132,7 +7132,7 @@ function sheetCompress(x, info, o) {
 			render();
 			if (ask !== sheet.ask) return;
 			sheet.said = "Compressed: " + size(r.before) + " → " + size(r.after) + (r.before > r.after ? ", " + size(r.before - r.after) + " freed." : ".")
-				+ (r.failed ? " " + plural(r.failed, "old file", "old files") + " couldn't be deleted." : "");
+				+ (r.failed ? " " + plural(r.failed, "old file", "old files") + " could not be deleted." : "");
 			sheetDraw();
 		}, (e) => {
 			if (ask !== sheet.ask) return;
@@ -7182,7 +7182,7 @@ function sheetReplace(x, info) {
 			state.games.cardAsk++;
 			render();
 			if (ask !== sheet.ask) return;
-			sheet.said = "Replaced." + (r.failed ? " " + plural(r.failed, "file", "files") + " couldn't be moved." : "");
+			sheet.said = "Replaced." + (r.failed ? " " + plural(r.failed, "file", "files") + " could not be moved." : "");
 			sheetDraw();
 		}, (e) => {
 			if (ask !== sheet.ask) return;
@@ -7305,7 +7305,7 @@ function sheetRename(x, typed, row) {
 		render();
 		if (ask !== sheet.ask) return;
 		sheet.said = r.shown ? "Shown on the handheld as " + typed.trim() + ". Its file keeps its name."
-			: "Renamed " + was + "." + (d.failed ? " " + plural(d.failed, "file", "files") + " couldn't be renamed." : "");
+			: "Renamed " + was + "." + (d.failed ? " " + plural(d.failed, "file", "files") + " could not be renamed." : "");
 		sheetDraw();
 	}, (e) => {
 		if (ask !== sheet.ask) return;
@@ -7346,7 +7346,7 @@ function sheetDelete(x, said, row) {
 	said.textContent = "Deleting…";
 	invoke("card_delete", { card: gamesCard().id, tag: x.tag, folder: x.folder, file: x.file }).then((r) => {
 		const d = r.done;
-		const left = d.failed ? " " + plural(d.failed, "file", "files") + " couldn't be deleted." : "";
+		const left = d.failed ? " " + plural(d.failed, "file", "files") + " could not be deleted." : "";
 		const text = "Deleted " + x.name + ": " + size(d.bytes) + " freed." + left;
 		state.games.cardAsk++;
 		render();
@@ -7644,7 +7644,7 @@ function minePics(x, m, scan) {
 	const acts = (has, change, remove, back) => h("div", { class: "s-pic-acts" },
 		...(back ? [h("button", { type: "button", class: "link", text: "Put back", title: "Copies its own again.", onclick: back })] : []),
 		h("button", { type: "button", class: "link", text: has || back ? "Change…" : "Choose a file…", title: has || back ? "Chooses a file on this computer, copied in place of this one." : "Chooses a file on this computer, copied with the game.", onclick: change }),
-		...(has ? [h("button", { type: "button", class: "link", text: "Remove", title: "Isn't copied to the card. The file on this computer stays.", onclick: remove })] : []));
+		...(has ? [h("button", { type: "button", class: "link", text: "Remove", title: "Not copied to the card. The file on this computer stays.", onclick: remove })] : []));
 	const fig = (word, box, caption, links) => h("figure", { class: "s-pic" + (word === "Box art" ? " tall" : "") }, box, h("figcaption", { text: caption }), links);
 	const own = (f) => f;
 	// box art: chosen (its picture shown), removed, or its own
@@ -7701,7 +7701,7 @@ function sheetComputer(x, body, t) {
 			d.synopsis ? h("p", { class: "s-text", text: d.synopsis }) : null,
 			h("p", { class: "s-note", text: "From gamelist.xml. The handheld shows them once the game is on the card." })]
 			: [h("p", { class: "s-note", text: "Its gamelist.xml entry has no details." })]));
-	}, () => det.replaceChildren(h("p", { class: "s-note", text: "The details couldn't be read." })));
+	}, () => det.replaceChildren(h("p", { class: "s-note", text: "The details could not be read." })));
 	body.append(h("div", { class: "s-top" }, left, h("div", { class: "s-right" }, sec("Details", true, det), facts)));
 	sheetMusic(body, null, x.path, t.ext);
 	if (x.tag === "SCUMMVM") return sheetScummComputer(x, body, ask);
@@ -10063,7 +10063,7 @@ function musicSkip(by, ended) {
 // says so, its buttons off
 function musicGone(td) {
 	const it = td.it;
-	const why = /no such file|not found|os error 2/i.test(td.error || "") ? "file not found" : "couldn't be opened";
+	const why = /no such file|not found|os error 2/i.test(td.error || "") ? "file not found" : "could not be opened";
 	for (const x of music.list) if (x.hive === it.hive) x.gone = why;
 	if (music.td === td) music.td = null;
 	const n = music.list.length;
@@ -10140,7 +10140,7 @@ function renderPlayer() {
 	for (const id of ["pl-play", "pl-rew", "pl-ff"]) $(id).disabled = none;
 	if (none) {
 		$("player-name").textContent = "No music to play";
-		$("player-sub").textContent = "Its files weren't found";
+		$("player-sub").textContent = "Its files were not found";
 		$("player-at").textContent = $("player-len").textContent = clock(0);
 		$("player-bar").style.width = $("scrub-knob").style.left = "0%";
 		$("player-art").hidden = true;
@@ -10978,7 +10978,7 @@ function finish(f) {
 		const avLine = sent && sent.audioFailed && sent.audioFailed.length ? " Not copied: "
 			+ sent.audioFailed.slice(0, 5).map(([n, why]) => n + " (" + why + ")").join("; ")
 			+ (sent.audioFailed.length > 5 ? " and " + (sent.audioFailed.length - 5) + " more" : "") + "." : "";
-		const failLine = failed.length ? " " + plural(failed.length, "game", "games") + " couldn't be added: "
+		const failLine = failed.length ? " " + plural(failed.length, "game", "games") + " could not be added: "
 			+ failed.map(([n, why]) => n + " (" + why + ")").join("; ") + "." : "";
 		laneFailed(failed);
 		if (sendOn) { if (f.ok && !failed.length) send.done(); else send.stop(f.ok ? "failed" : sent && (sent.cardRemoved || sent.cardFull) ? "removed" : "user"); }
@@ -11026,7 +11026,7 @@ function finish(f) {
 			// The card filled up: stopped cleanly, the rest named
 			$("finished-title").textContent = "The card is full";
 			head.textContent = (parts.length ? parts.join(" · ") + " · " : "") + gamesN(sent.cardFull.length)
-				+ (sent.cardFull.length === 1 ? " wasn't" : " weren't") + " copied: there's no room left for "
+				+ (sent.cardFull.length === 1 ? " was not" : " were not") + " copied: there's no room left for "
 				+ (sent.cardFull.length === 1 ? "it" : "them") + ". Make room on the card, or use a bigger one, and add "
 				+ (sent.cardFull.length === 1 ? "it" : "them") + " again.";
 			head.classList.add("bad");
@@ -11036,13 +11036,13 @@ function finish(f) {
 			// The card went away: when it is back, the rest can be sent
 			$("finished-title").textContent = "The card was removed";
 			head.textContent = (parts.length ? parts.join(" · ") + " · " : "") + gamesN(sent.cardRemoved.length)
-				+ (sent.cardRemoved.length === 1 ? " wasn't" : " weren't") + " copied. Insert it again to continue.";
+				+ (sent.cardRemoved.length === 1 ? " was not" : " were not") + " copied. Insert it again to continue.";
 			head.classList.add("bad");
 			$("finished-what").textContent = failLine.trim();
 			state.games.rest = { card: job.card.id, picks: sent.cardRemoved.map((i) => state.games.lastPicks[i]), job };
 			zy.classList.add("tilt");
 		} else {
-			$("finished-title").textContent = f.cancelled ? "Stopped" : "That didn't work";
+			$("finished-title").textContent = f.cancelled ? "Stopped" : "That did not work";
 			head.textContent = f.cancelled ? (parts.length ? "Stopped: " + parts.join(" · ") + "." : job.updated ? "ZyperOS is updated. No files were copied." : job.installed ? "ZyperOS is installed. No files were copied." : "Nothing was written.")
 				: f.message || "Something went wrong.";
 			head.classList.toggle("bad", !f.cancelled);
@@ -11110,11 +11110,11 @@ function finish(f) {
 	} else if (f.cancelled) {
 		$("finished-title").textContent = "Stopped partway";
 		head.textContent = job.action === "fresh" ? "The card has no system on it now."
-			: "The card won't start until the update is finished.";
+			: "The card will not start until the update is finished.";
 		$("finished-what").textContent = job.action === "fresh" ? "Go back and install again to finish."
 			: "Go back and update again. The games, music and saves are still there.";
 	} else {
-		$("finished-title").textContent = "That didn't work";
+		$("finished-title").textContent = "That did not work";
 		head.textContent = f.message || "Something went wrong.";
 		head.classList.add("bad");
 		$("finished-what").textContent = job.action === "drive" ? "Nothing of the update is left on the card. Go back to try again."
@@ -11295,7 +11295,7 @@ function renderUpdate() {
 		downloading: "Downloading " + v + (u.part != null ? " · " + Math.floor(u.part * 100) + "%" : ""),
 		ready: "Restart to update",
 		installing: "Installing " + v,
-		failed: "Couldn't update · Get " + v + " on GitHub",
+		failed: "Could not update · Get " + v + " on GitHub",
 		page: "Installer " + v + " is out",
 	}[u.state];
 	chip.title = {
@@ -12127,7 +12127,7 @@ function sessionTick() {
 		}
 	}
 	$("restore-kept").hidden = !(offer && s.kept);
-	if (offer && s.kept) $("restore-kept-what").textContent = s.keptError ? "Compressed games kept: " + size(s.kept) + ", couldn't be deleted: " + sentence(s.keptError)
+	if (offer && s.kept) $("restore-kept-what").textContent = s.keptError ? "Compressed games kept: " + size(s.kept) + ", could not be deleted: " + sentence(s.keptError)
 		: "Compressed games kept: " + size(s.kept);
 	// Waiting for the card: Zyper says so (renderCardSay, the empty
 	// list's words), and these answer him
@@ -12173,7 +12173,7 @@ async function sessionLaunch() {
 	const n = (saved.ticked || []).length;
 	const lines = [
 		"Adding " + gamesN(n) + " to " + sessionCardName(saved.card) + (DEVICE[saved.device] ? ", for " + THE[saved.device] : "") + ".",
-		"It stopped before every game was on the card. Resume continues where it left off: games already on the card are skipped, and games already compressed aren't compressed again.",
+		"It stopped before every game was on the card. Resume continues where it left off: games already on the card are skipped, and games already compressed are not compressed again.",
 	];
 	$("resume-what").replaceChildren(...lines.map((t) => Object.assign(document.createElement("span"), { className: "line", textContent: t })));
 	$("resume-ask").hidden = false;
@@ -12577,7 +12577,7 @@ function demo() {
 				if (["downloading", "ready", "installing", "failed"].includes(u)) {
 					setTimeout(() => {
 						Object.assign(update, { state: u, part: 0.42,
-							error: "The download's signature didn't match ZyperOS's key, so it wasn't used." });
+							error: "The download's signature did not match ZyperOS's key, so it was not used." });
 						renderUpdate();
 						render();
 					});
@@ -12600,7 +12600,7 @@ function demo() {
 				return new Promise(() => {});
 			// PortMaster's latest release; ?pm=offline for GitHub not answering
 			case "portmaster_latest": return q.get("pm") === "offline"
-				? Promise.reject("Couldn't reach GitHub, where PortMaster is downloaded from: no network")
+				? Promise.reject("Could not reach GitHub, where PortMaster is downloaded from: no network")
 				: Promise.resolve({ version: "2026.11.17-0700", bytes: 663978984 });
 			// ?zip=windows for a zip that isn't the Raspberry Pi one
 			case "pick_pico8":
@@ -12867,7 +12867,7 @@ function demo() {
 				c.toBlob((b) => b.arrayBuffer().then(ok), "image/png");
 			});
 			case "game_tracks": return Promise.resolve(/Chrono|\.chd$/.test(args.path) ? [1, 2, 3, 4, 5].map((n) => [n, 60 + n * 17.5]) : []);
-			case "game_check": return new Promise((ok, no) => setTimeout(() => /Final/.test(args.path) ? no("disc 2: hunk 812 doesn't match its CRC") : ok({ tracks: 5, codec: "opus", bytes: 43e6 }), 400));
+			case "game_check": return new Promise((ok, no) => setTimeout(() => /Final/.test(args.path) ? no("disc 2: hunk 812 does not match its CRC") : ok({ tracks: 5, codec: "opus", bytes: 43e6 }), 400));
 			case "show_game": return Promise.resolve();
 			case "card_compress_offer": return Promise.resolve(/\.(m3u|cue|chd)$/.test(args.file)
 				? { makes: args.tag === "PS1" ? ["chd"] : args.file.endsWith(".chd") ? ["hive"] : ["hive", "chd"], chd: 1.3e9, hive: { smallest: 6e8, tiny: 6.2e8, small: 6.4e8, handheld: 6.8e8, balanced: 7.4e8, high: 8e8, archival: 1.5e9 }, bytes: 1.9e9, no_flac: true }
@@ -12890,7 +12890,7 @@ function demo() {
 			});
 			case "pick_replace_file": return Promise.resolve(args.tag === "PS1" ? "/Users/you/Games/PlayStation/Other.cue" : "/Users/you/Games/SNES/Super Metroid (Japan, USA) (Rev 1).smc");
 			case "card_replace_preview": return new Promise((ok, no) => setTimeout(() => args.tag === "PS1"
-				? no("Other.bin is on the card already, and isn't this game's.")
+				? no("Other.bin is on the card already, and is not this game's.")
 				: ok({ new_file: args.file.replace(/\.[^.]*$/, ".smc"), files: [[args.file.replace(/\.[^.]*$/, ".smc"), 3145728]], bytes: 3145728, old_bytes: 3145728 }), 150));
 			case "card_replace_stop": demo.repStop = true; return Promise.resolve();
 			case "card_replace": return new Promise((ok, no) => {
@@ -13032,7 +13032,7 @@ function demo() {
 			}, 200));
 			case "card_set": return new Promise((ok, no) => setTimeout(() => {
 				const g = ((demo.set = demo.set || {})[args.file] = demo.set[args.file] || {}), c = args.change;
-				if (c.what === "rumble" && /Final/.test(args.file)) return no("The card couldn't be written: attempt to write a readonly database");
+				if (c.what === "rumble" && /Final/.test(args.file)) return no("The card could not be written: attempt to write a readonly database");
 				if (c.what === "favorite") g.favorite = c.value;
 				else if (c.what === "core") g.hand = { core: c.value || null };
 				else if (c.what === "rumble") g.rumble = c.value || null;
@@ -13117,7 +13117,7 @@ function demo() {
 					return Promise.reject(demo.lastScan ? "The games found changed since this list was made. Look through your folders again." : "Look through your folders first.");
 				const G = (p) => demo.lastScan.games[p.id];
 				return Promise.resolve({
-					refused: args.picks.map((p) => !G(p) ? "That game isn't in the list anymore. Look through the folders again."
+					refused: args.picks.map((p) => !G(p) ? "That game is not in the list anymore. Look through the folders again."
 						: q.has("refuse") && G(p).tag === "GB" ? "Tetris (World) cannot be copied to that shelf." : null),
 					onCard: args.picks.map((p) => !args.erased && !!G(p) && G(p).card !== "new"),
 					there: args.picks.map((p) => G(p) && G(p).card !== "new" ? G(p).card_bytes || G(p).bytes : 0),
@@ -13223,7 +13223,7 @@ function demo() {
 			// The release a Flash Drive's handheld takes: 1.1.2 on Stable,
 			// 1.1.3-rc.2 on Test; ?offline for GitHub not answering
 			case "handheld_release": return q.has("offline")
-				? Promise.reject("Couldn't reach GitHub: no network")
+				? Promise.reject("Could not reach GitHub: no network")
 				: new Promise((resolve) => setTimeout(() => resolve(args.test ? "1.1.3-rc.2" : "1.1.2"), 400));
 			// ?fail=get for a download that fails before anything is
 			// written, ?fail=write for a write that fails partway
@@ -13390,7 +13390,7 @@ function demo() {
 					if (stop) return emit("finished", { ok: false, cancelled: true, message: "cancelled" });
 					if (fail === "get" && phase === 0 && done > 0)
 						return emit("finished", { ok: false, cancelled: false,
-							message: "Couldn't download from GitHub: the connection was cut. Check the network and try again." });
+							message: "Could not download from GitHub: the connection was cut. Check the network and try again." });
 					if (fail === "write" && phases[phase] === "writing" && done > 0)
 						return emit("finished", { ok: false, cancelled: false,
 							message: "The card stopped answering while it was written (Input/output error). Try another reader or card." });

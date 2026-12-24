@@ -803,7 +803,7 @@ fn sheet_files(main: &Path) -> Result<Vec<PathBuf>, String> {
     }
     for f in &named {
         if !crate::shareindex::is_file(f) {
-            return Err(format!("names {}, which isn't there", file_name(f)));
+            return Err(format!("names {}, which is not there", file_name(f)));
         }
     }
     Ok(named)
@@ -872,7 +872,7 @@ fn decide_shelf(main: &Path, ancestors: &[String], msu_md: bool, disc: Option<&'
             // shelf's, packed, never an arcade game by its extension
             Some(t) if e == "zip" => {
                 let folder = shelf_of(t).map_or(t, |s| s.folder);
-                return Err(format!("is a .{e}, and the {folder} shelf doesn't take .{e} files: unpack it first"));
+                return Err(format!("is a .{e}, and the {folder} shelf does not take .{e} files: unpack it first"));
             }
             _ => {}
         }
@@ -1048,7 +1048,7 @@ pub fn scan_with(picked: &[PathBuf], card: Option<&CardIndex>, look: MediaLook, 
     }, |_| ());
     for ((game, dir, _), u) in scumm.into_iter().zip(units) {
         let loose = game == dir;
-        match u.unwrap_or_else(|| Err("wasn't read: the look was stopped".into())) {
+        match u.unwrap_or_else(|| Err("was not read: the look was stopped".into())) {
             Ok(u) => found.push(Found {
                 name: if loose { format!("{} (loose files)", file_name(&dir)) } else { file_name(&game) },
                 units: vec![u], title: None, tag: Some("SCUMMVM"), choices: vec!["SCUMMVM"],
@@ -1085,7 +1085,7 @@ pub fn scan_with(picked: &[PathBuf], card: Option<&CardIndex>, look: MediaLook, 
         }
         let units: Vec<Unit> = discs
             .iter()
-            .map(|d| if crate::shareindex::is_file(d) { disc_unit(d) } else { Err(format!("lists {}, which isn't there", file_name(d))) })
+            .map(|d| if crate::shareindex::is_file(d) { disc_unit(d) } else { Err(format!("lists {}, which is not there", file_name(d))) })
             .collect::<Result<_, _>>()?;
         let read: Vec<convert::Unit> = units.iter().map(read).collect();
         let d = decide(&units[0].main, &ancestors(&units[0].main), false, read[0].disc_shelf().and_then(tag_of));
@@ -1674,7 +1674,7 @@ fn chosen_set(entries: &[Entry], grp: &DiscGroup) -> Result<Chosen, String> {
     for d in &grp.discs {
         let want = Path::new(d);
         let at = entries.iter().enumerate().find_map(|(e, (f, _, _))| f.units.iter().position(|u| u.main == want).map(|k| (e, k)))
-            .ok_or_else(|| format!("{} isn't a disc found here", file_name(want)))?;
+            .ok_or_else(|| format!("{} is not a disc found here", file_name(want)))?;
         if used.contains(&at) {
             return Err(format!("names {} twice", file_name(want)));
         }
@@ -1715,7 +1715,7 @@ pub fn m3u_plan(paths: &[PathBuf], name: Option<&str>) -> Result<M3uPlan, String
     }
     let units = paths.iter().map(|p| {
         if !p.is_file() {
-            return Err(format!("{} isn't there.", p.display()));
+            return Err(format!("{} is not there.", p.display()));
         }
         sheet_files(p).and_then(|named| unit(p, &named)).map_err(|why| format!("{} {why}.", file_name(p)))
     }).collect::<Result<Vec<Unit>, String>>()?;
@@ -1967,7 +1967,7 @@ impl Scan {
 
     /// Game `id` on shelf `tag`, where it can go there
     pub fn placed(&self, id: usize, tag: &str) -> Result<Placed, String> {
-        let g = self.found.get(id).ok_or("That game isn't in the list anymore. Look through the folders again.")?;
+        let g = self.found.get(id).ok_or("That game is not in the list anymore. Look through the folders again.")?;
         if !g.choices.contains(&tag) {
             return Err(format!("{} cannot be copied to that shelf.", g.name));
         }
@@ -2007,7 +2007,7 @@ impl Scan {
     }
 
     pub fn job(&self, p: &Pick) -> Result<Job, String> {
-        let g = self.found.get(p.id).ok_or("That game isn't in the list anymore. Look through the folders again.")?;
+        let g = self.found.get(p.id).ok_or("That game is not in the list anymore. Look through the folders again.")?;
         let tag = *g.choices.iter().find(|t| **t == p.tag).ok_or_else(|| format!("{} cannot be copied to that shelf.", g.name))?;
         let conv = self.conv[p.id].clone();
         if !makes_on(g, &conv, tag).contains(&p.make) {
@@ -2623,7 +2623,7 @@ fn put_all(files: &[Put], progress: &mut dyn FnMut(u64), cancelled: &dyn Fn() ->
                     got.update(&buf[..k]);
                 }
                 if got.finalize().as_slice() != want.as_slice() {
-                    return Err(format!("The card didn't read back {name} as it was written. The card may be failing: try again, or use another card."));
+                    return Err(format!("The card did not read back {name} as it was written. The card may be failing: try again, or use another card."));
                 }
             }
             Times::add(&TIMES.check, t);
@@ -3066,7 +3066,7 @@ mod tests {
         assert_eq!(s.placed(g.id, "DC").unwrap().playlist.unwrap().1, ".Skies/Skies (Disc 1).chd\n.Skies/Skies (Disc 2).chd\n");
         assert_eq!(s.games.len(), 1);
         assert_eq!(s.left_out, [LeftOut { path: d.join("Dreamcast/Lost.m3u").display().to_string(),
-                                          why: "lists Lost (Disc 1).chd, which isn't there".into() }]);
+                                          why: "lists Lost (Disc 1).chd, which is not there".into() }]);
         std::fs::remove_dir_all(&d).unwrap();
     }
 

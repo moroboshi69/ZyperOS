@@ -363,7 +363,7 @@ pub fn copy_to(
             let back = read_back(&part(&dir, name)).map_err(|e| format!("Reading {name} back from the card: {e}"))?;
             if sum(&back) != sum(bytes) {
                 return Err(format!(
-                    "The card didn't read back {name} as the zip has it. The card may be failing: try again, or \
+                    "The card did not read back {name} as the zip has it. The card may be failing: try again, or \
                      use another card."
                 ));
             }
@@ -775,7 +775,7 @@ pub(crate) mod tests {
             .unwrap();
         let full = px2boot(4, 3 << 20);
         let e = crate::closed::into_boot(full, &[(FOLDER, &p.files)]).unwrap_err();
-        assert!(e.starts_with("Your PICO-8 doesn't fit in the card image's boot partition: it needs 1."), "{e}");
+        assert!(e.starts_with("Your PICO-8 does not fit in the card image's boot partition: it needs 1."), "{e}");
         assert!(e.contains("Add games and files") && e.ends_with("Nothing was written."), "{e}");
         // With room for it, it goes
         let roomy = px2boot(4, 1 << 20);

@@ -55,7 +55,7 @@ fn walk(kind: Kind, dir: &Path, rel: &str, depth: usize, out: &mut Vec<(PathBuf,
 /// "" for the part's folder itself) on the card at `volume`, each folder
 /// below it too
 pub fn files(volume: &Path, kind: Kind, folder: &str) -> Result<Vec<AvFile>, String> {
-    let parts = safe(folder).ok_or_else(|| format!("{folder} isn't a folder in {}.", kind.folder()))?;
+    let parts = safe(folder).ok_or_else(|| format!("{folder} is not a folder in {}.", kind.folder()))?;
     let dir = parts.iter().fold(volume.join(kind.folder()), |p, n| p.join(n));
     let mut found = Vec::new();
     walk(kind, &dir, "", 0, &mut found).map_err(|e| format!("Reading {}: {e}", dir.display()))?;
@@ -121,7 +121,7 @@ impl Op {
 /// card takes, never the part's folder itself, never up or out of it
 fn at(volume: &Path, kind: Kind, rel: &str) -> Result<PathBuf, String> {
     let parts = safe(rel).filter(|p| !p.is_empty() && p.iter().all(|n| crate::games::card_name(n)))
-        .ok_or_else(|| format!("“{rel}” isn't a name in {} the card can take.", kind.folder()))?;
+        .ok_or_else(|| format!("“{rel}” is not a name in {} the card can take.", kind.folder()))?;
     Ok(parts.iter().fold(volume.join(kind.folder()), |p, n| p.join(n)))
 }
 
@@ -165,7 +165,7 @@ fn fits(from_kind: Kind, from: &Path, to_kind: Kind, to: &str) -> Result<(), Str
         }
         let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         if !to_kind.takes(&ext) {
-            return Err(format!("{} doesn't take {name}.", to_kind.folder()));
+            return Err(format!("{} does not take {name}.", to_kind.folder()));
         }
         let dest = if rel.is_empty() { to.to_string() } else { format!("{to}/{rel}") };
         if let Some(why) = to_kind.wont_play(&ext, dest.matches('/').count()) {
@@ -181,7 +181,7 @@ fn one(volume: &Path, op: &Op) -> Result<(), String> {
         Op::Rename { kind, from, to } => {
             let src = at(volume, *kind, from)?;
             if !there(&src) {
-                return Err(format!("“{from}” isn't in {} anymore.", kind.folder()));
+                return Err(format!("“{from}” is not in {} anymore.", kind.folder()));
             }
             if to.contains('/') || !crate::games::card_name(to) {
                 return Err(format!("The card cannot take the name “{to}”."));
@@ -193,7 +193,7 @@ fn one(volume: &Path, op: &Op) -> Result<(), String> {
             // a file keeps its type: what plays where is by it
             let (was, now) = (ext_of(&src), ext_of(&dst));
             if src.is_file() && was != now {
-                return Err(format!("“{to}” isn't a .{} file: a file keeps its type.", was.unwrap_or_default()));
+                return Err(format!("“{to}” is not a .{} file: a file keeps its type.", was.unwrap_or_default()));
             }
             if there(&dst) && !same_entry(&src, &dst) {
                 return Err(format!("“{to}” is there already."));
@@ -204,7 +204,7 @@ fn one(volume: &Path, op: &Op) -> Result<(), String> {
             let src = at(volume, *from_kind, from)?;
             let dst = at(volume, *to_kind, to)?;
             if !there(&src) {
-                return Err(format!("“{from}” isn't in {} anymore.", from_kind.folder()));
+                return Err(format!("“{from}” is not in {} anymore.", from_kind.folder()));
             }
             if dst.starts_with(&src) {
                 return Err(format!("“{from}” cannot go inside itself."));
@@ -230,7 +230,7 @@ fn one(volume: &Path, op: &Op) -> Result<(), String> {
         }
         Op::Delete { kind, path } => {
             let p = at(volume, *kind, path)?;
-            let m = std::fs::symlink_metadata(&p).map_err(|_| format!("“{path}” isn't in {} anymore.", kind.folder()))?;
+            let m = std::fs::symlink_metadata(&p).map_err(|_| format!("“{path}” is not in {} anymore.", kind.folder()))?;
             let r = if m.is_dir() { crate::unlink::tree(&p) } else { crate::unlink::file(&p) };
             r.map_err(|e| io("Deleting", &p, e))
         }
@@ -249,7 +249,7 @@ pub fn apply(volume: &Path, ops: &[Op], progress: &mut dyn FnMut(Progress)) -> V
     progress(Progress { done: 0, all, what: ops.first().map(Op::what).unwrap_or_default() });
     for (i, op) in ops.iter().enumerate() {
         let what = op.what();
-        let r = if failed { Err("Not done: a change before it couldn't be made.".to_string()) } else { one(volume, op) };
+        let r = if failed { Err("Not done: a change before it could not be made.".to_string()) } else { one(volume, op) };
         failed |= r.is_err();
         out.push(Applied { what: what.clone(), done: r.is_ok(), error: r.err() });
         progress(Progress { done: i + 1, all, what });
@@ -259,7 +259,7 @@ pub fn apply(volume: &Path, ops: &[Op], progress: &mut dyn FnMut(Progress)) -> V
             // the changes are made; the card not told to write them out is
             // said on the last one made
             if let Some(a) = out.iter_mut().rev().find(|a| a.done) {
-                a.error = Some(format!("Made, but the card couldn't be told to write it out: {e}"));
+                a.error = Some(format!("Made, but the card could not be told to write it out: {e}"));
             }
         }
     }
@@ -349,7 +349,7 @@ mod tests {
         assert!(!r[0].done);
         // a video into Music: not one of its files
         let (r, _) = run(&d, &[Op::Move { from_kind: Kind::Videos, from: "Film.mkv".into(), to_kind: Kind::Music, to: "Film.mkv".into() }]);
-        assert_eq!(r[0].error.as_deref(), Some("Music doesn't take Film.mkv."));
+        assert_eq!(r[0].error.as_deref(), Some("Music does not take Film.mkv."));
         // onto a name there, and into itself
         write(d.join("Music/Taken.mp3"), "t").unwrap();
         let (r, _) = run(&d, &[Op::Move { from_kind: Kind::Music, from: "Singles/Loose.mp3".into(), to_kind: Kind::Music, to: "Taken.mp3".into() }]);

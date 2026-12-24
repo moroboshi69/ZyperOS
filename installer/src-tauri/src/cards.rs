@@ -560,7 +560,7 @@ mod system {
     }
 
     pub fn open_games(id: &str) -> Result<(), String> {
-        let all = diskutil(&["list", "-plist", id]).ok_or("The card isn't there anymore.")?;
+        let all = diskutil(&["list", "-plist", id]).ok_or("The card is not there anymore.")?;
         let parts: Vec<plist::Dictionary> = all
             .as_dictionary()
             .and_then(|d| d.get("AllDisksAndPartitions"))
@@ -587,7 +587,7 @@ mod system {
             Ok(())
         } else {
             Err(format!(
-                "This computer couldn't open the card's ZYPEROS partition: {}",
+                "This computer could not open the card's ZYPEROS partition: {}",
                 String::from_utf8_lossy(&out.stderr).trim()
             ))
         }
@@ -1262,7 +1262,7 @@ fn writable_in(cards: &[Card], id: &str, size: u64) -> Result<(), String> {
     match cards.iter().find(|c| c.id == id && c.size_bytes == size) {
         Some(c) if c.flash_drive => Err(flash_drive_refused()),
         Some(c) if !c.locked => Ok(()),
-        _ => Err("That card isn't there anymore, or it changed. Choose it again.".into()),
+        _ => Err("That card is not there anymore, or it changed. Choose it again.".into()),
     }
 }
 
@@ -1702,7 +1702,7 @@ mod tests {
             config.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')).collect();
         assert!(carried.contains(&"pixel2"), "config/devices: {carried:?}");
         for id in &carried {
-            assert!(Device::from_id(id).is_some(), "config/devices names {id}, which this installer doesn't know");
+            assert!(Device::from_id(id).is_some(), "config/devices names {id}, which this installer does not know");
         }
         let js = include_str!("../../ui/app.js");
         let start = js.find("/* carried-devices */").expect("app.js's CARRIED") + "/* carried-devices */".len();

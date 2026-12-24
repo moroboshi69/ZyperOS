@@ -524,7 +524,7 @@ pub fn boot_txt(boot: &[u8]) -> Result<String, String> {
     let mut file = fs
         .root_dir()
         .open_file(BOOT_TXT)
-        .map_err(|_| format!("This image's boot partition has no {BOOT_TXT}: it isn't the R36S's. Nothing was written."))?;
+        .map_err(|_| format!("This image's boot partition has no {BOOT_TXT}: it is not the R36S's. Nothing was written."))?;
     let mut text = String::new();
     file.read_to_string(&mut text).map_err(fat)?;
     Ok(text)
@@ -600,7 +600,7 @@ pub fn into_boot(boot: Vec<u8>, board: &str) -> Result<Vec<u8>, String> {
         || parts_in(&back) != parts
         || light_in(&back) != light
     {
-        return Err(format!("{BOOT_TXT} didn't read back as written. Nothing was written."));
+        return Err(format!("{BOOT_TXT} did not read back as written. Nothing was written."));
     }
     Ok(boot)
 }
@@ -643,7 +643,7 @@ pub fn keep_into_boot(boot: Vec<u8>, card: &str, motor: bool) -> Result<Vec<u8>,
     for (key, values) in known {
         if let Some(v) = of(key).filter(|v| !values.contains(v)) {
             return Err(format!(
-                "This card's {BOOT_TXT} has {key}={v}, which this installer doesn't know. Pick the board on the Board step. \
+                "This card's {BOOT_TXT} has {key}={v}, which this installer does not know. Pick the board on the Board step. \
                  Nothing was written."
             ));
         }
@@ -690,7 +690,7 @@ pub fn keep_into_boot(boot: Vec<u8>, card: &str, motor: bool) -> Result<Vec<u8>,
     let boot = disk.into_inner();
     let back = boot_txt(&boot)?;
     if back != want || KEPT.iter().zip(values).any(|(key, v)| value_in(&back, key) != v) {
-        return Err(format!("{BOOT_TXT} didn't read back as written. Nothing was written."));
+        return Err(format!("{BOOT_TXT} did not read back as written. Nothing was written."));
     }
     Ok(boot)
 }

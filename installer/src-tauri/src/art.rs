@@ -140,7 +140,7 @@ fn fetch(url: &str, accept: &str) -> Result<Vec<u8>, String> {
         .get(url)
         .header("Accept", accept)
         .call()
-        .map_err(|e| format!("couldn't reach libretro-thumbnails on GitHub: {e}"))?;
+        .map_err(|e| format!("could not reach libretro-thumbnails on GitHub: {e}"))?;
     let status = r.status().as_u16();
     if status != 200 {
         let header = |k: &str| r.headers().get(k).and_then(|v| v.to_str().ok()).map(str::to_string);
@@ -230,7 +230,7 @@ fn picture(cache: &Path, collection: &str, kind: Kind, name: &str) -> Result<Pat
         }
     }
     if !bytes.starts_with(b"\x89PNG") {
-        return Err(format!("libretro-thumbnails sent something that isn't a picture for {name}"));
+        return Err(format!("libretro-thumbnails sent something that is not a picture for {name}"));
     }
     let dir = path.parent().expect("a folder");
     std::fs::create_dir_all(dir).map_err(|e| format!("keeping the cover: {e}"))?;
@@ -472,7 +472,7 @@ pub fn forget_kept(cache: &Path) -> Result<(), String> {
     match std::fs::remove_dir_all(cache.join("art")) {
         Ok(()) => Ok(()),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
-        Err(e) => Err(format!("The downloads couldn't be deleted: {e}")),
+        Err(e) => Err(format!("The downloads could not be deleted: {e}")),
     }
 }
 
@@ -533,7 +533,7 @@ pub fn place(
     let image = format!("./{}", at.join("/"));
     if let Some(text) = text {
         let game = format!("./{}", rel.join("/"));
-        let new = with_image(&text, &game, &image).ok_or_else(|| format!("{} isn't a game list this can read", list.display()))?;
+        let new = with_image(&text, &game, &image).ok_or_else(|| format!("{} is not a game list this can read", list.display()))?;
         let part = shelf.join(".gamelist.xml.part");
         std::fs::write(&part, new).map_err(|e| format!("Writing {}: {e}", list.display()))?;
         std::fs::rename(&part, &list).map_err(|e| format!("Writing {}: {e}", list.display()))?;

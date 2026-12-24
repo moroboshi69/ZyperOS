@@ -35,7 +35,7 @@ const STORED: u32 = 1 << 24;
 const STORED_META: u16 = 0x8000;
 
 fn bad(what: &str) -> String {
-    format!("The image's system isn't a squashfs this installer can read ({what}).")
+    format!("The image's system is not a squashfs this installer can read ({what}).")
 }
 
 fn field<const N: usize>(b: &[u8], at: usize) -> Result<[u8; N], String> {
@@ -110,7 +110,7 @@ fn superblock(b: &[u8], len: u64) -> Result<Super, String> {
 /// An LZ4 block, no frame around it, as squashfs's LZ4 writes each block: at
 /// most `max` bytes once unpacked
 fn lz4(src: &[u8], max: usize) -> Result<Vec<u8>, String> {
-    let broken = || bad("a block doesn't unpack");
+    let broken = || bad("a block does not unpack");
     // A length's 255s, then the byte that ends it
     let more = |i: &mut usize, mut n: usize| -> Result<usize, String> {
         loop {
@@ -313,7 +313,7 @@ impl Tables {
         let mut reference = self.s.root;
         for (i, name) in path.iter().enumerate() {
             let Inode::Dir { block, offset, size } = self.inode(reference)? else {
-                return Err(bad(&format!("/{} isn't a folder", path[..i].join("/"))));
+                return Err(bad(&format!("/{} is not a folder", path[..i].join("/"))));
             };
             match self.entries(block, offset, size)?.into_iter().find(|(n, _)| n == name.as_bytes()) {
                 Some((_, r)) => reference = r,
@@ -321,7 +321,7 @@ impl Tables {
             }
         }
         let Inode::Dir { block, offset, size } = self.inode(reference)? else {
-            return Err(bad(&format!("/{} isn't a folder", path.join("/"))));
+            return Err(bad(&format!("/{} is not a folder", path.join("/"))));
         };
         self.entries(block, offset, size).map(Some)
     }
@@ -329,7 +329,7 @@ impl Tables {
     /// The fragment `index`: where it starts, and its size word
     fn fragment(&self, index: u32) -> Result<(u64, u32), String> {
         if index >= self.s.fragments {
-            return Err(bad("a fragment that isn't in its table"));
+            return Err(bad("a fragment that is not in its table"));
         }
         let at = (self.s.fragment_table - self.s.inode_table) as usize + (index / 512) as usize * 8;
         let block = u64_at(&self.bytes, at)?;
@@ -407,13 +407,13 @@ pub fn files_in(
         if !name.ends_with(suffix.as_bytes()) {
             continue;
         }
-        let name = String::from_utf8(name).map_err(|_| bad("a name that isn't UTF-8"))?;
+        let name = String::from_utf8(name).map_err(|_| bad("a name that is not UTF-8"))?;
         match t.inode(reference)? {
             Inode::File(place) => {
                 total += place.size;
                 files.push((name, place));
             }
-            _ => return Err(bad(&format!("/{}/{name} isn't a file this installer can read", path.join("/")))),
+            _ => return Err(bad(&format!("/{}/{name} is not a file this installer can read", path.join("/")))),
         }
         if total > MAX_TOTAL {
             return Err(bad("its files are too big"));
@@ -567,7 +567,7 @@ pub fn tree(
             stack.pop();
             continue;
         };
-        let name = String::from_utf8(name).map_err(|_| bad("a name that isn't UTF-8"))?;
+        let name = String::from_utf8(name).map_err(|_| bad("a name that is not UTF-8"))?;
         let mut path = dir.clone();
         path.push(name);
         if nodes.len() >= MAX_TREE_NODES {
@@ -585,7 +585,7 @@ pub fn tree(
                 places.push(Some(place));
             }
             Inode::Other => {
-                return Err(bad(&format!("{} isn't a folder or a file", path.join("/"))));
+                return Err(bad(&format!("{} is not a folder or a file", path.join("/"))));
             }
         }
     }
@@ -801,7 +801,7 @@ pub(crate) mod tests {
         assert_eq!(read(&fixture("v111.sqfs"), &["usr", "nothing"], "").unwrap(), None);
         // A file on the way is not a folder
         let e = read(&fixture("v111.sqfs"), &["etc", "zyperos", "system", "x"], "").unwrap_err();
-        assert!(e.contains("isn't a folder"), "{e}");
+        assert!(e.contains("is not a folder"), "{e}");
     }
 
     #[test]

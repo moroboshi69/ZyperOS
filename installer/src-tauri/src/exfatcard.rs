@@ -96,12 +96,12 @@ impl Volume {
     fn read<R: Read + Seek + ?Sized>(disk: &mut R, p: &ExfatPartition) -> Result<Volume, String> {
         let boot = read_sectors(disk, p.start, 512).map_err(|e| format!("Reading the card: {e}"))?;
         if &boot[3..11] != b"EXFAT   " || boot[510..512] != [0x55, 0xAA] {
-            return Err("That partition isn't exFAT.".into());
+            return Err("That partition is not exFAT.".into());
         }
         let (bps_shift, spc_shift) = (boot[108] as u32, boot[109] as u32);
         // (the specification's ranges: sectors of 512 to 4096 bytes, clusters of at most 32 MB)
         if !(9..=12).contains(&bps_shift) || bps_shift + spc_shift > 25 {
-            return Err("The card's exFAT partition has a boot sector this installer doesn't know.".into());
+            return Err("The card's exFAT partition has a boot sector this installer does not know.".into());
         }
         let bytes_per_sector = 1u64 << bps_shift;
         let v = Volume {
@@ -114,7 +114,7 @@ impl Volume {
             root_cluster: le32(&boot, 96),
         };
         if v.root_cluster < 2 || v.root_cluster > v.cluster_count + 1 || v.fat_len < (v.cluster_count as u64 + 2) * 4 {
-            return Err("The card's exFAT partition has a boot sector that doesn't add up.".into());
+            return Err("The card's exFAT partition has a boot sector that does not add up.".into());
         }
         Ok(v)
     }
@@ -180,9 +180,9 @@ impl ExfatCard {
     /// The partition `p` of `disk`
     pub fn open<R: Read + Seek + Send + 'static>(mut disk: R, p: &ExfatPartition) -> Result<ExfatCard, String> {
         let name = if p.label.is_empty() { "exFAT".to_string() } else { p.label.clone() };
-        let vol = Volume::read(&mut disk, p).map_err(|e| format!("The card's {name} partition couldn't be read: {e}"))?;
+        let vol = Volume::read(&mut disk, p).map_err(|e| format!("The card's {name} partition could not be read: {e}"))?;
         let fat = read_sectors(&mut disk, vol.start + vol.fat_at, ((vol.cluster_count as u64 + 2) * 4) as usize)
-            .map_err(|e| format!("The card's {name} partition couldn't be read: {e}"))?;
+            .map_err(|e| format!("The card's {name} partition could not be read: {e}"))?;
         Ok(ExfatCard { disk: Mutex::new(Box::new(disk)), vol, fat, folders: Mutex::new(std::collections::HashMap::new()) })
     }
 

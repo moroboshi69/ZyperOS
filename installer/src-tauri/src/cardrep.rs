@@ -41,7 +41,7 @@ struct Job {
 fn job(volume: &Path, tag: &str, folder: &str, file: &str, picked: &Path) -> Result<Job, String> {
     let shelf = crate::games::SHELVES.iter().find(|s| s.tag == tag && s.folder == folder).ok_or("Not a shelf this installer knows.")?;
     let all = crate::cardgames::list(volume);
-    let me = all.iter().find(|g| g.tag == tag && g.folder == folder && g.file == file).ok_or("That game isn't on the card anymore.")?;
+    let me = all.iter().find(|g| g.tag == tag && g.folder == folder && g.file == file).ok_or("That game is not on the card anymore.")?;
     if ext_of(file) == "m3u" {
         return Err("A game of several discs cannot be replaced here.".into());
     }
@@ -51,10 +51,10 @@ fn job(volume: &Path, tag: &str, folder: &str, file: &str, picked: &Path) -> Res
         return Err("Choose a disc or game file, not a playlist.".into());
     }
     if !shelf.exts.contains(&ext.as_str()) {
-        return Err(format!("The {} shelf doesn't take .{ext} files.", shelf.folder));
+        return Err(format!("The {} shelf does not take .{ext} files.", shelf.folder));
     }
     if !picked.is_file() {
-        return Err(format!("{pname} isn't a file."));
+        return Err(format!("{pname} is not a file."));
     }
     // its sheet's files, beside it: kept by their own names
     let pdir = picked.parent().ok_or("Not a file.")?;
@@ -80,7 +80,7 @@ fn job(volume: &Path, tag: &str, folder: &str, file: &str, picked: &Path) -> Res
     let mut from = vec![picked.to_path_buf()];
     for r in &rels {
         let p = pdir.join(r);
-        let b = std::fs::metadata(&p).map_err(|_| format!("{r}, which {pname} names, isn't there."))?.len();
+        let b = std::fs::metadata(&p).map_err(|_| format!("{r}, which {pname} names, is not there."))?.len();
         files.push((format!("{dir}{r}"), b));
         from.push(p);
     }
@@ -103,7 +103,7 @@ fn job(volume: &Path, tag: &str, folder: &str, file: &str, picked: &Path) -> Res
     for (rel, _) in &files {
         let to = romdir.join(rel);
         if std::fs::symlink_metadata(&to).is_ok() && !old.paths.iter().any(|(p, _)| *p == to) {
-            return Err(format!("{rel} is on the card already, and isn't this game's."));
+            return Err(format!("{rel} is on the card already, and is not this game's."));
         }
     }
     let old_bytes = old.paths.iter().map(|(p, _)| std::fs::metadata(p).map(|m| m.len()).unwrap_or(0)).sum();

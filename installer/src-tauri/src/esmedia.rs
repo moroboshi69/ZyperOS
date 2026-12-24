@@ -694,7 +694,7 @@ pub fn write_entries(volume: &Path, s: &ShelfMedia, want: Bring, placed: &HashMa
     } else {
         None
     };
-    let text = merge(had.as_deref(), &entries).ok_or_else(|| format!("{} isn't a game list this can read", list.display()))?;
+    let text = merge(had.as_deref(), &entries).ok_or_else(|| format!("{} is not a game list this can read", list.display()))?;
     let part = shelf.join(".gamelist.xml.part");
     std::fs::write(&part, text).map_err(|e| format!("Writing {}: {e}", list.display()))?;
     std::fs::rename(&part, &list).map_err(|e| format!("Writing {}: {e}", list.display()))?;

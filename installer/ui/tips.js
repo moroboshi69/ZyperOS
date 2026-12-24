@@ -48,7 +48,7 @@
 		// Finished
 		["#finished-eject", "Ejects the card, so it can come out safely"],
 		["#finished-back", (e) => e.textContent.trim() === "Done" ? "Starts again, for another card" : "Goes back to try again"],
-		["#finished-rest", "Copies the games that weren't copied"],
+		["#finished-rest", "Copies the games that were not copied"],
 	];
 	let k = 0;
 	function apply() {

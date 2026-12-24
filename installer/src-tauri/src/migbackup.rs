@@ -236,7 +236,7 @@ fn copy_all(r: &Reader, files: &[(String, u64)], dest: &Path, bytes: u64, progre
             return Err("cancelled".into());
         }
         if &sha_of(&dest.join(rel))? != sum {
-            return Err(format!("{rel} didn't copy right: it reads back different."));
+            return Err(format!("{rel} did not copy right: it reads back different."));
         }
         done += b;
         progress(done, total);
@@ -247,7 +247,7 @@ fn copy_all(r: &Reader, files: &[(String, u64)], dest: &Path, bytes: u64, progre
 /// A backup deleted, once it was read: only a folder with this one's note
 pub fn delete(path: &Path) -> Result<(), String> {
     if !path.join(NOTE).is_file() {
-        return Err("That folder isn't a card backup the installer made.".into());
+        return Err("That folder is not a card backup the installer made.".into());
     }
     crate::unlink::tree(path).map_err(|e| format!("{}: {e}", path.display()))
 }

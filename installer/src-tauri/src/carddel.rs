@@ -706,7 +706,7 @@ pub struct Deleted {
 /// rows in the library and its collection lines (gamedel_screen.c)
 pub fn delete(volume: &Path, tag: &str, folder: &str, file: &str) -> Result<Deleted, String> {
     let all = crate::cardgames::list(volume);
-    let me = all.iter().find(|g| g.tag == tag && g.folder == folder && g.file == file).ok_or("That game isn't on the card anymore.")?;
+    let me = all.iter().find(|g| g.tag == tag && g.folder == folder && g.file == file).ok_or("That game is not on the card anymore.")?;
     let hooked_of = |f: &str| crate::games::SHELVES.iter().any(|s| s.folder == f && s.exts.contains(&"scummvm"));
     let others: Vec<Other> = all
         .iter()

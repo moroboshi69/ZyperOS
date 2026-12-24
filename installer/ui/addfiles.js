@@ -143,7 +143,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		if (bios.length || miss.length) {
 			const which = miss.map(([b]) => SN(b.tag) + ": " + (b.names || []).join(", ")).join("<br>");
 			rows += row(px(miss.length ? "bios-missing" : "bios"), "BIOS files",
-				(bios.length ? sys(bsys) : "None found") + (miss.length ? `<br><span class="sx-miss">Missing for ${names(msys)}: their games won't start.</span> <button type="button" class="sx-link" data-which>${whichOpen ? "Hide" : "Which files?"}</button>${whichOpen ? "<br>" + which : ""}` : ""),
+				(bios.length ? sys(bsys) : "None found") + (miss.length ? `<br><span class="sx-miss">Missing for ${names(msys)}: their games will not start.</span> <button type="button" class="sx-link" data-which>${whichOpen ? "Hide" : "Which files?"}</button>${whichOpen ? "<br>" + which : ""}` : ""),
 				unit(bios.length, "file", "files") + (miss.length ? `<br><span class="sx-miss">${miss.length} missing</span>` : ""),
 				"Bios" + (miss.length ? `<br><button type="button" class="sx-btn sx-fix" data-sx-bios>Add BIOS files…</button>` : "")
 				// a look that left some missing: each one chosen by itself (the user, 2026-12-21)
@@ -617,8 +617,8 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 	const PX_NAMES = ["Tetris (Japan) (Rev 1)?.gb", "Pokémon: Red <Hack>.gb", "Mega Man X | Saved.sfc", "F-Zero \"Final\".sfc", "Doom*.zip", "Street Fighter II: Turbo.sfc", "Kirby's Dream Land / Beta.gb", "Contra?.nes", "Metroid: Zero Mission.gba", "Final Fight <Fixed>.sfc", "Earthbound: Uncut.sfc", "Zelda | Oracle of Ages.gbc", "Chrono \"Trigger\".sfc", "Mother 3: Translated.gba"];
 	const pxSafe = (n) => n.replace(/[?*"<>|]/g, "").replace(/[:/]/g, " -").replace(/\s+/g, " ").replace(/ \./, ".").trim();
 	const PX = () => [
-		{ where: "SD card", what: "A disc sheet lists a file that isn't there", unit: ["game", "games"],
-			items: [{ name: "Final Fantasy VII (USA).cue", note: "Lists “Final Fantasy VII (USA) (Disc 2).bin”, which isn't in the game's folder." }],
+		{ where: "SD card", what: "A disc sheet lists a file that is not there", unit: ["game", "games"],
+			items: [{ name: "Final Fantasy VII (USA).cue", note: "Lists “Final Fantasy VII (USA) (Disc 2).bin”, which is not in the game's folder." }],
 			fixes: [["Choose the file…", "Missing file chosen"], ["Replace the game…", "Game replaced"]] },
 		{ where: "SD card", what: "Discs of one game with no .m3u", unit: ["game", "games"],
 			note: "Each game's discs move into a hidden folder, and the .m3u shows as one game.",
@@ -634,7 +634,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 			m3u: [{ name: "Lunar - The Silver Star Story (USA)", ext: ".cue", order: ["Lunar - The Silver Star Story (USA) (Disc 1).cue", "\u00012", "Lunar - The Silver Star Story (USA) (Disc 3).cue"] }],
 			fixes: [["Choose Disc 2…", "Disc 2 chosen", "m3u"], ["Copy as separate games", "Copied as separate games"]] },
 		{ where: "This computer", what: "Discs that may go together", unit: ["disc", "discs"],
-			note: "Names don't match. Grouped, they show as one game: Final Fantasy VII (USA).",
+			note: "Names do not match. Grouped, they show as one game: Final Fantasy VII (USA).",
 			items: [{ name: "Final Fantasy VII (USA) (Disc 1).chd", note: "/Users/you/Games/PS1" }, { name: "FF7 (Disc 2).chd", note: "/Users/you/Downloads" }, { name: "FF7 (Disc 3).chd", note: "/Users/you/Downloads" }],
 			m3u: [{ name: "Final Fantasy VII (USA)", ext: ".chd", order: ["Final Fantasy VII (USA) (Disc 1).chd", "FF7 (Disc 2).chd", "FF7 (Disc 3).chd"] }],
 			fixes: [["Choose discs…", "Grouped as one game", "m3u"], ["Keep separate", "Kept separate"]] },
@@ -651,12 +651,12 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 			all: "Convert all 40 to MP3", one: "Convert to MP3", done: "Converted to MP3" },
 		{ where: "This computer", what: "A zip with no game in it", unit: ["file", "files"],
 			items: [{ name: "Docs.zip", note: "/Users/you/Games/SNES", fail: "No game in it" }],
-			none: "Nothing to fix: it has no game in it, so it isn't copied." },
+			none: "Nothing to fix: it has no game in it, so it is not copied." },
 		{ where: "This computer", what: "Two copies of the same game", unit: ["game", "games"], dup: true,
 			items: [{ name: "Chrono Trigger (USA).sfc", note: "4.0 MB · /Users/you/Games/SNES" }, { name: "Chrono Trigger (USA) [!].sfc", note: "4.0 MB · /Users/you/Downloads" }],
 			fixes: [["Keep the selected copy", "One copy kept"]] },
 		{ where: "BIOS", what: "BIOS files missing", unit: ["file", "files"],
-			items: [{ name: "PlayStation · scph5501.bin", note: "PlayStation games won't start without it." }],
+			items: [{ name: "PlayStation · scph5501.bin", note: "PlayStation games will not start without it." }],
 			fixes: [["Open the BIOS tab", "BIOS tab opened", "bios"]] },
 	].sort((x, y) => ["SD card", "This computer", "BIOS"].indexOf(x.where) - ["SD card", "This computer", "BIOS"].indexOf(y.where));
 	// The real problems, each kind a step, the SD card's first, with only the fixes the app can make: a sheet's
@@ -703,7 +703,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		if (other.length) out.push({ where: "This computer", what: "Some files cannot be added", unit: ["file", "files"], items: other.map((x) => ({ name: nm(x.path), note: x.why })),
 			none: "These files will not be copied. The reason is shown under each one." });
 		const bm = biosMissing();
-		if (bm.length) out.push({ where: "BIOS", what: bm.length === 1 ? "A BIOS file is missing" : "BIOS files are missing", unit: ["file", "files"], items: bm.map(([b, n]) => ({ name: SN(b.tag) + " · " + b.names[0], note: n + (n === 1 ? " game won't" : " games won't") + " start without it." })),
+		if (bm.length) out.push({ where: "BIOS", what: bm.length === 1 ? "A BIOS file is missing" : "BIOS files are missing", unit: ["file", "files"], items: bm.map(([b, n]) => ({ name: SN(b.tag) + " · " + b.names[0], note: n + (n === 1 ? " game will not" : " games will not") + " start without it." })),
 			fixes: [["Add BIOS Files…", "BIOS files added", "addbios"]] });
 		return out;
 	};
@@ -1304,7 +1304,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 	// (for testing only: a kind more on Audio and Video and on BIOS, so every tab can show several)
 	const TEST_ISSUES = {
 		av: [{ name: "Broken Song.mp3", why: "The file is damaged and cannot be read." }],
-		bios: [{ name: "scph5501.bin", why: "Doesn't match a known version: PlayStation games may not start with it." }],
+		bios: [{ name: "scph5501.bin", why: "Does not match a known version: PlayStation games may not start with it." }],
 	};
 	const samplesIn = () => DEMO && (zApp.state.av.items.music.some((x) => x.name === "Beck - Morning Phase"));
 	const pl = (n, one, many) => n + " " + (n === 1 ? one : many);
@@ -1688,7 +1688,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 	const gameStatus1 = (card) => ((() => {
 		const o = {}, gone = biosMissing(), miss = new Set(gone.map(([b]) => b.key));
 		// (only a game that needs the missing file: a cartridge beside the system's disc games doesn't)
-		const bios = (x) => miss.size && miss.has(zApp.biosNeedOf(x, gone)) ? [["bios", "⚠", zApp.SHELF_NAME[x.tag] + " BIOS missing: the game won't start until it's added"]] : [];
+		const bios = (x) => miss.size && miss.has(zApp.biosNeedOf(x, gone)) ? [["bios", "⚠", zApp.SHELF_NAME[x.tag] + " BIOS missing: the game will not start until it's added"]] : [];
 		if ((card)) {
 			for (const x of zApp.state.games.cardGames || []) {
 				const l = bios(x);
@@ -1951,7 +1951,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		if (k && !k.title) k.title = "List";
 		// (Next's tooltip, what the next page is for, is the app's own: app.js, PAGE_ASKS)
 		// the Compressed heading explains itself
-		for (const hd of d.querySelectorAll("#games-table .gt-head > *, #av-table .gt-head > *")) if (/^Compressed/.test(hd.textContent.trim()) && !hd.dataset.mkTip) { hd.dataset.mkTip = 1; hd.dataset.tip = "Size after compression, using the settings on the next page. Your original files aren't changed."; hd.insertAdjacentHTML("beforeend", ` <span class="mk-hi">ⓘ</span>`); }
+		for (const hd of d.querySelectorAll("#games-table .gt-head > *, #av-table .gt-head > *")) if (/^Compressed/.test(hd.textContent.trim()) && !hd.dataset.mkTip) { hd.dataset.mkTip = 1; hd.dataset.tip = "Size after compression, using the settings on the next page. Your original files are not changed."; hd.insertAdjacentHTML("beforeend", ` <span class="mk-hi">ⓘ</span>`); }
 		// Options goes: the choices are the next page's; a short note says so, beside the switch
 		const opt = d.getElementById("cz-opt");
 		if (cz && opt && !cz.querySelector(".mk-czn")) { const n = d.createElement("span"); n.className = "mk-czn"; n.textContent = "Settings on the next page"; opt.after(n); const tx = cz.querySelector(".cz-tx"); if (tx) tx.dataset.tip = "Compress the selected games now, using the settings on the next page."; }
@@ -2028,8 +2028,8 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 				const text = n === all ? "⚠ BIOS missing" : "⚠ " + n.toLocaleString() + (n === 1 ? " game needs a BIOS" : " games need a BIOS");
 				if (m.textContent !== text) m.textContent = text;
 				const off = w.zMigPick && w.zMigBios && w.zMigBios(b) === "off";
-				m.title = "Missing BIOS for " + (zApp.SHELF_NAME[tag] || tag) + ": " + (b.names || []).join(", ") + ". " + (n === 1 ? "This game won't" : "These games won't") + " start without it. "
-					+ (off ? "BIOS files aren't selected. Click to select them." : w.zMigPick ? "It isn't with the files you're migrating." : "Click to add it.");
+				m.title = "Missing BIOS for " + (zApp.SHELF_NAME[tag] || tag) + ": " + (b.names || []).join(", ") + ". " + (n === 1 ? "This game will not" : "These games will not") + " start without it. "
+					+ (off ? "BIOS files are not selected. Click to select them." : w.zMigPick ? "It is not with the files you're migrating." : "Click to add it.");
 			}
 		}
 		chipFilter();
@@ -2157,7 +2157,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 				const n = order.length - gaps();
 				pane.innerHTML = `<div class="mk-m3u-card" role="dialog" aria-label="${pl ? "Edit" : "Make"} .m3u">
 					<h3>${pl ? "Edit" : "Make"} .m3u</h3>
-					<p class="mk-m3u-why">${g.card ? "Sets the disc order. The discs are moved into a hidden folder so the game appears once." : "Sets the disc order. Your files aren't changed. The .m3u file is created on the SD card."}</p>
+					<p class="mk-m3u-why">${g.card ? "Sets the disc order. The discs are moved into a hidden folder so the game appears once." : "Sets the disc order. Your files are not changed. The .m3u file is created on the SD card."}</p>
 					<label class="mk-m3u-name">Name <input type="text" value="${esc(stem)}" spellcheck="false"><span>.m3u</span></label>
 					<div class="mk-m3u-h">In the .m3u <span>${obvious ? "ordered by disc number" : "drag to order"}</span></div>
 					<ol class="mk-m3u-ord">${order.map((f, i) => f[0] === "\u0001" ? `<li data-f="${esc(f)}" class="gap"><span class="mk-grip" aria-hidden="true"></span><span class="mk-n">${i + 1}</span><span class="mk-f">Disc ${f.slice(1)} not found</span><button type="button" class="link mk-pick">Choose file…</button><button type="button" class="mk-rm" title="Take out">✕</button></li>` : `<li draggable="true" data-f="${esc(f)}" class="${pl && pl.missing.includes(f) ? "bad" : ""}"><span class="mk-grip" aria-hidden="true">⋮⋮</span><span class="mk-n">${i + 1}</span><span class="s-mono mk-f">${esc(f)}</span>${pl && pl.missing.includes(f) ? '<span class="mk-pl-st">⚠ Missing</span>' : ""}<button type="button" class="mk-up" title="Up" ${i ? "" : "disabled"}>▲</button><button type="button" class="mk-dn" title="Down" ${i < order.length - 1 ? "" : "disabled"}>▼</button><button type="button" class="mk-rm" title="Take out">✕</button></li>`).join("")}</ol>
@@ -2353,7 +2353,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 				// one column for chevrons and status: a folder's or part's chevron takes the status's color; a file's status sits where a chevron would
 				const nm = r.querySelector(".gt-name");
 				const chev = nm && nm.querySelector(".gt-discs, .gt-chev");
-				if (chev) { chev.classList.toggle("mk-cv-bad", st[0] === "bad"); chev.classList.toggle("mk-cv-ok", st[0] !== "bad"); chev.title = st[1] ? (st[1] + (st[1] === 1 ? " file won't play there" : " files won't play there")) : "Everything here plays"; }
+				if (chev) { chev.classList.toggle("mk-cv-bad", st[0] === "bad"); chev.classList.toggle("mk-cv-ok", st[0] !== "bad"); chev.title = st[1] ? (st[1] + (st[1] === 1 ? " file will not play there" : " files will not play there")) : "Everything here plays"; }
 				let c = nm && nm.querySelector(":scope > .mk-avst");
 				if (chev) { if (c) c.remove(); }
 				else if (nm && !c) { c = d.createElement("span"); c.className = "mk-avst"; nm.prepend(c); }
@@ -2362,7 +2362,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 					continue;
 				}
 				const icon = st[0] === "bad" ? "⚠" : st[0] === "conv" ? "⇄" : "";
-				const tip = r.dataset.avTrack ? (st[1] || "") : st[1] ? st[1] + (st[1] === 1 ? " file won't play there" : " files won't play there") : "";
+				const tip = r.dataset.avTrack ? (st[1] || "") : st[1] ? st[1] + (st[1] === 1 ? " file will not play there" : " files will not play there") : "";
 				if (c.textContent !== icon) c.textContent = icon;
 				c.className = "mk-avst " + st[0]; c.title = tip;
 				// a folder or part: what's inside, in words, folded or open
@@ -2587,7 +2587,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 	const tview = (what) => what.onCard ? "card" : "add";
 	const tid = (what, t) => what.onCard ? (what.item && what.item.dir ? "card\n" + what.k + "\n" + what.name + "\n" + t.name : "card\n" + what.k + "\n" + what.name) : what.itemKey + "\n" + t.name;
 	// what can't take tags: a MIDI file has none; MKV and AVI tags aren't written
-	const tagRO = (what) => { const x = (what.tracks[0] || {}).ext || ""; return /^(MID|MIDI)$/i.test(x) ? "MIDI files don't have tags." : /^(MKV|AVI)$/i.test(x) ? x.toUpperCase() + " tags cannot be edited. A poster can still be added." : ""; };
+	const tagRO = (what) => { const x = (what.tracks[0] || {}).ext || ""; return /^(MID|MIDI)$/i.test(x) ? "MIDI files do not have tags." : /^(MKV|AVI)$/i.test(x) ? x.toUpperCase() + " tags cannot be edited. A poster can still be added." : ""; };
 	const FIELDS = {
 		music: (one) => [one && ["title", "Title"], ["artist", "Artist"], ["album", "Album"], ["albumartist", "Album artist"], one && ["track", "Track"], ["disc", "Disc"], ["year", "Year"], ["genre", "Genre"]],
 		menu: (one) => [one && ["title", "Title"], ["artist", "Artist"], ["album", "Album"], one && ["track", "Track"], ["year", "Year"]],
@@ -2619,8 +2619,8 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 	};
 	const tagOf = (what, t, f) => { const e = tags[tview(what)][tid(what, t)]; return e && f in e ? e[f] : baseTag(what, t, f); };
 	const edited = (what, t, f) => { const e = tags[tview(what)][tid(what, t)]; return !!e && f in e; };
-	const dotTip = (what) => what.onCard ? "Edited. Saved after Review." : "Edited. Your original file isn't changed.";
-	const tagNote = (what) => { if (what.k === "videos" && pickedOf(what)) return '<span class="mk-tmdb">TMDB</span>' + (tagRO(what) ? tagRO(what).replace("A poster can still be added.", "The poster from TMDB is saved next to it.") : "Details and poster from TMDB. Click a tag to edit it."); const ro = tagRO(what); return ro ? ro : (what.onCard ? "Click a tag to edit it. Saved after Review." : "Click a tag to edit it. Your original file isn't changed."); };
+	const dotTip = (what) => what.onCard ? "Edited. Saved after Review." : "Edited. Your original file is not changed.";
+	const tagNote = (what) => { if (what.k === "videos" && pickedOf(what)) return '<span class="mk-tmdb">TMDB</span>' + (tagRO(what) ? tagRO(what).replace("A poster can still be added.", "The poster from TMDB is saved next to it.") : "Details and poster from TMDB. Click a tag to edit it."); const ro = tagRO(what); return ro ? ro : (what.onCard ? "Click a tag to edit it. Saved after Review." : "Click a tag to edit it. Your original file is not changed."); };
 	const scopeTracks = (what, t1) => t1 ? [t1] : what.tracks;
 	const tagTable = (what, t1) => {
 		const ro = !!tagRO(what), inFolder = what.k === "videos" && !isLoose(what);
@@ -2998,7 +2998,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 				const a = this.audio;
 				a.addEventListener("loadedmetadata", () => { if (real && isFinite(a.duration) && a.duration > 0) { t.secs = a.duration; this.draw(); } });
 				a.addEventListener("ended", () => { if (this.audio !== a) return; if (this.i < this.what.tracks.length - 1) this.play(this.i + 1); else this.stop(); });
-				a.addEventListener("error", () => { if (this.audio !== a) return; this.stop(); toast("“" + titleOf(t.name) + "” couldn't be played here."); });
+				a.addEventListener("error", () => { if (this.audio !== a) return; this.stop(); toast("“" + titleOf(t.name) + "” could not be played here."); });
 				a.play().catch(() => {});
 			} catch (err) { if (ask === this.ask) { this.stop(); toast(String(err)); } return; }
 			this.timer = setInterval(() => {
@@ -3149,7 +3149,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 	const fitOne = (from, to, ext) => {
 		if ((from === "videos") !== (to === "videos")) return { no: to === "videos" ? "Videos takes video files only." : PLACE[to] + " takes audio files only." };
 		const wont = to === "menu" && !["MP3", "OGG"].includes(ext) ? "Menu Music plays MP3 and Ogg, not " + ext + "."
-			: to !== "videos" && !PLAYS_X.includes(ext) ? PLACE[to] + " doesn't play " + ext + "." : null;
+			: to !== "videos" && !PLAYS_X.includes(ext) ? PLACE[to] + " does not play " + ext + "." : null;
 		return { wont, conv: !!wont && !["MID", "MIDI"].includes(ext) };
 	};
 	// all of a move's files: refused (why), or how many are converted; a file that already can't play doesn't stop the move
@@ -3248,7 +3248,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		download: "downloaded", edit: "edited", look: "looked", make: "made", move: "moved", put: "put", remove: "removed",
 		rename: "renamed", replace: "replaced", reset: "reset", restore: "restored", revert: "reverted", set: "set", turn: "turned" };
 	const past = (label) => {
-		const t = lc(label), m = t.match(/^(don't compress|new folder) /);
+		const t = lc(label), m = t.match(/^(do not compress|new folder) /);
 		if (m) return (m[1] === "new folder" ? "made the new folder " : "turned off compression for ") + t.slice(m[0].length);
 		const w = t.split(" ")[0];
 		return PAST[w] ? PAST[w] + t.slice(w.length) : t;
@@ -3434,8 +3434,8 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		const n = hlSrcs(view).length;
 		const items = [["Move " + n + (n === 1 ? " item" : " items") + " to", null, moveMenu(view)]];
 		items.push(["Edit tags…", () => multiInfo(view), null, null, false, "⌘I"]);
-		if (view === "add") items.push(["sep"], ["Select to copy", () => hlTick(true)], ["Deselect, don't copy", () => hlTick(false)]);
-		else items.push(["sep"], ["Compress " + n + (n === 1 ? " item" : " items"), () => cmpApply(hlSrcs("card").map(ckOf), true, n + " items")], ["Don't compress", () => cmpApply(hlSrcs("card").map(ckOf), false, n + " items")], ["sep"], ["Delete " + n + (n === 1 ? " item" : " items") + "…", () => hlDelete(), null, null, true]);
+		if (view === "add") items.push(["sep"], ["Select to copy", () => hlTick(true)], ["Deselect, do not copy", () => hlTick(false)]);
+		else items.push(["sep"], ["Compress " + n + (n === 1 ? " item" : " items"), () => cmpApply(hlSrcs("card").map(ckOf), true, n + " items")], ["Do not compress", () => cmpApply(hlSrcs("card").map(ckOf), false, n + " items")], ["sep"], ["Delete " + n + (n === 1 ? " item" : " items") + "…", () => hlDelete(), null, null, true]);
 		cmShow(set.size + " highlighted", items, e.clientX, e.clientY);
 	}, true);
 	// Delete… on the card's list: the highlighted ones, when any are
@@ -3597,7 +3597,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 				const tv = tags[view === "card" ? "card" : "add"], pre = view === "card" ? "card\n" + id : id;
 				const has = Object.keys(tv).some((x) => x === pre || x.startsWith(pre + "\n"));
 				let dot = r.querySelector(".mk-rowdot");
-				if (has && !dot) { dot = d.createElement("span"); dot.className = "mk-rowdot"; dot.textContent = "●"; dot.title = view === "card" ? "Tags edited. Saved after Review." : "Tags edited. Your original file isn't changed."; r.querySelector(".gt-title").after(dot); }
+				if (has && !dot) { dot = d.createElement("span"); dot.className = "mk-rowdot"; dot.textContent = "●"; dot.title = view === "card" ? "Tags edited. Saved after Review." : "Tags edited. Your original file is not changed."; r.querySelector(".gt-title").after(dot); }
 				else if (!has && dot) dot.remove();
 			}
 			const mk = m[id]; let tag = r.querySelector(".mk-moved");
@@ -3814,7 +3814,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		if (!xs.length) { rvDrop("mk-rv-cmp"); return; }
 		if (!row) { row = d.createElement("div"); row.id = "mk-rv-cmp"; row.className = "row wide"; }
 		const b = xs.reduce((m, x) => m + x.b, 0), a = xs.reduce((m, x) => m + x.a, 0);
-		const html = `<span class="key">Compress</span><span class="text"><b>${xs.length === 1 ? "1 item" : xs.length + " items"} · saves ${size(b - a)}</b><span class="mk-rvsub">Each file is compressed, checked, then replaced.</span>${only ? `<span class="mk-cmpwarn">⚠ ${only === 1 ? "1 item isn't" : only + " items aren't"} backed up. Compressing cannot be undone.</span>` : ""}<span class="mk-rvlist">${xs.map((x) => `<span>“${esc(x.label)}”: ${size(x.b)} → ${size(x.a)}</span>`).join("")}</span></span><button class="link" type="button" data-mk-rvback>Change</button>`;
+		const html = `<span class="key">Compress</span><span class="text"><b>${xs.length === 1 ? "1 item" : xs.length + " items"} · saves ${size(b - a)}</b><span class="mk-rvsub">Each file is compressed, checked, then replaced.</span>${only ? `<span class="mk-cmpwarn">⚠ ${only === 1 ? "1 item is not" : only + " items are not"} backed up. Compressing cannot be undone.</span>` : ""}<span class="mk-rvlist">${xs.map((x) => `<span>“${esc(x.label)}”: ${size(x.b)} → ${size(x.a)}</span>`).join("")}</span></span><button class="link" type="button" data-mk-rvback>Change</button>`;
 		if (row.innerHTML !== html) row.innerHTML = html;
 		rvPlace(sum, row);
 	};
@@ -3853,7 +3853,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		if (!nc && !na) { rvDrop("mk-rv-tags"); return; }
 		if (!row) { row = d.createElement("div"); row.id = "mk-rv-tags"; row.className = "row wide"; }
 		const parts = [nc && (nc === 1 ? "1 file" : nc + " files") + " on the SD card", na && (na === 1 ? "1 file" : na + " files") + " being copied"].filter(Boolean);
-		const html = `<span class="key">Tags</span><span class="text"><b>${parts.join(" · ")}</b><span class="mk-rvsub">Only the tags change.${na ? " Your original files aren't changed." : ""}</span></span><button class="link" type="button" data-mk-rvback>Change</button>`;
+		const html = `<span class="key">Tags</span><span class="text"><b>${parts.join(" · ")}</b><span class="mk-rvsub">Only the tags change.${na ? " Your original files are not changed." : ""}</span></span><button class="link" type="button" data-mk-rvback>Change</button>`;
 		if (row.innerHTML !== html) row.innerHTML = html;
 		rvPlace(sum, row);
 	};
@@ -3890,7 +3890,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		if (!xs.length) { rvDrop("mk-rv-fix"); return; }
 		if (!row) { row = d.createElement("div"); row.id = "mk-rv-fix"; row.className = "row wide"; }
 		const head = (xs.length === 1 ? "1 fix" : xs.length + " fixes") + (nc ? " · " + nc + " on the SD card" : "");
-		const sub = nc === xs.length ? "Done first, before copying." : nc ? "SD card fixes are done first. Your original files aren't changed." : "Done to the copies. Your original files aren't changed.";
+		const sub = nc === xs.length ? "Done first, before copying." : nc ? "SD card fixes are done first. Your original files are not changed." : "Done to the copies. Your original files are not changed.";
 		const html = `<span class="key">Fixes</span><span class="text"><b>${head}</b><span class="mk-rvsub">${sub}</span><span class="mk-rvlist">${xs.map((x) => `<span>${esc(x.what)}: ${esc(x.text)}</span>`).join("")}</span></span><button class="link" type="button" data-mk-rvfix>Change</button>`;
 		if (row.innerHTML !== html) row.innerHTML = html;
 		rvPlace(sum, row);
@@ -3962,7 +3962,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 			const open = !!row.querySelector(".gt-discs.open");
 			items.push([open ? "Close folder" : "Open folder", () => row.querySelector(".gt-name").click()]);
 		}
-		if (tick && !tick.disabled) items.push([tick.checked ? (onCard ? "Deselect" : "Deselect, don't copy") : (onCard ? "Select" : "Select to copy"), () => tick.click()]);
+		if (tick && !tick.disabled) items.push([tick.checked ? (onCard ? "Deselect" : "Deselect, do not copy") : (onCard ? "Select" : "Select to copy"), () => tick.click()]);
 		const others = (from) => Object.entries(PLACE).filter(([k]) => k !== from);
 		if (!onCard && what) {
 			const moveKey = what.itemKey, rel = what.rel || null;
@@ -3974,7 +3974,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 				...(what.folder ? [["New folder in " + PLACE[what.k] + "…", () => newFolderOnCard(what.k)]] : []),
 				["Move " + (isFile ? "this file" : "this folder") + " to", null, others(what.k).map(([k, n]) => [n, () => { const sr = srcOf(row); if (sr) mvDo(sr, { k }); }])],
 				...(DEMO ? [["Copy to " + (isMac ? "Mac" : "computer") + "…", () => toast("Copied “" + (what.file || what.name) + "” to ~/Music (you'd choose where)")]] : []),
-				(() => { const ck = what.k + "\n" + what.name + (what.file ? "\n" + what.file : ""), on = cmpState(ck) === "all"; return [on ? "Don't compress" : "Compress", () => cmpApply([ck], !on, "“" + (what.file || what.name) + "”")]; })());
+				(() => { const ck = what.k + "\n" + what.name + (what.file ? "\n" + what.file : ""), on = cmpState(ck) === "all"; return [on ? "Do not compress" : "Compress", () => cmpApply([ck], !on, "“" + (what.file || what.name) + "”")]; })());
 		}
 		if (!(what && what.tracks.some((t) => t.unread))) items.push(["sep"], [finder, () => DEMO || !what ? toast("Opens Finder at " + (what ? what.path : "it")) : zApp.invoke("show_av", { path: what.path }).catch((err) => toast(String(err)))]);
 		if (onCard && what) items.push(["sep"], ["Delete", () => deleteOnCard(what), null, null, true]);
@@ -4170,7 +4170,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		t.classList.toggle("mk-bt-card", card);
 		const dots = (r) => card ? `<button type="button" class="mk-dots" data-mk-bdots title="More" aria-label="More for ${esc(r.name)}">⋯</button>` : "";
 		const html = `<div class="mk-bt-row mk-bt-head"><span></span><span>Name</span><span>System</span><span class="num">Size</span><span>Status</span>${card ? "<span></span>" : ""}</div><div class="mk-bt-body">`
-			+ rows.map((r) => `<div class="mk-bt-row${r.bad ? " bad" : ""}"${card ? ` data-mk-bkey="${esc(r.key)}"` : ""}><span>${r.bad ? '<span class="mk-bt-warn">⚠</span>' : r.fate && r.fate.on == null ? "" : '<input type="checkbox"' + (!r.fate || r.fate.on ? " checked" : "") + (r.key ? ' data-mk-bsel="' + esc(r.key) + '"' : "") + ' aria-label="Copy ' + esc(r.name) + '">'}</span><span class="mk-bt-name">${esc(r.name)}${r.path && !card ? `<small>${esc(r.path)}</small>` : card ? "<small>Bios/" + esc(r.name) + "</small>" : ""}</span><span>${esc(r.sys)}</span><span class="num">${size(r.size)}</span><span${r.fate && r.fate.warn ? ' class="mk-bt-warn"' : ""}>${r.bad ? `<span class="mk-bt-st">Missing: ${r.n === 1 ? "1 game won't start" : r.n + " games won't start"}<button type="button" class="link" data-mk-bfind>Find…</button></span>` : esc(plainSave(r.fate ? r.fate.text : "Found · copied at " + SAVE))}</span>${dots(r)}</div>`).join("") + "</div>";
+			+ rows.map((r) => `<div class="mk-bt-row${r.bad ? " bad" : ""}"${card ? ` data-mk-bkey="${esc(r.key)}"` : ""}><span>${r.bad ? '<span class="mk-bt-warn">⚠</span>' : r.fate && r.fate.on == null ? "" : '<input type="checkbox"' + (!r.fate || r.fate.on ? " checked" : "") + (r.key ? ' data-mk-bsel="' + esc(r.key) + '"' : "") + ' aria-label="Copy ' + esc(r.name) + '">'}</span><span class="mk-bt-name">${esc(r.name)}${r.path && !card ? `<small>${esc(r.path)}</small>` : card ? "<small>Bios/" + esc(r.name) + "</small>" : ""}</span><span>${esc(r.sys)}</span><span class="num">${size(r.size)}</span><span${r.fate && r.fate.warn ? ' class="mk-bt-warn"' : ""}>${r.bad ? `<span class="mk-bt-st">Missing: ${r.n === 1 ? "1 game will not start" : r.n + " games will not start"}<button type="button" class="link" data-mk-bfind>Find…</button></span>` : esc(plainSave(r.fate ? r.fate.text : "Found · copied at " + SAVE))}</span>${dots(r)}</div>`).join("") + "</div>";
 		if (t.dataset.h === html) return;
 		// (a deletion taken back: its row opens where it was, the others there already)
 		const had = t.dataset.view === "card" && card ? new Set([...t.querySelectorAll("[data-mk-bkey]")].map((r) => r.dataset.mkBkey)) : null;
@@ -4445,7 +4445,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 			art: [[".png", "All pictures are saved as PNG, shrunk to 512 px (the largest ZyperOS shows) and reduced to 256 colors or fewer. Smallest uses the fewest colors and may show banding."],
 				["Lossless", "PNG with every color kept."]],
 		};
-		const SAME = "If compressing doesn't save space, the original is copied.", MUST = "Formats the handheld cannot use are always converted.";
+		const SAME = "If compressing does not save space, the original is copied.", MUST = "Formats the handheld cannot use are always converted.";
 		const FMT_NOTE = { games: [SAME], av: [SAME, MUST], art: [SAME, MUST] };
 		// each tab's formats behind a small "Formats" link beside its slider's name: hover shows them, a click opens them in a box
 		const fmtLines = (k) => FMT[k].map(([n, t]) => `<p><b>${n}:</b> ${t}</p>`).join("") + `<p class="mk-fmt-note">${FMT_NOTE[k].join(" ")}</p>`;
@@ -5365,7 +5365,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		delete cmpCard[ck];
 	};
 	const cmpApply = (cks, on, label) => {
-		record("card", (on ? "Turn on compression for " : "Don't compress ") + label, () => { for (const ck of cks) cmpSet(ck, on); });
+		record("card", (on ? "Turn on compression for " : "Do not compress ") + label, () => { for (const ck of cks) cmpSet(ck, on); });
 		redrawCard();
 	};
 	const ckOf = (x) => x.k + "\n" + x.name + (x.type === "cfile" ? "\n" + x.file : "");
@@ -5379,7 +5379,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		if (ck) {
 			const st = cmpState(ck), a = cmpAfter(k, bytes), nm = ck.split("\n")[1];
 			const c = d.createElement("span"); c.className = "mk-cc mk-cmpc" + (st ? " on" : ""); c.style.gridColumn = "7";
-			c.innerHTML = (onlyCopy(k, nm) ? '<span class="mk-cmpwarn" data-tip="Not backed up. Compressing can\'t be undone.">⚠</span>' : "")
+			c.innerHTML = (onlyCopy(k, nm) ? '<span class="mk-cmpwarn" data-tip="Not backed up. Compressing cannot be undone.">⚠</span>' : "")
 				+ `<label class="mk-cmpbox"><input type="checkbox" data-ck="${esc(ck)}" aria-label="Compress ${esc(ck.split("\n").pop())}"></label><span class="num">${size(a)}</span>`;
 			const box = c.querySelector("input"); box.checked = st === "all"; box.indeterminate = st === "some";
 			c.dataset.tip = st === "all" ? "Will be compressed to " + size(a) : "Compress to " + size(a) + " (" + CMPN[k] + ")";
@@ -5528,7 +5528,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 	// a video's source: the file itself, streamed (the app lets that one file through its asset protocol); the demo's sample
 	const videoSrc = async (path) => {
 		if (DEMO) return "../_mockup/sample-video.mp4";
-		if (!path) throw new Error("That video's file isn't known.");
+		if (!path) throw new Error("That video's file is not known.");
 		await zApp.invoke("video_allow", { path });
 		return zApp.TAURI.core.convertFileSrc(path);
 	};

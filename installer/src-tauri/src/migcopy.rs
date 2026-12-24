@@ -138,7 +138,7 @@ fn merge_db(r: &Reader, it: &Item, to: &Path, cache: &Path, schema: &str, keys: 
         conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))?;
         Ok(())
     })();
-    out.map_err(|e| format!("{} couldn't be copied: {e}", it.from))?;
+    out.map_err(|e| format!("{} could not be copied: {e}", it.from))?;
     std::fs::remove_dir_all(&at).map_err(|e| format!("{}: {e}", at.display()))
 }
 
@@ -667,7 +667,7 @@ mod tests {
         let src = Source::Folder { path: old.clone() };
         let p = plan(&Reader::open(&src).unwrap(), Some(Os::ZyperOS), "Roms");
         let row = p.rows.iter().find(|r| r.kind == Kind::Save).unwrap();
-        assert_eq!(row.files, 2, "the clock and the backup aren't saves");
+        assert_eq!(row.files, 2, "the clock and the backup are not saves");
         let m = Migration { source: src, cover_level: None, items: p.items.into_iter().filter(|i| matches!(i.kind, Kind::Save | Kind::State)).collect() };
         assert!(m.items.iter().all(|i| i.shelf.as_deref() == Some("GBA")), "{:?}", m.items);
         write(&card, &m, &card, false, &mut |_, _| {}, &|| false).unwrap();

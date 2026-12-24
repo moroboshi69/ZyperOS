@@ -152,7 +152,7 @@ fn done_already(src: &Path) -> Result<bool, String> {
         .and_then(|mut f| f.read_exact(&mut head))
         .map_err(|e| format!("Reading {}: {e}", src.display()))?;
     if !png_head(&head) {
-        return Err(format!("{} isn't a PNG this can read", src.display()));
+        return Err(format!("{} is not a PNG this can read", src.display()));
     }
     Ok(small_already(&head))
 }
@@ -572,7 +572,7 @@ fn ffmpeg(cache: &Path) -> Result<PathBuf, String> {
 
 #[cfg(target_os = "android")]
 fn ffmpeg(_cache: &Path) -> Result<PathBuf, String> {
-    Err("Videos aren't made smaller on Android".into())
+    Err("Videos are not made smaller on Android".into())
 }
 
 /// What ffmpeg says of a video's first picture and first sound
@@ -753,7 +753,7 @@ fn encode(src: &Path, out: &Path, how: How, cache: &Path) -> Result<(), String> 
     let o = c.output().map_err(|e| format!("Running ffmpeg: {e}"))?;
     if !o.status.success() {
         let err = String::from_utf8_lossy(&o.stderr);
-        return Err(format!("ffmpeg couldn't make it smaller: {}", err.lines().last().unwrap_or("")));
+        return Err(format!("ffmpeg could not make it smaller: {}", err.lines().last().unwrap_or("")));
     }
     Ok(())
 }

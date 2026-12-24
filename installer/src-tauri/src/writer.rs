@@ -149,7 +149,7 @@ fn fit_gpt(head: &[u8], card_bytes: u64) -> Result<(Vec<u8>, u64, Vec<u8>, u64),
     let list_at = u64_at(&head, 512 + 72);
     let list_len = u32_at(&head, 512 + 80) as usize * u32_at(&head, 512 + 84) as usize;
     if size < 92 || size > 512 || list_at != 2 || 1024 + list_len > head.len() {
-        return Err("The image's partition table isn't laid out as expected".into());
+        return Err("The image's partition table is not laid out as expected".into());
     }
     let list = head[1024..1024 + list_len].to_vec();
     let list_sectors = (list_len as u64).div_ceil(SECTOR);
@@ -221,7 +221,7 @@ fn gpt_name(e: &[u8]) -> String {
 ///   zyperos. No root B, no games partition, as datapart makes none.
 ///
 fn games_place(head: &[u8], card_bytes: u64) -> Result<Option<Games>, String> {
-    let laid_out = || "The image's partition table isn't laid out as expected".to_string();
+    let laid_out = || "The image's partition table is not laid out as expected".to_string();
     let small = || "This card is too small for ZyperOS.".to_string();
     let card_sectors = card_bytes / SECTOR;
     let place = |after: u64, end: u64| -> Result<Partition, String> {
@@ -386,7 +386,7 @@ fn write_volume(
             cancelled,
         )?;
         if written != seed_bytes {
-            return Err("ZyperOS's files didn't all come from the image".into());
+            return Err("ZyperOS's files did not all come from the image".into());
         }
     }
     card.sync().map_err(|e| format!("Flushing the card: {e}"))?;
@@ -396,7 +396,7 @@ fn write_volume(
     }
     card.drop_cache().map_err(|e| format!("Clearing the card's cache: {e}"))?;
     let failing = |pos: u64| {
-        format!("The card didn't read back what was written, at byte {pos}. The card may be failing: try again, or use another card.")
+        format!("The card did not read back what was written, at byte {pos}. The card may be failing: try again, or use another card.")
     };
     card.seek(SeekFrom::Start(at)).map_err(|e| format!("Seeking on the card: {e}"))?;
     let mut read = 0;
@@ -442,7 +442,7 @@ fn put_checked(card: &mut dyn Card, at: u64, data: &[u8]) -> Result<(), String> 
     let mut back = vec![0u8; data.len()];
     card.read_exact(&mut back).map_err(|e| format!("Reading a partition table: {e}"))?;
     if back != data {
-        return Err("The card didn't read back its new partition table. The card may be failing: \
+        return Err("The card did not read back its new partition table. The card may be failing: \
                     try again, or use another card."
             .into());
     }
@@ -460,7 +460,7 @@ pub struct Span {
 /// do as well.
 fn layout_differs(why: &str) -> String {
     format!(
-        "This card's partitions aren't where this version puts them ({why}), so it cannot be \
+        "This card's partitions are not where this version puts them ({why}), so it cannot be \
          updated in place. A fresh install will work, but it erases the card."
     )
 }
@@ -648,7 +648,7 @@ fn write_span(
         card.read_exact(&mut back[..n]).map_err(|e| format!("Reading the card back at byte {at}: {e}"))?;
         if let Some(i) = buf[..n].iter().zip(&back[..n]).position(|(a, b)| a != b) {
             return Err(format!(
-                "The card didn't read back what was written, at byte {}. The card may be failing: \
+                "The card did not read back what was written, at byte {}. The card may be failing: \
                  try again, or use another card.",
                 at + i as u64
             ));
@@ -751,7 +751,7 @@ fn write_fresh(
     cancelled: &dyn Fn() -> bool,
 ) -> Result<(), String> {
     if image_len < HEAD as u64 || image_len % SECTOR != 0 {
-        return Err(format!("The image ({image_len} bytes) isn't a whole number of sectors"));
+        return Err(format!("The image ({image_len} bytes) is not a whole number of sectors"));
     }
     let mut head = read_head(&mut *open().map_err(|e| format!("Opening the image: {e}"))?)?;
     table_of(&head).ok_or("The image has no partition table")?;
@@ -1087,7 +1087,7 @@ pub(crate) mod tests {
         let o = (8192 * 512..after.len()).step_by(32768).find(|&o| after[o..].starts_with(&elf)).unwrap();
         c.corrupt_at = Some(o as u64 + 1000);
         let err = fresh(&mut c, &opener(&new), new.len() as u64, FRESH_LEN as u64, Some(&seed), true, &mut |_| {}, &|| false).unwrap_err();
-        assert!(err.contains("didn't read back"), "{err}");
+        assert!(err.contains("did not read back"), "{err}");
         assert_eq!(partitions(&c.data.into_inner()[..512]), Some([None; 4]), "no table");
     }
 
@@ -1127,7 +1127,7 @@ pub(crate) mod tests {
         let mut c = fresh_card(&image(&[Some(BOOT), Some(ROOT)], 1));
         let before = c.data.get_ref().clone();
         let err = fresh(&mut c, &opener(&new), new.len() as u64, FRESH_LEN as u64, None, true, &mut |_| {}, &|| false).unwrap_err();
-        assert!(err.contains("isn't laid out"), "{err}");
+        assert!(err.contains("is not laid out"), "{err}");
         assert!(c.data.into_inner() == before, "a refusal wrote to the card");
     }
 

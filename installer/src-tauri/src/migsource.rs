@@ -96,7 +96,7 @@ impl Reader {
                 let p = parts
                     .into_iter()
                     .find(|p| p.slot == *slot)
-                    .ok_or_else(|| "That partition isn't on the card any more.".to_string())?;
+                    .ok_or_else(|| "That partition is not on the card any more.".to_string())?;
                 Ok(Reader::Ext4(Ext4Card::open(disk, &p)?))
             }
             Source::Exfat { card, slot } => {
@@ -105,7 +105,7 @@ impl Reader {
                 let p = parts
                     .into_iter()
                     .find(|p| p.slot == *slot)
-                    .ok_or_else(|| "That partition isn't on the card any more.".to_string())?;
+                    .ok_or_else(|| "That partition is not on the card any more.".to_string())?;
                 Ok(Reader::Exfat(ExfatCard::open(disk, &p)?))
             }
             Source::Split { games, linux } => Ok(Reader::Split(Box::new(Reader::open(games)?), Box::new(Reader::open(linux)?))),

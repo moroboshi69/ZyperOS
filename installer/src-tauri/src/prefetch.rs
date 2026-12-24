@@ -480,7 +480,7 @@ mod tests {
         assert!(seen.windows(2).all(|w| w[0] <= w[1]), "the write's progress counts up: {seen:?}");
         // the write's now: a stop leaves it
         p.stop();
-        assert!(dir.is_dir(), "a stop after the take doesn't remove the write's folder");
+        assert!(dir.is_dir(), "a stop after the take does not remove the write's folder");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
@@ -552,7 +552,7 @@ mod tests {
         let p = Prefetch::default();
         let dir = folder("fail");
         let (tx, rx) = mpsc::channel();
-        p.start(dev("brick"), || Ok(dir.clone()), Box::new(move |_, _, _, _| { rx.recv().unwrap(); Err("GitHub didn't answer.".into()) }), quiet()).unwrap();
+        p.start(dev("brick"), || Ok(dir.clone()), Box::new(move |_, _, _, _| { rx.recv().unwrap(); Err("GitHub did not answer.".into()) }), quiet()).unwrap();
         tx.send(()).unwrap();
         // the write waits until it ended, then downloads it itself
         assert!(p.take(dev("brick"), &mut |_| {}, &AtomicBool::new(false)).is_none(), "the write downloads it itself");

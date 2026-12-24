@@ -82,7 +82,7 @@ fn unreachable(e: ureq::Error) -> String {
             "GitHub is asking for a break: too many checks from this network for now. Try again in a while.".into()
         }
         ureq::Error::StatusCode(code) => format!("PortMaster's GitHub answered {code}. Try again in a while."),
-        e => format!("Couldn't reach GitHub, where PortMaster is downloaded from: {e}"),
+        e => format!("Could not reach GitHub, where PortMaster is downloaded from: {e}"),
     }
 }
 
@@ -125,7 +125,7 @@ fn latest_from(api: &str, downloads: &str) -> Result<Release, String> {
         .find(|a| a.name == FILE)
         .ok_or_else(|| format!("PortMaster {version} has no {FILE} to download."))?;
     if !asset.browser_download_url.starts_with(downloads) || asset.size == 0 {
-        return Err(format!("PortMaster {version}'s {FILE} isn't on PortMaster's own releases."));
+        return Err(format!("PortMaster {version}'s {FILE} is not on PortMaster's own releases."));
     }
     let sha256 = asset
         .digest
@@ -149,7 +149,7 @@ pub fn whole(path: &Path) -> Result<(), String> {
     let size = f.metadata().map_err(|e| format!("Reading {FILE}: {e}"))?.len();
     let mut head = Vec::with_capacity(HEADER_MAX);
     (&mut f).take(HEADER_MAX as u64).read_to_end(&mut head).map_err(|e| format!("Reading {FILE}: {e}"))?;
-    let not = || format!("The download isn't PortMaster's {FILE}: its header doesn't say its size.");
+    let not = || format!("The download is not PortMaster's {FILE}: its header does not say its size.");
     let field = |text: &[u8], key: &str| -> Option<String> {
         let text = String::from_utf8_lossy(text);
         let line = text.lines().find(|l| l.starts_with(&format!("{key}=\"")))?;
@@ -182,7 +182,7 @@ fn private_dir(dir: &Path) -> Result<(), String> {
         let meta = std::fs::symlink_metadata(dir).map_err(|e| format!("PortMaster's folder: {e}"))?;
         // SAFETY: geteuid has no preconditions and cannot fail
         if !meta.is_dir() || meta.uid() != unsafe { libc::geteuid() } {
-            return Err("The folder for PortMaster's file isn't this user's own.".into());
+            return Err("The folder for PortMaster's file is not this user's own.".into());
         }
         std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))
             .map_err(|e| format!("PortMaster's folder: {e}"))?;
@@ -234,7 +234,7 @@ pub fn fetch(
         let got = hex(&hash.finalize());
         match &release.sha256 {
             Some(want) if *want != got => Err(format!(
-                "{FILE} didn't match the checksum GitHub keeps for it, so it wasn't used. Try again."
+                "{FILE} did not match the checksum GitHub keeps for it, so it was not used. Try again."
             )),
             _ => Ok(()),
         }
@@ -458,7 +458,7 @@ pub fn copy_to(
         let want: [u8; 32] = want.finalize().into();
         if card_sum(&part, total, progress, cancelled)? != want {
             return Err(format!(
-                "The card didn't read back {FILE} as it was written. The card may be failing: try again, or use another card."
+                "The card did not read back {FILE} as it was written. The card may be failing: try again, or use another card."
             ));
         }
         std::fs::rename(&part, &dest)
@@ -567,7 +567,7 @@ mod tests {
         assert!(r.url.ends_with("/dl/full"), "the aarch64 one, not x86_64's: {}", r.url);
         // Anywhere but PortMaster's own releases is refused
         let e = latest_from(&base, "https://github.com/PortsMaster/PortMaster-GUI/releases/download/").unwrap_err();
-        assert!(e.contains("isn't on PortMaster's own releases"), "{e}");
+        assert!(e.contains("is not on PortMaster's own releases"), "{e}");
     }
 
     #[test]
@@ -624,7 +624,7 @@ mod tests {
         let (base, _) = fake_github(file.clone(), format!("sha256:{}", "0".repeat(64)), true, 2, None);
         let r = latest_from(&base, &(base.clone() + "/")).unwrap();
         let e = fetch(&r, &cache, &mut |_| {}, &|| false).unwrap_err();
-        assert!(e.contains("didn't match the checksum"), "{e}");
+        assert!(e.contains("did not match the checksum"), "{e}");
         assert!(!cache.join("portmaster/2026.11.17-0700").join(FILE).exists());
 
         // Its header saying another size: not PortMaster's, or cut

@@ -60,8 +60,8 @@
 		"imp-backup": () => [{ t: "Back up " + window.zFrom(), how: () => "It's copied to this computer first, then to the card you're migrating to.", done: nextOn }, next],
 		"imp-sum": () => [
 			{ t: "Check where it's copied from", how: () => "The card you're migrating from is found by itself. Click the card, then 'Change source…', for another card or a backup.", done: () => true },
-			{ t: "Check what's copied", how: () => "Each row that's on is copied. Turn off what you don't want.", done: () => true },
-			{ t: "If it doesn't fit", how: () => "The box beside the cards turns red. Click " + chip("Fix It…", ".pb.stop .pb-f") + " to see what you can do.", done: nextOn },
+			{ t: "Check what's copied", how: () => "Each row that's on is copied. Turn off what you do not want.", done: () => true },
+			{ t: "If it does not fit", how: () => "The box beside the cards turns red. Click " + chip("Fix It…", ".pb.stop .pb-f") + " to see what you can do.", done: nextOn },
 			next],
 		// a migration's own list: what's on the card migrated from (or its backup), by kind
 		games: () => migrating() ? [
@@ -79,10 +79,10 @@
 			{ t: "Box art", how: () => "Select 'Download missing box art' for covers.", done: null },
 			next],
 		compress: () => migrating() ? [
-			{ t: "Off unless you turn it on", how: () => "Your files are copied as they are. If they don't fit, the box at the top turns red.", done: () => true },
+			{ t: "Off unless you turn it on", how: () => "Your files are copied as they are. If they do not fit, the box at the top turns red.", done: () => true },
 			{ t: "Choose what to compress", how: () => "'Games', 'Box Art and Videos' and 'Audio and Video' each have their own 'Compress' switch.", done: null },
 			next] : [
-			{ t: "Off unless you turn it on", how: () => "Your files are copied as they are. If they don't fit, the bar at the top turns red: turn compression on in a tab.", done: () => true },
+			{ t: "Off unless you turn it on", how: () => "Your files are copied as they are. If they do not fit, the bar at the top turns red: turn compression on in a tab.", done: () => true },
 			{ t: "Each tab compresses its own", how: () => "'Games', 'Audio and Video' and 'Artwork'. Each tab says what it saves.", done: null },
 			{ t: "Games", how: () => "Turn on 'Compress' in the 'Games' tab. Games become '.chd' files, which play on most devices. MSU-1 and MSU-MD games become '.hive' files, which play only in the Beehive cores in ZyperOS. Change one in its row if you want the other kind.", done: null },
 			{ t: "Sound", how: () => "With compression on, 'Game Audio Quality' at 'Handheld' suits the speaker. Slide it right for headphones.", done: null },

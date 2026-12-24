@@ -223,7 +223,7 @@ fn rate_for(rate: u32) -> Result<(u32, usize), String> {
             return Ok((base, (rate / base) as usize));
         }
     }
-    Err(format!("Its sample rate, {rate} Hz, isn't one this can bring down."))
+    Err(format!("Its sample rate, {rate} Hz, is not one this can bring down."))
 }
 
 /// Interleaved samples into one or two planar channels: more than two
@@ -373,7 +373,7 @@ pub fn convert(src: &Path, to: Target, out: &Path, cancelled: &dyn Fn() -> bool)
     if let Some(r) = format.metadata().current() {
         take_tags(r, &mut tags);
     }
-    let rate = track.codec_params.sample_rate.ok_or_else(|| format!("{} doesn't say its sample rate.", name_of(src)))?;
+    let rate = track.codec_params.sample_rate.ok_or_else(|| format!("{} does not say its sample rate.", name_of(src)))?;
     let (out_rate, m) = rate_for(rate)?;
     let in_ch = track.codec_params.channels.map(|c| c.count()).unwrap_or(2);
     let ch = in_ch.min(2);
@@ -404,13 +404,13 @@ pub fn convert(src: &Path, to: Target, out: &Path, cancelled: &dyn Fn() -> bool)
                 ..=32 => Kbps32, 33..=48 => Kbps48, 49..=64 => Kbps64, 65..=96 => Kbps96, 97..=128 => Kbps128,
                 129..=160 => Kbps160, 161..=192 => Kbps192, 193..=256 => Kbps256, _ => Kbps320,
             };
-            let mut b = Builder::new().ok_or("LAME couldn't start.")?;
+            let mut b = Builder::new().ok_or("LAME could not start.")?;
             b.set_num_channels(ch as u8).map_err(|e| format!("LAME: {e:?}"))?;
             b.set_sample_rate(out_rate).map_err(|e| format!("LAME: {e:?}"))?;
             b.set_brate(br).map_err(|e| format!("LAME: {e:?}"))?;
             b.set_quality(Quality::Good).map_err(|e| format!("LAME: {e:?}"))?;
             b.set_to_write_vbr_tag(true).map_err(|e| format!("LAME: {e:?}"))?;
-            let enc = b.build().map_err(|e| format!("LAME couldn't start: {e:?}"))?;
+            let enc = b.build().map_err(|e| format!("LAME could not start: {e:?}"))?;
             let tag = id3_tag(&tags)?;
             w.write_all(&tag).map_err(|e| format!("Writing: {e}"))?;
             // (LAME keeps the first frame's room for its Info frame)

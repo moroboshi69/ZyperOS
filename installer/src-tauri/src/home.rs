@@ -94,7 +94,7 @@ pub fn into_boot(boot: Vec<u8>, text: &str) -> Result<Vec<u8>, String> {
     let boot = disk.into_inner();
     // Read back from the FAT just written, before it goes on the card
     if file_in(&boot)?.as_deref() != Some(text) {
-        return Err(format!("{FILE} didn't read back as written. Nothing was written."));
+        return Err(format!("{FILE} did not read back as written. Nothing was written."));
     }
     Ok(boot)
 }

@@ -190,7 +190,7 @@ pub(crate) fn copy_part(from: &Path, to: &Path, progress: &dyn Fn(f64), stop: &A
     let ext = to.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
     if matches!(ext.as_str(), "chd" | "hive") {
         if let Err(e) = crate::cardinfo::check_as(&part, &ext) {
-            return fail(format!("{} didn't check out on the card: {e}", to.file_name().unwrap_or_default().to_string_lossy()));
+            return fail(format!("{} did not check out on the card: {e}", to.file_name().unwrap_or_default().to_string_lossy()));
         }
     }
     Ok(())
@@ -202,7 +202,7 @@ pub(crate) fn copy_part(from: &Path, to: &Path, progress: &dyn Fn(f64), stop: &A
 pub fn compress(volume: &Path, tag: &str, folder: &str, file: &str, make: Make, preset: Preset, progress: &(dyn Fn(&str, f64) + Sync), stop: &AtomicBool) -> Result<Compressed, String> {
     let romdir = volume.join("Roms").join(folder);
     let all = crate::cardgames::list(volume);
-    let me = all.iter().find(|g| g.tag == tag && g.folder == folder && g.file == file).ok_or("That game isn't on the card anymore.")?;
+    let me = all.iter().find(|g| g.tag == tag && g.folder == folder && g.file == file).ok_or("That game is not on the card anymore.")?;
     if !offer(volume, tag, folder, file, false)?.makes.contains(&make) {
         return Err("That game cannot be made into that here.".into());
     }

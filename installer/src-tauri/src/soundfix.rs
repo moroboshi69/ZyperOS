@@ -241,11 +241,11 @@ pub fn fix(path: &Path) -> Result<bool, String> {
         f.seek(SeekFrom::Start(o)).map_err(err)?;
         f.read_exact(&mut got).map_err(err)?;
         if &got != TO {
-            return Err(format!("{} didn't read back as it was written.", path.display()));
+            return Err(format!("{} did not read back as it was written.", path.display()));
         }
     }
     if f.metadata().map_err(err)?.len() != len || !mp3_entries(&mut f, len).map_err(err)?.is_empty() {
-        return Err(format!("{} didn't read back as it was written.", path.display()));
+        return Err(format!("{} did not read back as it was written.", path.display()));
     }
     Ok(true)
 }
@@ -495,7 +495,7 @@ pub async fn card_sound_fix(app: AppHandle, card_root: String, videos: Vec<(Stri
     let (root, file) = sound_card(&app, &card_root)?;
     // (only videos on this card)
     if let Some((p, _)) = videos.iter().find(|(p, _)| !Path::new(p).starts_with(&root)) {
-        return Err(format!("{p} isn't on this card."));
+        return Err(format!("{p} is not on this card."));
     }
     let out = tauri::async_runtime::spawn_blocking(move || {
         let mut record = Checked::load(&file)?;

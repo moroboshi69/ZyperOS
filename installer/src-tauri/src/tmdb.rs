@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 
 use crate::lookup;
 
-pub const NOT_SET_UP: &str = "TMDB isn't set up in this build.";
+pub const NOT_SET_UP: &str = "TMDB is not set up in this build.";
 const API: &str = "https://api.themoviedb.org/3";
 const IMAGES: &str = "https://image.tmdb.org/t/p/";
 /// The poster size the matches and the card take
@@ -124,7 +124,7 @@ struct Result_ {
 /// people, left out. With a year, the matches from that year come first,
 /// the rest after them in TMDB's order
 fn parse_search(json: &str, kind: Option<&str>, year: Option<u32>) -> Result<Vec<Match>, String> {
-    let page: Page = serde_json::from_str(json).map_err(|e| format!("TMDB's answer didn't read: {e}"))?;
+    let page: Page = serde_json::from_str(json).map_err(|e| format!("TMDB's answer did not read: {e}"))?;
     let mut out: Vec<Match> = page
         .results
         .into_iter()
@@ -205,7 +205,7 @@ fn joined(names: impl Iterator<Item = String>) -> Option<String> {
 }
 
 fn parse_details(json: &str, kind: &str) -> Result<Details, String> {
-    let r: RawDetails = serde_json::from_str(json).map_err(|e| format!("TMDB's answer didn't read: {e}"))?;
+    let r: RawDetails = serde_json::from_str(json).map_err(|e| format!("TMDB's answer did not read: {e}"))?;
     let (title, date, maker) = if kind == "tv" {
         let maker = joined(r.created_by.into_iter().map(|c| c.name))
             .or_else(|| r.networks.into_iter().next().map(|n| n.name));
@@ -252,7 +252,7 @@ struct RawSeasonDetails {
 }
 
 fn parse_season(json: &str) -> Result<SeasonDetails, String> {
-    let r: RawSeasonDetails = serde_json::from_str(json).map_err(|e| format!("TMDB's answer didn't read: {e}"))?;
+    let r: RawSeasonDetails = serde_json::from_str(json).map_err(|e| format!("TMDB's answer did not read: {e}"))?;
     Ok(SeasonDetails {
         number: r.season_number,
         name: r.name.unwrap_or_default(),
@@ -271,7 +271,7 @@ fn parse_season(json: &str) -> Result<SeasonDetails, String> {
 /// What TMDB's answer codes say on the screen
 fn status(code: u16) -> String {
     match code {
-        401 => "TMDB didn't accept this build's key.".into(),
+        401 => "TMDB did not accept this build's key.".into(),
         404 => "TMDB has nothing there.".into(),
         429 => "TMDB is asking for a break: too many lookups for now. Try again in a while.".into(),
         code => format!("TMDB answered {code}. Try again in a while."),
@@ -289,7 +289,7 @@ fn get(path: &str, query: &[(&str, &str)]) -> Result<String, String> {
     let hide = |text: String| text.replace(key, "…");
     let mut response = request.call().map_err(|e| match e {
         ureq::Error::StatusCode(code) => status(code),
-        e => hide(format!("Couldn't reach TMDB: {e}")),
+        e => hide(format!("Could not reach TMDB: {e}")),
     })?;
     response.body_mut().read_to_string().map_err(|e| hide(format!("Reading TMDB's answer: {e}")))
 }
@@ -338,7 +338,7 @@ pub fn season(id: u64, season: u32) -> Result<SeasonDetails, String> {
 pub fn poster_to(url: &str, cache: &Path, dest: Option<&Path>) -> Result<PathBuf, String> {
     key()?;
     if !url.starts_with(IMAGES) {
-        return Err("That isn't a TMDB poster.".into());
+        return Err("That is not a TMDB poster.".into());
     }
     lookup::save_image(url, cache, dest, "TMDB", &status)
 }

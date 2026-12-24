@@ -12,7 +12,7 @@ use crate::games::{read_hook, Scumm};
 fn at(volume: &Path, file: &str) -> Result<PathBuf, String> {
     let rel = Path::new(file);
     if file.is_empty() || !rel.components().all(|c| matches!(c, Component::Normal(_))) {
-        return Err("That isn't a game on the card.".into());
+        return Err("That is not a game on the card.".into());
     }
     Ok(volume.join("Roms").join("ScummVM").join(rel))
 }
@@ -23,7 +23,7 @@ fn at(volume: &Path, file: &str) -> Result<PathBuf, String> {
 pub fn read(volume: &Path, file: &str) -> Result<Scumm, String> {
     let main = at(volume, file)?;
     if !main.is_file() {
-        return Err("That game isn't on the card anymore.".into());
+        return Err("That game is not on the card anymore.".into());
     }
     let base = volume.join("Roms").join("ScummVM");
     let dir = main.parent().unwrap_or(&base).to_path_buf();
@@ -66,7 +66,7 @@ pub fn save(volume: &Path, file: &str, text: &str) -> Result<(), String> {
         return Err("Only a game's .scummvm file can be edited.".into());
     }
     if !main.is_file() {
-        return Err("That game isn't on the card anymore.".into());
+        return Err("That game is not on the card anymore.".into());
     }
     let name = main.file_name().expect("a file").to_string_lossy().into_owned();
     let tmp = main.with_file_name(format!(".{name}.new"));

@@ -506,7 +506,7 @@ pub fn cover(path: &Path) -> Result<Option<(String, Vec<u8>)>, String> {
 /// The picture at `path`, as a front cover
 fn picture_at(path: &Path) -> Result<Picture, String> {
     let b = std::fs::read(path).map_err(|e| format!("Reading {}: {e}", path.display()))?;
-    let mut p = Picture::from_reader(&mut &b[..]).map_err(|_| format!("{} isn't a picture this can put in a file (PNG or JPEG).", path.display()))?;
+    let mut p = Picture::from_reader(&mut &b[..]).map_err(|_| format!("{} is not a picture this can put in a file (PNG or JPEG).", path.display()))?;
     p.set_pic_type(PictureType::CoverFront);
     Ok(p)
 }
@@ -541,7 +541,7 @@ fn expected(kind: Kind, field: &str, v: &str, id3v23: bool) -> Result<String, St
 /// read back and compared
 pub fn write(path: &Path, set: &BTreeMap<String, Option<String>>, cover: Option<&CoverSet>) -> Result<(), String> {
     if let Some(k) = set.keys().find(|k| !NAMES.contains(&k.as_str())) {
-        return Err(format!("{k} isn't a tag this writes."));
+        return Err(format!("{k} is not a tag this writes."));
     }
     // an audiobook's author is its artist: both set must agree
     if let (Some(a), Some(b)) = (set.get("artist"), set.get("author")) {
@@ -604,12 +604,12 @@ pub fn write(path: &Path, set: &BTreeMap<String, Option<String>>, cover: Option<
     for (k, v) in set {
         let want = v.as_deref().map(|v| expected(kind, k, v, id3v23)).transpose()?;
         if fields.get(k) != want.as_ref() {
-            return Err(format!("{} didn't read back as it was written ({}).", path.display(), label(k)));
+            return Err(format!("{} did not read back as it was written ({}).", path.display(), label(k)));
         }
     }
     if let Some(pic) = picture {
         if got.as_ref().map(|p| p.data()) != pic.as_ref().map(|p| p.data()) {
-            return Err(format!("{} didn't read back as it was written (its cover).", path.display()));
+            return Err(format!("{} did not read back as it was written (its cover).", path.display()));
         }
     }
     Ok(())
@@ -891,7 +891,7 @@ mod tests {
         assert!(write(&mp3, &set(&[("composer", Some("x"))]), None).is_err());
         assert!(write(&mp3, &set(&[("artist", Some("a")), ("author", Some("b"))]), None).is_err());
         assert!(write(&mp3, &set(&[("track", Some("three"))]), None).is_err());
-        assert!(write(&mp3, &BTreeMap::new(), Some(&CoverSet { path: Some(p.to_string_lossy().into_owned()) })).unwrap_err().contains("isn't a picture"));
+        assert!(write(&mp3, &BTreeMap::new(), Some(&CoverSet { path: Some(p.to_string_lossy().into_owned()) })).unwrap_err().contains("is not a picture"));
         assert_eq!(pair_of("track", "3 of 12").unwrap(), (3, Some(12)));
         std::fs::remove_dir_all(&d).unwrap();
     }

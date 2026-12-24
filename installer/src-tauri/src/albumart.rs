@@ -129,7 +129,7 @@ fn formats(media: &[Medium]) -> String {
 /// alike share a cover
 fn parse_releases(json: &str, artist: &str, album: &str, tracks: Option<u32>) -> Result<Vec<Candidate>, String> {
     let found: Releases =
-        serde_json::from_str(json).map_err(|e| format!("MusicBrainz's answer didn't read: {e}"))?;
+        serde_json::from_str(json).map_err(|e| format!("MusicBrainz's answer did not read: {e}"))?;
     let credit = |r: &Release| r.artist_credit.iter().map(|c| format!("{}{}", c.name, c.joinphrase)).collect::<String>();
     let all = found.releases;
     let matching = |r: &&Release| loose(&r.title) == loose(album) && loose(&credit(r)) == loose(artist);
@@ -188,7 +188,7 @@ struct Image {
 /// Whether the Cover Art Archive's list for a release has a front cover
 fn has_front(json: &str) -> Result<bool, String> {
     let list: CoverList =
-        serde_json::from_str(json).map_err(|e| format!("The Cover Art Archive's answer didn't read: {e}"))?;
+        serde_json::from_str(json).map_err(|e| format!("The Cover Art Archive's answer did not read: {e}"))?;
     Ok(list.images.iter().any(|i| i.front))
 }
 
@@ -210,7 +210,7 @@ fn picture_status(code: u16) -> String {
 fn read(response: Result<ureq::http::Response<ureq::Body>, ureq::Error>, service: &str, status: &dyn Fn(u16) -> String) -> Result<String, String> {
     let mut response = response.map_err(|e| match e {
         ureq::Error::StatusCode(code) => status(code),
-        e => format!("Couldn't reach {service}: {e}"),
+        e => format!("Could not reach {service}: {e}"),
     })?;
     response.body_mut().read_to_string().map_err(|e| format!("Reading {service}'s answer: {e}"))
 }
@@ -265,7 +265,7 @@ struct Book {
 /// The books in Open Library's answer with a cover: those whose title
 /// matches (all, in its order, when none does)
 fn parse_books(json: &str, title: &str) -> Result<Vec<Candidate>, String> {
-    let found: Books = serde_json::from_str(json).map_err(|e| format!("Open Library's answer didn't read: {e}"))?;
+    let found: Books = serde_json::from_str(json).map_err(|e| format!("Open Library's answer did not read: {e}"))?;
     let with_cover: Vec<Book> = found.docs.into_iter().filter(|b| b.cover_i.is_some_and(|c| c > 0)).collect();
     let matching = |b: &Book| loose(&b.title) == loose(title);
     let any = with_cover.iter().any(matching);
@@ -321,7 +321,7 @@ pub fn get(url: &str, cache: &Path) -> Result<PathBuf, String> {
     } else if url.starts_with(COVERS) {
         "Open Library"
     } else {
-        return Err("That isn't a Cover Art Archive or Open Library cover.".into());
+        return Err("That is not a Cover Art Archive or Open Library cover.".into());
     };
     lookup::save_image(url, cache, None, service, &picture_status)
 }

@@ -130,7 +130,7 @@ pub struct Skip {
 
 /// The page looks for these (migration.js, notList)
 const NO_SYSTEM: &str = "ZyperOS has no system for these";
-const UNUSED: &str = "Folders ZyperOS doesn't use";
+const UNUSED: &str = "Folders ZyperOS does not use";
 const NO_GAME: &str = "Box art and videos of no game here, or second copies";
 const SAME_NAMES: &str = "The same names are already there";
 
@@ -200,7 +200,7 @@ const ES_MEDIA: [&str; 21] = [
 /// named for it
 const OWN_ART: [&str; 3] = ["imgs", ".media", ".res"];
 
-const STATES: &str = "Save states from another system don't load in ZyperOS";
+const STATES: &str = "Save states from another system do not load in ZyperOS";
 
 /// Files a game's save may be: battery saves, and the standalone emulators'
 const SAVES: [&str; 9] = ["srm", "sav", "dsv", "eep", "sra", "fla", "mpk", "mcd", "mcr"];

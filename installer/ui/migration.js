@@ -381,7 +381,7 @@
 	// What isn't copied, by reason, each with every path. With games gone through Add Files' lists, those lists say what is
 	// copied: a folder of no system's name whose games were known by what's in them is not here, and a game file that
 	// couldn't be added is
-	const NO_SYSTEM = "ZyperOS has no system for these", UNUSED = "Folders ZyperOS doesn't use";
+	const NO_SYSTEM = "ZyperOS has no system for these", UNUSED = "Folders ZyperOS does not use";
 	let notAt = [], notIs = [], notSaid = "";
 	function notList() {
 		if (!M.plan) return [];
@@ -624,7 +624,7 @@
 
 	// a card this computer can't read: what to do if the computer offers to erase it (the user, 2026-12-21: "they need
 	// to be told to definitely not format or fix the disk")
-	const EXT4_WARN = "If this computer offers to initialize, format or fix this card, don't: it would erase it. Choose " + (isMac ? "Ignore" : "Cancel") + ".";
+	const EXT4_WARN = "If this computer offers to initialize, format or fix this card, do not let it: that would erase the card. Choose " + (isMac ? "Ignore" : "Cancel") + ".";
 	// a system's tile: its handhelds, its card slot (filled when its card is in), its tint
 	function osTile(os, s, extra) {
 		const on = M.from && s && M.from === s, inn = !!s;
@@ -635,7 +635,7 @@
 		const slot = h("span", { class: "imp-slot", "aria-hidden": "true" }, inn ? h("span", { class: "sd" + (zy ? " zy" : " imp-label") }) : null);
 		if (inn && !zy) slot.firstChild.style.setProperty("--hue", hueOf(os));
 		const runs = zy ? "From another handheld, or a ZyperOS backup" : os && RUNS[os] ? "Runs on " + RUNS[os] : "Not recognized";
-		const what = !inn ? "No card inserted" : s.ext4 ? "Don't format it" : (s.card.name || "") + " · " + Math.round(s.card.size_bytes / 1e9) + " GB";
+		const what = !inn ? "No card inserted" : s.ext4 ? "Do not format it" : (s.card.name || "") + " · " + Math.round(s.card.size_bytes / 1e9) + " GB";
 		const t = h("button", { class: "tile imp-os" + (on ? " on" : "") + (inn ? " imp-in" : " imp-out") + (s && s.ext4 ? " imp-ext4" : ""), type: "button", role: "radio", "aria-checked": String(!!on),
 			"data-imp": s ? s.key : "", "aria-disabled": !inn ? "true" : null,
 			"data-tip": (os || "Other card") + "\n" + runs + "\n" + what + (s && s.ext4 ? "\n" + EXT4_WARN : "") + "\nNeeds 2 SD card readers",
@@ -1353,7 +1353,7 @@
 		{ const w = (wfSwap() || M.readers === 1) && toWait() ? "Insert the card you're migrating to" : "Choose the card you're migrating to", e = wfG("to").t; if (e.textContent !== w) e.textContent = w; }
 		{ const w = M.from && M.from.os ? "Remove the " + M.from.os + " card" : "Remove the card you're migrating from", e = wfG("out").t; if (e.textContent !== w) e.textContent = w; }
 		if (wfSwap() && M.from && M.from.card) {
-			if (outStill()) { outSlot.set("out " + M.from.key, () => { const p = picFor(M.from.os, M.from.card); p.classList.add("going-out"); return p; }, "It's backed up. It isn't changed.", false, true); }
+			if (outStill()) { outSlot.set("out " + M.from.key, () => { const p = picFor(M.from.os, M.from.card); p.classList.add("going-out"); return p; }, "It's backed up. It is not changed.", false, true); }
 			else if (outHold) outSlot.set("gone", () => h("span", { class: "sdp none" }), (M.from.os ? M.from.os + " card" : "Card") + " removed");
 		}
 		{ const w = "Choose the " + (PANELS[state.device] ? "panel" : "board"), e = wfG("board").t; if (e.textContent !== w) e.textContent = w; }
@@ -2705,13 +2705,13 @@
 				h("section", {}, h("h3", {}, h("span", { class: "imp-how-n", text: "2" }), "With two SD card readers"),
 					steps([["Insert the " + name + " card and the ZyperOS card."],
 						["Choose the " + name + " card in the Migration tab. Every tab fills from it."],
-						["Turn off anything you don't want copied."],
+						["Turn off anything you do not want copied."],
 						["Click ", chip(SAVE), "."]])),
 				h("section", {}, h("h3", {}, h("span", { class: "imp-how-n", text: "1" }), "With one SD card reader"),
 					steps([["Insert the " + name + " card."],
 						["Click ", chip("Back Up This Card…"), ". The card is copied to this computer, which needs room for it" + (room ? ": " + room : "") + "."],
 						["When the footer says so, remove the " + name + " card and insert the ZyperOS card. The migration reads from the backup from then on."],
-						["Turn off anything you don't want copied."],
+						["Turn off anything you do not want copied."],
 						["Click ", chip(SAVE), ". Afterward, keep the backup or delete it."]]))),
 			// (a card this computer can't read, or none chosen yet)
 			!M.from || M.from.ext4 ? h("p", { class: "imp-how-warn" }, icon("warn"), h("span", { text: EXT4_WARN.replace("this card", "the " + name + " card") })) : "",

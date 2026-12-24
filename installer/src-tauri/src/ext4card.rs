@@ -106,7 +106,7 @@ impl Ext4Card {
     /// The partition `p` of `disk`
     pub fn open<R: Read + Seek + 'static>(disk: R, p: &Ext4Partition) -> Result<Ext4Card, String> {
         let fs = Ext4::load(Box::new(Part { disk, start: p.start, bytes: p.bytes }))
-            .map_err(|e| format!("The card's {} partition couldn't be read: {e}", p.label))?;
+            .map_err(|e| format!("The card's {} partition could not be read: {e}", p.label))?;
         Ok(Ext4Card { fs })
     }
 

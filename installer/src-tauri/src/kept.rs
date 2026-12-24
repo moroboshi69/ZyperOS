@@ -253,7 +253,7 @@ mod tests {
     fn the_pinned_beehive_reads_alike() {
         let t = include_str!("../Cargo.toml");
         let pin = t.lines().find(|l| l.starts_with("beehive = ")).and_then(|l| l.split("rev = \"").nth(1)).and_then(|r| r.split('"').next()).unwrap();
-        assert!(READ_ALIKE.contains(&pin), "{pin} isn't in kept.rs's READ_ALIKE");
+        assert!(READ_ALIKE.contains(&pin), "{pin} is not in kept.rs's READ_ALIKE");
     }
 
     /// A no that was read is kept; a file that couldn't be read is asked again

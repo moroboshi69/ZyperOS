@@ -114,7 +114,7 @@ mod mac {
         if ok(false) || ok(true) {
             Ok(())
         } else {
-            Err(format!("Couldn't unmount {disk}. Close anything that has the card open, and try again."))
+            Err(format!("Could not unmount {disk}. Close anything that has the card open, and try again."))
         }
     }
 
@@ -173,7 +173,7 @@ mod mac {
                 for part in &had {
                     let out = Command::new("diskutil").args(["mount", part]).output();
                     if !out.as_ref().is_ok_and(|o| o.status.success()) {
-                        log_line!("{part} couldn't be mounted again after {disk} wasn't opened: {out:?}");
+                        log_line!("{part} could not be mounted again after {disk} was not opened: {out:?}");
                     }
                 }
                 Err(e)
@@ -213,12 +213,12 @@ mod mac {
             .stdout(unsafe { Stdio::from_raw_fd(theirs_fd) })
             .stderr(Stdio::piped())
             .spawn()
-            .map_err(|e| format!("Couldn't run authopen: {e}"))?;
+            .map_err(|e| format!("Could not run authopen: {e}"))?;
         let fd = receive_fd(&ours);
         let status = child.wait().map_err(|e| format!("authopen: {e}"))?;
         match fd {
             Ok(fd) if status.success() => Ok(unsafe { File::from_raw_fd(fd) }),
-            _ => Err("The card wasn't opened: the password was canceled or not accepted.".into()),
+            _ => Err("The card was not opened: the password was canceled or not accepted.".into()),
         }
     }
 }
@@ -238,7 +238,7 @@ mod linux {
             if is_on(src, dev) {
                 let ok = Command::new("umount").arg(src).status().is_ok_and(|s| s.success());
                 if !ok {
-                    return Err(format!("Couldn't unmount {src} from {dir}. Close anything that has it open."));
+                    return Err(format!("Could not unmount {src} from {dir}. Close anything that has it open."));
                 }
             }
         }
@@ -410,7 +410,7 @@ mod windows_volumes {
                         }
                         continue;
                     }
-                    break Err("Couldn't open one of the card's volumes".to_string());
+                    break Err("Could not open one of the card's volumes".to_string());
                 };
                 let mut n = 0u32;
                 let lock = unsafe { DeviceIoControl(h, FSCTL_LOCK_VOLUME, None, 0, None, 0, Some(&mut n), None) }.is_ok();
@@ -432,7 +432,7 @@ mod windows_volumes {
                 // Either keeps everything else out; with neither, Windows would
                 // mount the volume again or refuse the writes partway through
                 if !lock && !offline && all {
-                    break Err("Couldn't lock the card. Close anything that has it open, and try again.".into());
+                    break Err("Could not lock the card. Close anything that has it open, and try again.".into());
                 }
             }
             if unsafe { FindNextVolumeW(find, &mut name) }.is_err() {

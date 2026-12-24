@@ -569,7 +569,7 @@ pub fn repack_7z(src: &Path, out: &Path, progress: &(dyn Fn(f64) + Sync), cancel
         // Read back: every file there, whole, with the CRC-32 it had
         let mut z = zip::ZipArchive::new(std::fs::File::open(&part).map_err(|e| format!("{e}"))?).map_err(|e| format!("{e}"))?;
         if z.len() != want.len() {
-            return Err("the new .zip doesn't hold every file".into());
+            return Err("the new .zip does not hold every file".into());
         }
         for (name, crc) in &want {
             let mut e = z.by_name(name).map_err(|e| format!("{name}: {e}"))?;
@@ -632,7 +632,7 @@ pub fn unpack_7z(src: &Path, name: &str, out: &Path, progress: &(dyn Fn(f64) + S
             return Err(e);
         }
         if !found {
-            return Err(format!("{name} isn't in it"));
+            return Err(format!("{name} is not in it"));
         }
         w.sync_all().map_err(|e| format!("{e}"))?;
         drop(w);

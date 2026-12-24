@@ -214,13 +214,13 @@ pub fn on_card(card: &crate::cardindex::CardIndex) -> Vec<(&'static str, &'stati
 /// BIOS `key`'s file deleted from the card's Bios folder: the first of its
 /// names there, the one on_card finds and the launcher takes
 pub fn delete_on_card(volume: &Path, key: &str) -> Result<(), String> {
-    let b = ALL.iter().find(|b| b.key == key).ok_or("That BIOS file isn't known.")?;
+    let b = ALL.iter().find(|b| b.key == key).ok_or("That BIOS file is not known.")?;
     let p = b
         .names
         .iter()
         .map(|n| n.split('/').fold(volume.join("Bios"), |p, part| p.join(part)))
         .find(|p| p.is_file())
-        .ok_or("It isn't on the card anymore.")?;
+        .ok_or("It is not on the card anymore.")?;
     crate::unlink::file(&p).map_err(|e| format!("Deleting {}: {e}", p.display()))
 }
 

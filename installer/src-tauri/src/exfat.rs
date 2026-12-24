@@ -281,13 +281,13 @@ impl Volume {
             };
             let (name, parent) = path.split_last().ok_or_else(|| "A file with no name in ZyperOS's folder".to_string())?;
             let parent = *index.get(parent).ok_or_else(|| format!("{} comes before its folder", path.join("/")))?;
-            let units = exfat_name(name).ok_or_else(|| format!("{} isn't a name a card can hold", path.join("/")))?;
+            let units = exfat_name(name).ok_or_else(|| format!("{} is not a name a card can hold", path.join("/")))?;
             let upper: Vec<u16> = units.iter().map(|&c| up.get(c as usize).copied().unwrap_or(c)).collect();
             let clash = folders[parent].names.iter().any(|(other, _)| {
                 other.len() == upper.len() && other.iter().zip(&upper).all(|(&a, &b)| up.get(a as usize).copied().unwrap_or(a) == b)
             });
             if clash {
-                return Err(format!("{} is there twice, for a card that doesn't tell capitals apart", path.join("/")));
+                return Err(format!("{} is there twice, for a card that does not tell capitals apart", path.join("/")));
             }
             folders[parent].names.push((units, child));
             if let Node::Dir(p) = node {

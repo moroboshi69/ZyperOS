@@ -57,7 +57,7 @@ pub(crate) const UPDATE_ROOT: usize = ROOT;
 /// as root.
 pub(crate) fn update_skip(source: &Path) -> Result<u64, String> {
     let device = crate::image::device_of(source).map_err(|e| format!("Reading the image: {e}"))?;
-    let device = device.ok_or("This image isn't ZyperOS for a handheld this installer knows. Nothing was written.")?;
+    let device = device.ok_or("This image is not ZyperOS for a handheld this installer knows. Nothing was written.")?;
     Ok(device.spec().boot_loader_at)
 }
 
@@ -315,7 +315,7 @@ fn run_helper(
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .map_err(|e| format!("Couldn't run pkexec, which asks for the password: {e}"))?;
+        .map_err(|e| format!("Could not run pkexec, which asks for the password: {e}"))?;
     let out = child.stdout.take().expect("piped");
     let mut last = None;
     for line in BufReader::new(out).lines().map_while(Result::ok) {
@@ -335,7 +335,7 @@ fn run_helper(
         (Some(r), _) => r,
         // pkexec's own: 126 the password was dismissed, 127 not authorized
         (None, Some(126)) | (None, Some(127)) => {
-            Err("The card wasn't opened: the password was canceled or not accepted.".into())
+            Err("The card was not opened: the password was canceled or not accepted.".into())
         }
         (None, _) => Err("The helper stopped without saying why.".into()),
     }
@@ -488,8 +488,8 @@ mod tests {
         assert!(matches!(parse_line("checking 20 20"), Some(Line::Progress(Progress::Checking { done: 20, total: 20 }))));
         assert!(matches!(parse_line("pico8 0 2"), Some(Line::Progress(Progress::Pico8 { done: 0, total: 2 }))));
         assert!(matches!(parse_line("ok"), Some(Line::Done(Ok(())))));
-        match parse_line("error This card's partitions aren't where") {
-            Some(Line::Done(Err(e))) => assert_eq!(e, "This card's partitions aren't where"),
+        match parse_line("error This card's partitions are not where") {
+            Some(Line::Done(Err(e))) => assert_eq!(e, "This card's partitions are not where"),
             _ => panic!(),
         }
         assert!(parse_line("something else").is_none());

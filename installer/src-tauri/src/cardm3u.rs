@@ -40,12 +40,12 @@ fn undo(done: &[(PathBuf, PathBuf)], made: &[PathBuf]) -> Result<(), String> {
     let mut first_err = None;
     for (from, to) in done.iter().rev() {
         if let Err(e) = std::fs::rename(to, from) {
-            first_err.get_or_insert(format!("{} couldn't be put back from {}: {e}", from.display(), to.display()));
+            first_err.get_or_insert(format!("{} could not be put back from {}: {e}", from.display(), to.display()));
         }
     }
     for d in made.iter().rev() {
         if let Err(e) = crate::unlink::dir(d) {
-            first_err.get_or_insert(format!("{} couldn't be taken away: {e}", d.display()));
+            first_err.get_or_insert(format!("{} could not be taken away: {e}", d.display()));
         }
     }
     first_err.map_or(Ok(()), Err)
@@ -57,9 +57,9 @@ fn undo(done: &[(PathBuf, PathBuf)], made: &[PathBuf]) -> Result<(), String> {
 /// lists, in one folder of games; the playlist goes in that folder (the
 /// shelf's own at the top)
 pub fn make(volume: &Path, system: &str, name: &str, discs: &[String]) -> Result<Made, String> {
-    let shelf = SHELVES.iter().find(|s| s.tag == system || s.folder == system).ok_or_else(|| format!("{system} isn't a system the card has."))?;
+    let shelf = SHELVES.iter().find(|s| s.tag == system || s.folder == system).ok_or_else(|| format!("{system} is not a system the card has."))?;
     if !shelf.exts.contains(&"m3u") {
-        return Err(format!("{} doesn't take .m3u.", shelf.folder));
+        return Err(format!("{} does not take .m3u.", shelf.folder));
     }
     let name = name.trim();
     if name.is_empty() || name.starts_with('.') || !card_name(&format!(".{name}")) || !card_name(&format!("{name}.m3u")) {
@@ -72,7 +72,7 @@ pub fn make(volume: &Path, system: &str, name: &str, discs: &[String]) -> Result
     let games = cardgames::shelf(volume, shelf.tag, shelf.folder, shelf.exts);
     let mut picked: Vec<&CardGame> = Vec::new();
     for d in discs {
-        let g = games.iter().find(|g| g.file == *d).ok_or_else(|| format!("{d} isn't a game on the card."))?;
+        let g = games.iter().find(|g| g.file == *d).ok_or_else(|| format!("{d} is not a game on the card."))?;
         if g.file.to_lowercase().ends_with(".m3u") {
             return Err(format!("{d} is an .m3u already."));
         }
@@ -108,7 +108,7 @@ pub fn make(volume: &Path, system: &str, name: &str, discs: &[String]) -> Result
         } else {
             let parts = cardgames::game_parts(&root, &g.file, &g.name, false);
             if let Some(gone) = parts.iter().find(|p| p.bytes.is_none()) {
-                return Err(format!("{} names {}, which isn't on the card.", g.file, gone.name));
+                return Err(format!("{} names {}, which is not on the card.", g.file, gone.name));
             }
             parts.into_iter().map(|p| p.name).collect()
         };
@@ -145,7 +145,7 @@ pub fn make(volume: &Path, system: &str, name: &str, discs: &[String]) -> Result
         }
         let at = join(&root, parent(&m3u_rel));
         crate::games::put_many(&[(at, format!("{name}.m3u"), lines.as_bytes())], &mut |_| {}, &|| false, true)?;
-        crate::games::written_out(&root).map_err(|e| format!("The card couldn't be told to write it out: {e}"))
+        crate::games::written_out(&root).map_err(|e| format!("The card could not be told to write it out: {e}"))
     })();
     if let Err(why) = result {
         return Err(match undo(&done, &made) {
@@ -233,7 +233,7 @@ mod tests {
         assert!(make(&d, "GB", "A2", &two()).is_err(), "no .m3u on that shelf");
         assert_eq!(make(&d, "PS1", "A2", &["A (Disc 1).chd".into(), "Sub/C.chd".into()]).unwrap_err(), "The discs are in different folders.");
         // a sheet naming a track that isn't there: refused before anything moves
-        assert!(make(&d, "PS1", "AB", &["A (Disc 1).chd".into(), "B (Disc 1).cue".into()]).unwrap_err().contains("isn't on the card"));
+        assert!(make(&d, "PS1", "AB", &["A (Disc 1).chd".into(), "B (Disc 1).cue".into()]).unwrap_err().contains("is not on the card"));
         assert!(d.join("Roms/PlayStation/A (Disc 1).chd").is_file());
         assert!(!d.join("Roms/PlayStation/.AB").exists() && !d.join("Roms/PlayStation/.A2").exists());
         std::fs::remove_dir_all(&d).unwrap();

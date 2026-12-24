@@ -73,13 +73,13 @@ pub fn save_image(
     }
     let mut response = agent().get(url).call().map_err(|e| match e {
         ureq::Error::StatusCode(code) => status(code),
-        e => format!("Couldn't reach {service}: {e}"),
+        e => format!("Could not reach {service}: {e}"),
     })?;
     let bytes = response
         .body_mut()
         .read_to_vec()
         .map_err(|e| format!("Downloading the picture from {service}: {e}"))?;
-    let ext = image_kind(&bytes).ok_or_else(|| format!("{service} sent something that isn't a picture."))?;
+    let ext = image_kind(&bytes).ok_or_else(|| format!("{service} sent something that is not a picture."))?;
     let path = match dest {
         Some(d) => d.to_path_buf(),
         None => cache.join(cache_name(url)).with_extension(ext),
@@ -180,10 +180,10 @@ pub async fn lookup_picture(app: tauri::AppHandle, path: String) -> Result<tauri
         let p = PathBuf::from(&path);
         let inside = p.parent().is_some_and(|d| d == dir) && p.file_name().is_some_and(|n| !n.to_string_lossy().starts_with('.'));
         if !inside {
-            return Err("That picture isn't one the installer downloaded.".to_string());
+            return Err("That picture is not one the installer downloaded.".to_string());
         }
         let bytes = std::fs::read(&p).map_err(|e| format!("Reading the picture: {e}"))?;
-        image_kind(&bytes).ok_or("That file isn't a picture.")?;
+        image_kind(&bytes).ok_or("That file is not a picture.")?;
         Ok(tauri::ipc::Response::new(bytes))
     })
     .await
@@ -198,7 +198,7 @@ pub fn video_allow(app: tauri::AppHandle, path: String) -> Result<(), String> {
     let p = PathBuf::from(&path);
     let ext = p.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
     if crate::audio::av_of(&ext) != Some(true) || !p.is_file() {
-        return Err("That isn't a video.".to_string());
+        return Err("That is not a video.".to_string());
     }
     app.asset_protocol_scope().allow_file(&p).map_err(|e| format!("Opening the video: {e}"))
 }
@@ -210,7 +210,7 @@ pub fn show_av(path: String) -> Result<(), String> {
     let p = PathBuf::from(&path);
     let ext = p.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
     if !(p.is_dir() || (p.is_file() && crate::audio::av_of(&ext).is_some())) {
-        return Err("That file isn't there anymore.".to_string());
+        return Err("That file is not there anymore.".to_string());
     }
     #[cfg(target_os = "macos")]
     let r = std::process::Command::new("open").arg("-R").arg(&p).spawn();
@@ -239,7 +239,7 @@ pub async fn pick_cover_file(app: tauri::AppHandle) -> Result<Option<CoverPick>,
             crate::pickers::keep(&app, crate::pickers::ART, d);
         }
         let bytes = std::fs::read(&p).map_err(|e| format!("Reading the picture: {e}"))?;
-        let kind = image_kind(&bytes).ok_or("That file isn't a picture.")?;
+        let kind = image_kind(&bytes).ok_or("That file is not a picture.")?;
         let mime = if kind == "png" { "image/png" } else { "image/jpeg" };
         Ok(Some(CoverPick { path: p.to_string_lossy().into_owned(), data: format!("data:{mime};base64,{}", crate::audioconv::base64(&bytes)) }))
     })

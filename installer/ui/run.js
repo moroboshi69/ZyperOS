@@ -50,7 +50,7 @@
 		// (two panels: one over the other, large; a third, ZyperOS's, is the large one over the two side by side; the user, 2026-12-22)
 		tall(run.files && !run.os);
 		const bad = fin ? fin.bad : []; files.bad.hidden = !bad.length;
-		if (files.bad.dataset.n !== String(bad.length) + (fin ? fin.t : "")) { files.bad.dataset.n = String(bad.length) + (fin ? fin.t : ""); files.bad.replaceChildren(...(bad.length ? [h("b", { text: plural(bad.length, "file wasn't copied", "files weren't copied") }), h("ul", {}, ...bad.slice(0, 5).map(([a, w]) => h("li", {}, h("span", { text: String(a).split("/").pop() }), h("small", { text: w }))), bad.length > 5 ? h("li", {}, h("small", { text: "and " + (bad.length - 5).toLocaleString() + " more" })) : "")] : [])); }
+		if (files.bad.dataset.n !== String(bad.length) + (fin ? fin.t : "")) { files.bad.dataset.n = String(bad.length) + (fin ? fin.t : ""); files.bad.replaceChildren(...(bad.length ? [h("b", { text: plural(bad.length, "file was not copied", "files were not copied") }), h("ul", {}, ...bad.slice(0, 5).map(([a, w]) => h("li", {}, h("span", { text: String(a).split("/").pop() }), h("small", { text: w }))), bad.length > 5 ? h("li", {}, h("small", { text: "and " + (bad.length - 5).toLocaleString() + " more" })) : "")] : [])); }
 	}
 	// from side by side to stacked as ZyperOS is done: each panel glides from where it was
 	function tall(on) {
@@ -80,7 +80,7 @@
 			R.over = R.next || { ok: false, os: false, bad: [], said: "", t: Date.now() };
 			// what was copied, under its step; what wasn't is in red there; the end says only what to do next
 			const w = $("finished-what"), txt = w.textContent; w.hidden = R.files && R.over.ok;
-			if (R.files && R.over.ok) rec.textContent = txt.split(/ (?=[\d,]+ games? couldn't be added: |Not copied|Copied without compressing: |No box art for )/)[0].trim();
+			if (R.files && R.over.ok) rec.textContent = txt.split(/ (?=[\d,]+ games? could not be added: |Not copied|Copied without compressing: |No box art for )/)[0].trim();
 		}
 		const hs = X.map((x) => x.li.getBoundingClientRect().top);
 		sh(name); W.hidden = name === "main"; clearInterval(T);
