@@ -116,13 +116,13 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		for (const k of ["music", "menu", "books", "videos"]) {
 			let n = 0, b = 0, f = new Set();
 			for (const it of (zApp.avItems((k)))) for (const t of it.tracks)
-				if (zApp.avOn(k, it, t)) { n++; b += t.bytes; f.add(it.source + "\n" + it.name); }
+				if (zApp.avOn(k, it, t)) { const c = zApp.avBecomes(k, t); n++; b += c ? c.bytes : t.bytes; f.add(it.source + "\n" + it.name); }
 			av[k] = { n, b, f: f.size };
 		}
 		const cant = zApp.cantAdd();
 		const empty = !g.paths.length && !Object.values(av).some((x) => x.f) && !bios.length;
 		const AR = w.__mkArt;
-		const key = JSON.stringify([empty, on.length, gsys, bios.length, msys, av, cant.length, whichOpen, g.scanning, !!g.biosLooked, zApp.mediaOf(), zApp.state.games.media, AR && [AR.on, AR.run && AR.run.at, AR.got.size, AR.miss.size]]);
+		const key = JSON.stringify([empty, on.length, on.reduce((m, x) => m + x.bytes, 0), mediaBytes(), gsys, bios.length, msys, av, cant.length, whichOpen, g.scanning, !!g.biosLooked, zApp.mediaOf(), zApp.state.games.media, AR && [AR.on, AR.run && AR.run.at, AR.got.size, AR.miss.size]]);
 		if (sx.dataset.key === key) return;
 		sx.dataset.key = key;
 		if (empty) {
@@ -149,8 +149,8 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 				// a look that left some missing: each one chosen by itself (the user, 2026-12-21)
 				+ (miss.length && g.biosLooked ? miss.map(([b]) => `<br><button type="button" class="sx-link" data-sx-pick="${b.key}" title="Chooses this file on your computer">Choose ${String((b.names || [])[0] || SN(b.tag) + " BIOS").replace(/&/g, "&amp;").replace(/</g, "&lt;")}…</button>`).join("") : ""), miss.length ? "warn" : "");
 		}
-		const md = zApp.mediaOf(), mw = zApp.state.games.media;
-		const mb = (mw.covers ? md.covers : 0) + (mw.videos ? md.videos : 0);
+		const md = zApp.mediaOf();
+		const mb = mediaBytes();
 		if (md.games) rows += row(px("boxart"), "Box art and game videos", sys(gsys), unit(md.games, "game", "games") + " · " + size(mb), "Each system's images and videos");
 		const avRow = (k, i, n, u1, u2, to) => av[k].f ? row(i, n, unit(av[k].f, "folder", "folders"), unit(av[k].n, u1, u2) + " · " + size(av[k].b), to) : "";
 		rows += avRow("music", px("songs"), "Songs", "song", "songs", "Music");
@@ -169,7 +169,11 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 			}
 		}
 		if (cant.length) rows += row(px("cant-copy"), "Cannot be copied", names(cant.map((x) => x.name), 2), unit(cant.length, "file", "files"), '<button type="button" class="sx-btn">Why?</button>', "bad");
+		// (drawn before: its table only. Compress files' row stays as it is, its slider maybe held)
+		const list = sx.querySelector(".sx-list");
+		if (list) { const n = d.createElement("div"); n.className = "sx-list"; n.innerHTML = rows; list.replaceWith(n); return; }
 		sx.innerHTML = `<div class="sx-drop small"><span class="sx-l"><svg class="sx-plus" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.6" fill="none" stroke="currentColor" stroke-width="1.1"/><path d="M8 4.6v6.8M4.6 8h6.8" stroke="currentColor" stroke-width="1.1" stroke-linecap="round"/></svg><b>Drag more folders here, or add them</b></span>${btns}</div><div class="sx-list">${rows}</div>`;
+		sx.querySelector(".sx-list").before(w.zCompRow());
 	};
 	sx.addEventListener("click", async (e) => {
 		if (e.target.closest("[data-which]")) { whichOpen = !whichOpen; draw(); return; }
@@ -699,9 +703,9 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		const ca = zApp.cantAdd();
 		const noShelf = ca.filter((x) => x.noShelf), other = ca.filter((x) => !x.noShelf);
 		if (noShelf.length) out.push({ where: "This computer", what: "The system for these files is unknown", unit: ["file", "files"], items: noShelf.map((x) => ({ name: nm(x.path), note: dir(x.path) })),
-			none: "Put each file in a folder named after its system, such as SNES or PlayStation, then add that folder." });
+			none: "Put each file in a folder named after its system, such as SNES or PlayStation, inside the folder you added. Then click Look Again.", again: true });
 		if (other.length) out.push({ where: "This computer", what: "Some files cannot be added", unit: ["file", "files"], items: other.map((x) => ({ name: nm(x.path), note: x.why })),
-			none: "These files will not be copied. The reason is shown under each one." });
+			none: "Fix what is shown under each file, then click Look Again. A missing file goes in the same folder. Files you skip will not be copied.", again: true });
 		const bm = biosMissing();
 		if (bm.length) out.push({ where: "BIOS", what: bm.length === 1 ? "A BIOS file is missing" : "BIOS files are missing", unit: ["file", "files"], items: bm.map(([b, n]) => ({ name: SN(b.tag) + " · " + b.names[0], note: n + (n === 1 ? " game will not" : " games will not") + " start without it." })),
 			fixes: [["Add BIOS Files…", "BIOS files added", "addbios"]] });
@@ -1149,7 +1153,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 				// (nothing to fix, or both copies kept: neither is left for later)
 				const wait = steps.filter((st, k) => !res[k] && !st.none && !st.dup && !st.must).length, stop = steps.some((st, k) => st.must && !res[k]), hive = steps.some((st, k) => st.ways && res[k]) ? zApp.picked().filter((x) => x.make === "hive").length : 0;
 				body.innerHTML = `<p class="mk-px-what">Done</p><p class="mk-px-sum">${[stop && "1 must be fixed", fixed && fixed + " fixed", wait && wait + " to fix later"].filter(Boolean).join(" · ")}</p>
-					<div class="mk-px-list">${steps.map((st, k) => `<div class="mk-px-f"><span class="mk-px-fn"><b>${esc(st.what)}</b><small>${[st.must ? "" : st.where, pxCount(st)].filter(Boolean).join(" · ")}</small></span><span class="mk-px-out${res[k] && res[k].fixed ? " ok" : res[k] && res[k].failed ? " bad" : ""}">${res[k] ? esc(res[k].text) : st.must ? "Must be fixed" : st.dup ? "Both kept" : st.none ? "Not changed" : "Fix later"}</span><span class="mk-px-mark ${res[k] && res[k].failed ? "bad" : res[k] && res[k].fixed ? "ok" : "skip"}" aria-hidden="true">${res[k] && res[k].failed ? "✕" : res[k] && res[k].fixed ? "✓" : "–"}</span></div>`).join("")}</div>
+					<div class="mk-px-list">${steps.map((st, k) => `<div class="mk-px-f"><span class="mk-px-fn"><b>${esc(st.what)}</b><small>${[st.must ? "" : st.where, pxCount(st)].filter(Boolean).join(" · ")}</small></span><span class="mk-px-out${res[k] && res[k].fixed ? " ok" : res[k] && res[k].failed ? " bad" : ""}">${res[k] ? esc(res[k].text) : st.must ? "Must be fixed" : st.dup ? "Both kept" : st.none ? "Skipped" : "Fix later"}</span><span class="mk-px-mark ${res[k] && res[k].failed ? "bad" : res[k] && res[k].fixed ? "ok" : "skip"}" aria-hidden="true">${res[k] && res[k].failed ? "✕" : res[k] && res[k].fixed ? "✓" : "–"}</span></div>`).join("")}</div>
 					${hive ? `<div class="mk-px-hive">${w.zProblemTri}<span>${hive === 1 ? "1 game will be a .hive file. It plays" : hive.toLocaleString() + " games will be .hive files. They play"} only in the Beehive cores, which are only in some versions of ZyperOS. Keep your originals.</span></div>` : ""}
 					${steps.some((st, k) => st.where === "SD card" && res[k]) ? `<p class="mk-px-note">Nothing on the SD card is changed until after Review.</p>` : ""}
 					<div class="mk-px-foot"><button type="button" class="mk-px-back">‹ Back</button><span></span><button type="button" class="go mk-px-done">Done</button></div>`;
@@ -1161,13 +1165,14 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 			of.textContent = "Step " + (i + 1) + " of " + steps.length;
 			const single = one >= 0, items = single ? [st.items[one]] : st.items;
 			let fix = "";
-			if (st.none || st.ways) fix = "";
+			if (st.again) fix = `<button type="button" class="go mk-px-do" data-t="Fixed" data-act="again">Look Again</button>`;
+			else if (st.none || st.ways) fix = "";
 			else if (single) fix = `<button type="button" class="go mk-px-do" data-t="${esc(st.done)}">${esc(st.one)}</button>`;
 			else if (st.all && st.items.length > 1) fix = `<button type="button" class="go mk-px-do" data-t="${esc(st.done)}">${esc(st.all)}</button>`;
 			else if (st.all) fix = `<button type="button" class="go mk-px-do" data-t="${esc(st.done)}">${esc(st.one)}</button>`;
 			else fix = st.fixes.map(([l, t, act], k) => `<button type="button" class="${k ? "mk-px-alt" : "go"} mk-px-do" data-t="${esc(t)}"${act ? ` data-act="${act}"` : ""}>${esc(l)}</button>`).join("");
 			card.classList.toggle("must", !!st.must);
-			body.innerHTML = `${st.must ? `<div class="mk-px-stop">${w.zProblemTri}<span><b>${st.where}</b>${st.stop}</span></div>` : `<span class="mk-px-where">${st.where}${st.later ? " · Can be fixed later" : ""}</span>`}
+			body.innerHTML = `${st.must ? `<div class="mk-px-stop">${w.zProblemTri}<span><b>${st.where}</b>${st.stop}</span></div>` : `<span class="mk-px-where">${st.where}${st.later ? " · Can be fixed later" : st.none ? " · Can be skipped" : ""}</span>`}
 				<p class="mk-px-what">${esc(st.what)}</p>
 				<p class="mk-px-sum">${single ? st.unit[0][0].toUpperCase() + st.unit[0].slice(1) + " " + (one + 1) + " of " + st.items.length : pxCount(st)}</p>
 				${st.note ? `<p class="mk-px-note">${esc(st.note)}</p>` : ""}
@@ -1175,7 +1180,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 				${st.ways ? `<div class="mk-px-ways">${st.ways.map((y, k) => `<div class="mk-px-way"><p><b>${esc(y.b)}</b>${esc(y.p)}${y.del ? ` <span class="del">${esc(y.del)}</span>` : ""}</p><button type="button" class="${k ? "mk-px-alt" : "go"}" data-way="${k}">${esc(y.go)}</button></div>`).join("")}</div>` : ""}
 				${st.none ? `<p class="mk-px-none">${esc(st.none)}</p>` : ""}
 				${st.all && st.items.length > 1 && !single ? `<button type="button" class="link mk-px-one">Go through one at a time</button>` : ""}
-				${st.ways && steps.length === 1 ? "" : `<div class="mk-px-foot"><button type="button" class="mk-px-back"${i || one > 0 ? "" : " disabled"}>‹ Back</button><span></span><button type="button" class="mk-px-skip">${st.must ? "Next" : st.dup ? "Keep Both" : st.none ? "Next" : "Fix Later"}</button>${fix}</div>`}`;
+				${st.ways && steps.length === 1 ? "" : `<div class="mk-px-foot"><button type="button" class="mk-px-back"${i || one > 0 ? "" : " disabled"}>‹ Back</button><span></span><button type="button" class="mk-px-skip">${st.must ? "Next" : st.dup ? "Keep Both" : st.none ? "Skip" : "Fix Later"}</button>${fix}</div>`}`;
 			// (Back while he's making a fix: the fix isn't made, and he's home; Skip: it's made at once, as a second Fix)
 			const bk = body.querySelector(".mk-px-back"), sk = body.querySelector(".mk-px-skip");
 			if (bk) bk.onclick = () => { zStop(); go(-1); };
@@ -1193,6 +1198,18 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 			body.querySelectorAll(".mk-px-do").forEach((btn) => btn.onclick = () => {
 				if (btn.dataset.act === "bios") { close(); const t = d.querySelector('#src-row [data-src="bios"], #src-row .src-btn[data-tab="bios"]') || [...d.querySelectorAll("#src-row .src-btn")].find((x) => /BIOS/.test(x.textContent)); if (t) t.click(); return; }
 				if (st.pick) { const left = [...body.querySelectorAll("select")].filter((x) => !x.value).length; if (left) { toast("Choose a system for each file, or Fix Later"); return; } }
+				// the folders looked through again (their watch says which changed: main.rs, scan_games): gone, it is fixed; else what is left
+				if (btn.dataset.act === "again") {
+					btn.textContent = "Looking…"; body.querySelectorAll("button").forEach((x) => { x.disabled = true; });
+					scanGames().then(() => {
+						if (!box.isConnected) return;
+						const now = w.zProblems().find((x) => x.what === st.what);
+						if (!now) return zFix(() => done(btn.dataset.t));
+						const same = now.items.length === st.items.length; steps[i] = now; swap(1);
+						toast(zApp.state.games.error ? String(zApp.state.games.error) : same ? "Nothing has changed" : pxCount(now) + " left");
+					});
+					return;
+				}
 				if (btn.dataset.act === "addbios") {
 					w.zAddBios().then((ok) => { if (!box.isConnected) return; const left = biosMissing(); if (ok && !left.length) return zFix(() => done(btn.dataset.t)); if (ok) { const now = w.zProblems().find((x) => x.where === "BIOS"); if (now) { steps[i] = now; swap(1); return; } } btn.focus({ preventScroll: true }); });
 					return;

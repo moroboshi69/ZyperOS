@@ -883,7 +883,7 @@ function applies(step, card) {
 	if (a === "drive") return ["device", "card", "action", "review"].includes(step);
 	// Basic's Review, after Add Files: Add games' only Review, and New
 	// Install's second (its first, ZyperOS's, comes before Add Files).
-	// Basic compresses nothing
+	// Compression Settings is Advanced's: Basic has the switch and the slider (migration.js, ezDraw)
 	if (step === "summary") return state.basic && (a === "games" || gamesFirst());
 	if (step === "compress" && state.basic) return false;
 	// Add games: the games, and how to compress those that can be
@@ -3161,7 +3161,7 @@ function planFor(card) {
 			games, bytes: games.reduce((n, g) => n + g.bytes, 0),
 			made: games.filter((g) => g.make === "hive" || g.make === "chd").length,
 			zips: games.filter((g) => g.make === "zip" || g.make === "unpack").length,
-			keepDir: (state.games.compress || avChanges()) && !state.basic && state.games.keep ? state.games.keepDir : null, audio: avPicks() };
+			keepDir: (state.games.compress || avChanges()) && state.games.keep ? state.games.keepDir : null, audio: avPicks() };
 	}
 	// (PICO-8 and PortMaster: on Add Files, with the games, after the write)
 	const board = boardFor(state.device, action);
@@ -3181,7 +3181,7 @@ function gamesPlan() {
 		gamesPico8: pico8Sends() ? state.pico8 : null, gamesPm: pmSends(),
 		made: games.filter((g) => g.make === "hive" || g.make === "chd").length,
 		zips: games.filter((g) => g.make === "zip" || g.make === "unpack").length,
-		keepDir: (state.games.compress || avChanges()) && !state.basic && state.games.keep ? state.games.keepDir : null, audio: avPicks() };
+		keepDir: (state.games.compress || avChanges()) && state.games.keep ? state.games.keepDir : null, audio: avPicks() };
 }
 
 // ---- Add games -------------------------------------------------------------
@@ -3224,7 +3224,7 @@ function picked() {
 	// each game's entry kept from the last time, while what it's made from is the same: the choices for every
 	// game (Compress, Basic, the format and quality chosen, the sizes measured) and its own (its game, its own
 	// format and quality). A click then works out only the game it changed, not every one selected
-	const all = [g.compress, state.basic, g.make, g.preset, MEASURED.size].join("\n");
+	const all = [g.compress, g.make, g.preset, MEASURED.size].join("\n");
 	if (PICK.all !== all) { PICK.all = all; PICK.of = new WeakMap(); }
 	const out = addable().filter((x) => g.on.has(x.id)).map((x) => {
 		const own = g.own[x.id], om = own ? own.make : null, op = own ? own.preset : null;
@@ -3766,7 +3766,7 @@ function makeOf(x) {
 	const m = makesOf(x), g = state.games;
 	if (!m.length) return "same";
 	if (!convertible(x)) return m[0];
-	if (!g.compress || state.basic) return m.includes("same") ? "same" : m.find((k) => k !== "same");
+	if (!g.compress) return m.includes("same") ? "same" : m.find((k) => k !== "same");
 	const own = g.own[x.id] && g.own[x.id].make;
 	if (own && m.includes(own)) return own;
 	return m.includes(g.make) ? g.make : m.find((k) => k === "hive" || k === "chd");
@@ -4439,8 +4439,8 @@ function removeGamePath(path) {
 
 // ---- Add Files, Basic --------------------------------------------------------
 // The default Add Files: a tile for each kind of file, each one Add; no
-// list, no compression (makeOf copies each game as it is, a .7z repacked as
-// a .zip where its shelf needs one). Every game found is copied but those
+// list, one switch for compression (a .7z is repacked as a .zip where its
+// shelf needs one). Every game found is copied but those
 // the card has; one with no system found is left out, and said so on its
 // tile. Its Review (renderSummary) says what goes, and what can't
 
@@ -4457,7 +4457,7 @@ const BASIC_ICON = {
 };
 // Review's rows: Add Files' pixel icons (px/, tools/design-files.py), at
 // 20 px, one pixel a cell; the line mark for a row with none (PICO-8, PortMaster)
-const SUM_PX = { games: "cart", bios: "bios", music: "songs", menu: "menu-music", books: "audiobook", videos: "video", art: "boxart" };
+const SUM_PX = { games: "cart", bios: "bios", music: "songs", menu: "menu-music", books: "audiobook", videos: "video", art: "boxart", compress: "compress" };
 function sumIcon(k) {
 	if (!SUM_PX[k]) return basicIcon(k);
 	return h("img", { class: "px sum-px", src: "px/" + SUM_PX[k] + ".png", width: 20, height: 20, alt: "" });
@@ -4508,7 +4508,7 @@ function basicSaid(card) {
 	if (!n) return "";
 	const room = gamesFirst() && card ? gamesRoom(card) : null;
 	const free = room ? (room.exact ? "" : "~ ") + size(room.bytes) + " for games" : card && card.free_bytes != null ? freeSaid(roomLeft(card)) : "";
-	return size(basicBytes()) + " to copy" + (free ? " · " + free : "")
+	return (window.zCompSaid && window.zCompSaid() ? "~ " : "") + size(basicBytes()) + " to copy" + (free ? " · " + free : "")
 		+ (state.step === "summary" && state.install ? " · copied once ZyperOS is installed" : "");
 }
 
@@ -4625,6 +4625,8 @@ function renderSummary(card) {
 		rows.push(row("art", "Box art", (found ? "Found beside the games" : "None found beside the games") + (g.dlArt ? (found ? "; the rest downloaded while copying" : "; downloaded while copying") : ""),
 			found ? size(mediaBytes()) : ""));
 	}
+	const comp = window.zCompSaid();
+	if (comp) rows.push(row("compress", "Compression", comp[0], comp[1]));
 	// (the games' folders, as Restore last session filled them in: a Restored tag, until they're changed)
 	for (const r of rows) r[4] = r[0] === "games" && restoredAs("files");
 	const t = $("sum-table"), tk = JSON.stringify(rows);
@@ -4750,7 +4752,7 @@ function avWont(k) {
 // file, "keep" or "<format>-<kbps>"; Menu Music's files it can't play,
 // converted ("leave": left out); Videos made to fit a box. A file at or
 // under the bitrate chosen is kept as it is; a conversion never goes above
-// the file's own. Basic compresses nothing
+// the file's own. Basic converts none its part can't play
 // (copied as they are until compressing is turned on, the user, 2026-12-21; files the menu can't play are still converted)
 state.av.cz = { copy: true, lossless: "ogg-256", lossy: "keep", books: "keep", menu: "mp3-192", video: "fit" };
 // the rows opened on the page; the handheld's screen, for Fit the screen
@@ -4783,7 +4785,6 @@ function avBox() {
 // 2,500) and its sound at 128
 function avBecomes(k, t) {
 	const c = state.av.cz;
-	if (state.basic) return null;
 	if (t.wont) {
 		if (!avConverts(t)) return null;
 		const [fmt, br] = c.menu.split("-");
@@ -6780,7 +6781,7 @@ function roomLeft(c) {
 	return c.free_bytes == null ? null : c.free_bytes + cardFreed();
 }
 const freeSaid = (n) => size(n) + (!gamesFirst() && cardFreed() ? " free after deletions" : " free");
-// Whether anything added can be compressed: the step Advanced would have (Easy has none)
+// Whether anything added can be compressed: the step Advanced would have
 function canCompress() {
 	const was = state.basic;
 	state.basic = false;

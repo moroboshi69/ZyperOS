@@ -684,3 +684,20 @@ body.mig-pick #games-table .gt-head > .mk-sth { visibility: hidden; }
 @media (max-height: 700px) { .step[data-step="games"] > :is(.pb-w, #mk-noterow, #gt-tools) { transition: height .5s var(--slide), min-height .5s var(--slide), margin .5s var(--slide), padding .5s var(--slide), opacity .25s, visibility .3s, grid-template-rows .5s var(--slide); } }
 .step[data-step="games"] > .ct-up { height: 0 !important; min-height: 0 !important; margin-block: 0 !important; padding-block: 0 !important; opacity: 0; visibility: hidden; overflow: hidden; pointer-events: none; }
 @media (prefers-reduced-motion: reduce) { .step[data-step="games"] > :is(.pb-w, #mk-noterow, #gt-tools) { transition: none; } }
+
+/* Compress files on Add Files: Easy's row above its table, with the migration's slider under it; Advanced's switch on the
+   line above its list, in place of the line's words (migration.js, ezDraw) */
+.co { margin-top: 14px; border: var(--frame) solid var(--edge); border-radius: var(--radius-row); padding: 0 18px; }
+.co-row { display: flex; align-items: center; gap: 12px; min-height: 58px; }
+.co-row .co-say { flex: 1; color: var(--text-soft); }
+.co-say.saved { color: var(--accent-ink) !important; }
+.co-more.on { margin-bottom: 0; }
+.co .sl-in { padding-top: 30px; transition: padding .5s var(--slide); }
+.co .sl-in:has(.sl-fit.none) { padding-top: 4px; }
+#mk-noterow { min-height: 26px; }
+#mk-noterow > .co-adv { display: none; }
+#mk-noterow.co-on > .co-adv { display: inline-flex; align-items: center; gap: 10px; white-space: nowrap; margin-right: auto; }
+#mk-noterow.co-on > #mk-viewnote { display: none; }
+.co-adv .co-say { min-width: 62px; color: var(--text-soft); }
+.co-adv .link { min-height: 0; padding: 0; }
+@media (max-width: 860px) { .co-adv .co-say:not(.saved) { display: none; } }

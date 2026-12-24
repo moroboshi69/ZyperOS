@@ -1563,7 +1563,12 @@
 	// ---- &slide: one slider for everything
 	const slMine = (id) => { const o = state.games.own[id]; return !!o && !o.auto && !!(o.make || o.preset); };
 	const slOwn = () => Object.keys(state.games.own).filter(slMine).length + state.av.czAlbum.size;
-	const slBusy = () => !state.games.scan || state.games.scanning || state.games.mediaLooking || avLooking() || mediaShares.wait > 0 || !!(shares && shares.of === M.plan && shares.wait);
+	// the same slider on Add Files, outside a migration (Easy): its own state, and the files and the room of that page
+	const EZ = { slide: false, slideN: null, slideV: null, slideSig: "", slideKey: "" };
+	const slOf = () => M.picked ? M : EZ;
+	const slNeed = () => M.picked ? need() : basicBytes();
+	const slFree = () => M.picked ? free() : roomLeft(selected());
+	const slBusy = () => (M.picked || state.games.paths.length > 0) && !state.games.scan || state.games.scanning || state.games.mediaLooking || avLooking() || mediaShares.wait > 0 || !!(shares && shares.of === M.plan && shares.wait);
 	const slReady = () => { if (slBusy()) return false; const [a, b] = zMeasDone(); return a >= b; };
 	const slWait = () => { if (slBusy()) return "Calculating space…"; const [a, b] = zMeasDone(); return "Calculating space…" + (b > 1 ? ` ${a} of ${b}` : ""); };
 	// everything the slider can do, in the order it does it: each step's most saved first
@@ -1575,14 +1580,15 @@
 	let slP = null, slK = "";
 	function slPlan() {
 		const g = state.games, m = g.media, cz = state.av.cz;
-		const k = JSON.stringify([g.scan && g.scan.id, picked().map((x) => x.id), avPicks().length, M.on, M.sys, mediaShares.covers, mediaShares.videos, g.encoder, Object.entries(g.own).filter(([id]) => slMine(id)), [...state.av.czAlbum], zMeasDone()]);
+		const k = JSON.stringify([g.scan && g.scan.id, picked().map((x) => x.id), avPicks().length, M.on, M.sys, mediaShares.covers, mediaShares.videos, g.encoder, Object.entries(g.own).filter(([id]) => slMine(id)), [...state.av.czAlbum], zMeasDone(),
+			M.picked || [m.covers, m.videos, g.artOff.size, mediaOf(), avPicks().reduce((n, x) => n + x.bytes, 0), biosPicks().length, extrasBytes()]]);
 		if (k === slK) return slP;
 		const was = [g.compress, g.make, g.preset, { ...cz }, { ...m }, g.own], mem = memo;
 		const mine = Object.fromEntries(Object.entries(g.own).filter(([id]) => slMine(id)));
-		const list = picked().map((x) => x.game).filter((x) => convertible(x) && !slMine(x.id) && makesOf(x).includes("same"));
+		const list = picked().map((x) => x.game).filter((x) => (M.picked || x.card !== "same") && convertible(x) && !slMine(x.id) && makesOf(x).includes("same"));
 		// (the games' part held still, all as they are: what the rest saves is read off the total)
 		g.compress = true; g.own = { ...mine }; for (const x of list) g.own[x.id] = { make: "same", auto: true };
-		const total = () => { memo = {}; return need(); };
+		const total = () => { memo = {}; return slNeed(); };
 		slArt(0); slAv({}); const base = total(), acts = [], add = (step, l) => acts.push(...l.filter((a) => a.save > 0).sort((a, b) => b.save - a.save));
 		const at = new Map(list.map((x) => [x.id, x.bytes])), to = (x, make, preset) => { const b = estimateOf(x, make, preset), save = at.get(x.id) - b; if (save > 0) at.set(x.id, b); return { what: "game", id: x.id, make, preset, save }; };
 		let now = base; const av = {};
@@ -1606,10 +1612,12 @@
 	const slAll = () => { const p = slPlan(); return p.sum[p.sum.length - 1]; };
 	// how many steps free that much; and just enough to fit, null when nothing is
 	const slSteps = (v) => { const p = slPlan(); const n = p.sum.findIndex((x) => x >= v - 1); return n < 0 ? p.acts.length : n; };
-	const slJust = () => { const p = slPlan(), f = free(); if (f == null || p.base <= f) return 0; const over = p.base - f; return over > slAll() ? null : slSteps(over + 1); };
+	const slJust = () => { const p = slPlan(), f = slFree(); if (f == null || p.base <= f) return 0; const over = p.base - f; return over > slAll() ? null : slSteps(over + 1); };
 	// at the start: just enough; with room for everything, all that loses nothing; never enough, all it can
-	const slStart = () => { const n = slJust(), p = slPlan(); return n == null ? p.acts.length : n || p.acts.filter((a) => a.step === 1).length; };
+	// (on Add Files it was turned on by hand, to make everything smaller: music, videos and artwork too, as Balanced does)
+	const slStart = () => { const n = slJust(), p = slPlan(); if (!M.picked) return n == null ? p.acts.length : Math.max(n, p.acts.filter((a) => a.step <= 2).length); return n == null ? p.acts.length : n || p.acts.filter((a) => a.step === 1).length; };
 	const slSig = () => { const g = state.games, m = g.media; return JSON.stringify([g.compress, g.make, g.preset, state.av.cz, m.coverShrink, m.coverLevel]); };
+	let ezIn = false;
 	function slApply(n) {
 		const p = slPlan(), g = state.games, av = {}; let art = 0;
 		const own = Object.fromEntries(Object.entries(g.own).filter(([id]) => slMine(id)));
@@ -1619,8 +1627,9 @@
 		// setting of its own isn't in the slider's list, so it keeps it)
 		const hives = p.list.map((x) => own[x.id]).filter((o) => o.make === "hive"), small = hives.filter((o) => o.preset === "smallest").length;
 		g.own = own; g.compress = n > 0 || slOwn() > 0; g.make = hives.length ? "hive" : "chd"; g.preset = small * 2 > hives.length ? "smallest" : "handheld";
-		window.zArt(art); slArt(art); slAv(av);
-		M.slideN = n; M.slideSig = slSig(); M.slideKey = slK;
+		// (setting the artwork redraws the page: ezKeep waits until all of it is set)
+		ezIn = true; window.zArt(art); slArt(art); slAv(av); ezIn = false;
+		Object.assign(slOf(), { slideN: n, slideSig: slSig(), slideKey: slK });
 		// (inside a redraw, the lists it had worked out are from before)
 		if (memo) memo = {};
 	}
@@ -1630,11 +1639,11 @@
 		const last = new Map(done.filter((a) => a.what === "game").map((a) => [a.id, a.make])), all = p.list.length;
 		const chd = [...last.values()].filter((x) => x === "chd").length, hive = last.size - chd;
 		const has = (f) => done.some(f), rest = [has((a) => a.what === "av" && ["lossless", "lossy", "menu"].includes(a.kind)) && "music", has((a) => a.kind === "books") && "audiobooks", has((a) => a.kind === "video") && "videos", has((a) => a.what === "art") && "artwork"].filter(Boolean);
-		const w = [last.size && (last.size === all ? (all === 1 ? "1 game" : "All " + all + " games") : last.size + " of " + all + " games"), ...rest].filter(Boolean);
+		const w = [last.size && (last.size === all ? (all === 1 ? "1 game" : all === 2 ? "Both games" : "All " + all + " games") : last.size + " of " + all + " games"), ...rest].filter(Boolean);
 		const s = w.length > 1 ? w.slice(0, -1).join(", ") + " and " + w[w.length - 1] : w[0];
 		return [s[0].toUpperCase() + s.slice(1) + " compressed. " + (step < 2 ? "No quality lost." : step < 4 ? "Hard to notice on the handheld." : "Made for a small screen and speaker."), hive];
 	}
-	window.zSlide = () => M.picked && M.slide && state.step === "imp-sum" && !slBusy();
+	window.zSlide = () => (M.picked ? M.slide && state.step === "imp-sum" : EZ.slide && state.screen === "main" && ["games", "summary"].includes(state.step)) && !slBusy();
 	let slEl = null, slAnim = false;
 	function slTurn(stay) {
 		sfx("tap");
@@ -1656,45 +1665,114 @@
 			h("span", { class: "sum-v" }, h("span", { class: "sl-what", text: "Games, audio, video, artwork" }), rowButton("compress", "Compression Settings…", "Compression Settings")),
 			h("span", { class: "sum-s" }));
 	}
-	function slPanel() {
-		if (slEl) return slEl;
+	function slMake() {
 		const r = h("input", { type: "range", id: "sl-r", min: "0", max: "100", step: "1", "aria-label": "Size of the files, compressed" });
-		slEl = h("div", { class: "sl" }, h("div", { class: "sl-in" }, h("button", { type: "button", class: "sl-fit", tabindex: "-1" }, "Just enough to fit"), r,
+		const el = h("div", { class: "sl" }, h("div", { class: "sl-in" }, h("button", { type: "button", class: "sl-fit", tabindex: "-1" }, "Just enough to fit"), r,
 			h("div", { class: "sl-ends" }, h("span", {}, h("b", { text: "Smallest" }), h("i")), h("span", { class: "sl-now" }), h("span", {}, h("b", { text: "Original size" }), h("i")))),
 			h("p", { class: "sl-d" }), h("p", { class: "sl-h" }), h("p", { class: "sl-own" }));
 		// (smaller to the left, as every compression slider here and in Beehive: the user, 2026-12-22, twice. A place on it is a
 		// share of all it can save, so an inch of it is as many MB anywhere)
 		// (kept as its place on the slider: what each place saves changes as the games are measured)
-		r.addEventListener("input", () => { M.slideV = (100 - r.value) / 100; slApply(slSteps(M.slideV * slAll())); render(); });
-		slEl.querySelector(".sl-fit").addEventListener("click", () => { if (r.disabled) return; M.slideV = null; slApply(slStart()); render(); r.focus({ preventScroll: true }); });
+		r.addEventListener("input", () => { const z = slOf(); z.slideV = (100 - r.value) / 100; slApply(slSteps(z.slideV * slAll())); render(); });
+		el.querySelector(".sl-fit").addEventListener("click", () => { if (r.disabled) return; slOf().slideV = null; slApply(slJust() || slStart()); render(); r.focus({ preventScroll: true }); });
+		return el;
+	}
+	function slPanel() {
+		if (slEl) return slEl;
+		slEl = slMake();
 		if (slAnim) { slAnim = false; const el = slEl; requestAnimationFrame(() => { const hh = el.offsetHeight; if (hh) el.animate([{ height: "0px", opacity: 0, overflow: "clip" }, { height: hh + "px", opacity: 1, overflow: "clip" }], { duration: 420, easing: SPRING }); }); }
 		return slEl;
 	}
 	// what changes as it slides, written in place: the slider itself is never drawn again under the pointer
 	function slDraw() {
 		if (!slEl || !slEl.isConnected) return;
-		const sec = S["imp-sum"], r = slEl.querySelector("input"), ready = slReady(), f = free(), say = (el, t) => { if (el.textContent !== t) el.textContent = t; }, el = (c) => slEl.querySelector(c);
-		if (!ready) setTimeout(measureNext, 0);
-		const custom = ready && M.slideN != null && slSig() !== M.slideSig;
-		// at first, and whenever what's copied or its size changes: just enough again, or as much as was asked for
-		if (ready && !custom) { slPlan(); if (M.slideN == null || M.slideKey !== slK) slApply(M.slideV == null ? slStart() : slSteps(M.slideV * slAll())); }
-		const p = ready ? slPlan() : null, n = M.slideN, all = ready ? slAll() : 0, just = ready ? slJust() : null, own = ready ? slOwn() : 0;
-		const pos = (k) => all ? p.sum[k] / all * 100 : 0;
-		r.disabled = !ready || !all;
-		if (ready && n != null) { const v = 100 - Math.round(M.slideV == null ? pos(n) : M.slideV * 100); if (+r.value !== v && document.activeElement !== r || M.slideV == null) r.value = String(v); }
-		slEl.classList.toggle("wait", !ready);
-		const mk = el(".sl-fit"); mk.classList.toggle("none", !just); if (just) { const x = 1 - pos(just) / 100; mk.style.left = `calc(8px + (100% - 16px) * ${x.toFixed(4)})`; mk.style.setProperty("--x", (-100 * Math.min(1, Math.max(0, x))).toFixed(1) + "%"); mk.style.setProperty("--p", (100 * x).toFixed(1) + "%"); }
-		const [e0, e1] = slEl.querySelectorAll(".sl-ends i"); say(e0, p ? "~ " + gb(p.base - all) : "…"); say(e1, p ? gb(p.base) : "…");
-		const t = ready ? need() : 0, now = el(".sl-now"); say(now, ready ? "~ " + gb(t) + (f == null ? "" : t <= f ? " · fits" : " · " + gb(t - f) + " larger than what the card can hold") : ""); now.classList.toggle("over", ready && f != null && t > f);
-		const [d, hive] = !ready ? [slWait(), 0] : custom ? ["Custom, set in Compression Settings. Moving the slider replaces it.", 0] : slSay(n);
-		say(el(".sl-d"), d);
-		say(el(".sl-h"), ready && picked().some((x) => x.make === "hive") ? window.zHiveLine() : "");
-		el(".sl-h").classList.toggle("bad", ready && window.zHiveBad());
-		say(el(".sl-own"), own && !custom ? own + (own === 1 ? " file keeps its" : " files keep their") + " own setting from Compression Settings." : "");
+		const sec = S["imp-sum"], say = (el, t) => { if (el.textContent !== t) el.textContent = t; }, { ready, p, t, f } = slWrite(slEl);
 		if (ready) for (const [k, , , total] of kinds()) { const e = sec.querySelector(`[data-imp-on="${k}"]`); if (e) say(e.closest(".sum-row").querySelector(".sum-s"), total); }
 		const saved = p ? p.base - t : 0; say(sec.querySelector("[data-one-comp]").closest(".sum-row").querySelector(".sum-s"), saved > 5e5 ? "↓ " + gb(saved) : "");
 		if (ready && fitDone) { const done = fitDone; fitDone = null; done(f == null || t <= f); }
 	}
+	// at first, and whenever what's copied or its size changes: just enough again, or as much as was asked for
+	const slCustom = () => slOf().slideN != null && slSig() !== slOf().slideSig;
+	function slKeep() { const z = slOf(); slPlan(); if (z.slideN == null || z.slideKey !== slK) slApply(z.slideV == null ? slStart() : slSteps(z.slideV * slAll())); }
+	function slWrite(slEl) {
+		const z = slOf(), r = slEl.querySelector("input"), ready = slReady(), f = slFree(), say = (el, t) => { if (el.textContent !== t) el.textContent = t; }, el = (c) => slEl.querySelector(c);
+		if (!ready) setTimeout(measureNext, 0);
+		const custom = ready && slCustom();
+		if (ready && !custom) slKeep();
+		const p = ready ? slPlan() : null, n = z.slideN, all = ready ? slAll() : 0, just = ready ? slJust() : null, own = ready ? slOwn() : 0;
+		const pos = (k) => all ? p.sum[k] / all * 100 : 0;
+		r.disabled = !ready || !all;
+		if (ready && n != null) { // (set on Compression Settings: where what it saves is)
+			const v = 100 - Math.round(custom ? all ? Math.min(100, Math.max(0, (p.base - slNeed()) / all * 100)) : 0 : z.slideV == null ? pos(n) : z.slideV * 100); if (+r.value !== v && document.activeElement !== r || z.slideV == null) r.value = String(v); }
+		slEl.classList.toggle("wait", !ready);
+		const mk = el(".sl-fit"); mk.classList.toggle("none", !just); if (just) { const x = 1 - pos(just) / 100; mk.style.left = `calc(8px + (100% - 16px) * ${x.toFixed(4)})`; mk.style.setProperty("--x", (-100 * Math.min(1, Math.max(0, x))).toFixed(1) + "%"); mk.style.setProperty("--p", (100 * x).toFixed(1) + "%"); }
+		const [e0, e1] = slEl.querySelectorAll(".sl-ends i"); say(e0, p ? "~ " + gb(p.base - all) : "…"); say(e1, p ? gb(p.base) : "…");
+		const t = ready ? slNeed() : 0, now = el(".sl-now"); say(now, ready ? "~ " + gb(t) + (f == null ? "" : t <= f ? " · fits" : " · " + gb(t - f) + " larger than what the card can hold") : ""); now.classList.toggle("over", ready && f != null && t > f);
+		const [d, hive] = !ready ? [slWait(), 0] : custom ? ["Custom settings. Moving the slider replaces them.", 0] : slSay(n);
+		say(el(".sl-d"), d);
+		say(el(".sl-h"), ready && picked().some((x) => x.make === "hive") ? window.zHiveLine() : "");
+		el(".sl-h").classList.toggle("bad", ready && window.zHiveBad());
+		say(el(".sl-own"), own && !custom ? own + (own === 1 ? " file keeps its" : " files keep their") + " own setting from Compression Settings." : "");
+		return { ready, p, t, f, all };
+	}
+
+	// ---- Compress files on Add Files (the user, 2026-12-24: "available in both, and easy to find, but optional"): Easy's
+	// row with the slider under it, Advanced's switch on the line above its list. One setting with Compression Settings'
+	// three switches: turned on, all three are; on while any of them is
+	const canComp = () => pickedConvertible().length > 0 || avPicks().length > 0 || mediaOf().covers + mediaOf().videos > 0;
+	function ezTurn() {
+		sfx("tap");
+		const g = state.games;
+		if (EZ.slide) {
+			for (const [id, o] of Object.entries(g.own)) if (o.auto) delete g.own[id];
+			ezIn = true; compOff(); window.zArt(0); ezIn = false;
+			Object.assign(EZ, { slide: false, slideN: null, slideV: null, slideSig: "" });
+		} else {
+			// (on at once, so Compression Settings opened next shows it; the slider's own, game by game, once the sizes are known)
+			g.compress = true; g.make = "chd"; g.preset = "handheld";
+			ezIn = true; window.zArt(2); slArt(2); slAv(window.zAVQ[2][2]); ezIn = false;
+			Object.assign(EZ, { slide: true, slideN: null, slideV: null, slideSig: slSig() });
+		}
+		render();
+	}
+	// before Add Files and Easy's Review are drawn: what was changed on Compression Settings taken in, the slider's place kept
+	function ezKeep() {
+		if (ezIn || M.picked || state.screen !== "main" || !["games", "summary"].includes(state.step)) return;
+		const mine = slSig() === EZ.slideSig;
+		if (EZ.slide && !mine && !compOn()) Object.assign(EZ, { slide: false, slideN: null, slideV: null, slideSig: "" });
+		else if (compOn() && !mine && (!EZ.slide || EZ.slideN == null)) Object.assign(EZ, { slide: true, slideN: 0, slideV: null, slideSig: "" });
+		if (!EZ.slide) return;
+		askShares();
+		if (!slReady()) return void setTimeout(measureNext, 0);
+		if (!slCustom()) slKeep();
+	}
+	const ezSettings = () => { sfx("tap"); state.basic = false; go("compress"); };
+	const ezSwitch = () => h("button", { type: "button", class: "sw", role: "switch", "aria-label": "Compress files", onclick: ezTurn });
+	const ezSl = slMake(), ezMore = h("div", { class: "pb-w co-more" }, h("div", {}, ezSl));
+	const ezEasy = h("div", { class: "co" }, h("div", { class: "co-row" }, ezSwitch(), icon("compress"), h("b", { text: "Compress files" }), h("span", { class: "co-say" }),
+		h("button", { type: "button", class: "src-btn co-set", text: "Compression Settings…", onclick: ezSettings })), ezMore);
+	const ezAdv = h("span", { class: "co-adv" }, ezSwitch(), icon("compress"), h("b", { text: "Compress files" }), h("span", { class: "co-say" }),
+		h("button", { type: "button", class: "link co-set", text: "Compression Settings…", onclick: ezSettings }));
+	// (Easy's table draws itself around it: addfiles.js)
+	window.zCompRow = () => ezEasy;
+	function ezDraw() {
+		const g = state.games, row = $("mk-noterow"), here = state.screen === "main" && state.step === "games" && !M.picked, can = here && canComp(), wait = here && slBusy();
+		const adv = here && !state.basic && g.view === "add" && (can || wait);
+		if (row) { if (ezAdv.parentElement !== row) row.prepend(ezAdv); row.classList.toggle("co-on", adv); }
+		if (!here) return;
+		const on = EZ.slide && (can || wait), w = on ? slWrite(ezSl) : null, saved = w && w.p ? w.p.base - w.t : 0;
+		const text = !can && !wait || w && w.ready && !w.all ? "Nothing to compress" : !on ? "" : !w.ready ? slWait() : saved > 5e5 ? "↓ " + gb(saved) : "Original size";
+		for (const [e, off] of [[ezEasy, "Optional. Makes files smaller."], [ezAdv, "Optional"]]) {
+			const sw = e.querySelector(".sw"), s = e.querySelector(".co-say"), t = text || off;
+			sw.setAttribute("aria-checked", String(on)); sw.disabled = !can && !wait;
+			if (s.textContent !== t) s.textContent = t;
+			s.classList.toggle("saved", saved > 5e5);
+			e.querySelector(".co-set").hidden = !can;
+		}
+		ezMore.classList.toggle("on", on); ezMore.inert = !on;
+	}
+	// for Easy's Review and its footer: what is compressed and how much smaller it all is, null when nothing is
+	window.zCompSaid = () => { if (M.picked || !compOn()) return null; const saved = compSaved() + (M.adv ? 0 : mediaBytesFull() - mediaBytes()); return saved > 5e5 ? [compWhat(), "↓ " + gb(saved)] : null; };
 
 	// Compress to Fit (problems.js): the slider on, at just enough. Whether everything then fits, once the sizes are known (slDraw)
 	let fitDone = null;
@@ -1953,7 +2031,9 @@
 		throughLists();
 		if (M.picked && M.adv) { artShares(); askShares(); }
 		follow();
+		ezKeep();
 		rn();
+		ezDraw();
 		if (state.step === "imp-review") { S["imp-review"].hidden = true; S["imp-sum"].hidden = false; if (!S["imp-sum"].firstChild) drawSum(); $("note-last").textContent = ""; }
 		if (M.picked || ["games", "device", "action"].includes(state.step)) lookAtCards();
 		const on = IMP.includes(state.step) && state.screen === "main";

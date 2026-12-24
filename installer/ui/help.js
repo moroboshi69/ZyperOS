@@ -73,9 +73,11 @@
 			{ t: "Add your games", how: () => "Click " + adds() + " and choose the folders with your games.", done: () => !noGames() },
 			{ t: "Choose what's copied", how: () => "Only selected rows are copied. A system's checkbox selects all its games.", done: () => !noGames() && nextOn() },
 			{ t: "Look for ⚠", how: () => "It marks something missing, like a BIOS file. Click it to see what.", done: null },
+			{ t: "Make files smaller", how: () => "Optional. Turn on 'Compress files'. 'Compression Settings…' has the choices.", done: null },
 			{ t: "Music, BIOS and box art", how: () => "Each has a tab at the top: 'Audio and Video', 'BIOS', 'Artwork'.", done: null },
 			next] : [
 			{ t: "Add your games", how: () => "Click " + chip("Add Folders…", ".go[data-sx-add]") + " and choose the folders with your games, music and videos. They're sorted for you.", done: () => !noGames() },
+			{ t: "Make files smaller", how: () => "Optional. Turn on 'Compress files', then move the slider to choose how small.", done: null },
 			{ t: "Box art", how: () => "Select 'Download missing box art' for covers.", done: null },
 			next],
 		compress: () => migrating() ? [
