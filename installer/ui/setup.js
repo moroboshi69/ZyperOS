@@ -20,7 +20,7 @@
 	const migPic = (...l) => h("span", { class: "su-mig-p", "aria-hidden": "true" }, ...l);
 	const askMig = (then) => askTwo("Migrating from another operating system?", [
 		{ on: false, pic: migPic(Z.sdPic("ZyperOS")), name: "Not migrating", what: "Installs, updates, or adds files to a ZyperOS card." },
-		{ on: true, pic: migPic(Z.sdPic("NextUI"), goDots(), Z.sdPic("ZyperOS")), name: "Migrate", what: "Copies games, saves, and settings from another system's card or a card backup." },
+		{ on: true, pic: migPic(Z.sdPic("NextUI"), goDots(), goInto(Z.sdPic("ZyperOS"))), name: "Migrate", what: "Copies games, saves, and settings from another system's card or a card backup." },
 	], Z.M.asked ? Z.newCard() : null, (on) => { Z.migrate(on); then(); });
 	const mig = line("su-mig-b", "Migrating from another operating system", () => Z.migrate(false), () => askMig(() => {}));
 	addEventListener("click", (e) => {

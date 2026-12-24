@@ -2787,6 +2787,14 @@ function goDots(cls) {
 	e.style.setProperty("--t", -(performance.now() % 1600) + "ms");
 	return e;
 }
+// What they go into takes each one in: it swells and glows as a dot gets there (.go-in), by the same clock. `el` is the
+// picture, or something with the picture in it
+function goInto(el) {
+	const e = el.matches(".sdp") ? el : el.querySelector(".sdp") || el;
+	e.classList.add("go-in");
+	e.style.setProperty("--t", -(performance.now() % 1600) + "ms");
+	return el;
+}
 // A question in a window, answered by one of two pictures: opts is [{ on, pic, name, what }], had the answer it was given
 // before. Picking one shuts it and hands the answer to `pick`; Cancel, Escape and a click beside it answer nothing
 function askTwo(title, opts, had, pick) {
