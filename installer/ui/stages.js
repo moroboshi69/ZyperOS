@@ -228,7 +228,7 @@
 	}
 	// Compression Settings: everything above the first game stays where it is, only the games scroll. Each part sticks at
 	// the place it has with the page at its top, read there
-	const PINS = ["#mk-cz-noterow", "#mk-cz-tabs", "#compress-games-head", "#make-card", "#quality-card", "#compress-list > .cmp-head",
+	const PINS = ['.step[data-step="compress"] > .pb-w', "#mk-cz-noterow", "#mk-cz-tabs", "#compress-games-head", "#make-card", "#quality-card", "#compress-list > .cmp-head",
 		"#cz-av > .sec-head", "#mk-czav-q", "#cz-av-head"];
 	// (the lists' fade: stages.css)
 	const fades = () => { for (const id of ["gt-body", "main"]) { const e = $(id); if (!e) continue;
@@ -241,6 +241,8 @@
 		if (state.step !== "compress" || state.screen !== "main") return;
 		// (the tab shown: the other's parts have no place)
 		const all = PINS.map((sel) => m.querySelector(sel)), els = all.filter((e) => e && e.getClientRects().length);
+		// (the problems box opens and closes: the rows under it go with it, each step of the way)
+		if (all[0] && !all[0].dataset.pinned) { all[0].dataset.pinned = "1"; new ResizeObserver(pin).observe(all[0]); }
 		for (const e of all) if (e && !els.includes(e)) e.classList.remove("cz-pin");
 		{
 			// (as laid out, none of them stuck, wherever the page is scrolled to: worked out only with the page at its top,

@@ -1193,7 +1193,7 @@ fn inspect(path: &Path) -> Result<LocalImage, String> {
     let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
     let lower = name.to_ascii_lowercase();
     if !(lower.ends_with(".img") || lower.ends_with(".img.xz")) {
-        return Err(format!("{name} isn't a card image. Choose an .img.xz or .img file."));
+        return Err(format!("{name} is not a card image. Choose an .img.xz or .img file."));
     }
     let meta = std::fs::metadata(path).map_err(|e| format!("Reading {name}: {e}"))?;
     if !meta.is_file() {
@@ -1201,11 +1201,11 @@ fn inspect(path: &Path) -> Result<LocalImage, String> {
     }
     let image_bytes = image::size(path).map_err(|e| format!("Reading {name}: {e}"))?;
     if image_bytes == 0 || image_bytes % writer::SECTOR != 0 {
-        return Err(format!("{name} isn't a whole card image: its size isn't a whole number of sectors."));
+        return Err(format!("{name} is not a complete card image. It may have been cut short."));
     }
     let device = image::device_of(path)
         .map_err(|e| format!("Reading {name}: {e}"))?
-        .ok_or_else(|| format!("{name} isn't a ZyperOS card image: it has no PX2BOOT or BRICKBOOT partition."))?;
+        .ok_or_else(|| format!("ZyperOS was not found in “{name}”."))?;
     let carries = image::carries(path, device).map_err(|e| format!("Reading {name}: {e}"))?;
     Ok(LocalImage {
         path: path.to_string_lossy().into_owned(),

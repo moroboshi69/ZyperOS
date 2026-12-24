@@ -1024,7 +1024,7 @@
 	}, true);
 	addEventListener("resize", () => endClose());
 	window.zMig = { get M() { return M; }, migrate, spaceHow: () => spaceHow(), need: () => need(), free: () => free(), over: () => over(), eraseFits: () => eraseFits(), fit: () => fitNow(), least: () => !!M.slide && slReady() && slJust() == null,
-		waiting: () => !!M.slide && !slReady(), list: (tab) => { if (state.step !== "games") openFiles(); duo.tab = tab; render(); }, keep: () => { if (!newCard()) return go("imp-new"); go("card"); wfUp = "keep"; render(); }, sdPic, newCard: () => newCard(), bg: () => bgOn(), shortOf: (t) => shortOf(t), printedSize, osOf: (c) => { const s = [...seen.values()].find((x) => x.card && x.card.id === c.id); return s && s.os !== "ZyperOS" && s.os || ""; } };
+		waiting: () => !!M.slide && !slReady(), list: (tab) => { if (state.step !== "games") openFiles(); duo.tab = tab; render(); }, keep: () => { if (!newCard()) return go("imp-new"); go("card"); wfUp = "keep"; render(); }, sdPic, hueOf, newCard: () => newCard(), bg: () => bgOn(), shortOf: (t) => shortOf(t), printedSize, osOf: (c) => { const s = [...seen.values()].find((x) => x.card && x.card.id === c.id); return s && s.os !== "ZyperOS" && s.os || ""; } };
 	const wfFirst = () => !wfSwap() && document.body.classList.contains("su") ? 1 : 0;
 	function drawTwos() {
 		const c = selected(), to = c || (M.size && !M.dest ? planned() : null), at = state.step, none = !to && !M.dest;

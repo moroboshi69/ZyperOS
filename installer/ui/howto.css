@@ -27,9 +27,14 @@
 .lk-any text{font-family:inherit;font-weight:600}
 .lk-any .lk-rd{fill:#2c302d;stroke:#4a504b;stroke-width:2}
 .lk-any .lk-slot{fill:#050605;stroke:#5c635d;stroke-width:1.5}
-.lk-any .lk-bd{fill:#3a3f3b;stroke:#6b726c;stroke-width:1.5}
-.lk-any .lk-lb{fill:var(--accent-ink)}
-.lk .lt{fill:#111412;font-size:17px;text-anchor:middle}
+.lk-any .lk-bd{fill:var(--raised);stroke:var(--accent-ink);stroke-width:4}
+.lk-any .lk-ms .lk-bd{stroke-width:2.2}
+.lk-any .lk-lb{fill:var(--mark)}
+.lk-any.other .lk-bd{stroke:var(--light)}
+.lk-any.other .lk-lb{fill:hsl(var(--lk-hue) 50% 62%)}
+.lk .lk-any .lt{fill:#111412;font-size:20px;font-weight:700;text-anchor:middle}
+/* (the card to put in again is not a locked one) */
+.lk-s-reseat .lk-cd .lksw{transform:translateY(-16px)}
 .lk-any .lk-tr{fill:#0f1110}
 .lk-any .lksw{fill:#f4f4ee}
 .lk-any .lk-rib{stroke:#565d57;stroke-width:1.5}

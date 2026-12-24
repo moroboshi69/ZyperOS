@@ -36,7 +36,7 @@
 		if (need <= free) return null;
 		const adv = (step) => () => { state.basic = false; go(step); };
 		return tooBig(need, free, "Copying cannot start until this is fixed.", [
-			canCompress() ? { b: "Compress the files", p: g.compress ? "Makes the files smaller still." : "Makes the files smaller, so more of them fit.", go: "Compression Settings…", leave: adv("compress") } : null,
+			canCompress() && state.step !== "compress" ? { b: "Compress the files", p: g.compress ? "Makes the files smaller still." : "Makes the files smaller, so more of them fit.", go: "Compression Settings…", leave: adv("compress") } : null,
 			{ b: "Copy fewer files", p: "Leaves out the files you deselect.", go: "Choose…", leave: () => { adv("games")(); g.view = "add"; render(); } },
 			state.action !== "fresh" && !gamesFirst() ? { b: "Make room on the card", p: "Deletes games you no longer want from the ZyperOS card.", go: "Manage SD Card…", leave: () => { adv("games")(); g.view = "card"; render(); } } : null].filter(Boolean));
 	}
@@ -73,7 +73,7 @@
 	const home = () => {
 		if (state.screen !== "main") return null;
 		if (state.step === "imp-review") return document.querySelector(".imp-rev");
-		if (state.step === "games" || state.step === "compress") return mig() ? document.getElementById("mig-duo") : state.step === "games" ? document.querySelector('.step[data-step="games"]') : null;
+		if (state.step === "games" || state.step === "compress") return mig() ? document.getElementById("mig-duo") : document.querySelector(`.step[data-step="${state.step}"]`);
 		return ["review", "summary"].includes(state.step) ? document.querySelector(`.step[data-step="${state.step}"]`) : null;
 	};
 	function draw() {
@@ -84,7 +84,7 @@
 		if (drag) return;
 		const l = window.zProblems(), stop = l[0] && l[0].must ? l[0] : null, review = ["review", "summary", "imp-review"].includes(state.step);
 		if (c) last = [(c.os ? c.os + " " : "") + "SD card", [c.name, printedSize(c)].filter(Boolean).join(" · ")];
-		const list = at.id === "mig-duo" || state.step === "games" && !state.basic;
+		const list = at.id === "mig-duo" || ["games", "compress"].includes(state.step) && !state.basic;
 		box.classList.toggle("slim", list);
 		// a card taken out: nothing to choose, it clears once the card is back
 		const out = !c && review && (state.cardId || mig() && M().dest);

@@ -1,6 +1,6 @@
 // The opening scene, the OS's start made bigger (design/tools/genboot.py's story: Zyper asleep, his name writing itself
 // wakes him, he hops and pants). It's night over the hills, the whole window; the sun comes up behind him as he wakes, and
-// all of it shrinks to a circle with his face in it. Every handheld ZyperOS runs on circles him, the Handheld page's own
+// all of it shrinks to a white circle with his face in it. Every handheld ZyperOS runs on circles him, the Handheld page's own
 // pictures, then each flies to its place there as he and his name fly to the header and the circle becomes the 1 of the page's first step. One clock, `t` in seconds, draws it
 // all, on a canvas over the page. The first script in the page, so it's there before anything else is; the page's parts are
 // looked up once they're needed. A click or a key goes on to the page. Its drawings: zyper/intro-data.js.
@@ -11,12 +11,13 @@
 	// the page's own ground, and what's written on it: his name goes from the scene's colors to the header's as the sky shrinks off it
 	const GROUND = getComputedStyle(document.documentElement).getPropertyValue("--ground").trim(), CREAM = "#e4e2d8", Z_LIME = "#bef23c", INK = LIGHT ? "#525658" : CREAM, Z_INK = LIGHT ? "#476b00" : Z_LIME;
 	const CONF = ["#f29a62", "#de929e", "#7fb0e8", "#e4e2d8", "#f3c84b"];
-	const T = { word: .8, wake: 1.75, dawn: 1.35, hop: 3.0, shrink: 2.85, land: 3.55, burst: 3.5, wink: 4.6, out: 5.7, home: 6.45, one: 6.5, end: 7.9, fly: .8 };
+	// the sunrise fades to white as it shrinks to his circle; only then does he hop, and all that follows
+	const T = { word: .8, wake: 1.75, dawn: 1.35, shrink: 2.8, white: 3.65, hop: 3.8, land: 4.35, burst: 4.3, wink: 5.4, out: 6.5, home: 7.25, one: 7.3, end: 8.7, fly: .8 };
 	const cl = (v) => Math.max(0, Math.min(1, v)), sp = (t, a, b) => cl((t - a) / (b - a)), sm = (v) => v * v * (3 - 2 * v), eo = (v) => 1 - (1 - v) ** 4, ei = (v) => v ** 3, mix = (a, b, v) => a + (b - a) * v;
 	// (the installer's own spring, REF_SPRING's shape, over `d` seconds)
 	const spring = (t, d = .8) => { if (t <= 0) return 0; const z = .55, w = 8.5, q = w * Math.sqrt(1 - z * z), u = t / d; return 1 - Math.exp(-z * w * u) * (Math.cos(q * u) + z * w / q * Math.sin(q * u)); };
 	const rnd = (n) => { const v = Math.sin(n * 127.1 + 3.7) * 43758.5453; return v - Math.floor(v); };
-	const sprite = {}; for (const k in D.poses) { const [x, y, rows] = D.poses[k], c = document.createElement("canvas"); c.width = rows[0].length; c.height = rows.length; const g = c.getContext("2d"); rows.forEach((r, j) => [...r].forEach((ch, i) => { if (ch !== ".") { g.fillStyle = D.rgb[+ch]; g.fillRect(i, j, 1, 1); } })); sprite[k] = { c, x, y }; }
+	const sprite = {}; for (const k in D.poses) { const [x, y, rows] = D.poses[k], c = document.createElement("canvas"); c.width = rows[0].length; c.height = rows.length; const g = c.getContext("2d"); rows.forEach((r, j) => [...r].forEach((ch, i) => { if (ch !== ".") { g.fillStyle = D.rgb[+ch]; g.fillRect(i, j, 1, 1); } })); const b = document.createElement("canvas"), n = 12; b.width = c.width * n; b.height = c.height * n; const q = b.getContext("2d"); q.imageSmoothingEnabled = false; q.drawImage(c, 0, 0, b.width, b.height); sprite[k] = { c, b, x, y }; } // (b: the same pixels, large, for when he grows or shrinks)
 	const word = D.word.map((l) => l.map((d) => { const e = document.createElementNS("http://www.w3.org/2000/svg", "path"); e.setAttribute("d", d); return { p: new Path2D(d), n: e.getTotalLength() }; })), WX = 91.7, WY = 20;
 	const zed = ["1111", "..1.", ".1..", "1111"];
 
@@ -74,6 +75,7 @@
 		// the edge (o.edge): "collar", Zyper's collar with its tag; "sun", flames licking round it; "ring", plain with a glint going round; "none", the sky cut to a circle
 		// the middle opening, for the page behind
 		const hr = o.hole / px; if (hr > 0) for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) if (Math.hypot(i + i0 + .5, j + j0 + .5) < hr) PIX[j * w + i] = 0;
+		if (o.white > 0) { const v = o.white, m = (c) => Math.round(c + (255 - c) * v); for (let k = 0; k < PIX.length; k++) { const c = PIX[k]; if (c) PIX[k] = v >= 1 ? 0xffffffff : (255 << 24 | m(c >> 16 & 255) << 16 | m(c >> 8 & 255) << 8 | m(c & 255)) >>> 0; } }
 		bg.putImageData(im, 0, 0); g.imageSmoothingEnabled = false; g.drawImage(buf, 0, 0, w, h, Math.round(o.x + i0 * px), Math.round(o.y + j0 * px), w * px, h * px);
 	}
 	// a ring of the same pixels
@@ -109,11 +111,11 @@
 		// confetti, as he lands
 		for (let i = 0; i < 46; i++) { const u = t - T.land - rnd(i) * .08; if (u <= 0 || u > 1.5) continue; const a = rnd(i + 11) * 6.283, v = R * (2.2 + rnd(i + 23) * 3), x = cx + Math.cos(a) * v * (1 - Math.exp(-2.6 * u)) / 1.6, y = cy + Math.sin(a) * v * (1 - Math.exp(-2.6 * u)) / 1.6 + u * u * R * 1.1; g.globalAlpha = 1 - sp(u, .8, 1.5); g.fillStyle = CONF[i % 5]; g.save(); g.translate(x, y); g.rotate(Math.round(u * 8 + i) * .785); g.fillRect(-4, -3, 8, 6); g.restore(); } g.globalAlpha = 1;
 		// the badge
-		const hit = t - T.land, wob = hit > 0 ? -.13 * Math.exp(-5 * hit) * Math.cos(hit * 17) : 0, wide = Math.hypot(W / 2, Math.max(cy, H - cy)) + PXL * 8, sh = sp(t, T.shrink, T.land);
+		const hit = t - T.land, wob = hit > 0 ? -.13 * Math.exp(-5 * hit) * Math.cos(hit * 17) : 0, wide = Math.hypot(W / 2, Math.max(cy, H - cy)) + PXL * 8, sh = sp(t, T.shrink, T.white), white = sm(sp(t, T.shrink + .05, T.white));
 		const r = mix(wide, R * 1.14, sm(sh) ** .8) * (1 + wob) * mix(1, one ? one.r / (R * 1.14) : 1, go), open = one ? eo(sp(t, T.one, T.one + .28)) : sm(sp(t, T.out, T.home)), zoom = r / (R * 1.14), spx = t > T.out ? PXL * zoom : PXL;
 		const tone = LIGHT ? [[CREAM, INK], [Z_LIME, Z_INK]].map(([a, b]) => { const v = sm(sh), A = rgb(a), B = rgb(b); return `rgb(${A.map((x, i) => Math.round(mix(x, B[i], v)))})`; }) : [CREAM, Z_LIME];
 		if (one && t > T.out) { g.save(); g.translate((one.x - cx) * go, (one.y - cy) * go + Math.sin(go * Math.PI) * R * .5); }
-		if (r > 1 && open < 1) { g.globalAlpha = eo(sp(t, 0, .4)); sky(g, { x: cx, y: cy, r, px: spx, t, dawn: T.dawn, sh: sm(sh), hole: r * open, chin: (D.h / 2 + 1) * spx, W: t > T.out ? 1e4 : W, H: t > T.out ? 1e4 : H }); g.globalAlpha = 1; }
+		if (r > 1 && open < 1) { g.globalAlpha = eo(sp(t, 0, .4)); sky(g, { x: cx, y: cy, r, px: spx, t, dawn: T.dawn, sh: sm(sh), white, hole: r * open, chin: (D.h / 2 + 1) * spx, W: t > T.out ? 1e4 : W, H: t > T.out ? 1e4 : H }); g.globalAlpha = 1; }
 		if (one && t > T.out) g.restore();
 		if (one) { for (let i = 0; i < 2; i++) { const u = sp(t, T.one + i * .12, T.one + .6 + i * .12); if (u > 0 && u < 1) { g.globalAlpha = (1 - u) * .9; ring(g, one.x, one.y, one.r * (1 + eo(u) * 1.8), 1, 2, i ? "#de929e" : "#f58672"); } } for (let j = 0; j < 12; j++) { const u = sp(t, T.one, T.one + .55), a = j / 12 * 6.283; if (u > 0 && u < 1) { g.globalAlpha = 1 - u; g.fillStyle = CONF[j % 5]; g.fillRect(one.x + Math.cos(a) * one.r * (1 + 2.2 * eo(u)) - 2, one.y + Math.sin(a) * one.r * (1 + 2.2 * eo(u)) - 2, 4, 4); } } g.globalAlpha = 1; }
 		if (hero && t > T.out) { for (let i = 0; i < 2; i++) { const u = sp(t, T.home + .1 + i * .14, T.home + .85 + i * .14); if (u > 0 && u < 1) { g.globalAlpha = (1 - u) * .8; ring(g, hero.x, hero.y, R * (.7 + eo(u) * 1.1), u < .5 ? 2 : 1, PXL, i ? "#de929e" : "#f58672"); } } g.globalAlpha = 1; }
@@ -123,15 +125,20 @@
 		// his name, a pen stroke a letter, each hopping as he lands
 		const ws = home ? mix(k, home.s, fly) : k, wx = home ? mix(cx - WX * k, home.x, fly) : cx - WX * k, wy = home ? mix(by - WY * k, home.y, fly) : by - WY * k;
 		const gone = home ? 1 - sp(t, T.home, T.home + .08) : 1 - out; g.globalAlpha = gone; g.lineCap = g.lineJoin = "round"; g.lineWidth = 3.03;
-		word.forEach((l, i) => {
+		const name = (inks) => word.forEach((l, i) => {
 			let left = sm(sp(t, T.word + i * .12, T.word + .36 + i * .12)) * l.reduce((n, x) => n + x.n, 0); if (left <= 0) return; const u = t - T.land - i * .055, j = u > 0 && u < .42 ? Math.sin(u / .42 * 3.1416) * -5 : 0;
-			g.save(); g.translate(wx, wy + j * ws); g.scale(ws, ws); g.strokeStyle = tone[i ? 0 : 1]; for (const x of l) { if (left <= 0) break; g.setLineDash(left >= x.n ? [] : [left, 999]); g.stroke(x.p); left -= x.n; } g.restore();
-		}); g.setLineDash([]);
+			g.save(); g.translate(wx, wy + j * ws); g.scale(ws, ws); g.strokeStyle = inks[i ? 0 : 1]; for (const x of l) { if (left <= 0) break; g.setLineDash(left >= x.n ? [] : [left, 999]); g.stroke(x.p); left -= x.n; } g.restore();
+		}); name(tone);
+		// (the letters over the circle go dark as it goes white: cream on white cannot be read)
+		if (white > 0 && open < 1) { const to = (a, b) => `rgb(${mc(rgb(a), rgb(b), sm(sp(white, .4, .56)))})`; g.save(); g.beginPath(); g.arc(cx + (one ? (one.x - cx) * go : 0), cy + (one ? (one.y - cy) * go + Math.sin(go * Math.PI) * R * .5 : 0), r, 0, 7); g.clip(); name([to(CREAM, "#33383a"), to(Z_LIME, "#476b00")]); g.restore(); }
+		g.setLineDash([]);
 		// Zyper
 		g.globalAlpha = gone * eo(sp(t, .12, .3)); const cell0 = PXL, hop = sp(t, T.hop, T.land), jump = Math.sin(hop * Math.PI) * R * .95, crouch = sp(t, T.hop - .1, T.hop) * (1 - sp(t, T.hop, T.hop + .05)) * R * .06;
-		const q = sprite[pose(t)], born = Math.min(1.12, spring(t - .12, .85)), cs = home ? mix(cell0 * born, home.s * 36.2 / 36, fly) : cell0 * born, nx = cx + (D.cx - D.mx) * cell0 * born, ny = cy + (D.cy - D.my) * cell0 * born, hx = home ? mix(nx, home.x + 18.2 * home.s, fly) : nx, hy = (home ? mix(ny, home.y + 20 * home.s, fly) : ny) - jump + crouch - Math.sin(fly * Math.PI) * R * .3;
+		const q = sprite[pose(t)], grow = sp(t, .1, 1.05), born = grow ** 3 * (grow * (6 * grow - 15) + 10), cs = home ? mix(cell0 * born, home.s * 36.2 / 36, fly) : cell0 * born, nx = cx + (D.cx - D.mx) * cell0 * born, ny = cy + (D.cy - D.my) * cell0 * born, hx = home ? mix(nx, home.x + 18.2 * home.s, fly) : nx, hy = (home ? mix(ny, home.y + 20 * home.s, fly) : ny) - jump + crouch - Math.sin(fly * Math.PI) * R * .3;
 		// (in the badge he's centered by his whole face, D.mx and D.my: D.cx, where the OS centers him, is his box's middle, which one ear stretches to the right)
-		g.imageSmoothingEnabled = fly > 0 && cs < 2; g.drawImage(q.c, Math.round(hx + (q.x - D.cx) * cs), Math.round(hy + (q.y - D.cy) * cs), q.c.width * cs, q.c.height * cs);
+		// (growing or flying, he's drawn from his large picture at the exact place and size, so every frame moves a little; whole pixels again once he's still)
+		if (born < 1 || fly > 0) { const X = cx + (D.cx - D.mx) * cell0 + (q.x - D.cx) * cell0, Y = cy + (D.cy - D.my) * cell0 + (q.y - D.cy) * cell0, on = fly > 0 ? 1 - fly : born; g.imageSmoothingEnabled = true; g.imageSmoothingQuality = "high"; if (cs > 0) g.drawImage(q.b, hx + (q.x - D.cx) * cs + (Math.round(X) - X) * on, hy + (q.y - D.cy) * cs + (Math.round(Y) - Y) * on, q.c.width * cs, q.c.height * cs); }
+		else { g.imageSmoothingEnabled = fly > 0 && cs < 2; g.drawImage(q.c, Math.round(hx + (q.x - D.cx) * cs), Math.round(hy + (q.y - D.cy) * cs), q.c.width * cs, q.c.height * cs); }
 		// z's while he sleeps
 		for (let i = 0; i < 3; i++) { const u = sp(t, .4 + i * .32, 1.3 + i * .32); if (u <= 0 || u >= 1 || t > T.wake + .1) continue; const s = Math.max(2, Math.round(R * (.022 + i * .007))), x = cx + R * (.42 + u * .5) + Math.sin(u * 7) * R * .05, y = cy - R * (.45 + u * .75); g.globalAlpha = Math.sin(u * Math.PI) * (1 - sp(t, T.wake, T.wake + .1)); g.fillStyle = "#a9c4ee"; zed.forEach((l, b) => [...l].forEach((ch, a) => { if (ch === "1") g.fillRect(Math.round(x + a * s), Math.round(y + b * s), s, s); })); }
 		g.restore();
@@ -178,7 +185,7 @@
 	// (a key goes on to the page and does nothing on it; the computer's own shortcuts are left alone)
 	function key(e) { if (e.metaKey || e.ctrlKey || e.altKey) return; e.preventDefault(); e.stopPropagation(); if (!e.repeat) skip(); }
 	// (a frame the starting app was slow to give moves the clock on by one step only, so nothing jumps)
-	function step(n) { t += last ? Math.min(.05, (n - last) / 1000) : 0; last = n; if (t >= Math.max(T.end, P ? P.last : 0)) return done(); show(); raf = requestAnimationFrame(step); }
+	function step(n) { t += last ? Math.min(.05, (n - last) / 1000) : 0; last = n; if (t >= Math.max(T.end, P ? P.last : 0)) return done(); show(); if (window.zIntroSound) window.zIntroSound(t, T, P ? P.pads.length : 0); raf = requestAnimationFrame(step); }
 	document.body.append(c); c.addEventListener("click", skip); addEventListener("keydown", key, true);
 	// less motion asked for: him awake in his circle, still, then the page
 	if (STILL) { t = T.wink - .1; show(); c.animate([{ opacity: 1 }, { opacity: 0 }], { delay: 1200, duration: 250, fill: "forwards" }).finished.then(done); return; }

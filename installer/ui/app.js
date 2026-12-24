@@ -12743,7 +12743,7 @@ function demo() {
 				return Promise.resolve("/tmp/" + (q.get("image") === "bad" ? "photo.img" : "ZyperOS-v0.1.0-pixel2.img.xz"));
 			case "check_image":
 				if (q.get("image") === "bad")
-					return Promise.reject("photo.img isn't a ZyperOS card image: it has no ZyperOS boot partition.");
+					return Promise.reject("ZyperOS was not found in “photo.img”.");
 				if (q.get("image") === "brickpro")
 					return Promise.resolve({ path: "/tmp/ZyperOS-v0.1.0-brick.img.xz", name: "ZyperOS-v0.1.0-brick.img.xz",
 						file_bytes: 92e6, image_bytes: 1610612736, device: "brick", carries: ["brickpro"], checksum: true });
