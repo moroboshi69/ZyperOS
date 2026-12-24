@@ -654,7 +654,7 @@ pub fn plan(r: &Reader, os: Option<Os>, games: &str) -> Plan {
     if os == Some(Os::ArkOS) {
         plan.skipped.push(Skip {
             path: "Collections".into(),
-            reason: "ArkOS keeps its collections on its system partition, which can't be read".into(),
+            reason: "ArkOS keeps its collections on its system partition, which cannot be read".into(),
             files: 0,
             to: None,
         });
@@ -939,7 +939,7 @@ fn handhelds(r: &Reader, plan: &mut Plan) {
         match has_accounts(r, &from) {
             Ok(true) => one(Kind::Accounts, from, db, plan),
             Ok(false) => {}
-            Err(e) => plan.skipped.push(Skip { path: from, reason: format!("The accounts can't be read: {e}"), files: 1, to: None }),
+            Err(e) => plan.skipped.push(Skip { path: from, reason: format!("The accounts cannot be read: {e}"), files: 1, to: None }),
         }
         if let Some(w) = find(r, &join(&dir, "wifi/wpa_supplicant.conf")) {
             if let Some(e) = r.list(&join(&dir, "wifi")).into_iter().find(|e| e.name == "wpa_supplicant.conf") {

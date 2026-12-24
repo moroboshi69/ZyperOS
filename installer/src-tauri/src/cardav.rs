@@ -169,7 +169,7 @@ fn fits(from_kind: Kind, from: &Path, to_kind: Kind, to: &str) -> Result<(), Str
         }
         let dest = if rel.is_empty() { to.to_string() } else { format!("{to}/{rel}") };
         if let Some(why) = to_kind.wont_play(&ext, dest.matches('/').count()) {
-            return Err(format!("{name} can't move as it is: {why}"));
+            return Err(format!("{name} cannot move as it is: {why}"));
         }
     }
     Ok(())
@@ -184,7 +184,7 @@ fn one(volume: &Path, op: &Op) -> Result<(), String> {
                 return Err(format!("“{from}” isn't in {} anymore.", kind.folder()));
             }
             if to.contains('/') || !crate::games::card_name(to) {
-                return Err(format!("The card can't take the name “{to}”."));
+                return Err(format!("The card cannot take the name “{to}”."));
             }
             let dst = src.with_file_name(to);
             if dst == src {
@@ -207,7 +207,7 @@ fn one(volume: &Path, op: &Op) -> Result<(), String> {
                 return Err(format!("“{from}” isn't in {} anymore.", from_kind.folder()));
             }
             if dst.starts_with(&src) {
-                return Err(format!("“{from}” can't go inside itself."));
+                return Err(format!("“{from}” cannot go inside itself."));
             }
             if there(&dst) && !same_entry(&src, &dst) {
                 return Err(format!("“{to}” is in {} already.", to_kind.folder()));

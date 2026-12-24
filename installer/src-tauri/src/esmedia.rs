@@ -562,7 +562,7 @@ fn target(volume: &Path, list: &List, folder: &str, p: &Path, video: bool) -> Op
     }
     let (name, dirs) = parts.split_last()?;
     if !parts.iter().all(|n| crate::games::card_name(n)) {
-        return Some(Err("has a name the card can't take".into()));
+        return Some(Err("has a name the card cannot take".into()));
     }
     let dir = dirs.iter().fold(shelf, |d, n| d.join(n));
     Some(Ok((dir, name.clone(), format!("./{}", parts.join("/")))))

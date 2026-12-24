@@ -204,7 +204,7 @@ pub fn compress(volume: &Path, tag: &str, folder: &str, file: &str, make: Make, 
     let all = crate::cardgames::list(volume);
     let me = all.iter().find(|g| g.tag == tag && g.folder == folder && g.file == file).ok_or("That game isn't on the card anymore.")?;
     if !offer(volume, tag, folder, file, false)?.makes.contains(&make) {
-        return Err("That game can't be made into that here.".into());
+        return Err("That game cannot be made into that here.".into());
     }
     let ext = make.extension().ok_or("Nothing to make.")?;
     let us = units(&romdir, file)?;

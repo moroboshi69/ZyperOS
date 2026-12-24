@@ -168,7 +168,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 				rows += row(px("album"), "Album art", what, `${have} of ${al.length} ${al.length === 1 ? "album" : "albums"}`, "Each album's folder" + (!A.on && need ? `<br><button type="button" class="sx-btn" data-sx-art>Download album art</button>` : ""));
 			}
 		}
-		if (cant.length) rows += row(px("cant-copy"), "Can't be copied", names(cant.map((x) => x.name), 2), unit(cant.length, "file", "files"), '<button type="button" class="sx-btn">Why?</button>', "bad");
+		if (cant.length) rows += row(px("cant-copy"), "Cannot be copied", names(cant.map((x) => x.name), 2), unit(cant.length, "file", "files"), '<button type="button" class="sx-btn">Why?</button>', "bad");
 		sx.innerHTML = `<div class="sx-drop small"><span class="sx-l"><svg class="sx-plus" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.6" fill="none" stroke="currentColor" stroke-width="1.1"/><path d="M8 4.6v6.8M4.6 8h6.8" stroke="currentColor" stroke-width="1.1" stroke-linecap="round"/></svg><b>Drag more folders here, or add them</b></span>${btns}</div><div class="sx-list">${rows}</div>`;
 	};
 	sx.addEventListener("click", async (e) => {
@@ -641,13 +641,13 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		{ where: "This computer", what: "No system found for these files", unit: ["file", "files"], pick: true,
 			items: [{ name: "puzzle-final.bin", note: "/Users/you/Downloads" }, { name: "demo.rom", note: "/Users/you/Games/Misc" }],
 			fixes: [["Use these systems", "Systems chosen"]] },
-		{ where: "This computer", what: "Names the SD card can't use", unit: ["file", "files"], rename: true,
+		{ where: "This computer", what: "Names the SD card cannot use", unit: ["file", "files"], rename: true,
 			note: "Only the copy on the SD card gets the new name.",
 			items: PX_NAMES.map((n) => ({ name: n, note: "→ " + pxSafe(n) })),
 			all: "Rename all 14", one: "Rename", done: "Renamed" },
-		{ where: "This computer", what: "Songs the handheld can't play", unit: ["song", "songs"],
+		{ where: "This computer", what: "Songs the handheld cannot play", unit: ["song", "songs"],
 			note: "WMA and APE files. Only the copies on the SD card are converted.",
-			items: Array.from({ length: 40 }, (_, i) => ({ name: String(i + 1).padStart(2, "0") + (i % 3 ? " Track " + (i + 1) + ".wma" : " Interlude " + (i + 1) + ".ape"), note: i < 22 ? "Albums/Live at the Roxy" : "Albums/Field Recordings", fail: i === 16 || i === 32 ? "Damaged: can't be read" : "" })),
+			items: Array.from({ length: 40 }, (_, i) => ({ name: String(i + 1).padStart(2, "0") + (i % 3 ? " Track " + (i + 1) + ".wma" : " Interlude " + (i + 1) + ".ape"), note: i < 22 ? "Albums/Live at the Roxy" : "Albums/Field Recordings", fail: i === 16 || i === 32 ? "Damaged: cannot be read" : "" })),
 			all: "Convert all 40 to MP3", one: "Convert to MP3", done: "Converted to MP3" },
 		{ where: "This computer", what: "A zip with no game in it", unit: ["file", "files"],
 			items: [{ name: "Docs.zip", note: "/Users/you/Games/SNES", fail: "No game in it" }],
@@ -1303,7 +1303,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 	// with one kind goes to its fix, with several opens a menu of them
 	// (for testing only: a kind more on Audio and Video and on BIOS, so every tab can show several)
 	const TEST_ISSUES = {
-		av: [{ name: "Broken Song.mp3", why: "The file is damaged and can't be read." }],
+		av: [{ name: "Broken Song.mp3", why: "The file is damaged and cannot be read." }],
 		bios: [{ name: "scph5501.bin", why: "Doesn't match a known version: PlayStation games may not start with it." }],
 	};
 	const samplesIn = () => DEMO && (zApp.state.av.items.music.some((x) => x.name === "Beck - Morning Phase"));
@@ -1313,7 +1313,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		if (tab === "games") {
 			const st = (({ cant: zApp.cantAdd().length, dups: [...new Set([...duplicates().keys()].map((id) => { const x = addable().find((y) => y.id === id); return x ? x.tag + "|" + x.name.toLowerCase() : id; }))].length, repl: addable().filter((x) => x.card === "different").length }));
 			const bios = Object.values(gameStatus(false)).filter((l) => l.some((x) => x[0] === "bios")).length;
-			if (st.cant) L.push(["warn", pl(st.cant, "file can't be added", "files can't be added"), () => fixer((zApp.cantAdd().map((x) => ({ name: x.name || x.path || '', why: x.why || x.warn || '' }))))]);
+			if (st.cant) L.push(["warn", pl(st.cant, "file cannot be added", "files cannot be added"), () => fixer((zApp.cantAdd().map((x) => ({ name: x.name || x.path || '', why: x.why || x.warn || '' }))))]);
 			if (bios) L.push(["warn", pl(bios, "game needs a missing BIOS", "games need a missing BIOS"), () => setTimeout(() => selectTab("bios"), 0)]);
 			if (st.dups) L.push(["choose", pl(st.dups, "duplicate game", "duplicate games"), () => listShow(false, "dup")]);
 			if (st.repl) L.push(["choose", pl(st.repl, "game will replace a different version", "games will replace a different version"), () => listShow(false, "repl")]);
@@ -1751,7 +1751,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 	let stSort = 0;
 	// ---- the status filter: a chip for each status the list has, with how many; one chosen shows only those games
 	const CHIPS = [["prob", "⚠", "Problems", ["prob", "bios"]], ["dup", "⧉", "Duplicates", ["dup"]], ["repl", "↻", "Replaces", ["repl"]], ["make", "⇄", "Compressed", ["make"]], ["could", "⇣", "Could be .chd", ["could"]], ["same", "✓", "Already on the card", ["same"]]];
-	const AV_CHIPS = [["bad", "⚠", "Can't play", ["bad"]], ["conv", "⇄", "Converts", ["conv"]]];
+	const AV_CHIPS = [["bad", "⚠", "Cannot play", ["bad"]], ["conv", "⇄", "Converts", ["conv"]]];
 	const chip = { add: new Set(), card: new Set(), "add-av": new Set(), "card-av": new Set() };
 	// which list the Filter is for: games or Audio and Video, on the computer or the card
 	const isAv = () => zApp.state.av.kind === "audio" && !d.getElementById("av-table").hidden;
@@ -2307,7 +2307,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 			zApp.state.av.items.menu.push({ kind: "menu", source: src, name: "Arcade Loops", dest: "Arcade Loops", tracks: [
 				{ rel: "01 Title Theme.mp3", path: src + "/Arcade Loops/01 Title Theme.mp3", ext: "MP3", bytes: 3.1e6, kbps: 192 },
 				{ rel: "02 Select Screen.wav", path: src + "/Arcade Loops/02 Select Screen.wav", ext: "WAV", bytes: 21e6, kbps: 1411, lossless: true, wont: "Menu Music only supports MP3 and Ogg.", converts: true },
-				{ rel: "03 High Scores.mid", path: src + "/Arcade Loops/03 High Scores.mid", ext: "MID", bytes: 42e3, kbps: 2, wont: "Menu Music only supports MP3 and Ogg. MIDI files can't be converted." },
+				{ rel: "03 High Scores.mid", path: src + "/Arcade Loops/03 High Scores.mid", ext: "MID", bytes: 42e3, kbps: 2, wont: "Menu Music only supports MP3 and Ogg. MIDI files cannot be converted." },
 				{ rel: "04 Game Over.ogg", path: src + "/Arcade Loops/04 Game Over.ogg", ext: "OGG", bytes: 2.2e6, kbps: 160 } ] });
 			if (!zApp.state.av.paths.menu.length) zApp.state.av.paths.menu.push(src);
 			zApp.render(); })()), 400);
@@ -2358,7 +2358,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 				if (chev) { if (c) c.remove(); }
 				else if (nm && !c) { c = d.createElement("span"); c.className = "mk-avst"; nm.prepend(c); }
 				if (!c) {
-					if (!r.dataset.avTrack) { let g = r.querySelector(".mk-gst"); const text = st[1] ? "⚠ " + st[1] + " can't play" : ""; if (!text) { if (g) g.remove(); } else { if (!g) { g = d.createElement("span"); g.className = "mk-gst"; (r.querySelector(".gt-count") || r.querySelector(".gt-title")).before(g); } if (g.textContent !== text) g.textContent = text; } }
+					if (!r.dataset.avTrack) { let g = r.querySelector(".mk-gst"); const text = st[1] ? "⚠ " + st[1] + " cannot play" : ""; if (!text) { if (g) g.remove(); } else { if (!g) { g = d.createElement("span"); g.className = "mk-gst"; (r.querySelector(".gt-count") || r.querySelector(".gt-title")).before(g); } if (g.textContent !== text) g.textContent = text; } }
 					continue;
 				}
 				const icon = st[0] === "bad" ? "⚠" : st[0] === "conv" ? "⇄" : "";
@@ -2368,7 +2368,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 				// a folder or part: what's inside, in words, folded or open
 				if (!r.dataset.avTrack) {
 					let g = r.querySelector(".mk-gst");
-					const text = st[1] ? "⚠ " + st[1] + " can't play" : "";
+					const text = st[1] ? "⚠ " + st[1] + " cannot play" : "";
 					if (!text) { if (g) g.remove(); }
 					else { if (!g) { g = d.createElement("span"); g.className = "mk-gst"; (r.querySelector(".gt-count") || r.querySelector(".gt-title")).before(g); } if (g.textContent !== text) g.textContent = text; }
 				}
@@ -2525,7 +2525,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		const sysColor = { music: "#8FBF3F", menu: "#D9A441", books: "#5B9BD5", videos: "#C0679A" }[what.k];
 		const cov = video ? null : coverOf(what);
 		const pic = video
-			? (unread || /^(mkv|avi)$/i.test(ext) ? `<figure class="s-pic"><div class="s-pic-box s-pic-vid s-pic-still"><span class="s-none">${unread ? "On the card you're migrating from" : "Can't be played"}</span></div><figcaption>Video · ${size(bytes)}</figcaption></figure>` : `<figure class="s-pic"><div class="s-pic-box mk-vbox"><video data-vsrc="${esc((t1 || what.tracks[0] || {}).path || what.path || "")}" controls playsinline preload="metadata"></video></div><figcaption>Video · ${size(bytes)}</figcaption></figure>`)
+			? (unread || /^(mkv|avi)$/i.test(ext) ? `<figure class="s-pic"><div class="s-pic-box s-pic-vid s-pic-still"><span class="s-none">${unread ? "On the card you're migrating from" : "Cannot be played"}</span></div><figcaption>Video · ${size(bytes)}</figcaption></figure>` : `<figure class="s-pic"><div class="s-pic-box mk-vbox"><video data-vsrc="${esc((t1 || what.tracks[0] || {}).path || what.path || "")}" controls playsinline preload="metadata"></video></div><figcaption>Video · ${size(bytes)}</figcaption></figure>`)
 			: (() => {
 				const st = what.k === "videos" ? "tags" : artOfAlbum(what.name), word = what.k === "books" ? "Cover" : "Album art";
 				const acts = tagRO(what) ? "" : `<div class="mk-covacts"><button type="button" class="link" data-cv="pick">Change…</button>${cov === "none" ? "" : ' · <button type="button" class="link" data-cv="none">Remove</button>'} · <button type="button" class="link" data-cv="find">Find online</button></div>`;
@@ -2587,7 +2587,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 	const tview = (what) => what.onCard ? "card" : "add";
 	const tid = (what, t) => what.onCard ? (what.item && what.item.dir ? "card\n" + what.k + "\n" + what.name + "\n" + t.name : "card\n" + what.k + "\n" + what.name) : what.itemKey + "\n" + t.name;
 	// what can't take tags: a MIDI file has none; MKV and AVI tags aren't written
-	const tagRO = (what) => { const x = (what.tracks[0] || {}).ext || ""; return /^(MID|MIDI)$/i.test(x) ? "MIDI files don't have tags." : /^(MKV|AVI)$/i.test(x) ? x.toUpperCase() + " tags can't be edited. A poster can still be added." : ""; };
+	const tagRO = (what) => { const x = (what.tracks[0] || {}).ext || ""; return /^(MID|MIDI)$/i.test(x) ? "MIDI files don't have tags." : /^(MKV|AVI)$/i.test(x) ? x.toUpperCase() + " tags cannot be edited. A poster can still be added." : ""; };
 	const FIELDS = {
 		music: (one) => [one && ["title", "Title"], ["artist", "Artist"], ["album", "Album"], ["albumartist", "Album artist"], one && ["track", "Track"], ["disc", "Disc"], ["year", "Year"], ["genre", "Genre"]],
 		menu: (one) => [one && ["title", "Title"], ["artist", "Artist"], ["album", "Album"], one && ["track", "Track"], ["year", "Year"]],
@@ -3158,7 +3158,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		for (const f of srcFiles(src)) {
 			const r = fitOne(src.k, tgt.k, f.ext);
 			if (r.no) return { no: r.no };
-			if (r.wont && !r.conv && !f.bad) return { no: "“" + f.name + "” can't play in " + PLACE[tgt.k] + ": " + r.wont };
+			if (r.wont && !r.conv && !f.bad) return { no: "“" + f.name + "” cannot play in " + PLACE[tgt.k] + ": " + r.wont };
 			if (r.wont && r.conv) conv++;
 			fits.push([r.wont, r.conv]);
 		}
@@ -3814,7 +3814,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		if (!xs.length) { rvDrop("mk-rv-cmp"); return; }
 		if (!row) { row = d.createElement("div"); row.id = "mk-rv-cmp"; row.className = "row wide"; }
 		const b = xs.reduce((m, x) => m + x.b, 0), a = xs.reduce((m, x) => m + x.a, 0);
-		const html = `<span class="key">Compress</span><span class="text"><b>${xs.length === 1 ? "1 item" : xs.length + " items"} · saves ${size(b - a)}</b><span class="mk-rvsub">Each file is compressed, checked, then replaced.</span>${only ? `<span class="mk-cmpwarn">⚠ ${only === 1 ? "1 item isn't" : only + " items aren't"} backed up. Compressing can't be undone.</span>` : ""}<span class="mk-rvlist">${xs.map((x) => `<span>“${esc(x.label)}”: ${size(x.b)} → ${size(x.a)}</span>`).join("")}</span></span><button class="link" type="button" data-mk-rvback>Change</button>`;
+		const html = `<span class="key">Compress</span><span class="text"><b>${xs.length === 1 ? "1 item" : xs.length + " items"} · saves ${size(b - a)}</b><span class="mk-rvsub">Each file is compressed, checked, then replaced.</span>${only ? `<span class="mk-cmpwarn">⚠ ${only === 1 ? "1 item isn't" : only + " items aren't"} backed up. Compressing cannot be undone.</span>` : ""}<span class="mk-rvlist">${xs.map((x) => `<span>“${esc(x.label)}”: ${size(x.b)} → ${size(x.a)}</span>`).join("")}</span></span><button class="link" type="button" data-mk-rvback>Change</button>`;
 		if (row.innerHTML !== html) row.innerHTML = html;
 		rvPlace(sum, row);
 	};
@@ -4445,7 +4445,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 			art: [[".png", "All pictures are saved as PNG, shrunk to 512 px (the largest ZyperOS shows) and reduced to 256 colors or fewer. Smallest uses the fewest colors and may show banding."],
 				["Lossless", "PNG with every color kept."]],
 		};
-		const SAME = "If compressing doesn't save space, the original is copied.", MUST = "Formats the handheld can't use are always converted.";
+		const SAME = "If compressing doesn't save space, the original is copied.", MUST = "Formats the handheld cannot use are always converted.";
 		const FMT_NOTE = { games: [SAME], av: [SAME, MUST], art: [SAME, MUST] };
 		// each tab's formats behind a small "Formats" link beside its slider's name: hover shows them, a click opens them in a box
 		const fmtLines = (k) => FMT[k].map(([n, t]) => `<p><b>${n}:</b> ${t}</p>`).join("") + `<p class="mk-fmt-note">${FMT_NOTE[k].join(" ")}</p>`;

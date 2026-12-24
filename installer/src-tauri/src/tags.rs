@@ -142,7 +142,7 @@ fn kind_of(path: &Path) -> Result<Result<Kind, String>, String> {
     let ext = ext_of(path);
     match ext.as_str() {
         "mid" | "midi" => return Ok(Err("MIDI files have no tags".into())),
-        "mkv" | "avi" => return Ok(Err("Tags can't be written to MKV or AVI files".into())),
+        "mkv" | "avi" => return Ok(Err("Tags cannot be written to MKV or AVI files".into())),
         _ => {}
     }
     let probe = lofty::probe::Probe::open(path)
@@ -154,7 +154,7 @@ fn kind_of(path: &Path) -> Result<Result<Kind, String>, String> {
         Some(FileType::Flac) => Ok(Kind::Flac),
         Some(FileType::Vorbis) => Ok(Kind::Vorbis),
         Some(FileType::Opus) => Ok(Kind::Opus),
-        _ => Err(format!("Tags can't be written to {} files", if ext.is_empty() { "these".to_string() } else { ext.to_uppercase() })),
+        _ => Err(format!("Tags cannot be written to {} files", if ext.is_empty() { "these".to_string() } else { ext.to_uppercase() })),
     })
 }
 
@@ -405,7 +405,7 @@ fn label(field: &str) -> String {
 fn unsupported(field: &str, v: Option<&str>, kind: Kind) -> Result<(), String> {
     match v {
         None => Ok(()),
-        Some(_) => Err(format!("{} can't be written to {} files.", label(field), kind.name())),
+        Some(_) => Err(format!("{} cannot be written to {} files.", label(field), kind.name())),
     }
 }
 
@@ -759,7 +759,7 @@ mod tests {
         // the audio still plays
         assert!(crate::audioconv::probe(&p).decodes);
         // video fields aren't ID3's
-        assert!(write(&p, &set(&[("show", Some("A show"))]), None).unwrap_err().contains("can't be written to MP3"));
+        assert!(write(&p, &set(&[("show", Some("A show"))]), None).unwrap_err().contains("cannot be written to MP3"));
         std::fs::remove_dir_all(&d).unwrap();
     }
 
@@ -861,7 +861,7 @@ mod tests {
             assert_eq!((r.fields.track, r.fields.narrator, r.has_cover), (None, None, false));
             let b = std::fs::read(p).unwrap();
             assert!(!has(&b, b"TRACKTOTAL") && !has(&b, b"NARRATOR"));
-            assert!(write(p, &set(&[("episode", Some("1"))]), None).unwrap_err().contains("can't be written"));
+            assert!(write(p, &set(&[("episode", Some("1"))]), None).unwrap_err().contains("cannot be written"));
         }
         // a FLAC's cover is a PICTURE block of its own (type 6), lofty's way
         write(&fl, &BTreeMap::new(), Some(&CoverSet { path: Some(d.join("c.png").to_string_lossy().into_owned()) })).unwrap();
@@ -875,7 +875,7 @@ mod tests {
     fn midi_mkv_and_avi_are_read_only_with_a_reason() {
         let d = folder("ro");
         for (name, reason) in [("a.mid", "MIDI files have no tags"), ("b.MIDI", "MIDI files have no tags"),
-            ("c.mkv", "Tags can't be written to MKV or AVI files"), ("d.avi", "Tags can't be written to MKV or AVI files")] {
+            ("c.mkv", "Tags cannot be written to MKV or AVI files"), ("d.avi", "Tags cannot be written to MKV or AVI files")] {
             let p = d.join(name);
             std::fs::write(&p, b"not much").unwrap();
             let r = read(&p).unwrap();
@@ -885,7 +885,7 @@ mod tests {
         }
         let p = d.join("e.wav");
         wav(&p);
-        assert_eq!(read(&p).unwrap().reason.as_deref(), Some("Tags can't be written to WAV files"));
+        assert_eq!(read(&p).unwrap().reason.as_deref(), Some("Tags cannot be written to WAV files"));
         // a field this doesn't know, artist and author apart, a track not a number
         let mp3 = made(&d, crate::audioconv::Fmt::Mp3);
         assert!(write(&mp3, &set(&[("composer", Some("x"))]), None).is_err());

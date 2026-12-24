@@ -39,6 +39,8 @@
 		reopen: (c) => ({ t: "Put the SD card in again", why: "This computer cannot open the card. Taking it out and putting it back in usually fixes this.", scene: "reseat", steps: ["Take the card out of the computer.", "Put the card back in."], note: "If this keeps happening, try another card reader.", wait: "Waiting for the card…", ok: "✓ The card is open.", fixed: () => card(c.id) && !!card(c.id).volume }),
 		other: (c) => { const d = cardDevice(c); return { t: "This card is for " + THE[d], why: "The handheld chosen is " + THE[state.device] + ". Choose which one to set up.", acts: [["Use " + DEVICE[d], () => { state.device = d; render(); }], ["Choose Another Card…", () => go("card")]], note: c.flash_drive ? "" : "New Install can also set this card up for " + THE[state.device] + ". It erases everything on the card." }; },
 		noos: () => ({ t: "This card does not have ZyperOS yet", why: "Update works on cards that already have ZyperOS. New Install puts ZyperOS on this card. It erases everything on the card.", acts: [["Choose New Install", () => pickAction("fresh")], ["Choose Another Card…", () => go("card")]] }),
+		offline: () => ({ t: "Connect to the internet", why: "The installer downloads ZyperOS from GitHub, and cannot reach it.", steps: ["Connect this computer to the internet.", "Already connected? Check that a VPN or firewall is not blocking github.com."], note: "An image file already on this computer can be installed without the internet.", wait: "Trying again every half minute…", ok: "✓ Connected.", fixed: () => !!state.release }),
+		image: () => ({ t: "This image file cannot be used", why: sentence(state.imageError || ""), note: "ZyperOS images end in .img or .img.xz.", acts: [["Choose Another File…", () => pickImage()], ...(state.release ? [["Use Latest Release", () => document.querySelector('[data-group=source] [data-value="release"]').click()]] : [])] }),
 		// (its words and ways: migration.js, which knows the backup)
 		space: () => window.zMig.spaceHow(),
 	};
@@ -97,13 +99,19 @@
 	const WORDS = { noos: () => "This card does not have ZyperOS yet.", other: (c) => "This card is for " + THE[cardDevice(c)] + ".", reopen: () => "This computer cannot open the card." };
 	function draw() {
 		if (open) open.look();
-		for (const t of document.querySelectorAll(".tile.how")) t.classList.remove("how");
+		for (const t of document.querySelectorAll(".tile.how, .row.how")) t.classList.remove("how");
 		if (state.screen !== "main") return;
 		for (const c of state.cards) {
 			const row = document.querySelector(`#cards [data-id="${CSS.escape(c.id)}"]`), at = row && row.querySelector(".card-what"); if (!at) continue;
 			if (c.flash_drive && (!c.handheld || c.handheld.off)) { put(at, "handheld", () => said("Your handheld is connected by USB.", "Put its SD card in a card reader instead…", "handheld", c)); asHandheld(row, c); }
 			else if (c.locked) put(at, "locked", () => said("Locked.", "Show how to unlock it…", "locked", c));
 			else delete at.dataset.how;
+		}
+		if (state.step === "source") {
+			// (no release at all yet: the image file is the way, and nothing to fix)
+			const off = !state.release && state.releaseError && !/no release/.test(state.releaseError), rel = document.querySelector('[data-group=source] [data-value="release"]'), a = $("release-what"), b = $("file-what");
+			if (off) { rel.disabled = false; rel.setAttribute("aria-disabled", "true"); rel.classList.add("how"); rel.dataset.why = "offline"; put(a, "offline", () => said("This computer cannot reach GitHub.", "Show how to fix it…", "offline")); } else delete a.dataset.how;
+			if (state.imageError && !state.imageReading) put(b, "image" + state.imageError, () => said(sentence(state.imageError), "Show how to fix it…", "image")); else delete b.dataset.how;
 		}
 		const c = selected(); if (!c || state.step !== "action") return;
 		for (const [v, id, why] of [["update", "update-what", howUpdate(c)], ["games", "games-what", howGames(c)]]) {
@@ -115,10 +123,10 @@
 		}
 	}
 	addEventListener("click", (e) => {
-		const t = e.target.closest && e.target.closest(".tile.how"); if (!t) return;
+		const t = e.target.closest && e.target.closest(".tile.how, .row.how"); if (!t) return;
 		e.stopImmediatePropagation(); e.preventDefault(); show(t.dataset.why, selected());
 	}, true);
 	const r0 = render;
-	render = function () { for (const t of document.querySelectorAll(".tile.how")) t.removeAttribute("aria-disabled"); const x = r0.apply(this, arguments); draw(); return x; };
+	render = function () { for (const t of document.querySelectorAll(".tile.how, .row.how")) t.removeAttribute("aria-disabled"); const x = r0.apply(this, arguments); draw(); return x; };
 	draw();
 })();

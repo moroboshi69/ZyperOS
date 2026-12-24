@@ -829,7 +829,7 @@ fn unit_in(dir: &Path, main: &Path, extra: &[PathBuf]) -> Result<Unit, String> {
         }
         let rel = rel_from(dir, f).ok_or_else(|| format!("names {}, outside its folder", f.display()))?;
         if let Some(bad) = rel.iter().find(|n| !card_name(n)) {
-            return Err(format!("has a name the card can't take: {bad}"));
+            return Err(format!("has a name the card cannot take: {bad}"));
         }
         files.push((f.to_path_buf(), rel, size(f)));
     }
@@ -885,7 +885,7 @@ fn decide_shelf(main: &Path, ancestors: &[String], msu_md: bool, disc: Option<&'
             Some(InZip::Game(t)) => return Ok((Some(t), takers, "by the file in its .7z".into())),
             Some(InZip::Nothing) => return Err("is a .7z with no game in it".into()),
             Some(InZip::Could(could)) if !could.is_empty() => return Ok((None, could, String::new())),
-            _ => return Err("is a .7z that can't be read".into()),
+            _ => return Err("is a .7z that cannot be read".into()),
         }
     }
     if e == "zip" {
@@ -1114,7 +1114,7 @@ pub fn scan_with(picked: &[PathBuf], card: Option<&CardIndex>, look: MediaLook, 
                 let tag = tag.filter(|t| units.iter().all(|u| takers(&u.main).contains(t)));
                 let title = stem(f);
                 if !card_name(&format!(".{title}")) || !card_name(&format!("{title}.m3u")) {
-                    left(&mut out, f, format!("has a name the card can't take: {title}"));
+                    left(&mut out, f, format!("has a name the card cannot take: {title}"));
                     continue;
                 }
                 found.push(Found { name: title.clone(), units, title: Some(title), tag, choices, why, fds, whole: false, fetch: None });
@@ -1559,7 +1559,7 @@ fn as_set(units: Vec<Unit>) -> Result<Vec<Unit>, String> {
     for mut u in units {
         if let Some(own) = beehive::multidisc::named_disc(&u.main).and_then(|d| d.own_folder) {
             if !card_name(&own) {
-                return Err(format!("has a name the card can't take: {own}"));
+                return Err(format!("has a name the card cannot take: {own}"));
             }
             for f in &mut u.files {
                 f.1.insert(0, own.clone());
@@ -1665,7 +1665,7 @@ type Entry = (Found, Vec<convert::Unit>, Option<Game>);
 type Chosen = (Vec<(usize, usize)>, (Found, Vec<convert::Unit>));
 fn chosen_set(entries: &[Entry], grp: &DiscGroup) -> Result<Chosen, String> {
     if grp.name.trim().is_empty() || !card_name(&format!(".{}", grp.name)) || !card_name(&format!("{}.m3u", grp.name)) {
-        return Err(format!("has a name the card can't take: {}", grp.name));
+        return Err(format!("has a name the card cannot take: {}", grp.name));
     }
     if grp.discs.is_empty() {
         return Err("names no discs".into());
@@ -1711,7 +1711,7 @@ pub fn m3u_plan(paths: &[PathBuf], name: Option<&str>) -> Result<M3uPlan, String
         None => titled(first),
     };
     if !card_name(&format!(".{name}")) || !card_name(&format!("{name}.m3u")) {
-        return Err(format!("The card can't take the name {name}."));
+        return Err(format!("The card cannot take the name {name}."));
     }
     let units = paths.iter().map(|p| {
         if !p.is_file() {
@@ -1969,7 +1969,7 @@ impl Scan {
     pub fn placed(&self, id: usize, tag: &str) -> Result<Placed, String> {
         let g = self.found.get(id).ok_or("That game isn't in the list anymore. Look through the folders again.")?;
         if !g.choices.contains(&tag) {
-            return Err(format!("{} can't be copied to that shelf.", g.name));
+            return Err(format!("{} cannot be copied to that shelf.", g.name));
         }
         Ok(place(g, tag))
     }
@@ -2008,10 +2008,10 @@ impl Scan {
 
     pub fn job(&self, p: &Pick) -> Result<Job, String> {
         let g = self.found.get(p.id).ok_or("That game isn't in the list anymore. Look through the folders again.")?;
-        let tag = *g.choices.iter().find(|t| **t == p.tag).ok_or_else(|| format!("{} can't be copied to that shelf.", g.name))?;
+        let tag = *g.choices.iter().find(|t| **t == p.tag).ok_or_else(|| format!("{} cannot be copied to that shelf.", g.name))?;
         let conv = self.conv[p.id].clone();
         if !makes_on(g, &conv, tag).contains(&p.make) {
-            return Err(format!("{} can't be made into that for its shelf.", g.name));
+            return Err(format!("{} cannot be made into that for its shelf.", g.name));
         }
         // (its own box art, or video, removed or replaced on its sheet: not brought with its list's entry)
         let mut dropped = Vec::new();
@@ -2187,7 +2187,7 @@ impl Job {
         }
         if !made && !convert::info(conv).makes.contains(&self.make) {
             self.let_go();
-            return Err(format!("{} can't be made into a .{}: reading its disc found it can't",
+            return Err(format!("{} cannot be made into a .{}: reading its disc found it cannot",
                                self.found.name, self.make.extension().unwrap_or("")));
         }
         let made = self.make_from(base, conv, progress, cancel);

@@ -248,7 +248,7 @@ pub fn scan_card(r: &Reader, fetch: &Fetch, games: &str, card: Option<&CardIndex
             let bytes = *have.get(f).ok_or_else(|| format!("names {}, which isn't there", file_name(f)))?;
             let rel = rel_from(dir, f).ok_or_else(|| format!("names {}, outside its folder", f.display()))?;
             if let Some(bad) = rel.iter().find(|n| !card_name(n)) {
-                return Err(format!("has a name the card can't take: {bad}"));
+                return Err(format!("has a name the card cannot take: {bad}"));
             }
             out_files.push((f.to_path_buf(), rel, bytes));
         }
@@ -345,7 +345,7 @@ pub fn scan_card(r: &Reader, fetch: &Fetch, games: &str, card: Option<&CardIndex
         let tag = tag.filter(|t| units.iter().all(|u| takers(&u.main).contains(t)));
         let title = stem(f);
         if !card_name(&format!(".{title}")) || !card_name(&format!("{title}.m3u")) {
-            left(&mut out, f, format!("has a name the card can't take: {title}"));
+            left(&mut out, f, format!("has a name the card cannot take: {title}"));
             continue;
         }
         found.push(new(title.clone(), units, Some(title), (tag, choices, why), false));
@@ -501,7 +501,7 @@ mod tests {
         // said so, what was read for it let go
         let job = scan.job(&pick(2, "SEGACD", Make::Chd)).unwrap();
         let e = job.prepare(&work, &|_| {}, &no).unwrap_err();
-        assert!(e.starts_with("Sonic can't be made into a .chd"), "{e}");
+        assert!(e.starts_with("Sonic cannot be made into a .chd"), "{e}");
         assert!(!here.join("roms/segacd/Sonic.bin").exists() && here.join("roms/segacd/Sonic.cue").exists());
         for d in [old, here, work] {
             std::fs::remove_dir_all(d).unwrap();

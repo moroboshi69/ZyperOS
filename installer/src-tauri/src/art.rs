@@ -160,7 +160,7 @@ fn fetch(url: &str, accept: &str) -> Result<Vec<u8>, String> {
     let mut out = Vec::new();
     r.body_mut().as_reader().take(MOST + 1).read_to_end(&mut out).map_err(|e| format!("reading from GitHub: {e}"))?;
     if out.len() as u64 > MOST {
-        return Err("GitHub sent something far too big for a cover".into());
+        return Err("GitHub sent a file larger than any cover".into());
     }
     Ok(out)
 }

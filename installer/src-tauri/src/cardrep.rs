@@ -43,7 +43,7 @@ fn job(volume: &Path, tag: &str, folder: &str, file: &str, picked: &Path) -> Res
     let all = crate::cardgames::list(volume);
     let me = all.iter().find(|g| g.tag == tag && g.folder == folder && g.file == file).ok_or("That game isn't on the card anymore.")?;
     if ext_of(file) == "m3u" {
-        return Err("A game of several discs can't be replaced here.".into());
+        return Err("A game of several discs cannot be replaced here.".into());
     }
     let pname = picked.file_name().map(|n| n.to_string_lossy().into_owned()).ok_or("Not a file.")?;
     let ext = ext_of(&pname);
@@ -86,7 +86,7 @@ fn job(volume: &Path, tag: &str, folder: &str, file: &str, picked: &Path) -> Res
     }
     for (rel, _) in &files {
         if rel.split('/').any(|p| p.is_empty() || p == "." || p == "..") || !crate::games::card_name(rel.rsplit('/').next().unwrap_or(rel)) {
-            return Err(format!("{rel} is a name the card can't take."));
+            return Err(format!("{rel} is a name the card cannot take."));
         }
     }
     let hooked = crate::games::SHELVES.iter().any(|s| s.folder == folder && s.exts.contains(&"scummvm"));

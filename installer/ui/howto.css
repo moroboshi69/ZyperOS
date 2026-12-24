@@ -62,7 +62,7 @@
 .lk .lk-no { margin: 0 0 4px; color: var(--stop-ink); font-weight: 600; }
 /* a warning that opens one: its own words, and what a click does */
 .lk-say { all: unset; cursor: pointer; color: var(--warning); font-weight: 600; } .lk-say u { text-underline-offset: 3px; } .lk-say:hover { color: var(--text); } .lk-say:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 3px; border-radius: 4px; }
-.tile.how { cursor: pointer; } .tile.how > :is(b, .keeps, .mark-glyph, .tile-scene) { opacity: .45; }
+.tile.how, .row.how { cursor: pointer; } .row.how > :is(.mark-glyph, .tile-scene), .row.how b { opacity: .45; } .tile.how > :is(b, .keeps, .mark-glyph, .tile-scene) { opacity: .45; }
 .su-card-pic .lk-mini { display: block; height: 96px !important; width: 61px !important; max-width: none; margin: 0 auto; }
 /* the backup step: where it's saved, and what stops it */
 .wf-wait > .pb { align-self: stretch; margin-bottom: 10px; text-align: left; } .wf-wait .pb small { margin: 0; }

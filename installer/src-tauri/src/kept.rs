@@ -61,7 +61,7 @@ thread_local!(pub static MINE: std::cell::RefCell<Option<Arc<Mutex<Store>>>> = c
 pub fn open(at: &Path) {
     match Store::open(at) {
         Ok(s) => *STORE.lock().unwrap() = Some(Arc::new(Mutex::new(s))),
-        Err(e) => log_line!("what files hold can't be kept: {e}"),
+        Err(e) => log_line!("what files hold cannot be kept: {e}"),
     }
 }
 

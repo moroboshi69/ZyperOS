@@ -260,7 +260,7 @@ impl Volume {
         }
         let clusters = (size - heap_at) / CLUSTER;
         if clusters > MAX_CLUSTERS {
-            return Err("This card is too large for its games partition.".into());
+            return Err("This card is larger than its games partition can be.".into());
         }
         let bitmap_len = round_up(clusters, 8) / 8;
         let bitmap_clusters = round_up(bitmap_len, CLUSTER) / CLUSTER;

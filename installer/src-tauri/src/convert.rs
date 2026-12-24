@@ -430,12 +430,12 @@ pub fn fraction(p: &beehive::pack::Progress, has_data: bool, chd: bool) -> Optio
 #[allow(clippy::too_many_arguments)]
 pub fn make(u: &Unit, main: &Path, make: Make, preset: Preset, dir: &Path, name: &str, takes: &[&str],
             progress: &(dyn Fn(f64) + Sync), cancel: &AtomicBool) -> Result<Vec<PathBuf>, String> {
-    std::fs::create_dir_all(dir).map_err(|e| format!("Can't make {}: {e}", dir.display()))?;
+    std::fs::create_dir_all(dir).map_err(|e| format!("Cannot make {}: {e}", dir.display()))?;
     let out = dir.join(name);
     match make {
         Make::Same => Err("nothing to make".into()),
         Make::Hive | Make::Chd => {
-            let g = u.game().ok_or_else(|| format!("{} can't be made into that", file_name(main)))?;
+            let g = u.game().ok_or_else(|| format!("{} cannot be made into that", file_name(main)))?;
             let format = if make == Make::Hive { OutputFormat::Hive } else { OutputFormat::Chd };
             let preset = match g {
                 BeeGame::Msu1(_) => preset,

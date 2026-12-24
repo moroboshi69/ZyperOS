@@ -63,7 +63,7 @@ pub fn make(volume: &Path, system: &str, name: &str, discs: &[String]) -> Result
     }
     let name = name.trim();
     if name.is_empty() || name.starts_with('.') || !card_name(&format!(".{name}")) || !card_name(&format!("{name}.m3u")) {
-        return Err(format!("The card can't take the name “{name}”."));
+        return Err(format!("The card cannot take the name “{name}”."));
     }
     if discs.is_empty() {
         return Err("No discs chosen.".into());

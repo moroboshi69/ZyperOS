@@ -187,7 +187,7 @@ impl Index {
             .or_insert_with(|| match Share::open(&self.at, name) {
                 Ok(s) => Some(Arc::new(Mutex::new(s))),
                 Err(e) => {
-                    log_line!("the share's index can't be kept: {e}");
+                    log_line!("the share's index cannot be kept: {e}");
                     None
                 }
             })

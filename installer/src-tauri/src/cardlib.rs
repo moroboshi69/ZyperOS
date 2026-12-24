@@ -92,7 +92,7 @@ impl Library {
             return Ok(None);
         }
         let conn = Connection::open_with_flags(&path, OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX)
-            .map_err(|e| format!("The card's library can't be read: {e}"))?;
+            .map_err(|e| format!("The card's library cannot be read: {e}"))?;
         let mut columns = HashSet::new();
         {
             let mut st = conn.prepare("PRAGMA table_info(games)").map_err(|e| e.to_string())?;

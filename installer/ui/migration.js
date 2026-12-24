@@ -401,9 +401,9 @@
 		}
 		if (scan) for (const l of [...scan.left_out, ...scan.games.filter((x) => !x.tag).map((x) => ({ path: x.path, why: "is for more than one system" }))]) {
 			const p = rel(l.path);
-			if (p && !stay.some((d) => p.startsWith(d))) add("Files that can't be added", { path: p, note: l.why, files: 0 });
+			if (p && !stay.some((d) => p.startsWith(d))) add("Files that cannot be added", { path: p, note: l.why, files: 0 });
 		}
-		notIs = [...by].map(([why, items]) => ({ why, items, files: items.reduce((t, x) => t + x.files, 0) || (why === "Files that can't be added" ? items.length : 0) }));
+		notIs = [...by].map(([why, items]) => ({ why, items, files: items.reduce((t, x) => t + x.files, 0) || (why === "Files that cannot be added" ? items.length : 0) }));
 		notLog();
 		return notIs;
 	}
@@ -1740,7 +1740,7 @@
 			fr == null ? h("span", { text: gb(n) }) : ok ? h("span", { text: `${gb(n)} of ${gb(fr)} free ${where}` })
 				// too much: what to copy, what's free, and where to turn some off (the user, 2026-12-21: say where the
 				// Systems button is)
-				: h("span", {}, `${gb(n)} to copy; ${gb(fr)} free ${where}. ${gb(n - fr)} too much: `,
+				: h("span", {}, `${gb(n)} to copy; ${gb(fr)} free ${where}. ${gb(n - fr)} will not fit: `,
 					...(M.slide ? [slJust() == null ? "even at its smallest, so leave some out." : "move the slider to the left, or leave some out."] : compOn() ? ["leave some out."] : ["turn on ", h("b", { text: "Compress files" }), ", or leave some out."])),
 			// (the way into the list, always there: the user, 2026-12-22)
 			h("button", { type: "button", class: "src-btn one-pick", "data-one-pick": "games", text: "Choose what to copy…" }));
@@ -2123,7 +2123,7 @@
 	const rn2 = renderNow;
 	renderNow = function () { rn2(); revDraw(); bkDraw(); };
 	// Easy | Advanced, where Add Files has it (the same switch): Advanced opens Add Files' Advanced page, filled in
-	const pickNote = () => { const n = need(), f = free(); document.body.classList.toggle("mig-over", f != null && n > f); return (compOn() ? "~ " : "") + gb(n) + " selected" + (f == null ? "." : n > f ? ", " + gb(n - f) + " too much." : " of " + gb(f) + " free."); };
+	const pickNote = () => { const n = need(), f = free(); document.body.classList.toggle("mig-over", f != null && n > f); return (compOn() ? "~ " : "") + gb(n) + " selected" + (f == null ? "." : n > f ? ", " + gb(n - f) + " will not fit." : " of " + gb(f) + " free."); };
 	const openPage = (p) => { M.pick = p; M.adv = true; state.basic = false; fillFromOld(); go(p); };
 	const openFiles = () => { if (!M.chose) state.games.sort = { key: "zall", dir: -1 }; M.chose = true; openPage("games"); };
 
@@ -2706,7 +2706,7 @@
 						["Click ", chip(SAVE), ". Afterward, keep the backup or delete it."]]))),
 			// (a card this computer can't read, or none chosen yet)
 			!M.from || M.from.ext4 ? h("p", { class: "imp-how-warn" }, icon("warn"), h("span", { text: EXT4_WARN.replace("this card", "the " + name + " card") })) : "",
-			h("p", { class: "imp-how-foot", text: "The installer can't tell how many readers this computer has, only which cards are in them." }));
+			h("p", { class: "imp-how-foot", text: "The installer cannot tell how many readers this computer has, only which cards are in them." }));
 		how = h("div", { class: "cu-veil imp-how-veil" }, card);
 		const shut = () => {
 			if (!how) return;

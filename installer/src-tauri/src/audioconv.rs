@@ -78,7 +78,7 @@ fn open(path: &Path) -> Result<symphonia::core::probe::ProbeResult, String> {
     hint.with_extension(&ext_of(path));
     symphonia::default::get_probe()
         .format(&hint, mss, &FormatOptions { enable_gapless: true, ..Default::default() }, &MetadataOptions::default())
-        .map_err(|e| format!("{} can't be read as audio: {e}", name_of(path)))
+        .map_err(|e| format!("{} cannot be read as audio: {e}", name_of(path)))
 }
 
 fn name_of(p: &Path) -> String {
@@ -362,7 +362,7 @@ pub fn convert(src: &Path, to: Target, out: &Path, cancelled: &dyn Fn() -> bool)
     let track = p.format.tracks().iter().find(|t| t.codec_params.codec != CODEC_TYPE_NULL).cloned()
         .ok_or_else(|| format!("{} has no sound in it.", name_of(src)))?;
     let mut dec = symphonia::default::get_codecs().make(&track.codec_params, &DecoderOptions::default())
-        .map_err(|e| format!("{} can't be decoded here: {e}", name_of(src)))?;
+        .map_err(|e| format!("{} cannot be decoded here: {e}", name_of(src)))?;
     let mut tags = Tags::default();
     if let Some(m) = p.metadata.get() {
         if let Some(r) = m.current() {
@@ -472,7 +472,7 @@ fn kept(cache: &Path, src: &Path, to: Target) -> Result<PathBuf, String> {
 pub fn make(src: &Path, to: Target, must: bool, cache: &Path, cancelled: &dyn Fn() -> bool) -> Result<Option<PathBuf>, String> {
     let pr = probe(src);
     if !pr.decodes {
-        return if must { Err(format!("{} can't be decoded here, so it can't be converted.", name_of(src))) } else { Ok(None) };
+        return if must { Err(format!("{} cannot be decoded here, so it cannot be converted.", name_of(src))) } else { Ok(None) };
     }
     let mut to = to;
     if let Some(own) = pr.kbps {

@@ -418,7 +418,7 @@ pub(crate) fn safe(rel: &str) -> Option<Vec<&str>> {
 
 /// Where `pick` goes on the card mounted at `volume`: its folder and name
 pub fn place(volume: &Path, pick: &Pick) -> Result<(PathBuf, String), String> {
-    let bad = || format!("{} has a name the card can't take.", pick.path);
+    let bad = || format!("{} has a name the card cannot take.", pick.path);
     let dest = safe(&pick.dest).ok_or_else(bad)?;
     let mut rel = safe(&pick.rel).ok_or_else(bad)?;
     let name = rel.pop().ok_or_else(bad)?.to_string();

@@ -223,7 +223,7 @@ pub fn change(volume: &Path, tag: &str, folder: &str, file: &str, c: Change) -> 
     if let Change::Core(core) = &c {
         let h = hand(volume, tag, folder, file);
         if !h.cores.contains(core) {
-            return Err("That core can't run this game.".into());
+            return Err("That core cannot run this game.".into());
         }
         let dbs = handheld_dbs(volume);
         if dbs.is_empty() {
@@ -302,7 +302,7 @@ pub fn details_set(volume: &Path, folder: &str, file: &str, e: Edit) -> Result<(
             return Err(format!("{name} is too long: {} characters at most.", room - 1));
         }
         if v.chars().any(|c| (c as u32) < 0x20 && c != '\n') {
-            return Err(format!("{name} has a character the handheld can't show."));
+            return Err(format!("{name} has a character the handheld cannot show."));
         }
     }
     let lib = crate::carddel::open_library(volume).map_err(|_| "The card has no library yet. Start the handheld from it once.".to_string())?;

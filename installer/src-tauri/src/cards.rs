@@ -574,7 +574,7 @@ mod system {
         let games = parts
             .iter()
             .find(|p| is_games(&text(p, "VolumeName")))
-            .ok_or("This computer can't see the card's ZYPEROS partition. Remove the card, insert it again, and choose Add games and files.")?;
+            .ok_or("This computer cannot see the card's ZYPEROS partition. Remove the card, insert it again, and choose Add games and files.")?;
         if !text(games, "MountPoint").is_empty() {
             return Ok(());
         }

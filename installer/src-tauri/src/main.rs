@@ -1078,7 +1078,7 @@ async fn download_update(app: AppHandle) -> Result<(), String> {
     #[cfg(not(any(target_os = "macos", windows)))]
     {
         let _ = app;
-        Err("This installer can't update itself on this system.".into())
+        Err("This installer cannot update itself on this system.".into())
     }
 }
 
@@ -1119,7 +1119,7 @@ async fn restart_to_update(app: AppHandle) -> Result<(), String> {
     #[cfg(not(any(target_os = "macos", windows)))]
     {
         let _ = (app, BEING_WRITTEN);
-        Err("This installer can't update itself on this system.".into())
+        Err("This installer cannot update itself on this system.".into())
     }
 }
 
@@ -1880,7 +1880,7 @@ async fn card_rename(card: String, tag: String, folder: String, file: String, na
     tauri::async_runtime::spawn_blocking(move || {
         let r = cardrn::rename(&volume, &tag, &folder, &file, &name);
         swept(&volume, &folder, r).map_err(|w| match w {
-            cardrn::Why::BadName => "That name can't be a file's: no / \\ : * ? \" < > |, and no dot first or last.".to_string(),
+            cardrn::Why::BadName => "That name cannot be a file's: no / \\ : * ? \" < > |, and no dot first or last.".to_string(),
             cardrn::Why::Same => "That's its name already.".to_string(),
             cardrn::Why::Taken(_) => "Another game, or one of its files, has that name.".to_string(),
             cardrn::Why::KeepsName => "Its file keeps its name.".to_string(),

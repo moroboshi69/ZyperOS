@@ -369,7 +369,7 @@ fn write_volume(
                 let end = off + piece.len() as u64;
                 // Whole sectors from a sector's start; only a file's end short
                 if !off.is_multiple_of(SECTOR) || end > len || (!(piece.len() as u64).is_multiple_of(SECTOR) && end != len) {
-                    return Err("A file of ZyperOS's in pieces this installer can't place".into());
+                    return Err("A file of ZyperOS's in pieces this installer cannot place".into());
                 }
                 padded.clear();
                 padded.extend_from_slice(piece);
@@ -460,7 +460,7 @@ pub struct Span {
 /// do as well.
 fn layout_differs(why: &str) -> String {
     format!(
-        "This card's partitions aren't where this version puts them ({why}), so it can't be \
+        "This card's partitions aren't where this version puts them ({why}), so it cannot be \
          updated in place. A fresh install will work, but it erases the card."
     )
 }
@@ -485,7 +485,7 @@ pub fn plan_update(image_head: &[u8], image_len: u64, card_head: &[u8], skip: u6
     };
     let table = if gpt { GPT_SECTORS * SECTOR } else { SECTOR };
     if skip < table || skip % SECTOR != 0 || skip > first {
-        return Err(format!("An update can't start at byte {skip} of this image"));
+        return Err(format!("An update cannot start at byte {skip} of this image"));
     }
     if image_len < to {
         return Err(format!("The image ({image_len} bytes) is shorter than its partitions ({to})"));

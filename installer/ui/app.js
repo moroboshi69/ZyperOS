@@ -760,7 +760,7 @@ function gamesBlocked(card) {
 	const device = card.flash_drive ? card.handheld.device : card.device;
 	if (!cardFor(device, state.device)) return otherDevice(card);
 	if (!card.volume && !card.flash_drive) return CARD_OPEN.id === card.id && CARD_OPEN.state === "opening" ? "Opening the card…"
-		: "This computer can't open the card. Eject it, then insert it again.";
+		: "This computer cannot open the card. Eject it, then insert it again.";
 	if (!card.volume) return NOT_MOUNTED;
 	return null;
 }
@@ -2120,7 +2120,7 @@ function statusJobs() {
 	if (!page && sf && sf.show) jobs.push({ key: "sound", ...(sf.error ? { state: "failed", label: "Checking video and sound stopped", pct: "", frac: 0, title: sentence(sf.error) }
 		: sf.over ? { state: "done", label: sf.needs.length ? "Sound fix for " + plural(sf.needs.length, "video", "videos") + (sf.no ? " reverted" : " at " + SAVE) : "Video and sound checked", pct: "", frac: 1,
 			title: sf.needs.length ? plural(sf.needs.length, "video", "videos") + " on the card have MP3 sound labeled so the handheld plays them silent: " + (sf.no ? "left as they are (reverted)." : "relabeled at " + SAVE + ".") : "Every video on the card plays with sound." }
-		: { state: "down", label: "Checking video and sound ·", pct: Math.min(sf.done + 1, sf.all || 1) + " of " + (sf.all || "…"), frac: sf.all ? sf.done / sf.all : 0, title: "Checking each video on the card for sound the handheld can't play." }) });
+		: { state: "down", label: "Checking video and sound ·", pct: Math.min(sf.done + 1, sf.all || 1) + " of " + (sf.all || "…"), frac: sf.all ? sf.done / sf.all : 0, title: "Checking each video on the card for sound the handheld cannot play." }) });
 	// Compress now: games and audio on one ring, counted together
 	const a = state.ahead, v = state.aheadAv;
 	const err = (a && a.error) || (v && v.error);
@@ -3014,7 +3014,7 @@ function renderReview(card) {
 	// Update card where nothing can be copied with it: why, and when
 	const noAdd = action === "update" && !!card.device && !card.flash_drive && !gamesWithUpdate(card)
 		? (!card.started ? "Games can be copied after the card's first start, with Add games and files."
-			: "Games can't be copied: this computer can't see the card's ZYPEROS partition. Remove the card and insert it again to copy them in this update.")
+			: "Games cannot be copied: this computer cannot see the card's ZYPEROS partition. Remove the card and insert it again to copy them in this update.")
 		: "";
 	const has = contents(card);
 	const unchanged = ["Nothing else on the card changes.", "No password is asked."];
@@ -3062,7 +3062,7 @@ function renderReview(card) {
 	if (!drive && !games && !fresh && state.source !== "file" && state.release && card.version && older(state.release, card.version))
 		left.push({ warn: "ZyperOS " + state.release + " is older than the card's ZyperOS " + card.version + "." });
 	if (!fresh && !games && card.started && !card.volume && !pico8Ok() && !pmWanted())
-		left.push({ warn: "PICO-8 and PortMaster can't be added now: " + lower(NOT_MOUNTED) });
+		left.push({ warn: "PICO-8 and PortMaster cannot be added now: " + lower(NOT_MOUNTED) });
 	state.games.overSaid = null;
 	$("review-left").hidden = !left.length;
 	$("review-left").replaceChildren(...left.map((x) => {
@@ -3758,7 +3758,7 @@ function noteMore() {
 	const videos = (state.av.items.videos || []).some((it) => it.tracks.some((t) => t.unread));
 	if (!games && !videos) return "";
 	return "Compressed sizes appear as each " + (games && videos ? "game and video" : games ? "game" : "video")
-		+ " is copied: they're on this card's Linux partition and can't be measured before. Space is counted at full size.";
+		+ " is copied: they're on this card's Linux partition and cannot be measured before. Space is counted at full size.";
 }
 
 // A folder of games as the page names it: one standing for an old card's games (migration.js) by that card's name
@@ -4183,7 +4183,7 @@ function renderCompress() {
 		const t = row.querySelector("input[data-add]"), on = czComp({ id: +row.dataset.row });
 		t.checked = on;
 		t.disabled = !czPlain({ id: +row.dataset.row });
-		t.dataset.tip = t.disabled ? "Always compressed: ZyperOS can't play the original file" : on ? "Compressed as it's copied" : "Copied at its original size";
+		t.dataset.tip = t.disabled ? "Always compressed: ZyperOS cannot play the original file" : on ? "Compressed as it's copied" : "Copied at its original size";
 	}
 	const zips = picked().filter((x) => x.make === "zip" || x.make === "unpack").length;
 	$("compress-zip").hidden = !zips;
@@ -5247,7 +5247,7 @@ function avTrackRow(r) {
 			"aria-label": (pl ? "Stop " : "Play ") + t.rel, title: pl ? "Stop" : "Play a preview", text: pl ? "■" : "▶" }) : h("span", { class: "av-play-gap" }),
 		cell("gt-title", t.rel),
 		t.wont && to ? h("span", { class: "av-conv", title: t.wont, text: "Converted to " + to.fmt.toUpperCase() })
-			: t.wont ? h("span", { class: "av-bad", title: t.wont, text: "Can't play here" }) : null,
+			: t.wont ? h("span", { class: "av-bad", title: t.wont, text: "Cannot play here" }) : null,
 		pl ? cell("av-time", "") : null);
 	const row = h("div", { class: "gt-row gt-game av-track" + (on ? "" : " av-no") + (pl ? " playing" : ""), "data-av-track": id, role: "row" },
 		h("label", { class: "gt-tick" }, box), name,
@@ -6852,7 +6852,7 @@ function picBox(name, has, video, load, open, links) {
 	let dead = false;
 	const cant = () => {
 		dead = true;
-		box.replaceChildren(h("span", { class: "s-none", text: "Can't be played" }));
+		box.replaceChildren(h("span", { class: "s-none", text: "Cannot be played" }));
 		box.classList.add("s-pic-still");
 		box.classList.remove("s-pic-open");
 		box.removeAttribute("tabindex"); box.removeAttribute("role"); box.removeAttribute("aria-label"); box.removeAttribute("title");
@@ -6870,7 +6870,7 @@ function picBox(name, has, video, load, open, links) {
 		box.title = name + ": click for a close-up and its options";
 		box.addEventListener("click", () => { if (!dead) open(u); });
 		box.addEventListener("keydown", (e) => { if (!dead && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); open(u); } });
-	}, () => box.replaceChildren(h("span", { class: "s-none", text: "Can't be read" })));
+	}, () => box.replaceChildren(h("span", { class: "s-none", text: "Cannot be read" })));
 	else if (links && links.length) box.append(h("div", { class: "s-pic-acts" }, links));
 	return h("figure", { class: "s-pic" + (video ? "" : " tall") }, box, h("figcaption", { text: name + (has ? " · " + size(has) : "") }));
 }
@@ -7056,7 +7056,7 @@ function sheetDeleteAsk(x, info) {
 	const row = h("div", null,
 		h("p", null, "Delete ", h("b", { text: x.name }), " from the card?"),
 		also.length ? h("p", { class: "s-note", text: "Also deleted: its " + also.join(", ") + ", and its states." }) : null,
-		h("p", { class: "s-note", text: "As the handheld's Delete Game, at " + SAVE + ". It can't be undone then." }),
+		h("p", { class: "s-note", text: "As the handheld's Delete Game, at " + SAVE + ". It cannot be undone then." }),
 		h("div", null, said, cancelBtn(), go));
 	return row;
 }
@@ -8061,7 +8061,7 @@ function sheetHand(x, info) {
 		fact("Buttons", r.own_buttons ? h("span", null, "Its own ", link("Use " + shelf + "'s", () => set("reset_buttons", undefined, "Its buttons are " + shelf + "'s again."))) : "Same as " + shelf),
 		fact("Rumble", select("Rumble", r.rumble || "", [["", "Same as " + shelf], ...Object.entries(RUMBLE)], "rumble")),
 		x.tag === "N64" ? fact("Pak", select("Pak", r.pak || "", [["", "Same as " + shelf], ...Object.entries(PAK)], "pak")) : null);
-	const note = hd.no_handheld ? h("p", { class: "s-note", text: "No handheld has started from this card yet: Core can't be saved." }) : null;
+	const note = hd.no_handheld ? h("p", { class: "s-note", text: "No handheld has started from this card yet: Core cannot be saved." }) : null;
 	// Play history, then Achievements: what the handheld keeps of its play
 	const hist = h("div", { class: "s-hist" });
 	const ss = r.sessions;
@@ -8284,7 +8284,7 @@ function askEncoder() {
 const COVER_LEVELS = {
 	lossless: "Shrunk to the size ZyperOS draws a cover at, 512 on its longest edge, every color kept.",
 	sharp: "Shrunk to the size ZyperOS draws it at, 256 colors at high quality. A JPEG at 88.",
-	balanced: "Shrunk to the size ZyperOS draws it at, 256 colors, as pngquant's quality 40–60. On a handheld's screen you can't tell them apart.",
+	balanced: "Shrunk to the size ZyperOS draws it at, 256 colors, as pngquant's quality 40–60. On a handheld's screen you cannot tell them apart.",
 	smallest: "Shrunk to the size ZyperOS draws it at, the fewest colors pngquant's quality 20–45 allows: some banding in skies.",
 };
 // (box, x264's crf, sound kbit/s): shrink.rs's VideoLevel::how
@@ -8342,7 +8342,7 @@ function renderMedia() {
 	for (const o of vl.options) if (o.value) o.disabled = !enc;
 	vl.value = enc && w.videoShrink ? w.videoLevel : "";
 	const [box, , abr] = VIDEO_LEVELS[w.videoLevel];
-	vl.title = !enc ? "Videos can't be made smaller on this system." : !w.videoShrink ? "As they are in the games' folders."
+	vl.title = !enc ? "Videos cannot be made smaller on this system." : !w.videoShrink ? "As they are in the games' folders."
 		: "H.264 at 30 frames a second, fitted inside " + box + " the way each is shaped, never stretched or padded. Sound at most " + abr + " kbit/s. Never more bits a second than the original.";
 	const say = [];
 	if (w.covers && w.coverShrink) say.push("box art " + COVER_SHORT[w.coverLevel]);
@@ -8729,7 +8729,7 @@ function renderGames(card) {
 	// What can't be added, and why
 	const left = cantAdd();
 	$("games-left").hidden = !left.length;
-	$("games-left-title").textContent = plural(left.length, "file", "files") + " can't be added";
+	$("games-left-title").textContent = plural(left.length, "file", "files") + " cannot be added";
 	const leftKey = JSON.stringify([left.length, left[0] && left[0].path, left[left.length - 1] && left[left.length - 1].why]);
 	const ul = $("games-left-list");
 	if (ul.dataset.key !== leftKey) {
@@ -9402,7 +9402,7 @@ const WORDS = {
 	reading: ["Reading the image",
 		"Reads the list of graphics and Wi-Fi files this image needs."],
 	fetching: ["Getting the graphics and Wi-Fi files",
-		"Downloads each file from its source. ZyperOS can't include these files itself."],
+		"Downloads each file from its source. ZyperOS cannot include these files itself."],
 	downloading: ["Downloading", "Downloads ZyperOS from GitHub."],
 	verifying: ["Checking the image", "Verifies the image before anything is written."],
 	writing: ["Installing ZyperOS", null],
@@ -10941,7 +10941,7 @@ function finish(f) {
 		if (mig && mig.dreamcastFull && mig.dreamcastFull.length) parts.push(plural(mig.dreamcastFull.length, "Dreamcast save", "Dreamcast saves") + " not copied: the memory card is full");
 		if (mig && mig.dreamcastGames && mig.dreamcastGames.length) parts.push(plural(mig.dreamcastGames.length, "VMU game", "VMU games") + " not copied");
 		if (mig && mig.playstationFull && mig.playstationFull.length) parts.push(plural(mig.playstationFull.length, "PlayStation save", "PlayStation saves") + " not copied: memory card 2 is full");
-		if (mig && mig.unreadable && mig.unreadable.length) parts.push(plural(mig.unreadable.length, "picture", "pictures") + " not copied: can't be read");
+		if (mig && mig.unreadable && mig.unreadable.length) parts.push(plural(mig.unreadable.length, "picture", "pictures") + " not copied: cannot be read");
 		const failed = sent ? sent.failed : [];
 		// Games with no cover, and why: none that fits, or GitHub not reached
 		const noCover = sent && sent.noCover && sent.noCover.length ? " No box art for " + sent.noCover.map(([n, why]) => n + " (" + why + ")").join("; ") + "." : "";
@@ -12543,6 +12543,8 @@ function demo() {
 			// ?brick, the Brick's too, which carries the Brick Pro (release.rs's
 			// devices: each handheld whose image the release has)
 			case "latest_zyperos": {
+				// ?offline: GitHub out of reach, until demo.online
+				if (q.has("offline") && !demo.online) return Promise.reject("GitHub cannot be reached: check this computer's connection.");
 				if (!q.has("release")) return Promise.reject("ZyperOS has no release to download yet. Choose an image file instead.");
 				const images = q.has("brick") ? ["pixel2", "brick"] : ["pixel2"];
 				return Promise.resolve({ version: "0.1.0", devices: DEVICES.filter((d) => images.includes(d.image)).map((d) => d.id) });
@@ -12709,7 +12711,7 @@ function demo() {
 			case "open_games": {
 				const c = cards.find((x) => x.id === args.card);
 				if (q.get("open") === "fail")
-					return Promise.reject("This computer can't see the card's ZYPEROS partition. Remove the card, insert it again, and choose Add games and files.");
+					return Promise.reject("This computer cannot see the card's ZYPEROS partition. Remove the card, insert it again, and choose Add games and files.");
 				if (q.get("open") === "wait") return new Promise(() => {});
 				if (c) Object.assign(c, { os: "ZyperOS", version: "1.1.1", volume: "/Volumes/ZYPEROS", free_bytes: c.size_bytes - 2e9 });
 				return Promise.resolve();
@@ -12967,7 +12969,7 @@ function demo() {
 				if (q.has("more")) {
 					for (let i = 1; i <= 60; i++) skipped.push({ path: "roms/x68000/Game " + i + " (Japan) (Disk " + i + " of 60).zip", reason: "No game for this save", files: 1 });
 					for (const [a, b] of [["snesh", "SNES"], ["gbah", "Game Boy Advance"], ["mame", "Arcade"]]) skipped.push({ path: "roms/" + a, reason: "The same names are already there", files: 12, to: "Roms/" + b });
-					skipped.push({ path: "Collections", reason: "ArkOS keeps its collections on its system partition, which can't be read", files: 0 });
+					skipped.push({ path: "Collections", reason: "ArkOS keeps its collections on its system partition, which cannot be read", files: 0 });
 				}
 				return new Promise((ok) => setTimeout(() => ok({ items, skipped, rows, notes: [] }), 400));
 			}
@@ -13030,7 +13032,7 @@ function demo() {
 					((demo.set = demo.set || {})[args.file] = demo.set[args.file] || {}).user_title = null;
 					return ok({ done: { game_moved: false, moved: 0, copied: 0, failed: 0, es_list: false }, new_file: args.file, new_name: args.file.replace(/\.[^.]*$/, ""), rows: 1, lists: 0, shown: true });
 				}
-				if (!t || /[\/\\:*?"<>|]/.test(t) || /^\.|\.$/.test(t)) return no("That name can't be a file's: no / \\ : * ? \" < > |, and no dot first or last.");
+				if (!t || /[\/\\:*?"<>|]/.test(t) || /^\.|\.$/.test(t)) return no("That name cannot be a file's: no / \\ : * ? \" < > |, and no dot first or last.");
 				if (t === args.file.replace(/\.[^.]*$/, "")) return no("That's its name already.");
 				if (/^tetris/i.test(t)) return no("Another game, or one of its files, has that name.");
 				if (/mslug/.test(args.file)) return ok({ done: { game_moved: false, moved: 0, copied: 0, failed: 0, es_list: false }, new_file: args.file, new_name: "mslugx", rows: 1, lists: 0, shown: true });
@@ -13097,7 +13099,7 @@ function demo() {
 				const G = (p) => demo.lastScan.games[p.id];
 				return Promise.resolve({
 					refused: args.picks.map((p) => !G(p) ? "That game isn't in the list anymore. Look through the folders again."
-						: q.has("refuse") && G(p).tag === "GB" ? "Tetris (World) can't be copied to that shelf." : null),
+						: q.has("refuse") && G(p).tag === "GB" ? "Tetris (World) cannot be copied to that shelf." : null),
 					onCard: args.picks.map((p) => !args.erased && !!G(p) && G(p).card !== "new"),
 					there: args.picks.map((p) => G(p) && G(p).card !== "new" ? G(p).card_bytes || G(p).bytes : 0),
 					madeThere: args.picks.map(() => false),
