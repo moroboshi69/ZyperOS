@@ -3228,7 +3228,7 @@ mod tests {
         assert!(ps.join("Ace.chd").is_file() && !ps.join("Ace.cue").exists() && !ps.join("Ace.bin").exists());
         assert!(ps.join("Shared.bin").is_file() && ps.join("Other.cue").is_file());
         assert!(card.join(".userdata/shared/.zyperos/PlayStation/Ace.chd.1.state").is_file());
-        let mut left: Vec<String> = std::fs::read_dir(ps.join(".FF")).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+        let mut left: Vec<String> = std::fs::read_dir(ps.join(".FF")).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).filter(|n| !n.starts_with("._")).collect();
         left.sort();
         assert_eq!(left, ["FF (Disc 1).chd", "FF (Disc 2).chd"]);
         assert!(std::fs::read_to_string(ps.join("FF.m3u")).unwrap().contains("FF (Disc 1).chd"));

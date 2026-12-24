@@ -546,6 +546,10 @@ fn tree_parts(root: &Path, rel: &str, depth: usize, out: &mut Vec<Part>) {
     let mut list: Vec<_> = list.flatten().collect();
     list.sort_by_key(|e| e.file_name().to_string_lossy().to_lowercase());
     for e in list {
+        // (a computer's own files beside the game's: a Mac's "._" ones on exFAT)
+        if e.file_name().to_string_lossy().starts_with("._") || e.file_name() == ".DS_Store" {
+            continue;
+        }
         let Ok(m) = e.metadata() else { continue };
         let name = join(rel, &e.file_name().to_string_lossy());
         if m.is_dir() && depth < DEPTH {

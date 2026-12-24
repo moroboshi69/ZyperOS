@@ -191,10 +191,14 @@ fn backup_name(dir: &Path, name: &str) -> String {
     (2..).map(|n| format!("{name}.bak{n}")).find(|b| !dir.join(b).exists()).expect("a free name")
 }
 
-/// A folder's newest file's time, in seconds: what a whole save's age is (each of its files written as the game saves)
+/// A folder's newest file's time, in seconds: what a whole save's age is (each of its files written as the game saves).
+/// Not the computer's own files beside them ("._PARAM.SFO", written on exFAT by a Mac whenever it touches the save)
 fn newest(dir: &Path) -> i64 {
     let mut out = 0;
     for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        if e.file_name().to_string_lossy().starts_with("._") || e.file_name() == ".DS_Store" {
+            continue;
+        }
         let p = e.path();
         let t = if p.is_dir() {
             newest(&p)
@@ -608,6 +612,7 @@ mod tests {
             put_at(&card, "Saves/PSP/SAVEDATA/NPJH50001/OLD.BIN", b"card");
             age(&card.join("Saves/PSP/SAVEDATA/NPJH50001/PARAM.SFO"), 7200);
             age(&card.join("Saves/PSP/SAVEDATA/NPJH50001/OLD.BIN"), 7200);
+            put_at(&card, "Saves/PSP/SAVEDATA/NPJH50001/._OLD.BIN", b"a Mac's, new");
             let src = Source::Folder { path: old.clone() };
             let p = plan(&Reader::open(&src).unwrap(), Some(os), "");
             assert!(!p.skipped.iter().any(|s| s.reason.contains("PSP")), "{os:?}: {:?}", p.skipped);
