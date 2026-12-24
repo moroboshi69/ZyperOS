@@ -1052,7 +1052,7 @@
 	function srcLineRow() {
 		const c = selected(), two = M.from && M.from.os === "ZyperOS" && c && c.os, hh = (x) => two && x ? handheldOf(x) : "", end = (os, t, d, sub) => h("span", { class: "imp-end" }, t === "From" ? fromPic(sub) : sdPic(os, "", sub), h("span", { class: "imp-end-t" }, h("small", { text: t }), h("b", { text: d[0] }), h("span", { text: d[1], title: d[1] })));
 		return h("div", { class: "imp-from" }, end(M.from ? srcName(M.from) : "", "From", M.from ? [srcName(M.from) + (M.from.folder || M.from.backedUp ? " backup" : " card"), fromSub(hh(M.from.card))] : ["Not chosen", "Choose below"], shortOf(hh(M.from && M.from.card))),
-			arrow(), end("ZyperOS", "To", [M.install ? "New ZyperOS card" : "ZyperOS card", toSub(c, hh(c))], shortOf(hh(c))),
+			goDots(), end("ZyperOS", "To", [M.install ? "New ZyperOS card" : "ZyperOS card", toSub(c, hh(c))], shortOf(hh(c))),
 			M.from && !M.error && M.plan ? spotEl() : null);
 	}
 	// an SD card with its system written on it; none, an empty place for one
@@ -1062,6 +1062,7 @@
 		return c;
 	}
 	const oldOs = () => { const s = M.from || (known().length === 1 ? known()[0] : null); return s ? s.os || "From" : ""; };
+	// (the footer's; the pictures have dots, goDots)
 	const arrow = () => h("span", { class: "imp-ft-arrow", "aria-hidden": "true", text: "→" });
 	// a ZyperOS card's handheld, whole and short (the label's second line)
 	const handheldOf = (c) => c && c.device ? DEVICE[c.device] || "" : "";
@@ -1272,8 +1273,8 @@
 		if (!readers.firstChild) {
 			const tile = (n, name, how, pic) => h("button", { type: "button", class: "tile imp-rd-t", role: "radio", "data-rd": String(n), id: "imp-rd-" + n }, pic, h("b", { text: name }), h("span", { class: "imp-rd-how", text: how }));
 			readers.append(
-				tile(2, "2 card readers", "No backup. No swapping.", h("span", { class: "rd-pic rd-two" }, h("span", { class: "rd-bay" }, sdPic(os, "is-from"), slot()), arrow(), h("span", { class: "rd-bay" }, sdPic(to, "is-to"), slot()))),
-				tile(1, "1 card reader", "", h("span", { class: "rd-pic rd-one" }, h("span", { class: "rd-bay" }, sdPic(to, "rd-new is-to"), sdPic(os, "rd-old is-from"), slot(), h("span", { class: "rd-pc", "aria-hidden": "true" }, h("span", { class: "rd-ways" }, h("span", { class: "rd-out", text: "→" }), h("span", { class: "rd-back", text: "←" })), h("span", { class: "rd-scr" }, icon("computer"), h("i")))))));
+				tile(2, "2 card readers", "No backup. No swapping.", h("span", { class: "rd-pic rd-two" }, h("span", { class: "rd-bay" }, sdPic(os, "is-from"), slot()), goDots(), h("span", { class: "rd-bay" }, sdPic(to, "is-to"), slot()))),
+				tile(1, "1 card reader", "", h("span", { class: "rd-pic rd-one" }, h("span", { class: "rd-bay" }, sdPic(to, "rd-new is-to"), sdPic(os, "rd-old is-from"), slot(), h("span", { class: "rd-pc", "aria-hidden": "true" }, h("span", { class: "rd-ways" }, goDots("rd-out"), goDots("rd-back")), h("span", { class: "rd-scr" }, icon("computer"), h("i")))))));
 			// (what's on the card: from it to the computer, then to the other)
 			for (const e of $("imp-rd-1").querySelectorAll(".sdp")) e.append(h("span", { class: "rd-data" }));
 			$("imp-rd-1").append(h("span", { class: "imp-rd-long" }), h("span", { class: "imp-rd-room" }));
@@ -1327,7 +1328,7 @@
 		const run = M.backup === "running";
 		if (!shut("backup")) wfMoved(wfG("backup"), () => wfFill(wfG("backup"), JSON.stringify([os, run, parent, M.error, usedOf(M.from), M.from && M.from.backedUp && M.from.backedUp.path]), () => {
 			const at = M.from && M.from.backedUp ? M.from.backedUp.path : parent && parent[0], need = usedOf(M.from), bad = !run && tight(M.from), done = M.from && M.from.backedUp, away = !!placeOf(at);
-			const pic = h("span", { class: "rd-pic" }, h("span", { class: "bk-to" }, sdPic(os), arrow(), icon(away ? "folder" : "computer")));
+			const pic = h("span", { class: "rd-pic" }, h("span", { class: "bk-to" }, sdPic(os), goDots(done ? "still" : ""), icon(away ? "folder" : "computer")));
 			if (done) return [h("div", { class: "wf-wait" }, pic, h("p", { class: "wf-long", text: "Backed up. " + gb(done.bytes) + " saved " + onPlace(at) + "." }))];
 			const tri = h("span", { class: "pb-i", "aria-hidden": "true" }); tri.innerHTML = window.zProblemTri;
 			return [h("div", { class: "wf-wait" },
@@ -1445,7 +1446,7 @@
 		s.replaceChildren(
 			h("ol", { class: "bk-steps" },
 				step(0, h("span", { class: "rd-bay" }, sdPic(os, at === 0 ? "going-in" : ""), slot()), "Insert " + name, old ? srcSize(old) : backupOlds().length > 1 ? backupOlds().length + " cards to migrate from are in. Remove all but one." : "Remove any other card first."),
-				step(1, h("span", { class: "bk-to" }, sdPic(os), arrow(), icon("computer")), "Back it up", st === "running" ? "Copying… " + M.pct + "%" : old && old.backedUp ? gb(old.backedUp.bytes) + " copied" : parent && parent[1] != null ? gb(parent[1]) + " free " + onPlace(parent[0]) : "Saved " + onPlace(saveAt)),
+				step(1, h("span", { class: "bk-to" }, sdPic(os), goDots(at > 1 ? "still" : ""), icon("computer")), "Back it up", st === "running" ? "Copying… " + M.pct + "%" : old && old.backedUp ? gb(old.backedUp.bytes) + " copied" : parent && parent[1] != null ? gb(parent[1]) + " free " + onPlace(parent[0]) : "Saved " + onPlace(saveAt)),
 				step(2, h("span", { class: "rd-bay" }, sdPic(M.dest && M.dest.os ? "ZyperOS" : "To", at === 2 ? "going-in" : ""), slot()), M.dest && M.dest.os ? "Insert the ZyperOS card" : "Insert the card you're migrating to", "Remove " + name + " first.")),
 			st === "running" ? bar : "",
 			M.error ? h("p", { class: "imp-err", text: M.error }) : "",
@@ -1781,7 +1782,7 @@
 		const strip = h("div", { class: "imp-ft" },
 			box(false, "From", fromWhat().replace(/^the /, "").replace(/^./, (c) => c.toUpperCase()),
 				[fromCard ? fromCard.name : M.from && M.from.path, srcSize(M.from), fromCard ? "not changed" : ""].filter(Boolean).join(" · ")),
-			h("span", { class: "imp-ft-arrow", "aria-hidden": "true", text: "→" }),
+			goDots(),
 			box(true, "To", "ZyperOS card", card ? cardFull(card) + " · " + size(card.size_bytes) : ""));
 		s.replaceChildren(
 			strip,
@@ -1848,7 +1849,7 @@
 				: h("div", { class: "cu-top" }, h("b", { id: "imp-rev-t", text: lbl })),
 			h("p", { class: "sa-lead", text: M.install ? "This is the last step before the card is erased and your files are copied." : "This is the last step before your files are copied." }),
 			h("div", { class: "imp-ft" }, box(false, "From", fromWhat().replace(/ card$/, M.from && M.from.backedUp ? " backup" : " card").replace(/^the /, "").replace(/^./, (c) => c.toUpperCase()), [M.from && fromSub(), from && !M.from.backedUp ? "not changed" : ""].filter(Boolean).join(" · ")),
-				h("span", { class: "imp-ft-arrow", "aria-hidden": "true", text: "→" }), box(true, "To", M.dest && M.dest.os ? "ZyperOS card" : "New ZyperOS card", card ? [card.name, printedSize(card.size_bytes), card.reader].filter(Boolean).join(" · ") : "")),
+				goDots(), box(true, "To", M.dest && M.dest.os ? "ZyperOS card" : "New ZyperOS card", card ? [card.name, printedSize(card.size_bytes), card.reader].filter(Boolean).join(" · ") : "")),
 			h("table", { class: "s-facts sa-table imp-rev-t" }, h("tbody", {}, ...[
 				M.install ? line("Installs", state.source === "file" && state.image ? state.image.name : "ZyperOS " + (state.release || "")) : null,
 				line("Copies", low(on.map((x) => x[1]))), line("Leaves out", low([...off.map((x) => x[1]), ...some])),

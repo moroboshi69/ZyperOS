@@ -17,11 +17,10 @@
 		return { el, set: (on) => { if (on === is) return; is = on; a.textContent = on ? "On" : "Off"; b.textContent = on ? "Turn Off" : "Change"; b.setAttribute("aria-label", b.textContent + ": " + what); el.classList.toggle("on", on); } };
 	};
 	// ---- migrating from another system: asked on the way on from the handheld, once for each one chosen (the user, 2026-12-23)
-	const dots = () => h("span", { class: "go-dots" }, h("i"), h("i"), h("i"), h("i"));
 	const migPic = (...l) => h("span", { class: "su-mig-p", "aria-hidden": "true" }, ...l);
 	const askMig = (then) => askTwo("Migrating from another operating system?", [
 		{ on: false, pic: migPic(Z.sdPic("ZyperOS")), name: "Not migrating", what: "Installs, updates, or adds files to a ZyperOS card." },
-		{ on: true, pic: migPic(Z.sdPic("NextUI"), dots(), Z.sdPic("ZyperOS")), name: "Migrate", what: "Copies games, saves, and settings from another system's card or a card backup." },
+		{ on: true, pic: migPic(Z.sdPic("NextUI"), goDots(), Z.sdPic("ZyperOS")), name: "Migrate", what: "Copies games, saves, and settings from another system's card or a card backup." },
 	], Z.M.asked ? Z.newCard() : null, (on) => { Z.migrate(on); then(); });
 	const mig = line("su-mig-b", "Migrating from another operating system", () => Z.migrate(false), () => askMig(() => {}));
 	addEventListener("click", (e) => {

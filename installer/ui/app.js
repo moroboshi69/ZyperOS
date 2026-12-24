@@ -2780,6 +2780,13 @@ function motorPic(on) {
 		? waves(["M88 92q-11 24 0 48", "M72 80q-17 36 0 72"]) + waves(["M242 92q11 24 0 48", "M258 80q17 36 0 72"]) : ""}</svg>`;
 	return s;
 }
+// Files on their way from one place to another: dots, one after another (stages.css, .go-dots). They keep time with the
+// clock, so a picture drawn again partway goes on from where the last one was
+function goDots(cls) {
+	const e = h("span", { class: "go-dots" + (cls ? " " + cls : ""), "aria-hidden": "true" }, h("i"), h("i"), h("i"), h("i"));
+	e.style.setProperty("--t", -(performance.now() % 1600) + "ms");
+	return e;
+}
 // A question in a window, answered by one of two pictures: opts is [{ on, pic, name, what }], had the answer it was given
 // before. Picking one shuts it and hands the answer to `pick`; Cancel, Escape and a click beside it answer nothing
 function askTwo(title, opts, had, pick) {
