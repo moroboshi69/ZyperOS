@@ -178,7 +178,8 @@ cp "$ROOT/LICENSE" "$OUT/Licenses/ZyperOS-LICENSE.md"
 cp "$ROOT/NOTICE" "$OUT/Licenses/ZyperOS-NOTICE.txt"
 cp "$ROOT/TRADEMARK.md" "$OUT/Licenses/ZyperOS-TRADEMARK.md"
 cp "$ROOT/LICENSES/MIT-TortOS.txt" "$OUT/Licenses/"
-cp "$ROOT/LICENSES/MIT-Beehive.txt" "$OUT/Licenses/"   # ZyperOS/beehive's
+# ...ZyperOS/beehive's own, and those of everything linked into it
+cp "$ROOT/LICENSES/MIT-Beehive.txt" "$ROOT/LICENSES/beehive-notices.txt" "$OUT/Licenses/"
 # ...and the Open Font License of the font that is on the card for itself,
 # Caveat, which its license says goes with it
 cp "$ROOT/design/fonts/OFL-NotoSansKR.txt" "$OUT/Licenses/"

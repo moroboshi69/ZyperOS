@@ -197,8 +197,8 @@ fetch_core neocd             684caf31de3f1efe3c7fa583d0d5db61ce00097c6e8311fa34d
 # as it does gambatte. Its license row is in THIRD-PARTY-LICENSES.md.
 
 # snes9x_beehive, genesis_plus_gx_beehive, mednafen_supergrafx_beehive and
-# yabasanshiro_beehive, the Beehive forks first on the SNES, Genesis, Sega
-# CD, TurboGrafx-16 and Saturn shelves (Beehive packs, .hive), ARE NOT
+# yabasanshiro_beehive, the Beehive forks on the SNES, Genesis, Sega CD,
+# TurboGrafx-16 and Saturn shelves (Beehive packs, .hive), ARE NOT
 # FETCHED either: mk/build-small-cores.sh (the Saturn's,
 # mk/build-yabasanshiro-beehive.sh) builds each from a pinned commit of its
 # fork and pins its sha256. Their license rows are in THIRD-PARTY-LICENSES.md.
@@ -208,6 +208,11 @@ fetch_core neocd             684caf31de3f1efe3c7fa583d0d5db61ce00097c6e8311fa34d
 # buildbot's aarch64 build is the plain unix one, whose dynarec the core's
 # Makefile turns on for x86 alone. mk/build-small-cores.sh builds it from a
 # pinned commit with platform=arm64, its ARMv8 dynarec, and pins its sha256.
+
+# mednafen_supergrafx, the PC Engine shelf's second core (Beetle SuperGrafx,
+# beside Beetle PCE Fast above, which stays the default), IS NOT FETCHED
+# either: mk/build-small-cores.sh builds it from the commit ROCKNIX pins, and
+# pins its sha256, so it is a source and not the buildbot's last build.
 
 # ROGUE OS's other systems, pinned 2026-11-04 from the buildbot's latest that
 # day, each on the core ROGUE ran it with (the default in its es_systems.cfg):

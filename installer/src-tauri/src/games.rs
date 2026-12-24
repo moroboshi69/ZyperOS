@@ -98,7 +98,7 @@ pub const SHELVES: [Shelf; 45] = [
     shelf("SMS", "Master System", &["sms", "zip"]),
     shelf("GB", "Game Boy", &["gb", "dmg", "zip"]),
     shelf("MD", "Genesis", &["hive", "md", "gen", "bin", "smd", "zip"]),
-    shelf("PCE", "TurboGrafx-16", &["hive", "pce", "sgx", "cue", "ccd", "chd", "toc", "m3u", "zip"]),
+    shelf("PCE", "TurboGrafx-16", &["pce", "sgx", "cue", "ccd", "chd", "toc", "m3u", "hive", "zip"]),
     shelf("LYNX", "Atari Lynx", &["lnx", "o", "zip"]),
     shelf("GG", "Game Gear", &["gg", "zip"]),
     shelf("NEOGEO", "Neo Geo", &["zip", "7z"]),

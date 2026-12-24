@@ -314,7 +314,7 @@ Every system has a folder under `Roms/`, and a system with nothing in its folder
 | Master System | `Roms/Master System` | `.sms` `.zip` | Genesis Plus GX |
 | Game Boy | `Roms/Game Boy` | `.gb` `.dmg` `.zip` | mGBA, or Gambatte |
 | Genesis | `Roms/Genesis` | `.hive` `.md` `.gen` `.bin` `.smd` `.zip` | Genesis Plus GX, Genesis Plus GX Beehive or PicoDrive |
-| TurboGrafx-16 and CD | `Roms/TurboGrafx-16` | `.hive` `.pce` `.sgx` `.cue` `.ccd` `.chd` `.toc` `.m3u` `.zip` | Beetle SuperGrafx Beehive, or Beetle PCE Fast |
+| TurboGrafx-16 and CD | `Roms/TurboGrafx-16` | `.pce` `.sgx` `.cue` `.ccd` `.chd` `.toc` `.m3u` `.hive` `.zip` | Beetle PCE Fast, Beetle SuperGrafx, or Beetle SuperGrafx Beehive |
 | Atari Lynx | `Roms/Atari Lynx` | `.lnx` `.o` `.zip` | Handy |
 | Game Gear | `Roms/Game Gear` | `.gg` `.zip` | Genesis Plus GX |
 | Neo Geo | `Roms/Neo Geo` | `.zip` `.7z` | FinalBurn Neo |
@@ -357,7 +357,7 @@ BIOS files go loose in `Bios/`. TurboGrafx-CD games need `syscard3.pce` and Play
 
 A PC Engine CD will not start without `syscard3.pce`, and ZyperOS says so by name rather than letting the core refuse the disc. HuCards on the same shelf need nothing and are unaffected.
 
-SuperGrafx games (`.sgx`, zipped or not: Daimakaimura, Aldynes, Battle Ace, 1941 Counter Attack, Madou King Granzort) go on the TurboGrafx-16 shelf too, and start on Beetle SuperGrafx Beehive, the shelf's default core, even with the shelf set to Beetle PCE Fast, which has no SuperGrafx. Beetle SuperGrafx Beehive plays the HuCards and the CDs as well. A save state is one core's own, so a game left on the other core starts from the beginning and says so; the battery save, the console's save memory that CD games use, is the same file for both.
+SuperGrafx games (`.sgx`, zipped or not: Daimakaimura, Aldynes, Battle Ace, 1941 Counter Attack, Madou King Granzort) go on the TurboGrafx-16 shelf too, and start on Beetle SuperGrafx, the shelf's second core: Beetle PCE Fast, the first, has no SuperGrafx. You can also pick Beetle SuperGrafx for the whole shelf on its **Core** row; it plays the HuCards and the CDs as well. A save state is one core's own, so a game left on the other core starts from the beginning and says so; the battery save, the console's save memory that CD games use, is the same file for both.
 
 ### Nintendo DS
 
@@ -462,10 +462,10 @@ folder like any other game: `Roms/SNES`, `Roms/Genesis`, `Roms/Sega CD`,
 `Roms/TurboGrafx-16` or `Roms/Saturn`. The Beehive cores play them: Snes9x
 Beehive, Genesis Plus GX Beehive, Beetle SuperGrafx Beehive and YabaSanshiro
 Beehive, on those shelves' Core row ([the system menu](#the-system-menu)).
-Beetle SuperGrafx Beehive is the TurboGrafx-16's default, and a pack there
-starts on it whichever core the shelf is set to. On the other shelves the
-Beehive core is second: choose it there before starting a pack, since the
-shelf's own default core cannot open one. A Beehive core plays the shelf's
+Each shelf keeps its own default core. On the TurboGrafx-16 a pack starts on
+Beetle SuperGrafx Beehive by itself, whichever core the shelf is set to. On
+the other shelves choose the Beehive core before starting a pack, since the
+shelf's default core cannot open one. A Beehive core plays the shelf's
 other games the same as the stock core, so it can stay chosen. An MSU-MD pack and a Sega CD pack need the Sega CD BIOS in `Bios/`,
 a PC Engine CD pack `syscard3.pce` and a Saturn pack the Saturn's BIOS, as their discs do.
 
@@ -1241,7 +1241,7 @@ The system menu opens on a shelf of games and applies to that system alone:
 | | |
 |---|---|
 | **Games** | how many the shelf found |
-| **Core** | which core runs them; left/right/A choose on a shelf that has more than one (the Game Boy's and the Game Boy Color's, mGBA or Gambatte; the SNES's, snes9x2010, snes9x_beehive or snes9x; the Genesis's, genesis_plus_gx, genesis_plus_gx_beehive or picodrive; the Sega CD's, picodrive, genesis_plus_gx_beehive or genesis_plus_gx; the TurboGrafx-16's, mednafen_supergrafx_beehive or mednafen_pce_fast; the Saturn's, yabasanshiro or yabasanshiro_beehive; the Game Boy Advance's, mGBA or gpSP; the Nintendo 64's; the Dreamcast's). The next game started runs on it. A game left on the other core starts fresh and says so: a resume point is one core's own. Its battery save is the same file for both, and so is the clock of a cartridge that has one (Pokémon Gold, Silver and Crystal), a `.rtc` file beside the save: the game's time goes on after a change of core. A game's details (X) say which core it starts on while its shelf has more than one |
+| **Core** | which core runs them; left/right/A choose on a shelf that has more than one (the Game Boy's and the Game Boy Color's, mGBA or Gambatte; the SNES's, snes9x2010, snes9x_beehive or snes9x; the Genesis's, genesis_plus_gx, genesis_plus_gx_beehive or picodrive; the Sega CD's, picodrive, genesis_plus_gx_beehive or genesis_plus_gx; the TurboGrafx-16's, mednafen_pce_fast, mednafen_supergrafx or mednafen_supergrafx_beehive; the Saturn's, yabasanshiro or yabasanshiro_beehive; the Game Boy Advance's, mGBA or gpSP; the Nintendo 64's; the Dreamcast's). The next game started runs on it. A game left on the other core starts fresh and says so: a resume point is one core's own. Its battery save is the same file for both, and so is the clock of a cartridge that has one (Pokémon Gold, Silver and Crystal), a `.rtc` file beside the save: the game's time goes on after a change of core. A game's details (X) say which core it starts on while its shelf has more than one |
 | **Game Language** | the Nintendo DS shelf's: left/right/A go round `Auto`, English, Español, Français, Deutsch, Italiano, 日本語 and 简体中文, saved the moment it changes. `Auto` is the language of MENU > Language where the DS has it and English where it does not, and the row says which. The next game started speaks it, whatever the language of the `firmware.bin` in `Bios/`. A game whose resume point was left in another language starts fresh in this one, with a note that says so, its battery save kept; a save state you load keeps its own language until Reset |
 | **Super Game Boy** | the Game Boy and Game Boy Color shelves', under Core, on mGBA: `Off` to start with, as before, or `Its Games`, where a game made for the Super Game Boy starts as one, in its own colors and border (no BIOS needed; other games start as before). For this system alone, saved the moment it changes, for the next game started. With its border the picture is 256x224: 2x on the Pixel 2, 3x on the Brick at Sharp Pixels |
 | **Timing** | the Game Boy, Game Boy Color, Game Boy Advance, Nintendo DS and Genesis shelves', under Core (and under Game Language on the DS's): `Smooth` to start with, or `Exact`, for this system alone; left/right/A flip it, saved the moment it changes, for the next game started. The screen refreshes 60.08 times a second and these consoles make 59.7 to 59.9 frames. `Smooth` shows one game frame each refresh, so motion is even, and the game runs up to 0.6% faster than the console: a GBA game 3.5 seconds fast in 10 minutes. `Exact` keeps the console's own speed, for timers and rhythm games, and about every 3 seconds one frame stays on the screen for two refreshes |

@@ -58,17 +58,18 @@ static const struct { const char *core, *library; } LIBRARY[] = {
 	 * beetle-supergrafx-beehive's MEDNAFEN_CORE_NAME, yabasanshiro-beehive's
 	 * yabause/src/libretro/libretro.c), and the stock ones they share a
 	 * shelf with: libretro/Genesis-Plus-GX's libretro/libretro.c,
-	 * libretro/picodrive's platform/libretro/libretro.c,
-	 * libretro/beetle-pce-fast-libretro's libretro.c and libretro/yabause's
-	 * yabause/src/libretro/libretro.c, at the commit mk/build-yabasanshiro.sh
-	 * builds. The PC Engine's two are Beetle SuperGrafx Beehive and Beetle
-	 * PCE Fast */
+	 * libretro/picodrive's platform/libretro/libretro.c and
+	 * libretro/yabause's yabause/src/libretro/libretro.c, at the commit
+	 * mk/build-yabasanshiro.sh builds. The PC Engine's stock two are named by MEDNAFEN_CORE_NAME:
+	 * beetle-pce-fast-libretro's libretro.c and
+	 * beetle-supergrafx-libretro's libretro.cpp */
 	{ "snes9x_beehive",              "Snes9x Beehive" },
 	{ "genesis_plus_gx_beehive",     "Genesis Plus GX Beehive" },
 	{ "genesis_plus_gx",             "Genesis Plus GX" },
 	{ "picodrive",                   "PicoDrive" },
 	{ "mednafen_supergrafx_beehive", "Beetle SuperGrafx Beehive" },
 	{ "mednafen_pce_fast",           "Beetle PCE Fast" },
+	{ "mednafen_supergrafx",         "Beetle SuperGrafx" },
 	{ "yabasanshiro_beehive",        "YabaSanshiro Beehive" },
 	{ "yabasanshiro",                "YabaSanshiro" },
 };

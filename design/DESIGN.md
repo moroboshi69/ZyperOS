@@ -9988,9 +9988,8 @@ current Snes9x has no frameskip option of its own, so fast forward draws
 every frame it runs on it (src/coreopts.c).
 
 Beehive packs (`.hive`, https://github.com/moroboshi69/beehive) add a core
-to five shelves the same way, each second after the stock default, which
-stays the default, except on the TurboGrafx-16 (below): **snes9x_beehive**
-on the SNES, **genesis_plus_gx_beehive** on the Genesis and the Sega CD,
+to five shelves the same way, each after the stock default, which stays the
+default: **snes9x_beehive** on the SNES, **genesis_plus_gx_beehive** on the Genesis and the Sega CD,
 **mednafen_supergrafx_beehive** on the TurboGrafx-16 and
 **yabasanshiro_beehive** on the Saturn (contributed by Sean B. Moore, the
 forks' author). Each is a fork of the stock core with one thing added,
@@ -10005,17 +10004,19 @@ three in the small cores' image by mk/build-small-cores.sh, and
 YabaSanshiro Beehive by mk/build-yabasanshiro-beehive.sh as
 mk/build-yabasanshiro.sh builds the stock one, for OpenGL ES 3 with
 ZyperOS's same four patches (both claim yabasanshiro- in mk/core-stamp.sh).
-Each fork's own tests check its pack reader. A pack starts once the shelf's
-Core row has chosen the fork: the launcher's core is the shelf's, not the
-file's. The Genesis gains PicoDrive on its Core row too. A resume point is
-one core's own: "Snes9x Beehive", "Genesis Plus GX Beehive", "Beetle PCE
-Fast Beehive" and "YabaSanshiro Beehive", apart from the stock cores' names
+Each fork's own tests check its pack reader. On the TurboGrafx-16 a pack
+starts on the fork by itself (its `takes` lines, below); on the others, once
+the shelf's Core row has chosen the fork. The Genesis gains PicoDrive on its Core row too. A resume point is
+one core's own: "Snes9x Beehive", "Genesis Plus GX Beehive", "Beetle
+SuperGrafx Beehive" and "YabaSanshiro Beehive", apart from the stock cores' names
 (src/corestate.c). Their options are the stock cores' own, so Genesis Plus
 GX's automatic frameskip reaches its fork too, and the Saturn's rotating
 backgrounds stay on the CPU on both (src/coreopts.c). `beehive`, the
 packer, is on the card as ZyperOS/beehive, static, from mk/build-beehive.sh,
 which mk/build-small-cores.sh --missing runs; it is used over SSH
-(docs/guide.md, "Beehive packs").
+(docs/guide.md, "Beehive packs"). What is linked into it goes with it, each
+part's license and copyright in Licenses/beehive-notices.txt
+(mk/beehive-licenses.sh).
 
 The Game Boy Advance shelf has two cores the same way (my call, after
 1.1.1): **mgba**, the default it always was, or **gpsp**, libretro's gpSP
@@ -10059,20 +10060,22 @@ a fact, that core's name. A zipped game's kind is the game inside, the
 zip's largest file, which Diatom stages for the core under its own name
 (11.63). `make check-core-takes`.
 
-The PC Engine shelf has two cores the same way (Ratbagz and moroboshi69 on
-the Discord asked for the SuperGrafx): **mednafen_supergrafx_beehive**,
-Beetle SuperGrafx Beehive, the default, and **mednafen_pce_fast**, Beetle
-PCE Fast, the default it was before. Beetle SuperGrafx Beehive is Beetle
-SuperGrafx (libretro/beetle-supergrafx-libretro at 9c11dcd, the commit
-ROCKNIX pins), Mednafen's same pce_fast module with the SuperGrafx's second
-video chip, which Beetle PCE Fast left out, with the PC Engine CD's Beehive
-packs added (moroboshi69/beetle-supergrafx-beehive). Built in the same image
-by the same script, not patched. Beetle PCE Fast's `takes` line leaves out
-`.sgx` and `.hive`, so a SuperGrafx game, zipped or not, and a pack start on
-Beetle SuperGrafx Beehive whatever the shelf is set to. A resume point is
-one core's own: "Beetle SuperGrafx Beehive" or "Beetle PCE Fast"
-(src/corestate.c). The pad, the
-turbo and the System Card (syscard3.pce) are the same on both.
+The PC Engine shelf has three cores the same way (Ratbagz and moroboshi69 on
+the Discord asked for the SuperGrafx): **mednafen_pce_fast**, Beetle PCE
+Fast, the default it always was, **mednafen_supergrafx**, Beetle SuperGrafx
+(libretro/beetle-supergrafx-libretro at 9c11dcd, the commit ROCKNIX pins),
+Mednafen's same pce_fast module with the SuperGrafx's second video chip,
+which Beetle PCE Fast left out, or **mednafen_supergrafx_beehive**, Beetle
+SuperGrafx with the PC Engine CD's Beehive packs added
+(moroboshi69/beetle-supergrafx-beehive, on the same commit). Both built in
+the same image by the same script, not patched. Beetle PCE Fast's `takes`
+line leaves out `.sgx` and `.hive`, and Beetle SuperGrafx's `.hive`, so a
+SuperGrafx game, zipped or not, starts on Beetle SuperGrafx and a pack on
+the fork, whichever stock core the shelf is set to; Beetle SuperGrafx plays
+the HuCards and the CDs too, for a player who sets the shelf to it. A
+resume point is one core's own: "Beetle PCE Fast", "Beetle SuperGrafx" or
+"Beetle SuperGrafx Beehive" (src/corestate.c). The pad, the turbo and the
+System Card (syscard3.pce) are the same on all three.
 
 ### 11.63 Zipped games
 *(NextUI's top ten.)*
