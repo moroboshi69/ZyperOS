@@ -26,7 +26,7 @@
 .lk .wait.ok{color:var(--accent-ink);font-weight:600}
 .lk-any text{font-family:inherit;font-weight:600}
 .lk-any .lk-rd{fill:#2c302d;stroke:#4a504b;stroke-width:2}
-.lk-any .lk-slot{fill:#0c0e0d}
+.lk-any .lk-slot{fill:#050605;stroke:#5c635d;stroke-width:1.5}
 .lk-any .lk-bd{fill:#3a3f3b;stroke:#6b726c;stroke-width:1.5}
 .lk-any .lk-lb{fill:var(--accent-ink)}
 .lk .lt{fill:#111412;font-size:17px;text-anchor:middle}
