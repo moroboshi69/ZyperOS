@@ -60,7 +60,9 @@
 	const tileOs = (n) => (n && (TILE_OF[n] || n)) || null;
 	// the label a boot partition gives a card this computer can't read the rest of
 	const BOOT = { ROCKNIX: "ROCKNIX", UNOFFICIALOS: "UnofficialOS", AURKNIX: "AURKNIX", EMUELEC: "EmuELEC" };
-	const hueOf = (os) => [...(os || "?")].reduce((n, ch) => n + ch.charCodeAt(0) * 37, 0) % 360;
+	// a card's color: no two systems that run on one handheld (ON) alike, and none near ZyperOS's lime; any other name's comes from its letters
+	const HUE = { Knulli: 15, AmberELEC: 42, spruceOS: 135, AURKNIX: 135, MinUI: 170, EmuELEC: 170, TrimUI: 205, dArkOS: 205, CrossMix: 240, ROCKNIX: 245, muOS: 285, ArkOS: 285, NextUI: 322, UnofficialOS: 322 };
+	const hueOf = (os) => HUE[tileOs(os)] ?? [...(os || "?")].reduce((n, ch) => n + ch.charCodeAt(0) * 37, 0) % 360;
 	const many = (n, one, more) => n.toLocaleString() + " " + (n === 1 ? one : more || one + "s");
 	const gb = (b) => b < 1e9 ? Math.max(1, Math.round(b / 1e6)) + " MB" : (b / 1e9).toFixed(1) + " GB";
 
@@ -1055,9 +1057,12 @@
 			goDots(), goInto(end("ZyperOS", "To", [M.install ? "New ZyperOS card" : "ZyperOS card", toSub(c, hh(c))], shortOf(hh(c)))),
 			M.from && !M.error && M.plan ? spotEl() : null);
 	}
+	// a name too long for the label's one line breaks where its words do: Unofficial OS, Amber ELEC. A family of three
+	// ("ROCKNIX, AURKNIX or UnofficialOS") has no room on it: the words beside the picture name it
+	const nameOn = (os) => { if (/, .* or /.test(os || "")) return ["SD card"]; const m = os && os.length > 8 && /^(.*[a-z])([A-Z]+)$/.exec(os); return m ? [m[1], h("wbr"), m[2]] : [os || ""]; };
 	// an SD card with its system written on it; none, an empty place for one
 	function sdPic(os, cls, sub) {
-		const zy = os === "ZyperOS", c = h("span", { class: "sdp" + (zy ? " zy" : os === "To" ? " new" : os ? "" : " none") + (cls ? " " + cls : ""), "aria-hidden": "true" }, h("i"), h("b", {}, os || "", sub ? h("small", { text: sub }) : null));
+		const zy = os === "ZyperOS", c = h("span", { class: "sdp" + (zy ? " zy" : os === "To" ? " new" : os ? "" : " none") + (cls ? " " + cls : ""), "aria-hidden": "true" }, h("b", {}, ...nameOn(os), sub ? h("small", { text: sub }) : null));
 		if (os && !zy) c.style.setProperty("--hue", hueOf(os));
 		return c;
 	}

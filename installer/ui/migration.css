@@ -115,7 +115,7 @@
 .imp-slot { grid-row: 1 / span 3; align-self: center; display: grid; place-items: center; width: 46px; height: 58px; border-radius: var(--radius-chip) var(--radius-panel) var(--radius-chip) var(--radius-chip); border: var(--frame) dashed color-mix(in srgb, var(--text-dim) 55%, transparent); }
 .imp-in .imp-slot { border-style: solid; border-color: color-mix(in srgb, var(--accent-ink) 35%, var(--edge)); background: color-mix(in srgb, var(--accent) 5%, transparent); }
 .imp-slot .sd { width: 34px; height: 44px; }
-.sd.imp-label::after { content: ""; position: absolute; left: 6px; right: 6px; bottom: 6px; height: 13px; border-radius: 3px; background: hsl(var(--hue) 45% 55%); }
+.sd.imp-label::after { content: ""; position: absolute; left: 5px; right: 5px; top: 5px; bottom: 12px; border-radius: 3px; background: hsl(var(--hue) 45% 55%); }
 .tile.imp-out { opacity: .6; }
 .tile.imp-out b { color: var(--text-dim); }
 .tile.imp-os.imp-out .imp-slot { opacity: .8; }
@@ -147,8 +147,7 @@
 .imp-in .imp-state { color: var(--text-soft); }
 .imp-state .imp-slot { width: 22px; height: 28px; border-radius: 3px var(--radius-chip) 3px 3px; flex: none; }
 .imp-state .imp-slot .sd { width: 18px; height: 24px; border-radius: 2px var(--radius-chip) 2px 2px; }
-.imp-state .imp-slot .sd::before { left: 3px; right: 3px; top: 3px; height: 6px; }
-.imp-state .imp-slot .sd::after { left: 3px; right: 3px; bottom: 3px; height: 7px; }
+.imp-state .imp-slot .sd::after { left: 3px; right: 3px; top: 3px; bottom: 6px; }
 .imp-folder-pic { color: var(--accent-ink); }
 .imp-folder-pic svg { width: 44px; height: 44px; fill: none; stroke: currentColor; stroke-width: 1.3; stroke-linejoin: round; }
 .tile.imp-os.imp-out { display: flex; }
