@@ -1739,16 +1739,50 @@ pub fn card_paths(volume: &Path, g: &Placed) -> Vec<(PathBuf, PathBuf)> {
 /// Whether a game is on the card: as it is here, or else as what it's made
 /// into (a .hive, .chd or .zip of its name there), that file's extension
 fn card_state(g: &Found, makes: &BTreeMap<String, Vec<Make>>, card: Option<&CardIndex>) -> (OnCard, Option<&'static str>) {
-    match (g.tag, card) {
-        (Some(t), Some(c)) => match on_card(&place(g, t), c) {
-            OnCard::New => makes.get(t).into_iter().flatten()
-                .filter(|m| matches!(m, Make::Hive | Make::Chd | Make::Zip))
-                .find(|m| there_by_name(&planned_as(g, t, &made_names(g, **m)), c))
-                .map_or((OnCard::New, None), |m| (OnCard::Same, m.extension())),
-            seen => (seen, None),
-        },
-        _ => (OnCard::New, None),
+    let (Some(t), Some(c)) = (g.tag, card) else { return (OnCard::New, None) };
+    let p = place(g, t);
+    let seen = on_card(&p, c);
+    if seen == OnCard::Same {
+        return (seen, None);
     }
+    // (a set's playlist can be there with its discs in another format:
+    // that looks like a different file of its name)
+    if seen == OnCard::New || p.playlist.is_some() {
+        let made = makes.get(t).into_iter().flatten()
+            .filter(|m| matches!(m, Make::Hive | Make::Chd | Make::Zip))
+            .find(|m| there_by_name(&planned_as(g, t, &made_names(g, **m)), c))
+            .and_then(|m| m.extension());
+        if let Some(e) = made.or_else(|| other_format(g, t, &p, &|rel| c.size(&dest(&c.volume, p.folder, rel)).is_some())) {
+            return (OnCard::Same, Some(e));
+        }
+    }
+    (seen, None)
+}
+
+/// The format game `g`, laid out as `p` on shelf `tag`, is on the card in,
+/// where that's another than its own (sameas.rs). `has`: whether a path in
+/// the shelf's folder is there
+fn other_format(g: &Found, tag: &str, p: &Placed, has: &dyn Fn(&[String]) -> bool) -> Option<&'static str> {
+    let shelf = shelf_of(tag)?;
+    if p.playlist.is_some() {
+        return crate::sameas::set_format(shelf, &set_discs(g, p), has);
+    }
+    if g.whole || g.units.len() != 1 {
+        return None;
+    }
+    let there = crate::sameas::others(shelf, &launch_of(p), has);
+    let e = there.first()?.last()?.rsplit('.').next()?.to_string();
+    shelf.exts.iter().copied().find(|x| *x == e)
+}
+
+/// Each of a set's discs' own file, where `p` puts it
+fn set_discs(g: &Found, p: &Placed) -> Vec<Vec<String>> {
+    let mut at = 0;
+    g.units.iter().filter_map(|u| {
+        let first = p.files.get(at).map(|f| f.1.clone());
+        at += u.files.len();
+        first
+    }).collect()
 }
 
 /// The names a game's units take made into `make` (not Unpack: those come
@@ -2011,7 +2045,43 @@ impl Job {
     /// would have, as `send` looks) and the player said to skip: then it
     /// isn't made at all
     pub fn skipped(&self, volume: &Path) -> bool {
-        self.make != Make::Same && !self.overwrite && self.on_card(volume)
+        !self.overwrite && (self.make != Make::Same && self.on_card(volume) || self.other_there(volume))
+    }
+
+    /// Whether the card has it in another format
+    fn other_there(&self, volume: &Path) -> bool {
+        let p = self.planned();
+        !self.others(volume, &p).is_empty()
+            || p.playlist.is_some() && other_format(&self.found, self.tag, &p, &|rel| dest(volume, p.folder, rel).is_file()).is_some()
+    }
+
+    fn others(&self, volume: &Path, p: &Placed) -> Vec<Vec<String>> {
+        match shelf_of(self.tag) {
+            Some(s) if !self.found.whole && self.found.units.len() == 1 && p.playlist.is_none() =>
+                crate::sameas::others(s, &launch_of(p), &|rel| dest(volume, p.folder, rel).is_file()),
+            _ => Vec::new(),
+        }
+    }
+
+    /// What the card has of it in another format, read before it's
+    /// replaced: taken off once the new one is on (sameas::Old::clear)
+    pub fn old(&self, volume: &Path) -> crate::sameas::Old {
+        let p = self.planned();
+        crate::sameas::Old::read(volume, p.folder, self.others(volume, &p), p.playlist.as_ref().map(|(n, _)| n.as_str()))
+    }
+
+    /// The bytes on the card that go when it's replaced
+    pub fn there_bytes(&self, volume: &Path) -> u64 {
+        let p = self.planned();
+        let old = self.old(volume);
+        let own: u64 = p.files.iter().map(|(_, rel, _)| dest(volume, p.folder, rel)).filter(|f| !old.discs.iter().any(|d| volume.join("Roms").join(p.folder).join(d) == *f))
+            .filter_map(|f| std::fs::metadata(f).ok()).map(|m| m.len()).sum();
+        own + old.bytes(volume, p.folder)
+    }
+
+    pub fn clear_old(&self, volume: &Path, old: &crate::sameas::Old, placed: &Placed) -> Result<(), String> {
+        let shelf = shelf_of(self.tag).ok_or("Not a shelf this installer knows.")?;
+        old.clear(volume, self.tag, shelf, placed)
     }
 
     /// Whether any of its files, or its playlist, is on the card (Beehive
@@ -2019,6 +2089,7 @@ impl Job {
     pub fn on_card(&self, volume: &Path) -> bool {
         let p = self.planned();
         p.files.iter().any(|(_, rel, _)| dest(volume, p.folder, rel).exists())
+            || !self.others(volume, &p).is_empty()
             || p.playlist.as_ref().is_some_and(|(n, _)| dest(volume, p.folder, std::slice::from_ref(n)).exists())
     }
 

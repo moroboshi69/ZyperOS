@@ -33,7 +33,7 @@ fn stem_of(name: &str) -> &str {
 
 /// The discs of the game, each its path under Roms/<folder>: a playlist's
 /// lines, or the game itself
-fn discs(romdir: &Path, file: &str) -> Result<Vec<String>, String> {
+pub fn discs(romdir: &Path, file: &str) -> Result<Vec<String>, String> {
     if ext_of(file) != "m3u" {
         return Ok(vec![file.to_string()]);
     }
@@ -52,7 +52,7 @@ fn discs(romdir: &Path, file: &str) -> Result<Vec<String>, String> {
 }
 
 /// A disc's files, by its sheet's names and its MSU-1 set's
-fn disc_files(romdir: &Path, rel: &str) -> Vec<PathBuf> {
+pub fn disc_files(romdir: &Path, rel: &str) -> Vec<PathBuf> {
     let mut names = vec![rel.to_string()];
     if crate::cardgames::sheet_is(rel) {
         let mut mine = Vec::new();

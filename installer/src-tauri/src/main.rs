@@ -63,6 +63,7 @@ mod portmaster;
 mod panels;
 mod r36s;
 mod release;
+mod sameas;
 mod seed;
 mod selfupdate;
 mod several;
@@ -943,6 +944,8 @@ struct GamesCheck {
     /// page takes it out and lists it with the games that can't be added
     refused: Vec<Option<String>>,
     on_card: Vec<bool>,
+    /// The bytes each one replaced takes off the card
+    there: Vec<u64>,
     made_there: Vec<bool>,
     bytes: Vec<u64>,
     free: Option<u64>,
@@ -1441,6 +1444,7 @@ async fn games_check(app: AppHandle, scan: u64, picks: Vec<games::Pick>, card: S
         Ok(GamesCheck {
             refused: jobs.iter().map(|j| j.as_ref().err().cloned()).collect(),
             on_card: jobs.iter().map(|j| volume.as_deref().is_some_and(|v| j.as_ref().is_ok_and(|j| j.on_card(v)))).collect(),
+            there: jobs.iter().map(|j| volume.as_deref().map_or(0, |v| j.as_ref().map_or(0, |j| j.there_bytes(v)))).collect(),
             made_there: jobs.iter().map(|j| j.as_ref().is_ok_and(|j| keep.as_deref().is_some_and(|k| j.made_there(k)))).collect(),
             bytes: jobs.iter().map(|j| j.as_ref().map_or(0, games::Job::bytes)).collect(),
             free: volume.as_deref().and_then(portmaster::free_bytes),
@@ -3543,6 +3547,7 @@ fn add_games(
             step(GamesStep { stage: "send", index: copied_n, total: jobs.len(), name: it.name.clone(), job: Some(i), music: None, sizes: None, bytes: Some(bytes), of: None, to: None });
             copied_n += 1;
             let base = *done;
+            let old = if it.overwrite { jobs[i].old(&volume) } else { Default::default() };
             let r = games::send_one(&volume, &it, &mut |c| tell(writer::Progress::GameCopy { done: base + c, total }), &held, check);
             *done = base + bytes;
             tell(writer::Progress::GameCopy { done: *done, total });
@@ -3561,6 +3566,11 @@ fn add_games(
                     sent.copied += 1;
                     sent.bytes += bytes;
                     sent.copied_items.push(items.len());
+                    // (its copy there in another format goes, now this one is whole on the card)
+                    if let Err(e) = jobs[i].clear_old(&volume, &old, &it.placed) {
+                        log_line!("copy: {}: its older copy: {e}", it.name);
+                        sent.failed.push((it.name.clone(), format!("Copied, but its older copy on the card cannot be deleted ({e})")));
+                    }
                 }
                 games::Sending::There => sent.already_there += 1,
                 games::Sending::Failed(e) => sent.failed.push((it.name.clone(), e)),

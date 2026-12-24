@@ -51,6 +51,9 @@ pub struct Sent {
     pub backups: u32,
     /// Files left because the card had another of the same name
     pub left: Vec<String>,
+    /// BIOS files put over the card's copy, which was the wrong size
+    #[serde(rename = "biosReplaced")]
+    pub bios_replaced: Vec<String>,
     /// Dreamcast saves left out: the card's memory card had too few free blocks (vmu.rs)
     #[serde(rename = "dreamcastFull")]
     pub dreamcast_full: Vec<String>,
@@ -467,6 +470,10 @@ pub fn write(
                     bytes = Some(merged(&have, &ours));
                 }
                 Kind::Gamelist => continue,
+                // (the card's of a size the core won't start with, ours a good one)
+                Kind::Bios if crate::bios::replaces(&it.to, &to, it.bytes) => {
+                    sent.bios_replaced.push(it.to.clone());
+                }
                 _ => {
                     let len = std::fs::metadata(&to).map(|m| m.len()).unwrap_or(0);
                     if len != bytes.as_ref().map_or(it.bytes, |b| b.len() as u64) {

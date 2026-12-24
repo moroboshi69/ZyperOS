@@ -168,6 +168,13 @@ pub fn good_size(b: &Bios, bytes: u64) -> bool {
     b.sizes.is_empty() || b.sizes.contains(&bytes)
 }
 
+/// Whether the card's file at `there` is a BIOS of the wrong size and the
+/// one going to `to` (its path on the card), of `bytes`, a good copy
+pub fn replaces(to: &str, there: &Path, bytes: u64) -> bool {
+    let Some((b, _)) = by_name(to.rsplit('/').next().unwrap_or(to)) else { return false };
+    good_size(b, bytes) && std::fs::metadata(there).is_ok_and(|m| m.is_file() && !good_size(b, m.len()))
+}
+
 /// A BIOS file found among the player's files, or chosen
 #[derive(Serialize, Clone, Debug, PartialEq)]
 pub struct Found {
