@@ -2787,7 +2787,7 @@ function goDots(cls) {
 	e.style.setProperty("--t", -(performance.now() % 1600) + "ms");
 	return e;
 }
-// What they go into takes each one in: it swells and glows as a dot gets there (.go-in), by the same clock. `el` is the
+// What they go into takes each one in: it swells as a dot gets there (.go-in), by the same clock. `el` is the
 // picture, or something with the picture in it
 function goInto(el) {
 	const e = el.matches(".sdp") ? el : el.querySelector(".sdp") || el;
