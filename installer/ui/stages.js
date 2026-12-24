@@ -118,6 +118,8 @@
 		if (REVIEWS.includes(f[i])) return 3;
 		return i <= Math.max(f.indexOf("card"), f.indexOf("action")) ? 1 : 2;
 	};
+	// (which one a page is in now: 0 Setup, 1 Files; turn.js)
+	window.zStage = (step) => { const f = flow(selected()), i = f.indexOf(step); return i < 0 ? -1 : stageOf(f, i); };
 	const menu = h("div", { class: "menu st-menu", role: "menu", hidden: true });
 	document.body.append(menu);
 	const shut = () => { menu.hidden = true; for (const b of $("track-list").querySelectorAll("button")) b.setAttribute("aria-expanded", "false"); };

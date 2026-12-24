@@ -857,7 +857,7 @@ img.zy, .zy img { image-rendering: pixelated; display: block; }
 	border: var(--frame) solid var(--edge);
 	border-radius: var(--radius-chip) var(--radius-row) var(--radius-chip) var(--radius-chip);
 }
-.sd.zy::after { content: ""; position: absolute; left: 5px; right: 5px; top: 5px; bottom: 12px; border-radius: 3px; background: var(--mark); }
+.sd.zy::after { content: ""; position: absolute; left: 5px; right: 5px; top: 5px; bottom: 12px; border-radius: 3px; background: var(--accent); }
 .badge { margin-left: 8px; padding: 1px 8px; border-radius: 99px; font-size: var(--meta); font-weight: 400;
 	background: rgba(var(--accent-rgb), 0.16); color: var(--accent-ink); vertical-align: 2px; }
 .cap { display: flex; height: 8px; margin-top: 9px; border-radius: var(--radius-chip); overflow: hidden; background: var(--track); }

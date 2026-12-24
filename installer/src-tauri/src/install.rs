@@ -195,6 +195,10 @@ pub fn write_here(
             .filter(|d| d.spec().panels.is_some() || !d.spec().boards.is_empty())
             .ok_or("This image's handheld has no board to keep. Nothing was written.")?;
         let mut card = crate::device::open(card_id)?;
+        if cancelled() {
+            crate::device::close(card, card_id);
+            return Err("cancelled".into());
+        }
         let over = match device.spec().panels {
             Some(panels) => crate::panels::on_device(&mut card, panels)
                 .and_then(|row| build(row.filter(|r| r.panel.is_some()).map(|r| r.id), None)),
@@ -211,6 +215,13 @@ pub fn write_here(
     } else {
         let over = build(board, None)?;
         let mut card = crate::device::open(card_id)?;
+        // Stopped while the computer asked for the password: approved after
+        // that, nothing is written (a fresh install clears the card's table
+        // before it asks again)
+        if cancelled() {
+            crate::device::close(card, card_id);
+            return Err("cancelled".into());
+        }
         // An update for the image's own handheld of a card whose
         // brick-boot.txt names one the image carries (a Brick Pro's card
         // chosen as a Brick's, where this computer didn't mount its boot

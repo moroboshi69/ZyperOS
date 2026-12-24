@@ -1924,7 +1924,8 @@
 	};
 	// ---- Review: a window over Migration Settings
 	let rev = null, revKey = "";
-	const revOpen = () => M.picked && state.step === "imp-review" && state.screen === "main" && !M.revGo;
+	// (away while the card is being opened, and once ZyperOS is being written: the working page is next)
+	const revOpen = () => M.picked && state.step === "imp-review" && state.screen === "main" && !M.revGo && !state.opening && !(M.install && state.install);
 	function revShut() { sfx("back"); go("imp-sum"); $("next").focus({ preventScroll: true }); }
 	function revBody() {
 		const card = selected(), nx = $("next"), note = $("note").textContent, lbl = nx.firstChild ? nx.firstChild.textContent : "";
@@ -2549,9 +2550,9 @@
 				sfx("next");
 				// New Install: the app's Add games now, the write started (installFirst), then Save to Card at once
 				// (copyFiles): the working page waits for the write, and these files go on after it
+				// (the page waits for the card to be opened, app.js's openFirst: the window's away till then, and back if it wasn't)
 				M.revGo = true;
-				const b = begin();
-				if (M.install && state.install) copyFiles();
+				const b = begin(M.install ? async () => { await copyFiles(); if (state.install && !state.install.copy) go("games"); } : null);
 				revDraw();
 				return b.finally(() => { M.revGo = false; render(); });
 			}

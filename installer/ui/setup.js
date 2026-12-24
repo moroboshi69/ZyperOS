@@ -136,7 +136,7 @@
 		er.in.replaceChildren(...[fresh ? h("div", { class: "imp-rev-erase su-erase" }, h("img", { src: "zyper/head-worried.svg", alt: "", width: 48, height: 48 }), h("div", {}, h("p", { text: "Erases everything on " + name + (has.length ? ", including " + and(has) : "") + "." }),
 				box("su-erase", on, "Erase this card", (v) => { state.eraseFor = v ? eraseKey(selected()) : null; }))) : null,
 			warn ? h("p", { class: "imp-rev-note", text: warn }) : null, fresh ? box("su-verify", !!state.verifyData, "Verify data after writing", (v) => { state.verifyData = v; }) : null,
-			h("p", { class: "sa-note", text: (fresh ? "Once started, these steps cannot be changed. " : "") + "Your computer may ask for your password." })].filter(Boolean));
+			h("p", { class: "sa-note", text: (fresh ? "Once started, these steps cannot be changed. " : "") + "Your computer may ask for your password or fingerprint." })].filter(Boolean));
 		if (f && $(f)) $(f).focus({ preventScroll: true });
 	}
 

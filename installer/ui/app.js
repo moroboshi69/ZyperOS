@@ -1701,6 +1701,7 @@ function lockedTo(f) {
 	return gamesFirst() && state.install && state.install.how !== "failed" ? f.indexOf("review") : -1;
 }
 function go(step) {
+	if (state.opening) return;
 	if (gamesFirst() && state.screen === "main") {
 		const f = flow(selected());
 		const i = f.indexOf(step), rv = f.indexOf("review");
@@ -1724,6 +1725,7 @@ function go(step) {
 }
 
 function next() {
+	if (state.opening) return;
 	const card = selected();
 	const stop = blocker(card);
 	// The image file still being read: on once it is (useImage)
@@ -1999,7 +2001,7 @@ function renderNow() {
 }
 
 // A footer button's words, with a thin chevron the way it goes (-1 back,
-// 1 on), set only when they change
+// 1 on, 0 none), set only when they change
 const CHEV = { "-1": '<svg class="chev" viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3.5 5.5 8 10 12.5"/></svg>',
 	"1": '<svg class="chev" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3.5 10.5 8 6 12.5"/></svg>' };
 function footLabel(b, text, way) {
@@ -2008,7 +2010,7 @@ function footLabel(b, text, way) {
 	const span = document.createElement("span");
 	span.textContent = text;
 	const chev = document.createElement("template");
-	chev.innerHTML = CHEV[way];
+	chev.innerHTML = CHEV[way] || "";
 	if (way < 0) b.replaceChildren(chev.content, span); else b.replaceChildren(span, chev.content);
 }
 
@@ -3134,8 +3136,8 @@ function renderReview(card) {
 	$("erase-lock").hidden = !gamesFirst();
 	renderReviewDl();
 	$("review-hint").textContent = drive || games ? "" : gamesFirst()
-		? "Next: Add Files while ZyperOS installs. Your computer may ask for your password."
-		: "Your computer may ask for your password.";
+		? "Next: Add Files while ZyperOS installs. Your computer may ask for your password or fingerprint."
+		: "Your computer may ask for your password or fingerprint.";
 	$("review-hint").hidden = drive || games;
 }
 
@@ -8820,6 +8822,8 @@ function cardChanged() {
 }
 
 async function refresh() {
+	// (the card is being opened for a write, its volumes unmounted: not a change of the player's)
+	if (state.opening) return;
 	// One look at a time: a look that takes longer than the two seconds
 	// between them is waited for, not piled on
 	// The finished screen of a send the card's removal stopped looks too,
@@ -9290,34 +9294,143 @@ async function askGames(card, c, resume) {
 	}
 }
 
+// ---- the card opened, before the page goes on -----------------------------
+// A write of ZyperOS asks the computer for the card, and that may ask for a
+// password or a fingerprint. The page stays as it is until the card is open
+// (the user, 2026-12-24), and the next one comes then (turn.js). Canceled, or
+// anything else before the card was opened: nothing was written, so the page
+// is still here with every choice, and says why at its top (openWhyDraw).
+// The card is open at "writing", the writer's first word after it (writer.rs)
+//
+// state.opening: { phase, part, last, end, held (open, the next page on its
+// way), stopping, opened(done), failed() }
+function openFirst(args, opened, failed) {
+	state.openWhy = null;
+	state.opening = { phase: null, part: 0, last: null, end: null, held: false, stopping: false, opened, failed };
+	render();
+	invoke("start", args).catch((e) => finish({ ok: false, cancelled: false, message: String(e) }));
+}
+function openProgress(p) {
+	const o = state.opening;
+	// (an update's games, compressed from now: their panel is drawn already)
+	if (p.phase === "gamemake") { if (state.queue && state.queue.length) laneProgress(p); return; }
+	if (p.phase !== "writing" && !o.held) {
+		o.phase = p.phase;
+		o.part = p.total ? p.done / p.total : 0;
+		if (state.job && o.part === 1 && p.phase === "pico8check") state.job.copied = true;
+		if (state.job && o.part === 1 && p.phase === "pmcheck") state.job.pmCopied = true;
+		return openDraw();
+	}
+	o.last = p;
+	if (o.held) return;
+	o.held = true;
+	openDraw();
+	// (what came while the next page was on its way is its own from here)
+	o.opened((go) => {
+		state.opening = null;
+		openDraw();
+		go();
+		progress(o.last);
+		if (o.end) finish(o.end);
+	});
+}
+function openEnd(f) {
+	const o = state.opening;
+	if (o.held) { o.end = f; return; }
+	state.opening = null;
+	openDraw();
+	const job = state.job || {};
+	const copied = [job.copied && job.pico8 && "your " + p8(job.pico8.version), job.pmCopied && "PortMaster's file"].filter(Boolean);
+	o.failed();
+	// ZyperOS's download, given back by the write that didn't start: asked for again, ready at once
+	state.prefetchFor = null;
+	if (!f.cancelled || copied.length) state.openWhy = { step: state.step, text: [f.cancelled ? "Stopped." : sentence(f.message || "The card was not opened."),
+		copied.length ? "Only " + copied.join(" and ") + (copied.length > 1 ? " were" : " was") + " copied." : ""].filter(Boolean).join(" ") };
+	if (state.openWhy) sfx("warn");
+	render();
+	refresh();
+}
+function openStop() {
+	const o = state.opening;
+	if (o.held || o.stopping) return;
+	o.stopping = true;
+	sfx("back");
+	openDraw();
+	invoke("cancel");
+}
+// The footer while the card is being opened: Next says what's happening,
+// Back is Stop, and nothing on the page can be changed under the write
+const OPEN_SAYS = { downloading: "Downloading ZyperOS", verifying: "Checking ZyperOS", reading: "Checking ZyperOS", fetching: "Getting Wi-Fi Files",
+	seed: "Preparing ZyperOS", pmdownload: "Getting PortMaster", pmcopy: "Copying PortMaster", pmcheck: "Checking PortMaster", pico8: "Copying PICO-8", pico8check: "Checking PICO-8" };
+function openDraw() {
+	const o = state.opening;
+	for (const el of [$("main"), $("track")]) {
+		if (o && !el.inert) { el.inert = true; el.dataset.opening = "1"; }
+		if (!o && el.dataset.opening) { el.inert = false; delete el.dataset.opening; }
+	}
+	if (!o) $("back").disabled = false;
+	if (!o || state.screen !== "main") return;
+	const n = $("next"), b = $("back"), waits = o.held || !OPEN_SAYS[o.phase] || o.phase === "seed" && o.part === 1;
+	n.disabled = true;
+	n.classList.toggle("dl", !waits);
+	if (!waits) n.style.setProperty("--fill", (100 * o.part).toFixed(1) + "%");
+	footLabel(n, o.stopping ? "Stopping" : !waits ? OPEN_SAYS[o.phase] : o.phase ? "Opening the Card" : "Starting", 0);
+	b.classList.remove("gone");
+	b.disabled = o.stopping || o.held;
+	footLabel(b, "Stop", 0);
+	delete b.dataset.tip;
+	const say = o.stopping || o.held ? "" : "Your computer may ask for your password or fingerprint.";
+	if ($("note").textContent !== say) $("note").textContent = say;
+	$("note").classList.remove("warn");
+	$("note-spin").hidden = !say;
+}
+// Why the card wasn't opened: a box at the top of the page (or of the
+// migration's Review, a window over it), with the button that tries again
+function openWhyDraw() {
+	const y = state.openWhy, was = document.querySelector(".open-why");
+	if (y && (state.screen !== "main" || state.step !== y.step)) state.openWhy = null;
+	const at = state.openWhy && (document.querySelector(".imp-rev") || $("main"));
+	if (!at) { if (was) was.remove(); return; }
+	if (was && was.parentElement === at && was.dataset.why === y.text) return;
+	if (was) was.remove();
+	const box = h("div", { class: "open-why", role: "alert" }, h("p", { text: y.text }),
+		h("button", { type: "button", class: "go", text: "Try Again", onclick: () => $("next").click() }));
+	box.dataset.why = y.text;
+	at.prepend(box);
+	at.scrollTop = 0;
+	if (!was && !matchMedia("(prefers-reduced-motion: reduce)").matches)
+		box.animate([{ height: "0px", marginBottom: "0px", opacity: 0, overflow: "hidden" }, { height: box.offsetHeight + "px", opacity: 1, overflow: "hidden" }], { duration: 520, easing: REF_SPRING });
+}
+
 // Erase and Install, with games now: the write alone, started here and
-// left running while the files are chosen
-async function installFirst(card) {
+// left running while the files are chosen. `then`: what comes once the card
+// is open, in place of Add Files (a migration's files, chosen already)
+function installFirst(card, then) {
 	const c = planFor(card);
 	const local = state.source === "file" && state.image;
-	state.install = { card, device: c.device, release: local ? null : state.release, how: "write", f: 0, error: "",
+	const install = { card, device: c.device, release: local ? null : state.release, how: "write", f: 0, error: "",
 		started: Date.now(), copy: false, over: false, bytes: null, verify: state.verifyData };
-	state.runStarted ||= state.install.started;
 	state.job = null;
 	// The image downloaded while the player chose is the write's now
 	if (!local) state.prefetch = null, state.prefetchFor = null;
-	go("games");
-	renderStatus();
-	try {
-		await invoke("start", { card: card.id, size: card.size_bytes, device: c.device, action: "fresh",
+	const on = () => {
+		state.install = install;
+		state.runStarted ||= install.started;
+		if (then) then(); else go("games");
+		renderStatus();
+	};
+	openFirst({ card: card.id, size: card.size_bytes, device: c.device, action: "fresh",
 			image: local ? state.image.path : null, pico8: c.pico8 ? c.pico8.path : null,
 			portmaster: !!c.portmaster, board: boardValue(c.board, c.motor),
 			games: [], keep: null, bios: null, resume: null, scan: null, media: null, check: null, cardArt: null,
-			verify: state.verifyData });
-	} catch (e) {
-		installEnd({ ok: false, cancelled: false, message: String(e) });
-	}
+			verify: state.verifyData },
+	(done) => then ? done(on) : Turn.spin(() => done(on)), () => {});
 }
 
-async function begin() {
+async function begin(then) {
 	const card = selected();
-	if (!card || blocker(card) || (state.step !== "review" && state.step !== "imp-review" && state.step !== "summary")) return;
-	if (gamesFirst()) return installFirst(card);
+	if (state.opening || !card || blocker(card) || (state.step !== "review" && state.step !== "imp-review" && state.step !== "summary")) return;
+	if (gamesFirst()) return installFirst(card, then);
 	const c = planFor(card);
 	// (a plan with no games has no list: a New Install with games later, an Update with nothing added)
 	logPage("start clicked: " + c.action + (c.gamesNow ? " with games" : "") + ", " + (c.games ? c.games.length : 0) + " games");
@@ -9386,14 +9499,15 @@ async function begin() {
 		step(c.portmaster ? "get" : unchecked ? (c.pico8 ? "pico8" : "write") : "get");
 		$("phase").textContent = c.portmaster ? "Getting PortMaster"
 			: local ? "Opening the card" : drive ? "Getting ZyperOS " + c.version : "Getting " + zyperos();
-		$("detail").textContent = c.portmaster ? "" : unchecked ? "Your computer may ask for your password." : "";
+		$("detail").textContent = "";
 	}
 	$("cancel").disabled = false;
 	// The image downloaded while the player chose is the write's now: it
 	// says how the rest of it goes
 	if (!drive && !games && !local) state.prefetch = null, state.prefetchFor = null;
-	show("working");
-	renderStatus();
+	// (a write of ZyperOS: the page stays till the card is open)
+	const write = !drive && !games, ran = state.runStarted === state.job.started;
+	if (!write) { show("working"); renderStatus(); }
 	try {
 		// the downloads this copy takes: done with once it ends well (finish)
 		state.games.art.sent = games ? [...picks.filter((p) => p.cover).map((p) => artKey(state.games.scan.games[p.id], false)),
@@ -9404,7 +9518,7 @@ async function begin() {
 			$("phase").textContent = "Making the SD card's changes";
 			await cardStageRun();
 		} else if (!games) cardStage.length = 0;
-		await invoke("start", { card: c.card.id, size: c.card.size_bytes, device: c.device,
+		const args = { card: c.card.id, size: c.card.size_bytes, device: c.device,
 			action: c.later ? "fresh-later" : c.action,
 			image: local ? state.image.path : null, pico8: c.pico8 ? c.pico8.path : null,
 			portmaster: !!c.portmaster || !!c.gamesPm, board: c.keep ? boardValue({ id: "keep" }, c.motor) : boardValue(c.board, c.motor),
@@ -9412,7 +9526,13 @@ async function begin() {
 			scan: sends && state.games.scan ? state.games.scan.id : null,
 			media: sends ? mediaPick() : null, check: sends ? state.games.checkCopies : null,
 			cardArt: games ? cardArtList() : null, audio: games ? (c.audio || []).map(avSend) : null,
-			migration: games ? migrationSend() : null, verify: c.action === "fresh" ? state.verifyData : null });
+			migration: games ? migrationSend() : null, verify: c.action === "fresh" ? state.verifyData : null };
+		if (!write) return await invoke("start", args);
+		openFirst(args, (done) => done(() => { show("working"); renderStatus(); }), () => {
+			state.job = state.queue = state.lanes = null;
+			$("lanes").hidden = true;
+			if (ran) state.runStarted = null;
+		});
 	} catch (e) {
 		finish({ ok: false, cancelled: false, message: String(e) });
 	}
@@ -9496,6 +9616,7 @@ function workZyper(phase, left) {
 }
 
 function progress(p) {
+	if (state.opening) return openProgress(p);
 	if (state.install && !state.install.over && INSTALL_PHASES[p.phase]) return installProgress(p);
 	const job = state.job;
 	if (!job || state.screen !== "working") return;
@@ -9531,9 +9652,7 @@ function progress(p) {
 			: p.done === 0 ? "Copying pico8_64 · 1 of 2" : "Copying pico8.dat · 2 of 2";
 		$("detail").textContent = p.phase !== "pico8check" ? pico8Where(job)
 			: add ? "Compares each file with the zip."
-			// Copied: next the card is opened, which asks for the password
-			: p.done === p.total && !job.portmaster ? "Your computer may ask for your password."
-				: pico8Where(job);
+			: pico8Where(job);
 		return;
 	}
 	// PortMaster's file: downloaded (or the one kept from before), copied
@@ -9556,10 +9675,6 @@ function progress(p) {
 			step(job.step);
 			gamesHead(job);
 		}
-		// Copied and read back: next the card is opened, which asks for the
-		// password
-		if (p.phase === "pmcheck" && p.done === p.total && job.action === "update")
-			$("detail").textContent = "Your computer may ask for your password.";
 		return;
 	}
 	// Add games: its two panels, not the bar and Zyper's lane
@@ -9583,17 +9698,12 @@ function progress(p) {
 	$("detail").textContent = what || (job.action === "fresh"
 		? "Writes ZyperOS to the whole card."
 		: "Writes the system partition only. Games, music and saves are not touched.");
-	// The download is checked (and the image's graphics and Wi-Fi files got,
-	// for a Brick or a Smart Pro): next the card is opened, which asks for the
-	// password. A phase after it says its own words at once
 	if (job.action === "games") return laneProgress(p);
 	if (job.action === "drive") {
 		$("detail").textContent = p.phase === "fetching" ? WORDS.fetching[1]
 			: "Copies the update to the handheld's card.";
 		return;
 	}
-	if (["downloading", "verifying", "reading", "fetching", "seed"].includes(p.phase) && p.done === p.total)
-		$("detail").textContent = "Your computer may ask for your password.";
 }
 
 // Beehive's bee animations on the Write screen (beehive/): its Compress
@@ -10910,6 +11020,7 @@ function avStep(st) {
 }
 
 function finish(f) {
+	if (state.opening) return openEnd(f);
 	if (state.install && !state.install.over) return installEnd(f);
 	// ZyperOS on the card before this ended (a New Install's write done, its
 	// files after it): Back from a stop goes on to Add games, not the erase
@@ -11265,7 +11376,7 @@ function dropEvents(handler) {
 	// Plain browser: nothing to drop paths from
 }
 dropEvents((p) => {
-	if (state.screen !== "main") return;
+	if (state.screen !== "main" || state.opening) return;
 	const games = state.step === "games";
 	if (p.type === "enter" && p.paths && p.paths.length)
 		$("drop-what").textContent = games ? "Drop to add them"
