@@ -87,6 +87,8 @@ pub enum Reader {
 impl Reader {
     pub fn open(src: &Source) -> Result<Reader, String> {
         match src {
+            // (a backup on a drive that's been taken out: said, not read as an empty one)
+            Source::Folder { path } if !path.is_dir() => Err(format!("{} is not there. Connect the drive it is on, then try again.", path.display())),
             Source::Folder { path } => Ok(Reader::Folder(path.clone())),
             Source::Ext4 { card, slot } => {
                 let disk = raw(card)?;

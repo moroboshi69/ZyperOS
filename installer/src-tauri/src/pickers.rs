@@ -15,6 +15,7 @@ pub const BIOS: &str = "bios";
 pub const IMAGE: &str = "image";
 pub const PICO8: &str = "pico8";
 pub const BACKUP: &str = "backup";
+pub const BACKUP_TO: &str = "backup-to";
 pub const REPLACE: &str = "replace";
 pub const MISSING: &str = "missing";
 pub const ART: &str = "art";

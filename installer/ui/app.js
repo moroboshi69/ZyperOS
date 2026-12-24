@@ -12961,7 +12961,8 @@ function demo() {
 			}
 			case "media_shares": return new Promise((ok) => setTimeout(() => ok(args.videos ? { light: .9, balanced: .83, small: .67, smallest: .56 } : { original: 1, lossless: .8, sharp: .45, balanced: .35, smallest: .22 }), args.videos ? 1500 : 400));
 			case "import_art_shares": return new Promise((ok) => setTimeout(() => ok({ png: { original: 1, lossless: 0.8, sharp: 0.45, balanced: 0.35, smallest: 0.22 }, jpeg: { original: 1.4, lossless: 1.4, sharp: 0.7, balanced: 0.55, smallest: 0.35 } }), 500));
-			case "import_backup_parent": return Promise.resolve(["/Users/you/Documents/ZyperOS Backups", /[?&]tight/.test(location.search) ? 41e9 : 182536110080]);
+			case "import_backup_parent": return Promise.resolve(args && args.folder ? [args.folder, 812e9] : ["/Users/you/Documents/ZyperOS Backups", /[?&]tight/.test(location.search) ? 41e9 : 182536110080]);
+			case "import_backup_pick": return Promise.resolve(["/Volumes/Samsung T7/Backups", 812e9]);
 			case "import_pick_folder": return Promise.resolve("/Users/you/Documents/ZyperOS Backups/NextUI card 2026-12-20");
 			case "import_backup": {
 				demo.migStop = false;
@@ -12972,7 +12973,7 @@ function demo() {
 						n++;
 						const N = /[?&]fast/.test(location.search) ? 40 : /[?&]long/.test(location.search) ? 3000 : 750;
 						emit("migration-backup-progress", { done: n, total: N });
-						if (n >= N) { clearInterval(t); ok({ path: "/Users/you/Documents/ZyperOS Backups/" + args.name, files: 1904, bytes: 76325847040 }); }
+						if (n >= N) { clearInterval(t); ok({ path: args.parent + "/" + args.name, files: 1904, bytes: 76325847040 }); }
 					}, 80);
 				});
 			}
@@ -13434,7 +13435,7 @@ function oldGame(shelf, i) {
 	return { name: l[i] || t + " Game " + (i + 1), bytes: Math.round(t === "PS" || t === "SEGACD" ? 2.6e8 + r * 4.4e8 : t === "N64" ? 8e6 + r * 3e7 : t === "GBA" ? 2e6 + r * 6e6 : 3e5 + r * 2.4e6) };
 }
 // where the sample card's files are: the card itself, or its backup on this computer, which holds the same ones
-function oldRoot(paths) { for (const p of paths) { const m = /^(\/Volumes\/ROMS|\/Users\/you\/Documents\/ZyperOS Backups\/[^/]+)(?=\/|$)/.exec(p); if (m) return m[1]; } return null; }
+function oldRoot(paths) { for (const p of paths) { const m = /^(\/Volumes\/ROMS|\/Users\/you\/Documents\/ZyperOS Backups\/[^/]+|\/Volumes\/Samsung T7\/Backups\/[^/]+)(?=\/|$)/.exec(p); if (m) return m[1]; } return null; }
 function oldScan(g, hive) {
 	const out = [];
 	for (const [shelf, tag, n, ext] of [["Super Nintendo (SFC)", "SFC", 1188, "sfc"], ["Game Boy Advance (GBA)", "GBA", 1296, "gba"], ["PlayStation (PS)", "PS1", 37, "cue"], ["Sega Genesis (MD)", "MD", 154, "md"], ["Sega CD (SEGACD)", "SEGACD", 6, "cue"]])

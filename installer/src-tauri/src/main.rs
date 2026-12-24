@@ -357,12 +357,37 @@ async fn import_backup(app: AppHandle, source: migsource::Source, parent: String
 }
 
 /// Where Card Backup puts a card: Documents/ZyperOS Backups, and the free
-/// bytes for it. Not made here: only a backup makes it (migbackup.rs)
+/// bytes for it. Not made here: only a backup makes it (migbackup.rs). Or
+/// `folder`, chosen instead (import_backup_pick), while it is there
 #[tauri::command]
-fn import_backup_parent(app: AppHandle) -> Result<(String, Option<u64>), String> {
+fn import_backup_parent(app: AppHandle, folder: Option<String>) -> Result<(String, Option<u64>), String> {
+    if let Some(f) = folder {
+        let free = Path::new(&f).is_dir().then(|| migbackup::free_for(Path::new(&f)));
+        return free.map(|free| (f, free)).ok_or_else(|| "gone".into());
+    }
     let d = app.path().document_dir().map_err(|e| e.to_string())?.join("ZyperOS Backups");
     let free = migbackup::free_for(&d);
     Ok((d.to_string_lossy().into_owned(), free))
+}
+
+/// Where to save `source`'s backup, chosen: a folder on this computer, a
+/// drive or a share, with its free bytes; not one on the card itself
+#[tauri::command]
+async fn import_backup_pick(app: AppHandle, source: Option<migsource::Source>) -> Result<Option<(String, Option<u64>)>, String> {
+    use tauri_plugin_dialog::DialogExt;
+    tauri::async_runtime::spawn_blocking(move || {
+        let dialog = app.dialog().file().set_title("Choose where to save the backup");
+        let Some(p) = pickers::start(&app, pickers::BACKUP_TO, dialog).blocking_pick_folder() else { return Ok(None) };
+        let p = p.into_path().map_err(|e| format!("Opening that: {e}"))?;
+        if source.is_some_and(|s| migbackup::on_source(&s, &p)) {
+            return Err(migbackup::ON_SOURCE.into());
+        }
+        pickers::keep(&app, pickers::BACKUP_TO, &p);
+        let free = migbackup::free_for(&p);
+        Ok(Some((p.to_string_lossy().into_owned(), free)))
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 /// A card's backup folder on this computer, to migrate from
@@ -4596,7 +4621,7 @@ fn main() {
             }
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![test_build, import_detect, import_detect_in, import_card_parts, import_card_games, import_card_av, import_plan, import_backup, import_backup_stop, import_art_shares, media_shares, import_backup_delete, import_backup_parent, import_pick_folder, card_add_save, card_add_state, card_restore_save, card_state_picture, picked_picture, pick_save_file, pick_state_files, list_cards, latest_zyperos, installer_update, download_update,
+        .invoke_handler(tauri::generate_handler![test_build, import_detect, import_detect_in, import_card_parts, import_card_games, import_card_av, import_plan, import_backup, import_backup_pick, import_backup_stop, import_art_shares, media_shares, import_backup_delete, import_backup_parent, import_pick_folder, card_add_save, card_add_state, card_restore_save, card_state_picture, picked_picture, pick_save_file, pick_state_files, list_cards, latest_zyperos, installer_update, download_update,
                                                  restart_to_update, open_installer_releases, log_path, show_log, log_page, music_there, check_image, pick_image, pick_bios, find_bios, add_bios, card_bios_delete, bios_info, card_usage, index_card, session::session_load, session::session_save, session::session_clear, games_room, measure_game, pm_prefetch, pm_prefetch_stop, session::made_kept, session::made_clear, pause_compressing, compress_ahead, track_open, track_read, track_close, cover_bytes, handheld_screen, compress_ahead_av, pick_av, scan_audio, card_audio, card_audio_delete, audio_bytes, video_encoder, open_games, eject_card, card_av_files, card_apply_changes, card_make_m3u, m3u_plan,
                                                  check_pico8, pick_pico8, portmaster_latest, boards, panels, start,
                                                  cancel, prefetch, prefetch_stop, handheld_release, pick_games, scan_games, card_games, art_fetch, art_kept, art_forget, pick_art_file, card_art_put, card_art_remove, pick_video_file, card_video_put, card_video_remove, card_game_info, card_media, card_badge, game_sha1, game_tracks, game_check, show_game, scan_media, scan_details, card_delete, card_rename, card_title, card_set, card_details, backup_folder, pick_backup_folder, card_backup, card_backup_stop, show_backup, game_parts, game_save_music, card_compress_offer, card_compress, card_compress_stop, pick_replace_file, card_replace_preview, card_replace, card_replace_stop, pick_missing_file, card_add_missing, scummvm_info, card_scummvm, card_scummvm_save, stop_scan,

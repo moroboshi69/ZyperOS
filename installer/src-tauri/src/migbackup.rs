@@ -52,6 +52,56 @@ pub fn free_for(dir: &Path) -> Option<u64> {
     dir.ancestors().find(|d| d.is_dir()).and_then(crate::portmaster::free_bytes)
 }
 
+/// Whether `dir` is on what the backup is read from: a card can't be backed up to itself
+pub fn on_source(src: &Source, dir: &Path) -> bool {
+    match src {
+        Source::Folder { path } => {
+            let real = |p: &Path| p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
+            real(dir).starts_with(real(path))
+        }
+        Source::Split { games, linux } => on_source(games, dir) || on_source(linux, dir),
+        Source::Ext4 { .. } | Source::Exfat { .. } => false,
+    }
+}
+pub const ON_SOURCE: &str = "That folder is on the card being backed up. Choose a folder somewhere else.";
+
+/// The largest file a FAT drive holds
+const FAT_MOST: u64 = u32::MAX as u64;
+
+/// Whether `dir`, or the nearest folder over it that is there, is on a FAT drive
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+fn fat(dir: &Path) -> bool {
+    use std::os::unix::ffi::OsStrExt;
+    let Some(c) = dir.ancestors().find(|d| d.is_dir()).and_then(|d| std::ffi::CString::new(d.as_os_str().as_bytes()).ok()) else { return false };
+    // SAFETY: statfs fills the struct it is given from a NUL-terminated path
+    let mut st: libc::statfs = unsafe { std::mem::zeroed() };
+    if unsafe { libc::statfs(c.as_ptr(), &mut st) } != 0 {
+        return false;
+    }
+    #[cfg(target_os = "macos")]
+    // SAFETY: the kernel's own NUL-terminated name
+    return unsafe { std::ffi::CStr::from_ptr(st.f_fstypename.as_ptr()) }.to_bytes() == b"msdos";
+    // (MSDOS_SUPER_MAGIC)
+    #[cfg(target_os = "linux")]
+    return st.f_type as i64 == 0x4d44;
+}
+#[cfg(windows)]
+fn fat(dir: &Path) -> bool {
+    use std::os::windows::ffi::OsStrExt;
+    use windows::core::PCWSTR;
+    use windows::Win32::Storage::FileSystem::{GetVolumeInformationW, GetVolumePathNameW};
+    let Some(d) = dir.ancestors().find(|d| d.is_dir()) else { return false };
+    let wide: Vec<u16> = d.as_os_str().encode_wide().chain(Some(0)).collect();
+    let (mut root, mut name) = ([0u16; 512], [0u16; 64]);
+    // SAFETY: NUL-terminated paths and buffers to fill
+    if unsafe { GetVolumePathNameW(PCWSTR(wide.as_ptr()), &mut root) }.is_err()
+        || unsafe { GetVolumeInformationW(PCWSTR(root.as_ptr()), None, None, None, None, Some(&mut name)) }.is_err()
+    {
+        return false;
+    }
+    String::from_utf16_lossy(&name).starts_with("FAT")
+}
+
 /// A size as the page says it: "3.2 GB", "540 MB"
 fn size_text(b: u64) -> String {
     if b >= 1_000_000_000 {
@@ -96,15 +146,21 @@ fn sha_of(p: &Path) -> Result<Vec<u8>, String> {
 /// checked). Stopped: the folder is deleted, nothing half left
 pub fn backup(src: &Source, parent: &Path, name: &str, progress: &mut dyn FnMut(u64, u64), stop: &AtomicBool)
               -> Result<Backup, String> {
+    if on_source(src, parent) {
+        return Err(ON_SOURCE.into());
+    }
     let r = Reader::open(src)?;
     let files = all_files(&r);
+    if let Some((name, _)) = files.iter().find(|(_, b)| *b > FAT_MOST).filter(|_| fat(parent)) {
+        return Err(format!("{name} is larger than 4 GB, and that drive cannot hold a file that large. Save the backup somewhere else."));
+    }
     let bytes: u64 = files.iter().map(|(_, b)| b).sum();
     if let Some(free) = free_for(parent) {
         if free < bytes {
             return Err(format!(
-                "This computer has {} free there, and the card's files need {}.",
-                size_text(free),
-                size_text(bytes)
+                "The backup needs {}, and {} is free there.",
+                size_text(bytes),
+                size_text(free)
             ));
         }
     }
@@ -193,6 +249,10 @@ mod tests {
         // a second is beside it, never over it
         let b2 = backup(&Source::Folder { path: card.clone() }, &parent, "ROCKNIX card", &mut |_, _| {}, &AtomicBool::new(false)).unwrap();
         assert_eq!(b2.path, parent.join("ROCKNIX card 2"));
+        // never onto the card itself
+        let itself = backup(&Source::Folder { path: card.clone() }, &card.join("roms"), "Itself", &mut |_, _| {}, &AtomicBool::new(false));
+        assert!(itself.is_err_and(|e| e == ON_SOURCE) && !card.join("roms/Itself").exists());
+        assert!(!on_source(&Source::Folder { path: card.clone() }, &base.join("card 2")));
         // stopped: nothing left
         let stopped = backup(&Source::Folder { path: card }, &parent, "Stopped", &mut |_, _| {}, &AtomicBool::new(true));
         assert!(stopped.is_err() && !parent.join("Stopped").exists());
