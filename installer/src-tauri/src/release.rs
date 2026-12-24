@@ -205,6 +205,21 @@ pub fn sums(release: &Release) -> Result<String, String> {
     get(&sums.browser_download_url).and_then(|mut r| r.body_mut().read_to_string()).map_err(unreachable)
 }
 
+/// The release's list of its files for the handheld whose image is
+/// `device`'s (ZyperOS-r36s-update.txt, about 100 KB), checked against the
+/// release's checksums
+pub fn files_list(release: &Release, device: Device) -> Result<String, String> {
+    let name = format!("ZyperOS-{}-update.txt", device.image().id());
+    let asset = release.file(&name).ok_or_else(|| format!("ZyperOS {} has no {name}.", release.version()))?;
+    let want = sum_for(&sums(release)?, &name)
+        .ok_or_else(|| format!("ZyperOS {}'s checksums do not name {name}.", release.version()))?;
+    let text = get(&asset.browser_download_url).and_then(|mut r| r.body_mut().read_to_string()).map_err(unreachable)?;
+    if hex(&Sha256::digest(text.as_bytes())) != want {
+        return Err(format!("{name} did not match its checksum, so it was not used."));
+    }
+    Ok(text)
+}
+
 /// Two versions in order, as the handheld's update program and launcher
 /// order them (src/sysupdate.c, su_version_cmp): three numbers; one with a
 /// suffix before the same without (1.1.1-rc.3 before 1.1.1); two suffixes

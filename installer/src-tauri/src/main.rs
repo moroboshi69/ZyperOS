@@ -41,6 +41,7 @@ mod esmedia;
 mod exfat;
 mod convert;
 mod games;
+mod hive;
 mod home;
 mod kept;
 mod image;
@@ -4464,6 +4465,42 @@ async fn games_room(app: AppHandle, device: String, size: u64, image: Option<Str
     Ok(room)
 }
 
+/// The shelves that will play a .hive on the ZyperOS the games go to
+/// (hive.rs), as their tags. `card`: a card that keeps its ZyperOS (Add
+/// games). Without one, the ZyperOS being installed for `device`: the
+/// player's image file (`image`), the handheld's set to use instead
+/// (local_release), or the newest release, which is what a write downloads.
+/// An image's answer is kept, as its system is read to the end for it
+#[tauri::command]
+async fn hive_shelves(card: Option<String>, device: String, image: Option<String>) -> Result<Vec<&'static str>, String> {
+    type Key = (PathBuf, u64, Option<std::time::SystemTime>);
+    static IMAGES: Mutex<Vec<(Key, Vec<&'static str>)>> = Mutex::new(Vec::new());
+    tauri::async_runtime::spawn_blocking(move || {
+        if let Some(id) = card {
+            let card = cards::list().into_iter().find(|c| c.id == id).ok_or("The card is not there anymore.")?;
+            return hive::on_card(Path::new(card.volume.as_deref().ok_or(NOT_MOUNTED)?));
+        }
+        let device = cards::Device::from_id(&device).ok_or("Unknown device")?;
+        let Some(path) = image.filter(|p| !p.is_empty()).map(PathBuf::from).or_else(|| local_release(device)) else {
+            return hive::in_list(&release::files_list(&release::latest()?, device)?);
+        };
+        let meta = std::fs::metadata(&path).map_err(|e| format!("Reading {}: {e}", path.display()))?;
+        let key: Key = (path.clone(), meta.len(), meta.modified().ok());
+        if let Some((_, r)) = IMAGES.lock().unwrap().iter().find(|(k, _)| *k == key) {
+            return Ok(r.clone());
+        }
+        let open = || -> std::io::Result<Box<dyn std::io::Read + Send>> { image::open(&path) };
+        let seed = seed::read(&open, &mut |_, _| {}, &|| false)?
+            .ok_or("This image is from before ZyperOS kept its files where the installer can read them.")?;
+        let tags = hive::in_image(&seed.nodes);
+        IMAGES.lock().unwrap().push((key, tags.clone()));
+        Ok(tags)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .inspect_err(|e| log_line!("hive: the Beehive cores could not be looked for: {e}"))
+}
+
 /// The card ejected for taking out: the finished page's Eject, the only
 /// eject there is
 #[tauri::command]
@@ -4647,7 +4684,7 @@ fn main() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![test_build, import_detect, import_detect_in, import_card_parts, import_card_games, import_card_av, import_plan, import_backup, import_backup_pick, import_backup_stop, import_art_shares, media_shares, import_backup_delete, import_backup_parent, import_pick_folder, card_add_save, card_add_state, card_restore_save, card_state_picture, picked_picture, pick_save_file, pick_state_files, list_cards, latest_zyperos, installer_update, download_update,
-                                                 restart_to_update, open_installer_releases, log_path, show_log, log_page, music_there, check_image, pick_image, pick_bios, find_bios, add_bios, card_bios_delete, bios_info, card_usage, index_card, session::session_load, session::session_save, session::session_clear, games_room, measure_game, pm_prefetch, pm_prefetch_stop, session::made_kept, session::made_clear, pause_compressing, compress_ahead, track_open, track_read, track_close, cover_bytes, handheld_screen, compress_ahead_av, pick_av, scan_audio, card_audio, card_audio_delete, audio_bytes, video_encoder, open_games, eject_card, card_av_files, card_apply_changes, card_make_m3u, m3u_plan,
+                                                 restart_to_update, open_installer_releases, log_path, show_log, log_page, music_there, check_image, pick_image, pick_bios, find_bios, add_bios, card_bios_delete, bios_info, card_usage, index_card, session::session_load, session::session_save, session::session_clear, games_room, hive_shelves, measure_game, pm_prefetch, pm_prefetch_stop, session::made_kept, session::made_clear, pause_compressing, compress_ahead, track_open, track_read, track_close, cover_bytes, handheld_screen, compress_ahead_av, pick_av, scan_audio, card_audio, card_audio_delete, audio_bytes, video_encoder, open_games, eject_card, card_av_files, card_apply_changes, card_make_m3u, m3u_plan,
                                                  check_pico8, pick_pico8, portmaster_latest, boards, panels, start,
                                                  cancel, prefetch, prefetch_stop, handheld_release, pick_games, scan_games, card_games, art_fetch, art_kept, art_forget, pick_art_file, card_art_put, card_art_remove, pick_video_file, card_video_put, card_video_remove, card_game_info, card_media, card_badge, game_sha1, game_tracks, game_check, show_game, scan_media, scan_details, card_delete, card_rename, card_title, card_set, card_details, backup_folder, pick_backup_folder, card_backup, card_backup_stop, show_backup, game_parts, game_save_music, card_compress_offer, card_compress, card_compress_stop, pick_replace_file, card_replace_preview, card_replace, card_replace_stop, pick_missing_file, card_add_missing, scummvm_info, card_scummvm, card_scummvm_save, stop_scan,
             tags::tags_read, tags::tags_cover, tags::tags_write, soundfix::video_sound_check, soundfix::video_sound_fix, soundfix::card_sound_check, soundfix::card_sound_fix,

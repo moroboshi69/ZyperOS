@@ -4072,7 +4072,7 @@ function renderCompress() {
 	$("compress-off").hidden = g.compress;
 	$("compress-off").textContent = gamesN(list.length) + " · " + size(before) + " · copied as they are";
 	$("compress-bee").dataset.tip = BEE_TIP;
-	{ let n = $("hive-note"); if (!n) { n = document.createElement("span"); n.id = "hive-note"; n.innerHTML = ".hive games play only in the Beehive cores, which are only in ZyperOS. <span>Keep your originals.</span>"; $("compress-bee").closest(".sec-by").after(n); }
+	{ let n = $("hive-note"); if (!n) { n = document.createElement("span"); n.id = "hive-note"; n.innerHTML = ".hive games play only in the Beehive cores, which are only in some versions of ZyperOS. <span>Keep your originals.</span>"; $("compress-bee").closest(".sec-by").after(n); }
 		n.classList.toggle("off", !(g.compress && list.some((x) => x.make === "hive"))); }
 	$("verify-copies").checked = !!g.checkCopies;
 	// (kept or deleted: only for files compressed)
@@ -12729,6 +12729,8 @@ function demo() {
 			case "card_usage":
 				return Promise.resolve({ systems: [["PS1", 6.2e9], ["SFC", 1.1e9], ["GBA", 0.9e9], ["MD", 0.5e9], ["GB", 0.2e9], ["NES", 0.08e9], ["other", 0.05e9]], bios: 0.03e9 });
 			// The room an erase leaves for games, once the image is here
+			// ?nohive: a ZyperOS without the Beehive cores; ?hivefail: it can't be looked at
+			case "hive_shelves": return new Promise((r, no) => setTimeout(() => q.has("hivefail") ? no("GitHub cannot be reached.") : r(q.has("nohive") ? [] : ["SFC", "MD", "SEGACD", "PCE", "SATURN"]), 300));
 			case "games_room": return new Promise((r) => setTimeout(() => r(args.size - 1.8e9), 700));
 			// Measured: smaller than the first guess, as a disc's data mostly is
 			case "measure_game": return new Promise((r) => setTimeout(() => {

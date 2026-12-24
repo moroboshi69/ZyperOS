@@ -1688,7 +1688,8 @@
 		const t = ready ? need() : 0, now = el(".sl-now"); say(now, ready ? "~ " + gb(t) + (f == null ? "" : t <= f ? " · fits" : " · " + gb(t - f) + " larger than what the card can hold") : ""); now.classList.toggle("over", ready && f != null && t > f);
 		const [d, hive] = !ready ? [slWait(), 0] : custom ? ["Custom, set in Compression Settings. Moving the slider replaces it.", 0] : slSay(n);
 		say(el(".sl-d"), d);
-		say(el(".sl-h"), ready && picked().some((x) => x.make === "hive") ? "Includes .hive games. These play only in the Beehive cores, which are only in ZyperOS. Keep your originals." : "");
+		say(el(".sl-h"), ready && picked().some((x) => x.make === "hive") ? window.zHiveLine() : "");
+		el(".sl-h").classList.toggle("bad", ready && window.zHiveBad());
 		say(el(".sl-own"), own && !custom ? own + (own === 1 ? " file keeps its" : " files keep their") + " own setting from Compression Settings." : "");
 		if (ready) for (const [k, , , total] of kinds()) { const e = sec.querySelector(`[data-imp-on="${k}"]`); if (e) say(e.closest(".sum-row").querySelector(".sum-s"), total); }
 		const saved = p ? p.base - t : 0; say(sec.querySelector("[data-one-comp]").closest(".sum-row").querySelector(".sum-s"), saved > 5e5 ? "↓ " + gb(saved) : "");
@@ -1874,7 +1875,7 @@
 				line("Replaces", M.adv ? biosFiles().filter((r) => r.on && /^Replaces/.test(r.note || "")).map((r) => r.name + ", " + r.say.split(" · ")[0] + " BIOS. The card's copy is the wrong size.").join(" ") : ""),
 				saved > 5e5 ? line("Compresses", (state.av.cz.video === "keep" ? compWhat().replace(/, video/, "") : compWhat()) + " · ↓ " + gb(saved)) : null].filter(Boolean))),
 			thereBox(),
-			hive ? h("p", { class: "sa-note", text: "Includes .hive games. These play only in the Beehive cores, which are only in ZyperOS. Keep your originals." }) : null,
+			hive && !window.zHiveBad() ? h("p", { class: "sa-note", text: window.zHiveLine() }) : null,
 			rm, note ? h("p", { class: "imp-rev-note", text: note }) : null,
 			h("label", { class: "check" }, check, h("span", { text: "Check each file after copying (slower)" })),
 			h("div", { class: "sa-acts" }, h("button", { type: "button", id: "imp-rev-no", text: "Cancel", onclick: revShut }), go2)].filter(Boolean);

@@ -57,6 +57,16 @@
 .mk-px-body:has(.mk-px-ways) { overflow-y: auto; } .mk-px-body:has(.mk-px-ways) > * { flex-shrink: 0; } .mk-px-body:has(.mk-px-ways) .mk-px-list { max-height: none; overflow: visible; } .must .mk-px-fn b { white-space: normal; }
 .mk-px-hive { display: flex; gap: 10px; margin-top: 12px; padding: 12px 14px; border: 1.5px solid color-mix(in srgb, var(--later) 55%, transparent); border-radius: var(--radius-row); font-size: var(--meta); color: var(--text); }
 .mk-px-hive .pb-tri { flex: none; width: 18px; height: 17px; margin-top: 1px; filter: none; } .mk-px-hive .pb-tri-f { fill: var(--later); stroke: var(--later); }
+
+/* games that would be .hive files the card's ZyperOS cannot play (hive.js) */
+.hv { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; padding: 12px 14px; border: 1.5px solid color-mix(in srgb, var(--later) 60%, transparent); border-radius: var(--radius-row); background: color-mix(in srgb, var(--later) 9%, var(--ground)); }
+.hv-i { flex: none; } .hv .pb-tri { width: 24px; height: 22px; filter: none; } .hv .pb-tri-f { fill: var(--later); stroke: var(--later); }
+.hv-t { flex: 1 1 300px; min-width: 0; } .hv-t b { display: block; color: var(--text); } .hv-t small { display: block; margin-top: 3px; color: var(--text-soft); font-size: var(--meta); }
+.hv-b { flex: none; display: flex; gap: 8px; margin-left: auto; } .hv-b button { margin: 0; white-space: nowrap; }
+/* (the migration's Review spaces its own parts) */
+.imp-rev > .pb-w:has(+ .hv-w.on), .imp-rev > .hv-w.on { margin-bottom: 0; }
+.hv-on #hive-note { display: none; }
+.sl-h.bad { color: var(--later); }
 @media (prefers-reduced-motion: reduce) {
 	.pb, .pb *, .pb-w, .pb-w > div, .imp-from .imp-end * { transition: none !important; }
 	.pb.stop, .mk-px-card.must { animation: none; box-shadow: 0 0 16px 2px rgb(from var(--stop) r g b / calc(.6 * var(--stop-glow))); } .end-pop .ep-go { animation: none; box-shadow: 0 0 12px 2px rgb(from var(--accent) r g b / .5); }

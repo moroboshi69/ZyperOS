@@ -84,7 +84,7 @@
 			next] : [
 			{ t: "Off unless you turn it on", how: () => "Your files are copied as they are. If they do not fit, the bar at the top turns red: turn compression on in a tab.", done: () => true },
 			{ t: "Each tab compresses its own", how: () => "'Games', 'Audio and Video' and 'Artwork'. Each tab says what it saves.", done: null },
-			{ t: "Games", how: () => "Turn on 'Compress' in the 'Games' tab. Games become '.chd' files, which play on most devices. MSU-1 and MSU-MD games become '.hive' files, which play only in the Beehive cores in ZyperOS. Change one in its row if you want the other kind.", done: null },
+			{ t: "Games", how: () => "Turn on 'Compress' in the 'Games' tab. Games become '.chd' files, which play on most devices. MSU-1 and MSU-MD games become '.hive' files, which play only in the Beehive cores, in some versions of ZyperOS. Change one in its row if you want the other kind.", done: null },
 			{ t: "Sound", how: () => "With compression on, 'Game Audio Quality' at 'Handheld' suits the speaker. Slide it right for headphones.", done: null },
 			next],
 		summary: () => PAGES.review(),

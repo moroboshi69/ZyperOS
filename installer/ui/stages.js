@@ -227,7 +227,7 @@
 	}
 	// Compression Settings: everything above the first game stays where it is, only the games scroll. Each part sticks at
 	// the place it has with the page at its top, read there
-	const PINS = ['.step[data-step="compress"] > .pb-w', "#mk-cz-noterow", "#mk-cz-tabs", "#compress-games-head", "#make-card", "#quality-card", "#compress-list > .cmp-head",
+	const PINS = ['.step[data-step="compress"] > .pb-w', "#mk-cz-noterow", "#mk-cz-tabs", "#cz-panes-in > .hv-w", "#compress-games-head", "#make-card", "#quality-card", "#compress-list > .cmp-head",
 		"#cz-av > .sec-head", "#mk-czav-q", "#cz-av-head"];
 	// (the lists' fade: stages.css)
 	const fades = () => { for (const id of ["gt-body", "main"]) { const e = $(id); if (!e) continue;
