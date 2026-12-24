@@ -80,7 +80,9 @@ const PANELS = Object.fromEntries(DEVICES.map((d) => [d.id, d.panels]));
 const IMAGE_OF = Object.fromEntries(DEVICES.map((d) => [d.id, d.image]));
 // A card with ZyperOS for `has` is one for handheld `d`: the same, or the one
 // whose image carries `d` (a Brick Pro's card is the Brick's system with a
-// line naming it)
+// line naming it, so a Brick card can be made one). A card whose line names
+// the Brick Pro reads as the Brick Pro's (cards.rs's named_on_boot), so it is
+// never one for the Brick: its update would drop the line
 const cardFor = (has, d) => has === d || has === IMAGE_OF[d];
 // An image file is one for handheld `d`: its own, or one that carries it
 // (its files for it are there: image.rs's carries)
@@ -1818,7 +1820,7 @@ function pickSaid(card, step = state.step) {
 let pickOver = false;
 // A screen panel by its name: "Panel 4", "Panel Plus", "Panel R46H V22"
 function panelName(p) {
-	return "Panel " + ({ plus: "Plus", r46h: "R46H", r46hv22: "R46H V22", rgb20s: "RGB20S", "4v22": "4 V22" }[p] || p);
+	return "Panel " + ({ plus: "Plus", r46h: "R46H", r46hv22: "R46H V22", r45hv22: "R45H V22", rgb20s: "RGB20S", "4v22": "4 V22" }[p] || p);
 }
 
 // What addable() and picked() found, kept for one redraw: every part of
@@ -2644,7 +2646,7 @@ function boardParts(b) {
 const BOARD_TABS = [
 	["Original Hardware", (b) => b.group === "common" && !/^Powkiddy/.test(b.name) || b.group === "other" && /^R36XX/.test(b.name),
 		[["V12", /^R36S-V12/], ["V21", /^R36S-V21/], ["V22", /^R36S-V22/], ["V30", /^R36S-V30/], ["Plus", /^R36S Plus/],
-			["R36H", /^HL-R36H/], ["R46H", /^HL-R46H/], ["R36XX", /^R36XX/]]],
+			["R36H", /^HL-R36H/], ["R36H Pro Max", /^HL-R45H/], ["R46H", /^HL-R46H/], ["R36XX", /^R36XX/]]],
 	["Clone boards", (b) => b.group === "clone",
 		[["G80C", /^G80C/], ["K36", /^K36/], ["R36S-V12", /^R36S-V12 (Variant|EE)/], ["Ultra", /^R36 Ultra/], ["Soy Sauce (Y3506)", /^Y3506/]]],
 	["Powkiddy", (b) => b.group === "common" && /^Powkiddy/.test(b.name), []],
@@ -12524,6 +12526,7 @@ function demo() {
 		{"id": "rgb20s", "name": "Powkiddy RGB20S", "group": "common", "panel": "rgb20s", "parts": "rgb20s"},
 		{"id": "hl-r36h-v20", "name": "HL-R36H-V20", "group": "common", "panel": "4", "handheld": "r36h"},
 		{"id": "hl-r36h-v21", "name": "HL-R36H-V21", "group": "common", "panel": "4v22", "handheld": "r36h"},
+		{"id": "hl-r45h-v22", "name": "HL-R45H-V22 (R36H Pro Max)", "group": "common", "panel": "r45hv22", "handheld": "r46h", "parts": "r45hv22"},
 		{"id": "hl-r46h-v20", "name": "HL-R46H-V20", "group": "common", "panel": "r46h", "handheld": "r46h", "parts": "r46h"},
 		{"id": "hl-r46h-v22", "name": "HL-R46H-V22", "group": "common", "panel": "r46hv22", "handheld": "r46h", "parts": "r46hv22"},
 		{"id": "y02", "name": "R36S-Y02", "group": "other", "panel": "0"},
@@ -12539,6 +12542,7 @@ function demo() {
 		{"id": "g80p9", "name": "G80C-MB or G80CA-MB · Panel 9", "group": "clone", "panel": null, "clone": "g80p9"},
 		{"id": "eep1", "name": "R36S-V12 EE clone · Panel 1", "group": "clone", "panel": null, "clone": "eep1"},
 		{"id": "k36p1", "name": "K36 · Panel 1", "group": "clone", "panel": null, "clone": "k36p1"},
+		{"id": "eep4", "name": "R36S EE clone · Panel 4", "group": "clone", "panel": null, "clone": "eep4"},
 		{"id": "k36p4", "name": "K36 · Panel 4", "group": "clone", "panel": null, "clone": "k36p4"},
 		{"id": "ultrav1", "name": "R36 Ultra · V1", "group": "clone", "panel": null, "clone": "ultrav1"},
 		{"id": "ultrav2", "name": "R36 Ultra · V2", "group": "clone", "panel": null, "clone": "ultrav2"},
@@ -12555,6 +12559,7 @@ function demo() {
 		{"id": "panel-4", "name": "Panel 4", "group": "panel", "panel": "4"},
 		{"id": "panel-4v22", "name": "Panel 4v22", "group": "panel", "panel": "4v22"},
 		{"id": "panel-plus", "name": "Panel Plus (720x720)", "group": "panel", "panel": "plus"},
+		{"id": "panel-r45hv22", "name": "Panel R45H V22", "group": "panel", "panel": "r45hv22"},
 		{"id": "panel-r46h", "name": "Panel R46H (1024x768)", "group": "panel", "panel": "r46h"},
 		{"id": "panel-r46hv22", "name": "Panel R46H V22", "group": "panel", "panel": "r46hv22"}
 	]/* /r36s-boards */;
