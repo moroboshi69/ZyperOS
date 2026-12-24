@@ -810,7 +810,7 @@ section[data-step="device"] .pick .pic, #hero-shot { will-change: transform; }
 #list-kind { display: inline-flex; }
 #list-kind button { flex: 1; }
 /* Audio and Video, Computer and Card alike: Name, Type, Length, Quality, Size, Compressed, On card / On computer, Move to */
-#av-table .gt-row { position: relative; padding-right: 8px !important; grid-template-columns: 26px minmax(120px, 1fr) 44px 64px 70px 58px 88px 70px 30px !important; }
+#av-table .gt-row { position: relative; padding-right: 8px !important; grid-template-columns: 26px minmax(120px, 1fr) 44px 64px 70px 58px 112px 70px 30px !important; }
 /* (each column as wide as its widest words, headers too, and no wider: the rest to the titles (the user, 2026-12-21).
    Every row is a grid of its own, so the widths are set, not drawn from the rows' words) */
 #av-table .gt-row > * { grid-row: 1; }
@@ -821,8 +821,15 @@ section[data-step="device"] .pick .pic, #hero-shot { will-change: transform; }
 #av-table .gt-row > .gt-type, #av-table .gt-head > :nth-child(3) { grid-column: 3 !important; }
 #av-table .gt-row > .gt-size, #av-table .gt-head > :nth-child(4) { grid-column: 6 !important; }
 #av-table .gt-row > .gt-made, #av-table .gt-head > :nth-child(5) { grid-column: 7 !important; }
-#av-table .gt-row > .gt-card, #av-table .gt-head > :nth-child(6) { grid-column: 8 !important; }
+#av-table .gt-row > .gt-card { grid-column: 8 !important; }
+/* (the last heading runs on over ⋯, which has none: its arrow and ⓘ need the room) */
+#av-table .gt-head > :nth-child(6) { grid-column: 8 / 10 !important; }
 #av-table .gt-head > [hidden] { display: block !important; visibility: visible; }
+/* (a small window: no Length or Quality, as the games' list leaves some of its own out: the titles need the room, and ⋯ was off the page) */
+@media (max-width: 759px) {
+	#av-table .gt-row { grid-template-columns: 26px minmax(120px, 1fr) 44px 0 0 58px 112px 64px 26px !important; }
+	#av-table .mk-lq, #av-table .gt-head .ii { display: none !important; }
+}
 /* the card's list: Length, Quality and On computer in the room Move to has on the computer's (Name, Type, Size unmoved) */
 
 .mk-cc { color: var(--text-soft); font-variant-numeric: tabular-nums; white-space: nowrap; }

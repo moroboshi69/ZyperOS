@@ -5179,7 +5179,7 @@ function renderAvList() {
 		all.disabled = !can;
 		$("gt-count").textContent = plural(files, "file", "files") + " · " + sel.toLocaleString() + " selected";
 	}
-	$("av-h-made").hidden = $("av-h-card").hidden = onCard;
+	$("av-h-made").hidden = onCard;
 }
 function avPartRow(r, onCard) {
 	const box = h("input", { type: "checkbox", "data-av-ptick": r.part, "aria-label": (onCard ? "Select all of " : "Add all of ") + AV_NAME[r.part] });

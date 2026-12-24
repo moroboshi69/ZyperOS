@@ -4021,7 +4021,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 				const nd = its.filter((x) => x.dir).length, nf = its.length - nd;
 				if (cnt) cnt.textContent = [nd ? nd + (nd === 1 ? " folder" : " folders") : "", nf ? nf + (nf === 1 ? " file" : " files") : ""].filter(Boolean).join(" · ");
 				const c = d.createElement("span"); c.className = "gt-num gt-size mk-tot"; c.style.gridColumn = "6"; c.textContent = size(its.reduce((m, x) => m + x.bytes, 0)); row.append(c);
-				const l = d.createElement("span"); l.className = "mk-cc num mk-tot"; l.style.gridColumn = "4"; l.textContent = hms(its.reduce((m, x) => m + lenOf(k, x.bytes), 0)); row.append(l);
+				const l = d.createElement("span"); l.className = "mk-cc num mk-lq mk-tot"; l.style.gridColumn = "4"; l.textContent = hms(its.reduce((m, x) => m + lenOf(k, x.bytes), 0)); row.append(l);
 				continue;
 			}
 			const t = ((() => {
@@ -4044,7 +4044,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 			const pct = t.b && t.made < t.b ? Math.round(100 * (1 - t.made / t.b)) : 0;
 			// (in the folder rows' own columns: Size 5, Compressed 6, On card 7)
 			const cell = (cls, col, html) => { const c = d.createElement("span"); c.className = cls + " mk-tot"; c.style.gridColumn = col; c.innerHTML = html; row.append(c); };
-			cell("mk-cc num", "4", t.unread ? "Unknown" : hms(t.secs));
+			cell("mk-cc num mk-lq", "4", t.unread ? "Unknown" : hms(t.secs));
 			cell("gt-num gt-size", "6", size(t.b));
 			cell("gt-made gt-num", "7", t.unknown ? `<span class="gt-madesize">Unknown</span>` : pct ? `<span class="gt-madesize">${size(t.made)}</span><span class="gt-pct">· ${pct}%</span>` : "—");
 			cell("gt-card", "8", t.there === t.all ? "Same" : t.there ? "Some" : "Not yet");
@@ -5374,8 +5374,8 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 	const cardCells = (row, k, bytes, name, ck) => {
 		for (const c of row.querySelectorAll(".mk-cc")) c.remove();
 		const add = (cls, col, text) => { const c = d.createElement("span"); c.className = "mk-cc " + cls; c.style.gridColumn = col; c.textContent = text; row.append(c); };
-		add("num", "4", hms(lenOf(k, bytes)));
-		add("num", "5", KBPS[k] + " kbps");
+		add("num mk-lq", "4", hms(lenOf(k, bytes)));
+		add("num mk-lq", "5", KBPS[k] + " kbps");
 		if (ck) {
 			const st = cmpState(ck), a = cmpAfter(k, bytes), nm = ck.split("\n")[1];
 			const c = d.createElement("span"); c.className = "mk-cc mk-cmpc" + (st ? " on" : ""); c.style.gridColumn = "7";
@@ -5391,7 +5391,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		const head = d.querySelector("#av-table .gt-head");
 		if (!head || head.querySelector(".mk-ch")) return;
 		for (const [col, t, num] of [["4", "Length", 1], ["5", "Quality", 1]]) {
-			const c = d.createElement("button"); c.type = "button"; c.dataset.avsort = t === "Length" ? "len" : "q"; c.title = "Sort by " + t.toLowerCase(); c.className = "gt-sort mk-ch" + (num ? " gt-num" : ""); c.style.gridColumn = col; c.textContent = t; head.append(c);
+			const c = d.createElement("button"); c.type = "button"; c.dataset.avsort = t === "Length" ? "len" : "q"; c.title = "Sort by " + t.toLowerCase(); c.className = "gt-sort mk-ch mk-lq" + (num ? " gt-num" : ""); c.style.gridColumn = col; c.textContent = t; head.append(c);
 		}
 	};
 	setInterval(cardHead, 300);
@@ -5410,7 +5410,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 				return { secs: tr.some((t) => t.unread) ? null : tr.reduce((m, t) => m + t.bytes * 8 / ((t.kbps || (t.lossless ? 900 : 256)) * 1000), 0), q: qs.length === 1 ? qs[0] : "Mixed" };
 			})());
 			if (!f) continue;
-			for (const [col, text] of [["4", f.secs == null ? "Unknown" : hms(f.secs)], ["5", f.q]]) { const c = d.createElement("span"); c.className = "mk-cc num"; c.style.gridColumn = col; c.textContent = text; row.append(c); }
+			for (const [col, text] of [["4", f.secs == null ? "Unknown" : hms(f.secs)], ["5", f.q]]) { const c = d.createElement("span"); c.className = "mk-cc num mk-lq"; c.style.gridColumn = col; c.textContent = text; row.append(c); }
 		}
 	};
 	setInterval(compCells, 300);
