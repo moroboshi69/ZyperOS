@@ -30,7 +30,9 @@
 /* no room for the words beside the button: it goes under them, so what's wrong is always read whole */
 @media (max-width: 959px) {
 	.imp-from > .pb.spot { flex-wrap: wrap; gap: 4px 8px; padding: 6px 10px; align-content: center; } .pb.spot .pb-i { width: 26px; } .pb.spot .pb-tri { width: 26px; height: 24px; }
-	.pb.spot .pb-t b { line-height: 1.2; } .pb.spot.soft .pb-t b { font-size: var(--meta); } .pb.spot.soft small { display: none; } .pb.spot.ok .pb-t small { white-space: normal; } .pb.spot .pb-f:not([hidden]) { flex: 1 1 100%; min-height: 28px; }
+	.pb.spot .pb-t b { line-height: 1.2; } .pb.spot.soft .pb-t b { font-size: var(--meta); } .pb.spot.soft small { display: none; } .pb.spot.ok .pb-t b { font-size: var(--meta); } .pb.spot.ok .pb-t small { font-size: 12px; } .pb.spot .pb-f:not([hidden]) { flex: 1 1 100%; min-height: 28px; }
+	/* what stops the copy is never cut short: it takes a second line */
+	.imp-from > .pb.spot:is(.stop, .ok) { padding-block: 2px; row-gap: 2px; } .pb.spot.stop .pb-f:not([hidden]) { min-height: 24px; padding-block: 0; } .pb.spot:is(.stop, .ok) .pb-t { gap: 0; } .pb.spot:is(.stop, .ok) .pb-t > * { white-space: normal; line-height: 1.1; } .pb.spot.stop .pb-t b { font-size: var(--meta); } .pb.spot.stop .pb-t small { font-size: 12px; }
 }
 @media (max-width: 759px) {
 	.imp-from > .pb.spot { padding: 4px 8px; }
