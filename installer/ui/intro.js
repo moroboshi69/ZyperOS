@@ -1,7 +1,7 @@
 // The opening scene, the OS's start made bigger (design/tools/genboot.py's story: Zyper asleep, his name writing itself
 // wakes him, he hops and pants). It's night over the hills, the whole window; the sun comes up behind him as he wakes, and
 // all of it shrinks to a circle with his face in it. Every handheld ZyperOS runs on circles him, the Handheld page's own
-// pictures, then each flies to its place there as he and his name fly to the header. One clock, `t` in seconds, draws it
+// pictures, then each flies to its place there as he and his name fly to the header and the circle becomes the 1 of the page's first step. One clock, `t` in seconds, draws it
 // all, on a canvas over the page. The first script in the page, so it's there before anything else is; the page's parts are
 // looked up once they're needed. A click or a key goes on to the page. Its drawings: zyper/intro-data.js.
 (() => {
@@ -11,7 +11,7 @@
 	// the page's own ground, and what's written on it: his name goes from the scene's colors to the header's as the sky shrinks off it
 	const GROUND = getComputedStyle(document.documentElement).getPropertyValue("--ground").trim(), CREAM = "#e4e2d8", Z_LIME = "#bef23c", INK = LIGHT ? "#525658" : CREAM, Z_INK = LIGHT ? "#476b00" : Z_LIME;
 	const CONF = ["#f29a62", "#de929e", "#7fb0e8", "#e4e2d8", "#f3c84b"];
-	const T = { word: .8, wake: 1.75, dawn: 1.35, hop: 3.0, shrink: 2.85, land: 3.55, burst: 3.5, wink: 4.6, out: 5.7, home: 6.45, end: 7.9, fly: .8 };
+	const T = { word: .8, wake: 1.75, dawn: 1.35, hop: 3.0, shrink: 2.85, land: 3.55, burst: 3.5, wink: 4.6, out: 5.7, home: 6.45, one: 6.5, end: 7.9, fly: .8 };
 	const cl = (v) => Math.max(0, Math.min(1, v)), sp = (t, a, b) => cl((t - a) / (b - a)), sm = (v) => v * v * (3 - 2 * v), eo = (v) => 1 - (1 - v) ** 4, ei = (v) => v ** 3, mix = (a, b, v) => a + (b - a) * v;
 	// (the installer's own spring, REF_SPRING's shape, over `d` seconds)
 	const spring = (t, d = .8) => { if (t <= 0) return 0; const z = .55, w = 8.5, q = w * Math.sqrt(1 - z * z), u = t / d; return 1 - Math.exp(-z * w * u) * (Math.cos(q * u) + z * w / q * Math.sin(q * u)); };
@@ -79,7 +79,7 @@
 	// a ring of the same pixels
 	function ring(g, x, y, r, n, px, c) { g.fillStyle = c; for (let b = 0; b < n; b++) { const q = Math.round(r / px) - b, k = Math.max(8, Math.round(q * 6.4)); let last = ""; for (let i = 0; i < k; i++) { const a = i / k * 6.2832, X = Math.round(Math.cos(a) * q), Y = Math.round(Math.sin(a) * q), id = X + "," + Y; if (id !== last) g.fillRect(Math.round(x) + X * px, Math.round(y) + Y * px, px, px); last = id; } } }
 	function draw(g, W, H, t, target, page) {
-		const hero = page && page.hero;
+		const hero = page && page.hero, one = page && page.one, go = one ? sm(sp(t, T.out + .05, T.one)) : 0;
 		const { R, cx, cy } = geo(W, H), PXL = Math.max(2, Math.round(1.32 * R / D.h)), k = 2.9 * R / 97, by = cy + 1.64 * R;
 		const out = eo(sp(t, T.out, T.home)), fly = sm(sp(t, T.out, T.home - .06)), home = target && { s: target.width / 145, x: target.left, y: target.top };
 		g.clearRect(0, 0, W, H); g.save();
@@ -110,11 +110,13 @@
 		for (let i = 0; i < 46; i++) { const u = t - T.land - rnd(i) * .08; if (u <= 0 || u > 1.5) continue; const a = rnd(i + 11) * 6.283, v = R * (2.2 + rnd(i + 23) * 3), x = cx + Math.cos(a) * v * (1 - Math.exp(-2.6 * u)) / 1.6, y = cy + Math.sin(a) * v * (1 - Math.exp(-2.6 * u)) / 1.6 + u * u * R * 1.1; g.globalAlpha = 1 - sp(u, .8, 1.5); g.fillStyle = CONF[i % 5]; g.save(); g.translate(x, y); g.rotate(Math.round(u * 8 + i) * .785); g.fillRect(-4, -3, 8, 6); g.restore(); } g.globalAlpha = 1;
 		// the badge
 		const hit = t - T.land, wob = hit > 0 ? -.13 * Math.exp(-5 * hit) * Math.cos(hit * 17) : 0, wide = Math.hypot(W / 2, Math.max(cy, H - cy)) + PXL * 8, sh = sp(t, T.shrink, T.land);
-		const r = mix(wide, R * 1.14, sm(sh) ** .8) * (1 + wob) * (1 + (hero ? .3 : .9) * fly), open = hero ? eo(sp(t, T.home - .2, T.home + .4)) : sm(sp(t, T.out + .1, T.home + .1));
+		const r = mix(wide, R * 1.14, sm(sh) ** .8) * (1 + wob) * mix(1, one ? one.r / (R * 1.14) : 1, go), open = one ? eo(sp(t, T.one, T.one + .28)) : sm(sp(t, T.out, T.home)), zoom = r / (R * 1.14), spx = t > T.out ? PXL * zoom : PXL;
 		const tone = LIGHT ? [[CREAM, INK], [Z_LIME, Z_INK]].map(([a, b]) => { const v = sm(sh), A = rgb(a), B = rgb(b); return `rgb(${A.map((x, i) => Math.round(mix(x, B[i], v)))})`; }) : [CREAM, Z_LIME];
-		if (hero && t > T.out) { g.save(); g.translate(Math.round((hero.x - cx) * fly), Math.round((hero.y - cy) * fly - Math.sin(fly * Math.PI) * R * .25)); }
-		if (r > 1 && open < 1) { g.globalAlpha = eo(sp(t, 0, .4)); sky(g, { x: cx, y: cy, r, px: PXL, t, dawn: T.dawn, sh: sm(sh), hole: r * open, chin: (D.h / 2 + 1) * PXL, W: t > T.out ? 1e4 : W, H: t > T.out ? 1e4 : H }); g.globalAlpha = 1; }
-		if (hero && t > T.out) { g.restore(); for (let i = 0; i < 2; i++) { const u = sp(t, T.home + .1 + i * .14, T.home + .85 + i * .14); if (u > 0 && u < 1) { g.globalAlpha = (1 - u) * .8; ring(g, hero.x, hero.y, R * (.7 + eo(u) * 1.1), u < .5 ? 2 : 1, PXL, i ? "#de929e" : "#f58672"); } } g.globalAlpha = 1; }
+		if (one && t > T.out) { g.save(); g.translate((one.x - cx) * go, (one.y - cy) * go + Math.sin(go * Math.PI) * R * .5); }
+		if (r > 1 && open < 1) { g.globalAlpha = eo(sp(t, 0, .4)); sky(g, { x: cx, y: cy, r, px: spx, t, dawn: T.dawn, sh: sm(sh), hole: r * open, chin: (D.h / 2 + 1) * spx, W: t > T.out ? 1e4 : W, H: t > T.out ? 1e4 : H }); g.globalAlpha = 1; }
+		if (one && t > T.out) g.restore();
+		if (one) { for (let i = 0; i < 2; i++) { const u = sp(t, T.one + i * .12, T.one + .6 + i * .12); if (u > 0 && u < 1) { g.globalAlpha = (1 - u) * .9; ring(g, one.x, one.y, one.r * (1 + eo(u) * 1.8), 1, 2, i ? "#de929e" : "#f58672"); } } for (let j = 0; j < 12; j++) { const u = sp(t, T.one, T.one + .55), a = j / 12 * 6.283; if (u > 0 && u < 1) { g.globalAlpha = 1 - u; g.fillStyle = CONF[j % 5]; g.fillRect(one.x + Math.cos(a) * one.r * (1 + 2.2 * eo(u)) - 2, one.y + Math.sin(a) * one.r * (1 + 2.2 * eo(u)) - 2, 4, 4); } } g.globalAlpha = 1; }
+		if (hero && t > T.out) { for (let i = 0; i < 2; i++) { const u = sp(t, T.home + .1 + i * .14, T.home + .85 + i * .14); if (u > 0 && u < 1) { g.globalAlpha = (1 - u) * .8; ring(g, hero.x, hero.y, R * (.7 + eo(u) * 1.1), u < .5 ? 2 : 1, PXL, i ? "#de929e" : "#f58672"); } } g.globalAlpha = 1; }
 		// a puff of pixels where each small handheld lands
 		for (const [i, p] of pads.entries()) for (let j = 0; j < 8; j++) { const u = sp(t, p.land, p.land + .5); if (u <= 0 || u >= 1) continue; const a = 3.1416 + j / 7 * 3.1416; g.globalAlpha = 1 - u; g.fillStyle = CONF[(i + j) % 5]; g.fillRect(p.x + Math.cos(a) * p.w * .62 * eo(u) - 3, p.b + Math.sin(a) * 16 * eo(u) - 3, 5, 5); } g.globalAlpha = 1;
 		pads.forEach((p, i) => { if (t >= p.at) pad(p, i); });
@@ -135,7 +137,7 @@
 		g.restore();
 	}
 	// The Handheld page, coming in: every part's own entrance on the scene's clock. The handhelds that circled him
-	// are drawn by the scene until each lands; then its picture on the page takes over, with a bounce. The big one spins up out of the badge.
+	// are drawn by the scene until each lands; then its picture on the page takes over, with a bounce. The big one spins up in its place, and the badge lands as the first step's number.
 	function parts(doc) {
 		let last = 0; const list = [], W = doc.defaultView.innerWidth, H = doc.defaultView.innerHeight, { cx, cy } = geo(W, H), q = (s) => [...doc.querySelectorAll(s)], box = (e) => e.getBoundingClientRect();
 		const SPRING = "linear(" + Array.from({ length: 41 }, (_, i) => i === 40 ? 1 : spring(i / 40, .95).toFixed(4)).join(",") + ")";
@@ -143,6 +145,7 @@
 		const rise = (y) => [{ opacity: 0, translate: `0 ${y}px` }, { opacity: 1, offset: .35 }, { opacity: 1, translate: "0 0" }];
 		const veil = [], hero = {}, big = doc.querySelector("#hero-shot"), shot = big && big.offsetWidth ? big : null, O = T.out;
 		if (shot) { const b = box(shot); hero.x = b.x + b.width / 2; hero.y = b.y + b.height / 2; add(shot, T.home - .25, 1250, [{ opacity: 0, transform: "perspective(900px) translateY(30px) rotateY(-560deg) scale(.12)" }, { opacity: 1, offset: .06 }, { opacity: 1, transform: "perspective(900px) translateY(0) rotateY(0deg) scale(1)" }], "cubic-bezier(.16,.9,.24,1)"); }
+		const n1 = doc.querySelector(".wf-n"), nb = n1 && n1.offsetWidth ? box(n1) : null, one = nb && { x: nb.x + nb.width / 2, y: nb.y + nb.height / 2, r: nb.width / 2 };
 		const pads = [];
 		q(".picks .pick").forEach((p, i) => {
 			const pic = p.querySelector(".pic"), img = p.querySelector("img.pick-poster"), b = box(img), k = Math.min(b.width / img.naturalWidth, b.height / img.naturalHeight) || 0, at = O + i * .06, land = at + T.fly, fr = [];
@@ -155,11 +158,11 @@
 		const WIPE = "cubic-bezier(.2,.8,.2,1)";
 		q("header.top > :not(.lockup)").forEach((e, i) => add(e, T.home + .02 + i * .07, 600, rise(-18)));
 		add(doc.querySelector("#track"), O + .35, 1000, [{ clipPath: "inset(0 100% -10px 0)" }, { clipPath: "inset(0 0% -10px 0)" }], WIPE);
-		add(doc.querySelector(".wf-n"), O + .3, 700, [{ opacity: 0, transform: "scale(0) rotate(-180deg)" }, { opacity: 1, offset: .2 }, { opacity: 1, transform: "none" }]);
-		add(doc.querySelector(".wf-t"), O + .42, 650, [{ clipPath: "inset(-10px 100% -10px 0)", translate: "-24px 0" }, { clipPath: "inset(-10px 0% -10px 0)", translate: "0 0" }], WIPE); // (translate, not transform: the open step's heading is made larger by its own)
+		add(n1, T.one, 750, [{ opacity: 0, transform: "scale(1.7)" }, { opacity: 1, offset: .12 }, { opacity: 1, transform: "none" }]);
+		add(doc.querySelector(".wf-t"), T.one + .04, 650, [{ clipPath: "inset(-10px 100% -10px 0)", translate: "-24px 0" }, { clipPath: "inset(-10px 0% -10px 0)", translate: "0 0" }], WIPE); // (translate, not transform: the open step's heading is made larger by its own)
 		q(".hero-text > .hero-mark, #hero-name, #hero-facts > div, .hero-text .say > *").forEach((e, i) => add(e, T.home + .1 + i * .07, 700, rise(26)));
 		q(".status-row, .mq, .mq-said, footer#bottom > *, .cue-arrow").filter((e) => e.offsetWidth).forEach((e, i) => add(e, T.home + .3 + i * .05, 700, rise(24)));
-		return { last, hero: shot ? hero : null, pads, at: (t) => { list.forEach((a) => { a.currentTime = t * 1000; }); veil.forEach(([e, land]) => { e.style.visibility = t < land ? "hidden" : ""; }); }, end: () => { list.forEach((a) => a.cancel()); veil.forEach(([e]) => { e.style.visibility = ""; }); } };
+		return { last, hero: shot ? hero : null, one, pads, at: (t) => { list.forEach((a) => { a.currentTime = t * 1000; }); veil.forEach(([e, land]) => { e.style.visibility = t < land ? "hidden" : ""; }); }, end: () => { list.forEach((a) => a.cancel()); veil.forEach(([e]) => { e.style.visibility = ""; }); } };
 	}
 	const c = document.createElement("canvas"), g = c.getContext("2d"), LOGO = ".lockup .logo:not(.blink)"; c.id = "intro"; c.setAttribute("role", "img"); c.setAttribute("aria-label", "ZyperOS");
 	let t = 0, last = 0, raf = 0, P = null, made = "", over = false;
