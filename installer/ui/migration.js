@@ -2850,9 +2850,11 @@
 		const del = h("button", { type: "button", class: "link", text: "Delete Backup" });
 		const said = h("span", { class: "imp-bk-said" });
 		const line = h("p", { class: "imp-bk-after" }, h("span", { text: "The " + srcName(M.from) + " card's backup is in " + b.path + ". " }), keep, " ", del, said);
-		keep.addEventListener("click", () => line.remove());
+		// (the line stays: nothing under it moves)
+		const answered = (t) => { line.style.minHeight = line.offsetHeight + "px"; said.textContent = " " + t; keep.remove(); del.remove(); };
+		keep.addEventListener("click", () => answered("Kept."));
 		// (asked first: it can't be taken back)
-		del.addEventListener("click", () => backupAsk(srcName(M.from), b, () => invoke("import_backup_delete", { path: b.path }).then(() => { said.textContent = " Deleted."; keep.remove(); del.remove(); })
+		del.addEventListener("click", () => backupAsk(srcName(M.from), b, () => invoke("import_backup_delete", { path: b.path }).then(() => answered("Deleted."))
 			.catch((e) => { said.textContent = " " + sentence(String(e)); })));
 		state.endKeep = line;
 	});
