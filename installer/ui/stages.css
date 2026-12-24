@@ -507,7 +507,7 @@ body.su-on #main > .head { display: none; }
 @media (max-width: 700px) { #su .wf-in > .step { margin-left: 0; } }
 /* the bar: a dot, a check once done; no numbers, the steps on the page have them */
 body.su .track .now .st-num::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--accent-ink); }
-body.su .track .job .st-num::before { display: none; }
+body.su .track :is(.job, .all) .st-num::before { display: none; }
 body.su .track .skip .st-name { opacity: .5; } body.su .track .skip .st-num { border-style: dashed; }
 /* (Review with no files is a window over Setup: its old page isn't behind it) */
 body.su-on #main > .step { display: none !important; }
