@@ -18,10 +18,13 @@ and scenes.json.
 
 The heads share one box, so they lay exactly over each other (a blink is
 head-shut over head); so do a pose's frames. app.js's ZYPER says how many
-frames each pose has and how fast they go. And mark-blink.svg: the header's
+frames each pose has and how fast they go. intro-data.js is the opening
+scene's (intro.js): his head in each pose and the word's strokes, as data. And mark-blink.svg: the header's
 lockup with only his head, eyes shut, laid over it for a blink.
 """
+import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -280,8 +283,65 @@ def mark_blink():
     return G.svg_doc((0, 0, round(W), H), G.svg_cells(shut, box, hx, hy, G.MARK_CPX), "", cells=False)
 
 
+# The opening scene's poses (intro.js): his head as the OS's start draws it
+# (design/tools/genboot.py), asleep, waking, hopping up and panting
+INTRO_N = 36
+INTRO = {
+    "sleep": dict(tilt=0, tongue=0, ears=-8, shut=True),
+    "sleep2": dict(tilt=0, tongue=0, ears=-8, shut=True, squash=Z.SQUASH),
+    "twitch": dict(tilt=0, tongue=0, ears=2, shut=True),
+    "peek": dict(tilt=0, tongue=0, ears=8),
+    "awake": dict(tilt=0, tongue=0, ears=6),
+    "up1": dict(tilt=-6, tongue=.5, ears=-8),
+    "up2": dict(tilt=-10, tongue=1, ears=-12),
+    "top": dict(tilt=0, tongue=1, ears=-4),
+    "down": dict(tilt=6, tongue=.5, ears=12),
+    "land": dict(tilt=10, tongue=.5, ears=-6, squash=Z.SQUASH),
+    "rest": dict(tilt=10, tongue=1),
+    "pant": dict(tilt=10, tongue=1, pant=True),
+    "mid": dict(tilt=4, tongue=1),
+    "left": dict(tilt=-10, tongue=1),
+    "leftp": dict(tilt=-10, tongue=1, pant=True),
+}
+
+
+def intro_data():
+    """The opening scene's drawings, for intro.js: his poses in cells (their
+    corner, then rows of colors by number), his box's middle and his face's,
+    and the word's pen strokes, a letter each, from the lockup"""
+    names = list(Z.PIXEL)
+
+    def cells(pose):
+        i, j, rows = Z.cells(INTRO_N, outline=True, **pose)
+        return {(i + x, j + y): names.index(c) for y, r in enumerate(rows) for x, c in enumerate(r) if c is not None}
+
+    look = {k: cells(p) for k, p in INTRO.items()}
+    # a wink: the eye on the right shut
+    rest, shut = look["rest"], cells(dict(tilt=10, tongue=1, shut=True))
+    eyes = [p for p in set(rest) | set(shut) if rest.get(p) != shut.get(p)]
+    mid = sum(x for x, _ in eyes) / len(eyes)
+    look["wink"] = {p: (shut if p in eyes and p[0] > mid else rest).get(p) for p in set(rest) | set(shut)}
+    poses = {}
+    for k, c in look.items():
+        c = {p: v for p, v in c.items() if v is not None}
+        x0, y0 = min(x for x, _ in c), min(y for _, y in c)
+        x1, y1 = max(x for x, _ in c), max(y for _, y in c)
+        poses[k] = [x0, y0, ["".join(str(c.get((x, y), ".")) for x in range(x0, x1 + 1)) for y in range(y0, y1 + 1)]]
+    with open(os.path.join(ROOT, "res", "web", "mark.svg")) as f:
+        letters = [d for d, attrs in re.findall(r'<path d="([^"]+)"([^>]*)>', f.read()) if "stroke=" in attrs]
+    data = {
+        "cx": round((Z.ZCX - Z.VX) / Z.VW * INTRO_N, 3), "cy": round((Z.ZCY - Z.VY) / Z.VW * INTRO_N, 3),
+        "h": round(Z.ZH / Z.VW * INTRO_N, 3),
+        # his whole face's middle: the box's is off to the right, where an ear reaches out of it
+        "mx": round(sum(x + .5 for x, _ in rest) / len(rest), 2), "my": round(sum(y + .5 for _, y in rest) / len(rest), 2),
+        "rgb": [Z.hexf(Z.PIXEL_RGB[n]) for n in names], "poses": poses,
+        "word": [re.findall(r"M[^M]+", d) for d in letters],
+    }
+    return "// Drawn by tools/installer-zyper.py, for intro.js\nconst ZYPER_INTRO = %s;\n" % json.dumps(data, separators=(",", ":"))
+
+
 def files():
-    out = {"mark-blink.svg": mark_blink()}
+    out = {"mark-blink.svg": mark_blink(), "intro-data.js": intro_data()}
     for name, p in heads().items():
         out[name + ".svg"] = p.svg("Zyper")
     for name, p in bodies().items():
