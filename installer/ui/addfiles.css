@@ -101,12 +101,13 @@
 /* (the user, 2026-12-23: room between the columns, and in a narrow window fewer of them, so the names keep theirs) */
 .gt.mk-st:not(.gt-oncard):not(.erased) .gt-row { gap: 10px; grid-template-columns: 26px 12px minmax(120px, 1fr) 88px 48px 58px 100px 78px 44px 60px; }
 .gt.mk-st.erased .gt-row { gap: 10px; grid-template-columns: 26px 12px minmax(120px, 1fr) 88px 48px 58px 100px 44px 60px; }
+/* (Compressed stays at every width: it is what the player picks by. Type, Art and Video go first; the user, 2026-12-23) */
 @media (max-width: 899px) {
-	.gt.mk-st:not(.gt-oncard):not(.erased) .gt-row { grid-template-columns: 26px 12px minmax(120px, 1fr) 88px 58px 78px 44px 60px; } .gt.mk-st.erased .gt-row { grid-template-columns: 26px 12px minmax(120px, 1fr) 88px 58px 44px 60px; }
-	.gt.mk-st:not(.gt-oncard) :is(.gt-head, .gt-game) > :is(:nth-child(5), :nth-child(7)) { display: none; }
+	.gt.mk-st:not(.gt-oncard):not(.erased) .gt-row { grid-template-columns: 26px 12px minmax(120px, 1fr) 88px 58px 100px 78px; } .gt.mk-st.erased .gt-row { grid-template-columns: 26px 12px minmax(120px, 1fr) 88px 58px 100px; }
+	.gt.mk-st:not(.gt-oncard) :is(.gt-head, .gt-game) > :is(:nth-child(5), :nth-child(9), :nth-child(10)) { display: none; }
 }
 @media (max-width: 759px) {
-	.gt.mk-st:not(.gt-oncard):not(.erased) .gt-row { gap: 8px; grid-template-columns: 26px 12px minmax(120px, 1fr) 84px 54px 60px 26px 38px; } .gt.mk-st.erased .gt-row { gap: 8px; grid-template-columns: 26px 12px minmax(120px, 1fr) 84px 54px 26px 38px; }
+	.gt.mk-st:not(.gt-oncard):not(.erased) .gt-row { gap: 8px; grid-template-columns: 26px 12px minmax(120px, 1fr) 84px 54px 100px 60px; } .gt.mk-st.erased .gt-row { gap: 8px; grid-template-columns: 26px 12px minmax(120px, 1fr) 84px 54px 100px; }
 	.gt.mk-st .gt-head .ii { display: none; }
 	#gt-tools { flex-wrap: wrap; } #gt-tools > #gt-search { order: 8 !important; flex: 1 1 60% !important; width: auto !important; max-width: none !important; } #gt-tools > :is(.mk-filter, #mk-filter) { order: 9 !important; }
 }
@@ -826,6 +827,8 @@ section[data-step="device"] .pick .pic, #hero-shot { will-change: transform; }
 /* (the last heading runs on over ⋯, which has none: its arrow and ⓘ need the room) */
 #av-table .gt-head > :nth-child(6) { grid-column: 8 / 10 !important; }
 #av-table .gt-head > [hidden] { display: block !important; visibility: visible; }
+/* (narrower: Quality goes first, so the titles can be read; never Compressed) */
+@media (max-width: 899px) { #av-table .gt-row { grid-template-columns: 26px minmax(120px, 1fr) 44px 64px 0 58px 112px 70px 30px !important; } #av-table .mk-lqq { display: none !important; } }
 /* (a small window: no Length or Quality, as the games' list leaves some of its own out: the titles need the room, and ⋯ was off the page) */
 @media (max-width: 759px) {
 	#av-table .gt-row { grid-template-columns: 26px minmax(120px, 1fr) 44px 0 0 58px 112px 64px 26px !important; }

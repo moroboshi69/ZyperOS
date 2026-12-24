@@ -5505,7 +5505,8 @@ function compareBy(key) {
 	switch (key) {
 	case "system": return (a, b) => (SYS_ORDER.get(a.tag) ?? 999) - (SYS_ORDER.get(b.tag) ?? 999) || name(a, b);
 	case "type": return (a, b) => typeOf(a).kind.localeCompare(typeOf(b).kind) || typeOf(a).ext.localeCompare(typeOf(b).ext) || name(a, b);
-	case "size": return (a, b) => sentBytes(a) - sentBytes(b) || name(a, b);
+	// (as it is now; a migration's one column, Games, is as it is copied)
+	case "size": { const of = window.zMigPick ? sentBytes : (x) => x.bytes; return (a, b) => of(a) - of(b) || name(a, b); }
 	// (a migration's Files page: a game's box art and videos, and all of it: migration.js)
 	case "zart": case "zall": { const of = window.zSizeOf(key); return (a, b) => of(a) - of(b) || name(a, b); }
 	case "made": return (a, b) => ((savingOf(a) || { bytes: a.bytes }).bytes - (savingOf(b) || { bytes: b.bytes }).bytes) || name(a, b);
@@ -5530,9 +5531,9 @@ function inSystems(list, compare, sort, grouped = state.games.group) {
 	const by = sort.key === "system" ? "name" : sort.key, dir = sort.key === "system" ? 1 : sort.dir;
 	const by2 = compare(by), inner = (a, b) => rank(a, b) * dir || by2(a, b);
 	let sys = (a, b) => (SYS_ORDER.get(a.tag) ?? 999) - (SYS_ORDER.get(b.tag) ?? 999);
-	if (by === "size" || by === "zart" || by === "zall") {
-		const total = new Map(), of = by === "size" ? sentBytes : window.zSizeOf(by);
-		// (as each is copied, compressed or not: the size its system's heading says)
+	if (["size", "made", "zart", "zall"].includes(by)) {
+		// (by Size, as the games are now; by Compressed, and in a migration, as they are copied)
+		const total = new Map(), of = by === "made" || by === "size" && window.zMigPick ? sentBytes : by === "size" ? (x) => x.bytes : window.zSizeOf(by);
 		for (const x of list) total.set(x.tag, (total.get(x.tag) || 0) + (card ? x.bytes : of(x)));
 		const order = sys;
 		sys = (a, b) => dir * (total.get(a.tag) - total.get(b.tag)) || order(a, b);
@@ -5895,11 +5896,6 @@ function freshGames(rows, byId, order) {
 			const x = byId.get(id), old = r.querySelector(".art");
 			if (x && old) old.replaceWith(artCell(x, false));
 			if (x && window.zMigPick) window.zSizeCells(r, [x]);
-			const sz = r.querySelector(".gt-size"), now = x ? sentBytes(x) : 0;
-			if (x && sz) {
-				sz.textContent = (now < x.bytes ? "~ " : "") + size(now);
-				sz.title = now < x.bytes ? size(x.bytes) + " before compression" : "";
-			}
 		} else if (r.dataset.group != null) {
 			const list = order.rows.find((x) => x.group === r.dataset.group).list;
 			const sel = list.filter((x) => g.on.has(x.id)), on = sel.length;

@@ -680,3 +680,8 @@ body.mig-pick #games-table .gt-head > .mk-sth { visibility: hidden; }
 .imp-row .sum-v > :first-child:has(+ .one-row) { flex: 0 1 206px; min-width: 0; }
 .sum-row.off .sum-v:has(> .one-row) { opacity: 1; }
 .sum-row.off .sum-v > :first-child:has(+ .one-row) { opacity: .45; }
+
+/* The smallest window's card list: what is over it slides away while it scrolls (stages.js's ctTop) */
+@media (max-height: 700px) { .step[data-step="games"] > :is(.pb-w, #mk-noterow, #gt-tools) { transition: height .5s var(--slide), min-height .5s var(--slide), margin .5s var(--slide), padding .5s var(--slide), opacity .25s, visibility .3s, grid-template-rows .5s var(--slide); } }
+.step[data-step="games"] > .ct-up { height: 0 !important; min-height: 0 !important; margin-block: 0 !important; padding-block: 0 !important; opacity: 0; visibility: hidden; overflow: hidden; pointer-events: none; }
+@media (prefers-reduced-motion: reduce) { .step[data-step="games"] > :is(.pb-w, #mk-noterow, #gt-tools) { transition: none; } }

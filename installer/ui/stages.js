@@ -235,6 +235,24 @@
 		const left = /auto|scroll/.test(getComputedStyle(e).overflowY) ? Math.max(0, Math.round(e.scrollHeight - e.clientHeight - e.scrollTop)) : 0, f = left > 1 ? Math.min(18, left) : 0;
 		e.classList.toggle("fade-more", f > 0); e.style.setProperty("--fade", f + "px"); } };
 	document.addEventListener("scroll", fades, { capture: true, passive: true }); setInterval(fades, 300);
+	// The app's smallest window has room for few games on the card: what is over them slides away as they scroll, and comes
+	// back at their top (the user, 2026-12-23). Never where the list, that much taller, would have nothing left to scroll
+	const SHORT = matchMedia("(max-height: 700px)"), CT = $("ct-body"), overCt = () => [document.querySelector('.step[data-step="games"] > .pb-w'), $("mk-noterow"), $("gt-tools")].filter(Boolean);
+	let ctUp = false;
+	function ctTop() {
+		const here = SHORT.matches && state.screen === "main" && state.step === "games" && !!CT.offsetHeight, up = here && (ctUp ? CT.scrollTop > 0 : CT.scrollTop > 6 && CT.scrollHeight - CT.clientHeight - overCt().reduce((n, e) => n + e.offsetHeight, 0) > 40);
+		if (up === ctUp) return;
+		ctUp = up;
+		for (const e of overCt()) {
+			// (from the height it has to none, and back to that one; then its own again)
+			if (up) { e.dataset.tall = e.offsetHeight; e.style.height = e.offsetHeight + "px"; void e.offsetHeight; e.classList.add("ct-up"); continue; }
+			e.classList.remove("ct-up");
+			const own = () => { if (!ctUp) e.style.height = ""; };
+			if (!here) own(); else { e.style.height = e.dataset.tall + "px"; Promise.all(e.getAnimations().map((x) => x.finished)).then(own, own); }
+		}
+	}
+	CT.addEventListener("scroll", ctTop, { passive: true }); SHORT.addEventListener("change", ctTop);
+	const r1 = render; render = function () { const x = r1.apply(this, arguments); ctTop(); return x; };
 	let pins = [], gaps = [];
 	function pin() {
 		const m = $("main");
