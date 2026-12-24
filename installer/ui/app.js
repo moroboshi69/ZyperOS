@@ -5174,8 +5174,10 @@ function renderAvList() {
 		}
 	}
 	const playing = a.play && a.play.id;
+	// (and what each becomes, for its Compressed: turned on or off, a row kept what it said before)
+	const becomes = (k, it, tr) => tr.filter((t) => avOn(k, it, t)).map((t) => { const to = avBecomes(k, t); return to && [to.fmt, to.kbps, to.box, to.unknown, to.bytes]; });
 	const key = JSON.stringify([onCard, rows.map((r) => r.part ? [r.part, r.shut, r.on, r.n, r.said] : r.cardItem ? [r.k, r.cardItem.name, a.cdel.has(r.k + "\n" + r.cardItem.name)]
-		: r.track ? [avTrackKey(r.k, r.item, r.track), avOn(r.k, r.item, r.track)] : [r.key, r.s, r.n, r.open]), playing, a.cardLooking, a.cardError]);
+		: r.track ? [avTrackKey(r.k, r.item, r.track), avOn(r.k, r.item, r.track), becomes(r.k, r.item, [r.track])] : [r.key, r.s, r.n, r.open, becomes(r.k, r.item, r.tr)]), playing, a.cardLooking, a.cardError]);
 	const body = $("av-body");
 	if (body.dataset.key !== key) {
 		body.dataset.key = key;
