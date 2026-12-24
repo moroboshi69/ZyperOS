@@ -17,17 +17,33 @@
 	// during a migration's Advanced page (migration.js): what the old files are, named as its view switch names them
 	const migrating = () => !!(window.zMigViews && window.zMigViews());
 	const oldOne = () => /^Backup/.test(window.zMigViews().add) ? "the backup" : window.zFrom();
+	// the button that adds folders, by the name it has now (it's another once there are games)
+	const adds = () => { const b = qa(".go[data-mk-add], #mk-folders").find(shown); return chip(b ? b.textContent.trim() : "Add Folders…", ".go[data-mk-add], #mk-folders"); };
+	// a migration's Cards page asks its own questions (migration.js): those it has now, in its words and its order
+	const WF = {
+		readers: "With 2, nothing has to be backed up first.",
+		from: "Click the card, or choose a backup of it.",
+		size: "It's printed on the card.",
+		backup: "It's copied to this computer first, then to the card you're migrating to.",
+		out: "Take it out once it's backed up.",
+		to: "Click the card. It can be blank, or have ZyperOS on it.",
+		keep: "'Keep' adds to what's on the card. 'Erase' deletes everything on it first.",
+		board: "Choose the one that matches your handheld.",
+		ver: "The latest release is already chosen. Most people keep it.",
+	};
+	const asked = () => qa(".wf-step[data-wf-step]:not(.wf-off)").filter(shown)
+		.map((li) => ({ t: q(".wf-t", li).textContent, how: () => WF[li.dataset.wfStep] || "", done: () => li.classList.contains("done") }));
 	// a step: its title, how it's done (words, chips), and whether it's done (true or false; null: it's optional)
 	const next = { t: "Next page", how: () => "Click " + NEXT() + ".", done: () => false };
 	const PAGES = {
 		device: () => [
-			{ t: "Choose your handheld", how: () => "Click it in the row at the bottom.", done: nextOn },
-			{ t: "Moving from another system?", how: () => "Turn on 'I'll be migrating from another operating system'.", done: null },
+			{ t: "Choose your handheld", how: () => "Click its picture.", done: nextOn },
+			{ t: "Migrating from another system?", how: () => "It's asked once you choose the handheld. Choose 'Migrate' to copy your games, saves and settings.", done: null },
 			next],
 		setup: () => [
 			{ t: "Games now or later", how: () => "'Add games now' adds them with this install. 'Add games later' installs ZyperOS alone.", done: nextOn },
 			next],
-		card: () => [
+		card: () => asked().length ? [...asked(), next] : [
 			{ t: "Insert your card", how: () => "Put the SD card in this computer's reader. It shows here once it's in.", done: () => qa("#cards > *").some(shown) },
 			{ t: "Choose your card", how: () => "Click it in the list.", done: nextOn },
 			next],
@@ -47,15 +63,14 @@
 			{ t: "Check what's copied", how: () => "Each row that's on is copied. Turn off what you don't want.", done: () => true },
 			{ t: "If it doesn't fit", how: () => "The box beside the cards turns red. Click " + chip("Fix It…", ".pb.stop .pb-f") + " to see what you can do.", done: nextOn },
 			next],
-		// a migration's Advanced page: Add Files filled from the old card (or its backup), the Migration tab last
+		// a migration's own list: what's on the card migrated from (or its backup), by kind
 		games: () => migrating() ? [
 			{ t: "Check " + oldOne() + "'s files", how: () => "They're listed and selected already. Only selected rows are copied.", done: () => true },
 			{ t: "Choose what's copied", how: () => "A system's checkbox selects all its games.", done: nextOn },
-			{ t: "Saves and settings", how: () => "In the " + chip("Migration", "#src-mig") + " tab.", done: null },
-			{ t: "Add more", how: () => "Optional: " + chip("Add Folders…", ".go[data-mk-add], #games-folders") + " adds games from this computer.", done: null },
+			{ t: "Look at the other files", how: () => "'Box Art and Videos', 'Audio and Video' and 'BIOS and Saves' are above the list.", done: null },
 			{ t: "Look for ⚠", how: () => "It marks something missing, like a BIOS file. Click it to see what.", done: null },
 			next] : adv() ? [
-			{ t: "Add your games", how: () => "Click " + chip("Add Folders…", ".go[data-mk-add], #games-folders") + " and choose the folders with your games.", done: () => !noGames() },
+			{ t: "Add your games", how: () => "Click " + adds() + " and choose the folders with your games.", done: () => !noGames() },
 			{ t: "Choose what's copied", how: () => "Only selected rows are copied. A system's checkbox selects all its games.", done: () => !noGames() && nextOn() },
 			{ t: "Look for ⚠", how: () => "It marks something missing, like a BIOS file. Click it to see what.", done: null },
 			{ t: "Music, BIOS and box art", how: () => "Each has a tab at the top: 'Audio and Video', 'BIOS', 'Artwork'.", done: null },
@@ -63,7 +78,10 @@
 			{ t: "Add your games", how: () => "Click " + chip("Add Folders…", ".go[data-sx-add]") + " and choose the folders with your games, music and videos. They're sorted for you.", done: () => !noGames() },
 			{ t: "Box art", how: () => "Select 'Download missing box art' for covers.", done: null },
 			next],
-		compress: () => [
+		compress: () => migrating() ? [
+			{ t: "Off unless you turn it on", how: () => "Your files are copied as they are. If they don't fit, the box at the top turns red.", done: () => true },
+			{ t: "Choose what to compress", how: () => "'Games', 'Box Art and Videos' and 'Audio and Video' each have their own 'Compress' switch.", done: null },
+			next] : [
 			{ t: "Off unless you turn it on", how: () => "Your files are copied as they are. If they don't fit, the bar at the top turns red: turn compression on in a tab.", done: () => true },
 			{ t: "Each tab compresses its own", how: () => "'Games', 'Audio and Video' and 'Artwork'. Each tab says what it saves.", done: null },
 			{ t: "Games", how: () => "Turn on 'Compress' in the 'Games' tab. Games become '.chd' files, which play on most devices. MSU-1 and MSU-MD games become '.hive' files, which play only in the Beehive cores in ZyperOS. Change one in its row if you want the other kind.", done: null },
@@ -72,7 +90,7 @@
 		summary: () => PAGES.review(),
 		review: () => [
 			{ t: "Check the list", how: () => "What's written to the card, and the space it takes.", done: null },
-			{ t: "Write to the card", how: () => "Click " + NEXT() + ". Keep the card in until it's done.", done: () => false }],
+			{ t: "Write to the card", how: () => ($("next").classList.contains("dl") ? "Click 'Erase and Install' once ZyperOS is downloaded." : "Click " + NEXT() + ".") + " Keep the card in until it's done.", done: () => false }],
 		"imp-review": () => PAGES.review(),
 		working: () => [
 			{ t: "Keep the card in", how: () => "Taking it out now can leave it half written.", done: () => false },
