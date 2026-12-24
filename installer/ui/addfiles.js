@@ -1833,7 +1833,8 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		const have = C.map((c) => [c, count(c)]).filter(([, n]) => n);
 		const menu = d.createElement("div"); menu.className = "mv-menu mk-fmenu";
 		const hideIn = d.getElementById("gt-hide-there"), hideTx = (d.getElementById("gt-hide-label")?.textContent || " Hide games already on the card").trim();
-		menu.innerHTML = `<label class="mk-fopt mk-fhide"><input type="checkbox" data-hide ${hideIn?.checked ? "checked" : ""}><i>✓</i><span>${hideTx}</span><b></b></label><div class="mk-fhead">Show only</div>` + (have.length ? have.map(([c, n]) => `<label class="mk-fopt mk-chip-${c[0]}"><input type="checkbox" data-chip="${c[0]}" ${chip[view].has(c[0]) ? "checked" : ""}><i>${c[1]}</i><span>${c[2]}</span><b>${n}</b></label>`).join("") : `<div class="mk-fnone">Nothing to filter: ${view.endsWith("-av") ? "every file plays" : "every game is fine"}.</div>`) + `<div class="mk-ffoot"><button type="button" class="mk-fall">Clear</button><button type="button" class="mk-fgo">Apply Filters</button></div>`;
+		menu.innerHTML = `<label class="mk-fopt mk-fhide"><input type="checkbox" data-hide ${hideIn?.checked ? "checked" : ""}><i>✓</i><span></span><b></b></label><div class="mk-fhead">Show only</div>` + (have.length ? have.map(([c, n]) => `<label class="mk-fopt mk-chip-${c[0]}"><input type="checkbox" data-chip="${c[0]}" ${chip[view].has(c[0]) ? "checked" : ""}><i>${c[1]}</i><span>${c[2]}</span><b>${n}</b></label>`).join("") : `<div class="mk-fnone">Nothing to filter: ${view.endsWith("-av") ? "every file plays" : "every game is fine"}.</div>`) + `<div class="mk-ffoot"><button type="button" class="mk-fall">Clear</button><button type="button" class="mk-fgo">Apply Filters</button></div>`;
+		menu.querySelector(".mk-fhide span").textContent = hideTx;
 		menu.addEventListener("click", (e) => e.stopPropagation());
 		// choices take effect with Apply, which also closes the box; clicking elsewhere closes it unchanged
 		const pick = new Set(chip[view]);
@@ -2160,7 +2161,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 					<p class="mk-m3u-why">${g.card ? "Sets the disc order. The discs are moved into a hidden folder so the game appears once." : "Sets the disc order. Your files are not changed. The .m3u file is created on the SD card."}</p>
 					<label class="mk-m3u-name">Name <input type="text" value="${esc(stem)}" spellcheck="false"><span>.m3u</span></label>
 					<div class="mk-m3u-h">In the .m3u <span>${obvious ? "ordered by disc number" : "drag to order"}</span></div>
-					<ol class="mk-m3u-ord">${order.map((f, i) => f[0] === "\u0001" ? `<li data-f="${esc(f)}" class="gap"><span class="mk-grip" aria-hidden="true"></span><span class="mk-n">${i + 1}</span><span class="mk-f">Disc ${f.slice(1)} not found</span><button type="button" class="link mk-pick">Choose file…</button><button type="button" class="mk-rm" title="Take out">✕</button></li>` : `<li draggable="true" data-f="${esc(f)}" class="${pl && pl.missing.includes(f) ? "bad" : ""}"><span class="mk-grip" aria-hidden="true">⋮⋮</span><span class="mk-n">${i + 1}</span><span class="s-mono mk-f">${esc(f)}</span>${pl && pl.missing.includes(f) ? '<span class="mk-pl-st">⚠ Missing</span>' : ""}<button type="button" class="mk-up" title="Up" ${i ? "" : "disabled"}>▲</button><button type="button" class="mk-dn" title="Down" ${i < order.length - 1 ? "" : "disabled"}>▼</button><button type="button" class="mk-rm" title="Take out">✕</button></li>`).join("")}</ol>
+					<ol class="mk-m3u-ord">${order.map((f, i) => f[0] === "\u0001" ? `<li data-f="${esc(f)}" class="gap"><span class="mk-grip" aria-hidden="true"></span><span class="mk-n">${i + 1}</span><span class="mk-f">Disc ${esc(f.slice(1))} not found</span><button type="button" class="link mk-pick">Choose file…</button><button type="button" class="mk-rm" title="Take out">✕</button></li>` : `<li draggable="true" data-f="${esc(f)}" class="${pl && pl.missing.includes(f) ? "bad" : ""}"><span class="mk-grip" aria-hidden="true">⋮⋮</span><span class="mk-n">${i + 1}</span><span class="s-mono mk-f">${esc(f)}</span>${pl && pl.missing.includes(f) ? '<span class="mk-pl-st">⚠ Missing</span>' : ""}<button type="button" class="mk-up" title="Up" ${i ? "" : "disabled"}>▲</button><button type="button" class="mk-dn" title="Down" ${i < order.length - 1 ? "" : "disabled"}>▼</button><button type="button" class="mk-rm" title="Take out">✕</button></li>`).join("")}</ol>
 					<div class="mk-m3u-h">Also in this folder</div>
 					<ul class="mk-m3u-more">${rest.length ? rest.map((f) => `<li><label><input type="checkbox" data-add="${esc(f)}"><span class="s-mono">${esc(f)}</span></label></li>`).join("") : '<li class="mk-none">No other disc files.</li>'}</ul>
 					<div class="mk-m3u-foot"><button type="button" class="btn mk-m3u-x">Cancel</button><button type="button" class="btn primary mk-m3u-go" ${n < 1 || gaps() ? "disabled" : ""}>${pl ? "Save .m3u" : "Make .m3u"} (${n} ${n === 1 ? "disc" : "discs"})</button></div>
@@ -2487,7 +2488,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 	d.body.append(iv);
 	const sh = iv.firstElementChild;
 	let infoRows = [], infoAt = 0;
-	const esc = (x) => String(x == null ? "" : x).replace(/&/g, "&amp;").replace(/</g, "&lt;");
+	const esc = (x) => String(x == null ? "" : x).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 	const facts = (rows) => `<table class="s-facts">${rows.filter((r) => r && r[1] != null && r[1] !== "").map(([a, b, mono]) => `<tr><th>${a}</th><td${mono ? ' class="s-mono"' : ""}>${b}</td></tr>`).join("")}</table>`;
 	const infoClose = () => { mp.stop(); iv.hidden = true; sh.innerHTML = ""; };
 	iv.addEventListener("click", (e) => { if (e.target === iv) infoClose(); });
@@ -5455,7 +5456,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 			if (!item.dir) {
 				row.dataset.mk = "1"; row.classList.add("mk-single");
 				const ext = name.split(".").pop().toUpperCase();
-				row.querySelector(".gt-type").innerHTML = `<span class="gt-ext">${ext}</span>`;
+				row.querySelector(".gt-type").innerHTML = `<span class="gt-ext">${esc(ext)}</span>`;
 				cardCells(row, k, item.bytes, name, k + "\n" + name);
 				const c = row.querySelector(".gt-count"); if (c) c.remove();
 				const st = row.querySelector(".gt-name > .mk-avst"); if (st) st.remove();
@@ -5500,8 +5501,8 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 			r.style.setProperty("--sys", row.style.getPropertyValue("--sys"));
 			const play = k === "videos"
 				? `<button type="button" class="av-play" data-mk-video="${esc(f)}" data-path="${esc(path)}" title="Play">▶</button>`
-				: `<button type="button" class="av-play${playing === id ? " on" : ""}" data-av-play="${id}" data-path="${path}" data-ext="${ext}" title="${playing === id ? "Stop" : "Play a preview"}">${playing === id ? "■" : "▶"}</button>`;
-			r.innerHTML = `<label class="gt-tick"><input type="checkbox" aria-label="Select ${f}"></label><span class="gt-name">${play}<span class="gt-title">${f}</span></span><span class="gt-type"><span class="gt-ext">${ext}</span></span><span class="gt-num gt-size">${size(b)}</span>`;
+				: `<button type="button" class="av-play${playing === id ? " on" : ""}" data-av-play="${esc(id)}" data-path="${esc(path)}" data-ext="${esc(ext)}" title="${playing === id ? "Stop" : "Play a preview"}">${playing === id ? "■" : "▶"}</button>`;
+			r.innerHTML = `<label class="gt-tick"><input type="checkbox" aria-label="Select ${esc(f)}"></label><span class="gt-name">${play}<span class="gt-title">${esc(f)}</span></span><span class="gt-type"><span class="gt-ext">${esc(ext)}</span></span><span class="gt-num gt-size">${size(b)}</span>`;
 			cardCells(r, k, b, null, key + "\n" + f);
 			{ const o = onComputer(k, name); const c = d.createElement("span"); c.className = "mk-cc " + (o === "Yes" ? "same" : "new"); c.style.gridColumn = "8"; c.textContent = o; c.dataset.tip = o === "Yes" ? "Found in your added folders" : "Not found in your added folders"; r.append(c); }
 			after.after(r); after = r;

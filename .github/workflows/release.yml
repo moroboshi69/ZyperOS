@@ -94,7 +94,7 @@ jobs:
       # The installer's ffmpeg (installer/tools/ffmpeg.sh), which build.rs puts
       # inside it, for each half of the universal app: built once for each
       # version of the script. nasm assembles x264's Intel code
-      - uses: actions/cache@v4
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: |
             installer/src-tauri/ffmpeg/aarch64-apple-darwin
@@ -196,7 +196,7 @@ jobs:
       # The installer's ffmpeg (installer/tools/ffmpeg.sh), which build.rs puts
       # inside it, built with MinGW in MSYS2: once for each version of the script.
       # setup-msys2 is a third-party action, so pinned to a commit (v2.35.0)
-      - uses: actions/cache@v4
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: installer/src-tauri/ffmpeg/x86_64-pc-windows-msvc
           key: ffmpeg-x86_64-pc-windows-msvc-${{ hashFiles('installer/tools/ffmpeg.sh') }}
@@ -264,7 +264,7 @@ jobs:
           toolchain: stable
       # The installer's ffmpeg (installer/tools/ffmpeg.sh), which build.rs puts
       # inside it: built once for each version of the script
-      - uses: actions/cache@v4
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: installer/src-tauri/ffmpeg/x86_64-unknown-linux-gnu
           key: ffmpeg-x86_64-unknown-linux-gnu-${{ hashFiles('installer/tools/ffmpeg.sh') }}
