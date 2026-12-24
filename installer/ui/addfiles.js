@@ -714,34 +714,9 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 	w.__mkPXreal = PXreal;
 	const SYSTEMS = ["Game Boy", "Game Boy Color", "Game Boy Advance", "NES", "SNES", "Sega Genesis", "PlayStation"];
 	const pxCount = (st) => st.sum ? st.sum : st.items.length + " " + (st.items.length === 1 ? st.unit[0] : st.unit[1]);
-	// Zyper patches the problem: he waits beside "Fix problems" with the first aid kit (white cross on green, ISO 7010's
-	// first aid sign); on Fix he runs out over the window to the problem's row, puts a bandage on it, the bandage turns
-	// into a ✓, and he runs back. Fix all: the first few rows one after another, then he sweeps the rest. Skip: a head
-	// tilt. Done: his proud pose. Drawn the newer way (scene-canvas.js's): his own small canvas, painted only when his
-	// frame changes, moved by position alone (no layout), stepped on the pixel grid at 12 frames a second, and nothing
-	// running while he stands still. None of it moves with reduced motion: the ✓ just shows.
-	const ZS = 1.5, ZFPS = 12, ZW = 48, ZH = 42, ZOX = 8, ZCW = 64;
-	// his mouth is his pointer: where it is in his frames (facing right, in his canvas, ZOX in), what he carries there
-	const ZMOUTH = [ZOX + 44, 22];
-	const ZIMG = {};
-	const zImg = (name) => { if (!ZIMG[name]) { const im = new w.Image(); im.src = "zyper/" + name + ".svg"; ZIMG[name] = im; } return ZIMG[name]; };
-	for (const [n, k] of [["run", 8], ["walk", 12], ["sniff", 12], ["yawn", 6], ["wag", 6], ["pose-tilt", 6], ["pose-proud", 6], ["look", 6], ["pose-nod", 9], ["fly", 6], ["pose-takeoff", 4], ["pose-skid", 4], ["bow", 6], ["tired", 6], ["sleep", 6], ["shake", 6], ["pose-hop", 6]]) for (let f = 0; f < k; f++) zImg(n + "-" + f);
-	zImg("scene-check"); zImg("scene-puff-1"); zImg("scene-puff-2");
+	// The marks on a problem's rows, drawn in pixels like everything of Zyper's (he is Dr. Zyper here: play.js)
+	const ZS = 1.5, zCheck = new w.Image(); zCheck.src = "zyper/scene-check.svg";
 	const px = (c, col, list) => { c.fillStyle = col; for (const [x, y, ww, hh] of list) c.fillRect(x, y, ww || 1, hh || 1); };
-	// the kit, 16×14, lid shut or lifted
-	const drawKit = (c, open) => {
-		c.clearRect(0, 0, 16, 16);
-		const y = 2, ly = open ? 0 : 2, lx = open ? -1 : 0;
-		px(c, "#2b2d2c", [[lx + 5, ly, 6], [lx + 5, ly + 1], [lx + 10, ly + 1], [lx, ly + 2, 16], [lx, ly + 3], [lx + 15, ly + 3]]); px(c, "#d8dcd8", [[lx + 1, ly + 3, 14]]);
-		px(c, "#2b2d2c", [[0, y + 2, 1, 9], [15, y + 2, 1, 9], [0, y + 11, 16]]); px(c, "#eef0ee", [[1, y + 2, 14, 9]]); px(c, "#c9cec9", [[1, y + 10, 14]]);
-		px(c, "#1e8a4c", [[4, y + 3, 8, 7]]); px(c, "#ffffff", [[7, y + 4, 2, 5], [5, y + 6, 6, 1]]);
-	};
-	// a bandage, 16×6: rounded ends, the pad in the middle with its little holes, outlined so it reads on any row
-	const drawBand = (c) => {
-		px(c, "#6b4a32", [[2, 0, 12], [2, 5, 12], [0, 2, 1, 2], [1, 1], [1, 4], [14, 1], [14, 4], [15, 2, 1, 2]]);
-		px(c, "#f0cfa4", [[2, 1, 12, 4], [1, 2, 1, 2], [14, 2, 1, 2]]);
-		px(c, "#d9a873", [[6, 1, 4, 4]]); px(c, "#b8834f", [[7, 2], [9, 2], [6, 3], [8, 3]]); px(c, "#fbe6c9", [[3, 1, 2, 1]]);
-	};
 	const canvasOf = (wArt, hArt, cls) => {
 		const cv = d.createElement("canvas"), dpr = w.devicePixelRatio || 1;
 		cv.width = Math.round(wArt * ZS * dpr); cv.height = Math.round(hArt * ZS * dpr);
@@ -749,207 +724,9 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		const c = cv.getContext("2d"); c.imageSmoothingEnabled = false; c.setTransform(ZS * dpr, 0, 0, ZS * dpr, 0, 0);
 		return [cv, c];
 	};
-	const zMake = (home, card) => {
-		const [kitCv, kc] = canvasOf(16, 16, "mk-pxz-kit"); drawKit(kc, false);
-		const [cv, c] = canvasOf(ZCW, ZH, "mk-pxz-dog"); d.body.append(cv);
-		const DW = ZCW * ZS, DH = ZH * ZS;
-		const z = { cv, at: [0, 0], pose: "wag-0", flip: false, raf: 0, queue: [], cur: null, key: "", idle: 0, roaming: true, carry: false, sx: 1, asleep: false, snore: 0 };
-		// his mouth on screen, for a place he is (or would be) at, facing right or left
-		z.mouth = (at = z.at, flip = z.flip) => [at[0] + (flip ? ZCW - ZMOUTH[0] : ZMOUTH[0]) * ZS, at[1] + ZMOUTH[1] * ZS];
-		// where he stands to put his mouth on a point, facing right
-		z.standFor = (pt) => [pt[0] - ZMOUTH[0] * ZS, pt[1] - ZMOUTH[1] * ZS];
-		// his mouth in each pose (facing right, in his canvas): sniffing holds it lower, looking and nodding higher
-		const MOUTH = { sniff: [ZOX + 44, 27], look: [ZOX + 45, 20], "pose-nod": [ZOX + 45, 21], fly: [ZOX + 45, 21], walk: ZMOUTH };
-		// a trip that ends with his mouth on a point, facing it: from its left he faces right, from its right, left
-		z.reach = (getPt, pose = "walk", gait = "auto", then) => {
-			let flip = false;
-			z.path(() => {
-				const pt = typeof getPt === "function" ? getPt() : getPt, m = MOUTH[pose] || ZMOUTH;
-				flip = z.at[0] + DW / 2 > pt[0] + 4;
-				return [[pt[0] - (flip ? ZCW - m[0] : m[0]) * ZS, pt[1] - m[1] * ZS]];
-			}, gait, () => { z.flip = flip; z.key = ""; paint(); if (then) then(); });
-		};
-		home.append(kitCv);
-		const homeAt = () => { const r = home.getBoundingClientRect(); return [r.left - 6 - ZOX * ZS, r.top + r.height - DH + 2]; };
-		// where he is: moved every display frame by transform alone (no layout, no paint); his picture painted only
-		// when his pose frame changes (12 a second, as his scenes)
-		const place = () => { cv.style.transform = `translate(${z.at[0].toFixed(1)}px, ${z.at[1].toFixed(1)}px)`; };
-		const paint = () => {
-			// (sx: his width as he turns around, 1 facing the way he faces, through a sliver to the other way)
-			const sx = (z.flip ? -1 : 1) * z.sx;
-			// (rot: a tumble, turned about his middle, in 30° steps as pixel art turns)
-			const rot = Math.round((z.rot || 0) / 30) * 30;
-			const dz = z.daze == null ? -1 : Math.floor(z.daze / (Math.PI / 6));
-			const k = z.pose + "|" + sx.toFixed(2) + "|" + z.carry + "|" + rot + "|" + dz + "|" + (z.hs || 0); if (k === z.key) return; z.key = k;
-			// (turned over, he's lowered as he turns, so on his back he lies on the ground, not up in the air)
-			const low = 12 * (1 - Math.cos(rot * Math.PI / 180)) / 2;
-			c.save(); c.clearRect(0, 0, ZCW, ZH); c.translate(ZCW / 2, ZH / 2 + low); if (rot) c.rotate(rot * Math.PI / 180); c.scale(sx, 1); c.translate(-ZCW / 2, -ZH / 2);
-			if (!z.hs) c.drawImage(zImg(z.pose), ZOX, 0, ZW, ZH);
-			else {
-				// head shake: the body as drawn, less the muzzle; the head (x 29–47, y 14–31 of the frame) turned about the
-				// neck (31,26) by hs degrees
-				const im = zImg(z.pose);
-				c.save(); c.beginPath(); c.rect(ZOX, 0, 33, ZH); c.rect(ZOX + 33, 31, 15, 11); c.clip(); c.drawImage(im, ZOX, 0, ZW, ZH); c.restore();
-				// (seen from the side, a head shaken side to side turns toward you and away: narrower on every other swing,
-				// a small tilt with it, the ears flung up and down)
-				const turn = z.hs > 0 ? .68 : 1;
-				c.save(); c.translate(ZOX + 31, 26); c.rotate(z.hs * .35 * Math.PI / 180); c.scale(turn, 1); c.translate(-(ZOX + 31), -26 + (z.hs > 0 ? -1 : 1));
-				c.beginPath(); c.rect(ZOX + 29, 14, 19, 17); c.clip(); c.drawImage(im, ZOX, 0, ZW, ZH); c.restore();
-			}
-			if (z.carry) { c.translate(ZMOUTH[0] - 6, ZMOUTH[1] - 3); drawBand(c); }
-			c.restore();
-			// dazed: three little stars circling over his head (the far side dimmer)
-			if (dz >= 0) {
-				const a0 = dz * Math.PI / 6, hx = z.flip ? ZCW - (ZOX + 36) : ZOX + 36;
-				for (let k = 0; k < 3; k++) {
-					const a = a0 + k * 2 * Math.PI / 3, x = Math.round(hx + Math.cos(a) * 9), y = Math.round(8 + Math.sin(a) * 3);
-					const far = Math.sin(a) < 0;
-					px(c, far ? "#b8962e" : "#ffe066", [[x, y - 1], [x - 1, y], [x + 1, y], [x, y + 1]]); px(c, far ? "#d9c27a" : "#fffbe0", [[x, y]]);
-				}
-			}
-		};
-		const ease = (t) => t < .5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
-		const tick = (now) => {
-			z.raf = 0;
-			if (!z.cur && z.queue.length) { z.cur = z.queue.shift(); z.cur.t0 = now; if (z.cur.start) z.cur.start(); }
-			if (!z.cur) { idleLater(); return; }
-			const m = z.cur, el = now - m.t0;
-			if (el >= m.ms) { m.run(1, Math.max(0, Math.ceil(m.ms / (1000 / ZFPS)) - 1)); place(); paint(); z.cur = null; if (m.end) m.end(); return tick(now); }
-			m.run(el / m.ms, Math.floor(el / (1000 / ZFPS))); place(); paint();
-			z.raf = w.requestAnimationFrame(tick);
-		};
-		const kick = () => { clearTimeout(z.idle); if (!z.raf) z.raf = w.requestAnimationFrame(tick); };
-		z.go = (m) => { z.queue.push(m); kick(); };
-		// a walk or run along points (worked out when it starts), at a steady speed, eased at both ends; facing the
-		// way he goes; his walk or run frames as he goes
-		// a trip along points (worked out when it starts), at a steady speed, eased at both ends, facing the way he
-		// goes. "auto": a walk when it's short; past 220 px, Super Zyper: his cape takeoff, flying in an arc, a skid on
-		// landing (he never glides on foot)
-		const FR = 1000 / ZFPS;
-		z.path = (pts, gait = "auto", then) => {
-			let P, L, segs, sup, tk, ld, travel, g8;
-			z.go({ ms: 0, start() {
-				P = [z.at.slice(), ...(typeof pts === "function" ? pts() : pts)];
-				segs = []; L = 0;
-				for (let k = 1; k < P.length; k++) { const len = Math.hypot(P[k][0] - P[k - 1][0], P[k][1] - P[k - 1][1]); segs.push([P[k - 1], P[k], L, len]); L += len; }
-				sup = gait === "super" || (gait === "auto" && L > 220);
-				g8 = sup ? "fly" : gait === "run" || L > 50 ? "run" : "walk";
-				tk = sup ? 4 * FR : 0; ld = sup ? 4 * FR : 0;
-				travel = Math.max(250, L / (sup ? 520 : g8 === "run" ? 130 : 40) * 1000);
-				this.ms = tk + travel + ld;
-			}, run(t, f) {
-				const el = t * this.ms;
-				if (el < tk) { z.pose = "pose-takeoff-" + Math.min(3, Math.floor(el / FR)); if (segs[0]) z.flip = segs[0][1][0] < segs[0][0][0]; return; }
-				const u0 = Math.min(1, (el - tk) / travel), s = ease(u0) * L;
-				const g = segs.find((x) => s <= x[2] + x[3]) || segs[segs.length - 1];
-				if (g) {
-					const u = g[3] ? (s - g[2]) / g[3] : 1;
-					z.at = [g[0][0] + (g[1][0] - g[0][0]) * u, g[0][1] + (g[1][1] - g[0][1]) * u - (sup ? Math.sin(u0 * Math.PI) * Math.min(60, L * .18) : 0)];
-					if (Math.abs(g[1][0] - g[0][0]) > 2) z.flip = g[1][0] < g[0][0];
-				}
-				if (el >= tk + travel) { z.pose = t < 1 ? "pose-skid-" + Math.min(3, Math.floor((el - tk - travel) / FR)) : "wag-0"; return; }
-				z.pose = g8 + "-" + (sup ? Math.floor((el - tk) / FR) % 6 : zyStep(g8, s / ZS));
-			}, end: then });
-		};
-		z.play = (name, frames, times = 1, then) => z.go({ ms: frames * times * (1000 / ZFPS), run(t, f) { z.pose = name + "-" + (f % frames); }, end: then });
-		z.wait = (ms, then) => z.go({ ms, run() {}, end: then });
-		z.move = (ms, fn, then) => z.go({ ms, run(t, f) { fn(t, f); }, end: then });
-		// a dog's head shake: the head whipped side to side, fast (about 6 swings a second), dying away; body still
-		z.headShake = (then) => { const A = [20, -20, 18, -18, 14, -14, 9, -9, 4, 0]; z.go({ ms: A.length * 1000 / ZFPS, run(t, f) { z.pose = "wag-0"; z.hs = A[Math.min(A.length - 1, f)]; }, end: () => { z.hs = 0; then && then(); } }); };
-		z.poke = (getEl, dx = 3, dy = 0) => z.go({ ms: 0, run() {}, end: () => jig(typeof getEl === "function" ? getEl() : getEl, z.flip ? -dx : dx, dy) });
-		z.setAt = (at, pose, flip) => { z.at = at; z.pose = pose; z.flip = flip; };
-		// home at once, standing (a fix hurried)
-		z.atHome = () => { z.at = homeAt(); z.rot = 0; z.sx = 1; z.daze = null; z.hs = 0; place(); z.rest(); };
-		z.kit = (open) => drawKit(kc, open);
-		z.rest = () => { z.pose = "wag-0"; z.flip = false; z.key = ""; paint(); };
-		z.home = (gait = "auto") => z.path(() => [homeAt()], gait, () => z.rest());
-		z.interrupt = () => { if (z.raf) w.cancelAnimationFrame(z.raf); z.raf = 0; z.queue = []; z.cur = null; clearTimeout(z.idle); if (z.unsleep) z.unsleep(); };
-		// on his own, now and then: along the window's top edge, sniffing; out onto the page, looking around; a wag at
-		// home. Only a timer while he waits
-		const vw = () => [w.innerWidth, w.innerHeight];
-		const clampX = (x) => Math.max(6, Math.min(vw()[0] - DW - 6, x)), clampY = (y) => Math.max(6, Math.min(vw()[1] - DH - 6, y));
-		const R = (a, b) => a + Math.random() * (b - a);
-		// his outings go to real things: the step's headline (reads it), the file rows (sniffs each), the fix button
-		// (nods at it), what the problem is about on the page behind (flies out to it), or a wag at home. z.focus()
-		// gives what's on screen in the window now
-		const vis = (el) => { if (!el || !el.getClientRects().length) return false; const r = el.getBoundingClientRect(); return r.width > 0 && r.bottom > 0 && r.top < vw()[1] && r.right > 0 && r.left < vw()[0]; };
-		const leftMid = (el) => { const r = el.getBoundingClientRect(); return [r.left + 4, r.top + r.height / 2]; };
-		const outings = [
-			() => { const f = z.focus(); if (!vis(f.what)) return false; z.reach(() => leftMid(f.what), "look"); z.poke(f.what, 3); z.play("look", 6, 2); z.home(); },
-			() => { const f = z.focus(); const rows = f.rows.filter(vis).slice(0, 4); if (!rows.length) return false; rows.forEach((r) => { z.reach(() => leftMid(r), "sniff"); z.poke(r, 3); z.play("sniff", 8); }); z.home(); },
-			() => { const f = z.focus(); if (!vis(f.fix)) return false; z.reach(() => { const r = f.fix.getBoundingClientRect(); return [r.left + 6, r.top + r.height / 2]; }, "pose-nod"); z.poke(f.fix, 3); z.play("pose-nod", 9); z.home(); },
-			() => { const f = z.focus(); if (!vis(f.source)) return false; z.reach(() => leftMid(f.source), "sniff", "super"); z.poke(f.source, 3); z.play("sniff", 8); z.play("look", 6); z.path(() => [homeAt()], "super", () => z.rest()); },
-			() => { z.play("wag", 6, 3, () => z.rest()); },
-		];
-		let lastOut = -1;
-		const idleLater = () => { clearTimeout(z.idle); if (!z.roaming || z.asleep || stillMo()) return; z.idle = setTimeout(() => {
-			// a different outing from the last; one with nothing to go to gives way to the next
-			const order = outings.map((_, k) => k).filter((k) => k !== lastOut).sort(() => Math.random() - .5);
-			for (const k of order) { if (outings[k]() !== false) { lastOut = k; return; } }
-		}, R(3500, 8000)); };
-		// bedtime: home, three tight turns with his nose low (narrowing to a sliver and out again facing the other way,
-		// on a small circle on the spot), front end down, then all of him, a moment flat, then curled up asleep with a
-		// Zzz rising. Asleep he's painted on a plain timer, 2–3 times a second, no animation loop
-		const [zc, zctx] = canvasOf(20, 24, "mk-pxz-zzz"); d.body.append(zc); zc.style.opacity = "0";
-		const drawZ = (f) => {
-			zctx.clearRect(0, 0, 20, 24);
-			const G = { 3: [[0, 0, 3], [1, 1], [0, 2, 3]], 4: [[0, 0, 4], [2, 1], [1, 2], [0, 3, 4]], 5: [[0, 0, 5], [3, 1], [2, 2], [1, 3], [0, 4, 5]] };
-			for (let k = 0; k < 3; k++) {
-				const ph = (f + k * 2) % 6; if (ph === 5) continue;
-				const size = ph < 2 ? 3 : ph < 4 ? 4 : 5, x = 1 + ph * 2 + (k % 2), y = 19 - ph * 4;
-				zctx.fillStyle = ph === 4 ? "rgba(207,216,227,.55)" : "#cfd8e3";
-				for (const [a, b, ww] of G[size]) zctx.fillRect(x + a, y + b, ww || 1, 1);
-			}
-			zc.style.transform = `translate(${(z.at[0] + (ZOX + 34) * ZS).toFixed(1)}px, ${(z.at[1] - 14 * ZS).toFixed(1)}px)`;
-		};
-		z.sleep = () => {
-			if (z.asleep) return;
-			z.interrupt(); z.asleep = true;
-			z.path(() => [homeAt()], "auto", () => { z.flip = false; });
-			let c0;
-			z.move(3 * 950, (t, f) => {
-				if (!c0) c0 = z.at.slice();
-				const th = t * 3 * 2 * Math.PI, cs = Math.cos(th);
-				z.sx = Math.sign(cs || 1) * Math.max(.22, Math.abs(cs)); z.flip = false;
-				z.at = [c0[0] + Math.sin(th) * 12, c0[1] - (1 - cs) * 1.5];
-				z.pose = "sniff-" + (f % 8);
-			}, () => { z.sx = 1; z.at = c0 || z.at; });
-			z.play("bow", 6, 1);
-			z.play("tired", 6, 1);
-			z.go({ ms: 0, run() {}, end: doze });
-		};
-		// asleep where he is: the sleeping pose, the snore and its Z's
-		const doze = () => {
-			let f = 0; z.pose = "sleep-0"; z.key = ""; paint(); drawZ(0); zc.style.opacity = "";
-			if (!stillMo()) z.zFade = zc.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 400, easing: "ease-out" });
-			clearInterval(z.snore);
-			z.snore = setInterval(() => { f++; z.pose = "sleep-" + (f % 6); paint(); drawZ(f); }, 400);
-		};
-		// asleep at home at once, with no walk home and no yawn first (a window that opens with him asleep)
-		z.nap = () => { z.interrupt(); z.asleep = true; z.at = homeAt(); z.flip = false; z.sx = 1; doze(); };
-		// (anything that takes him over ends his sleep: the snore timer stops and the Z's go, at once, mid-fade or not)
-		z.unsleep = () => {
-			if (!z.asleep && !z.snore) return;
-			z.asleep = false; clearInterval(z.snore); z.snore = 0; z.sx = 1;
-			if (z.zFade) { z.zFade.cancel(); z.zFade = null; }
-			zc.style.opacity = "0"; zctx.clearRect(0, 0, 20, 24);
-		};
-		z.wake = () => {
-			if (!z.asleep) return;
-			z.interrupt();
-			z.play("shake", 6, 1, () => { z.rest(); idleLater(); });
-		};
-		z.remove = () => { z.interrupt(); z.roaming = false; clearInterval(z.snore); zc.remove(); if (stillMo()) return cv.remove(); cv.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 160, easing: "ease-in", fill: "forwards" }).finished.then(() => cv.remove()); };
-		// placed once the window has settled (it springs open), then faded in there
-		cv.style.opacity = "0";
-		z.show = (asleep) => Promise.all(Object.values(ZIMG).map((im) => im.decode().catch(() => {}))).then(() => { z.at = homeAt(); place(); if (asleep) z.nap(); else z.rest(); cv.style.opacity = ""; if (!stillMo()) cv.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 220, easing: "ease-out" }); if (!asleep) idleLater(); });
-		return z;
-	};
-	// anything Zyper touches gives a little: pushed a few px the way he touched it, wobbling back on the jiggle spring
+	// a row fixed gives a little, wobbling back on the jiggle spring
 	const jig = (el, dx = 4, dy = 0) => { if (!el || stillMo()) return; el.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: "none" }], { duration: 520, easing: SPRING, composite: "add" }); };
-	// a row that can't be fixed shoves back, out toward him
-	// (contact comes SHOVE_HIT ms in: a tremble and a pull back, then the lunge out toward him, then back with a wobble)
-	const SHOVE_HIT = 230;
+	// a row that can't be fixed shoves back
 	const shove = (el) => {
 		if (!el || stillMo()) return;
 		el.animate([{ transform: "none" }, { transform: "translateX(2px)", offset: .08 }, { transform: "translateX(-1px)", offset: .14 }, { transform: "translateX(5px) rotate(.4deg)", offset: .26 },
@@ -957,23 +734,16 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 			{ duration: 700, easing: "linear", composite: "add" });
 		el.animate([{ boxShadow: "inset 0 0 0 0 rgba(var(--warning-rgb), 0)" }, { boxShadow: "inset 0 0 0 2px rgba(var(--warning-rgb), .9)", offset: .3 }, { boxShadow: "inset 0 0 0 0 rgba(var(--warning-rgb), 0)" }], { duration: 900, easing: "ease-out" });
 	};
-	// a bandage stuck on a row, then a ✓ in its place (each its own little canvas on the row). A row that can't be
-	// fixed (data-fail): the bandage won't stick, drops off, and a red ✕ goes on instead; its note says why
+	// a ✓ on a row (its own little canvas); one that can't be fixed (data-fail) gets a red ✕, and its note says why
 	const drawX = (c) => { px(c, "#7a1f1a", [[0, 0, 2, 2], [5, 0, 2, 2], [0, 5, 2, 2], [5, 5, 2, 2]]); px(c, getComputedStyle(document.documentElement).getPropertyValue("--warning").trim(), [[1, 1], [2, 2], [3, 3], [4, 4], [5, 5], [5, 1], [4, 2], [2, 4], [1, 5]]); px(c, "#ff9b8a", [[3, 3]]); };
-	const zPatch = (row, still) => {
+	const zPatch = (row) => {
 		row.classList.add("mk-pxz-row");
-		const fail = row.dataset.fail;
-		const [kc, kctx] = fail ? canvasOf(7, 7, "mk-pxz-ok mk-pxz-x") : canvasOf(10, 7, "mk-pxz-ok");
-		if (fail) drawX(kctx); else kctx.drawImage(zImg("scene-check"), 0, 0, 10, 7);
-		const why = () => { if (!fail) return; const sm = row.querySelector(".mk-px-fn small"); if (sm) { sm.textContent = fail; sm.classList.add("mk-px-failed"); } row.classList.add("mk-px-fail"); };
-		if (still || stillMo()) { row.append(kc); why(); if (fail) shove(row); else jig(row, 0, 2); return; }
-		const [bc, bctx] = canvasOf(16, 6, "mk-pxz-band"); drawBand(bctx);
-		row.append(bc);
-		if (!fail) { jig(row, 4); setTimeout(() => { bc.replaceWith(kc); }, 330); return; }
-		shove(row);
-		// it won't stick: a wobble, then it drops off the row, turning as it falls
-		bc.animate([{ transform: "none" }, { transform: "rotate(-8deg)", offset: .2 }, { transform: "rotate(6deg)", offset: .4 }, { transform: "translateY(2px) rotate(-14deg)", offset: .55 }, { transform: "translateY(26px) rotate(-70deg)", opacity: 0 }],
-			{ duration: 760, easing: "cubic-bezier(.5,0,.8,.4)", fill: "forwards" }).finished.then(() => { bc.remove(); row.append(kc); why(); kc.animate([{ transform: "scale(.4)" }, { transform: "none" }], { duration: 380, easing: SPRING }); });
+		const fail = row.dataset.fail, [kc, kctx] = fail ? canvasOf(7, 7, "mk-pxz-ok mk-pxz-x") : canvasOf(10, 7, "mk-pxz-ok");
+		if (fail) drawX(kctx); else kctx.drawImage(zCheck, 0, 0, 10, 7);
+		row.append(kc);
+		if (!fail) return jig(row, 0, 2);
+		const sm = row.querySelector(".mk-px-fn small"); if (sm) { sm.textContent = fail; sm.classList.add("mk-px-failed"); }
+		row.classList.add("mk-px-fail"); shove(row);
 	};
 	const fixer = () => {
 		zApp.popClose();
@@ -984,166 +754,11 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		const pub = () => { w.__mkFixRes = steps.map((st, k) => res[k] && res[k].fixed && st.where !== "BIOS" && !/^Kept/.test(res[k].text) ? { card: st.where === "SD card", what: st.what, text: res[k].text } : null).filter(Boolean); };
 		let i = 0, one = -1, oneRes = [];
 		const box = d.createElement("div"); box.id = "mk-px"; box.className = "mk-px";
-		box.innerHTML = `<div class="mk-px-card" role="dialog" aria-modal="true" aria-labelledby="mk-px-h"><div class="mk-px-top"><span class="mk-pxz-slot"></span><div class="mk-px-tt"><h3 id="mk-px-h">Fix problems</h3><button type="button" class="link mk-pxz-bed"></button></div><span class="mk-px-of"></span><button type="button" class="s-nav mk-px-x" title="Close (Esc)" aria-label="Close">×</button></div><div class="mk-px-body"></div></div>`;
+		box.innerHTML = `<div class="mk-px-card" role="dialog" aria-modal="true" aria-labelledby="mk-px-h"><div class="mk-px-top"><span class="mk-pxz-home"></span><h3 id="mk-px-h">Fix problems</h3><span class="mk-px-of"></span><button type="button" class="s-nav mk-px-x" title="Close (Esc)" aria-label="Close">×</button></div><div class="mk-px-body"></div></div>`;
 		d.body.append(box);
 		const card = box.querySelector(".mk-px-card"), body = box.querySelector(".mk-px-body"), of = box.querySelector(".mk-px-of");
-		const zHome = d.createElement("span"); zHome.className = "mk-pxz-home"; box.querySelector(".mk-pxz-slot").replaceWith(zHome);
-		const zy = zMake(zHome, card);
-		// he starts asleep, and only his button wakes him or puts him to bed. Asleep, a fix is made at once; awake,
-		// he goes and makes it, and a click while he's at it finishes it at once (zHurry)
-		let zAwake = false;
-		const bed = box.querySelector(".mk-pxz-bed");
-		const bedLabel = () => {
-			const t = zAwake ? "Put Zyper to Bed" : "Wake Zyper";
-			if (bed.textContent === t) return;
-			if (!bed.textContent || stillMo()) { bed.textContent = t; return; }
-			// (the words change in place: the old fade out, the new fade in)
-			bed.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 90, easing: "ease-in" }).finished.then(() => {
-				bed.textContent = t; bed.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 160, easing: "ease-out" });
-			});
-		};
-		bed.onclick = () => {
-			if (zAwake) { zHurry(); zAwake = false; zy.sleep(); } else { zAwake = true; zy.wake(); }
-			bedLabel();
-		};
-		bedLabel();
-		// what's in the window now, and what the problem is about on the page behind (its tab, or the SD card switch)
-		zy.focus = () => {
-			const st = steps[i] || {};
-			const btns = [...d.querySelectorAll("#src-row .src-btn, #games-view button, #list-kind button")];
-			const find = (re) => btns.find((b) => re.test(b.textContent) && b.getClientRects().length);
-			const source = st.where === "BIOS" ? find(/BIOS/) : st.where === "SD card" ? find(/SD card/) : /song|video/i.test(st.what || "") ? find(/Audio/) : find(/Games/);
-			return { what: body.querySelector(".mk-px-what"), rows: [...body.querySelectorAll(".mk-px-list .mk-px-f")], fix: body.querySelector(".mk-px-do"), source };
-		};
-		const zPat = () => zy.play("pose-nod", 9);
-		const zWince = () => { if (zAwake && !zy.cur) zy.play("pose-tilt", 6, 1, () => zy.rest()); };
-		// Fix: out to the rows (the first 3 one after another), a bandage on each, then a sweep down the rest; back home.
-		// The step moves on once the last ✓ is up, while he runs back
-		let zBusy = false, zThen = null, zRows = [];
-		// a click while he's making a fix: every ✓ he hadn't put on yet goes on now, he's home, and the step moves on
-		const zHurry = () => {
-			if (!zBusy) return;
-			const then = zThen; zBusy = false; zThen = null;
-			zy.interrupt(); zy.carry = false;
-			for (const r of zRows) if (!r.querySelector(".mk-pxz-ok, .mk-pxz-band")) zPatch(r, true);
-			zy.atHome();
-			if (then) then();
-		};
-		const zStop = () => {
-			if (!zBusy) return;
-			zBusy = false; zThen = null;
-			zy.interrupt(); zy.carry = false; zy.atHome();
-		};
-		const zFix = (then) => {
-			const rows = [...body.querySelectorAll(".mk-px-list .mk-px-f")];
-			if (!zAwake || stillMo() || !rows.length) { rows.forEach((r) => zPatch(r, true)); return then(); }
-			// (a second click on a fix he's making finishes it; his try at a step with nothing to fix just stops)
-			if (zThen) return zHurry();
-			zStop();
-			zBusy = true; zThen = then; zRows = rows;
-			zy.interrupt();
-			// (rows wholly in view; one partly hidden is left to the sweep, which scrolls it in)
-			const visible = rows.filter((r) => { const rr = r.getBoundingClientRect(), lr = r.parentElement.getBoundingClientRect(); return rr.top >= lr.top - 1 && rr.bottom <= lr.bottom + 1; });
-			const first = visible.slice(0, 3);
-			// where a row's bandage goes (its middle, just in from the left edge): his mouth goes there
-			const spot = (r) => { const rr = r.getBoundingClientRect(); return [rr.left + 14, rr.top + rr.height / 2]; };
-			const kitAt = () => { const kr = zHome.querySelector(".mk-pxz-kit").getBoundingClientRect(); return [kr.left + 6, kr.top + 8]; };
-			// a bandage from the kit, in his mouth
-			zy.reach(kitAt, "pose-nod", "walk", () => { zy.kit(true); jig(zHome.querySelector(".mk-pxz-kit"), 0, -3); });
-			zy.play("pose-nod", 9, 1, () => { zy.carry = true; zy.kit(false); });
-			// down the window's left edge to the first row, then row to row; his mouth puts each bandage on, facing it
-			first.forEach((r, k) => {
-				if (!k) zy.path(() => { const cr = card.getBoundingClientRect(); return [[cr.left - ZCW * ZS * .55, cr.top + 10]]; }, "auto");
-				zy.reach(() => spot(r), "pose-nod", "auto");
-				zy.play("pose-nod", 9, 1, () => { zPatch(r); zy.carry = k < first.length - 1 || rows.length > first.length; });
-				// (it didn't take: a confused tilt and a step back)
-				if (r.dataset.fail) zKnock();
-				if (k < first.length - 1) zy.wait(120);
-			});
-			// the rest: Super Zyper sweeps down the list, his mouth on each row's spot in turn; the list scrolls
-			// smoothly under him, and each row's ✓ goes on as his mouth reaches it
-			const rest = rows.filter((r) => !first.includes(r));
-			if (rest.length) {
-				const list = body.querySelector(".mk-px-list"), m = [ZOX + 45, 21];
-				let done = 0;
-				zy.move(Math.min(4200, 260 + rest.length * 110), (t, f) => {
-					const x = rest.length > 1 ? t * (rest.length - 1) : 0, k = Math.floor(x), u = x - k;
-					const a = rest[k], b = rest[Math.min(k + 1, rest.length - 1)];
-					// keep the row his mouth is on in the middle of the list, as far as the list scrolls
-					const want = a.offsetTop + (b.offsetTop - a.offsetTop) * u - list.clientHeight / 2 + a.offsetHeight / 2;
-					list.scrollTop = Math.max(0, Math.min(list.scrollHeight - list.clientHeight, want));
-					const ra = a.getBoundingClientRect(), rb = b.getBoundingClientRect();
-					const pt = [ra.left + 14, ra.top + ra.height / 2 + (rb.top - ra.top) * u];
-					zy.setAt([pt[0] - m[0] * ZS, pt[1] - m[1] * ZS], "fly-" + (f % 6), false);
-					// (a row's ✓ as his mouth reaches it, not before)
-					while (done <= k && done < rest.length) zPatch(rest[done++], true);
-					if (t >= 1 && done < rest.length) zPatch(rest[done++], true);
-				}, () => { while (done < rest.length) zPatch(rest[done++], true); zy.carry = false; });
-				if (rest.some((r) => r.dataset.fail)) zy.play("pose-tilt", 6, 1);
-			}
-			zy.go({ ms: 0, run() {}, end: () => {
-				zy.carry = false;
-				setTimeout(() => { if (zThen !== then) return; zBusy = false; zThen = null; then(); }, 380);
-			} });
-			zy.play("wag", 6, 1);
-			zy.path(() => { const cr = card.getBoundingClientRect(), r = zHome.getBoundingClientRect(); return [[cr.left - ZCW * ZS * .55, cr.top + 10], [r.left - 6 - ZOX * ZS, r.top + r.height - ZH * ZS + 2]]; }, "walk", () => zy.rest());
-		};
-		// knocked away by a row that shoves back: flung back in an arc (legs out), a skid on landing, shakes it off,
-		// a puzzled tilt
-		const zKnock = () => {
-			let s0, l0, b0, g0;
-			// waits for the row's lunge to reach him, then an impact burst where it hit
-			zy.wait(SHOVE_HIT - 20, () => { const m = zy.mouth(); zBurst(m[0] + 4, m[1]); });
-			// thrown back fast and slowing, arcing up, tipping back as he goes
-			zy.move(600, (t, f) => {
-				if (!s0) s0 = zy.at.slice();
-				const e = 1 - Math.pow(1 - t, 2.2);
-				zy.setAt([Math.max(4, s0[0] - 100 * e), s0[1] - 42 * Math.sin(Math.PI * t) + 8 * t], "pose-hop-" + (2 + f % 3), false);
-				zy.rot = -60 * Math.sin(Math.PI * Math.min(1, t * 1.2) / 2);
-			}, () => { zPuff(zy.at[0] + 30, zy.at[1] + ZH * ZS - 14); });
-			// collapses in a heap where he lands: flat, legs out, a little askew, sliding a touch; lies there limp
-			zy.move(320, (t) => { if (!l0) l0 = zy.at.slice(); zy.setAt([Math.max(4, l0[0] - 12 * (1 - Math.pow(1 - t, 2))), l0[1]], "tired-0", false); zy.rot = t < .5 ? -30 : -30 * (1 - (t - .5) * 2) + 0; });
-			zy.move(800, () => { zy.pose = "tired-0"; zy.rot = 0; });
-			// gets up: front end first, then onto his feet
-			zy.move(260, (t) => { zy.pose = "bow-0"; });
-			// dazed: stars round his head, swaying on his feet, head tilted
-			zy.move(1600, (t, f) => { if (!g0) g0 = zy.at.slice(); zy.pose = "pose-tilt-" + (Math.floor(f / 2) % 6); zy.daze = t * 5 * Math.PI; zy.at = [g0[0] + Math.sin(t * 6 * Math.PI) * 2.5, g0[1]]; }, () => { zy.daze = null; if (g0) zy.at = g0.slice(); });
-			// shakes his head clear, and back to work
-			zy.headShake();
-		};
-		// a little impact burst, and a puff of dust where he lands (their own small canvases, a few frames each)
-		const zBurst = (x, y) => {
-			if (stillMo()) return;
-			const [bc, b] = canvasOf(11, 11, "mk-pxz-fx"); d.body.append(bc); bc.style.transform = `translate(${x - 8}px, ${y - 8}px)`;
-			const F = [[["#fff", [[5, 5]]], ["#ffd27a", [[4, 5], [6, 5], [5, 4], [5, 6]]]], [["#fff", [[4, 4, 3, 3]]], ["#ffd27a", [[5, 1, 1, 2], [5, 8, 1, 2], [1, 5, 2, 1], [8, 5, 2, 1], [2, 2], [8, 2], [2, 8], [8, 8]]]], [["#ffd27a", [[5, 0], [5, 10], [0, 5], [10, 5], [1, 1], [9, 1], [1, 9], [9, 9]]]]];
-			let f = 0; const step = () => { b.clearRect(0, 0, 11, 11); if (f >= F.length) return bc.remove(); for (const [col, l] of F[f]) px(b, col, l); f++; setTimeout(step, 70); }; step();
-		};
-		const zPuff = (x, y) => {
-			if (stillMo()) return;
-			// (scene-puff is 6×3: drawn at twice its size, whole pixels)
-			const [pc, p] = canvasOf(12, 6, "mk-pxz-fx"); d.body.append(pc); pc.style.transform = `translate(${x - 9}px, ${y - 6}px)`;
-			let f = 0; const step = () => { p.clearRect(0, 0, 12, 6); if (f >= 2) return pc.remove(); p.drawImage(zImg("scene-puff-" + (f + 1)), 0, 0, 12, 6); f++; setTimeout(step, 110); }; step();
-		};
-		const zTry = () => {
-			const r = body.querySelector(".mk-px-list .mk-px-f"); if (!r || r.querySelector(".mk-pxz-ok")) return;
-			zBusy = true; zRows = []; zy.interrupt();
-			const spot = () => { const rr = r.getBoundingClientRect(); return [rr.left + 14, rr.top + rr.height / 2]; };
-			zy.path(() => { const cr = card.getBoundingClientRect(); return [[cr.left - ZCW * ZS * .55, cr.top + 10]]; }, "auto");
-			zy.reach(spot, "sniff", "auto"); zy.play("sniff", 8, 1);
-			zy.go({ ms: 0, run() {}, end: () => { zy.carry = true; } });
-			zy.play("pose-nod", 9, 1, () => { zy.carry = false; zPatch(r); });
-			zKnock();
-			zy.go({ ms: 0, run() {}, end: () => { zBusy = false; } });
-			zy.home();
-		};
-		const zSync = (why) => {
-			if (why === "skip") zWince();
-			if (zAwake && i >= steps.length) {
-				const skipped = res.filter((r) => !(r && r.fixed)).length;
-				zy.interrupt();
-				if (!skipped) zy.play("pose-proud", 6, 2, () => zy.rest()); else zy.play("pose-tilt", 6, 1, () => zy.rest());
-			}
-		};
+		// a fix, made at once
+		const zFix = (then) => { body.querySelectorAll(".mk-px-list .mk-px-f").forEach(zPatch); then(); };
 		const fileRow = (x, k, st) => `<div class="mk-px-f"${x.fail ? ` data-fail="${esc(x.fail)}"` : ""}>${st.dup ? `<input type="radio" name="mk-px-dup" value="${k}"${k ? "" : " checked"}>` : ""}<span class="mk-px-fn"><b>${esc(x.name)}</b><small>${esc(x.note || "")}</small></span>${st.pick ? `<select data-k="${k}"><option value="">Choose a system…</option>${SYSTEMS.map((y) => `<option>${y}</option>`).join("")}</select>` : ""}</div>`;
 		const draw = () => {
 			if (i >= steps.length) {
@@ -1181,10 +796,9 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 				${st.none ? `<p class="mk-px-none">${esc(st.none)}</p>` : ""}
 				${st.all && st.items.length > 1 && !single ? `<button type="button" class="link mk-px-one">Go through one at a time</button>` : ""}
 				${st.ways && steps.length === 1 ? "" : `<div class="mk-px-foot"><button type="button" class="mk-px-back"${i || one > 0 ? "" : " disabled"}>‹ Back</button><span></span><button type="button" class="mk-px-skip">${st.must ? "Next" : st.dup ? "Keep Both" : st.none ? "Skip" : "Fix Later"}</button>${fix}</div>`}`;
-			// (Back while he's making a fix: the fix isn't made, and he's home; Skip: it's made at once, as a second Fix)
 			const bk = body.querySelector(".mk-px-back"), sk = body.querySelector(".mk-px-skip");
-			if (bk) bk.onclick = () => { zStop(); go(-1); };
-			if (sk) sk.onclick = () => { if (zThen) zHurry(); else { zStop(); done(null); } };
+			if (bk) bk.onclick = () => go(-1);
+			if (sk) sk.onclick = () => done(null);
 			// each way to make it all fit: one made here, or a page to go to
 			body.querySelectorAll("[data-way]").forEach((btn) => btn.onclick = () => {
 				const y = st.ways[+btn.dataset.way];
@@ -1250,8 +864,6 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 				zFix(() => done(btn.dataset.t));
 			});
 			const fb = body.querySelector("[data-way], .mk-px-do, .mk-px-skip"); if (fb) fb.focus({ preventScroll: true });
-			// a step with nothing to fix: he goes and tries anyway, and it doesn't take (once each time it shows)
-			if (st.none && typeof zy !== "undefined" && !stillMo()) setTimeout(() => { if (zAwake && steps[i] === st && !zBusy) zTry(); }, 700);
 		};
 		const done = (t) => {
 			const st = steps[i];
@@ -1260,20 +872,21 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 			if (one < 0 || one + 1 >= st.items.length) w.zProblemLater(st, !t && !oneRes.some(Boolean));
 			if (one >= 0) {
 				oneRes[one] = t;
-				if (one + 1 < st.items.length) { one++; if (!t) zWince(); return swap(1); }
+				if (one + 1 < st.items.length) { one++; return swap(1); }
 				const n = oneRes.filter(Boolean).length;
 				const nf = st.items.filter((x, k) => oneRes[k] && x.fail).length;
 				res[i] = n ? { fixed: n > nf, failed: nf, text: st.done + " · " + (n - nf) + " of " + st.items.length + (nf ? " · " + nf + " cannot be fixed" : "") } : null;
-				one = -1; i++; pub(); swap(1); return zSync(n ? "fix" : "skip");
+				one = -1; i++; pub(); return swap(1);
 			}
 			const nf = t ? st.items.filter((x) => x.fail).length : 0;
 			res[i] = t ? { fixed: nf < st.items.length, failed: nf, text: nf ? (nf < st.items.length ? t + " · " + nf + " cannot be fixed" : "Cannot be fixed") : t } : null;
-			i++; pub(); swap(1); zSync(t ? "fix" : "skip");
+			i++; pub(); swap(1);
+			if (i === steps.length && res.every((r) => r && r.fixed)) w.zFeat("fixed");
 		};
 		const go = (dir) => {
 			if (one > 0) { one--; return swap(-1); }
 			if (one === 0) { one = -1; return swap(-1); }
-			if (i > 0) { i--; res[i] = null; w.zProblemLater(steps[i], false); pub(); zSync("back"); swap(-1); }
+			if (i > 0) { i--; res[i] = null; w.zProblemLater(steps[i], false); pub(); swap(-1); }
 		};
 		// a step's change: the old words fade out quickly, the window's height eases to the new step's, the new words
 		// slide in from the side they come from (on the shared spring)
@@ -1300,7 +913,6 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 			}).catch(() => {});
 		};
 		const close = () => {
-			zHurry(); zy.remove();
 			d.removeEventListener("keydown", key, true);
 			if (stillMo()) return box.remove();
 			box.style.pointerEvents = "none";
@@ -1311,8 +923,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		box.querySelector(".mk-px-x").onclick = close;
 		box.addEventListener("click", (e) => { if (e.target === box) close(); });
 		draw();
-		if (!stillMo()) { box.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 180, easing: "ease-out" }); card.animate([{ transform: "translateY(16px) scale(.97)" }, { transform: "none" }], { duration: 480, easing: SPRING }).finished.then(() => zy.show(true)); }
-		else zy.show(true);
+		if (!stillMo()) { box.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 180, easing: "ease-out" }); card.animate([{ transform: "translateY(16px) scale(.97)" }, { transform: "none" }], { duration: 480, easing: SPRING }); }
 	};
 	w.__mkFixer = fixer;
 	// ---- the tabs' marks: everything on a tab that needs attention, as a list of kinds, each [mark, words, fix];

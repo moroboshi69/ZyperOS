@@ -110,8 +110,8 @@ int main(void)
 		p.wag = 1; p.ear = 0.3f;
 		body("dig", i, &p, i * 60);
 	}
-	/* The working screen's scenes (installer/ui/scenes.js), from the same
-	 * pose's other fields. Sniffing along: walking slowly, nose down */
+	/* The choice tiles' scenes and the others, from the same pose's other
+	 * fields. Sniffing along: walking slowly, nose down */
 	for (i = 0; i < 12; i++) {
 		p = rest(); p.gait = ZY_BODY_WALK; p.phase = i / 6.0f; p.pitch = -1; p.wag = 0.6f; p.ear = 0.2f;
 		body("sniff", i, &p, i * 90);

@@ -389,8 +389,8 @@ cd src-tauri && npx --yes @tauri-apps/cli@2 dev
 ```
 
 The page takes some of its files from the rest of the repository, so each
-one is kept in one place: Lexend from `design/fonts` (`ui/fonts`), Zyper and
-the lettering from `res/web` (`ui/zyper*.svg`, `ui/mark*.svg`), and the
+one is kept in one place: Lexend from `design/fonts` (`ui/fonts`), the
+lettering from `res/web` (`ui/mark*.svg`), and the
 handhelds' 3D models, the site's own files, so the page and zyperos.com show
 the same handhelds: the renderer `site/pixel2.js`, the list that frames and
 lights each one (`site/devices.json`), each one's model and poster (WebP) in

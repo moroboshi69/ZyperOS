@@ -21,6 +21,7 @@
 <link rel="stylesheet" href="stages.css">
 <link rel="stylesheet" href="problems.css">
 <link rel="stylesheet" href="howto.css">
+<link rel="stylesheet" href="play.css">
 </head>
 <body>
 <!-- The opening scene, over the page while the rest of it loads -->
@@ -544,10 +545,8 @@
 		<li data-step="write"><i></i><span id="step-write">Write</span></li>
 		<li data-step="check"><i></i><span>Read back</span></li>
 	</ol>
-	<!-- Zyper doing what the installer is doing (app.js, workZyper()) -->
-	<!-- Or one of his scenes, for a long wait (scenes.js) -->
-	<div class="scene-lane" id="scene-lane" aria-hidden="true" hidden></div>
-	<span class="pace work-lane" id="work-lane" aria-hidden="true"><img class="zy" id="work-zy" data-zy="walk" src="zyper/walk-0.svg" alt="" width="150" height="131"></span>
+	<!-- The counters while ZyperOS installs, and Zyper around them (play.js) -->
+	<div class="scene-lane" id="scene-lane" hidden></div>
 	<div class="bar" role="progressbar" aria-labelledby="phase"><div id="bar-fill"></div></div>
 	<p class="phase" id="phase">Starting</p>
 	<p class="detail" id="detail"></p>
@@ -597,30 +596,7 @@
 	
 </section>
 
-<section class="screen center" id="finished" hidden>
-	<div class="zyper" id="zyper" aria-hidden="true">
-		<img class="rest" src="zyper.svg" alt="" width="120" height="116">
-		<img class="wrong" src="zyper-wrong.svg" alt="" width="120" height="116">
-		<img class="land" src="zyper-land.svg" alt="" width="120" height="116">
-	</div>
-	<!-- Games added: Zyper flying through confetti (app.js, finish) -->
-	<div class="done-stage" id="done-stage" hidden aria-hidden="true">
-		<div class="confetti" id="confetti"></div>
-		<img class="zy done-fly" data-zy="fly" src="zyper/fly-0.svg" alt="" width="150" height="131">
-	</div>
-	<h1 id="finished-title">Done</h1>
-	<p class="lead" id="finished-head"></p>
-	<div class="sum-grid" id="finished-sum" hidden></div>
-	<p class="detail" id="finished-what"></p>
-	<p class="detail finished-how" id="finished-how"></p>
-	<!-- This run's log in the file manager: every file not copied, each with why (main.rs, show_log) -->
-	<p class="hint finished-log"><button class="link" type="button" id="finished-log">Show Log</button><span role="status"></span></p>
-	<p class="hint" id="finished-ejected" hidden></p>
-	<button id="finished-rest" hidden>Copy the remaining games</button>
-	<!-- The only eject: when the player says so (main.rs, eject_card) -->
-	<button id="finished-eject" hidden>Eject Card</button>
-	<button class="go" id="finished-back">Done</button>
-</section>
+<!-- The page a job ends on is play.js's own (result.js has what it says) -->
 
 </div>
 
@@ -704,7 +680,6 @@
 <script src="beehive/bee-scene.js"></script>
 <script src="beehive/send-scene.js"></script>
 <script src="frolic.js"></script>
-<script src="scenes.js"></script>
 <script src="ending.js"></script>
 <script src="sfx.js"></script>
 <script src="app.js"></script>
@@ -727,5 +702,7 @@
 <script src="run.js"></script>
 <script src="visits.js"></script>
 <script src="turn.js"></script>
+<script src="result.js"></script>
+<script src="play.js"></script>
 </body>
 </html>

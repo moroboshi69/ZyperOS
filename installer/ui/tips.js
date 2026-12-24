@@ -46,9 +46,10 @@
 		['#summary button[data-goto]', (e) => "Goes back to change it"],
 		['#summary button[data-menu]', "Chooses another setting"],
 		// Finished
-		["#finished-eject", "Ejects the card, so it can come out safely"],
-		["#finished-back", (e) => e.textContent.trim() === "Done" ? "Starts again, for another card" : "Goes back to try again"],
-		["#finished-rest", "Copies the games that were not copied"],
+		["#fin [data-eject]", "Ejects the card, so it can come out safely"],
+		["#fin .fin-foot button:last-child", (e) => e.textContent.trim() === "Done" ? "Starts again, for another card" : "Goes back with everything still selected"],
+		["#fin [data-add]", "Goes back to Add Files, for the same card"],
+		['#fin [data-rest="removed"], #fin [data-rest="rest"], #fin [data-rest="again"]', "Copies the games that were not copied"],
 	];
 	let k = 0;
 	function apply() {

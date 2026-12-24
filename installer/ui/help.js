@@ -98,7 +98,7 @@
 			{ t: "Keep the card in", how: () => "Taking it out now can leave it half written.", done: () => false },
 			{ t: "Wait for Finished", how: () => "It shows when everything's on the card. You can walk away.", done: () => false }],
 		finished: () => [
-			{ t: "Take the card out", how: () => "Click " + chip("Eject Card", "#finished-eject") + ", then put the card in your handheld.", done: () => false }],
+			{ t: "Take the card out", how: () => "Click " + chip("Eject Card", "#fin [data-eject]") + ", then put the card in your handheld.", done: () => false }],
 	};
 	const ABOUT = PAGE_ASKS;
 	const page = () => state.screen === "working" || state.screen === "finished" ? state.screen : state.step;

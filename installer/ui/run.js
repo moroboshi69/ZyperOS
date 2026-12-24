@@ -1,9 +1,9 @@
 // Copying and Finish as one page: ZyperOS, the files, then the card ready, a numbered step each as
-// Setup's. A step done rolls up to a line with what it came to; the last opens in place of the old finished page. Compressing
+// Setup's. A step done rolls up to a line with what it came to; the page after it is play.js's. Compressing
 // and copying run at once, so they're one step; a New Install installs beside them, so then two are open. Anything not
 // copied is said in red under its step, never rolled up. After setup.js.
 (() => {
-	const W = $("working"), F = $("finished"), still = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+	const W = $("working"), still = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 	const mk = (k, ...kids) => {
 		const x = { k, n: h("span", { class: "wf-n" }), t: h("span", { class: "wf-t" }), a: h("span", { class: "wf-a" }), ch: h("span", { class: "wf-ch", text: "Details" }), in: h("div", { class: "wf-in" }, ...kids), bad: h("div", { class: "rn-bad", role: "alert" }) };
 		x.head = h("button", { type: "button", class: "wf-head", "data-rn": k, disabled: true }, x.n, x.t, x.a, x.ch);
@@ -11,12 +11,10 @@
 		x.li = h("li", { class: "wf-step", "data-run": k }, h("div", { class: "wf-w" }, x.head, x.body, x.bad)); return x;
 	};
 	// (the old page's scene, bar and lines: whichever step is using them)
-	const line = h("div", { id: "rn-line" }, $("steps"), $("scene-lane"), $("work-lane"), $("bar-fill").parentElement, $("phase"), $("detail"));
-	const rec = h("p", { class: "rn-rec" }), os = mk("os", line, $("zy-lane")), files = mk("files", $("lanes"), rec), end = mk("end", F), X = [os, files, end];
+	const line = h("div", { id: "rn-line" }, $("steps"), $("scene-lane"), $("bar-fill").parentElement, $("phase"), $("detail"));
+	const rec = h("p", { class: "rn-rec" }), os = mk("os", line, $("zy-lane")), files = mk("files", $("lanes"), rec), end = mk("end"), X = [os, files, end];
 	const ol = h("ol", { class: "wf", id: "rn" }, ...X.map((x) => x.li)); ol.style.setProperty("--spring", REF_SPRING);
-	W.append(ol); if ($("bee-credit")) W.append($("bee-credit")); W.classList.add("rn"); F.classList.remove("screen", "center"); F.append(h("div", { class: "rn-acts" }, $("finished-rest"), $("finished-eject"), $("finished-back")), $("finished-log").parentElement);
-	// (this page scrolls, so the scene keeps one height: fitting it here resized the boxes being watched within the frame, the browser's "ResizeObserver loop")
-	sceneFit = () => { const h = SCENE_MAX + "px", l = $("scene-lane"); if ($("zy-lane").contains(l) && l.style.height !== h) l.style.height = h; };
+	W.append(ol); if ($("bee-credit")) W.append($("bee-credit")); W.classList.add("rn");
 	let R = null, open = false, T = 0;
 	const hh = () => DEVICE[R.device] || "handheld";
 	function begin() {
@@ -32,8 +30,8 @@
 		const j = state.job || {}, i = state.install, fin = R.over, osDone = !!R.os && (fin ? fin.os : i ? i.how === "done" : j.action === "games"), osBad = !!R.os && !osDone && (i && i.how === "failed" || fin && !fin.ok), filesDone = R.files && !!fin && fin.ok, filesBad = R.files && !!fin && !fin.ok && !osBad;
 		const making = !!(state.queue && state.queue.some((r) => r.make)) || R.made; R.made = making;
 		// (compressing starts beside a New Install's write; copying alone waits for it, closed)
-		const run = { os: !!R.os && !fin && !osDone, files: R.files && !fin && (osDone || !R.os || making && !!state.queue && !$("lanes").hidden), end: !!fin };
-		const say = { os: (R.os === "update" ? "Update to ZyperOS" : R.os === "drive" ? "Copy the update" : "Install ZyperOS") + (plain(R.rel) ? " " + plain(R.rel) : ""), files: making ? "Compress and copy your files" : "Copy your files", end: fin ? $("finished-title").textContent : R.os === "drive" ? "Update your " + hh() : "Put the card in your " + hh() };
+		const run = { os: !!R.os && !fin && !osDone, files: R.files && !fin && (osDone || !R.os || making && !!state.queue && !$("lanes").hidden), end: false };
+		const say = { os: (R.os === "update" ? "Update to ZyperOS" : R.os === "drive" ? "Copy the update" : "Install ZyperOS") + (plain(R.rel) ? " " + plain(R.rel) : ""), files: making ? "Compress and copy your files" : "Copy your files", end: fin ? state.end.title : R.os === "drive" ? "Update your " + hh() : "Put the card in your " + hh() };
 		const ans = { os: osDone ? R.os === "drive" ? "Copied" : (R.os === "update" ? "Updated" : "Installed") + (R.verify ? " · Verified" : "") : osBad ? (fin && fin.cancelled ? "Stopped" : "Failed") : "", files: filesDone ? fin.said : filesBad ? (fin.cancelled ? "Stopped" : "Not finished") : osBad && R.files ? "Not copied" : "", end: "" };
 		// the shared scene and bar go to the step that's using them
 		const at = run.files && !run.os ? files.in : os.in; if (line.parentElement !== at) at.prepend(line);
@@ -78,16 +76,13 @@
 		if (name === "working") begin();
 		if (name === "finished" && R) {
 			R.over = R.next || { ok: false, os: false, bad: [], said: "", t: Date.now() };
-			// what was copied, under its step; what wasn't is in red there; the end says only what to do next
-			const w = $("finished-what"), txt = w.textContent; w.hidden = R.files && R.over.ok;
-			if (R.files && R.over.ok) rec.textContent = txt.split(/ (?=[\d,]+ games? could not be added: |Not copied|Copied without compressing: |No box art for )/)[0].trim();
+			// what was copied, under its step; what wasn't is in red there
+			if (R.files && R.over.ok) rec.textContent = state.end.details[0] || "";
 		}
 		const hs = X.map((x) => x.li.getBoundingClientRect().top);
 		sh(name); W.hidden = name === "main"; clearInterval(T);
 		if (name === "main") { if (R && R.over) R = null; return; }
 		draw(); if (name === "working") { if (from === "main") W.scrollTop = 0; T = setInterval(draw, 200); }
-		// (the footer goes: what's above stays where it is)
-		if (name === "finished" && !still()) F.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 420, easing: "ease-out" });
 		return hs;
 	};
 	const ip = installPanel; installPanel = (...a) => { const r = ip(...a); draw(); return r; };

@@ -255,7 +255,7 @@ const Turn = (() => {
 		if (busy && e.isTrusted) { e.preventDefault(); return e.stopImmediatePropagation(); }
 		if (state.opening && e.target.closest("#back")) { e.stopImmediatePropagation(); return openStop(); }
 		// (the rest of a copy, from the finished page: that is no page of Files)
-		if (e.target.closest("#finished-rest")) { plain = true; setTimeout(() => { plain = false; }, 0); }
+		if (e.target.closest("#fin [data-rest]")) { plain = true; setTimeout(() => { plain = false; }, 0); }
 		if (!e.target.closest("#next") || state.screen !== "main") return;
 		// (its own sound in place of Next's chime; a write of ZyperOS waits for the card, so that one chimes)
 		const c = click = { chime: false, turned: false, eats: able() && lastOf() && (!!state.install || state.action !== "fresh" && state.action !== "update") };
@@ -282,5 +282,5 @@ const Turn = (() => {
 	};
 	const now0 = renderNow;
 	renderNow = () => { now0(); if (state.opening) openDraw(); openWhyDraw(); };
-	return { spin };
+	return { spin, eatTo(swap) { const o = able() ? apart(innerWidth, innerHeight, Math.min(2, devicePixelRatio)) : null; swap(); if (o) eat(o); } };
 })();

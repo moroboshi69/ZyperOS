@@ -10,9 +10,8 @@ by tools/zyperdef.py's cells(), as tools/genzyper.py draws the web page's,
 and his body by the launcher's src/zyperbody.c, through
 tools/installer-zyper.c, built here with the computer's compiler ($CC, else
 cc). What he holds or wears on top is drawn here, in cells of the same size:
-an SD card or a game cartridge in his mouth, headphones; and for the working
-screen's scenes (scenes.js) a bone, the paper, a sock or a boot in his mouth,
-and those and a fire hydrant on their own (prop-*.svg). The choice tiles'
+an SD card or a game cartridge in his mouth, headphones, a bone, the paper, a
+sock or a boot. Only what the page shows is written (SHOWN). The choice tiles'
 scenes come from tools/installer-zyper-scenes.py: pose-*.svg, scene-*.svg
 and scenes.json.
 
@@ -99,16 +98,12 @@ CART = ("kkkkkkkk",
         "kacacaak",
         "kkkkkkkk")
 
-# What he carries in the working screen's scenes (scenes.js), held across
+# What he carries in the marquee and on the choice tiles, held across
 # his mouth: a bone, the rolled-up paper, a sock, an old boot he dug up
 BONE = (".kk.....kk.", "kwwkkkkkwwk", ".kwwwwwwwk.", "kwwkkkkkwwk", ".kk.....kk.")
 PAPER = ("kkkkkkkkkkk", "kppqppppqpk", "kppqppppqpk", "kkkkkkkkkkk")
 SOCK = ("kkkk....", "ksssk...", "kttsk...", "ksssk...", "ksssskk.", "kssssssk", ".kkkkkkk")
 BOOT = ("kkkk.....", "kbbk.....", "kbbk.....", "kbbk.....", "kbbbkkkk.", "kbbbbbbbk", "kBBBBBBBk", "kkkkkkkkk")
-# And on their own: those, and the street's fire hydrant
-HYDRANT = ("....kkkk....", "...kRRrRk...", "..kRRRRrRk..", "..kkkkkkkk..", "...kRRrRk...", ".kkkRRrRkkk.",
-           "kRRkRRrRkRRk", "kRRkRRrRkRRk", ".kkkRRrRkkk.", "...kRRrRk...", "...kRRrRk...", "...kRRrRk...",
-           "...kRRrRk...", "...kRRrRk...", "..kkkkkkkk..", "..kRRRRRRk..", "kkkkkkkkkkkk")
 PROPS = (("bone", BONE, -1), ("paper", PAPER, 0), ("sock", SOCK, -1), ("boot", BOOT, -2))
 
 
@@ -340,23 +335,27 @@ def intro_data():
     return "// Drawn by tools/installer-zyper.py, for intro.js\nconst ZYPER_INTRO = %s;\n" % json.dumps(data, separators=(",", ":"))
 
 
+# The poses the page shows by name: app.js's ZYPER, frolic.js's FRAMES, marquee.js's ZY and sizes.js. The
+# choice tiles' are the ones scenes.json names
+SHOWN = ("walk", "run", "wag", "sleep", "fly", "jump", "dig", "tired", "pose-skid", "pose-hop", "pose-runcarry",
+         "carry-card", "carry-game", "dash-bone", "dash-boot", "dash-card", "dash-game", "dash-paper", "dash-sock")
+
+
 def files():
     out = {"mark-blink.svg": mark_blink(), "intro-data.js": intro_data()}
     for name, p in heads().items():
         out[name + ".svg"] = p.svg("Zyper")
     for name, p in bodies().items():
         out[name + ".svg"] = p.svg("Zyper")
-    for name, rows, _ in PROPS + (("hydrant", HYDRANT, 0),):
-        p = Pic(0, 0)
-        p.put(rows, 0, 0)
-        out["prop-" + name + ".svg"] = p.svg("")
     # the choice tiles' scenes (tools/installer-zyper-scenes.py)
     import importlib.util
     spec = importlib.util.spec_from_file_location("izs", os.path.join(os.path.dirname(os.path.abspath(__file__)), "installer-zyper-scenes.py"))
     izs = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(izs)
     out.update(izs.files())
-    return out
+    tiles = set(re.findall(r'zyper/([^"]+\.svg)', out["scenes.json"]))
+    return {n: doc for n, doc in out.items() if n in tiles or n in ("scenes.json", "intro-data.js", "mark-blink.svg", "head-worried.svg")
+            or re.sub(r"-\d+\.svg$", "", n) in SHOWN}
 
 
 def main():

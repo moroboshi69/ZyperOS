@@ -481,6 +481,9 @@
 		if (!on) { reset(); state.action = defaultAction(selected()); state.actionByHand = false; }
 		render();
 	};
+	// (from the finished page: back to Add Files with the migration over; and its files again, onto a card ZyperOS is on by now)
+	window.zMigOff = () => { if (M.picked) { M.picked = M.later = false; reset(); } };
+	window.zMigAdd = () => { if (M.picked) M.install = false; };
 	function other() {
 		if (!M.adv) return;
 		unfill(); compOff(); window.zArt(0);
@@ -2851,7 +2854,6 @@
 		// (asked first: it can't be taken back)
 		del.addEventListener("click", () => backupAsk(srcName(M.from), b, () => invoke("import_backup_delete", { path: b.path }).then(() => { said.textContent = " Deleted."; keep.remove(); del.remove(); })
 			.catch((e) => { said.textContent = " " + sentence(String(e)); })));
-		document.querySelectorAll(".imp-bk-after").forEach((x) => x.remove());
-		$("finished-how").after(line);
+		state.endKeep = line;
 	});
 })();

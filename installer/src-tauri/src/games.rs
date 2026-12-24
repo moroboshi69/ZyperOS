@@ -2252,7 +2252,12 @@ pub struct Sent {
     pub bytes: u64,
     /// Games that couldn't be made or copied: name and why
     pub failed: Vec<(String, String)>,
+    /// Those of them not on the card, by their place in the list: what Try
+    /// Again copies
+    pub failed_at: Vec<usize>,
     pub stopped: bool,
+    /// Stopped by the player: the picks not sent
+    pub left: Vec<usize>,
     /// The card went away: the picks (by their place in the list) not sent
     pub card_removed: Option<Vec<usize>>,
     /// The card filled up: the picks not sent

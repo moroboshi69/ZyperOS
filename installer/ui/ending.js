@@ -51,7 +51,7 @@ const Ending = (() => {
 	// shaped by the mouth's two resonances opening fast and closing slower.
 	// `p` its pitch, `len` its length in seconds, `f1`/`f2` the mouth's
 	// resonances, `rough` how throaty
-	function arf(ctx, out, at, p, len, f1, f2, rough) {
+	function arf(ctx, out, at, p, len, f1, f2, rough, rise = 1.3, fall = 0.62) {
 		const env = ctx.createGain();
 		env.gain.setValueAtTime(0.0001, at);
 		env.gain.exponentialRampToValueAtTime(1, at + 0.006);
@@ -65,8 +65,8 @@ const Ending = (() => {
 			o.type = "sawtooth";
 			o.detune.value = detune;
 			o.frequency.setValueAtTime(p * 0.9, at);
-			o.frequency.exponentialRampToValueAtTime(p * 1.3, at + len * 0.12);
-			o.frequency.exponentialRampToValueAtTime(p * 0.62, at + len);
+			o.frequency.exponentialRampToValueAtTime(p * rise, at + len * 0.12);
+			o.frequency.exponentialRampToValueAtTime(p * fall, at + len);
 			o.connect(voice);
 			o.start(at);
 			o.stop(at + len + 0.03);
@@ -133,18 +133,112 @@ const Ending = (() => {
 		// a big dog: two deep, throaty woofs
 		woof: { gain: 0.75, f1: 520, f2: 1150, rough: 1, out: [[0, 210, 0.28], [0.42, 190, 0.32]] },
 	};
-	// `size`: the dog's size, 1 as written; under 1 a bigger dog (lower voice
-	// and mouth, longer barks), over 1 a smaller one
+	// What he says, by his mood: the same dog and the same voice every time, said the way he feels. Each mood has a few ways of saying it, each a
+	// list of arfs: [when, pitch (1 is his own), length, how far it jumps up, how far it falls, how loud]. `rough`: how throaty; `gain`: how loud
+	const HE = { p: 400, gain: 0.4, f1: 750, f2: 1700, rough: 0.6 }, MOODS = {
+		// glad: "arf, arf, ARF!"
+		happy: { say: [
+			[[0, 0.95, 0.17, 1.3, 0.62], [0.24, 1.05, 0.16, 1.3, 0.62], [0.55, 1, 0.24, 1.3, 0.62]],
+			[[0, 0.92, 0.16, 1.25, 0.66], [0.24, 1.08, 0.16, 1.3, 0.7], [0.55, 1.1, 0.28, 1.22, 0.98]],
+			[[0, 1.05, 0.17, 1.35, 0.62], [0.24, 1.07, 0.16, 1.28, 0.6], [0.52, 0.9, 0.27, 1.2, 0.52]],
+			[[0, 0.9, 0.15, 1.22, 0.68], [0.22, 1.2, 0.17, 1.42, 0.64], [0.55, 0.98, 0.24, 1.26, 0.6]],
+			[[0, 1.03, 0.14, 1.4, 0.72], [0.2, 1.13, 0.13, 1.4, 0.72], [0.5, 1.02, 0.3, 1.48, 0.58]]] },
+		// here he comes: two, the second one up
+		hello: { say: [
+			[[0, 0.95, 0.15, 1.3, 0.7], [0.24, 1.15, 0.22, 1.35, 0.85]],
+			[[0, 1.1, 0.12, 1.3, 0.7], [0.18, 1.1, 0.22, 1.45, 0.7]],
+			[[0, 1.05, 0.24, 1.4, 0.62]]] },
+		// having the time of his life: quick and high
+		excited: { gain: 0.42, say: [
+			[[0, 1.15, 0.12, 1.35, 0.75], [0.16, 1.2, 0.12, 1.35, 0.75], [0.32, 1.28, 0.12, 1.4, 0.75], [0.54, 1.2, 0.2, 1.5, 0.65]],
+			[[0, 1.2, 0.11, 1.4, 0.8], [0.15, 1.1, 0.11, 1.3, 0.8], [0.3, 1.3, 0.24, 1.55, 0.7]],
+			[[0, 1.3, 0.1, 1.3, 0.8], [0.13, 1.25, 0.1, 1.3, 0.8], [0.34, 1.2, 0.11, 1.35, 0.8], [0.48, 1.35, 0.2, 1.5, 0.7]]] },
+		// a job well done: unhurried, and a big one to end on
+		proud: { gain: 0.44, say: [
+			[[0, 0.88, 0.17, 1.25, 0.68], [0.3, 0.98, 0.34, 1.35, 0.6]],
+			[[0, 0.85, 0.15, 1.2, 0.7], [0.2, 0.95, 0.15, 1.2, 0.7], [0.52, 1.02, 0.36, 1.3, 0.72]]] },
+		// a pat: short and soft
+		love: { gain: 0.24, rough: 0.3, say: [
+			[[0, 1.05, 0.13, 1.2, 0.85], [0.24, 1.18, 0.16, 1.3, 0.8]],
+			[[0, 1.2, 0.18, 1.35, 0.75]],
+			[[0, 1, 0.12, 1.2, 0.9], [0.17, 1.1, 0.12, 1.2, 0.9], [0.4, 1.22, 0.17, 1.3, 0.8]]] },
+		// what's that? something's there
+		alert: { rough: 0.8, gain: 0.46, say: [
+			[[0, 0.9, 0.16, 1.4, 0.6], [0.42, 0.95, 0.15, 1.4, 0.6], [0.62, 1, 0.18, 1.45, 0.6]],
+			[[0, 1, 0.14, 1.45, 0.6], [0.18, 1, 0.14, 1.45, 0.6], [0.6, 0.94, 0.2, 1.45, 0.58]]] },
+		// move it: he barks at a thing that won't
+		bossy: { rough: 0.75, gain: 0.45, say: [
+			[[0, 0.84, 0.18, 1.3, 0.55], [0.34, 0.84, 0.18, 1.3, 0.55], [0.68, 0.8, 0.24, 1.4, 0.5]],
+			[[0, 0.8, 0.2, 1.35, 0.55], [0.36, 0.9, 0.24, 1.4, 0.5]]] },
+		// a fight: low, rough, from the chest
+		fierce: { rough: 1, gain: 0.55, f: 0.85, say: [
+			[[0, 0.64, 0.24, 1.2, 0.6], [0.32, 0.68, 0.2, 1.3, 0.55], [0.58, 0.74, 0.3, 1.4, 0.5]],
+			[[0, 0.6, 0.34, 1.12, 0.8], [0.4, 0.78, 0.26, 1.5, 0.5]]] },
+		// he doesn't follow: one, going up at the end like a question
+		puzzled: { gain: 0.32, rough: 0.35, say: [
+			[[0, 0.95, 0.24, 1.05, 1.42]],
+			[[0, 0.88, 0.12, 1.15, 0.85], [0.34, 0.98, 0.24, 1.05, 1.45]]] },
+		// oh dear: low, soft, falling away
+		sorry: { gain: 0.24, rough: 0.35, f: 0.9, say: [
+			[[0, 0.8, 0.26, 1.05, 0.62]],
+			[[0, 0.84, 0.17, 1.08, 0.7], [0.34, 0.72, 0.3, 1.04, 0.62]]] },
+		// phew
+		relieved: { gain: 0.32, rough: 0.4, say: [
+			[[0, 1.02, 0.14, 1.25, 0.7], [0.26, 0.86, 0.34, 1.12, 0.55]],
+			[[0, 0.96, 0.34, 1.2, 0.52]]] },
+		// come back! longer ones, to carry
+		call: { gain: 0.46, say: [
+			[[0, 1.02, 0.3, 1.3, 0.85], [0.5, 1.1, 0.36, 1.35, 0.8]],
+			[[0, 0.95, 0.18, 1.3, 0.75], [0.26, 1.12, 0.4, 1.35, 0.85]]] },
+		// a pup who can't find anyone
+		lost: { gain: 0.34, rough: 0.25, f: 1.15, say: [
+			[[0, 1.42, 0.16, 1.2, 0.9], [0.3, 1.5, 0.22, 1.1, 1.2]],
+			[[0, 1.5, 0.2, 1.15, 1.15]]] },
+		// the size of a house
+		giant: { gain: 0.8, rough: 1, f: 0.66, say: [
+			[[0, 0.47, 0.42, 1.25, 0.6], [0.66, 0.44, 0.5, 1.25, 0.55]],
+			[[0, 0.42, 0.44, 1.2, 0.62], [0.66, 0.5, 0.5, 1.35, 0.55]]] },
+	};
+	// How he'll say it: never the same way twice running, and never quite the same. What he's doing is in it too: `run`, out of breath, so shorter and
+	// higher; `sit`, calmer. The list it gives has the times his mouth goes by
+	const said = {};
+	function say(mood = "happy", { size = 1, run = 0, sit = 0, place = "" } = {}) {
+		const m = MOODS[mood] || MOODS.happy, n = m.say.length, off = (v) => 1 + (Math.random() * 2 - 1) * v;
+		const k = said[mood] = said[mood] === undefined ? Math.floor(Math.random() * n) : n < 2 ? 0 : (said[mood] + 1 + Math.floor(Math.random() * (n - 1))) % n;
+		const s = Math.sqrt(size), whole = off(0.03), pace = off(0.05) * (run ? 0.86 : sit ? 1.06 : 1);
+		const out = m.say[k].map(([t, p, len, up, down, v = 1]) => ({ t: t * pace / s, p: HE.p * p * size * whole * off(0.02) * (run ? 1.07 : 1), len: len * off(0.06) * (run ? 0.84 : 1) / s, up: 1 + (up - 1) * off(0.15), down: down * off(0.04), v: v * off(0.08) * (sit ? 0.9 : 1) }));
+		const last = out[out.length - 1], f = (m.f || 1) * s;
+		return { mood, place, out, gain: m.gain || HE.gain, rough: Math.min(1, (m.rough || HE.rough) * (run ? 1.15 : 1)), f1: HE.f1 * f, f2: HE.f2 * f, end: last.t + last.len };
+	}
+	// how far open his mouth is `u` seconds in, 0 to 1
+	const mouthAt = (said1, u) => { let m = 0; for (const a of said1.out) if (u >= a.t && u < a.t + a.len) m = Math.max(m, Math.sin((u - a.t) / a.len * Math.PI)); return m; };
+	// Where he is: the way in to `out` for a voice in that place
+	function where(ctx, out, place, at, end) {
+		const vol = (v) => { const g = ctx.createGain(); g.gain.value = v; return g; }, pass = (type, f, q = 0.7) => { const b = ctx.createBiquadFilter(); b.type = type; b.frequency.value = f; b.Q.value = q; return b; };
+		const echo = (from, l) => { for (const [t, v, f] of l) { const d = ctx.createDelay(1); d.delayTime.value = t; from.connect(d).connect(pass("lowpass", f)).connect(vol(v)).connect(out); } };
+		const into = ctx.createGain();
+		if (place === "water") {	// muffled, with bubbles coming up after each
+			into.connect(pass("lowpass", 620, 2)).connect(vol(0.75)).connect(out);
+			for (let i = 0; i < 9; i++) { const o = ctx.createOscillator(), g = ctx.createGain(), t = at + Math.random() * (end + 0.35), f = 260 + Math.random() * 420; o.frequency.setValueAtTime(f, t); o.frequency.exponentialRampToValueAtTime(f * 2.1, t + 0.07); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.09, t + 0.012); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.08); o.connect(g).connect(out); o.start(t); o.stop(t + 0.1); }
+		} else if (place === "helmet") {	// over a radio
+			into.connect(pass("highpass", 520)).connect(pass("lowpass", 2300)).connect(grit(ctx, 3)).connect(vol(0.55)).connect(out);
+			const o = ctx.createOscillator(), g = ctx.createGain(), t = at + end + 0.05; o.frequency.value = 1500; g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.05, t + 0.005); g.gain.setValueAtTime(0.05, t + 0.07); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.09); o.connect(g).connect(out); o.start(t); o.stop(t + 0.1);
+		} else if (place === "cab") {	// behind glass, in a small box
+			const box = pass("lowpass", 1700); into.connect(box).connect(vol(0.75)).connect(out); echo(box, [[0.017, 0.5, 1500], [0.031, 0.3, 1200]]);
+		} else if (place === "hall") { into.connect(out); echo(into, [[0.09, 0.3, 2200], [0.19, 0.18, 1600], [0.31, 0.1, 1100]]);
+		} else if (place === "far") { into.connect(pass("lowpass", 1300)).connect(vol(0.5)).connect(out); echo(into, [[0.15, 0.16, 1000], [0.29, 0.09, 800]]);
+		} else into.connect(out);
+		return into;
+	}
+	// One bark at `at`. `style`: a mood, "yip" or "woof", or what `say` gave (for a mouth that moves with it); its length
 	function bark(ctx, out, at, style = "happy", size = 1) {
-		const b0 = BARKS[style] || BARKS.happy;
-		const b = { ...b0, f1: b0.f1 * Math.sqrt(size), f2: b0.f2 * Math.sqrt(size),
-			out: b0.out.map(([t, p, len]) => [t / Math.sqrt(size), p * size, len / Math.sqrt(size)]) };
-		const level = ctx.createGain();
+		const old = style === "yip" || style === "woof" ? BARKS[style] : null;
+		const b = old ? { ...old, f1: old.f1 * Math.sqrt(size), f2: old.f2 * Math.sqrt(size), out: old.out.map(([t, p, len]) => ({ t: t / Math.sqrt(size), p: p * size, len: len / Math.sqrt(size), up: 1.3, down: 0.62, v: 1 })) } : typeof style === "string" ? say(style, { size }) : style;
+		const last = b.out[b.out.length - 1], end = last.t + last.len, level = ctx.createGain();
 		level.gain.value = b.gain;
-		level.connect(out);
-		for (const [t, p, len] of b.out) arf(ctx, level, at + t, p, len, b.f1, b.f2, b.rough);
-		const last = b.out[b.out.length - 1];
-		return last[0] + last[2];
+		level.connect(where(ctx, out, b.place, at, end));
+		for (const a of b.out) { const v = ctx.createGain(); v.gain.value = a.v; v.connect(level); arf(ctx, v, at + a.t, a.p, a.len, b.f1, b.f2, b.rough, a.up, a.down); }
+		return end;
 	}
 
 	// One chiptune note: a square (or triangle) at `m` from `at` for `len`,
@@ -329,5 +423,5 @@ const Ending = (() => {
 		return barkAt - ctx.currentTime + bark(ctx, out, barkAt, style, size);
 	}
 
-	return { fade, bark, fanfare, play, whimper, dong, sad, BARKS: Object.keys(BARKS), TUNES: Object.keys(TUNES) };
+	return { fade, bark, say, mouthAt, fanfare, play, whimper, dong, sad, BARKS: Object.keys(BARKS), TUNES: Object.keys(TUNES) };
 })();

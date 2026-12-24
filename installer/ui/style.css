@@ -825,9 +825,6 @@ img.zy, .zy img { image-rendering: pixelated; display: block; }
 	50% { left: calc(100% - var(--zy-w, 170px)); transform: scaleX(-1); }
 	99.9% { left: 0; transform: scaleX(-1); }
 }
-.work-lane { margin: 0 auto 10px; height: 131px; --zy-w: 150px; }
-.work-lane.fast img { animation-duration: 3s; }
-.work-lane.still img { animation: none; left: 50%; transform: translateX(-50%); }
 @media (prefers-reduced-motion: reduce) { .pace img { animation: none; } }
 
 /* The cards, each its own raised card: an SD card's shape (lime on one with
@@ -1066,39 +1063,6 @@ h1 { margin: 0 0 4px; font-size: var(--title); font-weight: 600; }
 .lead { margin: 4px 0 6px; max-width: 480px; color: var(--text-soft); }
 .lead.bad { color: var(--warning); }
 
-/* Zyper for the moment that matters: he hops in, once (DESIGN.md 8.3 and
- * 10), or looks the other way with his tongue in when it failed. Pixel art
- * on cells of 4 px, the File Transfer page's stills laid over each other,
- * one shown at a time; he moves by whole cells, so the hop steps (step-end):
- * 16 px up, 4 cells, on a sine, then the landing's still. In Beard he casts
- * focus-small, as everything there is lifted */
-.zyper {
-	position: relative;
-	width: 120px;
-	height: 116px;
-	margin-bottom: 14px;
-}
-.zyper img {
-	position: absolute;
-	inset: 0;
-	width: 100%;
-	height: 100%;
-	visibility: hidden;
-	filter: drop-shadow(0 8px 10px rgba(var(--ink-rgb), 0.18));
-}
-@media (prefers-color-scheme: dark) { .zyper img { filter: none; } }
-.zyper .rest, .zyper.tilt .wrong { visibility: visible; }
-.zyper.tilt .rest { visibility: hidden; }
-.zyper.hop { animation: hop var(--zyper-hop) step-end 2; }
-.zyper.hop .rest { animation: hop-rest var(--zyper-hop) step-end 2; }
-.zyper.hop .land { animation: hop-land var(--zyper-hop) step-end 2; }
-@keyframes hop {
-	2.9% { translate: 0 -4px; } 8.8% { translate: 0 -8px; } 15.5% { translate: 0 -12px; }
-	24.4% { translate: 0 -16px; } 47.6% { translate: 0 -12px; } 56.5% { translate: 0 -8px; }
-	63.2% { translate: 0 -4px; } 69.1% { translate: 0 0; }
-}
-@keyframes hop-rest { 74.3% { visibility: hidden; } 97.8% { visibility: visible; } }
-@keyframes hop-land { 74.3% { visibility: visible; } 97.8% { visibility: hidden; } }
 
 /* ---- the review's card ------------------------------------------------- */
 
@@ -1364,24 +1328,6 @@ h1 { margin: 0 0 4px; font-size: var(--title); font-weight: 600; }
 .tp.play svg + svg, .tp.play.on svg:first-child { display: none; }
 .tp.play.on svg + svg { display: block; }
 .tp:disabled { opacity: 0.35; }
-#finished-rest, #finished-eject { margin-bottom: 8px; }
-/* Eject and Done trade the lime look once the card is out: one size either way */
-#finished-eject, #finished-back { padding: 10px 22px; }
-#finished-ejected { margin: 0 0 10px; }
-#finished-ejected.bad { color: var(--warning); }
-
-/* Games added: Zyper flying across through falling confetti, then the
- * summary, a box each: games added, room saved by compressing, time taken */
-.done-stage { position: relative; width: min(420px, 100%); height: 140px; margin: 0 auto 6px; overflow: hidden; }
-.done-stage .done-fly { position: absolute; top: 4px; left: calc(50% - 75px); image-rendering: pixelated; animation: done-fly 3.2s ease-in-out infinite alternate; }
-@keyframes done-fly { from { transform: translate(-90px, 10px); } 50% { transform: translate(0, -2px); } to { transform: translate(90px, 12px); } }
-.confetti i { position: absolute; top: -10px; width: 6px; height: 10px; border-radius: 1px; opacity: 0.9; animation: confetti linear infinite; }
-@keyframes confetti { to { transform: translateY(160px) rotate(540deg); } }
-@media (prefers-reduced-motion: reduce) { .done-stage .done-fly, .confetti i { animation: none; } .confetti { display: none; } }
-.sum-grid { display: flex; gap: 10px; justify-content: center; margin: 10px 0 6px; }
-.sum-grid div { min-width: 110px; padding: 10px 12px; border: var(--frame) solid var(--edge); border-radius: var(--radius-row); background: var(--surface); }
-.sum-grid b { display: block; font-size: var(--title); font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; }
-.sum-grid span { font-size: var(--meta); color: var(--text-dim); }
 
 /* Please wait, while the games are looked through */
 .games-wait { display: flex; align-items: center; gap: 16px; margin: 12px 0; padding: 14px 18px; border-radius: var(--radius-panel); background: var(--ground); border: var(--frame) solid var(--edge); }
@@ -1512,23 +1458,6 @@ section[data-step=compress] #quality-card { margin: 0 0 10px; }
 #compress-list .sys.game:hover { background: linear-gradient(90deg, color-mix(in srgb, var(--sys) 24%, var(--surface)) 0, var(--surface) 180px); }
 .game-left { list-style: none; padding: 0; display: flex; flex-direction: column; gap: 4px; }
 .game-left li { padding: 7px 12px; font-size: var(--meta); color: var(--text-soft); }
-
-/* ---- Zyper's scenes on the working screen (scenes.js): a world 520 x 200,
-   its pieces placed from the bottom ----------------------------------- */
-.scene-lane { position: relative; flex-shrink: 0; width: min(520px, 100%); height: 200px; margin: 0 auto 10px; overflow: hidden; border-radius: var(--radius-row); }
-.scene-lane[hidden] { display: none; }
-.scene-lane .sp { position: absolute; image-rendering: pixelated; pointer-events: none; }
-.scene-lane .bit { position: absolute; width: 5px; height: 5px; z-index: 5; }
-.scene-lane .hole { position: absolute; bottom: 18px; height: 7px; border-radius: 50%; background: #20160c; box-shadow: inset 0 2px 0 #0c0805; z-index: 3; }
-.scene-lane .pile { position: absolute; bottom: 20px; background: #8a5a2b; border-radius: 50% 50% var(--radius-chip) var(--radius-chip) / 100% 100% var(--radius-chip) var(--radius-chip); box-shadow: inset -3px -2px 0 #6b431f; z-index: 3; }
-.scene-lane .paper-flat { position: absolute; bottom: 20px; z-index: 4; width: 96px; height: 58px; background: #e9e4d6; border: 3px solid #2b2d2c; padding: 3px 5px; color: #222; font: 700 7px/1.15 Georgia, serif; transform-origin: 50% 100%; }
-.scene-lane .paper-flat b { display: block; font: 900 10px/1 Georgia, serif; text-align: center; border-bottom: 2px solid #222; padding-bottom: 2px; margin-bottom: 3px; letter-spacing: .5px; }
-.scene-lane .paper-flat em { display: block; font: 900 9px/1.1 system-ui, sans-serif; font-style: normal; text-transform: uppercase; }
-.scene-lane .paper-flat i { display: block; height: 3px; background: #b9b3a3; margin: 3px 0 0; }
-.scene-lane .line { position: absolute; height: 2px; background: #b9b3a3; transform-origin: 0 50%; }
-.scene-lane .drop { position: absolute; width: 4px; height: 6px; border-radius: 2px; z-index: 6; }
-.scene-lane .zz { position: absolute; color: var(--accent-ink); font: 700 12px system-ui, sans-serif; z-index: 7; }
-.scene-lane .tally { position: absolute; z-index: 8; right: 8px; top: 6px; font-size: var(--meta); color: #2b2d2c; background: #ffffffaa; padding: 1px 6px; border-radius: var(--radius-chip); }
 
 /* ---- The games page's top row: where the games are, and beside them
    their covers and videos (a pane of switches, a line each) ----------- */
@@ -1668,7 +1597,7 @@ section[data-step=compress] #quality-card { margin: 0 0 10px; }
 .lane-rows[hidden] { display: none; }
 .lane-rows .q-row .q-st { min-width: 80px; }
 /* Add games has its panels in place of the bar and Zyper's lane */
-#working.games > .bar, #working.games #work-lane, #working.games #scene-lane { display: none; }
+#working.games > .bar, #working.games #scene-lane { display: none; }
 .lane-bar.busy > div { width: 30% !important; animation: busy 1.1s ease-in-out infinite alternate; }
 
 /* Sessions: the launch's question over the page, the quiet link on the
@@ -2094,10 +2023,6 @@ section[data-step=compress] #quality-card { margin: 0 0 10px; }
 /* Auto-play on the player bar, at its right end; the name column gives way */
 #player .player-tx { flex: 0 1 280px; }
 .auto-play { display: inline-flex; flex: none; align-items: center; gap: 7px; font-size: var(--meta); color: var(--text-soft); white-space: nowrap; }
-/* The finished page: what to do next on its own line, under the details */
-#finished #finished-what { margin-bottom: 0; }
-#finished .finished-how { margin-top: 8px; }
-#finished .finished-how:empty { display: none; }
 
 /* ---- New Install: ZyperOS installed while the files are chosen (agreed 2026-12-18) ---- */
 /* Every ring on the line at the top left pulses while its job runs */
@@ -2130,21 +2055,9 @@ section[data-step=compress] #quality-card { margin: 0 0 10px; }
 .cz-pop .cz-row select { width: 150px; font: inherit; }
 /* The progress page's ZyperOS panel, over the two others */
 .zy-lane { width: min(760px, 100%); margin: 12px auto 0; text-align: left; box-sizing: border-box; }
-/* Zyper's scene strip in it, as wide as the install page had it; held
-   with its room once the install failed */
-/* (shorter than the install page's: the scenes stand on the ground, and
-   their sky gives way; the plane and the birds fly lower to fit) */
-/* The page fits its window: in a short one the ZyperOS scene gives way
-   first, down to a strip of its ground (the scene drawn from its bottom;
-   its height set by app.js, sceneFit), and once ZyperOS is installed or
-   failed its empty figures' line goes */
-#working .zy-lane #scene-lane { display: block; height: 150px; margin-bottom: 8px; }
 #working .zy-lane.over #zy-figs { display: none; }
-#working .zy-lane #scene-lane.kept { visibility: hidden; }
-/* A scene done and rested (scenes.js finish): nothing of it moves */
-#scene-lane.rested, #scene-lane.rested * { animation: none !important; }
 #zy-now.warn { color: var(--warning); white-space: normal; }
-#working.install :is(#steps, #work-lane) { display: none; }
+#working.install #steps { display: none; }
 #working.install-wait :is(#phase, #detail), #working.install-wait > .bar { display: none; }
 /* Copying waits for ZyperOS: no bars, no figures */
 #lane-copy.held .lane-bars, #lane-copy.held #copy-figs { visibility: hidden; }

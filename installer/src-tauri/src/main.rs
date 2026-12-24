@@ -3579,8 +3579,15 @@ fn add_games(
                     }
                 }
                 games::Sending::There => sent.already_there += 1,
-                games::Sending::Failed(e) => sent.failed.push((it.name.clone(), e)),
-                games::Sending::Stopped => return false,
+                games::Sending::Failed(e) => {
+                    sent.failed.push((it.name.clone(), e));
+                    sent.failed_at.push(i);
+                }
+                games::Sending::Stopped => {
+                    // (cut short, so still to copy)
+                    resolved.borrow_mut().remove(&i);
+                    return false;
+                }
                 games::Sending::CardGone => {
                     resolved.borrow_mut().remove(&i);
                     sent.card_removed = Some(Vec::new());
@@ -3675,6 +3682,7 @@ fn add_games(
                     jobs[i].let_go();
                     resolved.borrow_mut().insert(i);
                     sent.failed.push((jobs[i].name().to_string(), e));
+                    sent.failed_at.push(i);
                 }
             }
         }
@@ -3705,6 +3713,7 @@ fn add_games(
                 match m {
                     Made::Failed(i) => {
                         resolved.borrow_mut().insert(i);
+                        sent.failed_at.push(i);
                         total -= est(i).min(total);
                     }
                     Made::Item(it) => {
@@ -3719,10 +3728,12 @@ fn add_games(
                 }
             }
         }
-        // Stopped short, not by the player: the card gone or full. The rest
-        // not sent, named, and the compressing stopped too
-        if !going && !stopped() {
-            let rest: Vec<usize> = as_is.iter().chain(&to_make).copied().filter(|i| !resolved.borrow().contains(i)).collect();
+        // Stopped short: by the player, the card gone or the card full. The
+        // rest not sent, named, and the compressing stopped too
+        let rest: Vec<usize> = as_is.iter().chain(&to_make).copied().filter(|i| !resolved.borrow().contains(i)).collect();
+        if stopped() {
+            sent.left = rest;
+        } else if !going {
             match sent.card_removed {
                 Some(_) => sent.card_removed = Some(rest),
                 None => sent.card_full = Some(rest),

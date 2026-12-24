@@ -5,8 +5,7 @@ repository, before every build. None of them is kept in git (.gitignore):
 each one has a single home elsewhere, and this copies it from there.
 
     ui/fonts/menu.ttf, title.ttf, OFL.txt   Lexend, from design/fonts
-    ui/zyper.svg, zyper-wrong.svg, zyper-land.svg, mark.svg, mark-light.svg
-                                            Zyper and the lettering, from res/web
+    ui/mark.svg, mark-light.svg             the lettering, from res/web
                                             (design/tools/genzyper.py writes them there)
     ui/px/                                  the site's pixel icons the page shows, from
                                             site/pixel/icons, and the installer's own, from
@@ -64,9 +63,6 @@ PLAIN = {
     'fonts/menu.ttf': REPO / 'design' / 'fonts' / 'menu.ttf',
     'fonts/title.ttf': REPO / 'design' / 'fonts' / 'title.ttf',
     'fonts/OFL.txt': REPO / 'design' / 'fonts' / 'OFL.txt',
-    'zyper.svg': REPO / 'res' / 'web' / 'zyper.svg',
-    'zyper-wrong.svg': REPO / 'res' / 'web' / 'zyper-wrong.svg',
-    'zyper-land.svg': REPO / 'res' / 'web' / 'zyper-land.svg',
     'mark.svg': REPO / 'res' / 'web' / 'mark.svg',
     'mark-light.svg': REPO / 'res' / 'web' / 'mark-light.svg',
 }

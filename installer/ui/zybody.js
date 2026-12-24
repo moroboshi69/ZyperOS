@@ -4,7 +4,7 @@
 // -1 left, through 0 as he turns), paw (a paw put somewhere). zyBody(pose, ms) → { cells, mouth: [x, y] }
 "use strict";
 (() => {
-	const C = 84, R = 84, MX = 42, GR = 72, CELL = 3.2, BS = .76, PI = Math.PI;
+	let C = 84, R = 84, CAM = null; const MX = 42, GR = 72, CELL = 3.2, BS = .76, PI = Math.PI;
 	const NONE = 0, COAT = 1, CAP = 2, PINK = 3, BEARD = 4, INK = 5, TONGUE_ = 6, OUT = 7, CAPE_ = 9, CAPE_IN = 10;
 	const BODY = [[-50, -14], [-46, -27], [22, -30], [36, -18], [32, 2], [-34, 4], [-46, -2]], TAIL = [[-4, 2], [-9, -20], [-2, -23], [5, -1]], NECK = [[12, -28], [30, -50], [46, -42], [36, -14]];
 	const LEG_UP = [[-6, -3], [6, -3], [5, 18], [-5, 18]], LEG_LO = [[-5, 15], [5, 15], [6, 29], [9, 34], [-6, 34]], SKULL = [[-8, -10], [-4, -24], [20, -26], [28, -16], [28, 2], [-6, 4]];
@@ -20,7 +20,7 @@
 	let g = null;
 	function shape(m, p, color) {
 		const n = p.length, x = [], y = []; let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
-		for (const [a, b] of p) { const u = m[0] * a + m[2] * b + m[4], v = m[1] * a + m[3] * b + m[5]; x.push(u); y.push(v); if (u < x0) x0 = u; if (u > x1) x1 = u; if (v < y0) y0 = v; if (v > y1) y1 = v; }
+		for (const [a, b] of p) { let u = m[0] * a + m[2] * b + m[4], v = m[1] * a + m[3] * b + m[5]; if (CAM) { const q = u; u = CAM[0] * q + CAM[2] * v + CAM[4]; v = CAM[1] * q + CAM[3] * v + CAM[5]; } x.push(u); y.push(v); if (u < x0) x0 = u; if (u > x1) x1 = u; if (v < y0) y0 = v; if (v > y1) y1 = v; }
 		const c0 = Math.max(0, Math.floor(x0)), c1 = Math.min(C - 1, Math.floor(x1)), r0 = Math.max(0, Math.floor(y0)), r1 = Math.min(R - 1, Math.floor(y1));
 		for (let cy = r0; cy <= r1; cy++) for (let cx = c0; cx <= c1; cx++) { let k = 0;
 			for (const [qx, qy] of Q) { const px = cx + qx, py = cy + qy; let odd = false; for (let i = 0, j = n - 1; i < n; j = i++) if ((y[i] > py) !== (y[j] > py) && px < (x[j] - x[i]) * (py - y[i]) / (y[j] - y[i]) + x[i]) odd = !odd; if (odd) k++; }
@@ -82,7 +82,7 @@
 		const put = (k, x, up, w) => { const sr = sin(rock), cr = cos(rock), hx = HIP[k] * cr + 2 * sr, hy = HIP[k] * sr - 2 * cr, dx = HIP[k] + x - hx, dy = hip - bob - up - hy, l = toPaw(dx * cr + dy * sr, dy * cr - dx * sr); turn[k] = mix(turn[k], l[0], w); bend[k] = mix(bend[k], l[1], w); };
 		if (st > 0) { put(0, -5, 0, st); put(2, -4, 0, st); put(1, 18, 0, st); put(3, 20, 0, st); }
 		if (h.paw > 0) put(2, h.pawX, h.pawY, h.paw); if (h.hind > 0) put(3, h.hindX, h.hindY, h.hind);
-		let m = moved([1, 0, 0, 1, 0, 0], MX, GR - 1); m = sized(m, h.face / CELL, 1 / CELL); m = moved(m, 0, -h.jy); if (h.spin) m = moved(turned(moved(m, 0, -34), h.spin), 0, 34);
+		let m = moved([1, 0, 0, 1, 0, 0], MX, GR - 1); m = sized(m, h.face / CELL, 1 / CELL); if (h.suit && h.suit.bike) wear(m, "bike", now); m = moved(m, 0, -h.jy); if (h.spin) m = moved(turned(moved(m, 0, -34), h.spin), 0, 34);
 		m = sized(m, BS, BS * h.squash); m = turned(moved(m, -12 * bw - 4 * rc, -hip + bob), rock);
 		const on = h.suit || {};
 		leg(m, HIP[0], turn[0], bend[0] + BEND[0] * bw, true, on.cuff0); leg(m, HIP[1], turn[1], bend[1], true, on.cuff1);
@@ -90,19 +90,19 @@
 		const chest = sl > 0 ? sized(m, 1, 1 + .07 * h.breath * sl) : m; shape(chest, BODY, COAT); shape(chest, NECK, COAT); if (sl > .3) shape(m, NECK_LOW, COAT);
 		if (h.cape > 0) cape(m, h.cape, h.cape_fly, now);
 		leg(m, HIP[2], turn[2], bend[2] + BEND[2] * bw, false, on.cuff2); leg(m, HIP[3], turn[3], bend[3], false, on.cuff3);
-		if (on.key) wear(m, "key", now); if (on.box) wear(m, "box", now); for (const k of ["stripes", "wings", "pack", "scarf"]) if (on[k]) wear(m, k, now);
+		if (on.key) wear(m, "key", now); if (on.box) wear(m, "box", now); for (const k of ["stripes", "wings", "pack", "scarf", "coat", "leather", "tutu", "floaty", "bow"]) if (on[k]) wear(m, k, now);
 		const hd = sized(turned(moved(m, 33 + 3 * sl, -43 + 17 * sl), -h.pitch * .55 - .06 * rn + h.duck * .12 + .16 * sl - (.3 + .3 * h.yawn) * bw + .05 * rc - .25 * fl - SIT_ROCK * .8 * st), 1.14, 1.14);
 		head(hd, h); for (const k of HATS) if (on[k]) { wear(hd, k, now); if (k !== "bubble" && k !== "crash") { const e = turned(moved(hd, 2, -24), h.ear * 1.2); shape(e, EAR, CAP); shape(e, EAR_PINK, PINK); } } if (on.antenna) wear(hd, "antenna", now); if (on.helmet) { wear(hd, "helmet", now); const e = turned(moved(hd, 2, -24), h.ear * 1.2); shape(e, EAR, CAP); shape(e, EAR_PINK, PINK); }
 		// (nothing under the ground he stands on)
-		if (h.jy <= 0 && !h.spin) g.fill(0, (GR - 1) * C);
+		if (h.jy <= 0 && !h.spin && !CAM) g.fill(0, (GR - 1) * C);
 		// a cell of the outline round him
 		const s = g.slice(); for (let i = 0; i < s.length; i++) if (!s[i]) { const c = i % C; if (c && s[i - 1] || c < C - 1 && s[i + 1] || s[i - C] || s[i + C]) g[i] = OUT; }
 		const tip = at(hd, 47, 3), top = at(hd, 6, -26), chestAt = at(m, 36, -12), rump = at(m, -50, -14), rel = ([x, y]) => [x - MX, GR - 1 - y];
-		return { cells: g, mouth: rel(tip), crown: rel(top), chest: rel(chestAt), rump: rel(rump), at: { helmet: rel(at(hd, 9, -13)), antenna: rel(at(hd, 7, -43)), box: rel(at(m, -11, -14)), key: rel(at(m, -30, -43)), cuff: rel(at(m, HIP[2], 18)) } };
+		return { cells: g, eye: at(hd, 22, -4), mouth: rel(tip), crown: rel(top), chest: rel(chestAt), rump: rel(rump), at: { helmet: rel(at(hd, 9, -13)), antenna: rel(at(hd, 7, -43)), box: rel(at(m, -11, -14)), key: rel(at(m, -30, -43)), cuff: rel(at(m, HIP[2], 18)) } };
 	}
 	const BREATHE = 2400;
 	// ---- his robot disguise: painted boxes, each a list of [shape, color] in the place it is worn
-	const METAL = 11, STEEL = 12, LAMP = 13, RED = 14, CARD = 15, YEL = 16, WHITE = 17, BLUE = 18, LEAF = 19, BROWN = 20, CARD_W = 21, HATS = ["hard", "bubble", "pirate", "wizard", "ninja", "shades", "alien", "feelers", "bobble", "sleuth", "crash"], sq = (x, y, w, h) => [[x, y], [x + w, y], [x + w, y + h], [x, y + h]];
+	const METAL = 11, STEEL = 12, LAMP = 13, RED = 14, CARD = 15, YEL = 16, WHITE = 17, BLUE = 18, LEAF = 19, BROWN = 20, CARD_W = 21, HATS = ["hard", "bubble", "pirate", "wizard", "ninja", "shades", "alien", "feelers", "bobble", "sleuth", "crash", "doctor", "chef", "party", "beanie", "wig", "nose", "mohawk", "glasses"], oval = (x, y, a, b) => Array.from({ length: 12 }, (_, i) => [x + a * cos(i / 6 * PI), y + b * sin(i / 6 * PI)]), sq = (x, y, w, h) => [[x, y], [x + w, y], [x + w, y + h], [x, y + h]];
 	const SUIT = {
 		helmet: () => [[[[-13, -32], [31, -32], [31, 1], [-13, 6]], METAL], [sq(-13, -32, 44, 5), STEEL], [sq(7, -17, 24, 14), INK], [sq(14, -13, 9, 8), LAMP], [sq(-9, -4, 5, 5), STEEL]],
 		antenna: (t) => [[sq(5, -44, 4, 12), STEEL], [sq(1, -53, 12, 11), t % 900 < 450 ? RED : METAL]],
@@ -124,12 +124,28 @@
 		sleuth: () => [[[[-14, -19], [30, -24], [22, -43], [-3, -43]], BROWN], [[[26, -27], [47, -19], [28, -18]], BROWN], [[[-10, -26], [-30, -15], [-10, -15]], BROWN], [sq(6, -48, 6, 6), CARD], [sq(-6, -31, 30, 3), CARD]],
 		hard: () => [[[[-11, -20], [-6, -36], [6, -43], [18, -40], [27, -24]], YEL], [[[-15, -18], [42, -26], [42, -21], [-14, -13]], YEL], [[[4, -45], [11, -45], [14, -24], [6, -23]], WHITE]],
 		crash: () => [[[[-13, -8], [-11, -29], [5, -40], [22, -36], [31, -18], [8, -15]], RED], [[[2, -39], [10, -40], [15, -17], [6, -15]], WHITE]],
+		party: () => [[[[-6, -27], [30, -33], [17, -72]], YEL], [[[-3, -34], [28, -40], [26, -47], [0, -42]], RED], [[[5, -51], [23, -55], [21, -62], [9, -59]], BLUE], [oval(17, -74, 7, 7), WHITE]],
+		bow: () => [[[[34, -14], [17, -27], [17, 0]], RED], [[[34, -14], [51, -27], [51, 0]], RED], [sq(21, -17, 5, 5), WHITE], [sq(43, -17, 5, 5), WHITE], [oval(34, -14, 6, 7), YEL]],
+		beanie: (t) => { const w = 25 * cos(t * .022); return [[[[-13, -23], [31, -30], [29, -42], [17, -50], [1, -49], [-11, -38]], BLUE], [[[-1, -26], [18, -29], [17, -50], [1, -49]], YEL], [[[6, -27], [12, -28], [12, -50], [6, -50]], RED], [[[-15, -21], [33, -28], [33, -34], [-15, -27]], RED], [sq(7, -60, 5, 11), STEEL], [[[9.5, -64], [9.5 + w, -67], [9.5 + w, -58], [9.5, -61]], LEAF], [[[9.5, -64], [9.5 - w, -67], [9.5 - w, -58], [9.5, -61]], YEL], [oval(9.5, -62, 4, 4), RED]]; },
+		glasses: () => { const { d = 0, arm = 0, shine = -1 } = zyBody.put || {}, mv = (l, x, y) => l.map(([p, c]) => [p.map(([a, b]) => [a + x, b + y]), c]), a = Math.max(d, arm), l = mv([[[[-9, -15], [41, -15], [41, -10], [-9, -10]], INK], [[[5, -14], [24, -14], [22, 1], [18, 3], [10, 3], [6, 0]], INK], [[[26, -14], [41, -14], [39, 0], [35, 2], [30, 1], [27, -2]], INK], [[[8, -1], [22, -4], [20, 1], [10, 1]], RED], [[[29, -2], [39, -5], [37, -1], [31, 0]], RED], [[[10, 0], [20, -2], [19, 1], [11, 1]], YEL], [[[9, -11], [13, -11], [10, -5], [7, -5]], WHITE], [[[29, -11], [32, -11], [30, -6], [28, -6]], WHITE]], 34 * d, 62 * d); if (shine >= 0 && shine <= 1) { const x = -2 + 40 * shine; l.push([[[x, -14], [x + 5, -14], [x + 1, 1], [x - 4, 1]], WHITE]); } return a >= 1 ? l : [...l, ...mv([[[[35, 4], [45, -3], [86, 62], [66, 72]], COAT], [oval(39, 1, 10, 8), BEARD], [[[33, 2], [36, 1], [37, 7], [34, 8]], CAPE_IN * 0 + CAP]], 34 * a, 62 * a)]; },
+		bike: (t) => { const k = t * .03, w = (x) => [[oval(x, -17, 18, 18), INK], [oval(x, -17, 11, 11), METAL], [oval(x, -17, 8, 8), INK], ...[0, 1].map((i) => { const c = cos(k + i * PI / 2), s = sin(k + i * PI / 2); return [[[x + 9 * c - 2 * s, -17 + 9 * s + 2 * c], [x + 9 * c + 2 * s, -17 + 9 * s - 2 * c], [x - 9 * c + 2 * s, -17 - 9 * s - 2 * c], [x - 9 * c - 2 * s, -17 - 9 * s + 2 * c]], METAL]; }), [oval(x, -17, 3, 3), YEL]], f = 14 + 12 * Math.abs(sin(t * .05)); return [[[[-64, -17], [-64 - f, -13], [-64, -8]], RED], [[[-64, -15], [-64 - f * .55, -13], [-64, -10]], YEL], ...w(-50), ...w(54), [[[-52, -20], [-8, -34], [-6, -27], [-50, -14]], STEEL], [[[-20, -34], [18, -36], [22, -14], [-16, -12]], METAL], [sq(-14, -31, 30, 3), INK], [sq(-13, -25, 31, 3), INK], [sq(-12, -19, 32, 3), INK], [[[-64, -17], [-6, -19], [-6, -12], [-64, -9]], STEEL], [[[31, -66], [38, -66], [58, -18], [51, -16]], STEEL], [[[-56, -50], [-14, -46], [-12, -36], [-48, -40]], INK], [[[-70, -48], [-54, -50], [-44, -40], [-50, -36]], RED], [[[-16, -46], [18, -53], [34, -46], [26, -34], [-14, -34]], RED], [[[-10, -42], [16, -48], [26, -44], [-8, -38]], YEL], [[[40, -38], [60, -40], [72, -28], [66, -26], [56, -34]], RED], [[[18, -72], [38, -69], [37, -64], [18, -67]], INK], [oval(43, -53, 7, 7), METAL], [oval(46, -53, 5, 6), YEL]]; },
+		mohawk: (t) => { const l = []; for (const [k, h, w] of [[RED, 1, 8], [YEL, .58, 5]]) for (let i = 0; i < 5; i++) { const x = -15 + i * 10, b = -29 - (i > 0 && i < 4 ? 4 : 0) - i * .8, f = h * ([20, 29, 33, 28, 18][i] + 7 * sin(t * .016 + i * 1.9)); l.push([[[x - w, b + 5], [x + w, b + 4], [x + w * .5 - 4, b - f * .55], [x - 6 + 4 * sin(t * .012 + i), b - f]], k]); } return l; },
+		leather: () => [[[[-51, -31], [28, -37], [31, 9], [-49, 11]], INK], [[[14, -36], [28, -37], [31, -14], [20, -20]], STEEL], [sq(-46, -27, 5, 5), METAL], [sq(-34, -28, 5, 5), METAL], [sq(-22, -29, 5, 5), METAL], [sq(-10, -30, 5, 5), METAL], [[[-34, 2], [-26, -14], [-22, -6], [-16, -18], [-8, 1]], RED], [[[-28, 2], [-23, -5], [-18, -8], [-13, 1]], YEL]],
+		wig: (t) => { const b = sin(t * .01) * 1.5; return [[oval(-17, -14 + b, 13, 13), PINK], [oval(-15, -32 - b, 14, 14), RED], [oval(-2, -47 + b, 15, 14), YEL], [oval(17, -50 - b, 15, 14), LEAF], [oval(33, -39 + b, 12, 12), BLUE]]; },
+		nose: () => [[oval(51, -7, 9, 9), RED], [sq(47, -13, 4, 4), WHITE]],
+		tutu: (t) => { const l = [], b = sin(t * .012) * 3; for (const [y, k, r] of [[20, WHITE, 0], [13, PINK, 5]]) for (let i = 0; i < 6; i++) { const x = -52 + i * 13 + r; l.push([[[x + 4, -12], [x + 12, -12], [x + 17, y + (i % 2 ? b : -b)], [x - 3, y + (i % 2 ? -b : b)]], k]); } l.push([sq(-49, -16, 74, 6), RED]); return l; },
+		floaty: () => [[[[-52, -14], [-44, -20], [30, -21], [40, -14], [41, 0], [33, 9], [-46, 10], [-55, 0]], YEL], [[[-46, -16], [30, -17], [31, -13], [-47, -12]], WHITE], [oval(50, -21, 14, 13), YEL], [[[62, -24], [76, -18], [61, -13]], RED], [sq(51, -26, 5, 5), INK]],
+		chef: () => [[[[-12, -24], [27, -31], [27, -42], [-13, -35]], WHITE], [[[-13, -35], [27, -42], [35, -52], [29, -64], [14, -68], [-4, -66], [-19, -57], [-20, -44]], WHITE], [[[-3, -39], [1, -40], [-1, -56], [-5, -55]], CARD_W], [[[12, -41], [16, -42], [17, -58], [13, -57]], CARD_W], [[[-12, -26], [27, -33], [27, -30], [-12, -23]], CARD_W]],
+		doctor: () => [[sq(-14, -26, 44, 6), WHITE], [[[12, -46], [26, -46], [31, -39], [31, -30], [26, -23], [12, -23], [7, -30], [7, -39]], METAL], [sq(15, -39, 8, 9), INK]],
+		coat: () => [[[[-51, -31], [28, -37], [31, 9], [-49, 11]], WHITE], [[[-51, -31], [-46, -31], [-44, 11], [-49, 11]], CARD_W], [sq(-22, -22, 5, 17), RED], [sq(-28, -16, 17, 5), RED], [[[20, -38], [26, -38], [20, -10], [14, -10]], INK], [sq(11, -11, 11, 10), METAL], [sq(12, 2, 14, 3), CARD_W]],
 		cuff: () => [[[[-8, 12], [8, 12], [9, 28], [-8, 28]], METAL], [sq(-8, 18, 17, 4), STEEL]],
 	};
 	const wear = (m, k, t) => { for (const [p, c] of SUIT[k](t)) shape(m, p, c); };
 	// one of its parts by itself, off him: cells of a picture 40 a side, its middle in the middle
 	zyBody.part = (k, t) => { const was = g, ps = SUIT[k](t || 0), xs = ps.flatMap(([p]) => p.map((q) => q[0])), ys = ps.flatMap(([p]) => p.map((q) => q[1])), f = k === "helmet" || k === "antenna" ? 1.14 * BS / CELL : BS / CELL, cx = (Math.min(...xs) + Math.max(...xs)) / 2, cy = (Math.min(...ys) + Math.max(...ys)) / 2;
 		g = new Uint8Array(C * R); for (const [p, c] of ps) shape(moved(sized([1, 0, 0, 1, 42, 42], f, f), -cx, -cy), p, c); const s = g.slice(); for (let i = C; i < s.length - C; i++) if (!s[i] && (s[i - 1] || s[i + 1] || s[i - C] || s[i + C])) g[i] = OUT; const out = g; g = was; return { cells: out, h: (Math.max(...ys) - Math.min(...ys)) * f + 2 }; };
+	// seen through a camera: `cam` maps his cells to a picture cols by rows, so closer in there is more of him to see, not bigger squares
+	zyBody.film = (h, now, cam, cols, rows) => { const c0 = C, r0 = R; C = cols; R = rows; CAM = cam; const o = zyBody(h, now); C = c0; R = r0; CAM = null; return o; };
 	globalThis.zyBody = zyBody; Object.assign(zyBody, { REST, C, R, MX, GR });
 })();
 // his cells' colors, the cape's and the disguise's after his own (zypermark.h's ZS_RGB, the accent)

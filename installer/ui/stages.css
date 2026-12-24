@@ -533,7 +533,7 @@ body.su #cards .su-card.wide { grid-column: span 2; flex-direction: row; align-i
 #working.rn { align-items: stretch; text-align: left; padding-top: 4px; } #working.rn > h1, #working.rn > #working-card { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); }
 #rn { flex: none; } #rn .wf-in > * { margin-left: 48px; }
 #rn-line { text-align: center; } #rn-line[hidden] { display: none; } #rn-line > * { margin-left: auto; margin-right: auto; }
-#working.games #rn-line > .bar, #working.games #rn-line > #work-lane, #working.games #rn-line > #scene-lane, #working.install-wait #rn-line > .bar { display: none; }
+#working.games #rn-line > .bar, #working.games #rn-line > #scene-lane, #working.install-wait #rn-line > .bar { display: none; }
 #rn .zy-lane, #rn .lanes { width: auto; max-width: 760px; margin-top: 4px; margin-right: 0; } #rn .lane { padding-left: 0; } #rn .zy-lane .lane-head { display: none; }
 #rn .lanes.rn-over { display: none; } .rn-rec { margin: 4px 0 8px; color: var(--text-soft); line-height: 1.5; } .rn-rec:empty { display: none; }
 /* what wasn't copied: under its step, always out */
@@ -542,13 +542,9 @@ body.su #cards .su-card.wide { grid-column: span 2; flex-direction: row; align-i
 #rn .rn-warn .wf-n { background: none; border-color: var(--warning); color: var(--warning); } #rn .rn-warn .wf-a { color: var(--warning); }
 #rn .on.done .wf-n { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 /* the end, in the last step */
-#finished[hidden] { display: none; } #finished:not([hidden]) { display: flex; flex-direction: column; align-items: center; text-align: center; } #finished > * { max-width: 520px; margin-left: 0; margin-right: 0; } #finished > .sum-grid { order: -1; } #finished > .done-stage, #finished > .zyper { order: -2; } #finished > .sum-grid[hidden] { display: none; }
-.rn-acts { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin: 14px 0 0; } #finished .rn-acts > button { margin: 0; } #finished .rn-acts > [hidden] { display: none; } #finished > #finished-title { display: none; }
 @media (max-width: 700px) { #rn .wf-in > *, .rn-bad { margin-left: 0; } }
 /* the erase, the last step */
 #su .su-erase { margin-top: 10px; } #su .su-erase p { margin: 0 0 8px; } #su [data-su="erase"].on .wf-n { border-color: var(--warning); color: var(--warning); } #su .wf-in > .check { margin-top: 12px; } #su .wf-in > .sa-note { margin-top: 10px; }
-/* Zyper's install scene, nearer the size of the compressing and copying ones (the user, 2026-12-22) */
-#rn #scene-lane { zoom: .74; }
 /* (its figures' line keeps its room as the step rolls up: losing it there moved the panel twice at once) */
 #working.rn .zy-lane.over #zy-figs { display: flex; }
 /* a choice made in a window, on a line of its own in the steps: migrating, a rumble motor (setup.js, line) */
@@ -572,7 +568,7 @@ body.su #cards .su-card.wide { grid-column: span 2; flex-direction: row; align-i
 #rn .lanes { max-width: none; } #rn .lanes.one, #rn .lanes.rn-tall { grid-template-columns: 1fr; } #rn .lanes.one .lane-scene { zoom: 1.6; } #rn .lanes.rn-tall:not(.one) .lane-scene { zoom: 1.4; } #rn .lanes.rn-tall { gap: 0; }
 #rn :is(.lanes.one, .lanes.rn-tall) .lane-bars { grid-template-columns: 8em 1fr 11em; }
 /* what ZyperOS's step is doing, over its bar, and what that means under it: said with files waiting too */
-#rn #rn-line:not([hidden]) { display: flex; flex-direction: column; text-align: left; } #rn #rn-line > #steps { display: none; } #rn-line > * { order: 3; } #rn-line > #scene-lane, #rn-line > #work-lane { order: 1; } #rn-line > #phase { order: 2; } #rn-line > .bar, #rn-line > #phase, #rn-line > #detail { width: 100%; max-width: none; margin: 0 0 8px; box-sizing: border-box; } #rn-line > #detail { order: 4; }
+#rn #rn-line:not([hidden]) { display: flex; flex-direction: column; text-align: left; } #rn #rn-line > #steps { display: none; } #rn-line > * { order: 3; } #rn-line > #scene-lane { order: 1; } #rn-line > #phase { order: 2; } #rn-line > .bar, #rn-line > #phase, #rn-line > #detail { width: 100%; max-width: none; margin: 0 0 8px; box-sizing: border-box; } #rn-line > #detail { order: 4; }
 #working.rn:not(.install-wait):has([data-run="os"].on) #rn #rn-line :is(#phase, #detail) { display: block; }
 #rn .lanes.one.one { width: auto; }
 /* (the bees' styles hide them in a window under 760px, for a page that had no room; this one scrolls, and their place stayed empty) */

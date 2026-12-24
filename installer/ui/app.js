@@ -978,7 +978,7 @@ function installProgress(p) {
 	s.how = p.phase === "checking" || (p.phase === "formatting" && s.verify !== false && part >= 0.5) ? "check" : "write";
 	if (p.phase === "writing" && p.total) s.bytes = [p.done, p.total];
 	s.phase = p.phase;
-	if (state.screen === "working" && s.copy) scenes.progress(part * 100, SCENE_WHAT[p.phase]);
+	if (state.screen === "working" && s.copy) scenes.progress(s.f, p.phase === "writing" || p.phase === "checking" || p.phase === "formatting" ? p.done : 0, s.f);
 	renderStatus();
 	installPanel();
 }
@@ -990,8 +990,20 @@ function installEnd(f) {
 	s.over = true;
 	if (f.ok) { s.how = "done"; s.f = 1; }
 	else { s.how = "failed"; s.error = f.cancelled ? "Stopped." : sentence(f.message || "The card stopped answering."); }
+	if (s.copy && s.bytes) state.job.written = s.bytes[1];
 	if (f.ok && s.copy) return installGoOn();
-	if (!f.ok && s.copy && state.queue) send.stop("failed");
+	// (Save to Card was clicked, so its page is up: the page a job ends on says it; Back is Review)
+	if (s.copy) {
+		if (state.queue) send.stop("failed");
+		const job = { ...state.job, games: [] };
+		endBack = installBack;
+		state.finishedEject = null;
+		renderStatus();
+		installPanel();
+		present(f, job, null, null, f.cancelled ? { title: "Stopped", head: "ZyperOS is not installed", what: "The card has no system on it now, and no files were copied." }
+			: { title: "Installing ZyperOS failed", head: "The card is not ready to use", what: s.error + " No files were copied to it." });
+		return;
+	}
 	renderStatus();
 	installPanel();
 	render();
@@ -1148,10 +1160,8 @@ function cueTarget() {
 	const add = any(".go[data-sx-add], .go[data-mk-add]");
 	if (add) return add;
 	// Finished: Eject Card first, while the card can come out (green), then Done
-	const ej = $("finished-eject");
-	if (shown(ej) && !ej.disabled && ej.classList.contains("go") && ej.style.visibility !== "hidden") return ej;
-	const fin = $("finished-back");
-	if (shown(fin) && fin.textContent.trim() === "Done") return fin;
+	const end = any("#fin [data-eject].go:not(:disabled)") || any("#fin .fin-foot .go");
+	if (end) return end;
 	const next = $("next");
 	return shown(next) && !next.disabled && !next.classList.contains("erase") && !next.classList.contains("dl") ? next : null;
 }
@@ -1405,24 +1415,6 @@ function installBack() {
 }
 
 // The ZyperOS panel on the progress page, and Copying held for it
-// The ZyperOS scene as tall as the page leaves it, 64 to 150 px: what the
-// page would overflow its window by comes off the scene, never the words or
-// bars around it. Again when the window, the panels or the player change
-// size (a browser's own sizing counts the scene's full height as the least)
-const SCENE_MAX = 150, SCENE_MIN = 64;
-function sceneFit() {
-	const W = $("working"), sl = $("scene-lane");
-	if (W.hidden || $("zy-lane").hidden || !$("zy-lane").contains(sl)) return;
-	// (not while a height glides: its frames aren't the height to measure from; it fits again at the end)
-	if ([sl, $("zy-lane")].some((el) => el.getAnimations().some((x) => x.id === "glide-h" && x.playState === "running"))) return;
-	sl.style.height = SCENE_MAX + "px";
-	const over = Math.max(0, W.scrollHeight - W.clientHeight);
-	sl.style.height = Math.max(SCENE_MIN, SCENE_MAX - over) + "px";
-}
-new ResizeObserver(() => sceneFit()).observe($("working"));
-new ResizeObserver(() => sceneFit()).observe($("lanes"));
-new ResizeObserver(() => sceneFit()).observe($("zy-lane"));
-
 // A box whose height changes glides there on the shared spring, never jumps: the ZyperOS panel
 // losing its figures' line once installed, its scene fitted shorter when the copy panel comes
 function glideHeights(els, done) {
@@ -1443,7 +1435,7 @@ function glideHeights(els, done) {
 	});
 	for (const el of els) ro.observe(el);
 }
-glideHeights([$("zy-lane"), $("scene-lane")], () => sceneFit());
+glideHeights([$("zy-lane")]);
 // A box that glides to the height of what's in it, its inner box watched at its own height: watching the box itself
 // as it glides, its own animation resized it within the frame (a ResizeObserver loop, 2026-12-21)
 function glideTo(outer, inner) {
@@ -1490,18 +1482,12 @@ function installPanel() {
 	const mb = ["writing", "checking"].includes(s.phase) && s.part ? MB(s.part[0]) + " of " + MB(s.part[1]) + " MB" : "";
 	const m = s.moving, left = m && s.f > m[1] ? (Date.now() - m[0]) / 1000 * (1 - s.f) / (s.f - m[1]) : NaN;
 	set("zy-figs", failed || done ? "" : [mb, sofar((Date.now() - s.started) / 1000)].filter(Boolean).join(" · ") + eta(left));
-	// Zyper's scene for the install's phase, as the install page had it:
-	// bones while it's written, the hydrant while it's read back, the sock
-	// while the games partition is made; held still once it failed (its
-	// room kept, so nothing moves)
+	// The counters and Zyper's scenes for the install's phase (play.js): bones while it's written, the hydrant while
+	// it's read back, the sock while the games partition is made; the counters stay once it's over
 	const lane = $("scene-lane");
-	if (lane.parentElement !== $("zy-lane")) { $("zy-lane").prepend(lane); sceneFit(); }
-	// (ZyperOS installed: Zyper's round twice more, then the scene rests)
-	const kind = !stillZyper.matches && !failed && WORK_SCENE[s.phase || "writing"];
-	// (one installed before the page came up plays its rounds from the start)
-	if (kind && done) { if (!scenes.ctl) scenes.start(kind); scenes.finish(2); }
-	else if (kind) scenes.start(kind); else scenes.stop();
-	lane.classList.toggle("kept", !kind);
+	if (lane.parentElement !== $("zy-lane")) { $("zy-lane").prepend(lane); }
+	if (!failed && !(done && scenes.on)) scenes.start(WORK_SCENE[s.phase || "writing"]);
+	if (failed || done) scenes.finish();
 	// Copying waits for ZyperOS: no bars, nothing copied
 	const held = !done;
 	$("lane-copy").classList.toggle("held", held);
@@ -1518,8 +1504,6 @@ function installPanel() {
 // ZyperOS panel is done with it
 function sceneHome() {
 	const lane = $("scene-lane");
-	lane.classList.remove("kept");
-	lane.style.height = "";
 	if (lane.parentElement !== $("working")) $("steps").after(lane);
 }
 
@@ -8826,10 +8810,8 @@ async function refresh() {
 	if (state.opening) return;
 	// One look at a time: a look that takes longer than the two seconds
 	// between them is waited for, not piled on
-	// The finished screen of a send the card's removal stopped looks too,
-	// for the card coming back
-	// (on the finished page: the card the Eject is for, taken out without it)
-	const waiting = () => (state.screen === "finished" && (state.games.rest || (state.finishedEject && !state.finishedEject.done)))
+	// (the finished page too: how full the card is, one taken out, one put back)
+	const waiting = () => state.screen === "finished"
 		|| (state.screen === "working" && state.chain);
 	if ((state.screen !== "main" && !waiting()) || state.looking) return;
 	state.looking = true;
@@ -8840,8 +8822,7 @@ async function refresh() {
 	if (waiting()) {
 		state.cards = cards;
 		if (state.chain) return chainCard(cards.find((c) => c.id === state.chain.job.card.id));
-		renderRest();
-		ejectRender();
+		zEnd.cards();
 		return;
 	}
 	if (state.screen !== "main") return;
@@ -9128,7 +9109,7 @@ $("next").addEventListener("click", next);
 // The clicks that start adding games, any of them making a .hive: the sound
 // woken by them (musicWake), as WebKit asks, for the music to start itself
 document.addEventListener("click", (e) => {
-	const starts = (state.screen === "main" && state.step === "review") || e.target.closest("#games-ask, #finished-rest");
+	const starts = (state.screen === "main" && state.step === "review") || e.target.closest("#games-ask, #fin [data-rest]");
 	if (starts && state.games.scan && picked().some((x) => x.make === "hive")) musicWake();
 }, true);
 $("back").addEventListener("click", back);
@@ -9136,7 +9117,7 @@ $("back").addEventListener("click", back);
 // ---- screens -------------------------------------------------------------
 
 function show(name) {
-	for (const s of ["main", "working", "finished"]) $(s).hidden = s !== name;
+	for (const s of ["main", "working"]) $(s).hidden = s !== name;
 	$("bottom").hidden = name === "finished";
 	if (name !== "working") { musicFadeOut(); scenes.stop(); }
 	if (name === "working") compressPaused = false;
@@ -9439,7 +9420,10 @@ async function begin(then) {
 		// The rest of a send the card's removal stopped, as asked then
 		const rest = state.games.rest;
 		state.games.rest = null;
-		if (rest) c.games = c.games.filter((x) => rest.picks.some((p) => p.id === x.id));
+		if (rest) {
+			rest.picks = rest.picks.filter((p) => c.games.some((x) => x.id === p.id));
+			c.games = rest.picks.map((p) => c.games.find((x) => x.id === p.id));
+		}
 		const r = state.session.resume;
 		const resume = r && r.carry ? { reuse: resumeMakesSame() } : null;
 		picks = rest ? rest.picks : await askGames(card, c, resume);
@@ -9465,6 +9449,7 @@ async function begin(then) {
 		verify: c.action === "fresh" ? state.verifyData : true };
 	state.games.copied = null;
 	state.migrated = null;
+	state.endKeep = null;
 	state.avDone = 0;
 	state.job.started = Date.now();
 	// (the whole run's start: a New Install's write, then its games, is one run)
@@ -9576,45 +9561,15 @@ const WORDS = {
 		"Formats the remaining space on the card as ZYPEROS, writes ZyperOS's files to it, and reads them back to verify."],
 };
 
-// Zyper on the working screen, doing what the installer is: running for
-// what comes from the internet, carrying the card while it is written, a
-// game while games are copied, walking while things are checked, wagging
-// over box art. Lying down, tired, while there is a long way to go
-const WORK_ZYPER = {
-	downloading: "run", fetching: "run", pmdownload: "run",
-	writing: "carry-card", formatting: "carry-card", seed: "carry-card", pico8: "carry-card", pmcopy: "carry-card",
-	gamecopy: "carry-game", gameart: "wag", migrating: "carry-game",
-};
-// A scene of his for each long wait (scenes.js): the paper fetched while
-// something downloads, a bone buried while the card is written, the hydrant
-// inspected while it is read back, a sock stolen while the games partition
-// is made. The
-// paper's headline names what is downloading. Adding games has its queue
-// here, and the bees and Zyper in the bottom bar
+// What the installer is at, for Zyper's scenes and the counters over the bar (play.js): the paper fetched while something
+// downloads, a bone buried while the card is written, the hydrant inspected while it is read back, a sock stolen while the
+// games partition is made
 const WORK_SCENE = {
 	downloading: "paper", fetching: "paper", pmdownload: "paper",
 	writing: "bone", seed: "bone", pico8: "bone", pmcopy: "bone",
 	reading: "hydrant", verifying: "hydrant", checking: "hydrant", pico8check: "hydrant", pmcheck: "hydrant",
 	formatting: "sock",
 };
-const SCENE_WHAT = { downloading: "ZYPEROS", fetching: "WI-FI FILES", pmdownload: "PORTMASTER" };
-const TIRED_AFTER = 10 * 60;   // seconds left
-function workZyper(phase, left) {
-	// a scene where there is one (none for those who'd rather nothing moved)
-	const kind = !stillZyper.matches && WORK_SCENE[phase];
-	$("work-lane").hidden = !!kind;
-	if (kind) return scenes.start(kind);
-	scenes.stop();
-	const pose = left > TIRED_AFTER ? "tired" : WORK_ZYPER[phase] || "walk";
-	const zy = $("work-zy");
-	if (zy.dataset.zy === pose) return;
-	zy.dataset.zy = pose;
-	zy.setAttribute("src", "zyper/" + pose + "-0.svg");
-	const lane = $("work-lane");
-	lane.classList.toggle("still", pose === "tired" || pose === "wag");
-	lane.classList.toggle("fast", pose === "run");
-}
-
 function progress(p) {
 	if (state.opening) return openProgress(p);
 	if (state.install && !state.install.over && INSTALL_PHASES[p.phase]) return installProgress(p);
@@ -9625,7 +9580,7 @@ function progress(p) {
 		if (p.phase === "gamecopy" && p.done > 0) job.wrote = true;
 		return laneProgress(p);
 	}
-	workZyper(p.phase, 0);
+	scenes.start(WORK_SCENE[p.phase] || "bone");
 	if (p.phase !== job.phase) {
 		job.phase = p.phase;
 		job.samples = [];
@@ -9642,7 +9597,10 @@ function progress(p) {
 	if (p.phase === "writing" || p.phase === "checking" || p.phase === "formatting" || (p.phase === "gamecopy" && p.done > 0)) job.wrote = true;
 	const part = p.total ? p.done / p.total : 0;
 	bar.style.width = part * 100 + "%";
-	scenes.progress(part * 100, SCENE_WHAT[p.phase]);
+	// (the counters: this phase's part, its bytes, and the whole's. The migration's files are counted, not weighed)
+	const span = INSTALL_PHASES[p.phase];
+	job.whole = Math.max(job.whole || 0, job.action === "games" || job.action === "drive" ? part : span && span[1] ? span[0] + (span[1] - span[0]) * part : 0);
+	scenes.progress(part, p.phase === "migrating" ? 0 : p.done, job.whole);
 	// The player's PICO-8, by its two files: copied (into Bios/PICO-8, or the
 	// image's boot partition), then read back from Bios/PICO-8
 	if (p.phase === "pico8" || p.phase === "pico8check") {
@@ -9688,7 +9646,6 @@ function progress(p) {
 		return;
 	}
 	const speed = rate(job, p.done);
-	if (speed > 0) workZyper(p.phase, (p.total - p.done) / speed);
 	const [verb, what] = WORDS[p.phase];
 	// The games partition's bytes go on, then are read back: said, as the
 	// MB count both (writer.rs's write_volume)
@@ -9786,7 +9743,8 @@ function workWhat() {
 // pause_compressing), and the bees with it; Stop still stops
 let compressPaused = false;
 const frolic = new Frolic($("make-scene"));
-const scenes = new Scenes($("scene-lane"));
+// (Zyper's part of the installing page: play.js fills it in, once it has loaded)
+const scenes = { on: false, kind: "", start() {}, progress() {}, finish() {}, stop() {} };
 $("pause").addEventListener("click", async () => {
 	const to = !compressPaused;
 	try { await invoke("pause_compressing", { paused: to }); } catch (e) { return; }
@@ -9901,7 +9859,7 @@ const FADE = 2;
 
 // A write or a send over, `won` or not: the music faded out over FADE
 // seconds and its list gone, then its ending, at once if no music was playing
-function musicFinale(won) {
+function musicFinale(won, quiet) {
 	const ctx = musicAudio();
 	if (ctx.state === "suspended") ctx.resume().catch(() => {});
 	const now = ctx.currentTime;
@@ -9911,7 +9869,7 @@ function musicFinale(won) {
 	// sound each few seconds was too much (the user, 2026-12-21)
 	const took = state.runStarted ? Date.now() - state.runStarted : 0;
 	state.runStarted = null;
-	if (!settings.sfx || took < 30000) return;
+	if (quiet || !settings.sfx || took < 30000) return took >= 30000;
 	if (won) Ending.play(ctx, ctx.destination, { ...ENDING, at });
 	else Ending.sad(ctx, ctx.destination, { ...FAILING, at });
 }
@@ -10871,60 +10829,6 @@ function copyWords(phase) {
 	return WORDS[phase][1] + (phase === "gamecopy" && state.games.checkCopies ? " Reads back each file and compares it before it is put in place." : "");
 }
 
-// The Done screen after games are added: Zyper flying through confetti, and
-// three boxes, games added, the room compressing saved (what they were less
-// what went on the card) where any was made, and the time it took
-function doneScene(job, sent) {
-	// (ZyperOS first, when it was installed with them)
-	const boxes = [...(job.installed && job.release ? [[job.release, "ZyperOS"]] : []),
-		[sent.copied.toLocaleString(), sent.copied === 1 ? "game added" : "games added"]];
-	if (sent.audio) boxes.push([sent.audio.toLocaleString(), sent.audio === 1 ? "audio or video file added" : "audio and video files added"]);
-	// (the games' and the audio's)
-	const saved = (sent.made ? sent.sourceBytes - sent.bytes : 0) + (sent.audioMade ? Math.max(0, sent.audioBytesBefore - sent.audioBytesAfter) : 0);
-	if (saved > 0) boxes.push([size(saved), "saved by compressing"]);
-	if (job.started) boxes.push([took(Date.now() - job.started), "start to finish"]);
-	doneTiles(boxes);
-}
-
-// ZyperOS installed or updated (or its update copied to a Flash Drive):
-// Zyper flies, with which ZyperOS, how much was written, and how long
-function systemScene(job) {
-	const boxes = [];
-	if (job.release) boxes.push([job.release, "ZyperOS"]);
-	if (job.written) boxes.push([size(job.written), job.action === "drive" ? "copied" : "written"]);
-	if (job.started) boxes.push([took(Date.now() - job.started), "start to finish"]);
-	doneTiles(boxes);
-}
-
-// The confetti, Zyper flying, and the tiles under the title: [value, what]
-function doneTiles(boxes) {
-	const colors = ["var(--mark)", "#f6b40f", "#7cc4e4", "#ff8a6e", "#c08cf0"];
-	const conf = $("confetti");
-	if (!conf.children.length) {
-		for (let i = 0; i < 26; i++) {
-			const p = document.createElement("i");
-			p.style.left = (i * 37) % 100 + "%";
-			p.style.background = colors[i % colors.length];
-			p.style.animationDuration = 2 + (i % 5) * 0.4 + "s";
-			p.style.animationDelay = (i % 7) * 0.3 + "s";
-			conf.append(p);
-		}
-	}
-	$("done-stage").hidden = false;
-	$("zyper").hidden = true;
-	const grid = $("finished-sum");
-	grid.replaceChildren(...boxes.map(([n, what]) => {
-		const d = document.createElement("div");
-		const b = document.createElement("b");
-		b.textContent = n;
-		const s = document.createElement("span");
-		s.textContent = what;
-		d.append(b, s);
-		return d;
-	}));
-	grid.hidden = false;
-}
-
 function took(ms) {
 	const s = Math.max(1, Math.round(ms / 1000));
 	return s < 60 ? s + " s" : s < 3600 ? Math.round(s / 60) + " min" : Math.floor(s / 3600) + " h " + Math.round(s % 3600 / 60) + " min";
@@ -11021,6 +10925,7 @@ function avStep(st) {
 
 function finish(f) {
 	if (state.opening) return openEnd(f);
+	endBack = endReview;
 	if (state.install && !state.install.over) return installEnd(f);
 	// ZyperOS on the card before this ended (a New Install's write done, its
 	// files after it): Back from a stop goes on to Add games, not the erase
@@ -11038,20 +10943,12 @@ function finish(f) {
 	if (job.action === "games") state.afterWrite = false;
 	// What the card has now, for Audio and Video's list
 	if (job.action === "games") state.av.for = undefined;
-	// The card, still in: the Eject button's (ejectRender), whatever the end
+	// The card, still in: the Eject button's (endEject), whatever the end
 	const ejCard = job.card || selected();
 	state.finishedEject = ejCard ? { id: ejCard.id, flash: job.action === "drive" || !!ejCard.flash_drive, ok: !!f.ok, done: false, error: "" } : null;
-	const takeOut = job.action === "drive" || (ejCard && ejCard.flash_drive) ? "Eject the Flash Drive before you unplug the cable."
-		: "Eject the card before you remove it.";
-	const zy = $("zyper");
-	zy.classList.remove("hop", "tilt");
-	zy.hidden = false;
-	$("done-stage").hidden = true;
-	$("finished-sum").hidden = true;
-	$("finished-how").textContent = "";
-	const head = $("finished-head");
-	head.classList.remove("bad");
-	const where = THE[job.device] || "the handheld";
+	// The page it ends on (result.js, play.js): `head` and `what` for one that stopped, `lines` behind Details, `notes`
+	// always shown, and what was read of the folders, for the games to copy again
+	const say = { title: "", head: "", what: "", lines: [], notes: [], keep: state.endKeep, scan: state.games.scan };
 	const yours = job.pico8 ? "your " + p8(job.pico8.version) : "";
 	// Only an update's copies (into Bios/PICO-8, and PortMaster's file) are
 	// on the card before its write
@@ -11060,7 +10957,6 @@ function finish(f) {
 	const copiedLine = "Only " + copied.join(" and ") + (copied.length > 1 ? " were" : " was") + " copied.";
 	const sent = state.games.copied;
 	if (job.action === "games") {
-		const flash = job.card && job.card.flash_drive;
 		// What went, what was there, what failed
 		const parts = [];
 		if (sent && sent.copied) parts.push("Copied " + gamesN(sent.copied) + " (" + size(sent.bytes) + ")");
@@ -11089,10 +10985,10 @@ function finish(f) {
 		if (mig && mig.backups) parts.push(plural(mig.backups, "older save", "older saves") + " kept as .bak");
 		if (mig && mig.biosReplaced && mig.biosReplaced.length) parts.push(plural(mig.biosReplaced.length, "BIOS file", "BIOS files") + " replaced: the card's " + (mig.biosReplaced.length === 1 ? "was" : "were") + " the wrong size");
 		if (mig && mig.left.length) parts.push(plural(mig.left.length, "file", "files") + " left as the card had " + (mig.left.length === 1 ? "it" : "them"));
-		if (mig && mig.dreamcastFull && mig.dreamcastFull.length) parts.push(plural(mig.dreamcastFull.length, "Dreamcast save", "Dreamcast saves") + " not copied: the memory card is full");
-		if (mig && mig.dreamcastGames && mig.dreamcastGames.length) parts.push(plural(mig.dreamcastGames.length, "VMU game", "VMU games") + " not copied");
-		if (mig && mig.playstationFull && mig.playstationFull.length) parts.push(plural(mig.playstationFull.length, "PlayStation save", "PlayStation saves") + " not copied: memory card 2 is full");
-		if (mig && mig.unreadable && mig.unreadable.length) parts.push(plural(mig.unreadable.length, "picture", "pictures") + " not copied: cannot be read");
+		if (mig && mig.dreamcastFull && mig.dreamcastFull.length) say.notes.push(plural(mig.dreamcastFull.length, "Dreamcast save", "Dreamcast saves") + " not copied: the memory card is full");
+		if (mig && mig.dreamcastGames && mig.dreamcastGames.length) say.notes.push(plural(mig.dreamcastGames.length, "VMU game", "VMU games") + " not copied");
+		if (mig && mig.playstationFull && mig.playstationFull.length) say.notes.push(plural(mig.playstationFull.length, "PlayStation save", "PlayStation saves") + " not copied: memory card 2 is full");
+		if (mig && mig.unreadable && mig.unreadable.length) say.notes.push(plural(mig.unreadable.length, "picture", "pictures") + " not copied: cannot be read");
 		const failed = sent ? sent.failed : [];
 		// Games with no cover, and why: none that fits, or GitHub not reached
 		const noCover = sent && sent.noCover && sent.noCover.length ? " No box art for " + sent.noCover.map(([n, why]) => n + " (" + why + ")").join("; ") + "." : "";
@@ -11119,9 +11015,8 @@ function finish(f) {
 		makeRested = false;
 		frolic.stop();
 		if (f.ok) {
-			head.textContent = takeOut;
 			const biosOnly = sent && !sent.copied && !sent.audio && sent.bios && sent.bios.length;
-			$("finished-title").textContent = job.updated ? (sent && sent.copied ? "ZyperOS is updated and your games are copied" : "ZyperOS is updated")
+			say.title = job.updated ? (sent && sent.copied ? "ZyperOS is updated and your games are copied" : "ZyperOS is updated")
 				: job.installed ? "ZyperOS Installed"
 				: mig && mig.copied && !(sent && sent.copied) ? "Files Migrated"
 				: biosOnly && !p8z && !pmOn ? "The BIOS files are on the card"
@@ -11130,67 +11025,35 @@ function finish(f) {
 				: "Files Added";
 			// (changes made to the SD card: said first when they were all there was)
 			const cardLine = state.cardChangesMade && !(sent && (sent.copied || sent.audio)) ? plural(state.cardChangesMade, "SD card change made", "SD card changes made") + ". " : "";
-			$("finished-what").textContent = cardLine + (parts.length ? parts.join(" · ") : "") + failLine + biosLine + avLine + avAs + mediaLine + asWas + noCover;
-			// What to do next, on its own line
-			$("finished-how").textContent = (!sent || !sent.copied) && !(mig && mig.copied) ? ""
-				: job.updated ? "Insert the card in " + where + " and turn it on. The games, music and saves already on it are kept."
-				: job.installed ? "Insert the card in " + where + " and turn it on. It starts directly into ZyperOS's setup."
-				: flash ? "They're on their systems' shelves on " + where + "."
-				: "Insert the card in " + where + " and turn it on: the games are on their systems' shelves.";
-			// Games on the card: Zyper flies, and what it came to
-			if (sent && sent.copied) {
-				doneScene(job, sent);
-				zy.hidden = true;
-			} else if (mig && mig.copied) {
-				doneTiles([...(job.installed && job.release ? [[job.release, "ZyperOS"]] : []), [mig.copied.toLocaleString(), mig.copied === 1 ? "file copied" : "files copied"],
-					...(job.started ? [[took(Date.now() - job.started), "start to finish"]] : [])]);
-				zy.hidden = true;
-			}
+			say.lines = [(cardLine + parts.join(" · ")).trim(), failLine, biosLine, avLine, avAs, mediaLine, asWas, noCover].map((x) => x.trim()).filter(Boolean);
 			state.games.scan = null;
 			state.games.bios = {};
 			state.games.biosFound = [];
 			state.games.biosInfoFor = undefined;
 			for (const id in state.usage) delete state.usage[id];
 			state.games.biosSkip = new Set();
-			void zy.offsetWidth;
-			zy.classList.add(failed.length ? "tilt" : "hop");
 		} else if (sent && sent.cardFull) {
 			// The card filled up: stopped cleanly, the rest named
-			$("finished-title").textContent = "The card is full";
-			head.textContent = (parts.length ? parts.join(" · ") + " · " : "") + gamesN(sent.cardFull.length)
-				+ (sent.cardFull.length === 1 ? " was not" : " were not") + " copied: there's no room left for "
-				+ (sent.cardFull.length === 1 ? "it" : "them") + ". Make room on the card, or use a bigger one, and add "
-				+ (sent.cardFull.length === 1 ? "it" : "them") + " again.";
-			head.classList.add("bad");
-			$("finished-what").textContent = failLine.trim();
-			zy.classList.add("tilt");
+			say.title = "The card is full";
+			say.what = failLine.trim();
 		} else if (sent && sent.cardRemoved) {
 			// The card went away: when it is back, the rest can be sent
-			$("finished-title").textContent = "The card was removed";
-			head.textContent = (parts.length ? parts.join(" · ") + " · " : "") + gamesN(sent.cardRemoved.length)
-				+ (sent.cardRemoved.length === 1 ? " was not" : " were not") + " copied. Insert it again to continue.";
-			head.classList.add("bad");
-			$("finished-what").textContent = failLine.trim();
-			state.games.rest = { card: job.card.id, picks: sent.cardRemoved.map((i) => state.games.lastPicks[i]), job };
-			zy.classList.add("tilt");
+			say.title = "The card was removed";
+			say.what = failLine.trim();
 		} else {
-			$("finished-title").textContent = f.cancelled ? "Stopped" : "That did not work";
-			head.textContent = f.cancelled ? (parts.length ? "Stopped: " + parts.join(" · ") + "." : job.updated ? "ZyperOS is updated. No files were copied." : job.installed ? "ZyperOS is installed. No files were copied." : "Nothing was written.")
+			say.title = f.cancelled ? "Stopped" : "That did not work";
+			say.head = f.cancelled ? (parts.length ? "Stopped: " + parts.join(" · ") + "." : job.updated ? "ZyperOS is updated. No files were copied." : job.installed ? "ZyperOS is installed. No files were copied." : "Nothing was written.")
 				: f.message || "Something went wrong.";
-			head.classList.toggle("bad", !f.cancelled);
 			// (after an install or an update that ended before its files: chainEnd)
-			$("finished-what").textContent = !f.cancelled && !sent && !mig && (job.updated || job.installed)
-				? "ZyperOS is " + (job.updated ? "updated" : "installed") + ". No files were copied. Go back to add them."
-				: failLine.trim() + (failLine ? " " : "") + "A game cut short leaves nothing behind. Go back to add the remaining games.";
+			say.what = !f.cancelled && !sent && !mig && (job.updated || job.installed)
+				? "ZyperOS is " + (job.updated ? "updated" : "installed") + ". No files were copied."
+				: failLine.trim() + (failLine ? " " : "") + "A game cut short leaves nothing behind.";
 			// what was selected, kept for the folders' next read (applyScan): the
 			// games now on the card come back deselected, the rest as they were
 			const gs = state.games;
 			if (gs.scan) gs.keepOn = new Map(gs.scan.games.map((x) => [x.path, gs.on.has(x.id)]));
 			gs.scan = null;
-			if (!f.cancelled) zy.classList.add("tilt");
 		}
-		$("finished-back").textContent = f.ok ? "Done" : "Back";
-		renderRest();
 		// The downloads it took are on the card now
 		if (f.ok) for (const k of state.games.art.sent || []) state.games.art.dl.delete(k);
 		state.games.art.sent = [];
@@ -11203,66 +11066,48 @@ function finish(f) {
 		}
 		state.finishedOk = !!f.ok;
 		state.job = null;
-		// (stopped by the player: neither)
-		if (f.ok && (sent && sent.copied || mig && mig.copied) && !failed.length) musicFinale(true);
 		// Every game on the card (sent, or there already): nothing left to resume
 		if (f.ok && !failed.length) sessionMark(false);
-		else if (!f.ok && !f.cancelled) musicFinale(false);
-		ejectRender();
-		show("finished");
+		present(f, job, sent, mig, say);
 		return;
 	}
-	if (f.ok && job.action === "drive") {
-		// The card stays in the handheld, its Flash Drive ejected with the
-		// finished page's Eject
-		head.textContent = takeOut;
-		$("finished-title").textContent = "ZyperOS is ready to update";
-		$("finished-what").textContent = "On " + where + ", open MENU > System Update, choose Install, then Restart Now. "
-			+ "The games, music and saves are kept.";
-		systemScene(job);
-	} else if (f.ok) {
-		head.textContent = takeOut;
-		$("finished-title").textContent = job.action === "fresh" ? "ZyperOS Installed" : "ZyperOS is updated";
-		$("finished-what").textContent = "Insert the card in " + where + " and turn it on."
-			+ (job.action === "fresh" && job.later
-				? " The first start sets up the card in about a minute. Then insert the card here again and choose"
-					+ " Add games and files."
-				: job.action === "fresh" ? " It starts directly into ZyperOS's setup."
-				: " The games, music and saves are kept.")
-			+ (job.board ? " If the screen stays black, pick another " + (PANELS[job.device] ? "panel" : "board") + " and install again." : "");
-		systemScene(job);
+	if (f.ok) {
+		say.title = job.action === "drive" ? "ZyperOS is ready to update" : job.action === "fresh" ? "ZyperOS Installed" : "ZyperOS is updated";
+		if (job.action === "drive") say.notes.push("The games, music and saves are kept.");
+		if (job.action === "fresh" && job.later) say.notes.push("After the first start, insert the card here again and choose Add games and files.");
+		if (job.board) say.notes.push("If the screen stays black, pick another " + (PANELS[job.device] ? "panel" : "board") + " and install again.");
 	} else if (f.cancelled && onlyCopies) {
-		$("finished-title").textContent = "Stopped";
-		head.textContent = copiedLine;
-		$("finished-what").textContent = "The system on the card is unchanged. Go back to try again.";
+		say.title = "Stopped";
+		say.head = copiedLine;
+		say.what = "The system on the card is unchanged.";
 	} else if (f.cancelled && !job.wrote) {
-		$("finished-title").textContent = "Stopped";
-		head.textContent = "Nothing was written.";
-		$("finished-what").textContent = "The card is unchanged. Go back to try again.";
+		say.title = "Stopped";
+		say.head = "Nothing was written";
+		say.what = "The card is unchanged.";
 	} else if (f.cancelled) {
-		$("finished-title").textContent = "Stopped partway";
-		head.textContent = job.action === "fresh" ? "The card has no system on it now."
-			: "The card will not start until the update is finished.";
-		$("finished-what").textContent = job.action === "fresh" ? "Go back and install again to finish."
+		say.title = "Stopped partway";
+		say.head = job.action === "fresh" ? "The card has no system on it now" : "The card will not start until the update is finished";
+		say.what = job.action === "fresh" ? "Go back and install again to finish."
 			: "Go back and update again. The games, music and saves are still there.";
 	} else {
-		$("finished-title").textContent = "That did not work";
-		head.textContent = f.message || "Something went wrong.";
-		head.classList.add("bad");
-		$("finished-what").textContent = job.action === "drive" ? "Nothing of the update is left on the card. Go back to try again."
-			: job.wrote ? "Nothing on the card is to be trusted now. Go back and install again."
-			: onlyCopies ? copiedLine + " The system on the card is unchanged. Go back to try again."
-				: "Nothing was written to the card. Go back to try again.";
-		zy.classList.add("tilt");
+		say.title = "That did not work";
+		say.head = f.message || "Something went wrong.";
+		say.what = job.action === "drive" ? "Nothing of the update is left on the card."
+			: job.wrote ? "Nothing on the card is to be trusted now. Install again."
+			: onlyCopies ? copiedLine + " The system on the card is unchanged."
+				: "Nothing was written to the card.";
 	}
-	$("finished-back").textContent = f.ok ? "Done" : "Back";
 	state.finishedOk = !!f.ok;
 	state.job = null;
-	// The system written (an erase and install, or an update by card or by
-	// cable): the same ending as games added
-	if (["fresh", "update", "drive"].includes(job.action) && !f.cancelled) musicFinale(!!f.ok);
-	ejectRender();
+	present(f, job, null, null, say);
+}
+
+// The page a job ends on, put up: Done and Back go where endBack says
+function present(f, job, sent, mig, say) {
+	const loud = musicFinale(!!f.ok, true), e = { ...endOf(say, f, job, sent, mig), loud, keep: say.keep, sent, job, scan: say.scan };
+	state.end = e;
 	show("finished");
+	zEnd.present(e);
 }
 
 $("cancel").addEventListener("click", () => {
@@ -11275,66 +11120,77 @@ $("cancel").addEventListener("click", () => {
 	$("phase").textContent = "Stopping";
 	invoke("cancel");
 });
-// A send the card's removal stopped: once the card is back, Send the rest
-// (Beehive's), the games not copied, as they were asked about
-function renderRest() {
-	const r = state.games.rest;
-	const back = r && (state.cards || []).some((c) => c.id === r.card && c.volume);
-	$("finished-rest").hidden = !back;
-	if (back) $("finished-what").textContent = "The card is back: " + gamesN(r.picks.length) + " still to copy.";
-}
-// The finished page's Eject: the card still in, ejected when the player
-// says, the only eject there is. One that couldn't be says why, and stays
-function ejectRender() {
+// The finished page's Eject: the only eject there is, when the player says. One that could not be says why
+async function endEject() {
 	const e = state.finishedEject;
-	const there = !!e && !e.done && (state.cards || []).some((c) => c.id === e.id);
-	const b = $("finished-eject");
-	// Once ejected it keeps its room, so the page doesn't move
-	const ejected = !!e && e.done;
-	b.hidden = !there && !ejected;
-	b.style.visibility = ejected ? "hidden" : "";
-	// (the one look for a button at work: busyButton's two labels, the button as wide as the wider)
-	const said = e && e.flash ? ["Eject Flash Drive", "Ejecting…"] : ["Eject Card", "Ejecting…"];
-	if (b.querySelector(".bz-a")?.textContent !== said[0]) {
-		b.classList.add("bz");
-		b.replaceChildren(h("span", { class: "bz-a", text: said[0] }), h("span", { class: "bz-b", "aria-hidden": "true" }, h("i", { class: "spin" }), said[1]));
-	}
-	busySet(b, !!(e && e.busy));
-	b.classList.toggle("go", !!e && e.ok);
-	$("finished-back").classList.toggle("go", !there || !e.ok);
-	const note = $("finished-ejected");
-	const text = !e ? "" : e.error || (e.done && !e.ok ? (e.flash ? "The Flash Drive is ejected." : "The card is ejected.") : "");
-	note.hidden = !text;
-	note.textContent = text;
-	note.classList.toggle("bad", !!(e && e.error));
-}
-$("finished-eject").addEventListener("click", async () => {
-	const e = state.finishedEject;
-	if (!e || e.busy) return;
 	e.busy = true;
 	e.error = "";
-	ejectRender();
 	try {
 		await invoke("eject_card", { card: e.id });
 		e.done = true;
-		if (e.ok) $("finished-head").textContent = e.flash ? "Flash Drive ejected. You can unplug the cable." : "Card ejected. You can remove it now.";
 	} catch (err) {
 		e.error = sentence(String(err));
 	}
 	e.busy = false;
-	ejectRender();
-});
-$("finished-rest").addEventListener("click", () => {
-	state.step = "review";
+}
+
+// Its other buttons: the games not copied again, Manage SD Card, or the review. `leave` takes the page away, then goes there
+function endGo(kind, leave) {
+	const e = state.end, s = e.sent || {}, g = state.games;
+	if (kind === "failed") return leave(endBack);
+	// (the card as it is now: a New Install gave it a new name, and it is only added to from here, never erased again)
+	const same = () => {
+		state.cardId = e.job.card.id;
+		state.action = "games";
+		state.actionByHand = true;
+		state.eraseFor = null;
+		state.deviceOk = state.device;
+		if (e.job.installed && window.zMigAdd) window.zMigAdd();
+		g.scan = e.scan || g.scan;
+	};
+	if (kind === "full") return leave(() => {
+		same();
+		show("main");
+		if (migrationSend()) return go("imp-sum");
+		state.basic = false;
+		go("games");
+		g.view = "card";
+		render();
+	});
+	const at = kind === "again" ? s.failedAt : kind === "rest" ? s.left : s.cardRemoved, picks = at.map((i) => g.lastPicks[i]);
+	leave(() => {
+		same();
+		g.rest = { card: e.job.card.id, picks };
+		const f = flow(selected());
+		state.step = ["imp-review", "review", "summary"].find((x) => f.includes(x)) || "review";
+		show("main");
+		render();
+		begin();
+	});
+}
+
+// Add More Files: Add Files again, for the card just done
+function endMore() {
+	const e = state.end;
+	if (window.zMigOff) window.zMigOff();
+	state.deviceOk = state.device;
+	state.cardId = e.job.card.id;
+	state.action = "games";
+	state.actionByHand = true;
+	state.eraseFor = null;
+	state.games.rest = null;
+	state.reached = FLOW.indexOf("games");
+	state.step = "games";
 	show("main");
 	render();
-	begin();
-});
+	go("games");
+	refresh();
+}
 
 // Done: the next card, for the same handheld. Back (a stop, a problem): the
 // review again, every choice as it was
-$("finished-log").addEventListener("click", (e) => showLog(e.currentTarget));
-$("finished-back").addEventListener("click", () => {
+let endBack = endReview;
+function endReview() {
 	state.games.rest = null;
 	state.deviceOk = state.device;
 	if (state.finishedOk) {
@@ -11364,7 +11220,7 @@ $("finished-back").addEventListener("click", () => {
 	show("main");
 	render();
 	refresh();
-});
+}
 
 // ---- an image or a PICO-8 zip dropped on the window ----------------------
 
@@ -13417,11 +13273,16 @@ function demo() {
 					const est = (p) => made.includes(p) || ahead(p) ? G(p).bytes * (p.make === "hive" ? 0.19 : 0.65) : G(p).bytes;
 					let total = args.games.reduce((a, p) => a + est(p), 0), copied = 0, sentN = 0, mk = 0, mkDone = 0;
 					let cur = null, curAt = 0, makeOver = !made.length, copyOver = false, waiting = false;
-					const sent = { audio: 0, audioThere: 0, audioFailed: [], copied: 0, alreadyThere: 0, bytes: 0, failed: [], stopped: false, cardRemoved: null, cardFull: null, made: args.games.filter(ahead).length,
+					const sent = { audio: 0, failedAt: [], left: [], audioThere: 0, audioFailed: [], copied: 0, alreadyThere: 0, bytes: 0, failed: [], stopped: false, cardRemoved: null, cardFull: null, made: args.games.filter(ahead).length,
 						bios: (args.bios || []).map((b) => b.path.split("/").pop()), biosFailed: [], sourceBytes: 0,
 						media: args.media && args.games.length ? { entries: args.media.details ? 4 : 0, covers: args.media.covers ? 4 : 0, videos: args.media.videos ? 4 : 0, failed: [] } : null };
 					const end = () => {
-						if (stop) return emit1("finished", { ok: false, cancelled: true, message: "cancelled" });
+						if (stop) {
+							// (stopped: what is on the card stays, the rest named, as main.rs's send says it)
+							const at = [cur, ...ready, ...made.slice(mk)].filter(Boolean).map(job);
+							emit("games-copied", { ...sent, media: null, stopped: true, left: [...new Set(at)].sort((a, b) => a - b) });
+							return emit1("finished", { ok: false, cancelled: true, message: "cancelled" });
+						}
 						if (args.migration && !demo.migDone) {
 							// the old card's files, after the games (main.rs: migcopy::write)
 							const n = args.migration.items.length;
@@ -13431,7 +13292,7 @@ function demo() {
 						}
 						demo.migDone = false;
 						emit("games-copied", sent);
-						if (sent.cardFull) return emit1("finished", { ok: false, cancelled: false, message: "" });
+						if (sent.cardFull || sent.cardRemoved) return emit1("finished", { ok: false, cancelled: false, message: "" });
 						emit1("finished", { ok: true, cancelled: false, message: "" });
 					};
 					// After the games: two lists' covers and videos, a file at a
@@ -13501,6 +13362,19 @@ function demo() {
 							}
 							waiting = false;
 							cur = ready.shift(); curAt = 0;
+							// ?fail=some: one game not copied; ?fail=gone: the card taken out halfway, once each
+							if (q.get("fail") === "some" && !demo.failed && sentN === Math.floor(args.games.length / 2)) {
+								demo.failed = true; sentN++;
+								sent.failed.push([G(cur).name, "The file could not be read: it may be damaged."]); sent.failedAt.push(job(cur));
+								cur = null;
+								return setTimeout(copyTick, 120);
+							}
+							if (q.get("fail") === "gone" && !demo.failed && sentN === Math.floor(args.games.length / 2)) {
+								demo.failed = true; sent.media = null;
+								sent.cardRemoved = args.games.filter((p) => p === cur || ready.includes(p) || (made.includes(p) && made.indexOf(p) >= mk)).map(job);
+								copyOver = true;
+								return end();
+							}
 							if (q.get("fail") === "full" && sentN === Math.floor(args.games.length / 2)) {
 								sent.media = null;
 								sent.cardFull = args.games.filter((p) => p === cur || ready.includes(p) || (made.includes(p) && made.indexOf(p) >= mk)).map(job);
@@ -13577,7 +13451,7 @@ function demo() {
 					if (args.action === "games") {
 						demo.gameAt = demo.stageAt = null;
 						const skipped = args.games.filter((p) => demo.lastScan.games[p.id].card !== "new" && !p.overwrite).length;
-						emit("games-copied", { copied: args.games.length - skipped, alreadyThere: skipped, bytes: 3e9, failed: [],
+						emit("games-copied", { copied: args.games.length - skipped, alreadyThere: skipped, bytes: 3e9, failed: [], failedAt: [], left: [],
 							stopped: false, cardRemoved: null, made: made.length,
 							bios: (args.bios || []).map((b) => b.path.split("/").pop()), biosFailed: [], sourceBytes: 4.6e9,
 							media: args.media ? { entries: args.media.details ? 4 : 0, covers: args.media.covers ? 4 : 0, videos: args.media.videos ? 4 : 0, failed: [] } : null });

@@ -341,7 +341,7 @@ body.mk-small header.top .product { padding-top: 2px !important; font-size: var(
 body.mk-small header.top .sound-tg { padding-top: 0 !important; }
 body.mk-small header.top .tg { width: 22px; height: 22px; padding: 3px; }
 body.mk-small header.top .where { padding-top: 0 !important; display: flex; align-items: baseline; gap: 8px; }
-body.mk-small header.top .where b { display: inline !important; font-size: var(--menu); }
+body.mk-small header.top .where b { font-size: var(--menu); }
 /* (no !important: it would override the animation) */
 body.mk-small nav.track { padding-bottom: 4px; }
 header.top { position: relative; }
@@ -499,7 +499,6 @@ section[data-step="compress"] #verify-row { display: none !important; }
 /* the Problem fixer */
 .mk-px-top { padding-top: 12px !important; }
 .mk-pxz-home { display: inline-flex; align-items: flex-end; justify-content: flex-end; flex: none; width: 104px; height: 64px; margin: -6px 0 0 -10px; }
-.mk-pxz-kit { display: block; image-rendering: pixelated; }
 .mk-pxz-x { left: 9px; }
 .mk-px-fail .mk-px-fn b { color: var(--text-soft); }
 .mk-px-failed { color: var(--warning) !important; }
@@ -508,13 +507,10 @@ section[data-step="compress"] #verify-row { display: none !important; }
 .mk-px-mark.ok { color: var(--accent-ink); }
 .mk-px-mark.bad { color: var(--warning); }
 .mk-px-mark.skip { color: var(--text-dim); }
-.mk-pxz-fx { position: fixed; left: 0; top: 0; z-index: 262; pointer-events: none; image-rendering: pixelated; }
-.mk-pxz-zzz { position: fixed; left: 0; top: 0; z-index: 261; pointer-events: none; image-rendering: pixelated; }
-.mk-pxz-dog { position: fixed; left: 0; top: 0; z-index: 260; pointer-events: none; image-rendering: pixelated; will-change: transform; }
 .mk-pxz-row { position: relative; }
 /* every row keeps room on its left for its mark, so nothing moves when one goes on */
 #mk-px .mk-px-list .mk-px-f { padding-left: 30px; }
-.mk-pxz-band, .mk-pxz-ok { position: absolute; left: 2px; top: 50%; margin-top: -5px; image-rendering: pixelated; pointer-events: none; }
+.mk-pxz-ok { position: absolute; left: 2px; top: 50%; margin-top: -5px; image-rendering: pixelated; pointer-events: none; }
 .mk-pxz-ok { left: 7px; }
 
 .mk-px { position: fixed; inset: 0; z-index: 200; display: flex; align-items: flex-start; justify-content: center; padding-top: max(24px, 11vh); box-sizing: border-box; background: rgba(var(--ink-rgb), var(--scrim-menu)); }
@@ -522,9 +518,6 @@ section[data-step="compress"] #verify-row { display: none !important; }
 .mk-px-card { width: min(580px, calc(100% - 48px)); max-height: calc(100% - 48px); display: flex; flex-direction: column; border-radius: var(--radius-panel); background: var(--surface); border: var(--frame) solid var(--edge); box-shadow: var(--panel-lift); }
 .mk-px-top { display: flex; align-items: center; gap: 12px; padding: 14px 16px 0 22px; }
 .mk-px-top h3 { margin: 0; font-size: var(--label); }
-/* the title, and under it Zyper's button: wake him to help, or put him to bed */
-.mk-px-tt { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; }
-.mk-pxz-bed { font-size: var(--meta); padding: 0; white-space: nowrap; }
 .mk-px-of { margin-left: auto; font-size: var(--meta); color: var(--text-dim); font-variant-numeric: tabular-nums; }
 .mk-px-body { display: flex; flex-direction: column; min-height: 0; padding: 10px 22px 16px; }
 .mk-px-where { align-self: flex-start; font-size: var(--meta); font-weight: 600; letter-spacing: .02em; padding: 2px 8px; border-radius: 99px; color: var(--text-soft); background: color-mix(in srgb, var(--text-dim) 16%, transparent); }

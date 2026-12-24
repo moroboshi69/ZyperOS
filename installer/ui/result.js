@@ -1,0 +1,68 @@
+// What a finished job came to, for the page it ends on (play.js draws it): the title, a box for each thing done with its count,
+// what was not copied and why, and what to do next. Everything in it is from the job itself; nothing is shown that is not known.
+// `say`: the words finish() has for this ending (app.js). After app.js.
+function endOf(say, f, job, sent, mig) {
+	const s = sent || {}, md = s.media || {}, card = job.card, flash = job.action === "drive" || !!(card && card.flash_drive), hh = DEVICE[job.device] || "handheld", games = job.games || [], n0 = (n) => n.toLocaleString();
+	const time = job.started ? took(Date.now() - job.started) : "", audio = job.audio || [], ver = (v) => String(v || "").replace(/^v/, "");
+	const bad = [...(s.failed || []), ...(s.biosFailed || []), ...(s.audioFailed || []), ...(md.failed || [])], at = s.failedAt || [];
+	// the systems of the games copied: two by name with how many, more only counted
+	const left = new Set([...at, ...(s.left || []), ...(s.cardRemoved || []), ...(s.cardFull || [])]), by = new Map();
+	games.forEach((g, i) => { if (!left.has(i)) by.set(g.tag, (by.get(g.tag) || 0) + 1); });
+	const systems = by.size > 2 || s.alreadyThere ? by.size > 1 ? plural(by.size, "system", "systems") : SHELF_NAME[[...by.keys()][0]] || "" : [...by].map(([t, n]) => SHELF_NAME[t] + (by.size > 1 ? " " + n : "")).join(" · ");
+	const tiles = [], put = (n, what, small = "", cls = "") => tiles.push([typeof n === "number" ? n0(n) : n, what, small, cls]);
+	const osOn = job.installed || f.ok && ["fresh", "update", "drive"].includes(job.action), updated = job.updated || job.action === "update";
+	if (osOn) put(ver(job.release) || (updated ? "Updated" : "Installed"), "ZyperOS", job.action === "drive" ? "Copied to the card" : (updated ? "Updated" : "Installed") + (updated || job.verify !== false ? " · Verified" : ""));
+	if (s.copied) put(s.copied, s.copied === 1 ? "game" : "games", systems);
+	if (s.audio) put(s.audio, s.audio === 1 ? "audio or video file" : "audio and video files", (s.audioFailed || []).length || s.audioThere ? "" : size(audio.reduce((n, a) => n + a.after, 0)));
+	if (mig && mig.copied) put(mig.copied, mig.copied === 1 ? "file migrated" : "files migrated", mig.backups ? plural(mig.backups, "older save", "older saves") + " kept as .bak" : "Saves, settings and more");
+	if (s.bios && s.bios.length) put(s.bios.length, s.bios.length === 1 ? "BIOS file" : "BIOS files", s.bios.length < 3 ? s.bios.join(" · ") : "");
+	const was = (s.made ? s.sourceBytes : 0) + (s.audioMade ? s.audioBytesBefore : 0), now = (s.made ? s.bytes : 0) + (s.audioMade ? s.audioBytesAfter : 0), saved = Math.max(0, was - now);
+	if (saved > 0) put(size(saved), "saved by compressing", size(was) + " is now " + size(now));
+	const art = (s.covers || 0) + (md.covers || 0);
+	if (art) put(art, art === 1 ? "box art picture" : "box art pictures", md.bytesBefore > md.bytesAfter ? size(md.bytesBefore - md.bytesAfter) + " smaller" : "");
+	if (md.videos) put(md.videos, md.videos === 1 ? "game video" : "game videos");
+	if (f.ok && (job.pico8 || job.gamesPico8)) put("PICO-8", "copied", "");
+	if (f.ok && (job.portmaster || job.gamesPm)) put("PortMaster", "copied", "");
+	if (s.alreadyThere || s.audioThere) put((s.alreadyThere || 0) + (s.audioThere || 0), "already on the card", "Not copied again");
+	if (updated && f.ok) put("Kept", "games, music and saves", "Nothing was changed");
+	if (f.ok && job.written && tiles.length < 6) put(size(job.written), job.action === "drive" ? "copied" : "written", "");
+	const known = tiles.length;
+	if (time && known < (f.ok ? 2 : 1)) put(time, f.ok ? "start to finish" : "before it stopped");
+	const end = { ok: !!f.ok, calm: !!f.cancelled, title: say.title, device: job.device, hh, flash, loud: false, time, points: 0, tiles: tiles.slice(0, bad.length ? 4 : 6), rows: [], again: false, details: say.lines, notes: say.notes, more: false, problem: null,
+		eject: state.finishedEject, cardId: card && card.id };
+	end.points = Math.min(500, 25 + 5 * (s.copied || 0)) * (f.ok ? 1 : 0);
+	// for the achievements: what really went on a card
+	const kinds = (k) => (s.audioFailed || []).length ? 0 : s.audio ? new Set(audio.filter((a) => a.kind === k).map((a) => k === "videos" ? a.item : a.path)).size : 0;
+	end.tally = { install: job.installed && !job.updated || f.ok && job.action === "fresh" ? 1 : 0, update: updated && osOn ? 1 : 0, hand: job.device, games: s.copied || 0, systems: s.copied ? [...by.keys()] : [], saved, movies: kinds("videos"), songs: kinds("music"), migrated: mig && mig.copied ? 1 : 0 };
+	// how full the card is: read again whenever the list of cards is
+	const free0 = card && card.free_bytes;
+	end.card = () => {
+		const c = (state.cards || []).find((x) => card && x.id === card.id), total = c && c.size_bytes, free = c && c.free_bytes;
+		if (!total || free == null) return null;
+		const added = job.action === "games" && free0 != null ? Math.max(0, free0 - free) : 0;
+		return { total, free, added, had: Math.max(0, total - free - added), label: job.installed && !job.updated || job.action === "fresh" ? "ZyperOS" : "Already on it" };
+	};
+	if (f.ok) {
+		const n = s.copied || 0;
+		end.sub = [bad.length ? plural(bad.length, "file was not copied", "files were not copied") : mig && mig.copied ? "Copied from " + window.zFrom() + " to your " + hh + " card" : n && !job.installed ? gamesN(n) + " copied to your " + hh + " card" : "Your " + hh + " card is ready", time].filter(Boolean).join(" · ");
+		end.rows = bad; end.again = at.length > 0 && !!say.scan;
+		end.more = !flash && !job.later;
+		const last = job.action === "drive" ? ["Install the update", "Open MENU > System Update, choose Install, then Restart Now."]
+			: flash ? ["Play", "The games are on their systems' shelves."]
+			: ["Turn it on", job.later ? "The first start sets up the card in about a minute." : end.tally.install ? "It starts directly into ZyperOS's setup." : updated ? "The games, music and saves are kept." : "The games are on their systems' shelves."];
+		end.steps = [flash ? ["Eject the Flash Drive", "Before you unplug the cable"] : ["Eject the card", "Before you remove it"], flash ? ["Unplug the cable", "Then your " + hh + " can use the card again"] : ["Insert it in your " + hh, "With the handheld turned off"], last];
+		return end;
+	}
+	// ---- it stopped before the end
+	const p = say.problem || {}, names = (l) => { const a = l.map((i) => (job.picksOf ? job.picksOf(i) : (games[i] || {}).name)).filter(Boolean); return a.slice(0, 2).join(a.length === 2 ? " and " : ", ") + (a.length > 2 ? " and " + plural(a.length - 2, "more", "more") : ""); };
+	const gone = s.cardRemoved, full = s.cardFull, stop = s.left || [], rest = gone || full || stop, all = games.length;
+	end.sub = [all && sent ? n0(s.copied || 0) + " of " + gamesN(all) + ((s.copied || 0) === 1 ? " was copied" : " were copied") : f.cancelled ? "You stopped it" : "", time && "after " + time].filter(Boolean).join(" · ");
+	if (rest.length && end.tiles.length < 6) end.tiles.push([n0(rest.length), rest.length === 1 ? "game not copied" : "games not copied", size(rest.reduce((n, i) => n + (games[i] ? games[i].bytes : 0), 0)), f.cancelled ? "" : "warn"]);
+	if (full && end.card()) end.tiles.push([size(end.card().free), "free on the card", size(end.card().total) + " card", ""]);
+	end.problem = gone ? { kind: "removed", head: "Insert the card again", say: (gone.length === 1 ? "1 game was not copied yet: " : gamesN(gone.length) + " were not copied yet: ") + names(gone) + ".", go: "Copy the Remaining Games" }
+		: full ? { kind: "full", head: gamesN(full.length) + (full.length === 1 ? " does not fit" : " do not fit"), say: "There is no room left on the card for " + names(full) + ".", go: "Make Room…" }
+		: f.cancelled && stop.length ? { kind: "rest", head: gamesN(stop.length) + (stop.length === 1 ? " is" : " are") + " still to copy", say: "A game cut short leaves nothing behind. Not copied: " + names(stop) + ".", go: say.scan ? "Copy the Remaining Games" : "" }
+		: { kind: "failed", head: say.head, say: say.what, go: f.cancelled ? "" : "Try Again" };
+	Object.assign(end.problem, p);
+	return end;
+}
