@@ -70,3 +70,36 @@
 .bk-at > svg { flex: none; width: 26px; height: 26px; fill: none; stroke: var(--text-soft); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; } .bk-at > div { flex: 1; min-width: 0; display: grid; gap: 2px; } .bk-at span { color: var(--text-dim); font-size: 13px; } .bk-at b { color: var(--text); font-weight: 600; overflow-wrap: anywhere; } .bk-at.no .bk-f { color: var(--stop-ink); } .bk-at .src-btn { flex: none; white-space: nowrap; }
 .imp-rd-room.bad::before { content: "\26A0  "; } .imp-rd-room.bad::after { content: "Show how to fix it\2026"; margin-left: 6px; text-decoration: underline; text-underline-offset: 3px; font-weight: 600; } .imp-rd-room.bad:hover::after { color: var(--text); }
 @media (prefers-reduced-motion: reduce) { .lk-card.must { animation: none; box-shadow: 0 0 16px 2px rgb(from var(--stop) r g b / calc(.6 * var(--stop-glow))); } }
+
+/* A migration's Review: the games the card has already (migration.js, thereBox) */
+.th-top{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:10px 0 6px}
+.th-seg{display:inline-flex;flex:none;border:1px solid var(--edge);border-radius:9px;overflow:hidden}
+.th-seg button{min-height:28px;margin:0;padding:0 14px;border:0;border-radius:0;background:none;box-shadow:none;font-size:13px;font-weight:600;color:var(--text-dim);transition:background-color .2s,color .2s}
+.th-seg button[aria-pressed="true"]{background:var(--raised);color:var(--text)}
+.th-seg button:focus-visible{outline:2px solid var(--accent-ink);outline-offset:-2px}
+.th-l{padding:4px 12px;border-radius:10px;background:var(--ground)}
+.th-r{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:14px;align-items:baseline;padding:6px 0;font-size:13px}
+.th-r+.th-r,.th-more{border-top:1px solid var(--edge)}
+.th-r b,.th-r i{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.th-r b{font-weight:600}.th-r i{font-style:normal;color:var(--text-dim)}
+.th-w{display:grid;justify-items:end;color:var(--text-dim);white-space:nowrap}.th-w>*{grid-area:1/1;transition:opacity .25s}
+.th-w .y,.th.over .th-w .n{opacity:0}.th.over .th-w .y{opacity:1;color:var(--text)}
+.th-more{display:flex;justify-content:flex-end;padding:7px 0 5px}.th-more button{min-height:28px;padding:0 12px;font-size:13px}
+.th-d{display:flex;flex-direction:column;gap:12px;width:min(660px,calc(100vw - 40px));height:min(680px,calc(100vh - 60px));padding:22px;box-sizing:border-box}
+.th-d .th-top{margin:0}.th-d input{width:100%;box-sizing:border-box;font:inherit;font-size:var(--meta);color:var(--text);background:var(--surface);border:var(--frame) solid var(--edge);border-radius:var(--radius-row);padding:7px 11px}.th-d .th-l{flex:1;min-height:0;overflow-y:auto}
+.th-r.sys{grid-template-columns:minmax(0,1fr) 104px 200px;content-visibility:auto;contain-intrinsic-height:auto 31px}
+.th-f{display:flex;align-items:center;justify-content:space-between;font-size:13px;color:var(--text-dim)}
+/* and its BIOS list: the row's files under it */
+#mig-list .bf-row .gt-name{padding-left:20px}
+#mig-list .bf-row.miss .gt-title,#mig-list .bf-lost,.imp-miss{color:var(--later,var(--warning))}
+#mig-list .bf-note{margin-left:8px;color:var(--accent-ink);font-size:var(--meta);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#mig-list .bf-lost{margin-left:8px;font-size:var(--meta);white-space:nowrap}
+#mig-list .bf-add{flex:none;min-height:0;height:28px;margin:0 0 0 auto;padding:0 12px;font-size:13px;white-space:nowrap}
+#mig-list [data-duo-row="bios"]{cursor:pointer}
+/* the smallest window: Migration Settings' buttons and amounts line up */
+.imp-thin{display:none}
+@media (max-width:759px){.sum-row.imp-row:not(.imp-heads){grid-template-columns:164px minmax(0,1fr) 150px}.sum-row.imp-row .sum-s{text-align:right}.imp-row .sum-v>:first-child:has(+.one-row){flex:0 1 128px}.imp-wide{display:none}.imp-thin{display:inline}}
+#mig-list .bf-row .gt-title,#mig-list .bf-row .bf-note{flex:none}
+#mig-list .bf-row .gt-count{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+@media (max-width:759px){#mig-list .bf-row:has(.bf-note:not(:empty)) .gt-count{display:none}}
+/* Review's buttons stay in sight where the window is lower than it is */
+.imp-rev .sa-acts{position:sticky;bottom:-18px;z-index:2;margin:0 -22px -18px;padding:12px 22px 18px;background:inherit}

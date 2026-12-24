@@ -299,7 +299,7 @@ const state = {
 	// default, the quality on the slider, each game's own choice by id
 	// ({make, preset}), and the folder the compressed files are kept in
 	// (none: deleted once on the card)
-	games: { paths: [], scan: null, scanCard: null, scanning: false, progress: null, error: null, on: new Set(),
+	games: { paths: [], scan: null, scanCard: null, scanning: false, progress: null, error: null, on: new Set(), hand: new Map(),
 		shelf: {}, there: {}, open: new Set(), copied: null, bios: {},
 		sort: { key: "name", dir: 1 }, sel: new Set(), anchor: null, tickAnchor: null, search: "", hideThere: false,
 		// Computer | Card: the games to add, or the card's own (card_games),
@@ -2868,9 +2868,15 @@ function thereCount(plan) {
 }
 // What Save to Card copies, about: the games (those the card has already only when replaced), box art, PICO-8,
 // PortMaster, and audio and video
+// The games the card has: replacing one takes only what it adds, and room for the largest beside the copy it replaces
+function overThere(l) {
+	let t = 0, most = 0;
+	for (const x of l) { const was = x.game.card === "new" ? 0 : Math.min(x.bytes, x.game.card_bytes || 0); t += was; most = Math.max(most, was); }
+	return t - most;
+}
 function reviewNeed() {
 	const over = state.games.thereDo === "overwrite";
-	return picked().filter((x) => over || x.game.card !== "same").reduce((n, x) => n + x.bytes, 0) + mediaBytes() + extrasBytes() + avBytes();
+	return picked().filter((x) => over || x.game.card !== "same").reduce((n, x) => n + x.bytes, 0) - (over ? overThere(picked()) : 0) + mediaBytes() + extrasBytes() + avBytes();
 }
 // What each page asks, in a few words: Help's Coming up, and Next's tooltip
 const PAGE_ASKS = { card: "Choose the card", action: "Choose what to do", "imp-new": "Choose what to do", source: "Choose which ZyperOS", board: "Choose the board",
@@ -8471,7 +8477,9 @@ function chooseRow(id, e) {
 function tickAll(ids, on) {
 	const g = state.games;
 	if (on === undefined) on = ids.some((id) => !g.on.has(id));
-	for (const id of ids) if (on) g.on.add(id); else g.on.delete(id);
+	// (by hand: a migration's Review replaces no game the player took out)
+	const at = new Map(g.scan ? g.scan.games.map((x) => [x.id, x.path]) : []);
+	for (const id of ids) { if (on) g.on.add(id); else g.on.delete(id); g.hand.set(at.get(id), on); }
 }
 
 // A pick closes the pane it came from; Cancel leaves it open
@@ -9224,7 +9232,10 @@ async function askGames(card, c, resume) {
 		const p8 = c.pico8 || c.gamesPico8;
 		// (and the audio and video files, those the card hasn't already)
 		const extras = (p8 && p8.bytes || 0) + ((c.portmaster || c.gamesPm) && state.pmRelease ? state.pmRelease.bytes : 0) + avBytes(c.audio || []);
-		const need = check.bytes.reduce((n, b, i) => n + (check.onCard[i] ? 0 : b), 0) + extras;
+		// (one replaced: what it adds, and room for the largest beside the copy it replaces, which goes after it)
+		const over = picks.map((p, i) => p.overwrite ? [check.bytes[i], check.there[i]] : null).filter(Boolean);
+		const need = check.bytes.reduce((n, b, i) => n + (check.onCard[i] ? 0 : b), 0) + extras
+			+ over.reduce((n, [b, was]) => n + Math.max(0, b - was), 0) + over.reduce((n, [b, was]) => Math.max(n, Math.min(b, was)), 0);
 		// (said on Review already, when its count saw it: then not asked again)
 		const room = check.free == null ? null : check.free + (gamesFirst() ? 0 : cardFreed());
 		if (room != null && need > room) {
@@ -10925,6 +10936,7 @@ function finish(f) {
 		const mig = state.migrated;
 		if (mig && mig.copied) parts.push(plural(mig.copied, "file", "files") + " from " + window.zFrom());
 		if (mig && mig.backups) parts.push(plural(mig.backups, "older save", "older saves") + " kept as .bak");
+		if (mig && mig.biosReplaced && mig.biosReplaced.length) parts.push(plural(mig.biosReplaced.length, "BIOS file", "BIOS files") + " replaced: the card's " + (mig.biosReplaced.length === 1 ? "was" : "were") + " the wrong size");
 		if (mig && mig.left.length) parts.push(plural(mig.left.length, "file", "files") + " left as the card had " + (mig.left.length === 1 ? "it" : "them"));
 		if (mig && mig.dreamcastFull && mig.dreamcastFull.length) parts.push(plural(mig.dreamcastFull.length, "Dreamcast save", "Dreamcast saves") + " not copied: the memory card is full");
 		if (mig && mig.dreamcastGames && mig.dreamcastGames.length) parts.push(plural(mig.dreamcastGames.length, "VMU game", "VMU games") + " not copied");
@@ -12390,7 +12402,7 @@ function demo() {
 	// ?cardbios: the card's Sega CD BIOS, and the Game Boy's the wrong size;
 	// each gone once deleted
 	demo.biosGone = new Set();
-	const demoBiosOnCard = () => (q.has("cardbios") ? [["SEGACD-disc", "bios_CD_U.bin", true, 131072], ["GB-boot", "gb_bios.bin", false, 512]] : [])
+	const demoBiosOnCard = () => (q.has("cardbios") ? [["SEGACD-disc", "bios_CD_U.bin", true, 131072], ["GB-boot", "gb_bios.bin", false, 512], ["PS1-disc", "scph5501.bin", false, 1000]] : [])
 		.filter(([k]) => !demo.biosGone.has(k));
 	// ?no3d: a web view with no WebGL (as WebKitGTK can be), so the cards
 	// show each handheld's poster
@@ -13087,6 +13099,7 @@ function demo() {
 					refused: args.picks.map((p) => !G(p) ? "That game isn't in the list anymore. Look through the folders again."
 						: q.has("refuse") && G(p).tag === "GB" ? "Tetris (World) can't be copied to that shelf." : null),
 					onCard: args.picks.map((p) => !args.erased && !!G(p) && G(p).card !== "new"),
+					there: args.picks.map((p) => G(p) && G(p).card !== "new" ? G(p).card_bytes || G(p).bytes : 0),
 					madeThere: args.picks.map(() => false),
 					bytes: args.picks.map((p) => { const g = G(p); return !g ? 0 : p.make === "same" ? g.bytes : estimateOf(g, p.make, p.preset); }),
 					// (none for a card about to be erased, as main.rs has it)
@@ -13440,8 +13453,11 @@ function oldScan(g, hive) {
 	const out = [];
 	for (const [shelf, tag, n, ext] of [["Super Nintendo (SFC)", "SFC", 1188, "sfc"], ["Game Boy Advance (GBA)", "GBA", 1296, "gba"], ["PlayStation (PS)", "PS1", 37, "cue"], ["Sega Genesis (MD)", "MD", 154, "md"], ["Sega CD (SEGACD)", "SEGACD", 6, "cue"]])
 		for (let i = 0; i < n; i++) { const o = oldGame(shelf, i); out.push(g(o.name, tag, o.bytes, { path: oldRoot(state.games.paths) + "/Roms/" + shelf + "/" + o.name + "." + ext,
-			...(tag === "PS1" ? { makes: { PS1: ["same", "chd"] }, info: { makes: ["chd"], hive: {}, chd: Math.round(o.bytes * .63), unpacked: 0, noFlac: true } }
-				: tag === "SEGACD" ? { makes: { SEGACD: ["same", "hive", "chd"] }, info: { makes: ["hive", "chd"], hive: hive(o.bytes * .12, .75), chd: Math.round(o.bytes * .63), unpacked: 0, noFlac: true } } : {}) })); }
+			...(tag === "PS1" ? { needs: { PS1: "PS1-disc" }, makes: { PS1: ["same", "chd"] }, info: { makes: ["chd"], hive: {}, chd: Math.round(o.bytes * .63), unpacked: 0, noFlac: true } }
+				: tag === "SEGACD" ? { needs: { SEGACD: "SEGACD-disc" }, makes: { SEGACD: ["same", "hive", "chd"] }, info: { makes: ["hive", "chd"], hive: hive(o.bytes * .12, .75), chd: Math.round(o.bytes * .63), unpacked: 0, noFlac: true } } : {}) })); }
+	// ?there=200: that many on the ZyperOS card already, a few in another format
+	const n = +new URLSearchParams(location.search).get("there") || 0, disc = out.filter((x) => x.tag === "SEGACD");
+	for (const x of [...disc.slice(0, n > 5 ? 6 : 1), ...out].slice(0, n)) Object.assign(x, { card: "same", card_as: x.tag === "SEGACD" ? "chd" : null, card_bytes: x.bytes });
 	return out;
 }
 

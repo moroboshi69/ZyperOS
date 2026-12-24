@@ -123,12 +123,14 @@ fn part_ok(s: &str) -> bool {
 }
 
 /// The launch path: one part, or a folder and the disc in it, after `dir`
-/// bytes of the folders of games it is kept in (gamedel.c, file_ok)
-fn file_ok(f: &str, dir: usize) -> bool {
+/// bytes of the folders of games it is kept in (gamedel.c, file_ok). `disc`:
+/// a playlist's disc, whose folder can be hidden from the library (".FF")
+fn file_ok(f: &str, dir: usize, disc: bool) -> bool {
     if f.is_empty() || dir >= f.len() || (dir > 0 && f.as_bytes()[dir] != b'/') {
         return false;
     }
-    if dir > 0 && !f[..dir].split('/').all(part_ok) {
+    let hidden = |s: &str| disc && s.strip_prefix('.').is_some_and(part_ok);
+    if dir > 0 && !f[..dir].split('/').all(|s| part_ok(s) || hidden(s)) {
         return false;
     }
     let own = &f[if dir > 0 { dir + 1 } else { 0 }..];
@@ -193,7 +195,7 @@ pub fn game_files(card: &Card, g: &Game, others: &[Other]) -> Result<Plan, Refus
 }
 
 fn plan_of(card: &Card, g: &Game, others: &[Other], only_game: bool) -> Result<Plan, Refused> {
-    if !part_ok(g.folder) || !file_ok(g.file, g.dir) || !part_ok(g.name) {
+    if !part_ok(g.folder) || !file_ok(g.file, g.dir, only_game) || !part_ok(g.name) {
         return Err(Refused::Outside(g.file.to_string()));
     }
     if is_bios(g.file) {
@@ -816,6 +818,15 @@ mod tests {
         assert!(matches!(plan(&card, &x, &[]), Err(Refused::Outside(_))));
         let h = Game { folder: "PS", tag: "PS", core: "", file: ".x.cue", name: ".x", dir: 0, hooked: false };
         assert!(matches!(plan(&card, &h, &[]), Err(Refused::Outside(_))));
+        // a playlist's disc in a hidden folder: its own files, never by Delete, and never out of the shelf
+        touch(&ps.join(".FF/FF (Disc 1).chd"));
+        let k = Game { folder: "PS", tag: "PS", core: "", file: ".FF/FF (Disc 1).chd", name: "FF (Disc 1)", dir: 3, hooked: false };
+        assert_eq!(game_files(&card, &k, &[]).unwrap().paths, [(ps.join(".FF/FF (Disc 1).chd"), Kind::File)]);
+        assert!(matches!(plan(&card, &k, &[]), Err(Refused::Outside(_))));
+        for (file, dir) in [("../x.cue", 2), ("./x.cue", 1), (".../x.cue", 3)] {
+            let o = Game { folder: "PS", tag: "PS", core: "", file, name: "x", dir, hooked: false };
+            assert!(matches!(game_files(&card, &o, &[]), Err(Refused::Outside(_))), "{file}");
+        }
         let _ = std::fs::remove_dir_all(&v);
     }
 

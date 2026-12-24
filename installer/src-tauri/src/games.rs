@@ -550,6 +550,8 @@ pub struct Game {
     /// On the card as what it's made into, not as it is here: that file's
     /// extension ("hive")
     pub card_as: Option<&'static str>,
+    /// What the card's copy takes there, about: what replacing it frees
+    pub card_bytes: u64,
 }
 
 /// What an MSU game is, for the page's Type column: an MSU-1 ROM with its
@@ -1464,6 +1466,7 @@ fn game(id: usize, g: &Found, conv: &[convert::Unit], makes: BTreeMap<String, Ve
         discs: g.units.len(),
         card: card_state.0,
         card_as: card_state.1,
+        card_bytes: card_bytes(g, card_state, card),
     }
 }
 
@@ -1759,6 +1762,28 @@ fn card_state(g: &Found, makes: &BTreeMap<String, Vec<Make>>, card: Option<&Card
     (seen, None)
 }
 
+/// The bytes of the card's copy of `g`: its files there of the same names,
+/// and its launch file in the format it's there in (a sheet's tracks aren't
+/// known from the index: never more than is freed)
+fn card_bytes(g: &Found, state: (OnCard, Option<&'static str>), card: Option<&CardIndex>) -> u64 {
+    let (Some(t), Some(c)) = (g.tag, card) else { return 0 };
+    if state.0 == OnCard::New {
+        return 0;
+    }
+    let p = place(g, t);
+    let size = |rel: &[String]| c.size(&dest(&c.volume, p.folder, rel)).unwrap_or(0);
+    let own: u64 = p.files.iter().map(|f| size(&f.1)).sum();
+    let Some(e) = state.1 else { return own };
+    let launches = if p.playlist.is_some() { set_discs(g, &p) } else { vec![launch_of(&p)] };
+    own + launches.iter().filter_map(|l| {
+        let (last, dir) = l.split_last()?;
+        let name = format!("{}.{e}", stem(Path::new(last)));
+        let loose: Vec<String> = dir.iter().cloned().chain([name.clone()]).collect();
+        let n = size(&loose);
+        Some(if n > 0 || p.files.iter().any(|f| f.1 == loose) { n } else { size(&dir.iter().cloned().chain([stem(Path::new(last)), name]).collect::<Vec<_>>()) })
+    }).sum::<u64>()
+}
+
 /// The format game `g`, laid out as `p` on shelf `tag`, is on the card in,
 /// where that's another than its own (sameas.rs). `has`: whether a path in
 /// the shelf's folder is there
@@ -1923,7 +1948,9 @@ impl Scan {
     /// aren't looked through again
     pub fn recheck(&mut self, card: Option<&CardIndex>) {
         for (g, f) in self.games.iter_mut().zip(&self.found) {
-            (g.card, g.card_as) = card_state(f, &g.makes, card);
+            let now = card_state(f, &g.makes, card);
+            (g.card, g.card_as) = now;
+            g.card_bytes = card_bytes(f, now, card);
         }
         self.bios_on_card = card.map(crate::bios::on_card).unwrap_or_default();
         self.card_read = card.map_or(0, |c| c.read);
@@ -3155,6 +3182,57 @@ mod tests {
         let mut seen = Vec::new();
         send(card, &items, &mut sent, &mut |p| seen.push(p), &|_, _| {}, &|| false, true);
         (sent, seen)
+    }
+
+    /// The same game in another format on the card: one game. Skipped, the
+    /// card's stays; replaced, the new one's files are on and the old one's
+    /// off, its state following it, a file another game names left
+    #[test]
+    fn a_game_on_the_card_in_another_format() {
+        let d = temp("otherformat");
+        let (src, card) = (d.join("src"), d.join("card"));
+        file(&src, "SNES/Mario.sfc", b"new mario");
+        file(&src, "PSX/Ace.chd", b"new ace");
+        for n in 1..=2 {
+            file(&src, &format!("PSX/FF (Disc {n}).chd"), &[n; 10]);
+        }
+        file(&card, "Roms/SNES/Mario.zip", b"zipped");
+        file(&card, "Roms/PlayStation/Ace.cue", b"FILE \"Ace.bin\" BINARY\nFILE \"Shared.bin\" BINARY\n");
+        file(&card, "Roms/PlayStation/Ace.bin", b"old ace");
+        file(&card, "Roms/PlayStation/Shared.bin", b"shared");
+        file(&card, "Roms/PlayStation/Other.cue", b"FILE \"Shared.bin\" BINARY\n");
+        file(&card, "Roms/PlayStation/FF.m3u", b".FF/FF (Disc 1).cue\n.FF/FF (Disc 2).cue\n");
+        for n in 1..=2 {
+            file(&card, &format!("Roms/PlayStation/.FF/FF (Disc {n}).cue"), format!("FILE \"FF (Disc {n}).bin\" BINARY\n").as_bytes());
+            file(&card, &format!("Roms/PlayStation/.FF/FF (Disc {n}).bin"), b"disc");
+        }
+        file(&card, ".userdata/shared/.zyperos/PlayStation/Ace.cue.1.state", b"state");
+        let s = scan(std::slice::from_ref(&src), Some(&card), &mut |_| {}, &|| false);
+        let seen = |n: &str| { let g = found(&s, n); (g.card, g.card_as, g.card_bytes > 0) };
+        assert_eq!(seen("Mario"), (OnCard::Same, Some("zip"), true));
+        assert_eq!(seen("Ace"), (OnCard::Same, Some("cue"), true));
+        assert_eq!(seen("FF"), (OnCard::Same, Some("cue"), true));
+        for n in ["Mario", "Ace", "FF"] {
+            let j = s.job(&pick(&s, n, Make::Same, false)).unwrap();
+            assert!(j.on_card(&card) && j.skipped(&card), "{n}");
+            let j = s.job(&pick(&s, n, Make::Same, true)).unwrap();
+            assert!(!j.skipped(&card) && j.there_bytes(&card) > 0);
+            let old = j.old(&card);
+            let placed = j.prepare(&d.join("work"), &|_| {}, &AtomicBool::new(false)).unwrap();
+            let it = Item { index: 0, name: n.into(), placed, overwrite: true, compressed: false, cover: None };
+            assert!(matches!(send_one(&card, &it, &mut |_| {}, &|| false, true), Sending::Copied));
+            j.clear_old(&card, &old, &it.placed).unwrap();
+        }
+        let ps = card.join("Roms/PlayStation");
+        assert!(card.join("Roms/SNES/Mario.sfc").is_file() && !card.join("Roms/SNES/Mario.zip").exists());
+        assert!(ps.join("Ace.chd").is_file() && !ps.join("Ace.cue").exists() && !ps.join("Ace.bin").exists());
+        assert!(ps.join("Shared.bin").is_file() && ps.join("Other.cue").is_file());
+        assert!(card.join(".userdata/shared/.zyperos/PlayStation/Ace.chd.1.state").is_file());
+        let mut left: Vec<String> = std::fs::read_dir(ps.join(".FF")).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+        left.sort();
+        assert_eq!(left, ["FF (Disc 1).chd", "FF (Disc 2).chd"]);
+        assert!(std::fs::read_to_string(ps.join("FF.m3u")).unwrap().contains("FF (Disc 1).chd"));
+        std::fs::remove_dir_all(&d).unwrap();
     }
 
     #[test]

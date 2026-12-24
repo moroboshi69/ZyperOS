@@ -1700,7 +1700,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 			for (const x of addable()) {
 				const l = bios(x);
 				if (x.card === "different") l.push(["repl", "↻", "A different file of this name is on the card: copying replaces it"]);
-				if (x.card === "same") l.push(["same", "✓", "Already on the card, the same file: not copied"]);
+				if (x.card === "same") l.push(["same", "✓", x.card_as ? "Already on the card as ." + x.card_as + ": not copied" : "Already on the card, the same file: not copied"]);
 				const sv = x.card !== "same" && zApp.savingOf(x);
 				if (sv) l.push(["make", "⇄", "Compressed before copying: " + zApp.size(sv.bytes) + " · " + sv.pct + "%"]);
 				o[x.id] = l;

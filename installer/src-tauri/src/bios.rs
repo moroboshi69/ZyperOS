@@ -354,6 +354,19 @@ fn msx_machines(from: &Path, volume: &Path, put: &dyn Fn(&Path, &str, &Path) -> 
 mod tests {
     use super::*;
 
+    #[test]
+    fn a_wrong_size_bios_is_replaced() {
+        let b = ALL.iter().find(|b| !b.sizes.is_empty()).unwrap();
+        let (name, good) = (b.names[0], b.sizes[0]);
+        let p = std::env::temp_dir().join(format!("zyperos-biosrep-{}", std::process::id()));
+        std::fs::write(&p, b"x").unwrap();
+        let to = format!("Bios/{name}");
+        assert!(replaces(&to, &p, good) && !replaces(&to, &p, 1) && !replaces("Bios/nothing known.xyz", &p, good));
+        std::fs::File::create(&p).unwrap().set_len(good).unwrap();
+        assert!(!replaces(&to, &p, good));
+        std::fs::remove_file(&p).unwrap();
+    }
+
     /// The BIOS a game needs is config/systems.cfg's: every disc bios, every
     /// bios line, with its sizes; and nothing more
     #[test]
