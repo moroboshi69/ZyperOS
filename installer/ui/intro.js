@@ -137,10 +137,10 @@
 	// The Handheld page, coming in: every part's own entrance on the scene's clock. The handhelds that circled him
 	// are drawn by the scene until each lands; then its picture on the page takes over, with a bounce. The big one spins up out of the badge.
 	function parts(doc) {
-		const list = [], W = doc.defaultView.innerWidth, H = doc.defaultView.innerHeight, { cx, cy } = geo(W, H), q = (s) => [...doc.querySelectorAll(s)], box = (e) => e.getBoundingClientRect();
+		let last = 0; const list = [], W = doc.defaultView.innerWidth, H = doc.defaultView.innerHeight, { cx, cy } = geo(W, H), q = (s) => [...doc.querySelectorAll(s)], box = (e) => e.getBoundingClientRect();
 		const SPRING = "linear(" + Array.from({ length: 41 }, (_, i) => i === 40 ? 1 : spring(i / 40, .95).toFixed(4)).join(",") + ")";
-		const add = (e, at, ms, frames, easing = SPRING) => { if (!e) return; const a = e.animate(frames, { delay: at * 1000, duration: ms, easing, fill: "both" }); a.pause(); list.push(a); };
-		const rise = (y) => [{ opacity: 0, transform: `translateY(${y}px)` }, { opacity: 1, offset: .35 }, { opacity: 1, transform: "none" }];
+		const add = (e, at, ms, frames, easing = SPRING) => { if (!e) return; const a = e.animate(frames, { delay: at * 1000, duration: ms, easing, fill: "both" }); a.pause(); list.push(a); last = Math.max(last, at + ms / 1000); };
+		const rise = (y) => [{ opacity: 0, translate: `0 ${y}px` }, { opacity: 1, offset: .35 }, { opacity: 1, translate: "0 0" }];
 		const veil = [], hero = {}, big = doc.querySelector("#hero-shot"), shot = big && big.offsetWidth ? big : null, O = T.out;
 		if (shot) { const b = box(shot); hero.x = b.x + b.width / 2; hero.y = b.y + b.height / 2; add(shot, T.home - .25, 1250, [{ opacity: 0, transform: "perspective(900px) translateY(30px) rotateY(-560deg) scale(.12)" }, { opacity: 1, offset: .06 }, { opacity: 1, transform: "perspective(900px) translateY(0) rotateY(0deg) scale(1)" }], "cubic-bezier(.16,.9,.24,1)"); }
 		const pads = [];
@@ -156,10 +156,10 @@
 		q("header.top > :not(.lockup)").forEach((e, i) => add(e, T.home + .02 + i * .07, 600, rise(-18)));
 		add(doc.querySelector("#track"), O + .35, 1000, [{ clipPath: "inset(0 100% -10px 0)" }, { clipPath: "inset(0 0% -10px 0)" }], WIPE);
 		add(doc.querySelector(".wf-n"), O + .3, 700, [{ opacity: 0, transform: "scale(0) rotate(-180deg)" }, { opacity: 1, offset: .2 }, { opacity: 1, transform: "none" }]);
-		add(doc.querySelector(".wf-t"), O + .42, 650, [{ clipPath: "inset(-10px 100% -10px 0)", transform: "translateX(-24px)" }, { clipPath: "inset(-10px 0% -10px 0)", transform: "none" }], WIPE);
+		add(doc.querySelector(".wf-t"), O + .42, 650, [{ clipPath: "inset(-10px 100% -10px 0)", translate: "-24px 0" }, { clipPath: "inset(-10px 0% -10px 0)", translate: "0 0" }], WIPE); // (translate, not transform: the open step's heading is made larger by its own)
 		q(".hero-text > .hero-mark, #hero-name, #hero-facts > div, .hero-text .say > *").forEach((e, i) => add(e, T.home + .1 + i * .07, 700, rise(26)));
-		q(".status-row, .mq, .mq-said, footer#bottom > *, .cue-arrow").forEach((e, i) => add(e, T.home + .3 + i * .05, 700, rise(24)));
-		return { hero: shot ? hero : null, pads, at: (t) => { list.forEach((a) => { a.currentTime = t * 1000; }); veil.forEach(([e, land]) => { e.style.visibility = t < land ? "hidden" : ""; }); }, end: () => { list.forEach((a) => a.cancel()); veil.forEach(([e]) => { e.style.visibility = ""; }); } };
+		q(".status-row, .mq, .mq-said, footer#bottom > *, .cue-arrow").filter((e) => e.offsetWidth).forEach((e, i) => add(e, T.home + .3 + i * .05, 700, rise(24)));
+		return { last, hero: shot ? hero : null, pads, at: (t) => { list.forEach((a) => { a.currentTime = t * 1000; }); veil.forEach(([e, land]) => { e.style.visibility = t < land ? "hidden" : ""; }); }, end: () => { list.forEach((a) => a.cancel()); veil.forEach(([e]) => { e.style.visibility = ""; }); } };
 	}
 	const c = document.createElement("canvas"), g = c.getContext("2d"), LOGO = ".lockup .logo:not(.blink)"; c.id = "intro"; c.setAttribute("role", "img"); c.setAttribute("aria-label", "ZyperOS");
 	let t = 0, last = 0, raf = 0, P = null, made = "", over = false;
@@ -175,7 +175,7 @@
 	// (a key goes on to the page and does nothing on it; the computer's own shortcuts are left alone)
 	function key(e) { if (e.metaKey || e.ctrlKey || e.altKey) return; e.preventDefault(); e.stopPropagation(); if (!e.repeat) skip(); }
 	// (a frame the starting app was slow to give moves the clock on by one step only, so nothing jumps)
-	function step(n) { t += last ? Math.min(.05, (n - last) / 1000) : 0; last = n; if (t >= T.end) return done(); show(); raf = requestAnimationFrame(step); }
+	function step(n) { t += last ? Math.min(.05, (n - last) / 1000) : 0; last = n; if (t >= Math.max(T.end, P ? P.last : 0)) return done(); show(); raf = requestAnimationFrame(step); }
 	document.body.append(c); c.addEventListener("click", skip); addEventListener("keydown", key, true);
 	// less motion asked for: him awake in his circle, still, then the page
 	if (STILL) { t = T.wink - .1; show(); c.animate([{ opacity: 1 }, { opacity: 0 }], { delay: 1200, duration: 250, fill: "forwards" }).finished.then(done); return; }
