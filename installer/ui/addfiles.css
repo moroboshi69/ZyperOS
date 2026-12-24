@@ -619,7 +619,7 @@ section[data-step="compress"] .sec-head .sec-sw { margin-left: auto; }
 #mk-mstrip #media-head, #mk-mstrip .mk-dlwhat, #mk-mstrip .media-col-copy { display: none !important; }
 #mk-mstrip .media-row .mk-dlc { flex: none; width: 150px; text-align: center; display: flex; justify-content: center; align-items: center; }
 #mk-mstrip .media-row .mk-dlc.mk-dlno { font-size: var(--meta); color: var(--text-dim); }
-#mk-mstrip .media-row .mk-cpc { flex: none; width: 112px; display: flex; justify-content: center; align-items: center; }
+#mk-mstrip .media-row .mk-cpc { flex: none; width: 112px; display: flex; justify-content: center; align-items: center; } @media (min-width: 760px) { #mk-mstrip .media-row .mk-cpc { width: 134px; } }
 #mk-mstrip .media-cols .mk-dlc, #mk-mstrip .media-cols .mk-cpc { font: inherit; }
 #mk-mstrip .media-row .media-name { margin-left: 0 !important; }
 #mk-mstrip .mk-mfoot { display: grid !important; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px 18px; }

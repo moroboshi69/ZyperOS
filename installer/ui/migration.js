@@ -1197,10 +1197,10 @@
 	const roomLine = (s) => { const u = usedOf(s), f = pcFree(), at = parent && parent[0]; return u == null ? (f == null ? "" : (placeOf(at) || "This computer") + " has " + gb(f) + " free.") : "Needs " + gb(u) + " " + onPlace(at) + (f == null ? "." : tight(s) ? ", but only " + gb(f) + " is free." : ". " + gb(f) + " is free."); };
 	const askRoom = () => invoke("import_backup_parent", { folder: saveAt }).then((p) => { parent = p; if (!saveAt) pcAt = p[0]; render(); }, (e) => {
 		// (the drive chosen has been taken out)
-		if (String(e) !== "gone" || !saveAt) { M.error = sentence(String(e)); return render(); }
-		M.error = "“" + (placeOf(saveAt) || saveAt) + "” is not connected. The backup will be saved on this computer."; saveAt = null; return askRoom();
+		if (String(e) !== "gone" || !saveAt) { roomErr = sentence(String(e)); return render(); }
+		roomErr = "“" + (placeOf(saveAt) || saveAt) + "” is not connected. The backup will be saved on this computer."; saveAt = null; return askRoom();
 	});
-	const pickPlace = () => invoke("import_backup_pick", { source: M.from && M.from.src || null }).then((p) => { if (!p) return; M.error = null; saveAt = p[0]; parent = p; render(); }, (e) => { M.error = sentence(String(e)); render(); });
+	const pickPlace = () => invoke("import_backup_pick", { source: M.from && M.from.src || null }).then((p) => { if (!p) return; roomErr = null; saveAt = p[0]; parent = p; render(); }, (e) => { roomErr = sentence(String(e)); render(); });
 	// not enough space for the backup: what can be done about it (howto.js draws it)
 	const spaceHow = () => {
 		const s = M.from && M.from.card ? M.from : wfHint(), at = parent[0], u = usedOf(s), short = gb(u - pcFree());
@@ -1320,26 +1320,28 @@
 					return (one && zy ? [more, bak, ...cards] : [...cards, more, bak]).filter(Boolean);
 				})()) : ""]);
 			const tail = M.from && M.from.backedUp || M.readers === 1 && !wait ? "" : M.readers === 1 ? "pc" : "link";
-			wfFill(wfTail, JSON.stringify([M.error, tail]), () => [M.error ? h("p", { class: "imp-err", text: M.error }) : "",
+			const err = M.error || failed();
+			wfFill(wfTail, JSON.stringify([err, tail]), () => [err ? h("p", { class: "imp-err", text: err }) : "",
 				tail === "link" ? h("button", { type: "button", class: "link wf-folder", "data-imp": "folder", text: "Use a backup folder instead" })
 					: tail ? h("button", { type: "button", class: "tile wf-pcb", "data-imp": "folder" }, icon("computer"), h("span", {}, h("b", { text: "Use a backup you already have" }), h("span", { text: "Choose a card's backup on this computer." }))) : ""]);
 		});
 		if (!wfAsked) { wfAsked = true; askRoom(); }
 		const run = M.backup === "running";
-		if (!shut("backup")) wfMoved(wfG("backup"), () => wfFill(wfG("backup"), JSON.stringify([os, run, parent, M.error, usedOf(M.from), M.from && M.from.backedUp && M.from.backedUp.path]), () => {
+		if (!shut("backup")) wfMoved(wfG("backup"), () => wfFill(wfG("backup"), JSON.stringify([os, run, parent, failed(), roomErr, usedOf(M.from), M.from && M.from.backedUp && M.from.backedUp.path]), () => {
 			const at = M.from && M.from.backedUp ? M.from.backedUp.path : parent && parent[0], need = usedOf(M.from), bad = !run && tight(M.from), done = M.from && M.from.backedUp, away = !!placeOf(at);
 			const pic = h("span", { class: "rd-pic" }, h("span", { class: "bk-to" }, sdPic(os), goDots(done ? "still" : ""), done ? icon(away ? "folder" : "computer") : goInto(icon(away ? "folder" : "computer"))));
 			if (done) return [h("div", { class: "wf-wait" }, pic, h("p", { class: "wf-long", text: "Backed up. " + gb(done.bytes) + " saved " + onPlace(at) + "." }))];
 			const tri = h("span", { class: "pb-i", "aria-hidden": "true" }); tri.innerHTML = window.zProblemTri;
 			return [h("div", { class: "wf-wait" },
-				bad ? h("div", { class: "pb stop", role: "alert" }, tri, h("div", { class: "pb-t" }, h("b", { text: "Not enough space " + onPlace(at) }), h("small", { text: "Migration cannot continue until this is fixed." }), h("small", { text: "The backup needs " + gb(need) + ", and " + gb(pcFree()) + " is free." })), h("button", { type: "button", class: "src-btn pb-f", text: "Fix It…", onclick: () => window.zHow("space") })) : "",
+				bad ? h("div", { class: "pb stop", role: "alert" }, tri, h("div", { class: "pb-t" }, h("b", { text: "Not enough space " + onPlace(at) }), h("small", { text: "Migration cannot continue until this is fixed." }), h("small", { text: "The backup needs " + gb(need) + ", and " + gb(pcFree()) + " is free." })), h("button", { type: "button", class: "src-btn pb-f", text: "Fix It…", onclick: () => window.zHow("space") }))
+					: failed() ? h("div", { class: "pb stop", role: "alert" }, tri, h("div", { class: "pb-t" }, h("b", { text: "The backup did not finish" }), h("small", { text: failed() }))) : "",
 				pic,
 				run ? h("p", { text: "To change the steps above, stop the backup." }) : "",
 				run || need == null ? "" : h("p", { class: "wf-long", text: "Takes " + takes(need) + "." }),
 				run ? h("p", { class: "wf-pct", text: "Backup in progress." }) : bad ? "" : h("p", { class: "wf-pct", text: "You choose what to copy while it runs." }),
 				!at ? "" : h("div", { class: "bk-at" + (bad ? " no" : "") }, icon(away ? "folder" : "computer"), h("div", {}, h("span", { text: "Save the backup to" }), h("b", { text: placeSaid(at) }), h("span", { class: "bk-f", text: [need != null && "Needs " + gb(need), pcFree() != null && gb(pcFree()) + " free"].filter(Boolean).join(" · ") })),
 					run ? "" : h("button", { type: "button", class: "src-btn", id: "bk-change", text: "Change…", onclick: pickPlace })),
-				run ? "" : h("button", { type: "button", class: "go", id: "wf-back", text: "Back Up", disabled: bad })), M.error ? h("p", { class: "imp-err", text: M.error }) : ""];
+				run ? "" : h("button", { type: "button", class: "go", id: "wf-back", text: "Back Up", disabled: bad })), roomErr ? h("p", { class: "imp-err", text: roomErr }) : ""];
 		}));
 		if (!shut("keep")) wfFill(wfG("keep"), "keep", () => [h("div", { class: "tiles imp-new-tiles", role: "radiogroup", "aria-label": "Keep or erase" }, ...[[false, "bones", "Keep (Recommended)", "Keeps everything on the card, then copies your games, saves and settings."],
 			[true, "super", "Erase", "Erases everything on the card, then installs ZyperOS and copies your games, saves and settings."]].map(([v, scene, name, what]) => h("button", { class: "tile", type: "button", role: "radio", "data-imp-inst": String(v) },
@@ -1480,6 +1482,10 @@
 	// ---- Card Backup --------------------------------------------------------
 	// where the backup is saved: the folder and its free bytes; `saveAt`, one chosen, or null for this computer's own
 	let parent = null, saveAt = null, pcAt = null;
+	// said in the Back it up step, whose own they are (M.error is the card's, and would undo its step): why the last backup
+	// of `key` stopped, and what's wrong with where it's saved
+	let bkFail = null, roomErr = null;
+	const failed = () => bkFail && M.from && M.from.key === bkFail.key ? bkFail.say : null;
 	// the card to back up: the one old card in; with two in, none, until one is taken out (never a guess)
 	const backupOlds = () => oldCards().filter((s) => s.os !== "ZyperOS");
 	const backupOld = () => { const l = backupOlds(); return l.length === 1 ? l[0] : null; };
@@ -1488,11 +1494,11 @@
 		M.backup = "running";
 		M.pct = 0;
 		M.bk = null;
-		M.error = null;
+		M.error = bkFail = roomErr = null;
 		render();
 		try {
 			if (!s.src) await readSource(s);
-			if (!s.src) throw new Error(M.error || "The card couldn't be read.");
+			if (!s.src) throw new Error(M.error || "The card could not be read.");
 			if (!parent) parent = await invoke("import_backup_parent", { folder: saveAt });
 			// (the date here, not UTC's: in the evening that is tomorrow)
 			const now = new Date(), day = [now.getFullYear(), String(now.getMonth() + 1).padStart(2, "0"), String(now.getDate()).padStart(2, "0")].join("-");
@@ -1507,7 +1513,10 @@
 			if (M.from === s) M.plan = await invoke("import_plan", { source: s.src, os: s.osKey, games: s.games });
 		} catch (e) {
 			M.backup = "ask";
-			if (String(e) !== "cancelled") M.error = sentence(String(e && e.message || e));
+			const say = String(e) !== "cancelled" && sentence(String(e && e.message || e));
+			// (back to its step, as Stop goes, with why; where it's saved looked at again)
+			if (say && newCard()) { M.error = null; bkFail = { key: s.key, say }; wfUp = null; askRoom(); if (state.step !== "card") return go("card"); }
+			else if (say) M.error = say;
 		}
 		render();
 	}
@@ -2734,7 +2743,7 @@
 		const cancel = h("button", { type: "button", text: "Cancel", onclick: shut }), bytes = b.bytes || M.from && M.from.bytes;
 		const box = h("div", { class: "cu-card sa-card", role: "dialog", "aria-modal": "true", "aria-label": "Delete Backup" },
 			h("div", { class: "cu-top" }, h("b", { text: "Delete this backup?" }), h("span", { text: [(os || "SD") + " card backup", bytes && gb(bytes)].filter(Boolean).join(" · ") })),
-			h("p", { class: "sa-lead", text: "Deletes the backup from this computer. This cannot be undone." }),
+			h("p", { class: "sa-lead", text: "Deletes the backup " + onPlace(b.path) + ". This cannot be undone." }),
 			h("p", { class: "sa-note", text: "Both SD cards stay as they are." }),
 			h("p", { class: "sa-note", style: "overflow-wrap: anywhere", text: b.path }),
 			h("div", { class: "sa-acts" }, cancel, h("button", { type: "button", class: "go erase", text: "Delete Backup", onclick: () => { shut(); yes(); } })));

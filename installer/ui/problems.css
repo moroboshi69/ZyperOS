@@ -26,12 +26,16 @@
 
 /* Migration Settings: right of From and To, as tall as they are, so nothing under it moves */
 .imp-from > .pb.spot { flex: 1 1 0; align-self: stretch; gap: 12px; padding: 6px 12px; }
-@media (max-width: 899px) { .imp-from > .pb.spot { gap: 8px; padding: 6px 8px; } .pb.spot .pb-i { width: 26px; } .pb.spot .pb-tri { width: 26px; height: 24px; } .pb.spot .pb-f { padding-inline: 12px; } }
-.pb.spot .pb-t { overflow: hidden; } .pb.spot .pb-t small { font-size: 13px; } .pb.spot .pb-t > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pb.spot .pb-t { overflow: hidden; } .pb.spot .pb-t small { font-size: 13px; } .pb.spot .pb-t > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .pb.spot.soft .pb-t b { white-space: normal; line-height: 1.2; }
+/* no room for the words beside the button: it goes under them, so what's wrong is always read whole */
+@media (max-width: 959px) {
+	.imp-from > .pb.spot { flex-wrap: wrap; gap: 4px 8px; padding: 6px 10px; align-content: center; } .pb.spot .pb-i { width: 26px; } .pb.spot .pb-tri { width: 26px; height: 24px; }
+	.pb.spot .pb-t b { line-height: 1.2; } .pb.spot.soft .pb-t b { font-size: var(--meta); } .pb.spot.soft small { display: none; } .pb.spot.ok .pb-t small { white-space: normal; } .pb.spot .pb-f:not([hidden]) { flex: 1 1 100%; min-height: 28px; }
+}
 @media (max-width: 759px) {
-	.imp-from > .pb.spot { flex-wrap: wrap; gap: 4px 8px; padding: 6px 8px; align-content: center; }
+	.imp-from > .pb.spot { padding: 4px 8px; }
 	.pb.spot .pb-i { width: 22px; } .pb.spot .pb-tri { width: 22px; height: 21px; } .pb.spot .pb-t b { white-space: normal; font-size: var(--meta); line-height: 1.2; } .pb.spot .pb-t small { white-space: normal; }
-	.pb.spot:is(.stop, .soft) small { display: none; } .pb.spot .pb-f:not([hidden]) { flex: 1 1 100%; min-height: 28px; }
+	.pb.spot:is(.stop, .soft) small, .pb.spot.soft .pb-i { display: none; }
 }
 /* From and To open a panel: an arrow says so; no outline around them, the card itself glows with the keyboard on it */
 .imp-from .imp-end[data-end], .imp-from .imp-end[data-end]:focus-visible { outline: none; }

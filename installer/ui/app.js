@@ -11827,7 +11827,7 @@ function renderIndexNote() {
 function renderMediaLooking() {
 	const g = state.games, p = g.progress;
 	const box = $("media-looking");
-	box.hidden = !g.mediaLooking;
+	waitShow(box, !!g.mediaLooking);
 	if (!g.mediaLooking) return;
 	const counted = !!(p && p.stage === "media" && p.total);
 	$("media-looking-what").textContent = counted

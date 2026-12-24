@@ -171,11 +171,37 @@ pub fn backup(src: &Source, parent: &Path, name: &str, progress: &mut dyn FnMut(
     std::fs::create_dir_all(&dest).map_err(|e| format!("{}: {e}", dest.display()))?;
     std::fs::write(dest.join(NOTE), b"A card's files, copied by the ZyperOS Installer's Migration Assistant.\n")
         .map_err(|e| format!("{}: {e}", dest.display()))?;
-    let out = copy_all(&r, &files, &dest, bytes, progress, stop);
+    let out = copy_all(&r, &files, &dest, bytes, progress, stop).map_err(|e| why(e, src, &dest));
     if out.is_err() {
         let _ = crate::unlink::tree(&dest);
     }
     out.map(|()| Backup { path: dest, files: files.len() as u32, bytes })
+}
+
+pub const PLACE_GONE: &str = "The drive the backup was being saved to was disconnected.";
+pub const CARD_GONE: &str = "The card was taken out.";
+
+/// Why a backup stopped, as the page says it: the drive it was going to or
+/// the card no longer there, or else the error itself
+fn why(e: String, src: &Source, dest: &Path) -> String {
+    if e == "cancelled" {
+        e
+    } else if !dest.is_dir() {
+        PLACE_GONE.into()
+    } else if card_gone(src) {
+        CARD_GONE.into()
+    } else {
+        e
+    }
+}
+
+/// (a partition the installer reads itself has no folder to look for)
+fn card_gone(src: &Source) -> bool {
+    match src {
+        Source::Folder { path } => !path.is_dir(),
+        Source::Split { games, linux } => card_gone(games) || card_gone(linux),
+        Source::Ext4 { .. } | Source::Exfat { .. } => false,
+    }
 }
 
 fn copy_all(r: &Reader, files: &[(String, u64)], dest: &Path, bytes: u64, progress: &mut dyn FnMut(u64, u64),
@@ -256,6 +282,19 @@ mod tests {
         // stopped: nothing left
         let stopped = backup(&Source::Folder { path: card }, &parent, "Stopped", &mut |_, _| {}, &AtomicBool::new(true));
         assert!(stopped.is_err() && !parent.join("Stopped").exists());
+        // what it was saved to, or the card, gone partway: said so
+        let two = base.join("two");
+        std::fs::create_dir_all(&two).unwrap();
+        std::fs::write(two.join("a.bin"), vec![1u8; 100]).unwrap();
+        std::fs::write(two.join("b.bin"), vec![2u8; 100]).unwrap();
+        let src = Source::Folder { path: two.clone() };
+        let drive = base.join("drive");
+        std::fs::create_dir_all(&drive).unwrap();
+        let gone = backup(&src, &drive, "B", &mut |_, _| { let _ = std::fs::remove_dir_all(&drive); }, &AtomicBool::new(false));
+        assert_eq!(gone.err().as_deref(), Some(PLACE_GONE));
+        let gone = backup(&src, &parent, "Out", &mut |_, _| { let _ = std::fs::remove_dir_all(&two); }, &AtomicBool::new(false));
+        assert_eq!(gone.err().as_deref(), Some(CARD_GONE));
+        assert!(!parent.join("Out").exists());
         // the room asked of a folder not there yet, which stays not there
         let later = base.join("later/ZyperOS Backups");
         assert!(free_for(&later).is_some_and(|b| b > 0) && !base.join("later").exists());
