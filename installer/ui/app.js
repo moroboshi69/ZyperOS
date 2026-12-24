@@ -4043,10 +4043,14 @@ $("compress-list").addEventListener("click", (e) => {
 });
 
 // the room on the card for Compression Settings' total
+window.zNeed = () => basicBytes();
 window.zFree = () => { const c = selected(); return !c ? null : state.action === "fresh" ? gamesRoom(c).bytes : c.free_bytes == null ? null : c.free_bytes + cardFreed(); };
 function renderCompress() {
-	if (state.step !== "compress") return;
+	if (state.step !== "compress") { compressAsked = false; return; }
+	renderSpace();
 	const g = state.games;
+	if (g.compress) compressAsked = false;
+	$("compress-sw").parentElement.classList.toggle("ask", compressAsked);
 	const list = pickedConvertible();
 	// The games listed here: every one selected that can be compressed, and
 	// stays listed when deselected here (deselected: neither compressed nor
@@ -4220,6 +4224,10 @@ function renderCompress() {
 	measureNext();
 }
 
+// Sent here to make the files smaller (Fix It…) with Compress off: the page's settings are dimmed until it's on, so
+// the switch is lit till it is, or the page is left
+let compressAsked = false;
+window.zAskCompress = () => { document.querySelector('#mk-cz-tabs [data-cz="games"]')?.click(); compressAsked = !state.games.compress; render(); };
 $("compress-sw").addEventListener("click", () => { state.games.compress = !state.games.compress; render(); });
 $("verify-copies").addEventListener("change", (e) => { state.games.checkCopies = e.target.checked; render(); });
 $("foot-verify-box").addEventListener("change", (e) => { state.games.checkCopies = e.target.checked; render(); });
@@ -8386,7 +8394,9 @@ function renderSpace() {
 	const g = state.games;
 	const card = selected();
 	const on = picked().filter((x) => x.game.card !== "same");
-	const need = on.reduce((n, x) => n + x.bytes, 0) + mediaBytes() + extrasBytes() + avBytes();
+	const need = basicBytes();
+	// (Compression Settings has it too, always for what's being added)
+	const onCard = g.view === "card" && state.step === "games";
 	const saved = on.reduce((n, x) => n + Math.max(0, x.game.bytes - x.bytes), 0);
 	const box = $("gt-free");
 	// A card about to be erased: the room ZyperOS will leave for games
@@ -8396,7 +8406,7 @@ function renderSpace() {
 	renderDelete();
 	renderProbs();
 	if (box.hidden) return;
-	const total = card.size_bytes, free = room ? room.bytes : card.free_bytes + (g.view === "card" ? 0 : cardFreed()), used = total - free;
+	const total = card.size_bytes, free = room ? room.bytes : card.free_bytes + (onCard ? 0 : cardFreed()), used = total - free;
 	const pct = (n) => Math.max(0, Math.min(100, n / total * 100)) + "%";
 	// (one bar, kept: its parts ease to their new widths on the spring as games are selected, never jumping)
 	const bar = box.querySelector(":scope > .free-bar") || h("span", { class: "free-bar" }, h("i", { class: "used" }), h("i", { class: "need" }));
@@ -8411,7 +8421,7 @@ function renderSpace() {
 	};
 	ease(usedI, "0%", pct(used));
 	let text, tip, near = false;
-	if (g.view === "card") {
+	if (onCard) {
 		// (Audio and Video's list: its folders selected)
 		const sel = state.av.kind === "audio" ? (state.av.card || []).filter((x) => state.av.cdel.has(x.kind + "\n" + x.name)) : cardPicked();
 		const frees = sel.reduce((t, x) => t + x.bytes + (x.art || 0) + (x.video || 0), 0);

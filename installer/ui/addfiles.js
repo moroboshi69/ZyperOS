@@ -4398,9 +4398,9 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 			}
 			{ const n = w.zPlain ? w.zPlain() : 0; all0 += n; all1 += n; const a = czSizes(CZ[2]); w.zPictures = a.after; }
 			const free = w.zFree() ?? bytes(/([\d.]+\s*[KMGT]B) free/.exec(d.body.textContent)?.[1]);
-			const fits = w.zMigTotals && w.zMigTotals() ? w.zMigTotals()[1] <= free : !free || all1 <= free;
+			const fits = w.zMigTotals && w.zMigTotals() ? w.zMigTotals()[1] <= free : !free || w.zNeed() <= free;
 			const tot = w.zMigTotals && w.zMigTotals(); if (tot) { all0 = tot[0]; all1 = tot[1]; }
-			const st = `Everything: ${sz(all0)} → ~ ${sz(all1)}` + (free ? (fits ? ". Fits on your SD card." : `. ${sz(all1 - free)} more than your SD card has free.`) : ".");
+			const st = `Everything: ${sz(all0)} → ~ ${sz(all1)}` + (free ? (fits ? ". Fits on your SD card." : `. ${sz((tot ? all1 : w.zNeed()) - free)} more than your SD card has free.`) : ".");
 			const sum = d.getElementById("mk-cz-sum"); if (state.step === "compress") {
 			sum.classList.toggle("warn", !fits && w.zIndexed()); 
 			const seen = w.zIndexed(), m = seen ? null : w.zMeasured();
@@ -4428,6 +4428,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 			// the free space as on Add Files: the bar and its words, copied from there (as nodes: their widths are set
 			// through style, which the app's security policy drops from HTML)
 			const gf = d.getElementById("gt-free"), cf = d.getElementById("mk-cz-free"); if (gf && cf && cf.dataset.h !== gf.innerHTML) { cf.dataset.h = gf.innerHTML; cf.replaceChildren(...[...gf.childNodes].map((n) => n.cloneNode(true))); }
+			if (gf && cf) for (const k of ["over", "near"]) cf.classList.toggle(k, gf.classList.contains(k));
 		};
 		setInterval(czDraw, 300);
 		// each tab's formats, on the page under its slider (Audio and Video: under its heading, until it has a slider)

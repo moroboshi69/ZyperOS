@@ -1489,6 +1489,12 @@ h1 { margin: 0 0 4px; font-size: var(--title); font-weight: 600; }
 .sec-by { display: inline-flex; align-items: center; gap: 6px; font-size: var(--meta); color: var(--text-dim); }
 .sec-bee { margin-left: 2px; }
 .sec-sw { margin-left: auto; display: inline-flex; align-items: center; gap: 8px; font-size: var(--meta); color: var(--text-soft); }
+/* the switch the page waits on (app.js, zAskCompress): lit around it, taking no room, so nothing moves */
+.sec-sw.ask { position: relative; color: var(--text); }
+.sec-sw.ask::before { content: ""; position: absolute; inset: -7px -5px -7px -12px; border-radius: 99px; pointer-events: none; border: 2px solid var(--accent-ink);
+	background: rgba(var(--accent-ink-rgb), .12); animation: sec-ask 1.6s ease-in-out infinite alternate; }
+@keyframes sec-ask { from { box-shadow: 0 0 4px rgba(var(--accent-ink-rgb), .25); } to { box-shadow: 0 0 18px 3px rgba(var(--accent-ink-rgb), .6); } }
+@media (prefers-reduced-motion: reduce) { .sec-sw.ask::before { animation: none; box-shadow: 0 0 12px rgba(var(--accent-ink-rgb), .5); } }
 .sec-total { margin: 6px 0 0; font-size: var(--meta); color: var(--text-soft); }
 section[data-step=compress] #quality-card { margin: 0 0 10px; }
 /* the slider's setting set apart from its label: "Game Audio Quality · Handheld" */

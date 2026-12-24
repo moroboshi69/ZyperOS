@@ -36,7 +36,7 @@
 		if (need <= free) return null;
 		const adv = (step) => () => { state.basic = false; go(step); };
 		return tooBig(need, free, "Copying cannot start until this is fixed.", [
-			canCompress() && state.step !== "compress" ? { b: "Compress the files", p: g.compress ? "Makes the files smaller still." : "Makes the files smaller, so more of them fit.", go: "Compression Settings…", leave: adv("compress") } : null,
+			canCompress() && state.step !== "compress" ? { b: "Compress the files", p: g.compress ? "Makes the files smaller still." : "Makes the files smaller, so more of them fit.", go: "Compression Settings…", leave: () => { adv("compress")(); window.zAskCompress(); } } : null,
 			{ b: "Copy fewer files", p: "Leaves out the files you deselect.", go: "Choose…", leave: () => { adv("games")(); g.view = "add"; render(); } },
 			state.action !== "fresh" && !gamesFirst() ? { b: "Make room on the card", p: "Deletes games you no longer want from the ZyperOS card.", go: "Manage SD Card…", leave: () => { adv("games")(); g.view = "card"; render(); } } : null].filter(Boolean));
 	}
