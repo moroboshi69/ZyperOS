@@ -158,9 +158,6 @@
 .imp-pics img { max-width: 32%; }
 .imp-folder-t.on { border-color: var(--accent-ink); }
 .imp-folder-t .imp-runs { -webkit-line-clamp: unset !important; display: block !important; }
-/* the handheld page's switch */
-.imp-mig { display: flex; align-items: center; gap: 12px; justify-content: center; margin: 18px auto 0; color: var(--text-soft); cursor: pointer; }
-.imp-mig[hidden] { display: none; }
 .imp-new-tiles { grid-template-columns: repeat(2, minmax(0, 320px)); justify-content: center; }
 .imp-mig-note { text-align: center; margin: 6px auto 0; font-size: var(--meta); color: var(--text-dim); opacity: 0; transform: translateY(-4px); transition: opacity .3s var(--spring, ease), transform .3s var(--spring, ease); }
 .imp-mig-note.on { opacity: 1; transform: none; }
@@ -170,11 +167,10 @@
 	border: 1px solid color-mix(in srgb, var(--accent-ink) 55%, transparent); background: color-mix(in srgb, var(--accent) 12%, transparent);
 	color: var(--text); font-size: var(--body, 14px); }
 .imp-mig-i svg { width: 18px; height: 18px; display: block; fill: none; stroke: var(--accent-ink); stroke-width: 1.6; stroke-linejoin: round; }
-/* the switch and its notice: upper right, beside Choose your handheld */
+/* a migration's notice: upper right, beside Choose your handheld */
 main { position: relative; }
 .imp-mig-box { position: absolute; top: 0; right: 0; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; max-width: 400px; z-index: 2; }
 .imp-mig-box[hidden] { display: none; }
-.imp-mig-box .imp-mig { margin: 0; justify-content: flex-end; }
 .imp-mig-box .imp-mig-note { margin: 0; width: auto; text-align: left; line-height: 1.4; }
 .imp-mig-box { top: 10px; right: 24px; max-width: min(400px, 45%); }
 .imp-no-zy { margin: 14px 2px 0; color: var(--text-soft); }
@@ -342,7 +338,6 @@ main { position: relative; }
 .imp-reading { margin: 12px 0 0; color: var(--text-soft); font-size: var(--meta); }
 .imp-bk-after { margin: 14px 0 0; font-size: var(--meta); color: var(--text-soft); }
 .imp .sum-k svg, .imp-mig-panel .sum-k svg { flex: none; }
-/* (the switch stays at the top right with every handheld shown too: it never moves, the user, 2026-12-21) */
 
 /* Review: the old system and the ZyperOS card, side by side; the table's column names */
 .imp-ft { display: flex; align-items: center; gap: 16px; margin: 0 0 16px; }
@@ -362,7 +357,7 @@ main { position: relative; }
 .btn-ref-toggle > span { padding: 0 8px; color: var(--text-soft); }
 .btn-ref-toggle > .on { background: var(--raised); color: var(--text); font-weight: 600; box-shadow: inset 0 0 0 1.5px var(--accent-ink); border-radius: 0 var(--radius-row) var(--radius-row) 0; }
 
-/* the switch's note is said in the marquee (marquee.js): its own stays out of sight, so the switch alone sits at the top right */
+/* that notice is said in the marquee (marquee.js): its own stays out of sight */
 .imp-mig-box > .imp-mig-note { display: none !important; }
 /* the boards as a step: its tabs in the step's width (24 px less than a page's), on two rows where even so they don't fit */
 .wf-step .board-tabs { flex-wrap: wrap; } .wf-step .board-tabs > button { padding-inline: 13px; }

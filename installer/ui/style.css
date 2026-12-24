@@ -2284,7 +2284,7 @@ section[data-step=compress] #quality-card { margin: 0 0 10px; }
 /* A file converted to play where it goes (Menu Music's M4A to MP3) */
 #av-table .av-conv { flex: none; padding: 0 6px; border-radius: 99px; font-size: var(--meta); background: rgba(var(--accent-ink-rgb), 0.14); color: var(--accent-ink); }
 .motor-line { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 14px; margin-bottom: 14px; font-size: var(--meta); color: var(--text-soft); } .motor-line[hidden] { display: none; } .motor-line .src-btn { margin: 0; }
-.motor-card { width: min(560px, 92vw); padding: 20px 22px; gap: 6px; } .motor-card:focus { outline: none; } .motor-card .cu-top b { font-size: 20px; } .motor-card .tiles { margin-top: 10px; } .motor-card .tile { min-height: 0; }
+.ask-card { width: min(560px, 92vw); padding: 20px 22px; gap: 6px; } .ask-card:focus { outline: none; } .ask-card .cu-top b { font-size: 20px; } .ask-card .tiles { margin-top: 10px; grid-template-columns: repeat(2, minmax(0, 1fr)); } .ask-card .tile { min-height: 0; }
 
 /* The choice tiles with Zyper (agreed 2026-12-18): What to do, Games and
  * ZyperOS, every tile 300 px tall, Zyper's scene on top in a 150 px space,

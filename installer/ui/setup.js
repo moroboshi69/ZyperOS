@@ -9,11 +9,27 @@
 	const still = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 	const sec = (s) => document.querySelector(`.step[data-step="${s}"]`);
 	const ASK = { device: "Choose your handheld", card: "Choose your card", action: "Choose what to do", setup: "Add games now or later", board: "Choose the board", source: "Choose your ZyperOS" };
-	const cardStep = sec("card"), mig = document.querySelector(".imp-mig");
-	mig.classList.remove("imp-mig-foot"); 
-	// the only way into a migration, so a panel with the two cards in it; What to do's tile is gone
-	mig.querySelector("#imp-mig-l").replaceChildren(h("b", { text: "I'm migrating from another operating system" }), h("small", { text: "Copies games, saves, and settings to ZyperOS" }));
-	mig.prepend(h("span", { class: "su-mig-p", "aria-hidden": "true" }, Z.sdPic("NextUI"), h("span", { class: "su-mig-a" }), Z.sdPic("ZyperOS")));
+	const cardStep = sec("card");
+	// a choice made in a window, said in the steps on a line of its own: On with Turn Off, or Off with Change, which asks again
+	const line = (id, what, off, ask) => {
+		const a = h("b"), b = h("button", { type: "button", id }), el = h("div", { class: "su-line" }, h("span", { text: what }), a, b); let is = null;
+		b.addEventListener("click", () => { sfx("tap"); (is ? off : ask)(); });
+		return { el, set: (on) => { if (on === is) return; is = on; a.textContent = on ? "On" : "Off"; b.textContent = on ? "Turn Off" : "Change"; b.setAttribute("aria-label", b.textContent + ": " + what); el.classList.toggle("on", on); } };
+	};
+	// ---- migrating from another system: asked on the way on from the handheld, once for each one chosen (the user, 2026-12-23)
+	const dots = () => h("span", { class: "go-dots" }, h("i"), h("i"), h("i"), h("i"));
+	const migPic = (...l) => h("span", { class: "su-mig-p", "aria-hidden": "true" }, ...l);
+	const askMig = (then) => askTwo("Migrating from another operating system?", [
+		{ on: false, pic: migPic(Z.sdPic("ZyperOS")), name: "Not migrating", what: "Installs, updates, or adds files to a ZyperOS card." },
+		{ on: true, pic: migPic(Z.sdPic("NextUI"), dots(), Z.sdPic("ZyperOS")), name: "Migrate", what: "Copies games, saves, and settings from another system's card or a card backup." },
+	], Z.M.asked ? Z.newCard() : null, (on) => { Z.migrate(on); then(); });
+	const mig = line("su-mig-b", "Migrating from another operating system", () => Z.migrate(false), () => askMig(() => {}));
+	addEventListener("click", (e) => {
+		if (!e.target.closest || !e.target.closest("#next") || $("next").disabled || !shown() || state.step !== "device" || Z.M.asked === state.device || Z.bg()) return;
+		e.stopPropagation(); e.preventDefault(); sfx("tap"); askMig(() => $("next").click());
+	}, true);
+	// ---- a rumble motor: its line right under the board it was answered for (app.js, askMotor)
+	const motor = line("su-motor-b", "Rumble motor", () => { state.motor = false; render(); }, () => askMotor(() => {}));
 	{ const t = document.querySelector('#add-pane .tile[data-value="import"]'); if (t) t.remove(); }
 	const li = (k, cls, ...kids) => h("li", { class: "wf-step wf-off " + (cls || ""), "data-su": k }, h("div", { class: "wf-w" }, ...kids));
 	const X = SU.map((k) => {
@@ -22,7 +38,8 @@
 		x.in.append(sec(k)); x.li = li(k, "", x.head, h("div", { class: "wf-body" }, x.in)); x.body = x.li.querySelector(".wf-body");
 		return x;
 	}), G = (k) => X.find((x) => x.k === k);
-	const migLi = li("mig", "su-mig", mig);
+	const migLi = li("mig", "su-mig", mig.el);
+	const motorW = h("div", { class: "su-motor" }, h("div", {}, motor.el)); G("board").head.after(motorW);
 	const ol = h("ol", { class: "wf", id: "su" }, X[0].li, migLi, ...X.slice(1).map((x) => x.li)), after = h("div", { id: "su-after" });
 	ol.style.setProperty("--spring", "var(--slide)");
 	const er = { k: "erase", n: h("span", { class: "wf-n" }), t: h("span", { class: "wf-t", text: "Erase and install" }), a: h("span", { class: "wf-a" }), in: h("div", { class: "wf-in" }), ch: h("span", { class: "wf-ch" }) };
@@ -131,7 +148,7 @@
 		if (k === "card") return c ? [c.device ? "ZyperOS" : "", cardName(c), size(c.size_bytes)].filter((x, i, l) => x && l.findIndex((y) => y.toLowerCase() === x.toLowerCase()) === i).join(" · ") : "";
 		if (k === "action") return ACT[state.action] || "";
 		if (k === "setup") return state.setup === "now" ? "Games now" : "Games later";
-		if (k === "board") { const b = sec("board").querySelector('[data-value][aria-checked="true"], [data-value].on'); return b ? (b.dataset.tip || (b.querySelector("b") || b).textContent.trim()) + (motorOn() ? " · Rumble motor" : "") : motorOn() ? "Rumble motor" : ""; }
+		if (k === "board") { const b = sec("board").querySelector('[data-value][aria-checked="true"], [data-value].on'); return b ? (b.dataset.tip || (b.querySelector("b") || b).textContent.trim()) : motorOn() ? "Rumble motor" : ""; }
 		return state.source === "file" ? state.image ? state.image.name : "" : state.release ? "Latest release " + state.release : "Latest release";
 	}
 	const mini = (k) => {
@@ -143,7 +160,7 @@
 		const open = shown(), M = Z.M;
 		document.body.classList.toggle("su-on", open); page.hidden = !open && !(cardStep.parentElement === after && !cardStep.hidden);
 		if (state.image !== srcWas) { srcWas = state.image; if (state.source === "file" && state.image) srcUp = false; }
-		mig.classList.remove("off");
+		mig.set(Z.newCard());
 		// a migration's cards are steps of their own, right under the handheld
 		const own = Z.newCard(), at = own ? after : G("card").in;
 		if (cardStep.parentElement !== at) { at.append(cardStep); if (open && !still()) cardStep.animate([{ opacity: 0, transform: "translateY(10px)" }, { opacity: 1, transform: "none" }], { duration: 420, easing: "ease-out" }); }
@@ -164,17 +181,20 @@
 		// (dim until it's its turn, with the steps after What to do)
 		const erHas = !start && !M.picked && !own && state.action === "fresh" && okd("action") && seen.has("card") || last; er.li.classList.toggle("wf-off", !erHas); er.li.inert = !erHas; er.li.classList.toggle("on", last); er.body.inert = !last;
 		if (erHas) { const t = String(++n); if (er.n.textContent !== t) er.n.textContent = t; eraseDraw(); }
-		// (the switch is about which card, so it's there while the card is chosen; one place whether it's on or off)
+		// (migrating is about which card, so its line is there while the card is chosen; one place whether it's on or off)
 		const sw = state.step === "card" && !M.later && !Z.bg(); migLi.classList.toggle("wf-off", !sw); migLi.inert = !sw;
+		// (the board's own page asks, or has its button: the line is for once it's been left)
+		const bd = G("board"), ml = bd.li.classList.contains("done") && !boardKept(state.device, state.action) && motorAsks() && state.motorAsked === motorKey();
+		motorW.classList.toggle("open", ml); motorW.inert = !ml; if (ml) motor.set(motorOn());
 		ol.classList.toggle("su-own", own);
-		const key = cur + "|" + own; if (was !== key) { const flip = cur === "card" && /^card\|/.test(was || ""); was = key; if (flip) return; // (the switch, clicked: the page stays put)
+		const key = cur + "|" + own; if (was !== key) { const flip = cur === "card" && /^card\|/.test(was || ""); was = key; if (flip) return; // (migrating, turned on or off here: the page stays put)
 		 if (first) { first = false; main.scrollTop = 0; } else if (!own) see(cur); }
 	}
 	// the open step in view: as little scrolling as shows all of its choices, on the steps' own curve
 	function see(k) {
 		Z.ride(() => !shown() ? null : k === "erase" ? er.li : (k ? G(k) : X[0]).li, (r) => {
 			if (!k) return -1e6;
-			// (one too long for the window: from the step before it, so what was chosen, and the switch, stay in view)
+			// (one too long for the window: from the step before it, so what was chosen, and migrating's line, stay in view)
 			const at = k === "erase" ? X.length : X.indexOf(G(k)), pv = X.slice(0, at).filter((s) => !s.li.classList.contains("wf-off")).pop();
 			return Math.min(r.end + 8 - (r.view - 30), (pv ? r.top - pv.head.offsetHeight - (k === "card" ? migLi.offsetHeight : 0) - 24 : r.top) - 10);
 		}, "su " + k);

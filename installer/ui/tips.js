@@ -9,7 +9,8 @@
 		// Handheld
 		["#restore-last-go", "Brings back your last session: its handheld, games and settings"],
 		["#restore-kept-delete", "Deletes the games compressed in earlier sessions, freeing space on this computer"],
-		["#imp-mig-sw", "Turn on to copy your games, saves and settings from a card made with another system, like ROCKNIX"],
+		["#su-mig-b", (e) => e.textContent === "Turn Off" ? "Goes back to setting up one card" : "Copies your games, saves and settings from another system's card, or a card backup"],
+		["#su-motor-b", (e) => e.textContent === "Turn Off" ? "Sets up the handheld without a rumble motor" : "Asks again whether a rumble motor was added"],
 		[".picks > .pick", (e) => "Installs ZyperOS for the " + (e.querySelector(".pick-name > b")?.textContent || "handheld").trim()],
 		// Card and What to do
 		["#cards > .card-row", "The card ZyperOS and your files are written to"],

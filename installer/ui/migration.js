@@ -21,7 +21,8 @@
 (() => {
 	const M = {
 		picked: false,       // a migration under way
-		later: false,        // from What to do (the card keeps its ZyperOS), not the handheld switch
+		later: false,        // from What to do (the card keeps its ZyperOS), not the question after the handheld
+		asked: null,         // the handheld that question was answered for
 		dest: null,          // the card chosen to copy to, by what's on it: { key, os }
 		auto: false,         // the old card was found, not picked
 		fresh: false,        // a card with ZyperOS on it: erased and installed again, not kept
@@ -462,26 +463,22 @@
 		want.forEach((n, i) => { if (box.childNodes[i] !== n) box.insertBefore(n, box.childNodes[i] || null); });
 	}
 
-	// ---- Choose your handheld: the switch that starts the Migration Assistant
-	const migSw = h("button", { type: "button", class: "sw", role: "switch", "aria-checked": "false", id: "imp-mig-sw", "aria-labelledby": "imp-mig-l" });
-	const mig = h("label", { class: "imp-mig" }, migSw, h("span", { id: "imp-mig-l", text: "I'll be migrating from another operating system" }));
-	// (said in the marquee while the switch is on, marquee.js: under the switch it covered handhelds in the grid, the
-	// user, 2026-12-21)
+	// ---- the Migration Assistant, started or left: asked in a window once the handheld is chosen, and its line in the
+	// Setup steps (setup.js)
+	// (said in the marquee during a migration, marquee.js)
 	const migNote = h("p", { class: "imp-mig-note", id: "imp-mig-note" }, h("span", { class: "imp-mig-i", "aria-hidden": "true" }, icon("card")), h("span", { text: "Uses a second SD card reader, backs up the card you're migrating from to this computer first, or copies from an existing backup." }));
 	const migBox = h("div", { class: "imp-mig-box" }, migNote);
-	mig.classList.add("imp-mig-foot", "off");
-	$("bottom").insertBefore(mig, $("next"));
 	// in Choose your handheld: over its top right; above the handhelds when they're all shown (no hero), in the flow
 	const devStep = document.querySelector('.step[data-step="device"]');
 	devStep.insertBefore(migBox, devStep.querySelector(".picks"));
-	migSw.addEventListener("click", (e) => {
-		e.preventDefault();
-		M.picked = !M.picked;
+	const migrate = (on) => {
+		M.asked = state.device;
+		if (on === (M.picked && !M.later)) return;
+		M.picked = on;
 		M.later = false;
-		if (!M.picked) { reset(); state.action = defaultAction(selected()); state.actionByHand = false; }
-		sfx("tap");
+		if (!on) { reset(); state.action = defaultAction(selected()); state.actionByHand = false; }
 		render();
-	});
+	};
 	function other() {
 		if (!M.adv) return;
 		unfill(); compOff(); window.zArt(0);
@@ -1026,7 +1023,7 @@
 		const b = (e.key === "Enter" || e.key === " ") && e.target.matches && e.target.matches('[data-end][role="button"]') && e.target; if (b) { e.preventDefault(); e.stopPropagation(); endOpen(b); }
 	}, true);
 	addEventListener("resize", () => endClose());
-	window.zMig = { get M() { return M; }, spaceHow: () => spaceHow(), need: () => need(), free: () => free(), over: () => over(), eraseFits: () => eraseFits(), fit: () => fitNow(), least: () => !!M.slide && slReady() && slJust() == null,
+	window.zMig = { get M() { return M; }, migrate, spaceHow: () => spaceHow(), need: () => need(), free: () => free(), over: () => over(), eraseFits: () => eraseFits(), fit: () => fitNow(), least: () => !!M.slide && slReady() && slJust() == null,
 		waiting: () => !!M.slide && !slReady(), list: (tab) => { if (state.step !== "games") openFiles(); duo.tab = tab; render(); }, keep: () => { if (!newCard()) return go("imp-new"); go("card"); wfUp = "keep"; render(); }, sdPic, newCard: () => newCard(), bg: () => bgOn(), shortOf: (t) => shortOf(t), printedSize, osOf: (c) => { const s = [...seen.values()].find((x) => x.card && x.card.id === c.id); return s && s.os !== "ZyperOS" && s.os || ""; } };
 	const wfFirst = () => !wfSwap() && document.body.classList.contains("su") ? 1 : 0;
 	function drawTwos() {
@@ -1942,9 +1939,7 @@
 		const on = IMP.includes(state.step) && state.screen === "main";
 		tile.classList.toggle("on", M.picked && M.later && state.step === "action");
 		tile.setAttribute("aria-checked", String(M.picked && M.later));
-		migSw.setAttribute("aria-checked", String(M.picked && !M.later));
 		migBox.hidden = state.step !== "device" || state.screen !== "main";
-		mig.classList.toggle("off", migBox.hidden);
 		migNote.classList.toggle("on", M.picked && !M.later);
 		if (state.step === "device") { const l = known(), t = l.length === 1 ? "Found: " + srcName(l[0]) + " card" + (l[0].card.name && l[0].card.name !== srcName(l[0]) ? " · " + l[0].card.name : "") + " · " + srcSize(l[0]) : l.length ? l.length + " cards to migrate from found" : "Insert the card you're migrating from, or use a backup later.", el = migNote.lastElementChild; if (el.textContent !== t) el.textContent = t; }
 		// (on its pages the note below says what's chosen: the app's own line for that, a message of its own, stays empty)

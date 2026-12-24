@@ -230,10 +230,6 @@ body.mig-flow-cz #mk-cz-free { display: none !important; }
 .imp-from > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .imp-from .link { flex: none; font-size: var(--meta); }
 .imp-src-box { padding-bottom: 18px; }
 .tile.imp-way { align-self: stretch; margin: 0; }
-/* the migration switch, in the footer where Back is on every other page: its place taken by neither, so nothing moves */
-#bottom > .imp-mig-foot { position: absolute; left: 24px; bottom: 0; margin: 0; height: var(--foot-row, 56px); max-width: calc(100% - 190px); z-index: 1; justify-content: flex-start; line-height: 1.25; transition: opacity .25s ease, visibility 0s; }
-#bottom > .imp-mig-foot.off { opacity: 0; visibility: hidden; pointer-events: none; transition: opacity .15s ease, visibility 0s .15s; }
-@media (prefers-reduced-motion: reduce) { #bottom > .imp-mig-foot { transition: none !important; } }
 /* Review as a window over Migration Settings; the footer's own buttons give way to the window's */
 #bottom { transition: opacity .2s ease, padding-top 420ms; } .imp-rev-on #bottom { opacity: 0; }
 .imp-rev { width: min(560px, 92vw); overflow: auto; padding: 20px 22px 18px; gap: 12px; }
@@ -482,7 +478,7 @@ body.su-on #main > .head { display: none; }
 #su .wf-in > .step[data-step="device"] { margin-left: 0; }
 #su .step:not(.chosen) .pick { padding: 4px 4px 2px; } #su .step:not(.chosen) .pick .pic { height: clamp(58px, calc((100vh - 440px) / 3), 170px); } #su .step:not(.chosen) .pick-name { margin-top: 6px; } #su .step:not(.chosen) .pick .test { margin-top: 2px; }
 /* what's moving to another system: a line of its own between the handheld and the card */
-.su-mig .imp-mig { justify-content: flex-start; margin: 4px 0 10px 48px; min-height: 28px; } .su-mig > .wf-w::before { background: var(--track); }
+.su-mig > .wf-w::before { background: var(--track); }
 /* (a migration's own steps go on right below) */
 #su.su-own + #su-after { margin-top: 0; } #su.su-own { padding-bottom: 0; } #su.su-own .wf-step.su-mig .wf-w::before, #su.su-own .wf-step.su-mig .wf-w::after, #su.su-own .wf-step[data-su="device"] .wf-w::before, #su.su-own .wf-step[data-su="device"] .wf-w::after { opacity: 1; }
 .su-mig > .wf-w::before, .su-mig > .wf-w::after { top: 0 !important; height: auto !important; bottom: 0 !important; } .wf-step.done + .su-mig > .wf-w::after { transform: none; }
@@ -547,12 +543,18 @@ body.su #cards .su-card.wide { grid-column: span 2; flex-direction: row; align-i
 #rn #scene-lane { zoom: .74; }
 /* (its figures' line keeps its room as the step rolls up: losing it there moved the panel twice at once) */
 #working.rn .zy-lane.over #zy-figs { display: flex; }
-/* the migration switch: a panel, the whole of it clicks */
-.su-mig .imp-mig { gap: 16px; margin: 6px 0 16px 48px; padding: 10px 16px; min-height: 0; border: 1px solid color-mix(in srgb, var(--accent-ink) 45%, var(--edge)); border-radius: var(--radius-row); background: color-mix(in srgb, var(--accent-ink) 7%, var(--surface)); transition: border-color .2s, background .2s; }
-.su-mig .imp-mig:hover { border-color: var(--accent-ink); } .su-mig .imp-mig:has([aria-checked="true"]) { border-color: var(--accent-ink); background: color-mix(in srgb, var(--accent-ink) 14%, var(--surface)); }
-.su-mig #imp-mig-l { flex: 1; min-width: 0; text-align: left; } .su-mig #imp-mig-l b { display: block; color: var(--text); font-size: 1.05em; } .su-mig #imp-mig-l small { display: block; margin-top: 2px; color: var(--text-soft); font-size: var(--meta); }
-.su-mig #imp-mig-sw { order: 3; zoom: 1.45; } .su-mig-p { display: flex; align-items: center; gap: 8px; flex: none; zoom: .62; } .su-mig-a::before { content: "\2192"; color: var(--accent-ink); font-size: 26px; }
-@media (max-width: 700px) { .su-mig .imp-mig { margin-left: 0; } }
+/* a choice made in a window, on a line of its own in the steps: migrating, a rumble motor (setup.js, line) */
+.su-line { display: flex; align-items: center; gap: 12px; min-height: 44px; margin-left: 48px; padding: 0 2px; } .su-line > span { color: var(--text-soft); } .su-line > b { margin-left: auto; font-weight: 600; } .su-line.on > b { color: var(--accent-ink); }
+.su-line > button { min-height: 0; padding: 6px 0; background: none; border: 1px solid transparent; font: inherit; font-size: var(--meta); color: var(--accent-ink); transition: padding .42s var(--spring, ease-out), background .2s, border-color .2s; }
+.su-line.on > button { padding: 6px 12px; border-color: var(--edge); border-radius: var(--radius-row); background: var(--raised); color: var(--text); }
+.su-motor { display: grid; grid-template-rows: 0fr; opacity: 0; visibility: hidden; transition: grid-template-rows 420ms var(--spring, ease), opacity 260ms ease, visibility 0s 420ms; } .su-motor.open { grid-template-rows: 1fr; opacity: 1; visibility: visible; transition: grid-template-rows 420ms var(--spring, ease), opacity 260ms ease; } .su-motor > div { min-height: 0; overflow: clip; }
+/* the question's pictures: one card, or one card's files going to the other */
+.su-mig-p { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; height: 128px; margin-bottom: 4px; } .su-mig-p > .sdp { flex: none; zoom: .84; }
+/* files on their way from one place to the other: dots, one after another */
+.go-dots { position: relative; flex: none; width: 32px; height: 24px; } .go-dots i { position: absolute; left: 0; top: 9px; width: 7px; height: 7px; background: var(--accent-ink); animation: go-dots 1.6s linear infinite backwards; } .go-dots i:nth-child(2) { animation-delay: .4s; } .go-dots i:nth-child(3) { animation-delay: .8s; } .go-dots i:nth-child(4) { animation-delay: 1.2s; }
+@keyframes go-dots { from { transform: translateX(-4px); opacity: 0; } 25%, 75% { opacity: 1; } to { transform: translateX(28px); opacity: 0; } }
+@media (max-width: 700px) { .su-line { margin-left: 0; padding-left: 48px; } }
+@media (prefers-reduced-motion: reduce) { .su-line > button, .su-motor, .su-motor.open { transition: none; } .go-dots i { animation: none; } .go-dots i:nth-child(2) { left: 12px; } .go-dots i:nth-child(n+3) { left: 24px; } }
 /* one thing running: it has the page to itself (the user, 2026-12-22) */
 #rn .lanes { max-width: none; } #rn .lanes.one, #rn .lanes.rn-tall { grid-template-columns: 1fr; } #rn .lanes.one .lane-scene { zoom: 1.6; } #rn .lanes.rn-tall:not(.one) .lane-scene { zoom: 1.4; } #rn .lanes.rn-tall { gap: 0; }
 #rn :is(.lanes.one, .lanes.rn-tall) .lane-bars { grid-template-columns: 8em 1fr 11em; }
@@ -562,11 +564,6 @@ body.su #cards .su-card.wide { grid-column: span 2; flex-direction: row; align-i
 #rn .lanes.one.one { width: auto; }
 /* (the bees' styles hide them in a window under 760px, for a page that had no room; this one scrolls, and their place stayed empty) */
 #rn .lane-scene > :is(.bee-scene, .send-scene) { display: block !important; }
-/* the migration switch, once on: rolled up to a line, as every answered step is (the user, 2026-12-22: "staying on screen is not good") */
-.su-mig .imp-mig, .su-mig-p, .su-mig #imp-mig-l b, .su-mig #imp-mig-l small { transition: all .42s var(--spring, ease-out); } .su-mig-p { max-height: 110px; max-width: 260px; overflow: hidden; } .su-mig #imp-mig-l small { max-height: 2.6em; overflow: hidden; }
-.su-mig .imp-mig:has([aria-checked="true"]) { background: transparent; border-color: transparent; padding: 0; margin-top: 0; margin-bottom: 8px; gap: 0; min-height: 34px; }
-.su-mig .imp-mig:has([aria-checked="true"]) .su-mig-p { max-height: 0; max-width: 0; opacity: 0; } .su-mig .imp-mig:has([aria-checked="true"]) #imp-mig-l small { max-height: 0; margin: 0; opacity: 0; } .su-mig .imp-mig:has([aria-checked="true"]) #imp-mig-l b { font-weight: 400; font-size: 1em; color: var(--text-soft); }
-@media (prefers-reduced-motion: reduce) { .su-mig .imp-mig, .su-mig-p, .su-mig #imp-mig-l b, .su-mig #imp-mig-l small { transition: none; } }
    
 /* Zyper's visits to the footer's cards */
 .zv { position: fixed; left: 0; bottom: 0; width: 100vw; height: 100vh; pointer-events: none; image-rendering: pixelated; } .zv-front { z-index: 45; } #bottom { isolation: isolate; } .zv-back { z-index: -1; }

@@ -2769,7 +2769,7 @@ function renderMotor() {
 	const line = boardKept(state.device, state.action) && motorAsks(), on = line && motorOn();
 	$("motor-line").hidden = !line;
 	const text = on ? "On. The motor runs only when a game rumbles." : "If a rumble motor was added to this " + DEVICE[state.device] + ".";
-	if (line && $("motor-said").textContent !== text) $("motor-said").textContent = text;
+	if (line && $("motor-said").textContent !== text) { $("motor-said").textContent = text; $("motor-ask").textContent = on ? "Turn Off" : "Rumble motor…"; }
 }
 // then(): on to what comes next, at once for a board that can't take one. Cancel stays on the boards
 // The handheld, still, or with its motor turning and the whole of it buzzing (the user, 2026-12-23)
@@ -2780,23 +2780,21 @@ function motorPic(on) {
 		? waves(["M88 92q-11 24 0 48", "M72 80q-17 36 0 72"]) + waves(["M242 92q11 24 0 48", "M258 80q17 36 0 72"]) : ""}</svg>`;
 	return s;
 }
-function askMotor(then) {
-	if (!motorAsks()) return then();
-	const kept = boardKept(state.device, state.action), had = state.motorAsked === motorKey(), from = document.activeElement;
+// A question in a window, answered by one of two pictures: opts is [{ on, pic, name, what }], had the answer it was given
+// before. Picking one shuts it and hands the answer to `pick`; Cancel, Escape and a click beside it answer nothing
+function askTwo(title, opts, had, pick) {
+	const from = document.activeElement, still = matchMedia("(prefers-reduced-motion: reduce)").matches;
 	const shut = () => {
 		document.removeEventListener("keydown", key, true);
 		if (from && from.isConnected) from.focus({ preventScroll: true });
-		if (matchMedia("(prefers-reduced-motion: reduce)").matches) return veil.remove();
+		if (still) return veil.remove();
 		veil.style.pointerEvents = "none";
 		veil.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 160, easing: "ease-in", fill: "forwards" }).onfinish = () => veil.remove();
 	};
-	const pick = (on) => { sfx("tap"); state.motor = on; state.motorAsked = motorKey(); shut(); render(); then(); };
-	const tile = (on, name, what) => h("button", { type: "button", class: "tile" + (had && state.motor === on ? " on" : ""), onclick: () => pick(on) }, motorPic(on), h("b", { text: name }), h("span", { text: what }));
-	const box = h("div", { class: "cu-card sa-card motor-card", role: "dialog", "aria-modal": "true", "aria-labelledby": "motor-t", tabindex: "-1" },
-		h("div", { class: "cu-top" }, h("b", { id: "motor-t", text: "Does this " + DEVICE[state.device] + " have a rumble motor?" })),
-		h("div", { class: "tiles" },
-			tile(false, "No rumble motor", kept ? "Changes nothing on the card." : "An " + DEVICE[state.device] + " does not come with one."),
-			tile(true, "Has a rumble motor", "Runs the added motor only when a game rumbles. Without this, it runs all the time.")),
+	const tile = (o) => h("button", { type: "button", class: "tile" + (had === o.on ? " on" : ""), onclick: () => { sfx("tap"); shut(); pick(o.on); } }, o.pic, h("b", { text: o.name }), h("span", { text: o.what }));
+	const box = h("div", { class: "cu-card sa-card ask-card", role: "dialog", "aria-modal": "true", "aria-labelledby": "ask-t", tabindex: "-1" },
+		h("div", { class: "cu-top" }, h("b", { id: "ask-t", text: title })),
+		h("div", { class: "tiles" }, ...opts.map(tile)),
 		h("div", { class: "sa-acts" }, h("button", { type: "button", text: "Cancel", onclick: shut })));
 	const veil = h("div", { class: "cu-veil sa-veil", onclick: (e) => { if (e.target === veil) shut(); } }, box);
 	const key = (e) => {
@@ -2807,11 +2805,19 @@ function askMotor(then) {
 	};
 	document.addEventListener("keydown", key, true);
 	document.body.append(veil);
-	if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
+	if (!still) {
 		veil.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 200 });
 		box.animate([{ transform: "scale(.96)" }, { transform: "none" }], { duration: 420, easing: REF_SPRING });
 	}
 	(box.querySelector(".tile.on") || box).focus({ preventScroll: true });
+}
+function askMotor(then) {
+	if (!motorAsks()) return then();
+	const kept = boardKept(state.device, state.action);
+	askTwo("Does this " + DEVICE[state.device] + " have a rumble motor?", [
+		{ on: false, pic: motorPic(false), name: "No rumble motor", what: kept ? "Changes nothing on the card." : "An " + DEVICE[state.device] + " does not come with one." },
+		{ on: true, pic: motorPic(true), name: "Has a rumble motor", what: "Runs the added motor only when a game rumbles. Without this, it runs all the time." },
+	], state.motorAsked === motorKey() ? state.motor : null, (on) => { state.motor = on; state.motorAsked = motorKey(); render(); then(); });
 }
 // Next with a board nothing was answered for (Not sure, as the step opens): asked first
 const motorWaits = () => motorAsks() && !boardKept(state.device, state.action) && state.motorAsked !== motorKey();
@@ -8954,7 +8960,7 @@ document.querySelector("[data-group=setup]").addEventListener("click", (e) => {
 	state.setup = b.dataset.value;
 	render();
 });
-$("motor-ask").addEventListener("click", () => { sfx("tap"); askMotor(render); });
+$("motor-ask").addEventListener("click", () => { sfx("tap"); if (!motorOn()) return askMotor(render); state.motor = false; render(); });
 $("boards").addEventListener("click", (e) => {
 	const tab = e.target.closest("[data-tab]");
 	if (tab && tab.tagName === "BUTTON") {
