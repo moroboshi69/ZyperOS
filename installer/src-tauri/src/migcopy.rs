@@ -740,6 +740,8 @@ mod tests {
         assert_eq!(get("chv.1234.5").as_deref(), Some("1"));
         let (year, title): (String, String) = n.query_row("SELECT year, title FROM games", [], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
         assert_eq!((year.as_str(), title.as_str()), ("2001", ""));
+        // (closed: Windows deletes no file that is open)
+        drop(n);
         let after: Vec<Vec<u8>> = ["library.db", "library.db-wal"].iter().map(|f| std::fs::read(old.join(".userdata/shared/.zyperos").join(f)).unwrap()).collect();
         assert!(before == after && !old.join(".userdata/shared/.zyperos/library.db-shm").exists(), "the old card's library was written");
         assert!(!card.join(".cache/migration-library").exists());

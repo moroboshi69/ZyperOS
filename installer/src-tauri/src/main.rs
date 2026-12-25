@@ -252,7 +252,7 @@ async fn import_plan(app: AppHandle, source: migsource::Source, os: Option<other
     tauri::async_runtime::spawn_blocking(move || {
         let r = migsource::Reader::open(&source)?;
         let top = migsource::top(&source);
-        let games = std::path::Path::new(&games).strip_prefix(&top).map(|g| g.to_string_lossy().into_owned()).unwrap_or(games);
+        let games = audio::rel_of(Path::new(&games), Path::new(&top));
         // The files found so far, to the page five times a second ("import-reading")
         let mut last = std::time::Instant::now();
         let say = move |files: usize| {
@@ -282,7 +282,7 @@ fn old_card_place(app: &AppHandle, source: &migsource::Source, dir: &str) -> Res
     let name: String = format!("{card}-{slot}").chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' { c } else { '_' }).collect();
     let fetch = games::Fetch { src: source.clone(), mirror: cache.join("old-card").join(name) };
     let top = migsource::top(source);
-    let dir = Path::new(dir).strip_prefix(&top).map(|g| g.to_string_lossy().into_owned()).unwrap_or(dir.to_string());
+    let dir = audio::rel_of(Path::new(dir), Path::new(&top));
     let dir = dir.trim_matches('/').to_string();
     let at = fetch.here(&dir);
     std::fs::create_dir_all(&at).map_err(|e| format!("{}: {e}", at.display()))?;
