@@ -1100,7 +1100,7 @@
 	const wfTake = (s) => { wfOk.from = s.key; wfOk.to = ""; wfUp = null; if (M.from === s && (M.plan || M.reading)) return; M.one = null; M.auto = false; other(); if (s.ext4 && !s.src) { M.from = s; M.plan = null; } else queueMicrotask(() => readSource(s)); };
 	const wfPick = () => { const s = !wfOk.from && M.readers === 2 && !wfSwap() && !looking.size && wfFrom().some((x) => x.os === "ZyperOS") ? wfHint() : null; if (s) wfTake(s); };
 	// (made at first need: problems.js comes after this file)
-	let wfBack = null; const wfBackW = h("div", { class: "pb-w" }, h("div", {}));
+	let wfBack = null; const wfBackW = h("div", { class: "pb-w wf-back" }, h("div", {}));
 	const wfCk = (c) => c.id + cardKey(c);
 	const wfRest = h("div", { class: "wf-rest" }); wfRest.append(...S0().children); S0().append(wfRest);
 	let wfUp = null, wfSaid = "", wfAsked = false;
@@ -1168,6 +1168,7 @@
 	const wfl = h("ol", { class: "wf", id: "wf", hidden: true }, ...wfS.map((x) => x.li));
 	S0().prepend(wfl);
 	wfl.style.setProperty("--spring", "var(--slide)");
+	wfG("to").in.prepend(wfBackW);
 	wfG("readers").in.append(readers);
 	const slot = () => h("span", { class: "rd-slot", "aria-hidden": "true" });
 	// the slot of a step that waits for a card: another card there takes the place of the one that's in it (the user, 2026-12-22)
@@ -1287,7 +1288,7 @@
 	function wfDraw() {
 		const show = newCard();
 		if (wfl.hidden === show) { wfl.hidden = !show; if (show) { wfG("to").in.append(wfRest); wfG("ver").in.append(verL); wfG("board").in.append(boardBox); } else { verAt.after(verL); boardSec.append(boardBox); wfRest.hidden = false; S0().append(wfRest); } }
-		{ const to = wfSwap() ? S["imp-swap"] : S0(); /* (Review is over it: it stays) */ if (show && wfl.parentNode !== to && state.step !== "imp-review") { to.prepend(wfBackW, wfl); wfUp = null; wfSaid = ""; wfSeen = null; } }
+		{ const to = wfSwap() ? S["imp-swap"] : S0(); /* (Review is over it: it stays) */ if (show && wfl.parentNode !== to && state.step !== "imp-review") { to.prepend(wfl); wfUp = null; wfSaid = ""; wfSeen = null; } }
 		if (!show || !wfPage() || state.screen !== "main") { if (state.step === "device") wfUp = null; wfSaid = ""; wfSeen = null; if (wfHold) { clearTimeout(wfHold.t); wfHold = null; } return; }
 		wfRead(); wfPick(); outSee(); wfNew(); verDraw();
 		// (files copied from the ZyperOS card, with another system's card in the other reader: that one is erased)
@@ -1612,6 +1613,7 @@
 	// at the start: just enough; with room for everything, all that loses nothing; never enough, all it can
 	// (on Add Files it was turned on by hand, to make everything smaller: music, videos and artwork too, as Balanced does)
 	const slStart = () => { const n = slJust(), p = slPlan(); if (!M.picked) return n == null ? p.acts.length : Math.max(n, p.acts.filter((a) => a.step <= 2).length); return n == null ? p.acts.length : n || p.acts.filter((a) => a.step === 1).length; };
+	const slFitN = () => { const n = slJust(); return n == null ? slPlan().acts.length : n; };
 	const slSig = () => { const g = state.games, m = g.media; return JSON.stringify([g.compress, g.make, g.preset, state.av.cz, m.coverShrink, m.coverLevel]); };
 	let ezIn = false;
 	function slApply(n) {
@@ -1692,7 +1694,8 @@
 	const slCustom = () => slOf().slideN != null && slSig() !== slOf().slideSig;
 	function slKeep() {
 		const z = slOf(), p = slPlan(), c = selected(), f = slFree(), name = c ? printedSize(c.size_bytes) : "";
-		if (z.slideN == null) { z.slideFit = false; z.slideSaid = ""; }
+		// (Compress to Fit: just enough, not the start's own)
+		if (z.slideN == null) { z.slideFit = !!fitDone; z.slideSaid = ""; }
 		// (another card: just enough for it, where that is what the slider was set to; one the user moved stays, and what
 		// the card has room for is said)
 		const from = z.slideCard, needed = from && p.base > from.f, moved = from && f != null && c && from.id !== c.id && z.slideN != null, just = slJust();
@@ -1800,14 +1803,14 @@
 		fitDone = done;
 		if (!M.picked) {
 			if (!EZ.slide) return ezTurn();
-			EZ.slideV = null;
-			if (slReady()) slApply(slStart());
+			EZ.slideV = null; EZ.slideFit = true;
+			if (slReady()) slApply(slFitN());
 			return render();
 		}
 		if (M.pick) { M.pick = false; go("imp-sum"); }
 		if (!M.slide) return slTurn(true);
-		M.slideV = null;
-		if (slReady()) slApply(slStart());
+		M.slideV = null; M.slideFit = true;
+		if (slReady()) slApply(slFitN());
 		render();
 	});
 	// ---- whether it all fits, right of the two cards, where the rows lose nothing to it (the user, 2026-12-23): the first

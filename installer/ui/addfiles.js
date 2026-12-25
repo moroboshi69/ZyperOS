@@ -722,7 +722,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 	};
 	w.__mkPXreal = PXreal;
 	const SYSTEMS = ["Game Boy", "Game Boy Color", "Game Boy Advance", "NES", "SNES", "Sega Genesis", "PlayStation"];
-	const pxCount = (st) => st.items.length.toLocaleString() + " " + (st.items.length === 1 ? st.unit[0] : st.unit[1]);
+	const pxCount = (st) => st.sum || st.items.length.toLocaleString() + " " + (st.items.length === 1 ? st.unit[0] : st.unit[1]);
 	// The marks on a problem's rows, drawn in pixels like everything of Zyper's (he is Dr. Zyper here: play.js)
 	const ZS = 1.5, zCheck = new w.Image(); zCheck.src = "zyper/scene-check.svg";
 	const px = (c, col, list) => { c.fillStyle = col; for (const [x, y, ww, hh] of list) c.fillRect(x, y, ww || 1, hh || 1); };
@@ -2905,6 +2905,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		const set = hl[vkey()];
 		for (const r of body.children) { if (r.dataset.avPart) continue; const s = srcOf(r); const on = !!s && set.has(idOf(s)); if (r.classList.contains("on") !== on) r.classList.toggle("on", on); }
 		hlPill();
+		if (vkey() === "card" && w.zRoomDraw) w.zRoomDraw();
 	};
 	$("av-body").addEventListener("click", (e) => {
 		const t = e.target;
@@ -2983,9 +2984,12 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 				for (const t of it.tracks) if (p.length === 3 || t.rel === p.slice(3).join("\n")) { const k = id.split("\n").slice(0, 3).join("\n") + "\n" + t.rel; if (on) a.off.delete(k); else a.off.add(k); } }
 			zApp.render(); })());
 	};
+	const hlSize = (x) => { const it = (zApp.state.av.card || []).find((y) => y.kind === x.k && y.name === x.name); if (!it) return 0; return x.type === "cfile" ? (filesOf(x.k, x.name, it).find((f) => f[0] === x.file) || [0, 0, 0])[2] : it.bytes; };
+	// (Audio and Video's highlighted on the card, for what making room still needs)
+	w.zCardHl = () => hlSrcs("card").map(hlSize);
+	w.zCardHlDel = () => hlDelete();
 	const hlDelete = async () => {
-		const srcs = hlSrcs("card");
-		const sizeOf = (x) => { const it = (zApp.state.av.card || []).find((y) => y.kind === x.k && y.name === x.name); if (!it) return 0; return x.type === "cfile" ? (filesOf(x.k, x.name, it).find((f) => f[0] === x.file) || [0, 0, 0])[2] : it.bytes; };
+		const srcs = hlSrcs("card"), sizeOf = hlSize;
 		const b = srcs.reduce((m, x) => m + sizeOf(x), 0);
 		const one = srcs.length === 1 ? "“" + (srcs[0].file || srcs[0].name) + "”" : srcs.length + " items";
 		record("card", "delete " + one, () => {

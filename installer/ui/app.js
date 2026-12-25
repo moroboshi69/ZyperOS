@@ -336,7 +336,7 @@ function plural(n, one, many) {
 	return n.toLocaleString() + " " + (n === 1 ? one : many);
 }
 
-// Decimal, as a card's label is: a 64 GB card reads 64.0 GB, not 59.6
+// Decimal, as a card's label is
 function size(bytes) {
 	if (bytes >= 1e12) return (bytes / 1e12).toFixed(2) + " TB";
 	if (bytes >= 1e9) return (bytes / 1e9).toFixed(1) + " GB";
@@ -2429,11 +2429,12 @@ function usageFor(c) {
 // is the bar's track. The biggest systems named in its key
 // (told apart: the systems named in the key have their own color where it is one the others do not have, or a spare; the
 // rest of the systems share one)
-const OTHER_FILES = "var(--text-dim)", BIOS_COLOR = "#e5a13a", MORE_COLOR = "#2fb7a8", SPARE = ["#4f8df5", "#d0509a", "#c4443a", "#8e5bd8"], KEYED = 4;
+const OTHER_FILES = "var(--text-dim)", BIOS_COLOR = "#e5a13a", MORE_COLOR = "#2fb7a8", SPARE = ["#4f8df5", "#d0509a", "#c4443a", "#a05cf0"], KEYED = 4;
 const rgbOf = (c) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16));
 function barColor(c, used) {
-	const v = c && rgbOf(c), far = (x) => used.every((u) => Math.hypot(...rgbOf(u).map((n, i) => n - x[i])) > 90);
-	return v && Math.max(...v) - Math.min(...v) > 45 && far(v) ? c : SPARE.find((s) => far(rgbOf(s))) || SPARE[0];
+	// how far a color is from the nearest one taken
+	const near = (x) => Math.min(...used.map((u) => Math.hypot(...rgbOf(u).map((n, i) => n - x[i])))), v = c && rgbOf(c);
+	return v && Math.max(...v) - Math.min(...v) > 45 && near(v) > 90 ? c : SPARE.reduce((a, s) => near(rgbOf(s)) > near(rgbOf(a)) ? s : a);
 }
 function capParts(c, u) {
 	const used = c.size_bytes - c.free_bytes;
@@ -4458,6 +4459,9 @@ function pathsSaid() {
 	return [dirs && plural(dirs, "folder", "folders"), n - dirs && plural(n - dirs, "file", "files")].filter(Boolean).join(" and ");
 }
 
+// (files were chosen: a New Install after that copies them too, unless the player says later)
+const filesAdded = () => { state.setup = "now"; };
+
 // Folders or files added to the ones picked, each once, and looked through
 // again (what was selected stays selected)
 function addGamePaths(paths) {
@@ -4467,6 +4471,7 @@ function addGamePaths(paths) {
 	// (the page fills with them: nothing the click opened, so not scrolled to)
 	opening?.stop();
 	g.paths = g.paths.concat(fresh);
+	filesAdded();
 	scanGames();
 }
 
@@ -4671,8 +4676,6 @@ function renderSummary(card) {
 		rows.push(row("art", "Box art", (found ? "Found beside the games" : "None found beside the games"),
 			found ? size(mediaBytes()) : ""));
 	}
-	const none = notSupported();
-	if (none.length) rows.push(row("none", "Not supported", namesOf(none.map((x) => x.name)), notSupportedN(none)));
 	const comp = window.zCompSaid();
 	if (comp) rows.push(row("compress", "Compression", comp[0], comp[1]));
 	// (the games' folders, as Restore last session filled them in: a Restored tag, until they're changed)
@@ -4688,6 +4691,9 @@ function renderSummary(card) {
 	const there = card && !gamesFirst() ? addable().filter((x) => x.card !== "new" && !g.on.has(x.id)).length : 0;
 	$("sum-skip").hidden = !there;
 	$("sum-skip").textContent = there ? there.toLocaleString() + " already on the card, skipped" : "";
+	const none = notSupported();
+	$("sum-none").hidden = !none.length;
+	$("sum-none").textContent = none.length ? notSupportedN(none) + " not supported: " + namesOf(none.map((x) => x.name)) : "";
 	// What can't be copied, by system: none found, or the system's
 	// (and the audio and video files that won't play in their part)
 	const left = [...cantAdd(), ...AV_KINDS.flatMap((k) => avWont(k).map(([name, why, path]) => ({ name, why, path, part: AV_NAME[k] })))];
@@ -5062,6 +5068,7 @@ function avAdd(k, paths) {
 	popClose();
 	const a = state.av;
 	a.error = "";
+	filesAdded();
 	for (const p of paths) {
 		if (!a.paths[k].includes(p)) a.paths[k].push(p);
 		// (added again: what was taken off its list comes back)
@@ -8429,7 +8436,7 @@ function renderSpace() {
 		// (Audio and Video's list: its folders selected)
 		const sel = state.av.kind === "audio" ? (state.av.card || []).filter((x) => state.av.cdel.has(x.kind + "\n" + x.name)) : cardPicked();
 		const frees = sel.reduce((t, x) => t + x.bytes + (x.art || 0) + (x.video || 0), 0);
-		text = sel.length ? size(free) + " free · deleting " + sel.length.toLocaleString() + " frees " + size(frees) : size(free) + " free of " + size(total);
+		text = sel.length ? size(free) + " free · deleting " + sel.length.toLocaleString() + " frees " + size(frees) : size(free) + " free of " + cardGB(total);
 		tip = "Space on the card. Deleting the selected games frees their files, box art, videos and saves.";
 		ease(needI, pct(used), "0%");
 	} else {
@@ -11274,12 +11281,10 @@ function endGo(kind, leave) {
 	if (kind === "full") return leave(() => {
 		same();
 		show("main");
-		// (what is on the card now, and what is left to copy: read again)
-		g.scan = null;
-		window.zMakeRoom();
-		if (migrationSend()) { if (g.paths.length) scanGames(); return go("imp-sum"); }
-		g.view = "add";
-		go("games");
+		window.zMakeRoom((s.cardFull || []).length);
+		if (migrationSend()) go("imp-sum"); else { g.view = "add"; go("games"); }
+		// (what is on the card now, and what is left to copy: read again, what was selected kept)
+		if (g.paths.length) scanGames();
 		refresh();
 	});
 	const at = kind === "again" ? s.failedAt : kind === "rest" ? s.left : s.cardRemoved, picks = at.map((i) => g.lastPicks[i]);
@@ -12592,7 +12597,7 @@ function demo() {
 	if (flash.handheld) flash.volume = "/Volumes/ZYPEROS";
 	const cards = q.has("nocard") ? [] : q.has("flash") ? [flash] : [
 		{ id: "disk29", name: "ZYPEROS", size_bytes: 31914983424, reader: "USB3.0 CRW -SD", locked: false, device: "pixel2",
-			os: "ZyperOS", version: "0.1.0", games: 142, songs: 380, books: 3, volume: "/Volumes/ZYPEROS", free_bytes: 21474836480, started: true,
+			os: "ZyperOS", version: "0.1.0", games: 142, songs: 380, books: 3, volume: "/Volumes/ZYPEROS", free_bytes: q.has("tight") ? (+q.get("tight") || 14) * 1e9 : 21474836480, started: true,
 				portmaster: false, volume_id: "1ADACA77-0EAE-3D21-9E34-981E24EB9DC4" },
 		{ id: "disk28", name: "ROMS", size_bytes: 127865454592, reader: "Built In SDXC Reader", locked: false, device: null,
 			os: null, version: null, games: 0, songs: 0, books: 0, volume: "/Volumes/ROMS", free_bytes: 51539607552, started: true, volume_id: "5E1F-09A2" },
@@ -13366,7 +13371,7 @@ function demo() {
 					demo.lastScan = { games };
 					demo.scanId = (demo.scanId || 0) + 1;
 					if (!es) lists.length = 0;
-					resolve({ id: demo.scanId, games, lists, looked: m, folders: (args.paths || []).filter((p) => !/\.[a-z0-9]{2,4}$/i.test(p)), bios_known: DEMO_BIOS, bios_on_card: demoBiosOnCard(), other: 12, cut: false, foreign: !q.has("foreign") ? [] : [{ dir: "/Users/you/Games/Commodore 64 - Games", system: "Commodore 64", files: 2291 }, { dir: "/Users/you/Games/Amiga ADF", system: "Amiga", files: 412 }], left_out: q.get("games") === "none" ? [] : [
+					resolve({ id: demo.scanId, games, lists, looked: m, folders: (args.paths || []).filter((p) => !/\.[a-z0-9]{2,4}$/i.test(p)), bios_known: DEMO_BIOS, bios_on_card: demoBiosOnCard(), other: 12, cut: false, foreign: !q.has("foreign") ? [] : [{ dir: (args.paths || [])[0] + "/Commodore 64 - Games", system: "Commodore 64", files: 2291 }, { dir: (args.paths || [])[0] + "/Amiga ADF", system: "Amiga", files: 412 }], left_out: q.get("games") === "none" ? [] : [
 						{ path: "/Users/you/Games/PlayStation/Broken.cue", why: "Broken.bin is missing" },
 					] });
 				};
@@ -13543,6 +13548,7 @@ function demo() {
 							}
 							if (q.get("fail") === "full" && sentN === Math.floor(args.games.length / 2)) {
 								sent.media = null;
+								{ const c = cards.find((x) => x.id === args.card); if (c) c.free_bytes = 1.78e10; }
 								sent.cardFull = args.games.filter((p) => p === cur || ready.includes(p) || (made.includes(p) && made.indexOf(p) >= mk)).map(job);
 								copyOver = true;
 								return end();

@@ -63,7 +63,7 @@ function endOf(say, f, job, sent, mig) {
 	const gone = s.cardRemoved, full = s.cardFull, stop = s.left || [], rest = gone || full || stop, all = games.length;
 	end.sub = [all && sent ? n0(s.copied || 0) + " of " + gamesN(all) + ((s.copied || 0) === 1 ? " was copied" : " were copied") : f.cancelled ? "You stopped it" : "", time && "after " + time].filter(Boolean).join(" · ");
 	if (rest.length && end.tiles.length < 6) end.tiles.push([n0(rest.length), rest.length === 1 ? "game not copied" : "games not copied", size(rest.reduce((n, i) => n + (games[i] ? games[i].bytes : 0), 0)), f.cancelled ? "" : "warn"]);
-	if (full && end.card()) end.tiles.push([size(end.card().free), "free on the card", size(end.card().total) + " card", ""]);
+	if (full && end.card()) end.tiles.push([size(end.card().free), "free on the card", cardGB(end.card().total) + " card", ""]);
 	// (the audio and video come after the games: those not reached, said with them)
 	// (then what a migration takes besides: saves, settings, art)
 	const migLeft = mig ? 0 : job.migItems || 0;
