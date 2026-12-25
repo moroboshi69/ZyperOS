@@ -1693,13 +1693,13 @@
 	// at first, and whenever what's copied or its size changes: just enough again, or as much as was asked for
 	const slCustom = () => slOf().slideN != null && slSig() !== slOf().slideSig;
 	function slKeep() {
-		const z = slOf(), p = slPlan(), c = selected(), f = slFree(), name = c ? printedSize(c.size_bytes) : "";
+		const z = slOf(), p = slPlan(), c = selected(), f = slFree(), id = c ? c.id + " " + c.size_bytes : "", name = c ? printedSize(c.size_bytes) : "";
 		// (Compress to Fit: just enough, not the start's own)
 		if (z.slideN == null) { z.slideFit = !!fitDone; z.slideSaid = ""; }
-		// (another card: just enough for it, where that is what the slider was set to; one the user moved stays, and what
+		// (another card, or another size chosen for one not in yet: just enough for it, where that is what the slider was set to; one the user moved stays, and what
 		// the card has room for is said)
-		const from = z.slideCard, needed = from && p.base > from.f, moved = from && f != null && c && from.id !== c.id && z.slideN != null, just = slJust();
-		if (f != null && c) z.slideCard = { id: c.id, f, name };
+		const from = z.slideCard, needed = from && p.base > from.f, moved = from && f != null && c && from.id !== id && z.slideN != null, just = slJust();
+		if (f != null && c) z.slideCard = { id, f, name };
 		if (moved && (needed || just !== 0)) {
 			const other = from.name !== name;
 			if (z.slideV == null) { z.slideFit = true; z.slideSaid = other ? "Changed for the " + name + " card" + (just === 0 ? ": the originals fit." : ".") : ""; slApply(just == null ? p.acts.length : just); return; }

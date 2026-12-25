@@ -8802,7 +8802,9 @@ function renderGames(card) {
 	if (tools) status.hidden = true;
 	// What ZyperOS has no system for: nothing to fix, so only named
 	const none = notSupported(), noKey = JSON.stringify(none);
-	$("games-none").hidden = !none.length;
+	// (the computer's: not over the card's own list)
+	const onCard = g.view === "card";
+	$("games-none").hidden = onCard || !none.length;
 	if ($("games-none").dataset.key !== noKey) {
 		$("games-none").dataset.key = noKey;
 		$("games-none-title").textContent = none.length ? notSupportedN(none) + " not supported: " + namesOf(none.map((x) => x.name)) : "";
@@ -8810,7 +8812,7 @@ function renderGames(card) {
 	}
 	// What can't be added, and why
 	const left = cantAdd();
-	$("games-left").hidden = !left.length;
+	$("games-left").hidden = onCard || !left.length;
 	$("games-left-title").textContent = plural(left.length, "file", "files") + " cannot be added";
 	const leftKey = JSON.stringify([left.length, left[0] && left[0].path, left[left.length - 1] && left[left.length - 1].why]);
 	const ul = $("games-left-list");

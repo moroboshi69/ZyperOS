@@ -140,10 +140,13 @@
 		floaty: () => [[[[-52, -14], [-44, -20], [30, -21], [40, -14], [41, 0], [33, 9], [-46, 10], [-55, 0]], YEL], [[[-46, -16], [30, -17], [31, -13], [-47, -12]], WHITE], [oval(50, -21, 14, 13), YEL], [[[62, -24], [76, -18], [61, -13]], RED], [sq(51, -26, 5, 5), INK]],
 		chef: () => [[[[-12, -24], [27, -31], [27, -42], [-13, -35]], WHITE], [[[-13, -35], [27, -42], [35, -52], [29, -64], [14, -68], [-4, -66], [-19, -57], [-20, -44]], WHITE], [[[-3, -39], [1, -40], [-1, -56], [-5, -55]], CARD_W], [[[12, -41], [16, -42], [17, -58], [13, -57]], CARD_W], [[[-12, -26], [27, -33], [27, -30], [-12, -23]], CARD_W]],
 		doctor: () => [[sq(-14, -26, 44, 6), WHITE], [[[12, -46], [26, -46], [31, -39], [31, -30], [26, -23], [12, -23], [7, -30], [7, -39]], METAL], [sq(15, -39, 8, 9), INK]],
-		coat: () => [[[[-51, -31], [28, -37], [31, 9], [-49, 11]], WHITE], [[[-51, -31], [-46, -31], [-44, 11], [-49, 11]], CARD_W], [sq(-22, -22, 5, 17), RED], [sq(-28, -16, 17, 5), RED], [[[20, -38], [26, -38], [20, -10], [14, -10]], INK], [sq(11, -11, 11, 10), METAL], [sq(12, 2, 14, 3), CARD_W]],
+		coat: () => [[[[-51, -31], [28, -37], [31, 9], [-49, 11]], WHITE], [[[-51, -31], [-46, -31], [-44, 11], [-49, 11]], CARD_W], [[[20, -38], [26, -38], [20, -10], [14, -10]], INK], [sq(11, -11, 11, 10), METAL], [sq(12, 2, 14, 3), CARD_W]],
 		cuff: () => [[[[-8, 12], [8, 12], [9, 28], [-8, 28]], METAL], [sq(-8, 18, 17, 4), STEEL]],
 	};
-	const wear = (m, k, t) => { for (const [p, c] of SUIT[k](t)) shape(m, p, c); };
+	// Dr. Zyper's heart, cell by cell and never turned with him, so it stays a heart at his size
+	const HEART = [".RR.RR.", "RRRRRRR", "RRRRRRR", ".RRRRR.", "..RRR..", "...R..."];
+	const heart = (m) => { const [x, y] = at(m, -16, -11), x0 = Math.round(x - 3.5), y0 = Math.round(y - 3); HEART.forEach((s, j) => { for (let i = 0; i < 7; i++) if (s[i] === "R" && x0 + i >= 0 && x0 + i < C && y0 + j >= 0 && y0 + j < R) g[(y0 + j) * C + x0 + i] = RED; }); };
+	const wear = (m, k, t) => { for (const [p, c] of SUIT[k](t)) shape(m, p, c); if (k === "coat") heart(m); };
 	// one of its parts by itself, off him: cells of a picture 40 a side, its middle in the middle
 	zyBody.part = (k, t) => { const was = g, ps = SUIT[k](t || 0), xs = ps.flatMap(([p]) => p.map((q) => q[0])), ys = ps.flatMap(([p]) => p.map((q) => q[1])), f = k === "helmet" || k === "antenna" ? 1.14 * BS / CELL : BS / CELL, cx = (Math.min(...xs) + Math.max(...xs)) / 2, cy = (Math.min(...ys) + Math.max(...ys)) / 2;
 		g = new Uint8Array(C * R); for (const [p, c] of ps) shape(moved(sized([1, 0, 0, 1, 42, 42], f, f), -cx, -cy), p, c); const s = g.slice(); for (let i = C; i < s.length - C; i++) if (!s[i] && (s[i - 1] || s[i + 1] || s[i - C] || s[i + C])) g[i] = OUT; const out = g; g = was; return { cells: out, h: (Math.max(...ys) - Math.min(...ys)) * f + 2 }; };
