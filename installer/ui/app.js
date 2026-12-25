@@ -5470,6 +5470,13 @@ function savingOf(x) {
 	return { make, preset, bytes, saves, pct: x.bytes ? Math.round(saves / x.bytes * 100) : 0 };
 }
 
+// A game's box art and videos that are copied with it, in bytes: as they are, and as they're copied. With them, what a
+// game takes: Add Files' Size and Compressed (one on the card as it is: neither is copied, as in mediaOf)
+const artWhole = (x) => { const w = state.games.media, m = x.card !== "same" && x.media; return m ? (w.covers ? m.covers || 0 : 0) + (w.videos ? m.videos || 0 : 0) : 0; };
+const artMade = (x) => { const m = x.card !== "same" && x.media; return m ? (m.covers || 0) * coversNow() + (m.videos || 0) * videosNow() : 0; };
+const wholeOf = (x) => x.bytes + artWhole(x);
+const madeAll = (x) => sentBytes(x) + artMade(x);
+
 const SYS_ORDER = new Map(SYSTEMS.map((s, i) => [s.tag, i]));
 const SYS_COLOR = new Map(SYSTEMS.map((s) => [s.tag, s.color]));
 const CARD_ORDER = { new: 0, different: 1, same: 2 };
@@ -5509,10 +5516,10 @@ function compareBy(key) {
 	case "system": return (a, b) => (SYS_ORDER.get(a.tag) ?? 999) - (SYS_ORDER.get(b.tag) ?? 999) || name(a, b);
 	case "type": return (a, b) => typeOf(a).kind.localeCompare(typeOf(b).kind) || typeOf(a).ext.localeCompare(typeOf(b).ext) || name(a, b);
 	// (as it is now; a migration's one column, Games, is as it is copied)
-	case "size": { const of = window.zMigPick ? sentBytes : (x) => x.bytes; return (a, b) => of(a) - of(b) || name(a, b); }
+	case "size": { const of = window.zMigPick ? sentBytes : wholeOf; return (a, b) => of(a) - of(b) || name(a, b); }
 	// (a migration's Files page: a game's box art and videos, and all of it: migration.js)
 	case "zart": case "zall": { const of = window.zSizeOf(key); return (a, b) => of(a) - of(b) || name(a, b); }
-	case "made": return (a, b) => ((savingOf(a) || { bytes: a.bytes }).bytes - (savingOf(b) || { bytes: b.bytes }).bytes) || name(a, b);
+	case "made": return (a, b) => madeAll(a) - madeAll(b) || name(a, b);
 	case "card": return (a, b) => CARD_ORDER[a.card] - CARD_ORDER[b.card] || name(a, b);
 	case "art": return (a, b) => ART_ORDER[artState(a, false)] - ART_ORDER[artState(b, false)] || name(a, b);
 	case "video": return (a, b) => !!(a.media && a.media.videos) - !!(b.media && b.media.videos) || name(a, b);
@@ -5536,7 +5543,7 @@ function inSystems(list, compare, sort, grouped = state.games.group) {
 	let sys = (a, b) => (SYS_ORDER.get(a.tag) ?? 999) - (SYS_ORDER.get(b.tag) ?? 999);
 	if (["size", "made", "zart", "zall"].includes(by)) {
 		// (by Size, as the games are now; by Compressed, and in a migration, as they are copied)
-		const total = new Map(), of = by === "made" || by === "size" && window.zMigPick ? sentBytes : by === "size" ? (x) => x.bytes : window.zSizeOf(by);
+		const total = new Map(), of = by === "made" ? madeAll : by === "size" ? window.zMigPick ? sentBytes : wholeOf : window.zSizeOf(by);
 		for (const x of list) total.set(x.tag, (total.get(x.tag) || 0) + (card ? x.bytes : of(x)));
 		const order = sys;
 		sys = (a, b) => dir * (total.get(a.tag) - total.get(b.tag)) || order(a, b);
@@ -5768,23 +5775,25 @@ function gameRow(x, dups) {
 	const type = cell("gt-type");
 	type.append(typeIcon(x), cell("gt-ext", t.ext));
 	type.title = t.title || t.kind;
-	const s = savingOf(x);
-	// compressed: about how big, and the share it saves
+	const s = savingOf(x), whole = wholeOf(x), art = artWhole(x), all = (s ? s.bytes : x.bytes) + artMade(x), pct = whole ? Math.round((1 - all / whole) * 100) : 0;
+	// compressed: about how big, and the share it saves (its box art and videos with it; those alone, once it shows)
 	const made = cell("gt-made gt-num");
 	if (s && s.unknown) {
 		made.append(cell("gt-madesize", "Unknown"));
 		made.title = "As ." + s.make + ": its size shows once it's copied";
-	} else if (s) {
-		made.append(cell("gt-madesize", size(s.bytes)), cell("gt-pct", "· " + s.pct + "%"));
-		made.title = "As ." + s.make + (s.make === "hive" ? ", " + qualityName(s.preset) + " quality" : "")
-			+ ": ~ " + size(s.bytes) + ", " + size(s.saves) + " smaller (estimate)";
+	} else if (s || pct > 0) {
+		made.append(cell("gt-madesize", size(all)), cell("gt-pct", "· " + pct + "%"));
+		made.title = [s && "As ." + s.make + (s.make === "hive" ? ", " + qualityName(s.preset) + " quality" : "") + ": ~ " + size(s.bytes) + ", " + size(s.saves) + " smaller (estimate)",
+			art && "Box art and videos: ~ " + size(artMade(x))].filter(Boolean).join("\n");
 	} else {
 		made.textContent = "—";
 	}
 	const card = cell("gt-card", x.card === "same" ? "Same" : x.card === "different" ? "Different" : "Not yet");
 	card.title = x.card === "same" ? (x.card_as ? "On the card as ." + x.card_as : "On the card") : x.card === "different" ? "A different file of this name is on the card" : "Not on the card";
 	const m = x.media || {};
-	r.append(tick, name, systemChip(x.tag, x), type, cell("gt-size gt-num", size(x.bytes)), made, card, artCell(x, false), artMark("video", m.videos));
+	const full = cell("gt-size gt-num", size(whole));
+	if (art) full.title = "Game: " + size(x.bytes) + "\nBox art and videos: " + size(art);
+	r.append(tick, name, systemChip(x.tag, x), type, full, made, card, artCell(x, false), artMark("video", m.videos));
 	return r;
 }
 
@@ -5832,7 +5841,7 @@ function renderTable() {
 	const dups = duplicates();
 	// (and what compressing makes of each, for its Compressed)
 	const key = JSON.stringify([g.sort, g.group, g.stSort, g.keepKey, g.search, g.hideThere, [...g.open], [...g.discsOpen], g.paths, scan.id, [...g.refused.keys()],
-		g.compress, g.make, g.preset, g.own, scan.looked, MEASURED.size, window.zMigPick ? window.zSizeKey() : null]);
+		g.compress, g.make, g.preset, g.own, scan.looked, MEASURED.size, window.zMigPick ? window.zSizeKey() : null, coversNow(), videosNow(), g.mediaLooking, !!scan.lists]);
 	// The order kept while nothing it's made from changes: a click on a box
 	// sorted all 14,500 games again. (By box art or video, worked out each
 	// time: downloads change those without the rest)
@@ -5906,7 +5915,7 @@ function freshGames(rows, byId, order) {
 			box.checked = on > 0 && on === list.length;
 			box.indeterminate = on > 0 && on < list.length;
 			// what's selected as it's copied, compressed or not; with none selected, what's there
-			const was = (on ? sel : list).reduce((n, x) => n + x.bytes, 0), now = on ? sel.reduce((n, x) => n + sentBytes(x), 0) : was, smaller = now < was;
+			const was = (on ? sel : list).reduce((n, x) => n + wholeOf(x), 0), now = on ? sel.reduce((n, x) => n + madeAll(x), 0) : was, smaller = now < was;
 			const c = r.querySelector(".gt-count");
 			if (window.zMigPick) { window.zSizeCells(r, on ? sel : list, !on); c.textContent = on.toLocaleString() + " of " + list.length.toLocaleString(); continue; }
 			c.textContent = on + " of " + list.length + " · " + (smaller ? "~ " : "") + size(now);
@@ -9607,6 +9616,8 @@ function progress(p) {
 // Beehive's bee animations on the Write screen (beehive/): its Compress
 // page's while games are compressed, its Send to Device's while they are
 // copied
+// (each star twinkles from a time of its own. The app's policy takes no style written in the page: set here)
+for (const e of document.querySelectorAll(".star[data-at]")) e.style.animationDelay = e.dataset.at + "s";
 const bee = new BeeScene($("bee-scene"));
 const send = new SendScene($("send-scene"));
 // Each on its panel, both at once: the bees compressing, the bees copying

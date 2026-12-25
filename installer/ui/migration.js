@@ -275,13 +275,19 @@
 	const thereAll = () => M.install || !M.adv || !state.games.scan || M.on.games === false ? [] : addable().filter((x) => x.card !== "new" && state.games.hand.get(x.path) !== false);
 	const thereSet = (over) => { const g = state.games; g.thereDo = over ? "overwrite" : "skip"; for (const x of thereAll()) if (over) g.on.add(x.id); else g.on.delete(x.id); };
 	// the pictures and videos that go: those of the games that go
-	const artCount = () => {
+	const split = (l) => { const v = l.filter(isVideo).length; return [l.length - v, v]; };
+	// (all there is, with box art turned off)
+	const artAll = () => split(M.plan.items.filter((it) => it.kind === "art" && sysOn(it)));
+	const artKinds = () => {
 		const g = state.games, w = g.media, all = () => kept().filter((it) => it.kind === "art");
-		if (!M.adv || !g.scan) return all().length;
-		const sent = !mediaLooked().covers || !mediaLooked().videos ? all().filter(viaAddFiles).length
-			: picked().reduce((t, x) => { const m = x.media; return !m || g.artOff.has(shelfOf(x)) ? t : t + (w.covers && m.covers > 0) + (w.videos && m.videos > 0); }, 0);
-		return sent + artGoes().reduce((t, a) => t + a.items.length, 0);
+		if (!M.adv || !g.scan) return split(all());
+		const [p, v] = split(artGoes().flatMap((a) => a.items));
+		const sent = !mediaLooked().covers || !mediaLooked().videos ? split(all().filter(viaAddFiles))
+			: picked().reduce((t, x) => { const m = x.media; return !m || g.artOff.has(shelfOf(x)) ? t : [t[0] + (w.covers && m.covers > 0), t[1] + (w.videos && m.videos > 0)]; }, [0, 0]);
+		return [sent[0] + p, sent[1] + v];
 	};
+	// (both: "files", which the row has room for in the smallest window)
+	const artSaid = ([p, v]) => p && v ? many(p + v, "file") : p ? many(p, "picture") : v ? many(v, "video") : "";
 	// what a folder migrated from holds, its games as they were looked through: the plan names a game's files by their types,
 	// and a ScummVM game's can be any
 	const srcAll = (() => { let of = null, plan = null, out = 0; return () => {
@@ -341,7 +347,7 @@
 			const all = left ? Math.max(n(k), avItems(k).reduce((t, it) => t + it.tracks.length, 0)) : n(k);
 			out.push([k, name, got >= all ? "All of them" : (all - got).toLocaleString() + " left out", !got ? "None" : many(got, one) + " · " + (left ? about : "") + gb(left ? left.reduce((t, x) => t + (x.after != null ? x.after : x.bytes || (x.track && x.track.bytes) || 0), 0) : b(k))]);
 		}
-		if (n("art")) out.push(["art", "Box art", artLeft() ? "Left out for " + many(artLeft(), "system") : "Beside the games", !artOn ? many(n("art"), "picture") + " · " + gb(b("art")) : artCount() ? many(artCount(), "picture") + " · " + about + gb(artNow()) : "None"]);
+		if (n("art")) out.push(["art", "Box art", artLeft() ? "Left out for " + many(artLeft(), "system") : "Beside the games", !artOn ? artSaid(artAll()) + " · " + gb(b("art")) : artSaid(artKinds()) ? artSaid(artKinds()) + " · " + about + gb(artNow()) : "None"]);
 		if (n("fav")) out.push(["fav", "Favorites", "From gamelist.xml", many(n("fav"), "list")]);
 		if (n("coll")) out.push(["coll", "Collections", M.install ? "All of them" : "Merged with this card's", many(n("coll"), "collection")]);
 		return out;
