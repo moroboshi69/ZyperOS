@@ -34,6 +34,7 @@
 .sx-btn { font: inherit; font-size: var(--meta); color: var(--text); background: var(--raised); border: var(--frame) solid var(--edge); border-radius: var(--radius-chip); padding: 4px 9px; cursor: pointer; }
 .sx-fix { background: var(--btn-fill); color: var(--btn-text); border-color: transparent; font-weight: 600; margin-top: 6px; }
 .sx-why { color: var(--text-dim); }
+.sx-nl { font-size: var(--meta); } .sx-nl > div { padding: 0 14px 0 48px; } .sx-nl.on > div { padding-bottom: 10px; } .sx-nr { display: flex; justify-content: space-between; gap: 12px; padding: 5px 0; color: var(--text-soft); text-align: left; } .sx-nr b { color: var(--text); font-weight: 600; } .sx-nl p { margin: 6px 0 0; color: var(--text-soft); text-align: left; }
 .sx-link { font: inherit; background: none; border: 0; padding: 0; color: var(--accent-ink); cursor: pointer; text-decoration: underline; }
 /* Move to: at the end of each folder's row, in a column of its own */
 

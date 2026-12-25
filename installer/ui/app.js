@@ -344,6 +344,8 @@ function size(bytes) {
 	if (bytes > 0 && bytes < 1e6) return Math.max(1, Math.round(bytes / 1e3)) + " KB";
 	return Math.round(bytes / 1e6) + " MB";
 }
+// A card by the size printed on it, wherever it is named: 32 GB, whatever is left of it once made (what is free on it is said exactly)
+const cardGB = (b) => { const n = b / 1e9, p = [4, 8, 16, 32, 64, 128, 256, 512, 1024, 2048].find((x) => n <= x * 1.01 && n >= x * 0.92) || Math.round(n); return p >= 1000 ? Math.round(p / 1000) + " TB" : p + " GB"; };
 const MB = (n) => Math.round(n / 1e6).toLocaleString();
 
 function zyperos() {
@@ -1014,8 +1016,12 @@ function installEnd(f) {
 
 // The button that makes the SD card's changes, as the footer names it in this flow: Save to Card, Resume for a
 // session taken up again, or with ZyperOS updated, Update Card
+// An Update of a card that has the latest ZyperOS already, from the release: said, and it can still be made (an image file's
+// version is not known)
+const upToDate = (card = selected()) => state.action === "update" && !!card && state.source !== "file" && !!state.release && card.version === state.release;
+const updateName = () => upToDate() ? "Update Again" : "Update Card";
 function saveName() {
-	return state.action === "update" ? "Update Card" : state.action === "drive" ? "Copy the Update"
+	return state.action === "update" ? updateName() : state.action === "drive" ? "Copy the Update"
 		: state.action === "games" && state.session.resume ? "Resume" : "Save to Card";
 }
 // A New Install whose Review has nothing to copy or change: its last button only finishes
@@ -1317,7 +1323,7 @@ function saveAsk() {
 	const cancel = h("button", { type: "button", text: "Cancel", onclick: saveAskShut });
 	const go = h("button", { type: "button", class: "go", disabled: easyOver(), text: saveName(), onclick: () => { saveAskShut(); copyFiles(); } });
 	const box = h("div", { class: "cu-card sa-card", role: "dialog", "aria-modal": "true", "aria-label": saveName() },
-		h("div", { class: "cu-top" }, h("b", { text: saveName() }), h("span", { text: (card ? cardFull(card) + " · " + size(card.size_bytes) : "") })),
+		h("div", { class: "cu-top" }, h("b", { text: saveName() }), h("span", { text: (card ? cardFull(card) + " · " + cardGB(card.size_bytes) : "") })),
 		h("p", { class: "sa-lead", text: "This is the last step before your files are copied." }),
 		easyOver() ? h("div", { class: "what sa-over" }, h("p", { class: "line warn", text: size(basicBytes() - easyOver.free) + " larger than what the card can hold." })) : null,
 		rows.length ? h("table", { class: "s-facts sa-table" }, h("tbody", null, ...rows.map((r) => tr(r[0], r[1], size(r[2]))),
@@ -1367,7 +1373,7 @@ async function copyFiles() {
 	$("working").classList.toggle("games", picks.length > 0);
 	$("working").classList.add("install");
 	$("working-title").textContent = "New Install";
-	$("working-card").textContent = cardFull(card) + " · " + size(card.size_bytes) + " · for " + THE[c.device];
+	$("working-card").textContent = cardFull(card) + " · " + cardGB(card.size_bytes) + " · for " + THE[c.device];
 	$("phase").textContent = "";
 	$("detail").textContent = "";
 	sceneStop();
@@ -1910,7 +1916,7 @@ function renderNow() {
 	$("step-sub").textContent = sub || "";
 	$("step-sub").hidden = !sub;
 	// What to do's card, said in the marquee
-	const cardSay = state.step === "action" && card ? "This card: " + cardFull(card) + " · " + size(card.size_bytes) : "";
+	const cardSay = state.step === "action" && card ? "This card: " + cardFull(card) + " · " + cardGB(card.size_bytes) : "";
 	if ($("note-card").textContent !== cardSay) $("note-card").textContent = cardSay;
 
 	renderDevice(card);
@@ -1955,7 +1961,7 @@ function renderNow() {
 	// (the Migration Assistant's Review too, migration.js)
 	const review = state.step === "review" || state.step === "imp-review" || (state.step === "summary" && !state.install);
 	nextB.disabled = !!stop && !stop.reading;
-	const writes = review ? (state.action === "games" ? saveName() : state.action === "fresh" ? "Erase and Install" : state.action === "drive" ? "Copy the Update" : "Update Card") : null;
+	const writes = review ? (state.action === "games" ? saveName() : state.action === "fresh" ? "Erase and Install" : state.action === "drive" ? "Copy the Update" : updateName()) : null;
 	// (to the erase, which has its own button there: nothing is erased by this one)
 	const toErase = state.action === "fresh" && !state.install && (to === "review" || to === "source" && !!window.zSourceSaid && window.zSourceSaid());
 	if (toErase) nextB.dataset.nextTip = "Next page: Erase and install. Nothing is erased yet.";
@@ -2421,10 +2427,18 @@ function usageFor(c) {
 // The bar's parts: each system's games (in its color), BIOS, then
 // ZyperOS and other files (the rest used), of the whole card; the free room
 // is the bar's track. The biggest systems named in its key
-const OTHER_FILES = "var(--text-dim)", BIOS_COLOR = "#8d8f86";
+// (told apart: the systems named in the key have their own color where it is one the others do not have, or a spare; the
+// rest of the systems share one)
+const OTHER_FILES = "var(--text-dim)", BIOS_COLOR = "#e5a13a", MORE_COLOR = "#2fb7a8", SPARE = ["#4f8df5", "#d0509a", "#c4443a", "#8e5bd8"], KEYED = 4;
+const rgbOf = (c) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16));
+function barColor(c, used) {
+	const v = c && rgbOf(c), far = (x) => used.every((u) => Math.hypot(...rgbOf(u).map((n, i) => n - x[i])) > 90);
+	return v && Math.max(...v) - Math.min(...v) > 45 && far(v) ? c : SPARE.find((s) => far(rgbOf(s))) || SPARE[0];
+}
 function capParts(c, u) {
 	const used = c.size_bytes - c.free_bytes;
-	const parts = u.systems.map(([tag, bytes]) => ({ name: SHELF_NAME[tag] || "Other games", bytes, color: SYS_COLOR.get(tag) || OTHER_FILES }));
+	const seen = [BIOS_COLOR, MORE_COLOR, "#7fae1e"];
+	const parts = u.systems.map(([tag, bytes], i) => { const color = i < KEYED ? barColor(SYS_COLOR.get(tag), seen) : MORE_COLOR; if (i < KEYED) seen.push(color); return { name: SHELF_NAME[tag] || "Other games", bytes, color }; });
 	if (u.bios) parts.push({ name: "BIOS", bytes: u.bios, color: BIOS_COLOR });
 	const rest = used - parts.reduce((n, x) => n + x.bytes, 0);
 	if (rest > 0) parts.push({ name: "ZyperOS and other files", bytes: rest, color: "var(--mark)", rest: true });
@@ -2484,7 +2498,6 @@ function renderCards() {
 					i.title = x.name + " · " + size(x.bytes);
 					return i;
 				}));
-				const KEYED = 4;
 				const games = parts.filter((x) => x.name !== "BIOS" && !x.rest);
 				const keyed = [...games.slice(0, KEYED), ...parts.filter((x) => x.name === "BIOS" || x.rest)];
 				const more = games.slice(KEYED);
@@ -2504,19 +2517,19 @@ function renderCards() {
 				}
 				const free = document.createElement("span");
 				free.className = "free";
-				free.textContent = size(c.free_bytes) + " free of " + size(c.size_bytes);
+				free.textContent = size(c.free_bytes) + " free of " + cardGB(c.size_bytes);
 				legend.append(free);
 			} else {
 				const used = document.createElement("i");
 				used.style.width = Math.max(0, Math.min(100, 100 * (1 - c.free_bytes / c.size_bytes))).toFixed(1) + "%";
 				cap.append(used);
-				legend.textContent = size(c.free_bytes) + " free of " + size(c.size_bytes);
+				legend.textContent = size(c.free_bytes) + " free of " + cardGB(c.size_bytes);
 			}
 			b.querySelector(".text").append(cap, legend);
 		}
 		// (its size is in the key: "free of"); one this computer can't
 		// measure says its size here
-		b.querySelector(".value").textContent = c.free_bytes != null && c.size_bytes ? "" : size(c.size_bytes);
+		b.querySelector(".value").textContent = c.free_bytes != null && c.size_bytes ? "" : cardGB(c.size_bytes);
 		b.classList.toggle("on", c.id === state.cardId);
 		b.setAttribute("aria-checked", c.id === state.cardId);
 		return b;
@@ -2943,7 +2956,7 @@ function renderReview(card) {
 	$("review-name").textContent = cardFull(card);
 	const [line, odd] = describe(card);
 	$("review-detail").textContent = odd ? line : "On it now: " + line;
-	$("review-size").textContent = size(card.size_bytes);
+	$("review-size").textContent = cardGB(card.size_bytes);
 
 	const rows = [
 		["device", "Handheld", DEVICE[state.device] + (plan.keep ? " · " + (PANELS[state.device] ? "Panel" : "Board") + ": the card's own" + (plan.board ? ", " + boardLabel(plan.board) : "")
@@ -2977,6 +2990,8 @@ function renderReview(card) {
 	// (as the other Review says them, with why on Add Files)
 	const cant = games || plan.gamesNow ? cantAdd().length + AV_KINDS.reduce((n, k) => n + avWont(k).length, 0) : 0;
 	if (cant) rows.push(["games", "Cannot be copied", plural(cant, "file", "files")]);
+	const none = games || plan.gamesNow ? notSupported() : [];
+	if (none.length) rows.push(["games", "Not supported", namesOf(none.map((x) => x.name)) + " · " + notSupportedN(none)]);
 	const bios = games || plan.gamesNow ? biosPicks() : [];
 	const artN = games ? artCopied() : 0, cardArtN = games ? cardArtList().length : 0;
 	if (artN + cardArtN) rows.push(["games", "Box art", "Downloaded for " + gamesN(artN + cardArtN)]);
@@ -3125,7 +3140,7 @@ function renderReview(card) {
 	$("erase-check").checked = fresh && state.eraseFor === eraseKey(card);
 	// (pulsing in red until it's selected)
 	$("review-box").classList.toggle("arm", fresh && !$("erase-check").checked);
-	$("erase-text").textContent = "Erase SD card: " + cardFull(card) + ", " + size(card.size_bytes);
+	$("erase-text").textContent = "Erase SD card: " + cardFull(card) + ", " + cardGB(card.size_bytes);
 	// a New Install with its games now: ZyperOS is written first, and the steps before can't be changed after
 	$("erase-lock").hidden = !gamesFirst();
 	renderReviewDl();
@@ -3747,6 +3762,25 @@ const CODEC = { smallest: "Ogg Vorbis q-1 · ~45 kbps", tiny: "Ogg Vorbis q1 · 
 const BEE_TIP = "Beehive\nCompresses MSU-1, MSU-MD, Sega CD, PC Engine CD and Saturn games into .hive files.\n"
 	+ "Playing .hive games: Use the Beehive emulator cores.\nMade by Sean B. Moore · Free software under the MIT license";
 
+// A slider the page moves (compression turned off or on) goes there, instead of jumping; one held by the user is his
+window.zHeld = (r) => { r.zTo = null; if (r.zStep) r.step = r.zStep; };
+window.zRange = (r, to) => {
+	to = +to;
+	if (r.zTo === to || r.zTo == null && +r.value === to) return;
+	const first = r.zTo == null && !r.zSeen; r.zSeen = true;
+	const from = +r.value, t0 = performance.now(), step = r.zStep ||= r.step || "1", mine = r.zTo = to;
+	const done = () => { r.step = step; r.value = String(to); r.zTo = null; };
+	if (first || !r.getClientRects().length || matchMedia("(prefers-reduced-motion: reduce)").matches) return done();
+	r.step = "any";
+	const f = (t) => {
+		if (r.zTo !== mine) return;
+		const p = Math.min(1, Math.max(0, (t - t0) / 380));
+		if (p >= 1) return done();
+		r.value = String(from + (to - from) * (1 - (1 - p) ** 3)); requestAnimationFrame(f);
+	};
+	requestAnimationFrame(f);
+};
+
 // What a game can be made into on its shelf (games.rs's makes_on)
 function makesOf(x) {
 	return (x.makes && x.makes[shelfOf(x)]) || [];
@@ -3766,6 +3800,15 @@ function makeOf(x) {
 	const own = g.own[x.id] && g.own[x.id].make;
 	if (own && m.includes(own)) return own;
 	return m.includes(g.make) ? g.make : m.find((k) => k === "hive" || k === "chd");
+}
+// What .hive games selected means: which cannot be a .chd, with .chd chosen, and where a .hive plays
+function hiveSaid(hive) {
+	const PLAY = "only in the Beehive cores, which are only in some versions of ZyperOS. Keep your originals.";
+	const only = state.games.make === "chd" ? hive.filter((x) => !makesOf(x.game).includes("chd")) : [];
+	if (!only.length) return ".hive games play " + PLAY;
+	const snes = only.every((x) => shelfOf(x.game) === "SFC"), md = only.every((x) => shelfOf(x.game) === "MD");
+	return (snes ? "Snes9x cannot play .chd, so " : md ? "An MSU-MD game cannot be a .chd, so " : "MSU-1 and MSU-MD games cannot be a .chd, so ")
+		+ (only.length === 1 ? "1 game will be a .hive. It plays " : gamesN(only.length) + " will be .hive files. They play ") + PLAY;
 }
 // A game's quality: its own, else the slider's; Lossless is High for a
 // game whose core has no FLAC
@@ -4068,8 +4111,9 @@ function renderCompress() {
 	$("compress-off").hidden = g.compress;
 	$("compress-off").textContent = gamesN(list.length) + " · " + size(before) + " · copied as they are";
 	$("compress-bee").dataset.tip = BEE_TIP;
-	{ let n = $("hive-note"); if (!n) { n = document.createElement("span"); n.id = "hive-note"; n.innerHTML = ".hive games play only in the Beehive cores, which are only in some versions of ZyperOS. <span>Keep your originals.</span>"; $("compress-bee").closest(".sec-by").after(n); }
-		n.classList.toggle("off", !(g.compress && list.some((x) => x.make === "hive"))); }
+	{ let n = $("hive-note"); if (!n) { n = document.createElement("span"); n.id = "hive-note"; n.append(document.createElement("div")); $("make-card").append(n); }
+		const hive = g.compress ? list.filter((x) => x.make === "hive") : [];
+		n.classList.toggle("on", hive.length > 0); if (hive.length) { const said = hiveSaid(hive), at = n.firstChild; if (at.textContent !== said) at.textContent = said; } }
 	$("verify-copies").checked = !!g.checkCopies;
 	// (kept or deleted: only for files compressed)
 	// Audio and Video; with only those to change, the games' part goes
@@ -4088,7 +4132,7 @@ function renderCompress() {
 	$("quality-card").hidden = false;
 	$("quality-card").classList.toggle("no-hive", g.compress && !hives.length);
 	const i = Math.max(0, QUALITY.findIndex((q) => q.id === g.preset));
-	$("quality").value = String(i);
+	window.zRange($("quality"), g.compress ? i : QUALITY.length - 1);
 	// (games with another quality than the slider's: said beside it)
 	$("quality-name").textContent = !g.compress ? "Original" : QUALITY[i].name + (hives.some((x) => x.preset !== g.preset && !(g.preset === "archival" && x.game.info && x.game.info.noFlac)) ? " · Mixed" : "");
 	// The codec and bitrate on hover: the slider and its line
@@ -4097,7 +4141,7 @@ function renderCompress() {
 	const descs = $("quality-descs");
 	if (!descs.children.length) for (const q of QUALITY) { const d = document.createElement("span"); d.className = "hint"; d.textContent = q.desc; descs.append(d); }
 	[...descs.children].forEach((d, n) => d.classList.toggle("on", n === i));
-	document.querySelectorAll(".quality-ticks i").forEach((t, n) => t.classList.toggle("on", n === i));
+	document.querySelectorAll(".quality-ticks i").forEach((t, n) => t.classList.toggle("on", !!g.compress && n === i));
 	// The games' total under their table
 	const on = list.filter((x) => g.on.has(x.id));
 	$("compress-total").textContent = gamesN(on.length) + " · " + size(on.reduce((n, x) => n + x.game.bytes, 0))
@@ -4158,6 +4202,7 @@ function renderCompress() {
 			const m = makesOf(x.game);
 			const pageMake = m.includes(g.make) ? g.make : m.find((k) => k === "hive" || k === "chd");
 			fmt.append(...m.map((k) => new Option(MAKE_NAME[k], k === pageMake ? "" : k)));
+			if (!g.compress && x.make === "same") fmt.replaceChildren(new Option("Original", ""));
 			fmt.value = own.make && own.make !== pageMake && m.includes(own.make) ? own.make : "";
 			row.append(name, fmt);
 			if (x.make === "hive") {
@@ -4188,8 +4233,8 @@ function renderCompress() {
 			// (an old card's disc not read yet: its size made not known before it's copied)
 			const unknown = !same && x.game.info && x.game.info.unknown && !measuredOf(x.game);
 			const pct = Math.round((1 - x.bytes / x.game.bytes) * 100);
-			row.append(cell("cmp-now", size(x.game.bytes)), cell("cmp-arrow", "→"),
-				cell("cmp-after", same ? "same" : unknown ? "Unknown" : "~ " + size(x.bytes)),
+			row.append(cell("cmp-now", size(x.game.bytes)), cell("cmp-arrow", same && !g.compress ? "" : "→"),
+				cell("cmp-after", same ? (g.compress ? "same" : "") : unknown ? "Unknown" : "~ " + size(x.bytes)),
 				cell("cmp-pct" + (same || unknown || pct <= 0 ? " none" : ""), same || unknown ? "" : pct > 0 ? "↓ " + pct + "%" : pct < 0 ? "↑ " + -pct + "%" : ""));
 			return row;
 		};
@@ -4205,7 +4250,7 @@ function renderCompress() {
 		const say = (sel, t) => { const c = bar.querySelector(sel); if (c.textContent !== t) c.textContent = t; };
 		say(".gt-count", !g.compress || on.length === s.rows.length ? gamesN(s.rows.length) : on.length + " of " + s.rows.length + " compressed");
 		say(".cmp-now", size(now));
-		say(".cmp-after", after === now ? "same" : "~ " + size(after));
+		say(".cmp-after", after === now ? (g.compress ? "same" : "") : "~ " + size(after));
 		say(".cmp-pct", pct > 0 ? "↓ " + pct + "%" : pct < 0 ? "↑ " + -pct + "%" : "");
 	}
 	// As selected now: one deselected is greyed, its menus off
@@ -4230,7 +4275,7 @@ $("compress-sw").addEventListener("click", () => { state.games.compress = !state
 $("verify-copies").addEventListener("change", (e) => { state.games.checkCopies = e.target.checked; render(); });
 $("foot-verify-box").addEventListener("change", (e) => { state.games.checkCopies = e.target.checked; render(); });
 for (const id of ["make-hive", "make-chd"]) $(id).addEventListener("change", (e) => { state.games.make = e.target.value; for (const o of Object.values(state.games.own)) if (o.auto && o.make !== "same") o.make = null; render(); });
-$("quality").addEventListener("input", (e) => { for (const o of Object.values(state.games.own)) if (o.auto) o.preset = null; state.games.preset = QUALITY[+e.target.value].id; render(); });
+$("quality").addEventListener("input", (e) => { window.zHeld(e.target); for (const o of Object.values(state.games.own)) if (o.auto) o.preset = null; state.games.preset = QUALITY[+e.target.value].id; render(); });
 $("compress-list").addEventListener("change", (e) => {
 	const all = e.target.closest("input[data-cz-all]");
 	if (all) {
@@ -4472,6 +4517,7 @@ function basicIcon(k) {
 	return svg;
 }
 const lastPart = (p) => p.split(/[\\/]/).filter(Boolean).pop() || p;
+const namesOf = (l, n = 3) => l.length <= n ? l.join(", ") : l.slice(0, n).join(", ") + " and " + (l.length - n) + " more";
 const dirOf = (p) => p.replace(/[\\/][^\\/]*$/, "");
 
 // The games copied from one added folder or file, and their bytes
@@ -4616,15 +4662,17 @@ function renderSummary(card) {
 	for (const k of AV_KINDS) {
 		const on = avPicks().filter((p) => p.kind === k);
 		if (on.length) rows.push(row(k, AV_NAME[k], state.av.paths[k].filter((p) => avItems(k).some((it) => it.source === p && it.tracks.some((t) => avOn(k, it, t)))).map(lastPart).join(", "),
-			avUnit(k, on.length) + " · " + size(avBytes(on))));
+			avUnit(k, on.length) + " · " + size(avBytes(on)) + avMade(k)));
 	}
 	for (const x of extraRows()) rows.push(row(x.key === "pm" ? "pm" : "pico8", x.name, x.key === "pm" ? "For use without Wi-Fi" : state.pico8 ? lastPart(state.pico8.path) : "", x.bytes ? size(x.bytes) : ""));
 	if (on.length) {
 		const m = mediaOf();
 		const found = m.covers + m.videos > 0;
-		rows.push(row("art", "Box art", (found ? "Found beside the games" : "None found beside the games") + (g.dlArt ? (found ? "; the rest downloaded while copying" : "; downloaded while copying") : ""),
+		rows.push(row("art", "Box art", (found ? "Found beside the games" : "None found beside the games"),
 			found ? size(mediaBytes()) : ""));
 	}
+	const none = notSupported();
+	if (none.length) rows.push(row("none", "Not supported", namesOf(none.map((x) => x.name)), notSupportedN(none)));
 	const comp = window.zCompSaid();
 	if (comp) rows.push(row("compress", "Compression", comp[0], comp[1]));
 	// (the games' folders, as Restore last session filled them in: a Restored tag, until they're changed)
@@ -4642,7 +4690,7 @@ function renderSummary(card) {
 	$("sum-skip").textContent = there ? there.toLocaleString() + " already on the card, skipped" : "";
 	// What can't be copied, by system: none found, or the system's
 	// (and the audio and video files that won't play in their part)
-	const left = [...cantAdd(), ...AV_KINDS.flatMap((k) => avWont(k).map(([name, why, path, adv]) => ({ name, why, path, adv, part: AV_NAME[k] })))];
+	const left = [...cantAdd(), ...AV_KINDS.flatMap((k) => avWont(k).map(([name, why, path]) => ({ name, why, path, part: AV_NAME[k] })))];
 	const by = new Map();
 	for (const x of left) {
 		// (a file the look left out says no system: "Other files")
@@ -4661,21 +4709,9 @@ function renderSummary(card) {
 			h("button", { type: "button", class: "cant-why", "data-sys": sys, "aria-expanded": String(open.has(sys)), text: open.has(sys) ? "Hide" : "Why?" })),
 		h("div", { class: "cant-files", hidden: !open.has(sys) }, files.map((f) => h("div", { class: "cant-file", "data-fold": sys + "\n" + (f.path || f.name) },
 			h("span", { class: "cant-n", text: f.name, title: f.path }), h("span", { class: "cant-w", text: sentence(f.why.charAt(0).toUpperCase() + f.why.slice(1)) }),
-			f.adv ? h("button", { type: "button", class: "link cant-adv", text: "Fix in Advanced", title: "Advanced converts it to a format the handheld plays" })
-				: h("span", { class: "cant-fix", text: "Fix on your computer" })))))));
+			h("span", { class: "cant-fix", text: "Fix on your computer" })))))));
 }
 $("cant").addEventListener("click", (e) => {
-	// Fix in Advanced: Add Files, in Advanced
-	if (e.target.closest(".cant-adv")) {
-		go("games");
-		render();
-		const b = document.querySelector('#add-mode [data-mode="adv"]');
-		if (b && b.getAttribute("aria-pressed") !== "true") b.click();
-		// (the file is audio or video: its tab)
-		const tab = document.getElementById("src-av");
-		if (tab) tab.click();
-		return;
-	}
 	const b = e.target.closest(".cant-why");
 	if (!b) return;
 	const open = (renderSummary.open ||= new Set());
@@ -4745,8 +4781,7 @@ const avLooking = () => AV_KINDS.some((k) => state.av.looking[k]);
 // The files of a part that won't play there: [name, why]
 function avWont(k) {
 	const out = [];
-	// (one Advanced converts, Basic leaves out: fixed there)
-	for (const it of avItems(k)) for (const t of it.tracks) if (t.wont && !avConverts(t)) out.push([t.rel.split("/").pop(), t.wont, t.path, !!t.converts]);
+	for (const it of avItems(k)) for (const t of it.tracks) if (t.wont && !avConverts(t)) out.push([t.rel.split("/").pop(), t.wont, t.path]);
 	return out;
 }
 
@@ -4755,7 +4790,7 @@ function avWont(k) {
 // file, "keep" or "<format>-<kbps>"; Menu Music's files it can't play,
 // converted ("leave": left out); Videos made to fit a box. A file at or
 // under the bitrate chosen is kept as it is; a conversion never goes above
-// the file's own. Basic converts none its part can't play
+// the file's own. Basic converts them too
 // (copied as they are until compressing is turned on, the user, 2026-12-21; files the menu can't play are still converted)
 state.av.cz = { copy: true, lossless: "ogg-256", lossy: "keep", books: "keep", menu: "mp3-192", video: "fit" };
 // the rows opened on the page; the handheld's screen, for Fit the screen
@@ -4774,7 +4809,7 @@ const AV_CZ = [
 ];
 const AV_BOX = { "720p": [1280, 720], "480p": [854, 480] };
 // A file its part plays only once converted, and converted
-const avConverts = (t) => !state.basic && !!t.converts && state.av.cz.menu !== "leave";
+const avConverts = (t) => !!t.converts && (state.basic || state.av.cz.menu !== "leave");
 // Which row of the page a file is in
 const avGroup = (k, t) => k === "books" ? "books" : k === "videos" ? "video" : t.wont ? "menu" : t.lossless ? "lossless" : "lossy";
 // The box a video is made to fit
@@ -4790,7 +4825,7 @@ function avBecomes(k, t) {
 	const c = state.av.cz;
 	if (t.wont) {
 		if (!avConverts(t)) return null;
-		const [fmt, br] = c.menu.split("-");
+		const [fmt, br] = (c.menu === "leave" ? "mp3-192" : c.menu).split("-");
 		const src = t.kbps || +br;
 		return { fmt, kbps: +br, conv: true, bytes: Math.round(t.bytes * Math.min(+br, src) / src) };
 	}
@@ -4913,7 +4948,7 @@ function renderCzAv() {
 	const shown = AV_CZ.filter(([g]) => groups[g].length);
 	$("cz-av").hidden = !shown.length;
 	if (!shown.length) return;
-	const sz = (b, after, out) => out
+	const sz = (b, after, out) => c.copy && after === b ? `<span class="cpav-b">${size(b)}</span><span class="cpav-a"></span><span class="cpav-z"></span><span class="cpav-p"></span>` : out
 		? `<span class="cpav-b">${size(b)}</span><span class="cpav-a">→</span><span class="cpav-z">Left out</span><span class="cpav-p"></span>`
 		: `<span class="cpav-b">${size(b)}</span><span class="cpav-a">→</span><span class="cpav-z">${Number.isNaN(after) ? "Unknown" : after !== b ? "~ " + size(after) : "same"}</span>`
 			+ `<span class="cpav-p">${b && after < b ? "↓ " + Math.round((1 - after / b) * 100) + "%" : ""}</span>`;
@@ -4962,7 +4997,7 @@ function renderCzAv() {
 		avSub(g, singles);
 		const two = full.some((x) => x.it.dest) && full.some((x) => !x.it.dest);
 		if (!avF.group) {
-			const set = (key) => { const m = a.czAlbum, v = (m && m.get(g + "|" + key)) ?? c[g]; return c.copy && g !== "menu" ? "Keep as is" : (os.find(([k]) => k === v) || ["", ""])[1]; };
+			const set = (key) => { const m = a.czAlbum, v = (m && m.get(g + "|" + key)) ?? c[g]; return c.copy && g !== "menu" ? "Original" : (os.find(([k]) => k === v) || ["", ""])[1]; };
 			for (const [l, song] of [[al, false], [singles, true]]) for (const x of l) {
 				const fixed = song || g === "menu";
 				flat.push([g + "|" + x[0], `<div class="cpav-sub cpav-flat${fixed ? " mk-alb-row" : ""}" data-gl="${esc(g + "|" + x[0])}"${fixed ? "" : ' data-own="1"'}><span class="cpav-n" title="${esc(x[0])}"><span class="cz-t">${esc(x[0])}</span><span class="cz-of">${label}</span></span>`
@@ -4976,14 +5011,14 @@ function renderCzAv() {
 			: (al.length ? al.map((x) => one(x, "", false)) : singles.map((x) => one(x, "", true))).join("");
 		return `<div class="cpav-row" data-gl="${g}"><span class="cpav-n"><button type="button" class="cpav-o${open ? " open" : ""}" data-cz-open="${g}" aria-expanded="${open}" aria-label="Show the folders of ${label}">›</button>`
 			+ `<span>${label}${hint ? `<small>${esc(hint)}</small>` : ""}</span></span>`
-			+ `<select data-cz="${g}" aria-label="${label}"${c.copy && g !== "menu" ? " disabled" : ""}>${avOptions(os, c[g])}</select>`
+			+ `<select data-cz="${g}" aria-label="${label}"${c.copy && g !== "menu" ? " disabled" : ""}>${c.copy && g !== "menu" ? "<option selected>Original</option>" : avOptions(os, c[g])}</select>`
 			+ `<span class="cpav-f">${list.length < full.length ? list.length + " of " : ""}${plural(full.length, "file", "files")}</span>${sz(b, list.some((x) => x.to && x.to.unknown) ? NaN : af, out)}</div>` + sub;
 	}).join("") || flat.sort((x, y) => avOrder.subs.get(x[0]) - avOrder.subs.get(y[0])).map((x) => x[1]).join("") || '<p class="hint cz-none">No files match.</p>';
 	const box = $("cz-av-table");
 	if (box.dataset.html !== rows) { box.innerHTML = rows; box.dataset.html = rows; }
 	$("cz-av-sw").setAttribute("aria-checked", String(!c.copy));
 	const still = c.copy && groups.menu.length && c.menu !== "leave";
-	$("cz-av-total").textContent = plural(files, "file", "files") + " · " + size(before) + " → ~ " + size(after) + (still ? " · unsupported files still converted" : "");
+	$("cz-av-total").textContent = plural(files, "file", "files") + " · " + size(before) + (after === before ? "" : " → ~ " + size(after)) + (still ? " · unsupported files still converted" : "");
 }
 $("cz-av-sw").addEventListener("click", () => { state.av.cz.copy = !state.av.cz.copy; render(); });
 $("cz-av-table").addEventListener("click", (e) => {
@@ -5083,7 +5118,13 @@ function avSaid(k, source) {
 	}
 	if (!all) return "Nothing found";
 	if (!n && there === all) return "On the card already";
-	return avUnit(k, n) + " · " + size(b);
+	return avUnit(k, n) + " · " + size(b) + avMade(k, (it) => it.source === source);
+}
+// how many of a kind are made into MP3 for the menu to play
+function avMade(k, of = () => true) {
+	let n = 0;
+	for (const it of avItems(k)) if (of(it)) for (const t of it.tracks) if (avOn(k, it, t) && avConverts(t)) n++;
+	return n ? " · " + n.toLocaleString() + " converted to MP3" : "";
 }
 function avLeft(k) {
 	const w = avWont(k);
@@ -8226,7 +8267,7 @@ function mediaPick() {
 	return { details: w.details, covers: w.covers, videos: w.videos,
 		coverLevel: w.coverShrink ? w.coverLevel : null,
 		videoLevel: w.videoShrink && state.games.encoder ? w.videoLevel : null,
-		downloadArt: state.basic && state.games.dlArt };
+		downloadArt: !!state.games.dlArt };
 }
 
 // How small box art and videos get at each level: measured from a sample of the look's own (main.rs, media_shares), the
@@ -8459,10 +8500,24 @@ function cantAdd() {
 			: "is for no shelf the card has" });
 		else if (g.refused.has(x.id)) out.push({ path: x.path, name: x.name, tag: x.tag, why: g.refused.get(x.id) });
 	}
-	// (`unplayable`: nothing in it is for a system ZyperOS has, a Commodore 64 game's zip as much as one of papers. Nothing to fix)
-	for (const l of scan.left_out) if (inPaths(l.path)) out.push({ path: l.path, name: l.path.split(/[\\/]/).pop(), why: l.why, unplayable: l.why.endsWith("no game ZyperOS can play") });
+	for (const l of scan.left_out) if (inPaths(l.path) && !holdsNone(l)) out.push({ path: l.path, name: l.path.split(/[\\/]/).pop(), why: l.why });
 	return out;
 }
+// (an archive with nothing in it for a system ZyperOS has: there is nothing to put right)
+const holdsNone = (l) => l.why.endsWith("no game ZyperOS can play");
+// What was added that ZyperOS has no system for, the most first: { name, n, unit, dirs }, by system where the folder and
+// its files say which (foreign.rs), else by folder. No problem: none of it can be fixed
+function notSupported() {
+	const g = state.games, by = new Map(), add = (key, name, unit, dir, n) => { const x = by.get(key) || { name, unit, n: 0, dirs: [] }; x.n += n; if (!x.dirs.includes(dir)) x.dirs.push(dir); by.set(key, x); };
+	if (!g.scan) return [];
+	const inPaths = (p) => g.paths.some((r) => under(p, r));
+	for (const f of g.scan.foreign || []) if (inPaths(f.dir) || g.paths.some((r) => under(r, f.dir))) add("s" + f.system, f.system, "game", f.dir, f.files);
+	for (const l of g.scan.left_out) if (holdsNone(l) && inPaths(l.path)) { const d = dirOf(l.path); add("d" + d, lastPart(d), "file", d, 1); }
+	return [...by.values()].sort((a, b) => b.n - a.n);
+}
+const notSupportedN = (l) => { const n = l.reduce((t, x) => t + x.n, 0); return l.every((x) => x.unit === "game") ? gamesN(n) : plural(n, "file", "files"); };
+const notSupportedWhy = (l) => l.every((x) => x.unit === "game") ? "ZyperOS does not have " + (l.length === 1 ? "this system" : "these systems") + ", so " + (l.length === 1 ? "its" : "their") + " games will not be copied."
+	: "ZyperOS does not have a system for these files, so they will not be copied.";
 
 // Rows by place, for the Finder-like choosing
 function tableIds() {
@@ -8738,6 +8793,14 @@ function renderGames(card) {
 	renderAvList();
 	renderHl();
 	if (tools) status.hidden = true;
+	// What ZyperOS has no system for: nothing to fix, so only named
+	const none = notSupported(), noKey = JSON.stringify(none);
+	$("games-none").hidden = !none.length;
+	if ($("games-none").dataset.key !== noKey) {
+		$("games-none").dataset.key = noKey;
+		$("games-none-title").textContent = none.length ? notSupportedN(none) + " not supported: " + namesOf(none.map((x) => x.name)) : "";
+		$("games-none-list").replaceChildren(...none.map((x) => h("li", { text: x.name + " · " + plural(x.n, x.unit, x.unit + "s"), title: x.dirs.join("\n") })), ...(none.length ? [h("li", { text: notSupportedWhy(none) })] : []));
+	}
 	// What can't be added, and why
 	const left = cantAdd();
 	$("games-left").hidden = !left.length;
@@ -9360,8 +9423,8 @@ function openWhyDraw() {
 	if (!at) { if (was) was.remove(); return; }
 	if (was && was.parentElement === at && was.dataset.why === y.text) return;
 	if (was) was.remove();
-	const box = h("div", { class: "open-why", role: "alert" }, h("p", { text: y.text }),
-		h("button", { type: "button", class: "go", text: "Try Again", onclick: () => $("next").click() }));
+	const again = () => $("next").click(), box = h("div", { class: "open-why", role: "alert" }, ...(() => { const b = window.zAccess(y.text, again); return b ? [b] : [h("p", { text: y.text }),
+		h("button", { type: "button", class: "go", text: "Try Again", onclick: again })]; })());
 	box.dataset.why = y.text;
 	at.prepend(box);
 	at.scrollTop = 0;
@@ -9453,7 +9516,7 @@ async function begin(then) {
 	// (an erase with games added now compresses them during the write: the
 	// music can start then)
 	$("working-title").textContent = games ? (c.games.length || (c.bare || []).length || (c.audio || []).length || migrationSend() ? "Adding your files" : c.pico8 || c.portmaster ? "Adding " + [c.pico8 && "PICO-8", c.portmaster && "PortMaster"].filter(Boolean).join(" and ") : "Copying your BIOS files") : c.action === "fresh" ? "Installing ZyperOS" : drive ? "Copying the update" : "Updating the card";
-	$("working-card").textContent = cardFull(c.card) + " · " + size(c.card.size_bytes) + " · for " + THE[c.device];
+	$("working-card").textContent = cardFull(c.card) + " · " + cardGB(c.card.size_bytes) + " · for " + THE[c.device];
 	// A local image without a SHA256SUMS has nothing to check first; Add
 	// games and more gets PortMaster only
 	const unchecked = local && !state.image.checksum;
@@ -11211,11 +11274,13 @@ function endGo(kind, leave) {
 	if (kind === "full") return leave(() => {
 		same();
 		show("main");
-		if (migrationSend()) return go("imp-sum");
-		state.basic = false;
+		// (what is on the card now, and what is left to copy: read again)
+		g.scan = null;
+		window.zMakeRoom();
+		if (migrationSend()) { if (g.paths.length) scanGames(); return go("imp-sum"); }
+		g.view = "add";
 		go("games");
-		g.view = "card";
-		render();
+		refresh();
 	});
 	const at = kind === "again" ? s.failedAt : kind === "rest" ? s.left : s.cardRemoved, picks = at.map((i) => g.lastPicks[i]);
 	leave(() => {
@@ -13301,7 +13366,7 @@ function demo() {
 					demo.lastScan = { games };
 					demo.scanId = (demo.scanId || 0) + 1;
 					if (!es) lists.length = 0;
-					resolve({ id: demo.scanId, games, lists, looked: m, folders: (args.paths || []).filter((p) => !/\.[a-z0-9]{2,4}$/i.test(p)), bios_known: DEMO_BIOS, bios_on_card: demoBiosOnCard(), other: 12, cut: false, left_out: q.get("games") === "none" ? [] : [
+					resolve({ id: demo.scanId, games, lists, looked: m, folders: (args.paths || []).filter((p) => !/\.[a-z0-9]{2,4}$/i.test(p)), bios_known: DEMO_BIOS, bios_on_card: demoBiosOnCard(), other: 12, cut: false, foreign: !q.has("foreign") ? [] : [{ dir: "/Users/you/Games/Commodore 64 - Games", system: "Commodore 64", files: 2291 }, { dir: "/Users/you/Games/Amiga ADF", system: "Amiga", files: 412 }], left_out: q.get("games") === "none" ? [] : [
 						{ path: "/Users/you/Games/PlayStation/Broken.cue", why: "Broken.bin is missing" },
 					] });
 				};
@@ -13316,6 +13381,8 @@ function demo() {
 			// written, ?fail=write for a write that fails partway
 			case "start": {
 				stop = false;
+				// (?blocked: macOS refuses the card the first time it is asked for)
+				if (q.has("blocked") && !demo.unblocked) { demo.unblocked = true; return new Promise((r) => { r(); setTimeout(() => emit("finished", { ok: false, cancelled: false, message: "macOS is blocking the SD card. Nothing was written to the card." }), 900); }); }
 				// The card's volumes unmounted while ZyperOS is written, mounted again if it isn't (device.rs)
 				const wc = args.action === "fresh" && cards.find((x) => x.id === args.card), had = wc && wc.volume;
 				if (wc) { demo.writing = true; wc.volume = null; }

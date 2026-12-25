@@ -232,6 +232,8 @@ mod mac {
     pub(super) fn not_opened(said: &str) -> String {
         match said.lines().find(|l| l.contains("couldn't open")) {
             Some(l) if l.contains("Resource busy") => format!("The card was not opened. {BUSY} Close it, then install again."),
+            // (macOS itself, not the password: the page says how to allow it, access.js)
+            Some(l) if l.contains("Operation not permitted") => "macOS is blocking the SD card. Nothing was written to the card.".into(),
             Some(l) => format!("The card was not opened: {}.", l.rsplit(": ").next().unwrap_or(l).trim()),
             None => "The card was not opened: the password or fingerprint was canceled or not accepted.".into(),
         }
@@ -644,6 +646,7 @@ mod mac_tests {
         let busy = why("authopen: couldn't open /dev/rdisk4: Resource busy\n");
         assert!(busy.contains(super::BUSY) && !busy.contains("password"), "{busy}");
         assert_eq!(why("authopen: couldn't open /dev/rdisk4: No such file or directory\n"), "The card was not opened: No such file or directory.");
+        assert!(why("authopen: couldn't open /dev/rdisk4: Operation not permitted\n").starts_with("macOS is blocking the SD card"));
         for said in ["AuthorizationCopyRights failed: -60006\n", ""] {
             assert!(why(said).contains("canceled or not accepted"));
         }

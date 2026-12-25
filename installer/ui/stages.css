@@ -208,12 +208,12 @@ body.mig-flow-cz #mk-cz-free { display: none !important; }
 .sl-ends b { font-weight: 500; } .sl-ends i { font-style: normal; }
 .sl-now { font-size: var(--menu); font-weight: 600; color: var(--accent-ink); } .sl-now.over { color: var(--warning); }
 .sl :is(.sl-d, .sl-h, .sl-own) { margin: 10px 0 0; text-align: center; font-size: var(--meta); color: var(--text-soft); min-height: 1.4em; }
+.sl .sl-new.on { margin: 8px 0 0; } .sl-new p { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px 12px; margin: 0; min-height: 32px; font-size: var(--meta); color: var(--accent-ink); font-weight: 600; } .sl-new .src-btn { margin: 0; }
 .sl :is(.sl-h, .sl-own) { margin-top: 2px; } .sl .sl-own { color: var(--text-dim); } .sl .sl-own:empty { display: none; }
-/* .hive's one catch, beside the slider's own line on Compression Settings */
-#hive-note { font-size: var(--meta); color: var(--text-soft); margin-left: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-#hive-note.off { visibility: hidden; }
-@media (max-width: 860px) { #hive-note > span { display: none; } }
-@media (max-width: 760px) { #compress-games-head .sec-by { font-size: 0; } #compress-games-head .sec-by > * { font-size: var(--meta); } #hive-note { margin-left: 8px; } }
+/* .hive's one catch, in full under Format on Compression Settings */
+#hive-note { order: 3; flex: 1 0 100%; display: grid; grid-template-rows: 0fr; opacity: 0; font-size: var(--meta); color: var(--text-soft); transition: grid-template-rows 420ms var(--spring, ease), opacity 260ms ease; }
+#hive-note > div { min-height: 0; overflow: hidden; } #hive-note.on { grid-template-rows: 1fr; opacity: 1; }
+@media (max-width: 760px) { #compress-games-head .sec-by { font-size: 0; } #compress-games-head .sec-by > * { font-size: var(--meta); } }
 
 /* where to copy from: three buttons, the old card found */
 .imp-ways { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; align-items: stretch !important; }
@@ -707,5 +707,11 @@ body.mig-pick #games-table .gt-head > .mk-sth { visibility: hidden; }
 /* why the card was not opened, at the top of the page it was asked from (app.js, openWhyDraw) */
 .open-why { display: flex; align-items: center; gap: 14px; box-sizing: border-box; margin: 0 0 14px; padding: 12px 14px; border: var(--frame) solid var(--warning); border-radius: 12px; background: color-mix(in srgb, var(--warning) 10%, var(--surface)); }
 .open-why p { flex: 1; margin: 0; }
+.open-why:has(> .pb) { display: block; padding: 0; border: 0; background: none; }
+/* the steps that let this app use the SD card on a Mac (access.js) */
+.acc-win { opacity: 0; transition: opacity .2s; } .acc-win.on { opacity: 1; }
+.acc-steps { margin: 12px 0 0; padding-left: 24px; font-size: 16px; line-height: 1.5; color: var(--text); } .acc-steps li { padding-left: 4px; } .acc-steps li + li { margin-top: 9px; } .acc-steps li::marker { color: var(--accent-ink); font-weight: 600; } .acc-steps strong { font-weight: 600; }
+.acc-err { margin: 10px 0 0; color: var(--stop-ink); font-size: var(--meta); } .acc-err:empty { display: none; }
+.acc-win .mk-px-foot button { margin: 0; min-width: 148px; min-height: 40px; padding: 8px 18px; font-size: var(--meta); font-weight: 600; border: 1.5px solid var(--edge); border-radius: var(--radius-row); box-shadow: none; transition: background .3s, color .3s, border-color .3s; } .acc-win .mk-px-foot .go { border-color: transparent; }
 /* (the page's own room below is enough: with both, a page that fits scrolled, and its first step was cut off) */
 #su-after .wf { padding-bottom: 0; }

@@ -20,11 +20,12 @@
 		["button[data-sx-add]:not(.go)", "Choose single files on this computer to add"],
 		["[data-mk-add].go", "Choose folders on this computer with your files"],
 		["button[data-mk-add]:not(.go)", "Choose single files on this computer to add"],
-		["#basic-art", "Covers for your games, from a free box art library, downloaded as they're copied"],
+		["#basic-art", "Box art, album art and video posters, downloaded for what has none. Where there are several matches, the first is used"],
 		// Add Files, Advanced: the lists
 		['input[aria-label^="Add every "], input[aria-label^="Add all of "]', "Selects or clears everything in this group"],
 		['input[data-av-itick], input[data-av-tick], .gt input[type=checkbox][aria-label^="Add "]', "Selected ones are copied to the card"],
 		['[aria-label^="Show the discs of "]', "Shows each disc of this game"],
+		["#games-none-title", "Games for systems ZyperOS does not have"],
 		["#games-left-title", "Files found that cannot be copied, and why"],
 		['input[aria-label^="Copy "]', "Selected ones are copied to the card's Bios folder"],
 		['button', (e) => /^Find…$/.test(e.textContent.trim()) ? "Looks for this BIOS file on this computer" : ""],

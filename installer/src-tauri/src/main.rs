@@ -40,6 +40,7 @@ mod drive;
 mod esmedia;
 mod exfat;
 mod convert;
+mod foreign;
 mod games;
 mod hive;
 mod home;
@@ -1158,6 +1159,21 @@ fn open_installer_releases() {
     #[cfg(target_os = "linux")]
     let opener = "xdg-open";
     let _ = std::process::Command::new(opener).arg(url).spawn();
+}
+
+/// The settings that let this app use the SD card, in System Settings. A
+/// fixed address, as the releases page's.
+#[tauri::command]
+async fn open_card_settings() -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    {
+        let r = std::process::Command::new("/usr/bin/open")
+            .arg("x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_FilesAndFolders").status();
+        if !matches!(r, Ok(s) if s.success()) {
+            return Err("System Settings did not open. Open it from the Apple menu.".into());
+        }
+    }
+    Ok(())
 }
 
 /// A card image on this computer, chosen instead of a download: what the
@@ -3175,6 +3191,57 @@ fn av_extras(volume: &Path, pick: &audio::Pick, dir: &Path, file: &str, put: &dy
     Ok(())
 }
 
+/// The art looked up so far in a copy, by what it was looked up by: an
+/// album's songs take one lookup between them
+type LookedUp = std::collections::HashMap<audio::Look, Option<PathBuf>>;
+
+/// Download missing artwork, for an audio or video file just copied: its
+/// album's cover into its tags, or its poster beside it, where it has none
+/// and none was chosen. Whether one was put there. Its lookup's error, or
+/// none found, is told once for all of an album
+fn av_art(volume: &Path, pick: &audio::Pick, dir: &Path, file: &str, cache: &Path, looked: &mut LookedUp,
+          put: &dyn Fn(&Path, &str, &Path) -> Result<(), String>) -> Result<bool, String> {
+    let Some(look) = &pick.look else { return Ok(false) };
+    if pick.cover.is_some() || pick.poster.is_some() {
+        return Ok(false);
+    }
+    let at = dir.join(file);
+    let video = pick.kind == audio::Kind::Videos;
+    let mut look = look.clone();
+    let has = if video {
+        if pick.dest.is_empty() { at.with_extension("jpg").is_file() } else { volume.join(pick.kind.folder()).join(&pick.dest).join("cover.jpg").is_file() }
+    } else {
+        let t = tags::read(&at)?;
+        // (a song by itself is in no album's folder: its tags say which)
+        if pick.dest.is_empty() && !t.has_cover && t.writable {
+            look.title = t.fields.album.ok_or("its tags do not name its album")?;
+            look.artist = t.fields.album_artist.or(t.fields.artist).unwrap_or_default();
+            look.tracks = None;
+        }
+        t.has_cover || !t.writable
+    };
+    if has {
+        return Ok(false);
+    }
+    let pic = match looked.get(&look) {
+        Some(p) => p.clone(),
+        None => {
+            let r = look.fetch(cache);
+            looked.insert(look.clone(), r.as_ref().ok().cloned().flatten());
+            r?.map(Some).ok_or_else(|| "none was found".to_string())?
+        }
+    };
+    let Some(pic) = pic else { return Ok(false) };
+    let pic = pic.to_string_lossy().into_owned();
+    let with = if video {
+        audio::Pick { tags: None, poster: Some(pic), ..pick.clone() }
+    } else {
+        audio::Pick { tags: None, cover: Some(tags::CoverSet { path: Some(pic) }), ..pick.clone() }
+    };
+    av_extras(volume, &with, dir, file, put)?;
+    Ok(true)
+}
+
 fn av_make(pick: &audio::Pick, cache: &Path, cancelled: &dyn Fn() -> bool) -> Result<bool, String> {
     // (an old card's song or video: read here first, kept for its copy, which lets it go)
     std::mem::forget(old_av_read(pick)?);
@@ -4045,10 +4112,13 @@ fn send_games(
             av_ahead_stop();
         }
         // (Pause holds these too, partway through a file, as it holds a game)
+        let mut looked = LookedUp::new();
         for (k, pick) in av.iter().enumerate() {
             if held() {
                 break;
             }
+            // (where its copy is, for its missing artwork)
+            let mut copied: Option<(PathBuf, String)> = None;
             let name = Path::new(&pick.path).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
             // (an old card's song or video, read here for its copy: let go once copied)
             let old = old_av_read(pick);
@@ -4104,6 +4174,7 @@ fn send_games(
                     // (made for nothing: the card has it; its tags and
                     // poster as asked still)
                     av_extras(&volume, pick, &dir, &file, &put)?;
+                    copied = Some((dir.clone(), file.clone()));
                     if let Some(m) = &made {
                         std::fs::remove_file(m).map_err(|e| format!("Deleting {}: {e}", m.display()))?;
                     }
@@ -4115,6 +4186,7 @@ fn send_games(
                 std::fs::create_dir_all(&dir).map_err(|e| format!("Making {} on the card: {e}", dir.display()))?;
                 games::put_large(&dir, &file, from, &mut |n| tell(writer::Progress::AvCopy { done: n, total: out }), &held, check)?;
                 av_extras(&volume, pick, &dir, &file, &put)?;
+                copied = Some((dir.clone(), file.clone()));
                 if let Some(m) = &made {
                     sent.audio_made += 1;
                     sent.audio_bytes_before += bytes;
@@ -4132,6 +4204,13 @@ fn send_games(
                 }
                 Ok(true)
             });
+            if let (true, true, Some((dir, file)), Some(c), Some(look)) = (r.is_ok(), want.download_art, &copied, cache, &pick.look) {
+                match av_art(&volume, pick, dir, file, c, &mut looked, &put) {
+                    Ok(true) => sent.covers += 1,
+                    Ok(false) => {}
+                    Err(e) => sent.no_cover.push((look.name(), e)),
+                }
+            }
             match r {
                 Ok(true) => sent.audio += 1,
                 Ok(false) => sent.audio_there += 1,
@@ -4818,7 +4897,7 @@ fn main() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![test_build, import_detect_in, import_card_parts, import_card_games, import_card_av, import_plan, import_backup, import_backup_pick, import_backup_stop, import_art_shares, media_shares, import_backup_delete, import_backup_parent, import_pick_folder, card_add_save, card_add_state, card_restore_save, card_state_picture, picked_picture, pick_save_file, pick_state_files, list_cards, latest_zyperos, installer_update, download_update,
-                                                 restart_to_update, open_installer_releases, show_log, log_page, music_there, check_image, pick_image, pick_bios, find_bios, add_bios, card_bios_delete, bios_info, card_usage, index_card, session::session_load, session::session_save, session::session_clear, games_room, hive_shelves, measure_game, pm_prefetch, pm_prefetch_stop, session::made_kept, session::made_clear, pause_compressing, compress_ahead, track_open, track_read, track_close, cover_bytes, handheld_screen, compress_ahead_av, pick_av, scan_audio, card_audio, card_audio_delete, audio_bytes, video_encoder, open_games, eject_card, card_av_files, card_apply_changes, card_make_m3u, 
+                                                 restart_to_update, open_installer_releases, open_card_settings, show_log, log_page, music_there, check_image, pick_image, pick_bios, find_bios, add_bios, card_bios_delete, bios_info, card_usage, index_card, session::session_load, session::session_save, session::session_clear, games_room, hive_shelves, measure_game, pm_prefetch, pm_prefetch_stop, session::made_kept, session::made_clear, pause_compressing, compress_ahead, track_open, track_read, track_close, cover_bytes, handheld_screen, compress_ahead_av, pick_av, scan_audio, card_audio, card_audio_delete, audio_bytes, video_encoder, open_games, eject_card, card_av_files, card_apply_changes, card_make_m3u, 
                                                  check_pico8, pick_pico8, portmaster_latest, boards, panels, start,
                                                  cancel, prefetch, prefetch_stop, handheld_release, pick_games, scan_games, card_games, art_fetch, art_kept, art_forget, pick_art_file, card_art_put, card_art_remove, pick_video_file, card_video_put, card_video_remove, card_game_info, card_media, card_badge, game_sha1, game_tracks, game_check, show_game, scan_media, scan_details, card_delete, card_rename, card_title, card_set, card_details, backup_folder, pick_backup_folder, card_backup, card_backup_stop, show_backup, game_parts, game_save_music, card_compress_offer, card_compress, card_compress_stop, pick_replace_file, card_replace_preview, card_replace, card_replace_stop, pick_missing_file, card_add_missing, scummvm_info, card_scummvm, card_scummvm_save, stop_scan,
             tags::tags_read, tags::tags_write, soundfix::card_sound_check, soundfix::card_sound_fix,

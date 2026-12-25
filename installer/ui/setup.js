@@ -152,7 +152,7 @@
 	function said(k) {
 		const c = selected();
 		if (k === "device") return DEVICE[state.device] || "";
-		if (k === "card") return c ? [c.device ? "ZyperOS" : "", cardName(c), size(c.size_bytes)].filter((x, i, l) => x && l.findIndex((y) => y.toLowerCase() === x.toLowerCase()) === i).join(" · ") : "";
+		if (k === "card") return c ? [c.device ? "ZyperOS" : "", cardName(c), cardGB(c.size_bytes)].filter((x, i, l) => x && l.findIndex((y) => y.toLowerCase() === x.toLowerCase()) === i).join(" · ") : "";
 		if (k === "action") return ACT[state.action] || "";
 		if (k === "setup") return state.setup === "now" ? "Games now" : "Games later";
 		if (k === "board") { const b = sec("board").querySelector('[data-value][aria-checked="true"], [data-value].on'); return b ? (b.dataset.tip || (b.querySelector("b") || b).textContent.trim()) : motorOn() ? "Rumble motor" : ""; }

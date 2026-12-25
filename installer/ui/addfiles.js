@@ -43,6 +43,7 @@ const zApp = {
 	get biosSelect() { return biosSelect; },
 	get bytesUrl() { return bytesUrl; },
 	get cantAdd() { return cantAdd; },
+	get notSupported() { return notSupported; },
 	get cardChange() { return cardChange; },
 	get cardStage() { return cardStage; },
 	get chooseCardRow() { return chooseCardRow; }, set chooseCardRow(f) { chooseCardRow = f; },
@@ -103,7 +104,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 	const sys = (list) => (list.length > 1 ? list.length + " systems: " : "") + names(list);
 	const size = (b) => zApp.size(b);
 	const btns = '<div class="sx-btns"><button type="button" class="go" data-sx-add>Add Folders…</button><button type="button" data-sx-add>Add Files…</button></div>';
-	let whichOpen = false, whyOpen = false;
+	let whichOpen = false, whyOpen = false, noneOpen = false;
 	const draw = () => {
 		if (!zApp.state.basic) return;
 		const on = picked();
@@ -121,9 +122,10 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		}
 		// (the audio and video that cannot play in its part too, as Review counts them)
 		const cant = [...zApp.cantAdd(), ...["music", "menu", "books", "videos"].flatMap((k) => zApp.avWont(k).map(([name, why, path]) => ({ name, why, path })))];
+		const noneOf = zApp.notSupported();
 		const empty = !g.paths.length && !Object.values(av).some((x) => x.f) && !bios.length;
 		const AR = w.__mkArt;
-		const key = JSON.stringify([empty, on.length, on.reduce((m, x) => m + x.bytes, 0), mediaBytes(), gsys, bios.length, msys, av, cant.length, whichOpen, whyOpen, g.scanning, !!g.biosLooked, zApp.mediaOf(), zApp.state.games.media, AR && [AR.on, AR.run && AR.run.at, AR.got.size, AR.miss.size]]);
+		const key = JSON.stringify([empty, on.length, on.reduce((m, x) => m + x.bytes, 0), mediaBytes(), gsys, bios.length, msys, av, cant.length, noneOf.length, noneOf.reduce((n, x) => n + x.n, 0), avMade("menu"), whichOpen, whyOpen, noneOpen, g.scanning, !!g.biosLooked, zApp.mediaOf(), zApp.state.games.media, AR && [AR.on, AR.run && AR.run.at, AR.got.size, AR.miss.size]]);
 		if (sx.dataset.key === key) return;
 		sx.dataset.key = key;
 		if (empty) {
@@ -153,7 +155,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		const md = zApp.mediaOf();
 		const mb = mediaBytes();
 		if (md.games) rows += row(px("boxart"), "Box art and game videos", sys(gsys), unit(md.games, "game", "games") + " · " + size(mb), "Each system's images and videos");
-		const avRow = (k, i, n, u1, u2, to) => av[k].f ? row(i, n, unit(av[k].f, "folder", "folders"), unit(av[k].n, u1, u2) + " · " + size(av[k].b), to) : "";
+		const avRow = (k, i, n, u1, u2, to) => av[k].f ? row(i, n, unit(av[k].f, "folder", "folders"), unit(av[k].n, u1, u2) + " · " + size(av[k].b) + avMade(k).replace(" · ", "<br>"), to) : "";
 		rows += avRow("music", px("songs"), "Songs", "song", "songs", "Music");
 		rows += avRow("menu", px("menu-music"), "Menu Music", "song", "songs", "Menu Music");
 		rows += avRow("books", px("audiobook"), "Audiobooks", "file", "files", "Audiobooks");
@@ -169,6 +171,8 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 				rows += row(px("album"), "Album art", what, `${have} of ${al.length} ${al.length === 1 ? "album" : "albums"}`, "Each album's folder" + (!A.on && need ? `<br><button type="button" class="sx-btn" data-sx-art>Download album art</button>` : ""));
 			}
 		}
+		if (noneOf.length) rows += row(px("cant-copy"), "Not supported", esc(names(noneOf.map((x) => x.name))), notSupportedN(noneOf), `<button type="button" class="sx-btn" data-none aria-expanded="${noneOpen}">${noneOpen ? "Hide" : "Show"}</button>`, "sx-none")
+			+ `<div class="pb-w sx-nl${noneOpen ? " on" : ""}"${noneOpen ? "" : " inert"}><div>${noneOf.map((x) => `<div class="sx-nr" title="${esc(x.dirs.join("\n"))}"><b>${esc(x.name)}</b><span>${unit(x.n, x.unit, x.unit + "s")}</span></div>`).join("")}<p>${notSupportedWhy(noneOf)}</p></div></div>`;
 		if (cant.length) rows += row(px("cant-copy"), "Cannot be copied", whyOpen ? cant.map((x) => esc(x.name) + '<br><span class="sx-why">' + esc(sentence(x.why.charAt(0).toUpperCase() + x.why.slice(1))) + "</span>").join("<br>") : names(cant.map((x) => x.name), 2), unit(cant.length, "file", "files"), `<button type="button" class="sx-btn" data-why aria-expanded="${whyOpen}">${whyOpen ? "Hide" : "Why?"}</button>`, "bad");
 		// (drawn before: its table only. Compress files' row stays as it is, its slider maybe held)
 		const list = sx.querySelector(".sx-list");
@@ -177,6 +181,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		sx.querySelector(".sx-list").before(w.zCompRow());
 	};
 	sx.addEventListener("click", async (e) => {
+		{ const b = e.target.closest("[data-none]"); if (b) { noneOpen = !noneOpen; b.textContent = noneOpen ? "Hide" : "Show"; b.setAttribute("aria-expanded", String(noneOpen)); const l = sx.querySelector(".sx-nl"); l.classList.toggle("on", noneOpen); l.inert = !noneOpen; return; } }
 		if (e.target.closest("[data-why]")) { whyOpen = !whyOpen; draw(); return; }
 		if (e.target.closest("[data-which]")) { whichOpen = !whichOpen; draw(); return; }
 		if (e.target.closest("[data-sx-bios]")) { (zApp.$("bios-look").click()); return; }
@@ -355,6 +360,16 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 			{ t: "Peter and the Wolf", y: 1994, what: "Audiobook · narrated by Sting", src: "Open Library", hue: 0 },
 			{ t: "Peter and the Wolf", y: 2004, what: "Audiobook · anniversary edition", src: "Open Library", hue: 1 }],
 	};
+	// which albums' files carry art themselves: the first song's tags, read once, one album at a time
+	const tagSeen = new Set(); let tagRun = null;
+	const tagScan = () => tagRun || (tagRun = (async () => {
+		for (const k of ["music", "books"]) for (const it of zApp.avItems(k)) {
+			if (DEMO || tagSeen.has(it.name) || !it.tracks[0]) continue;
+			tagSeen.add(it.name);
+			// (tags that cannot be read: the copy says so, if its art is looked for then)
+			try { if ((await zApp.invoke("tags_read", { path: it.tracks[0].path })).has_cover) TAGGED.add(it.name); } catch (err) { logPage("album art: " + it.name + ": " + err); }
+		}
+	})().finally(() => { tagRun = null; }));
 	const art = { on: true, copy: true, how: "missing", got: new Map(), miss: new Set(), ask: new Set(), run: null, redo: new Set(), pick: new Map() };
 	// ---- the app's lookups: pictures downloaded to the installer's cache and shown as data: URLs (its pages
 	// take no others); each drawn first as its stand-in, swapped in where that shows once it's here
@@ -405,12 +420,14 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 	w.__mkArt = art;
 	const albums = () => {
 		const out = [];
-		for (const k of ["music", "books"]) for (const it of (zApp.avItems((k)))) out.push({ k, name: it.name, n: it.tracks.length });
+		for (const k of ["music", "books"]) for (const it of (zApp.avItems((k)))) out.push({ k, name: it.name, n: it.tracks.length, on: () => it.tracks.some((x) => zApp.avOn(k, it, x)) });
 		return out;
 	};
 	const artOfAlbum = (name) => art.got.has(name) ? "dl" : art.ask.has(name) ? "choose" : TAGGED.has(name) && !(art.how === "all" && art.got.has(name)) ? "tags" : art.miss.has(name) ? "notfound" : "none";
 	const wanted = () => albums().filter((a) => art.redo.has(a.name) || artOfAlbum(a.name) === "none");
-	const artRun = () => {
+	const artRun = async () => {
+		if (art.run) return;
+		if (art.how !== "all") await tagScan();
 		if (art.run) return;
 		const todo = wanted();
 		if (!todo.length) return;
@@ -686,26 +703,18 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 				items: gs.map((g) => ({ name: nm(g.path), note: size(g.bytes || 0) + " · " + dir(g.path) })), fixes: [["Keep the selected copy", "One copy kept", "dup"]] });
 		}
 		const conv = [], cant = [];
-		for (const k of zApp.AV_KINDS) for (const it of zApp.avItems(k)) for (const t of it.tracks) if (t.wont && zApp.avOn(k, it, t)) (t.converts ? conv : cant).push({ name: nm(t.rel || t.path), note: it.name });
+		for (const k of zApp.AV_KINDS) for (const it of zApp.avItems(k)) for (const t of it.tracks) if (t.wont && zApp.avOn(k, it, t) && !(t.converts && zApp.state.basic)) (t.converts ? conv : cant).push({ name: nm(t.rel || t.path), note: it.name });
+		// (Easy says on its own row how many are converted)
 		if (conv.length) out.push({ where: "This computer", what: "Some songs cannot be played on the handheld", unit: ["song", "songs"], note: "The copies on the SD card are converted. The originals are not changed.",
 			items: conv, fixes: [["Convert " + (conv.length === 1 ? "it" : "all " + conv.length) + " to MP3", "Converted to MP3 when copied"]], agreed: true });
 		if (cant.length) out.push({ where: "This computer", what: "Some files cannot be played on the handheld", unit: ["file", "files"], items: cant,
 			none: "These files cannot be converted. Deselect them, or move them to another type in Audio and Video." });
 		const ca = zApp.cantAdd();
-		const noShelf = ca.filter((x) => x.noShelf), unplayable = ca.filter((x) => x.unplayable), other = ca.filter((x) => !x.noShelf && !x.unplayable);
+		const noShelf = ca.filter((x) => x.noShelf), other = ca.filter((x) => !x.noShelf);
 		if (noShelf.length) out.push({ where: "This computer", what: "The system for these files is unknown", unit: ["file", "files"], items: noShelf.map((x) => ({ name: nm(x.path), note: dir(x.path) })),
 			none: "Put each file in a folder named after its system, such as SNES or PlayStation, inside the folder you added. Then click Look Again.", again: true });
 		if (other.length) out.push({ where: "This computer", what: "Some files cannot be added", unit: ["file", "files"], items: other.map((x) => ({ name: nm(x.path), note: x.why })),
 			none: "What is wrong is shown under each file. Once it is fixed, click Look Again. A missing file goes in the same folder. Files you skip will not be copied.", again: true });
-		// a folder a row: a whole system's games can be here, thousands of them
-		if (unplayable.length) {
-			const by = new Map();
-			for (const x of unplayable) by.set(dir(x.path), (by.get(dir(x.path)) || 0) + 1);
-			const many = (n) => n.toLocaleString() + (n === 1 ? " file" : " files");
-			out.push({ where: "This computer", what: "ZyperOS cannot play these files", unit: ["file", "files"], sum: many(unplayable.length),
-				items: [...by].map(([p, n]) => ({ name: nm(p), note: many(n) + " · " + p })),
-				none: "There is nothing to fix. ZyperOS has no system for these files, so they will not be copied." });
-		}
 		const bm = biosMissing();
 		if (bm.length) out.push({ where: "BIOS", what: bm.length === 1 ? "A BIOS file is missing" : "BIOS files are missing", unit: ["file", "files"], items: bm.map(([b, n]) => ({ name: SN(b.tag) + " · " + b.names[0], note: n + (n === 1 ? " game will not" : " games will not") + " start without it." })),
 			fixes: [["Add BIOS Files…", "BIOS files added", "addbios"]] });
@@ -713,7 +722,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 	};
 	w.__mkPXreal = PXreal;
 	const SYSTEMS = ["Game Boy", "Game Boy Color", "Game Boy Advance", "NES", "SNES", "Sega Genesis", "PlayStation"];
-	const pxCount = (st) => st.sum ? st.sum : st.items.length.toLocaleString() + " " + (st.items.length === 1 ? st.unit[0] : st.unit[1]);
+	const pxCount = (st) => st.items.length.toLocaleString() + " " + (st.items.length === 1 ? st.unit[0] : st.unit[1]);
 	// The marks on a problem's rows, drawn in pixels like everything of Zyper's (he is Dr. Zyper here: play.js)
 	const ZS = 1.5, zCheck = new w.Image(); zCheck.src = "zyper/scene-check.svg";
 	const px = (c, col, list) => { c.fillStyle = col; for (const [x, y, ww, hh] of list) c.fillRect(x, y, ww || 1, hh || 1); };
@@ -1875,7 +1884,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		const t = e.target;
 		const op = t.closest && t.closest("[data-cz-open], #bios-all, .cant-why");
 		if (!op || calm()) return;
-		const box = op.closest(".cpav, #pop-bios, .pop, #games-left, section") || op.parentElement.parentElement;
+		const box = op.closest(".cpav, #pop-bios, .pop, .games-left, section") || op.parentElement.parentElement;
 		const before = new Map();
 		// (only rows drawn: a row hidden before the click measures 0, and flew in from there)
 		for (const r of box.querySelectorAll(ROWS)) if (r.getClientRects().length) before.set(foldKey(r), { top: r.getBoundingClientRect().top, el: r });
@@ -3432,17 +3441,21 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		rvPlace(sum, row);
 	};
 	setInterval(rvCmp, 400);
-	// Easy: the artwork downloads during the install, first, before the files are copied; Review says how much
-	w.__mkDlInstall = true;
+	// Download missing artwork while copying (Easy's and Advanced's one checkbox): Review says how much
+	const artMissing = () => {
+		if (!zApp.state.games.dlArt) return 0;
+		tagScan();
+		return zApp.picked().filter((x) => x.game.card !== "same" && zApp.artState(x.game, false) === "missing").length
+			+ (art.copy ? albums().filter((a) => a.on() && ["none", "choose"].includes(artOfAlbum(a.name))).length : 0)
+			+ (pst.copy ? vidWhats().filter((x) => !pickedOf(x) && zApp.avItems("videos").some((it) => it.name === x.name && it.tracks.some((y) => zApp.avOn("videos", it, y)))).length : 0);
+	};
 	const rvArt = () => {
 		const tb = d.getElementById("sum-table"); if (!tb) return;
-		const go = d.getElementById("mk-mgo");
-		// Easy always; Advanced when "Download missing artwork during install" is selected
-		const n = isEasy() || w.__mkDlInstall ? +(((go && go.textContent) || "").match(/\((\d+)\)/) || [0, 0])[1] + pst.ask.length + art.ask.size : 0;
+		const n = artMissing();
 		let row = d.getElementById("mk-rv-art");
 		if (!n) { if (row) row.remove(); return; }
 		if (!row) { row = d.createElement("div"); row.id = "mk-rv-art"; row.className = "sum-row"; }
-		const html = `<span class="sum-k"><img class="px sum-px" src="px/boxart.png" width="20" height="20" alt="">Artwork</span><span class="sum-v" data-tip="Box art, album art and posters. Where there are several matches, the first is used.">Downloaded while copying</span><span class="sum-s">${n === 1 ? "1 item" : n + " items"}</span>`;
+		const html = `<span class="sum-k"><img class="px sum-px" src="px/boxart.png" width="20" height="20" alt="">Artwork</span><span class="sum-v" data-tip="Box art, album art and posters. Where there are several matches, the first is used.">Missing artwork is downloaded while copying</span><span class="sum-s">${n === 1 ? "1 item" : n + " items"}</span>`;
 		if (row.innerHTML !== html) row.innerHTML = html;
 		if (row.parentElement !== tb || tb.lastElementChild !== row) tb.append(row);
 	};
@@ -3850,7 +3863,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 				<div class="group"><div class="mk-cza-rows" id="mk-cza-rows"></div><p class="sec-total" id="mk-cza-total"></p></div>`;
 			(d.getElementById("cz-panes-in") || sec).append(el);
 			el.querySelector("#mk-cza-sw").onclick = () => { cza.on = !cza.on; czaApp(); czaDraw(); };
-			el.querySelector("#mk-cza-q").addEventListener("input", (e) => { cza.q = 4 - e.target.value; for (const k of Object.keys(cza.k)) cza.k[k] = k === "videos" ? CZA_VMAP[cza.q] : cza.q; czaApp(); czaDraw(); });
+			el.querySelector("#mk-cza-q").addEventListener("input", (e) => { w.zHeld(e.target); cza.q = 4 - e.target.value; for (const k of Object.keys(cza.k)) cza.k[k] = k === "videos" ? CZA_VMAP[cza.q] : cza.q; czaApp(); czaDraw(); });
 			el.addEventListener("change", (e) => { const m = e.target.closest("[data-czak]"); if (!m) return; cza.k[m.dataset.czak] = +m.value; czaApp(); czaDraw(); });
 		}
 		if (state.step === "compress" && !sec.hidden) askShares();
@@ -3859,7 +3872,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		if (!ks.length) return;
 		const sw = el.querySelector("#mk-cza-sw"); sw.setAttribute("aria-checked", String(cza.on));
 		el.classList.toggle("off", !cza.on);
-		const q = el.querySelector("#mk-cza-q"); q.disabled = !cza.on; if (4 - q.value !== cza.q) q.value = 4 - cza.q;
+		const q = el.querySelector("#mk-cza-q"); q.disabled = !cza.on; w.zRange(q, cza.on ? 4 - cza.q : 4);
 		el.querySelectorAll(".mk-cza-ticks i").forEach((t, i) => t.classList.toggle("on", cza.on && i === 4 - cza.q));
 		const mixed = ks.some((x) => cza.k[x.k] !== (x.vid ? CZA_VMAP[cza.q] : cza.q));
 		const nm = !cza.on ? "Original" : mixed ? "Custom" : CZA_PIC[cza.q][1];
@@ -3869,8 +3882,8 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		let before = 0, after = 0;
 		const rows = ks.map((x) => {
 			const lv = cza.on ? cza.k[x.k] : 0, a = x.b * czaPart(x, lv); before += x.b; after += a;
-			const opts = (x.vid ? CZA_VID : CZA_PIC).map(([, l], i) => `<option value="${i}"${i === cza.k[x.k] ? " selected" : ""}>${l}</option>`).join("");
-			return `<div class="mk-cza-row"><span class="mk-cza-k">${x.name}</span><span class="mk-cza-n">${x.n} ${x.n === 1 ? x.unit[0] : x.unit[1]}</span><select data-czak="${x.k}"${cza.on ? "" : " disabled"} aria-label="${x.name} quality">${opts}</select><span class="mk-cza-s">${size(x.b)} → ${size(a)}</span></div>`;
+			const opts = (x.vid ? CZA_VID : CZA_PIC).map(([, l], i) => `<option value="${i}"${i === lv ? " selected" : ""}>${l}</option>`).join("");
+			return `<div class="mk-cza-row"><span class="mk-cza-k">${x.name}</span><span class="mk-cza-n">${x.n} ${x.n === 1 ? x.unit[0] : x.unit[1]}</span><select data-czak="${x.k}"${cza.on ? "" : " disabled"} aria-label="${x.name} quality">${opts}</select><span class="mk-cza-s">${lv ? size(x.b) + " → " + size(a) : size(x.b)}</span></div>`;
 		}).join("");
 		const re = el.querySelector("#mk-cza-rows"); if (re.dataset.h !== rows) { re.dataset.h = rows; re.innerHTML = rows; }
 		const tt = cza.on && after < before ? `Artwork: ${size(before)} → ${size(after)}, saves ${size(before - after)}` : `Artwork: ${size(before)}`;
@@ -4288,12 +4301,12 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 					<div class="quality-ends" aria-hidden="true"><span>Smaller files</span><span>Better sound and video</span></div>
 					<p class="mk-cza-desc" id="mk-czav-desc"></p>`;
 				sh.after(g);
-				g.querySelector("#mk-czav-r").addEventListener("input", (e) => { avq = 4 - e.target.value; zApp.state.av.czAlbum.clear(); Object.assign(zApp.state.av.cz, AVQ[avq][2]); zApp.render(); });
+				g.querySelector("#mk-czav-r").addEventListener("input", (e) => { w.zHeld(e.target); avq = 4 - e.target.value; zApp.state.av.czAlbum.clear(); Object.assign(zApp.state.av.cz, AVQ[avq][2]); zApp.render(); });
 			}
 			const c = zApp.state.av.cz, on = !c.copy;
 			const mixed = Object.entries(AVQ[avq][2]).some(([k, v]) => c[k] !== v) || [...zApp.state.av.czAlbum].some(([k, v]) => v !== c[k.split("|")[0]]);
 			g.classList.toggle("off", !on);
-			const r = g.querySelector("#mk-czav-r"); r.disabled = !on; if (4 - r.value !== avq) r.value = 4 - avq;
+			const r = g.querySelector("#mk-czav-r"); r.disabled = !on; w.zRange(r, on ? 4 - avq : 4);
 			g.querySelectorAll(".mk-czav-ticks i").forEach((t, i) => t.classList.toggle("on", on && i === 4 - avq));
 			const nm = !on ? "Original" : mixed ? "Custom" : AVQ[avq][0];
 			const ne = g.querySelector("#mk-czav-name"); if (ne.textContent !== nm) ne.textContent = nm;
@@ -4598,9 +4611,10 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		if (mp) for (const b of mp.querySelectorAll("[data-mkdl]")) { const o = mp.querySelector(`[data-dl="${b.dataset.mkdl}"]`); if (o) { if (b.checked !== o.checked) b.checked = o.checked; if (b.disabled !== o.disabled) b.disabled = o.disabled; } }
 		// what's still missing can download during the install instead (the first match where there are several)
 		if (mp && !mp.querySelector("#mk-dlinst")) { const dw = mp.querySelector(".mk-dlwhat");
-			if (dw) { const l = d.createElement("label"); l.className = "mk-dlinst"; l.dataset.tip = "Downloads the selected kinds that are still missing, first thing during the install. Where there are several matches and none was chosen, the first is used.";
-				l.innerHTML = '<input type="checkbox" id="mk-dlinst"' + (w.__mkDlInstall ? " checked" : "") + '> Download missing artwork during install';
-				l.querySelector("input").addEventListener("change", (e) => { w.__mkDlInstall = e.target.checked; }); dw.after(l); } }
+			if (dw) { const l = d.createElement("label"); l.className = "mk-dlinst"; l.dataset.tip = "Box art, album art and video posters. Can be slow with large libraries. Where there are several matches and none was chosen, the first is used.";
+				l.innerHTML = '<input type="checkbox" id="mk-dlinst"' + '> Download missing artwork while copying';
+				l.querySelector("input").addEventListener("change", (e) => { zApp.state.games.dlArt = e.target.checked; zApp.render(); }); dw.after(l); } }
+		{ const c = d.getElementById("mk-dlinst"), on = !!zApp.state.games.dlArt; if (c && c.checked !== on) c.checked = on; }
 		// Choose artwork: a line and a button; pressed, the choices come up here, one item at a time (‹ › to move),
 		// where the picker used to open over the page
 		const sec = d.getElementById("mk-mchoose"), hd = d.getElementById("mk-mchead"), run = d.getElementById("mk-mcrun");
@@ -4656,7 +4670,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		// on the BIOS tab, the games' list and its empty box step aside
 		// (with no BIOS files found yet, the empty box stays, saying what to add: the BIOS list alone was a page with no way on)
 		const noBios = tabSel === "bios" && !biosRows().length;
-		for (const id of ["games-table", "card-table", "av-table", "gt-add-empty", "games-left", "skip-games", "games-status"]) { const el = d.getElementById(id); if (el) el.classList.toggle("mk-tabhide", (tabSel === "bios" && !(noBios && id === "gt-add-empty")) || tabSel === "media"); }
+		for (const id of ["games-table", "card-table", "av-table", "gt-add-empty", "games-left", "games-none", "skip-games", "games-status"]) { const el = d.getElementById(id); if (el) el.classList.toggle("mk-tabhide", (tabSel === "bios" && !(noBios && id === "gt-add-empty")) || tabSel === "media"); }
 		// the search box and Filter fold away on the BIOS tab, and open again on the others
 		for (const el of d.querySelectorAll("#gt-tools > #gt-search, #gt-tools > .mk-filter")) { el.classList.remove("mk-tabhide"); el.classList.toggle("mk-srchoff", tabSel === "bios" || tabSel === "media"); if (el.id === "gt-search") el.tabIndex = tabSel === "bios" || tabSel === "media" ? -1 : 0; }
 		biosDraw(); mediaTab();
@@ -4782,6 +4796,14 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		if (e && e.cover === "none") out.cover = { path: null };
 		if (e && e.cover === "pick" && e.coverPath) out.cover = { path: e.coverPath };
 		if (p.kind === "videos" && posterOf2(e)) out.poster = posterOf2(e);
+		// (what its art is looked up by while copying, with Download missing artwork)
+		if (zApp.state.games.dlArt && !out.cover && !out.poster) {
+			if (p.kind === "videos" && pst.copy) { const what = { name: p.item }; out.look = { kind: "video", title: qOf(what), year: +yearOf(what) || null }; }
+			else if ((p.kind === "music" || p.kind === "books") && art.copy) {
+				const [ar, al] = split(p.item), it = zApp.avItems(p.kind).find((x) => x.name === p.item);
+				out.look = { kind: p.kind === "books" ? "book" : "album", artist: ar === "Various Artists" ? "" : ar, title: al, tracks: it ? it.tracks.length : null };
+			}
+		}
 		return out;
 	};
 	// the card's files' tags (Card view): written in place, at Save to Card

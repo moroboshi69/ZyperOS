@@ -227,7 +227,7 @@
 			<!-- its title, and + PICO-8 and + PortMaster, Advanced's own links moved here -->
 			<div class="basic-head"><h1>Choose Your Files</h1><span class="head-extras" id="head-extras"></span></div>
 			<div class="basic-tiles" id="basic-tiles"></div>
-			<label class="basic-art"><input type="checkbox" id="basic-art"><span><b>Download missing box art</b><small>Can be slow with large game libraries.</small></span></label>
+			<label class="basic-art"><input type="checkbox" id="basic-art"><span><b>Download missing artwork while copying</b><small>Box art, album art and video posters. Can be slow with large libraries.</small></span></label>
 		</div>
 		<!-- Add Files' sources, as a row of tabs, each with what it holds
 		     beside it and its pane under it (app.js, popOpen): one open at a time -->
@@ -435,7 +435,11 @@
 		<p class="skip-games" id="skip-games" hidden><button class="link" type="button" id="skip-games-b">Skip for now</button> · ZyperOS is installed. Copy games later with Add games and files.</p>
 		<!-- What can't be added, and why: no shelf known for it, a file
 		     missing, one refused; never in the way of Next -->
-		<details class="group" id="games-left" hidden>
+		<details class="group games-left" id="games-none" hidden>
+			<summary id="games-none-title"></summary>
+			<ul class="game-left" id="games-none-list"></ul>
+		</details>
+		<details class="group games-left" id="games-left" hidden>
 			<summary id="games-left-title"></summary>
 			<ul class="game-left" id="games-left-list"></ul>
 		</details>
@@ -697,6 +701,7 @@
 <script src="stages.js"></script>
 <script src="setup.js"></script>
 <script src="problems.js"></script>
+<script src="access.js"></script>
 <script src="hive.js"></script>
 <script src="howto.js"></script>
 <script src="run.js"></script>

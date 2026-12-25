@@ -222,13 +222,13 @@ fn bios_folder(name: &str) -> bool {
         || name.split(|c: char| !c.is_alphanumeric()).any(|w| w.eq_ignore_ascii_case("bios"))
 }
 
-fn key(name: &str) -> String {
+pub(crate) fn key(name: &str) -> String {
     name.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect()
 }
 
 /// A name without its bracketed parts: "Nintendo 64 (BigEndian)" is
 /// "Nintendo 64"
-fn unbracketed(name: &str) -> String {
+pub(crate) fn unbracketed(name: &str) -> String {
     let mut out = String::new();
     let mut depth = 0usize;
     for c in name.chars() {
@@ -607,6 +607,15 @@ pub struct LeftOut {
     pub why: String,
 }
 
+/// The files of one folder that are for a system ZyperOS does not have
+/// (foreign.rs)
+#[derive(Serialize, Clone, Debug, PartialEq)]
+pub struct Foreign {
+    pub dir: String,
+    pub system: &'static str,
+    pub files: usize,
+}
+
 /// Which of the games' EmulationStation lists, box art and videos a look
 /// reads: the page's Covers and videos switches, so one switched off is
 /// never looked for (and a folder of them never walked)
@@ -645,6 +654,9 @@ pub struct Scan {
     pub card_read: u64,
     pub games: Vec<Game>,
     pub left_out: Vec<LeftOut>,
+    /// Those for a system ZyperOS does not have, by folder: not left out for
+    /// anything that could be put right
+    pub foreign: Vec<Foreign>,
     /// Files looked at that are no game for any shelf (pictures, saves,
     /// text), only counted
     pub other: usize,
@@ -877,6 +889,11 @@ fn decide_shelf(main: &Path, ancestors: &[String], msu_md: bool, disc: Option<&'
             _ => {}
         }
     }
+    // (in a folder named for a system ZyperOS does not have, a type it shares with one here says nothing: an Amstrad
+    // disk is .dsk, as an MSX2 one is)
+    if crate::foreign::system(main, ancestors).is_some() {
+        return Err("is for a system ZyperOS does not have".into());
+    }
     if let Some(t) = by_extension(main, &takers) {
         return Ok((Some(t), takers, format!("by extension: .{e}")));
     }
@@ -1036,7 +1053,17 @@ pub fn scan_with(picked: &[PathBuf], card: Option<&CardIndex>, look: MediaLook, 
         let want = f.with_file_name(format!("{}.{e}", stem(f)));
         by_lower.get(&want.to_string_lossy().to_lowercase()).cloned()
     };
-    let left = |out: &mut Scan, f: &Path, why: String| out.left_out.push(LeftOut { path: f.display().to_string(), why });
+    let theirs = |out: &mut Scan, f: &Path, system: &'static str| {
+        let dir = f.parent().unwrap_or(Path::new("")).display().to_string();
+        match out.foreign.iter_mut().rfind(|x| x.dir == dir && x.system == system) {
+            Some(x) => x.files += 1,
+            None => out.foreign.push(Foreign { dir, system, files: 1 }),
+        }
+    };
+    let left = |out: &mut Scan, f: &Path, why: String| match crate::foreign::system(f, &ancestors(f)) {
+        Some(s) => theirs(out, f, s),
+        None => out.left_out.push(LeftOut { path: f.display().to_string(), why }),
+    };
 
     // (several at once: files of types written in place are each looked at)
     let scumm: Vec<(PathBuf, PathBuf, Vec<PathBuf>)> = scumm.into_iter().map(|(game, (dir, mut in_it))| {
@@ -1183,6 +1210,8 @@ pub fn scan_with(picked: &[PathBuf], card: Option<&CardIndex>, look: MediaLook, 
         out.other += 1;
         if let Some(video) = crate::audio::av_of(&ext(f)) {
             av.push((f.clone(), video));
+        } else if let Some(s) = crate::foreign::system(f, &ancestors(f)) {
+            theirs(&mut out, f, s);
         }
     }
     let total = done + games.len();
@@ -1407,6 +1436,7 @@ pub fn merge(parts: Vec<Scan>) -> Scan {
         out.lists.extend(p.lists);
         out.es.extend(p.es);
         out.left_out.extend(p.left_out);
+        out.foreign.extend(p.foreign);
         out.other += p.other;
         out.av.extend(p.av);
         out.cut |= p.cut;

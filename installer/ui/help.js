@@ -79,7 +79,7 @@
 			next] : [
 			{ t: "Add your games", how: () => "Click " + chip("Add Folders…", ".go[data-sx-add]") + " and choose the folders with your games, music and videos. They're sorted for you.", done: () => !noGames() },
 			{ t: "Make files smaller", how: () => "Optional. Turn on 'Compress files', then move the slider to choose how small.", done: null },
-			{ t: "Box art", how: () => "Select 'Download missing box art' for covers.", done: null },
+			{ t: "Artwork", how: () => "Optional. Select 'Download missing artwork while copying' for box art, album art and video posters.", done: null },
 			next],
 		compress: () => migrating() ? [
 			{ t: "Off unless you turn it on", how: () => "Your files are copied as they are. If they do not fit, the box at the top turns red.", done: () => true },

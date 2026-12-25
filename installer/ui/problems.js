@@ -19,6 +19,8 @@
 	const HOLD = " larger than what the ZyperOS card can hold", WONT = "The current selections will not fit on the ZyperOS SD card";
 	const tooBig = (need, free, stop, ways) => ({ must: true, where: "Must be fixed", stop, what: WONT, sum: size(need - free) + HOLD, unit: ["", ""],
 		items: [{ name: size(need) + " selected", note: size(free) + " free on the ZyperOS SD card" }], ways });
+	// (no compressing makes it fit: a card with more room does)
+	const larger = (need, leave) => ({ b: "Use a larger card", p: "Needs " + size(need) + " free.", go: "Choose Card…", leave });
 	function fits() {
 		if (mig()) {
 			const z = window.zMig, m = M();
@@ -27,6 +29,7 @@
 			return tooBig(z.need(), z.free(), "Migration cannot continue until this is fixed.", [
 				z.least() ? null : { b: "Compress the files", p: "Makes the files smaller, then copies all of them.", go: "Compress to Fit", busy: "Calculating…", said: "Compressed to fit", run: z.fit },
 				{ b: "Copy fewer files", p: z.least() ? "Even at their smallest, the files will not fit. Leaves out the files you deselect." : "Leaves out the files you deselect.", go: "Choose…", leave: () => z.list("games") },
+				z.least() ? larger(z.need(), z.toCard) : null,
 				z.eraseFits() ? { b: "Erase the ZyperOS card", p: "Makes room for everything.", del: "Deletes the " + games + " and all saves on the ZyperOS card.", go: "Erase…", leave: z.keep } : null].filter(Boolean));
 		}
 		const c = selected(), free = roomLeft(c), g = state.games;
@@ -36,9 +39,50 @@
 		if (need <= free) return null;
 		const adv = (step) => () => { state.basic = false; go(step); };
 		return tooBig(need, free, "Copying cannot start until this is fixed.", [
-			canCompress() && state.step !== "compress" ? { b: "Compress the files", p: g.compress ? "Makes the files smaller still." : "Makes the files smaller, so more of them fit.", go: "Compression Settings…", leave: () => { adv("compress")(); window.zAskCompress(); } } : null,
-			{ b: "Copy fewer files", p: "Leaves out the files you deselect.", go: "Choose…", leave: () => { adv("games")(); g.view = "add"; render(); } },
-			state.action !== "fresh" && !gamesFirst() ? { b: "Make room on the card", p: "Deletes games you no longer want from the ZyperOS card.", go: "Manage SD Card…", leave: () => { adv("games")(); g.view = "card"; render(); } } : null].filter(Boolean));
+			// (Add Files and Easy's Review have the slider that fits it; from the rest, the page it is on)
+			slides() ? window.zMig.least() ? null : { b: "Compress the files", p: "Makes the files smaller, then copies all of them.", go: "Compress to Fit", busy: "Calculating…", said: "Compressed to fit", run: window.zMig.fit }
+				: canCompress() && state.step !== "compress" ? { b: "Compress the files", p: g.compress ? "Makes the files smaller still." : "Makes the files smaller, so more of them fit.", go: "Compression Settings…", leave: () => { adv("compress")(); window.zAskCompress(); } } : null,
+			{ b: "Copy fewer files", p: slides() && window.zMig.least() ? "Even at their smallest, the files will not fit. Leaves out the files you deselect." : "Leaves out the files you deselect.", go: "Choose…", leave: () => { adv("games")(); g.view = "add"; render(); } },
+			state.action !== "fresh" && !gamesFirst() ? { b: "Delete files from the card", p: "Frees space by deleting the files you select.", go: "Choose…", leave: () => { adv("games")(); roomOpen(); } } : null,
+			slides() && window.zMig.least() && flow(c).includes("card") ? larger(need, () => go("card")) : null].filter(Boolean));
+	}
+	const slides = () => ["games", "summary"].includes(state.step) && window.zMig.canComp();
+	// ---- making room: the card's own list, its largest first, and a box that counts down what is still needed as files
+	// are selected. Nothing is deleted before Save to Card
+	let room = null, box = null;
+	function roomOpen() {
+		const g = state.games, a = state.av;
+		room = { card: g.cardFor, was: [g.group, g.cardSort] };
+		g.view = "card"; g.group = false; g.cardSort = { key: "size", dir: -1 };
+		if (a.sort) a.sort.card = { key: "size", dir: -1 };
+		render();
+	}
+	const roomOn = () => room && !mig() && state.screen === "main" && state.step === "games" && state.games.view === "card";
+	function roomShut() { const g = state.games; g.group = room.was[0]; g.cardSort = room.was[1]; room = null; render(); }
+	// [files selected to delete, their bytes]
+	function roomPicked() {
+		const g = state.games, a = state.av;
+		const l = [...(g.cardGames || []).filter((x) => !cardGone(x) && g.cardOn.has(ckey(x))).map((x) => x.bytes + (x.art || 0) + (x.video || 0)), ...avCardList().filter((x) => a.cdel.has(x.kind + "\n" + x.name)).map((x) => x.bytes)];
+		return [l.length, l.reduce((n, b) => n + b, 0)];
+	}
+	function roomDraw(c) {
+		const over = basicBytes() - roomLeft(c), [n, b] = roomPicked(), left = over - b, files = plural(n, "file", "files") + " selected · " + size(b);
+		if (over <= 0) return box.say("ok", "Everything fits", cardStage.length ? "Nothing is deleted until you click “Save to Card”." : "", 1, { go: "Review", run: () => { const f = flow(c), to = ["review", "summary"].find((s) => f.includes(s)); if (to) go(to); } });
+		// (selected in both lists: each list's own Delete takes its own)
+		const del = { go: "Delete Selected", run: () => { const g = state.games, on = (g.cardGames || []).filter((x) => !cardGone(x) && g.cardOn.has(ckey(x))); if (on.length) delAsk(on); if (state.av.cdel.size) avDelAsk(); } };
+		if (left <= 0) return box.say("ok", "Everything fits once these are deleted", files, 1, del);
+		box.say("stop", "Free up " + size(left) + (n ? " more" : ""), n ? files : "Select files to delete from the card. The largest are first.", n ? 1 : 0, del);
+	}
+	// the finished page's Make Room…: once the card and the files are read again, what does not fit and each way to fix it
+	let after = false;
+	window.zMakeRoom = () => { after = true; };
+	function afterDraw(c) {
+		if (!after) return;
+		if (state.screen !== "main") { after = false; return; }
+		const g = state.games, z = window.zMig;
+		if (!c || g.scanning || g.paths.length && !g.scan || g.mediaLooking || avLooking() || mig() && z.waiting()) return;
+		after = false;
+		if (fits()) setTimeout(() => window.__mkFixer(), 0);
 	}
 	// ZyperOS not installed while the files were chosen: nothing can be copied until it is, so it's the one shown
 	const failed = () => {
@@ -75,7 +119,8 @@
 	};
 
 	// ---- the pages' own: at the top of Add Files, Review and the migration's lists, opened and closed on the shared spring
-	const box = window.zProblemBox("page"), wrap = h("div", { class: "pb-w" }, h("div", {}, box));
+	box = window.zProblemBox("page");
+	const wrap = h("div", { class: "pb-w" }, h("div", {}, box));
 	let last = null, drag = false, swap = "";
 	addEventListener("pointerdown", (e) => { drag = !!(e.target.closest && e.target.closest('input[type="range"]')); }, true);
 	addEventListener("pointerup", () => { if (drag) { drag = false; draw(); } }, true);
@@ -86,14 +131,25 @@
 		if (state.step === "games" || state.step === "compress") return mig() ? document.getElementById("mig-duo") : document.querySelector(`.step[data-step="${state.step}"]`);
 		return ["review", "summary"].includes(state.step) ? document.querySelector(`.step[data-step="${state.step}"]`) : null;
 	};
+	// an Update that writes the version the card has already: said where Update is selected and on Review
+	const same = window.zProblemBox("page"), sameW = h("div", { class: "pb-w" }, h("div", {}, same));
+	same.say("ok", "This card already has the latest ZyperOS", "Updating again writes the same version. Games, music and saves are kept.", 0);
+	function sameDraw(c) {
+		const at = state.screen === "main" && ["action", "review"].includes(state.step) && document.querySelector(`.step[data-step="${state.step}"]`);
+		if (!at) return;
+		if (sameW.parentElement !== at) { sameW.classList.remove("on"); at.prepend(sameW); void sameW.offsetHeight; }
+		sameW.classList.toggle("on", upToDate(c));
+	}
 	function draw() {
 		const at = home(), c = selected();
+		sameDraw(c);
 		if (state.step !== "imp-swap") swap = "";
 		if (!at) { wrap.classList.remove("on"); return; }
 		if (wrap.parentElement !== at) { const lead = at.querySelector(".sa-lead"); wrap.classList.remove("on"); if (lead) lead.after(wrap); else at.prepend(wrap); void wrap.offsetHeight; }
 		// (nothing opens or closes under a slider being moved)
 		if (drag) return;
 		if (state.step === "imp-swap") return swapDraw(c);
+		if (roomOn()) { box.classList.remove("slim"); roomDraw(c); wrap.classList.add("on"); return; }
 		const l = window.zProblems(), stop = l[0] && l[0].must ? l[0] : null, review = ["review", "summary", "imp-review"].includes(state.step);
 		if (c) last = [(c.os ? c.os + " " : "") + "SD card", [c.name, printedSize(c)].filter(Boolean).join(" · ")];
 		const list = at.id === "mig-duo" || ["games", "compress"].includes(state.step) && !state.basic;
@@ -124,6 +180,6 @@
 	}
 	const printedSize = (c) => window.zMig.printedSize(c.size_bytes);
 	const r0 = render;
-	render = function () { const x = r0.apply(this, arguments); draw(); return x; };
+	render = function () { if (room && state.screen === "main" && !roomOn()) roomShut(); const x = r0.apply(this, arguments), c = selected(); draw(); afterDraw(c); return x; };
 	draw();
 })();

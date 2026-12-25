@@ -397,6 +397,43 @@ pub struct Pick {
     /// looks for them
     #[serde(default)]
     pub poster: Option<String>,
+    /// What its art is looked up by while copying, with Download missing
+    /// artwork: where the file has none and none was chosen
+    #[serde(default)]
+    pub look: Option<Look>,
+}
+
+/// An album, audiobook or video as its art is looked up
+#[derive(Deserialize, Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Look {
+    /// "album", "book" or "video"
+    pub kind: String,
+    /// The artist or author; a video has none
+    #[serde(default)]
+    pub artist: String,
+    pub title: String,
+    #[serde(default)]
+    pub tracks: Option<u32>,
+    #[serde(default)]
+    pub year: Option<u32>,
+}
+
+impl Look {
+    /// Its cover or poster, downloaded: the first match, the one of its
+    /// year first (tmdb.rs orders them so). None where none is found
+    pub fn fetch(&self, cache: &Path) -> Result<Option<PathBuf>, String> {
+        if self.kind == "video" {
+            let found = crate::tmdb::search(&self.title, self.year, None)?;
+            return found.iter().find_map(|m| m.poster_url.as_deref()).map(|u| crate::tmdb::poster_to(u, cache, None)).transpose();
+        }
+        let found = crate::albumart::find(&self.kind, &self.artist, &self.title, self.tracks)?;
+        found.first().map(|c| crate::albumart::get(&c.image_url, cache)).transpose()
+    }
+
+    /// How the page names it where there is none
+    pub fn name(&self) -> String {
+        if self.artist.is_empty() { self.title.clone() } else { format!("{} - {}", self.artist, self.title) }
+    }
 }
 
 impl Pick {
@@ -574,7 +611,7 @@ mod tests {
         write(d.join("src/Album/02.mp3"), "x").unwrap();
         let items = scan(Kind::Music, &[d.join("src/Album").display().to_string()], Some(&card));
         assert_eq!(items[0].tracks.iter().map(|t| t.there).collect::<Vec<_>>(), [true, false]);
-        let pick = Pick { kind: Kind::Music, path: items[0].tracks[1].path.clone(), dest: "Album".into(), rel: "02.mp3".into(), to: None, fit: None, tags: None, cover: None, poster: None };
+        let pick = Pick { kind: Kind::Music, path: items[0].tracks[1].path.clone(), dest: "Album".into(), rel: "02.mp3".into(), look: None, to: None, fit: None, tags: None, cover: None, poster: None };
         assert_eq!(place(&card, &pick).unwrap(), (card.join("Music/Album"), "02.mp3".to_string()));
         assert!(place(&card, &Pick { rel: "../x.mp3".into(), ..pick.clone() }).is_err());
         assert!(plays(&pick).is_ok());
