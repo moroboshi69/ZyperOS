@@ -579,7 +579,7 @@
 	const fromWhat = () => !M.from ? "" : M.from.folder ? (M.from.os ? "the " + M.from.os + " backup" : "the backup")
 		: M.from.os ? "the " + M.from.os + " card" : "the card you're migrating from";
 	window.zFrom = () => M.from && (M.from.os || M.from.folder) ? fromWhat() : "the card you're migrating from";
-	HEADS["imp-review"] = () => HEADS["imp-sum"]();
+	HEADS["imp-review"] = () => HEADS[flow(selected()).includes("imp-swap") ? "imp-swap" : "imp-sum"]();
 	const newCard = () => M.picked && !M.later;
 	// the card copied to: the one chosen, and no other in its place once past its page (one reader's swap gives it back,
 	// perhaps under another name). Left as it was while the old card is found, and once the work has begun
@@ -1276,7 +1276,7 @@
 	function wfDraw() {
 		const show = newCard();
 		if (wfl.hidden === show) { wfl.hidden = !show; if (show) { wfG("to").in.append(wfRest); wfG("ver").in.append(verL); wfG("board").in.append(boardBox); } else { verAt.after(verL); boardSec.append(boardBox); wfRest.hidden = false; S0().append(wfRest); } }
-		{ const to = wfSwap() ? S["imp-swap"] : S0(); if (show && wfl.parentNode !== to) { to.prepend(wfl); wfUp = null; wfSaid = ""; wfSeen = null; } }
+		{ const to = wfSwap() ? S["imp-swap"] : S0(); /* (Review is over it: it stays) */ if (show && wfl.parentNode !== to && state.step !== "imp-review") { to.prepend(wfl); wfUp = null; wfSaid = ""; wfSeen = null; } }
 		if (!show || !wfPage() || state.screen !== "main") { if (state.step === "device") wfUp = null; wfSaid = ""; wfSeen = null; if (wfHold) { clearTimeout(wfHold.t); wfHold = null; } return; }
 		wfRead(); outSee(); wfNew(); verDraw();
 		const open = wfOpen();
@@ -1445,7 +1445,8 @@
 		wfRead();
 		if (wfHold) return { text: "" };
 		const k = wfNext();
-		if (k === "readers") return { text: "Choose how many card readers you have." };
+		// (its question open again: what comes after it is not what's asked)
+		if (k === "readers" || wfUp === "readers" && !wfDone(k)) return { text: "Choose how many card readers you have." };
 		if (k === "from") return looking.size ? { text: "Reading the card…", wait: true } : { text: wfFrom().length ? M.readers === 1 ? "Choose the card, or use a backup." : "Choose the card you're migrating from." : M.readers === 1 ? "Insert the card, or use a backup." : "Waiting for the card you're migrating from…" };
 		if (k === "size") return { text: "Choose the card's size." };
 		if (k === "backup" && wfDone("backup")) return null;
@@ -1617,7 +1618,7 @@
 		const last = new Map(done.filter((a) => a.what === "game").map((a) => [a.id, a.make])), all = p.list.length;
 		const chd = [...last.values()].filter((x) => x === "chd").length, hive = last.size - chd;
 		const has = (f) => done.some(f), rest = [has((a) => a.what === "av" && ["lossless", "lossy", "menu"].includes(a.kind)) && "music", has((a) => a.kind === "books") && "audiobooks", has((a) => a.kind === "video") && "videos", has((a) => a.what === "art") && "artwork"].filter(Boolean);
-		const w = [last.size && (last.size === all ? (all === 1 ? "1 game" : all === 2 ? "Both games" : "All " + all + " games") : last.size + " of " + all + " games"), ...rest].filter(Boolean);
+		const w = [last.size && (last.size === all ? many(all, "game") : last.size + " of " + all + " games"), ...rest].filter(Boolean);
 		const s = w.length > 1 ? w.slice(0, -1).join(", ") + " and " + w[w.length - 1] : w[0];
 		return [s[0].toUpperCase() + s.slice(1) + " compressed. " + (step < 2 ? "No quality lost." : step < 4 ? "Hard to notice on the handheld." : "Made for a small screen and speaker."), hive];
 	}
@@ -1640,7 +1641,7 @@
 	function slRow() {
 		return h("div", { class: "sum-row imp-row" },
 			h("span", { class: "sum-k" }, h("button", { type: "button", class: "sw", role: "switch", "aria-checked": String(!!M.slide), "aria-label": "Compress files", "data-one-comp": "1" }), icon("compress"), "Compress files"),
-			h("span", { class: "sum-v" }, h("span", { class: "sl-what", text: "Games, audio, video, artwork" }), rowButton("compress", "Compression Settings…", "Compression Settings")),
+			h("span", { class: "sum-v" }, h("span", { class: "sl-what", text: "Games, music, audiobooks, artwork" }), rowButton("compress", "Compression Settings…", "Compression Settings")),
 			h("span", { class: "sum-s" }));
 	}
 	function slMake() {
@@ -1818,7 +1819,7 @@
 		bar.style.width = fr ? Math.min(100, n / fr * 100) + "%" : "0%";
 		return h("div", { class: "imp-room" + (ok ? "" : " over") },
 			h("span", { class: "imp-room-bar" }, bar),
-			fr == null ? h("span", { text: gb(n) }) : ok ? h("span", { text: `${gb(n)} of ${gb(fr)} free ${where}` })
+			fr == null ? h("span", { text: gb(n) }) : ok ? h("span", { text: `${gb(n)} to copy, ${gb(fr)} free ${where}` })
 				// too much: what to copy, what's free, and where to turn some off (the user, 2026-12-21: say where the
 				// Systems button is)
 				: h("span", {}, `${gb(n)} to copy; ${gb(fr)} free ${where}. ${gb(n - fr)} will not fit: `,
@@ -1871,7 +1872,7 @@
 		rc();
 		for (const b of $("cards").querySelectorAll("[data-id]")) {
 			const c = state.cards.find((x) => x.id === b.dataset.id), s = c && isO(c) ? [...seen.values()].find((x) => x.card.id === c.id) : null, w = b.querySelector(".card-what");
-			if (s && w && newCard()) { const t = s.os + " · migrating from"; if (w.textContent !== t) w.textContent = t; }
+			if (s && w && newCard() && M.from && M.from.card && M.from.card.id === c.id) { const t = s.os + " · migrating from"; if (w.textContent !== t) w.textContent = t; }
 		}
 	};
 
@@ -1886,7 +1887,9 @@
 	let rev = null, revKey = "";
 	// (away while the card is being opened, and once ZyperOS is being written: the working page is next)
 	const revOpen = () => M.picked && state.step === "imp-review" && state.screen === "main" && !M.revGo && !state.opening && !(M.install && state.install);
-	function revShut() { sfx("back"); go("imp-sum"); $("next").focus({ preventScroll: true }); }
+	// (over the page it was opened from: Swap Cards with one card reader)
+	const revBack = () => flow(selected()).includes("imp-swap") ? "imp-swap" : "imp-sum";
+	function revShut() { sfx("back"); go(revBack()); $("next").focus({ preventScroll: true }); }
 	function revBody() {
 		const card = selected(), nx = $("next"), note = $("note").textContent, lbl = nx.firstChild ? nx.firstChild.textContent : "";
 		const on = kinds().filter(([k]) => M.on[k] !== false), off = kinds().filter(([k]) => M.on[k] === false), low = (l) => l.map((w, i) => i && w !== "BIOS" && w !== "Wi-Fi networks" ? w.toLowerCase() : w).join(", ");
@@ -1996,7 +1999,7 @@
 		swapKeep();
 		rn();
 		ezDraw();
-		if (state.step === "imp-review") { S["imp-review"].hidden = true; S["imp-sum"].hidden = false; if (!S["imp-sum"].firstChild) drawSum(); $("note-last").textContent = ""; }
+		if (state.step === "imp-review") { S["imp-review"].hidden = true; S[revBack()].hidden = false; if (!S["imp-sum"].firstChild) drawSum(); $("note-last").textContent = ""; }
 		if (M.picked || ["games", "device", "action"].includes(state.step)) lookAtCards();
 		const on = IMP.includes(state.step) && state.screen === "main";
 		tile.classList.toggle("on", M.picked && M.later && state.step === "action");
@@ -2071,7 +2074,7 @@
 			nx.disabled = !M.plan || gone() || fromGone() || (free() != null && need() > free()) || slBusy() || M.slide && !slReady() || bgOn() && M.backup === "running";
 			// (that it doesn't fit is said beside the cards)
 			$("note").textContent = bgOn() && M.backup === "running" ? "You can swap cards when the backup is done." : !M.plan || over() && !M.slide ? ""
-				: M.slide && !slReady() ? "Review opens when the space is calculated" : slBusy() && !state.games.error ? "Review opens when indexing is done" : "";
+				: M.slide && !slReady() ? nextAfter("imp-sum") + " opens when the space is calculated" : slBusy() && !state.games.error ? nextAfter("imp-sum") + " opens when indexing is done" : "";
 			$("note").classList.remove("warn");
 			if (!$("note").textContent && M.plan && state.games.error && !state.games.scan) { $("note").textContent = sentence(state.games.error); $("note").classList.add("warn"); }
 		} else if (state.step === "imp-swap") {

@@ -29,6 +29,8 @@
 /* Migration Settings: right of From and To, as tall as they are, so nothing under it moves */
 .imp-from > .pb.spot { flex: 1 1 0; align-self: stretch; gap: 12px; padding: 6px 12px; }
 .pb.spot .pb-t { overflow: hidden; } .pb.spot .pb-t small { font-size: 13px; } .pb.spot .pb-t > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .pb.spot.soft .pb-t b { white-space: normal; line-height: 1.2; }
+/* (what stops the copy is read whole at every size) */
+.pb.spot.stop .pb-t > * { white-space: normal; line-height: 1.2; }
 /* no room for the words beside the button: it goes under them, so what's wrong is always read whole */
 @media (max-width: 959px) {
 	.imp-from > .pb.spot { flex-wrap: wrap; gap: 4px 8px; padding: 6px 10px; align-content: center; } .pb.spot .pb-i { width: 26px; } .pb.spot .pb-tri { width: 26px; height: 24px; }

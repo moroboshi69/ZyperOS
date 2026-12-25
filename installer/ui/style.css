@@ -1245,6 +1245,8 @@ h1 { margin: 0 0 4px; font-size: var(--title); font-weight: 600; }
 .work-ctl { display: flex; flex-direction: row-reverse; align-items: center; gap: 10px; flex: none; }
 .work-what { font-size: var(--meta); color: var(--text-dim); white-space: nowrap; }
 .work-what:empty { display: none; }
+/* (its words get longer and shorter as the time left does: the cards beside it stay where they are) */
+#work-what:not(:empty) { min-width: 188px; font-variant-numeric: tabular-nums; } @media (max-width: 760px) { #work-what:not(:empty) { min-width: 160px; } }
 .work-buttons { display: flex; gap: 8px; }
 .ib { width: 32px; height: 32px; border-radius: 50%; padding: 0; display: grid; place-items: center; }
 .ib svg { width: 14px; height: 14px; }
@@ -1268,6 +1270,8 @@ h1 { margin: 0 0 4px; font-size: var(--title); font-weight: 600; }
 @media (prefers-reduced-motion: reduce) { .fz, .fz-dust, .fz-zz { display: none !important; } }
 .powered { font-size: var(--meta); color: var(--text-soft); white-space: nowrap; }
 .powered .gt-can { margin-right: 6px; }
+/* (a small window: the two cards need its room; the mark says it) */
+@media (max-width: 760px) { .powered .pw-t { display: none; } }
 .beehive-mark { flex: none; width: 26px; height: 26px; display: inline-block; }
 .beehive-mark .logo { width: 26px; height: 26px; display: block; }
 
@@ -2311,7 +2315,7 @@ section[data-step=compress] #quality-card { margin: 0 0 10px; }
 .sa-table tr.sa-total > * { border-top: 1px solid var(--edge); padding-top: 8px; color: var(--text); font-weight: 600; }
 .sa-h { margin: 14px 0 4px; font-size: var(--meta); font-weight: 600; color: var(--text-dim); }
 .sa-list { margin: 0; padding-left: 18px; font-size: var(--meta); color: var(--text); max-height: 140px; overflow: auto; }
-.sa-note.warn { color: var(--warning); }
+.sa-note.warn { color: var(--warning); margin-top: 14px; }
 .sa-note { margin: 12px 0 0; font-size: var(--meta); color: var(--text-dim); }
 .sa-acts { display: flex; justify-content: flex-end; align-items: center; gap: 14px; margin-top: 18px; }
 /* the pop-up's pictures: a handheld without a motor stays still; one with it buzzes, rests, and buzzes again */

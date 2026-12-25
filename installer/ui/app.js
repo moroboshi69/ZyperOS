@@ -5178,7 +5178,8 @@ function renderAvList() {
 				const tr = it.tracks.filter((t) => !(g.hideThere && t.there));
 				const n = tr.length, on = tr.filter((t) => avOn(k, it, t));
 				pn += n; ps += on.length; pb += on.reduce((m, t) => m + t.bytes, 0);
-				can += tr.filter((t) => !t.wont && !t.there).length;
+				// (a song that is converted is selected too: one more than those that play as they are)
+				can += tr.filter((t) => avOn(k, it, t) || !t.wont && !t.there).length;
 				const key = avItemKey(k, it);
 				const nameHit = !q || it.name.toLowerCase().includes(q);
 				const open = a.open.has(key) || !nameHit;
@@ -9415,6 +9416,7 @@ async function begin(then) {
 		state.games.lastPicks = [...picks, ...c.bare];
 		c.bios = biosPicks();
 		c.biosLeft = biosLeftSaid();
+		c.migItems = (migrationSend() || { items: [] }).items.length;
 		c.made = picks.filter((p) => (p.make === "hive" || p.make === "chd" || p.make === "zip" || p.make === "unpack") && !p.reuse).length;
 	}
 	const drive = c.action === "drive";
@@ -10471,6 +10473,8 @@ function laneRate(lane, x) {
 
 // Its bytes and speed (its time left is beside its bar: laneTimes)
 function laneFigs(id, done, total, speed) {
+	// (the time left has the audio and video after the games in it, so the size has too)
+	if (id === "copy-figs") total += ((state.job || {}).audio || []).reduce((n, a) => n + (a.after || 0), 0);
 	figText(id, MB(done) + " of " + MB(total) + " MB" + (speed > 0 ? " · " + (speed / 1e6).toFixed(1) + " MB/s" : ""));
 }
 // Each lane's figures line: what it moved, then its times left (setEta),
@@ -10920,6 +10924,7 @@ function avBar() {
 	av.rate = list.some((a) => a.fit) ? (av.base && secs > 5 ? done / secs : 0) : copyClock(av.clock, done) || av.rate;
 	cp.fA = all ? Math.min(1, done / all) : 1;
 	$("copy-all").style.width = cp.fA * 100 + "%";
+	laneFigs("copy-figs", (cp.total || 0) + done, cp.total || 0, av.rate);
 	laneTimes();
 	laneRings();
 }

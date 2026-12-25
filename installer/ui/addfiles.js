@@ -770,7 +770,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 				// (nothing to fix, or both copies kept: neither is left for later)
 				const wait = steps.filter((st, k) => !res[k] && !st.none && !st.dup && !st.must).length, stop = steps.some((st, k) => st.must && !res[k]), hive = steps.some((st, k) => st.ways && res[k]) ? zApp.picked().filter((x) => x.make === "hive").length : 0;
 				body.innerHTML = `<p class="mk-px-what">${stop ? "Not fixed yet" : "Done"}</p><p class="mk-px-sum">${[stop && "1 must be fixed", fixed && fixed + " fixed", wait && wait + " to fix later"].filter(Boolean).join(" · ")}</p>
-					<div class="mk-px-list">${steps.map((st, k) => `<div class="mk-px-f"><span class="mk-px-fn"><b>${esc(st.what)}</b><small>${[st.must ? "" : st.where, pxCount(st)].filter(Boolean).join(" · ")}</small></span><span class="mk-px-out${res[k] && res[k].fixed ? " ok" : res[k] && res[k].failed ? " bad" : ""}">${res[k] ? esc(res[k].text) : st.must ? "Must be fixed" : st.dup ? "Both kept" : st.none ? "Skipped" : "Fix later"}</span><span class="mk-px-mark ${res[k] && res[k].failed ? "bad" : res[k] && res[k].fixed ? "ok" : "skip"}" aria-hidden="true">${res[k] && res[k].failed ? "✕" : res[k] && res[k].fixed ? "✓" : "–"}</span></div>`).join("")}</div>
+					<div class="mk-px-list">${steps.map((st, k) => `<div class="mk-px-f"><span class="mk-px-fn"><b>${st.ways && res[k] ? "Everything fits on the ZyperOS SD card" : esc(st.what)}</b>${st.ways && res[k] ? "" : `<small>${[st.must ? "" : st.where, pxCount(st)].filter(Boolean).join(" · ")}</small>`}</span><span class="mk-px-out${res[k] && res[k].fixed ? " ok" : res[k] && res[k].failed ? " bad" : ""}">${res[k] ? esc(res[k].text) : st.must ? "Must be fixed" : st.dup ? "Both kept" : st.none ? "Skipped" : "Fix later"}</span><span class="mk-px-mark ${res[k] && res[k].failed ? "bad" : res[k] && res[k].fixed ? "ok" : "skip"}" aria-hidden="true">${res[k] && res[k].failed ? "✕" : res[k] && res[k].fixed ? "✓" : "–"}</span></div>`).join("")}</div>
 					${hive ? `<div class="mk-px-hive">${w.zProblemTri}<span>${hive === 1 ? "1 game will be a .hive file. It plays" : hive.toLocaleString() + " games will be .hive files. They play"} only in the Beehive cores, which are only in some versions of ZyperOS. Keep your originals.</span></div>` : ""}
 					${steps.some((st, k) => st.where === "SD card" && res[k]) ? `<p class="mk-px-note">Nothing on the SD card is changed until after Review.</p>` : ""}
 					<div class="mk-px-foot"><button type="button" class="mk-px-back">‹ Back</button><span></span><button type="button" class="go mk-px-done">${stop ? "Close" : "Done"}</button></div>`;
@@ -3690,7 +3690,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		let n = d.getElementById("mk-easynote");
 		if (easy && title && /Choose Your Files/.test(title.textContent)) {
 			if (n && n.previousElementSibling !== title.parentElement) { n.remove(); n = null; }
-			if (!n) { n = d.createElement("p"); n.id = "mk-easynote"; n.textContent = "Everything you add is copied. Switch to Advanced to choose files one by one."; title.parentElement.after(n); }
+			if (!n) { n = d.createElement("p"); n.id = "mk-easynote"; n.textContent = "Everything you add that ZyperOS can play is copied. Switch to Advanced to choose files one by one."; title.parentElement.after(n); }
 		} else if (n) n.remove();
 		if (wasEasy === true && !easy && !advGlowed) { const vn = d.getElementById("mk-viewnote"); if (vn) { advGlowed = true; noteGlow(vn); } }
 		if (!(wasEasy === true && !easy && !advGlowed)) wasEasy = easy;
@@ -3780,6 +3780,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		const rows = biosRows();
 		// (none yet: the empty box says what to add, in its place)
 		if (!rows.length && !card) { t.hidden = true; return; }
+		if (!rows.length) { const none = '<p class="mk-bt-none">There are no BIOS files on your SD card.</p>'; if (t.dataset.h !== none) { t.dataset.h = none; t.dataset.view = "card"; t.innerHTML = none; } return; }
 		t.classList.toggle("mk-bt-card", card);
 		const dots = (r) => card ? `<button type="button" class="mk-dots" data-mk-bdots title="More" aria-label="More for ${esc(r.name)}">⋯</button>` : "";
 		const html = `<div class="mk-bt-row mk-bt-head"><span></span><span>Name</span><span>System</span><span class="num">Size</span><span>Status</span>${card ? "<span></span>" : ""}</div><div class="mk-bt-body">`
@@ -4612,7 +4613,10 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 			const nft = nf.length ? "Not found: " + nf.map((r) => r.name.replace(/\.(flac|mp3|m4a|ogg|wav|mp4|mkv|avi)$/i, "")).join(", ") : "";
 			const ne = d.getElementById("mk-mcnf"); if (ne.textContent !== nft) ne.textContent = nft; ne.hidden = !nft;
 		}
-		sec.hidden = card;
+		sec.hidden = strip.hidden = card;
+		// (the card's own pictures are with their games: nothing here is about them)
+		let no = v.querySelector(".mk-bt-none"); if (!no) { no = d.createElement("p"); no.className = "mk-bt-none"; no.textContent = "The box art on your SD card is with its games. Click a game on the Games tab to see or change it."; v.append(no); }
+		no.hidden = !card;
 		if (hd.dataset.h !== html) { hd.dataset.h = html; hd.innerHTML = html; }
 	};
 	const tabsDraw = () => {

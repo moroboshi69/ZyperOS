@@ -14,6 +14,8 @@
 .sx-btns button { white-space: nowrap; }
 .sx-list { margin-top: 14px; border: var(--frame) solid var(--edge); border-radius: var(--radius-row); }
 .sx-row { display: grid; grid-template-columns: 22px 160px minmax(0, 1fr) 150px 170px; align-items: center; gap: 12px; padding: 10px 14px; border-top: 1px solid var(--edge); font-size: var(--meta); }
+/* (in a small window what is in each row keeps the most room) */
+@media (max-width: 860px) { .sx-row { grid-template-columns: 22px 88px minmax(0, 1fr) 114px 106px; gap: 10px; } }
 .sx-row:first-child { border-top: 0; }
 .sx-row { text-align: left; }
 .sx-head { font-size: var(--meta); color: var(--text-dim); padding-top: 8px; padding-bottom: 8px; }
@@ -303,7 +305,7 @@
 .mk-fbtn svg { width: 16px; height: 16px; }
 .mk-fbtn .mk-flabel { display: none; }
 /* how many filters are on, as a small badge on the icon */
-.mk-fbtn .mk-fn { position: absolute; top: -5px; right: -5px; min-width: 16px; height: 16px; padding: 0 4px; box-sizing: border-box; border-radius: var(--radius-row); background: var(--accent); color: var(--on-accent); font-size: var(--meta); font-weight: 600; line-height: 16px; text-align: center; }
+.mk-fbtn .mk-fn { position: absolute; top: -7px; right: 2px; min-width: 16px; height: 16px; padding: 0 4px; box-sizing: border-box; border-radius: var(--radius-row); background: var(--accent); color: var(--on-accent); font-size: var(--meta); font-weight: 600; line-height: 16px; text-align: center; }
 .mk-fbtn .mk-fn[hidden] { display: none; }
 .mk-fmenu { left: 0; right: auto; min-width: 230px; }
 /* (on the window, under the Filter button: addfiles.js fOpenMenu places it) */
@@ -817,3 +819,6 @@ section[data-step="device"] .pick .pic, #hero-shot { will-change: transform; }
 /* the view switch's names (addfiles.js): during a migration a card's name, cut short with … past a set width */
 #gt-tools [data-view] > .mk-vname { display: inline-block; max-width: 190px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
 #gt-tools [data-view][hidden] { display: none !important; }
+/* a list with nothing in it says so */
+.mk-bt-none { margin: 28px 0; text-align: center; color: var(--text-soft); }
+.mk-bt-none[hidden], #mk-mstrip[hidden] { display: none; }
