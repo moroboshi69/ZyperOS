@@ -5000,6 +5000,9 @@ $("cz-av-table").addEventListener("change", (e) => {
 	render();
 });
 
+// Loose files, each its own from the moment they are read: a file is deselected by its own name (avTrackKey), so read
+// again on Review as one "Singles", those deselected were copied
+const avLoose = (items) => items.flatMap((it) => !it.dest && it.tracks.length > 1 ? it.tracks.map((t) => ({ ...it, name: t.rel.split("/").pop(), tracks: [t] })) : [it]);
 // Look through a part's folders again (scan_audio): the last look asked wins
 async function avScan(k) {
 	const a = state.av, seq = (avScan.seq ||= {});
@@ -5009,7 +5012,7 @@ async function avScan(k) {
 	render();
 	try {
 		const items = a.paths[k].length ? await invoke("scan_audio", { kind: k, paths: a.paths[k], card: card ? card.id : null }) : [];
-		if (seq[k] === my) a.items[k] = items;
+		if (seq[k] === my) a.items[k] = avLoose(items);
 	} catch (e) {
 		if (seq[k] === my) a.error = String(e);
 	}
@@ -9404,7 +9407,8 @@ async function begin(then) {
 		const rest = state.games.rest;
 		state.games.rest = null;
 		if (rest) {
-			rest.picks = rest.picks.filter((p) => c.games.some((x) => x.id === p.id));
+			const at = new Map(state.games.scan ? state.games.scan.games.map((x) => [x.path, x.id]) : []);
+			rest.picks = rest.picks.map((p, i) => ({ ...p, id: at.has(rest.paths[i]) ? at.get(rest.paths[i]) : -1 })).filter((p) => c.games.some((x) => x.id === p.id));
 			c.games = rest.picks.map((p) => c.games.find((x) => x.id === p.id));
 		}
 		const r = state.session.resume;
@@ -11216,7 +11220,8 @@ function endGo(kind, leave) {
 	const at = kind === "again" ? s.failedAt : kind === "rest" ? s.left : s.cardRemoved, picks = at.map((i) => g.lastPicks[i]);
 	leave(() => {
 		same();
-		g.rest = { card: e.job.card.id, picks };
+		// (each by its file: read again, a folder changed meanwhile numbers its games anew)
+		g.rest = { card: e.job.card.id, picks, paths: picks.map((p) => ((g.scan || { games: [] }).games[p.id] || {}).path) };
 		const f = flow(selected());
 		state.step = ["imp-review", "review", "summary"].find((x) => f.includes(x)) || "review";
 		show("main");
