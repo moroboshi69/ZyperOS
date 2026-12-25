@@ -77,12 +77,13 @@ png = "0.18"
 rusqlite = { version = "0.44", features = ["bundled"] }
 ext4-view = { version = "1.0.0", features = ["std"] }
 flate2 = "1.1"
+# Beehive's compressing threads (its rayon pool), given background priority
+# as they start (main.rs, Background), and pictures and disc pieces worked on
+# side by side (convert.rs, shrink.rs)
+rayon = "1"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
-# Beehive's compressing threads (its rayon pool), given background priority
-# as they start (main.rs, Background)
-rayon = "1"
 
 # The installer's own updates, on the systems where it replaces itself
 # (selfupdate.rs): Tauri's updater checks, downloads and checks the signature.
