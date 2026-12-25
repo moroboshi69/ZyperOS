@@ -69,7 +69,7 @@ PLAIN = {
 # The site's pixel icons where the page shows one, in place of its own mark
 # (design/tools/site-pixel-icons.py: 20 cells drawn at 4 pixels a cell, so
 # the page shows them at 20 px, one pixel a cell)
-for _icon in ('cart', 'boxart', 'pad'):
+for _icon in ('cart', 'boxart'):
     PLAIN[f'px/{_icon}.png'] = SITE / 'pixel' / 'icons' / f'{_icon}.png'
 # and the installer's own, for the kinds of file the site's have none for
 # (tools/pixel-icons.py draws them as the site's are drawn)

@@ -212,22 +212,6 @@ fn watch_card(app: &AppHandle, volume: &Path) {
     }
 }
 
-/// Reads the card's files for Add Files (cardindex.rs), as it opens or the
-/// card changes, before any folder needs them; `again`: the player's
-/// Check it again. The number of files read
-/// The test build this is, if it is one: the number ZYPEROS_TEST_BUILD held when it was
-/// built, to tell test builds of one version apart (ZyperOS's version is the release's,
-/// tools/check-version.sh). A release build has none.
-/// Which handheld system the card or backup folder at `path` comes from
-/// (otheros.rs): its folders' names only, read away from the page
-#[tauri::command]
-/// `labels`: the names of the card's partitions, where the page knows the card
-async fn import_detect(path: String, labels: Option<Vec<String>>) -> Result<otheros::Detection, String> {
-    tauri::async_runtime::spawn_blocking(move || otheros::detect(Path::new(&path), &labels.unwrap_or_default()))
-        .await
-        .map_err(|e| e.to_string())
-}
-
 /// The partitions on a card the installer reads itself (migsource.rs): ext4,
 /// and exFAT the computer didn't mount; read by the installer itself on a Mac
 /// (the first asks for the password) and Windows, mounted read-only on Linux
@@ -236,8 +220,8 @@ async fn import_card_parts(card: String) -> Result<Vec<migsource::CardPart>, Str
     tauri::async_runtime::spawn_blocking(move || migsource::card_parts(&card)).await.map_err(|e| e.to_string())?
 }
 
-/// Which system a source comes from, as import_detect does, for any source:
-/// a folder or a card's ext4 partition
+/// Which system a source comes from (otheros.rs): a folder or a card's ext4 partition,
+/// by its folders' names only. `labels`: the names of the card's partitions, where the page knows the card
 #[tauri::command]
 async fn import_detect_in(source: migsource::Source, labels: Option<Vec<String>>) -> Result<otheros::Detection, String> {
     tauri::async_runtime::spawn_blocking(move || otheros::detect_in(&source, &labels.unwrap_or_default()))
@@ -449,11 +433,17 @@ async fn import_backup_delete(path: String) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || migbackup::delete(Path::new(&path))).await.map_err(|e| e.to_string())?
 }
 
+/// The test build this is, if it is one: the number ZYPEROS_TEST_BUILD held when it was
+/// built, to tell test builds of one version apart (ZyperOS's version is the release's,
+/// tools/check-version.sh). A release build has none.
 #[tauri::command]
 fn test_build() -> Option<&'static str> {
     option_env!("ZYPEROS_TEST_BUILD").filter(|n| !n.is_empty())
 }
 
+/// Reads the card's files for Add Files (cardindex.rs), as it opens or the
+/// card changes, before any folder needs them; `again`: the player's
+/// Check it again. The number of files read
 #[tauri::command]
 async fn index_card(app: AppHandle, card: Option<String>, again: Option<bool>) -> Result<usize, String> {
     let volume = card.and_then(|id| cards::list().into_iter().find(|c| c.id == id)).and_then(|c| c.volume).ok_or(NOT_MOUNTED)?;
@@ -888,14 +878,6 @@ async fn card_make_m3u(app: AppHandle, card: String, system: String, name: Strin
     let r = tauri::async_runtime::spawn_blocking(move || cardm3u::make(&volume, &system, &name, &discs)).await.map_err(|e| e.to_string());
     card_written(&a);
     r?
-}
-
-/// The playlist the copy would write for discs on this computer, in
-/// order, as one game (games::m3u_plan): nothing is written
-#[tauri::command]
-async fn m3u_plan(paths: Vec<String>, name: Option<String>) -> Result<games::M3uPlan, String> {
-    let paths: Vec<PathBuf> = paths.into_iter().map(PathBuf::from).collect();
-    tauri::async_runtime::spawn_blocking(move || games::m3u_plan(&paths, name.as_deref())).await.map_err(|e| e.to_string())?
 }
 
 /// The screen of the handheld a card is for (its board's own where the
@@ -2019,13 +2001,6 @@ async fn music_there(paths: Vec<PathBuf>) -> Vec<bool> {
             log_line!("music_there: {e}");
             Vec::new()
         })
-}
-
-/// This run's log file (applog.rs), for the page to name: the file to send
-/// when something went wrong
-#[tauri::command]
-fn log_path() -> Result<String, String> {
-    applog::path().map(|p| p.to_string_lossy().into_owned()).ok_or_else(|| "The installer has no log file this time.".into())
 }
 
 /// A line from the page in the log: its errors, and each command that
@@ -4694,11 +4669,11 @@ fn main() {
             }
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![test_build, import_detect, import_detect_in, import_card_parts, import_card_games, import_card_av, import_plan, import_backup, import_backup_pick, import_backup_stop, import_art_shares, media_shares, import_backup_delete, import_backup_parent, import_pick_folder, card_add_save, card_add_state, card_restore_save, card_state_picture, picked_picture, pick_save_file, pick_state_files, list_cards, latest_zyperos, installer_update, download_update,
-                                                 restart_to_update, open_installer_releases, log_path, show_log, log_page, music_there, check_image, pick_image, pick_bios, find_bios, add_bios, card_bios_delete, bios_info, card_usage, index_card, session::session_load, session::session_save, session::session_clear, games_room, hive_shelves, measure_game, pm_prefetch, pm_prefetch_stop, session::made_kept, session::made_clear, pause_compressing, compress_ahead, track_open, track_read, track_close, cover_bytes, handheld_screen, compress_ahead_av, pick_av, scan_audio, card_audio, card_audio_delete, audio_bytes, video_encoder, open_games, eject_card, card_av_files, card_apply_changes, card_make_m3u, m3u_plan,
+        .invoke_handler(tauri::generate_handler![test_build, import_detect_in, import_card_parts, import_card_games, import_card_av, import_plan, import_backup, import_backup_pick, import_backup_stop, import_art_shares, media_shares, import_backup_delete, import_backup_parent, import_pick_folder, card_add_save, card_add_state, card_restore_save, card_state_picture, picked_picture, pick_save_file, pick_state_files, list_cards, latest_zyperos, installer_update, download_update,
+                                                 restart_to_update, open_installer_releases, show_log, log_page, music_there, check_image, pick_image, pick_bios, find_bios, add_bios, card_bios_delete, bios_info, card_usage, index_card, session::session_load, session::session_save, session::session_clear, games_room, hive_shelves, measure_game, pm_prefetch, pm_prefetch_stop, session::made_kept, session::made_clear, pause_compressing, compress_ahead, track_open, track_read, track_close, cover_bytes, handheld_screen, compress_ahead_av, pick_av, scan_audio, card_audio, card_audio_delete, audio_bytes, video_encoder, open_games, eject_card, card_av_files, card_apply_changes, card_make_m3u, 
                                                  check_pico8, pick_pico8, portmaster_latest, boards, panels, start,
                                                  cancel, prefetch, prefetch_stop, handheld_release, pick_games, scan_games, card_games, art_fetch, art_kept, art_forget, pick_art_file, card_art_put, card_art_remove, pick_video_file, card_video_put, card_video_remove, card_game_info, card_media, card_badge, game_sha1, game_tracks, game_check, show_game, scan_media, scan_details, card_delete, card_rename, card_title, card_set, card_details, backup_folder, pick_backup_folder, card_backup, card_backup_stop, show_backup, game_parts, game_save_music, card_compress_offer, card_compress, card_compress_stop, pick_replace_file, card_replace_preview, card_replace, card_replace_stop, pick_missing_file, card_add_missing, scummvm_info, card_scummvm, card_scummvm_save, stop_scan,
-            tags::tags_read, tags::tags_cover, tags::tags_write, soundfix::video_sound_check, soundfix::video_sound_fix, soundfix::card_sound_check, soundfix::card_sound_fix,
+            tags::tags_read, tags::tags_write, soundfix::card_sound_check, soundfix::card_sound_fix,
             games_check,
                                                  game_on_card,
                                                  tmdb::tmdb_search, tmdb::tmdb_details, tmdb::tmdb_season,

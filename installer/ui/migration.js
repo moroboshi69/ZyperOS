@@ -567,8 +567,6 @@
 	HEADS["imp-src"] = () => ["Migration Assistant", "Select what you're migrating from, and click " + nextAfter("imp-src") + ". To copy straight from a card, insert it first."];
 	HEADS["imp-backup"] = () => ["Card Backup", null];
 	HEADS["imp-new"] = () => ["This Card Already Has ZyperOS", null];
-	// (a card with no volume name, one a Mac doesn't mount, or one named as its system: said once)
-	const fromLine = () => { const n = M.from && M.from.card && M.from.card.name; return "From: " + srcName(M.from) + (M.from && M.from.folder ? " backup" : " card") + (n && n !== srcName(M.from) ? " · " + n : "") + (srcSize(M.from) ? " · " + srcSize(M.from) : ""); };
 	HEADS["imp-swap"] = () => ["Swap Cards", null];
 	HEADS["imp-sum"] = () => ["Migration Settings", null];
 	// what the old system is, said whole: its card, or its backup on this computer
@@ -1466,17 +1464,6 @@
 			M.error ? h("p", { class: "imp-err", text: M.error }) : "",
 			h("p", { class: "sum-skip", text: "Saved to " + (parent ? placeSaid(parent[0]) : "Documents / ZyperOS Backups") + ". The backup can be kept or deleted after " + SAVE + "." }));
 	}
-	function drawSrcTiles() {
-		const s = S["imp-src"];
-		const one = h("button", { class: "tile imp-os imp-in imp-folder-t" + (M.one === "no" ? " on" : ""), type: "button", role: "radio", "aria-checked": String(M.one === "no"), "data-imp-one": "no",
-			"data-tip": "Card Backup\nBacks up the card you're migrating from, then copies to the other card using the same reader.\nNeeds 1 SD card reader" },
-			h("span", { class: "imp-sd", "aria-hidden": "true", text: "1 SD" }),
-			h("span", { class: "imp-pics imp-folder-pic", "aria-hidden": "true" }, icon("computer")),
-			h("span", { class: "imp-os-body" }, h("b", { text: "Card Backup" }), h("span", { class: "imp-runs", text: "Backs up the card you're migrating from, then copies to the other card using the same reader." })));
-		const [folderT, ...rest] = srcTiles();
-		s.replaceChildren(h("div", { class: "tiles imp-tiles", role: "radiogroup", "aria-label": "Migrate from" }, folderT, one, ...rest),
-			M.error ? h("p", { class: "imp-err", text: M.error }) : "");
-	}
 
 	function drawNew() {
 		const s = S["imp-new"];
@@ -1535,28 +1522,6 @@
 		b.done = done;
 		M.pct = Math.floor(e.payload.done / Math.max(1, e.payload.total) * 100); if (M.backup === "running") { drawNow(); drawMig(); } });
 	let notice = false;
-	function drawBackup0() {
-		const s = S["imp-backup"];
-		const st = M.backup;
-		const old = M.from || backupOld();
-		const at = { ask: 0, running: 1, swap: 2, done: 3 }[st];
-		const name = old ? srcName(old) : "old";
-		const steps = [["Insert the card for the system you're migrating from", at === 0 ? (old ? srcName(old) + " · " + (old.card ? old.card.name : "") : backupOlds().length > 1 ? backupOlds().length + " cards to migrate from are in. Remove all but the one to back up." : "Remove any other card first.") : srcName(old) + " · " + srcSize(old)],
-			["Back up the " + (at === 0 ? "card" : name + " card"), at === 1 ? "Copying… " + M.pct + "%" : at > 1 && old && old.backedUp ? gb(old.backedUp.bytes) + " copied" : ""],
-			[M.dest && M.dest.os ? "Insert the ZyperOS card" : "Insert the destination card", at === 2 ? "Remove the " + name + " card." : ""],
-			["Migration Settings", ""]];
-		const bar = h("div", { class: "imp-bar" }, h("i"));
-		bar.firstChild.style.width = M.pct + "%";
-		s.replaceChildren(
-			h("div", { class: "sum-table" },
-				row("card", old ? name + " card" : "Migrating from", old ? srcLine(old) : backupOlds().length > 1 ? backupOlds().length + " inserted" : "Not inserted", old && old.card ? srcSize(old) : ""),
-				row("computer", "This computer", parent ? placeSaid(parent[0]) : "", parent && parent[1] != null ? gb(parent[1]) + " free" : "")),
-			h("ol", { class: "imp-steps" }, ...steps.map(([t, d], i) => h("li", { class: i < at ? "done" : i === at ? "now" : "" },
-				h("b", { text: t }), d ? h("span", { text: d }) : ""))),
-			at === 1 ? bar : "",
-			M.error ? h("p", { class: "imp-err", text: M.error }) : "",
-			h("p", { class: "sum-skip", text: "The backup can be kept or deleted after " + SAVE + "." }));
-	}
 
 	// ---- Migration Settings and Review -----------------------------------------
 	// Compression Settings' own switches, each part's: on when any is. Turned on here, the page opens to choose
@@ -1865,32 +1830,6 @@
 			h("div", { class: "sum-table" }, ...sumRows()),
 			h("h2", { class: "cant-h", text: "Not copied" }),
 			notTable("sum")]);
-	}
-	function drawReview() {
-		const s = S["imp-review"];
-		const flat = (k, name, what) => h("div", { class: "sum-row imp-row" }, h("span", { class: "sum-k" }, h("span", { class: "imp-sw-gap" }), icon(k), name),
-			h("span", { class: "sum-v", text: what, title: what }), h("span", { class: "sum-s" }));
-		const zy = M.install ? [flat("card", "ZyperOS", state.source === "file" && state.image ? state.image.name : "Latest release " + (state.release || ""))] : [];
-		const p = picked(), made = M.adv ? p.filter((x) => x.make && x.make !== "same").length : 0;
-		const comp = flat("compress", "Compression", compOn() ? compWhat() : "None, copied as they are");
-		const check = h("input", { type: "checkbox" });
-		check.checked = !!state.games.checkCopies;
-		check.addEventListener("change", () => { state.games.checkCopies = check.checked; });
-		const card = state.cards.find((c) => c.id === state.cardId);
-		const box = (to, label, name, line) => h("div", { class: "imp-ft-card" + (to ? " to" : "") }, h("small", { text: label }), h("b", { text: name }), h("span", { text: line, title: line }));
-		const fromCard = M.from && M.from.card;
-		const strip = h("div", { class: "imp-ft" },
-			box(false, "From", fromWhat().replace(/^the /, "").replace(/^./, (c) => c.toUpperCase()),
-				[fromCard ? fromCard.name : M.from && M.from.path, srcSize(M.from), fromCard ? "not changed" : ""].filter(Boolean).join(" · ")),
-			goDots(),
-			box(true, "To", "ZyperOS card", card ? cardFull(card) + " · " + size(card.size_bytes) : ""));
-		s.replaceChildren(
-			strip,
-			M.install ? h("p", { class: "imp-erase", text: "Erases everything on this card, then installs ZyperOS." }) : "",
-			h("div", { class: "sum-table" }, ...zy, ...sumRows(true), comp),
-			room(),
-			h("label", { class: "check" }, check, h("span", { text: "Check each file after copying (slower)" })));
-		roomEase(s);
 	}
 
 	// ---- Choose your card: the old card is left out (it can't be the new card)

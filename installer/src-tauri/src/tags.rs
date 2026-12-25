@@ -497,7 +497,8 @@ pub fn read(path: &Path) -> Result<TagsRead, String> {
     Ok(TagsRead { fields, has_cover: cover.is_some(), cover_mime: cover.as_ref().map(mime_of), writable: true, reason: None })
 }
 
-/// A file's cover: its media type and bytes
+/// A file's cover: its media type and bytes, for the tests
+#[cfg(test)]
 pub fn cover(path: &Path) -> Result<Option<(String, Vec<u8>)>, String> {
     let Ok(kind) = kind_of(path)? else { return Ok(None) };
     Ok(fields_and_cover(&read_kind(path, kind)?).1.map(|p| (mime_of(&p), p.data().to_vec())))
@@ -619,16 +620,6 @@ pub fn write(path: &Path, set: &BTreeMap<String, Option<String>>, cover: Option<
 #[tauri::command]
 pub async fn tags_read(path: String) -> Result<TagsRead, String> {
     tauri::async_runtime::spawn_blocking(move || read(Path::new(&path))).await.map_err(|e| e.to_string())?
-}
-
-/// A file's cover as a data: URL, or None
-#[tauri::command]
-pub async fn tags_cover(path: String) -> Result<Option<String>, String> {
-    tauri::async_runtime::spawn_blocking(move || {
-        Ok(cover(Path::new(&path))?.map(|(mime, b)| format!("data:{mime};base64,{}", crate::audioconv::base64(&b))))
-    })
-    .await
-    .map_err(|e| e.to_string())?
 }
 
 /// Tags written into a file (write): after a copy, into the copy on the

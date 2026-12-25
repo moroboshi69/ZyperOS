@@ -1690,45 +1690,6 @@ fn chosen_set(entries: &[Entry], grp: &DiscGroup) -> Result<Chosen, String> {
     Ok((used, (Found { name: grp.name.clone(), units, title: Some(grp.name.clone()), tag, choices, why: first.why.clone(), fds: None, whole: false, fetch: None }, conv)))
 }
 
-/// The playlist the copy would write for discs `paths` on this computer,
-/// in order, as one game (the Make .m3u pane's, nothing written): its
-/// name, the playlist's name and text, and each file with its path in the
-/// shelf's folder on the card. `name`: the player's, else the name the
-/// discs share without "(Disc N)", else the first one's
-#[derive(Serialize, Clone, Debug, PartialEq)]
-pub struct M3uPlan {
-    pub name: String,
-    pub m3u: String,
-    pub text: String,
-    pub files: Vec<(String, String)>,
-}
-
-pub fn m3u_plan(paths: &[PathBuf], name: Option<&str>) -> Result<M3uPlan, String> {
-    let first = paths.first().ok_or("No discs chosen.")?;
-    let titled = |p: &Path| beehive::multidisc::disc_number(&stem(p)).map_or_else(|| stem(p), |(t, _)| t);
-    let name = match name.map(str::trim).filter(|n| !n.is_empty()) {
-        Some(n) => n.to_string(),
-        None => titled(first),
-    };
-    if !card_name(&format!(".{name}")) || !card_name(&format!("{name}.m3u")) {
-        return Err(format!("The card cannot take the name {name}."));
-    }
-    let units = paths.iter().map(|p| {
-        if !p.is_file() {
-            return Err(format!("{} is not there.", p.display()));
-        }
-        sheet_files(p).and_then(|named| unit(p, &named)).map_err(|why| format!("{} {why}.", file_name(p)))
-    }).collect::<Result<Vec<Unit>, String>>()?;
-    let units = as_set(units).map_err(|why| format!("The discs: {why}."))?;
-    let (files, text) = hidden_set(&name, &units);
-    Ok(M3uPlan {
-        m3u: format!("{name}.m3u"),
-        name,
-        text,
-        files: files.into_iter().map(|(p, rel, _)| (p.display().to_string(), rel.join("/"))).collect(),
-    })
-}
-
 fn dest(volume: &Path, folder: &str, rel: &[String]) -> PathBuf {
     rel.iter().fold(volume.join("Roms").join(folder), |p, n| p.join(n))
 }
@@ -3034,26 +2995,17 @@ mod tests {
     }
 
     #[test]
-    fn the_playlist_planned_is_the_one_the_copy_writes() {
+    fn the_copy_writes_a_sets_discs_and_its_playlist() {
         let d = temp("plan");
         file(&d, "Saturn/Panzer (Disc 1).cue", b"FILE \"Panzer (Disc 1).bin\" BINARY\n  TRACK 01 MODE1/2352\n    INDEX 01 00:00:00\n");
         file(&d, "Saturn/Panzer (Disc 1).bin", &[0; 2352]);
         file(&d, "Saturn/Panzer (Disc 2).cue", b"FILE \"Panzer (Disc 2).bin\" BINARY\n  TRACK 01 MODE1/2352\n    INDEX 01 00:00:00\n");
         file(&d, "Saturn/Panzer (Disc 2).bin", &[0; 2352]);
-        let discs = [d.join("Saturn/Panzer (Disc 1).cue"), d.join("Saturn/Panzer (Disc 2).cue")];
-        let p = m3u_plan(&discs, None).unwrap();
         let s = scan(&[d.join("Saturn")], None, &mut |_| {}, &|| false);
         let placed = s.placed(found(&s, "Panzer").id, "SATURN").unwrap();
-        assert_eq!((p.name.as_str(), p.m3u.as_str()), ("Panzer", "Panzer.m3u"));
-        assert_eq!(Some((p.m3u.clone(), p.text.clone())), placed.playlist);
-        assert_eq!(p.files.iter().map(|f| f.1.as_str()).collect::<Vec<_>>(),
+        assert_eq!(placed.playlist, Some(("Panzer.m3u".into(), ".Panzer/Panzer (Disc 1).cue\n.Panzer/Panzer (Disc 2).cue\n".into())));
+        assert_eq!(placed.files.iter().map(|f| f.1.join("/")).collect::<Vec<_>>(),
                    [".Panzer/Panzer (Disc 1).cue", ".Panzer/Panzer (Disc 1).bin", ".Panzer/Panzer (Disc 2).cue", ".Panzer/Panzer (Disc 2).bin"]);
-        // the player's name and order
-        let p = m3u_plan(&[discs[1].clone(), discs[0].clone()], Some("Panzer Dragoon")).unwrap();
-        assert_eq!(p.text, ".Panzer Dragoon/Panzer (Disc 2).cue\n.Panzer Dragoon/Panzer (Disc 1).cue\n");
-        assert!(m3u_plan(&discs, Some("a:b")).is_err());
-        assert!(m3u_plan(&[d.join("Saturn/Gone.cue")], None).is_err());
-        assert!(m3u_plan(&[], None).is_err());
         std::fs::remove_dir_all(&d).unwrap();
     }
 

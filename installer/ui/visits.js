@@ -51,7 +51,7 @@
 	const fresh = (x, f) => { Z = { t: 0, x, h: 0, vx: 0, vy: 0, F: f, P: { ...REST, face: f }, to: { ...REST }, on: null, back: false, out: null, suit: null, hide: false }; };
 	const mouthX = () => Z.x + (Z.out ? Z.out.mouth[0] : 20 * Z.F), mouthY = () => Z.h + (Z.out ? Z.out.mouth[1] : 18), OFF = () => W + 56, sfxN = null;
 	// a soft tap each time a paw comes down, while he is on the page
-	const legs = (g, dx) => { const a = Z.P.phase; Z.P.phase += Math.abs(dx) / (g === "run" ? 13.05 : g === "crawl" ? 7 : 6); if (Math.floor(a / PI) !== Math.floor(Z.P.phase / PI) && Z.x > -10 && Z.x < W + 10) blip(rnd(190, 230) + (g === "run" ? 30 : 0), .05, g === "crawl" ? .07 : .16, "triangle", 95); };
+	const legs = (g, dx) => { const a = Z.P.phase; Z.P.phase += Math.abs(dx) / (g === "run" ? 13.05 : g === "crawl" ? 7 : 6); if (Math.floor(a / PI) !== Math.floor(Z.P.phase / PI) && Z.x > -10 && Z.x < W + 10) blip(rnd(170, 205), .04, g === "crawl" ? .012 : g === "run" ? .028 : .022, "sine", 90); };
 	const GAIT = { walk: ["walk", 46, {}], trot: ["walk", 70, { pitch: .7, wag: 1 }], sniff: ["walk", 34, { pitch: -1, wag: .6, ear: .2 }], run: ["run", 150, { pant: 1, ear: .6 }], bolt: ["run", 235, { ear: 1, pant: 1 }], crawl: ["crawl", 24, { duck: 1, ear: .7 }] };
 	// on foot to x: he gathers speed and slows into his stop, his paws where the ground has them. behind: past the cards' far side
 	function* go(x, gait = "trot", o = {}) { if (!o.through) x = Math.min(x, W - 34);

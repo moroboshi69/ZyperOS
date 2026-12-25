@@ -423,37 +423,10 @@ pub fn card_fix(root: &Path, record: &mut Checked, progress: &mut dyn FnMut(usiz
     Ok(out)
 }
 
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct SoundCheck {
-    needs_fix: bool,
-}
-
-#[derive(Serialize)]
-pub struct SoundFixed {
-    fixed: bool,
-}
-
 #[derive(Serialize, Clone)]
 struct SoundFixProgress {
     done: usize,
     all: usize,
-}
-
-/// Whether a video has MP3 sound labeled so the player won't play it
-#[tauri::command]
-pub async fn video_sound_check(path: String) -> Result<SoundCheck, String> {
-    tauri::async_runtime::spawn_blocking(move || check(Path::new(&path)).map(|needs_fix| SoundCheck { needs_fix }))
-        .await
-        .map_err(|e| e.to_string())?
-}
-
-/// A video's sound relabeled in place (fix)
-#[tauri::command]
-pub async fn video_sound_fix(path: String) -> Result<SoundFixed, String> {
-    tauri::async_runtime::spawn_blocking(move || fix(Path::new(&path)).map(|fixed| SoundFixed { fixed }))
-        .await
-        .map_err(|e| e.to_string())?
 }
 
 /// The card at `card_root`, mounted and not locked, and the record of the

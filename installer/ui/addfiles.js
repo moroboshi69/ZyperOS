@@ -547,17 +547,6 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		};
 		step(false);
 	};
-	const pstPick = () => {
-		const names = pst.ask.slice(), todo = vidWhats().filter((g) => names.includes(qOf(g)));
-		let n = 0;
-		const next = (picked) => {
-			if (picked !== undefined) { const g = todo[n - 1]; if (picked) pst.ask = pst.ask.filter((x) => x !== qOf(g)); }
-			const g = todo[n++];
-			if (g) lookup(g, next, d.body);
-			else if (!pst.ask.length) toast("All videos have posters");
-		};
-		next();
-	};
 	const matchesOf = (g) => { const key = Object.keys(TMDB).find((x) => x.toLowerCase() === qOf(g).toLowerCase()); return key ? TMDB[key] : []; };
 	// one match, the one of the year in the name, or in Easy the first
 	const oneMatch = (g) => { const ms = matchesOf(g), yr = (g.name.match(/\((\d{4})\)/) || [])[1]; return ms.length === 1 ? ms[0] : (yr && ms.find((m) => String(m.y) === yr)) || (isEasy() && ms[0]) || null; };
@@ -1586,7 +1575,6 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		if (cz && opt && !cz.querySelector(".mk-czn")) { const n = d.createElement("span"); n.className = "mk-czn"; n.textContent = "Settings on the next page"; opt.after(n); const tx = cz.querySelector(".cz-tx"); if (tx) tx.dataset.tip = "Compress the selected games now, using the settings on the next page."; }
 	};
 	setInterval(onChange(oneRow), 400);
-	const sortMark = () => { for (const x of d.querySelectorAll(".mk-nmenu")) { x.classList.toggle("on", !!stSort); x.querySelector(".mk-nm-by").textContent = stSort ? "Status " : ""; } };
 	d.addEventListener("click", (e) => { if (!e.target.closest(".mk-nmenu")) d.querySelector(".mk-sortmenu")?.remove(); });
 	const statusCols = () => {
 		for (const body of [d.getElementById("gt-body"), d.getElementById("ct-body")]) {
@@ -2319,8 +2307,6 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		};
 	};
 	const coverOf = (what) => { const v = [...new Set(what.tracks.map((t) => { const e = tags[tview(what)][tid(what, t)]; return e && e.cover ? e.cover : ""; }))]; return v.length === 1 ? v[0] : ""; };
-	// (a field can't hold null: the cover's look-up is its own)
-	const _base = baseTag;
 
 	// ---- Films and shows looked up on TMDB, as Kodi does: found by name and year, the matches shown to pick from;
 	// the poster goes where ZyperOS looks (Film.jpg beside a film, cover.jpg in a show's folder), the details into
@@ -2747,32 +2733,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		openInfo(row);
 	});
 
-	// Moving on the card: a folder, or one of its files, to another part
-	const moveOnCard = (k, name, file, to) => {
-		w.__mc = { k, name, file, to };
-		((() => {
-			const { k, name, file, to } = window.__mc, list = zApp.state.av.card;
-			const i = list.findIndex((x) => x.kind === k && x.name === name);
-			if (i < 0) return;
-			const x = list[i];
-			if (!file) { x.kind = to; const fc = window.__mkFiles.fileCache, v = fc.get(k + "\n" + name); if (v) { fc.delete(k + "\n" + name); fc.set(to + "\n" + name, v); } }
-			else {
-				const fl = window.__mkFiles.filesOf(k, name, x), fi = fl.findIndex((f) => f[0] === file);
-				const each = fi >= 0 ? fl[fi][2] : Math.round(x.bytes / x.files);
-				if (fi >= 0) fl.splice(fi, 1);
-				x.files -= 1; x.bytes -= each;
-				if (!x.files) list.splice(i, 1);
-				list.push({ kind: to, name: file, dir: false, files: 1, bytes: each });
-			}
-			zApp.state.av.cdel.clear();
-			zApp.$("av-body").dataset.key = "";
-			zApp.render();
-		})());
-	};
-
 	// ---- Dragging on Audio and Video: an album, folder or file to another type; a file to another album or folder.
-	// The computer's files never move: only where they go on the card. The card's moves are staged, and made on Review.
-	const AUDIO_X = ["MP3", "M4A", "M4B", "MP4", "AAC", "FLAC", "OGG", "OGA", "OPUS", "WAV", "WMA", "ALAC", "AIFF", "AIF", "MID", "MIDI"];
 	const PLAYS_X = ["MP3", "M4A", "M4B", "MP4", "AAC", "FLAC", "OGG", "OGA", "OPUS", "WAV"];
 	// how one file does in part `to`, as audio.rs judges it: refused, plays, or converted to MP3
 	const fitOne = (from, to, ext) => {
@@ -3594,7 +3555,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		if (tick && !tick.disabled) items.push([tick.checked ? (onCard ? "Deselect" : "Deselect, do not copy") : (onCard ? "Select" : "Select to copy"), () => tick.click()]);
 		const others = (from) => Object.entries(PLACE).filter(([k]) => k !== from);
 		if (!onCard && what) {
-			const moveKey = what.itemKey, rel = what.rel || null;
+			const rel = what.rel || null;
 			items.push(["sep"], ["Move " + (isFile ? "this file" : "this folder") + " to", null, others(what.k).map(([k, n]) => [n, () => { const sr = srcOf(row); if (sr) mvDo(sr, { k }); }])]);
 		}
 		if (onCard && what) {
@@ -4451,18 +4412,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 	}
 	// ---- Artwork (its details too): a tab with its settings at the top and every item's artwork below; a choice
 	// between matches is made in the item's row
-	const DL_ICON = '<svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path d="M8 2.5v8M4.6 7.4 8 10.8l3.4-3.4M3 13.5h10" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 	const mdlBusy = () => { const st = d.getElementById("mk-mstop"); return !!st && !st.hidden; };
-	const mdlButton = (fb) => {
-		const go = d.getElementById("mk-mgo"), busy = mdlBusy();
-		const nGo = go ? +((go.textContent.match(/\((\d+)\)/) || [])[1] || 0) - choices().length : 0;
-		const label = busy ? "Stop" : nGo > 0 ? `Download Missing (${nGo})` : "Download Missing";
-		const ft = (busy ? '<svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><rect x="4" y="4" width="8" height="8" rx="1.5" fill="currentColor"/></svg>' : DL_ICON) + esc(label);
-		if (fb.dataset.h !== ft) { const put = () => { fb.dataset.h = ft; fb.innerHTML = ft; }; if (!fb.dataset.h) put(); else widthEase(fb, put); }
-		fb.disabled = !busy && (!go || go.disabled || nGo <= 0); fb.classList.add("mk-dlbtn");
-		const tip = busy ? "Stop downloading" : fb.disabled ? "Nothing to download" : "Download the missing box art, album art, posters and details";
-		if (fb.dataset.tip !== tip) fb.dataset.tip = tip;
-	};
 	const mdlClick = () => { const b = d.getElementById(mdlBusy() ? "mk-mstop" : "mk-mgo"); if (b && !b.disabled) b.click(); };
 	// a box whose content changes grows or shrinks to its new height instead of jumping (none with reduced motion)
 	const heightWatch = (el) => {
@@ -4561,9 +4511,6 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		}
 		return out;
 	};
-	const M_FILT = [["all", "All"], ["miss", "Missing"], ["choose", "Needs a choice"], ["dl", "Downloaded"]];
-	const mIn = (f, r) => f === "all" || (f === "miss" ? r.st === "miss" || r.st === "nf" : f === "choose" ? r.st === "choose" : r.words === "Downloaded");
-	const M_GROUP = { games: "Games · box art", albums: "Music and audiobooks · album art", videos: "Videos · posters and details" };
 	const mChoices = (r) => r.album ? (RELEASES[r.album] || []).map((m) => { const [ar, al] = split(r.album); return { pic: relPic(r.album, m, artOf(al + " ".repeat(m.hue), ar)), t: m.t, sub: m.y + " · " + m.what, m }; })
 		: r.video ? matchesOf(r.video).map((m) => ({ pic: posterOf(m), t: m.t, sub: m.y + " · " + (m.tv ? "TV show" : "Movie") + (m.by ? " · " + m.by : ""), m, poster: true })) : [];
 	const mediaTab = () => {

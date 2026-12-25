@@ -464,7 +464,6 @@ picture { display: contents; }
 /* A pixel icon in place of a line mark (the site's, tools/design-files.py):
  * whole pixels, in colour of its own, so no tile behind it */
 .mark-glyph img.px { display: block; image-rendering: pixelated; }
-.mark-glyph.pxg, .row.on .mark-glyph.pxg { background: none; }
 
 /* Cards, Beehive's way in ZyperOS's colors: raised off the ground on a soft
  * lift, the chosen one ringed in the accent */
@@ -688,7 +687,6 @@ img.zy, .zy img { image-rendering: pixelated; display: block; }
 /* The PICO-8 row's remove button: a round x at its right end, over the row
  * (a button can't hold one), in the row's own ink */
 .list.pico8 { position: relative; }
-.list.pico8 .row.with-x { padding-right: 46px; }
 .x {
 	position: absolute;
 	right: 16px;
@@ -753,11 +751,6 @@ img.zy, .zy img { image-rendering: pixelated; display: block; }
    Extras' panes */
 .list.side { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
 .list.side .row { align-items: flex-start; height: 100%; }
-.side-panes { display: grid; grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); gap: 0 16px; align-items: stretch; }
-.side-panes > .group { display: flex; flex-direction: column; }
-.side-panes > .group[hidden] { display: none; }
-.side-panes > .group > .list { flex: 1; }
-.side-panes .list .row { height: 100%; align-items: flex-start; }
 
 /* The review: the choices two to a line, each its label, value and a way
    back to its step on one line, every value lined up under the others
@@ -968,8 +961,6 @@ img.zy, .zy img { image-rendering: pixelated; display: block; }
 /* a message's first and last few characters: the ends that give when two meet */
 .mq-c { display: inline-block; white-space: pre; }
 .mq-m button { white-space: nowrap; font-weight: 600; }
-.mq .mq-link { color: var(--accent-ink); text-decoration: underline; text-underline-offset: 2px; text-decoration-thickness: 1px; white-space: pre; }
-.mq .mq-link:hover { text-decoration-thickness: 2px; }
 /* Zyper between messages: half size, crisp, raised a little above the middle, facing the way the line moves (turned
    inside his own box, so the squish's moves of the box aren't turned with him) */
 .mq-sep { display: inline-block; height: 21px; flex: none; position: relative; top: -3px; }
@@ -1063,7 +1054,6 @@ h1 { margin: 0 0 4px; font-size: var(--title); font-weight: 600; }
 .lead { margin: 4px 0 6px; max-width: 480px; color: var(--text-soft); }
 .lead.bad { color: var(--warning); }
 
-
 /* ---- the review's card ------------------------------------------------- */
 
 .target {
@@ -1107,14 +1097,6 @@ h1 { margin: 0 0 4px; font-size: var(--title); font-weight: 600; }
  * and in text-dim its size and whether the card has it. A game whose shelf
  * the player chooses has the shelves that take it to choose from. What was
  * left out, and why, under a line to open */
-.game-add { display: flex; flex-wrap: wrap; row-gap: 4px; align-items: center; gap: 2px; padding: 2px 4px; }
-/* PICO-8 and PortMaster at the top of the game table */
-/* PICO-8 and PortMaster, once added: their links with a mark after */
-.game-add .link .mark { margin-left: 5px; font-weight: 600; }
-.game-add .link.warn { color: var(--warning); }
-/* What the card has already, beside its link */
-.game-add .link .on-card { color: var(--text-dim); font-weight: 400; }
-.game-add .hint { margin: 0 0 0 8px; }
 .game-source { display: flex; align-items: center; gap: 10px; padding: 6px 8px; border-radius: var(--radius-row); font-size: var(--meta); color: var(--text); }
 .game-source span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .game-source .x { position: static; flex: none; }
@@ -1201,9 +1183,6 @@ h1 { margin: 0 0 4px; font-size: var(--title); font-weight: 600; }
 .gt-disc { min-height: 24px; color: var(--text-dim); font-size: var(--meta); }
 .gt-disc .gt-name { padding-left: 30px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block; }
 
-.bios-head { color: var(--text-dim); font-size: var(--meta); font-weight: 600; }
-.bios-head .bios-name { color: var(--text-dim); }
-
 /* Add games' rows, under each pane's Details on the working screen: drawn
    only in view (app.js, renderLaneRows), each row in its place in a box
    as tall as the list, Q_ROW high with Q_GAP under it: a soft tile each,
@@ -1229,7 +1208,6 @@ h1 { margin: 0 0 4px; font-size: var(--title); font-weight: 600; }
  * need, then the optional ones of their shelves; its name, what it is for,
  * where it stands (on the card, to be copied, missing), and Choose file */
 .bios-panel { margin: 14px 0 8px; padding: 12px 14px; border: var(--frame) solid var(--edge); border-radius: var(--radius-row); background: var(--surface); }
-.bios-top { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
 .bios-found { margin: 0 0 8px; font-size: var(--meta); color: var(--accent-ink); }
 .bios-found.warn { color: var(--warning); }
 .bios-panel h2 { margin: 0 0 2px; font-size: var(--meta); font-weight: 600; color: var(--text); }
@@ -1400,7 +1378,6 @@ h1 { margin: 0 0 4px; font-size: var(--title); font-weight: 600; }
 .bios-panel { background: transparent; }
 #bios-rows { display: flex; flex-direction: column; gap: 4px; }
 .bios-row { padding: 8px 12px; border-top: 0; }
-.bios-row.bios-head { background: none; padding: 0 12px 2px; }
 /* One grid: checkbox | name | format | quality | now | → | compressed |
    how much smaller, each row on the list's columns */
 /* The sizes on fixed columns, as the audio table's below, so before, →, after
@@ -1459,12 +1436,6 @@ section[data-step=compress] #quality-card { margin: 0 0 10px; }
 .game-left { list-style: none; padding: 0; display: flex; flex-direction: column; gap: 4px; }
 .game-left li { padding: 7px 12px; font-size: var(--meta); color: var(--text-soft); }
 
-/* ---- The games page's top row: where the games are, and beside them
-   their covers and videos (a pane of switches, a line each) ----------- */
-.games-top { display: flex; gap: 14px; align-items: flex-start; margin: 0 0 12px; }
-.games-top > .group { flex: 1; min-width: 0; margin: 0; }
-.games-side { flex: 0 0 340px; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
-.games-side:not(:has(> :not([hidden]))) { display: none; }
 .media-pane { padding: 8px 12px; border: var(--frame) solid var(--edge); border-radius: var(--radius-row); background: var(--surface); }
 .media-pane[hidden] { display: none; }
 .media-pane h2 { margin: 0 0 2px; font-size: var(--meta); font-weight: 600; color: var(--text); }
@@ -1490,10 +1461,9 @@ section[data-step=compress] #quality-card { margin: 0 0 10px; }
 #bios-rows { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
 .bios-all { margin-top: 4px; font-size: var(--meta); }
 .bios-all[hidden] { display: none; }
-.bios-row.bios-head { display: none; }
 .bios-row { padding: 6px 10px; }
 .bios-row .bios-what { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; overflow-wrap: normal; }
-@media (max-width: 760px) { .games-top { flex-direction: column; } .games-side { flex-basis: auto; width: 100%; } #bios-rows { grid-template-columns: 1fr; } }
+@media (max-width: 760px) { #bios-rows { grid-template-columns: 1fr; } }
 /* The games table runs down the page, every game in it, and the page is
    the one thing that scrolls: a table scrolling inside a scrolling page
    caught the wheel wherever the pointer was over it. Its headings stay at
@@ -1509,22 +1479,13 @@ section[data-step=compress] #quality-card { margin: 0 0 10px; }
 #game-sources .game-source { padding: 2px 6px; min-height: 26px; }
 #game-sources .game-source span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; overflow-wrap: normal; }
 #game-sources .game-source .x { width: 22px; height: 22px; }
-.step[data-step="games"] .games-top .group h2 { margin-bottom: 4px; }
 .gt-count { flex: none; font-size: var(--meta); color: var(--text-dim); white-space: nowrap; }
 .gt-count:empty { display: none; }
-/* The folders in a pane like the ones beside it, their heading inside, so
-   the panes' tops line up */
-.games-top { align-items: stretch; }
-.games-top > .sources-pane { padding: 8px 12px; border: var(--frame) solid var(--edge); border-radius: var(--radius-row); background: var(--surface); align-self: flex-start; }
-.games-top > .sources-pane h2 { margin: 0 0 4px; font-size: var(--meta); font-weight: 600; color: var(--text); display: flex; justify-content: space-between; }
-.games-top > .sources-pane #game-sources { border: 0; padding: 0; background: none; }
-.games-top .games-side { align-self: flex-start; }
+
 .gt-pct.none { color: var(--text-dim); font-weight: 400; }
 /* The BIOS files: a pane as wide as the games table, two files to a row,
    each its name, what it's for, where it stands and its links on a line */
 .step[data-step="games"] > .bios-panel { margin: 0 0 12px; padding: 8px 12px; border: var(--frame) solid var(--edge); background: var(--surface); }
-.step[data-step="games"] > .bios-panel .bios-top { margin-bottom: 2px; }
-.step[data-step="games"] > .bios-panel .bios-top h2 { margin: 0; }
 .step[data-step="games"] > .bios-panel .bios-found { margin: 0 auto 0 10px; font-size: var(--meta); }
 .step[data-step="games"] > .bios-panel .bios-sub { margin: 0 0 6px; font-size: var(--meta); }
 .step[data-step="games"] > .bios-panel .bios-row { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; padding: 5px 10px; min-width: 0; }
@@ -1621,17 +1582,10 @@ section[data-step=compress] #quality-card { margin: 0 0 10px; }
 .fold { display: flex; align-items: center; gap: 8px; width: 100%; min-width: 0; padding: 0; border: 0; background: none; font: inherit; color: inherit; text-align: left; }
 .fold:active:not(:disabled) { transform: none; }
 .fold .chev { width: 12px; height: 12px; flex: none; color: var(--text-dim); transition: transform var(--quick) var(--out); }
-.fold-title { flex: none; white-space: nowrap; }
-.fold-sum { display: none; margin-left: auto; padding-left: 10px; min-width: 0; font-size: var(--meta); font-weight: 400; color: var(--text-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.fold-sum.warn { color: var(--warning); }
 .folded .fold .chev { transform: rotate(-90deg); }
-.folded .fold-sum { display: inline; }
-.bios-top h2 { flex: 1; min-width: 0; }
-.sources-pane.folded > :not(h2),
 .media-pane.folded > :not(h2),
-.bios-panel.folded > :not(.bios-top),
-.bios-panel.folded .bios-top > :not(h2) { display: none !important; }
-.sources-pane.folded h2, .media-pane.folded h2, .bios-panel.folded .bios-top { margin-bottom: 0 !important; }
+.bios-panel.folded > :not(.bios-top) { display: none !important; }
+.media-pane.folded h2 { margin-bottom: 0 !important; }
 .media-pane.folded, .bios-panel.folded { padding-bottom: 12px; }
 @media (prefers-reduced-motion: reduce) { .fold .chev { transition: none; } }
 .bios-sub:empty { display: none; }

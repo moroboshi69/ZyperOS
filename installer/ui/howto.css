@@ -59,7 +59,6 @@
 .lk-any .ba{fill:#ee6c6c}
 .lk-any .bb{fill:#e6bb62}
 .lk-any .lk-key{fill:#262a28}
-.lk-any .lk-gold{fill:#cfae62}
 .lk-any .lk-cap{fill:var(--text-soft);font-size:14px;text-anchor:middle}
 .lk-card { font-family: inherit; }
 .lk-card.must { border: 2px solid var(--stop); animation: pb-glow 2s ease-in-out infinite; }

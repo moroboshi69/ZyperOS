@@ -214,8 +214,7 @@ body.mig-flow-cz #mk-cz-free { display: none !important; }
 #hive-note.off { visibility: hidden; }
 @media (max-width: 860px) { #hive-note > span { display: none; } }
 @media (max-width: 760px) { #compress-games-head .sec-by { font-size: 0; } #compress-games-head .sec-by > * { font-size: var(--meta); } #hive-note { margin-left: 8px; } }
-/* Review's erase line, between the cards and the list */
-.step[data-step="imp-review"] .imp-erase { margin: 10px 2px 12px; text-align: right; }
+
 /* where to copy from: three buttons, the old card found */
 .imp-ways { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; align-items: stretch !important; }
 .tile.imp-way { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; height: auto; min-height: 210px; padding: 0 16px 16px; }
@@ -305,8 +304,7 @@ body.mig-flow-cz #mk-cz-free { display: none !important; }
 .wf-in { min-height: 0; overflow: clip; overflow-clip-margin: 10px; } .wf-step:not(.on) .wf-in { overflow-clip-margin: 0px; } .wf-in > * { margin-left: 48px; } .wf-in > :first-child { margin-top: 10px; } .wf-in > .wf-rest { display: block; }
 .wf-in .imp-rd, .wf-in .imp-ways { margin-bottom: 6px; } .wf-in .imp-ways { grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); } .wf-in .tile.imp-way { min-height: 0; }
 .wf-arrow { display: block; width: 34px; margin: 2px 0 2px 2px; text-align: center; font-size: 20px; line-height: 26px; color: var(--text-dim); } .wf-step.done .wf-arrow { color: var(--accent-ink); } .wf-step:last-child .wf-arrow { display: none; }
-.wf-wait { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 16px; border: var(--frame) solid var(--edge); border-radius: var(--radius-panel); background: var(--surface); } .wf-wait p { margin: 0; color: var(--text-soft); min-height: 1.4em; } .wf-wait .rd-pic { margin-bottom: 4px; }
-.wf-bar { width: min(320px, 100%); height: 8px; margin: 13px 0; } .wf-folder { margin-top: 12px; padding: 0; } .wf-in .empty { padding-top: 10px; }
+.wf-wait { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 16px; border: var(--frame) solid var(--edge); border-radius: var(--radius-panel); background: var(--surface); } .wf-wait p { margin: 0; color: var(--text-soft); min-height: 1.4em; } .wf-wait .rd-pic { margin-bottom: 4px; } .wf-folder { margin-top: 12px; padding: 0; } .wf-in .empty { padding-top: 10px; }
 @media (max-width: 700px) { .wf-in > * { margin-left: 0; } }
 @media (prefers-reduced-motion: reduce) { .wf-step, .wf-body, .wf-t, .wf-n { transition: none !important; } }
 

@@ -1,15 +1,7 @@
 /* The Migration Assistant's pages (migration.js) */
 /* Mockup: Import from another card (import-mock.js), in the app's own parts */
 .imp-tiles { grid-template-columns: repeat(3, 1fr); }
-.imp-none { display: grid; gap: 10px; justify-items: start; }
-.imp-none-t { margin: 0; font-size: var(--menu); font-weight: 600; color: var(--text); }
-.imp-q { margin: 0 0 12px; color: var(--text-soft); }
-.imp-qb { display: flex; gap: 8px; }
-.imp-pill { padding: 6px 14px; border: var(--frame) solid var(--edge); border-radius: var(--radius-row); background: var(--surface); color: var(--text-soft); cursor: pointer; font: inherit; font-size: var(--meta); }
-.imp-pill:hover { border-color: var(--text-dim); }
-.imp-pill.on { border-color: var(--accent-ink); color: var(--text); box-shadow: var(--ring); }
 .imp-wait { margin: 0; display: flex; gap: 8px; align-items: center; font-size: var(--meta); color: var(--text-dim); }
-.imp-folder { width: 50%; margin-top: 10px; }
 .sum-row.off .sum-v, .sum-row.off .sum-s { opacity: .45; }
 .imp-not .sum-k svg { stroke: var(--text-dim); }
 .imp-not .sum-k { color: var(--text-soft); }
@@ -34,19 +26,6 @@
 .imp-room-bar i { display: block; height: 100%; background: var(--accent-ink); border-radius: 99px; transition: width .3s; }
 .imp-room.over { color: var(--warning); }
 .imp-room.over .imp-room-bar i { background: var(--warning); }
-.imp-sws { display: grid; gap: 10px; margin-top: 14px; }
-.imp-sw { display: flex; gap: 10px; align-items: flex-start; }
-.imp-sw .sw { margin-top: 1px; }
-.imp-sw b { font-weight: 600; color: var(--text); font-size: var(--meta); }
-.imp-sw small { display: block; color: var(--text-dim); font-size: var(--meta); }
-.imp-steps { list-style: none; margin: 16px 0 0; padding: 0; display: grid; gap: 8px; counter-reset: s; }
-.imp-steps li { counter-increment: s; display: flex; gap: 10px; align-items: baseline; color: var(--text-dim); }
-.imp-steps li::before { content: counter(s); flex: none; width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; background: var(--raised); font-size: var(--meta); }
-.imp-steps li.now { color: var(--text); }
-.imp-steps li.now::before { background: var(--accent); color: var(--on-accent); }
-.imp-steps li.done::before { content: "\2713"; background: color-mix(in srgb, var(--accent-ink) 25%, var(--raised)); }
-.imp-steps b { font-weight: 600; }
-.imp-steps span { font-size: var(--meta); }
 .imp-bar { height: 6px; margin-top: 12px; border-radius: 99px; background: var(--raised); overflow: hidden; }
 .imp-bar i { display: block; width: 41%; height: 100%; background: var(--accent-ink); }
 /* What to do: square tiles, two to a row, as large as the window lets both rows show */
@@ -59,56 +38,26 @@
 .sum-row.off .sum-k { text-decoration: none; }
 .sum-row.off .sum-k > :not(.sw) { opacity: .45; }
 .sum-row.off .sum-k { opacity: 1; }
-.imp-sys { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px 18px; padding: 8px 0 10px 40px; border-top: 1px solid color-mix(in srgb, var(--edge) 70%, transparent); }
-.imp-sys-row { display: flex; align-items: center; gap: 8px; font-size: var(--meta); color: var(--text-soft); cursor: pointer; }
-.imp-sys-row small { margin-left: auto; color: var(--text-dim); font-variant-numeric: tabular-nums; }
-.imp-sys-row.off span, .imp-sys-row.off small { opacity: .45; }
-.imp-sws { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px 18px; }
-.imp-sws > p { grid-column: 1 / -1; margin: 0; }
 .imp-sw-gap { display: inline-block; width: 30px; flex: none; }
 .imp-row .sum-v { white-space: normal; }
 .step.imp > .check { margin-top: 12px; }
 .imp-wait { margin-top: 12px; }
 .imp-bak td small { display: block; color: var(--text-dim); }
-.imp-restore { margin-left: 8px; font-size: var(--meta); }
 .imp-bak.restored small { color: var(--accent-ink); }
 .imp-bak td small { font-size: var(--meta); }
 .action-panes:has([data-value=import]) .tile-scene { height: 120px; margin-bottom: 10px; }
-.imp-folder-i { display: grid; place-items: center; width: 44px; height: 56px; flex: none; color: var(--text-soft); }
-.imp-folder-i svg { width: 26px; height: 26px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linejoin: round; }
-.badge.imp-unknown { background: var(--raised); color: var(--text-soft); }
-.imp-known { margin-top: 12px; }
-.card-row.imp-cant { opacity: .6; cursor: default; }
-.card-row.imp-cant .card-what { color: var(--warning); white-space: normal; }
-.tile.imp-cant { opacity: .55; }
-.imp-tile-what { display: block; margin-top: 6px; font-size: var(--meta); color: var(--text-dim); }
 .imp-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-.imp-slim { min-height: 0; padding-top: 8px; padding-bottom: 8px; opacity: .55; cursor: default; }
-.imp-slim .sd { transform: scale(.7); }
-.imp-slim .card-what { color: var(--text-dim); }
 .imp-tiles:has(.imp-os) { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
 .tile.imp-os { min-height: 92px; padding: 12px 14px; }
 .tile.imp-out { opacity: .45; cursor: default; }
 .tile.imp-out b { color: var(--text-soft); }
 .tile.imp-in:not(.on) { border-color: color-mix(in srgb, var(--accent-ink) 40%, var(--edge)); }
-.imp-dot { margin-left: 8px; padding: 1px 7px; border-radius: 99px; font-size: var(--meta); font-weight: 600; background: color-mix(in srgb, var(--accent) 22%, transparent); color: var(--accent-ink); }
-.imp-dot::before { content: "\25CF  "; }
 /* the systems' tiles: one height, the name and its state on one line, the card under it */
 .tile.imp-os { height: 104px; min-height: 0; justify-content: flex-start; overflow: hidden; }
 .tile.imp-os b { display: flex; align-items: center; gap: 8px; width: 100%; }
 .imp-os-n { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.tile.imp-os .imp-dot { margin-left: auto; flex: none; }
-.imp-dot.off { background: var(--raised); color: var(--text-dim); }
-.imp-dot.off::before { content: ""; }
-.imp-os-l, .tile.imp-os .imp-tile-what { display: block; width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tile.imp-out { opacity: .5; }
-.tile.imp-cant.imp-in { opacity: .7; }
-.tile.imp-cant .imp-tile-what { color: var(--warning); }
-.imp-count { margin: 0 0 10px; font-size: var(--meta); color: var(--text-dim); }
 .tile.imp-os { height: 92px; padding: 12px 14px; }
-.tile.imp-os .imp-os-l { margin-top: 4px; color: var(--text-soft); }
-.tile.imp-os .imp-tile-what { margin-top: 2px; }
-.tile.imp-cant .imp-os-l { color: var(--warning); }
 /* each system's slot, left of its name: the card in it, or empty (dashed) */
 .tile.imp-os { display: grid; grid-template-columns: 46px minmax(0, 1fr); grid-template-rows: auto auto auto; column-gap: 12px; align-content: center; }
 .tile.imp-os > :not(.imp-slot) { grid-column: 2; }
@@ -121,10 +70,8 @@
 .tile.imp-os.imp-out .imp-slot { opacity: .8; }
 .imp-folder-t .imp-slot { border-style: solid; }
 .imp-folder-t .imp-slot svg { width: 24px; height: 24px; fill: none; stroke: var(--accent-ink); stroke-width: 1.5; stroke-linejoin: round; }
-.imp-folder-t .imp-os-l { white-space: normal; }
 .tile.imp-os.imp-out { grid-template-rows: 1fr; }
 .tile.imp-os.imp-out b { align-self: center; }
-.tile.imp-os.imp-out .imp-os-l, .tile.imp-os.imp-out .imp-tile-what { display: none; }
 /* each system its own soft tint, its card label's color */
 .tile.imp-os[style*="--hue"] { background: linear-gradient(160deg, hsl(var(--hue) 40% 50% / .13), hsl(var(--hue) 40% 50% / .03) 75%), var(--surface); }
 .tile.imp-os.imp-out { opacity: 1; grid-template-rows: auto auto; align-content: center; }
@@ -172,8 +119,6 @@ main { position: relative; }
 .imp-mig-box[hidden] { display: none; }
 .imp-mig-box .imp-mig-note { margin: 0; width: auto; text-align: left; line-height: 1.4; }
 .imp-mig-box { top: 10px; right: 24px; max-width: min(400px, 45%); }
-.imp-no-zy { margin: 14px 2px 0; color: var(--text-soft); }
-.imp-no-zy[hidden] { display: none; }
 
 /* Choose your ZyperOS: its two choices the size of Choose what to do's tiles; Games now or later's two the same,
    in every flow that shows it (the user, 2026-12-21) */
@@ -202,11 +147,7 @@ main { position: relative; }
 .step[data-step="games"].mig-on > :not(#mk-noterow):not(#gt-tools):not(#src-row):not(#mig-panel):not(.src-pop):not(h1):not(.basic) { display: none !important; }
 .imp-mig-panel { margin-top: 10px; }
 .imp-mig-panel[hidden] { display: none; }
-.imp-mig-from { margin: 0 0 8px; color: var(--text-dim); font-size: var(--meta); }
 .imp-mig-panel .cant-h { margin: 14px 0 6px; }
-
-/* Review, New Install: the card is erased (as the app's Review warns) */
-.imp-erase { margin: 12px 2px 0; font-size: var(--meta); color: var(--warning); }
 
 /* a game's Saves section (mockup): its save file, its states by their pictures */
 .imp-sv { display: flex; flex-direction: column; gap: 8px; }
@@ -216,7 +157,7 @@ main { position: relative; }
 .imp-sv td .link { margin-left: 8px; font-size: var(--meta); }
 .imp-sv td:nth-child(2) { white-space: nowrap; }
 .imp-sv td:nth-child(2) small { white-space: normal; }
-.imp-sv tr.restored small, .imp-sv tr.imp-new small, .imp-st-bak.restored span { color: var(--accent-ink); }
+.imp-sv tr.restored small, .imp-sv tr.imp-new small { color: var(--accent-ink); }
 .imp-sv tr.imp-goes td { color: var(--text-dim); }
 .imp-states { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
 .imp-st { position: relative; display: flex; flex-direction: column; gap: 4px; padding: 6px; border-radius: var(--radius-row); background: var(--raised); font-size: var(--meta); }
@@ -226,13 +167,11 @@ main { position: relative; }
 .imp-st-cap { display: flex; justify-content: space-between; gap: 6px; min-height: 16px; }
 .imp-st-cap span { color: var(--text-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .imp-st.adding .imp-st-cap span { color: var(--accent-ink); }
-.imp-st > .link, .imp-st-bak .link { font-size: var(--meta); align-self: flex-start; }
-.imp-st-bak { display: flex; justify-content: space-between; gap: 6px; padding-top: 4px; border-top: 1px solid var(--edge); color: var(--text-dim); }
+.imp-st > .link { font-size: var(--meta); align-self: flex-start; }
 .imp-choose { margin: 0; font-size: var(--meta); color: var(--text); }
 .imp-states.choosing .imp-st:not(.imp-pick) { opacity: .45; }
 .imp-states.choosing .imp-st.imp-pick { cursor: pointer; box-shadow: 0 0 0 1px var(--accent-ink); transition: box-shadow .2s; }
 .imp-states.choosing .imp-st.imp-pick:hover { box-shadow: 0 0 0 2px var(--accent-ink); }
-.imp-st-bak { flex-direction: column; gap: 2px; }
 .imp-st-cap { flex-direction: column; gap: 1px; }
 .imp-st-cap span { white-space: normal; }
 .imp-st-open { cursor: zoom-in; }

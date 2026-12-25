@@ -95,8 +95,6 @@ const CLOSED = Object.fromEntries(DEVICES.map((d) => [d.id, d.closed]));
 // GitHub answers and when it can't be reached, and the release only adds to
 // them (a test kit's image of a device no release carries yet)
 const CARRIED = /* carried-devices */["pixel2", "brick", "r36s", "smartpro", "g350", "smartpros", "rg35xxsp"]/* /carried-devices */;
-// The boards' groups, in the page's order (r36s.rs's BOARDS)
-const BOARD_GROUPS = { common: "Most common", other: "Other boards", clone: "Clone boards", panel: "By panel" };
 // The card's own panel, when no board is picked (r36s.rs's DEFAULT_PANEL)
 const DEFAULT_PANEL = "4";
 // A card this big is likely a drive, not a card: said on its row
@@ -6707,48 +6705,6 @@ function delAsk(list) {
 	cardChange("Delete " + what, () => { for (const x of list) delStage(card.id, x); });
 	if (window.cardToast) window.cardToast("Deleted " + what);
 }
-// One game after another, as the handheld deletes them; Stop between games
-async function delRun(said, cancel, go) {
-	const g = state.games, card = gamesCard();
-	if (!card) return;
-	// (waits for Save to Card, as every SD card change does)
-	for (const x of del.list) delStage(card.id, x);
-	del.list = [];
-	render();
-	return delClose();
-	del.running = true;
-	go.disabled = true;
-	cancel.textContent = "Stop";
-	let done = 0, bytes = 0, files = 0;
-	const failed = [];
-	for (const x of del.list) {
-		if (del.stop) break;
-		said.className = "s-said";
-		said.textContent = "Deleting " + (done + failed.length + 1) + " of " + del.list.length + ": " + x.name;
-		try {
-			const r = await invoke("card_delete", { card: card.id, tag: x.tag, folder: x.folder, file: x.file });
-			done++;
-			bytes += r.done.bytes;
-			files += r.done.failed;
-			g.cardOn.delete(ckey(x));
-			g.cardSel.delete(ckey(x));
-		} catch (e) {
-			failed.push(x.name + " (" + sentence(String(e)).replace(/\.$/, "") + ")");
-		}
-	}
-	del.running = false;
-	g.cardAsk++;
-	render();
-	said.className = "s-said" + (failed.length || files ? " bad" : "");
-	said.textContent = (done ? "Deleted " + gamesN(done) + ": " + size(bytes) + " freed." : "Nothing deleted.")
-		+ (del.stop && done + failed.length < del.list.length ? " Stopped." : "")
-		+ (files ? " " + plural(files, "file", "files") + " could not be deleted." : "")
-		+ (failed.length ? " Not deleted: " + failed.join("; ") + "." : "");
-	cancel.remove();
-	const done_ = h("button", { type: "button", class: "go", text: "Done", onclick: delClose });
-	go.replaceWith(done_);
-	done_.focus();
-}
 document.addEventListener("keydown", (e) => {
 	if (e.key !== "Escape" || $("del-veil").hidden) return;
 	e.stopImmediatePropagation();
@@ -7067,21 +7023,6 @@ function sheetRenameAsk(x) {
 		h("p", null, input, h("span", { class: "p-ext", text: ext })),
 		h("p", { class: "s-note", text: "Its box art, video, saves, states, achievements and settings on the handheld are renamed with it, so they stay linked." }),
 		h("div", null, h("span", { class: "s-said", role: "status" }), cancelBtn(), go));
-	return row;
-}
-
-// Delete: what goes with it, asked first
-function sheetDeleteAsk(x, info) {
-	// (the handheld's Delete takes its own .media; a scraped list's stay)
-	const own = (at) => !!at && at.split("/")[2] === ".media";
-	const also = [own(info.art_at) && "box art", own(info.video_at) && "video", (info.set_bytes || info.pack_bytes) && "achievements", info.saves.length && plural(info.saves.length, "save", "saves")].filter(Boolean);
-	const said = h("span", { class: "s-said", role: "status" });
-	const go = h("button", { type: "button", class: "go warn", text: "Delete", onclick: () => sheetDelete(x, said, row) });
-	const row = h("div", null,
-		h("p", null, "Delete ", h("b", { text: x.name }), " from the card?"),
-		also.length ? h("p", { class: "s-note", text: "Also deleted: its " + also.join(", ") + ", and its states." }) : null,
-		h("p", { class: "s-note", text: "As the handheld's Delete Game, at " + SAVE + ". It cannot be undone then." }),
-		h("div", null, said, cancelBtn(), go));
 	return row;
 }
 
@@ -11775,22 +11716,6 @@ function foldersText() {
 	const g = state.games;
 	if (!(g.foldersAll > 1) || g.foldersLeft == null) return "";
 	return g.foldersLeft > 1 ? " · " + g.foldersLeft + " folders left" : " · last folder";
-}
-
-function scanText(p) {
-	return scanStage(p) + foldersText();
-}
-
-function scanStage(p) {
-	if (!p || p.stage === "looking") return "Indexing your folders · " + ((p && p.files) || 0).toLocaleString() + " files found so far.";
-	// (led by the system of the game at, where the look knows it)
-	const sys = p.system ? (SHELF_NAME[p.system] || p.system) + " · " : "";
-	const of = p.total ? " · " + (p.done + 1).toLocaleString() + " of " + p.total.toLocaleString() : "";
-	if (p.stage === "reading") return sys + "Reading your games" + of + " · " + p.name;
-	if (p.stage === "checking") return sys + "Checking which games your card has already" + of;
-	if (p.stage === "media") return sys + "Finding covers and videos" + of + ". This can take a while.";
-	// multi-disc games joined, and all of them sorted by name, at once
-	return "Processing " + gamesN(p.games) + ".";
 }
 
 // How long the rest of the look's stage takes, by its pace over the last 15

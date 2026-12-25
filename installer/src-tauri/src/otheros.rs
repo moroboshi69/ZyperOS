@@ -257,6 +257,7 @@ fn member(os: Os, t: &Tree) -> String {
 
 /// Which system the card or backup at `root` comes from
 /// `labels`: the names of the card's partitions, where the card is known
+#[cfg(test)]
 pub fn detect(root: &Path, labels: &[String]) -> Detection {
     detect_in(&Source::Folder { path: root.to_path_buf() }, labels).expect("a folder always opens")
 }
