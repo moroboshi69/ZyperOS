@@ -60,7 +60,7 @@
 		shape(m, [...top, ...hem.slice().reverse()], CAPE_IN); shape(m, [...top, ...hem.slice().reverse().map(([x, y]) => [x, y - 4])], CAPE_); if (k > .5) shape(m, CAPE_TIE, CAPE_);
 	}
 	const BOW = [.7, -.46, .8, -.36], BEND = [-2.5, 0, -2.7, 0], REACH = [.05, 1.25, -.05, 1.45], FLY = [-1.4, 1.35, -1.55, 1.5];
-	const REST = { phase: 0, walk: 0, run: 0, crawl: 0, air: 0, jy: 0, jump_t: .5, squash: 1, duck: 0, pitch: 0, ear: 0, wag: 0, pant: 0, sleep: 0, shut: 0, breath: 0, bow: 0, yawn: 0, reach: 0, fly: 0, rock: 0, cape: 0, cape_fly: 0, sit: 0, spin: 0, face: 1, pawX: 0, pawY: 0, paw: 0, hindX: 0, hindY: 0, hind: 0 };
+	const REST = { phase: 0, walk: 0, run: 0, crawl: 0, air: 0, jy: 0, jump_t: .5, squash: 1, duck: 0, pitch: 0, ear: 0, wag: 0, pant: 0, sleep: 0, shut: 0, breath: 0, bow: 0, yawn: 0, reach: 0, fly: 0, rock: 0, cape: 0, cape_fly: 0, sit: 0, spin: 0, face: 1, pawX: 0, pawY: 0, paw: 0, hindX: 0, hindY: 0, hind: 0, hang: 0, pull: 0, grab: 0 };
 	const SIT_ROCK = -.5, SIT_LOW = 20.5;
 	function zyBody(h, now) {
 		g = new Uint8Array(C * R);
@@ -75,6 +75,9 @@
 		if (gw > 0 && fl <= 0) { hip -= 3 * gw * (1 - h.duck);
 			const legs = [0, 1, 2, 3].map((k) => { const o = [0, 0]; for (const [w, d] of [[wk, WALK], [rn, RUN]]) if (w > 0) { const [x, up] = step(h.phase * .5 - d.at[k], d.down, d.reach, d.lift), l = toPaw(x, LEN - d.low - bob - up - HIP[k] * rock); o[0] += l[0] * w / (wk + rn); o[1] += l[1] * w / (wk + rn); } return o; }), f = gw * (1 - h.duck);
 			turn = turn.map((v, k) => mix(v, legs[k][0], f)); bend = legs.map((l) => l[1] * f); }
+		// hanging by his fore paws from one spot: his elbows bend as he pulls himself up, one paw can let go and grab, his hind legs kick
+		const hold = [30 + LEN * (1 - .5 * h.pull), 3];
+		if (h.hang > 0) { const w = h.hang, set = (k, l) => { turn[k] = mix(turn[k], l[0], w); bend[k] = mix(bend[k], l[1], w); }; for (const k of [0, 2]) { const o = k ? h.grab : 0; set(k, toPaw(hold[0] + 26 * o - HIP[k], hold[1] + 16 * o + 2)); } for (const k of [1, 3]) { const q = sin(beat + k * PI / 2); set(k, [1.2 + .42 * q, .5 - .45 * q]); } }
 		if (bw > 0 || rc > 0) { const f = Math.min(1, bw + rc), low = lowest(turn, BEND.map((v) => v * bw), rock); hip = mix(hip, low, f); bob *= 1 - f; }
 		// sitting: his rump on the ground, his hind paws in under him, his fore legs straight down
 		if (st > 0) { rock += SIT_ROCK * st; hip = mix(hip, SIT_LOW, st); bob *= 1 - st * .6; }
@@ -98,7 +101,7 @@
 		// a cell of the outline round him
 		const s = g.slice(); for (let i = 0; i < s.length; i++) if (!s[i]) { const c = i % C; if (c && s[i - 1] || c < C - 1 && s[i + 1] || s[i - C] || s[i + C]) g[i] = OUT; }
 		const tip = at(hd, 47, 3), top = at(hd, 6, -26), chestAt = at(m, 36, -12), rump = at(m, -50, -14), rel = ([x, y]) => [x - MX, GR - 1 - y];
-		return { cells: g, eye: at(hd, 22, -4), mouth: rel(tip), crown: rel(top), chest: rel(chestAt), rump: rel(rump), at: { helmet: rel(at(hd, 9, -13)), antenna: rel(at(hd, 7, -43)), box: rel(at(m, -11, -14)), key: rel(at(m, -30, -43)), cuff: rel(at(m, HIP[2], 18)) } };
+		return { cells: g, eye: at(hd, 22, -4), grip: rel(at(m, ...hold)), mouth: rel(tip), crown: rel(top), chest: rel(chestAt), rump: rel(rump), at: { helmet: rel(at(hd, 9, -13)), antenna: rel(at(hd, 7, -43)), box: rel(at(m, -11, -14)), key: rel(at(m, -30, -43)), cuff: rel(at(m, HIP[2], 18)) } };
 	}
 	const BREATHE = 2400;
 	// ---- his robot disguise: painted boxes, each a list of [shape, color] in the place it is worn
