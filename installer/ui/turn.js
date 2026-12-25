@@ -27,6 +27,8 @@ const Turn = (() => {
 		busy = true; over0 = false; cv.style.display = "block";
 	}
 	function end() { document.documentElement.classList.remove("sw-land"); cv.style.display = "none"; g.clearRect(0, 0, cv.width, cv.height); busy = false; step = null; }
+	// (a frame that fails takes the picture off the window, the page under it, and the error goes on to be reported)
+	const frames = (f) => (now) => { try { f(now); } catch (e) { document.body.style.transform = document.body.style.opacity = ""; end(); throw e; } };
 	// (the window hidden: no frames are drawn, so it's over at once, the next page in)
 	document.addEventListener("visibilitychange", () => { if (document.hidden && step) { over0 = true; step(performance.now()); } });
 	// nothing is clicked or typed on a page on its way out
@@ -90,7 +92,7 @@ const Turn = (() => {
 			const N = 7, put = (q, im, w, h, a, al) => { q.setTransform(1, 0, 0, 1, 0, 0); q.clearRect(0, 0, D, D); q.globalAlpha = al; for (let i = 0; i < N; i++) { const x = (i / (N - 1) - .5) * a * 6.2832, c = Math.cos(x), n = Math.sin(x); q.setTransform(c, n, -n, c, D / 2, D / 2); q.drawImage(im, -w / 2, -h / 2, w, h); } };
 			put(buf[0].getContext("2d"), pic, W, H, s / N / N, .36); put(buf[1].getContext("2d"), buf[0], D, D, s / N, .36); put(buf[0].getContext("2d"), buf[1], D, D, s, .36); return buf[0];
 		};
-		const frame = (now) => {
+		const frame = frames((now) => {
 			const t = over0 ? 1 : Math.min(1, (now - t0) / T);
 			if (t >= IN && !done) {
 				// (the page itself stands still and out of sight from here: what measures itself on it is right)
@@ -120,7 +122,7 @@ const Turn = (() => {
 			g.fillStyle = "#e4e2d8"; g.fill(body);
 			g.globalAlpha = show; if (show) for (const x of parts) { g.fillStyle = x.c; g.fill(x.p); }
 			g.restore(); requestAnimationFrame(frame);
-		};
+		});
 		step = frame;
 		requestAnimationFrame(frame);
 	}
@@ -170,7 +172,7 @@ const Turn = (() => {
 		// crumbs with each mouthful
 		const rnd = (n) => { const v = Math.sin(n * 127.1 + 3.7) * 43758.5453; return v - Math.floor(v); };
 		const crumbs = (t) => { for (let b = 0; b < N9; b++) { const u = sp(t, SPIT + b * GAP, SPIT + b * GAP + .16); if (u > 0 && u < 1) for (let i = 0; i < 9; i++) { const q = b * 9 + i, a = -Math.PI / 2 + (rnd(q) - .5) * 4.6, R = (1 - (1 - u) ** 2) * big * (12 + rnd(q + 99) * 16), z = Math.max(3, big * .7 * (1 - u)); g.fillStyle = ["#E4E2D8", "#F3C84B", "#DE929E", "#7FB0E8"][q % 4]; g.fillRect(W / 2 + Math.cos(a) * R - z / 2, H / 2 + Math.sin(a) * R + u * u * 60 - z / 2, z, z); } } };
-		const frame = (now) => {
+		const frame = frames((now) => {
 			const t = over0 ? END : Math.min(END, (now - t0) / T);
 			if (t >= OUT - .015 && !next) {
 				for (const x of document.getAnimations()) if (x.effect && x.effect.getComputedTiming().endTime !== Infinity) x.finish();
@@ -198,7 +200,7 @@ const Turn = (() => {
 				if (!last) for (const o of next.list) if (o.u > 0 && o.u < 1) from(o);
 			} else him(max, 0);
 			requestAnimationFrame(frame);
-		};
+		});
 		step = frame;
 		frame(performance.now());
 	}

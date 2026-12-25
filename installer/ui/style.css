@@ -2311,6 +2311,7 @@ section[data-step=compress] #quality-card { margin: 0 0 10px; }
 .sa-table tr.sa-total > * { border-top: 1px solid var(--edge); padding-top: 8px; color: var(--text); font-weight: 600; }
 .sa-h { margin: 14px 0 4px; font-size: var(--meta); font-weight: 600; color: var(--text-dim); }
 .sa-list { margin: 0; padding-left: 18px; font-size: var(--meta); color: var(--text); max-height: 140px; overflow: auto; }
+.sa-note.warn { color: var(--warning); }
 .sa-note { margin: 12px 0 0; font-size: var(--meta); color: var(--text-dim); }
 .sa-acts { display: flex; justify-content: flex-end; align-items: center; gap: 14px; margin-top: 18px; }
 /* the pop-up's pictures: a handheld without a motor stays still; one with it buzzes, rests, and buzzes again */

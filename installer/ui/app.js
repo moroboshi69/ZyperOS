@@ -169,7 +169,7 @@ const SHELF_NAME = Object.fromEntries(SYSTEMS.map((s) => [s.tag, s.name]));
 // whose screen panel is picked
 // (a New Install's last step in Setup, the erase, is on the page of the step before it, or on Review's: setup.js)
 const atEraseNow = () => state.action === "fresh" && !!window.zAtErase && window.zAtErase();
-const trackName = (s) => s === state.step && atEraseNow() ? "Erase and install" : s === "board" && PANELS[state.device] ? "Panel" : TRACK[s];
+const trackName = (s) => s === state.step && atEraseNow() || s === "review" && state.action === "fresh" ? "Erase and install" : s === "board" && PANELS[state.device] ? "Panel" : TRACK[s];
 
 // The device picks, a card a device, from DEVICES: its picture, to scale
 // with the others (its poster, once the site's list is in: readSite()), and
@@ -1018,6 +1018,8 @@ function saveName() {
 	return state.action === "update" ? "Update Card" : state.action === "drive" ? "Copy the Update"
 		: state.action === "games" && state.session.resume ? "Resume" : "Save to Card";
 }
+// A New Install whose Review has nothing to copy or change: its last button only finishes
+const saveNothing = () => state.install && !reviewNeed() && !cardStage.length && !soundWaits();
 // A note about when a change is made carries SAVE ("…deleted at SAVE") or CLICK ("Nothing is copied until CLICK").
 // Where the footer's button is the one that makes the changes (Review), they're that button made small, a chip
 // (.btn-ref) with its name as the footer shows it: SAVE the chip, CLICK "you click" and the chip. Before it, a chip
@@ -1319,11 +1321,10 @@ function saveAsk() {
 		h("p", { class: "sa-lead", text: "This is the last step before your files are copied." }),
 		easyOver() ? h("div", { class: "what sa-over" }, h("p", { class: "line warn", text: size(basicBytes() - easyOver.free) + " larger than what the card can hold." })) : null,
 		rows.length ? h("table", { class: "s-facts sa-table" }, h("tbody", null, ...rows.map((r) => tr(r[0], r[1], size(r[2]))),
-			tr("Copied", "", size(total) + (state.games.compress ? ", before compression" : ""), "sa-total")))
+			tr("Copied", "", size(total) + (state.games.compress ? ", after compression" : ""), "sa-total")))
 			: h("p", { class: "sa-note", text: "Nothing is selected, so nothing is copied." }),
 		...list("Deleted from the card", del), ...list("Changed on the card", chg),
-		del.length || chg.length ? null : h("p", { class: "sa-note", text: "Nothing on the card is deleted or changed: ZyperOS was just installed on it." }),
-		h("div", { class: "sa-acts" }, cancel, go));
+				h("div", { class: "sa-acts" }, cancel, go));
 	saveAsk.el = h("div", { class: "cu-veil sa-veil", onclick: (e) => { if (e.target === saveAsk.el) saveAskShut(); } }, box);
 	saveAsk.key = (e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); saveAskShut(); } };
 	document.addEventListener("keydown", saveAsk.key, true);
@@ -1938,7 +1939,7 @@ function renderNow() {
 	const lockSay = state.screen === "main" && lockedTo(f) >= 0 && at > lockedTo(f) ? lockWhy() : "";
 	if ($("note-lock").textContent !== lockSay) $("note-lock").textContent = lockSay;
 	// Review: that it's the last step, a message of its own (the user, 2026-12-21: Save to Card writes it all)
-	const lastSay = state.screen === "main" && card && (state.step === "review" || state.step === "imp-review") && !gamesFirst() && !(state.step === "review" && easyOver()) ? "Last step: everything listed here is written to the card." : "";
+	const lastSay = state.screen === "main" && card && (state.step === "review" || state.step === "imp-review") && state.action !== "fresh" && !(state.step === "review" && easyOver()) ? "Last step: everything listed here is written to the card." : "";
 	if ($("note-last").textContent !== lastSay) $("note-last").textContent = lastSay;
 	$("back").classList.toggle("gone", at <= 0 || locked);
 	if (at > 0) footLabel($("back"), trackName(f[at - 1]), -1);
@@ -1955,7 +1956,10 @@ function renderNow() {
 	const review = state.step === "review" || state.step === "imp-review" || (state.step === "summary" && !state.install);
 	nextB.disabled = !!stop && !stop.reading;
 	const writes = review ? (state.action === "games" ? saveName() : state.action === "fresh" ? "Erase and Install" : state.action === "drive" ? "Copy the Update" : "Update Card") : null;
-	footLabel(nextB, writes || (f[at + 1] && trackName(f[at + 1])) || (state.install ? "Save to Card" : "Next"), 1);
+	// (to the erase, which has its own button there: nothing is erased by this one)
+	const toErase = state.action === "fresh" && !state.install && (to === "review" || to === "source" && !!window.zSourceSaid && window.zSourceSaid());
+	if (toErase) nextB.dataset.nextTip = "Next page: Erase and install. Nothing is erased yet.";
+	footLabel(nextB, writes || toErase && "Next" || (f[at + 1] && trackName(f[at + 1])) || (state.install ? saveNothing() ? "Finish" : "Save to Card" : "Next"), 1);
 	saveAt.here = !!writes; saveAt.name = writes || saveName();
 	chipsSync();
 	nextB.classList.toggle("erase", review && state.action === "fresh");
@@ -3073,12 +3077,7 @@ function renderReview(card) {
 	const left = [];
 	// A BIOS file the games selected need, neither on the card nor going
 	// on it (Add Files' BIOS panel says "Missing")
-	if (games || plan.gamesNow) for (const [b, n] of biosNeeded()) {
-		if (b.optional || !n) continue;
-		const mine = biosMine(b.key), there = biosOnCard(b.key);
-		if ((mine && mine.good && !state.games.biosSkip.has(b.key)) || (there && there.good) || biosComing(b)) continue;
-		left.push({ warn: "Missing " + biosFile(b) + " (" + b.what + "): " + plural(n, "game", "games") + " will not start." });
-	}
+	if (games || plan.gamesNow) for (const x of biosLeftSaid()) left.push({ warn: x });
 	// An update to a release older than the card's (an image file says no
 	// version: not known)
 	if (!drive && !games && !fresh && state.source !== "file" && state.release && card.version && older(state.release, card.version))
@@ -4414,6 +4413,8 @@ function addGamePaths(paths) {
 	const g = state.games;
 	const fresh = paths.filter((p) => !g.paths.includes(p));
 	if (!fresh.length) return;
+	// (the page fills with them: nothing the click opened, so not scrolled to)
+	opening?.stop();
 	g.paths = g.paths.concat(fresh);
 	scanGames();
 }
@@ -4500,7 +4501,7 @@ function basicSaid(card) {
 	const n = picked().length + biosPicks().length + (pico8Sends() ? 1 : 0) + (pmSends() ? 1 : 0) + avPicks().length;
 	if (!n) return "";
 	const room = gamesFirst() && card ? gamesRoom(card) : null;
-	const free = room ? (room.exact ? "" : "~ ") + size(room.bytes) + " for games" : card && card.free_bytes != null ? freeSaid(roomLeft(card)) : "";
+	const free = room ? (room.exact ? "" : "~ ") + size(room.bytes) + " free" : card && card.free_bytes != null ? freeSaid(roomLeft(card)) : "";
 	return (window.zCompSaid && window.zCompSaid() ? "~ " : "") + size(basicBytes()) + " to copy" + (free ? " · " + free : "")
 		+ (state.step === "summary" && state.install && state.install.how !== "done" ? " · copied once ZyperOS is installed" : "");
 }
@@ -4664,6 +4665,9 @@ $("cant").addEventListener("click", (e) => {
 		render();
 		const b = document.querySelector('#add-mode [data-mode="adv"]');
 		if (b && b.getAttribute("aria-pressed") !== "true") b.click();
+		// (the file is audio or video: its tab)
+		const tab = document.getElementById("src-av");
+		if (tab) tab.click();
 		return;
 	}
 	const b = e.target.closest(".cant-why");
@@ -5010,6 +5014,7 @@ async function avScan(k) {
 // A pick closes the pane it came from; Cancel leaves it open
 function avAdd(k, paths) {
 	if (!paths || !paths.length) return;
+	opening?.stop();
 	popClose();
 	const a = state.av;
 	a.error = "";
@@ -6721,7 +6726,7 @@ function delAsk(list) {
 	// (no question: it waits for Save to Card, in the SD card list's undo history)
 	const what = list.length === 1 ? "“" + list[0].name + "”" : list.length.toLocaleString() + " games";
 	cardChange("Delete " + what, () => { for (const x of list) delStage(card.id, x); });
-	if (window.cardToast) window.cardToast("Deleted " + what);
+	if (window.cardToast) window.cardToast(what + " will be deleted");
 }
 document.addEventListener("keydown", (e) => {
 	if (e.key !== "Escape" || $("del-veil").hidden) return;
@@ -8381,9 +8386,9 @@ function renderSpace() {
 		// amber once what's selected fills the card past 85%, red past full (the user, 2026-12-21)
 		near = !renderSpace.over && used + need > total * 0.85;
 		ease(needI, pct(used), pct(Math.min(need, free)));
-		const of = room ? (room.exact ? "" : "~ ") + size(free) + " for games" : freeSaid(free);
+		const of = room ? (room.exact ? "" : "~ ") + size(free) + " free" : freeSaid(free);
 		text = renderSpace.over ? size(need - free) + " will not fit" : of + " · " + size(need) + " selected";
-		tip = (renderSpace.over ? "Needs " + size(need) + ", " + of + ". " : "") + (room ? "Room for games on the card" : "Card space") + " and the size of what's selected, compressed"
+		tip = (renderSpace.over ? "Needs " + size(need) + ", " + of + ". " : "") + "Card space" + " and the size of what's selected, compressed"
 			+ (saved > 0 ? " · Compressing saves ~ " + size(saved) : "");
 	}
 	box.classList.toggle("over", renderSpace.over);
@@ -8401,6 +8406,8 @@ function renderSpace() {
 // handheld; asked once for each card, image and size
 function gamesRoom(card) {
 	const g = state.games;
+	// (ZyperOS on it: what is left is read from the card itself)
+	if (state.install && state.install.how === "done" && card.volume && card.free_bytes != null) return { bytes: card.free_bytes, exact: true };
 	const image = state.source === "file" && state.image ? state.image.path : null;
 	const key = [state.device, card.id, card.size_bytes, image, !!(state.prefetch && state.prefetch.ready)].join("|");
 	if (g.roomKey !== key) {
@@ -8416,6 +8423,15 @@ function gamesRoom(card) {
 	let system = 0;
 	try { system = Number(localStorage.getItem(SYSTEM_BYTES + state.device)) || 0; } catch (_) {}
 	return { bytes: Math.max(0, card.size_bytes - system), exact: false };
+}
+
+// The BIOS files the games selected need that are neither on the card nor going on it, a line each
+function biosLeftSaid() {
+	return biosNeeded().filter(([b, n]) => {
+		if (b.optional || !n) return false;
+		const mine = biosMine(b.key), there = biosOnCard(b.key);
+		return !(mine && mine.good && !state.games.biosSkip.has(b.key)) && !(there && there.good) && !biosComing(b);
+	}).map(([b, n]) => "Missing " + biosFile(b) + " (" + b.what + "): " + plural(n, "game", "games") + " will not start.");
 }
 
 // What can't be added, and why: a game no shelf is known for, a file left
@@ -9398,6 +9414,7 @@ async function begin(then) {
 		sessionMark(true);
 		state.games.lastPicks = [...picks, ...c.bare];
 		c.bios = biosPicks();
+		c.biosLeft = biosLeftSaid();
 		c.made = picks.filter((p) => (p.make === "hive" || p.make === "chd" || p.make === "zip" || p.make === "unpack") && !p.reuse).length;
 	}
 	const drive = c.action === "drive";
@@ -9539,7 +9556,7 @@ function progress(p) {
 	const job = state.job;
 	if (!job || state.screen !== "working") return;
 	// Add games: its two panels only (the bar and Zyper's lane are hidden)
-	if ((job.action === "games" || job.gamesNow) && state.queue && state.queue.length && (p.phase === "gamemake" || p.phase === "gamecopy" || p.phase === "gameart" || p.phase === "migrating")) {
+	if ((job.action === "games" || job.gamesNow) && state.queue && state.queue.length && (p.phase === "gamemake" || p.phase === "gamecopy" || p.phase === "gameart" || p.phase === "migrating" || p.phase === "avmake" || p.phase === "avcopy")) {
 		if (p.phase === "gamecopy" && p.done > 0) job.wrote = true;
 		return laneProgress(p);
 	}
@@ -9700,7 +9717,7 @@ function workWhat() {
 	const adding = state.screen === "working" && !!state.job && (state.job.action === "games" || state.job.gamesNow) && !!state.queue && state.queue.length > 0;
 	const left = FIGS["copy-figs"].all;
 	const t = !adding ? "" : compressPaused ? "Paused"
-		: size(state.queue.reduce((n, r) => n + r.bytes, 0)) + (left && left !== "…" ? " · about " + left + " left" : "");
+		: size(state.queue.reduce((n, r) => n + r.bytes, 0) + (state.job.audio || []).reduce((n, a) => n + (a.after || 0), 0)) + (left && left !== "…" ? " · about " + left + " left" : "");
 	if ($("work-what").textContent !== t) $("work-what").textContent = t;
 }
 
@@ -10542,12 +10559,17 @@ function laneTimes() {
 		setEta("make-all-eta", 0);
 		setEta("make-one-eta", 0);
 	}
-	if (cp.extras || !cp.total) return setEta("copy-all-eta", cp.extras ? 0 : Infinity);
+	// (the audio and video after the games, in the time too. A film made smaller first takes as long as it takes:
+	// said once its own speed is known)
+	const list = (state.job || {}).audio || [], av = cp.av, avLeft = list.reduce((n, a) => n + (a.after || 0), 0) - (av ? av.base + av.got : 0);
+	if (av) return setEta("copy-all-eta", avLeft <= 0 ? 0 : av.rate ? avLeft / av.rate : Infinity);
+	const avTime = avLeft <= 0 ? 0 : cp.rate && !list.some((a) => a.fit) ? avLeft / cp.rate : Infinity;
+	if (cp.extras || !cp.total) return setEta("copy-all-eta", cp.extras ? avTime : Infinity);
 	const left = cp.total - cp.done;
-	if (left <= 0) return setEta("copy-all-eta", 0);
+	if (left <= 0) return setEta("copy-all-eta", avTime);
 	if (!cp.rate) return setEta("copy-all-eta", Infinity);
 	const games = Math.max(1, q.filter((x) => x.cp !== "ok" && x.cp !== "bad" && x.cp !== "skip").length);
-	setEta("copy-all-eta", Math.max(left / cp.rate, making ? mk.left + left / games / cp.rate : 0));
+	setEta("copy-all-eta", Math.max(left / cp.rate, making ? mk.left + left / games / cp.rate : 0) + avTime);
 }
 
 // The two progresses, on their panels. Compressing's is the games to make,
@@ -10603,6 +10625,7 @@ function laneProgress(p) {
 		}
 		return renderLanesSoon();
 	}
+	if (p.phase === "avmake" || p.phase === "avcopy") return avProgress(p);
 	if (p.phase === "gameart") {
 		$("copy-all").parentElement.classList.remove("busy");
 		$("copy-all").style.width = p.done / p.total * 100 + "%";
@@ -10871,21 +10894,47 @@ function avStep(st) {
 		L.copy.avOn = true;
 		L.copy.fG = 1;
 		if (L.copy.extras) L.copy.fM = 1;
-		setEta("copy-all-eta", 0);
+		L.copy.av = { base: 0, got: 0, rate: L.copy.rate || 0, t0: performance.now(), clock: {} };
 		$("copy-head").textContent = "Audio and video";
 		figText("copy-figs", "");
 	}
 	$("copy-all").parentElement.classList.remove("busy");
 	$("copy-now").textContent = st.name;
-	$("copy-all").style.width = (st.total ? st.index / st.total * 100 : 100) + "%";
 	$("copy-one").style.width = "0";
 	if (L) {
-		L.copy.fA = st.total ? st.index / st.total : 1;
-		laneBarText("copy-all", "Audio", st.total ? Math.min(st.index + 1, st.total).toLocaleString() + " of " + st.total.toLocaleString() : "", true);
+		const list = (state.job || {}).audio || [];
+		L.copy.av.base = list.slice(0, st.index).reduce((n, a) => n + (a.after || 0), 0);
+		L.copy.av.size = (list[st.index] || {}).after || 0;
+		L.copy.av.got = 0;
+		avBar();
+		// (how many are done is counted above: here, which part it is)
+		const at = ((state.job || {}).audio || [])[Math.min(st.index, st.total - 1)];
+		laneBarText("copy-all", AV_NAME[at && at.kind] || "Audio and video", "", true);
 		laneBarText("copy-one", "", "");
-		laneRings();
 	}
 	renderLanes();
+}
+// How far the audio and video are, in bytes, as the games' bar counts them; their speed with what is made smaller first
+function avBar() {
+	const cp = state.lanes.copy, av = cp.av, list = (state.job || {}).audio || [], all = list.reduce((n, a) => n + (a.after || 0), 0), done = av.base + av.got, secs = (performance.now() - av.t0) / 1000;
+	av.rate = list.some((a) => a.fit) ? (av.base && secs > 5 ? done / secs : 0) : copyClock(av.clock, done) || av.rate;
+	cp.fA = all ? Math.min(1, done / all) : 1;
+	$("copy-all").style.width = cp.fA * 100 + "%";
+	laneTimes();
+	laneRings();
+}
+// One of them on its way (main.rs): made smaller first, in thousandths, then copied, in bytes. A song is over before its
+// bar could be read, so only a long one has its own
+function avProgress(p) {
+	const av = state.lanes.copy.av;
+	if (!av) return;
+	const make = p.phase === "avmake", f = p.total ? p.done / p.total : 1;
+	if (!make) av.got = av.size * f;
+	if (make || p.total > 5e7) {
+		$("copy-one").style.width = f * 100 + "%";
+		laneBarText("copy-one", make ? "Compressing" : "Copying", make ? Math.floor(f * 100) + "%" : sizeOf(p.done, p.total));
+	}
+	avBar();
 }
 
 function finish(f) {
@@ -10991,7 +11040,8 @@ function finish(f) {
 				: "Files Added";
 			// (changes made to the SD card: said first when they were all there was)
 			const cardLine = state.cardChangesMade && !(sent && (sent.copied || sent.audio)) ? plural(state.cardChangesMade, "SD card change made", "SD card changes made") + ". " : "";
-			say.lines = [(cardLine + parts.join(" · ")).trim(), failLine, biosLine, avLine, avAs, mediaLine, asWas, noCover].map((x) => x.trim()).filter(Boolean);
+			const made = parts.join(" · ");
+			say.lines = [cardLine, made && made.charAt(0).toUpperCase() + made.slice(1), failLine, biosLine, avLine, avAs, mediaLine, asWas, noCover].map((x) => x.trim()).filter(Boolean);
 			state.games.scan = null;
 			state.games.bios = {};
 			state.games.biosFound = [];
@@ -11075,6 +11125,8 @@ function present(f, job, sent, mig, say) {
 	const bare = e.sent && e.sent.bare || [], last = state.games.lastPicks || [], found = e.scan || state.games.scan;
 	if (e.sent && e.job && e.job.card) state.games.bare = bare.length && found ? { card: e.job.card.id, all: bare.map((i) => last[i]).filter(Boolean).map((p) => ({ path: found.games[p.id].path, pick: p })) } : null;
 	state.end = e;
+	// (its fixes were this copy's: the next one's Review starts with none)
+	window.__mkFixRes = [];
 	show("finished");
 	zEnd.present(e);
 }
@@ -11133,10 +11185,20 @@ function endGo(kind, leave) {
 		const f = flow(selected());
 		state.step = ["imp-review", "review", "summary"].find((x) => f.includes(x)) || "review";
 		show("main");
+		state.goOn = state.step;
 		render();
-		begin();
 	});
 }
+// The rest of a copy, from its finished page: it starts by itself. The files are looked through again first, since the
+// card has changed, and it starts once that is done; leaving Review meanwhile leaves it to its button
+const renderGo = render;
+render = (...a) => {
+	const r = renderGo(...a), c = selected();
+	if (!state.goOn) return r;
+	if (state.screen !== "main" || state.step !== state.goOn) state.goOn = null;
+	else if (c && !state.opening && !blocker(c)) { state.goOn = null; queueMicrotask(() => begin()); }
+	return r;
+};
 
 // Add More Files: Add Files again, for the card just done
 function endMore() {
@@ -13302,8 +13364,11 @@ function demo() {
 							if (avAt <= av.length && av.length) {
 								emit("games-step", { stage: "audio", index: avAt, total: av.length, name: avAt < av.length ? av[avAt].path.split("/").pop() : "", job: null });
 								if (avAt < av.length) {
-									sent.audio++;
 									const a = av[avAt];
+									// (a film, a tenth at a time)
+									const film = ((state.job || {}).audio || [])[avAt], big = film ? film.after : 0;
+									if (big > 1e9 && (a.tenth || 0) < 10) { a.tenth = (a.tenth || 0) + 1; emit("progress", { phase: "avcopy", done: a.tenth / 10 * big, total: big }); return setTimeout(tick, 200); }
+									sent.audio++;
 									if (a.to || a.fit) { sent.audioMade = (sent.audioMade || 0) + 1; sent.audioBytesBefore = (sent.audioBytesBefore || 0) + 3e7; sent.audioBytesAfter = (sent.audioBytesAfter || 0) + 1e7; }
 								}
 								avAt++;

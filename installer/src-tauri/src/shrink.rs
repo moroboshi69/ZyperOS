@@ -28,6 +28,8 @@
 // no smaller is remembered so (its `.same` beside where the copy would be),
 // so it is not tried again.
 
+use std::io::{BufRead, BufReader, Read};
+use std::process::Stdio;
 use std::path::{Path, PathBuf};
 
 use sha2::{Digest, Sha256};
@@ -586,6 +588,14 @@ struct Streams {
     mono: bool,
 }
 
+/// How long ffmpeg's report says its input is, in seconds ("Duration:
+/// 00:00:30.03"); None where the file does not say ("N/A")
+fn seconds(report: &str) -> Option<f64> {
+    let d = report.split("Duration: ").nth(1)?.split(',').next()?;
+    let s = d.trim().split(':').try_fold(0.0, |s, p| p.parse::<f64>().ok().map(|p| s * 60.0 + p))?;
+    (s > 0.0).then_some(s)
+}
+
 /// Streams from ffmpeg's report of its input (`ffmpeg -i`, on stderr): its
 /// "Stream #0:n...: Video: ..., 80 kb/s" and "Audio: ..., mono, ..., 64
 /// kb/s" lines, the first of each
@@ -612,16 +622,19 @@ fn streams(report: &str) -> Streams {
 /// Video `src` made smaller at `level`, kept in `cache`: the file to send
 /// (`src` itself where the copy is no smaller)
 pub fn video(src: &Path, level: VideoLevel, cache: &Path) -> Result<PathBuf, String> {
-    made(src, level.how(), &format!("x264-{}", level.name()), cache)
+    made(src, level.how(), &format!("x264-{}", level.name()), cache, &mut |_| true)
 }
 
 /// A film or an episode for the Videos part, made to fit inside `bw` by
 /// `bh` (720p, 480p, or the handheld's screen): x264's crf 23, Light's, its
 /// picture at most 900 kbit/s at 640x480 by its area, from 700 to 2,500
 /// (720p); its sound at 128 kbit/s, as Light's
-pub fn film(src: &Path, bw: u32, bh: u32, cache: &Path) -> Result<PathBuf, String> {
+///
+/// `on` is told how much of it is made, 0 to 1, and stops it by saying false
+/// ("cancelled")
+pub fn film(src: &Path, bw: u32, bh: u32, cache: &Path, on: &mut dyn FnMut(f64) -> bool) -> Result<PathBuf, String> {
     let vmax = ((900.0 * (bw * bh) as f64 / (640.0 * 480.0)) as u32).clamp(700, 2500);
-    made(src, How { bw, bh, crf: 23, vmax: Some(vmax), abr: 128 }, &format!("x264-film-{bw}x{bh}"), cache)
+    made(src, How { bw, bh, crf: 23, vmax: Some(vmax), abr: 128 }, &format!("x264-film-{bw}x{bh}"), cache, on)
 }
 
 /// How many videos video_shares makes, to know the rest by
@@ -679,14 +692,14 @@ fn sample_share(src: &Path, bytes: u64, level: VideoLevel, cache: &Path) -> Resu
     std::fs::create_dir_all(&dir).map_err(|e| format!("Making {}: {e}", dir.display()))?;
     let name: String = Sha256::digest(src.to_string_lossy().as_bytes())[..8].iter().map(|b| format!("{b:02x}")).collect();
     let to = dir.join(format!("{name}-{}.mp4", level.name()));
-    let left = encode(src, &to, level.how(), cache).and_then(|_| len(&to));
+    let left = encode(src, &to, level.how(), cache, &mut |_| true).and_then(|_| len(&to));
     if to.exists() {
         std::fs::remove_file(&to).map_err(|e| format!("Removing {}: {e}", to.display()))?;
     }
     Ok((left? as f64 / bytes.max(1) as f64).min(1.0))
 }
 
-fn made(src: &Path, how: How, tag: &str, cache: &Path) -> Result<PathBuf, String> {
+fn made(src: &Path, how: How, tag: &str, cache: &Path, on: &mut dyn FnMut(f64) -> bool) -> Result<PathBuf, String> {
     let to = kept(cache, src, tag, "mp4")?;
     if to.is_file() {
         return Ok(to);
@@ -700,7 +713,7 @@ fn made(src: &Path, how: How, tag: &str, cache: &Path) -> Result<PathBuf, String
     if part.exists() {
         std::fs::remove_file(&part).map_err(|e| format!("Removing {}: {e}", part.display()))?;
     }
-    if let Err(e) = encode(src, &part, how, cache) {
+    if let Err(e) = encode(src, &part, how, cache, on) {
         if part.exists() {
             std::fs::remove_file(&part).map_err(|r| format!("{e}; removing {}: {r}", part.display()))?;
         }
@@ -727,13 +740,14 @@ fn command(ff: &Path) -> std::process::Command {
     c
 }
 
-fn encode(src: &Path, out: &Path, how: How, cache: &Path) -> Result<(), String> {
+fn encode(src: &Path, out: &Path, how: How, cache: &Path, on: &mut dyn FnMut(f64) -> bool) -> Result<(), String> {
     let ff = ffmpeg(cache)?;
     // What the original has: ffmpeg reports its input and, given no output,
     // says so and stops. Its first picture is its first video stream that is
     // no cover (0:V, as Streams reads it)
     let o = command(&ff).args(["-nostdin", "-hide_banner", "-i"]).arg(src).output().map_err(|e| format!("Running ffmpeg: {e}"))?;
-    let had = streams(&String::from_utf8_lossy(&o.stderr));
+    let report = String::from_utf8_lossy(&o.stderr);
+    let (had, whole) = (streams(&report), seconds(&report));
     let How { bw, bh, crf, vmax, abr } = how;
     let vmax = match (vmax, had.video_kbps) {
         (Some(a), Some(b)) => Some(a.min(b)),
@@ -743,16 +757,39 @@ fn encode(src: &Path, out: &Path, how: How, cache: &Path) -> Result<(), String> 
     let k = format!("min(1,min({bw}/(iw*sar),{bh}/ih))");
     let scale = format!("scale=w='max(2,trunc(iw*sar*{k}/2)*2)':h='max(2,trunc(ih*{k}/2)*2)',setsar=1,fps='min(30,source_fps)'");
     let mut c = command(&ff);
-    c.args(["-nostdin", "-hide_banner", "-loglevel", "error", "-y", "-i"])
+    c.args(["-nostdin", "-hide_banner", "-loglevel", "error", "-progress", "pipe:1", "-stats_period", "0.5", "-y", "-i"])
         .arg(src)
         .args(["-map", "0:V:0", "-map", "0:a:0?", "-sn", "-dn", "-vf", &scale, "-c:v", "libx264", "-preset", "medium", "-crf", &crf.to_string(), "-pix_fmt", "yuv420p"]);
     if let Some(v) = vmax {
         c.args(["-maxrate", &format!("{v}k"), "-bufsize", &format!("{}k", v * 2)]);
     }
     c.args(["-c:a", "aac", "-b:a", &format!("{abr}k"), "-ac", if had.mono { "1" } else { "2" }, "-movflags", "+faststart", "-f", "mp4"]).arg(out);
-    let o = c.output().map_err(|e| format!("Running ffmpeg: {e}"))?;
-    if !o.status.success() {
-        let err = String::from_utf8_lossy(&o.stderr);
+    // Its place, twice a second, on its output; its errors read beside it, so
+    // it never waits for them to be
+    let mut run = c.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| format!("Running ffmpeg: {e}"))?;
+    let (said, mut errs) = (run.stdout.take().expect("piped"), run.stderr.take().expect("piped"));
+    let errs = std::thread::spawn(move || {
+        let mut b = Vec::new();
+        errs.read_to_end(&mut b).map(|_| b)
+    });
+    let mut stopped = false;
+    for line in BufReader::new(said).lines() {
+        let line = line.map_err(|e| format!("Running ffmpeg: {e}"))?;
+        let Some(us) = line.strip_prefix("out_time_us=") else { continue };
+        let at = us.trim().parse::<f64>().unwrap_or(0.0) / 1e6;
+        if !on(whole.map_or(0.0, |w| (at / w).clamp(0.0, 1.0))) {
+            stopped = true;
+            run.kill().map_err(|e| format!("Stopping ffmpeg: {e}"))?;
+            break;
+        }
+    }
+    let status = run.wait().map_err(|e| format!("Running ffmpeg: {e}"))?;
+    let errs = errs.join().map_err(|_| "Running ffmpeg: its errors were not read".to_string())?.map_err(|e| format!("Running ffmpeg: {e}"))?;
+    if stopped {
+        return Err("cancelled".into());
+    }
+    if !status.success() {
+        let err = String::from_utf8_lossy(&errs);
         return Err(format!("ffmpeg could not make it smaller: {}", err.lines().last().unwrap_or("")));
     }
     Ok(())
@@ -801,6 +838,9 @@ mod video_tests {
             Stream #0:0[0x1](und): Video: h264 (High) (avc1 / 0x31637661), yuv420p(progressive), 640x480 [SAR 1:1 DAR 4:3], 80 kb/s, 30 fps, 30 tbr, 15360 tbn (default)\n  \
             Stream #0:1[0x2](und): Audio: mp3 (mp3float) (mp4a / 0x6134706D), 44100 Hz, stereo, fltp, 64 kb/s (default)\n";
         assert_eq!(streams(report), Streams { video_kbps: Some(80), audio_kbps: Some(64), mono: false });
+        assert_eq!(seconds(report), Some(30.03));
+        assert_eq!(seconds("  Duration: N/A, bitrate: N/A"), None);
+        assert_eq!(seconds("  Duration: 01:02:03.50, start: 0"), Some(3723.5));
         // An MKV gives no stream's bits a second; a cover picture is no video
         let mkv = "  Stream #0:0: Video: mjpeg (Baseline), yuvj420p, 300x300, 90k tbr (attached pic)\n  \
             Stream #0:1(eng): Video: hevc (Main), yuv420p(tv), 1920x1080, SAR 1:1 DAR 16:9, 23.98 fps (default)\n  \
@@ -823,6 +863,31 @@ mod video_tests {
         std::fs::remove_dir_all(&cache).unwrap();
     }
 
+    /// film.mp4 in the folder ZYPEROS_TEST_VIDEOS names, made to fit: told
+    /// how far it is on the way, and stopped partway with nothing left of it
+    #[test]
+    #[ignore]
+    fn a_film_says_how_far_it_is_and_stops() {
+        let src = PathBuf::from(std::env::var("ZYPEROS_TEST_VIDEOS").expect("ZYPEROS_TEST_VIDEOS")).join("film.mp4");
+        let cache = std::env::temp_dir().join(format!("zyperos-film-stop-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&cache);
+        let t = std::time::Instant::now();
+        assert_eq!(film(&src, 160, 120, &cache, &mut |_| false), Err("cancelled".into()));
+        println!("stopped in {:.1?}", t.elapsed());
+        let left: Vec<_> = walk(&cache).into_iter().filter(|p| p.extension().is_some_and(|e| e == "mp4")).collect();
+        assert!(left.is_empty(), "{left:?}");
+        let (t, mut said) = (std::time::Instant::now(), Vec::new());
+        let made = film(&src, 160, 120, &cache, &mut |f| { said.push(f); true }).unwrap();
+        println!("made in {:.1?}: {said:?}", t.elapsed());
+        assert!(made != src && len(&made).unwrap() < len(&src).unwrap());
+        assert!(said.windows(2).all(|p| p[0] <= p[1]) && *said.last().unwrap() > 0.95, "{said:?}");
+        std::fs::remove_dir_all(&cache).unwrap();
+    }
+
+    fn walk(d: &Path) -> Vec<PathBuf> {
+        std::fs::read_dir(d).into_iter().flatten().flatten().flat_map(|e| if e.path().is_dir() { walk(&e.path()) } else { vec![e.path()] }).collect()
+    }
+
     /// A film in the folder ZYPEROS_TEST_VIDEOS names (film.mp4, 1280x720,
     /// and film.mkv, the same in an MKV) made to fit a 640x480 screen, its
     /// length kept; and each one's bitrate read for the page's estimate
@@ -835,7 +900,7 @@ mod video_tests {
         let _ = std::fs::remove_dir_all(&cache);
         for name in ["film.mp4", "film.mkv"] {
             let src = dir.join(name);
-            let made = film(&src, 640, 480, &cache).unwrap();
+            let made = film(&src, 640, 480, &cache, &mut |_| true).unwrap();
             assert_ne!(made, src);
             let (a, b) = (std::fs::metadata(&src).unwrap().len(), std::fs::metadata(&made).unwrap().len());
             assert!(b < a / 3, "{name}: {a} -> {b}");

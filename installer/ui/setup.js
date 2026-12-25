@@ -121,6 +121,12 @@
 		e.stopPropagation(); e.preventDefault(); if ($("next").disabled) return;
 		sfx("next"); srcUp = false; seen.add("source"); render();
 	}, true);
+	// (and Back from the erase is a step up too: the version, on this same page with games now)
+	const eraseHere = () => state.screen === "main" && state.step === "source" && atErase();
+	addEventListener("click", (e) => {
+		if (!e.target.closest || !e.target.closest("#back") || !eraseHere()) return;
+		e.stopPropagation(); e.preventDefault(); sfx("back"); srcUp = true; render();
+	}, true);
 
 	// ---- the last step: what's erased. The steps above it say the card, the version and the games
 	function eraseDraw() {
@@ -208,6 +214,7 @@
 		try {
 			const nx = $("next");
 			if (shown() && state.step === "source" && mine() && !state.install && srcUp) { footLabel(nx, "Next", 1); nx.classList.remove("erase", "dl"); nx.style.removeProperty("--fill"); nx.disabled = !!wrong("source"); if (!nx.disabled) { $("note").textContent = ""; $("note").classList.remove("warn"); } }
+			if (eraseHere()) { footLabel($("back"), TRACK.source, -1); delete $("back").dataset.tip; }
 			draw();
 		} finally { deep = false; }
 		return r;

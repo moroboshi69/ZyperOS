@@ -30,6 +30,7 @@
 .sx-row.warn .sx-i, .sx-row.warn b, .sx-miss { color: var(--warning); }
 .sx-btn { font: inherit; font-size: var(--meta); color: var(--text); background: var(--raised); border: var(--frame) solid var(--edge); border-radius: var(--radius-chip); padding: 4px 9px; cursor: pointer; }
 .sx-fix { background: var(--btn-fill); color: var(--btn-text); border-color: transparent; font-weight: 600; margin-top: 6px; }
+.sx-why { color: var(--text-dim); }
 .sx-link { font: inherit; background: none; border: 0; padding: 0; color: var(--accent-ink); cursor: pointer; text-decoration: underline; }
 /* Move to: at the end of each folder's row, in a column of its own */
 

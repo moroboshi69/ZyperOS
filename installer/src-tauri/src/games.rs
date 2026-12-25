@@ -2273,10 +2273,10 @@ impl Sent {
                   self.copied, self.bytes / 1_000_000, self.made, self.already_there, self.failed.len(),
                   if self.stopped { "; stopped" } else { "" });
         if let Some(rest) = &self.card_removed {
-            log_line!("copy: the card was taken out; {} games not sent", rest.len());
+            log_line!("copy: the card was taken out; {} games not copied", rest.len());
         }
         if let Some(rest) = &self.card_full {
-            log_line!("copy: the card is full; {} games not sent", rest.len());
+            log_line!("copy: the card is full; {} games not copied", rest.len());
         }
         let m = &self.media;
         log_line!("copy: lists: {} entries, {} covers, {} videos; {} not copied", m.entries, m.covers, m.videos, m.failed.len());
@@ -2485,6 +2485,14 @@ impl Times {
 pub fn put_file(dir: &Path, name: &str, from: &Path, check: bool) -> Result<(), String> {
     let n = std::fs::metadata(from).map_err(|e| format!("Reading {}: {e}", from.display()))?.len();
     put_all(&[(dir.to_path_buf(), name.to_string(), From::File(from), n)], &mut |_| {}, &|| false, check)
+}
+
+/// put_file for one that can be gigabytes (a film): `progress` told the bytes
+/// written so far, and stopped partway where `cancelled` says so ("cancelled",
+/// nothing of it left on the card)
+pub fn put_large(dir: &Path, name: &str, from: &Path, progress: &mut dyn FnMut(u64), cancelled: &dyn Fn() -> bool, check: bool) -> Result<(), String> {
+    let n = std::fs::metadata(from).map_err(|e| format!("Reading {}: {e}", from.display()))?.len();
+    put_all(&[(dir.to_path_buf(), name.to_string(), From::File(from), n)], progress, cancelled, check)
 }
 
 /// Files already read put onto the card together (put_all): each to a

@@ -103,7 +103,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 	const sys = (list) => (list.length > 1 ? list.length + " systems: " : "") + names(list);
 	const size = (b) => zApp.size(b);
 	const btns = '<div class="sx-btns"><button type="button" class="go" data-sx-add>Add Folders…</button><button type="button" data-sx-add>Add Files…</button></div>';
-	let whichOpen = false;
+	let whichOpen = false, whyOpen = false;
 	const draw = () => {
 		if (!zApp.state.basic) return;
 		const on = picked();
@@ -119,10 +119,11 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 				if (zApp.avOn(k, it, t)) { const c = zApp.avBecomes(k, t); n++; b += c ? c.bytes : t.bytes; f.add(it.source + "\n" + it.name); }
 			av[k] = { n, b, f: f.size };
 		}
-		const cant = zApp.cantAdd();
+		// (the audio and video that cannot play in its part too, as Review counts them)
+		const cant = [...zApp.cantAdd(), ...["music", "menu", "books", "videos"].flatMap((k) => zApp.avWont(k).map(([name, why, path]) => ({ name, why, path })))];
 		const empty = !g.paths.length && !Object.values(av).some((x) => x.f) && !bios.length;
 		const AR = w.__mkArt;
-		const key = JSON.stringify([empty, on.length, on.reduce((m, x) => m + x.bytes, 0), mediaBytes(), gsys, bios.length, msys, av, cant.length, whichOpen, g.scanning, !!g.biosLooked, zApp.mediaOf(), zApp.state.games.media, AR && [AR.on, AR.run && AR.run.at, AR.got.size, AR.miss.size]]);
+		const key = JSON.stringify([empty, on.length, on.reduce((m, x) => m + x.bytes, 0), mediaBytes(), gsys, bios.length, msys, av, cant.length, whichOpen, whyOpen, g.scanning, !!g.biosLooked, zApp.mediaOf(), zApp.state.games.media, AR && [AR.on, AR.run && AR.run.at, AR.got.size, AR.miss.size]]);
 		if (sx.dataset.key === key) return;
 		sx.dataset.key = key;
 		if (empty) {
@@ -168,7 +169,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 				rows += row(px("album"), "Album art", what, `${have} of ${al.length} ${al.length === 1 ? "album" : "albums"}`, "Each album's folder" + (!A.on && need ? `<br><button type="button" class="sx-btn" data-sx-art>Download album art</button>` : ""));
 			}
 		}
-		if (cant.length) rows += row(px("cant-copy"), "Cannot be copied", names(cant.map((x) => x.name), 2), unit(cant.length, "file", "files"), '<button type="button" class="sx-btn">Why?</button>', "bad");
+		if (cant.length) rows += row(px("cant-copy"), "Cannot be copied", whyOpen ? cant.map((x) => esc(x.name) + '<br><span class="sx-why">' + esc(sentence(x.why.charAt(0).toUpperCase() + x.why.slice(1))) + "</span>").join("<br>") : names(cant.map((x) => x.name), 2), unit(cant.length, "file", "files"), `<button type="button" class="sx-btn" data-why aria-expanded="${whyOpen}">${whyOpen ? "Hide" : "Why?"}</button>`, "bad");
 		// (drawn before: its table only. Compress files' row stays as it is, its slider maybe held)
 		const list = sx.querySelector(".sx-list");
 		if (list) { const n = d.createElement("div"); n.className = "sx-list"; n.innerHTML = rows; list.replaceWith(n); return; }
@@ -176,6 +177,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		sx.querySelector(".sx-list").before(w.zCompRow());
 	};
 	sx.addEventListener("click", async (e) => {
+		if (e.target.closest("[data-why]")) { whyOpen = !whyOpen; draw(); return; }
 		if (e.target.closest("[data-which]")) { whichOpen = !whichOpen; draw(); return; }
 		if (e.target.closest("[data-sx-bios]")) { (zApp.$("bios-look").click()); return; }
 		const bp = e.target.closest("[data-sx-pick]");
@@ -686,7 +688,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		const conv = [], cant = [];
 		for (const k of zApp.AV_KINDS) for (const it of zApp.avItems(k)) for (const t of it.tracks) if (t.wont && zApp.avOn(k, it, t)) (t.converts ? conv : cant).push({ name: nm(t.rel || t.path), note: it.name });
 		if (conv.length) out.push({ where: "This computer", what: "Some songs cannot be played on the handheld", unit: ["song", "songs"], note: "The copies on the SD card are converted. The originals are not changed.",
-			items: conv, fixes: [["Convert " + (conv.length === 1 ? "it" : "all " + conv.length) + " to MP3", "Converted to MP3 when copied"]] });
+			items: conv, fixes: [["Convert " + (conv.length === 1 ? "it" : "all " + conv.length) + " to MP3", "Converted to MP3 when copied"]], agreed: true });
 		if (cant.length) out.push({ where: "This computer", what: "Some files cannot be played on the handheld", unit: ["file", "files"], items: cant,
 			none: "These files cannot be converted. Deselect them, or move them to another type in Audio and Video." });
 		const ca = zApp.cantAdd();
@@ -743,6 +745,8 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		const sm = row.querySelector(".mk-px-fn small"); if (sm) { sm.textContent = fail; sm.classList.add("mk-px-failed"); }
 		row.classList.add("mk-px-fail"); shove(row);
 	};
+	// (changes waiting for Save to Card, made by a fix that is taken back)
+	const unstageFrom = (list) => zApp.cardChange("undo a fix", () => { for (const c of list) { const k = cardStage.indexOf(c); if (k >= 0) cardStage.splice(k, 1); } });
 	const fixer = () => {
 		zApp.popClose();
 		if (d.getElementById("mk-px")) return;
@@ -765,11 +769,11 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 				card.classList.remove("must");
 				// (nothing to fix, or both copies kept: neither is left for later)
 				const wait = steps.filter((st, k) => !res[k] && !st.none && !st.dup && !st.must).length, stop = steps.some((st, k) => st.must && !res[k]), hive = steps.some((st, k) => st.ways && res[k]) ? zApp.picked().filter((x) => x.make === "hive").length : 0;
-				body.innerHTML = `<p class="mk-px-what">Done</p><p class="mk-px-sum">${[stop && "1 must be fixed", fixed && fixed + " fixed", wait && wait + " to fix later"].filter(Boolean).join(" · ")}</p>
+				body.innerHTML = `<p class="mk-px-what">${stop ? "Not fixed yet" : "Done"}</p><p class="mk-px-sum">${[stop && "1 must be fixed", fixed && fixed + " fixed", wait && wait + " to fix later"].filter(Boolean).join(" · ")}</p>
 					<div class="mk-px-list">${steps.map((st, k) => `<div class="mk-px-f"><span class="mk-px-fn"><b>${esc(st.what)}</b><small>${[st.must ? "" : st.where, pxCount(st)].filter(Boolean).join(" · ")}</small></span><span class="mk-px-out${res[k] && res[k].fixed ? " ok" : res[k] && res[k].failed ? " bad" : ""}">${res[k] ? esc(res[k].text) : st.must ? "Must be fixed" : st.dup ? "Both kept" : st.none ? "Skipped" : "Fix later"}</span><span class="mk-px-mark ${res[k] && res[k].failed ? "bad" : res[k] && res[k].fixed ? "ok" : "skip"}" aria-hidden="true">${res[k] && res[k].failed ? "✕" : res[k] && res[k].fixed ? "✓" : "–"}</span></div>`).join("")}</div>
 					${hive ? `<div class="mk-px-hive">${w.zProblemTri}<span>${hive === 1 ? "1 game will be a .hive file. It plays" : hive.toLocaleString() + " games will be .hive files. They play"} only in the Beehive cores, which are only in some versions of ZyperOS. Keep your originals.</span></div>` : ""}
 					${steps.some((st, k) => st.where === "SD card" && res[k]) ? `<p class="mk-px-note">Nothing on the SD card is changed until after Review.</p>` : ""}
-					<div class="mk-px-foot"><button type="button" class="mk-px-back">‹ Back</button><span></span><button type="button" class="go mk-px-done">Done</button></div>`;
+					<div class="mk-px-foot"><button type="button" class="mk-px-back">‹ Back</button><span></span><button type="button" class="go mk-px-done">${stop ? "Close" : "Done"}</button></div>`;
 				body.querySelector(".mk-px-back").onclick = () => go(-1);
 				body.querySelector(".mk-px-done").onclick = close;
 				return;
@@ -823,7 +827,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 					return;
 				}
 				if (btn.dataset.act === "addbios") {
-					w.zAddBios().then((ok) => { if (!box.isConnected) return; const left = biosMissing(); if (ok && !left.length) return zFix(() => done(btn.dataset.t)); if (ok) { const now = w.zProblems().find((x) => x.where === "BIOS"); if (now) { steps[i] = now; swap(1); return; } } btn.focus({ preventScroll: true }); });
+					w.zAddBios().then((ok) => { if (!box.isConnected) return; const left = biosMissing(); if (ok && !left.length) return zFix(() => done(btn.dataset.t)); if (ok) { const now = w.zProblems().find((x) => x.where === "BIOS"); if (now) { if (now.items.length === st.items.length) toast("Added. The missing file is still needed."); steps[i] = now; swap(1); return; } } btn.focus({ preventScroll: true }); });
 					return;
 				}
 				// the Make .m3u pane, one game at a time; the step is fixed once the last is made, Cancel leaves it as it was
@@ -835,11 +839,16 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 				// each missing file chosen in turn, added to the card at Save to Card; Cancel on one leaves the step as it was
 				if (btn.dataset.act === "missing") {
 					(async () => {
+						// (gone back to: the files chosen are let go again)
+						const was = st.games.map((x) => [x, x.missing]), had = st.undo;
+						st.undo = () => { if (had) had(); for (const [x, m] of was) x.missing = m; unstageFrom(mine); };
+						const mine = [];
 						for (const x of st.games) for (const name of [...x.missing]) {
 							const path = await zApp.invoke("pick_missing_file", { name }).catch((err) => { toast(String(err)); return null; });
 							if (!path) { btn.focus({ preventScroll: true }); return; }
 							const card = zApp.gamesCard().id, { folder, file } = x;
 							zApp.stageCard("Add “" + name.split("/").pop() + "” to “" + x.name + "”", ["card_add_missing", { card, folder, file, name }]);
+							mine.push(cardStage[cardStage.length - 1]);
 							x.missing = x.missing.filter((n) => n !== name);
 						}
 						zApp.render();
@@ -850,11 +859,15 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 				// each .m3u made at Save to Card, with its discs moved in beside it
 				if (btn.dataset.act === "m3umake") {
 					const card = zApp.gamesCard().id;
-					for (const p of st.m3uMake) zApp.stageCard("Make “" + p.game + ".m3u” of " + p.discs.length + " discs", ["card_make_m3u", { card, system: p.tag, name: p.game, discs: p.discs }]);
+					const mine = [];
+					st.undo = () => unstageFrom(mine);
+					for (const p of st.m3uMake) { zApp.stageCard("Make “" + p.game + ".m3u” of " + p.discs.length + " discs", ["card_make_m3u", { card, system: p.tag, name: p.game, discs: p.discs }]); mine.push(cardStage[cardStage.length - 1]); }
 				}
 				// the copy chosen stays selected, the others don't
 				if (btn.dataset.act === "dup") {
 					const k = +((body.querySelector('input[name="mk-px-dup"]:checked') || {}).value || 0), g = zApp.state.games;
+					const was = st.ids.filter((id) => g.on.has(id));
+					st.undo = () => { for (const id of was) g.on.add(id); zApp.render(); };
 					st.ids.forEach((id, j) => { if (j === k) g.on.add(id); else { g.on.delete(id); g.sel.delete(id); } });
 					zApp.render();
 				}
@@ -867,7 +880,8 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 			const st = steps[i];
 			logPage("fixer: " + st.where + ": " + st.what + " (" + st.items.length + "): " + (t ? (one >= 0 ? "one fixed: " : "fixed: ") + t : "left for later"));
 			// gone through: not counted again until it changes
-			if (one < 0 || one + 1 >= st.items.length) w.zProblemLater(st, !t && !oneRes.some(Boolean));
+			// (`agreed`: the copy does it, so nothing on the page changes: not asked again)
+			if (one < 0 || one + 1 >= st.items.length) w.zProblemLater(st, !!t === !!st.agreed && !oneRes.some(Boolean) || !t && !oneRes.some(Boolean));
 			if (one >= 0) {
 				oneRes[one] = t;
 				if (one + 1 < st.items.length) { one++; return swap(1); }
@@ -884,7 +898,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		const go = (dir) => {
 			if (one > 0) { one--; return swap(-1); }
 			if (one === 0) { one = -1; return swap(-1); }
-			if (i > 0) { i--; res[i] = null; w.zProblemLater(steps[i], false); pub(); swap(-1); }
+			if (i > 0) { i--; res[i] = null; if (steps[i].undo) { steps[i].undo(); steps[i].undo = null; } w.zProblemLater(steps[i], false); pub(); swap(-1); }
 		};
 		// a step's change: the old words fade out quickly, the window's height eases to the new step's, the new words
 		// slide in from the side they come from (on the shared spring)
@@ -2974,7 +2988,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 			else list.splice(list.indexOf(it), 1);
 		}
 		});
-		hl.card.clear(); redrawCard(); mvToast("Deleted " + one, "card", "undo");
+		hl.card.clear(); redrawCard(); mvToast(one + " will be deleted", "card", "undo");
 	};
 	// the card's highlighted games: the app's own Delete sheet, for them
 	const gamesDelete = () => ((() => { const g = zApp.state.games, list = (g.cardGames || []).filter((x) => g.cardSel.has(zApp.ckey(x))); if (list.length) zApp.delAsk(list); })());
@@ -3428,7 +3442,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		let row = d.getElementById("mk-rv-art");
 		if (!n) { if (row) row.remove(); return; }
 		if (!row) { row = d.createElement("div"); row.id = "mk-rv-art"; row.className = "sum-row"; }
-		const html = `<span class="sum-k"><img class="px sum-px" src="px/boxart.png" width="20" height="20" alt="">Artwork</span><span class="sum-v" data-tip="Box art, album art and posters. Where there are several matches, the first is used.">Downloaded during install</span><span class="sum-s">${n === 1 ? "1 item" : n + " items"}</span>`;
+		const html = `<span class="sum-k"><img class="px sum-px" src="px/boxart.png" width="20" height="20" alt="">Artwork</span><span class="sum-v" data-tip="Box art, album art and posters. Where there are several matches, the first is used.">Downloaded while copying</span><span class="sum-s">${n === 1 ? "1 item" : n + " items"}</span>`;
 		if (row.innerHTML !== html) row.innerHTML = html;
 		if (row.parentElement !== tb || tb.lastElementChild !== row) tb.append(row);
 	};

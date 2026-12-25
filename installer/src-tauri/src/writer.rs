@@ -583,6 +583,10 @@ pub enum Progress {
     /// Add games: games made into a .hive, .chd or .zip first, in
     /// thousandths of each game
     GameMake { done: u64, total: u64 },
+    /// Add games: one audio or video file made smaller first (thousandths
+    /// of it), then copied (its bytes)
+    AvMake { done: u64, total: u64 },
+    AvCopy { done: u64, total: u64 },
     /// Add games: covers fetched and put on the card, in games (art.rs)
     GameArt { done: u64, total: u64 },
 }

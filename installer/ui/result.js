@@ -27,7 +27,7 @@ function endOf(say, f, job, sent, mig) {
 	if (updated && f.ok) put("Kept", "games, music and saves", "Nothing was changed");
 	if (f.ok && job.written && tiles.length < 6) put(size(job.written), job.action === "drive" ? "copied" : "written", "");
 	const known = tiles.length;
-	if (time && known < (f.ok ? 2 : 1)) put(time, f.ok ? "start to finish" : "before it stopped");
+	if (time && f.ok && known < 2) put(time, "start to finish");	// (one that stopped has it under its title)
 	const end = { ok: !!f.ok, calm: !!f.cancelled, title: say.title, device: job.device, hh, flash, loud: false, time, points: 0, tiles: tiles.slice(0, bad.length ? 4 : 6), rows: [], again: false, details: say.lines, notes: say.notes, more: false, problem: null,
 		eject: state.finishedEject, cardId: card && card.id };
 	end.points = Math.min(500, 25 + 5 * (s.copied || 0)) * (f.ok ? 1 : 0);
@@ -45,11 +45,16 @@ function endOf(say, f, job, sent, mig) {
 	if (f.ok) {
 		const n = s.copied || 0;
 		end.sub = [bad.length ? plural(bad.length, "file was not copied", "files were not copied") : mig && mig.copied ? "Copied from " + window.zFrom() + " to your " + hh + " card" : n && !job.installed ? gamesN(n) + " copied to your " + hh + " card" : "Your " + hh + " card is ready", time].filter(Boolean).join(" · ");
+		// (not all of it went on: not titled as though it did)
+		if (bad.length && /^Files /.test(end.title)) end.title = "Some Files Were Not Copied";
 		end.rows = bad; end.again = at.length > 0 && !!say.scan;
 		end.more = !flash && !job.later;
 		const last = job.action === "drive" ? ["Install the update", "Open MENU > System Update, choose Install, then Restart Now."]
 			: flash ? ["Play", "The games are on their systems' shelves."]
 			: ["Turn it on", job.later ? "The first start sets up the card in about a minute." : end.tally.install ? "It starts directly into ZyperOS's setup." : updated ? "The games, music and saves are kept." : "The games are on their systems' shelves."];
+		// (a game that needs a BIOS file the card has not: said before it's tried)
+		const need = job.biosLeft || [];
+		if (need.length && job.action !== "drive") last[1] = need[0] + (need.length > 1 ? " " + plural(need.length - 1, "more BIOS file is", "more BIOS files are") + " missing." : "");
 		end.steps = [flash ? ["Eject the Flash Drive", "Before you unplug the cable"] : ["Eject the card", "Before you remove it"], flash ? ["Unplug the cable", "Then your " + hh + " can use the card again"] : ["Insert it in your " + hh, "With the handheld turned off"], last];
 		return end;
 	}
@@ -59,12 +64,17 @@ function endOf(say, f, job, sent, mig) {
 	end.sub = [all && sent ? n0(s.copied || 0) + " of " + gamesN(all) + ((s.copied || 0) === 1 ? " was copied" : " were copied") : f.cancelled ? "You stopped it" : "", time && "after " + time].filter(Boolean).join(" · ");
 	if (rest.length && end.tiles.length < 6) end.tiles.push([n0(rest.length), rest.length === 1 ? "game not copied" : "games not copied", size(rest.reduce((n, i) => n + (games[i] ? games[i].bytes : 0), 0)), f.cancelled ? "" : "warn"]);
 	if (full && end.card()) end.tiles.push([size(end.card().free), "free on the card", size(end.card().total) + " card", ""]);
+	// (the audio and video come after the games: those not reached, said with them)
+	const avLeft = Math.max(0, audio.length - (s.audio || 0) - (s.audioThere || 0) - (s.audioFailed || []).length), avSaid = avLeft ? plural(avLeft, "audio or video file", "audio and video files") : "";
+	if (avLeft && end.tiles.length < 6) end.tiles.push([n0(avLeft), avLeft === 1 ? "audio or video file not copied" : "audio and video files not copied", size(audio.slice(audio.length - avLeft).reduce((n, a) => n + a.after, 0)), f.cancelled ? "" : "warn"]);
 	// (every game there, their covers and videos cut short)
-	const bare = (s.bare || []).length, none = !rest.length && bare, bareSaid = "Every game was copied. Box art and videos were not copied for " + gamesN(bare) + ".";
+	const bare = (s.bare || []).length, none = !rest.length && bare, avOnly = !rest.length && !bare && avLeft, bareSaid = "Every game was copied. Box art and videos were not copied for " + gamesN(bare) + ".";
 	end.problem = none && (gone || f.cancelled) ? { kind: gone ? "removed" : "rest", head: gone ? "Insert the card again" : "Box art and videos are still to copy", say: bareSaid, go: say.scan || gone ? "Copy the Remaining Files" : "" }
-		: gone ? { kind: "removed", head: "Insert the card again", say: (gone.length === 1 ? "1 game was not copied yet: " : gamesN(gone.length) + " were not copied yet: ") + names(gone) + ".", go: "Copy the Remaining Games" }
-		: full ? { kind: "full", head: gamesN(full.length) + (full.length === 1 ? " does not fit" : " do not fit"), say: "There is no room left on the card for " + names(full) + ".", go: "Make Room…" }
-		: f.cancelled && stop.length ? { kind: "rest", head: gamesN(stop.length) + (stop.length === 1 ? " is" : " are") + " still to copy", say: "A game cut short leaves nothing behind. Not copied: " + names(stop) + ".", go: say.scan ? "Copy the Remaining Games" : "" }
+		: avOnly && (gone || f.cancelled) ? { kind: gone ? "removed" : "rest", head: gone ? "Insert the card again" : avSaid + " still to copy", say: gone ? avSaid + " not copied." : games.length ? "Every game was copied." : "", go: "Copy the Remaining Files" }
+		: gone ? { kind: "removed", head: "Insert the card again", say: (gone.length === 1 ? "1 game was not copied yet: " : gamesN(gone.length) + " were not copied yet: ") + names(gone) + (avSaid ? ", and " + avSaid : "") + ".", go: avSaid ? "Copy the Remaining Files" : "Copy the Remaining Games" }
+		: full && avOnly ? { kind: "full", head: avSaid + (avLeft === 1 ? " does not fit" : " do not fit"), say: "There is no room left on the card.", go: "Make Room…" }
+		: full ? { kind: "full", head: gamesN(full.length) + (full.length === 1 ? " does not fit" : " do not fit"), say: "There is no room left on the card for " + names(full) + (avSaid ? ", and " + avSaid + " after them" : "") + ".", go: "Make Room…" }
+		: f.cancelled && stop.length ? { kind: "rest", head: gamesN(stop.length) + (stop.length === 1 ? " is" : " are") + " still to copy", say: "A game cut short leaves nothing behind. Not copied: " + names(stop) + (avSaid ? ", and " + avSaid : "") + ".", go: say.scan ? avSaid ? "Copy the Remaining Files" : "Copy the Remaining Games" : "" }
 		: { kind: "failed", head: say.head, say: say.what, go: f.cancelled ? "" : "Try Again" };
 	Object.assign(end.problem, p);
 	return end;

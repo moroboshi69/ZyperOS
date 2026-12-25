@@ -3180,7 +3180,7 @@ fn av_make(pick: &audio::Pick, cache: &Path, cancelled: &dyn Fn() -> bool) -> Re
     std::mem::forget(old_av_read(pick)?);
     let src = Path::new(&pick.path);
     match (pick.kind, pick.to, pick.fit) {
-        (audio::Kind::Videos, _, Some((w, h))) => shrink::film(src, w, h, cache).map(|p| p != src),
+        (audio::Kind::Videos, _, Some((w, h))) => shrink::film(src, w, h, cache, &mut |_| !cancelled()).map(|p| p != src),
         (audio::Kind::Videos, ..) => Ok(false),
         (_, Some(to), _) => audioconv::make(src, to, pick.must_convert(), cache, cancelled).map(|p| p.is_some()),
         _ => Ok(false),
@@ -4044,14 +4044,15 @@ fn send_games(
         if !av.is_empty() {
             av_ahead_stop();
         }
+        // (Pause holds these too, partway through a file, as it holds a game)
         for (k, pick) in av.iter().enumerate() {
-            if stopped() {
+            if held() {
                 break;
             }
             let name = Path::new(&pick.path).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
             // (an old card's song or video, read here for its copy: let go once copied)
-            let held = old_av_read(pick);
-            let r = held.as_ref().map(|_| ()).map_err(Clone::clone).and_then(|()| audio::plays(pick)).and_then(|()| audio::place(&volume, pick)).and_then(|(dir, file)| {
+            let old = old_av_read(pick);
+            let r = old.as_ref().map(|_| ()).map_err(Clone::clone).and_then(|()| audio::plays(pick)).and_then(|()| audio::place(&volume, pick)).and_then(|(dir, file)| {
                 let src = Path::new(&pick.path);
                 let bytes = std::fs::metadata(src).map_err(|e| format!("Reading {}: {e}", pick.path))?.len();
                 step(GamesStep { stage: "audio", index: k, total: av.len(), name: name.clone(), job: None, music: None, sizes: None, bytes: Some(bytes), of: None, to: None });
@@ -4062,9 +4063,14 @@ fn send_games(
                 let made: Option<PathBuf> = match (pick.kind, pick.to, pick.fit, cache) {
                     (audio::Kind::Videos, _, Some((w, h)), Some(c)) => {
                         let _bg = Background::now();
-                        match shrink::film(src, w, h, c) {
+                        let r = shrink::film(src, w, h, c, &mut |f| {
+                            tell(writer::Progress::AvMake { done: (f * 1000.0) as u64, total: 1000 });
+                            !held()
+                        });
+                        match r {
                             Ok(p) if p != src => Some(p),
                             Ok(_) => None,
+                            Err(e) if e == "cancelled" => return Err(e),
                             Err(e) => {
                                 sent.audio_as_they_were.push((name.clone(), e));
                                 None
@@ -4074,7 +4080,7 @@ fn send_games(
                     (audio::Kind::Videos, ..) => None,
                     (_, Some(to), _, Some(c)) => {
                         let _bg = Background::now();
-                        match audioconv::make(src, to, must, c, &stopped) {
+                        match audioconv::make(src, to, must, c, &held) {
                             Ok(p) => p,
                             Err(e) if e == "cancelled" || must => return Err(e),
                             Err(e) => {
@@ -4107,7 +4113,7 @@ fn send_games(
                     return Err("The card is full.".into());
                 }
                 std::fs::create_dir_all(&dir).map_err(|e| format!("Making {} on the card: {e}", dir.display()))?;
-                put(&dir, &file, from)?;
+                games::put_large(&dir, &file, from, &mut |n| tell(writer::Progress::AvCopy { done: n, total: out }), &held, check)?;
                 av_extras(&volume, pick, &dir, &file, &put)?;
                 if let Some(m) = &made {
                     sent.audio_made += 1;
@@ -4130,13 +4136,16 @@ fn send_games(
                 Ok(true) => sent.audio += 1,
                 Ok(false) => sent.audio_there += 1,
                 Err(e) if e == "cancelled" => break,
-                Err(e) => {
-                    let full = e == "The card is full.";
-                    sent.audio_failed.push((name, e));
-                    if full {
-                        break;
-                    }
+                // (gone or full: none after it goes either, and the page says why)
+                Err(_) if !volume.is_dir() => {
+                    sent.card_removed = Some(Vec::new());
+                    break;
                 }
+                Err(e) if e == "The card is full." => {
+                    sent.card_full = Some(Vec::new());
+                    break;
+                }
+                Err(e) => sent.audio_failed.push((name, e)),
             }
         }
         if !av.is_empty() {
@@ -4146,7 +4155,7 @@ fn send_games(
         // goes on, beside each (art.rs, place)
         let total = card_art.len() as u64;
         for (done, a) in card_art.iter().enumerate() {
-            if stopped() {
+            if stopped() || sent.card_removed.is_some() || sent.card_full.is_some() {
                 break;
             }
             tell(writer::Progress::GameArt { done: done as u64, total });
@@ -4160,6 +4169,10 @@ fn send_games(
         }
         if total > 0 {
             tell(writer::Progress::GameArt { done: total, total });
+        }
+        // Stopped among these, after the last game: stopped all the same
+        if stopped() && sent.card_removed.is_none() && sent.card_full.is_none() {
+            sent.stopped = true;
         }
     }
     if keep.is_none() {
@@ -4352,6 +4365,8 @@ fn start(app: AppHandle, running: State<Running>, card: String, size: u64, devic
                 writer::Progress::GameCopy { done, total } => ("gamecopy", done, total),
                 writer::Progress::GameMake { done, total } => ("gamemake", done, total),
                 writer::Progress::GameArt { done, total } => ("gameart", done, total),
+                writer::Progress::AvMake { done, total } => ("avmake", done, total),
+                writer::Progress::AvCopy { done, total } => ("avcopy", done, total),
                 writer::Progress::Migrating { done, total } => ("migrating", done, total),
             };
             // A stage's first word always gets through: the screen tells a
@@ -4407,9 +4422,9 @@ fn start(app: AppHandle, running: State<Running>, card: String, size: u64, devic
                         if sent.stopped {
                             Err("cancelled".into())
                         } else if sent.card_removed.is_some() {
-                            Err("The card was taken out before every game was on it.".into())
+                            Err("The card was taken out before every file was on it.".into())
                         } else if sent.card_full.is_some() {
-                            Err("The card is full: not every game fit on it.".into())
+                            Err("The card is full: not every file fit on it.".into())
                         } else {
                             Ok(())
                         }
@@ -4980,6 +4995,45 @@ mod tests {
             return (did.into_inner().unwrap(), sent, top);
         }
         (did.into_inner().unwrap(), sent, top)
+    }
+
+    /// Three songs onto a card that is a folder, `at` run at each of the progress's words
+    fn a_send_of_songs(name: &str, at: &(dyn Fn(&std::path::Path, u64, u64, &std::sync::atomic::AtomicBool) + Sync)) -> (super::games::Sent, std::path::PathBuf) {
+        use super::*;
+        let top = std::env::temp_dir().join(format!("zyperos-songs-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&top);
+        let (src, card) = (top.join("src"), top.join("card"));
+        std::fs::create_dir_all(&src).unwrap();
+        std::fs::create_dir_all(card.join("Roms")).unwrap();
+        let av: Vec<audio::Pick> = ["1.mp3", "2.mp3", "3.mp3"].iter().map(|n| {
+            std::fs::write(src.join(n), vec![5u8; 5 << 20]).unwrap();
+            serde_json::from_value(serde_json::json!({ "kind": "music", "path": src.join(n), "dest": "Album", "rel": n })).unwrap()
+        }).collect();
+        let cancel = AtomicBool::new(false);
+        let mut progress = |p: writer::Progress| if let writer::Progress::AvCopy { done, total } = p { at(&card, done, total, &cancel) };
+        let sent = send_games(&card, &[], &[], &[], &av, Some(&top.join("made")), None, &MediaPlan { lists: Vec::new(), games_in: Vec::new(), want: Default::default() }, true, false, &mut progress, &|_| {}, &cancel).unwrap();
+        (sent, top)
+    }
+
+    #[test]
+    fn a_stop_partway_through_a_song_is_a_stop() {
+        let n = std::sync::atomic::AtomicUsize::new(0);
+        let (sent, top) = a_send_of_songs("stop", &|_, done, total, cancel| {
+            // (halfway into the second)
+            if done == total { n.fetch_add(1, std::sync::atomic::Ordering::SeqCst); }
+            if n.load(std::sync::atomic::Ordering::SeqCst) == 1 && done == total / 5 * 2 { cancel.store(true, std::sync::atomic::Ordering::SeqCst); }
+        });
+        assert!(sent.stopped && sent.audio == 1 && sent.audio_failed.is_empty(), "{sent:?}");
+        let on: Vec<_> = std::fs::read_dir(top.join("card/Music/Album")).unwrap().flatten().map(|e| e.file_name().into_string().unwrap()).collect();
+        assert_eq!(on, ["1.mp3"], "nothing of the one cut short is left");
+        std::fs::remove_dir_all(&top).unwrap();
+    }
+
+    #[test]
+    fn a_card_taken_out_among_the_songs_is_said_once() {
+        let (sent, top) = a_send_of_songs("out", &|card, done, total, _| if done < total && card.exists() { std::fs::remove_dir_all(card).unwrap() });
+        assert!(sent.card_removed.is_some() && !sent.stopped && sent.audio == 0 && sent.audio_failed.is_empty(), "{sent:?}");
+        std::fs::remove_dir_all(&top).unwrap();
     }
 
     #[test]

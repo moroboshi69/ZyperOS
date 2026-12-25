@@ -66,7 +66,7 @@
 		const j = state.job || {}, s = state.games.copied, m = state.migrated, i = state.install, md = s && s.media;
 		const osOn = !!(j.installed || j.updated || i && (i.over || i.how === "done") || j.action === "games" && R && R.os || f.ok && j.action !== "games");
 		const over = { t: Date.now(), ok: !!f.ok, cancelled: !!f.cancelled, os: osOn, bad: [...(s && s.failed || []), ...(s && s.biosFailed || []), ...(s && s.audioFailed || []), ...(md && md.failed || [])],
-			said: [s && s.copied ? gamesN(s.copied) : "", s && s.audio ? plural(s.audio, "audio or video file", "audio and video files") : "", m && m.copied ? plural(m.copied, "migrated file", "migrated files") : "", s && s.bytes ? size(s.bytes) : ""].filter(Boolean).join(" · ") || (s && s.alreadyThere ? "Already on the card" : "Copied") };
+			said: [s && s.copied ? gamesN(s.copied) : "", s && s.audio ? plural(s.audio, "audio or video file", "audio and video files") : "", m && m.copied ? plural(m.copied, "migrated file", "migrated files") : "", s && s.bytes ? size(s.bytes + (j.audio || []).slice(0, (s.audio || 0) + (s.audioThere || 0)).reduce((n, a) => n + (a.after || 0), 0)) : ""].filter(Boolean).join(" · ") || (s && s.alreadyThere ? "Already on the card" : "Copied") };
 		const was = R; if (was) was.next = over;
 		return fn(f);
 	};

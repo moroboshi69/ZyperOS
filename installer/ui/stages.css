@@ -400,6 +400,8 @@ body.mig-flow-cz #mk-cz-free { display: none !important; }
 .wf-w::after { background: var(--accent); transform: scaleY(0); transform-origin: 50% 0; transition: transform 640ms var(--spring, ease), opacity .26s; } .wf-step.done .wf-w::after { transform: none; }
 .wf-step:not(:has(~ .wf-step:not(.wf-off))) .wf-w::before, .wf-step:not(:has(~ .wf-step:not(.wf-off))) .wf-w::after { opacity: 0; }
 .wf-in > :last-child { margin-bottom: 6px; }
+/* (the card being opened: nothing on the page can be changed) */
+#main[inert] .wf-ch { opacity: 0; } .wf-ch { transition: opacity .26s; }
 @media (max-width: 700px) { .wf-step.on .wf-w::before, .wf-step.on .wf-w::after { top: auto; height: 16px; } }
 @media (prefers-reduced-motion: reduce) { .wf-w::before, .wf-w::after { transition: none; } }
 .wf-step { grid-template-columns: minmax(0, 1fr); }

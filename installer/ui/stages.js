@@ -97,14 +97,15 @@
 	renderSummary = (card) => {
 		sum0(card);
 		if (state.step !== "summary") return;
-		const adv = !state.basic && gamesFirst();
-		extra.hidden = !adv;
-		if (!adv) return;
+		const adv = !state.basic && gamesFirst(), none = !$("sum-table").children.length, bios = biosLeftSaid();
+		$("sum-table").hidden = none;
+		extra.hidden = !adv && !none && !bios.length;
+		if (extra.hidden) return;
 		const del = cardStage.filter((c) => /^Delete/.test(c.line)), chg = cardStage.filter((c) => !/^Delete/.test(c.line));
 		const list = (t, cs) => cs.length ? [h("h3", { class: "sa-h", text: t + " · " + cs.length }), h("ul", { class: "sa-list" }, ...cs.map((c) => h("li", { text: c.line })))] : [];
-		const total = $("sum-table").children.length ? "About " + size(reviewNeed()) + " to copy" + (state.games.compress ? ", before compression" : "") + "." : "Nothing is selected, so nothing is copied.";
-		const all = [h("p", { class: "sa-note", text: total }), ...list("Deleted from the card", del), ...list("Changed on the card", chg),
-			del.length || chg.length ? null : h("p", { class: "sa-note", text: "Nothing on the card is deleted or changed." })].filter(Boolean);
+		const total = none ? state.install ? "No files were added. ZyperOS is installed without them." : "Nothing is selected, so nothing is copied." : adv ? "About " + size(reviewNeed()) + " to copy" + (state.games.compress ? ", after compression" : "") + "." : "";
+		const all = [...bios.map((t) => h("p", { class: "sa-note warn", text: t })), total ? h("p", { class: "sa-note", text: total }) : null, ...list("Deleted from the card", del), ...list("Changed on the card", chg),
+			del.length || chg.length || state.install || !adv ? null : h("p", { class: "sa-note", text: "Nothing on the card is deleted or changed." })].filter(Boolean);
 		extra.replaceChildren(...all);
 	};
 
@@ -130,12 +131,13 @@
 	const render0 = render;
 	render = () => {
 		render0();
-		if (state.screen === "main" && canGo !== !$("next").disabled) { canGo = !$("next").disabled; renderTrack(selected()); }
+		// (the card being opened: Next waits, and the page is as done as it was)
+		if (state.screen === "main" && !state.opening && canGo !== !$("next").disabled) { canGo = !$("next").disabled; renderTrack(selected()); }
 	};
 	// Finish fills with the job itself: ZyperOS's write and the copy a half each in a New Install, never going back
 	let share = 0;
 	const jobShare = () => {
-		if (state.screen !== "working") return state.screen === "main" ? (share = 0) : 1;
+		if (state.screen !== "working") return state.screen === "main" ? (share = 0) : state.finishedOk ? 1 : share;
 		const js = statusJobs().filter((j) => j.state !== "failed"), of = (k) => js.filter((j) => k(j.key)).map((j) => j.frac || 0);
 		const rest = of((k) => k !== "index"), mean = rest.length ? rest.reduce((a, b) => a + b, 0) / rest.length : 0;
 		const copy = (of((k) => k === "copy")[0]) || 0;
@@ -161,7 +163,7 @@
 			const k = pages.findIndex((p) => p.now);
 			return { name, pages, now: n === cur, done: n < cur, bad: pages.some((p) => p.bad), fill: n < cur ? 1 : n > cur ? 0 : pages.length ? (k + (canGo ? 1 : 0)) / pages.length : jobShare() };
 		});
-		const list = $("track-list"), key = JSON.stringify(model) + (lock >= 0 ? lockWhy() : "");
+		const list = $("track-list"), key = JSON.stringify(model) + state.screen + !!state.finishedOk + (lock >= 0 ? lockWhy() : "");
 		if (list.dataset.key === key) return;
 		list.dataset.key = key;
 		if (list.children.length !== STAGES.length || !list.querySelector(".st-name"))
@@ -170,7 +172,7 @@
 			const li = list.children[n], b = li.firstElementChild;
 			li.classList.toggle("done", m.done && !m.bad); li.classList.toggle("now", m.now); li.classList.toggle("bad", m.bad);
 			li.classList.toggle("job", n === LAST && state.screen === "working");
-			li.classList.toggle("all", n === LAST && m.now && state.screen !== "working");
+			li.classList.toggle("all", n === LAST && m.now && state.screen !== "working" && !(state.screen === "finished" && !state.finishedOk));
 			if (n === LAST) li.style.setProperty("--job", (m.fill * 100).toFixed(1) + "%");
 			b.style.backgroundSize = (m.fill * 100).toFixed(1) + "% 100%, 100% 100%";
 			b.disabled = !main || m.pages.length < 2; b.title = b.disabled ? "" : m.name + ": all pages"; b.setAttribute("aria-label", m.name + ": all pages");
@@ -179,7 +181,7 @@
 			num_.tabIndex = to ? 0 : -1; num_.setAttribute("aria-disabled", String(!to));
 			const say = m.pages.map((p) => p.name).join(", ");
 			num_.setAttribute("aria-label", m.name + (say && say !== m.name ? ": " + say : ""));
-			const num = m.done && !m.bad || (m.now && state.screen !== "main" && state.screen !== "working") ? "\u2713" : "", el = li.querySelector(".st-num");
+			const num = m.done && !m.bad || (m.now && state.screen !== "main" && state.screen !== "working" && state.finishedOk) ? "\u2713" : "", el = li.querySelector(".st-num");
 			if (el.textContent !== num) el.textContent = num;
 			li.querySelector(".st-name").title = m.pages.length && m.pages.every((p) => p.locked) && main ? m.name + ": " + lockWhy() : say && say !== m.name ? m.name + ": " + say : m.name;
 			if (m.now) num_.setAttribute("aria-current", "step"); else num_.removeAttribute("aria-current");
