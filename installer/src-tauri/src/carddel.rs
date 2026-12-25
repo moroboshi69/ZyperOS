@@ -768,7 +768,7 @@ mod tests {
         let g = Game { folder: "PS", tag: "PS", core: "pcsx_rearmed", file: "A.cue", name: "A", dir: 0, hooked: false };
         let others = vec![other("PS", "B.cue", "B")];
         let p = plan(&card, &g, &others).unwrap();
-        let rel: Vec<String> = p.paths.iter().map(|(x, _)| x.strip_prefix(&v).unwrap().display().to_string()).collect();
+        let rel: Vec<String> = p.paths.iter().map(|(x, _)| crate::audio::rel_of(x, &v)).collect();
         assert_eq!(rel[0], "Roms/PS/A.cue");
         assert!(rel.contains(&"Roms/PS/A (Track 1).bin".into()) && !rel.contains(&"Roms/PS/shared.bin".into()), "{rel:?}");
         assert!(rel.contains(&"Roms/PS/A.sbi".into()) && rel.contains(&"Saves/A.srm".into()) && rel.contains(&"Saves/PS/A.rtc".into()));

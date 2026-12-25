@@ -3022,7 +3022,7 @@ mod tests {
         assert_eq!(g.why, "by folder: Dreamcast");
         assert_eq!(s.placed(g.id, "DC").unwrap().playlist.unwrap().1, ".Skies/Skies (Disc 1).chd\n.Skies/Skies (Disc 2).chd\n");
         assert_eq!(s.games.len(), 1);
-        assert_eq!(s.left_out, [LeftOut { path: d.join("Dreamcast/Lost.m3u").display().to_string(),
+        assert_eq!(s.left_out, [LeftOut { path: d.join("Dreamcast").join("Lost.m3u").display().to_string(),
                                           why: "lists Lost (Disc 1).chd, which is not there".into() }]);
         std::fs::remove_dir_all(&d).unwrap();
     }
@@ -3086,7 +3086,7 @@ mod tests {
         }
         let mut got: Vec<String> = ["Monkey Island", "Loom", "ScummVM (loose files)"].iter()
             .flat_map(|n| card_paths(&card, &s.placed(found(&s, n).id, "SCUMMVM").unwrap()))
-            .map(|(_, to)| to.strip_prefix(&card).unwrap().to_string_lossy().into_owned()).collect();
+            .map(|(_, to)| crate::audio::rel_of(&to, &card)).collect();
         got.sort();
         assert_eq!(got, ["Roms/ScummVM/Loom/CD/track1.bin", "Roms/ScummVM/Loom/INSTALL.EXE", "Roms/ScummVM/Loom/scph1001.bin",
                          "Roms/ScummVM/Monkey Island/INSTALL.EXE", "Roms/ScummVM/Monkey Island/MONKEY.000", "Roms/ScummVM/Monkey Island/monkey.scummvm",

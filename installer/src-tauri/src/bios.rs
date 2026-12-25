@@ -515,7 +515,7 @@ mod tests {
         std::fs::write(mine.join("Sony").join(".hidden").join("bios7.bin"), b"x").unwrap();
         std::fs::write(mine.join("readme.txt"), b"x").unwrap();
         let names: Vec<String> = look(&mine, 16, &|| false).iter()
-            .map(|p| p.strip_prefix(&mine).unwrap().to_string_lossy().into_owned()).collect();
+            .map(|p| crate::audio::rel_of(p, &mine)).collect();
         assert_eq!(names, ["DC_BOOT.BIN", "Sony/SCPH5501.BIN", "scph5501.bin"]);
         let _ = std::fs::remove_dir_all(&dir);
     }

@@ -319,7 +319,8 @@ pub fn listed(kind: Kind, source: &str, root: &Path, files: &[(PathBuf, u64)], c
     out
 }
 
-fn rel_of(path: &Path, under: &Path) -> String {
+/// `path` from `under`, with a / between its folders on every computer
+pub(crate) fn rel_of(path: &Path, under: &Path) -> String {
     path.strip_prefix(under).unwrap_or(path).components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect::<Vec<_>>().join("/")
 }
 

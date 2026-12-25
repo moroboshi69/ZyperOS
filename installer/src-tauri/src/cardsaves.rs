@@ -38,7 +38,8 @@ fn put(from: &Path, to: &Path) -> Result<(), String> {
         if n != want {
             return Err(format!("{}: {n} of {want} bytes copied", to.display()));
         }
-        std::fs::File::open(&part).and_then(|f| f.sync_all()).map_err(|e| e.to_string())?;
+        // (opened to write: Windows writes out only a file that is)
+        std::fs::OpenOptions::new().write(true).open(&part).and_then(|f| f.sync_all()).map_err(|e| e.to_string())?;
         std::fs::rename(&part, to).map_err(|e| format!("{}: {e}", to.display()))
     })();
     if r.is_err() {
