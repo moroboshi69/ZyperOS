@@ -57,7 +57,7 @@
 	window.zProblemSub = (l) => {
 		if (l.length > 1) return l.map((s) => s.what).join(" · ");
 		const s = l[0], n = s.items.length, on = s.where === "SD card" && !/on your SD card/.test(s.what);
-		return (on ? "On your SD card: " : "") + (n === 1 ? s.items[0].name.replace(/\.(cue|gdi|ccd|mds|m3u)$/i, "") : n + " " + s.unit[1]);
+		return (on ? "On your SD card: " : "") + (n === 1 ? s.items[0].name.replace(/\.(cue|gdi|ccd|mds|m3u)$/i, "") : s.sum || n.toLocaleString() + " " + s.unit[1]);
 	};
 
 	// ---- the box: say(state, what, more, problems), "stop", "soft", "ok" or "wait"; written in place

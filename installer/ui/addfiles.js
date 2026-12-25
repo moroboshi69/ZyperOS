@@ -642,9 +642,9 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 			note: "WMA and APE files. Only the copies on the SD card are converted.",
 			items: Array.from({ length: 40 }, (_, i) => ({ name: String(i + 1).padStart(2, "0") + (i % 3 ? " Track " + (i + 1) + ".wma" : " Interlude " + (i + 1) + ".ape"), note: i < 22 ? "Albums/Live at the Roxy" : "Albums/Field Recordings", fail: i === 16 || i === 32 ? "Damaged: cannot be read" : "" })),
 			all: "Convert all 40 to MP3", one: "Convert to MP3", done: "Converted to MP3" },
-		{ where: "This computer", what: "A zip with no game in it", unit: ["file", "files"],
-			items: [{ name: "Docs.zip", note: "/Users/you/Games/SNES", fail: "No game in it" }],
-			none: "Nothing to fix: it has no game in it, so it is not copied." },
+		{ where: "This computer", what: "ZyperOS cannot play this file", unit: ["file", "files"],
+			items: [{ name: "Docs.zip", note: "/Users/you/Games/SNES", fail: "Not a game ZyperOS can play" }],
+			none: "There is nothing to fix. ZyperOS has no system for this file, so it will not be copied." },
 		{ where: "This computer", what: "Two copies of the same game", unit: ["game", "games"], dup: true,
 			items: [{ name: "Chrono Trigger (USA).sfc", note: "4.0 MB · /Users/you/Games/SNES" }, { name: "Chrono Trigger (USA) [!].sfc", note: "4.0 MB · /Users/you/Downloads" }],
 			fixes: [["Keep the selected copy", "One copy kept"]] },
@@ -690,11 +690,20 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		if (cant.length) out.push({ where: "This computer", what: "Some files cannot be played on the handheld", unit: ["file", "files"], items: cant,
 			none: "These files cannot be converted. Deselect them, or move them to another type in Audio and Video." });
 		const ca = zApp.cantAdd();
-		const noShelf = ca.filter((x) => x.noShelf), other = ca.filter((x) => !x.noShelf);
+		const noShelf = ca.filter((x) => x.noShelf), unplayable = ca.filter((x) => x.unplayable), other = ca.filter((x) => !x.noShelf && !x.unplayable);
 		if (noShelf.length) out.push({ where: "This computer", what: "The system for these files is unknown", unit: ["file", "files"], items: noShelf.map((x) => ({ name: nm(x.path), note: dir(x.path) })),
 			none: "Put each file in a folder named after its system, such as SNES or PlayStation, inside the folder you added. Then click Look Again.", again: true });
 		if (other.length) out.push({ where: "This computer", what: "Some files cannot be added", unit: ["file", "files"], items: other.map((x) => ({ name: nm(x.path), note: x.why })),
-			none: "Fix what is shown under each file, then click Look Again. A missing file goes in the same folder. Files you skip will not be copied.", again: true });
+			none: "What is wrong is shown under each file. Once it is fixed, click Look Again. A missing file goes in the same folder. Files you skip will not be copied.", again: true });
+		// a folder a row: a whole system's games can be here, thousands of them
+		if (unplayable.length) {
+			const by = new Map();
+			for (const x of unplayable) by.set(dir(x.path), (by.get(dir(x.path)) || 0) + 1);
+			const many = (n) => n.toLocaleString() + (n === 1 ? " file" : " files");
+			out.push({ where: "This computer", what: "ZyperOS cannot play these files", unit: ["file", "files"], sum: many(unplayable.length),
+				items: [...by].map(([p, n]) => ({ name: nm(p), note: many(n) + " · " + p })),
+				none: "There is nothing to fix. ZyperOS has no system for these files, so they will not be copied." });
+		}
 		const bm = biosMissing();
 		if (bm.length) out.push({ where: "BIOS", what: bm.length === 1 ? "A BIOS file is missing" : "BIOS files are missing", unit: ["file", "files"], items: bm.map(([b, n]) => ({ name: SN(b.tag) + " · " + b.names[0], note: n + (n === 1 ? " game will not" : " games will not") + " start without it." })),
 			fixes: [["Add BIOS Files…", "BIOS files added", "addbios"]] });
@@ -702,7 +711,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 	};
 	w.__mkPXreal = PXreal;
 	const SYSTEMS = ["Game Boy", "Game Boy Color", "Game Boy Advance", "NES", "SNES", "Sega Genesis", "PlayStation"];
-	const pxCount = (st) => st.sum ? st.sum : st.items.length + " " + (st.items.length === 1 ? st.unit[0] : st.unit[1]);
+	const pxCount = (st) => st.sum ? st.sum : st.items.length.toLocaleString() + " " + (st.items.length === 1 ? st.unit[0] : st.unit[1]);
 	// The marks on a problem's rows, drawn in pixels like everything of Zyper's (he is Dr. Zyper here: play.js)
 	const ZS = 1.5, zCheck = new w.Image(); zCheck.src = "zyper/scene-check.svg";
 	const px = (c, col, list) => { c.fillStyle = col; for (const [x, y, ww, hh] of list) c.fillRect(x, y, ww || 1, hh || 1); };

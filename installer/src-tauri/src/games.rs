@@ -883,7 +883,7 @@ fn decide_shelf(main: &Path, ancestors: &[String], msu_md: bool, disc: Option<&'
     if e == "7z" {
         match in_7z(main) {
             Some(InZip::Game(t)) => return Ok((Some(t), takers, "by the file in its .7z".into())),
-            Some(InZip::Nothing) => return Err("is a .7z with no game in it".into()),
+            Some(InZip::Nothing) => return Err("is a .7z with no game ZyperOS can play".into()),
             Some(InZip::Could(could)) if !could.is_empty() => return Ok((None, could, String::new())),
             _ => return Err("is a .7z that cannot be read".into()),
         }
@@ -895,7 +895,7 @@ fn decide_shelf(main: &Path, ancestors: &[String], msu_md: bool, disc: Option<&'
         });
         match read {
             Some(InZip::Game(t)) => return Ok((Some(t), takers, "by the file in its zip".into())),
-            Some(InZip::Nothing) => return Err("is a zip with no game in it".into()),
+            Some(InZip::Nothing) => return Err("is a zip with no game ZyperOS can play".into()),
             Some(InZip::Could(could)) if !could.is_empty() => return Ok((None, could, String::new())),
             _ => {}
         }
@@ -2860,7 +2860,7 @@ mod tests {
         assert_eq!(tag("Cart.p8").as_deref(), Some("PICO8"));
         assert_eq!(tag("sf2").as_deref(), Some("ARCADE"));
         assert_eq!(s.left_out, [
-            LeftOut { path: d.join("Docs.zip").display().to_string(), why: "is a zip with no game in it".into() },
+            LeftOut { path: d.join("Docs.zip").display().to_string(), why: "is a zip with no game ZyperOS can play".into() },
         ]);
         // A .7z in a shelf's folder goes on that shelf (repacked or unpacked
         // when the card's copy is made)

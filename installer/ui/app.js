@@ -8424,7 +8424,8 @@ function cantAdd() {
 			: "is for no shelf the card has" });
 		else if (g.refused.has(x.id)) out.push({ path: x.path, name: x.name, tag: x.tag, why: g.refused.get(x.id) });
 	}
-	for (const l of scan.left_out) if (inPaths(l.path)) out.push({ path: l.path, name: l.path.split(/[\\/]/).pop(), why: l.why });
+	// (`unplayable`: nothing in it is for a system ZyperOS has, a Commodore 64 game's zip as much as one of papers. Nothing to fix)
+	for (const l of scan.left_out) if (inPaths(l.path)) out.push({ path: l.path, name: l.path.split(/[\\/]/).pop(), why: l.why, unplayable: l.why.endsWith("no game ZyperOS can play") });
 	return out;
 }
 
