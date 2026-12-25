@@ -10959,7 +10959,7 @@ function finish(f) {
 			const biosOnly = sent && !sent.copied && !sent.audio && sent.bios && sent.bios.length;
 			say.title = job.updated ? (sent && sent.copied ? "ZyperOS is updated and your games are copied" : "ZyperOS is updated")
 				: job.installed ? "ZyperOS Installed"
-				: mig && mig.copied && !(sent && sent.copied) ? "Files Migrated"
+				: mig && mig.copied ? "Files Migrated"
 				: biosOnly && !p8z && !pmOn ? "The BIOS files are on the card"
 				: !sent || (!sent.copied && !sent.audio) ? (p8z || pmOn ? [p8z && "PICO-8", pmOn && "PortMaster"].filter(Boolean).join(" and ") + (p8z && pmOn ? " are" : " is") + " on the card"
 					: failed.length ? "No games were added" : state.cardChangesMade ? "SD card changed" : "Already on the device")
