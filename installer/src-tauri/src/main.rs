@@ -5103,6 +5103,115 @@ mod tests {
         }
     }
 
+    /// A big library, stopped three times on the way and the rest copied each
+    /// time, ends as one that nothing stopped: every game and every entry once
+    /// (ZYPEROS_TEST_BIG: how many games a system, 200 without it)
+    #[test]
+    fn a_library_stopped_three_times_all_goes_on() {
+        use super::*;
+        let each: usize = std::env::var("ZYPEROS_TEST_BIG").ok().and_then(|n| n.parse().ok()).unwrap_or(200);
+        let top = std::env::temp_dir().join(format!("zyperos-send-big-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&top);
+        let (src, card) = (top.join("src"), top.join("card"));
+        std::fs::create_dir_all(card.join("Roms")).unwrap();
+        // (names as they come: accents, ampersands, brackets)
+        let named = |dir: &str, n: usize| format!("{dir} Pok\u{e9}mon & Friends' [{n:04}]");
+        for (dir, ext) in [("gb", "gb"), ("snes", "sfc"), ("nes", "nes")] {
+            let d = src.join(dir);
+            std::fs::create_dir_all(d.join("media")).unwrap();
+            let mut list = String::from("<gameList>\n");
+            for n in 0..each {
+                let name = named(dir, n);
+                std::fs::write(d.join(format!("{name}.{ext}")), n.to_string().repeat(400)).unwrap();
+                std::fs::write(d.join(format!("media/{name}.png")), format!("\u{89}PNG {n}")).unwrap();
+                let x = name.replace('&', "&amp;");
+                list += &format!("<game><path>./{x}.{ext}</path><name>{x}</name><image>./media/{x}.png</image></game>\n");
+            }
+            std::fs::write(d.join("gamelist.xml"), list + "</gameList>").unwrap();
+        }
+        let scan = games::scan(&[src.join("gb"), src.join("snes"), src.join("nes")], None, &mut |_| {}, &|| false);
+        assert_eq!(scan.games.len(), each * 3);
+        let mut jobs: Vec<games::Job> = scan.games.iter().map(|g| scan.job(&serde_json::from_value(serde_json::json!({ "id": g.id, "tag": g.tag, "make": "same" })).unwrap()).unwrap()).collect();
+        let plan = MediaPlan {
+            lists: scan.es.clone(),
+            games_in: (0..scan.es.len()).map(|li| scan.media.iter().flatten().filter(|m| m.list == li).count()).collect(),
+            want: esmedia::Bring { details: true, covers: true, ..Default::default() },
+        };
+        let mut copied = 0;
+        for stop_at in [Some(each / 3), Some(each), Some(each * 5 / 4), None] {
+            let (cancel, last, n) = (AtomicBool::new(false), std::sync::Mutex::new(String::new()), std::sync::atomic::AtomicUsize::new(0));
+            let step = |s: GamesStep| if s.stage == "send" && *last.lock().unwrap() != s.name {
+                *last.lock().unwrap() = s.name.to_string();
+                if Some(n.fetch_add(1, Ordering::SeqCst)) == stop_at { cancel.store(true, Ordering::SeqCst) }
+            };
+            let sent = send_games(&card, &jobs, &[], &[], &[], Some(&top.join("made")), None, &plan, false, false, &mut |_| {}, &step, &cancel).unwrap();
+            assert!(sent.failed.is_empty() && sent.media.failed.is_empty(), "{:?}", sent.failed);
+            assert_eq!(sent.stopped, stop_at.is_some());
+            copied += sent.copied;
+            jobs = sent.left.iter().map(|&i| jobs[i].clone()).chain(sent.bare.iter().map(|&i| { let mut j = jobs[i].clone(); j.bare = true; j })).collect();
+        }
+        assert_eq!((copied, jobs.len()), (each * 3, 0));
+        for (tag, dir, ext) in [("GB", "gb", "gb"), ("SFC", "snes", "sfc"), ("NES", "nes", "nes")] {
+            let shelf = card.join("Roms").join(super::games::shelf_of(tag).unwrap().folder);
+            let list = std::fs::read_to_string(shelf.join("gamelist.xml")).unwrap();
+            assert_eq!((list.matches("<game>").count(), list.matches("<image>").count()), (each, each), "{tag}");
+            for n in 0..each {
+                let name = named(dir, n);
+                assert_eq!(std::fs::read(shelf.join(format!("{name}.{ext}"))).unwrap(), n.to_string().repeat(400).as_bytes(), "{name}");
+                assert!(shelf.join(format!("media/{name}.png")).is_file(), "{name}");
+            }
+        }
+        std::fs::remove_dir_all(&top).unwrap();
+    }
+
+    /// Files of every kind that are not what their names say: empty, one
+    /// byte, noise, and the start of a real header with nothing after it. The
+    /// look through them ends, and each made or copied is made, copied or
+    /// said to have failed, never a crash and never one missing from the count
+    #[test]
+    fn files_that_are_not_what_they_say_are_said() {
+        use super::*;
+        let top = std::env::temp_dir().join(format!("zyperos-send-bad-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&top);
+        let (src, card) = (top.join("src"), top.join("card"));
+        std::fs::create_dir_all(card.join("Roms")).unwrap();
+        let mut seed = 0x2545_f491u32;
+        let noise: Vec<u8> = (0..9000).map(|_| { seed ^= seed << 13; seed ^= seed >> 17; seed ^= seed << 5; seed as u8 }).collect();
+        let kinds: Vec<(&str, Vec<u8>)> = vec![
+            ("empty", vec![]), ("one", vec![0]), ("noise", noise.clone()),
+            ("zip", [b"PK\x03\x04\x14\0\0\0\x08\0", &noise[..200]].concat()), ("chd", [b"MComprHD\0\0\0\x7c\0\0\0\x05", &noise[..300]].concat()),
+            ("cue", b"FILE \"nowhere.bin\" BINARY\nTRACK 99 MODE9/9\nINDEX 77 99:99:99\n".to_vec()), ("m3u", b"itself.m3u\n../../up.cue\n\xff\xfe\n".to_vec()),
+        ];
+        let mut picked = Vec::new();
+        for s in games::SHELVES.iter() {
+            let d = src.join(s.folder);
+            std::fs::create_dir_all(&d).unwrap();
+            for ext in s.exts.iter().chain(&["m3u", "cue"]) {
+                for (k, bytes) in &kinds {
+                    std::fs::write(d.join(format!("{k} {ext}.{ext}")), bytes).unwrap();
+                }
+            }
+            std::fs::write(d.join("gamelist.xml"), b"<gameList><game><path>./empty</pa\xff<game><path>../../..</path><image>/etc/hosts</image></game>").unwrap();
+            picked.push(d);
+        }
+        let scan = games::scan(&picked, None, &mut |_| {}, &|| false);
+        assert!(!scan.games.is_empty());
+        let mut jobs = Vec::new();
+        for g in &scan.games {
+            for make in ["same", "chd", "hive", "zip"] {
+                let p = serde_json::from_value(serde_json::json!({ "id": g.id, "tag": g.tag, "make": make })).unwrap();
+                if let Ok(j) = scan.job(&p) { jobs.push(j); }
+            }
+        }
+        let plan = MediaPlan { lists: scan.es.clone(), games_in: vec![0; scan.es.len()], want: esmedia::Bring { details: true, covers: true, ..Default::default() } };
+        let sent = send_games(&card, &jobs, &[], &[], &[], Some(&top.join("made")), None, &plan, false, false, &mut |_| {}, &|_| {}, &AtomicBool::new(false)).unwrap();
+        println!("{} games, {} jobs: {} copied, {} there, {} failed", scan.games.len(), jobs.len(), sent.copied, sent.already_there, sent.failed.len());
+        for (n, why) in sent.failed.iter().take(12) { println!("  {n}: {why}"); }
+        assert!(!sent.stopped && sent.left.is_empty() && sent.card_full.is_none() && sent.card_removed.is_none());
+        assert_eq!(sent.copied + sent.already_there + sent.failed.len(), jobs.len(), "each one is said");
+        std::fs::remove_dir_all(&top).unwrap();
+    }
+
     /// A local image's device is offered beside the release's, in the page's
     /// order: a Brick image to try is offered when the release has the Pixel
     /// 2 only
