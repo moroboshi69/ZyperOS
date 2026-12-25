@@ -91,7 +91,8 @@
 	const still1 = (e, on) => on ? e.style.setProperty("transition", "none", "important") : e.style.removeProperty("transition");
 	const thing = (e) => ({ el: e, hole: e.parentElement && e.parentElement.querySelector(":scope > .fin-hole"), s: { x: 0, y: 0, r: 0, k: 1 }, v: { x: 0, y: 0, r: 0, k: 0 }, to: { x: 0, y: 0, r: 0, k: 1 }, w: 17, z: .34, free: true, moved: false, org: "50% 50%" });
 	function measure() { for (const t of [...pieces, ...I]) { const was = t.el.style.transform; still1(t.el, true); t.el.style.transform = "none"; const b = inkOf(t.el); t.el.style.transform = was; if (!t.moved) still1(t.el, false); Object.assign(t, { l: b.left, t: b.top, W: b.width, H: b.height, cx: b.left + b.width / 2, cy: b.top + b.height / 2, b: b.bottom, r0: b.right }); } }
-	addEventListener("resize", () => { if (fin.classList.contains("up")) { fin.style.top = document.getElementById("track").getBoundingClientRect().bottom + 6 + "px"; measure(); sizeFx(); } });
+	// a scene plans its places by the size of the window when it starts, so a new size starts it again
+	addEventListener("resize", () => { sizeFx(); if (root.classList.contains("fun-show")) { bg.width = innerWidth; bg.height = innerHeight; } if (fin.classList.contains("up")) { fin.style.top = document.getElementById("track").getBoundingClientRect().bottom + 6 + "px"; measure(); } else if (!END && !over && (Z || solo)) { solo = false; restart(); } });
 	const KS = ["x", "y", "r", "k"];
 	function spring(t, dt) {
 		// what it is held to may itself be moving (a seat on a wheel, a car on a track). A spring that only pulls toward a place trails behind one that moves, so it is told how fast the place goes as well: it then rides on it. One jump to a new place is not a motion, two frames running are
