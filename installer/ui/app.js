@@ -9835,7 +9835,7 @@ function sfx(name) {
 for (const ev of ["pointerdown", "keydown"]) document.addEventListener(ev, () => {
 	const ctx = musicAudio();
 	if (ctx.state === "suspended") ctx.resume().catch(() => {});
-}, { capture: true, once: true });
+}, { capture: true });
 
 function musicAudio() {
 	if (!music.ctx) {
@@ -11418,9 +11418,33 @@ async function readSite() {
 
 // The model is in the hero's picture on the Handheld step; nowhere else. It
 // shows once that handheld's model has drawn, over its poster
-const modelCanvas = document.createElement("canvas");
-modelCanvas.id = "model-canvas";
-modelCanvas.setAttribute("role", "img");
+let modelCanvas = newModelCanvas();
+function newModelCanvas() {
+	const c = document.createElement("canvas");
+	c.id = "model-canvas";
+	c.setAttribute("role", "img");
+	// The system can take a page's graphics away at any time (its graphics
+	// process restarted, the computer switched graphics cards or slept), and
+	// a canvas that lost them stays blank. The poster shows at once, and when
+	// the browser says the graphics are back the model is made again on a
+	// canvas of its own: its reflections were drawn on the old graphics, and
+	// three.js does not draw those again
+	c.addEventListener("webglcontextlost", () => {
+		if (c !== modelCanvas) return;
+		site.drawn = null;
+		$("hero").classList.remove("ready");
+		if (site.view) site.view.setTurntable(false);
+	});
+	c.addEventListener("webglcontextrestored", () => {
+		if (c !== modelCanvas) return;
+		modelCanvas = newModelCanvas();
+		c.remove();
+		c.getContext("webgl2")?.getExtension("WEBGL_lose_context")?.loseContext();
+		site.view = site.mounting = site.shown = site.drawn = null;
+		renderModel();
+	});
+	return c;
+}
 function renderModel() {
 	const id = state.device;
 	const d = id && site.info ? site.info[id] || null : null;
