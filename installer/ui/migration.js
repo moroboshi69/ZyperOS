@@ -1027,7 +1027,8 @@
 	}, true);
 	addEventListener("resize", () => endClose());
 	window.zMig = { get M() { return M; }, migrate, spaceHow: () => spaceHow(), need: () => need(), free: () => free(), over: () => over(), eraseFits: () => eraseFits(), fit: () => fitNow(), least: () => !!M.slide && slReady() && slJust() == null,
-		waiting: () => !!M.slide && !slReady(), list: (tab) => { if (state.step !== "games") openFiles(); duo.tab = tab; render(); }, keep: () => { if (!newCard()) return go("imp-new"); go("card"); wfUp = "keep"; render(); }, sdPic, hueOf, newCard: () => newCard(), bg: () => bgOn(), shortOf: (t) => shortOf(t), printedSize, osOf: (c) => { const s = [...seen.values()].find((x) => x.card && x.card.id === c.id); return s && s.os !== "ZyperOS" && s.os || ""; } };
+		waiting: () => !!M.slide && !slReady(), list: (tab) => { if (state.step !== "games") openFiles(); duo.tab = tab; render(); }, swapBad: () => wfSwap() && !problem("imp-swap", selected()) && over(),
+		keep: () => { if (wfSwap()) { M.fresh = true; state.action = M.install ? "fresh" : "games"; return render(); } if (!newCard()) return go("imp-new"); go("card"); wfUp = "keep"; render(); }, sdPic, hueOf, newCard: () => newCard(), bg: () => bgOn(), shortOf: (t) => shortOf(t), printedSize, osOf: (c) => { const s = [...seen.values()].find((x) => x.card && x.card.id === c.id); return s && s.os !== "ZyperOS" && s.os || ""; } };
 	const wfFirst = () => !wfSwap() && document.body.classList.contains("su") ? 1 : 0;
 	function drawTwos() {
 		const c = selected(), to = c || (M.size && !M.dest ? planned() : null), at = state.step, none = !to && !M.dest;
@@ -1353,6 +1354,9 @@
 			[true, "super", "Erase", "Erases everything on the card, then installs ZyperOS and copies your games, saves and settings."]].map(([v, scene, name, what]) => h("button", { class: "tile", type: "button", role: "radio", "data-imp-inst": String(v) },
 			h("span", { class: "tile-scene", "data-scene": scene, "aria-hidden": "true" }), h("b", { text: name }), h("span", { text: what }))))]);
 		renderScenes();
+		// (Keep is not the one to recommend while the files do not fit beside what is on the card)
+		{ const b = wfG("keep").in.querySelector('[data-imp-inst="false"] > b'), w = c && c.free_bytes != null && need() > c.free_bytes ? "Keep" : "Keep (Recommended)";
+			if (b && b.textContent !== w) { b.textContent = w; if (!still1()) b.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 240, easing: "ease-out" }); } }
 		for (const b of wfG("keep").in.querySelectorAll("[data-imp-inst]")) { const on = b.dataset.impInst === String(!!M.fresh); b.classList.toggle("on", on); b.setAttribute("aria-checked", String(on)); }
 		if (!shut("size")) wfFill(wfG("size"), String(M.size), () => [zSizes.make(M.size),
 			h("p", { class: "wf-size-p", text: "It's printed on the card." })]);
@@ -1611,7 +1615,7 @@
 		const s = w.length > 1 ? w.slice(0, -1).join(", ") + " and " + w[w.length - 1] : w[0];
 		return [s[0].toUpperCase() + s.slice(1) + " compressed. " + (step < 2 ? "No quality lost." : step < 4 ? "Hard to notice on the handheld." : "Made for a small screen and speaker."), hive];
 	}
-	window.zSlide = () => (M.picked ? M.slide && state.step === "imp-sum" : EZ.slide && state.screen === "main" && ["games", "summary"].includes(state.step)) && !slBusy();
+	window.zSlide = () => (M.picked ? M.slide && ["imp-sum", "imp-swap"].includes(state.step) : EZ.slide && state.screen === "main" && ["games", "summary"].includes(state.step)) && !slBusy();
 	let slEl = null, slAnim = false;
 	function slTurn(stay) {
 		sfx("tap");
@@ -1713,6 +1717,14 @@
 		askShares();
 		if (!slReady()) return void setTimeout(measureNext, 0);
 		if (!slCustom()) slKeep();
+	}
+	// on Swap Cards, where the slider is not shown: the card is known now, so the files are measured and made just enough
+	// smaller to fit it, as on Migration Settings
+	function swapKeep() {
+		if (ezIn || !M.picked || !M.slide || !wfSwap() || state.screen !== "main") return;
+		if (!slReady()) return void setTimeout(measureNext, 0);
+		if (!slCustom()) slKeep();
+		if (fitDone) { const done = fitDone; fitDone = null; done(!over()); }
 	}
 	const ezSettings = () => { sfx("tap"); state.basic = false; go("compress"); };
 	const ezSwitch = () => h("button", { type: "button", class: "sw", role: "switch", "aria-label": "Compress files", onclick: ezTurn });
@@ -1975,6 +1987,7 @@
 		if (M.picked && M.adv) { artShares(); askShares(); }
 		follow();
 		ezKeep();
+		swapKeep();
 		rn();
 		ezDraw();
 		if (state.step === "imp-review") { S["imp-review"].hidden = true; S["imp-sum"].hidden = false; if (!S["imp-sum"].firstChild) drawSum(); $("note-last").textContent = ""; }
@@ -2057,9 +2070,9 @@
 			if (!$("note").textContent && M.plan && state.games.error && !state.games.scan) { $("note").textContent = sentence(state.games.error); $("note").classList.add("warn"); }
 		} else if (state.step === "imp-swap") {
 			const p = problem("imp-swap", selected()), big = !p && over();
-			nx.disabled = !!p || big;
-			$("note").textContent = p ? p.text : big ? "Not enough space on this card. Leave files out in Migration Settings" + (eraseFits() ? ", or choose Erase." : ".") : M.install ? eraseSay() : "";
-			$("note").classList.toggle("warn", big || !!(p && p.warn) || !p && !!M.install);
+			nx.disabled = !!p || big || !!M.slide && !slReady();
+			$("note").textContent = p ? p.text : M.install ? eraseSay() : ""; // (that it does not fit is said in the box at the top: problems.js)
+			$("note").classList.toggle("warn", !!(p && p.warn) || !p && !!M.install);
 		} else {
 			// (named by the app's footer, as its own Review)
 			nx.disabled = !M.plan || gone() || fromGone() || nx.disabled || over();

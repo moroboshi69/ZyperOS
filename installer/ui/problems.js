@@ -76,21 +76,24 @@
 
 	// ---- the pages' own: at the top of Add Files, Review and the migration's lists, opened and closed on the shared spring
 	const box = window.zProblemBox("page"), wrap = h("div", { class: "pb-w" }, h("div", {}, box));
-	let last = null, drag = false;
+	let last = null, drag = false, swap = "";
 	addEventListener("pointerdown", (e) => { drag = !!(e.target.closest && e.target.closest('input[type="range"]')); }, true);
 	addEventListener("pointerup", () => { if (drag) { drag = false; draw(); } }, true);
 	const home = () => {
 		if (state.screen !== "main") return null;
 		if (state.step === "imp-review") return document.querySelector(".imp-rev");
+		if (state.step === "imp-swap") return document.querySelector('.step[data-step="imp-swap"]');
 		if (state.step === "games" || state.step === "compress") return mig() ? document.getElementById("mig-duo") : document.querySelector(`.step[data-step="${state.step}"]`);
 		return ["review", "summary"].includes(state.step) ? document.querySelector(`.step[data-step="${state.step}"]`) : null;
 	};
 	function draw() {
 		const at = home(), c = selected();
+		if (state.step !== "imp-swap") swap = "";
 		if (!at) { wrap.classList.remove("on"); return; }
 		if (wrap.parentElement !== at) { const lead = at.querySelector(".sa-lead"); wrap.classList.remove("on"); if (lead) lead.after(wrap); else at.prepend(wrap); void wrap.offsetHeight; }
 		// (nothing opens or closes under a slider being moved)
 		if (drag) return;
+		if (state.step === "imp-swap") return swapDraw(c);
 		const l = window.zProblems(), stop = l[0] && l[0].must ? l[0] : null, review = ["review", "summary", "imp-review"].includes(state.step);
 		if (c) last = [(c.os ? c.os + " " : "") + "SD card", [c.name, printedSize(c)].filter(Boolean).join(" · ")];
 		const list = at.id === "mig-duo" || ["games", "compress"].includes(state.step) && !state.basic;
@@ -103,6 +106,21 @@
 		else if (stop) list ? box.say("stop", stop.sum.replace(HOLD, "") + " will not fit", "Must be fixed to continue", l.length) : box.say("stop", stop.what, stop.stop + " " + stop.sum + ".", l.length);
 		else if (l.length) box.say("soft", l.length === 1 ? l[0].what : l.length + " problems found", list ? "" : window.zProblemSub(l), l.length);
 		wrap.classList.toggle("on", !!out || l.length > 0);
+	}
+	// Swap Cards: whether it all fits, once the card is in. Fixed, the box stays and says so, so nothing under it moves
+	function swapDraw(c) {
+		const z = window.zMig, bad = z.swapBad(), l = bad ? window.zProblems() : [], id = c ? c.id : "", wait = z.waiting();
+		if (bad && !wait) swap = id;
+		const on = !!swap && swap === id;
+		box.classList.remove("slim");
+		// (the steps are put on the page after it was: it stays above them)
+		const at = wrap.parentElement; if (at.firstElementChild !== wrap) at.prepend(wrap);
+		if (on) {
+			if (wait) box.say("wait", "Calculating…", "Working out how much smaller the files get.", 0);
+			else if (bad) box.say("stop", size(z.need() - z.free()) + " will not fit", "Migration cannot continue until this is fixed.", l.length);
+			else box.say("ok", "Everything fits", size(z.need()) + " selected, " + size(z.free()) + " free", 0);
+		}
+		wrap.classList.toggle("on", on);
 	}
 	const printedSize = (c) => window.zMig.printedSize(c.size_bytes);
 	const r0 = render;

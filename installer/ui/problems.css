@@ -15,11 +15,13 @@
 .pb.stop { border-color: var(--stop); background: color-mix(in srgb, var(--stop) 20%, var(--surface)); animation: pb-glow 2s ease-in-out infinite; } .pb.stop small { color: var(--stop-ink); }
 .pb.stop .pb-f { background: var(--btn-fill); color: var(--btn-text); border-color: transparent; font-weight: 600; }
 .pb.soft { border-color: color-mix(in srgb, var(--later) 55%, var(--edge)); }
-.pb.page.stop { min-height: 76px; } .pb.page.soft { min-height: 50px; padding-block: 6px; } .pb.page.slim { min-height: 44px; padding: 4px 6px 4px 14px; } .pb.page.slim .pb-tri { width: 24px; height: 22px; } .pb.page.slim .pb-f { min-height: 32px; }
+.pb.page.stop, .step[data-step="imp-swap"] .pb.page { min-height: 76px; } .pb.page.soft { min-height: 50px; padding-block: 6px; } .pb.page.slim { min-height: 44px; padding: 4px 6px 4px 14px; } .pb.page.slim .pb-tri { width: 24px; height: 22px; } .pb.page.slim .pb-f { min-height: 32px; }
 .pb.page.soft .pb-t, .pb.page.slim .pb-t { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; }
 
 /* a page's box opens and closes; its glow is only cut while it does */
 .pb-w { display: grid; grid-template-rows: 0fr; margin: 0; opacity: 0; transition: grid-template-rows .5s var(--slide), margin .5s var(--slide), opacity .25s; }
+/* (Swap Cards scrolls to the step to do next: the box stays in sight above it) */
+.step[data-step="imp-swap"] > .pb-w.on { position: sticky; top: 8px; z-index: 5; }
 .pb-w.on { grid-template-rows: 1fr; margin-bottom: 14px; opacity: 1; }
 .imp-rev > .pb-w:not(.on) { margin-top: -12px; }
 .pb-w > div { min-height: 0; overflow: hidden; visibility: hidden; transition: visibility .3s; } .pb-w.on > div { overflow: visible; visibility: visible; }
