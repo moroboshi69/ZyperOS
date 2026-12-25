@@ -65,6 +65,11 @@ pub fn open(at: &Path) {
     }
 }
 
+/// Kept nowhere, until opened again: its file is about to be deleted
+pub fn close() {
+    *STORE.lock().unwrap() = None;
+}
+
 /// What `make` says of `files`, from what was kept where they are as they
 /// were. None from `make` (it couldn't be read) isn't kept: it is asked
 /// again. A "no" that was read (a disc no .hive is made of) is an answer to

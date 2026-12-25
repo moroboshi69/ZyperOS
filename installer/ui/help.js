@@ -130,9 +130,11 @@
 		return [["Handheld", d ? d.name : "none chosen"], ["SD card", c ? [c.size_bytes ? cardGB(c.size_bytes) : "", c.os ? (c.os + " " + (c.version || "")).trim() : ""].filter(Boolean).join(", ") || "size not known" : "none chosen"],
 			["What to do", state.action || "none chosen"], ["Page", state.screen === "main" ? trackName(state.step) || state.step : state.screen]];
 	};
+	// (Settings has it too)
+	window.zSaveLogs = () => invoke("save_logs", { facts: facts(), day: today() });
 	save.addEventListener("click", () => {
 		save.disabled = true;
-		invoke("save_logs", { facts: facts(), day: today() }).then((at) => { if (at) say("Logs saved to " + at); }, (e) => say(sentence(String(e)))).finally(() => { save.disabled = false; });
+		window.zSaveLogs().then((at) => { if (at) say("Logs saved to " + at); }, (e) => say(sentence(String(e)))).finally(() => { save.disabled = false; });
 	});
 	let open = false, drawn = "";
 	function draw() {

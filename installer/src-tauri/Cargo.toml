@@ -97,6 +97,15 @@ plist = "1"
 # An accented name's other spelling, to delete it on a card (unlink.rs); in
 # the build already, for the web addresses
 icu_normalizer = "2"
+# The notification when copying or installing is complete (notify.rs); all in
+# the build already, for the window
+objc2 = "0.6"
+block2 = "0.6"
+objc2-foundation = "0.3"
+objc2-user-notifications = "0.3"
+
+[target.'cfg(not(target_os = "macos"))'.dependencies]
+tauri-plugin-notification = "2"
 
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.58", features = ["Win32_Foundation", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_IO", "Win32_System_Ioctl", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }

@@ -1,7 +1,7 @@
 //! Films and TV shows looked up on TMDB (https://developer.themoviedb.org):
 //! a search by name and year, a match's details, a show's season with its
 //! episode titles, and a poster. The key is the build's own, compiled in
-//! from TMDB_API_KEY; a build without one says TMDB isn't set up. The key is
+//! from TMDB_API_KEY, or the player's (Settings); with neither it says TMDB isn't set up. The key is
 //! never printed, logged or put in an error.
 
 use serde::{Deserialize, Serialize};
@@ -15,8 +15,19 @@ const IMAGES: &str = "https://image.tmdb.org/t/p/";
 /// The poster size the matches and the card take
 const POSTER_SIZE: &str = "w342";
 
-fn key() -> Result<&'static str, String> {
-    option_env!("TMDB_API_KEY").filter(|k| !k.is_empty()).ok_or_else(|| NOT_SET_UP.to_string())
+/// The build's own key, where it has one
+pub fn built_in() -> Option<&'static str> {
+    option_env!("TMDB_API_KEY").filter(|k| !k.is_empty())
+}
+
+/// The player's own (Settings, Accounts), else the build's
+fn key() -> Result<String, String> {
+    crate::appset::tmdb_key().or_else(|| built_in().map(str::to_string)).ok_or_else(|| NOT_SET_UP.to_string())
+}
+
+/// Whether TMDB takes `key`: its own configuration page answers to one that is good
+pub fn check_key(key: &str) -> Result<(), String> {
+    get_with(key, "/configuration", &[]).map(|_| ())
 }
 
 /// A match from the search
@@ -281,7 +292,10 @@ fn status(code: u16) -> String {
 /// A GET from TMDB's API, the key added. An error never carries the key:
 /// a transport error's text has it taken out, whatever it says
 fn get(path: &str, query: &[(&str, &str)]) -> Result<String, String> {
-    let key = key()?;
+    get_with(&key()?, path, query)
+}
+
+fn get_with(key: &str, path: &str, query: &[(&str, &str)]) -> Result<String, String> {
     let mut request = lookup::agent().get(format!("{API}{path}")).query("api_key", key);
     for (k, v) in query {
         request = request.query(*k, *v);

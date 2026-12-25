@@ -154,7 +154,10 @@ On both:
   ([TMDB](https://www.themoviedb.org)) for what has none. It is off until
   selected. Box art, videos and game details that came with the games
   (EmulationStation's `gamelist.xml` and media folders) are copied without
-  it.
+  it. With a free [ScreenScraper](https://www.screenscraper.fr) account,
+  games also get their videos and details. **Choose Source…** on a picture
+  in a game's, an album's or a video's window picks where that one comes
+  from: a search, a file on the computer, or none.
 - **PICO-8** takes the "PICO-8 for Raspberry Pi" zip you bought from
   Lexaloffle (`pico-8_<version>_raspi.zip`). The installer never downloads
   PICO-8, and keeps no copy of it: it copies `pico8_64`, `pico8.dat`, the
@@ -306,6 +309,16 @@ image again itself and checks each file against them.
   Drive with no note (an older ZyperOS), or whose handheld takes no update,
   is shown with why, and says to put the card in a card reader.
 
+### Its settings
+
+The gear beside **Help** opens **Settings**: light or dark, sound, the
+notification when a run is complete, the view Add Files opens in, checking
+every file copied, the region and language of downloaded artwork and details,
+the ScreenScraper account and a TMDB key of the player's own, and the size of
+each cache with a button to clear it. The account and the key are kept in the
+installer's configuration folder, in files only the player's account can read
+(`src-tauri/src/screenscraper.rs`, `src-tauri/src/appset.rs`).
+
 ### Its logs
 
 **Help**, at the top of every page, has **Save Logs…**: one zip on the
@@ -422,7 +435,9 @@ image the release row uses in place of a download, for trying a build before
 it is published; its device is offered even when the release has no image
 for it. `TMDB_API_KEY`, set while
 building, is the key video posters are looked up with; a build without one
-says that TMDB isn't set up. The page also opens in a plain browser, on made-up cards and a
+says that TMDB isn't set up. `SS_DEVID` and `SS_DEVPASS` are the developer
+pair ScreenScraper asks of an app; a build without them has no ScreenScraper.
+The page also opens in a plain browser, on made-up cards and a
 made-up write, to look at the design: serve `ui/` and open it (add
 `?r36s` for an image file that is the R36S's, which shows its board choice,
 `?image=brickpro` for a Brick image file that carries the TrimUI Brick Pro,

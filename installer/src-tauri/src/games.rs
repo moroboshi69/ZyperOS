@@ -962,7 +962,7 @@ pub(crate) fn speed_jobs(from: &str, each: usize, reuse: bool) -> Vec<Job> {
             let makes = &g.makes[&tag];
             let best = [Make::Hive, Make::Chd, Make::Zip, Make::Same].into_iter().find(|m| makes.contains(m)).unwrap();
             let make = if same && makes.contains(&Make::Same) { Make::Same } else { best };
-            let p = Pick { id: g.id, tag, make, preset: handheld(), overwrite: true, reuse, cover: None, bare: false, replace_cover: false, no_cover: false, no_video: false, video: None, scummvm: None };
+            let p = Pick { id: g.id, tag, make, preset: handheld(), overwrite: true, reuse, cover: None, bare: false, replace_cover: false, no_cover: false, no_video: false, video: None, details: None, scummvm: None };
             jobs.push(s.job(&p).unwrap());
         }
     }
@@ -1887,6 +1887,10 @@ pub struct Pick {
     /// place of its own
     #[serde(default)]
     pub video: Option<PathBuf>,
+    /// Its details looked up, or chosen on its sheet (screenscraper.rs):
+    /// written into its entry in the card's game list
+    #[serde(default)]
+    pub details: Option<crate::screenscraper::Details>,
     /// A ScummVM game's .scummvm text, edited on its sheet: the card gets
     /// it in place of the file's own
     #[serde(default)]
@@ -1919,6 +1923,8 @@ pub struct Job {
     pub replace_cover: bool,
     /// No box art for it: its own removed on its sheet (Pick)
     pub no_cover: bool,
+    /// No video for it either
+    pub no_video: bool,
     /// A video chosen for it, in place of its own (Pick)
     pub video: Option<PathBuf>,
     /// Its own box art and videos its sheet took off (Pick): left out of
@@ -1926,6 +1932,8 @@ pub struct Job {
     pub dropped: Vec<PathBuf>,
     /// Its EmulationStation entry and media, where it has a list
     pub media: Option<crate::esmedia::GameMedia>,
+    /// Its details looked up (Pick)
+    pub details: Option<crate::screenscraper::Details>,
     /// A ScummVM game's .scummvm text, edited (Pick)
     pub scummvm: Option<String>,
     /// Only its covers, videos and entry go (Pick)
@@ -2022,8 +2030,8 @@ impl Scan {
             m
         });
         Ok(Job { found: g.clone(), conv, tag, make: p.make, preset: p.preset, overwrite: p.overwrite, reuse: p.reuse,
-                 cover: if p.no_cover { None } else { p.cover.clone() }, replace_cover: p.replace_cover, no_cover: p.no_cover,
-                 video: if p.no_video { None } else { p.video.clone() }, dropped,
+                 cover: if p.no_cover { None } else { p.cover.clone() }, replace_cover: p.replace_cover, no_cover: p.no_cover, no_video: p.no_video,
+                 video: if p.no_video { None } else { p.video.clone() }, dropped, details: p.details.clone(),
                  scummvm: if g.whole { p.scummvm.clone() } else { None }, media, bare: p.bare })
     }
 }
@@ -3272,7 +3280,7 @@ mod tests {
 
     fn pick(s: &Scan, n: &str, make: Make, overwrite: bool) -> Pick {
         let g = found(s, n);
-        Pick { id: g.id, tag: g.tag.clone().unwrap(), make, preset: handheld(), overwrite, reuse: false, cover: None, bare: false, replace_cover: false, no_cover: false, no_video: false, video: None, scummvm: None }
+        Pick { id: g.id, tag: g.tag.clone().unwrap(), make, preset: handheld(), overwrite, reuse: false, cover: None, bare: false, replace_cover: false, no_cover: false, no_video: false, video: None, details: None, scummvm: None }
     }
 
     #[test]
@@ -3477,7 +3485,7 @@ mod tests {
             let tag = g.tag.clone()?;
             let make = *g.makes[&tag].iter().find(|m| **m != Make::Same).unwrap_or(&Make::Same);
             println!("{} on {tag}: {make:?} of {:?}, about {:?}", g.name, g.makes[&tag], g.info);
-            Some(Pick { id: g.id, tag, make, preset: handheld(), overwrite: false, reuse: false, cover: None, bare: false, replace_cover: false, no_cover: false, no_video: false, video: None, scummvm: None })
+            Some(Pick { id: g.id, tag, make, preset: handheld(), overwrite: false, reuse: false, cover: None, bare: false, replace_cover: false, no_cover: false, no_video: false, video: None, details: None, scummvm: None })
         }).collect();
         let t = std::time::Instant::now();
         let (sent, _) = send_picks(&s, &card, &card.join("made"), &picks);

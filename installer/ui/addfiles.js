@@ -22,6 +22,9 @@ const zApp = {
 	get tickAll() { return tickAll; },
 	get artState() { return artState; },
 	get artTodo() { return artTodo; },
+	get artNeeds() { return artNeeds; },
+	get artAny() { return artAny; },
+	get artCounts() { return artCounts; },
 	get avAdd() { return avAdd; },
 	get avBecomes() { return avBecomes; },
 	get avConverts() { return avConverts; },
@@ -1244,7 +1247,8 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 					<label data-tip="Source: libretro-thumbnails. No account needed."><input type="checkbox" data-dl="covers"> Box art <span class="mk-dln" data-dln="covers"></span></label>
 					<label data-tip="Source: MusicBrainz and Cover Art Archive (albums), Open Library (audiobooks). No account needed."><input type="checkbox" data-dl="album"> Album art <span class="mk-dln" data-dln="album"></span></label>
 					<label data-tip="Source: TMDB, matched by name and year. No account needed. This product uses the TMDB API but is not endorsed or certified by TMDB."><input type="checkbox" data-dl="posters"> Video posters and details <span class="mk-dln" data-dln="posters"></span></label>
-					<!-- Game videos and Game details (ScreenScraper, with a sign-in) come back once the app has its developer ID -->
+					<label><input type="checkbox" data-dl="details"> Game details</label>
+					<label><input type="checkbox" data-dl="videos"> Game videos</label>
 					</div>
 				<div class="dl-go mk-mgo"><span class="mk-kept"></span><span class="mk-slot"><button type="button" id="mk-mstop" hidden>Stop</button><button type="button" class="go" id="mk-mgo">Download Missing</button></span></div>`;
 			mp.append(f);
@@ -1252,20 +1256,20 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 			f.addEventListener("change", (e) => {
 				const c = e.target.closest("[data-dl]"); if (!c) return;
 				if (c.dataset.dl === "posters") pst.on = c.checked;
+				else if (c.dataset.dl === "details" || c.dataset.dl === "videos") { zApp.state.games.art[c.dataset.dl === "videos" ? "vid" : "det"] = c.checked; zApp.renderDl(); }
 				else if (c.dataset.dl === "covers") (() => { zApp.state.games.art.on = (c.checked); zApp.renderDl() })();
 				else { art.on = c.checked; if (!art.on) artStop(); }
 				mediaDraw();
 			});
 			f.addEventListener("click", (e) => {
 				const b = e.target.closest("button"); if (!b) return;
-				if (b.classList.contains("mk-ss")) { toast("Would open ScreenScraper sign-in: needs the app's own developer registration first"); return; }
 				if (b.dataset.mhow) { const how = b.dataset.mhow; art.how = how; (() => { zApp.state.games.art.how = (how); zApp.renderDl() })(); }
 				else if (b.id === "mk-mgo") {
 					zApp.popClose();
-					const onlyPicks = !(zApp.state.games.art.on && zApp.artTodo().length) && !(art.on && wanted().length) && !(pst.on && vidWhats().some((x) => !pickedOf(x) && (oneMatch(x) || !looked(x))));
+					const onlyPicks = !(zApp.artAny() && zApp.artTodo().length) && !(art.on && wanted().length) && !(pst.on && vidWhats().some((x) => !pickedOf(x) && (oneMatch(x) || !looked(x))));
 					if (onlyPicks) { const n = choices().length; toast("Nothing to download. " + n + (n === 1 ? " item needs" : " items need") + " a choice."); return; }
 					dlStart();
-					if ((zApp.state.games.art.on && zApp.artTodo().length)) d.getElementById("dl-go").click();
+					if (zApp.artAny() && zApp.artTodo().length) d.getElementById("dl-go").click();
 					if (art.on) { if (art.how === "all") art.redo = new Set(albums().map((a) => a.name)); artRun(); }
 					if (pst.on) pstRun();
 				} else if (b.classList.contains("mk-pickall")) { zApp.popClose(); pickAll(); return;
@@ -1280,7 +1284,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 	const mediaDraw = () => {
 		const mp = d.getElementById("media-pane"); if (!mp || !mp.querySelector(".mk-artrow")) return;
 		mp.hidden = false;
-		const ga = (({ on: zApp.state.games.art.on, run: zApp.state.games.art.running, said: zApp.state.games.art.said, todo: zApp.artTodo().length, how: zApp.state.games.art.how }));
+		const ga = (({ on: zApp.artAny(), run: zApp.state.games.art.running, said: zApp.state.games.art.said, todo: zApp.artTodo().length, how: zApp.state.games.art.how }));
 		const al = albums(), r = art.run, need = wanted().length;
 		const have = al.filter((a) => artOfAlbum(a.name) === "tags" || art.got.has(a.name)).length, nf = al.filter((a) => art.miss.has(a.name));
 		const set = (el, t) => { if (el && el.textContent !== t) el.textContent = t; };
@@ -1293,37 +1297,41 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 			if (from === to || w.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
 			el.animate([{ height: from + "px", opacity: from ? 1 : 0 }, { height: to + "px", opacity: to ? 1 : 0 }], { duration: 360, easing: SPRING });
 		};
-		set(mp.querySelector('[data-miss="details"]'), "–");
 		const indexing = (!!(zApp.state.games.scanning || zApp.state.games.mediaLooking));
-		set(mp.querySelector('[data-miss="covers"]'), indexing ? "…" : String(ga.todo));
-		set(mp.querySelector('[data-miss="videos"]'), "–");
+		// (the games' items to download: a game can lack its box art, its details and its video)
+		const gt = { covers: 0, details: 0, videos: 0 }, gn = zApp.artCounts();
+		if (!indexing) for (const x of zApp.artTodo()) { const n = zApp.artNeeds(x, zApp.state.games.view === "card"); if (n.cover) gt.covers++; if (n.details) gt.details++; if (n.video) gt.videos++; }
+		const items = gt.covers + gt.details + gt.videos;
+		for (const k of ["details", "covers", "videos"]) set(mp.querySelector(`[data-miss="${k}"]`), indexing ? "…" : String(gn.of - gn[k]));
 		const sw = mp.querySelector("#mk-art-sw"); sw.setAttribute("aria-checked", String(art.copy));
 		mp.querySelector(".mk-artrow").classList.toggle("off", !art.copy);
 		const cb = mp.querySelector('[data-dl="covers"]'), ca = mp.querySelector('[data-dl="album"]');
-		cb.checked = !!ga.on; ca.checked = art.on;
-		set(mp.querySelector('[data-dln="covers"]'), indexing ? "(…)" : "(" + ga.todo + ")");
+		cb.checked = !!zApp.state.games.art.on; ca.checked = art.on;
+		for (const [k, on] of [["details", zApp.state.games.art.det], ["videos", zApp.state.games.art.vid]]) { const c = mp.querySelector(`[data-dl="${k}"]`); c.checked = !!on; c.disabled = !ssOn() || !!(r || ga.run); }
+		zSrc.strip(mp);
+		set(mp.querySelector('[data-dln="covers"]'), indexing ? "(…)" : "(" + gt.covers + ")");
 		set(mp.querySelector('[data-dln="album"]'), "(" + (art.how === "all" ? al.length : need) + ")"); cb.disabled = ca.disabled = !!(r || ga.run);
 		set(mp.querySelector("#mk-art-have"), al.length ? have + " of " + al.length : "No albums");
-		set(mp.querySelector("#mk-art-miss"), String((art.how === "all" ? al.length : need) + art.ask.size));
+		set(mp.querySelector("#mk-art-miss"), String(al.length - have));
 		const how = art.how;
 		for (const b of mp.querySelectorAll("[data-mhow]")) { b.setAttribute("aria-pressed", String(b.dataset.mhow === how)); b.disabled = !!(r || ga.run); }
 		const vw = vidWhats(), vhave = vw.filter((x) => pickedOf(x)).length;
 		const vtodo = vw.filter((x) => (how === "all" || !pickedOf(x)) && (!!oneMatch(x) || !looked(x)));
-		const vmiss = how === "all" ? vw.length : vw.length - vhave, vneed = vtodo.length;
+		const vmiss = vw.length - vhave, vneed = vtodo.length;
 		pst.ask = vw.filter((x) => !pickedOf(x) && !oneMatch(x) && (matchesOf(x).length > 1)).map(qOf);
 		mp.querySelector("#mk-pst-sw").setAttribute("aria-checked", String(pst.copy)); mp.querySelector(".mk-pstrow").classList.toggle("off", !pst.copy);
 		set(mp.querySelector("#mk-pst-have"), vw.length ? vhave + " of " + vw.length : "No videos");
 		set(mp.querySelector("#mk-pst-miss"), String(vmiss));
 		const cp = mp.querySelector('[data-dl="posters"]'); cp.checked = pst.on; cp.disabled = !!(r || ga.run);
 		set(mp.querySelector('[data-dln="posters"]'), "(" + vneed + ")");
-		const total = (ga.on && !indexing ? ga.todo : 0) + (art.on ? (how === "all" ? al.length : need) : 0) + (pst.on ? vneed : 0);
+		const total = (ga.on && !indexing ? items : 0) + (art.on ? (how === "all" ? al.length : need) : 0) + (pst.on ? vneed : 0);
 		const busy = !!(r || ga.run);
 		const go = mp.querySelector("#mk-mgo");
 		go.hidden = busy; go.disabled = !total;
 		set(go, total ? `Download Missing (${total})` : "Download Missing");
 		mp.querySelector("#mk-mstop").hidden = !busy;
 		{ const pk = mp.querySelector(".mk-pickall"), nc = choices().length; pk.hidden = busy || !nc; set(pk, nc === 1 ? "Choose match…" : "Choose " + nc + " matches…"); }
-		setNote(mp.querySelector(".mk-mwhy"), busy ? "" : choices().length ? "Some items have multiple matches." : !ga.on && !art.on && !pst.on ? "Choose what to download." : indexing ? "Box art is available after indexing finishes." : total ? "" : nf.length ? `No album art found for ${nf.map((a) => a.name).join(", ")}. ZyperOS creates a cover for these.` : how === "missing" ? "Nothing missing. Choose Replace to download again." : "Choose what to download.");
+		setNote(mp.querySelector(".mk-mwhy"), busy ? "" : choices().length ? "Some items have multiple matches." : !ga.on && !art.on && !pst.on ? "Choose what to download." : indexing ? "Box art is available after indexing finishes." : total ? (ssOn() && items ? (zSrc.long(5 * ga.todo) + " for games.").replace(/^./, (c) => c.toUpperCase()) : "") : nf.length ? `No album art found for ${nf.map((a) => a.name).join(", ")}. ZyperOS creates a cover for these.` : how === "missing" ? "Nothing missing. Choose Replace to download again." : "Choose what to download.");
 	};
 	setInterval(mediaPane, 300);
 
@@ -2317,6 +2325,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 			td.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); open(); } });
 		}
 		for (const b of sh.querySelectorAll("[data-lk]")) b.onclick = () => lookup(what);
+		avSources(what);
 		for (const b of sh.querySelectorAll("[data-relpick]")) b.onclick = () => relPick(what.name, () => showInfo(infoAt));
 		// the cover: a picture chosen, removed, or looked up
 		for (const b of sh.querySelectorAll("[data-cv]")) b.onclick = () => {
@@ -2337,6 +2346,22 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 			setTag(what, what.tracks, "cover", act, "the cover");
 			toast(act === "pick" ? "Cover chosen: cover.jpg (you'd choose it)" : "Cover removed"); showInfo(infoAt);
 		};
+	};
+	// every source of an album's or a book's cover, and a video's poster, on the picture itself
+	const avSources = (what) => {
+		const b = sh.querySelector(".s-pic-box.mk-sq, .s-pic-box.mk-poster"); if (!b) return;
+		const acts = sh.querySelector(".mk-covacts"), act = (k) => { const x = acts && acts.querySelector(`[data-cv="${k}"]`); return x ? () => x.onclick() : null; };
+		const poster = b.classList.contains("mk-poster"), cov = coverOf(what), ts = poster ? allOf(what) : what.tracks;
+		if (!poster && !acts) return;
+		if (acts) acts.hidden = true;
+		// (what is under a choice: its own picture, or one downloaded before; with neither there is nothing to go back to)
+		const inFiles = !poster && artOfAlbum(what.name) === "tags";
+		const own = cov && (poster || inFiles || art.got.has(what.name)) ? [poster ? "TMDB Poster" : inFiles ? "Your Files" : "Downloaded", poster ? "The poster downloaded before" : inFiles ? "The picture in the files" : "The cover downloaded before", () => { setTag(what, ts, "cover", "", poster ? "the poster" : "the cover"); showInfo(infoAt); }] : null;
+		const file = () => zApp.invoke("pick_cover_file").then((pc) => { if (!pc) return; record(tview(what), "change the poster of “" + what.name + "”", () => { for (const t of ts) { const id = tid(what, t); tags[tview(what)][id] = { ...(tags[tview(what)][id] || {}), cover: "pick", coverPath: pc.path, coverData: pc.data }; } }); showInfo(infoAt); }, (e) => toast(String(e)));
+		zSrc.bar(b, poster ? "Poster source" : what.k === "books" ? "Cover source" : "Album art source", () => poster
+			? [["TMDB", "Poster and details", () => lookup(what, null, null, true)], what.onCard ? null : ["Choose a File…", "A picture on this computer", file], what.onCard || !pickedOf(what) ? null : own,
+				what.onCard || cov === "none" ? null : ["None", "No picture on the card", () => { setTag(what, ts, "cover", "none", "the poster"); showInfo(infoAt); }]]
+			: [[what.k === "books" ? "Open Library" : "MusicBrainz", "No account needed", act("find")], ["Choose a File…", "A picture on this computer", act("pick")], own, cov === "none" || !act("none") ? null : ["None", "No picture on the card", act("none")]]);
 	};
 	const coverOf = (what) => { const v = [...new Set(what.tracks.map((t) => { const e = tags[tview(what)][tid(what, t)]; return e && e.cover ? e.cover : ""; }))]; return v.length === 1 ? v[0] : ""; };
 
@@ -2412,17 +2437,20 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 	const pickedOf = (what) => { const e = tags[tview(what)][tid(what, allOf(what)[0])]; return e && e.tmdb ? e.tmdb : null; };
 	const posterName = (what) => isLoose(what) ? what.name.replace(/\.[^.]+$/, "") + ".jpg next to the video" : "cover.jpg in its folder";
 	const posterFig = (what) => {
-		const m = pickedOf(what);
+		const m = pickedOf(what), ce = tags[tview(what)][tid(what, allOf(what)[0])] || {};
+		if (ce.cover === "none") return `<figure class="s-pic"><div class="s-pic-box mk-poster ss-none-pic"><span class="s-none">None</span></div><figcaption>Poster · none <span class="mk-tdot" title="${dotTip(what)}">●</span></figcaption></figure>`;
+		if (ce.cover === "pick") return `<figure class="s-pic"><div class="s-pic-box mk-poster"><img src="${esc(ce.coverData || "")}" alt=""></div><figcaption>Poster · ${esc((ce.coverPath || "cover.jpg").split("/").pop())}, chosen · saved as ${esc(posterName(what))} <span class="mk-tdot" title="${dotTip(what)}">●</span></figcaption></figure>`;
 		if (m) return `<figure class="s-pic"><div class="s-pic-box mk-poster"><img src="${esc(posterOf(m))}" alt=""></div><figcaption>Poster from TMDB · saved as ${esc(posterName(what))} <span class="mk-tdot" title="${dotTip(what)}">●</span></figcaption></figure>`;
-		return `<figure class="s-pic"><div class="s-pic-box mk-poster mk-noart"><span>${esc(qOf(what))}</span></div><figcaption>No poster yet · <button type="button" class="link" data-lk="1">Look up details…</button></figcaption></figure>`;
+		return `<figure class="s-pic"><div class="s-pic-box mk-poster mk-noart"><span>${esc(qOf(what))}</span></div><figcaption>No poster yet</figcaption></figure>`;
 	};
 	// write a match: the poster and details on every file; a show's episodes get their titles
-	const apply = (what, m) => {
+	const apply = (what, m, poster) => {
 		const view = tview(what), ts = allOf(what);
 		const mp4 = !tagRO(what);
 		record(view, "look up “" + m.t + "”", () => ts.forEach((t, j) => {
 			const id = tid(what, t), e = { ...(tags[view][id] || {}) };
 			e.tmdb = m;
+			if (poster) { delete e.cover; delete e.coverPath; delete e.coverData; }
 			if (mp4) {
 				e.year = String(m.y); e.genre = m.g; e.plot = m.plot;
 				if (m.tv) { e.show = m.t; const n = numOf(t.name.split("/").pop()) || j + 1, [sn, ep] = seOf(t.name); if (m.epsBy && m.epsBy[sn + "x" + (ep || n)]) e.title = m.epsBy[sn + "x" + (ep || n)]; else if (m.eps && m.eps[n - 1]) e.title = m.eps[n - 1]; }
@@ -2447,7 +2475,8 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 	// three choices at most, then "More (N)"
 	const LK_MAX = 3;
 	const lkMore = (n) => n > LK_MAX ? `<button type="button" class="link mk-lk-more">More (${n - LK_MAX})</button>` : "";
-	const lookup = (what, after, host) => {
+	// (`poster`: looked up for its poster, which takes the place of one chosen, or of none)
+	const lookup = (what, after, host, poster) => {
 		const box = d.createElement("div"); box.className = "mk-lk" + (host ? " mk-lk-page" : "");
 		let all = false;
 		const draw = (q, first) => {
@@ -2466,7 +2495,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 			for (const b of box.querySelectorAll(".mk-lk-m")) b.onclick = async () => {
 				b.disabled = true;
 				try { await tmdbFill(what, ms[+b.dataset.i]); } catch (err) { b.disabled = false; toast(String(err)); return; }
-				box.remove(); apply(what, ms[+b.dataset.i]); if (after) after(true); else { lkPrevH = null; showInfo(infoAt); }
+				box.remove(); apply(what, ms[+b.dataset.i], poster); if (after) after(true); else { lkPrevH = null; showInfo(infoAt); }
 			};
 			const mo = box.querySelector(".mk-lk-more"); if (mo) mo.onclick = () => { all = true; draw(q); };
 			if (!first) lkFit(bx, from);
@@ -2578,6 +2607,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		sp.title = m ? "Sound: muted (click to unmute)" : "Sound: on (click to mute everything)";
 		sp.setAttribute("aria-label", "Mute");
 		(zApp.settings.sfx = (!m));
+		try { localStorage.setItem("zyperos-installer.sfx", m ? "off" : "on"); } catch (_) { /* not kept */ }
 		hush();
 	};
 	// (the mockup holds the app's own sounds silent; the real app would put one gain in front of them)
@@ -2596,7 +2626,8 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		const sp = d.getElementById("tg-sfx");
 		const fresh = sp.cloneNode(true); sp.replaceWith(fresh);
 		fresh.addEventListener("click", () => setMuted(!mutedNow()));
-		setMuted(false);
+		// (as it was left the last time)
+		setMuted(!zApp.settings.sfx);
 	}
 	setInterval(() => { if (!iv.hidden) mp.loud(); }, 200);
 	// videos follow the one mute too, and their own mute button sets it
@@ -3424,7 +3455,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 	// Review's own rows, at the summary's end in this order: each row put in place once, and
 	// nothing moved when they already are (several watchers each pushing its row last moved
 	// one another's rows without end and hung the page)
-	const RV_ORDER = ["mk-rv-cmp", "mk-rv-moves", "mk-rv-tags", "mk-rv-card", "mk-rv-fix"];
+	const RV_ORDER = ["mk-rv-artw", "mk-rv-cmp", "mk-rv-moves", "mk-rv-tags", "mk-rv-card", "mk-rv-fix"];
 	const rvWant = new Map();
 	const rvPlace = (sum, row) => {
 		if (row) rvWant.set(row.id, row);
@@ -3449,17 +3480,27 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 	const artMissing = () => {
 		if (!zApp.state.games.dlArt) return 0;
 		tagScan();
-		return zApp.picked().filter((x) => x.game.card !== "same" && zApp.artState(x.game, false) === "missing").length
+		return artLacks().reduce((m, x) => m + x.n, 0)
 			+ (art.copy ? albums().filter((a) => a.on() && ["none", "choose"].includes(artOfAlbum(a.name))).length : 0)
 			+ (pst.copy ? vidWhats().filter((x) => !pickedOf(x) && zApp.avItems("videos").some((it) => it.name === x.name && it.tracks.some((y) => zApp.avOn("videos", it, y)))).length : 0);
 	};
 	const rvArt = () => {
 		const tb = d.getElementById("sum-table"); if (!tb) return;
-		const n = artMissing();
+		const n = artMissing(), sum = d.getElementById("summary");
+		// (Advanced's Review has no table: its rows are the summary's own)
+		let wide = d.getElementById("mk-rv-artw");
+		const g = ssOn() ? artLacks().length : 0, time = g ? " · " + zSrc.long(5 * g) + " for games" : "";
+		if (!n || !sum || tb.checkVisibility()) rvDrop("mk-rv-artw");
+		else {
+			if (!wide) { wide = d.createElement("div"); wide.id = "mk-rv-artw"; wide.className = "row wide"; }
+			const html = `<span class="key">Artwork</span><span class="text"><b>Downloaded while copying${time}</b><span class="mk-rvsub">${n === 1 ? "1 item" : n.toLocaleString("en-US") + " items"} missing. Box art, album art and posters. Where there are several matches, the first is used.</span></span><button class="link" type="button" data-mk-rvback>Change</button>`;
+			if (wide.innerHTML !== html) wide.innerHTML = html;
+			rvPlace(sum, wide);
+		}
 		let row = d.getElementById("mk-rv-art");
 		if (!n) { if (row) row.remove(); return; }
 		if (!row) { row = d.createElement("div"); row.id = "mk-rv-art"; row.className = "sum-row"; }
-		const html = `<span class="sum-k"><img class="px sum-px" src="px/boxart.png" width="20" height="20" alt="">Artwork</span><span class="sum-v" data-tip="Box art, album art and posters. Where there are several matches, the first is used.">Missing artwork is downloaded while copying</span><span class="sum-s">${n === 1 ? "1 item" : n + " items"}</span>`;
+		const html = `<span class="sum-k"><img class="px sum-px" src="px/boxart.png" width="20" height="20" alt="">Artwork</span><span class="sum-v" data-tip="Box art, album art and posters. Where there are several matches, the first is used.">Missing artwork is downloaded while copying</span><span class="sum-s">${n === 1 ? "1 item" : n + " items"}${g ? " · " + zSrc.long(5 * g) : ""}</span>`;
 		if (row.innerHTML !== html) row.innerHTML = html;
 		if (row.parentElement !== tb || tb.lastElementChild !== row) tb.append(row);
 	};
@@ -4600,12 +4641,13 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 			const dh = d.createElement("span"); dh.className = "mk-dlc"; dh.textContent = "Download";
 			const ch = d.createElement("span"); ch.className = "mk-cpc"; ch.textContent = "Copy to SD card";
 			cols.querySelector(".mk-miss").after(dh); dh.after(ch);
-			const DL = { covers: ["covers", "Box art: free box art library. No account needed."], album: ["album", "Album art: MusicBrainz and Cover Art Archive; audiobooks: Open Library. No account needed."], posters: ["posters", "Posters and details: TMDB. This product uses the TMDB API but is not endorsed or certified by TMDB."] };
+			const DL = { covers: ["covers", "Box art: free box art library. No account needed."], album: ["album", "Album art: MusicBrainz and Cover Art Archive; audiobooks: Open Library. No account needed."], posters: ["posters", "Posters and details: TMDB. This product uses the TMDB API but is not endorsed or certified by TMDB."], details: ["details", ""], videos: ["videos", ""] };
 			for (const r of mp.querySelectorAll(".media-row:not(.media-cols)")) {
 				const sw = r.querySelector(".sw"), kind = r.classList.contains("mk-artrow") ? "album" : r.classList.contains("mk-pstrow") ? "posters" : sw && sw.dataset.media;
 				const c = d.createElement("span"); c.className = "mk-dlc";
-				if (DL[kind]) { c.innerHTML = `<input type="checkbox" data-mkdl="${DL[kind][0]}" aria-label="Download ${esc(r.querySelector(".media-name").textContent)}">`; c.dataset.tip = DL[kind][1]; }
-				else { c.textContent = "Needs ScreenScraper"; c.classList.add("mk-dlno"); c.dataset.tip = "Downloads with a ScreenScraper sign-in, coming in a later version."; }
+				if (DL[kind]) { c.innerHTML = `<input type="checkbox" data-mkdl="${DL[kind][0]}" aria-label="Download ${esc(r.querySelector(".media-name").textContent)}">`; if (DL[kind][1]) c.dataset.tip = DL[kind][1]; }
+				// (these two from ScreenScraper alone: its name there until it is where they come from)
+				if (kind === "details" || kind === "videos") { c.classList.add("ss-dl"); c.insertAdjacentHTML("afterbegin", '<span class="ss-need">Needs ScreenScraper</span>'); }
 				r.querySelector(".mk-miss").after(c);
 				const cp = d.createElement("span"); cp.className = "mk-cpc"; c.after(cp); if (sw) cp.append(sw);
 			}
@@ -4613,6 +4655,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 			mp.addEventListener("click", (e) => { const b = e.target.closest("[data-mkdl]"); if (!b) return; const o = mp.querySelector(`[data-dl="${b.dataset.mkdl}"]`); if (o) { o.click(); b.checked = o.checked; } });
 		}
 		if (mp) for (const b of mp.querySelectorAll("[data-mkdl]")) { const o = mp.querySelector(`[data-dl="${b.dataset.mkdl}"]`); if (o) { if (b.checked !== o.checked) b.checked = o.checked; if (b.disabled !== o.disabled) b.disabled = o.disabled; } }
+		if (mp) for (const c of mp.querySelectorAll(".ss-dl")) { c.classList.toggle("on", ssOn()); c.classList.toggle("off", !ssAcct.ready); }
 		// what's still missing can download during the install instead (the first match where there are several)
 		if (mp && !mp.querySelector("#mk-dlinst")) { const dw = mp.querySelector(".mk-dlwhat");
 			if (dw) { const l = d.createElement("label"); l.className = "mk-dlinst"; l.dataset.tip = "Box art, album art and video posters. Can be slow with large libraries. Where there are several matches and none was chosen, the first is used.";
@@ -4799,9 +4842,12 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		}
 		if (e && e.cover === "none") out.cover = { path: null };
 		if (e && e.cover === "pick" && e.coverPath) out.cover = { path: e.coverPath };
-		if (p.kind === "videos" && posterOf2(e)) out.poster = posterOf2(e);
+		// (a poster chosen, or none, on its sheet: over TMDB's)
+		const own = p.kind === "videos" && e && e.cover;
+		if (own) { delete out.cover; if (e.cover === "pick" && e.coverPath) out.poster = e.coverPath; }
+		else if (p.kind === "videos" && posterOf2(e)) out.poster = posterOf2(e);
 		// (what its art is looked up by while copying, with Download missing artwork)
-		if (zApp.state.games.dlArt && !out.cover && !out.poster) {
+		if (zApp.state.games.dlArt && !out.cover && !out.poster && !own) {
 			if (p.kind === "videos" && pst.copy) { const what = { name: p.item }; out.look = { kind: "video", title: qOf(what), year: +yearOf(what) || null }; }
 			else if ((p.kind === "music" || p.kind === "books") && art.copy) {
 				const [ar, al] = split(p.item), it = zApp.avItems(p.kind).find((x) => x.name === p.item);

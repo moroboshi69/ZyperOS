@@ -91,7 +91,7 @@ fn file_name(name: &str) -> String {
     name.chars().map(|c| if "&*/:`<>?\\|\"".contains(c) { '_' } else { c }).collect()
 }
 
-fn encode(s: &str) -> String {
+pub fn encode(s: &str) -> String {
     s.bytes()
         .map(|b| match b {
             b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => (b as char).to_string(),
@@ -102,7 +102,8 @@ fn encode(s: &str) -> String {
 
 /// The three pictures libretro-thumbnails has for a game, each in a folder
 /// of its own under the same names, as Beehive puts them in a pack
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum Kind {
     Boxart,
     Title,
@@ -302,6 +303,21 @@ fn roman(w: &str) -> Option<&'static str> {
     })
 }
 
+/// The tags a file's name has: its region and the rest, in lower case
+pub fn tags(name: &str) -> Vec<String> {
+    words_and_tags(name).1
+}
+
+const REGIONS: [&str; 3] = ["usa", "europe", "japan"];
+/// The region taken for a game whose name says none (Settings, Files): its place in REGIONS
+static REGION: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// "us", "eu" or "jp"
+#[tauri::command]
+pub fn art_region(region: String) {
+    REGION.store(match region.as_str() { "eu" => 1, "jp" => 2, _ => 0 }, std::sync::atomic::Ordering::Relaxed);
+}
+
 /// How well `candidate` (a libretro name) fits `title`: 0 is no match
 fn score(title: &(Vec<String>, Vec<String>), candidate: &str) -> f64 {
     let (tw, tt) = title;
@@ -329,10 +345,11 @@ fn score(title: &(Vec<String>, Vec<String>), candidate: &str) -> f64 {
     for t in &ct {
         if tt.contains(t) {
             s += 4.0;
-        } else if matches!(t.as_str(), "usa" | "world") {
+        } else if t == "world" {
             s += 2.0;
-        } else if t == "europe" {
-            s += 1.0;
+        } else if let Some(n) = REGIONS.iter().position(|r| r == t) {
+            // (the player's own region, then the USA, then Europe)
+            s += if n == REGION.load(std::sync::atomic::Ordering::Relaxed) { 2.0 } else if n < 2 { 1.0 } else { -0.25 };
         } else if ["switch online", "virtual console", "collection", "classic mini", "evercade", "nintendo power"]
             .iter()
             .any(|x| t.contains(x))
@@ -455,6 +472,41 @@ pub fn fetch_cover(cache: &Path, folder: &str, title: &str) -> Result<Option<Pat
     picture(&cache.join("art"), c, Kind::Boxart, &name).map(Some)
 }
 
+/// The names in the shelf's collections `query` finds, the best first: what
+/// the page's own search shows to choose from
+pub fn search(cache: &Path, folder: &str, query: &str) -> Result<Vec<String>, String> {
+    let want = words_and_tags(query);
+    let mut out: Vec<(f64, String)> = Vec::new();
+    for c in collections(folder) {
+        for n in index(&cache.join("art"), c)? {
+            // (every word typed is in it, in any order, or it fits as a game's own name does)
+            let (words, _) = words_and_tags(&n);
+            let s = score(&want, &n).max(if !want.0.is_empty() && want.0.iter().all(|w| words.iter().any(|x| x.starts_with(w.as_str()))) { 40.0 } else { 0.0 });
+            if s > 0.0 && !out.iter().any(|(_, had)| *had == n) {
+                out.push((s, n));
+            }
+        }
+    }
+    out.sort_by(|a, b| b.0.total_cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
+    out.truncate(24);
+    Ok(out.into_iter().map(|(_, n)| n).collect())
+}
+
+/// One of a name's pictures from the shelf's collections, in the cache; None
+/// where it has none of that kind
+pub fn one(cache: &Path, folder: &str, name: &str, kind: Kind) -> Result<Option<PathBuf>, String> {
+    let at = cache.join("art");
+    for c in collections(folder) {
+        if index(&at, c)?.iter().any(|n| n == name) {
+            return match picture(&at, c, kind, name) {
+                Err(e) if e.contains("answered 404") => Ok(None),
+                r => r.map(Some),
+            };
+        }
+    }
+    Ok(None)
+}
+
 /// The pictures downloaded and kept, in bytes
 pub fn kept_bytes(cache: &Path) -> u64 {
     fn walk(d: &Path) -> u64 {
@@ -493,6 +545,18 @@ fn list_folder(text: &str) -> Option<String> {
         return path.rsplit_once('/').map(|(dir, _)| dir.to_string());
     }
     None
+}
+
+/// Whether place() would find a picture there already
+pub fn there(volume: &Path, folder: &str, rel: &[String]) -> bool {
+    let shelf = volume.join("Roms").join(folder);
+    let Some((launch, parents)) = rel.split_last() else { return false };
+    let stem = Path::new(launch).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+    let dir = match std::fs::read_to_string(shelf.join("gamelist.xml")).ok().as_deref().and_then(list_folder) {
+        Some(d) => d.split('/').fold(shelf, |p, n| p.join(n)),
+        None => parents.iter().fold(shelf, |p, n| p.join(n)).join(".media"),
+    };
+    dir.join(format!("{stem}.png")).is_file()
 }
 
 /// A cover onto the card: `folder` its shelf's, `rel` its launch file from

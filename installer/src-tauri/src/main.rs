@@ -8,7 +8,9 @@
 
 #[macro_use]
 mod applog;
+mod appset;
 mod art;
+mod artwork;
 mod cardclean;
 mod audio;
 mod audioconv;
@@ -56,6 +58,7 @@ mod migplan;
 mod vmu;
 mod psmc;
 mod migsource;
+mod doneshow;
 mod otheros;
 mod pico8;
 mod prefetch;
@@ -67,6 +70,7 @@ mod panels;
 mod r36s;
 mod release;
 mod sameas;
+mod screenscraper;
 mod seed;
 mod selfupdate;
 mod several;
@@ -532,6 +536,9 @@ struct MediaPlan {
     lists: Vec<esmedia::List>,
     games_in: Vec<usize>,
     want: esmedia::Bring,
+    /// Download missing artwork: where from, and what is told of it
+    find: artwork::Source,
+    say: Option<artwork::Say>,
 }
 
 /// Add games: game `index` of `total` (`name`) starts being made into
@@ -1152,7 +1159,22 @@ async fn selfupdate_test(app: AppHandle, log: PathBuf) {
 /// from the page goes into the command.
 #[tauri::command]
 fn open_installer_releases() {
-    let url = release::INSTALLER_RELEASES;
+    open_in_browser(release::INSTALLER_RELEASES);
+}
+
+/// One of the pages Settings and the sign-in name, in the browser: fixed addresses, by what they are
+#[tauri::command]
+fn open_page(page: String) -> Result<(), String> {
+    open_in_browser(match page.as_str() {
+        "idea" => "https://zyperos.com/board/new?kind=idea",
+        "screenscraper" => "https://www.screenscraper.fr/membreinscription.php",
+        "tmdb" => "https://www.themoviedb.org/settings/api",
+        _ => return Err("That page is not known.".into()),
+    });
+    Ok(())
+}
+
+fn open_in_browser(url: &str) {
     #[cfg(target_os = "macos")]
     let opener = "open";
     #[cfg(windows)]
@@ -1518,9 +1540,44 @@ async fn art_fetch(app: AppHandle, tag: String, name: String) -> Result<Option<(
     .map_err(|e| e.to_string())?
 }
 
+/// The free box art library's names a search finds, for a game's own search
+#[tauri::command]
+async fn art_search(app: AppHandle, tag: String, query: String) -> Result<Vec<String>, String> {
+    let cache = app.path().app_cache_dir().map_err(|e| format!("No cache folder: {e}"))?;
+    let folder = games::SHELVES.iter().find(|s| s.tag == tag).map(|s| s.folder).ok_or("That shelf is not known.")?;
+    tauri::async_runtime::spawn_blocking(move || art::search(&cache, folder, &query)).await.map_err(|e| e.to_string())?
+}
+
+/// One of a name's pictures there, kept in the cache: shown, and what is put on the card when it is the one chosen
+#[tauri::command]
+async fn art_one(app: AppHandle, tag: String, name: String, kind: art::Kind) -> Result<Option<(String, u64)>, String> {
+    let cache = app.path().app_cache_dir().map_err(|e| format!("No cache folder: {e}"))?;
+    let folder = games::SHELVES.iter().find(|s| s.tag == tag).map(|s| s.folder).ok_or("That shelf is not known.")?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let got = art::one(&cache, folder, &name, kind)?;
+        picked(&got, &None);
+        Ok(got.map(|p| (p.display().to_string(), std::fs::metadata(&p).map(|m| m.len()).unwrap_or(0))))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// A video chosen or downloaded for a game, to show before it is copied
+#[tauri::command]
+async fn picked_video(path: String) -> Result<tauri::ipc::Response, String> {
+    let p = chosen(&VIDEO_PICK, Some(path)).ok_or("Choose the video again: that one was not picked here.")?;
+    tauri::async_runtime::spawn_blocking(move || std::fs::read(&p).map(tauri::ipc::Response::new).map_err(|e| format!("Reading the video: {e}"))).await.map_err(|e| e.to_string())?
+}
+
 // Every picture and video chosen in the pickers this session: a card change made at Save to Card
 // names the one it puts (card_art_put, card_video_put), and only one chosen here is taken
 static ART_PICK: std::sync::Mutex<Vec<PathBuf>> = std::sync::Mutex::new(Vec::new());
+
+/// A picture and a video downloaded for a game are as chosen here
+pub(crate) fn picked(cover: &Option<PathBuf>, video: &Option<PathBuf>) {
+    ART_PICK.lock().unwrap().extend(cover.clone());
+    VIDEO_PICK.lock().unwrap().extend(video.clone());
+}
 
 /// Box art for a card's game chosen on this computer: a PNG or a JPEG
 #[tauri::command]
@@ -2911,9 +2968,7 @@ fn game_art(volume: &Path, it: &games::Item, job: &games::Job, want: esmedia::Br
     let rel = games::launch_of(&it.placed);
     // A video chosen on its sheet: in ZyperOS's own .media, by its file's name, as card_video_put puts one
     if let Some(vid) = &job.video {
-        let stem = rel.last().and_then(|l| Path::new(l).file_stem()).map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-        let dir = volume.join("Roms").join(it.placed.folder).join(".media");
-        match std::fs::create_dir_all(&dir).map_err(|e| format!("Making {}: {e}", dir.display())).and_then(|_| put(&dir, &format!("{stem}.mp4"), vid)) {
+        match artwork::video(volume, it.placed.folder, &rel, vid, put) {
             Ok(()) => sent.media.videos += 1,
             Err(e) => sent.media.failed.push((format!("{} (video)", it.name), e)),
         }
@@ -2929,6 +2984,10 @@ fn game_art(volume: &Path, it: &games::Item, job: &games::Job, want: esmedia::Br
             Ok(_) => {}
             Err(e) => sent.no_cover.push((it.name.clone(), e)),
         }
+        return;
+    }
+    // (a missing one is looked up beside the copy: artwork.rs)
+    if want.download_art || !it.compressed && it.cover.is_none() {
         return;
     }
     let Some(cache) = cache else { return };
@@ -3497,6 +3556,8 @@ fn send_games(
     let (tx, rx) = std::sync::mpsc::channel::<Made>();
     let mut items: Vec<games::Item> = Vec::new();
     let want = media.want;
+    // Missing artwork looked up beside the copy, put on the card after it
+    let finder = artwork::begin(&volume, jobs, want, &media.find, cache, media.say.as_ref());
     // Each cover and video made smaller first where asked (shrink.rs), kept
     // in the cache; one that can't be goes as it is, and is reported
     // (shared with the thread that reads covers and videos ahead of the
@@ -3732,11 +3793,18 @@ fn send_games(
             }
             side.placed.insert((li, folder), placed);
         }
+        // The details looked up for its games, in the card's list
+        let found: Vec<_> = copied.iter().filter_map(|&k| Some((games::launch_of(&items[k].placed), jobs[items[k].index].details.clone()?))).collect();
+        if let Some(folder) = copied.first().map(|&k| items[k].placed.folder) {
+            if let Err(e) = esmedia::write_details(&volume, folder, &found) {
+                sent.media.failed.push((format!("Roms/{folder}/gamelist.xml"), e));
+            }
+        }
         // Each compressed game copied gets its cover on the card (art.rs),
         // where libretro has one; every game, with Download missing box art
-        if cache.is_some() || jobs.iter().any(|j| j.cover.is_some()) {
+        if cache.is_some() || jobs.iter().any(|j| j.cover.is_some() || j.video.is_some()) {
             let art: Vec<usize> = copied.into_iter()
-                .filter(|k| (items[*k].compressed || jobs[items[*k].index].cover.is_some() || want.download_art) && !side.arted.contains(k)).collect();
+                .filter(|k| (items[*k].compressed || jobs[items[*k].index].cover.is_some() || jobs[items[*k].index].video.is_some() || want.download_art) && !side.arted.contains(k)).collect();
             for (n, &k) in art.iter().enumerate() {
                 if held() {
                     return;
@@ -4105,7 +4173,7 @@ fn send_games(
         if stopped() {
             let n = |tag: &str| side.kept.iter().chain(&sent.copied_items).filter(|&&k| jobs[items[k].index].tag == tag).count();
             let art = |j: &games::Job| j.media.is_some() && (want.details || want.covers || want.videos)
-                || j.cover.is_some() || j.video.is_some() || want.download_art || matches!(j.make, convert::Make::Hive | convert::Make::Chd);
+                || j.cover.is_some() || j.video.is_some() || j.details.is_some() || want.download_art || matches!(j.make, convert::Make::Hive | convert::Make::Chd);
             sent.bare = side.kept.iter().chain(&sent.copied_items).map(|&k| items[k].index)
                 .filter(|&i| { let t = jobs[i].tag; art(&jobs[i]) && !(side.whole.contains(t) && side.seen.get(t) == Some(&n(t))) }).collect();
         }
@@ -4277,6 +4345,10 @@ fn send_games(
         if total > 0 {
             tell(writer::Progress::GameArt { done: total, total });
         }
+        // Everything is on the card but the artwork still being looked up
+        if let Some(f) = finder.filter(|_| !stopped() && sent.card_removed.is_none() && sent.card_full.is_none()) {
+            f.finish(&volume, &put, &mut sent, &stopped);
+        }
         // Stopped among these, after the last game: stopped all the same
         if stopped() && sent.card_removed.is_none() && sent.card_full.is_none() {
             sent.stopped = true;
@@ -4367,7 +4439,7 @@ fn start(app: AppHandle, running: State<Running>, card: String, size: u64, devic
          systems_off: Option<Vec<String>>, games: Option<Vec<games::Pick>>, keep: Option<String>,
          bios: Option<Vec<bios::Pick>>, scan: Option<u64>, media: Option<esmedia::Bring>, check: Option<bool>,
          resume: Option<bool>, card_art: Option<Vec<CardArt>>, audio: Option<Vec<audio::Pick>>,
-         migration: Option<migcopy::Migration>, verify: Option<bool>)
+         migration: Option<migcopy::Migration>, verify: Option<bool>, artwork: Option<artwork::Source>)
          -> Result<(), String> {
     // Verify data: on unless the player turned it off (a fresh install's only)
     let verify = verify.unwrap_or(true);
@@ -4401,7 +4473,13 @@ fn start(app: AppHandle, running: State<Running>, card: String, size: u64, devic
     let av = audio.unwrap_or_default();
     // Add games: each game picked, on its shelf, from the last look, and
     // the EmulationStation lists over them
-    let mut plan = MediaPlan { lists: Vec::new(), games_in: Vec::new(), want: media.unwrap_or_default() };
+    let mut plan = MediaPlan { lists: Vec::new(), games_in: Vec::new(), want: media.unwrap_or_default(), find: artwork.unwrap_or_default(), say: None };
+    {
+        let app = app.clone();
+        plan.say = Some(Arc::new(move |s| {
+            let _ = app.emit("artwork-step", s);
+        }));
+    }
     // Add games now, and Update card with games, the games chosen before:
     // compressed while ZyperOS is written (ahead_set), into the folder the
     // send after makes them in
@@ -4893,6 +4971,8 @@ fn main() {
     let builder = tauri::Builder::default().plugin(tauri_plugin_dialog::init());
     #[cfg(any(target_os = "macos", windows))]
     let builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
+    #[cfg(not(target_os = "macos"))]
+    let builder = builder.plugin(tauri_plugin_notification::init());
     builder
         .manage(Running::default())
         .manage(BackupStop::default())
@@ -4902,6 +4982,8 @@ fn main() {
         .manage(Streams::default())
         .manage(selfupdate::Pending::new(exe))
         .setup(|_app| {
+            appset::open(_app.handle());
+            screenscraper::open(_app.handle());
             // The log, in the app's log folder: the lines said so far, then
             // the rest of the run (applog.rs)
             match _app.path().app_log_dir() {
@@ -4932,7 +5014,9 @@ fn main() {
             games_check,
                                                  game_on_card,
                                                  tmdb::tmdb_search, tmdb::tmdb_details, tmdb::tmdb_season,
-                                                 tmdb::tmdb_poster, albumart::album_art_find, albumart::album_art_get, lookup::lookup_picture, lookup::video_allow, lookup::show_av, lookup::pick_cover_file])
+                                                 tmdb::tmdb_poster, albumart::album_art_find, albumart::album_art_get, lookup::lookup_picture, lookup::video_allow, lookup::show_av, lookup::pick_cover_file,
+            art::art_region, art_search, art_one, picked_video, open_page, artwork::artwork_skip, appset::settings_load, appset::settings_theme, appset::settings_tmdb_key, appset::cache_sizes, appset::cache_clear, doneshow::notify_allow, doneshow::notify_done,
+            screenscraper::ss_state, screenscraper::ss_sign_in, screenscraper::ss_sign_out, screenscraper::ss_search, screenscraper::ss_picture, screenscraper::ss_take, screenscraper::ss_fetch])
         .build(tauri::generate_context!())
         .expect("ZyperOS Installer could not start")
         .run(|app, event| {
@@ -4998,7 +5082,7 @@ mod tests {
         let to = var("SEND_TO");
         let card = super::cards::list().into_iter().find(|c| c.volume.as_deref() == Some(to.as_str())).expect("the card in SEND_TO");
         let jobs = super::games::speed_jobs(&var("SEND_FROM"), var("SEND_EACH").parse().unwrap(), false);
-        let plan = super::MediaPlan { lists: Vec::new(), games_in: Vec::new(), want: Default::default() };
+        let plan = super::MediaPlan { lists: Vec::new(), games_in: Vec::new(), want: Default::default(), find: Default::default(), say: None };
         let check = std::env::var("SEND_CHECK").is_ok_and(|v| v == "1");
         let t = Instant::now();
         let at = |what: &str| println!("{:7.1} s  {what}", t.elapsed().as_secs_f64());
@@ -5077,6 +5161,8 @@ mod tests {
             lists: scan.es.clone(),
             games_in: (0..scan.es.len()).map(|li| scan.media.iter().flatten().filter(|m| m.list == li).count()).collect(),
             want: esmedia::Bring { details: true, covers: true, ..Default::default() },
+            find: Default::default(),
+            say: None,
         };
         let cancel = AtomicBool::new(false);
         let did = std::sync::Mutex::new(Vec::new());
@@ -5118,7 +5204,7 @@ mod tests {
         }).collect();
         let cancel = AtomicBool::new(false);
         let mut progress = |p: writer::Progress| if let writer::Progress::AvCopy { done, total } = p { at(&card, done, total, &cancel) };
-        let sent = send_games(&card, &[], &[], &[], &av, Some(&top.join("made")), None, &MediaPlan { lists: Vec::new(), games_in: Vec::new(), want: Default::default() }, true, false, &mut progress, &|_| {}, &cancel).unwrap();
+        let sent = send_games(&card, &[], &[], &[], &av, Some(&top.join("made")), None, &MediaPlan { lists: Vec::new(), games_in: Vec::new(), want: Default::default(), find: Default::default(), say: None }, true, false, &mut progress, &|_| {}, &cancel).unwrap();
         (sent, top)
     }
 
@@ -5243,6 +5329,8 @@ mod tests {
             lists: scan.es.clone(),
             games_in: (0..scan.es.len()).map(|li| scan.media.iter().flatten().filter(|m| m.list == li).count()).collect(),
             want: esmedia::Bring { details: true, covers: true, ..Default::default() },
+            find: Default::default(),
+            say: None,
         };
         let mut copied = 0;
         for stop_at in [Some(each / 3), Some(each), Some(each * 5 / 4), None] {
@@ -5310,7 +5398,7 @@ mod tests {
                 if let Ok(j) = scan.job(&p) { jobs.push(j); }
             }
         }
-        let plan = MediaPlan { lists: scan.es.clone(), games_in: vec![0; scan.es.len()], want: esmedia::Bring { details: true, covers: true, ..Default::default() } };
+        let plan = MediaPlan { lists: scan.es.clone(), games_in: vec![0; scan.es.len()], want: esmedia::Bring { details: true, covers: true, ..Default::default() }, find: Default::default(), say: None };
         let sent = send_games(&card, &jobs, &[], &[], &[], Some(&top.join("made")), None, &plan, false, false, &mut |_| {}, &|_| {}, &AtomicBool::new(false)).unwrap();
         println!("{} games, {} jobs: {} copied, {} there, {} failed", scan.games.len(), jobs.len(), sent.copied, sent.already_there, sent.failed.len());
         for (n, why) in sent.failed.iter().take(12) { println!("  {n}: {why}"); }

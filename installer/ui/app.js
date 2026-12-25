@@ -311,7 +311,9 @@ const state = {
 		// Group by system (both lists), and the one system shown alone in each
 		group: true,
 		cardOn: new Set(), cardSel: new Set(), cardAnchor: null, cardTickAnchor: null, just: new Set(), justFirst: new Map(),
-		art: { on: true, how: "missing", dl: new Map(), running: false, stop: false, kept: null, ask: false, said: "", bad: false },
+		art: { on: true, how: "missing", dl: new Map(), running: false, stop: false, kept: null, ask: false, said: "", bad: false,
+			// (from ScreenScraper, with an account: details and videos too)
+			src: "ss", det: true, vid: true },
 		refused: new Map(), discsOpen: new Set(), biosFound: [], biosSkip: new Set(), checkCopies: false, biosAll: false, biosLooking: false, biosNote: null, biosAsk: null, biosDeleting: false,
 		// (off until it's turned on: games are copied as they are unless the player asks; the user, 2026-12-21)
 		compress: false, make: "chd", preset: "handheld", own: {}, keep: false, keepDir: null, rest: null,
@@ -329,6 +331,29 @@ const state = {
 // last run's Advanced was opening it there. The old key goes)
 state.basic = true;
 try { localStorage.removeItem("zyperos-installer.add-mode"); } catch (_) { /* nothing kept */ }
+
+// The Settings dialog's choices (settings.js), kept between runs: each its key's own until changed
+const PREFS = { notify: "on", view: "easy", verify: "off", region: "us", language: "auto", artSrc: "ss" };
+const prefs = { ...PREFS };
+for (const k of Object.keys(PREFS)) try { prefs[k] = localStorage.getItem("zyperos-installer.pref-" + k) || PREFS[k]; } catch (_) { /* none kept */ }
+function setPref(k, v) {
+	prefs[k] = v;
+	try { localStorage.setItem("zyperos-installer.pref-" + k, v); } catch (_) { /* not kept */ }
+}
+state.basic = prefs.view !== "advanced";
+state.games.checkCopies = prefs.verify === "on";
+state.games.art.src = prefs.artSrc;
+
+// The ScreenScraper account (sources.js), and whether games' artwork comes from there
+const ssAcct = { ready: false, user: null, used: 0, most: 0 };
+const ssOn = () => ssAcct.ready && !!ssAcct.user && state.games.art.src === "ss";
+function setArtSrc(src) { state.games.art.src = src; setPref("artSrc", src); }
+// (their codes: English where it has no text in the language, screenscraper.rs)
+const SS_LANG = ["en", "zh", "es", "pt", "fr", "de", "ja", "it", "vi", "ko"];
+function ssPrefer() {
+	const l = prefs.language === "auto" ? (navigator.language || "en").slice(0, 2).toLowerCase() : prefs.language;
+	return { region: prefs.region, language: SS_LANG.includes(l) ? l : "en" };
+}
 
 // ---- words ---------------------------------------------------------------
 
@@ -711,7 +736,7 @@ function chainCard(card) {
 		image: null, pico8: c.gamesPico8 ? c.gamesPico8.path : null, portmaster: !!c.gamesPm, board: null,
 		games: ch.picks || [], keep: c.keepDir, bios: c.bios, resume: true,
 		scan: state.games.scan ? state.games.scan.id : null,
-		media: mediaPick(), check: state.games.checkCopies, audio: (c.audio || []).map(avSend), migration: migrationSend() })
+		media: mediaPick(), check: state.games.checkCopies, audio: (c.audio || []).map(avSend), migration: migrationSend(), artwork: artSource() })
 		.catch((e) => finish({ ok: false, cancelled: false, message: String(e) }));
 }
 
@@ -4616,6 +4641,7 @@ function renderBasic(card) {
 	const key = JSON.stringify(tiles);
 	const box = $("basic-tiles");
 	$("basic-art").checked = !!g.dlArt;
+	if (typeof zSrc !== "undefined") zSrc.easy();
 	if (box.dataset.key === key) return;
 	box.dataset.key = key;
 	box.replaceChildren(...tiles.map((t) => {
@@ -6401,8 +6427,29 @@ function artHas(x, card) {
 // downloaded (got, regot), none in the library
 function artState(x, card) {
 	const d = state.games.art.dl.get(artKey(x, card));
-	return d ? d.st : artHas(x, card) ? "has" : "missing";
+	return d && d.st ? d.st : artHas(x, card) ? "has" : "missing";
 }
+// What of a game's artwork there is to download: its box art, and from ScreenScraper its details and video too, for
+// one on this computer. One looked for already isn't again, unless it is looked for somewhere else
+function artNeeds(x, card) {
+	const a = state.games.art, d = a.dl.get(artKey(x, card)) || {}, all = a.how === "all", from = ssOn() ? "ss" : "free", m = x.media || {}, mine = (!card && MINE.get(x.path)) || {};
+	const again = (got) => !got && d.tried !== from;
+	return { cover: a.on && !mine.art && !["got", "regot"].includes(d.st) && again(false) && (all || !artHas(x, card)),
+		details: !card && ssOn() && a.det && !mine.det && again(d.details) && (all || !m.entry),
+		video: !card && ssOn() && a.vid && !mine.vid && again(d.video) && (all || !m.videos) };
+}
+// How many of the games selected have each kind, and how many lack it
+function artCounts() {
+	const { card, list } = artScope(), n = { of: list.length, details: 0, covers: 0, videos: 0 };
+	for (const x of list) {
+		const d = state.games.art.dl.get(artKey(x, card)) || {}, m = x.media || {}, mine = (!card && MINE.get(x.path)) || {};
+		if (mine.det || d.details || m.entry) n.details++;
+		if (mine.art ? mine.art !== "none" : d.path || artHas(x, card)) n.covers++;
+		if (mine.vid ? mine.vid !== "none" : d.video || (card ? x.video : m.videos)) n.videos++;
+	}
+	return n;
+}
+const artAny = () => state.games.art.on || (ssOn() && (state.games.art.det || state.games.art.vid));
 const ART_WORD = { has: "✓", missing: "•", download: "↓", replace: "↻", got: "✓", regot: "✓", none: "•" };
 const ART_TIP = { has: "Has box art", missing: "No box art", download: "Downloading", replace: "Downloading a replacement",
 	got: "Downloaded · copied at " + SAVE, regot: "Downloaded · replaces the old box art at " + SAVE, none: "None in the free box art library" };
@@ -6419,13 +6466,8 @@ function artScope() {
 	return { card, list: card ? cardPicked() : picked().map((p) => p.game).filter((x) => x.card !== "same") };
 }
 function artTodo() {
-	const a = state.games.art, { card, list } = artScope();
-	return list.filter((x) => {
-		const st = artState(x, card);
-		if (st === "got" || st === "regot") return a.how === "all" && st === "got" && artHas(x, card) ? false : false;
-		if (st === "none") return false;
-		return a.how === "all" || !artHas(x, card);
-	});
+	const { card, list } = artScope();
+	return list.filter((x) => Object.values(artNeeds(x, card)).some(Boolean));
 }
 function artKept() {
 	invoke("art_kept").then((n) => { state.games.art.kept = n; renderDl(); }, () => {});
@@ -6460,11 +6502,11 @@ function renderDl() {
 	// isn't known yet)
 	const indexing = state.games.scanning || state.games.mediaLooking;
 	go.hidden = a.running;
-	go.disabled = !a.on || !todo.length || indexing;
+	go.disabled = !artAny() || !todo.length || indexing;
 	go.textContent = todo.length ? "Download Media for " + gamesN(todo.length) : "Download Media";
 	// Why it can't download, said under it
 	$("dl-why").textContent = a.running ? "" : indexing ? "Available once indexing is done."
-		: !a.on ? "Select Box art to download it."
+		: !artAny() ? "Select Box art to download it."
 		: !n ? "Select games in the list."
 		: !todo.length ? (a.how === "missing" ? "Every selected game has box art. Choose Replace to download it again." : "Downloaded already.") : "";
 	$("dl-stop").hidden = !a.running;
@@ -6478,20 +6520,31 @@ async function dlRun() {
 	a.running = true;
 	a.stop = false;
 	a.bad = false;
-	for (const x of todo) a.dl.set(artKey(x, card), { st: artHas(x, card) ? "replace" : "download" });
+	const needs = new Map(todo.map((x) => [x, artNeeds(x, card)])), was = new Map(todo.map((x) => [x, a.dl.get(artKey(x, card))])), from = ssOn() ? "ss" : "free";
+	for (const x of todo) if (needs.get(x).cover) a.dl.set(artKey(x, card), { ...was.get(x), st: artHas(x, card) ? "replace" : "download" });
+	const undo = (x, k) => { if (was.get(x)) a.dl.set(k, was.get(x)); else a.dl.delete(k); };
 	let got = 0, none = 0, done = 0;
 	render();
 	for (const x of todo) {
 		const k = artKey(x, card);
-		if (a.stop) { a.dl.delete(k); continue; }
+		if (a.stop) { undo(x, k); continue; }
 		a.said = "Downloading " + (done + 1) + " of " + todo.length + ": " + x.name;
 		renderDl();
 		try {
-			const r = await invoke("art_fetch", { tag: x.tag, name: x.name });
-			if (r) { a.dl.set(k, { st: artHas(x, card) ? "regot" : "got", path: r[0], bytes: r[1] }); got++; }
-			else { a.dl.set(k, { st: "none" }); none++; }
+			const n = needs.get(x), d = { ...was.get(x), tried: from };
+			// ScreenScraper's first; the free library for the box art it has none of
+			const f = from === "ss" ? await invoke("ss_fetch", { tag: x.tag, file: (card ? x.file : x.path).split(/[\\/]/).pop(), want: n, prefer: ssPrefer() }) : null;
+			if (f && f.video) d.video = f.video;
+			if (f && f.details) d.details = f.details;
+			if (n.cover) {
+				const r = f && f.cover ? [f.cover, 0] : await invoke("art_fetch", { tag: x.tag, name: x.name });
+				if (r) { d.st = artHas(x, card) ? "regot" : "got"; d.path = r[0]; d.bytes = r[1]; }
+				else d.st = artHas(x, card) ? undefined : "none";
+			}
+			a.dl.set(k, d);
+			if (n.cover && d.path || f && (f.video || f.details)) got++; else none++;
 		} catch (e) {
-			a.dl.delete(k);
+			undo(x, k);
 			a.bad = true;
 			a.said = sentence(String(e));
 			a.stop = true;
@@ -6499,10 +6552,10 @@ async function dlRun() {
 		done++;
 		render();
 	}
-	for (const [k, d] of a.dl) if (d.st === "download" || d.st === "replace") a.dl.delete(k);
 	a.running = false;
-	if (!a.bad) a.said = (got ? "Downloaded box art for " + gamesN(got) + ". Install copies it to the card." : "Nothing downloaded.")
-		+ (none ? " None in the library for " + gamesN(none) + "." : "") + (a.stop ? " Stopped." : "");
+	if (from === "ss") zSrc.load();
+	if (!a.bad) a.said = (got ? "Downloaded " + (from === "ss" ? "artwork" : "box art") + " for " + gamesN(got) + ". Install copies it to the card." : "Nothing downloaded.")
+		+ (none ? " None found for " + gamesN(none) + "." : "") + (a.stop ? " Stopped." : "");
 	artKept();
 	render();
 }
@@ -6512,15 +6565,26 @@ async function dlRun() {
 // place. Kept by the game's path, so a look through the folders again keeps them
 const MINE = new Map();
 function mineFor(x) {
-	if (state.games.artOff.has(shelfOf(x))) return { no_cover: true, cover: null, no_video: true };
+	if (state.games.artOff.has(shelfOf(x))) return { no_cover: true, cover: null, no_video: true, video: null, details: null };
 	const m = MINE.get(x.path);
 	if (!m) return {};
 	return { ...(m.art === "none" ? { no_cover: true, cover: null } : m.art ? { cover: m.art, replace_cover: true } : {}),
-		...(m.vid === "none" ? { no_video: true } : m.vid ? { video: m.vid } : {}) };
+		...(m.vid === "none" ? { no_video: true, video: null } : m.vid ? { video: m.vid } : {}), ...(m.det ? { details: m.det } : {}) };
 }
 function artFor(x) {
 	const d = state.games.art.dl.get(artKey(x, false));
-	return d && d.path ? { cover: d.path, replace_cover: d.st === "regot" } : { cover: null, replace_cover: false };
+	return { ...(d && d.path ? { cover: d.path, replace_cover: d.st === "regot" } : { cover: null, replace_cover: false }), video: d && d.video || null, details: d && d.details || null };
+}
+// The downloads kept are deleted: those not copied yet are to download again, and what was chosen of them with them
+function artGone() {
+	state.games.art.dl.clear();
+	for (const [k, m] of MINE) {
+		if (!m.got) continue;
+		const n = { ...m };
+		for (const w of m.got) { delete n[w]; delete n[w + "What"]; delete n[w + "Data"]; }
+		delete n.got;
+		if (n.art || n.vid || n.det) MINE.set(k, n); else MINE.delete(k);
+	}
 }
 $("dl-art").addEventListener("change", (e) => { state.games.art.on = e.target.checked; renderDl(); });
 $("dl-go").addEventListener("click", dlRun);
@@ -6537,7 +6601,7 @@ $("dl-pane").addEventListener("click", (e) => {
 		a.ask = false;
 		invoke("art_forget").then(() => {
 			// downloads not yet copied go with them
-			for (const [key, d] of a.dl) if (d.path) a.dl.delete(key);
+			artGone();
 			a.said = "Deleted the downloads.";
 			artKept();
 			render();
@@ -7654,49 +7718,65 @@ function minePics(x, m, scan) {
 		const n = { ...(MINE.get(x.path) || {}) };
 		if (v == null) delete n[k]; else n[k] = v;
 		if (k === "art" && v !== undefined) delete n.artData;
-		if (n.art || n.vid) MINE.set(x.path, n); else MINE.delete(x.path);
+		if (v === undefined || v === "none") { delete n[k + "What"]; delete n[k + "Data"]; if (n.got) n.got = n.got.filter((w) => w !== k); }
+		if (n.art || n.vid || n.det) MINE.set(x.path, n); else MINE.delete(x.path);
 		closeUpShut();
 		sheetDraw();
 	};
 	const pickArt = async () => {
 		const pc = await invoke("pick_cover_file").catch((e) => { toast(sentence(String(e))); });
-		if (pc) { MINE.set(x.path, { ...(MINE.get(x.path) || {}), art: pc.path, artData: pc.data }); closeUpShut(); sheetDraw(); }
+		if (pc) { const was = MINE.get(x.path) || {}; MINE.set(x.path, { ...was, art: pc.path, artData: pc.data, artWhat: null, got: (was.got || []).filter((w) => w !== "art") }); closeUpShut(); sheetDraw(); }
 	};
 	const pickVid = async () => {
 		const p = await invoke("pick_video_file").catch((e) => { toast(sentence(String(e))); });
-		if (p) set("vid", p);
+		if (p) { set("vid", undefined); set("vid", p); }
 	};
-	// (Change…, Remove and Put back are in a picture's close-up, not on the sheet (the user, 2026-12-21); one with
-	// nothing to open, removed or a video chosen, has them in its empty box, as a missing one has its links)
-	const acts = (has, change, remove, back) => h("div", { class: "s-pic-acts" },
-		...(back ? [h("button", { type: "button", class: "link", text: "Put back", title: "Copies its own again.", onclick: back })] : []),
-		h("button", { type: "button", class: "link", text: has || back ? "Change…" : "Choose a file…", title: has || back ? "Chooses a file on this computer, copied in place of this one." : "Chooses a file on this computer, copied with the game.", onclick: change }),
-		...(has ? [h("button", { type: "button", class: "link", text: "Remove", title: "Not copied to the card. The file on this computer stays.", onclick: remove })] : []));
-	const fig = (word, box, caption, links) => h("figure", { class: "s-pic" + (word === "Box art" ? " tall" : "") }, box, h("figcaption", { text: caption }), links);
-	const own = (f) => f;
-	// box art: chosen (its picture shown), removed, or its own
+	// what the search downloaded for it: kept until it is copied, and until the downloads are deleted
+	const found = async (f) => {
+		const was = MINE.get(x.path) || {}, n = { ...was, got: [...new Set([...(was.got || []), ...["art", "vid", "det"].filter((k) => f[k])])] };
+		if (f.art) { n.art = f.art.path; n.artWhat = f.art.what; n.artData = await bytesUrl("picked_picture", { path: f.art.path }, "image/png").catch(() => ""); }
+		if (f.vid) { n.vid = f.vid.path; n.vidWhat = f.vid.what; }
+		if (f.det) n.det = f.det;
+		MINE.set(x.path, n);
+		closeUpShut();
+		sheetDraw();
+		render();
+	};
+	const look = (from) => () => zSrc.find(x, from, found);
+	const dl = state.games.art.dl.get(artKey(x, false)) || {};
+	const artRows = () => [["Free box art library", "No account needed", look("free")], zSrc.ssRow(look("ss")), ["Choose a File…", "A picture on this computer", pickArt],
+		mine.art && (m.covers || dl.path) ? [m.covers ? "Your Files" : "Downloaded", m.covers ? "Box art · " + size(m.covers) : "Downloaded box art", () => set("art", undefined)] : null, mine.art === "none" ? null : ["None", "No picture on the card", () => set("art", "none")]];
+	const vidRows = () => [zSrc.ssRow(look("ss")), ["Choose a File…", "A video on this computer", pickVid],
+		mine.vid && (m.videos || dl.video) ? [m.videos ? "Your Files" : "Downloaded", m.videos ? "Video · " + size(m.videos) : "Downloaded video", () => set("vid", undefined)] : null, mine.vid === "none" ? null : ["None", "No video on the card", () => set("vid", "none")]];
+	const none = (word) => h("div", { class: "s-pic-box ss-none-pic" }, h("span", { class: "s-none", text: word }));
+	// (Remove and Put back are in a picture's close-up too (the user, 2026-12-21); every source is in "Choose Source…")
+	const fig = (word, box, caption, rows) => h("figure", { class: "s-pic" + (word === "Box art" ? " tall" : "") }, zSrc.bar(box, word + " source", rows), h("figcaption", { text: caption }));
+	// its own: picBox's figure, its box given the sources
+	const own = (f, word, rows) => { zSrc.bar(f.querySelector(".s-pic-box"), word + " source", rows); return f; };
+	// box art: none, chosen or downloaded (its picture shown), or its own
 	let art;
-	if (mine.art === "none") art = fig("Box art", h("div", { class: "s-pic-box empty" }, h("span", { class: "s-none", text: "Removed" }),
-		acts(false, pickArt, null, () => set("art", undefined))), "Box art · not copied");
-	else if (mine.art) {
-		const box = h("div", { class: "s-pic-box s-pic-open", tabindex: 0, role: "button", "aria-label": "Box art: close-up", title: "Box art: click for a close-up and its options" }, h("img", { src: mine.artData || "", alt: "" }));
-		const open = () => closeUpOpen({ title: "Box art", url: mine.artData, video: false, where: mine.art,
-			acts: [["Change…", pickArt], ["Remove", () => set("art", "none")], ["Put back", () => set("art", undefined)]] });
+	const shown = mine.art && mine.art !== "none" ? { path: mine.art, data: mine.artData, what: mine.artWhat || mine.art.split(/[\\/]/).pop() + ", chosen" } : !mine.art && dl.path ? { path: dl.path, what: "downloaded" } : null;
+	if (mine.art === "none") art = fig("Box art", none("None"), "Box art · none", artRows);
+	else if (shown) {
+		const img = h("img", { src: shown.data || "", alt: "" }), box = h("div", { class: "s-pic-box s-pic-open", tabindex: 0, role: "button", "aria-label": "Box art: close-up", title: "Box art: click for a close-up and its options" }, img);
+		if (!shown.data) bytesUrl("picked_picture", { path: shown.path }, "image/png").then((u) => { img.src = u; }, () => { img.replaceWith(h("span", { class: "s-none", text: "Cannot be read" })); });
+		const open = () => closeUpOpen({ title: "Box art", url: img.src, video: false, where: shown.path,
+			acts: [["Change…", pickArt], ["Remove", () => set("art", "none")], mine.art && (m.covers || dl.path) ? ["Put back", () => set("art", undefined)] : null] });
 		box.addEventListener("click", open);
 		box.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(); } });
-		art = fig("Box art", box, "Box art · " + mine.art.split(/[\\/]/).pop() + ", chosen");
+		art = fig("Box art", box, "Box art · " + shown.what, artRows);
 	} else art = own(picBox("Box art", m.covers, false, () => bytesUrl("scan_media", { scan, id: x.id, video: false }, "image/png"),
-		(url) => closeUpOpen({ title: "Box art", bytes: m.covers, url, video: false, acts: [["Change…", pickArt], ["Remove", () => set("art", "none")]] }),
-		[acts(false, pickArt)]));
-	// video: chosen (named; shown on the card once copied), removed, or its own
+		(url) => closeUpOpen({ title: "Box art", bytes: m.covers, url, video: false, acts: [["Change…", pickArt], ["Remove", () => set("art", "none")]] })), "Box art", artRows);
+	// video: none, chosen or downloaded (a still of it), or its own
 	let vid;
-	if (mine.vid === "none") vid = fig("Video", h("div", { class: "s-pic-box empty" }, h("span", { class: "s-none", text: "Removed" }),
-		acts(false, pickVid, null, () => set("vid", undefined))), "Video · not copied");
-	else if (mine.vid) vid = fig("Video", h("div", { class: "s-pic-box empty" }, h("span", { class: "s-none", text: mine.vid.split(/[\\/]/).pop() }),
-		acts(true, pickVid, () => set("vid", "none"), () => set("vid", undefined))), "Video · chosen");
-	else vid = own(picBox("Video", m.videos, true, () => bytesUrl("scan_media", { scan, id: x.id, video: true }, "video/mp4"),
-		(url) => closeUpOpen({ title: "Video", bytes: m.videos, url, video: true, acts: [["Change…", pickVid], ["Remove", () => set("vid", "none")]] }),
-		[acts(false, pickVid)]));
+	const clip = mine.vid && mine.vid !== "none" ? { path: mine.vid, what: mine.vidWhat || mine.vid.split(/[\\/]/).pop() } : !mine.vid && dl.video ? { path: dl.video, what: "downloaded" } : null;
+	if (mine.vid === "none") vid = fig("Video", none("None"), "Video · none", vidRows);
+	else if (clip) {
+		vid = own(picBox("Video", 1, true, () => bytesUrl("picked_video", { path: clip.path }, "video/mp4"),
+			(url) => closeUpOpen({ title: "Video", url, video: true, where: clip.path, acts: [["Change…", pickVid], ["Remove", () => set("vid", "none")], mine.vid && (m.videos || dl.video) ? ["Put back", () => set("vid", undefined)] : null] })), "Video", vidRows);
+		vid.querySelector("figcaption").textContent = "Video · " + clip.what;
+	} else vid = own(picBox("Video", m.videos, true, () => bytesUrl("scan_media", { scan, id: x.id, video: true }, "video/mp4"),
+		(url) => closeUpOpen({ title: "Video", bytes: m.videos, url, video: true, acts: [["Change…", pickVid], ["Remove", () => set("vid", "none")]] })), "Video", vidRows);
 	return [art, vid];
 }
 
@@ -7717,9 +7797,12 @@ function sheetComputer(x, body, t) {
 	const left = h("div", { class: "s-left" }, h("div", { class: "s-pics" }, ...minePics(x, m, scan)));
 	headActs(sheetActs(null, x.path, t.ext));
 	// Details, from its folder's gamelist.xml, as the handheld will import them
+	const got = (MINE.get(x.path) || {}).det || (state.games.art.dl.get(artKey(x, false)) || {}).details;
 	const det = h("div", null, h("p", { class: "s-note", text: m.entry ? "Reading…" : "No details: no gamelist.xml entry names it." }));
 	const ask = sheet.ask;
-	if (m.entry) invoke("scan_details", { scan, id: x.id }).then((d) => {
+	if (got) det.replaceChildren(h("table", { class: "s-facts" }, ...[["Name", got.title], ["Year", got.year], ["Developer", got.developer], ["Publisher", got.publisher], ["Genre", got.genres], ["Players", got.players]].map(([k, v]) => v ? fact(k, v) : null)),
+		...(got.synopsis ? [h("p", { class: "s-text", text: got.synopsis })] : []), h("p", { class: "s-note", text: "From ScreenScraper. The handheld shows them once the game is on the card." }));
+	else if (m.entry) invoke("scan_details", { scan, id: x.id }).then((d) => {
 		if (ask !== sheet.ask) return;
 		det.replaceChildren(...(d ? [h("table", { class: "s-facts" },
 			d.title ? fact("Name in gamelist.xml", d.title) : null, d.year ? fact("Year", d.year) : null, d.developer ? fact("Developer", d.developer) : null,
@@ -7858,24 +7941,44 @@ function sheetCardPics(x, info, cardId) {
 	};
 	const vidDelete = () => stageMedia("video", "Delete the video of “" + x.name + "”", ["card_video_remove", { card: cardId, folder: x.folder, name: x.name }], "Video deleted");
 	const theirs = (what) => "This " + what + " came with the shelf's gamelist.xml. Only ZyperOS's own can be deleted here.";
-	// a missing one's links: off while one runs, on again if it changed nothing
-	const link = (text, title, job) => h("button", { type: "button", class: "link", text, title, onclick: (e) => {
-		const box = e.currentTarget.parentElement, all = (on) => box.querySelectorAll("button").forEach((b) => { b.disabled = !on; });
-		all(false);
-		Promise.resolve(job(said)).then(() => all(true));
-	} });
 	const load = (video) => () => bytesUrl("card_media", { card: cardId, folder: x.folder, file: x.file, name: x.name, video }, video ? "video/mp4" : "image/png");
-	const art = picBox("Box art", info.art, false, load(false),
+	// one waiting for Save to Card: shown as it will be, and put back as the card has it with "The Card's Own"
+	const waits = (what) => (cardStage.find((c) => c.key === what + "\n" + ckey(x)) || {}).call;
+	const back = (what, word) => () => { unstage("Put back the " + word + " of “" + x.name + "”", what + "\n" + ckey(x)); closeUpShut(); sheet.said = ""; sheetDraw(); };
+	const wa = waits("art"), wv = waits("video"), SOON = " · added at " + SAVE;
+	const gone = (word) => h("figure", { class: "s-pic" + (word === "Box art" ? " tall" : "") }, h("div", { class: "s-pic-box ss-none-pic" }, h("span", { class: "s-none", text: "None" })), h("figcaption", { text: word + " · deleted at " + SAVE }));
+	const soon = (word, from, video, change, undo) => {
+		const f = picBox(word, 1, video, () => bytesUrl(video ? "picked_video" : "picked_picture", { path: from }, video ? "video/mp4" : "image/png"),
+			(url) => closeUpOpen({ title: word, where: from, url, video, acts: [["Change…", change], ["Put back", undo]] }));
+		sayText(f.querySelector("figcaption"), word + SOON);
+		return f;
+	};
+	const art = wa && wa[0] === "card_art_remove" ? gone("Box art") : wa && wa[1].from ? soon("Box art", wa[1].from, false, artFile, back("art", "box art")) : picBox("Box art", info.art, false, load(false),
 		(url) => closeUpOpen({ title: "Box art", bytes: info.art, where: info.art_at, url, video: false,
 			acts: [info.art_library ? ["Download again", artDownload] : null, ["Change…", artFile], ownArt ? ["Remove", artDelete, true, "Remove this box art from the card at " + SAVE + "?"] : null],
 			note: ownArt ? "" : theirs("box art") }),
-		[info.art_library ? link("Download", "Download box art from the free box art library and put it on the card.", artDownload) : null,
-			link("Choose a file…", "Choose a PNG or JPEG on this " + where + " and put it on the card.", artFile)]);
-	const vid = picBox("Video", info.video, true, load(true),
+		[]);
+	const vid = wv && wv[0] === "card_video_remove" ? gone("Video") : wv ? soon("Video", wv[1].from, true, vidFile, back("video", "video")) : picBox("Video", info.video, true, load(true),
 		(url) => closeUpOpen({ title: "Video", bytes: info.video, where: info.video_at, url, video: true,
 			acts: [["Change…", vidFile], ownVid ? ["Remove", vidDelete, true, "Remove this video from the card at " + SAVE + "?"] : null],
 			note: ownVid ? "" : theirs("video") }),
-		[link("Choose a file…", "Choose an MP4 on this " + where + " and put it on the card.", vidFile)]);
+		[]);
+	// every source, on each picture; what is downloaded is put on the card at Save to Card
+	const found = (f) => {
+		const add = [f.art && ["art", "Add box art to “" + x.name + "”", ["card_art_put", { ...at, download: false, from: f.art.path }], "Box art added"],
+			f.vid && ["video", "Add a video to “" + x.name + "”", ["card_video_put", { card: cardId, folder: x.folder, name: x.name, from: f.vid.path }], "Video added"]].filter(Boolean);
+		// (box art and a video together: one change, undone together)
+		if (add.length === 2) cardChange("Add artwork to “" + x.name + "”", () => { for (const [what, line, call] of add) { const key = what + "\n" + ckey(x); for (let i = cardStage.length - 1; i >= 0; i--) if (cardStage[i].key === key) cardStage.splice(i, 1); cardStage.push({ line, call, key }); } });
+		if (add.length === 2) { if (window.cardToast) window.cardToast("Artwork added at " + SAVE); sheet.said = "Artwork added at " + SAVE + "."; if (!f.det) sheetDraw(); }
+		else if (add.length) stageMedia(...add[0]);
+		if (f.det) detWrite(x, { ...Object.fromEntries([["year", 7], ["developer", 95], ["publisher", 95], ["genres", 127], ["players", 7]].map(([k, n]) => [k, String(f.det[k] || "").slice(0, n)])), synopsis: String(f.det.synopsis || "").slice(0, 4000), es: null }, add.length ? "Artwork and details added." : "Details added.");
+	};
+	const look = (from) => () => zSrc.find(x, from, found);
+	const file = (job) => () => job(said);
+	zSrc.bar(art.querySelector(".s-pic-box"), "Box art source", () => [["Free box art library", "No account needed", look("free")], zSrc.ssRow(look("ss")), ["Choose a File…", "A picture on this " + where, file(artFile)],
+		wa ? ["The Card's Own", info.art ? "Box art · " + size(info.art) : "No box art", back("art", "box art")] : null, ownArt && !(wa && wa[0] === "card_art_remove") ? ["None", "Removes the picture from the card", artDelete] : null]);
+	zSrc.bar(vid.querySelector(".s-pic-box"), "Video source", () => [zSrc.ssRow(look("ss")), ["Choose a File…", "A video on this " + where, file(vidFile)], wv ? ["The Card's Own", info.video ? "Video · " + size(info.video) : "No video", back("video", "video")] : null,
+		ownVid && !(wv && wv[0] === "card_video_remove") ? ["None", "Removes the video from the card", vidDelete] : null]);
 	return h("div", { class: "s-pics" }, art, vid, said);
 }
 
@@ -8275,6 +8378,19 @@ function mediaPick() {
 		coverLevel: w.coverShrink ? w.coverLevel : null,
 		videoLevel: w.videoShrink && state.games.encoder ? w.videoLevel : null,
 		downloadArt: !!state.games.dlArt };
+}
+
+// The games copied that lack artwork to download while copying, and how many kinds each lacks
+function artLacks() {
+	const a = state.games.art, ss = ssOn();
+	return picked().filter((x) => x.game.card !== "same").map((x) => {
+		const m = x.game.media || {}, mine = MINE.get(x.game.path) || {}, d = a.dl.get(artKey(x.game, false)) || {}, st = artState(x.game, false);
+		return { x, n: (!mine.art && (st === "missing" || (st === "none" && ss)) ? 1 : 0) + (ss && a.det && !mine.det && !m.entry && !d.details ? 1 : 0) + (ss && a.vid && !mine.vid && !m.videos && !d.video ? 1 : 0) };
+	}).filter((x) => x.n);
+}
+// Where missing artwork comes from while copying (artwork.rs)
+function artSource() {
+	return { ss: ssOn(), video: state.games.art.vid, details: state.games.art.det, prefer: ssPrefer() };
 }
 
 // How small box art and videos get at each level: measured from a sample of the look's own (main.rs, media_shares), the
@@ -9559,7 +9675,7 @@ async function begin(then) {
 	if (!write) { show("working"); renderStatus(); }
 	try {
 		// the downloads this copy takes: done with once it ends well (finish)
-		state.games.art.sent = games ? [...picks.filter((p) => p.cover).map((p) => artKey(state.games.scan.games[p.id], false)),
+		state.games.art.sent = games ? [...picks.filter((p) => p.cover || p.video || p.details).map((p) => artKey(state.games.scan.games[p.id], false)),
 			...cardArtList().map((a) => "k\n" + a.folder + "\n" + a.file)] : [];
 		// the SD card's own changes first (an erase makes them moot)
 		state.cardChangesMade = 0;
@@ -9575,7 +9691,7 @@ async function begin(then) {
 			scan: sends && state.games.scan ? state.games.scan.id : null,
 			media: sends ? mediaPick() : null, check: sends ? state.games.checkCopies : null,
 			cardArt: games ? cardArtList() : null, audio: games ? (c.audio || []).map(avSend) : null,
-			migration: games ? migrationSend() : null, verify: c.action === "fresh" ? state.verifyData : null };
+			migration: games ? migrationSend() : null, verify: c.action === "fresh" ? state.verifyData : null, artwork: sends ? artSource() : null };
 		if (!write) return await invoke("start", args);
 		openFirst(args, (done) => done(() => { show("working"); renderStatus(); }), () => {
 			state.job = state.queue = state.lanes = null;
@@ -10380,6 +10496,8 @@ function queueStart(c) {
 	$("copy-all").parentElement.classList.remove("busy");
 	makeRested = false;
 	$("copy-now").textContent = making ? "Waiting for a game to copy" : "Starting";
+	// (the artwork's own bar there from the start, so nothing under it moves when the first arrives)
+	zSrc.lane(state.games.dlArt ? artLacks().length : 0);
 	renderLanes();
 }
 
@@ -11240,6 +11358,8 @@ function present(f, job, sent, mig, say) {
 	window.__mkFixRes = [];
 	show("finished");
 	zEnd.present(e);
+	// (Settings, Notifications)
+	if (f.ok && prefs.notify === "on") invoke("notify_done", { title: sent ? "Copying is complete" : "Installing is complete", body: say.title || "The SD card is ready." });
 }
 
 $("cancel").addEventListener("click", () => {
@@ -11484,7 +11604,7 @@ listen("update-progress", (e) => {
 
 async function findUpdate() {
 	let offer = null;
-	try { offer = await invoke("installer_update"); } catch (_) { return; }
+	try { offer = await invoke("installer_update"); } catch (_) { return "error"; }
 	if (!offer) return;
 	update.version = offer.version;
 	update.why = offer.why || null;
@@ -12564,6 +12684,15 @@ function demoTone() {
 	return b;
 }
 
+// a made-up cover, and a game's made-up details
+const demoCover = (hue) => new Promise((ok) => {
+	const c = document.createElement("canvas"), x = c.getContext("2d");
+	c.width = 90; c.height = 120;
+	x.fillStyle = "hsl(" + hue + ",45%,42%)"; x.fillRect(0, 0, 90, 120);
+	x.fillStyle = "#fff"; x.fillRect(12, 16, 66, 10); x.fillRect(25, 50, 40, 40);
+	c.toBlob((b) => b.arrayBuffer().then(ok), "image/png");
+});
+const demoDetails = (title, year) => ({ title, year: String(year), publisher: "Nintendo", developer: "Ape", players: "1", genres: "Role-playing", synopsis: "A boy, his dog and a meteorite." });
 function demo() {
 	if (demo.api) return demo.api;
 	const handlers = {};
@@ -13006,7 +13135,7 @@ function demo() {
 				});
 			}
 			// a card's video: two seconds of colors, made once (a picture else)
-			case "card_media": if (args.video) return demo.video || (demo.video = new Promise((ok) => {
+			case "picked_video": case "card_media": if (args.video || cmd === "picked_video") return demo.video || (demo.video = new Promise((ok) => {
 				const c = document.createElement("canvas");
 				c.width = 320; c.height = 240;
 				const x = c.getContext("2d"), rec = new MediaRecorder(c.captureStream(30)), parts = [];
@@ -13174,6 +13303,34 @@ function demo() {
 			case "card_backup_stop": demo.bakStop = true; return Promise.resolve();
 			case "show_backup": return Promise.resolve();
 			case "save_logs": return Promise.resolve("the Desktop");
+			// Settings, and where artwork comes from (settings.js, sources.js)
+			case "settings_load": return Promise.resolve({ theme: "auto", tmdb_own: !!demo.tmdbOwn, tmdb: true });
+			case "settings_theme": document.documentElement.style.colorScheme = args.theme === "auto" ? "" : args.theme; return Promise.resolve();
+			case "settings_tmdb_key": return new Promise((ok, no) => setTimeout(() => {
+				if (args.key === "bad") return no("TMDB did not accept that key.");
+				demo.tmdbOwn = !!args.key;
+				ok();
+			}, 300));
+			case "art_region": case "notify_allow": case "notify_done": case "open_page": (demo.said = demo.said || []).push([cmd, args]); return Promise.resolve();
+			case "artwork_skip": if (demo.art) demo.art.stop(); return Promise.resolve();
+			case "cache_sizes": return new Promise((ok) => setTimeout(() => ok(Object.entries(demo.boxes = demo.boxes || { index: 41e6, art: 182e6, made: 2.6e9, migration: 0, system: 310e6 })), 250));
+			case "cache_clear": return new Promise((ok) => setTimeout(() => { demo.boxes[args.id] = 0; if (args.id === "art") demo.kept = 0; ok(); }, 200));
+			case "ss_state": return Promise.resolve({ ready: q.get("ss") !== "none", user: demo.ssUser ?? q.get("ss-user"), used: 412, most: 20000 });
+			case "ss_sign_in": return new Promise((ok, no) => setTimeout(() => {
+				if (args.password === "bad") return no("ScreenScraper did not accept that user name and password.");
+				demo.ssUser = args.user;
+				ok({ ready: true, user: args.user, used: 412, most: 20000 });
+			}, 400));
+			case "ss_sign_out": demo.ssUser = ""; return Promise.resolve({ ready: true, user: null, used: 0, most: 0 });
+			case "ss_search": return new Promise((ok) => setTimeout(() => ok(/^zz/.test(args.query) ? [] : ["", " II", " Zero"].map((s, i) => ({ name: args.query + s, details: demoDetails(args.query + s, 1994 + i),
+				pics: i === 2 ? [] : [["box", "us"], ["box", "eu"], ["box3d", ""], ["shot", ""]], video: i ? null : 3.4e6 }))), 500));
+			case "ss_picture": return new Promise((ok) => setTimeout(() => demoCover((args.game || 0) * 90 + (args.pic || 0) * 40).then(ok), 120));
+			case "ss_take": return new Promise((ok) => setTimeout(() => ok({ cover: args.pic == null ? null : "/Users/you/Library/Caches/zyperos/art/ss-" + args.pic + ".png",
+				video: args.video ? "/Users/you/Library/Caches/zyperos/art/ss.mp4" : null, details: args.details ? demoDetails("EarthBound", 1994) : null }), 500));
+			case "ss_fetch": return new Promise((ok) => setTimeout(() => ok({ cover: args.want.cover ? "/Users/you/Library/Caches/zyperos/art/ss-g.png" : null,
+				video: args.want.video ? "/Users/you/Library/Caches/zyperos/art/ss.mp4" : null, details: args.want.details ? demoDetails(args.file, 1995) : null }), 200));
+			case "art_search": return new Promise((ok) => setTimeout(() => ok(/^zz/.test(args.query) ? [] : [args.query + " (USA)", args.query + " (Europe)", args.query + " (Japan)"]), 300));
+			case "art_one": return new Promise((ok) => setTimeout(() => ok(args.kind === "title" ? null : ["/Users/you/Library/Caches/zyperos/art/" + args.kind + ".png", 90e3]), 150));
 			case "card_backup": return new Promise((ok, no) => {
 				demo.bakStop = false;
 				let n = 0;
@@ -13394,7 +13551,17 @@ function demo() {
 				// The card's volumes unmounted while ZyperOS is written, mounted again if it isn't (device.rs)
 				const wc = args.action === "fresh" && cards.find((x) => x.id === args.card), had = wc && wc.volume;
 				if (wc) { demo.writing = true; wc.volume = null; }
-				const emit0 = emit, emit1 = (n, p) => { if (n === "finished" && wc) { demo.writing = false; if (!p.ok) wc.volume = had; } emit0(n, p); };
+				const emit0 = emit, emit1 = (n, p) => {
+					// (artwork downloaded beside the copy, artwork.rs: the run ends once it has, or is skipped)
+					if (n === "finished" && demo.art && demo.art.done < demo.art.total) { demo.art.end = p.ok ? p : null; if (p.ok) return emit0("artwork-step", { ...demo.art, left: true }); demo.art.stop(); }
+					if (n === "finished" && wc) { demo.writing = false; if (!p.ok) wc.volume = had; } emit0(n, p); };
+				demo.art = null;
+				if (args.artwork && args.media && args.media.downloadArt) {
+					const a = demo.art = { done: 0, total: Math.max(1, args.games.length) };
+					const end = () => { clearInterval(tick); demo.art = null; if (a.end) emit1("finished", a.end); };
+					const tick = setInterval(() => { a.done++; emit0("artwork-step", { done: a.done, total: a.total, left: !!a.end }); if (a.done >= a.total) end(); }, +(q.get("slowart") || 500));
+					a.stop = end;
+				}
 				let phase = 0, done = 0;
 				const p8 = args.pico8 ? ["pico8", "pico8check"] : [];
 				const closed = CLOSED[args.device] ? ["reading", "fetching"] : [];

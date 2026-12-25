@@ -628,7 +628,6 @@ pub fn ready(volume: &Path, list: &List, folder: &str, p: &Path, video: bool, ma
 /// to each, by its file on this computer)
 pub fn write_entries(volume: &Path, s: &ShelfMedia, want: Bring, placed: &HashMap<PathBuf, String>, out: &mut Brought)
     -> Result<(), String> {
-    let shelf = volume.join("Roms").join(s.folder);
     // The entries: each game's as it is on the card
     let mut entries = Vec::new();
     let mut named: Vec<Option<usize>> = s.games.iter().map(|g| g.0).collect();
@@ -684,9 +683,35 @@ pub fn write_entries(volume: &Path, s: &ShelfMedia, want: Bring, placed: &HashMa
             entries.push(e);
         }
     }
-    if entries.is_empty() {
+    merge_onto(volume, s.folder, &entries)?;
+    out.entries += entries.len();
+    Ok(())
+}
+
+/// `games` (each one's path in Roms/`folder` and its details) in that folder's list on the card: a detail
+/// found is put in, one that was not found leaves what the list has
+pub fn write_details(volume: &Path, folder: &str, games: &[(Vec<String>, crate::screenscraper::Details)]) -> Result<(), String> {
+    let new: Vec<Entry> = games.iter().map(|(rel, d)| {
+        let mut e = Entry { attrs: String::new(), fields: Vec::new() };
+        e.set("path", escape(&format!("./{}", rel.join("/"))));
+        let year = if d.year.len() == 4 && d.year.bytes().all(|b| b.is_ascii_digit()) { format!("{}0101T000000", d.year) } else { String::new() };
+        for (tag, v) in [("name", &d.title), ("desc", &d.synopsis), ("releasedate", &year), ("developer", &d.developer), ("publisher", &d.publisher),
+            ("genre", &d.genres), ("players", &d.players)] {
+            if !v.trim().is_empty() {
+                e.set(tag, escape(v.trim()));
+            }
+        }
+        e
+    }).filter(|e| e.fields.len() > 1).collect();
+    merge_onto(volume, folder, &new)
+}
+
+/// `new` merged into the card's list for `folder`, written whole beside it and renamed over
+fn merge_onto(volume: &Path, folder: &str, new: &[Entry]) -> Result<(), String> {
+    if new.is_empty() {
         return Ok(());
     }
+    let shelf = volume.join("Roms").join(folder);
     std::fs::create_dir_all(&shelf).map_err(|e| format!("Making {}: {e}", shelf.display()))?;
     let list = shelf.join("gamelist.xml");
     let had = if list.is_file() {
@@ -694,12 +719,10 @@ pub fn write_entries(volume: &Path, s: &ShelfMedia, want: Bring, placed: &HashMa
     } else {
         None
     };
-    let text = merge(had.as_deref(), &entries).ok_or_else(|| format!("{} is not a game list this can read", list.display()))?;
+    let text = merge(had.as_deref(), new).ok_or_else(|| format!("{} is not a game list this can read", list.display()))?;
     let part = shelf.join(".gamelist.xml.part");
     std::fs::write(&part, text).map_err(|e| format!("Writing {}: {e}", list.display()))?;
-    std::fs::rename(&part, &list).map_err(|e| format!("Writing {}: {e}", list.display()))?;
-    out.entries += entries.len();
-    Ok(())
+    std::fs::rename(&part, &list).map_err(|e| format!("Writing {}: {e}", list.display()))
 }
 
 /// The card's list (`had`, None for none yet) with `new` merged in: an entry
@@ -740,6 +763,22 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         d
+    }
+
+    #[test]
+    fn details_looked_up_join_the_cards_list() {
+        let d = dir("details");
+        let shelf = d.join("Roms/SNES");
+        std::fs::create_dir_all(&shelf).unwrap();
+        std::fs::write(shelf.join("gamelist.xml"), "<gameList><game><path>./A &amp; B.sfc</path><rating>0.8</rating><developer>Mine</developer></game></gameList>").unwrap();
+        let new = crate::screenscraper::Details { title: "A & B".into(), year: "1994".into(), synopsis: "Go <on>.".into(), ..Default::default() };
+        let bare = crate::screenscraper::Details::default();
+        write_details(&d, "SNES", &[(vec!["A & B.sfc".into()], new), (vec!["C.sfc".into()], bare)]).unwrap();
+        let l = parse(&std::fs::read_to_string(shelf.join("gamelist.xml")).unwrap()).unwrap();
+        assert_eq!(l.len(), 1, "a game nothing was found for gets no entry");
+        let got = details(&l[0], "x").unwrap();
+        assert_eq!((got.title.as_str(), got.year.as_str(), got.synopsis.as_str(), got.developer.as_str(), got.score), ("A & B", "1994", "Go <on>.", "Mine", Some(16)));
+        std::fs::remove_dir_all(&d).unwrap();
     }
 
     #[test]

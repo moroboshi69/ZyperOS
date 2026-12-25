@@ -1552,6 +1552,7 @@ section[data-step=compress] #quality-card { margin: 0 0 10px; }
 .lane-bar.one { height: 6px; }
 /* (a part with one bar: the second, with nothing to say, is not drawn; its room is kept) */
 .lane-bars .bar-l:empty + .lane-bar { visibility: hidden; }
+.lanes .lane-bars > :is(.bar-l, .bar-r) { min-height: 1lh; } .lanes .lane-now { min-height: 1lh; } .lanes .lane-figs > span { min-height: 1lh; }
 .lane-bar.one > div { background: var(--lane-game); }
 /* The figures one line (… when long), Details a chevron at its right end */
 .lane-figs { display: flex; align-items: center; gap: 8px; margin: 8px 0 0; font-size: var(--meta); color: var(--text-dim); font-variant-numeric: tabular-nums; min-height: 22px; }
