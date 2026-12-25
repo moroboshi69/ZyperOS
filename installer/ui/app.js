@@ -10341,41 +10341,44 @@ function laneStep(st) {
 		laneBarText("copy-all", SHELF_NAME[r.tag] || r.tag, (over.length + 1).toLocaleString() + " of " + sys.length.toLocaleString(), true);
 		laneBarText("copy-one", "Game", L.copy.bytes ? sizeOf(0, L.copy.bytes) : "");
 	} else {
-		// After the games: covers and videos, box art, the BIOS files, a part
-		// of its own, its bars from its own start (not the games' full bar)
+		// A system's covers and videos and box art, after its games; and
+		// after every game, the BIOS files: a part of its own, its bars from
+		// its own start (not the games' full bar)
+		const rest = st.stage !== "bios" && q.some((x) => !x.skipped && !["ok", "bad", "skip"].includes(x.cp));
 		if (L.copy.avOn) { L.copy.avOn = false; L.copy.extras = false; L.copy.fA = 1; }
-		if (!L.copy.extras) {
+		if (!rest && !L.copy.extras) {
 			L.copy.extras = true;
 			L.copy.fG = 1;
 			setEta("copy-all-eta", 0);
 			$("copy-head").textContent = "Covers, videos and BIOS";
-			figText("copy-figs", "");
 			$("copy-all").style.width = "0";
 		}
+		L.copy.bytes = 0;
+		figText("copy-figs", "");
+		$("copy-one").style.width = "0";
+		laneBarText("copy-one", "", "");
 		const all = $("copy-all").parentElement;
 		all.classList.toggle("busy", st.stage === "bios");
 		if (st.stage === "bios") {
+			L.copy.fM = 1;
 			$("copy-now").textContent = plural(st.total, "BIOS file", "BIOS files") + " into Bios";
-			$("copy-one").style.width = "0";
 			laneBarText("copy-all", "BIOS files", "", true);
-			laneBarText("copy-one", "", "");
 		} else if (st.stage === "media") {
-			// (the count above the bars says the files, not the games done)
-			state.copyFiles = [st.index, st.total];
+			// (once every game is on, the count above the bars says the files)
+			state.copyFiles = rest ? null : [st.index, st.total];
 			const [k, n] = st.of || [0, 1];
 			const part = st.total ? st.index / st.total : 0;
 			$("copy-now").textContent = "Covers and videos for " + (SHELF_NAME[st.name] || st.name) + (n > 1 ? " · list " + (k + 1) + " of " + n : "");
-			$("copy-all").style.width = (k + part) / n * 100 + "%";
-			$("copy-one").style.width = part * 100 + "%";
-			L.copy.fM = (k + part) / n;
-			figText("copy-figs", "");
-			laneBarText("copy-all", "Covers and videos", n > 1 ? (k + 1) + " of " + n + " lists" : "", true);
-			laneBarText("copy-one", SHELF_NAME[st.name] || st.name, st.index.toLocaleString() + " of " + st.total.toLocaleString() + " files", true);
+			$("copy-all").style.width = part * 100 + "%";
+			// (the ring: each system's part by its games, as far as it got)
+			const got = L.copy.tags ||= {};
+			got[st.name] = Math.max(got[st.name] || 0, (k + part) / n);
+			L.copy.fM = q.reduce((a, x) => a + (got[x.tag] || 0), 0) / q.length;
+			laneBarText("copy-all", "Covers and videos", st.index.toLocaleString() + " of " + st.total.toLocaleString() + " files", true);
 		} else if (st.stage === "art") {
 			$("copy-now").textContent = "Box art for " + st.name + " · " + (st.index + 1) + " of " + st.total;
-			$("copy-one").style.width = "0";
+			$("copy-all").style.width = st.index / st.total * 100 + "%";
 			laneBarText("copy-all", "Box art", (st.index + 1) + " of " + st.total, true);
-			laneBarText("copy-one", "", "");
 		}
 	}
 	laneRings();
@@ -13256,18 +13259,11 @@ function demo() {
 						if (sent.cardFull || sent.cardRemoved) return emit1("finished", { ok: false, cancelled: false, message: "" });
 						emit1("finished", { ok: true, cancelled: false, message: "" });
 					};
-					// After the games: two lists' covers and videos, a file at a
-					// time, then the BIOS files
+					// After the games: the BIOS files, then audio and video
 					const extras = () => {
-						const lists = args.media ? ["SFC", "PS1"] : []; // (each list by its system's tag, as main.rs sends it)
-						let li = 0, f = 0, biosSent = false, avAt = 0;
+						let biosSent = false, avAt = 0;
 						const tick = () => {
 							if (stop) return end();
-							if (li < lists.length) {
-								emit("games-step", { stage: "media", index: f, total: 12, name: lists[li], job: null, of: [li, lists.length] });
-								if (++f > 12) { li++; f = 0; }
-								return setTimeout(tick, 120);
-							}
 							if ((args.bios || []).length && !biosSent) {
 								biosSent = true;
 								emit("games-step", { stage: "bios", index: 0, total: args.bios.length, name: "", job: null });
@@ -13304,11 +13300,18 @@ function demo() {
 						mk++; mkDone = 0;
 						if (mk < made.length) setTimeout(makeTick, 120); else makeOver = true;
 					};
-					let side = 0;
+					let side = 0, tagNow = null;
 					const copyTick = () => {
 						if (stop) return end();
 						if (demo.paused) return setTimeout(copyTick, 120);
 						if (!cur) {
+							// A system's covers and videos, a file at a time, once none of its games is still to copy (main.rs, system_media)
+							if (tagNow && args.media && !ready.some((p) => p.tag === tagNow)) {
+								if (demo.artAt == null) demo.artAt = 0;
+								emit("games-step", { stage: "media", index: demo.artAt, total: 12, name: tagNow, job: null, of: [0, 1] });
+								if (++demo.artAt > 12) { demo.artAt = null; tagNow = null; }
+								return setTimeout(copyTick, 120);
+							}
 							if (!ready.length) {
 								if (makeOver) { copyOver = true; return extras(); }
 								// The copy's spare time: the last game's covers and video, as main.rs's Side
@@ -13322,7 +13325,7 @@ function demo() {
 								return setTimeout(copyTick, 120);
 							}
 							waiting = false;
-							cur = ready.shift(); curAt = 0;
+							cur = ready.shift(); curAt = 0; tagNow = cur.tag;
 							// ?fail=some: one game not copied; ?fail=gone: the card taken out halfway, once each
 							if (q.get("fail") === "some" && !demo.failed && sentN === Math.floor(args.games.length / 2)) {
 								demo.failed = true; sentN++;
