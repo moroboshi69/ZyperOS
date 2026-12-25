@@ -167,7 +167,9 @@ function writeName() {
 const SHELF_NAME = Object.fromEntries(SYSTEMS.map((s) => [s.tag, s.name]));
 // A step's name on the track: the Board step is the Panel step for a device
 // whose screen panel is picked
-const trackName = (s) => s === "board" && PANELS[state.device] ? "Panel" : TRACK[s];
+// (a New Install's last step in Setup, the erase, is on the page of the step before it, or on Review's: setup.js)
+const atEraseNow = () => state.action === "fresh" && !!window.zAtErase && window.zAtErase();
+const trackName = (s) => s === state.step && atEraseNow() ? "Erase and install" : s === "board" && PANELS[state.device] ? "Panel" : TRACK[s];
 
 // The device picks, a card a device, from DEVICES: its picture, to scale
 // with the others (its poster, once the site's list is in: readSite()), and
@@ -645,7 +647,10 @@ function makeOver() {
 // copying alone once every game is compressed (laneProgress), and again
 // after PortMaster's download (progress)
 function gamesHead(c) {
-	if (!c.games.length && (c.audio || []).length) {
+	if (!c.games.length && (c.bare || []).length) {
+		$("phase").textContent = "Copying box art and videos";
+		$("detail").textContent = "For " + gamesN(c.bare.length) + " already on the card.";
+	} else if (!c.games.length && (c.audio || []).length) {
 		$("phase").textContent = "Copying " + plural(c.audio.length, "audio or video file", "audio and video files");
 		$("detail").textContent = "Copies to the card's Music, Menu Music, Audiobooks and Videos folders.";
 	} else if (!c.games.length && !c.bios.length && migrationSend()) {
@@ -1603,7 +1608,8 @@ function problem(step, card) {
 		// to copy, Next is still the way to them; addfiles.js, __mkPending, counts every one waiting)
 		const cardWaits = (window.__mkPending ? window.__mkPending() : cardStage.length) + (soundWaits() ? 1 : 0) > 0;
 		// (and the Migration Assistant's files from the old card, migration.js)
-		const bios = biosPicks().length > 0 || pico8Sends() || pmSends() || cardArtList().length > 0 || avPicks().length > 0 || cardWaits || !!migrationSend();
+		const bios = biosPicks().length > 0 || pico8Sends() || pmSends() || cardArtList().length > 0 || avPicks().length > 0 || cardWaits || !!migrationSend()
+			|| state.action === "games" && barePicks(card, []).length > 0;
 		// (Update card: adding is optional, nothing added a plain update)
 		const optional = gamesWithUpdate(card) || !!state.install;
 		if (g.scanning) return { text: "Indexing games…" };
@@ -1779,7 +1785,8 @@ function pickSaid(card, step = state.step) {
 		const p = b && boardParts(b);
 		return say(p && [p.name, p.panel, motorOn() && "Rumble motor"].filter(Boolean).join(" · "));
 	}
-	case "source": return say(state.source === "release" ? state.release && "Latest release " + state.release : state.image && state.image.name);
+	// (its last step, the erase, says its own)
+	case "source": return window.zAtErase && window.zAtErase() ? "" : say(state.source === "release" ? state.release && "Latest release " + state.release : state.image && state.image.name);
 	case "summary": return basicSaid(card);
 	case "games": {
 		if (state.basic) return basicSaid(card);
@@ -1787,7 +1794,7 @@ function pickSaid(card, step = state.step) {
 		// (and, when none of it can be compressed, that the Compress page is skipped for it)
 		return n || an ? [n && gamesN(n), an && plural(an, "audio or video file", "audio and video files")].filter(Boolean).join(" and ") + " selected"
 			+ (applies("compress", card) ? "" : " · nothing to compress") + " · copied "
-			+ (state.action === "games" ? "after Review" : "once ZyperOS is installed") : "";
+			+ (state.action === "games" || state.install && state.install.how === "done" ? "after Review" : "once ZyperOS is installed") : "";
 	}
 	// What goes to the card, and its room
 	case "compress": {
@@ -4374,10 +4381,12 @@ function applyScan(scan) {
 		}
 		for (const x of scan.games) {
 			if (!x.tag && !(r && g.shelf[x.id])) continue;
-			if (r && r.carry && r.ticked.has(x.path) && x.card === "same") { r.done = (r.done || 0) + 1; continue; }
+			if (r && r.carry && r.ticked.has(x.path) && x.card === "same") { r.done = (r.done || 0) + 1; (r.bare ||= []).push({ path: x.path }); continue; }
 			if (r ? r.ticked.has(x.path) : before.has(x.path) ? before.get(x.path) && !(kept && x.card === "same") : x.card === "new") g.on.add(x.id);
 		}
 		if (r && r.carry && state.session.resume) state.session.resume.done = r.done || 0;
+		// (those the card has may have no covers yet: how far their system's got is not known after a stop)
+		if (r && r.bare) g.bare = { card: state.cardId, all: r.bare };
 		g.restore = null;
 		// Few systems' games: every group open; many: the player opens each.
 		// Groups the player opened stay open
@@ -4493,7 +4502,7 @@ function basicSaid(card) {
 	const room = gamesFirst() && card ? gamesRoom(card) : null;
 	const free = room ? (room.exact ? "" : "~ ") + size(room.bytes) + " for games" : card && card.free_bytes != null ? freeSaid(roomLeft(card)) : "";
 	return (window.zCompSaid && window.zCompSaid() ? "~ " : "") + size(basicBytes()) + " to copy" + (free ? " · " + free : "")
-		+ (state.step === "summary" && state.install ? " · copied once ZyperOS is installed" : "");
+		+ (state.step === "summary" && state.install && state.install.how !== "done" ? " · copied once ZyperOS is installed" : "");
 }
 
 // The switch at the status line's right end: on Add Files only, its room
@@ -9379,12 +9388,15 @@ async function begin(then) {
 		const resume = r && r.carry ? { reuse: resumeMakesSame() } : null;
 		picks = rest ? rest.picks : await askGames(card, c, resume);
 		if (!picks) return;
+		// (after them, the games there already whose covers and videos were still to come)
+		c.bare = barePicks(card, picks);
+		if (c.bare.length) { const on = new Set(c.bare.map((p) => p.id)); picks = picks.filter((p) => !on.has(p.id)); c.games = c.games.filter((x) => !on.has(x.id)); }
 		c.resume = !!(resume && resume.reuse) || !!state.aheadUsed;
 		if (state.aheadUsed && c.games.length) { aheadKey = ""; aheadSend(picks, c.keepDir); }
 		// The session's send under way: unfinished until every game is on
 		state.session.resume = null;
 		sessionMark(true);
-		state.games.lastPicks = picks;
+		state.games.lastPicks = [...picks, ...c.bare];
 		c.bios = biosPicks();
 		c.made = picks.filter((p) => (p.make === "hive" || p.make === "chd" || p.make === "zip" || p.make === "unpack") && !p.reuse).length;
 	}
@@ -9411,7 +9423,7 @@ async function begin(then) {
 	$("working").classList.remove("install", "install-wait");
 	// (an erase with games added now compresses them during the write: the
 	// music can start then)
-	$("working-title").textContent = games ? (c.games.length || (c.audio || []).length || migrationSend() ? "Adding your files" : c.pico8 || c.portmaster ? "Adding " + [c.pico8 && "PICO-8", c.portmaster && "PortMaster"].filter(Boolean).join(" and ") : "Copying your BIOS files") : c.action === "fresh" ? "Installing ZyperOS" : drive ? "Copying the update" : "Updating the card";
+	$("working-title").textContent = games ? (c.games.length || (c.bare || []).length || (c.audio || []).length || migrationSend() ? "Adding your files" : c.pico8 || c.portmaster ? "Adding " + [c.pico8 && "PICO-8", c.portmaster && "PortMaster"].filter(Boolean).join(" and ") : "Copying your BIOS files") : c.action === "fresh" ? "Installing ZyperOS" : drive ? "Copying the update" : "Updating the card";
 	$("working-card").textContent = cardFull(c.card) + " · " + size(c.card.size_bytes) + " · for " + THE[c.device];
 	// A local image without a SHA256SUMS has nothing to check first; Add
 	// games and more gets PortMaster only
@@ -9458,7 +9470,7 @@ async function begin(then) {
 			action: c.later ? "fresh-later" : c.action,
 			image: local ? state.image.path : null, pico8: c.pico8 ? c.pico8.path : null,
 			portmaster: !!c.portmaster || !!c.gamesPm, board: c.keep ? boardValue({ id: "keep" }, c.motor) : boardValue(c.board, c.motor),
-			games: picks, keep: sends ? c.keepDir : null, bios: sends ? c.bios : null, resume: sends ? !!c.resume : null,
+			games: picks && c.bare ? [...picks, ...c.bare] : picks, keep: sends ? c.keepDir : null, bios: sends ? c.bios : null, resume: sends ? !!c.resume : null,
 			scan: sends && state.games.scan ? state.games.scan.id : null,
 			media: sends ? mediaPick() : null, check: sends ? state.games.checkCopies : null,
 			cardArt: games ? cardArtList() : null, audio: games ? (c.audio || []).map(avSend) : null,
@@ -10244,7 +10256,6 @@ function queueStart(c) {
 		+ (x.make === "hive" ? ", " + (QUALITY.find((q) => q.id === x.preset) || { name: "" }).name : ""),
 		make: x.make !== "same", bytes: x.bytes || 0, mk: "wait", cp: "wait", share: 0 }));
 	state.lanes = { make: laneNew(), copy: laneNew() };
-	state.copyFiles = null;
 	const making = state.queue.some((r) => r.make);
 	$("lanes").hidden = !state.queue.length;
 	$("lanes").classList.toggle("one", !making);
@@ -10281,8 +10292,6 @@ function madeOk(r) {
 function laneStep(st) {
 	const q = state.queue, L = state.lanes;
 	if (!q || !L) return;
-	// (the copy box counts files only while covers and videos go)
-	if (st.stage !== "media") state.copyFiles = null;
 	const r = st.job != null ? q[st.job] : null;
 	if (st.stage === "make") {
 		const before = L.make.at != null ? q[L.make.at] : null;
@@ -10364,8 +10373,6 @@ function laneStep(st) {
 			$("copy-now").textContent = plural(st.total, "BIOS file", "BIOS files") + " into Bios";
 			laneBarText("copy-all", "BIOS files", "", true);
 		} else if (st.stage === "media") {
-			// (once every game is on, the count above the bars says the files)
-			state.copyFiles = rest ? null : [st.index, st.total];
 			const [k, n] = st.of || [0, 1];
 			const part = st.total ? st.index / st.total : 0;
 			$("copy-now").textContent = "Covers and videos for " + (SHELF_NAME[st.name] || st.name) + (n > 1 ? " · list " + (k + 1) + " of " + n : "");
@@ -10667,10 +10674,7 @@ function renderLanes() {
 	$("make-count").textContent = count(made, "mk");
 	// Copying: how many of the games are on the card
 	const on = q.filter((r) => r.cp === "ok").length, bad = q.filter((r) => r.cp === "bad").length;
-	// (covers and videos going, every game on: their files instead)
-	const files = state.copyFiles;
-	$("copy-count").textContent = files ? files[0].toLocaleString() + " of " + plural(files[1], "file", "files")
-		: on.toLocaleString() + " of " + gamesN(q.length) + avCount() + (bad ? " · " + bad + " failed" : "");
+	$("copy-count").textContent = on.toLocaleString() + " of " + gamesN(q.length) + avCount() + (bad ? " · " + bad + " failed" : "");
 	for (const k of LANES) if (!$(k + "-rows").hidden) renderLaneRows(k);
 }
 
@@ -10828,6 +10832,12 @@ function gamesStep(st) {
 	}
 	if (st.stage === "audio") return avStep(st);
 	state.games.step = st;
+	// (no game to copy: the box art and videos of those there already)
+	if ((st.stage === "media" || st.stage === "art") && (!q || !q.length)) {
+		$("phase").textContent = "Copying box art and videos";
+		$("detail").textContent = (SHELF_NAME[st.name] || st.name) + " · " + Math.min(st.index + 1, st.total).toLocaleString() + " of " + st.total.toLocaleString() + (st.stage === "media" ? " files" : "");
+		return;
+	}
 	if (st.stage === "bios" && (!q || !q.length)) {
 		$("phase").textContent = "Copying " + plural(st.total, "BIOS file", "BIOS files") + " to Bios";
 		$("detail").textContent = "Copies to the card's Bios folder.";
@@ -10851,7 +10861,6 @@ function avCount() {
 }
 function avStep(st) {
 	state.avDone = Math.min(st.index, st.total);
-	state.copyFiles = null;
 	if (!state.queue) {
 		$("phase").textContent = "Copying " + plural(st.total, "audio or video file", "audio and video files");
 		$("detail").textContent = st.name ? st.name + " · " + (st.index + 1).toLocaleString() + " of " + st.total.toLocaleString() : "";
@@ -10975,6 +10984,7 @@ function finish(f) {
 			say.title = job.updated ? (sent && sent.copied ? "ZyperOS is updated and your games are copied" : "ZyperOS is updated")
 				: job.installed ? "ZyperOS Installed"
 				: mig && mig.copied ? "Files Migrated"
+				: !failed.length && sent && !sent.copied && !sent.audio && (covers || videos || job.bare && job.bare.length) ? "Box Art and Videos Added"
 				: biosOnly && !p8z && !pmOn ? "The BIOS files are on the card"
 				: !sent || (!sent.copied && !sent.audio) ? (p8z || pmOn ? [p8z && "PICO-8", pmOn && "PortMaster"].filter(Boolean).join(" and ") + (p8z && pmOn ? " are" : " is") + " on the card"
 					: failed.length ? "No games were added" : state.cardChangesMade ? "SD card changed" : "Already on the device")
@@ -11061,6 +11071,9 @@ function finish(f) {
 // The page a job ends on, put up: Done and Back go where endBack says
 function present(f, job, sent, mig, say) {
 	const loud = musicFinale(!!f.ok, true), e = { ...endOf(say, f, job, sent, mig), loud, keep: say.keep, sent, job, scan: say.scan };
+	// (its games there with no covers yet: the next copy to this card brings them)
+	const bare = e.sent && e.sent.bare || [], last = state.games.lastPicks || [], found = e.scan || state.games.scan;
+	if (e.sent && e.job && e.job.card) state.games.bare = bare.length && found ? { card: e.job.card.id, all: bare.map((i) => last[i]).filter(Boolean).map((p) => ({ path: found.games[p.id].path, pick: p })) } : null;
 	state.end = e;
 	show("finished");
 	zEnd.present(e);
@@ -12200,6 +12213,18 @@ function sessionFresh() {
 	render();
 }
 
+// The games on the card from a copy that stopped before their covers and videos went (main.rs, Sent::bare), as picks
+// of the copy after it: only those go. `picks`: that copy's own, a game replaced there not among them
+function barePicks(card, picks) {
+	const g = state.games, b = g.bare;
+	if (!b || !g.scan || !card || b.card !== card.id) return [];
+	const at = new Map(g.scan.games.map((x) => [x.path, x])), whole = new Set(picks.filter((p) => p.overwrite).map((p) => p.id));
+	return b.all.map(({ path, pick }) => {
+		const x = at.get(path);
+		return !x || !x.tag && !pick || whole.has(x.id) ? null : { ...(pick || { tag: shelfOf(x), make: makeOf(x), preset: presetOf(x), scummvm: null, ...artFor(x), ...mineFor(x) }), id: x.id, overwrite: false, reuse: false, bare: true };
+	}).filter(Boolean);
+}
+
 // The session's choices back. `carry`: an unfinished send, carried on
 // from the review; else its choices only, from the games
 function sessionRestore(saved, carry) {
@@ -13197,7 +13222,7 @@ function demo() {
 				const p8 = args.pico8 ? ["pico8", "pico8check"] : [];
 				const closed = CLOSED[args.device] ? ["reading", "fetching"] : [];
 				// (those compressed beside the write, Add games now, taken as they are)
-				const made = args.action === "games" ? args.games.filter((p) => p.make !== "same" && !p.reuse && !(args.resume && demo.ahead && demo.ahead.has(p.id))) : [];
+				const made = args.action === "games" ? args.games.filter((p) => p.make !== "same" && !p.reuse && !p.bare && !(args.resume && demo.ahead && demo.ahead.has(p.id))) : [];
 				// Add games now: the games compressed beside the write, as
 				// main.rs's Ahead, one at a time until the send takes over
 				if ((args.action === "fresh" || args.action === "update") && args.games && args.games.length) {
@@ -13229,7 +13254,9 @@ function demo() {
 				// one as it is ready; ?fail=full for a card that fills up
 				if (args.action === "games" && (args.games.length || (args.audio || []).length)) {
 					const G = (p) => demo.lastScan.games[p.id];
-					const job = (p) => args.games.indexOf(p);
+					const every = args.games, bareOnes = every.filter((p) => p.bare);
+					args = { ...args, games: every.filter((p) => !p.bare) };	// (after them: main.rs copies those games' covers alone)
+					const job = (p) => every.indexOf(p);
 					const asIs = args.games.filter((p) => !made.includes(p));
 					const ready = asIs.slice();
 					// (one made ahead is on as made, and counted made, as main.rs's send counts it)
@@ -13237,14 +13264,16 @@ function demo() {
 					const est = (p) => made.includes(p) || ahead(p) ? G(p).bytes * (p.make === "hive" ? 0.19 : 0.65) : G(p).bytes;
 					let total = args.games.reduce((a, p) => a + est(p), 0), copied = 0, sentN = 0, mk = 0, mkDone = 0;
 					let cur = null, curAt = 0, makeOver = !made.length, copyOver = false, waiting = false;
-					const sent = { audio: 0, failedAt: [], left: [], audioThere: 0, audioFailed: [], copied: 0, alreadyThere: 0, bytes: 0, failed: [], stopped: false, cardRemoved: null, cardFull: null, made: args.games.filter(ahead).length,
+					const bareTags = [...new Set(bareOnes.map((p) => p.tag))], doneTags = new Set();
+					const sent = { audio: 0, failedAt: [], left: [], bare: [], audioThere: 0, audioFailed: [], copied: 0, alreadyThere: 0, bytes: 0, failed: [], stopped: false, cardRemoved: null, cardFull: null, made: args.games.filter(ahead).length,
 						bios: (args.bios || []).map((b) => b.path.split("/").pop()), biosFailed: [], sourceBytes: 0,
-						media: args.media && args.games.length ? { entries: args.media.details ? 4 : 0, covers: args.media.covers ? 4 : 0, videos: args.media.videos ? 4 : 0, failed: [] } : null };
+						media: args.media && every.length ? { entries: args.media.details ? 4 : 0, covers: args.media.covers ? 4 : 0, videos: args.media.videos ? 4 : 0, failed: [] } : null };
 					const end = () => {
 						if (stop) {
 							// (stopped: what is on the card stays, the rest named, as main.rs's send says it)
 							const at = [cur, ...ready, ...made.slice(mk)].filter(Boolean).map(job);
-							emit("games-copied", { ...sent, media: null, stopped: true, left: [...new Set(at)].sort((a, b) => a - b) });
+							const left = [...new Set(at)].sort((a, b) => a - b), bare = !args.media ? [] : every.map((p, i) => i).filter((i) => !left.includes(i) && !doneTags.has(every[i].tag));
+							emit("games-copied", { ...sent, media: null, stopped: true, left, bare });
 							return emit1("finished", { ok: false, cancelled: true, message: "cancelled" });
 						}
 						if (args.migration && !demo.migDone) {
@@ -13309,10 +13338,11 @@ function demo() {
 							if (tagNow && args.media && !ready.some((p) => p.tag === tagNow)) {
 								if (demo.artAt == null) demo.artAt = 0;
 								emit("games-step", { stage: "media", index: demo.artAt, total: 12, name: tagNow, job: null, of: [0, 1] });
-								if (++demo.artAt > 12) { demo.artAt = null; tagNow = null; }
+								if (++demo.artAt > 12) { demo.artAt = null; doneTags.add(tagNow); tagNow = null; }
 								return setTimeout(copyTick, 120);
 							}
 							if (!ready.length) {
+								if (makeOver && args.media && bareTags.some((t) => !doneTags.has(t))) { tagNow = bareTags.find((t) => !doneTags.has(t)); return setTimeout(copyTick, 120); }
 								if (makeOver) { copyOver = true; return extras(); }
 								// The copy's spare time: the last game's covers and video, as main.rs's Side
 								if (sentN && side < sentN) {

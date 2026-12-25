@@ -564,7 +564,7 @@ body.su #cards .su-card.wide { grid-column: span 2; flex-direction: row; align-i
 @media (prefers-reduced-motion: reduce) { .su-line > button, .su-motor, .su-motor.open { transition: none; } .go-dots i { animation: none; } .go-dots i:nth-child(2) { left: 12px; } .go-dots i:nth-child(n+3) { left: 24px; } }
 /* one thing running: it has the page to itself (the user, 2026-12-22) */
 #rn .lanes { max-width: none; } #rn .lanes.one, #rn .lanes.rn-tall { grid-template-columns: 1fr; } #rn .lanes.one .lane-scene { zoom: 1.6; } #rn .lanes.rn-tall:not(.one) .lane-scene { zoom: 1.4; } #rn .lanes.rn-tall { gap: 0; }
-#rn :is(.lanes.one, .lanes.rn-tall) .lane-bars { grid-template-columns: 8em 1fr 11em; }
+#rn :is(.lanes.one, .lanes.rn-tall) .lane-bars { grid-template-columns: 10em 1fr 11em; }
 /* what ZyperOS's step is doing, over its bar, and what that means under it: said with files waiting too */
 #rn #rn-line:not([hidden]) { display: flex; flex-direction: column; text-align: left; } #rn #rn-line > #steps { display: none; } #rn-line > * { order: 3; } #rn-line > #scene-lane { order: 1; } #rn-line > #phase { order: 2; } #rn-line > .bar, #rn-line > #phase, #rn-line > #detail { width: 100%; max-width: none; margin: 0 0 8px; box-sizing: border-box; } #rn-line > #detail { order: 4; }
 #working.rn:not(.install-wait):has([data-run="os"].on) #rn #rn-line :is(#phase, #detail) { display: block; }

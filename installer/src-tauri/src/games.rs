@@ -945,7 +945,7 @@ pub(crate) fn speed_jobs(from: &str, each: usize, reuse: bool) -> Vec<Job> {
             let makes = &g.makes[&tag];
             let best = [Make::Hive, Make::Chd, Make::Zip, Make::Same].into_iter().find(|m| makes.contains(m)).unwrap();
             let make = if same && makes.contains(&Make::Same) { Make::Same } else { best };
-            let p = Pick { id: g.id, tag, make, preset: handheld(), overwrite: true, reuse, cover: None, replace_cover: false, no_cover: false, no_video: false, video: None, scummvm: None };
+            let p = Pick { id: g.id, tag, make, preset: handheld(), overwrite: true, reuse, cover: None, bare: false, replace_cover: false, no_cover: false, no_video: false, video: None, scummvm: None };
             jobs.push(s.job(&p).unwrap());
         }
     }
@@ -1861,6 +1861,10 @@ pub struct Pick {
     /// it in place of the file's own
     #[serde(default)]
     pub scummvm: Option<String>,
+    /// On the card from a copy that stopped before its covers and videos went
+    /// (Sent::bare): those go now, and its game list's entry, not the game
+    #[serde(default)]
+    pub bare: bool,
 }
 
 fn same() -> Make {
@@ -1894,6 +1898,8 @@ pub struct Job {
     pub media: Option<crate::esmedia::GameMedia>,
     /// A ScummVM game's .scummvm text, edited (Pick)
     pub scummvm: Option<String>,
+    /// Only its covers, videos and entry go (Pick)
+    pub bare: bool,
 }
 
 impl Job {
@@ -1988,7 +1994,7 @@ impl Scan {
         Ok(Job { found: g.clone(), conv, tag, make: p.make, preset: p.preset, overwrite: p.overwrite, reuse: p.reuse,
                  cover: if p.no_cover { None } else { p.cover.clone() }, replace_cover: p.replace_cover, no_cover: p.no_cover,
                  video: if p.no_video { None } else { p.video.clone() }, dropped,
-                 scummvm: if g.whole { p.scummvm.clone() } else { None }, media })
+                 scummvm: if g.whole { p.scummvm.clone() } else { None }, media, bare: p.bare })
     }
 }
 
@@ -2022,7 +2028,7 @@ impl Job {
 
     /// The game as it goes on the card, before anything is made: names
     /// only (no sizes), for whether it is there
-    fn planned(&self) -> Placed {
+    pub fn planned(&self) -> Placed {
         if self.make == Make::Same {
             return self.edited(place(&self.found, self.tag));
         }
@@ -2219,6 +2225,9 @@ pub struct Sent {
     pub stopped: bool,
     /// Stopped by the player: the picks not sent
     pub left: Vec<usize>,
+    /// Stopped, the card gone or full: the picks on the card whose system's
+    /// covers and videos had not all gone (Pick::bare, in the copy after)
+    pub bare: Vec<usize>,
     /// The card went away: the picks (by their place in the list) not sent
     pub card_removed: Option<Vec<usize>>,
     /// The card filled up: the picks not sent
@@ -3225,7 +3234,7 @@ mod tests {
 
     fn pick(s: &Scan, n: &str, make: Make, overwrite: bool) -> Pick {
         let g = found(s, n);
-        Pick { id: g.id, tag: g.tag.clone().unwrap(), make, preset: handheld(), overwrite, reuse: false, cover: None, replace_cover: false, no_cover: false, no_video: false, video: None, scummvm: None }
+        Pick { id: g.id, tag: g.tag.clone().unwrap(), make, preset: handheld(), overwrite, reuse: false, cover: None, bare: false, replace_cover: false, no_cover: false, no_video: false, video: None, scummvm: None }
     }
 
     #[test]
@@ -3430,7 +3439,7 @@ mod tests {
             let tag = g.tag.clone()?;
             let make = *g.makes[&tag].iter().find(|m| **m != Make::Same).unwrap_or(&Make::Same);
             println!("{} on {tag}: {make:?} of {:?}, about {:?}", g.name, g.makes[&tag], g.info);
-            Some(Pick { id: g.id, tag, make, preset: handheld(), overwrite: false, reuse: false, cover: None, replace_cover: false, no_cover: false, no_video: false, video: None, scummvm: None })
+            Some(Pick { id: g.id, tag, make, preset: handheld(), overwrite: false, reuse: false, cover: None, bare: false, replace_cover: false, no_cover: false, no_video: false, video: None, scummvm: None })
         }).collect();
         let t = std::time::Instant::now();
         let (sent, _) = send_picks(&s, &card, &card.join("made"), &picks);

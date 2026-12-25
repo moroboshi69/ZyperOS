@@ -450,7 +450,7 @@ mod tests {
     }
 
     fn pick(id: usize, tag: &str, make: Make) -> Pick {
-        Pick { id, tag: tag.into(), make, preset: handheld(), overwrite: false, reuse: false, cover: None, replace_cover: false, no_cover: false, no_video: false, video: None, scummvm: None }
+        Pick { id, tag: tag.into(), make, preset: handheld(), overwrite: false, reuse: false, cover: None, bare: false, replace_cover: false, no_cover: false, no_video: false, video: None, scummvm: None }
     }
 
     /// A card's games listed from what the card says (a folder stands in

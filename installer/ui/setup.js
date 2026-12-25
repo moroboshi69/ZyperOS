@@ -87,6 +87,7 @@
 	// the erase's step is open: with games now on the ZyperOS step's page, its version settled; with none, on Review's
 	// (and while the card is out: it says so, and is Review again once it's back)
 	const atErase = () => !Z.M.picked && !state.install && !!state.cardId && (revStep() || state.step === "source" && mine() && !srcUp && !wrong("source"));
+	window.zAtErase = () => state.screen === "main" && atErase();
 	// on from a step just answered: to the first one after it not answered yet, or that no longer holds
 	function on(from) {
 		if (!shown()) return render();

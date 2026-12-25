@@ -592,6 +592,10 @@ struct Side {
     /// The games copied of each system (its tag) when its covers and videos
     /// last went (system_media), and the entries last written of each list
     seen: std::collections::HashMap<&'static str, usize>,
+    /// The systems whose covers and videos went to the end, for the games in `seen`
+    whole: std::collections::HashSet<&'static str>,
+    /// The items on the card from a copy before (games::Pick::bare)
+    kept: Vec<usize>,
     entries: std::collections::HashMap<(usize, &'static str), usize>,
 }
 
@@ -2890,7 +2894,8 @@ fn game_art(volume: &Path, it: &games::Item, job: &games::Job, want: esmedia::Br
     let r = match &it.cover {
         Some(pic) => art::place(volume, it.placed.folder, &rel, pic, put, false),
         // A .hive with none found has said so already
-        None if it.placed.files.first().is_some_and(|f| f.0.extension().is_some_and(|e| e == "hive")) => return,
+        // (unless it was made in a copy before, that stopped)
+        None if !job.bare && it.placed.files.first().is_some_and(|f| f.0.extension().is_some_and(|e| e == "hive")) => return,
         None => art::cover(volume, it.placed.folder, &rel, &it.name, cache, put),
     };
     match r {
@@ -3373,13 +3378,16 @@ fn send_games(
     // A game to make that the card has and the player said to skip isn't
     // made at all: the send would only leave it out after (games::send_one
     // looks by the same names)
-    let skipped: Vec<bool> = jobs.iter().map(|j| j.skipped(&volume)).collect();
+    let skipped: Vec<bool> = jobs.iter().map(|j| !j.bare && j.skipped(&volume)).collect();
     for (i, job) in jobs.iter().enumerate().filter(|(i, _)| skipped[*i]) {
         sent.already_there += 1;
         step(GamesStep { stage: "skipped", index: i, total: jobs.len(), name: job.name().to_string(), job: Some(i), music: None, sizes: None, bytes: None, of: None, to: None });
     }
-    let to_make: Vec<usize> = (0..jobs.len()).filter(|i| jobs[*i].make != convert::Make::Same && !skipped[*i]).collect();
-    let as_is: Vec<usize> = (0..jobs.len()).filter(|i| jobs[*i].make == convert::Make::Same && !skipped[*i]).collect();
+    let to_make: Vec<usize> = (0..jobs.len()).filter(|i| jobs[*i].make != convert::Make::Same && !skipped[*i] && !jobs[*i].bare).collect();
+    let as_is: Vec<usize> = (0..jobs.len()).filter(|i| jobs[*i].make == convert::Make::Same && !skipped[*i] && !jobs[*i].bare).collect();
+    // The games to copy, those here for their covers alone not counted
+    let games_n = jobs.iter().filter(|j| !j.bare).count();
+    let again = games_n < jobs.len();
     let total_make = to_make.len() as u64 * 1000;
     // Two queues at once: compressing, one game at a time, on its own
     // thread; copying on this one, the games copied as they are first,
@@ -3438,7 +3446,7 @@ fn send_games(
     // again. The games still to copy come first for the card's room: a
     // system's that might take it waits for the end (`last`)
     let system_media = |side: &mut Side, sent: &mut games::Sent, items: &[games::Item], tag: &'static str, to_copy: u64, last: bool| {
-        let copied: Vec<usize> = sent.copied_items.iter().copied().filter(|&k| jobs[items[k].index].tag == tag).collect();
+        let copied: Vec<usize> = side.kept.iter().chain(&sent.copied_items).copied().filter(|&k| jobs[items[k].index].tag == tag).collect();
         if stopped() || side.seen.get(tag).copied().unwrap_or(0) == copied.len() {
             return;
         }
@@ -3493,6 +3501,7 @@ fn send_games(
             }
         }
         side.seen.insert(tag, copied.len());
+        side.whole.remove(tag);
         let lists = plan.len();
         for (n, (li, folder, ks, whole, left, instead)) in plan.into_iter().enumerate() {
             if stopped() {
@@ -3541,6 +3550,11 @@ fn send_games(
                     let mut go: Vec<(PathBuf, bool, esmedia::Ready)> = Vec::new();
                     for (p, video, r) in batch {
                         match r {
+                            // (after a copy that stopped: one it put there whole stays)
+                            Ok(r) if again && std::fs::read(r.dir.join(&r.name)).is_ok_and(|b| b == r.bytes) => {
+                                placed.insert(p, Some(r.entry));
+                                k += 1;
+                            }
                             Ok(r) => go.push((p, video, r)),
                             Err(e) => {
                                 sent.media.failed.push((p.display().to_string(), e));
@@ -3577,6 +3591,12 @@ fn send_games(
                             let _ = e;
                             break;
                         }
+                        // The card taken out: the copy stops here, as it does at a game
+                        Err(e) if !volume.is_dir() => {
+                            log_line!("copy: Roms/{folder}: its covers and videos: {e}; the card is gone");
+                            sent.card_removed = Some(Vec::new());
+                            break;
+                        }
                         Err(e) => {
                             for (p, ..) in go {
                                 sent.media.failed.push((p.display().to_string(), e.clone()));
@@ -3587,7 +3607,7 @@ fn send_games(
                     k += count;
                 }
             });
-            if stopped() {
+            if stopped() || sent.card_removed.is_some() {
                 side.placed.insert((li, folder), placed);
                 return;
             }
@@ -3631,12 +3651,20 @@ fn send_games(
                 game_art(&volume, &items[k], &jobs[items[k].index], want, cache, &put, sent);
             }
         }
+        side.whole.insert(tag);
     };
     // The copy's spare time: whenever it waits for the next game to be
     // compressed, the covers and videos of the games on the card already,
     // and each compressed one's box art, go on, one file at a time (Side);
     // the game lists are written after each system's games, with what is left
     let mut side = Side::default();
+    // (those on the card from a copy that stopped, first: their system's covers
+    // and videos then go with the rest of it, or by themselves at the end)
+    for (i, job) in jobs.iter().enumerate().filter(|(_, j)| j.bare && j.on_card(&volume)) {
+        side.kept.push(items.len());
+        items.push(games::Item { index: i, name: job.name().to_string(), placed: job.planned(), overwrite: false,
+                                 compressed: matches!(job.make, convert::Make::Hive | convert::Make::Chd), cover: None });
+    }
     let made_report = std::thread::scope(|sc| {
         let maker = sc.spawn(|| {
             // Compressing behind the window (Beehive's own threads are
@@ -3752,9 +3780,9 @@ fn send_games(
             }
             if shelf_now != Some(it.placed.folder) {
                 shelf_now = Some(it.placed.folder);
-                log_line!("copy: Roms/{} ({} of {} games started)", it.placed.folder, copied_n, jobs.len());
+                log_line!("copy: Roms/{} ({} of {} games started)", it.placed.folder, copied_n, games_n);
             }
-            step(GamesStep { stage: "send", index: copied_n, total: jobs.len(), name: it.name.clone(), job: Some(i), music: None, sizes: None, bytes: Some(bytes), of: None, to: None });
+            step(GamesStep { stage: "send", index: copied_n, total: games_n, name: it.name.clone(), job: Some(i), music: None, sizes: None, bytes: Some(bytes), of: None, to: None });
             copied_n += 1;
             let base = *done;
             let old = if it.overwrite { jobs[i].old(&volume) } else { Default::default() };
@@ -3769,7 +3797,7 @@ fn send_games(
                 let failed = matches!(r, games::Sending::Failed(_));
                 let stage = if failed { "unsent" } else { "sent" };
                 let to = (!failed).then(|| games::card_paths(&volume, &it.placed));
-                step(GamesStep { stage, index: copied_n - 1, total: jobs.len(), name: it.name.clone(), job: Some(i), music: None, sizes: None, bytes: None, of: None, to });
+                step(GamesStep { stage, index: copied_n - 1, total: games_n, name: it.name.clone(), job: Some(i), music: None, sizes: None, bytes: None, of: None, to });
             }
             match r {
                 games::Sending::Copied => {
@@ -3894,6 +3922,10 @@ fn send_games(
             }
             if over(&as_is, jobs[i].tag) {
                 system_media(&mut side, &mut sent, &items, jobs[i].tag, to_copy(), false);
+                if sent.card_removed.is_some() {
+                    going = false;
+                    break;
+                }
             }
         }
         if going {
@@ -3939,19 +3971,27 @@ fn send_games(
                 }
                 if over(&to_make, tag) {
                     system_media(&mut side, &mut sent, &items, tag, to_copy(), false);
+                    if sent.card_removed.is_some() {
+                        going = false;
+                        break;
+                    }
                 }
             }
         }
         // Every system whose covers and videos waited for the card's room
         if going {
             let mut tags: Vec<&'static str> = Vec::new();
-            for &i in as_is.iter().chain(&to_make) {
+            for &i in as_is.iter().chain(&to_make).chain(side.kept.iter().map(|&k| &items[k].index)) {
                 if !tags.contains(&jobs[i].tag) {
                     tags.push(jobs[i].tag);
                 }
             }
             for tag in tags {
                 system_media(&mut side, &mut sent, &items, tag, 0, true);
+                if sent.card_removed.is_some() {
+                    going = false;
+                    break;
+                }
             }
         }
         // Stopped short: by the player, the card gone or the card full. The
@@ -3965,6 +4005,14 @@ fn send_games(
                 None => sent.card_full = Some(rest),
             }
             cancel.store(true, Ordering::Relaxed);
+        }
+        // (and the games on the card whose covers and videos were still to come)
+        if stopped() {
+            let n = |tag: &str| side.kept.iter().chain(&sent.copied_items).filter(|&&k| jobs[items[k].index].tag == tag).count();
+            let art = |j: &games::Job| j.media.is_some() && (want.details || want.covers || want.videos)
+                || j.cover.is_some() || j.video.is_some() || want.download_art || matches!(j.make, convert::Make::Hive | convert::Make::Chd);
+            sent.bare = side.kept.iter().chain(&sent.copied_items).map(|&k| items[k].index)
+                .filter(|&i| { let t = jobs[i].tag; art(&jobs[i]) && !(side.whole.contains(t) && side.seen.get(t) == Some(&n(t))) }).collect();
         }
         tell(writer::Progress::GameCopy { done: total.max(done), total });
         maker.join().unwrap_or_default()
@@ -4857,6 +4905,12 @@ mod tests {
     /// each with its game list and a cover a game: what went, in order, and
     /// the send's report. `stop_at`: stopped as that game starts
     fn a_send_with_covers(name: &str, stop_at: Option<&str>) -> (Vec<String>, super::games::Sent, std::path::PathBuf) {
+        a_send_then(name, stop_at, false)
+    }
+
+    /// The same; `then`: what the stop left is copied after it, as Copy the
+    /// Remaining Games does, and that copy's is the report
+    fn a_send_then(name: &str, stop_at: Option<&str>, then: bool) -> (Vec<String>, super::games::Sent, std::path::PathBuf) {
         use super::*;
         let top = std::env::temp_dir().join(format!("zyperos-send-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&top);
@@ -4905,7 +4959,7 @@ mod tests {
         let cancel = AtomicBool::new(false);
         let did = std::sync::Mutex::new(Vec::new());
         let step = |s: GamesStep| {
-            if s.stage == "send" && stop_at == Some(s.name.as_str()) {
+            if format!("{} {}", s.stage, s.name).ends_with(stop_at.unwrap_or("\n")) && matches!(s.stage, "send" | "media") {
                 cancel.store(true, Ordering::SeqCst);
             }
             // (the first of each stage's: how far it is comes many times)
@@ -4918,6 +4972,13 @@ mod tests {
             }
         };
         let sent = send_games(&card, &jobs, &[], &[], &[], Some(&top.join("made")), None, &plan, false, false, &mut |_| {}, &step, &cancel).unwrap();
+        if then {
+            assert!(sent.stopped && sent.bare.iter().all(|i| !sent.left.contains(i)), "{sent:?}");
+            let rest: Vec<games::Job> = sent.left.iter().map(|&i| jobs[i].clone())
+                .chain(sent.bare.iter().map(|&i| { let mut j = jobs[i].clone(); j.bare = true; j })).collect();
+            let sent = send_games(&card, &rest, &[], &[], &[], Some(&top.join("made")), None, &plan, false, false, &mut |_| {}, &|_| {}, &AtomicBool::new(false)).unwrap();
+            return (did.into_inner().unwrap(), sent, top);
+        }
         (did.into_inner().unwrap(), sent, top)
     }
 
@@ -4955,6 +5016,37 @@ mod tests {
         let none = top.join("card/Roms").join(super::games::shelf_of("SFC").unwrap().folder);
         assert!(!none.join("media").exists() && !none.join("gamelist.xml").exists());
         std::fs::remove_dir_all(&top).unwrap();
+    }
+
+    /// Stopped anywhere and the rest copied after, the card is as it is when
+    /// nothing stopped it: each game, its cover and its entry
+    #[test]
+    fn a_send_stopped_anywhere_ends_the_same() {
+        let card = |top: &std::path::Path| {
+            let mut all: Vec<(String, u64)> = Vec::new();
+            let mut dirs = vec![top.join("card")];
+            while let Some(d) = dirs.pop() {
+                for e in std::fs::read_dir(d).unwrap() {
+                    let e = e.unwrap();
+                    if e.path().is_dir() {
+                        dirs.push(e.path());
+                    } else {
+                        all.push((e.path().strip_prefix(top).unwrap().display().to_string(), e.metadata().unwrap().len()));
+                    }
+                }
+            }
+            all.sort();
+            all
+        };
+        let (_, _, top) = a_send_with_covers("whole", None);
+        let whole = card(&top);
+        std::fs::remove_dir_all(&top).unwrap();
+        for (n, at) in ["send gb One", "send gb Two", "media GB", "send psx One", "media PS1", "send snes One", "send snes Two", "media SFC", "send psx Two"].into_iter().enumerate() {
+            let (_, sent, top) = a_send_then(&format!("then{n}"), Some(at), true);
+            assert!(sent.failed.is_empty() && !sent.stopped && sent.bare.is_empty(), "{at}: {sent:?}");
+            assert_eq!(card(&top), whole, "stopped at {at}");
+            std::fs::remove_dir_all(&top).unwrap();
+        }
     }
 
     /// A local image's device is offered beside the release's, in the page's

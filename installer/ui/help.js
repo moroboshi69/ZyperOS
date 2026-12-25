@@ -51,7 +51,8 @@
 			{ t: "Choose what to do", how: () => "'Update' keeps everything on the card. 'New Install' erases it first. 'Add games and files' only adds.", done: nextOn },
 			next],
 		"imp-new": () => PAGES.action(),
-		source: () => [{ t: "Choose which ZyperOS", how: () => "The latest release is already chosen. Most people keep it.", done: nextOn }, next],
+		source: () => { const erase = window.zAtErase && window.zAtErase(); return [{ t: "Choose which ZyperOS", how: () => "The latest release is already chosen. Most people keep it.", done: erase ? () => true : nextOn },
+			...(erase ? [{ t: "Erase the card", how: () => "Everything on it is deleted. Select 'Erase this card'.", done: () => { const c = q("#su-erase"); return !!c && c.checked; } }] : []), next]; },
 		board: () => [{ t: "Choose your board", how: () => "Choose the one that matches your R36S.", done: nextOn }, next],
 		"imp-src": () => [
 			{ t: "Insert the card you're migrating from", how: () => "Or use 'Choose a folder…' for a backup on this computer.", done: null },
@@ -107,7 +108,12 @@
 		if (state.screen !== "main") return [];
 		const f = flow(selected()), at = f.indexOf(state.step);
 		if (at < 0) return [];
-		return f.slice(at).map((s, i) => [at + i + 1, TRACK[s] || s, i ? ABOUT[s] || "" : "You're here"])
+		// (a New Install with games now has the erase as a step of its own, after the ZyperOS one, as the page numbers them)
+		const own = state.action === "fresh" && !migrating() && f.includes("source") && f[f.indexOf("source") + 1] !== "review", l = f.map((s) => [s, trackName(s) || s, ABOUT[s] || ""]);
+		if (own) l.splice(f.indexOf("source") + 1, 0, ["erase", "Erase and install", "Everything on the card is deleted first"]);
+		if (own) l[f.indexOf("source")][1] = TRACK.source;
+		const from = own && at === f.indexOf("source") && atEraseNow() ? at + 1 : l.findIndex((x) => x[0] === state.step);
+		return l.slice(from).map(([, name, about], i) => [from + i + 1, name, i ? about : "You're here"])
 			.map((r) => r[1] === TRACK.games && r[2] === ABOUT.games && migrating() ? [r[0], r[1], "Choose what's copied from " + oldOne()] : r)
 			.concat([[null, "Copying", "Keep the card in until it's done. You can walk away."]]);
 	};
@@ -117,7 +123,7 @@
 		if (!open) return;
 		const steps = (PAGES[page()] || (() => [next]))();
 		const now = steps.find((s) => s.done !== null && !s.done());
-		const name = state.screen === "working" ? "Copying" : state.screen === "finished" ? "Finished" : TRACK[state.step] || "";
+		const name = state.screen === "working" ? "Copying" : state.screen === "finished" ? "Finished" : trackName(state.step) || "";
 		const path = ahead();
 		const html = `<div class="help-h"><b>On this page</b><span>${esc(name)}</span><button type="button" class="help-x" aria-label="Close">×</button></div>
 			<ol class="help-steps">${steps.map((s, i) => { const d = s.done === null ? null : s.done();

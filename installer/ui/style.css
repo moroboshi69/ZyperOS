@@ -1533,7 +1533,7 @@ section[data-step=compress] #quality-card { margin: 0 0 10px; }
 .lane-bar { width: 100%; }
 /* The bars level in both lanes: what each measures at its left, how far at
    its right (laneBarText); the part's bar in the accent, the game's in blue */
-.lane-bars { display: grid; grid-template-columns: 8em 1fr 7.5em; align-items: center; column-gap: 10px; row-gap: 6px; font-size: var(--meta); color: var(--text-dim); font-variant-numeric: tabular-nums; }
+.lane-bars { display: grid; grid-template-columns: 10em 1fr 7.5em; align-items: center; column-gap: 10px; row-gap: 6px; font-size: var(--meta); color: var(--text-dim); font-variant-numeric: tabular-nums; }
 /* (ZyperOS's panel: its one bar, unnamed, across the panel) */
 .zy-lane .lane-bars { display: block; }
 /* (its words' columns fixed: a number that grows never moves a bar, and
@@ -1546,6 +1546,8 @@ section[data-step=compress] #quality-card { margin: 0 0 10px; }
 .lane-bars .bar-r { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: right; }
 .lane-bar > div { height: 100%; width: 0; background: var(--accent-ink); border-radius: 3px; transition: width 250ms linear; }
 .lane-bar.one { height: 6px; }
+/* (a part with one bar: the second, with nothing to say, is not drawn; its room is kept) */
+.lane-bars .bar-l:empty + .lane-bar { visibility: hidden; }
 .lane-bar.one > div { background: var(--lane-game); }
 /* The figures one line (… when long), Details a chevron at its right end */
 .lane-figs { display: flex; align-items: center; gap: 8px; margin: 8px 0 0; font-size: var(--meta); color: var(--text-dim); font-variant-numeric: tabular-nums; min-height: 22px; }

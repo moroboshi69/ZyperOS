@@ -59,7 +59,10 @@ function endOf(say, f, job, sent, mig) {
 	end.sub = [all && sent ? n0(s.copied || 0) + " of " + gamesN(all) + ((s.copied || 0) === 1 ? " was copied" : " were copied") : f.cancelled ? "You stopped it" : "", time && "after " + time].filter(Boolean).join(" · ");
 	if (rest.length && end.tiles.length < 6) end.tiles.push([n0(rest.length), rest.length === 1 ? "game not copied" : "games not copied", size(rest.reduce((n, i) => n + (games[i] ? games[i].bytes : 0), 0)), f.cancelled ? "" : "warn"]);
 	if (full && end.card()) end.tiles.push([size(end.card().free), "free on the card", size(end.card().total) + " card", ""]);
-	end.problem = gone ? { kind: "removed", head: "Insert the card again", say: (gone.length === 1 ? "1 game was not copied yet: " : gamesN(gone.length) + " were not copied yet: ") + names(gone) + ".", go: "Copy the Remaining Games" }
+	// (every game there, their covers and videos cut short)
+	const bare = (s.bare || []).length, none = !rest.length && bare, bareSaid = "Every game was copied. Box art and videos were not copied for " + gamesN(bare) + ".";
+	end.problem = none && (gone || f.cancelled) ? { kind: gone ? "removed" : "rest", head: gone ? "Insert the card again" : "Box art and videos are still to copy", say: bareSaid, go: say.scan || gone ? "Copy the Remaining Files" : "" }
+		: gone ? { kind: "removed", head: "Insert the card again", say: (gone.length === 1 ? "1 game was not copied yet: " : gamesN(gone.length) + " were not copied yet: ") + names(gone) + ".", go: "Copy the Remaining Games" }
 		: full ? { kind: "full", head: gamesN(full.length) + (full.length === 1 ? " does not fit" : " do not fit"), say: "There is no room left on the card for " + names(full) + ".", go: "Make Room…" }
 		: f.cancelled && stop.length ? { kind: "rest", head: gamesN(stop.length) + (stop.length === 1 ? " is" : " are") + " still to copy", say: "A game cut short leaves nothing behind. Not copied: " + names(stop) + ".", go: say.scan ? "Copy the Remaining Games" : "" }
 		: { kind: "failed", head: say.head, say: say.what, go: f.cancelled ? "" : "Try Again" };
