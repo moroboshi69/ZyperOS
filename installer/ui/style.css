@@ -2232,6 +2232,10 @@ section[data-step=compress] #quality-card { margin: 0 0 10px; }
 .help-btn[aria-expanded="true"] { background: color-mix(in srgb, var(--accent) 20%, transparent); }
 .help { position: fixed; right: 14px; width: 292px; z-index: 31; overflow: auto; box-sizing: border-box; background: var(--surface);
 	border: 1px solid var(--edge); border-radius: var(--radius-panel); padding: 12px 14px 14px; box-shadow: var(--panel-lift); font-size: var(--meta); }
+.help-out { position: sticky; z-index: 2; bottom: -14px; margin: 14px -14px -14px; padding: 12px 14px 14px; background: var(--surface); border-top: 1px solid var(--edge); }
+.help-out b { display: block; margin-bottom: 9px; font-size: var(--menu); overflow-wrap: anywhere; }
+.help-out button { width: 100%; margin: 0; min-height: 36px; padding: 6px 10px; border: 1.5px solid var(--edge); border-radius: var(--radius-row); background: none; color: var(--text); font: inherit; font-weight: 600; }
+.help-out button:hover:not(:disabled) { border-color: var(--accent-ink); }
 .help-h { display: flex; align-items: baseline; gap: 8px; margin-bottom: 6px; }
 .help-h b { font-size: var(--menu); }
 .help-h span { color: var(--text-dim); flex: 1; text-align: right; }

@@ -5,6 +5,7 @@
 	const name = (e) => (e.getAttribute("aria-label") || "").replace(/^(Add|Copy|Download|Change) /, "");
 	const TIPS = [
 		// the header and the footer
+		["#help-logs", "Saves a zip of the installer's logs on the Desktop, to send to someone who can help. Game names are in it; folder locations and your account name are not"],
 		["#help-btn", "What this page asks, step by step, and the pages still ahead"],
 		// Handheld
 		["#restore-last-go", "Brings back your last session: its handheld, games and settings"],

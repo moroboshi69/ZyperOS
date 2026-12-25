@@ -118,6 +118,22 @@
 			.concat([[null, "Copying", "Keep the card in until it's done. You can walk away."]]);
 	};
 	const CARD = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 1.5h5l3 3v10h-8z M6.5 4v2.5 M8.5 4v2.5 M10.5 5v1.5"/></svg>';
+	// the panel's foot, in view on every page however far its steps are scrolled: the installer's logs in a zip on the
+	// Desktop (savelogs.rs), to send to whoever looks into a problem. What it says is said in its heading's place, so
+	// nothing on the panel moves
+	const said = h("b", { role: "status", text: "Something wrong?" }), save = h("button", { type: "button", id: "help-logs", text: "Save Logs…" }), foot = h("div", { class: "help-out" }, said, save);
+	const say = (t) => { if (said.textContent === t) return; said.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 130 }).finished.then(() => { said.textContent = t; said.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 260, easing: "ease-out" }); }); };
+	const two = (n) => String(n).padStart(2, "0"), today = () => { const d = new Date(); return [d.getFullYear(), two(d.getMonth() + 1), two(d.getDate())].join("-"); };
+	// what the logs do not say in one place: the handheld, the card and the page
+	const facts = () => {
+		const c = selected(), d = DEVICES.find((x) => x.id === state.device);
+		return [["Handheld", d ? d.name : "none chosen"], ["SD card", c ? [c.size_bytes ? cardGB(c.size_bytes) : "", c.os ? (c.os + " " + (c.version || "")).trim() : ""].filter(Boolean).join(", ") || "size not known" : "none chosen"],
+			["What to do", state.action || "none chosen"], ["Page", state.screen === "main" ? trackName(state.step) || state.step : state.screen]];
+	};
+	save.addEventListener("click", () => {
+		save.disabled = true;
+		invoke("save_logs", { facts: facts(), day: today() }).then((at) => { if (at) say("Logs saved to " + at); }, (e) => say(sentence(String(e)))).finally(() => { save.disabled = false; });
+	});
 	let open = false, drawn = "";
 	function draw() {
 		if (!open) return;
@@ -130,7 +146,7 @@
 				return `<li class="${d === true ? "ok" : s === now ? "now" : ""}${d === null ? " opt" : ""}"><span class="tick">${d === true ? "✓" : d === null ? "" : i + 1}</span><span class="t">${esc(s.t)}</span><span class="how">${s.how()}</span></li>`; }).join("")}</ol>`
 			+ (path.length ? `<div class="help-h help-h2"><b>Coming up</b></div>
 			<ol class="help-path">${path.map(([n, t, w], i) => `<li class="${i === 0 ? "here" : n === null ? "end" : ""}"><span class="dot">${n === null ? CARD : n}</span><span class="t">${esc(t)}</span><span class="how">${esc(w)}</span></li>`).join("")}</ol>` : "");
-		if (html !== drawn) { panel.innerHTML = html; drawn = html; }
+		if (html !== drawn) { panel.innerHTML = html; panel.append(foot); drawn = html; }
 	}
 	function toggle(on) {
 		if (on === open) return;
@@ -141,7 +157,7 @@
 		Object.assign(panel.style, { top: body.top + 8 + "px", bottom: innerHeight - body.bottom + 8 + "px" });
 		if (on) {
 			// (from its top each time: it kept where it was last scrolled to)
-			drawn = ""; panel.hidden = false; draw(); panel.scrollTop = 0;
+			drawn = ""; said.textContent = "Something wrong?"; panel.hidden = false; draw(); panel.scrollTop = 0;
 			panel.animate([{ opacity: 0, translate: "24px 0" }, { opacity: 1, translate: "0 0" }], { duration: 420, easing: REF_SPRING });
 		} else panel.animate([{ opacity: 1, translate: "0 0" }, { opacity: 0, translate: "24px 0" }], { duration: 240, easing: "ease-in" })
 			.finished.then(() => { if (!open) panel.hidden = true; });

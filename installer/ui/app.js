@@ -13173,6 +13173,7 @@ function demo() {
 			case "import_backup_delete": return Promise.resolve();
 			case "card_backup_stop": demo.bakStop = true; return Promise.resolve();
 			case "show_backup": return Promise.resolve();
+			case "save_logs": return Promise.resolve("the Desktop");
 			case "card_backup": return new Promise((ok, no) => {
 				demo.bakStop = false;
 				let n = 0;

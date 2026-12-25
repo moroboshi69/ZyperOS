@@ -60,6 +60,7 @@ mod otheros;
 mod pico8;
 mod prefetch;
 mod pickers;
+mod savelogs;
 mod session;
 mod portmaster;
 mod panels;
@@ -2048,6 +2049,33 @@ fn show_log() -> Result<(), String> {
     #[cfg(target_os = "linux")]
     let r = std::process::Command::new("xdg-open").arg(path.parent().unwrap_or(&path)).spawn();
     r.map(|_| ()).map_err(|e| e.to_string())
+}
+
+/// Help's Save Logs: every run's log in one zip (savelogs.rs), on the
+/// Desktop. Where that can't be written (macOS asks first, and the answer may
+/// be no; a Linux may have none), a save window asks where. Answers with
+/// where it is, or nothing when that window was cancelled
+#[tauri::command]
+async fn save_logs(app: AppHandle, facts: Vec<(String, String)>, day: String) -> Result<Option<String>, String> {
+    use tauri_plugin_dialog::DialogExt;
+    tauri::async_runtime::spawn_blocking(move || {
+        let dir = applog::path().and_then(|p| p.parent().map(PathBuf::from)).ok_or("The installer has no log file this time.")?;
+        let account = app.path().home_dir().ok().and_then(|h| h.file_name().map(|n| n.to_string_lossy().into_owned())).unwrap_or_default();
+        let bytes = savelogs::pack(&dir, &facts, &account)?;
+        let day: String = day.chars().filter(|c| c.is_ascii_digit() || *c == '-').take(10).collect();
+        let name = format!("ZyperOS Installer Logs {day}");
+        match app.path().desktop_dir().map_err(|e| e.to_string()).and_then(|d| savelogs::put(&d, &name, &bytes).map_err(|e| e.to_string())) {
+            Ok(_) => return Ok(Some("the Desktop".into())),
+            Err(e) => log_line!("the logs on the Desktop: {e}"),
+        }
+        let picked = app.dialog().file().set_title("Save the logs").set_file_name(format!("{name}.zip")).add_filter("Zip", &["zip"]).blocking_save_file();
+        let Some(path) = picked else { return Ok(None) };
+        let path = path.into_path().map_err(|e| e.to_string())?;
+        std::fs::write(&path, &bytes).map_err(|e| format!("The logs were not saved: {e}"))?;
+        Ok(Some(path.parent().and_then(|d| d.file_name()).map_or("that folder".into(), |n| n.to_string_lossy().into_owned())))
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 static COMPRESS_STOP: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -4897,7 +4925,7 @@ fn main() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![test_build, import_detect_in, import_card_parts, import_card_games, import_card_av, import_plan, import_backup, import_backup_pick, import_backup_stop, import_art_shares, media_shares, import_backup_delete, import_backup_parent, import_pick_folder, card_add_save, card_add_state, card_restore_save, card_state_picture, picked_picture, pick_save_file, pick_state_files, list_cards, latest_zyperos, installer_update, download_update,
-                                                 restart_to_update, open_installer_releases, open_card_settings, show_log, log_page, music_there, check_image, pick_image, pick_bios, find_bios, add_bios, card_bios_delete, bios_info, card_usage, index_card, session::session_load, session::session_save, session::session_clear, games_room, hive_shelves, measure_game, pm_prefetch, pm_prefetch_stop, session::made_kept, session::made_clear, pause_compressing, compress_ahead, track_open, track_read, track_close, cover_bytes, handheld_screen, compress_ahead_av, pick_av, scan_audio, card_audio, card_audio_delete, audio_bytes, video_encoder, open_games, eject_card, card_av_files, card_apply_changes, card_make_m3u, 
+                                                 restart_to_update, open_installer_releases, open_card_settings, show_log, save_logs, log_page, music_there, check_image, pick_image, pick_bios, find_bios, add_bios, card_bios_delete, bios_info, card_usage, index_card, session::session_load, session::session_save, session::session_clear, games_room, hive_shelves, measure_game, pm_prefetch, pm_prefetch_stop, session::made_kept, session::made_clear, pause_compressing, compress_ahead, track_open, track_read, track_close, cover_bytes, handheld_screen, compress_ahead_av, pick_av, scan_audio, card_audio, card_audio_delete, audio_bytes, video_encoder, open_games, eject_card, card_av_files, card_apply_changes, card_make_m3u, 
                                                  check_pico8, pick_pico8, portmaster_latest, boards, panels, start,
                                                  cancel, prefetch, prefetch_stop, handheld_release, pick_games, scan_games, card_games, art_fetch, art_kept, art_forget, pick_art_file, card_art_put, card_art_remove, pick_video_file, card_video_put, card_video_remove, card_game_info, card_media, card_badge, game_sha1, game_tracks, game_check, show_game, scan_media, scan_details, card_delete, card_rename, card_title, card_set, card_details, backup_folder, pick_backup_folder, card_backup, card_backup_stop, show_backup, game_parts, game_save_music, card_compress_offer, card_compress, card_compress_stop, pick_replace_file, card_replace_preview, card_replace, card_replace_stop, pick_missing_file, card_add_missing, scummvm_info, card_scummvm, card_scummvm_save, stop_scan,
             tags::tags_read, tags::tags_write, soundfix::card_sound_check, soundfix::card_sound_fix,

@@ -315,6 +315,23 @@ review with every choice as it was.
   Drive with no note (an older ZyperOS), or whose handheld takes no update,
   is shown with why, and says to put the card in a card reader.
 
+### Its logs
+
+**Help**, at the top of every page, has **Save Logs…**: one zip on the
+Desktop with the logs of the last five times the installer was open, and
+`installer-report.txt`, which says its version, the computer's system, the
+handheld, the card, the page and the last error. Send it to whoever looks
+into a problem. In the zip, a file's path has only the folder it is in and
+its name: the rest of its folders, the drive or share and the account's name
+are left out (`src-tauri/src/savelogs.rs`). When the Desktop can't be
+written, a save window asks where.
+
+When the installer doesn't open, the logs themselves are in
+`~/Library/Logs/com.tarikbc.zyperos-installer` on a Mac,
+`%LOCALAPPDATA%\com.tarikbc.zyperos-installer\logs` on Windows and
+`~/.local/share/com.tarikbc.zyperos-installer/logs` on Linux. Those have
+whole paths in them.
+
 ### Its own updates
 
 When it opens, the installer looks for a newer version of itself. If one is
