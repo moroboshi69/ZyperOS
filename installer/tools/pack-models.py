@@ -52,18 +52,18 @@ def sha(p):
 
 def models():
     """Each model the installer shows: its file name in models/ and packed/"""
-    js = (INSTALLER / 'ui' / 'app.js').read_text()
+    js = (INSTALLER / 'ui' / 'app.js').read_text(encoding='utf-8')
     m = re.search(r'/\* devices \*/(.*?)/\* /devices \*/', js, re.S)
     if not m:
         fail("ui/app.js has no /* devices */ list")
     known = [d['id'] for d in json.loads(m.group(1))]
-    site = json.loads((REPO / 'site' / 'devices.json').read_text())['devices']
+    site = json.loads((REPO / 'site' / 'devices.json').read_text(encoding='utf-8'))['devices']
     return sorted(Path(d['model']['glb']).name for d in site if d['id'] in known)
 
 
 def stale():
     """What differs: a model not packed, packed from another source, or changed since"""
-    rec = json.loads(RECORD.read_text()) if RECORD.is_file() else {}
+    rec = json.loads(RECORD.read_text(encoding='utf-8')) if RECORD.is_file() else {}
     bad = []
     for name in models():
         src, out, r = MODELS / name, PACKED / name, rec.get(name, {})

@@ -19,7 +19,7 @@ use std::collections::HashMap;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -65,6 +65,12 @@ struct Share {
 
 /// How long a folder's files are looked for in what was checked, before its date is asked for again
 const FRESH: Duration = Duration::from_secs(60);
+
+/// The coarsest date a file system keeps (FAT's, 2 seconds; Linux's own are a clock tick, about 4 ms). Two changes
+/// within one such step give a folder one and the same date, so a date this new does not tell whether there was
+/// another after it, and is not taken as proof that nothing changed: the rule git's index has for files as new as
+/// itself ("racily clean")
+const STEP: Duration = Duration::from_secs(2);
 
 pub struct Index {
     /// The folder the shares' files are in
@@ -166,6 +172,12 @@ fn date(dir: &Path) -> io::Result<i64> {
     Ok(t.duration_since(UNIX_EPOCH).map_or(0, |d| d.as_nanos() as i64))
 }
 
+/// Whether a folder's date (date) is older than one step of the clock, as of now
+fn settled(m: i64) -> bool {
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_nanos() as i64);
+    now.saturating_sub(m) > STEP.as_nanos() as i64
+}
+
 /// Whether a file, by its folder and name, may be written over in place
 fn live(dir: &str, name: &str) -> bool {
     let low = name.to_lowercase();
@@ -237,9 +249,11 @@ impl Index {
             return Ok(l);
         }
         let before = date(dir)?;
+        let old = settled(before);
         let (out, whole) = read(dir)?;
-        // (one changed while it was read isn't kept, nor one with a name that couldn't be looked at)
-        if whole && date(dir)? == before {
+        // (one changed while it was read isn't kept, nor one changed just before, which may have changed again since
+        // under the same date, nor one with a name that couldn't be looked at)
+        if whole && old && date(dir)? == before {
             let k = Kept { d: rel.to_string(), m: before, e: out.iter().map(|(e, link)| (e.name.clone(), if *link { LINK } else if e.dir { DIR } else { FILE }, e.bytes, e.modified)).collect() };
             let mut s = share.lock().unwrap();
             let mut line = serde_json::to_vec(&k)?;
@@ -364,6 +378,25 @@ mod tests {
         d
     }
 
+    /// A folder given a date
+    fn dated(d: &Path, t: SystemTime) {
+        let mut o = std::fs::OpenOptions::new();
+        #[cfg(windows)]
+        {
+            // a folder opens only with FILE_FLAG_BACKUP_SEMANTICS, its date changes with FILE_WRITE_ATTRIBUTES
+            use std::os::windows::fs::OpenOptionsExt;
+            o.access_mode(0x100).custom_flags(0x0200_0000);
+        }
+        #[cfg(not(windows))]
+        o.read(true);
+        o.open(d).unwrap().set_modified(t).unwrap();
+    }
+
+    /// One last changed an hour ago
+    fn aged(d: &Path) {
+        dated(d, SystemTime::now() - Duration::from_secs(3600));
+    }
+
     fn names(l: &[Named]) -> Vec<String> {
         let mut n: Vec<String> = l.iter().map(|(e, _)| format!("{} {}", e.name, e.bytes)).collect();
         n.sort();
@@ -378,6 +411,7 @@ mod tests {
         let s = at.join("s");
         std::fs::write(s.join("A.zip"), b"1234").unwrap();
         std::fs::write(s.join("A.srm"), b"12").unwrap();
+        aged(&s);
         let ix = || Index::new(at.join("ix"));
         assert_eq!(names(&ix().list(&s, "nas/x", "s").unwrap()), ["A.srm 2", "A.zip 4"]);
         // what is kept is used: a game written over in place, its folder's date as it was, isn't looked at...
@@ -394,6 +428,14 @@ mod tests {
         // a file more: the folder's date is another
         std::fs::write(s.join("B.zip"), b"1").unwrap();
         assert_eq!(names(&ix().list(&s, "nas/x", "s").unwrap()), ["A.srm 3", "A.zip 6", "B.zip 1"]);
+        // that change is too new to be kept: one more under the same date is seen
+        let d = std::fs::metadata(&s).unwrap().modified().unwrap();
+        std::fs::write(s.join("E.zip"), b"1").unwrap();
+        dated(&s, d);
+        assert_eq!(names(&ix().list(&s, "nas/x", "s").unwrap()), ["A.srm 3", "A.zip 6", "B.zip 1", "E.zip 1"]);
+        std::fs::remove_file(s.join("E.zip")).unwrap();
+        aged(&s);
+        ix().list(&s, "nas/x", "s").unwrap();
         // cut short
         let f = std::fs::read_dir(at.join("ix")).unwrap().next().unwrap().unwrap().path();
         let text = std::fs::read(&f).unwrap();
@@ -448,6 +490,8 @@ mod tests {
         std::fs::create_dir(s.join("in")).unwrap();
         std::fs::write(s.join("A.zip"), b"1").unwrap();
         std::fs::write(s.join("in/B.zip"), b"1").unwrap();
+        aged(&s);
+        aged(&s.join("in"));
         let ix = Index::new(at.join("ix"));
         ix.list(&s, "nas/x", "s").unwrap();
         ix.list(&s.join("in"), "nas/x", "s/in").unwrap();

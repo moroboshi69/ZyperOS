@@ -92,7 +92,7 @@ def fail(msg):
 
 def installer_devices():
     """app.js's DEVICES ids: the handhelds the installer knows"""
-    js = (UI / 'app.js').read_text()
+    js = (UI / 'app.js').read_text(encoding='utf-8')
     m = re.search(r'/\* devices \*/(.*?)/\* /devices \*/', js, re.S)
     if not m:
         fail("ui/app.js has no /* devices */ list")
@@ -105,7 +105,7 @@ def files():
     want['3d/pixel2.js'] = SITE / 'pixel2.js'
     want['3d/devices.json'] = SITE / 'devices.json'
     known = installer_devices()
-    for d in json.loads((SITE / 'devices.json').read_text())['devices']:
+    for d in json.loads((SITE / 'devices.json').read_text(encoding='utf-8'))['devices']:
         if d['id'] not in known:
             continue
         # models/<id>.glb on the site, as in design/handhelds
@@ -165,7 +165,7 @@ def copy():
 
 def three(src):
     src = Path(src)
-    pkg = json.loads((src / 'package.json').read_text())
+    pkg = json.loads((src / 'package.json').read_text(encoding='utf-8'))
     if pkg.get('name') != 'three':
         fail(f'{src} is not three.js')
     # Every file there before the old copy goes, so a version that lacks

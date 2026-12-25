@@ -2148,11 +2148,11 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 				const acts = tagRO(what) ? "" : `<div class="mk-covacts"><button type="button" class="link" data-cv="pick">Change…</button>${cov === "none" ? "" : ' · <button type="button" class="link" data-cv="none">Remove</button>'} · <button type="button" class="link" data-cv="find">Find online</button></div>`;
 				if (cov === "none") return `<figure class="s-pic"><div class="s-pic-box mk-sq mk-noart"><span>${esc(tg.album)}</span><small>${esc(tg.artist)}</small></div><figcaption>${word} · removed <span class="mk-tdot" title="${dotTip(what)}">●</span></figcaption>${acts}</figure>`;
 				const ce = tags[tview(what)][tid(what, what.tracks[0])] || {};
-				if (cov === "pick") return `<figure class="s-pic"><div class="s-pic-box mk-sq"><img src="${ce.coverData || artOf(tg.album + " ", tg.artist + " ")}" alt=""></div><figcaption>${word} · ${esc(ce.coverPath ? ce.coverPath.split("/").pop() : "cover.jpg")}, chosen${DEMO ? " · 1000 × 1000" : ""} <span class="mk-tdot" title="${dotTip(what)}">●</span></figcaption>${acts}</figure>`;
+				if (cov === "pick") return `<figure class="s-pic"><div class="s-pic-box mk-sq"><img src="${esc(ce.coverData || artOf(tg.album + " ", tg.artist + " "))}" alt=""></div><figcaption>${word} · ${esc(ce.coverPath ? ce.coverPath.split("/").pop() : "cover.jpg")}, chosen${DEMO ? " · 1000 × 1000" : ""} <span class="mk-tdot" title="${dotTip(what)}">●</span></figcaption>${acts}</figure>`;
 				const busy = art.run && art.run.now === what.name;
 				if (st === "choose") return `<figure class="s-pic"><div class="s-pic-box mk-sq mk-noart"><span>${esc(tg.album)}</span><small>${esc(tg.artist)}</small></div><figcaption>Multiple releases found · <button type="button" class="link" data-relpick="1">Choose…</button></figcaption></figure>`;
-				if (st === "tags") return `<figure class="s-pic"><div class="s-pic-box mk-sq"><img src="${artOf(tg.album, tg.artist)}" alt=""></div><figcaption>${word} · in the files · 600 × 600</figcaption>${acts}</figure>`;
-				if (st === "dl") return `<figure class="s-pic"><div class="s-pic-box mk-sq"><img src="${relPic(what.name, relOf(what.name), artOf(tg.album, tg.artist))}" alt=""></div><figcaption>${word} · downloaded from ${art.got.get(what.name)}${DEMO ? " · 500 × 500" : ""}</figcaption>${acts}</figure>`;
+				if (st === "tags") return `<figure class="s-pic"><div class="s-pic-box mk-sq"><img src="${esc(artOf(tg.album, tg.artist))}" alt=""></div><figcaption>${word} · in the files · 600 × 600</figcaption>${acts}</figure>`;
+				if (st === "dl") return `<figure class="s-pic"><div class="s-pic-box mk-sq"><img src="${esc(relPic(what.name, relOf(what.name), artOf(tg.album, tg.artist)))}" alt=""></div><figcaption>${word} · downloaded from ${esc(art.got.get(what.name))}${DEMO ? " · 500 × 500" : ""}</figcaption>${acts}</figure>`;
 				return `<figure class="s-pic"><div class="s-pic-box mk-sq mk-noart"><span>${esc(tg.album)}</span><small>${esc(tg.artist)}</small></div><figcaption>${busy ? "Looking it up…" : st === "notfound" ? word + " · not found. The handheld makes a cover like this one." : "No " + word.toLowerCase() + " yet"}</figcaption>${acts.replace(/ · <button type="button" class="link" data-cv="none">Remove<\/button>/, "")}</figure>`;
 			})();
 		const details = tagTable(what, t1);
@@ -2381,7 +2381,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 	const posterName = (what) => isLoose(what) ? what.name.replace(/\.[^.]+$/, "") + ".jpg next to the video" : "cover.jpg in its folder";
 	const posterFig = (what) => {
 		const m = pickedOf(what);
-		if (m) return `<figure class="s-pic"><div class="s-pic-box mk-poster"><img src="${posterOf(m)}" alt=""></div><figcaption>Poster from TMDB · saved as ${esc(posterName(what))} <span class="mk-tdot" title="${dotTip(what)}">●</span></figcaption></figure>`;
+		if (m) return `<figure class="s-pic"><div class="s-pic-box mk-poster"><img src="${esc(posterOf(m))}" alt=""></div><figcaption>Poster from TMDB · saved as ${esc(posterName(what))} <span class="mk-tdot" title="${dotTip(what)}">●</span></figcaption></figure>`;
 		return `<figure class="s-pic"><div class="s-pic-box mk-poster mk-noart"><span>${esc(qOf(what))}</span></div><figcaption>No poster yet · <button type="button" class="link" data-lk="1">Look up details…</button></figcaption></figure>`;
 	};
 	// write a match: the poster and details on every file; a show's episodes get their titles
@@ -2430,7 +2430,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 				return;
 			}
 			const ms = key ? TMDB[key] || [] : [];
-			box.querySelector(".mk-lk-list").innerHTML = ms.length ? ms.slice(0, all ? ms.length : LK_MAX).map((m, i) => `<button type="button" class="mk-lk-m" data-i="${i}"><img src="${posterOf(m)}" alt=""><span><b>${esc(m.t)}</b> <i>${m.y} · ${m.tv ? "TV show" + (m.eps ? " · " + m.eps.length + " episodes" : "") : "Movie"} · ${esc(m.by)}</i><small>${esc(m.plot)}</small></span></button>`).join("") + (all ? "" : lkMore(ms.length)) : `<p class="mk-lk-none">Nothing found for “${esc(q)}”. Try another name.</p>`;
+			box.querySelector(".mk-lk-list").innerHTML = ms.length ? ms.slice(0, all ? ms.length : LK_MAX).map((m, i) => `<button type="button" class="mk-lk-m" data-i="${i}"><img src="${esc(posterOf(m))}" alt=""><span><b>${esc(m.t)}</b> <i>${m.y} · ${m.tv ? "TV show" + (m.eps ? " · " + m.eps.length + " episodes" : "") : "Movie"} · ${esc(m.by)}</i><small>${esc(m.plot)}</small></span></button>`).join("") + (all ? "" : lkMore(ms.length)) : `<p class="mk-lk-none">Nothing found for “${esc(q)}”. Try another name.</p>`;
 			for (const b of box.querySelectorAll(".mk-lk-m")) b.onclick = async () => {
 				b.disabled = true;
 				try { await tmdbFill(what, ms[+b.dataset.i]); } catch (err) { b.disabled = false; toast(String(err)); return; }
