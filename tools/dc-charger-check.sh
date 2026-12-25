@@ -58,7 +58,9 @@ grep -q "^#define RK_DC_ONLINE[[:space:]]*\"$ONLINE\"" src/device/r36s.c &&
 	ok "the R36S's launcher reads $ONLINE (RK_DC_ONLINE)" ||
 	bad "src/device/r36s.c does not set RK_DC_ONLINE to \"$ONLINE\""
 P=src/device/pixel2.c
-fn() { awk -v f="$1" 'index($0, f) == 1 { on = 1 } on { print } on && /^}/ { exit }' "$P"; }
+# A function's body, from its definition's line to its closing brace: a
+# declaration ahead of it (a line ending in ';') is not its start
+fn() { awk -v f="$1" 'index($0, f) == 1 && !/;[[:space:]]*$/ { on = 1 } on { print } on && /^}/ { exit }' "$P"; }
 fn 'static int charger_online(void)' | grep -q 'read_int(dc)' &&
 	ok "pixel2.c's charger_online reads RK_DC_ONLINE" ||
 	bad "pixel2.c's charger_online does not read RK_DC_ONLINE"
@@ -76,6 +78,36 @@ grep -q 'RK_DC_CHARGING' src/device/pixel2.c src/device/r36s.c &&
 grep -qx "ONLINE=$ONLINE" $B/rootfs-overlay/etc/default/lastoff &&
 	ok "lastoff reads the DC port ($B/rootfs-overlay/etc/default/lastoff)" ||
 	bad "board/r36s's etc/default/lastoff does not say ONLINE=$ONLINE"
+
+# The whole last step, run with its own words and stand-ins for what it
+# calls: the cable in restarts the handheld, out turns it off, and a charge
+# that is over (the launcher's CHG_STAY_OFF) turns it off with the cable in
+L=plastron/buildroot/package/zyperos/zyperos-lastoff
+STAY=$(sed -n 's/^#define CHG_STAY_OFF[[:space:]]*"\(.*\)"/\1/p' src/powerscreens.c)
+T=$(mktemp -d "${TMPDIR:-/tmp}/lastoff.XXXXXX")
+mkdir -p "$T/bin" "$T/tmp" "$T/etc/default" "$T$(dirname "$ONLINE")"
+cp $B/rootfs-overlay/etc/default/lastoff "$T/etc/default/lastoff"
+for c in umount reboot poweroff; do printf '#!/bin/sh\necho %s >> "%s/did"\n' $c "$T" > "$T/bin/$c"; chmod +x "$T/bin/$c"; done
+sed "s#/tmp/#$T/tmp/#g; s#/sys/#$T/sys/#g; s#/etc/#$T/etc/#g" $L > "$T/lastoff"
+sed -i.bak "s#/sys/#$T/sys/#g" "$T/etc/default/lastoff"
+last() { # ONLINE FILE...: what the last step ends in
+	echo "$1" > "$T$ONLINE"; shift
+	rm -f "$T/did" "$T"/tmp/*
+	for f in "$@"; do : > "$T$f"; done
+	PATH="$T/bin:$PATH" sh "$T/lastoff" 2>/dev/null
+	sed -n 2p "$T/did"
+}
+is() { [ "$1" = "$2" ] && ok "the last step: $3" || bad "the last step: $3: it did \"$1\", not \"$2\""; }
+is "$(last 1 /tmp/zyperos_poweroff)" reboot "a charger in by the end restarts the handheld onto the charging screen"
+is "$(last 0 /tmp/zyperos_poweroff)" poweroff "no charger: off"
+[ -n "$STAY" ] || bad "src/powerscreens.c has no CHG_STAY_OFF"
+is "$(last 1 /tmp/zyperos_poweroff "$STAY")" poweroff "the charge over: off, the charger still in"
+is "$(last 1 /tmp/zyperos_reboot "$STAY")" "" "a restart asked for is init's own, whatever else is there"
+rm -rf "$T"
+grep -q "^#define LASTOFF[[:space:]]*\"/usr/lib/zyperos/lastoff\"" src/powerscreens.c &&
+	grep -q 'zyperos-lastoff $(TARGET_DIR)/usr/lib/zyperos/lastoff' plastron/buildroot/package/zyperos/zyperos.mk &&
+	ok "the launcher asks the last step the image installs" ||
+	bad "src/powerscreens.c's LASTOFF is not where zyperos.mk installs zyperos-lastoff"
 
 # 5. No Charge Limit: both the R36S's DC port and the BatleXP G350's single
 # USB-C port feed a standalone charger IC beside the RK817 (proven on real
@@ -122,7 +154,7 @@ for f in src/device/*_profile.c; do
 	esac
 done
 M=src/main.c
-mfn() { awk -v f="$1" 'index($0, f) == 1 { on = 1 } on { print } on && /^}/ { exit }' "$M"; }
+mfn() { awk -v f="$1" 'index($0, f) == 1 && !/;[[:space:]]*$/ { on = 1 } on { print } on && /^}/ { exit }' "$M"; }
 mfn 'bool charge_limit_offered(void)' | grep -q 'return !plat_profile()->no_charge_limit && plat_charge_limit_supported();' &&
 	ok "charge_limit_offered takes the profile's fact and the driver's file" ||
 	bad "main.c's charge_limit_offered does not read no_charge_limit and plat_charge_limit_supported"

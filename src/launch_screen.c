@@ -14,6 +14,7 @@
 #include "bgm.h"
 #include "biosfile.h"
 #include "gamefile.h"
+#include "gbabios.h"
 #include "ctl.h"
 #include "hkstore.h"
 #include "ctl_channel.h"
@@ -49,10 +50,14 @@
 #include "remap.h"
 #include "rumble.h"
 #include "remapstore.h"
+#include "resumesave.h"
+#include "syncconfl.h"
+#include "../diatom/include/diatom_save.h"
 #include "shelfbuild.h"
 #include "shots_screen.h"
 #include "shotname.h"
 #include "startfail.h"
+#include "coreopts_page.h"
 #include "stats.h"
 #include "strength.h"
 #include "ui.h"
@@ -122,7 +127,7 @@ static void respawn_resident(app *a)
  * argument - OpenBOR, which has no libretro core, or the Dreamcast through
  * the standalone Flycast.
  *
- * The request is one line of four fields, a tab between each: the script,
+ * The request is one line of four fields or more, a tab between each: the script,
  * the game it is given (none for a port, whose script is the game), the tag
  * of the system whose in-game menu goes over it (src/portmenu.h), none for a
  * program that has no menu, and the system's Display row (its display.<TAG>
@@ -318,7 +323,7 @@ static void launch_port(app *a, const system_cfg *s, const char *file)
 static void launch_port_core(app *a, const system_cfg *s, const char *file, const char *core,
                              const char *roms, const char *folder)
 {
-	char path[LIB_PATH * 2], missing[CFG_STR];
+	char path[LIB_PATH * 2], missing[CFG_STR], pm_ports[LIB_PATH] = "";
 	const char *dmode = DMODES[0].name;
 	FILE *f;
 	bool ok;
@@ -358,7 +363,15 @@ static void launch_port_core(app *a, const system_cfg *s, const char *file, cons
 	}
 	snprintf(path, sizeof path, "%s/%s/%s", roms, folder, file);
 	/* PortMaster itself: its cached lists and settings as it can start on */
-	if (!strcmp(s->core, PORT_CORE) && !strcasecmp(file, PM_SCRIPT)) pm_heal_config(s->folder);
+	if (!strcmp(s->core, PORT_CORE) && !strcasecmp(file, PM_SCRIPT)) {
+		card2_state c2;
+
+		pm_heal_config(s->folder);
+		/* ...and the second card's Ports folder where it keeps its ports
+		 * there (card2_pm), of the card in the slot now */
+		if (card2_offered() && card2_read(card2_state_path(), &c2))
+			card2_pm_dir(db_dev(), &c2, card2_mount_path(), pm_ports, sizeof pm_ports);
+	}
 	/* Written whole, then renamed into place: launch.sh reads it the moment
 	 * this process is gone, and half a path would run nothing. (In
 	 * ZYPEROS_FLAG_DIR on a computer, plat_flag, where a check reads it.) */
@@ -369,13 +382,24 @@ static void launch_port_core(app *a, const system_cfg *s, const char *file, cons
 	 * gets the game as its argument, the second field; a port's script is
 	 * the game, and its second field is empty (port_menu_for). The fifth,
 	 * "mp4", is for a program MP4 plays on over (port_keeps_mp4: your
-	 * PICO-8): launch.sh stops MP4 for every other */
-	if (!strncmp(core, RUN_PREFIX, strlen(RUN_PREFIX)))
-		ok = f && fprintf(f, "%s/%s\t%s\t%s\t%s%s%s\n", P_CARD, core + strlen(RUN_PREFIX), path,
-		                  port_menu_for(core) ? s->tag : "", dmode,
-		                  port_keeps_mp4(core) ? "\t" : "", port_keeps_mp4(core) ? PORT_KEEPS_MP4 : "") > 0;
-	else
-		ok = f && fprintf(f, "%s\t\t%s\t%s\n", path, port_menu_for(core) ? s->tag : "", dmode) > 0;
+	 * PICO-8): launch.sh stops MP4 for every other. The sixth, PortMaster's
+	 * alone, is the second card's folder it installs ports in. The seventh is
+	 * the Bluetooth headset the sound goes to (aout_port_headset), which the
+	 * system's default never is: launch.sh makes it the port's */
+	{
+		const aout_state ao = aout_now();
+		const char *headset = aout_port_headset(&ao, port_keeps_mp4(core));
+		char more[LIB_PATH + 160] = "";
+
+		if (port_keeps_mp4(core)) snprintf(more, sizeof more, "\t%s", PORT_KEEPS_MP4);
+		else if (headset[0])      snprintf(more, sizeof more, "\t\t%s\t%s", pm_ports, headset);
+		else if (pm_ports[0])     snprintf(more, sizeof more, "\t\t%s", pm_ports);
+		if (!strncmp(core, RUN_PREFIX, strlen(RUN_PREFIX)))
+			ok = f && fprintf(f, "%s/%s\t%s\t%s\t%s%s\n", P_CARD, core + strlen(RUN_PREFIX), path,
+			                  port_menu_for(core) ? s->tag : "", dmode, more) > 0;
+		else
+			ok = f && fprintf(f, "%s\t\t%s\t%s%s\n", path, port_menu_for(core) ? s->tag : "", dmode, more) > 0;
+	}
 	if (f && fclose(f) != 0) ok = false;
 	if (!ok || rename(plat_flag(PORT_REQUEST ".tmp"), plat_flag(PORT_REQUEST)) != 0) {
 		fprintf(stderr, "port: couldn't write %s\n", PORT_REQUEST);
@@ -565,30 +589,11 @@ void p8_said_shot(app *a, int k)
 	}
 }
 
-/* Wi-Fi on and its saved network joined, for Splore: false when no network
- * was joined in 15 s, or the player pressed B */
+/* Wi-Fi on and its saved network joined, for Splore (menu_runner.c's
+ * wifi_join_saved) */
 static bool splore_join(app *a)
 {
-	unsigned until;
-
-	wait_panel(a, T(S_MENU_WIFI), T(S_WIFI_TURNING_ON));
-	wdog_hold("Wi-Fi");                 /* its waits have no end of their own */
-	if (!wifi_up()) {
-		wdog_release();
-		return false;
-	}
-	wdog_release();
-	wifi_pref_save(true);
-	until = plat_now_ms() + 15000;
-	while (plat_now_ms() < until && a->running) {
-		if (wifi_status(NULL, 0, NULL, 0) == WIFI_CONNECTED && net_internet(NULL)) return true;
-		plat_input_poll(&a->in);
-		if (a->in.quit_requested) { a->running = false; return false; }
-		if (a->in.pressed[IN_BACK]) { uisound_play(DS_SOUND_BACK); return false; }
-		wait_panel(a, T(S_MENU_WIFI), T(S_WIFI_CONNECTING));
-		SDL_Delay(250);
-	}
-	return false;
+	return wifi_join_saved(a);
 }
 
 /* A on Splore's entry: the page while your PICO-8 is not on the card; with
@@ -974,6 +979,49 @@ void launch(app *a)
 	launch_on(a);
 	if (swap) snprintf(s->core, sizeof s->core, "%s", was);
 }
+/* A resume the start does not hand Diatom (another language, another
+ * core, another BIOS, another battery save) is kept, its picture with it:
+ * the state Diatom writes as this game ends would go over it, and with it
+ * where it was left (2026-12-17: a Mario Kart DS race on an R36S, refused
+ * for a save Sync had just brought, went under the title screen's state).
+ * Into the older copies of the states' folder, where Two Saves keeps the
+ * one not picked (src/syncconfl.h): its root .stversions, which Syncthing
+ * does not sync and keeps 30 days. */
+void keep_refused_resume(const char *st)
+{
+	char dir[1024], vdir[1200], bmp[600];
+	const char *slash = strrchr(st, '/'), *z = strstr(st, "/.zyperos/");
+	size_t sl;
+
+	if (!slash) return;
+	snprintf(dir, sizeof dir, "%.*s", (int)(slash - st), st);
+	if (z && z < slash)
+		snprintf(vdir, sizeof vdir, "%.*s/.stversions%.*s", (int)(z - st + 9), st, (int)(slash - (z + 9)), z + 9);
+	else
+		snprintf(vdir, sizeof vdir, "%s/.stversions", dir);
+	if (!syncconfl_set_aside(dir, vdir, slash + 1)) return;
+	fprintf(stderr, "resume: %s kept in %s, not written over\n", slash + 1, vdir);
+	sl = strlen(slash + 1);
+	if (sl > 6 && !strcmp(slash + 1 + sl - 6, ".state")) {
+		snprintf(bmp, sizeof bmp, "%.*s.bmp", (int)(sl - 6), slash + 1);
+		syncconfl_set_aside(dir, vdir, bmp);
+	}
+}
+
+
+/* After the core refused `file`: firmware that may be why, in the words the
+ * shelf says a missing or wrong BIOS in, and to the log; false when none
+ * is missing (bios_check_refused) */
+static bool refused_bios(const system_cfg *s, const char *file, const char *bios, char *out, size_t n)
+{
+	bios_result br;
+
+	if (bios_check_refused(s, file, bios, &br) == BIOS_OK) return false;
+	bios_message(&br, out, n);
+	fprintf(stderr, "launch: %s refused by its core; Bios/%s %s\n", s->name, br.name,
+	        br.state == BIOS_MISSING ? "is not there" : "is the wrong size");
+	return true;
+}
 
 static void launch_on(app *a)
 {
@@ -998,8 +1046,17 @@ static void launch_on(app *a)
 	 * --pace (1.0.6), then two per core option. Sized off the loader's own cap so the two cannot drift apart:
 	 * the previous 20 was already 18 full, and a silent bound check would
 	 * have dropped every option rather than failing loudly. */
-	char *argv[35 + 2 * 32];
+	char *argv[37 + 2 * 32];
 	bool resident = false, want_menu, link_open = false;
+	/* The game ended before its first frame, not by the player's hand: its
+	 * resident Diatom refused it or died with it before RUNNING, and the
+	 * standalone Diatom run after did not play it either. Then, with picks
+	 * of the player's for its core, the shelf asks once whether to put them
+	 * back (coreopts_start_failed, DESIGN.md 11.65). `refused`: the
+	 * resident's ERROR before RUNNING, its code in `refused_code`, for the
+	 * standalone run's answer */
+	bool start_failed = false, refused = false;
+	char refused_code[24] = "";
 	/* Diatom said its core would not load (src/startfail.h): the shelf says
 	 * so, and a second Diatom that would fail the same way is not started */
 	bool core_said = false;
@@ -1012,6 +1069,14 @@ static void launch_on(app *a)
 	 * state was made with (ds_bios_fresh), with the device that made it */
 	bool core_fresh = false, bios_fresh = false;
 	char bios_from[64] = "";
+	/* A Game Boy Advance resume's Use BIOS (gba_bios_fresh): the BIOS mGBA
+	 * runs for it when that is not the player's own, as key=value for the
+	 * command line ("" for none) */
+	char gba_use[4] = "", gba_kv[sizeof GBB_USE_BIOS_KEY + 8] = "";
+	/* And by its battery save (save_fresh, src/resumesave.h): the folder
+	 * that save is in, as RUN's saves= names it */
+	bool save_fresh = false;
+	char saves_dir[CFG_STR * 2 + 256] = "";
 	struct stat ds_before;
 	unsigned waited;
 	int n = 0;
@@ -1043,14 +1108,18 @@ static void launch_on(app *a)
 	 * ever */
 	{
 		char dir[sizeof rom];
+		card2_game_check check;
 
 		snprintf(dir, sizeof dir, "%s/%s", game_roms_root(s, &v->list.items[v->cursor]),
 		         game_folder(s, &v->list.items[v->cursor]));
-		if (card2io_rel(dir) && !card2_game_plain(dir, romfile)) {
+		if (card2io_rel(dir) && (check = card2_game_plain(dir, romfile)) != CARD2_GAME_PLAIN) {
 			fprintf(stderr, "launch: %s refused: %s is no plain file on the second card\n",
 			        s->name, romfile);
 			if (a->in.pressed[IN_ACCEPT]) uisound_play(DS_SOUND_DENY);
 			result_message(a, v->list.items[v->cursor].title, T(S_LAUNCH_COULDNT_START));
+			/* a game gone from the card since it was listed (or kept, src/card2lib.h):
+			 * the card read again, so its shelf says what is there */
+			if (check == CARD2_GAME_GONE) card2_shelf_reread();
 			return;
 		}
 	}
@@ -1129,6 +1198,16 @@ static void launch_on(app *a)
 		if (r == 0 || !a->running) return;
 		cheats_without = r == 1;
 	}
+	/* Paused at once: a game the start goes straight back into, its menu
+	 * up, and one started again on Gambatte for the Link Cable (its question
+	 * on mGBA), its page over it. Read and cleared together. Leaving the
+	 * first set would have the NEXT game launched in this session open with
+	 * its menu up too, which is the sort of thing that looks like a haunting
+	 * rather than a bug. Here, before the RUN keys: Diatom is told with the
+	 * game (paused=1). */
+	want_menu = a->resume_menu;
+	a->resume_menu = false;
+	link_open = link_page_next_take(romfile) && !want_menu && link_on_core(s->core);
 	{
 		/* The RUN keys this game needs beyond the usual: a DS game's two
 		 * screens, the system's clock ceiling, controller type and d-pad
@@ -1169,6 +1248,11 @@ static void launch_on(app *a)
 		    strlen(keys) + 12 <= sizeof keys)
 			snprintf(keys + strlen(keys), sizeof keys - strlen(keys), "%ssgb=%s",
 			         keys[0] ? "\t" : "", sgbm_id(sgbm_load(s)));
+		/* The kinds of file the shelf lists: what a zip's .bin is, which
+		 * the core alone takes for a Mega Drive game (Diatom's core.c) */
+		if (s->exts[0] && strlen(keys) + strlen(s->exts) + 8 <= sizeof keys)
+			snprintf(keys + strlen(keys), sizeof keys - strlen(keys), "%skinds=%s",
+			         keys[0] ? "\t" : "", s->exts);
 		/* The player's hotkeys for this game (src/hkstore.h), sent only
 		 * when they are not ZyperOS's own, so a player who never set one
 		 * sends what was always sent; and where a screenshot goes,
@@ -1219,34 +1303,27 @@ static void launch_on(app *a)
 		if (mb_stand_in(mk_menu_button()) != IN_NONE && strlen(keys) + 16 <= sizeof keys)
 			snprintf(keys + strlen(keys), sizeof keys - strlen(keys), "%smenu=%s",
 			         keys[0] ? "\t" : "", mb_word(mk_menu_button()));
-		/* With SELECT held as MENU, MENU's key as this handheld writes it,
-		 * on the pill Diatom fills over the hold: none for the three dots,
-		 * which is what a Diatom told nothing draws */
-		if (mb_held(mk_menu_button())) {
-			char mark[8];
-
-			mb_menu_mark(plat_profile(), mk_menu_button(), mark, sizeof mark);
-			if (mark[0] && strlen(keys) + strlen(mark) + 12 <= sizeof keys)
-				snprintf(keys + strlen(keys), sizeof keys - strlen(keys), "%smenumark=%s",
-				         keys[0] ? "\t" : "", mark);
-		}
 		/* The cheats that are on for this game, handed over as it loads
 		 * (src/cheats_screen.h): cheats= on RUN, none for most games */
 		cheats_game_begin(s, romfile, cheats_without, keys, sizeof keys);
 		/* Its loading picture's file and times (src/loadstate.h): drawn
 		 * only if Diatom is still loading after hold-load and asks */
 		loadstate_start(a, keys, sizeof keys);
+		/* Paused at once (above): nothing of the game seen or heard before
+		 * the frame it is paused at, the first on the panel; the PAUSE
+		 * after the game's other lines, below, ends them (Diatom's
+		 * start_paused). An older Diatom ignores the key and reads the
+		 * PAUSE as before. */
+		if ((want_menu || link_open) && strlen(keys) + 10 <= sizeof keys)
+			snprintf(keys + strlen(keys), sizeof keys - strlen(keys), "%spaused=1",
+			         keys[0] ? "\t" : "");
 		/* Its battery save's folder (saves=): its system's in Saves/ where
 		 * it has one there or Sync syncs saves (src/syncd.h), else Saves/
 		 * as always, which an older Diatom keeps */
-		{
-			char sd[CFG_STR * 2 + 256];
-
-			sync_save_dir(a, a->sys_cursor, v->cursor, sd, sizeof sd);
-			if (strcmp(sd, save) && strlen(keys) + strlen(sd) + 8 <= sizeof keys)
-				snprintf(keys + strlen(keys), sizeof keys - strlen(keys), "%ssaves=%s",
-				         keys[0] ? "\t" : "", sd);
-		}
+		sync_save_dir(a, a->sys_cursor, v->cursor, saves_dir, sizeof saves_dir);
+		if (strcmp(saves_dir, save) && strlen(keys) + strlen(saves_dir) + 8 <= sizeof keys)
+			snprintf(keys + strlen(keys), sizeof keys - strlen(keys), "%ssaves=%s",
+			         keys[0] ? "\t" : "", saves_dir);
 		if (keys[0]) plat_resident_run_keys(keys);
 		rm_format(&sent, map, sizeof map);
 		plat_resident_map(strcmp(map, "identity") ? map : "");
@@ -1300,6 +1377,8 @@ static void launch_on(app *a)
 			if (br.state == BIOS_WRONG_SIZE)
 				fprintf(stderr, "launch: %s refused: Bios/%s is %llu bytes, not %u\n", s->name,
 				        br.name, br.have, br.want);
+			else
+				fprintf(stderr, "launch: %s refused: Bios/%s is not on the card\n", s->name, br.name);
 			if (a->in.pressed[IN_ACCEPT]) uisound_play(DS_SOUND_DENY);
 			result_message(a, v->list.items[v->cursor].title, msg);
 			return;
@@ -1323,7 +1402,36 @@ static void launch_on(app *a)
 	/* Nor one made with another BIOS than DSperate has here (src/dsbios.h):
 	 * the game from its own save, and where the resume was made said */
 	bios_fresh = !ds_fresh && !core_fresh && ds_bios_fresh(s, romfile, st);
+	/* Nor, for a Game Boy Advance game on mGBA, one made with the official
+	 * BIOS this card has not (src/gbabios.h); one made with another BIOS it
+	 * has goes on with that one */
+	if (!ds_fresh && !core_fresh && !bios_fresh)
+		bios_fresh = gba_bios_fresh(s, romfile, st, gba_use, sizeof gba_use);
 	if (bios_fresh) sync_state_from(a, a->sys_cursor, v->cursor, bios_from, sizeof bios_from);
+	/* Nor one made with another battery save than the card has now
+	 * (src/resumesave.h): one put in after it, the game from that save */
+	if (!ds_fresh && !core_fresh && !bios_fresh) {
+		char srm[sizeof saves_dir + 512];
+
+		/* The file Diatom reads, named by Diatom's own function, in the
+		 * folder it is handed both ways (RUN saves= and --saves) */
+		save_fresh = diatom_save_file(srm, sizeof srm, saves_dir[0] ? saves_dir : save, rom, ".srm") &&
+		             rsv_save_changed(st, srm);
+		if (save_fresh)
+			fprintf(stderr, "resumesave: %s: its battery save is not the one its auto state "
+			        "was made with: starting it from the save\n", romfile);
+	}
+	if (ds_fresh || core_fresh || bios_fresh || save_fresh) keep_refused_resume(st);
+	/* mGBA's Use BIOS on every start on it, after the system's options: the
+	 * one this resume was made with where it is not the player's, the
+	 * player's own otherwise. Diatom keeps an option from one game to the
+	 * next, so a resume's would stay on for the next start from the
+	 * beginning. Not for a start without the resume. */
+	if (save_fresh || g_ctl_fresh) gba_use[0] = '\0';
+	if (!strcmp(s->core, "mgba")) {
+		plat_resident_opt(GBB_USE_BIOS_KEY, gba_use[0] ? gba_use : gba_use_bios(s));
+		if (gba_use[0]) snprintf(gba_kv, sizeof gba_kv, "%s=%s", GBB_USE_BIOS_KEY, gba_use);
+	}
 	ds_had = ds_lang[0] && stat(st, &ds_before) == 0;
 	quick_bind(a, o, &v->list.items[v->cursor]);
 	/* The scratch, not the Auto card - see pause_preview_path. The card is
@@ -1401,7 +1509,7 @@ static void launch_on(app *a)
 	nq_clear(&g_nq);
 	/* Said as the game starts, ahead of anything else: why it is not where
 	 * it was left */
-	if (ds_fresh || core_fresh || bios_fresh) {
+	if (ds_fresh || core_fresh || bios_fresh || save_fresh) {
 		nq_item it;
 
 		memset(&it, 0, sizeof it);
@@ -1410,9 +1518,11 @@ static void launch_on(app *a)
 		if (bios_fresh && bios_from[0]) snprintf(it.head, sizeof it.head, T(S_POPUP_BIOS_HEAD_FROM), bios_from);
 		else
 			snprintf(it.head, sizeof it.head, "%s",
-			         ds_fresh ? T(S_POPUP_DSLANG_HEAD) : core_fresh ? T(S_POPUP_CORESTATE_HEAD) : T(S_POPUP_BIOS_HEAD));
+			         ds_fresh ? T(S_POPUP_DSLANG_HEAD) : core_fresh ? T(S_POPUP_CORESTATE_HEAD) :
+			         bios_fresh ? T(S_POPUP_BIOS_HEAD) : T(S_POPUP_SAVECHANGED_HEAD));
 		snprintf(it.body, sizeof it.body, "%s",
-		         ds_fresh ? T(S_POPUP_DSLANG_BODY) : core_fresh ? T(S_POPUP_CORESTATE_BODY) : T(S_POPUP_BIOS_BODY));
+		         ds_fresh ? T(S_POPUP_DSLANG_BODY) : core_fresh ? T(S_POPUP_CORESTATE_BODY) :
+		         bios_fresh ? T(S_POPUP_BIOS_BODY) : T(S_POPUP_SAVECHANGED_BODY));
 		nq_push(&g_nq, &it);
 	}
 	if (active[0] || (chv_count() > 0 && !first_play)) {
@@ -1430,12 +1540,6 @@ static void launch_on(app *a)
 	/* Before the launch, not after: a device that loses power during the load
 	 * was still playing this game. */
 	playing_set(a);
-
-	/* Read and cleared together. Leaving it set would have the NEXT game
-	 * launched in this session open with its menu up too, which is the sort
-	 * of thing that looks like a haunting rather than a bug. */
-	want_menu = a->resume_menu;
-	a->resume_menu = false;
 
 	/* The output is let go the moment A's accept ends, well before the game
 	 * makes a sound of its own. */
@@ -1470,7 +1574,7 @@ static void launch_on(app *a)
 		syncd_game_begin();
 		if (plat_resident_send(&(plat_game_run){
 		        .tag = s->tag, .core = core, .rom = rom,
-		        .resume = ds_fresh || core_fresh || bios_fresh || g_ctl_fresh ? "" : st,
+		        .resume = ds_fresh || core_fresh || bios_fresh || save_fresh || g_ctl_fresh ? "" : st,
 		        .exit_state = st, .preview = pv, .card = cf,
 		        .console = console, .cheevos = active[0] ? active : NULL })) {
 			int r;
@@ -1570,11 +1674,11 @@ static void launch_on(app *a)
 			}
 			/* Coming back from a shutdown: the game loads and the menu is
 			 * already up, so nothing is handed control of a game the player
-			 * may not have meant to resume. Ordered on the same socket, so it
-			 * lands before the first frame the player could act on. */
-			/* Started again on Gambatte for the Link Cable (its question
-			 * on mGBA): paused at once for its page */
-			link_open = link_page_next_take(romfile) && !want_menu && link_on_core(s->core);
+			 * may not have meant to resume; and the Link Cable's page over
+			 * a game started again on Gambatte. After every other line sent
+			 * with the game: with RUN's paused=1 it is their end, and the
+			 * game's first frame on the panel is the one it is paused at,
+			 * in the display mode and the border sent above. */
 			if (want_menu || link_open) plat_resident_line("PAUSE");
 			g_menu_unasked = want_menu;
 			/* "2 cheats on" over the first frames, so none is forgotten */
@@ -1630,6 +1734,9 @@ static void launch_on(app *a)
 			g_ctl_game.on = false;
 			screen_shader_apply();
 			resident = (r == RES_EXIT);
+			start_failed = resident && plat_resident_crashed() && !plat_resident_started();
+			refused = !resident && !plat_resident_started();
+			snprintf(refused_code, sizeof refused_code, "%s", plat_resident_error());
 			/* A game that stopped by itself with cheats on asks at its next
 			 * start whether to start without them */
 			cheats_game_end(resident && plat_resident_crashed());
@@ -1702,14 +1809,21 @@ static void launch_on(app *a)
 			 * as though it had run. */
 			if (!resident) {
 				plat_start_error se;
+				bool got = plat_resident_start_error(&se);
 
 				/* A core that would not load: the fallback is the same Diatom
 				 * and the same core, and the game would go straight back to
 				 * the shelf with nothing said (Davistoa's bsnes and MAME,
 				 * Discord, 2026-11-18). The reason is on the shelf instead. */
-				if (plat_resident_start_error(&se) && startfail_message(&se, core_msg, sizeof core_msg)) {
+				if (got && startfail_message(&se, core_msg, sizeof core_msg)) {
 					fprintf(stderr, "launch: %s refused: its core would not load: %s (%s%s%s)\n", s->name,
 					        se.core, se.why, se.name[0] ? " " : "", se.name);
+					core_said = true;
+				} else if (got && !strcmp(se.code, "rom_unreadable") && refused_bios(s, romfile, bios, core_msg, sizeof core_msg)) {
+					/* The core refused the game, and firmware it may need is
+					 * missing: said now that it has failed, never before
+					 * (bios_check_refused), and the same refusal not run
+					 * again the slow way */
 					core_said = true;
 				} else {
 					fprintf(stderr, "resident emulator stopped answering, falling back\n");
@@ -1743,6 +1857,11 @@ static void launch_on(app *a)
 		argv[n++] = (char *)"--core";            argv[n++] = core;
 		argv[n++] = (char *)"--rom";             argv[n++] = rom;
 		argv[n++] = (char *)"--save";            argv[n++] = save;
+		/* Its battery save's folder, as RUN's saves= gives it: the same
+		 * file the resume was checked against (src/resumesave.h) */
+		if (saves_dir[0] && strcmp(saves_dir, save)) {
+			argv[n++] = (char *)"--saves";       argv[n++] = saves_dir;
+		}
 		argv[n++] = (char *)"--system";          argv[n++] = bios;
 		argv[n++] = (char *)"--language";        argv[n++] = (char *)lang_code(i18n_lang());
 		argv[n++] = (char *)"--display";
@@ -1767,7 +1886,7 @@ static void launch_on(app *a)
 			argv[n++] = (char *)aout_channels_wire(
 				aout_channels_for(g_channels, aout_dest_of(&cs, ""), plat_speaker_mono()));
 		}
-		if (!ds_fresh && !core_fresh && !bios_fresh && !g_ctl_fresh) {
+		if (!ds_fresh && !core_fresh && !bios_fresh && !save_fresh && !g_ctl_fresh) {
 			argv[n++] = (char *)"--load-state";  argv[n++] = st;
 		}
 		argv[n++] = (char *)"--state-on-exit";   argv[n++] = st;
@@ -1799,6 +1918,11 @@ static void launch_on(app *a)
 			argv[n++] = (char *)"--sgb";
 			argv[n++] = (char *)sgbm_id(sgbm_load(s));
 		}
+		/* And the shelf's kinds of file, as RUN's kinds= */
+		if (s->exts[0]) {
+			argv[n++] = (char *)"--kinds";
+			argv[n++] = (char *)s->exts;
+		}
 		/* The Auto card's own path here, not the scratch the resident mode
 		 * uses. Standalone has no in-game menu - the launcher is torn down -
 		 * so nothing can overwrite it mid-session, and it is written once at
@@ -1814,6 +1938,11 @@ static void launch_on(app *a)
 			for (ci = 0; ci < plat_coreopt_count(s->tag) && n < (int)(sizeof argv / sizeof argv[0]) - 3; ci++) {
 				argv[n++] = (char *)"--core-option";
 				argv[n++] = (char *)plat_coreopt(s->tag, ci);
+			}
+			/* and a Game Boy Advance resume's BIOS, after them (gba_kv) */
+			if (gba_kv[0] && n < (int)(sizeof argv / sizeof argv[0]) - 3) {
+				argv[n++] = (char *)"--core-option";
+				argv[n++] = gba_kv;
 			}
 		}
 		argv[n] = NULL;
@@ -1833,8 +1962,30 @@ static void launch_on(app *a)
 		 * start to its end. This path kept none before, so a game run the
 		 * slow way was on neither Recents nor Played */
 		stats_begin(s->tag, romfile, (unsigned)stats_mono_ms());
+		/* Sync's engine stopped for this game too, as for a resident's: it
+		 * ran beside a game started this way and could put another
+		 * handheld's save under it (syncd_game_end below goes on) */
+		syncd_game_begin();
 		plat_run_on_tick(fallback_tick);
-		fprintf(stderr, "diatom exited %d\n", plat_run(argv, NULL, P_ROOT));
+		{
+			int rc = plat_run(argv, NULL, P_ROOT);
+
+			fprintf(stderr, "diatom exited %d\n", rc);
+			/* 4: the game never started (diatom/src/main.c). Firmware that
+			 * may be why, said now that it has failed, as the resident's
+			 * refusal above; the shelf then says that alone, and asks
+			 * nothing about the core's settings */
+			if (rc == 4 && refused_bios(s, romfile, bios, core_msg, sizeof core_msg))
+				core_said = true;
+			/* Diatom's own words for a start it refused: 3 a core that would
+			 * not load, 4 a game or its BIOS refused (diatom/src/main.c's
+			 * run_session). A signal after a resident that died as the game
+			 * loaded (its ERROR code=crash before RUNNING) is the same death
+			 * again; after any other refusal it is no answer, as the game
+			 * may have run. 0: it played */
+			else if (refused)
+				start_failed = rc == 3 || rc == 4 || (rc != 0 && !strcmp(refused_code, "crash"));
+		}
 		plat_run_on_tick(NULL);
 		stats_end(NULL, (unsigned)stats_mono_ms());
 		g_ctl_game.on = false;
@@ -1955,6 +2106,14 @@ static void launch_on(app *a)
 	 * (DESIGN.md 11.68): read again only after a game that took one */
 	if (shots_take_new()) refresh_shots_shelf(a);
 
+	/* Its core's picks of the player's, asked about over the shelf once
+	 * a start ended before its first frame (DESIGN.md 11.65): the question
+	 * says what happened, never why */
+	if (start_failed) {
+		tick_theme(a);
+		render(a);
+		coreopts_start_failed(a, s);
+	}
 	/* The shelf's first frame, not a screen over it: px2-open's commands
 	 * wait for the shelf's own turn (ctl_shelf_turn) a moment later, as on
 	 * every pass of the shelf's loop. Asked here as a screen's, they had

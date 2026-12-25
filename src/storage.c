@@ -7,6 +7,7 @@
 #include "card2.h"
 #include "card2lib.h"
 #include "gamedel.h"
+#include "macfiles.h"
 #include "pathat.h"
 #include "portinfo.h"
 
@@ -33,7 +34,9 @@
 #endif
 
 #define CACHE_NAME  "storage.cache"
-#define CACHE_MAGIC "zyperos-storage 1"
+/* 2: a Mac's files counted in no folder (relist), so a cache of 1, which
+ * counted them in their folder's, is walked again once */
+#define CACHE_MAGIC "zyperos-storage 2"
 #define PATH_MAX_ST 1200
 
 /* ---- small things ---------------------------------------------------------- */
@@ -409,6 +412,11 @@ static dnode *relist(st_store *w, const char *abs, long long mt)
 		struct stat st;
 
 		if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..")) continue;
+		/* A Mac's files (src/macfiles.h) are nothing's: not a system's,
+		 * art's, media's or ZyperOS's, so their room is Other's, and its
+		 * Spotlight index is not walked (on a damaged card it can sit on a
+		 * game folder's clusters) */
+		if (macfile_name(e->d_name)) continue;
 		if (fstatat(fd, e->d_name, &st, AT_SYMLINK_NOFOLLOW) != 0) continue;
 		if (S_ISDIR(st.st_mode)) {
 			size_t k = strlen(e->d_name) + 1;
@@ -678,7 +686,7 @@ static unsigned long long unused_in(const char *dir, const char **names, int nn,
 		size_t suf, n;
 
 		/* A dotfile is no cover: a Mac's "._" twin, the folder's own */
-		if (e->d_name[0] == '.') continue;
+		if (card_hidden_name(e->d_name)) continue;
 		if (!(suf = st_media_suffix(e->d_name, &video))) continue;
 		n = strlen(e->d_name) - suf;
 		snprintf(stem, sizeof stem, "%.*s", (int)n, e->d_name);
@@ -877,7 +885,7 @@ static void size_game(st_store *w, const st_paths *p, const st_game_in *g, const
 	if (snprintf(media, sizeof media, "%s/.media", romdir) >= (int)sizeof media) return;
 	/* No Cheats/ root: a game's cheat files are a few KB, not a size the
 	 * page has a part of its bar for (src/cheats.h) */
-	card = (gd_card){ p->roms, saves, states, NULL, false };
+	card = (gd_card){ p->roms, saves, states, NULL, false, false };
 	gg = (gd_game){ g->folder, g->tag, g->core, g->exts, g->file, g->name, g->dir };
 	if (!gd_plan_make(&card, &gg, others, no, plan) &&
 	    plan->why != GD_RUNTIME && plan->why != GD_PORT_UNKNOWN) {
@@ -1200,12 +1208,8 @@ static int ports_claimed(const char *dir, const st_game_in *g, int n, const char
 
 	if (max > 0) snprintf(out[m++], PI_NAME, "PortMaster");
 	for (k = 0; k < n && ports && m < max; k++) {
-		const char *slash = strchr(g[k].file, '/');
-
 		if (strcmp(g[k].folder, folder)) continue;
-		/* A folder the shelf lists as a game of its own is that game's */
-		if (slash) snprintf(out[m++], PI_NAME, "%.*s", (int)(slash - g[k].file), g[k].file);
-		else m += pi_folders(dir, ports, np, g[k].file, out + m, max - m);
+		m += pi_folders(dir, ports, np, g[k].file, out + m, max - m);
 	}
 	free(ports);
 	return m;
@@ -1343,7 +1347,7 @@ static void media_items(st_store *w, const char *card, st_media_kind k)
 			char p[PATH_MAX_ST], nm[ST_FOLDER];
 			struct stat st;
 
-			if (e->d_name[0] == '.') continue;
+			if (card_hidden_name(e->d_name)) continue;
 			if (snprintf(p, sizeof p, "%s/%s", rootp, e->d_name) >= (int)sizeof p) continue;
 			if (lstat(p, &st) != 0) continue;
 			if (S_ISREG(st.st_mode)) {
@@ -2005,7 +2009,7 @@ static bool copy_plan(const char *root, const card2_shelf *sh, const systems_cfg
 {
 	const game_entry *e = &sh->both.items[bi];
 	const system_cfg *sc = cfg_of(cfg, sh->tag);
-	gd_card card = { root, saves, states, NULL, false };
+	gd_card card = { root, saves, states, NULL, false, false };
 	gd_game g = { sh->folder, sh->tag, sc ? sc->core : "", sh->exts, e->file, e->name, e->dir };
 	char mine[PATH_MAX_ST];
 	size_t ml;

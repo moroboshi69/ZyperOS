@@ -121,6 +121,12 @@ bool diatom_zip_load(const char *path, void **out, size_t *out_len,
 /* core.c */
 bool diatom_core_open(diatom_core *c, const char *path);
 bool diatom_core_start(diatom_core *c, const char *rom_path);
+/* The kinds of file the game's shelf lists ("sms,zip"; RUN kinds=, --kinds),
+ * for the next diatom_core_start, NULL or "" for none said: what a zip's
+ * entry is when its own name does not say (core.c, kind_by_shelf) */
+void diatom_core_shelf_kinds(const char *kinds);
+/* Whether the running game's kind came from its shelf that way */
+bool diatom_core_kind_from_shelf(void);
 void diatom_core_stop(diatom_core *c);
 
 /* Open once and keep. Returns the same core for the same path, so a repeat
@@ -291,7 +297,10 @@ typedef enum {
 	DIATOM_MSG_RUN,
 	DIATOM_MSG_STOP,
 	DIATOM_MSG_QUIT,
-	DIATOM_MSG_PAUSE,      /* open the menu, as a MENU press would */
+	/* Open the menu, as a MENU press would. After RUN paused=1 it is the
+	 * end of what the launcher sends with the game, and the game pauses on
+	 * its first frame then (main.c, start_paused) */
+	DIATOM_MSG_PAUSE,
 	DIATOM_MSG_SETIDLE,    /* report idleness after `ms` without input; 0 off */
 	DIATOM_MSG_RESUME,     /* leave the menu, Diatom takes the display back */
 	/* The menu is closing toward RESUME: the display is Diatom's from here,
@@ -383,6 +392,11 @@ typedef enum {
 	 * reads it again at the next frame, as it does when it takes the
 	 * display (diatom_port_screen_again). No answer. */
 	DIATOM_MSG_SETSCREEN,
+	/* The volume's pop (diatom_audio_pop_file): `path`, the WAV each volume
+	 * step pops with, the launcher's UI Sounds' move; empty for none (UI
+	 * Sounds Off). No answer; ERROR code=bad_pop for a file it cannot read,
+	 * and then none. */
+	DIATOM_MSG_SETPOP,
 	/* The launcher went away - or was displaced by a newer one, which means
 	 * the same thing. The game keeps running. */
 	DIATOM_MSG_HANGUP
@@ -446,6 +460,9 @@ typedef struct {
 	/* RUN: "games", the Super Game Boy for this game when its header says
 	 * it is made for one (src/sgb.h); empty or anything else, none */
 	char sgb[8];
+	/* RUN: the kinds of file the game's shelf lists, with commas ("sms,zip"),
+	 * for a zip whose entry's name does not say what it is (core.c) */
+	char kinds[256];
 	/* SETBORDER: "1", the game's own picture blurred around it (src/border.h) */
 	char blur[4];
 	/* SETBORDER: "WxH+X+Y", where the game goes in the picture's frame,
@@ -488,6 +505,17 @@ typedef struct {
 	 * it, for the settings pill over SELECT's hold (diatom_port_menu_hold):
 	 * "" its three dots, else its word (MENU, FN). Absent, the dots */
 	char menumark[8];
+	/* RUN panel_h_um=: the panel's lit height in micrometres, the
+	 * launcher's profile's (diatom_port_panel); absent, 0, the surface's
+	 * shape alone */
+	int  panel_h_um;
+	/* RUN paused=1: the game starts paused, as the launcher's start straight
+	 * back into a game and its Link Cable page after a start again on
+	 * Gambatte want it: nothing of it seen or heard before the launcher's
+	 * PAUSE, which comes after the lines it sends with the game, then the
+	 * frame it is paused at and PAUSED. Absent or anything but "1", it runs
+	 * at once, as ever */
+	int  paused;
 	/* RUN ffspeed= and SETHOTKEYS ffspeed=: the speed the Fast Forward
 	 * hotkey (ffwd) turns on from 1x, "1.5", "2", "3" or "max"; absent or
 	 * anything else, 2x */
@@ -803,5 +831,19 @@ bool diatom_audio_eq(const char *bands);
  * moved to over 20 ms, so a step never clicks; held across sessions like the
  * bands, a session starting at it with no move. */
 void diatom_audio_boost(int db);
+
+/* The volume's pop (ZyperOS's DESIGN.md 11.6, levels.c): the WAV it is, as
+ * the launcher's sounds are (mono, 16-bit, 48 kHz; at most eqdsp.h's
+ * EQ_POP_MAX frames are kept), read now, or none for NULL or "". False when
+ * a file was named and could not be read: no pop then. Held across sessions;
+ * diatom_audio_pop_frames says how many frames it holds. */
+bool diatom_audio_pop_file(const char *path);
+int  diatom_audio_pop_frames(void);
+
+/* One pop, with `db` of the boost's gain on its own level (boost.h's
+ * boost_pop_scale), from the next push's first sample, mixed after the
+ * equalizer, the channels and quiet, on the sides the channels give.
+ * Asked without a lock, so a frame never waits on a core's push. */
+void diatom_audio_pop(int db);
 
 #endif /* DIATOM_H */

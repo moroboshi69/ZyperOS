@@ -8,9 +8,9 @@ two sticks, an FN switch and HOME, in the Smart Pro's body. ZyperOS runs
 from its own microSD card and never writes to the handheld's eMMC: take the
 card out and it starts TrimUI's system again.
 
-Its device id is `smartpros`. It is in testing and **has not started on a
-unit yet**: everything below is built from TrimUI's own firmware and other
-people's notes, and nothing is seen on a Smart Pro S.
+Its device id is `smartpros`. From 1.1.2 a release carries it. Everything
+below was built from TrimUI's own firmware and other people's notes, then
+run on a tester's unit from 1.1.2's release candidates.
 
 ## Tried on a real Smart Pro S
 
@@ -44,7 +44,8 @@ people's notes, and nothing is seen on a Smart Pro S.
   driver asking the panel which of TrimUI's nine modules it is, and the LED
   controller taking every LED in one write (`/sys/class/led/frame`).
 - **The boot loader**: mainline U-Boot and Jernej Skrabec's A523 BL31, from
-  128 KiB into the card, with TrimUI's own DRAM values.
+  128 KiB into the card, with the DRAM values mainline's A523 boards boot
+  with.
 - **The launcher and Diatom**: the GKD Pixel 2's KMS, GBM and EGL path, with
   this board's parts by feature (`src/device/smartpros.c`,
   `diatom/port/smartpros.c`).
@@ -135,7 +136,7 @@ programs, unless a line says otherwise.
 | LEDs | 17 on the LED controller (PH19), power PK18: the middle one (0), the left stick's ring (1-8), the right's (9-16); TrimUI's frames are red-first words, each channel at 60 at most | TrimUI's tree and kernel (its LED thread) |
 | Fan | pwm-fan, PWM0 channel 10 (PB6), 40000 ns, inverted. TrimUI's `thermald` sets it every 5 s from the hottest of three zones: off under 42 C, states 11 to 21 at 42, 48, 51, 54, 57, 60, 63, 66, 70 and 75 C. Here the kernel's thermal zones do the same with active trips | thermald |
 | Sound | the A523's own codec: line out to the speakers' amplifier (PH6), HPOUT to the jack, the jack read by the codec. TrimUI sets LINEOUT Gain to 23 at each start | TrimUI's tree, runtrimui.sh |
-| Wi-Fi, Bluetooth | AIC8800D80 on SDIO1 (PG0-PG5), enables PL7, PM5 and PM1; Bluetooth on UART1 at 1500000 | TrimUI's tree and scripts |
+| Wi-Fi, Bluetooth | AIC8800D80 on SDIO1 (PG0-PG5), enables PL7, PM5 and PM1; the bus at up to 150 MHz, the D80's clock in AIC's own driver (TrimUI's tree allows 208 MHz, where some units lose the chip's firmware upload to write CRC errors); Bluetooth on UART1 at 1500000 | TrimUI's tree and scripts, AIC's driver |
 | Battery | 5000 mAh, 4.2 V, 1000 mA charge | TrimUI's tree |
 | DRAM | LPDDR4 at 1200 MHz, 1 GB | boot0's table |
 | Storage | microSD on SDC0 (card detect PF6), eMMC on SDC2, which this system keeps off | TrimUI's tree |
@@ -144,12 +145,22 @@ programs, unless a line says otherwise.
 ## The boot loader
 
 `make -C plastron smartpros-bootloader` builds mainline U-Boot (v2027.01-rc4)
-with TF-A's BL31 from Jernej Skrabec's `a523-v4` branch, with TrimUI's boot0
-DRAM values, into `board/smartpros/bootloader/u-boot-sunxi-with-spl.bin`,
-128 KiB into the card. It runs the card's `boot.scr`, the Brick's two-slot
-script, and leaves its own times in the kernel's device tree (`/bootstage`),
-which the start copies into the log pack. No SCP firmware: ZyperOS never
-suspends to RAM.
+with TF-A's BL31 from Jernej Skrabec's `a523-v4` branch into
+`board/smartpros/bootloader/u-boot-sunxi-with-spl.bin`, 128 KiB into the
+card. It runs the card's `boot.scr`, the Brick's two-slot script, and leaves
+its own times in the kernel's device tree (`/bootstage`), which the start
+copies into the log pack. No SCP firmware: ZyperOS never suspends to RAM.
+
+Its DRAM values are the ones mainline's own A523 boards have (the Radxa
+Cubie A5E's and the Avaota A1's, LPDDR4 at 1200 MHz), not the ones in
+TrimUI's boot0 header. With boot0's (its TPR6, TPR10, TPR11 and TPR12),
+mainline's A523 driver fails the board's DRAM test ("DRAM test failure",
+0 MiB) and SPL stops there, before anything lights: 1.1.2-rc.2's card left a
+Smart Pro S dark, as if it had not turned on. With these, a TG5050's serial
+console shows SPL finding its 1 GiB and the boot going on to Linux
+(github.com/MidG971/trimui_smart_pro_s, `uboot/DRAM-PARAMS.md`).
+`make check-smartpros-boot` holds the defconfig and the committed SPL to
+them, and reads a built image's boot area with `SMARTPROS_IMG=<image>`.
 
 ## The kernel
 
@@ -176,11 +187,12 @@ firmware into `~/smartpros-runtime`, each checked. The image is
 ### Writing it
 
 From 1.1.2's release candidates a release carries its image
-(`config/devices`), in testing: ZyperOS Installer's pick says In testing, as
-the site's list does, until someone has run it. The installer writes the
+(`config/devices`). The installer writes the
 release's image, or an image file, and puts ARM's Mali library in the boot
-partition's `closed/`. Without it nothing draws, and the card's
-`zyperos-no-start.txt` says why.
+partition's `closed/`. Without it (a card written from the image by another
+tool) the splash shows the missing-files picture in the boot screen's
+language, with a QR code to zyperos.com/fix/, until POWER turns it off, and
+the card's `zyperos-no-start.txt` says what to do and why.
 
 ### What to send back
 
@@ -197,28 +209,25 @@ partition's `closed/`. Without it nothing draws, and the card's
    switch's side for on (its jobs: Mute on a new card).
 3. The volume windows by ear; the backlight's floor; the speaker and the
    jack switching (TrimUI's kernel switches the amplifier itself).
-4. The closed file's message on the panel: the DRM splash has no picture
-   for a card without ARM's library (the Brick's framebuffer splash has);
-   the card's `zyperos-no-start.txt` says it until then.
-5. Bluetooth on a unit: the attach (`logread` and the kernel log say
+4. Bluetooth on a unit: the attach (`logread` and the kernel log say
    each vendor command's answer), a headset's sound and its keys, a pad,
    and Bluetooth with Wi-Fi on and off in either order.
-6. Rumble on a unit: the Hardware Check's buzz at each level, a game's
+5. Rumble on a unit: the Hardware Check's buzz at each level, a game's
    (an N64 game with the Rumble Pak), and how strong the weakest level is
    on this motor.
-7. LED Lights on a unit: red and green the right way round (the bottom
+6. LED Lights on a unit: red and green the right way round (the bottom
    light red at a low battery), where in its ring each of the gauge's runs
    sits (a photo of L2+R2 at a known level), the Hardware Check's walk.
-8. The power levels on a unit: a light and a medium system at full speed
+7. The power levels on a unit: a light and a medium system at full speed
    under their ceilings (On-Screen Stats, the log's "power up" lines), and
    the battery they save against FULL.
-9. Player 2 from a phone on its hotspot and from a computer on the cable;
+8. Player 2 from a phone on its hotspot and from a computer on the cable;
    the Link Cable between it and another handheld over Wi-Fi.
-10. Ports on a unit: a port that draws with OpenGL ES (and one with SDL's
+9. Ports on a unit: a port that draws with OpenGL ES (and one with SDL's
     renderer) turned onto the panel, a Westonpack port, a runtime's mount,
     and portkeys' bar and menu over a port (the cursor window or an overlay
     plane: the log says which).
-11. The USB-C chip (HUSB311), the USB3 host and DisplayPort out.
+10. The USB-C chip (HUSB311), the USB3 host and DisplayPort out.
 
 ## What only a unit can answer
 

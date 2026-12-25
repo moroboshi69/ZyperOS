@@ -253,11 +253,13 @@ plastron_fresh() {
 	eval "$(make -C "$out" -s --no-print-directory printvars QUOTED_VARS=YES \
 		VARS="BR2_GLOBAL_PATCH_DIR BR2_LINUX_KERNEL_PATCH BR2_LINUX_KERNEL_CUSTOM_CONFIG_FILE \
 		BR2_LINUX_KERNEL_CONFIG_FRAGMENT_FILES BR2_LINUX_KERNEL_CUSTOM_DTS_PATH \
-		BR2_PACKAGE_BUSYBOX_CONFIG BR2_PACKAGE_BUSYBOX_CONFIG_FRAGMENT_FILES" 2>/dev/null)"
+		BR2_PACKAGE_BUSYBOX_CONFIG BR2_PACKAGE_BUSYBOX_CONFIG_FRAGMENT_FILES \
+		BR2_PACKAGE_DROPBEAR_LOCALOPTIONS_FILE" 2>/dev/null)"
 	# Buildroot's string options keep their quotes
 	for v in BR2_GLOBAL_PATCH_DIR BR2_LINUX_KERNEL_PATCH BR2_LINUX_KERNEL_CUSTOM_CONFIG_FILE \
 		BR2_LINUX_KERNEL_CONFIG_FRAGMENT_FILES BR2_LINUX_KERNEL_CUSTOM_DTS_PATH \
-		BR2_PACKAGE_BUSYBOX_CONFIG BR2_PACKAGE_BUSYBOX_CONFIG_FRAGMENT_FILES; do
+		BR2_PACKAGE_BUSYBOX_CONFIG BR2_PACKAGE_BUSYBOX_CONFIG_FRAGMENT_FILES \
+		BR2_PACKAGE_DROPBEAR_LOCALOPTIONS_FILE; do
 		eval "$v=\$(printf '%s' \"\${$v:-}\" | tr -d '\"')"
 	done
 	pkgs=$( { ls /src/buildroot/package; for d in ${BR2_GLOBAL_PATCH_DIR:-}; do ls "$d" 2>/dev/null; done; } | LC_ALL=C sort -u)
@@ -270,6 +272,7 @@ plastron_fresh() {
 		*) grep -q "^BR2_PACKAGE_$var=y" "$out/.config" || continue
 			extra=
 			[ "$pkg" = busybox ] && extra="${BR2_PACKAGE_BUSYBOX_CONFIG:-} ${BR2_PACKAGE_BUSYBOX_CONFIG_FRAGMENT_FILES:-}"
+			[ "$pkg" = dropbear ] && extra="${BR2_PACKAGE_DROPBEAR_LOCALOPTIONS_FILE:-}"
 			# shellcheck disable=SC2086 # paths, each a word
 			now=$(plastron_fp "/src/buildroot/package/$pkg" \
 				$(for d in ${BR2_GLOBAL_PATCH_DIR:-}; do echo "$d/$pkg"; done) $extra) ;;
@@ -326,6 +329,19 @@ if [ -n "$DEV" ]; then
 	plastron_fresh "$OUTPUT"
 	plastron_started=$OUTPUT/.plastron-src/started
 	touch "$plastron_started"
+fi
+
+# The 32-bit ARM libraries an image carries (package/lib32): their own
+# build first (FLAVOR=lib32, configs/lib32_defconfig), into this output's
+# -lib32 sibling, the way this one builds (a release's, with its
+# legal-info; a development one's; a clean one's). Then the package copies
+# them in again, so the image has what that build has now.
+if grep -q '^BR2_PACKAGE_LIB32=y' "$OUTPUT/.config"; then
+	lib32_targets=all
+	[ -z "${PLASTRON_RELEASE:-}" ] || lib32_targets="all legal-info"
+	# shellcheck disable=SC2086 # make's targets, each a word
+	FLAVOR=lib32 PLASTRON_OUTPUT=$OUTPUT-lib32 sh /src/scripts/build.sh $lib32_targets
+	make -C "$OUTPUT" -s --no-print-directory lib32-dirclean
 fi
 
 make -C "$OUTPUT" "$@"

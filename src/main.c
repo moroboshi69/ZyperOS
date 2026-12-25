@@ -94,6 +94,7 @@
 #include "linksteps.h"
 #include "keyhints_draw.h"
 #include "usblink.h"
+#include "usbport.h"   /* usbport_cable_first: File Transfer's way */
 #include "usblog.h"
 #include "phonelink.h"
 #include "chargedark.h"
@@ -125,6 +126,7 @@
 #include "menukeys_screen.h"
 #include "mp4resume.h"   /* MP4 back after a power-off (DESIGN.md 11.67) */
 #include "mp4hand.h"     /* MP4 handed over a program of its own (DESIGN.md 11.55) */
+#include "vidplace.h"    /* when a video's place is written (DESIGN.md 11.14) */
 #include "alsatry.h"     /* --alsa-try: a port's ALSA chain opened as PICO-8 opens it */
 #include "topbar.h"
 #include "mp4frame.h"  /* MPF_TOO_BIG, for --video-trouble */
@@ -166,6 +168,7 @@
 #include "dslang.h"
 #include "corestate.h"
 #include "dsbios.h"
+#include "gbabios.h"
 #include "dsresume.h"
 #include "ui.h"
 #include "ds/mark.h"    /* badges, switch marks, the progress bar */
@@ -176,12 +179,14 @@
 #include "zyperrig.h"
 #include "songpop.h"
 #include "heat.h"
+#include "throttle.h"
 #include "lowbatt.h"
 #include "charging.h"
 #include "app.h"
 #include "card2.h"
 #include "card2_shelf.h"
 #include "card2io.h"
+#include "gamefile.h"   /* gamefile_zip_entry: a zipped game's kind */
 #include "aout_route.h"
 #include "eq.h"         /* eq_share_cut: your PICO-8 quiet while MP4 plays */
 #include "bt_screen.h"
@@ -205,6 +210,8 @@
 #include "saver_screen.h"
 #include "mp4_screen.h"
 #include "player2_screen.h"
+#include "report_screen.h"
+#include "testbuild_screen.h"
 #include "link_screen.h"
 #include "tour_screen.h"
 #include "devmode_screen.h"
@@ -274,6 +281,28 @@ unsigned t_boot0;
 static void t_mark(const char *what)
 {
 	fprintf(stderr, "boot: %-14s %5u ms\n", what, plat_now_ms() - t_boot0);
+}
+
+/* The start's RCU grace periods, expedited (the kernel's rcu_expedited, its
+ * own switch for a boot: Documentation/admin-guide/kernel-parameters, "for
+ * example for boot speed"), from the launcher's first line to its first
+ * frame. Linux waits out a grace period at every close of an input device
+ * (evdev_release's synchronize_rcu), and SDL's video start opens and closes
+ * each one to see what it is: on a Pixel 2 the main thread stood in close()
+ * for 74 to 104 ms of every start, about 10 ms a device (sampled at each
+ * 0.2 ms, 2026-12-22). Expedited, a grace period is over in well under a
+ * millisecond, at the cost of waking the other cores, which is why it goes
+ * back to the kernel's normal at the first frame and never stays on under a
+ * game. No file (a computer, a kernel without it) or no right to write it:
+ * nothing happens, and the start is as it was. */
+static void start_rcu(bool hurry)
+{
+	int fd = open("/sys/kernel/rcu_expedited", O_WRONLY | O_CLOEXEC);
+
+	if (fd < 0) return;
+	if (write(fd, hurry ? "1" : "0", 1) != 1)
+		fprintf(stderr, "start: the kernel's rcu_expedited not set to %d\n", hurry);
+	close(fd);
 }
 
 /* One number for the way back, because this path keeps being asked how fast it
@@ -776,17 +805,79 @@ static void core_game_key(const system_cfg *s, const char *file, char *key, size
 	snprintf(key, n, "core.%s.%s", s->tag, file);
 }
 
-bool core_game_get(const system_cfg *s, const char *file, char *out, int cap)
+/* What kind of file a game is, for a shelf one of whose cores opens fewer
+ * kinds than the shelf lists (config.h, cfg_core_takes): its extension, and
+ * for a zip its game's, the largest entry, which Diatom stages for the core
+ * under that entry's name (diatom/src/zip.c), so a zipped SuperGrafx game is
+ * an .sgx to its core as it is here. "" on any other shelf, which no core's
+ * list judges, and for a zip with no game to read. One look at the zip's
+ * directory, as a launch already takes (gamefile_zip_method). */
+static void core_game_kind(const system_cfg *s, const char *file, char *kind, size_t n)
+{
+	const char *base, *dot;
+	int card;
+
+	kind[0] = '\0';
+	if (!file || !cfg_has_takes(s)) return;
+	base = strrchr(file, '/');
+	dot = strrchr(base ? base + 1 : file, '.');
+	if (!dot || !dot[1]) return;
+	if (strcasecmp(dot + 1, "zip")) {
+		snprintf(kind, n, "%s", dot + 1);
+		return;
+	}
+	/* On the system card, else the second (src/card2lib.h): the name
+	 * alone does not say which, and a shelf's two cards' games share it */
+	for (card = 0; card < 2; card++) {
+		const char *root = card2_game_root(P_ROMS, card);
+		char path[LIB_PATH * 3], entry[LIB_PATH];
+
+		if (!root) continue;
+		snprintf(path, sizeof path, "%s/%s/%s", root, card2_game_folder(s->tag, s->folder, card), file);
+		if (gamefile_zip_entry(path, entry, sizeof entry) < 0) continue;
+		base = strrchr(entry, '/');
+		dot = strrchr(base ? base + 1 : entry, '.');
+		if (dot && dot[1]) snprintf(kind, n, "%s", dot + 1);
+		return;
+	}
+}
+
+/* The game's own core as kept, if its shelf still offers it, it is on the
+ * card and it opens the game */
+static bool core_game_own(const system_cfg *s, const char *file, const char *kind, char *out, int cap)
 {
 	char key[CFG_STR + LIB_PATH + 16], name[CFG_STR], alt[CFG_STR];
 	int k, n = cfg_core_count(s);
 
-	if (!file || !*file || n < 2) return false;
 	core_game_key(s, file, key, sizeof key);
 	if (!db_get_str(db_dev(), key, name, sizeof name, NULL) || !name[0]) return false;
-	/* Only one its shelf still offers, and on the card */
 	for (k = 0; k < n; k++)
-		if (cfg_core_at(s, k, alt, sizeof alt) && !strcmp(alt, name) && core_ready(s, alt)) {
+		if (cfg_core_at(s, k, alt, sizeof alt) && !strcmp(alt, name) && core_ready(s, alt) &&
+		    cfg_core_takes(s, alt, kind)) {
+			snprintf(out, (size_t)cap, "%s", alt);
+			return true;
+		}
+	return false;
+}
+
+/* A game runs on a core of its own (true, that core into `out`), or on its
+ * shelf's choice (false). Its own is the one kept for it; with none, or one
+ * that cannot run it, the shelf's choice, unless that core does not open
+ * the game: an .m3u on a Dreamcast shelf set to the standalone Flycast,
+ * which opens none, a SuperGrafx .sgx on a PC Engine shelf set to Beetle
+ * PCE Fast, which has no SuperGrafx. Then the first core the shelf offers
+ * that does. */
+bool core_game_get(const system_cfg *s, const char *file, char *out, int cap)
+{
+	char kind[16], alt[CFG_STR];
+	int k, n = cfg_core_count(s);
+
+	if (!file || !*file || n < 2) return false;
+	core_game_kind(s, file, kind, sizeof kind);
+	if (core_game_own(s, file, kind, out, cap)) return true;
+	if (cfg_core_takes(s, s->core, kind)) return false;
+	for (k = 0; core_offered_at(s, k, alt, sizeof alt); k++)
+		if (core_ready(s, alt) && cfg_core_takes(s, alt, kind)) {
 			snprintf(out, (size_t)cap, "%s", alt);
 			return true;
 		}
@@ -805,21 +896,38 @@ void core_game_set(const system_cfg *s, const char *file, const char *core)
 	        core && *core ? core : "");
 }
 
-/* The game's Core row stepped: Shelf's Choice, then each core the shelf
- * offers, round; what it is now into `out` ("" for the shelf's) */
+/* The game's Core row's choices, in its order: Shelf's Choice ("") where the
+ * shelf's core opens the game, then each core the shelf offers that does.
+ * Their count, up to `max`; where the game's row stands into `*at`. */
+int core_game_choices(const system_cfg *s, const char *file, char (*out)[CFG_STR], int max, int *at)
+{
+	char kind[16], own[CFG_STR] = "", alt[CFG_STR];
+	int k, n = 0;
+
+	if (at) *at = 0;
+	if (!file || !*file || cfg_core_count(s) < 2) return 0;
+	core_game_kind(s, file, kind, sizeof kind);
+	core_game_get(s, file, own, sizeof own);
+	if (cfg_core_takes(s, s->core, kind) && n < max) out[n++][0] = '\0';
+	for (k = 0; core_offered_at(s, k, alt, sizeof alt) && n < max; k++) {
+		if (!cfg_core_takes(s, alt, kind)) continue;
+		if (at && own[0] && !strcmp(alt, own)) *at = n;
+		snprintf(out[n++], CFG_STR, "%s", alt);
+	}
+	return n;
+}
+
+/* The game's Core row stepped round its choices (core_game_choices); what it
+ * is now into `out` ("" for the shelf's). A game with one choice stays. */
 void core_game_step(const system_cfg *s, const char *file, int d, char *out, int cap)
 {
-	char cur[CFG_STR] = "", alt[CFG_STR];
-	int n = core_offered_count(s), k, at = 0;
+	char ch[GAME_CORES][CFG_STR];
+	int at, n = core_game_choices(s, file, ch, GAME_CORES, &at);
 
 	if (n < 2) { if (cap) out[0] = '\0'; return; }
-	core_game_get(s, file, cur, sizeof cur);
-	for (k = 0; k < n; k++)
-		if (cur[0] && core_offered_at(s, k, alt, sizeof alt) && !strcmp(alt, cur)) at = k + 1;
-	at = (at + d + n + 1) % (n + 1);
-	if (at == 0 || !core_offered_at(s, at - 1, alt, sizeof alt)) alt[0] = '\0';
-	core_game_set(s, file, alt);
-	snprintf(out, (size_t)cap, "%s", alt);
+	at = ((at + d) % n + n) % n;
+	core_game_set(s, file, ch[at]);
+	snprintf(out, (size_t)cap, "%s", ch[at]);
 }
 
 /* The next core the shelf's Core row offers, or the previous one. */
@@ -1002,6 +1110,61 @@ bool ds_bios_fresh(const system_cfg *s, const char *romfile, const char *st)
 	fprintf(stderr, "dsbios: %s: its auto state was made with %s, DSperate has %s here: "
 	        "starting it from its save\n", romfile, made == DSB_FREEBIOS ? "the free BIOS" : "other BIOS dumps",
 	        dumps ? "this card's dumps" : "the free BIOS");
+	return true;
+}
+
+/* mGBA's Use BIOS (mgba_use_bios) as the player has it for system `s`: its
+ * core options' value, or the core's own default, ON */
+const char *gba_use_bios(const system_cfg *s)
+{
+	int i, k = plat_coreopt_count(s->tag);
+
+	for (i = 0; i < k; i++) {
+		const char *kv = plat_coreopt(s->tag, i);
+
+		if (!strncmp(kv, GBB_USE_BIOS_KEY "=", sizeof GBB_USE_BIOS_KEY))
+			return kv + sizeof GBB_USE_BIOS_KEY;
+	}
+	return "ON";
+}
+
+/* A Game Boy Advance game's resume on mGBA, by the BIOS it was made with
+ * (src/gbabios.h): the Use BIOS the run needs for its auto state `st` in
+ * `use` ("ON" or "OFF"; "" when the player's own takes it), and true when
+ * no run on this card takes it, made with the official BIOS that Bios/ has
+ * not, so the game starts from its own save with the reason said */
+bool gba_bios_fresh(const system_cfg *s, const char *romfile, const char *st,
+                    char *use, size_t use_n)
+{
+	char dir[CFG_STR * 2];
+	uint32_t made, pc, file_sum = 0;
+	bool use_bios, file;
+
+	use[0] = '\0';
+	if (strcmp(s->core, "mgba") || !gbb_state_bios(st, &made, &pc)) return false;
+	snprintf(dir, sizeof dir, "%s/Bios", P_CARD);
+	use_bios = strcmp(gba_use_bios(s), "OFF") != 0;
+	file = gbb_card_bios(dir, &file_sum);
+	switch (gbb_resume(made, pc, use_bios, file, file_sum)) {
+	case GBB_AS_IS:
+		return false;
+	case GBB_FILE:
+		snprintf(use, use_n, "ON");
+		fprintf(stderr, "gbabios: %s: its auto state was made with Bios/" GBB_FILE_NAME
+		        " (%08X), Use BIOS is off: on for this resume\n", romfile, (unsigned)made);
+		return false;
+	case GBB_BUILTIN:
+		snprintf(use, use_n, "OFF");
+		fprintf(stderr, "gbabios: %s: its auto state was made without Bios/" GBB_FILE_NAME
+		        " (%08X, the CPU at %08X), this card's is %08X: mGBA's own BIOS for this resume\n",
+		        romfile, (unsigned)made, (unsigned)pc, (unsigned)file_sum);
+		return false;
+	case GBB_REFUSED:
+		break;
+	}
+	fprintf(stderr, "gbabios: %s: its auto state was made with the official BIOS (the CPU at %08X), "
+	        "%s: starting it from its save\n", romfile, (unsigned)pc,
+	        file ? "this card's Bios/" GBB_FILE_NAME " is another" : "Bios/ has none");
 	return true;
 }
 
@@ -1730,10 +1893,9 @@ static struct { int al, index; mu_state st; double at; } g_bk = { -1, -1, MU_OFF
 
 /* A VIDEO'S PLACE, kept the same way for each file: a film runs two hours and
  * is watched in pieces, as a book is listened to. Its own key per file, since
- * a folder of films or episodes is many places, and none kept for the first
- * and last minute - starting a film near its start is starting it, and a
- * place near the end would only replay the credits. my MP4, 2026-11-05. */
-static struct { char track[LIB_PATH]; int index; mu_state st; double at, len; } g_vk = { "", -1, MU_OFF, 0, 0 };
+ * a folder of films or episodes is many places. When it is written and when
+ * a file has none is src/vidplace.h's rule. my MP4, 2026-11-05. */
+static vidplace g_vk;
 
 static void video_key(const char *track, char *out, size_t n)
 {
@@ -1749,40 +1911,24 @@ static double video_place(const char *track)
 	return atof(val) > 0 ? atof(val) : 0;
 }
 
-static void video_write(const char *track, double at, double len)
+static void video_write(const char *track, const char *value)
 {
-	char key[LIB_PATH + 8], val[32] = "";
+	char key[LIB_PATH + 8];
 
 	video_key(track, key, sizeof key);
-	if (at >= 60 && (len <= 0 || at < len - 60)) snprintf(val, sizeof val, "%.1f", at);
-	db_set_str(db_dev(), key, val);
+	db_set_str(db_dev(), key, value);
 }
 
-static void video_keep(bool now, bool ran_out)
+static void video_keep(bool now)
 {
 	const mu_now *mn = mp4c_now();
-	const char *track = mp4c_track(mn->index);
+	const char *track = mp4c_is_videos() ? mp4c_track(mn->index) : NULL;
+	char ended[LIB_PATH];
 
-	if (!mp4c_is_videos() || !track) {
-		g_vk.track[0] = '\0';
-		return;
-	}
-	/* The file before this one, as it was left: a file that played out, or
-	 * that was left in its last minute, starts from the top next time. */
-	if (g_vk.track[0] && strcmp(g_vk.track, track)) {
-		video_write(g_vk.track, ran_out || mn->index != g_vk.index ? g_vk.len : g_vk.at, g_vk.len);
-		g_vk.track[0] = '\0';
-	}
-	if (ran_out) { video_write(track, mn->len, mn->len); g_vk.track[0] = '\0'; return; }
-	if (mn->state != MU_PLAYING && mn->state != MU_PAUSED) return;
-	if (now || strcmp(g_vk.track, track) || mn->state != g_vk.st || fabs(mn->at - g_vk.at) >= 30) {
-		video_write(track, mn->at, mn->len);
-		snprintf(g_vk.track, sizeof g_vk.track, "%s", track);
-		g_vk.index = mn->index;
-		g_vk.st = mn->state;
-	}
-	g_vk.at = mn->at;
-	g_vk.len = mn->len;
+	if (mp4c_take_ended(ended, sizeof ended) && mp4c_is_videos())
+		vidplace_ended(&g_vk, ended, video_write);
+	vidplace_see(&g_vk, track, mn->state == MU_PLAYING || mn->state == MU_PAUSED,
+	             mn->state == MU_PLAYING, mn->at, mn->len, now, video_write);
 }
 
 /* MP4 BACK AFTER A POWER-OFF (src/mp4resume.h, DESIGN.md 11.67): what plays,
@@ -1823,7 +1969,7 @@ void book_keep(bool now)
 	bool ran_out = mp4c_take_ran_out();
 	int al;
 
-	video_keep(now, ran_out);
+	video_keep(now);
 	resume_keep(now, ran_out);
 	if (!mp4c_is_book() || !g_book_done) { g_bk.al = -1; return; }
 	track = mp4c_track(mn->index);
@@ -3285,6 +3431,33 @@ void heat_said(const char *where)
 	        (g_heat.mc % 1000) / 100, where);
 }
 
+/* MENU > System > Slow Down At (src/throttle.h, DESIGN.md 11.23): the degrees
+ * at which the kernel starts to slow the chip down, the profile's default
+ * (90 C on the R36S, 85 C on the other RK3326 handhelds) until the player
+ * picks; 0 on a handheld with no such row (the profile's throttle). The kernel forgets it at a power-off,
+ * so it is given at every start, and "Getting hot" is said at the same
+ * degrees. */
+int g_throttle_c;
+
+bool throttle_offered(void)
+{
+	return plat_profile()->throttle.tree_c > 0;
+}
+
+static int throttle_load(void)
+{
+	const device_profile *p = plat_profile();
+
+	return throttle_valid(p->throttle.tree_c, p->throttle.def_c, db_get_int(db_dev(), THROTTLE_KEY, 0));
+}
+
+void throttle_apply(void)
+{
+	if (!g_throttle_c) return;
+	heat_set_trip(&g_heat, (unsigned)g_throttle_c * 1000u);
+	if (plat_throttle_set(g_throttle_c)) fprintf(stderr, "heat: the chip slows down at %d C\n", g_throttle_c);
+}
+
 /* The pop-ups over a game, further down */
 static void notice_pump(void);
 static void heat_notice(void);
@@ -3304,6 +3477,13 @@ static void on_game_tick(void)
 	tick_update_daily(true);
 	/* px2-open's status and quit, and an open that ends this game first */
 	if (g_ctl_app) ctl_poll(g_ctl_app, CTL_AT_GAME);
+	/* The resume its core refused (Diatom's REFUSED): kept now, before the
+	 * auto state this game writes as it ends goes over it */
+	{
+		char refused[1024];
+
+		if (plat_resident_refused(refused, sizeof refused)) keep_refused_resume(refused);
+	}
 	int rc;
 
 	/* MP4, bounded: read what has arrived, and send at most one PLAY when a
@@ -3844,6 +4024,7 @@ void clock24_save(bool on)
  * (plat_usb_power_mode, src/usbpower.h) as the launcher starts and as it
  * changes */
 bool g_usb_auto;
+bool g_usb_host;
 /* A plug that waits for an answer now (it may be asked about, usbrole
  * powers nothing by itself): the corner's USB mark and MENU > USB Device,
  * which asks again for it. 0 none. */
@@ -3871,7 +4052,7 @@ static void usb_auto_load(void)
 
 	db_get_str(db_dev(), "usb_accessories", v, sizeof v, "ask");
 	g_usb_auto = !strcmp(v, "auto");
-	plat_usb_power_mode(g_usb_auto);
+	if (!plat_usb_port()->host_demand) plat_usb_power_mode(g_usb_auto);
 	/* Back from USB Drive with the cable in: that plug was answered */
 	if (access("/tmp/zyperos_usbdrive_back", F_OK) == 0) {
 		remove("/tmp/zyperos_usbdrive_back");
@@ -3910,6 +4091,7 @@ void usb_kept_save(void)
 	FILE *f;
 
 	remove(usb_kept_path());
+	if (plat_usb_port()->host_demand) return;
 	if (!plat_usb_power(&p) || !p.host || p.computer) return;
 	if ((f = fopen(usb_kept_path(), "w"))) {
 		fprintf(f, "accessory plug %u\n", p.plug);
@@ -3929,6 +4111,8 @@ void usb_auto_save(bool on)
  * answer kept under `usb_auto_offer` ("auto" or "ask"), and the offer due,
  * for the shelf to show once the question is over (usb_offer_show) */
 bool g_usb_offer_due;
+/* A test build's first start: its question due (src/testbuild_screen.h) */
+static bool g_testbuild_due;
 
 void usb_offer_count(void)
 {
@@ -4072,8 +4256,9 @@ typedef struct {
  * the time is to full, or to the charge limit when one is set, and is two
  * estimates blended: the straight line from the gauge's first read, and the
  * charging screen's (src/charging.h: CC then CV, after its 30 s settle) as it
- * settles. Off the cable, the gauge's charge over its current from the first
- * read (averaged since the cable came out, batt_cur), blended into the
+ * settles. Off the cable, the last known average use from the first reading,
+ * the gauge's charge over its current (averaged since the cable came out,
+ * batt_cur) blended in as that average earns trust, and both into the
  * average since the charge as that earns trust (battery_minutes_left).
  * A gauge with no current file (a simulator's, or a driver's with none)
  * gives the gauge's half nothing, and the falls carry on alone; on the cable
@@ -4137,7 +4322,7 @@ static corner_view corner_view_now(const status_marks *m)
 		int quick = ok && !r.online
 		          ? batt_gauge_left(r.now_mah, r.full_mah, batt_cur_mean(&cur, now), BATT_EMPTY_PCT) : -1;
 
-		in.minutes = battery_minutes_left_with(quick);
+		in.minutes = battery_minutes_left_with(quick, batt_cur_weight(&cur, now));
 		in.expect = m->batt > BATT_EMPTY_PCT;
 	}
 	v.kind = batt_corner_kind(&in);
@@ -4561,6 +4746,14 @@ void snap_draw(app *a, mm_pose pose)
 		link_panel(a, s->heading, s->rows, s->n, s->sel, s->accent, pose);
 		return;
 	}
+	if (s->kind == PANEL_REPORT) {
+		report_panel(a, s->rows, s->n, pose);
+		return;
+	}
+	if (s->kind == PANEL_TEST) {
+		testbuild_panel(a, s->rows, s->n, pose);
+		return;
+	}
 	if (s->kind == PANEL_MOVE) {
 		move_page(a, s->heading, s->rows, s->n, pose);
 		return;
@@ -4657,6 +4850,8 @@ void panel_show(app *a, int kind, const char *heading,
 	else if (kind == PANEL_HOT) hot_panel(a, heading, rows, n, f.panel);
 	else if (kind == PANEL_P2) p2_panel(a, heading, rows, n, sel, accent, f.panel);
 	else if (kind == PANEL_LINK) link_panel(a, heading, rows, n, sel, accent, f.panel);
+	else if (kind == PANEL_REPORT) report_panel(a, rows, n, f.panel);
+	else if (kind == PANEL_TEST) testbuild_panel(a, rows, n, f.panel);
 	else if (kind == PANEL_MOVE) move_page(a, heading, rows, n, f.panel);
 	else if (kind == PANEL_CONFIRM) confirm_panel_draw(a, heading, rows, g_snap->marks, sel, fixed_w, true, f.panel);
 	else menu_panel(a, heading, rows, n, sel, fixed_w, accent, vcolors,
@@ -4751,14 +4946,23 @@ bool g_snap_run_off;
 
 static bool snap_wanted(const char *folder, const char *file)
 {
-	const char *tag = NULL;
+	const char *tag = NULL, *key = folder;
+	const card2_listing *c2 = card2_lib_held();
 	int which, i;
 	long secs = 0, last = 0;
 
-	if (g_snap_run_off || !snaps_get(folder)) return false;
-	if ((which = snaps_for()) == SNAPS_FOR_ALL) return true;
+	if (g_snap_run_off) return false;
 	for (i = 0; g_snap_sys && i < g_snap_sys->count; i++)
 		if (!strcmp(g_snap_sys->systems[i].folder, folder)) { tag = g_snap_sys->systems[i].tag; break; }
+	/* A second card's game is asked by the folder it is in there ("gb"):
+	 * its system's switch is the system card's folder's (src/dlcard2.h) */
+	for (i = 0; !tag && c2 && i < c2->count; i++)
+		if (!strcmp(c2->shelves[i].folder, folder)) {
+			tag = c2->shelves[i].tag;
+			key = c2->shelves[i].sys_folder;
+		}
+	if (!snaps_get(key)) return false;
+	if ((which = snaps_for()) == SNAPS_FOR_ALL) return true;
 	if (!tag) return false;
 	if (which == SNAPS_FOR_PLAYED && !(stats_lookup(tag, file, &secs, &last) && (secs > 0 || last > 0)))
 		return false;
@@ -4871,16 +5075,25 @@ bool net_via_phone(void)
 	return via;
 }
 
+/* The cable as File Transfer's way, MENU's row and the screen it opens
+ * alike (usbport_cable_first): a way now (plat_cable_way), and not on a
+ * free port that is a host by default while Wi-Fi of the board's own has a
+ * network. Wi-Fi's state is menu_wifi's, read at most every two seconds. */
+bool xfer_cable_first(void)
+{
+	return usbport_cable_first(plat_cable_way(NULL, 0), menu_wifi(NULL, 0) == WIFI_CONNECTED);
+}
+
 /* USB File Transfer has a way without Wi-Fi: the cable to a computer, its
- * link up or on its way (plat_cable_way), or a phone's tethering that has its
- * address (only looked at: phone_link_follow set it up). MENU's build and the
- * lists that name its rows ask the same, and the screen opens as they say
+ * link up or on its way (xfer_cable_first), or a phone's tethering that has
+ * its address (only looked at: phone_link_follow set it up). MENU's build and
+ * the lists that name its rows ask the same, and the screen opens as they say
  * (xs_open). */
 bool xfer_link_up(void)
 {
 	char pip[64];
 
-	return plat_cable_way(NULL, 0) || (plat_phone_link(false, NULL, 0, pip, sizeof pip) && pip[0]);
+	return xfer_cable_first() || (plat_phone_link(false, NULL, 0, pip, sizeof pip) && pip[0]);
 }
 
 /* Gather what the device currently is, and hand it to sys_menu_build.
@@ -5122,7 +5335,9 @@ const su_view *up_view(bool now)
 	g_up.test = g_up_test;
 	/* The card's free room beside what the update needs, while it says
 	 * so: the page shows it as it changes */
-	if (g_up.st.state == SU_SPACE) {
+	up_read(plat_flag(SU_ROOM_FILE), text, sizeof text);
+	su_room_parse(text, &g_up);
+	if (g_up.st.state == SU_SPACE || su_no_room(&g_up)) {
 		struct statvfs vfs;
 
 		if (!statvfs(P_CARD, &vfs)) g_up.card_free = (unsigned long long)vfs.f_bavail * vfs.f_frsize;
@@ -5243,6 +5458,32 @@ static void start_reached_home(void)
  * be said, 2 said or nothing to say. */
 static int      g_lb_state;
 static lastboot g_lb_say;
+/* The launcher before this one crashed (src/crashrec.h's record, found at
+ * this one's start): its summary, "HC", said when the handheld itself did
+ * not restart this start. The record's own time makes the same record the
+ * same report, so a record that stays in /run is said once. */
+static lastboot g_lb_crash;
+
+/* Where the launcher's own crash is recorded (src/crashrec.h), or
+ * $ZYPEROS_CRASHREC on a computer, as $ZYPEROS_LASTBOOT_RUN is the summary's
+ * (tools/restartkey-check.py crashes a launcher and starts the next) */
+static const char *crashrec_path(void)
+{
+	const char *p = getenv("ZYPEROS_CRASHREC");
+
+	return p && *p ? p : CRASHREC_PATH;
+}
+
+static void lastboot_crash_seen(const char *record)
+{
+	struct stat st;
+	struct tm tm;
+	char when[24] = "";
+
+	if (stat(record, &st) == 0 && localtime_r(&st.st_mtime, &tm))
+		strftime(when, sizeof when, "%Y-%m-%d %H:%M:%S", &tm);
+	lastboot_crash(&g_lb_crash, when, ZYPEROS_VERSION, plat_profile()->id);
+}
 
 static void lastboot_watch(void)
 {
@@ -5254,7 +5495,12 @@ static void lastboot_watch(void)
 		lastboot run, kept;
 
 		g_lb_state = 2;
-		if (!lastboot_read(run_path && *run_path ? run_path : LASTBOOT_RUN, &run)) return;
+		if (!lastboot_read(run_path && *run_path ? run_path : LASTBOOT_RUN, &run)) {
+			/* No restart of the handheld: a crash of ZyperOS itself, if
+			 * the launcher before this one left its record */
+			if (!g_lb_crash.valid) return;
+			run = g_lb_crash;
+		}
 		lastboot_read(path, &kept);
 		if (!lastboot_due(&run, &kept, (long)time(NULL), &g_lb_say)) {
 			fprintf(stderr, "lastboot: %s%c said before\n", run.stage, run.reason);
@@ -5335,6 +5581,8 @@ void tick_update_daily(bool in_game)
 	last = t ? t : 1;
 	if (t - t_boot0 < 30000 || !up_have()) return;
 	v = up_view(true);
+	/* The system's newer ZyperOS found no room on the card at this start */
+	if (su_no_room(v)) up_news("update.room_told", T(S_UPDATE_NEWS_ROOM), v->room_version, in_game);
 	if (v->st.state == SU_UNSUPPORTED) return;
 	/* The news: a release found, and one ready */
 	if (!v->running && v->st.state == SU_AVAILABLE)
@@ -7158,17 +7406,32 @@ static int port_menu_main(int argc, char **argv)
  * and its caption) */
 static const char *shot_dmode;
 
+/* The options that ask one thing over SSH or adb, answer it and exit, each
+ * the first argument. Whatever else is on their line, no launcher starts. */
+static bool cli_asks(const char *arg)
+{
+	static const char *const ask[] = {
+		"--wifi", "--set", "--meta", "--titles", "--scrape", "--dump",
+		"--game-rows", "--game-rows-put", "--coreopts",
+	};
+
+	for (int i = 0; arg && i < (int)(sizeof ask / sizeof ask[0]); i++)
+		if (!strcmp(arg, ask[i])) return true;
+	return false;
+}
+
 int main(int argc, char *argv[])
 {
 	app a = { 0 };
 	char path[CFG_STR * 2];
 	char startup[CFG_STR];
 	bool hand_back = false;
+	const bool asks = argc > 1 && cli_asks(argv[1]);
 
 	/* A crash says where it was, in the log and in a record the next start
 	 * makes a report of (src/crashrec.h), in every one of this binary's
 	 * modes */
-	crashrec_install(CRASHREC_PATH, ZYPEROS_VERSION);
+	crashrec_install(crashrec_path(), ZYPEROS_VERSION);
 	/* The handheld the boot names, where the image carries more than one
 	 * (the R36S's carries the R36S Plus: src/profile.c), first: the canvas
 	 * is its screen's, and every mode below lays out on it */
@@ -7184,11 +7447,18 @@ int main(int argc, char *argv[])
 	if (argc > 1 && !strcmp(argv[1], ALSA_TRY_ARG)) return alsa_try_main(argc, argv);
 	/* The launcher before this one crashed: its record made a report, as a
 	 * kernel panic's is, by plastron's crashlog (the Pixel 2's) */
-	if (crashrec_waiting(CRASHREC_PATH) && access(CRASHLOG, X_OK) == 0) {
-		char *cl[] = { CRASHLOG, "--launcher", CRASHREC_PATH, NULL };
+	if (crashrec_waiting(crashrec_path())) {
+		/* ...and Zyper says it on the home, with its code (lastboot_watch);
+		 * read before crashlog takes the record away */
+		lastboot_crash_seen(crashrec_path());
+		if (access(CRASHLOG, X_OK) == 0) {
+			char *cl[] = { CRASHLOG, "--launcher", (char *)crashrec_path(), NULL };
 
-		fprintf(stderr, "crash: the launcher before this one crashed: %s\n",
-		        plat_spawn_detached(cl, NULL, "/") ? "its record handed to crashlog" : "crashlog would not start");
+			fprintf(stderr, "crash: the launcher before this one crashed: %s\n",
+			        plat_spawn_detached(cl, NULL, "/") ? "its record handed to crashlog" : "crashlog would not start");
+		} else {
+			fprintf(stderr, "crash: the launcher before this one crashed: its record is in this log\n");
+		}
 	}
 #if defined(__linux__) && !defined(ZYPEROS_DESK)
 	/* The risky parts' lines in the kernel's log too, which outlives a
@@ -7233,6 +7503,10 @@ int main(int argc, char *argv[])
 		 * cursor on ROW (src/homesys_screen.c) */
 		else if (!strcmp(argv[i], "--homesys-page") && i + 1 < argc)
 			shot_homesys = atoi(argv[++i]);
+		/* --ra-page ROW: MENU > Connections > RetroAchievements' page, the
+		 * cursor on ROW (src/signin_screen.c) */
+		else if (!strcmp(argv[i], "--ra-page") && i + 1 < argc)
+			shot_ra = atoi(argv[++i]);
 		/* --lights-page ROW: MENU > Side Lights' page, the cursor on ROW
 		 * (src/lights_screen.c) */
 		/* --sync KIND: Sync made up as KIND says (src/sync_screen.h), and
@@ -7373,6 +7647,7 @@ int main(int argc, char *argv[])
 		/* Delete Screenshot's question on the Screenshots shelf (DESIGN.md 11.68) */
 		else if (!strcmp(argv[i], "--shots-delete")) shot_shots_delete = 1;
 		else if (!strcmp(argv[i], "--shots-said")) shot_shots_said = 1;
+		else if (!strcmp(argv[i], "--shot-unread")) shot_unread = true;
 		else if (!strcmp(argv[i], "--shots-delete-now")) shot_shots_delete_now = 1;
 		else if (!strcmp(argv[i], "--zip-said")) shot_zip_said = 1;
 		else if (!strcmp(argv[i], "--info-art")) shot_info_art = true;
@@ -7381,6 +7656,9 @@ int main(int argc, char *argv[])
 		/* ...and the details with the cursor on its Buttons row, which a
 		 * scraped game's facts and its File put below the first screenful */
 		else if (!strcmp(argv[i], "--info-on-buttons")) shot_info = 6;
+		/* PortMaster's details with a second card in: the cursor on Install
+		 * Ports On, the second card chosen */
+		else if (!strcmp(argv[i], "--info-pm-cards")) shot_info = 7;
 		else if (!strcmp(argv[i], "--delete-ask")) shot_delete_ask = 1;
 		/* --gm-said K: Delete Game's and Rename's messages (shots.c's
 		 * GM_SAID: 0 the delete's wait, 1-6 Delete Game's, 7-10 Rename's) */
@@ -7793,6 +8071,18 @@ int main(int argc, char *argv[])
 		}
 		/* Developer Tools' list or a page (src/devtools_screen.h) */
 		else if (!strcmp(argv[i], "--devtools") && i + 1 < argc) shot_devtools = argv[++i];
+		/* MENU > About > Report a Bug: off, sending, sent, failed, limit,
+		 * what; idea, Suggest an Idea */
+		else if (!strcmp(argv[i], "--report") && i + 1 < argc) shot_report = argv[++i];
+		/* MENU > About > Test This Build: start, sending, failed, limit,
+		 * last, last-off */
+		else if (!strcmp(argv[i], "--testbuild") && i + 1 < argc) shot_testbuild = argv[++i];
+#ifdef ZYPEROS_DESK
+		/* --test-build VERSION: a host's desk build as that version for
+		 * Test This Build (src/testbuild_screen.c's tb_version), to see a
+		 * test build's About tab and screen on a build that is not one */
+		else if (!strcmp(argv[i], "--test-build") && i + 1 < argc) setenv("ZYPEROS_DESK_VERSION", argv[++i], 1);
+#endif
 		else if (!strcmp(argv[i], "--about")) {
 			shot_about = 0;
 			if (i + 1 < argc && argv[i + 1][0] >= '0' && argv[i + 1][0] < '0' + ABOUT_PAGES &&
@@ -7938,6 +8228,8 @@ int main(int argc, char *argv[])
 			if (i + 1 < argc && !strcmp(argv[i + 1], "plain")) { shot_usb_dev = false; i++; }
 			/* "drive": with USB Drive, as an image with usbdrive asks it */
 			if (i + 1 < argc && !strcmp(argv[i + 1], "drive")) { shot_usb_drive = true; i++; }
+			/* "ssh": Developer Mode's SSH up on the cable, its line under the tiles */
+			if (i + 1 < argc && !strcmp(argv[i + 1], "ssh")) { shot_usb_ssh = true; i++; }
 		}
 		/* --usb-drive N: USB Drive's picture N (connected, finishing, failed) */
 		else if (!strcmp(argv[i], "--usb-drive") && i + 1 < argc) {
@@ -8242,6 +8534,13 @@ int main(int argc, char *argv[])
 				shot_slot_mon = 0;
 		}
 		else if (!strcmp(argv[i], "--slot-save")) shot_slot_save = 1;
+		/* An option this build does not have, or one whose value is
+		 * missing, starts nothing: a newer one typed over SSH on an older
+		 * card started a second launcher over the one running */
+		else if (!asks && !strncmp(argv[i], "--", 2)) {
+			fprintf(stderr, "zyperos.elf: no option %s here, or its value is missing\n", argv[i]);
+			return 2;
+		}
 	}
 	/* --status is for a shot, as --theme is: a launcher started
 	 * with it and no --shot draws the device's own corner. And a shot draws
@@ -8277,9 +8576,6 @@ int main(int argc, char *argv[])
 
 	signal(SIGTERM, on_sigterm);
 	signal(SIGINT, on_sigterm);
-	/* SSH sessions a launcher before this one left open, if it died with USB
-	 * File Transfer's SSH running: nothing must outlive that screen. */
-	if (!shot_path) sshlink_stop();
 
 	/* Nothing on the device can read a database - there is no sqlite3 binary -
 	 * so losing the ability to SEE a setting would be a real loss where losing
@@ -8636,7 +8932,19 @@ int main(int argc, char *argv[])
 		return 0;
 	}
 
+	if (asks) {
+		fprintf(stderr, "zyperos.elf: %s needs more than that\n", argv[1]);
+		return 2;
+	}
+
+	/* The launcher starts from here on. SSH sessions a launcher before this
+	 * one left open, if it died with USB File Transfer's SSH running: nothing
+	 * must outlive that screen. Never for the options above, which are typed
+	 * over that very SSH while a launcher runs: --dump ended its own session
+	 * and every other one. */
+	if (!shot_path) sshlink_stop();
 	t_boot0 = plat_now_ms();
+	if (!shot_path) start_rcu(true);
 	paths_init();
 
 	/* Before anything reads a setting. Two databases, because the files this
@@ -8690,7 +8998,8 @@ int main(int argc, char *argv[])
 		if (!shot_path) usblink_release_dev(devmode_unlocked(db_dev()));
 		/* A port that is a host by default a host again, whatever a launcher
 		 * before this one (a crash) left held for a computer (usblink.h) */
-		if (!shot_path) usblink_port_start();
+		/* ...or kept for a computer, SSH over USB on (devmode.h) */
+		if (!shot_path) usblink_port_start(devmode_usb(db_dev()));
 	}
 	/* Local time is the card's chosen zone, in this process, from here on,
 	 * and Diatom's with each game (resident.c's RUN). The system itself stays
@@ -8721,6 +9030,7 @@ int main(int argc, char *argv[])
 	/* Before the scan, which titles each game by it */
 	game_names_load();
 	power_button_load();
+	progress_popups_load();
 	/* ZyperOS Installer's Systems step, on a card it erased: read once, at
 	 * the first start (launch.sh copied it), never in a shot */
 	if (!shot_path) homesys_setup();
@@ -8955,6 +9265,10 @@ int main(int argc, char *argv[])
 		return 1;
 	}
 	t_mark("video");
+	/* After the screen, which picks the profile's panel_twin
+	 * (plat_profile_panel) and so its default */
+	g_throttle_c = throttle_load();
+	throttle_apply();
 	a.r = plat_renderer();
 	tour_hint_draw_set(keyhints_width, tour_hint);
 	t_mark("renderer");
@@ -9283,6 +9597,8 @@ int main(int argc, char *argv[])
 	}
 	/* Its record read or not, it is this start's alone */
 	if (!shot_path) unlink(PM_RAN);
+	/* A test build's question, once a version, asked on the shelf below */
+	g_testbuild_due = !shot_path && testbuild_offer_due();
 
 	/* Drawing only when something changed. See g_redraw_at.
 	 *
@@ -9488,6 +9804,12 @@ int main(int argc, char *argv[])
 		/* Zyper's offer of Automatic, due from a USB Accessory answer
 		 * here or in MENU > USB Device: here, so never over a game */
 		if (g_usb_offer_due && a.running) usb_offer_show(&a);
+		/* A test build's first start: its one-time question, on the shelf
+		 * after the tutorial or a game the start went back into */
+		if (g_testbuild_due && a.running) {
+			g_testbuild_due = false;
+			testbuild_offer(&a);
+		}
 		/* A phone's USB tethering (phonelink.h): its link set up and its
 		 * lease asked for, the phone message gone once it has its address,
 		 * and the top bar's link mark as the route out comes and goes. No
@@ -9553,6 +9875,26 @@ int main(int argc, char *argv[])
 		up_news_watch();
 		ra_news_watch();
 		dl_news_watch();
+		/* While he waits with the restart's key row (11.70): X opens Report
+		 * a Bug, whose link has the code; any other press puts him away and
+		 * still does its own job below, so he never holds the home up */
+		if (g_heatpop.on && g_heatpop.wait) {
+			int b;
+
+			if (a.in.pressed[IN_X]) {
+				g_heatpop.on = false;
+				fprintf(stderr, "lastboot: X opened Report a Bug\n");
+				uisound_play(DS_SOUND_ACCEPT);
+				report_screen(&a);
+				continue;
+			}
+			for (b = 0; b < IN_COUNT; b++)
+				if (a.in.pressed[b]) {
+					fprintf(stderr, "lastboot: put away by a press\n");
+					heatpop_away(plat_now_ms());
+					break;
+				}
+		}
 
 		/* SELECT is MP4, on the shelf and on every screen but a running
 		 * game - see mp4_open. Before the shelf's own keys, which do not use
@@ -9607,6 +9949,7 @@ int main(int argc, char *argv[])
 				 * all, and this does nothing. */
 				if (!last_render) {
 					t_mark("first frame");
+					if (!shot_path) start_rcu(false);
 					premap_home_say(&a);
 					start_reached_home();
 				}

@@ -225,7 +225,7 @@ bool   g_snap_drawing;
  * an ear over the frame. His foot is 16 units above the rule, so he never
  * reaches a row. Drawn after the heading; his shadow first, in Beard, which
  * stays on the panel while he hops. The high brow follows his tilt, as
- * tools/zyperdef.py draws it. */
+ * design/tools/zyperdef.py draws it. */
 static void menu_zyper_draw(app *a, const SDL_Rect *panel, int pad)
 {
 	const float cx = panel->x + panel->w - pad - MENU_ZYPER_H * ZYPER_W / ZYPER_H / 2.0f;
@@ -397,7 +397,7 @@ void menu_panel(app *a, const char *heading, const menu_row *rows,
 	bool posed = pose.scale != 1.0f || pose.alpha != 1.0f;
 	/* The focused row's text, DESIGN.md 11.3: **on-accent**, its label whole
 	 * and its value at the 72% the mock draws a focused value at
-	 * (docs/design/mock/kit.css, .mrow.sel span), which on the lime still
+	 * (design/mock/kit.css, .mrow.sel span), which on the lime still
 	 * clears 6:1. */
 	const SDL_Color on = ui_col(thm->on_accent, 255);
 	const SDL_Color on_quiet = ui_col(thm->on_accent, 184);
@@ -511,7 +511,13 @@ void menu_panel(app *a, const char *heading, const menu_row *rows,
 	/* MENU's tabs are one list in pieces: a tab whose rows have no values
 	 * (About) is laid out as the others are, not centered */
 	if (g_menu_tabs) two_col = true;
-	for (i = 0; i < n; i++) {
+	/* Each row's width, for a panel sized to its rows. One of a width
+	 * given (fixed_w) measures none: the width is set below whatever they
+	 * say, and every row measured every frame was every label and value
+	 * through the font again once the list had more than the text memo
+	 * holds (64): Search Games' 51 results held, frames of 50 ms on the
+	 * Pixel 2, and thousands of them seconds a frame */
+	for (i = 0; fixed_w <= 0 && i < n; i++) {
 		int w;
 
 		if (!rows[i].label) continue;          /* a rule measures nothing */

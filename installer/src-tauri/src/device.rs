@@ -5,13 +5,14 @@
 // password and hands back the open disk, so the installer never runs as root.
 //
 // Windows: the installer runs as administrator (its manifest), and every
-// volume on the card is locked or dismounted first, found by disk rather
-// than by drive letter: a volume without a letter is still mounted, and
-// Windows refuses writes into a mounted volume's sectors.
+// volume on the card is locked, or dismounted and taken offline, first,
+// found by disk rather than by drive letter: a volume without a letter is
+// still mounted, and Windows refuses writes into a mounted volume's sectors.
 //
 // Linux: the window never runs as root. The installer runs itself again
 // through pkexec in a helper mode with no window (helper.rs), and that opens
-// the card here, directly.
+// the card here, directly, with its partitions unmounted and the card held
+// exclusively, so none can be mounted again while it is written.
 
 use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom, Write};
@@ -113,7 +114,7 @@ mod mac {
         if ok(false) || ok(true) {
             Ok(())
         } else {
-            Err(format!("Couldn't unmount {disk}. Close anything that has the card open, and try again."))
+            Err(format!("Could not unmount {disk}. Close anything that has the card open, and try again."))
         }
     }
 
@@ -160,22 +161,79 @@ mod mac {
         Err(io::Error::other("authopen sent no disk"))
     }
 
+    /// Its volumes unmounted, then the raw disk opened. Not opened (the
+    /// password canceled): nothing was written, so the volumes that were
+    /// mounted are mounted again, and the card is as it was
     pub fn open(disk: &str) -> Result<DeviceCard, String> {
+        let had = mounted(disk);
         unmount(disk)?;
+        match authopen(disk, libc::O_RDWR | libc::O_SYNC) {
+            Ok(file) => Ok(DeviceCard { file }),
+            Err(e) => {
+                for part in &had {
+                    let out = Command::new("diskutil").args(["mount", part]).output();
+                    if !out.as_ref().is_ok_and(|o| o.status.success()) {
+                        log_line!("{part} could not be mounted again after {disk} was not opened: {out:?}");
+                    }
+                }
+                Err(e)
+            }
+        }
+    }
+
+    /// The disk's volumes mounted now, by their partitions (disk4s2; the
+    /// disk itself for one with no partition table)
+    fn mounted(disk: &str) -> Vec<String> {
+        let Ok(out) = Command::new("diskutil").args(["list", "-plist", disk]).output() else { return Vec::new() };
+        plist::Value::from_reader(io::Cursor::new(&out.stdout)).map(|v| mounted_in(&v)).unwrap_or_default()
+    }
+
+    pub(super) fn mounted_in(list: &plist::Value) -> Vec<String> {
+        let mut out = Vec::new();
+        let all = list.as_dictionary().and_then(|d| d.get("AllDisksAndPartitions")).and_then(plist::Value::as_array);
+        for d in all.into_iter().flatten().filter_map(plist::Value::as_dictionary) {
+            let parts = d.get("Partitions").and_then(plist::Value::as_array).into_iter().flatten().filter_map(plist::Value::as_dictionary);
+            for p in std::iter::once(d).chain(parts) {
+                let text = |k: &str| p.get(k).and_then(plist::Value::as_string).unwrap_or_default();
+                if !text("MountPoint").is_empty() {
+                    out.push(text("DeviceIdentifier").to_string());
+                }
+            }
+        }
+        out
+    }
+
+    /// The raw disk through authopen, with `flags`, its volumes left as they are
+    pub fn authopen(disk: &str, flags: libc::c_int) -> Result<File, String> {
         let raw = format!("/dev/r{disk}");
         let (ours, theirs) = UnixStream::pair().map_err(|e| format!("Opening the card: {e}"))?;
         let theirs_fd = std::os::unix::io::IntoRawFd::into_raw_fd(theirs);
-        let mut child = Command::new("/usr/libexec/authopen")
-            .args(["-stdoutpipe", "-o", &(libc::O_RDWR | libc::O_SYNC).to_string(), &raw])
+        let child = Command::new("/usr/libexec/authopen")
+            .args(["-stdoutpipe", "-o", &flags.to_string(), &raw])
             .stdout(unsafe { Stdio::from_raw_fd(theirs_fd) })
             .stderr(Stdio::piped())
             .spawn()
-            .map_err(|e| format!("Couldn't run authopen: {e}"))?;
+            .map_err(|e| format!("Could not run authopen: {e}"))?;
         let fd = receive_fd(&ours);
-        let status = child.wait().map_err(|e| format!("authopen: {e}"))?;
+        let out = child.wait_with_output().map_err(|e| format!("authopen: {e}"))?;
         match fd {
-            Ok(fd) if status.success() => Ok(DeviceCard { file: unsafe { File::from_raw_fd(fd) } }),
-            _ => Err("The card wasn't opened: the password was cancelled or not accepted.".into()),
+            Ok(fd) if out.status.success() => Ok(unsafe { File::from_raw_fd(fd) }),
+            _ => {
+                let said = String::from_utf8_lossy(&out.stderr);
+                log_line!("authopen did not open {raw}: {}, {}", out.status, said.trim());
+                Err(not_opened(&said))
+            }
+        }
+    }
+
+    /// Why authopen opened nothing, from what it wrote: "authopen: couldn't
+    /// open /dev/rdisk4: Resource busy" once it was allowed to and the disk
+    /// was refused, "AuthorizationCopyRights failed" where it was not allowed
+    pub(super) fn not_opened(said: &str) -> String {
+        match said.lines().find(|l| l.contains("couldn't open")) {
+            Some(l) if l.contains("Resource busy") => format!("The card was not opened. {BUSY} Close it, then install again."),
+            Some(l) => format!("The card was not opened: {}.", l.rsplit(": ").next().unwrap_or(l).trim()),
+            None => "The card was not opened: the password or fingerprint was canceled or not accepted.".into(),
         }
     }
 }
@@ -195,7 +253,7 @@ mod linux {
             if is_on(src, dev) {
                 let ok = Command::new("umount").arg(src).status().is_ok_and(|s| s.success());
                 if !ok {
-                    return Err(format!("Couldn't unmount {src} from {dir}. Close anything that has it open."));
+                    return Err(format!("Could not unmount {src} from {dir}. Close anything that has it open."));
                 }
             }
         }
@@ -235,14 +293,27 @@ mod linux {
         rest.is_empty() || number.is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
     }
 
+    /// The card held exclusively (O_EXCL) while it is open: the kernel then
+    /// refuses to mount any of its partitions, whoever asks (a desktop's
+    /// automount, a file manager). Unmounted once, a partition could be
+    /// mounted again while the card was written, and Linux's FAT marks its
+    /// volume in use as it mounts it, at byte 37 of a FAT16 boot sector: a
+    /// card on Linux read back wrong there, at the start of its boot
+    /// partition plus 37 (2026-12-14). A loop disk shows both: a FAT16
+    /// partition mounted read-write has that byte at 01 until it is
+    /// unmounted, and with the disk open O_EXCL the mount fails as busy.
     pub fn open(dev: &str) -> Result<DeviceCard, String> {
         unmount(dev)?;
         let file = std::fs::OpenOptions::new()
             .read(true)
             .write(true)
-            .custom_flags(libc::O_SYNC)
+            .custom_flags(libc::O_SYNC | libc::O_EXCL)
             .open(dev)
-            .map_err(|e| format!("Opening {dev}: {e}"))?;
+            .map_err(|e| match e.raw_os_error() {
+                // A partition mounted again since the unmount above
+                Some(libc::EBUSY) => format!("{} Close anything that has {} open, and try again.", BUSY, dev),
+                _ => format!("Opening {dev}: {e}"),
+            })?;
         Ok(DeviceCard { file })
     }
 }
@@ -253,7 +324,8 @@ mod windows_volumes {
     use windows::Win32::Foundation::{CloseHandle, HANDLE};
     use windows::Win32::Storage::FileSystem::{
         CreateFileW, FindFirstVolumeW, FindNextVolumeW, FindVolumeClose, FILE_FLAGS_AND_ATTRIBUTES,
-        FILE_GENERIC_READ, FILE_GENERIC_WRITE, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING,
+        FILE_GENERIC_READ, FILE_GENERIC_WRITE, FILE_SHARE_READ, FILE_SHARE_WRITE, IOCTL_VOLUME_OFFLINE,
+        IOCTL_VOLUME_ONLINE, OPEN_EXISTING,
     };
     use windows::Win32::System::Ioctl::{FSCTL_DISMOUNT_VOLUME, FSCTL_LOCK_VOLUME, FSCTL_UNLOCK_VOLUME};
     use windows::Win32::System::IO::DeviceIoControl;
@@ -262,7 +334,8 @@ mod windows_volumes {
     /// winioctl.h's value, which this version of the windows crate leaves out
     const IOCTL_VOLUME_GET_VOLUME_DISK_EXTENTS: u32 = 0x0056_0000;
 
-    pub struct Locked(Vec<HANDLE>);
+    /// The card's volumes held, each with whether it was taken offline
+    pub struct Locked(Vec<(HANDLE, bool)>);
 
     impl Locked {
         /// Another set of locks, held with these until the card closes
@@ -273,9 +346,12 @@ mod windows_volumes {
 
     impl Drop for Locked {
         fn drop(&mut self) {
-            for &h in &self.0 {
+            for &(h, offline) in &self.0 {
                 let mut n = 0u32;
                 unsafe {
+                    if offline {
+                        let _ = DeviceIoControl(h, IOCTL_VOLUME_ONLINE, None, 0, None, 0, Some(&mut n), None);
+                    }
                     let _ = DeviceIoControl(h, FSCTL_UNLOCK_VOLUME, None, 0, None, 0, Some(&mut n), None);
                     let _ = CloseHandle(h);
                 }
@@ -309,13 +385,15 @@ mod windows_volumes {
         (0..count.min(21)).any(|i| (buf[1 + 3 * i] & 0xffff_ffff) as u32 == disk)
     }
 
-    /// Every volume on the disk locked or, failing that, dismounted.
+    /// Every volume on the disk locked or, failing that, dismounted and taken
+    /// offline.
     pub fn lock(disk: u32) -> Result<Locked, String> {
         lock_volumes(disk, true)
     }
 
-    /// The volumes on the disk not locked already, locked or dismounted: one
-    /// that is ours already won't open again, and is passed over.
+    /// The volumes on the disk not held already, locked or dismounted and
+    /// taken offline: one that is ours already won't open again, and is
+    /// passed over.
     pub fn lock_new(disk: u32) -> Locked {
         lock_volumes(disk, false).unwrap_or(Locked(Vec::new()))
     }
@@ -347,16 +425,29 @@ mod windows_volumes {
                         }
                         continue;
                     }
-                    break Err("Couldn't open one of the card's volumes".to_string());
+                    break Err("Could not open one of the card's volumes".to_string());
                 };
                 let mut n = 0u32;
                 let lock = unsafe { DeviceIoControl(h, FSCTL_LOCK_VOLUME, None, 0, None, 0, Some(&mut n), None) }.is_ok();
                 let dismount = unsafe { DeviceIoControl(h, FSCTL_DISMOUNT_VOLUME, None, 0, None, 0, Some(&mut n), None) }.is_ok();
-                locked.0.push(h);
-                // Either lets the writes in; with neither, Windows would refuse
-                // them partway through
-                if !lock && !dismount && all {
-                    break Err("Couldn't lock the card. Close anything that has it open, and try again.".into());
+                // A volume something has a file open on (an Explorer window,
+                // an antivirus) can't be locked, only dismounted, and a
+                // dismounted volume is mounted again by the next thing that
+                // opens it: its file system then writes into the card while
+                // it is written. A FAT marks its volume in use at byte 37 of
+                // its boot sector as it is mounted (the same mount on Linux
+                // made a card read back wrong there, 2026-12-14). Taken
+                // offline with the handle that dismounted it, it stays
+                // dismounted (Microsoft's IOCTL_VOLUME_OFFLINE) until the
+                // card is closed.
+                let offline = !lock
+                    && dismount
+                    && unsafe { DeviceIoControl(h, IOCTL_VOLUME_OFFLINE, None, 0, None, 0, Some(&mut n), None) }.is_ok();
+                locked.0.push((h, offline));
+                // Either keeps everything else out; with neither, Windows would
+                // mount the volume again or refuse the writes partway through
+                if !lock && !offline && all {
+                    break Err("Could not lock the card. Close anything that has it open, and try again.".into());
                 }
             }
             if unsafe { FindNextVolumeW(find, &mut name) }.is_err() {
@@ -374,7 +465,8 @@ mod win {
     use std::os::windows::io::FromRawHandle;
     use windows::core::PCWSTR;
     use windows::Win32::Storage::FileSystem::{
-        CreateFileW, FILE_FLAG_WRITE_THROUGH, FILE_GENERIC_READ, FILE_GENERIC_WRITE, FILE_SHARE_MODE, OPEN_EXISTING,
+        CreateFileW, FILE_FLAG_WRITE_THROUGH, FILE_GENERIC_READ, FILE_GENERIC_WRITE, FILE_SHARE_MODE, FILE_SHARE_READ,
+        FILE_SHARE_WRITE, OPEN_EXISTING,
     };
 
     fn disk_of(id: &str) -> Result<u32, String> {
@@ -424,17 +516,42 @@ mod win {
     }
 
     /// `id` is \\.\PhysicalDriveN.
+    ///
+    /// The disk is opened shared for reading and writing (FILE_SHARE_READ |
+    /// FILE_SHARE_WRITE), as Microsoft's own example of opening a physical
+    /// drive does (Calling DeviceIoControl), and as the card writers people
+    /// know open it. What keeps every file system off the card while it is
+    /// written is its volumes, each locked or dismounted and taken offline
+    /// above (windows_volumes), not the disk's share mode. Opened with no
+    /// sharing at all, the open failed with ERROR_SHARING_VIOLATION
+    /// ("being used by another process", 0x80070020) whenever anything else
+    /// had the disk itself open, even only to read it: Windows' own handling
+    /// of a newly put-in card, an antivirus reading its first sectors, Disk
+    /// Management. A card carrying another system's partitions, which
+    /// Windows offers to format, drew that at the Write step.
     pub fn open(id: &str) -> Result<DeviceCard, String> {
         let disk = disk_of(id)?;
         let locks = windows_volumes::lock(disk)?;
         let path: Vec<u16> = id.encode_utf16().chain(Some(0)).collect();
         let h = unsafe {
-            CreateFileW(PCWSTR(path.as_ptr()), FILE_GENERIC_READ.0 | FILE_GENERIC_WRITE.0, FILE_SHARE_MODE(0),
-                        None, OPEN_EXISTING, FILE_FLAG_WRITE_THROUGH, None)
+            CreateFileW(PCWSTR(path.as_ptr()), FILE_GENERIC_READ.0 | FILE_GENERIC_WRITE.0,
+                        FILE_SHARE_READ | FILE_SHARE_WRITE, None, OPEN_EXISTING, FILE_FLAG_WRITE_THROUGH, None)
         }
         .map_err(|e| format!("Opening the card: {e}"))?;
         let file = unsafe { File::from_raw_handle(h.0) };
         Ok(DeviceCard { file, locks, disk })
+    }
+
+    /// For reading only: shared with the system, its volumes left mounted
+    pub fn open_read(id: &str) -> Result<File, String> {
+        disk_of(id)?;
+        let path: Vec<u16> = id.encode_utf16().chain(Some(0)).collect();
+        let h = unsafe {
+            CreateFileW(PCWSTR(path.as_ptr()), FILE_GENERIC_READ.0, FILE_SHARE_READ | FILE_SHARE_WRITE, None,
+                        OPEN_EXISTING, Default::default(), None)
+        }
+        .map_err(|e| format!("Opening the card: {e}"))?;
+        Ok(unsafe { File::from_raw_handle(h.0) })
     }
 }
 
@@ -484,6 +601,18 @@ pub fn eject(id: &str) -> Result<(), String> {
 /// Why an eject didn't happen, after a few tries
 const BUSY: &str = "Something on this computer still has the card open.";
 
+/// The card's raw disk for reading only, nothing unmounted: the Migration
+/// Assistant reads an ext4 partition through it (ext4card.rs). Only Mac and
+/// Windows: Linux mounts ext4 itself, so a card there is read through its
+/// mounted partitions, as any other.
+#[cfg(any(target_os = "macos", windows))]
+pub fn open_read(id: &str) -> Result<File, String> {
+    #[cfg(target_os = "macos")]
+    return mac::authopen(id, libc::O_RDONLY);
+    #[cfg(windows)]
+    return win::open_read(id);
+}
+
 /// The card for writing. On Linux only the helper, running as root, calls it.
 pub fn open(id: &str) -> Result<DeviceCard, String> {
     #[cfg(target_os = "macos")]
@@ -503,5 +632,20 @@ mod linux_tests {
         assert!(on("/dev/mmcblk0p1", "/dev/mmcblk0") && on("/dev/loop1p2", "/dev/loop1"));
         assert!(!on("/dev/sdba", "/dev/sdb") && !on("/dev/loop10", "/dev/loop1") && !on("/dev/mmcblk01", "/dev/mmcblk0"));
         assert!(!on("/dev/nvme0n10p1", "/dev/nvme0n1") && !on("/dev/loop1p", "/dev/loop1"));
+    }
+}
+
+#[cfg(all(test, target_os = "macos"))]
+mod mac_tests {
+    #[test]
+    fn says_why_the_card_was_not_opened() {
+        let why = super::mac::not_opened;
+        // Allowed, and the disk refused: never said to be the password
+        let busy = why("authopen: couldn't open /dev/rdisk4: Resource busy\n");
+        assert!(busy.contains(super::BUSY) && !busy.contains("password"), "{busy}");
+        assert_eq!(why("authopen: couldn't open /dev/rdisk4: No such file or directory\n"), "The card was not opened: No such file or directory.");
+        for said in ["AuthorizationCopyRights failed: -60006\n", ""] {
+            assert!(why(said).contains("canceled or not accepted"));
+        }
     }
 }

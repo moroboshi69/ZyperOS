@@ -7,7 +7,8 @@
 #                              "ZEQ1", a count, five signed bytes, the boost)
 #   eq-port.sh SLAVE [PLUGIN]  the port's own PCMs, on stdout
 #   eq-port.sh --after FILE    the file for the port's ALSA_CONFIG_PATH, on
-#                              stdout: a hook that loads FILE (the PCMs)
+#                              stdout: a hook that loads FILE (the PCMs;
+#                              a headset's too, bt-alsa.sh's bt_port_sound)
 #
 # The config's "default" is plug -> alsa-lib's ladspa PCM, running ZyperOS's
 # plugin (plastron's zyperos-eq, PLUGIN) -> plug -> SLAVE, the dmix every
@@ -49,8 +50,7 @@ fi
 
 if [ "${1:-}" = --after ]; then
 	cat <<CONF
-# The equalizer over this port's sound (ZyperOS's sd/zyperos/eq-port.sh):
-# its PCMs, loaded after alsa.conf's own hook (0, /etc/asound.conf)
+# This port's sound (ZyperOS's sd/zyperos/eq-port.sh): its PCMs, loaded after alsa.conf's own hook (0, /etc/asound.conf)
 @hooks.1 {
 	func load
 	files [ "${2:?eq-port.sh --after: which file}" ]
@@ -61,7 +61,18 @@ CONF
 fi
 
 slave=${1:?eq-port.sh: which PCM the port mixes into}
-plugin=${2:-/usr/lib/ladspa/zyperos_eq.so}
+# Where alsa-lib looks for the plugin, by its label, folder by folder: the
+# system's own, then the 32-bit one, for the ports that are armhf programs
+# (plastron's lib32 puts the plugin's armhf build there). It passes over a
+# file it cannot load, the other architecture's, so each port gets the
+# plugin built for it. Named by its file, the 64-bit plugin was the one
+# every port loaded, and a 32-bit port's sound did not open at all. A
+# PLUGIN given (a check's build) is looked for in its own folder.
+if [ -n "${2:-}" ]; then
+	path=${2%/*}
+else
+	path=/usr/lib/ladspa:/usr/lib32/ladspa
+fi
 cat <<CONF
 # The equalizer over this port's sound (ZyperOS's sd/zyperos/eq-port.sh),
 # the program's rate and channels made the mix's first
@@ -77,10 +88,9 @@ pcm.!default {
 pcm.zyperos_eq {
 	type ladspa
 	slave.pcm "plug:$slave"
-	path "${plugin%/*}"
+	path "$path"
 	plugins [ {
 		label zyperos_eq
-		filename "$plugin"
 		policy none
 		input { bindings { 0 "Input L" 1 "Input R" } }
 		output { bindings { 0 "Output L" 1 "Output R" } }

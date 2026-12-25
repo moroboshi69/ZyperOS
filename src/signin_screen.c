@@ -1,9 +1,12 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 #include "signin_screen.h"
+#include "wipe.h"
 
 #include "aout_route.h"
 #include "app.h"
+#include "cheevos.h"
 #include "confirmq.h"
+#include "db.h"
 #include "design.h"
 #include "net.h"
 #include "panel.h"
@@ -34,9 +37,10 @@
  * address in particular has nowhere else to live: the Wi-Fi screen names the
  * network, and short of asking the router there is no way to find out what
  * address the device took. */
-/* MENU > Connections' two account rows (DESIGN.md 11.53): the row is the
- * account's page. Its value says where the account is, and its A asks once
- * on a linked one (Unlink, Sign Out) and opens the sign-in on the others.
+/* MENU > Connections' two account rows (DESIGN.md 11.53). The value says
+ * where the account is. A on ScreenScraper, and on the Account row of
+ * RetroAchievements' page, asks once on a linked one (Unlink, Sign Out) and
+ * opens the sign-in on the others.
  *
  * Beyond the account itself, the row knows one thing: the last sign-in from
  * it was refused, or RetroAchievements refused the account in a download. It
@@ -81,14 +85,14 @@ menu_result ra_signin_screen(app *a)
 	f[0] = (kb_field){ T(S_CHEEVOS_RA_USER), user, (int)sizeof user };
 	f[1] = (kb_field){ T(S_PANEL_PASSWORD), pass, (int)sizeof pass };
 	kr = keyboard_prompt_fields(a, f, 2);
-	if (kr == KB_POWER) { memset(pass, 0, sizeof pass); power_off(a); return MENU_STAY; }
-	if (kr != KB_ACCEPT || !user[0] || !pass[0]) { memset(pass, 0, sizeof pass); return MENU_STAY; }
+	if (kr == KB_POWER) { wipe(pass, sizeof pass); power_off(a); return MENU_STAY; }
+	if (kr != KB_ACCEPT || !user[0] || !pass[0]) { wipe(pass, sizeof pass); return MENU_STAY; }
 
 	wait_panel(a, "RetroAchievements", T(S_PANEL_SIGNING_IN));
 	ok = ra_sign_in(user, pass, err, sizeof err);
 	/* Wiped the moment it has been used, the same as the Wi-Fi passphrase.
 	 * The token it bought is the thing worth keeping. */
-	memset(pass, 0, sizeof pass);
+	wipe(pass, sizeof pass);
 
 	g_ra_again = !ok;
 	if (ok) {
@@ -137,12 +141,12 @@ menu_result ss_signin_screen(app *a)
 	f[0] = (kb_field){ T(S_SCRAPER_SS_USER), user, (int)sizeof user };
 	f[1] = (kb_field){ T(S_PANEL_PASSWORD), pass, (int)sizeof pass };
 	kr = keyboard_prompt_fields(a, f, 2);
-	if (kr == KB_POWER) { memset(pass, 0, sizeof pass); power_off(a); return MENU_STAY; }
-	if (kr != KB_ACCEPT || !user[0] || !pass[0]) { memset(pass, 0, sizeof pass); return MENU_STAY; }
+	if (kr == KB_POWER) { wipe(pass, sizeof pass); power_off(a); return MENU_STAY; }
+	if (kr != KB_ACCEPT || !user[0] || !pass[0]) { wipe(pass, sizeof pass); return MENU_STAY; }
 
 	wait_panel(a, "ScreenScraper", T(S_PANEL_SIGNING_IN));
 	ok = ss_sign_in(user, pass, err, sizeof err);
-	memset(pass, 0, sizeof pass);
+	wipe(pass, sizeof pass);
 
 	/* ss_sign_in stores the account itself, because it is the half that knows
 	 * whether the reply was real. Nothing to save here. */
@@ -168,11 +172,11 @@ menu_result ss_account_row(app *a)
 	return MENU_CHANGED;
 }
 
-/* A on the RetroAchievements row: Sign Out, asked once, on an account that
- * works (earned achievements stay on the account, unlocks still waiting stay
- * in their queue for the next sign-in); the sign-in on any other, a refused
- * one too. */
-menu_result ra_account_row(app *a)
+/* A on RetroAchievements' Account row: Sign Out, asked once, on an account
+ * that works (earned achievements stay on the account, unlocks still waiting
+ * stay in their queue for the next sign-in); the sign-in on any other, a
+ * refused one too. */
+static menu_result ra_account_row(app *a)
 {
 	char q[512];
 
@@ -182,6 +186,69 @@ menu_result ra_account_row(app *a)
 	ra_sign_out();
 	g_ra_again = false;
 	return MENU_CHANGED;
+}
+
+/* MENU > Connections > RetroAchievements: the account, and Progress Pop-ups */
+static int ra_build(void *ctx, menu_row *rows, int max, const char **heading)
+{
+	static char account[96];
+	rap_row ids[RAP_ROWS];
+
+	(void)ctx;
+	(void)max;
+	*heading = "RetroAchievements";
+	sys_menu_ra_value(ra_signed_in() ? ra_user() : NULL, g_ra_again, account, sizeof account);
+	return sys_menu_ra_rows(account, chv_progress_popups(), rows, ids);
+}
+
+static menu_result ra_key(app *a, void *ctx, in_button key, int sel)
+{
+	menu_result *said = ctx, r;
+	menu_row rows[RAP_ROWS];
+	rap_row ids[RAP_ROWS];
+
+	if (key != IN_LEFT && key != IN_RIGHT && key != IN_ACCEPT) return MENU_STAY;
+	if (sel < 0 || sel >= sys_menu_ra_rows(NULL, false, rows, ids)) return MENU_STAY;
+	if (ids[sel] == RAP_PROGRESS) {
+		chv_progress_popups_set(!chv_progress_popups());
+		db_set_str(db_dev(), CHV_POPUPS_KEY, chv_progress_popups() ? "on" : "off");
+		return MENU_STAY;
+	}
+	if (key != IN_ACCEPT) return MENU_STAY;
+	r = ra_account_row(a);
+	if (r == MENU_CHANGED || r == MENU_FAILED) *said = r;
+	return r;
+}
+
+/* Says how the account went, for Zyper in the top menu, as sgdb_screen does */
+menu_result ra_screen(app *a)
+{
+	static const unsigned char sound[RAP_ROWS] = { [RAP_PROGRESS] = MENU_SND_RING };
+	menu_result said = MENU_STAY;
+
+	menu_run(a, &(menu_style){ .accent = MENU_ZYPEROS, .fixed_w = menu_std_width(a),
+	                           .sound = sound },
+	         ra_build, ra_key, &said);
+	return said;
+}
+
+void ra_shot_draw(app *a, int row)
+{
+	menu_row rows[RAP_ROWS];
+	const char *heading;
+	int n = ra_build(NULL, rows, RAP_ROWS, &heading);
+
+	ui_scrim(a->r, 0);
+	menu_draw(a, heading, rows, n, row >= 0 && row < n ? row : 0, menu_std_width(a), MENU_ZYPEROS);
+}
+
+/* Progress Pop-ups as saved. Once, as the launcher starts. */
+void progress_popups_load(void)
+{
+	char v[8];
+
+	db_get_str(db_dev(), CHV_POPUPS_KEY, v, sizeof v, "on");
+	chv_progress_popups_set(strcmp(v, "off") != 0);
 }
 
 /* MENU > SteamGridDB: the key for Box Art's last source (src/sgdb.h).
@@ -255,7 +322,7 @@ static menu_result sgdb_enter(app *a)
 		kb_result kr = keyboard_prompt(a, T(S_SCRAPER_SGDB_API_KEY), key, (int)sizeof key);
 		sgdb_try t;
 
-		if (kr == KB_POWER) { memset(key, 0, sizeof key); power_off(a); return MENU_STAY; }
+		if (kr == KB_POWER) { wipe(key, sizeof key); power_off(a); return MENU_STAY; }
 		if (kr != KB_ACCEPT || !key[0]) break;
 		t = sgdb_try_begin(key);
 		if (t == SGDB_TRY_RUNNING) t = sgdb_wait(a);
@@ -265,7 +332,7 @@ static menu_result sgdb_enter(app *a)
 		/* Refused, or not a key: the keyboard again, with what was typed */
 		said = MENU_FAILED;
 	}
-	memset(key, 0, sizeof key);
+	wipe(key, sizeof key);
 	return said;
 }
 

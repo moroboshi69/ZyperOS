@@ -4,8 +4,8 @@
 # do), the card's games partition, and ZyperOS, then the USB cable's bring-up
 # network. No remount of / (rootswitch mounts it), no swap but zram's (its
 # line below), no getty (nothing on screen would show it), and no rcS: the
-# S scripts Buildroot's packages install (syslogd, network, a second
-# telnetd, ...) are not the Brick's start.
+# S scripts Buildroot's packages install (syslogd, a second telnetd, ...)
+# are not the Brick's start, but for S40network, the loopback's (below).
 
 ::sysinit:/etc/init.d/splash start
 ::sysinit:/bin/mount -t proc proc /proc
@@ -18,13 +18,23 @@
 # patch 0058), which keeps how this session ended across the watchdog's
 # reset, where the RAM keeps nothing; this line says the last one's. In the
 # background at once; the respawn line below takes over if it ever goes.
-::sysinit:/usr/sbin/hwdog -b -n /sys/bus/nvmem/devices/sunxi-rtc-gpdata0/nvmem:28
+# POWER held 6 s (-p): the card written and read-only, and the handheld off,
+# ahead of the AXP's own cut at 10 s (pmu_powkey_off_time), which took what
+# the card had not been given yet (Board #250)
+::sysinit:/usr/sbin/hwdog -b -n /sys/bus/nvmem/devices/sunxi-rtc-gpdata0/nvmem:28 -p 6000
 ::sysinit:/etc/init.d/brick start
 ::sysinit:/etc/init.d/datapart start
 # The start before's report, as soon as the card is there: no pstore on the
 # Brick, so from the start's and the session's markers and the PMIC (the
 # Pixel 2's crashlog, its settings in /etc/default/crashlog)
 ::sysinit:/usr/sbin/crashlog
+# The loopback, 127.0.0.1, where Sync's Syncthing serves its API to ZyperOS
+# alone (src/syncd.c): the image's own S40network (ifup -a, its
+# /etc/network/interfaces has lo alone), as rcS runs it on the Pixel 2 and
+# the R36S, before ZyperOS starts Sync. Without it lo stayed down, and
+# Syncthing quit at every start ("listen tcp 127.0.0.1:8384: bind: cannot
+# assign requested address", a Brick Hammer on 1.1.2-rc.2).
+::sysinit:/etc/init.d/S40network start
 ::sysinit:/etc/init.d/zyperos start
 # The swap: zram, compressed in memory (see the script; this board's
 # /etc/default/zram), beside ZyperOS's start, which is not waiting for it
@@ -38,7 +48,7 @@ null::sysinit:/bin/ln -sf /proc/self/fd/2 /dev/stderr
 ::sysinit:/etc/init.d/usbgadget start
 
 # The watchdog's second petter: waits while the first has it (package/hwdog)
-::respawn:/usr/sbin/hwdog -n /sys/bus/nvmem/devices/sunxi-rtc-gpdata0/nvmem:28
+::respawn:/usr/sbin/hwdog -n /sys/bus/nvmem/devices/sunxi-rtc-gpdata0/nvmem:28 -p 6000
 
 # The battery on the LEDs, and what ZyperOS asks of them (package/gauge,
 # its board's /etc/default/gauge)

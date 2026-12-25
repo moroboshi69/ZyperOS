@@ -337,6 +337,10 @@ def containers(rac):
             print(f"    {sub}: rcheevos's hash {H[key]}, its parts' md5 {parts}")
         cases.append(("DC", os.path.join(tmp, sub, "disc.gdi"), H[key], H[key]))
         cases.append(("DC", os.path.join(tmp, sub, "disc.cue"), H[key], H[key]))
+    # A game on two discs by its .m3u: its first disc's hash, whichever the
+    # second is, a "#" line and a "|label" left out (rcheevos's playlist)
+    cases.append(("DC", put("dc.m3u", "#EXTM3U\ndc/disc.gdi|Disc 1\ndcsplit/disc.cue\n"), H["dc"], H["dc"]))
+    cases.append(("DC", put("dc-self.m3u", "dc-self.m3u\n"), None, None))
     if hashlib.md5(dfx.milcd()[1]).hexdigest() != H["dccdi"]:
         bad += 1
         print(f"    dc.cdi: the reference's hash {H['dccdi']} is not its parts' md5")
@@ -348,6 +352,13 @@ def containers(rac):
         shutil.copy(os.path.join(fixdir, name), p)
         cases.append((info["system"], p, info["hash"], None))
     cases.append(("PS1", put("ps1-chd.m3u", "ps1-cd.chd\n"), H["ps1"], None))
+    # A multi-disc Dreamcast game as Beehive and ZyperOS Installer lay one
+    # out: the .m3u on the shelf, its discs in a hidden folder beside it,
+    # hashed as its first disc
+    os.makedirs(os.path.join(tmp, ".DC Game"), exist_ok=True)
+    shutil.copy(os.path.join(fixdir, "dc-gd.chd"), os.path.join(tmp, ".DC Game", "DC Game (Disc 1).chd"))
+    cases.append(("DC", put("DC Game.m3u", ".DC Game/DC Game (Disc 1).chd\n.DC Game/DC Game (Disc 2).chd\n"),
+                  man["chd"]["dc-gd.chd"]["hash"], None))
     # Broken: each must be refused, and must not read out of bounds
     v2 = bytearray(dfx.cso(iso))
     v2[20] = 2
@@ -523,7 +534,11 @@ def support(rac):
              ("DC", "chd,cdi,gdi,cue", "Ikaruga.gdi", "ok"),
              ("DC", "chd,cdi,gdi,cue", "Ikaruga.cue", "ok"),
              ("DC", "chd,cdi,gdi,cue", "Shenmue.mds", "file"),
-             ("SEGACD", "", "Sonic CD.chd", "file"))
+             ("DC", "chd,cdi,gdi,cue,m3u", "Shenmue.m3u", "ok"),
+             ("SEGACD", "", "Sonic CD.chd", "file"),
+             ("SFC", "hive,sfc,smc,zip", "Chrono Trigger MSU-1.hive", "file"),
+             ("SFC", "hive,sfc,smc,zip", "Chrono Trigger.sfc", "ok"),
+             ("SEGACD", "chd,cue,hive,iso,m3u", "Sonic CD.hive", "system"))
     for tag, exts, name, want in cases:
         out = subprocess.run([BIN, "--support", tag, exts, name],
                              capture_output=True, text=True)

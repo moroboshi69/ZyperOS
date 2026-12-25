@@ -316,6 +316,71 @@ it = Tieni premuto
 vi = Giữ
 ko = 길게 누르기
 
+[sysmenu.power_turn_on]
+note = A row of Power Button's page: how long POWER is held to turn the handheld on. Its values are Press and Hold 0.5 s, Hold 1 s, Hold 2 s
+en = Turn On
+zh-Hans = 开机
+es = Encender
+pt-BR = Ligar
+fr = Allumer
+de = Einschalten
+ja = 電源を入れる
+it = Accensione
+vi = Bật máy
+ko = 켜기
+
+[sysmenu.power_turn_off]
+note = A row of Power Button's page: what turns the handheld off, Press or Hold
+en = Turn Off
+zh-Hans = 关机
+es = Apagar
+pt-BR = Desligar
+fr = Éteindre
+de = Ausschalten
+ja = 電源を切る
+it = Spegnimento
+vi = Tắt máy
+ko = 끄기
+
+[sysmenu.power_on_half]
+note = Turn On's value: POWER held for half a second turns the handheld on. Short, as Hold is; s is seconds
+en = Hold 0.5 s
+zh-Hans = 长按 0.5 秒
+es = Mantener 0,5 s
+pt-BR = Segurar 0,5 s
+fr = Maintenir 0,5 s
+de = 0,5 s halten
+ja = 0.5 秒長押し
+it = Tieni premuto 0,5 s
+vi = Giữ 0,5 giây
+ko = 0.5초 누르기
+
+[sysmenu.power_on_1]
+note = Turn On's value: POWER held for 1 second turns the handheld on. Short, as Hold is; s is seconds
+en = Hold 1 s
+zh-Hans = 长按 1 秒
+es = Mantener 1 s
+pt-BR = Segurar 1 s
+fr = Maintenir 1 s
+de = 1 s halten
+ja = 1 秒長押し
+it = Tieni premuto 1 s
+vi = Giữ 1 giây
+ko = 1초 누르기
+
+[sysmenu.power_on_2]
+note = Turn On's value: POWER held for 2 seconds turns the handheld on. Short, as Hold is; s is seconds
+en = Hold 2 s
+zh-Hans = 长按 2 秒
+es = Mantener 2 s
+pt-BR = Segurar 2 s
+fr = Maintenir 2 s
+de = 2 s halten
+ja = 2 秒長押し
+it = Tieni premuto 2 s
+vi = Giữ 2 giây
+ko = 2초 누르기
+
 [sysmenu.auto_off_mins]
 note = Auto Off's value in minutes (2 min). tight: 15 bytes at most
 en = %d min
@@ -367,6 +432,32 @@ ja = LEDライト
 it = Luci LED
 vi = Đèn LED
 ko = LED 조명
+
+[sysmenu.slow_down_at]
+note = A MENU row in System, on the handhelds whose kernel slows the chip down when it gets hot: the temperature at which that starts, its value "85°C", "90°C" or "95°C". Read with its value: "Slow Down At 90°C". Short: a row's label and its value share the panel
+en = Slow Down At
+zh-Hans = 降速温度
+es = Ralentizar a
+pt-BR = Desacelerar a
+fr = Ralentir à
+de = Drosseln ab
+ja = 減速する温度
+it = Rallenta a
+vi = Nhiệt độ giảm tốc
+ko = 감속 온도
+
+[sysmenu.slow_down_note]
+note = Under Slow Down At's list of temperatures (sysmenu.slow_down_at), the same under each: a higher temperature keeps the chip at full speed for longer, and the handheld gets hotter. Two lines at most, no more: the list's note has two, and a third is not drawn. Keep it as short as English's
+en = Higher keeps games fast longer, but runs hotter.
+zh-Hans = 越高，游戏全速越久，但设备更热。
+es = Más alto mantiene la velocidad, pero calienta más.
+pt-BR = Mais alto mantém a velocidade, mas esquenta mais.
+fr = Plus haut garde la vitesse, mais chauffe plus.
+de = Höher hält das Tempo länger, wird aber wärmer.
+ja = 高いほど速さが長く続き、本体は熱くなります。
+it = Più alto mantiene la velocità, ma scalda di più.
+vi = Cao hơn giữ tốc độ lâu hơn, nhưng máy nóng hơn.
+ko = 높을수록 빠른 속도가 오래가지만 기기가 더 뜨거워집니다.
 
 [sysmenu.home_screen]
 note = A MENU row: the home's layout, Spotlight or Gallery
@@ -904,6 +995,71 @@ ja = オプションはありません。
 it = Nessuna opzione.
 vi = Không có tùy chọn.
 ko = 옵션 없음.
+
+[sysmenu.core_settings_reset]
+note = Core Settings' last row: puts every option of the running core back to its default for the whole system (a pick of the player's is forgotten). Live only while some option has a pick of its own. Also the heading of its question's panel (the confirm panel Delete Game uses).
+en = Reset Core Settings
+zh-Hans = 重置核心设置
+es = Restablecer ajustes del núcleo
+pt-BR = Restaurar ajustes do núcleo
+fr = Rétablir les réglages du cœur
+de = Core-Einstellungen zurücksetzen
+ja = コア設定をリセット
+it = Ripristina impostazioni core
+vi = Đặt lại cài đặt lõi
+ko = 코어 설정 초기화
+
+[sysmenu.core_settings_reset_q]
+note = Reset Core Settings' question, wrapped to the confirm panel as Delete Game's is, over sysmenu.core_settings_reset_yes and Cancel: %s is the system's name (PlayStation). Every game of it goes back to the core's settings as ZyperOS sets them.
+en = Put back the default core settings for every %s game?
+zh-Hans = 将所有 %s 游戏的核心设置恢复为默认？
+es = ¿Volver a los ajustes del núcleo predeterminados en todos los juegos de %s?
+pt-BR = Voltar aos ajustes padrão do núcleo em todos os jogos de %s?
+fr = Remettre les réglages du cœur par défaut pour tous les jeux %s ?
+de = Standard-Core-Einstellungen für alle %s-Spiele wiederherstellen?
+ja = すべての %s ゲームのコア設定をデフォルトに戻しますか？
+it = Ripristinare le impostazioni core predefinite in tutti i giochi %s?
+vi = Trả cài đặt lõi về mặc định cho mọi trò chơi %s?
+ko = 모든 %s 게임의 코어 설정을 기본값으로 돌릴까요?
+
+[sysmenu.core_settings_reset_after]
+note = Joined after sysmenu.core_settings_reset_q in the same panel: some core options are read only when the game starts, so they change at the in-game menu's Reset (gamemenu.reset, the same word) or the next start.
+en = Some take effect only after Reset.
+zh-Hans = 部分设置在重置后才生效。
+es = Algunos se aplican solo tras Reiniciar.
+pt-BR = Alguns só valem depois de Reiniciar.
+fr = Certains ne s'appliquent qu'après Réinitialiser.
+de = Manche wirken erst nach einem Neustart.
+ja = 一部はリセット後に有効になります。
+it = Alcune valgono solo dopo Riavvia.
+vi = Một số chỉ có hiệu lực sau khi Chơi lại.
+ko = 일부는 다시 시작한 뒤에 적용됩니다.
+
+[sysmenu.core_settings_reset_yes]
+note = The yes answer to Reset Core Settings' question, above Cancel: put the options back. Not gamemenu.reset, which starts the game over (a restart in Spanish, Portuguese, German and Italian).
+en = Reset
+zh-Hans = 重置
+es = Restablecer
+pt-BR = Restaurar
+fr = Rétablir
+de = Zurücksetzen
+ja = リセット
+it = Ripristina
+vi = Đặt lại
+ko = 초기화
+
+[sysmenu.core_settings_start]
+note = Said first in the question the shelf asks when a game ended before its first frame while its core had settings the player changed, joined before sysmenu.core_settings_reset_q. Only what happened: a missing BIOS or a damaged game stops a start too, so it must not say the settings did it.
+en = The game stopped before it started.
+zh-Hans = 游戏在启动前就停止了。
+es = El juego se detuvo antes de empezar.
+pt-BR = O jogo parou antes de começar.
+fr = Le jeu s'est arrêté avant de démarrer.
+de = Das Spiel hat sich vor dem Start beendet.
+ja = ゲームが始まる前に止まりました。
+it = Il gioco si è fermato prima di partire.
+vi = Trò chơi đã dừng trước khi bắt đầu.
+ko = 게임이 시작되기 전에 멈췄어요.
 
 [sysmenu.dslang]
 note = A system menu row, on the Nintendo DS shelf: the language its games speak, whatever the firmware.bin on the card was dumped from
@@ -1802,8 +1958,21 @@ ko = 연결
 
 # ---- Scraper > ScreenScraper ------------------------------------------------
 
+[sysmenu.progress_popups]
+note = A row on RetroAchievements' page (MENU > Connections), under Account: whether a pop-up over the game says each step of an achievement that counts ("74 / 100"). On or Off.
+en = Progress Pop-ups
+zh-Hans = 进度提示
+es = Avisos de progreso
+pt-BR = Avisos de progresso
+fr = Alertes de progression
+de = Fortschrittshinweise
+ja = 進捗の通知
+it = Avvisi sui progressi
+vi = Thông báo tiến độ
+ko = 진행률 알림
+
 [sysmenu.ss_account]
-note = ScreenScraper's page: the account's row; its value is the user name
+note = ScreenScraper's page: the account's row; its value is the user name. RetroAchievements' page too: its value is Sign in, Linked as and the name, or Sign in again
 en = Account
 zh-Hans = 账号
 es = Cuenta

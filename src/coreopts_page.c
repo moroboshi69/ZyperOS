@@ -6,6 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "confirmq.h"
 #include "coreopts.h"
 #include "db.h"
 #include "i18n.h"
@@ -40,20 +41,43 @@ static void load_current(coreopts_ui *ui)
 		const char *pick = o->deflt[0] ? o->deflt : (o->nvals ? o->vals[0] : "");
 
 		if (o->value[0]) pick = o->value;
+		/* The last of the option's lines in what the game is sent, as
+		 * Diatom keeps the last SETOPT of a key: every system's go before
+		 * the system's own (coreopt_nth), so the system's pick shows, not
+		 * an every-system default under it. The first one showed mGBA's
+		 * Super Game Boy borders off on a shelf whose pick was on, which
+		 * the core ran with. */
 		n = plat_coreopt_count(ui->tag);
 		for (k = 0; k < n; k++) {
 			const char *kv = plat_coreopt(ui->tag, k);
 			size_t len = strlen(o->key);
 
-			if (kv && !strncmp(kv, o->key, len) && kv[len] == '=') {
-				pick = kv + len + 1;
-				break;
-			}
+			if (kv && !strncmp(kv, o->key, len) && kv[len] == '=') pick = kv + len + 1;
 		}
 		snprintf(ui->cur[i], sizeof ui->cur[i], "%s", pick);
 		if (codef_value_index(o, ui->cur[i]) < 0 && o->nvals > 0)
 			snprintf(ui->cur[i], sizeof ui->cur[i], "%s", o->vals[0]);
 	}
+}
+
+/* The core's options by key, for the library's rows of them */
+static int opt_keys(const coreopts_ui *ui, const char **keys)
+{
+	int i;
+
+	for (i = 0; i < ui->defs.n; i++) keys[i] = ui->defs.opt[i].key;
+	return ui->defs.n;
+}
+
+/* Whether some option has a row of the player's for this system: Reset
+ * Core Settings is live while one has, as Reset Buttons is while the
+ * buttons shown differ from their default (11.28) */
+static void find_own(coreopts_ui *ui)
+{
+	const char *keys[CODEFS_MAX];
+	int n = opt_keys(ui, keys);
+
+	ui->own = !ui->empty && coreopts_own(db_lib(), ui->tag, keys, n) > 0;
 }
 
 /* Live OPTIONS from the resident only. No userdata cache: Core Settings is
@@ -69,12 +93,22 @@ static void gather(coreopts_ui *ui)
 
 	if (plat_resident_ready())
 		plat_resident_options(on_option_line, &ui->defs, 400);
+	/* Every option the core declared, before the page's list cuts it to
+	 * coreopts-show.cfg's: which of the system's picks are this core's, for
+	 * the system's menu and a start that fails, when it does not run
+	 * (coreopts_core_picks) */
+	if (ui->defs.n > 0) {
+		const char *keys[CODEFS_MAX];
+
+		coreopts_keys_note(db_lib(), ui->core, keys, opt_keys(ui, keys));
+	}
 
 	snprintf(path, sizeof path, "%s/coreopts-show.cfg", P_ROOT);
 	n_allow = codefs_load_allow(path, ui->core, allow, CODEFS_ALLOW_MAX);
 	codefs_filter(&ui->defs, allow, n_allow);
 	if (ui->defs.n == 0) ui->empty = true;
 	else load_current(ui);
+	find_own(ui);
 }
 
 static void keep(coreopts_ui *ui, int i)
@@ -98,6 +132,7 @@ static void keep(coreopts_ui *ui, int i)
 		db_set_str(db_lib(), key, ui->cur[i]);
 	plat_coreopts_invalidate();
 	plat_resident_line("SETOPT\tkey=%s\tvalue=%s", o->key, ui->cur[i]);
+	find_own(ui);
 }
 
 void coreopts_ui_init(coreopts_ui *ui, const char *tag, const char *core)
@@ -131,8 +166,9 @@ int coreopts_ui_rows(coreopts_ui *ui, menu_row *rows, int max)
 		return n;
 	}
 
-	/* Options only: no rule/note footer. The row's label is already the
-	 * option's words; a pinned caption that repeated them said nothing. */
+	/* Options, then Reset Core Settings: no rule/note footer. The row's
+	 * label is already the option's words; a pinned caption that repeated
+	 * them said nothing. */
 	for (i = 0; i < ui->defs.n && n < max; i++) {
 		codef *o = &ui->defs.opt[i];
 		int v, k;
@@ -154,6 +190,10 @@ int coreopts_ui_rows(coreopts_ui *ui, menu_row *rows, int max)
 		};
 		n++;
 	}
+	/* Last, as Cheats' Turn All Off is: live while some option has a pick
+	 * of the player's, quiet otherwise, as Reset Buttons is; no value and
+	 * no choices, so A is the page's, which asks first (11.65) */
+	if (n < max) rows[n++] = (menu_row){ T(S_SYSMENU_CORE_SETTINGS_RESET), NULL, ui->own };
 	return n;
 }
 
@@ -181,10 +221,50 @@ bool coreopts_ui_key(coreopts_ui *ui, in_button key, int sel)
 	return true;
 }
 
+bool coreopts_ui_is_reset(const coreopts_ui *ui, int sel)
+{
+	return ui && !ui->empty && sel == ui->defs.n;
+}
+
+int coreopts_ui_reset(coreopts_ui *ui)
+{
+	const char *keys[CODEFS_MAX];
+	int i, n, gone;
+
+	if (!ui || ui->empty) return 0;
+	for (i = 0; i < ui->defs.n; i++) {
+		codef *o = &ui->defs.opt[i];
+		const char *key = o->key;
+		/* What the game gets with no row (keep's rule): ZyperOS's default
+		 * where it gives one the core offers, else the core's own */
+		const char *zy = plat_coreopt_default(ui->tag, o->key);
+		const char *core = o->deflt[0] ? o->deflt : (o->nvals > 0 ? o->vals[0] : "");
+		const char *to = zy && codef_value_index(o, zy) >= 0 ? zy : core;
+		const bool had = coreopts_own(db_lib(), ui->tag, &key, 1) > 0;
+
+		if (!to[0]) continue;
+		/* Sent where it changes, and where a row of the player's went: the
+		 * core runs what that row said, whatever the page showed */
+		if (had || strcmp(ui->cur[i], to)) {
+			plat_resident_line("SETOPT\tkey=%s\tvalue=%s", o->key, to);
+			fprintf(stderr, "coreopts: %s back to %s\n", o->key, to);
+		}
+		snprintf(ui->cur[i], sizeof ui->cur[i], "%s", to);
+	}
+	n = opt_keys(ui, keys);
+	gone = coreopts_reset(db_lib(), ui->tag, keys, n);
+	plat_coreopts_invalidate();
+	find_own(ui);
+	fprintf(stderr, "coreopts: Reset Core Settings, %d rows of %s forgotten\n", gone, ui->tag);
+	return gone;
+}
+
 typedef struct {
-	coreopts_ui  ui;
-	SDL_Texture *bg;
-	bool         quit;
+	coreopts_ui       ui;
+	SDL_Texture      *bg;
+	const char       *name;   /* the system's, for the question */
+	const menu_style *st;
+	bool              quit;
 } cop_page;
 
 static int cop_build(void *ctx, menu_row *rows, int max, const char **heading)
@@ -199,7 +279,6 @@ static menu_result cop_key(app *a, void *ctx, in_button key, int sel)
 {
 	cop_page *pg = ctx;
 
-	(void)a;
 	/* X is Quit here too, as from any row of the in-game menu this page
 	 * opened from (DESIGN.md 11.28, gm_x_row): heard as A is, and done by
 	 * the menu's own Quit once the page has closed */
@@ -207,6 +286,16 @@ static menu_result cop_key(app *a, void *ctx, in_button key, int sel)
 		uisound_play(DS_SOUND_ACCEPT);
 		pg->quit = true;
 		return MENU_DONE;
+	}
+	/* Reset Core Settings asks first, on Cancel, as Reset Buttons does
+	 * (11.3's question): every game of the system loses its picks */
+	if (key == IN_ACCEPT && coreopts_ui_is_reset(&pg->ui, sel)) {
+		char q[512];
+
+		if (!pg->ui.own) return MENU_STAY;
+		cq_text(CQ_COREOPTS_RESET, q, sizeof q, pg->name);
+		if (confirm_ask_over(a, CQ_COREOPTS_RESET, q, pg->st, pg)) coreopts_ui_reset(&pg->ui);
+		return MENU_STAY;
 	}
 	coreopts_ui_key(&pg->ui, key, sel);
 	return MENU_STAY;
@@ -227,7 +316,7 @@ static menu_result cop_power(app *a, void *ctx)
 	return MENU_DONE;
 }
 
-bool coreopts_page(app *a, const char *tag, const char *core, SDL_Texture *bg)
+bool coreopts_page(app *a, const system_cfg *s, SDL_Texture *bg)
 {
 	/* On the heap: with libretro's 128 values an option (CODEFS_VALUES_MAX)
 	 * the page's state is some 370 KB */
@@ -236,8 +325,10 @@ bool coreopts_page(app *a, const char *tag, const char *core, SDL_Texture *bg)
 	bool quit;
 
 	if (!pg) return false;
-	coreopts_ui_init(&pg->ui, tag, core);
+	coreopts_ui_init(&pg->ui, s->tag, s->core);
 	pg->bg = bg;
+	pg->name = s->name;
+	pg->st = &st;
 
 	memset(&st, 0, sizeof st);
 	st.fixed_w = gm_width(a);
@@ -253,6 +344,70 @@ bool coreopts_page(app *a, const char *tag, const char *core, SDL_Texture *bg)
 	free(pg);
 	if (quit) fprintf(stderr, "coreopts: X on the page, Quit\n");
 	return quit;
+}
+
+/* ---- with no game running (DESIGN.md 11.65) ---------------------------- */
+
+int coreopts_shelf_picks(const system_cfg *s, char (*picks)[COREOPTS_KEY], int max)
+{
+	char others[8][CFG_STR], alt[CFG_STR];
+	const char *op[8];
+	int i, k = 0, n;
+
+	if (!s || !s->core[0] || !strncmp(s->core, "run:", 4)) return 0;
+	/* The shelf's other cores with options: its Core row's other choices,
+	 * a program of its own ("run:") not among them */
+	n = core_offered_count(s);
+	for (i = 0; i < n && k < 8; i++)
+		if (core_offered_at(s, i, alt, sizeof alt) && strcmp(alt, s->core) && strncmp(alt, "run:", 4)) {
+			snprintf(others[k], sizeof others[k], "%s", alt);
+			op[k] = others[k];
+			k++;
+		}
+	return coreopts_core_picks(db_lib(), s->tag, s->core, op, k, picks, max);
+}
+
+/* The picks forgotten, so each option goes back to what the game gets with
+ * no row, as coreopts_ui_reset does with no core to send them to: its next
+ * game is sent the defaults */
+static int forget(const system_cfg *s, char (*picks)[COREOPTS_KEY], int n)
+{
+	const char *keys[COREOPTS_PICKS];
+	int i, gone;
+
+	for (i = 0; i < n && i < COREOPTS_PICKS; i++) keys[i] = picks[i];
+	gone = coreopts_reset(db_lib(), s->tag, keys, i);
+	plat_coreopts_invalidate();
+	fprintf(stderr, "coreopts: Reset Core Settings with no game, %d rows of %s (%s) forgotten\n",
+	        gone, s->tag, s->core);
+	return gone;
+}
+
+bool coreopts_shelf_reset(app *a, const system_cfg *s)
+{
+	static char picks[COREOPTS_PICKS][COREOPTS_KEY];
+	char q[512];
+	int n = coreopts_shelf_picks(s, picks, COREOPTS_PICKS);
+
+	if (n <= 0) return false;
+	cq_text(CQ_COREOPTS_RESET_SHELF, q, sizeof q, s->name);
+	if (!confirm_ask(a, CQ_COREOPTS_RESET_SHELF, q)) return false;
+	return forget(s, picks, n) > 0;
+}
+
+bool coreopts_start_failed(app *a, const system_cfg *s)
+{
+	static char picks[COREOPTS_PICKS][COREOPTS_KEY];
+	char q[512];
+	int n = coreopts_shelf_picks(s, picks, COREOPTS_PICKS);
+
+	if (!coreopts_start_asks(db_lib(), s->tag, s->core, picks, n)) return false;
+	fprintf(stderr, "coreopts: %s ended before its first frame with %d picks of %s: asked\n",
+	        s->core, n, s->tag);
+	cq_text(CQ_COREOPTS_START, q, sizeof q, s->name);
+	if (confirm_ask(a, CQ_COREOPTS_START, q)) forget(s, picks, n);
+	else coreopts_start_kept(db_lib(), s->tag, s->core, picks, n);
+	return true;
 }
 
 /* Host shots only: load the fixture cache so the page can be drawn without
@@ -273,6 +428,7 @@ static void gather_shot(coreopts_ui *ui)
 	codefs_filter(&ui->defs, allow, n_allow);
 	if (ui->defs.n == 0) ui->empty = true;
 	else load_current(ui);
+	find_own(ui);
 }
 
 void coreopts_shot_draw(app *a, int row)

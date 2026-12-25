@@ -27,10 +27,23 @@ stage() {
 
 # A Brick that ran TrimUI's firmware has its clock in 2076: that firmware kept
 # the RTC's year from another base (2026 as 56), which this kernel reads as
-# 2076. Set once, on a fresh card's first boot, to when this system was built:
-# near enough until Wi-Fi or Date & Time puts it right, and kept from then on
+# 2076. Set once to when this system was built: near enough until Wi-Fi or
+# Date & Time puts it right, and kept from then on. At any start whose clock
+# reads past 2070, not only the one that makes the games partition: ZyperOS
+# Installer can make that partition itself, and then no start here does.
+# The RTC's seconds read with a builtin, so a start with a good clock pays
+# for no process (date's, as before, where there is no RTC to read):
+# 3155760000 is 2070-01-01. RTC overrides it for a check.
+RTC=${RTC:-/sys/class/rtc/rtc0/since_epoch}
+clock_wrong() {
+	local now=
+	[ "$BUILT" -gt 0 ] || return 1
+	[ -r "$RTC" ] && read -r now < "$RTC" || now=$(date -u +%s)
+	case $now in '' | *[!0-9]*) return 1 ;; esac
+	[ "$now" -ge 3155760000 ]
+}
 clock_once() {
-	[ "$BUILT" -gt 0 ] && [ "$(date +%Y)" -gt 2070 ] || return 0
+	clock_wrong || return 0
 	date -u -s "@$BUILT" > /dev/null && hwclock -w -u &&
 		echo "datapart: the clock read after 2070; set to $(date -u)" > /dev/kmsg
 }
@@ -45,13 +58,20 @@ clock_once() {
 # cardcheck.sh tells the splash its process and how much the card's last
 # check measured, which it keeps on the boot partition (GPT name boot). Run
 # in the background and waited for, only so its process is known.
+#
+# `repair DEV refused`: the same repair for a partition the kernel would not
+# mount (games_mount, below), whatever its flag says.
 CARDCHECK=${CARDCHECK:-/usr/share/splash/cardcheck.sh}
 repair() {
 	local t0 t1 rest rc pid cc=
-	state=$(od -An -tu1 -j106 -N1 $1)
-	[ $(( state & 2 )) -eq 0 ] && return
+	if [ "$2" = refused ]; then
+		echo "datapart: $1: the kernel would not mount it; checking it" > ${KMSG:-/dev/kmsg}
+	else
+		state=$(od -An -tu1 -j106 -N1 $1)
+		[ $(( state & 2 )) -eq 0 ] && return
+		echo "datapart: $1 was not unmounted cleanly; checking it" > ${KMSG:-/dev/kmsg}
+	fi
 	stage C3
-	echo "datapart: $1 was not unmounted cleanly; checking it" > /dev/kmsg
 	[ -r $CARDCHECK ] && . $CARDCHECK && cardcheck_begin $1 "$(part boot)" && cc=1
 	read -r t0 rest < /proc/uptime
 	fsck.exfat -p $1 > /dev/null 2>&1 &
@@ -59,9 +79,22 @@ repair() {
 	[ -n "$cc" ] && cardcheck_ask $pid $t0
 	wait $pid
 	rc=$?
-	echo "datapart: fsck.exfat finished with status $rc" > /dev/kmsg
+	echo "datapart: fsck.exfat finished with status $rc" > ${KMSG:-/dev/kmsg}
 	read -r t1 rest < /proc/uptime
 	[ -n "$cc" ] && cardcheck_end $rc $t0 $t1
+}
+
+# The games partition mounted, as the Pixel 2's datapart's mount_data does:
+# one the kernel refuses though nothing marked it as not unmounted cleanly is
+# damaged in its own records (a computer that wrote on clusters its bitmap
+# called free, a fault the flag never saw), so it is repaired as a dirty one
+# is, then mounted; what the repair could not mend stays unmounted, as
+# before. ZyperOS cannot start without it, and it is ZyperOS's own.
+games_mount() {
+	mount -t exfat -o noatime $1 $SDCARD && return 0
+	echo "datapart: $1 would not mount" > ${KMSG:-/dev/kmsg}
+	repair $1 refused
+	mount -t exfat -o noatime $1 $SDCARD
 }
 
 # A card partition's device, by its GPT name
@@ -118,16 +151,16 @@ games_create() {
 
 start() {
 	mkdir -p $SDCARD
+	clock_once
 	games=$(part zyperos)
 	if [ -z "$games" ]; then
-		clock_once
 		stage C2
 		games=$(games_create)
 	fi
 	if [ -n "$games" ]; then
 		repair $games
 		stage C1
-		mount -t exfat -o noatime $games $SDCARD
+		games_mount $games
 		[ -f /tmp/games-new ] && touch $SDCARD/.metadata_never_index
 		# The kernel's random numbers ready at once, as on the Pixel: last
 		# boot's seed from the card, and a fresh one written for the next.

@@ -257,38 +257,52 @@ for name in $(kernel_handhelds); do
 	device "$name$of" $configs -- "$pkgs" $blibs
 done
 
-# Mesa's own libraries among them (package mesa3d-px2, the Pixel 2's, the
-# R36S's and QEMU's) are only there when its meson options build them:
-# libGLESv1_CM gles1, libGLESv2 gles2, libEGL egl, libgbm gbm, each
-# "-D<option>=enabled" in the device's build of it (MESA3D_PX2_CONF_OPTS, not
-# the build machine's HOST_ one). 1.1.1's had -Dgles1=disabled, so no
-# libGLESv1_CM.so.1, and Return to Castle Wolfenstein, an OpenGL ES 1.1 port,
-# got no context at any mode ("Couldn't get a visual", an R36S).
+# Mesa's libraries among them (package mesa3d-px2, the Pixel 2's, the R36S's,
+# the G350's and QEMU's), and libglvnd's in front of it, are only there when
+# Mesa's meson options build what they need: libGLESv1_CM gles1, libGLESv2
+# gles2, libEGL egl, libgbm gbm, libOpenGL opengl, each "-D<option>=enabled"
+# ("-Dopengl=true") in the device's build of it (MESA3D_PX2_CONF_OPTS, not
+# the build machine's HOST_ one). libglvnd's libEGL, libGLES* and libOpenGL
+# only send each call on to Mesa, so for theirs Mesa is built as libglvnd's
+# vendor too (-Dglvnd=enabled where the image has libglvnd: libEGL_mesa and
+# its 50_mesa.json). 1.1.1's had -Dgles1=disabled, so no libGLESv1_CM.so.1,
+# and Return to Castle Wolfenstein, an OpenGL ES 1.1 port, got no context at
+# any mode ("Couldn't get a visual", an R36S). Until 1.1.2 none had libglvnd,
+# so no libOpenGL.so.0, and a port that asked SDL for desktop OpenGL got an
+# OpenGL ES 2.0 context from SDL2's KMSDRM, which made the window with ES
+# when it found no library for desktop GL.
 MESA_MK=$P/package/mesa3d-px2/mesa3d-px2.mk
 BL=$P/board/px2/ports-libs.txt
-# mesa_built MK LIST: each of LIST's mesa3d-px2 libraries built by MK's options
+# mesa_built MK LIST: each of LIST's mesa3d-px2 and libglvnd libraries built
+# by MK's options
 mesa_built() {
 	opts=$(sed -n '/^MESA3D_PX2_CONF_OPTS = /,/^$/p' "$1")
 	[ -n "$opts" ] || { echo "  FAIL $1 has no MESA3D_PX2_CONF_OPTS"; return; }
 	grep -v '^[[:space:]]*#' "$2" | while read -r so pkg opt who; do
-		[ "$pkg" = mesa3d-px2 ] || continue
+		case $pkg in mesa3d-px2 | libglvnd) ;; *) continue ;; esac
 		case $so in
-		libGLESv1_CM.*) m=gles1 ;;
-		libGLESv2.*) m=gles2 ;;
-		libEGL.*) m=egl ;;
-		libgbm.*) m=gbm ;;
+		libGLESv1_CM.*) m=-Dgles1=enabled ;;
+		libGLESv2.*) m=-Dgles2=enabled ;;
+		libEGL.*) m=-Degl=enabled ;;
+		libgbm.*) m=-Dgbm=enabled ;;
+		libOpenGL.*) m=-Dopengl=true ;;
 		*) echo "  FAIL $so: no word here of which of Mesa's options builds it"; continue ;;
 		esac
-		printf '%s\n' "$opts" | grep -q -- "-D$m=enabled" ||
-			echo "  FAIL $so needs -D$m=enabled in $1's MESA3D_PX2_CONF_OPTS ($who)"
+		printf '%s\n' "$opts" | grep -q -- "$m" ||
+			echo "  FAIL $so needs $m in $1's MESA3D_PX2_CONF_OPTS ($who)"
+		[ "$pkg" = libglvnd ] || continue
+		# Mesa as libglvnd's vendor, where the image has libglvnd
+		sed -n '/^ifeq ($(BR2_PACKAGE_LIBGLVND),y)$/,/^else$/p' "$1" |
+			grep -q '^MESA3D_PX2_CONF_OPTS += -Dglvnd=enabled$' ||
+			echo "  FAIL $so is libglvnd's, and $1 does not build Mesa as its vendor (-Dglvnd=enabled with BR2_PACKAGE_LIBGLVND) ($who)"
 	done
 }
 out=$(mesa_built "$MESA_MK" "$BL")
-nm=$(grep -v '^[[:space:]]*#' "$BL" | awk '$2 == "mesa3d-px2"' | grep -c .)
+nm=$(grep -v '^[[:space:]]*#' "$BL" | awk '$2 == "mesa3d-px2" || $2 == "libglvnd"' | grep -c .)
 if [ -z "$out" ] && [ "$nm" -gt 0 ]; then
-	ok "Mesa's options build each of its $nm libraries the ports load ($BL)"
+	ok "Mesa's options build what each of its and libglvnd's $nm libraries the ports load needs ($BL)"
 else
-	printf '%s\n' "${out:-  FAIL no mesa3d-px2 library in $BL}"
+	printf '%s\n' "${out:-  FAIL no mesa3d-px2 or libglvnd library in $BL}"
 	fails=$((fails + $(printf '%s\n' "${out:-x}" | grep -c .)))
 fi
 # Mesa as 1.1.1 built it, with no OpenGL ES 1: fails on libGLESv1_CM.so.1 alone
@@ -300,7 +314,44 @@ if printf '%s\n' "$out" | grep -q 'libGLESv1_CM.so.1 needs -Dgles1=enabled' &&
 else
 	fail "Mesa with -Dgles1=disabled did not fail on libGLESv1_CM.so.1 alone: $out"
 fi
+# Mesa with no desktop GL: fails on libOpenGL.so.0 alone
+sed 's/-Dopengl=true/-Dopengl=false/' "$MESA_MK" > "$D.mesa.mk"
+out=$(mesa_built "$D.mesa.mk" "$BL")
+if printf '%s\n' "$out" | grep -q 'libOpenGL.so.0 needs -Dopengl=true' &&
+	[ "$(printf '%s\n' "$out" | grep -c FAIL)" -eq 1 ]; then
+	ok "Mesa with no desktop GL (-Dopengl=false): fails on libOpenGL.so.0 alone"
+else
+	fail "Mesa with -Dopengl=false did not fail on libOpenGL.so.0 alone: $out"
+fi
+# Mesa as 1.1.2-rc.2 built it, never libglvnd's vendor: fails on each of
+# libglvnd's libraries the ports load
+grep -v -e '^ifeq ($(BR2_PACKAGE_LIBGLVND),y)$' -e '^MESA3D_PX2_CONF_OPTS += -Dglvnd=enabled$' \
+	"$MESA_MK" > "$D.mesa.mk"
+out=$(mesa_built "$D.mesa.mk" "$BL")
+nv=$(grep -v '^[[:space:]]*#' "$BL" | awk '$2 == "libglvnd"' | grep -c .)
+if [ "$(printf '%s\n' "$out" | grep -c 'is libglvnd.s, and .* does not build Mesa as its vendor')" -eq "$nv" ] &&
+	[ "$(printf '%s\n' "$out" | grep -c FAIL)" -eq "$nv" ] && [ "$nv" -gt 0 ]; then
+	ok "Mesa never built as libglvnd's vendor (1.1.2-rc.2's): fails on each of libglvnd's $nv"
+else
+	fail "Mesa never built as libglvnd's vendor did not fail on each of libglvnd's $nv: $out"
+fi
 rm -f "$D.mesa.mk"
+# The R36S's config as 1.1.2-rc.2 had it, with no libglvnd: fails on each of
+# libglvnd's libraries the ports load, libOpenGL.so.0 among them
+mkdir -p "$D.rc2"
+grep -v '^BR2_PACKAGE_LIBGLVND=y$' "$P/configs/r36s_defconfig" > "$D.rc2/r36s_defconfig"
+before=$fails
+device "the R36S as on 1.1.2-rc.2" "$D.rc2/r36s_defconfig" "$P/board/zyperos/zyperos.config" \
+	"$P/board/zyperos/ports.config" "$P/board/r36s/r36s.config" -- - "$BL" > "$D.rc2/out" 2>&1
+fails=$before
+if [ "$(grep -c 'needs BR2_PACKAGE_LIBGLVND=y' "$D.rc2/out")" -eq "$nv" ] &&
+	grep -q 'libOpenGL.so.0 needs BR2_PACKAGE_LIBGLVND=y' "$D.rc2/out" &&
+	[ "$(grep -c FAIL "$D.rc2/out")" -eq "$nv" ]; then
+	ok "the R36S's config as 1.1.2-rc.2 had it (no libglvnd): fails on each of libglvnd's $nv, libOpenGL.so.0 among them"
+else
+	fail "the R36S's config with no libglvnd did not fail on libglvnd's $nv alone: $(cat "$D.rc2/out")"
+fi
+rm -rf "$D.rc2"
 
 # The fragments as 1.1.1-rc.7 had them: the Brick's alone, with no pgrep or
 # pkill, fails on those two and names them; the Pixel 2's had both
@@ -325,6 +376,18 @@ if printf '%s\n' "$out" | grep -q 'pgrep needs CONFIG_PGREP=y' &&
 	ok "a fragment after the ports' one turning pgrep off: fails on pgrep alone"
 else
 	fail "a fragment turning pgrep off after the ports' one: $out"
+fi
+# The applets are there and the options the ports' scripts give them are not,
+# Buildroot's own config: fails on each. Nothing in an image shows these: the
+# command is in it, and answers "unrecognized: -delete" or "short read"
+printf '# CONFIG_FEATURE_FIND_DELETE is not set\n# CONFIG_FEATURE_TAR_AUTODETECT is not set\n' > "$D.rc7/off.fragment"
+out=$(applets brick "$D.rc7/off_defconfig")
+if printf '%s\n' "$out" | grep -q 'find needs CONFIG_FEATURE_FIND_DELETE=y' &&
+	printf '%s\n' "$out" | grep -q 'tar needs CONFIG_FEATURE_TAR_AUTODETECT=y' &&
+	[ "$(printf '%s\n' "$out" | grep -c FAIL)" -eq 2 ]; then
+	ok "find without -delete and tar that opens no compressed file by itself, Buildroot's own: fails on both"
+else
+	fail "a fragment turning find's -delete and tar's autodetect off: $out"
 fi
 rm -rf "$D.rc7" "$D.sp"
 
@@ -614,6 +677,26 @@ else
 	fail "the Brick's 1.1.1 without zstd, libpulse and libsndfile: exit $s, $out"
 fi
 
+# And what 1.1.2's lacked on every handheld: what PortMaster's own programs
+# load and no image had (tools/portlibs-census.py): Armagetron Advanced,
+# FreeCiv and Pokemon Reborn each stopped at one of them on the Pixel 2
+cp -R "$D/full" "$D/v112"
+census="libSDL2_net-2.0.so.0 libSDL2_gfx-1.0.so.0 libpixman-1.so.0 libcairo.so.2 libxml2.so.2 libfontconfig.so.1"
+for so in $census; do
+	grep -q "^$so " "$D/names" || fail "$so is not in $LIST: PortMaster's ports load it (tools/portlibs-census.py)"
+	rm -f "$D/v112/usr/lib/$so" "$D/v112/usr/lib/$so.real"
+done
+out=$(sh "$LIBS" "$D/v112" 2>&1)
+s=$?
+if [ "$s" -eq 1 ] && [ "$(printf '%s\n' "$out" | grep -c 'is not in the image')" -eq 6 ] &&
+	printf '%s\n' "$out" | grep -q 'libxml2.so.2 is not in the image (libxml2-compat, BR2_PACKAGE_LIBXML2_COMPAT): Armagetron Advanced' &&
+	printf '%s\n' "$out" | grep -q 'libSDL2_gfx-1.0.so.0 is not in the image (sdl2_gfx, BR2_PACKAGE_SDL2_GFX): 13 ports, FreeCiv' &&
+	printf '%s\n' "$out" | grep -q 'libpixman-1.so.0 is not in the image (pixman, BR2_PACKAGE_PIXMAN): RPG Maker'; then
+	ok "an image without what PortMaster's own programs load (1.1.2's): fails on those six, libxml2.so.2 (Armagetron Advanced), libSDL2_gfx-1.0.so.0 (FreeCiv) and libpixman-1.so.0 (Pokemon Reborn) among them"
+else
+	fail "an image without what PortMaster's own programs load: exit $s, $out"
+fi
+
 # And what 1.1.2-rc.1 lacked on every handheld: ICU, which PortMaster's .NET
 # runtime loads (Stardew Valley Mainline: "Couldn't find a valid ICU package
 # installed on the system"), all three libraries of it
@@ -645,6 +728,32 @@ if [ -L "$f" ] && [ "$s" -eq 1 ] && [ "$(printf '%s\n' "$out" | grep -c 'BusyBox
 	ok "an image whose grep is BusyBox's (1.1.2-rc.1's): fails on grep alone"
 else
 	fail "an image whose grep is BusyBox's: exit $s, $out"
+fi
+# And what 1.1.2 lacked on every handheld, for the port stores people put on
+# the Ports shelf, whose installers are shell scripts written for firmwares
+# that have all three: stat (a download's size read as 0, so every download
+# "failed"; the card's own device not found, so no game could be installed),
+# 7-Zip (their catalogs' packages are .7z) and Info-ZIP's unzip (BusyBox's
+# says "unrecognized option: Z" to "unzip -Z1", a package's list of files).
+# And tac, with which one of them puts the clocks it raised back
+cp -R "$D/full" "$D/v112cmds"
+for c in stat tac 7z 7za 7zr; do
+	grep -qx "$c" "$D/cmdnames" || fail "$c is not in $CMDS: the port stores' installers run it"
+	rm -f "$(cmdpath "$D/v112cmds" "$c")"
+done
+grep -qx 'unzip unzip' "$D/cmdpkgs" || fail "unzip is not in $CMDS as Info-ZIP's (package unzip): the port stores need unzip -Z1"
+f=$(cmdpath "$D/v112cmds" unzip)
+rm -f "$f"
+ln -s "$(dirname "$f" | sed -e "s#^$D/v112cmds/##" -e 's#[^/]*#..#g')/bin/busybox" "$f"
+out=$(sh "$LIBS" "$D/v112cmds" 2>&1)
+s=$?
+if [ "$s" -eq 1 ] && [ "$(printf '%s\n' "$out" | grep -c 'is not in the image')" -eq 5 ] &&
+	printf '%s\n' "$out" | grep -q 'the command stat is not in the image (busybox, CONFIG_STAT)' &&
+	printf '%s\n' "$out" | grep -q 'the command 7z is not in the image (7zip, BR2_PACKAGE_7ZIP)' &&
+	printf '%s\n' "$out" | grep -q "the command unzip in the image is BusyBox's, not unzip's (BR2_PACKAGE_UNZIP)"; then
+	ok "an image without stat, tac and 7-Zip and with BusyBox's unzip (1.1.2's): fails on those, stat, 7z and unzip among them"
+else
+	fail "an image without stat, tac and 7-Zip and with BusyBox's unzip: exit $s, $out"
 fi
 # A BusyBox applet of BusyBox's own (pgrep) stays a link and passes
 if [ -L "$(cmdpath "$D/full" "$clink")" ] && sh "$LIBS" "$D/full" > /dev/null 2>&1; then
@@ -693,6 +802,76 @@ if [ "$s" -eq 2 ]; then ok "a list of no Python module: an error"; else fail "a 
 out=$(sh "$LIBS" "$D/no-such-root" 2>&1)
 s=$?
 if [ "$s" -eq 2 ]; then ok "no root folder: an error"; else fail "no root folder: exit $s, $out"; fi
+
+# The 32-bit ARM libraries (plastron's lib32), for PortMaster's 32-bit
+# ports: no image had the armhf loader or any library for it before
+# 1.1.2, and every armhf port stopped at its start ("box86: cannot execute:
+# required file not found", Shovel Knight on the R36S's 1.1.1). Their list
+# (board/zyperos/ports-libs-armhf.txt): each option set in the build that
+# makes them (configs/lib32_defconfig); the RK3326 handhelds' systems take
+# them (board/zyperos/ports-lib32.config in their flavor, BR2_PACKAGE_LIB32
+# set there), the A133 and A523 ones, whose GPU drivers are closed 64-bit
+# ones, do not, and neither does an image that runs no ports (no HAS_PORTS=1
+# in its sd/<device>/device.sh: the RG35XX SP's), whatever its GPU driver
+echo "the 32-bit ARM libraries:"
+L32=$P/board/zyperos/ports-libs-armhf.txt
+C32=$P/configs/lib32_defconfig
+F32=zyperos/ports-lib32.config
+[ -f "$L32" ] || fail "no $L32"
+[ -f "$C32" ] || fail "no $C32"
+n32=0
+while read -r so pkg opt who; do
+	case $so in '' | '#'*) continue ;; esac
+	n32=$((n32 + 1))
+	[ -n "$who" ] || fail "$L32: $so says no one who loads it"
+	[ "$opt" = - ] || grep -q "^$opt=y" "$C32" || fail "$so: $opt is not set in $C32 ($pkg): $who"
+done < "$L32"
+[ "$n32" -gt 0 ] && ok "$n32 32-bit libraries, each option set in configs/lib32_defconfig" || fail "$L32 lists no library"
+grep -qx 'BR2_PACKAGE_LIB32=y' "$P/board/$F32" || fail "$F32 does not set BR2_PACKAGE_LIB32"
+for flavor in "$P"/board/*/*.flavor; do
+	frags=$(sed -n 's/^FRAGMENTS=//p' "$flavor")
+	dev=$(sed -n 's/^DEVICE=//p' "$flavor")
+	defc=$(sed -n 's/^DEFCONFIG=//p' "$flavor")
+	[ -n "$dev" ] || continue
+	case " $frags " in *" $F32 "*) has=1 ;; *) has= ;; esac
+	if ! grep -Eq '^HAS_PORTS=1([[:space:]]|$)' "sd/$dev/device.sh" 2>/dev/null; then
+		[ -z "$has" ] && ok "$dev runs no ports (sd/$dev/device.sh): none" ||
+			fail "$dev's flavor ($flavor) takes $F32, but it runs no ports (sd/$dev/device.sh)"
+	elif grep -q '^BR2_PACKAGE_MESA3D_PX2=y' "$P/configs/$defc"; then
+		[ -n "$has" ] && ok "$dev (Mesa's Panfrost, an RK3326): the 32-bit libraries" ||
+			fail "$dev's flavor ($flavor) has no $F32: its 32-bit ports find no loader"
+	else
+		[ -z "$has" ] && ok "$dev (no 32-bit build of its GPU driver): none" ||
+			fail "$dev's flavor ($flavor) takes $F32, but no 32-bit build of its GPU driver exists"
+	fi
+done
+# And plastron's release check: a root with the armhf loader and every one
+# of them in /usr/lib32 passes and counts them; one gone fails and names
+# it; a root without the loader is not asked for them
+cp -R "$D/full" "$D/armhf"
+mkdir -p "$D/armhf/lib" "$D/armhf/usr/lib32/gbm" "$D/armhf/usr/lib32/ladspa"
+: > "$D/armhf/lib/ld-linux-armhf.so.3"
+grep -v '^[[:space:]]*#' "$L32" | awk 'NF { print $1 }' > "$D/names32"
+while read -r so; do : > "$D/armhf/usr/lib32/$so"; done < "$D/names32"
+if out=$(sh "$LIBS" "$D/armhf" 2>&1) && printf '%s\n' "$out" | grep -q "all $n32 32-bit libraries"; then
+	ok "a root with the armhf loader and all $n32 in /usr/lib32: passes"
+else
+	fail "a root with the armhf loader and all its libraries: $out"
+fi
+rm -f "$D/armhf/usr/lib32/libSDL2-2.0.so.0"
+out=$(sh "$LIBS" "$D/armhf" 2>&1)
+s=$?
+if [ "$s" -eq 1 ] && [ "$(printf '%s\n' "$out" | grep -c 'is not in the image')" -eq 1 ] &&
+	printf '%s\n' "$out" | grep -q "the 32-bit libSDL2-2.0.so.0 is not in the image's /usr/lib32 (sdl2, BR2_PACKAGE_SDL2"; then
+	ok "the 32-bit SDL2 gone: fails and names it"
+else
+	fail "the 32-bit SDL2 gone: exit $s, $out"
+fi
+if out=$(sh "$LIBS" "$D/full" 2>&1) && ! printf '%s\n' "$out" | grep -q '32-bit'; then
+	ok "a root without the armhf loader (the A133 and A523 handhelds'): not asked for them"
+else
+	fail "a root without the armhf loader: $out"
+fi
 
 rm -rf "$D" "$D.list" "$D.cmds" "$D.py" "$D.dev" "$D.board"
 if [ "$fails" -gt 0 ]; then

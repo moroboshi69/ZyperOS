@@ -34,7 +34,7 @@ run_env() {
 	ZYPEROS_HEADLESS=1 SDL_VIDEODRIVER=dummy SDL_RENDER_DRIVER=software \
 	ZYPEROS_ROOT="$D/root" ZYPEROS_CARD="$D" ZYPEROS_ROMS="$D/Roms" \
 	ZYPEROS_USERDATA="$D/userdata" ZYPEROS_SHARED="$D/shared" ZYPEROS_WEB="$D" \
-	ZYPEROS_FONT=res/fonts/menu.ttf "$@"
+	ZYPEROS_FONT=design/fonts/menu.ttf "$@"
 }
 
 # The tutorial would wait for buttons before the shelf
@@ -69,7 +69,11 @@ start 1
 has 1 "saved library: none to use" && ok "none to use at first" || bad "no 'none to use' line"
 has 1 "saved library: the card is as the shelves show it" && ok "the check agrees" || bad "no check line"
 [ -s "$D/userdata/saved-library" ] && ok "the file is written" || bad "no saved-library file"
-grep -q "^game	Zelda.nes	Zelda	0$" "$D/userdata/saved-library" && ok "with its games" || bad "Zelda.nes not in the file"
+# Each game with its added time (Recently Added's, src/savedlib.h): its
+# file's, read off the card by the check after the start, not before it
+zt=$(stat -f %m "$D/Roms/NES/Zelda.nes" 2>/dev/null || stat -c %Y "$D/Roms/NES/Zelda.nes")
+grep -q "^game	Zelda.nes	Zelda	0	$zt$" "$D/userdata/saved-library" &&
+	ok "with its games, each with its added time" || bad "Zelda.nes not in the file with its added time ($zt)"
 
 echo "a start from the saved library, the card unchanged"
 start 2

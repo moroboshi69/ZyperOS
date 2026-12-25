@@ -6,8 +6,9 @@ different things:
 1. **The card's ZyperOS folder** (the launcher, Diatom, the cores, the art,
    `launch.sh`): files on the games partition. Built and shipped here.
 2. **The system image** (kernel, root, bootloader): partitions on the card.
-   A design waiting for my approval, at the end. Until it lands, a new
-   system image goes on with the ZyperOS Installer's Update.
+   Two slots on the card, [layer 2](#layer-2-the-system-image-two-slots) below.
+   A card written before the slots gets a new system image with the ZyperOS
+   Installer's Update.
 
 And a third way in for layer 1 (and layer 2 on a card with slots): [over the
 USB cable](#over-the-usb-cable), through the File Transfer page's Settings,
@@ -231,8 +232,12 @@ download it starts (`--channel stable|test`).
   60 an hour for an address without a token (the launcher looks at most
   once in 5 minutes by itself).
 - No list (no network to the API, the hourly limit, an answer cut short):
-  Test offers the latest stable release, and the log says why. Test never
-  offers less than Stable.
+  Test offers the latest stable release when it is newer than the one
+  installed, and the log says why. Test never offers less than Stable. With
+  no list and no newer stable release the look failed (`error`, the reason
+  in the status), never `uptodate`: a candidate may be out, and the page
+  offers Try Again. A 403 from the API (its hourly limit) once made the
+  first looks say "up to date" while a candidate was out.
 - The version compare takes a suffix's numbers as numbers (semver's rule):
   `1.1.1-rc.10` is after `1.1.1-rc.9`, before `1.1.1`.
 - **Back to Stable** steps nothing back. On a candidate newer than the newest
@@ -419,7 +424,7 @@ build.
 | p1 `PX2BOOT`, FAT | 16 MB | 64 MB: `boot.scr`, `bootstate.txt`, `a/Image`, `a/<dtb>`, and `b/` once a system update has written it |
 | p2 root A, squashfs | 80 MB (sector 163840) | 512 MB |
 | p4 root B, squashfs | 592 MB (sector 1212416) | 512 MB, empty on a new card |
-| p3 games, exFAT | 1104 MB (sector 2260992) to the end | made at first boot, after root B |
+| p3 games, exFAT | 1104 MB (sector 2260992) to the end | made by the installer's Erase and install, or at first boot on a card written otherwise, after root B |
 
 - genimage writes root B third, and plastron's
   `board/zyperos/post-image-slots.sh` moves it to the table's fourth entry,
@@ -506,7 +511,15 @@ the page looks again.
 - At the new system's first start, the image's init puts its newer ZyperOS
   folder in through layer 1's switch (staged, `ZyperOS.prev` kept, on
   trial), not by copying over the card's: a system that falls back gets the
-  folder that went with it back too.
+  folder that went with it back too. The room is measured before anything on
+  the card is touched. With no room for a second folder the image's goes over
+  the card's, each file written whole beside the old one and renamed over it,
+  `launch.sh` never missing, and `VERSION` last, so a copy cut short is taken
+  up at the next start. With no room for that either the card's own ZyperOS
+  starts as before, and the launcher says so (`/tmp/zyperos-no-room`: the
+  version, the KB it needs and the KB free); every start looks again. The same
+  copy puts back a launcher or `systems.cfg` that went missing
+  (`make check-full-card`).
 - **Roll Back** on a card with slots goes to the system in the other slot
   (`rollback`: `slot=<other>`). The older image's start never puts its own
   ZyperOS over a newer one, so the folder is decided here, and the status
@@ -563,7 +576,8 @@ System Update brings them.
   list gets a `closed` line for each file (format 2), signed with the rest.
   The files themselves are never in a release or on ZyperOS's servers: the
   URL is where they are published (Creality's Sonic Pad SDK and Knulli's
-  copy of TrimUI's firmware, on GitHub, at pinned commits). Each is at
+  copies of TrimUI's GPU libraries and firmware, on GitHub, at pinned
+  commits). Each is at
   most 64 MiB: the largest, the Smart Pro S's ARM GPU library, is 47 MiB.
 - **Before the switch.** `zyperos-update`, about to install a system, looks
   at each closed file in `closed/`: one that is not there with its size and

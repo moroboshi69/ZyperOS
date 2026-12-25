@@ -8,6 +8,9 @@
 #   mednafen_vb  Virtual Boy (Beetle VB). Its Makefile's default is no OpenGL;
 #                the buildbot turns it on for a 3D mode a single panel has no
 #                use for.
+#                Patched: mednafen_vb-frame-pitch.patch, its picture's rows not
+#                4096 bytes apart, where every pixel missed the cache (half
+#                of the frame on a small CPU).
 #   vecx         Vectrex. HAS_GPU=0 is its software renderer, the vectors drawn
 #                into the frame on the CPU.
 #
@@ -48,6 +51,16 @@
 #                the dynarec on x86 alone, and on aarch64 would run every
 #                game on the interpreter. Plain C, not patched, so no stamp;
 #                mk/gpsp-check.sh holds the build to its dynarec.
+#   mednafen_supergrafx  PC Engine SuperGrafx (Beetle SuperGrafx), the second
+#                core of the TurboGrafx-16 shelf beside Beetle PCE Fast,
+#                which stays the default (config/systems.cfg): Mednafen's
+#                pce_fast with the SuperGrafx, which Beetle PCE Fast lacks.
+#                The commit ROCKNIX pins, the same source sha256. C++, its
+#                CHD reader libretro-common's own. Not patched, so no stamp.
+#   mednafen_supergrafx_beehive  the same core with Beehive packs (.hive), for
+#                PC Engine CD games (moroboshi69/beetle-supergrafx-beehive, on
+#                the same commit): the shelf's third core. Not patched, so no
+#                stamp.
 #
 # A core's patches are mk/patches/<core>-*.patch, applied in name order to the
 # unpacked source; a core built with any gets its stamp (mk/core-stamp.sh), so
@@ -81,16 +94,24 @@ ONLY=" $* "
 # name | repository | commit | source sha256 | core sha256 | folder the
 # Makefile is in (. for the top) | make arguments
 CORES='
-mednafen_vb|libretro/beetle-vb-libretro|d5ae54c8e23b573a3b34e888b2d48a588027e92c|ccbed557d3f316c9123f81d1ca5357c5f12100bad6aea3326caefca2a1c08189|959ec69963a6c82dc0b5d4764756e89a161703bcaeeff84ed5c215378ad916c6|.|HAVE_OPENGL=0 HAVE_GLES=0 GIT_VERSION=d5ae54c
+mednafen_vb|libretro/beetle-vb-libretro|d5ae54c8e23b573a3b34e888b2d48a588027e92c|ccbed557d3f316c9123f81d1ca5357c5f12100bad6aea3326caefca2a1c08189|2c9234c534126af7d35a276773339079c335a8cf8f67df176e0d46442d4f550a|.|HAVE_OPENGL=0 HAVE_GLES=0 GIT_VERSION=d5ae54c
 vecx|libretro/libretro-vecx|dccff5402a16d1ea7c112095a8e42632bf149506|684808db7e9d3a81647e25e8a7e34df3e0f62ed317df578143055c6536d23a32|cc8dfcab7c79929414f46a2f067729f42d7fbe88ed079c4bf95dfedbedf3b0fa|.|HAS_GPU=0 GIT_VERSION=dccff54 -f Makefile.libretro
 gearcoleco|drhelius/Gearcoleco|063fa52151581b356f466905c74a79f9df8d19d7|00c6e98f504141961aec63bb26c3e8f21533b65f5c91eb489e8565d5856a8baa|4028827a2c9160fbbc5589badc3e4a1acd95dbe60b61a9802a410072b23b5699|platforms/libretro|GIT_VERSION=063fa52
 gambatte|libretro/gambatte-libretro|77f2567d718b8973d02caa2daa8dce4953faf811|45e63bc79390093b78de025172ea289ded139f4ecf1e8072242f34d7dd540338|5ccc7507884f5521bafa9178362ca72ec05108a94ec517f0904983db161da1b8|.|GIT_VERSION=77f2567
 prboom|libretro/libretro-prboom|4849268e7342494193f2bbf2d0128a751cf58da7|36a069cf09053388d719e2694a509cb8d2d152137b66adbef8fccba8373f8879|5acac01568c15e18ce4d590838c20bb86acf5f5bf03f28a394a324b87fe09e74|.|GIT_VERSION=4849268
 snes9x|libretro/snes9x|204ea1c0b851f960cbf223075eb1c25641cb483c|506b07a775401f9357258fdae0fb0638a6e0f82093657d294aa51c046dcee67c|a7a6434d1de91d01725b320f992dac49a1501169ff7dbe6cae56177bb9efeaa4|libretro|GIT_VERSION=204ea1c
 gpsp|libretro/gpsp|5819380c2ffb0900219d700a382ee68c464ebb99|1dfc919966cd58ce1d8f2580041d9bffe2e313d9442260c713ed0286a048a733|35a4971dd3c9685eae2018b688371dc343674b9a4597a87fc60bd92017d9fbea|.|platform=arm64 GIT_VERSION=5819380
+mednafen_supergrafx|libretro/beetle-supergrafx-libretro|9c11dcd213a79d57d2c86313971631af801f2cdc|7fbe720bd6173bac54e76b1f772b11179a3c5aae0f2d6e14f040df71311e2976|68913c2fbdc8f5ec6120185774a9fb1dc7b7d08002a328d85992c75832ba7c0f|.|GIT_VERSION=9c11dcd
+snes9x_beehive|moroboshi69/snes9x-beehive|7b319758be75fddef27b2c3c07baaa4d6957e01a|89d8041b150e4bb5717c66b96b81e6853e39bd7db1bfb8289baa64cf4127b40e|899c9e0146005e87ad99e395606c065fa939608e4b2d66cf3b3207380713f6a4|libretro|GIT_VERSION=7b31975
+genesis_plus_gx_beehive|moroboshi69/genesis-plus-gx-beehive|8ffea7cdfc3b5c4436860cdd39a4180793b32de8|97c160fce493325c19ff0cc495bd458006ce7f68cc9f77e2f99fe2eb7e8e2e0e|17101b3f35c4b5a28c0f88626e70727e781dd8accf2fea806bc6a863bf40f122|.|GIT_VERSION=8ffea7c -f Makefile.libretro
+mednafen_supergrafx_beehive|moroboshi69/beetle-supergrafx-beehive|171ecd7c02010f776794b26474b05e052bcd168d|327a19f8ef7d4f3b6574d3e3bbb8a6e00b80cac4f3dfad68f014d1aee9d26dbe|d76ca1e0d0ee5a41a5d599cf7c1247e5066a34c3f6b2b67c1e54d7288f87c59d|.|GIT_VERSION=171ecd7
 '
 
 if [ -n "$MISSING" ]; then
+	# beehive, the packer for the Beehive cores' .hive packs, is not a core
+	# but goes on the card beside them (mk/build-beehive.sh): every card
+	# build's --missing here brings it too
+	ZYPEROS_VENDOR="$VENDOR" sh "$ROOT/mk/build-beehive.sh" --missing
 	# the libretro cores the shelves name, as mk/payload.sh reads them
 	want=" $(awk -F'|' '$1=="sys"{n=split($4, c, ","); for (i = 1; i <= n; i++) {
 	             gsub(/^[ \t]+|[ \t]+$/,"",c[i]); print c[i] } }' "$ROOT/config/systems.cfg" | sort -u | tr '\n' ' ')"

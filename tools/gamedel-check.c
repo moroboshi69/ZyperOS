@@ -354,7 +354,7 @@ static bool g_keep_saves;
 static bool delete_game(const shelf *s, const char *file, const char *name, gd_why *why,
                         gd_done *done)
 {
-	gd_card card = { roms, saves, states, cheats, g_keep_saves };
+	gd_card card = { roms, saves, states, cheats, g_keep_saves, true };
 	gd_game g = { s->folder, s->tag, s->core, s->exts, file, name, 0 };
 	int n = others_of(s->folder, file, g_others, 256);
 
@@ -456,9 +456,9 @@ static void make_ports(void)
 	    " \"attr\": {\"title\": \"Grand Theft Auto: Vice City\"}}");
 	put("Roms/Ports/gtavc/data.bin", "data");
 	/* A port.json that names PortMaster's folder with a trailing dot, which
-	 * the card's exFAT can resolve to PortMaster itself; and a folder the
-	 * shelf lists as a game of its own (a disc image at its top) that a
-	 * port's port.json names too */
+	 * the card's exFAT can resolve to PortMaster itself; and a folder of its
+	 * own with a disc image at its top, which is the port's data (Sonic CD's
+	 * SData.bin), never a game of the shelf's */
 	put("Roms/Ports/Sly.sh", "#!/bin/bash\n");
 	put("Roms/Ports/sly/port.json", "{\"items\": [\"sly/\", \"PortMaster./\", \"PortMaster.\", \"disc/\", \"Sly.sh\"]}");
 	put("Roms/Ports/sly/sly.dat", "sly");
@@ -653,6 +653,41 @@ int main(void)
 	        PS1, "Linked (USA)/Linked (USA).m3u", "Linked (USA)", GD_OUTSIDE);
 	refused("a key that climbs out is refused:",
 	        PS1, "../Game Boy/Tetris (World).gb", "Tetris (World)", GD_OUTSIDE);
+
+	/* Its save in the console's folder, its clock in both places and the
+	 * installer's backups go; another game's backup and names that only
+	 * start like one stay */
+	put("Roms/Game Boy/Pokemon Gold.gb", "rom");
+	put("Saves/Game Boy/Pokemon Gold.srm", "save");
+	put("Saves/Game Boy/Pokemon Gold.rtc", "clock");
+	put("Saves/Game Boy/Pokemon Gold.srm.bak", "older");
+	put("Saves/Game Boy/Pokemon Gold.srm.bak3", "oldest");
+	put("Saves/Pokemon Gold.rtc", "flat clock");
+	put("Saves/Pokemon Gold.srm.bak", "flat older");
+	put("shared/.zyperos/Game Boy/Pokemon Gold.gb.1.state.bak", "state older");
+	put("shared/.zyperos/Game Boy/Pokemon Gold.gb.1.bmp.bak", "picture older");
+	put("Saves/Game Boy/Pokemon Gold (Rev 1).srm.bak", "the other's");
+	put("Saves/Game Boy/Pokemon Gold.srm.bak1", "not a backup");
+	put("Saves/Game Boy/Pokemon Gold.srm.bakup", "not a backup");
+	rows_for(GB, "Pokemon Gold.gb", "Pokemon Gold");
+	{
+		static const char *const gone[] = {
+			"Roms/Game Boy/Pokemon Gold.gb",
+			"Saves/Game Boy/Pokemon Gold.srm",
+			"Saves/Game Boy/Pokemon Gold.rtc",
+			"Saves/Game Boy/Pokemon Gold.srm.bak",
+			"Saves/Game Boy/Pokemon Gold.srm.bak3",
+			"Saves/Pokemon Gold.rtc",
+			"Saves/Pokemon Gold.srm.bak",
+			"shared/.zyperos/Game Boy/Pokemon Gold.gb.1.state.bak",
+			"shared/.zyperos/Game Boy/Pokemon Gold.gb.1.bmp.bak",
+			NULL
+		};
+		deleted("its saves in the console's folder, its clock and the installer's backups:",
+		        GB, "Pokemon Gold.gb", "Pokemon Gold", gone, 9);
+		CHECK(there("Saves/Game Boy/Pokemon Gold (Rev 1).srm.bak") &&
+		      there("Saves/Game Boy/Pokemon Gold.srm.bak1") && there("Saves/Game Boy/Pokemon Gold.srm.bakup"));
+	}
 
 	/* 1.0.5: games kept in folders of games (src/shelfdir.h). A game goes
 	 * alone, never the folder it is kept in; a disc set in one goes with its
@@ -917,15 +952,15 @@ int main(void)
 	}
 	{
 		/* Never PortMaster's folder by a name the filesystem would bend onto
-		 * it, never a folder the shelf lists as a game of its own */
+		 * it; a folder with a disc image in it is the port's data and goes
+		 * with it, as PortMaster's own uninstall takes every item */
 		static const char *const gone[] = {
 			"Roms/Ports/Sly.sh", "Roms/Ports/sly/", "Roms/Ports/sly/port.json", "Roms/Ports/sly/sly.dat",
-			NULL
+			"Roms/Ports/disc/", "Roms/Ports/disc/game.iso", NULL
 		};
-		deleted("a port.json naming \"PortMaster.\" and a folder game: neither goes with the port:",
-		        PRT, "Sly.sh", "Sly", gone, 3);
+		deleted("a port.json naming \"PortMaster.\" and a data folder with a disc image: only the data goes:",
+		        PRT, "Sly.sh", "Sly", gone, 4);
 		CHECK(there("Roms/Ports/PortMaster/libs/mono.squashfs"));
-		CHECK(there("Roms/Ports/disc/game.iso"));
 	}
 	refused("PortMaster, which every port runs on, is refused:", PRT, "PortMaster.sh", "PortMaster",
 	        GD_RUNTIME);
@@ -933,7 +968,7 @@ int main(void)
 	        GD_PORT_UNKNOWN);
 	{
 		/* ...but PortMaster's plan is made, folder and all, for its size */
-		gd_card card = { roms, saves, states, cheats, false };
+		gd_card card = { roms, saves, states, cheats, false, true };
 		gd_game g = { PRT->folder, PRT->tag, PRT->core, PRT->exts, "PortMaster.sh", "PortMaster" };
 		int n = others_of(PRT->folder, "PortMaster.sh", g_others, 256);
 		char want[600];

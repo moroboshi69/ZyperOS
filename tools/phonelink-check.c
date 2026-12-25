@@ -55,6 +55,10 @@ int main(void)
 	CHECK(phonelink_is_iphone("05ac", "iPhone"), "an iPhone not seen");
 	CHECK(phonelink_is_iphone("05ac", "iPad"), "an iPad not seen");
 	CHECK(!phonelink_is_iphone("05ac", "Mac"), "a Mac taken for an iPhone");
+	CHECK(!phonelink_is_iphone("05ac", "MacBook Pro"), "a MacBook Pro taken for an iPhone");
+	CHECK(!phonelink_is_iphone("05ac", "MacBook Air"), "a MacBook Air taken for an iPhone");
+	CHECK(!phonelink_is_iphone("05ac", "iMac"), "an iMac taken for an iPhone");
+	CHECK(!phonelink_is_iphone("05ac\n", "MacBook Pro\n"), "a MacBook Pro taken for an iPhone as sysfs reads it");
 	CHECK(!phonelink_is_iphone("18d1", "QCS_KALAMAP-HDK_CID:0437_SN:9C6287A0"), "the Thor taken for an iPhone");
 	CHECK(!phonelink_is_iphone("05ac", NULL), "Apple with no product taken for an iPhone");
 	CHECK(!phonelink_is_iphone(NULL, "iPhone"), "no vendor taken for an iPhone");
@@ -131,6 +135,14 @@ int main(void)
 		CHECK(phonelink_way_out(false, "phone0\t00000000\tF82F2C0A\t0003\t0\t0\t0\t00000000\t0\t0\t0",
 		                        &metered) && metered, "a last line with no newline not read");
 	}
+
+	/* a name server the phone's lease left (Buildroot's DHCP script's marks) */
+	CHECK(phonelink_left("nameserver 10.105.72.88 # phone0\nnameserver 192.168.1.1 # wlan0\n"),
+	      "the phone's name server before Wi-Fi's not seen");
+	CHECK(phonelink_left("nameserver 192.168.1.1 # wlan0\nsearch casa # phone0"), "a last line with no newline not seen");
+	CHECK(!phonelink_left("nameserver 192.168.1.1 # wlan0\n"), "Wi-Fi's taken for the phone's");
+	CHECK(!phonelink_left("nameserver 10.0.0.1 # phone01\n"), "another interface's taken for the phone's");
+	CHECK(!phonelink_left("") && !phonelink_left(NULL), "a name server in no file");
 
 	if (failed) {
 		printf("phonelink-check: %d failed\n", failed);

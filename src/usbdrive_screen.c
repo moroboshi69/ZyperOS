@@ -5,6 +5,8 @@
 #include "aout_route.h"
 #include "app.h"
 #include "card2.h"
+#include "confirmq.h"
+#include "devmode_screen.h"
 #include "ds/layout.h"
 #include "ds/mark.h"
 #include "ds/page.h"
@@ -81,8 +83,11 @@ int usb_ask_tiles(menu_row tiles[4], int what[4], int marks[4], bool dev)
 
 	what[n] = UA_CHARGE; marks[n] = UI_GLYPH_CHARGE;
 	tiles[n++] = (menu_row){ T(S_XFER_TILE_CHARGE_ONLY), NULL, true };
-	what[n] = UA_XFER; marks[n] = UI_GLYPH_TRANSFER;
-	tiles[n++] = (menu_row){ T(S_XFER_TILE_FILE_TRANSFER), NULL, true };
+	/* Web Portal, the File Transfer page in the computer's browser, by the
+	 * name and the globe MENU > USB File Transfer's question gives it (my
+	 * pick in the USB SSH lab, 2026-12-19: one name everywhere) */
+	what[n] = UA_XFER; marks[n] = UI_GLYPH_GLOBE;
+	tiles[n++] = (menu_row){ T(S_XFER_MODE_PORTAL), NULL, true };
 	/* Two to a row (tiles_panel's grid): Charge Only and File Transfer,
 	 * then Flash Drive and, on a development image, Developer (SSH) */
 	if (usb_drive_offered()) {
@@ -119,11 +124,9 @@ int usb_ask_tiles(menu_row tiles[4], int what[4], int marks[4], bool dev)
 #define UD_SPEED_H   80          /* the speed's slot: the title face's line */
 #define UD_TOTAL_CY  488
 #define UD_TOTAL_H   48          /* the total's: the meta face's */
-/* The saved pictures: 0.625 of the canvas both ways, 640 x 480 on a 4:3 one
- * (the device's plat_save_screen_hidden makes them so; usbdrive takes a
- * picture's width from its file and the atlas's from its size line) */
-#define UD_SAVE_W    (ZYPEROS_SCREEN_W * 5 / 8)
-#define UD_SAVE_H    480
+/* The saved pictures (usbdrive_screen.h's UD_SAVE_W and UD_SAVE_H): the
+ * canvas at 480 rows, 640 x 480 on a 4:3 one; a place on them in units
+ * (UD_PX) and a length up to the pixel it ends in (UD_PX_UP) */
 
 /* The tokens of a number, as plastron's usbdrive makes them (its
  * drivestat.h): each digit, the mark, the space, a unit, "/s" */
@@ -542,18 +545,18 @@ bool usb_drive_atlas(app *a, const char *raw, const char *txt, FILE *shot)
 	else if (!plat_save_screen_hidden(raw) || !(f = fopen(txt, "w"))) return false;
 	fprintf(f, "zyperos-drive-atlas 2\nsize %d %d\n", UD_SAVE_W, UD_SAVE_H);
 	for (i = 0; i < UD_SLOTS; i++)
-		fprintf(f, "slot %s %d %d %d %d left\n", SLOT[i], slot[i].x0 * 5 / 8, slot[i].y0 * 5 / 8,
-		        slot[i].x1 * 5 / 8, slot[i].y1 * 5 / 8);
+		fprintf(f, "slot %s %d %d %d %d left\n", SLOT[i], UD_PX(slot[i].x0), UD_PX(slot[i].y0),
+		        UD_PX(slot[i].x1), UD_PX(slot[i].y1));
 	/* A cell up to the pixel its width ends in */
 	for (i = 0; i < UT_TOKENS; i++) {
-		fprintf(f, "glyph b%s %d %d %d %d\n", TOKEN[i], bx[i] * 5 / 8, (bcy[i] - UD_SPEED_H / 2) * 5 / 8,
-		        (ud_cell(ft, i) * 5 + 7) / 8, UD_SPEED_H * 5 / 8);
-		fprintf(f, "glyph s%s %d %d %d %d\n", TOKEN[i], (32 + i * 56) * 5 / 8, (248 - UD_TOTAL_H / 2) * 5 / 8,
-		        (ud_cell(fs, i) * 5 + 7) / 8, UD_TOTAL_H * 5 / 8);
+		fprintf(f, "glyph b%s %d %d %d %d\n", TOKEN[i], UD_PX(bx[i]), UD_PX(bcy[i] - UD_SPEED_H / 2),
+		        UD_PX_UP(ud_cell(ft, i)), UD_PX(UD_SPEED_H));
+		fprintf(f, "glyph s%s %d %d %d %d\n", TOKEN[i], UD_PX(32 + i * 56), UD_PX(248 - UD_TOTAL_H / 2),
+		        UD_PX_UP(ud_cell(fs, i)), UD_PX(UD_TOTAL_H));
 	}
 	for (i = 0; i < 4; i++)
-		fprintf(f, "glyph %s %d %d %d %d\n", MARK[i], (32 + i * 96) * 5 / 8, (336 - UD_MARK / 2) * 5 / 8,
-		        UD_MARK * 5 / 8, UD_MARK * 5 / 8);
+		fprintf(f, "glyph %s %d %d %d %d\n", MARK[i], UD_PX(32 + i * 96), UD_PX(336 - UD_MARK / 2),
+		        UD_PX(UD_MARK), UD_PX(UD_MARK));
 	return shot ? true : fclose(f) == 0;
 }
 
@@ -563,14 +566,18 @@ bool usb_drive_atlas(app *a, const char *raw, const char *txt, FILE *shot)
  * (src/osdbar.h, the one every other place shows) at each rung, already laid
  * on the page's ground, where it sits at the top. False where the backlight
  * has no ladder to hand on (the Brick). */
-#define UD_BAR_X ((ZYPEROS_SCREEN_W - OSDBAR_W) / 2 * 5 / 8)   /* OSDBAR_X on 4:3: in the middle */
-#define UD_BAR_Y ((OSDBAR_Y * 5) / 8)
-#define UD_BAR_W ((OSDBAR_W * 5 + 7) / 8)
-#define UD_BAR_H ((OSDBAR_H * 5 + 7) / 8)
+#define UD_BAR_X UD_PX((ZYPEROS_SCREEN_W - OSDBAR_W) / 2)   /* OSDBAR_X on 4:3: in the middle */
+#define UD_BAR_Y UD_PX(OSDBAR_Y)
+#define UD_BAR_W UD_PX_UP(OSDBAR_W)
+#define UD_BAR_H UD_PX_UP(OSDBAR_H)
+/* The bar's pixels a unit there, and the most it is: 0.625 a unit, a
+ * canvas being 768 high at the least */
+#define UD_BAR_K ((float)UD_SAVE_H / (float)ZYPEROS_SCREEN_H)
+#define UD_BAR_MOST (((OSDBAR_W * 5 + 7) / 8) * ((OSDBAR_H * 5 + 7) / 8))
 
 static bool usb_drive_bright(const char *txt, const char *raw)
 {
-	static uint32_t px[UD_BAR_W * UD_BAR_H];
+	static uint32_t px[UD_BAR_MOST];
 	const ds_theme *t = theme();
 	FILE *f;
 	int k, i;
@@ -581,7 +588,7 @@ static bool usb_drive_bright(const char *txt, const char *raw)
 	fprintf(f, "\nbar %d %d %d %d\n", UD_BAR_X, UD_BAR_Y, UD_BAR_W, UD_BAR_H);
 	if (fclose(f) != 0 || !(f = fopen(raw, "wb"))) return false;
 	for (k = 0; k <= PLAT_BRIGHT_MAX; k++) {
-		osdbar_render(px, UD_BAR_W, UD_BAR_H, UD_BAR_W, 0.625f, theme_index(), OSDBAR_BRIGHT, k,
+		osdbar_render(px, UD_BAR_W, UD_BAR_H, UD_BAR_W, UD_BAR_K, theme_index(), OSDBAR_BRIGHT, k,
 		              PLAT_BRIGHT_MAX, 1.0f, false);
 		/* Over the ground, as the page has it there */
 		for (i = 0; i < UD_BAR_W * UD_BAR_H; i++) {
@@ -687,9 +694,24 @@ void usb_drive(app *a)
 }
 static void ulog_note(const char *what);
 
+/* The tiles' rows and, while Developer Mode's SSH runs on the cable, the
+ * line under them with what to type (DESIGN.md 11.18; my pick in the USB SSH
+ * lab, 2026-12-19): the tiles, no line under the rule, that line, the
+ * legend. How many rows there are. */
+int usb_ask_rows(menu_row rows[7], int n, const char *ssh_ip, char *line, size_t ln)
+{
+	if (!ssh_ip || !ssh_ip[0]) return n;
+	snprintf(line, ln, T(S_XFER_SSH_ON), ssh_ip);
+	rows[n] = MENU_NOTE(NULL);
+	rows[n + 1] = MENU_NOTE(line);
+	rows[n + 2] = MENU_NOTE(tiles_hints(T(S_KEYHINT_CHARGE_ONLY)));
+	return n + 3;
+}
+
 void usb_ask(app *a)
 {
-	menu_row tiles[4];
+	menu_row tiles[7];
+	char line[128];
 	int what[4], marks[4];
 	int n, sel = 0, choice = -1, lv;
 	usbpower_guard guard;
@@ -730,13 +752,28 @@ void usb_ask(app *a)
 		if (a->in.pressed[IN_ACCEPT]) {
 			uisound_play(DS_SOUND_ACCEPT);
 			choice = sel;
+			/* Flash Drive takes the card, and SSH with it: asked first,
+			 * the cursor on Cancel, which comes back here */
+			if (what[sel] == UA_DRIVE && dev_ssh_cable_ip()) {
+				char q[512];
+
+				cq_text(CQ_DRIVE_SSH, q, sizeof q);
+				if (!confirm_ask(a, CQ_DRIVE_SSH, q)) {
+					choice = -1;
+					plat_input_flush();
+					memset(&a->in, 0, sizeof a->in);
+					if (!a->running) break;
+					continue;
+				}
+			}
 		}
 		if (!panel_frame(a, lv, &k)) continue;
 		tick_tint(a);
 		tick_theme(a);
 		draw_shelf(a);
 		ui_scrim_k(a->r, 0, k);
-		tiles_show(a, PANEL_TILES_GRID, T(S_XFER_COMPUTER_CONNECTED), tiles, n, marks, n, sel);
+		tiles_show(a, PANEL_TILES_GRID, T(S_XFER_COMPUTER_CONNECTED), tiles,
+		           usb_ask_rows(tiles, n, dev_ssh_cable_ip(), line, sizeof line), marks, n, sel);
 #ifdef ZYPEROS_DESK
 		/* For a check's walk: the question up and taking buttons (its hints
 		 * shown, ask_settle), the tile under the cursor */
@@ -1026,7 +1063,8 @@ static unsigned g_net_due;      /* one to ask about on the shelf, 0 none */
 static void host_phone_follow(void)
 {
 	static char last[64];
-	static bool acted;                  /* plat_phone_link set it up */
+	static bool acted = true;           /* plat_phone_link set it up; true at first, as the
+	                                     * launcher before this one may have (a port ran) */
 	char ifname[32], ip[64];
 	unsigned idx;
 
@@ -1056,7 +1094,8 @@ void phone_link_follow(void)
 {
 	static unsigned looked;
 	static char last[64];
-	static bool acted;                  /* plat_phone_link set it up */
+	static bool acted = true;           /* plat_phone_link set it up; true at first, as the
+	                                     * launcher before this one may have (a port ran) */
 	static bool via;                    /* the route out was the phone's */
 	unsigned now = plat_now_ms();
 	char ifname[32], ip[64];
@@ -1069,7 +1108,7 @@ void phone_link_follow(void)
 		fprintf(stderr, "usb: %s\n", via ? "online through the phone" : "no longer online through the phone");
 		redraw_now();
 	}
-	if (plat_usb_port()->host_default) {
+	if (plat_usb_port()->host_default || plat_usb_port()->host_demand) {
 		host_phone_follow();
 		return;
 	}
@@ -1148,8 +1187,23 @@ void power_follow(void)
 
 	if (looked && now - looked < 200u) return;
 	looked = now ? now : 1;
-	if (!plat_usb_power(&p)) { replug_off(); g_usb_wait = 0; return; }
+	if (!plat_usb_power(&p)) {
+		replug_off();
+		g_usb_wait = 0;
+		if (g_usb_host) { g_usb_host = false; redraw_now(); }
+		return;
+	}
 	ulog_follow(&p);
+	if (plat_usb_port()->host_demand) {
+		bool host = p.known && p.host;
+
+		if (host != g_usb_host) {
+			g_usb_host = host;
+			redraw_now();
+		}
+		g_usb_wait = 0;
+		return;
+	}
 	{
 		unsigned was = g_usb_wait;
 

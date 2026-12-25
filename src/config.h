@@ -24,6 +24,9 @@
 #define CFG_BIOS_SIZES 3
 #define CFG_BIOS_MD5 4   /* known-good MD5s a name may have */
 #define CFG_MD5_HEX 33   /* one, in hex, and its NUL */
+/* A shelf's `takes` lines: one for each of its cores that opens fewer kinds
+ * of file than the shelf lists */
+#define CFG_TAKES 3
 
 /* A system's color when its line names none, or names something that is not
  * one: no color at all, rather than one picked for it. It was cyan, which
@@ -84,6 +87,13 @@ typedef struct {
 	 * Empty when the shelf has none. The sizes as bios_bytes's. */
 	char type_bios[CFG_STR];
 	char type_exts[CFG_STR];
+	/* Firmware that is named only once the core has refused a game, never
+	 * before it starts: a core that finds it elsewhere too (FinalBurn Neo
+	 * takes neogeo.zip from beside the game as well as from Bios/), where a
+	 * refusal before the start would refuse a game that runs. From a
+	 * `bios-after|tag|names` line: the names as disc_bios's, judged by
+	 * being there alone. Empty when the shelf has none. */
+	char after_bios[CFG_STR];
 	unsigned type_bios_bytes[CFG_BIOS_NAMES][CFG_BIOS_SIZES];
 	char type_bios_md5[CFG_BIOS_NAMES][CFG_BIOS_MD5][CFG_MD5_HEX];
 	/* How much clock its games get: "light" or "medium" caps the CPU, the
@@ -134,6 +144,10 @@ typedef struct {
 	/* The `stick|` line's last field was "off": the stick starts off for
 	 * a game (src/remapstore.c, rms_stick_default). The default is on. */
 	bool stick_off;
+	/* Its games played with the d-pad alone, by a part of their file's name
+	 * in small letters and digits, commas between: their stick starts off
+	 * (rms_stick_default). From a `dpadgames|tag|names` line. */
+	char dpad_games[160];
 	/* The handheld's left stick is the d-pad too, for a system whose own
 	 * controllers had no stick (Diatom's stick.h, stick_dpad_of), while the
 	 * game's Left Stick as D-pad is on (src/lstick.h). Sent with RUN as
@@ -158,6 +172,19 @@ typedef struct {
 	 * Empty for a shelf with none. */
 	char brings_core[CFG_STR];
 	char brings[160];
+	/* The kinds of file a core of this shelf opens, where that is not every
+	 * kind the shelf lists: from a `takes|tag|core|extensions` line, the
+	 * core's own list (a libretro core's valid_extensions, a program's own
+	 * loaders), as RetroArch's core info gives a core's supported
+	 * extensions to choose a core for a file. A core of the shelf with no
+	 * line takes every kind on it. A game whose kind the core chosen for
+	 * it does not take starts on a core of the shelf that does
+	 * (src/main.c, core_game_get). CFG_TAKES lines a shelf at most. */
+	struct {
+		char core[CFG_STR];
+		char exts[96];
+	} takes[CFG_TAKES];
+	int ntakes;
 } system_cfg;
 
 /* A `firmware|name|bytes[,bytes]` line as it is, by its name alone: the
@@ -217,6 +244,15 @@ void cfg_run_keys_at(const system_cfg *s, bool dual, const char *pace, int rumbl
  * end). A system with one core lists one. */
 int  cfg_core_count(const system_cfg *s);
 bool cfg_core_at(const system_cfg *s, int i, char *out, int cap);
+
+/* Whether `core` of `s` opens a game of `kind`, the game's extension without
+ * its dot (for a zip, its game's: src/gamefile.h, gamefile_zip_entry), in
+ * any case: true for a core with no `takes` line, and for a kind not known
+ * (NULL or ""), which no line can judge */
+bool cfg_core_takes(const system_cfg *s, const char *core, const char *kind);
+/* Whether any core of `s` opens fewer kinds than the shelf lists: only then
+ * is a game's kind worth finding out */
+bool cfg_has_takes(const system_cfg *s);
 
 /* The i-th of `s`'s EmulationStation folder names (its `es` line) into
  * `out`, false past the end */

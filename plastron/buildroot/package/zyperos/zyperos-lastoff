@@ -13,6 +13,9 @@
 # charging screen. With it out, off at once, as init's waits would only
 # make room for a cable to be lost again.
 #
+# Not when ZyperOS turned the handheld off on the charger itself, the charge
+# over (/tmp/zyperos_stay_off, its src/powerscreens.c): off, the cable in.
+#
 # Anything else (a restart, a power-off from plastron's powerkey with no
 # ZyperOS, a device with no charger file) goes on to init's own end as
 # before. Run by inittab after datapart stop, in place of its umount -a -r.
@@ -24,6 +27,9 @@
 
 ONLINE=/sys/class/power_supply/rk817-charger/online
 [ -r /etc/default/lastoff ] && . /etc/default/lastoff
+# A board line its device tree turns off (the R36S image's dc-charger on a
+# Y3506, which charges through the RK817): the RK817's, as the launcher reads
+[ -e "$ONLINE" ] || ONLINE=/sys/class/power_supply/rk817-charger/online
 
 off=
 [ -e /tmp/zyperos_poweroff ] && [ ! -e /tmp/zyperos_reboot ] && [ -e "$ONLINE" ] && off=1
@@ -31,6 +37,7 @@ off=
 # a few ms after
 on=0
 [ -n "$off" ] && read -r on < "$ONLINE"
+[ -e /tmp/zyperos_stay_off ] && on=0
 umount -a -r
 [ -n "$off" ] || exit 0
 [ "$on" = 1 ] && reboot -f

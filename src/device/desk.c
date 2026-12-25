@@ -507,6 +507,8 @@ void desk_video_quit(void)
 	face_forget();
 	if (g_panel) { SDL_DestroyTexture(g_panel); g_panel = NULL; }
 	if (g_screen) { SDL_DestroyTexture(g_screen); g_screen = NULL; }
+	/* It goes with the renderer: kept, the next game drew into freed memory */
+	if (g_game_tex) { SDL_DestroyTexture(g_game_tex); g_game_tex = NULL; }
 	g_ren = NULL;
 	g_win = NULL;
 }
@@ -1202,20 +1204,25 @@ static void ctl_event(const SDL_Event *e, in_state *st)
 		 * songpop: Zyper's pop-up with the menu music's song is up, as the
 		 * shelf last drew it (desk_note_songpop). A check
 		 * that compares a shot with a later one waits for art and no
-		 * songpop first: until then the screen still changes by itself */
+		 * songpop first: until then the screen still changes by itself;
+		 * every: the time to Up's and to Down's next repeat at their last
+		 * one (src/keyrepeat.h: a list's sooner the longer it is held,
+		 * the one pace's REPEAT_RATE_MS), 0 from a press to its first */
 		reply(fd, "{\"ok\":true,\"device\":\"%s\",\"panel\":[%d,%d],\"zoom\":%.2f,\"frame\":%s,"
 		          "\"hz\":%.0f,\"fps\":%.0f,\"held\":[%s],\"screen\":\"%s\",\"cursor\":%d,\"focus\":\"%s\","
 		          "\"colors\":%s,\"game\":%s,\"lit\":%s,\"dim\":%s,\"trail\":[%s],\"trail_lost\":%s,"
 		          "\"art\":%s,\"songpop\":%s,\"ram_slow\":%s,\"ram_slow_pressed\":%s,"
 		          "\"libpop\":{\"up\":%s,\"ms\":%u,\"head\":\"%s\",\"body\":\"%s\"},"
-		          "\"arrivals\":%u,\"came\":\"%s\",\"stick_gains\":%s,\"osd\":[%d,%d],\"osd_done\":%s}",
+		          "\"arrivals\":%u,\"came\":\"%s\",\"stick_gains\":%s,\"osd\":[%d,%d],\"osd_done\":%s,"
+		          "\"every\":[%u,%u]}",
 		      plat_profile()->id, g_pw, g_ph, g_zoom * g_ratio, face_on() ? "true" : "false", g_hz,
 		      fps_last_second(), held, g_focus_screen, g_focus_cursor, g_focus_name, colors,
 		      g_game ? "true" : "false", g_lit ? "true" : "false", g_dim ? "true" : "false", trail,
 		      lost ? "true" : "false", texload_idle() ? "true" : "false", g_songpop_up ? "true" : "false",
 		      g_ram_slow ? "true" : "false", g_ram_slow_pressed ? "true" : "false",
 		      g_libpop_up ? "true" : "false", g_libpop_ms, g_libpop_head, g_libpop_body, g_arrivals, g_came,
-		      gains, osd_kind, osd_level, plat_osd_is_done() ? "true" : "false");
+		      gains, osd_kind, osd_level, plat_osd_is_done() ? "true" : "false",
+		      (unsigned)st->repeat_every[IN_UP], (unsigned)st->repeat_every[IN_DOWN]);
 	} else if (!strcmp(verb, "press") || !strcmp(verb, "release") || !strcmp(verb, "tap") ||
 	           !strcmp(verb, "latency")) {
 		Uint32 m = chord(a1);
@@ -1286,6 +1293,11 @@ static void ctl_event(const SDL_Event *e, in_state *st)
 		ok = ok && stick_put(st, i, 0, x) && stick_put(st, i, 1, y);
 		g_dirty = true;
 		reply(fd, ok ? "{\"ok\":true}" : "{\"ok\":false,\"error\":\"stick l|r X Y (-1800..1800), on a handheld with that stick\"}");
+	} else if (!strcmp(verb, "power-clock") && (*a1 == '0' || *a1 == '1')) {
+		/* POWER's hold stands still at 0 and goes on at 1 (plat_power_clock) */
+		plat_power_clock(*a1 == '1');
+		g_dirty = true;
+		reply(fd, "{\"ok\":true}");
 	} else if (!strcmp(verb, "quit")) {
 		SDL_Event q;
 		SDL_zero(q);
@@ -1295,7 +1307,7 @@ static void ctl_event(const SDL_Event *e, in_state *st)
 	} else {
 		reply(fd, "{\"ok\":false,\"error\":\"state | press|release|tap BUTTON[+BUTTON] [MS] | latency BUTTON | "
 		          "shot FILE.png [window] | wait-frames N | stats | zoom N | frame 0|1 | hints [0|1] | help [0|1] | "
-		          "stick l|r X Y | quit\"}");
+		          "stick l|r X Y | power-clock 0|1 | quit\"}");
 	}
 	free(line);
 }
@@ -1468,10 +1480,12 @@ void desk_flush(void)
 			if (!(e.key.keysym.mod & (KMOD_GUI | KMOD_CTRL))) {
 				in_button b = keymap_button(e.key.keysym.scancode);
 				if (b != IN_NONE) g_held &= ~(1u << b);
+				plat_flushed_up(b);
 			}
 			break;
 		case SDL_MOUSEBUTTONUP:
 			if (g_mouse != IN_NONE) g_held &= ~(1u << g_mouse);
+			plat_flushed_up(g_mouse);
 			g_mouse = IN_NONE;
 			break;
 		case SDL_CONTROLLERBUTTONUP: {

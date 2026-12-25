@@ -24,6 +24,7 @@ extern int shot_tab_ms;
 extern const char *shot_look;
 extern const char *shot_look_page;
 extern int shot_homesys;        /* --homesys-page ROW: MENU > Home Systems' page, or -1 */
+extern int shot_ra;             /* --ra-page ROW: MENU > RetroAchievements' page, or -1 */
 extern int shot_lights;         /* --lights-page ROW: MENU > LED Lights' page, or -1 */
 extern const char *shot_sync;   /* --sync KIND: a page of Sync's (src/sync_screen.h), or NULL */
 extern int shot_lights_pick;    /* --lights-pick ROW: that row's list over it, or -1 */
@@ -78,6 +79,11 @@ extern int shot_shots_said;
 /* --shots-delete-now: Delete Screenshot's yes on the shot under the cursor,
  * and the shot is the shelf after it (tools/homesys-groups-check.py) */
 extern int shot_shots_delete_now;
+/* --shot-unread: the screen is drawn and what does not fit in it said, and
+ * --shot's file is left empty: tools/i18n-shots.py reads the words of most
+ * shots and the picture of few, and packing one into a PNG was a fifth of a
+ * shot's CPU */
+extern bool shot_unread;
 /* --zip-said: the message for a zip Diatom cannot unpack (src/gamefile.h) */
 extern int shot_zip_said;
 extern int shot_gm_said;
@@ -107,6 +113,10 @@ extern float shot_about_scroll;
 /* --devtools WHAT: Developer Tools' list or one of its pages
  * (src/devtools_screen.h, devtools_shot); NULL for none */
 extern const char *shot_devtools;
+/* --report STATE: MENU > About > Report a Bug (src/report_screen.h) */
+extern const char *shot_report;
+/* --testbuild STATE: MENU > About > Test This Build (src/testbuild_screen.h) */
+extern const char *shot_testbuild;
 extern int shot_language;
 extern int shot_music_page;
 extern int shot_music_steps;
@@ -116,6 +126,7 @@ extern int shot_usb;
 extern int shot_datetime, shot_datetime_mon;
 extern int shot_dev;
 extern bool shot_usb_dev;
+extern bool shot_usb_ssh;
 extern int shot_power;
 extern int shot_usb_mode;
 extern int shot_usbdrive;

@@ -70,7 +70,13 @@ static void gi_gather(app *a, int owner, const game_entry *g, game_info *gi)
 			snprintf(gi->core, sizeof gi->core, "%s", core_label(own, lb, sizeof lb));
 		else
 			snprintf(gi->core, sizeof gi->core, T(S_GAMEMENU_CORE_SHELF), core_label(s->core, lb, sizeof lb));
-		gi->core_live = core_offered_count(s) > 1;
+		{
+			char ch[GAME_CORES][CFG_STR];
+
+			/* Live where the game has a choice: a game only one of the
+			 * shelf's cores opens says that core, as a fact */
+			gi->core_live = core_game_choices(s, g->file, ch, GAME_CORES, NULL) > 1;
+		}
 	}
 	/* Its file, brackets and all (DESIGN.md 11.69), and a set's discs.
 	 * Only a file that is on the card: Install PortMaster's entry and
@@ -118,6 +124,8 @@ static void gi_gather(app *a, int owner, const game_entry *g, game_info *gi)
 	gi->own_art = own_cover_path(a, owner, g, theme_index(), p, sizeof p);
 	/* PortMaster's entry with PortMaster on the card: Reinstall PortMaster */
 	gi->can_reinstall = pm_is_entry(a, owner, g) && pm_on_card(s->folder);
+	gi->pm_cards = gi->can_reinstall && pm_card2_offered(a);
+	gi->pm_second = gi->pm_cards && card2_pm(db_dev(), card2_now()->serial);
 
 	/* Loading the set clobbers whatever set is loaded, which is nobody's
 	 * during shelf browsing - no game is running. It stays loaded after this
@@ -214,7 +222,41 @@ typedef struct {
 	/* Add to Collection changed a collection: Collections the same */
 	bool        coll_changed;
 	char        said[192];
+	/* The Core row's choices by place (menu.h's menu_choice): the shelf's,
+	 * then each core the shelf offers, those that open the game, in the
+	 * order Left and Right step them (core_game_choices, core_game_step);
+	 * A opens their list (DESIGN.md 11.3) */
+	menu_choice choice[GI_MAX];
+	const char *core_lab[GAME_CORES];
+	char        core_txt[GAME_CORES][64];
 } info_ctx;
+
+/* The Core row's table, where it steps: the shelf's said as the row says it
+ * (S_GAMEMENU_CORE_SHELF), then each offered core that opens the game by
+ * its label */
+static void info_core_choices(info_ctx *c, const menu_row *rows, int n)
+{
+	const system_cfg *s = &c->a->sys.systems[c->owner];
+	char ch[GAME_CORES][CFG_STR], lb[64];
+	int i, k, on = 0, k_n;
+
+	memset(c->choice, 0, sizeof c->choice);
+	if (!c->gi.core_live) return;
+	k_n = core_game_choices(s, c->g->file, ch, GAME_CORES, &on);
+	if (k_n < 2) return;
+	for (k = 0; k < k_n; k++) {
+		if (ch[k][0])
+			snprintf(c->core_txt[k], sizeof c->core_txt[k], "%s", core_label(ch[k], lb, sizeof lb));
+		else
+			snprintf(c->core_txt[k], sizeof c->core_txt[k], T(S_GAMEMENU_CORE_SHELF),
+			         core_label(s->core, lb, sizeof lb));
+		c->core_lab[k] = c->core_txt[k];
+	}
+	for (i = 0; i < n; i++)
+		if (rows[i].label && !strcmp(rows[i].label, T(S_SYSMENU_CORE)))
+			c->choice[i] = (menu_choice){ .n = (unsigned char)k_n, .cur = (unsigned char)on,
+			                              .labels = c->core_lab };
+}
 
 static int info_build(void *ctx, menu_row *rows, int max, const char **heading)
 {
@@ -228,7 +270,9 @@ static int info_build(void *ctx, menu_row *rows, int max, const char **heading)
 	 * 125 times a second for a row that says "needs Wi-Fi". The system menu
 	 * was measured at 12 fps for the same mistake. */
 	n = gi_rows(rows, &c->gi, net_internet(NULL));
-	return n > max ? max : n;
+	if (n > max) n = max;
+	info_core_choices(c, rows, n);
+	return n;
 }
 
 static menu_result info_key(app *a, void *ctx, in_button key, int sel)
@@ -251,14 +295,22 @@ static menu_result info_key(app *a, void *ctx, in_button key, int sel)
 		c->fav_changed = true;
 		return MENU_STAY;
 	}
-	/* The Core row: Left, Right or A steps the game's own core, the
-	 * shelf's first (core_game_step), kept at once; its next start runs
-	 * on it */
-	if ((key == IN_LEFT || key == IN_RIGHT || key == IN_ACCEPT) && sel < n && rows[sel].live &&
+	/* The Core row: Left and Right step the game's own core, the shelf's
+	 * first (core_game_step), kept at once; its next start runs on it. A
+	 * opens their list (its table, the runner's menu_choose) */
+	if ((key == IN_LEFT || key == IN_RIGHT) && sel < n && rows[sel].live &&
 	    !strcmp(rows[sel].label, T(S_SYSMENU_CORE))) {
 		char now[CFG_STR];
 
 		core_game_step(&a->sys.systems[c->owner], c->g->file, key == IN_LEFT ? -1 : 1, now, sizeof now);
+		gi_gather(a, c->owner, c->g, &c->gi);
+		return MENU_STAY;
+	}
+	/* Install Ports On: the one card or the other, by A, Left or Right */
+	if ((key == IN_ACCEPT || key == IN_LEFT || key == IN_RIGHT) && sel < n && rows[sel].live &&
+	    !strcmp(rows[sel].label, T(S_PORTMASTER_PORTS_ON))) {
+		uisound_play(card2_pm_set(db_dev(), card2_now()->serial, !c->gi.pm_second) ? DS_SOUND_MOVE
+		                                                                            : DS_SOUND_DENY);
 		gi_gather(a, c->owner, c->g, &c->gi);
 		return MENU_STAY;
 	}
@@ -385,6 +437,7 @@ void game_info_screen(app *a)
 	 * info_preview next door was given the shared width and this was not,
 	 * which is the same one-of-two-paths miss as every other bug of the day. */
 	c.st.fixed_w = menu_std_width(a);
+	c.st.choices = c.choice;
 
 	menu_run(a, &c.st, info_build, info_key, &c);
 
@@ -414,6 +467,8 @@ void info_preview(app *a, bool net, const char *on_row)
 	/* --info-art: as a game with a cover and no video, Cover and Video's
 	 * other value */
 	if (shot_info_art) gi.has_art = true;
+	/* --info-pm-cards: PortMaster's, its ports on a second card */
+	if (on_row && !strcmp(on_row, T(S_PORTMASTER_PORTS_ON))) gi.pm_cards = gi.pm_second = true;
 	n = gi_rows(rows, &gi, net);
 	/* Where the screen actually opens, asked the way menu_run_body asks it
 	 * rather than hardcoded. It was a literal 5, which was the Box Art action

@@ -12,6 +12,15 @@
  * its profile's fields and its board's gauge file, and this fails it when
  * the two disagree.
  *
+ * A handheld an image carries reads its own file beside the image's where
+ * it has one (gauge.ID, the Brick Pro's on the Brick's image), as the gauge
+ * does when the boot names it.
+ *
+ * Each board's gauge file is read as the gauge reads it, at most
+ * LIGHTS_BOARD_MAX - 1 bytes (gauge.c, read_board), and must fit whole:
+ * the Smart Pro's grew past the gauge's read while this read more than the
+ * gauge did, and its FRAME_ZONES, the last line, reached the handheld cut.
+ *
  * The board files are read from the tree; nothing runs on a device.
  */
 #include "../src/device/profile.h"
@@ -25,6 +34,7 @@
 #include <string.h>
 
 static int fails, checks;
+static int own;   /* handhelds with a gauge file of their own beside their image's */
 
 #define CHECK(cond, ...) do { \
 	checks++; \
@@ -55,19 +65,41 @@ static const char *image_of(const char *id)
 	return NULL;
 }
 
-static void read_file(const char *path, char *out, size_t cap)
+/* `path` into out as the gauge reads its board's file: cap - 1 bytes at
+ * most. The file's whole length, -1 for none. */
+static long read_file(const char *path, char *out, size_t cap)
 {
 	FILE *f = fopen(path, "r");
 	size_t n = f ? fread(out, 1, cap - 1, f) : 0;
+	long len = -1;
 
 	out[n] = '\0';
-	if (f) fclose(f);
+	if (f) {
+		if (!fseek(f, 0, SEEK_END)) len = ftell(f);
+		fclose(f);
+	}
+	return len;
+}
+
+/* Every image's board file, where it has one, whole within the gauge's
+ * read: 1 when it has one */
+static int board_fits(const char *image)
+{
+	char path[256], text[LIGHTS_BOARD_MAX];
+	long len;
+
+	snprintf(path, sizeof path, "plastron/buildroot/board/%s/rootfs-overlay/etc/default/gauge", image);
+	len = read_file(path, text, sizeof text);
+	if (len < 0) return 0;
+	CHECK(len < LIGHTS_BOARD_MAX - 1, "%s: %ld bytes, and the gauge reads %d: its last lines would be lost", path,
+	      len, LIGHTS_BOARD_MAX - 1);
+	return 1;
 }
 
 static void handheld(const device_profile *p)
 {
 	const dev_light_zone *z = p->light_zones;
-	char path[256], text[4096], v[256];
+	char path[256], text[LIGHTS_BOARD_MAX], v[256];
 	struct lights_map m;
 	const char *image = image_of(p->id);
 	int n = 0;
@@ -80,8 +112,19 @@ static void handheld(const device_profile *p)
 	CHECK(p->side_lights != 0, "%s: RGB lights, and no LED Lights parts", p->id);
 	CHECK(image != NULL, "%s: no image carries it", p->id);
 	if (!image) return;
-	snprintf(path, sizeof path, "plastron/buildroot/board/%s/rootfs-overlay/etc/default/gauge", image);
-	read_file(path, text, sizeof text);
+	/* The handheld's own file beside its image's, where it has one, as the
+	 * gauge reads it when the boot names the handheld (gauge.c,
+	 * board_of_handheld): the Brick Pro's on the Brick's image */
+	snprintf(path, sizeof path, "plastron/buildroot/board/%s/rootfs-overlay/etc/default/gauge.%s", image, p->id);
+	if (read_file(path, text, sizeof text) < 0) {
+		snprintf(path, sizeof path, "plastron/buildroot/board/%s/rootfs-overlay/etc/default/gauge", image);
+		read_file(path, text, sizeof text);
+	} else {
+		own++;
+		CHECK(strcmp(image, p->id) != 0, "%s: a file of its own beside its own image's", p->id);
+		CHECK(strlen(text) < LIGHTS_BOARD_MAX - 2, "%s: %s, and the gauge reads %d bytes", p->id, path,
+		      LIGHTS_BOARD_MAX - 1);
+	}
 	CHECK(text[0], "%s: no gauge file at %s", p->id, path);
 	CHECK(lights_default(text, "FRAME", v, sizeof v), "%s: %s writes no frame (FRAME): its lights are not RGB",
 	      p->id, path);
@@ -126,13 +169,18 @@ static void handheld(const device_profile *p)
 
 int main(void)
 {
-	int seen = 0, rgb = 0;
+	int seen = 0, rgb = 0, boards = 0;
 
 	ZY_IMAGES(IMG)
+	for (int i = 0; i < g_imgs; i++)
+		if (!strcmp(g_img[i].id, g_img[i].image)) boards += board_fits(g_img[i].image);
+	CHECK(boards >= 4, "board gauge files read: %d (the Brick's, the Smart Pro's, the Smart Pro S's, the R36S's)",
+	      boards);
 	ZY_HANDHELDS(ONE)
 #define RGB(id) rgb += device_profile_##id.rgb_lights;
 	ZY_HANDHELDS(RGB)
 	CHECK(seen > 0 && rgb > 0, "handhelds: %d, %d with RGB lights", seen, rgb);
+	CHECK(own >= 1, "handhelds with a gauge file of their own: %d (the Brick Pro's)", own);
 	CHECK(!device_profile_desktop.rgb_lights && !device_profile_desktop.light_zones, "the host's own: no RGB lights");
 	printf("rgblights-check: %d handhelds, %d with RGB lights, %d checks, %d failed\n", seen, rgb, checks, fails);
 	return fails != 0;

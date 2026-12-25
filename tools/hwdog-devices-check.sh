@@ -54,6 +54,7 @@ soc_driver() {
 	a133) echo SUNXI_WATCHDOG ;;    # drivers/watchdog/sunxi_wdt.c, "allwinner,sun50i-wdt"
 	a523) echo AW_WATCHDOG ;;       # the BSP's bsp/drivers/watchdog/sunxi_wdt.c, "allwinner,wdt-v103"
 	rk3326) echo DW_WATCHDOG ;;     # drivers/watchdog/dw_wdt.c, px30.dtsi's wdt
+	h616) echo SUNXI_WATCHDOG ;;   # the H700's, as the A133's (drivers/watchdog/sunxi_wdt.c)
 	esac
 }
 
@@ -153,10 +154,14 @@ for id in $(sed -e 's/#.*//' config/handhelds |
 		again=$(grep -E '^[^#]*::respawn:/usr/sbin/hwdog( |$)' "$tab" | head -n 1)
 		note1=$(printf '%s\n' "$first" | sed -n 's/.* -n \([^ ]*\).*/\1/p')
 		note2=$(printf '%s\n' "$again" | sed -n 's/.* -n \([^ ]*\).*/\1/p')
+		hold1=$(printf '%s\n' "$first" | sed -n 's/.* -p \([0-9]*\).*/\1/p')
+		hold2=$(printf '%s\n' "$again" | sed -n 's/.* -p \([0-9]*\).*/\1/p')
 		if [ -z "$first" ] || [ -z "$again" ]; then
 			bad "$name: ${tab#"$B"/} starts no hwdog (a sysinit line with -b and a respawn line)"
 		elif [ "$note1" != "$note2" ]; then
 			bad "$name: ${tab#"$B"/}: the respawn line's note ($note2) is not the first's ($note1)"
+		elif [ "$hold1" != "$hold2" ]; then
+			bad "$name: ${tab#"$B"/}: the respawn line's POWER hold (${hold2:-none}) is not the first's (${hold1:-none})"
 		else
 			ok "$name: ${tab#"$B"/} starts hwdog -b and its respawn line${note1:+, note $note1}"
 		fi

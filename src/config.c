@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 
 static void strip(char *s)
 {
@@ -48,8 +49,7 @@ static unsigned parse_color(const char *f)
 /* A firmware|name|bytes[,bytes] line: what a good copy of a disc bios name
  * weighs */
 typedef struct {
-	char name[96];
-	unsigned bytes[CFG_BIOS_SIZES];
+	cfg_firmware file;
 	char md5[CFG_BIOS_MD5][CFG_MD5_HEX];   /* firmware-md5 lines */
 } fw_line;
 
@@ -65,9 +65,9 @@ static void names_sized(const char *p, unsigned (*bytes)[CFG_BIOS_SIZES],
 		size_t n = strcspn(p, ",");
 
 		for (j = 0; j < nfw; j++)
-			if (strlen(fw[j].name) == n && !strncmp(fw[j].name, p, n))
+			if (strlen(fw[j].file.name) == n && !strncmp(fw[j].file.name, p, n))
 			{
-				memcpy(bytes[k], fw[j].bytes, sizeof bytes[k]);
+				memcpy(bytes[k], fw[j].file.bytes, sizeof bytes[k]);
 				memcpy(md5[k], fw[j].md5, sizeof md5[k]);
 			}
 		p += n;
@@ -91,7 +91,8 @@ bool cfg_load_systems(const char *path, systems_cfg *out)
 	if (!f) return false;
 	char line[1024];
 	/* power|tag|level, map|tag|spec, controller|tag|n, stick|tag|dpad,
-	 * rumble|tag|percent, bios|tag|names (and bios|tag|names|extensions), es|tag|names and
+	 * rumble|tag|percent, bios|tag|names (and bios|tag|names|extensions), bios-after|tag|names,
+	 * es|tag|names and
 	 * needs|tag|what lines, applied
 	 * once every system is read, so they may sit anywhere in the file; and
 	 * firmware|name|bytes lines, by a disc bios name rather than a tag */
@@ -101,6 +102,9 @@ bool cfg_load_systems(const char *path, systems_cfg *out)
 	int nfw = 0;
 	struct { char tag[8], core[CFG_STR], paths[160]; } br[CFG_MAX_SYSTEMS];
 	int nbr = 0;
+	/* takes|tag|core|extensions lines, for a core the tag's shelf lists */
+	struct { char tag[8], core[CFG_STR], exts[96]; } tk[CFG_MAX_SYSTEMS];
+	int ntk = 0;
 	while (fgets(line, sizeof line, f) && out->count < CFG_MAX_SYSTEMS) {
 		strip(line);
 		if (!line[0] || line[0] == '#') continue;
@@ -142,24 +146,35 @@ bool cfg_load_systems(const char *path, systems_cfg *out)
 			}
 			continue;
 		}
+		/* takes|tag|core|extensions: the kinds of file one of the shelf's
+		 * cores opens, where it is not every kind the shelf lists */
+		if (n == 4 && !strcmp(fld[0], "takes")) {
+			if (ntk < CFG_MAX_SYSTEMS) {
+				snprintf(tk[ntk].tag, sizeof tk[ntk].tag, "%s", fld[1]);
+				snprintf(tk[ntk].core, sizeof tk[ntk].core, "%s", fld[2]);
+				snprintf(tk[ntk].exts, sizeof tk[ntk].exts, "%s", fld[3]);
+				ntk++;
+			}
+			continue;
+		}
 		if (n == 3 && (!strcmp(fld[0], "firmware") || !strcmp(fld[0], "firmware-md5"))) {
 			fw_line *w = NULL;
 			int j;
 
 			/* One entry per name, whichever of its two lines comes first */
 			for (j = 0; j < nfw; j++)
-				if (!strcmp(fw[j].name, fld[1])) w = &fw[j];
+				if (!strcmp(fw[j].file.name, fld[1])) w = &fw[j];
 			if (!w && nfw < (int)(sizeof fw / sizeof fw[0])) {
 				w = &fw[nfw++];
 				memset(w, 0, sizeof *w);
-				snprintf(w->name, sizeof w->name, "%s", fld[1]);
+				snprintf(w->file.name, sizeof w->file.name, "%s", fld[1]);
 			}
 			if (w && !strcmp(fld[0], "firmware")) {
 				char *p = fld[2], *e;
 				int k;
 
 				for (k = 0; k < CFG_BIOS_SIZES && *p; k++) {
-					w->bytes[k] = (unsigned)strtoul(p, &e, 10);
+					w->file.bytes[k] = (unsigned)strtoul(p, &e, 10);
 					if (e == p) break;
 					p = e + (*e == ',');
 				}
@@ -190,10 +205,11 @@ bool cfg_load_systems(const char *path, systems_cfg *out)
 		}
 		if (n == 3 && (!strcmp(fld[0], "power") || !strcmp(fld[0], "map") || !strcmp(fld[0], "pace") ||
 		               !strcmp(fld[0], "controller") || !strcmp(fld[0], "stick") ||
-		               !strcmp(fld[0], "lstick") ||
+		               !strcmp(fld[0], "lstick") || !strcmp(fld[0], "dpadgames") ||
 		               !strcmp(fld[0], "rumble") || !strcmp(fld[0], "needs") ||
 		               !strcmp(fld[0], "frameskip") ||
-	               !strcmp(fld[0], "bios") || !strcmp(fld[0], "es"))) {
+	               !strcmp(fld[0], "bios") || !strcmp(fld[0], "bios-after") ||
+	               !strcmp(fld[0], "es"))) {
 			if (nextra < (int)(sizeof extra / sizeof extra[0])) {
 				snprintf(extra[nextra].kind, sizeof extra[0].kind, "%s", fld[0]);
 				snprintf(extra[nextra].tag, sizeof extra[0].tag, "%s", fld[1]);
@@ -235,12 +251,16 @@ bool cfg_load_systems(const char *path, systems_cfg *out)
 				snprintf(s->stick, sizeof s->stick, "%s", extra[i].value);
 			else if (!strcmp(extra[i].kind, "stickoff"))
 				s->stick_off = true;
+			else if (!strcmp(extra[i].kind, "dpadgames"))
+				snprintf(s->dpad_games, sizeof s->dpad_games, "%s", extra[i].value);
 			else if (!strcmp(extra[i].kind, "lstick"))
 				s->lstick_dpad = !strcmp(extra[i].value, "dpad");
 			else if (!strcmp(extra[i].kind, "bios")) {
 				snprintf(s->disc_bios, sizeof s->disc_bios, "%s", extra[i].value);
 				s->bios_every = true;
 			}
+			else if (!strcmp(extra[i].kind, "bios-after"))
+				snprintf(s->after_bios, sizeof s->after_bios, "%s", extra[i].value);
 			else if (!strcmp(extra[i].kind, "biostype"))
 				snprintf(s->type_bios, sizeof s->type_bios, "%s", extra[i].value);
 			else if (!strcmp(extra[i].kind, "biosexts"))
@@ -276,15 +296,32 @@ bool cfg_load_systems(const char *path, systems_cfg *out)
 					snprintf(s->brings, sizeof s->brings, "%s", br[i].paths);
 				}
 		}
+	/* What a core opens, for a core the shelf lists: a line for another
+	 * shelf's core, or a second for the same core, changes nothing */
+	for (int i = 0; i < ntk; i++)
+		for (int k = 0; k < out->count; k++) {
+			system_cfg *s = &out->systems[k];
+			char one[CFG_STR];
+			bool listed = false, again = false;
+			int j;
+
+			if (strcmp(s->tag, tk[i].tag) || s->ntakes >= CFG_TAKES) continue;
+			for (j = 0; cfg_core_at(s, j, one, sizeof one); j++)
+				if (!strcmp(one, tk[i].core)) listed = true;
+			for (j = 0; j < s->ntakes; j++)
+				if (!strcmp(s->takes[j].core, tk[i].core)) again = true;
+			if (!listed || again) continue;
+			snprintf(s->takes[s->ntakes].core, sizeof s->takes[0].core, "%s", tk[i].core);
+			snprintf(s->takes[s->ntakes].exts, sizeof s->takes[0].exts, "%s", tk[i].exts);
+			s->ntakes++;
+		}
 	/* After the bios lines, which set a shelf's names too */
 	for (int k = 0; k < out->count; k++)
 		bios_sizes_apply(&out->systems[k], fw, nfw);
 	/* and every line by its name, sizes only */
 	for (int k = 0; k < nfw && out->nfirmware < CFG_FIRMWARE; k++) {
-		if (!fw[k].bytes[0]) continue;
-		snprintf(out->firmware[out->nfirmware].name, sizeof out->firmware[0].name, "%s", fw[k].name);
-		memcpy(out->firmware[out->nfirmware].bytes, fw[k].bytes, sizeof fw[k].bytes);
-		out->nfirmware++;
+		if (!fw[k].file.bytes[0]) continue;
+		out->firmware[out->nfirmware++] = fw[k].file;
 	}
 	return out->count > 0;
 }
@@ -358,6 +395,26 @@ bool cfg_core_at(const system_cfg *s, int i, char *out, int cap)
 bool cfg_es_at(const system_cfg *s, int i, char *out, int cap)
 {
 	return s->es[0] && list_at(s->es, i, out, cap);
+}
+
+bool cfg_has_takes(const system_cfg *s)
+{
+	return s->ntakes > 0;
+}
+
+bool cfg_core_takes(const system_cfg *s, const char *core, const char *kind)
+{
+	char one[96];
+	int i, k;
+
+	if (!kind || !*kind || !core) return true;
+	for (i = 0; i < s->ntakes; i++) {
+		if (strcmp(s->takes[i].core, core)) continue;
+		for (k = 0; list_at(s->takes[i].exts, k, one, sizeof one); k++)
+			if (!strcasecmp(one, kind)) return true;
+		return false;
+	}
+	return true;
 }
 
 /* The base letter of a UTF-8 Latin-1 letter, U+00C0 to U+00FF, whose lead

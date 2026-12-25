@@ -7,11 +7,13 @@
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
 #include <sys/stat.h>
+#include <sys/types.h>
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
@@ -105,13 +107,13 @@ static void mask_ssids(char *line, size_t cap)
 void logpack_mask_line(char *line, size_t cap, const char *const *secrets, int n)
 {
 	char masked[128], *p;
-	int order[64], m = 0, a, b;
+	int order[LOGPACK_SECRETS_MAX], m = 0, a, b;
 
 	mask_ssids(line, cap);
 
 	/* Longest first, so a network named "Home" cannot eat into one named
 	 * "Home 5G" before that one is found. */
-	for (a = 0; a < n && m < 64; a++)
+	for (a = 0; a < n && m < LOGPACK_SECRETS_MAX; a++)
 		if (secrets[a] && strlen(secrets[a]) >= 3) order[m++] = a;
 	for (a = 1; a < m; a++)
 		for (b = a; b > 0 && strlen(secrets[order[b]]) > strlen(secrets[order[b - 1]]); b--) {
@@ -182,12 +184,11 @@ static size_t mask_span(char *line, size_t cap, size_t at, size_t len)
 	return strlen(masked);
 }
 
-static void mask_syslog_line(char *line, size_t cap)
+/* IPv4 addresses: four runs of digits joined by dots, each "x.x.x.x" */
+static void mask_ipv4(char *line, size_t cap)
 {
 	char *p;
-	size_t i;
 
-	/* IPv4 addresses: four runs of digits joined by dots */
 	for (p = line; *p; p++) {
 		char *q = p;
 		int parts = 0;
@@ -208,6 +209,14 @@ static void mask_syslog_line(char *line, size_t cap)
 			p += 6;
 		}
 	}
+}
+
+static void mask_syslog_line(char *line, size_t cap)
+{
+	char *p;
+	size_t i;
+
+	mask_ipv4(line, cap);
 	/* Quoted words, '...' and "..." */
 	for (i = 0; line[i]; i++) {
 		char qc = line[i];
@@ -264,6 +273,91 @@ int logpack_syslog(const char *raw, char *out, size_t cap,
 	return kept;
 }
 
+/* ---- Syncthing's log ------------------------------------------------------ */
+
+/* A base32 character, as a Syncthing device ID is written */
+static bool b32(char c)
+{
+	return (c >= 'A' && c <= 'Z') || (c >= '2' && c <= '7');
+}
+
+/* A whole device ID at `p`, eight groups of seven base32 characters joined
+ * by dashes: its length, else 0 */
+static size_t st_id_at(const char *p)
+{
+	size_t i = 0;
+	int g, k;
+
+	for (g = 0; g < 8; g++) {
+		if (g && p[i++] != '-') return 0;
+		for (k = 0; k < 7; k++, i++)
+			if (!b32(p[i])) return 0;
+	}
+	return isalnum((unsigned char)p[i]) || p[i] == '-' ? 0 : i;
+}
+
+/* One line of Syncthing's log, masked in place (logpack.h) */
+void logpack_mask_syncthing(char *line, size_t cap)
+{
+	size_t i, n;
+
+	/* Whole device IDs, wherever they are */
+	for (i = 0; line[i]; i++) {
+		if (i > 0 && (isalnum((unsigned char)line[i - 1]) || line[i - 1] == '-')) continue;
+		if ((n = st_id_at(line + i))) i += mask_span(line, cap, i, n) - 1;
+		if (i >= strlen(line)) break;
+	}
+	/* A short one as a key's value: device=ABCDEFG (deviceID=, device.id=),
+	 * seven base32 characters after a key that names a device */
+	for (i = 0; line[i]; i++) {
+		size_t k = i, v = i + 1;
+
+		if (line[i] != '=') continue;
+		while (k > 0 && !isspace((unsigned char)line[k - 1]) && line[k - 1] != '(' && line[k - 1] != ',') k--;
+		if (strncasecmp(line + k, "device", 6) != 0) continue;
+		for (n = 0; n < 7 && b32(line[v + n]); n++) {}
+		if (n == 7 && !isalnum((unsigned char)line[v + n]) && line[v + n] != '-')
+			i = v + mask_span(line, cap, v, n) - 1;
+		if (i >= strlen(line)) break;
+	}
+	/* And one after the word, as older lines put it: Device ABCDEFG */
+	for (i = 0; line[i]; i++) {
+		size_t v = i + 7;
+
+		if ((i > 0 && isalnum((unsigned char)line[i - 1])) || strncasecmp(line + i, "device ", 7) != 0) continue;
+		for (n = 0; n < 7 && b32(line[v + n]); n++) {}
+		if (n == 7 && !isalnum((unsigned char)line[v + n]) && line[v + n] != '-')
+			i = v + mask_span(line, cap, v, n) - 1;
+		if (i >= strlen(line)) break;
+	}
+	mask_ipv4(line, cap);
+	/* IPv6 addresses: a run of hex digits, colons and dots with two colons
+	 * or more and a pair of them or a hex letter in it (a time, 12:00:00,
+	 * has neither), and its zone after a %, each "x:x" */
+	for (i = 0; line[i]; i++) {
+		size_t e = i, colons = 0;
+		bool v6 = false;
+
+		if (i > 0 && (isalnum((unsigned char)line[i - 1]) || line[i - 1] == ':' || line[i - 1] == '.')) continue;
+		if (!isxdigit((unsigned char)line[i]) && line[i] != ':') continue;
+		for (; isxdigit((unsigned char)line[e]) || line[e] == ':' || line[e] == '.'; e++) {
+			if (line[e] == ':') {
+				colons++;
+				if (line[e + 1] == ':') v6 = true;
+			} else if (isalpha((unsigned char)line[e])) {
+				v6 = true;
+			}
+		}
+		if (line[e] == '%')
+			for (e++; isalnum((unsigned char)line[e]); e++) {}
+		if (colons >= 2 && v6 && !isalnum((unsigned char)line[e])) {
+			line_splice(line, cap, line + i, e - i, "x:x");
+			i += 2;
+			if (i >= strlen(line)) break;
+		}
+	}
+}
+
 /* ---- the pack ------------------------------------------------------------- */
 
 /* `in` copied to `to`, every line masked, and closed. With `tail` above 0,
@@ -271,10 +365,13 @@ int logpack_syslog(const char *raw, char *out, size_t cap,
  * wifi.log grows for as long as the radio stays on (it is cut when the radio
  * starts), and the pack must stay small whatever its size. */
 static bool copy_masked_from(FILE *in, const char *to,
-                             const char *const *secrets, int n, long tail)
+                             const char *const *secrets, int n, long tail,
+                             void (*more)(char *, size_t))
 {
 	FILE *out;
-	char line[4096];
+	char *raw = NULL, *line = NULL;
+	size_t rawcap = 0, cap = 0;
+	ssize_t len;
 
 	if (!(out = fopen(to, "w"))) { fclose(in); return false; }
 	if (tail > 0 && fseek(in, 0, SEEK_END) == 0 && ftell(in) > tail) {
@@ -285,21 +382,42 @@ static bool copy_masked_from(FILE *in, const char *to,
 	} else {
 		rewind(in);
 	}
-	while (fgets(line, sizeof line, in)) {
-		logpack_mask_line(line, sizeof line, secrets, n);
+	/* Each line whole, however long: one read in pieces could cut a name,
+	 * an ID or an address in two, and neither half would be masked. And
+	 * room for every mask, so line_splice never cuts it either: a name is
+	 * 3 bytes or more and its mask 5 ("a...c"), a short SSID's "***" 3 in
+	 * the place of 1 inside its quotes, an ID's and an address's never
+	 * longer than what they replace, so a line grows to 5/3 of its length
+	 * at most: twice it is room enough */
+	while ((len = getline(&raw, &rawcap, in)) >= 0) {
+		size_t room = 2 * (size_t)len + 64;
+
+		if (room > cap) {
+			char *more_room = realloc(line, room);
+
+			if (!more_room) break;
+			line = more_room;
+			cap = room;
+		}
+		memcpy(line, raw, (size_t)len + 1);
+		logpack_mask_line(line, cap, secrets, n);
+		if (more) more(line, cap);
 		fputs(line, out);
 	}
+	free(raw);
+	free(line);
 	fclose(in);
 	return fclose(out) == 0;
 }
 
 /* The same from the file at `from` */
 static bool copy_masked(const char *from, const char *to,
-                        const char *const *secrets, int n, long tail)
+                        const char *const *secrets, int n, long tail,
+                        void (*more)(char *, size_t))
 {
 	FILE *in = fopen(from, "r");
 
-	return in && copy_masked_from(in, to, secrets, n, tail);
+	return in && copy_masked_from(in, to, secrets, n, tail, more);
 }
 
 /* ---- the ports' own logs -------------------------------------------------- */
@@ -317,11 +435,12 @@ static bool port_before(const port_log *a, const port_log *b)
 	return a->when != b->when ? a->when > b->when : strcmp(a->name, b->name) < 0;
 }
 
-/* `folder`'s log in the Ports folder `pfd`, open to read, or NULL: a folder
- * that is not a link, then a log that is not a link and is a file. Opened a
- * step at a time with O_NOFOLLOW, so what the listing saw cannot be swapped
- * for a link to somewhere else before the read. `st` gets the log's stat. */
-static FILE *open_port_log(int pfd, const char *folder, struct stat *st)
+/* `folder`'s log `name` in the Ports folder `pfd`, open to read, or NULL: a
+ * folder that is not a link, then a log that is not a link and is a file.
+ * Opened a step at a time with O_NOFOLLOW, so what the listing saw cannot be
+ * swapped for a link to somewhere else before the read. `st` gets the log's
+ * stat. */
+static FILE *open_port_log(int pfd, const char *folder, const char *name, struct stat *st)
 {
 	int dfd = openat(pfd, folder, O_RDONLY | O_DIRECTORY | O_NOFOLLOW), fd;
 	FILE *f;
@@ -329,7 +448,7 @@ static FILE *open_port_log(int pfd, const char *folder, struct stat *st)
 	if (dfd < 0) return NULL;
 	/* O_NONBLOCK: a pipe by that name cannot hold the pack up before fstat
 	 * turns it away */
-	fd = openat(dfd, PM_LOG, O_RDONLY | O_NOFOLLOW | O_NONBLOCK);
+	fd = openat(dfd, name, O_RDONLY | O_NOFOLLOW | O_NONBLOCK);
 	close(dfd);
 	if (fd < 0) return NULL;
 	if (fstat(fd, st) != 0 || !S_ISREG(st->st_mode) || !(f = fdopen(fd, "r"))) {
@@ -339,24 +458,39 @@ static FILE *open_port_log(int pfd, const char *folder, struct stat *st)
 	return f;
 }
 
-/* One port's log into `dir`/ports/<folder>/log.txt, masked, its tail only,
- * with the time it was written (tar keeps it, so whoever reads the pack
- * sees when the port last ran) */
-static bool pack_port_log(int pfd, const char *folder, const char *dir,
-                          const char *const *secrets, int n)
+/* One of a port's logs, `name`, into `dir`/ports/<folder>/<name>, masked,
+ * its last `tail` only, with the time it was written (tar keeps it, so
+ * whoever reads the pack sees when the port last ran) */
+static bool pack_one_port_log(int pfd, const char *folder, const char *name, const char *dir,
+                              const char *const *secrets, int n, long tail)
 {
 	char path[1024];
 	struct stat st;
 	struct utimbuf when;
 	FILE *in;
 
-	if (!(in = open_port_log(pfd, folder, &st))) return false;
+	if (!(in = open_port_log(pfd, folder, name, &st))) return false;
 	snprintf(path, sizeof path, "%s/ports/%s", dir, folder);
 	if (mkdir(path, 0755) != 0 && errno != EEXIST) { fclose(in); return false; }
-	snprintf(path, sizeof path, "%s/ports/%s/%s", dir, folder, PM_LOG);
-	if (!copy_masked_from(in, path, secrets, n, LOGPACK_WIFI_TAIL)) return false;
+	snprintf(path, sizeof path, "%s/ports/%s/%s", dir, folder, name);
+	if (!copy_masked_from(in, path, secrets, n, tail, NULL)) return false;
 	when.actime = when.modtime = st.st_mtime;
 	utime(path, &when);
+	return true;
+}
+
+/* One port's logs: its log.txt, and with it the logs its first-time setup
+ * writes beside it (LOGPACK_SETUP_LOGS, logpack.h) where they are there.
+ * Whether its log.txt went in. */
+static bool pack_port_log(int pfd, const char *folder, const char *dir,
+                          const char *const *secrets, int n)
+{
+	static const char *const setup[] = { LOGPACK_SETUP_LOGS };
+	size_t i;
+
+	if (!pack_one_port_log(pfd, folder, PM_LOG, dir, secrets, n, LOGPACK_WIFI_TAIL)) return false;
+	for (i = 0; i < sizeof setup / sizeof setup[0]; i++)
+		pack_one_port_log(pfd, folder, setup[i], dir, secrets, n, LOGPACK_SETUP_TAIL);
 	return true;
 }
 
@@ -432,9 +566,12 @@ static bool run(char *const argv[])
 
 /* Which files of the logs folder go in: every boot's zyperos.log, the USB
  * port's plugs (usblog.h), the Wi-Fi supplicant's joins and drops (wifi.log
- * and wifi.log.1, /etc/init.d/wpa_supplicant on the Pixel 2), and the card
+ * and wifi.log.1, /etc/init.d/wpa_supplicant on the Pixel 2), Sync's engine's
+ * own (syncthing.log, src/syncd.c: why it stopped is only there), and the card
  * checks after a power-off that left the card dirty (card-check.txt,
- * plastron's /etc/init.d/datapart: what fsck.exfat found and did). The
+ * plastron's /etc/init.d/datapart: what fsck.exfat found and did), and the
+ * second card's (second-card-check.txt, plastron's cardslot: its check at
+ * each mount and a Repair's, where a check that left errors is told). The
  * system log is not one of them: logpack_build takes it as text, never from
  * the card */
 static bool packed(const char *name)
@@ -442,7 +579,8 @@ static bool packed(const char *name)
 	return !strncmp(name, "zyperos.log", 10) || !strcmp(name, "usb.log") ||
 	       !strcmp(name, "kernel.log") ||
 	       !strcmp(name, "wifi.log") || !strcmp(name, "wifi.log.1") ||
-	       !strcmp(name, "card-check.txt") ||
+	       !strcmp(name, "syncthing.log") ||
+	       !strcmp(name, "card-check.txt") || !strcmp(name, "second-card-check.txt") ||
 	       /* and the reports of a panic or a reset before a start
 	        * (crash-*.txt, plastron's /usr/sbin/crashlog) */
 	       (!strncmp(name, "crash-", 6) && strlen(name) > 10 &&
@@ -451,9 +589,9 @@ static bool packed(const char *name)
 
 const char *logpack_system_logs[LOGPACK_SYSTEM_LOGS] = { "/tmp/sppad.log", NULL };
 
-bool logpack_build(const char *logs_dir, const char *update_dir, const char *ports_dir,
-                   const char *about, const char *syslog, const char *const *secrets, int n,
-                   const char *folder, const char *out, char *err, size_t en)
+static bool pack_build(const char *logs_dir, const char *update_dir, const char *ports_dir,
+                       const char *about, const char *syslog, const char *const *secrets, int n,
+                       const char *folder, const char *out, char *err, size_t en)
 {
 	char stage[] = "/tmp/zyperos-logpack.XXXXXX", dir[512], path[1024], from[1024];
 	DIR *d;
@@ -472,8 +610,12 @@ bool logpack_build(const char *logs_dir, const char *update_dir, const char *por
 			if (!packed(e->d_name)) continue;
 			snprintf(from, sizeof from, "%s/%s", logs_dir, e->d_name);
 			snprintf(path, sizeof path, "%s/%s", dir, e->d_name);
+			/* wifi.log and Syncthing's own grow for as long as they
+			 * run: their ends */
 			if (copy_masked(from, path, secrets, n,
-			                strncmp(e->d_name, "wifi.log", 8) ? 0 : LOGPACK_WIFI_TAIL)) logs++;
+			                strncmp(e->d_name, "wifi.log", 8) && strcmp(e->d_name, "syncthing.log")
+			                ? 0 : LOGPACK_WIFI_TAIL,
+			                strcmp(e->d_name, "syncthing.log") ? NULL : logpack_mask_syncthing)) logs++;
 		}
 		closedir(d);
 	}
@@ -489,7 +631,7 @@ bool logpack_build(const char *logs_dir, const char *update_dir, const char *por
 		for (i = 0; i < sizeof NAMES / sizeof NAMES[0]; i++) {
 			snprintf(from, sizeof from, "%s/%s", update_dir, NAMES[i][0]);
 			snprintf(path, sizeof path, "%s/%s", dir, NAMES[i][1]);
-			if (copy_masked(from, path, secrets, n, LOGPACK_WIFI_TAIL)) logs++;
+			if (copy_masked(from, path, secrets, n, LOGPACK_WIFI_TAIL, NULL)) logs++;
 		}
 	}
 	/* The system log, its Bluetooth lines alone and masked, into the pack
@@ -512,7 +654,7 @@ bool logpack_build(const char *logs_dir, const char *update_dir, const char *por
 			const char *name = strrchr(logpack_system_logs[i], '/');
 
 			snprintf(path, sizeof path, "%s/%s", dir, name ? name + 1 : logpack_system_logs[i]);
-			if (copy_masked(logpack_system_logs[i], path, secrets, n, LOGPACK_WIFI_TAIL)) logs++;
+			if (copy_masked(logpack_system_logs[i], path, secrets, n, LOGPACK_WIFI_TAIL, NULL)) logs++;
 		}
 	}
 	logs += pack_ports(ports_dir, dir, secrets, n);
@@ -551,5 +693,21 @@ out:
 
 		run(argv);
 	}
+	return ok;
+}
+
+/* One pack at a time: its system log is kept in a buffer of its own, and
+ * Report a Bug packs on a thread of its own while File Transfer's Download
+ * logs packs on the screens' (logpack.h) */
+bool logpack_build(const char *logs_dir, const char *update_dir, const char *ports_dir,
+                   const char *about, const char *syslog, const char *const *secrets, int n,
+                   const char *folder, const char *out, char *err, size_t en)
+{
+	static pthread_mutex_t one = PTHREAD_MUTEX_INITIALIZER;
+	bool ok;
+
+	pthread_mutex_lock(&one);
+	ok = pack_build(logs_dir, update_dir, ports_dir, about, syslog, secrets, n, folder, out, err, en);
+	pthread_mutex_unlock(&one);
 	return ok;
 }

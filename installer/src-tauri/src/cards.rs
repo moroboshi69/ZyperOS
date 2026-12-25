@@ -63,6 +63,10 @@ pub struct Spec {
     /// The boards picked on the page, each with the panel its card drives
     /// (r36s.rs); empty where a card is the same for every board
     pub boards: &'static [crate::r36s::Board],
+    /// The screen panels its units come with, picked on the page, and the
+    /// file at its boot partition's top whose zy_panel= line picks one
+    /// (panels.rs); None where the card drives the one panel every unit has
+    pub panels: Option<&'static crate::panels::Panels>,
     /// Its system runs PortMaster's ports ("ports" in its build's
     /// ZYDEV_HELPERS, config/device/<id>.mk): the page offers PortMaster for
     /// use without Wi-Fi for its cards (portmaster.rs), and only for them
@@ -80,7 +84,7 @@ pub struct Spec {
 /// A test handheld is here too: the page offers it as In testing, and its
 /// card is written only from an image file that is for it, until a release
 /// carries its image (config/devices).
-pub static DEVICES: [Spec; 8] = [
+pub static DEVICES: [Spec; 9] = [
     Spec {
         id: "pixel2",
         name: "GKD Pixel 2",
@@ -91,6 +95,7 @@ pub static DEVICES: [Spec; 8] = [
         boot_loader_at: 32 * 1024,
         closed: false,
         boards: &[],
+        panels: None,
         ports: true,
         carried_by: "",
     },
@@ -103,6 +108,7 @@ pub static DEVICES: [Spec; 8] = [
         boot_loader_at: 128 * 1024,
         closed: true,
         boards: &[],
+        panels: None,
         ports: true,
         carried_by: "",
     },
@@ -117,6 +123,7 @@ pub static DEVICES: [Spec; 8] = [
         boot_loader_at: 128 * 1024,
         closed: true,
         boards: &[],
+        panels: None,
         ports: true,
         carried_by: "",
     },
@@ -132,6 +139,7 @@ pub static DEVICES: [Spec; 8] = [
         boot_loader_at: 32 * 1024,
         closed: false,
         boards: &crate::r36s::BOARDS,
+        panels: None,
         ports: true,
         carried_by: "",
     },
@@ -148,11 +156,13 @@ pub static DEVICES: [Spec; 8] = [
         boot_loader_at: 128 * 1024,
         closed: true,
         boards: &[],
+        panels: None,
         ports: true,
         carried_by: "brick",
     },
     // The BatleXP G350, on the RK3326 card layout with its own boot partition
-    // (plastron's board/g350) and PortMaster support
+    // (plastron's board/g350) and PortMaster support. Its units come with one
+    // of two panels, picked on the page (panels.rs)
     Spec {
         id: "g350",
         name: "BatleXP G350",
@@ -162,6 +172,7 @@ pub static DEVICES: [Spec; 8] = [
         boot_loader_at: 32 * 1024,
         closed: false,
         boards: &[],
+        panels: Some(&crate::panels::G350),
         ports: true,
         carried_by: "",
     },
@@ -179,6 +190,7 @@ pub static DEVICES: [Spec; 8] = [
         boot_loader_at: 128 * 1024,
         closed: true,
         boards: &[],
+        panels: None,
         ports: true,
         carried_by: "",
     },
@@ -194,10 +206,63 @@ pub static DEVICES: [Spec; 8] = [
         boot_loader_at: 32 * 1024,
         closed: false,
         boards: &[],
+        panels: None,
         ports: true,
         carried_by: "r36s",
     },
+    // The Anbernic RG35XX SP (Allwinner H700): an image of its own
+    // (plastron's board/rg35xxsp) on an MBR card whose boot loader starts at
+    // 8 KiB, where the H700's boot ROM reads it; no closed files and no
+    // ports. Its units come with one of two panels, picked on the page
+    // (panels.rs)
+    Spec {
+        id: "rg35xxsp",
+        name: "Anbernic RG35XX SP",
+        the: "the Anbernic RG35XX SP",
+        boot_label: "RG35XXSP",
+        image_var: "ZYPEROS_RG35XXSP_IMAGE",
+        boot_loader_at: 8 * 1024,
+        closed: false,
+        boards: &[],
+        panels: Some(&crate::panels::RG35XXSP),
+        ports: false,
+        carried_by: "",
+    },
 ];
+
+/// What the page sends for an update with no board or panel picked: the
+/// write reads the card's own boot file on the card itself (cardfile.rs) and
+/// keeps its board's lines (r36s.rs's keep_into_boot) or its panel
+/// (panels.rs), whether or not this computer mounted its boot partition
+pub const KEEP: &str = "keep";
+/// The same, with a rumble motor added to the R36S since (r36s::WITH_MOTOR)
+pub const KEEP_MOTOR: &str = "keep+motor";
+
+/// The row of a device's Board step its card's own boot file picks, on its
+/// boot partition mounted at `root`: its panel (panels.rs), or its board by
+/// the id the file names (r36s.rs). None for a device with neither, and for
+/// a file that names none
+fn board_on(root: &Path, d: Device) -> Option<String> {
+    if d.spec().panels.is_some() {
+        crate::panels::on_card(root, d)
+    } else if !d.spec().boards.is_empty() {
+        crate::r36s::on_card(root)
+    } else {
+        None
+    }
+}
+
+/// A card with `system`'s system whose boot partition, mounted at `boot`,
+/// names a handheld that image carries in its brick-boot.txt (carried.rs):
+/// the card is that one's. A Brick Pro's card is then picked as the Brick
+/// Pro's on the page, and its update writes the line again; read as the
+/// Brick's, the update wrote the Brick's boot partition over it, and the
+/// Brick Pro started with the Brick's keys and tree
+fn named_on_boot(card: &mut Card, boot: Option<&str>, system: Device) {
+    if let Some(d) = boot.and_then(|m| crate::carried::on_volume(Path::new(m), system)) {
+        card.device = Some(d);
+    }
+}
 
 /// A handheld this installer knows: a row of DEVICES. The page gets its id.
 #[derive(Clone, Copy)]
@@ -281,7 +346,9 @@ pub struct Card {
     pub size_bytes: u64,
     /// The reader or drive, as the system names it
     pub reader: String,
-    /// Which device's system is on it, if any
+    /// Which device's system is on it, if any: or the handheld that
+    /// system's image carries that its boot partition's brick-boot.txt
+    /// names, where it is mounted (named_on_boot: a Brick Pro's card)
     pub device: Option<Device>,
     /// "ZyperOS", or "TortOS" for a card from before ZyperOS: whose folder
     /// the games partition has. None until the games partition can be read
@@ -293,6 +360,10 @@ pub struct Card {
     pub books: u32,
     /// Where its games partition is mounted, if it is
     pub volume: Option<String>,
+    /// The free bytes on that partition, as this computer's system says,
+    /// for the card's bar on the Card step; None when it isn't mounted or
+    /// the system doesn't say
+    pub free_bytes: Option<u64>,
     /// Read-only media: an SD card with its lock switch down
     pub locked: bool,
     /// A ZyperOS handheld's Flash Drive (FLASH_DRIVE_VENDOR): only the
@@ -314,6 +385,22 @@ pub struct Card {
     /// the drive's root (drive.rs), for Update over Flash Drive. None
     /// before a ZyperOS that writes it, and on every card
     pub handheld: Option<crate::drive::Handheld>,
+    /// Its games partition's own id, as the system gives it (diskutil's
+    /// VolumeUUID, lsblk's UUID, Windows's volume serial number): the same
+    /// card known again once it is back in, for an Add games session
+    /// resumed. New only when the partition is formatted again. None when
+    /// there is none to read
+    pub volume_id: Option<String>,
+    /// Its partitions' names, as this computer's system reads them (none
+    /// for a partition it can't read, an ext4 one on a Mac): the Migration
+    /// Assistant names an old card's system by them (otheros.rs)
+    pub labels: Vec<String>,
+    /// The row of its Board step its boot partition's own file picks, by
+    /// the page's value for it (board_on): its screen panel, or the R36S's
+    /// board its file names. The page's update starts on it; the write keeps
+    /// what the card has whether or not this is known (KEEP). None when the
+    /// file names none, and while the boot partition isn't mounted
+    pub board: Option<String>,
 }
 
 /// A Flash Drive mounted at `root`: its volume, and the handheld's note on it
@@ -355,7 +442,7 @@ fn flash_drive_vendor(vendor: &str) -> bool {
 /// What the page says of a handheld's Flash Drive (app.js's FLASH_DRIVE,
 /// held to this by a test)
 pub const FLASH_DRIVE: &str =
-    "A handheld's Flash Drive: only the ZYPEROS part of its card. To install or update, put the card in a card reader.";
+    "This is the handheld's Flash Drive, which shows only the card's ZYPEROS partition. To install or update, insert the card in a card reader.";
 
 const AUDIO: &[&str] = &["mp3", "m4a", "m4b", "aac", "flac", "ogg", "opus", "wav"];
 
@@ -424,6 +511,7 @@ fn read_version(folder: &Path) -> Option<String> {
 /// partition the disk carries, if any (system_of).
 fn read_contents(card: &mut Card, root: &Path, system: Option<Device>) {
     card.volume = Some(root.to_string_lossy().into_owned());
+    card.free_bytes = crate::portmaster::free_bytes(root);
     card.device = system;
     for os in ["ZyperOS", "TortOS"] {
         let folder = root.join(os);
@@ -485,6 +573,40 @@ mod system {
         disks
     }
 
+    pub fn open_games(id: &str) -> Result<(), String> {
+        let all = diskutil(&["list", "-plist", id]).ok_or("The card is not there anymore.")?;
+        let parts: Vec<plist::Dictionary> = all
+            .as_dictionary()
+            .and_then(|d| d.get("AllDisksAndPartitions"))
+            .and_then(Value::as_array)
+            .and_then(|a| a.first())
+            .and_then(Value::as_dictionary)
+            .and_then(|d| d.get("Partitions"))
+            .and_then(Value::as_array)
+            .map(|a| a.iter().filter_map(Value::as_dictionary).cloned().collect())
+            .unwrap_or_default();
+        let games = parts
+            .iter()
+            .find(|p| is_games(&text(p, "VolumeName")))
+            .ok_or("This computer cannot see the card's ZYPEROS partition. Remove the card, insert it again, and choose Add games and files.")?;
+        if !text(games, "MountPoint").is_empty() {
+            return Ok(());
+        }
+        let part = text(games, "DeviceIdentifier");
+        let out = Command::new("diskutil")
+            .args(["mount", &part])
+            .output()
+            .map_err(|e| format!("Opening the card's ZYPEROS partition: {e}"))?;
+        if out.status.success() {
+            Ok(())
+        } else {
+            Err(format!(
+                "This computer could not open the card's ZYPEROS partition: {}",
+                String::from_utf8_lossy(&out.stderr).trim()
+            ))
+        }
+    }
+
     pub fn list() -> Vec<Card> {
         let Some(all) = diskutil(&["list", "-plist"]) else { return Vec::new() };
         // Asked first: without an answer, no disk is offered at all
@@ -539,7 +661,10 @@ mod system {
         let system = partitions.iter().find_map(|p| system_of(&text(p, "VolumeName")));
         let started = system.is_none() || partitions.iter().any(|p| is_games(&text(p, "VolumeName")));
         let size = info.get("TotalSize").and_then(Value::as_unsigned_integer).unwrap_or(0);
+        let labels: Vec<String> =
+            partitions.iter().map(|p| text(p, "VolumeName")).filter(|n| !n.is_empty()).collect();
         let mut card = Card {
+            labels,
             id: text(disk, "DeviceIdentifier"),
             name: text(info, "MediaName"),
             size_bytes: size,
@@ -554,10 +679,13 @@ mod system {
             songs: 0,
             books: 0,
             volume: None,
+            free_bytes: None,
             started,
             pico8: None,
             portmaster: false,
             handheld: None,
+            volume_id: None,
+            board: None,
         };
         // A handheld's Flash Drive: the whole disk is its ZYPEROS, with no
         // partition table, which macOS mounts as the disk itself. Nothing of
@@ -585,9 +713,21 @@ mod system {
         if let Some(name) = main.map(|p| text(p, "VolumeName")).filter(|n| !n.is_empty()) {
             card.name = name;
         }
+        card.volume_id = main.map(|p| text(p, "VolumeUUID")).filter(|u| !u.is_empty());
         match main.map(|p| text(p, "MountPoint")).filter(|m| !m.is_empty()) {
             Some(m) => read_contents(&mut card, Path::new(&m), system),
             None => card.device = system,
+        }
+        // The row its boot partition's own file picks, where it is mounted,
+        // and the handheld its brick-boot.txt names (carried.rs)
+        if let Some(d) = system {
+            let boot = partitions
+                .iter()
+                .find(|p| text(p, "VolumeName") == d.spec().boot_label)
+                .map(|p| text(p, "MountPoint"))
+                .filter(|m| !m.is_empty());
+            card.board = boot.as_deref().and_then(|m| board_on(Path::new(m), d));
+            named_on_boot(&mut card, boot.as_deref(), d);
         }
         Some(card)
     }
@@ -613,7 +753,7 @@ mod system {
 
     pub(super) fn lsblk() -> Option<String> {
         let out = Command::new("lsblk")
-            .args(["-J", "-b", "-o", "NAME,PATH,SIZE,RM,HOTPLUG,RO,TYPE,VENDOR,MODEL,LABEL,FSTYPE,MOUNTPOINT"])
+            .args(["-J", "-b", "-o", "NAME,PATH,SIZE,RM,HOTPLUG,RO,TYPE,VENDOR,MODEL,LABEL,UUID,FSTYPE,MOUNTPOINT"])
             .output()
             .ok()?;
         out.status.success().then(|| String::from_utf8_lossy(&out.stdout).into_owned())
@@ -729,6 +869,7 @@ mod system {
             let started = system.is_none() || parts.iter().any(|p| is_games(text(p, "label")));
             let model = text(d, "model");
             let mut card = Card {
+                labels: parts.iter().map(|p| text(p, "label").to_string()).filter(|n| !n.is_empty()).collect(),
                 id: text(d, "path").to_string(),
                 name: if model.is_empty() { name.to_string() } else { model.to_string() },
                 size_bytes: size,
@@ -742,10 +883,13 @@ mod system {
                 songs: 0,
                 books: 0,
                 volume: None,
+                free_bytes: None,
                 started,
                 pico8: None,
                 portmaster: false,
                 handheld: None,
+                volume_id: None,
+                board: None,
             };
             // A handheld's Flash Drive, by its vendor (lsblk's VENDOR, the
             // drive's inquiry as the kernel keeps it in the disk's
@@ -773,9 +917,21 @@ mod system {
             if let Some(l) = main.map(|p| text(p, "label")).filter(|l| !l.is_empty()) {
                 card.name = l.to_string();
             }
+            card.volume_id = main.map(|p| text(p, "uuid")).filter(|u| !u.is_empty()).map(str::to_string);
             match main.map(|p| text(p, "mountpoint")).filter(|m| !m.is_empty()) {
                 Some(m) => read_contents(&mut card, Path::new(m), system),
                 None => card.device = system,
+            }
+            // The row its boot partition's own file picks, where it is mounted,
+            // and the handheld its brick-boot.txt names (carried.rs)
+            if let Some(d) = system {
+                let boot = parts
+                    .iter()
+                    .find(|p| text(p, "label") == d.spec().boot_label)
+                    .map(|p| text(p, "mountpoint"))
+                    .filter(|m| !m.is_empty());
+                card.board = boot.and_then(|m| board_on(Path::new(m), d));
+                named_on_boot(&mut card, boot, d);
             }
             cards.push(card);
         }
@@ -866,6 +1022,14 @@ mod system {
         unsafe { GetVolumeInformationW(PCWSTR(root.as_ptr()), Some(&mut name), None, None, None, None) }.ok()?;
         let len = name.iter().position(|&c| c == 0).unwrap_or(name.len());
         Some(String::from_utf16_lossy(&name[..len]))
+    }
+
+    /// A volume's serial number, set when it was formatted
+    fn serial(letter: char) -> Option<String> {
+        let root = wide(&format!("{letter}:\\"));
+        let mut serial = 0u32;
+        unsafe { GetVolumeInformationW(PCWSTR(root.as_ptr()), None, Some(&mut serial), None, None, None) }.ok()?;
+        Some(format!("{:04X}-{:04X}", serial >> 16, serial & 0xFFFF))
     }
 
     /// What the disk says of itself (Described): STORAGE_DEVICE_DESCRIPTOR,
@@ -988,6 +1152,7 @@ mod system {
             let games = volumes.iter().find(|(_, l)| system.is_none() || is_games(l)).cloned();
             let reader = if product.is_empty() { format!("Removable drive {disk}") } else { product };
             let mut card = Card {
+                labels: volumes.iter().map(|(_, l)| l.clone()).filter(|n| !n.is_empty()).collect(),
                 id: format!("\\\\.\\PhysicalDrive{disk}"),
                 name: reader.clone(),
                 size_bytes: size,
@@ -1001,10 +1166,13 @@ mod system {
                 songs: 0,
                 books: 0,
                 volume: None,
+                free_bytes: None,
                 started,
                 pico8: None,
                 portmaster: false,
                 handheld: None,
+                volume_id: None,
+                board: None,
             };
             if flash_drive {
                 if let Some((_, l)) = volumes.iter().find(|(_, l)| !l.is_empty()) {
@@ -1019,11 +1187,22 @@ mod system {
             match games {
                 Some((letter, l)) => {
                     card.name = if l.is_empty() { format!("{letter}:") } else { l };
+                    card.volume_id = serial(letter);
                     read_contents(&mut card, Path::new(&format!("{letter}:\\")), system);
                 }
                 // Not started yet, or nothing readable on it: what its boot
                 // partition says, if anything
                 None => card.device = system,
+            }
+            // The row its boot partition's own file picks, where it has a
+            // letter, and the handheld its brick-boot.txt names (carried.rs)
+            if let Some(d) = system {
+                let boot = volumes
+                    .iter()
+                    .find(|(_, l)| l == d.spec().boot_label)
+                    .map(|(letter, _)| format!("{letter}:\\"));
+                card.board = boot.as_deref().and_then(|m| board_on(Path::new(m), d));
+                named_on_boot(&mut card, boot.as_deref(), d);
             }
             cards.push(card);
         }
@@ -1066,7 +1245,24 @@ fn described(out: &[u8]) -> Option<Described> {
 }
 
 pub fn list() -> Vec<Card> {
-    system::list()
+    let all = system::list();
+    crate::kept::cards(&all);
+    all
+}
+
+/// A card just written here with its games partition (Add games now):
+/// that partition mounted, for its games, where this computer does not
+/// mount it by itself. A Mac mounts only the games partition, never the
+/// boot partition, which macOS would write its own folders to. Linux's
+/// list() mounts it (udisksctl), and Windows gives it a letter itself
+pub fn open_games(id: &str) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    return system::open_games(id);
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = id;
+        Ok(())
+    }
 }
 
 /// Whether `id` is a card of `size` bytes this computer has now, one that can
@@ -1087,13 +1283,28 @@ fn writable_in(cards: &[Card], id: &str, size: u64) -> Result<(), String> {
     match cards.iter().find(|c| c.id == id && c.size_bytes == size) {
         Some(c) if c.flash_drive => Err(flash_drive_refused()),
         Some(c) if !c.locked => Ok(()),
-        _ => Err("That card isn't there anymore, or it changed. Choose it again.".into()),
+        _ => Err("That card is not there anymore, or it changed. Choose it again.".into()),
     }
 }
 
 /// What a write asked of a handheld's Flash Drive says
+/// Each handheld's screen as it is held, width by height, from its panel
+/// in its profile (src/device/<id>_profile.c's panel_w and panel_h, the
+/// two swapped where the panel is turned a quarter): Audio and Video's
+/// "Fit the screen". Held to the profiles by a test
+const SCREENS: &[(&str, u32, u32)] = &[
+    ("pixel2", 640, 480), ("brick", 1024, 768), ("smartpro", 1280, 720), ("r36s", 640, 480), ("g350", 640, 480),
+    ("smartpros", 1280, 720), ("r36splus", 720, 720), ("r36h", 640, 480), ("rgb20s", 640, 480), ("brickpro", 1024, 768),
+    ("r46h", 1024, 768), ("rg35xxsp", 640, 480),
+];
+
+/// The screen of the handheld `id` (one of config/handhelds)
+pub fn screen(id: &str) -> Option<(u32, u32)> {
+    SCREENS.iter().find(|s| s.0 == id).map(|s| (s.1, s.2))
+}
+
 pub fn flash_drive_refused() -> String {
-    format!("This is {} Nothing was written.", FLASH_DRIVE.replacen("A handheld's", "a handheld's", 1))
+    format!("{FLASH_DRIVE} Nothing was written.")
 }
 
 #[cfg(test)]
@@ -1103,8 +1314,8 @@ mod tests {
 
     fn card() -> Card {
         Card { id: "t".into(), name: String::new(), size_bytes: 0, reader: String::new(), locked: false,
-               flash_drive: false, device: None, os: None, version: None, games: 0, songs: 0, books: 0, volume: None, started: true,
-               pico8: None, portmaster: false, handheld: None }
+               flash_drive: false, device: None, os: None, version: None, games: 0, songs: 0, books: 0, volume: None, free_bytes: None, started: true,
+               pico8: None, portmaster: false, handheld: None, volume_id: None, labels: Vec::new(), board: None }
     }
 
     #[test]
@@ -1379,7 +1590,7 @@ mod tests {
         let cards = [flash, locked, ok];
         assert_eq!(writable_in(&cards, "c", 0), Ok(()));
         assert_eq!(writable_in(&cards, "t", 8), Err(flash_drive_refused()));
-        assert!(flash_drive_refused().starts_with("This is a handheld's Flash Drive: only the ZYPEROS part of its card."));
+        assert!(flash_drive_refused().starts_with("This is the handheld's Flash Drive, which shows only the card's ZYPEROS partition."));
         assert!(flash_drive_refused().ends_with("Nothing was written."));
         assert!(writable_in(&cards, "l", 0).is_err());
         assert!(writable_in(&cards, "c", 1).is_err(), "another size: another card");
@@ -1474,6 +1685,7 @@ mod tests {
         assert_eq!(system_of("R36SBOOT"), Some(dev("r36s")));
         assert_eq!(system_of("G350BOOT"), Some(dev("g350")));
         assert_eq!(system_of("SMARTSBOOT"), Some(dev("smartpros")));
+        assert_eq!(system_of("RG35XXSP"), Some(dev("rg35xxsp")));
         assert_eq!(system_of("EMUELEC"), None);
     }
 
@@ -1492,6 +1704,8 @@ mod tests {
         for id in ["pixel2", "r36s", "g350", "rgb20s"] {
             assert_eq!(at(id), 32 * 1024, "{id}");
         }
+        // The H700's: its boot ROM reads 8 KiB in
+        assert_eq!(at("rg35xxsp"), 8 * 1024);
         // The Brick's system's closed files, which the Pixel 2's has none of
         assert!(dev("brick").spec().closed && dev("smartpro").spec().closed && dev("brickpro").spec().closed);
         assert!(!dev("pixel2").spec().closed && !dev("r36s").spec().closed && !dev("g350").spec().closed && !dev("rgb20s").spec().closed);
@@ -1509,7 +1723,7 @@ mod tests {
             config.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')).collect();
         assert!(carried.contains(&"pixel2"), "config/devices: {carried:?}");
         for id in &carried {
-            assert!(Device::from_id(id).is_some(), "config/devices names {id}, which this installer doesn't know");
+            assert!(Device::from_id(id).is_some(), "config/devices names {id}, which this installer does not know");
         }
         let js = include_str!("../../ui/app.js");
         let start = js.find("/* carried-devices */").expect("app.js's CARRIED") + "/* carried-devices */".len();
@@ -1555,6 +1769,7 @@ mod tests {
                 ("g350", "BatleXP G350", "the BatleXP G350", "G350BOOT", "ZYPEROS_G350_IMAGE", 32, false, false),
                 ("smartpros", "TrimUI Smart Pro S", "the TrimUI Smart Pro S", "SMARTSBOOT", "ZYPEROS_SMARTPROS_IMAGE", 128, true, false),
                 ("rgb20s", "Powkiddy RGB20S", "the Powkiddy RGB20S", "R36SBOOT", "ZYPEROS_R36S_IMAGE", 32, false, false),
+                ("rg35xxsp", "Anbernic RG35XX SP", "the Anbernic RG35XX SP", "RG35XXSP", "ZYPEROS_RG35XXSP_IMAGE", 8, false, false),
             ]
         );
         assert_eq!(dev("r36s").spec().boards, &crate::r36s::BOARDS[..]);
@@ -1653,6 +1868,17 @@ mod tests {
             })
         };
         let handhelds = fs::read_to_string(repo.join("config/handhelds")).unwrap();
+        // Every handheld's screen, as its profile's panel is held
+        for id in handhelds.lines().filter(|l| !l.trim().is_empty() && !l.starts_with('#')).filter_map(|l| l.split_whitespace().next()) {
+            let profile = fs::read_to_string(repo.join(format!("src/device/{id}_profile.c"))).unwrap();
+            let num = |k: &str| -> u32 {
+                let at = profile.find(&format!(".{k} = ")).unwrap_or_else(|| panic!("{id}: no {k}")) + k.len() + 4;
+                profile[at..].chars().take_while(|c| c.is_ascii_digit()).collect::<String>().parse().unwrap()
+            };
+            let (w, h) = (num("panel_w"), num("panel_h"));
+            let turned = matches!(num("turn"), 90 | 270);
+            assert_eq!(screen(id), Some(if turned { (h, w) } else { (w, h) }), "{id}'s screen");
+        }
         for d in Device::all() {
             let s = d.spec();
             assert!(!s.id.is_empty() && s.id.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit()), "{}", s.id);
@@ -1731,7 +1957,8 @@ mod tests {
                 let s = d.spec();
                 let note = if s.id == "brickpro" { "TG4040 only" } else { "" };
                 serde_json::json!({ "id": s.id, "name": s.name, "the": s.the, "boards": !s.boards.is_empty(),
-                "ports": s.ports, "closed": s.closed, "image": d.image().id(), "note": note })
+                "panels": s.panels.is_some(), "ports": s.ports, "closed": s.closed, "image": d.image().id(),
+                "note": note })
             })
             .collect();
         assert_eq!(page, serde_json::Value::from(want), "app.js's DEVICES is not cards.rs's DEVICES");

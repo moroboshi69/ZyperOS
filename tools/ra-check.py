@@ -703,7 +703,15 @@ def _dc_open(path, want):
 
 
 def dc_md5(path):
-    """RA's Dreamcast hash (rc_hash_dreamcast), or None"""
+    """RA's Dreamcast hash (rc_hash_dreamcast), or None; an .m3u's is its
+    first disc's, as rcheevos hashes a playlist"""
+    if path.lower().endswith(".m3u"):
+        for line in open(path, encoding="utf-8", errors="replace"):
+            line = line.strip()
+            if line and not line.startswith("#"):
+                first = _sibling(path, line.split("|")[0])
+                return None if first.lower().endswith(".m3u") else dc_md5(first)
+        return None
     katana = b"SEGA SEGAKATANA "
     t = _dc_open(path, 3)
     ip = t.read(t.first, 256) if t else b""
@@ -747,6 +755,10 @@ DISC_EXTS = ("chd", "cue", "ccd", "toc", "iso", "cso", "img", "m3u", "pbp", "mdf
 
 def ra_md5(tag, path):
     """RA's hash of one game, or None when there is none to make."""
+    if path.lower().endswith(".hive"):
+        # A Beehive pack is the game re-encoded, never the dump RA hashed
+        # (src/rahash.c, refused_by_name)
+        return None
     if tag == "PSP":
         return psp_md5(path)
     if tag == "DC":

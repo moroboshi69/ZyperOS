@@ -90,7 +90,7 @@ static void pack(void)
 	char dir[] = "/tmp/logpack-check.XXXXXX", p[600], out[600], cmd[1400], line[512], ports[600], upd[600];
 	char err[128];
 	FILE *f;
-	bool found_net = false, found_mac = false, found_about = false, found_sys = false, found_upd = false,
+	bool found_net = false, found_mac = false, found_about = false, found_sys = false, found_card2 = false, found_upd = false,
 	     found_upd1 = false;
 	int files = 0;
 
@@ -110,6 +110,10 @@ static void pack(void)
 	}
 	snprintf(p, sizeof p, "%s/logs/card-check.txt", dir);
 	if ((f = fopen(p, "w"))) { fputs("status 1, from 1.2s to 3.4s after the kernel started\n", f); fclose(f); }
+	/* The second card's checks (plastron's cardslot): a check that left
+	 * errors is what a damaged second card is found by */
+	snprintf(p, sizeof p, "%s/logs/second-card-check.txt", dir);
+	if ((f = fopen(p, "w"))) { fputs("--- /dev/mmcblk1p1 (TF2) was not unmounted cleanly; fsck.exfat -p: status 4\n", f); fclose(f); }
 	snprintf(p, sizeof p, "%s/logs/crash-20261115-093000.txt", dir);
 	if ((f = fopen(p, "w"))) { fputs("Kernel panic - not syncing: softlockup: hung tasks\n", f); fclose(f); }
 	/* The kernel's log, written just before the pack (src/xfer_screen.c),
@@ -165,14 +169,16 @@ static void pack(void)
 			if (strstr(line, "XX:XX:XX:XX:XX:7F")) found_mac = true;
 			if (strstr(line, "ss: e...r")) found_about = true;
 			if (strstr(line, "left stick 1050")) found_sys = true;
+			if (strstr(line, "(TF2) was not unmounted cleanly")) found_card2 = true;
 			if (strstr(line, "no-rollback: ZyperOS 0.2.0 needs system 0.2.0")) found_upd = true;
 			if (strstr(line, "apply: went back from 0.2.0 to 0.1.0")) found_upd1 = true;
 		}
 		pclose(f);
 	}
-	CHECK(files == 11, "three logs (wifi.log among them), the kernel's log, the system log, the card checks, a crash report, sppad.log, "
+	CHECK(files == 12, "three logs (wifi.log among them), the kernel's log, the system log, both cards' checks, a crash report, sppad.log, "
 	      "System Update's two logs and about.txt, not the other files: %d", files);
 	CHECK(found_sys, "the system's log from outside the folder went in");
+	CHECK(found_card2, "the second card's checks went in");
 	CHECK(found_upd && found_upd1, "System Update's log and the one before it went in: %d %d", found_upd, found_upd1);
 	CHECK(found_net && found_mac && found_about,
 	      "each masked, in the logs and in about.txt: %d %d %d",
@@ -270,6 +276,150 @@ static void tail(void)
 	}
 	CHECK(size > 0 && size <= LOGPACK_WIFI_TAIL, "at most the cap: %ld bytes", size);
 	CHECK(!first && last && whole, "its end, from a whole line: first %d last %d whole %d", first, last, whole);
+	snprintf(cmd, sizeof cmd, "rm -rf '%s'", dir);
+	if (system(cmd) != 0) { }
+}
+
+/* Syncthing's log (logpack_mask_syncthing): `in` masked as the pack masks
+ * syncthing.log, the caller's names first */
+static void st_masked(const char *in, const char *want)
+{
+	static const char *const NAMES[] = { "Tarik-PC" };
+	char line[512];
+
+	snprintf(line, sizeof line, "%s", in);
+	logpack_mask_line(line, sizeof line, NAMES, 1);
+	logpack_mask_syncthing(line, sizeof line);
+	CHECK(!strcmp(line, want), "\n          %s\n       -> %s\n     want %s", in, line, want);
+}
+
+static void syncthing(void)
+{
+	char dir[] = "/tmp/logpack-st.XXXXXX", p[600], out[600], cmd[1400], line[1024];
+	char err[128];
+	static const char *const NAMES[] = { "Tarik-PC", "MFZWI3D-BONSGYC-YLTMRWG-C43ENR5-QXGG65Z-J3OXN2Y-PH7GBQG-NRTUHUZ" };
+	FILE *f;
+	bool in_pack = false, id = false, ip = false, name = false, why = false;
+
+	printf("Syncthing's log: device IDs, names and addresses masked, the rest kept\n");
+	/* A whole ID wherever it is, a short one as a device key's value */
+	st_masked("2026-12-14 04:00:00 INF Calculated our device ID (device=MFZWI3D-BONSGYC-YLTMRWG-C43ENR5-QXGG65Z-J3OXN2Y-PH7GBQG-NRTUHUZ log.pkg=syncthing)",
+	          "2026-12-14 04:00:00 INF Calculated our device ID (device=M...Z log.pkg=syncthing)");
+	st_masked("INF Established secure connection (device=ABCDE27 connection.local=192.168.1.5:22000 "
+	          "connection.remote=[fe80::1c2:abff:fe3d:1234%wlan0]:22000 connection.type=tcp-client)",
+	          "INF Established secure connection (device=A...7 connection.local=x.x.x.x:22000 "
+	          "connection.remote=[x:x]:22000 connection.type=tcp-client)");
+	st_masked("INF New device connection (deviceID=QWERTY2 device.name=Tarik-PC client.version=v2.2.0 address=2001:db8::5)",
+	          "INF New device connection (deviceID=Q...2 device.name=T...C client.version=v2.2.0 address=x:x)");
+	/* What it is in the pack for stays: times, versions, ports, folders,
+	 * errors, words in capitals */
+	st_masked("2026-12-14 04:00:00 INF syncthing v2.2.0 \"Hafnium Hornet\" (go1.24 linux-arm64)",
+	          "2026-12-14 04:00:00 INF syncthing v2.2.0 \"Hafnium Hornet\" (go1.24 linux-arm64)");
+	st_masked("WRN Failed to start: listen tcp :22000: bind: address already in use",
+	          "WRN Failed to start: listen tcp :22000: bind: address already in use");
+	st_masked("INF Ready to synchronize (folder.label=Saves folder.id=zy-saves type=sendreceive)",
+	          "INF Ready to synchronize (folder.label=Saves folder.id=zy-saves type=sendreceive)");
+	st_masked("INF Device ABCDE27 client is \"syncthing v1.27.2\" named \"Tarik-PC\"",
+	          "INF Device A...7 client is \"syncthing v1.27.2\" named \"T...C\"");
+	st_masked("ERR database is locked (WARNING=ABCDEFG at 12:00:00)",
+	          "ERR database is locked (WARNING=ABCDEFG at 12:00:00)");
+
+	/* Every name the caller hands over is used, as many as a caller can
+	 * give (src/xfer_screen.c: networks, headsets, accounts, Sync's
+	 * devices): the last of LOGPACK_SECRETS_MAX */
+	{
+		static char names[LOGPACK_SECRETS_MAX][16];
+		static const char *many[LOGPACK_SECRETS_MAX];
+		char l2[128];
+		int k;
+
+		for (k = 0; k < LOGPACK_SECRETS_MAX; k++) {
+			snprintf(names[k], sizeof names[k], "Name%03d", k);
+			many[k] = names[k];
+		}
+		snprintf(l2, sizeof l2, "Device named Name%03d", LOGPACK_SECRETS_MAX - 1);
+		logpack_mask_line(l2, sizeof l2, many, LOGPACK_SECRETS_MAX);
+		CHECK(!strstr(l2, "Name"), "the last of %d names masked too: %s", LOGPACK_SECRETS_MAX, l2);
+	}
+
+	/* A line that grows as it is masked, a short name over and over, is
+	 * masked to its end, never cut: 3 bytes each become 5 */
+	{
+		static const char *const SHORT[] = { "abc" };
+		char d2[] = "/tmp/logpack-grow.XXXXXX", q[600], o2[600], c2[1400], l2[256];
+		bool left = false, end = false;
+		FILE *g;
+		int k;
+
+		if (mkdtemp(d2)) {
+			snprintf(q, sizeof q, "%s/logs", d2);
+			mkdir(q, 0755);
+			snprintf(q, sizeof q, "%s/logs/zyperos.log", d2);
+			if ((g = fopen(q, "w"))) {
+				for (k = 0; k < 3000; k++) fputs("abc", g);
+				fputs(" END\n", g);
+				fclose(g);
+			}
+			snprintf(q, sizeof q, "%s/logs", d2);
+			snprintf(o2, sizeof o2, "%s/pack.tar.gz", d2);
+			CHECK(logpack_build(q, NULL, NULL, "", NULL, SHORT, 1, "g", o2, err, sizeof err), "built: %s", err);
+			snprintf(c2, sizeof c2, "cd '%s' && tar -xzf pack.tar.gz && fold -w 200 g/zyperos.log", d2);
+			if ((g = popen(c2, "r"))) {
+				while (fgets(l2, sizeof l2, g)) {
+					if (strstr(l2, "abc")) left = true;
+					if (strstr(l2, "END")) end = true;
+				}
+				pclose(g);
+			}
+			CHECK(!left && end, "a growing line masked to its end: a name left %d, its end there %d", left, end);
+			snprintf(c2, sizeof c2, "rm -rf '%s'", d2);
+			if (system(c2) != 0) { }
+		}
+	}
+
+	/* In the pack, its end, masked; the file on the card as it was */
+	if (!mkdtemp(dir)) { perror("mkdtemp"); failures++; return; }
+	snprintf(p, sizeof p, "%s/logs", dir);
+	mkdir(p, 0755);
+	snprintf(p, sizeof p, "%s/logs/syncthing.log", dir);
+	if ((f = fopen(p, "w"))) {
+		/* A line longer than any buffer, the ID across where one would
+		 * have cut it (4096) */
+		fputs("2026-12-14 04:00:00 WRN ", f);
+		for (int k = 0; k < 4060; k++) fputc('.', f);
+		fputs(" device=MFZWI3D-BONSGYC-YLTMRWG-C43ENR5-QXGG65Z-J3OXN2Y-PH7GBQG-NRTUHUZ at 192.168.1.9\n", f);
+		fputs("2026-12-14 04:00:00 INF Calculated our device ID (device=MFZWI3D-BONSGYC-YLTMRWG-C43ENR5-QXGG65Z-J3OXN2Y-PH7GBQG-NRTUHUZ)\n"
+		      "2026-12-14 04:00:01 INF Device ABCDE27 named Tarik-PC at 192.168.1.9:22000\n"
+		      "2026-12-14 04:00:02 ERR Failed to open database: database is locked\n", f);
+		fclose(f);
+	}
+	logpack_system_logs[0] = NULL;
+	snprintf(p, sizeof p, "%s/logs", dir);
+	snprintf(out, sizeof out, "%s/pack.tar.gz", dir);
+	CHECK(logpack_build(p, NULL, NULL, "", NULL, NAMES, 2, "st", out, err, sizeof err), "built: %s", err);
+	snprintf(cmd, sizeof cmd, "cd '%s' && tar -xzf pack.tar.gz && fold -w 900 st/syncthing.log", dir);
+	if ((f = popen(cmd, "r"))) {
+		while (fgets(line, sizeof line, f)) {
+			in_pack = true;
+			if (strstr(line, "MFZWI3D") || strstr(line, "NRTUHUZ") || strstr(line, "ABCDE27")) id = true;
+			if (strstr(line, "192.168")) ip = true;
+			if (strstr(line, "Tarik-PC")) name = true;
+			if (strstr(line, "database is locked")) why = true;
+		}
+		pclose(f);
+	}
+	CHECK(in_pack, "syncthing.log is in the pack");
+	CHECK(!id && !ip && !name, "no ID, address or name in it: id %d ip %d name %d", id, ip, name);
+	CHECK(why, "why it stopped is still in it");
+	snprintf(p, sizeof p, "%s/logs/syncthing.log", dir);
+	if ((f = fopen(p, "r"))) {
+		bool kept = false;
+
+		while (fgets(line, sizeof line, f))
+			if (strstr(line, "MFZWI3D-BONSGYC")) kept = true;
+		CHECK(kept, "the log on the card is left as it was");
+		fclose(f);
+	}
 	snprintf(cmd, sizeof cmd, "rm -rf '%s'", dir);
 	if (system(cmd) != 0) { }
 }
@@ -380,6 +530,24 @@ static void ports(void)
 	snprintf(p, sizeof p, "%s/Ports/log.txt", dir);
 	put(p, "a log at the top, no port's\n", base + 7200);
 
+	/* The setup's own logs beside a port's log.txt: in with it, a long one
+	 * its last LOGPACK_SETUP_TAIL; one that is a link, or in a port whose
+	 * log.txt stays out, not */
+	snprintf(p, sizeof p, "%s/Ports/p05/repack.log", dir);
+	put(p, "Repacking textures\nUnhandled exception: OutOfMemoryException\n", base + 300);
+	snprintf(p, sizeof p, "%s/Ports/p06/patchlog.txt", dir);
+	if ((f = fopen(p, "w"))) {
+		fputs("PATCHFIRST\n", f);
+		for (i = 0; i < 4000; i++) fprintf(f, "%d: xdelta3 patching data.win chunk\n", i);
+		fputs("PATCHLAST\n", f);
+		fclose(f);
+	}
+	snprintf(q, sizeof q, "%s/outside/log.txt", dir);
+	snprintf(p, sizeof p, "%s/Ports/p06/patcherr.txt", dir);
+	CHECK(symlink(q, p) == 0, "a setup log that is a link to a file outside");
+	snprintf(p, sizeof p, "%s/Ports/p00/repack.log", dir);
+	put(p, "an old port's setup\n", base);
+
 	logpack_system_logs[0] = NULL;
 	snprintf(p, sizeof p, "%s/logs", dir);
 	snprintf(q, sizeof q, "%s/Ports", dir);
@@ -403,6 +571,15 @@ static void ports(void)
 	CHECK(!has(un, "ports/linked") && !has(un, "ports/leak") && !has(un, "ports/dirlog") &&
 	      !has(un, "ports/nolog") && !has(un, "ports/.media") && !has(un, "ports/log.txt"),
 	      "no link, no folder for a log, no folder with none, no hidden folder, no stray file");
+	CHECK(has(un, "ports/p05/repack.log") && has(un, "ports/p06/patchlog.txt"),
+	      "the setup's own logs went in beside their ports' log.txt");
+	CHECK(!has(un, "ports/p06/patcherr.txt") && !has(un, "ports/p00"),
+	      "no setup log through a link, none of a port whose log.txt stayed out");
+	snprintf(p, sizeof p, "%s/ports/p06/patchlog.txt", un);
+	CHECK(stat(p, &st) == 0 && st.st_size <= LOGPACK_SETUP_TAIL && st.st_size > LOGPACK_SETUP_TAIL / 2,
+	      "a long setup log is its end only: %ld bytes", (long)st.st_size);
+	snprintf(p, sizeof p, "%s/ports/p05/repack.log", un);
+	CHECK(stat(p, &st) == 0 && st.st_mtime == base + 300, "the setup log's time kept");
 	snprintf(p, sizeof p, "%s/ports/p03/log.txt", un);
 	CHECK(stat(p, &st) == 0 && st.st_mtime == base + 180,
 	      "the time the log was written kept: %ld, wanted %ld", (long)st.st_mtime, (long)(base + 180));
@@ -454,6 +631,7 @@ int main(void)
 	syslog_lines();
 	pack();
 	tail();
+	syncthing();
 	ports();
 	if (failures) {
 		printf("\n%d failure%s\n", failures, failures == 1 ? "" : "s");

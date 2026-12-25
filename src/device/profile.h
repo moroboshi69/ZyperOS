@@ -75,6 +75,7 @@ typedef struct {
 
 /* A setting's default a device gives, a library key and its value: a core
  * option tuned on it ("coreopt.<tag>.<option>", src/coreopts.h) */
+struct pwron_chip;   /* src/pwron.h */
 typedef struct { const char *key, *value; } dev_default;
 
 /* A zone of RGB lights a player turns on and off for their colour at rest
@@ -83,6 +84,13 @@ typedef struct { const char *key, *value; } dev_default;
 typedef struct { const char *word; int name; } dev_light_zone;
 
 typedef enum { DEV_WIFI_NONE, DEV_WIFI_ADAPTER, DEV_WIFI_BUILTIN } dev_wifi;
+
+/* The RK3326's slow-down trip (a profile's throttle): px30.dtsi's
+ * trip-point-1 and gpu-target, 85 C, the second of each zone's three trips
+ * and the one its cooling map names. Every RK3326 handheld's tree includes
+ * px30.dtsi and none sets its own thermal zones. `def`: the degrees Slow Down
+ * At has until the player picks. */
+#define DEV_THROTTLE_PX30(def) { .trip = 1, .tree_c = 85, .def_c = (def) }
 
 typedef struct device_profile {
 	const char *id;          /* "pixel2": --device, the build's DEVICE */
@@ -185,6 +193,7 @@ typedef struct device_profile {
 		bool host_default;
 		bool udc_peer;
 		int  cable_hint;
+		bool host_demand;
 	} usb_port;
 	/* Its battery charges through a charger the system cannot stop: the
 	 * R36S's DC port feeds one of its own, beside the RK817's, which says
@@ -193,6 +202,10 @@ typedef struct device_profile {
 	 * (DESIGN.md 11.26), and no limit set. False, the default, offers it
 	 * wherever the charger's driver has one (plat_charge_limit_supported) */
 	bool no_charge_limit;
+	/* The power chip that keeps how long POWER is held to turn the handheld
+	 * on (src/pwron.h): MENU > Power Button > Turn On's times are the
+	 * chip's. NULL where there is none to set. */
+	const struct pwron_chip *pwron;
 	/* A gamma table between the frame and the panel, per channel, that
 	 * MENU > Display > Screen Colors sets (src/panelgamma.h): the Pixel 2's VOP */
 	bool screen_colors;
@@ -214,11 +227,32 @@ typedef struct device_profile {
 	 * tester has seen them lit one by one). */
 	bool rgb_lights;
 	const dev_light_zone *light_zones;
+	/* Or one LED that shows one colour while its line is high and another
+	 * while it is low, never dark (the R36S's red and green on gpio2 PB5,
+	 * plastron's gauge's ONE_LIGHT, lights_one): LED Lights' page has Color,
+	 * the colour at rest, where the board's device tree names both colours
+	 * on the LED's node (src/sidelights.h, side_one_read), so not on the
+	 * clone boards, whose tree gives their one red LED none. */
+	bool one_light;
 	dev_wifi wifi;
 	/* The chip's thermal zones by their type, as its device tree names
 	 * them, the hottest of them its temperature (src/thermal.h);
 	 * NULL-ended, or NULL where none is read */
 	const char *const *thermal_zones;
+	/* Where its kernel starts to slow the chip down: the trip of each of
+	 * thermal_zones that the tree's cooling maps hang on, by its number in
+	 * the zones' trip_point_<n>_temp, and its degrees C in the tree. On
+	 * every RK3326 handheld px30.dtsi's trip 1, 85 C (soc-thermal's on the
+	 * CPU's cpufreq, gpu-thermal's on the GPU's devfreq; trip 0, 70 C, has
+	 * no map). MENU > System > Slow Down At moves it 5 or 10 C up
+	 * (src/throttle.h, plat_throttle_set). tree_c 0: no row, the tree's
+	 * trips left as they are, where they are other (the Brick's slow its
+	 * chip at 58 and 63 C and power it off at 90 C) */
+	struct {
+		int trip;
+		int tree_c;
+		int def_c;   /* Slow Down At's until the player picks: one of its choices */
+	} throttle;
 	/* The battery's voltage, in mV and under load, under which the launcher
 	 * saves the game and powers off whatever the level says, a little over
 	 * where the battery cuts out (src/battempty.h); 0 for none, the level's
@@ -237,6 +271,18 @@ typedef struct device_profile {
 	 * tree gives it (the controller's vbus-supply): Developer Tools' Power
 	 * and USB page reads whether it is on. NULL where none is known */
 	const char        *usb_5v;
+	/* The same handheld on a board with another panel: that board's
+	 * profile, the same as this one but its screen's pixels and its GPIO
+	 * lines, worn when the panel comes up at its mode (plat_profile_panel).
+	 * The R46H's board HL-R46H-V22, 640x480, beside its V20's 1024x768:
+	 * one case, one name, one aspect, so the canvas laid out before the
+	 * panel is known stays the same. The R36S's clone board with a 720x720
+	 * panel (the R36 Ultra's), beside its 640x480: another aspect, so the
+	 * launcher makes its canvas again when it wears the twin
+	 * (src/device/pixel2.c). NULL for one panel. */
+	const struct device_profile *panel_twin;
+	/* The same profile with a physical Fn key, if the board declares it. */
+	const struct device_profile *joypad_fn;
 } device_profile;
 
 /* Each handheld's, device_profile_<id> in src/device/<id>_profile.c, for
@@ -265,6 +311,13 @@ bool plat_profile_select(const char *id);
  * own kept, with no such word or no linked profile by that id */
 bool plat_profile_from_cmdline(const char *line);
 bool plat_profile_boot(void);
+/* The panel came up at `w` x `h` (as it scans): where the profile in force
+ * has a panel_twin with that mode and is not that mode itself, wear the
+ * twin, so the screen's facts are the board's (its pixels in the log
+ * pack's facts, the display's page, the shots' cells). True when it did.
+ * The handheld is the one the boot named; its panel only picks which of
+ * its boards' screens. */
+bool plat_profile_panel(int w, int h);
 /* The `i`th linked profile, from 0, or NULL past the last: every handheld on
  * the host, the device's own and the ones its image carries on a device */
 const device_profile *plat_profile_at(int i);
@@ -352,11 +405,20 @@ int plat_boost_vol_cells(void);
  * switch is never read. */
 bool plat_has_fn_switch(void);
 int plat_fn_switch_job(void);
-/* Whether the handheld has a rumble motor ZyperOS runs (the profile's
- * rumble): the Pixel 2's, on PWM0 through the joypad's force feedback, and
+/* Whether the handheld has a rumble motor ZyperOS runs: the profile's
+ * rumble (the Pixel 2's, on PWM0 through the joypad's force feedback, and
  * the Brick's and the Smart Pro's, GPIO 227 on the bldo3 rail run as a duty
- * cycle (diatom/port/brick_motor.h). Not the R36S's. */
+ * cycle, diatom/port/brick_motor.h), or one its device layer found on the
+ * built-in joypad (plat_motor_found): an R36S has none of its own, but one
+ * whose owner added a motor on GPIO0_B7 has the joypad's force feedback once
+ * the card's zy_board=motor overlay gives PWM0 that line
+ * (plastron's board/r36s/overlays/board-motor.dts). */
 bool plat_has_rumble(void);
+/* What the device layer found at its input scan: whether the built-in
+ * joypad itself can rumble (force feedback, FF_RUMBLE). Diatom finds the
+ * same device the same way for a game (diatom/port/pixel2.c), so the
+ * launcher's Rumble rows and a game's rumble go together. */
+void plat_motor_found(bool on);
 /* Whether brightness is FUNCTION with the volume keys, the device having no
  * brightness keys of its own. What MENU > Controls calls them (controls.h). */
 bool plat_brightness_on_volume(void);
@@ -373,6 +435,8 @@ unsigned plat_side_light_parts(void);
  * or NULL-ended) */
 bool plat_rgb_lights(void);
 const dev_light_zone *plat_light_zones(void);
+/* Whether they are one LED of two colours (the profile's one_light) */
+bool plat_one_light(void);
 /* Whether NES Player 2 (src/p2.h) is offered here: a device whose own
  * hotspot (hostapd on a USB Wi-Fi adapter or the board's radio) and cable
  * link (the USB network gadget) it was built for, the Pixel 2, the Brick

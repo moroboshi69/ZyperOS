@@ -38,12 +38,14 @@ PATCHES=$ROOT/mk/patches
 # The cores ZyperOS patches: the name of the core (NAME_libretro.so), the
 # prefix every one of its patches in mk/patches has, and its build script in
 # mk/. A patch that no prefix here claims fails the check, so a new patched
-# core cannot be left out of it.
+# core cannot be left out of it. Two cores can claim one prefix: YabaSanshiro
+# Beehive is built with the stock YabaSanshiro's patches.
 CORES='dsperate dsperate-lr- build-dsperate.sh
 fake08 fake08- build-fake08.sh
 flycast2021 flycast2021- build-flycast2021.sh
 freej2me_plus freej2me-plus- build-freej2me.sh
 gambatte gambatte- build-small-cores.sh
+mednafen_vb mednafen_vb- build-small-cores.sh
 mupen64plus_next mupen64plus-next- build-mupen64plus-next.sh
 parallel_n64 parallel-n64- build-parallel-n64.sh
 pcsx_rearmed pcsx_rearmed- build-pcsx-rearmed.sh
@@ -51,7 +53,8 @@ ppsspp ppsspp- build-ppsspp.sh
 prboom prboom- build-small-cores.sh
 scummvm scummvm- build-scummvm.sh
 tic80 tic80- build-tic80.sh
-yabasanshiro yabasanshiro- build-yabasanshiro.sh'
+yabasanshiro yabasanshiro- build-yabasanshiro.sh
+yabasanshiro_beehive yabasanshiro- build-yabasanshiro-beehive.sh'
 
 # Patches more than one core is built with: their prefix in mk/patches, then
 # the cores. Each of those cores' stamps names them after its own, so a

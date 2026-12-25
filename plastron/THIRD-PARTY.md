@@ -3,8 +3,8 @@
 plastron's own code (its build scripts, board files, init scripts, packages
 and patches written for it) is licensed under the GNU General Public License,
 version 3 or later; see `LICENSE`. It was MIT until 2026-10-25. Patches to the
-kernel and U-Boot are under their GPL, as the code they change is. Patches to
-SDL2 (`buildroot/board/zyperos/patches/sdl2` and
+kernel, U-Boot and BusyBox are under their GPL, as the code they change is.
+Patches to SDL2 (`buildroot/board/zyperos/patches/sdl2` and
 `buildroot/board/brick/patches/sdl2`) are under SDL2's zlib license for the
 same reason, so SDL2 stays under its own terms for every program that loads
 it, PortMaster's closed-source ports among them.
@@ -69,11 +69,18 @@ Diatom's.
   https://github.com/rockchip-linux/kernel (develop-5.10), compiled into
   U-Boot's FSP_INIT patch, and the order they go in from Rockchip's U-Boot's
   `dmc_fsp.c` (GPL-2.0-or-later).
-- **Mesa** (MIT and others), https://mesa3d.org: OpenGL ES for the Mali GPU,
-  through Panfrost, 26.2.6 as released (`package/mesa3d-px2/`). Its build
-  also builds Mesa's own compilers for the build machine, with LLVM and
-  clang there, for Panfrost's precompiled GPU programs; none of them goes
-  into the image.
+- **Mesa** (MIT and others), https://mesa3d.org: OpenGL ES and desktop
+  OpenGL for the Mali GPU, through Panfrost, 26.2.6 as released
+  (`package/mesa3d-px2/`). Its build also builds Mesa's own compilers for
+  the build machine, with LLVM and clang there, for Panfrost's precompiled
+  GPU programs; none of them goes into the image.
+- **libglvnd** (its own MIT-style license, with Apache-2.0 Khronos headers,
+  MIT parts and uthash's BSD license),
+  https://gitlab.freedesktop.org/glvnd/libglvnd: 1.7.0 as released,
+  Buildroot's package, with EGL and OpenGL ES and no GLX. Its libEGL,
+  libGLES* and libOpenGL (desktop OpenGL with no X11) stand in front of
+  Mesa and send each call to it. The R36S's and the G350's images have it
+  too, with the same Mesa.
 - **rtl8188eu** (GPL-2.0), https://github.com/benetti-engineering/rtl8188eu:
   Realtek's driver for the RTL8188EU USB Wi-Fi adapters, which the ZyperOS
   image loads for them in place of the kernel's rtl8xxxu, since it can be an
@@ -111,6 +118,40 @@ Diatom's.
   `LICENCE.mediatek` (Buildroot's legal-info names the first for it; the
   second is in the linux-firmware source a release's sources carry), and
   the Ralink files under `LICENCE.ralink-firmware.txt`.
+- **The other USB Wi-Fi drivers' firmware**, from the same linux-firmware,
+  each file redistributable under the licence `WHENCE` gives it, and closed
+  unless said here. Through the defconfigs' options
+  (`BR2_PACKAGE_LINUX_FIRMWARE_*`) or, for a file no option installs alone,
+  `buildroot/external.mk`, which also names for legal-info each licence
+  file an option leaves out:
+  `rt73.bin` for rt73usb (`RALINK_RT73`, `LICENCE.ralink-firmware.txt`);
+  `ath9k_htc/htc_9271-1.4.0.fw` and `htc_7010-1.4.0.fw` for ath9k_htc
+  (`ATHEROS_9271` and `ATHEROS_7010`, which also install the older
+  `ar9271.fw`, `ar7010.fw`, `ar7010_1_1.fw`, `htc_9271.fw` and
+  `htc_7010.fw`), Qualcomm's open firmware, free software under
+  `LICENCE.open-ath9k-htc-firmware` (and `LICENCE.atheros_firmware`);
+  `carl9170-1.fw` for carl9170 (`ATHEROS_9170`, with `ar9170-1.fw` and
+  `ar9170-2.fw`), GPL-2.0-or-later, its source linux-firmware's
+  `carl9170fw/`; `ar5523.bin` for ar5523 (external.mk) and `ath6k/AR6004/`
+  for ath6kl_usb (`ATHEROS_6004`) under `LICENCE.atheros_firmware`;
+  `mediatek/mt7663pr2h.bin` and `mt7663_n9_v3.bin` for mt7663u (external.mk),
+  `mediatek/WIFI_RAM_CODE_MT7961_1.bin` and `WIFI_MT7961_patch_mcu_1_2_hdr.bin`
+  for mt7921u (`MEDIATEK_MT7921`) and `mediatek/mt7925/WIFI_RAM_CODE_MT7925_1_1.bin`
+  and `WIFI_MT7925_PATCH_MCU_1_1_hdr.bin` for mt7925u (`MEDIATEK_MT7925`),
+  under `LICENCE.mediatek`; `rtw89/rtw8851b_fw.bin`, `rtw8852a_fw.bin`,
+  `rtw8852b_fw-1.bin` and `rtw8852c_fw-2.bin` for rtw89's USB chips and
+  `rtlwifi/rtl8192dufw.bin` for rtl8192du (external.mk), under
+  `LICENCE.rtlwifi_firmware.txt`; `mrvl/usb8766_uapsta.bin`,
+  `usb8797_uapsta.bin`, `usb8801_uapsta.bin` and `usbusb8997_combo_v4.bin`
+  for mwifiex_usb (`MWIFIEX_USB8797`, `MWIFIEX_USB8801` and external.mk),
+  under `LICENCE.NXP`; `libertas/usb8388_v9.bin` for
+  libertas's usb8xxx (`LIBERTAS_USB8388_V9`), under
+  `LICENCE.Marvell`; the `rsi/rs9113_*.rps` and `rs9116_*.rps` files for
+  rsi_usb (`REDPINE_RS9113` and `REDPINE_RS9116`), under `LICENSE.rsi`; and
+  `brcm/brcmfmac43143.bin`, `brcmfmac43236b.bin`, `brcmfmac43242a.bin` and
+  `brcmfmac43569.bin` under `LICENCE.broadcom_bcm43xx`, and
+  `brcmfmac4373.bin` under `LICENCE.cypress`, for brcmfmac's USB chips
+  (external.mk). 42 files, 15,819,100 bytes in all.
 - **Realtek's rtlwifi firmware**, from the same linux-firmware: the
   `rtlwifi/*.bin` that Buildroot's `BR2_PACKAGE_LINUX_FIRMWARE_RTL_81XX` (15
   files, 357,344 bytes) and `BR2_PACKAGE_LINUX_FIRMWARE_RTL_87XX` (11 files,
@@ -153,6 +194,63 @@ Diatom's.
   Westonpack runtime loads; the library alone goes into the image. And
   **Info-ZIP's zip** 3.0 (Info-ZIP license), https://infozip.sourceforge.net,
   which PortMaster's GameMaker ports pack their assets with.
+- **7-Zip** 26.06 (LGPL-2.1+, with BSD-3-Clause and BSD-2-Clause files),
+  https://www.7-zip.org: its own program for Linux (`package/7zip/`), which
+  the port stores on the Ports shelf unpack their `.7z` packages with. Built
+  without RAR, so no file under the unRAR restriction is in it. And
+  **Info-ZIP's UnZip** 6.0 (Info-ZIP license), with Debian's patches as
+  Buildroot carries them, https://infozip.sourceforge.net, for the same
+  stores and PortMaster's ports.
+
+## Anbernic RG35XX SP
+
+- **Linux** 7.2.0 (GPL-2.0), https://kernel.org, with patches from
+  **ROCKNIX** (https://github.com/ROCKNIX/distribution) for the H700 and its
+  handhelds, at commit `e1ccfe503e722df800d8d5cc47280d4f9916739b` (2026-11-28),
+  `projects/ROCKNIX/devices/H700/patches/linux`. The files in
+  `buildroot/board/rg35xxsp/patches/linux` are ROCKNIX's as published and are
+  GPL-2.0 (ROCKNIX's own work under the GPL-2.0 licence of its software, and
+  the kernel's); the ones regenerated against 7.2.0 are GPL-2.0 too, and
+  plastron's own file (`0002a-rg35xx-sp-7.2-fixups.patch`) as well. The patch
+  README says which file is which.
+- **The device trees**, `buildroot/board/rg35xxsp/dts/*.dts` (GPL-2.0 or
+  MIT), plastron's, over the H700 chain ROCKNIX's patches add.
+- **Trusted Firmware-A** lts-v2.14.2 (BSD-3-Clause),
+  https://www.trustedfirmware.org, at commit
+  `aa1793fff49a1b5a6a877c278a0df0a188e2b1f2`, built for `PLAT=sun50i_h616`:
+  its BL31, inside the committed boot loader.
+- **U-Boot** v2026.04 (GPL-2.0-or-later), https://u-boot.org, at commit
+  `88dc2788777babfd6322fa655df549a019aa1e69`, with ROCKNIX's H700 U-Boot
+  patches (`0001-Update-dram_sun50i_h616.c.patch`, GPL-2.0, and
+  `0002-sunxi-axp717-charge-only-boot.patch`, GPL-2.0) and plastron's fragment
+  (`buildroot/board/rg35xxsp/u-boot`). The committed
+  `buildroot/board/rg35xxsp/bootloader/u-boot-sunxi-with-spl.bin` is these two
+  built together.
+- **The panel descriptors**, `anbernic,rg35xx-plus-panel.panel` and
+  `anbernic,rg35xx-sp-v2-panel.panel`, from **ROCKNIX** at commit
+  `e1ccfe503e722df800d8d5cc47280d4f9916739b`, `projects/ROCKNIX/packages/
+  linux-firmware/kernel-firmware/extra-firmware/panels/`. They are not
+  committed here: `scripts/fetch-rg35xxsp-panels.sh` fetches both at build
+  time, checking each against its sha256 (`9aaee6fe776a45cc83596bc8df76184c2f3fba8be1b551b2b8224b5bc347afaa`
+  and `2251794f1454376faac2c50438a517c1ef76501509b6f4d505a2c5d64bcf6e4f`),
+  and the kernel embeds them. **ROCKNIX publishes no licence text for these
+  files, and no licence for them is published elsewhere.** They are data files
+  describing panels Anbernic's own firmware drives, shipped inside ROCKNIX's
+  `kernel-firmware` package (whose `PKG_LICENSE` is `"other"`, for
+  linux-firmware's mixed contents) with no per-file text. They are fetched and
+  used exactly as ROCKNIX publishes them, under ROCKNIX's terms; ROCKNIX's own
+  `LICENSE.md` in that folder licenses ROCKNIX's software as GPL-2.0 and does
+  not name these data files. The board's README says so too.
+- **Realtek's rtw88 firmware**, `rtw88/rtw8821c_fw.bin` from
+  **linux-firmware** 20251011 as Buildroot's `linux-firmware` package installs
+  it (https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git):
+  closed, and redistributable under `LICENCE.rtlwifi_firmware.txt`, as its
+  `WHENCE` says. Embedded in the kernel, and installed in the card's
+  `/lib/firmware` by that package.
+- **wireless-regdb** 2026.05.30 (ISC),
+  https://git.kernel.org/pub/scm/linux/kernel/git/firmware/wireless-regdb.git,
+  as Buildroot's `wireless-regdb` package installs it (`regulatory.db` and its
+  signature): embedded in the kernel and installed in `/lib/firmware`.
 
 ## TrimUI Brick
 
@@ -160,8 +258,16 @@ Diatom's.
   **Creality's** Sonic Pad SDK (https://github.com/CrealityTech/sonic_pad_os
   at 7f37a7f, `lichee/linux-4.9`), less 11 closed binaries the Brick never
   builds. It carries Allwinner's drivers, **X-Powers'** drivers for the
-  AXP2202 power chip, **XRadio's** XR829 Wi-Fi and Bluetooth drivers, and
-  **Imagination Technologies'** GPU kernel driver (dual MIT and GPL-2.0).
+  AXP2202 power chip and **XRadio's** XR829 Wi-Fi and Bluetooth drivers.
+- **Imagination Technologies'** GPU kernel driver, the PowerVR DDK
+  1.19@6345021 kernel half (dual MIT and GPL-2.0), with **Allwinner's** A133
+  system layer (GPL-2.0) and display class driver (dual MIT and GPL-2.0),
+  from **PocketForge's** gpu-km-tsp
+  (https://github.com/pocketforge-os/gpu-km-tsp at e38d3c7), which takes the
+  DDK's source from StarFive's JH7110 kernel through DC-DeepComputing's
+  fml13v01-linux, and Allwinner's parts from the Sonic Pad SDK's DDK 1.11
+  tree. Built as an outside module against the kernel above
+  (`scripts/build-brick-kernel.sh`).
 - **plastron's patches** to it (`buildroot/board/brick/linux/patches`),
   which bring in mainline Linux's exFAT driver (Samsung, GPL-2.0) and the
   SDK's AXP2202 charger driver, among the Brick's own changes.
@@ -184,13 +290,16 @@ Diatom's.
   card's boot partition (`closed/`), where ZyperOS Installer puts each
   player's own copy, fetched from where they are published and checked
   against the sums plastron's build checks:
-  - **Imagination Technologies'** PowerVR DDK 1.11@5516664 userspace
+  - **Imagination Technologies'** PowerVR DDK 1.19@6345021 userspace
     libraries and firmware for the GE8300 GPU (OpenGL ES, EGL), under
-    Imagination's terms, as Allwinner ships them for the A133.
+    Imagination's terms, as **TrimUI's** own firmware for the Smart Pro has
+    them (its 1.1.1, the same bytes), from Knulli's copy of them
+    (https://github.com/knulli-cfw/ge8300-drivers at 3213ecb,
+    `fbdev/glibc`).
   - **XRadio's** firmware for the XR829 Wi-Fi and Bluetooth chip, with no
     license stated.
 
-  Both as Creality's Sonic Pad SDK has them, but for the XR829's Wi-Fi
+  The XR829's as Creality's Sonic Pad SDK has them, but for its Wi-Fi
   firmware itself (`fw_xr829.bin`): the one **TrimUI's** own firmware runs,
   XR_C09.08.52.73, the bytes of its 1.1.1, as Knulli carries them
   (https://github.com/knulli-cfw/knulli-linux at 7dabcbb,
@@ -204,6 +313,8 @@ Diatom's.
   them (https://github.com/ROCKNIX/distribution, `projects/ROCKNIX/devices/
   RK3326/linux/dts/rockchip/`), unchanged, on the Pixel 2's `rk3326.dtsi`.
 - **Linux** as the Pixel 2's, above, with `board/r36s/linux-r36s.fragment`.
+- **HL-R45H-V22 panel timing and LDO9 configuration** come from the
+  board reference in [Arch R issue #70](https://github.com/archr-linux/Arch-R/issues/70).
 - **The panels' overlays**, `board/r36s/overlays/panel-*.dts` and their
   `.dtbo` builds: facts (each panel's init sequence, mode, size and DSI
   settings) read by `scripts/r36s-panel.py` out of the stock R36S device
@@ -293,7 +404,11 @@ Diatom's.
   linux-firmware has it (https://git.kernel.org/pub/scm/linux/kernel/git/
   firmware/linux-firmware.git at c46910a, `aic/aic8800d80`, v6.9.1.1),
   under AIC's own license (`LICENSES/LICENSE.aic` there), which lets the
-  image carry it unchanged: `package/aic8800-firmware`.
+  image carry it unchanged: `package/aic8800-firmware`. Its transmit
+  power file, `aic_userconfig_8800d80.txt`, is AIC's in the form the A523
+  BSP's driver reads (one value a line, "AIC USERCONFIG 2022/0803/1707"),
+  as https://github.com/shenmintao/aic8800d80 at 139780f has it in
+  `fw/aic8800D80`, kept in the package's folder.
 - **BlueZ**'s hciattach with an `aic` type for the AIC8800's Bluetooth
   (GPL-2.0-or-later, as BlueZ): the vendor commands and their values are
   facts from **Allwinner's** own support for the chip in their Tina SDK's
@@ -383,6 +498,32 @@ Diatom's.
                    (github.com/rockchip-linux/rkbin, the commits
                    scripts/build-bootloader.sh pins).
 
+  buildroot/board/rg35xxsp/patches/linux/
+                   Patches to the Linux kernel: ROCKNIX's H700 stack as
+                   published, regenerated against 7.2.0 where its context no
+                   longer applied, and our own. GPL-2.0, as the kernel is.
+
+  buildroot/board/rg35xxsp/dts/
+                   The RG35XX SP device trees, our own, over the H700 chain
+                   ROCKNIX's patches add. GPL-2.0 or MIT, as each file states.
+
+  buildroot/board/rg35xxsp/u-boot/
+                   U-Boot's configuration fragment and two patches for the
+                   SP: ROCKNIX's H700 U-Boot patches and our own. GPL-2.0+,
+                   as U-Boot is.
+
+  buildroot/board/rg35xxsp/bootloader/
+                   The SP's boot loader, made by make rg35xxsp-bootloader:
+                   TF-A's BL31 (BSD-3-Clause) and our U-Boot (GPL-2.0+),
+                   both built from source, in the one file genimage writes
+                   (scripts/build-rg35xxsp-bootloader.sh pins both commits).
+
+  scripts/fetch-rg35xxsp-panels.sh
+                   Fetches the SP's two ROCKNIX panel descriptors at build
+                   time, checking each against its pinned sha256; they are not
+                   committed here because ROCKNIX publishes no licence text
+                   for them. board/rg35xxsp/README.md says so.
+
   buildroot/board/brick/linux/patches/
                    Patches to Allwinner's Linux 4.9, our own, bringing in
                    mainline Linux's exFAT driver and the SDK's AXP2202
@@ -405,5 +546,5 @@ Diatom's.
   buildroot/package/splash/frames.bin, frames-brick.bin,
   frames-brick-light.bin
                    ZyperOS's boot animation, Zyper, from ZyperOS's
-                   tools/genboot.py. GPL-3.0-or-later.
+                   design/tools/genboot.py. GPL-3.0-or-later.
 ```

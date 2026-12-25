@@ -48,6 +48,8 @@ typedef struct {
 	/* A line on File Transfer's way in over the cable about which cable to
 	 * use, 0 for none */
 	str_id   cable_hint;
+	/* Cold device default (0 V), with demand-driven sticky host mode (ROLE=demand) */
+	bool     host_demand;
 } usb_port;
 
 /* The device's port: the default (platform_default.c) is its profile's
@@ -82,6 +84,26 @@ bool usbport_held(void);
  * request written whole with the parent's id, so usbrole keeps the port a
  * device all the way. Nothing on a port that nothing holds. */
 void usbport_hand_over(void);
+/* SSH over USB (Developer Mode's switch, src/devmode.h): the port kept for a
+ * computer while the handheld is on, not only while a screen holds it. The
+ * request is written with the id of the process that started this launcher
+ * (launch.sh), which lives from the start to the power-off, so the port stays
+ * a device through a port (the launcher leaves for it), a launcher's restart
+ * and a crash; a power-off empties /run, and the next start keeps it again
+ * from the setting. A screen's hold and let-go (usbport_hold) change nothing
+ * while it is kept; Flash Drive's hand-over (usbport_hand_over) still hands
+ * it on, and usbdrive lets it go at its end, and the launcher that comes
+ * after keeps it again. Off: let go, unless a screen holds it now (then that
+ * hold stays, by this launcher's id). Nothing on a port that is not a host by
+ * default: the Pixel 2's is a device already. Said in the log. */
+void usbport_keep(bool on);
+/* Whether the port is kept for SSH over USB now */
+bool usbport_kept(void);
+/* At the launcher's start, before usbport_reset: the hold launch.sh's id
+ * has on the port (SSH over USB, kept by a launcher before this one) taken
+ * as this launcher's own, so a restart does not make the port a host for a
+ * moment. True when there was one. */
+bool usbport_keep_found(void);
 /* Whether File Transfer over the cable asks Web Portal or Flash Drive, the
  * question MENU's row asks elsewhere (DESIGN.md 11.18), in its way in's
  * place: on a port that is a host by default, where no plug question can and
@@ -99,6 +121,19 @@ bool usbport_xfer_ask(bool drive, bool cable, bool met, bool configured);
  * and File Transfer not on behind the shelf (`xfer_on`: its row opens it
  * again, as it always did). Otherwise the row opens File Transfer. */
 bool usbport_drive_ask(bool drive, bool computer, bool xfer_on);
+/* Whether File Transfer goes over the cable: MENU's one row for it and the
+ * screen that row opens (main.c's xfer_link_up, xfer_screen.c's xs_open),
+ * with the cable a way now (`cable`, plat_cable_way) and Wi-Fi on a network
+ * (`wifi_net`). The cable, while it is a way - but on a port that is a host
+ * by default and that nothing holds, a free port is only taken for a
+ * computer's cable (no computer can be seen there, above), because Wi-Fi
+ * used to come only through that port: an adapter in it, or a chip on its
+ * lines. Wi-Fi of the board's own beside the port (an RK915 on the sdio, the
+ * R36 Ultra's) leaves the port free with Wi-Fi up, and the row said USB File
+ * Transfer with the handheld on a network, Wi-Fi File Transfer nowhere. So
+ * there a network makes it Wi-Fi's, as on the Brick with no computer seen;
+ * with none, the cable's. A port File Transfer holds stays the cable's. */
+bool usbport_cable_first(bool cable, bool wifi_net);
 /* At the launcher's start: a hold a launcher before this one left (a crash)
  * removed. Whether there was one. */
 bool usbport_reset(void);

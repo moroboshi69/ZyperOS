@@ -21,6 +21,10 @@
  * symbol or other, name the library's file or the function's, so the launcher
  * can say it on the screen. An older launcher reads the ERROR and no more.
  *
+ * A state RUN hands over that the core refuses is `REFUSED path=<it>`: the
+ * game starts without it, and the launcher keeps that file from the auto
+ * state the game writes as it ends. An older launcher ignores the line.
+ *
  * One connection at a time, and THE NEWEST WINS. A connect while one is held
  * displaces it, and the old one is reported as a hangup.
  *
@@ -254,6 +258,7 @@ static void parse_line(char *line, diatom_msg *out)
 	else if (!strcmp(field, "SETCHEATS"))    out->kind = DIATOM_MSG_SETCHEATS;
 	else if (!strcmp(field, "SETFFWD"))      out->kind = DIATOM_MSG_SETFFWD;
 	else if (!strcmp(field, "SETSCREEN"))    out->kind = DIATOM_MSG_SETSCREEN;
+	else if (!strcmp(field, "SETPOP"))       out->kind = DIATOM_MSG_SETPOP;
 	else {
 		log_(DIATOM_LOG_WARN, "proto: ignoring unknown verb '%s'", field);
 		out->kind = DIATOM_MSG_NONE;
@@ -335,6 +340,8 @@ static void parse_line(char *line, diatom_msg *out)
 			snprintf(out->pace, sizeof out->pace, "%s", v);
 		else if (!strcmp(field, "sgb"))
 			snprintf(out->sgb, sizeof out->sgb, "%s", v);
+		else if (!strcmp(field, "kinds"))
+			snprintf(out->kinds, sizeof out->kinds, "%s", v);
 		else if (!strcmp(field, "blur"))
 			snprintf(out->blur, sizeof out->blur, "%s", v);
 		else if (!strcmp(field, "rect"))
@@ -360,6 +367,10 @@ static void parse_line(char *line, diatom_msg *out)
 			snprintf(out->menu, sizeof out->menu, "%s", v);
 		else if (!strcmp(field, "menumark"))
 			snprintf(out->menumark, sizeof out->menumark, "%s", v);
+		else if (!strcmp(field, "panel_h_um"))
+			out->panel_h_um = (int)strtol(v, NULL, 10);
+		/* RUN's: the game starts paused (diatom.h) */
+		else if (!strcmp(field, "paused")) out->paused = (strcmp(v, "1") == 0);
 		else if (!strcmp(field, "layout"))
 			snprintf(out->layout, sizeof out->layout, "%s", v);
 		else if (!strcmp(field, "swap")) snprintf(out->swap, sizeof out->swap, "%s", v);
@@ -680,6 +691,13 @@ diatom_msg_kind diatom_proto_poll(diatom_msg *out, int timeout_ms, bool running)
 		 * the game (STOP, QUIT). SAVE, LOAD and RESET are refused, as in
 		 * the other hold. Additive, so proto stays 14: an old launcher
 		 * shows its menu for a pause it does not know. */
+		/* RUN paused=1: the game starts paused on its first frame. The
+		 * warmup is not shown, a GPU core's state goes in, the launcher's
+		 * lines up to its PAUSE are taken, then the one frame the game is
+		 * paused at goes to the panel and PAUSED follows, as for MENU
+		 * (main.c's start_paused). Additive, so proto stays 14: an old
+		 * Diatom ignores the key and reads the PAUSE about ten frames
+		 * into the game, as before; an old launcher sends none. */
 		diatom_proto_send("READY\tproto=14\tstate=%s", running ? "running" : "idle");
 		/* A displaced launcher is a vanished one, and every loop already
 		 * knows what that means - the in-game menu resumes the game. Said
