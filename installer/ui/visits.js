@@ -724,7 +724,7 @@
 	// between two; every visit once, shuffled, before any comes again, and never the same twice running
 	const names = Object.keys(V); let bag = [], prev = "", busy = 0;
 	const next = () => { if (!bag.length) { bag = names.slice(); for (let i = bag.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [bag[i], bag[j]] = [bag[j], bag[i]]; } if (bag.at(-1) === prev) bag.unshift(bag.pop()); } return prev = bag.pop(); };
-	// (the user, 2026-12-23. Installing and copying: a minute in he comes, and keeps coming whatever anyone does, ten seconds apart, or none in Zyper mode;
+	// (the user, 2026-12-23. Installing and copying: a minute in he comes, at once in Zyper mode, and keeps coming whatever anyone does, ten to fifteen seconds apart;
 	// only the switch stops him. A backup, with choices to make over it: the same spells, a minute after the last thing anyone did.
 	// Any other page: only in Zyper mode, a quiet minute first, then 30 to 60 seconds apart. Someone back: he's off, and one thump)
 	const IDLE = 60000;
@@ -760,10 +760,10 @@
 	const beatOne = () => {
 		const now = performance.now(), l = copying(), bk = backing(), wait = l || bk, k = typeof state === "undefined" ? "" : [state.screen, state.screen === "main" ? state.step : "", l].join(); if (k !== key1) { key1 = k; since = now; after = 0; if (on && busy) leave(); }
 		if (mode === null && !wait && shown) swShow(false); if (!(mode === "on" || mode === null && wait)) { if (on && busy) leave(); return; }
-		if (window.zPool && (zPool.fun() || zPool.over())) return; if (on || document.hidden) return; if (busy) { busy = 0; after = now + (wait ? mode === "on" ? 0 : 10 : rnd(30, 60)) * 1000; }
-		if (now - (l ? since : touched) < IDLE || now < after || $q("dialog[open]")) return; if (play(next())) { busy = 1; calm = false; if (!shown) { checked(true); swShow(true); } } else after = now + 5000;
+		if (window.zPool && (zPool.fun() || zPool.over())) return; if (on || document.hidden) return; if (busy) { busy = 0; after = now + (l ? rnd(10, 15) : bk ? 10 : rnd(30, 60)) * 1000; }
+		if (now - (l ? since : touched) < (l && mode === "on" ? 0 : IDLE) || now < after || $q("dialog[open]")) return; if (play(next())) { busy = 1; calm = false; if (!shown) { checked(true); swShow(true); } } else after = now + 5000;
 	};
 	addEventListener("zvisitend", () => { if (busy) setTimeout(beatOne, 0); });
 	setInterval(beatOne, 1000);
-	const may = () => mode === "on" || mode === null && (copying() || backing()); window.zVisits = { gale, may, allow, wake: wakeUp, now() { if (on) return; if (play(next())) { busy = 1; calm = true; } }, pool() { if (on || !may() || $q("dialog[open]")) return false; for (let n = 0; n < 3; n++) if (play(next())) { busy = 1; calm = false; if (!shown) { checked(true); swShow(true); } return true; } return false; }, get stays() { return copying(); }, turn, play, leave, names, next, get on() { return on; }, get name() { return name; }, get Z() { return Z; }, get things() { return things; }, get bodies() { return bodies; }, get bag() { return bag; }, messy, get mode() { return mode; }, get since() { return since; }, set since(t) { since = t; }, get touched() { return touched; }, set touched(t) { touched = t; }, beat: beatOne };
+	const may = () => mode === "on" || mode === null && (copying() || backing()); window.zVisits = { gale, long: copying, may, allow, wake: wakeUp, now() { if (on) return; if (play(next())) { busy = 1; calm = true; } }, pool() { if (on || !may() || $q("dialog[open]")) return false; for (let n = 0; n < 3; n++) if (play(next())) { busy = 1; calm = false; if (!shown) { checked(true); swShow(true); } return true; } return false; }, get stays() { return copying(); }, turn, play, leave, names, next, get on() { return on; }, get name() { return name; }, get Z() { return Z; }, get things() { return things; }, get bodies() { return bodies; }, get bag() { return bag; }, messy, get mode() { return mode; }, get since() { return since; }, set since(t) { since = t; }, get touched() { return touched; }, set touched(t) { touched = t; }, beat: beatOne };
 })();
