@@ -91,7 +91,8 @@ Setup is one page of numbered steps. Choosing in one opens the next, and
    New Install.
    - **Update** writes the system part, and keeps the games, music, saves
      and settings. Games and files can be copied with it. The card must be
-     one for the handheld chosen.
+     one for the handheld chosen: to go to another handheld,
+     [migrate](#migrating-from-another-system).
    - **New Install** erases the card, then installs ZyperOS. The ZYPEROS
      partition for your games is made on this computer, where the handheld's
      first start would make it: formatted exFAT as its `mkfs.exfat` formats
@@ -212,8 +213,8 @@ button that copies the rest.
 
 ### Migrating from another system
 
-Copies the games, saves and settings from another system's card, or a
-backup of one, to a ZyperOS card. The card you're migrating from is only
+Copies the games, saves and settings from another system's card, a card from
+another ZyperOS handheld, or a backup of one, to a ZyperOS card. The card you're migrating from is only
 ever read.
 
 - **From:** ArkOS, dArkOS, AmberELEC, EmuELEC, UnofficialOS, ROCKNIX,

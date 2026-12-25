@@ -8185,7 +8185,7 @@ again once, as the page closes on a change, from the saved library, keeping
 the player's place (`shelves_reload`). The setting is one word in the device
 database, `home.hidden`: the tags that are off ("PRT,RECENT"; Collections' is COLL, Screenshots' SHOT),
 so a new system is On without anyone saying so (src/homesys.h). Host shots:
-`--homesys-page ROW`. ZyperOS Installer's **Systems** step sets it for a card
+`--homesys-page ROW`. ZyperOS Installer for Android's **Systems** step sets it for a card
 it erases, before there is a database: the tags it turned off go in
 `zyperos-home.txt` on the boot partition, launch.sh copies the file beside the
 database at the first start, and the launcher puts its `hidden=` line in
@@ -8706,10 +8706,10 @@ the player brings the PICO-8 for Raspberry Pi zip they bought
 ARM program) and `pico8.dat` beside it, in `Bios/PICO-8` (src/pico8.h). Its
 words never call it ZyperOS's: **Your PICO-8**.
 
-**Adding it.** ZyperOS Installer's **Add Files** step: **Add PICO-8**, the
-zip chosen or dropped on the window. **Erase and install** with games added
-now, and **Update card**, copy it after ZyperOS is written; **Add games and
-more!** copies it to a card that already has ZyperOS, onto its ZYPEROS
+**Adding it.** ZyperOS Installer's **Add Files** page: **PICO-8**, the
+zip chosen or dropped on the window. **New Install** with games added
+now, and **Update**, copy it after ZyperOS is written; **Add games and
+files** copies it to a card that already has ZyperOS, onto its ZYPEROS
 volume, no system written, no password asked (installer/README.md). By hand, the zip as it comes or its two
 files into `Bios/PICO-8`: the launcher takes the files out of a zip at its next
 start or Rescan and says so in a one-line message (11.8): "Your PICO-8 0.2.7 is
