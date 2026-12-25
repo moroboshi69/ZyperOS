@@ -10333,6 +10333,7 @@ function laneStep(st) {
 	// The copy: the game before it done, this one at work
 	const before = L.copy.at != null ? q[L.copy.at] : null;
 	if (before && before !== r && before.cp === "run") before.cp = "ok";
+	if (before && before !== r) L.copy.fin = (L.copy.fin || 0) + 1;
 	L.copy.at = r ? st.job : null;
 	if (r) {
 		// (a game copied the moment it is compressed: its compressing done;
@@ -10481,7 +10482,7 @@ function laneRate(lane, x) {
 function laneFigs(id, done, total, speed) {
 	// (the time left has the audio and video after the games in it, so the size has too)
 	if (id === "copy-figs") total += ((state.job || {}).audio || []).reduce((n, a) => n + (a.after || 0), 0);
-	figText(id, MB(done) + " of " + MB(total) + " MB" + (speed > 0 ? " · " + (speed / 1e6).toFixed(1) + " MB/s" : ""));
+	figText(id, MB(done) + " of " + MB(total) + " MB" + (speed >= 5e4 ? " · " + (speed / 1e6).toFixed(1) + " MB/s" : ""));
 }
 // Each lane's figures line: what it moved, then its times left (setEta),
 // as the write's line has them ("… · about 5 s left")
@@ -10521,10 +10522,33 @@ function copyClock(lane, done) {
 	if (lane.lastT != null && now - lane.lastT < 2000 && done >= lane.lastX) {
 		lane.ms = (lane.ms || 0) + (now - lane.lastT);
 		lane.moved = (lane.moved || 0) + (done - lane.lastX);
+		copyFit(lane, now - lane.lastT, done - lane.lastX, (lane.fin || 0) - (lane.lastF || 0));
 	}
+	lane.lastF = lane.fin || 0;
 	lane.lastT = now;
 	lane.lastX = done;
 	return lane.ms > 1500 && lane.moved > 0 ? lane.moved / (lane.ms / 1000) : 0;
+}
+
+// What a card takes for a file, however small, and for each MB of it: both measured, by least squares over each second
+// of the copy. By bytes alone, a system of small games (thousands of 8 KB) said hours for a copy of minutes
+function copyFit(lane, ms, bytes, files) {
+	const w = lane.win ||= { ms: 0, b: 0, f: 0 }, s = lane.fit ||= { ff: 0, fb: 0, bb: 0, ft: 0, bt: 0 };
+	w.ms += ms; w.b += bytes / 1e6; w.f += files;
+	if (w.ms < 1000) return;
+	s.ff += w.f * w.f; s.fb += w.f * w.b; s.bb += w.b * w.b; s.ft += w.f * w.ms; s.bt += w.b * w.ms;
+	lane.win = null;
+}
+// The seconds left for these. Files all of a size cannot tell the two apart: then by bytes, when those left are of
+// about that size too, and not known otherwise (nor from next to nothing: a few KB do not say how long a GB takes)
+function copyLeft(lane, bytes, files) {
+	const s = lane.fit, mb = bytes / 1e6;
+	if (s && s.ff * s.bb > 0 && bytes < 500 * lane.moved && s.ff * s.bb - s.fb * s.fb > .05 * s.ff * s.bb) {
+		const det = s.ff * s.bb - s.fb * s.fb, each = (s.bt * s.ff - s.ft * s.fb) / det, per = (s.ft * s.bb - s.bt * s.fb) / det;
+		if (each > 0) return (per > 0 ? per * files + each * mb : s.bt / s.bb * mb) / 1000;
+	}
+	const like = !lane.fin || !files || bytes / files <= 4 * lane.moved / lane.fin;
+	return lane.rate && like ? bytes / lane.rate : Infinity;
 }
 
 // A time left, short, for beside a bar: "~40 s", "~12 min", "~1 h 5 min";
@@ -10573,13 +10597,13 @@ function laneTimes() {
 	// said once its own speed is known)
 	const list = (state.job || {}).audio || [], av = cp.av, avLeft = list.reduce((n, a) => n + (a.after || 0), 0) - (av ? av.base + av.got : 0);
 	if (av) return setEta("copy-all-eta", avLeft <= 0 ? 0 : av.rate ? avLeft / av.rate : Infinity);
-	const avTime = avLeft <= 0 ? 0 : cp.rate && !list.some((a) => a.fit) ? avLeft / cp.rate : Infinity;
+	const avTime = avLeft <= 0 ? 0 : cp.rate && !list.some((a) => a.fit) ? copyLeft(cp, avLeft, list.length) : Infinity;
 	if (cp.extras || !cp.total) return setEta("copy-all-eta", cp.extras ? avTime : Infinity);
 	const left = cp.total - cp.done;
 	if (left <= 0) return setEta("copy-all-eta", avTime);
 	if (!cp.rate) return setEta("copy-all-eta", Infinity);
 	const games = Math.max(1, q.filter((x) => x.cp !== "ok" && x.cp !== "bad" && x.cp !== "skip").length);
-	setEta("copy-all-eta", Math.max(left / cp.rate, making ? mk.left + left / games / cp.rate : 0) + avTime);
+	setEta("copy-all-eta", Math.max(copyLeft(cp, left, games), making ? mk.left + copyLeft(cp, left / games, 1) : 0) + avTime);
 }
 
 // The two progresses, on their panels. Compressing's is the games to make,

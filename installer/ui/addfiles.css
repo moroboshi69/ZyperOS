@@ -15,7 +15,8 @@
 .sx-list { margin-top: 14px; border: var(--frame) solid var(--edge); border-radius: var(--radius-row); }
 .sx-row { display: grid; grid-template-columns: 22px 160px minmax(0, 1fr) 150px 170px; align-items: center; gap: 12px; padding: 10px 14px; border-top: 1px solid var(--edge); font-size: var(--meta); }
 /* (in a small window what is in each row keeps the most room) */
-@media (max-width: 860px) { .sx-row { grid-template-columns: 22px 88px minmax(0, 1fr) 114px 106px; gap: 10px; } }
+@media (max-width: 860px) { .sx-row { grid-template-columns: 22px 88px minmax(0, 1fr) 146px 106px; gap: 10px; } }
+@media (max-width: 720px) { .sx-row { grid-template-columns: 22px 88px minmax(0, 1fr) 114px 106px; } .sx-row .sx-n { white-space: normal; } }
 .sx-row:first-child { border-top: 0; }
 .sx-row { text-align: left; }
 .sx-head { font-size: var(--meta); color: var(--text-dim); padding-top: 8px; padding-bottom: 8px; }
