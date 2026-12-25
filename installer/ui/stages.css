@@ -490,6 +490,8 @@ body.su-on #main > .head { display: none; }
 /* (a migration's own steps go on right below) */
 #su.su-own + #su-after { margin-top: 0; } #su.su-own { padding-bottom: 0; } #su.su-own .wf-step.su-mig .wf-w::before, #su.su-own .wf-step.su-mig .wf-w::after, #su.su-own .wf-step[data-su="device"] .wf-w::before, #su.su-own .wf-step[data-su="device"] .wf-w::after { opacity: 1; }
 .su-mig > .wf-w::before, .su-mig > .wf-w::after { top: 0 !important; height: auto !important; bottom: 0 !important; } .wf-step.done + .su-mig > .wf-w::after { transform: none; }
+/* (the handhelds, once one is chosen, are the page's whole width: the steps' line does not go through the first of them) */
+#su .wf-step[data-su="device"].on:has(.step.chosen) .wf-w::before, #su .wf-step[data-su="device"].on:has(.step.chosen) .wf-w::after { opacity: 0; }
 /* the tiles, no taller than they need to be, side by side */
 #su .step .tiles { gap: 10px; } #su .tile { min-height: 0; }
 /* What to do and the games: Zyper beside the words, two to a row, so every choice is in the window */
@@ -705,3 +707,5 @@ body.mig-pick #games-table .gt-head > .mk-sth { visibility: hidden; }
 /* why the card was not opened, at the top of the page it was asked from (app.js, openWhyDraw) */
 .open-why { display: flex; align-items: center; gap: 14px; box-sizing: border-box; margin: 0 0 14px; padding: 12px 14px; border: var(--frame) solid var(--warning); border-radius: 12px; background: color-mix(in srgb, var(--warning) 10%, var(--surface)); }
 .open-why p { flex: 1; margin: 0; }
+/* (the page's own room below is enough: with both, a page that fits scrolled, and its first step was cut off) */
+#su-after .wf { padding-bottom: 0; }

@@ -2954,8 +2954,10 @@ function renderReview(card) {
 	];
 	if (fresh) rows.push(["setup", "Games", plan.later ? "Later" : "Now"]);
 	const av = plan.audio || [];
-	if ((games || plan.gamesNow) && (plan.games.length || av.length)) rows.push(["files", "Files", [plan.games.length && gamesN(plan.games.length) + " · " + size(plan.bytes),
-		av.length && plural(av.length, "audio or video file", "audio and video files") + " · " + size(avBytes(av))].filter(Boolean).join(", ")]);
+	// (the ones copied: those the card has are in their own row, below)
+	const going = fresh || state.games.thereDo === "overwrite" || !plan.games ? plan.games || [] : plan.games.filter((x) => !(x.game && x.game.card && x.game.card !== "new"));
+	if ((games || plan.gamesNow) && (plan.games.length || av.length)) rows.push(["files", "Files", [going.length && gamesN(going.length) + " · " + size(going.reduce((n, x) => n + x.bytes, 0)),
+		av.length && plural(av.length, "audio or video file", "audio and video files") + " · " + size(avBytes(av))].filter(Boolean).join(", ") || "None: the card has them"]);
 	// Add games and files: how they're compressed, checked and kept, each
 	// changed here (Verify and Compressed files by their menus)
 	if (games && (plan.games.length || av.length)) {
@@ -2967,11 +2969,14 @@ function renderReview(card) {
 		rows.push([can ? "compress" : null, "Compression", said || "None"]);
 		if (menuConv) rows.push(["compress", "Menu music", plural(menuConv, "file", "files") + " converted, so the menu plays " + (menuConv === 1 ? "it" : "them")]);
 		rows.push(["menu:verify", "Verify", state.games.checkCopies ? "On (slower)" : "Off"]);
-		// the games the card has already: skipped or replaced, said here, not asked game by game once Save to Card is
-		// clicked (the user, 2026-12-21)
-		const there = thereCount(plan);
-		if (there) rows.push(["menu:there", "On the card", gamesN(there) + " · " + (state.games.thereDo === "overwrite" ? "Replace" : "Skip")]);
 	}
+	// the games the card has already: skipped or replaced, said here, not asked game by game once Save to Card is
+	// clicked (the user, 2026-12-21)
+	const there = games || plan.gamesNow ? thereCount(plan) : 0;
+	if (there) rows.push(["menu:there", "On the card", gamesN(there) + " · " + (state.games.thereDo === "overwrite" ? "Replace" : "Skip")]);
+	// (as the other Review says them, with why on Add Files)
+	const cant = games || plan.gamesNow ? cantAdd().length + AV_KINDS.reduce((n, k) => n + avWont(k).length, 0) : 0;
+	if (cant) rows.push(["games", "Cannot be copied", plural(cant, "file", "files")]);
 	const bios = games || plan.gamesNow ? biosPicks() : [];
 	const artN = games ? artCopied() : 0, cardArtN = games ? cardArtList().length : 0;
 	if (artN + cardArtN) rows.push(["games", "Box art", "Downloaded for " + gamesN(artN + cardArtN)]);
@@ -3021,8 +3026,9 @@ function renderReview(card) {
 		change.type = "button";
 		if (step && step.startsWith("menu:")) change.dataset.menu = step.slice(5);
 		else change.dataset.goto = step === "files" ? "games" : step;
-		change.textContent = "Change";
-		change.setAttribute("aria-label", "Change " + key.toLowerCase());
+		const why = key === "Cannot be copied";	// (the list with each one's reason is on Add Files)
+		change.textContent = why ? "Why?" : "Change";
+		change.setAttribute("aria-label", why ? "Why they cannot be copied" : "Change " + key.toLowerCase());
 		change.hidden = !step;
 		r.append(k, v, change);
 		return r;

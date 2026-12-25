@@ -2290,7 +2290,8 @@
 	// Files' Box Art and BIOS lists: a row a system, or a kind
 	const tagsOf = () => { const by = new Map(); for (const x of picked()) { const t = x.tag; if (!by.has(t)) by.set(t, [0, 0, 0, 0]); const s = by.get(t), m = x.game.media, w = state.games.media;
 			if (m) { s[0] += m.covers * coversShare(w.coverShrink ? w.coverLevel : "original"); s[1] += m.covers; s[2] += m.videos * (w.videoShrink && state.games.encoder !== null ? videosShare(w.videoLevel) : 1); s[3] += m.videos; } }
-		for (const a of artLinks().all) if (by.has(a.shelf) && (!a.with.length || a.with.some((id) => state.games.on.has(id)))) { const s = by.get(a.shelf), v = { ...a.b, as: 0 }; s[0] += est(v); s[1] += whole(v); s[2] += a.b.as; s[3] += a.b.as; }
+		// (pictures of a system with no game selected are copied too, those of no game: listed, so they can be left out)
+		for (const a of artLinks().all) if (!a.with.length || a.with.some((id) => state.games.on.has(id))) { if (!by.has(a.shelf)) by.set(a.shelf, [0, 0, 0, 0]); const s = by.get(a.shelf), v = { ...a.b, as: 0 }; s[0] += est(v); s[1] += whole(v); s[2] += a.b.as; s[3] += a.b.as; }
 		return by; };
 	function mineRows() {
 		if (duo.tab === "art") {

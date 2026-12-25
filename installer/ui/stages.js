@@ -99,7 +99,7 @@
 		if (state.step !== "summary") return;
 		const adv = !state.basic && gamesFirst(), none = !$("sum-table").children.length, bios = biosLeftSaid();
 		$("sum-table").hidden = none;
-		extra.hidden = !adv && !none && !bios.length;
+		extra.hidden = !adv && !none && !bios.length && !cardStage.length;
 		if (extra.hidden) return;
 		const del = cardStage.filter((c) => /^Delete/.test(c.line)), chg = cardStage.filter((c) => !/^Delete/.test(c.line));
 		const list = (t, cs) => cs.length ? [h("h3", { class: "sa-h", text: t + " · " + cs.length }), h("ul", { class: "sa-list" }, ...cs.map((c) => h("li", { text: c.line })))] : [];
