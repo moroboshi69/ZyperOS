@@ -255,6 +255,50 @@ pub fn delete(path: &Path) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::migsource::from_top;
+
+    /// What a migration finds on a card is what it finds in the card's
+    /// backup: the games folder is another path there, and with the card's
+    /// own every save beside a game, its box art and the favorites were left
+    /// out without a word (a KNULLI card, 2026-12-25)
+    #[test]
+    fn a_backup_gives_the_plan_its_card_gave() {
+        let base = std::env::temp_dir().join(format!("zyperos-migbackup-plan-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        for (at, data) in [
+            ("roms/snes/Zelda.sfc", &b"g"[..]), ("roms/snes/Zelda.srm", b"s"), ("roms/snes/images/Zelda-image.png", b"p"),
+            ("roms/snes/gamelist.xml", b"<gameList><game><path>./Zelda.sfc</path><image>./images/Zelda-image.png</image><favorite>true</favorite></game></gameList>"),
+            ("roms/gba/Golden Sun.gba", b"g"), ("roms/gba/Golden Sun.srm", b"s"), ("bios/gba_bios.bin", b"b"), ("music/a.mp3", b"m"),
+            ("saves/megadrive/Sonic.srm", b"s"), ("roms/megadrive/Sonic.md", b"g"), ("system/batocera.conf", b"x=1"),
+        ] {
+            let p = base.join("card").join(at);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(p, data).unwrap();
+        }
+        let labels = ["SHARE".to_string()];
+        let plan_of = |src: &Source, games: &str, os| {
+            let r = Reader::open(src).unwrap();
+            let p = crate::migplan::plan(&r, os, &from_top(src, games).unwrap());
+            serde_json::to_value(&p).unwrap()
+        };
+        let card = Source::Folder { path: base.join("card") };
+        let det = crate::otheros::detect_in(&card, &labels).unwrap();
+        let (os, games) = (det.candidates.first().map(|c| c.os), det.games.unwrap());
+        let b = backup(&card, &base, "Knulli card", &mut |_, _| {}, &AtomicBool::new(false)).unwrap();
+        let there = Source::Folder { path: b.path.clone() };
+        let was = plan_of(&card, games.to_str().unwrap(), os);
+        let now = plan_of(&there, b.path.join("roms").to_str().unwrap(), os);
+        assert!(was.to_string().contains("Golden Sun.srm") && was.to_string().contains("Zelda.srm"), "{was}");
+        // (the backup's own note is the one file more, and no part of a plan)
+        assert_eq!(was, now);
+        // the card's own path is refused for the backup, not read as empty
+        assert!(from_top(&there, games.to_str().unwrap()).is_err());
+        // a partition the installer reads itself: its top is /
+        let ext4 = Source::Ext4 { card: "disk4".into(), slot: 1 };
+        assert_eq!((from_top(&ext4, "/roms").unwrap().as_str(), from_top(&ext4, "/").unwrap().as_str()), ("roms", ""));
+        assert_eq!((from_top(&ext4, "").unwrap().as_str(), from_top(&ext4, "Music/A").unwrap().as_str()), ("", "Music/A"));
+        std::fs::remove_dir_all(&base).unwrap();
+    }
 
     #[test]
     fn a_card_backed_up_and_deleted() {

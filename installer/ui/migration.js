@@ -1526,11 +1526,18 @@
 			if (!parent) parent = await invoke("import_backup_parent", { folder: saveAt });
 			// (the date here, not UTC's: in the evening that is tomorrow)
 			const now = new Date(), day = [now.getFullYear(), String(now.getMonth() + 1).padStart(2, "0"), String(now.getDate()).padStart(2, "0")].join("-");
-			const b = await invoke("import_backup", { source: s.src, parent: parent[0], name: (s.os || "Card") + " card " + day });
+			// (a card whose Linux partition was read too: both are in the backup, and only the backup is read after)
+			const src = s.split || s.src;
+			const b = await invoke("import_backup", { source: src, parent: parent[0], name: (s.os || "Card") + " card " + day });
 			// read from the backup from now on; the card may come out
 			const to = b.path.replace(/[\\/]+$/, ""), roots = s.src.kind === "folder" ? [[s.src.path.replace(/[\\/]+$/, ""), to]] : (s.homes || []).map(([at, dir]) => [at, dir ? to + "/" + dir : to]);
+			// its games folder is in the backup too: the card's own path there is none of it
+			const was = src.kind === "folder" ? src.path : src.kind === "split" && src.games.kind === "folder" ? src.games.path : "";
+			const at = String(s.games || "").slice(was.length).replace(/^[\\/]+|[\\/]+$/g, "");
+			s.games = at ? to + "/" + at : to;
 			s.backedUp = b;
 			s.src = { kind: "folder", path: b.path };
+			s.split = null;
 			if (M.from === s && filledFrom === s.key) moveFiles(roots);
 			M.backup = M.later || state.step === "imp-backup" ? "swap" : "done";
 			notice = true;

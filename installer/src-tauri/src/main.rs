@@ -242,8 +242,7 @@ async fn import_detect_in(source: migsource::Source, labels: Option<Vec<String>>
 async fn import_plan(app: AppHandle, source: migsource::Source, os: Option<otheros::Os>, games: String) -> Result<migplan::Plan, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let r = migsource::Reader::open(&source)?;
-        let top = migsource::top(&source);
-        let games = audio::rel_of(Path::new(&games), Path::new(&top));
+        let games = migsource::from_top(&source, &games)?;
         // The files found so far, to the page five times a second ("import-reading")
         let mut last = std::time::Instant::now();
         let say = move |files: usize| {
@@ -272,9 +271,7 @@ fn old_card_place(app: &AppHandle, source: &migsource::Source, dir: &str) -> Res
     // (one copy for each card and partition, by its name: a card's disk name)
     let name: String = format!("{card}-{slot}").chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' { c } else { '_' }).collect();
     let fetch = games::Fetch { src: source.clone(), mirror: cache.join("old-card").join(name) };
-    let top = migsource::top(source);
-    let dir = audio::rel_of(Path::new(dir), Path::new(&top));
-    let dir = dir.trim_matches('/').to_string();
+    let dir = migsource::from_top(source, dir)?;
     let at = fetch.here(&dir);
     std::fs::create_dir_all(&at).map_err(|e| format!("{}: {e}", at.display()))?;
     Ok((fetch, dir, at))

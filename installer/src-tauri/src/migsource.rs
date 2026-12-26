@@ -376,6 +376,17 @@ pub fn top(src: &Source) -> PathBuf {
     }
 }
 
+/// `dir` from the source's top, with a / between its folders ("" for the
+/// top). It comes with the source's own path (otheros.rs's Detection.games)
+/// or from the top already. One outside the source is an error, never read
+/// as a folder with nothing in it
+pub fn from_top(src: &Source, dir: &str) -> Result<String, String> {
+    let top = top(src);
+    let p = Path::new(dir);
+    let rel = if p.has_root() { p.strip_prefix(&top).map_err(|_| format!("{dir} is not in {}.", top.display()))? } else { p };
+    Ok(rel.components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect::<Vec<_>>().join("/"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
