@@ -26,7 +26,12 @@ const Turn = (() => {
 		[parts, body] = heads[dark.matches ? "mark.svg" : "mark-light.svg"];
 		busy = true; over0 = false; cv.style.display = "block";
 	}
-	function end() { document.documentElement.classList.remove("sw-land"); cv.style.display = "none"; g.clearRect(0, 0, cv.width, cv.height); busy = false; step = null; }
+	// the finished page of a job that ended while he was still at it: put up once he and his music are through
+	let ends = [], until = 0;
+	const finish0 = finish;
+	finish = (f) => { if (busy) ends.push(f); else finish0(f); };
+	function end() { document.documentElement.classList.remove("sw-land"); cv.style.display = "none"; g.clearRect(0, 0, cv.width, cv.height); busy = false; step = null;
+		if (ends.length) { const l = ends.splice(0); setTimeout(() => l.forEach(finish0), Math.max(0, until - performance.now())); } }
 	// (a frame that fails takes the picture off the window, the page under it, and the error goes on to be reported)
 	const frames = (f) => (now) => { try { f(now); } catch (e) { document.body.style.transform = document.body.style.opacity = ""; end(); throw e; } };
 	// (the window hidden: no frames are drawn, so it's over at once, the next page in)
@@ -141,9 +146,14 @@ const Turn = (() => {
 		const cx = W / 2, cy = H / 2; for (const o of out) { o.dx = o.x + o.w / 2 - cx; o.dy = o.y + o.h / 2 - cy; o.r = Math.hypot(o.dx, o.dy); o.a = Math.atan2(o.dy, o.dx); }
 		out.sort((a, b) => a.r - b.r).forEach((o, i) => { o.n = out.length > 1 ? i / (out.length - 1) : 0; }); return out;
 	}
+	// (nothing in the page's picture: said in the log, to find out why it happens)
+	function seen(pic) {
+		const c = el("canvas"); c.width = c.height = 16; const q = c.getContext("2d"); q.drawImage(pic, 0, 0, 16, 16);
+		if (!q.getImageData(0, 0, 16, 16).data.some((v, i) => i % 4 === 3 && v)) logPage("turn: the page's picture came out blank (" + pic.width + " x " + pic.height + ")");
+	}
 	// a page taken apart: its things, and what's left behind them
 	function apart(W, H, k) {
-		const pic = picture(W, H, k), list = items(W, H), back = el("canvas"); back.width = pic.width; back.height = pic.height; const q = back.getContext("2d"); q.drawImage(pic, 0, 0);
+		const pic = picture(W, H, k), list = items(W, H); seen(pic); const back = el("canvas"); back.width = pic.width; back.height = pic.height; const q = back.getContext("2d"); q.drawImage(pic, 0, 0);
 		for (const o of list) q.clearRect(o.x * k, o.y * k, o.w * k, o.h * k); return { pic, list, back };
 	}
 	// (times in parts of SECS: IN his mouth fills the window, OUT he starts back; then nine mouthfuls, one each GAP from SPIT, FLY long; LAND in the header)
@@ -153,7 +163,7 @@ const Turn = (() => {
 		begin();
 		const W = innerWidth, H = innerHeight, k = Math.min(2, devicePixelRatio), T = SECS * 1000, D = Math.hypot(W, H), root = document.documentElement, big = Math.min(W, H) / 34 * .5, max = D / 2 / 1.9;
 		const GROUND = getComputedStyle(root).getPropertyValue("--ground").trim(), MOUTH = "#111310"; cv.width = W * k; cv.height = H * k;
-		root.classList.add("sw-land"); let next = null, last = false; sound((c, g, at) => meal(c, g, at, SECS)); const t0 = performance.now();
+		root.classList.add("sw-land"); let next = null, last = false; sound((c, g, at) => meal(c, g, at, SECS)); const t0 = performance.now(); until = song ? t0 + (SECS * LAND + .7) * 1000 : 0;
 		const r = document.querySelector("header.top .lockup .logo").getBoundingClientRect(), hs = r.width / 145, hx = r.left + 19 * hs, hy = r.top + 19 * hs;
 		const draw = (P, o, x, y, a, s) => { g.save(); g.translate(x, y); g.rotate(a); g.scale(s, s); g.drawImage(P.pic, o.x * k, o.y * k, o.w * k, o.h * k, -o.w / 2, -o.h / 2, o.w, o.h); g.restore(); };
 		// one thing on its way in, `e` of the way

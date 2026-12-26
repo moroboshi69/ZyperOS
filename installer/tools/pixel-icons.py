@@ -255,10 +255,33 @@ def fav():
     return g.outline(), {'A': '#ff9d9d', 'B': '#ea4553', 'C': '#a62335', 'W': '#ffffff', '#': '#420d16'}
 
 
+def verify():
+    """A clipboard's page with its clip, a tick on it, teal"""
+    g = G()
+    paint(g, rect(3, 3, 16, 18), 'A', 'B', 'C')
+    paint(g, rect(5, 5, 14, 16), 'D', 'D', 'E')
+    paint(g, rect(7, 1, 12, 4), 'S', 'T', 'U')
+    for x, y in ((7, 11), (8, 12), (9, 13), (10, 12), (11, 11), (12, 10), (13, 9)):
+        g.rect(x, y - 1, x, y, 'M')
+    return g.outline(), {**STEEL, **CREAM, 'A': '#d9a878', 'B': '#a9713f', 'C': '#74481f', 'M': '#1c8c76', '#': '#2a1a10'}
+
+
+def sdcard():
+    """An SD card, slate, its corner cut, its gold contacts at the top"""
+    g = G()
+    paint(g, rect(4, 2, 15, 17) - {(15, 2), (14, 2), (13, 2), (15, 3), (14, 3), (15, 4)}, 'K', 'L', 'M')
+    for x in (6, 8, 10, 12):
+        g.rect(x, 4, x, 7, 'Q')
+        g.px(x, 4, 'P')
+    paint(g, rect(6, 10, 13, 15), 'D', 'D', 'E')
+    g.rect(7, 12, 12, 12, 'L')
+    return g.outline(), {**GOLD, **CREAM, 'K': '#a3b1cc', 'L': '#62728f', 'M': '#3d495f', '#': '#161c28'}
+
+
 ICONS = {'songs': songs, 'menu-music': menu_music, 'audiobook': audiobook, 'video': video, 'album': album,
          'bios': bios, 'bios-missing': bios_missing, 'cant-copy': cant_copy,
          'saves': saves, 'compress': compress, 'coll': coll, 'states': states, 'library': library,
-         'settings': settings, 'wifi': wifi, 'accounts': accounts, 'fav': fav}
+         'settings': settings, 'wifi': wifi, 'accounts': accounts, 'fav': fav, 'verify': verify, 'sdcard': sdcard}
 
 
 def image(name):

@@ -9,7 +9,7 @@
 .ss-ok:hover, .ss-ok[aria-expanded="true"] { background: rgba(var(--accent-ink-rgb), .26); } .ss-ok:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 2px; }
 .ss-pop { position: fixed; z-index: 190; width: 290px; padding: 14px 16px; border-radius: 12px; background: var(--surface); border: var(--frame) solid var(--edge); box-shadow: 0 10px 34px #0007; font-size: var(--meta); }
 .ss-pop b { font-size: var(--menu); } .ss-pop p { margin: 5px 0 11px; color: var(--text-dim); } .ss-pop button { font: inherit; font-weight: 600; padding: 6px 14px; border-radius: var(--radius-row); border: 1.5px solid var(--edge); background: none; color: var(--text); cursor: pointer; } .ss-pop button:hover { border-color: var(--accent-ink); }
-#mk-mstrip .media-row .mk-dlc.ss-dl { display: grid; place-items: center; justify-content: center; } .ss-dl > * { grid-area: 1 / 1; transition: opacity .22s; } .ss-dl > input, .ss-dl.on > .ss-need { opacity: 0; visibility: hidden; pointer-events: none; transition: opacity .22s, visibility 0s .22s; } .ss-dl.on > input { opacity: 1; visibility: visible; pointer-events: auto; transition: opacity .22s; }
+#mk-mstrip .media-row .mk-dlc.ss-dl { display: grid; place-items: center; justify-content: center; } .ss-dl > * { grid-area: 1 / 1; transition: opacity .22s; } .ss-dl > .sw, .ss-dl.on > .ss-need { opacity: 0; visibility: hidden; pointer-events: none; transition: opacity .22s, visibility 0s .22s; } .ss-dl.on > .sw { opacity: 1; visibility: visible; pointer-events: auto; transition: opacity .22s; }
 .ss-dl .ss-need { color: var(--text-dim); white-space: nowrap; } .ss-dl.off > .ss-need { visibility: hidden; }
 /* Easy */
 .ss-easy { display: flex; align-items: center; gap: 10px; margin: 8px 2px 0 31px; font-size: var(--meta); color: var(--text-dim); min-height: 32px; }
@@ -71,3 +71,5 @@
 /* the search's pictures, before and without them */
 .ss-list img, .ss-grid img { background: var(--raised); object-fit: contain; } .ss-grid img:not([src]) { width: 64px; } .ss-nopic { height: 92px; display: grid; place-items: center; color: var(--text-dim); }
 .s-pic-box:has(> .ss-link)::before { bottom: 38px !important; }
+/* one game's info pane: everything it lacks at once, under its pictures */
+.ss-all { margin-top: 12px; } .ss-all button { width: 100%; margin: 0; padding: 8px 12px; min-height: 0; font: inherit; font-size: var(--meta); font-weight: 600; border-radius: var(--radius-row); } .ss-all button:disabled { opacity: .5; } .ss-all small { display: block; min-height: 2.8em; margin-top: 6px; font-size: var(--meta); line-height: 1.4; color: var(--text-dim); text-align: center; }

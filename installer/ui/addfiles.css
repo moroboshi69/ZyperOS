@@ -115,9 +115,9 @@
 /* a New Install has no On card column: its heading's ⓘ box goes with it (it held a column, and Video wrapped) */
 .gt.erased .gt-head .mk-iih:has(> [data-sort="card"]) { display: none; }
 /* (nothing is selected in the card's list: no column for a checkbox) */
-.gt.mk-st.gt-oncard .gt-row { gap: 10px; grid-template-columns: 12px minmax(120px, 1fr) 88px 48px 58px 84px 64px 62px 44px 60px; } .gt.mk-st.gt-oncard .gt-row > .gt-tick { display: none; }
-@media (max-width: 899px) { .gt.mk-st.gt-oncard .gt-row { grid-template-columns: 12px minmax(120px, 1fr) 88px 48px 58px 64px 62px 44px 60px; } .gt.mk-st.gt-oncard :is(.gt-head, .gt-game) > :nth-child(7) { display: none; } }
-@media (max-width: 759px) { .gt.mk-st.gt-oncard .gt-row { grid-template-columns: 12px minmax(120px, 1fr) 84px 58px 42px 26px 38px; } .gt.mk-st.gt-oncard :is(.gt-head, .gt-game) > :is(:nth-child(5), :nth-child(8)) { display: none; } }
+.gt.mk-st.gt-oncard .gt-row { gap: 10px; grid-template-columns: 12px minmax(120px, 1fr) 88px 48px 58px 84px 64px 62px 44px 60px 28px; } .gt.mk-st.gt-oncard .gt-row > .gt-tick { display: none; }
+@media (max-width: 899px) { .gt.mk-st.gt-oncard .gt-row { grid-template-columns: 12px minmax(120px, 1fr) 88px 58px 64px 62px 44px 60px 28px; } .gt.mk-st.gt-oncard :is(.gt-head, .gt-game) > :is(:nth-child(5), :nth-child(7)) { display: none; } }
+@media (max-width: 759px) { .gt.mk-st.gt-oncard .gt-row { grid-template-columns: 12px minmax(120px, 1fr) 84px 58px 42px 26px 38px 28px; } .gt.mk-st.gt-oncard :is(.gt-head, .gt-game) > :is(:nth-child(5), :nth-child(8)) { display: none; } }
 .mk-stc { display: flex; align-items: center; min-width: 0; overflow: hidden; white-space: nowrap; }
 .mk-stc .gt-prob { padding: 0; font-size: var(--meta); color: var(--warning); }
 .mk-stc .gt-dup { color: var(--warning); }
@@ -126,7 +126,6 @@
 .mk-stc { justify-content: flex-start; margin-left: -2px; overflow: visible; }
 .mk-sth { margin-left: -1px; }
 /* nothing wrong: a small, quiet green dot where a status would be */
-.mk-stc:empty::before { content: ""; width: 5px; height: 5px; margin-left: 4px; border-radius: 50%; background: var(--accent); opacity: .5; }
 .mk-stc .gt-prob { font-size: var(--meta); line-height: 1; }
 .mk-stc .gt-dup { font-size: var(--meta); line-height: 1; cursor: default; }
 /* names start in one place: the › in a slot every row has; ★ at the end, beside ⓘ */
@@ -240,8 +239,6 @@
 .mk-st-repl { color: var(--warning); opacity: .85; }
 .mk-st-make, .mk-st-could { color: var(--text-soft); }
 .mk-st-same { color: var(--accent-ink); }
-.mk-stc:has(.mk-sti)::before, .mk-stc:has(.gt-prob:not([hidden]))::before, .mk-stc:has(.gt-dup:not([hidden]))::before { display: none; }
-.mk-stc:not(:has(.mk-sti, .gt-prob:not([hidden]), .gt-dup:not([hidden])))::before { content: ""; width: 5px; height: 5px; margin-left: 4px; border-radius: 50%; background: var(--accent); opacity: .5; }
 /* chevrons easier to see: larger, heavier, brighter (the audio list's green or warning chevrons keep their color) */
 .gt-discs, .gt-chev { font-size: var(--label) !important; font-weight: 600; line-height: 1; color: var(--text-soft); }
 .gt-discs:hover, .gt-chev:hover, .gt-group:hover .gt-chev { color: var(--text); }
@@ -316,6 +313,8 @@
 .mk-fopt { display: grid; grid-template-columns: 16px 16px 1fr auto; align-items: center; gap: 8px; padding: 6px 10px; border-radius: var(--radius-chip); font-size: var(--meta); cursor: pointer; }
 .mk-fopt:hover { background: var(--raised); }
 .sx-sysm .mk-fopt { grid-template-columns: 16px 1fr; }
+.sx-sysm { display: flex; flex-direction: column; max-height: calc(100vh - 16px); box-sizing: border-box; }
+.sx-sysm > .sx-sysl { flex: 0 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; } .sx-sysm > :is(.mk-fhead, .mk-ffoot) { flex: none; }
 .mk-fopt i { font-style: normal; text-align: center; }
 .mk-fopt b { font-weight: 600; color: var(--text-dim); }
 .mk-chip-prob i { color: var(--warning); }
@@ -426,7 +425,7 @@ header.top { position: relative; }
 .mk-cmpbox input { margin: 0; cursor: pointer; accent-color: var(--accent-ink); }
 .mk-cmphead { margin-right: 6px; vertical-align: middle; }
 .mk-cmpc .mk-cmpwarn { font-weight: 400; font-size: var(--meta); }
-#mk-rv-cmp .text .mk-cmpwarn { font-size: var(--meta); color: var(--warning); }
+#mk-rv-cmp .mk-cmpwarn { font-size: var(--meta); color: var(--warning); }
 .mk-cmpwarn { color: var(--warning); font-weight: 600; }
 #mk-noterow { display: flex; align-items: center; gap: 12px; margin: 0 0 8px; min-height: 18px; }
 #mk-noterow > #gt-free { margin-left: auto; flex: none; white-space: nowrap; display: flex; align-items: center; gap: 6px; font-size: var(--meta); width: auto !important; }
@@ -556,6 +555,12 @@ section[data-step="compress"] .sec-head .sec-sw { margin-left: auto; }
 #mk-viewnote.mk-tight:not(.mk-swapping) { overflow: hidden; text-overflow: ellipsis; }
 #mk-easynote { margin: -6px 0 12px; font-size: var(--meta); color: var(--text-dim); }
 .src-row .src-btn.mk-tabon:not(.src-extra) { background: var(--surface); border-color: var(--edge); color: var(--text); position: relative; z-index: 31; }
+/* the open tab: a lime line on top, its name in bold (drawn heavier, not set in a bold face, so no tab changes its width),
+   the others dimmed. Compression Settings' tabs the same */
+.src-row .src-btn.mk-tabon:not(.src-extra):not(.src-mig) { background: var(--surface) !important; color: var(--text) !important; box-shadow: inset 0 3px 0 var(--accent) !important; -webkit-text-stroke: .5px currentColor; }
+.src-row:has(.mk-tabon) .src-btn:not(.mk-tabon):not(.src-extra):not(.src-mig) { background: color-mix(in srgb, var(--raised) 40%, transparent) !important; color: var(--text-dim) !important; }
+.src-row:has(.mk-tabon) .src-btn:not(.mk-tabon):not(.src-extra):not(.src-mig):hover { background: var(--edge) !important; color: var(--text) !important; }
+.src-row:has(.mk-tabon) .src-btn:not(.mk-tabon):not(.src-extra):not(:hover) > img.px { opacity: .6; }
 .src-row .src-btn.mk-tabon:not(.src-extra)::after { content: ""; position: absolute; left: 0; right: 0; bottom: calc(-1 * var(--frame)); height: var(--frame); background: var(--surface); }
 .src-row .src-btn.mk-mediabtn { margin-left: auto; align-self: center; border: var(--frame) solid var(--edge) !important; border-radius: var(--radius-row) !important; padding: 4px 10px !important; margin-bottom: 4px !important; }
 .src-row .src-btn.mk-mediabtn ~ .src-extra { margin-left: 0 !important; }
@@ -607,19 +612,29 @@ section[data-step="compress"] .sec-head .sec-sw { margin-left: auto; }
 #mk-mstrip .media-col-small, #mk-mstrip .media-row select, #mk-mstrip .media-row .mk-fill { display: none !important; }
 /* the settings, one row per kind; the actions in one row under them */
 #mk-mstrip #media-head, #mk-mstrip .mk-dlwhat, #mk-mstrip .media-col-copy { display: none !important; }
-#mk-mstrip .media-row .mk-dlc { flex: none; width: 150px; text-align: center; display: flex; justify-content: center; align-items: center; }
-#mk-mstrip .media-row .mk-dlc.mk-dlno { font-size: var(--meta); color: var(--text-dim); }
-#mk-mstrip .media-row .mk-cpc { flex: none; width: 112px; display: flex; justify-content: center; align-items: center; } @media (min-width: 760px) { #mk-mstrip .media-row .mk-cpc { width: 134px; } }
-#mk-mstrip .media-cols .mk-dlc, #mk-mstrip .media-cols .mk-cpc { font: inherit; }
-#mk-mstrip .media-row .media-name { margin-left: 0 !important; }
+#mk-mstrip .media-row[hidden] { display: none; }
+#mk-mstrip .media-row .mk-dlc { flex: none; width: 156px; white-space: nowrap; text-align: center; display: flex; justify-content: center; align-items: center; }
+#mk-mstrip .media-row .mk-onc { flex: none; width: 98px; white-space: nowrap; text-align: right; font-variant-numeric: tabular-nums; color: var(--text-soft); }
+#mk-mstrip .media-row .mk-cpc { flex: none; width: 48px; display: flex; justify-content: center; align-items: center; }
+#mk-mstrip .media-row.mk-nohere .mk-cpc > * { display: none; }
+#mk-mstrip .media-row.mk-nohere { opacity: 1; }
+#mk-mstrip .media-cols :is(.mk-dlc, .mk-onc, .mk-cpc) { font: inherit; color: inherit; }
+#mk-mstrip .media-row .media-name { margin-left: 0 !important; flex: none; width: 100px; }
 #mk-mstrip .mk-mfoot { display: grid !important; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px 18px; }
-#mk-mstrip .mk-mfoot > .dl-keep { grid-column: 1; grid-row: 1; }
-#mk-mstrip .mk-mfoot > .mk-dlinst { grid-column: 1; grid-row: 2; flex-basis: auto !important; }
+#mk-mstrip .mk-mfoot > #mk-dlsay { grid-column: 1; grid-row: 1; font-size: var(--meta); color: var(--text); }
+#mk-mstrip .mk-mfoot > .dl-keep { grid-column: 1; grid-row: 2; }
 #mk-mstrip .mk-mfoot > .mk-mgo { grid-column: 2; grid-row: 1 / span 2; display: flex !important; align-items: center; gap: 14px; margin: 0 !important; }
 #mk-mstrip .mk-mgo .mk-kept { flex: none !important; }
-#mk-mstrip .mk-mgo #mk-mgo, #mk-mstrip .mk-mgo #mk-mstop { white-space: nowrap; }
-/* wide enough for the longest label, "Download Missing (999)", so its width never changes with the count */
-#mk-mstrip .mk-slot { width: 226px; }
+#mk-mstrip .mk-slot { width: auto; }
+#mk-mstrip .mk-mgo .mk-slot > :is(#mk-mgo, #mk-mstop) { height: auto; white-space: nowrap; width: 132px; min-height: 34px; padding: 4px 12px; font-size: var(--meta); justify-content: center; border-radius: var(--radius-row); border: var(--frame) solid var(--edge); }
+#mk-mstrip .mk-empty .mk-mfoot { border-top: 0; margin-top: 0; padding-top: 0; }
+#mk-mstrip .mk-empty .mk-mfoot > :is(.dl-keep, .mk-mgo) { display: none !important; }
+/* on the page itself, under Compress files */
+#mk-dlrow { display: flex; align-items: center; gap: 10px; margin: -2px 0 8px; min-height: 26px; font-size: var(--meta); white-space: nowrap; }
+#mk-dlrow[hidden] { display: none; }
+#mk-dlrow b { font-weight: 600; }
+#mk-dlrow img { image-rendering: pixelated; flex: none; }
+#mk-dlrow #mk-dln { color: var(--text-soft); }
 /* Artwork */
 #mk-mchoose { border: var(--frame) solid var(--edge); border-radius: var(--radius-row); padding: 12px 14px; display: flex; flex-direction: column; gap: 12px; }
 #mk-mchoose[hidden] { display: none; }
@@ -647,7 +662,6 @@ section[data-step="compress"] .sec-head .sec-sw { margin-left: auto; }
 #mk-mstrip .media-row .mk-fill, #mk-mstrip .media-row select, #mk-mstrip .media-col-small { flex: none !important; width: 132px !important; box-sizing: border-box; }
 /* compact: the settings on one row under the table; the choices are made in the list below */
 #mk-mstrip .mk-mwhy { display: none !important; }
-#mk-mstrip .mk-dlinst { display: flex; align-items: center; gap: 6px; font-size: var(--meta); color: var(--text); flex-basis: 100%; }
 #mk-mstrip .mk-mfoot { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 22px; margin-top: 10px; }
 #mk-mstrip .mk-mfoot > * { margin: 0 !important; }
 #mk-mstrip .mk-mgo { min-height: 0 !important; margin-left: auto !important; }
@@ -717,11 +731,9 @@ body:has(#games-view [data-view="card"][aria-pressed="true"]) #hl-bar { display:
 @media (prefers-reduced-motion: reduce) { #gt-tools > #mk-mvbar { transition: none; } }
 .mk-mvb { width: 30px; padding: 0 !important; justify-content: center; display: inline-flex; align-items: center; }
 .mk-mvb:disabled, .mk-mvreset:disabled { opacity: .35; cursor: default; }
-#mk-rv-art .text, #mk-rv-moves .text, #mk-rv-cmp .text { display: flex; flex-direction: column; gap: 3px; }
-#mk-rv-art .mk-rvsub, #mk-rv-moves .mk-rvsub, #mk-rv-cmp .mk-rvsub, #mk-rv-fix .mk-rvsub, #mk-rv-tags .mk-rvsub, #mk-rv-card .mk-rvsub { color: var(--text-dim); font-size: var(--meta); }
-/* the key column fits "Compressed copies" */
+.mk-rvrow .mk-rvsub { color: var(--text-dim); font-size: var(--meta); }
 .summary .key { width: 112px; }
-#mk-rv-moves .mk-rvlist, #mk-rv-cmp .mk-rvlist, #mk-rv-fix .mk-rvlist, #mk-rv-card .mk-rvlist { display: flex; flex-direction: column; gap: 2px; color: var(--text-soft); font-size: var(--meta); margin-top: 3px; }
+.mk-rvrow .mk-rvlist { display: flex; flex-direction: column; gap: 2px; color: var(--text-soft); font-size: var(--meta); margin-top: 3px; }
 /* the handheld screen: pointing at a handheld lifts it on the spring */
 .pick { transition: transform .42s var(--mk-spring), border-color var(--quick) var(--out), background var(--quick) var(--out) !important; }
 /* the pictures keep their own layer, so one isn't redrawn (a small snap) the moment its glide ends */
@@ -774,6 +786,7 @@ section[data-step="device"] .pick .pic, #hero-shot { will-change: transform; }
    Every row is a grid of its own, so the widths are set, not drawn from the rows' words) */
 #av-table .gt-row > * { grid-row: 1; }
 .mk-dots { grid-column: 9 !important; justify-self: end; font: inherit; font-size: var(--label); line-height: 1; letter-spacing: 1px; color: var(--text-dim); background: none; border: 0; border-radius: var(--radius-chip); padding: 3px 6px; cursor: pointer; }
+.mk-dots.mk-gdots { grid-column: auto !important; }
 .mk-dots:hover, .mk-dots.on { color: var(--text); background: var(--raised); }
 #av-table .gt-row:has(.mv-menu) { z-index: 30; }
 #av-table .gt-row > .gt-name, #av-table .gt-head > :nth-child(2) { grid-column: 2 !important; }

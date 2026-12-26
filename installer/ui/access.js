@@ -25,6 +25,7 @@
 		document.body.append(win); void win.offsetHeight; win.classList.add("on"); set.focus();
 	}
 	// what was said, as this box when it is macOS that refused; null when it is anything else. `retry` opens the card again
+	window.zAccessHow = open1;
 	window.zAccess = (said, retry) => {
 		if (!String(said || "").startsWith(BLOCKED)) return null;
 		const box = window.zProblemBox("page");

@@ -309,11 +309,13 @@ picture { display: contents; }
 	font-size: var(--label);
 	color: var(--text-dim);
 	padding-top: 6px;
+	/* (a narrow window with a long page name: this gives way, never the name or a button) */
+	flex: 0 1 auto; min-width: 0; overflow: hidden; white-space: nowrap;
 }
 .ver { color: var(--text-dim); font-size: var(--meta); margin-left: 4px; }
 /* The sound effects' and the music's switches: small, lit when on */
-.sound-tg { display: flex; gap: 2px; padding-top: 6px; }
-.tg { width: 26px; height: 26px; padding: 4px; border: 0; border-radius: var(--radius-row); background: none; color: var(--text-dim); opacity: 0.55; cursor: pointer; }
+.sound-tg { display: flex; flex: none; gap: 2px; padding-top: 6px; }
+.tg { flex: none; width: 26px; height: 26px; padding: 4px; border: 0; border-radius: var(--radius-row); background: none; color: var(--text-dim); opacity: 0.55; cursor: pointer; }
 .tg svg { width: 100%; height: 100%; display: block; }
 .tg:hover { opacity: 1; background: var(--surface); }
 .tg[aria-pressed="true"] { color: var(--accent-ink); opacity: 1; }
@@ -605,6 +607,7 @@ section:not(.chosen) .pick:focus-visible .pick-name b { color: var(--accent-ink)
 .tile.on { border-color: var(--accent-ink); box-shadow: var(--card-lift), var(--ring); }
 .tile.on .mark-glyph { background: var(--accent); color: var(--on-accent); }
 .tile:disabled b { color: var(--text-dim); }
+.tile:disabled .tile-scene { opacity: .45; }
 .tile.erase b, .tile.erase .mark-glyph { color: var(--warning); }
 .tile.erase.on { border-color: var(--warning); box-shadow: var(--card-lift), 0 0 0 4px rgba(var(--warning-rgb), 0.18); }
 .tile.erase.on .mark-glyph { background: var(--warning); color: var(--on-warning); }
@@ -779,9 +782,6 @@ img.zy, .zy img { image-rendering: pixelated; display: block; }
 .what { margin: 10px 0 0; padding: 0 2px; }
 .what p { margin: 0 0 6px; color: var(--text-soft); }
 /* The erase's steps, numbered, evenly apart */
-.review-steps { margin: 0 0 6px; padding: 0; list-style: none; counter-reset: s; display: grid; gap: 3px; color: var(--text-soft); }
-.review-steps li { counter-increment: s; display: grid; grid-template-columns: 18px 1fr; }
-.review-steps li::before { content: counter(s); color: var(--text-dim); font-variant-numeric: tabular-nums; }
 .what.erase .check { margin-top: 10px; padding-top: 10px; border-top: var(--frame) solid rgba(var(--warning-rgb), 0.25); }
 .what.erase {
 	padding: 12px 14px 12px;
@@ -1243,12 +1243,10 @@ h1 { margin: 0 0 4px; font-size: var(--title); font-weight: 600; }
    control just over Pause and Stop, the bees compressing right of them, and
    Beehive's credit and bee at the right, where Next is on the steps */
 .work-ctl { display: flex; flex-direction: row-reverse; align-items: center; gap: 10px; flex: none; }
-.work-what { font-size: var(--meta); color: var(--text-dim); white-space: nowrap; }
-.work-what:empty { display: none; }
-/* (its words get longer and shorter as the time left does: the cards beside it stay where they are) */
-#work-what:not(:empty) { min-width: 188px; font-variant-numeric: tabular-nums; } @media (max-width: 760px) { #work-what:not(:empty) { min-width: 160px; } }
 .work-buttons { display: flex; gap: 8px; }
-.ib { width: 32px; height: 32px; border-radius: 50%; padding: 0; display: grid; place-items: center; }
+.ib { height: 32px; border-radius: 16px; padding: 0 14px 0 11px; display: flex; align-items: center; gap: 6px; font-size: var(--meta); white-space: nowrap; }
+/* (Pause and Resume in one place, as wide as the wider: Stop beside it never moves) */
+.ib-w { display: grid; text-align: left; } .ib-w > * { grid-area: 1 / 1; } .ib:not(.paused) .ib-w > :last-child, .ib.paused .ib-w > :first-child { visibility: hidden; }
 .ib svg { width: 14px; height: 14px; }
 .ib svg + svg, .ib.paused svg:first-child { display: none; }
 .ib.paused svg + svg { display: block; }
@@ -1749,7 +1747,8 @@ section[data-step=compress] #quality-card { margin: 0 0 10px; }
 .add-b { display: inline-flex; align-items: center; gap: 5px; }
 .add-i { width: 14px; height: 14px; flex: none; }
 .go.add-b .add-i { width: 16px; height: 16px; }
-.add-menu { min-width: 220px; padding: 6px; z-index: 35; }
+/* (over a pane under a button too, addfiles.js, paneUnder) */
+.add-menu { min-width: 220px; padding: 6px; z-index: 61; }
 .add-menu > button { all: unset; display: flex; justify-content: space-between; gap: 14px; width: calc(100% - 20px); padding: 6px 10px; border-radius: var(--radius-chip); cursor: pointer; color: var(--text); }
 .add-menu > button:hover, .add-menu > button:focus-visible { background: rgba(var(--accent-ink-rgb), 0.16); }
 .add-menu > button small { color: var(--text-dim); }
@@ -1785,7 +1784,7 @@ section[data-step=compress] #quality-card { margin: 0 0 10px; }
 .src-row .src-extra { margin-left: auto; }
 .src-row .src-extra + .src-extra { margin-left: 0; }
 /* the hover box: one, after a second */
-.tip { position: fixed; z-index: 1000; max-width: 280px; padding: 6px 9px; border-radius: var(--radius-chip); font-size: var(--meta); line-height: 1.4; white-space: pre-line; color: var(--text); background: var(--raised); border: 1px solid var(--edge); box-shadow: var(--panel-lift); pointer-events: none; }
+.tip { position: fixed; z-index: 1000; max-width: 280px; overflow-wrap: anywhere; padding: 6px 9px; border-radius: var(--radius-chip); font-size: var(--meta); line-height: 1.4; white-space: pre-line; color: var(--text); background: var(--raised); border: 1px solid var(--edge); box-shadow: var(--panel-lift); pointer-events: none; }
 .tip[hidden] { display: none; }
 #pop-media .media-row { display: grid; grid-template-columns: 36px 1fr 44px 150px; column-gap: 10px; }
 #pop-media .media-row .media-what { text-align: right; font-variant-numeric: tabular-nums; }
@@ -2072,6 +2071,14 @@ section[data-step=compress] #quality-card { margin: 0 0 10px; }
 .sum-k svg { width: 18px; height: 18px; fill: none; stroke: var(--accent-ink); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 .sum-v { color: var(--text-soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sum-s { color: var(--text-dim); white-space: nowrap; font-variant-numeric: tabular-nums; }
+/* Review's rows: what it is, more under it, its size, and Change, all in line */
+#sum-table .sum-row { grid-template-columns: 150px minmax(0, 1fr) auto 60px; padding: 7px 0; }
+#sum-table .sum-row > .link { justify-self: end; }
+.sum-v.two { display: flex; flex-direction: column; gap: 2px; white-space: normal; }
+.sum-v.two b { font-weight: 400; color: var(--text); }
+.sum-v.two small { font-size: var(--meta); color: var(--text-dim); }
+.sum-v.two small:not(.long) { overflow-wrap: anywhere; }
+.cant-no { margin-left: auto; }
 .sum-skip { margin: 8px 2px 0; font-size: var(--meta); color: var(--text-dim); }
 .cant-h { margin: 18px 0 8px; font-size: var(--menu); display: flex; gap: 8px; align-items: baseline; }
 .cant-h span { font-size: var(--meta); font-weight: 400; color: var(--warning); }

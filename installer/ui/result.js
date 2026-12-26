@@ -1,6 +1,12 @@
 // What a finished job came to, for the page it ends on (play.js draws it): the title, a box for each thing done with its count,
 // what was not copied and why, and what to do next. Everything in it is from the job itself; nothing is shown that is not known.
 // `say`: the words finish() has for this ending (app.js). After app.js.
+// the systems BIOS files are for, by the app's own list of them: two by name, more counted; none known, one or two files by name
+function biosFor(files) {
+	const known = window.zBiosKnown && window.zBiosKnown() || [], at = new Set(files.map((x) => x.split("/").pop().toLowerCase()));
+	const l = [...new Set(known.filter((b) => b.names.some((n) => at.has(n.split("/").pop().toLowerCase()))).map((b) => SHELF_NAME[b.tag] || b.tag))];
+	return l.length > 2 ? plural(l.length, "system", "systems") : l.join(" · ") || (files.length < 3 ? files.map((x) => x.split("/").pop()).join(" · ") : "");
+}
 function endOf(say, f, job, sent, mig) {
 	const s = sent || {}, md = s.media || {}, card = job.card, flash = job.action === "drive" || !!(card && card.flash_drive), hh = DEVICE[job.device] || "handheld", games = job.games || [], n0 = (n) => n.toLocaleString();
 	const time = job.started ? took(Date.now() - job.started) : "", audio = job.audio || [], ver = (v) => String(v || "").replace(/^v/, "");
@@ -14,8 +20,10 @@ function endOf(say, f, job, sent, mig) {
 	if (osOn) put(ver(job.release) || (updated ? "Updated" : "Installed"), "ZyperOS", job.action === "drive" ? "Copied to the card" : (updated ? "Updated" : "Installed") + (updated || job.verify !== false ? " · Verified" : ""));
 	if (s.copied) put(s.copied, s.copied === 1 ? "game" : "games", systems);
 	if (s.audio) put(s.audio, s.audio === 1 ? "audio or video file" : "audio and video files", (s.audioFailed || []).length || s.audioThere ? "" : size(audio.reduce((n, a) => n + a.after, 0)));
-	if (mig && mig.copied) put(mig.copied, mig.copied === 1 ? "other file" : "other files", mig.backups ? plural(mig.backups, "older save", "older saves") + " kept as .bak" : "Saves, settings and more");
-	if (s.bios && s.bios.length) put(s.bios.length, s.bios.length === 1 ? "BIOS file" : "BIOS files", s.bios.length < 3 ? s.bios.join(" · ") : "");
+	if (mig && mig.saves) put(mig.saves, mig.saves === 1 ? "save" : "saves", mig.backups ? plural(mig.backups, "older save", "older saves") + " kept as .bak" : "");
+	// (the player's own and the ones migrated, together; what else a migration takes is behind Details)
+	const bios = [...new Set([...(s.bios || []), ...(mig && mig.bios || []).map((x) => x.replace(/^Bios\//i, ""))])];
+	if (bios.length) put(bios.length, bios.length === 1 ? "BIOS file" : "BIOS files", biosFor(bios));
 	const was = (s.made ? s.sourceBytes : 0) + (s.audioMade ? s.audioBytesBefore : 0), now = (s.made ? s.bytes : 0) + (s.audioMade ? s.audioBytesAfter : 0), saved = Math.max(0, was - now);
 	if (saved > 0) put(size(saved), "saved by compressing", size(was) + " is now " + size(now));
 	const art = (s.covers || 0) + (md.covers || 0);
@@ -35,8 +43,10 @@ function endOf(say, f, job, sent, mig) {
 	const kinds = (k) => (s.audioFailed || []).length ? 0 : s.audio ? new Set(audio.filter((a) => a.kind === k).map((a) => k === "videos" ? a.item : a.path)).size : 0;
 	end.tally = { install: job.installed && !job.updated || f.ok && job.action === "fresh" ? 1 : 0, update: updated && osOn ? 1 : 0, hand: job.device, games: s.copied || 0, systems: s.copied ? [...by.keys()] : [], saved, movies: kinds("videos"), songs: kinds("music"), migrated: mig && mig.copied ? 1 : 0 };
 	// how full the card is: read again whenever the list of cards is
-	const free0 = card && card.free_bytes;
+	const free0 = card && card.free_bytes, looked = state.cards;
 	end.card = () => {
+		// (not before a look since the copy ended)
+		if (state.cards === looked) return null;
 		const c = (state.cards || []).find((x) => card && x.id === card.id), total = c && c.size_bytes, free = c && c.free_bytes;
 		if (!total || free == null) return null;
 		const added = job.action === "games" && free0 != null ? Math.max(0, free0 - free) : 0;
@@ -49,12 +59,13 @@ function endOf(say, f, job, sent, mig) {
 		if (bad.length && /^Files /.test(end.title)) end.title = "Some Files Were Not Copied";
 		end.rows = bad; end.again = at.length > 0 && !!say.scan;
 		end.more = !flash && !job.later;
+		const yours = n || s.alreadyThere ? "Your games are in its menu." : s.audio || s.audioThere ? "SELECT opens MP4, its music and video player." : "Your files are ready to use.";
 		const last = job.action === "drive" ? ["Install the update", "Open MENU > System Update, choose Install, then Restart Now."]
-			: flash ? ["Play", "The games are on their systems' shelves."]
-			: ["Turn it on", job.later ? "The first start sets up the card in about a minute." : end.tally.install ? "It starts directly into ZyperOS's setup." : updated ? "The games, music and saves are kept." : "The games are on their systems' shelves."];
-		// (a game that needs a BIOS file the card has not: said before it's tried)
-		const need = job.biosLeft || [];
-		if (need.length && job.action !== "drive") last[1] = need[0] + (need.length > 1 ? " " + plural(need.length - 1, "more BIOS file is", "more BIOS files are") + " missing." : "");
+			: flash ? ["Play", yours]
+			: ["Turn it on", job.later ? "The first start sets up the card in about a minute." : end.tally.install ? "It starts directly into ZyperOS's setup." : updated ? "The games, music and saves are kept." : yours];
+		// (a game that needs a BIOS file the card has not: a box above the results, as Review's, before it's tried)
+		const need = job.action === "drive" ? [] : job.biosLeft || [], stuck = need.reduce((t, x) => t + x[2], 0);
+		if (need.length) end.bios = { head: plural(stuck, "game", "games") + " will not start", say: window.zBiosSay(need) };
 		end.steps = [flash ? ["Eject the Flash Drive", "Before you unplug the cable"] : ["Eject the card", "Before you remove it"], flash ? ["Unplug the cable", "Then your " + hh + " can use the card again"] : ["Insert it in your " + hh, "With the handheld turned off"], last];
 		return end;
 	}

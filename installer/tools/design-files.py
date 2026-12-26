@@ -74,7 +74,7 @@ for _icon in ('cart', 'boxart'):
 # and the installer's own, for the kinds of file the site's have none for
 # (tools/pixel-icons.py draws them as the site's are drawn)
 for _icon in ('songs', 'menu-music', 'audiobook', 'video', 'album', 'bios', 'bios-missing', 'cant-copy',
-              'saves', 'compress', 'coll', 'states', 'library', 'settings', 'wifi', 'accounts', 'fav'):
+              'saves', 'compress', 'coll', 'states', 'library', 'settings', 'wifi', 'accounts', 'fav', 'verify', 'sdcard'):
     PLAIN[f'px/{_icon}.png'] = INSTALLER / 'icons' / f'{_icon}.png'
 # The folders this fills alone: anything else in them goes
 OWNED = ('fonts', '3d', 'px')

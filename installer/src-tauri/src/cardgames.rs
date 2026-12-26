@@ -487,10 +487,12 @@ fn loose_m3u(file: &str, dir: usize) -> bool {
     !own.contains('/') && ext_index(own, SET_EXTS) == Some(0)
 }
 
-/// One shelf's games, as the handheld lists them
-pub fn shelf(volume: &Path, tag: &'static str, folder: &'static str, exts: &[&str]) -> Vec<CardGame> {
-    let root = volume.join("Roms").join(folder);
-    let Some(top) = dir_read(&root) else { return Vec::new() };
+/// One shelf's games found on it, before anything of theirs is read: each
+/// one's launch path, its name, whether it is a folder, and how many discs
+/// its .m3u names
+type Found = (String, String, bool, usize);
+fn found(root: &Path, exts: &[&str]) -> Vec<Found> {
+    let Some(top) = dir_read(root) else { return Vec::new() };
     let mut w = Walk {
         exts,
         hooked: HOOK_EXTS.iter().any(|h| allowed(&format!("x.{h}"), exts)) && !exts.is_empty(),
@@ -498,7 +500,7 @@ pub fn shelf(volume: &Path, tag: &'static str, folder: &'static str, exts: &[&st
         discs: exts.is_empty() || DISC_ONLY.iter().any(|d| allowed(&format!("x.{d}"), exts)),
         out: Vec::new(),
     };
-    walk_folder(&mut w, &root, "", &top, 0);
+    walk_folder(&mut w, root, "", &top, 0);
     // the discs a loose .m3u names are its own (hide_m3u_discs)
     let mut claimed: Vec<String> = Vec::new();
     let mut m3u_discs = std::collections::HashMap::new();
@@ -509,7 +511,7 @@ pub fn shelf(volume: &Path, tag: &'static str, folder: &'static str, exts: &[&st
                 continue;
             }
             let mut names = Vec::new();
-            sheet_read(&root, file, &mut names, 1);
+            sheet_read(root, file, &mut names, 1);
             m3u_discs.insert(file.clone(), names.len());
             claimed.extend(names.into_iter().map(|n| n.to_lowercase()));
         }
@@ -517,10 +519,35 @@ pub fn shelf(volume: &Path, tag: &'static str, folder: &'static str, exts: &[&st
     w.out
         .into_iter()
         .filter(|(file, _, _)| !(ext_index(file, SET_EXTS).is_some_and(|r| r > 0) && claimed.contains(&file.to_lowercase())))
-        .map(|(file, name, own_folder)| {
+        .map(|(file, name, own)| {
+            let discs = m3u_discs.get(&file).copied().unwrap_or(1);
+            (file, name, own, discs)
+        })
+        .collect()
+}
+
+/// How many games the card at `volume` has, as list() lists them
+pub fn count(volume: &Path) -> u32 {
+    SHELVES.iter().map(|s| found(&volume.join("Roms").join(s.folder), s.exts).len() as u32).sum()
+}
+
+/// The card's games, for a page that lists them: an error where its Roms
+/// cannot be read, which is not a card with no games
+pub fn read(volume: &Path) -> Result<Vec<CardGame>, String> {
+    match std::fs::read_dir(volume.join("Roms")) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(format!("The card's games could not be read: {e}")),
+        _ => Ok(list(volume)),
+    }
+}
+
+/// One shelf's games, as the handheld lists them
+pub fn shelf(volume: &Path, tag: &'static str, folder: &'static str, exts: &[&str]) -> Vec<CardGame> {
+    let root = volume.join("Roms").join(folder);
+    found(&root, exts)
+        .into_iter()
+        .map(|(file, name, own_folder, discs)| {
             let path = root.join(&file);
             let (files, bytes) = game_files(&root, &file, &name, own_folder);
-            let discs = m3u_discs.get(&file).copied().unwrap_or(1);
             let first = if own_folder { path.parent().unwrap_or(&path).to_path_buf() } else { path.clone() };
             let added = std::fs::metadata(&first)
                 .and_then(|m| m.modified())
@@ -637,6 +664,9 @@ mod tests {
         put(&d, "Roms/PlayStation/Tomba (USA).srm", b"save");
         put(&d, "Roms/PlayStation/._Tomba (USA).cue", b"mac");
         let mut got = shelf(&d, "PS1", "PlayStation", ps1);
+        // the card's own count is the list's: not its pictures, saves and lists
+        assert_eq!(count(&d) as usize, got.len());
+        assert!(read(&d).is_ok_and(|l| l.len() == got.len()) && read(&d.join("none")).is_ok_and(|l| l.is_empty()));
         got.sort_by(|a, b| a.file.cmp(&b.file));
         fn row(g: &CardGame) -> (&str, &str, usize, u64, usize) {
             (g.file.as_str(), g.name.as_str(), g.files, g.bytes, g.discs)

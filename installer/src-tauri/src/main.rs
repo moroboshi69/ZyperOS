@@ -449,7 +449,7 @@ fn test_build() -> Option<&'static str> {
 /// Check it again. The number of files read
 #[tauri::command]
 async fn index_card(app: AppHandle, card: Option<String>, again: Option<bool>) -> Result<usize, String> {
-    let volume = card.and_then(|id| cards::list().into_iter().find(|c| c.id == id)).and_then(|c| c.volume).ok_or(NOT_MOUNTED)?;
+    let volume = card.and_then(|id| cards::by_id(&id)).and_then(|c| c.volume).ok_or(NOT_MOUNTED)?;
     tauri::async_runtime::spawn_blocking(move || card_index(&app, Path::new(&volume), again.unwrap_or(false)).len())
         .await
         .map_err(|e| e.to_string())
@@ -806,7 +806,7 @@ fn video_encoder() -> Option<String> {
 #[tauri::command]
 async fn scan_audio(kind: audio::Kind, paths: Vec<String>, card: Option<String>) -> Result<Vec<audio::Item>, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        let volume = card.and_then(|id| cards::list().into_iter().find(|c| c.id == id)).and_then(|c| c.volume).map(PathBuf::from);
+        let volume = card.and_then(|id| cards::by_id(&id)).and_then(|c| c.volume).map(PathBuf::from);
         // each in its order: an old card's folder (import_card_av) from the card, its songs read in as they're listed,
         // its videos listed unread; any other as it is
         let old = OLD_AV.lock().unwrap().clone();
@@ -838,7 +838,7 @@ async fn scan_audio(kind: audio::Kind, paths: Vec<String>, card: Option<String>)
 #[tauri::command]
 async fn card_audio(card: String) -> Result<Vec<audio::OnCard>, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        let c = cards::list().into_iter().find(|c| c.id == card).ok_or("The card is not there anymore.")?;
+        let c = cards::by_id(&card).ok_or("The card is not there anymore.")?;
         let volume = c.volume.ok_or("The card's ZYPEROS volume is not mounted.")?;
         Ok(audio::on_card(Path::new(&volume)))
     })
@@ -850,7 +850,7 @@ async fn card_audio(card: String) -> Result<Vec<audio::OnCard>, String> {
 #[tauri::command]
 async fn card_audio_delete(card: String, names: Vec<(audio::Kind, String)>) -> Result<u64, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        let c = cards::list().into_iter().find(|c| c.id == card).ok_or("The card is not there anymore.")?;
+        let c = cards::by_id(&card).ok_or("The card is not there anymore.")?;
         let volume = c.volume.ok_or("The card's ZYPEROS volume is not mounted.")?;
         audio::delete(Path::new(&volume), &names)
     })
@@ -966,11 +966,11 @@ struct FinishedEvent {
 /// The cards in this computer and what is on each. Asks the system for its
 /// disks, which takes a moment, so it runs off the window's thread.
 #[tauri::command]
-async fn list_cards() -> Vec<cards::Card> {
-    let cards = tauri::async_runtime::spawn_blocking(cards::list).await.unwrap_or_default();
+async fn list_cards() -> Result<Vec<cards::Card>, String> {
+    let cards = tauri::async_runtime::spawn_blocking(cards::look).await.map_err(|e| e.to_string())??;
     // (an old card read directly, migsource.rs, let go once it's out)
     migsource::keep_only(&cards.iter().map(|c| c.id.clone()).collect::<Vec<_>>());
-    cards
+    Ok(cards)
 }
 
 /// What the release row installs: for the screen to say which ZyperOS, and to
@@ -1466,7 +1466,7 @@ async fn games_check(app: AppHandle, scan: u64, picks: Vec<games::Pick>, card: S
         let volume = if erased.unwrap_or(false) {
             None
         } else {
-            Some(PathBuf::from(cards::list().into_iter().find(|c| c.id == card).and_then(|c| c.volume).ok_or(NOT_MOUNTED)?))
+            Some(PathBuf::from(cards::by_id(&card).and_then(|c| c.volume).ok_or(NOT_MOUNTED)?))
         };
         let keep = keep.map(PathBuf::from);
         Ok(GamesCheck {
@@ -1504,19 +1504,17 @@ async fn measure_game(app: AppHandle, scan: u64, id: usize) -> Result<convert::I
 /// The games on the card `card`, as its shelves list them (cardgames.rs)
 #[tauri::command]
 async fn card_games(card: String) -> Result<Vec<cardgames::CardGame>, String> {
-    let volume = cards::list()
-        .into_iter()
-        .find(|c| c.id == card)
+    let volume = cards::by_id(&card)
         .and_then(|c| c.volume)
         .map(PathBuf::from)
         .ok_or("That card is not connected anymore.")?;
     tauri::async_runtime::spawn_blocking(move || {
-        let mut list = cardgames::list(&volume);
+        let mut list = cardgames::read(&volume)?;
         cardinfo::facts(&volume, &mut list);
-        list
+        Ok(list)
     })
     .await
-    .map_err(|e| e.to_string())
+    .map_err(|e| e.to_string())?
 }
 
 /// A game's box art (its shelf by its tag) downloaded now from
@@ -1563,7 +1561,12 @@ async fn art_one(app: AppHandle, tag: String, name: String, kind: art::Kind) -> 
 #[tauri::command]
 async fn picked_video(path: String) -> Result<tauri::ipc::Response, String> {
     let p = chosen(&VIDEO_PICK, Some(path)).ok_or("Choose the video again: that one was not picked here.")?;
-    tauri::async_runtime::spawn_blocking(move || std::fs::read(&p).map(tauri::ipc::Response::new).map_err(|e| format!("Reading the video: {e}"))).await.map_err(|e| e.to_string())?
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut b = std::fs::read(&p).map_err(|e| format!("Reading the video: {e}"))?;
+        // (its sound as the page can play it, as every other preview: soundfix.rs)
+        soundfix::fix_bytes(&mut b);
+        Ok(tauri::ipc::Response::new(b))
+    }).await.map_err(|e| e.to_string())?
 }
 
 // Every picture and video chosen in the pickers this session: a card change made at Save to Card
@@ -1719,9 +1722,7 @@ async fn art_forget(app: AppHandle) -> Result<(), String> {
 
 /// The card `card`'s volume, while it is connected
 fn card_volume(card: &str) -> Result<PathBuf, String> {
-    cards::list()
-        .into_iter()
-        .find(|c| c.id == card)
+    cards::by_id(&card)
         .and_then(|c| c.volume)
         .map(PathBuf::from)
         .ok_or_else(|| "That card is not connected anymore.".to_string())
@@ -2361,7 +2362,7 @@ async fn scan_games(app: AppHandle, paths: Vec<String>, card: Option<String>, me
     // switches on
     let want = media.unwrap_or(games::MediaLook::ALL);
     let volume = card
-        .and_then(|id| cards::list().into_iter().find(|c| c.id == id))
+        .and_then(|id| cards::by_id(&id))
         .and_then(|c| c.volume)
         .map(PathBuf::from);
     let paths: Vec<PathBuf> = paths.into_iter().map(PathBuf::from).collect();
@@ -2507,7 +2508,7 @@ struct BiosInfo {
 
 #[tauri::command]
 async fn bios_info(app: AppHandle, card: Option<String>) -> Result<BiosInfo, String> {
-    let volume = card.and_then(|id| cards::list().into_iter().find(|c| c.id == id)).and_then(|c| c.volume);
+    let volume = card.and_then(|id| cards::by_id(&id)).and_then(|c| c.volume);
     tauri::async_runtime::spawn_blocking(move || BiosInfo {
         known: bios::ALL,
         on_card: volume.map(|v| bios::on_card(&card_index(&app, Path::new(&v), false))).unwrap_or_default(),
@@ -2528,7 +2529,7 @@ struct CardUsage {
 
 #[tauri::command]
 async fn card_usage(app: AppHandle, card: String) -> Result<CardUsage, String> {
-    let volume = cards::list().into_iter().find(|c| c.id == card).and_then(|c| c.volume).ok_or(NOT_MOUNTED)?;
+    let volume = cards::by_id(&card).and_then(|c| c.volume).ok_or(NOT_MOUNTED)?;
     tauri::async_runtime::spawn_blocking(move || {
         let (roms, bios) = card_index(&app, Path::new(&volume), false).usage();
         let mut systems: Vec<(String, u64)> = Vec::new();
@@ -2562,7 +2563,7 @@ fn stop_scan(games: State<Games>) {
 /// on shelf `tag`: for a game whose shelf the player chooses
 #[tauri::command]
 fn game_on_card(app: AppHandle, games: State<Games>, scan: u64, id: usize, tag: String, card: String) -> Result<games::OnCard, String> {
-    let volume = cards::list().into_iter().find(|c| c.id == card).and_then(|c| c.volume).ok_or(NOT_MOUNTED)?;
+    let volume = cards::by_id(&card).and_then(|c| c.volume).ok_or(NOT_MOUNTED)?;
     scan_named(&games, scan)?.as_ref().expect("named").on_card(id, &tag, &card_index(&app, Path::new(&volume), false))
 }
 
@@ -2576,9 +2577,7 @@ fn local_release(device: cards::Device) -> Option<PathBuf> {
 }
 
 fn find(card_id: &str, size: u64) -> Result<cards::Card, String> {
-    let card = cards::list()
-        .into_iter()
-        .find(|c| c.id == card_id)
+    let card = cards::by_id(&card_id)
         .ok_or("The card is not there anymore. Put it back in and choose it again.")?;
     // The one confirmed, not another card given the same name by the system
     // since: a card swapped in the same reader gets the same disk
@@ -3443,9 +3442,7 @@ fn add_games(
         log_line!("copy: {} games ({}); {} BIOS files; {} audio and video files; read back: {check}; resume: {resume}",
                   jobs.len(), shelves.join(", "), bios.len(), av.len());
     }
-    let card = cards::list()
-        .into_iter()
-        .find(|c| c.id == card_id)
+    let card = cards::by_id(&card_id)
         .ok_or("The card is not there anymore. Put it back in and choose it again.")?;
     if card.size_bytes != size {
         return Err("The card in that reader changed. Choose it again.".into());
@@ -4371,9 +4368,7 @@ fn update_over_drive(
     progress: &mut dyn FnMut(writer::Progress),
     cancel: &AtomicBool,
 ) -> Result<(), String> {
-    let card = cards::list()
-        .into_iter()
-        .find(|c| c.id == card_id)
+    let card = cards::by_id(&card_id)
         .ok_or("The handheld's Flash Drive is not there anymore. Start Flash Drive on it again, and choose it again.")?;
     if card.size_bytes != size {
         return Err("The drive changed. Choose it again.".into());
@@ -4793,7 +4788,7 @@ async fn hive_shelves(card: Option<String>, device: String, image: Option<String
     static IMAGES: Mutex<Vec<(Key, Vec<&'static str>)>> = Mutex::new(Vec::new());
     tauri::async_runtime::spawn_blocking(move || {
         if let Some(id) = card {
-            let card = cards::list().into_iter().find(|c| c.id == id).ok_or("The card is not there anymore.")?;
+            let card = cards::by_id(&id).ok_or("The card is not there anymore.")?;
             return hive::on_card(Path::new(card.volume.as_deref().ok_or(NOT_MOUNTED)?));
         }
         let device = cards::Device::from_id(&device).ok_or("Unknown device")?;
@@ -4943,7 +4938,7 @@ fn main() {
     // only. For checking on a new system (and in CI) that no fixed or system
     // disk is ever listed.
     if args.get(1).map(String::as_str) == Some("--list") {
-        println!("{}", serde_json::to_string_pretty(&cards::list()).unwrap_or_default());
+        println!("{}", serde_json::to_string_pretty(&cards::look()).unwrap_or_default());
         return;
     }
     // Every panic in the log, with where it happened (applog.rs)
@@ -5008,7 +5003,7 @@ fn main() {
                                                  check_pico8, pick_pico8, portmaster_latest, boards, panels, start,
                                                  cancel, prefetch, prefetch_stop, handheld_release, pick_games, scan_games, card_games, art_fetch, art_kept, art_forget, pick_art_file, card_art_put, card_art_remove, pick_video_file, card_video_put, card_video_remove, card_game_info, card_media, card_badge, game_sha1, game_tracks, game_check, show_game, scan_media, scan_details, card_delete, card_rename, card_title, card_set, card_details, backup_folder, pick_backup_folder, card_backup, card_backup_stop, show_backup, game_parts, game_save_music, card_compress_offer, card_compress, card_compress_stop, pick_replace_file, card_replace_preview, card_replace, card_replace_stop, pick_missing_file, card_add_missing, scummvm_info, card_scummvm, card_scummvm_save, stop_scan,
             tags::tags_read, tags::tags_write, soundfix::card_sound_check, soundfix::card_sound_fix,
-            games_check,
+            games_check, games::color_games,
                                                  game_on_card,
                                                  tmdb::tmdb_search, tmdb::tmdb_details, tmdb::tmdb_season,
                                                  tmdb::tmdb_poster, albumart::album_art_find, albumart::album_art_get, lookup::lookup_picture, lookup::video_allow, lookup::show_av, lookup::pick_cover_file,
@@ -5077,7 +5072,7 @@ mod tests {
         use std::time::Instant;
         let var = |k: &str| std::env::var(k).unwrap_or_else(|_| panic!("{k}"));
         let to = var("SEND_TO");
-        let card = super::cards::list().into_iter().find(|c| c.volume.as_deref() == Some(to.as_str())).expect("the card in SEND_TO");
+        let card = super::cards::look().unwrap().into_iter().find(|c| c.volume.as_deref() == Some(to.as_str())).expect("the card in SEND_TO");
         let jobs = super::games::speed_jobs(&var("SEND_FROM"), var("SEND_EACH").parse().unwrap(), false);
         let plan = super::MediaPlan { lists: Vec::new(), games_in: Vec::new(), want: Default::default(), find: Default::default(), say: None };
         let check = std::env::var("SEND_CHECK").is_ok_and(|v| v == "1");

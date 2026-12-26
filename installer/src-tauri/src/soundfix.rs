@@ -436,7 +436,7 @@ fn sound_card(app: &AppHandle, card_root: &str) -> Result<(PathBuf, PathBuf), St
     if !root.is_dir() {
         return Err("The card's ZYPEROS volume is not mounted.".into());
     }
-    if crate::cards::list().iter().any(|c| c.locked && c.volume.as_deref() == Some(card_root)) {
+    if crate::cards::look()?.iter().any(|c| c.locked && c.volume.as_deref() == Some(card_root)) {
         return Err("This card is locked.".into());
     }
     let file = app.path().app_data_dir().map_err(|_| "This computer has no folder for the installer's own files.".to_string())?.join("sound-checked.tsv");

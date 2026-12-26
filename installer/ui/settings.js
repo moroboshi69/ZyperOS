@@ -34,20 +34,23 @@
 	const theme = (t) => { kept.theme = t; return invoke("settings_theme", { theme: t }).catch(fail); };
 
 	const region = (r) => invoke("art_region", { region: r }).catch((e) => logPage("settings: " + e));
+	// (the games added are looked at again, their systems by the new choice)
+	const color = (c) => { if (prefs.color === c) return; setPref("color", c); invoke("color_games", { sort: c === "sort" }).then(() => { if (state.games.paths.length && state.screen === "main") scanGames(); }, (e) => logPage("settings: " + e)); };
 	const view = (v) => { setPref("view", v); };
 	const verify = (y) => { setPref("verify", y ? "on" : "off"); state.games.checkCopies = y; render(); };
 
 	const General = () => {
 		const sfx = $("tg-sfx"), am = $("auto-music"), on = (b, a) => b.getAttribute(a) === "true";
 		return [h("h4", { text: "Appearance" }), row("Theme", "Automatic matches this computer's theme", seg("Theme", [["auto", "Automatic"], ["light", "Light"], ["dark", "Dark"]], kept.theme, theme)),
-			h("h4", { text: "Sound" }), row("Sound", "Plays music and sound effects", tog(on($("tg-sfx"), "aria-pressed"), "Sound", () => $("tg-sfx").click())), row("Auto-play music", "Plays music from compressed games", tog(on(am, "aria-checked"), "Auto-play music", () => am.click())),
+			h("h4", { text: "Sound" }), row("Sound", "Plays music and sound effects", tog(on($("tg-sfx"), "aria-pressed"), "Sound", () => $("tg-sfx").click())), row("Auto-play music", "While copying, plays the music of games compressed to .hive", tog(on(am, "aria-checked"), "Auto-play music", () => am.click())),
 			h("h4", { text: "Notifications" }), row("Completion notification", "Shows a notification when copying or installing is complete", tog(prefs.notify === "on", "Completion notification", (y) => { setPref("notify", y ? "on" : "off"); if (y) invoke("notify_allow"); })),
 			foot((again) => [btn("Reset Settings", again)], "Reset all settings? Accounts and caches are not changed.", "Reset", () => {
 				if (!on($("tg-sfx"), "aria-pressed")) $("tg-sfx").click();
 				if (!on(am, "aria-checked")) am.click();
-				for (const k of ["notify", "view", "verify", "region", "language"]) setPref(k, PREFS[k]);
+				for (const k of ["notify", "view", "verify", "region", "language", "color"]) setPref(k, PREFS[k]);
 				state.games.checkCopies = false;
 				region(PREFS.region);
+				color(PREFS.color);
 				if (kept.theme !== "auto") theme("auto");
 				render();
 				fill();
@@ -60,6 +63,7 @@
 		const lang = h("select", { class: "st-sel", "aria-label": "Language", onchange: () => setPref("language", lang.value) }, ...LANGS.map(([k, n]) => h("option", { value: k, text: n, selected: prefs.language === k })));
 		return [h("h4", { text: "Add Files" }), row("Default view", "Sets the view Add Files opens in", seg("Default view", [["easy", "Easy"], ["advanced", "Advanced"]], prefs.view, view)),
 			row("Verify copied files", "Checks every file after it is copied (slower)", tog(prefs.verify === "on", "Verify copied files", verify)),
+			row("Color and non-color games", "Game Boy, Neo Geo Pocket and WonderSwan. Sort by System looks inside zip files.", seg("Color and non-color games", [["keep", "Keep Together"], ["sort", "Sort by System"]], prefs.color, color)),
 			h("h4", { text: "Artwork and Details" }), row("Default region", "Sets the box art region for games with no region in the file name", seg("Default region", [["us", "USA"], ["eu", "Europe"], ["jp", "Japan"]], prefs.region, (r) => { setPref("region", r); region(r); })),
 			ssAcct.ready ? row("Language", "Sets the language of downloaded game details", lang) : null];
 	};
@@ -68,9 +72,9 @@
 		const l = [], u = zSrc.used();
 		if (ssAcct.ready) l.push(row("ScreenScraper", ssAcct.user ? "Signed in as " + ssAcct.user + (u ? " · " + u : "") : "Downloads box art, videos and details for games. Requires a free account.",
 			ssAcct.user ? btn("Sign Out", () => zSrc.signOut()) : btn("Sign In…", () => zSrc.signIn())));
-		l.push(row("TMDB", kept.tmdb_own ? "Using a personal key" : "Downloads posters and details for movies and TV shows" + (kept.tmdb ? "" : ". Requires a free key."),
+		if (tmdbOn()) l.push(row("TMDB", kept.tmdb_own ? "Using a personal key" : "Downloads posters and details for movies and TV shows" + (kept.tmdb ? "" : ". Requires a free key."),
 			kept.tmdb_own ? btn("Remove Key", () => invoke("settings_tmdb_key", { key: null }).then(() => { kept.tmdb_own = false; fill(); }, fail)) : btn("Add Key…", () => { askKey = !askKey; fill(); if (askKey) q(".st-key input", win.el).focus(); })));
-		if (askKey && !kept.tmdb_own) {
+		if (tmdbOn() && askKey && !kept.tmdb_own) {
 			const i = h("input", { type: "password", "aria-label": "TMDB key", placeholder: "TMDB key", autocomplete: "off", spellcheck: "false" }), ok = h("button", { type: "submit", class: "ss-no", text: "Save" }), err = h("p", { class: "ss-err", role: "alert" });
 			const f = h("form", { class: "st-key" }, i, ok, btn("Get a Key…", () => invoke("open_page", { page: "tmdb" }), "link"));
 			f.addEventListener("submit", (e) => {
@@ -88,7 +92,7 @@
 
 	// ---- the caches (appset.rs): [its id, name, what it is, what clearing it costs, whether it is asked first]
 	const BOX = [["index", "Folder and card indexes", "Lists of the files in folders and on cards", "If cleared, folders and cards open much more slowly.", true],
-		["art", "Artwork", "Downloaded box art, covers and posters", "If cleared, artwork must be downloaded again."],
+		["art", "Artwork", "Downloaded box art, game videos and album art", "If cleared, artwork must be downloaded again."],
 		["made", "Compressed games", "Compressed games that are not copied to a card yet", "If cleared, games must be compressed again (slow).", true],
 		["migration", "Migration files", "Temporary copies of files from the card you're migrating from", ""],
 		["system", "ZyperOS and PortMaster", "Downloaded installation files", "If cleared, these files must be downloaded again."]];
@@ -166,7 +170,7 @@
 		}), lr = row("Logs", "Saves the installer's logs in one zip file", logs);
 		q("small", lr).setAttribute("role", "status");
 		return [top, h("h4", { text: "Support" }), row("Suggest an idea", "Opens an idea form on the ZyperOS Board. Requires a free account.", btn("Suggest an Idea…", () => invoke("open_page", { page: "idea" }).catch(fail))), lr,
-			h("h4", { text: "Credits" }), h("div", { class: "st-row st-tm" }, h("span", { class: "mk-tmdb", text: "TMDB" }), h("div", null, h("small", { text: "This product uses the TMDB API but is not endorsed or certified by TMDB." }))),
+			h("h4", { text: "Credits" }), tmdbOn() && h("div", { class: "st-row st-tm" }, h("span", { class: "mk-tmdb", text: "TMDB" }), h("div", null, h("small", { text: "This product uses the TMDB API but is not endorsed or certified by TMDB." }))),
 			h("dl", { class: "st-cred" }, ...[["Game artwork and details", (ssAcct.ready ? "ScreenScraper and the" : "The") + " free box art library"], ["Album art and book covers", "MusicBrainz, Cover Art Archive and Open Library"], ["Compression", "Beehive and FFmpeg"]].map(([a, b]) => h("div", null, h("dt", { text: a }), h("dd", { text: b }))))];
 	};
 	const PAGES = { General, Files, Accounts, Cache, About };
@@ -202,4 +206,5 @@
 	$("help-btn").after(gear);
 	load();
 	region(prefs.region);
+	invoke("color_games", { sort: prefs.color === "sort" }).catch((e) => logPage("settings: " + e));
 })();

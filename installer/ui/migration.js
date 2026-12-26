@@ -27,7 +27,8 @@
 		auto: false,         // the old card was found, not picked
 		fresh: false,        // a card with ZyperOS on it: erased and installed again, not kept
 		// what the card asks for: true = New Install, false = Add games and files, null = no card yet
-		get install() { return !this.picked || !this.dest ? null : !this.dest.os || this.fresh; },
+		// (another handheld's ZyperOS is not kept: nothing is chosen until Erase is)
+		get install() { return !this.picked || !this.dest ? null : !this.dest.os || this.fresh || (noKeep() ? null : false); },
 		from: null,          // the source picked (a card's, a folder's)
 		one: null,           // "no": Card Backup, one reader
 		backup: "ask",       // ask | running | swap | done
@@ -283,7 +284,7 @@
 		if (!M.adv || !g.scan) return split(all());
 		const [p, v] = split(artGoes().flatMap((a) => a.items));
 		const sent = !mediaLooked().covers || !mediaLooked().videos ? split(all().filter(viaAddFiles))
-			: picked().reduce((t, x) => { const m = x.media; return !m || g.artOff.has(shelfOf(x)) ? t : [t[0] + (w.covers && m.covers > 0), t[1] + (w.videos && m.videos > 0)]; }, [0, 0]);
+			: picked().reduce((t, x) => { const m = x.game.media; return !m || g.artOff.has(shelfOf(x)) ? t : [t[0] + (w.covers && m.covers > 0), t[1] + (w.videos && m.videos > 0)]; }, [0, 0]);
 		return [sent[0] + p, sent[1] + v];
 	};
 	// (both: "files", which the row has room for in the smallest window)
@@ -347,7 +348,7 @@
 			const all = left ? Math.max(n(k), avItems(k).reduce((t, it) => t + it.tracks.length, 0)) : n(k);
 			out.push([k, name, got >= all ? "All of them" : (all - got).toLocaleString() + " left out", !got ? "None" : many(got, one) + " · " + (left ? about : "") + gb(left ? left.reduce((t, x) => t + (x.after != null ? x.after : x.bytes || (x.track && x.track.bytes) || 0), 0) : b(k))]);
 		}
-		if (n("art")) out.push(["art", "Box art", artLeft() ? "Left out for " + many(artLeft(), "system") : "Beside the games", !artOn ? artSaid(artAll()) + " · " + gb(b("art")) : artSaid(artKinds()) ? artSaid(artKinds()) + " · " + about + gb(artNow()) : "None"]);
+		if (n("art")) out.push(["art", "Box art", artLeft() ? "Left out for " + many(artLeft(), "system") : "All of them", !artOn ? artSaid(artAll()) + " · " + gb(b("art")) : artSaid(artKinds()) ? artSaid(artKinds()) + " · " + about + gb(artNow()) : "None"]);
 		if (n("fav")) out.push(["fav", "Favorites", "From gamelist.xml", many(n("fav"), "list")]);
 		if (n("coll")) out.push(["coll", "Collections", M.install ? "All of them" : "Merged with this card's", many(n("coll"), "collection")]);
 		return out;
@@ -393,7 +394,7 @@
 	let notAt = [], notIs = [], notSaid = "";
 	function notList() {
 		if (!M.plan) return [];
-		const g = state.games, scan = M.adv ? g.scan : null, at = [M.plan, scan, scan && scan.games.length];
+		const g = state.games, scan = M.adv ? g.scan : null, at = [M.plan, scan, scan && scan.games.length, g.refused.size];
 		if (at.every((x, i) => x === notAt[i])) return notIs;
 		notAt = at;
 		const src = M.from && M.from.src;
@@ -408,7 +409,7 @@
 			if (whole) stay.push(s.path + "/");
 			add(s.reason, { path: s.path, note: s.to ? "Already in " + s.to : "", files: s.files });
 		}
-		if (scan) for (const l of [...scan.left_out, ...scan.games.filter((x) => !x.tag).map((x) => ({ path: x.path, why: "is for more than one system" }))]) {
+		if (scan) for (const l of [...scan.left_out, ...scan.games.filter((x) => !x.tag).map((x) => ({ path: x.path, why: "Its system is unknown" })), ...scan.games.filter((x) => x.tag && g.refused.has(x.id)).map((x) => ({ path: x.path, why: g.refused.get(x.id) }))]) {
 			const p = rel(l.path);
 			if (p && !stay.some((d) => p.startsWith(d))) add("Files that cannot be added", { path: p, note: l.why, files: 0 });
 		}
@@ -862,7 +863,7 @@
 			if (!x) {
 				const card = vol && !bk && state.cards.find((c) => c.volume === at), s = card && [...seen.values()].find((v) => v.card.id === card.id && v.os), nm = at.slice(at.lastIndexOf(sep) + 1) || at;
 				const os = bk ? nm.replace(/ (card|backup).*$/, "") : card ? card.os || (s && s.os) || "" : "";
-				m.set(at, x = { kind: bk ? "backup" : vol ? "card" : "folder", os, name: bk ? os + " backup" : vol ? (os && os !== nm ? os + " card" : nm) : nm, path: at, what: [], src: [] });
+				m.set(at, x = { kind: bk ? "backup" : card ? "card" : vol ? "drive" : "folder", os, name: bk ? os + " backup" : vol ? (os && os !== nm ? os + " card" : nm) : nm, path: at, what: [], src: [] });
 			}
 			if (!x.what.includes(what)) x.what.push(what);
 			x.src.push([p, what]);
@@ -872,6 +873,8 @@
 		for (const k of AV_KINDS) for (const p of state.av.paths[k]) add(p, k);
 		return stackOrder([...m.values()]);
 	}
+	// (a drive or a network share is no card: a folder in the picture, and what was added of it by name)
+	const inDrive = (x) => [...new Set(x.src.map(([p]) => p.slice(x.path.length).split(/[\\/]/).filter(Boolean).pop()).filter(Boolean))].join(", ") || "Drive or network folder";
 	const placePic = (x) => x.kind === "backup" ? pcPic(x.os) : x.kind === "card" ? sdPic(x.os || "SD") : h("span", { class: "fdp" + (x.none ? " none" : ""), "aria-hidden": "true" }, icon("folder"), x.what[0] ? h("img", { class: "px", src: "px/" + PL_PX[x.what[0]] + ".png", width: 20, height: 20, alt: "" }) : null);
 	// (the ones with a system's name in front, where it's read whole; then folders of different things before more of one)
 	const stackOrder = (l) => { const had = new Set(), first = [], more = []; for (const x of l.filter((y) => y.kind !== "folder").concat(l.filter((y) => y.kind === "folder"))) { const k = x.kind === "folder" ? x.what[0] : x.path; (had.has(k) ? more : first).push(x); had.add(k); } return [...first, ...more]; };
@@ -889,7 +892,7 @@
 		const c = selected(), l = places(), many1 = l.length > 1;
 		const e = pls.e || (pls.e = h("div", { class: "two two-pl" }, endBtn("from", "plc-b"), arrow(), endBtn("to")));
 		const fresh = state.action === "fresh", os = fresh || c.device ? "ZyperOS" : c.os || "SD", dest = [fresh ? "New ZyperOS card" : c.device ? "ZyperOS card" : c.os ? c.os + " card" : c.name || "SD card", toSub(c, fresh ? DEVICE[state.device] || "" : handheldOf(c))];
-		const from = l.length ? [many1 ? l.length + " places" : l[0].name, many1 ? l.map((x) => x.name).join(", ") : l[0].kind === "folder" || l[0].kind === "backup" ? "On this computer" : l[0].path.split(/[\\/]/).pop()] : state.step === "games" && !state.basic && state.games.view === "card" ? ["No files added", "Optional"] : ["No files yet", "Add from this computer"];
+		const from = l.length ? [many1 ? l.length + " places" : l[0].name, many1 ? l.map((x) => x.name).join(", ") : l[0].kind === "folder" || l[0].kind === "backup" ? "On this computer" : l[0].kind === "drive" ? inDrive(l[0]) : l[0].path.split(/[\\/]/).pop()] : state.step === "games" && !state.basic && state.games.view === "card" ? ["No files added", "Optional"] : ["No files yet", "Add from this computer"];
 		const key = JSON.stringify([l.map((x) => [x.kind, x.os, x.path, x.what[0]]), from, dest, os]);
 		if (e.dataset.key !== key) {
 			const first = !e.dataset.key || e.hidden, was = e.dataset.f, wasTo = e.dataset.to; e.dataset.to = JSON.stringify([dest, os]); e.dataset.key = key; e.dataset.f = JSON.stringify(l.map((x) => x.path));
@@ -1094,6 +1097,8 @@
 	const wfHint = () => { const k = wfFrom().filter((s) => s.os && s.os !== "ZyperOS"); return k.length === 1 ? k[0] : null; };
 	// the two cards, picked by the user and never by the app (the user, 2026-12-22): a click, or a card put in when its
 	// step asked for it. One without ZyperOS will be erased, so it's always a click
+	const erases = (c) => { const l = c && c.os ? contents(c) : []; return "Erases everything on the card" + (l.length ? ", including its " + (l.length > 1 ? l.slice(0, -1).join(", ") + " and " + l[l.length - 1] : l[0]) : "") + ", then installs ZyperOS for " + THE[state.device] + " and copies your games, saves and settings."; };
+	const noKeepSay = () => "Not available. This card has ZyperOS for " + THE[noKeep()] + ", which will not start " + (/^([AEIOU]|[FHLMNRSX][A-Z0-9])/.test(DEVICE[state.device]) ? "an " : "a ") + DEVICE[state.device] + ".";
 	const KEEPS = "Keeps everything on the card, then copies your games, saves and settings.";
 	const wfOk = { from: "", to: "", board: "" };
 	// (a ZyperOS card and the only card of another system, both in: the other one is selected, and can be changed)
@@ -1173,10 +1178,12 @@
 	const slot = () => h("span", { class: "rd-slot", "aria-hidden": "true" });
 	// the slot of a step that waits for a card: another card there takes the place of the one that's in it (the user, 2026-12-22)
 	const wfSlot = () => {
-		const bay = h("span", { class: "rd-bay" }, slot()), p = h("p", { "aria-live": "polite" }), el = h("div", { class: "wf-wait wf-slot" }, h("span", { class: "rd-pic" }, bay), p);
+		const bay = h("span", { class: "rd-bay" }, slot()), p = h("p", { "aria-live": "polite" }), tip = h("p", { class: "wf-tip", text: CARD_WAIT }), el = h("div", { class: "wf-wait wf-slot" }, h("span", { class: "rd-pic" }, bay), p, tip);
 		let cur = null, key = null;
 		return { el, set(k, pic, text, loop, quiet) {
 			if (p.textContent !== text) p.textContent = text;
+			// (a card waited for: what to do when it does not show up)
+			tip.hidden = !loop || looking.size > 0;
 			if (k === key) return;
 			const old = cur, c = pic(), ease = "cubic-bezier(.5, 0, .2, 1)"; key = k; cur = c;
 			if (!old || quiet || still1()) { if (old) old.remove(); if (loop) c.classList.add("going-in"); bay.append(c); return; }
@@ -1212,7 +1219,7 @@
 	// one card reader: the whole card is copied to this computer first. What that needs, what's free, and how long, said
 	// where the reader is chosen (the user, 2026-12-22). The time is for a card copied and read again, at 80 to 25 MB/s
 	const pcFree = () => parent && parent[1] != null ? parent[1] : null;
-	const usedOf = (s) => s && s.card && s.card.free_bytes != null ? s.card.size_bytes - s.card.free_bytes : null;
+	const usedOf = (s) => !s || !s.card || s.card.free_bytes == null ? null : s.card.used_bytes != null ? s.card.used_bytes : s.card.size_bytes - s.card.free_bytes;
 	const tight = (s) => { const u = usedOf(s), f = pcFree(); return u != null && f != null && u > f; };
 	const takes = (b) => {
 		const say = (s) => { const m = Math.max(5, Math.round(s / 300) * 5); if (m < 60) return m + " minutes"; const n = Math.max(1, Math.round(m / 60)); return n + (n === 1 ? " hour" : " hours"); };
@@ -1272,6 +1279,8 @@
 	const fromIn = () => !!M.from && (!!M.from.folder || !!M.from.backedUp || state.cards.some(isOld));
 	const wfDone = (k) => k === "readers" ? !!M.readers : k === "from" ? fromIn() && !M.error && (!!M.from.folder || !!M.from.backedUp || wfOk.from === M.from.key) : k === "size" ? !!M.size : k === "backup" ? M.backup === "running" || !!(M.from && M.from.backedUp) : k === "out" ? !outStill() && !outHold : k === "to" ? !!selected() && !wfPr("card", selected()) && !wfAsks() : k === "keep" ? wfHas("ver") : k === "board" ? wfOk.board === state.device : k === "ver" ? (() => { const p = verPr(); return !p || !!p.wait && !p.reading; })() : false;
 	// the card's for another handheld, and Zyper's question isn't answered yet
+	// a card with ZyperOS for another handheld than the one chosen: that handheld (app.js, otherHandheld)
+	const noKeep = () => { const c = selected(); return c && c.os ? otherHandheld(c) : null; };
 	const wfAsks = () => { const c = selected(); return !!c && !!otherHandheld(c) && state.cardKept !== cardKeptKey(); };
 	// (a backup folder needs no backup of its own)
 	// one card reader (the user, 2026-12-22): this page ends with the backup's start, Migration Settings is chosen while it
@@ -1378,10 +1387,12 @@
 			h("span", { class: "tile-scene", "data-scene": scene, "aria-hidden": "true" }), h("b", { text: name }), h("span", { text: what }))))]);
 		renderScenes();
 		// (Keep is not the one to recommend while the files do not fit beside what is on the card)
-		{ const b = wfG("keep").in.querySelector('[data-imp-inst="false"] > b'), n = c && c.free_bytes != null ? need() : 0, no = n > 0 && n > c.free_bytes, w = no ? "Keep" : "Keep (Recommended)";
-			const why = KEEPS + (no ? " " + gb(c.free_bytes) + " is free, and your files are " + gb(n) + ", so they will " + (M.slide && slReady() && slJust() == null ? "not fit." : "need compressing.") : ""), s = b && b.nextElementSibling;
+		{ const x = wfG("keep").in.querySelector('[data-imp-inst="true"] > span:last-child'); if (x && x.textContent !== erases(c)) x.textContent = erases(c); }
+		{ const b = wfG("keep").in.querySelector('[data-imp-inst="false"] > b'), n = c && c.free_bytes != null ? need() : 0, no = n > 0 && n > c.free_bytes, cant = !!noKeep(), w = no || cant ? "Keep" : "Keep (Recommended)";
+			if (b) b.parentNode.disabled = cant;
+			const why = cant ? noKeepSay() : KEEPS + (no ? " " + gb(c.free_bytes) + " is free, and your files are " + gb(n) + ", so they will " + (M.slide && slReady() && slJust() == null ? "not fit." : "need compressing.") : ""), s = b && b.nextElementSibling;
 			if (b && (b.textContent !== w || s.textContent !== why)) wfSized(wfG("keep"), () => { b.textContent = w; s.textContent = why; if (!still1()) for (const e of [b, s]) e.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 240, easing: "ease-out" }); }); }
-		for (const b of wfG("keep").in.querySelectorAll("[data-imp-inst]")) { const on = b.dataset.impInst === String(!!M.fresh); b.classList.toggle("on", on); b.setAttribute("aria-checked", String(on)); }
+		for (const b of wfG("keep").in.querySelectorAll("[data-imp-inst]")) { const on = b.dataset.impInst === String(M.install); b.classList.toggle("on", on); b.setAttribute("aria-checked", String(on)); }
 		if (!shut("size")) wfFill(wfG("size"), String(M.size), () => [zSizes.make(M.size),
 			h("p", { class: "wf-size-p", text: "It's printed on the card." })]);
 		{ const w = (wfSwap() || M.readers === 1) && toWait() ? "Insert the card you're migrating to" : "Choose the card you're migrating to", e = wfG("to").t; if (e.textContent !== w) e.textContent = w; }
@@ -1399,10 +1410,10 @@
 			else if (wait) toSlot.set("To", () => sdPic("To"), "It can be blank, or have ZyperOS on it.", true, quiet);
 			else { const k = c || state.cards.find((x) => !cardLeftOut(x)); toSlot.set("to " + k.id + cardKey(k), () => picFor(k.os ? "ZyperOS" : "", k), "", false, true); }
 		});
-		const ans = { readers: M.readers === 2 ? "2 card readers" : M.readers ? "1 card reader" : "", from: M.from && M.from.backedUp ? (M.from.os ? M.from.os + " backup" : "Backup") + " · " + gb(M.from.backedUp.bytes) : M.from ? [srcName(M.from) + (M.from.folder ? " backup" : ""), M.from.card && (M.from.os === "ZyperOS" ? handheldOf(M.from.card) : M.from.card.name), srcSize(M.from)].filter(Boolean).join(" · ") : "", backup: M.from && M.from.backedUp ? gb(M.from.backedUp.bytes) + " saved" : "", size: M.size ? M.size + " GB" : "", to: c ? [c.os ? "ZyperOS" : "", c.os && handheldOf(c) || c.name, printedSize(c.size_bytes)].filter(Boolean).join(" · ") : "", keep: M.fresh ? "Erase and install ZyperOS" : "Keep ZyperOS", board: boardSaid(), out: wfDone("out") ? "Removed" : "", ver: state.source === "file" ? state.image ? state.image.name : "Image file" : "Latest release" + (state.release ? " " + state.release : "") };
+		const ans = { readers: M.readers === 2 ? "2 card readers" : M.readers ? "1 card reader" : "", from: M.from && M.from.backedUp ? (M.from.os ? M.from.os + " backup" : "Backup") + " · " + gb(M.from.backedUp.bytes) : M.from ? [srcName(M.from) + (M.from.folder ? " backup" : ""), M.from.card && (M.from.os === "ZyperOS" ? handheldOf(M.from.card) : M.from.card.name), srcSize(M.from)].filter(Boolean).join(" · ") : "", backup: M.from && M.from.backedUp ? gb(M.from.backedUp.bytes) + " saved" : "", size: M.size ? M.size + " GB" : "", to: c ? [c.os ? "ZyperOS" : "", c.os && handheldOf(c) || c.name, printedSize(c.size_bytes)].filter(Boolean).join(" · ") : "", keep: M.install === null ? "" : M.fresh ? "Erase and install ZyperOS" : "Keep ZyperOS", board: boardSaid(), out: wfDone("out") ? "Removed" : "", ver: state.source === "file" ? state.image ? state.image.name : "Image file" : "Latest release" + (state.release ? " " + state.release : "") };
 		let n = wfFirst();
 		for (const x of wfS) {
-			const has = wfHas(x.k) && !(wfHold && x.k === "keep"), on = has && x.k === open, done = has && (x.k === "ver" ? !on && wfDone("ver") && wfDone("to") && (!wfHas("board") || wfDone("board")) : x.k === "board" ? !on && wfDone("board") && wfDone("to") : x.k === "keep" ? !on && (wfDone("keep") || wfNext() === "keep") : wfDone(x.k)), can = has && !on && !run && x.k !== "out" && (done || x.k === wfNext());
+			const has = wfHas(x.k) && !(wfHold && x.k === "keep"), on = has && x.k === open, done = has && (x.k === "ver" ? !on && wfDone("ver") && wfDone("to") && (!wfHas("board") || wfDone("board")) : x.k === "board" ? !on && wfDone("board") && wfDone("to") : x.k === "keep" ? !on && (wfDone("keep") || wfNext() === "keep" && M.install !== null) : wfDone(x.k)), can = has && !on && !run && x.k !== "out" && (done || x.k === wfNext());
 			// (every step reached opens again, answered or not)
 			{ const w = !done ? "Choose" : x.k === "backup" ? "View" : "Change"; if (x.ch.textContent !== w) x.ch.textContent = w; }
 			if (has) { const t = String(++n); if (x.n.textContent !== t) x.n.textContent = t; }
@@ -1473,6 +1484,7 @@
 		if (k === "out") return { text: outHold ? "" : wfG("out").t.textContent + "." };
 		if (k === "board") return { text: "" };
 		if (k === "ver") return verPr();
+		if (k === "keep" && M.install === null) return { text: "Click Erase to continue with this card, or insert another." };
 		return !c && !state.cardId && !state.cards.some((x) => !cardLeftOut(x)) ? { text: "Waiting for the card you're migrating to…" } : wfPr("card", c) || (wfAsks() ? { text: "Choose the handheld." } : wfHas("ver") ? verPr() : null);
 	};
 	// (the new card is out while the old one is backed up, as asked: nothing is wrong with the Card step)
@@ -1499,8 +1511,9 @@
 		const t = (v, scene, name, what) => h("button", { class: "tile" + (M.install === v ? " on" : ""), type: "button", role: "radio", "aria-checked": String(M.install === v), "data-imp-inst": String(v) },
 			h("span", { class: "tile-scene", "data-scene": scene, "aria-hidden": "true" }), h("b", { text: name }), h("span", { text: what }));
 		s.replaceChildren(h("div", { class: "tiles imp-new-tiles", role: "radiogroup", "aria-label": "Keep or erase" },
-			t(false, "bones", "Keep ZyperOS and add your files (Recommended)", "Keeps everything on the card, then copies your games, saves and settings."),
-			t(true, "super", "Erase the card and install ZyperOS", "Erases everything on the card, then installs ZyperOS and copies your games, saves and settings.")));
+			t(false, "bones", "Keep ZyperOS and add your files" + (noKeep() ? "" : " (Recommended)"), noKeep() ? noKeepSay() : KEEPS),
+			t(true, "super", "Erase the card and install ZyperOS", erases(selected()))));
+		s.querySelector('[data-imp-inst="false"]').disabled = !!noKeep();
 	}
 
 	// ---- Card Backup --------------------------------------------------------
@@ -1740,6 +1753,8 @@
 	// ---- Compress files on Add Files (the user, 2026-12-24: "available in both, and easy to find, but optional"): Easy's
 	// row with the slider under it, Advanced's switch on the line above its list. One setting with Compression Settings'
 	// three switches: turned on, all three are; on while any of them is
+	// (the switch on Add Files, on: Compression Settings is then on the way to Review, app.js, applies)
+	window.zCompressOn = () => EZ.slide && canComp();
 	const canComp = () => pickedConvertible().length > 0 || avPicks().length > 0 || mediaOf().covers + mediaOf().videos > 0;
 	function ezTurn() {
 		sfx("tap");
@@ -1943,12 +1958,13 @@
 	function revShut() { sfx("back"); go(revBack()); $("next").focus({ preventScroll: true }); }
 	function revBody() {
 		const card = selected(), nx = $("next"), note = $("note").textContent, lbl = nx.firstChild ? nx.firstChild.textContent : "";
-		const on = kinds().filter(([k]) => M.on[k] !== false), off = kinds().filter(([k]) => M.on[k] === false), low = (l) => l.map((w, i) => i && w !== "BIOS" && w !== "Wi-Fi networks" ? w.toLowerCase() : w).join(", ");
+		const on = kinds().filter(([k, , , n]) => M.on[k] !== false && n !== "None"), off = kinds().filter(([k]) => M.on[k] === false), low = (l) => l.map((w, i) => i && w !== "BIOS" && w !== "Wi-Fi networks" ? w.toLowerCase() : w).join(", ");
 		const some = on.filter((x) => / left out$/.test(x[2])).map((x) => x[2].replace(/ left out$/, "") + " of the " + x[1].toLowerCase());
-		const line = (k, v) => v ? h("tr", {}, h("th", { text: k }), h("td", { text: v })) : null;
+		const line = (k, v, cls) => v ? h("tr", cls ? { class: cls } : {}, h("th", { text: k }), h("td", { text: v })) : null;
 		const box = (to, label, name, what) => h("div", { class: "imp-ft-card imp-end" + (to ? " to" : "") }, !to ? fromPic() : sdPic("ZyperOS"), h("span", { class: "imp-end-t" }, h("small", { text: label }), h("b", { text: name }), h("span", { text: what, title: what })));
 		const from = M.from && M.from.card, old = card && [...seen.values()].find((s) => s.card.id === card.id && s.os && s.os !== "ZyperOS");
 		const has = card ? [old && old.os, ...contents(card), !old && !contents(card).length && usedSay(card)].filter(Boolean) : [], and = (l) => l.length > 1 ? l.slice(0, -1).join(", ") + " and " + l[l.length - 1] : l[0];
+		const holds = card ? contents(card) : [];
 		const rm = room(); rm.querySelector("button")?.remove();
 		const saved = compOn() ? compSaved() : 0, hive = picked().some((x) => x.make === "hive");
 		const check = h("input", { type: "checkbox" }); check.checked = !!state.games.checkCopies;
@@ -1961,16 +1977,17 @@
 				: h("div", { class: "cu-top" }, h("b", { id: "imp-rev-t", text: lbl })),
 			h("p", { class: "sa-lead", text: M.install ? "This is the last step before the card is erased and your files are copied." : "This is the last step before your files are copied." }),
 			h("div", { class: "imp-ft" }, box(false, "From", fromWhat().replace(/ card$/, M.from && M.from.backedUp ? " backup" : " card").replace(/^the /, "").replace(/^./, (c) => c.toUpperCase()), [M.from && fromSub(), from && !M.from.backedUp ? "not changed" : ""].filter(Boolean).join(" · ")),
-				goDots(), goInto(box(true, "To", M.dest && M.dest.os ? "ZyperOS card" : "New ZyperOS card", card ? [card.name, printedSize(card.size_bytes), card.reader].filter(Boolean).join(" · ") : ""))),
+				goDots(), goInto(box(true, "To", M.dest && M.dest.os ? "ZyperOS card" : "New ZyperOS card", card ? [cardFull(card), printedSize(card.size_bytes)].filter(Boolean).join(" · ") : ""))),
 			h("table", { class: "s-facts sa-table imp-rev-t" }, h("tbody", {}, ...[
 				M.install ? line("Installs", state.source === "file" && state.image ? state.image.name : "ZyperOS " + (state.release || "")) : null,
+				holds.length ? line(M.install ? "Erases" : "Keeps", "Everything on the " + (M.dest && M.dest.os ? "ZyperOS card" : "card") + ": " + holds.join(", "), M.install ? "imp-erases" : "") : null,
 				line("Copies", low(on.map((x) => x[1]))), line("Leaves out", low([...off.map((x) => x[1]), ...some])),
 				line("Replaces", M.adv ? biosFiles().filter((r) => r.on && /^Replaces/.test(r.note || "")).map((r) => r.name + ", " + r.say.split(" · ")[0] + " BIOS. The card's copy is the wrong size.").join(" ") : ""),
 				saved > 5e5 ? line("Compresses", (state.av.cz.video === "keep" ? compWhat().replace(/, video/, "") : compWhat()) + " · ↓ " + gb(saved)) : null].filter(Boolean))),
 			thereBox(),
 			hive && !window.zHiveBad() ? h("p", { class: "sa-note", text: window.zHiveLine() }) : null,
 			rm, note ? h("p", { class: "imp-rev-note", text: note }) : null,
-			h("label", { class: "check" }, check, h("span", { text: "Check each file after copying (slower)" })),
+			h("label", { class: "check" }, check, h("span", { text: "Verify copied files (slower)" })),
 			h("div", { class: "sa-acts" }, h("button", { type: "button", id: "imp-rev-no", text: "Cancel", onclick: revShut }), go2)].filter(Boolean);
 	}
 	// The games the card has already: skipped, or replaced, each said (up to five; more, by kind, and all of them in a window)
@@ -2145,7 +2162,7 @@
 	};
 	// ---- one card reader: the backup under way, or made
 	// what an erase takes from a card: the system on it, or how much of someone's own files
-	const usedSay = (c) => c && !c.os && c.free_bytes != null && c.size_bytes - c.free_bytes > 1e8 ? gb(c.size_bytes - c.free_bytes) + " of files" : "";
+	const usedSay = (c) => c && !c.os && c.free_bytes != null && usedOf({ card: c }) > 1e8 ? gb(usedOf({ card: c })) + " of files" : "";
 	const eraseSay = () => { const c = selected(), o = c && [...seen.values()].find((s) => s.card.id === c.id && s.os), w = o ? o.os : usedSay(c); return "Erases everything on this card" + (w ? ", including " + w : "") + ", then installs ZyperOS."; };
 	const bgOn = () => newCard() && wfOne() && (M.backup === "running" || !!(M.from && M.from.backedUp));
 	// the card to come, by the size said: what the room is counted against until it's in

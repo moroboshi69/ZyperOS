@@ -148,7 +148,7 @@ const zSrc = (() => {
 		l.hidden = ssOn();
 		put(l, ssAcct.user ? "Use ScreenScraper" : "Sign In to ScreenScraper…");
 		swap(q(".ss-say", r), ssOn() ? "About 5 seconds a game." : ssAcct.user ? "The free box art library is used." : "Game videos and details need a free account.");
-		swap(q("small", lab), (ssOn() ? "Box art, game videos, game details, album art and video posters." : "Box art, album art and video posters.") + " Can be slow with large libraries.");
+		swap(q("small", lab), cap1(artKinds()) + "." + " Can be slow with large libraries.");
 	};
 	d.addEventListener("click", (e) => { if (e.target.closest(".ss-easy .link") && ssAcct.user) { e.stopPropagation(); e.preventDefault(); setArtSrc("ss"); render(); } }, true);
 
@@ -188,6 +188,33 @@ const zSrc = (() => {
 		// (a picture read later takes the box's place for its own)
 		new MutationObserver(() => { if (l.parentElement !== box) box.append(l); }).observe(box, { childList: true });
 		return box;
+	};
+	// the same menu from the Details heading (nothing to choose: no link)
+	const link = (label, rows) => !rows().filter(Boolean).length ? null : h("button", { type: "button", class: "link", "aria-haspopup": "menu", "aria-expanded": "false", text: "Choose Source…",
+		onclick: (e) => { e.preventDefault(); e.stopPropagation(); srcMenu(e.currentTarget, label, rows()); }, onkeydown: (e) => { if (e.key !== "Escape") e.stopPropagation(); } });
+	// everything one game lacks, with one click, from the match ScreenScraper has for its file; no match: searched for by hand.
+	// `lack` what is missing ({ cover, video, details }), read as it is clicked; what the game has is kept
+	const all = (x, file, lack, use) => {
+		if (!ssAcct.ready) return null;
+		const b = h("button", { type: "button", class: "ss-no", text: "Download All" }), say = h("small", { role: "status" }), WHAT = "Missing box art, video and details, from ScreenScraper";
+		const draw = () => { const n = lack.cover || lack.video || lack.details; b.disabled = !n; put(say, n ? WHAT : "Nothing is missing"); };
+		const run = async () => {
+			const want = { cover: !!lack.cover, video: !!lack.video, details: !!lack.details };
+			b.disabled = true; b.textContent = "Downloading…"; put(say, WHAT);
+			try {
+				const r = await invoke("ss_fetch", { tag: x.tag, file, want, prefer: ssPrefer() });
+				b.textContent = "Download All"; draw();
+				if (!r) return b.isConnected ? find(x, "ss", use) : void 0;
+				const f = {};
+				if (r.cover) f.art = { path: r.cover, what: "ScreenScraper" };
+				if (r.video) f.vid = { path: r.video, what: "ScreenScraper" };
+				if (r.details) f.det = r.details;
+				if (f.art || f.vid || f.det) use(f); else put(say, "ScreenScraper has nothing more for this game");
+			} catch (e) { b.textContent = "Download All"; b.disabled = false; put(say, sentence(String(e))); }
+		};
+		b.addEventListener("click", () => ssAcct.user ? run() : signIn(run));
+		draw();
+		return Object.assign(h("div", { class: "ss-all" }, b, say), { draw });
 	};
 	const ssRow = (run) => !ssAcct.ready ? null : ["ScreenScraper", ssAcct.user ? "Signed in as " + ssAcct.user : "Free account needed", () => ssAcct.user ? run() : signIn(run), !ssAcct.user];
 
@@ -358,5 +385,5 @@ const zSrc = (() => {
 	listen("finished", laneEnd);
 
 	load();
-	return { signIn, signOut, chip, openWin, wins, used, long, strip, easy, bar, ssRow, find, fadeIn, put, load, heard, REGION, lane: (n) => laneUp(n, true) };
+	return { signIn, signOut, chip, openWin, wins, used, long, strip, easy, bar, link, all, ssRow, find, fadeIn, put, load, heard, REGION, lane: (n) => laneUp(n, true) };
 })();

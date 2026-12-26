@@ -65,13 +65,13 @@
 	// [files selected to delete, their bytes]
 	function roomPicked() {
 		const l = [...roomGames().map((x) => x.bytes + (x.art || 0) + (x.video || 0)), ...window.zCardHl()];
-		return [l.length, l.reduce((n, b) => n + b, 0)];
+		return [roomGames().length + window.zCardHlN(), l.reduce((n, b) => n + b, 0)];
 	}
 	function roomDraw(c) {
 		const over = basicBytes() - roomLeft(c), [n, b] = roomPicked(), left = over - b;
 		meter.firstChild.style.width = (over <= 0 ? 100 : Math.min(100, 100 * b / over)).toFixed(1) + "%";
 		const files = plural(n, "file", "files") + " selected · " + size(b);
-		if (over <= 0) return box.say("ok", "Everything fits", cardStage.length ? "Nothing is deleted until you click “Save to Card”." : "", 1, { go: "Review", run: () => { const f = flow(c), to = ["review", "summary"].find((s) => f.includes(s)); if (to) go(to); } });
+		if (over <= 0) return box.say("ok", "Everything fits", cardStage.length || cardFreed() ? "Nothing is deleted until you click “Save to Card”." : "", 1, { go: "Review", run: () => { const f = flow(c), to = ["review", "summary"].find((s) => f.includes(s)); if (to) go(to); } });
 		// (selected in both lists: each list's own Delete takes its own)
 		const del = { go: "Delete Selected", run: () => { const on = roomGames(); if (window.zCardHl().length) window.zCardHlDel(); if (on.length) delAsk(on); } };
 		if (left <= 0) return box.say("ok", "Everything fits once these are deleted", files, 1, del);
@@ -100,17 +100,33 @@
 		if (!s || s.how !== "failed" || state.screen !== "main") return null;
 		return { must: true, where: "Must be fixed", what: "Installing ZyperOS failed", stop: s.error, sum: "", unit: ["", ""], items: [], go: "Install Again…", run: installBack };
 	};
+	// macOS refuses this app the card: said on the page that is open, as soon as anything read of it was refused
+	const blocked = () => {
+		const c = selected(), from = mig() || /^imp-/.test(state.step) ? M().from && M().from.card : null, b = [c, from].find((x) => x && x.blocked);
+		return b ? { must: true, where: "Must be fixed", what: "macOS is blocking the SD card", stop: "The card cannot be read until this is allowed.", sum: "", unit: ["", ""], items: [], go: "Fix It…", run: () => window.zAccessHow(() => refresh()) } : null;
+	};
+	// a BIOS file the games selected need, coming from nowhere: nothing stops, but they will not start
+	window.zBiosBox = () => {
+		if (mig() || state.step !== "summary") return null;
+		const l = basicBiosMissing(), n = l.reduce((t, x) => t + x[1], 0);
+		return l.length ? { where: "BIOS", what: plural(n, "game", "games") + " will not start", sum: window.zBiosSay(l.map(([b]) => [b.tag, biosFile(b)])), unit: ["", ""], items: [], go: "Add BIOS Files…", run: () => goFiles("bios") } : null;
+	};
+	// "PlayStation needs scph5501.bin"
+	window.zBiosSay = (l) => l.slice(0, 2).map(([t, f]) => (SHELF_NAME[t] || t) + " needs " + f).join(" · ") + (l.length > 2 ? " · and " + plural(l.length - 2, "more file", "more files") : "");
 	window.zProblems = () => {
+		const no = state.screen === "main" ? blocked() : null; if (no) return [no];
 		const bad = failed(); if (bad) return [bad];
 		const big = fits(), on = mig(), out = big ? [big] : [];
 		// (in a migration, not the card's own from before it: those show in Add Files)
 		if (on || state.step === "games") for (const s of window.__mkPXreal()) if (!on || s.where !== "SD card") out.push({ ...s, later: !s.none && !s.dup });
+		const bios = big ? null : window.zBiosBox(); if (bios) out.push(bios);
 		return out.filter((s) => s.must || !later.has(keyOf(s)));
 	};
 	// under what is wrong: the file or game it is, or each problem's name; never that all is well
 	window.zProblemSub = (l) => {
 		if (l.length > 1) return l.map((s) => s.what).join(" · ");
 		const s = l[0], n = s.items.length, on = s.where === "SD card" && !/on your SD card/.test(s.what);
+		if (!n && s.sum) return s.sum;
 		return (on ? "On your SD card: " : "") + (n === 1 ? s.items[0].name.replace(/\.(cue|gdi|ccd|mds|m3u)$/i, "") : s.sum || n.toLocaleString() + " " + s.unit[1]);
 	};
 
@@ -141,7 +157,8 @@
 		if (state.step === "imp-review") return document.querySelector(".imp-rev");
 		if (state.step === "imp-swap") return document.querySelector('.step[data-step="imp-swap"]');
 		if (state.step === "games" || state.step === "compress") return mig() ? document.getElementById("mig-duo") : document.querySelector(`.step[data-step="${state.step}"]`);
-		return ["review", "summary"].includes(state.step) ? document.querySelector(`.step[data-step="${state.step}"]`) : null;
+		// (on the steps before, only a card that cannot be read)
+		return ["review", "summary"].includes(state.step) || blocked() ? document.querySelector(`.step[data-step="${state.step}"]`) : null;
 	};
 	// an Update that writes the version the card has already: said where Update is selected and on Review
 	const same = window.zProblemBox("page"), sameW = h("div", { class: "pb-w" }, h("div", {}, same));
@@ -150,7 +167,8 @@
 		const at = state.screen === "main" && ["action", "review"].includes(state.step) && document.querySelector(`.step[data-step="${state.step}"]`);
 		if (!at) return;
 		if (sameW.parentElement !== at) { sameW.classList.remove("on"); at.prepend(sameW); void sameW.offsetHeight; }
-		sameW.classList.toggle("on", upToDate(c));
+		// (whichever is selected on What to do, so a click there moves nothing)
+		sameW.classList.toggle("on", state.step === "action" ? hasLatest(c) : upToDate(c));
 	}
 	function draw() {
 		const at = home(), c = selected();
@@ -173,7 +191,7 @@
 		// (over a list, one line: its rows need the height)
 		else if (stop && stop.run) box.say("stop", stop.what, stop.stop, 1, stop);
 		else if (stop) list ? box.say("stop", stop.sum.replace(HOLD, "") + " will not fit", "Must be fixed to continue", l.length) : box.say("stop", stop.what, stop.stop + " " + stop.sum + ".", l.length);
-		else if (l.length) box.say("soft", l.length === 1 ? l[0].what : l.length + " problems found", list ? "" : window.zProblemSub(l), l.length);
+		else if (l.length) box.say("soft", l.length === 1 ? l[0].what : l.length + " problems found", list ? "" : window.zProblemSub(l), l.length, l.length === 1 && l[0].run ? l[0] : null);
 		wrap.classList.toggle("on", !!out || l.length > 0);
 	}
 	// Swap Cards: whether it all fits, once the card is in. Fixed, the box stays and says so, so nothing under it moves

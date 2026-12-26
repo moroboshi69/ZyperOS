@@ -129,7 +129,7 @@
 		</div>
 		<!-- Resuming: Zyper asks for the session's card by name (and says
 		     when the card in isn't it); these answer him -->
-		<div class="ask-actions resume-card" id="resume-card" hidden><button type="button" id="resume-card-fresh">Start fresh</button><button type="button" id="resume-card-other" hidden>Try another card</button></div>
+		<div class="ask-actions resume-card" id="resume-card" hidden><button type="button" id="resume-card-fresh">Start Fresh</button><button type="button" id="resume-card-other" hidden>Try Another Card</button></div>
 		<!-- A card for another handheld than the one chosen: Zyper says so
 		     (renderCardSay), and these answer him -->
 		<div class="ask-actions resume-card" id="card-ask" hidden><button type="button" class="go" id="card-ask-use"></button><button type="button" id="card-ask-keep"></button></div>
@@ -153,7 +153,7 @@
 				<button class="tile" data-value="update" role="radio">
 					<span class="tile-scene" data-scene="tinker" aria-hidden="true"></span>
 					<span class="mark-glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M19 12a7 7 0 1 1-2.05-4.95M19 4.5V8h-3.5"/></svg></span>
-					<b>Update</b><span id="update-what">Updates ZyperOS and keeps everything on the card. Can also copy games and files.</span>
+					<b>Update</b><span id="update-what">Updates ZyperOS and keeps everything on the card.</span>
 					<span class="keeps"><span>Games</span><span>Music</span><span>Saves</span></span>
 				</button>
 				<button class="tile erase" data-value="fresh" role="radio">
@@ -228,7 +228,7 @@
 			<!-- its title, and + PICO-8 and + PortMaster, Advanced's own links moved here -->
 			<div class="basic-head"><h1>Choose Your Files</h1><span class="head-extras" id="head-extras"></span></div>
 			<div class="basic-tiles" id="basic-tiles"></div>
-			<label class="basic-art"><input type="checkbox" id="basic-art"><span><b>Download missing artwork while copying</b><small>Box art, album art and video posters. Can be slow with large libraries.</small></span></label>
+			<label class="basic-art"><input type="checkbox" id="basic-art"><span><b>Download missing artwork while copying</b><small>Box art and album art. Can be slow with large libraries.</small></span></label>
 		</div>
 		<!-- Add Files' sources, as a row of tabs, each with what it holds
 		     beside it and its pane under it (app.js, popOpen): one open at a time -->
@@ -322,7 +322,7 @@
 					<button type="button" data-how="all" title="Download for every selected game. Existing box art is replaced.">Replace</button>
 				</span></div>
 			<div class="dl-src"><div class="src-h">Download from</div>
-				<div class="src-o">Free box art library <span class="ii" title="Box art only, no account needed (libretro-thumbnails on GitHub).">ⓘ</span></div></div>
+				<div class="src-o">Free box art library <span class="ii" title="Box art only, no account needed.">ⓘ</span></div></div>
 			<div class="dl-kept" id="dl-kept"></div>
 			<div class="dl-go"><span class="s-said" id="dl-said" role="status"></span>
 				<button type="button" id="dl-stop" hidden>Stop</button>
@@ -467,6 +467,7 @@
 				<label class="check"><input type="radio" name="make" value="hive" id="make-hive"><span>.hive</span></label>
 				<label class="check"><input type="radio" name="make" value="chd" id="make-chd"><span>.chd</span></label>
 				<h2 id="quality-head">Game Audio Quality <span class="sys-count" id="quality-name"></span></h2>
+				<div class="make-say"><p><b>.hive:</b> Sound quality can be lowered to save more space. Plays only in the Beehive cores.</p><p><b>.chd:</b> Same quality as the original. Plays in most emulators.</p></div>
 			</div>
 			<!-- The music in .hive games only: not .chd games, nor Audio and Video -->
 			<div class="group" id="quality-card">
@@ -504,9 +505,8 @@
 	     per system (app.js, renderSummary) -->
 	<section class="step" data-step="summary" hidden>
 		<div class="sum-table" id="sum-table"></div>
-		<p class="sum-skip" id="sum-skip" hidden></p>
-		<p class="sum-skip" id="sum-none" hidden></p>
 		<h2 class="cant-h" id="cant-h" hidden>Cannot be copied <span id="cant-n"></span></h2>
+		<p class="sum-skip" id="sum-left" hidden><span id="sum-left-n"></span> <button type="button" class="link" id="sum-left-b"></button></p>
 		<div class="cant" id="cant" hidden></div>
 	</section>
 
@@ -527,8 +527,6 @@
 			<!-- New Install: the card read back and compared once written (writer.rs), on unless turned off -->
 			<label class="check" id="verify-data-row"><input type="checkbox" id="verify-data"><span>Verify data after writing</span></label>
 			<p class="hint erase-lock" id="erase-lock" hidden>Once started, the steps before this one cannot be changed.</p>
-			<!-- Add games: each file read back after it's copied, off as Beehive's Send has it -->
-			<label class="check" id="check-row"><input type="checkbox" id="check-copies"><span>Check each file after copying (slower)</span></label>
 		</div>
 		<!-- Add games: Beehive's questions before a send, one at a time -->
 		<span id="review-ask-home" hidden></span>
@@ -634,8 +632,7 @@
 <footer class="bottom" id="bottom">
 	<button id="back">Back</button>
 	<div class="work-ctl" id="work-ctl" hidden>
-		<span class="work-what" id="work-what">Compression in progress…</span>
-		<div class="work-buttons"><button class="ib" id="pause" title="Pause" aria-label="Pause" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z" fill="currentColor"/></svg><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5l12 7-12 7z" fill="currentColor"/></svg></button><button class="ib" id="cancel" title="Stop" aria-label="Stop"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="1.5" fill="currentColor"/></svg></button></div>
+		<div class="work-buttons"><button class="ib" id="pause" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z" fill="currentColor"/></svg><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5l12 7-12 7z" fill="currentColor"/></svg><span class="ib-w"><span>Pause</span><span>Resume</span></span></button><button class="ib" id="cancel"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="1.5" fill="currentColor"/></svg>Stop</button></div>
 	</div>
 	
 	<i class="spin note-spin" id="note-spin" aria-hidden="true" hidden></i>
@@ -670,7 +667,7 @@
 		<img class="zy" src="zyper/head-worried.svg" alt="" width="56" height="56">
 		<h2 id="resume-title">Resume your last session?</h2>
 		<p id="resume-what"></p>
-		<div class="ask-actions"><button type="button" id="resume-fresh">Start fresh</button><button type="button" class="go" id="resume-go">Resume previous session</button></div>
+		<div class="ask-actions"><button type="button" id="resume-fresh">Start Fresh</button><button type="button" class="go" id="resume-go">Resume Previous Session</button></div>
 	</div>
 </div>
 

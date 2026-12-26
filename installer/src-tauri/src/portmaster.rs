@@ -335,26 +335,32 @@ pub fn on_card(root: &Path) -> bool {
 }
 
 /// Free bytes on the volume at `path`, None when the system doesn't say
+pub(crate) fn free_bytes(path: &Path) -> Option<u64> {
+    space(path).map(|(free, _)| free)
+}
+
+/// The free bytes and the size of the volume at `path`, None when the
+/// system doesn't say
 #[cfg(unix)]
 #[allow(clippy::unnecessary_cast)] // statvfs's field types differ between systems
-pub(crate) fn free_bytes(path: &Path) -> Option<u64> {
+pub(crate) fn space(path: &Path) -> Option<(u64, u64)> {
     use std::os::unix::ffi::OsStrExt;
     let c = std::ffi::CString::new(path.as_os_str().as_bytes()).ok()?;
     // SAFETY: statvfs fills the struct it is given from a NUL-terminated path
     let mut st: libc::statvfs = unsafe { std::mem::zeroed() };
-    (unsafe { libc::statvfs(c.as_ptr(), &mut st) } == 0).then(|| st.f_bavail as u64 * st.f_frsize as u64)
+    (unsafe { libc::statvfs(c.as_ptr(), &mut st) } == 0).then(|| (st.f_bavail as u64 * st.f_frsize as u64, st.f_blocks as u64 * st.f_frsize as u64))
 }
 
 #[cfg(windows)]
-pub(crate) fn free_bytes(path: &Path) -> Option<u64> {
+pub(crate) fn space(path: &Path) -> Option<(u64, u64)> {
     use std::os::windows::ffi::OsStrExt;
     use windows::core::PCWSTR;
     use windows::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
     let wide: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
-    let mut free = 0u64;
-    // SAFETY: a NUL-terminated path and a u64 to fill
-    unsafe { GetDiskFreeSpaceExW(PCWSTR(wide.as_ptr()), Some(&mut free as *mut u64), None, None) }.ok()?;
-    Some(free)
+    let (mut free, mut all) = (0u64, 0u64);
+    // SAFETY: a NUL-terminated path and two u64s to fill
+    unsafe { GetDiskFreeSpaceExW(PCWSTR(wide.as_ptr()), Some(&mut free as *mut u64), Some(&mut all as *mut u64), None) }.ok()?;
+    Some((free, all))
 }
 
 /// A file opened to be read as the card has it, past this computer's cache:

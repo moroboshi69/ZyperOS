@@ -47,6 +47,10 @@ pub struct Migration {
 #[derive(Serialize, Default, Debug, Clone)]
 pub struct Sent {
     pub copied: u32,
+    /// Of those, the saves (states and memory cards too) and the BIOS files
+    /// by where they went, for the finished page
+    pub saves: u32,
+    pub bios: Vec<String>,
     /// Saves kept as backups beside a newer one
     pub backups: u32,
     /// Files left because the card had another of the same name
@@ -65,6 +69,19 @@ pub struct Sent {
     pub playstation_full: Vec<String>,
     /// Pictures left out: JPEGs that can't be read, so can't be made the PNG ZyperOS draws
     pub unreadable: Vec<String>,
+}
+
+impl Sent {
+    fn one(&mut self, it: &Item) {
+        self.copied += 1;
+        match it.kind {
+            Kind::Save | Kind::Vmu | Kind::PsCard => self.saves += 1,
+            // (a state's picture goes with it, and is no save of its own)
+            Kind::State if !it.to.ends_with(".bmp") => self.saves += 1,
+            Kind::Bios => self.bios.push(it.to.clone()),
+            _ => {}
+        }
+    }
 }
 
 /// The library tables, as src/db.c makes them (SCHEMA, GAMES_SCHEMA, USER_TITLES_SCHEMA, SS_MISS_SCHEMA)
@@ -337,17 +354,17 @@ pub fn write(
         match it.kind {
             Kind::Library => {
                 merge_db(&r, it, &to, cache, LIBRARY_SCHEMA, "1")?;
-                sent.copied += 1;
+                sent.one(it);
                 continue;
             }
             Kind::Settings if it.to.ends_with("/zyperos.db") => {
                 merge_db(&r, it, &to, cache, DEVICE_SCHEMA, NOT_SETTINGS)?;
-                sent.copied += 1;
+                sent.one(it);
                 continue;
             }
             Kind::Accounts => {
                 merge_db(&r, it, &to, cache, DEVICE_SCHEMA, ACCOUNTS)?;
-                sent.copied += 1;
+                sent.one(it);
                 continue;
             }
             Kind::Vmu => {
@@ -370,7 +387,7 @@ pub fn write(
                     sent.backups += 1;
                 }
                 put_many(&[(dir.clone(), name.clone(), img.as_slice())], &mut |_| {}, &|| false, check)?;
-                sent.copied += 1;
+                sent.one(it);
                 continue;
             }
             Kind::PsCard => {
@@ -394,13 +411,13 @@ pub fn write(
                     sent.backups += 1;
                 }
                 put_many(&[(dir.clone(), name.clone(), img.as_slice())], &mut |_| {}, &|| false, check)?;
-                sent.copied += 1;
+                sent.one(it);
                 continue;
             }
             Kind::Wifi => {
                 if let Some(b) = merge_wifi(&r, it, &to)? {
                     put_many(&[(dir.clone(), name.clone(), b.as_slice())], &mut |_| {}, &|| false, check)?;
-                    sent.copied += 1;
+                    sent.one(it);
                 }
                 continue;
             }
@@ -488,7 +505,7 @@ pub fn write(
             }
         }
         put(&r, it, bytes, &dir, &name, ext4, cache, check)?;
-        sent.copied += 1;
+        sent.one(it);
     }
     progress(m.items.len(), m.items.len());
     Ok(sent)

@@ -28,7 +28,8 @@
 	function draw() {
 		if (!R || state.screen === "main") return;
 		const j = state.job || {}, i = state.install, fin = R.over, osDone = !!R.os && (fin ? fin.os : i ? i.how === "done" : j.action === "games"), osBad = !!R.os && !osDone && (i && i.how === "failed" || fin && !fin.ok), filesDone = R.files && !!fin && fin.ok, filesBad = R.files && !!fin && !fin.ok && !osBad;
-		const making = !!(state.queue && state.queue.some((r) => r.make)) || R.made; R.made = making;
+		// (a loose game zipped on the way, with Compress files off, is part of copying)
+		const making = state.games.compress && !!(state.queue && state.queue.some((r) => r.make)) || R.made; R.made = making;
 		// (compressing starts beside a New Install's write; copying alone waits for it, closed)
 		const run = { os: !!R.os && !fin && !osDone, files: R.files && !fin && (osDone || !R.os || making && !!state.queue && !$("lanes").hidden), end: false };
 		const say = { os: (R.os === "update" ? "Update to ZyperOS" : R.os === "drive" ? "Copy the update" : "Install ZyperOS") + (plain(R.rel) ? " " + plain(R.rel) : ""), files: making ? "Compress and copy your files" : "Copy your files", end: fin ? state.end.title : R.os === "drive" ? "Update your " + hh() : "Put the card in your " + hh() };

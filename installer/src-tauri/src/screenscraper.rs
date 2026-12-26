@@ -98,11 +98,22 @@ fn hide(text: String, secrets: &[&str]) -> String {
     t
 }
 
+const NOT_ACCEPTED: &str = "ScreenScraper did not accept this user name and password.";
+const APP_REFUSED: &str = "ScreenScraper does not accept this installer right now. The user name and password are not the problem.";
+
+/// Which login a 403 refuses, by its own text: the player's ("identifiants
+/// utilisateurs"), or this app's ("identifiants développeur"), which the
+/// player can do nothing about
+fn refused(body: &str) -> &'static str {
+    let b = body.to_lowercase();
+    if b.contains("veloppeur") && !b.contains("utilisateur") { APP_REFUSED } else { NOT_ACCEPTED }
+}
+
 /// What a status means, for the player: their web API's own list
 fn status(code: u16) -> String {
     match code {
         401 | 423 => "ScreenScraper is closed for now. Try again later.".into(),
-        403 => "ScreenScraper did not accept this user name and password.".into(),
+        403 => NOT_ACCEPTED.into(),
         426 => "ScreenScraper does not accept this version of the installer.".into(),
         429 => "ScreenScraper is busy with another request from this account. Try again.".into(),
         430 | 431 => "This account's ScreenScraper lookups for today are used up. They start again tomorrow.".into(),
@@ -113,7 +124,7 @@ fn status(code: u16) -> String {
 /// Whether an error is about the account or the service, not one game: the
 /// next request would get the same
 pub fn for_all(e: &str) -> bool {
-    e == NOT_SET_UP || e == SIGN_IN || [401, 403, 426, 430].iter().any(|c| e == status(*c))
+    e == NOT_SET_UP || e == SIGN_IN || e == APP_REFUSED || [401, 403, 426, 430].iter().any(|c| e == status(*c))
 }
 
 fn agent(secs: u64) -> ureq::Agent {
@@ -141,6 +152,8 @@ fn ask(page: &str, who: &Account, query: &[(&str, &str)]) -> Result<Option<Value
     match a.status().as_u16() {
         200 => {}
         404 => return Ok(None),
+        // (its text is only looked at: it can quote the request)
+        403 => return Err(refused(&a.body_mut().with_config().limit(4096).read_to_string().unwrap_or_default()).into()),
         c => return Err(status(c)),
     }
     let text = a.body_mut().with_config().limit(REPLY_MOST).read_to_vec()
@@ -567,6 +580,14 @@ pub async fn ss_fetch(app: AppHandle, tag: String, file: String, want: Want, pre
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_refused_login_names_whose() {
+        assert_eq!(refused("Erreur de login : Vérifier vos identifiants utilisateurs !"), NOT_ACCEPTED);
+        assert_eq!(refused("Erreur de login : Vérifier vos identifiants développeur !"), APP_REFUSED);
+        assert_eq!(refused(""), NOT_ACCEPTED);
+        assert!(for_all(APP_REFUSED) && for_all(NOT_ACCEPTED));
+    }
 
     /// Written for this test, in their shape
     const REPLY: &str = r#"{"id":"77","noms":[{"region":"jp","text":"Hoshi no Tabi II"},{"region":"us","text":"Star Trip &amp; Co 2"}],

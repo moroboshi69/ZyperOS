@@ -212,6 +212,7 @@ class SceneCanvas {
     this.canvas = document.createElement("canvas");
     this.canvas.className = "scene-canvas";
     this.canvas.setAttribute("aria-hidden", "true");
+    this.canvas.scene = this;
     this.svg.after(this.canvas);
     el.classList.add("canvas");
     if (!document.getElementById("scene-canvas-probe")) {
@@ -613,7 +614,9 @@ class SceneCanvas {
         const a = Math.round((Math.min(r[0], r[2]) - x0) * sx), b = Math.round((Math.min(r[1], r[3]) - y0) * sy);
         g.fillRect(a, b, Math.round((Math.max(r[0], r[2]) - x0) * sx) - a, Math.round((Math.max(r[1], r[3]) - y0) * sy) - b);
       }
-      return { img, bx: x0, by: y0 };
+      // (a pixel of it that is never clear: blank() asks for it)
+      const r = rects.findLast((q) => q[5] > .5 && !/^(transparent|rgba)/.test(q[4]) && Math.abs(q[2] - q[0]) >= 1 && Math.abs(q[3] - q[1]) >= 1);
+      return { img, bx: x0, by: y0, dot: r ? [Math.floor(((r[0] + r[2]) / 2 - x0) * sx), Math.floor(((r[1] + r[3]) / 2 - y0) * sy)] : null };
     };
     const items = (n) => {
       const out = [];
@@ -633,6 +636,19 @@ class SceneCanvas {
     const all = [];
     still(this.root, ID, 1, all);
     return { w, h, items: all.length ? [picture(all)] : [] };
+  }
+
+  // How many of the stored pictures of the parts that stand still have lost what was drawn in them, and how many there are
+  blank() {
+    let gone = 0, all = 0;
+    const look = (l) => {
+      for (const it of l || []) {
+        if (it.img && it.dot) { all++; if (!it.img.getContext("2d").getImageData(it.dot[0], it.dot[1], 1, 1).data[3]) gone++; }
+        look(it.items);
+      }
+    };
+    look(this.layout && this.layout.items);
+    return [gone, all];
   }
 }
 

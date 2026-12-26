@@ -90,22 +90,18 @@
 		if (state.screen === "main" && state.step === "source" && one() && !inDl) { inDl = true; try { render(); } finally { inDl = false; } }
 	};
 	let inDl = false;
-	// Advanced's Review: what its Save to Card window listed
+	// Review with nothing on it: said
 	const extra = h("div", { class: "st-extra" });
 	$("sum-table").after(extra);
 	const sum0 = renderSummary;
 	renderSummary = (card) => {
 		sum0(card);
 		if (state.step !== "summary") return;
-		const adv = !state.basic && gamesFirst(), none = !$("sum-table").children.length, bios = biosLeftSaid();
+		const none = !$("sum-table").children.length;
 		$("sum-table").hidden = none;
-		extra.hidden = !adv && !none && !bios.length && !cardStage.length;
-		if (extra.hidden) return;
-		const del = cardStage.filter((c) => /^Delete/.test(c.line)), chg = cardStage.filter((c) => !/^Delete/.test(c.line));
-		const list = (t, cs) => cs.length ? [h("h3", { class: "sa-h", text: t + " · " + cs.length }), h("ul", { class: "sa-list" }, ...cs.map((c) => h("li", { text: c.line })))] : [];
-		const total = none ? state.install ? "No files were added. ZyperOS is installed without them." : "Nothing is selected, so nothing is copied." : adv ? "About " + size(reviewNeed()) + " to copy" + (state.games.compress ? ", after compression" : "") + "." : "";
-		const all = [...bios.map((t) => h("p", { class: "sa-note warn", text: t })), total ? h("p", { class: "sa-note", text: total }) : null, ...list("Deleted from the card", del), ...list("Changed on the card", chg),
-			del.length || chg.length || state.install || !adv ? null : h("p", { class: "sa-note", text: "Nothing on the card is deleted or changed." })].filter(Boolean);
+		extra.hidden = !none;
+		if (!none) return;
+		const all = [h("p", { class: "sa-note", text: state.install ? "No files were added. ZyperOS is installed without them." : "Nothing is selected, so nothing is copied." })];
 		extra.replaceChildren(...all);
 	};
 

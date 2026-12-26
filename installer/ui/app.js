@@ -28,6 +28,15 @@ const TAURI = window.__TAURI__ || null;
 const invokeRaw = TAURI ? TAURI.core.invoke : demo().invoke;
 // A line in the installer's log (applog.rs): what the page did that went wrong. Never waited on, and a log
 // that can't take it says nothing
+// A scene that comes back blank after another app was used: its stored pictures looked at as the window is back, and in the
+// log if they were lost (nothing is changed: this is to find out why)
+document.addEventListener("visibilitychange", () => {
+	if (document.hidden) return;
+	for (const c of document.querySelectorAll(".scene-canvas")) if (c.scene && c.offsetParent) {
+		const [gone, all] = c.scene.blank();
+		if (gone) logPage("scene: " + gone + " of " + all + " stored pictures are blank after the window was hidden (" + c.width + " x " + c.height + ")");
+	}
+});
 function logPage(line) {
 	if (TAURI) invokeRaw("log_page", { line: String(line) }).catch(() => {});
 }
@@ -333,7 +342,7 @@ state.basic = true;
 try { localStorage.removeItem("zyperos-installer.add-mode"); } catch (_) { /* nothing kept */ }
 
 // The Settings dialog's choices (settings.js), kept between runs: each its key's own until changed
-const PREFS = { notify: "on", view: "easy", verify: "off", region: "us", language: "auto", artSrc: "ss" };
+const PREFS = { notify: "on", view: "easy", verify: "off", region: "us", language: "auto", color: "keep", artSrc: "ss" };
 const prefs = { ...PREFS };
 for (const k of Object.keys(PREFS)) try { prefs[k] = localStorage.getItem("zyperos-installer.pref-" + k) || PREFS[k]; } catch (_) { /* none kept */ }
 function setPref(k, v) {
@@ -346,6 +355,12 @@ state.games.art.src = prefs.artSrc;
 
 // The ScreenScraper account (sources.js), and whether games' artwork comes from there
 const ssAcct = { ready: false, user: null, used: 0, most: 0 };
+// TMDB (film and show posters and details, by lookup) is off until TMDB has answered about its use in this app: all of it
+// stays in the code (tmdb.rs, addfiles.js, settings.js), and this one line puts it back on every page
+const tmdbOn = () => false;
+// What Download missing artwork while copying brings: "box art, game videos, game details and album art"
+const artKinds = () => { const l = ["box art", ...(ssOn() ? ["game videos", "game details"] : []), "album art", ...(tmdbOn() ? ["video posters"] : [])]; return l.slice(0, -1).join(", ") + " and " + l[l.length - 1]; };
+const cap1 = (t) => t.charAt(0).toUpperCase() + t.slice(1);
 const ssOn = () => ssAcct.ready && !!ssAcct.user && state.games.art.src === "ss";
 function setArtSrc(src) { state.games.art.src = src; setPref("artSrc", src); }
 // (their codes: English where it has no text in the language, screenscraper.rs)
@@ -411,13 +426,15 @@ function cardName(c) {
 	if (c.device && !c.started) return "New " + DEVICE[c.device] + " card";
 	return c.name || c.reader || "Card";
 }
-// The card's name with the reader it's in ("ZYPEROS · C200"), so two cards
-// of one name in two readers are told apart; a handheld's Flash Drive by
-// its name alone
+// The card's name, with the reader it's in ("ZYPEROS · C200") only while
+// another card of that name and size is in too, so the two are told apart
 function cardFull(c) {
-	const reader = !c.flash_drive && c.reader && c.reader !== cardName(c) ? c.reader : "";
-	return cardName(c) + (reader ? " · " + reader : "");
+	const twin = !c.flash_drive && state.cards.some((x) => x.id !== c.id && cardName(x) === cardName(c) && cardGB(x.size_bytes) === cardGB(c.size_bytes));
+	return cardName(c) + (twin && c.reader && c.reader !== cardName(c) ? " · " + c.reader : "");
 }
+
+// What a page that waits for a card says from the start
+const CARD_WAIT = "It shows up here by itself. If it does not, take it out and push it all the way in, unplug the reader and plug it back in, or try another card reader.";
 
 function contents(c) {
 	const parts = [];
@@ -465,6 +482,7 @@ function describe(c) {
 		parts.push(os + (c.version ? " " + c.version : "") + " for " + DEVICE[c.device]);
 		if (!c.started) parts.push("not started yet");
 		else if (!c.volume) parts.push("games partition not mounted");
+		else if (c.blocked) parts.push("cannot be read");
 		else parts.push(contents(c).join(", ") || "no games yet");
 		if (typeof c.pico8 === "string") parts.push(p8(c.pico8));
 		if (c.portmaster) parts.push("PortMaster file");
@@ -805,6 +823,8 @@ function defaultAction(card) {
 	if (updatable(card)) return state.device && !driveBlocked(card) ? "drive" : null;
 	// A card with no system of this installer's on it: a new install
 	if (card && !card.device && !card.flash_drive && state.device) return "fresh";
+	// (one that has the latest ZyperOS already is more likely in for games)
+	if (hasLatest(card) && state.device && !gamesBlocked(card)) return "games";
 	return card && state.device && !updateBlocked(card) ? "update" : null;
 }
 
@@ -828,7 +848,7 @@ function pmSize() {
 // Whether Add Files offers them: Add games onto a card in a reader (not a
 // Flash Drive), and Add games now
 function extrasHere() {
-	if (gamesWithWrite()) return true;
+	if (gamesFirst()) return true;
 	const card = selected();
 	return state.action === "games" && !!card && !card.flash_drive;
 }
@@ -911,24 +931,20 @@ function applies(step, card) {
 	if (step === "setup") return a === "fresh";
 	// Update over Flash Drive: the handheld's own channel, nothing else
 	if (a === "drive") return ["device", "card", "action", "review"].includes(step);
-	// Basic's Review, after Add Files: Add games' only Review, and New
-	// Install's second (its first, ZyperOS's, comes before Add Files).
-	// Compression Settings is Advanced's: Basic has the switch and the slider (migration.js, ezDraw)
-	if (step === "summary") return state.basic && (a === "games" || gamesFirst());
-	if (step === "compress" && state.basic) return false;
-	// Add games: the games, and how to compress those that can be
-	if (a === "games") return ["device", "card", "action", "games"].includes(step) || (step === "review" && !state.basic)
-		|| (step === "compress" && (pickedConvertible().length > 0 || avChanges() || avStays()
-			// (all deselected there, the page stays, to select one again)
-			|| (state.games.compressScan === state.games.scan && !!(state.games.compressIds || []).length)));
-	// Add games now, and Update card: the games chosen before the write, on
-	// Add Files and Compress, and sent once ZyperOS is on (one job)
-	if (gamesWithWrite(card)) {
-		if (step === "games") return true;
-		if (step === "compress") return pickedConvertible().length > 0 || avChanges() || avStays()
-			|| (state.games.compressScan === state.games.scan && !!(state.games.compressIds || []).length);
+	// The files' Review, after Add Files, Easy's and Advanced's alike: Add games' only one, and New Install's last
+	// page (the erase, ZyperOS's, comes before Add Files)
+	if (step === "summary") return a === "games" || gamesFirst();
+	// Compression Settings is Advanced's: Easy has the switch and the slider (migration.js, ezDraw). On the way to Review
+	// only with Compress files on; its links open it with the switch off too, and it stays while it is open
+	if (step === "compress") {
+		if (state.basic || a !== "games" && !gamesFirst()) return false;
+		return state.step === "compress" || go.to === "compress" || window.zCompressOn() && compressible();
 	}
-	if (step === "games" || step === "compress") return false;
+	// Add games: the games, and how to compress those that can be
+	if (a === "games") return ["device", "card", "action", "games"].includes(step);
+	// New Install with games now: chosen while ZyperOS installs, and copied once it is on (one job)
+	if (gamesFirst() && step === "games") return true;
+	if (step === "games") return false;
 	switch (step) {
 	// What to do: only where there is more than Erase to choose, a card
 	// with a system of this installer's on it; a new card is erased
@@ -939,6 +955,13 @@ function applies(step, card) {
 	}
 }
 
+// Whether anything chosen can be made smaller (all of it deselected on Compression Settings, the page stays, to select one
+// again)
+function compressible() {
+	return pickedConvertible().length > 0 || avChanges() || avStays()
+		|| (state.games.compressScan === state.games.scan && !!(state.games.compressIds || []).length);
+}
+
 // Add games now chosen for an erase: the games are chosen before the write
 // and go on in the same job, the card read as erased (nothing on it)
 // Each handheld's room ZyperOS takes on a card, from the last image seen
@@ -946,22 +969,6 @@ const SYSTEM_BYTES = "zyperos-installer.system-bytes.";
 
 function gamesFirst() {
 	return state.action === "fresh" && state.setup === "now";
-}
-
-// Update card on a started card whose ZYPEROS partition this computer sees:
-// Add Files and Compress after the source, optional, the games compressed
-// during the update and copied after it (one job, as Add games now)
-function gamesWithUpdate(card = selected()) {
-	return state.action === "update" && !!card && !card.flash_drive && !!card.started && !!card.volume;
-}
-// The games chosen before the write, copied once ZyperOS is on
-function gamesWithWrite(card = selected()) {
-	return gamesFirst() || gamesWithUpdate(card);
-}
-// Anything added on Add Files, for an update: games, BIOS files, PICO-8 or
-// PortMaster (with nothing, a plain update)
-function anyAdded() {
-	return picked().length > 0 || biosPicks().length > 0 || pico8Sends() || pmSends() || cardArtList().length > 0 || avPicks().length > 0;
 }
 
 // The card Add Files looks at: none for one about to be erased
@@ -1043,6 +1050,7 @@ function installEnd(f) {
 // session taken up again, or with ZyperOS updated, Update Card
 // An Update of a card that has the latest ZyperOS already, from the release: said, and it can still be made (an image file's
 // version is not known)
+const hasLatest = (card = selected()) => !!card && !card.flash_drive && state.source !== "file" && !!state.release && card.version === state.release;
 const upToDate = (card = selected()) => state.action === "update" && !!card && state.source !== "file" && !!state.release && card.version === state.release;
 const updateName = () => upToDate() ? "Update Again" : "Update Card";
 function saveName() {
@@ -1323,55 +1331,42 @@ const plainSave = (s) => !hasMarks(s) ? s : s.split(MARKS).map((part) => part ==
 	: part === CLICK ? (saveAt.here ? "you click '" + saveAt.name + "'" : stepAhead()) : part).join("");
 function chipsSync() { for (const e of document.querySelectorAll(".save-ref")) saveRefFill(e); }
 
-// Save to Card: what was chosen, checked as Add games checks it, and the
-// progress page; compressing starts at once, the copy once ZyperOS is on
-// Save to Card's window, where no Review lists what it writes: each kind copied and its size, the total, and any
-// change waiting for the card (deleted, changed: none after an erase, but said if there are), then Cancel or Save
-// to Card. Esc and a click beside it are Cancel
-function saveAsk() {
-	saveAskShut();
-	const card = selected(), rows = [];
-	const row = (what, n, bytes) => { if (n || bytes) rows.push([what, n, bytes]); };
-	const games = picked().filter((x) => x.game.card !== "same");
-	row("Games", games.length ? plural(games.length, "game", "games") : "", games.reduce((n, x) => n + x.bytes, 0));
-	const md = mediaOf();
-	if (mediaBytes()) row("Box art and videos", md.games ? "For " + plural(md.games, "game", "games") : "", mediaBytes());
-	const av = avPicks();
-	row("Audio and video", av.length ? plural(av.length, "file", "files") : "", avBytes(av));
-	const found = new Map(biosAllFound().map((f) => [f.path, f])), bios = biosPicks().map((b) => found.get(b.path) || b);
-	row("BIOS files", bios.length ? plural(bios.length, "file", "files") : "", bios.reduce((n, b) => n + (b.bytes || 0), 0));
-	if (pico8Sends() || pmSends()) row([pico8Sends() && "PICO-8", pmSends() && "PortMaster"].filter(Boolean).join(" and "), "", extrasBytes());
-	const total = rows.reduce((n, r) => n + r[2], 0);
-	const del = cardStage.filter((c) => /^Delete/.test(c.line)), chg = cardStage.filter((c) => !/^Delete/.test(c.line));
-	const tr = (a, b, c, cls) => h("tr", cls ? { class: cls } : null, h("th", { text: a }), h("td", { text: b }), h("td", { class: "sa-n", text: c }));
-	const list = (title, cs) => cs.length ? [h("h3", { class: "sa-h", text: title + " · " + cs.length }), h("ul", { class: "sa-list" }, ...cs.map((c) => h("li", { text: c.line })))] : [];
-	const cancel = h("button", { type: "button", text: "Cancel", onclick: saveAskShut });
-	const go = h("button", { type: "button", class: "go", disabled: easyOver(), text: saveName(), onclick: () => { saveAskShut(); copyFiles(); } });
-	const box = h("div", { class: "cu-card sa-card", role: "dialog", "aria-modal": "true", "aria-label": saveName() },
-		h("div", { class: "cu-top" }, h("b", { text: saveName() }), h("span", { text: (card ? cardFull(card) + " · " + cardGB(card.size_bytes) : "") })),
-		h("p", { class: "sa-lead", text: "This is the last step before your files are copied." }),
-		easyOver() ? h("div", { class: "what sa-over" }, h("p", { class: "line warn", text: size(basicBytes() - easyOver.free) + " larger than what the card can hold." })) : null,
-		rows.length ? h("table", { class: "s-facts sa-table" }, h("tbody", null, ...rows.map((r) => tr(r[0], r[1], size(r[2]))),
-			tr("Copied", "", size(total) + (state.games.compress ? ", after compression" : ""), "sa-total")))
-			: h("p", { class: "sa-note", text: "Nothing is selected, so nothing is copied." }),
-		...list("Deleted from the card", del), ...list("Changed on the card", chg),
-				h("div", { class: "sa-acts" }, cancel, go));
-	saveAsk.el = h("div", { class: "cu-veil sa-veil", onclick: (e) => { if (e.target === saveAsk.el) saveAskShut(); } }, box);
-	saveAsk.key = (e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); saveAskShut(); } };
-	document.addEventListener("keydown", saveAsk.key, true);
-	document.body.append(saveAsk.el);
+// Update Card, and Update Again: asked first, with the version on the card and the one written over it. Nothing is written
+// before its button is clicked
+function updateAsk(card) {
+	updateAskShut();
+	const file = state.source === "file" && state.image, on = card.version ? "ZyperOS " + card.version : "ZyperOS";
+	const to = file ? state.image.name : "ZyperOS " + state.release + (upToDate(card) ? " (same version)" : "");
+	const tr = (a, b) => h("tr", null, h("th", { text: a }), h("td", { text: b }));
+	const cancel = h("button", { type: "button", text: "Cancel", onclick: () => { sfx("back"); updateAskShut(); } });
+	const go = h("button", { type: "button", class: "go", text: updateName(), onclick: () => { sfx("next"); updateAskShut(); begin(); } });
+	const box = h("div", { class: "cu-card sa-card", role: "dialog", "aria-modal": "true", "aria-label": "Update ZyperOS on this card?" },
+		h("div", { class: "cu-top" }, h("b", { text: "Update ZyperOS on this card?" })),
+		h("table", { class: "s-facts sa-table" }, h("tbody", null, tr("Card", cardFull(card) + " · " + cardGB(card.size_bytes)), tr("On it now", on), tr("Updates to", to))),
+		h("p", { class: "sa-lead", text: "The ZyperOS system on the card is replaced. Games, music and saves are kept." }),
+		h("p", { class: "sa-lead", text: "Keep the card in until it is finished." }),
+		h("div", { class: "sa-acts" }, cancel, go));
+	const u = updateAsk;
+	u.card = card.id;
+	u.el = h("div", { class: "cu-veil sa-veil", onclick: (e) => { if (e.target === u.el) updateAskShut(); } }, box);
+	u.key = (e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); updateAskShut(); } };
+	document.addEventListener("keydown", u.key, true);
+	document.body.append(u.el);
 	if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
-		saveAsk.el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 200 });
+		u.el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 200 });
 		box.animate([{ transform: "scale(.96)" }, { transform: "none" }], { duration: 420, easing: REF_SPRING });
 	}
-	go.focus({ preventScroll: true });
+	cancel.focus();
 }
-function saveAskShut() {
-	if (saveAsk.key) document.removeEventListener("keydown", saveAsk.key, true);
-	saveAsk.el?.remove();
-	saveAsk.el = saveAsk.key = null;
+function updateAskShut() {
+	const u = updateAsk;
+	if (u.key) document.removeEventListener("keydown", u.key, true);
+	u.el?.remove();
+	u.el = u.key = null;
 }
 
+// Save to Card: what was chosen, checked as Add games checks it, and the
+// progress page; compressing starts at once, the copy once ZyperOS is on
 async function copyFiles() {
 	const s = state.install;
 	if (!s || s.copy || s.how === "failed") return;
@@ -1383,7 +1378,7 @@ async function copyFiles() {
 		if (!picks) return;
 	}
 	c.bios = biosPicks();
-	c.made = picks.filter((p) => (p.make === "hive" || p.make === "chd" || p.make === "zip" || p.make === "unpack") && !p.reuse).length;
+	c.made = !state.games.compress ? 0 : picks.filter((p) => (p.make === "hive" || p.make === "chd" || p.make === "zip" || p.make === "unpack") && !p.reuse).length;
 	// (the Migration Assistant's files are something too, migration.js)
 	const nothing = !picks.length && !c.bios.length && !c.gamesPico8 && !c.gamesPm && !(c.audio || []).length && !migrationSend();
 	state.games.lastPicks = picks;
@@ -1604,6 +1599,7 @@ function problem(step, card) {
 		if (!card) return { text: "Choose the card." };
 		if (card.flash_drive && !card.handheld) return { text: FLASH_DRIVE, warn: true };
 		if (card.locked) return { text: "This card is locked: slide the switch on its side up.", warn: true };
+		if (card.blocked) return { text: "macOS is blocking the SD card.", warn: true };
 		return null;
 	case "action":
 		if (!state.action) return { text: "Choose what to do." };
@@ -1642,20 +1638,20 @@ function problem(step, card) {
 		// (and the Migration Assistant's files from the old card, migration.js)
 		const bios = biosPicks().length > 0 || pico8Sends() || pmSends() || cardArtList().length > 0 || avPicks().length > 0 || cardWaits || !!migrationSend()
 			|| state.action === "games" && barePicks(card, []).length > 0;
-		// (Update card: adding is optional, nothing added a plain update)
-		const optional = gamesWithUpdate(card) || !!state.install;
+		// (ZyperOS installing or installed: nothing has to be added)
+		const optional = !!state.install;
 		if (g.scanning) return { text: "Indexing games…" };
 		if (avLooking()) return { text: "Indexing audio and video…" };
 		if (state.av.error) return { text: sentence(state.av.error), warn: true };
 		if (g.error) return { text: sentence(g.error), warn: true };
 		if (!g.paths.length) return bios || optional ? null : { text: g.view === "card" ? "Change or add a file to continue" : "Add files to get started" };
 		if (!g.scan) return { text: "Looking for games." };
-		if (!g.scan.games.length) return bios || optional ? null : { text: "No games were found there. Add another folder.", warn: true };
+		if (!g.scan.games.length) return bios || optional ? null : AV_KINDS.some((k) => state.av.items[k].length) ? { text: "Select the files to add." } : { text: "No games were found there. Add another folder.", warn: true };
 		if (!picked().length) return bios || optional ? null : { text: "Select the games to add." };
 		const unsure = picked().find((x) => !x.tag);
 		if (unsure) return { text: "Choose a shelf for " + unsure.name + ", or deselect it.", warn: true };
-		if (g.mediaLooking) return { text: state.basic ? "Still finding box art and videos." : "Still finding covers and videos. You can select games meanwhile." };
-		if (g.mediaError) return { text: "Covers and videos could not be found: " + sentence(g.mediaError) + " Turn them off to continue without them.", warn: true };
+		if (g.mediaLooking) return { text: state.basic ? "Still finding box art and videos." : "Still finding box art and videos. You can select games meanwhile." };
+		if (g.mediaError) return { text: "Box art and videos could not be found: " + sentence(g.mediaError) + " Turn them off to continue without them.", warn: true };
 		return null;
 	}
 	case "compress":
@@ -1721,6 +1717,10 @@ function lockedTo(f) {
 	return gamesFirst() && state.install && state.install.how !== "failed" ? f.indexOf("review") : -1;
 }
 function go(step) {
+	go.to = step;
+	try { goTo(step); } finally { go.to = null; }
+}
+function goTo(step) {
 	if (state.opening) return;
 	if (gamesFirst() && state.screen === "main") {
 		const f = flow(selected());
@@ -1734,11 +1734,15 @@ function go(step) {
 	// On from the handheld page: its image downloads (prefetchSync)
 	if (FLOW.indexOf(step) > FLOW.indexOf("device")) state.deviceOk = state.device;
 	if (state.step !== step) logPage("step: " + step);
+	// (a new visit from the steps before Add Files starts on Games; back from a page after it, the tab stays)
+	const anew = step === "games" && FLOW.indexOf(state.step) < FLOW.indexOf("games") && FLOW.includes(state.step);
+	if (anew) state.games.view = "add";
 	state.step = step;
 	if (step === "games" && state.games.paths.length && !state.games.scan && !state.games.scanning) scanGames();
 	state.reached = Math.max(state.reached, FLOW.indexOf(step));
 	state.eraseFor = null;
 	render();
+	if (anew && window.__mkTabGo) window.__mkTabGo("games");
 	$("main").scrollTop = 0;
 	const first = document.querySelector(`.step[data-step="${step}"] button:not(:disabled):not([hidden])`);
 	if (first && document.activeElement && document.activeElement.id !== "next" && document.activeElement.id !== "back") first.focus({ preventScroll: true });
@@ -1751,14 +1755,14 @@ function next() {
 	// The image file still being read: on once it is (useImage)
 	if (stop && stop.reading) { state.nextAfterRead = true; return render(); }
 	if (stop) return;
+	if (state.step === "review" && state.action === "update") { sfx("warn"); return updateAsk(card); }
 	if (state.step === "review" || (state.step === "summary" && !state.install)) { sfx("next"); return begin(); }
 	// (Compress as Add Files leaves it: go())
 	if (state.step === "games") state.games.compressIds = [];
 	const f = flow(card);
 	const i = f.indexOf(state.step);
-	// New Install: the last page's Save to Card. With no Review in front of it (Advanced's Compression Settings;
-	// Easy's last page is its Review), asked first in a window of what's written (the user, 2026-12-21)
-	if (state.install && i + 1 >= f.length) { sfx("next"); return state.step === "summary" ? copyFiles() : saveAsk(); }
+	// New Install: the last page's Save to Card
+	if (state.install && i + 1 >= f.length) { sfx("next"); return copyFiles(); }
 	if (i < 0 || i + 1 >= f.length) return;
 	// on to the erase's warning: a bonk, not a chime
 	sfx(f[i + 1] === "review" && state.action === "fresh" ? "warn" : "next");
@@ -1797,8 +1801,7 @@ const HEADS = {
 		: state.release && state.devices && !state.devices.includes(state.device)
 			? "The latest release has no card image for " + THE[state.device] + ": choose an image file for it."
 			: null],
-	games: () => state.basic ? ["Choose Your Files", null] : ["Add Files", gamesWithUpdate() ? "Optional. Add the folders your games and BIOS files are in, or choose Review to update without them."
-		: "Add the folders your games and BIOS files are in. Each game is copied to its system's shelf, and each BIOS file to the card's Bios folder."],
+	games: () => state.basic ? ["Choose Your Files", null] : ["Add Files", "Add the folders your games and BIOS files are in. Each game is copied to its system's shelf, and each BIOS file to the card's Bios folder."],
 	compress: () => ["Compression Settings", null],
 	summary: () => ["Review", null],
 	review: () => ["Review", null],
@@ -1990,7 +1993,7 @@ function renderNow() {
 	// (to the erase, which has its own button there: nothing is erased by this one)
 	const toErase = state.action === "fresh" && !state.install && (to === "review" || to === "source" && !!window.zSourceSaid && window.zSourceSaid());
 	if (toErase) nextB.dataset.nextTip = "Next page: Erase and install. Nothing is erased yet.";
-	footLabel(nextB, writes || toErase && "Next" || (f[at + 1] && trackName(f[at + 1])) || (state.install ? saveNothing() ? "Finish" : "Save to Card" : "Next"), 1);
+	footLabel(nextB, writes || toErase && "Erase and Install" || (f[at + 1] && trackName(f[at + 1])) || (state.install ? saveNothing() ? "Finish" : "Save to Card" : "Next"), 1);
 	saveAt.here = !!writes; saveAt.name = writes || saveName();
 	chipsSync();
 	nextB.classList.toggle("erase", review && state.action === "fresh");
@@ -2135,7 +2138,7 @@ function statusJobs() {
 				: { state: "down", label: "Compressing ·", pct, frac: f, title: "Compressing " + plural(making, "game", "games") + " · " + pct + "." }) });
 		}
 		const f = copyWhole(), pct = Math.floor(f * 100) + "%";
-		jobs.push({ key: "copy", state: "down", label: "Copying ·", pct, frac: f, title: "Copying to the card: games, then covers and videos and audio · " + pct + "." });
+		jobs.push({ key: "copy", state: "down", label: "Copying ·", pct, frac: f, title: "Copying to the card: games, then box art, videos and audio · " + pct + "." });
 	}
 	// The added folders looked through: turning while its files are found
 	// (how many there are isn't known), then filling as its games are read,
@@ -2378,14 +2381,15 @@ function renderTrack(card) {
 // Three facts under each handheld's name on the Handheld step, the installer's
 // own (the site's list had them until zyperos.com's home page was redone)
 const HERO_FACTS = {
-	"pixel2": [{"value": "2", "unit": "seconds", "label": "From power to play", "note": true}, {"value": "45", "label": "Systems to explore"}, {"value": "2", "label": "Players. One handheld."}],
-	"brick": [{"value": "45", "label": "Systems to explore", "note": true}, {"value": "Wi-Fi", "label": "Built into the Brick"}, {"value": "0", "label": "Writes to the Brick's own storage"}],
-	"smartpro": [{"value": "45", "label": "Systems to explore", "note": true}, {"value": "16:9", "label": "Widescreen ratio"}, {"value": "2", "label": "Analog sticks"}],
-	"r36s": [{"value": "Growing", "label": "Support for R36S clone boards"}, {"value": "45", "label": "Systems on its shelves", "note": true}, {"value": "2", "label": "Sticks in your games, L3 and R3 too"}],
-	"g350": [{"value": "0", "label": "Closed files on its card"}, {"value": "45", "label": "Systems on its shelves", "note": true}, {"value": "2", "label": "Sticks, plus rumble"}],
-	"smartpros": [{"value": "45", "label": "Systems on its shelves", "note": true}, {"value": "16:9", "label": "Widescreen ratio"}, {"value": "2", "label": "Analog sticks, L3 and R3 too"}],
-	"rgb20s": [{"value": "0", "label": "Closed files on its card"}, {"value": "45", "label": "Systems on its shelves", "note": true}, {"value": "2", "label": "Sticks, plus rumble"}],
-	"brickpro": [{"value": "45", "label": "Systems to explore", "note": true}, {"value": "2", "label": "Sticks, with L3, R3 and HOME"}, {"value": "0", "label": "Writes to the Brick Pro's own storage"}]
+	"pixel2": [{"value": "2 seconds", "label": "From power on to play"}, {"value": "45", "label": "Game systems"}, {"value": "2", "label": "Players on one handheld"}],
+	"brick": [{"value": "45", "label": "Game systems"}, {"value": "Wi-Fi", "label": "Built in"}, {"value": "Card only", "label": "Internal storage is not modified"}],
+	"smartpro": [{"value": "45", "label": "Game systems"}, {"value": "16:9", "label": "Wide screen"}, {"value": "2", "label": "Analog sticks"}],
+	"smartpros": [{"value": "45", "label": "Game systems"}, {"value": "16:9", "label": "Wide screen"}, {"value": "2", "label": "Analog sticks"}],
+	"r36s": [{"value": "45", "label": "Game systems"}, {"value": "2", "label": "Analog sticks"}, {"value": "Clones", "label": "Many clones of the R36 Family work too"}],
+	"g350": [{"value": "45", "label": "Game systems"}, {"value": "2", "label": "Analog sticks"}, {"value": "Rumble", "label": "Built in"}],
+	"rgb20s": [{"value": "45", "label": "Game systems"}, {"value": "2", "label": "Analog sticks"}, {"value": "Rumble", "label": "Built in"}],
+	"brickpro": [{"value": "45", "label": "Game systems"}, {"value": "2", "label": "Analog sticks"}, {"value": "Card only", "label": "Internal storage is not modified"}],
+	"rg35xxsp": [{"value": "45", "label": "Game systems"}, {"value": "Clamshell", "label": "Closes over the screen"}, {"value": "Wi-Fi", "label": "Built in"}]
 };
 
 // The chosen handheld, large, with its facts (HERO_FACTS)
@@ -2408,7 +2412,7 @@ function renderHero() {
 	$("hero-facts").replaceChildren(...(HERO_FACTS[d.id] || []).map((f) => {
 		const div = document.createElement("div");
 		const b = document.createElement("b");
-		b.textContent = f.value + (f.unit ? " " + f.unit : "");
+		b.textContent = f.value;
 		div.append(b, f.label);
 		return div;
 	}));
@@ -2568,7 +2572,7 @@ function renderCards() {
 	const r = resuming();
 	$("no-card-title").textContent = r ? "Insert the card from your last session" : state.listed ? "Insert the card in this computer" : "Looking for cards";
 	$("no-card-what").textContent = r ? sessionCardName(r.card) + ". Your last session resumes once it's in."
-		: state.listed ? "Zyper's bringing it over. It shows up here by itself. Only removable cards and drives are listed."
+		: state.listed ? CARD_WAIT
 		: "Asking this computer for its removable disks.";
 	renderCardSay();
 }
@@ -2642,7 +2646,7 @@ function renderAction(card) {
 	const up = row("update");
 	up.hidden = flash;
 	up.disabled = flash || !!blocked;
-	$("update-what").textContent = blocked || "Updates ZyperOS and keeps everything on the card. Can also copy games and files.";
+	$("update-what").textContent = blocked || "Updates ZyperOS and keeps everything on the card.";
 	row("fresh").hidden = flash;
 	row("fresh").disabled = flash;
 	row("drive").hidden = !flash;
@@ -2966,6 +2970,7 @@ function restoredAs(step) {
 function renderReview(card) {
 	if (state.step === "review" && $("games-ask").parentElement.closest(".step").dataset.step !== "review") $("review-ask-home").after($("games-ask"));
 	if (state.step !== "review") return;
+	if (updateAsk.el && (!card || card.id !== updateAsk.card)) updateAskShut();
 	for (const id of ["summary", "review-box", "review-hint", "review-left"]) $(id).hidden = !card;
 	if (!card) {
 		$("review-name").textContent = "The card is not there anymore";
@@ -2976,7 +2981,6 @@ function renderReview(card) {
 	const action = state.action;
 	const fresh = action === "fresh";
 	const drive = action === "drive";
-	const games = action === "games";
 	const plan = planFor(card);
 	// The card with its reader; under it, what's on it before this
 	$("review-name").textContent = cardFull(card);
@@ -2988,56 +2992,19 @@ function renderReview(card) {
 		["device", "Handheld", DEVICE[state.device] + (plan.keep ? " · " + (PANELS[state.device] ? "Panel" : "Board") + ": the card's own" + (plan.board ? ", " + boardLabel(plan.board) : "")
 			: plan.board ? " · " + boardLabel(plan.board) : "")
 			+ (plan.motor ? " · rumble motor added" : "")],
-		["action", "What to do", games ? "Add games and files" : fresh ? "New Install"
+		["action", "What to do", fresh ? "New Install"
 			: drive ? "Update over Flash Drive" : "Update"],
 	];
 	if (fresh) rows.push(["setup", "Games", plan.later ? "Later" : "Now"]);
-	const av = plan.audio || [];
-	// (the ones copied: those the card has are in their own row, below)
-	const going = fresh || state.games.thereDo === "overwrite" || !plan.games ? plan.games || [] : plan.games.filter((x) => !(x.game && x.game.card && x.game.card !== "new"));
-	if ((games || plan.gamesNow) && (plan.games.length || av.length)) rows.push(["files", "Files", [going.length && gamesN(going.length) + " · " + size(going.reduce((n, x) => n + x.bytes, 0)),
-		av.length && plural(av.length, "audio or video file", "audio and video files") + " · " + size(avBytes(av))].filter(Boolean).join(", ") || "None: the card has them"]);
-	// Add games and files: how they're compressed, checked and kept, each
-	// changed here (Verify and Compressed files by their menus)
-	if (games && (plan.games.length || av.length)) {
-		const can = pickedConvertible().length || av.some((p) => p.to || p.fit);
-		// (menu music the menu can't play is converted, compression on or off: a row of its own, not compression)
-		const menuConv = av.filter((p) => p.kind === "menu" && p.to).length;
-		const avMade = av.filter((p) => (p.to || p.fit) && p.kind !== "menu").length;
-		const said = [plan.made && plan.made + " of " + gamesN(plan.games.length), avMade && avMade + " of " + plural(av.length, "audio or video file", "audio and video files")].filter(Boolean).join(", ");
-		rows.push([can ? "compress" : null, "Compression", said || "None"]);
-		if (menuConv) rows.push(["compress", "Menu music", plural(menuConv, "file", "files") + " converted, so the menu plays " + (menuConv === 1 ? "it" : "them")]);
-		rows.push(["menu:verify", "Verify", state.games.checkCopies ? "On (slower)" : "Off"]);
-	}
-	// the games the card has already: skipped or replaced, said here, not asked game by game once Save to Card is
-	// clicked (the user, 2026-12-21)
-	const there = games || plan.gamesNow ? thereCount(plan) : 0;
-	if (there) rows.push(["menu:there", "On the card", gamesN(there) + " · " + (state.games.thereDo === "overwrite" ? "Replace" : "Skip")]);
-	// (as the other Review says them, with why on Add Files)
-	const cant = games || plan.gamesNow ? cantAdd().length + AV_KINDS.reduce((n, k) => n + avWont(k).length, 0) : 0;
-	if (cant) rows.push(["games", "Cannot be copied", plural(cant, "file", "files")]);
-	const none = games || plan.gamesNow ? notSupported() : [];
-	if (none.length) rows.push(["games", "Not supported", namesOf(none.map((x) => x.name)) + " · " + notSupportedN(none)]);
-	const bios = games || plan.gamesNow ? biosPicks() : [];
-	const artN = games ? artCopied() : 0, cardArtN = games ? cardArtList().length : 0;
-	if (artN + cardArtN) rows.push(["games", "Box art", "Downloaded for " + gamesN(artN + cardArtN)]);
-	if (bios.length) rows.push(["games", "BIOS files", bios.length > 2 ? plural(bios.length, "file", "files") : bios.map((b) => b.path.split("/").pop()).join(", ")]);
-	// PICO-8 and PortMaster added on Add Files, each its own box
-	const p8Now = (games || plan.gamesNow) && (plan.pico8 || plan.gamesPico8);
-	if (p8Now) rows.push(["games", "PICO-8", (plan.pico8 || plan.gamesPico8).version || "Your zip"]);
-	if ((games || plan.gamesNow) && (plan.gamesNow ? plan.gamesPm : plan.portmaster))
-		rows.push(["games", "PortMaster", state.pmRelease ? state.pmRelease.version : "Latest"]);
 	// The handheld's own Update Channel picks it: nothing to change here
 	if (drive) rows.push([null, "ZyperOS", "ZyperOS " + driveVersion(card) + ", from GitHub · " + channel(card.handheld) + " channel"]);
-	else if (!games) rows.push(["source", "ZyperOS", state.source === "file" && state.image
+	else rows.push(["source", "ZyperOS", state.source === "file" && state.image
 		? state.image.name + (state.image.checksum ? "" : ", no SHA256SUMS beside it") : "Latest release " + (state.release || "")]);
 	// Two to a line, each its label, value and Change on one line, the values
 	// lined up; ZyperOS (an image file's name can be long) across both,
 	// last, and so the last of an odd number
-	// (Files and Compressed files across both too, in their places)
-	const wideRow = (r) => r[0] === "source" || r[0] === "files" || r[0] === "menu:keep" || (r[0] === null && r[1] !== "Compression");
-	const last = (r) => r[0] === "source" || (r[0] === null && r[1] !== "Compression");
-	const order = ["device", "action", "setup", "files", "compress", null, "menu:verify", "menu:there", "games", "menu:keep"];
+	const wideRow = (r) => r[0] === "source" || r[0] === null, last = wideRow;
+	const order = ["device", "action", "setup"];
 	rows.sort((a, b) => last(a) - last(b) || order.indexOf(a[0]) - order.indexOf(b[0]));
 	// A half with no other beside it (an odd run between wide ones) is wide
 	const alone = new Set();
@@ -3065,72 +3032,31 @@ function renderReview(card) {
 		const change = document.createElement("button");
 		change.className = "link";
 		change.type = "button";
-		if (step && step.startsWith("menu:")) change.dataset.menu = step.slice(5);
-		else change.dataset.goto = step === "files" ? "games" : step;
-		const why = key === "Cannot be copied";	// (the list with each one's reason is on Add Files)
-		change.textContent = why ? "Why?" : "Change";
-		change.setAttribute("aria-label", why ? "Why they cannot be copied" : "Change " + key.toLowerCase());
+		change.dataset.goto = step;
+		change.textContent = "Change";
+		change.setAttribute("aria-label", "Change " + key.toLowerCase());
 		change.hidden = !step;
 		r.append(k, v, change);
 		return r;
 	}));
 	if (sum.dataset.key !== key) { sum.dataset.key = key; fitSummary(); }
 
-	const yours = plan.pico8 ? "Your " + p8(plan.pico8.version) : "";
-	const pmLine = plan.portmaster ? "PortMaster's full installer, " + pmSize() + ", is copied to " + PM_FOLDER + "." : "";
-	// Add games now, and Update card: what is done, in order
-	const p8Later = plan.gamesPico8, pmLater = plan.gamesPm;
-	const copyStep = !plan.gamesNow ? ""
-		: plan.games.length ? "Copy " + gamesN(plan.games.length)
-		: "Copy " + [bios.length && plural(bios.length, "BIOS file", "BIOS files"), p8Later && "PICO-8", pmLater && "PortMaster"].filter(Boolean).join(" and ");
-	const steps = (first) => ({ steps: [first, plan.gamesNow && plan.made ? "Compress " + gamesN(plan.made) : "", copyStep] });
-	// Update card where nothing can be copied with it: why, and when
-	const noAdd = action === "update" && !!card.device && !card.flash_drive && !gamesWithUpdate(card)
-		? (!card.started ? "Games can be copied after the card's first start, with Add games and files."
-			: "Games cannot be copied: this computer cannot see the card's ZYPEROS partition. Remove the card and insert it again to copy them in this update.")
-		: "";
 	const has = contents(card);
-	const unchanged = ["Nothing else on the card changes.", "No password is asked."];
 	// What happens, one sentence a line, in small groups; a warning ({ warn })
 	// on its own line in the warning color
-	const resumed = games && state.session.resume && state.session.resume.carry ? state.session.resume : null;
-	const groups = games
-		? [
-			resumed ? ["Continuing from your last session: " + (resumed.done ? gamesN(resumed.done) + " were copied to the card before it stopped, and " : "")
-				+ gamesN(plan.games.length) + (plan.games.length === 1 ? " is" : " are") + " left to add."] : [],
-			plan.made ? [gamesN(plan.made) + (plan.made === 1 ? " is" : " are") + " compressed on this computer" + (plan.made < plan.games.length ? ", while the others are copied." : ", each copied once it's done."),
-				plan.keepDir ? "" : ""] : [],
-			plan.zips ? [gamesN(plan.zips) + " in .7z files " + (plan.zips === 1 ? "is" : "are") + " repacked as .zip, which ZyperOS opens."] : [],
-			plan.games.length ? ["Each game is copied to its system's folder in Roms/ on the card.",
-				state.games.checkCopies ? "Each is read back and compared before it is put in place." : "",
-				resumed || !thereCount(plan) ? "" : state.games.thereDo === "overwrite" ? "Games already on the card are replaced." : "Games already on the card are skipped."] : [],
-			bios.length ? [(bios.length === 1 ? "The BIOS file is" : "The BIOS files are") + " copied to the card's Bios folder."] : [],
-			artN + cardArtN ? [artN ? "Box art for " + gamesN(artN) + " is downloaded and copied with them." : "",
-				cardArtN ? "Box art for " + gamesN(cardArtN) + " already on the card is downloaded and put beside them." : "",
-				[...state.games.art.dl.values()].some((d) => d.st === "regot") ? "Downloaded box art replaces the box art those games had." : ""] : [],
-			[plan.pico8 ? yours + " is copied to Bios/PICO-8." : "", pmLine],
-			unchanged,
-		]
-		: drive
+	const groups = drive
 		? [["Copies the " + ["ZyperOS", driveVersion(card)].filter(Boolean).join(" ") + " update to the handheld.", "Keeps the games, music and saves on the card."]]
 		: fresh
 			// The warning alone, with its checkbox
 			? [[{ warn: "Erases everything on the card" + (has.length ? ", including " + has.join(", ") : "") + "." }]]
-			// (one step alone needs no list)
-			: [["Keeps the games, music and saves on the card.", noAdd],
-				plan.gamesNow ? [steps("Update ZyperOS")] : []];
+			: [["Keeps the games, music and saves on the card."]];
 	// What was chosen that can't go on this card, and why: above the box,
 	// which says only what happens
 	const left = [];
-	// A BIOS file the games selected need, neither on the card nor going
-	// on it (Add Files' BIOS panel says "Missing")
-	if (games || plan.gamesNow) for (const x of biosLeftSaid()) left.push({ warn: x });
 	// An update to a release older than the card's (an image file says no
 	// version: not known)
-	if (!drive && !games && !fresh && state.source !== "file" && state.release && card.version && older(state.release, card.version))
+	if (!drive && !fresh && state.source !== "file" && state.release && card.version && older(state.release, card.version))
 		left.push({ warn: "ZyperOS " + state.release + " is older than the card's ZyperOS " + card.version + "." });
-	if (!fresh && !games && card.started && !card.volume && !pico8Ok() && !pmWanted())
-		left.push({ warn: "PICO-8 and PortMaster cannot be added now: " + lower(NOT_MOUNTED) });
 	state.games.overSaid = null;
 	$("review-left").hidden = !left.length;
 	$("review-left").replaceChildren(...left.map((x) => {
@@ -3140,13 +3066,6 @@ function renderReview(card) {
 		return p;
 	}));
 	$("review-what").replaceChildren(...groups.map((g) => g.filter(Boolean)).filter((g) => g.length).map((g) => {
-		// (numbered steps, each a line)
-		if (g[0].steps) {
-			const ol = document.createElement("ol");
-			ol.className = "review-steps";
-			ol.append(...g[0].steps.filter(Boolean).map((t) => { const li = document.createElement("li"); li.textContent = t; return li; }));
-			return ol;
-		}
 		const para = document.createElement("p");
 		para.append(...g.map((line) => {
 			const l = document.createElement("span");
@@ -3160,9 +3079,6 @@ function renderReview(card) {
 	$("erase-row").hidden = !fresh;
 	$("verify-data-row").hidden = !fresh;
 	$("verify-data").checked = state.verifyData;
-	// (Add games and files: Verify is a row of its own above)
-	$("check-row").hidden = true;
-	$("review-box").hidden = games;
 	$("erase-check").checked = fresh && state.eraseFor === eraseKey(card);
 	// (pulsing in red until it's selected)
 	$("review-box").classList.toggle("arm", fresh && !$("erase-check").checked);
@@ -3170,10 +3086,10 @@ function renderReview(card) {
 	// a New Install with its games now: ZyperOS is written first, and the steps before can't be changed after
 	$("erase-lock").hidden = !gamesFirst();
 	renderReviewDl();
-	$("review-hint").textContent = drive || games ? "" : gamesFirst()
+	$("review-hint").textContent = drive ? "" : gamesFirst()
 		? "Next: Add Files while ZyperOS installs. Your computer may ask for your password or fingerprint."
 		: "Your computer may ask for your password or fingerprint.";
-	$("review-hint").hidden = drive || games;
+	$("review-hint").hidden = drive;
 }
 
 // The version Update over Flash Drive copies, once GitHub has said it
@@ -3208,7 +3124,7 @@ function planFor(card) {
 		later: action === "fresh" && state.setup === "later",
 		// Add games now, and Update card with anything added: sent once
 		// ZyperOS is on
-		...(gamesFirst() || (gamesWithUpdate(card) && anyAdded()) ? gamesPlan() : {}) };
+		...(gamesFirst() ? gamesPlan() : {}) };
 }
 
 // The games part of a job: those selected, and how they are made
@@ -3332,6 +3248,7 @@ function biosNeededNow() {
 // Every BIOS the installer knows, and those on the card: the look's, else
 // bios_info's, asked for the card chosen (the panel works with no game
 // folder looked through)
+window.zBiosKnown = () => biosKnown();
 function biosKnown() {
 	const g = state.games, card = gamesCard(), id = card ? card.id : null;
 	if (g.biosInfoFor !== id) {
@@ -4532,7 +4449,7 @@ const BASIC_ICON = {
 };
 // Review's rows: Add Files' pixel icons (px/, tools/design-files.py), at
 // 20 px, one pixel a cell; the line mark for a row with none (PICO-8, PortMaster)
-const SUM_PX = { games: "cart", bios: "bios", music: "songs", menu: "menu-music", books: "audiobook", videos: "video", art: "boxart", compress: "compress" };
+const SUM_PX = { games: "cart", bios: "bios", music: "songs", menu: "menu-music", books: "audiobook", videos: "video", art: "boxart", compress: "compress", verify: "verify", card: "sdcard" };
 function sumIcon(k) {
 	if (!SUM_PX[k]) return basicIcon(k);
 	return h("img", { class: "px sum-px", src: "px/" + SUM_PX[k] + ".png", width: 20, height: 20, alt: "" });
@@ -4672,57 +4589,65 @@ $("basic-tiles").addEventListener("click", (e) => {
 });
 $("basic-art").addEventListener("change", (e) => { state.games.dlArt = e.target.checked; render(); });
 
-// Basic's Review: each kind of file copied, with its folders and total;
-// the games the card has, skipped; then what can't be copied, a line per
-// system, Why? opening its files and the reasons
+// The files' Review, Easy's and Advanced's: a row for each kind of file copied, by its name on Add Files, with its folders
+// and size, and a Change to where it was chosen; in Advanced, how they're compressed and checked too. Last, one line for
+// the files left out, its button opening them with the reasons
 function renderSummary(card) {
 	if (state.step !== "summary") return;
 	// The questions before the copy (askGames: the card's room), asked here
 	const ask = $("games-ask"), sec = document.querySelector('.step[data-step="summary"]');
 	if (ask.parentElement !== sec) sec.append(ask);
 	const g = state.games;
-	const on = picked().filter((x) => x.game.card !== "same");
+	const on = picked().filter((x) => gamesFirst() || g.thereDo === "overwrite" ? x.game.card !== "same" : x.game.card === "new");
 	const rows = [];
-	const row = (k, name, what, total) => [k, name, what, total];
-	if (on.length) rows.push(row("games", "Games", g.paths.filter((p) => basicGamesIn(p)[0]).map(lastPart).join(", "),
-		gamesN(on.length) + " · " + size(on.reduce((n, x) => n + x.bytes, 0))));
+	// (its picture, name, what it is, more under that, its size, where Change goes)
+	const row = (k, name, what, more, total, to) => rows.push([k, name, what, more, total, to]);
+	if (on.length) row("games", "Games", gamesN(on.length), g.paths.filter((p) => basicGamesIn(p)[0]).map(lastPart).join(", "),
+		size(on.reduce((n, x) => n + x.bytes, 0)), "tab:games");
+	// (the ones the card has: skipped or replaced, said here, not asked game by game)
+	const there = card && !gamesFirst() ? addable().filter((x) => x.card !== "new" && !g.on.has(x.id)).length : 0;
+	const asked = !gamesFirst() ? thereCount(planFor(card)) : 0;
 	const picks = new Set(biosPicks().map((b) => b.path));
 	const bios = biosAllFound().filter((f) => picks.has(f.path));
-	if (bios.length) rows.push(row("bios", "BIOS", [...new Set(bios.map((f) => lastPart(dirOf(f.path))))].join(", "),
-		plural(bios.length, "file", "files") + " · " + size(bios.reduce((n, f) => n + f.bytes, 0))));
+	if (bios.length) row("bios", "BIOS files", bios.length > 2 ? plural(bios.length, "file", "files") : bios.map((f) => lastPart(f.path)).join(", "),
+		[...new Set(bios.map((f) => lastPart(dirOf(f.path))))].join(", "), size(bios.reduce((n, f) => n + f.bytes, 0)), "tab:bios");
 	for (const k of AV_KINDS) {
 		const on = avPicks().filter((p) => p.kind === k);
-		if (on.length) rows.push(row(k, AV_NAME[k], state.av.paths[k].filter((p) => avItems(k).some((it) => it.source === p && it.tracks.some((t) => avOn(k, it, t)))).map(lastPart).join(", "),
-			avUnit(k, on.length) + " · " + size(avBytes(on)) + avMade(k)));
+		if (on.length) row(k, k === "music" ? "Songs" : AV_NAME[k], avUnit(k, on.length) + avMade(k),
+			state.av.paths[k].filter((p) => avItems(k).some((it) => it.source === p && it.tracks.some((t) => avOn(k, it, t)))).map(lastPart).join(", "), size(avBytes(on)), "tab:av");
 	}
-	for (const x of extraRows()) rows.push(row(x.key === "pm" ? "pm" : "pico8", x.name, x.key === "pm" ? "For use without Wi-Fi" : state.pico8 ? lastPart(state.pico8.path) : "", x.bytes ? size(x.bytes) : ""));
-	if (on.length) {
-		const m = mediaOf();
-		const found = m.covers + m.videos > 0;
-		rows.push(row("art", "Box art", (found ? "Found beside the games" : "None found beside the games"),
-			found ? size(mediaBytes()) : ""));
+	for (const x of extraRows()) row(x.key === "pm" ? "pm" : "pico8", x.name, x.key === "pm" ? "For use without Wi-Fi" : state.pico8 ? lastPart(state.pico8.path) : "", "", x.bytes ? size(x.bytes) : "", "tab:games");
+	// Artwork: what the computer has with the files, and what is downloaded, each kind by its name
+	const m = mediaOf(), dl = window.zArtNeeds ? window.zArtNeeds() : [], got = g.dlArt ? 0 : artCopied(), kinds = (l) => l.filter(([n]) => n).map(([n, a, b]) => n.toLocaleString() + " " + (n === 1 ? a : b)).join(" · ");
+	const mine = m.covers + m.videos > 0, dls = dl.reduce((n, [c]) => n + c, 0);
+	if (on.length || dls) {
+		const time = dls && ssOn() ? artLacks().length : 0;
+		row("art", "Artwork", dls ? kinds(dl) : mine ? "From this computer" : got ? "Downloaded for " + gamesN(got) : "None",
+			dls ? "Downloaded while copying" + (time ? ", " + zSrc.long(5 * time) : "") + ". Where there are several matches, the first is used." + (mine ? " The rest is from this computer." : "") : "",
+			mine ? size(mediaBytes()) : "", "tab:media");
 	}
+	if (asked && g.thereDo === "overwrite") row("card", "On the card", gamesN(asked), "Replaced", "", "menu:there");
+	else if (asked + there) row("card", "On the card", gamesN(asked + there), "Skipped", "", asked ? "menu:there" : "");
 	const comp = window.zCompSaid();
-	if (comp) rows.push(row("compress", "Compression", comp[0], comp[1]));
+	if (!state.basic && (on.length || avPicks().length)) row("compress", "Compression", comp ? comp[0] : window.zCompressOn() ? "Nothing to compress" : "Off", "", comp ? comp[1] : "", pickedConvertible().length || avPicks().length ? "compress" : "");
+	else if (comp) row("compress", "Compression", comp[0], "", comp[1], "tab:games");
+	if (!state.basic && rows.length) row("verify", "Verify", g.checkCopies ? "On (slower)" : "Off", "", "", "menu:verify");
 	// (the games' folders, as Restore last session filled them in: a Restored tag, until they're changed)
-	for (const r of rows) r[4] = r[0] === "games" && restoredAs("files");
+	for (const r of rows) r[6] = r[0] === "games" && restoredAs("files");
 	const t = $("sum-table"), tk = JSON.stringify(rows);
 	if (t.dataset.key !== tk) {
 		t.dataset.key = tk;
-		t.replaceChildren(...rows.map(([k, name, what, total, restored]) => h("div", { class: "sum-row" },
+		t.replaceChildren(...rows.map(([k, name, what, more, total, to, restored]) => h("div", { class: "sum-row" },
 			h("span", { class: "sum-k" }, sumIcon(k), name, restored ? h("span", { class: "tag-restored", text: "Restored", title: "From your last session" }) : false),
-			h("span", { class: "sum-v", text: what, title: what }), h("span", { class: "sum-s", text: total }))));
+			h("span", { class: "sum-v two" }, h("b", { text: what }), more ? h("small", { text: more, title: more }) : false), h("span", { class: "sum-s", text: total }),
+			to ? h("button", { type: "button", class: "link", "aria-label": "Change " + name.toLowerCase(), text: "Change", ...(to.startsWith("menu:") ? { "data-menu": to.slice(5) } : { "data-sum-go": to }) }) : h("span"))));
 	}
-	// Add games and files: those the card has already
-	const there = card && !gamesFirst() ? addable().filter((x) => x.card !== "new" && !g.on.has(x.id)).length : 0;
-	$("sum-skip").hidden = !there;
-	$("sum-skip").textContent = there ? there.toLocaleString() + " already on the card, skipped" : "";
-	const none = notSupported();
-	$("sum-none").hidden = !none.length;
-	$("sum-none").textContent = none.length ? notSupportedN(none) + " not supported: " + namesOf(none.map((x) => x.name)) : "";
+	// (the card's own waiting changes, their rows after these: addfiles.js)
+	if (window.zRvDraw) window.zRvDraw();
 	// What can't be copied, by system: none found, or the system's
-	// (and the audio and video files that won't play in their part)
+	// (and the audio and video files that won't play in their part). A game that was selected and refused is said by itself
 	const left = [...cantAdd(), ...AV_KINDS.flatMap((k) => avWont(k).map(([name, why, path]) => ({ name, why, path, part: AV_NAME[k] })))];
+	const bad = left.filter((x) => x.tag), none = notSupported();
 	const by = new Map();
 	for (const x of left) {
 		// (a file the look left out says no system: "Other files")
@@ -4731,17 +4656,30 @@ function renderSummary(card) {
 		by.get(sys).push(x);
 	}
 	const open = (renderSummary.open ||= new Set());
-	$("cant-h").hidden = $("cant").hidden = !left.length;
-	$("cant-n").textContent = plural(left.length, "file", "files");
-	const ck = JSON.stringify([left, [...open]]);
+	$("cant-h").hidden = !bad.length;
+	$("cant-n").textContent = gamesN(bad.length);
+	const rest = left.length - bad.length + none.reduce((n, x) => n + x.n, 0), all = open.has("");
+	$("sum-left").hidden = !rest;
+	if (rest) {
+		$("sum-left-n").textContent = "Left out: " + rest.toLocaleString() + (rest === 1 ? " other file" : " other files") + " in the " + (g.paths.length > 1 ? "folders" : "folder") + " that ZyperOS cannot use";
+		$("sum-left-b").textContent = all ? "Hide" : "Which files?";
+		$("sum-left-b").setAttribute("aria-expanded", String(all));
+	}
+	const shown = [...by].filter(([, files]) => all || files.some((x) => x.tag)), more = all ? none : [];
+	$("cant").hidden = !shown.length && !more.length;
+	// (under the line whose button opened it, or under what was refused)
+	if (all) $("sum-left").after($("cant")); else $("cant-h").after($("cant"));
+	const ck = JSON.stringify([left, none, [...open]]);
 	if ($("cant").dataset.key === ck) return;
 	$("cant").dataset.key = ck;
-	$("cant").replaceChildren(...[...by].map(([sys, files]) => h("div", { class: "cant-row", "data-fold": sys },
+	$("cant").replaceChildren(...shown.map(([sys, files]) => h("div", { class: "cant-row", "data-fold": sys },
 		h("div", { class: "cant-head" }, h("b", { text: sys }), h("span", { text: plural(files.length, "file", "files") }),
 			h("button", { type: "button", class: "cant-why", "data-sys": sys, "aria-expanded": String(open.has(sys)), text: open.has(sys) ? "Hide" : "Why?" })),
 		h("div", { class: "cant-files", hidden: !open.has(sys) }, files.map((f) => h("div", { class: "cant-file", "data-fold": sys + "\n" + (f.path || f.name) },
 			h("span", { class: "cant-n", text: f.name, title: f.path }), h("span", { class: "cant-w", text: sentence(f.why.charAt(0).toUpperCase() + f.why.slice(1)) }),
-			h("span", { class: "cant-fix", text: "Fix on your computer" })))))));
+			h("span", { class: "cant-fix", text: "Fix on your computer" })))))),
+		...more.map((x) => h("div", { class: "cant-row", "data-fold": x.name }, h("div", { class: "cant-head" }, h("b", { text: x.name }), h("span", { text: x.unit === "game" ? gamesN(x.n) : plural(x.n, "file", "files"), title: x.dirs.join(", ") }),
+			h("span", { class: "cant-no", text: "ZyperOS does not have this system" })))));
 }
 $("cant").addEventListener("click", (e) => {
 	const b = e.target.closest(".cant-why");
@@ -4750,6 +4688,27 @@ $("cant").addEventListener("click", (e) => {
 	if (open.has(b.dataset.sys)) open.delete(b.dataset.sys); else open.add(b.dataset.sys);
 	render();
 });
+$("sum-left-b").addEventListener("click", () => {
+	const open = (renderSummary.open ||= new Set());
+	if (open.has("")) open.clear(); else open.add("");
+	render();
+});
+// Change: back to where that row was chosen, Add Files on its tab
+$("sum-table").addEventListener("click", (e) => {
+	const m = e.target.closest("[data-menu]"), b = e.target.closest("[data-sum-go]");
+	if (m) return reviewMenu(m);
+	if (!b) return;
+	sfx("tap");
+	const to = b.dataset.sumGo;
+	if (!to.startsWith("tab:")) return go(to);
+	goFiles(to.slice(4));
+});
+// Add Files, on this computer's files and the tab asked for
+function goFiles(tab) {
+	state.games.view = "add";
+	go("games");
+	if (window.__mkTabGo) window.__mkTabGo(tab);
+}
 
 // ---- Audio and Video -------------------------------------------------------
 
@@ -5568,12 +5527,11 @@ function savingOf(x) {
 	return { make, preset, bytes, saves, pct: x.bytes ? Math.round(saves / x.bytes * 100) : 0 };
 }
 
-// A game's box art and videos that are copied with it, in bytes: as they are, and as they're copied. With them, what a
-// game takes: Add Files' Size and Compressed (one on the card as it is: neither is copied, as in mediaOf)
+// A game's box art and videos that are copied with it, in bytes: as they are, and as they're copied (one on the card as
+// it is: neither is copied, as in mediaOf). Not in the lists' Size and Compressed, which are the game alone (the user,
+// 2026-12-25): the info pane's Will take has all of it
 const artWhole = (x) => { const w = state.games.media, m = x.card !== "same" && x.media; return m ? (w.covers ? m.covers || 0 : 0) + (w.videos ? m.videos || 0 : 0) : 0; };
-const artMade = (x) => { const m = x.card !== "same" && x.media; return m ? (m.covers || 0) * coversNow() + (m.videos || 0) * videosNow() : 0; };
-const wholeOf = (x) => x.bytes + artWhole(x);
-const madeAll = (x) => sentBytes(x) + artMade(x);
+const wholeOf = (x) => x.bytes;
 
 const SYS_ORDER = new Map(SYSTEMS.map((s, i) => [s.tag, i]));
 const SYS_COLOR = new Map(SYSTEMS.map((s) => [s.tag, s.color]));
@@ -5617,7 +5575,7 @@ function compareBy(key) {
 	case "size": { const of = window.zMigPick ? sentBytes : wholeOf; return (a, b) => of(a) - of(b) || name(a, b); }
 	// (a migration's Files page: a game's box art and videos, and all of it: migration.js)
 	case "zart": case "zall": { const of = window.zSizeOf(key); return (a, b) => of(a) - of(b) || name(a, b); }
-	case "made": return (a, b) => madeAll(a) - madeAll(b) || name(a, b);
+	case "made": return (a, b) => sentBytes(a) - sentBytes(b) || name(a, b);
 	case "card": return (a, b) => CARD_ORDER[a.card] - CARD_ORDER[b.card] || name(a, b);
 	case "art": return (a, b) => ART_ORDER[artState(a, false)] - ART_ORDER[artState(b, false)] || name(a, b);
 	case "video": return (a, b) => !!(a.media && a.media.videos) - !!(b.media && b.media.videos) || name(a, b);
@@ -5641,7 +5599,7 @@ function inSystems(list, compare, sort, grouped = state.games.group) {
 	let sys = (a, b) => (SYS_ORDER.get(a.tag) ?? 999) - (SYS_ORDER.get(b.tag) ?? 999);
 	if (["size", "made", "zart", "zall"].includes(by)) {
 		// (by Size, as the games are now; by Compressed, and in a migration, as they are copied)
-		const total = new Map(), of = by === "made" ? madeAll : by === "size" ? window.zMigPick ? sentBytes : wholeOf : window.zSizeOf(by);
+		const total = new Map(), of = by === "made" ? sentBytes : by === "size" ? window.zMigPick ? sentBytes : wholeOf : window.zSizeOf(by);
 		for (const x of list) total.set(x.tag, (total.get(x.tag) || 0) + (card ? x.bytes : of(x)));
 		const order = sys;
 		sys = (a, b) => dir * (total.get(a.tag) - total.get(b.tag)) || order(a, b);
@@ -5873,24 +5831,23 @@ function gameRow(x, dups) {
 	const type = cell("gt-type");
 	type.append(typeIcon(x), cell("gt-ext", t.ext));
 	type.title = t.title || t.kind;
-	const s = savingOf(x), whole = wholeOf(x), art = artWhole(x), all = (s ? s.bytes : x.bytes) + artMade(x), pct = whole ? Math.round((1 - all / whole) * 100) : 0;
-	// compressed: about how big, and the share it saves (its box art and videos with it; those alone, once it shows)
+	const s = savingOf(x), art = artWhole(x);
+	// compressed: about how big, and the share it saves
 	const made = cell("gt-made gt-num");
 	if (s && s.unknown) {
 		made.append(cell("gt-madesize", "Unknown"));
 		made.title = "As ." + s.make + ": its size shows once it's copied";
-	} else if (s || pct > 0) {
-		made.append(cell("gt-madesize", size(all)), cell("gt-pct", "· " + pct + "%"));
-		made.title = [s && "As ." + s.make + (s.make === "hive" ? ", " + qualityName(s.preset) + " quality" : "") + ": ~ " + size(s.bytes) + ", " + size(s.saves) + " smaller (estimate)",
-			art && "Box art and videos: ~ " + size(artMade(x))].filter(Boolean).join("\n");
+	} else if (s) {
+		made.append(cell("gt-madesize", size(s.bytes)), cell("gt-pct", "· " + s.pct + "%"));
+		made.title = "As ." + s.make + (s.make === "hive" ? ", " + qualityName(s.preset) + " quality" : "") + ": ~ " + size(s.bytes) + ", " + size(s.saves) + " smaller (estimate)";
 	} else {
 		made.textContent = "—";
 	}
 	const card = cell("gt-card", x.card === "same" ? "Same" : x.card === "different" ? "Different" : "Not yet");
 	card.title = x.card === "same" ? (x.card_as ? "On the card as ." + x.card_as : "On the card") : x.card === "different" ? "A different file of this name is on the card" : "Not on the card";
 	const m = x.media || {};
-	const full = cell("gt-size gt-num", size(whole));
-	if (art) full.title = "Game: " + size(x.bytes) + "\nBox art and videos: " + size(art);
+	const full = cell("gt-size gt-num", size(x.bytes));
+	if (art) full.title = "With its box art and video: " + size(x.bytes + art);
 	r.append(tick, name, systemChip(x.tag, x), type, full, made, card, artCell(x, false), artMark("video", m.videos));
 	return r;
 }
@@ -6013,7 +5970,7 @@ function freshGames(rows, byId, order) {
 			box.checked = on > 0 && on === list.length;
 			box.indeterminate = on > 0 && on < list.length;
 			// what's selected as it's copied, compressed or not; with none selected, what's there
-			const was = (on ? sel : list).reduce((n, x) => n + wholeOf(x), 0), now = on ? sel.reduce((n, x) => n + madeAll(x), 0) : was, smaller = now < was;
+			const was = (on ? sel : list).reduce((n, x) => n + wholeOf(x), 0), now = on ? sel.reduce((n, x) => n + sentBytes(x), 0) : was, smaller = now < was;
 			const c = r.querySelector(".gt-count");
 			if (window.zMigPick) { window.zSizeCells(r, on ? sel : list, !on); c.textContent = on.toLocaleString() + " of " + list.length.toLocaleString(); continue; }
 			c.textContent = on + " of " + list.length + " · " + (smaller ? "~ " : "") + size(now);
@@ -6028,7 +5985,7 @@ function freshGames(rows, byId, order) {
 // again after a write or Check it again (cardAsk). None for a card about to
 // be erased
 function cardGamesFor(card) {
-	const g = state.games, want = card ? card.id + "\n" + g.cardAsk : null;
+	const g = state.games, want = card ? card.id + "\n" + g.cardAsk + (card.blocked ? "\nblocked" : "") : null;
 	if (g.cardFor === want) return;
 	g.cardFor = want;
 	g.cardGames = null;
@@ -6783,7 +6740,7 @@ $("ct-probs").addEventListener("click", () => { state.games.probs = !state.games
 // The problem, how it's fixed, and the fix: in a box by the row's ⚠, and
 // at the top of the game's sheet. `done`: after a file is added
 function probParts(x, said, done) {
-	const choose = h("button", { type: "button", class: "go", text: "Choose the file…", title: "Choose " + x.missing[0].split("/").pop() + " on this " + (isMac ? "Mac" : "computer") + ". It's copied to the card under that name and checked." });
+	const choose = h("button", { type: "button", class: "go", text: "Choose the File…", title: "Choose " + x.missing[0].split("/").pop() + " on this " + (isMac ? "Mac" : "computer") + ". It's copied to the card under that name and checked." });
 	choose.onclick = async () => {
 		const name = x.missing[0];
 		const path = await invoke("pick_missing_file", { name }).catch((e) => { said.className = "s-said bad"; said.textContent = sentence(String(e)); });
@@ -6870,9 +6827,7 @@ function roomLeft(c) {
 const freeSaid = (n) => size(n) + (!gamesFirst() && cardFreed() ? " free after deletions" : " free");
 // Whether anything added can be compressed: the step Advanced would have
 function canCompress() {
-	const was = state.basic;
-	state.basic = false;
-	try { return applies("compress"); } finally { state.basic = was; }
+	return (state.action === "games" || gamesFirst()) && compressible();
 }
 // (Easy's own sum, as its footer says it: it never said they don't fit until Review)
 function easyOver() {
@@ -6936,6 +6891,10 @@ function sheetOpen(list, at, card) {
 	$("sheet-veil").hidden = false;
 	sheetDraw();
 	$("sheet").querySelector(".s-close").focus({ preventScroll: true });
+}
+// `x`'s drawn again, if it is still the one shown (a download may end after the pane is closed or on another game)
+function sheetAgain(x) {
+	if (!$("sheet-veil").hidden && sheet.list[sheet.at] === x) sheetDraw();
 }
 function sheetClose() {
 	closeUpShut();
@@ -7738,8 +7697,7 @@ function minePics(x, m, scan) {
 		if (f.vid) { n.vid = f.vid.path; n.vidWhat = f.vid.what; }
 		if (f.det) n.det = f.det;
 		MINE.set(x.path, n);
-		closeUpShut();
-		sheetDraw();
+		sheetAgain(x);
 		render();
 	};
 	const look = (from) => () => zSrc.find(x, from, found);
@@ -7777,7 +7735,12 @@ function minePics(x, m, scan) {
 		vid.querySelector("figcaption").textContent = "Video · " + clip.what;
 	} else vid = own(picBox("Video", m.videos, true, () => bytesUrl("scan_media", { scan, id: x.id, video: true }, "video/mp4"),
 		(url) => closeUpOpen({ title: "Video", bytes: m.videos, url, video: true, acts: [["Change…", pickVid], ["Remove", () => set("vid", "none")]] })), "Video", vidRows);
-	return [art, vid];
+	const has = (k, own) => mine[k] ? mine[k] !== "none" : !!own;
+	const lack = { cover: !has("art", m.covers || dl.path), video: !has("vid", m.videos || dl.video), details: !(mine.det || dl.details || m.entry) };
+	const all = zSrc.all(x, x.path.split(/[\\/]/).pop(), lack, found);
+	const detRows = () => [zSrc.ssRow(look("ss")), mine.det && (m.entry || dl.details) ? [m.entry ? "Your Files" : "Downloaded", m.entry ? "From gamelist.xml" : "Downloaded details", () => set("det", undefined)] : null];
+	// (an entry in the list that has none of them: missing too)
+	return { pics: [art, vid], all, detRows, noDet: () => { lack.details = true; if (all) all.draw(); } };
 }
 
 // A computer's game: what it is, where, and what it takes on the card
@@ -7794,7 +7757,7 @@ function sheetComputer(x, body, t) {
 		fact("SHA-1", sha1Cell(null, x.path, x.bytes), true));
 	const files = x.disc_names && x.disc_names.length ? x.disc_names : [x.path.split(/[\\/]/).pop()];
 	const m = x.media || {}, scan = state.games.scan.id;
-	const left = h("div", { class: "s-left" }, h("div", { class: "s-pics" }, ...minePics(x, m, scan)));
+	const mp = minePics(x, m, scan), left = h("div", { class: "s-left" }, h("div", { class: "s-pics" }, ...mp.pics), mp.all);
 	headActs(sheetActs(null, x.path, t.ext));
 	// Details, from its folder's gamelist.xml, as the handheld will import them
 	const got = (MINE.get(x.path) || {}).det || (state.games.art.dl.get(artKey(x, false)) || {}).details;
@@ -7804,6 +7767,7 @@ function sheetComputer(x, body, t) {
 		...(got.synopsis ? [h("p", { class: "s-text", text: got.synopsis })] : []), h("p", { class: "s-note", text: "From ScreenScraper. The handheld shows them once the game is on the card." }));
 	else if (m.entry) invoke("scan_details", { scan, id: x.id }).then((d) => {
 		if (ask !== sheet.ask) return;
+		if (!d) mp.noDet();
 		det.replaceChildren(...(d ? [h("table", { class: "s-facts" },
 			d.title ? fact("Name in gamelist.xml", d.title) : null, d.year ? fact("Year", d.year) : null, d.developer ? fact("Developer", d.developer) : null,
 			d.publisher ? fact("Publisher", d.publisher) : null, d.genres ? fact("Genre", d.genres) : null, d.players ? fact("Players", d.players) : null,
@@ -7812,7 +7776,7 @@ function sheetComputer(x, body, t) {
 			h("p", { class: "s-note", text: "From gamelist.xml. The handheld shows them once the game is on the card." })]
 			: [h("p", { class: "s-note", text: "Its gamelist.xml entry has no details." })]));
 	}, () => det.replaceChildren(h("p", { class: "s-note", text: "The details could not be read." })));
-	body.append(h("div", { class: "s-top" }, left, h("div", { class: "s-right" }, sec("Details", true, det), facts)));
+	body.append(h("div", { class: "s-top" }, left, h("div", { class: "s-right" }, sec("Details", true, det, zSrc.link("Details source", mp.detRows)), facts)));
 	sheetMusic(body, null, x.path, t.ext);
 	if (x.tag === "SCUMMVM") return sheetScummComputer(x, body, ask);
 	body.append(sec("Files (" + files.length + ")", false, h("table", { class: "s-parts" },
@@ -7967,11 +7931,16 @@ function sheetCardPics(x, info, cardId) {
 	const found = (f) => {
 		const add = [f.art && ["art", "Add box art to “" + x.name + "”", ["card_art_put", { ...at, download: false, from: f.art.path }], "Box art added"],
 			f.vid && ["video", "Add a video to “" + x.name + "”", ["card_video_put", { card: cardId, folder: x.folder, name: x.name, from: f.vid.path }], "Video added"]].filter(Boolean);
-		// (box art and a video together: one change, undone together)
-		if (add.length === 2) cardChange("Add artwork to “" + x.name + "”", () => { for (const [what, line, call] of add) { const key = what + "\n" + ckey(x); for (let i = cardStage.length - 1; i >= 0; i--) if (cardStage[i].key === key) cardStage.splice(i, 1); cardStage.push({ line, call, key }); } });
-		if (add.length === 2) { if (window.cardToast) window.cardToast("Artwork added at " + SAVE); sheet.said = "Artwork added at " + SAVE + "."; if (!f.det) sheetDraw(); }
-		else if (add.length) stageMedia(...add[0]);
-		if (f.det) detWrite(x, { ...Object.fromEntries([["year", 7], ["developer", 95], ["publisher", 95], ["genres", 127], ["players", 7]].map(([k, n]) => [k, String(f.det[k] || "").slice(0, n)])), synopsis: String(f.det.synopsis || "").slice(0, 4000), es: null }, add.length ? "Artwork and details added." : "Details added.");
+		const det = f.det && { ...Object.fromEntries([["year", 7], ["developer", 95], ["publisher", 95], ["genres", 127], ["players", 7]].map(([k, n]) => [k, String(f.det[k] || "").slice(0, n)])), synopsis: String(f.det.synopsis || "").slice(0, 4000), es: null };
+		if (!add.length) return det ? detWrite(x, det, "Details added.") : undefined;
+		if (det) add.push(["det", "Change the details of “" + x.name + "”", ["card_details", { card: cardId, folder: x.folder, file: x.file, details: det }]]);
+		if (add.length === 1) return stageMedia(...add[0]);
+		// (all of it together: one change, undone together)
+		cardChange("Add artwork" + (det ? " and details" : "") + " to “" + x.name + "”", () => { for (const [what, line, call] of add) { const key = what + "\n" + ckey(x); for (let i = cardStage.length - 1; i >= 0; i--) if (cardStage[i].key === key) cardStage.splice(i, 1); cardStage.push({ line, call, key }); } });
+		const said = (det ? "Artwork and details" : "Artwork") + " added at " + SAVE;
+		if (window.cardToast) window.cardToast(said);
+		sheet.said = said + ".";
+		sheetAgain(x);
 	};
 	const look = (from) => () => zSrc.find(x, from, found);
 	const file = (job) => () => job(said);
@@ -7979,7 +7948,9 @@ function sheetCardPics(x, info, cardId) {
 		wa ? ["The Card's Own", info.art ? "Box art · " + size(info.art) : "No box art", back("art", "box art")] : null, ownArt && !(wa && wa[0] === "card_art_remove") ? ["None", "Removes the picture from the card", artDelete] : null]);
 	zSrc.bar(vid.querySelector(".s-pic-box"), "Video source", () => [zSrc.ssRow(look("ss")), ["Choose a File…", "A video on this " + where, file(vidFile)], wv ? ["The Card's Own", info.video ? "Video · " + size(info.video) : "No video", back("video", "video")] : null,
 		ownVid && !(wv && wv[0] === "card_video_remove") ? ["None", "Removes the video from the card", vidDelete] : null]);
-	return h("div", { class: "s-pics" }, art, vid, said);
+	const rec = info.record, det = waits("det"), lack = { cover: wa ? wa[0] === "card_art_remove" : !info.art, video: wv ? wv[0] === "card_video_remove" : !info.video, details: !!rec && !rec.details };
+	return { pics: h("div", { class: "s-pics" }, art, vid, said), all: zSrc.all(x, x.file.split("/").pop(), lack, found),
+		detRows: () => rec ? [zSrc.ssRow(look("ss")), det ? ["The Card's Own", "Details", back("det", "details")] : null] : [] };
 }
 
 // The demo's saves for a game: a save with two backups, Auto and three slots with pictures, slot 2 with a backup
@@ -8011,7 +7982,7 @@ function sheetCardInfo(x, body, info) {
 	const cardId = gamesCard().id, t = typeOf(x), r = info.record, d = r && r.details, shelf = SHELF_NAME[x.tag] || x.tag;
 	$("s-fav").hidden = !(r && r.favorite);
 	// Pictures: box art and video, from the card; the game's icons in the head
-	const left = h("div", { class: "s-left" }, sheetCardPics(x, info, cardId));
+	const cp = sheetCardPics(x, info, cardId), left = h("div", { class: "s-left" }, cp.pics, cp.all);
 	headActs(sheetActs(cardId, x.path, t.ext, x, info));
 	// Details, as the handheld downloaded or imported them
 	const region = (x.name.match(/\(((?:USA|Japan|Europe|World|Asia|Korea|Brazil|Germany|France|Spain|Italy)[^)]*)\)/) || [])[1];
@@ -8037,9 +8008,9 @@ function sheetCardInfo(x, body, info) {
 		fact("SHA-1", sha1Cell(cardId, x.path, x.bytes), true));
 	// (the card's own details, under those waiting for Save to Card)
 	const baseD = (info.base && info.base.record && info.base.record.details) || d;
-	const hist = detHist(x), detSec = sec("Details", true, detail, r && d ? [
+	const hist = detHist(x), detSec = sec("Details", true, detail, [zSrc.link("Details source", cp.detRows), ...(r && d ? [
 		hist.length ? h("button", { type: "button", class: "link", text: "Undo", title: "Put back the details as they were before your last change.", onclick: (e) => { e.preventDefault(); detWrite(x, hist[hist.length - 1], "Undone.", () => hist.pop(), baseD); } }) : null,
-		h("button", { type: "button", class: "link", text: "Edit", onclick: (e) => { e.preventDefault(); detEdit(x, d, detSec, baseD); } })] : null);
+		h("button", { type: "button", class: "link", text: "Edit", onclick: (e) => { e.preventDefault(); detEdit(x, d, detSec, baseD); } })] : [])]);
 	body.replaceChildren(h("div", { class: "s-top" }, left, h("div", { class: "s-right" }, sheetProb(x), detSec, facts)));
 	// On the handheld: its own settings, or its shelf's, changed as its rows change them
 	if (r) body.append(...sheetHand(x, info));
@@ -8081,7 +8052,7 @@ function detWrite(x, details, said, done, base) {
 		else stageOnce(line, ["card_details", { card: gamesCard().id, folder: x.folder, file: x.file, details }], key);
 		if (done) done();
 		sheet.said = same ? said : said.replace(/\.$/, " at " + SAVE + ".");
-		return sheetDraw();
+		return sheetAgain(x);
 	}
 	invoke("card_details", { card: gamesCard().id, folder: x.folder, file: x.file, details }).then(() => {
 		if (done) done();
@@ -8385,7 +8356,8 @@ function artLacks() {
 	const a = state.games.art, ss = ssOn();
 	return picked().filter((x) => x.game.card !== "same").map((x) => {
 		const m = x.game.media || {}, mine = MINE.get(x.game.path) || {}, d = a.dl.get(artKey(x.game, false)) || {}, st = artState(x.game, false);
-		return { x, n: (!mine.art && (st === "missing" || (st === "none" && ss)) ? 1 : 0) + (ss && a.det && !mine.det && !m.entry && !d.details ? 1 : 0) + (ss && a.vid && !mine.vid && !m.videos && !d.video ? 1 : 0) };
+		const box = !mine.art && (st === "missing" || (st === "none" && ss)) ? 1 : 0, det = ss && a.det && !mine.det && !m.entry && !d.details ? 1 : 0, vid = ss && a.vid && !mine.vid && !m.videos && !d.video ? 1 : 0;
+		return { x, box, det, vid, n: box + det + vid };
 	}).filter((x) => x.n);
 }
 // Where missing artwork comes from while copying (artwork.rs)
@@ -8533,7 +8505,7 @@ function renderSpace() {
 	renderDelete();
 	renderProbs();
 	if (box.hidden) return;
-	const total = card.size_bytes, free = room ? room.bytes : card.free_bytes + (onCard ? 0 : cardFreed()), used = total - free;
+	const total = card.size_bytes, free = room ? room.bytes : card.free_bytes + cardFreed(), used = total - free;
 	const pct = (n) => Math.max(0, Math.min(100, n / total * 100)) + "%";
 	// (one bar, kept: its parts ease to their new widths on the spring as games are selected, never jumping)
 	const bar = box.querySelector(":scope > .free-bar") || h("span", { class: "free-bar" }, h("i", { class: "used" }), h("i", { class: "need" }));
@@ -8552,7 +8524,7 @@ function renderSpace() {
 		// (Audio and Video's list: its folders selected)
 		const sel = state.av.kind === "audio" ? (state.av.card || []).filter((x) => state.av.cdel.has(x.kind + "\n" + x.name)) : cardPicked();
 		const frees = sel.reduce((t, x) => t + x.bytes + (x.art || 0) + (x.video || 0), 0);
-		text = sel.length ? size(free) + " free · deleting " + sel.length.toLocaleString() + " frees " + size(frees) : size(free) + " free of " + cardGB(total);
+		text = sel.length ? size(free) + " free · deleting " + sel.length.toLocaleString() + " frees " + size(frees) : size(free) + (cardFreed() ? " free after deletions" : " free of " + cardGB(total));
 		tip = "Space on the card. Deleting the selected games frees their files, box art, videos and saves.";
 		ease(needI, pct(used), "0%");
 	} else {
@@ -8599,13 +8571,13 @@ function gamesRoom(card) {
 	return { bytes: Math.max(0, card.size_bytes - system), exact: false };
 }
 
-// The BIOS files the games selected need that are neither on the card nor going on it, a line each
+// The BIOS files the games selected need that are neither on the card nor going on it: [system, file, how many games]
 function biosLeftSaid() {
 	return biosNeeded().filter(([b, n]) => {
 		if (b.optional || !n) return false;
 		const mine = biosMine(b.key), there = biosOnCard(b.key);
 		return !(mine && mine.good && !state.games.biosSkip.has(b.key)) && !(there && there.good) && !biosComing(b);
-	}).map(([b, n]) => "Missing " + biosFile(b) + " (" + b.what + "): " + plural(n, "game", "games") + " will not start.");
+	}).map(([b, n]) => [b.tag, biosFile(b), n]);
 }
 
 // What can't be added, and why: a game no shelf is known for, a file left
@@ -8897,8 +8869,7 @@ function renderGames(card) {
 	}
 	$("games-drop").textContent = TAURI ? "folders or files, or drop them on this window" : "folders or files";
 	$("drop-hint").textContent = $("games-drop").textContent;
-	$("drop-sub").textContent = gamesWithUpdate() ? "Optional. Choose Next to update the card without adding any."
-		: "Each game is copied to its system's shelf, and each BIOS file to the card's Bios folder.";
+	$("drop-sub").textContent = "Each game is copied to its system's shelf, and each BIOS file to the card's Bios folder.";
 	const status = $("games-status");
 	const scan = g.scan;
 	status.hidden = !scan;
@@ -9211,10 +9182,6 @@ for (const [id, on, level] of [["cover-level", "coverShrink", "coverLevel"], ["v
 	});
 }
 
-$("check-copies").addEventListener("change", (e) => {
-	state.games.checkCopies = e.target.checked;
-	render();
-});
 $("verify-data").addEventListener("change", (e) => {
 	state.verifyData = e.target.checked;
 	render();
@@ -9582,9 +9549,14 @@ function installFirst(card, then) {
 	(done) => then ? done(on) : Turn.spin(() => done(on)), () => {});
 }
 
+// The system's leave for the notification at the end (Settings, General), asked when the first copy or install starts:
+// it asks only once, and says nothing after
+const allowDone = () => { if (prefs.notify === "on") invoke("notify_allow").catch((e) => logPage("notify_allow: " + e)); };
+
 async function begin(then) {
 	const card = selected();
 	if (state.opening || !card || blocker(card) || (state.step !== "review" && state.step !== "imp-review" && state.step !== "summary")) return;
+	allowDone();
 	if (gamesFirst()) return installFirst(card, then);
 	const c = planFor(card);
 	// (a plan with no games has no list: a New Install with games later, an Update with nothing added)
@@ -9615,7 +9587,7 @@ async function begin(then) {
 		c.bios = biosPicks();
 		c.biosLeft = biosLeftSaid();
 		c.migItems = (migrationSend() || { items: [] }).items.length;
-		c.made = picks.filter((p) => (p.make === "hive" || p.make === "chd" || p.make === "zip" || p.make === "unpack") && !p.reuse).length;
+		c.made = !state.games.compress ? 0 : picks.filter((p) => (p.make === "hive" || p.make === "chd" || p.make === "zip" || p.make === "unpack") && !p.reuse).length;
 	}
 	const drive = c.action === "drive";
 	const games = c.action === "games";
@@ -9627,6 +9599,8 @@ async function begin(then) {
 		// Which ZyperOS, for the finished page (an image file's isn't known)
 		release: drive ? c.version : games || local ? null : state.release,
 		verify: c.action === "fresh" ? state.verifyData : true };
+	// (a New Install done earlier in this run is not this job's: its panel stood under the next one's)
+	if (state.install && state.install.over) { state.install = null; sceneHome(); }
 	state.games.copied = null;
 	state.migrated = null;
 	state.endKeep = null;
@@ -9735,7 +9709,7 @@ const WORDS = {
 	seed: ["Reading ZyperOS from the image", "Reads ZyperOS's files from the image, to write them to the card."],
 	gamecopy: ["Copying games", "Copies each game to its system's folder in Roms/."],
 	gamemake: ["Compressing", "Converts each game to .hive or .chd on this computer and verifies it before copying."],
-	gameart: ["Getting box art", "Downloads cover art from libretro-thumbnails and adds it to each system's game list."],
+	gameart: ["Getting box art", "Downloads box art from the free box art library and adds it to each system's game list."],
 	migrating: ["Copying your migrated files", "Copies saves, box art, music and the rest to the ZyperOS card."],
 	formatting: ["Making the games partition",
 		"Formats the remaining space on the card as ZYPEROS, writes ZyperOS's files to it, and reads them back to verify."],
@@ -9775,6 +9749,9 @@ function progress(p) {
 	step(job.step);
 	const bar = $("bar-fill");
 	if (p.phase === "writing" || p.phase === "checking" || p.phase === "formatting" || (p.phase === "gamecopy" && p.done > 0)) job.wrote = true;
+	// (audio and video with no game: one bar for all of them, by their bytes; what is made smaller first has moved nothing yet)
+	const av = p.phase === "avmake" || p.phase === "avcopy", avAll = av ? job.audio || [] : [], bytes = (l) => l.reduce((n, a) => n + (a.after || 0), 0), avAt = av ? state.avDone || 0 : 0;
+	if (av) p = { ...p, done: bytes(avAll.slice(0, avAt)) + (p.phase === "avcopy" && p.total ? p.done / p.total * bytes(avAll.slice(avAt, avAt + 1)) : 0), total: bytes(avAll) };
 	const part = p.total ? p.done / p.total : 0;
 	bar.style.width = part * 100 + "%";
 	// (the counters: this phase's part, its bytes, and the whole's. The migration's files are counted, not weighed)
@@ -9817,6 +9794,8 @@ function progress(p) {
 	}
 	// Add games: its two panels, not the bar and Zyper's lane
 	if (job.action === "games" && state.queue && state.queue.length) return laneProgress(p);
+	// (its words are avStep's: the file it is on)
+	if (av) return step("write");
 	// the Migration Assistant's files from the old card, counted by file (migcopy.rs)
 	if (p.phase === "migrating") {
 		$("phase").textContent = WORDS.migrating[0] + " · " + p.done.toLocaleString() + " of " + plural(p.total, "file", "files");
@@ -9893,32 +9872,14 @@ function renderFoot() {
 	const pause = $("pause");
 	pause.hidden = !adding;
 	pause.classList.toggle("paused", adding && compressPaused);
-	pause.title = compressPaused ? "Resume" : "Pause";
-	pause.setAttribute("aria-label", pause.title);
-	workWhat();
+	pause.setAttribute("aria-label", compressPaused ? "Resume" : "Pause");
+	laneFigsShow("make-figs");
+	laneFigsShow("copy-figs");
 	// (Compression Settings has it on its Games heading)
 	const beehive = making || (working && music.list.length > 0);
 	$("powered").hidden = !beehive;
 	$("beehive-mark").hidden = !beehive;
 	$("beehive-mark").dataset.tip = BEE_TIP;
-}
-
-// The footer while adding: the files' size in all and the time left in all
-// (Copying's, which counts the compressing still to do), or Paused
-function workWhat() {
-	const s = state.install;
-	if (state.screen === "working" && s && s.copy && s.how !== "done") {
-		const files = state.queue ? size(state.queue.reduce((n, r) => n + r.bytes, 0)) + " of files" : "";
-		const t = s.how === "failed" ? "Installing ZyperOS failed" : compressPaused ? "Paused"
-			: "ZyperOS " + (s.how === "check" ? "checking" : Math.round(s.f * 100) + "%") + (files ? " · " + files : "");
-		if ($("work-what").textContent !== t) $("work-what").textContent = t;
-		return;
-	}
-	const adding = state.screen === "working" && !!state.job && (state.job.action === "games" || state.job.gamesNow) && !!state.queue && state.queue.length > 0;
-	const left = FIGS["copy-figs"].all;
-	const t = !adding ? "" : compressPaused ? "Paused"
-		: size(state.queue.reduce((n, r) => n + r.bytes, 0) + (state.job.audio || []).reduce((n, a) => n + (a.after || 0), 0)) + (left && left !== "…" ? " · about " + left + " left" : "");
-	if ($("work-what").textContent !== t) $("work-what").textContent = t;
 }
 
 // Pausing the compressing: the game being made waits where it is (main.rs,
@@ -10471,7 +10432,8 @@ function laneNew() {
 function queueStart(c) {
 	state.queue = c.games.map((x) => ({ name: x.name, tag: x.tag, sub: SHELF_NAME[x.tag] + " · " + MAKE_NAME[x.make]
 		+ (x.make === "hive" ? ", " + (QUALITY.find((q) => q.id === x.preset) || { name: "" }).name : ""),
-		make: x.make !== "same", bytes: x.bytes || 0, mk: "wait", cp: "wait", share: 0 }));
+		// (with Compress files off, one made another way on its way there is part of copying it)
+		make: state.games.compress && x.make !== "same", bytes: x.bytes || 0, mk: "wait", cp: "wait", share: 0 }));
 	state.lanes = { make: laneNew(), copy: laneNew() };
 	const making = state.queue.some((r) => r.make);
 	$("lanes").hidden = !state.queue.length;
@@ -10550,7 +10512,7 @@ function laneStep(st) {
 	// are on: by its system)
 	if (st.stage === "side" || st.stage === "side-art" || st.stage === "side-list") {
 		$("copy-now").textContent = st.stage === "side-art" ? "Box art · " + st.name
-			: "Covers and videos · " + (st.stage === "side-list" ? SHELF_NAME[st.name] || st.name : st.name);
+			: "Box art and videos · " + (st.stage === "side-list" ? SHELF_NAME[st.name] || st.name : st.name);
 		figText("copy-figs", "");
 		$("copy-one").style.width = (st.total ? st.index / st.total * 100 : 0) + "%";
 		laneBarText("copy-one", st.stage === "side-art" ? "Box art" : "Files", st.stage !== "side-art" && st.total > 1 ? (st.index + 1) + " of " + st.total : "", true);
@@ -10579,7 +10541,7 @@ function laneStep(st) {
 			L.copy.extras = true;
 			L.copy.fG = 1;
 			setEta("copy-all-eta", 0);
-			$("copy-head").textContent = "Covers, videos and BIOS";
+			$("copy-head").textContent = "Box Art, Videos and BIOS";
 			$("copy-all").style.width = "0";
 		}
 		L.copy.bytes = 0;
@@ -10595,13 +10557,13 @@ function laneStep(st) {
 		} else if (st.stage === "media") {
 			const [k, n] = st.of || [0, 1];
 			const part = st.total ? st.index / st.total : 0;
-			$("copy-now").textContent = "Covers and videos for " + (SHELF_NAME[st.name] || st.name) + (n > 1 ? " · list " + (k + 1) + " of " + n : "");
+			$("copy-now").textContent = "Box art and videos for " + (SHELF_NAME[st.name] || st.name) + (n > 1 ? " · list " + (k + 1) + " of " + n : "");
 			$("copy-all").style.width = part * 100 + "%";
 			// (the ring: each system's part by its games, as far as it got)
 			const got = L.copy.tags ||= {};
 			got[st.name] = Math.max(got[st.name] || 0, (k + part) / n);
 			L.copy.fM = q.reduce((a, x) => a + (got[x.tag] || 0), 0) / q.length;
-			laneBarText("copy-all", "Covers and videos", st.index.toLocaleString() + " of " + st.total.toLocaleString() + " files", true);
+			laneBarText("copy-all", "Box art and videos", st.index.toLocaleString() + " of " + st.total.toLocaleString() + " files", true);
 		} else if (st.stage === "art") {
 			$("copy-now").textContent = "Box art for " + st.name + " · " + (st.index + 1) + " of " + st.total;
 			$("copy-all").style.width = st.index / st.total * 100 + "%";
@@ -10613,9 +10575,11 @@ function laneStep(st) {
 }
 
 // "1.8 of 2.1 GB", the unit once when both share it
+// (one unit for both: "0 of 128 KB", "0.4 of 2.1 GB")
 function sizeOf(a, b) {
-	const x = size(a), y = size(b), [n, u] = x.split(" ");
-	return u && y.endsWith(" " + u) ? n + " of " + y : x + " of " + y;
+	const y = size(b), u = y.split(" ")[1], n = size(a).split(" ");
+	const x = !a ? "0" : n[1] === u ? n[0] : { KB: a / 1e3, MB: a / 1e6, GB: a / 1e9, TB: a / 1e12 }[u].toFixed(1);
+	return x + " of " + y;
 }
 // The copy's bars: its system's, and its game's, `share` done
 function copyBars(share) {
@@ -10687,13 +10651,12 @@ function figText(id, text) {
 }
 function laneFigsShow(id) {
 	const f = FIGS[id];
-	let t = [f.text, f.all && (f.all === "…" ? f.all : "about " + f.all + " left")].filter(Boolean).join(" · ");
+	let t = [f.text, compressPaused ? "Paused" : f.all && (f.all === "…" ? f.all : "about " + f.all + " left")].filter(Boolean).join(" · ");
 	// (compressing's game: its time left at its bar's right)
 	if (id === "make-figs") laneBarText("make-one", null, !f.one ? "" : f.one === "…" ? "…" : "about " + f.one);
 	// (nothing to say yet: blank, its room kept)
 	if (t === "…") t = "";
 	if ($(id).textContent !== t) $(id).textContent = t;
-	if (id === "copy-figs") workWhat();
 }
 
 // ---- the lanes' times left --------------------------------------------------
@@ -10815,6 +10778,7 @@ function laneProgress(p) {
 		// The bar by bytes of game, as its time left counts them: a big CD
 		// game moves it more than a small cartridge
 		const rows = q.filter((x) => x.make);
+		if (!rows.length) return;
 		const all = rows.reduce((a, x) => a + x.bytes, 0);
 		const done = rows.reduce((a, x) => a + (x.mk === "ok" || x.mk === "bad" ? x.bytes : x.mk === "run" ? x.bytes * x.share : 0), 0);
 		const part = p.done >= p.total ? 1 : all ? done / all : p.done / p.total;
@@ -11096,6 +11060,7 @@ function gamesStep(st) {
 	}
 	laneStep(st);
 	if (st.stage === "make") {
+		if (!q || !q.some((r) => r.make)) return;
 		if (!beeOn) { bee.start(); beeOn = true; frolic.start(); renderFoot(); }
 		else { bee.gameDone(); frolic.cheer(); }
 		return;
@@ -11224,7 +11189,10 @@ function finish(f) {
 		if (f.ok && pmOn) parts.push("PortMaster");
 		// the Migration Assistant's files from the old card (migcopy.rs's Sent)
 		const mig = state.migrated;
-		if (mig && mig.copied) parts.push(plural(mig.copied, "file", "files") + " from " + window.zFrom());
+		if (mig && mig.copied) {
+			const more = mig.copied - (mig.saves || 0) - (mig.bios || []).length;
+			parts.push([mig.saves && plural(mig.saves, "save", "saves"), mig.bios && mig.bios.length && plural(mig.bios.length, "BIOS file", "BIOS files"), more > 0 && plural(more, "file", "files") + " of settings, favorites and collections"].filter(Boolean).join(", ") + " from " + window.zFrom());
+		}
 		if (mig && mig.backups) parts.push(plural(mig.backups, "older save", "older saves") + " kept as .bak");
 		if (mig && mig.biosReplaced && mig.biosReplaced.length) parts.push(plural(mig.biosReplaced.length, "BIOS file", "BIOS files") + " replaced: the card's " + (mig.biosReplaced.length === 1 ? "was" : "were") + " the wrong size");
 		if (mig && mig.left.length) parts.push(plural(mig.left.length, "file", "files") + " left as the card had " + (mig.left.length === 1 ? "it" : "them"));
@@ -11358,6 +11326,11 @@ function present(f, job, sent, mig, say) {
 	window.__mkFixRes = [];
 	show("finished");
 	zEnd.present(e);
+	// (how full the card is now: the last look at it was before the copy)
+	refresh();
+	// its list on Add Files is read again too, and its videos looked at
+	state.games.cardAsk++;
+	state.soundFix = null;
 	// (Settings, Notifications)
 	if (f.ok && prefs.notify === "on") invoke("notify_done", { title: sent ? "Copying is complete" : "Installing is complete", body: say.title || "The SD card is ready." });
 }
@@ -11955,13 +11928,22 @@ tip.hidden = true;
 document.body.append(tip);
 let tipT = 0, tipEl = null;
 function tipHide() { clearTimeout(tipT); tip.hidden = true; tipEl = null; }
+// Whether a tooltip only repeats what is on the page: every word of it in the control's own words, or in those of the row
+// it is in, with nothing cut short. Such a one never opens; a button with no words, a name cut off and anything more does
+const tipWords = (t) => t.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+const tipCut = (el) => [el, ...el.querySelectorAll("*")].some((e) => e.scrollWidth > e.clientWidth + 1 && e.clientWidth && getComputedStyle(e).textOverflow === "ellipsis");
+function tipSaid(el) {
+	const row = el.closest(".tile, .card-row, .sum-row, .gt-game, .gt-group, .media-row, .mk-bt-row, .st-row, label") || el;
+	const t = tipWords(el.dataset.tip);
+	return !t || (tipWords(el.innerText).includes(t) || row !== el && tipWords(row.innerText).includes(t)) && !tipCut(el);
+}
 function tipArm(el) {
 	if (el === tipEl) return;
 	tipHide();
 	if (!el || !el.dataset.tip) return;
 	tipEl = el;
 	tipT = setTimeout(() => {
-		if (!el.isConnected || !el.dataset.tip) return;
+		if (!el.isConnected || !el.dataset.tip || tipSaid(el)) return;
 		sayText(tip, el.dataset.tip);
 		tip.hidden = false;
 		const r = el.getBoundingClientRect(), t = tip.getBoundingClientRect();
@@ -12002,6 +11984,8 @@ async function findRelease() {
 	try {
 		const latest = await invoke("latest_zyperos");
 		state.release = latest.version;
+		// (the card was looked at before the newest version was known, and nothing was chosen for it yet)
+		if (state.action === "update" && !state.actionByHand && state.screen === "main" && FLOW.indexOf(state.step) < FLOW.indexOf("action")) state.action = defaultAction(selected());
 		state.devices = latest.devices;
 		state.releaseError = null;
 	} catch (e) {
@@ -12149,7 +12133,7 @@ function renderWait() {
 	const stage = (p && p.stage) || "looking";
 	const counted = stage === "reading" || stage === "checking" || stage === "media";
 	// (what's being done is the title; the line under it says how far, not the same again)
-	$("wait-title").textContent = { looking: "Finding your games", reading: "Reading your games", checking: "Checking your card", media: "Finding covers and videos" }[stage] || "Sorting your games";
+	$("wait-title").textContent = { looking: "Finding your games", reading: "Reading your games", checking: "Checking your card", media: "Finding box art and videos" }[stage] || "Sorting your games";
 	$("wait-what").textContent = waitLine(p, stage) + foldersText() + (counted ? eta(scanPace(p)) : "");
 	const bar = $("wait-bar");
 	bar.parentElement.classList.toggle("unknown", !counted);
@@ -12161,7 +12145,9 @@ listen("progress", (e) => progress(e.payload));
 // wrong fixed at Save to Card, first of its changes (cardStageRun). Not in the undo history: found, not chosen
 listen("sound-fix", (e) => { if (state.soundFix) { Object.assign(state.soundFix, e.payload); renderStatus(); } });
 function soundFixFor(card) {
-	if (!TAURI || !card || !card.volume || card.locked || card.os !== "ZyperOS" || state.step !== "games") return;
+	// (what was found on a card macOS then blocks, or could not be: checked again once it can be read)
+	if (card && card.blocked && state.soundFix && state.soundFix.card === card.id) state.soundFix = null;
+	if (!TAURI || !card || !card.volume || card.locked || card.blocked || card.os !== "ZyperOS" || state.step !== "games") return;
 	if (state.soundFix && state.soundFix.card === card.id) return;
 	const sf = state.soundFix = { card: card.id, done: 0, all: 0, show: false };
 	// (the ring shows once there's a video to check)
@@ -12317,7 +12303,7 @@ if (!TAURI && new URLSearchParams(location.search).has("autorun")) (async () => 
 // each game's shelf and own choice (by where it is: numbers change from
 // one look to the next), the BIOS picks, and the compress and send
 // choices. `unfinished` from a send's start till every game is on the
-// card. At launch an unfinished one is asked about (Resume, Start fresh);
+// card. At launch an unfinished one is asked about (Resume, Start Fresh);
 // any other is a quiet link on the first page
 const SESSION_V = 1;
 
@@ -12485,7 +12471,7 @@ $("resume-card-other").addEventListener("click", () => {
 	render();
 });
 
-// Start fresh: nothing chosen, the session gone, and the games the cache
+// Start Fresh: nothing chosen, the session gone, and the games the cache
 // compressed for it (never a folder kept)
 function sessionFresh() {
 	state.session.restored = null;
@@ -12598,13 +12584,13 @@ function resumeStep() {
 		r.going = true;
 		queueMicrotask(() => {
 			r.stage = "done";
-			go(r.carry ? "review" : "games");
+			go(r.carry ? "summary" : "games");
 		});
 		return;
 	}
 	// Done: the review's Carry on until the send starts or the player goes
 	// off it; then it's a session like any
-	if (r.carry && state.step === "review") return;
+	if (r.carry && state.step === "summary") return;
 	s.resume = null;
 	sessionTick();
 }
@@ -13311,7 +13297,7 @@ function demo() {
 				demo.tmdbOwn = !!args.key;
 				ok();
 			}, 300));
-			case "art_region": case "notify_allow": case "notify_done": case "open_page": (demo.said = demo.said || []).push([cmd, args]); return Promise.resolve();
+			case "art_region": case "color_games": case "notify_allow": case "notify_done": case "open_page": (demo.said = demo.said || []).push([cmd, args]); return Promise.resolve();
 			case "artwork_skip": if (demo.art) demo.art.stop(); return Promise.resolve();
 			case "cache_sizes": return new Promise((ok) => setTimeout(() => ok(Object.entries(demo.boxes = demo.boxes || { index: 41e6, art: 182e6, made: 2.6e9, migration: 0, system: 310e6 })), 250));
 			case "cache_clear": return new Promise((ok) => setTimeout(() => { demo.boxes[args.id] = 0; if (args.id === "art") demo.kept = 0; ok(); }, 200));

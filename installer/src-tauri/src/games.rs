@@ -850,6 +850,43 @@ fn unit_in(dir: &Path, main: &Path, extra: &[PathBuf]) -> Result<Unit, String> {
 
 /// The shelf a game's main file goes on, and how that was known; None with
 /// the shelves the player can choose from
+/// Whether a handheld's color and non-color games are told apart by the
+/// file itself, whatever folder they are in (Settings' "Color and non-color
+/// games", Sort by System); else a zip is its folder's (Keep Together)
+static BY_COLOR: AtomicBool = AtomicBool::new(false);
+
+/// Sort by System (true) or Keep Together, for the looks from here on
+#[tauri::command]
+pub fn color_games(sort: bool) {
+    BY_COLOR.store(sort, Ordering::Relaxed);
+}
+
+/// The three handhelds with a color model of their own: each shelf, and the
+/// extensions of its games
+const COLOR: [[(&str, &[&str]); 2]; 3] = [
+    [("GB", &["gb", "dmg"]), ("GBC", &["gbc", "cgb"])],
+    [("NGP", &["ngp"]), ("NGPC", &["ngc", "ngpc", "npc"])],
+    [("WS", &["ws"]), ("WSC", &["wsc"])],
+];
+
+/// Which of its handheld's two shelves the game of folder shelf `t` is for,
+/// by its own extension or that of the games in its archive; None where they
+/// don't say, or say both
+fn by_color(p: &Path, t: &str) -> Option<&'static str> {
+    let pair = COLOR.iter().find(|pair| pair.iter().any(|(tag, _)| *tag == t))?;
+    let names = match ext(p).as_str() {
+        "zip" => zip_names(p)?,
+        "7z" => crate::convert::list_7z(p).ok()?.into_iter().map(|e| e.0).collect(),
+        _ => vec![file_name(p)],
+    };
+    let has = |exts: &[&str]| names.iter().any(|n| exts.contains(&ext(Path::new(n)).as_str()));
+    match pair.map(|(_, exts)| has(exts)) {
+        [true, false] => Some(pair[0].0),
+        [false, true] => Some(pair[1].0),
+        _ => None,
+    }
+}
+
 /// `disc`: its shelf as Beehive's read of it said (convert::Unit's
 /// disc_shelf), so a disc Beehive knows isn't read again here
 fn decide(main: &Path, ancestors: &[String], msu_md: bool, disc: Option<&'static str>)
@@ -879,7 +916,14 @@ fn decide_shelf(main: &Path, ancestors: &[String], msu_md: bool, disc: Option<&'
     }
     for name in ancestors {
         match folder_shelf(name) {
-            Some(t) if takes(t) => return Ok((Some(t), takers, format!("by folder: {name}"))),
+            Some(t) if takes(t) => {
+                if BY_COLOR.load(Ordering::Relaxed) {
+                    if let Some(own) = by_color(main, t).filter(|own| *own != t) {
+                        return Ok((Some(own), takers, "by the game itself: color and non-color games are sorted by system".into()));
+                    }
+                }
+                return Ok((Some(t), takers, format!("by folder: {name}")));
+            }
             // A zip in a shelf's folder whose core can't open it: that
             // shelf's, packed, never an arcade game by its extension
             Some(t) if e == "zip" => {
@@ -2857,6 +2901,34 @@ mod tests {
         std::fs::write(dir.join("broken.zip"), b"not a zip").unwrap();
         assert_eq!(zip_names(&dir.join("broken.zip")), None);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn color_games_by_the_game_in_the_file() {
+        let d = temp("color");
+        let zipped = |name: &str, files: &[&str]| {
+            let p = d.join(name);
+            let mut w = zip::ZipWriter::new(std::fs::File::create(&p).unwrap());
+            for f in files {
+                w.start_file(*f, zip::write::SimpleFileOptions::default()).unwrap();
+            }
+            w.finish().unwrap();
+            p
+        };
+        // in either shelf's folder, zipped or not
+        for t in ["GB", "GBC"] {
+            assert_eq!(by_color(&zipped("a.zip", &["Tetris (World).gb", "readme.txt"]), t), Some("GB"));
+            assert_eq!(by_color(&zipped("b.zip", &["Wario Land 3 (World).GBC"]), t), Some("GBC"));
+            assert_eq!(by_color(Path::new("Tetris.gb"), t), Some("GB"));
+        }
+        assert_eq!(by_color(Path::new("Sonic.ngc"), "NGP"), Some("NGPC"));
+        assert_eq!(by_color(Path::new("Gunpey.ws"), "WSC"), Some("WS"));
+        // both, neither, not readable, another system: the folder's
+        assert_eq!(by_color(&zipped("c.zip", &["Game.gb", "Game.gbc"]), "GB"), None);
+        assert_eq!(by_color(&zipped("d.zip", &["Game.bin"]), "GB"), None);
+        assert_eq!(by_color(&d.join("none.zip"), "GB"), None);
+        assert_eq!(by_color(Path::new("Mario.nes"), "NES"), None);
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]

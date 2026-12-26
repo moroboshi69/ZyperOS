@@ -360,10 +360,16 @@ pub struct Card {
     pub books: u32,
     /// Where its games partition is mounted, if it is
     pub volume: Option<String>,
+    /// Whether the system refuses to let the installer read that volume:
+    /// its counts are not known then (refused)
+    pub blocked: bool,
     /// The free bytes on that partition, as this computer's system says,
     /// for the card's bar on the Card step; None when it isn't mounted or
     /// the system doesn't say
     pub free_bytes: Option<u64>,
+    /// The bytes taken on that partition: what a backup of the card copies
+    /// (its other partitions, the system's, are not in one)
+    pub used_bytes: Option<u64>,
     /// Read-only media: an SD card with its lock switch down
     pub locked: bool,
     /// A ZyperOS handheld's Flash Drive (FLASH_DRIVE_VENDOR): only the
@@ -444,6 +450,9 @@ fn flash_drive_vendor(vendor: &str) -> bool {
 pub const FLASH_DRIVE: &str =
     "This is the handheld's Flash Drive, which shows only the card's ZYPEROS partition. To install or update, insert the card in a card reader.";
 
+/// The system gave no whole list of its disks: which cards are in is not known
+pub const NO_LIST: &str = "This computer did not list its disks.";
+
 const AUDIO: &[&str] = &["mp3", "m4a", "m4b", "aac", "flac", "ogg", "opus", "wav"];
 
 fn visible(name: &str) -> bool {
@@ -460,14 +469,11 @@ fn entries(dir: &Path) -> Vec<fs::DirEntry> {
         .unwrap_or_default()
 }
 
-/// Games: each file or folder in a console's folder under Roms/, as a game
-/// with several discs keeps them in a folder of its own.
-fn count_games(root: &Path) -> u32 {
-    entries(&root.join("Roms"))
-        .iter()
-        .filter(|console| console.path().is_dir())
-        .map(|console| entries(&console.path()).len() as u32)
-        .sum()
+/// Whether the system refuses to let the installer read the volume at
+/// `root` (macOS, until Removable Volumes is on for it): what is on it is
+/// not known then, which is not the same as nothing
+fn refused(root: &Path) -> bool {
+    fs::read_dir(root).is_err_and(|e| e.kind() == std::io::ErrorKind::PermissionDenied)
 }
 
 /// Songs: every audio file anywhere under Music/.
@@ -511,7 +517,10 @@ fn read_version(folder: &Path) -> Option<String> {
 /// partition the disk carries, if any (system_of).
 fn read_contents(card: &mut Card, root: &Path, system: Option<Device>) {
     card.volume = Some(root.to_string_lossy().into_owned());
-    card.free_bytes = crate::portmaster::free_bytes(root);
+    if let Some((free, all)) = crate::portmaster::space(root) {
+        card.free_bytes = Some(free);
+        card.used_bytes = Some(all.saturating_sub(free));
+    }
     card.device = system;
     for os in ["ZyperOS", "TortOS"] {
         let folder = root.join(os);
@@ -521,7 +530,8 @@ fn read_contents(card: &mut Card, root: &Path, system: Option<Device>) {
             break;
         }
     }
-    card.games = count_games(root);
+    card.blocked = refused(root);
+    card.games = crate::cardgames::count(root);
     card.songs = count_songs(&root.join("Music"));
     card.books = count_books(root);
     card.pico8 = system.and_then(|_| crate::pico8::on_card(root));
@@ -535,11 +545,26 @@ mod system {
     use std::process::Command;
 
     fn diskutil(args: &[&str]) -> Option<Value> {
-        let out = Command::new("diskutil").args(args).output().ok()?;
-        if !out.status.success() {
-            return None;
+        let out = Command::new("diskutil").args(args).output().map_err(|e| log_line!("diskutil {}: {e}", args.join(" "))).ok()?;
+        let read = out.status.success().then(|| Value::from_reader_xml(&out.stdout[..]).ok()).flatten();
+        if read.is_none() {
+            log_line!("diskutil {}: {}, {}", args.join(" "), out.status, String::from_utf8_lossy(if out.stderr.is_empty() { &out.stdout } else { &out.stderr }).trim().chars().take(300).collect::<String>());
         }
-        Value::from_reader_xml(&out.stdout[..]).ok()
+        read
+    }
+
+    /// The whole disks `diskutil list` gave
+    fn disks_in(all: &Value) -> Vec<&plist::Dictionary> {
+        all.as_dictionary().and_then(|d| d.get("AllDisksAndPartitions")).and_then(Value::as_array)
+            .map(|a| a.iter().filter_map(Value::as_dictionary).collect()).unwrap_or_default()
+    }
+
+    /// Whether a list of every disk is whole: the disk the system runs from
+    /// is always one of them. diskutil can end well with none, before the
+    /// disk service answered it (2 lists of 259, 2026-12-25), which says
+    /// nothing about the cards
+    pub(super) fn whole_list(all: &Value, system: &[String]) -> bool {
+        disks_in(all).iter().any(|d| system.contains(&text(d, "DeviceIdentifier")))
     }
 
     fn text(d: &plist::Dictionary, key: &str) -> String {
@@ -607,31 +632,35 @@ mod system {
         }
     }
 
-    pub fn list() -> Vec<Card> {
-        let Some(all) = diskutil(&["list", "-plist"]) else { return Vec::new() };
-        // Asked first: without an answer, no disk is offered at all
+    pub fn look() -> Result<Vec<Card>, String> {
+        let all = diskutil(&["list", "-plist"]).ok_or(NO_LIST)?;
+        // Without an answer, no disk is offered at all
+        let system = system_disks();
+        if !whole_list(&all, &system) {
+            log_line!("diskutil list: {} disks, none of them the system's ({})", disks_in(&all).len(), system.join(" "));
+            return Err(NO_LIST.into());
+        }
+        Ok(disks_in(&all).into_iter().filter_map(|d| card_at(d, &system)).collect())
+    }
+
+    /// The card `id`, asked about by itself: what a list of every disk says
+    /// does not matter to it
+    pub fn by_id(id: &str) -> Option<Card> {
         let system = system_disks();
         if system.is_empty() {
-            return Vec::new();
+            return None;
         }
-        let Some(disks) = all
-            .as_dictionary()
-            .and_then(|d| d.get("AllDisksAndPartitions"))
-            .and_then(Value::as_array)
-        else {
-            return Vec::new();
-        };
-        let mut cards = Vec::new();
-        for disk in disks.iter().filter_map(Value::as_dictionary) {
-            let id = text(disk, "DeviceIdentifier");
-            if system.contains(&id) {
-                continue;
-            }
-            let Some(info) = diskutil(&["info", "-plist", &id]) else { continue };
-            let Some(info) = info.as_dictionary() else { continue };
-            cards.extend(card_of(disk, info));
+        let all = diskutil(&["list", "-plist", id])?;
+        disks_in(&all).into_iter().find(|d| text(d, "DeviceIdentifier") == id).and_then(|d| card_at(d, &system))
+    }
+
+    fn card_at(disk: &plist::Dictionary, system: &[String]) -> Option<Card> {
+        let id = text(disk, "DeviceIdentifier");
+        if system.contains(&id) {
+            return None;
         }
-        cards
+        let info = diskutil(&["info", "-plist", &id])?;
+        card_of(disk, info.as_dictionary()?)
     }
 
     /// A ZyperOS handheld's Flash Drive, by the name macOS gives the medium:
@@ -679,7 +708,9 @@ mod system {
             songs: 0,
             books: 0,
             volume: None,
+            blocked: false,
             free_bytes: None,
+            used_bytes: None,
             started,
             pico8: None,
             portmaster: false,
@@ -764,8 +795,11 @@ mod system {
     static MOUNTED: std::sync::Mutex<Vec<(String, u32)>> = std::sync::Mutex::new(Vec::new());
     const TRIES: u32 = 5;
 
-    pub fn list() -> Vec<Card> {
-        let Some(mut json) = lsblk() else { return Vec::new() };
+    pub fn look() -> Result<Vec<Card>, String> {
+        lsblk().map(cards_of).ok_or_else(|| NO_LIST.into())
+    }
+
+    fn cards_of(mut json: String) -> Vec<Card> {
         let cards = parse(&json);
         let mut mounted = MOUNTED.lock().unwrap();
         mounted.retain(|(d, _)| cards.iter().any(|c| &c.id == d));
@@ -883,7 +917,9 @@ mod system {
                 songs: 0,
                 books: 0,
                 volume: None,
+                blocked: false,
                 free_bytes: None,
+                used_bytes: None,
                 started,
                 pico8: None,
                 portmaster: false,
@@ -1105,7 +1141,11 @@ mod system {
         letters.into_iter().filter_map(disk_number).collect()
     }
 
-    pub fn list() -> Vec<Card> {
+    pub fn look() -> Result<Vec<Card>, String> {
+        Ok(cards_in())
+    }
+
+    fn cards_in() -> Vec<Card> {
         let mut letters = letters();
         let system_disks = system_disks();
         let mut mounted = MOUNTED.lock().unwrap();
@@ -1166,7 +1206,9 @@ mod system {
                 songs: 0,
                 books: 0,
                 volume: None,
+                blocked: false,
                 free_bytes: None,
+                used_bytes: None,
                 started,
                 pico8: None,
                 portmaster: false,
@@ -1244,10 +1286,20 @@ fn described(out: &[u8]) -> Option<Described> {
     Some(Described { removable: out[10] != 0, vendor: string(12), product: string(16) })
 }
 
-pub fn list() -> Vec<Card> {
-    let all = system::list();
+/// The cards in this computer. An error where the system did not say which
+/// are in: never the same as none in
+pub fn look() -> Result<Vec<Card>, String> {
+    let all = system::look()?;
     crate::kept::cards(&all);
-    all
+    Ok(all)
+}
+
+/// The card `id`, asked for by itself where the system can be
+pub fn by_id(id: &str) -> Option<Card> {
+    #[cfg(target_os = "macos")]
+    return system::by_id(id);
+    #[cfg(not(target_os = "macos"))]
+    look().ok()?.into_iter().find(|c| c.id == id)
 }
 
 /// A card just written here with its games partition (Add games now):
@@ -1274,7 +1326,7 @@ pub fn writable(id: &str, size: u64) -> Result<(), String> {
     #[cfg(target_os = "linux")]
     let cards = system::lsblk().map(|json| system::parse(&json)).unwrap_or_default();
     #[cfg(not(target_os = "linux"))]
-    let cards = list();
+    let cards: Vec<Card> = by_id(id).into_iter().collect();
     writable_in(&cards, id, size)
 }
 
@@ -1314,7 +1366,7 @@ mod tests {
 
     fn card() -> Card {
         Card { id: "t".into(), name: String::new(), size_bytes: 0, reader: String::new(), locked: false,
-               flash_drive: false, device: None, os: None, version: None, games: 0, songs: 0, books: 0, volume: None, free_bytes: None, started: true,
+               flash_drive: false, device: None, os: None, version: None, games: 0, songs: 0, books: 0, volume: None, blocked: false, free_bytes: None, used_bytes: None, started: true,
                pico8: None, portmaster: false, handheld: None, volume_id: None, labels: Vec::new(), board: None }
     }
 
@@ -1327,7 +1379,10 @@ mod tests {
         create_dir_all(root.join("Roms/NES/.media")).unwrap();
         write(root.join("Roms/NES/Contra (USA).nes"), "").unwrap();
         write(root.join("Roms/NES/.hidden"), "").unwrap();
-        create_dir_all(root.join("Roms/PS/Final Fantasy VII")).unwrap();
+        // (a game's folder is one game, and a folder with no game in it none)
+        create_dir_all(root.join("Roms/PlayStation/Final Fantasy VII")).unwrap();
+        write(root.join("Roms/PlayStation/Final Fantasy VII/Final Fantasy VII (Disc 1).chd"), "").unwrap();
+        create_dir_all(root.join("Roms/PlayStation/Empty")).unwrap();
         create_dir_all(root.join("Music/Band/Album/.media")).unwrap();
         write(root.join("Music/Band/Album/01 Song.flac"), "").unwrap();
         write(root.join("Music/Band/Album/cover.jpg"), "").unwrap();
@@ -1545,7 +1600,7 @@ mod tests {
     #[test]
     #[ignore]
     fn print_cards() {
-        for c in list() {
+        for c in look().unwrap() {
             println!("{c:?}");
         }
     }
@@ -1977,6 +2032,30 @@ mod tests {
     /// "<vendor> <product> Media" from the drive's inquiry
     /// (IOBlockStorageDriver::acceptNewMedia); the image's was "Apple
     /// read/write Media", a USB drive's bus and kind are a USB drive's.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_list_without_the_systems_disk_is_not_whole() {
+        let list = |ids: &[&str]| plist::Value::from_reader_xml(format!(
+            r#"<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>AllDisksAndPartitions</key><array>{}</array></dict></plist>"#,
+            ids.iter().map(|i| format!("<dict><key>DeviceIdentifier</key><string>{i}</string></dict>")).collect::<String>()).as_bytes()).unwrap();
+        let system = ["disk3".to_string(), "disk0".to_string()];
+        assert!(system::whole_list(&list(&["disk0", "disk3", "disk4"]), &system));
+        assert!(!system::whole_list(&list(&[]), &system) && !system::whole_list(&list(&["disk4"]), &system));
+        assert!(!system::whole_list(&list(&["disk0"]), &[]), "the system's disk not known");
+    }
+
+    /// The card in a reader (ZYPEROS_COUNT_CARD=/Volumes/ZYPEROS), read only
+    #[test]
+    #[ignore]
+    fn counts_a_real_card() {
+        let Ok(at) = std::env::var("ZYPEROS_COUNT_CARD") else { return };
+        for _ in 0..3 {
+            let t = std::time::Instant::now();
+            println!("{} games in {:?}", crate::cardgames::count(Path::new(&at)), t.elapsed());
+        }
+        println!("{} listed", crate::cardgames::list(Path::new(&at)).len());
+    }
+
     #[cfg(target_os = "macos")]
     #[test]
     fn knows_a_flash_drive_diskutil() {

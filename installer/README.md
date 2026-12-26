@@ -90,9 +90,9 @@ Setup is one page of numbered steps. Choosing in one opens the next, and
 4. **Choose what to do.** Asked for a card that has ZyperOS; any other is a
    New Install.
    - **Update** writes the system part, and keeps the games, music, saves
-     and settings. Games and files can be copied with it. The card must be
-     one for the handheld chosen: to go to another handheld,
-     [migrate](#migrating-from-another-system).
+     and settings. To copy files too, choose **Add games and files** once it
+     is done. The card must be one for the handheld chosen: to go to another
+     handheld, [migrate](#migrating-from-another-system).
    - **New Install** erases the card, then installs ZyperOS. The ZYPEROS
      partition for your games is made on this computer, where the handheld's
      first start would make it: formatted exFAT as its `mkfs.exfat` formats
@@ -149,10 +149,9 @@ where it goes on the card. **Choose systems…** leaves whole systems out.
 On both:
 
 - **Download missing artwork while copying** gets box art
-  ([libretro-thumbnails](https://github.com/libretro-thumbnails)), album art
-  (MusicBrainz, the Cover Art Archive and Open Library) and video posters
-  ([TMDB](https://www.themoviedb.org)) for what has none. It is off until
-  selected. Box art, videos and game details that came with the games
+  ([libretro-thumbnails](https://github.com/libretro-thumbnails)) and album
+  art (MusicBrainz, the Cover Art Archive and Open Library) for what has
+  none. It is off until selected. Box art, videos and game details that came with the games
   (EmulationStation's `gamelist.xml` and media folders) are copied without
   it. With a free [ScreenScraper](https://www.screenscraper.fr) account,
   games also get their videos and details. **Choose Source…** on a picture
@@ -313,11 +312,12 @@ image again itself and checks each file against them.
 
 The gear beside **Help** opens **Settings**: light or dark, sound, the
 notification when a run is complete, the view Add Files opens in, checking
-every file copied, the region and language of downloaded artwork and details,
-the ScreenScraper account and a TMDB key of the player's own, and the size of
-each cache with a button to clear it. The account and the key are kept in the
-installer's configuration folder, in files only the player's account can read
-(`src-tauri/src/screenscraper.rs`, `src-tauri/src/appset.rs`).
+every file copied, whether color and non-color games (Game Boy, Neo Geo
+Pocket, WonderSwan) found in one folder stay together or are
+sorted by system, the region and language of downloaded artwork and details,
+the ScreenScraper account, and the size of each cache with a button to clear
+it. The account is kept in the installer's configuration folder, in a file
+only the player's account can read (`src-tauri/src/screenscraper.rs`).
 
 ### Its logs
 
@@ -433,9 +433,10 @@ load nothing from elsewhere; Tauri adds the map's hash to it).
 `ZYPEROS_G350_IMAGE` (G350) and `ZYPEROS_SMARTPROS_IMAGE` (Smart Pro S) name a local
 image the release row uses in place of a download, for trying a build before
 it is published; its device is offered even when the release has no image
-for it. `TMDB_API_KEY`, set while
-building, is the key video posters are looked up with; a build without one
-says that TMDB isn't set up. `SS_DEVID` and `SS_DEVPASS` are the developer
+for it. Looking up video posters on
+[TMDB](https://www.themoviedb.org) is written but off (`tmdbOn` in
+`ui/app.js`), until its terms are settled; `TMDB_API_KEY`, set while
+building, is its key. `SS_DEVID` and `SS_DEVPASS` are the developer
 pair ScreenScraper asks of an app; a build without them has no ScreenScraper.
 The page also opens in a plain browser, on made-up cards and a
 made-up write, to look at the design: serve `ui/` and open it (add
