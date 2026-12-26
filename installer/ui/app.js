@@ -1365,6 +1365,16 @@ function updateAskShut() {
 	u.el = u.key = null;
 }
 
+// What a copy takes beside its games, and what its last page says of them:
+// the BIOS files, those still missing, a migration's files, and the games
+// compressed on the way
+function goesWith(c, picks) {
+	c.bios = biosPicks();
+	c.biosLeft = biosLeftSaid();
+	c.migItems = (migrationSend() || { items: [] }).items.length;
+	c.made = !state.games.compress ? 0 : picks.filter((p) => (p.make === "hive" || p.make === "chd" || p.make === "zip" || p.make === "unpack") && !p.reuse).length;
+}
+
 // Save to Card: what was chosen, checked as Add games checks it, and the
 // progress page; compressing starts at once, the copy once ZyperOS is on
 async function copyFiles() {
@@ -1377,8 +1387,7 @@ async function copyFiles() {
 		picks = await askGames(card, c, null);
 		if (!picks) return;
 	}
-	c.bios = biosPicks();
-	c.made = !state.games.compress ? 0 : picks.filter((p) => (p.make === "hive" || p.make === "chd" || p.make === "zip" || p.make === "unpack") && !p.reuse).length;
+	goesWith(c, picks);
 	// (the Migration Assistant's files are something too, migration.js)
 	const nothing = !picks.length && !c.bios.length && !c.gamesPico8 && !c.gamesPm && !(c.audio || []).length && !migrationSend();
 	state.games.lastPicks = picks;
@@ -4705,6 +4714,8 @@ $("sum-table").addEventListener("click", (e) => {
 });
 // Add Files, on this computer's files and the tab asked for
 function goFiles(tab) {
+	// (the tabs are Advanced's: Easy has none to open)
+	state.basic = false;
 	state.games.view = "add";
 	go("games");
 	if (window.__mkTabGo) window.__mkTabGo(tab);
@@ -9584,10 +9595,7 @@ async function begin(then) {
 		state.session.resume = null;
 		sessionMark(true);
 		state.games.lastPicks = [...picks, ...c.bare];
-		c.bios = biosPicks();
-		c.biosLeft = biosLeftSaid();
-		c.migItems = (migrationSend() || { items: [] }).items.length;
-		c.made = !state.games.compress ? 0 : picks.filter((p) => (p.make === "hive" || p.make === "chd" || p.make === "zip" || p.make === "unpack") && !p.reuse).length;
+		goesWith(c, picks);
 	}
 	const drive = c.action === "drive";
 	const games = c.action === "games";
