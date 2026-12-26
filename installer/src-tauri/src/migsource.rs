@@ -214,6 +214,25 @@ impl Reader {
     }
 }
 
+/// The first date a FAT or exFAT drive holds: January 2, 1980 (the 1st there is later than it in some time zones)
+const FAT_FIRST: i64 = 315_619_200;
+
+/// A copy given the date of the file it is of (Entry's `modified`). Of two saves of one game the newer is kept, and
+/// what tells is their dates: a copy dated by its copying is newer than anything played before it. An earlier date
+/// than the drive holds (a handheld with no clock writes 1970) is the first it does
+pub fn dated(at: &Path, modified: i64) -> Result<(), String> {
+    let time = |s: i64| {
+        let d = std::time::Duration::from_secs(s.unsigned_abs());
+        if s < 0 { std::time::UNIX_EPOCH - d } else { std::time::UNIX_EPOCH + d }
+    };
+    let f = std::fs::File::options().write(true).open(at).map_err(|e| format!("{}: {e}", at.display()))?;
+    match f.set_modified(time(modified)) {
+        Err(_) if modified < FAT_FIRST => f.set_modified(time(FAT_FIRST)),
+        set => set,
+    }
+    .map_err(|e| format!("The date of {}: {e}", at.display()))
+}
+
 /// A card's raw disk, opened once, read by place
 #[derive(Clone)]
 pub struct RawDisk {

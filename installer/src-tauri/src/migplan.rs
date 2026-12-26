@@ -672,14 +672,21 @@ pub fn plan(r: &Reader, os: Option<Os>, games: &str) -> Plan {
     ps_cards(r, &stems, &mut plan);
     unused(r, games, &p, &mut plan);
     // the same file named twice (gb and gbh both on Game Boy, fbneo and mame both Arcade): the first kept, the
-    // others one line a folder
+    // others one line a folder. Of a game's saves (one beside it, one in the saves folder) the newest, as where the
+    // card has one too (a save that is a folder goes whole: its files are not weighed one by one)
+    let mut newest: BTreeMap<String, i64> = BTreeMap::new();
+    for i in plan.items.iter().filter(|i| i.kind == Kind::Save && i.whole.is_none()) {
+        let at = newest.entry(i.to.to_lowercase()).or_insert(i.modified);
+        *at = i.modified.max(*at);
+    }
     let mut seen = BTreeSet::new();
     let mut doubles: BTreeMap<(String, String), u32> = BTreeMap::new();
     let parent = |p: &str| p.rsplit_once('/').map_or(String::new(), |(d, _)| d.to_string());
     plan.items.retain(|i| {
         // (the accounts are rows of the settings' database, not a file of their own)
         // (and every Dreamcast memory card goes into the card's one)
-        let fresh = matches!(i.kind, Kind::Accounts | Kind::Vmu | Kind::PsCard) || seen.insert(i.to.to_lowercase());
+        let fresh = matches!(i.kind, Kind::Accounts | Kind::Vmu | Kind::PsCard)
+            || (i.kind != Kind::Save || i.whole.is_some() || i.modified == newest[&i.to.to_lowercase()]) && seen.insert(i.to.to_lowercase());
         if !fresh {
             *doubles.entry((parent(&i.from), parent(&i.to))).or_default() += 1;
         }

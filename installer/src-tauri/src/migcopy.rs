@@ -29,7 +29,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::games::{put_file, put_many};
 use crate::migplan::{collection_line, n64_join, unrzip, Convert, Item, Kind};
-use crate::migsource::{Reader, Source};
+use crate::migsource::{dated, Reader, Source};
 use crate::shrink::{cover_from, is_jpeg, CoverLevel};
 
 /// What the page sends: the source and the plan's items the player kept
@@ -411,6 +411,8 @@ pub fn write(
                     sent.backups += 1;
                 }
                 put_many(&[(dir.clone(), name.clone(), img.as_slice())], &mut |_| {}, &|| false, check)?;
+                // (as new as the newest save in it)
+                dated(&to, it.modified.max(theirs))?;
                 sent.one(it);
                 continue;
             }
@@ -516,10 +518,20 @@ fn file_name(p: &Path) -> String {
 }
 
 /// One item onto the card as `name` in `dir`: bytes made here, a folder's
-/// file as it is, an ext4 partition's through the cache
+/// file as it is, an ext4 partition's through the cache. A save keeps its date
 #[allow(clippy::too_many_arguments)]
 fn put(r: &Reader, it: &Item, bytes: Option<Vec<u8>>, dir: &Path, name: &str, ext4: bool, cache: &Path, check: bool)
        -> Result<(), String> {
+    put_bytes(r, it, bytes, dir, name, ext4, cache, check)?;
+    if matches!(it.kind, Kind::Save | Kind::State) {
+        dated(&dir.join(name), it.modified)?;
+    }
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
+fn put_bytes(r: &Reader, it: &Item, bytes: Option<Vec<u8>>, dir: &Path, name: &str, ext4: bool, cache: &Path, check: bool)
+             -> Result<(), String> {
     if let Some(b) = bytes {
         return put_many(&[(dir.to_path_buf(), name.to_string(), &b)], &mut |_| {}, &|| false, check);
     }
@@ -599,6 +611,51 @@ mod tests {
         assert!(again.left.is_empty(), "{:?}", again.left);
         for d in [old, card, cache] {
             std::fs::remove_dir_all(d).unwrap();
+        }
+    }
+
+    /// A game's save beside it and another in the saves folder: the newer goes, whichever is read first, and with its
+    /// own date, from the card and from its backup alike. So one played on the ZyperOS card since stays when the
+    /// migration is run again, and one played on the old card since goes in its place
+    #[test]
+    fn the_newer_save_by_its_own_date() {
+        let secs = |p: &Path| std::fs::metadata(p).unwrap().modified().unwrap().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() as i64;
+        let stop = std::sync::atomic::AtomicBool::new(false);
+        for beside_newer in [true, false] {
+            let (old, cache) = (temp("dates"), temp("dates-cache"));
+            let (beside, folder) = if beside_newer { (1_700_000_000, 1_600_000_000) } else { (1_600_000_000, 1_700_000_000) };
+            put_at(&old, "roms/snes/Zelda.sfc", b"g");
+            put_at(&old, "roms/snes/Zelda.srm", b"beside");
+            put_at(&old, "saves/snes/Zelda.srm", b"folder");
+            dated(&old.join("roms/snes/Zelda.srm"), beside).unwrap();
+            dated(&old.join("saves/snes/Zelda.srm"), folder).unwrap();
+            let want: &[u8] = if beside_newer { b"beside" } else { b"folder" };
+            let backup = crate::migbackup::backup(&Source::Folder { path: old.clone() }, &cache, "Old card", &mut |_, _| {}, &stop).unwrap().path;
+            for from in [&old, &backup] {
+                let card = temp("dates-card");
+                let run = || {
+                    let source = Source::Folder { path: from.clone() };
+                    let p = plan(&Reader::open(&source).unwrap(), Some(Os::Knulli), "roms");
+                    write(&card, &Migration { source, cover_level: None, items: p.items }, &cache.join("c"), true, &mut |_, _| {}, &|| false).unwrap()
+                };
+                let to = card.join("Saves/SNES/Zelda.srm");
+                run();
+                assert_eq!((std::fs::read(&to).unwrap().as_slice(), secs(&to)), (want, 1_700_000_000));
+                // played on the ZyperOS card since, before the old card's backup was made: it stays, the other beside it
+                std::fs::write(&to, b"played").unwrap();
+                dated(&to, 1_700_000_100).unwrap();
+                assert_eq!(run().backups, 1);
+                assert_eq!(std::fs::read(&to).unwrap(), b"played");
+                assert_eq!(secs(&card.join("Saves/SNES/Zelda.srm.bak")), 1_700_000_000);
+                // and older than the old card's: that one goes in its place
+                dated(&to, 1_650_000_000).unwrap();
+                run();
+                assert_eq!((std::fs::read(&to).unwrap().as_slice(), secs(&to)), (want, 1_700_000_000));
+                std::fs::remove_dir_all(card).unwrap();
+            }
+            for d in [old, cache] {
+                std::fs::remove_dir_all(d).unwrap();
+            }
         }
     }
 

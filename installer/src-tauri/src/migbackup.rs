@@ -2,7 +2,8 @@
 // whole to a folder on this computer, then read from there, so the ZyperOS
 // card can go in its place. Every file is copied through a .part, and read
 // back against the checksum taken as it was read from the card; the backup
-// is the old card's only when every file matches. A note in the folder
+// is the old card's only when every file matches. Each file keeps its date:
+// the newer of two saves is told by it (migsource.rs, dated). A note in the folder
 // (NOTE) marks it as one of these, so deleting it afterwards can only ever
 // delete a backup this made.
 
@@ -13,7 +14,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 
-use crate::migsource::{Reader, Source};
+use crate::migsource::{dated, Entry, Reader, Source};
 
 /// The note a backup folder holds
 pub const NOTE: &str = ".zyperos-card-backup";
@@ -25,9 +26,9 @@ pub struct Backup {
     pub bytes: u64,
 }
 
-/// Every file in the source, from its top, with its size: folders to 32
+/// Every file in the source, from its top, by its path: folders to 32
 /// down. The ._ files macOS leaves are left out (migsource.rs)
-fn all_files(r: &Reader) -> Vec<(String, u64)> {
+fn all_files(r: &Reader) -> Vec<(String, Entry)> {
     let mut out = Vec::new();
     let mut stack = vec![(String::new(), 0usize)];
     while let Some((dir, d)) = stack.pop() {
@@ -38,11 +39,11 @@ fn all_files(r: &Reader) -> Vec<(String, u64)> {
                     stack.push((p, d + 1));
                 }
             } else {
-                out.push((p, e.bytes));
+                out.push((p, e));
             }
         }
     }
-    out.sort();
+    out.sort_by(|a, b| a.0.cmp(&b.0));
     out
 }
 
@@ -151,10 +152,10 @@ pub fn backup(src: &Source, parent: &Path, name: &str, progress: &mut dyn FnMut(
     }
     let r = Reader::open(src)?;
     let files = all_files(&r);
-    if let Some((name, _)) = files.iter().find(|(_, b)| *b > FAT_MOST).filter(|_| fat(parent)) {
+    if let Some((name, _)) = files.iter().find(|(_, e)| e.bytes > FAT_MOST).filter(|_| fat(parent)) {
         return Err(format!("{name} is larger than 4 GB, and that drive cannot hold a file that large. Save the backup somewhere else."));
     }
-    let bytes: u64 = files.iter().map(|(_, b)| b).sum();
+    let bytes: u64 = files.iter().map(|(_, e)| e.bytes).sum();
     if let Some(free) = free_for(parent) {
         if free < bytes {
             return Err(format!(
@@ -204,12 +205,12 @@ fn card_gone(src: &Source) -> bool {
     }
 }
 
-fn copy_all(r: &Reader, files: &[(String, u64)], dest: &Path, bytes: u64, progress: &mut dyn FnMut(u64, u64),
+fn copy_all(r: &Reader, files: &[(String, Entry)], dest: &Path, bytes: u64, progress: &mut dyn FnMut(u64, u64),
             stop: &AtomicBool) -> Result<(), String> {
     let total = bytes * 2;
     let mut done = 0u64;
     let mut sums = Vec::with_capacity(files.len());
-    for (rel, b) in files {
+    for (rel, e) in files {
         if stop.load(Ordering::Relaxed) {
             return Err("cancelled".into());
         }
@@ -222,23 +223,26 @@ fn copy_all(r: &Reader, files: &[(String, u64)], dest: &Path, bytes: u64, progre
         let mut w = Hashing { inner: std::io::BufWriter::new(f), hash: Sha256::new() };
         let n = r.copy(rel, &mut w)?;
         w.flush().map_err(|e| format!("{}: {e}", part.display()))?;
-        if n != *b {
+        if n != e.bytes {
             return Err(format!("{rel} changed while it was copied."));
         }
-        std::fs::rename(&part, &to).map_err(|e| format!("{}: {e}", to.display()))?;
         sums.push(w.hash.finalize().to_vec());
-        done += b;
+        // (closed first: what is written after its date is set gives it another)
+        drop(w.inner);
+        dated(&part, e.modified)?;
+        std::fs::rename(&part, &to).map_err(|e| format!("{}: {e}", to.display()))?;
+        done += e.bytes;
         progress(done, total);
     }
     // each read back against what was read from the card
-    for ((rel, b), sum) in files.iter().zip(&sums) {
+    for ((rel, e), sum) in files.iter().zip(&sums) {
         if stop.load(Ordering::Relaxed) {
             return Err("cancelled".into());
         }
         if &sha_of(&dest.join(rel))? != sum {
             return Err(format!("{rel} did not copy right: it reads back different."));
         }
-        done += b;
+        done += e.bytes;
         progress(done, total);
     }
     Ok(())
@@ -308,6 +312,10 @@ mod tests {
         std::fs::create_dir_all(card.join("roms/gba")).unwrap();
         std::fs::write(card.join("roms/gba/A.gba"), vec![7u8; 3000]).unwrap();
         std::fs::write(card.join("bios.bin"), b"b").unwrap();
+        // (one from a handheld with a clock, one from a handheld with none)
+        for (f, at) in [("roms/gba/A.gba", 1_600_000_000), ("bios.bin", 86_400)] {
+            dated(&card.join(f), at).unwrap();
+        }
         let parent = base.join("backups");
         std::fs::create_dir_all(&parent).unwrap();
         let mut seen = Vec::new();
@@ -316,6 +324,9 @@ mod tests {
         assert_eq!((b.files, b.bytes), (2, 3001));
         assert_eq!(std::fs::read(b.path.join("roms/gba/A.gba")).unwrap(), vec![7u8; 3000]);
         assert_eq!(seen.last(), Some(&(6002, 6002)));
+        // each with its own date, not the backup's
+        let of = |p: &str| std::fs::metadata(b.path.join(p)).unwrap().modified().unwrap().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
+        assert_eq!((of("roms/gba/A.gba"), of("bios.bin")), (1_600_000_000, 86_400));
         // a second is beside it, never over it
         let b2 = backup(&Source::Folder { path: card.clone() }, &parent, "ROCKNIX card", &mut |_, _| {}, &AtomicBool::new(false)).unwrap();
         assert_eq!(b2.path, parent.join("ROCKNIX card 2"));
