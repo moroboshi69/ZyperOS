@@ -849,6 +849,9 @@ def render_handheld(page, pages, posts, assets, used, I):
         "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"},
         "author": AUTHOR, "url": page["url"], "image": SITE + card[0],
         "sameAs": ["https://github.com/tarikbc/ZyperOS"]}
+    # A version that is not out yet is no version of the software to name
+    if not page["out"]:
+        del software["softwareVersion"]
     if not page["offer"]:
         for key in ("downloadUrl", "installUrl", "offers"):
             del software[key]
