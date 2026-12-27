@@ -143,6 +143,76 @@ describe("the parts", () => {
   });
 });
 
+describe("what a release posts in #general", () => {
+  const server = () => E({ DISCORD_GUILD_ID: "G", DISCORD_GENERAL_ID: "GEN" });
+  const nine = day => worker.scheduled({ scheduledTime: Date.UTC(2027, 0, day, 9, 0) }, server(), { waitUntil() {} });
+  it("150 items by 60 people are one post, with each person once and the version's page", async () => {
+    const people = [];
+    for (let i = 0; i < 60; i++) people.push(await onDiscord("p" + i, String(500000000000000000n + BigInt(i))));
+    for (let i = 0; i < 150; i++) await fixed([people[i % 60]], { kind: "idea", person_id: people[i % 60], title: "Idea " + i, sha: "s" + i });
+    // Enough for a new rank at the release, and one that waited since before it
+    await run("INSERT INTO bones (person_id, amount, kind, ref, status, created_at) SELECT id, 590, 'answer', 'x', 'ok', 1 FROM people");
+    await run("INSERT INTO shouts (person_id, kind, ref, text, created_at) VALUES (?, 'toy', 'old', 'got the **Collar Tag**!', 1)", people[7]);
+    await told(rel("v1.1.3")); await releaseTicks(server());
+    expect((await work("1.1.3")).step).toBe("done");
+    expect(posts).toHaveLength(1);
+    expect(posts[0]).toMatch(/^\*\*1\.1\.3 is out!\*\* https:\/\/zyperos\.com\/board\/v\/1\.1\.3\n/);
+    const who = posts[0].match(/<@\d+>/g);
+    expect(new Set(who).size).toBe(who.length);
+    expect(who.length).toBeGreaterThan(50);
+    expect(posts[0].length).toBeLessThanOrEqual(2000);
+    // Nothing is left for the days after it
+    for (const day of [2, 3, 4]) await nine(day);
+    expect(posts).toHaveLength(1);
+    // And one message for each person
+    expect(dms).toHaveLength(60);
+  }, 120000);
+  it("the day's post waits while a release's items move", async () => {
+    const p = await onDiscord("rep", RID);
+    for (let i = 0; i < 20; i++) await fixed([], { sha: "w" + i });
+    await run("INSERT INTO shouts (person_id, kind, ref, text, created_at) VALUES (?, 'toy', 'old', 'got the **Collar Tag**!', 1)", p);
+    await told(rel("v1.1.3")); await releasePart(server());
+    await nine(2);
+    expect(posts).toEqual([]);
+  });
+});
+
+describe("what a person gets for a release", () => {
+  it("their bones, toys and rank are in the release's one message, and one line on the bell", async () => {
+    const [cookie, rep] = await signedIn("rep");
+    await run("INSERT INTO identities (provider, provider_id, person_id) VALUES ('discord', ?, ?)", RID, rep);
+    for (const t of ["One", "Two", "Three"]) await fixed([rep], { kind: "idea", person_id: rep, title: t });
+    await told(rel("v1.1.3")); await releaseTicks(E());
+    expect(dms).toHaveLength(1);
+    expect(dms[0].content).toContain("Thank you for your help with 1.1.3. Your bones: 120. New toys: Frisbee, Gold Ball. Your rank: Barker.");
+    // The bell counts the release once
+    const { currentPerson } = await import("../src/auth/session.js"), { call } = await import("./helpers.js");
+    expect((await currentPerson(new Request("https://zyperos.com/board", { headers: { cookie } }), E())).unread).toBe(1);
+    const t = await (await call("/board/updates", { cookie })).text();
+    expect(t.match(/<li class="unseen"/g)).toHaveLength(1);
+    expect(t).toContain("1.1.3 is out, with news on 3 posts");
+    expect(t).toContain('href="/board/v/1.1.3"');
+    for (const x of ["One", "Two", "Three", "Your bones: 120."]) expect(t).toContain(x);
+  });
+  it("by email too, in the reader's language", async () => {
+    const rep = await byMail("rep");
+    await run("UPDATE people SET lang = 'de' WHERE id = ?", rep);
+    for (const t of ["One", "Two"]) await fixed([rep], { kind: "idea", person_id: rep, title: t });
+    await told(rel("v1.1.3")); await releaseTicks(E()); await later();
+    expect(box.sent).toHaveLength(1);
+    expect(box.sent[0].text).toContain("Goldener Ball");
+    expect(box.sent[0].html).toContain("Goldener Ball");
+  });
+  it("who follows none of its items has it on the bell, with no message", async () => {
+    const dev = await onDiscord("dev", RID);
+    await run("INSERT INTO bones (person_id, amount, kind, ref, status, created_at) VALUES (?, 30, 'pr_merged', 'pr:1', 'ok', 1)", dev);
+    await fixed();
+    await told(rel("v1.1.3")); await releaseTicks(E());
+    expect(dms).toEqual([]);
+    expect(await all("SELECT text, request_id, seen FROM updates WHERE person_id = ?", dev)).toEqual([{ text: "Thank you for your help with 1.1.3. Your bones: 30. New toys: Gold Ball. Your rank: Pup.", request_id: null, seen: 0 }]);
+  });
+});
+
 describe("twice, or cut short", () => {
   // The whole state that a release leaves
   const state = async () => ({
@@ -176,8 +246,8 @@ describe("twice, or cut short", () => {
     expect(whole.work).toEqual({ step: "done", n: 2, total: 2, stuck: [], todo: [] });
     expect(whole.toys.filter(t => t.person_id === rep).map(t => t.toy)).toEqual(["frisbee", "gold"]);
     expect(roles).toEqual({ [RID]: ["RF", "RS"] });
-    expect((await postsNow()).map(s => s.is)).toEqual(["sent", "sent"]);
-    expect(posts).toHaveLength(2);
+    expect((await postsNow()).map(s => s.is)).toEqual(["sent"]);
+    expect(posts).toHaveLength(1);
     let cuts = 0, unsure = 0;
     for (let at = 1; at < 300; at++) {
       await wipe(); dms = []; posts = []; roles = {};
@@ -193,10 +263,10 @@ describe("twice, or cut short", () => {
       for (const to of [RID, ORIGIN]) expect(dms.filter(m => m.to === to).length, `messages after ${at}`).toBeLessThanOrEqual(1);
       // In #general each is there once, or it is said that nobody knows
       const said = await postsNow(), cut = said.filter(s => s.is === "cut").length;
-      expect(posts.length, `posts after ${at}`).toBeLessThanOrEqual(2);
+      expect(posts.length, `posts after ${at}`).toBeLessThanOrEqual(1);
       expect(new Set(posts).size).toBe(posts.length);
       expect(said.filter(s => s.is === "waits")).toEqual([]);
-      expect(posts.length).toBeGreaterThanOrEqual(2 - cut);
+      expect(posts.length).toBeGreaterThanOrEqual(1 - cut);
       await countCutShouts(server(), Date.now() + 20 * MIN);
       expect(await one("SELECT value FROM settings WHERE key = 'shouts_cut'")).toEqual(cut ? { value: String(cut) } : null);
       unsure += cut;
@@ -233,7 +303,8 @@ describe("twice, or cut short", () => {
     for (let i = 0; i < 6; i++) await Promise.all([releasePart(E()), releasePart(E())]);
     await releaseTicks(E());
     expect((await work("1.1.3")).step).toBe("done");
-    expect(await all("SELECT request_id FROM updates WHERE person_id = ?", rep)).toHaveLength(1);
+    expect(await all("SELECT request_id FROM updates WHERE person_id = ? AND request_id IS NOT NULL", rep)).toHaveLength(1);
+    expect(await all("SELECT id FROM updates WHERE person_id = ? AND request_id IS NULL", rep)).toHaveLength(1);
     expect(dms.map(m => m.to).sort()).toEqual([RID, ORIGIN]);
   });
   it("a tick that still runs is left alone, and one that was cut short is taken over", async () => {

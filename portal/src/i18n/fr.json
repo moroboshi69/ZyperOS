@@ -423,6 +423,8 @@
  "Optional": "Facultatif",
  "Steps": "Étapes",
  "Thank you": "Merci",
+ "Thank you for your help with {v}. Your bones: {n}. New toys: {list}. Your rank: {what}.": "Merci pour votre aide avec la {v}. Vos os : {n}. Nouveaux jouets : {list}. Votre rang : {what}.",
+ "Thank you for your help with {v}. Your bones: {n}. Your rank: {what}.": "Merci pour votre aide avec la {v}. Vos os : {n}. Votre rang : {what}.",
  "Thank you. Really.": "Merci. Vraiment.",
  "The role is beside your name on Discord now. Thank you!": "Le rôle est maintenant à côté de votre nom sur Discord. Merci !",
  "You are a Treat Giver": "Vous êtes Treat Giver",

@@ -190,7 +190,8 @@ export async function onShipped(env, ctx, requestId, version, { again = false } 
     else if (await award(env, r.person_id, "idea_shipped", `req:${r.id}`, 40, { ctx })
       || (again && await hasBone(db, r.person_id, "idea_shipped", `req:${r.id}`))) {
       await giveToy(env, ctx, r.person_id, "frisbee", `req:${r.id}`);
-      await queueShout(env, ctx, r.person_id, "shipped", `req:${r.id}`, `'s idea **${safe(r.title)}** shipped${version ? ` in ${version}` : ""}! 40 bones and the Frisbee.`);
+      // What a release ships is in the release's one post, and on the person's bell
+      if (!version) await queueShout(env, ctx, r.person_id, "shipped", `req:${r.id}`, `'s idea **${safe(r.title)}** shipped! 40 bones and the Frisbee.`);
     }
   }
   // "Works" and "Still broken" on it are confirmed by the release

@@ -415,6 +415,8 @@
  "Optional": "선택 사항",
  "Steps": "단계",
  "Thank you": "감사합니다",
+ "Thank you for your help with {v}. Your bones: {n}. New toys: {list}. Your rank: {what}.": "{v}에 도움을 주셔서 감사해요. 내 뼈다귀: {n}. 새 장난감: {list}. 내 등급: {what}.",
+ "Thank you for your help with {v}. Your bones: {n}. Your rank: {what}.": "{v}에 도움을 주셔서 감사해요. 내 뼈다귀: {n}. 내 등급: {what}.",
  "Thank you. Really.": "정말 감사합니다.",
  "The role is beside your name on Discord now. Thank you!": "이제 Discord 이름 옆에 역할이 표시됩니다. 감사합니다!",
  "You are a Treat Giver": "이제 Treat Giver입니다",

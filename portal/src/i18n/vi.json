@@ -415,6 +415,8 @@
  "Optional": "Không bắt buộc",
  "Steps": "Các bước",
  "Thank you": "Cảm ơn bạn",
+ "Thank you for your help with {v}. Your bones: {n}. New toys: {list}. Your rank: {what}.": "Cảm ơn bạn đã giúp đỡ cho bản {v}. Xương của bạn: {n}. Đồ chơi mới: {list}. Cấp bậc của bạn: {what}.",
+ "Thank you for your help with {v}. Your bones: {n}. Your rank: {what}.": "Cảm ơn bạn đã giúp đỡ cho bản {v}. Xương của bạn: {n}. Cấp bậc của bạn: {what}.",
  "Thank you. Really.": "Thật lòng cảm ơn bạn.",
  "The role is beside your name on Discord now. Thank you!": "Vai trò đã nằm cạnh tên bạn trên Discord. Cảm ơn bạn!",
  "You are a Treat Giver": "Bạn là Treat Giver",

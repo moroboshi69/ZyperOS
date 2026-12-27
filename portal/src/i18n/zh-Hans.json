@@ -415,6 +415,8 @@
  "Optional": "可选",
  "Steps": "步骤",
  "Thank you": "谢谢你",
+ "Thank you for your help with {v}. Your bones: {n}. New toys: {list}. Your rank: {what}.": "感谢你为 {v} 提供的帮助。你的骨头：{n}。新玩具：{list}。你的等级：{what}。",
+ "Thank you for your help with {v}. Your bones: {n}. Your rank: {what}.": "感谢你为 {v} 提供的帮助。你的骨头：{n}。你的等级：{what}。",
  "Thank you. Really.": "真的谢谢你。",
  "The role is beside your name on Discord now. Thank you!": "身份组已显示在你的 Discord 名字旁边。谢谢你！",
  "You are a Treat Giver": "你现在是 Treat Giver",
