@@ -21,25 +21,28 @@ SRC := $(I18N_TABLES) $(filter-out $(I18N_TABLES),$(wildcard src/*.c)) $(wildcar
        $(wildcard src/device/*_profile.c) \
        src/device/td_model.c $(filter-out src/device/td_model.c,$(wildcard src/device/*_model.c)) \
        src/device/pixel2_coreopts.c $(filter-out src/device/pixel2_coreopts.c,$(wildcard src/device/*_coreopts.c))
+# The reading of a TV's answer, zycast's own, for Share Screen's list (src/tvfind.c)
+SRC += src/zycast/castfind.c
 # Desk mode (src/device/desk.h): the host build's window as a handheld. Here
 # alone: no device builds it.
 SRC += src/device/desk.c src/device/deskface.c src/device/deskcable.c
 # src/main.c and the files split from it, which call into one another: the
 # checks that link the rest of src/ leave them all out.
-MAIN_SRC := src/main.c src/about_screen.c src/aout_route.c src/bgm_screen.c src/card2_shelf.c \
-            src/bt_screen.c src/cheats_screen.c src/clock_screen.c src/ctl_channel.c src/ctltab_screen.c \
+MAIN_SRC := src/main.c src/about_screen.c src/albumkeys.c src/albumkeys_screen.c src/albumshow.c src/clockscene.c src/clockplace.c src/clockzyper.c src/clockmore.c src/clockfriend.c src/hemisphere.c src/clock_saver.c src/saver_pick.c src/pixelbox.c src/album_show.c src/album_read.c src/album_share.c src/border_page.c src/album_screen.c src/album_view.c src/aout_route.c src/apps_screen.c src/bgm_screen.c src/card2_shelf.c src/album_immich.c src/immich_screen.c \
+            src/capjoin.c src/bt_screen.c src/bt_run.c src/cheats_screen.c src/clock_screen.c src/ctl_channel.c src/ctltab_screen.c \
             src/devmode_screen.c src/devtools_buttons.c src/devtools_clocks.c src/devtools_design.c src/devtools_display.c \
             src/devtools_glyphs.c src/devtools_gpio.c src/devtools_hwcheck.c src/devtools_logs.c src/devtools_memory.c \
             src/devtools_model.c src/devtools_network.c src/devtools_power.c src/devtools_screen.c src/devtools_sound.c \
             src/devtools_text.c src/dl_screen.c src/dlcount.c src/gamedel_screen.c src/gameinfo_screen.c \
-            src/gamern_screen.c src/hotkeys_screen.c src/hover_sweep.c src/hudmenu_screen.c src/ingame_screen.c src/coreopts_page.c src/launch_screen.c \
-            src/lights_screen.c src/media_screen.c src/menu_panel.c src/menu_runner.c src/menukeys_screen.c \
-            src/mp4_screen.c src/nowplaying_looks.c src/nowplaying_screen.c src/place.c src/player2_screen.c src/link_screen.c \
-            src/portload.c src/loadstate.c src/powerscreens.c src/premap_home.c src/radl_screen.c src/raqueue.c src/saver_screen.c \
-            src/scraper_screen.c src/search_screen.c src/shelf_draw.c src/shelf_keys.c \
-            src/shelfbuild.c src/shots.c src/shots_screen.c src/signin_screen.c src/stats_screen.c src/stickcal_screen.c \
-            src/storage_screen.c src/sync_screen.c src/sysmenu_screen.c src/homesys_screen.c src/collect_screen.c src/tour_screen.c \
-            src/update_screen.c src/usb_mode_screen.c src/usbdrive_screen.c src/xfer_screen.c src/zyperdraw.c
+            src/gamern_screen.c src/hometoast.c src/hotkeys_screen.c src/hover_sweep.c src/hudmenu_screen.c src/ingame_screen.c src/coreopts_page.c src/launch_screen.c \
+            src/lights_screen.c src/media_screen.c src/menu_panel.c src/menu_runner.c src/menukeys_screen.c src/morelist.c \
+            src/mp4_screen.c src/music_screen.c src/musicdl.c src/mp4idx.c src/mp4thumb.c src/nowplaying_looks.c src/nowplaying_screen.c src/place.c src/player2_screen.c src/link_screen.c \
+            src/portload.c src/loadstate.c src/powerscreens.c src/premap_home.c src/radl_screen.c src/raqueue.c \
+            src/reccard.c src/offpanel.c src/record.c src/corner.c src/recsign.c src/report_screen.c src/reportsend.c src/reportcard.c src/saver_card.c src/saver_screen.c src/putdown.c src/putdown_home.c src/putdown_page.c src/testbuild_screen.c \
+            src/scraper_screen.c src/search_page.c src/search_screen.c src/shelf_draw.c src/shelf_keys.c \
+            src/share_screen.c src/shelfbuild.c src/shareview_screen.c src/sharepanel.c src/codepage.c src/shots.c src/shots_screen.c src/signin_screen.c src/stats_screen.c src/stickcal_screen.c src/sysrec_screen.c \
+            src/storage_screen.c src/mesh_screen.c src/store_art.c src/store_page.c src/store_pic.c src/store_run.c src/store_screen.c src/sync_screen.c src/sysmenu_screen.c src/homesys_screen.c src/collect_screen.c src/tour_screen.c \
+            src/update_screen.c src/usb_mode_screen.c src/usbdrive_screen.c src/whatsnew.c src/xfer_screen.c src/zyperdraw.c
 
 PKGS := sdl2 SDL2_image SDL2_ttf
 VERSION ?= 0.0
@@ -82,7 +85,7 @@ creds: $(CREDS)
 
 # tools/i18n.py writes the string tables whenever res/strings or the script
 # is newer, so a tree fresh from git builds (Makefile, I18N_SRC)
-$(I18N_TABLES): $(wildcard res/strings/*.txt) tools/i18n.py
+$(I18N_TABLES): res/strings $(wildcard res/strings/*.txt) tools/i18n.py
 	@python3 tools/i18n.py
 
 # Written every build and moved into place only when it changed, so the
@@ -107,14 +110,18 @@ FORCE:
 # header is a prerequisite of every object: the coarse rule, and the safe one.
 OBJ := $(BUILD)/obj
 OBJS := $(patsubst src/%.c,$(OBJ)/%.o,$(SRC))
-HDRS := $(wildcard src/*.h) $(wildcard src/ds/*.h) $(wildcard src/device/*.h) $(wildcard src/third_party/*.h)
+HDRS := $(wildcard src/*.h) $(wildcard src/ds/*.h) $(wildcard src/device/*.h) $(wildcard src/third_party/*.h) src/zycast/castfind.h
 
 $(OBJ)/%.o: src/%.c $(HDRS) $(CREDS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -c -o $@ $<
 
-$(BUILD)/zyperos: $(OBJS)
-	$(CC) $(CFLAGS) -o $@ $(OBJS) $(LDLIBS)
+# With a sync() of its own, not the computer's disks' (tools/hostsync.c)
+$(BUILD)/zyperos: $(OBJS) tools/hostsync.c
+	$(CC) $(CFLAGS) -o $@ $(OBJS) tools/hostsync.c $(LDLIBS)
+
+# A start's wait with Sync on, which tools/syncstart-check.c runs by itself
+MAIN_SRC += src/syncstart.c
 
 # Focused home behavior and renderer checks use the real production modules:
 # the launcher's own objects, all but main.c's and the files split out of it

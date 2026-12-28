@@ -1,0 +1,151 @@
+From: plastron
+Subject: [PATCH] soc: rockchip: overlays for the board the boot script names
+
+The R36S-V30 powers its Wi-Fi chip from the RK817's LDO9, which the other
+R36S boards leave unused. Its overlay, board-v30, turns the rail on, and the
+card's boot script lays it. The script and the overlays are outside the
+system's slots, so a card written with 1.1.2 that takes a system update has
+neither: its chip stays without power, and only a computer changes that.
+
+That card's script does name the board on the kernel's command line,
+zyperos.board=v30. So the kernel lays the same overlay, from the same source
+(board/r36s/overlays/board-v30.dts, copied beside this file as
+board-v30.dtso before the build), when the tree it got has no such lines
+yet. A card whose script laid it, or one with zy_board=r36xx, has the
+rail's name there already and is left as it is; so is a clone board, whose
+trees name LDO9 for something else.
+
+Mainline lays an overlay of its own over an older boot loader's tree the
+same way and at the same time, drivers/gpu/drm/tilcdc/tilcdc_panel_legacy.c.
+
+CONFIG_ROCKCHIP_BOARD_OVERLAYS is on in the R36S's kernel alone
+(board/r36s/linux-r36s.fragment): the Pixel 2's and the G350's, built from
+the same patches, have none of this in them.
+---
+diff -urN a/drivers/soc/rockchip/Kconfig b/drivers/soc/rockchip/Kconfig
+--- a/drivers/soc/rockchip/Kconfig
++++ b/drivers/soc/rockchip/Kconfig
+@@ -52,6 +52,16 @@
+ 	  clocks. The board's device tree says what changes: on a PX30S
+ 	  every "zyperos,px30s-<name>" property replaces <name> in its node.
+ 
++config ROCKCHIP_BOARD_OVERLAYS
++	bool "Overlays for the board the boot script names"
++	depends on OF_OVERLAY
++	help
++	  Lays a board's own device tree overlay, built into the kernel, on
++	  the tree the boot loader passed, when the kernel's command line
++	  names the board (zyperos.board=) and the boot loader has not laid
++	  it already. For boards that share one device tree, on cards whose
++	  boot files are older than the overlay.
++
+ config ROCKCHIP_DTPM
+ 	tristate "Rockchip DTPM hierarchy"
+ 	depends on DTPM && m
+diff -urN a/drivers/soc/rockchip/Makefile b/drivers/soc/rockchip/Makefile
+--- a/drivers/soc/rockchip/Makefile
++++ b/drivers/soc/rockchip/Makefile
+@@ -8,3 +8,4 @@
+ obj-$(CONFIG_ROCKCHIP_DTPM) += dtpm.o
+ obj-$(CONFIG_ROCKCHIP_PX30_LOGIC_FLOOR) += px30-logic-floor.o
+ obj-$(CONFIG_ROCKCHIP_PX30S_TABLES) += px30s-tables.o
++obj-$(CONFIG_ROCKCHIP_BOARD_OVERLAYS) += board-overlays.o board-v30.dtbo.o
+diff -urN a/drivers/soc/rockchip/board-overlays.c b/drivers/soc/rockchip/board-overlays.c
+--- a/drivers/soc/rockchip/board-overlays.c
++++ b/drivers/soc/rockchip/board-overlays.c
+@@ -0,0 +1,95 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/*
++ * Overlays for the board the boot script names
++ *
++ * The R36S's boards share one device tree. What one of them has beside it
++ * is an overlay, which the card's boot script lays on the tree; the script
++ * and the overlays are on the card's boot partition, outside the system's
++ * slots, so a system update does not bring them to a card written before.
++ * The kernel is in the slot, and that script does name the board on its
++ * command line (zyperos.board=). So the same overlay is built in here, and
++ * laid for that board when the boot loader has not laid it.
++ *
++ * At subsys_initcall, as mainline's tilcdc_panel_legacy.c lays its own:
++ * after the tree is unflattened, before the I2C controller and the PMIC on
++ * it probe (device_initcall), so the regulators register with these lines.
++ */
++
++#define pr_fmt(fmt) "board overlays: " fmt
++
++#include <linux/init.h>
++#include <linux/kernel.h>
++#include <linux/of.h>
++#include <linux/printk.h>
++#include <linux/string.h>
++
++/* Made by scripts/Makefile.dtbs from board-v30.dtso */
++extern char __dtbo_board_v30_begin[];
++extern char __dtbo_board_v30_end[];
++
++struct board_overlay {
++	const char *board;	/* zyperos.board='s word */
++	const char *node;	/* a node the overlay fills, */
++	const char *prop;	/* and a property there that says it is filled */
++	const char *begin, *end;
++};
++
++static const struct board_overlay board_overlays[] __initconst = {
++	{
++		/* The Wi-Fi chip's 3.3 V, the RK817's LDO9 */
++		.board = "v30",
++		.node = "/i2c@ff180000/pmic@20/regulators/LDO_REG9",
++		.prop = "regulator-name",
++		.begin = __dtbo_board_v30_begin,
++		.end = __dtbo_board_v30_end,
++	},
++};
++
++static char board_name[32] __initdata;
++
++static int __init board_name_setup(char *s)
++{
++	/* A name too long for a board here is none of them */
++	if (!s || strscpy(board_name, s, sizeof(board_name)) < 0)
++		board_name[0] = '\0';
++	return 0;
++}
++early_param("zyperos.board", board_name_setup);
++
++static int __init board_overlay_lay(const struct board_overlay *o)
++{
++	struct device_node *node __free(device_node) = of_find_node_by_path(o->node);
++	int id, ret;
++
++	if (!node) {
++		pr_err("%s: no %s in the device tree\n", o->board, o->node);
++		return -ENODEV;
++	}
++	/* The boot script's own, or another board's rail on the same node */
++	if (of_property_present(node, o->prop))
++		return 0;
++
++	/*
++	 * The overlay stays for good, so the overlay core's warning about
++	 * its removal, a line for each property it adds, says nothing here
++	 */
++	ret = of_overlay_fdt_apply(o->begin, o->end - o->begin, &id, NULL);
++	if (ret) {
++		pr_err("%s: not laid: %d\n", o->board, ret);
++		of_overlay_remove(&id);
++		return ret;
++	}
++	pr_info("%s: laid by the kernel\n", o->board);
++	return 0;
++}
++
++static int __init board_overlays_init(void)
++{
++	int i;
++
++	for (i = 0; i < ARRAY_SIZE(board_overlays); i++)
++		if (!strcmp(board_name, board_overlays[i].board))
++			return board_overlay_lay(&board_overlays[i]);
++	return 0;
++}
++subsys_initcall(board_overlays_init);

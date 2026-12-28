@@ -5,7 +5,9 @@
  * The program runs beside the launcher, never inside it: a download can take
  * minutes and must go on while the player leaves the screen, and everything
  * that touches the network and the signature lives here, where it can be run
- * and tested on its own (tools/update-check.sh, over SSH on the device).
+ * and tested on its own (tools/update-check.sh, over SSH on the device). The
+ * signature's check itself is src/signed/listsign.c, which this program
+ * links and the app store's list shares.
  *
  * What it trusts: the public keys in the system image (/etc/zyperos/
  * update-keys) and nothing else. The release list (the manifest) is signed
@@ -133,6 +135,10 @@ typedef struct {
 	char source[8];         /* "drive": the folder ZyperOS Installer put on
 	                         * the card over Flash Drive, else empty */
 	char message[160];
+	char not_installed[8];  /* state error that is not a download's: "failed"
+	                         * once every file came, "test" for a test build
+	                         * the Stable channel refuses, "back" for a Roll
+	                         * Back. The screen's line */
 } up_status;
 void up_status_write(up_status *s);
 
@@ -142,13 +148,29 @@ bool up_slots_init(void);              /* true on a card with slots, booted by t
 char up_slot_running(void);            /* 'a' or 'b'; 0 when not booted by slots */
 char up_slot_other(void);
 bool up_slot_trial(void);              /* this start is a trial (zyperos.trial=1) */
+bool up_slot_once(void);               /* this slot for one time (zyperos.once=1) */
 const char *up_slot_part(char slot);   /* its root partition */
 bool up_slot_size(char slot, uint64_t *out);  /* how many bytes it holds */
 const char *up_boot_open(char *err, size_t errn);  /* the boot partition, mounted */
 bool up_boot_fast_lz4(void);            /* U-Boot unpacks an LZ4 kernel at speed */
 void up_boot_close(void);
 bool up_bootstate_read(const char *dir, up_bootstate *b);
-bool up_bootstate_write(const char *dir, const up_bootstate *b);
+/* src/safemove.h's answers: SAFEMOVE_DONE (0), _NOT or _UNSYNCED */
+int up_bootstate_write(const char *dir, const up_bootstate *b);
+int up_bootstate_overwrite(const char *dir, const up_bootstate *b);
+/* `left`, the temporary of `name` in `dir` that a cut rename may have left,
+ * out of the way before it is written: removed, or kept aside when it shares
+ * `name`'s data. 0: `left` is free. -1: it is not to be written */
+int up_clear_new(const char *dir, const char *left, const char *name);
+/* The same where `name` is about to get whole new bytes and no system needs
+ * the old ones: with `name` empty, as a rename that was cut leaves it, `left`
+ * has the bytes to itself, and they go too. Kept aside they would take their
+ * room on the boot partition for good */
+int up_clear_new_spent(const char *dir, const char *left, const char *name);
+/* `left`, whole and synced, takes `name` in `dir`. A `name` that shares its
+ * data with a kept name of its own goes aside first (leftover_apart_at), as
+ * the rename would give that data back. src/safemove.h's answers */
+int up_put_new(const char *dir, const char *left, const char *name);
 const char *up_bootstate_version(const up_bootstate *b, char slot);
 void up_bootstate_set_version(up_bootstate *b, char slot, const char *v);
 bool up_slot_write(const char *src, const char *dev, uint64_t size, const char *sha,

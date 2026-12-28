@@ -47,9 +47,9 @@
 #define BIG_Y       (MPG_TOP + DS_RELATED)            /* 104 */
 #define BIG_W       (X1 - BIG_X)                      /* 592: to the page's right */
 #define BIG_H       488
-#define BIG_CAP1    (640 + canvas_row_y())
-#define BIG_CAP2    (BIG_CAP1 + CAP_STEP)             /* 682 */
-#define FOOT_Y      canvas_foot_y()   /* every screen's keys (720): the big view's two caption lines (640, 682) sit over it, clear */
+#define BIG_CAP1    (630 + canvas_row_y())
+#define BIG_CAP2    (BIG_CAP1 + CAP_STEP)             /* 672 */
+#define FOOT_Y      canvas_foot_y()   /* every screen's keys (720): the big view's two caption lines (630, 672) sit over it, clear */
 
 static SDL_Color col(ds_rgb c) { return ui_col(c, 255); }
 
@@ -371,7 +371,7 @@ static void big_draw(SDL_Renderer *r, const mpg_page *p)
 		q = irect(f);
 		ui_lift(r, &q, CFG_NO_COLOR, UI_LIFT_FOCUS);
 		SDL_RenderCopyF(r, p->big_tex, NULL, &f);
-		if (p->big_load >= 0 && p->big_load < 1) bar(r, q.x + 24, q.y + q.h + 16, q.w - 48, p->big_load);
+		if (p->big_load >= 0 && p->big_load < 1) bar(r, q.x + 24, q.y + q.h + 6, q.w - 48, p->big_load);
 	} else {
 		SDL_Rect q = { BIG_X + BIG_W / 2 - 160, BIG_Y + BIG_H / 2 - 200, 320, 400 };
 

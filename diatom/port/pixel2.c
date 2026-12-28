@@ -32,6 +32,8 @@
 #include "../../src/device/pixel2_input.h"
 #define RK_KEYS          PIXEL2_KEYS
 #endif
+/* The display's card, not always card0, on every handheld built from here */
+#include "../../plastron/buildroot/package/splash/src/drmcard.h"   /* the display's card */
 /* Whether the handheld has sticks to read (the R36S's two, and their clicks
  * as L3 and R3). None on the Pixel 2: its pad is read as it always was. */
 #ifndef RK_STICKS
@@ -61,6 +63,22 @@
 #ifndef RK_DMC
 #define RK_DMC 1
 #endif
+/* Whether the handheld shows Vulkan cores (RK_VULKAN 1): its image has
+ * PanVK, Mesa's Vulkan for the Mali-G31, as the RK3326's do (the Pixel 2's,
+ * the R36S's and the G350's), and the PSP's core draws on it there, in
+ * images Diatom shares with the GL that shows them (port/vk_gpu.h). Where
+ * a port says 0 (the RG35XX SP's, the Smart Pro S's), and on a system with
+ * no Vulkan driver, a Vulkan core is never offered. */
+#ifndef RK_VULKAN
+#define RK_VULKAN 1
+#endif
+/* PanVK's opt-ins, for the core's device alone (diatom_port_vk_env): on the
+ * Mali-G31 (Bifrost v7) Mesa loads PanVK only when asked, as it is not
+ * conformant there; and an indexed draw's index range found on the CPU
+ * (plastron's Mesa patch), right for PPSSPP, which writes its indices
+ * before it records the draw. Tekken 6 ran at 43% of its speed without it,
+ * 100% with it (2026-12-20). */
+#define VK_GPU_ENV "PAN_I_WANT_A_BROKEN_VULKAN_DRIVER=1", "PANVK_INDEX_RANGE_CPU=1", NULL
 /* Whether the handheld brings its own volume windows (RK_LEVELS 1:
  * SPK_ATT_TOP, SPK_ATT_BOTTOM, HP_ATT_TOP, HP_ATT_BOTTOM) and boost cells
  * (RK_BOOST_VOL_CELLS), the launcher's for it (the R36S's in port/r36s.c,
@@ -104,6 +122,7 @@
 #include <fcntl.h>
 #include <linux/input.h>
 #include "padmap.h"   /* the keys as Diatom's buttons, from the launcher's table */
+#include "../../src/device/evown.h"   /* the handheld's own devices, not one plugged in */
 #include <math.h>
 #include <poll.h>
 #include <pthread.h>
@@ -118,14 +137,18 @@
 #include "diatom_port.h"
 #include "ladder.h"
 #include "canvasfit.h"
+#include "panelunits.h"
 #include "hud.h"
 #include "osdbar.h"
+#include "toastplace.h"
 #include "panelgamma.h"
 #include "port_clock.h"
 #include "port_cpufreq.h"
 #include "port_power.h"
 #include "rumble_evdev.h"
+#include "speakerquiet.h"
 #include "themefile.h"
+#include "usbpad.h"
 #include "xrunburst.h"
 
 #define AUDIO_RATE 48000
@@ -145,7 +168,13 @@
  * (2026-10-30). MP4 plays everything 2 dB down too (for its own overs, in
  * October), so a game and a song sound alike. Not a USB-C DAC, which has its
  * own path and has not been heard to clip. */
-#define RK817_HEADROOM 0.7943f
+#ifndef RK_HEADROOM
+#define RK_HEADROOM 0.7943f
+#endif
+/* The name the rest of this file uses; a port with another codec gives its
+ * own figure as RK_HEADROOM (the RG35XX SP's H616 codec keeps the RK817's,
+ * src/device/rg35xxsp_levels.h) */
+#define RK817_HEADROOM RK_HEADROOM
 
 /* ---------- the display ---------------------------------------------------- */
 
@@ -208,14 +237,13 @@ static int      g_osd_level, g_osd_max, g_osd_kind;   /* kind 0 volume, 1 bright
  * g_mx; hold_tick turns it into the bar's level each frame. g_hold_kind is
  * whose: 2 POWER held, with the launcher's Power Button on Hold
  * (SETPOWERHOLD), which then holds and fades; 3 SELECT held as the MENU
- * Button (diatom_port_menu_hold), full for as long as it is on, MENU's key
- * g_hold_mark on its left; 4 MENU+START, the way Home
+ * Button (diatom_port_menu_hold), full for as long as it is on, MENU's
+ * three lines on its left; 4 MENU+START, the way Home
  * (diatom_port_home_hold), full for as long as it is on */
 static bool     g_hold_on;
 static uint64_t g_hold_t0;
 static unsigned g_hold_ms;
 static int      g_hold_kind;
-static char     g_hold_mark[8];
 /* When MENU's or Home's hold was full on this clock (0 not yet), and its
  * check's or solid house's way in from then, 0..1, in quick (osdbar_look's
  * done) */
@@ -308,10 +336,18 @@ struct dm_ctl_elem_value {
  * DAC plugged in mid-game needs nothing re-applied. 0-255, 0.375 dB a step,
  * the codec's step; 0 is silence. The window is ZyperOS's, a starting guess
  * from the EarPods' headphone window. Change one, change the other. */
+#ifndef USB_CTL
 #define USB_CTL         "USB Playback Volume"
+#endif
+#ifndef USB_RAW_MAX
 #define USB_RAW_MAX     255
+#endif
+#ifndef USB_ATT_TOP
 #define USB_ATT_TOP     11
+#endif
+#ifndef USB_ATT_BOTTOM
 #define USB_ATT_BOTTOM  188
+#endif
 
 static bool g_muted;                /* the launcher's */
 static int  g_mixer_fd = -1;
@@ -326,8 +362,28 @@ static int  g_level = -1;           /* the position last read or written; -1 non
  * (port/panelgamma.h; display_gamma sets it). The rungs are equal ratios from
  * 9 to 255, since brightness is perceived in ratios (spike 2026-08-26). */
 #define BACKLIGHT RK_BACKLIGHT
-static const unsigned char bright_ladder[] = RK_BRIGHT_LADDER;
+#ifdef RK_BRIGHT_LADDER
+static const unsigned short bright_ladder[] = RK_BRIGHT_LADDER;
+#else
+static const unsigned char bright_ladder[] = {
+	9, 13, 17, 23, 31, 42, 57, 77, 103, 140, 189, 255
+};
+#endif
 #define BRIGHT_LEVELS ((int)(sizeof bright_ladder / sizeof bright_ladder[0]) - 1)
+
+/* The rung nearest `raw`, for a ladder that grows past a byte: a
+ * pwm-backlight's rungs (RK_BRIGHT_LADDER, the RG35XX SP's 0..2499) do not
+ * fit port/ladder.h's byte ones. The Pixel 2's and the R36S's ladder keeps
+ * ladder_nearest, which is the same walk. */
+static int bright_nearest(int raw)
+{
+	int best = 0, i;
+
+	for (i = 1; i <= BRIGHT_LEVELS; i++)
+		if (abs((int)bright_ladder[i] - raw) < abs((int)bright_ladder[best] - raw))
+			best = i;
+	return best;
+}
 
 /* ---------- input ----------------------------------------------------------- */
 
@@ -355,9 +411,15 @@ void diatom_port_input_menu(uint32_t also, bool held)
 }
 
 /* MENU held, its own key or the player's MENU Button */
-static bool menu_down(void)
+static bool menu_own(void)
 {
 	return (g_buttons & (DIATOM_BIT(DIATOM_BTN_MENU) | g_menu_also)) || g_menu_held;
+}
+
+/* Or a USB pad's: whoever holds it, a volume key is brightness then */
+static bool menu_down(void)
+{
+	return menu_own() || (usbpad_held() & (DIATOM_BIT(DIATOM_BTN_MENU) | g_menu_also));
 }
 static uint32_t g_pressed;          /* went down during the last poll */
 static bool     g_input_debug;
@@ -422,6 +484,12 @@ static void input_scan(void)
 
 		snprintf(path, sizeof path, "/dev/input/event%d", i);
 		if ((fd = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC)) < 0) continue;
+		/* The handheld's own alone (evown.h): a keyboard plugged in may send
+		 * POWER and the volume keys, and a pad is not the handheld's */
+		if (!evown_fd(fd)) {
+			close(fd);
+			continue;
+		}
 		memset(keys, 0, sizeof keys);
 		memset(sw, 0, sizeof sw);
 		memset(ff, 0, sizeof ff);
@@ -467,15 +535,19 @@ static void jack_open(void)
 		                "volume uses the speaker window");
 }
 
-static int jack_present(void)
+/* 1 a plug in, 0 none, -1 not known: the node was not found, or the read failed */
+static int jack_state(void)
 {
 	unsigned long bits[NLONGS(SW_MAX)];
 
-	if (g_jack_fd < 0) return 0;
+	if (g_jack_fd < 0) return -1;
 	memset(bits, 0, sizeof bits);
-	if (ioctl(g_jack_fd, EVIOCGSW(sizeof bits), bits) < 0) return 0;
+	if (ioctl(g_jack_fd, EVIOCGSW(sizeof bits), bits) < 0) return -1;
 	return BIT_IS_SET(bits, SW_HEADPHONE_INSERT) ? 1 : 0;
 }
+
+/* For the volume's window: a jack not known is the speaker's */
+static int jack_present(void) { return jack_state() == 1; }
 
 static int att_top(void) { return jack_present() ? HP_ATT_TOP    : SPK_ATT_TOP; }
 static int att_bot(void) { return jack_present() ? HP_ATT_BOTTOM : SPK_ATT_BOTTOM; }
@@ -522,14 +594,36 @@ static int gain_io(long *val, int write) { return ctl_io(GAIN_CTL, val, write); 
 
 static int g_jack_was = -1;         /* jack state at the last write; -1 = never */
 
+/* The speaker silent while a TV plays the sound (speakerquiet.h): the
+ * launcher's word, and whether it cut the speaker at the last write */
+static spkquiet g_tv_quiet;
+static bool     g_tv_quiet_was;
+
+static bool tv_quiet_now(void)
+{
+	char dev[128];
+	bool dac;
+
+	if (!spkquiet_holds(&g_tv_quiet, (unsigned)(diatom_port_now_us() / 1000u))) return false;
+	/* The device as the launcher names it: "usb" for a DAC, empty or
+	 * "default" for the codec, else a Bluetooth headset (SETAUDIO) */
+	diatom_port_audio_get(dev, sizeof dev);
+	dac = !strcmp(dev, "usb");
+	return spkquiet_cuts(true, g_tv_quiet.all, jack_state(), dac, !dac && dev[0] && strcmp(dev, "default"));
+}
+
 static void gain_apply(void)
 {
 	bool cut = g_level <= 0 || g_muted;
-	long v   = cut ? 0 : level_to_raw(g_level);
+	bool tv  = tv_quiet_now();
+	long v   = spkquiet_cut(g_level, g_muted, tv) ? 0 : level_to_raw(g_level);
+	/* Never cut for a TV: the share takes this volume off again, which it
+	 * cannot at 0 (speakerquiet.h) */
 	long usb = cut ? 0 : USB_RAW_MAX - ladder_window_raw(g_level, GAIN_LEVELS,
 	                                                     USB_ATT_TOP, USB_ATT_BOTTOM);
 
 	g_jack_was = jack_present();
+	g_tv_quiet_was = tv;
 	gain_io(&v, 1);
 	ctl_io(USB_CTL, &usb, 1);
 }
@@ -544,7 +638,12 @@ static bool g_jack_moved;
  * handover (g_jack_was -1), which finds the plug as it was. */
 static void gain_jack_poll(void)
 {
-	if (jack_present() == g_jack_was || g_level < 0) return;
+	if (g_level < 0) return;
+	if (jack_present() == g_jack_was) {
+		/* A TV that began to play the sound, or stopped */
+		if (tv_quiet_now() != g_tv_quiet_was) gain_apply();
+		return;
+	}
 	if (g_jack_was >= 0) __atomic_store_n(&g_jack_moved, true, __ATOMIC_RELAXED);
 	gain_apply();
 }
@@ -589,7 +688,7 @@ static void osd_look_now(osdbar_look *l)
 	               : g_osd_kind == 2 ? OSDBAR_POWER : g_osd_kind ? OSDBAR_BRIGHT : OSDBAR_VOLUME;
 
 	if (kind == OSDBAR_MENU) {
-		osdbar_look_menu(l, g_osd_level, g_osd_max, g_hold_mark);
+		osdbar_look_menu(l, g_osd_level, g_osd_max);
 		l->done = g_osd_done;
 	} else if (kind == OSDBAR_HOME) {
 		osdbar_look_plain(l, kind, g_osd_level, g_osd_max);
@@ -678,6 +777,7 @@ void diatom_port_power_hold(bool on, unsigned ms, unsigned at, bool done)
 
 void diatom_port_menu_hold(bool on, unsigned ms, unsigned at, const char *mark)
 {
+	(void)mark;   /* MENU's three lines whatever the key (osdbar.h) */
 	/* The theme, read before g_mx as osd_show reads it */
 	ds_theme colors;
 	int theme = on ? themefile_read_bar(THEME_FILE, &colors) : 0;
@@ -686,7 +786,6 @@ void diatom_port_menu_hold(bool on, unsigned ms, unsigned at, const char *mark)
 	pthread_mutex_lock(&g_mx);
 	now = diatom_port_now_us();
 	if (on) {
-		snprintf(g_hold_mark, sizeof g_hold_mark, "%s", mark ? mark : "");
 		hold_start(3, ms, at, theme, &colors);
 	} else {
 		if (g_hold_kind == 3) g_hold_on = false;
@@ -745,15 +844,19 @@ static void backlight_write(int raw)
 
 /* ==================== GL ==================================================== */
 
+#include "rec_host.h"   /* the recording pill, drawn there */
+#include "recplane.h"
 #include "gles_draw.h"
 
 /* ==================== KMS =================================================== */
 
-/* The format the frames are scanned out as: ARGB8888 (bo_fb says why), or
- * XRGB8888, the same bytes with the alpha byte ignored, on a display whose
- * primary plane takes no ARGB8888 - QEMU's virtio-gpu, where plastron's
- * qemu_defconfig stands in for the Pixel 2 (show_frame finds out). */
-static uint32_t g_fb_format = DRM_FORMAT_ARGB8888;
+/* How the frames' framebuffers are made: FB_AS_SDL, the way the launcher's
+ * SDL makes its own (bo_fb says why), or XRGB8888 by name, the same bytes
+ * with the alpha byte ignored, on a display whose primary plane takes no
+ * ARGB8888 - QEMU's virtio-gpu, where plastron's qemu_defconfig stands in
+ * for the Pixel 2 (show_frame finds out). */
+#define FB_AS_SDL 0u
+static uint32_t g_fb_format = FB_AS_SDL;
 
 /* A GBM buffer's framebuffer, and the format it was made in */
 struct bo_fb_info {
@@ -768,10 +871,50 @@ static void bo_destroyed(struct gbm_bo *bo, void *data)
 	free(info);
 }
 
-/* The framebuffer for a GBM buffer, made once and kept with it. ARGB8888,
- * because a page flip cannot change format and the launcher's SDL scans out
- * ARGB8888 (measured as EINVAL otherwise); made again if g_fb_format has
- * changed since. */
+/* A framebuffer for bo made as SDL's KMSDRM_FBFromBO makes the launcher's
+ * (SDL 2.32): the buffer's own format, planes and modifier as GBM gives
+ * them (drmModeAddFB2WithModifiers), and DRM's old call (depth 24, 32 bits:
+ * XRGB8888) where that is refused. Said once, with what it made. */
+static int fb_as_sdl(struct gbm_bo *bo, uint32_t *fb)
+{
+	static int said;
+	uint32_t w = gbm_bo_get_width(bo), h = gbm_bo_get_height(bo), format = gbm_bo_get_format(bo);
+	uint32_t handles[4] = { 0 }, pitches[4] = { 0 }, offsets[4] = { 0 }, flags = 0;
+	uint64_t mods[4] = { 0 }, mod = gbm_bo_get_modifier(bo);
+	int planes = gbm_bo_get_plane_count(bo), i;
+
+	for (i = 0; i < planes && i < 4; i++) {
+		handles[i] = gbm_bo_get_handle_for_plane(bo, i).u32;
+		pitches[i] = gbm_bo_get_stride_for_plane(bo, i);
+		offsets[i] = gbm_bo_get_offset(bo, i);
+		mods[i] = mod;
+	}
+	if (mod && mod != DRM_FORMAT_MOD_INVALID) flags = DRM_MODE_FB_MODIFIERS;
+	if (drmModeAddFB2WithModifiers(g_drm_fd, w, h, format, handles, pitches, offsets, mods, fb, flags) == 0) {
+		if (!said++)
+			port_logf(DIATOM_LOG_INFO, RK_PORT ": frames as SDL makes the launcher's: "
+			          "format 0x%08x, modifier 0x%llx, %d plane(s)", format,
+			          (unsigned long long)mod, planes);
+		return 0;
+	}
+	if (!said++)
+		port_logf(DIATOM_LOG_INFO, RK_PORT ": frames as SDL makes the launcher's: "
+		          "format 0x%08x, modifier 0x%llx, %d plane(s) refused (%s); XRGB8888 "
+		          "by DRM's old call", format, (unsigned long long)mod, planes, strerror(errno));
+	return drmModeAddFB(g_drm_fd, w, h, 24, 32, gbm_bo_get_stride(bo), gbm_bo_get_handle(bo).u32, fb);
+}
+
+/* The framebuffer for a GBM buffer, made once and kept with it, the way the
+ * launcher's SDL makes its own: a page flip cannot change a framebuffer's
+ * format, so the game's frames and the launcher's flip onto each other only
+ * when both are made alike. Made ARGB8888 by name, as the Pixel 2's SDL on
+ * Mesa makes them, every flip both ways on a TrimUI Smart Pro S came back
+ * EINVAL, whose SDL makes its frames from ARM's Mali GBM: the game's first
+ * frame needed a mode-set ("what was lit would not take a flip"), and every
+ * frame of the in-game menu after it was refused ("Could not queue pageflip:
+ * -22", SDL's swap, which has no mode-set to fall back on), so the menu,
+ * there and taking the keys, never reached the panel (Advance Wars,
+ * 2026-12-15). Made again if g_fb_format has changed since. */
 static uint32_t bo_fb(struct gbm_bo *bo)
 {
 	struct bo_fb_info *info = gbm_bo_get_user_data(bo);
@@ -781,8 +924,13 @@ static uint32_t bo_fb(struct gbm_bo *bo)
 	uint32_t fb;
 
 	if (info && info->format == g_fb_format) return info->fb;
-	if (drmModeAddFB2(g_drm_fd, gbm_bo_get_width(bo), gbm_bo_get_height(bo),
-	                  g_fb_format, handles, pitches, offsets, &fb, 0)) {
+	if (g_fb_format == FB_AS_SDL) {
+		if (fb_as_sdl(bo, &fb)) {
+			port_logf(DIATOM_LOG_ERROR, RK_PORT ": AddFB: %s", strerror(errno));
+			return 0;
+		}
+	} else if (drmModeAddFB2(g_drm_fd, gbm_bo_get_width(bo), gbm_bo_get_height(bo),
+	                         g_fb_format, handles, pitches, offsets, &fb, 0)) {
 		port_logf(DIATOM_LOG_ERROR, RK_PORT ": AddFB2: %s", strerror(errno));
 		return 0;
 	}
@@ -827,9 +975,12 @@ static bool take_display(void)
 	return true;
 }
 
+static void rec_beside_off(void);
+
 static void give_display(void)
 {
 	if (!g_have_master) return;
+	rec_beside_off();
 	if (drmDropMaster(g_drm_fd) != 0)
 		port_logf(DIATOM_LOG_WARN, RK_PORT ": drop master: %s", strerror(errno));
 	g_have_master = false;
@@ -1020,6 +1171,43 @@ unsigned diatom_port_refreshes_missed(void)
 	return __atomic_load_n(&g_refreshes_missed, __ATOMIC_RELAXED);
 }
 
+/* The pill of a recording of the whole screen (rec_host.h), on the display's
+ * cursor window (recplane.h). The presenting thread's, once a frame is on the
+ * panel: no flip is under way then, and the window's change waits for none */
+static bool g_beside_up;
+
+static recplane_panel beside_panel(void)
+{
+	return (recplane_panel){ g_drm_fd, g_crtc_id, g_mode.hdisplay, g_mode.vdisplay };
+}
+
+static void rec_beside_off(void)
+{
+	const recplane_panel p = beside_panel();
+
+	if (g_beside_up) recplane_hide(&p);
+	g_beside_up = false;
+	__atomic_store_n(&g_rec_refused, false, __ATOMIC_RELAXED);
+}
+
+static void rec_beside(void)
+{
+	static rec_drawn d;
+	const recplane_panel p = beside_panel();
+	bool moved;
+	int x, y;
+
+	if (g_surface_w <= 0 || !rec_paint(&d, true, unit_scale(), &moved)) {
+		rec_beside_off();
+		return;
+	}
+	if (!moved && g_beside_up) return;
+	recpill_place(unit_scale(), d.w, g_surface_w, g_hud_on ? g_rec_under : 0,
+	              __atomic_load_n(&g_lowbat, __ATOMIC_RELAXED), &x, &y);
+	g_beside_up = recplane_show(&p, d.px, d.w, d.h, x, y, d.look.share != 0);
+	__atomic_store_n(&g_rec_refused, d.look.share && !g_beside_up, __ATOMIC_RELAXED);
+}
+
 /* Put what was just swapped on glass, and wait until it is. */
 static void show_frame(void)
 {
@@ -1043,7 +1231,7 @@ static void show_frame(void)
 	ret = put_on_glass(fb, &done);
 	/* Refused even by a mode-set: a display with no ARGB8888 at all, QEMU's
 	 * virtio-gpu. The same frames as XRGB8888, from now on. */
-	if (ret == EINVAL && g_fb_format == DRM_FORMAT_ARGB8888) {
+	if (ret == EINVAL && g_fb_format != DRM_FORMAT_XRGB8888) {
 		g_fb_format = DRM_FORMAT_XRGB8888;
 		diatom_port_log(DIATOM_LOG_INFO, RK_PORT ": the display takes no ARGB8888; "
 		                "showing the frames as XRGB8888");
@@ -1081,7 +1269,11 @@ static void show_frame(void)
 
 	if (g_shown_bo) gbm_surface_release_buffer(g_gbm_surface, g_shown_bo);
 	g_shown_bo = bo;
+	if (done) __atomic_store_n(&g_on_glass, true, __ATOMIC_RELAXED);
+	rec_beside();
 }
+
+bool diatom_port_on_glass(void) { return __atomic_load_n(&g_on_glass, __ATOMIC_RELAXED); }
 
 /* ==================== the presenting thread ================================= */
 
@@ -1617,6 +1809,7 @@ void diatom_port_input_poll(void)
 	/* And a key a resync found down whose press was in the events dropped */
 	g_pressed |= g_buttons & ~before;
 	sticks_log_reach();
+	usbpad_poll(menu_own(), g_menu_also);
 
 	/* The volume keys are level keys, never reported as buttons and never
 	 * sent to a core. With MENU held they are brightness instead, the
@@ -1672,6 +1865,7 @@ void diatom_port_input_reset(void)
 	memset(g_level_key, 0, sizeof g_level_key);
 	g_pressed = 0;
 	pad_resync();
+	usbpad_reset();
 }
 
 /* ---------- levels: the hardware under them --------------------------------- */
@@ -1710,13 +1904,17 @@ int diatom_port_level_read(diatom_level_kind kind)
 		 * the level the hardware is at, read here the first frame after a
 		 * handover, before any press writes one. */
 		if (gain_io(&v, 0) < 0) return -1;
+		/* Cut for a TV, the register says nothing of the player's level:
+		 * unknown until the launcher's SETLEVEL, which follows each RUN
+		 * and RESUME, or the launcher would be told 0 */
+		if (v == 0 && tv_quiet_now()) return -1;
 		g_level = raw_to_level((int)v);
 		return g_level;
 	case DIATOM_LEVEL_BRIGHTNESS:
 		/* Nearest rung, so a level the launcher left between two reads as the
 		 * closer one. */
 		if ((raw = backlight_read()) < 0) return -1;
-		return ladder_nearest(bright_ladder, BRIGHT_LEVELS + 1, raw);
+		return bright_nearest(raw);
 	default:
 		return -1;
 	}
@@ -1763,7 +1961,7 @@ uint32_t diatom_port_level_keys(void)
 			out |= g_level_key[k].bright ? as_bright[k] : as_volume[k];
 		g_level_key[k].pressed = false;
 	}
-	return out;
+	return out | usbpad_level_keys();
 }
 
 void diatom_port_level_shown(diatom_level_kind kind, int pos, int positions)
@@ -1829,13 +2027,41 @@ void diatom_port_mute_set(bool on)
 
 bool diatom_port_mute_get(void) { return g_muted; }
 
-/* The ceilings, off this board's own tables: the CPU's steps (1296 MHz at
- * the top), the DDR's three trained rates (194, 328, 1056 MHz) and the GPU's
- * steps (200 to 520 MHz). FULL gives each back its top: the CPU its own
- * maximum, and 0 to a devfreq max_freq, which the kernel reads as no
- * ceiling. The DDR runs under the performance governor (plastron's
- * S01governor), so its ceiling is its rate. And the GPU's floor at its top
- * step, 520 MHz, while a core draws with it (see diatom_port.h).
+/* With no jack read, headphones are not known from the speaker and go silent
+ * with it: the launcher's SPEAKER_QUIET_ALL */
+void diatom_port_speaker_quiet_set(bool on) { spkquiet_ask(&g_tv_quiet, on, !RK_JACK); }
+bool diatom_port_speaker_quiet_get(void) { return g_tv_quiet.asked; }
+
+/* The GPU's devfreq node and its steps: the RK3326's ff400000.gpu and its
+ * OPPs 200 to 520 MHz on the Pixel 2 and the R36S (plastron's
+ * board/px2/dts/rk3326s-gkd-pixel2.dts). The node is the kernel's devfreq
+ * device under /sys/class/devfreq; the steps are what its max_freq takes at
+ * Medium and Light (Full writes 0, no ceiling) and the top step Fast
+ * Forward's floor holds. A handheld whose GPU is another node with other
+ * steps gives all four as RK_GPU_NODE, RK_GPU_LIGHT, RK_GPU_MEDIUM and
+ * RK_GPU_TOP before this file, in Hz (the RG35XX SP's gpu@1800000, 420 to
+ * 648 MHz: ZyperOS's src/device/rg35xxsp_gpu.h). */
+#ifndef RK_GPU_NODE
+#define RK_GPU_NODE   "ff400000.gpu"
+#define RK_GPU_LIGHT  200000000
+#define RK_GPU_MEDIUM 300000000
+#define RK_GPU_TOP    520000000
+#elif !defined(RK_GPU_LIGHT) || !defined(RK_GPU_MEDIUM) || !defined(RK_GPU_TOP)
+#error "a port's RK_GPU_NODE comes with RK_GPU_LIGHT, RK_GPU_MEDIUM and RK_GPU_TOP"
+#endif
+
+/* A step as the string sysfs takes it, from the number a port gives */
+#define RK_FREQ_(hz) #hz
+#define RK_FREQ(hz)  RK_FREQ_(hz)
+
+/* The ceilings, off the board's own tables: the CPU's steps (1296 MHz at the
+ * top), the DDR's three trained rates (194, 328, 1056 MHz; none on a board
+ * without a DMC, RK_DMC 0) and the GPU's steps (RK_GPU_* above). FULL gives
+ * each back its top: the CPU its own maximum, and 0 to a devfreq max_freq,
+ * which the kernel reads as no ceiling. The DDR runs under the performance
+ * governor (plastron's S01governor), so its ceiling is its rate. And the
+ * GPU's floor at its top step while a core draws with it (see
+ * diatom_port.h).
  *
  * A port on another chip says its own table first, RK_POWER (a
  * diatom_power_profile's initializer, used for the steady-memory card too
@@ -1855,11 +2081,12 @@ static const diatom_power_profile PX2_POWER = {
 #if RK_DMC
 		{ "/sys/class/devfreq/dmc/max_freq", { "0", "0", "328000000" }, NULL },
 #endif
-		{ "/sys/class/devfreq/ff400000.gpu/max_freq", { "0", "300000000", "200000000" }, NULL },
+		{ "/sys/class/devfreq/" RK_GPU_NODE "/max_freq",
+		  { "0", RK_FREQ(RK_GPU_MEDIUM), RK_FREQ(RK_GPU_LIGHT) }, NULL },
 	},
 	.n = 2 + RK_DMC,
-	.gpu_floor = "/sys/class/devfreq/ff400000.gpu/min_freq",
-	.gpu_floor_top = "520000000",
+	.gpu_floor = "/sys/class/devfreq/" RK_GPU_NODE "/min_freq",
+	.gpu_floor_top = RK_FREQ(RK_GPU_TOP),
 };
 
 /* The same with the DDR at its full rate at every level, for a card with the
@@ -1877,11 +2104,12 @@ static const diatom_power_profile PX2_POWER_STEADY = {
 #if RK_DMC
 		{ "/sys/class/devfreq/dmc/max_freq", { "0", "0", "0" }, NULL },
 #endif
-		{ "/sys/class/devfreq/ff400000.gpu/max_freq", { "0", "300000000", "200000000" }, NULL },
+		{ "/sys/class/devfreq/" RK_GPU_NODE "/max_freq",
+		  { "0", RK_FREQ(RK_GPU_MEDIUM), RK_FREQ(RK_GPU_LIGHT) }, NULL },
 	},
 	.n = 2 + RK_DMC,
-	.gpu_floor = "/sys/class/devfreq/ff400000.gpu/min_freq",
-	.gpu_floor_top = "520000000",
+	.gpu_floor = "/sys/class/devfreq/" RK_GPU_NODE "/min_freq",
+	.gpu_floor_top = RK_FREQ(RK_GPU_TOP),
 };
 #endif
 
@@ -1975,8 +2203,10 @@ bool diatom_port_init(diatom_port_caps *out)
 	g_input_debug   = getenv("DIATOM_INPUT_DEBUG") != NULL;
 	g_present_debug = getenv("DIATOM_PRESENT_DEBUG") != NULL;
 
-	g_drm_fd = open("/dev/dri/card0", O_RDWR | O_CLOEXEC);
-	if (g_drm_fd < 0) { perror("open /dev/dri/card0"); return false; }
+	/* The display's card: on the RG35XX SP card0 is the GPU and the panel
+	 * is card1 (splash's drmcard.h) */
+	g_drm_fd = drmcard_open(O_RDWR | O_CLOEXEC, NULL, 0);
+	if (g_drm_fd < 0) { perror("open the display's /dev/dri/card"); return false; }
 	/* Opening the device while nobody holds master makes us master, and a
 	 * resident Diatom must not hold the display while the launcher draws.
 	 * Taken back at the first present. */
@@ -2023,6 +2253,12 @@ bool diatom_port_init(diatom_port_caps *out)
 
 	g_mixer_fd = open("/dev/snd/controlC0", O_RDWR | O_CLOEXEC);
 	jack_open();
+#ifdef RK_AUDIO_ROUTE
+	/* A port whose codec needs its output path switched on before a level
+	 * is written (the SP's line out and speaker) defines RK_AUDIO_ROUTE:
+	 * it is called once, after the mixer opens. Nothing else has it. */
+	RK_AUDIO_ROUTE();
+#endif
 	input_open();
 	/* The motor is the joypad's: plastron's device tree hands PWM0 to the
 	 * joypad driver, which makes the pad an FF_RUMBLE device. Or a device
@@ -2046,6 +2282,9 @@ bool diatom_port_init(diatom_port_caps *out)
 	out->audio_buffer_frames = AUDIO_BUFFER_FRAMES;   /* open or not yet */
 	out->present_blocks      = false;
 	out->gpu                 = true;
+	out->vulkan              = RK_VULKAN && vk_gpu_driver_present();
+	port_logf(DIATOM_LOG_INFO, RK_PORT ": Vulkan cores %s", out->vulkan ? "yes"
+	          : RK_VULKAN ? "no (no Vulkan driver)" : "no (not on this handheld yet)");
 	/* The mode's own rate: 25 MHz over 570 x 730 on the Pixel 2, 60.08 Hz */
 	out->refresh_hz          = g_mode.htotal && g_mode.vtotal
 	                         ? g_mode.clock * 1000.0 / ((double)g_mode.htotal * g_mode.vtotal) : 0;

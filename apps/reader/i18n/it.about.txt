@@ -1,0 +1,9 @@
+Books trasforma la tua console in un libro tascabile.
+
+Metti i tuoi libri nella cartella Books sulla scheda e li trovi sullo scaffale con le loro copertine. Apre i libri EPUB e FB2, e anche i file di testo e HTML. Ci sono già quattro classici, ognuno nella sua lingua: Alice's Adventures in Wonderland, The Adventures of Sherlock Holmes, Dom Casmurro e Don Quijote.
+
+Tiene la tua pagina in ogni libro. Chiudilo, gioca un po', spegni la console: il libro si apre dove ti eri fermato. I segnalibri tengono le pagine che vuoi ritrovare.
+
+La pagina è come la vuoi tu: la dimensione del testo, il carattere, l'interlinea, i margini e una pagina chiara o scura. L1 e R1 girano la pagina, L2 e R2 vanno al capitolo successivo. Dettagli (X) ha le impostazioni del testo, l'indice, la ricerca e i segnalibri. Le note e le immagini si aprono sulla pagina.
+
+Cosa non fa: non ha un negozio e non scarica niente. Non apre libri protetti da DRM, file PDF, fumetti o audiolibri. Non può ancora mostrare libri in arabo, ebraico o hindi.

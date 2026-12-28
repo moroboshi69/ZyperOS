@@ -1,0 +1,16 @@
+zyper-pack 1
+id @ID@
+name @NAME@
+by Your Name
+kind games
+what Moving square
+line Move a square with the d-pad.
+version 0.1.0
+build 1
+api 1
+runtime native
+exec bin/aarch64/@ID@
+license MIT
+source https://example.org/you/@ID@
+control dpad Moves the square
+control a Lights it

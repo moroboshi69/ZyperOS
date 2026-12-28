@@ -14,7 +14,9 @@ SRC=$DIR/$LINUX
 OUT=$DIR/out
 IMAGES=$DIR/images
 JOBS=${JOBS:-4}
-export KBUILD_BUILD_VERSION=1 KBUILD_BUILD_USER=plastron KBUILD_BUILD_HOST=plastron
+# What it states about apps, as the image's kernel does (board/zyperos/apps-level.mk)
+APPS_LEVEL=$(sh /src/scripts/apps-level.sh /src/buildroot/board/g350/linux/apps-level)
+export KBUILD_BUILD_VERSION="1 zyapps=$APPS_LEVEL" KBUILD_BUILD_USER=plastron KBUILD_BUILD_HOST=plastron
 export KBUILD_BUILD_TIMESTAMP="Sun Nov 22 00:00:00 UTC 2026"
 
 . /src/scripts/lock.sh
@@ -49,6 +51,10 @@ grep '^CONFIG_' /src/buildroot/board/g350/linux-g350.fragment | while read -r li
 	grep -qx "$line" "$OUT/.config" || { echo "g350-kernel: $line did not hold" >&2; exit 1; }
 done || bad=1
 [ $bad = 0 ] || exit 1
+# The level it states about apps, where it states one, is kept by the config it
+# was made with (board/zyperos/apps-level.needs), or nothing is built
+f=/src/buildroot/board/g350/linux/apps-level
+[ ! -f "$f" ] || sh /src/scripts/apps-level.sh "$f" "$OUT/.config" > /dev/null || exit 1
 k rockchip/rk3326-batlexp-g350.dtb rockchip/rk3326-batlexp-g350-zyperos.dtb
 k Image
 cp "$OUT/arch/arm64/boot/Image" "$OUT/$D/rk3326-batlexp-g350.dtb" \

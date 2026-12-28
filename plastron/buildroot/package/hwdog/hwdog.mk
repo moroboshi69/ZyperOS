@@ -9,9 +9,14 @@ HWDOG_SITE = $(BR2_EXTERNAL_PX2_PATH)/package/hwdog/src
 HWDOG_SITE_METHOD = local
 HWDOG_LICENSE = GPL-3.0+
 HWDOG_LICENSE_FILES = LICENSE
+# Which input devices are the handheld's own, ZyperOS's src/device/evown.h,
+# outside this folder, so plastron's build.sh is told to watch it
+HWDOG_PLASTRON_INPUTS = /zyperos/src/device/evown.h
 
 define HWDOG_BUILD_CMDS
-	$(TARGET_CC) $(TARGET_CFLAGS) $(TARGET_LDFLAGS) -Wall -Wextra \
+	$(TARGET_CC) $(TARGET_CFLAGS) $(TARGET_LDFLAGS) -Wall -Wextra -iquote /zyperos/src \
+		-DHOLD_MS=$(or $(BR2_PACKAGE_HWDOG_POWER_MS),0) \
+		-DHOLD_LATE_MS=$(or $(BR2_PACKAGE_HWDOG_POWER_LATE_MS),0) \
 		-o $(@D)/hwdog $(@D)/hwdog.c
 endef
 

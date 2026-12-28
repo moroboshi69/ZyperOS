@@ -18,6 +18,12 @@ dlerror gave, which the launcher draws in the player's language
 
 and the full dlerror in the log, and a good core after all of them, still run.
 
+A game whose zip is damaged is said the same way (code=rom_unreadable,
+why=damaged), and a whole one of the same game runs. So is a Beehive pack
+(.hive, a zip its core reads itself) that the core refused and that is cut
+short, or whose manifest or an entry's place is not the directory's; a whole
+one it refused says no reason.
+
 Builds the cores with the C compiler (cc) and SKIPS without it, and without
 build/desktop (diatom and stubcore.so), as check-resident does. A Mac's dlerror
 words are not Linux's (a library is a .dylib, a function's name has an
@@ -25,9 +31,11 @@ underscore before it); the names come out the same.
 
     python3 test/corefail.py
 """
-import os, shutil, socket, struct, subprocess, sys, tempfile, time
+import os, shutil, socket, struct, subprocess, sys, time, zipfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, f"{ROOT}/../tools")
+import scratch  # noqa: E402
 BIN = f"{ROOT}/build/desktop/diatom"
 STUB = f"{ROOT}/build/desktop/stubcore.so"
 if not (os.path.exists(BIN) and os.path.exists(STUB)):
@@ -38,7 +46,7 @@ if not CC:
     print("skipped: no C compiler")
     sys.exit(0)
 
-TMP = tempfile.mkdtemp(prefix="diatom-corefail-")
+TMP = scratch.folder("diatom-corefail-")
 fails = []
 def check(name, ok, got=None):
     print(("  ok   " if ok else "  FAIL ") + name + ("" if ok else f"\n         got  {got}"))
@@ -102,9 +110,12 @@ with open(ROM, "wb") as f:
 
 sock = f"{TMP}/d.sock"
 log = open(f"{TMP}/d.err", "w")
+# STUBCORE_EXTRACT: Diatom unzips for the stub core, as for a console's. Without
+# it the stub takes the zip as it is, and a damaged one runs
 p = subprocess.Popen([BIN, "--socket", sock, "--save", TMP, "--system", TMP],
                      env=dict(os.environ, SDL_VIDEODRIVER="dummy", SDL_RENDER_DRIVER="software",
-                              SDL_AUDIODRIVER="dummy"),
+                              SDL_AUDIODRIVER="dummy", STUBCORE_EXTRACT="1",
+                              STUBCORE_REFUSE=".hive"),
                      stdout=subprocess.DEVNULL, stderr=log)
 # The waits are the wall clock's, and only waits: each ends as soon as what
 # it waits for is there (3 to 8 s until 2026-11-24)
@@ -137,8 +148,41 @@ def lines_until(prefix, timeout):
 def fields(line):
     return dict(kv.split("=", 1) for kv in line.split("\t")[1:] if "=" in kv)
 
-def refused(core):
-    s.sendall(f"RUN\tcore={core}\trom={ROM}\n".encode())
+# The same game zipped, whole and with one byte of it turned
+GOOD = f"{TMP}/A Game (World).zip"
+BAD = f"{TMP}/A Damaged Game (World).zip"
+with zipfile.ZipFile(GOOD, "w", zipfile.ZIP_STORED) as z:
+    z.write(ROM, "A Game (World).stub")
+data = bytearray(open(GOOD, "rb").read())
+data[data.index(b"STUB") + 20] ^= 1
+with open(BAD, "wb") as f:
+    f.write(data)
+
+# A Beehive pack, whole and damaged four ways. The stub refuses every one
+def pack(name, change=None):
+    path = f"{TMP}/{name}.hive"
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_STORED) as z:
+        z.writestr("manifest.json", b'{"format": "beehive"}')
+        z.writestr("data.zst", bytes(range(256)) * 400)
+    if change:
+        d = bytearray(open(path, "rb").read())
+        change(d)
+        with open(path, "wb") as f: f.write(d)
+    return path
+
+def cut(d): del d[len(d) // 2:]
+def turned(d): d[d.index(b'"beehive"') + 3] ^= 1
+def lost(d): d[:16384] = bytes(16384)
+def unnamed(d):
+    i = d.rindex(b"PK\x01\x02")
+    d[i:i + 4] = bytes(4)
+
+PACKS = [("cut short", pack("Cut", cut)), ("with its manifest changed", pack("Turned", turned)),
+         ("with its first blocks lost", pack("Lost", lost)), ("with its directory broken", pack("Dir", unnamed))]
+WHOLE = pack("Whole")
+
+def refused(core, rom=ROM):
+    s.sendall(f"RUN\tcore={core}\trom={rom}\n".encode())
     line, seen = lines_until("ERROR", 30.0)
     return fields(line) if line else None
 
@@ -163,6 +207,22 @@ try:
     f = refused(cores["gone"])
     check("a core that is not there: why=other, not a library", f and f.get("why") == "other", f)
 
+    f = refused(STUB, BAD)
+    check("a game whose zip is damaged: why=damaged",
+          f and f.get("code") == "rom_unreadable" and f.get("why") == "damaged", f)
+    s.sendall(f"RUN\tcore={STUB}\trom={GOOD}\n".encode())
+    line, _ = lines_until("RUNNING", 30.0)
+    check("and the same zip whole runs", line is not None, line)
+    s.sendall(b"STOP\n")
+    lines_until("EXIT", 30.0)
+
+    for how, path in PACKS:
+        f = refused(STUB, path)
+        check(f"a refused pack {how}: why=damaged",
+              f and f.get("code") == "rom_unreadable" and f.get("why") == "damaged", f)
+    f = refused(STUB, WHOLE)
+    check("a refused pack that is whole: no reason", f and f.get("code") == "rom_unreadable" and "why" not in f, f)
+
     # After all of them a good core still runs
     s.sendall(f"RUN\tcore={STUB}\trom={ROM}\n".encode())
     line, _ = lines_until("RUNNING", 30.0)
@@ -184,7 +244,6 @@ check("and says what it made of each",
 if "library" in cores:
     check("the log names the library", f"core load failed: library libzyperos_gone.{LIBEXT}" in text, text[-400:])
 
-shutil.rmtree(TMP, ignore_errors=True)
 if fails:
     print(f"{len(fails)} failed")
     sys.exit(1)

@@ -64,4 +64,12 @@ void ds_gauge_draw(SDL_Renderer *r, const ds_gauge *g);
 void ds_ring_fill(SDL_Renderer *r, float cx, float cy, float rad, float stroke, float fill,
                   SDL_Color c);
 
+/* A wait of no known length, on a page's line of words: a ring
+ * DS_RING_WAIT_D across in **track** with a quarter of it in **accent-ink**
+ * going round once in DS_RING_WAIT_MS, at `now` (ms) */
+#define DS_RING_WAIT_D      34
+#define DS_RING_WAIT_STROKE 5
+#define DS_RING_WAIT_MS     900
+void ds_ring_wait(SDL_Renderer *r, float cx, float cy, unsigned now);
+
 #endif

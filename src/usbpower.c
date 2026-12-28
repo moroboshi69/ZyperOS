@@ -4,7 +4,9 @@
 #define _GNU_SOURCE
 #endif
 #include "usbpower.h"
+#include "atomic.h"
 
+#include <errno.h>
 #include <fcntl.h>
 #include <stdio.h>
 #include <string.h>
@@ -82,10 +84,69 @@ bool usbpower_request(const char *dir, unsigned plug)
 	return true;
 }
 
+bool usbpower_demand(const char *dir, bool on)
+{
+	char tmp[256], path[256];
+	const char *text = on ? "on\n" : "off\n";
+	int fd;
+	bool ok;
+
+	snprintf(tmp, sizeof tmp, "%s/host.new", dir);
+	snprintf(path, sizeof path, "%s/host", dir);
+	if ((fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW | O_CLOEXEC, 0600)) < 0)
+		return false;
+	ok = write(fd, text, strlen(text)) == (ssize_t)strlen(text);
+	close(fd);
+	if (!ok || rename(tmp, path) < 0) {
+		unlink(tmp);
+		return false;
+	}
+	return true;
+}
+
+bool usbpower_store(const char *path, const usb_power *p, bool *last)
+{
+	if (!p->known) return true;
+	bool keep = p->host && !p->computer;
+	if (last && *last == keep) return true;
+	if (last) *last = keep;
+	if (!keep) return unlink(path) == 0 || errno == ENOENT;
+
+	FILE *f = atomic_open(path, 0600);
+	if (!f) return false;
+	if (fprintf(f, "accessory plug %u\n", p->plug) < 0) {
+		atomic_abort(f, path);
+		return false;
+	}
+	return atomic_commit(f, path);
+}
+
 bool usbpower_resume(const usb_power *p, bool kept, unsigned since_start_ms)
 {
 	return kept && p->known && p->ask && p->plug == 1 && p->pin == 1 && p->vbus == 0 &&
 	       !p->computer && !p->automatic && since_start_ms < USBPOWER_RESUME_MS;
+}
+
+int usbpower_kept_step(usbpower_kept *k, const usb_power *p, bool seen, unsigned since_start_ms)
+{
+	if (!k->kept) return USBPOWER_KEPT_NOTHING;
+	if (!k->asked) {
+		if (since_start_ms >= USBPOWER_RESUME_MS || (p->known && (p->host || p->computer))) {
+			k->kept = false;
+			return USBPOWER_KEPT_NOTHING;
+		}
+		if (!p->known || p->vbus != 0) return USBPOWER_KEPT_NOTHING;
+		k->asked = true;
+		k->at = since_start_ms;
+		return USBPOWER_KEPT_ON;
+	}
+	if (seen || (p->known && p->computer)) {
+		k->kept = false;
+		return USBPOWER_KEPT_NOTHING;
+	}
+	if (since_start_ms - k->at < USBPOWER_KEPT_LOOK_MS) return USBPOWER_KEPT_NOTHING;
+	k->kept = false;
+	return p->known && p->host ? USBPOWER_KEPT_OFF : USBPOWER_KEPT_NOTHING;
 }
 
 bool usbpower_offer_after(unsigned answers, bool automatic, bool answered, unsigned *count)

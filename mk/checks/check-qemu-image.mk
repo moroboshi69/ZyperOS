@@ -1,3 +1,4 @@
+#@ skips: linux
 CHECKS += check-qemu-image
 #| a release's QEMU image on its way to a developer, offline: `tools/qemu-run.sh fetch` from a
 #| stand-in release folder (a release without the image says so; the image goes into image/ with
@@ -10,5 +11,10 @@ CHECKS += check-qemu-image
 #| refuses without px2sim's source; `tools/qemu-sources-check.sh` passes it beside a Pixel 2
 #| sources tar with the same packages and names a copyleft package at another version), and the SSH
 #| key: start hands QEMU the key's public half as the fw_cfg file the image's S49sshkey reads,
-#| making the VMs' own key when there is no other (a stand-in QEMU, macOS only), S49sshkey writes
-#| it where `/root/.ssh` points before dropbear starts, and the kernel has fw_cfg in sysfs
+#| making the VMs' own key when there is no other (a stand-in QEMU, on a Mac and on Linux), S49sshkey
+#| writes it where `/root/.ssh` points before dropbear starts, and the kernel has fw_cfg in sysfs;
+#| and `start` on each system, as far as that stand-in: the CPU it gives the VM (Apple's hypervisor
+#| on a Mac, KVM on an aarch64 Linux whose `/dev/kvm` opens, TCG everywhere else, which it says),
+#| the VMs in the user's cache folder as the system names it (`$XDG_CACHE_HOME` on Linux), and
+#| `shot`'s picture where there is no `sips` (`tools/qemu/ppm-png.py`: a PPM read back from its PNG
+#| pixel for pixel, one cut short refused)

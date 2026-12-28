@@ -1,0 +1,267 @@
+From: Yuezhang Mo <Yuezhang.Mo@sony.com>
+Date: Fri, 13 Jun 2025 19:01:26 -0600
+Subject: [PATCH] fsck: set the entry after the unused entry as unused
+
+If there are other directory entries following the unused directory
+entry, exFAT in the kernel may fail to create the file or directory
+and report an error.
+
+For example, if mount with 'errors=remount-ro', the following errors
+will be reported.
+
+exFAT-fs (loop5): error, found bogus dentry(1) beyond unused empty group(0) (start_clu : 6, cur_clu : 6)
+exFAT-fs (loop5): Filesystem has been set read-only
+
+This commit sets the unused directory entries before other directory
+entries to deleted directory entries, giving fsck the ability to
+repair the corruption.
+
+Signed-off-by: Yuezhang Mo <Yuezhang.Mo@sony.com>
+Reviewed-by: Hyunchul Lee <hyc.lee@gmail.com>
+Signed-off-by: Namjae Jeon <linkinjeon@kernel.org>
+Upstream: https://github.com/exfatprogs/exfatprogs/commit/8dc4bafc757f941200f5f4dfeeb82a9b24423f61
+[ZyperOS: the same change, laid on 1.2.9]
+---
+diff --git a/fsck/fsck.c b/fsck/fsck.c
+index 2fd7194..b92c81f 100644
+--- a/fsck/fsck.c
++++ b/fsck/fsck.c
+@@ -1275,6 +1275,57 @@ out:
+ 	return retval;
+ }
+ 
++/*
++ * Checks whether there are other directory entries following the unused
++ * directory entries. If so, sets the unused directory entries to the deleted
++ * directory entries(Type 0x7F).
++ */
++static int check_unused_dentry(struct exfat_de_iter *de_iter,
++		struct exfat_inode *dir)
++{
++	int ret, i;
++	struct exfat_dentry *dentry;
++	int num_unused = 1;
++
++	while (1) {
++		exfat_de_iter_advance(de_iter, 1);
++		ret = exfat_de_iter_get(de_iter, 0, &dentry);
++		if (ret == EOF)
++			return 0;
++		else if (ret) {
++			fsck_err(dir->parent, dir,
++				"failed to get a dentry. %d\n", ret);
++			return ret;
++		}
++
++		if (dentry->type != EXFAT_LAST)
++			break;
++
++		num_unused++;
++	}
++
++	if (!repair_file_ask(de_iter, NULL, ER_DE_UNUSED,
++			    "other entry(type: 0x%02X) follows unused entry",
++			    dentry->type))
++		return -EINVAL;
++
++	ret = exfat_de_iter_revert(de_iter, num_unused);
++	if (ret < 0) {
++		fsck_err(dir->parent, dir,
++			"failed to revert %d dentries. %d\n", num_unused, ret);
++		return ret;
++	}
++
++	for (i = 0; i < num_unused; i++) {
++		exfat_de_iter_get_dirty(de_iter, 0, &dentry);
++		dentry->type = EXFAT_DELETE;
++		if (i != num_unused - 1)
++			exfat_de_iter_advance(de_iter, 1);
++	}
++
++	return 1;
++}
++
+ static int read_children(struct exfat_fsck *fsck, struct exfat_inode *dir)
+ {
+ 	struct exfat *exfat = fsck->exfat;
+@@ -1331,6 +1382,15 @@ static int read_children(struct exfat_fsck *fsck, struct exfat_inode *dir)
+ 			}
+ 			break;
+ 		case EXFAT_LAST:
++			ret = check_unused_dentry(de_iter, dir);
++			if (ret < 0) {
++				exfat_stat.error_count++;
++				break;
++			} else if (ret) {
++				exfat_stat.error_count++;
++				exfat_stat.fixed_count++;
++				break;
++			}
+ 			goto out;
+ 		case EXFAT_VOLUME:
+ 		case EXFAT_BITMAP:
+diff --git a/fsck/repair.c b/fsck/repair.c
+index acb21b4..f2722fe 100644
+--- a/fsck/repair.c
++++ b/fsck/repair.c
+@@ -47,6 +47,7 @@ static struct exfat_repair_problem problems[] = {
+ 	{ER_BS_BOOT_REGION, 0, ERP_FIX, 0, 0, 0},
+ 	{ER_DE_CHECKSUM, ERF_PREEN_YES, ERP_DELETE, 0, 0, 0},
+ 	{ER_DE_UNKNOWN, ERF_PREEN_YES, ERP_DELETE, 0, 0, 0},
++	{ER_DE_UNUSED, ERF_PREEN_YES, ERP_FIX, 0, 0, 0},
+ 	{ER_DE_FILE, ERF_PREEN_YES, ERP_DELETE, 0, 0, 0},
+ 	{ER_DE_UPCASE, ERF_PREEN_YES, ERP_FIX, 0, 0, 0},
+ 	{ER_DE_SECONDARY_COUNT, ERF_PREEN_YES, ERP_FIX, 0, 0, 0},
+diff --git a/fsck/repair.h b/fsck/repair.h
+index 34d2f6d..53beb96 100644
+--- a/fsck/repair.h
++++ b/fsck/repair.h
+@@ -11,6 +11,7 @@
+ #define ER_BS_BOOT_REGION		0x00000002
+ #define ER_DE_CHECKSUM			0x00001001
+ #define ER_DE_UNKNOWN			0x00001002
++#define ER_DE_UNUSED			0x00001003
+ #define ER_DE_FILE			0x00001010
+ #define ER_DE_SECONDARY_COUNT		0x00001011
+ #define ER_DE_STREAM			0x00001020
+diff --git a/include/exfat_dir.h b/include/exfat_dir.h
+index 5b6d4c5..1733921 100644
+--- a/include/exfat_dir.h
++++ b/include/exfat_dir.h
+@@ -68,6 +68,7 @@ int exfat_de_iter_get_dirty(struct exfat_de_iter *iter,
+ 			    int ith, struct exfat_dentry **dentry);
+ int exfat_de_iter_flush(struct exfat_de_iter *iter);
+ int exfat_de_iter_advance(struct exfat_de_iter *iter, int skip_dentries);
++int exfat_de_iter_revert(struct exfat_de_iter *iter, int dentries);
+ off_t exfat_de_iter_device_offset(struct exfat_de_iter *iter);
+ off_t exfat_de_iter_file_offset(struct exfat_de_iter *iter);
+ 
+diff --git a/include/exfat_ondisk.h b/include/exfat_ondisk.h
+index 6ac92c7..41a7088 100644
+--- a/include/exfat_ondisk.h
++++ b/include/exfat_ondisk.h
+@@ -54,7 +54,7 @@
+ #define MSDOS_UNUSED		0x00	/* end of directory */
+ 
+ #define EXFAT_LAST		0x00	/* end of directory */
+-#define EXFAT_DELETE		~(0x80)
++#define EXFAT_DELETE		((~(0x80)) & 0xFF)
+ #define IS_EXFAT_DELETED(x)	((x) < 0x80) /* deleted file (0x01~0x7F) */
+ #define EXFAT_INVAL		0x80	/* invalid value */
+ #define EXFAT_SEC		(EXFAT_INVAL | (1 << 6))
+diff --git a/include/libexfat.h b/include/libexfat.h
+index bcab23a..8bb8d2d 100644
+--- a/include/libexfat.h
++++ b/include/libexfat.h
+@@ -181,6 +181,8 @@ unsigned int exfat_clus_to_blk_dev_off(struct exfat_blk_dev *bd,
+ int exfat_get_next_clus(struct exfat *exfat, clus_t clus, clus_t *next);
+ int exfat_get_inode_next_clus(struct exfat *exfat, struct exfat_inode *node,
+ 			      clus_t clus, clus_t *next);
++int exfat_get_clus(struct exfat *exfat, struct exfat_inode *node,
++		clus_t index, clus_t *ret_clu);
+ int exfat_set_fat(struct exfat *exfat, clus_t clus, clus_t next_clus);
+ off_t exfat_s2o(struct exfat *exfat, off_t sect);
+ off_t exfat_c2o(struct exfat *exfat, unsigned int clus);
+diff --git a/lib/exfat_dir.c b/lib/exfat_dir.c
+index 44d27f5..8ab7366 100644
+--- a/lib/exfat_dir.c
++++ b/lib/exfat_dir.c
+@@ -333,6 +333,63 @@ int exfat_de_iter_advance(struct exfat_de_iter *iter, int skip_dentries)
+ 	return 0;
+ }
+ 
++/* revert @num dentries from current dentry */
++int exfat_de_iter_revert(struct exfat_de_iter *iter, int num)
++{
++	int ret;
++	off_t file_offset;
++	clus_t clu_idx, clu;
++	unsigned int dest_block, cur_block;
++	unsigned int offset;
++	struct buffer_desc *cur_bd, *dest_bd;
++	struct exfat *exfat = iter->exfat;
++
++	if (iter->de_file_offset < num * DENTRY_SIZE)
++		return -EINVAL;
++
++	file_offset = iter->de_file_offset - num * DENTRY_SIZE;
++	dest_block = (unsigned int)(file_offset / iter->read_size);
++	cur_block = (unsigned int)(iter->de_file_offset / iter->read_size);
++
++	/* The entries are in the same buffer_desc */
++	if (dest_block == cur_block)
++		goto out;
++
++	cur_bd = exfat_de_iter_get_buffer(iter, cur_block);
++	dest_bd = exfat_de_iter_get_buffer(iter, dest_block);
++
++	clu_idx = file_offset / exfat->clus_size;
++	if (clu_idx < iter->de_file_offset / exfat->clus_size) {
++		/* The entries are not in the same cluster */
++		ret = exfat_get_clus(exfat, iter->parent, clu_idx, &clu);
++		if (ret < 0)
++			return ret;
++	} else
++		clu = cur_bd->p_clus;
++
++	offset = (dest_block * iter->read_size) % exfat->clus_size;
++
++	/* the data of dest_block is in dest_bd */
++	if (dest_bd->p_clus == clu && offset == dest_bd->offset)
++		goto out;
++
++	/* flush then read if the data of dest_block is not in dest_bd */
++	exfat_de_iter_flush(iter);
++	dest_bd->p_clus = clu;
++	dest_bd->offset = offset;
++
++	if (exfat_read(exfat->blk_dev->dev_fd, dest_bd->buffer, iter->read_size,
++			exfat_c2o(exfat, clu) + offset) != iter->read_size)
++		return -EIO;
++
++out:
++	iter->max_skip_dentries = 0;
++	iter->de_file_offset = file_offset;
++	iter->next_read_offset = (file_offset & ~(iter->read_size - 1)) + iter->read_size;
++
++	return 0;
++}
++
+ off_t exfat_de_iter_device_offset(struct exfat_de_iter *iter)
+ {
+ 	struct buffer_desc *bd;
+diff --git a/lib/libexfat.c b/lib/libexfat.c
+index 095341d..a4a58da 100644
+--- a/lib/libexfat.c
++++ b/lib/libexfat.c
+@@ -907,6 +907,30 @@ int exfat_get_next_clus(struct exfat *exfat, clus_t clus, clus_t *next)
+ 	return 0;
+ }
+ 
++int exfat_get_clus(struct exfat *exfat, struct exfat_inode *node,
++		clus_t index, clus_t *ret_clu)
++{
++	int ret;
++	clus_t clu = node->first_clus;
++
++	if (node->is_contiguous) {
++		*ret_clu = clu + index;
++		return 0;
++	}
++
++	while (index) {
++		ret = exfat_get_next_clus(exfat, clu, &clu);
++		if (ret)
++			return ret;
++
++		index--;
++	}
++
++	*ret_clu = clu;
++
++	return 0;
++}
++
+ int exfat_get_inode_next_clus(struct exfat *exfat, struct exfat_inode *node,
+ 			      clus_t clus, clus_t *next)
+ {

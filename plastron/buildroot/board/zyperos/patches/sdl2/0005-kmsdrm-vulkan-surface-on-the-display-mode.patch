@@ -1,0 +1,112 @@
+From: ZyperOS
+Subject: [PATCH] kmsdrm: a Vulkan surface on the display's own mode
+
+A Vulkan window got a surface only when the display had a mode of exactly its
+size. Mesa's vkCreateDisplayModeKHR returns only the modes the connector has,
+so a landscape window on a panel mounted turned, or the hidden 128x128 window
+a program tests Vulkan with, found none and the program fell back or quit.
+
+The GL path takes the display's own mode then (KMSDRM_GetModeToSet). Now Vulkan
+does too: the images are the mode's size, and SDL_Vulkan_GetDrawableSize says
+so. Turning the picture is the program's part: Vulkan has no swap of SDL's to
+turn it in.
+---
+--- a/src/video/kmsdrm/SDL_kmsdrmvulkan.c
++++ b/src/video/kmsdrm/SDL_kmsdrmvulkan.c
+@@ -36,6 +36,7 @@
+ #include "SDL_kmsdrmvulkan.h"
+ #include "SDL_syswm.h"
+ #include "sys/ioctl.h"
++#include <stdio.h>
+ 
+ #if defined(__OpenBSD__)
+ #define DEFAULT_VULKAN "libvulkan.so"
+@@ -158,14 +159,21 @@
+         extensionsForKMSDRM);
+ }
+ 
++/* The size of the images the window's surface scans out (set at
++   KMSDRM_Vulkan_CreateSurface): a display mode's, which is the window's own
++   unless no mode has the window's size. */
++#define KMSDRM_VK_EXTENT "SDL.kmsdrm.vulkan.extent"
++
+ void KMSDRM_Vulkan_GetDrawableSize(_THIS, SDL_Window *window, int *w, int *h)
+ {
++    uintptr_t extent = (uintptr_t)SDL_GetWindowData(window, KMSDRM_VK_EXTENT);
++
+     if (w) {
+-        *w = window->w;
++        *w = extent ? (int)(extent >> 16) : window->w;
+     }
+ 
+     if (h) {
+-        *h = window->h;
++        *h = extent ? (int)(extent & 0xffff) : window->h;
+     }
+ }
+ 
+@@ -200,6 +208,7 @@
+     VkDisplaySurfaceCreateInfoKHR display_plane_surface_create_info;
+ 
+     VkExtent2D image_size;
++    VkExtent2D mode_size = { 0, 0 };
+     VkDisplayKHR display;
+     VkDisplayModeKHR display_mode = (VkDisplayModeKHR)0;
+     VkDisplayModePropertiesKHR display_mode_props = { 0 };
+@@ -369,6 +378,31 @@
+         }
+     }
+ 
++    /* No mode of the window's size: like the GL path (KMSDRM_GetModeToSet),
++       use the display's own mode, the one it had when SDL started. Mesa's
++       vkCreateDisplayModeKHR only returns modes the connector already has, so
++       a window of any other size (a program's hidden 128x128 window that only
++       tests Vulkan, a landscape window on a panel mounted turned) found no
++       surface at all. The images are then the mode's size, which the
++       program reads back from SDL_Vulkan_GetDrawableSize. */
++    if (!mode_found) {
++        SDL_DisplayData *dispdata = (SDL_DisplayData *)SDL_GetDisplayForWindow(window)->driverdata;
++
++        for (i = 0; i < mode_count; i++) {
++            if (mode_props[i].parameters.visibleRegion.width == dispdata->original_mode.hdisplay &&
++                mode_props[i].parameters.visibleRegion.height == dispdata->original_mode.vdisplay) {
++                display_mode_props = mode_props[i];
++                mode_found = SDL_TRUE;
++                mode_size = mode_props[i].parameters.visibleRegion;
++                if (SDL_getenv("SDL_KMSDRM_FPS")) {
++                    fprintf(stderr, "kmsdrm: Vulkan surface for a %dx%d window on the display's own %ux%u mode\n",
++                            window->w, window->h, mode_size.width, mode_size.height);
++                }
++                break;
++            }
++        }
++    }
++
+     if (mode_found &&
+         display_mode_props.parameters.visibleRegion.width > 0 &&
+         display_mode_props.parameters.visibleRegion.height > 0) {
+@@ -481,8 +515,12 @@
+     /* Let's finally create the Vulkan surface! */
+     /********************************************/
+ 
+-    image_size.width = window->w;
+-    image_size.height = window->h;
++    if (mode_size.width > 0 && mode_size.height > 0) {
++        image_size = mode_size;
++    } else {
++        image_size.width = window->w;
++        image_size.height = window->h;
++    }
+ 
+     SDL_zero(display_plane_surface_create_info);
+     display_plane_surface_create_info.sType = VK_STRUCTURE_TYPE_DISPLAY_SURFACE_CREATE_INFO_KHR;
+@@ -501,6 +539,9 @@
+         goto clean;
+     }
+ 
++    SDL_SetWindowData(window, KMSDRM_VK_EXTENT,
++                      (void *)(uintptr_t)((image_size.width << 16) | image_size.height));
++
+     ret = SDL_TRUE;
+ 
+ clean:

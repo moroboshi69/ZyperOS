@@ -1,0 +1,5 @@
+# The ports that have save states: the script's file name, one a line, as it is
+# in Roms/Ports. A port is added once it was saved, loaded, and loaded again
+# after a power-off, on a handheld; the first one brings the words of
+# docs/guide.md, "PortMaster", too. One that is not here has no Save and Load
+# rows, and plays as it always did.

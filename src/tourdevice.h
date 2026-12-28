@@ -5,7 +5,7 @@
 /* The handheld beside each lesson of the tutorial (DESIGN.md 11.10, "The
  * handheld"): the handheld the tutorial is running on, drawn from its
  * model (src/device/td_model.h; the GKD Pixel 2's has the landing page's
- * millimetres, tools/build-pixel2-model.py's, the TrimUI Brick's its
+ * millimetres, design/tools/build-pixel2-model.py's, the TrimUI Brick's its
  * published outline's), turned to the side its
  * lesson's key is on, with that key lit and pressing with the glyph. Drawn in code from the theme's roles, from the tutorial's
  * state and the clock alone, into a small texture kept while it does not
@@ -93,11 +93,23 @@ void td_bounds(const td_pose *p, SDL_FRect *out);
  * reaches, from the box's corner. */
 bool td_box_holds(const char *what, const td_pose *p, SDL_Rect box, SDL_FRect *reach);
 
-/* How far right the lesson block - progress, stage, check, glyph, title and
- * lines - moves to make room for the handheld, in units. */
-#define TOURDEV_SHIFT 104
+/* How far right the lesson block - stage, check, glyph, title and lines -
+ * moves to make room for the handheld, in units. */
+#define TOURDEV_SHIFT 144
 
-/* The handheld's middle, the column's, in the launcher's 1024x768 units. */
+/* The handheld's column in the launcher's 1024x768 units: from 8 in from the
+ * left edge to 16 short of the stage, and from under the progress strip to
+ * over the lesson's title, as the longest titles start under it. A wider
+ * canvas widens it by its whole difference.
+ * Every handheld is drawn as large as its column holds (tourdev_fit): what
+ * its views reach (its model's keep_tour) is scaled to fill it, one factor
+ * for all its views, and stands in the column's middle. */
+#define TOURDEV_COL_X 8
+#define TOURDEV_COL_Y 52
+#define TOURDEV_COL_W 352
+#define TOURDEV_COL_H 464
+
+/* The middle the models' keep_tour boxes are measured about */
 #define TOURDEV_X 138
 #define TOURDEV_Y 262
 
@@ -119,6 +131,27 @@ void tourdev_draw(SDL_Renderer *r, const tour *t, uint32_t now, float op);
 
 /* Lets the kept texture go, with the tutorial's (tour_draw_free) */
 void tourdev_free(void);
+
+/* Another device beside the handheld, drawn in the handheld's own art (the
+ * same eye, faces, edges and theme roles): a friend's phone, or a computer
+ * (a laptop, open), for Player 2's page (DESIGN.md 11.43). Where (the
+ * middle), how big (screen units a millimetre), how far turned and tilted,
+ * as a td_pose; `on`, its screen lit with the play page on it (res/web/play),
+ * else dark. The phone is a small one's measures (64 x 131.5 mm); the
+ * laptop is half a 13-inch one's. */
+typedef enum { TD_PEER_PHONE, TD_PEER_LAPTOP } td_peer_kind;
+
+typedef struct {
+	td_peer_kind kind;
+	float cx, cy, scale, deg, pitch;
+	bool on;
+} td_peer;
+
+/* Draws it, straight to the render target: some 200 points, no kept texture */
+void td_peer_draw(SDL_Renderer *r, const td_peer *o);
+
+/* The screen rectangle it reaches, measured without drawing */
+void td_peer_bounds(const td_peer *o, SDL_FRect *out);
 
 /* The key that opens MENU on every drawing of the handheld (the tutorial's,
  * the Controls tab's): TD_MENU, or the player's MENU Button's (TD_R3, TD_L3,

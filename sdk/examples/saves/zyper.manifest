@@ -1,0 +1,17 @@
+zyper-pack 1
+id saves
+name Saves
+by ZyperOS
+kind tools
+what Saves example
+line Settings and progress that stay after a quit.
+version 1.0.0
+build 1
+api 1
+runtime native
+exec bin/aarch64/saves
+license MIT
+source https://github.com/tarikbc/ZyperOS
+control dpad Moves the cursor
+control a Counts, or changes a row
+control x Details: reset progress

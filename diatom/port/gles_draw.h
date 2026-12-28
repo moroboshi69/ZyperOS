@@ -199,15 +199,16 @@ static void upload_frame(const mailbox_frame *f)
 }
 
 /* The launcher's scale on this surface: output pixels per unit of the canvas
- * the surface's shape makes (canvasfit.h, ZyperOS's src/canvasfit.h). 0.625
- * on the 640x480 panels, 1 on the Brick's 1024x768, 0.9375 on the Smart
- * Pro's 1280x720 and on a 720x720 one: the Brick's CPU path draws its bar
- * and On-Screen Stats at the same (brick.c's bar_frame and hud_cpu_update).
- * The width alone is no measure of it: the Smart Pro's 1280 / 1024 is 1.25,
- * and at that the GPU path drew neither the bar nor the line. */
+ * the surface's shape and the panel's lit height make (panelunits.h,
+ * ZyperOS's src/canvasfit.h). 0.625 on the 640x480 panels, 1 on the Brick's
+ * 1024x768, 0.789 on the Smart Pro's 1280x720, 0.682 on the R36S Plus's
+ * 720x720: the Brick's CPU path draws its bar and On-Screen Stats at the
+ * same (brick.c's bar_frame and hud_cpu_update). The width alone is no
+ * measure of it: the Smart Pro's 1280 / 1024 is 1.25, and at that the GPU
+ * path drew neither the bar nor the line. */
 static float unit_scale(void)
 {
-	return canvasfit_surface_scale(g_surface_w, g_surface_h);
+	return panel_unit_scale(g_surface_w, g_surface_h);
 }
 
 /* The level bar: the launcher's own pill, from the same code (osdbar.c, which
@@ -273,6 +274,7 @@ static void draw_hud(bool repaint, const char *text, const hud_style *st,
 		if (!w || w > 1024 || h > 128) { w = h = 0; return; }
 		hud_render(px, w, h, w, s, text, st, colors, false);
 		hud_place(st, s, w, h, g_surface_w, g_surface_h, &x, &y);
+		g_rec_under = st->corner == HUD_TOP_RIGHT ? y + h : 0;
 		glBindTexture(GL_TEXTURE_2D, g_hud_tex);
 		glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
 		glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, px);
@@ -283,6 +285,28 @@ static void draw_hud(bool repaint, const char *text, const hud_style *st,
 	glUniform1i(uloc(g_prog_plain, "u_tex"), 0);
 	glUniform2f(uloc(g_prog_plain, "u_size"), (float)w, (float)h);
 	draw_quad((float)x, (float)y, (float)w, (float)h, (float)w, (float)h, turned);
+}
+
+/* A recording's pill (rec_host.h), at the top right: painted when its time,
+ * its dot or its words move, the level bar's way, and one quad a frame. No
+ * recording is one flag read. */
+static void draw_rec(bool hud, bool disc, bool turned)
+{
+	static rec_drawn d;
+	bool moved;
+	int x, y;
+
+	if (g_surface_w <= 0 || !rec_paint(&d, false, unit_scale(), &moved)) return;
+	glBindTexture(GL_TEXTURE_2D, g_rec_tex);
+	if (moved) {
+		glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+		glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, d.w, d.h, 0, GL_RGBA, GL_UNSIGNED_BYTE, d.px);
+	}
+	recpill_place(unit_scale(), d.w, g_surface_w, hud ? g_rec_under : 0, disc, &x, &y);
+	glUseProgram(g_prog_plain);
+	glUniform1i(uloc(g_prog_plain, "u_tex"), 0);
+	glUniform2f(uloc(g_prog_plain, "u_size"), (float)d.w, (float)d.h);
+	draw_quad((float)x, (float)y, (float)d.w, (float)d.h, (float)d.w, (float)d.h, turned);
 }
 
 /* The low-battery disc: the one the launcher drew on the shelf until its
@@ -444,17 +468,16 @@ static void draw_scene(const mailbox_frame *f, bool border, bool overlay_live, b
 	 * line in a bottom corner, the level bar and the disc are clear of it */
 	if (hud_live)
 		draw_hud(hud_repaint, hud_text_now, hud_st, hud_colors, turned);
+	/* Under a notice and the level bar, as the stats are: its words are as
+	 * wide as to reach under the bar for their first moments */
+	if (!f->plain) draw_rec(hud_live, __atomic_load_n(&g_lowbat, __ATOMIC_RELAXED), turned);
 	if (overlay_live) {
-		/* The launcher draws a notice in its canvas's units, as the level
-		 * bar is drawn (draw_level_bar), so it is scaled to the surface the
-		 * same way (unit_scale): 0.625 on the 640x480 panels. Drawn at the
-		 * surface's size instead, a notice over 640 units wide - most
-		 * achievements, "Getting hot" - was refused, and a narrower one came
-		 * out 1.6 times too large (2026-11-06). */
-		const float s = unit_scale();
-		float ow = roundf(g_ov_w * s), oh = roundf(g_ov_h * s);
-		float x0 = roundf((g_surface_w - ow) / 2.0f);
-		float y0 = roundf(g_surface_h - oh - g_surface_h / 24.0f);
+		/* The launcher draws a toast in the panel's own pixels, whole ones
+		 * a cell, so it is laid one to one; at the top, and under the level
+		 * bar while that is up (toastplace.h) */
+		const float ow = g_ov_w, oh = g_ov_h;
+		const float x0 = toast_place_x(g_surface_w, g_ov_w);
+		const float y0 = toast_place_y(unit_scale(), osd_live);
 
 		glBindTexture(GL_TEXTURE_2D, g_overlay_tex);
 		glUseProgram(g_prog_plain);

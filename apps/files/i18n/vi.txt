@@ -1,0 +1,351 @@
+# SPDX-License-Identifier: MIT
+# Files' words in Vietnamese. en.txt has every key and is what a missing one falls back to.
+# {1}, {2} and {3} are filled in by the app: a name, a count, a size.
+
+# The cards
+card.system = Thẻ hệ thống
+card.second = Thẻ thứ hai
+places.title = Files
+places.sub = Máy đang có hai thẻ.
+places.room = Còn trống {1} / {2}
+places.copy.one = Đang sao chép 1 mục. Chọn thẻ, rồi chọn thư mục.
+places.copy.many = Đang sao chép {1} mục. Chọn thẻ, rồi chọn thư mục.
+places.move.one = Đang di chuyển 1 mục. Chọn thẻ, rồi chọn thư mục.
+places.move.many = Đang di chuyển {1} mục. Chọn thẻ, rồi chọn thư mục.
+say.card.out = Đã rút thẻ thứ hai.
+say.card.in = Đã cắm thẻ thứ hai.
+
+# The keys at the foot
+key.back = Quay lại
+key.cards = Thẻ
+key.clear = Bỏ chọn
+key.select = Chọn
+key.options = Tùy chọn
+key.scroll = Cuộn
+key.page = Trang sau
+key.move = Di chuyển
+key.next = Ảnh sau
+key.zoom = Phóng to
+key.fit = Vừa khung
+cancel = Hủy
+ok = OK
+
+# What A does on the item under the cursor
+do.open = Mở
+do.view = Xem
+do.read = Đọc
+do.look = Xem bên trong
+do.info = Thông tin
+do.show = Xem trong thư mục
+
+# The list
+list.empty = Thư mục này trống
+# In the place of the list: the player did not allow Files the card, and no card is there. At most two lines on a square screen
+list.nocard = Files chưa được phép mở thẻ. Hãy gỡ bỏ Files rồi cài lại.
+list.nocard.out = Không tìm thấy thẻ. Hãy cắm thẻ vào, hoặc khởi động lại máy.
+count.at = {1} / {2}
+count.selected = Đã chọn {1}
+items.one = 1 mục
+items.many = {1} mục
+n.items = {1} mục
+quoted = “{1}”
+fact.two = {1} · {2}
+fact.inside = {1} · chứa {2}
+fact.bios = BIOS cho {1}
+fact.line = {1} · 1 dòng
+fact.lines = {1} · {2} dòng
+date = {1} {2} {3}
+month.1 = thg 1
+month.2 = thg 2
+month.3 = thg 3
+month.4 = thg 4
+month.5 = thg 5
+month.6 = thg 6
+month.7 = thg 7
+month.8 = thg 8
+month.9 = thg 9
+month.10 = thg 10
+month.11 = thg 11
+month.12 = thg 12
+
+# A card's whole size, as its box says it: {1} is its gigabytes
+size.gb = {1} GB
+
+# What a thing is
+kind.folder = Thư mục
+kind.kept = Thư mục ZyperOS
+kind.file = Tệp
+kind.ext = Tệp {1}
+kind.gba = Trò chơi Game Boy Advance
+kind.gb = Trò chơi Game Boy
+kind.gbc = Trò chơi Game Boy Color
+kind.sfc = Trò chơi Super Nintendo
+kind.nes = Trò chơi NES
+kind.nds = Trò chơi Nintendo DS
+kind.chd = Trò chơi đĩa
+kind.png = Ảnh PNG
+kind.jpg = Ảnh JPEG
+kind.bmp = Ảnh BMP
+kind.txt = Văn bản
+kind.m3u = Danh sách đĩa
+kind.cfg = Tệp cài đặt
+kind.log = Nhật ký
+kind.mp3 = Bài hát MP3
+kind.flac = Bài hát FLAC
+kind.ogg = Bài hát Ogg
+kind.wav = Âm thanh WAV
+kind.m4a = Bài hát M4A
+kind.m4b = Sách nói
+kind.mp4 = Video MP4
+kind.mkv = Video MKV
+kind.zip = Tệp zip
+kind.srm = Bản lưu
+kind.epub = Sách
+kind.bin = Tệp hệ thống
+
+# Details, the menu X opens: what to do with the item
+more.extract = Giải nén ở đây
+more.copy = Sao chép
+more.move = Di chuyển
+more.rename = Đổi tên
+more.delete = Xóa
+more.info = Thông tin
+more.send = Gửi sang máy khác
+
+# Options: what to do with the folder
+opts.newfolder = Thư mục mới
+opts.search = Tìm kiếm
+opts.sort = Sắp xếp theo
+opts.hidden = Tệp ẩn
+opts.all = Chọn tất cả
+sort.name = Tên
+sort.size = Kích thước
+sort.date = Ngày
+sort.kind = Loại
+on = Bật
+off = Tắt
+
+# Why a row is dead or not there, or the tray's button is dead
+why.zip = Không sửa được tệp zip ở đây.
+why.zip.search = Tìm kiếm không xem bên trong tệp zip.
+why.kept = ZyperOS cần thư mục này, nên không thể thay đổi nó.
+why.programs = Trò chơi {1} chỉ có thể thay đổi bằng Truyền tệp hoặc đầu đọc thẻ.
+why.programs.folder = Thư mục này chỉ có thể thay đổi bằng Truyền tệp hoặc đầu đọc thẻ.
+why.ports = Ports chỉ có thể thay đổi bằng Truyền tệp hoặc đầu đọc thẻ.
+why.bios = Ở đây ZyperOS chỉ nhận BIOS nó biết.
+why.top.file = Tệp để trong thư mục. Nhấn Y, tạo một cái, thử lại.
+why.empty = Thư mục này trống.
+why.here.one = Nó đã ở thư mục này rồi.
+why.here.many = Chúng đã ở thư mục này rồi.
+why.inside = Không thể đưa thư mục vào chính nó.
+why.room = Không đủ chỗ. Cần {1}, còn {2}.
+
+# The tray: what is carried
+# The heading of what is carried, also {1} of places.carry and tray.one
+tray.moving = Đang di chuyển
+tray.copying = Đang sao chép
+tray.from = {1} · từ {2}
+tray.more = và {1} mục nữa
+tray.move = Dời đến đây
+tray.copy = Chép ở đây
+tray.moving.one = Đang di chuyển: {1}
+tray.moving.many = Đang di chuyển: {1} mục
+tray.copying.one = Đang sao chép: {1}
+tray.copying.many = Đang sao chép: {1} mục
+
+# A job
+# .ing and .ed are pieces: .ing goes into job.title and ask.stop.heading,
+# .ed into say.done, say.some, say.part and ask.stop.*
+job.copy.one = Đang sao chép 1 mục
+job.copy.many = Đang sao chép {1} mục
+job.move.one = Đang di chuyển 1 mục
+job.move.many = Đang di chuyển {1} mục
+job.delete.one = Đang xóa 1 mục
+job.delete.many = Đang xóa {1} mục
+job.extract.one = Đang giải nén 1 mục
+job.extract.many = Đang giải nén {1} mục
+job.at = {1} / {2}
+job.bytes = {1} · {2} / {3}
+job.left = Còn {1} giây · đến {2}
+job.to = Đến {1}
+job.stopping = Đang dừng
+
+# The questions
+ask.delete.file = Xóa tệp
+ask.delete.folder = Xóa thư mục
+ask.delete.items = Xóa {1} mục
+ask.delete.one = Xóa {1}? Không thể hoàn tác.
+ask.delete.with = Xóa {1} và {2} bên trong? Không thể hoàn tác.
+ask.delete.all = Xóa {1} và mọi thứ bên trong? Không thể hoàn tác.
+ask.delete.many = Xóa {1} mục này? Không thể hoàn tác.
+ask.clash.heading = Tên đã có
+ask.clash.headings = Tên đã có
+ask.clash.one = {1} đã có {2}. Giữ cả hai hay thay cái đang có?
+ask.clash.all = {1} mục này đã có trong {3}. Giữ cả hai hay thay cái đang có?
+ask.clash.some = {1}/{2} mục đã có trong {3}. Giữ cả hai hay thay cái đang có?
+ask.bios.one = {1} đã có {2}. Thay nó chứ?
+ask.bios.many = {1}/{2} tệp đã có trong {3}. Thay chúng chứ?
+ask.clash.keep = Giữ cả hai
+ask.clash.replace = Thay thế
+ask.stop.copy.heading = Dừng sao chép
+ask.stop.move.heading = Dừng di chuyển
+ask.stop.delete.heading = Dừng xóa
+ask.stop.extract.heading = Dừng giải nén
+ask.stop.copy.some = Đã sao chép {1}/{2}. Phần còn lại vẫn ở chỗ cũ.
+ask.stop.move.some = Đã di chuyển {1}/{2}. Phần còn lại vẫn ở chỗ cũ.
+ask.stop.delete.some = Đã xóa {1}/{2}. Phần còn lại vẫn ở chỗ cũ.
+ask.stop.extract.some = Đã giải nén {1}/{2}. Phần còn lại vẫn ở chỗ cũ.
+ask.stop.copy.one = Chưa sao chép xong. Nó vẫn ở chỗ cũ.
+ask.stop.move.one = Chưa di chuyển xong. Nó vẫn ở chỗ cũ.
+ask.stop.delete.one = Chưa xóa xong. Nó vẫn ở chỗ cũ.
+ask.stop.extract.one = Chưa giải nén xong. Nó vẫn ở chỗ cũ.
+ask.stop.copy.none = Chưa sao chép xong mục nào trong {1} mục. Chúng vẫn ở chỗ cũ.
+ask.stop.move.none = Chưa di chuyển xong mục nào trong {1} mục. Chúng vẫn ở chỗ cũ.
+ask.stop.delete.none = Chưa xóa xong mục nào trong {1} mục. Chúng vẫn ở chỗ cũ.
+ask.stop.extract.none = Chưa giải nén xong mục nào trong {1} mục. Chúng vẫn ở chỗ cũ.
+ask.stop.go = Tiếp tục
+ask.stop.stop = Dừng
+
+# The keyboard
+kb.newfolder = Thư mục mới
+kb.search = Tìm trong {1}
+kb.empty = Hãy nhập tên trước
+kb.taken = Tên này đã có ở đây
+kb.kept = ZyperOS dùng tên này
+
+# The pop-up line
+say.copy.one = Đã sao chép {1}
+say.copy.many = Đã sao chép {1} mục
+say.move.one = Đã di chuyển {1}
+say.move.many = Đã di chuyển {1} mục
+say.delete.one = Đã xóa {1}
+say.delete.many = Đã xóa {1} mục
+say.extracted = Đã giải nén vào “{1}”
+say.nothing = Không thay đổi gì
+say.stopped = Đã dừng. {1}
+say.copy.some = Đã sao chép {1}/{2}. Phần còn lại vẫn ở chỗ cũ.
+say.move.some = Đã di chuyển {1}/{2}. Phần còn lại vẫn ở chỗ cũ.
+say.delete.some = Đã xóa {1}/{2}. Phần còn lại vẫn ở chỗ cũ.
+say.left.one = {1}. 1 mục bị bỏ qua và vẫn ở chỗ cũ.
+say.left.many = {1}. {2} mục bị bỏ qua và vẫn ở chỗ cũ.
+# A folder that was to be deleted, and several items: what stays is a file's second name after a power cut, which Files hides
+say.delete.kept = Một tệp bị hỏng được giữ lại, cùng thư mục chứa nó. Xóa tệp đó có thể làm hại các tệp khác.
+say.extract.some = Đã giải nén {1}/{2}. Phần còn lại vẫn ở chỗ cũ.
+say.copy.part = Đã sao chép một phần. Phần còn lại vẫn ở chỗ cũ.
+say.move.part = Đã di chuyển một phần. Phần còn lại vẫn ở chỗ cũ.
+say.delete.part = Đã xóa một phần. Phần còn lại vẫn ở chỗ cũ.
+say.extract.part = Đã giải nén một phần. Phần còn lại vẫn ở chỗ cũ.
+say.none = Không thay đổi gì.
+say.two = {1} {2}
+say.full = Thẻ nhớ đã đầy. Hãy dọn chỗ, rồi thử lại.
+say.gone = Thẻ hoặc tệp không còn ở đó. Hãy kiểm tra thẻ nhớ và thử lại.
+say.name = Thẻ không lưu được tên này.
+say.failed = Thẻ không nhận được. Hãy kiểm tra thẻ nhớ và thử lại.
+say.zip.damaged = Tệp zip này bị hỏng hoặc quá lớn.
+say.bios.large = Tệp này quá lớn để là tệp BIOS.
+say.send.most = Mỗi lần gửi tối đa {1} mục.
+say.send.one = Hệ thống không gửi được mục đó.
+say.send.many = Hệ thống không gửi được các mục đó.
+say.deep = Thư mục này quá sâu, Files không mở được.
+
+# The search
+# The heading of a search: the folder's name follows it
+found.in = “{1}” trong {2}
+found.none = Không tìm thấy “{1}”
+found.looked = Files đã tìm trong {1} và mọi thư mục bên trong.
+found.where = Trong {1}
+
+# Information: the page of an item's facts
+info.kind = Loại
+info.size = Kích thước
+info.counting = Đang đếm
+info.size.in = {1} trong {2}
+info.changed = Sửa đổi
+info.where = Vị trí
+info.picture = Ảnh
+info.pixels = {1} pixel
+info.shelf = Danh sách trò chơi
+info.shelf.none = Không: không nằm trong Roms
+info.inside = Bên trong
+info.inside.of = {1}, {2} khi giải nén
+info.bios = BIOS cho
+# A row's name in Information; its value is why.kept
+info.kept = Được giữ
+
+# A text file and a picture
+text.large = Tệp quá lớn để đọc ở đây. Files đọc văn bản đến 1 MB.
+text.empty = Tệp này trống.
+text.cannot = Files không đọc được tệp này.
+pic.of = {1} / {2}
+pic.facts = {1} · {2} · {3}
+pic.cannot = Không hiển thị được
+
+# ---- The text editor ----
+# Its keys at the foot
+key.edit = Sửa
+key.change = Đổi
+key.turnon = Bật
+key.turnoff = Tắt
+key.undo = Hoàn tác
+key.nextmatch = Kết quả sau
+key.clearfind = Xóa tìm kiếm
+# Details of a text file, and of a line
+more.edit = Sửa
+# {1}: the line's number
+edit.line = Dòng {1}
+edit.newline = Dòng mới
+edit.text = Đổi văn bản
+edit.below = Thêm dòng bên dưới
+edit.above = Thêm dòng bên trên
+edit.copy = Sao chép dòng
+edit.paste = Dán bên dưới
+edit.remove = Xóa dòng
+# Options of the file that is edited
+edit.save = Lưu
+edit.find = Tìm
+edit.restore = Khôi phục tệp cũ
+edit.restore.do = Khôi phục
+# {1}: the file's name. {2}: the day the old file was written
+edit.restore.words = {1} trở lại như vào ngày {2}. Tệp hiện tại trở thành tệp cũ.
+edit.leave = Lưu thay đổi
+# {1}: the file's name. {2}: how many lines are changed
+edit.leave.one = {1} có 1 dòng đã đổi. Khi lưu, tệp cũ được giữ bên cạnh.
+edit.leave.many = {1} có {2} dòng đã đổi. Khi lưu, tệp cũ được giữ bên cạnh.
+edit.dont = Không lưu
+edit.none = Không dòng nào có văn bản này
+# Why a row is dead, or a file is read and not edited
+why.edit.nosave = Chưa có gì thay đổi.
+why.edit.unsaved = Hãy lưu hoặc hoàn tác thay đổi trước.
+why.edit.large = Files sửa văn bản tối đa 1 MB.
+why.edit.nottext = Files chỉ sửa văn bản thuần.
+why.edit.longline = Dòng này quá dài để sửa ở đây.
+# The pop-up line. {1}: the old file's name
+say.saved = Đã lưu
+say.saved.old = Đã lưu. Tệp cũ là {1}
+say.undone = Đã hoàn tác
+say.copied = Đã sao chép dòng
+say.restored = Tệp cũ đã trở lại
+say.game = Một trò chơi đọc tệp này. Khi lưu, tệp cũ được giữ lại.
+say.unfinished = Một lần lưu chưa xong. Tệp vẫn như cũ.
+# {1}: which match the cursor is on. {2}: how many there are
+say.hit = {1} / {2}
+say.edit.room = Thẻ không đủ chỗ để lưu. Không có gì trên thẻ bị đổi. Thay đổi của bạn vẫn ở đây.
+say.edit.failed = Thẻ không nhận lần lưu này. Tệp vẫn như cũ. Thay đổi của bạn vẫn ở đây.
+say.edit.cardout = Đã rút thẻ thứ hai. Thay đổi của bạn vẫn ở đây.
+# The new text is in the file, and the card did not say that it is there for good
+say.edit.unsure = Thẻ không xác nhận lần lưu này. Bản lưu có thể không được giữ lại. Thay đổi của bạn vẫn ở đây.
+say.restore.unsure = Tệp cũ đã trở lại. Thẻ không xác nhận, nên tệp có thể không được giữ lại.
+# A save over a file that another program wrote while it was open. {1}: the file's name
+edit.stale = Tệp đã thay đổi
+edit.stale.words = {1} đã bị thay đổi trên thẻ trong khi đang mở ở đây. Lưu bản sao sẽ giữ cả hai tệp.
+edit.stale.copy = Lưu bản sao
+edit.stale.replace = Thay thế
+# Lines that were changed and not saved as Files closed, asked about as the file is opened again: Bring Back, or Delete Changes, under the file's name. The second where another program wrote the file meanwhile
+edit.last = Lần trước có một số thay đổi chưa được lưu.
+edit.last.changed = Lần trước có một số thay đổi chưa được lưu. Tệp đã thay đổi kể từ đó.
+edit.last.back = Lấy lại
+edit.last.delete = Xóa thay đổi
+# The system card has no room to keep them, or did not take it
+say.edit.notkept = Nếu đóng, Files không giữ được các thay đổi này. Hãy lưu trước khi thoát.
+# The pop-up line. {1}: the copy's name
+say.saved.copy = Đã lưu thành {1}

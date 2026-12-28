@@ -1,0 +1,247 @@
+{
+  "key": "A5200",
+  "name": "Atari 5200",
+  "description": "The cartridge is pulled up out of the top slot, put back on the connector, and seated with a push",
+  "cell": 256,
+  "cols": 8,
+  "rows": 3,
+  "unique": 21,
+  "duration_ms": 6000,
+  "kind": "system",
+  "static": false,
+  "expected_poses": 21,
+  "pixel": true,
+  "grid": 256,
+  "motion_bounds": [
+    12,
+    38,
+    201,
+    183
+  ],
+  "frames": [
+    {
+      "tile": 0,
+      "ms": 890
+    },
+    {
+      "tile": 1,
+      "ms": 110
+    },
+    {
+      "tile": 2,
+      "ms": 100
+    },
+    {
+      "tile": 3,
+      "ms": 70
+    },
+    {
+      "tile": 4,
+      "ms": 60
+    },
+    {
+      "tile": 5,
+      "ms": 60
+    },
+    {
+      "tile": 6,
+      "ms": 60
+    },
+    {
+      "tile": 7,
+      "ms": 60
+    },
+    {
+      "tile": 8,
+      "ms": 80
+    },
+    {
+      "tile": 9,
+      "ms": 70
+    },
+    {
+      "tile": 10,
+      "ms": 210
+    },
+    {
+      "tile": 7,
+      "ms": 280
+    },
+    {
+      "tile": 10,
+      "ms": 210
+    },
+    {
+      "tile": 9,
+      "ms": 80
+    },
+    {
+      "tile": 7,
+      "ms": 60
+    },
+    {
+      "tile": 11,
+      "ms": 60
+    },
+    {
+      "tile": 5,
+      "ms": 60
+    },
+    {
+      "tile": 4,
+      "ms": 60
+    },
+    {
+      "tile": 12,
+      "ms": 170
+    },
+    {
+      "tile": 13,
+      "ms": 70
+    },
+    {
+      "tile": 14,
+      "ms": 60
+    },
+    {
+      "tile": 0,
+      "ms": 140
+    },
+    {
+      "tile": 1,
+      "ms": 110
+    },
+    {
+      "tile": 0,
+      "ms": 200
+    },
+    {
+      "tile": 15,
+      "ms": 160
+    },
+    {
+      "tile": 0,
+      "ms": 200
+    },
+    {
+      "tile": 16,
+      "ms": 100
+    },
+    {
+      "tile": 0,
+      "ms": 110
+    },
+    {
+      "tile": 17,
+      "ms": 130
+    },
+    {
+      "tile": 0,
+      "ms": 230
+    },
+    {
+      "tile": 18,
+      "ms": 80
+    },
+    {
+      "tile": 19,
+      "ms": 300
+    },
+    {
+      "tile": 20,
+      "ms": 120
+    },
+    {
+      "tile": 19,
+      "ms": 210
+    },
+    {
+      "tile": 20,
+      "ms": 120
+    },
+    {
+      "tile": 19,
+      "ms": 80
+    },
+    {
+      "tile": 18,
+      "ms": 170
+    },
+    {
+      "tile": 0,
+      "ms": 280
+    },
+    {
+      "tile": 1,
+      "ms": 110
+    },
+    {
+      "tile": 0,
+      "ms": 270
+    }
+  ],
+  "still_time_ms": 0,
+  "decoded_atlas_bytes": 6291456,
+  "inputs": [
+    "pixel/A5200/palette.txt",
+    "pixel/A5200/case.txt",
+    "pixel/A5200/scene.json",
+    "pixel/A5200/poses/deep.txt",
+    "pixel/A5200/poses/l1.txt",
+    "pixel/A5200/poses/l10.txt",
+    "pixel/A5200/poses/l15.txt",
+    "pixel/A5200/poses/l16.txt",
+    "pixel/A5200/poses/l2.txt",
+    "pixel/A5200/poses/l20.txt",
+    "pixel/A5200/poses/l21.txt",
+    "pixel/A5200/poses/l22.txt",
+    "pixel/A5200/poses/l23.txt",
+    "pixel/A5200/poses/l3.txt",
+    "pixel/A5200/poses/l4.txt",
+    "pixel/A5200/poses/l5.txt",
+    "pixel/A5200/poses/on-eight+eight-p.txt",
+    "pixel/A5200/poses/on-five+five-p.txt",
+    "pixel/A5200/poses/on-r1.txt",
+    "pixel/A5200/poses/on-r2.txt",
+    "pixel/A5200/poses/on-r2+fire.txt",
+    "pixel/A5200/poses/on-start+start-p.txt",
+    "pixel/A5200/poses/pk.txt",
+    "pixel/A5200/poses/seated.txt"
+  ],
+  "renderers": [
+    "../../tools/systemart-pixel.py"
+  ],
+  "input_sha256": {
+    "pixel/A5200/palette.txt": "383a522d8b06209f56bad97c0905beed308dcd9dd9ae4e05118b55a7e1dbe4f3",
+    "pixel/A5200/case.txt": "72c314005c5e3266e05e6f5e28f78628cdfcc2c898dcb6ac10d5b41461179202",
+    "pixel/A5200/scene.json": "2ccea51f87b01c60ea0c8305c1a32fe8fa65b124990346d258b8d6db14ca926d",
+    "pixel/A5200/poses/deep.txt": "b7b93974a7c7da265f405938c5ea4c070779a98a1c0b6491497d3ad05d35516d",
+    "pixel/A5200/poses/l1.txt": "567d514848eb28873e9eef1a22f37496cab9ed8014b4e39500503d92efae3806",
+    "pixel/A5200/poses/l10.txt": "447f06e0a9428fcfb01f5a43e6c0fc744b51725bbccdb02e1233943e56203f59",
+    "pixel/A5200/poses/l15.txt": "33630207bc23a7a029231488d3392505c53a3ee6ab0cdeb196cfa2001ab95d0b",
+    "pixel/A5200/poses/l16.txt": "752810f2500e7cf1ffbba34994de6631d55c185a500e69c4bca8ed7a0082a2fe",
+    "pixel/A5200/poses/l2.txt": "d1e8855969a6f89be15dd9997bf53e15440f9aebe37b5f6847a9b639a093da5c",
+    "pixel/A5200/poses/l20.txt": "b95e6c603a321d67f2a0be84f600bf2e3cea890a47c46bfcdf70b398da71aaaf",
+    "pixel/A5200/poses/l21.txt": "506092a602bee35abed644328a3a6994fd2618ecea95e98d73561b70fdf6bc75",
+    "pixel/A5200/poses/l22.txt": "731f08bcb368cac3b18f80444a1148456610b5daa5e38bd97c91245b9c1105b8",
+    "pixel/A5200/poses/l23.txt": "0ba871a0ea02b4d10c60a1abc51fd9032de7e62a79c248ad524e7927984aa479",
+    "pixel/A5200/poses/l3.txt": "21efe7fc0b8a4663137cff481b6ecf5383879635b3fe8ffe54fe8459bb4ff2ef",
+    "pixel/A5200/poses/l4.txt": "1bfcf2cab6bf81eaa7e458452f59ed47bf5ee60fe7b47389d9dec7381eff28cc",
+    "pixel/A5200/poses/l5.txt": "b7d24f50360e95196c6724b176dd428ad4a98dd9070aad271592a7f0801fa4de",
+    "pixel/A5200/poses/on-eight+eight-p.txt": "7438c0bbd66c818bb1826c07629e89fbb5a2532e3d72a869811d1a27c566700b",
+    "pixel/A5200/poses/on-five+five-p.txt": "a4f00c9c5c2d0fe6fe799004ea23b558dda7a3bc11f55b7010068f95f9c574cc",
+    "pixel/A5200/poses/on-r1.txt": "b2f3d75db88af8f2a711d2b442b1b83dbdb5bddd2a985639ea51ca61b84e1d3b",
+    "pixel/A5200/poses/on-r2.txt": "5f02464ccd9e4f6b20ae3c08b15084444dc81da3f695eb5851f50684e0794dac",
+    "pixel/A5200/poses/on-r2+fire.txt": "b1523de87f44ab702cf35b581d98a75ee4714e741e9f761008ce3220c7594f43",
+    "pixel/A5200/poses/on-start+start-p.txt": "6d8ad43a006c8918d95aea1acac0f164eafc7333abc7e318eca90c0826e4847a",
+    "pixel/A5200/poses/pk.txt": "ca86df94a7aba6f06915e2c4551f253e2d5d1b0c1a1bd93c5b9225dceb6b84e1",
+    "pixel/A5200/poses/seated.txt": "4e569ddc213f0395ba129f83987c2f05d9c496f9cc03368d4f3ac1276d8e6b83"
+  },
+  "renderer_sha256": {
+    "../../tools/systemart-pixel.py": "e85b6f914a17cae081ac74118d814db9e542465ac92cab6a335817b1c074657a"
+  },
+  "atlas": "A5200.png",
+  "still": "A5200-still.png",
+  "atlas_sha256": "be1564b7dc63d8e1a92299424131cd1376a6f0e32361b547771c6b2a75e7daf7",
+  "still_sha256": "8213e8a307c9aafd3c96c1c6183ee8d273efd9581c4d499d7f9bc4ad8e5db15d"
+}

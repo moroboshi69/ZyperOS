@@ -115,6 +115,15 @@ void ds_ring_fill(SDL_Renderer *r, float cx, float cy, float rad, float stroke, 
 	disc(r, cx + cosf(a1) * rad, cy + sinf(a1) * rad, stroke / 2, c);
 }
 
+void ds_ring_wait(SDL_Renderer *r, float cx, float cy, unsigned now)
+{
+	const float rad = (DS_RING_WAIT_D - DS_RING_WAIT_STROKE) / 2.0f;
+	const float a0 = 2.0f * PI_F * (float)(now % DS_RING_WAIT_MS) / DS_RING_WAIT_MS - 3.0f * PI_F / 4;
+
+	band(r, cx, cy, rad, 0.0f, 2.0f * PI_F, DS_RING_WAIT_STROKE, role(theme()->track, 1.0f));
+	band(r, cx, cy, rad, a0, a0 + PI_F / 2, DS_RING_WAIT_STROKE, role(theme()->accent_ink, 1.0f));
+}
+
 void ds_gauge_draw(SDL_Renderer *r, const ds_gauge *g)
 {
 	const ds_theme *t = theme();

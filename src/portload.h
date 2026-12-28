@@ -18,10 +18,13 @@ bool port_loading_draw(app *a, const system_cfg *s, int i);
 extern bool g_port_loading_later;
 /* The still for the game under the cursor, written for splash */
 void port_loading_screen(app *a, const system_cfg *s);
+/* And none: what an earlier program's left is removed */
+void port_loading_none(void);
 /* The letters and the box splash draws the port's latest output with, for
- * the last screen port_loading_draw drew, written to `path`; false and no
- * file when it could not be written */
-bool port_out_write(const char *path);
+ * the last screen port_loading_draw drew, saved at `still` pixels, landscape
+ * (plat_still_size), written to `path`; false and no file when it could not
+ * be written */
+bool port_out_write(const char *path, SDL_Point still);
 
 /* The parts a game's loading picture shares with this screen
  * (src/loadstate.c): game `i`'s cover as this screen gets it (the shelf's

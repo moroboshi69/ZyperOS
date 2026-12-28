@@ -1,0 +1,41 @@
+# Buildroot builds a package by the option of its own name, so both sides
+# select this one: with only a side's option on, gl32 is not built
+config BR2_PACKAGE_GL32
+	bool
+
+config BR2_PACKAGE_GL32_SERVER
+	bool "gl32-server"
+	depends on BR2_aarch64
+	select BR2_PACKAGE_GL32
+	select BR2_PACKAGE_SDL2
+	help
+	  The 64-bit side of gl32 (ZyperOS's gl32/): the program that
+	  draws for a 32-bit port on a handheld whose GPU driver exists
+	  as 64-bit only (the TrimUI ones: Imagination's and Arm's closed
+	  drivers). The 32-bit libEGL.so.1 and libGLESv2.so.2 in
+	  /usr/lib32 start it as /usr/libexec/gl32-server and send it
+	  each OpenGL ES 2.0 call through shared memory; its window is
+	  SDL2's, on the handheld's own driver. Nothing starts it for a
+	  64-bit port or game.
+
+config BR2_PACKAGE_GL32_CLIENT
+	bool "gl32 (the 32-bit library)"
+	depends on BR2_arm
+	select BR2_PACKAGE_GL32
+	select BR2_PACKAGE_HAS_LIBEGL
+	select BR2_PACKAGE_HAS_LIBGLES
+	help
+	  The 32-bit side of gl32, for the build of the 32-bit libraries
+	  (FLAVOR=lib32) of a handheld with no 32-bit GPU driver:
+	  libgl32.so, with libEGL.so.1 and libGLESv2.so.2 as links to
+	  it. Not beside Mesa: a build has one or the other.
+
+if BR2_PACKAGE_GL32_CLIENT
+
+config BR2_PACKAGE_PROVIDES_LIBEGL
+	default "gl32"
+
+config BR2_PACKAGE_PROVIDES_LIBGLES
+	default "gl32"
+
+endif

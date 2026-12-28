@@ -8,3 +8,5 @@
 # from the Pixel 2's own file. Its kernel is built in Buildroot, so
 # legal-info has it.
 . /src/buildroot/board/px2/release-sources.sh
+# The quick loader is that U-Boot with these files in it (make quickloader)
+cp -R /src/buildroot/board/r36s/u-boot/quick "$UBOOT/plastron-quick"

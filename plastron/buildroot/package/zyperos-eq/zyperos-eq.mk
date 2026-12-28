@@ -1,6 +1,7 @@
 ################################################################################
 #
-# zyperos-eq: ZyperOS's equalizer for ports, a LADSPA plugin
+# zyperos-eq: ZyperOS's equalizer for ports, a LADSPA plugin, and the relay
+# that lets a port's sound go for a save state, an alsa-lib I/O plugin
 #
 ################################################################################
 
@@ -22,14 +23,22 @@ ZYPEROS_EQ_DEPENDENCIES = alsa-lib
 # the 3 dB boost cells (#429), found 2026-11-21 building rc.10
 ZYPEROS_EQ_PLASTRON_INPUTS = /zyperos/src/eqdsp.h
 
+# The relay stays loaded once it is: SDL2 keeps pointers into it (nodelete)
+ZYPEROS_EQ_RELAY_FLAGS = -std=gnu11 -O2 -fPIC -DPIC -shared -Wall -Wextra -Wl,-z,nodelete
+
 define ZYPEROS_EQ_BUILD_CMDS
 	$(TARGET_CC) $(TARGET_CFLAGS) $(TARGET_LDFLAGS) -O2 -fPIC -shared -Wall -Wextra \
 		-I/zyperos/src -o $(@D)/zyperos_eq.so $(@D)/zyperos_eq.c -lm
+	$(TARGET_CC) $(TARGET_CFLAGS) $(TARGET_LDFLAGS) $(ZYPEROS_EQ_RELAY_FLAGS) \
+		-o $(@D)/libasound_module_pcm_zyrelay.so $(@D)/zyrelay.c -lasound -ldl -lpthread
 endef
 
-# Where alsa-lib's ladspa PCM looks (sd/zyperos/eq-port.sh names it)
+# Where alsa-lib's ladspa PCM looks, and where its own plugins are
+# (sd/zyperos/eq-port.sh names both)
 define ZYPEROS_EQ_INSTALL_TARGET_CMDS
 	$(INSTALL) -D -m 0644 $(@D)/zyperos_eq.so $(TARGET_DIR)/usr/lib/ladspa/zyperos_eq.so
+	$(INSTALL) -D -m 0644 $(@D)/libasound_module_pcm_zyrelay.so \
+		$(TARGET_DIR)/usr/lib/alsa-lib/libasound_module_pcm_zyrelay.so
 endef
 
 $(eval $(generic-package))

@@ -4,9 +4,10 @@ CHECKS += check-samebuttons
 #| Diatom's desktop build and its stub core as the SNES's, as every handheld desk mode runs (the
 #| Pixel 2, the Brick, the R36S). An SNES game's Game tab has the Player 2 row; Right and Left on it
 #| turn Same Buttons on and off at once (Diatom puts port 1 on port 0); A opens the one page on the
-#| one in force, Left and Right go along Off and Same Buttons (no phone there), A takes one, B goes
-#| back to the row; Continue says Player 2 over Same Buttons (and over Off) in the pop-up; and the
-#| game started again has it off (this play only)
+#| one in force, Left and Right go round its choices (Phone among them where `src/p2.c`'s list has
+#| the core and the handheld's profile says `.player2`), A takes one, B goes back to the row;
+#| Continue says Player 2 over Same Buttons (and over Off) in the pop-up; the game started again has
+#| it off (this play only); and a Genesis game, whose core is not in that list, has no Phone
 
 # Same Buttons end to end (tools/samebuttons-check.py): Diatom and its stub
 # built first. Skipped without SDL2.

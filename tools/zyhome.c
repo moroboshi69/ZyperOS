@@ -12,7 +12,12 @@
  *      home and continues no game (src/main.c);
  *   2. a port running (its record, src/ctl.h): USR2 to launch.sh, the
  *      in-game menu's own Quit; if the port is still there after
- *      PORT_GRACE_MS, its process group is killed;
+ *      PORT_GRACE_MS, its process group is killed. An app from the Apps
+ *      shelf is run the same way, and what is still there then is what is
+ *      in its box: each of its process groups is killed, found by the box
+ *      itself (a root with the pack at /app) and never by a command line,
+ *      which for an app names portkeys. No process is started for it, so
+ *      it works when an app has filled the table of processes;
  *   3. otherwise the launcher: TERM, which ends a game the way POWER's save
  *      does (the resident is told to stop, the state is written); if it is
  *      still up after LAUNCHER_GRACE_MS, KILL to it and to Diatom.
@@ -26,20 +31,30 @@
  * which the launcher leaves beside its socket (src/ctl.h's CTL_MENU_NAME),
  * read again at each press, as the player may change it while this runs.
  * HOME, where a handheld has a key of its own for it (the Brick Pro's),
- * does the same at its press (tools/zychord.h). */
+ * does the same at its press (tools/zychord.h).
+ *
+ * And START+SELECT held ten seconds, for a handheld whose MENU key is not
+ * there or does nothing: SELECT held is the MENU Button from then on
+ * (tools/zychord.h's zyrescue, menu_select below). */
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <linux/input.h>
 #include <poll.h>
+#include <sched.h>
 #include <signal.h>
+#include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/ioctl.h>
+#include <sys/socket.h>
+#include <sys/time.h>
+#include <sys/un.h>
 #include <time.h>
 #include <unistd.h>
 #include "../src/ctl.h"
+#include "../src/device/evown.h"
 #include "zychord.h"
 /* The device's table: ZYHOME_INPUT_H its header, ZYHOME_INPUT its value */
 #include ZYHOME_INPUT_H
@@ -125,6 +140,51 @@ static int pid_with_arg(const char *arg)
 	return found;
 }
 
+/* The processes in an app's box, up to `cap` of them: each has the pack at
+ * /app in a root of its own (launch.sh's app_procs asks the same). Read
+ * from /proc here, with no process started. */
+static int boxed(int *pids, int cap)
+{
+	DIR *d = opendir("/proc");
+	struct dirent *e;
+	int n = 0;
+
+	if (!d) return 0;
+	while (n < cap && (e = readdir(d))) {
+		char p[64];
+
+		if (e->d_name[0] < '1' || e->d_name[0] > '9') continue;
+		snprintf(p, sizeof p, "/proc/%s/root/app/zyper.manifest", e->d_name);
+		if (access(p, F_OK) == 0) pids[n++] = atoi(e->d_name);
+	}
+	closedir(d);
+	return n;
+}
+
+/* An app that did not end: KILL to each process group in its box, the
+ * whole group at once, which a process that keeps making processes does
+ * not outrun, then to what is left by itself; never to this program's own
+ * group or the group of `keep` (launch.sh). True where a box was there. */
+static bool box_kill(int keep)
+{
+	int box[64], n, i, round, was = 0;
+	const pid_t mine = getpgid(0), kept = keep > 0 ? getpgid(keep) : -1;
+
+	for (round = 0; round < 20 && (n = boxed(box, 64)) > 0; round++) {
+		if (!was) fprintf(stderr, "zyhome: the app did not end, killing what is in its box\n");
+		was = 1;
+		for (i = 0; i < n; i++) {
+			const pid_t g = getpgid(box[i]);
+
+			if (g > 1 && g != mine && g != kept) kill(-g, SIGKILL);
+			kill(box[i], SIGKILL);
+		}
+		nap(100);
+	}
+	if (was && boxed(box, 64) > 0) fprintf(stderr, "zyhome: processes are still in the app's box\n");
+	return was != 0;
+}
+
 static void go_home(void)
 {
 	int pid, script;
@@ -136,11 +196,18 @@ static void go_home(void)
 	fprintf(stderr, "zyhome: back to the home\n");
 
 	if (ctl_port_read(ctl_dir(), &pid, &since, path, sizeof path) && kill(pid, 0) == 0) {
+		int one[1];
+
 		script = pid_with_arg(path);
 		fprintf(stderr, "zyhome: ending the port %s\n", path);
-		if (script > 0) kill(pid, SIGUSR2);
+		/* An app's path is an argument of portkeys, not of the app: the app
+		 * is what is in the box, whether portkeys still runs or not */
+		if (script > 0 || boxed(one, 1) > 0) kill(pid, SIGUSR2);
 		until = now_ms() + PORT_GRACE_MS;
-		while (now_ms() < until && pid_with_arg(path) > 0) nap(200);
+		while (now_ms() < until && (pid_with_arg(path) > 0 || boxed(one, 1) > 0)) nap(200);
+		/* With the box emptied launch.sh ends portkeys and brings the
+		 * launcher back as after any app. No box: a port, as before */
+		if (box_kill(pid)) return;
 		if ((script = pid_with_arg(path)) > 0) {
 			fprintf(stderr, "zyhome: the port did not end, killing its group\n");
 			kill(-script, SIGKILL);
@@ -179,6 +246,56 @@ static in_button menu_as(void)
 	return IN_NONE;
 }
 
+/* The way out of a dead end has to work in one: a program that takes
+ * every processor (an app that makes processes without end, a port in a
+ * loop) must not keep this one from reading the pad. So it takes the first
+ * real-time class at its lowest priority, which runs before every ordinary
+ * process whenever it has something to do; an app in its box cannot take
+ * that place (tools/portkeys.c, above_the_app, says why). It is safe here
+ * for the same reason as there: this process waits in poll for a key and
+ * works for a moment at a press, and what it does then (a signal to
+ * launch.sh, a kill of the group after PORT_GRACE_MS) starts no process. */
+#ifndef SCHED_RESET_ON_FORK
+#define SCHED_RESET_ON_FORK 0x40000000  /* linux/sched.h, Linux 2.6.32 */
+#endif
+static void above_every_program(void)
+{
+	struct sched_param first = { .sched_priority = 1 };
+
+	if (sched_setscheduler(0, SCHED_FIFO | SCHED_RESET_ON_FORK, &first) != 0)
+		fprintf(stderr, "zyhome: no real-time place (%s); MENU+START waits as any process\n", strerror(errno));
+}
+
+/* SELECT held is the MENU Button from here on: said to the launcher, which
+ * keeps it, says so on screen and tells the game (CTL_MENU_SELECT). With no
+ * launcher to hear it (a port runs, or it is stuck) it is left for the next
+ * one, CTL_MENU_FLAG, and MENU+START has it at once. */
+static void menu_select(void)
+{
+	struct sockaddr_un sa = { .sun_family = AF_UNIX };
+	const struct timeval tv = { 2, 0 };
+	char ans[64] = "";
+	int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+	FILE *f;
+
+	snprintf(sa.sun_path, sizeof sa.sun_path, "%s/%s", ctl_dir(), CTL_SOCK_NAME);
+	if (fd >= 0) {
+		setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
+		if (connect(fd, (struct sockaddr *)&sa, sizeof sa) == 0 && write(fd, "menu-select\n", 12) == 12 &&
+		    read(fd, ans, sizeof ans - 1) < 0)
+			ans[0] = '\0';
+		close(fd);
+	}
+	if (!strncmp(ans, "ok", 2)) {
+		fprintf(stderr, "zyhome: START+SELECT held: SELECT held is MENU\n");
+		return;
+	}
+	if (menu_as() == IN_SELECT) return;   /* and the next launcher has it already */
+	fprintf(stderr, "zyhome: START+SELECT held: SELECT held is MENU, for the next launcher\n");
+	if ((f = fopen(CTL_MENU_FLAG, "w"))) fclose(f);
+	ctl_menu_write(ctl_dir(), "select");
+}
+
 int main(void)
 {
 	struct pollfd fds[MAX_PADS];
@@ -186,9 +303,11 @@ int main(void)
 	DIR *d = opendir("/dev/input");
 	struct dirent *e;
 	zychord c;
+	zyrescue r;
 	int i;
 
 	signal(SIGPIPE, SIG_IGN);
+	above_every_program();
 	while (d && (e = readdir(d)) && n < MAX_PADS) {
 		char path[300];
 		unsigned long keys[NLONGS(KEY_MAX)] = { 0 };
@@ -198,6 +317,12 @@ int main(void)
 		if (strncmp(e->d_name, "event", 5)) continue;
 		snprintf(path, sizeof path, "/dev/input/%s", e->d_name);
 		if ((fd = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC)) < 0) continue;
+		/* The handheld's own: its table's codes say nothing of a pad
+		 * plugged in (src/device/evown.h) */
+		if (!evown_fd(fd)) {
+			close(fd);
+			continue;
+		}
 		ioctl(fd, EVIOCGBIT(EV_KEY, sizeof keys), keys);
 		/* A node that sends the table's MENU, START or HOME */
 		for (i = 0; i < g_input.n_keys && !ours; i++)
@@ -217,22 +342,26 @@ int main(void)
 	}
 
 	zychord_init(&c);
+	zyrescue_init(&r);
 	in_button as = menu_as();
 
 	for (;;) {
 		struct input_event ev[32];
 		int wait = zychord_wait(&c, now_ms());
+		const int rescue = zyrescue_wait(&r, now_ms());
 
+		if (rescue >= 0 && (wait < 0 || rescue < wait)) wait = rescue;
 		if (poll(fds, n, wait) < 0 && errno != EINTR) return 1;
 		for (i = 0; i < n; i++) {
-			ssize_t r;
+			ssize_t got;
 
 			if (!(fds[i].revents & POLLIN)) continue;
-			while ((r = read(fds[i].fd, ev, sizeof ev)) > 0)
-				for (size_t k = 0; k < (size_t)r / sizeof ev[0]; k++) {
+			while ((got = read(fds[i].fd, ev, sizeof ev)) > 0)
+				for (size_t k = 0; k < (size_t)got / sizeof ev[0]; k++) {
 					zychord_btn b;
 
 					if (ev[k].type != EV_KEY || ev[k].value == 2) continue;
+					zyrescue_key(&r, dev_button_of_code(&g_input, ev[k].code), ev[k].value != 0, now_ms());
 					/* A press: the MENU Button as it is now; a change
 					 * drops a SELECT hold under way */
 					if (ev[k].value == 1) {
@@ -255,5 +384,8 @@ int main(void)
 				}
 		}
 		if (zychord_due(&c, now_ms())) go_home();
+		/* SELECT held already MENU too: the launcher says so, or a player
+		 * who holds the two learns nothing */
+		if (zyrescue_due(&r, now_ms())) menu_select();
 	}
 }

@@ -1,0 +1,146 @@
+# The watch page (res/web/watch, served by zystream): what a phone, a computer
+# or a TV shows while it watches the handheld by Share Screen, in the
+# handheld's language. tools/i18n.py writes these into res/web/i18n/<code>.js
+# beside the play page's, by their whole ID; the page's t() reads them. The
+# page's style is the File Transfer page's (web.txt): sentence case, messages
+# end with a full stop. The PIN's words are File Transfer's (web.gate.*).
+
+[watch.name]
+note = The page's name, in the browser's tab, over the PIN's boxes and as the status until the handheld's own name is known: Share Screen shows what the handheld shows, live, in a browser. The handheld's name for it, screenshare.row: one name everywhere.
+en = Share Screen
+zh-Hans = 共享屏幕
+es = Compartir pantalla
+pt-BR = Compartilhar tela
+fr = Partager l'écran
+de = Bildschirm teilen
+ja = 画面を共有
+it = Condividi schermo
+vi = Chia sẻ màn hình
+ko = 화면 공유
+ru = Показ экрана
+
+[watch.state.connecting]
+note = The status at the top while the page reaches the handheld
+en = Connecting
+zh-Hans = 正在连接
+es = Conectando
+pt-BR = Conectando
+fr = Connexion en cours
+de = Verbindung wird hergestellt
+ja = 接続中
+it = Connessione in corso
+vi = Đang kết nối
+ko = 연결 중
+ru = Подключение
+
+[watch.state.ended]
+note = The status, and the heading of the whole page, when the handheld's player stopped Share Screen, or the handheld went to sleep or off: the page keeps asking every 2 seconds and shows the picture again by itself
+en = The share ended
+zh-Hans = 共享已结束
+es = Se dejó de compartir
+pt-BR = O compartilhamento acabou
+fr = Le partage est terminé
+de = Die Freigabe ist beendet
+ja = 共有が終了しました
+it = La condivisione è finita
+vi = Đã ngừng chia sẻ
+ko = 공유가 끝났습니다
+ru = Показ завершён
+
+[watch.ended_line]
+note = Under watch.state.ended, one line: nothing to do, the page comes back alone
+en = This page comes back by itself when it starts again.
+zh-Hans = 再次开始共享时，此页面会自动恢复。
+es = Esta página vuelve sola cuando se comparta de nuevo.
+pt-BR = Esta página volta sozinha quando o compartilhamento recomeçar.
+fr = Cette page revient d'elle-même quand le partage reprend.
+de = Diese Seite kommt von selbst zurück, wenn die Freigabe wieder startet.
+ja = 共有がまた始まると、このページは自動で戻ります。
+it = Questa pagina torna da sola quando la condivisione riprende.
+vi = Trang này sẽ tự trở lại khi chia sẻ bắt đầu lại.
+ko = 공유가 다시 시작되면 이 페이지가 자동으로 돌아옵니다.
+ru = Страница вернётся сама, когда он начнётся снова.
+
+[watch.state.full]
+note = The status when four browsers watch already, the most at once: the page keeps asking and comes in when one leaves
+en = Too many are watching
+zh-Hans = 观看人数已满
+es = Ya hay demasiados mirando
+pt-BR = Já tem gente demais assistindo
+fr = Trop de personnes regardent
+de = Es schauen schon zu viele zu
+ja = 視聴者がいっぱいです
+it = Troppi stanno guardando
+vi = Đã đủ người xem
+ko = 시청자가 꽉 찼습니다
+ru = Слишком много зрителей
+
+[watch.sound_off]
+note = Beside the switch at the top while the sound is off, as it is when the page opens: a browser plays no sound before a tap, and the switch is that tap
+en = Sound off
+zh-Hans = 声音关闭
+es = Sin sonido
+pt-BR = Sem som
+fr = Sans son
+de = Ohne Ton
+ja = サウンド オフ
+it = Senza audio
+vi = Tắt tiếng
+ko = 소리 꺼짐
+ru = Звук выкл
+
+[watch.sound_on]
+note = Beside the switch at the top while the sound plays
+en = Sound on
+zh-Hans = 声音开启
+es = Con sonido
+pt-BR = Com som
+fr = Avec son
+de = Mit Ton
+ja = サウンド オン
+it = Con audio
+vi = Bật tiếng
+ko = 소리 켜짐
+ru = Звук вкл
+
+[watch.full_screen]
+note = A button under the picture on a computer or a TV: the picture takes the whole screen
+en = Full screen
+zh-Hans = 全屏
+es = Pantalla completa
+pt-BR = Tela cheia
+fr = Plein écran
+de = Vollbild
+ja = 全画面
+it = Schermo intero
+vi = Toàn màn hình
+ko = 전체 화면
+ru = Во весь экран
+
+[watch.pin_closed]
+note = On the PIN screen, after 5 wrong PINs in all for this share: the handheld takes no PIN until it shows a new code, which it does by itself
+en = Too many wrong PINs. The handheld shows a new code now.
+zh-Hans = PIN 错误次数过多。掌机现在会显示新的代码。
+es = Demasiados PIN incorrectos. La consola muestra ahora un código nuevo.
+pt-BR = Muitos PINs incorretos. O portátil mostra um código novo agora.
+fr = Trop de PIN incorrects. La console affiche maintenant un nouveau code.
+de = Zu viele falsche PINs. Der Handheld zeigt jetzt einen neuen Code.
+ja = PIN の誤りが多すぎます。本体に新しいコードが表示されます。
+it = Troppi PIN errati. La console mostra ora un nuovo codice.
+vi = Sai PIN quá nhiều lần. Máy đang hiện mã mới.
+ko = PIN을 너무 많이 틀렸어요. 기기에 새 코드가 표시됩니다.
+ru = Слишком много неверных PIN. Консоль уже показывает новый код.
+
+[watch.old_browser]
+note = In place of the picture, on a browser with no WebRTC
+en = This browser cannot show the handheld's screen. Open this page in another browser.
+zh-Hans = 此应用无法显示掌机的画面。请用其他应用打开此页面。
+es = Este navegador no puede mostrar la pantalla de la consola. Abre esta página en otro navegador.
+pt-BR = Este navegador não consegue mostrar a tela do portátil. Abra esta página em outro navegador.
+fr = Ce navigateur ne peut pas afficher l'écran de la console. Ouvrez cette page dans un autre navigateur.
+de = Dieser Browser kann den Bildschirm des Handhelds nicht anzeigen. Öffne diese Seite in einem anderen Browser.
+ja = このブラウザでは本体の画面を表示できません。別のブラウザでこのページを開いてください。
+it = Questo browser non può mostrare lo schermo della console. Apri questa pagina in un altro browser.
+vi = Trình duyệt này không hiển thị được màn hình của máy. Hãy mở trang này bằng trình duyệt khác.
+ko = 이 브라우저로는 기기 화면을 표시할 수 없습니다. 다른 브라우저로 여세요.
+ru = Этот браузер не может показать экран консоли. Откройте страницу в другом браузере.

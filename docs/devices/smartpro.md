@@ -53,8 +53,14 @@ more updates this list.
   Nothing), Nothing as it ships, as ZyperOS read nothing there before.
 - Rumble (PH3, GPIO 227, the Brick's motor path), the side lights and L2+R2's
   battery level on its 23 LEDs (`board/smartpro/rootfs-overlay/etc/default/gauge`:
-  LED 0, the bottom centre light, then both stick rings in three runs), and
-  the low-battery cutoff at 3400 mV.
+  LED 0, the bottom centre light, then both stick rings in three runs; LED 0
+  takes its words green first, red and green traded from the rings', which
+  its device tree's `led_grb` tells the kernel), and the low-battery cutoff
+  at 3400 mV.
+- The battery's temperature, in `axp2202-battery`'s `temp`, and the limits it
+  charges by, as on the Brick and the Brick Pro (kernel patch 0086, `make
+  check-battery-temp`): TrimUI's tree names them, 0 to 50 C with half the
+  current under 16 C, and the PMIC keeps them with the handheld off too.
 - NES Player 2 and the Link Cable over Wi-Fi. No Link Cable over a cable:
   the Brick's kernel has the USB host, but its AXP2202's Type-C logic is off
   (`pmu_usb_typec_used` 0 in TrimUI's tree), so usbrole never makes its port
@@ -65,11 +71,14 @@ more updates this list.
   reads `.userdata/smartpro/developer`.
 - The release checks its image has dropbear and dropbearkey (`IMAGE_NEEDS`
   in `smartpro.flavor`), which USB File Transfer and Developer Mode run.
-- Not yet seen on a unit: which way the FN switch is on (taken as the
-  Brick's: the way that reads 1), where each group of LEDs starts in the stick rings
-  and which way it runs (one line in the gauge file), its own hotspot for
-  File Transfer and Player 2 (AP mode), the Charge Limit and the charging
-  screen.
+- Its own network (AP mode): a player's Smart Pro hosted the Link Cable on
+  it, and an R36S joined it (1.1.1-rc.11, 2026-12-09).
+- The FN switch: each of its jobs held and let go as the switch moved, on a
+  player's unit (2026-12-14). Which side is on is taken as the Brick's: the way
+  that reads 1.
+- Not yet seen on a unit: where each group of LEDs starts in the stick rings
+  and which way it runs (one line in the gauge file), the Charge Limit and the
+  charging screen.
 
 ## The sticks
 

@@ -20,6 +20,8 @@ the devices.
 """
 import socket, subprocess, sys, time, os
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, f"{ROOT}/../tools")
+import scratch  # noqa: E402
 # SDL's dummy drivers, as proto.py and conform.py run it: no window opens on
 # the desk of whoever runs `make check`, and no sound plays. The audio checks
 # read the tap, which records what the port is handed, so no device is needed.
@@ -324,15 +326,16 @@ send("STOP"); print("STOP ->", drain(2.0))
 send("DISC"); check("no disc once the game has stopped", drain(), ["DISC\tcount=0"])
 
 # --- Session persistence over the protocol ---------------------------------
-import tempfile, pathlib
-tmp = tempfile.mkdtemp(prefix="diatom-persist-")
+import pathlib
+tmp = scratch.folder("diatom-persist-")
 st, pv = f"{tmp}/game.state", f"{tmp}/game.bmp"
 
 send(f"RUN\tcore={ROOT}/build/desktop/stubcore.so\texit_state={st}\tpreview={pv}")
 print("RUN(persist) ->", drain(3.0))
 send("STOP"); got = drain(3.0)
-check_that("exit emits PREVIEW then EXIT, in that order",
-           len(got) >= 2 and got[-2].startswith("PREVIEW\tpath=") and got[-1].startswith("EXIT"),
+check_that("exit emits WRITING, PREVIEW, WRITING's end and then EXIT, in that order",
+           len(got) >= 4 and got[-4] == "WRITING\ton=1" and got[-3].startswith("PREVIEW\tpath=")
+           and got[-2] == "WRITING\ton=0" and got[-1].startswith("EXIT"),
            got)
 check_that("exit state and preview are on disk and non-empty",
            pathlib.Path(st).stat().st_size > 0 and pathlib.Path(pv).stat().st_size > 0,
@@ -580,6 +583,17 @@ send("SETMUTE\ton=true"); got = drain(2.0)
 check_that("a value that is not 1 releases rather than holds",
            any(l == "MUTE\ton=0" for l in got), got)
 
+# The speaker silent while a TV plays: held like the mute, on the host as state
+send("SPEAKERQUIET"); got = drain(1.0)
+check_that("SPEAKERQUIET answers before anyone has set it",
+           any(l == "SPEAKERQUIET\ton=0" for l in got), got)
+send("SETSPEAKERQUIET\ton=1"); got = drain(1.0)
+check_that("SETSPEAKERQUIET is acknowledged with the new state",
+           any(l == "SPEAKERQUIET\ton=1" for l in got), got)
+send("SETSPEAKERQUIET\ton=true"); got = drain(1.0)
+check_that("and a value that is not 1 lets the speaker play",
+           any(l == "SPEAKERQUIET\ton=0" for l in got), got)
+
 # Quiet. Unlike mute this one IS this host's to do, so the sound itself is
 # checked, below, once the process has gone and the tap is flushed.
 send("SPEED"); got = drain(1.0)
@@ -701,7 +715,7 @@ check_that("no step in the right channel going or coming back - it ramps",
 # Battery RAM that appears after load, as a DS game's save chip does when
 # DSperate's save list does not name the game: adopted and written, not lost.
 # Standalone, because nothing about it is the protocol's.
-late = tempfile.mkdtemp(prefix="diatom-late-")
+late = scratch.folder("diatom-late-")
 rom = f"{late}/Late Game.bin"
 open(rom, "wb").write(b"\0" * 16)
 envl = dict(ENV, STUBCORE_LATE_SRAM="30")

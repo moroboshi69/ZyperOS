@@ -47,13 +47,38 @@ extern const char *const pkdev_menu_fb;
 struct pklayer_ops;
 extern const struct pklayer_ops *const pkdev_layer;
 
+/* The rumble motor where it is a plain line, on or off, that no input device
+ * drives (tools/pkmotor.h): the A133 boards' PH3. NULL where the kernel gives
+ * the motor force feedback, on the joypad (the Pixel 2's) or a device of its
+ * own (the Smart Pro S's), which portkeys finds by itself, and where there is
+ * no motor */
+struct pkmotor_line;
+extern const struct pkmotor_line *const pkdev_motor;
+
+/* The same motor for an app that asked for it (portkeys.c's motor_run,
+ * tools/pkrumble.h), whose wishes portkeys reads and runs itself: `run` on at
+ * `pct` of its full strength for `ms`, false when it cannot be run; `stop`
+ * off, now. NULL as pkdev_motor is. A port and an app never run together, so
+ * only one of the two has the pin. */
+struct pkdev_motor_ops {
+	bool (*run)(int pct, int ms);
+	void (*stop)(void);
+};
+extern const struct pkdev_motor_ops *const pkdev_app_motor;
+
 /* Position `vol` (0 to PK_VOL_MAX) on the codec, by its controls on the
  * mixer `mixer` (/dev/snd/controlC0, -1 for none), for the output in use:
- * `jack` a plug in the headphone jack */
-void pkdev_volume(int mixer, int vol, bool jack);
+ * `jack` a plug in the headphone jack, `quiet` the speaker cut because a TV
+ * plays the sound (src/speakerquiet.h) */
+void pkdev_volume(int mixer, int vol, bool jack, bool quiet);
 /* The FN switch's job is Mute (src/fnswitch.h), as portkeys read it from the
  * database as it started: where it is not, the switch cuts nothing */
 extern bool pkdev_switch_mutes;
+
+/* Whether the FN switch cuts the sound now (its job Mute and it is on), as
+ * pkdev_volume cuts the codec by it: for an output the codec is not in, a
+ * Bluetooth headset */
+bool pkdev_muted(void);
 
 /* Rung `level` (0 to PK_BRIGHT_MAX) on the backlight */
 void pkdev_brightness(int level);

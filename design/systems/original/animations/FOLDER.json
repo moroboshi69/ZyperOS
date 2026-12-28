@@ -1,0 +1,49 @@
+{
+  "key": "FOLDER",
+  "name": "Folder \u00b7 large",
+  "description": "Large folder with space for the game count",
+  "cell": 256,
+  "cols": 1,
+  "rows": 1,
+  "unique": 1,
+  "duration_ms": 1000,
+  "kind": "utility",
+  "static": true,
+  "expected_poses": 1,
+  "pixel": true,
+  "grid": 256,
+  "motion_bounds": [
+    0,
+    0,
+    256,
+    256
+  ],
+  "frames": [
+    {
+      "tile": 0,
+      "ms": 1000
+    }
+  ],
+  "still_time_ms": 0,
+  "decoded_atlas_bytes": 262144,
+  "inputs": [
+    "pixel/FOLDER/palette.txt",
+    "pixel/FOLDER/case.txt",
+    "pixel/FOLDER/scene.json"
+  ],
+  "renderers": [
+    "../../tools/systemart-pixel.py"
+  ],
+  "input_sha256": {
+    "pixel/FOLDER/palette.txt": "527517f1d359247fa6deaedc66ab16e2c2a2d7b6fa03584d02cf3fc81157b3c7",
+    "pixel/FOLDER/case.txt": "f6f19b40e614491d642d2a570fc8b7a7e0cf000d350250577a6f953cb570273f",
+    "pixel/FOLDER/scene.json": "15b4ecccebd0b1076d89fa4948346d6866e98fc6f8b636ab5ca90c7a62b461da"
+  },
+  "renderer_sha256": {
+    "../../tools/systemart-pixel.py": "e85b6f914a17cae081ac74118d814db9e542465ac92cab6a335817b1c074657a"
+  },
+  "atlas": "FOLDER.png",
+  "still": "FOLDER-still.png",
+  "atlas_sha256": "98232e4c892837d9831e1d92587c8a3ebbaef2cab394d34e9fd048e65a9e01ec",
+  "still_sha256": "98232e4c892837d9831e1d92587c8a3ebbaef2cab394d34e9fd048e65a9e01ec"
+}

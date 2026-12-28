@@ -138,7 +138,7 @@ int main(void)
 
 	/* The names are for the log */
 	CHECK(task_name(TASK_TRANSFER)[0] && task_name(TASK_COVERS)[0] && task_name(TASK_STORAGE)[0] &&
-	      task_name(TASK_SSH)[0] && task_name(TASK_CARD2)[0],
+	      task_name(TASK_SSH)[0] && task_name(TASK_CARD2)[0] && task_name(TASK_IMMICH)[0],
 	      "every task has a name");
 	CHECK(task_name(TASK_COUNT)[0] == '?', "a task that is not one is a question mark");
 
@@ -169,6 +169,7 @@ int main(void)
 			{ { .cheats = true },       "Cheats download" },
 			{ { .portmaster = true },   "PortMaster install" },
 			{ { .library = true },      "Library update" },
+			{ { .recording = true },    "a recording" },
 		};
 		const task_asked none = { 0 };
 		const char *got;
@@ -207,6 +208,12 @@ int main(void)
 		CHECK(task_holding(&update, 5000) != NULL, "System Update holds in a game");
 		CHECK(task_holding(&pm, 5000) != NULL, "PortMaster's install holds in a game");
 		CHECK(task_holding(&lib, 5000) != NULL, "the library read holds in a game");
+		/* A cutscene of three minutes at the shortest Auto Off, recorded */
+		c = (idle_clock){ .seconds = 30 };
+		CHECK(!run_asked(&c, t0, 180000, 180000, (task_asked){ .recording = true, .in_game = true }, &at),
+		      "a recording is not ended by Auto Off, three minutes with no press");
+		CHECK(run_asked(&c, t0 + 180000, 35000, 0, (task_asked){ .recording = true, .in_game = true }, &at) && at - (t0 + 180000) > 29900u,
+		      "and a whole countdown comes after it");
 	}
 
 	/* End to end with an asked job, as long_task_busy wires it: the library

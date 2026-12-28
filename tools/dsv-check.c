@@ -94,6 +94,16 @@ int main(void)
 	snprintf(p, sizeof p, "%s/Cut.srm.new", dir);
 	ck(access(p, F_OK) != 0, "the temporary is gone");
 
+	/* A save Diatom wrote that has not got its name: the newer
+	 * one, and Diatom's to name */
+	snprintf(p, sizeof p, "%s/Left.dsv", dir);
+	put(p, file, sizeof file);
+	snprintf(p, sizeof p, "%s/Left.srm.tmp", dir);
+	put(p, (const unsigned char *)"new", 3);
+	ck(!dsv_import(dir, "Left.nds") && get(p, back, sizeof back) == 3, "a save with no name yet is there: left to it");
+	snprintf(p, sizeof p, "%s/Left.srm", dir);
+	ck(access(p, F_OK) != 0, "and no old one takes its name");
+
 	/* A folder that refuses the write: no .srm at all, never an empty one,
 	 * so the next run tries again and takes it over. Not as root, which a
 	 * folder's mode does not stop. */
@@ -107,6 +117,8 @@ int main(void)
 		ck(access(p, F_OK) != 0, "and leaves no .srm behind");
 		ck(dsv_import(dir, "Later.nds") && get(p, back, sizeof back) == 8192 &&
 		   !memcmp(back, chip, 8192), "so the next run takes the .dsv over");
+	} else {
+		printf("  skipped: a folder that refuses the .srm, a file's mode does not stop root\n");
 	}
 
 	{

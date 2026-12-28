@@ -42,6 +42,7 @@
 #include <linux/input.h>
 #include "padmap.h"   /* the keys as Diatom's buttons, from the launcher's table */
 #include "../../src/device/brick_input.h"
+#include "../../src/device/evown.h"   /* the handheld's own devices, not one plugged in */
 #include <math.h>
 #include <pthread.h>
 #include <stdarg.h>
@@ -57,14 +58,19 @@
 #include "diatom_port.h"
 #include "ladder.h"
 #include "canvasfit.h"
+#include "panelunits.h"
 #include "hud.h"
 #include "osdbar.h"
+#include "toastplace.h"
 #include "panelgamma.h"
 #include "panelgamma_sunxi.h"
 #include "cpuborder.h"
+#include "fbrefresh.h"
 #include "port_clock.h"
 #include "port_cpufreq.h"
+#include "speakerquiet.h"
 #include "themefile.h"
+#include "usbpad.h"
 
 #define AUDIO_RATE 48000
 /* Capacity in FRAMES (one frame = two int16 samples). 4096 at 48kHz is ~85ms,
@@ -134,9 +140,15 @@ void diatom_port_input_menu(uint32_t also, bool held)
 }
 
 /* MENU held, its own key or the player's MENU Button */
-static bool menu_down(void)
+static bool menu_own(void)
 {
 	return (g_buttons & (DIATOM_BIT(DIATOM_BTN_MENU) | g_menu_also)) || g_menu_held;
+}
+
+/* Or a USB pad's: whoever holds it, a volume key is brightness then */
+static bool menu_down(void)
+{
+	return menu_own() || (usbpad_held() & (DIATOM_BIT(DIATOM_BTN_MENU) | g_menu_also));
 }
 /* The pad's sticks, where it has them (the Smart Pro's, ABS_X and ABS_Y,
  * ABS_RX and ABS_RY from tools/sppad.c; the Brick Pro's, the same axes from
@@ -412,13 +424,12 @@ static int      g_osd_kind;     /* 0 volume, 1 brightness, 2 POWER's hold,
  * thread, as the rest of the bar. g_hold_kind is whose: 2 POWER held, with
  * the launcher's Power Button on Hold (SETPOWERHOLD), which then holds and
  * fades; 3 SELECT held as the MENU Button (diatom_port_menu_hold), full for
- * as long as it is on, MENU's key g_hold_mark on its left; 4 MENU+START, the
+ * as long as it is on, MENU's three lines on its left; 4 MENU+START, the
  * way Home (diatom_port_home_hold), full for as long as it is on */
 static bool     g_hold_on;
 static uint64_t g_hold_t0;
 static unsigned g_hold_ms;
 static int      g_hold_kind;
-static char     g_hold_mark[8];
 /* When MENU's or Home's hold was full on this clock (0 not yet), and its
  * check's or solid house's way in from then, 0..1, in quick (osdbar_look's
  * done) */
@@ -470,6 +481,12 @@ static void input_scan(void)
 
 		snprintf(path, sizeof path, "/dev/input/event%d", i);
 		if ((fd = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC)) < 0) continue;
+		/* The handheld's own alone (evown.h): a keyboard plugged in may send
+		 * POWER and the volume keys, and a pad is not the handheld's */
+		if (!evown_fd(fd)) {
+			close(fd);
+			continue;
+		}
 		memset(keys, 0, sizeof keys);
 		memset(sw, 0, sizeof sw);
 		ioctl(fd, EVIOCGBIT(EV_KEY, sizeof keys), keys);
@@ -498,15 +515,19 @@ static void jack_open(void)
 		                "volume will use the speaker ladder\n");
 }
 
-static int jack_present(void)
+/* 1 a plug in, 0 none, -1 not known: the node was not found, or the read failed */
+static int jack_state(void)
 {
 	unsigned long bits[SW_NLONGS];
 
-	if (g_jack_fd < 0) return 0;
+	if (g_jack_fd < 0) return -1;
 	memset(bits, 0, sizeof bits);
-	if (ioctl(g_jack_fd, EVIOCGSW(sizeof bits), bits) < 0) return 0;
+	if (ioctl(g_jack_fd, EVIOCGSW(sizeof bits), bits) < 0) return -1;
 	return BIT_IS_SET(bits, SW_HEADPHONE_INSERT) ? 1 : 0;
 }
+
+/* For the volume's window: a jack not known is the speaker's */
+static int jack_present(void) { return jack_state() == 1; }
 
 /* Which window the level maps into. See HP_RAW_TOP above: headphones and the
  * speaker want different ceilings AND different floors, so both ends move. */
@@ -596,20 +617,45 @@ static void gain_apply(void);
  * and the host asks from the frame loop. */
 static bool g_jack_moved;
 
+/* The speaker silent while a TV plays the sound (speakerquiet.h): the
+ * launcher's word, and whether it cut the speaker at the last write */
+static spkquiet g_tv_quiet;
+static bool     g_tv_quiet_was;
+
+static bool tv_quiet_now(void)
+{
+	char dev[128];
+	bool dac;
+
+	if (!spkquiet_holds(&g_tv_quiet, (unsigned)(diatom_port_now_us() / 1000u))) return false;
+	/* The device as the launcher names it: "usb" for a DAC, empty or
+	 * "default" for the codec, else a Bluetooth headset (SETAUDIO) */
+	diatom_port_audio_get(dev, sizeof dev);
+	dac = !strcmp(dev, "usb");
+	return spkquiet_cuts(true, g_tv_quiet.all, jack_state(), dac, !dac && dev[0] && strcmp(dev, "default"));
+}
+
 static void gain_jack_poll(void)
 {
-	if (jack_present() == g_jack_was || g_level < 0) return;
+	if (g_level < 0) return;
+	if (jack_present() == g_jack_was) {
+		/* A TV that began to play the sound, or stopped */
+		if (tv_quiet_now() != g_tv_quiet_was) gain_apply();
+		return;
+	}
 	if (g_jack_was >= 0) __atomic_store_n(&g_jack_moved, true, __ATOMIC_RELAXED);
 	gain_apply();
 }
 
 static void gain_apply(void)
 {
-	bool cut = g_level <= 0 || g_muted;
+	bool tv  = tv_quiet_now();
+	bool cut = spkquiet_cut(g_level, g_muted, tv);
 	long v = cut ? GAIN_RAW_MAX : level_to_raw(g_level);
 	long quiet = cut ? HP_CTL_QUIET : 0;
 
 	g_jack_was = jack_present();
+	g_tv_quiet_was = tv;
 	if (gain_io(&v, 1) < 0) return;
 	ctl_io(HP_CTL, &quiet, 1);
 
@@ -632,7 +678,8 @@ static void gain_apply(void)
 	 * that day. Not "Headphone Switch", tried the same day: with it and
 	 * SPEAKER_CTL both off the codec stops taking samples, and the audio
 	 * thread waits on it - a game froze switching to a headset until the
-	 * mute came off. */
+	 * mute came off. A TV that plays the sound cuts the speaker the same
+	 * way, never with headphones in (tv_quiet_now). */
 }
 
 /* The hold's segments by now: the bar kept up while they fill, then
@@ -704,7 +751,7 @@ static void osd_look_now(osdbar_look *l)
 	               : g_osd_kind == 2 ? OSDBAR_POWER : g_osd_kind ? OSDBAR_BRIGHT : OSDBAR_VOLUME;
 
 	if (kind == OSDBAR_MENU) {
-		osdbar_look_menu(l, g_osd_level, g_osd_max, g_hold_mark);
+		osdbar_look_menu(l, g_osd_level, g_osd_max);
 		l->done = g_osd_done;
 	} else if (kind == OSDBAR_HOME) {
 		osdbar_look_plain(l, kind, g_osd_level, g_osd_max);
@@ -830,7 +877,11 @@ static size_t    g_ov_under_cap;     /* in pixels */
 static bool      g_ov_live;          /* drawn this frame: decided once, in present */
 
 static int ov_x0(void) { return ((int)g_vinfo.xres - g_ov_w) / 2; }
-static int ov_y0(void) { return (int)g_vinfo.yres - g_ov_h - (int)g_vinfo.yres / 24; }
+static bool g_bar_live;              /* the level bar's, below: bar_frame decides it before the blit */
+static int ov_y0(void)
+{
+	return toast_place_y(panel_unit_scale((int)g_vinfo.xres, (int)g_vinfo.yres), g_bar_live);
+}
 
 static void cpu_overlay(const uint8_t *bgra, int w, int h, unsigned ms)
 {
@@ -927,30 +978,41 @@ static void clear_overlay(uint8_t *base, diatom_rect r, diatom_rect dst)
 	}
 }
 
-/* The notice's part of one page's present: draw it, or take off what an
- * earlier one left. */
-static void overlay_page(uint8_t *base, int page, diatom_rect dst)
+/* The notice's part of one page's present, in two: what an earlier one left
+ * is taken off before anything else is drawn, as the level bar comes to where
+ * the notice was and sends it lower; and the notice is drawn last. */
+static diatom_rect ov_rect(void) { return (diatom_rect){ ov_x0(), ov_y0(), g_ov_w, g_ov_h }; }
+
+static void overlay_off(uint8_t *base, int page, diatom_rect dst)
 {
-	diatom_rect now = { ov_x0(), ov_y0(), g_ov_w, g_ov_h };
+	const diatom_rect now = ov_rect();
 	diatom_rect *was = &g_ov_painted[page];
 
 	if (was->w > 0 && (!g_ov_live || memcmp(was, &now, sizeof now) != 0)) {
 		clear_overlay(base, *was, dst);
 		was->w = 0;
 	}
+}
+
+static void overlay_page(uint8_t *base, int page)
+{
+	const diatom_rect now = ov_rect();
+
 	if (g_ov_live && now.x >= 0 && now.y >= 0) {
 		draw_overlay(base);
-		*was = now;
+		g_ov_painted[page] = now;
 	}
 }
 
 /* The level bar: the launcher's own pill, from the same code (osdbar.c, which
  * is ZyperOS's src/osdbar.c), so a volume press looks the same in a game as on
  * the shelf, over a port and in a game on the Pixel 2. At the launcher's
- * scale on the canvas the panel's shape makes (canvasfit.h, ZyperOS's
- * src/canvasfit.h). The Brick's 1024x768 is one pixel a unit, so it
- * is drawn at scale 1: 476 x 92 pixels with its shadow, the pill 452 x 64 at
- * 22 under the top edge, centered; the Smart Pro's 1280x720 at 0.9375. Drawn into ordinary memory, premultiplied, and again only when
+ * scale on the canvas the panel's shape and its lit height make
+ * (panelunits.h, ZyperOS's src/canvasfit.h). The Brick's 1024x768 is one
+ * pixel a unit, so it is drawn at scale 1: 476 x 92 pixels with its shadow,
+ * the pill 452 x 64 at 22 under the top edge, centered; the Smart Pro's
+ * 1280x720 at 0.789, the Brick Pro's 1024x768 at 0.865. Drawn into
+ * ordinary memory, premultiplied, and again only when
  * the level, the fade or the theme moves; the slide is where it goes on the
  * page.
  *
@@ -986,7 +1048,7 @@ static void bar_frame(void)
 	static int drawn_theme;
 	static float drawn_alpha;
 	static unsigned colors_seen;
-	const float s = canvasfit_surface_scale((int)g_vinfo.xres, (int)g_vinfo.yres);
+	const float s = panel_unit_scale((int)g_vinfo.xres, (int)g_vinfo.yres);
 	const uint64_t now = diatom_port_now_us();
 	osdbar_look look;
 	float alpha, rise;
@@ -1207,6 +1269,7 @@ static void cpu_present_stop(diatom_park park_mode)
 	 * the flip thread is idle - but the pan does not happen. */
 	if (!was_presenting) return;
 	park(park_mode, front);
+	__atomic_store_n(&g_on_glass, false, __ATOMIC_RELAXED);
 }
 
 
@@ -1240,32 +1303,27 @@ static void vbl_mark(uint64_t at)
 	g_vbl_at = at;
 }
 
-/* The panel's refresh rate from fb0's timings, Hz: the pixel clock (Allwinner's
- * dev_fb.c fills pixclock, in picoseconds, and the porches and syncs from the
- * LCD's timings) over the whole frame's pixels; 0 when they are missing or
- * make no sense */
+/* The panel's refresh rate from fb0's timings, Hz (port/fbrefresh.h): the
+ * pixel clock (Allwinner's dev_fb.c fills pixclock, in picoseconds, and the
+ * porches and syncs from the LCD's timings) over the panel's whole frame,
+ * fb0's size turned back to the panel's where the driver turns fb0 onto it
+ * (the Smart Pro's); 0 when they are missing or make no sense */
 static double panel_refresh_hz(void)
 {
-	const struct fb_var_screeninfo *v = &g_vinfo;
-	double htotal = (double)v->xres + v->left_margin + v->right_margin + v->hsync_len;
-	double vtotal = (double)v->yres + v->upper_margin + v->lower_margin + v->vsync_len;
-	double hz;
-
-	if (!v->pixclock || !v->left_margin || !v->upper_margin) return 0;
-	hz = 1e12 / ((double)v->pixclock * htotal * vtotal);
-	return hz >= 30 && hz <= 120 ? hz : 0;
+	return fbrefresh_hz(&g_vinfo, NULL);
 }
 
 /* The rate and where it came from, once at the start */
 static void refresh_log(double hz)
 {
 	char msg[200];
+	fbrefresh_frame f;
 
+	fbrefresh_hz(&g_vinfo, &f);
 	if (hz > 0)
 		snprintf(msg, sizeof msg, "brick: the panel refreshes at %.3f Hz (fb0's timings: "
-		         "pixclock %u ps, %ux%u of %ux%u)", hz, g_vinfo.pixclock, g_vinfo.xres, g_vinfo.yres,
-		         g_vinfo.xres + g_vinfo.left_margin + g_vinfo.right_margin + g_vinfo.hsync_len,
-		         g_vinfo.yres + g_vinfo.upper_margin + g_vinfo.lower_margin + g_vinfo.vsync_len);
+		         "pixclock %u ps, the panel's %ux%u of %ux%u%s)", hz, g_vinfo.pixclock,
+		         f.w, f.h, f.htotal, f.vtotal, f.turned ? ", fb0 turned onto it" : "");
 	else
 		snprintf(msg, sizeof msg, "brick: the panel's rate is not in fb0's timings "
 		         "(pixclock %u ps); no display lock", g_vinfo.pixclock);
@@ -1305,8 +1363,10 @@ static void *flip_worker(void *arg)
 		v.activate = FB_ACTIVATE_VBL;
 		if (ioctl(g_fb_fd, FBIOPAN_DISPLAY, &v) != 0)
 			diatom_port_log(DIATOM_LOG_WARN, "pan failed in flip thread");
-		else
+		else {
 			vbl_mark(diatom_port_now_us());
+			__atomic_store_n(&g_on_glass, true, __ATOMIC_RELAXED);
+		}
 
 		pthread_mutex_lock(&g_flip_mx);
 		g_page_front    = page;
@@ -1527,6 +1587,7 @@ bool diatom_port_init(diatom_port_caps *out)
 	out->audio_buffer_frames = AUDIO_BUFFER_FRAMES;
 	out->present_blocks      = false;
 	out->gpu                 = g_gl_possible;
+	out->vulkan              = false;   /* PowerVR's: no Vulkan cores yet */
 	out->refresh_hz          = panel_refresh_hz();
 	if (out->refresh_hz > 0) g_vbl_nominal = g_vbl_period = 1e6 / out->refresh_hz;
 	refresh_log(out->refresh_hz);
@@ -1572,7 +1633,9 @@ void diatom_port_shutdown(void)
 	 * The volume LEVEL is still deliberately not restored - that is a user
 	 * setting and belongs wherever they left it. */
 	if (g_mixer_fd >= 0) {
-		long on = !g_muted;
+		/* Nor while a TV plays the sound: the launcher, which has the
+		 * codec next, lets the speaker go when the TV does */
+		long on = !g_muted && !tv_quiet_now();
 		ctl_io(SPEAKER_CTL, &on, 1);
 		close(g_mixer_fd);
 		g_mixer_fd = -1;
@@ -2012,6 +2075,7 @@ static hud_style g_hud_style;
 #define HUD_ZONE_B       "gpu_thermal_zone"
 #define HUD_BATTERY_FILE "/sys/class/power_supply/axp2202-battery/capacity"
 #include "hud_host.h"
+#include "rec_host.h"   /* a recording's pill, on both paths */
 
 static void port_logf(diatom_log_level lvl, const char *fmt, ...)
 	__attribute__((format(printf, 2, 3)));
@@ -2442,9 +2506,9 @@ static void hud_cpu_update(void)
 	g_hudc_style = st;
 	g_hudc_colors = colors;
 	g_hudc_rect.w = 0;
-	/* At the launcher's scale (canvasfit.h): 1 on the Brick, 0.9375 on the
+	/* At the launcher's scale (panelunits.h): 1 on the Brick, 0.789 on the
 	 * Smart Pro's 1280x720 */
-	const float k = canvasfit_surface_scale((int)g_vinfo.xres, (int)g_vinfo.yres);
+	const float k = panel_unit_scale((int)g_vinfo.xres, (int)g_vinfo.yres);
 	hud_size(text, k, &st, &w, &h);
 	if (!w || w > 1024 || h > 128 || w > (int)g_vinfo.xres || h > (int)g_vinfo.yres) return;
 	hud_render(g_hudc_px, w, h, w, k, text, &st, &colors, false);
@@ -2453,11 +2517,12 @@ static void hud_cpu_update(void)
 	g_hudc_rect = (diatom_rect){ x, y, w, h };
 }
 
-static void hud_page(uint8_t *base, int page, diatom_rect dst)
+/* Pixels painted (straight alpha, r.w a row) onto a page at `r`, w 0 for
+ * none, and taken off it where they were; `was` is that page's place */
+static void px_page(uint8_t *base, diatom_rect dst, const uint32_t *px, diatom_rect r, diatom_rect *was)
 {
 	const unsigned ro = g_vinfo.red.offset, go = g_vinfo.green.offset;
 	const unsigned bo = g_vinfo.blue.offset;
-	diatom_rect *was = &g_hudc_painted[page], r = g_hudc_rect;
 	int yy, xx;
 
 	if (was->w > 0 && (r.w == 0 || memcmp(was, &r, sizeof r) != 0)) {
@@ -2468,7 +2533,7 @@ static void hud_page(uint8_t *base, int page, diatom_rect dst)
 	clear_overlay(base, r, dst);
 	for (yy = 0; yy < r.h; yy++) {
 		uint32_t *row = (uint32_t *)(base + (size_t)(r.y + yy) * g_finfo.line_length) + r.x;
-		const uint32_t *src = g_hudc_px + (size_t)yy * (size_t)r.w;
+		const uint32_t *src = px + (size_t)yy * (size_t)r.w;
 
 		for (xx = 0; xx < r.w; xx++) {
 			const uint32_t q = src[xx];
@@ -2487,6 +2552,33 @@ static void hud_page(uint8_t *base, int page, diatom_rect dst)
 		}
 	}
 	*was = r;
+}
+
+static void hud_page(uint8_t *base, int page, diatom_rect dst)
+{
+	px_page(base, dst, g_hudc_px, g_hudc_rect, &g_hudc_painted[page]);
+}
+
+/* A recording's pill on the CPU path, the same way (rec_host.h). Pages with
+ * none on them cost a flag and a width read. */
+static rec_drawn   g_recc;
+static diatom_rect g_recc_painted[FB_PAGES];
+
+static void rec_page(uint8_t *base, int page, diatom_rect dst)
+{
+	const float k = panel_unit_scale((int)g_vinfo.xres, (int)g_vinfo.yres);
+	diatom_rect r = { 0, 0, 0, 0 };
+	bool moved;
+
+	if (rec_paint(&g_recc, false, k, &moved)) {
+		const bool stats = g_hudc_rect.w > 0 && g_hudc_style.corner == HUD_TOP_RIGHT;
+
+		r.w = g_recc.w;
+		r.h = g_recc.h;
+		recpill_place(k, r.w, (int)g_vinfo.xres, stats ? g_hudc_rect.y + g_hudc_rect.h : 0, g_lowbat, &r.x, &r.y);
+		if (r.x < 0 || r.y < 0 || r.y + r.h > (int)g_vinfo.yres) r.w = 0;
+	}
+	if (r.w || g_recc_painted[page].w) px_page(base, dst, g_recc.px, r, &g_recc_painted[page]);
 }
 
 /* The planes and the strength are held for both paths: the CPU path reads
@@ -2640,6 +2732,7 @@ static void cpu_present(const void *src, int w, int h, size_t pitch,
 	if (g_pan_broken) {
 		blit(page_base(g_page_front), src, w, h, pitch, fmt, dst);
 		if (g_plain) return;
+		overlay_off(page_base(g_page_front), g_page_front, dst);
 		bar_page(page_base(g_page_front), g_page_front, dst);
 		{
 			bool dot = dot_visible();
@@ -2649,7 +2742,7 @@ static void cpu_present(const void *src, int w, int h, size_t pitch,
 				g_dot_painted[g_page_front] = dot;
 			}
 		}
-		overlay_page(page_base(g_page_front), g_page_front, dst);
+		overlay_page(page_base(g_page_front), g_page_front);
 		return;
 	}
 
@@ -2669,11 +2762,14 @@ static void cpu_present(const void *src, int w, int h, size_t pitch,
 		g_bar_painted[page] = (diatom_rect){ 0, 0, 0, 0 };
 		g_dot_painted[page] = false;
 		g_hudc_painted[page] = (diatom_rect){ 0, 0, 0, 0 };
+		g_recc_painted[page] = (diatom_rect){ 0, 0, 0, 0 };
 		goto publish;
 	}
+	overlay_off(page_base(page), page, dst);
 	/* On-Screen Stats first, so the bar, the disc and a notice go over it */
 	hud_cpu_update();
 	hud_page(page_base(page), page, dst);
+	rec_page(page_base(page), page, dst);
 	/* Painted, or unpainted. A page keeps whatever was last written outside
 	 * dst, so the bar has to be taken off the same page it was put on - and
 	 * only here, where this page is the one being prepared and no one is
@@ -2689,7 +2785,7 @@ static void cpu_present(const void *src, int w, int h, size_t pitch,
 			g_dot_painted[page] = dot;
 		}
 	}
-	overlay_page(page_base(page), page, dst);
+	overlay_page(page_base(page), page);
 
 publish:
 	pthread_mutex_lock(&g_flip_mx);
@@ -2983,6 +3079,7 @@ void diatom_port_input_poll(void)
 	}
 	/* And a key a resync found down whose press was in the events dropped */
 	g_pressed |= g_buttons & ~before;
+	usbpad_poll(menu_own(), g_menu_also);
 
 	while (g_keys_fd >= 0 && (n = read(g_keys_fd, ev, sizeof ev)) > 0) {
 		for (i = 0; i < (size_t)n / sizeof ev[0]; i++) {
@@ -3256,6 +3353,7 @@ void diatom_port_input_reset(void)
 	memset(g_vol_key, 0, sizeof g_vol_key);
 	g_pressed = 0;
 	pad_resync();
+	usbpad_reset();
 }
 
 /* ---------- levels: the hardware under them --------------------------------- */
@@ -3290,6 +3388,10 @@ int diatom_port_level_read(diatom_level_kind kind)
 		 * the level the hardware is at, read here the first frame after a
 		 * handover, before any press writes one. */
 		if (gain_io(&v, 0) < 0) return -1;
+		/* Cut for a TV, the register says nothing of the player's level:
+		 * unknown until the launcher's SETLEVEL, which follows each RUN
+		 * and RESUME, or the launcher would be told 0 */
+		if (v == GAIN_RAW_MAX && tv_quiet_now()) return -1;
 		g_level = raw_to_level((int)v);
 		return g_level;
 	case DIATOM_LEVEL_BRIGHTNESS:
@@ -3349,7 +3451,7 @@ uint32_t diatom_port_level_keys(void)
 			out |= g_vol_key[k].bright ? as_bright[k] : as_volume[k];
 		g_vol_key[k].pressed = false;
 	}
-	return out;
+	return out | usbpad_level_keys();
 }
 
 void diatom_port_level_shown(diatom_level_kind kind, int pos, int positions)
@@ -3415,13 +3517,13 @@ static void hold_start(int kind, unsigned ms, unsigned at, int theme, const ds_t
 
 void diatom_port_menu_hold(bool on, unsigned ms, unsigned at, const char *mark)
 {
+	(void)mark;   /* MENU's three lines whatever the key (osdbar.h) */
 	ds_theme colors;
 	uint64_t now = diatom_port_now_us();
 
 	if (on) {
 		const int theme = themefile_read_bar(THEME_FILE, &colors);
 
-		snprintf(g_hold_mark, sizeof g_hold_mark, "%s", mark ? mark : "");
 		hold_start(3, ms, at, theme, &colors);
 		return;
 	}
@@ -3540,9 +3642,16 @@ void diatom_port_mute_set(bool on)
 
 bool diatom_port_mute_get(void) { return g_muted; }
 
+/* Its jack is read: the speaker alone */
+void diatom_port_speaker_quiet_set(bool on) { spkquiet_ask(&g_tv_quiet, on, false); }
+bool diatom_port_speaker_quiet_get(void) { return g_tv_quiet.asked; }
+
 /* The Brick has no GPU clock to hold: the CPU alone */
 /* Its display is SDL's, which says nothing of when a frame was shown */
 unsigned diatom_port_refreshes_missed(void) { return 0; }
+
+/* By either path: both go through the flip thread */
+bool diatom_port_on_glass(void) { return __atomic_load_n(&g_on_glass, __ATOMIC_RELAXED); }
 
 void diatom_port_fast_clock(bool cpu, bool gpu)
 {

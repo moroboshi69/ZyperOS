@@ -1,0 +1,9 @@
+config BR2_PACKAGE_HOST_TAILSCALE_GO
+	bool
+	depends on BR2_PACKAGE_HOST_GO_BIN_HOST_ARCH != ""
+	help
+	  The Go that Tailscale's release asks for, newer than
+	  Buildroot's, for package/zyper-tailscale alone: every other
+	  Go program (Sync's engine) stays with Buildroot's.
+
+	  https://go.dev

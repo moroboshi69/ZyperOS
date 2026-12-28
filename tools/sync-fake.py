@@ -31,6 +31,49 @@ and a FolderErrors event names the other spelling's file, as Syncthing
 2.2.0 reports it; once the card has it as "remote", nothing is needed.
 /rest/db/file gives each spelling's global time.
 
+The events are answered as Syncthing answers them: with a timeout (in
+seconds) the request waits until an event comes or the timeout ends, and
+the events of one request's kind are numbered one after another. Every
+REST answer but the events' waits ZYPEROS_SYNC_FAKE_REST_MS first (a
+handheld's Syncthing answering slower than this computer's loopback), and
+a scan (POST /rest/db/scan) is answered, as Syncthing answers it, once the
+folder was looked at: ZYPEROS_SYNC_FAKE_SCAN_MS later.
+
+Of a folder and a device, /rest/db/completion says remoteState "unknown"
+while the world's "cc_pending" lists the device (it connected, and its word
+on the folders has not come yet); with the world's "share_states", as
+Syncthing 2.2.0 does, "valid" only when the folder is shared with that
+device and it is connected ("unknown" otherwise, for good while the folder
+is not shared with it); else "valid".
+/rest/db/status is a folder's summary: the files it needs and the sequence
+of each device's index it counted (remoteSequence). The world's
+"incoming" is a newer copy of one file on another device ({"folder",
+"file", "from", "seq", "counted"}): a RemoteIndexUpdated event from it at
+sequence "seq", the folder's summary counting that device's index at
+"counted" (needing the file only once it counted "seq"; with "racy" the
+event's summary counts it and still needs nothing, as one Syncthing began
+before the index came and said after it), and
+/rest/db/file answering a global version this one does not have,
+available from it. The world's "kept" ({"folder", "file", "version"}) is a
+file as this one has it and no device has newer: /rest/db/file answers that
+version as both global and local. The world's "devices" are more devices of its config
+({"deviceID", "name"}). The world's "arrived" lists the folders another device's
+file came into, one ItemFinished event for each added to it.
+
+Its devices are paused and resumed as Syncthing's /rest/system/pause and
+/rest/system/resume do (a change of its config each, saved as any is); a
+paused one is never connected, and the world's "left_paused" are paused as
+it starts (a config a power-off left so). /rest/stats/device says when it
+last saw each device: now for a connected one, the world's "seen" ({ID:
+seconds ago}) for the others, Syncthing's zero time (1970) for one never
+seen. A change of the world's "devices" or "left_paused" is a change of its
+config: a ConfigSaved event, as Syncthing sends one.
+
+The world's "unanswered" are beginnings of the paths it gives no answer to
+(the connection closed with nothing said), and its "cut" of the ones it
+answers half of and then keeps waiting, as a Syncthing too busy for its card
+does.
+
 The card's free space is the world's "free_mb" of "total_mb" (720 of 118000,
 a full game card, by default): as Syncthing does, every folder is in error
 ("insufficient space on disk for database") while the free space is under
@@ -38,30 +81,139 @@ minHomeDiskFree, which is 1 % until it is set (in % of the card, or in MB),
 told by a StateChanged event as it goes in and out. The world's
 "seed_folders" are the folders a config made before already has.
 
+The world's "index" ({"<folder ID>": {"root", "files": {"<path>": {"text",
+"peer", "mod"}}}}) is what Syncthing knew of a folder before it started: each file
+as it was, "peer" the bytes another device has ("" none has it), "mod" their time; "slow", the
+seconds an answer on one file of it takes. As
+Syncthing 2.2.0's scan does (lib/model/folder.go), it looks as it starts and
+at each POST /rest/db/scan, by the folder's .stignore as it is then: a file
+not there is noted "LOOK DELETE", one an ignore line holds "LOOK HELD", one
+held before and let go of while it is not there "LOOK BACK" (and the peer's
+bytes are put there, unless the world's "away" says no device is reached),
+an empty one that is sent "LOOK EMPTY". /rest/db/browse and /rest/db/file
+answer for it from the peers' files. "away": true, no device connected.
+
 Standard library only.
 """
+import base64
+import calendar
+import fnmatch
+import hashlib
 import json
 import os
 import sys
+import threading
 import time
 import urllib.parse
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 KEY = os.environ.get("STGUIAPIKEY", "")
 ADDR = urllib.parse.urlparse(os.environ.get("STGUIADDRESS", "http://127.0.0.1:8384"))
 LOG = os.environ.get("ZYPEROS_SYNC_FAKE_LOG", "/dev/null")
 WORLD = os.environ.get("ZYPEROS_SYNC_FAKE_WORLD", "")
 SAVE_S = int(os.environ.get("ZYPEROS_SYNC_FAKE_SAVE_MS", "0") or 0) / 1000.0
+REST_S = int(os.environ.get("ZYPEROS_SYNC_FAKE_REST_MS", "0") or 0) / 1000.0
+SCAN_S = int(os.environ.get("ZYPEROS_SYNC_FAKE_SCAN_MS", "0") or 0) / 1000.0
+# longer than src/stapi.h's STAPI_WAIT_MS
+CUT_S = 3.0
 SELF = "MFZWI3D-BONSGYC-YLTMRWG-C43ENR5-QXGZDMM-FZWI3DP-BONSGYY-LTMRWAD"
 OTHER = "P56IOI7-MZJNU2Y-IQGDREY-DM2MGTI-MGL3BXN-PQ6W5BM-TBBZ4TJ-XZWICQ2"
 
 devices = {SELF: {"deviceID": SELF, "name": ""},
            OTHER: {"deviceID": OTHER, "name": "Not Confirmed"}}
+paused = set()
 folders = {}
 gone_pending = set()
 options = {"minHomeDiskFree": {"value": 1, "unit": "%"}}
 events = []
 state = {}
+# one request at a time changes what it knows, as Syncthing's own locks do
+lock = threading.RLock()
+
+
+def add_event(kind, data):
+    events.append({"id": len(events) + 1, "type": kind, "data": data})
+
+
+def shared_with(fid, did):
+    return any(d.get("deviceID") == did for d in folders.get(fid, {}).get("devices", []))
+
+
+def connected_ids():
+    return [] if world("away") else [d for d in [OTHER] + list(world("connected") or []) if d not in paused]
+
+
+def iso(t):
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t))
+
+
+def remote_state(fid, did):
+    if did in (world("cc_pending") or []):
+        return "unknown"
+    if world("share_states") and (not shared_with(fid, did) or did not in connected_ids()):
+        return "unknown"
+    return "valid"
+
+
+def summary(fid):
+    """A folder's summary: the files it needs, each device's index counted"""
+    inc = world("incoming") or {}
+    need, rseq = 0, dict(state.get("#rseq", {}).get(fid, {}))
+    if inc.get("folder") == fid:
+        rseq[inc["from"]] = inc.get("counted", inc.get("seq", 1))
+        need = 1 if rseq[inc["from"]] >= inc.get("seq", 1) else 0
+    return {"state": state.get(fid, "idle"), "needFiles": need, "needBytes": 4096 * need,
+            "globalBytes": 0, "globalFiles": 0, "remoteSequence": rseq}
+
+
+def world_events():
+    """Devices that connect or go, a word on the folders coming, a newer copy
+    announced: the events Syncthing sends for each"""
+    # the world's devices or a pause left by a power-off: its config changed
+    cfg = json.dumps([world("devices") or [], world("left_paused") or []], sort_keys=True)
+    if state.get("#cfg", "[[], []]") != cfg:
+        state["#cfg"] = cfg
+        paused.update(world("left_paused") or [])
+        add_event("ConfigSaved", {})
+    conn = set(world("connected") or []) - paused
+    was = state.setdefault("#conn", set())
+    for did in sorted(conn - was):
+        add_event("DeviceConnected", {"id": did, "addr": "192.168.1.30:22000", "type": "tcp-client"})
+    for did in sorted(was - conn):
+        add_event("DeviceDisconnected", {"id": did, "error": "gone"})
+    state["#conn"] = conn
+    for fid in (world("arrived") or [])[len(state.get("#arrived", [])):]:
+        state.setdefault("#arrived", []).append(fid)
+        add_event("ItemFinished", {"folder": fid, "item": "", "error": None, "type": "file", "action": "update"})
+    pend = set(world("cc_pending") or [])
+    was_pend = state.setdefault("#pend", set())
+    for did in sorted(was_pend - pend):
+        # its word came: a summary and its completion for each folder shared with it
+        for fid in folders:
+            if shared_with(fid, did):
+                add_event("FolderCompletion", {"folder": fid, "device": did, "completion": 100, "needBytes": 0,
+                                               "globalBytes": 0, "needItems": 0, "remoteState": remote_state(fid, did)})
+    state["#pend"] = pend
+    inc = world("incoming") or {}
+    key = json.dumps(inc, sort_keys=True)
+    if inc and state.get("#inc") != key:
+        state["#inc"] = key
+        state["#inc_folder"] = inc["folder"]
+        add_event("RemoteIndexUpdated", {"device": inc["from"], "folder": inc["folder"], "items": 1,
+                                         "sequence": inc.get("seq", 1), "version": inc.get("seq", 1)})
+        # "racy": a summary begun before the index came, said after it: its
+        # remoteSequence counts the index, its needFiles do not yet
+        add_event("FolderSummary", {"folder": inc["folder"], "summary": dict(summary(inc["folder"]), needFiles=0)
+                                    if inc.get("racy") else summary(inc["folder"])})
+    elif not inc and state.get("#inc"):
+        # it came: the folder needs nothing any more
+        was = json.loads(state["#inc"])
+        state["#inc"] = None
+        fid = state.pop("#inc_folder", "")
+        # its index all counted now
+        state.setdefault("#rseq", {}).setdefault(fid, {})[was["from"]] = was.get("seq", 1)
+        add_event("ItemFinished", {"folder": fid, "item": "", "error": None, "type": "file", "action": "update"})
+        add_event("FolderSummary", {"folder": fid, "summary": summary(fid)})
 
 
 def note(line):
@@ -78,9 +230,14 @@ def world(part):
 
 
 def saved():
-    """A config change: answered once it is on the card"""
+    """A config change: answered once it is on the card (the other requests
+    answered meanwhile, as Syncthing's are)"""
     if SAVE_S:
-        time.sleep(SAVE_S)
+        lock.release()
+        try:
+            time.sleep(SAVE_S)
+        finally:
+            lock.acquire()
     health()
 
 
@@ -115,6 +272,87 @@ def case_state():
         "globalBytes": 1228800, "globalFiles": 100}}})
 
 
+def ignored(root, rel):
+    """By the folder's .stignore, the first line that matches"""
+    try:
+        with open(os.path.join(root, ".stignore")) as f:
+            lines = f.read().split("\n")
+    except OSError:
+        return False
+    for ln in lines:
+        if not ln or ln.startswith("//"):
+            continue
+        no, pat = ln.startswith("!"), ln.lstrip("!")
+        name, any_case = rel, pat.startswith("(?i)")
+        if any_case:
+            name, pat = rel.lower(), pat[4:].lower()
+        if not pat.startswith("/"):
+            name = os.path.basename(name)
+        want, pat = pat.lstrip("/"), ""
+        i = 0
+        while i < len(want):
+            c = want[i]
+            if c == "\\" and i + 1 < len(want):
+                i += 1
+                pat += "[%s]" % want[i] if want[i] in "[*?" else want[i]
+            else:
+                pat += c
+            i += 1
+        if name.count("/") == pat.count("/") and fnmatch.fnmatchcase(name, pat):
+            return not no
+    return False
+
+
+def look(only=None):
+    for fid, ix in (world("index") or {}).items():
+        if only and fid != only:
+            continue
+        for rel, f in ix["files"].items():
+            path, key = os.path.join(ix["root"], rel), "#held " + fid + rel
+            if ignored(ix["root"], rel):
+                state[key] = True
+                note("LOOK HELD " + rel)
+            elif not os.path.exists(path):
+                if state.get(key) or state.get("#back " + rel):
+                    note("LOOK BACK " + rel)
+                    state["#back " + rel] = True
+                    if f.get("peer") and not world("away"):
+                        with open(path, "w") as o:
+                            o.write(f["peer"])
+                        if f.get("mod"):
+                            t = calendar.timegm(time.strptime(f["mod"], "%Y-%m-%dT%H:%M:%SZ"))
+                            os.utime(path, (t, t))
+                        state.pop("#back " + rel)
+                        add_event("ItemFinished", {"folder": fid, "item": rel, "error": None, "type": "file",
+                                                   "action": "update"})
+                else:
+                    note("LOOK DELETE " + rel)
+                state[key] = False
+            else:
+                state[key] = False
+                if not os.path.getsize(path):
+                    note("LOOK EMPTY " + rel)
+        note("LOOKED " + fid)
+
+
+def browse(files):
+    """/rest/db/browse's tree of the files another device has"""
+    top = []
+    for rel, f in files.items():
+        if not f.get("peer"):
+            continue
+        at, parts = top, rel.split("/")
+        for d in parts[:-1]:
+            have = [e for e in at if e["name"] == d]
+            if not have:
+                have = [{"name": d, "type": "FILE_INFO_TYPE_DIRECTORY", "children": []}]
+                at.append(have[0])
+            at = have[0]["children"]
+        at.append({"name": parts[-1], "type": "FILE_INFO_TYPE_FILE", "size": len(f["peer"]),
+                   "modTime": f.get("mod", "2026-12-01T10:00:00Z")})
+    return top
+
+
 def health():
     """Each folder's state, as Syncthing's health check sets it"""
     free = float(world("free_mb") or 720)
@@ -138,9 +376,8 @@ def health():
             events.append({"id": len(events) + 1, "type": "StateChanged", "data": data})
             # its whole state after, as Syncthing's summary service sends it
             events.append({"id": len(events) + 1, "type": "FolderSummary",
-                           "data": {"folder": fid, "summary": {"state": to, "needFiles": 0, "needBytes": 0,
-                                                               "globalBytes": 0, "globalFiles": 0,
-                                                               "error": data.get("error", "")}}})
+                           "data": {"folder": fid, "summary": dict(summary(fid), state=to,
+                                                                   error=data.get("error", ""))}})
         # A scan whose end the events lost (the world's "scan_stuck"): the
         # folder said scanning, then only its summary says idle
         if fid == stuck and state.get(fid + "#stuck") is None:
@@ -172,10 +409,54 @@ class Handler(BaseHTTPRequestHandler):
         u = urllib.parse.urlparse(self.path)
         p, q = u.path, urllib.parse.parse_qs(u.query)
         note(f"{method} {self.path} {body}")
+        if p == "/rest/events":
+            return self.events(q)
+        if REST_S:
+            time.sleep(REST_S)
+        if any(self.path.startswith(x) for x in world("unanswered") or []):
+            self.close_connection = True
+            return None
+        if any(self.path.startswith(x) for x in world("cut") or []):
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(b'{"global": {"name": "')
+            time.sleep(CUT_S)
+            self.close_connection = True
+            return None
+        if p == "/rest/db/scan" and (SCAN_S or world("scan_ms")):
+            time.sleep(float(world("scan_ms") or 0) / 1000.0 or SCAN_S)
+        with lock:
+            return self.handle_locked(method, p, q, body)
+
+    def events(self, q):
+        """Answered as one comes, or with none once the timeout ends"""
+        since = int((q.get("since") or ["0"])[0])
+        end = time.time() + int((q.get("timeout") or ["60"])[0])
+        while True:
+            with lock:
+                health()
+                case_state()
+                world_events()
+                out = [e for e in events if e["id"] > since]
+            if out or time.time() >= end:
+                return self.answer(200, out)
+            time.sleep(0.02)
+
+    def handle_locked(self, method, p, q, body):
         if p == "/rest/system/status":
             return self.answer(200, {"myID": SELF})
         if p == "/rest/config/devices" and method == "GET":
-            return self.answer(200, list(devices.values()))
+            more = {d["deviceID"]: d for d in world("devices") or [] if d.get("deviceID") not in devices}
+            return self.answer(200, [dict(d, paused=d["deviceID"] in paused)
+                                     for d in list(devices.values()) + list(more.values())])
+        if p in ("/rest/system/pause", "/rest/system/resume"):
+            did = (q.get("device") or [""])[0]
+            if p.endswith("pause"):
+                paused.add(did)
+            else:
+                paused.discard(did)
+            saved()
+            return self.answer(200)
         if p.startswith("/rest/config/devices/"):
             did = urllib.parse.unquote(p.rsplit("/", 1)[1])
             if method in ("PUT", "PATCH"):
@@ -206,6 +487,16 @@ class Handler(BaseHTTPRequestHandler):
                         note("STIGNORE none")
             saved()
             return self.answer(200)
+        if p == "/rest/db/ignores" and method == "POST":
+            # As Syncthing does: the lines are the folder's .stignore
+            fid = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get("folder", [""])[0]
+            if fid in folders:
+                try:
+                    with open(os.path.join(folders[fid]["path"], ".stignore"), "w") as ign:
+                        ign.write("".join(line + "\n" for line in json.loads(body)["ignore"]))
+                except OSError:
+                    pass
+            return self.answer(200)
         if p.startswith("/rest/config/folders/"):
             fid = urllib.parse.unquote(p.rsplit("/", 1)[1])
             if method == "PUT":
@@ -215,17 +506,14 @@ class Handler(BaseHTTPRequestHandler):
             saved()
             return self.answer(200)
         if p == "/rest/system/connections":
-            conns = {OTHER: {"connected": True}}
-            for d in world("connected") or []:
-                conns[d] = {"connected": True}
-            return self.answer(200, {"connections": conns})
+            return self.answer(200, {"connections": {d: {"connected": True} for d in connected_ids()}})
         if p == "/rest/stats/device":
-            return self.answer(200, {})
-        if p == "/rest/events":
-            since = int((q.get("since") or ["0"])[0])
-            health()
-            case_state()
-            return self.answer(200, [e for e in events if e["id"] > since])
+            now, seen, conn = time.time(), world("seen") or {}, connected_ids()
+            ids = list(devices) + [d["deviceID"] for d in world("devices") or []]
+            return self.answer(200, {d: {"lastSeen": iso(now if d in conn else now - seen[d] if d in seen else 0),
+                                         "lastConnectionDurationS": 0} for d in ids})
+        if p == "/rest/db/status":
+            return self.answer(200, summary((q.get("folder") or [""])[0]))
         if p == "/rest/system/discovery":
             return self.answer(200, world("discovery"))
         if p == "/rest/cluster/pending/devices":
@@ -245,6 +533,35 @@ class Handler(BaseHTTPRequestHandler):
             if not g:
                 return self.answer(404)
             return self.answer(200, {"global": dict(g, deleted=False), "local": {}, "availability": []})
+        ix = (world("index") or {}).get((q.get("folder") or [""])[0])
+        if p == "/rest/db/browse" and ix:
+            return self.answer(200, browse(ix["files"]))
+        if p == "/rest/db/file" and ix:
+            f = ix["files"].get((q.get("file") or [""])[0]) or {}
+            if not f.get("peer"):
+                return self.answer(404)
+            note("FILE " + (q.get("file") or [""])[0])
+            time.sleep(world("slow") or 0)
+            h = base64.b64encode(hashlib.sha256(hashlib.sha256(f["peer"].encode()).digest()).digest()).decode()
+            return self.answer(200, {"global": {"deleted": False, "blocksHash": h}, "local": {}, "availability": []})
+        if p == "/rest/db/scan":
+            look((q.get("folder") or [None])[0])
+        inc = world("incoming") or {}
+        if p == "/rest/db/file" and inc and q.get("folder") == [inc.get("folder")] and \
+                q.get("file") == [inc.get("file")]:
+            return self.answer(200, {"global": {"name": inc["file"], "version": [{"id": "B", "value": 2}],
+                                                "sequence": 9, "deleted": False},
+                                     "local": {"name": inc["file"], "version": [{"id": "A", "value": 1}],
+                                               "sequence": 3},
+                                     "availability": [{"id": inc["from"], "fromTemporary": False}]})
+        # "kept": the file as this one has it, with no newer copy anywhere
+        # ({"folder", "file", "version"}): global and local the same version
+        k = world("kept") or {}
+        if p == "/rest/db/file" and k and q.get("folder") == [k.get("folder")] and q.get("file") == [k.get("file")]:
+            v = k.get("version") or []
+            return self.answer(200, {"global": {"name": k["file"], "version": v, "sequence": 12, "deleted": False},
+                                     "local": {"name": k["file"], "version": v, "sequence": 12},
+                                     "availability": []})
         c = world("case_clash")
         if p == "/rest/db/file" and c and q.get("folder") == [c.get("folder")]:
             f = (q.get("file") or [""])[0]
@@ -254,8 +571,10 @@ class Handler(BaseHTTPRequestHandler):
                                              "local": {}, "availability": []})
             return self.answer(404)
         if p == "/rest/db/completion":
+            fid, did = (q.get("folder") or [""])[0], (q.get("device") or [""])[0]
             return self.answer(200, {"completion": 100, "needItems": 0, "needDeletes": 0,
-                                     "needBytes": 0, "globalBytes": 0, "remoteState": "valid"})
+                                     "needBytes": 0, "globalBytes": 0,
+                                     "remoteState": remote_state(fid, did) if fid and did else "valid"})
         if p == "/rest/system/shutdown":
             self.answer(200)
             os._exit(0)
@@ -273,4 +592,6 @@ for f in world("seed_folders") or []:
     folders[f["id"]] = f
 if os.environ.get("ZYPEROS_SYNC_FAKE_FAIL") == "1":
     sys.exit(1)
-HTTPServer((ADDR.hostname, ADDR.port), Handler).serve_forever()
+look()
+ThreadingHTTPServer.daemon_threads = True
+ThreadingHTTPServer((ADDR.hostname, ADDR.port), Handler).serve_forever()

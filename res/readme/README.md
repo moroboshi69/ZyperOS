@@ -11,20 +11,33 @@ page, and the top bar's shot (`topbar`, the song's note and the
 headphone mark) in both themes. The 3D device on the website shows the light ones too.
 The logo/wordmark files remain the branding generator's output.
 
+`hero-*`, `numbers-*` and `btn-*` are the README's drawn pictures, each in
+a light and a dark file (the README picks one with `<picture>`):
+`tools/readme-art.py` draws them in headless Chrome from the design system,
+the handhelds' 3D renders in `design/handhelds/models/`, the lockup, the launcher's
+Lexend and the pixel icons. Run it again at a release (the banner and the
+Download button name the version) and after the renders change. The
+README's two live pictures, the Board's state and the community's numbers,
+are not here: the Board draws them (`/board/readme.png`,
+`/board/readme-community.png`).
+
 These are 1024x768 frames rendered by the native ZyperOS launcher, not edited
 mockups or photographs of a running device. `brick/` holds the
 TrimUI Brick's, by the Pixel 2 shots' names (`--device brick`, at its own
 1024x768 screen with its keys and its drawing): `tools/readme-shots.py` with its
-`DEVICE` set to `brick`. `smartpro/`, `r36s/`, `g350/` and `smartpros/` hold
+`DEVICE` set to `brick`. `smartpro/`, `r36s/`, `g350/`, `smartpros/`, `r36hpromax/`,
+`r36ultrax/`, `r36splus/`, `r36h/` and `r46h/` hold
 the same shots for the other handhelds (`DEVICE=smartpro`, `DEVICE=r36s`,
-`DEVICE=g350` and `DEVICE=smartpros`); the Smart Pro's and the Smart Pro S's
+`DEVICE=g350`, `DEVICE=smartpros`, `DEVICE=r36hpromax`, `DEVICE=r36ultrax`,
+`DEVICE=r36splus`, `DEVICE=r36h` and `DEVICE=r46h`); the R36S Plus's are
+1056x1056, its square canvas; the Smart Pro's and the Smart Pro S's
 are 1368x768, the 16:9 canvas the launcher draws their 1280x720 screens with. The web
 page's device switch shows them in place of the Pixel 2's. The `desk-` shots are desk mode's own window (docs/building.md,
 "Work on the UI without a device"): the launcher drawn as the GKD Pixel 2 or
 the TrimUI Brick, on the sample card `tools/desk` makes, taken with
-`tools/desk shot FILE window` on a Retina display. The game in them is
+`tools/desk shot FILE window` on a Retina display (desk mode's `--headless` window draws the handheld at the wrong scale and cuts it off, so these need a real window). The game in them is
 `ZyperOS Test.nes`, ZyperOS's own NES test cartridge, and `desk-card` is the
-top of `desk-pixel2`, cut to 4:3 for the blog's index. The two `simulator` shots are the ZyperOS
+top of `desk-pixel2`, cut to 4:3 for the blog's index. `sync` is Sync's Devices page over the home (`tools/readme-shots.py sync`, the launcher's `--sync devices-up-to-date` fixture). The two `simulator` shots are the ZyperOS
 Simulator's drawn Pixel 2 (`simulator/simctl window-shot`) over a QEMU image
 of plastron (docs/qemu.md): the first start, and the home on the cable. The three `portal` shots are the
 File Transfer page (res/web) in headless Chrome, at a computer's 1280x800 and
@@ -50,11 +63,11 @@ page's fixture names; the in-game menu and Controls shots stand over a
 Spyro the Dragon screenshot; the video snaps behind the play marks are two
 seconds of each game's libretro screenshot. `captures.json` names every
 picture used, its set and its checksum. The games and their art belong to
-their owners: ZyperOS ships no games and no art, and only these composed
+their owners: ZyperOS ships only free games by their authors (`res/starter`) and no art of others, and only these composed
 screenshots are in the repository.
 
-The home screens show ZyperOS's own system art (res/system-art/original,
-compiled into res/system-icons). MP4 shows clearly
+The home screens show ZyperOS's own system art (design/systems/original,
+compiled into design/systems/system-icons). MP4 shows clearly
 named demonstration albums, a film named after Blender's freely licensed
 Sintel and the public-domain Treasure Island as a book, all of them empty
 files. The ScummVM shelf shows the freeware games ScummVM's own site gives
@@ -101,7 +114,7 @@ upload's percentage by its timing.
 Then rebuild the device poster and the static site:
 
 ```sh
-blender --background --python tools/build-pixel2-model.py -- --render
+blender --background --python design/tools/build-pixel2-model.py -- --render
 sh mk/site.sh
 ```
 

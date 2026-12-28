@@ -13,11 +13,15 @@
 #include "look.h"      /* Corners: Square */
 #include "padglyph.h"
 #include "platform.h"  /* PLAT_TARGET_FORMAT, a render target's format */
+#include "private.h"   /* a private name's tag: never drawn, it marks the frame */
 #include "ds/button.h"  /* which glyph a button name draws on this handheld */
+#include "ds/sysart.h"
 #include "folderart.h" /* a folder's card and row, in pixel art */  /* the PlayStation's shapes, drawn in running text */
+#include "textadd.h"
 
 #include <SDL_image.h>
 #include <math.h>
+#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -63,14 +67,15 @@ static const float font_mul[UI_F_COUNT] = {
 };
 
 /* The faces of the roles, a set a script: Lexend's (menu.ttf and title.ttf)
- * for every language but Chinese and Japanese, and tools/cjkfont.py's cuts
+ * for every language but Chinese and Japanese, and design/tools/cjkfont.py's cuts
  * of Noto Sans SC and JP beside menu.ttf (DS_FONT_CJK..., DS_FONT_JA...),
  * each opened the first time its language or its text is drawn and kept from
  * then on: a language picker steps through them once a second, and a reopen
  * would cost those frames. `fonts` is the set the language that is on draws
  * in (ui_fonts_for); the button letters and the cards the launcher draws are
  * marks and stay Lexend's. */
-enum { SET_LATIN, SET_SC, SET_JP, SET_KR, SETS };
+enum { SET_LATIN, SET_SC, SET_JP, SET_KR, SET_RU, SETS };
+_Static_assert(SETS == UI_FONT_SETS, "ui.h's count of the font sets");
 static TTF_Font *font_sets[SETS][UI_F_COUNT];
 static TTF_Font *const *const fonts_latin = font_sets[SET_LATIN];
 static TTF_Font **fonts = font_sets[SET_LATIN];
@@ -167,11 +172,10 @@ struct text_entry {
 static struct text_entry cache[TEXT_CACHE];
 static unsigned cache_clock;
 
-static SDL_Texture *make_glow(SDL_Renderer *r)
+static SDL_Surface *glow_pixels(void)
 {
 	SDL_Surface *s = SDL_CreateRGBSurfaceWithFormat(0, GLOW_SIZE, GLOW_SIZE, 32,
 	                                                SDL_PIXELFORMAT_ARGB8888);
-	SDL_Texture *t;
 	int x, y;
 	if (!s) return NULL;
 	for (y = 0; y < GLOW_SIZE; y++) {
@@ -186,11 +190,47 @@ static SDL_Texture *make_glow(SDL_Renderer *r)
 			row[x] = SDL_MapRGBA(s->format, 255, 255, 255, (Uint8)(a * 255.0f));
 		}
 	}
-	t = SDL_CreateTextureFromSurface(r, s);
-	SDL_FreeSurface(s);
-	return t;
+	return s;
 }
 
+/* What ui_open made before there was a renderer: the pixels of the glow, the
+ * shadows and the halos, taken once by the textures made of them */
+static bool aheading;                  /* drawn before the graphics are there (ui_texts_ahead) */
+static SDL_Surface *ready_glow;
+static bool opened;
+static SDL_Texture *take_pixels(SDL_Renderer *r, SDL_Surface **ready, SDL_Surface *s)
+{
+	SDL_Texture *t;
+
+	if (*ready) { s = *ready; *ready = NULL; }
+	if (!s) return NULL;
+	t = SDL_CreateTextureFromSurface(r, s);
+	/* The first picture's renderer: the graphics' own takes the same pixels after it */
+	if (aheading) *ready = s;
+	else SDL_FreeSurface(s);
+	return t;
+}
+static void pixels_make(void);
+/* The same on a thread of its own, while the settings are read: nothing of
+ * it depends on them */
+static pthread_t pixels_thread;
+static bool pixels_on;
+static void *pixels_run(void *u)
+{
+	(void)u;
+	ready_glow = glow_pixels();
+	pixels_make();
+	return NULL;
+}
+void ui_pixels_begin(void)
+{
+	if (!pixels_on) pixels_on = pthread_create(&pixels_thread, NULL, pixels_run, NULL) == 0;
+}
+static void pixels_join(void)
+{
+	if (pixels_on) pthread_join(pixels_thread, NULL);
+	pixels_on = false;
+}
 
 /* A role's size, in pixels at the 1024x768 the launcher draws at. */
 static int role_pt(int role)
@@ -298,17 +338,17 @@ void ui_frame_rest(Uint32 ms)
 	if (!vsync_on) SDL_Delay(ms);
 }
 
-bool ui_init(SDL_Renderer *r, const char *font_path)
+/* The half of ui_init that needs no renderer: the faces opened, and the
+ * pixels of the glow, the shadows and the halos made. A start does it while
+ * the graphics come up; ui_init does it itself when nobody did */
+bool ui_open(const char *font_path)
 {
-	SDL_RendererInfo ri;
 	int i;
 
 	/* The thread that draws, and the only one the memo answers */
 	memo_thread = SDL_ThreadID();
 	memo_thread_set = true;
 	memo_clear();
-	/* Granted, not asked for: a driver may decline PRESENTVSYNC in silence */
-	vsync_on = SDL_GetRendererInfo(r, &ri) == 0 && (ri.flags & SDL_RENDERER_PRESENTVSYNC);
 	if (!face_lock) face_lock = SDL_CreateMutex();
 	for (i = 0; i < AWAY_SETS; i++)
 		if (!away_lock[i]) away_lock[i] = SDL_CreateMutex();
@@ -342,7 +382,21 @@ bool ui_init(SDL_Renderer *r, const char *font_path)
 		if (!fonts[i])
 			fprintf(stderr, "font %s @%d: %s\n", path, pt, TTF_GetError());
 	}
-	glow_tex = make_glow(r);
+	if (!pixels_on) { ready_glow = glow_pixels(); pixels_make(); }
+	opened = true;
+	return true;
+}
+
+bool ui_init(SDL_Renderer *r, const char *font_path)
+{
+	SDL_RendererInfo ri;
+
+	if (!opened && !ui_open(font_path)) return false;
+	opened = false;
+	pixels_join();
+	/* Granted, not asked for: a driver may decline PRESENTVSYNC in silence */
+	vsync_on = SDL_GetRendererInfo(r, &ri) == 0 && (ri.flags & SDL_RENDERER_PRESENTVSYNC);
+	glow_tex = take_pixels(r, &ready_glow, ready_glow ? NULL : glow_pixels());
 	shadows_make(r);
 	/* ui_init after ui_quit, a fallback game's, in 简体中文 or 日本語: its
 	 * faces again */
@@ -368,7 +422,8 @@ static bool title_cut(const char *path)
 	const char *slash = strrchr(path, '/'), *name = slash ? slash + 1 : path;
 
 	return !strcmp(name, DS_FONT_SEMIBOLD) || !strcmp(name, DS_FONT_CJK_TITLE) ||
-	       !strcmp(name, DS_FONT_JA_TITLE) || !strcmp(name, DS_FONT_KO_TITLE);
+	       !strcmp(name, DS_FONT_JA_TITLE) || !strcmp(name, DS_FONT_KO_TITLE) ||
+	       !strcmp(name, DS_FONT_RU_TITLE);
 }
 
 TTF_Font *ui_face_open(const char *path, int pt)
@@ -432,6 +487,19 @@ static void button_fonts_free(void);
 static void bakes_free(void);
 static void hands_free(void);
 
+void ui_pictures_free(bool again)
+{
+	ds_glyphs_free();
+	digits_free();
+	bakes_free();
+	shadows_free();
+	for (int i = 0; i < TEXT_CACHE; i++)
+		if (cache[i].tex) { SDL_DestroyTexture(cache[i].tex); cache[i].tex = NULL; }
+	if (glow_tex) { SDL_DestroyTexture(glow_tex); glow_tex = NULL; }
+	opened = true;                  /* the faces stay: ui_init makes the pictures again and opens none */
+	if (again) ui_pixels_begin();
+}
+
 void ui_quit(void)
 {
 	/* The workers' card faces first, and the library marked down for them,
@@ -446,6 +514,7 @@ void ui_quit(void)
 	card_faces_close(&frame_faces);
 	memo_clear();
 	ds_glyphs_free();
+	ds_sysart_free();
 	digits_free();
 	bakes_free();
 	shadows_free();
@@ -479,11 +548,13 @@ static const char *const SET_FILES[SETS][2] = {
 	[SET_SC]    = { DS_FONT_CJK, DS_FONT_CJK_TITLE },
 	[SET_JP]    = { DS_FONT_JA, DS_FONT_JA_TITLE },
 	[SET_KR]    = { DS_FONT_KO, DS_FONT_KO_TITLE },
+	[SET_RU]    = { DS_FONT_RU, DS_FONT_RU_TITLE },
 };
 
 static int set_of(lang l)
 {
-	return l == LANG_ZH_HANS ? SET_SC : l == LANG_JA ? SET_JP : l == LANG_KO ? SET_KR : SET_LATIN;
+	return l == LANG_ZH_HANS ? SET_SC : l == LANG_JA ? SET_JP : l == LANG_KO ? SET_KR :
+	       l == LANG_RU ? SET_RU : SET_LATIN;
 }
 
 static void set_path(int set, bool title, char *out, size_t n)
@@ -564,7 +635,7 @@ int ui_line_y(ui_font_role role, int top)
 /* ---- a marked key in running text ------------------------------------------
  *
  * The Pixel 2's MENU is a round graphite key with three dimples in a line
- * down the device's height (tools/build-pixel2-model.py: radius 2.65 mm, the
+ * down the device's height (design/tools/build-pixel2-model.py: radius 2.65 mm, the
  * dimples 0.3 mm across and 1.05 mm apart). 2026-11-05: wherever the
  * system says MENU it shows that key, not the word. So the word MENU, alone
  * or before +, >, a space or a stop, is drawn as a ring in the text's own
@@ -787,7 +858,25 @@ static bool has_cjk(const char *s)
 	return false;
 }
 
-/* Whether face f has every Chinese or Japanese character of s */
+/* Whether s has a Cyrillic letter (U+0400..U+04FF, two bytes): drawn in the
+ * Russian set (Inter), Lexend having no Cyrillic */
+static bool has_cyrillic(const char *s)
+{
+	const unsigned char *u = (const unsigned char *)s;
+
+	for (; *u; u++)
+		if (*u >= 0xD0 && *u <= 0xD3 && (u[1] & 0xC0) == 0x80) return true;
+	return false;
+}
+
+/* Whether s has a character Lexend lacks and a face of another set has:
+ * Chinese, Japanese or Korean, or a Cyrillic letter */
+static bool needs_other(const char *s)
+{
+	return has_cjk(s) || has_cyrillic(s);
+}
+
+/* Whether face f has every Chinese, Japanese or Cyrillic character of s */
 static bool covers(TTF_Font *f, const char *s)
 {
 	const unsigned char *u = (const unsigned char *)s;
@@ -795,10 +884,19 @@ static bool covers(TTF_Font *f, const char *s)
 	for (; *u; u++) {
 		unsigned c;
 
+		/* Cyrillic is two bytes (U+0400..U+04FF); Lexend has none */
+		if (*u >= 0xC0 && *u <= 0xDF && u[1] && (u[1] & 0xC0) == 0x80) {
+			c = (*u & 0x1Fu) << 6 | (u[1] & 0x3Fu);
+			if (c >= 0x0400 && c <= 0x052F && !TTF_GlyphIsProvided32(f, c))
+				return false;
+			u += 1;
+			continue;
+		}
 		if (*u < 0xE1 || *u > 0xEF || !u[1] || !u[2] || (u[1] & 0xC0) != 0x80 || (u[2] & 0xC0) != 0x80) continue;
 		c = (*u & 0x0Fu) << 12 | (u[1] & 0x3Fu) << 6 | (u[2] & 0x3F);
 		/* A shape (padglyph.h) is drawn, and no face is asked for it */
-		if ((hangul_cp(c) || c >= 0x2E80) && !(c >= 0xE000 && c <= 0xF8FF) && !TTF_GlyphIsProvided32(f, c))
+		if ((hangul_cp(c) || c >= 0x2E80 || (c >= 0x0400 && c <= 0x052F)) &&
+		    !(c >= 0xE000 && c <= 0xF8FF) && !TTF_GlyphIsProvided32(f, c))
 			return false;
 		u += 2;
 	}
@@ -837,12 +935,13 @@ static void script_order(int order[SETS], int active, const char *s)
 	order[1] = jp ? SET_JP : SET_SC;
 	order[2] = jp ? SET_SC : SET_JP;
 	order[3] = active != SET_KR && has_hangul(s) ? SET_KR : SET_LATIN;
+	order[4] = active != SET_RU && has_cyrillic(s) ? SET_RU : SET_LATIN;
 }
 
 /* The script faces face_for found for faces of no role, by
  * set, size and cut: each opened the first time a line wants it, and kept
  * until ui_quit. The frame thread's, as face_for is. */
-#define KIN_N (12 * (SETS - 1))
+#define KIN_N (12 * SETS)
 static struct { int set, pt; bool title, tried; TTF_Font *f; } kin[KIN_N];
 
 static TTF_Font *kin_face(int set, int pt, bool title)
@@ -875,6 +974,47 @@ static void kin_free(void)
 	}
 }
 
+/* Whether face f has every character of s, a line with no Chinese, Japanese,
+ * Korean or Cyrillic in it: two bytes long and three, and no shape (padglyph.h) */
+static bool has_letters(TTF_Font *f, const char *s)
+{
+	const unsigned char *u = (const unsigned char *)s;
+
+	for (; *u; u++) {
+		unsigned c;
+
+		if (*u >= 0xC2 && *u <= 0xDF && u[1]) {
+			c = (*u & 0x1Fu) << 6 | (u[1] & 0x3F);
+			u += 1;
+		} else if (*u >= 0xE0 && *u <= 0xEF && u[1] && u[2]) {
+			c = (*u & 0x0Fu) << 12 | (u[1] & 0x3Fu) << 6 | (u[2] & 0x3F);
+			u += 2;
+			if (c >= 0xE000 && c <= 0xF8FF) continue;
+		} else {
+			continue;
+		}
+		if (!TTF_GlyphIsProvided32(f, c)) return false;
+	}
+	return true;
+}
+
+/* The face for a line with no Chinese, Japanese, Korean or Cyrillic in it: f,
+ * or where f is one of their cuts and lacks a letter of s, Lexend at f's size and
+ * weight when it has them all. The cuts have Latin letters up to U+017F, so a
+ * Vietnamese name (Xuân Dương) was boxes in 简体中文, 日本語 and 한국어. */
+static TTF_Font *letters_face(TTF_Font *f, const char *s)
+{
+	TTF_Font *g = NULL;
+	bool title = false;
+	int pt = 0;
+
+	if (set_on == SET_LATIN || has_letters(f, s)) return f;
+	for (int i = 0; i < UI_F_COUNT && !g; i++)
+		if (f == font_sets[set_on][i]) g = font_sets[SET_LATIN][i];
+	if (!g && face_rec_of(f, &pt, &title)) g = kin_face(SET_LATIN, pt, title);
+	return g && has_letters(g, s) ? g : f;
+}
+
 /* The face s is drawn in when f is asked for: f, or where s has Chinese or
  * Japanese characters f has not, the first face of f's role that has them
  * all, the set that is on first, then Japanese's where s has kana and
@@ -891,7 +1031,8 @@ static TTF_Font *face_for(TTF_Font *f, const char *s)
 	int role = -1, order[SETS], pt = 0;
 	bool title = false;
 
-	if (!has_cjk(s) || covers(f, s)) return f;
+	if (!needs_other(s)) return letters_face(f, s);
+	if (covers(f, s)) return f;
 	for (int k = 0; k < SETS && role < 0; k++)
 		for (int i = 0; i < UI_F_COUNT; i++)
 			if (f == font_sets[k][i]) { role = i; break; }
@@ -914,7 +1055,7 @@ static TTF_Font *face_for(TTF_Font *f, const char *s)
 
 /* ---- the handwriting (MP4's tape labels, DESIGN.md 4) ------------------------
  *
- * Caveat SemiBold (res/fonts/hand.ttf), opened at a size for the label,
+ * Caveat SemiBold (design/fonts/hand.ttf), opened at a size for the label,
  * with a fallback for the characters it has not: a line in it is drawn run
  * by run, each run of characters Caveat lacks in Lexend at the size whose
  * x-height meets Caveat's, or where it is Chinese or Japanese in Noto (the
@@ -1235,8 +1376,8 @@ static SDL_Surface *hand_render(int h, const char *s, SDL_Color col)
 }
 
 /* The runs of a line, for a check: each run's face, 0 the hand, 1 Lexend,
- * 2 Chinese, 3 Japanese, 4 a shape no face has (padglyph.h), 5 Korean;
- * how many */
+ * 2 Chinese, 3 Japanese, 4 a shape no face has (padglyph.h), 5 Korean,
+ * 6 Russian; how many */
 typedef struct { int h, n, max, *faces; } hand_count;
 
 static void hand_count_run(void *ctx, TTF_Font *f, const char *run)
@@ -1247,7 +1388,8 @@ static void hand_count_run(void *ctx, TTF_Font *f, const char *run)
 	if (c->n < c->max)
 		c->faces[c->n] = !f ? 4 : f == hands[c->h].f ? 0 : f == hands[c->h].lex ? 1 :
 		                 f == hands[c->h].cjk[SET_SC] ? 2 :
-		                 f == hands[c->h].cjk[SET_KR] ? 5 : 3;
+		                 f == hands[c->h].cjk[SET_KR] ? 5 :
+		                 f == hands[c->h].cjk[SET_RU] ? 6 : 3;
 	c->n++;
 }
 
@@ -1298,6 +1440,7 @@ static int text_width(TTF_Font *f, const char *s)
 	int h;
 
 	if (!f || !s) return 0;
+	s = private_plain(s);
 	if ((h = hand_of(f)) >= 0) return hand_width(h, s);
 	return width_in(face_for(f, s), s);
 }
@@ -1430,6 +1573,7 @@ SDL_Surface *ui_text_surface(TTF_Font *f, const char *s, SDL_Color col)
 	int h;
 
 	if (!f || !s || !*s) return NULL;
+	s = private_drawn(s);
 	if ((h = hand_of(f)) >= 0) return hand_render(h, s, col);
 	return render_in(face_for(f, s), s, col);
 }
@@ -1439,6 +1583,7 @@ int ui_text_overhang(TTF_Font *f, const char *s)
 	int h;
 
 	if (!f || !s || !*s) return 0;
+	s = private_plain(s);
 	if ((h = hand_of(f)) >= 0) return hand_top(h, s);
 	return text_overhang(face_for(f, s), s);
 }
@@ -1578,12 +1723,15 @@ static void fit_box(SDL_Renderer *r, const SDL_Rect *q)
 	if (fit_n < FIT_RECTS) fit_rect[fit_n++] = seen;
 }
 
+/* What has been said, each once a run, until ui_fit_afresh */
+static unsigned fit_said[4096];
+
 /* The text with its line ends as \n, on one line of the log */
 static void fit_say(const char *what, const char *head, const char *s)
 {
 	if (fit_away) return;
-	static unsigned said[4096];
-	char line[1100], *o = line;
+	char line[1100], *o;
+	size_t at = 0;
 	unsigned h = 5381;
 	int i;
 
@@ -1591,16 +1739,22 @@ static void fit_say(const char *what, const char *head, const char *s)
 	for (const char *p = head; *p; p++) h = h * 33 + (unsigned char)*p;
 	for (const char *p = s; *p; p++) h = h * 33 + (unsigned char)*p;
 	if (!h) h = 1;
-	for (i = (int)(h % 4096); said[i] && said[i] != h; i = (i + 1) % 4096) {}
-	if (said[i]) return;
-	said[i] = h;
-	o += snprintf(line, sizeof line, "%s", head);
-	for (; *s && o < line + sizeof line - 3; s++) {
+	for (i = (int)(h % 4096); fit_said[i] && fit_said[i] != h; i = (i + 1) % 4096) {}
+	if (fit_said[i]) return;
+	fit_said[i] = h;
+	text_addf(line, sizeof line, &at, "%s", head);
+	for (o = line + at; *s && o < line + sizeof line - 3; s++) {
 		if (*s == '\n') { *o++ = '\\'; *o++ = 'n'; }
 		else *o++ = *s;
 	}
 	*o = '\0';
 	fprintf(stderr, "fit: %s: %s\n", what, line);
+}
+
+void ui_fit_afresh(void)
+{
+	memset(fit_said, 0, sizeof fit_said);
+	fprintf(stderr, "fit: afresh\n");
 }
 
 void ui_fit_drawn(const char *s)
@@ -1770,10 +1924,35 @@ static void i18n_fit_seen(const char *src, const char *dst)
 void ui_fit_frame(void) {}
 void ui_fit_tight(const char *s, int w, int room, int row_w) { (void)s; (void)w; (void)room; (void)row_w; }
 void ui_fit_cut(const char *s, char lines[][LB_LINE], int n) { (void)s; (void)lines; (void)n; }
+void ui_fit_afresh(void) {}
 void ui_fit_drawn(const char *s) { (void)s; }
 void ui_fit_value(const char *s) { (void)s; }
 void ui_fit_mark(const SDL_Rect *q) { (void)q; }
 #endif
+
+/* Texts drawn before the graphics are there (ui_texts_ahead): their pixels
+ * kept, each taken by the first text_get of the real renderer that asks for
+ * it, so the first frame only uploads them */
+#define AHEAD 64
+static struct { TTF_Font *f; unsigned rgb; char str[96]; SDL_Surface *s; } ahead[AHEAD];
+static int  n_ahead;
+
+void ui_texts_ahead(bool on)
+{
+	aheading = on;
+}
+
+static SDL_Surface *ahead_take(TTF_Font *f, const char *s, unsigned rgb)
+{
+	for (int i = 0; i < n_ahead; i++)
+		if (ahead[i].s && ahead[i].f == f && ahead[i].rgb == rgb && !strcmp(ahead[i].str, s)) {
+			SDL_Surface *p = ahead[i].s;
+
+			ahead[i].s = NULL;
+			return p;
+		}
+	return NULL;
+}
 
 static struct text_entry *text_get(SDL_Renderer *r, TTF_Font *f, const char *s,
                                   SDL_Color col)
@@ -1782,6 +1961,7 @@ static struct text_entry *text_get(SDL_Renderer *r, TTF_Font *f, const char *s,
 	int i, oldest = 0;
 
 	if (!f || !s || !*s) return NULL;
+	s = private_drawn(s);
 	for (i = 0; i < TEXT_CACHE; i++) {
 		if (cache[i].tex && cache[i].font == f && cache[i].rgb == rgb &&
 		    strcmp(cache[i].str, s) == 0) {
@@ -1799,8 +1979,9 @@ fill:
 		 * holds RGB only; baking the first fade frame's alpha here would
 		 * leave every later frame dim, even at full texture modulation. */
 		col.a = 255;
-		SDL_Surface *surf = ui_text_surface(f, s, col);
+		SDL_Surface *surf = aheading || !n_ahead ? NULL : ahead_take(f, s, rgb);
 		TTF_Font *g = face_for(f, s);
+		if (!surf) surf = ui_text_surface(f, s, col);
 		if (!surf) return NULL;
 		if (g != f)
 			cache[oldest].dy = (TTF_FontAscent(f) - TTF_FontAscent(g)) +
@@ -1809,7 +1990,14 @@ fill:
 		cache[oldest].tex = SDL_CreateTextureFromSurface(r, surf);
 		cache[oldest].w = surf->w;
 		cache[oldest].h = surf->h;
-		SDL_FreeSurface(surf);
+		if (aheading && n_ahead < AHEAD && strlen(s) < sizeof ahead[0].str) {
+			ahead[n_ahead].f = f;
+			ahead[n_ahead].rgb = rgb;
+			strcpy(ahead[n_ahead].str, s);
+			ahead[n_ahead++].s = surf;
+		} else {
+			SDL_FreeSurface(surf);
+		}
 	}
 	if (!cache[oldest].tex) return NULL;
 	cache[oldest].font = f;
@@ -1825,6 +2013,9 @@ int ui_text(SDL_Renderer *r, TTF_Font *f, const char *s, int x, int y,
 	struct text_entry *e = text_get(r, f, s, col);
 	SDL_Rect dst;
 	if (!e) return 0;
+#ifdef I18N_PSEUDO
+	s = private_plain(s);
+#endif
 	dst.w = e->w;
 	dst.h = e->h;
 	dst.x = anchor == 0 ? x - e->w / 2 : (anchor > 0 ? x - e->w : x);
@@ -2038,6 +2229,7 @@ int ui_text_tabular_width(TTF_Font *f, const char *s)
 	int w = 0, cell;
 
 	if (!f || !s) return 0;
+	s = private_plain(s);
 	cell = digit_cell(f);
 	while (*s) {
 		s += tab_run(s, run, sizeof run);
@@ -2053,6 +2245,7 @@ int ui_text_tabular(SDL_Renderer *r, TTF_Font *f, const char *s, int x, int y,
 	int w, cell, at, k;
 
 	if (!f || !s || !*s) return 0;
+	s = private_drawn(s);
 	/* Whole, for a shot's log: its digits are textures of their own and its
 	 * words go to ui_text a run at a time, so "2h 15m" would be told only as
 	 * "h" and "m" (tools/i18n-shots.py could not see the corner's time) */
@@ -2593,9 +2786,10 @@ static void shadows_free(void)
  * each way by boxes that together spread it as far as three as wide as
  * DS_SHADOW's blur (blur_shadow_fill, at BLUR_UNIT). Three such boxes come
  * close to a Gaussian of half the blur, which is what CSS draws a box-shadow
- * of the same numbers with: the mock in docs/design/mock is CSS, and the
+ * of the same numbers with: the mock in design/mock is CSS, and the
  * shelf should look like it. */
-static bool shadow_make(SDL_Renderer *r, int kind)
+static SDL_Surface *ready_shadow[UI_LIFT_KINDS];
+static SDL_Surface *shadow_pixels(int kind)
 {
 	const blur_kind *bk = &BLUR_KIND[lift[kind].shadow];
 	const blur_shadow size = blur_shadow_size(bk->blur, bk->radius, BLUR_UNIT);
@@ -2619,16 +2813,21 @@ static bool shadow_make(SDL_Renderer *r, int kind)
 			row[x] = (Uint32)(v * 255.0f + 0.5f) << 24 | 0x00FFFFFFu;
 		}
 	}
-	shadow[kind].tex = SDL_CreateTextureFromSurface(r, s);
+out:
+	free(line);
+	free(a);
+	return s;
+}
+static bool shadow_make(SDL_Renderer *r, int kind)
+{
+	const blur_kind *bk = &BLUR_KIND[lift[kind].shadow];
+
+	shadow[kind].tex = take_pixels(r, &ready_shadow[kind], ready_shadow[kind] ? NULL : shadow_pixels(kind));
 	if (shadow[kind].tex) {
 		SDL_SetTextureBlendMode(shadow[kind].tex, SDL_BLENDMODE_BLEND);
 		SDL_SetTextureScaleMode(shadow[kind].tex, SDL_ScaleModeLinear);
-		shadow[kind].size = size;
+		shadow[kind].size = blur_shadow_size(bk->blur, bk->radius, BLUR_UNIT);
 	}
-out:
-	if (s) SDL_FreeSurface(s);
-	free(line);
-	free(a);
 	return shadow[kind].tex != NULL;
 }
 
@@ -3035,10 +3234,11 @@ void ui_round_rect(SDL_Renderer *r, const SDL_Rect *q, int radius, SDL_Color col
 	SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
 	SDL_SetRenderDrawColor(r, col.r, col.g, col.b, col.a);
 	if (radius > ROUND_MAX) {
+		int dx = radius;
+
 		SDL_RenderFillRect(r, &(SDL_Rect){ q->x, q->y + radius, q->w, q->h - radius * 2 });
 		for (y = 0; y < radius; y++) {
-			int dy = radius - y;
-			int dx = radius - (int)(sqrt((double)(radius * radius - dy * dy)) + 0.5);
+			dx = round_rect_inset(radius, y, dx);
 			SDL_RenderFillRect(r, &(SDL_Rect){ q->x + dx, q->y + y, q->w - dx * 2, 1 });
 			SDL_RenderFillRect(r, &(SDL_Rect){ q->x + dx, q->y + q->h - 1 - y,
 			                                   q->w - dx * 2, 1 });
@@ -3217,7 +3417,7 @@ static TTF_Font *button_letter(bool round, int size)
 
 /* A face's letters: one at the face's size; two (the Pixel 2's SE and ST,
  * a stick's L3) at 5/8 of it, as the model engraves them (1.75 mm to a face
- * letter's 2.8, tools/build-pixel2-model.py) */
+ * letter's 2.8, design/tools/build-pixel2-model.py) */
 static TTF_Font *key_letters(ds_key k, bool round, int size)
 {
 	if (round && k.mark == DS_KEY_MARK_NONE && k.text && k.text[0] && k.text[1])
@@ -3515,47 +3715,58 @@ static void halos_free(void)
 	}
 }
 
+static SDL_Surface *ready_halo[HALOS];
+static SDL_Surface *halo_pixels(int i)
+{
+	const blur_shadow size = blur_shadow_size(BUTTON_HALO_BLUR, halo_radius[i], BLUR_UNIT);
+	const int n = size.n;
+	float *a = malloc((size_t)n * n * sizeof *a), *line = malloc((size_t)n * sizeof *line);
+	SDL_Surface *s = NULL;
+	int x, y;
+
+	if (a && line) {
+		blur_shadow_fill(a, &size, halo_radius[i], line);
+		s = SDL_CreateRGBSurfaceWithFormat(0, n, n, 32, SDL_PIXELFORMAT_ARGB8888);
+	}
+	for (y = 0; s && y < n; y++) {
+		Uint32 *row = (Uint32 *)((Uint8 *)s->pixels + (size_t)y * s->pitch);
+
+		for (x = 0; x < n; x++) {
+			float v = a[(size_t)y * n + x];
+
+			v = v < 0.0f ? 0.0f : (v > 1.0f ? 1.0f : v);
+			row[x] = (Uint32)(v * 255.0f + 0.5f) << 24 | 0x00FFFFFFu;
+		}
+	}
+	free(line);
+	free(a);
+	return s;
+}
 static void halos_make(SDL_Renderer *r)
 {
-	int i, x, y;
+	int i;
 
 	for (i = 0; i < HALOS; i++) {
-		const blur_shadow size = blur_shadow_size(BUTTON_HALO_BLUR, halo_radius[i], BLUR_UNIT);
-		const int n = size.n;
-		float *a, *line;
-		SDL_Surface *s = NULL;
-
 		if (halo[i].tex) continue;
-		a = malloc((size_t)n * n * sizeof *a);
-		line = malloc((size_t)n * sizeof *line);
-		if (a && line) {
-			blur_shadow_fill(a, &size, halo_radius[i], line);
-			s = SDL_CreateRGBSurfaceWithFormat(0, n, n, 32, SDL_PIXELFORMAT_ARGB8888);
-		}
-		if (s) {
-			for (y = 0; y < n; y++) {
-				Uint32 *row = (Uint32 *)((Uint8 *)s->pixels + (size_t)y * s->pitch);
-
-				for (x = 0; x < n; x++) {
-					float v = a[(size_t)y * n + x];
-
-					v = v < 0.0f ? 0.0f : (v > 1.0f ? 1.0f : v);
-					row[x] = (Uint32)(v * 255.0f + 0.5f) << 24 | 0x00FFFFFFu;
-				}
-			}
-			halo[i].tex = SDL_CreateTextureFromSurface(r, s);
-			SDL_FreeSurface(s);
-		}
+		halo[i].tex = take_pixels(r, &ready_halo[i], ready_halo[i] ? NULL : halo_pixels(i));
 		if (halo[i].tex) {
 			SDL_SetTextureBlendMode(halo[i].tex, SDL_BLENDMODE_BLEND);
 			SDL_SetTextureScaleMode(halo[i].tex, SDL_ScaleModeLinear);
-			halo[i].size = size;
+			halo[i].size = blur_shadow_size(BUTTON_HALO_BLUR, halo_radius[i], BLUR_UNIT);
 		} else {
 			fprintf(stderr, "ui: no halo %d for a pressed glyph; drawn without\n", i);
 		}
-		free(line);
-		free(a);
 	}
+}
+/* Before there is a renderer (ui_open) */
+static void pixels_make(void)
+{
+	int i;
+
+	for (i = 0; i < HALOS; i++)
+		if (!halo[i].tex && !ready_halo[i]) ready_halo[i] = halo_pixels(i);
+	for (i = 0; i < UI_LIFT_KINDS; i++)
+		if (lift[i].shadow >= 0 && !shadow[i].tex && !ready_shadow[i]) ready_shadow[i] = shadow_pixels(i);
 }
 
 /* The halo round a shape at (x, y), w x h units, `press` of the way on. */
@@ -3870,8 +4081,24 @@ static void dpad_key(SDL_Renderer *r, float cx, float cy, float size, int arms, 
 	disc_f(r, cx, cy, 7 * k, edge);
 }
 
+static void dpad_draw(SDL_Renderer *r, int cx, int cy, int size, const float arm[UI_DPAD_ARMS],
+                      float scale, float op, int only);
+
 void ui_dpad(SDL_Renderer *r, int cx, int cy, int size, const float arm[UI_DPAD_ARMS],
              float scale, float op)
+{
+	dpad_draw(r, cx, cy, size, arm, scale, op, -1);
+}
+
+void ui_dpad_dir(SDL_Renderer *r, int cx, int cy, int size, int dir)
+{
+	dpad_draw(r, cx, cy, size, NULL, 1.0f, 1.0f, dir);
+}
+
+/* The cross; `only`, when 0 or more, the one arm whose arrow is drawn, none
+ * pressed (ui_dpad_dir) */
+static void dpad_draw(SDL_Renderer *r, int cx, int cy, int size, const float arm[UI_DPAD_ARMS],
+                      float scale, float op, int only)
 {
 	/* Each arm's rect and its arrow's three points, in the cross's 120. */
 	static const float A[UI_DPAD_ARMS][4] = {
@@ -3905,6 +4132,7 @@ void ui_dpad(SDL_Renderer *r, int cx, int cy, int size, const float arm[UI_DPAD_
 		if (q > 0.004f)
 			dpad_rect(r, cx, cy, k, A[i][0], A[i][1], A[i][2], A[i][3], 7,
 			          col_toward(t->raised, t->accent, q));
+		if (only >= 0 && i != only) continue;
 		for (j = 0; j < 3; j++)
 			p[j] = (SDL_FPoint){ cx + (P[i][j * 2] - DPAD_U / 2) * k,
 			                     cy + (P[i][j * 2 + 1] - DPAD_U / 2) * k };
@@ -4120,7 +4348,7 @@ static TTF_Font *card_face_for(card_faces *k, int lang_set, TTF_Font *f,
 {
 	int order[SETS];
 
-	if (!has_cjk(s) || covers(f, s)) return f;
+	if (!needs_other(s) || covers(f, s)) return f;
 	script_order(order, lang_set, s);
 	for (int n = 0; n < SETS; n++) {
 		TTF_Font *g;
@@ -4358,7 +4586,7 @@ static TTF_Font *name_face_for(card_faces *k, int lang_set, int size, const char
 	TTF_Font *f = name_face(k, SET_LATIN, size);
 	int order[SETS];
 
-	if (!f || !has_cjk(s) || covers(f, s)) return f;
+	if (!f || !needs_other(s) || covers(f, s)) return f;
 	script_order(order, lang_set, s);
 	for (int n = 0; n < SETS; n++) {
 		TTF_Font *g;

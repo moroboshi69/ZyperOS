@@ -24,6 +24,11 @@ const char *downloads_menu_value(const char *only, char *out, size_t n);
  * when there is none */
 bool downloads_news(char *l1, size_t n1, char *l2, size_t n2);
 
+/* Online through a phone's USB tethering, its mobile data likely: asks before
+ * what a press is about to download, once for all of it. True to go on, at
+ * once with no phone */
+bool downloads_phone_ok(app *a);
+
 /* A kind out of Download (dl.off.<kind> in the device's database; absent is
  * in): what the page's Download leaves out */
 bool downloads_kind_in(const char *kind);

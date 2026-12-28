@@ -1,28 +1,19 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
-/* Does the screensaver start when it should, end when it should, and never
- * hold the device awake?
+/* The screensaver's own policy, with no SDL and no device.
  *
  *     make check-saver
  *
- * src/saver.h's policy, with no SDL and no device: the delay's ladder, when
- * it starts and what keeps it from starting (a button, music, a long task, a
- * low battery), when it ends on its own, how each clip fades and when the
- * next is asked for, which is picked, and where a cover (clear of both
- * slabs) and a snap (the whole screen) go. The launcher's half - the loop's
- * passes, the daemon, the drawing - is src/main.c's saver_*, looked at in the
- * host shots and the VM.
- *
- * It runs Auto Off's real clock beside the screensaver's, with a loop's
- * passes at 8 ms, to hold the rule the feature is built on: the screensaver
- * starts before Auto Off when its delay is the shorter and never when it is
- * not, and Auto Off fires at its own time whether the screensaver is up or
- * not, because the screensaver does nothing to Auto Off's clock.
+ * src/saver.h: the delay's ladder, the battery it does not come under, how
+ * each clip fades and when the next is asked for, which is picked, and where
+ * a cover (clear of both boxes) and a snap (the whole screen) go. When it
+ * comes and what comes after it are src/putdown.h's (check-putdown). The
+ * launcher's half - the loop's passes, the daemon, the drawing - is
+ * src/saver_screen.c, looked at in the host shots and the VM.
  */
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
 
-#include "../src/idle.h"
 #include "../src/saver.h"
 
 static int failures;
@@ -37,25 +28,8 @@ static int failures;
 		}                                                                     \
 	} while (0)
 
-/* The shelf's loop, run forward at 8 ms a pass with nothing pressed: when the
- * screensaver comes due, and when Auto Off does (-1 for never) */
-static void run(saver_start *sv, idle_clock *ao, unsigned from, unsigned ms, int saver_s,
-                bool held, bool charging, long *saver_at, long *off_at)
-{
-	unsigned t = from, el;
-
-	*saver_at = *off_at = -1;
-	for (el = 0; el < ms; el += 8, t += 8) {
-		if (*off_at < 0 && idle_check(ao, t, false, charging)) *off_at = (long)el;
-		if (*saver_at < 0 && saver_due(sv, t, saver_s, false, held)) *saver_at = (long)el;
-	}
-}
-
 int main(void)
 {
-	saver_start sv;
-	idle_clock ao;
-	long sa, oa;
 	int i;
 
 	printf("saver: the screensaver's policy\n");
@@ -71,132 +45,10 @@ int main(void)
 	      "a value off the ladder lands on a rung (%d)", saver_step(45, +1));
 	CHECK(SAVER_DEFAULT_S == 60, "a minute to start with");
 
-	/* ---- starting ---- */
-	memset(&sv, 0, sizeof sv);
-	CHECK(!saver_due(&sv, 1000, 60, false, false), "not at the first pass");
-	{
-		unsigned t = 1000;
-		bool fired = false;
-
-		for (i = 0; i < 8000 && !fired; i++, t += 8)
-			fired = saver_due(&sv, t, 60, false, false);
-		CHECK(fired, "starts after a minute with nothing pressed");
-		CHECK(t - 1000 > 59000u && t - 1000 < 62000u, "at a minute (%u ms)", t - 1000);
-	}
-
-	/* a button restarts the countdown */
-	memset(&sv, 0, sizeof sv);
-	{
-		unsigned t = 1000;
-		bool fired = false;
-
-		for (i = 0; i < 6000; i++, t += 8) saver_due(&sv, t, 60, false, false);   /* 48 s */
-		saver_due(&sv, t, 60, true, false);                                         /* a press */
-		t += 8;
-		for (i = 0; i < 6000 && !fired; i++, t += 8)
-			fired = saver_due(&sv, t, 60, false, false);                          /* 48 s more */
-		CHECK(!fired, "a press 48 s in starts the minute again");
-	}
-
-	/* never: delay 0 */
-	memset(&sv, 0, sizeof sv);
-	{
-		unsigned t = 1000;
-		bool fired = false;
-
-		for (i = 0; i < 50000 && !fired; i++, t += 8)
-			fired = saver_due(&sv, t, 0, false, false);
-		CHECK(!fired, "off is never");
-	}
-
-	/* held: music, File Transfer, a long task, a low battery */
-	memset(&sv, 0, sizeof sv);
-	{
-		unsigned t = 1000;
-		bool fired = false;
-
-		for (i = 0; i < 20000 && !fired; i++, t += 8)
-			fired = saver_due(&sv, t, 30, false, true);     /* 160 s held */
-		CHECK(!fired, "never while something holds the device awake");
-		for (i = 0; i < 3000 && !fired; i++, t += 8)
-			fired = saver_due(&sv, t, 30, false, false);
-		CHECK(!fired, "and a fresh 30 s after it ends (not yet at %u ms)", i * 8);
-		for (i = 0; i < 1000 && !fired; i++, t += 8)
-			fired = saver_due(&sv, t, 30, false, false);
-		CHECK(fired, "then it comes");
-	}
-
-	/* a gap restarts it: a menu or a game in between */
-	memset(&sv, 0, sizeof sv);
-	{
-		unsigned t = 1000;
-		bool fired = false;
-
-		for (i = 0; i < 6000; i++, t += 8) saver_due(&sv, t, 60, false, false);   /* 48 s */
-		t += 30000;                                                                /* a game */
-		for (i = 0; i < 5000 && !fired; i++, t += 8)
-			fired = saver_due(&sv, t, 60, false, false);                          /* 40 s */
-		CHECK(!fired, "time away from the shelf does not count");
-	}
-
 	/* ---- the battery ---- */
 	CHECK(saver_low_battery(19, false) && !saver_low_battery(20, false), "under 20 percent on battery is low");
 	CHECK(!saver_low_battery(5, true), "on the cable it is never low");
 	CHECK(!saver_low_battery(-1, false), "an unreadable battery is no reason");
-
-	/* ---- ending on its own ---- */
-	CHECK(saver_must_end(5000, 1000, false, 80, false) == SAVER_GO_ON, "goes on");
-	CHECK(saver_must_end(5000, 1000, true, 80, false) == SAVER_END_HELD, "a task or music ends it");
-	CHECK(saver_must_end(5000, 1000, false, 12, false) == SAVER_END_BATTERY, "a low battery ends it");
-	CHECK(saver_must_end(1000 + SAVER_BATTERY_MAX_MS, 1000, false, 80, false) == SAVER_END_CAP,
-	      "on battery it ends at its cap");
-	CHECK(saver_must_end(1000 + SAVER_BATTERY_MAX_MS - 1, 1000, false, 80, false) == SAVER_GO_ON,
-	      "a moment before it");
-	CHECK(saver_must_end(1000 + 5 * SAVER_BATTERY_MAX_MS, 1000, false, 80, true) == SAVER_GO_ON,
-	      "on the cable it has no cap");
-	CHECK(saver_must_end(0x10u, 0xfffffff0u, false, 80, false) == SAVER_GO_ON, "across the clock's wrap");
-
-	/* spent: it waits for a button */
-	memset(&sv, 0, sizeof sv);
-	{
-		unsigned t = 1000;
-		bool fired = false;
-
-		for (i = 0; i < 8000 && !fired; i++, t += 8) fired = saver_due(&sv, t, 60, false, false);
-		CHECK(fired, "due");
-		saver_spend(&sv);
-		fired = false;
-		for (i = 0; i < 20000 && !fired; i++, t += 8) fired = saver_due(&sv, t, 60, false, false);
-		CHECK(!fired, "spent: not again by itself, however long");
-		saver_due(&sv, t, 60, true, false);
-		t += 8;
-		for (i = 0; i < 8000 && !fired; i++, t += 8) fired = saver_due(&sv, t, 60, false, false);
-		CHECK(fired, "a press ends being spent, and a minute later it comes");
-	}
-
-	/* ---- against Auto Off ---- */
-	/* Auto Off at 2 minutes, the screensaver at 1: the screensaver first */
-	memset(&sv, 0, sizeof sv);
-	ao = (idle_clock){ .seconds = 120 };
-	run(&sv, &ao, 1000, 200000, 60, false, false, &sa, &oa);
-	CHECK(sa > 59000 && sa < 62000, "the screensaver at a minute (%ld)", sa);
-	CHECK(oa > 119000 && oa < 122000, "and Auto Off at two, whatever the screensaver does (%ld)", oa);
-	/* at the same time or longer: Auto Off first, the screensaver never shown on battery */
-	memset(&sv, 0, sizeof sv);
-	ao = (idle_clock){ .seconds = 60 };
-	run(&sv, &ao, 1000, 200000, 120, false, false, &sa, &oa);
-	CHECK(oa > 59000 && oa < 62000 && (sa < 0 || sa > oa),
-	      "a delay longer than Auto Off's never beats it (saver %ld, off %ld)", sa, oa);
-	/* Auto Off never: the screensaver still comes, and nothing ends it but the cap */
-	memset(&sv, 0, sizeof sv);
-	ao = (idle_clock){ .seconds = 0 };
-	run(&sv, &ao, 1000, 100000, 60, false, false, &sa, &oa);
-	CHECK(sa > 59000 && sa < 62000 && oa < 0, "with Auto Off at never the screensaver comes (%ld)", sa);
-	/* on the cable: Auto Off's clock is held, the screensaver's is not */
-	memset(&sv, 0, sizeof sv);
-	ao = (idle_clock){ .seconds = 120 };
-	run(&sv, &ao, 1000, 200000, 60, false, true, &sa, &oa);
-	CHECK(sa > 59000 && sa < 62000 && oa < 0, "on the cable it comes, and Auto Off waits (%ld, %ld)", sa, oa);
 
 	/* ---- a clip's life ---- */
 	{
@@ -277,10 +129,10 @@ int main(void)
 		}
 	}
 
-	/* Where a cover goes (saver_art_place): clear of both slabs by the gap,
+	/* Where a cover goes (saver_art_place): clear of the boxes by the gap,
 	 * on the screen, in its own shape, in the middle of the width, for a
 	 * tall, a wide and a square cover, the shapes of the snaps, a thin one of
-	 * each way, and a slab of each width */
+	 * each way, and a box of each width */
 	{
 		static const int shapes[][2] = { { 300, 420 }, { 420, 236 }, { 320, 320 }, { 640, 480 },
 		                                 { 640, 360 }, { 256, 384 }, { 1, 900 }, { 900, 1 } };
@@ -288,18 +140,20 @@ int main(void)
 
 		for (size_t s = 0; s < sizeof shapes / sizeof shapes[0]; s++)
 			for (size_t g = 0; g < 3; g++)
-				for (size_t k = 0; k < 3; k++) {
+				for (size_t k = 0; k < 6; k++) {
+					/* with the time at the top left, and without it */
+					saver_rect time = { 48, 48, k < 3 ? 0 : 300, 112 }, tt = { 36, 36, 324, 136 };
 					saver_rect game = { 48, 768 - 48 - 134, game_w[g], 134 };
-					saver_rect keys = { 1024 - 48 - keys_w[k], 48, keys_w[k], 112 };
+					saver_rect keys = { 1024 - 48 - keys_w[k % 3], 48, keys_w[k % 3], 112 };
 					saver_rect gg = { game.x - 12, game.y - 12, game.w + 24, game.h + 24 };
 					saver_rect kk = { keys.x - 12, keys.y - 12, keys.w + 24, keys.h + 24 };
-					saver_rect at = saver_art_place(1024, 768, game, keys, 12, shapes[s][0], shapes[s][1],
+					saver_rect at = saver_art_place(1024, 768, game, keys, time, 12, shapes[s][0], shapes[s][1],
 					                                1.34f);
 					float want = (float)shapes[s][0] / shapes[s][1];
 
 					CHECK(at.w > 0 && at.h > 0, "a %dx%d cover has a place", shapes[s][0], shapes[s][1]);
-					CHECK(!saver_rect_meet(at, gg) && !saver_rect_meet(at, kk),
-					      "a %dx%d cover clear of the slabs (%.0f,%.0f %.0fx%.0f)",
+					CHECK(!saver_rect_meet(at, gg) && !saver_rect_meet(at, kk) && (k < 3 || !saver_rect_meet(at, tt)),
+					      "a %dx%d cover clear of the boxes (%.0f,%.0f %.0fx%.0f)",
 					      shapes[s][0], shapes[s][1], at.x, at.y, at.w, at.h);
 					CHECK(at.x >= -0.01f && at.y >= -0.01f && at.x + at.w <= 1024.01f && at.y + at.h <= 768.01f,
 					      "a %dx%d cover on the screen", shapes[s][0], shapes[s][1]);
@@ -311,13 +165,13 @@ int main(void)
 		/* a cover is not blown up past a third more */
 		{
 			saver_rect game = { 48, 586, 400, 134 }, keys = { 650, 48, 326, 112 };
-			saver_rect c = saver_art_place(1024, 768, game, keys, 12, 64, 64, 1.34f);
+			saver_rect c = saver_art_place(1024, 768, game, keys, (saver_rect){ 0 }, 12, 64, 64, 1.34f);
 
 			CHECK(c.w <= 64 * 1.34f + 0.01f, "a small cover at most a third larger (%.1f)", c.w);
 		}
 	}
 
-	/* A snap over the whole screen (saver_fit), the slabs over it, as before
+	/* A snap over the whole screen (saver_fit), the boxes over it, as before
 	 * 2026-11-23: the full width or the full height, in its own shape, in the
 	 * middle both ways, on the 4:3 screen and the Smart Pro's wide one */
 	{

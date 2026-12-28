@@ -1,0 +1,191 @@
+# The free games a new card comes with (src/starter.c): the home's last card
+# that says how to add your own, the page behind it, and Storage's row.
+
+[starter.add]
+note = The home's last card, after MP4, while a new card's free games are the only games: under its picture, and the heading of the page it opens. Short: about 16 characters
+en = Add your games
+zh-Hans = 添加游戏
+es = Añadir juegos
+pt-BR = Adicionar jogos
+fr = Ajouter des jeux
+de = Spiele hinzufügen
+ja = ゲームを追加
+it = Aggiungi giochi
+vi = Thêm trò chơi
+ko = 게임 추가
+ru = Добавьте игры
+
+[starter.from]
+note = Under Add your games on the home, where a system's count of games is
+en = From a computer or a phone
+zh-Hans = 从电脑或手机
+es = Desde una computadora o un celular
+pt-BR = Pelo computador ou pelo celular
+fr = Depuis un ordinateur ou un téléphone
+de = Per Computer oder Handy
+ja = パソコンかスマホから
+it = Da un computer o da un telefono
+vi = Từ máy tính hoặc điện thoại
+ko = PC나 휴대폰에서
+ru = С компьютера или телефона
+
+[starter.from_page]
+note = The line under the page's heading (Add your games, Now add your own): the two cards below are the ways
+en = From a computer or a phone.
+zh-Hans = 可以从电脑或手机添加。
+es = Desde una computadora o un celular.
+pt-BR = Pelo computador ou pelo celular.
+fr = Depuis un ordinateur ou un téléphone.
+de = Per Computer oder Handy.
+ja = パソコンかスマホから追加できます。
+it = Da un computer o da un telefono.
+vi = Từ máy tính hoặc điện thoại.
+ko = PC나 휴대폰에서 추가할 수 있습니다.
+ru = С компьютера или телефона.
+
+[starter.show]
+note = What A does on Add your games, where a system says Open games: opens the page with the two ways
+en = Show me how
+zh-Hans = 查看方法
+es = Ver cómo
+pt-BR = Ver como
+fr = Voir comment
+de = So geht's
+ja = 方法を見る
+it = Mostrami come
+vi = Xem cách làm
+ko = 방법 보기
+ru = Как это сделать
+
+[starter.now]
+note = The page's heading after the first free game the card came with was played, once: the player's own games are next
+en = Now add your own
+zh-Hans = 现在添加你自己的游戏
+es = Ahora añade los tuyos
+pt-BR = Agora adicione os seus
+fr = Ajoutez les vôtres
+de = Jetzt deine eigenen
+ja = 次は自分のゲームを追加
+it = Ora aggiungi i tuoi
+vi = Giờ thêm game của bạn
+ko = 이제 내 게임을 추가하세요
+ru = Теперь добавьте свои
+
+[starter.by]
+note = A row of a game's Details, only for a free game the card came with; its value is who made it ("Evan Bowman")
+en = Free Game By
+zh-Hans = 免费游戏作者
+es = Juego gratis de
+pt-BR = Jogo grátis de
+fr = Jeu gratuit de
+de = Gratis-Spiel von
+ja = 無料ゲームの作者
+it = Gioco gratis di
+vi = Trò chơi miễn phí của
+ko = 무료 게임 제작자
+ru = Бесплатная игра от
+
+[starter.license]
+note = A row of a game's Details, only for a free game the card came with, under starter.by; its value is the license's own name ("GPL-3.0"), and A opens its notice, which is in English
+en = License
+zh-Hans = 许可证
+es = Licencia
+pt-BR = Licença
+fr = Licence
+de = Lizenz
+ja = ライセンス
+it = Licenza
+vi = Giấy phép
+ko = 라이선스
+ru = Лицензия
+
+[starter.row]
+note = MENU > Storage's last row: every free game the card came with, deleted together. Also the heading of what it says after
+en = Free Games
+zh-Hans = 免费游戏
+es = Juegos gratis
+pt-BR = Jogos grátis
+fr = Jeux gratuits
+de = Gratis-Spiele
+ja = 無料ゲーム
+it = Giochi gratis
+vi = Trò chơi miễn phí
+ko = 무료 게임
+ru = Бесплатные игры
+
+[starter.row_caption]
+note = Under Free Games in Storage; %d is how many are on the card
+en.one = %d game that came with the card
+en.other = %d games that came with the card
+zh-Hans = 卡中自带的 %d 款游戏
+es.one = %d juego que venía con la tarjeta
+es.other = %d juegos que venían con la tarjeta
+pt-BR.one = %d jogo que veio com o cartão
+pt-BR.other = %d jogos que vieram com o cartão
+fr.one = %d jeu fourni avec la carte
+fr.other = %d jeux fournis avec la carte
+de.one = %d Spiel, das auf der Karte dabei war
+de.other = %d Spiele, die auf der Karte dabei waren
+ja = カードに最初から入っている %d 本
+it.one = %d gioco già presente sulla scheda
+it.other = %d giochi già presenti sulla scheda
+vi = %d trò chơi có sẵn trên thẻ
+ko = 카드에 들어 있던 게임 %d개
+ru.one = Игр из комплекта карты: %d
+ru.other = Игр из комплекта карты: %d
+
+[starter.delete_heading]
+note = The question's heading, Storage's Free Games
+en = Delete Free Games
+zh-Hans = 删除免费游戏
+es = Borrar juegos gratis
+pt-BR = Apagar jogos grátis
+fr = Supprimer les jeux gratuits
+de = Gratis-Spiele löschen
+ja = 無料ゲームを削除
+it = Elimina giochi gratis
+vi = Xóa trò chơi miễn phí
+ko = 무료 게임 삭제
+ru = Удалить бесплатные игры
+
+[starter.delete_ask]
+note = The question over Cancel and Delete; %d is how many. Wraps to about four lines
+en.one = Delete the %d free game? Its saves go too. Your own games stay. This cannot be undone.
+en.other = Delete the %d free games? Their saves go too. Your own games stay. This cannot be undone.
+zh-Hans = 要删除这 %d 款免费游戏吗？它们的存档也会一并删除。你自己的游戏会保留。此操作无法撤销。
+es.one = ¿Borrar el %d juego gratis? Sus partidas guardadas se borran con él. Tus juegos se quedan. No se puede deshacer.
+es.other = ¿Borrar los %d juegos gratis? Sus partidas guardadas se borran con ellos. Tus juegos se quedan. No se puede deshacer.
+pt-BR.one = Apagar o %d jogo grátis? Os saves dele vão junto. Os seus jogos ficam. Não é possível desfazer.
+pt-BR.other = Apagar os %d jogos grátis? Os saves deles vão junto. Os seus jogos ficam. Não é possível desfazer.
+fr.one = Supprimer le %d jeu gratuit\u00a0? Ses sauvegardes partent avec lui. Vos jeux restent. Impossible d'annuler.
+fr.other = Supprimer les %d jeux gratuits\u00a0? Leurs sauvegardes partent avec eux. Vos jeux restent. Impossible d'annuler.
+de.one = Das %d Gratis-Spiel löschen? Seine Spielstände werden mitgelöscht. Deine eigenen Spiele bleiben. Das lässt sich nicht rückgängig machen.
+de.other = Die %d Gratis-Spiele löschen? Ihre Spielstände werden mitgelöscht. Deine eigenen Spiele bleiben. Das lässt sich nicht rückgängig machen.
+ja = 無料ゲーム %d 本を削除しますか？セーブデータも削除されます。自分のゲームは残ります。元に戻せません。
+it.one = Eliminare il %d gioco gratis? I suoi salvataggi se ne vanno con lui. I tuoi giochi restano. Non si può annullare.
+it.other = Eliminare i %d giochi gratis? I loro salvataggi se ne vanno con loro. I tuoi giochi restano. Non si può annullare.
+vi = Xóa %d trò chơi miễn phí? Bản lưu của chúng cũng bị xóa. Trò chơi của bạn vẫn còn. Không thể hoàn tác.
+ko = 무료 게임 %d개를 삭제할까요? 저장 데이터도 삭제됩니다. 내 게임은 유지됩니다. 되돌릴 수 없습니다.
+ru.one = Удалить бесплатную игру (%d)? Её сохранения тоже удалятся. Ваши игры останутся. Это нельзя отменить.
+ru.other = Удалить бесплатные игры (%d)? Их сохранения тоже удалятся. Ваши игры останутся. Это нельзя отменить.
+
+[starter.delete_ask_sync]
+note = The same question while Sync is on: the saves stay, here and on the other devices; %d is how many
+en.one = Delete the %d free game? Its saves stay, here and on your other devices. Your own games stay too.
+en.other = Delete the %d free games? Their saves stay, here and on your other devices. Your own games stay too.
+zh-Hans = 要删除这 %d 款免费游戏吗？它们的存档会保留在此设备和其他设备上。你自己的游戏也会保留。
+es.one = ¿Borrar el %d juego gratis? Sus partidas guardadas se quedan, aquí y en tus otros dispositivos. Tus juegos también.
+es.other = ¿Borrar los %d juegos gratis? Sus partidas guardadas se quedan, aquí y en tus otros dispositivos. Tus juegos también.
+pt-BR.one = Apagar o %d jogo grátis? Os saves dele ficam, aqui e nos seus outros aparelhos. Os seus jogos também ficam.
+pt-BR.other = Apagar os %d jogos grátis? Os saves deles ficam, aqui e nos seus outros aparelhos. Os seus jogos também ficam.
+fr.one = Supprimer le %d jeu gratuit\u00a0? Ses sauvegardes restent, ici et sur vos autres appareils. Vos jeux restent aussi.
+fr.other = Supprimer les %d jeux gratuits\u00a0? Leurs sauvegardes restent, ici et sur vos autres appareils. Vos jeux restent aussi.
+de.one = Das %d Gratis-Spiel löschen? Seine Spielstände bleiben, hier und auf deinen anderen Geräten. Deine eigenen Spiele bleiben auch.
+de.other = Die %d Gratis-Spiele löschen? Ihre Spielstände bleiben, hier und auf deinen anderen Geräten. Deine eigenen Spiele bleiben auch.
+ja = 無料ゲーム %d 本を削除しますか？セーブデータはこの端末とほかの端末に残ります。自分のゲームも残ります。
+it.one = Eliminare il %d gioco gratis? I suoi salvataggi restano, qui e sugli altri dispositivi. Restano anche i tuoi giochi.
+it.other = Eliminare i %d giochi gratis? I loro salvataggi restano, qui e sugli altri dispositivi. Restano anche i tuoi giochi.
+vi = Xóa %d trò chơi miễn phí? Bản lưu của chúng vẫn còn, ở đây và trên các thiết bị khác. Trò chơi của bạn cũng vẫn còn.
+ko = 무료 게임 %d개를 삭제할까요? 저장 데이터는 이 기기와 다른 기기에 남습니다. 내 게임도 유지됩니다.
+ru.one = Удалить бесплатную игру (%d)? Её сохранения останутся здесь и на других ваших устройствах. Ваши игры тоже останутся.
+ru.other = Удалить бесплатные игры (%d)? Их сохранения останутся здесь и на других ваших устройствах. Ваши игры тоже останутся.

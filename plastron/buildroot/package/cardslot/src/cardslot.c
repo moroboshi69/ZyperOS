@@ -137,6 +137,9 @@ static int fsck_start(const cs_part *p, bool repair)
 	const char *opt = repair ? cs_fsck_repair_opt(p->fs.fs) : cs_fsck_opt(p->fs.fs);
 	pid_t pid;
 
+	/* this run's output alone: a new file, so that of a stopped check still
+	 * ending, or of the run before, is never read as this one's */
+	unlink(CHECK_OUT);
 	pid = fork();
 	if (pid < 0) {
 		say("fork: %s", strerror(errno));
@@ -179,6 +182,60 @@ static int op_repair_start(void *ctx, const cs_part *p)
 	return fsck_start(p, true);
 }
 
+static bool op_repair_changed(void *ctx)
+{
+	char text[4096];   /* the last lines say it */
+	ssize_t n = -1;
+	int fd = open(CHECK_OUT, O_RDONLY | O_CLOEXEC);
+
+	(void)ctx;
+	if (fd < 0) return false;
+	if (lseek(fd, -(off_t)(sizeof text - 1), SEEK_END) >= 0 || lseek(fd, 0, SEEK_SET) == 0)
+		n = read(fd, text, sizeof text - 1);
+	close(fd);
+	if (n <= 0) return false;
+	text[n] = 0;
+	return cs_repair_changed(text);
+}
+
+static int op_check_read(void *ctx, const cs_part *p)
+{
+	char text[512];
+	ssize_t n;
+	int fd = open(CHECK_OUT, O_RDONLY | O_CLOEXEC);
+
+	(void)ctx;
+	if (fd < 0) return CS_UNKNOWN;
+	n = read(fd, text, sizeof text - 1);
+	close(fd);
+	if (n <= 0) return CS_UNKNOWN;
+	/* a clean card's output is two short lines: what fills this is not one,
+	 * and its start still names the faults */
+	text[n] = 0;
+	return cs_check_read(text, p->dev);
+}
+
+static int op_mark_off(void *ctx, const cs_part *p)
+{
+	uint8_t sector[512];
+	int err = 0, fd = open(p->dev, O_RDWR | O_CLOEXEC);
+	ssize_t n;
+
+	(void)ctx;
+	if (fd < 0) return errno;
+	errno = 0;
+	n = pread(fd, sector, sizeof sector, 0);
+	if (n != (ssize_t)sizeof sector) err = errno ? errno : EIO;
+	else if (!cs_mark_clear(sector, p->fs.serial)) err = ENODEV;   /* not the card that was checked */
+	else {
+		errno = 0;
+		n = pwrite(fd, sector, sizeof sector, 0);
+		if (n != (ssize_t)sizeof sector || fsync(fd)) err = errno ? errno : EIO;
+	}
+	if (close(fd) && !err) err = errno;
+	return err;
+}
+
 static void op_check_stop(void *ctx, int pid)
 {
 	(void)ctx;
@@ -188,7 +245,7 @@ static void op_check_stop(void *ctx, int pid)
 static int op_mount(void *ctx, const cs_part *p)
 {
 	(void)ctx;
-	if (mount(p->dev, CS_MOUNT, p->fs.fs, MS_NOATIME | MS_NODEV | MS_NOSUID | MS_NOEXEC, cs_mount_data(p->fs.fs)) < 0)
+	if (mount(p->dev, CS_MOUNT, p->fs.fs, MS_NOATIME | MS_NODEV | MS_NOSUID, cs_mount_data(p->fs.fs)) < 0)
 		return errno;
 	return 0;
 }
@@ -227,6 +284,7 @@ static void op_log(void *ctx, const char *line)
 
 static const cs_ops g_ops = {
 	.find = op_find, .check_start = op_check_start, .repair_start = op_repair_start, .check_stop = op_check_stop,
+	.repair_changed = op_repair_changed, .check_read = op_check_read, .mark_off = op_mark_off,
 	.mount = op_mount, .umount = op_umount, .write = op_write,
 	.now_ms = op_now_ms, .log = op_log,
 };
@@ -299,10 +357,11 @@ static cs_machine g_m;
 
 static bool present(void)
 {
-	char path[128];
+	char sys[128], dev[64];
 
-	snprintf(path, sizeof path, "/sys/class/block/%s", g_cfg.disk);
-	return !access(path, F_OK);
+	snprintf(sys, sizeof sys, "/sys/class/block/%s", g_cfg.disk);
+	snprintf(dev, sizeof dev, "/dev/%s", g_cfg.disk);
+	return cs_disk_there(sys, dev);
 }
 
 static void uevents(int nl)

@@ -335,6 +335,16 @@ uint32_t games_draw(games_row *row,SDL_Renderer *r,const games_info *info,
          * favorite. Scaled with the cover as games_cover_rect scales it, and
          * fading as the snap mark does when the snap takes the cover's place,
          * so it never sits over the video. */
+        /* Its system's pill there instead, on All Games (DESIGN.md
+         * 11.88), at the turned corner the same way */
+        if(info->label_of && k<1 && info->label_of(ctx,slots[i].item)) {
+            const char *lab=info->label_of(ctx,slots[i].item);
+            if(turned) {
+                float in=AB_INSET*pose.scale,bx,by,bk;
+                cover_point(&pose,-pose.hw+in,-pose.hh+in,&bx,&by,&bk);
+                ab_pill_draw(r,lab,bx,by,pose.scale*bk,a);
+            } else ab_pill_draw_at(r,lab,dst.x,dst.y,pose.scale,(Uint8)lroundf(a*(1-k)));
+        }
         if(info->badge_of && k<1) {
             int kind=info->badge_of(ctx,slots[i].item);
             if(kind!=AB_NONE && turned) {
@@ -401,7 +411,7 @@ uint32_t games_draw(games_row *row,SDL_Renderer *r,const games_info *info,
     const char *a_word=info->a_word?info->a_word:
                        T(info->folder>0||info->opens?S_GAMES_OPEN:info->howto?S_PICO8_HOW_TO_ADD:info->install?S_PORTMASTER_INSTALL:
                          info->resumable?S_GAMES_RESUME:S_GAMES_PLAY);
-    int hint_x=SHELF_HINT_X, hint_w=page_hint_width("A",a_word,true), hint_end=sf.keys.x+sf.keys.w;
+    int hint_x=SHELF_HINT_X, hint_w=*a_word?page_hint_width("A",a_word,true):0, hint_end=sf.keys.x+sf.keys.w;
     if(info->count && info->grey && hint_x+hint_w>hint_end) hint_x=hint_end-hint_w;
     const int origin_right=GAMES_ORIGIN_RIGHT-(SHELF_HINT_X-hint_x);
     int tx=sf.title.x,tw=hint_x-SHELF_TITLE_END-sf.title.x;
@@ -456,7 +466,7 @@ uint32_t games_draw(games_row *row,SDL_Renderer *r,const games_info *info,
     if(games_line[0]) x=meta_part(r,chrome,games_line,x,my);
     if(info->install||info->howto) x=meta_part(r,chrome,T(S_PORTMASTER_NOT_INSTALLED),x,my);
     /* Firmware it cannot start without, in **warning**: what A would say */
-    if(info->needs && *info->needs) x=meta_part_in(r,chrome,info->needs,x,my,ui_col(theme()->warning,255));
+    if(info->needs && *info->needs) x=meta_part_in(r,chrome,info->needs,x,my,ui_col(info->needs_ink?theme()->accent_ink:theme()->warning,255));
     if(info->played && *info->played) {
         char text[64]; snprintf(text,sizeof text,T(S_GAMES_PLAYED),info->played);
         x=meta_part(r,chrome,text,x,my);
@@ -467,7 +477,7 @@ uint32_t games_draw(games_row *row,SDL_Renderer *r,const games_info *info,
     }
     /* and how many of its cheats are on (DESIGN.md 11.66), last */
     if(info->cheats && *info->cheats) meta_part(r,chrome,info->cheats,x,my);
-    if(info->count) page_hint(r,"A",a_word,hint_x,GAMES_TITLE_Y+SHELF_HINT_DY,true,false);
+    if(info->count && *a_word) page_hint(r,"A",a_word,hint_x,GAMES_TITLE_Y+SHELF_HINT_DY,true,false);
     /* The foot, spread from B at the left to X at the right (DESIGN.md
      * 11.4): START turns the shelf into the grid, the next View (11.47) */
     key_hint foot[4]; int nf=0;

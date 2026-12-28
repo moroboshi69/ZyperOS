@@ -10,7 +10,8 @@ MESA3D_PX2_SITE = https://archive.mesa3d.org
 MESA3D_PX2_LICENSE = MIT, SGI, Khronos
 MESA3D_PX2_LICENSE_FILES = docs/license.rst
 MESA3D_PX2_INSTALL_STAGING = YES
-MESA3D_PX2_PROVIDES = libegl libgles libgbm
+# EGL and OpenGL ES are libglvnd's where it is in the image (below)
+MESA3D_PX2_PROVIDES = libgbm $(if $(BR2_PACKAGE_LIBGLVND),,libegl libgles)
 
 # host-mesa3d-px2: Panfrost's own GPU programs (libpan: blits, clears,
 # indirect draws), written in OpenCL C, are compiled while Mesa builds, by
@@ -31,7 +32,8 @@ MESA3D_PX2_DEPENDENCIES = \
 	zlib
 
 # Panfrost only (kmsro, which pairs it with the Rockchip display, comes with
-# it), and llvmpipe beside it in QEMU's image (Config.in). OpenGL ES 1.1,
+# it), and llvmpipe beside it in QEMU's image (Config.in); PanVK, Mesa's
+# Vulkan, in the images that ask for it (Config.in, its PANVK). OpenGL ES 1.1,
 # OpenGL ES 2.0 to 3.1 and desktop GL, all through EGL (no GLX). No X11 or
 # Wayland: everything draws straight to the display. The shader cache stays,
 # so GL starts faster after the first time a program runs; xmlconfig
@@ -47,14 +49,13 @@ MESA3D_PX2_DEPENDENCIES = \
 MESA3D_PX2_CONF_OPTS = \
 	-Dplatforms= \
 	-Dgallium-drivers=panfrost$(if $(BR2_PACKAGE_MESA3D_PX2_LLVMPIPE),$(comma)llvmpipe) \
-	-Dvulkan-drivers= \
+	-Dvulkan-drivers=$(if $(BR2_PACKAGE_MESA3D_PX2_PANVK),panfrost) \
 	-Degl=enabled \
 	-Dgbm=enabled \
 	-Dgles1=enabled \
 	-Dgles2=enabled \
 	-Dopengl=true \
 	-Dglx=disabled \
-	-Dglvnd=disabled \
 	-Dshader-cache=enabled \
 	-Dxmlconfig=disabled \
 	-Dexpat=enabled \
@@ -76,6 +77,25 @@ MESA3D_PX2_CONF_OPTS = \
 	-Dbuild-tests=false \
 	-Dhtml-docs=disabled
 
+# Desktop OpenGL needs a library a program can load: SDL, asked for an OpenGL
+# context, loads libGL.so.1 or else libOpenGL.so.0 (its SDL_egl.c), and
+# Mesa builds neither with no GLX: its libGL is GLX's. libglvnd's
+# libOpenGL.so.0 is desktop GL with no GLX, and libglvnd's libEGL, libGLES*
+# and libOpenGL send each call to the vendor whose EGL made the context
+# current: Mesa's, as libEGL_mesa.so.0 and its 50_mesa.json in
+# /usr/share/glvnd/egl_vendor.d. Without libOpenGL, SDL2's KMSDRM window
+# fell back to an OpenGL ES 2.0 context, and a port that had asked for
+# desktop GL got ES. As Buildroot's own mesa3d does with libglvnd: Mesa
+# then builds no libGLES* and no GL headers of its own, libglvnd's
+# libGLESv1_CM and libGLESv2 standing in for them, and libglvnd's libGL.so.1
+# would need GLX, so X11 (BR2_PACKAGE_LIBGLVND_DISPATCH_GL).
+ifeq ($(BR2_PACKAGE_LIBGLVND),y)
+MESA3D_PX2_DEPENDENCIES += libglvnd
+MESA3D_PX2_CONF_OPTS += -Dglvnd=enabled
+else
+MESA3D_PX2_CONF_OPTS += -Dglvnd=disabled
+endif
+
 # LLVM only for llvmpipe, as Buildroot's own mesa3d takes it; otherwise
 # turned off, so meson never goes looking for an llvm-config
 ifeq ($(BR2_PACKAGE_MESA3D_PX2_LLVMPIPE),y)
@@ -84,6 +104,15 @@ MESA3D_PX2_MESON_EXTRA_BINARIES += llvm-config='$(STAGING_DIR)/usr/bin/llvm-conf
 MESA3D_PX2_CONF_OPTS += -Dllvm=enabled -Dcpp_rtti=$(if $(BR2_PACKAGE_LLVM_RTTI),true,false)
 else
 MESA3D_PX2_CONF_OPTS += -Dllvm=disabled
+# The C++ library linked in, so the driver asks for no libstdc++.so.6. A port
+# that brings its own old one puts it first in the library path, and the
+# loader then refused the driver ("GLIBCXX_3.4.29 not found (required by
+# libgallium)"): Dead Space, Modern Combat 3, Real Racing 3 and Trial Xtreme 3
+# had no OpenGL on 1.1.2. The driver speaks C with everything around it, so
+# the two copies never meet. Not with LLVM, whose library speaks C++ with
+# the driver: both must use the one libstdc++.so.6.
+# scripts/ports-own-cxx.py holds a built image to it.
+MESA3D_PX2_LDFLAGS = $(TARGET_LDFLAGS) -static-libstdc++
 endif
 
 # The build machine's three programs alone: no driver, no API, Panfrost's

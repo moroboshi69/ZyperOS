@@ -95,7 +95,17 @@ grep -q 'gpios = <&gpio2 RK_PB5 GPIO_ACTIVE_HIGH>;' "$L" && grep -q 'color = <LE
 	grep -q 'function = LED_FUNCTION_STATUS;' "$L" && grep -q 'default-state = "off";' "$L" &&
 	ok "the light: gpio2 PB5 active high, red:status, green from the probe" ||
 	bad "ZyperOS's tree has no red:status LED on <&gpio2 RK_PB5 GPIO_ACTIVE_HIGH>, off at the probe"
+# Its colours on its node, in the words two stock trees give them
+# (R36S-V22 2534, R36S-V30 2603: led-high-color, led-low-color), which the
+# launcher (LED Lights' Color) and the gauge read: red high; low green on
+# some boards and blue on others, so both here, and a board's zy_light=
+# overlay names its own (make check-r36s-boards). Only this LED names them.
+grep -q 'led-high-color = "red";' "$L" && grep -q 'led-low-color = "green", "blue";' "$L" &&
+	ok "its colours on its node: red high, green or blue low (LED Lights' Color)" ||
+	bad "ZyperOS's tree's light does not name led-high-color \"red\" and led-low-color \"green\", \"blue\""
 rm -f "$L"
+[ "$(code "$Z" | grep -c 'led-low-color')" = 1 ] && [ "$(code "$Z" | grep -c 'led-high-color')" = 1 ] ||
+	bad "ZyperOS's tree names the light's colours on more than its one LED"
 code "$R" | grep -q 'leds: gpio-leds {' &&
 	ok "ROCKNIX's tree has the gpio-leds node (&leds) that ZyperOS's tree adds to" ||
 	bad "ROCKNIX's tree has no leds: gpio-leds for ZyperOS's tree to add to"
@@ -121,6 +131,9 @@ grep -qx "CHARGER=$DC" "$G" &&
 	code "$Z" | grep -q 'dc-charger {' &&
 	ok "the gauge's charger is the DC port's dc-charger, as the launcher's and lastoff's" ||
 	bad "board/r36s's etc/default/gauge does not say CHARGER=$DC, the dc-charger the launcher and lastoff read"
+grep -qx 'CHARGER_TOO=/sys/class/power_supply/rk817-charger/online' "$G" &&
+	ok "and the RK817's own input too, which a Y3506 charges through" ||
+	bad "board/r36s's etc/default/gauge does not name the RK817's input (CHARGER_TOO): a Y3506's light shows no charge"
 grep -q 'DC_CHARGING' "$G" plastron/buildroot/package/gauge/src/gauge.c &&
 	bad "the gauge still takes the battery's \"Charging\" for the cable (DC_CHARGING): it says so only with the RK817's own input in"
 grep -q '^FRAME' "$G" && bad "the R36S's gauge file names a frame of LEDs too"
@@ -134,7 +147,7 @@ grep -q '^#define PKDEV_LEVELS_H[[:space:]]*"device/r36s_levels.h"' "$K" &&
 	grep -q '^#define PKDEV_JACK[[:space:]]*0' "$K" &&
 	grep -q "^#define PKDEV_DC_ONLINE[[:space:]]*\"$DC\"" "$K" &&
 	grep -q '^#include "pkdev_pixel2.c"' "$K" &&
-	grep -q 'px2_gain_raw(vol, PKDEV_JACK && jack)' tools/pkdev_pixel2.c &&
+	grep -q 'px2_gain_raw(quiet ? 0 : vol, PKDEV_JACK && jack)' tools/pkdev_pixel2.c &&
 	ok "portkeys over a port: the R36S's levels, no jack, the DC port's charger (tools/pkdev_r36s.c)" ||
 	bad "tools/pkdev_r36s.c does not give portkeys the R36S's levels, RK_JACK 0's speaker window and $DC"
 

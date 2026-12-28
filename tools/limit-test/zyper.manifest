@@ -1,0 +1,15 @@
+zyper-pack 1
+id limit-test
+name Limit Test
+by ZyperOS
+kind tools
+what Test of an app's limit
+line Shows that an app cannot fill the handheld with programs.
+version 1.0.0
+build 1
+api 1
+runtime native
+exec bin/aarch64/limit-test
+license MIT
+source https://github.com/tarikbc/ZyperOS
+control a Starts and goes on

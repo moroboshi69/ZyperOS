@@ -18,7 +18,6 @@
 #include <stdio.h>
 
 #include "../src/idle.h"
-#include "../src/chargedark.h"
 
 static int failures;
 
@@ -157,56 +156,19 @@ int main(void)
 		      "never fired across the wrap");
 	}
 
-	/* On the charger, the same time darkens the shelf instead (chargedark.h):
-	 * only on the cable, from the plug, held by music, woken by a button or
-	 * by the cable coming out, and never with Auto Off at never. */
-	printf("  on the charger, the screen goes dark instead:\n");
+	/* The home asks with 0 on every pass, for hours; a menu opened from it
+	 * asks with Auto Off's time a moment later, and has the whole of it */
+	printf("  a menu opened from a home left alone has a whole countdown:\n");
 	{
-		charge_dark d = { { 0 } };
+		idle_clock c = { .seconds = 30 };
 		unsigned t = 1000, k;
-		charge_dark_step st = CHARGE_LIT;
 
-		/* An hour off the cable, untouched: never dark */
-		for (k = 0; k < 3600000 / 8; k++, t += 8)
-			CHECK(charge_dark_poll(&d, 30, t, false, false, false) == CHARGE_LIT,
-			      "went dark off the charger");
-		/* Plugged in: dark 30 s from the plug, not from the last button */
-		for (k = 0; k < 29000 / 8; k++, t += 8)
-			CHECK(charge_dark_poll(&d, 30, t, false, true, false) == CHARGE_LIT,
-			      "went dark before 30 s on the cable");
-		for (k = 0; k < 2000 / 8 && st != CHARGE_GO_DARK; k++, t += 8)
-			st = charge_dark_poll(&d, 30, t, false, true, false);
-		CHECK(st == CHARGE_GO_DARK, "never went dark on the cable");
-		CHECK(charge_dark_poll(&d, 30, t += 100, false, true, false) == CHARGE_DARK,
-		      "did not stay dark");
-		/* A button wakes it, once, and the next dark is a whole 30 s away */
-		CHECK(charge_dark_poll(&d, 30, t += 100, true, true, false) == CHARGE_WAKE,
-		      "a button did not wake it");
-		CHECK(charge_dark_poll(&d, 30, t += 8, false, true, false) == CHARGE_LIT,
-		      "woke but did not stay lit");
-		for (k = 0, st = CHARGE_LIT; k < 29000 / 8 && st == CHARGE_LIT; k++)
-			st = charge_dark_poll(&d, 30, t += 8, false, true, false);
-		CHECK(st == CHARGE_LIT, "dark again before a whole 30 s after waking");
-		for (k = 0; k < 2000 / 8 && st != CHARGE_GO_DARK; k++)
-			st = charge_dark_poll(&d, 30, t += 8, false, true, false);
-		CHECK(st == CHARGE_GO_DARK, "never dark again");
-		/* The cable out wakes it, and off the cable it stays lit */
-		CHECK(charge_dark_poll(&d, 30, t += 100, false, false, false) == CHARGE_WAKE,
-		      "pulling the cable did not light it");
-		for (k = 0; k < 120000 / 8; k++)
-			CHECK(charge_dark_poll(&d, 30, t += 8, false, false, false) == CHARGE_LIT,
-			      "dark off the cable after a wake");
-	}
-	{
-		charge_dark d = { { 0 } };
-		unsigned t = 5000, k;
-
-		for (k = 0; k < 600000 / 8; k++, t += 8)
-			CHECK(charge_dark_poll(&d, 30, t, false, true, true) == CHARGE_LIT,
-			      "went dark while music held the clock");
-		for (k = 0; k < 3600000 / 8; k++, t += 8)
-			CHECK(charge_dark_poll(&d, 0, t, false, true, false) == CHARGE_LIT,
-			      "went dark with Auto Off at never");
+		run(&c, t, 20000, false, false, NULL);
+		c.seconds = 0;
+		for (k = 0, t += 20000; k < 3600000 / 100; k++, t += 100) idle_check(&c, t, false, false);
+		c.seconds = 30;
+		CHECK(!run(&c, t, 29000, false, false, NULL), "a menu powered off early");
+		CHECK(run(&c, t + 29000, 3000, false, false, NULL), "and then never did");
 	}
 
 	if (failures) { printf("\n%d check(s) failed\n", failures); return 1; }

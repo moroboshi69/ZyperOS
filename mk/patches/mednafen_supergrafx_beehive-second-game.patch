@@ -1,0 +1,23 @@
+mednafen_supergrafx_beehive (moroboshi69/beetle-supergrafx-beehive 171ecd7):
+the second game in one run of the core crashed as it began.
+
+The fault is Beetle SuperGrafx's own, which the fork is built on. Each game
+gets sound buffers of its own (LoadCommonPre, mednafen/pce_fast/pce.cpp),
+which get their memory when the first frame says that the sound's rate is a
+new one. The core keeps the last rate it said, from game to game: the second
+game's rate was the same, its buffers got no memory, and the first sound was
+written through a null pointer. A frontend that ends the core with each game,
+as RetroArch does, never sees it; Diatom keeps the core.
+
+The rate is forgotten with the game.
+
+--- a/libretro.cpp
++++ b/libretro.cpp
+@@ -1424,6 +1424,7 @@
+    MDFNMP_Kill();
+ 
+    MDFNGameInfo = NULL;
++   last_sound_rate = 0;   /* its sound buffers went with it */
+ 
+    for (unsigned i = 0; i < CDInterfaces.size(); i++)
+       delete CDInterfaces[i];

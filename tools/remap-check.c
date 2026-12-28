@@ -532,6 +532,35 @@ static void game_copies_system(void)
 	report(ok && back.b[RM_B].to == RT_Y && back.b[RM_R1].to == RT_L1, "game_copies_system");
 }
 
+/* A map2| line's handheld: a layout kept over the map| line reads as it was,
+ * there and on a handheld without two sticks, whichever of them kept it */
+static void two_sticks_keep_old_layouts(void)
+{
+	system_cfg one = sys_of("DOOM", "b:x,x:b", "", false), two = sys_of("DOOM", "b:x,x:b,r1:x,l1:a", "", false);
+	rm_table was, now, t;
+	bool ok;
+
+	snprintf(two.map_one, sizeof two.map_one, "%s", one.map);
+	two.map_two = true;
+	/* Nothing kept: each has its own default */
+	rms_game(&two, "doom.wad", &t);
+	ok = t.b[RM_R1].to == RT_X && t.b[RM_L1].to == RT_A;
+	/* Fire on R1, swapped by the player before the line was there */
+	rms_default(&one, &was);
+	rm_set(&was, &was, RM_R1, (rm_choice){ RT_X, 0 });
+	rms_put(&one, NULL, &was);
+	ok = ok && rms_system(&two, &now) && rm_equal(&now, &was) && now.b[RM_L1].to == RT_L1;
+	/* And one kept with two sticks, read without */
+	rms_default(&two, &was);
+	rm_set(&was, &was, RM_START, (rm_choice){ RT_SELECT, 0 });
+	rms_put(&two, "doom.wad", &was);
+	ok = ok && rms_game(&one, "doom.wad", &now) && rm_equal(&now, &was);
+	/* Back to its own default: nothing is kept */
+	rms_default(&two, &was);
+	rms_put(&two, NULL, &was);
+	report(ok && !db_has(db_lib(), "map.DOOM"), "two_sticks_keep_old_layouts");
+}
+
 static void game_ignores_later_system_change(void)
 {
 	system_cfg s = sys_of("SAT", "", "", false);
@@ -565,9 +594,9 @@ static void stick_default_n64_on_dc_off(void)
 	system_cfg n64 = sys_of("N64", "", "dpad", false), dc = sys_of("DC", "", "dpad", true);
 	system_cfg psp = sys_of("PSP", "", "toggle", false), none = sys_of("NES", "", "", false);
 
-	report(rms_stick_default(&n64) && rms_stick_get(&n64, "mario.z64") &&
-	       !rms_stick_default(&dc) && !rms_stick_get(&dc, "soul.chd") &&
-	       !rms_stick_default(&psp) && !rms_stick_get(&psp, "gow.iso") &&
+	report(rms_stick_default(&n64, NULL) && rms_stick_get(&n64, "mario.z64") &&
+	       !rms_stick_default(&dc, NULL) && !rms_stick_get(&dc, "soul.chd") &&
+	       !rms_stick_default(&psp, NULL) && !rms_stick_get(&psp, "gow.iso") &&
 	       !rms_stick_offered(&none) && !rms_stick_get(&none, "x.nes"),
 	       "stick_default_n64_on_dc_off");
 }
@@ -587,6 +616,26 @@ static void stick_put_default_deletes(void)
 	rms_stick_put(&psp, "a.iso", false);
 	report(ok && !db_has(db_lib(), "stick.PSP.a.iso") && !rms_stick_get(&psp, "a.iso"),
 	       "stick_put_default_deletes");
+}
+
+/* A game played with the d-pad alone starts with the stick off, whatever its
+ * file is called around the name, and a choice of the player's wins */
+static void stick_dpad_games(void)
+{
+	system_cfg n64 = sys_of("N64", "", "dpad", false);
+	const char *k = "Kirby 64 - The Crystal Shards (USA).z64";
+	bool ok;
+
+	snprintf(n64.dpad_games, sizeof n64.dpad_games, "kirby64,mischiefmakers,tetrisphere");
+	ok = !rms_stick_get(&n64, k) && !rms_stick_get(&n64, "Favorites/hoshi_no_KIRBY-64.zip") &&
+	     !rms_stick_get(&n64, "Tetrisphere (Europe).n64") && !rms_stick_get(&n64, "Mischief Makers (USA).z64");
+	ok = ok && rms_stick_get(&n64, "Super Mario 64 (USA).z64") && rms_stick_get(&n64, "Kirby 64/Mario Kart 64.z64") &&
+	     rms_stick_get(&n64, "New Tetris, The (USA).z64") && rms_stick_default(&n64, NULL);
+	rms_stick_put(&n64, k, true);
+	ok = ok && rms_stick_get(&n64, k);
+	rms_stick_put(&n64, k, false);
+	report(ok && !rms_stick_get(&n64, k) && !db_has(db_lib(), "stick.N64.Kirby 64 - The Crystal Shards (USA).z64"),
+	       "stick_dpad_games");
 }
 
 static void run_stick_keys(void)
@@ -774,9 +823,11 @@ static void systems_stick_lines(void)
 		/* the PSP's R2 is Stick On/Off by default (map|PSP|r2:stick) */
 		if (psp) rms_default(psp, &pspd);
 		report(n64 && dc && ps1 && psp &&
-		       rms_stick_default(n64) && !rms_stick_default(dc) && !rms_stick_default(ps1) &&
-		       !rms_stick_default(psp) && rms_stick_offered(psp) &&
+		       rms_stick_default(n64, NULL) && !rms_stick_default(dc, NULL) && !rms_stick_default(ps1, NULL) &&
+		       !rms_stick_default(psp, NULL) && rms_stick_offered(psp) &&
 		       !strcmp(dc->stick, "dpad") && !strcmp(ps1->stick, "plain") &&
+		       !rms_stick_default(n64, "Kirby 64 - The Crystal Shards (USA).z64") &&
+		       rms_stick_default(n64, "Super Mario 64 (USA).z64") &&
 		       pspd.b[RM_R2].to == RM_STICK_TOGGLE && rm_has_stick(&pspd), "systems_stick_lines");
 	}
 }
@@ -795,9 +846,11 @@ static int store_checks(void)
 	game_key_deleted_when_equal_system();
 	system_key_deleted_when_equal_default();
 	game_copies_system();
+	two_sticks_keep_old_layouts();
 	game_ignores_later_system_change();
 	stick_default_n64_on_dc_off();
 	stick_put_default_deletes();
+	stick_dpad_games();
 	run_stick_keys();
 	select_rule_keeps_default();
 	select_rule_puts_default_back();

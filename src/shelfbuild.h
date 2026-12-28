@@ -5,6 +5,7 @@
 /* The shelves, built: the systems with games, Favorites, and MP4's card
  * with its albums; the card read at start and read again (Rescan, File
  * Transfer). Each is described in src/shelfbuild.c. */
+#include "starter.h"
 #include "app.h"
 #include "esmedia.h"
 #include "savedlib.h"
@@ -17,7 +18,8 @@ void rescan_all(app *a);
  * holds them (src/card2_shelf.h): joined, gone, or grey no more. Nothing
  * of the system card is read again: its games are the shelves', taken as
  * they are, and a check of the card running meanwhile still counts. Each
- * shelf's cursor stays on its game. */
+ * shelf's cursor stays on its game. MP4's folders are read again, so it is
+ * what follows an album filed under its artist too. */
 void shelves_card2_rebuild(app *a);
 /* MP4's card alone, at the end of `a`'s systems: for a process with no other
  * shelf (src/mp4hand.h) */
@@ -91,18 +93,26 @@ void system_order_apply(systems_cfg *s);
  * ZyperOS has the installer and PortMaster is not on the card, as the last
  * scan or pm_offer_refresh found, so A on the shelf's PortMaster opens the
  * page that installs it. pm_on_card: PortMaster whole in that Ports folder,
- * its program and its script, asked of the card now. pm_is_offer: whether
+ * its program and its script, asked of the card now. pm_runs_ports: whether
+ * that folder has what ports run on, its entry's script there or not.
+ * pm_can_install: the card's ZyperOS has the installer. pm_is_offer: whether
  * `g`, a game of system `sys`, is that entry while it is offered;
  * pm_shelf_offers: 1 when shelf `sys` holds it so, else 0 (for a count of
  * games, which it is not); pm_only_offer: whether it is all the shelf holds,
  * a shelf with no ports on it yet, which the empty home does not count. */
 extern bool g_pm_offer;
 bool pm_on_card(const char *folder);
+bool pm_runs_ports(const char *folder);
+bool pm_can_install(void);
 bool pm_offer_refresh(const app *a);
 bool pm_is_offer(const app *a, int sys, const game_entry *g);
+/* Whether the card in the second slot can be PortMaster's (card2_pm,
+ * src/card2.h): PortMaster on the system card, and a second card mounted
+ * with its games in the library, whose ports the shelf then shows. */
+bool pm_card2_offered(const app *a);
 int  pm_shelf_offers(const app *a, int sys);
 bool pm_only_offer(const app *a, int sys);
-/* PortMaster's own cover (res/portmaster, DESIGN.md 11.33): whether
+/* PortMaster's own cover (the card's portmaster/, DESIGN.md 11.33): whether
  * `g`, a game of system `sys`, is the Ports shelf's PortMaster entry, on the
  * card or not; and that entry's cover for theme `theme_ix` (DS_LIGHT or
  * DS_DARK), in the card's ZyperOS folder, into `out`, false when `g` is no
@@ -140,6 +150,15 @@ bool own_cover_path(const app *a, int sys, const game_entry *g, int theme_ix,
 void shelf_dirs_init(sysview *v);
 void shelf_dirs_free(sysview *v);
 bool shelf_show_dir(sysview *v, const char *dir);
+/* The free games a new card came with (src/starter.h). shelf_starters: how
+ * many of shelf `sys`'s games are among them; shelf_own_games: how many games
+ * of the player's own it has, neither those nor an offer; own_games: whether
+ * any system has one, on the home or turned off. shelf_starter: the free game
+ * `g` of system `sys` is, or NULL. */
+int  shelf_starters(const app *a, int sys);
+int  shelf_own_games(const app *a, int sys);
+bool own_games(const app *a);
+const starter_game *shelf_starter(const app *a, int sys, const game_entry *g);
 /* The Favorites shelf rebuilt after a favorite changed */
 void refresh_favorites_shelf(app *a);
 /* Recents, the games played last (src/homesys.h), built again after a game
@@ -149,18 +168,39 @@ void refresh_recents_shelf(app *a);
  * again after a collection or a game in one changed, keeping the shelf stood
  * on and its place in Collections */
 void refresh_collections_shelf(app *a);
-/* Screenshots (src/shotname.h, DESIGN.md 11.68), the group after them,
- * read again after a game that took a shot or a shot deleted, keeping the
- * shelf stood on and the shot it was on */
+/* Album's group on the home (DESIGN.md 11.68), the group after them, built
+ * again after a game that took a shot and after its page closes, keeping
+ * the home on the system it was on */
 void refresh_shots_shelf(app *a);
-/* Its index, or -1 when the home has none; and whether the card had a shot
- * at the last read, on the home or turned off it (Home Systems' row) */
+/* How many pictures Album has, as far as is known: the count under its name on
+ * the home. ALBUM_COUNT_LATER where that waits to be counted */
+int shelf_album_count(void);
+/* Each pass of the home, and the end of a game: what was taken since added to
+ * that number, and a count of the card that ended taken in (src/album_read.h) */
+void shelf_album_pass(app *a);
+/* How many it has and how many are in Recently Deleted, said by its page as
+ * it closes, so that the refresh_shots_shelf after it reads no folder */
+void shelf_album_counted(int n, int deleted);
+/* Its index, or -1 when the home has none; and whether the card had a
+ * picture at the last read, on the home or turned off it (Home Systems' row) */
 int shelf_shots_at(const app *a);
 bool shelf_shots_have(void);
 /* The Collections shelf's index, or -1 when the home has none */
 int shelf_coll_at(const app *a);
 /* Recents' (src/homesys.h), the same */
 int shelf_recents_at(const app *a);
+/* All Games (DESIGN.md 11.88): its shelf's index, or -1 with none */
+int shelf_all_at(const app *a);
+/* Its places taken again from its systems' games, in place, its order and
+ * cursor (by the game) kept: after any change that moves a system's games
+ * (sort_shelf, a rename); held while sort_all runs, then once */
+void allgames_follow(app *a);
+/* Before a system's games move: the game its cursor is on, read while its
+ * place still names it, for the follow to find again */
+void allgames_mark(const app *a);
+void allgames_hold(bool hold);
+/* Its cursor on place `k` (its Search Games' pick) */
+void allgames_land(app *a, int at, int k);
 /* How many games its collections hold on the shelves, each once: the home's
  * count under it */
 int shelf_coll_games(void);
@@ -169,7 +209,7 @@ int shelf_coll_games(void);
  * textures made again, its cursor kept in range, not sorted (sort_shelf).
  * False when `s` is not Collections or there was no memory. */
 bool shelf_coll_show(app *a, int s, const char *dir);
-/* The groups' names, Favorites, Recents, Collections and Screenshots, in
+/* The groups' names, Favorites, Recents, Collections and Album, in
  * the language that is on */
 void shelf_groups_rename(app *a);
 /* Every shelf built again from the saved library, keeping the place: MENU >

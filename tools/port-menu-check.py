@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-only
 """check-port-menu: the in-game menu over a program of its own, OpenBOR, a
-PortMaster port and PortMaster itself (src/portmenu.h), is a game's in-game
+PortMaster port, PortMaster itself and an app from the Apps shelf, whose
+pages are its manifest's control lines (src/portmenu.h), is a game's in-game
 menu, its tabs and places, with the rows the stopped program answers to
 (1.1.0-rc.8: OpenBOR's lacked the menu other systems have, and the
 ports get the same menu too; your PICO-8's own
@@ -36,6 +37,14 @@ host's own profile and the Pixel 2's (--device after the game):
     as the menu over it is: the frame all round the pop-up as it locks and
     when a press lights it again, the pop-up over it; with no frame kept,
     the theme's ground.
+  - over a port with save states (the hand-over src/portstates.h describes, a
+    stand-in for the helper on the socket): Save, Load and, with one there,
+    Undo Load; each reason the helper gives said once and the menu kept; a
+    save writes the slot and its picture; a load saves the game as it is first
+    and is not asked for when that fails, and moves no state itself
+    (portkeys does, once the port goes on); Quit saves Auto and makes it the
+    next start's, and one that cannot be saved is asked about first, as is
+    POWER (--ends).
 Every wait is for an event, never a time or a count of frames
 (tools/deskwalk.py): the panel a key lands on, as desk's `state` says it,
 the backlight as `state` says it (lit, dim), or the launcher's end.
@@ -44,12 +53,14 @@ import importlib.machinery
 import importlib.util
 import os
 import shutil
+import socket
 import sqlite3
 from contextlib import closing
 import struct
 import subprocess
 import sys
 import tempfile
+import threading
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -153,7 +164,307 @@ def lock_walk(dw, start, card, tmp, flags):
     settings(card, {'autooff': '120'})
 
 
+def net_walk(dw, start, env, card, device):
+    """An app that wants the network (--net-wanted, portkeys's word for the
+    file the SDK's zy_net_wanted makes). A computer has no radio to ask:
+    ZYPEROS_DESK_NET says what is missing"""
+    app = card / 'Apps/block-drop'
+    app.mkdir(parents=True, exist_ok=True)
+    args = ['APPS', str(app), '--net-wanted', '--device', device]
+    print(f'an app that wants the network, as the {device}:')
+    try:
+        for net, allowed, want in (('off', 'rumble\ninternet\n', ['Continue', 'Turn On Wi-Fi', 'Quit']),
+                                   ('off', 'rumble\n', ['Continue', 'Quit']),
+                                   ('up', 'internet\n', ['Continue', 'Quit'])):
+            env['ZYPEROS_DESK_NET'] = net
+            (app / 'allowed').write_text(allowed)
+            w = start('net', args)
+            rows = w.rows() if w.up('Game', 'Continue') else []
+            check(rows == want, f'Wi-Fi {net}, the player allowed it {allowed.split()}: {rows}')
+            if len(want) == 3:
+                # No network is saved here, so A opens Wi-Fi's own list, over
+                # the app's frame; B is back on the row, the app still stopped
+                check(w.step('down', 'Game', 'Turn On Wi-Fi') and w.step('a', 'Wi-Fi'),
+                      'A with no network saved: the list of Wi-Fi\'s own screen')
+                check(w.step('b', 'Game', 'Turn On Wi-Fi'), 'B, no network joined: back on the row')
+            rc = w.ends('b')
+            check(rc == CONTINUE, f'B is Continue ({rc})')
+    finally:
+        del env['ZYPEROS_DESK_NET']
+        (app / 'allowed').unlink(missing_ok=True)
+
+
+class Helper(threading.Thread):
+    """The helper's stand-in (tools/portstate.c): answers by `says`, the first
+    word asked to its answer, and writes the state a "saved" is about. A save
+    can have the play so far and its place after a tab (keep_ask): `play` keeps
+    those of the last one, `asked` the ask without them"""
+
+    def __init__(self, path):
+        super().__init__(daemon=True)
+        self.asked, self.says, self.play = [], {}, None
+        self.at = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self.at.bind(str(path))
+        self.at.listen(4)
+
+    def run(self):
+        while True:
+            try:
+                c, _ = self.at.accept()
+            except OSError:
+                return
+            line, _, play = c.makefile().readline().rstrip('\n').partition('\t')
+            self.play = play and [int(n) for n in play.split(' ')]
+            word, _, path = line.partition(' ')
+            says = self.says.get(word, 'yes' if word == 'can' else word.replace('save', 'saved 9 9').replace(
+                'load', 'loaded 9'))
+            if callable(says):
+                says = says(path)
+            if says == 'gone':        # it dies with the state written
+                Path(path).write_text(f'state {len(self.asked)}')
+                self.asked.append(line)
+                c.close()
+                continue
+            if says.startswith('saved') and says != 'saved 0 0':      # 0 0: no file after all
+                Path(path).write_text(f'state {len(self.asked)}')
+            self.asked.append(line)
+            c.sendall((says + '\n').encode())
+            c.close()
+
+
+SAVE_WHY = {'starting': 'The game is still starting', 'noanswer': 'The game is loading',
+            'video': 'Cannot save during a video', 'memory': 'Not enough memory to save',
+            'full': 'The card is full. Make room in MENU > System > Storage, then try again.', 'gl': 'Could not save here', 'newword': 'Could not save here'}
+LOAD_WHY = {'system': 'From another ZyperOS version', 'foreign': 'Made on another card',
+            'damaged': 'This state cannot be read', 'memory': 'Not enough memory to load',
+            'failed': 'Could not load this state'}
+
+
+def states_walk(dw, start, card, tmp, flags, env):
+    print('a port with save states:')
+    sock = Path(tempfile.gettempdir()) / f'zyportst-{os.getpid()}.sock'
+    env['ZYPEROS_PORTSTATE_SOCK'] = str(sock)
+    helper = Helper(sock)
+    helper.start()
+    stem = card / '.userdata/shared/.zyperos/Ports/Star Farm.sh'
+    stem.parent.mkdir(parents=True, exist_ok=True)
+    f = lambda end: Path(f'{stem}.{end}')
+    port = ['PRT', f'{card}/Roms/Ports/Star Farm.sh', '--device', 'pixel2']
+    hand = flags / 'zyperos-port-states'
+
+    game = flags / 'zyperos-port-states-game'      # src/portkeep.h's keep_game
+    waits = lambda: game.exists() and game.read_text().split()[-1]
+
+    def handed(took, resume=''):
+        hand.write_text(f'{stem}\n{resume}\n{"taken" if took else ""}\n')
+
+    def opened(name):
+        helper.asked.clear()
+        w = start(name, port)
+        return w, w.up('Game', 'Continue')
+
+    def said(w, text):
+        """`text` drawn, then away, the menu on its row again. A string is
+        said once a run, so each reason is asked for once a menu"""
+        ok = dw.until(lambda: shown(w, text) or w.proc.poll() is not None) and w.proc.poll() is None
+        w.press('a')
+        return ok
+
+    def shown(w, text):
+        """The whole sentence, in one line or in as many as it takes"""
+        return text in ' '.join(w.drawn())
+
+    try:
+        handed(False)
+        still(flags / 'zyperos-port-still.raw', 480, 640)
+        w, ok = opened('st-rows')
+        rows = w.rows() if ok else []
+        check(rows == ['Continue', 'Save', 'Load', 'Quit'], f'Save and Load, no Undo Load yet ({rows})')
+        w.ends('b')
+        for code, text in SAVE_WHY.items():
+            helper.says = {'can': f'no {code}'}
+            w, ok = opened('st-can')
+            ok = ok and w.to('down', 'Save')
+            w.press('a')
+            ok = ok and said(w, text) and dw.until(lambda: w.at('Game', 'Save'))
+            check(ok and helper.asked == ['can'], f'Save, no {code}: "{text}", the menu stays, nothing saved')
+            w.ends('b')
+        helper.says = {}
+        w, ok = opened('st-save')
+        ok = ok and w.to('down', 'Save')
+        w.press('a')
+        ok = ok and dw.until(lambda: 'Save to' in w.drawn())
+        rc = w.ends('a')
+        saved = [a for a in helper.asked if a.startswith('save ')]
+        check(ok and rc == CONTINUE and len(saved) == 1 and saved[0].startswith(f'save {stem}.'),
+              f'Save: the slot saved, and the game goes on ({saved}, {rc})')
+        slot = Path(saved[0][5:]) if saved else f('1.state')
+        bmp = slot.with_suffix('.bmp')
+        b = bmp.read_bytes() if bmp.exists() else b''
+        check(b[:2] == b'BM' and struct.unpack('<ii', b[18:26]) == (640, 480) and len(b) == 54 + 640 * 480 * 3,
+              'its picture beside it, upright')
+        f('undo.state').write_text('the undo from before')
+        for code, text in LOAD_WHY.items():
+            helper.says = {'load': f'no {code}'}
+            w, ok = opened('st-load-no')
+            ok = ok and w.to('down', 'Load')
+            w.press('a')
+            ok = ok and dw.until(lambda: 'Load from' in w.drawn())
+            w.press('a')
+            ok = ok and said(w, text)
+            check(ok and [a.split()[0] for a in helper.asked] == ['save', 'load'] and
+                  f('undo.state').read_text() == 'the undo from before' and not f('now.state').exists(),
+                  f'Load, no {code}: "{text}", the undo state from before still there')
+            w.ends('b')
+        helper.says = {'save': 'no full'}
+        w, ok = opened('st-undo-no')
+        ok = ok and w.to('down', 'Load')
+        w.press('a')
+        ok = ok and dw.until(lambda: 'Load from' in w.drawn())
+        w.press('a')
+        ok = ok and said(w, SAVE_WHY['full'])
+        check(ok and helper.asked == [f'save {f("now.state")}'] and
+              f('undo.state').read_text() == 'the undo from before',
+              'no room for the undo state: no load is asked for, and the one from before stays')
+        w.ends('b')
+        helper.says = {}
+        w, ok = opened('st-load')
+        ok = ok and w.to('down', 'Load')
+        w.press('a')
+        ok = ok and dw.until(lambda: 'Load from' in w.drawn())
+        rc = w.ends('a')
+        check(ok and rc == CONTINUE and helper.asked == [f'save {f("now.state")}', f'load {slot}'] and
+              f('now.state').read_text() == 'state 0' and waits() == slot.name.split('.')[-2] and
+              f('undo.state').read_text() == 'the undo from before',
+              f'Load: the game as it is saved first, and nothing moved before the port goes on ({helper.asked}, {rc})')
+        w, ok = opened('st-load-waits')
+        rc = w.ends('x')
+        check(ok and rc == QUIT and not helper.asked and f('now.state').exists(),
+              f'an end while a load waits for the port: portkeys saves it, not the menu ({helper.asked}, {rc})')
+        game.unlink()
+        f('now.state').unlink()
+        w, ok = opened('st-undo')
+        ok = ok and w.to('down', 'Undo Load')
+        rc = w.ends('a')
+        check(ok and rc == CONTINUE and helper.asked == [f'save {f("now.state")}', f'load {f("undo.state")}'] and
+              waits() == 'undo', f'Undo Load: the game as it is saved first ({helper.asked}, {rc})')
+        game.unlink()
+        f('now.state').unlink()
+        f('undo.state').unlink()
+        f('kept.state').write_text('hours of play')
+        w, ok = opened('st-undo-kept')
+        ok = ok and w.to('down', 'Undo Load')
+        rc = w.ends('a')
+        check(ok and rc == CONTINUE and helper.asked[1:] == [f'load {f("kept.state")}'],
+              f'no load yet, and play left behind by an earlier start: Undo Load is that ({helper.asked}, {rc})')
+        game.unlink()
+        f('now.state').unlink()
+        f('kept.state').unlink()
+        f('undo.state').write_text('the undo from before')
+        helper.says = {'load': 'gone'}
+        w, ok = opened('st-load-gone')
+        ok = ok and w.to('down', 'Load')
+        w.press('a')
+        ok = ok and dw.until(lambda: 'Load from' in w.drawn())
+        w.press('a')
+        ok = ok and said(w, 'Could not load this state')
+        check(ok and f('now.state').read_text() == 'state 0' and waits() == '?' and
+              f('undo.state').read_text() == 'the undo from before',
+              'the helper gone in the middle of a load: every state is kept')
+        w.ends('b')
+        slot.write_text('state')       # the stand-in writes at every "gone"
+        f('now.state').unlink()
+        game.unlink()
+        helper.says = {}
+        # The end: the Auto state this start took
+        f('undo.state').write_text('the undo from before')
+        f('auto.state').write_text('old')
+        f('auto.state.used').write_text('')
+        handed(True, f('auto.state'))
+        # As portkeys left it at the first frame: resumed, ten hours in it
+        game.write_text('1 1 0 0 36000 1 -\n')
+        w, ok = opened('st-quit')
+        rc = w.ends('x')
+        check(helper.play and helper.play[0] >= 36000 and helper.play[1] > 0,
+              f'the save on Quit is asked with the play in it, for a note that is lost ({helper.play})')
+        check(ok and rc == QUIT and helper.asked == [f'save {f("now.state")}'] and f('auto.state').read_text() == 'state 0' and
+              f('base.state').read_text() == 'old' and f('undo.state').read_text() == 'the undo from before' and
+              not f('auto.state.used').exists() and f('auto.bmp').exists(),
+              f'Quit: Auto saved, the next start goes on from it, and what it was made from waits ({helper.asked}, {rc})')
+        f('auto.state').write_text('hours of play')
+        f('base.state').unlink()
+        game.write_text('1 0 0 0 0 1 -\n')
+        w, ok = opened('st-quit-anew')
+        rc = w.ends('x')
+        check(ok and rc == QUIT and f('auto.state').read_text() == 'state 0' and
+              f('kept.state').read_text() == 'hours of play',
+              'Quit after a start from the beginning: the game from before is kept, not written over')
+        f('kept.state').unlink()
+        # "saved", and no file: the player is told, and nothing went. What the
+        # next start does with it: tools/portkeep-check.c, no_file
+        helper.says = {'save': 'saved 0 0'}
+        for name, line, at in (('st-quit-nofile', '1 1 0 0 36000 1 -', 'base.state'),
+                               ('st-quit-nofile-anew', '1 0 0 0 0 1 -', 'kept.state')):
+            f('auto.state').write_text('hours of play')
+            f('auto.state.used').write_text('')
+            game.write_text(line + '\n')
+            w, ok = opened(name)
+            w.press('x')
+            ok = ok and dw.until(lambda: shown(w, 'Could not save here')) and 'Keep Playing' in w.drawn()
+            rc = w.ends('a')
+            check(ok and rc == CONTINUE and not f('auto.state').exists() and f(at).read_text() == 'hours of play' and
+                  f('auto.state.used').exists(),
+                  f'Quit, "saved" with no file: the player is told, and the game from before is kept as {at} ({rc})')
+            f(at).unlink()
+        f('auto.state').write_text('old')
+        f('auto.state.used').write_text('')
+        helper.says = {'save': 'no starting'}
+        w, ok = opened('st-quit-starting')
+        rc = w.ends('x')
+        check(ok and rc == QUIT and f('auto.state').read_text() == 'old' and not f('auto.state.used').exists(),
+              f'Quit, no starting: nothing was played, so the next start goes on from it ({rc})')
+        for code, answer, want in (('video', None, CONTINUE), ('full', 'right', QUIT)):
+            f('auto.state.used').write_text('')
+            helper.says = {'save': f'no {code}'}
+            w, ok = opened('st-quit-no')
+            w.press('x')
+            ok = ok and dw.until(lambda: shown(w, SAVE_WHY[code].rstrip('.') + '.')) and 'Keep Playing' in w.drawn() and shown(w, 'Quit Without Saving')
+            if answer:
+                w.press(answer)
+            rc = w.ends('a')
+            check(ok and rc == want and f('auto.state').read_text() == 'old' and f('auto.state.used').exists() and
+                  not f('now.state').exists(),
+                  f'Quit, no {code}: why, and {"Quit" if answer else "Keep Playing"} ({rc}); nothing on the card moved')
+        helper.says = {}
+        helper.asked.clear()
+        w = start('st-why', port[:2] + ['--why=held'] + port[2:])
+        ok = said(w, 'Could not load this state')
+        rc = w.ends()
+        check(ok and rc == CONTINUE and not helper.asked,
+              f'a load the port could not go on from: said over the game, which goes on ({rc})')
+        for answer, want in ((None, CONTINUE), ('right', POWER)):
+            w = start('st-ends', port[:2] + ['--ends=video'] + port[2:])
+            ok = dw.until(lambda: shown(w, SAVE_WHY['video'] + '.')) and 'Turn Off' in w.drawn() and shown(w, 'Turn Off Without Saving')
+            if answer:
+                w.press(answer)
+            rc = w.ends('a')
+            check(ok and rc == want and not helper.asked, f'POWER over a port that cannot be saved: asked ({rc})')
+        hand.unlink()
+        w, ok = opened('st-none')
+        rows = w.rows() if ok else []
+        rc = w.ends('x')
+        check(rows == ['Continue', 'Quit'] and rc == QUIT and not helper.asked,
+              f'a port not on the list: no Save, no Load, nothing asked ({rows})')
+    finally:
+        env.pop('ZYPEROS_PORTSTATE_SOCK', None)
+        hand.unlink(missing_ok=True)
+        game.unlink(missing_ok=True)
+        helper.at.close()
+        sock.unlink(missing_ok=True)
+
+
 def main():
+    states_only = '--states' in sys.argv[1:]
     if not BINARY.is_file():
         print('check-port-menu: build-native/zyperos missing (make native)')
         return 1
@@ -186,11 +497,21 @@ def main():
         procs.append(p)
         return dw.Walk(sock, p, tmp / f'{name}.log')
 
+    # An app from the Apps shelf (src/portmenu.h's APP_MENU_TAG): no line of
+    # systems.cfg is its system, and its pages are its manifest's, which
+    # launch.sh's run_app takes out of its pack into APP_MENU_DIR
+    (flags / 'zyperos_app.d').mkdir()
+    (flags / 'zyperos_app.d/zyper.manifest').write_text(
+        'zyper-pack 1\nid block-drop\nname Block Drop\nby kaori\nkind games\nwhat Puzzle game\n'
+        'line Falling blocks, forty lines, one more try.\nversion 3.2.0\nbuild 32\napi 1\n'
+        'runtime native\nexec bin/aarch64/block-drop\nlicense GPL-3.0-or-later\n'
+        'source https://git.example.org/kaori/block-drop\ncontrol a Rotate the piece\ncontrol b Drop it\n')
     programs = (('OpenBOR', ['OPENBOR', f'{card}/Roms/OpenBOR/Beats of Rage.pak']),
                 ('a PortMaster port', ['PRT', f'{card}/Roms/Ports/Star Farm.sh']),
-                ('PortMaster', ['PRT', f'{card}/Roms/Ports/PortMaster.sh']))
+                ('PortMaster', ['PRT', f'{card}/Roms/Ports/PortMaster.sh']),
+                ('an app', ['APPS', f'{card}/Apps/block-drop']))
     try:
-        for device in ('desktop', 'pixel2'):
+        for device in () if states_only else ('desktop', 'pixel2'):
             for what, args in programs:
                 name = f'{what}, as the {device}'
                 print(f'{name}:')
@@ -199,6 +520,11 @@ def main():
                 ok = w.up('Game', 'Continue')
                 rows = w.rows() if ok else []
                 check(rows == ['Continue', 'Quit'], f'it opens on the Game tab: Continue and Quit ({rows})')
+                if what == 'an app':
+                    # An app is never frozen and brought back by the system: its
+                    # progress is its own, in its data folder (sdk/README.md)
+                    check(not any('State' in r for r in rows),
+                          f'over an app the menu offers no Save State and no Load State ({rows})')
                 if not w.step('r1', 'Display'):
                     check(False, 'R1: the Display tab')
                     continue
@@ -221,6 +547,11 @@ def main():
                 ok = dw.until(lambda: len(w.drawn()) > before + 2 or w.proc.poll() is not None)
                 said = w.drawn()[before:before + 3]
                 check(ok and w.proc.poll() is None, f'A opens its read-only pages ({said})')
+                if what == 'an app':
+                    seen = w.drawn()[before:]
+                    check(any('Block Drop' in x for x in seen) and 'Rotate the piece' in seen and
+                          'Drop it' in seen,
+                          f'its pages are its manifest\'s: its name and what each button does ({seen[:6]})')
                 check(w.step('b', 'Controls', 'All Controls'), 'B is back on the row')
                 rc = w.ends('x')
                 check(rc == QUIT, f'X from the Controls tab is Quit ({rc})')
@@ -228,6 +559,7 @@ def main():
                 check(w.up('Controls', 'All Controls'), 'the next menu over it opens where the last was left')
                 rc = w.ends('b')
                 check(rc == CONTINUE, f'B is Continue ({rc})')
+            net_walk(dw, start, env, card, device)
             print(f'OpenBOR still starting, as the {device}:')
             w = start('waiting', programs[0][1] + ['--waiting', '--device', device])
             ok = w.up('Game', 'Keep Waiting')
@@ -235,7 +567,9 @@ def main():
             check(rows == ['Keep Waiting', 'Quit'], f'Keep Waiting and Quit ({rows})')
             rc = w.ends('b')
             check(rc == CONTINUE, f'B keeps waiting ({rc})')
-        lock_walk(dw, start, card, tmp, flags)
+        if not states_only:
+            lock_walk(dw, start, card, tmp, flags)
+        states_walk(dw, start, card, tmp, flags, env)
     finally:
         for p in procs:
             if p.poll() is None:
@@ -248,8 +582,8 @@ def main():
     if fails:
         print(f'check-port-menu: {len(fails)} failed (logs in {tmp})')
         return 1
-    print('ok: the in-game menu over OpenBOR, a port and PortMaster has a game\'s tabs, and MENU\'s lock '
-          'over a port is the launcher\'s')
+    print('ok: the in-game menu over OpenBOR, a port, PortMaster and an app has a game\'s tabs, and MENU\'s '
+          'lock over a port is the launcher\'s')
     return 0
 
 

@@ -12,6 +12,15 @@
  *     than proto.c sends (1022 characters).
  *   - A value Diatom could not take back in SETOPT (128 bytes or more, or
  *     with a pipe in it) is not offered, and its label goes with it.
+ *   - The oldest format (SET_VARIABLES, "Description; first|second"), as
+ *     DSperate, the Nintendo DS's core, declares it: each option's values
+ *     and its title on its OPTION line, as the other formats' are. Its
+ *     lines had an empty values= and the whole string as desc, so Core
+ *     Settings had nothing to step to on the DS, the N64 and the Saturn,
+ *     and SETOPT took any value at all.
+ *
+ *   - What a core shows and hides (SET_CORE_OPTIONS_DISPLAY): hidden= on
+ *     every line once it has said so, and none for a core that never does.
  *
  * Offline and instant: it links src/options.c alone, with the protocol's
  * send and the log stubbed here.
@@ -23,6 +32,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "coreoptmax.h"
 #include "diatom.h"
 
 static int g_fail, g_pass;
@@ -34,7 +44,7 @@ static void check(int ok, const char *what)
 }
 
 /* What went out, a line each */
-#define LINES 256
+#define LINES (CORE_OPTIONS_MAX + 64)
 static char g_line[LINES][1100];
 static int  g_n, g_long;
 
@@ -51,7 +61,16 @@ void diatom_proto_send(const char *fmt, ...)
 	if (g_n < LINES) snprintf(g_line[g_n++], sizeof g_line[0], "%s", buf);
 }
 
-void diatom_port_log(diatom_log_level lvl, const char *msg) { (void)lvl; (void)msg; }
+/* The warnings said, and the last one */
+static int  g_warned;
+static char g_warning[512];
+
+void diatom_port_log(diatom_log_level lvl, const char *msg)
+{
+	if (lvl != DIATOM_LOG_WARN) return;
+	g_warned++;
+	snprintf(g_warning, sizeof g_warning, "%s", msg);
+}
 
 /* `name`'s field on `line`, up to the next tab, into `out` */
 static const char *field(const char *line, const char *name, char *out, size_t n)
@@ -171,6 +190,243 @@ static void declare(void)
 	opts.definitions = defs;
 }
 
+/* `key`'s OPTION line, or NULL */
+static const char *option_line(const char *key)
+{
+	char want[128];
+	int i;
+
+	snprintf(want, sizeof want, "OPTION\tkey=%s\t", key);
+	for (i = 0; i < g_n; i++)
+		if (!strncmp(g_line[i], want, strlen(want))) return g_line[i];
+	return NULL;
+}
+
+/* DSperate's options, as the shipped core (vendor/cores, dsperate-lr 27b9d76
+ * with mk/build-dsperate.sh's patches) declares them in retro_set_environment;
+ * at each game's load it declares them again, the GBA games that game reads
+ * added to dsperate_gba_game's values */
+static char gba_decl[160];
+static struct retro_variable ds_vars[] = {
+	{ "dsperate_jit", "JIT recompiler (restart); enabled|disabled" },
+	{ "dsperate_language", "Game language (start and reset); firmware|japanese|english|french|german|italian|spanish|chinese" },
+	{ "dsperate_frameskip", "Frameskip, when the frontend asks for it (restart); auto|slotplus|disabled" },
+	{ "dsperate_slot2", "Slot 2 without a GBA game (restart); empty|rumble pak" },
+	{ "dsperate_gba_game", gba_decl },
+	{ "dsperate_guitar_grip", "Guitar Grip for Guitar Hero (restart); auto|off" },
+	{ "dsperate_solar", "GBA solar sensor light (Boktai); 5|0|1|2|3|4|6|7|8|9|10" },
+	{ "dsperate_analog", "Analog (CPAD) patch for the sticks (restart); off" },
+	{ "no_list", "A title with no values" },
+	{ NULL, NULL },
+};
+
+static void legacy(void)
+{
+	const char *l;
+	char vals[2000], labs[2000];
+	int more;
+
+	snprintf(gba_decl, sizeof gba_decl, "GBA game in slot 2 (restart); none");
+	g_n = 0;
+	diatom_options_bind(ds_vars);
+	diatom_options_define_vars(ds_vars);
+	/* The string is the core's to build again: nothing may point into it */
+	memset(gba_decl, '#', sizeof gba_decl - 1);
+	diatom_options_emit();
+
+	check(!strcmp(g_line[0], "OPTIONS\tcount=9"), "legacy: every option counted");
+	l = option_line("dsperate_jit");
+	check(l && !strcmp(l, "OPTION\tkey=dsperate_jit\tvalue=enabled\tdefault=enabled"
+	                      "\tvalues=enabled|disabled\tdesc=JIT recompiler (restart)"),
+	      "legacy: the DS's JIT has its two values and its title alone, as a v2 option's line");
+	gather("dsperate_slot2", vals, labs, sizeof vals, &more);
+	check(!strcmp(vals, "empty|rumble pak") && !labs[0] && more == 0,
+	      "legacy: a value with a space in it is one value");
+	gather("dsperate_language", vals, labs, sizeof vals, &more);
+	check(!strcmp(vals, "firmware|japanese|english|french|german|italian|spanish|chinese"),
+	      "legacy: the language's eight values, in the core's order");
+	l = option_line("dsperate_gba_game");
+	check(l && strstr(l, "\tvalues=none\tdesc=GBA game in slot 2 (restart)"),
+	      "legacy: a title and values kept, not borrowed from the core's string");
+	l = option_line("dsperate_solar");
+	check(l && strstr(l, "\tvalue=5\tdefault=5\tvalues=5|0|1|2|3|4|6|7|8|9|10\t"),
+	      "legacy: the first value is the default");
+	l = option_line("no_list");
+	check(l && strstr(l, "\tvalue=\tdefault=\tvalues=\tdesc="), "legacy: one with no ';' has no values, as before");
+
+	/* SETOPT as for the other formats: a value it offers, and only one */
+	check(diatom_options_set("dsperate_jit", "disabled") && !strcmp(diatom_options_get("dsperate_jit"), "disabled"),
+	      "legacy: SETOPT changes the JIT to a value it offers");
+	check(diatom_options_take_update(), "legacy: and the core is told of a change");
+
+	/* The game loads: the core declares again, with this game's GBA games,
+	 * and what the launcher asked for applies where it is offered */
+	diatom_options_set("dsperate_gba_game", "Boktai (USA)");
+	snprintf(gba_decl, sizeof gba_decl, "GBA game in slot 2 (restart); none|Boktai (USA)|Pokemon Ruby");
+	diatom_options_define_vars(ds_vars);
+	check(diatom_options_get("dsperate_gba_game") && !strcmp(diatom_options_get("dsperate_gba_game"), "Boktai (USA)"),
+	      "legacy: declared again at the load, the GBA game asked for is in slot 2");
+	check(!strcmp(diatom_options_get("dsperate_jit"), "disabled"), "legacy: and the JIT asked for is kept");
+	g_n = 0;
+	diatom_options_emit();
+	gather("dsperate_gba_game", vals, labs, sizeof vals, &more);
+	check(!strcmp(vals, "none|Boktai (USA)|Pokemon Ruby"), "legacy: the new list is the one offered");
+	check(!diatom_options_set("dsperate_jit", "bogus") && !strcmp(diatom_options_get("dsperate_jit"), "disabled"),
+	      "legacy: a value it does not offer is refused, the value kept");
+
+	diatom_options_clear_pending();
+	diatom_options_forget(ds_vars);
+	check(!diatom_options_get("dsperate_jit"), "legacy: a forgotten core has no options");
+}
+
+/* A core that declares as many options as fit, and one that declares three
+ * more: the last ones dropped, said once by name and once by how many, and
+ * nothing said when it then declares fewer again */
+static void full(void)
+{
+	static struct retro_core_option_v2_definition many[CORE_OPTIONS_MAX + 4];
+	static struct retro_core_options_v2 v2 = { NULL, many };
+	static char key[CORE_OPTIONS_MAX + 3][16];
+	int i;
+
+	for (i = 0; i < CORE_OPTIONS_MAX + 3; i++) {
+		snprintf(key[i], sizeof key[i], "many_%d", i);
+		many[i].desc = "Many";
+		many[i].values[0].value = "off";
+		many[i].values[1].value = "on";
+		many[i].default_value = "off";
+		if (i < CORE_OPTIONS_MAX) many[i].key = key[i];
+	}
+	diatom_options_bind(many);
+	g_warned = 0;
+	diatom_options_define_v2(&v2);
+	g_n = 0;
+	diatom_options_emit();
+	check(g_n == CORE_OPTIONS_MAX + 1 && !g_warned, "a table's worth of options all go out, nothing said");
+	check(diatom_options_get(key[CORE_OPTIONS_MAX - 1]) != NULL, "the last of them too");
+
+	for (i = CORE_OPTIONS_MAX; i < CORE_OPTIONS_MAX + 3; i++) many[i].key = key[i];
+	diatom_options_define_v2(&v2);
+	g_n = 0;
+	diatom_options_emit();
+	check(g_n == CORE_OPTIONS_MAX + 1 && !diatom_options_get(key[CORE_OPTIONS_MAX]), "three more are dropped");
+	check(g_warned == 2 && strstr(g_warning, "options: 3 of the core's "), "and the log says how many");
+
+	many[CORE_OPTIONS_MAX].key = NULL;
+	g_warned = 0;
+	diatom_options_define_v2(&v2);
+	check(!g_warned, "declared again without them, nothing is said");
+
+	/* And as many named by the launcher before a core has declared any */
+	diatom_options_clear_pending();
+	diatom_options_forget(many);
+	g_warned = 0;
+	for (i = 0; i < CORE_OPTIONS_MAX; i++)
+		if (!diatom_options_set(key[i], "on")) break;
+	check(i == CORE_OPTIONS_MAX && !g_warned, "a table's worth of options can be named before the core has any");
+	check(!diatom_options_set(key[CORE_OPTIONS_MAX], "on") && g_warned == 1 && strstr(g_warning, key[CORE_OPTIONS_MAX]),
+	      "one more is refused, and the log names it");
+	diatom_options_bind(many);
+	diatom_options_define_v2(&v2);
+	check(!strcmp(diatom_options_get(key[CORE_OPTIONS_MAX - 1]), "on"), "the last one named reaches the core");
+	diatom_options_clear_pending();
+}
+
+/* What a core shows and hides (SET_CORE_OPTIONS_DISPLAY and its callback), as
+ * PPSSPP and Mupen64Plus-Next do it */
+static int g_asked;
+static bool ask_core(void)
+{
+	struct retro_core_option_display d = { "wordy", true };
+
+	/* The core shows Wordy where Short is enabled */
+	g_asked++;
+	d.visible = diatom_options_get("short") && !strcmp(diatom_options_get("short"), "enabled");
+	diatom_options_display(&d);
+	return true;
+}
+
+static bool says(const char *key, const char *hidden)
+{
+	char f[16];
+	const char *l = option_line(key), *got = l ? field(l, "hidden", f, sizeof f) : NULL;
+
+	return l && (hidden ? got && !strcmp(got, hidden) : !got);
+}
+
+static void listed(void)
+{
+	g_n = 0;
+	diatom_options_ask_display();
+	diatom_options_emit();
+}
+
+static void shown(void)
+{
+	static int core_a, core_b;
+	struct retro_core_option_display d = { "short", false };
+	char v[1100], l[1100];
+	int more;
+
+	diatom_options_bind(&core_a);
+	diatom_options_define_v2(&opts);
+	diatom_options_on_display(ask_core);
+	g_asked = 0;
+	listed();
+	check(says("short", NULL) && says("wordy", NULL), "a core that hides nothing: no hidden= on any line");
+	check(!g_asked, "and it is not asked, though it gave a callback");
+
+	diatom_options_display(&d);
+	listed();
+	check(says("short", "1"), "a hidden option says hidden=1");
+	check(says("odd", "0"), "and the others hidden=0, so the launcher knows this core hides");
+	check(g_asked == 1 && says("wordy", "1"), "the core is asked before the list goes out");
+	check(!strcmp(g_line[0], "OPTIONS\tcount=5"), "a hidden option is still listed and counted");
+	check(gather("gambatte_gb_internal_palette", v, l, sizeof v, &more) >= 1 && strstr(v, "PixelShift - Pack 1"),
+	      "a long list is whole with hidden= on its line");
+	check(!g_long, "and no line is too long");
+
+	check(diatom_options_set("short", "enabled") && !strcmp(diatom_options_get("short"), "enabled"),
+	      "a hidden option takes a value and the core reads it");
+	listed();
+	check(says("wordy", "0"), "a change in one option brings another back");
+	d.visible = true;
+	diatom_options_display(&d);
+	listed();
+	check(says("short", "0"), "and the core shows its own again");
+
+	d.key = "nothing_like_it";
+	diatom_options_display(&d);
+	diatom_options_display(NULL);
+	d.key = NULL;
+	diatom_options_display(&d);
+	listed();
+	check(!strcmp(g_line[0], "OPTIONS\tcount=5"), "a key the core never declared changes nothing");
+
+	d.key = "short";
+	d.visible = false;
+	diatom_options_display(&d);
+	diatom_options_define_v2(&opts);
+	listed();
+	check(says("short", "0"), "declared again, an option is shown until the core says otherwise");
+
+	diatom_options_bind(&core_b);
+	diatom_options_define_v2(&opts);
+	g_asked = 0;
+	listed();
+	check(says("short", NULL) && !g_asked, "another core's options are its own");
+
+	/* The core's code is gone after forget: its callback must be too */
+	diatom_options_forget(&core_a);
+	diatom_options_bind(&core_a);
+	diatom_options_define_v2(&opts);
+	d.visible = false;
+	diatom_options_display(&d);
+	g_asked = 0;
+	listed();
+	check(!g_asked && says("short", "1"), "a core opened again is not asked through its last callback");
+}
+
 int main(void)
 {
 	static char vals[20000], labs[20000], want[20000];
@@ -250,6 +506,10 @@ int main(void)
 
 	/* Nothing past the last option's lines */
 	check(!strncmp(g_line[g_n - 1], "OPTION\tkey=wordy\t", 17), "and the lines end with the last option");
+
+	legacy();
+	full();
+	shown();
 
 	printf("options: %d passed, %d failed\n", g_pass, g_fail);
 	return g_fail ? 1 : 0;

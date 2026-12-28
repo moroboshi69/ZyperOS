@@ -18,6 +18,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <sys/statvfs.h>
 #include <unistd.h>
 
 static int fails, checks;
@@ -61,9 +62,13 @@ static bool f_find(void *c, cs_part *o)
 static int f_start(void *c, const cs_part *p) { (void)c; (void)p; return 7; }
 static void f_stop(void *c, int pid) { (void)c; (void)pid; }
 static int f_mount(void *c, const cs_part *p) { (void)c; (void)p; return 0; }
+/* the kernel refusing the mount, as it refused a stock R36S card a Mac had
+ * indexed: "failed to load alloc-bitmap", EIO */
+static int f_mount_eio(void *c, const cs_part *p) { (void)c; (void)p; return EIO; }
 static int f_umount(void *c, bool d) { (void)c; (void)d; return 16; }
 static int f_umount_ok(void *c, bool d) { (void)c; (void)d; return 0; }
 static int f_repair(void *c, const cs_part *p) { (void)c; (void)p; return 8; }
+static bool f_changed(void *c) { (void)c; return false; }
 static void f_write(void *c, const char *t) { (void)c; snprintf(g_text, sizeof g_text, "%s", t); }
 static long f_now(void *c) { (void)c; return 0; }
 static void f_log(void *c, const char *l) { (void)c; (void)l; }
@@ -72,12 +77,40 @@ static int g_stops;
 static void stop_a(void) { g_stops += 1; }
 static void stop_b(void) { g_stops += 10; }
 
+/* A folder of a filesystem mounted read-only on this computer, its own mode
+ * open to this check so that only the mount can refuse it: / on a Mac, one of
+ * the kernel's own mounts on Linux; NULL for none */
+static const char *read_only_here(void)
+{
+	static char at[256];
+	struct statvfs v;
+	char dev[256];
+	FILE *f;
+
+	if (statvfs("/", &v) == 0 && (v.f_flag & ST_RDONLY)) return "/";
+	if (!(f = fopen("/proc/self/mounts", "r"))) return NULL;
+	while (fscanf(f, "%255s %255s %*[^\n]", dev, at) == 2) {
+		struct stat st;
+
+		if (stat(at, &st) == 0 && S_ISDIR(st.st_mode) &&
+		    (st.st_mode & (st.st_uid == geteuid() ? S_IWUSR : S_IWOTH)) &&
+		    statvfs(at, &v) == 0 && (v.f_flag & ST_RDONLY)) {
+			fclose(f);
+			return at;
+		}
+	}
+	fclose(f);
+	return NULL;
+}
+
 int main(void)
 {
-	static const cs_ops ops = { .find = f_find, .check_start = f_start, .repair_start = f_start, .check_stop = f_stop,
+	static const cs_ops ops = { .find = f_find, .check_start = f_start, .repair_start = f_start, .repair_changed = f_changed, .check_stop = f_stop,
 		.mount = f_mount, .umount = f_umount, .write = f_write, .now_ms = f_now, .log = f_log };
-	static const cs_ops ops2 = { .find = f_find, .check_start = f_start, .repair_start = f_repair, .check_stop = f_stop,
+	static const cs_ops ops2 = { .find = f_find, .check_start = f_start, .repair_start = f_repair, .repair_changed = f_changed, .check_stop = f_stop,
 		.mount = f_mount, .umount = f_umount_ok, .write = f_write, .now_ms = f_now, .log = f_log };
+	static const cs_ops ops3 = { .find = f_find, .check_start = f_start, .repair_start = f_repair, .repair_changed = f_changed, .check_stop = f_stop,
+		.mount = f_mount_eio, .umount = f_umount_ok, .write = f_write, .now_ms = f_now, .log = f_log };
 	char p[512], q[512], got[512];
 	card2_state st;
 	cs_machine m;
@@ -99,6 +132,16 @@ int main(void)
 	setenv("ZYPEROS_CARD2", top, 1);
 	ck(!strcmp(card2_state_path(), p) && !strcmp(card2_ctl_path(), q) && !strcmp(card2_mount_path(), top),
 	   "the stand-ins replace them");
+
+	/* a mount the kernel turned read-only, known by asking: a folder that
+	 * is not the asker's to write in is no such card, nor is none at all */
+	ck(!card2_read_only(top), "a card that takes writes is not read-only");
+	snprintf(got, sizeof got, "%s/closed", top);
+	ck(mkdir(got, 0555) == 0 && !card2_read_only(got), "...nor is a folder closed to writes");
+	snprintf(got, sizeof got, "%s/none", top);
+	ck(!card2_read_only(got), "...nor one that is not there");
+	if (read_only_here()) ck(card2_read_only(read_only_here()), "a filesystem mounted read-only is");
+	else printf("card2: no read-only filesystem on this computer, so that one is not looked at\n");
 
 	/* no file yet: nothing to read, and a watch that sees it come */
 	ck(!card2_read(p, &st) && st.state == CARD2_NONE, "no state file: CARD2_NONE");
@@ -133,6 +176,24 @@ int main(void)
 		cs_check_done(&r, 7, 0);
 		ck(card2_parse(g_text, &st) && st.state == CARD2_MOUNTED && st.repaired == 1 && st.left == 0,
 		   "the repair's status and what is left, read back");
+	}
+	{
+		cs_machine r;
+
+		/* A mount the kernel refused: its filesystem read back with the
+		 * failure, which is what Storage offers Repair by (a known
+		 * filesystem); then the repair's statuses when it is refused again */
+		cs_start(&r, &ops3, &cfg, true);
+		ck(card2_parse(g_text, &st) && st.state == CARD2_FAILED && !strcmp(st.fs, "exfat") &&
+		   !strcmp(st.kind, "exFAT") && !strcmp(st.serial, "FF5F-F49F") && !*st.mount &&
+		   !strncmp(st.refused, "mount ", 6) && st.repaired == -1,
+		   "a mount refused, read back: failed, its filesystem known, the kernel's error");
+		cs_request(&r, CS_REQ_REPAIR);
+		ck(card2_parse(g_text, &st) && st.state == CARD2_REPAIRING, "its repair running, read back");
+		cs_check_done(&r, 8, 1);
+		cs_check_done(&r, 7, 4);
+		ck(card2_parse(g_text, &st) && st.state == CARD2_FAILED && st.repaired == 1 && st.left == 4 &&
+		   !strcmp(st.fs, "exfat"), "refused again after it: failed, the repair's statuses read back");
 	}
 	cs_removed(&m);
 	ck(card2_parse(g_text, &st) && st.state == CARD2_ABSENT && !*st.dev && !*st.serial && !st.size,
@@ -217,6 +278,33 @@ int main(void)
 			card2_use_set(d, "FF5F-F49F", true);
 			ck(card2_use_changes() == was + 2, "...an answer kept is not");
 			ck(card2_use(d, "") == CARD2_USE_UNASKED && !card2_use_set(d, "", true), "no serial, no answer kept");
+			/* Use for PortMaster, and the folder it is started on */
+			{
+				card2_state st = { .state = CARD2_MOUNTED, .serial = "FF5F-F49F" };
+				char c[600], want[700];
+
+				snprintf(c, sizeof c, "%s/pm", top);
+				mkdir(c, 0755);
+				snprintf(want, sizeof want, "%s/roms", c);
+				mkdir(want, 0755);
+				ck(!card2_pm(d, st.serial) && !card2_pm_dir(d, &st, c, got, sizeof got) && !got[0],
+				   "PortMaster's ports on the system card until it is turned on");
+				ck(card2_pm_set(d, st.serial, true) && card2_pm(d, st.serial) && !card2_pm(d, "1234-5678"),
+				   "Use for PortMaster: this card's alone");
+				snprintf(want, sizeof want, "%s/roms/ports", c);
+				ck(card2_pm_dir(d, &st, c, got, sizeof got) && !strcmp(got, want), "a card with none yet: ports");
+				ck(!symlink(top, want) && !card2_pm_dir(d, &st, c, got, sizeof got) && !got[0],
+				   "a link named ports is never it");
+				unlink(want);
+				snprintf(want, sizeof want, "%s/roms/Ports", c);
+				mkdir(want, 0755);
+				ck(card2_pm_dir(d, &st, c, got, sizeof got) && !strcmp(got, want), "Ports, as the card spells it");
+				card2_use_set(d, st.serial, false);
+				ck(!card2_pm_dir(d, &st, c, got, sizeof got), "Use for Games off: the system card's");
+				card2_use_set(d, st.serial, true);
+				st.state = CARD2_EJECTED;
+				ck(!card2_pm_dir(d, &st, c, got, sizeof got), "the card ejected: the system card's");
+			}
 			db_close(d);
 		}
 	}

@@ -1,0 +1,15 @@
+/* SPDX-License-Identifier: MIT */
+/* libzyvideo.so.1's names, each under the level that added it, by the rule
+ * of libzyper's (sdk/src/zyper.map): a level only adds. sdk/abi/zyvideo-1.txt
+ * holds the same list (make check-zyvideo). */
+ZYVIDEO_1 {
+global:
+	zy_video_can;
+	zy_video_close;
+	zy_video_error;
+	zy_video_open;
+	zy_video_put;
+	zy_video_take;
+local:
+	*;
+};

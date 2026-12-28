@@ -56,7 +56,7 @@ run() {
 	ZYPEROS_HEADLESS=1 SDL_VIDEODRIVER=dummy SDL_RENDER_DRIVER=software \
 	ZYPEROS_ROOT="$D/root" ZYPEROS_CARD="$D" ZYPEROS_ROMS="$D/Roms" \
 	ZYPEROS_USERDATA="$D/userdata" ZYPEROS_SHARED="$D/shared" ZYPEROS_WEB="$D" \
-	ZYPEROS_FONT=res/fonts/menu.ttf "$BIN" "$@"
+	ZYPEROS_FONT=design/fonts/menu.ttf "$BIN" "$@"
 }
 
 # Wider than any handheld's: the Brick's rune and the Pixel 2's link mark
@@ -125,7 +125,7 @@ done
 # panels. The launcher says CORNER: when the text is wider than its room.
 echo "the widest Time Left clear of the card, the title and every panel, in every language"
 WIDEST_TIME="00:00 24h wifi=3 bt phones=on tether=on batt=100 chg xfer=on eta=595 icon=both"
-for lang in en zh-Hans es pt-BR fr de ja it vi ko; do
+for lang in en zh-Hans es pt-BR fr de ja it vi ko ru; do
 	for screen in systems games menu-last; do
 		case $screen in
 		systems)   extra="" ;;
@@ -153,7 +153,7 @@ done
 # bolt; and while there is no time yet, nothing. Each in every language, with
 # every mark on, must fit.
 echo "On hold, Charged and no time yet fit the corner, in every language"
-for lang in en zh-Hans es pt-BR fr de ja it vi ko; do
+for lang in en zh-Hans es pt-BR fr de ja it vi ko ru; do
 	for state in "held" "full" "calc"; do
 		# shellcheck disable=SC2086
 		run --shot "$D/state-$lang-$state.png" --theme light --lang $lang \

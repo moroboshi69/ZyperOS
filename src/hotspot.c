@@ -9,6 +9,7 @@
 #include "fileio.h"
 #include "hotspot.h"
 #include "monoclock.h"
+#include "wipe.h"
 
 static hotspot_state g_state = HOTSPOT_OFF;
 static char g_ssid[40], g_pass[16], g_qr[160];
@@ -25,12 +26,10 @@ int         hotspot_phones(void)   { return g_phones; }
 #include <arpa/inet.h>
 #include <errno.h>
 #include <fcntl.h>
-#include <net/if.h>
 #include <netinet/in.h>
 #include <poll.h>
 #include <signal.h>
 #include <stdlib.h>
-#include <sys/ioctl.h>
 #include <sys/random.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
@@ -40,8 +39,10 @@ int         hotspot_phones(void)   { return g_phones; }
 #include <unistd.h>
 
 #include "platform.h"   /* plat_has_wifi, plat_wifi_radio_on */
+#include "hotend.h"
 #include "spawn.h"      /* spawn_ended */
 #include "wifi.h"
+#include "wifinow.h"
 #include "wdog.h"
 
 #define HOSTAPD   "/usr/sbin/hostapd"
@@ -61,7 +62,9 @@ static pid_t    g_hostapd, g_udhcpd;
 static int      g_dns = -1, g_ctrl = -1;
 static bool     g_own_dns = true;    /* this file answers the DNS */
 static bool     g_was_on;            /* the supplicant ran before us */
+static bool     g_asked;             /* this start looked at the Wi-Fi: no turn of it was under way */
 static bool     g_radio;             /* plat_wifi_radio_on was asked: its off is owed */
+static long     g_ended[4];          /* children the last end's job ends, to be reaped after it */
 static bool     g_named;             /* the caller's name and password (hotspot_start_named) */
 static long     g_wifi_off;          /* the supplicant's stop, while it runs */
 static int      g_step;              /* HOTSPOT_STEP_*, while it starts */
@@ -102,23 +105,6 @@ static bool alive(pid_t pid)
 	int st;
 
 	return pid > 0 && waitpid(pid, &st, WNOHANG) == 0;
-}
-
-/* TERM, a moment to go cleanly - hostapd puts the interface back in station
- * mode on the way out - then KILL. */
-static void reap(pid_t *pid, unsigned ms)
-{
-	unsigned t;
-
-	if (*pid <= 0) return;
-	kill(*pid, SIGTERM);
-	for (t = 0; t < ms; t += 20) {
-		if (waitpid(*pid, NULL, WNOHANG) != 0) { *pid = 0; return; }
-		usleep(20000);
-	}
-	kill(*pid, SIGKILL);
-	waitpid(*pid, NULL, 0);
-	*pid = 0;
 }
 
 /* A hostapd or udhcpd left from a launcher that died with the screen open:
@@ -164,33 +150,6 @@ static bool write_file(const char *path, const char *text)
 	ok = write(fd, text, n) == (ssize_t)n;
 	close(fd);
 	return ok;
-}
-
-/* The handheld's address on wlan0, and the interface up; "0.0.0.0" takes the
- * address away again. ioctls rather than busybox's ip: nothing to fork. */
-static void set_addr(const char *addr, bool up)
-{
-	struct ifreq ifr;
-	struct sockaddr_in *sin = (struct sockaddr_in *)&ifr.ifr_addr;
-	int fd = socket(AF_INET, SOCK_DGRAM | SOCK_CLOEXEC, 0);
-
-	if (fd < 0) return;
-	memset(&ifr, 0, sizeof ifr);
-	snprintf(ifr.ifr_name, IFNAMSIZ, "%s", WLAN);
-	sin->sin_family = AF_INET;
-	inet_pton(AF_INET, addr, &sin->sin_addr);
-	if (ioctl(fd, SIOCSIFADDR, &ifr) < 0 && up)
-		fprintf(stderr, "hotspot: address %s: %s\n", addr, strerror(errno));
-	if (up) {
-		inet_pton(AF_INET, "255.255.255.0", &sin->sin_addr);
-		ioctl(fd, SIOCSIFNETMASK, &ifr);
-	}
-	if (ioctl(fd, SIOCGIFFLAGS, &ifr) == 0) {
-		if (up) ifr.ifr_flags |= IFF_UP;
-		else    ifr.ifr_flags &= ~IFF_UP;
-		ioctl(fd, SIOCSIFFLAGS, &ifr);
-	}
-	close(fd);
 }
 
 /* One question to hostapd's control socket and its answer, waiting at most
@@ -263,7 +222,7 @@ static void bring_up(void)
 	char *dhcp[] = { (char *)UDHCPD, (char *)"-f", (char *)UDHCPD_CONF, NULL };
 	int one = 1;
 
-	set_addr(CAPTIVE_ADDR, true);
+	hotend_addr(WLAN, CAPTIVE_ADDR, true);
 	inet_pton(AF_INET, CAPTIVE_ADDR, &a.sin_addr);
 	/* Without its own DNS (a game's hotspot) port 53 is p2d's: no socket. */
 	g_dns = g_own_dns ? socket(AF_INET, SOCK_DGRAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0) : -1;
@@ -341,6 +300,47 @@ static void step_to(int step, unsigned now)
 }
 
 static void ap_begin(unsigned now);
+static void radio_step(unsigned now);
+
+/* What the last hotspot left: its children, whose numbers stayed theirs until
+ * now, and by the PID files those of a launcher that died with it up */
+static void reap_ended(void)
+{
+	size_t i;
+
+	for (i = 0; i < sizeof g_ended / sizeof g_ended[0]; i++)
+		if (spawn_ended(g_ended[i], NULL)) g_ended[i] = 0;
+	reap_stale(DIR "/hostapd.pid", "hostapd");
+	reap_stale(DIR "/udhcpd.pid", "udhcpd");
+}
+
+/* The supplicant off the adapter, which it owns while it runs; it goes for
+ * the screen's time and comes back after (hotspot_stop). A turn of Wi-Fi's
+ * under way ends first, the last hotspot's end too, and what it leaves is
+ * what this one gives back. */
+static void wifi_step(unsigned now)
+{
+	if (!g_asked) {
+		const wifi_turn_state s = wifi_turn_now(NULL);
+
+		if (wifi_turn_pid() || s == WIFI_TURN_UP || s == WIFI_TURN_DOWN) return;
+		g_asked = true;
+		reap_ended();
+		g_was_on = wifi_to_be_on();
+		g_wifi_off = g_was_on ? wifi_down_begin() : 0;
+		if (g_wifi_off > 0) {
+			fprintf(stderr, "hotspot: the Wi-Fi going off first\n");
+			return;
+		}
+		/* Not running, or its stop could not be started: as wifi_down,
+		 * which never said, the radio next */
+	} else if (!spawn_ended(g_wifi_off, NULL)) {
+		return;
+	}
+	g_wifi_off = 0;
+	step_to(HOTSPOT_STEP_RADIO, now);
+	radio_step(now);
+}
 
 /* The radio with no supplicant on it: a chip that went with the supplicant
  * (the Brick's) on again, an adapter as it was. Asked again each poll until
@@ -379,8 +379,6 @@ static bool start(bool own_dns, const char *ssid, const char *pass)
 	if (!hotspot_available()) return false;
 	g_own_dns = own_dns;
 	mkdir(DIR, 0700);
-	reap_stale(DIR "/hostapd.pid", "hostapd");
-	reap_stale(DIR "/udhcpd.pid", "udhcpd");
 	g_named = ssid != NULL;
 	if (ssid) {
 		/* The caller's: the name and the password as given, and the QR
@@ -393,25 +391,14 @@ static bool start(bool own_dns, const char *ssid, const char *pass)
 	g_t0 = now;
 	g_state = HOTSPOT_STARTING;
 
-	/* The supplicant owns the adapter while it runs; it goes for the
-	 * screen's time and comes back after (hotspot_stop). One wpa_cli to
-	 * ask, which answers at once. */
-	g_was_on = wifi_status(NULL, 0, NULL, 0) != WIFI_OFF;
-	g_wifi_off = g_was_on ? wifi_down_begin() : 0;
-	if (g_wifi_off > 0) {
-		step_to(HOTSPOT_STEP_WIFI, now);
-	} else {
-		/* Not running, or its stop could not be started: as wifi_down,
-		 * which never said, the radio next */
-		g_wifi_off = 0;
-		step_to(HOTSPOT_STEP_RADIO, now);
-		radio_step(now);
-	}
+	fprintf(stderr, "hotspot: starting\n");
+	g_asked = g_was_on = false;
+	step_to(HOTSPOT_STEP_WIFI, now);
+	wifi_step(now);
 	if (g_state == HOTSPOT_FAILED) {
 		hotspot_stop();
 		return false;
 	}
-	fprintf(stderr, "hotspot: starting%s\n", g_was_on ? ", the Wi-Fi going off first" : "");
 	return true;
 }
 
@@ -442,7 +429,7 @@ static void ap_begin(unsigned now)
 		file_head("/sys/class/net/" WLAN "/address", mac, sizeof mac);
 		captive_ssid(g_ssid, sizeof g_ssid, mac);
 		captive_password(g_pass, sizeof g_pass, rnd);
-		memset(rnd, 0, sizeof rnd);
+		wipe(rnd, sizeof rnd);
 		captive_wifi_qr(g_qr, sizeof g_qr, g_ssid, g_pass);
 	}
 
@@ -470,7 +457,7 @@ static void ap_begin(unsigned now)
 		give_up("could not write " HOSTAPD_CONF);
 		return;
 	}
-	memset(conf, 0, sizeof conf);
+	wipe(conf, sizeof conf);
 	/* The handheld as each phone's router as well as its DNS: a network
 	 * with no router is one a phone may not bother checking, and checking
 	 * is what opens the sign-in sheet. Nothing is routed anywhere. */
@@ -510,10 +497,7 @@ hotspot_state hotspot_poll(void)
 	case HOTSPOT_STARTING:
 		/* The steps before hostapd, each looked at and none waited on */
 		if (g_step == HOTSPOT_STEP_WIFI) {
-			if (!spawn_ended(g_wifi_off, NULL)) break;
-			g_wifi_off = 0;
-			step_to(HOTSPOT_STEP_RADIO, now);
-			radio_step(now);
+			wifi_step(now);
 			break;
 		}
 		if (g_step == HOTSPOT_STEP_RADIO) {
@@ -549,49 +533,59 @@ hotspot_state hotspot_poll(void)
 	return g_state;
 }
 
+/* THE END, WITH NOTHING WAITED ON. The servers' moment to go, the radio's off
+ * and the Wi-Fi's start were waited for here, seconds of a still screen, and
+ * the last two have no end of their own. A program beside the launcher does
+ * them (hotend.h), in the same order, and this only hands it what is up. */
 void hotspot_stop(void)
 {
-	bool was = g_was_on;
+	hotend h = { .script = wifi_script(), .iface = "" };
+	size_t i, k = 0;
 
-	/* A start cut short in the supplicant's stop: it ends first, as
-	 * wifi_down always waited for it, before anything else touches the
-	 * radio or the supplicant */
-	if (g_wifi_off > 0) {
-		wdog_hold("Wi-Fi");
-		waitpid((pid_t)g_wifi_off, NULL, 0);
-		wdog_release();
-	}
-	g_wifi_off = 0;
 	if (g_dns >= 0) close(g_dns);
 	g_dns = -1;
 	ctrl_close();
-	reap(&g_udhcpd, 1000);
-	reap(&g_hostapd, 2000);
-	unlink(DIR "/udhcpd.pid");
-	unlink(DIR "/hostapd.pid");
 	unlink(HOSTAPD_CONF);
-	if (g_state != HOTSPOT_OFF) set_addr("0.0.0.0", false);
-	/* The radio as Wi-Fi Off leaves it, before the supplicant comes back
-	 * on it: a chip starts again in station mode, not as hostapd left it */
-	if (g_radio) {
-		wdog_hold("the hotspot's radio");
-		plat_wifi_radio_off();
-		wdog_release();
+	h.first[0] = g_wifi_off;
+	h.udhcpd = g_udhcpd;
+	h.hostapd = g_hostapd;
+	h.wifi = g_was_on;
+	/* A chip off again, a radio still coming on ended first */
+	if (g_radio) h.off = plat_wifi_radio_leave(&h.first[1]);
+	if (g_state != HOTSPOT_OFF && g_step == HOTSPOT_STEP_AP) h.iface = WLAN;
+	if (h.first[0] || h.first[1] || h.udhcpd || h.hostapd || h.off || h.wifi || h.iface[0]) {
+		/* A press on the switch meanwhile (the FN switch): the last word,
+		 * and an Off's work is the end's, as this turn takes that one's
+		 * place */
+		if ((h.first[2] = wifi_turn_pid())) {
+			h.wifi = wifi_to_be_on();
+			if (!h.wifi) h.off = true;
+		}
+		fprintf(stderr, "hotspot: stopped%s\n", h.wifi ? ", Wi-Fi back on next" : "");
+		if (!hotend_start(&h)) {
+			fprintf(stderr, "hotspot: no program to end it: %s\n", strerror(errno));
+			wdog_hold("the hotspot's end");
+			hotend_run(&h, NULL);
+			wdog_release();
+		}
+		/* Reaped at the next start: until then their numbers are theirs,
+		 * so the job ends nobody else's program */
+		for (i = 0; i < 4; i++) {
+			const long pid = i < 2 ? h.first[i] : i == 2 ? h.udhcpd : h.hostapd;
+
+			if (pid <= 0) continue;
+			while (k < 4 && g_ended[k] && !spawn_ended(g_ended[k], NULL)) k++;
+			if (k < 4) g_ended[k++] = pid;
+		}
 	}
-	g_radio = false;
-	g_named = false;
+	g_wifi_off = 0;
+	g_hostapd = g_udhcpd = 0;
+	g_radio = g_named = g_asked = g_was_on = false;
 	g_step = HOTSPOT_STEP_WIFI;
 	g_state = HOTSPOT_OFF;
 	g_phones = -1;
-	g_was_on = false;
 	memset(g_pass, 0, sizeof g_pass);
 	memset(g_qr, 0, sizeof g_qr);
-	if (was) {
-		fprintf(stderr, "hotspot: stopped, Wi-Fi back on\n");
-		wdog_hold("Wi-Fi");          /* its waits have no end of their own */
-		wifi_up();
-		wdog_release();
-	}
 }
 
 #else  /* the host build: no radio, no hotspot */

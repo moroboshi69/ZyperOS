@@ -1,17 +1,24 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 #include "saver_screen.h"
 
+#include "album_show.h"
 #include "app.h"
 #include "card2_shelf.h"
 #include "card2io.h"
 #include "cartlabel.h"
+#include "clock.h"
+#include "clock_saver.h"
 #include "ctl_channel.h"
+#include "ds/focus.h"
 #include "esmedia.h"
 #include "mp4video.h"
 #include "mp4c.h"
+#include "home.h"
 #include "panel.h"
+#include "pixelbox.h"
 #include "randgame.h"
 #include "saver.h"
+#include "saver_card.h"
 #include "shelf_draw.h"
 #include "shelfbuild.h"
 #include "snaps.h"
@@ -57,19 +64,37 @@
 static struct {
 	bool         on;
 	bool         video;              /* the pool is of snaps; else of covers */
+	bool         album, waits;       /* Album's slideshow in place of them; the card being read for it */
+	bool         clock;              /* the clock in place of them */
 	unsigned     started, last_draw;
 	saver_beat   beat;               /* its passes' ends: another had the screen */
-	saver_start  st;                 /* when it starts: lives while it is off too */
+	bool         spent;              /* it cannot be shown now: not again until a press */
 	saver_show   show;
 	saver_recent recent;
 	int         *shelf, *game;       /* the pool: a game on a shelf with a snap */
 	int          n, cap;
 	int          at;                 /* the pool entry on screen */
+	/* The shelves as the pool counts them, by tag, and the file of the game
+	 * on screen: a shelf that comes as this runs (Recents, by Sync) moves
+	 * the ones after it (saver_pool_follow) */
+	char         tags[CFG_MAX_SYSTEMS][sizeof ((system_cfg *)0)->tag];
+	int          ntags;
+	char         file[LIB_PATH];
 	char         title[LIB_NAME], sysname[CFG_STR];
 	unsigned     accent;
 	SDL_Texture *cover;
 	int          cw, ch;
+	char         tag[CFG_STR];       /* its system's */
+	saver_card   card;
+	pixelbox     keys_box, time_box;
 } g_sv;
+
+static void saver_art_free(void)
+{
+	saver_card_free(&g_sv.card);
+	pixelbox_free(&g_sv.keys_box);
+	pixelbox_free(&g_sv.time_box);
+}
 
 static void saver_pool_free(void)
 {
@@ -77,6 +102,12 @@ static void saver_pool_free(void)
 	free(g_sv.game);
 	g_sv.shelf = g_sv.game = NULL;
 	g_sv.n = g_sv.cap = 0;
+}
+
+static void saver_tags_note(const app *a)
+{
+	for (g_sv.ntags = 0; g_sv.ntags < sys_kept(a); g_sv.ntags++)
+		snprintf(g_sv.tags[g_sv.ntags], sizeof g_sv.tags[0], "%s", a->sys.systems[g_sv.ntags].tag);
 }
 
 static bool saver_pool_add(int shelf, int game)
@@ -95,6 +126,37 @@ static bool saver_pool_add(int shelf, int game)
 	g_sv.shelf[g_sv.n] = shelf;
 	g_sv.game[g_sv.n++] = game;
 	return true;
+}
+
+/* The pool's shelves where they are now: a shelf that went is past the last */
+static void saver_pool_follow(app *a)
+{
+	int to[CFG_MAX_SYSTEMS], i;
+	bool moved = false;
+
+	for (i = 0; i < g_sv.ntags; i++) {
+		if ((to[i] = sys_at_tag(a, g_sv.tags[i])) < 0) to[i] = CFG_MAX_SYSTEMS;
+		if (to[i] != i && g_sv.tags[i][0]) moved = true;
+	}
+	if (!moved) return;
+	for (i = 0; i < g_sv.n; i++)
+		if (g_sv.shelf[i] < g_sv.ntags) g_sv.shelf[i] = to[g_sv.shelf[i]];
+	saver_tags_note(a);
+}
+
+/* The game on screen, by its shelf's tag and its file, as A finds it now;
+ * false when it is off the card */
+static bool saver_here(app *a, int *shelf, int *game)
+{
+	const game_list *gl;
+
+	saver_pool_follow(a);
+	*shelf = g_sv.shelf[g_sv.at];
+	if (*shelf >= a->sys.count) return false;
+	gl = sys_games(&a->view[*shelf]);
+	for (*game = 0; *game < gl->count; ++*game)
+		if (!strcmp(gl->items[*game].file, g_sv.file)) return true;
+	return false;
 }
 
 /* A console's covers by stem, sorted, as snap_names_for lists its snaps: one
@@ -144,6 +206,7 @@ static void saver_pool_build(app *a, bool video)
 	int i, j;
 
 	saver_pool_free();
+	saver_tags_note(a);
 	for (i = 0; i < a->sys.count; i++) {
 		const system_cfg *s = &a->sys.systems[i];
 		/* Every game of the system, in every folder (sys_games): the index
@@ -151,18 +214,23 @@ static void saver_pool_build(app *a, bool video)
 		const game_list *gl = sys_games(&a->view[i]);
 
 		if (is_mp4(s) || a->view[i].owner || pm_only_offer(a, i) || !s->folder[0]) continue;
-		/* Each card's games of the system from that card's folder: the
-		 * system card's, then a second card's (src/card2_shelf.h), whose
-		 * games are not shown while it is out */
-		for (int card = 0; card < 2; card++) {
-			const game_entry *first = NULL;
+		/* Each card's games of the system from the folders they are in
+		 * there (game_folder): the system card's, then a second card's
+		 * (src/card2_shelf.h), whose games are not shown while it is out */
+		const game_entry *firsts[2][LIB_SIBS + 1] = { { NULL } };
+
+		for (j = 0; j < gl->count; j++) {
+			const game_entry *g = &gl->items[j];
+			const game_entry **at = &firsts[g->card ? 1 : 0][g->sib <= LIB_SIBS ? g->sib : 0];
+
+			if (!g->folder && !*at && !card2_shelf_grey(g)) *at = g;
+		}
+		for (int c = 0; c < 2 * (LIB_SIBS + 1); c++) {
+			const game_entry *first = firsts[c / (LIB_SIBS + 1)][c % (LIB_SIBS + 1)];
 			const char *roms, *folder;
 			char **stems = NULL;
 			int n = 0;
 
-			for (j = 0; j < gl->count && !first; j++)
-				if (!gl->items[j].folder && gl->items[j].card == card && !card2_shelf_grey(&gl->items[j]))
-					first = &gl->items[j];
 			if (!first) continue;
 			roms = game_roms_root(s, first);
 			folder = game_folder(s, first);
@@ -181,7 +249,8 @@ static void saver_pool_build(app *a, bool video)
 			for (j = 0; j < gl->count; j++) {
 				const game_entry *g = &gl->items[j];
 
-				if (g->folder || g->card != card || card2_shelf_grey(g)) continue;
+				if (g->folder || g->card != first->card || g->sib != first->sib || card2_shelf_grey(g))
+					continue;
 				if (game_media_listed(roms, folder, g->file, g->name, video ? ES_VIDEO : ES_COVER,
 				                      stems, n) &&
 				    !saver_pool_add(i, j))
@@ -221,6 +290,7 @@ static bool saver_next(app *a, unsigned now)
 	int tries = 6, k;
 
 	if (g_sv.cover) { SDL_DestroyTexture(g_sv.cover); g_sv.cover = NULL; }
+	saver_pool_follow(a);
 	for (k = 0; k < tries; k++) {
 		int i = saver_pick(g_sv.n, rg_random(), &g_sv.recent);
 		const system_cfg *s;
@@ -242,7 +312,9 @@ static bool saver_next(app *a, unsigned now)
 		g_sv.at = i;
 		snprintf(g_sv.title, sizeof g_sv.title, "%s", g->title[0] ? g->title : g->name);
 		snprintf(g_sv.sysname, sizeof g_sv.sysname, "%s", s->name);
+		snprintf(g_sv.file, sizeof g_sv.file, "%s", g->file);
 		g_sv.accent = s->accent;
+		snprintf(g_sv.tag, sizeof g_sv.tag, "%s", s->tag);
 		saver_show_begin(&g_sv.show, now, !g_sv.video);
 		if (g_sv.video) {
 			/* Muted, whatever the setting says for the shelf: a screensaver
@@ -251,11 +323,17 @@ static bool saver_next(app *a, unsigned now)
 			snap_ask(path, false);
 			g_snap_force_vol = -1;
 		}
-		fprintf(stderr, "saver: %s/%s (%s)\n", s->folder, g->file, g_sv.video ? "video" : "cover");
+		fprintf(stderr, "saver: %s/%s (%s)\n", game_system_folder(s, g), g->file, g_sv.video ? "video" : "cover");
 		return true;
 	}
 	return false;
 }
+
+bool saver_up(void) { return g_sv.on; }
+
+bool saver_spent(void) { return g_sv.spent; }
+
+void saver_fresh(void) { g_sv.spent = false; }
 
 void saver_stop(app *a, const char *why)
 {
@@ -265,7 +343,11 @@ void saver_stop(app *a, const char *why)
 	saver_beat_clear(&g_sv.beat);
 	/* The daemon stops that same frame, and the picture is let go */
 	snap_off();
+	if (g_sv.album) album_saver_end();
+	if (g_sv.clock) clock_saver_end();
+	g_sv.album = g_sv.clock = false;
 	if (g_sv.cover) { SDL_DestroyTexture(g_sv.cover); g_sv.cover = NULL; }
+	saver_art_free();
 	saver_pool_free();
 	fprintf(stderr, "saver: ended, %s (%u s)\n", why, (plat_now_ms() - g_sv.started) / 1000);
 	redraw_now();
@@ -286,7 +368,7 @@ static bool saver_begin(app *a, unsigned now)
 	if (g_sv.n == 0 || !saver_next(a, now)) {
 		fprintf(stderr, "saver: nothing to show (no snaps, no covers); waits for a button\n");
 		saver_pool_free();
-		saver_spend(&g_sv.st);
+		g_sv.spent = true;
 		return false;
 	}
 	fprintf(stderr, "saver: starts, %d %s\n", g_sv.n, g_sv.video ? "games with a video" : "games (no snaps on the card: covers)");
@@ -296,40 +378,36 @@ static bool saver_begin(app *a, unsigned now)
 
 /* One frame, `alpha` of the clip faded up. The picture on the ink both
  * themes keep for content (MP4's full view does too), and the game's name and
- * system and the two keys on slabs of the theme's surface at 85%, the notice's
- * (DESIGN.md 11.7), so they read on any picture. */
+ * system and the two keys in boxes of pixel art (src/pixelbox.h), the clock's
+ * own cells, so they read on any picture. */
 static void saver_draw(app *a, float alpha)
 {
 	SDL_Renderer *r = a->r;
 	const ds_rgb ink = DS_THEME[DS_DARK].ink;
-	const int margin = 48, padx = 28, pady = 14, gap = 12;
-	TTF_Font *fl = ui_font(UI_F_LABEL), *fm = ui_font(UI_F_META), *fc = page_font(PAGE_CHROME);
+	const float u = pixelbox_cell();
+	/* In cells: from the screen's edge, and round a box's words */
+	const int edge = pixelbox_cells(48), pad = pixelbox_cells(26), padv = pixelbox_cells(18);
+	const int gap = 12;
+	TTF_Font *fc = page_font(PAGE_CHROME);
 	SDL_Texture *t = NULL;
 	SDL_Rect src = { 0, 0, 0, 0 };
 	int w = 0, h = 0;
 	Uint8 al = (Uint8)(255 * (alpha < 0 ? 0 : alpha > 1 ? 1 : alpha) + 0.5f);
-	/* The two slabs' places first: a cover goes where they are not
+	/* The two boxes' places first: a cover goes where they are not
 	 * (saver_art_place) */
 	const char *back = T(S_SAVER_BACK), *play = T(S_GAMES_PLAY);
-	int hint_w = page_hint_width("START", play, false);
-	int back_w = ui_text_width(fc, back);
-	int rw = (hint_w > back_w ? hint_w : back_w) + 2 * padx;
-	int line_m = ui_font_line(UI_F_META), line_l = ui_font_line(UI_F_LABEL);
-	int sh = pady * 2 + line_m + gap + line_l;           /* the game slab's height */
-	int top = ZYPEROS_SCREEN_H - margin - sh;
-	int maxw = ZYPEROS_SCREEN_W - 2 * margin;
-	int kh = pady * 2 + 40 + 44;                          /* the keys slab's height */
-	int dot = 14, dgap = 14, tw, sw, lw;
-	char fit_t[LIB_NAME], fit_s[CFG_STR];
-	SDL_Rect game_q, keys_q;
-
-	ui_fit_text(fl, g_sv.title, fit_t, sizeof fit_t, maxw - 2 * padx);
-	ui_fit_text(fm, g_sv.sysname, fit_s, sizeof fit_s, maxw - 2 * padx - dot - dgap);
-	tw = ui_text_width(fl, fit_t);
-	sw = dot + dgap + ui_text_width(fm, fit_s);
-	lw = (tw > sw ? tw : sw) + 2 * padx;
-	game_q = (SDL_Rect){ margin, top, lw, sh };
-	keys_q = (SDL_Rect){ ZYPEROS_SCREEN_W - margin - rw, margin, rw, kh };
+	const int hint_w = page_hint_width("START", play, false), back_w = ui_text_width(fc, back);
+	const int kw = pixelbox_cells((float)(hint_w > back_w ? hint_w : back_w)) + 2 * pad;
+	const int keys_h = 2 * padv + pixelbox_cells(DS_HINT_GLYPH + DS_LINE_META), kh = keys_h < pixelbox_time_h() ? pixelbox_time_h() : keys_h;
+	const saver_card_words game = { .name = g_sv.title, .sys = g_sv.sysname, .tag = g_sv.tag, .accent = g_sv.accent };
+	const SDL_Rect game_q = saver_card_place(r, &g_sv.card, &game);
+	const float gx = (float)edge * u;
+	const float kx = floorf((float)ZYPEROS_SCREEN_W / u - (float)(edge + kw)) * u, ky = (float)edge * u;
+	const SDL_Rect keys_q = { (int)kx, (int)ky, (int)((float)(kw + 1) * u) + 1, (int)((float)(kh + 1) * u) + 1 };
+	struct tm tm;
+	/* The time, at the top's left, as tall as the keys across from it */
+	const bool told = clock_saver_time(&tm);
+	const int tc = told ? pixelbox_time_w(&tm, g_clock24, pad) : 0;
 
 	SDL_SetRenderDrawColor(r, ink.r, ink.g, ink.b, 255);
 	SDL_RenderClear(r);
@@ -365,6 +443,7 @@ static void saver_draw(app *a, float alpha)
 		saver_rect at = saver_art_place(ZYPEROS_SCREEN_W, ZYPEROS_SCREEN_H,
 		                                (saver_rect){ game_q.x, game_q.y, game_q.w, game_q.h },
 		                                (saver_rect){ keys_q.x, keys_q.y, keys_q.w, keys_q.h },
+		                                (saver_rect){ gx, ky, tc ? (float)(tc + 1) * u : 0, (float)(kh + 1) * u },
 		                                gap, g_sv.cw, g_sv.ch, 1.34f);
 
 		SDL_RenderCopyF(r, g_sv.cover, NULL, &(SDL_FRect){ at.x, at.y, at.w, at.h });
@@ -375,27 +454,21 @@ static void saver_draw(app *a, float alpha)
 		SDL_RenderFillRect(r, NULL);
 	}
 	if (al > 0) {
-		const SDL_Color text = ui_fade(UI_TEXT, alpha), dim = ui_fade(UI_TEXT_DIM, alpha);
-		const SDL_Color slab = ui_col(theme()->surface, (Uint8)(al * 0.85f + 0.5f));
-		unsigned mark = ui_sys_mark(g_sv.accent);
-		SDL_Rect q = game_q;
-		int x;
+		const SDL_Color dim = ui_fade(UI_TEXT_DIM, alpha);
+		const float cx = kx + (float)pad * u, cy = ky + (float)padv * u;
 
-		/* The game, at the foot: its system in the quiet line over its name,
-		 * as a notice says its heading over its body */
-		ui_round_rect(r, &q, DS_RADIUS_PANEL < sh / 2 ? DS_RADIUS_PANEL : sh / 2, slab);
-		x = q.x + padx;
-		ui_round_rect(r, &(SDL_Rect){ x, top + pady + line_m / 2 - dot / 2, dot, dot }, dot / 2,
-		              (SDL_Color){ (Uint8)(mark >> 16), (Uint8)(mark >> 8), (Uint8)mark, al });
-		ui_text(r, fm, fit_s, x + dot + dgap, ui_line_y(UI_F_META, top + pady), -1, dim);
-		ui_text(r, fl, fit_t, x, ui_line_y(UI_F_LABEL, top + pady + line_m + gap), -1, text);
+		/* The game, at the foot. A shot's is never the one frame in thirty
+		 * with Zyper's eyes shut; nor a frame that will hold, as a cover's
+		 * does for a second, where a blink would last that second */
+		saver_card_draw(r, &g_sv.card, &game, alpha, g_shot_saver >= 0 || g_clock_held || SDL_GetTicks() - g_sv.last_draw > 400 ? 1000 : plat_now_ms());
 		/* The keys, at the top's right: START plays it, anything else goes
 		 * back */
-		q = keys_q;
-		ui_round_rect(r, &q, DS_RADIUS_PANEL < kh / 2 ? DS_RADIUS_PANEL : kh / 2, slab);
-		page_hint_fade(r, "START", play, q.x + padx, q.y + pady + 20, false, false, al);
-		ui_text(r, fc, back, q.x + padx, ui_cap_y(fc, q.y + pady + 20 + 44), -1, dim);
+		pixelbox_draw(r, &g_sv.keys_box, kx, ky, kw, kh, 0, 0, al);
+		page_hint_fade(r, "START", play, (int)cx, (int)(cy + DS_HINT_GLYPH / 2.0f), false, false, al);
+		ui_text(r, fc, back, (int)cx, ui_cap_y(fc, (int)lroundf(ky + (float)(kh - padv) * u - DS_LINE_META / 3.0f)), -1, dim);
 	}
+	/* It stays while one clip fades out and the next one in */
+	if (told) pixelbox_time(r, &g_sv.time_box, gx, ky, kh, pad, &tm, g_clock24);
 	plat_draw_osd(r);
 	plat_present();
 }
@@ -405,21 +478,29 @@ static void saver_draw(app *a, float alpha)
  * the card has none (there is no daemon to play a snap) */
 void saver_shot(app *a)
 {
+	if (g_shot_clock) {
+		clock_saver_draw(a, 0);
+		return;
+	}
 	int i, j = 0;
 
 	/* The game the shelf is on, else the first game on the first shelf */
 	i = a->sys_cursor;
-	if (i >= 0 && i < a->sys.count && !is_mp4(&a->sys.systems[i]) && a->view[i].list.count > 0)
+	if (i >= 0 && i < a->sys.count && !is_mp4(&a->sys.systems[i]) && !is_apps(&a->sys.systems[i]) &&
+	    a->view[i].list.count > 0)
 		j = a->view[i].cursor;
 	else
 		for (i = 0; i < a->sys.count; i++)
-			if (!is_mp4(&a->sys.systems[i]) && !a->view[i].owner && a->view[i].list.count > 0) break;
+			if (!is_mp4(&a->sys.systems[i]) && !is_apps(&a->sys.systems[i]) && !a->view[i].owner &&
+			    a->view[i].list.count > 0)
+				break;
 	if (i < a->sys.count) {
-		const game_entry *g = &a->view[i].list.items[j < a->view[i].list.count ? j : 0];
+		const game_entry *g = sv_game(&a->view[i], j < a->view[i].list.count ? j : 0);
 
 		snprintf(g_sv.title, sizeof g_sv.title, "%s", g->title[0] ? g->title : g->name);
 		snprintf(g_sv.sysname, sizeof g_sv.sysname, "%s", a->sys.systems[i].name);
 		g_sv.accent = a->sys.systems[i].accent;
+		snprintf(g_sv.tag, sizeof g_sv.tag, "%s", a->sys.systems[i].tag);
 	}
 	g_sv.video = g_shot_saver == 0;
 	if (!g_sv.video && !g_sv.cover) {
@@ -445,66 +526,70 @@ void saver_shot(app *a)
 	g_sv.cover = NULL;
 }
 
-static bool saver_pass_once(app *a);
+static bool saver_pass_once(app *a, bool due);
 
 /* One pass of the shelf's loop, after the power button and Auto Off have had
  * theirs. True when the screensaver took the pass (the loop goes round
  * again). Its end is kept, whatever the pass did and however long its snap
  * took to open, so the next pass's gap is only what came between
  * (saver_beat_lost). */
-bool saver_pass(app *a)
+bool saver_pass(app *a, bool due)
 {
-	bool took = saver_pass_once(a);
+	bool took = saver_pass_once(a, due);
 
 	if (g_sv.on) saver_beat_done(&g_sv.beat, plat_now_ms());
 	return took;
 }
 
-static bool saver_pass_once(app *a)
+static bool saver_pass_once(app *a, bool due)
 {
 	unsigned now = plat_now_ms();
-	bool any = false, press = false, busy, newpic = false, ready, draw;
-	saver_end why;
+	bool press = false, newpic = false, ready, draw;
 	float alpha = 0;
-	int pct = -1, b;
-	bool charging = false;
+	int b;
 
 	/* A gap: a menu, a game or a message had the screen in between, and
 	 * whatever this drew is not on it any more */
 	if (g_sv.on && saver_beat_lost(&g_sv.beat, now)) saver_stop(a, "something else had the screen");
-	for (b = 0; b < IN_COUNT && !any; b++)
-		any = a->in.pressed[b] || a->in.down[b];
-	if (!battery_now(&pct, &charging)) pct = -1;
-	/* Not idle: music playing, File Transfer on, a long task at work, or
-	 * the Video view's snap playing on the shelf: a video somebody is
-	 * watching, which the screensaver's own would take the place of, and
-	 * whose first press it would eat (2026-11-19, on the 1.1.0 test build:
-	 * every key only brought the collapsed bar up) */
-	busy = mp4c_playing() || g_xs.on || long_task_busy() || shelf_video_playing();
-
 	if (!g_sv.on) {
-		if (!saver_due(&g_sv.st, now, g_saver_s, any, busy || saver_low_battery(pct, charging)))
+		if (!due) {
+			if (g_sv.waits) album_saver_end();
+			g_sv.waits = false;
 			return false;
-		if (!saver_begin(a, now)) return false;
+		}
+		/* Screensaver Shows on Album: its slideshow, once the card is
+		 * read; the games' videos where it has no picture */
+		/* A handheld whose clock was never set has no time to tell: the games */
+		if (g_saver_shows == SAVER_SHOWS_CLOCK && clock_is_set(time(NULL))) {
+			snap_off();
+			g_sv.on = g_sv.clock = true;
+			g_sv.video = false;
+			g_sv.started = now;
+			g_sv.last_draw = 0;
+			fprintf(stderr, "saver: starts, the clock\n");
+		} else if (g_saver_shows == SAVER_SHOWS_ALBUM) {
+			album_saver_is is = album_saver_begin(a);
+
+			g_sv.waits = is == ALBUM_SAVER_WAIT;
+			if (g_sv.waits) return false;
+			if (is == ALBUM_SAVER_READY) {
+				snap_off();
+				g_sv.on = g_sv.album = true;
+				g_sv.video = false;
+				g_sv.started = now;
+				g_sv.last_draw = 0;
+			}
+		}
+		if (!g_sv.on && !saver_begin(a, now)) return false;
 	}
 	/* Decoding video warms the chip: "Getting hot" (src/heat.h) is due, so
 	 * the screensaver goes, and the shelf says it as it does on any pass
 	 * (heat_watch takes it). It stays gone until a button. */
 	if (g_heat.due) {
-		saver_spend(&g_sv.st);
+		g_sv.spent = true;
 		saver_stop(a, "the chip is getting hot");
 		return true;
 	}
-	why = saver_must_end(now, g_sv.started, busy, pct, charging);
-	if (why != SAVER_GO_ON) {
-		/* Ended on its own: on battery's cap or a low battery it waits for a
-		 * button; a task starting only waits for the task */
-		if (why != SAVER_END_HELD) saver_spend(&g_sv.st);
-		saver_stop(a, why == SAVER_END_HELD ? "a long task began"
-		              : why == SAVER_END_BATTERY ? "the battery is low" : "on battery for long enough");
-		return true;
-	}
-
 	/* A button: START boots the game on screen, as A on its card would; the
 	 * volume and brightness keys do their own work and leave it be; any
 	 * other goes back to the shelf as it was, and is spent doing that */
@@ -513,9 +598,10 @@ static bool saver_pass_once(app *a)
 		    b != IN_BRIGHTDN)
 			press = true;
 	if (press) {
-		bool boot = a->in.pressed[IN_START] && g_sv.at >= 0 && g_sv.at < g_sv.n;
+		bool boot = !g_sv.album && !g_sv.clock && a->in.pressed[IN_START] && g_sv.at >= 0 && g_sv.at < g_sv.n;
 		int shelf = boot ? g_sv.shelf[g_sv.at] : -1, game = boot ? g_sv.game[g_sv.at] : -1;
 
+		if (boot) boot = saver_here(a, &shelf, &game);
 		saver_stop(a, boot ? "START" : "a button");
 		plat_input_flush();
 		memset(&a->in, 0, sizeof a->in);
@@ -529,15 +615,28 @@ static bool saver_pass_once(app *a)
 		return true;
 	}
 
-	if (g_sv.video) {
+	/* Its time is over, and no button: something works now, somebody joined
+	 * a share, a low battery (src/putdown.h) */
+	if (!due) {
+		saver_stop(a, "the home is wanted");
+		return true;
+	}
+
+	if (g_sv.clock) {
+		newpic = clock_saver_step(now);
+		ready = true;
+	} else if (g_sv.album) {
+		newpic = album_saver_step(a, now);
+		ready = true;
+	} else if (g_sv.video) {
 		newpic = snapv_update(a->r);
 		ready = snapv_texture(NULL, NULL, NULL) != NULL;
 	} else {
 		ready = g_sv.cover != NULL;
 	}
-	if (saver_show_step(&g_sv.show, now, ready, &alpha)) {
+	if (!g_sv.album && !g_sv.clock && saver_show_step(&g_sv.show, now, ready, &alpha)) {
 		if (!saver_next(a, now)) {
-			saver_spend(&g_sv.st);
+			g_sv.spent = true;
 			saver_stop(a, "nothing more to show");
 			return true;
 		}
@@ -546,7 +645,7 @@ static bool saver_pass_once(app *a)
 	/* A frame when the daemon put out a new picture, while a fade moves, a
 	 * moment after the volume bar, and once a second regardless (the
 	 * heartbeat the shelf has): a cover or a held picture is one drawn frame */
-	draw = newpic || saver_show_moving(&g_sv.show) || now - g_sv.last_draw >= 1000 ||
+	draw = newpic || (!g_sv.album && !g_sv.clock && saver_show_moving(&g_sv.show)) || now - g_sv.last_draw >= 1000 ||
 	       plat_osd_until() != UINT32_MAX;
 	/* The housekeeping every pass of the shelf's loop does through
 	 * tick_theme - a File Transfer behind the shelf, the update's daily look,
@@ -555,7 +654,12 @@ static bool saver_pass_once(app *a)
 	if (tick_theme(a)) draw = true;
 	g_ctl_shelf_pass = false;
 	if (draw) {
-		saver_draw(a, alpha);
+		if (g_sv.clock) {
+			clock_saver_draw(a, now);
+			plat_draw_osd(a->r);
+			plat_present();
+		} else if (g_sv.album) album_saver_draw(a, now);
+		else saver_draw(a, alpha);
 		g_sv.last_draw = now;
 	} else {
 		plat_input_wait(16);

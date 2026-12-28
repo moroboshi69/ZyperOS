@@ -15,6 +15,7 @@ HAS_PORTMASTER=1   # its files in this payload (ZyperOS/portmaster, src/device/r
 HAS_PORTKEYS=1     # portkeys in this payload: its FN from its profile, its hardware tools/pkdev_r36s.c
 HAS_PORT_STILL=1   # the loading screen held by plastron's splash, at the panel's own 640x480
 HAS_PORT_TURN=0    # its panel is not turned
+HAS_APPS=1         # apps from the Apps shelf: zyrun and zyapp in its image, the system call filter in its kernel
 HAS_ZYHOME=1       # MENU+START held: zyhome reads its FN from src/device/r36s_input.h
 # Flash Drive: the image's usbdrive with the R36S's facts (plastron's
 # board/r36s/usbdrive.h). Its OTG port is a host from the boot on, so nothing
@@ -23,6 +24,13 @@ HAS_ZYHOME=1       # MENU+START held: zyhome reads its FN from src/device/r36s_i
 # which becomes usbdrive, and usbdrive reads the cable's end from the bus
 HAS_USBDRIVE=1
 HAS_OFF_PENDING=1  # its power-off has the Pixel 2's last step (plastron's lastoff)
+# The level its apps need its kernel to state (src/zyrun.h, "What a kernel
+# states about apps"). Raised with plastron's board/r36s/linux/apps-level, in
+# one change.
+APPS_KERNEL=1
+# The Board item of the first app that was started on an R36S, by hand.
+# Empty: none yet, and a release has no apps here (launch.sh's apps_open).
+APPS_TRIED=
 # Your PICO-8 (ZyperOS/pico8/PICO-8.sh): the joypad as SDL knows it, for the
 # mapping line that puts O and X where fake08 has them (src/p8pad.h): its
 # GUID with its name, the name's CRC-16, the d-pad's four from SDL's button
@@ -58,8 +66,7 @@ wifi_follow() {
 		if [ -d /sys/class/net/wlan0 ]; then
 			if [ -z "$had" ]; then
 				had=1
-				boot_env
-				[ "$WIFI" = 1 ] && wifi_on &
+				wifi_adapter_on &
 			fi
 		elif [ -n "$had" ]; then
 			had=
@@ -96,6 +103,16 @@ device_log() {
 		device_bootstage
 	} >> "$LOG" 2>&1 &
 	device_jack_follow >> "$LOG" 2>&1 &
+}
+
+# Once the home has stood for ten seconds with no game running, or as a
+# launcher ends that drew no home (launch.sh, late_no_home):
+# the board's own values and the picks tried (plastron's board/r36s
+# boardreport), in the log and in R36SBOOT's zyperos-board.txt, which is
+# written only when the pick is a new one. It reads the card, so not beside the
+# launcher's start. A start that is cut before that leaves its pick out.
+device_late() {
+	[ -x /usr/sbin/boardreport ] && /usr/sbin/boardreport start | sed '1d;s/^/r36s: /'
 }
 
 # The time before the kernel: U-Boot's record of its own stages, which it

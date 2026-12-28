@@ -6,6 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "confirmq.h"
 #include "coreopts.h"
 #include "db.h"
 #include "i18n.h"
@@ -15,20 +16,11 @@
 #include "platform.h"
 #include "ui.h"
 #include "uisound.h"
+#include "vkstart.h"
 
 static void on_option_line(const char *line, void *ctx)
 {
-	codefs *out = ctx;
-	codef o;
-
-	/* An OPTMORE line carries on the option before it */
-	if (out->n > 0 && codef_parse_more(line, &out->opt[out->n - 1])) return;
-	if (!codef_parse_line(line, &o)) return;
-	if (out->n >= CODEFS_MAX) {
-		codef_clear(&o);
-		return;
-	}
-	out->opt[out->n++] = o;
+	codefs_line(ctx, line);
 }
 
 static void load_current(coreopts_ui *ui)
@@ -40,19 +32,60 @@ static void load_current(coreopts_ui *ui)
 		const char *pick = o->deflt[0] ? o->deflt : (o->nvals ? o->vals[0] : "");
 
 		if (o->value[0]) pick = o->value;
+		/* The last of the option's lines in what the game is sent, as
+		 * Diatom keeps the last SETOPT of a key: every system's go before
+		 * the system's own (coreopt_nth), so the system's pick shows, not
+		 * an every-system default under it. The first one showed mGBA's
+		 * Super Game Boy borders off on a shelf whose pick was on, which
+		 * the core ran with. */
 		n = plat_coreopt_count(ui->tag);
 		for (k = 0; k < n; k++) {
 			const char *kv = plat_coreopt(ui->tag, k);
 			size_t len = strlen(o->key);
 
-			if (kv && !strncmp(kv, o->key, len) && kv[len] == '=') {
-				pick = kv + len + 1;
-				break;
-			}
+			if (kv && !strncmp(kv, o->key, len) && kv[len] == '=') pick = kv + len + 1;
 		}
+		/* What the game draws with, where that is not what it was sent */
+		pick = vkstart_shown(ui->tag, ui->file, ZYPEROS_VERSION, o->key, pick);
 		snprintf(ui->cur[i], sizeof ui->cur[i], "%s", pick);
 		if (codef_value_index(o, ui->cur[i]) < 0 && o->nvals > 0)
 			snprintf(ui->cur[i], sizeof ui->cur[i], "%s", o->vals[0]);
+	}
+}
+
+/* The core's options by key, for the library's rows of them */
+static int opt_keys(const coreopts_ui *ui, const char **keys)
+{
+	int i;
+
+	for (i = 0; i < ui->defs.n; i++) keys[i] = ui->defs.opt[i].key;
+	return ui->defs.n;
+}
+
+/* What the game gets with no row of the player's (keep's rule): ZyperOS's
+ * default where it gives one the core offers, else the core's own */
+static const char *no_row(const coreopts_ui *ui, const codef *o)
+{
+	const char *zy = plat_coreopt_default(ui->tag, o->key);
+
+	if (zy && codef_value_index(o, zy) >= 0) return zy;
+	return o->deflt[0] ? o->deflt : (o->nvals > 0 ? o->vals[0] : "");
+}
+
+/* Whether some option has a row of the player's for this system: Reset
+ * Core Settings is live while one has, as Reset Buttons is while the
+ * buttons shown differ from their default (11.28). A Vulkan crash kept for
+ * the running game counts, where a reset would let it go. */
+static void find_own(coreopts_ui *ui)
+{
+	const char *keys[CODEFS_MAX];
+	int i, n = opt_keys(ui, keys);
+
+	ui->own = !ui->empty && coreopts_own(db_lib(), ui->tag, keys, n) > 0;
+	for (i = 0; !ui->own && i < ui->defs.n; i++) {
+		const char *to = no_row(ui, &ui->defs.opt[i]);
+
+		ui->own = strcmp(vkstart_shown(ui->tag, ui->file, ZYPEROS_VERSION, keys[i], to), to) != 0;
 	}
 }
 
@@ -69,12 +102,43 @@ static void gather(coreopts_ui *ui)
 
 	if (plat_resident_ready())
 		plat_resident_options(on_option_line, &ui->defs, 400);
+	/* Every option the core declared, before the page's list cuts it to
+	 * coreopts-show.cfg's: which of the system's picks are this core's, for
+	 * the system's menu and a start that fails, when it does not run
+	 * (coreopts_core_picks) */
+	if (ui->defs.n > 0) {
+		const char *keys[CODEFS_MAX];
+
+		coreopts_keys_note(db_lib(), ui->core, keys, opt_keys(ui, keys));
+	}
 
 	snprintf(path, sizeof path, "%s/coreopts-show.cfg", P_ROOT);
 	n_allow = codefs_load_allow(path, ui->core, allow, CODEFS_ALLOW_MAX);
 	codefs_filter(&ui->defs, allow, n_allow);
 	if (ui->defs.n == 0) ui->empty = true;
 	else load_current(ui);
+	find_own(ui);
+}
+
+/* A core that hides some of its options (codefs_hides) hides or shows them as
+ * others change: PPSSPP's Pro Ad Hoc server address has its rows only while
+ * the server is one the player types. So the list is asked for again after a
+ * change, before the rows are next built, and not between the steps of a pick
+ * from a list, which are sent to one row by its place. The cursor stays on
+ * its option (row_id). */
+static void follow_core(coreopts_ui *ui)
+{
+	codefs *now;
+
+	if (!ui->sent) return;
+	ui->sent = false;
+	if (!codefs_hides(&ui->defs)) return;
+	now = calloc(1, sizeof *now);
+	if (!now) return;
+	plat_resident_options(on_option_line, now, 400);
+	codefs_follow(&ui->defs, now);
+	codefs_clear(now);
+	free(now);
 }
 
 static void keep(coreopts_ui *ui, int i)
@@ -85,6 +149,14 @@ static void keep(coreopts_ui *ui, int i)
 
 	if (i < 0 || i >= ui->defs.n) return;
 	o = &ui->defs.opt[i];
+	/* Vulkan, for a game whose Vulkan start crashed: tried again from its
+	 * next start on. Not taken, the row says what the game still draws with. */
+	if (!vkstart_picked(ui->tag, ui->file, o->key, ui->cur[i])) {
+		snprintf(ui->cur[i], sizeof ui->cur[i], "%s",
+		         vkstart_shown(ui->tag, ui->file, ZYPEROS_VERSION, o->key, ui->cur[i]));
+		fprintf(stderr, "coreopts: %s not kept, the settings could not be written\n", o->key);
+		return;
+	}
 	codef_db_key(ui->tag, o->key, key, sizeof key);
 	/* The core's default (its OPTION line's, else its first value) counts
 	 * only where ZyperOS gives none: a pick of the value the game gets with
@@ -98,13 +170,16 @@ static void keep(coreopts_ui *ui, int i)
 		db_set_str(db_lib(), key, ui->cur[i]);
 	plat_coreopts_invalidate();
 	plat_resident_line("SETOPT\tkey=%s\tvalue=%s", o->key, ui->cur[i]);
+	ui->sent = true;
+	find_own(ui);
 }
 
-void coreopts_ui_init(coreopts_ui *ui, const char *tag, const char *core)
+void coreopts_ui_init(coreopts_ui *ui, const char *tag, const char *core, const char *file)
 {
 	memset(ui, 0, sizeof *ui);
 	snprintf(ui->tag, sizeof ui->tag, "%s", tag ? tag : "");
 	snprintf(ui->core, sizeof ui->core, "%s", core ? core : "");
+	snprintf(ui->file, sizeof ui->file, "%s", file ? file : "");
 	gather(ui);
 }
 
@@ -116,24 +191,28 @@ void coreopts_ui_finish(coreopts_ui *ui)
 int coreopts_ui_count(const coreopts_ui *ui)
 {
 	if (!ui || ui->empty) return 0;
-	return ui->defs.n;
+	return ui->nopt;
 }
 
 int coreopts_ui_rows(coreopts_ui *ui, menu_row *rows, int max)
 {
-	int i, n = 0;
+	int n = 0;
 
+	ui->nopt = codefs_rows(&ui->defs, ui->opt);
 	memset(ui->sound, 0, sizeof ui->sound);
 	memset(ui->choice, 0, sizeof ui->choice);
 
-	if (ui->empty || ui->defs.n == 0) {
+	if (ui->empty || ui->nopt == 0) {
+		ui->row_id[0] = CODEFS_MAX;
 		if (max > 0) rows[n++] = MENU_NOTE(T(S_SYSMENU_CORE_SETTINGS_EMPTY));
 		return n;
 	}
 
-	/* Options only: no rule/note footer. The row's label is already the
-	 * option's words; a pinned caption that repeated them said nothing. */
-	for (i = 0; i < ui->defs.n && n < max; i++) {
+	/* Options, then Reset Core Settings: no rule/note footer. The row's
+	 * label is already the option's words; a pinned caption that repeated
+	 * them said nothing. */
+	while (n < ui->nopt && n < max) {
+		const int i = ui->opt[n];
 		codef *o = &ui->defs.opt[i];
 		int v, k;
 
@@ -145,6 +224,7 @@ int coreopts_ui_rows(coreopts_ui *ui, menu_row *rows, int max)
 		rows[n] = (menu_row){ o->desc[0] ? o->desc : o->key,
 		                      o->nvals ? codef_label(o, v) : ui->cur[i], true };
 		ui->sound[n] = MENU_SND_RING;
+		ui->row_id[n] = (unsigned char)i;
 		for (k = 0; k < o->nvals && k < CODEFS_VALUES_MAX; k++)
 			ui->labels[i][k] = codef_label(o, k);
 		ui->choice[n] = (menu_choice){
@@ -154,6 +234,13 @@ int coreopts_ui_rows(coreopts_ui *ui, menu_row *rows, int max)
 		};
 		n++;
 	}
+	/* Last, as Cheats' Turn All Off is: live while some option has a pick
+	 * of the player's, quiet otherwise, as Reset Buttons is; no value and
+	 * no choices, so A is the page's, which asks first (11.65) */
+	if (n < max) {
+		ui->row_id[n] = CODEFS_MAX;
+		rows[n++] = (menu_row){ T(S_SYSMENU_CORE_SETTINGS_RESET), NULL, ui->own };
+	}
 	return n;
 }
 
@@ -162,7 +249,7 @@ bool coreopts_ui_key(coreopts_ui *ui, in_button key, int sel)
 	int d = 0;
 
 	if (ui->empty) return false;
-	if (sel < 0 || sel >= ui->defs.n) return false;
+	if (sel < 0 || sel >= ui->nopt) return false;
 	/* A is the runner's (menu_choice): two values flip, more open a list,
 	 * each applied as Left/Right here. */
 	if (key == IN_LEFT) d = -1;
@@ -170,21 +257,61 @@ bool coreopts_ui_key(coreopts_ui *ui, in_button key, int sel)
 	else return false;
 
 	{
-		codef *o = &ui->defs.opt[sel];
-		int cur = codef_value_index(o, ui->cur[sel]);
+		const int i = ui->opt[sel];
+		codef *o = &ui->defs.opt[i];
+		int cur = codef_value_index(o, ui->cur[i]);
 		int to = codef_value_step(o, cur < 0 ? 0 : cur, d);
 
 		if (o->nvals <= 0) return true;
-		snprintf(ui->cur[sel], sizeof ui->cur[sel], "%s", o->vals[to]);
-		keep(ui, sel);
+		snprintf(ui->cur[i], sizeof ui->cur[i], "%s", o->vals[to]);
+		keep(ui, i);
 	}
 	return true;
 }
 
+bool coreopts_ui_is_reset(const coreopts_ui *ui, int sel)
+{
+	return ui && !ui->empty && ui->nopt > 0 && sel == ui->nopt;
+}
+
+int coreopts_ui_reset(coreopts_ui *ui)
+{
+	const char *keys[CODEFS_MAX];
+	int i, n, gone;
+
+	if (!ui || ui->empty) return 0;
+	for (i = 0; i < ui->defs.n; i++) {
+		codef *o = &ui->defs.opt[i];
+		const char *key = o->key;
+		const char *to = no_row(ui, o);
+		const bool had = coreopts_own(db_lib(), ui->tag, &key, 1) > 0;
+
+		if (!to[0]) continue;
+		/* A Vulkan crash that could not be let go: still OpenGL ES */
+		if (!vkstart_picked(ui->tag, ui->file, o->key, to)) continue;
+		/* Sent where it changes, and where a row of the player's went: the
+		 * core runs what that row said, whatever the page showed */
+		if (had || strcmp(ui->cur[i], to)) {
+			plat_resident_line("SETOPT\tkey=%s\tvalue=%s", o->key, to);
+			fprintf(stderr, "coreopts: %s back to %s\n", o->key, to);
+		}
+		snprintf(ui->cur[i], sizeof ui->cur[i], "%s", to);
+	}
+	n = opt_keys(ui, keys);
+	gone = coreopts_reset(db_lib(), ui->tag, keys, n);
+	plat_coreopts_invalidate();
+	ui->sent = true;
+	find_own(ui);
+	fprintf(stderr, "coreopts: Reset Core Settings, %d rows of %s forgotten\n", gone, ui->tag);
+	return gone;
+}
+
 typedef struct {
-	coreopts_ui  ui;
-	SDL_Texture *bg;
-	bool         quit;
+	coreopts_ui       ui;
+	SDL_Texture      *bg;
+	const char       *name;   /* the system's, for the question */
+	const menu_style *st;
+	bool              quit;
 } cop_page;
 
 static int cop_build(void *ctx, menu_row *rows, int max, const char **heading)
@@ -192,6 +319,7 @@ static int cop_build(void *ctx, menu_row *rows, int max, const char **heading)
 	cop_page *pg = ctx;
 
 	*heading = T(S_SYSMENU_CORE_SETTINGS);
+	follow_core(&pg->ui);
 	return coreopts_ui_rows(&pg->ui, rows, max);
 }
 
@@ -199,7 +327,6 @@ static menu_result cop_key(app *a, void *ctx, in_button key, int sel)
 {
 	cop_page *pg = ctx;
 
-	(void)a;
 	/* X is Quit here too, as from any row of the in-game menu this page
 	 * opened from (DESIGN.md 11.28, gm_x_row): heard as A is, and done by
 	 * the menu's own Quit once the page has closed */
@@ -207,6 +334,16 @@ static menu_result cop_key(app *a, void *ctx, in_button key, int sel)
 		uisound_play(DS_SOUND_ACCEPT);
 		pg->quit = true;
 		return MENU_DONE;
+	}
+	/* Reset Core Settings asks first, on Cancel, as Reset Buttons does
+	 * (11.3's question): every game of the system loses its picks */
+	if (key == IN_ACCEPT && coreopts_ui_is_reset(&pg->ui, sel)) {
+		char q[512];
+
+		if (!pg->ui.own) return MENU_STAY;
+		cq_text(CQ_COREOPTS_RESET, q, sizeof q, pg->name);
+		if (confirm_ask_over(a, CQ_COREOPTS_RESET, q, pg->st, pg)) coreopts_ui_reset(&pg->ui);
+		return MENU_STAY;
 	}
 	coreopts_ui_key(&pg->ui, key, sel);
 	return MENU_STAY;
@@ -227,17 +364,19 @@ static menu_result cop_power(app *a, void *ctx)
 	return MENU_DONE;
 }
 
-bool coreopts_page(app *a, const char *tag, const char *core, SDL_Texture *bg)
+bool coreopts_page(app *a, const system_cfg *s, const char *file, SDL_Texture *bg)
 {
 	/* On the heap: with libretro's 128 values an option (CODEFS_VALUES_MAX)
-	 * the page's state is some 370 KB */
+	 * the page's state is about 1 MB */
 	cop_page *pg = calloc(1, sizeof *pg);
 	menu_style st;
 	bool quit;
 
 	if (!pg) return false;
-	coreopts_ui_init(&pg->ui, tag, core);
+	coreopts_ui_init(&pg->ui, s->tag, s->core, file);
 	pg->bg = bg;
+	pg->name = s->name;
+	pg->st = &st;
 
 	memset(&st, 0, sizeof st);
 	st.fixed_w = gm_width(a);
@@ -245,6 +384,7 @@ bool coreopts_page(app *a, const char *tag, const char *core, SDL_Texture *bg)
 	st.sound = pg->ui.sound;
 	st.choices = pg->ui.choice;
 	st.sel_out = &pg->ui.sel;
+	st.ids = pg->ui.row_id;
 	st.backdrop = cop_backdrop;
 	st.on_power = cop_power;
 	menu_run(a, &st, cop_build, cop_key, pg);
@@ -253,6 +393,70 @@ bool coreopts_page(app *a, const char *tag, const char *core, SDL_Texture *bg)
 	free(pg);
 	if (quit) fprintf(stderr, "coreopts: X on the page, Quit\n");
 	return quit;
+}
+
+/* ---- with no game running (DESIGN.md 11.65) ---------------------------- */
+
+int coreopts_shelf_picks(const system_cfg *s, char (*picks)[COREOPTS_KEY], int max)
+{
+	char others[8][CFG_STR], alt[CFG_STR];
+	const char *op[8];
+	int i, k = 0, n;
+
+	if (!s || !s->core[0] || !strncmp(s->core, "run:", 4)) return 0;
+	/* The shelf's other cores with options: its Core row's other choices,
+	 * a program of its own ("run:") not among them */
+	n = core_offered_count(s);
+	for (i = 0; i < n && k < 8; i++)
+		if (core_offered_at(s, i, alt, sizeof alt) && strcmp(alt, s->core) && strncmp(alt, "run:", 4)) {
+			snprintf(others[k], sizeof others[k], "%s", alt);
+			op[k] = others[k];
+			k++;
+		}
+	return coreopts_core_picks(db_lib(), s->tag, s->core, op, k, picks, max);
+}
+
+/* The picks forgotten, so each option goes back to what the game gets with
+ * no row, as coreopts_ui_reset does with no core to send them to: its next
+ * game is sent the defaults */
+static int forget(const system_cfg *s, char (*picks)[COREOPTS_KEY], int n)
+{
+	const char *keys[COREOPTS_PICKS];
+	int i, gone;
+
+	for (i = 0; i < n && i < COREOPTS_PICKS; i++) keys[i] = picks[i];
+	gone = coreopts_reset(db_lib(), s->tag, keys, i);
+	plat_coreopts_invalidate();
+	fprintf(stderr, "coreopts: Reset Core Settings with no game, %d rows of %s (%s) forgotten\n",
+	        gone, s->tag, s->core);
+	return gone;
+}
+
+bool coreopts_shelf_reset(app *a, const system_cfg *s)
+{
+	static char picks[COREOPTS_PICKS][COREOPTS_KEY];
+	char q[512];
+	int n = coreopts_shelf_picks(s, picks, COREOPTS_PICKS);
+
+	if (n <= 0) return false;
+	cq_text(CQ_COREOPTS_RESET_SHELF, q, sizeof q, s->name);
+	if (!confirm_ask(a, CQ_COREOPTS_RESET_SHELF, q)) return false;
+	return forget(s, picks, n) > 0;
+}
+
+bool coreopts_start_failed(app *a, const system_cfg *s)
+{
+	static char picks[COREOPTS_PICKS][COREOPTS_KEY];
+	char q[512];
+	int n = coreopts_shelf_picks(s, picks, COREOPTS_PICKS);
+
+	if (!coreopts_start_asks(db_lib(), s->tag, s->core, picks, n)) return false;
+	fprintf(stderr, "coreopts: %s ended before its first frame with %d picks of %s: asked\n",
+	        s->core, n, s->tag);
+	cq_text(CQ_COREOPTS_START, q, sizeof q, s->name);
+	if (confirm_ask(a, CQ_COREOPTS_START, q)) forget(s, picks, n);
+	else coreopts_start_kept(db_lib(), s->tag, s->core, picks, n);
+	return true;
 }
 
 /* Host shots only: load the fixture cache so the page can be drawn without
@@ -273,11 +477,12 @@ static void gather_shot(coreopts_ui *ui)
 	codefs_filter(&ui->defs, allow, n_allow);
 	if (ui->defs.n == 0) ui->empty = true;
 	else load_current(ui);
+	find_own(ui);
 }
 
 void coreopts_shot_draw(app *a, int row)
 {
-	static coreopts_ui ui;   /* some 370 KB, so not on the stack */
+	static coreopts_ui ui;   /* about 1 MB, so not on the stack */
 	menu_row rows[CODEFS_MAX + 4];
 	const system_cfg *s;
 	int n, sel;

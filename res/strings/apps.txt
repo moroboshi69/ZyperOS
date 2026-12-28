@@ -1,0 +1,466 @@
+# The Apps shelf (src/apps_screen.c, DESIGN.md 11.102 and 11.105): installed
+# apps, the line under each name, an app's details and Remove App. An app is
+# installed and on the shelf; it is stopped, never banned; what it wants is
+# what it asks for.
+
+[apps.title]
+note = The home and the shelf's heading: the system that holds installed apps. Short: it stands where "Ports" or "MP4" does.
+en = Apps
+zh-Hans = 应用
+es = Apps
+pt-BR = Apps
+fr = Applis
+de = Apps
+ja = アプリ
+it = App
+vi = Ứng dụng
+ko = 앱
+ru = Приложения
+
+[apps.count]
+note = The home: under Apps, how many apps its shelf has. As shelf.games, for apps.
+en.one = %d app
+en.other = %d apps
+zh-Hans = %d 个应用
+es.one = %d app
+es.other = %d apps
+pt-BR.one = %d app
+pt-BR.other = %d apps
+fr.one = %d appli
+fr.other = %d applis
+de.one = %d App
+de.other = %d Apps
+ja = %d 個のアプリ
+it.one = %d app
+it.other = %d app
+vi = %d ứng dụng
+ko = 앱 %d개
+ru.one = %d приложение
+ru.other = Приложений: %d
+
+[apps.closed]
+note = The one page behind Apps on a handheld whose system starts no apps yet, large in the middle, on two or three lines, under a picture of Zyper beside a shop that is shut. It is no error: it means not on this handheld yet, and a later ZyperOS may have it. A full sentence.
+en = Apps are not ready on this handheld yet.
+zh-Hans = 此掌机暂时还不能使用应用。
+es = Las apps aún no están listas en esta consola.
+pt-BR = Os apps ainda não estão prontos neste console.
+fr = Les applis ne sont pas encore prêtes sur cette console.
+de = Apps sind auf dieser Konsole noch nicht verfügbar.
+ja = この本体では、アプリはまだ準備中です。
+it = Le app non sono ancora pronte su questa console.
+vi = Ứng dụng chưa sẵn sàng trên máy này.
+ko = 이 기기에서는 아직 앱을 쓸 수 없어요.
+ru = Приложения на этой консоли пока недоступны.
+
+[apps.get]
+note = The shelf's first entry, the store, as a name under its icon and a row of the List view. Title Case. tight: 300, the list's row.
+en = Get Apps
+zh-Hans = 获取应用
+es = Obtener apps
+pt-BR = Obter apps
+fr = Plus d'applis
+de = Apps holen
+ja = アプリを入手
+it = Scarica app
+vi = Tải ứng dụng
+ko = 앱 받기
+ru = Ещё приложения
+
+[apps.updates]
+note = The line under Get Apps: how many updates wait in the store.
+en.one = %d update
+en.other = %d updates
+zh-Hans = %d 个更新
+es.one = %d actualización
+es.other = %d actualizaciones
+pt-BR.one = %d atualização
+pt-BR.other = %d atualizações
+fr.one = %d mise à jour
+fr.other = %d mises à jour
+de.one = %d Update
+de.other = %d Updates
+ja = %d 件のアップデート
+it.one = %d aggiornamento
+it.other = %d aggiornamenti
+vi = %d bản cập nhật
+ko = 업데이트 %d개
+ru.one = %d обновление
+ru.other = Обновлений: %d
+
+[apps.from_card]
+note = The line under an app's name: its pack was put on the card over the cable in Developer Mode, not installed from the store.
+en = From the card
+zh-Hans = 来自存储卡
+es = Desde la tarjeta
+pt-BR = Do cartão
+fr = Depuis la carte
+de = Von der Karte
+ja = カードから
+it = Dalla scheda
+vi = Từ thẻ nhớ
+ko = 카드에서 설치
+ru = С карты
+
+[apps.broken]
+note = The line under an app's name, in the warning color: its files on the card cannot be read, so it does not start. One word.
+en = Broken
+zh-Hans = 已损坏
+es = Dañada
+pt-BR = Danificado
+fr = Endommagée
+de = Beschädigt
+ja = 破損
+it = Danneggiata
+vi = Bị hỏng
+ko = 손상됨
+ru = Повреждено
+
+[apps.stopped]
+note = The line under an app's name, in the warning color: ZyperOS's catalog stopped this app (found unsafe), so it does not start. Stopped, never banned or blocked.
+en = Stopped
+zh-Hans = 已停用
+es = Detenida
+pt-BR = Interrompido
+fr = Arrêtée
+de = Gestoppt
+ja = 停止中
+it = Fermata
+vi = Đã dừng
+ko = 중지됨
+ru = Остановлено
+
+[apps.update]
+note = The line under an app's name, in the accent color: a newer version waits in the store. A state, one word, not a button.
+en = Update
+zh-Hans = 有更新
+es = Actualización
+pt-BR = Atualização
+fr = Mise à jour
+de = Update
+ja = アップデートあり
+it = Aggiornamento
+vi = Có bản cập nhật
+ko = 업데이트
+ru = Обновление
+
+[apps.left]
+note = The line under an app's name: the store no longer has it. It still works and gets no more updates. It left the store; it was not deleted.
+en = No longer in the store
+zh-Hans = 已从商店下架
+es = Ya no está en la tienda
+pt-BR = Saiu da loja
+fr = N'est plus dans la boutique
+de = Nicht mehr im Store
+ja = ストアでの提供終了
+it = Non più nello store
+vi = Không còn trong cửa hàng
+ko = 스토어에서 내려감
+ru = Больше нет в магазине
+
+[apps.broken_why]
+note = The message when A is pressed on a broken app: why it does not start and what to do. Two short sentences.
+en = Its files on the card cannot be read. Remove it and install it again.
+zh-Hans = 无法读取它在存储卡上的文件。请移除后重新安装。
+es = No se pueden leer sus archivos en la tarjeta. Quítala e instálala de nuevo.
+pt-BR = Não foi possível ler os arquivos dele no cartão. Remova e instale de novo.
+fr = Ses fichiers sur la carte sont illisibles. Supprimez-la et réinstallez-la.
+de = Ihre Dateien auf der Karte lassen sich nicht lesen. Entferne sie und installiere sie neu.
+ja = カード上のファイルを読み込めません。削除して、もう一度インストールしてください。
+it = I suoi file sulla scheda non sono leggibili. Rimuovila e installala di nuovo.
+vi = Không đọc được các tệp của ứng dụng trên thẻ nhớ. Hãy gỡ bỏ rồi cài lại.
+ko = 카드에 있는 파일을 읽을 수 없습니다. 제거한 뒤 다시 설치하세요.
+ru = Его файлы на карте не читаются. Удалите его и установите снова.
+
+[apps.stopped_why]
+note = The message when A is pressed on a stopped app and the catalog gave no reason of its own: ZyperOS stopped it, it does not start, the player's saves are kept.
+en = ZyperOS stopped this app, so it does not start. Your saves stay.
+zh-Hans = ZyperOS 已停用此应用，因此无法启动。你的游戏存档会保留。
+es = ZyperOS detuvo esta app, así que no se inicia. Tus partidas guardadas se conservan.
+pt-BR = O ZyperOS interrompeu este app, então ele não abre. Seus saves ficam.
+fr = ZyperOS a arrêté cette appli : elle ne démarre pas. Vos sauvegardes restent.
+de = ZyperOS hat diese App gestoppt, sie startet nicht. Deine Spielstände bleiben.
+ja = ZyperOS がこのアプリを停止したため、起動しません。セーブデータは残ります。
+it = ZyperOS ha fermato questa app, quindi non si avvia. I tuoi salvataggi restano.
+vi = ZyperOS đã dừng ứng dụng này nên không mở được. Các bản lưu của bạn vẫn còn.
+ko = ZyperOS가 이 앱을 중지해서 실행되지 않습니다. 저장 데이터는 그대로 남습니다.
+ru = ZyperOS остановил это приложение, оно не запустится. Сохранения останутся.
+
+[apps.key_why]
+note = The hint by A on a stopped or a broken app on the shelf: A starts nothing there, it says why the app does not start. Two short words at most, Title Case: it stands beside A's glyph where Open stands, and has a word's room.
+en = See Why
+zh-Hans = 查看原因
+es = Ver motivo
+pt-BR = Ver motivo
+fr = Pourquoi
+de = Warum
+ja = 理由を見る
+it = Perché
+vi = Xem lý do
+ko = 이유 보기
+ru = Почему
+
+[apps.size]
+note = A row of an app's details: the room its pack and its saves take on the card. Its value is a size ("1.8 MB").
+en = Size on the Card
+zh-Hans = 占用存储卡空间
+es = Tamaño en la tarjeta
+pt-BR = Tamanho no cartão
+fr = Taille sur la carte
+de = Größe auf der Karte
+ja = カード上のサイズ
+it = Spazio sulla scheda
+vi = Dung lượng trên thẻ
+ko = 카드 사용 공간
+ru = Размер на карте
+
+[apps.made_by]
+note = A row of an app's details: who made it. Its value is the maker's name.
+en = Made By
+zh-Hans = 制作者
+es = Hecha por
+pt-BR = Feito por
+fr = Créée par
+de = Erstellt von
+ja = 作者
+it = Creata da
+vi = Tác giả
+ko = 만든 사람
+ru = Автор
+
+[apps.asks_nothing]
+note = A row of an app's details, the row's only words, on an app that asks for nothing: it uses only its own folder and saves. tight: 760, the row whole.
+en = Nothing beyond its own folder
+zh-Hans = 仅使用自己的文件夹
+es = Nada fuera de su carpeta
+pt-BR = Nada além da própria pasta
+fr = Rien hors de son dossier
+de = Nichts außer dem eigenen Ordner
+ja = 自分のフォルダのみ
+it = Nulla oltre la sua cartella
+vi = Chỉ thư mục riêng của nó
+ko = 자체 폴더만 사용
+ru = Ничего, кроме своей папки
+
+[apps.ask_lights]
+note = A row of an app's details, of its page and of the Install App and Update App questions: a thing it asks to use, the handheld's LEDs, the ones MENU > LED Lights sets (sysmenu.side_lights). The word LED as that row writes it in each language, in the plural where the language has one. Its value is the maker's reason.
+en = LEDs
+zh-Hans = LED 灯
+es = Los LED
+pt-BR = Os LEDs
+fr = Les LED
+de = Die LEDs
+ja = LED
+it = I LED
+vi = Đèn LED
+ko = LED
+ru = Светодиоды
+
+[apps.ask_internet]
+note = A row of an app's details: a thing it asks to use, the network. Its value is the maker's reason.
+en = The internet
+zh-Hans = 互联网
+es = Internet
+pt-BR = A internet
+fr = Internet
+de = Das Internet
+ja = インターネット
+it = Internet
+vi = Internet
+ko = 인터넷
+ru = Интернет
+
+[apps.ask_card]
+note = A row of an app's details, of its page and of the Install App and Update App questions: a thing it asks to use, all of the card's files, as a file manager does. Its value is the maker's reason.
+en = The whole card
+zh-Hans = 整张存储卡
+es = Toda la tarjeta
+pt-BR = O cartão inteiro
+fr = Toute la carte
+de = Die ganze Karte
+ja = カード全体
+it = Tutta la scheda
+vi = Toàn bộ thẻ nhớ
+ko = 카드 전체
+ru = Вся карта
+
+[apps.ask_card_means]
+note = Under the rows of what an app asks for, in the Install App and Update App questions and on an app's page, when The whole card is one of them: what a yes to it means, in plain words, since this is the one thing an app can ask for that can lose the player's files. Two sentences, each with its full stop. "It" is the app. It wraps onto as many lines as it needs.
+en = It can see, change and delete your games, saves and other files. ZyperOS's own folders stay hidden.
+zh-Hans = 它可以查看、修改和删除你的游戏、游戏存档和其他文件。ZyperOS 自己的文件夹保持隐藏。
+es = Puede ver, cambiar y borrar tus juegos, partidas guardadas y otros archivos. Las carpetas de ZyperOS quedan ocultas.
+pt-BR = Ele pode ver, alterar e apagar seus jogos, saves e outros arquivos. As pastas do próprio ZyperOS ficam ocultas.
+fr = Elle peut voir, modifier et supprimer vos jeux, sauvegardes et autres fichiers. Les dossiers de ZyperOS restent cachés.
+de = Sie kann deine Spiele, Spielstände und anderen Dateien sehen, ändern und löschen. Die eigenen Ordner von ZyperOS bleiben verborgen.
+ja = ゲーム、セーブデータ、その他のファイルを見たり、変更したり、削除したりできます。ZyperOS 自身のフォルダは隠れたままです。
+it = Può vedere, modificare ed eliminare i tuoi giochi, salvataggi e altri file. Le cartelle di ZyperOS restano nascoste.
+vi = Nó có thể xem, sửa và xóa trò chơi, bản lưu và các tệp khác của bạn. Các thư mục riêng của ZyperOS vẫn được ẩn.
+ko = 게임, 저장 데이터, 그 밖의 파일을 보고, 바꾸고, 삭제할 수 있습니다. ZyperOS 자체 폴더는 숨겨진 채로 있습니다.
+ru = Оно может видеть, менять и удалять ваши игры, сохранения и другие файлы. Папки самого ZyperOS остаются скрыты.
+
+[apps.ask_folder]
+note = A row of an app's details: a thing it asks to use, a folder at the top of the card that holds the player's own files; %s is the folder's name ("Books").
+en = The card's %s folder
+zh-Hans = 存储卡上的 %s 文件夹
+es = La carpeta %s de la tarjeta
+pt-BR = A pasta %s do cartão
+fr = Le dossier %s de la carte
+de = Der Ordner %s der Karte
+ja = カードの %s フォルダ
+it = La cartella %s della scheda
+vi = Thư mục %s trên thẻ nhớ
+ko = 카드의 %s 폴더
+ru = Папка %s на карте
+
+[apps.license]
+note = A row of an app's details: its open-source license. Its value is the license's short name ("GPL-3.0-or-later").
+en = License
+zh-Hans = 许可证
+es = Licencia
+pt-BR = Licença
+fr = Licence
+de = Lizenz
+ja = ライセンス
+it = Licenza
+vi = Giấy phép
+ko = 라이선스
+ru = Лицензия
+
+[apps.remove]
+note = The last row of an app's details, and the heading of its question: takes the app and its saves off the card. Title Case, an action.
+en = Remove App
+zh-Hans = 移除应用
+es = Quitar app
+pt-BR = Remover app
+fr = Supprimer l'appli
+de = App entfernen
+ja = アプリを削除
+it = Rimuovi app
+vi = Gỡ ứng dụng
+ko = 앱 제거
+ru = Удалить приложение
+
+[apps.remove_ask]
+note = The question Remove App asks, wrapped into lines over its two answers; %s is the app's name. Says its saves go and that it cannot be undone.
+en = Remove %s? Its saves go too. This cannot be undone.
+zh-Hans = 要移除 %s 吗？它的存档也会一并移除，且无法恢复。
+es = ¿Quitar %s? Sus partidas guardadas también se van. No se puede deshacer.
+pt-BR = Remover %s? Os saves dele também vão. Não dá para desfazer.
+fr = Supprimer %s ? Ses sauvegardes partent aussi. C'est irréversible.
+de = %s entfernen? Die Spielstände gehen mit. Das lässt sich nicht rückgängig machen.
+ja = %s を削除しますか？セーブデータも削除されます。元に戻せません。
+it = Rimuovere %s? Spariscono anche i suoi salvataggi. Non si può annullare.
+vi = Gỡ %s? Các bản lưu của nó cũng mất. Không thể hoàn tác.
+ko = %s을(를) 제거할까요? 저장 데이터도 함께 사라지며 되돌릴 수 없습니다.
+ru = Удалить %s? Сохранения тоже удалятся. Это нельзя отменить.
+
+[apps.remove_folder_stays]
+note = Joined after the Remove App question on an app that uses a folder of the player's own files at the top of the card; %s is the folder's name ("Books"). Those files are not removed.
+en = Your files in %s stay.
+zh-Hans = 你在 %s 中的文件会保留。
+es = Tus archivos de %s se quedan.
+pt-BR = Seus arquivos em %s ficam.
+fr = Vos fichiers dans %s restent.
+de = Deine Dateien in %s bleiben.
+ja = %s 内のファイルは残ります。
+it = I tuoi file in %s restano.
+vi = Các tệp của bạn trong %s vẫn còn.
+ko = %s에 있는 내 파일은 그대로 남습니다.
+ru = Ваши файлы в %s останутся.
+
+[apps.remove_yes]
+note = The answer that removes the app, in the warning color, beside Cancel. One word.
+en = Remove
+zh-Hans = 移除
+es = Quitar
+pt-BR = Remover
+fr = Supprimer
+de = Entfernen
+ja = 削除
+it = Rimuovi
+vi = Gỡ bỏ
+ko = 제거
+ru = Удалить
+
+[apps.removing]
+note = The one frame while the app's files go, under Remove App.
+en = Removing...
+zh-Hans = 正在移除…
+es = Quitando...
+pt-BR = Removendo...
+fr = Suppression…
+de = Wird entfernt …
+ja = 削除中…
+it = Rimozione...
+vi = Đang gỡ...
+ko = 제거 중...
+ru = Удаление...
+
+[apps.removed]
+note = The message after Remove App; %s is the room the card has back ("1.8 MB").
+en = Removed. %s given back.
+zh-Hans = 已移除，释放了 %s。
+es = Quitada. Se liberaron %s.
+pt-BR = Removido. %s liberados.
+fr = Supprimée. %s libérés.
+de = Entfernt. %s freigegeben.
+ja = 削除済み。%s を解放しました。
+it = Rimossa. %s liberati.
+vi = Đã gỡ. Lấy lại %s.
+ko = 제거 완료. %s 확보됨.
+ru = Удалено. Освобождено %s.
+
+[apps.remove_failed]
+note = The message when the app's folder would not go.
+en = Nothing was removed. Check the card and try again.
+zh-Hans = 没有移除任何内容。请检查存储卡后重试。
+es = No se quitó nada. Revisa la tarjeta e inténtalo de nuevo.
+pt-BR = Nada foi removido. Verifique o cartão e tente de novo.
+fr = Rien n'a été supprimé. Vérifiez la carte et réessayez.
+de = Nichts wurde entfernt. Prüfe die Karte und versuche es erneut.
+ja = 何も削除されませんでした。カードを確認して、もう一度お試しください。
+it = Non è stato rimosso nulla. Controlla la scheda e riprova.
+vi = Chưa gỡ gì. Hãy kiểm tra thẻ nhớ và thử lại.
+ko = 제거하지 못했습니다. 카드를 확인하고 다시 시도하세요.
+ru = Ничего не удалено. Проверьте карту и попробуйте снова.
+
+[apps.pick_heading]
+note = The heading of the list an app opens so the player chooses one of the card's folders for it to use. An action in Title Case, never a question.
+en = Choose a Folder
+zh-Hans = 选择文件夹
+es = Elegir carpeta
+pt-BR = Escolher pasta
+fr = Choisir un dossier
+de = Ordner wählen
+ja = フォルダを選択
+it = Scegli una cartella
+vi = Chọn thư mục
+ko = 폴더 선택
+ru = Выбрать папку
+
+[apps.pick_none]
+note = The folder picker's page when the card has no folder an app may be given: the one line under the heading "Choose a Folder", with B's hint under it. A sentence, with its full stop.
+en = This card has no folder to choose.
+zh-Hans = 这张存储卡上没有可选择的文件夹。
+es = Esta tarjeta no tiene ninguna carpeta para elegir.
+pt-BR = Este cartão não tem nenhuma pasta para escolher.
+fr = Cette carte n'a aucun dossier à choisir.
+de = Auf dieser Karte ist kein Ordner zur Auswahl.
+ja = このカードには選択できるフォルダがありません。
+it = Questa scheda non ha cartelle da scegliere.
+vi = Thẻ nhớ này không có thư mục nào để chọn.
+ko = 이 카드에는 선택할 폴더가 없습니다.
+ru = На этой карте нет папки для выбора.
+
+[apps.store_page]
+note = A row of the panel X opens on an app of the store's, on the Apps shelf: A on it opens the app's page in the store. The panel itself is called Details (the word by X), so this row says where it goes. Title Case.
+en = Store Page
+zh-Hans = 商店页面
+es = Página de la tienda
+pt-BR = Página na loja
+fr = Page de la boutique
+de = Store-Seite
+ja = ストアページ
+it = Pagina dello store
+vi = Trang cửa hàng
+ko = 스토어 페이지
+ru = В магазине

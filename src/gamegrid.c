@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* A shelf as a grid of covers: see gamegrid.h, DESIGN.md 11.47 */
 #include "gamegrid.h"
+#include "keyrepeat.h"   /* repeat_paced: the rows held, their glides */
 
 #include "artbadge_draw.h"
 
@@ -97,7 +98,7 @@ static void box_pass(Uint32 *p, int w, int h, int ch, int rad, bool along_x, int
 /* A picture's colors blurred small: sampled to at most 48 across, then three
  * passes of a box each way. Drawn stretched behind art of another shape, its
  * middle at the cell's shape. */
-static SDL_Surface *blur_small(const SDL_Surface *s)
+SDL_Surface *gg_blur_small(const SDL_Surface *s)
 {
 	enum { MOST = 48 };
 	int w, h, x, y;
@@ -167,7 +168,7 @@ void gg_note(gg_arts *t, SDL_Renderer *r, int count, int i, SDL_Texture *of,
 	}
 	e->cutout = gg_cutout(s);
 	if (!e->cutout) {
-		SDL_Surface *b = blur_small(s);
+		SDL_Surface *b = gg_blur_small(s);
 
 		if (b) {
 			e->blur = SDL_CreateTextureFromSurface(r, b);
@@ -247,6 +248,7 @@ static void place(gg_motion *m, int cursor, int count)
 	m->fx_from = (float)(cursor % cols);
 	m->fy_from = (float)(cursor / cols);
 	m->fw.n = 0;
+	m->every = 0;
 }
 
 void gg_reset(gg_motion *m, int cursor, int count)
@@ -255,9 +257,16 @@ void gg_reset(gg_motion *m, int cursor, int count)
 	place(m, cursor, count);
 }
 
+/* How far into its glides the grid is at `now`, as at the one pace: a move
+ * made on a quicker repeat glides as much quicker (repeat_paced) */
+static uint32_t gg_since(const gg_motion *m, uint32_t from, uint32_t now)
+{
+	return repeat_paced(now - from, m->every);
+}
+
 bool gg_moving(const gg_motion *m, uint32_t now)
 {
-	return m->set && (now - m->moved < DS_MS_MOVE || now - m->ring_moved < DS_MS_QUICK) &&
+	return m->set && (gg_since(m, m->moved, now) < DS_MS_MOVE || gg_since(m, m->ring_moved, now) < DS_MS_QUICK) &&
 	       (m->top_from != m->top_to || m->fx_from != (float)(m->cursor % (m->cols ? m->cols : 1)) ||
 	        m->fy_from != (float)(m->cursor / (m->cols ? m->cols : 1)));
 }
@@ -273,17 +282,17 @@ static float eased(float from, float to, uint32_t since, int ms)
  * from where they are now. A jump of more than a row - a page, round an
  * end - shows the place it lands at and a short glide into it, as the row's
  * jumps do, so no row races past. */
-static void follow(gg_motion *m, int cursor, int count, uint32_t now)
+static void follow(gg_motion *m, int cursor, int count, unsigned every, uint32_t now)
 {
 	int cols = gg_cols(m);
 
 	if (!m->set || m->count != count || m->cols != cols) { place(m, cursor, count); return; }
 	if (m->cursor == cursor) return;
-	m->top_from = eased(m->top_from, m->top_to, now - m->moved, DS_MS_MOVE);
-	m->fx_from = eased(m->fx_from, (float)(m->cursor % cols), now - m->ring_moved, DS_MS_QUICK);
-	m->fy_from = eased(m->fy_from, (float)(m->cursor / cols), now - m->ring_moved, DS_MS_QUICK);
+	m->top_from = eased(m->top_from, m->top_to, gg_since(m, m->moved, now), DS_MS_MOVE);
+	m->fx_from = eased(m->fx_from, (float)(m->cursor % cols), gg_since(m, m->ring_moved, now), DS_MS_QUICK);
+	m->fy_from = eased(m->fy_from, (float)(m->cursor / cols), gg_since(m, m->ring_moved, now), DS_MS_QUICK);
 	m->top_to = (float)window_top(cursor, count, cols, gg_rows(m), (int)lroundf(m->top_to));
-	ds_focus_weights_move(&m->fw, m->cursor, now - m->ring_moved);
+	ds_focus_weights_move(&m->fw, m->cursor, gg_since(m, m->ring_moved, now));
 	if (abs(cursor / cols - m->cursor / cols) > 1) {
 		int dir = cursor > m->cursor ? 1 : -1;
 
@@ -293,6 +302,7 @@ static void follow(gg_motion *m, int cursor, int count, uint32_t now)
 	}
 	m->cursor = cursor;
 	m->moved = m->ring_moved = now;
+	m->every = every;
 }
 
 /* The shape, from the covers in hand, until it settles */
@@ -927,7 +937,7 @@ static void band(SDL_Renderer *r, const gg_info *in, void *ctx, int games, int s
 	int top = GG_BAND_TOP(sh), ny = top + GG_NAME_BOX / 2;
 	int fy = top + GG_NAME_BOX + GG_RELATED + GG_FACTS_BOX / 2;
 	int right = ZYPEROS_SCREEN_W - GG_MARGIN, x = GG_MARGIN, room;
-	int aw = in->count ? page_hint_width("A", a_word(in, games), true) : 0;
+	int aw = in->count && *a_word(in, games) ? page_hint_width("A", a_word(in, games), true) : 0;
 	const char *name = in->count ? in->title_of(ctx, in->cursor) : T(S_GAMES_NO_GAMES);
 	char line[96];
 	int hw;
@@ -949,7 +959,7 @@ static void band(SDL_Renderer *r, const gg_info *in, void *ctx, int games, int s
 	} else {
 		ui_text(r, title, name, x, ui_cap_y(title, ny), -1, UI_TEXT);
 	}
-	if (in->count) page_hint(r, "A", a_word(in, games), right - aw, ny, true, false);
+	if (aw) page_hint(r, "A", a_word(in, games), right - aw, ny, true, false);
 
 	/* The heading, sliding over the whole line when it is wider than it */
 	x = GG_MARGIN;
@@ -972,7 +982,7 @@ static void band(SDL_Renderer *r, const gg_info *in, void *ctx, int games, int s
 	x = fact(r, in->origin, x, fy, right);
 	if (in->install || in->howto) x = fact(r, T(S_PORTMASTER_NOT_INSTALLED), x, fy, right);
 	/* Firmware it cannot start without, in **warning** */
-	x = fact_in(r, in->needs, x, fy, right, ui_col(theme()->warning, 255));
+	x = fact_in(r, in->needs, x, fy, right, ui_col(in->needs_ink ? theme()->accent_ink : theme()->warning, 255));
 	if (in->played && *in->played) {
 		snprintf(line, sizeof line, T(S_GAMES_PLAYED), in->played);
 		x = fact(r, line, x, fy, right);
@@ -1077,12 +1087,12 @@ uint32_t gg_draw(gg_motion *m, SDL_Renderer *r, const gg_info *in,
 	}
 	measure(m, in, ctx, now);
 	if (!m->settled) wait = 0;
-	follow(m, in->cursor, in->count, now);
+	follow(m, in->cursor, in->count, in->every, now);
 	g = geom_of(m);
 	if (gg_moving(m, now)) wait = 0;
-	top = eased(m->top_from, m->top_to, now - m->moved, DS_MS_MOVE);
-	fx = eased(m->fx_from, (float)(in->cursor % g.cols), now - m->ring_moved, DS_MS_QUICK);
-	fy = eased(m->fy_from, (float)(in->cursor / g.cols), now - m->ring_moved, DS_MS_QUICK);
+	top = eased(m->top_from, m->top_to, gg_since(m, m->moved, now), DS_MS_MOVE);
+	fx = eased(m->fx_from, (float)(in->cursor % g.cols), gg_since(m, m->ring_moved, now), DS_MS_QUICK);
+	fy = eased(m->fy_from, (float)(in->cursor / g.cols), gg_since(m, m->ring_moved, now), DS_MS_QUICK);
 	games = in->count && in->folder_of ? in->folder_of(ctx, in->cursor) : 0;
 
 	/* The grid, in a window it scrolls through, room round it for
@@ -1109,7 +1119,7 @@ uint32_t gg_draw(gg_motion *m, SDL_Renderer *r, const gg_info *in,
 	for (int pass = 0; pass < 2; pass++)
 	for (int i = first < 0 ? 0 : first; i < first + (g.rows + 1) * g.cols && i < in->count; i++) {
 		SDL_FRect c = cell_rect(&g, (float)(i % g.cols), (float)(i / g.cols), top), gc;
-		const float wt = ds_focus_weight(&m->fw, i, in->cursor, now - m->ring_moved);
+		const float wt = ds_focus_weight(&m->fw, i, in->cursor, gg_since(m, m->ring_moved, now));
 		int w = 0, h = 0;
 		float cb = 1;
 		bool folder;
@@ -1141,6 +1151,9 @@ uint32_t gg_draw(gg_motion *m, SDL_Renderer *r, const gg_info *in,
 
 				if (k != AB_NONE) ab_draw_at(r, (ab_kind)k, gc.x, gc.y, GG_BADGE_K * gc.w / c.w, 255);
 			}
+			/* Its system's pill there instead, on All Games */
+			if (in->label_of && in->label_of(ctx, i))
+				ab_pill_draw_at(r, in->label_of(ctx, i), gc.x, gc.y, GG_BADGE_K * gc.w / c.w, 255);
 			if (!folder) ds_focus_hairline(r, gc, DS_RADIUS_CELL);
 			ds_focus_dim(r, shape, DS_RADIUS_CELL, wt);
 		}

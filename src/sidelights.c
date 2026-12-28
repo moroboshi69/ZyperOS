@@ -2,6 +2,7 @@
 /* See sidelights.h. */
 #include "sidelights.h"
 
+#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <pthread.h>
@@ -33,6 +34,8 @@ const char *side_lights_part_name(side_light_part p)
 #define GLOW_SHIFT  14
 #define UNLIT_SHIFT 16
 #define REST_WORDS  ((side_lights)0xfffu << REST_SHIFT)   /* every rest bit */
+#define ONE_LIT     ((side_lights)1u << 20)   /* one light: its high colour at rest, */
+#define ONE_DARK    ((side_lights)1u << 21)   /* or dark */
 
 /* What the line needs that the setting does not hold (side_lights_env) */
 static unsigned g_accent_rgb = 0xbef23c;   /* lime, the accent as it ships */
@@ -86,6 +89,122 @@ const char *side_rest_color_id(int color)
 	return color > 0 && color <= DS_ACCENTS ? DS_ACCENT_ID[color - 1] : "accent";
 }
 
+/* ---- one light ---- */
+side_one_rest side_one_of(side_lights on)
+{
+	return on & ONE_DARK ? SL_ONE_DARK : on & ONE_LIT ? SL_ONE_HIGH : SL_ONE_LOW;
+}
+
+side_lights side_one_put(side_lights on, side_one_rest r)
+{
+	return (on & ~(ONE_LIT | ONE_DARK)) | (r == SL_ONE_HIGH ? ONE_LIT : r == SL_ONE_DARK ? ONE_DARK : 0u);
+}
+
+int side_one_choices(side_one c, side_one_rest out[SL_ONE_RESTS])
+{
+	int n = 0;
+
+	if (c.low) out[n++] = SL_ONE_LOW;
+	if (c.high) out[n++] = SL_ONE_HIGH;
+	if (c.dark) out[n++] = SL_ONE_DARK;
+	return n;
+}
+
+side_one_rest side_one_now(side_one c, side_lights on)
+{
+	const side_one_rest r = side_one_of(on);
+
+	if (r == SL_ONE_HIGH ? c.high != 0 : r == SL_ONE_DARK ? c.dark : c.low != 0) return r;
+	return c.low ? SL_ONE_LOW : SL_ONE_DARK;
+}
+
+side_lights side_one_step(side_one c, side_lights on, int d)
+{
+	side_one_rest r[SL_ONE_RESTS];
+	const int n = side_one_choices(c, r);
+	int k, at = 0;
+
+	if (!n) return on;
+	for (k = 0; k < n; k++)
+		if (r[k] == side_one_now(c, on)) at = k;
+	return side_one_put(on, r[(at + (d < 0 ? n - 1 : 1)) % n]);
+}
+
+/* <node>/<child>/<prop>, a device-tree string list ("green\0blue\0"), as
+ * Color choices (1 + each accent's place in DS_ACCENT) into out: how many,
+ * 1 or 2; 0 for none, a word no accent has, or more than two */
+static int tree_colors(const char *node, const char *child, const char *prop, int out[2])
+{
+	char path[600], list[48];
+	ssize_t n;
+	int fd, i, k = 0;
+
+	snprintf(path, sizeof path, "%s/%s/%s", node, child, prop);
+	if ((fd = open(path, O_RDONLY | O_CLOEXEC)) < 0) return 0;
+	n = read(fd, list, sizeof list - 1);
+	close(fd);
+	if (n <= 0) return 0;
+	list[n] = '\0';
+	for (const char *w = list; w < list + n && *w; w += strlen(w) + 1) {
+		size_t len = strcspn(w, "\n");   /* a stand-in's line, the tree's NUL */
+		int c = 0;
+
+		for (i = 0; i < DS_ACCENTS && !c; i++)
+			if (strlen(DS_ACCENT_ID[i]) == len && !strncmp(w, DS_ACCENT_ID[i], len)) c = i + 1;
+		if (!c || k == 2) return 0;
+		out[k++] = c;
+	}
+	return k;
+}
+
+static bool is_color(int c, const char *id) { return c > 0 && c <= DS_ACCENTS && !strcmp(DS_ACCENT_ID[c - 1], id); }
+
+bool side_one_read(const char *root, side_one *out)
+{
+	char leds[300], node[600];
+	struct dirent *l, *k;
+	bool found = false;
+	DIR *dl, *dk;
+
+	snprintf(leds, sizeof leds, "%s/sys/class/leds", root ? root : "");
+	if (!(dl = opendir(leds))) return false;
+	while (!found && (l = readdir(dl))) {
+		if (l->d_name[0] == '.') continue;
+		/* The LED's device is the gpio-leds node; each LED a child of it */
+		snprintf(node, sizeof node, "%s/%s/device/of_node", leds, l->d_name);
+		if (!(dk = opendir(node))) continue;
+		while (!found && (k = readdir(dk))) {
+			int high[2] = { 0, 0 }, low[2] = { 0, 0 }, nh, nl;
+			char dark[600];
+			bool goes;
+
+			if (k->d_name[0] == '.') continue;
+			nh = tree_colors(node, k->d_name, "led-high-color", high);
+			nl = tree_colors(node, k->d_name, "led-low-color", low);
+			snprintf(dark, sizeof dark, "%s/%s/led-goes-dark", node, k->d_name);
+			goes = access(dark, F_OK) == 0;
+			if (nh > 1 || (goes ? !nh && !nl : !nh || !nl)) continue;
+			if (nh && nl && (low[0] == high[0] || low[1] == high[0])) continue;
+			if (nl == 2 && low[0] == low[1]) continue;
+			/* Two low: the R36S's pair, green or blue, the only one named */
+			if (nl == 2 && !(is_color(low[0], "green") && is_color(low[1], "blue")) &&
+			    !(is_color(low[0], "blue") && is_color(low[1], "green"))) continue;
+			*out = (side_one){ nh ? high[0] : 0, nl ? low[0] : 0, nl == 2 ? low[1] : 0, goes };
+			found = true;
+		}
+		closedir(dk);
+	}
+	closedir(dl);
+	return found;
+}
+
+const char *side_one_name(side_one c, side_one_rest r)
+{
+	if (r == SL_ONE_DARK) return T(S_MENU_OFF_TITLE);
+	if (r == SL_ONE_HIGH) return side_rest_color_name(c.high);
+	return c.low_or ? T(S_LIGHTS_GREEN_OR_BLUE) : side_rest_color_name(c.low);
+}
+
 /* The accents' names, in DS_ACCENT's order, as Theme names them */
 static const str_id ACCENT_NAME[DS_ACCENTS] = {
 	S_LOOK_ACCENT_LIME, S_LOOK_ACCENT_GREEN, S_LOOK_ACCENT_TEAL, S_LOOK_ACCENT_BLUE,
@@ -133,14 +252,18 @@ static const char *value_of(const char *w, size_t n, const char *key, size_t *vn
 
 static bool same(const char *v, size_t n, const char *word) { return strlen(word) == n && !strncmp(v, word, n); }
 
-/* A rest word into *r: true when the word was one ("rgb=" is the line's
- * for the gauge, and read here as nothing) */
-static bool rest_word(const char *w, size_t n, side_rest *r)
+/* A rest word into *r, or *one for "one=": true when the word was one
+ * ("rgb=" is the line's for the gauge, and read here as nothing) */
+static bool rest_word(const char *w, size_t n, side_rest *r, side_one_rest *one)
 {
 	const char *v;
 	size_t vn;
 	int i;
 
+	if ((v = value_of(w, n, "one", &vn))) {
+		*one = same(v, vn, "red") ? SL_ONE_HIGH : same(v, vn, "off") ? SL_ONE_DARK : SL_ONE_LOW;
+		return true;
+	}
 	if ((v = value_of(w, n, "rest", &vn))) {
 		r->effect = SL_REST_OFF;
 		for (i = 0; i < SL_REST_EFFECTS; i++)
@@ -181,6 +304,7 @@ side_lights side_lights_parse(const char *text)
 {
 	side_lights on = (1u << LP_BAR) | (1u << LP_LOW);
 	side_rest rest = SIDE_REST_DEFAULT;
+	side_one_rest one = SL_ONE_LOW;
 	bool newer = true, first = true;
 	const char *p = text ? text : "";
 
@@ -193,7 +317,7 @@ side_lights side_lights_parse(const char *text)
 		n = strcspn(p, " \t\r\n");
 		if (!n) break;
 		/* The rest words, which are no part and change none */
-		if (!first && rest_word(p, n, &rest)) { p += n; continue; }
+		if (!first && rest_word(p, n, &rest, &one)) { p += n; continue; }
 		if (first) {
 			first = false;
 			if (n == 4 && !strncmp(p, "auto", 4)) { p += n; continue; }
@@ -212,7 +336,7 @@ side_lights side_lights_parse(const char *text)
 		p += n;
 	}
 	if (newer) on |= NEWER;
-	return side_rest_put(on & LIGHTS_ALL, rest);
+	return side_one_put(side_rest_put(on & LIGHTS_ALL, rest), one);
 }
 
 void side_lights_line(side_lights on, char *out, size_t cap)
@@ -247,6 +371,9 @@ void side_lights_line(side_lights on, char *out, size_t cap)
 			any = true;
 		}
 	}
+	used = strlen(out);
+	if (side_one_of(on) != SL_ONE_LOW)
+		snprintf(out + used, cap - used, " one=%s", side_one_of(on) == SL_ONE_HIGH ? "red" : "off");
 }
 
 const char *side_lights_value(side_lights on, side_lights parts, char *buf, size_t cap)

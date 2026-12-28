@@ -4,10 +4,12 @@
 
 #include "artscrape.h"
 #include "db.h"
+#include "dlcard2.h"
 #include "library.h"
 #include "net.h"
 #include "platform.h"
 #include "rmtree.h"
+#include "safemove.h"
 
 #include <dirent.h>
 #include <stdio.h>
@@ -49,7 +51,7 @@ static struct {
 	int ncoll;
 	unsigned cd_off, cd_size, total;
 	/* where it is */
-	int si;
+	int si, fi;             /* the system, and which of its shelf's folders */
 	char folder[CFG_STR];
 	int ca, cb;                   /* the system's collections, -1 none */
 	game_list games;
@@ -64,6 +66,10 @@ static struct {
 	int tries, fail_row;
 	unsigned wait_until;
 	cheats_progress p;
+	/* The second card (src/dlcard2.h): asked for the next begin, the run's
+	 * own, and its part left once its `there` said no */
+	dl_card2 c2_next, c2;
+	bool c2_gone;
 } g;
 
 /* ---- paths ------------------------------------------------------------------------ */
@@ -144,44 +150,68 @@ int cheats_game_state(const char *folder, const char *rom_name)
 	return access(none, F_OK) == 0 ? -1 : 1;
 }
 
-void cheats_count_sys(const char *folder, const game_list *gl, cheats_count *out)
+/* The names in the .libretro folder of `folder`, sorted: one read of it */
+static char **checked_names(const char *folder, int *n)
 {
-	char dir[1024];
-	char **names = NULL;
-	int nn = 0, cap = 0, i;
+	char dir[1024], **names = NULL;
+	int cap = 0;
 	DIR *dp;
 	struct dirent *de;
 
-	memset(out, 0, sizeof *out);
-	out->mapped = cheats_mapped(folder);
-	if (!out->mapped || !gl) return;
-	out->games = gl->count;
-	/* the checked games: one read of the system's .libretro folder */
+	*n = 0;
 	libretro_dir(folder, dir, sizeof dir);
-	if ((dp = opendir(dir))) {
-		while ((de = readdir(dp))) {
-			if (de->d_name[0] == '.') continue;
-			if (nn == cap) {
-				char **nv = realloc(names, (size_t)(cap = cap ? cap * 2 : 64) * sizeof *names);
+	if (!(dp = opendir(dir))) return NULL;
+	while ((de = readdir(dp))) {
+		if (de->d_name[0] == '.') continue;
+		if (*n == cap) {
+			char **nv = realloc(names, (size_t)(cap = cap ? cap * 2 : 64) * sizeof *names);
 
-				if (!nv) break;
-				names = nv;
-			}
-			if (!(names[nn] = strdup(de->d_name))) break;
-			nn++;
+			if (!nv) break;
+			names = nv;
 		}
-		closedir(dp);
-		if (nn) qsort(names, (size_t)nn, sizeof *names, str_cmp);
+		if (!(names[*n] = strdup(de->d_name))) break;
+		(*n)++;
 	}
-	for (i = 0; i < gl->count; i++) {
-		const char *n = gl->items[i].name;
+	closedir(dp);
+	if (*n) qsort(names, (size_t)*n, sizeof *names, str_cmp);
+	return names;
+}
 
-		if (!nn || !bsearch(&n, names, (size_t)nn, sizeof *names, str_cmp)) { out->todo++; continue; }
-		if (cheats_game_state(folder, n) < 0) out->none++;
-		else out->have++;
+void cheats_count_sys(const system_cfg *s, const game_list *gl, bool card2, cheats_count *out)
+{
+	const char *folder;
+	int sib;
+
+	memset(out, 0, sizeof *out);
+	out->mapped = cheats_mapped(s->folder);
+	if (!out->mapped || !gl) return;
+	/* A folder of its shelf at a time: its games' cheats are under its name */
+	for (int k = 0; (folder = lib_shelf_folder(s->home, s->folder, k, &sib)); k++) {
+		int nn, i;
+		char **names = checked_names(folder, &nn);
+
+		for (i = 0; i < gl->count; i++) {
+			const game_entry *g = &gl->items[i];
+			const char *n = g->name;
+
+			/* A run lists the system card's Roms/<folder>, then the second
+			 * card's folder for the system when it was given the card
+			 * (next_folder): a second card's game on the shelf is one of its
+			 * only then. Counted with the card out, its thousands were "to
+			 * check" that no run checked (my R36S on 1.1.2-rc.2, a second
+			 * card of 12,317 games: 61 MB to download, and Download got
+			 * nothing) */
+			if (g->card && !card2) continue;
+			/* a second card's are all under the system's own */
+			if ((g->card ? 0 : g->sib) != sib) continue;
+			out->games++;
+			if (!nn || !bsearch(&n, names, (size_t)nn, sizeof *names, str_cmp)) { out->todo++; continue; }
+			if (cheats_game_state(folder, n) < 0) out->none++;
+			else out->have++;
+		}
+		for (i = 0; i < nn; i++) free(names[i]);
+		free(names);
 	}
-	for (i = 0; i < nn; i++) free(names[i]);
-	free(names);
 }
 
 /* ---- the index ------------------------------------------------------------------------- */
@@ -569,7 +599,7 @@ static int entry_take(const entry *e, const unsigned char *b, size_t n)
 		snprintf(part, sizeof part, "%s.zyperos-new", p);
 		ok = (f = fopen(part, "wb")) && fwrite(out, 1, e->usize, f) == e->usize;
 		if (f) ok = fclose(f) == 0 && ok;
-		ok = ok && rename(part, p) == 0;
+		ok = ok && safe_rename(part, p) == 0;
 		if (!ok) remove(part);
 		else g.got += cheats_in(out, e->usize);
 	}
@@ -659,7 +689,17 @@ static void begin_common(void)
 	g.phase = P_TAIL;
 	g.problem = CHT_OK;
 	g.si = -1;
+	g.fi = 0;
 	g.tries = g.fail_row = 0;
+}
+
+static bool folder_list(const system_cfg *s, int k, game_list *out);
+static bool card2_list(const system_cfg *s, int k, game_list *out);
+
+void cheats_card2(const dl_card2 *c)
+{
+	if (c) g.c2_next = *c;
+	else memset(&g.c2_next, 0, sizeof g.c2_next);
 }
 
 bool cheats_begin(const systems_cfg *sys, const char *only, int games)
@@ -667,6 +707,10 @@ bool cheats_begin(const systems_cfg *sys, const char *only, int games)
 	int i;
 
 	if (g.active) return false;
+	/* the second card asked for is this begin's, whatever comes of it */
+	g.c2 = g.c2_next;
+	memset(&g.c2_next, 0, sizeof g.c2_next);
+	g.c2_gone = false;
 	memset(&g.p, 0, sizeof g.p);
 	memset(&g.sys, 0, sizeof g.sys);
 	g.one = false;
@@ -680,9 +724,14 @@ bool cheats_begin(const systems_cfg *sys, const char *only, int games)
 		g.sys.systems[g.sys.count++] = *s;
 		/* the games to look at, for the bar: the page counted them */
 		if (games > 0) continue;
-		memset(&l, 0, sizeof l);
-		if (lib_scan_listing(P_ROMS, s->folder, s->exts, &l)) g.p.games += l.count;
-		lib_free(&l);
+		for (int k = 0; lib_shelf_folder(s->home, s->folder, k, NULL); k++) {
+			if (folder_list(s, k, &l)) g.p.games += l.count;
+			lib_free(&l);
+		}
+		for (int k = 0; dl_card2_folder(&g.c2, s->tag, k); k++) {
+			if (card2_list(s, k, &l)) g.p.games += l.count;
+			lib_free(&l);
+		}
 	}
 	if (games > 0) g.p.games = games;
 	if (!g.sys.count) return false;
@@ -692,6 +741,7 @@ bool cheats_begin(const systems_cfg *sys, const char *only, int games)
 
 bool cheats_dl_one_begin(const char *folder, const char *rom_file)
 {
+	memset(&g.c2, 0, sizeof g.c2);
 	const char *b, *dot;
 	char rom[LIB_NAME];
 
@@ -711,26 +761,95 @@ bool cheats_dl_one_begin(const char *folder, const char *rom_file)
 	return true;
 }
 
-/* The next system's games, or the end */
-static void next_system(void)
+/* System `s`'s games in the `k`th folder its shelf shows on the system card
+ * (src/library.h), less those of a folder before it; false for one that
+ * cannot be read */
+static bool folder_list(const system_cfg *s, int k, game_list *out)
+{
+	const char *f = lib_shelf_folder(s->home, s->folder, k, NULL);
+	dl_apart apart;
+
+	memset(out, 0, sizeof *out);
+	if (!f || !dl_apart_of(&apart, s, NULL, k) || !lib_scan_listing(P_ROMS, f, s->exts, out)) return false;
+	dl_apart_drop(out, &apart, P_ROMS, s->exts);
+	return true;
+}
+
+/* The same in its `k`th folder on the second card, a copy the system card
+ * has too left out, each marked as the second card's (game_entry.card);
+ * false for none, or the card not there */
+static bool card2_list(const system_cfg *s, int k, game_list *out)
+{
+	const char *f2 = dl_card2_folder(&g.c2, s->tag, k);
+	dl_apart apart;
+
+	memset(out, 0, sizeof *out);
+	if (!f2 || g.c2_gone || !dl_card2_there(&g.c2) || !dl_apart_of(&apart, s, &g.c2, k) ||
+	    !lib_scan_listing(g.c2.root, f2, s->exts, out))
+		return false;
+	dl_apart_drop(out, &apart, g.c2.root, s->exts);
+	for (int k = 0; k < out->count; k++) out->items[k].card = 1;
+	return out->count > 0;
+}
+
+/* The second card's games after the system card's in `l`; false with no
+ * memory, `l` as it was */
+static bool card2_append(game_list *l, game_list *more)
+{
+	game_entry *bigger;
+
+	if (more->count <= 0) return true;
+	if (!(bigger = realloc(l->items, (size_t)(l->count + more->count) * sizeof *bigger))) return false;
+	memcpy(bigger + l->count, more->items, (size_t)more->count * sizeof *bigger);
+	l->items = bigger;
+	l->count += more->count;
+	return true;
+}
+
+/* The next folder of games, or the end: a system's own, then its siblings on
+ * the system card (src/library.h) */
+static void next_folder(void)
 {
 	lib_free(&g.games);
 	memset(&g.games, 0, sizeof g.games);
-	for (g.si++; g.si < g.sys.count; g.si++) {
+	if (g.si < 0) {
+		g.si = g.fi = 0;
+	} else {
+		g.fi++;
+	}
+	while (g.si < g.sys.count) {
 		const system_cfg *s = &g.sys.systems[g.si];
+		const char *f = lib_shelf_folder(s->home, s->folder, g.fi, NULL);
 
-		snprintf(g.folder, sizeof g.folder, "%s", s->folder);
+		if (!f) {
+			g.si++;
+			g.fi = 0;
+			continue;
+		}
+		snprintf(g.folder, sizeof g.folder, "%s", f);
 		g.ca = coll_index(art_lr_collection(s->folder, 0));
 		g.cb = coll_index(art_lr_collection(s->folder, 1));
 		g.gi = 0;
 		snprintf(g.p.folder_now, sizeof g.p.folder_now, "%s", s->folder);
 		if (g.one) {
 			/* one game: the name it was given */
-			if (!(g.games.items = calloc(1, sizeof *g.games.items))) continue;
+			if (!(g.games.items = calloc(1, sizeof *g.games.items))) { g.fi++; continue; }
 			snprintf(g.games.items[0].name, sizeof g.games.items[0].name, "%s", g.only);
 			g.games.count = 1;
-		} else if (!lib_scan_listing(P_ROMS, s->folder, s->exts, &g.games)) {
-			continue;
+		} else {
+			game_list more;
+			bool here = folder_list(s, g.fi, &g.games);
+
+			/* then, with its own, its games on the second card
+			 * (src/dlcard2.h): their cheats go where the in-game list
+			 * reads them for any of those, the system card's
+			 * Cheats/<its folder> */
+			for (int k = 0; !g.fi && dl_card2_folder(&g.c2, s->tag, k); k++) {
+				if (card2_list(s, k, &more) && !card2_append(&g.games, &more))
+					fprintf(stderr, "cheats: no memory for %s's second card games\n", s->folder);
+				lib_free(&more);
+			}
+			if (!here && !g.games.count) { g.fi++; continue; }
 		}
 		g.phase = P_GAME;
 		return;
@@ -742,6 +861,17 @@ static void next_system(void)
 static void game_look(void)
 {
 	if (g.gi >= g.games.count) { g.phase = P_SYSTEM; return; }
+	/* A second card's game, its card not there now: the run's part on it
+	 * ends, its games left as they are */
+	if (g.games.items[g.gi].card && !g.c2_gone && !dl_card2_there(&g.c2)) {
+		g.c2_gone = true;
+		fprintf(stderr, "cheats: the second card is not there now: the run's part on it ends\n");
+	}
+	if (g.games.items[g.gi].card && g.c2_gone) {
+		g.p.games_done++;
+		g.gi++;
+		return;
+	}
 	snprintf(g.rom, sizeof g.rom, "%s", g.games.items[g.gi].name);
 	snprintf(g.p.now, sizeof g.p.now, "%s", g.rom);
 	{
@@ -776,8 +906,9 @@ static void game_landed(void)
 	if (g.had) g.p.updated++;
 	else g.p.fetched++;
 	snprintf(g.p.got_game, sizeof g.p.got_game, "%s", g.rom);
-	snprintf(g.p.got_folder, sizeof g.p.got_folder, "%s", g.folder);
+	snprintf(g.p.got_folder, sizeof g.p.got_folder, "%s", g.sys.systems[g.si].folder);
 	g.p.got_count = g.got;
+	g.p.got_card2 = g.gi < g.games.count && g.games.items[g.gi].card;
 	g.p.seq++;
 	g.p.games_done++;
 	g.gi++;
@@ -843,7 +974,7 @@ int cheats_step(void)
 		return 1;
 	}
 	case P_SYSTEM:
-		next_system();
+		next_folder();
 		return 1;
 	case P_GAME:
 		/* a few games a step while they need no request: a system already
@@ -954,12 +1085,15 @@ static bool key_collect(const char *key, const char *value, void *ctx)
 	return true;
 }
 
-void cheats_delete_sys(const char *folder)
+void cheats_delete_sys(const system_cfg *s)
 {
+	const char *folder;
 	char d[1024];
 
-	libretro_dir(folder, d, sizeof d);
-	rm_tree(d);
+	for (int k = 0; (folder = lib_shelf_folder(s->home, s->folder, k, NULL)); k++) {
+		libretro_dir(folder, d, sizeof d);
+		rm_tree(d);
+	}
 }
 
 void cheats_delete_all(const systems_cfg *sys)
@@ -967,7 +1101,7 @@ void cheats_delete_all(const systems_cfg *sys)
 	char **keys = NULL, ip[1024], kp[1024];
 	int i;
 
-	for (i = 0; sys && i < sys->count; i++) cheats_delete_sys(sys->systems[i].folder);
+	for (i = 0; sys && i < sys->count; i++) cheats_delete_sys(&sys->systems[i]);
 	index_path(ip, sizeof ip);
 	key_path(kp, sizeof kp);
 	remove(ip);

@@ -32,6 +32,16 @@ OUTPUT=${PLASTRON_OUTPUT:-$OUTPUT}
 . /src/scripts/lock.sh
 plastron_lock "$OUTPUT"
 
+# A kernel built outside Buildroot goes into the image as it is in the
+# volume: only one built from this source (scripts/kernel-inputs.sh), and
+# held still until the image has it
+KERNEL=$(flavor_get "$flavor" KERNEL)
+if [ -n "$KERNEL" ]; then
+	. /src/scripts/kernel-inputs.sh
+	plastron_lock "/work/$KERNEL" -s
+	kernel_inputs_check "$flavor" || exit 1
+fi
+
 mkdir -p /work/dl
 if [ ! -d "$BUILDROOT" ]; then
 	tarball=/work/dl/buildroot-$BUILDROOT_VERSION.tar.xz
@@ -104,6 +114,60 @@ if [ -n "${PLASTRON_RELEASE:-}" ]; then
 	make -C "$OUTPUT" olddefconfig >/dev/null
 	export CCACHE_BASEDIR=$OUTPUT
 fi
+plastron_fp() {
+	# sha256 of every file under the paths, with its path below them
+	for p in "$@"; do
+		[ -e "$p" ] || continue
+		( cd "$p" 2>/dev/null && find . -type f -print0 | LC_ALL=C sort -z | xargs -0r sha256sum ) ||
+			sha256sum "$p"
+	done | sha256sum | cut -d' ' -f1
+}
+
+# The kernel, where Buildroot builds it (a TrimUI's is built outside it). Of
+# what it is built from, Buildroot sees only that a config file is newer: not
+# a patch, not a device tree, not a config whose time is an older checkout's.
+# So before every build all of it goes into one sum, by its contents: the
+# .config's kernel lines, the patches, the config and its fragments, and what
+# external.mk's hooks bring in (LINUX_PLASTRON_INPUTS, LINUX_PLASTRON_HOOKS).
+# When the sum is another, or was never taken, the kernel is dircleaned and
+# so built again, and with it each driver built against it as a package
+# (rk915, aic8800, rtl8188eu): they carry the kernel's structures as they
+# were.
+plastron_fresh_kernel() {
+	out=$1 state=$1/.plastron-src
+	grep -q '^BR2_LINUX_KERNEL=y' "$out/.config" || return 0
+	mkdir -p "$state"
+	vars=$(make -C "$out" -s --no-print-directory printvars QUOTED_VARS=YES \
+		VARS="BR2_GLOBAL_PATCH_DIR BR2_LINUX_KERNEL_PATCH BR2_LINUX_KERNEL_CUSTOM_CONFIG_FILE \
+		BR2_LINUX_KERNEL_CONFIG_FRAGMENT_FILES LINUX_PLASTRON_INPUTS LINUX_PLASTRON_HOOKS")
+	eval "$vars"
+	# Buildroot's string options keep their quotes
+	files=$(printf '%s ' "${BR2_LINUX_KERNEL_PATCH:-}" "${BR2_LINUX_KERNEL_CUSTOM_CONFIG_FILE:-}" \
+		"${BR2_LINUX_KERNEL_CONFIG_FRAGMENT_FILES:-}" "${LINUX_PLASTRON_INPUTS:-}" | tr -d '"')
+	for d in $(printf '%s' "${BR2_GLOBAL_PATCH_DIR:-}" | tr -d '"'); do files="$files $d/linux"; done
+	# shellcheck disable=SC2086 # paths, each a word
+	now=$({ grep '^BR2_LINUX_KERNEL' "$out/.config"; echo "${LINUX_PLASTRON_HOOKS:-}"; plastron_fp $files; } |
+		sha256sum | cut -d' ' -f1)
+	was=$(cat "$state/kernel" 2>/dev/null || true)
+	[ "$now" = "$was" ] && return 0
+	pkgs=linux
+	for mk in $(grep -lF '$(eval $(kernel-module))' /src/buildroot/package/*/*.mk "$BUILDROOT"/package/*/*.mk 2>/dev/null); do
+		pkg=${mk##*/}; pkg=${pkg%.mk}
+		grep -q "^BR2_PACKAGE_$(printf '%s' "$pkg" | tr 'a-z-' 'A-Z_')=y" "$out/.config" && pkgs="$pkgs $pkg"
+	done
+	set -- "$out"/build/linux-*
+	if [ ! -e "$1" ]; then :
+	elif [ -n "$was" ]; then
+		echo "plastron: the kernel's source changed since its last build: building it again ($pkgs)"
+	else
+		echo "plastron: the kernel has no record of its source yet: building it again ($pkgs)"
+	fi
+	# shellcheck disable=SC2046 # one target a package
+	make -C "$out" -s --no-print-directory $(for p in $pkgs; do echo "$p-dirclean"; done)
+	echo "$now" > "$state/kernel"
+}
+plastron_fresh_kernel "$OUTPUT"
+
 # Buildroot copies a local package's source (SITE_METHOD = local: the
 # launcher, Diatom, the gauge, the splash, ...) into the output once and never
 # looks at it again, so an image built after a change to that source still
@@ -113,12 +177,14 @@ fi
 # package's source is fingerprinted (each file the build would copy, with its
 # size and time, through the package's own rsync exclusions) and a package
 # whose fingerprint changed, or was never taken, is dircleaned and so built
-# again from what its source is now.
+# again from what its source is now. A package that puts files of this
+# repository into a source it downloads (zyper-meshnet) has the same fault: it
+# names them in <PKG>_PLASTRON_INPUTS, and those alone are its fingerprint.
 plastron_fresh_locals() {
 	out=$1 state=$1/.plastron-src vars= pkgs=
 	mkdir -p "$state"
 	for mk in /src/buildroot/package/*/*.mk; do
-		grep -q '_SITE_METHOD *= *local' "$mk" || continue
+		grep -q -e '_SITE_METHOD *= *local' -e '_PLASTRON_INPUTS *=' "$mk" || continue
 		pkg=${mk##*/}; pkg=${pkg%.mk}
 		var=$(printf '%s' "$pkg" | tr 'a-z-' 'A-Z_')
 		grep -q "^BR2_PACKAGE_$var=y" "$out/.config" || continue
@@ -134,11 +200,12 @@ plastron_fresh_locals() {
 	for pkg in $pkgs; do
 		var=$(printf '%s' "$pkg" | tr 'a-z-' 'A-Z_')
 		eval "site=\${${var}_SITE:-} excl=\${${var}_OVERRIDE_SRCDIR_RSYNC_EXCLUSIONS:-} inputs=\${${var}_PLASTRON_INPUTS:-}"
-		if [ ! -d "$site" ]; then
+		if ! grep -q '_SITE_METHOD *= *local' "/src/buildroot/package/$pkg/$pkg.mk"; then
+			now=downloaded
+		elif [ ! -d "$site" ]; then
 			echo "plastron: $pkg's source $site is not here; its build stays as it is" >&2
 			continue
-		fi
-		if [ -n "$DEV" ]; then
+		elif [ -n "$DEV" ]; then
 			# A development build goes by contents: every session builds from
 			# its own worktree, whose files have their own times, and the same
 			# source need not be built twice. (Not the same record as the other
@@ -188,9 +255,10 @@ plastron_fresh_locals "$OUTPUT"
 #   - every package of this tree's own (buildroot/package/<name>/: its .mk,
 #     patches and files), and every package's patches in BR2_GLOBAL_PATCH_DIR:
 #     a patch added to a version that did not change is never applied;
-#   - the kernel's patches, config and device trees, and busybox's config
-#     fragments: a new kernel patch was not applied on 2026-11-05, and the
-#     rumble motor of that test kernel was latched on from boot;
+#   - busybox's config fragments (the kernel's patches, config and device
+#     trees are plastron_fresh_kernel's, above, in every build: a new kernel
+#     patch was not applied on 2026-11-05, and the rumble motor of that test
+#     kernel was latched on from boot);
 #   - the .config itself (the defconfig and the fragments merged into it).
 #     A change to a package's option rebuilds that package; one to the
 #     toolchain or the architecture cannot be built over, and stops the build
@@ -200,15 +268,6 @@ plastron_fresh_locals "$OUTPUT"
 # files have their own times, and the same source must not be built twice.
 # Each changed package is dircleaned, all in one make, so it is built again
 # from what its source is now.
-plastron_fp() {
-	# sha256 of every file under the paths, with its path below them
-	for p in "$@"; do
-		[ -e "$p" ] || continue
-		( cd "$p" 2>/dev/null && find . -type f -print0 | LC_ALL=C sort -z | xargs -0r sha256sum ) ||
-			sha256sum "$p"
-	done | sha256sum | cut -d' ' -f1
-}
-
 plastron_fresh() {
 	out=$1 state=$1/.plastron-src why=
 	mkdir -p "$state"
@@ -237,7 +296,7 @@ plastron_fresh() {
 		# A package's own options: BR2_PACKAGE_<NAME>[_...], the longest name
 		# that is a package
 		for sym in $changed; do
-			case $sym in BR2_PACKAGE_*) ;; BR2_LINUX_KERNEL*) why="$why linux" ;; *) continue ;; esac
+			case $sym in BR2_PACKAGE_*) ;; *) continue ;; esac
 			rest=${sym#BR2_PACKAGE_}
 			while [ -n "$rest" ]; do
 				pkg=$(printf '%s' "$rest" | tr 'A-Z_' 'a-z-')
@@ -251,25 +310,24 @@ plastron_fresh() {
 
 	# Each enabled package's inputs Buildroot does not watch
 	eval "$(make -C "$out" -s --no-print-directory printvars QUOTED_VARS=YES \
-		VARS="BR2_GLOBAL_PATCH_DIR BR2_LINUX_KERNEL_PATCH BR2_LINUX_KERNEL_CUSTOM_CONFIG_FILE \
-		BR2_LINUX_KERNEL_CONFIG_FRAGMENT_FILES BR2_LINUX_KERNEL_CUSTOM_DTS_PATH \
-		BR2_PACKAGE_BUSYBOX_CONFIG BR2_PACKAGE_BUSYBOX_CONFIG_FRAGMENT_FILES" 2>/dev/null)"
+		VARS="BR2_GLOBAL_PATCH_DIR BR2_PACKAGE_BUSYBOX_CONFIG BR2_PACKAGE_BUSYBOX_CONFIG_FRAGMENT_FILES \
+		BR2_PACKAGE_DROPBEAR_LOCALOPTIONS_FILE" 2>/dev/null)"
 	# Buildroot's string options keep their quotes
-	for v in BR2_GLOBAL_PATCH_DIR BR2_LINUX_KERNEL_PATCH BR2_LINUX_KERNEL_CUSTOM_CONFIG_FILE \
-		BR2_LINUX_KERNEL_CONFIG_FRAGMENT_FILES BR2_LINUX_KERNEL_CUSTOM_DTS_PATH \
-		BR2_PACKAGE_BUSYBOX_CONFIG BR2_PACKAGE_BUSYBOX_CONFIG_FRAGMENT_FILES; do
+	for v in BR2_GLOBAL_PATCH_DIR BR2_PACKAGE_BUSYBOX_CONFIG BR2_PACKAGE_BUSYBOX_CONFIG_FRAGMENT_FILES \
+		BR2_PACKAGE_DROPBEAR_LOCALOPTIONS_FILE; do
 		eval "$v=\$(printf '%s' \"\${$v:-}\" | tr -d '\"')"
 	done
 	pkgs=$( { ls /src/buildroot/package; for d in ${BR2_GLOBAL_PATCH_DIR:-}; do ls "$d" 2>/dev/null; done; } | LC_ALL=C sort -u)
-	for pkg in $pkgs linux; do
+	for pkg in $pkgs; do
 		var=$(printf '%s' "$pkg" | tr 'a-z-' 'A-Z_')
 		case $pkg in
-		linux) grep -q '^BR2_LINUX_KERNEL=y' "$out/.config" || continue
-			now=$(plastron_fp ${BR2_LINUX_KERNEL_PATCH:-} ${BR2_LINUX_KERNEL_CUSTOM_CONFIG_FILE:-} \
-				${BR2_LINUX_KERNEL_CONFIG_FRAGMENT_FILES:-} ${BR2_LINUX_KERNEL_CUSTOM_DTS_PATH:-}) ;;
+		linux) continue ;; # plastron_fresh_kernel's
 		*) grep -q "^BR2_PACKAGE_$var=y" "$out/.config" || continue
 			extra=
 			[ "$pkg" = busybox ] && extra="${BR2_PACKAGE_BUSYBOX_CONFIG:-} ${BR2_PACKAGE_BUSYBOX_CONFIG_FRAGMENT_FILES:-}"
+			[ "$pkg" = dropbear ] && extra="${BR2_PACKAGE_DROPBEAR_LOCALOPTIONS_FILE:-}"
+			# It is built with sdl2's patches too
+			[ "$pkg" = sdl2-states ] && extra=$(for d in ${BR2_GLOBAL_PATCH_DIR:-}; do echo "$d/sdl2"; done)
 			# shellcheck disable=SC2086 # paths, each a word
 			now=$(plastron_fp "/src/buildroot/package/$pkg" \
 				$(for d in ${BR2_GLOBAL_PATCH_DIR:-}; do echo "$d/$pkg"; done) $extra) ;;
@@ -326,6 +384,24 @@ if [ -n "$DEV" ]; then
 	plastron_fresh "$OUTPUT"
 	plastron_started=$OUTPUT/.plastron-src/started
 	touch "$plastron_started"
+fi
+
+# The 32-bit ARM libraries an image carries (package/lib32): their own
+# build first (FLAVOR=lib32, configs/lib32_defconfig; or lib32gl), into this output's
+# -lib32 sibling, the way this one builds (a release's, with its
+# legal-info; a development one's; a clean one's). Then the package copies
+# them in again, so the image has what that build has now.
+if grep -q '^BR2_PACKAGE_LIB32=y' "$OUTPUT/.config"; then
+	lib32_targets=all
+	[ -z "${PLASTRON_RELEASE:-}" ] || lib32_targets="all legal-info"
+	# Which 32-bit world: Mesa's (lib32), or, for an image whose GPU driver
+	# exists as 64-bit only, the one with gl32 and no Mesa (lib32gl). The same
+	# sibling folder either way: an image has one of the two
+	lib32_flavor=lib32
+	! grep -q '^BR2_PACKAGE_LIB32_GL32=y' "$OUTPUT/.config" || lib32_flavor=lib32gl
+	# shellcheck disable=SC2086 # make's targets, each a word
+	FLAVOR=$lib32_flavor PLASTRON_OUTPUT=$OUTPUT-lib32 sh /src/scripts/build.sh $lib32_targets
+	make -C "$OUTPUT" -s --no-print-directory lib32-dirclean
 fi
 
 make -C "$OUTPUT" "$@"

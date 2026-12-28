@@ -55,17 +55,30 @@ static int month_days(int y, int m)
 	return D[m - 1];
 }
 
+bool shot_secs_any(int year, int mon, int day, int hour, int min, int sec, long *when)
+{
+	if (year < 1 || year > 9999 || mon < 1 || mon > 12 || day < 1 || day > month_days(year, mon) ||
+	    hour < 0 || hour > 23 || min < 0 || min > 59 || sec < 0 || sec > 59)
+		return false;
+	*when = days_from_civil(year, mon, day) * 86400L + hour * 3600L + min * 60L + sec;
+	return true;
+}
+
 long shot_secs(int year, int mon, int day, int hour, int min, int sec)
 {
-	if (year < 2000 || year > 9999 || mon < 1 || mon > 12 || day < 1 || day > month_days(year, mon) ||
-	    hour < 0 || hour > 23 || min < 0 || min > 59 || sec < 0 || sec > 59)
-		return -1;
-	return days_from_civil(year, mon, day) * 86400L + hour * 3600L + min * 60L + sec;
+	long when;
+
+	return year >= 2000 && shot_secs_any(year, mon, day, hour, min, sec, &when) ? when : -1;
+}
+
+long shot_day(long when)
+{
+	return when >= 0 ? when / 86400 : -((86399 - when) / 86400);
 }
 
 void shot_parts(long when, int *year, int *mon, int *day, int *hour, int *min, int *sec)
 {
-	long days = when / 86400, s = when % 86400;
+	long days = shot_day(when), s = when - days * 86400;
 
 	civil_from_days(days, year, mon, day);
 	*hour = (int)(s / 3600);
@@ -91,8 +104,8 @@ bool shot_parse(const char *file, char *game, size_t n, long *when)
 	const char *t;
 	long w;
 
-	/* the game's name, a space, "YYYY-MM-DD HH.MM.SS", ".png" */
-	if (len <= SHOT_TAIL_LEN || strcasecmp(file + len - 4, ".png")) return false;
+	/* the game's name, a space, "YYYY-MM-DD HH.MM.SS", ".png" or ".mp4" */
+	if (len <= SHOT_TAIL_LEN || (strcasecmp(file + len - 4, ".png") && strcasecmp(file + len - 4, ".mp4"))) return false;
 	t = file + len - SHOT_TAIL_LEN;
 	if (t[0] != ' ' || t[5] != '-' || t[8] != '-' || t[11] != ' ' || t[14] != '.' || t[17] != '.')
 		return false;
@@ -143,19 +156,5 @@ bool shot_parse_openbor(const char *file, char *game, size_t n, int *num)
 
 long shot_days_before(long then, long now)
 {
-	return now / 86400 - then / 86400;
-}
-
-int shot_cmp(const shot_key *a, const shot_key *b, shot_order order)
-{
-	int c = 0;
-
-	if (order == SHOT_ORDER_SYSTEM && a->owner != b->owner) return a->owner < b->owner ? -1 : 1;
-	if (order != SHOT_ORDER_ADDED) c = strcasecmp(a->title ? a->title : "", b->title ? b->title : "");
-	if (c) return c;
-	/* the newest first, in every order */
-	if (a->when != b->when) return a->when > b->when ? -1 : 1;
-	if (order == SHOT_ORDER_ADDED) c = strcasecmp(a->title ? a->title : "", b->title ? b->title : "");
-	if (c) return c;
-	return a->owner < b->owner ? -1 : a->owner > b->owner;
+	return shot_day(now) - shot_day(then);
 }

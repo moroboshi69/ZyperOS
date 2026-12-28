@@ -44,13 +44,16 @@
 #define CHT_MB_INDEX 4.3
 
 /* A system's cheats as the card has them: games, checked with files, checked
- * with none, not checked; whether libretro has a folder for it at all */
+ * with none, not checked; whether libretro has a folder for it at all. Of
+ * the shelf's games `gl`, the ones a run looks at: the system card's (a run
+ * lists every folder its shelf shows there), and with `card2` the second card's too
+ * (game_entry.card: a run given the card lists them, src/dlcard2.h) */
 typedef struct {
 	int games, have, none, todo;
 	bool mapped;
 } cheats_count;
 bool cheats_mapped(const char *folder);
-void cheats_count_sys(const char *folder, const game_list *gl, cheats_count *out);
+void cheats_count_sys(const system_cfg *s, const game_list *gl, bool card2, cheats_count *out);
 /* A game's state: 1 files on the card, 0 not checked, -1 libretro has none */
 int cheats_game_state(const char *folder, const char *rom_name);
 
@@ -64,6 +67,13 @@ enum { CHT_OK, CHT_NO_ANSWER, CHT_BAD_LIST, CHT_NO_ROOM };
  * listed for it). False when one is going. Step a frame's work: 1 going, 0
  * done, -1 not going. */
 bool cheats_begin(const systems_cfg *sys, const char *only, int games);
+/* The second card for the next cheats_begin alone (src/dlcard2.h; NULL for
+ * none): each system's games there after its games on the system card,
+ * their files in the system card's Cheats/<the system's folder>, where the
+ * in-game list reads them for a game of either card. Once the card's
+ * `there` says no, its games left are left as they are. */
+struct dl_card2;
+void cheats_card2(const struct dl_card2 *c);
 int  cheats_step(void);
 void cheats_cancel(void);
 bool cheats_running(void);
@@ -78,17 +88,20 @@ typedef struct {
 	unsigned resume_at;   /* a retry's time, in plat_now_ms */
 	char now[256];        /* the game it looks at */
 	char folder_now[CFG_STR];
-	/* what came last, for a screen that shows them landing */
+	/* what came last, for a screen that shows them landing: the game, and
+	 * its system by its folder (never a sibling's: src/library.h) */
 	unsigned seq;
 	char got_game[256], got_folder[CFG_STR];
 	int got_count;        /* its cheats */
+	bool got_card2;       /* the game is the second card's (its cover is there) */
 } cheats_progress;
 void cheats_status(cheats_progress *out);
 
 /* ---- one game: the in-game list's Get Cheats ----------------------------------- */
 
 /* The same for one game alone, `rom_file` its launch path under
- * Roms/<folder>: false when a run is going or the system has no list.
+ * Roms/<folder>, `folder` its own in Cheats/ (game_system_folder): false
+ * when a run is going or the system has no list.
  * Step: 1 still working, 0 done (its files, or .none, are on the card),
  * -1 failed. Uses its own network slot (NET_SLOT_CHT). */
 bool cheats_dl_one_begin(const char *folder, const char *rom_file);
@@ -99,6 +112,6 @@ int  cheats_dl_one_step(void);
  * cheats that were on turn off). Your own files stay. One system's, for
  * Systems' X. */
 void cheats_delete_all(const systems_cfg *sys);
-void cheats_delete_sys(const char *folder);
+void cheats_delete_sys(const system_cfg *s);
 
 #endif

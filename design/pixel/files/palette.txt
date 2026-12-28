@@ -1,0 +1,25 @@
+# One letter a color, for the sprites of this folder alone: they have none of
+# ../palette.txt's, where many of these letters are other colors
+#
+# letter  color   what it is for
+.         none    empty: the ground shows through
+H         #FFFFFF plain white: a label, a print's frame
+S         #7CC4FF sky
+G         #FFD23F the sun
+e         #4CAF50 grass
+E         #2E7D32 grass's shade
+P         #F4F2EA a sheet of paper
+D         #9A9C98 lines of text on it, its folded corner and its edge; a chip's legs
+F         #C9C6BA the sheet's foot
+i         #3B4048 a record, a chip
+I         #59606B a record's groove and its rim, a chip's rim
+M         #E2557B a record's label
+v         #7A5AF5 a film
+z         #8FA3BF a zip file's folder
+Z         #5F7391 its back and its edges
+K         #2B3445 its zipper
+f         #3B6FD6 a floppy disk
+m         #CFD6E4 its shutter
+j         #2E9B62 a book's cover
+J         #1F6B43 a book's spine
+q         #FFF7E6 a book's pages

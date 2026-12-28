@@ -32,6 +32,20 @@ void ds_play_disc(SDL_Renderer *r, int x, int y, int d, Uint8 al);
  * down the way the list goes on; **text-dim** as a rule, `c` */
 void ds_more(SDL_Renderer *r, float cx, float top, bool up, SDL_Color c);
 
+/* A row whose value Left and Right turn, on a page: ds_more's triangle on
+ * its side, DS_MORE_H wide and DS_MORE_W tall, its outer edge at `x`, its
+ * middle at `cy`, pointing left or right (the offer's Card row, DESIGN.md
+ * 11.101) */
+void ds_side_mark(SDL_Renderer *r, float x, float cy, bool left, SDL_Color c);
+
+/* The three dots of a screen that waits, in **accent-ink**, the brightest
+ * going round every 300 ms: the first one's left at `x`, their middle at
+ * `cy`; DS_WAIT_DOT each, or DS_WAIT_DOT_SMALL beside a line of words
+ * (`small`). `now` (ms) is the clock they go by, `al` their opacity. Their
+ * width is ds_wait_dots_w's. */
+int ds_wait_dots_w(bool small);
+void ds_wait_dots(SDL_Renderer *r, int x, int cy, bool small, unsigned now, Uint8 al);
+
 /* The progress bar, UI_BAR_H (DS_BAR) high, `w` long at (x, y): **track**,
  * and `fill` of it from the left in **accent-ink** where fill > 0, at `al`
  * (ds_bar_in's rule for a small one). */

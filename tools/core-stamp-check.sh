@@ -9,6 +9,7 @@
 # stamps only a core whose sha256 its build script pins, every patch in
 # mk/patches belongs to a core in the table, and a patch several cores are
 # built with (SHARED) is in each of their stamps and makes all of them stale.
+# And where Diatom counts on a patch (NEEDS), a tree without it fails.
 set -u
 cd "$(dirname "$0")/.."
 
@@ -23,7 +24,7 @@ mkdir -p "$D/root/mk/patches" "$D/vendor/cores" || exit 1
 # patch can be changed without touching the repository's
 cp mk/core-stamp.sh "$D/root/mk/" || exit 1
 cp mk/patches/*.patch "$D/root/mk/patches/" || exit 1
-for b in build-dsperate.sh build-fake08.sh build-flycast2021.sh build-freej2me.sh build-mupen64plus-next.sh build-parallel-n64.sh; do
+for b in build-dsperate.sh build-fake08.sh build-flycast2021.sh build-freej2me.sh build-mupen64plus-next.sh build-parallel-n64.sh build-ppsspp.sh; do
 	cp "mk/$b" "$D/root/mk/" || exit 1
 done
 S="sh $D/root/mk/core-stamp.sh"
@@ -107,10 +108,74 @@ sed -i.bak "s/^SHA=[0-9a-f]\{64\}/SHA=$sha/" "$D/root/mk/build-flycast2021.sh"
 $S adopt flycast2021 -v "$V" > /dev/null 2>&1 && $S check "$V" > /dev/null 2>&1 &&
 	ok "and stamps one it does, which then passes" || bad "adopt of a pinned core"
 
+# What Diatom counts on (NEEDS): its save.c starts a PlayStation game with the
+# card in its core, so the core has to format that card for each game
+F=pcsx_rearmed-memcard-fresh.patch
+mkdir -p "$D/root/diatom/src" && cp diatom/src/save.c "$D/root/diatom/src/"
+grep -q 'no_card(' diatom/src/save.c && ok "Diatom's save.c has what NEEDS looks for" ||
+	bad "diatom/src/save.c has no no_card( any more: mk/core-stamp.sh's NEEDS looks for nothing"
+$S check "$V" > "$D/out" 2>&1 && ok "a tree with Diatom's part and the core's patch passes" ||
+	bad "Diatom's part with the core's patch fails: $(cat "$D/out")"
+sed -i.bak "/$F/d" "$V/cores/pcsx_rearmed_libretro.stamp"
+$S check "$V" > "$D/out" 2>&1 && bad "a PlayStation core built without its card patch passes" ||
+	{ grep -q "now    patch $F" "$D/out" && ok "a PlayStation core built without its card patch fails" ||
+	  bad "the message on the core without its card patch: $(cat "$D/out")"; }
+rm "$D/root/mk/patches/$F"
+$S check "$V" > "$D/out" 2>&1 && bad "a tree with Diatom's part and without the core's patch passes" ||
+	{ grep -q "diatom/src/save.c needs mk/patches/$F" "$D/out" && ok "a tree with Diatom's part and without the core's patch fails" ||
+	  bad "the message on the tree without the patch: $(cat "$D/out")"; }
+grep -v 'no_card(' diatom/src/save.c > "$D/root/diatom/src/save.c"
+$S check "$V" > "$D/out" 2>&1 && ok "and one with neither passes" || bad "a tree with neither fails: $(cat "$D/out")"
+cp "mk/patches/$F" "$D/root/mk/patches/" && $S write pcsx_rearmed "$V" > /dev/null
+
 # A core not in vendor/ is passed over
 rm "$V/cores/freej2me_plus_libretro.so" "$V/cores/freej2me_plus_libretro.stamp"
 $S check "$V" > /dev/null 2>&1 && ok "a patched core that is not in vendor/ is passed over" ||
 	bad "a missing core fails the stamp check"
+
+# A core built for each CPU (vendor/cores-<ZYDEV_CPU>/, mk/vendor-cores.sh):
+# each build has its own stamp beside it, checked as the others are
+rm -f "$V/cores/ppsspp_libretro.so" "$V/cores/ppsspp_libretro.stamp"
+mkdir -p "$V/cores-cortex-a35" "$V/cores-cortex-a53"
+echo "made-up ppsspp, A35" > "$V/cores-cortex-a35/ppsspp_libretro.so"
+echo "made-up ppsspp, A53" > "$V/cores-cortex-a53/ppsspp_libretro.so"
+$S write ppsspp "$V" > /dev/null 2>&1 &&
+	[ -f "$V/cores-cortex-a35/ppsspp_libretro.stamp" ] && [ -f "$V/cores-cortex-a53/ppsspp_libretro.stamp" ] &&
+	ok "write stamps each CPU's build of a core" || bad "write did not stamp each CPU's build"
+$S check "$V" > "$D/out" 2>&1 && ok "and each of them passes" ||
+	bad "stamped CPU builds fail: $(cat "$D/out")"
+# A patch changed and only one CPU's core built again (build-ppsspp.sh --cpu):
+# the others' stamps stay as they were, so the check names them
+cp "$D/root/mk/patches/ppsspp-serialize-size.patch" "$D/ppsspp.keep"
+echo "# changed" >> "$D/root/mk/patches/ppsspp-serialize-size.patch"
+echo "made-up ppsspp, A35, new" > "$V/cores-cortex-a35/ppsspp_libretro.so"
+$S write ppsspp "$V" cortex-a35 > /dev/null 2>&1 || bad "write for one CPU"
+if $S check "$V" > "$D/out" 2>&1; then
+	bad "an A53 core of the old patches passes after a build for the A35 alone"
+elif grep -q 'cores-cortex-a35/' "$D/out"; then
+	bad "the A35 core just built fails: $(cat "$D/out")"
+else
+	ok "a build for one CPU leaves the others' old cores failing"
+fi
+mv "$D/ppsspp.keep" "$D/root/mk/patches/ppsspp-serialize-size.patch"
+$S write ppsspp "$V" > /dev/null 2>&1
+echo "made-up ppsspp, A53, built again by hand" > "$V/cores-cortex-a53/ppsspp_libretro.so"
+if $S check "$V" > "$D/out" 2>&1; then
+	bad "a CPU's build changed after its stamp passes"
+else
+	grep -q 'cores-cortex-a53/ppsspp_libretro.so is not the build of the patches here' "$D/out" &&
+		ok "a CPU's build changed after its stamp fails, named with its folder" ||
+		bad "the stale CPU build's message: $(cat "$D/out")"
+fi
+# adopt takes each CPU's pin (SHA_A35, SHA_A53) for that CPU's build
+for c in a35 a53; do
+	sha=$(shasum -a 256 "$V/cores-cortex-$c/ppsspp_libretro.so" 2>/dev/null | cut -d' ' -f1)
+	[ -n "$sha" ] || sha=$(sha256sum "$V/cores-cortex-$c/ppsspp_libretro.so" | cut -d' ' -f1)
+	C=$(echo "$c" | tr a-z A-Z)
+	sed -i.bak "s/^SHA_$C=[0-9a-f]\{64\}/SHA_$C=$sha/" "$D/root/mk/build-ppsspp.sh"
+done
+$S adopt ppsspp -v "$V" > "$D/out" 2>&1 && $S check "$V" > /dev/null 2>&1 &&
+	ok "adopt stamps each CPU's build its script pins" || bad "adopt of CPU builds: $(cat "$D/out")"
 
 # A patch that no core claims
 : > "$D/root/mk/patches/newcore-fix.patch"

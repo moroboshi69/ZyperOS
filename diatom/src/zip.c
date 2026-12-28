@@ -66,6 +66,11 @@ bool diatom_zip_is(const char *path)
 	return n > 4 && strcasecmp(path + n - 4, ".zip") == 0;
 }
 
+/* Whether the last diatom_zip_load refused its file because it is damaged */
+static bool g_damaged;
+
+bool diatom_zip_damaged(void) { return g_damaged; }
+
 static void (*g_progress)(double frac);
 
 void diatom_zip_on_progress(void (*fn)(double frac)) { g_progress = fn; }
@@ -90,13 +95,18 @@ bool diatom_zip_load(const char *path, void **out, size_t *out_len,
 	size_t tail_len, i;
 	uint32_t cd_off = 0, cd_n = 0;
 	int found = 0;
-	uint32_t best_usize = 0, best_csize = 0, best_lho = 0;
+	uint32_t best_usize = 0, best_csize = 0, best_lho = 0, best_crc = 0;
 	uint16_t best_method = 0;
 	char best_name[512] = "";
 
 	*out = NULL; *out_len = 0;
 	if (name && name_n) name[0] = '\0';
+	g_damaged = false;
 	if (!f) return false;
+	/* From here until the entry is whole and its CRC-32 the zip's own, what
+	 * goes wrong is the file's, but for a method this cannot read, no file
+	 * in it and no memory */
+	g_damaged = true;
 
 	/* End-of-central-directory: within the last 64K + comment slack. The
 	 * record alone is 22 bytes, and a file shorter than that is no zip: the
@@ -117,7 +127,7 @@ bool diatom_zip_load(const char *path, void **out, size_t *out_len,
 			break;
 		}
 	}
-	if (!found || !cd_n) { fclose(f); return false; }
+	if (!found || !cd_n) { g_damaged = !found; fclose(f); return false; }
 
 	fseek(f, (long)cd_off, SEEK_SET);
 	for (i = 0; i < cd_n; i++) {
@@ -147,13 +157,15 @@ bool diatom_zip_load(const char *path, void **out, size_t *out_len,
 		if (usize > best_usize) {
 			best_usize = usize; best_csize = csize;
 			best_method = method; best_lho = lho;
+			best_crc = rd32(hdr + 16);
 			snprintf(best_name, sizeof best_name, "%s", en);
 		}
 	}
-	if (!best_usize) { fclose(f); return false; }
+	if (!best_usize) { g_damaged = i < cd_n; fclose(f); return false; }  /* no file in it */
 	if (best_method != 0 && best_method != 8 && best_method != 14) {
 		fprintf(stderr, "diatom: zip: %s is compressed by method %u, which this cannot read\n",
 		        best_name, (unsigned)best_method);
+		g_damaged = false;
 		fclose(f);
 		return false;
 	}
@@ -167,7 +179,7 @@ bool diatom_zip_load(const char *path, void **out, size_t *out_len,
 		unsigned char *comp = malloc(best_csize ? best_csize : 1);
 		unsigned char *un   = malloc(best_usize);
 
-		if (!comp || !un) { free(comp); free(un); fclose(f); return false; }
+		if (!comp || !un) { g_damaged = false; free(comp); free(un); fclose(f); return false; }
 		{
 			size_t got = 0;
 
@@ -209,6 +221,7 @@ bool diatom_zip_load(const char *path, void **out, size_t *out_len,
 			z.avail_out = best_usize;
 			/* -15: raw deflate, no zlib wrapper - what zip stores. */
 			if (inflateInit2(&z, -15) != Z_OK) {
+				g_damaged = false;
 				free(comp); free(un); return false;
 			}
 			/* A slice of output at a time, until the stream ends or stops
@@ -231,10 +244,89 @@ bool diatom_zip_load(const char *path, void **out, size_t *out_len,
 			}
 		}
 		free(comp);
+		/* Every byte, by the CRC-32 the zip keeps of its entry (#305): a
+		 * stored game with a byte turned, and about half of the deflated
+		 * ones, unpack to the right size and gave the core wrong bytes */
+		if ((uint32_t)crc32(0L, un, best_usize) != best_crc) {
+			fprintf(stderr, "diatom: zip: %s is damaged, its CRC-32 is not the zip's\n", best_name);
+			free(un); return false;
+		}
+		g_damaged = false;
 		said(1);
 		*out = un;
 		*out_len = best_usize;
 		if (name && name_n) snprintf(name, name_n, "%s", best_name);
 		return true;
 	}
+}
+
+/* A Beehive pack (.hive) is a zip whose entries are all stored, and its core
+ * reads it itself: the core refuses a cut-short one as it refuses a game of
+ * another system or a missing BIOS, with no reason. So a refused pack is
+ * looked at here: its directory at the end, each entry whole inside the file
+ * where the directory says it is, and its manifest by its CRC-32, which is
+ * what a copy that stopped or a card's lost blocks break first. Not the CRC
+ * of the game's own data, hundreds of megabytes to read for a game that will
+ * not start: a pack damaged there alone is not said to be. */
+bool diatom_pack_damaged(const char *path)
+{
+	enum { TAIL = 65535 + 22, MANIFEST_MAX = 1 << 20 };
+	size_t n = path ? strlen(path) : 0, got, i;
+	unsigned char *tail, h[46], lh[30];
+	uint32_t cd_off = 0, cd_n = 0, k;
+	bool found = false, whole = true;
+	long fsize;
+	FILE *f;
+
+	if (n <= 5 || strcasecmp(path + n - 5, ".hive")) return false;
+	f = fopen(path, "rb");
+	if (!f) return false;
+	tail = malloc(TAIL);
+	if (!tail || fseek(f, 0, SEEK_END) || (fsize = ftell(f)) < 0) { free(tail); fclose(f); return false; }
+	fseek(f, fsize > TAIL ? fsize - TAIL : 0, SEEK_SET);
+	got = fread(tail, 1, TAIL, f);
+	for (i = got >= 22 ? got - 22 + 1 : 0; i-- > 0; )
+		if (rd32(tail + i) == 0x06054b50) {
+			cd_n = rd16(tail + i + 10);
+			cd_off = rd32(tail + i + 16);
+			found = true;
+			break;
+		}
+	free(tail);
+	/* A zip64 pack, past 4 GB, has its directory elsewhere: not judged */
+	if (found && (cd_off == 0xffffffffu || cd_n == 0xffff)) { fclose(f); return false; }
+	whole = found && cd_n > 0;
+	for (k = 0; whole && k < cd_n; k++) {
+		uint32_t csize, lho, crc;
+		char name[16] = "";
+		uint16_t nlen;
+		long next, at;
+
+		if (k == 0 && fseek(f, (long)cd_off, SEEK_SET)) { whole = false; break; }
+		if (fread(h, 1, 46, f) != 46 || rd32(h) != 0x02014b50) { whole = false; break; }
+		crc = rd32(h + 16);
+		csize = rd32(h + 20);
+		nlen = rd16(h + 28);
+		lho = rd32(h + 42);
+		next = ftell(f) + nlen + rd16(h + 30) + rd16(h + 32);
+		if (nlen < sizeof name && fread(name, 1, nlen, f) != nlen) { whole = false; break; }
+		if (fseek(f, (long)lho, SEEK_SET) || fread(lh, 1, 30, f) != 30 || rd32(lh) != 0x04034b50) {
+			whole = false;
+			break;
+		}
+		at = (long)lho + 30 + rd16(lh + 26) + rd16(lh + 28);
+		if ((uint64_t)at + csize > cd_off) { whole = false; break; }
+		if (!strcmp(name, "manifest.json") && csize <= MANIFEST_MAX) {
+			unsigned char *m = malloc(csize ? csize : 1);
+
+			if (m)
+				whole = !fseek(f, at, SEEK_SET) && fread(m, 1, csize, f) == csize &&
+				        (uint32_t)crc32(0L, m, csize) == crc;
+			free(m);
+		}
+		if (fseek(f, next, SEEK_SET)) whole = false;
+	}
+	fclose(f);
+	if (!whole) fprintf(stderr, "diatom: %s is not whole: a damaged Beehive pack\n", path);
+	return !whole;
 }

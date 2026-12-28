@@ -1,0 +1,16 @@
+The pictures in this folder are ZyperOS's system art: the pixel art ZyperOS
+draws its systems and its card's folders with (design/systems/system-icons
+in the ZyperOS repository, github.com/tarikbc/ZyperOS).
+
+They are not part of the ZyperOS app SDK's code and are not under its MIT
+license. They are ZyperOS's own, under the ZyperOS repository's license and
+the additional terms of its NOTICE file.
+
+They are here so that an app run on a computer finds what a handheld's
+system has: libzyper opens them from this folder (the env ZY_ART, or art/
+beside the program) when an app asks for a design by its key
+(zy_image_open_art in <zyper/zyper.h>). On a handheld the system's own
+copy is opened, and this folder is not used.
+
+An app draws them through that call and carries no copy of them: do not
+put these files in an app's pack, and do not publish them as an app's own.

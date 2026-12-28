@@ -67,7 +67,7 @@ in it shows what does not fit before a translation does (make check-i18n-shots).
 Where an ID is used decides the check of its use: web.* on the page
 (res/web), or on the play page by its name without web. (its PIN gate's,
 gate.sub), play.* on the play page (res/web/play), boot.* by
-tools/genfirststart.py, everything else in the launcher's C (src/). Standard
+design/tools/genfirststart.py, everything else in the launcher's C (src/). Standard
 library only, but for --widths.
 """
 import glob
@@ -87,9 +87,9 @@ OUT_WEB = os.path.join(ROOT, "res", "web", "i18n")
 # My five (2026-11-07, the languages lab): the most
 # spoken languages ZyperOS can draw, in the order of how many speak them; and
 # the three I added the same day, German, Japanese and Italian, after them
-# in the same order; then Vietnamese and Korean (2026-12-12), after them
-# all. Chinese, Japanese, Vietnamese and Korean have no plural: their counts
-# are one form.
+# in the same order; then Vietnamese and Korean (2026-12-12), then Russian
+# (2026-12-21), after them all. Chinese, Japanese, Vietnamese and Korean have
+# no plural: their counts are one form.
 LANGS = [
     ("en", "English", "LANG_EN", "n1"),
     ("zh-Hans", "简体中文", "LANG_ZH_HANS", "none"),
@@ -101,6 +101,7 @@ LANGS = [
     ("it", "Italiano", "LANG_IT", "n1"),
     ("vi", "Tiếng Việt", "LANG_VI", "none"),
     ("ko", "한국어", "LANG_KO", "none"),
+    ("ru", "Русский", "LANG_RU", "n1"),
 ]
 CODES = [l[0] for l in LANGS]
 RULE = {l[0]: l[3] for l in LANGS}
@@ -302,10 +303,10 @@ def c_literal(s):
 
 
 # The areas the launcher never reads: the pages' (res/web/i18n/) and the
-# boot screen's pictures' (tools/genfirststart.py). Left out of its tables.
-NOT_C = ("web.", "boot.", "play.")
+# boot screen's pictures' (design/tools/genfirststart.py). Left out of its tables.
+NOT_C = ("web.", "boot.", "play.", "watch.")
 # The areas res/web/i18n/LANG.js carries, and where each is read
-PAGES = ("web.", "play.")
+PAGES = ("web.", "play.", "watch.")
 
 
 def flat(strs):
@@ -458,7 +459,7 @@ def outputs(strs):
 
 def uses():
     """{id: [where]} for the C enum names in src/, the page's keys in res/web,
-    the play page's in res/web/play, and boot.* in tools/genfirststart.py"""
+    the play page's in res/web/play, and boot.* in design/tools/genfirststart.py"""
     c, web = {}, {}
     for path in glob.glob(os.path.join(ROOT, "src", "*.[ch]")) + glob.glob(os.path.join(ROOT, "src", "device", "*.[ch]")):
         if os.path.basename(path).startswith("i18n"):
@@ -468,15 +469,15 @@ def uses():
                 for m in re.finditer(r"\bS_[A-Z0-9_]+\b", line):
                     c.setdefault(m.group(0), []).append("%s:%d" % (os.path.relpath(path, ROOT), n))
     # The File Transfer page names a string without its web., the play
-    # page its own by their whole ID and File Transfer's PIN words (one
-    # /i18n.js has both) without the web.
-    for folder, prefix in ((("res", "web"), "web."), (("res", "web", "play"), "")):
+    # page and the watch page (Share Screen's) their own by their whole ID and
+    # File Transfer's PIN words (one /i18n.js has all) without the web.
+    for folder, prefix in ((("res", "web"), "web."), (("res", "web", "play"), ""), (("res", "web", "watch"), "")):
         for path in glob.glob(os.path.join(ROOT, *folder, "*.js")) + glob.glob(os.path.join(ROOT, *folder, "*.html")):
             with open(path, encoding="utf-8") as f:
                 for n, line in enumerate(f, 1):
                     for m in re.finditer(r"""(?:\bt|\btn)\(\s*["']([a-z0-9_.]+)["']|data-t(?:-[a-z]+)?=["']([a-z0-9_.]+)["']""", line):
                         sid = m.group(1) or m.group(2)
-                        pre = prefix if prefix or sid.startswith("play.") else "web."
+                        pre = prefix if prefix or sid.startswith(("play.", "watch.")) else "web."
                         web.setdefault(pre + sid, []).append("%s:%d" % (os.path.relpath(path, ROOT), n))
     return c, web
 
@@ -531,10 +532,12 @@ def font_chars(path):
 
 
 # Which fonts draw which language: Lexend everything but Chinese and
-# Japanese, which are drawn in tools/cjkfont.py's cuts of Noto Sans SC and
-# Noto Sans JP (the two write some of the same characters differently)
+# Japanese, which are drawn in design/tools/cjkfont.py's cuts of Noto Sans SC
+# and Noto Sans JP (the two write some of the same characters differently),
+# Korean (Noto Sans KR, design/tools/korean-font.py) and Russian (Inter, which
+# has the Cyrillic Lexend lacks: tools/russian-font.py)
 FONTS = {"zh-Hans": ("zh-menu.otf", "zh-title.otf"), "ja": ("ja-menu.otf", "ja-title.otf"),
-         "ko": ("ko-menu.ttf", "ko-title.ttf")}
+         "ko": ("ko-menu.ttf", "ko-title.ttf"), "ru": ("ru-menu.ttf", "ru-title.ttf")}
 LATIN_FONTS = ("menu.ttf", "title.ttf")
 
 
@@ -544,12 +547,12 @@ def check_glyphs(strs, errors):
     each in its own)"""
     have = {}
     for name in LATIN_FONTS + tuple(x for v in FONTS.values() for x in v):
-        path = os.path.join(ROOT, "res", "fonts", name)
+        path = os.path.join(ROOT, "design", "fonts", name)
         have[name] = font_chars(path) if os.path.exists(path) else None
     for code in CODES:
         for name in FONTS.get(code, LATIN_FONTS):
             if have[name] is None:
-                errors.append("res/fonts/%s is missing: run python3 tools/cjkfont.py" % name)
+                errors.append("design/fonts/%s is missing: run python3 design/tools/cjkfont.py" % name)
                 continue
             texts = [lname for c, lname, _, _ in LANGS if c == code]
             for s in strs:
@@ -559,9 +562,10 @@ def check_glyphs(strs, errors):
                 texts += [pseudo(t) for t in texts if t]
             missing = sorted({ch for t in texts for ch in (t or "") if ch not in have[name] and ch != "\n"})
             if missing:
-                errors.append("res/fonts/%s lacks %s for %s%s" % (
+                errors.append("design/fonts/%s lacks %s for %s%s" % (
                     name, " ".join("U+%04X %s" % (ord(c), c) for c in missing[:12]), code,
-                    "; run python3 tools/cjkfont.py" if code in FONTS else ""))
+                    "; run python3 design/tools/cjkfont.py" if code in ("zh-Hans", "ja") else
+                    "; run python3 tools/russian-font.py SRC" if code == "ru" else ""))
 
 
 def check_uses(strs, errors):
@@ -804,9 +808,10 @@ def write(path, text):
 
 def fresh(path):
     """The tables were already right but are older than what they are made
-    from (a checkout, a note changed): their time moves on, so make does not
-    run this again on every build, and nothing else is rewritten"""
-    inputs = glob.glob(os.path.join(SRC_DIR, "*.txt")) + [os.path.abspath(__file__)]
+    from (a checkout, a note changed), the folder's own time too, as make's
+    rule has it: their time moves on, so make does not run this again on every
+    build, and nothing else is rewritten"""
+    inputs = glob.glob(os.path.join(SRC_DIR, "*.txt")) + [SRC_DIR, os.path.abspath(__file__)]
     newest = max(os.path.getmtime(p) for p in inputs)
     if os.path.getmtime(path) < newest:
         os.utime(path)
@@ -829,7 +834,7 @@ def widths(strs):
     """Each string's widest translation against its English, in the UI font at
     the menu size: where a layout made for English is most likely to overflow"""
     from PIL import ImageFont
-    f = ImageFont.truetype(os.path.join(ROOT, "res", "fonts", "menu.ttf"), 49)
+    f = ImageFont.truetype(os.path.join(ROOT, "design", "fonts", "menu.ttf"), 49)
     rows = []
     for s in strs:
         en = get(s, "en", 1 if s.plural else 0)

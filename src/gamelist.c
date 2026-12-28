@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 #include "gamelist.h"
+#include "keyrepeat.h"   /* repeat_paced: a held list's glide */
 
 #include "artbadge_draw.h"
 
@@ -99,9 +100,16 @@ static float lerp_out(float from, float to, uint32_t since)
 	return from + (to - from) * ds_out(k);
 }
 
+/* How far into its glide the motion is at `now`, as at the one pace: a move
+ * made on a quicker repeat glides as much quicker (repeat_paced) */
+static uint32_t gl_since(const gl_motion *m, uint32_t now)
+{
+	return repeat_paced(now - m->moved, m->every);
+}
+
 bool gl_moving(const gl_motion *m, uint32_t now)
 {
-	return m->set && now - m->moved < DS_MS_MOVE &&
+	return m->set && gl_since(m, now) < DS_MS_MOVE &&
 	       (m->top_from != m->top_to || m->plate_from != m->plate_to);
 }
 
@@ -109,15 +117,15 @@ bool gl_moving(const gl_motion *m, uint32_t now)
  * A jump of more than a row - a letter, a page, round past an end - shows the
  * place it lands at and a short glide into it, as the cover row's jumps do,
  * so no row races past. */
-static void gl_follow(gl_motion *m, int cursor, int count, uint32_t now)
+static void gl_follow(gl_motion *m, int cursor, int count, unsigned every, uint32_t now)
 {
 	float top, plate;
 	int to;
 
 	if (!m->set || m->count != count) { gl_reset(m, cursor, count); return; }
 	if (m->cursor == cursor) return;
-	top = lerp_out(m->top_from, m->top_to, now - m->moved);
-	plate = lerp_out(m->plate_from, m->plate_to, now - m->moved);
+	top = lerp_out(m->top_from, m->top_to, gl_since(m, now));
+	plate = lerp_out(m->plate_from, m->plate_to, gl_since(m, now));
 	to = gl_window(cursor, count, (int)lroundf(m->top_to));
 	if (abs(cursor - m->cursor) > 1) {
 		int dir = cursor > m->cursor ? 1 : -1;
@@ -131,6 +139,18 @@ static void gl_follow(gl_motion *m, int cursor, int count, uint32_t now)
 	m->plate_to = (float)cursor;
 	m->cursor = cursor;
 	m->moved = now;
+	m->every = every;
+}
+
+void gl_motion_follow(gl_motion *m, int cursor, int count, unsigned every, uint32_t now)
+{
+	gl_follow(m, cursor, count, every, now);
+}
+
+void gl_motion_at(const gl_motion *m, uint32_t now, float *top, float *plate)
+{
+	*top = lerp_out(m->top_from, m->top_to, gl_since(m, now));
+	*plate = lerp_out(m->plate_from, m->plate_to, gl_since(m, now));
 }
 
 /* A game's mark: a little card, the theme's **surface** with an **edge**,
@@ -201,6 +221,14 @@ static void gl_row(SDL_Renderer *r, const gl_info *in, void *ctx, int i, int y,
 			           focus && on_fill ? ui_col(theme()->on_accent, 255) : ui_col(theme()->favorite, 255));
 			end -= (int)(hr * 2) + 16;
 		}
+		/* All Games (DESIGN.md 11.88): the game's system's short name at
+		 * the row's end, before a favorite's heart, in **text-dim** */
+		if (in->label_of && in->label_of(ctx, i)) {
+			const char *lab = in->label_of(ctx, i);
+
+			ui_text(r, small, lab, end, ui_cap_y(small, cy), 1, dim);
+			end -= ui_text_width(small, lab) + 24;
+		}
 	}
 	/* None (Highlight): no plate, so the focused name stands in a little,
 	 * in **text** */
@@ -214,7 +242,10 @@ static void gl_row(SDL_Renderer *r, const gl_info *in, void *ctx, int i, int y,
 		next = ui_pingpong_wait(ui_text_width(f, name) - room, phase);
 		if (next < *wait) *wait = next;
 	} else {
-		char fit[512];
+		/* LB_LINE, the most ui_fit_text remembers: with 512 every row's
+		 * name was measured with the font again every frame, 7 to 13 ms
+		 * of a frame on the Pixel 2 on a run of long names ("The ...") */
+		char fit[LB_LINE];
 
 		ui_fit_text(f, name, fit, sizeof fit, room);
 		ui_text(r, f, fit, nx, ui_cap_y(f, cy), -1, ink);
@@ -275,8 +306,7 @@ static int gl_fact_lines(SDL_Renderer *r, const char *s, int y, SDL_Color c)
 }
 
 /* The first fact, the line under the name elsewhere: on Recents a game's
- * system and when it was last played, on Screenshots when the shot was
- * taken ("Game Boy Advance · today 09:12"). Wider than the panel, it takes
+ * system and when it was last played ("Game Boy Advance · today 09:12"). Wider than the panel, it takes
  * two lines at its last dot, the system and then the time, where the facts
  * after it leave the room (`two`); where they do not, the system's name is
  * the part cut. The time is never cut. */
@@ -353,7 +383,7 @@ static int gl_facts(SDL_Renderer *r, const gl_info *in, int games, int y)
 	                   y + (1 + (in->install || in->howto) + needs + played + later) * GL_FACT_STEP <= last);
 	if (in->install || in->howto) y = gl_fact(r, T(S_PORTMASTER_NOT_INSTALLED), y);
 	/* Firmware it cannot start without, in **warning** */
-	y = gl_fact_lines(r, in->needs, y, ui_col(g_warning, 255));
+	y = gl_fact_lines(r, in->needs, y, ui_col(in->needs_ink ? theme()->accent_ink : g_warning, 255));
 	/* Played on two lines where they fit: Spanish's "Tiempo de juego: 12 h
 	 * 34 min" is wider than the details */
 	if (played) y = gl_fact_played(r, in->played, y, y + (1 + later) * GL_FACT_STEP <= last);
@@ -418,6 +448,33 @@ static int gl_details_ground(const gl_info *in, int games)
  * over GL_FADE above them. At rest, `down` of the way: they fade and sink
  * a DS_INSET as they go. */
 #define GL_FADE (2 * GL_FACT_STEP)
+/* Where the details' ground is full: the top of the first fact's line, or
+ * of A's hint where there is no fact. Their column is `pic`'s. */
+static int gl_details_top(SDL_Renderer *r, const gl_info *in, int games, SDL_FRect pic)
+{
+	int lines;
+
+	gl_details_col(pic, &g_col_x, &g_col_w);
+	g_dry = true;
+	lines = gl_facts(r, in, games, 0) / GL_FACT_STEP;
+	g_dry = false;
+	return lines > 0 ? GL_A_Y - GL_A_GAP - (lines - 1) * GL_FACT_STEP - GL_FACT_STEP / 2
+	                 : GL_A_Y - DS_HINT_GLYPH_FOCUS / 2;
+}
+
+/* A plate (an app's icon) in the media's box: whole, at its own shape, in
+ * its details' column (the box's, DS_INSET in), from that column's left,
+ * and its foot two grid steps over the details' top: the plate, its line
+ * and A's hint are one block down one edge. A cover has its middle on the
+ * box's, its foot on the box's and its details over it. */
+static SDL_FRect gl_plate_fit(SDL_FRect box, int details_top, float w, float h)
+{
+	const float room = (float)details_top - 2 * DS_GRID - box.y, across = box.w - 2 * DS_INSET;
+	const float f = w > 0 && h > 0 && room > 0 && across > 0 ? fminf(across / w, room / h) : 0;
+
+	return (SDL_FRect){ box.x + DS_INSET, box.y + room - h * f, w * f, h * f };
+}
+
 static void gl_details(SDL_Renderer *r, const gl_info *in, int games, float down, SDL_FRect pic)
 {
 	const int dy = (int)lroundf(DS_INSET * down);
@@ -425,7 +482,8 @@ static void gl_details(SDL_Renderer *r, const gl_info *in, int games, float down
 
 	if (down >= 1) return;
 	gl_details_col(pic, &g_col_x, &g_col_w);
-	ground = gl_details_ground(in, games);
+	/* a plate stands over its details: nothing is under them to melt */
+	ground = in->plate ? 0 : gl_details_ground(in, games);
 	g_dry = true;
 	lines = gl_facts(r, in, games, 0) / GL_FACT_STEP;
 	g_dry = false;
@@ -434,7 +492,8 @@ static void gl_details(SDL_Renderer *r, const gl_info *in, int games, float down
 	g_alpha = (Uint8)lroundf(255 * (1 - down));
 	gl_ground(r, pic, top - GL_FADE, top, (Uint8)(ground * g_alpha / 255));
 	if (lines > 0) gl_facts(r, in, games, y + dy);
-	page_hint_fade(r, "A", in->a_word ? in->a_word
+	if (!in->a_word || *in->a_word)
+		page_hint_fade(r, "A", in->a_word ? in->a_word
 	                       : T(games > 0 || in->opens ? S_GAMES_OPEN : in->howto ? S_PICO8_HOW_TO_ADD
 	                           : in->install ? S_PORTMASTER_INSTALL
 	                           : in->resumable ? S_GAMES_RESUME : S_GAMES_PLAY),
@@ -457,10 +516,10 @@ uint32_t gl_draw(gl_motion *m, SDL_Renderer *r, const gl_info *in,
 	SDL_GetRenderDrawBlendMode(r, &blend);
 	SDL_GetRenderDrawColor(r, &red, &green, &blue, &alpha);
 	SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
-	gl_follow(m, in->cursor, in->count, now);
+	gl_follow(m, in->cursor, in->count, in->every, now);
 	if (gl_moving(m, now)) wait = 0;
-	top = lerp_out(m->top_from, m->top_to, now - m->moved);
-	plate = lerp_out(m->plate_from, m->plate_to, now - m->moved);
+	top = lerp_out(m->top_from, m->top_to, gl_since(m, now));
+	plate = lerp_out(m->plate_from, m->plate_to, gl_since(m, now));
 
 	/* The heading and the count, as the cover row has them (games_frame) */
 	const shelf_frame sf = games_frame();
@@ -516,7 +575,9 @@ uint32_t gl_draw(gl_motion *m, SDL_Renderer *r, const gl_info *in,
 	if (in->count > 0) {
 		int w = 0, h = 0;
 		float cb = 1, down;
-		SDL_Texture *t = texture(ctx, in->cursor, &w, &h, &cb);
+		/* held faster than the first pace: the card in hand, none asked */
+		const bool fast = in->every && in->every < REPEAT_RATE_MS && in->peek;
+		SDL_Texture *t = fast ? in->peek(ctx, in->cursor, &w, &h, &cb) : texture(ctx, in->cursor, &w, &h, &cb);
 		int games = in->folder_of ? in->folder_of(ctx, in->cursor) : 0;
 		float k = in->snap && in->snap_k > 0 && in->snap_w > 0 && in->snap_h > 0
 		        ? fminf(in->snap_k, 1) : 0;
@@ -530,12 +591,19 @@ uint32_t gl_draw(gl_motion *m, SDL_Renderer *r, const gl_info *in,
 			SDL_FRect dst = gl_media_fit(gl_layout(), (float)w, (float)h);
 			Uint8 was;
 
-			pic = dst;
+			/* A plate over its details, which keep the box's column */
+			if (in->plate) dst = gl_plate_fit(pic, gl_details_top(r, in, games, pic), (float)w, (float)h);
+			else pic = dst;
 
 			SDL_GetTextureAlphaMod(t, &was);
 			SDL_SetTextureAlphaMod(t, (Uint8)lroundf(was * (1 - k)));
 			if (k < 1) SDL_RenderCopyF(r, t, NULL, &dst);
 			SDL_SetTextureAlphaMod(t, was);
+			/* All Games' pill on it, as large as on a cover (DESIGN.md
+			 * 11.88), fading as its snap comes */
+			if (k < 1 && in->label_of && in->label_of(ctx, in->cursor))
+				ab_pill_draw_at(r, in->label_of(ctx, in->cursor), dst.x, dst.y, dst.w / (float)GAMES_COVER_W,
+				                (Uint8)lroundf(255 * (1 - k)));
 			if (k > 0) {
 				/* The cover turns into its video, as on the cover row: the
 				 * snap, whole at its own shape in the box, through a frame

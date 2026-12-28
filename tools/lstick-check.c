@@ -90,13 +90,12 @@ static void systems(void)
 	{
 		const system_cfg *nes = by_tag(&c, "NES"), *n64 = by_tag(&c, "N64"), *p8 = by_tag(&c, "PICO8");
 
-		CHECK(nes && !strcmp(lstick_run_key(nes, true, true), "lstick=dpad"),
+		CHECK(nes && !strcmp(lstick_run_key(nes, true), "lstick=dpad"),
 		      "the NES, a left stick, On: lstick=dpad");
-		CHECK(nes && !strcmp(lstick_run_key(nes, true, false), ""), "the NES, Off: nothing");
-		CHECK(nes && !strcmp(lstick_run_key(nes, false, true), ""), "the NES, no left stick: nothing");
-		CHECK(p8 && !strcmp(lstick_run_key(p8, true, true), "lstick=dpad"), "PICO-8 (fake08), On: lstick=dpad");
-		CHECK(n64 && !strcmp(lstick_run_key(n64, true, true), ""), "the N64, On: nothing, its stick stays the stick");
-		CHECK(!strcmp(lstick_run_key(NULL, true, true), ""), "no system: nothing");
+		CHECK(nes && !strcmp(lstick_run_key(nes, false), ""), "the NES, Off: nothing");
+		CHECK(p8 && !strcmp(lstick_run_key(p8, true), "lstick=dpad"), "PICO-8 (fake08), On: lstick=dpad");
+		CHECK(n64 && !strcmp(lstick_run_key(n64, true), ""), "the N64, On: nothing, its stick stays the stick");
+		CHECK(!strcmp(lstick_run_key(NULL, true), ""), "no system: nothing");
 	}
 }
 
@@ -133,7 +132,7 @@ static void store(const systems_cfg *c)
 	CHECK(lstick_base() && lstick_scope("NES", NULL) && lstick_scope("NES", smb),
 	      "a new card: On for the system and its games, as it ships");
 	CHECK(!lstick_own("NES", NULL, &on) && !lstick_own("NES", smb, &on), "and nothing kept");
-	CHECK(nes && lstick_game(nes, smb, &r36s) && !strcmp(lstick_run_key(nes, true, lstick_scope("NES", smb)), "lstick=dpad"),
+	CHECK(nes && lstick_game(nes, smb, &r36s) && !strcmp(lstick_run_key(nes, lstick_scope("NES", smb)), "lstick=dpad"),
 	      "a game on the R36S is sent lstick=dpad");
 	CHECK(nes && !lstick_game(nes, smb, &px2), "on the Pixel 2 it is not");
 	CHECK(n64 && !lstick_game(n64, "Mario Kart 64 (USA).z64", &r36s), "nor an N64 game");
@@ -143,7 +142,7 @@ static void store(const systems_cfg *c)
 	CHECK(db_get_str(db_lib(), "lstick.NES.Super Mario Bros. 3 (USA).nes", v, sizeof v, NULL) && !strcmp(v, "off"),
 	      "under the game's whole name in the library");
 	CHECK(lstick_scope("NES", zelda) && lstick_scope("NES", NULL), "the system and its other games still On");
-	CHECK(!lstick_game(nes, smb, &r36s) && !strcmp(lstick_run_key(nes, true, lstick_scope("NES", smb)), ""),
+	CHECK(!lstick_game(nes, smb, &r36s) && !strcmp(lstick_run_key(nes, lstick_scope("NES", smb)), ""),
 	      "and the game is sent nothing");
 	lstick_put("NES", smb, true);
 	CHECK(!lstick_own("NES", smb, &on) && !db_has(db_lib(), "lstick.NES.Super Mario Bros. 3 (USA).nes"),

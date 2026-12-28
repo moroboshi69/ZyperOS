@@ -2,10 +2,16 @@
 # every handheld's card shares, with a panel's overlay laid on the device
 # tree after it is loaded. Its own copy, so the Pixel 2's boot script stays
 # as it is; a change to the shared one is made here too.
-load ${devtype} ${devnum}:${distro_bootpart} ${kernel_addr_r} /${slot}/Image
+# zy_files: as board/zyperos/boot-slots.cmd says
+setenv zy_files
+if load ${devtype} ${devnum}:${distro_bootpart} ${kernel_addr_r} /${slot}/Image; then setenv zy_files 1; fi
 if test -n "${zy_dtb}"; then
-	load ${devtype} ${devnum}:${distro_bootpart} ${fdt_addr_r} /${slot}/${zy_dtb}
 	setenv zy_fdt ${fdt_addr_r}
+	if load ${devtype} ${devnum}:${distro_bootpart} ${fdt_addr_r} /${slot}/${zy_dtb}; then
+		echo "boot: slot ${slot}, ${zy_dtb}"
+	else
+		setenv zy_files
+	fi
 else
 	setenv zy_fdt ${fdtcontroladdr}
 fi
@@ -33,11 +39,31 @@ if test -n "${zy_ovl_ok}"; then
 	fdt resize 8192
 	fdt apply ${zy_ovl_addr}
 fi
+# The parts the board the card names always has (zy_own_board, from its
+# zy_board_id: boot-prelude.cmd), over the tree and its panel's overlay
+if test -n "${zy_own_board}"; then
+	if load ${devtype} ${devnum}:${distro_bootpart} ${zy_ovl_addr} /overlays/board-${zy_own_board}.dtbo; then
+		fdt addr ${zy_fdt}
+		fdt resize 8192
+		fdt apply ${zy_ovl_addr}
+	fi
+fi
 # r36s-boot.txt's zy_board=ID: a genuine board's own parts,
 # overlays/board-ID.dtbo, over the tree and its panel's overlay
 # (boot-prelude.cmd says which boards; never on a clone's tree)
 if test -n "${zy_board}"; then
 	if load ${devtype} ${devnum}:${distro_bootpart} ${zy_ovl_addr} /overlays/board-${zy_board}.dtbo; then
+		fdt addr ${zy_fdt}
+		fdt resize 8192
+		fdt apply ${zy_ovl_addr}
+	fi
+fi
+# r36s-boot.txt's zy_light=ID: the colour of the light with its line low on
+# the player's board, overlays/light-ID.dtbo, over the tree, its panel's
+# and its board's overlays (boot-prelude.cmd says which boards; never on a
+# clone's tree)
+if test -n "${zy_light}"; then
+	if load ${devtype} ${devnum}:${distro_bootpart} ${zy_ovl_addr} /overlays/light-${zy_light}.dtbo; then
 		fdt addr ${zy_fdt}
 		fdt resize 8192
 		fdt apply ${zy_ovl_addr}
@@ -70,5 +96,14 @@ if test -n "${zy_reset}"; then setenv zy_reset_arg zyreset=${zy_reset}; fi
 # launcher wears its profile; nothing on an R36S
 setenv zy_handheld_arg
 if test -n "${zy_handheld}"; then setenv zy_handheld_arg zyperos.handheld=${zy_handheld}; fi
-setenv bootargs "root=${zy_root}${zy_part} ${zy_args} zyperos.slot=${slot} zyperos.trial=${trial} ${zy_theme} ${zy_charge_arg} ${zy_audio_arg} ${zy_test} ${zy_reset_arg} ${zy_handheld_arg}"
-booti ${kernel_addr_r} - ${zy_fdt}
+# zyperos.board= for MENU > Help > Report a Bug, which names the board on
+# the Board's form: the Installer's board id (zy_board_id), else the clone
+# board's, else the panel's (a panel fits several boards). The last set wins.
+setenv zy_board_arg
+if test -n "${zy_panel}"; then setenv zy_board_arg zyperos.board=panel:${zy_panel}; fi
+if test -n "${zy_clone}"; then setenv zy_board_arg zyperos.board=clone:${zy_clone}; fi
+if test -n "${zy_board_id}"; then setenv zy_board_arg zyperos.board=${zy_board_id}; fi
+setenv bootargs "root=${zy_root}${zy_part} ${zy_args} zyperos.slot=${slot} zyperos.trial=${trial} ${zy_theme} ${zy_charge_arg} ${zy_audio_arg} ${zy_test} ${zy_reset_arg} ${zy_handheld_arg} ${zy_board_arg}"
+if test -n "${zy_files}"; then
+	booti ${kernel_addr_r} - ${zy_fdt}
+fi

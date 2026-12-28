@@ -18,8 +18,10 @@
 #include "i18n.h"
 #include "inmodel.h"   /* the MENU Button's button by name */
 #include "menu.h"
+#include "menu_pick.h"   /* menu_rows_print: --rows-report */
 #include "platform.h"
 #include "storage_screen.h"
+#include "sysrec_screen.h"
 #include "ui.h"
 #include "uisound.h"
 #include "zyperdraw.h"
@@ -64,6 +66,14 @@ typedef struct {
 	char              mb_val[CTL_KEYS_MAX];
 	/* The footer's line, for the group the cursor is in (foot_for) */
 	char              foot[160];
+	/* The option rows' choices by place (menu.h's menu_choice): Applies To,
+	 * Fast Forward's speed, MENU Button and Hold to Unlock open their list
+	 * on A, Left and Right step them in place (DESIGN.md 11.3), and their
+	 * words for the lists */
+	menu_choice       choice[HKR_MAX];
+	const char       *scope_lab[3], *ff_lab[HK_FF_STEPS], *mb_lab[MB_COUNT], *hold_lab[MK_HOLDS];
+	char              scope_txt[3][CFG_STR], ff_txt[HK_FF_STEPS][16], mb_txt[MB_COUNT][CTL_KEYS_MAX],
+	                  hold_txt[MK_HOLDS][24];
 } hk_page;
 
 static const str_id ACT_LABEL[] = {
@@ -122,7 +132,8 @@ static const char *scope_said(hk_page *p)
  * it said "Home Screen is fixed" on every row, where Home is a quiet row
  * the cursor never lands on). The game's hotkeys work in a game, with
  * SELECT held; MENU's chords on every screen, in a game too; Hold to
- * Unlock is how long SELECT and START open the lock; Applies To, Reset
+ * Unlock is how long SELECT and START open the lock; the Screenshot's is
+ * its hold, a recording of the screen, where the handheld makes one; Applies To, Reset
  * Hotkeys and All Controls say what they are themselves. The Microphone
  * says its own: it is held, and only a DS game hears it. One line under a
  * rule, pinned under the rows as an option list's note is, the same
@@ -134,6 +145,7 @@ static str_id foot_id(int id)
 {
 	if (id == HK_MIC) return S_HOTKEYS_MIC_NOTE;
 	if (id >= 0 && id < HK_ACTS) return S_HOTKEYS_GAME_NOTE;
+	if (id == HKR_MK_SHOT && sysrec_can()) return S_HOTKEYS_SHOT_NOTE;
 	if (id == HKR_MK_SHOT || id == HKR_MK_LOCK) return S_HOTKEYS_MENU_NOTE;
 	if (id == HKR_MK_HOLD) return S_HOTKEYS_HOLD_NOTE;
 	if (id == HKR_MK_BUTTON) return S_HOTKEYS_MENU_BUTTON_NOTE;
@@ -175,14 +187,30 @@ static int build(void *ctx, menu_row *rows, int max, const char **heading)
 	int n = 0, j;
 
 #define ROW(id_, r_, c_, snd_) do { if (n < max && n < HKR_MAX) { p->ids[n] = (id_); rows[n] = (r_); \
-	p->vcol[n] = (c_); p->sound[n] = (snd_); n++; } } while (0)
+	p->vcol[n] = (c_); p->sound[n] = (snd_); p->choice[n] = (menu_choice){ 0 }; n++; } } while (0)
+	/* The row just made an option row: its choices, the one on, their words */
+#define CHOICES(n_, cur_, lab_) do { p->choice[n - 1] = (menu_choice){ .n = (unsigned char)(n_), \
+	.cur = (unsigned char)(cur_), .labels = (lab_) }; } while (0)
 	shown(p, &t, &back, &own);
 	*heading = ctl_page_name(CTL_HOTKEYS);
 	/* Applies To, in a game: Every Game, the system, This Game, round; its
 	 * value in accent-ink when the scope shown has hotkeys of its own */
-	if (p->s)
+	if (p->s) {
+		const hks_scope was = p->scope;
+		int k;
+
+		/* Every Game, the system, This Game: their words as the row says
+		 * each */
+		for (k = 0; k < 3; k++) {
+			p->scope = (hks_scope)k;
+			snprintf(p->scope_txt[k], sizeof p->scope_txt[k], "%s", scope_said(p));
+			p->scope_lab[k] = p->scope_txt[k];
+		}
+		p->scope = was;
 		ROW(HKR_SCOPE, ((menu_row){ T(S_GAMEMENU_APPLIES_TO), scope_said(p), true }),
 		    own && p->scope != HKS_EVERY ? 1u : 0u, MENU_SND_RING);
+		CHOICES(3, p->scope, p->scope_lab);
+	}
 	for (j = 0; j < HK_ACTS; j++) {
 		const hk_act i = hk_order[j];
 		char chord[24];
@@ -195,9 +223,16 @@ static int build(void *ctx, menu_row *rows, int max, const char **heading)
 		/* Fast Forward's speed under it, round on Left and Right as
 		 * Applies To: 1.5x, 2x, 3x, Max, as the speed pop-up says them */
 		if (i == HK_FFWD) {
+			int k;
+
+			for (k = 0; k < HK_FF_STEPS; k++) {
+				speed_said(hk_ff_half(k), p->ff_txt[k], sizeof p->ff_txt[k]);
+				p->ff_lab[k] = p->ff_txt[k];
+			}
 			speed_said(hk_ff_half(t.ff), p->ff_val, sizeof p->ff_val);
 			ROW(HKR_FF_SPEED, ((menu_row){ T(S_HOTKEYS_FF_SPEED), p->ff_val, true }),
 			    t.ff != back.ff ? 1u : 0u, MENU_SND_RING);
+			CHOICES(HK_FF_STEPS, t.ff, p->ff_lab);
 		}
 	}
 	/* Home, the way out of anything, the same on every card: fixed, a quiet
@@ -224,11 +259,23 @@ static int build(void *ctx, menu_row *rows, int max, const char **heading)
 		 * where it is held */
 		{
 			const mb_choice c = mk_menu_button();
+			mb_choice o[MB_COUNT];
+			const int no = mb_options(plat_profile(), o);
+			int k, on = 0;
 
-			if (mb_held(c)) snprintf(p->mb_val, sizeof p->mb_val, "%s", T(S_HOTKEYS_MENU_BUTTON_HOLD));
-			else snprintf(p->mb_val, sizeof p->mb_val, "%s%s", MENU_KEYS_MARK, in_info_of(mb_button(c))->name);
+			/* Each choice as the row says it: the button's glyph, or the
+			 * words where it is held */
+			for (k = 0; k < no; k++) {
+				if (mb_held(o[k])) snprintf(p->mb_txt[k], sizeof p->mb_txt[k], "%s", T(S_HOTKEYS_MENU_BUTTON_HOLD));
+				else snprintf(p->mb_txt[k], sizeof p->mb_txt[k], "%s%s", MENU_KEYS_MARK,
+				              in_info_of(mb_button(o[k]))->name);
+				p->mb_lab[k] = p->mb_txt[k];
+				if (o[k] == c) on = k;
+			}
+			snprintf(p->mb_val, sizeof p->mb_val, "%s", p->mb_txt[on]);
 			ROW(HKR_MK_BUTTON, ((menu_row){ T(S_HOTKEYS_MENU_BUTTON), p->mb_val, true }),
 			    c != mb_default(plat_profile()) ? 1u : 0u, MENU_SND_RING);
+			if (no >= 2) CHOICES(no, on, p->mb_lab);
 		}
 		for (i = 0; i < MK_ACTS; i++) {
 			char chord[24];
@@ -241,17 +288,32 @@ static int build(void *ctx, menu_row *rows, int max, const char **heading)
 		ROW(HKR_MK_LOCK, ((menu_row){ T(S_SYSMENU_MP4_LOCK), p->mk_val[MK_LOCK], true }),
 		    m->key[MK_LOCK] != def.key[MK_LOCK] ? 1u : 0u, 0);
 		{
-			/* "0.5 s" or "0,5 s", the language's decimal mark */
+			/* "0.5 s" or "0,5 s", the language's decimal mark: each of the
+			 * holds, and the one on */
 			char secs[12];
+			int k, on = 0;
 
-			mk_secs(m->hold_ms, i18n_decimal_comma(), secs, sizeof secs);
-			snprintf(p->hold_val, sizeof p->hold_val, T(S_HOTKEYS_UNLOCK_SECS), secs);
+			for (k = 0; k < MK_HOLDS; k++) {
+				mk_secs(MK_HOLD_MS[k], i18n_decimal_comma(), secs, sizeof secs);
+				snprintf(p->hold_txt[k], sizeof p->hold_txt[k], T(S_HOTKEYS_UNLOCK_SECS), secs);
+				p->hold_lab[k] = p->hold_txt[k];
+				if (MK_HOLD_MS[k] == m->hold_ms) on = k;
+			}
+			snprintf(p->hold_val, sizeof p->hold_val, "%s", p->hold_txt[on]);
 		}
 		ROW(HKR_MK_HOLD, ((menu_row){ T(S_HOTKEYS_UNLOCK_HOLD), p->hold_val, true }),
 		    m->hold_ms != def.hold_ms ? 1u : 0u, MENU_SND_RING);
+		{
+			int k, on = 0;
+
+			for (k = 0; k < MK_HOLDS; k++)
+				if (MK_HOLD_MS[k] == m->hold_ms) on = k;
+			CHOICES(MK_HOLDS, on, p->hold_lab);
+		}
 	}
 	ROW(HKR_FOOT_RULE, MENU_RULE, 0u, 0);
 	ROW(HKR_FOOT, MENU_NOTE(p->foot), 0u, 0);
+#undef CHOICES
 #undef ROW
 	p->n = n;
 	return n;
@@ -321,8 +383,9 @@ static void capture_draw_as(app *a, hk_page *p, const char *heading, float k)
 	menu_style st = p->st;
 	static char hint[128];
 
-	/* MENU's as the handheld prints it: FN on the R36S */
-	if (g_cap.menu) snprintf(hint, sizeof hint, T(S_HOTKEYS_MENU_CAPTURE_HINT), dev_menu_word(plat_profile()));
+	/* MENU's as the handheld prints it: FN on the R36S, or the MENU Button
+	 * where it has no such key */
+	if (g_cap.menu) snprintf(hint, sizeof hint, T(S_HOTKEYS_MENU_CAPTURE_HINT), mk_menu_word());
 	rows[0] = MENU_NOTE(g_cap.menu ? hint : T(S_HOTKEYS_CAPTURE_HINT));
 	rows[1] = MENU_NOTE(T(g_cap.key >= 0 ? S_HOTKEYS_CAPTURE_KEEP : S_HOTKEYS_CAPTURE_BACK));
 	/* the widest panel, the lab's 800, so the line under the keys stays
@@ -414,9 +477,10 @@ static void mk_swap_text(const mk_table *t, mk_act m, int key, int other, char *
 {
 	char chord[24], was[24];
 
-	/* the keys in words, MENU as the handheld prints it (FN on the R36S) */
-	snprintf(chord, sizeof chord, "%s+%s", dev_menu_word(plat_profile()), hk_key_name(key));
-	if (hk_key_name(t->key[m])) snprintf(was, sizeof was, "%s+%s", dev_menu_word(plat_profile()), hk_key_name(t->key[m]));
+	/* the keys in words, MENU as the handheld prints it (FN on the R36S), or
+	 * the MENU Button where it has no such key */
+	snprintf(chord, sizeof chord, "%s+%s", mk_menu_word(), hk_key_name(key));
+	if (hk_key_name(t->key[m])) snprintf(was, sizeof was, "%s+%s", mk_menu_word(), hk_key_name(t->key[m]));
 	else was[0] = '\0';
 	cq_text(CQ_HOTKEYS_SWAP, q, n, chord, mk_label(m), mk_label((mk_act)other), was);
 }
@@ -529,6 +593,10 @@ static menu_result key(app *a, void *ctx, in_button k, int sel)
 	const bool side = k == IN_LEFT || k == IN_RIGHT;
 
 	if (id < 0 || (!side && k != IN_ACCEPT)) return MENU_STAY;
+	/* The option rows step on Left and Right alone: A opens their list,
+	 * the runner's (menu_choose), and comes back as those steps */
+	if (!side && (id == HKR_MK_BUTTON || id == HKR_MK_HOLD || id == HKR_SCOPE || id == HKR_FF_SPEED))
+		return MENU_STAY;
 	if (id == HKR_MK_BUTTON) {
 		const mb_choice c = mb_step(plat_profile(), mk_menu_button(), k == IN_LEFT ? -1 : 1);
 
@@ -623,6 +691,7 @@ static void page_init(hk_page *p, app *a, const menu_style *over, void *ctx, con
 	p->st.vcolors = p->vcol;
 	p->st.at = at_row;
 	p->st.pin_foot = true;
+	p->st.choices = p->choice;
 }
 
 void hotkeys_screen(app *a)
@@ -715,5 +784,24 @@ void hotkeys_shot(app *a, const system_cfg *s, const char *file, int sel, int ca
 		foot_for(&p, p.ids[i]);
 		backdrop(a, &p, 1.0f);
 		menu_draw_styled(a, &p.st, heading, rows, n, i);
+	}
+}
+
+/* --rows-report (tools/menu-rows-check.py): MENU > System > Hotkeys' rows,
+ * and a game's, with Applies To, on the first system's shelf */
+void hotkeys_rows_report(app *a)
+{
+	static menu_row rows[HKR_MAX];
+	static hk_page p;
+	const char *heading;
+	int n;
+
+	page_init(&p, a, NULL, NULL, NULL, NULL, NULL, false);
+	n = build(&p, rows, HKR_MAX, &heading);
+	menu_rows_print("hotkeys", rows, n, p.sound, p.choice);
+	if (a->sys.count > 0) {
+		page_init(&p, a, NULL, NULL, &a->sys.systems[0], "game.bin", "Game", false);
+		n = build(&p, rows, HKR_MAX, &heading);
+		menu_rows_print("hotkeys-game", rows, n, p.sound, p.choice);
 	}
 }

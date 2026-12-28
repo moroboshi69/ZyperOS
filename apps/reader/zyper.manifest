@@ -1,0 +1,24 @@
+zyper-pack 1
+id books
+name Books
+by ZyperOS
+kind apps
+what Book reader
+line Read the books on your card, your page kept in each.
+version 1.0.0
+build 1
+api 1
+runtime native
+exec bin/aarch64/books
+license MIT
+source https://github.com/tarikbc/ZyperOS
+folder Books
+control dpad Page, notes, pictures
+control a Next page, or open
+control l1 The page before
+control r1 The next page
+control l2 The chapter before
+control r2 The next chapter
+control x Details: text, bookmark
+control start Contents
+control b Back

@@ -114,6 +114,53 @@ static void full_once(void)
 	CHECK(ch_full_step(&r, 85, true, false, true) == CH_FULL_NONE, "asked for at 99%: still on");
 }
 
+/* A charge that is over, on a charger of the board's own (Board #244) */
+static void over_reading(void)
+{
+	/* An R36S Plus's own readings on its DC charger, turned on, at the end
+	 * of a charge (its kernel log, 2026-12-22): design 4100 mV */
+	ch_reading r = rd(100, 33, 4122, 3200, 3200);
+
+	CHECK(ch_dc_over(&r, 4100), "33 mA going in at 100%: over");
+	r.ma = -12;
+	CHECK(ch_dc_over(&r, 4100), "a few mA under zero, as a full battery reads: over");
+	r.mv = 4060;
+	CHECK(ch_dc_over(&r, 4100), "the voltage settled a little under the design's: over");
+	r = rd(100, 147, 4114, 3200, 3200);
+	CHECK(!ch_dc_over(&r, 4100), "147 mA still going in: not yet, whatever the level says");
+	r = rd(100, -185, 4087, 3200, 3200);
+	CHECK(!ch_dc_over(&r, 4100), "the handheld runs from the battery: not over");
+	r = rd(95, 33, 4122, 3040, 3200);
+	CHECK(!ch_dc_over(&r, 4100), "95%: not over");
+	r = rd(100, 33, 3990, 3200, 3200);
+	CHECK(!ch_dc_over(&r, 4100), "100% at a voltage no full battery has: not over");
+	r = rd(100, 33, 4122, 3200, 3200);
+	CHECK(!ch_dc_over(&r, 0) && !ch_dc_over(&r, -1), "no design voltage read: never");
+	r.ma_known = false;
+	CHECK(!ch_dc_over(&r, 4100), "no current read: never");
+	r = rd(100, 33, 4122, 3200, 3200);
+	r.online = false;
+	CHECK(!ch_dc_over(&r, 4100), "the cable out: never");
+}
+
+static void over_rule(unsigned b)
+{
+	ch_over o = { 0 };
+
+	CHECK(!ch_over_due(&o, b, CS_DARK), "nothing read: not due");
+	ch_over_note(&o, b, true);
+	CHECK(!ch_over_due(&o, b + CH_OVER_MS - 1, CS_DARK), "not before its minutes");
+	ch_over_note(&o, b + CH_OVER_MS / 2, true);
+	CHECK(ch_over_due(&o, b + CH_OVER_MS, CS_DARK), "held for its minutes, dark: due");
+	CHECK(!ch_over_due(&o, b + CH_OVER_MS, CS_LIT), "somebody looks at it: not while lit");
+	CHECK(!ch_over_due(&o, b + CH_OVER_MS, CS_UNPLUGGED), "nor over the unplugged words");
+	ch_over_note(&o, b + CH_OVER_MS, false);
+	CHECK(!ch_over_due(&o, b + CH_OVER_MS, CS_DARK), "charging again: not due");
+	ch_over_note(&o, b + CH_OVER_MS + 1000, true);
+	CHECK(!ch_over_due(&o, b + 2 * CH_OVER_MS, CS_DARK), "and its minutes start over");
+	CHECK(ch_over_due(&o, b + 2 * CH_OVER_MS + 1000, CS_DARK), "then due");
+}
+
 static void rules(unsigned b)
 {
 	ch_screen s;
@@ -163,6 +210,60 @@ static void rules(unsigned b)
 	ch_screen_tick(&s, b + 500, false, false, false);
 	CHECK(ch_screen_tick(&s, b + 900, true, true, false) == CS_START, "unplugged, POWER: on at once");
 	CHECK(ch_screen_tick(&s, b + 9000, false, false, false) == CS_START, "and it stays");
+}
+
+/* POWER down as the screen comes: the hold that turned the handheld off. It
+ * is over once it is let go, however long that takes, and only a hold after
+ * that starts ZyperOS */
+static void held_from_before(unsigned b)
+{
+	/* What is left of a hold of 0.2, 1.5, 2, 3 and 5 s, a send-off later */
+	static const unsigned left[] = { 0, 400, 999, 1000, 1001, 1900, 3900 };
+	ch_screen s;
+
+	for (unsigned i = 0; i < sizeof left / sizeof left[0]; i++) {
+		bool on = true;
+		unsigned t;
+
+		ch_screen_start(&s, b);
+		for (t = 0; t < left[i]; t += 16) {
+			on = on && ch_screen_tick(&s, b + t, false, true, true) == CS_LIT;
+			on = on && ch_screen_hold(&s, b + t) == 0.0f;
+		}
+		on = on && ch_screen_tick(&s, b + left[i], false, true, true) == CS_LIT;
+		CHECK(on, "POWER still held from the power-off starts nothing, and fills no bar");
+		CHECK(ch_screen_tick(&s, b + left[i] + 16, false, false, true) == CS_LIT, "let go: the screen stays");
+		CHECK(ch_screen_tick(&s, b + left[i] + 500, true, true, true) == CS_LIT, "pressed anew: not yet");
+		CHECK(ch_screen_tick(&s, b + left[i] + 500 + DS_MS_HOLD_POWER - 1, false, true, true) == CS_LIT,
+		      "a little short of its second");
+		CHECK(ch_screen_tick(&s, b + left[i] + 500 + DS_MS_HOLD_POWER, false, true, true) == CS_START,
+		      "held its second: ZyperOS starts");
+	}
+
+	/* The cable out under that same hold: off, not on again */
+	ch_screen_start(&s, b);
+	ch_screen_tick(&s, b, false, true, true);
+	CHECK(ch_screen_tick(&s, b + 300, false, true, false) == CS_UNPLUGGED, "unplugged, POWER held from before: no start");
+	CHECK(ch_screen_tick(&s, b + 300 + DS_MS_HOLD_SHORT, false, true, false) == CS_OFF, "and it turns off");
+	/* ...and pressed anew on "Unplugged", on at once */
+	ch_screen_start(&s, b);
+	ch_screen_tick(&s, b, false, true, true);
+	ch_screen_tick(&s, b + 300, false, true, false);
+	ch_screen_tick(&s, b + 400, false, false, false);
+	CHECK(ch_screen_tick(&s, b + 500, true, true, false) == CS_START, "let go and pressed there: on at once");
+
+	/* A start the charger made, nobody at the button: lit, dark, no start */
+	ch_screen_start(&s, b);
+	for (unsigned t = 0; t < 60000; t += 100) ch_screen_tick(&s, b + t, false, false, true);
+	CHECK(s.step == CS_DARK, "nobody at the button: dark, and nothing starts");
+	/* POWER held from the cable's coming on: the launcher sees it down, or,
+	 * down since before its first look, not at all until it is let go */
+	ch_screen_start(&s, b);
+	for (unsigned t = 0; t < 5000; t += 100) ch_screen_tick(&s, b + t, false, true, true);
+	CHECK(s.step == CS_LIT, "POWER held as the cable goes in: the charging screen");
+	ch_screen_tick(&s, b + 5000, false, false, true);
+	ch_screen_tick(&s, b + 5100, true, true, true);
+	CHECK(ch_screen_tick(&s, b + 5100 + DS_MS_HOLD_POWER, false, true, true) == CS_START, "and a new hold starts it");
 }
 
 int main(void)
@@ -294,10 +395,17 @@ int main(void)
 	printf("charging: a full charge, held for\n");
 	full_once();
 
+	printf("charging: a charge that is over\n");
+	over_reading();
+	over_rule(1000);
+	over_rule(0xFFFFFFFFu - CH_OVER_MS / 3);
+
 	printf("charging: the screen's rules\n");
 	rules(1000);
+	held_from_before(1000);
 	printf("charging: across the clock's wrap\n");
 	rules(0xFFFFFFFFu - 30000u);
+	held_from_before(0xFFFFFFFFu - 30000u);
 
 	if (failures) {
 		printf("charging: %d FAILED\n", failures);

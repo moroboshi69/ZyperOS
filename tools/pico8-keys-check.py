@@ -18,7 +18,7 @@ CTRL-R, Auto Off) is check-pkkeys's and check-portkeys-flow's.
      in Diatom's RUN form and the screenshot's folder and name
      (Screenshots/PICO-8/<the cart>), PICO-8.sh the pad's line from
      map.PICO8, "Screenshot saved" in both themes with an empty square
-     and its place after the pixels (NOTICE_SLOT), and with Next Shader on
+     and its place after the pixels (src/notice.h's slot), and with Next Shader on
      a key, "Shader / <name>" for each of PICO-8's shaders;
    - the in-game menu over it (--port-menu PICO8 CART) has a game's tabs,
      and its Game tab is Continue, Reset and Quit, Reset before Quit as in a
@@ -338,13 +338,14 @@ def launcher(tmp):
             ok = sl is not None and sl[2] is not None
             if ok:
                 wd, ht, (x, y, side, corner) = sl
-                ok = side > 0 and x + side <= wd and y + side <= ht and 0 < corner <= side // 2
-                # the square is the slab's own, no picture laid in it
+                # square corners, as all of a toast's tile (src/notice.h: "the side and 0")
+                ok = side > 0 and 0 < x and x + side < wd and 0 < y and y + side < ht and corner == 0
+                # the tile alone, no picture laid in it: every pixel of the square is the one beside it
                 if ok:
                     b_ = (flags / f'zyperos-port-shot-{theme}.dtov').read_bytes()
-                    mid = 8 + ((y + side // 2) * wd + x + side // 2) * 4
-                    edge = 8 + ((y + side // 2) * wd + x + side + 4) * 4
-                    ok = b_[mid:mid + 4] == b_[edge:edge + 4]
+                    beside = 8 + ((y + side // 2) * wd + x - 1) * 4
+                    rows = (8 + ((y + r) * wd + x) * 4 for r in range(side))
+                    ok = all(b_[at:at + side * 4] == b_[beside:beside + 4] * side for at in rows)
             check(ok, f'"Screenshot saved" in {theme}, with an empty square and its place ({sl})')
 
         names = ('nearest', 'shimmerless', 'crt', 'crt-curved', 'scanlines', 'lcd')
@@ -528,10 +529,13 @@ def launcher(tmp):
         w.step('l1', 'Display', 'Display')
         # The Display list open on the mode on (its focus a mode's, no more
         # the row's), and the mode before it
-        w.step('a', 'Display', then=lambda: w.state().get('focus') not in (None, 'Display'))
-        w.press('up')
-        w.step('a', RESTART_Q, 'Cancel')
-        w.step('right', RESTART_Q, 'Start Again')
+        opened = w.step('a', 'Display', then=lambda: w.state().get('focus') not in (None, 'Display'))
+        on = w.state().get('focus')
+        asked = (opened and w.step('up', 'Display', then=lambda: w.state().get('focus') != on) and
+                 w.step('a', RESTART_Q, 'Cancel') and w.step('right', RESTART_Q, 'Start Again'))
+        check(asked, f'the Display list, Up to the mode before, A: "{RESTART_Q}", its Start Again ({w.state().get("focus")})')
+        if not asked:
+            w.proc.kill()
         rc = w.ends('a')
         pad = pad_file.read_text().split('\n')[0] if pad_file.exists() else ''
         check(rc == RESTART and restart.exists() and pad.startswith(GUID) and pad != SWAPPED,

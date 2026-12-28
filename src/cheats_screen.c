@@ -20,6 +20,7 @@
 #include "menu_runner.h"
 #include "panel.h"
 #include "platform.h"
+#include "private.h"
 #include "rafetch.h"
 #include "storage_screen.h"
 #include "ui.h"
@@ -43,6 +44,7 @@ static struct {
 static cheat_list    g_L;
 static char          g_state[CHEATS_MAX * 9 + 1];
 static SDL_Texture  *g_bg;
+static bool          g_quit;        /* X closed the page: the menu quits */
 static bool          g_on_first;
 static char          g_query[64];
 
@@ -97,11 +99,11 @@ static void note_band(void)
 
 /* ---- the running game -------------------------------------------------- */
 
-static void keep_game(const system_cfg *s, const char *file)
+static void keep_game(const system_cfg *s, const char *folder, const char *file)
 {
 	memset(&g_cg, 0, sizeof g_cg);
 	g_cg.on = true;
-	snprintf(g_cg.folder, sizeof g_cg.folder, "%s", s->folder);
+	snprintf(g_cg.folder, sizeof g_cg.folder, "%s", folder);
 	snprintf(g_cg.tag, sizeof g_cg.tag, "%s", s->tag);
 	snprintf(g_cg.file, sizeof g_cg.file, "%s", file);
 }
@@ -133,12 +135,12 @@ static bool load_list(void)
 	return g_L.n > 0;
 }
 
-int cheats_game_begin(const system_cfg *s, const char *file, bool without,
+int cheats_game_begin(const system_cfg *s, const char *folder, const char *file, bool without,
                       char *keys, size_t kn)
 {
 	int n;
 
-	keep_game(s, file);
+	keep_game(s, folder, file);
 	g_cg.without = without;
 	/* A game with no file under Cheats/ is a few stats and nothing more */
 	if (!load_list() || without) {
@@ -164,7 +166,7 @@ void cheats_game_started(void)
 
 	if (g_cg.count <= 0) return;
 	snprintf(body, sizeof body, TN(S_CHEATS_POPUP, g_cg.count), g_cg.count);
-	popup_say(T(S_CHEATS_ROW), body);
+	popup_say(TOASTART_CHECK, T(S_CHEATS_ROW), body);
 }
 
 static void crash_key(const char *tag, const char *file, char *out, size_t n)
@@ -198,7 +200,8 @@ bool cheats_crash_asks(const system_cfg *s, const char *file)
 
 bool g_shot_cheats_crashed;
 
-int cheats_shelf_line(const system_cfg *s, const char *file, char *out, size_t n, bool *crashed)
+int cheats_shelf_line(const system_cfg *s, const char *folder, const char *file, char *out, size_t n,
+                      bool *crashed)
 {
 	static cheat_list L;
 	static char st[CHEATS_MAX * 9 + 1];
@@ -212,7 +215,7 @@ int cheats_shelf_line(const system_cfg *s, const char *file, char *out, size_t n
 	if (!db_get_str(db_lib(), key, st, sizeof st, "") || !st[0]) return 0;
 	/* Counted from the list, not the kept ids: an update may have taken a
 	 * cheat that was on out of its file */
-	cheats_load(&L, P_CARD, s->folder, s->tag, file);
+	cheats_load(&L, P_CARD, folder, s->tag, file);
 	cheats_state_apply(&L, st);
 	c = cheats_on_count(&L);
 	cheats_free(&L);
@@ -226,9 +229,9 @@ int cheats_shelf_line(const system_cfg *s, const char *file, char *out, size_t n
 int  cheats_game_on(void)     { return g_cg.on ? g_cg.count : 0; }
 bool cheats_game_paused(void) { return g_cg.on && g_cg.paused; }
 
-void cheats_shot_game(const system_cfg *s, const char *file, bool paused)
+void cheats_shot_game(const system_cfg *s, const char *folder, const char *file, bool paused)
 {
-	keep_game(s, file);
+	keep_game(s, folder, file);
 	if (load_list()) g_cg.count = cheats_on_count(&g_L);
 	g_cg.paused = paused || g_cg.count > 0;
 	cheats_free(&g_L);
@@ -300,10 +303,10 @@ static void heading_now(void)
 	char part[96];
 
 	if (g_query[0]) {
-		snprintf(part, sizeof part, T(S_CHEATS_FOUND), g_query);
+		snprintf(part, sizeof part, T(S_CHEATS_FOUND), private_name(g_query));
 		snprintf(g_heading, sizeof g_heading, "%s · %s", T(S_CHEATS_ROW), part);
 		/* joined in the heading, so each said to the host's check apart */
-		ui_fit_drawn(part);
+		ui_fit_drawn(private_plain(part));
 	} else if (on > 0) {
 		snprintf(part, sizeof part, TN(S_CHEATS_ROW_ON, on), on);
 		snprintf(g_heading, sizeof g_heading, "%s · %s", T(S_CHEATS_ROW), part);
@@ -368,7 +371,7 @@ static bool matches(const cheat *c)
 static int build(void *ctx, menu_row *rows, int max, const char **heading)
 {
 	static int order[CHEATS_MAX];
-	key_hint h[2];
+	key_hint h[3];
 	int n = 0, k, no, last = -1, shown = 0;
 
 	(void)ctx;
@@ -406,11 +409,14 @@ static int build(void *ctx, menu_row *rows, int max, const char **heading)
 	rows[n] = (menu_row){ T(S_CHEATS_ALL_OFF), NULL, cheats_on_count(&g_L) > 0 };
 	g_map[n++] = ROW_ALL_OFF;
 
-	/* Y searches, X puts the ones that are on first and back */
+	/* Y searches, START puts the ones that are on first and back: a list's
+	 * order is START's (DESIGN.md 11.4). X is Quit here, and the foot says
+	 * so: it was this page's On First, and a game must not end by surprise */
 	h[0] = (key_hint){ "Y", T(S_CHEATS_SEARCH) };
-	h[1] = (key_hint){ "X", T(g_on_first ? S_CHEATS_IN_ORDER : S_CHEATS_ON_FIRST) };
+	h[1] = (key_hint){ "START", T(g_on_first ? S_CHEATS_IN_ORDER : S_CHEATS_ON_FIRST) };
+	h[2] = (key_hint){ "X", T(S_GAMEMENU_QUIT) };
 	rows[n++] = MENU_RULE;
-	rows[n++] = MENU_NOTE(keyhints_legend(h, 2));
+	rows[n++] = MENU_NOTE(keyhints_legend(h, 3));
 	return n;
 }
 
@@ -420,7 +426,7 @@ static void search(app *a)
 	kb_result r;
 
 	snprintf(q, sizeof q, "%s", g_query);
-	r = keyboard_prompt(a, T(S_CHEATS_SEARCH), q, (int)sizeof q);
+	r = keyboard_search(a, T(S_CHEATS_SEARCH), q, (int)sizeof q);
 	if (r == KB_POWER) {
 		plat_note_power_pressed();
 		plat_resident_line("STOP");
@@ -435,8 +441,16 @@ static menu_result on_key(app *a, void *ctx, in_button key, int sel)
 	int i;
 
 	(void)ctx;
-	if (g_L.n == 0) return MENU_STAY;
+	/* X is Quit here too, as from any row of the in-game menu this page
+	 * opened from (DESIGN.md 11.28, gm_x_row), done by the menu's own Quit
+	 * once the page has closed */
 	if (key == IN_X) {
+		uisound_play(DS_SOUND_ACCEPT);
+		g_quit = true;
+		return MENU_DONE;
+	}
+	if (g_L.n == 0) return MENU_STAY;
+	if (key == IN_START) {
 		uisound_play(DS_SOUND_ACCEPT);
 		g_on_first = !g_on_first;
 		menu_cursor_to(0);
@@ -492,8 +506,9 @@ static void style(app *a)
 	note_band();
 }
 
-void cheats_page(app *a, SDL_Texture *bg)
+bool cheats_page(app *a, SDL_Texture *bg)
 {
+	g_quit = false;
 	g_app = a;
 	g_bg = bg;
 	g_query[0] = '\0';
@@ -503,6 +518,7 @@ void cheats_page(app *a, SDL_Texture *bg)
 	menu_run(a, &g_st, build, on_key, NULL);
 	cheats_free(&g_L);
 	g_bg = NULL;
+	return g_quit;
 }
 
 void cheats_rows_report(app *a)

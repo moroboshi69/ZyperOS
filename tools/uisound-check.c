@@ -8,7 +8,7 @@
  *
  * Links src/uisound.c and src/audioout.c and NOT SDL. If it ever needs SDL,
  * the split in src/uisound.h has failed. Run from the repository's root: it
- * reads the shipped WAVs from res/sounds/.
+ * reads the shipped WAVs from design/sounds/.
  */
 #include "../src/uisound.h"
 
@@ -185,7 +185,7 @@ static uint8_t *slurp(const char *path, size_t *n)
 static void put32(uint8_t *p, uint32_t v) { p[0] = v; p[1] = v >> 8; p[2] = v >> 16; p[3] = v >> 24; }
 static void put16(uint8_t *p, unsigned v) { p[0] = v; p[1] = v >> 8; }
 
-/* A WAV as tools/gensounds.py writes one, `count` samples of `value`. */
+/* A WAV as design/tools/gensounds.py writes one, `count` samples of `value`. */
 static size_t wav(uint8_t *b, int count, int16_t value, unsigned ch, uint32_t rate)
 {
 	int i;
@@ -223,7 +223,7 @@ static void files(void)
 			char path[128], what[160];
 			uint8_t *buf;
 
-			snprintf(path, sizeof path, "res/sounds/%s/%s.wav", DS_VOICE_ID[v], DS_SOUND_ID[s]);
+			snprintf(path, sizeof path, "design/sounds/%s/%s.wav", DS_VOICE_ID[v], DS_SOUND_ID[s]);
 			buf = slurp(path, &n);
 			pcm = buf ? uisound_wav(buf, n, &frames) : NULL;
 			snprintf(what, sizeof what, "%s reads, and is under a second", path);
@@ -233,7 +233,36 @@ static void files(void)
 		}
 }
 
-/* The Screenshot hotkey's shutter (DESIGN.md 9 and 11.61): the one sound
+/* A toast's sound (DESIGN.md 9 and 11.7) */
+static void toasts(void)
+{
+	static const ds_sound WANT[] = { DS_SOUND_TOAST, DS_SOUND_TOAST_FAILED, DS_SOUND_TOAST_WARNING,
+	                                 DS_SOUND_ACHIEVEMENT };
+	uis_toasts l;
+	int k;
+
+	printf("a toast's sound:\n");
+	for (k = 0; k < 4; k++) {
+		const bool in_game = k == UIS_TOAST_FAILED || k == UIS_TOAST_ACHIEVEMENT;
+
+		l = (uis_toasts){ 0 };
+		ck(is(uisound_toast(&l, DS_VOICE_WOOD, k, false, false, 10), WANT[k], 1.0f), "each on the launcher's screens has its own");
+		l = (uis_toasts){ 0 };
+		ck(uisound_toast(&l, DS_VOICE_WOOD, k, true, false, 10).level == (in_game ? 1.0f : 0.0f),
+		   "over a game a failure and an achievement alone");
+		l = (uis_toasts){ 0 };
+		ck(uisound_toast(&l, UIS_OFF, k, in_game, false, 10).level == 0.0f, "none under UI Sounds Off");
+		ck(uisound_toast(&l, DS_VOICE_WOOD, k, in_game, true, 10).level == 0.0f, "none while MP4 is heard");
+		ck(uisound_toast(&l, DS_VOICE_WOOD, k, in_game, false, 10).level == 1.0f, "...and one kept silent does not silence the next");
+		ck(uisound_toast(&l, DS_VOICE_WOOD, k, in_game, false, 10 + UIS_TOAST_AGAIN_MS - 1).level == 0.0f, "the same again at once is not heard");
+		ck(uisound_toast(&l, DS_VOICE_WOOD, k, in_game, false, 10 + UIS_TOAST_AGAIN_MS).level == 1.0f, "...and later it is");
+	}
+	l = (uis_toasts){ 0 };
+	uisound_toast(&l, DS_VOICE_WOOD, UIS_TOAST_ACHIEVEMENT, true, false, 10);
+	ck(uisound_toast(&l, DS_VOICE_WOOD, UIS_TOAST_FAILED, true, false, 20).level == 1.0f, "a failure right after an achievement is heard");
+}
+
+/* The Screenshot hotkey's shutter (DESIGN.md 9 and 11.61): a sound
  * heard over a game, a shot's own, at its level under every voice and none
  * at Off; and the file it plays, in every voice the same short click. */
 static void shutter(void)
@@ -257,12 +286,12 @@ static void shutter(void)
 		uint8_t *buf;
 		size_t n;
 
-		snprintf(path, sizeof path, "res/sounds/%s/%s.wav", DS_VOICE_ID[v], DS_SOUND_ID[DS_SOUND_SHUTTER]);
+		snprintf(path, sizeof path, "design/sounds/%s/%s.wav", DS_VOICE_ID[v], DS_SOUND_ID[DS_SOUND_SHUTTER]);
 		buf = slurp(path, &n);
 		pcm[v] = buf ? uisound_wav(buf, n, &frames[v]) : NULL;
 		free(buf);
 	}
-	if (!pcm[0]) { ck(0, "res/sounds/wood/shutter.wav reads"); return; }
+	if (!pcm[0]) { ck(0, "design/sounds/wood/shutter.wav reads"); return; }
 	ck(frames[0] >= UIS_RATE * 150 / 1000 && frames[0] <= UIS_RATE * 250 / 1000,
 	   "the shutter is a short click, 150 to 250 ms");
 	{
@@ -318,6 +347,7 @@ int main(void)
 	where();
 	files();
 	shutter();
+	toasts();
 	mix();
 	if (fails) { printf("\n%d interface sound check(s) failed\n", fails); return 1; }
 	printf("\nok: each press plays what DESIGN.md says, where it may be heard\n");

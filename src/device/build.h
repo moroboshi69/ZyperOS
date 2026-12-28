@@ -29,7 +29,39 @@ typedef enum {
 	 * gamepad. In the system, not the card: the image's start script runs
 	 * it before ZyperOS (plastron's package/zyperos) */
 	DEV_HELPER_SPPAD    = 1u << 8,
+	DEV_HELPER_ZYCAP    = 1u << 9,   /* src/zycap/: the whole system's picture and sound, to record */
+	/* Share Screen's sender to a browser: what it shows is the
+	 * system's capture (src/capshare.h), so a handheld has it once it has
+	 * the capture's program, zycap above. Not yet on
+	 * the TrimUI Brick (and the Brick Pro on its image), the Smart Pro, the
+	 * Smart Pro S and the RG35XX SP: no capture reads their displays yet.
+	 * Without the program the launcher shows no Share Screen row. A
+	 * handheld that gets it also takes its libraries, plastron's
+	 * board/zyperos/sharescreen.config, in its flavor */
+	DEV_HELPER_ZYSTREAM = 1u << 10,  /* src/zystream/: to a browser on the network */
+	DEV_HELPER_ZYCAST   = 1u << 11,  /* src/zycast/: Share Screen to a TV with Google Cast */
+	/* tools/zyapp.c: an installed app's start, in the image beside zyrun.
+	 * Where the handheld has portkeys, an app's MENU, POWER and way home:
+	 * the image's "has" line then says apps, and device.sh HAS_APPS=1.
+	 * That is what the image carries. Whether its kernel can hold an app's
+	 * box is asked of the kernel at each start (zyrun --probe, the card's
+	 * launch.sh), so a handheld whose kernel gains the system call filter
+	 * starts apps with no change here */
+	DEV_HELPER_APPS     = 1u << 12,
+	/* store/: the app store's engine, zystore, in the image beside zyapp.
+	 * Where the image starts apps; its "has" line says store when the
+	 * image also has a key of the store's (docs/apps.md, "The key") */
+	DEV_HELPER_STORE    = 1u << 13,
 } dev_helper;
+
+/* THE SWITCH for Share Screen to a TV, on every handheld that has zystream:
+ * DEV_HELPER_ZYCAST is on, 0 is off (then make device-files). Off, no image
+ * has zycast, and with no zycast on the card there is nothing of a TV in the
+ * launcher (src/shareview_screen.c, screenshare_tv_here). It is on so that
+ * test versions reach real TVs; tools/release.sh makes no final release with
+ * it on before a real TV has shown the picture (tools/screenshare-tv-check.py,
+ * SEEN). */
+#define DEV_SHARE_TV DEV_HELPER_ZYCAST
 
 typedef struct {
 	const char *id;          /* the profile's id: "pixel2" */

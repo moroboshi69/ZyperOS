@@ -24,6 +24,7 @@
 #include "diatom_port.h"
 #include "port_clock.h"
 #include "port_power.h"
+#include "toastplace.h"
 
 #define WINDOW_W 960
 #define WINDOW_H 720
@@ -452,6 +453,7 @@ bool diatom_port_init(diatom_port_caps *out)
 	out->audio_buffer_frames = AUDIO_BUFFER_FRAMES;   /* open or not yet */
 	out->present_blocks     = false;
 	out->gpu                = false;
+	out->vulkan             = false;
 	/* No motor, unless a test asks for one to read (DIATOM_RUMBLE_LOG). */
 	out->rumble             = rumble_log_open();
 	return true;
@@ -571,7 +573,7 @@ static void draw_overlay(void)
 	r.w = g_ov_w;
 	r.h = g_ov_h;
 	r.x = (sw - g_ov_w) / 2;
-	r.y = sh - g_ov_h - sh / 24;
+	r.y = toast_place_y(sw / 1024.0f, false);   /* no level bar here to stand under */
 	SDL_RenderCopy(g_renderer, g_ov_tex, NULL, &r);
 }
 
@@ -598,6 +600,7 @@ void diatom_port_strength(int percent) { (void)percent; }
  * the N-th as a refresh missed with the frame ready, as a shader on a capped
  * GPU makes them on the Pixel 2 (src/flipwatch.h). */
 static unsigned g_presents, g_refreshes_missed;
+static bool     g_on_glass;     /* presented since the last present_stop */
 
 unsigned diatom_port_refreshes_missed(void) { return g_refreshes_missed; }
 
@@ -642,6 +645,7 @@ void diatom_port_present(const void *src, int w, int h, size_t pitch,
 	draw_overlay();
 	deskfb_frame();
 	SDL_RenderPresent(g_renderer);
+	g_on_glass = true;
 }
 
 /* DIATOM_AUDIO_LOG=path, for a test: each write the game's sound makes, a
@@ -782,12 +786,26 @@ static const struct { SDL_Scancode key; int btn; } keymap[] = {
  * diatom_port_input_sticks_pushed); a script's sticks have no dead middle
  * of their own, so a 0 is a stick at rest and anything else a push.
  *
+ * `u.` before a button or a stick (`700:u.a+u.lx=30000`) has it on a pad
+ * plugged in beside the handheld's own (diatom_port_usb), there from the
+ * script's first step on.
+ *
  * A poll is a frame: the core polls once in each. OR'd with the keyboard,
- * so a script and a person can share a window. Read once, at the first poll. */
-static struct { long at; uint32_t held, tap; int16_t lx, ly, rx, ry; } g_script[64];
+ * so a script and a person can share a window. Read once, at the first poll.
+ *
+ * DIATOM_INPUT_SCRIPT_WAIT=poll:path stands the script at that poll, its
+ * buttons held and the game running on, until the file `path` is there: for a
+ * test that has something to say while they are held. On the test clock a
+ * hundred polls go by in a tenth of a second or less, so a line sent "at" a
+ * poll with no wait there lands anywhere. */
+static struct { long at; uint32_t held, tap; int16_t lx, ly, rx, ry; diatom_usb usb; } g_script[64];
 static int  g_script_n = -1;
 static long g_polls;
+static long g_wait_at;               /* DIATOM_INPUT_SCRIPT_WAIT's poll, 0 none or over */
+static const char *g_wait_for;
 static bool g_script_stick;          /* the script moves a left stick */
+static bool g_script_usb;            /* and has a pad plugged in */
+static diatom_usb g_usb;             /* which holds this at this poll */
 static int16_t g_lx, g_ly, g_rx, g_ry; /* where it has them at this poll */
 
 static void script_load(void)
@@ -801,11 +819,17 @@ static void script_load(void)
 
 	g_script_n = 0;
 	if (!e || !*e) return;
+	g_wait_for = getenv("DIATOM_INPUT_SCRIPT_WAIT");
+	if (g_wait_for && (g_wait_for = strchr(g_wait_for, ':'))) {
+		g_wait_at = strtol(getenv("DIATOM_INPUT_SCRIPT_WAIT"), NULL, 10);
+		g_wait_for++;
+	}
 	snprintf(buf, sizeof buf, "%s", e);
 	for (step = strtok_r(buf, ";", &save); step && g_script_n < 64;
 	     step = strtok_r(NULL, ";", &save)) {
 		char *colon = strchr(step, ':'), *b, *bs = NULL;
 		uint32_t held = 0, tap = 0;
+		diatom_usb usb = { 0 };
 		long lx = 0, ly = 0, rx = 0, ry = 0;
 		int k;
 
@@ -813,6 +837,17 @@ static void script_load(void)
 		*colon = '\0';
 		for (b = strtok_r(colon + 1, "+", &bs); b; b = strtok_r(NULL, "+", &bs)) {
 			const bool t = *b == '~';
+
+			if (!strncmp(b, "u.", 2)) {
+				static const char *const sticks[4] = { "lx=", "ly=", "rx=", "ry=" };
+
+				g_script_usb = true;
+				for (k = 0; k < 4; k++)
+					if (!strncmp(b + 2, sticks[k], 3)) usb.axes[k] = (int16_t)strtol(b + 5, NULL, 10);
+				for (k = 0; k < DIATOM_BTN_COUNT; k++)
+					if (!strcmp(b + 2, names[k])) usb.held |= DIATOM_BIT(k);
+				continue;
+			}
 
 			if (!strncmp(b, "lx=", 3) || !strncmp(b, "ly=", 3) ||
 			    !strncmp(b, "rx=", 3) || !strncmp(b, "ry=", 3)) {
@@ -827,6 +862,7 @@ static void script_load(void)
 		g_script[g_script_n].at = strtol(step, NULL, 10);
 		g_script[g_script_n].held = held;
 		g_script[g_script_n].tap = tap;
+		g_script[g_script_n].usb = usb;
 		g_script[g_script_n].lx = (int16_t)(lx > 0x7fff ? 0x7fff : lx < -0x7fff ? -0x7fff : lx);
 		g_script[g_script_n].ly = (int16_t)(ly > 0x7fff ? 0x7fff : ly < -0x7fff ? -0x7fff : ly);
 		g_script[g_script_n].rx = (int16_t)(rx > 0x7fff ? 0x7fff : rx < -0x7fff ? -0x7fff : rx);
@@ -840,12 +876,18 @@ static void script_load(void)
 static uint32_t script_held(uint32_t *tap)
 {
 	uint32_t held = 0;
+	const uint32_t usb_was = g_usb.held;
 	int i;
 
 	if (g_script_n < 0) script_load();
+	if (g_wait_at && g_polls == g_wait_at) {
+		if (access(g_wait_for, F_OK) == 0) g_wait_at = 0;
+		else g_polls--;
+	}
 	g_polls++;
 	*tap = 0;
 	g_lx = g_ly = g_rx = g_ry = 0;
+	memset(&g_usb, 0, sizeof g_usb);
 	for (i = 0; i < g_script_n && g_script[i].at <= g_polls; i++) {
 		held = g_script[i].held;
 		*tap = g_script[i].at == g_polls ? g_script[i].tap : 0;
@@ -853,7 +895,9 @@ static uint32_t script_held(uint32_t *tap)
 		g_ly = g_script[i].ly;
 		g_rx = g_script[i].rx;
 		g_ry = g_script[i].ry;
+		g_usb = g_script[i].usb;
 	}
+	g_usb.pressed = g_usb.held & ~usb_was;
 	return held;
 }
 
@@ -885,6 +929,13 @@ void diatom_port_input_poll(void)
 
 uint32_t diatom_port_input_state(void) { return g_buttons; }
 uint32_t diatom_port_input_pressed(void) { return g_pressed; }
+
+/* The script's pad, which nothing here can plug in (test/usb2.py) */
+bool diatom_port_usb(diatom_usb *u)
+{
+	*u = g_usb;
+	return g_script_usb;
+}
 
 /* The desktop's keys have no volume key of their own to make brightness
  * under MENU: nothing here reads MENU, so nothing to keep */
@@ -1054,6 +1105,9 @@ void diatom_port_hud(bool on, double fps, double speed)
 		       (unsigned long long)diatom_port_now_us(), fps, speed);
 }
 void diatom_port_hud_style(const diatom_hud_words *w) { (void)w; }
+/* Nothing here is drawn at the launcher's scale: no level bar, no
+ * On-Screen Stats, and a notice at its own pixels */
+void diatom_port_panel(int lit_h_um) { (void)lit_h_um; }
 /* No display table on the host */
 void diatom_port_screen_again(void) { }
 
@@ -1086,12 +1140,57 @@ void diatom_port_home_hold(bool on, unsigned ms, unsigned at)
 	fflush(stdout);
 }
 
+/* ...and a recording's pill */
+void diatom_port_rec(bool on, const uint8_t *bgra, int w, int h)
+{
+	static int log = -1;
+
+	(void)bgra;
+	if (log < 0) log = getenv("DIATOM_HOLD_LOG") != NULL;
+	if (!log) return;
+	if (on) printf("diatom: rec pill on words=%dx%d\n", w, h);
+	else printf("diatom: rec pill off\n");
+	fflush(stdout);
+}
+
+void diatom_port_rec_again(void)
+{
+	if (!getenv("DIATOM_HOLD_LOG")) return;
+	printf("diatom: rec pill again\n");
+	fflush(stdout);
+}
+
+void diatom_port_rec_at(uint32_t ms)
+{
+	if (!getenv("DIATOM_HOLD_LOG")) return;
+	printf("diatom: rec pill at=%u\n", (unsigned)ms);
+	fflush(stdout);
+}
+
+void diatom_port_rec_beside(uint32_t ms)
+{
+	if (!getenv("DIATOM_HOLD_LOG")) return;
+	printf("diatom: rec pill beside the frame at=%u\n", (unsigned)ms);
+	fflush(stdout);
+}
+
+void diatom_port_rec_share(int share)
+{
+	if (!getenv("DIATOM_HOLD_LOG")) return;
+	printf("diatom: rec pill share=%d\n", share);
+	fflush(stdout);
+}
+
+/* DIATOM_PILL_REFUSED: a display that takes none, for test/rec.py */
+bool diatom_port_rec_refused(void) { return getenv("DIATOM_PILL_REFUSED") != NULL; }
+
 /* Nothing to drain: this port presents synchronously inside
  * diatom_port_present - SDL_RenderPresent has returned by the time it does,
  * so there is never a flip in flight to wait for. The definition exists
  * because the seam is part of the port interface, and a port that silently
  * lacked it would fail at link time on the day someone needed it. */
-void diatom_port_present_stop(diatom_park park) { (void)park; }
+void diatom_port_present_stop(diatom_park park) { (void)park; g_on_glass = false; }
+bool diatom_port_on_glass(void) { return g_on_glass; }
 
 /* No analog stage on a desktop, so there is nothing to hold off. Kept as state
  * so the host half can be exercised without hardware: a port that answers what
@@ -1099,6 +1198,10 @@ void diatom_port_present_stop(diatom_park park) { (void)park; }
 static bool g_muted;
 void diatom_port_mute_set(bool on) { g_muted = on; }
 bool diatom_port_mute_get(void) { return g_muted; }
+/* And no speaker of its own to cut, kept as state for the same reason */
+static bool g_speaker_quiet;
+void diatom_port_speaker_quiet_set(bool on) { g_speaker_quiet = on; }
+bool diatom_port_speaker_quiet_get(void) { return g_speaker_quiet; }
 /* No clocks to hold either. For test/flipwatch.py, the holds are written as
  * "1" or "0" to cpu_hold and gpu_hold in DIATOM_POWER_DIR (below), where
  * the Pixel 2 writes its CPU's and GPU's lowest clocks. */
@@ -1164,6 +1267,27 @@ void diatom_port_power_invalidate(void) { diatom_power_forget(&g_power_memo); }
 /* No GPU frames on the desktop yet: its window is an SDL renderer's, and a
  * core that asks for the GPU is refused (see diatom_port.h). */
 bool      diatom_port_gpu_begin(const diatom_gpu_spec *spec) { (void)spec; return false; }
+/* No Vulkan cores either (caps.vulkan false): the fds are closed, as a
+ * port that takes them would */
+bool diatom_port_gpu_images(const diatom_gpu_images *imgs)
+{
+	int i;
+
+	for (i = 0; imgs && i < imgs->count && i < DIATOM_GPU_SLOTS; i++)
+		if (imgs->img[i].fd >= 0) close(imgs->img[i].fd);
+	return false;
+}
+int  diatom_port_gpu_slot(void) { return -1; }
+void diatom_port_gpu_fast(bool on) { (void)on; }
+void diatom_port_vk_env(bool on) { (void)on; }
+void diatom_port_gpu_drawn(int slot, int sync_fd) { (void)slot; if (sync_fd >= 0) close(sync_fd); }
+bool diatom_port_gpu_image_check(const diatom_gpu_images *imgs, int sync_fd, uint32_t rgba,
+                                 char *why, size_t n)
+{
+	(void)imgs; (void)sync_fd; (void)rgba;
+	snprintf(why, n, "no GPU frames on this port");
+	return false;
+}
 void      diatom_port_gpu_end(void) {}
 uintptr_t diatom_port_gpu_target(void) { return 0; }
 void     *diatom_port_gpu_proc(const char *name) { (void)name; return NULL; }

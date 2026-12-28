@@ -20,6 +20,8 @@
 #include "menubutton.h" /* SELECT held as MENU: its hold and its mark */
 #include "osdbar.h" /* the volume and brightness bar, drawn here and elsewhere */
 #include "powerhold.h"
+#include "private.h"  /* a frame with a secret, and the capture of the system */
+#include "pwron.h"
 #include "rumble.h" /* the motor's tap as a hold is done, at MENU's Rumble */
 #include "theme.h"  /* which theme the bar is drawn in */
 #include "wdog.h"   /* fed while a program has the screen */
@@ -53,25 +55,14 @@
  * so a DMG cartridge comes out colorized and framed in a border, on a shelf
  * that says Game Boy. Pinning the model globally would force GBC titles into
  * DMG mode too, and a 0xC0 cartridge would refuse to boot. */
-#define COREOPT_MAX 96
+/* Every system's rows and the defaults, all in one set */
+#define COREOPT_MAX CORE_OPTIONS_MAX
 static coreopt coreopts[COREOPT_MAX];
 static int  ncoreopts = -1;   /* -1 = not read yet */
 
 void plat_coreopts_invalidate(void)
 {
 	ncoreopts = -1;
-}
-
-/* A row of the player's. Refused whole, not stored short: half a key=value
- * pair is still a valid-looking one, and it would be sent to a core as
- * though someone meant it. */
-static bool coreopt_row(const char *key, const char *value, void *ctx)
-{
-	(void)ctx;
-	if (ncoreopts >= COREOPT_MAX) return false;
-	if (!coreopt_add(coreopts, &ncoreopts, COREOPT_MAX, key, value) && strchr(key + strlen("coreopt."), '.'))
-		fprintf(stderr, "coreopts: entry too long, ignoring: %.40s\n", key);
-	return true;
 }
 
 /* Keys are "coreopt.<tag>.<option>", with an empty tag for a global - so
@@ -85,7 +76,7 @@ static void coreopts_load(void)
 	const device_profile *p = plat_profile();
 
 	ncoreopts = 0;
-	db_each_prefix(db_lib(), "coreopt.", coreopt_row, NULL);
+	coreopts_read(db_lib(), coreopts, &ncoreopts, COREOPT_MAX);
 	coreopt_defaults(coreopts, &ncoreopts, COREOPT_MAX, p->coreopts);
 }
 
@@ -217,9 +208,44 @@ unsigned plat_now_ms(void) { return SDL_GetTicks(); }
 static powerhold g_power;
 static bool      g_power_pill;      /* the pill shows this hold */
 
+/* A hold's clock: SDL's, except where desk mode stopped it (platform.h) */
+typedef struct {
+	bool     stopped;
+	unsigned stop_at, behind;
+} hold_clock;
+
+static unsigned hold_clock_ms(const hold_clock *c)
+{
+	return (c->stopped ? c->stop_at : SDL_GetTicks()) - c->behind;
+}
+
+static void hold_clock_run(hold_clock *c, bool runs)
+{
+	if (runs != c->stopped) return;
+	if (runs) c->behind += SDL_GetTicks() - c->stop_at;
+	else c->stop_at = SDL_GetTicks();
+	c->stopped = !runs;
+}
+
+static hold_clock g_power_clock;
+
+static unsigned power_ms(void) { return hold_clock_ms(&g_power_clock); }
+void plat_power_clock(bool runs) { hold_clock_run(&g_power_clock, runs); }
+
+/* The engine's clock, for SELECT held as MENU and MENU+START held: SDL's
+ * alone in a handheld's build */
+#ifdef ZYPEROS_DESK
+static hold_clock g_menu_clock;
+
+static unsigned menu_ms(void) { return hold_clock_ms(&g_menu_clock); }
+void plat_menu_clock(bool runs) { hold_clock_run(&g_menu_clock, runs); }
+#else
+static unsigned menu_ms(void) { return SDL_GetTicks(); }
+#endif
+
 static void power_pill(void)
 {
-	int pm = powerhold_permille(&g_power, SDL_GetTicks());
+	int pm = powerhold_permille(&g_power, power_ms());
 
 	if (pm >= 0) {
 		/* Said once a hold, as POWER pressed is (klog.h) */
@@ -256,7 +282,7 @@ bool plat_power_event(bool down)
 	const bool music = down && !g_power.down && g_power_music && g_power_music();
 	/* The button test: a hold whatever the mode, as with music playing,
 	 * and its click locks nothing (forgotten below) */
-	bool off = powerhold_key_music(&g_power, down, SDL_GetTicks(), music || g_capture);
+	bool off = powerhold_key_music(&g_power, down, power_ms(), music || g_capture);
 
 	if (music) fprintf(stderr, "power: music playing: a click locks, a hold turns off\n");
 	if (g_capture && !down) powerhold_clicked(&g_power);
@@ -277,13 +303,75 @@ bool plat_music_plays(void) { return g_power_music && g_power_music(); }
 
 bool plat_power_due(void)
 {
-	bool due = powerhold_due(&g_power, SDL_GetTicks());
+	bool due = powerhold_due(&g_power, power_ms());
 
 	power_pill();
 	return due;
 }
 
-int plat_power_hold(void) { return powerhold_permille(&g_power, SDL_GetTicks()); }
+int plat_power_hold(void) { return powerhold_permille(&g_power, power_ms()); }
+
+/* POWER's time to turn the handheld on (platform.h, src/pwron.h): the
+ * profile's chip, opened the first time it is asked for and kept */
+static pwron_bus g_pwron;
+static int g_pwron_state;   /* 0 not tried, 1 open, -1 none here */
+static unsigned char g_pwron_fake;
+
+static int pwron_fake_get(void *ctx, unsigned char reg) { (void)reg; return *(unsigned char *)ctx; }
+static int pwron_fake_set(void *ctx, unsigned char reg, unsigned char v)
+{
+	(void)reg;
+	*(unsigned char *)ctx = v;
+	return 0;
+}
+
+static const pwron_chip *pwron_here(void)
+{
+	const pwron_chip *c = plat_profile()->pwron;
+
+	if (!c) return NULL;
+	if (!g_pwron_state) {
+		const char *fake = getenv("ZYPEROS_PWRON_REG");
+
+		if (fake && *fake) {
+			g_pwron_fake = (unsigned char)strtoul(fake, NULL, 16);
+			g_pwron = (pwron_bus){ pwron_fake_get, pwron_fake_set, &g_pwron_fake };
+			g_pwron_state = 1;
+		} else {
+			g_pwron_state = pwron_open(c, &g_pwron) ? 1 : -1;
+		}
+	}
+	return g_pwron_state > 0 ? c : NULL;
+}
+
+int plat_pwron_count(void)
+{
+	const pwron_chip *c = pwron_here();
+
+	return c ? c->n : 0;
+}
+
+unsigned plat_pwron_ms(int i)
+{
+	const pwron_chip *c = pwron_here();
+
+	return c && i >= 0 && i < c->n ? c->times[i].ms : 0;
+}
+
+int plat_pwron_at(void)
+{
+	const pwron_chip *c = pwron_here();
+	unsigned ms;
+
+	return c && pwron_get(c, &g_pwron, &ms) ? pwron_index(c, ms) : -1;
+}
+
+bool plat_pwron_set(unsigned ms)
+{
+	const pwron_chip *c = pwron_here();
+
+	return c && pwron_set(c, &g_pwron, ms);
+}
 void plat_power_consume(void) { powerhold_consume(&g_power); power_pill(); }
 
 static void press(in_state *st, in_button b);
@@ -296,7 +384,7 @@ void plat_power_poll(in_state *st)
 unsigned plat_power_wait(unsigned ms)
 {
 	/* The pill's next segment, or the end of the hold */
-	int left = powerhold_next_ms(&g_power, SDL_GetTicks(), OSDBAR_POWER_STEPS);
+	int left = powerhold_next_ms(&g_power, power_ms(), OSDBAR_POWER_STEPS);
 
 	return left >= 0 && (unsigned)left < ms ? (unsigned)left : ms;
 }
@@ -315,7 +403,7 @@ unsigned plat_input_wait_hook(unsigned ms)
 	/* SELECT held as MENU's stand-in: woken when the hold is MENU, which
 	 * no event marks (src/menubutton.h), and for its pill's next segment;
 	 * and for Home's pill's (MENU+START) */
-	const int hold = ie_wait(engine(), SDL_GetTicks()), seg = menu_pill_next(), home = home_pill_next();
+	const int hold = ie_wait(engine(), menu_ms()), seg = menu_pill_next(), home = home_pill_next();
 
 	if (hold >= 0 && (unsigned)hold < ms) ms = (unsigned)hold;
 	if (seg >= 0 && (unsigned)seg < ms) ms = (unsigned)seg;
@@ -334,6 +422,7 @@ static bool (*g_menu_take)(in_button b);
 static void (*g_menu_run)(in_state *st, in_button b);
 static inengine g_in;
 static void (*g_battery)(void);
+static void (*g_own_menu)(void);
 /* MENU's stand-in (plat_menu_as), kept for an engine made again */
 static in_button g_menu_as = IN_NONE;
 
@@ -350,6 +439,12 @@ void plat_in_battery(void (*fn)(void))
 	g_in.battery = fn;
 }
 
+void plat_in_own_menu(void (*fn)(void))
+{
+	g_own_menu = fn;
+	g_in.own = fn;
+}
+
 /* The engine for the profile in force: the host build's can change with
  * --device before the first poll */
 static inengine *engine(void)
@@ -357,6 +452,7 @@ static inengine *engine(void)
 	if (g_in.p != plat_profile()) {
 		g_in.take = g_menu_take;
 		g_in.battery = g_battery;
+		g_in.own = g_own_menu;
 		ie_init(&g_in, plat_profile());
 		g_in.menu_as = g_menu_as;
 	}
@@ -404,6 +500,13 @@ void plat_key(in_state *st, in_button b, bool down)
 	ie_button(engine(), &s, b, down);
 }
 
+void plat_in_out(in_state *st, in_button b, bool down)
+{
+	const ie_sink s = sink_of(st);
+
+	ie_outside(engine(), &s, b, down);
+}
+
 bool plat_in_key(in_state *st, int code, int value)
 {
 	const ie_sink s = sink_of(st);
@@ -443,7 +546,7 @@ void plat_in_begin(in_state *st)
 	const ie_sink s = sink_of(st);
 
 	ie_poll_begin(engine(), &s);
-	ie_tick(engine(), &s, SDL_GetTicks());
+	ie_tick(engine(), &s, menu_ms());
 }
 
 void plat_menu_as(in_button as)
@@ -463,9 +566,22 @@ void plat_menu_forget(void)
 	ie_forget(engine());
 }
 
+void plat_flushed_up(in_button b)
+{
+	if (b != IN_POWER) return;
+	powerhold_let_go(&g_power);
+	power_pill();
+}
+
 static bool g_menu_again;
 
 void plat_menu_again(void) { g_menu_again = true; }
+
+bool plat_menu_holds(in_button b) { return ie_chord_held(engine(), b); }
+
+static void (*g_each_poll)(void);
+
+void plat_each_poll(void (*fn)(void)) { g_each_poll = fn; }
 
 static void menu_pill(void);
 static void home_pill(void);
@@ -478,6 +594,7 @@ void plat_menu_after(in_state *st)
 	 * as this poll left them */
 	menu_pill();
 	home_pill();
+	if (g_each_poll) g_each_poll();
 	/* POWER clicked with music playing: the lock, on any screen */
 	if (plat_power_clicked() && g_power_click) g_power_click(st);
 	b = ie_due(engine());
@@ -637,14 +754,19 @@ int in_repeat_axis_even(in_state *st, in_button neg, in_button pos)
 	return p ? 1 : n ? -1 : 0;
 }
 
-unsigned in_glide_ms(const in_state *st, unsigned ms)
+unsigned in_held_every(const in_state *st)
 {
 	unsigned every = 0;
 
 	if (st->down[IN_UP] && st->repeat_every[IN_UP]) every = st->repeat_every[IN_UP];
 	if (st->down[IN_DOWN] && st->repeat_every[IN_DOWN] && (!every || st->repeat_every[IN_DOWN] < every))
 		every = st->repeat_every[IN_DOWN];
-	return repeat_glide(ms, every);
+	return every;
+}
+
+unsigned in_glide_ms(const in_state *st, unsigned ms)
+{
+	return repeat_glide(ms, in_held_every(st));
 }
 
 /* Whether the last game ended because the player hit power rather than because
@@ -653,8 +775,28 @@ unsigned in_glide_ms(const in_state *st, unsigned ms)
 static bool run_power_pressed;
 
 bool plat_run_power_pressed(void) { return run_power_pressed; }
-void plat_note_power_pressed(void) { run_power_pressed = true; }
-void plat_set_power_pressed(bool on) { run_power_pressed = on; }
+static void (*g_on_power_asked)(void);
+
+void plat_on_power_asked(void (*fn)(void)) { g_on_power_asked = fn; }
+void plat_note_power_pressed(void) { plat_set_power_pressed(true); }
+void plat_set_power_pressed(bool on)
+{
+	run_power_pressed = on;
+	plat_ending(on);
+	if (on && g_on_power_asked) g_on_power_asked();
+}
+
+void plat_ending(bool on)
+{
+	const char *path = plat_flag(ZYPEROS_ENDING_FLAG);
+	FILE *f;
+
+	if (!on) {
+		unlink(path);
+		return;
+	}
+	if ((f = fopen(path, "w"))) fclose(f);
+}
 
 extern char **environ;
 
@@ -696,14 +838,6 @@ static char **child_environ(const char *const envkv[])
 	return out;
 }
 
-/* The launcher's slice of a game run the slow way (plat_run_on_tick), and
- * a stop asked of it (plat_run_stop) */
-static void (*run_tick)(void);
-static volatile bool run_stop;
-
-void plat_run_on_tick(void (*fn)(void)) { run_tick = fn; }
-void plat_run_stop(void) { run_stop = true; }
-
 int plat_run(char *const argv[], const char *const envkv[], const char *workdir)
 {
 	pid_t pid;
@@ -711,8 +845,7 @@ int plat_run(char *const argv[], const char *const envkv[], const char *workdir)
 	size_t alen = strlen(argv[0]);
 
 	if (!env) return -1;
-	run_power_pressed = false;
-	run_stop = false;
+	plat_set_power_pressed(false);
 	pid = fork();
 	if (pid < 0) { free(env); return -1; }
 	if (pid == 0) {
@@ -743,9 +876,8 @@ int plat_run(char *const argv[], const char *const envkv[], const char *workdir)
 		if (r == pid) break;
 		if (r < 0) return -1;
 		usleep(100 * 1000);
-		if (run_tick) run_tick();
 		if (device_power_pressed() && ms_since_term < 0) {
-			run_power_pressed = true;
+			plat_set_power_pressed(true);
 			kill(pid, SIGTERM);
 			ms_since_term = 0;
 		}
@@ -753,13 +885,6 @@ int plat_run(char *const argv[], const char *const envkv[], const char *workdir)
 		 * the screen and nothing stops it for a lock. Taken, so it is not
 		 * a lock on the screen after it (a hold still turns it off) */
 		(void)plat_power_clicked();
-		/* A quit asked from the launcher's own channel (px2-open): ended as
-		 * a power press ends it, TERM and its state written, but not taken
-		 * for one */
-		if (run_stop && ms_since_term < 0) {
-			kill(pid, SIGTERM);
-			ms_since_term = 0;
-		}
 		if (ms_since_term >= 0) {
 			ms_since_term += 100;
 			if (ms_since_term > 3000) {
@@ -789,6 +914,18 @@ long plat_spawn_detached_pid(char *const argv[], const char *const envkv[],
 	return pid;
 }
 
+long plat_spawn_own(char *const argv[], const char *const envkv[],
+                    const char *workdir)
+{
+	char **env = child_environ(envkv);
+	long pid;
+
+	if (!env) return -1;
+	pid = spawn_own(argv, env, workdir);
+	free(env);
+	return pid;
+}
+
 bool plat_spawn_detached(char *const argv[], const char *const envkv[],
                          const char *workdir)
 {
@@ -810,7 +947,10 @@ const char *plat_flag(const char *path)
 
 void plat_request_poweroff(void)
 {
-	FILE *f = fopen(plat_flag(ZYPEROS_POWEROFF_FLAG), "w");
+	FILE *f;
+
+	plat_ending(true);
+	f = fopen(plat_flag(ZYPEROS_POWEROFF_FLAG), "w");
 	if (f) fclose(f);
 	fprintf(stderr, "power: a power-off asked of launch.sh\n");
 }
@@ -944,7 +1084,7 @@ static bool g_menu_pill_off;       /* the lock's screen: no MENU */
 
 static int menu_pill_held(void)
 {
-	return g_menu_pill_off ? -1 : ie_select_hold(engine(), SDL_GetTicks());
+	return g_menu_pill_off ? -1 : ie_select_hold(engine(), menu_ms());
 }
 
 static void menu_pill(void)
@@ -996,7 +1136,7 @@ static bool g_home_pill;           /* the pill shows MENU+START's hold */
 
 static int home_pill_held(void)
 {
-	return g_menu_pill_off ? -1 : ie_home_hold(engine(), SDL_GetTicks());
+	return g_menu_pill_off ? -1 : ie_home_hold(engine(), menu_ms());
 }
 
 static void home_pill(void)
@@ -1031,6 +1171,10 @@ Uint32 plat_osd_until(void)
 	Uint32 now = SDL_GetTicks();
 	float a, rise;
 
+	/* A capture of the system waits for frames with no secret in them, or a
+	 * secret waits for it (src/private.h): every loop asks here when to draw
+	 * again, and a still screen would take a second for each */
+	if (private_wants_frame()) return now;
 	if (!osd_kind || !osdbar_envelope(now - osd_shown_at, now - osd_changed_at, &a, &rise))
 		return UINT32_MAX;
 	/* The boost charging, opening or folding, and the mark following the
@@ -1074,6 +1218,10 @@ static bool osd_drawn;          /* plat_draw_osd ran since the last present */
 
 void plat_set_overlay(void (*fn)(SDL_Renderer *r)) { g_overlay = fn; }
 
+static void (*g_frame_end)(void), (*g_frame_up)(void);   /* plat_set_frame */
+
+void plat_set_frame(void (*end)(void), void (*up)(void)) { g_frame_end = end; g_frame_up = up; }
+
 /* Each device's plat_present first: a frame that did not come through
  * plat_draw_osd (a cleared screen, a loading screen, a power screen) gets
  * the overlay here, last, so it is over everything on every frame */
@@ -1081,6 +1229,25 @@ void plat_overlay_present(SDL_Renderer *r)
 {
 	if (g_overlay && !osd_drawn) g_overlay(r);
 	osd_drawn = false;
+	if (g_frame_end) g_frame_end();
+	/* A frame with a secret in it, while something captures the panel and
+	 * has not said it is hidden: black goes up in its place, and the next
+	 * frame asks again (src/private.h) */
+	if (!private_may_show()) {
+		Uint8 cr, cg, cb, ca;
+
+		SDL_GetRenderDrawColor(r, &cr, &cg, &cb, &ca);
+		SDL_SetRenderDrawColor(r, 0, 0, 0, 255);
+		SDL_RenderClear(r);
+		SDL_SetRenderDrawColor(r, cr, cg, cb, ca);
+	}
+}
+
+/* Each device's plat_present last, once the frame is presented */
+void plat_frame_shown(void)
+{
+	private_shown(device_frame_landed);
+	if (g_frame_up) g_frame_up();
 }
 
 void plat_draw_osd(SDL_Renderer *r)
@@ -1118,11 +1285,8 @@ void plat_draw_osd(SDL_Renderer *r)
 	/* The level's bar as the boost has it now (src/levels.c), moving while
 	 * it charges or opens; POWER's as it was */
 	if (osd_kind == OSDBAR_MENU) {
-		/* MENU's key as running text writes it on this handheld */
-		char mark[8];
-
-		mb_menu_mark(plat_profile(), MB_SELECT, mark, sizeof mark);
-		osdbar_look_menu(&look, osd_val, osd_max, mark);
+		/* MENU's three lines, the same on every handheld */
+		osdbar_look_menu(&look, osd_val, osd_max);
 	} else if (!levels_look(osd_kind, &look)) osdbar_look_plain(&look, osd_kind, osd_val, osd_max);
 	look.done = osd_done(now);
 	/* The side switch down: the volume's bar says Muted, not steps moving
@@ -1205,8 +1369,9 @@ void plat_clock_zone(const char *id)
 /* Made once, on whichever thread asks first (the cable's network thread can,
  * beside the main one), and the same for the rest of the start. The device's
  * id is its profile's, as plastron's gadget scripts name it to
- * tools/cableid.c; its card folder keeps a made value where the device tree
- * has no serial. Desk mode has neither: a fixed serial for the worn device,
+ * tools/cableid.c; its card folder keeps a made value where neither the chip
+ * nor the device tree has a serial that is the unit's own (cableid_serial).
+ * Desk mode has neither: a fixed serial for the worn device,
  * so the shots and the checks see one handheld's own name and address. */
 static cable_id       g_cable_id;
 static pthread_once_t g_cable_once = PTHREAD_ONCE_INIT;
@@ -1225,7 +1390,7 @@ static void cable_id_make(void)
 	snprintf(keep, sizeof keep, "%s/" CABLEID_KEEP_NAME, P_USERDATA);
 	keeps[0] = keep;
 	keeps[1] = CABLEID_RUN_KEEP;
-	if (!cableid_serial(CABLEID_DT_SERIAL, keeps, 2, serial, sizeof serial))
+	if (!cableid_serial(CABLEID_NVMEM, CABLEID_DT_SERIAL, keeps, 2, serial, sizeof serial))
 		fprintf(stderr, "cable: no serial and no random value for this handheld's cable address\n");
 #endif
 	if (!cableid_make(plat_profile()->id, serial, &g_cable_id)) {

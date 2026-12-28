@@ -1,0 +1,20 @@
+Four pictures in Files are ZyperOS's own art, from ZyperOS's source
+(https://github.com/tarikbc/ZyperOS):
+
+- data/card.png, the microSD card on Files' first page: site/pixel/icons/sd.png,
+  copied here unchanged by make-card.py.
+- data/card-2.png, the second card there, with a 2 for its label:
+  site/pixel/icons/sd-2.png, copied here unchanged by make-card.py.
+- data/lock.txt, the lock at a folder that is kept, a picture written as text:
+  design/pixel/toys/lock.txt, copied here unchanged by make-card.py.
+- The folder of icon.png, Files' icon: site/pixel/icons/folder.png, set on a
+  plate by make-icon.py, with no cell of it changed.
+
+They are the only pictures of ZyperOS's that Files carries: the art its lists
+wear is opened from the system, and is in no pack. The small pictures its lists
+draw themselves (src/art_made.h) are Files' own and under its MIT license; their
+cells are kept in ZyperOS's source, in design/pixel/files.
+
+They are not under Files' MIT license. They are part of ZyperOS, under the GNU
+General Public License, version 3, with the notice in ZyperOS's NOTICE
+file. The names ZyperOS and Zyper and the logo are trademarks.

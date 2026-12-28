@@ -22,32 +22,6 @@ bool saver_low_battery(int pct, bool charging)
 	return !charging && pct >= 0 && pct < SAVER_MIN_BATTERY;
 }
 
-bool saver_due(saver_start *s, unsigned now_ms, int delay_s, bool input, bool held)
-{
-	bool due;
-
-	s->clock.seconds = delay_s;
-	/* A button ends "spent": the screensaver ran, ended on its own, and a
-	 * press is somebody back */
-	if (input) s->spent = false;
-	due = idle_check(&s->clock, now_ms, input, held);
-	return due && !s->spent;
-}
-
-void saver_spend(saver_start *s)
-{
-	s->spent = true;
-}
-
-saver_end saver_must_end(unsigned now_ms, unsigned started_ms, bool held, int pct,
-                         bool charging)
-{
-	if (held) return SAVER_END_HELD;
-	if (saver_low_battery(pct, charging)) return SAVER_END_BATTERY;
-	if (!charging && now_ms - started_ms >= SAVER_BATTERY_MAX_MS) return SAVER_END_CAP;
-	return SAVER_GO_ON;
-}
-
 /* ---- what is shown --------------------------------------------------------- */
 
 void saver_show_begin(saver_show *s, unsigned now_ms, bool still)
@@ -163,12 +137,14 @@ saver_rect saver_fit(saver_rect box, int w, int h, float most)
 	return (saver_rect){ box.x + (box.w - w * k) / 2, box.y + (box.h - h * k) / 2, w * k, h * k };
 }
 
-saver_rect saver_art_place(float sw, float sh, saver_rect game, saver_rect keys, float gap,
+saver_rect saver_art_place(float sw, float sh, saver_rect game, saver_rect keys, saver_rect time, float gap,
                            int w, int h, float most)
 {
-	float keys_bot = keys.y + keys.h + gap, game_top = game.y - gap;
-	float keys_left = keys.x - gap, game_right = game.x + game.w + gap;
-	/* half the column's width: as far as both slabs leave it, from the middle */
+	/* The time's box, where there is one, with the lower and the wider */
+	const bool low = time.w > 0 && time.y + time.h > keys.y + keys.h, wide = time.w > 0 && time.x + time.w > game.x + game.w;
+	float keys_bot = (low ? time.y + time.h : keys.y + keys.h) + gap, game_top = game.y - gap;
+	float keys_left = keys.x - gap, game_right = (wide ? time.x + time.w : game.x + game.w) + gap;
+	/* half the column's width: as far as the boxes leave it, from the middle */
 	float half = sw / 2 - game_right < keys_left - sw / 2 ? sw / 2 - game_right : keys_left - sw / 2;
 	saver_rect band = saver_fit((saver_rect){ 0, keys_bot, sw, game_top - keys_bot }, w, h, most);
 	saver_rect column = saver_fit((saver_rect){ sw / 2 - half, 0, 2 * half, sh }, w, h, most);

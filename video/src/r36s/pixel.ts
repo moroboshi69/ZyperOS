@@ -319,7 +319,7 @@ const ZYP: [string, number[]][] = [
 const headCache: Record<string, HTMLCanvasElement> = {};
 /** Zyper's head n pixels wide: each pixel the colour most of its 4 x 4 samples
  * land on (his nose, mouth and tongue win early so they never drop out), pixel
- * eyes (2 x 3 with a light pixel, or a dash when shut), a dark outline */
+ * eyes (2 x 3 with a light pixel, or an arch when shut), a dark outline */
 export function zyperHead(n: number, blink = false, pant = false) {
   const key = `${n}${blink ? "b" : ""}${pant ? "p" : ""}`;
   if (headCache[key]) return headCache[key];
@@ -361,9 +361,9 @@ export function zyperHead(n: number, blink = false, pant = false) {
     const cx = (ex - VX) / u + side * 0.7, cy = (ey - VY) / u - 0.6;
     const set = (x: number, y: number, col: string) => { if (g[y] && g[y][x]) g[y][x] = col; };
     if (blink) {
-      const y = Math.round(cy), x0 = Math.round(cx - (big ? 1.5 : 1));
-      for (let x = x0; x < x0 + (big ? 3 : 2); x++) set(x, y, "#111310");
-      if (big) set(x0 + (side < 0 ? 0 : 2), y - 1, "#111310");
+      // an arch, its two ends a cell down, as src/zyperhead.c stamps a shut eye
+      const wd = big ? 4 : 3, y = Math.round(cy), x0 = Math.round(cx - wd / 2);
+      for (let x = x0; x < x0 + wd; x++) set(x, x === x0 || x === x0 + wd - 1 ? y : y - 1, "#111310");
     } else {
       const x0 = Math.round(cx - 1), y0 = Math.round(cy - (big ? 1.5 : 1));
       for (let y = y0; y < y0 + (big ? 3 : 2); y++) for (let x = x0; x < x0 + 2; x++) set(x, y, "#111310");
@@ -429,25 +429,22 @@ function shShape(g: number[][], m: Mat, pts: Pt[], col: number) {
 }
 export type HeroPose = {
   duck?: number; pitch?: number; ear?: number; wag?: number; pant?: number; shut?: boolean; breath?: number;
-  /** legs: 0 standing, 1 walking (phase in half steps), and in the air (jt: how far through the jump, 0 to 1) */
-  gait?: number; phase?: number; air?: boolean; jy?: number; jt?: number; squash?: number;
+  /** in the air (jt: how far through the jump, 0 to 1); no scene walks him */
+  air?: boolean; jy?: number; jt?: number; squash?: number;
 };
 /** Zyper from his side, as src/zyperbody.c's zy_body draws Try It's hero (lying down with his back legs
  * back, and zy_outline's cell round him); `now` in seconds (his tail) */
 export function zyperHero(pose: HeroPose, now: number) {
-  const { duck = 0, pitch = 0, ear = 0, wag = 0, pant = 0, shut = false, breath = 0, gait = 0, phase = 0, air = false, jy = 0, jt = 0.5, squash = 1 } = pose;
+  const { duck = 0, pitch = 0, ear = 0, wag = 0, pant = 0, shut = false, breath = 0, air = false, jy = 0, jt = 0.5, squash = 1 } = pose;
   const g = Array.from({ length: SHH }, () => new Array<number>(SHW).fill(0));
   const lie = duck * 1.45;
-  const beat = phase * Math.PI;
-  const swing = air ? 0 : gait ? 0.45 : 0;
-  const a = Math.sin(beat) * swing;
-  let fn = a, ff = -a, bn = -a, bf = a;
+  let fn = 0, ff = 0, bn = 0, bf = 0;
   if (air) { fn = ff = -0.95; bn = bf = 0.85; }
   // lying down: his front legs reach out before him and his back legs go back behind him, as a dog lies
   fn -= lie; ff -= lie; bn += lie * 0.92; bf += lie * 0.92;
   let hipH = 34 * Math.cos(lie);
   if (duck > 0) for (const tn of [fn, ff, bn, bf]) for (const [x, y] of SHP.LEG_LO) hipH = Math.max(hipH, x * Math.sin(tn) + y * Math.cos(tn) - 2);
-  const bob = air ? 0 : gait ? -2 * Math.abs(Math.cos(beat)) : Math.sin(((now * 1000) % 2400) / 2400 * 2 * Math.PI) * 0.8 * (1 - duck);
+  const bob = air ? 0 : Math.sin(((now * 1000) % 2400) / 2400 * 2 * Math.PI) * 0.8 * (1 - duck);
   let m: Mat = { a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 };
   m = mMove(m, SHW / 2, SHH - 1); m = mSize(m, 1 / SHCELL, 1 / SHCELL);
   m = mMove(m, 0, -jy);
@@ -466,8 +463,15 @@ export function zyperHero(pose: HeroPose, now: number) {
   shShape(g, part, SHP.SKULL, 2); shShape(g, part, SHP.CAP, 1); shShape(g, part, SHP.MUZZLE, 3); shShape(g, part, SHP.BEARD, 3);
   if (pant > 0.05) { shShape(g, part, SHP.MOUTH, 5); shShape(g, part, SHP.TONGUE.map(([x, y]): Pt => [x, 5 + (y - 5) * pant]), 6); }
   shShape(g, part, SHP.BROW, 3);
-  if (shut) shShape(g, part, [[12.6, -4.6], [21.4, -4.6], [21.4, -2.2], [12.6, -2.2]], 5);
-  else shShape(g, part, Array.from({ length: 12 }, (_, i): Pt => [17 + Math.cos((i / 12) * 2 * Math.PI) * 4.4, -4 + Math.sin((i / 12) * 2 * Math.PI) * 4.4]), 5);
+  if (shut) {
+    // a bowl of four cells, its two ends a cell up, as src/zyperbody.c stamps a shut eye
+    const ex = part.a * 17 + part.c * -4 + part.e, ey = part.b * 17 + part.d * -4 + part.f;
+    const r0 = Math.floor(ey), c0 = Math.round(ex - 2);
+    for (let cx = c0; cx < c0 + 4; cx++) {
+      const r = cx === c0 || cx === c0 + 3 ? r0 - 1 : r0;
+      if (r >= 0 && r < SHH && cx >= 0 && cx < SHW && g[r][cx]) g[r][cx] = 5;
+    }
+  } else shShape(g, part, Array.from({ length: 12 }, (_, i): Pt => [17 + Math.cos((i / 12) * 2 * Math.PI) * 4.4, -4 + Math.sin((i / 12) * 2 * Math.PI) * 4.4]), 5);
   shShape(g, part, SHP.NOSE, 5);
   part = mTurn(mMove(part, 2, -24), ear * 1.2);
   shShape(g, part, SHP.EAR, 1); shShape(g, part, SHP.EAR_PINK, 4);

@@ -1,0 +1,3 @@
+# Locally calculated, of the source with what it is built with vendored in
+sha256  c455271870d93a1976830af321ad5a839fd744208a11fb84e55667541eeb6e51  zyper-tailscale-1.106.8-go2.tar.gz
+sha256  a7ca6186a7963a0a60740f6047760eecd7a0234e8c38bd7e1e0bbcb324bda45b  LICENSE

@@ -1,0 +1,11 @@
+Files es el gestor de archivos de ZyperOS: copia, mueve, renombra y borra lo que hay en tus tarjetas, en la propia consola, sin ordenador.
+
+Recorre tus carpetas como la lista de una estantería. El elemento bajo el cursor se ve grande junto a la lista: una imagen, las primeras líneas de un texto, su tipo, su tamaño y su fecha. A abre una carpeta, muestra una imagen con zoom, lee un archivo de texto y mira dentro de un archivo zip.
+
+X es Detalles: Copiar, Mover, Renombrar, Información y Borrar para el elemento bajo el cursor. Tras Copiar o Mover, el elemento te acompaña junto a la lista: ve a la carpeta de destino y pulsa START, que entonces dice Copiar aquí o Mover aquí. Y es Elegir: marca varios a la vez. START es Opciones, para la carpeta en la que estás: Nueva carpeta, Buscar, Ordenar por, Ver ocultos y Seleccionar todo. Files avisa antes de empezar si falta espacio en la tarjeta, pregunta antes de reemplazar un archivo o de borrar algo, y muestra el avance de una copia larga, con una forma de detenerla.
+
+Un archivo de texto se abre para leer, y A otra vez lo edita: ajustes, listas de reproducción y notas. A cambia la línea bajo el cursor con el teclado, o alterna un valor como encendido y apagado con una pulsación, e Y deshace el último cambio. Guardar está en Opciones. El primer guardado conserva el archivo como estaba junto al nuevo, y Restaurar el archivo anterior lo recupera.
+
+Cada copia solo recibe su nombre cuando todos sus bytes están en la tarjeta, y mover a la otra tarjeta solo quita el original después de eso. Cuando una tarea deja elementos fuera, Files dice cuántos.
+
+Las carpetas propias de ZyperOS (Roms, Saves, Bios y similares) se conservan: lo que hay dentro es tuyo para cambiarlo, y las carpetas se quedan donde el sistema las encuentra.

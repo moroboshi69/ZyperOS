@@ -1,0 +1,49 @@
+{
+  "key": "BIOS",
+  "name": "BIOS",
+  "description": "Generic integrated circuit chip",
+  "cell": 256,
+  "cols": 1,
+  "rows": 1,
+  "unique": 1,
+  "duration_ms": 1000,
+  "kind": "card-folder",
+  "static": true,
+  "expected_poses": 1,
+  "pixel": true,
+  "grid": 256,
+  "motion_bounds": [
+    0,
+    0,
+    256,
+    256
+  ],
+  "frames": [
+    {
+      "tile": 0,
+      "ms": 1000
+    }
+  ],
+  "still_time_ms": 0,
+  "decoded_atlas_bytes": 262144,
+  "inputs": [
+    "pixel/BIOS/palette.txt",
+    "pixel/BIOS/case.txt",
+    "pixel/BIOS/scene.json"
+  ],
+  "renderers": [
+    "../../tools/systemart-pixel.py"
+  ],
+  "input_sha256": {
+    "pixel/BIOS/palette.txt": "6a31a8e703ba5fef894d71204a7e830aefb6af6b98847eb5ec62eb54f8cb1c88",
+    "pixel/BIOS/case.txt": "e161f27d5ad340e146246035dd63a5e4f1b082ad27231c7a38422ce2369f49df",
+    "pixel/BIOS/scene.json": "c848eab3c2c0fdc725d836cf3a13d40e7258f0f8989cd88f7c624593c0fdd6d4"
+  },
+  "renderer_sha256": {
+    "../../tools/systemart-pixel.py": "e85b6f914a17cae081ac74118d814db9e542465ac92cab6a335817b1c074657a"
+  },
+  "atlas": "BIOS.png",
+  "still": "BIOS-still.png",
+  "atlas_sha256": "1385c470fcbcedd06f5d1f851541168d188dab41b9bfce99ce72dca9078c46a5",
+  "still_sha256": "1385c470fcbcedd06f5d1f851541168d188dab41b9bfce99ce72dca9078c46a5"
+}

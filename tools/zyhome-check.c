@@ -16,6 +16,7 @@
 #include "../src/device/pixel2_input.h"
 #include "../src/device/brick_input.h"
 #include "../src/device/r36s_input.h"
+#include "../src/device/g350_input.h"
 #include "../src/device/smartpro_input.h"
 
 static int fails;
@@ -28,16 +29,23 @@ static int fails;
  * on the BatleXP G350, all BTN_MODE; START BTN_START on all (each from its
  * src/device/<id>_input.h's source). A handheld with no MENU key has its
  * MENU Button's first choice there (src/menubutton.h, mb_default): the
- * R36H's R3, the R36S's tree with no key on FN's pin. HOME, the code its
+ * R36H's R3 and the R46H's, the R36S's tree with no key on FN's pin. HOME, the code its
  * table maps to IN_HOME, -1 for none */
 static const struct { const char *id; int menu, start; in_button as; int home; } FACTS[] = {
 	{ "pixel2", EVC_BTN_TRIGGER_HAPPY1, EVC_BTN_START, IN_NONE, -1 },
 	{ "brick", EVC_BTN_MODE, EVC_BTN_START, IN_NONE, -1 },
 	{ "smartpro", EVC_BTN_MODE, EVC_BTN_START, IN_NONE, -1 },
 	{ "r36s", EVC_BTN_MODE, EVC_BTN_START, IN_NONE, -1 },
+	{ "rg35xxsp", EVC_BTN_MODE, EVC_BTN_START, IN_NONE, -1 },
 	{ "g350", EVC_BTN_MODE, EVC_BTN_START, IN_NONE, -1 },
 	{ "r36splus", EVC_BTN_MODE, EVC_BTN_START, IN_NONE, -1 },
 	{ "r36h", EVC_BTN_THUMBR, EVC_BTN_START, IN_R3, -1 },
+	/* The R46H: the R36H's keys, its MENU R3 too */
+	{ "r46h", EVC_BTN_THUMBR, EVC_BTN_START, IN_R3, -1 },
+	/* The R36H Pro Max: the R36S's codes, its FN on the top edge */
+	{ "r36hpromax", EVC_BTN_MODE, EVC_BTN_START, IN_NONE, -1 },
+	/* The R36 Ultra X: the R36S's codes on its own board's pins */
+	{ "r36ultrax", EVC_BTN_MODE, EVC_BTN_START, IN_NONE, -1 },
 	/* The Powkiddy RGB20S: the R36S's FN, on a pill of its own */
 	{ "rgb20s", EVC_BTN_MODE, EVC_BTN_START, IN_NONE, -1 },
 	/* The Brick Pro: the Brick's MENU and START, and HOME, KEY_HOMEPAGE,
@@ -102,15 +110,50 @@ static void home_key(const char *name, const dev_input *in, int home)
 	CHECK(homes == (home < 0 ? 0 : 1), m);
 }
 
+/* START+SELECT held ZYRESCUE_MS (zyrescue): once a hold, the two alone */
+static void rescue(void)
+{
+	zyrescue r;
+
+	zyrescue_init(&r);
+	CHECK(zyrescue_wait(&r, 0) == -1, "rescue: nothing held, no limit to the poll");
+	zyrescue_key(&r, IN_SELECT, true, 100);
+	CHECK(!zyrescue_due(&r, 100 + 2 * ZYRESCUE_MS), "rescue: SELECT alone, however long, is nothing");
+	zyrescue_key(&r, IN_START, true, 1000);
+	CHECK(zyrescue_wait(&r, 1000) == ZYRESCUE_MS && !zyrescue_due(&r, 1000 + ZYRESCUE_MS - 1), "rescue: not before its time");
+	CHECK(zyrescue_due(&r, 1000 + ZYRESCUE_MS), "rescue: START+SELECT held is due");
+	CHECK(!zyrescue_due(&r, 1000 + 3 * ZYRESCUE_MS) && zyrescue_wait(&r, 1000 + 3 * ZYRESCUE_MS) == -1, "rescue: once a hold");
+	zyrescue_key(&r, IN_START, false, 50000);
+	zyrescue_key(&r, IN_START, true, 50100);
+	CHECK(!zyrescue_due(&r, 55000) && zyrescue_due(&r, 50100 + ZYRESCUE_MS), "rescue: again after one was let go");
+	/* The soft reset, and a button that comes under them */
+	zyrescue_init(&r);
+	zyrescue_key(&r, IN_ACCEPT, true, 0);
+	zyrescue_key(&r, IN_START, true, 0);
+	zyrescue_key(&r, IN_SELECT, true, 0);
+	CHECK(!zyrescue_due(&r, 5 * ZYRESCUE_MS), "rescue: A with them is the game's combo");
+	zyrescue_key(&r, IN_ACCEPT, false, 60000);
+	CHECK(!zyrescue_due(&r, 60000 + ZYRESCUE_MS - 1) && zyrescue_due(&r, 60000 + ZYRESCUE_MS), "rescue: counted from A's let-go");
+	zyrescue_init(&r);
+	zyrescue_key(&r, IN_START, true, 0);
+	zyrescue_key(&r, IN_SELECT, true, 0);
+	zyrescue_key(&r, IN_VOLUP, true, 5000);
+	CHECK(zyrescue_due(&r, ZYRESCUE_MS), "rescue: a volume key with them changes nothing");
+	CHECK(ZYRESCUE_MS >= 2 * 5000, "rescue: well past Hold to Unlock's longest, 5 s");
+}
+
 int main(void)
 {
 	zychord c;
 	/* Each image's own handheld's table, and what its zyhome reads */
-	const dev_input px2_own = PIXEL2_INPUT, brick_own = BRICK_INPUT, r36s_own = R36S_INPUT, sp_own = SMARTPRO_INPUT;
+	const dev_input px2_own = PIXEL2_INPUT, brick_own = BRICK_INPUT, r36s_own = R36S_INPUT,
+	                g350_own = G350_INPUT, sp_own = SMARTPRO_INPUT;
 	const dev_input px2_img = PIXEL2_IMAGE_INPUT, brick_img = BRICK_IMAGE_INPUT, r36s_img = R36S_IMAGE_INPUT,
-	                sp_img = SMARTPRO_IMAGE_INPUT;
+	                g350_img = G350_IMAGE_INPUT, sp_img = SMARTPRO_IMAGE_INPUT;
 	size_t i, j;
 	int carried = 0, k, l;
+
+	rescue();
 
 	for (i = 0; i < sizeof HANDHELDS / sizeof HANDHELDS[0]; i++) {
 		const device_profile *p = HANDHELDS[i];
@@ -149,8 +192,9 @@ int main(void)
 			same |= brick_img.keys[l].code == brick_own.keys[k].code && brick_img.keys[l].b == brick_own.keys[k].b;
 		CHECK(same, "brick image: every code of the Brick's own table, the same button");
 	}
-	CHECK(px2_img.keys == px2_own.keys && r36s_img.keys == r36s_own.keys && sp_img.keys == sp_own.keys,
-	      "the Pixel 2's, the R36S's and the Smart Pro's images: their own table");
+	CHECK(px2_img.keys == px2_own.keys && r36s_img.keys == r36s_own.keys &&
+	      g350_img.keys == g350_own.keys && sp_img.keys == sp_own.keys,
+	      "the Pixel 2's, the R36S's, the G350's and the Smart Pro's images: their own table");
 
 	/* HOME fires at its press, once, and again after it is let go */
 	zychord_init(&c);

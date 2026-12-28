@@ -7,8 +7,8 @@
  * the launcher gave it (X-API-Key), answered and closed. Syncthing's own
  * web page is on the same address, which nothing but this handheld reaches.
  * A request never waits long: Syncthing answers on the loopback in
- * milliseconds, and nothing asked here holds (the events are asked with
- * timeout=0); STAPI_WAIT_MS bounds a process that stopped answering.
+ * milliseconds; STAPI_WAIT_MS bounds a process that stopped answering. The
+ * one that waits is the events' (stapi_wait), on a thread of its own.
  *
  * POSIX sockets only, no SDL: tools/sync-e2e.py runs it against a stand-in. */
 
@@ -27,6 +27,13 @@ typedef struct {
  * the caller frees (NULL with none) */
 char *stapi_req(const stapi *s, const char *method, const char *path, const char *body, int *status);
 
+/* A GET Syncthing answers only once it has something to say: its events,
+ * asked with timeout=N (seconds), answered as the first one comes or with
+ * none after N. `wait_ms` is how long its answer may be waited for, past
+ * N; the request is the one asked so, and never holds anything but its own
+ * thread. */
+char *stapi_wait(const stapi *s, const char *path, int wait_ms, int *status);
+
 /* A path a request may carry: printable, no space, no control byte, no
  * fragment (#), starting with "/rest/". stapi_req refuses any other. */
 bool stapi_path_ok(const char *path);
@@ -38,5 +45,11 @@ bool stapi_enc(const char *in, char *out, size_t n);
 
 /* The same, for an answer that is only its status: 200 OK and the like true */
 bool stapi_do(const stapi *s, const char *method, const char *path, const char *body);
+
+/* The same with no body, its answer waited for only until `stop` says so
+ * (asked before each look, 10 ms apart, from the thread that waits): for a
+ * request that Syncthing goes on with whether its answer is read or not.
+ * True for one sent and given up; false for one that never went. */
+bool stapi_do_until(const stapi *s, const char *method, const char *path, bool (*stop)(void));
 
 #endif

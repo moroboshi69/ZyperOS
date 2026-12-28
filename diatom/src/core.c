@@ -23,6 +23,8 @@
 #include "cheevos.h"
 #include "corefail.h"
 #include "diatom.h"
+#include "procstate.h"
+#include "gbclock.h"
 #include "loading.h"
 #include "mic.h"
 #include "sgb.h"
@@ -186,6 +188,18 @@ static bool bind_core(diatom_core *c)
 
 		if (p) memcpy(&c->link_pause, &p, sizeof p);
 	}
+	/* FreeJ2ME-Plus's, ZyperOS's patch too: all three or none */
+	{
+		void *l = dlsym(c->handle, "retro_freej2me_let_go");
+		void *g = dlsym(c->handle, "retro_freej2me_go_on");
+		void *t = dlsym(c->handle, "retro_freej2me_take_up");
+
+		if (l && g && t) {
+			memcpy(&c->proc_let_go, &l, sizeof l);
+			memcpy(&c->proc_go_on, &g, sizeof g);
+			memcpy(&c->proc_take_up, &t, sizeof t);
+		}
+	}
 
 	return true;
 }
@@ -323,6 +337,16 @@ bool diatom_core_failure(const char *path, corefail *out)
 	if (is) *out = g_fail;
 	pthread_mutex_unlock(&g_resident_lock);
 	return is;
+}
+
+int diatom_cores_open(void)
+{
+	int i, n = 0;
+
+	pthread_mutex_lock(&g_resident_lock);
+	for (i = 0; i < g_nresident; i++) n += g_resident[i].handle != NULL;
+	pthread_mutex_unlock(&g_resident_lock);
+	return n;
 }
 
 diatom_core *diatom_core_resident(const char *path)
@@ -465,6 +489,77 @@ static bool takes_archives(const struct retro_system_info *si)
 	return false;
 }
 
+/* `kind` in `list`, whose names `sep` parts, in any capitals */
+static bool kind_in(const char *list, char sep, const char *kind)
+{
+	size_t n = strlen(kind);
+	const char *p = list, *e;
+
+	while (n && p && *p) {
+		e = strchr(p, sep);
+		if ((e ? (size_t)(e - p) : strlen(p)) == n && !strncasecmp(p, kind, n)) return true;
+		p = e ? e + 1 : NULL;
+	}
+	return false;
+}
+
+static char g_shelf_kinds[256];
+static bool g_kind_from_shelf;
+
+void diatom_core_shelf_kinds(const char *kinds)
+{
+	snprintf(g_shelf_kinds, sizeof g_shelf_kinds, "%s", kinds ? kinds : "");
+}
+
+bool diatom_core_kind_from_shelf(void) { return g_kind_from_shelf; }
+
+/* What a zip's entry is, when its extension `ext` does not say: a .bin, which
+ * is any console's dump, or a kind the core does not know. Genesis Plus GX
+ * picks the console by the extension and nothing else, a .bin being a Mega
+ * Drive game to it (core/loadrom.c, v1.7.4 b9c2316), so a Master System zip
+ * with a .bin in it was a black screen (an R36S on 1.1.2, 2026-12-22). Its
+ * console option cannot mend it, as the ROM's bytes are swapped for the Mega
+ * Drive before the option is read. The shelf knows: `ext` becomes the first
+ * kind it lists that is no archive. Not for a kind the shelf lists, as a
+ * Genesis .bin, nor one the core knows, as a .gg among Master System games.
+ * True when `ext` was changed. */
+static bool kind_by_shelf(const struct retro_system_info *si, char *ext, size_t ext_n)
+{
+	const char *p = g_shelf_kinds, *e;
+	char kind[32];
+
+	if (!*p || !si->valid_extensions || kind_in(g_shelf_kinds, ',', ext)) return false;
+	if (strcmp(ext, "bin") && kind_in(si->valid_extensions, '|', ext)) return false;
+	for (; p; p = e ? e + 1 : NULL) {
+		e = strchr(p, ',');
+		snprintf(kind, sizeof kind, "%.*s", e ? (int)(e - p) : (int)strlen(p), p);
+		if (kind[0] && strcmp(kind, "zip") && strcmp(kind, "7z")) break;
+	}
+	if (!p || !kind_in(si->valid_extensions, '|', kind)) return false;
+	fprintf(stderr, "diatom: zip: a \"%s\" on a shelf of %s: a .%s to the core\n",
+	        ext, g_shelf_kinds, kind);
+	snprintf(ext, ext_n, "%s", kind);
+	return true;
+}
+
+/* The kind of a zip's entry as the core is told it: its own extension in
+ * lower case, or its shelf's (kind_by_shelf). Whichever way the core gets the
+ * game: the bytes with GET_GAME_INFO_EXT's answer, or a staged file's name,
+ * which is what Genesis Plus GX, a need_fullpath core, reads it from. */
+static void entry_kind(const struct retro_system_info *si, const char *entry,
+                       char *ext, size_t ext_n)
+{
+	const char *base = strrchr(entry, '/'), *dot;
+	size_t k;
+
+	base = base ? base + 1 : entry;
+	dot = strrchr(base, '.');
+	snprintf(ext, ext_n, "%s", dot && dot != base ? dot + 1 : "");
+	for (k = 0; ext[k]; k++)
+		if (ext[k] >= 'A' && ext[k] <= 'Z') ext[k] += 'a' - 'A';
+	g_kind_from_shelf = kind_by_shelf(si, ext, ext_n);
+}
+
 /* A game Diatom unzipped for a core that takes the bytes, described for
  * GET_GAME_INFO_EXT (env.c) as RetroArch describes content found in an
  * archive (tasks/task_content.c, content_file_list_set_info): full_path
@@ -489,12 +584,12 @@ static bool takes_archives(const struct retro_system_info *si)
  * buffers: libretro allows the call only inside retro_load_game, and env.c
  * answers it only there. */
 static void describe_in_archive(struct retro_game_info_ext *x, const char *zip,
-                                const char *entry, const void *data, size_t len)
+                                const char *entry, const char *kind,
+                                const void *data, size_t len)
 {
 	static char full[1600], archive[1024], file[512], dir[1024], name[512], ext[32];
-	const char *base, *dot;
+	const char *base;
 	char *cut;
-	size_t k;
 
 	snprintf(archive, sizeof archive, "%s", zip);
 	snprintf(file, sizeof file, "%s", entry);
@@ -510,12 +605,7 @@ static void describe_in_archive(struct retro_game_info_ext *x, const char *zip,
 	cut = strrchr(name, '.');
 	if (cut && cut != name) *cut = '\0';
 
-	base = strrchr(file, '/');
-	base = base ? base + 1 : file;
-	dot = strrchr(base, '.');
-	snprintf(ext, sizeof ext, "%s", dot && dot != base ? dot + 1 : "");
-	for (k = 0; ext[k]; k++)
-		if (ext[k] >= 'A' && ext[k] <= 'Z') ext[k] += 'a' - 'A';
+	snprintf(ext, sizeof ext, "%s", kind);
 
 	memset(x, 0, sizeof *x);
 	x->full_path       = full;
@@ -544,19 +634,17 @@ static void unstage(diatom_core *c)
 }
 
 /* A core that asked for the GPU gets its context once the game has loaded
- * (hw.c). Without one it cannot draw a frame, so the game is put down again
+ * (hw.c). Without one it cannot draw a frame, so hw.c puts the game down again
  * and the load fails, rather than start a game nobody can see. */
 static bool start_gpu(diatom_core *c)
 {
 	if (diatom_hw_start(c)) return true;
-	c->unload_game();
-	diatom_hw_unload();
 	c->game_loaded = false;
 	unstage(c);
 	return false;
 }
 
-bool diatom_core_start(diatom_core *c, const char *rom_path)
+static bool core_start_once(diatom_core *c, const char *rom_path)
 {
 	struct retro_system_info si;
 	struct retro_game_info gi;
@@ -568,6 +656,7 @@ bool diatom_core_start(diatom_core *c, const char *rom_path)
 
 	memset(&si, 0, sizeof si);
 	c->get_system_info(&si);
+	g_kind_from_shelf = false;
 
 	/* Before the core can declare anything. A core re-declares its memory map
 	 * on every load, and a pointer kept from the previous game points into
@@ -578,11 +667,15 @@ bool diatom_core_start(diatom_core *c, const char *rom_path)
 	diatom_env_pixfmt_begin();
 	/* And its rotation: a vertical arcade game turned, the next one upright. */
 	diatom_env_rotation_begin();
+	/* And its cartridge's clock: none until this game's header says so */
+	diatom_gbclock_note(NULL, 0);
 	diatom_hw_load_begin();
 
 	if (!c->initialized) {
 		double t0 = dbg_now_ms();
 
+		/* FreeJ2ME-Plus starts its process in here, not in load_game */
+		if (c->proc_let_go) ps_before_start();
 		c->init();
 		c->initialized = true;
 		fprintf(stderr, "diatom: retro_init %-25s %6.1f ms\n",
@@ -608,6 +701,7 @@ bool diatom_core_start(diatom_core *c, const char *rom_path)
 
 	memset(&gi, 0, sizeof gi);
 	gi.path = rom_path;
+	c->zip_damaged = false;
 
 	/* Zipped content - how a launcher's library actually arrives. The ROM is
 	 * extracted here rather than by the core: of the pinned set only some
@@ -616,7 +710,7 @@ bool diatom_core_start(diatom_core *c, const char *rom_path)
 	 * a need_fullpath core gets the extraction as a tmpfs file, since it
 	 * wants to read from disk, and everything else gets the buffer. */
 	if (diatom_zip_is(rom_path) && !takes_archives(&si)) {
-		char inner[512];
+		char inner[512], kind[32];
 		bool unzipped;
 
 		/* The loading picture's words and its bar's fill (loading.h) */
@@ -626,11 +720,13 @@ bool diatom_core_start(diatom_core *c, const char *rom_path)
 		diatom_zip_on_progress(NULL);
 		diatom_loading_stage(LOADPIC_LOAD);
 		if (!unzipped) {
+			c->zip_damaged = diatom_zip_damaged();
 			fprintf(stderr, "diatom: cannot extract %s\n", rom_path);
 			return false;
 		}
 		fprintf(stderr, "diatom: zip: %s -> %s (%zu bytes)\n",
 		        rom_path, inner, len);
+		entry_kind(&si, inner, kind, sizeof kind);
 		if (si.need_fullpath) {
 			FILE *tf;
 			const char *base = strrchr(inner, '/');
@@ -639,8 +735,16 @@ bool diatom_core_start(diatom_core *c, const char *rom_path)
 			/* Kept in the core, which outlives the game, as the static
 			 * it replaces did: a core may hold on to the path it was
 			 * handed. And the core's stop knows what to remove. */
-			snprintf(c->staged, sizeof c->staged, "/tmp/diatom-%s",
-			         base ? base + 1 : inner);
+			base = base ? base + 1 : inner;
+			if (g_kind_from_shelf) {
+				const char *dot = strrchr(base, '.');
+
+				snprintf(c->staged, sizeof c->staged, "/tmp/diatom-%.*s.%s",
+				         dot && dot != base ? (int)(dot - base) : (int)strlen(base),
+				         base, kind);
+			} else {
+				snprintf(c->staged, sizeof c->staged, "/tmp/diatom-%s", base);
+			}
 			tf = fopen(c->staged, "wb");
 			if (!tf) {
 				fprintf(stderr, "diatom: cannot stage %s\n", c->staged);
@@ -660,7 +764,7 @@ bool diatom_core_start(diatom_core *c, const char *rom_path)
 			}
 			gi.path = c->staged;
 		} else {
-			describe_in_archive(&ext, rom_path, inner, data, len);
+			describe_in_archive(&ext, rom_path, inner, kind, data, len);
 			gi.data = data;
 			gi.size = len;
 			have_ext = true;
@@ -677,6 +781,9 @@ bool diatom_core_start(diatom_core *c, const char *rom_path)
 	/* The Super Game Boy for this game, by its header, read in the bytes the
 	 * core is handed (src/sgb.h): its options are read at the load */
 	diatom_sgb_apply((const unsigned char *)gi.data, gi.data ? gi.size : 0);
+	/* And whether its cartridge's clock is an MBC3's, by the same header,
+	 * kept in one layout whichever Game Boy core runs it (src/gbclock.h) */
+	diatom_gbclock_note((const unsigned char *)gi.data, gi.data ? gi.size : 0);
 	if (have_ext) diatom_env_set_game_info_ext(&ext);
 	{
 		/* Timed, as dlopen and retro_init are: a core that unpacks its
@@ -786,7 +893,7 @@ bool diatom_core_start(diatom_core *c, const char *rom_path)
  * cores ZyperOS ships were each read and measured to stay open; a core nobody
  * here has read starts clean, as under RetroArch, and costs a dlopen and a
  * retro_init a game. See core_is_shipped. */
-static bool one_game_per_load(diatom_core *c)
+static bool one_game_per_load(const diatom_core *c)
 {
 	struct retro_system_info si;
 
@@ -800,6 +907,23 @@ static bool one_game_per_load(diatom_core *c)
 	                           !strcmp(si.library_name, "PrBoom") ||
 	                           !strcmp(si.library_name, "blueMSX") ||
 	                           !strcmp(si.library_name, "Flycast"));
+}
+
+/* A game whose core could not get its frames shown on Vulkan is loaded once
+ * more. The core asks whether Vulkan works here as it loads, hears no
+ * (diatom_vk_ready), and draws with OpenGL ES. Put down and initialized again
+ * in between, as between two games on the GPU (diatom_core_stop). Not for a
+ * core that must also be unloaded: only the registry opens a core again. */
+bool diatom_core_start(diatom_core *c, const char *rom_path)
+{
+	if (core_start_once(c, rom_path)) return true;
+	if (!diatom_hw_vulkan_failed() || one_game_per_load(c)) return false;
+	fprintf(stderr, "diatom: the game loads again, on OpenGL ES\n");
+	if (c->initialized) {
+		c->deinit();
+		c->initialized = false;
+	}
+	return core_start_once(c, rom_path);
 }
 
 /* Stops the GAME, not the core. The core stays initialized and stays mapped -
@@ -829,6 +953,9 @@ void diatom_core_stop(diatom_core *c)
 			c->deinit();
 			c->initialized = false;
 		}
+		/* Its context last: a core may delete its GL objects only as it
+		 * ends, and both N64 cores do (hw.c) */
+		diatom_hw_end();
 		/* And the core that runs one game per load is put down and
 		 * unloaded; the registry opens it again for its next game. Its
 		 * option table goes first: it borrows the library's strings. */

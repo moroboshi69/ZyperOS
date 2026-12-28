@@ -14,6 +14,21 @@
  *     stored             4   the payload's bytes in this file
  *     <stored bytes>
  *     <trailer>              "DCHV", a length, achievement progress (save.c)
+ *     <sum>             16   "DSUM", four zero bytes, the file's own sum, so a
+ *                            state the power went under before it had its name
+ *                            is known whole (diatom_statesum.h, since 1.1.3)
+ *     <save mark>       24   the game's battery save as the card had it when
+ *                            the state was written (save.c, since 1.1.2):
+ *                            "DSRM", flags, its size, its mtime in seconds
+ *
+ * The sum is of the file as it is on the card, packed, and covers the save
+ * mark after it. A reader from before it passes over it, as over the mark.
+ *
+ * The save mark is the file's last 24 bytes, so a reader finds it with one
+ * read at the end: the launcher, which resumes a game from its auto state
+ * only while the battery save is still the one the state was made with
+ * (ZyperOS's src/resumesave.h). A reader from before it never looks past
+ * the trailer, and a state without it is read as before.
  *
  * Packed because a state is mostly zeros and the card is the slow half of a
  * save: a PSP state was 40 MB for every quit (PPSSPP pads its size up to the
@@ -32,6 +47,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "../include/diatom_statesum.h"
+
 #define SF_HEADER   120u         /* version 2's header; version 1's was 112 */
 #define SF_RAW      0u
 #define SF_LZ4      1u
@@ -42,12 +59,21 @@
 #define SF_PROGRESS_HDR   8u
 #define SF_PROGRESS_MAX   (1u << 20)
 
+/* The save mark: "DSRM", a little-endian u32 of flags, the battery save's
+ * size as a u64 and its mtime in seconds as an i64, both little-endian */
+#define SF_SAVEMARK_MAGIC "DSRM"
+#define SF_SAVEMARK       24u
+#define SF_SAVEMARK_KNOWN 1u      /* the game's battery save has a file name */
+#define SF_SAVEMARK_THERE 2u      /* and that file was there */
+#define SF_SAVEMARK_SHELF 4u      /* the game's kind came from its shelf (core.c) */
+
 typedef enum {
 	SF_OK,
 	SF_NOT_STATE,                /* no Diatom state of a version known here */
 	SF_TRUNCATED,                /* shorter than its header says */
 	SF_DAMAGED,                  /* the packed bytes do not unpack to the size */
 	SF_NO_MEMORY,
+	SF_FOREIGN,                  /* not signed with this card's key (statekey.h) */
 } sf_error;
 
 /* A state read back: the core's bytes, ready for unserialize, and the
@@ -63,6 +89,7 @@ typedef struct {
 	size_t         file_n;       /* the whole file's */
 	const uint8_t *prog;         /* NULL when there is none */
 	uint32_t       nprog;
+	bool           shelf;        /* its mark has SF_SAVEMARK_SHELF */
 	uint8_t       *own;          /* malloc'd: the unpacked payload */
 } sf_state;
 
@@ -76,6 +103,10 @@ void sf_header(uint8_t *file, const char *core_name, const char *core_version, s
  * *len: a new buffer, `file` freed, or `file` as it was (smaller unpacked,
  * or no memory for the packed copy, which is still a whole state). */
 uint8_t *sf_pack(uint8_t *file, size_t *len);
+
+/* The sum of the file as it is written, into its place before the save mark;
+ * a file without that place is left as it is. The last thing done to it. */
+void     sf_seal(uint8_t *file, size_t len);
 
 /* A state file of either version read back into `st`. Anything but SF_OK
  * leaves nothing to free. */

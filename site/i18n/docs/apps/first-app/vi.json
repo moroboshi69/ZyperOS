@@ -1,0 +1,17 @@
+{
+ "You need": "Bạn cần",
+ "A Mac or a Linux computer": "Một máy Mac hoặc máy tính Linux",
+ "A handheld": "Máy cầm tay",
+ "Install the tools": "Cài công cụ",
+ "Check it": "Kiểm tra",
+ "Terminal, on a Mac": "Terminal, trên Mac",
+ "Terminal, on Debian or Ubuntu": "Terminal, trên Debian hoặc Ubuntu",
+ "Terminal": "Terminal",
+ "<span>It prints</span>": "<span>Kết quả in ra</span>",
+ "The arrow keys": "Các phím mũi tên",
+ "The d-pad": "D-pad",
+ "<kbd>X</kbd> and <kbd>Z</kbd>": "<kbd>X</kbd> và <kbd>Z</kbd>",
+ "<kbd class=\"key round\">A</kbd> and <kbd class=\"key round\">B</kbd>": "<kbd class=\"key round\">A</kbd> và <kbd class=\"key round\">B</kbd>",
+ "<kbd>S</kbd> and <kbd>A</kbd>": "<kbd>S</kbd> và <kbd>A</kbd>",
+ "<kbd class=\"key round\">X</kbd> and <kbd class=\"key round\">Y</kbd>": "<kbd class=\"key round\">X</kbd> và <kbd class=\"key round\">Y</kbd>"
+}

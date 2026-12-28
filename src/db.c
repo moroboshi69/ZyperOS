@@ -12,9 +12,80 @@
 #include "brightseed.h"
 #include "db.h"
 #include "titletext.h"
+#include "wipe.h"
 #include "fnswitch.h"   /* FNS_KEY, for the boot env */
 
-struct db { sqlite3 *h; };
+/* get and has: the two asked for hundreds of times at a start, prepared once
+ * (0.3 ms each time on a Cortex-A35). Used under the connection's own mutex. */
+/* The settings as they were at the open, sorted by key: a start asks for some
+ * two hundred of them and walks them all four times, and one read of the
+ * table answers every one. The first write ends it (kept_end), so what it
+ * says is never older than the table; the memory stays until the close, for a
+ * walk of another thread that is still on it. */
+typedef struct { const char *key, *value; } kept_row;
+struct db {
+	sqlite3 *h;
+	sqlite3_stmt *get, *has;
+	kept_row *kept;
+	size_t kept_n, kept_bytes;
+	char *kept_text;
+	int kept_on;                  /* atomic */
+};
+
+/* Only for a start (db_init_beside): a handle opened any other way always asks
+ * the table, which another handle or program may write */
+static bool g_keep;
+static int g_first_lacks;
+
+static bool kept_is(const db *d) { return d && __atomic_load_n(&d->kept_on, __ATOMIC_ACQUIRE); }
+static void kept_end(db *d) { if (d) __atomic_store_n(&d->kept_on, 0, __ATOMIC_RELEASE); }
+
+/* The first row whose key is not before `key` */
+static size_t kept_from(const db *d, const char *key)
+{
+	size_t lo = 0, hi = d->kept_n;
+
+	while (lo < hi) {
+		size_t mid = lo + (hi - lo) / 2;
+
+		if (strcmp(d->kept[mid].key, key) < 0) lo = mid + 1;
+		else hi = mid;
+	}
+	return lo;
+}
+
+/* What the first home is drawn with before the databases are there
+ * (db_first_rows); in order of key */
+static const char *const START_KEYS[] = { "appearance", "battery_icon", "clock", "home", "language",
+	"look.accent", "look.corners", "look.dark", "look.focus", "look.folders", "look.light", "look.zyper",
+	"night.from", "night.mode", "night.until", "night.warmth", "timezone" };
+/* A key that the first home asks for and is not kept: said once each */
+static void first_lacks(const char *key)
+{
+	static const char *said[32];
+	int n = __atomic_load_n(&g_first_lacks, __ATOMIC_ACQUIRE);
+
+	for (size_t i = 0; i < sizeof START_KEYS / sizeof *START_KEYS; i++)
+		if (!strcmp(START_KEYS[i], key)) return;
+	for (int i = 0; i < n && i < 32; i++)
+		if (said[i] && !strcmp(said[i], key)) return;
+	n = __atomic_fetch_add(&g_first_lacks, 1, __ATOMIC_ACQ_REL);
+	if (n < 32) said[n] = strdup(key);
+	fprintf(stderr, "first home: \"%s\" is asked for and not in START_KEYS\n", key);
+}
+
+static const kept_row *kept_find(const db *d, const char *key)
+{
+	size_t i = kept_from(d, key);
+
+	if (!d->h) first_lacks(key);
+	return i < d->kept_n && !strcmp(d->kept[i].key, key) ? &d->kept[i] : NULL;
+}
+
+static int kept_cmp(const void *a, const void *b)
+{
+	return strcmp(((const kept_row *)a)->key, ((const kept_row *)b)->key);
+}
 
 /* --- the defaults, compiled in ------------------------------------------
  * Shipped in the binary rather than as a .db in the payload, so there is no
@@ -142,6 +213,21 @@ static const char GAMES_SCHEMA[] =
 	"  PRIMARY KEY(folder, file)"
 	");";
 
+/* The titles alone, for db_titles_load (DB_TITLES_SQL), which every start
+ * runs once a folder. A row holds its game's synopsis, so the rows of a
+ * library with details are nearly the whole file, and SQLite went through
+ * each one for its title: 2049 pages, 8.4 MB, for the 38 folders of a Pixel
+ * 2's library of 8589 games, which is every page that database has, read off
+ * the card in pieces before the first frame. From this index alone the same
+ * titles are 81 pages, 0.3 MB (2026-12-22, a copy of that card's file).
+ * Only the rows with a title, as the query asks. After the title column
+ * (games_schema): a card from before the column has none to index. A card
+ * from before the index gets it at its next open, which reads the table
+ * once, as every start did; an older ZyperOS on that card keeps it current
+ * without knowing it, as SQLite does for any index. */
+static const char GAMES_TITLES_INDEX[] =
+	"CREATE INDEX IF NOT EXISTS games_titles ON games(folder, file, title) WHERE title<>'';";
+
 /* The names the player gave games whose file keeps its name (Rename on an
  * arcade set or a port, db.h's db_user_title). A table of its own and not a
  * column of games: a row there is a game the library has details on, which
@@ -208,7 +294,8 @@ static bool games_schema(db *d)
 	return rc == SQLITE_DONE &&
 	       (has_title || run(d, "ALTER TABLE games ADD COLUMN title TEXT NOT NULL DEFAULT '';")) &&
 	       (has_renamed || run(d, "ALTER TABLE games ADD COLUMN renamed INTEGER;")) &&
-	       (has_es || run(d, "ALTER TABLE games ADD COLUMN es TEXT;"));
+	       (has_es || run(d, "ALTER TABLE games ADD COLUMN es TEXT;")) &&
+	       run(d, GAMES_TITLES_INDEX);
 }
 
 /* A database SQLite cannot read where it starts - not a database at all, or
@@ -315,6 +402,68 @@ db *db_open(const char *path, db_scope scope)
 	return d;
 }
 
+/* Every setting in one read. Without the memory for it, or with a value no C
+ * string can hold, each is asked of the table as before. */
+static void kept_read(db *d)
+{
+	sqlite3_stmt *st = NULL;
+	size_t n = 0, room = 0, used = 0, size = 0, i;
+	size_t *at = NULL;
+	char *text = NULL;
+	bool ok = false;
+	int rc;
+
+	if (sqlite3_prepare_v2(d->h, "SELECT key,value FROM settings;", -1, &st, NULL) != SQLITE_OK) return;
+	while ((rc = sqlite3_step(st)) == SQLITE_ROW) {
+		const char *k = (const char *)sqlite3_column_text(st, 0), *v = (const char *)sqlite3_column_text(st, 1);
+		size_t kn, vn;
+
+		if (!k || !v) goto out;
+		kn = (size_t)sqlite3_column_bytes(st, 0) + 1;
+		vn = (size_t)sqlite3_column_bytes(st, 1) + 1;
+		if (strlen(k) + 1 != kn || strlen(v) + 1 != vn) goto out;
+		if (n == room) {
+			size_t *more = realloc(at, (room = room ? room * 2 : 512) * sizeof *at);
+
+			if (!more) goto out;
+			at = more;
+		}
+		if (used + kn + vn > size) {
+			size_t want = (used + kn + vn) * 2 + 16384;
+			char *more = malloc(want);
+
+			if (!more) goto out;
+			if (used) memcpy(more, text, used);
+			if (text) wipe(text, size);
+			free(text);
+			text = more;
+			size = want;
+		}
+		at[n++] = used;
+		memcpy(text + used, k, kn);
+		memcpy(text + used + kn, v, vn);
+		used += kn + vn;
+	}
+	if (rc != SQLITE_DONE || !(d->kept = malloc((n ? n : 1) * sizeof *d->kept))) goto out;
+	for (i = 0; i < n; i++) {
+		d->kept[i].key = text + at[i];
+		d->kept[i].value = d->kept[i].key + strlen(d->kept[i].key) + 1;
+	}
+	qsort(d->kept, n, sizeof *d->kept, kept_cmp);
+	d->kept_n = n;
+	d->kept_text = text;
+	d->kept_bytes = size;
+	__atomic_store_n(&d->kept_on, 1, __ATOMIC_RELEASE);
+	ok = true;
+out:
+	sqlite3_finalize(st);
+	free(at);
+	if (!ok && text) {
+		wipe(text, size);
+		free(text);
+	}
+}
+
 static db *open_once(const char *path, db_scope scope, int *code)
 {
 	db *d;
@@ -334,7 +483,9 @@ static db *open_once(const char *path, db_scope scope, int *code)
 		free(d);
 		return NULL;
 	}
-	if (!run(d, SCHEMA) || (scope == DB_LIBRARY && !games_schema(d))) {
+	/* The device's: a key or a token that is taken out is not left in the
+	 * file, where SQLite would only call its place free */
+	if (!run(d, SCHEMA) || (scope == DB_DEVICE && !run(d, "PRAGMA secure_delete=ON;")) || (scope == DB_LIBRARY && !games_schema(d))) {
 		*code = sqlite3_errcode(d->h);
 		db_close(d);
 		return NULL;
@@ -359,6 +510,7 @@ static db *open_once(const char *path, db_scope scope, int *code)
 		snprintf(side, sizeof side, "%s-shm", path); chmod(side, 0600);
 	}
 
+	if (g_keep) kept_read(d);
 	/* Seed only what is absent, so a default never overwrites a choice. That
 	 * is the bug the old zyperos.cfg had until 2026-08: it was applied over
 	 * the top of levels.cfg at every boot, putting the config ahead of the
@@ -374,13 +526,32 @@ static db *open_once(const char *path, db_scope scope, int *code)
 void db_close(db *d)
 {
 	if (!d) return;
+	sqlite3_finalize(d->get);
+	sqlite3_finalize(d->has);
 	if (d->h) sqlite3_close(d->h);
+	if (d->kept_text) wipe(d->kept_text, d->kept_bytes);
+	free(d->kept_text);
+	free(d->kept);
 	free(d);
 }
 
-/* memset through a volatile pointer, which the compiler cannot see through,
- * so a wipe of a buffer nothing reads again is not dropped as a dead store. */
-static void *(*const volatile wipe)(void *, int, size_t) = memset;
+/* *st for `sql`, prepared at its first use, with `key` bound; NULL and the
+ * mutex left when it cannot be. ask_end gives it back. */
+static sqlite3_stmt *ask(db *d, sqlite3_stmt **st, const char *sql, const char *key)
+{
+	sqlite3_mutex_enter(sqlite3_db_mutex(d->h));
+	if ((*st || sqlite3_prepare_v2(d->h, sql, -1, st, NULL) == SQLITE_OK) &&
+	    sqlite3_bind_text(*st, 1, key, -1, SQLITE_STATIC) == SQLITE_OK) return *st;
+	sqlite3_mutex_leave(sqlite3_db_mutex(d->h));
+	return NULL;
+}
+
+static void ask_end(db *d, sqlite3_stmt *st)
+{
+	sqlite3_reset(st);
+	sqlite3_clear_bindings(st);
+	sqlite3_mutex_leave(sqlite3_db_mutex(d->h));
+}
 
 bool db_get_account(db *d, const char *user_key, char *user, size_t un,
                     const char *secret_key, char *secret, size_t sn)
@@ -393,14 +564,14 @@ bool db_get_account(db *d, const char *user_key, char *user, size_t un,
 	db_get_str(d, user_key, u, sizeof u, "");
 	db_get_str(d, secret_key, s, sizeof s, "");
 	ok = un < sizeof u && sn < sizeof s && strlen(u) < un && strlen(s) < sn;
-	wipe(user, 0, un);
-	wipe(secret, 0, sn);
+	wipe(user, un);
+	wipe(secret, sn);
 	if (ok) {
 		memcpy(user, u, strlen(u) + 1);
 		memcpy(secret, s, strlen(s) + 1);
 	}
-	wipe(u, 0, sizeof u);
-	wipe(s, 0, sizeof s);
+	wipe(u, sizeof u);
+	wipe(s, sizeof s);
 	return ok;
 }
 
@@ -411,14 +582,17 @@ bool db_get_str(db *d, const char *key, char *out, size_t n, const char *fallbac
 	bool got = false;
 
 	if (out && n) out[0] = '\0';
-	if (d && key && out && n &&
-	    sqlite3_prepare_v2(d->h, "SELECT value FROM settings WHERE key=?;", -1, &st, NULL) == SQLITE_OK) {
-		sqlite3_bind_text(st, 1, key, -1, SQLITE_TRANSIENT);
+	if (kept_is(d) && key && out && n) {
+		const kept_row *r = kept_find(d, key);
+
+		if (r) snprintf(out, n, "%s", r->value);
+		got = r != NULL;
+	} else if (d && key && out && n && (st = ask(d, &d->get, "SELECT value FROM settings WHERE key=?;", key))) {
 		if (sqlite3_step(st) == SQLITE_ROW && (v = sqlite3_column_text(st, 0))) {
 			snprintf(out, n, "%s", (const char *)v);
 			got = true;
 		}
-		sqlite3_finalize(st);
+		ask_end(d, st);
 	}
 	if (!got && out && n) snprintf(out, n, "%s", fallback ? fallback : "");
 	return got;
@@ -444,11 +618,10 @@ bool db_has(db *d, const char *key)
 	bool found = false;
 
 	if (!d || !key) return false;
-	if (sqlite3_prepare_v2(d->h, "SELECT 1 FROM settings WHERE key=?;", -1, &st, NULL) != SQLITE_OK)
-		return false;
-	sqlite3_bind_text(st, 1, key, -1, SQLITE_TRANSIENT);
+	if (kept_is(d)) return kept_find(d, key) != NULL;
+	if (!(st = ask(d, &d->has, "SELECT 1 FROM settings WHERE key=?;", key))) return false;
 	found = sqlite3_step(st) == SQLITE_ROW;
-	sqlite3_finalize(st);
+	ask_end(d, st);
 	return found;
 }
 
@@ -458,6 +631,7 @@ bool db_set_str(db *d, const char *key, const char *val)
 	bool ok;
 
 	if (!d || !key || !val) return false;
+	kept_end(d);
 	/* INSERT OR REPLACE rather than UPSERT: 3.12.2 predates ON CONFLICT,
 	 * and the device is the oldest sqlite this has to run against. */
 	if (sqlite3_prepare_v2(d->h, "INSERT OR REPLACE INTO settings(key,value) VALUES(?,?);",
@@ -483,7 +657,8 @@ bool db_del(db *d, const char *key)
 	bool ok;
 
 	if (!d || !key) return false;
-	if (sqlite3_prepare_v2(d->h, "DELETE FROM settings WHERE key=?;", -1, &st, NULL) != SQLITE_OK)
+	kept_end(d);
+	if (sqlite3_prepare_v2(d->h, "DELETE FROM settings WHERE key IN (?1,'" DB_LEFT_ROW "'||?1);", -1, &st, NULL) != SQLITE_OK)
 		return false;
 	sqlite3_bind_text(st, 1, key, -1, SQLITE_TRANSIENT);
 	ok = sqlite3_step(st) == SQLITE_DONE;
@@ -601,7 +776,7 @@ static bool titles_load(db *d, const char *sql, const char *folder, db_titles *o
 bool db_titles_load(db *d, const char *folder, db_titles *out)
 {
 	/* An empty title is no title (db_game_title's false), so it is not kept */
-	return titles_load(d, "SELECT file, title FROM games WHERE folder=? AND title<>'';", folder, out);
+	return titles_load(d, DB_TITLES_SQL, folder, out);
 }
 
 bool db_es_titles_load(db *d, const char *folder, db_titles *out)
@@ -898,9 +1073,26 @@ bool db_key_move(db *d, const char *from, const char *to)
 	sqlite3_stmt *st = NULL;
 	bool ok;
 
+	kept_end(d);
 	if (!d || !from || !to ||
 	    sqlite3_prepare_v2(d->h, "UPDATE OR REPLACE settings SET key=? WHERE key=?;", -1, &st,
 	                       NULL) != SQLITE_OK)
+		return false;
+	sqlite3_bind_text(st, 1, to, -1, SQLITE_TRANSIENT);
+	sqlite3_bind_text(st, 2, from, -1, SQLITE_TRANSIENT);
+	ok = sqlite3_step(st) == SQLITE_DONE && sqlite3_changes(d->h) > 0;
+	sqlite3_finalize(st);
+	return ok;
+}
+
+bool db_key_copy(db *d, const char *from, const char *to)
+{
+	sqlite3_stmt *st = NULL;
+	bool ok;
+
+	if (!d || !from || !to ||
+	    sqlite3_prepare_v2(d->h, "INSERT OR REPLACE INTO settings(key,value) SELECT ?,value FROM settings "
+	                       "WHERE key=?;", -1, &st, NULL) != SQLITE_OK)
 		return false;
 	sqlite3_bind_text(st, 1, to, -1, SQLITE_TRANSIENT);
 	sqlite3_bind_text(st, 2, from, -1, SQLITE_TRANSIENT);
@@ -917,6 +1109,219 @@ bool db_begin(db *d)
 bool db_commit(db *d)
 {
 	return d && run(d, "COMMIT;");
+}
+
+bool db_begin_kept(db *d)
+{
+	/* Not to be changed within a transaction: with one of another thread's
+	 * open this is already refused */
+	if (!d || !run(d, "PRAGMA synchronous=FULL;")) return false;
+	if (db_begin(d)) return true;
+	run(d, "PRAGMA synchronous=NORMAL;");
+	return false;
+}
+
+bool db_commit_kept(db *d, bool ok)
+{
+	ok = ok && db_commit(d);
+	if (d && !ok) run(d, "ROLLBACK;");
+	if (d) run(d, "PRAGMA synchronous=NORMAL;");
+	return ok;
+}
+
+void db_wipe_old(db *d)
+{
+	if (d) run(d, "PRAGMA wal_checkpoint(TRUNCATE);");
+}
+
+void db_game_files(db *d, const char *folder, void (*fn)(const char *file, void *ctx), void *ctx)
+{
+	sqlite3_stmt *st = NULL;
+
+	if (!d || !folder || !fn) return;
+	if (sqlite3_prepare_v2(d->h, "SELECT file FROM games WHERE folder=?1 "
+	                             "UNION SELECT file FROM user_titles WHERE folder=?1 "
+	                             "UNION SELECT file FROM ss_miss WHERE folder=?1;",
+	                       -1, &st, NULL) != SQLITE_OK)
+		return;
+	sqlite3_bind_text(st, 1, folder, -1, SQLITE_TRANSIENT);
+	while (sqlite3_step(st) == SQLITE_ROW) {
+		const unsigned char *f = sqlite3_column_text(st, 0);
+
+		if (f) fn((const char *)f, ctx);
+	}
+	sqlite3_finalize(st);
+}
+
+void db_game_relocate(db *d, const char *folder, const char *from, const char *to_folder,
+                      const char *to)
+{
+	static const char *const SQL[] = {
+		"UPDATE OR REPLACE games SET folder=?1, file=?2 WHERE folder=?3 AND file=?4;",
+		"UPDATE OR REPLACE user_titles SET folder=?1, file=?2 WHERE folder=?3 AND file=?4;",
+		"UPDATE OR REPLACE ss_miss SET folder=?1, file=?2 WHERE folder=?3 AND file=?4;",
+	};
+
+	if (!d || !folder || !from || !to_folder || !to) return;
+	for (size_t i = 0; i < sizeof SQL / sizeof SQL[0]; i++) {
+		sqlite3_stmt *st = NULL;
+
+		if (sqlite3_prepare_v2(d->h, SQL[i], -1, &st, NULL) != SQLITE_OK) continue;
+		sqlite3_bind_text(st, 1, to_folder, -1, SQLITE_TRANSIENT);
+		sqlite3_bind_text(st, 2, to, -1, SQLITE_TRANSIENT);
+		sqlite3_bind_text(st, 3, folder, -1, SQLITE_TRANSIENT);
+		sqlite3_bind_text(st, 4, from, -1, SQLITE_TRANSIENT);
+		sqlite3_step(st);
+		sqlite3_finalize(st);
+	}
+}
+
+void db_game_return(db *d, const char *folder, const char *file, const char *to_folder)
+{
+	static const char *const SQL[] = {
+		"UPDATE OR IGNORE games SET folder=?1 WHERE folder=?2 AND file=?3;",
+		"UPDATE OR IGNORE user_titles SET folder=?1 WHERE folder=?2 AND file=?3;",
+		"UPDATE OR IGNORE ss_miss SET folder=?1 WHERE folder=?2 AND file=?3;",
+		"DELETE FROM games WHERE folder=?2 AND file=?3;",
+		"DELETE FROM user_titles WHERE folder=?2 AND file=?3;",
+		"DELETE FROM ss_miss WHERE folder=?2 AND file=?3;",
+	};
+
+	if (!d || !folder || !file || !to_folder || !strcmp(folder, to_folder)) return;
+	for (size_t i = 0; i < sizeof SQL / sizeof SQL[0]; i++) {
+		sqlite3_stmt *st = NULL;
+
+		if (sqlite3_prepare_v2(d->h, SQL[i], -1, &st, NULL) != SQLITE_OK) continue;
+		/* ?1 is in the first three alone, and its number stays */
+		sqlite3_bind_text(st, 1, to_folder, -1, SQLITE_TRANSIENT);
+		sqlite3_bind_text(st, 2, folder, -1, SQLITE_TRANSIENT);
+		sqlite3_bind_text(st, 3, file, -1, SQLITE_TRANSIENT);
+		sqlite3_step(st);
+		sqlite3_finalize(st);
+	}
+}
+
+#define ASIDE "aside."
+
+/* "aside.<key>\x1f<why>", or NULL without memory */
+static char *aside_key(const char *why, const char *key)
+{
+	size_t n = strlen(ASIDE) + strlen(key) + 1 + strlen(why) + 1;
+	char *k = malloc(n);
+
+	if (k) snprintf(k, n, ASIDE "%s\x1f%s", key, why);
+	return k;
+}
+
+bool db_aside(db *d, const char *why, const char *key)
+{
+	char *k = why && key ? aside_key(why, key) : NULL;
+	bool ok = k && db_key_move(d, key, k);
+
+	free(k);
+	return ok;
+}
+
+bool db_aside_put(db *d, const char *why, const char *key)
+{
+	char *k = why && key ? aside_key(why, key) : NULL;
+	bool ok = k && db_set_str(d, k, "1");
+
+	free(k);
+	return ok;
+}
+
+bool db_aside_has(db *d, const char *key)
+{
+	char *lo = key ? aside_key("", key) : NULL, *hi = lo ? strdup(lo) : NULL;
+	sqlite3_stmt *st = NULL;
+	bool found = false;
+
+	/* A range of its own: db_each_prefix takes a short prefix only */
+	if (d && hi &&
+	    sqlite3_prepare_v2(d->h, "SELECT 1 FROM settings WHERE key>=? AND key<? LIMIT 1;", -1, &st,
+	                       NULL) == SQLITE_OK) {
+		hi[strlen(hi) - 1]++;
+		sqlite3_bind_text(st, 1, lo, -1, SQLITE_TRANSIENT);
+		sqlite3_bind_text(st, 2, hi, -1, SQLITE_TRANSIENT);
+		found = sqlite3_step(st) == SQLITE_ROW;
+		sqlite3_finalize(st);
+	}
+	free(lo);
+	free(hi);
+	return found;
+}
+
+typedef struct aside_row {
+	struct aside_row *next;
+	char *key, *value;
+} aside_row;
+
+typedef struct {
+	const char *why;
+	aside_row *head;
+} aside_ctx;
+
+static bool an_aside(const char *key, const char *value, void *ctx)
+{
+	aside_ctx *c = ctx;
+	const char *end = strrchr(key, '\x1f');
+	aside_row *r;
+	size_t n;
+
+	if (!end || strcmp(end + 1, c->why)) return true;
+	if (!(r = calloc(1, sizeof *r))) return false;
+	n = (size_t)(end - key) - strlen(ASIDE);
+	if (!(r->key = malloc(n + 1)) || !(r->value = strdup(value))) {
+		free(r->key);
+		free(r);
+		return false;
+	}
+	memcpy(r->key, key + strlen(ASIDE), n);
+	r->key[n] = '\0';
+	r->next = c->head;
+	c->head = r;
+	return true;
+}
+
+void db_aside_each(db *d, const char *why, void (*fn)(const char *key, const char *value, void *ctx),
+                   void *ctx)
+{
+	aside_ctx c = { why, NULL };
+	aside_row *r;
+
+	if (!why || !fn) return;
+	/* Read first, then told: the listing does not see its own writes */
+	db_each_prefix(d, ASIDE, an_aside, &c);
+	while ((r = c.head)) {
+		c.head = r->next;
+		fn(r->key, r->value, ctx);
+		free(r->key);
+		free(r->value);
+		free(r);
+	}
+}
+
+bool db_aside_back(db *d, const char *why, const char *key, const char *to)
+{
+	char *k = why && key ? aside_key(why, key) : NULL;
+	sqlite3_stmt *st = NULL;
+	bool moved = false;
+
+	if (!d || !k) {
+		free(k);
+		return false;
+	}
+	if (to && sqlite3_prepare_v2(d->h, "UPDATE OR IGNORE settings SET key=? WHERE key=?;", -1, &st,
+	                             NULL) == SQLITE_OK) {
+		sqlite3_bind_text(st, 1, to, -1, SQLITE_TRANSIENT);
+		sqlite3_bind_text(st, 2, k, -1, SQLITE_TRANSIENT);
+		moved = sqlite3_step(st) == SQLITE_DONE && sqlite3_changes(d->h) > 0;
+		sqlite3_finalize(st);
+	}
+	if (!moved) db_del(d, k);
+	free(k);
+	return moved;
 }
 
 void db_each_prefix(db *d, const char *prefix, db_each_fn fn, void *ctx)
@@ -936,6 +1341,13 @@ void db_each_prefix(db *d, const char *prefix, db_each_fn fn, void *ctx)
 	memcpy(hi, prefix, n + 1);
 	hi[n - 1]++;
 
+	if (kept_is(d)) {
+		size_t i;
+
+		for (i = kept_from(d, prefix); i < d->kept_n && strcmp(d->kept[i].key, hi) < 0; i++)
+			if (!fn(d->kept[i].key, d->kept[i].value, ctx)) break;
+		return;
+	}
 	if (sqlite3_prepare_v2(d->h, "SELECT key,value FROM settings "
 	                     "WHERE key >= ? AND key < ? ORDER BY key;",
 	               -1, &st, NULL) != SQLITE_OK)
@@ -956,6 +1368,13 @@ void db_each_glob(db *d, const char *glob, db_each_fn fn, void *ctx)
 	const unsigned char *k, *v;
 
 	if (!d || !glob || !fn) return;
+	if (kept_is(d)) {
+		size_t i;
+
+		for (i = 0; i < d->kept_n; i++)
+			if (!sqlite3_strglob(glob, d->kept[i].key) && !fn(d->kept[i].key, d->kept[i].value, ctx)) break;
+		return;
+	}
 	/* GLOB, not LIKE: its case is kept, and a key's own _ or % is no
 	 * wildcard there */
 	if (sqlite3_prepare_v2(d->h, "SELECT key,value FROM settings WHERE key GLOB ? ORDER BY key;",
@@ -968,6 +1387,26 @@ void db_each_glob(db *d, const char *glob, db_each_fn fn, void *ctx)
 		if (!fn(k ? (const char *)k : "", v ? (const char *)v : "", ctx)) break;
 	}
 	sqlite3_finalize(st);
+}
+
+bool db_any_glob(db *d, const char *glob)
+{
+	sqlite3_stmt *st = NULL;
+	bool any;
+
+	if (kept_is(d) && glob) {
+		size_t i;
+
+		for (i = 0; i < d->kept_n; i++)
+			if (!sqlite3_strglob(glob, d->kept[i].key)) return true;
+		return false;
+	}
+	if (!d || !glob || sqlite3_prepare_v2(d->h, "SELECT 1 FROM settings WHERE key GLOB ? LIMIT 1;", -1, &st, NULL) != SQLITE_OK)
+		return false;
+	sqlite3_bind_text(st, 1, glob, -1, SQLITE_TRANSIENT);
+	any = sqlite3_step(st) == SQLITE_ROW;
+	sqlite3_finalize(st);
+	return any;
 }
 
 /* Whether a key's VALUE is a credential, by the name it was given.
@@ -1025,6 +1464,88 @@ void db_dump(db *d, FILE *out)
 /* --- the two open handles ------------------------------------------------ */
 static db *g_dev, *g_lib;
 static char g_boot_env[1024];
+
+struct lib_open { const char *path; };
+static int lib_open_run(void *u)
+{
+	g_lib = db_open(((struct lib_open *)u)->path, DB_LIBRARY);
+	return 0;
+}
+
+bool db_init_beside(const char *device_path, const char *library_path, const char *boot_env_path,
+                    void *(*begin)(int (*fn)(void *), void *ctx), void (*join)(void *thread))
+{
+	struct lib_open lib = { library_path };
+	void *t;
+
+	db_shutdown();
+	g_keep = true;
+	t = begin(lib_open_run, &lib);
+	g_dev = db_open(device_path, DB_DEVICE);
+	if (t) join(t);
+	else lib_open_run(&lib);
+	g_keep = false;
+	snprintf(g_boot_env, sizeof g_boot_env, "%s", boot_env_path ? boot_env_path : "");
+	return g_dev && g_lib;
+}
+
+/* The settings a start's first home is drawn with, before the databases are
+ * there (START_KEYS, written by the last run): "key\0value\0", in order of
+ * key. Read only; db_first_end before the databases are opened. */
+size_t db_first_rows(char *out, size_t cap)
+{
+	size_t n = 0;
+
+	for (size_t i = 0; i < sizeof START_KEYS / sizeof *START_KEYS; i++) {
+		char v[256];
+		size_t k = strlen(START_KEYS[i]) + 1, l;
+
+		if (!db_get_str(!strcmp(START_KEYS[i], "timezone") ? g_lib : g_dev, START_KEYS[i], v, sizeof v, "")) continue;
+		l = strlen(v) + 1;
+		if (n + k + l > cap) return 0;
+		memcpy(out + n, START_KEYS[i], k);
+		memcpy(out + n + k, v, l);
+		n += k + l;
+	}
+	return n;
+}
+
+bool db_first_begin(const char *rows, size_t n)
+{
+	db *d = g_dev || g_lib || !n || rows[n - 1] ? NULL : calloc(1, sizeof *d);
+
+	if (!d) return false;
+	d->kept_text = malloc(n);
+	d->kept = malloc(sizeof *d->kept * (sizeof START_KEYS / sizeof *START_KEYS));
+	if (!d->kept_text || !d->kept) { db_close(d); return false; }
+	memcpy(d->kept_text, rows, n);
+	d->kept_bytes = n;
+	for (size_t at = 0; at < n && d->kept_n < sizeof START_KEYS / sizeof *START_KEYS;) {
+		const char *k = d->kept_text + at, *v = k + strlen(k) + 1;
+
+		if (v >= d->kept_text + n) break;
+		d->kept[d->kept_n++] = (kept_row){ k, v };
+		at = (size_t)(v - d->kept_text) + strlen(v) + 1;
+	}
+	d->kept_on = 1;
+	g_dev = g_lib = d;
+	return true;
+}
+
+int db_first_end(void)
+{
+	db *d = g_dev;
+
+	g_dev = g_lib = NULL;
+	db_close(d);
+	return __atomic_load_n(&g_first_lacks, __ATOMIC_ACQUIRE);
+}
+
+void db_kept_end(void)
+{
+	kept_end(g_dev);
+	kept_end(g_lib);
+}
 
 bool db_init(const char *device_path, const char *library_path,
              const char *boot_env_path)

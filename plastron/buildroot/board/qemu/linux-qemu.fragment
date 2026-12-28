@@ -23,7 +23,15 @@ CONFIG_SCHED_MC=y
 CONFIG_KALLSYMS=y
 CONFIG_BINFMT_ELF=y
 CONFIG_BINFMT_SCRIPT=y
+# The system call filter an app's box is made with (ZyperOS's tools/zyrun.c),
+# as the Pixel 2's kernel has it
 CONFIG_SECCOMP=y
+CONFIG_SECCOMP_FILTER=y
+# How many processes and threads an app has at once (ZyperOS's src/zyrun.h,
+# "How many processes"): the pids controller of cgroup v2, and no other
+# controller. The handhelds' kernels get the same two.
+CONFIG_CGROUPS=y
+CONFIG_CGROUP_PIDS=y
 
 # The virt machine: GIC, PCIe through the generic ECAM host, PL011 serial
 # (the console, which tools/qemu-run.sh keeps in a log), PL031 clock and
@@ -107,6 +115,16 @@ CONFIG_MSDOS_PARTITION=y
 CONFIG_MISC_FILESYSTEMS=y
 CONFIG_SQUASHFS=y
 CONFIG_SQUASHFS_LZ4=y
+# as the R36S's kernel reads it (board/r36s/linux-r36s.fragment)
+# CONFIG_SQUASHFS_FILE_CACHE is not set
+CONFIG_SQUASHFS_FILE_DIRECT=y
+# CONFIG_SQUASHFS_COMPILE_DECOMP_SINGLE is not set
+CONFIG_SQUASHFS_COMPILE_DECOMP_MULTI=y
+# An app's pack (docs/apps.md): a squashfs file compressed with xz, mounted
+# through a loop device (ZyperOS's tools/zyapp.c), so an app starts here as
+# on a handheld, for the catalog's checks too
+CONFIG_SQUASHFS_XZ=y
+CONFIG_BLK_DEV_LOOP=y
 CONFIG_EXFAT_FS=y
 CONFIG_VFAT_FS=y
 CONFIG_NLS_CODEPAGE_437=y

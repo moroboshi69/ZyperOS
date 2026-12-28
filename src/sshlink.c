@@ -8,9 +8,12 @@
 #include <string.h>
 
 #include "sshlink.h"
+#include "phonelink.h"
 #include "rmtree.h"
+#include "wipe.h"
 
 #include "i18n.h"
+#include "safemove.h"
 
 /* ---- what dropbear says ------------------------------------------------- *
  *
@@ -123,6 +126,10 @@ sshlink_mode sshlink_step(sshlink_plan *p, const sshlink_facts *f, sshlink_mode 
 	want = sshlink_want(&g);
 	/* And one ended now (a radio came) the same */
 	if (p->mode == SSHLINK_CABLE && want != SSHLINK_CABLE && f->cable) p->spent = true;
+	/* Not started before its address is on usb0: a dropbear with nothing to
+	 * listen on ends at once, and that would spend the plug. One that runs
+	 * is left alone. */
+	if (want == SSHLINK_CABLE && p->mode != SSHLINK_CABLE && f->cable_no_addr) return SSHLINK_OFF;
 	return want;
 }
 
@@ -205,6 +212,20 @@ int sshlink_keys(const char *keydir)
 	return sshlink_key_lines(buf);
 }
 
+bool sshlink_own_mount(const char *line)
+{
+	static const char END[] = "/zyperos-ssh/shadow", GONE[] = "//deleted";
+	char root[300], at[300];
+	size_t n;
+
+	/* id, parent, device, the folder or file mounted, where. A file since
+	 * unlinked has "//deleted" after its name. */
+	if (sscanf(line, "%*s %*s %*s %299s %299s", root, at) != 2 || strcmp(at, "/etc/shadow")) return false;
+	n = strlen(root);
+	if (n > sizeof GONE - 1 && !strcmp(root + n - (sizeof GONE - 1), GONE)) root[n -= sizeof GONE - 1] = '\0';
+	return n >= sizeof END - 1 && !strcmp(root + n - (sizeof END - 1), END);
+}
+
 #ifdef __linux__
 
 #include <arpa/inet.h>
@@ -234,8 +255,20 @@ int sshlink_keys(const char *keydir)
 #define RUN_HOME     RUN_DIR "/home"
 #define RUN_SSH      RUN_HOME "/.ssh"
 #define HOST_KEY     "dropbear_ed25519_host_key"
-#define RUN_NS       "/tmp/zyperos-ssh.ns"   /* outside RUN_DIR: see learn_ns */
+#define RUN_NS       run_ns()               /* outside RUN_DIR: see learn_ns */
 #define SHADOW_MAX   8192
+
+/* A check's launchers have a file of their own (tools/cli-check.py), as every
+ * launcher on a computer shares its /tmp */
+static const char *run_ns(void)
+{
+#ifdef ZYPEROS_DESK
+	const char *at = getenv("ZYPEROS_DESK_SSH_NS");
+
+	if (at && at[0]) return at;
+#endif
+	return "/tmp/zyperos-ssh.ns";
+}
 
 typedef enum { ST_OFF, ST_ON, ST_DEV, ST_LOCKED, ST_FAILED, ST_RADIO, ST_NOKEY } ssh_state;
 
@@ -394,14 +427,17 @@ static bool prepare(const char *pin, const char *keydir, char *key, size_t kn)
 		snprintf(tmppub, sizeof tmppub, "%s.pub", tmp);
 		snprintf(pub, sizeof pub, "%s.pub", key);
 		unlink(tmp);
-		if (!run_quiet(argv) || rename(tmp, key) != 0) {
+		if (!run_quiet(argv) || safe_rename(tmp, key) != 0) {
 			unlink(tmp);
 			unlink(tmppub);
 			fprintf(stderr, "ssh: no host key at %s\n", key);
 			return false;
 		}
 		/* dropbearkey writes the public half beside it, as <file>.pub */
-		if (rename(tmppub, pub) != 0) unlink(tmppub);
+		if (safe_rename(tmppub, pub) != 0) {
+			unlink(tmppub);
+			fprintf(stderr, "ssh: the public half of the host key not written\n");
+		}
 		fprintf(stderr, "ssh: made the host key %s\n", key);
 	}
 
@@ -427,8 +463,8 @@ static bool prepare(const char *pin, const char *keydir, char *key, size_t kn)
 	ok = write(fd, built, strlen(built)) == (ssize_t)strlen(built);
 	close(fd);
 out:
-	if (built) memset(built, 0, SHADOW_MAX + sizeof hash);
-	memset(hash, 0, sizeof hash);
+	if (built) wipe(built, SHADOW_MAX + sizeof hash);
+	wipe(hash, sizeof hash);
 	free(shadow);
 	free(built);
 	if (!ok) fprintf(stderr, "ssh: could not write %s\n", RUN_SHADOW);
@@ -525,7 +561,12 @@ static bool radio_named(char *ifname, size_t in)
 	return up;
 }
 
-static bool radio_up(void) { return radio_named(NULL, 0); }
+/* The guard for the cable's SSH: a radio, or a phone's network (phonelink.h),
+ * from which a packet for the cable's address is answered just the same */
+static bool radio_up(void)
+{
+	return radio_named(NULL, 0) || access("/sys/class/net/" PHONELINK_IF, F_OK) == 0;
+}
 
 bool sshlink_radio(char *ifname, size_t in, char *addr, size_t an)
 {
@@ -550,10 +591,29 @@ bool sshlink_radio(char *ifname, size_t in, char *addr, size_t an)
 	return true;
 }
 
+/* The process has SSH's shadow over /etc/shadow, as all of dropbear's
+ * namespace does */
+static bool in_ours(const char *pid)
+{
+	char path[300], line[1024];
+	bool ours = false;
+	FILE *f;
+
+	snprintf(path, sizeof path, "/proc/%s/mountinfo", pid);
+	f = fopen(path, "re");
+	if (!f) return false;
+	while (!ours && fgets(line, sizeof line, f)) ours = sshlink_own_mount(line);
+	fclose(f);
+	return ours;
+}
+
 /* Every process in dropbear's mount namespace: the master, each connection
  * (each its own session, setsid by dropbear, so not in any one group) and
  * every shell they started. The kernel here has mount namespaces and no PID
- * ones, so this walk, not an init dying, is what ends them all. */
+ * ones, so this walk, not an init dying, is what ends them all. The number
+ * alone does not name it: the kernel gives it again once the namespace is
+ * gone, and with a launcher that left for a port the next one is the port's
+ * own (tools/portroot.c), which portkeys then ended as SSH's. */
 static int kill_ns(int sig)
 {
 	DIR *d = opendir("/proc");
@@ -570,7 +630,7 @@ static int kill_ns(int sig)
 		len = readlink(path, ns, sizeof ns - 1);
 		if (len <= 0) continue;
 		ns[len] = '\0';
-		if (!strcmp(ns, g_ns)) {
+		if (!strcmp(ns, g_ns) && in_ours(e->d_name)) {
 			kill((pid_t)atoi(e->d_name), sig);
 			n++;
 		}
@@ -655,7 +715,7 @@ static void lock_pin(void)
 		    write(fd, out, strlen(out)) < 0) { /* halt follows anyway */ }
 	}
 	if (fd >= 0) close(fd);
-	if (sh) memset(sh, 0, SHADOW_MAX);
+	if (sh) wipe(sh, SHADOW_MAX);
 	free(sh);
 	free(out);
 }
@@ -748,11 +808,11 @@ bool sshlink_repin(const char *addr, const char *pin)
 		     lseek(fd, 0, SEEK_SET) == 0 && write(fd, out, strlen(out)) == (ssize_t)strlen(out);
 	}
 	if (fd >= 0) close(fd);
-	if (sh) memset(sh, 0, SHADOW_MAX);
-	if (out) memset(out, 0, SHADOW_MAX + sizeof hash);
+	if (sh) wipe(sh, SHADOW_MAX);
+	if (out) wipe(out, SHADOW_MAX + sizeof hash);
 	free(sh);
 	free(out);
-	memset(hash, 0, sizeof hash);
+	wipe(hash, sizeof hash);
 	if (!ok) return false;
 	/* A fresh count of wrong PINs, as a start has */
 	g_c.bad = 0;

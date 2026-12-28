@@ -8,8 +8,8 @@
  * Its helpers, the Pixel 2's, whose system it runs: Home (MENU+START,
  * tools/zyhome.c, its M from src/device/g350_input.h), System Update,
  * PortMaster's ports with portkeys over them (its M from its profile's
- * table, its hardware tools/pkdev_g350.c), NES Player 2's server, and your
- * PICO-8's Shader and Border. */
+ * table, its hardware tools/pkdev_g350.c), NES Player 2's server, your
+ * PICO-8's Shader and Border, and Share Screen's senders. */
 #include "build.h"
 
 const dev_build device_build_g350 = {
@@ -25,7 +25,8 @@ const dev_build device_build_g350 = {
 	.part_root_b = 4,
 	.part_games = 3,
 	.helpers = DEV_HELPER_PORTKEYS | DEV_HELPER_ZYHOME | DEV_HELPER_UPDATE | DEV_HELPER_P2D |
-	           DEV_HELPER_PORTS | DEV_HELPER_P8FX,
+	           DEV_HELPER_PORTS | DEV_HELPER_BTPLAYER | DEV_HELPER_BTALSA | DEV_HELPER_P8FX | DEV_HELPER_ZYCAP | DEV_HELPER_ZYSTREAM |
+	           DEV_SHARE_TV | DEV_HELPER_APPS | DEV_HELPER_STORE,
 	/* Its 640x480 panel as it scans: the Shader list's pictures for it */
 	.shaderdemo = "640x480",
 	/* Its joypad driver's gain for each direction (plastron's kernel patch

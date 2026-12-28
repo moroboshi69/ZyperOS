@@ -83,6 +83,7 @@ static void settle(zr_rig *z, unsigned now, unsigned ms)
 {
 	send(z, ZR_TILT, now, REST_TILT, ms, false);
 	send(z, ZR_TONGUE, now, 1.0f, ms, false);
+	z->worried = false;
 }
 
 static unsigned dice(zr_rig *z, unsigned n)
@@ -140,6 +141,7 @@ void zr_fails(zr_rig *z, unsigned now)
 {
 	send(z, ZR_TONGUE, now, 0.0f, DS_MS_ZYPER_TONGUE, false);
 	send(z, ZR_TILT, now, FAIL_TILT, DS_MS_ZYPER_TILT, true);
+	z->worried = true;
 	z->booked = BOOK_SETTLE;
 	z->booked_at = now + DS_MS_HOLD_ZYPER_FAIL;
 }
@@ -178,6 +180,7 @@ zr_pose zr_pose_at(const zr_rig *z, unsigned now)
 	p.dy = 0.0f;
 	p.squash = 1.0f;
 	p.mouth = 0.0f;
+	p.worry = z->worried ? 1.0f : 0.0f;
 	p.pant = 0.0f;
 
 	since = now - z->pant_at;

@@ -1,3 +1,4 @@
+#@ skips: mac linux
 CHECKS += check-hare
 #| nothing on the file server is reachable without the PIN; the page is named after its link
 #| (`/link.js`: the cable's or Wi-Fi's, never kept by a browser), and a web folder from before that
@@ -9,7 +10,8 @@ CHECKS += check-hare
 #| 30-minute keep on a fake clock, DELETE, File Transfer closed and opened again); stopping after the
 #| files on their way, an upload on its way goes on and its answer says the handheld is closing
 #| (X-Closing), while a new upload or download is refused (503) and `/api/state` says closing; a game in a
-#| folder of games listed with its console's cover, and a listing of `.media` with no covers named
+#| folder of games listed with its console's cover, a Mac's files never listed (hidden folders shown
+#| or not), and a listing of `.media` with no covers named
 #| for its pictures; every part-file the server makes is on its list before its first byte and off
 #| it once gone (a batch leaves none, a renamed or moved folder's parts followed), and the open
 #| removes the dead ones the list names, never a line outside the roots, with "..", through a link,

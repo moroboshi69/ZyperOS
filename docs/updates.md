@@ -6,8 +6,9 @@ different things:
 1. **The card's ZyperOS folder** (the launcher, Diatom, the cores, the art,
    `launch.sh`): files on the games partition. Built and shipped here.
 2. **The system image** (kernel, root, bootloader): partitions on the card.
-   A design waiting for my approval, at the end. Until it lands, a new
-   system image goes on with the ZyperOS Installer's Update.
+   Two slots on the card, [layer 2](#layer-2-the-system-image-two-slots) below.
+   A card written before the slots gets a new system image with the ZyperOS
+   Installer's Update.
 
 And a third way in for layer 1 (and layer 2 on a card with slots): [over the
 USB cable](#over-the-usb-cable), through the File Transfer page's Settings,
@@ -26,7 +27,8 @@ Pixel 2's are shown; docs/releases/README.md):
 | `ZyperOS-v<ver>-pixel2-update.zpk` | Every file of the image's own ZyperOS folder, one after the other: a gzip member where that is at least 5% smaller, else the bytes as they are. |
 | `ZyperOS-pixel2-update.txt` | The list: for each file its path, size, SHA-256, and place and length in the pack. Signed. Its `note` lines are What's New: the points under the release notes' "## What's new" heading, each whole, as plain text (tools/update-pack.py; until 2026-11-11 cut at 110 characters). The name has no version, so `releases/latest/download/` always finds the newest. |
 
-The list (format 1, read by `update/manifest.c`):
+The list (format 1, read by `update/manifest.c`; its signature is checked by
+`src/signed/listsign.c`, which the app store's list shares):
 
 ```
 zyperos-update 1
@@ -56,7 +58,8 @@ sign <key id> <base64 Ed25519 signature>
   older image is then told to use the installer. The folder carries it too,
   as `MIN-SYSTEM` beside `VERSION` (`mk/payload.sh` writes it from the same
   file, and `update-pack.py` refuses a folder whose `MIN-SYSTEM` is not the
-  list's): Roll Back to the other system slot reads it on the card.
+  list's): Roll Back to the other system slot reads it on the card, and so
+  does the switch.
 - Unknown keywords before `end` are read past, so a later format can add a
   line. A change an old updater must not read past changes the first line.
   Format 2 (`zyperos-update 2`) is the one such change so far: a system's
@@ -154,6 +157,10 @@ files otherwise. It lives in the image because the card's folder is what it
 swaps, `launch.sh` included. Every step is a rename, so a power cut at any
 point leaves a state the next start finishes:
 
+A staged folder whose `MIN-SYSTEM` is newer than the system that runs is
+removed, and the update log says so: it was fetched while the newer system of
+the other slot ran for one time. The system's own folder always goes in.
+
 1. The launcher's own state in its folder (`.last`, `.playing`: where it was,
    what was playing) is copied into the new folder.
 2. `ZyperOS.prev/` (the version before the last) goes, `ZyperOS/` becomes
@@ -162,15 +169,36 @@ point leaves a state the next start finishes:
 3. The new folder starts on trial (`ZyperOS/.trial`, a count of starts). The
    launcher deletes the file once its shelf has been up for 10 seconds. A
    version that reaches a third start without that goes back by itself to
-   `ZyperOS.prev/`, and `update/result` says `failed <version>`.
+   `ZyperOS.prev/`, and `update/result` says `failed <version>`. A folder that
+   came with a system (`ZyperOS/.system` has the version) goes back at the first
+   start of another one, as U-Boot has gone back from its system.
+
+A folder that is off trial can lose its system too: the slot it came with was
+kept, and is given up later. The system that runs from then on takes a folder
+whose `MIN-SYSTEM` is newer than itself out at its first start: it changes
+places with `ZyperOS.prev/` when that one runs on it, as for a Roll Back, so
+nothing in it is lost (`update/result` says `failed <version>`). When it does
+not, or there is none, the image's own folder goes in, as a new system's does.
 
 **Roll Back** (one step) asks the next start to swap `ZyperOS/` and
 `ZyperOS.prev/`, so a step forward is the same again. Refused when the
 previous version is older than the image's own ZyperOS, which the init
-script would copy straight back over it. On a card with two system slots
+script would copy straight back over it, and when it needs a newer system
+than the one that runs. On a card with two system slots
 and a system in the other one, Roll Back goes to that system instead, and
 the folder goes back with it only when it is that system's own (layer 2,
-"A system update").
+"A system update"). The request (`update/rollback`) is `<folder version>
+<system version>`. When another system starts instead, `apply.sh` drops it
+and leaves the folder as it is: the system it was for was given up, or the
+power went before `bootstate.txt` named its slot. A request without a system
+is from an updater before 1.1.3 and is taken as it was. One for a version that
+`ZyperOS.prev/` does not hold any more is dropped. The request goes last:
+with the power gone at any step of the swap, the next start finishes it.
+
+Logs that Report a Bug saved in `ZyperOS/logs` do not go with the folder:
+as the step back is written down, `zyperos-update` moves the pack to the
+card's top, where every version before 1.1.3 looks for it; a later version
+moves it back into the folder at its next start.
 
 What it costs: the download is the changed files only (a launcher-only
 release is a few MB; a release that changes cores, more). The card holds up
@@ -231,8 +259,12 @@ download it starts (`--channel stable|test`).
   60 an hour for an address without a token (the launcher looks at most
   once in 5 minutes by itself).
 - No list (no network to the API, the hourly limit, an answer cut short):
-  Test offers the latest stable release, and the log says why. Test never
-  offers less than Stable.
+  Test offers the latest stable release when it is newer than the one
+  installed, and the log says why. Test never offers less than Stable. With
+  no list and no newer stable release the look failed (`error`, the reason
+  in the status), never `uptodate`: a candidate may be out, and the page
+  offers Try Again. A 403 from the API (its hourly limit) once made the
+  first looks say "up to date" while a candidate was out.
 - The version compare takes a suffix's numbers as numbers (semver's rule):
   `1.1.1-rc.10` is after `1.1.1-rc.9`, before `1.1.1`.
 - **Back to Stable** steps nothing back. On a candidate newer than the newest
@@ -419,7 +451,7 @@ build.
 | p1 `PX2BOOT`, FAT | 16 MB | 64 MB: `boot.scr`, `bootstate.txt`, `a/Image`, `a/<dtb>`, and `b/` once a system update has written it |
 | p2 root A, squashfs | 80 MB (sector 163840) | 512 MB |
 | p4 root B, squashfs | 592 MB (sector 1212416) | 512 MB, empty on a new card |
-| p3 games, exFAT | 1104 MB (sector 2260992) to the end | made at first boot, after root B |
+| p3 games, exFAT | 1104 MB (sector 2260992) to the end | made by the installer's New Install, or at first boot on a card written otherwise, after root B |
 
 - genimage writes root B third, and plastron's
   `board/zyperos/post-image-slots.sh` moves it to the table's fourth entry,
@@ -454,7 +486,22 @@ the device tree's file, the kernel's arguments) and the shared
 adds one to `try` and writes the file back with `fatwrite`; when that
 makes `try=3` (two trial starts went unconfirmed) it boots the other slot
 instead and records `fell=<slot>`. A normal start only
-reads. It boots `/<slot>/Image` with `root=<card>2` or `<card>4` and tells
+reads. When a file of the slot does not load, or `booti` refuses the pair, the
+script is still there to act (`start-tries.cmd`, `start-refused.cmd`): it
+tries the slot once more, then boots the other slot. When both tries were
+refused, the slot's files are damaged and it records `fell=<slot>`, on trial or
+not. When a file did not load at one of them, the card did not read it then,
+which says nothing of the next start: the other slot runs for this start only,
+`bootstate.txt` stays as it was (a slot on trial goes back at its third start,
+as ever), and the kernel's line gets `zyperos.once=1`. With no other system, or
+none that starts, it turns the handheld off (`zy_off`: the RK817's power-off
+bit on the RK3326; on the TrimUI handhelds and the RG35XX SP the AXP717's, as
+U-Boot's `poweroff` sets another chip's bit there: read in the sources and the
+boot loaders, not seen on a handheld yet). Ending at U-Boot's prompt instead
+left it on and dark, as the prompt feeds the watchdog. The TrimUI
+handhelds and the RG35XX SP have load scripts of their own (`boot-slot.cmd`)
+in the same loop.
+The script boots `/<slot>/Image` with `root=<card>2` or `<card>4` and tells
 the kernel `zyperos.slot=` and `zyperos.trial=`. A card without
 `bootstate.txt` boots slot a.
 
@@ -466,16 +513,26 @@ page, and its slot's version becomes `-`: it holds no system Roll Back may
 go to. Either way the status from before the restart (a "ready") goes, so
 the page looks again.
 
+A start for one time (`zyperos.once=1`) runs a system the card's ZyperOS folder
+does not belong to, so the folder waits for the slot's own next start:
+`update/apply.sh` switches nothing and counts no trial, `zyperos.init` does not
+copy a newer image's folder in, and the launcher takes nothing off trial. The
+launcher's `confirm` writes both slots to the update log and counts such starts
+in `update/unread`. The slot's own next `confirm` clears the count. The third
+without one means that the files are gone: the slot is given up as one that
+U-Boot gave up on, and the page says so.
+
 ### A system update
 
 - A second signed list per release, `ZyperOS-pixel2-system.txt` (`kind
   system`, layer 1's format), with its pack `ZyperOS-v<ver>-pixel2-system.zpk`:
-  `root.squashfs`, `boot/Image`, `boot/<dtb>`, and on the Pixel 2
-  `boot/lz4/Image` (below). plastron's `release.sh` packs them; ZyperOS's
+  `root.squashfs`, `boot/Image`, `boot/<dtb>`, and on the Pixel 2, the R36S
+  and the G350 `boot/lz4/Image` (below). plastron's `release.sh` packs them; ZyperOS's
   `release.sh` signs the list with the same key. A list whose `kind` is not
   the one asked for is refused.
-- **The kernel's form.** The Pixel 2's pack carries the kernel twice: plain
-  as `boot/Image`, and LZ4-compressed as `boot/lz4/Image` (its flavor's
+- **The kernel's form.** The Pixel 2's, the R36S's and the G350's packs carry
+  the kernel twice: plain as `boot/Image`, and LZ4-compressed as
+  `boot/lz4/Image` (their flavors'
   `SYSTEM_BOOT_LZ4`). The slot gets one of them, always under the name
   `Image`, which the boot script loads; U-Boot's `booti` tells the two by
   their first bytes. The LZ4 one goes in only where the running U-Boot says
@@ -506,7 +563,15 @@ the page looks again.
 - At the new system's first start, the image's init puts its newer ZyperOS
   folder in through layer 1's switch (staged, `ZyperOS.prev` kept, on
   trial), not by copying over the card's: a system that falls back gets the
-  folder that went with it back too.
+  folder that went with it back too. The room is measured before anything on
+  the card is touched. With no room for a second folder the image's goes over
+  the card's, each file written whole beside the old one and renamed over it,
+  `launch.sh` never missing, and `VERSION` last, so a copy cut short is taken
+  up at the next start. With no room for that either the card's own ZyperOS
+  starts as before, and the launcher says so (`/tmp/zyperos-no-room`: the
+  version, the KB it needs and the KB free); every start looks again. The same
+  copy puts back a launcher or `systems.cfg` that went missing
+  (`make check-full-card`).
 - **Roll Back** on a card with slots goes to the system in the other slot
   (`rollback`: `slot=<other>`). The older image's start never puts its own
   ZyperOS over a newer one, so the folder is decided here, and the status
@@ -548,7 +613,7 @@ System Update brings them.
   time. Their sums are read only when the Wi-Fi radio did not come up: the
   Wi-Fi script (`init.d/wpa_supplicant`) then says in `zyperos.log` which of
   the XR829's files is whole, damaged or missing, and how to put it back
-  (Update card in the installer, or a System Update to a newer system, below).
+  (Update in the installer, or a System Update to a newer system, below).
   `make brick-fetch` reads the same file, and `make check-brick-closed` holds
   them all to it. The installer reads the image's own lists, out of its system
   partition, so a card always gets the files the system it writes needs,
@@ -563,7 +628,8 @@ System Update brings them.
   list gets a `closed` line for each file (format 2), signed with the rest.
   The files themselves are never in a release or on ZyperOS's servers: the
   URL is where they are published (Creality's Sonic Pad SDK and Knulli's
-  copy of TrimUI's firmware, on GitHub, at pinned commits). Each is at
+  copies of TrimUI's GPU libraries and firmware, on GitHub, at pinned
+  commits). Each is at
   most 64 MiB: the largest, the Smart Pro S's ARM GPU library, is 47 MiB.
 - **Before the switch.** `zyperos-update`, about to install a system, looks
   at each closed file in `closed/`: one that is not there with its size and
@@ -609,4 +675,6 @@ environment of a script that starts the VM): the VM then boots through U-Boot
 (plastron's `scripts/build-qemu-uboot.sh`, `make qemu`, `-bios u-boot.bin`)
 and runs the real `boot.scr` and its slots. Without it QEMU starts slot A's
 kernel itself, much faster but with no slot switch to test ([qemu.md](qemu.md),
-"How it boots").
+"How it boots"). `make check-refused-start` runs each board's whole script on
+the Mac, with stand-ins for U-Boot's commands, through every start U-Boot
+can refuse.

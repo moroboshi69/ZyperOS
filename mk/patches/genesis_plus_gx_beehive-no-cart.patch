@@ -1,0 +1,60 @@
+genesis_plus_gx_beehive (moroboshi69/genesis-plus-gx-beehive 8ffea7c): the
+backup RAM cartridge set to Disabled is no cartridge.
+
+"CD Backup Cart BRAM Size" on Disabled gave the cartridge the ID 0xff and
+left the rest of it in: RAM at $600000 that took a write and gave it back,
+its size 1 << (0xff + 13), a shift past the integer that leaves 4 KB on ARM,
+and no file it is ever saved to. A game that looks for RAM there, not at the
+ID, could save to it and lose the save. There is nothing in the slot now:
+every read is 0xff, the ID as before, and a write goes nowhere.
+Genesis-Plus-GX's own libretro core has the same code (master, 2026-12-24).
+
+--- a/core/cd_hw/cd_cart.c
++++ b/core/cd_hw/cd_cart.c
+@@ -174,6 +174,20 @@
+ }
+ 
+ /*--------------------------------------------------------------------------*/
++/* no cartridge: every read is 0xff, the ID too                             */
++/*--------------------------------------------------------------------------*/
++
++static unsigned int cart_none_read_byte(unsigned int address)
++{
++  return 0xff;
++}
++
++static unsigned int cart_none_read_word(unsigned int address)
++{
++  return 0xffff;
++}
++
++/*--------------------------------------------------------------------------*/
+ /* ROM/RAM cartridge initialization                                         */
+ /*--------------------------------------------------------------------------*/
+ void cd_cart_init(void)
+@@ -184,7 +198,25 @@
+   if (scd.cartridge.boot)
+   {
+     /* disable backup RAM cartridge when booting from cartridge (Mode 1) */
++    scd.cartridge.id = 0;
++  }
++  else if (cart_size == 0xff)
++  {
++    /* backup RAM cartridge disabled: nothing in the slot, so no backup RAM to load or save either */
+     scd.cartridge.id = 0;
++    memset(&sram, 0, sizeof (T_SRAM));
++
++    for (i=0x40; i<0x80; i++)
++    {
++      m68k.memory_map[i].base    = NULL;
++      m68k.memory_map[i].read8   = cart_none_read_byte;
++      m68k.memory_map[i].read16  = cart_none_read_word;
++      m68k.memory_map[i].write8  = m68k_unused_8_w;
++      m68k.memory_map[i].write16 = m68k_unused_16_w;
++      zbank_memory_map[i].read   = cart_none_read_byte;
++      zbank_memory_map[i].write  = zbank_unused_w;
++    }
++    return;
+   }
+   else
+   {

@@ -1,0 +1,49 @@
+{
+  "key": "FOLDER_SMALL",
+  "name": "Folder \u00b7 list",
+  "description": "Simple folder for list rows",
+  "cell": 256,
+  "cols": 1,
+  "rows": 1,
+  "unique": 1,
+  "duration_ms": 1000,
+  "kind": "utility",
+  "static": true,
+  "expected_poses": 1,
+  "pixel": true,
+  "grid": 256,
+  "motion_bounds": [
+    0,
+    0,
+    256,
+    256
+  ],
+  "frames": [
+    {
+      "tile": 0,
+      "ms": 1000
+    }
+  ],
+  "still_time_ms": 0,
+  "decoded_atlas_bytes": 262144,
+  "inputs": [
+    "pixel/FOLDER_SMALL/palette.txt",
+    "pixel/FOLDER_SMALL/case.txt",
+    "pixel/FOLDER_SMALL/scene.json"
+  ],
+  "renderers": [
+    "../../tools/systemart-pixel.py"
+  ],
+  "input_sha256": {
+    "pixel/FOLDER_SMALL/palette.txt": "b5866fd31360832d6d20c52b7ba88d62431b4c84c14aaced4ca57029a89e6f22",
+    "pixel/FOLDER_SMALL/case.txt": "f02085fc604b08e3c6397b0760aa150e4e905746c3eac313855c75038f576cd8",
+    "pixel/FOLDER_SMALL/scene.json": "966f17cc1465c82b82ace6f6153a088eb206ae630db05c5700a19db38ca164bc"
+  },
+  "renderer_sha256": {
+    "../../tools/systemart-pixel.py": "e85b6f914a17cae081ac74118d814db9e542465ac92cab6a335817b1c074657a"
+  },
+  "atlas": "FOLDER_SMALL.png",
+  "still": "FOLDER_SMALL-still.png",
+  "atlas_sha256": "0998f1283e3d22a10749c5afa71ca1d8c9b7b0c9540ee5d8cd32341e4574d4a4",
+  "still_sha256": "0998f1283e3d22a10749c5afa71ca1d8c9b7b0c9540ee5d8cd32341e4574d4a4"
+}

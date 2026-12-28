@@ -21,12 +21,14 @@
 #include "../src/osdbar.h"
 #include "pkover.h"
 
-/* The Pixel 2's panel as portkeys finds it, landscape, and the launcher's
- * units on it as portkeys takes them (src/canvasfit.h): 0.625 */
+/* The Pixel 2's panel as portkeys finds it, landscape, its glass's lit
+ * height (src/device/pixel2_profile.c), and the launcher's units on it as
+ * portkeys takes them (src/canvasfit.h): 0.625 */
 #define LW 640
 #define LH 480
-#define PANEL_S canvasfit_surface_scale(LW, LH)
-#define BAR_X   OSDBAR_X_ON(canvasfit_for(LW, LH).w)
+#define LIT_MM  36.6f
+#define PANEL_S canvasfit_surface_scale(LW, LH, LIT_MM)
+#define BAR_X   OSDBAR_X_ON(canvasfit_for(LW, LH, LIT_MM).w)
 
 static int fails;
 #define CHECK(cond, what) do { if (!(cond)) { printf("  FAIL %s\n", what); fails++; } } while (0)
@@ -223,6 +225,21 @@ int main(void)
 		      at(u, w, turned, 200, 420) == 0x80404040u && !at(u, w, turned, 100, 300), what);
 		snprintf(what, sizeof what, "%s: the buffer's width padded to 16", turned ? "turned" : "landscape");
 		CHECK(w.bw % 16 == 0 && w.bw >= w.w && w.w == (turned ? u.h : u.w), what);
+	}
+	{
+		pk_scene s = { .lw = LW, .lh = LH };
+		pk_rect u;
+		pk_window w;
+
+		solid(hudpx, 100, 20, 0xFF102030u);
+		solid(note, 60, 30, 0xFF708090u);
+		s.layer[PK_LAYER_HUD] = (pk_layer){ hudpx, 520, 14, 100, 20 };
+		s.layer[PK_LAYER_REC] = (pk_layer){ note, 566, 14, 60, 30 };
+		u = pkover_union(&s);
+		w = pkover_window(u, true, LW);
+		pkover_render(&s, u, w, true, buf_out, scratch);
+		CHECK(at(u, w, true, 530, 20) == 0xFF102030u && at(u, w, true, 570, 20) == 0xFF708090u,
+		      "a recording's pill over the line");
 	}
 	{
 		pk_scene s = { .lw = LW, .lh = LH };

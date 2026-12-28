@@ -231,6 +231,15 @@ def wait_log(path, text, timeout=15, count=1):
     return False
 
 
+def wait_match(path, pattern, timeout=15):
+    end = time.time() + timeout
+    while time.time() < end:
+        if re.search(pattern, path.read_text(errors='replace')):
+            return True
+        time.sleep(0.05)
+    return False
+
+
 def wait_first(path, texts, timeout=15):
     """Waits for any of `texts` in the log: the one that comes first in it,
     or None"""
@@ -272,7 +281,11 @@ def run(desk, tmp, device):
     load_go = tmp / device / 'load-go'  # and the start's
     sock = Path(tempfile.gettempdir()) / f'zyperos-loadstate-{os.getpid()}-{device}.sock'
     env = desk.card_env(card, None)
-    env.update(ZYPEROS_DIATOM_SOCKET=str(dsock), ZYPEROS_DESK_FB=str(fb), DIATOM_DESKFB=str(fb),
+    # A pid file of its own: the launcher ends the Diatom that file names
+    # before it starts another, and /tmp/diatom.pid may name another check's
+    pidfile = tmp / device / 'diatom.pid'
+    env.update(ZYPEROS_DIATOM_SOCKET=str(dsock), ZYPEROS_DIATOM_PIDFILE=str(pidfile),
+               ZYPEROS_DESK_FB=str(fb), DIATOM_DESKFB=str(fb),
                DIATOM_SURFACE=f'{w}x{h}', SDL_AUDIODRIVER='dummy', STUBCORE_RESET_UNTIL=str(go))
     dlog_path, llog_path = tmp / device / 'diatom.log', tmp / device / 'launcher.log'
     dlog = open(dlog_path, 'w')
@@ -280,6 +293,7 @@ def run(desk, tmp, device):
                            '--save', str(card / 'Saves'), '--system', str(card / 'Bios')],
                           env=dict(env, SDL_VIDEODRIVER='dummy', STUBCORE_LOAD_UNTIL=str(load_go)),
                           stdout=dlog, stderr=subprocess.STDOUT)
+    pidfile.write_text(f'{dp.pid}\n')      # as launch.sh notes it
     flags = tmp / device / 'flags'
     flags.mkdir()
     env.update(SDL_VIDEODRIVER='dummy', ZYPEROS_DESK_FORCE='1', ZYPEROS_DESK_SOCK=str(sock),
@@ -319,8 +333,9 @@ def run(desk, tmp, device):
             check(int(held[1]) == hold and int(held[2]) >= hold and int(look[2]) >= int(held[2]),
                   f'{device}: no picture before the hold (its {held[1]} ms of {hold} ended {held[2]} ms in, '
                   f'the file {held[3]} then; the picture at look {look[1]}, {look[2]} ms in)')
-        check(re.search(r"loading: the start's picture, \d+x\d+ over the panel's frame, .* written in",
-                        llog_path.read_text(errors='replace')),
+        # The launcher puts the file in place, then says it: Diatom's line can
+        # come before its own
+        check(wait_match(llog_path, r"loading: the start's picture, \d+x\d+ over the panel's frame, .* written in"),
               f'{device}: the launcher draws the start\'s picture over the panel\'s frame and writes it')
         # The panel once the picture has come in whole: the launcher's
         # picture, the bar and the words Diatom draws over it aside; not
@@ -419,6 +434,7 @@ def run(desk, tmp, device):
     dp = subprocess.Popen([str(DIATOM), '--socket', str(dsock), '--cores', str(cores),
                            '--save', str(card / 'Saves'), '--system', str(card / 'Bios')],
                           env=dict(env, SDL_VIDEODRIVER='dummy'), stdout=dlog, stderr=subprocess.STDOUT)
+    pidfile.write_text(f'{dp.pid}\n')
     llog_path2 = tmp / device / 'launcher-fast.log'
     llog = open(llog_path2, 'w')
     p = subprocess.Popen([str(BINARY), '--device', device], env=env, stdout=llog, stderr=subprocess.STDOUT)

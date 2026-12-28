@@ -1,0 +1,697 @@
+# Share Screen, the launcher's side (src/shareview_screen.c): MENU's row in Connections, the in-game
+# menu's row, the screen with the code a viewer scans, and the pop-ups. The page a viewer sees has
+# its words in watch.txt. Row names in Title Case in English; values begin with a capital; pop-ups
+# are sentences and end with a full stop.
+
+[screenshare.row]
+note = MENU's row in Connections, the in-game menu's row, and the heading of its screen: Share Screen shows what the handheld shows and plays, live, on a phone, a computer or a TV. A name, short. The page a viewer sees has the same name (watch.name).
+en = Share Screen
+zh-Hans = 共享屏幕
+es = Compartir pantalla
+pt-BR = Compartilhar tela
+fr = Partager l'écran
+de = Bildschirm teilen
+ja = 画面を共有
+it = Condividi schermo
+vi = Chia sẻ màn hình
+ko = 화면 공유
+ru = Показ экрана
+
+[screenshare.value_on]
+note = The row's value while the screen is shared and nobody watches yet. Starts with a capital.
+en = On
+zh-Hans = 开
+es = Activado
+pt-BR = Ativado
+fr = Activé
+de = An
+ja = オン
+it = Attivo
+vi = Bật
+ko = 켜짐
+ru = Вкл
+
+[screenshare.value_watching]
+note = The row's value while the screen is shared: how many browsers watch now, %d is 1 to 4. Starts with a capital. Short.
+en.one = %d watching
+en.other = %d watching
+zh-Hans = %d 人观看
+es.one = %d mirando
+es.other = %d mirando
+pt-BR.one = %d assistindo
+pt-BR.other = %d assistindo
+fr.one = %d spectateur
+fr.other = %d spectateurs
+de.one = %d schaut zu
+de.other = %d schauen zu
+ja = %d 人が視聴中
+it.one = %d spettatore
+it.other = %d spettatori
+vi = %d người xem
+ko = %d명 시청 중
+ru.one = Смотрят: %d
+ru.other = Смотрят: %d
+
+[screenshare.scan]
+note = The one line under the screen's title, while the four digits are there: a phone scans the code, a computer types the address and the code.
+en = Scan to watch, or type the address.
+zh-Hans = 扫码观看，或输入地址。
+es = Escanea para mirar o escribe la dirección.
+pt-BR = Escaneie para assistir ou digite o endereço.
+fr = Scannez pour regarder ou saisissez l'adresse.
+de = Scannen zum Zuschauen oder Adresse eingeben.
+ja = スキャンして視聴、またはアドレスを入力。
+it = Scansiona per guardare o digita l'indirizzo.
+vi = Quét để xem, hoặc nhập địa chỉ.
+ko = 스캔해서 보거나 주소를 입력하세요.
+ru = Отсканируйте код или введите адрес.
+
+[screenshare.scan_only]
+note = The same line after too many wrong codes three times: no code is taken for this share, the QR code alone lets a viewer in, and stopping and sharing again gives a new code. One line, as the line above (make check-hotfit).
+en = Scan to watch. Share again for a new code.
+zh-Hans = 扫码观看。重新共享即可换新代码。
+es = Escanea. Vuelve a compartir para otro código.
+pt-BR = Escaneie. Compartilhe de novo para outro código.
+fr = Scannez. Repartagez pour un nouveau code.
+de = Scannen zum Zuschauen. Neuer Code: neu teilen.
+ja = スキャンして視聴。共有し直すと新しいコードに。
+it = Scansiona. Per un nuovo codice, ricondividi.
+vi = Quét để xem. Chia sẻ lại để có mã mới.
+ko = 스캔해서 보세요. 다시 공유하면 새 코드가 나옵니다.
+ru = Отсканируйте код. Новый будет при новом запуске.
+
+[screenshare.address]
+note = The name over the address a viewer types into a browser
+en = Address
+zh-Hans = 地址
+es = Dirección
+pt-BR = Endereço
+fr = Adresse
+de = Adresse
+ja = アドレス
+it = Indirizzo
+vi = Địa chỉ
+ko = 주소
+ru = Адрес
+
+[screenshare.stop]
+note = The key legend's word for A on the screen: it ends the share
+en = Stop Sharing
+zh-Hans = 停止共享
+es = Dejar de compartir
+pt-BR = Parar de compartilhar
+fr = Arrêter le partage
+de = Freigabe beenden
+ja = 共有を停止
+it = Interrompi condivisione
+vi = Dừng chia sẻ
+ko = 공유 중지
+ru = Остановить
+
+[screenshare.needs_net]
+note = A's answer on the row while the handheld is on no network: what Share Screen needs
+en = Share Screen needs Wi-Fi. Join a network in MENU, Connections, Wi-Fi.
+zh-Hans = 共享屏幕需要 Wi-Fi。请在 MENU 的“连接”中加入网络。
+es = Compartir pantalla necesita Wi-Fi. Únete a una red en MENU, Conexiones, Wi-Fi.
+pt-BR = Compartilhar tela precisa de Wi-Fi. Entre em uma rede em MENU, Conexões, Wi-Fi.
+fr = Partager l'écran nécessite le Wi-Fi. Rejoignez un réseau dans MENU, Connexions, Wi-Fi.
+de = Bildschirm teilen braucht WLAN. Tritt unter MENU, Verbindungen, WLAN einem Netzwerk bei.
+ja = 画面を共有するには Wi-Fi が必要です。MENU の「接続」でネットワークに接続してください。
+it = Condividi schermo richiede il Wi-Fi. Entra in una rete da MENU, Connessioni, Wi-Fi.
+vi = Chia sẻ màn hình cần Wi-Fi. Hãy vào một mạng trong MENU, Kết nối, Wi-Fi.
+ko = 화면 공유에는 Wi-Fi가 필요합니다. MENU의 연결에서 네트워크에 연결하세요.
+ru = Для показа экрана нужен Wi-Fi. Подключитесь в MENU, Связи, Wi-Fi.
+
+[screenshare.no_start]
+note = A's answer on the row when Share Screen could not start, and a pop-up when somebody came to watch and the handheld had no picture to send
+en = Share Screen could not start.
+zh-Hans = 无法开始共享屏幕。
+es = No se pudo iniciar Compartir pantalla.
+pt-BR = Não foi possível iniciar Compartilhar tela.
+fr = Impossible de démarrer Partager l'écran.
+de = Bildschirm teilen konnte nicht starten.
+ja = 画面の共有を開始できませんでした。
+it = Impossibile avviare Condividi schermo.
+vi = Không thể bắt đầu Chia sẻ màn hình.
+ko = 화면 공유를 시작할 수 없습니다.
+ru = Не удалось начать показ экрана.
+
+[screenshare.news_joined]
+note = A pop-up when a browser starts to watch, with no name; its heading is screenshare.row. Short.
+en = Somebody is watching.
+zh-Hans = 有人正在观看。
+es = Alguien está mirando.
+pt-BR = Alguém está assistindo.
+fr = Quelqu'un regarde.
+de = Jemand schaut zu.
+ja = 誰かが視聴しています。
+it = Qualcuno sta guardando.
+vi = Có người đang xem.
+ko = 누군가 보고 있습니다.
+ru = Кто-то смотрит.
+
+[screenshare.news_left]
+note = A pop-up when a browser stops watching. Short.
+en = A viewer left.
+zh-Hans = 有人离开了。
+es = Alguien dejó de mirar.
+pt-BR = Alguém saiu.
+fr = Quelqu'un est parti.
+de = Jemand schaut nicht mehr zu.
+ja = 視聴者が退出しました。
+it = Qualcuno ha smesso di guardare.
+vi = Một người đã rời đi.
+ko = 시청자가 나갔습니다.
+ru = Зритель отключился.
+
+[screenshare.news_stopped]
+note = A pop-up when the share ended by itself: the network changed or went. Short.
+en = Sharing stopped.
+zh-Hans = 共享已停止。
+es = Se dejó de compartir.
+pt-BR = O compartilhamento parou.
+fr = Le partage s'est arrêté.
+de = Die Freigabe wurde beendet.
+ja = 共有が停止しました。
+it = Condivisione interrotta.
+vi = Đã dừng chia sẻ.
+ko = 공유가 중지되었습니다.
+ru = Показ остановлен.
+
+[screenshare.news_smaller]
+note = A pop-up when ZyperOS made the shared picture smaller by itself, because whole ones were not ready in time. "it" is the shared picture. Short.
+en = Smaller picture, to keep it smooth.
+zh-Hans = 已缩小画面，以保证流畅。
+es = Imagen más pequeña, para que vaya fluida.
+pt-BR = Imagem menor, para continuar fluida.
+fr = Image plus petite, pour rester fluide.
+de = Kleineres Bild, damit es flüssig bleibt.
+ja = 快適に保つため、画面を小さくしました。
+it = Immagine più piccola, per mantenerla fluida.
+vi = Đã thu nhỏ hình cho mượt.
+ko = 부드럽도록 화면을 줄였습니다.
+ru = Картинка уменьшена ради плавности.
+
+[screenshare.news_new_code]
+note = A pop-up after five wrong codes: the screen shows a new code. Short.
+en = 5 wrong codes. This is a new code.
+zh-Hans = 代码输错 5 次。已换新代码。
+es = 5 códigos incorrectos. Hay un código nuevo.
+pt-BR = 5 códigos incorretos. Há um código novo.
+fr = 5 codes incorrects. Voici un nouveau code.
+de = 5 falsche Codes. Es gibt einen neuen Code.
+ja = コードを 5 回間違えました。新しいコードです。
+it = 5 codici errati. Ecco un nuovo codice.
+vi = Sai mã 5 lần. Đây là mã mới.
+ko = 코드를 5번 틀렸습니다. 새 코드입니다.
+ru = 5 неверных кодов. Это новый код.
+
+[screenshare.news_pin_off]
+note = A pop-up after that happened three times: no code is taken for this share any more, the QR code still works. Short.
+en = Too many wrong codes. Only the QR code works now.
+zh-Hans = 代码错误次数过多。现在只能扫码。
+es = Demasiados códigos incorrectos. Ahora solo funciona el código QR.
+pt-BR = Muitos códigos incorretos. Agora só o código QR funciona.
+fr = Trop de codes incorrects. Seul le code QR fonctionne.
+de = Zu viele falsche Codes. Jetzt geht nur noch der QR-Code.
+ja = コードの誤りが多すぎます。QR コードのみ使えます。
+it = Troppi codici errati. Ora funziona solo il codice QR.
+vi = Sai mã quá nhiều lần. Giờ chỉ dùng được mã QR.
+ko = 코드를 너무 많이 틀렸습니다. 이제 QR 코드만 됩니다.
+ru = Много неверных кодов. Работает только QR-код.
+
+[screenshare.where_sub]
+note = The line under the title "Share Screen" on the page that lists where the handheld's screen can be shown: a phone or computer, and each TV found on the Wi-Fi. A question to the player.
+en = Where do you want to see this handheld?
+zh-Hans = 想在哪里观看这台掌机的画面？
+es = ¿Dónde quieres ver esta consola?
+pt-BR = Onde você quer ver este console?
+fr = Où voulez-vous voir cette console ?
+de = Wo möchtest du diese Konsole sehen?
+ja = 本体の画面をどこで見ますか？
+it = Dove vuoi vedere questa console?
+vi = Bạn muốn xem máy này ở đâu?
+ko = 이 기기 화면을 어디에서 볼까요?
+ru = Где вы хотите видеть эту консоль?
+
+[screenshare.where_phone]
+note = First entry of that list: a phone or a computer watches in its browser. A name, Title Case.
+en = Phone or Computer
+zh-Hans = 手机或电脑
+es = Celular o computadora
+pt-BR = Celular ou computador
+fr = Téléphone ou ordinateur
+de = Handy oder Computer
+ja = スマホかパソコン
+it = Telefono o computer
+vi = Điện thoại hoặc máy tính
+ko = 휴대폰 또는 컴퓨터
+ru = Телефон или компьютер
+
+[screenshare.where_phone_line]
+note = The line under "Phone or Computer": how such a device gets in (it scans a QR code, or its owner types an address). Short, no full stop.
+en = Scan a code, or type an address
+zh-Hans = 扫码，或输入地址
+es = Escanea o escribe la dirección
+pt-BR = Escaneie ou digite o endereço
+fr = Scannez ou saisissez l'adresse
+de = Code scannen oder Adresse eingeben
+ja = スキャン、またはアドレスを入力
+it = Scansiona o digita l'indirizzo
+vi = Quét mã, hoặc nhập địa chỉ
+ko = 코드를 스캔하거나 주소 입력
+ru = Сканируйте код или введите адрес
+
+[screenshare.tv_line]
+note = The line under a TV's name in that list. Short, no full stop.
+en = A TV on your Wi-Fi
+zh-Hans = Wi-Fi 上的电视
+es = Una TV en tu Wi-Fi
+pt-BR = Uma TV no seu Wi-Fi
+fr = Une télé sur votre Wi-Fi
+de = Ein Fernseher in deinem WLAN
+ja = Wi-Fi 上のテレビ
+it = Una TV sul tuo Wi-Fi
+vi = TV trong mạng Wi-Fi của bạn
+ko = 내 Wi-Fi에 있는 TV
+ru = Телевизор в вашей сети Wi-Fi
+
+[screenshare.tv_looking]
+note = Under the list while the handheld searches the Wi-Fi for TVs, beside a spinner. Short, no full stop.
+en = Looking for TVs
+zh-Hans = 正在寻找电视
+es = Buscando TV
+pt-BR = Procurando TVs
+fr = Recherche de télés
+de = Suche nach Fernsehern
+ja = テレビを探しています
+it = Cerco TV
+vi = Đang tìm TV
+ko = TV 찾는 중
+ru = Поиск телевизоров
+
+[screenshare.tv_none]
+note = Under the list when the search found no TV. A sentence.
+en = No TV found.
+zh-Hans = 未找到电视。
+es = No se encontró ninguna TV.
+pt-BR = Nenhuma TV encontrada.
+fr = Aucune télé trouvée.
+de = Kein Fernseher gefunden.
+ja = テレビが見つかりません。
+it = Nessuna TV trovata.
+vi = Không tìm thấy TV.
+ko = TV를 찾지 못했습니다.
+ru = Телевизоры не найдены.
+
+[screenshare.tv_none_line]
+note = Second line under "No TV found.": what a TV needs to be found. "It" is the TV. Google Cast is a product's name and stays as it is. A sentence.
+en = It must be on, on this Wi-Fi, and have Google Cast.
+zh-Hans = 电视需要开机，与这台掌机连接同一个 Wi-Fi，并支持 Google Cast。
+es = La TV debe estar encendida, en el mismo Wi-Fi que esta consola y con Google Cast.
+pt-BR = A TV precisa estar ligada, no mesmo Wi-Fi que este console e ter Google Cast.
+fr = La télé doit être allumée, sur le même Wi-Fi que cette console et avoir Google Cast.
+de = Der Fernseher muss an sein, im selben WLAN wie diese Konsole, und Google Cast haben.
+ja = Google Cast 対応のテレビの電源を入れて、本体と同じ Wi-Fi に接続してください。
+it = La TV deve essere accesa, sullo stesso Wi-Fi di questa console e avere Google Cast.
+vi = TV phải đang bật, dùng cùng mạng Wi-Fi với máy này và có Google Cast.
+ko = TV가 켜져 있고, 이 기기와 같은 Wi-Fi에 있으며, Google Cast를 지원해야 합니다.
+ru = Он должен быть включён, в этой сети Wi-Fi и с Google Cast.
+
+[screenshare.tv_asking]
+note = The line under the title while the handheld asks the TV to show its screen, beside a spinner. %s is the TV's name. No full stop.
+en = Asking %s
+zh-Hans = 正在连接 %s
+es = Conectando con %s
+pt-BR = Conectando a %s
+fr = Connexion à %s
+de = Verbindung mit %s wird hergestellt
+ja = %s に接続中
+it = Connessione a %s
+vi = Đang kết nối với %s
+ko = %s에 연결 중
+ru = Запрос к %s
+
+[screenshare.tv_shows]
+note = The line under the title while the TV shows the handheld's screen. %s is the TV's name. No full stop.
+en = %s shows this handheld
+zh-Hans = %s 正在显示这台掌机的画面
+es = %s muestra esta consola
+pt-BR = %s está mostrando este console
+fr = %s affiche cette console
+de = %s zeigt diese Konsole
+ja = %s に本体の画面を表示中
+it = %s mostra questa console
+vi = %s đang hiển thị máy này
+ko = %s에 이 기기 화면 표시 중
+ru = %s показывает эту консоль
+
+[screenshare.tv_slow]
+note = Replaces that line, in the warning color, while the TV is too far behind to play on (a slow network). Two short sentences: what is wrong, and what to do.
+en = The TV is slow now. Play on the handheld.
+zh-Hans = 电视现在跟不上。请看掌机玩。
+es = La TV va lenta ahora. Juega en la consola.
+pt-BR = A TV está lenta agora. Jogue no console.
+fr = La télé est lente. Jouez sur la console.
+de = Der Fernseher ist gerade langsam. Spiel auf der Konsole.
+ja = テレビの表示が遅れています。本体の画面で遊んでください。
+it = La TV ora è lenta. Gioca sulla console.
+vi = TV đang bị chậm. Hãy chơi trên máy.
+ko = 지금 TV가 느립니다. 기기 화면으로 플레이하세요.
+ru = Телевизор отстаёт. Играйте на консоли.
+
+[screenshare.tv_sound]
+note = A row on the page of a share to a TV: where the game's sound plays. A row name, Title Case. Reuse the word the Sound tab of MENU has for "Sound" in each language.
+en = Sound
+zh-Hans = 声音
+es = Sonido
+pt-BR = Som
+fr = Son
+de = Ton
+ja = サウンド
+it = Audio
+vi = Âm thanh
+ko = 소리
+ru = Звук
+
+[screenshare.tv_sound_tv]
+note = That row's first value: the sound plays on the TV only, the handheld's speaker is silent. Very short.
+en = TV
+zh-Hans = 电视
+es = TV
+pt-BR = TV
+fr = Télé
+de = TV
+ja = テレビ
+it = TV
+vi = TV
+ko = TV
+ru = ТВ
+
+[screenshare.tv_sound_tv_all]
+note = That first value on a handheld that cannot tell headphones from its speaker: the sound plays on the TV only, and the handheld is silent, headphones in its jack too. In place of screenshare.tv_sound_tv there. A row's value on a small screen: very short, Title Case in English.
+en = TV, Handheld Silent
+zh-Hans = 电视，掌机静音
+es = TV, consola en silencio
+pt-BR = TV, console mudo
+fr = Télé, console muette
+de = TV, Konsole stumm
+ja = テレビ、本体は無音
+it = TV, console muta
+vi = TV, máy tắt tiếng
+ko = TV, 기기 음소거
+ru = ТВ, консоль молчит
+
+[screenshare.tv_sound_both]
+note = That row's second value: the sound plays on the TV and on the handheld's speaker. Short, Title Case in English.
+en = TV and Handheld
+zh-Hans = 电视和掌机
+es = TV y consola
+pt-BR = TV e console
+fr = Télé et console
+de = TV und Konsole
+ja = テレビと本体
+it = TV e console
+vi = TV và máy
+ko = TV와 기기
+ru = ТВ и консоль
+
+[screenshare.tv_phones]
+note = A row on the same page: opens the code with which phones and computers watch too, at the same time as the TV. A row name, Title Case.
+en = Phones and Computers
+zh-Hans = 手机和电脑
+es = Celulares y computadoras
+pt-BR = Celulares e computadores
+fr = Téléphones et ordinateurs
+de = Handys und Computer
+ja = スマホとパソコン
+it = Telefoni e computer
+vi = Điện thoại và máy tính
+ko = 휴대폰과 컴퓨터
+ru = Телефоны и компьютеры
+
+[screenshare.tv_show_code]
+note = That row's value, and the key's word for it: shows the QR code and the four digits. An action, Title Case, short.
+en = Show Code
+zh-Hans = 显示代码
+es = Ver el código
+pt-BR = Ver o código
+fr = Voir le code
+de = Code zeigen
+ja = コードを表示
+it = Mostra il codice
+vi = Hiện mã
+ko = 코드 보기
+ru = Показать код
+
+[screenshare.tv_cannot]
+note = The line under the title when the picked TV cannot show a handheld's screen (a speaker, or a TV that refused). %s is the TV's name. No full stop.
+en = %s cannot show a handheld's screen
+zh-Hans = %s 无法显示掌机画面
+es = %s no puede mostrar la pantalla de una consola
+pt-BR = %s não consegue mostrar a tela de um console
+fr = %s ne peut pas afficher l'écran d'une console
+de = %s kann keinen Konsolenbildschirm zeigen
+ja = %s はゲーム機の画面を表示できません
+it = %s non può mostrare lo schermo di una console
+vi = %s không hiển thị được màn hình máy
+ko = %s에서는 게임기 화면을 표시할 수 없습니다
+ru = %s не может показать экран консоли
+
+[screenshare.tv_cannot_line]
+note = Under it: what the player can do instead. A sentence.
+en = Try another TV, or share to a phone or a computer.
+zh-Hans = 请换一台电视，或共享到手机或电脑。
+es = Prueba otra TV o comparte con un celular o una computadora.
+pt-BR = Tente outra TV ou compartilhe com um celular ou computador.
+fr = Essayez une autre télé, ou partagez avec un téléphone ou un ordinateur.
+de = Probiere einen anderen Fernseher oder teile mit Handy oder Computer.
+ja = 別のテレビを試すか、スマホやパソコンに共有してください。
+it = Prova un'altra TV, o condividi con un telefono o un computer.
+vi = Hãy thử TV khác, hoặc chia sẻ với điện thoại hay máy tính.
+ko = 다른 TV를 사용하거나 휴대폰이나 컴퓨터에 공유하세요.
+ru = Выберите другой телевизор, телефон или компьютер.
+
+[screenshare.wifi_gone]
+note = The line under the title when the Wi-Fi went away while the screen was shared. No full stop.
+en = The Wi-Fi is gone
+zh-Hans = Wi-Fi 已断开
+es = Se perdió el Wi-Fi
+pt-BR = O Wi-Fi caiu
+fr = Le Wi-Fi a disparu
+de = Das WLAN ist weg
+ja = Wi-Fi が切れました
+it = Il Wi-Fi non c'è più
+vi = Mất Wi-Fi rồi
+ko = Wi-Fi가 끊겼습니다
+ru = Wi-Fi пропал
+
+[screenshare.wifi_gone_line]
+note = Under it: sharing stopped by itself, and how to start it again. Two short sentences.
+en = Sharing stopped. Join the Wi-Fi again and start it again.
+zh-Hans = 共享已停止。请重新连接 Wi-Fi，再开始共享。
+es = Se dejó de compartir. Conéctate de nuevo al Wi-Fi y vuelve a empezar.
+pt-BR = O compartilhamento parou. Conecte-se de novo ao Wi-Fi e inicie outra vez.
+fr = Le partage s'est arrêté. Reconnectez-vous au Wi-Fi et relancez-le.
+de = Die Freigabe wurde beendet. Verbinde dich wieder mit dem WLAN und starte sie neu.
+ja = 共有が停止しました。Wi-Fi に接続し直して、もう一度開始してください。
+it = Condivisione interrotta. Ricollegati al Wi-Fi e riavviala.
+vi = Đã dừng chia sẻ. Hãy kết nối lại Wi-Fi rồi bắt đầu lại.
+ko = 공유가 중지되었습니다. Wi-Fi에 다시 연결한 뒤 새로 시작하세요.
+ru = Показ остановлен. Подключитесь к Wi-Fi и начните снова.
+
+[screenshare.tv_taken]
+note = The line under the title when somebody started something else on the TV (with its remote, or from another device). %s is the TV's name. No full stop.
+en = %s shows something else now
+zh-Hans = %s 现在在显示别的内容
+es = %s ahora muestra otra cosa
+pt-BR = %s agora está mostrando outra coisa
+fr = %s affiche maintenant autre chose
+de = %s zeigt jetzt etwas anderes
+ja = %s は別の内容を表示しています
+it = %s ora mostra altro
+vi = %s đang hiển thị nội dung khác
+ko = %s에 지금 다른 화면이 나옵니다
+ru = %s теперь показывает другое
+
+[screenshare.tv_gone]
+note = The line under the title when the TV stopped answering (turned off, or left the Wi-Fi). %s is the TV's name. No full stop.
+en = %s does not answer
+zh-Hans = %s 没有响应
+es = %s no responde
+pt-BR = %s não responde
+fr = %s ne répond pas
+de = %s antwortet nicht
+ja = %s が応答しません
+it = %s non risponde
+vi = %s không phản hồi
+ko = %s 응답 없음
+ru = %s не отвечает
+
+[screenshare.tv_gone_line]
+note = Under either of those two: sharing stopped. One or two short sentences.
+en = Sharing stopped. Check that the TV is on.
+zh-Hans = 共享已停止。请检查电视是否已开机。
+es = Se dejó de compartir. Revisa que la TV esté encendida.
+pt-BR = O compartilhamento parou. Veja se a TV está ligada.
+fr = Le partage s'est arrêté. Vérifiez que la télé est allumée.
+de = Die Freigabe wurde beendet. Prüfe, ob der Fernseher an ist.
+ja = 共有が停止しました。テレビの電源を確認してください。
+it = Condivisione interrotta. Controlla che la TV sia accesa.
+vi = Đã dừng chia sẻ. Hãy kiểm tra xem TV đã bật chưa.
+ko = 공유가 중지되었습니다. TV가 켜져 있는지 확인하세요.
+ru = Показ остановлен. Проверьте, что телевизор включён.
+
+[screenshare.news_tv_on]
+note = A pop-up when a TV starts to show the handheld, with no name of the TV in it (a name is private); its heading is screenshare.row. A sentence, short.
+en = Your screen is on the TV.
+zh-Hans = 屏幕已显示在电视上。
+es = Tu pantalla está en la TV.
+pt-BR = Sua tela está na TV.
+fr = Votre écran est sur la télé.
+de = Dein Bildschirm ist auf dem Fernseher.
+ja = 画面がテレビに映っています。
+it = Il tuo schermo è sulla TV.
+vi = Màn hình đang hiện trên TV.
+ko = 화면이 TV에 나오고 있어요.
+ru = Ваш экран на телевизоре.
+
+[screenshare.news_tv_stopped]
+note = A pop-up when a share to a TV ended by itself while the player was in a game. A sentence.
+en = Sharing to the TV stopped.
+zh-Hans = 已停止共享到电视。
+es = Se dejó de compartir con la TV.
+pt-BR = O compartilhamento com a TV parou.
+fr = Le partage vers la télé s'est arrêté.
+de = Die Freigabe an den Fernseher wurde beendet.
+ja = テレビへの共有が停止しました。
+it = Condivisione con la TV interrotta.
+vi = Đã dừng chia sẻ với TV.
+ko = TV 공유가 중지되었습니다.
+ru = Показ на телевизоре остановлен.
+
+[screenshare.news_wifi_gone]
+note = A pop-up when the Wi-Fi went away and the share ended, while the player was in a game. Two short sentences.
+en = Wi-Fi is gone. Sharing stopped.
+zh-Hans = Wi-Fi 已断开。共享已停止。
+es = Se perdió el Wi-Fi. Se dejó de compartir.
+pt-BR = O Wi-Fi caiu. O compartilhamento parou.
+fr = Le Wi-Fi a disparu. Le partage s'est arrêté.
+de = Das WLAN ist weg. Die Freigabe wurde beendet.
+ja = Wi-Fi が切れました。共有が停止しました。
+it = Il Wi-Fi non c'è più. Condivisione interrotta.
+vi = Mất Wi-Fi rồi. Đã dừng chia sẻ.
+ko = Wi-Fi가 끊겼습니다. 공유가 중지되었습니다.
+ru = Wi-Fi пропал. Показ остановлен.
+
+[screenshare.key_share]
+note = The key legend's word for A on the list of places: starts sharing to the picked one. One word, Title Case.
+en = Share
+zh-Hans = 共享
+es = Compartir
+pt-BR = Compartilhar
+fr = Partager
+de = Teilen
+ja = 共有
+it = Condividi
+vi = Chia sẻ
+ko = 공유
+ru = Показать
+
+[screenshare.tv_headset]
+note = Replaces the line under the title, in the warning color, while a TV shows the handheld and a Bluetooth headset has the handheld's sound: the TV then plays no sound. Two short sentences.
+en = The sound is on the Bluetooth headset. The TV is silent.
+zh-Hans = 声音在蓝牙耳机里。电视静音。
+es = El sonido va al audífono Bluetooth. La TV está en silencio.
+pt-BR = O som está no fone Bluetooth. A TV está muda.
+fr = Le son est sur le casque Bluetooth. La télé est muette.
+de = Der Ton ist im Bluetooth-Kopfhörer. Der Fernseher ist stumm.
+ja = 音は Bluetooth ヘッドセットから出ます。テレビは無音です。
+it = L'audio è nell'auricolare Bluetooth. La TV è muta.
+vi = Âm thanh đang ở tai nghe Bluetooth. TV không có tiếng.
+ko = 소리는 Bluetooth 헤드셋에서 납니다. TV는 무음입니다.
+ru = Звук в Bluetooth-наушниках. Телевизор молчит.
+
+[screenshare.tv_no_sound]
+note = Replaces the line under the title, in the warning color, while a TV shows the handheld's picture and plays no sound (the TV takes none). Two short sentences.
+en = The TV plays no sound. Listen on the handheld.
+zh-Hans = 电视没有声音。请在掌机上听。
+es = La TV no tiene sonido. Escucha en la consola.
+pt-BR = A TV está sem som. Ouça no console.
+fr = La télé n'a pas de son. Écoutez sur la console.
+de = Der Fernseher hat keinen Ton. Hör auf der Konsole.
+ja = テレビから音が出ません。本体で聞いてください。
+it = La TV non ha audio. Ascolta sulla console.
+vi = TV không phát tiếng. Hãy nghe trên máy.
+ko = TV에서 소리가 나지 않습니다. 기기에서 들으세요.
+ru = Телевизор без звука. Слушайте на консоли.
+
+[screenshare.news_no_picture]
+note = A pop-up on the handheld when Share Screen was started, a viewer came, and the handheld could not give its own picture: the share ends. A fault of the handheld's side, not of the viewer's. Two short sentences.
+en = This handheld's screen could not be read. Sharing stopped.
+zh-Hans = 无法读取这台掌机的画面。共享已停止。
+es = No se pudo leer la pantalla de esta consola. Se dejó de compartir.
+pt-BR = Não foi possível ler a tela deste console. O compartilhamento parou.
+fr = Écran de cette console illisible. Le partage s'est arrêté.
+de = Bildschirm dieser Konsole nicht lesbar. Die Freigabe wurde beendet.
+ja = 本体の画面を読み取れませんでした。共有が停止しました。
+it = Schermo di questa console illeggibile. Condivisione interrotta.
+vi = Không đọc được màn hình máy này. Đã dừng chia sẻ.
+ko = 이 기기 화면을 읽지 못했습니다. 공유가 중지되었습니다.
+ru = Не удалось считать экран консоли. Показ остановлен.
+
+[screenshare.news_port]
+note = A pop-up as a port starts while the screen is shared, on a handheld where a share cannot go on over a port: the share ends first, because nothing could show there that the screen is shared. "Ports" is the shelf's name. Two short sentences.
+en = Sharing stopped. Ports cannot be shared yet.
+zh-Hans = 共享已停止。移植游戏暂时无法共享。
+es = Se dejó de compartir. Los ports aún no se pueden compartir.
+pt-BR = O compartilhamento parou. Ainda não dá para compartilhar ports.
+fr = Le partage s'est arrêté. Les portages ne se partagent pas encore.
+de = Die Freigabe wurde beendet. Ports lassen sich noch nicht teilen.
+ja = 共有が停止しました。移植ゲームはまだ共有できません。
+it = Condivisione interrotta. I port non si possono ancora condividere.
+vi = Đã dừng chia sẻ. Chưa thể chia sẻ các bản port.
+ko = 공유가 중지되었습니다. 포트는 아직 공유할 수 없습니다.
+ru = Показ остановлен. Порты пока нельзя показывать.
+
+[screenshare.card_port]
+note = On a card that whoever watches the screen live sees in their browser, under hotkeys.rec_card_head and Zyper, and alone where Zyper is off: the player opened a port ("Ports" is the shelf's name) whose picture the handheld cannot share. screenshare.card_port_back stands below it, on a line of its own. Calm, not an error. One line, at most 34 letters (17 in Chinese, Japanese and Korean).
+en = This port can't be shown.
+zh-Hans = 无法显示这个移植游戏。
+es = Este port no se puede ver.
+pt-BR = Não dá para mostrar este port.
+fr = Ce portage ne s'affiche pas.
+de = Dieser Port ist nicht zu sehen.
+ja = この移植ゲームは映せません。
+it = Questo port non si può mostrare.
+vi = Không hiển thị được bản port này.
+ko = 이 포트는 표시할 수 없습니다.
+ru = Этот порт показать нельзя.
+
+[screenshare.card_port_back]
+note = The second line of that card, below screenshare.card_port: after the port the live picture comes back by itself. One line, at most 34 letters (17 in Chinese, Japanese and Korean).
+en = The picture comes back after it.
+zh-Hans = 结束后画面会恢复。
+es = La imagen vuelve después.
+pt-BR = A imagem volta depois.
+fr = L'image reviendra après.
+de = Das Bild kommt danach.
+ja = 元の画面は終了後に戻ります。
+it = L'immagine torna dopo.
+vi = Hình sẽ trở lại sau đó.
+ko = 끝나면 다시 보입니다.
+ru = Картинка вернётся после него.
+
+[screenshare.busy_recording]
+note = Shown when the player presses A on Share Screen while a video of the screen is being recorded: the two do not run together. The same press again within eight seconds stops the recording, which is saved, and shares the screen. Two short sentences.
+en = You are recording. Press A again to stop and share.
+zh-Hans = 正在录像。再按一次 A 停止录像并共享屏幕。
+es = Estás grabando. Pulsa A otra vez para dejar de grabar y compartir.
+pt-BR = Você está gravando. Aperte A de novo para parar e compartilhar.
+fr = Vous enregistrez. Appuyez encore sur A pour arrêter et partager.
+de = Du nimmst auf. Drücke erneut A, um zu stoppen und zu teilen.
+ja = 録画中です。もう一度 A を押すと停止して共有します。
+it = Stai registrando. Premi ancora A per fermare e condividere.
+vi = Đang ghi. Nhấn A lần nữa để dừng ghi và chia sẻ màn hình.
+ko = 녹화 중이에요. A를 다시 누르면 중지하고 공유해요.
+ru = Идёт запись. Нажмите A ещё раз, чтобы остановить её и начать показ.

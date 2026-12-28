@@ -7,6 +7,9 @@
 # a test card").
 setenv kernel_addr_r 0x02200000
 setenv zy_root /dev/mmcblk0p
+# When neither slot starts (board/zyperos/start-refused.cmd): off, as
+# board/px2/boot-prelude.cmd says
+setenv zy_off 'mw.l ff18001c 7f; mw.l ff180000 9; echo boot: off; mw.l ff180100 21f440; mw.l ff180000 1; mw.l ff180010 3; md.l ff18001c 1; md.l ff18001c 1; md.l ff18001c 1; mw.l ff180000 11'
 setenv zy_dtb rk3326-gameconsole-r36s-zyperos.dtb
 # ROCKNIX's way for the R36S's other panels: an overlay on the boot
 # partition, applied over the device tree when it is there
@@ -24,11 +27,24 @@ setenv zy_ovl_addr 0x0a200000
 setenv zy_args "rootfstype=squashfs ro rootwait console=ttyS2,1500000 console=tty1 panic=10 loglevel=7 watchdog.open_timeout=60"
 # The tester's own settings, KEY=VALUE lines (zy_dtb=, zy_overlay=,
 # zy_args=), read over the ones above. Loaded where the kernel goes next,
-# as nothing else is there yet. zy_handheld (below) is the card's alone:
-# emptied first, so only a line on the card names a handheld.
+# as nothing else is there yet. -r: with the line ends of Windows too, whose
+# mark would else stay at the end of each word. U-Boot takes those marks out
+# in place and leaves as many old bytes behind the text, which a last line
+# without a line end would then get: so one is written behind the file first.
+# zy_handheld (below) is the card's alone: emptied first, so only a line on
+# the card names a handheld.
 setenv zy_handheld
+# zy_board_id, the board ZyperOS Installer made the card for, is the card's
+# alone too (boot-slots.cmd passes it on for MENU > Help > Report a Bug,
+# and zy_own_board below reads it)
+setenv zy_board_id
+# zy_start=plain, below: the card's alone too
+setenv zy_start
 if load ${devtype} ${devnum}:${distro_bootpart} ${kernel_addr_r} /r36s-boot.txt; then
-	env import -t ${kernel_addr_r} ${filesize}
+	setexpr zy_end ${kernel_addr_r} + ${filesize}
+	mw.b ${zy_end} 0a
+	setexpr zy_end ${filesize} + 1
+	env import -t -r ${kernel_addr_r} ${zy_end}
 fi
 # The PX30's own resets (its watchdog, its thermal cut-off) restart the RK817
 # too, the Pixel 2's zypmicrst (board/px2/boot-prelude.cmd says why, and
@@ -101,7 +117,27 @@ setenv zy_panel_default 4
 # (boot-slots.cmd): board-r36xx.dtbo powers the R36XX's own Wi-Fi chip
 # (docs/devices/r36s.md, "The R36XX"), board-rgb20s.dtbo gives the
 # Powkiddy RGB20S's GPIO0_B7 to its rumble motor, not to the OTG port's 5 V
-# ("The Powkiddy RGB20S"). Read from r36s-boot.txt above.
+# ("The Powkiddy RGB20S"), and board-motor.dtbo does the same for an R36S
+# whose owner added a motor on that line ("An R36S with a motor added");
+# board-r46h.dtbo and board-r46hv22.dtbo give the R46H's motor to its
+# joypad, and the V22's battery its numbers ("The R46H"). Read from
+# r36s-boot.txt above.
+# zy_own_board: the parts a board always has, by the id the card names it
+# with (zy_board_id), overlays/board-ID.dtbo as above, laid before zy_board's,
+# so a motor added to the board (zy_board=motor) keeps both. The R36S-V30's
+# Wi-Fi chip is powered by the RK817's LDO9 (board-v30.dtbo;
+# docs/devices/r36s.md, "The R36S-V30's Wi-Fi").
+setenv zy_own_board
+if test "${zy_board_id}" = "v30"; then
+	setenv zy_own_board v30
+fi
+# zy_light=ID: the colour of a genuine board's light with its line low,
+# overlays/light-ID.dtbo (green or blue), laid after zy_board's
+# (boot-slots.cmd). The light is one GPIO, red high and green or blue low
+# by the board, which nothing on it tells; the R36S tree names both, and
+# ZyperOS Installer writes the line for a board whose colour is known
+# (docs/devices/r36s.md, "Its colour at rest"), so MENU > LED Lights'
+# Color names the colour the light shows.
 # zy_clone=ID: a clone board (docs/devices/r36s.md, "Clones"), its buttons,
 # sticks and power rails on other pins than the genuine R36S's. Its device
 # tree is ZyperOS's clone tree (rk3326-gameconsole-r36s-clone-zyperos.dts,
@@ -112,8 +148,10 @@ setenv zy_panel_default 4
 # writes it from its Clone boards list. Last, so a clone never gets the
 # genuine R36S's panel default: on the clone tree a genuine panel's overlay
 # drives the wrong reset line, and no genuine board's overlay, made for the
-# genuine tree. Nor a carried handheld (zy_handheld): each is a genuine R36S
-# board's, and the clone tree is none of theirs.
+# genuine tree. Nor the card's zy_handheld=, for a genuine R36S board's
+# handheld: a clone board that is a carried handheld's own names it by its
+# zy_clone= alone, as a panel does above. ultrax is the R36 Ultra X's board,
+# in no other case.
 #
 # And its sound follows its headphone jack (zyaudio=JACK, package/
 # jackswitch), where the genuine R36S's is held at HP (etc/default/
@@ -128,8 +166,58 @@ if test -n "${zy_clone}"; then
 	setenv zy_overlay overlays/clone-${zy_clone}.dtbo
 	setenv zy_panel_default
 	setenv zy_board
+	setenv zy_own_board
+	setenv zy_light
 	setenv zy_handheld
+	if test "${zy_clone}" = "ultrax"; then
+		setenv zy_handheld r36ultrax
+	fi
 	if test -z "${zy_audio}"; then
 		setenv zy_audio JACK
 	fi
+fi
+# zy_start=plain: no fast start on this card (package/zystart's gate.h reads
+# zyperos.start=plain), for a board whose picture or start is not right with
+# it. That word alone: with anything else, and with no line, the start goes by
+# its own rules as ever. Behind zy_args, which the card may have set too.
+if test "${zy_start}" = "plain"; then
+	setenv zy_args "${zy_args} zyperos.start=plain"
+fi
+# A board printed Y3506 (the R36S "Soy Sauce"), by its zy_clone=: its own
+# tree, rk3326-gameconsole-r36s-y3506-zyperos.dts, with its board's overlay
+# as above. Its buttons, sticks, RK817 interrupt and rails are neither the
+# genuine R36S's nor the clone tree's (the tree's dts says where each is).
+# One line per Y3506 board the installer lists (scripts/r36s-clone-check.py
+# holds that each has its line).
+if test "${zy_clone}" = "ss2551"; then
+	setenv zy_dtb rk3326-gameconsole-r36s-y3506-zyperos.dtb
+fi
+if test "${zy_clone}" = "ss2601"; then
+	setenv zy_dtb rk3326-gameconsole-r36s-y3506-zyperos.dtb
+fi
+if test "${zy_clone}" = "ssp1"; then
+	setenv zy_dtb rk3326-gameconsole-r36s-y3506-zyperos.dtb
+fi
+if test "${zy_clone}" = "ssp2"; then
+	setenv zy_dtb rk3326-gameconsole-r36s-y3506-zyperos.dtb
+fi
+if test "${zy_clone}" = "ssp4"; then
+	setenv zy_dtb rk3326-gameconsole-r36s-y3506-zyperos.dtb
+fi
+if test "${zy_clone}" = "ss2548"; then
+	setenv zy_dtb rk3326-gameconsole-r36s-y3506-zyperos.dtb
+fi
+if test "${zy_clone}" = "ssv06"; then
+	setenv zy_dtb rk3326-gameconsole-r36s-y3506-zyperos.dtb
+fi
+# And a Y3506's USB port follows its ID pin (zyusbrole=pin, package/usbrole),
+# where every other R36S board's is a host for good (etc/default/usbrole,
+# ROLE=host): the Y3506 charges through the RK817 on that port, and the
+# RK817's own 5 V on it, a host's, stops the charge (a Y3506_V04 2548 on
+# 1.1.2-rc.3: Charging, then not charging 60 ms after the port's 5 V came
+# on). Its stock firmware turns that 5 V on only for the PHY's USB-HOST
+# (the ID pin), as the Pixel 2 does, and its PHY reads that pin (ID high
+# with nothing in; the genuine R36S's always reads grounded).
+if test "${zy_dtb}" = "rk3326-gameconsole-r36s-y3506-zyperos.dtb"; then
+	setenv zy_args "${zy_args} zyusbrole=pin"
 fi

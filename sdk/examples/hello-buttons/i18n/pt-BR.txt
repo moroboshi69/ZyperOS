@@ -1,0 +1,10 @@
+# Hello Buttons em português do Brasil.
+presses = Toques
+count = Contar
+reset = Zerar
+reset.heading = Zerar contagem
+reset.words = Voltar a contagem de toques para 0? Isso não pode ser desfeito.
+cancel = Cancelar
+name.heading = Seu Nome
+hello = Olá
+saved = Nome salvo

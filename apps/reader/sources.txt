@@ -1,0 +1,8 @@
+# What the pack carries that is not in this repository: files too large to
+# keep in its history for good. tools/sources.sh fetches each when the pack
+# is made, into its place under this folder (which git ignores), and holds
+# it to its size and its SHA-256: the sum decides, and a file that is not
+# there or is another file stops the pack. A line: PATH SIZE SHA256 URL.
+# Each one's license and where it is from: licenses/.
+data/faces/NotoSansJP-Regular.otf 4533028 dff723ba59d57d136764a04b9b2d03205544f7cd785a711442d6d2d085ac5073 https://raw.githubusercontent.com/notofonts/noto-cjk/Sans2.004/Sans/SubsetOTF/JP/NotoSansJP-Regular.otf
+data/faces/NotoSansSC-Regular.otf 8331336 faa6c9df652116dde789d351359f3d7e5d2285a2b2a1f04a2d7244df706d5ea9 https://raw.githubusercontent.com/notofonts/noto-cjk/Sans2.004/Sans/SubsetOTF/SC/NotoSansSC-Regular.otf

@@ -121,7 +121,7 @@ static int standin(int argc, char **argv)
 	char line[2048], url[1024] = "", out[1024];
 	int pairs = 0;
 
-	if (!log || argc != 3 || strcmp(argv[1], "-K") || !(cfg = fopen(argv[2], "r"))) return 99;
+	if (!log || argc != 3 || strcmp(argv[1], "-qK") || !(cfg = fopen(argv[2], "r"))) return 99;
 	fputs("call\n", log);
 	fflush(log);
 	/* Held until the check lets go, or 20 s, so a launcher that waits for the
@@ -501,7 +501,7 @@ int main(int argc, char **argv)
 	SDL_Surface *target;
 	SDL_Renderer *r;
 
-	if (argc == 3 && !strcmp(argv[1], "-K")) return standin(argc, argv);
+	if (argc == 3 && !strcmp(argv[1], "-qK")) return standin(argc, argv);
 
 	if (!realpath(argv[0], g_self)) snprintf(g_self, sizeof g_self, "%s", argv[0]);
 	setenv("SDL_VIDEODRIVER", "dummy", 1);

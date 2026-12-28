@@ -99,7 +99,6 @@ check says so and fails, as a check that cannot run is not a pass.
 """
 import argparse
 import base64
-import contextlib
 import http.server
 import importlib.util
 import json
@@ -129,23 +128,6 @@ def check(ok, what):
     print(('  ok: ' if ok else '  FAIL: ') + what, flush=True)
     if not ok:
         failures += 1
-
-
-@contextlib.contextmanager
-def scratch(prefix):
-    """A temp folder, removed afterwards however long Chrome takes to let go:
-    its helper processes can still write into the profile here for a moment
-    after the browser has exited, and TemporaryDirectory's removal then
-    failed the check (seen under make check's parallel run, 2026-11-06)"""
-    path = tempfile.mkdtemp(prefix=prefix)
-    try:
-        yield path
-    finally:
-        for _ in range(50):
-            shutil.rmtree(path, ignore_errors=True)
-            if not os.path.exists(path):
-                break
-            time.sleep(0.1)
 
 
 class Page:
@@ -192,25 +174,13 @@ class Page:
         self.dt.call('Emulation.setEmulatedMedia', features=[{'name': 'prefers-reduced-motion', 'value': 'reduce'}])
 
     def js(self, expr):
-        r = self.dt.call('Runtime.evaluate', expression=expr, returnByValue=True, awaitPromise=True)
-        if 'exceptionDetails' in r:
-            raise RuntimeError(f'{expr[:60]}...: {r["exceptionDetails"]}')
-        return r.get('result', {}).get('value')
+        return self.dt.js(expr)
 
     def until(self, expr, seconds=30):
-        """expr again until it holds, at most `seconds`, and once more at the
-        end: it returns as soon as it holds, so the ceiling is only how long
-        a loaded machine may take, never a guess at how long a step takes"""
-        end = time.time() + seconds
-        while time.time() < end:
-            if self.js(expr):
-                return True
-            time.sleep(0.1)
-        return bool(self.js(expr))
+        return self.dt.until(expr, seconds)
 
     def close(self):
-        self.browser.terminate()
-        self.browser.wait()
+        rs.end_chrome(self.browser, self.profile)
 
 
 class Server:
@@ -343,6 +313,28 @@ WATCH_ASKS = """(() => {
 ASKED = "!!window.__asks && __asks.made > 0 && __asks.done === __asks.made"
 
 
+def waits(page):
+    """The wait itself, on the empty page (DevTools.until in
+    tools/readme-shots.py, which check-mesh-page and check-play use too): an
+    element that comes 300 ms after the first question for it is waited for,
+    one that never comes is raised with the page's words, and what is only
+    not so is no error"""
+    def ask(expr, seconds):
+        try:
+            return page.until(expr, seconds), ''
+        except rs.PageError as e:
+            return None, str(e)
+
+    came, said = ask("""(window.__late = window.__late || setTimeout(() => document.body.append(
+        Object.assign(document.createElement('p'), { id: 'late' })), 300),
+        !document.getElementById('late').hidden)""", 30)
+    check(came is True, f'an element that is not there yet is waited for: {said or came}')
+    came, said = ask("!document.getElementById('never').hidden", 0.3)
+    check(came is None and 'TypeError' in said, f'one that never comes is raised, with the reason: {said or came}')
+    came, said = ask('1 > 2', 0.3)
+    check(came is False, f'and what does not hold is no error: {said or came}')
+
+
 def fresh(page, url):
     """A new page at url: by way of about:blank, waited for, or Chrome holds
     the second navigation behind the first. An upload the page is in the middle
@@ -364,7 +356,7 @@ def signed_in(page, server, path='roms'):
 
 # EmulationStation's layouts beside ZyperOS's own (DESIGN.md 11.40), with
 # pictures a browser draws: the shelf's own pixel art and a photo
-ES_PNG = ROOT / 'res/system-icons/NDS.png'
+ES_PNG = ROOT / 'design/systems/system-icons/NDS.png'
 ES_JPG = ROOT / 'res/readme/zyper-photo.jpg'
 ES_LIST = '''<?xml version="1.0"?>
 <gameList>
@@ -527,6 +519,111 @@ class Downloads:
         self.httpd.server_close()
 
 
+class Board:
+    """The Board's tickets on another address than the page's, as
+    zyperos.com is: a POST of a .tar.gz to /board/tickets answers 201 and a
+    ticket, with the CORS answer the real one gives (portal/src/tickets.js),
+    its preflight too; `status` another answer (429, the limit). GET
+    /board/r is the form the new tab opens."""
+
+    def __init__(self):
+        board = self
+        self.got, self.status, self.preflight = None, 201, False
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def cors(h):
+                h.send_header('Access-Control-Allow-Origin', '*')
+                h.send_header('Access-Control-Allow-Methods', 'POST')
+                h.send_header('Access-Control-Allow-Headers', 'Content-Type')
+
+            def do_OPTIONS(h):
+                board.preflight = True
+                h.send_response(204)
+                h.cors()
+                h.send_header('Content-Length', '0')
+                h.end_headers()
+
+            def do_POST(h):
+                n = int(h.headers.get('Content-Length') or 0)
+                data = h.rfile.read(n)
+                body = b'abcdefghjk\n' if board.status == 201 else b'Too many logs from here. Try again later.\n'
+                if board.status == 201:
+                    board.got = data
+                h.send_response(board.status)
+                h.cors()
+                h.send_header('Content-Type', 'text/plain; charset=utf-8')
+                h.send_header('Content-Length', str(len(body)))
+                h.end_headers()
+                h.wfile.write(body)
+
+            def do_GET(h):
+                body = b'<!doctype html><title>Board</title>form'
+                h.send_response(200)
+                h.send_header('Content-Type', 'text/html')
+                h.send_header('Content-Length', str(len(body)))
+                h.end_headers()
+                h.wfile.write(body)
+
+            def log_message(h, *args):
+                pass
+
+        self.httpd = http.server.ThreadingHTTPServer(('127.0.0.1', 0), Handler)
+        self.origin = f'http://127.0.0.1:{self.httpd.server_address[1]}'
+        threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
+
+    def close(self):
+        self.httpd.shutdown()
+        self.httpd.server_close()
+
+
+def report_logs(page, card, web):
+    """Report a Bug's logs, saved on the card with no way out
+    (src/reportsend.h): over the folders, sent to the Board through this
+    computer, the form opened with their ticket, the card's copy gone"""
+    print("Report a Bug's logs on the card, sent through the computer:")
+    board = Board()
+    pack, link = card / 'ZyperOS/logs/zyperos-logs.tar.gz', card / '.userdata/pixel2/report-logs.txt'
+    data = bytes([0x1f, 0x8b]) + bytes(range(256)) * 40
+    try:
+        server = Server(card, web, 'usb', 'update=off', 'report=' + board.origin + '/board')
+        check(signed_in(page, server) and page.until("document.getElementById('report').hidden === true"),
+              'with none on the card, nothing of it shows')
+        server.stop()
+        pack.parent.mkdir(parents=True, exist_ok=True)
+        pack.write_bytes(data)
+        link.parent.mkdir(parents=True, exist_ok=True)
+        link.write_text(board.origin + '/board/r?h=pixel2&v=1.1.2&r=K1W\n')
+        server = Server(card, web, 'usb', 'update=off', 'report=' + board.origin + '/board')
+        check(signed_in(page, server) and page.until("!document.getElementById('report').hidden"),
+              'the logs on the card show over the folders')
+        msg = page.js("document.getElementById('reportmsg').textContent")
+        check('10 KB' in msg, f'with their size: {msg}')
+        # The Board's limit first: said, and the logs stay
+        board.status = 429
+        page.js("document.getElementById('reportgo').click()")
+        check(page.until("document.getElementById('reportmsg').textContent === 'Too many reports. Try again later.'") and
+              not page.js("document.getElementById('reportacts').hidden") and pack.exists(),
+              'the limit is said, the buttons come back, the card keeps them')
+        board.status = 201
+        page.js("document.getElementById('reportgo').click()")
+        check(page.until("!document.getElementById('reportopen').hidden", 15), 'the Board took them')
+        check(board.preflight and board.got == data, 'sent as they are on the card, with the CORS preflight')
+        href = page.js("document.getElementById('reportlink').href")
+        check(href == board.origin + '/board/r?h=pixel2&v=1.1.2&r=K1W&t=abcdefghjk', f'the form, with the ticket: {href}')
+        for _ in range(50):
+            if not pack.exists():
+                break
+            time.sleep(0.1)
+        check(not pack.exists() and not link.exists(), 'the card keeps no copy once the Board has them')
+        check(signed_in(page, server) and page.until("document.getElementById('report').hidden === true"),
+              'and, loaded again, the page shows nothing of it')
+        server.stop()
+    finally:
+        board.close()
+        pack.unlink(missing_ok=True)
+        link.unlink(missing_ok=True)
+
+
 # The release list on the Test channel (docs/updates.md, "Channels"): rc.9
 # before rc.10, so only the number decides; a test card, a draft, a kit and
 # a candidate without the list, all newer, passed by
@@ -537,7 +634,7 @@ RELEASE_LIST = [_rel('test/v0.9.0-memtest.1'), _rel('v0.9.0-rc.1', draft=True), 
 
 # ---- the second card ----------------------------------------------------------
 
-LANGS = ('en', 'zh-Hans', 'es', 'pt-BR', 'fr', 'de', 'ja', 'it', 'vi', 'ko')
+LANGS = ('en', 'zh-Hans', 'es', 'pt-BR', 'fr', 'de', 'ja', 'it', 'vi', 'ko', 'ru')
 SHOTS = ROOT / 'build-native/portal-shots'
 
 
@@ -606,6 +703,21 @@ SIDE = """(() => { const id = (x) => document.getElementById(x), shown = (x) => 
         .filter((w) => /^[a-z_]+(\\.[a-z0-9_]+)+$/.test(w)) }; })()"""
 
 
+def room_until(page, expr, seconds=30):
+    """expr holds once the page has drawn the room again, asked as until()
+    asks. The drawing is a step of its own, waited for: it is the page's
+    code, and what it throws, once or always, ends the check"""
+    end = time.time() + seconds
+    while True:
+        late = time.time() >= end
+        page.js('drawRoom()')
+        if page.js(expr):
+            return True
+        if late:
+            return False
+        time.sleep(0.1)
+
+
 def second_card(page, card, web, base):
     """The second card's place, in and out, and in every language (see the
     top); the names the handheld's, by res/strings"""
@@ -657,7 +769,7 @@ def second_card(page, card, web, base):
     card2_state(state, 'absent')
     # The page hears it at its next question: the room, asked again until
     # the handheld's poll has read the state file
-    check(page.until("drawRoom(), roots[1] && roots[1].out === true && document.getElementById('room2').hidden"),
+    check(room_until(page, "roots[1] && roots[1].out === true && document.getElementById('room2').hidden"),
           'the room says it went')
     got = page.js(SIDE)
     check(got['places'][1][1:] == ['i-card-out', True] and got['lines'] == ['System Card: 26.1 GB free of 64.0 GB', None],
@@ -684,8 +796,8 @@ def second_card(page, card, web, base):
 
     print('put back:')
     card2_state(state, 'mounted')
-    check(page.until("drawRoom(), roots[1] && roots[1].out === false && !document.getElementById('room2').hidden && "
-                     "document.getElementById('cardout').hidden && cwd === 'card2' && entries.length === 2"),
+    check(room_until(page, "roots[1] && roots[1].out === false && !document.getElementById('room2').hidden && "
+                           "document.getElementById('cardout').hidden && cwd === 'card2' && entries.length === 2"),
           'the place is in again, its tree and its line with it')
     server.stop()
 
@@ -709,7 +821,7 @@ def second_card(page, card, web, base):
         crumbs = page.js(CRUMBS)
         check(crumbs == crumb, f"{lang}: ROMs's heading: {crumbs}")
         card2_state(state, 'absent')
-        page.until("drawRoom(), roots[1] && roots[1].out === true")
+        room_until(page, "roots[1] && roots[1].out === true")
         page.js("open('card2')")
         page.until("!(document.getElementById('cardout') || { hidden: true }).hidden")
         got = page.js(SIDE)
@@ -718,6 +830,215 @@ def second_card(page, card, web, base):
         shot(page, f'{lang}-card2-out')
         server.stop()
     print(f'  (the pictures: {SHOTS.relative_to(ROOT)}/)')
+
+
+def album(page, card, web):
+    """The page's Album: the pictures by day, a pick, one downloaded as it is
+    and three as a ZIP that opens, and no way out of Album's own folders"""
+    import datetime
+    import io
+    import urllib.error
+    import struct
+    import urllib.request
+    import zipfile
+    import zlib
+
+    def solid(w, h, rgb):
+        """A plain RGB PNG, no Pillow"""
+        def chunk(kind, data):
+            return struct.pack('>I', len(data)) + kind + data + struct.pack('>I', zlib.crc32(kind + data) & 0xffffffff)
+        return (b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', w, h, 8, 2, 0, 0, 0))
+                + chunk(b'IDAT', zlib.compress((b'\0' + bytes(rgb) * w) * h)) + chunk(b'IEND', b''))
+
+    today = datetime.date.today()
+    files = {
+        f'Screenshots/SNES/Alpha (USA) {today} 21.40.05.png': (256, 224, (200, 60, 40)),
+        f'Screenshots/SNES/Bravo (USA) {today - datetime.timedelta(1)} 20.10.00.png': (256, 224, (40, 160, 90)),
+        'Screenshots/ZyperOS/ZyperOS 2025-03-09 10.04.31.png': (640, 480, (30, 30, 40)),
+        'Pictures/trip/Lighthouse.png': (300, 400, (90, 120, 200)),
+    }
+    for f, (w, h, rgb) in files.items():
+        (card / f).parent.mkdir(parents=True, exist_ok=True)
+        (card / f).write_bytes(solid(w, h, rgb))
+    os.utime(card / 'Pictures/trip/Lighthouse.png', (1700000000, 1700000000))
+    (card / 'Pictures/._Lighthouse.png').write_bytes(b'a Mac left this')
+    rec = f'Screenshots/SNES/Alpha (USA) {today - datetime.timedelta(2)} 21.40.05.mp4'
+    (card / rec).write_bytes(b'\0\0\0\x18ftypisom' + bytes(4000))
+    (card / 'Pictures/notes.txt').write_text('no picture')
+    (card / 'Pictures/out.png').symlink_to('/etc/hosts')
+    print('Album on the page:')
+    server = Server(card, web, 'usb', 'update=off', 'album')
+    try:
+        check(signed_in(page, server), 'the page came up past the PIN')
+        check(page.js("[...document.querySelectorAll('#places button')].pop().textContent") == 'Album', 'Album is the last of the places')
+        page.js("document.querySelector('#places button[data-album]').click()")
+        check(page.until("document.querySelectorAll('#albumpage .pic').length === 5", 10), 'its four pictures and a recording, no Mac file, no text file, no link')
+        got = page.js("({ heads: [...document.querySelectorAll('#albumpage h2')].map((h) => h.textContent), "
+                      "first: document.querySelector('#albumpage .pic').dataset.p, hash: location.hash, list: document.getElementById('list').hidden, "
+                      "bar: document.getElementById('albumbar').hidden })")
+        check(got['heads'][:2] == ['Today', 'Yesterday'] and len(got['heads']) == 5 and '2025' in got['heads'][3], f"a heading a day ({got['heads']})")
+        check(got['first'].startswith('Screenshots/SNES/Alpha') and got['hash'] == '#album' and got['list'] and got['bar'], 'the newest first, a place of its own')
+        check(page.until("[...document.querySelectorAll('#albumpage .pic img')].every((i) => i.complete && i.naturalWidth > 1)", 10), 'every picture drawn')
+        shot(page, 'album')
+        page.js("document.querySelectorAll('#albumpage .pic').forEach((b, i) => { if (i < 3) b.click(); })")
+        check(page.js("document.getElementById('albumcount').textContent") == '3 selected' and
+              page.js("document.querySelectorAll('#albumpage .pic[aria-pressed=true]').length") == 3, 'a tap picks')
+        shot(page, 'album-picked', dark=True)
+        page.js("""(() => { window.saved = []; const was = URL.createObjectURL;
+            URL.createObjectURL = (b) => { window.saved.push(b); return was.call(URL, b); };
+            document.getElementById('albumget').click(); })()""")
+        check(page.until("window.saved.length === 1 && document.getElementById('albumbar').hidden", 15), 'Download makes one ZIP and puts the picks down')
+        b64 = page.js("""new Promise((ok) => { const r = new FileReader(); r.onload = () => ok(r.result.split(',')[1]);
+            r.readAsDataURL(window.saved[0]); })""")
+        with zipfile.ZipFile(io.BytesIO(base64.b64decode(b64))) as z:
+            names = z.namelist()
+            check(z.testzip() is None and len(names) == 3 and all(z.read(n) == (card / n).read_bytes() for n in names),
+                  f'which opens, each file to the byte ({names})')
+        cookie = page.js('document.cookie')
+        page.js("document.querySelector('#places button').click()")
+        check(page.until("document.getElementById('albumpage').hidden && !document.getElementById('list').hidden && !document.getElementById('newfolder').hidden", 10),
+              'and a folder again')
+        out = page.js("""Promise.all(['Pictures/out.png', 'Pictures/notes.txt', 'Pictures/../Roms/x.png', '.album/deleted/a.png',
+            'Screenshots/../ZyperOS/zyperos.png', '/etc/hosts.png', 'Roms/NES/.media/x.png', 'Pictures/._Lighthouse.png'].map((p) =>
+            fetch('/api/album/file?p=' + encodeURIComponent(p)).then((r) => r.status)))""")
+        check(all(s in (400, 403, 404) for s in out), f'no file but Album\'s is sent ({out})')
+        got = page.js("fetch('/api/album/file?p=' + encodeURIComponent(" + json.dumps(rec) + ")).then((r) => r.blob().then((b) => [r.status, b.size, b.type]))")
+        check(got == [200, 4012, 'video/mp4'], f'a recording of its list downloads, as a video ({got})')
+        try:
+            code = urllib.request.urlopen(f'{server.origin}/api/album').status
+        except urllib.error.HTTPError as e:
+            code = e.code
+        check(code in (401, 403), f'and nothing without the PIN ({code})')
+    finally:
+        server.stop()
+
+
+def borders(page, card, web):
+    """The page's Borders (src/border_share.h) on a 640x480 screen: what each
+    system has, a picture that does not fit refused on the page and by the
+    handheld with nothing written, one that fits put in, changed and removed,
+    NextUI's shown and never removed"""
+    import struct
+    import urllib.error
+    import zlib
+
+    def png(w, h, level=9):
+        def chunk(kind, data):
+            return struct.pack('>I', len(data)) + kind + data + struct.pack('>I', zlib.crc32(kind + data))
+        rows = b''.join(b'\0' + bytes((x ^ y) & 255 for x in range(w)) for y in range(h))
+        return (b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', w, h, 8, 0, 0, 0, 0)) +
+                chunk(b'IDAT', zlib.compress(rows, level)) + chunk(b'IEND', b''))
+
+    fits, wide, small, big = png(640, 480), png(1280, 720), png(320, 240), png(1280, 960)
+    # One whose size is a whole number of 128 KiB takes the page's trailer
+    raw = png(640, 480, 0)
+    pad = 131072 * (len(raw) // 131072 + 1) - len(raw) - 12
+    even = raw[:-12] + struct.pack('>I', pad) + b'teXt' + bytes(pad) + struct.pack('>I', zlib.crc32(b'teXt' + bytes(pad))) + raw[-12:]
+    (card / 'Overlays/GBC').mkdir(parents=True)
+    (card / 'Overlays/GBC/shell.png').write_bytes(fits)
+    print('Borders on the page:')
+    server = Server(card, web, 'usb', 'update=off', 'album', 'borders')
+    cards = "[...document.querySelectorAll('#borderlist li')]"
+    said = lambda i: page.js(f"{cards}[{i}].querySelector('.said').textContent")
+
+    def drop(i, data, name='mine.png'):
+        page.js(f"""(() => {{ const d = new DataTransfer();
+            d.items.add(new File([Uint8Array.from(atob('{base64.b64encode(data).decode()}'), (c) => c.charCodeAt(0))], '{name}'));
+            {cards}[{i}].dispatchEvent(new DragEvent('drop', {{ bubbles: true, cancelable: true, dataTransfer: d }})); }})()""")
+
+    # The list is drawn anew once the card has the change: the cards of before
+    # carry a mark, so a wait ends on the new ones and not on what stood there
+    mark = lambda: page.js(f"{cards}.forEach((l) => {{ l.dataset.before = '' }})")
+    anew = "document.querySelector('#borderlist li') && !document.querySelector('#borderlist li[data-before]')"
+
+    def files():
+        return sorted(str(p.relative_to(card)) for p in (card / 'Borders').rglob('*') if p.is_file())
+
+    try:
+        check(signed_in(page, server), 'the page came up past the PIN')
+        check(page.js("[...document.querySelectorAll('#places button')].pop().textContent") == 'Borders', 'Borders after Album')
+        page.js("document.querySelector('#places button[data-borders]').click()")
+        check(page.until(f"{cards}.length === 4", 10), 'a screen for each system')
+        got = page.js(f"""({{ names: {cards}.map((l) => l.querySelector('.name').textContent), hash: location.hash,
+            note: document.getElementById('bordernote').textContent, none: {cards}.map((l) => l.classList.contains('none')),
+            menus: {cards}.filter((l) => l.querySelector('.iconbtn')).length,
+            list: document.getElementById('list').hidden, up: scrollY }})""")
+        check(got['names'] == ['Game Boy Color', 'Game Boy', 'Game Boy Advance', 'NES'] and got['none'] == [False, True, True, True],
+              f"the one with a picture first ({got['names']})")
+        check('640 x 480' in got['note'] and got['hash'] == '#borders' and got['list'] and got['up'] == 0, 'what fits is said, a place of its own')
+        check('fills the screen' in said(3) and not said(1), 'and where Display leaves no room')
+        shot(page, 'borders')
+        page.js(f"{cards}[0].querySelector('.iconbtn').click()")
+        check(page.js("document.querySelectorAll('#menu button').length") == 1, "NextUI's own can be changed, not removed")
+        page.js("closeMenu(true)")
+
+        drop(1, wide)
+        check(page.until(f"{cards}[1].querySelector('.said').textContent.includes('1280 x 720')", 5), f'another shape is refused ({said(1)})')
+        shot(page, 'borders-refused', dark=True)
+        drop(1, small)
+        check(page.until(f"{cards}[1].querySelector('.said').textContent.includes('320 x 240')", 5), 'a smaller one too')
+        drop(1, b'GIF89a and no more than that, really', 'x.png')
+        check(page.until(f"{cards}[1].querySelector('.said').textContent.includes('PNG')", 5), 'and what is no PNG')
+        drop(1, fits[:len(fits) // 2])
+        page.js("new Promise((ok) => setTimeout(ok, 400))")
+        check(page.until(f"{cards}[1].querySelector('.said').textContent.includes('PNG')", 5) and not files(), 'or half of one: nothing written')
+
+        put = lambda folder, data: page.js(f"""fetch('/api/borders?s=' + encodeURIComponent({json.dumps(folder)}), {{ method: 'PUT',
+            body: Uint8Array.from(atob('{base64.b64encode(data).decode()}'), (c) => c.charCodeAt(0)) }}).then((r) => r.status)""")
+        out = [put('Game Boy', wide), put('Game Boy', small), put('Game Boy', fits[:-9]), put('Game Boy', b'no'),
+               put('../Roms', fits), put('Borders', fits), put('', fits)]
+        check(all(s == 400 for s in out) and not files(), f'the handheld refuses them itself, and any folder but a system\'s ({out})')
+
+        drop(1, fits)
+        check(page.until(f"{cards}.filter((l) => !l.classList.contains('none')).length === 2", 10), 'one that fits is in')
+        check(files() == ['Borders/Game Boy/Border.png'] and (card / 'Borders/Game Boy/Border.png').read_bytes() == fits, 'to the byte')
+        check(page.until(f"[...document.querySelectorAll('#borderlist .shot img')].every((i) => i.complete && i.naturalWidth === 640)", 10),
+              'and drawn, with NextUI\'s')
+        (card / 'Borders/Game Boy/Border.png').rename(card / 'Borders/Game Boy/A name of mine.png')
+        at = page.js(f"{cards}.findIndex((l) => l.querySelector('.name').textContent === 'Game Boy')")
+        mark()
+        drop(at, even)
+        check(page.until(anew, 10) and
+              files() == ['Borders/Game Boy/A name of mine.png'] and (card / files()[0]).read_bytes() == even,
+              f'another takes its place under its name, {len(even) // 131072} times 128 KiB to the byte')
+        check(put('Game Boy Advance', big) == 200 and 'Borders/Game Boy Advance/Border.png' in files(), 'a larger one of the shape too')
+        # Two on their way at once, a piece of each in turn
+        note = b'teXt' + b'\1' * pad
+        other = raw[:-12] + struct.pack('>I', pad) + note + struct.pack('>I', zlib.crc32(note)) + raw[-12:]
+        throttle(page, 400000)
+        two = page.js("Promise.all([" + ', '.join(f"""fetch('/api/borders?s=' + encodeURIComponent('{n}'), {{ method: 'PUT',
+            body: Uint8Array.from(atob('{base64.b64encode(d).decode()}'), (c) => c.charCodeAt(0)) }}).then((r) => r.status)"""
+            for n, d in (('Game Boy', even), ('Game Boy Advance', other))) + '])')
+        throttle(page, -1)
+        check(two == [200, 200] and (card / 'Borders/Game Boy/A name of mine.png').read_bytes() == even and
+              (card / 'Borders/Game Boy Advance/Border.png').read_bytes() == other, f'two sent at once, each whole in its own place ({two})')
+        off = page.js("""Promise.all(['Game Boy Color', 'NES', '../Roms'].map((s) => fetch('/api/borders/remove?s=' + encodeURIComponent(s),
+            { method: 'POST' }).then((r) => r.status)))""")
+        check(off == [400, 400, 400] and (card / 'Overlays/GBC/shell.png').is_file(), f"NextUI's is never deleted ({off})")
+        page.js(f"{cards}[{at}].querySelector('.iconbtn').click()")
+        page.js("[...document.querySelectorAll('#menu button')].pop().click()")
+        check(page.until("!document.getElementById('dialog').hidden", 5), 'Remove asks')
+        mark()
+        page.js("document.getElementById('dlgyes').click()")
+        check(page.until(f"{anew} && {cards}.filter((l) => !l.classList.contains('none')).length === 2", 10) and
+              files() == ['Borders/Game Boy Advance/Border.png'], 'and the picture is gone, no other')
+        page.dt.call('Emulation.setDeviceMetricsOverride', width=390, height=844, deviceScaleFactor=2, mobile=True)
+        page.js('location.reload()')
+        check(page.until("!!document.querySelector('#chips .on') && document.fonts.status === 'loaded' && (() => { "
+                         "const r = document.querySelector('#chips .on').getBoundingClientRect(); "
+                         "return document.querySelector('#chips .on').textContent === 'Borders' && r.left >= 0 && r.right <= innerWidth; })()", 10),
+              'on a phone, the page opened again: its chip whole in sight')
+        page.dt.call('Emulation.setDeviceMetricsOverride', width=1280, height=800, deviceScaleFactor=1, mobile=False)
+        page.js("document.querySelector('#places button').click()")
+        check(page.until("document.getElementById('borderpage').hidden && !document.getElementById('list').hidden && !document.getElementById('newfolder').hidden", 10),
+              'and a folder again')
+        try:
+            code = urllib.request.urlopen(f'{server.origin}/api/borders').status
+        except urllib.error.HTTPError as e:
+            code = e.code
+        check(code in (401, 403), f'and nothing without the PIN ({code})')
+    finally:
+        server.stop()
 
 
 def throttle(page, up):
@@ -767,6 +1088,28 @@ def time_left_and_stop(page, server, card):
           'and the batch went: ' + page.js(JOBS))
     page.js("fresh()")
 
+    # A name the folder has: the page asks before anything goes, and enqueue
+    # waits for the answer, so these do not wait for enqueue
+    asked = "!document.getElementById('dialog').hidden"
+    words = "[document.getElementById('dlghead').textContent, document.getElementById('dlgtext').textContent]"
+    (nes / 'Taken.nes').write_bytes(b'old')
+    page.js(BATCH + "; void enqueue([new File(['new'], 'Taken.nes'), new File(['beside'], 'Beside.nes')], 'roms/NES')")
+    check(page.until(asked) and page.js(words) == ['1 file is already on the card', 'Taken.nes'],
+          f'a name the card has is asked about: {page.js(words)}')
+    check(not (nes / 'Beside.nes').exists(), 'and nothing goes before the answer')
+    page.js("document.getElementById('dlgno').click()")
+    check(page.until(batch_went('Beside.nes')) and (nes / 'Taken.nes').read_bytes() == b'old' and
+          (nes / 'Beside.nes').read_bytes() == b'beside', 'Skip keeps the file, and the rest goes: ' + page.js(JOBS))
+    page.js("fresh()")
+    page.js(BATCH + "; void enqueue([new File(['new'], 'Taken.nes')], 'roms/NES')")
+    check(page.until(asked), 'asked again for the same name')
+    page.js("document.getElementById('dlgyes').click()")
+    check(page.until(batch_went('Taken.nes')) and (nes / 'Taken.nes').read_bytes() == b'new',
+          'Replace writes over it: ' + page.js(JOBS))
+    page.js("fresh()")
+    (nes / 'Taken.nes').unlink()
+    (nes / 'Beside.nes').unlink()
+
     # The stop, with Lizard on its way: a crawl (a minute and a half for
     # Lizard) keeps it going until the handheld has taken the stop (its own
     # word), then the rest of it goes at once. So the file ends right after the stop, sooner than the page
@@ -779,8 +1122,7 @@ def time_left_and_stop(page, server, card):
     throttle(page, 16384)
     page.js(BATCH + "; enqueue([new File([new Uint8Array(1500000)], 'Lizard.nes'), "
             "new File([new Uint8Array(400000)], 'Micro Mages.nes'), "
-            "new File([new Uint8Array(400000)], 'Alter Ego.nes')], 'roms/NES')")
-    ego = (nes / 'Alter Ego.nes').read_bytes()
+            "new File([new Uint8Array(400000)], 'Dushlan.nes')], 'roms/NES')")
     on_way = page.until(STATE + ".then((s) => s.uploads === 1)") and page.js("__jobs[0].state") == 'sending'
     server.say('after')
     check(on_way and page.until(STATE + ".then((s) => s.closing && s.uploads === 1)"),
@@ -796,7 +1138,7 @@ def time_left_and_stop(page, server, card):
         gone = False
     check(gone, 'and File Transfer closed once it was in')
     check((nes / 'Lizard.nes').read_bytes() == bytes(1500000) and not (nes / 'Micro Mages.nes').exists() and
-          (nes / 'Alter Ego.nes').read_bytes() == ego and not list(nes.glob('*.part')),
+          not (nes / 'Dushlan.nes').exists() and not list(nes.glob('*.part')),
           'on the card: the first file, whole, and nothing of the rest')
     server.stop()
 
@@ -804,6 +1146,8 @@ def time_left_and_stop(page, server, card):
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument('--chrome', default=rs.CHROME)
+    ap.add_argument('--album', action='store_true', help='the page\'s Album alone')
+    ap.add_argument('--borders', action='store_true', help='the page\'s Borders alone')
     args = ap.parse_args()
     if not Path(args.chrome).is_file():
         print(f'FAIL: no browser at {args.chrome} (--chrome PATH)')
@@ -811,7 +1155,7 @@ def main():
     # make check-portal has just built it; run alone, this builds it once
     if not (ROOT / 'build-native/portal-serve').is_file():
         subprocess.run(['make', '-s', 'build-native/portal-serve'], cwd=ROOT, check=True)
-    with scratch('zyperos-portal-check-') as temporary:
+    with tempfile.TemporaryDirectory(prefix='zyperos-portal-check-') as temporary:
         base = Path(temporary)
         card, web = base / 'card', base / 'web'
         rs.portal_card(card)
@@ -821,6 +1165,15 @@ def main():
         (card / 'Roms/NES/.media').mkdir()
         page = Page(args.chrome, base)
         try:
+            if not args.borders:
+                album(page, card, web)
+            if args.album:
+                return 1 if failures else 0
+            borders(page, card, web)
+            if args.borders:
+                return 1 if failures else 0
+            print('the waits on the page:')
+            waits(page)
             print('the folders, their art, and what is hidden:')
             server = Server(card, web, 'usb', 'update=off')
             check(signed_in(page, server), 'the page came up past the PIN')
@@ -1058,6 +1411,19 @@ def main():
             print('Settings, and the update over the cable:')
             server = Server(card, web, 'usb', 'update=off')
             check(signed_in(page, server, 'settings'), 'Settings opened from its place in the address')
+            # Opened straight at #settings, no folder listed yet: the card's
+            # folders are in the sidebar and the chips all the same, none
+            # lit, and one goes back to its games (2026-12-14: they were not
+            # drawn, and the address had to be cleared to leave Settings)
+            check(page.until("roots.length > 0 && "
+                             "document.querySelectorAll('#places button').length === roots.length && "
+                             "document.querySelectorAll('#chips button').length === roots.length && "
+                             "!document.querySelector('#places .on, #chips .on')"),
+                  'the card\'s folders are in the sidebar beside Settings, none lit')
+            page.js("document.querySelector('#places button').click()")
+            check(page.until("document.getElementById('settings').hidden && "
+                             "document.querySelectorAll('#list li').length > 0 && location.hash === '#roms'"),
+                  'and the first one opens its folder from there')
             check(page.until("/no release key/.test(document.getElementById('updbody').textContent)"),
                   'an image with no release key says updates are off, and why')
             server.stop()
@@ -1112,13 +1478,20 @@ def main():
             page.dt.call('Page.setDownloadBehavior', behavior='allow', downloadPath=str(got))
 
             def landed():
-                return sorted(f.name for f in got.iterdir() if not f.name.endswith('.crdownload'))
+                """All that is in the folder, but for the browser's part files,
+                and which of the four are there whole, the name as the bytes"""
+                there = sorted(f.name for f in got.iterdir() if not f.name.endswith('.crdownload'))
+                return there, [n for n in there if n in BRICK_FILES and (got / n).read_bytes() == n.encode()]
 
-            def until_landed(n, seconds=30):
+            def until_landed(ok, seconds=30):
+                """The folder once ok(there, whole) says so, or as it is at the
+                end: a check judges and prints the same look at it"""
                 end = time.time() + seconds
-                while time.time() < end and len(landed()) < n:
+                while True:
+                    now = landed()
+                    if ok(*now) or time.time() >= end:
+                        return now
                     time.sleep(0.1)
-                return len(landed()) >= n
 
             try:
                 fresh(page, f'{server.origin}/#settings')
@@ -1142,14 +1515,14 @@ def main():
                     page.dt.call('Input.dispatchMouseEvent', type='mouseMoved', x=x, y=y)
                     page.dt.call('Input.dispatchMouseEvent', type='mousePressed', x=x, y=y, button='left', clickCount=1)
                     page.dt.call('Input.dispatchMouseEvent', type='mouseReleased', x=x, y=y, button='left', clickCount=1)
-                    until_landed(i + 1)
-                until_landed(len(BRICK_FILES), 5)
-                check(landed() == sorted(BRICK_FILES) and
-                      all((got / n).read_bytes() == n.encode() for n in landed()),
-                      f'each link clicked brought its own file to the computer, all four: {landed()}')
+                    until_landed(lambda there, whole: len(whole) > i)
+                there, whole = until_landed(lambda there, whole: there == whole == sorted(BRICK_FILES), 5)
+                came = there == whole == sorted(BRICK_FILES)
+                check(came, f'each link clicked brought its own file to the computer, all four: {there}' +
+                      ('' if came else f', whole: {whole}'))
                 check(page.js("location.href") == here and page.js("!!document.querySelector('#updbody .steps')"),
                       'and the page stayed where it was')
-                if landed() == sorted(BRICK_FILES):
+                if came:
                     picker = page.dt.call('Runtime.evaluate', expression="document.getElementById('updpicker')")
                     page.dt.call('DOM.setFileInputFiles', objectId=picker['result']['objectId'],
                                  files=[str(got / n) for n in BRICK_FILES[:3]])
@@ -1236,9 +1609,15 @@ def main():
             page.until("!document.querySelector('#list li.sel')")
             # A finger held still on a row picks it, and the list is picking
             (x0, y0) = at(row('A Twice.nes'))
+            page.js("window.__clicks = 0; addEventListener('click', () => { __clicks++; }, true)")
             page.dt.call('Input.dispatchTouchEvent', type='touchStart', touchPoints=[{'x': x0, 'y': y0}])
             lifted = held(page)
             page.dt.call('Input.dispatchTouchEvent', type='touchEnd', touchPoints=[])
+            # A finger's click comes after it is let go, in the browser's own
+            # time, and one here would put the pick down again. The move is
+            # answered once the page has had all that was sent before it
+            page.dt.call('Input.dispatchMouseEvent', type='mouseMoved', x=1, y=1)
+            check(page.js('__clicks') == 0, f"a held finger let go is no press on the row ({page.js('__clicks')} clicks)")
             check(lifted and page.until(f"{row('A Twice.nes')}.classList.contains('sel') && "
                                         "!document.getElementById('selbar').hidden"),
                   f'a finger held still on a row picks it, and the bar comes up (lifted: {lifted})')
@@ -1503,7 +1882,7 @@ def main():
                 page.until("location.href === 'about:blank'")
                 server.stop()
                 server = relay.to(Server(card, web, 'usb', 'update=off'))
-                page.js('history.back(), true')
+                page.dt.back()
                 back = page.until("location.href.startsWith('http') && document.readyState === 'complete'")
                 check(back and (page.js("window.__kept !== true") or page.until(ASKED)) and
                       page.js(f"{names}.every((n) => n === 'USB File Transfer')"),
@@ -1604,13 +1983,24 @@ def main():
                 window.__drop = (name) => new File([d], name, { lastModified: 1731500000000 });
             })()""")
 
-            def cut(name):
+            def cut(name, taken=False):
                 """The file going up slowly, and a third of the way in the
                 handheld off the network, its connections gone with it
                 (portal-serve's away and cut: Chrome's offline lets an upload
-                on its way finish)"""
+                on its way finish). `taken`: the card has the name, and the
+                page's question is answered with Replace first"""
                 offline(False, 262144)
-                page.js(BATCH + f"; enqueue([__drop({json.dumps(name)})], 'roms/NES')")
+                send = f"enqueue([__drop({json.dumps(name)})], 'roms/NES')"
+                if not taken:
+                    page.js(BATCH + '; ' + send)
+                else:
+                    # enqueue waits for the answer: not waited for here
+                    page.js(BATCH + '; void ' + send)
+                    if not page.until("!document.getElementById('dialog').hidden"):
+                        return False
+                    page.js("document.getElementById('dlgyes').click()")
+                    if not page.until("__jobs.length === 1"):
+                        return False
                 ok = page.until(f"{job} && {job}.loaded > 900000")
                 server.say('away')
                 server.say('cut')
@@ -1675,6 +2065,24 @@ def main():
                   'the handheld let go of its part')
             page.js("fresh()")
 
+            print('  Replace, then Stop sending half way:')
+            own = b'the file the card has' * 1000
+            (nes / 'Kept.bin').write_bytes(own)
+            check(cut('Kept.bin', taken=True), 'a file going up over one of its name waits for the handheld')
+            check((nes / 'Kept.bin.part').is_file() and (nes / 'Kept.bin').read_bytes() == own,
+                  'the new bytes are in a part, the old file as it was')
+            page.js("document.getElementById('queuestop').click()")
+            server.say('back')
+            check(page.until(f"{head} === '0 sent, 1 not sent'"), 'it stopped: ' + str(page.js(head)))
+            for _ in range(250):
+                if not (nes / 'Kept.bin.part').exists():
+                    break
+                time.sleep(0.1)
+            check(not (nes / 'Kept.bin.part').exists() and (nes / 'Kept.bin').read_bytes() == own,
+                  'the old file is there, whole, and no part is left')
+            page.js("fresh()")
+            (nes / 'Kept.bin').unlink()
+
             print('  ten minutes with no answer, and Try again:')
             page.js("Object.assign(RESUME, { ask: 300, giveUp: 2000 })")
             check(cut('Late.bin'), 'waiting for the handheld once more')
@@ -1721,6 +2129,7 @@ def main():
             offline(False)
             server.stop()
 
+            report_logs(page, card, web)
             second_card(page, card, web, base)
         finally:
             page.close()
@@ -1730,7 +2139,8 @@ def main():
     print('\nok: the page wears its art, gives each game the handheld\'s picture and video, hides dot folders, '
           'counts the room, says the time, '
           'follows the handheld\'s stop, updates over the cable, moves files by dragging, '
-          'speaks its language, is named after its link, goes on after a drop '
+          'speaks its language, is named after its link, goes on after a drop, '
+          'sends Report a Bug\'s logs on the card through the computer '
           'and has the second card as a place of its own')
     return 0
 

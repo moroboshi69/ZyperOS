@@ -96,7 +96,8 @@ const char *gm_pak_other(const char *value);           /* the one it steps to */
 const char *gm_pak_name(const char *value);            /* "Rumble Pak" ... */
 void gm_pak_key(const char *tag, const char *file, char *out, size_t n);
 
-#define GI_MAX 14         /* eight facts at most, Favorite, Add to Collection, Buttons and three actions */
+#define GI_MAX 17         /* nine facts at most, Favorite, Add to Collection, Buttons and five actions;
+                           * PortMaster's page, with no scraped fact, has its own two in their room */
 
 /* The genre line, from the scrape. Sized from the card rather than guessed:
  * measured 2026-09-17 over 1,704 rows, the whole comma-separated value has a
@@ -126,6 +127,7 @@ typedef struct {
 	ra_hash_kind cheevos_no_hash;
 	bool  has_art;         /* Cover and Video's value: "no cover" */
 	bool  has_snap;        /* ...and "no video" */
+	int   shots;           /* its own screenshots on the card (src/gameshots.h): Use as Cover, with how many */
 	/* Art of its own that no fetch replaces: PortMaster's entry on the
 	 * Ports shelf (src/pminstall.h, PM_COVER_LIGHT), so no Box Art row */
 	bool  own_art;
@@ -133,6 +135,11 @@ typedef struct {
 	 * in the place the Cover and Video row has on another game's page, so
 	 * the page has no more rows than GI_MAX */
 	bool  can_reinstall;
+	/* ...and which card it installs ports on, on a handheld with a second
+	 * card it can use (pm_card2_offered, card2_pm): Install Ports On, the
+	 * same answer as Storage's Use for PortMaster */
+	bool  pm_cards;
+	bool  pm_second;
 	/* Whether this game has a row in the card's games table at all, and
 	 * whether that row carries a synopsis. Two flags rather than one, because
 	 * they answer different questions: a game nobody has scraped shows neither
@@ -143,10 +150,14 @@ typedef struct {
 	/* Delete Game is offered (src/gamedel.h): everywhere but Ports, whose
 	 * games are scripts beside folders nothing says are theirs */
 	bool  can_delete;
+	/* Send to a Handheld is offered (src/share_screen.h), before Delete
+	 * Game: not for a port, nor PortMaster's entry (my pick in the Share
+	 * Games lab, 2026-12-16) */
+	bool  can_share;
 	/* Rename is offered (src/gamern.h): not for an arcade set, a BIOS set
 	 * or a port, whose names are what runs them */
 	bool  can_rename;
-	/* The Favorite row: Y on this page (and A on the row) marks it, since
+	/* The Favorite row: A on it marks it, since
 	 * Y on the shelf starts a game fresh (2026-11-08) */
 	bool  can_favorite;
 	bool  favorite;
@@ -162,11 +173,24 @@ typedef struct {
 	/* ...and steppable (core_game_step): its shelf offers more than one
 	 * core here, so the game can have one of its own (2026-11-27) */
 	bool  core_live;
+	/* What a port draws with, where it has the choice (src/portgfx.h: an
+	 * FNA game on a system with ZyperOS's FNA3D): "OpenGL" or "Vulkan",
+	 * stepped by Left, Right or A, for its next start; "" for no row. In
+	 * the Core row's place: the Ports shelf has one core, so no page has
+	 * both, and the page has no more rows than GI_MAX */
+	char  graphics[16];
 	/* The game's file on the card (lib_file_shown), with the brackets its
 	 * title leaves out, "(USA) (Rev 1)", "(Disc 2)", by which one copy is
 	 * told from another (DESIGN.md 11.69); "" for an entry that is no file
 	 * on the card (Install PortMaster, Splore), which has no File row */
 	char  file[LIB_PATH + 1];
+	/* Who made it, for a free game a new card came with (src/starter.h);
+	 * "" for every other, which has no such row */
+	char  free_by[64];
+	/* Its license's name ("GPL-3.0"), and whether the card has its notice,
+	 * which A on the row opens */
+	char  free_license[64];
+	bool  free_notice;
 	/* How many discs it is (lib_discs), "3", as the Discs fact under File;
 	 * "" for a game of one disc or none, which has no such row */
 	char  discs[12];
@@ -244,8 +268,23 @@ typedef enum {
 	 * Off, Waiting, Linked or Lost, and A opens its page; quiet, Needs
 	 * Wi-Fi, with no adapter in */
 	GM_LINK,
+	/* Share Screen (src/screenshare.h), the Display tab's last row: MENU >
+	 * Connections' own, so a share can start in the middle of a game. Its
+	 * value the state (Off, On, 2 watching), and A opens its screen; quiet,
+	 * Needs Wi-Fi, on no network. My pick in the Share Screen lab,
+	 * 2026-12-23: in both menus. */
+	GM_SCREENSHARE,
+	/* Over an app that wants the network and has none (u->app_net): Turn
+	 * On Wi-Fi, or Wi-Fi where it is on and joined to no network, on the
+	 * Game tab right under Continue */
+	GM_WIFI,
 	GM_MAX_ROWS
 } gm_row;
+
+/* The network over an app that wants it: nothing to offer (it did not say
+ * so, was not allowed the internet, or has it), Wi-Fi off, or on with no
+ * network joined */
+typedef enum { GM_NET_NONE, GM_NET_OFF, GM_NET_DOWN } gm_app_net;
 
 /* The Player 2 row's value: who plays player 2 (`c`, p2.h's p2_choice) and,
  * for a friend's, the state of the phone's Player 2 (`st`) on its link (`l`):
@@ -305,6 +344,9 @@ typedef struct {
 	 * is nothing to save or load, and no achievements; what more it answers
 	 * to, the flags below say. */
 	bool        port;
+	/* ...a port that can be saved: Save, Load and, with one there, Undo
+	 * Load (src/port_saves.h) */
+	bool        port_states;
 	/* ...that has not drawn yet: Continue reads Keep Waiting (1.0.6) */
 	bool        waiting;
 	/* ...whose picture follows the Display row (your PICO-8,
@@ -324,6 +366,10 @@ typedef struct {
 	 * src/p8pad.h): the Controls tab is a game's, src/ctltab.c's rows. Over
 	 * any other program it is All Controls alone, the read-only pages */
 	bool        port_buttons;
+	/* ...an app that said it wants the network (the SDK's zy_net_wanted,
+	 * src/portmenu.h's PORT_MENU_NET_ARG), and what it lacks: the GM_WIFI
+	 * row, and its words */
+	gm_app_net  app_net;
 	/* The quick slot, 1 to GM_SLOTS; 0 where the system keeps no states */
 	int         quick;
 	/* The game has a state from before its last load (SLOT_UNDO): the Undo
@@ -342,6 +388,10 @@ typedef struct {
 	bool        link;
 	const char *link_value;
 	bool        link_quiet;
+	/* Share Screen's row: its value, NULL for no row (an image without its
+	 * sender), and quiet on no network */
+	const char *screenshare;
+	bool        screenshare_quiet;
 	/* The discs of a game on more than one (Diatom's DISC answer): how many
 	 * (under 2: no Disc row), the one in the tray, 0 based, and the core's
 	 * name for it, NULL or empty for none. disc_fits says whether a label
@@ -395,7 +445,8 @@ int gm_disc_step(int disc, int discs, int d);
  * (gm_tab_count), as none earns any (1.1.0-rc.8, mine: PICO-8's menu had
  * no tabs, OpenBOR's lacked the menu other systems have, and the ports get
  * the same menu too):
- *   Game      Continue (Keep Waiting while it starts), Reset (your PICO-8
+ *   Game      Continue (Keep Waiting while it starts), Turn On Wi-Fi (an app
+ *             that wants the network and has none: u->app_net), Reset (your PICO-8
  *             once it has drawn: u->port_reset), Quit
  *   Display   your PICO-8's picture rows (u->port_display): Display, Border
  *             and Strength where they would show in a game, Shader; Screen

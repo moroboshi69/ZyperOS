@@ -18,10 +18,12 @@
 #include "usblink.h"
 #include "usbport.h"
 #include "webtheme.h"
+#include "wipe.h"
 #include "zyperdraw.h"
 #include "levels.h"
 #include "linebreak.h"
 #include "p2d/door.h"
+#include "private.h"
 #ifdef ZYPEROS_DESK
 #include "device/desk.h"
 #endif
@@ -164,9 +166,10 @@ void p2_panel(app *a, const char *heading, const menu_row *rows, int n, int sel,
 }
 
 /* The Wi-Fi network the handheld has joined, as the page read it (its name
- * by wifi_status, a fork: at the page's open and when a new address comes,
- * never while Player 2 is on, so it stays for Y's way back from the
- * handheld's own Wi-Fi, whose start took the network away); its address
+ * by Wi-Fi's look: at the page's open and when a new address comes, by an
+ * answer from after that, never while Player 2 is on, so it stays for Y's
+ * way back from the handheld's own Wi-Fi, whose start took the network
+ * away); its address
  * then; the way to start there (Y, or the way last started there, p2.way);
  * and an adapter that can make the hotspot, and an address on the network,
  * at the last look */
@@ -174,17 +177,22 @@ static char    g_p2_net[WIFI_SSID_MAX];
 static char    g_p2_net_addr[48];
 static p2_link g_p2_way = P2_NETWORK;
 static bool    g_p2_adapter, g_p2_joined;
+/* The name is on its way, by a question asked then (wifi_now_ms) */
+static bool     g_p2_asking;
+static unsigned g_p2_asked;
 
 static bool p2op_net_addr(char *addr, unsigned n);
 
 /* The network's name now, and the way last started on it */
 static void p2_net_read(void)
 {
-	char ssid[WIFI_SSID_MAX], ip[48], list[P2_WAYS_BUF];
+	const wifi_held *w = wifi_look_since(g_p2_asked);
+	char list[P2_WAYS_BUF];
 
+	if (!w) return;
+	g_p2_asking = false;
 	g_p2_net[0] = '\0';
-	if (wifi_status(ssid, sizeof ssid, ip, sizeof ip) == WIFI_CONNECTED && ssid[0])
-		snprintf(g_p2_net, sizeof g_p2_net, "%s", ssid);
+	if (w->state == WIFI_CONNECTED && w->ssid[0]) snprintf(g_p2_net, sizeof g_p2_net, "%s", w->ssid);
 	if (!db_dev() || !db_get_str(db_dev(), P2_WAY_KEY, list, sizeof list, "")) list[0] = '\0';
 	g_p2_way = p2_way_of(list, g_p2_net);
 }
@@ -212,8 +220,16 @@ static p2_link p2_look(void)
 	g_p2_adapter = hotspot_available();
 	if (p2_link_on() == P2_NO_LINK) {
 		/* A new address is a network joined, or another one */
-		if (addr && strcmp(ip, g_p2_net_addr)) p2_net_read();
-		if (!addr) g_p2_net[0] = '\0';
+		if (addr && strcmp(ip, g_p2_net_addr)) {
+			g_p2_asking = true;
+			g_p2_asked = wifi_now_ms();
+			g_p2_net[0] = '\0';
+		}
+		if (!addr) {
+			g_p2_asking = false;
+			g_p2_net[0] = '\0';
+		}
+		if (g_p2_asking) p2_net_read();
 		snprintf(g_p2_net_addr, sizeof g_p2_net_addr, "%s", addr ? ip : "");
 	}
 	g_p2_joined = addr && g_p2_net[0];
@@ -259,7 +275,7 @@ static void p2_view_now(p2_view *v, const system_cfg *q, p2_link can, bool start
 	v->ssid = hotspot_ssid();
 	v->pass = hotspot_password();
 	v->qr = v->link == P2_NETWORK ? p2_join_code() : hotspot_qr_text();
-	v->net = g_p2_net;
+	v->net = private_name(g_p2_net);
 	v->pin = p2_pin();
 	v->other = p2_other(can);
 	v->phone = p2_offered(q->core, plat_player2());
@@ -293,9 +309,8 @@ static bool p2_cable_ready(void)
 	return plat_usb_peer() == USB_PEER_COMPUTER;
 }
 
-/* One frame of the page, shown before something that blocks: the hotspot's
- * start, which waits for the supplicant to stop, and its stop, which waits
- * for the Wi-Fi to come back (as File Transfer's say it, wait_panel) */
+/* One frame of the page, shown before what a press does: a start, and a stop,
+ * which waits for p2d to say goodbye to its phones (p2_stop) */
 static void p2_page_frame(app *a, SDL_Texture *bg, const system_cfg *q, p2_link can,
                           bool starting, bool closing, int cur)
 {
@@ -352,7 +367,7 @@ bool player2_page(app *a, SDL_Texture *bg)
 		}
 		/* Which link a start would take, looked at five times a second, so
 		 * an adapter or a computer plugged in with the page open shows */
-		if (nchoice == P2PANEL_CHOICES && (!looked || now - looked >= 200u)) {
+		if (nchoice == P2PANEL_CHOICES && (!looked || now - looked >= 200u || g_p2_asking)) {
 			looked = now ? now : 1;
 			can = p2_look();
 		}
@@ -396,7 +411,8 @@ bool player2_page(app *a, SDL_Texture *bg)
 				if (on) {
 					uisound_play(DS_SOUND_BACK);
 					p2_page_stop(a, bg, q, can, cur);
-				} else if (can == P2_NO_LINK) {
+				} else if (can == P2_NO_LINK || g_p2_asking) {
+					/* None, or not known yet whether it is the network */
 					uisound_play(DS_SOUND_DENY);
 				} else {
 					uisound_play(DS_SOUND_ACCEPT);
@@ -421,8 +437,8 @@ bool player2_page(app *a, SDL_Texture *bg)
 		}
 		/* Y, under the phone: the other Wi-Fi way. Off, the page shows it
 		 * and A starts it; on, one stops and the other starts: the
-		 * hotspot's start waits for the supplicant to stop, and its stop for
-		 * the Wi-Fi to come back, whose network p2_tick then waits for */
+		 * hotspot's start has the supplicant stopped first, and its stop the
+		 * Wi-Fi coming back, whose network p2_tick waits for */
 		if (!done && a->in.pressed[IN_Y] && cur == P2_CHOICE_PHONE) {
 			p2_link other = p2_other(can);
 
@@ -474,6 +490,7 @@ bool player2_page(app *a, SDL_Texture *bg)
 	 * the Wi-Fi the player had is back */
 	if (p2_state_now() == P2_FAILED) p2_page_stop(a, bg, q, can, cur);
 	panel_close(a, lv, false);
+	p2panel_free();
 	plat_input_flush();
 	memset(&a->in, 0, sizeof a->in);
 	if (quit) fprintf(stderr, "player 2: X on the page, Quit\n");
@@ -489,10 +506,11 @@ static bool p2op_answer(const char *prefix, char *out, unsigned n, unsigned ms)
 	return plat_resident_sync_line(prefix, out, n, (int)ms);
 }
 
-/* The theme the handheld shows now (src/webtheme.h), its look with it */
+/* The accent the handheld shows now and its corners (src/webtheme.h): the
+ * friend's page is light or dark by the friend's own phone */
 static bool p2op_theme(void)
 {
-	return webtheme_write(WEBTHEME_FILE, theme(), theme_index() == DS_DARK, look_square());
+	return webtheme_write(WEBTHEME_FILE, theme()->accent, look_square());
 }
 
 static bool p2op_hotspot_start(void) { return hotspot_start_dns(false); }
@@ -564,10 +582,9 @@ static void p2op_notice(p2_news what, int player)
 		snprintf(head, sizeof head, T(S_PLAYER2_PLAYER), player);
 		fprintf(stderr, "player 2: player %d %s\n", player, what == P2_JOINED ? "joined" : "left");
 	}
-	notice_queue(NQ_SET, 0, 3000, head,
-	             T(what == P2_STOPPED ? S_PLAYER2_STOPPED : what == P2_JOINED ? S_PLAYER2_JOINED
-	                                                                        : S_PLAYER2_LEFT),
-	             NULL, 0, 0);
+	notice_queue_art(NQ_SET, 3000, TOASTART_PAD, what == P2_JOINED ? TOAST_DONE : TOAST_PLAIN, head,
+	                 T(what == P2_STOPPED ? S_PLAYER2_STOPPED : what == P2_JOINED ? S_PLAYER2_JOINED
+	                                                                            : S_PLAYER2_LEFT));
 }
 
 /* The page's words in the language the handheld is in, as hare's /i18n.js */
@@ -610,12 +627,14 @@ static bool p2op_pin(char *out, unsigned n)
 	if (n < P2_PIN_LEN + 1) return false;
 	f = fopen("/dev/urandom", "rb");
 	if (!f) return false;
+	/* No buffer: stdio's would keep a copy of the bytes */
+	setvbuf(f, NULL, _IONBF, 0);
 	got = fread(b, 1, sizeof b, f);
 	fclose(f);
 	if (got != sizeof b) return false;
 	for (i = 0; i < P2_PIN_LEN; i++) out[i] = (char)('0' + b[i] % 10);
 	out[P2_PIN_LEN] = '\0';
-	memset(b, 0, sizeof b);
+	wipe(b, sizeof b);
 	return true;
 }
 
@@ -629,6 +648,8 @@ static bool p2op_pin_wrong_clear(void)
 	return false;
 }
 
+static bool p2op_net_turning(void) { return wifi_turn_now(NULL) == WIFI_TURN_UP; }
+
 static char   g_p2_bin[CFG_STR * 2];
 static p2_ops g_p2_ops = {
 	p2op_resident, p2op_answer, p2op_theme,
@@ -638,6 +659,7 @@ static p2_ops g_p2_ops = {
 	p2op_spawn, p2op_signal, p2op_ended,
 	p2op_now, p2op_sleep, p2op_guests, p2op_unshare, p2op_notice, p2op_lang,
 	p2op_net_addr, p2op_net_mdns_start, p2op_pin, p2op_pin_wrong, p2op_pin_wrong_clear,
+	p2op_net_turning,
 	NULL, NULL, NULL,
 };
 

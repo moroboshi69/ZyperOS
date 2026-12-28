@@ -26,8 +26,15 @@
  * in 16,256 pairs; the four models share the one range, as the old split
  * (10.42 for the Pixel 2, 10.55 for the Brick) only kept one of each apart.
  *
- * The MACs: locally administered (02), four more bytes of the hash, and 01
- * for usb0's own, 02 for the computer's side, as the old fixed ones ended.
+ * The MACs: usb0's own is locally administered (02), four more bytes of the
+ * hash, and 01. The computer's side is CABLEID_HOST_OUI and three of those
+ * bytes, a globally administered address, for the phones: Linux's usbnet
+ * (which drives NCM on Android too) names a cable network "usb0" when its
+ * address is a locally administered one and "eth0" when it is not, and
+ * Android 13 and 14 bring up only "eth" and digits (their Connectivity
+ * module's config_ethernet_iface_regex; Android 15 takes "usb" too). So
+ * with 02 there, the phone opened the cable's network but never asked for
+ * an address, and File Transfer could not open on it.
  * The name: the device's id, a dash, and four hex digits of the hash
  * ("pixel2-4f2a"). It is answered on the cable alone (mdns.h): only the
  * computer at the cable's other end hears it, never a shared Wi-Fi network,
@@ -45,10 +52,28 @@
  * the address's last two bytes, so a Brick took another Brick's network
  * for its own.
  *
- * With no serial (none in the device tree, or one of zeros), a random value
- * is made once and kept on the card (.userdata/<device>/cable-id) and in
- * /run, so the same card on the same handheld keeps one address from start
- * to start, and everything that asks in one start gets the same.
+ * Where the serial comes from (cableid_serial): on a Rockchip SoC, the
+ * chip's own id in its OTP (or eFuse), which the kernel reads through its
+ * nvmem driver, made sixteen hex digits as Rockchip's U-Boot and kernel make
+ * the board's serial from it (cableid_soc_id); elsewhere (the TrimUI
+ * handhelds' sunxi), the boot loader's serial-number in the device tree.
+ * Never that serial-number on a Rockchip SoC: plastron's U-Boot for the
+ * RK3326 handhelds (ROCKNIX's rk3326-handheld_defconfig) builds no OTP
+ * driver, and upstream's rockchip_cpuid_from_efuse then returns success
+ * with nothing read, so misc_init_r made serial# from sixteen bytes of its
+ * own stack: one value on every unit that boots that U-Boot build. The
+ * Pixel 2s, R36Ss, R36S Plus and R36Hs of ten people's logs up to
+ * 1.1.2-rc.3 all had eb6a74f80b58a3f6 there, so 10.42.106.177 on the
+ * cable, the same MACs and the same name, while the kernel's own
+ * rockchip-cpuinfo line ("Serial", from the OTP) was another on each unit;
+ * with two on one computer, the computer gave a network to the first only.
+ *
+ * With none of those (no id the kernel can read, a serial of zeros or of
+ * ones, which is a fuse block read as nothing, or a Rockchip SoC's), a
+ * random value is made once and kept on the card
+ * (.userdata/<device>/cable-id) and in /run, so the same card on the same
+ * handheld keeps one address from start to start, and everything that asks
+ * in one start gets the same.
  *
  * Who takes it from here: plastron's gadget scripts at boot (the MACs on
  * the gadget before anything can bind it, Developer Mode's address and the
@@ -65,8 +90,12 @@
 #include <stddef.h>
 #include <stdint.h>
 
-/* Where the serial is: U-Boot's serial# (Rockchip's from the OTP's CPU id,
- * sunxi's from the SID), which its fdt_root writes into the device tree */
+/* Where the kernel shows each nvmem device: a Rockchip SoC's OTP or eFuse,
+ * with the chip's id, among them (cableid_soc_id) */
+#define CABLEID_NVMEM "/sys/bus/nvmem/devices"
+/* The boot loader's serial: U-Boot's serial# (sunxi's from the SID), which
+ * its fdt_root writes into the device tree. The device tree's compatible,
+ * in the same folder, says whether the SoC is a Rockchip one. */
 #define CABLEID_DT_SERIAL "/sys/firmware/devicetree/base/serial-number"
 /* The made one, when there is no serial: in the device's card folder, and
  * in /run for the rest of this start whatever the card allows */
@@ -81,6 +110,11 @@
 #define CABLEID_MASK   "255.255.255.252"
 /* A device id is at most this long: lower case letters and digits */
 #define CABLEID_DEVICE_MAX 16
+/* The first half of the computer's MAC address: unicast, globally
+ * administered (the first byte's bits 0 and 1 clear), and given to no maker
+ * in the IEEE's list as of 2026-12-21. The address never leaves the cable's
+ * two ends. */
+#define CABLEID_HOST_OUI "5c:5a:59"
 /* What desk mode, the shots and the checks take for a serial
  * (ZYPEROS_DESK_SERIAL says another): 10.42.99.45 and "pixel2-4f2a" on a
  * Pixel 2 */
@@ -133,12 +167,26 @@ bool cableid_if_peer(const char *ifname, char *own, size_t on, char *peer, size_
  * lease file `leases`. Its length, 0 when `n` is too small. */
 size_t cableid_udhcpd_conf(const cable_id *id, const char *leases, char *out, size_t n);
 
-/* The unit's value into `out`: the serial at `dt`, else the first of
- * `keeps` (files) that has a made one, else a new random one, kept in each
- * of `keeps` that can take it. Two processes making one at once keep the
- * one written first (a link, which never replaces a file) and both return
- * it. False only when nothing at all could be had. */
-bool cableid_serial(const char *dt, const char *const *keeps, int nkeeps, char *out, size_t n);
+/* The chip's own id on a Rockchip SoC, into `out` as sixteen hex digits:
+ * the sixteen bytes of the "id" cell (the device tree's id@N or cpu-id@N
+ * under a rockchip,*-otp or rockchip,*-efuse node) of the first such device
+ * in `nvmem` (a folder as CABLEID_NVMEM, one folder a device, each with its
+ * nvmem file and of_node), mixed and CRC'd as U-Boot's rockchip_cpuid_set
+ * and the kernel's rockchip-cpuinfo make the board's serial from them, so it
+ * is the value a U-Boot that reads the OTP gives as serial#. False, and
+ * `out` empty, with no such device, a cell that is not sixteen bytes or
+ * cannot be read, or one of all zeros or all ones. */
+bool cableid_soc_id(const char *nvmem, char *out, size_t n);
+
+/* The unit's value into `out`: the chip's id from `nvmem`
+ * (cableid_soc_id; NULL for none), else the serial at `dt` unless it is no
+ * unit's (all zeros or all ones, or a Rockchip SoC's, by the compatible
+ * beside it), else the first of `keeps` (files) that has a made one, else a
+ * new random one, kept in each of `keeps` that can take it. Two processes
+ * making one at once keep the one written first (a link, which never
+ * replaces a file) and both return it. False only when nothing at all could
+ * be had. */
+bool cableid_serial(const char *nvmem, const char *dt, const char *const *keeps, int nkeeps, char *out, size_t n);
 
 /* `text` written to `path` whole: a file beside it, then a rename */
 bool cableid_write(const char *path, const char *text);

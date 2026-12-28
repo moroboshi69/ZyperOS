@@ -2,13 +2,14 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """check-accounts-redirect: a kind of download that needs an account sends
 the player to the account (DESIGN.md 11.53). The two accounts are rows of
-MENU > Connections, each row the account's page: Link, Sign in, Linked as and
-the name, Sign in again. A on Videos or on Names and Details with no
-ScreenScraper account, and on the Achievements page with no RetroAchievements
-account, closes the page and opens MENU on Connections with the cursor on the
-account's row (my pick in the accounts lab, 2026-12-09). Before, A there was
-a deny sound and nothing else, and the accounts were in Downloads' START
-Settings, where nothing said to look.
+MENU > Connections: Link, Sign in, Linked as and the name, Sign in again;
+ScreenScraper's is the account's page, RetroAchievements' opens one. A on
+Videos or on Names and Details with no ScreenScraper account, and on the
+Achievements page with no RetroAchievements account, closes the page and
+opens MENU on Connections with the cursor on the account's row (my pick in
+the accounts lab, 2026-12-09). Before, A there was a deny sound and nothing
+else, and the accounts were in Downloads' START Settings, where nothing said
+to look.
 
 The real launcher (build-native/zyperos, make native) in desk mode's dummy
 window, on the README's demonstration card, no account linked:
@@ -21,9 +22,14 @@ window, on the README's demonstration card, no account linked:
     at ScreenScraper, over the home; B: the systems row, NES under the
     cursor;
   - as the Brick, MENU, Downloads, Achievements: the Achievements page; A:
-    Connections at RetroAchievements; A there: the sign-in's keyboard
-    (RetroAchievements User); Done: the password next; MENU: nothing asked,
-    back on the row.
+    Connections at RetroAchievements; A there: its page, on Account; B:
+    back on the row; A, A: the sign-in's keyboard (RetroAchievements User);
+    Done: the password next; MENU: nothing asked, back on Account. And a
+    keyboard plugged into the handheld types there (tools/desk's `type`):
+    refused before the keyboard opens and after it goes; "Zy per1" in the
+    user name, "\u00e9!" adding the ! alone (a character of two bytes dropped
+    whole), A's key after them, and "pw" in the password, which the state says as
+    two stars.
 Every wait is for an event, never a time or a count of frames
 (tools/deskwalk.py): the panel a key lands on, as desk's `state` says it
 (a menu's heading and the row under the cursor, Downloads' and the
@@ -173,15 +179,41 @@ def achievements_walk(binary, desk, tmp, base):
                      f'{name}: A with no account: MENU on Connections, the cursor on RetroAchievements '
                      f'({w.state().get("screen")}, {w.state().get("focus")})'):
             return
+        if not check(w.step('a', 'RetroAchievements', 'Account'),
+                     f'{name}: A on the row: its page, on Account'):
+            return
+        if not check(w.step('b', 'Connections', 'RetroAchievements') and
+                     w.step('a', 'RetroAchievements', 'Account'),
+                     f'{name}: B: back on the row, and A: the page again'):
+            return
+        check(not dw.ask(w.sock, 'type x').get('ok'),
+              f'{name}: a keyboard\'s text with no on-screen keyboard open: refused')
         w.press('a')
         if not check(s.drew('RetroAchievements User'),
-                     f'{name}: A on the row: the sign-in\'s keyboard, its user name first'):
+                     f'{name}: A on Account: the sign-in\'s keyboard, its user name first'):
             return
-        w.press('a')            # a letter: the key under the cursor
+        # A keyboard plugged into the handheld types there (platform.h's
+        # plat_text): tools/desk's `type` in desk mode, as the computer's
+        # keys are the handheld's buttons. Printable ASCII alone, at the
+        # cursor; the field says what is typed (`state`'s focus)
+        got = dw.ask(w.sock, 'type Zy per1')
+        check(got.get('ok') and got.get('typed') == 7 and dw.until(lambda: w.state().get('focus') == 'Zy per1'),
+              f'{name}: "Zy per1" typed on a keyboard is in the field, space and all ({w.state().get("focus")})')
+        got = dw.ask(w.sock, 'type \u00e9!')
+        check(got.get('typed') == 1 and dw.until(lambda: w.state().get('focus') == 'Zy per1!'),
+              f'{name}: "\u00e9!": the \u00e9 of two bytes dropped whole, the ! typed ({w.state().get("focus")})')
+        w.press('a')            # a letter: the key under the cursor, after the typed ones
+        check(dw.until(lambda: len(w.state().get('focus') or '') == 9),
+              f'{name}: A types the key under the cursor after them ({w.state().get("focus")})')
         w.press('start')        # Done
         check(s.drew('Password'), f'{name}: Done: the password next')
-        check(w.step('menu', 'Connections', 'RetroAchievements'),
-              f'{name}: MENU leaves the keyboard: back on the row')
+        # A password's letters are never said, only how many there are
+        check(dw.ask(w.sock, 'type pw').get('typed') == 2 and dw.until(lambda: w.state().get('focus') == '**'),
+              f'{name}: the password field takes a keyboard\'s text too, said as stars ({w.state().get("focus")})')
+        check(w.step('menu', 'RetroAchievements', 'Account'),
+              f'{name}: MENU leaves the keyboard: back on Account')
+        check(not dw.ask(w.sock, 'type y').get('ok'),
+              f'{name}: the keyboard gone, a keyboard\'s text is refused again')
         check('Signing in...' not in w.drawn(), f'{name}: and nothing was asked of RetroAchievements')
     finally:
         s.stop()

@@ -1,0 +1,32 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+/* Share Screen's page: only what the frame (res/web/play/frame.css) does not
+ * have. The picture, large: the whole width under the bar on a phone held
+ * upright, the whole height on its side, on a computer and on a TV. */
+/* The frame's .page is the whole window; in it the bar, the picture, the foot */
+.watch { position: fixed; inset: 0; display: flex; flex-direction: column; }
+.watch .view { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; padding: 0 12px; }
+.watch video {
+	display: block;
+	/* As wide as the page, or as the height lets a picture of its shape be */
+	width: 100%;
+	max-width: calc((100dvh - 124px) * var(--shape, 1.3333));
+	height: auto;
+	aspect-ratio: var(--shape, 1.3333);
+	/* The handheld's corners: rounded, or Square (theme.css's --corner over the frame's radius) */
+	border-radius: calc(var(--radius-panel, 12px) * var(--corner, 1));
+	background: #000;
+}
+/* Before the first picture and after the last, the picture's place stays, dim */
+.watch:not([data-state="live"]) video { opacity: .25; }
+.watch .foot { margin: 0; padding: 12px; min-height: 44px; text-align: center; }
+/* The button is for a picture that is there; under the PIN's boxes nothing of the page shows */
+.watch:not([data-state="live"]) .foot, .watch[data-state="gate"] .view, .watch[data-state="gate"] .bar { visibility: hidden; }
+/* On its side there is no room under the picture: the button sits in the bar's row */
+@media (orientation: landscape) and (max-height: 520px) {
+	.watch video { max-width: calc((100dvh - 64px) * var(--shape, 1.3333)); }
+	.watch .foot { display: none; }
+}
+/* Full screen: the picture alone */
+.watch:fullscreen { background: #000; }
+.watch:fullscreen .bar, .watch:fullscreen .foot { display: none; }
+.watch:fullscreen video { max-width: calc(100dvh * var(--shape, 1.3333)); border-radius: 0; }

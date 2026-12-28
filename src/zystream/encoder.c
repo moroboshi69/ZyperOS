@@ -1,0 +1,152 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+/* See encoder.h. */
+#include <string.h>
+#include <time.h>
+
+#include <opus.h>
+#include <x264.h>
+
+#include "encoder.h"
+
+static struct {
+	x264_t      *x;
+	OpusEncoder *opus;
+	int          w, h, fmt, fps;
+	int64_t      n, start_us;
+	enc_stat     stat;
+	int          win_late, win_pictures;
+} E;
+
+static int64_t mono_us(void)
+{
+	struct timespec t;
+
+	clock_gettime(CLOCK_MONOTONIC, &t);
+	return (int64_t)t.tv_sec * 1000000 + t.tv_nsec / 1000;
+}
+
+int enc_kbps(int w, int h, int fps)
+{
+	/* 2500 for 640x480 at 30, by the pixels a second, between 600 and 6000 */
+	const int64_t k = 800 + (int64_t)w * h * fps * 1700 / (640 * 480 * 30);
+
+	return k < 600 ? 600 : k > 6000 ? 6000 : (int)k;
+}
+
+static bool video_open(const src_picture *p, int fps)
+{
+	x264_param_t q;
+	const int kbps = enc_kbps(p->w, p->h, fps);
+
+	if (E.x) x264_encoder_close(E.x);
+	E.x = NULL;
+	if (x264_param_default_preset(&q, "ultrafast", "zerolatency") < 0) return false;
+	q.i_log_level = X264_LOG_ERROR;
+	q.i_width = p->w;
+	q.i_height = p->h;
+	q.i_csp = p->fmt == SRC_NV12 ? X264_CSP_NV12 : X264_CSP_I420;
+	q.i_fps_num = (uint32_t)fps;
+	q.i_fps_den = 1;
+	q.vui.b_fullrange = 0;
+	q.vui.i_colmatrix = 6;                  /* BT.601, as the capture makes it */
+	/* A picture in is a packet out: one thread, nothing held back */
+	q.i_threads = 1;
+	q.b_sliced_threads = 0;
+	q.i_bframe = 0;
+	q.rc.i_lookahead = 0;
+	q.i_sync_lookahead = 0;
+	q.rc.b_mb_tree = 0;
+	q.i_scenecut_threshold = 0;
+	/* A whole picture when a viewer comes or asks, and seldom by itself */
+	q.i_keyint_max = fps * 10;
+	/* The quality is fixed and the bits are capped: a quarter of a second of
+	 * them is the most a cut may put ahead of the viewer */
+	q.rc.i_rc_method = X264_RC_CRF;
+	q.rc.f_rf_constant = 23;
+	q.rc.i_vbv_max_bitrate = kbps;
+	q.rc.i_vbv_buffer_size = kbps / 4;
+	q.b_repeat_headers = 1;                 /* each whole picture says its size: a viewer may come at any one */
+	q.b_annexb = 0;
+	/* What every browser must take (RFC 7742), and the answer says (sdp.c) */
+	if (x264_param_apply_profile(&q, "baseline") < 0 || !(E.x = x264_encoder_open(&q))) return false;
+	E.w = p->w;
+	E.h = p->h;
+	E.fmt = p->fmt;
+	E.fps = fps;
+	return true;
+}
+
+bool enc_picture(const src_picture *p, int fps, bool key, const uint8_t **au, size_t *n)
+{
+	x264_picture_t in, got;
+	x264_nal_t *nal = NULL;
+	int count = 0, size;
+	int64_t us;
+
+	if (p->w < 16 || p->h < 16 || ((p->w | p->h) & 1) || fps < 1) return false;
+	if (!E.x || p->w != E.w || p->h != E.h || p->fmt != E.fmt || fps != E.fps) {
+		if (!video_open(p, fps)) return false;
+		key = true;
+	}
+	if (!E.start_us) E.start_us = mono_us();
+	x264_picture_init(&in);
+	in.img.i_csp = p->fmt == SRC_NV12 ? X264_CSP_NV12 : X264_CSP_I420;
+	in.img.i_plane = p->fmt == SRC_NV12 ? 2 : 3;
+	for (int i = 0; i < in.img.i_plane; i++) {
+		in.img.plane[i] = (uint8_t *)(uintptr_t)p->plane[i];
+		in.img.i_stride[i] = p->stride[i];
+	}
+	in.i_pts = E.n++;
+	in.i_type = key ? X264_TYPE_IDR : X264_TYPE_AUTO;
+	us = mono_us();
+	size = x264_encoder_encode(E.x, &nal, &count, &in, &got);
+	us = mono_us() - us;
+	if (size <= 0 || !count) return false;
+	E.stat.pictures++;
+	E.stat.bytes += size;
+	E.stat.keys += got.b_keyframe;
+	E.stat.us += us;
+	if (us > E.stat.us_max) E.stat.us_max = us;
+	E.win_pictures++;
+	if (us > 1000000 / fps) { E.stat.late++; E.win_late++; }
+	*au = nal[0].p_payload;                 /* the picture's parts are one after the other */
+	*n = (size_t)size;
+	return true;
+}
+
+int enc_sound(const int16_t *pcm, uint8_t *out, int cap)
+{
+	int err = 0, n;
+
+	if (!E.opus) {
+		E.opus = opus_encoder_create(SRC_RATE, 2, OPUS_APPLICATION_RESTRICTED_LOWDELAY, &err);
+		if (!E.opus) return 0;
+		opus_encoder_ctl(E.opus, OPUS_SET_BITRATE(96000));
+	}
+	n = opus_encode(E.opus, pcm, ENC_SOUND, out, cap);
+	return n > 0 ? n : 0;
+}
+
+bool enc_is_open(void) { return E.x != NULL; }
+
+void enc_stats(enc_stat *s)
+{
+	*s = E.stat;
+	s->seconds = E.start_us ? (mono_us() - E.start_us) / 1e6 : 0;
+}
+
+int enc_late_since(int *pictures)
+{
+	const int late = E.win_late;
+
+	*pictures = E.win_pictures;
+	E.win_late = E.win_pictures = 0;
+	return late;
+}
+
+void enc_close(void)
+{
+	if (E.x) x264_encoder_close(E.x);
+	if (E.opus) opus_encoder_destroy(E.opus);
+	memset(&E, 0, sizeof E);
+}

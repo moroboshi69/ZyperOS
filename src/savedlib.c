@@ -9,18 +9,23 @@
 
 /* The file, a line each:
  *
- *   ZyperOS saved library 2 <TAB> version
+ *   ZyperOS saved library 3 <TAB> version
  *   shelf <TAB> games <TAB> left out <TAB> extensions <TAB> folder
  *   skip <TAB> name          one per left-out name the listing kept
- *   game <TAB> file <TAB> name <TAB> dir     one per game, in the folder's order
+ *   game <TAB> file <TAB> name <TAB> dir <TAB> added    one per game, in the folder's order
  *
  * `dir` is game_entry.dir: how much of the launch path is the folder the game
  * is kept in on its shelf (src/shelfdir.h), 0 at the top. Version 2 since
- * 1.0.5, which has folders on a shelf; a version 1 file is no saved library.
+ * 1.0.5, which has folders on a shelf. `added` is game_entry.added, the
+ * time lib_added reads off the card (its file's), -1 for not read yet:
+ * Recently Added read every game's off the card at every start, before
+ * the first frame, about 0.45 ms a game on the Pixel 2 (3,650 games, 1.6 s
+ * of a 2.4 s start, 2026-12-14), and the start reads it from here instead.
+ * Version 3 since 1.1.2; a file of an older version is no saved library.
  *
  * Every text field escaped: backslash, tab, newline and return as \\ \t \n
  * \r. exFAT allows none of the last three in a name, but a host's card can. */
-#define SAVEDLIB_MAGIC "ZyperOS saved library 2"
+#define SAVEDLIB_MAGIC "ZyperOS saved library 3"
 /* No library the launcher writes comes near this; a file that does is not
  * one, and is not read into memory */
 #define SAVEDLIB_MAX   (64L << 20)
@@ -51,30 +56,32 @@ bool savedlib_write(const char *path, const char *version, const savedlib_row *r
 	put_text(f, version);
 	fputc('\n', f);
 	for (i = 0; i < n; i++) {
-		const game_list *l = rows[i].list;
-		int count = l->items ? l->count : 0, ours = 0;
-		int kept = l->skipped < LIB_SKIPS_SHOWN ? l->skipped : LIB_SKIPS_SHOWN;
+		const game_list *l = rows[i].list, *left = rows[i].left ? rows[i].left : l;
+		int count = l->items ? l->count : 0, ours = 0, sib = rows[i].sib;
+		int kept = left->skipped < LIB_SKIPS_SHOWN ? left->skipped : LIB_SKIPS_SHOWN;
 
-		/* The system card's games alone: a second card's joined the shelf
-		 * from its own listing, read again whenever it is in */
-		for (k = 0; k < count; k++) ours += !l->items[k].card;
-		fprintf(f, "shelf\t%d\t%d\t", ours, l->skipped);
+		/* The system card's games in this folder alone: a second card's
+		 * joined the shelf from its own listing, read again whenever it
+		 * is in, and a sibling folder's have a row of their own */
+		for (k = 0; k < count; k++) ours += !l->items[k].card && l->items[k].sib == sib;
+		fprintf(f, "shelf\t%d\t%d\t", ours, left->skipped);
 		put_text(f, rows[i].exts);
 		fputc('\t', f);
 		put_text(f, rows[i].folder);
 		fputc('\n', f);
 		for (k = 0; k < kept; k++) {
 			fputs("skip\t", f);
-			put_text(f, l->skipped_eg[k]);
+			put_text(f, left->skipped_eg[k]);
 			fputc('\n', f);
 		}
 		for (k = 0; k < count; k++) {
-			if (l->items[k].card) continue;
+			if (l->items[k].card || l->items[k].sib != sib) continue;
 			fputs("game\t", f);
 			put_text(f, l->items[k].file);
 			fputc('\t', f);
 			put_text(f, l->items[k].name);
-			fprintf(f, "\t%u\n", (unsigned)l->items[k].dir);
+			fprintf(f, "\t%u\t%ld\n", (unsigned)l->items[k].dir,
+			        l->items[k].added < 0 ? -1L : l->items[k].added);
 		}
 	}
 	if (ferror(f)) {
@@ -144,6 +151,19 @@ static bool count_field(char **s, int most, int *out)
 	return true;
 }
 
+/* A field that is a time: -1 (not read yet), or 0 and up */
+static bool time_field(char **s, long *out)
+{
+	char got[24], *end;
+	long v;
+
+	if (!field(s, got, sizeof got) || !got[0]) return false;
+	v = strtol(got, &end, 10);
+	if (*end || v < -1) return false;
+	*out = v;
+	return true;
+}
+
 /* The whole file in memory, ended, or NULL */
 static char *read_all(const char *path, long *size)
 {
@@ -210,15 +230,16 @@ bool savedlib_load(const char *path, const char *version, saved_lib *out)
 		for (k = 0; k < games; k++) {
 			game_entry *g = &sh->list.items[k];
 			int dir;
+			long added;
 
 			if (!(s = next_line(&at, end)) || !word(&s, "game") ||
 			    !field(&s, g->file, sizeof g->file) || !field(&s, g->name, sizeof g->name) ||
-			    !count_field(&s, LIB_PATH, &dir) || s)
+			    !count_field(&s, LIB_PATH, &dir) || !time_field(&s, &added) || s)
 				goto bad;
 			/* The folder a game is in ends where a slash of its path is */
 			if (dir && ((size_t)dir >= strlen(g->file) || g->file[dir] != '/')) goto bad;
 			g->dir = (unsigned short)dir;
-			g->added = LIB_ADDED_UNKNOWN;
+			g->added = added < 0 ? LIB_ADDED_UNKNOWN : added;
 		}
 		sh->list.count = games;
 	}
@@ -247,6 +268,43 @@ bool savedlib_take(saved_lib *s, const char *folder, const char *exts, game_list
 		return true;
 	}
 	return false;
+}
+
+/* qsort's and bsearch's order of a shelf's games by file */
+static int by_file(const void *a, const void *b)
+{
+	return strcmp((*(const game_entry *const *)a)->file, (*(const game_entry *const *)b)->file);
+}
+
+int savedlib_fill_added(const saved_lib *s, const char *folder, const char *exts, int sib,
+                        game_list *l)
+{
+	const saved_shelf *sh = NULL;
+	const game_entry **idx;
+	int i, k, n = 0, filled = 0;
+
+	for (i = 0; s && i < s->count && !sh; i++)
+		if (!strcmp(s->shelves[i].folder, folder) && !strcmp(s->shelves[i].exts, exts))
+			sh = &s->shelves[i];
+	if (!sh || !l || !l->items || sh->list.count <= 0) return 0;
+	/* The saved games by file, once, so each of the shelf's is a search */
+	if (!(idx = malloc((size_t)sh->list.count * sizeof *idx))) return 0;
+	for (k = 0; k < sh->list.count; k++)
+		if (sh->list.items[k].added != LIB_ADDED_UNKNOWN) idx[n++] = &sh->list.items[k];
+	qsort(idx, (size_t)n, sizeof *idx, by_file);
+	for (k = 0; k < l->count; k++) {
+		game_entry *g = &l->items[k];
+		const game_entry *key = g, **hit;
+
+		if (g->card || g->sib != sib || g->added != LIB_ADDED_UNKNOWN) continue;
+		hit = n ? bsearch(&key, idx, (size_t)n, sizeof *idx, by_file) : NULL;
+		if (hit) {
+			g->added = (*hit)->added;
+			filled++;
+		}
+	}
+	free(idx);
+	return filled;
 }
 
 int savedlib_untaken(const saved_lib *s)

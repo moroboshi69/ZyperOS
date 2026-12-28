@@ -15,6 +15,9 @@
 
 /* One frame of the question over the shelf, Cancel focused, for a shot */
 void delete_ask_preview(app *a);
+/* Whether a game deleted now leaves its saves and states, here and on the
+ * other devices: Sync is on (DESIGN.md 11.83) */
+bool game_delete_keeps_saves(void);
 /* The yes: true when the game went; `said` the message either way, empty
  * for none; `wait` draws the frame that says it is happening */
 bool game_delete_now(app *a, int owner, const game_entry *g, bool wait,

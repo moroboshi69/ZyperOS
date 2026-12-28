@@ -48,7 +48,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 D = os.path.join(ROOT, "build-native", "zyper-check")
 BIN = os.path.join(ROOT, "build-native", "zyperos")
 
-TONGUE = (214, 118, 146)    # tools/zyperdef.py's TONGUE
+TONGUE = (214, 118, 146)    # design/tools/zyperdef.py's TONGUE
 EAR = (222, 146, 158)       # its PINK, the ears' insides
 INK = (17, 19, 16)          # its INK: eyes, nose, mouth
 
@@ -139,7 +139,7 @@ def shot(name, rows, *args):
                ZYPEROS_CARD=D, ZYPEROS_ROMS=os.path.join(D, "Roms"),
                ZYPEROS_USERDATA=os.path.join(D, "userdata"),
                ZYPEROS_SHARED=os.path.join(D, "shared"), ZYPEROS_WEB=D,
-               ZYPEROS_FONT=os.path.join(ROOT, "res", "fonts", "menu.ttf"))
+               ZYPEROS_FONT=os.path.join(ROOT, "design", "fonts", "menu.ttf"))
     with open(os.path.join(D, "log"), "a") as log:
         st = subprocess.call([BIN, "--shot", path] + list(args), env=env, cwd=ROOT,
                              stdout=log, stderr=log)
@@ -185,7 +185,9 @@ def main():
            "%s: a system's menu has no Zyper" % theme)
         ck(count(failed, TONGUE) == 0 and count(failed, EAR) > 40,
            "%s: a failure has his tongue in (%d of its pixels)" % (theme, count(failed, TONGUE)))
-        ck(count(shut, INK) <= count(open_, INK) - 20,
+        # A shut eye is an arch: one cell of ink fewer than the open eye, each
+        # side, and a cell of MENU's Zyper is 3 px wide and high at this size
+        ck(shut != open_ and count(shut, INK) <= count(open_, INK) - 2 * 9,
            "%s: a blink shuts his eyes (%d ink pixels against %d)"
            % (theme, count(shut, INK), count(open_, INK)))
         surface = px(top, *MENU_SURFACE)

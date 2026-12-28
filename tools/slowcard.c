@@ -6,6 +6,11 @@
  * then reads it again for many seconds. Nothing else is touched: a read
  * outside the root, a file's open and read, are the system's own.
  *
+ * And a card that answers a removal late (tools/startwrites-walk.py): with
+ * SLOWCARD_HOLD naming a file, the removal of a file whose name is in
+ * SLOWCARD_HELD (names with a colon between them) waits for as long as that
+ * file is there.
+ *
  * Loaded into the launcher it is to slow, never built into it: LD_PRELOAD on
  * Linux, DYLD_INSERT_LIBRARIES on macOS (whose dyld takes the interpose
  * table below; a launcher built here has no hardened runtime to refuse it).
@@ -17,9 +22,11 @@
 #include <dlfcn.h>
 #include <pthread.h>
 #include <stdbool.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <unistd.h>
 
 #define SLOW_MAX 64
 
@@ -53,6 +60,23 @@ static bool slow_dir(DIR *d)
 	for (int i = 0; i < SLOW_MAX && !yes; i++) yes = g_slow[i] == d;
 	pthread_mutex_unlock(&g_lock);
 	return yes;
+}
+
+static void removal_wait(const char *path)
+{
+	const char *hold = getenv("SLOWCARD_HOLD"), *held = getenv("SLOWCARD_HELD");
+	const char *name = path ? strrchr(path, '/') : NULL;
+	struct timespec ts = { 0, 5000000 };
+	size_t n;
+
+	if (!hold || !held || !name) return;
+	name++;
+	n = strlen(name);
+	for (const char *p = held; *p; p += strcspn(p, ":"), p += *p == ':')
+		if (strcspn(p, ":") == n && !strncmp(p, name, n)) {
+			while (access(hold, F_OK) == 0) nanosleep(&ts, NULL);
+			return;
+		}
 }
 
 static void entry_wait(void)
@@ -89,12 +113,26 @@ static int slow_closedir(DIR *d)
 	return closedir(d);
 }
 
+static int slow_remove(const char *path)
+{
+	removal_wait(path);
+	return remove(path);
+}
+
+static int slow_unlink(const char *path)
+{
+	removal_wait(path);
+	return unlink(path);
+}
+
 #define INTERPOSE(mine, theirs) \
 	__attribute__((used)) static const struct { const void *a, *b; } interpose_##theirs \
 	__attribute__((section("__DATA,__interpose"))) = { (const void *)(mine), (const void *)(theirs) }
 INTERPOSE(slow_opendir, opendir);
 INTERPOSE(slow_readdir, readdir);
 INTERPOSE(slow_closedir, closedir);
+INTERPOSE(slow_remove, remove);
+INTERPOSE(slow_unlink, unlink);
 #else
 /* The dynamic linker's next of each: the C library's */
 static void *next(const char *name)
@@ -135,5 +173,21 @@ int closedir(DIR *d)
 
 	note(d, false);
 	return real ? real(d) : -1;
+}
+
+int remove(const char *path)
+{
+	int (*real)(const char *) = (int (*)(const char *))next("remove");
+
+	removal_wait(path);
+	return real ? real(path) : -1;
+}
+
+int unlink(const char *path)
+{
+	int (*real)(const char *) = (int (*)(const char *))next("unlink");
+
+	removal_wait(path);
+	return real ? real(path) : -1;
 }
 #endif

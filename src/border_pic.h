@@ -7,6 +7,7 @@
 #define ZYPEROS_BORDER_PIC_H
 
 #include <SDL.h>
+#include "border_own.h"
 #include <stdbool.h>
 #include <stddef.h>
 
@@ -58,19 +59,25 @@ border_kind border_load(const app *a, int sys);
 bool border_choose(app *a, int sys, int d, bool room);
 
 /* Tell the game running what to draw around it: SETBORDER for system
- * `sys`'s kept kind, the player's picture made the surface's size and
- * written to BORDER_FILE first. Off, or a picture that cannot be read,
- * is black (SETBORDER with nothing). */
+ * `sys`'s kept kind: a frame written to BORDER_FILE first, the player's
+ * picture from its made file (border_own_made_for), which is made here only
+ * when the picture was put on the card by hand since. Off, or a picture that
+ * cannot be read, is black (SETBORDER with nothing). */
 void border_send(app *a, int sys);
 
-/* `s`, ARGB8888 at the surface's size, written to `path` as a DTOV file
- * (Diatom's overlay format, which Diatom's Border and your PICO-8's shim
- * read): true when it is there whole */
-bool border_write_dtov(SDL_Surface *s, const char *path);
+/* Where Your Own's picture for `s` is kept at this handheld's surface size
+ * (src/border_own.h's made file): with the device's own data, since another
+ * handheld's screen is another size. And that file made for the picture
+ * `png` when it is not this picture's already: true with `made` to send. On a
+ * card that does not take it, the picture goes to `ram` (a file in memory, or
+ * NULL for none) and `made` is that. */
+void border_own_made_path(const system_cfg *s, char *out, size_t n);
+bool border_own_made_for(const system_cfg *s, const char *png, const char *ram, char *made, size_t n);
 
 /* The player's own picture for `s` at the surface's size, for a list's
  * picture: made once and kept while its file is the same (the list's
- * picture draws it many times). NULL for none; `path` its file, "" none. */
+ * picture draws it many times): one sent from a phone has its name. NULL for
+ * none; `path` its file with its size and time, to know its picture by. */
 SDL_Surface *border_own_cached(const system_cfg *s, char *path, size_t n);
 
 /* The Handheld Color kept for system `sys` (border_color.TAG), an index
@@ -107,9 +114,5 @@ SDL_Surface *border_frame_surface(const app *a, int sys, border_kind kind, int c
  * `key`), the game's rect in `at` */
 SDL_Surface *border_frame_cached(const app *a, int sys, border_kind kind, int color, char *key, size_t n,
                                  SDL_Rect *at);
-
-/* The picture at `png` cut to the shape `w` x `h` from its middle and made
- * that size, smoothly, opaque: a surface the caller frees, or NULL */
-SDL_Surface *border_own_surface(const char *png, int w, int h);
 
 #endif

@@ -23,6 +23,8 @@ static char root[] = "/tmp/zyperos-title-XXXXXX", libpath[600], devpath[600];
 static const char *reply, *retry;
 static char pending[1200], last_url[2048];
 static uint32_t crc;
+/* What comes as a cover starts as a PNG does: nothing else takes the name */
+#define COVER "\x89PNG cover"
 static bool image, cover_ok;
 static int requests;
 
@@ -31,6 +33,11 @@ bool ss_auth_query(char *out, size_t n) { snprintf(out, n, "test=1"); return tru
 bool art_rom_crc(const char *dir, const char *stem, const char *exts, uint32_t *out)
 { (void)dir; (void)stem; (void)exts; *out = crc; return crc != 0; }
 void art_shrink(const char *path) { (void)path; }
+/* No game here has a cover before it is asked for (title-bulk-check has the
+ * real one) */
+bool art_has_cover(const char *dir, const char *file, const char *stem);
+bool art_has_cover(const char *dir, const char *file, const char *stem)
+{ (void)dir; (void)file; (void)stem; return false; }
 bool net_get_async(const char *url, const char *path, int wait)
 {
 	(void)wait;
@@ -42,7 +49,7 @@ bool net_get_async(const char *url, const char *path, int wait)
 }
 int net_async_poll(void)
 {
-	const char *body = image ? (cover_ok ? "cover" : NULL) : (requests > 1 && retry ? retry : reply);
+	const char *body = image ? (cover_ok ? COVER : NULL) : (requests > 1 && retry ? retry : reply);
 	FILE *f;
 	if (!body) return -1;
 	f = fopen(pending, "wb");
@@ -297,7 +304,7 @@ static void second_card(void)
 	while (r == 1 && steps++ < 8) r = ss_run_step();
 	CHECK(!strcmp(held(real), "system"));    /* the system card's cover as it was */
 	snprintf(at, sizeof at, "%s/.media/Hold 2.png", b);
-	CHECK(!strcmp(held(at), "cover"));       /* the second card's its own file now */
+	CHECK(!strcmp(held(at), COVER));         /* the second card's its own file now */
 	ss_run_cancel();
 	card2io_mount(NULL);
 	(void)sys;
@@ -507,6 +514,19 @@ static void disc_folders(void)
 	CHECK(lib_scan(root, "PORTS", "sh", &list) && list.count == 1);
 	CHECK(lib_find_entry(&list, NULL, 0, "Game.sh") >= 0);
 	CHECK(list.skipped == 2);
+	lib_free(&list);
+	/* ...and a disc image in a port's folder is the port's data, not a game
+	 * of its own (Sonic CD's SDATA.bin, GTA San Andreas's CINFO.bin) */
+	directory("PORTS/soniccd"); directory("PORTS/gtasa");
+	touch("PORTS/Sonic CD.sh"); touch("PORTS/soniccd/SDATA.bin");
+	touch("PORTS/GTA San Andreas.sh"); touch("PORTS/gtasa/CINFO.bin");
+	touch("PORTS/gtasa/gta3.img");
+	CHECK(lib_scan(root, "PORTS", "sh", &list) && list.count == 3);
+	CHECK(lib_find_entry(&list, NULL, 0, "Sonic CD.sh") >= 0);
+	CHECK(lib_find_entry(&list, NULL, 0, "GTA San Andreas.sh") >= 0);
+	CHECK(lib_find_entry(&list, NULL, 0, "soniccd/SDATA.bin") < 0);
+	CHECK(lib_find_entry(&list, NULL, 0, "gtasa/gta3.img") < 0);
+	CHECK(list.skipped == 4);
 	lib_free(&list);
 
 	/* The added time is the game's own: a loose game's file, a set's folder,

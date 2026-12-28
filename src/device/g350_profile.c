@@ -15,8 +15,12 @@
  * screens, its right stick does nothing there, and in a game Diatom gives the
  * core both sticks, both clicks, and the rumble motor. */
 #include "profile.h"
+#include "try_rec.h"
+#include "pwron_chips.h"
+#include "../i18n_ids.h"   /* S_XFER_CABLE_A_TO_C */
 #include "g350_input.h"
 #include "g350_gpio.h"
+#include "rk3326_rate.h"
 
 /* Its core options (src/device/g350_coreopts.c), linked in its build alone */
 extern const dev_default dev_coreopts_g350[];
@@ -83,21 +87,25 @@ const device_profile device_profile_g350 = {
 	.gpu_shaders = true,
 	.gpu_frames = true,
 	.coreopts = dev_coreopts_g350,
+	.rate30 = RK3326_RATE30,
 	.speaker_mono = true,
+	.speaker_quiet = SPEAKER_QUIET_NOT_PROVEN,
 	/* PWM0 rumble motor on GPIO0_B7, driven through rocknix-singleadc-joypad
 	 * FF_RUMBLE as on the GKD Pixel 2 (verified on hardware 2026-12-07) */
 	.rumble = true,
 	/* rocknix-singleadc-joypad with per-direction stick gains in sysfs
 	 * (calibrated across all 8 directions on hardware 2026-12-07) */
 	.stick_gains = true,
-	/* Untried on a G350 and the single top USB-C port is held in ROLE=device
-	 * (PHY ID pin grounded on PCB, proven 2026-12-07), so no USB host mode
-	 * for a Wi-Fi adapter or host-side Link Cable yet */
-	.player2 = false,
-	.link_wifi = false,
-	.link_cable = false,
-	/* Single top USB-C port shared for charging and computer connection
-	 * (answers zyperos.local over the cable, src/shelf_draw.c) */
+	/* NES Player 2 and the Game Boy Link Cable, as on the R36S: over a USB
+	 * Wi-Fi adapter (or a computer / other ZyperOS handheld on the top
+	 * USB-C port, held in device mode when needed via src/usbport.h).
+	 * Untried on a G350 yet */
+	.player2 = true,
+	.link_wifi = true,
+	.link_cable = true,
+	/* Single top USB-C port shared for charging, USB host accessories, and
+	 * computer connection (answers zyperos.local over the cable,
+	 * src/shelf_draw.c) */
 	.usb_shared_port = true,
 	/* Two card slots: TF1/INT (sdmmc, mmc0, the system card) and TF2/EXT
 	 * (sdio, mmc1), each with its own card-detect pin (TF2's gpio3 PB6, the
@@ -108,6 +116,17 @@ const device_profile device_profile_g350 = {
 	 * (board/g350's /etc/default/cardslot) */
 	.card_slots = 2,
 	.slot2_name = "TF2",
+	/* Cold device default (0 V) with demand-driven sticky host mode on its
+	 * single top USB-C port (board/g350's etc/default/usbrole: ROLE=demand with
+	 * SUPPLY=dc-charger and LINK_GADGET): matches G350 hardware where ID is
+	 * grounded and ME4057AN sits behind U4016/Q4. Cold device mode keeps
+	 * usb_midu off at idle and connects 100% A-to-C (5/5) and ~55% C-to-C
+	 * (16/29 combined across 0xB4=0x00 tests, 0/29 UFP loops), while usbrole
+	 * owns px2/UDC and probes computer vs charger on dc-charger/online = 1. Toggling MENU > Connections > USB Accessories On
+	 * requests host mode (4.991 V via otg_switch/usb_midu) for USB Wi-Fi
+	 * adapters and auto-returns to cold 0 V on unplug. File Transfer hints at a
+	 * USB-A to USB-C cable when needed. */
+	.usb_port = { .pads = true, .host_demand = true, .cable_hint = S_XFER_CABLE_A_TO_C },
 	/* No Charge Limit: proven on real hardware (2026-12-07) that charging
 	 * goes through an external charger IC (dc-charger/online=1 while
 	 * rk817-charger/online=0 and in=0 V), so RK817's charge-control
@@ -118,13 +137,17 @@ const device_profile device_profile_g350 = {
 	.screen_colors = true,
 	/* No side LEDs on the G350: hide MENU > Side Lights */
 	.side_lights = 0,
-	/* No built-in radio; single USB-C port is held in ROLE=device */
-	.wifi = DEV_WIFI_NONE,
+	/* No built-in radio; takes a USB Wi-Fi adapter on the top USB-C port
+	 * (as on the Pixel 2 and R36S) */
+	.usb_bluetooth = true, .wifi = DEV_WIFI_ADAPTER,
+	.pwron = &PWRON_RK817,
 	.thermal_zones = g350_zones,
+	.throttle = DEV_THROTTLE_PX30(85),
 	/* None until a real G350's battery cutoff is measured under load */
 	.batt_empty_mv = 0,
 	.gpio = G350_GPIO,
 	.n_gpio = (int)(sizeof G350_GPIO / sizeof G350_GPIO[0]),
 	/* The port's 5 V: its rk817's, the controller's vbus-supply (rk3326-batlexp-g350-zyperos.dts) */
 	.usb_5v = "otg_switch",
+	.rec_systems = try_rec,
 };

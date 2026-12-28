@@ -37,6 +37,7 @@
 #include "../src/menubutton.h"
 #include "../src/menukeys.h"
 #include "../src/tour.h"
+#include "../src/device/evcode.h"
 #include "../tools/pkkeys.h"
 
 static int fails, checks;
@@ -421,6 +422,26 @@ static void table(const device_profile *p)
 	   "%s: Home named by a HOME key exactly where it has one", p->id);
 }
 
+/* ---- the caps the codes are under ------------------------------------------ */
+
+/* The face caps by the code under each, which the walk above cannot see: a
+ * table that gives the cap printed X the code of the cap printed Y is as
+ * self-consistent as any other. On every profile the caps are the Linux
+ * positions, X on BTN_NORTH and Y on BTN_WEST; the SP's tree is the one place
+ * where the pads' labels say otherwise (its "GPIO BTN-X" is the pad under the
+ * cap printed Y, src/device/rg35xxsp_input.h says why), so a table that
+ * followed those labels would answer the cap printed X as Y, and fails here. */
+static void face_caps(const device_profile *p)
+{
+	const in_button x = ie_code(p, EVC_BTN_NORTH);
+	const in_button y = ie_code(p, EVC_BTN_WEST);
+
+	ck(x == IN_X, "%s: the cap printed X (0x133, BTN_NORTH) is X, not %s", p->id,
+	   in_info_of(x) ? in_info_of(x)->name : "nothing");
+	ck(y == IN_Y, "%s: the cap printed Y (0x134, BTN_WEST) is Y, not %s", p->id,
+	   in_info_of(y) ? in_info_of(y)->name : "nothing");
+}
+
 /* ---- every code through the engine ------------------------------------------ */
 
 static void codes(const device_profile *p)
@@ -456,6 +477,24 @@ static void codes(const device_profile *p)
 	}
 	ck(!ie_key(&r.e, &r.sk, 0x2ff, 1) && ie_code(p, 0x2ff) == IN_NONE, "%s: a code it has none for is nothing",
 	   p->id);
+
+	/* A flush under held keys: the let-go read after it is no edge, but
+	 * POWER's, which the state behind the turn-off waits for (platform.c,
+	 * g_power) */
+	for (i = 0; i < p->input.n_keys; i++) {
+		const in_button k = as_worn(p, p->input.keys[i].b);
+
+		if (k != IN_POWER && k != IN_ACCEPT) continue;
+		rig_init(&r, p);
+		key(&r, p->input.keys[i].code, 1);
+		ie_forget(&r.e);
+		key(&r, p->input.keys[i].code, 0);
+		ck(r.st.down[k] == (k != IN_POWER), "%s: %s let go after a flush is %s", p->id, in_info_of(k)->name,
+		   k == IN_POWER ? "said" : "no edge");
+		r.st.down[k] = false;
+		key(&r, p->input.keys[i].code, 1);
+		ck(r.presses[k] == 2, "%s: and the next press of %s is one", p->id, in_info_of(k)->name);
+	}
 
 	/* MENU and a volume key: brightness where it has no keys for it */
 	rig_init(&r, p);
@@ -678,7 +717,7 @@ static outcome expect(const device_profile *p, tour_step s, in_button b)
 	if (s == TOUR_MOVE && (b == IN_L1 || b == IN_R1)) return X_JUMP;
 	if (s == TOUR_QUIT && b == IN_MENU) return X_ACCEPT;
 	if ((s == TOUR_A && b == IN_ACCEPT) || (s == TOUR_B && b == IN_BACK) || (s == TOUR_X && b == IN_X) ||
-	    (s == TOUR_Y && b == IN_Y) || (s == TOUR_MENU && b == IN_MENU) ||
+	    (s == TOUR_FAV && b == IN_ACCEPT) || (s == TOUR_MENU && b == IN_MENU) ||
 	    (s == TOUR_SELECT && b == IN_SELECT))
 		return X_DONE;
 	(void)p;
@@ -766,6 +805,8 @@ static void tutorial(const device_profile *p)
 			 * where brightness is MENU with it */
 			if (s == TOUR_LOCK && (b == IN_L2 || b == IN_MENU)) ext = menu;
 			if (s == TOUR_LOCK && b == IN_MENU) ext = "L2";
+			if (s == TOUR_SHOT && b == IN_L1) ext = menu;
+			if (s == TOUR_SHOT && b == IN_MENU) ext = "L1";
 			if (s == TOUR_QUIT && b == IN_X) ext = menu;
 			if (s == TOUR_MOVE) ext = "LEFT or RIGHT";
 			if (s == TOUR_BRIGHT && fn && (b == IN_VOLUP || b == IN_VOLDN || b == IN_MENU)) {
@@ -804,7 +845,7 @@ static void tutorial(const device_profile *p)
 		tour_on(&r, (tour_step)s);
 		chord(&r, IN_L1);
 		snprintf(what, sizeof what, "%s+L1", menu);
-		answered(&r, (tour_step)s, what, s == TOUR_MENU ? X_DONE : X_QUIET, "", NULL);
+		answered(&r, (tour_step)s, what, s == TOUR_MENU || s == TOUR_SHOT ? X_DONE : X_QUIET, "", NULL);
 		ck(g_shots == 1, "%s: %s in %s takes the screenshot", p->id, what, tour_step_info((tour_step)s)->title);
 		if (fn) {
 			rig_init(&r, p);
@@ -873,7 +914,7 @@ static void tutorial(const device_profile *p)
 	 * the language step nothing, the cursor where it was; nothing at the
 	 * finish, which takes A alone */
 	if (p->input.stick[DEV_STICK_R].present) {
-		static const tour_step judged[] = { TOUR_WELCOME, TOUR_THEME, TOUR_HOME, TOUR_SOUNDS, TOUR_MUSIC };
+		static const tour_step judged[] = { TOUR_WELCOME, TOUR_THEME, TOUR_HOME, TOUR_SAVER, TOUR_SOUNDS, TOUR_MUSIC };
 		size_t j;
 
 		for (j = 0; j < sizeof judged / sizeof judged[0]; j++)
@@ -978,6 +1019,7 @@ int main(void)
 
 		printf("%s:\n", p->id);
 		table(p);
+		face_caps(p);
 		codes(p);
 		chords(p);
 		capture(p);

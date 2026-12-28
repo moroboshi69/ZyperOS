@@ -2,8 +2,9 @@
 /* The TrimUI Smart Pro (TG5040) as a profile (src/device/profile.h). It is
  * the Brick's board (the same A133 family and plastron's kernel for it) with
  * its own panel: 4.96 in at 720x1280, mounted turned, 109.8 x 61.8 mm of
- * glass (a 16:9 panel of that diagonal). Its canvas is 16:9 too, 1368 x 768
- * (src/canvas.h), scaled onto the whole panel (src/device/brick.c).
+ * glass (a 16:9 panel of that diagonal). Its canvas is 16:9 too, and its
+ * 61.8 mm of glass makes it 1624 x 912 (src/canvas.h: a unit no larger than
+ * the R36S's), scaled onto the whole panel (src/device/brick.c).
  *
  * From a static read of TrimUI's firmware 1.1.1 (the plan's Task 1): the
  * panel is turned a quarter, 270 as on the Pixel 2 (TrimUI's kernel turns
@@ -23,6 +24,8 @@
  * (no vendor's logo is a glyph), as on the Brick. Its table and its pad as
  * SDL knows it are src/device/smartpro_input.h's. */
 #include "profile.h"
+#include "pwron_chips.h"
+#include "try_rec.h"
 #include "smartpro_input.h"
 #include "brick_gpio.h"   /* the same SoC and tree lines as the Brick's */
 #include "../sidelights.h"   /* LIGHTS_ALL */
@@ -58,6 +61,8 @@ static const dev_button smartpro_buttons[] = {
 /* The A133's zones as the Brick's device tree names them, until the Smart
  * Pro's own is read (the plan's Task 1) */
 static const char *const smartpro_zones[] = { "cpu_thermal_zone", "gpu_thermal_zone", NULL };
+/* The zone with the slow-down trip (src/device/profile.h, DEV_THROTTLE_A133P) */
+static const char *const smartpro_throttle_zones[] = { "cpu_thermal_zone", NULL };
 
 /* LED Lights' zones (src/device/profile.h, light_zones) */
 static const dev_light_zone smartpro_zones_lit[] = {
@@ -109,6 +114,7 @@ const device_profile device_profile_smartpro = {
 	.gpu_frames = true,
 	.coreopts = dev_coreopts_brick,
 	.speaker_mono = false,
+	.speaker_quiet = SPEAKER_QUIET_NOT_PROVEN,
 	/* Its switch on the bottom edge, PH19 (gpio243) as the Brick's: TrimUI's
 	 * own start script for it exports the pin as "DIP Switch PH19", its
 	 * input daemon reads it, and its scene daemon runs the action the player
@@ -153,7 +159,9 @@ const device_profile device_profile_smartpro = {
 	.rgb_lights = true,
 	.light_zones = smartpro_zones_lit,
 	.wifi = DEV_WIFI_BUILTIN,
+	.pwron = &PWRON_AXP717,
 	.thermal_zones = smartpro_zones,
+	.throttle = DEV_THROTTLE_A133P(80, smartpro_throttle_zones, 3),
 	/* 3.40 V, the Brick's: the same AXP717 and a 4.2 V cell. The chip's own
 	 * power-off voltage is its reset value, 2.6 V (REG 24 bits 6:4 at 0, the
 	 * AXP717's datasheet), which plastron's kernel never writes, and
@@ -164,4 +172,5 @@ const device_profile device_profile_smartpro = {
 	.n_gpio = (int)(sizeof SMARTPRO_GPIO / sizeof SMARTPRO_GPIO[0]),
 	/* The port's 5 V: the AXP2202's DRIVEVBUS (sun50iw10p1-trimui-smartpro.dts) */
 	.usb_5v = "axp2202-drivevbus",
+	.rec_systems = try_rec,
 };

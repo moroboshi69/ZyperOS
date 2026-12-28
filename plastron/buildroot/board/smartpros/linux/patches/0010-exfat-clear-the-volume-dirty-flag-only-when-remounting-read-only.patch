@@ -1,0 +1,59 @@
+From 7d390ca06fe71b6959c8c983a9e43230220029e4 Mon Sep 17 00:00:00 2001
+From: Chi Zhiling <chizhiling@kylinos.cn>
+Date: Fri, 4 Sep 2026 11:26:41 +0800
+Subject: [PATCH] exfat: clear the volume dirty flag only when remounting
+ read-only
+
+exfat_reconfigure() does not hold s_lock while calling
+sync_filesystem(). Therefore, the filesystem can become dirty again
+between the sync and clearing the volume dirty flag, leaving a dirty
+filesystem with a clean volume flag.
+
+Holding s_lock across sync_filesystem() is not an option because it can
+lead to a deadlock: writeback takes s_lock in exfat_write_inode().
+Instead, clear the volume dirty flag only when remounting the filesystem
+read-only, where no writer can modify the filesystem after the sync.
+
+For a normal read-only remount, reconfigure_super() calls
+sb_prepare_remount_readonly() before ->reconfigure(), which returns
+-EBUSY if any writer is still active. Afterwards
+sb_start_ro_state_change() sets sb->s_readonly_remount, so
+mnt_get_write_access() fails with -EROFS and no new writer can start
+until the reconfiguration finishes. Therefore no writer can race with
+the sync and the clearing.
+
+Forced remounts are different: with SB_FORCE, reconfigure_super() skips
+sb_prepare_remount_readonly(), so the writers active at that moment are
+not blocked and can still dirty the filesystem after the sync. Do not
+clear the volume dirty flag in this case.
+
+Signed-off-by: Chi Zhiling <chizhiling@kylinos.cn>
+Signed-off-by: Namjae Jeon <linkinjeon@kernel.org>
+
+[plastron: from Linux after 7.2, for 5.15's exfat_reconfigure(). A card is
+checked more surely.]
+---
+ fs/exfat/super.c | 10 +++++++---
+ 1 file changed, 7 insertions(+), 3 deletions(-)
+
+diff --git a/fs/exfat/super.c b/fs/exfat/super.c
+index 89d3be1..247cdcf 100644
+--- a/fs/exfat/super.c
++++ b/fs/exfat/super.c
+@@ -709,9 +709,13 @@ static int exfat_reconfigure(struct fs_context *fc)
+ 	fc->sb_flags |= SB_NODIRATIME;
+ 
+ 	sync_filesystem(sb);
+-	mutex_lock(&EXFAT_SB(sb)->s_lock);
+-	exfat_clear_volume_dirty(sb);
+-	mutex_unlock(&EXFAT_SB(sb)->s_lock);
++
++	if ((fc->sb_flags & (SB_FORCE | SB_RDONLY)) == SB_RDONLY &&
++	    !sb_rdonly(sb)) {
++		mutex_lock(&EXFAT_SB(sb)->s_lock);
++		exfat_clear_volume_dirty(sb);
++		mutex_unlock(&EXFAT_SB(sb)->s_lock);
++	}
+ 
+ 	return 0;
+ }

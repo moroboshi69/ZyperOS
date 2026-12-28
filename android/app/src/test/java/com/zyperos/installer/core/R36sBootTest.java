@@ -1,7 +1,9 @@
 package com.zyperos.installer.core;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -92,7 +94,7 @@ public class R36sBootTest {
         assertEquals("zy_handheld=r36h", l.get(at + 1));
         List<String> without = new ArrayList<>(l);
         without.remove(at + 1);
-        assertEquals(lines(R36sBoot.withBoard(r, cards, "4v22")), without);
+        assertEquals(lines(R36sBoot.withBoardId(R36sBoot.withBoard(r, cards, "4v22"), "hl-r36h-v21")), without);
         // A card made again for another board names no handheld: an R36S, a clone, a panel, the Plus
         for (String other : new String[]{"v21", "v2p1", "panel-4", "plus-v20"}) {
             String again = R36sBoot.forBoard(r, text, r.board(other));
@@ -125,6 +127,48 @@ public class R36sBootTest {
         assertEquals("zy_panel=4\n", R36sBoot.withParts("zy_board=rgb20s\nzy_panel=4\n", null));
     }
 
+    /** The R46H's boards: their panel, the handheld and their own parts; another board takes them out */
+    @Test
+    public void writesTheR45hV22PartsAndTakesThemOut() throws Exception {
+        InstallerData.R36s r = Repo.data().r36s;
+        String cards = Repo.text("plastron/buildroot/board/r36s/" + r.bootTxt);
+        String text = R36sBoot.forBoard(r, cards, r.board("hl-r45h-v22"));
+        assertEquals("r45hv22", R36sBoot.panelIn(text));
+        assertEquals("r36hpromax", R36sBoot.handheldIn(text));
+        assertEquals("r45hv22", R36sBoot.partsIn(text));
+        assertEquals("hl-r45h-v22", R36sBoot.boardIdIn(text));
+        String other = R36sBoot.forBoard(r, text, r.board("v12-panel4"));
+        assertEquals("4", R36sBoot.panelIn(other));
+        assertNull(R36sBoot.handheldIn(other));
+        assertNull(R36sBoot.partsIn(other));
+        assertEquals("v12-panel4", R36sBoot.boardIdIn(other));
+    }
+
+    @Test
+    public void writesTheR46hsPartsAndTakesThemOut() throws Exception {
+        InstallerData.R36s r = Repo.data().r36s;
+        String cards = Repo.text("plastron/buildroot/board/r36s/" + r.bootTxt);
+        assertNull("the card as built names none", R36sBoot.partsIn(cards));
+        String text = R36sBoot.forBoard(r, cards, r.board("hl-r46h-v20"));
+        assertEquals("r46h", R36sBoot.panelIn(text));
+        assertEquals("r46h", R36sBoot.handheldIn(text));
+        assertEquals("r46h", R36sBoot.partsIn(text));
+        List<String> l = lines(text);
+        // Its line after the first example of its own, as the RGB20S's
+        int at = 0;
+        while (!l.get(at).startsWith("#zy_board=")) at++;
+        assertEquals("zy_board=r46h", l.get(at + 1));
+        String v22 = R36sBoot.forBoard(r, text, r.board("hl-r46h-v22"));
+        assertEquals("r46hv22", R36sBoot.panelIn(v22));
+        assertEquals("r46hv22", R36sBoot.partsIn(v22));
+        assertEquals(1, count(v22, "\nzy_board="));
+        for (String other : new String[]{"v21", "hl-r36h-v21", "v2p1", "panel-r46h"}) {
+            assertNull(other, R36sBoot.partsIn(R36sBoot.forBoard(r, text, r.board(other))));
+        }
+        assertEquals("zy_panel=r46h\nzy_board=r46h\n", R36sBoot.withParts("zy_panel=r46h\n", "r46h"));
+        assertEquals("zy_panel=4\n", R36sBoot.withParts("zy_board=r46h\nzy_panel=4\n", null));
+    }
+
     @Test
     public void writesThePanelInAnyFile() throws Exception {
         InstallerData.R36s r = Repo.data().r36s;
@@ -135,5 +179,87 @@ public class R36sBootTest {
         assertEquals("#zy_panel=0\nzy_panel=4\n", R36sBoot.withBoard(r, "#zy_panel=0", "4"));
         assertEquals("the last one, as env import", "4v22", R36sBoot.panelIn("zy_panel=1\n  zy_panel=4v22 \n#zy_panel=0\n"));
         assertNull(R36sBoot.panelIn("#zy_panel=1\n # zy_panel=2\n"));
+    }
+
+    @Test
+    public void namesTheLightsColourWhereTheHelpSays() throws Exception {
+        String cards = Repo.text("plastron/buildroot/board/r36s/r36s-boot.txt");
+        assertNull("the card as built names none", R36sBoot.lightIn(cards));
+        String text = R36sBoot.withLight(cards, "blue");
+        assertEquals("blue", R36sBoot.lightIn(text));
+        assertTrue("after the first example of its line", text.contains("\n#zy_light=green\nzy_light=blue\n"));
+        assertNull(R36sBoot.lightIn(R36sBoot.withLight(text, null)));
+        assertEquals(cards, R36sBoot.withLight(text, null));
+        assertEquals("zy_panel=4v22\nzy_light=green\n", R36sBoot.withLight("zy_panel=4v22\nzy_light=blue\n", "green"));
+    }
+
+    @Test
+    public void readsTheSixLinesACardHas() {
+        assertNull(R36sBoot.cardLines("# nothing\n#zy_panel=0\nzy_panel=\nother=1\n"));
+        R36sBoot.CardLines c = R36sBoot.cardLines(
+                "zy_panel=2\n#zy_panel=0\nzy_panel=4v22\r\nzy_clone=v3pa\nzy_handheld=r36h\nzy_board=r46h\n zy_light=blue\nzy_board_id=v21\n");
+        assertEquals(new R36sBoot.CardLines("4v22", "v3pa", "r36h", "r46h", "blue", "v21"), c);
+        // One line is enough, and zy_board is not zy_board_id
+        assertEquals(new R36sBoot.CardLines(null, null, null, null, null, "v21"), R36sBoot.cardLines("zy_board_id=v21\n"));
+        assertEquals(new R36sBoot.CardLines(null, null, null, "r46h", null, null), R36sBoot.cardLines("zy_board=r46h\n"));
+    }
+
+    @Test
+    public void theCardsLinesGoUnderTheirExamplesAndNothingElseChanges() throws Exception {
+        InstallerData.R36s r = Repo.data().r36s;
+        String image = Repo.text("plastron/buildroot/board/r36s/" + r.bootTxt);
+        R36sBoot.CardLines c = new R36sBoot.CardLines("4v22", null, "r36h", "r46h", "blue", "hl-r36h-v21");
+        String text = R36sBoot.keep(image, c);
+        assertEquals(c, R36sBoot.cardLines(text));
+        List<String> l = lines(text);
+        assertEquals("zy_panel=4v22", l.get(l.indexOf("#zy_panel=0") + 1));
+        assertEquals("zy_handheld=r36h", l.get(l.indexOf("#zy_handheld=r36h") + 1));
+        assertEquals("zy_board_id=hl-r36h-v21", l.get(l.size() - 1));
+        // Taking the five lines out leaves the image's own file
+        List<String> rest = new ArrayList<>(l);
+        rest.removeIf(x -> x.startsWith("zy_panel=4v22") || x.startsWith("zy_handheld=r36h") || x.startsWith("zy_board=r46h")
+                || x.startsWith("zy_light=blue") || x.startsWith("zy_board_id="));
+        assertEquals(lines(image), rest);
+        // Again is the same, and the file's own line ends stay
+        assertEquals(text, R36sBoot.keep(text, c));
+        assertEquals("a=1\r\n#zy_panel=\r\nzy_panel=4\r\n", R36sBoot.keep("a=1\r\n#zy_panel=\r\n", new R36sBoot.CardLines("4", null, null, null, null, null)));
+        // A key the card has no line for stays as the image has it
+        assertEquals("zy_clone=v3pa\nzy_panel=0\n", R36sBoot.keep("zy_clone=v3pa\n", new R36sBoot.CardLines("0", null, null, null, null, null)));
+    }
+
+    /**
+     * The card's own start lines an update keeps, as the system reads them: zy_start=plain its last line, zy_quick=0 any
+     * line (one above a zy_quick=1, one with blanks before it or after its "="); zy_quick=1 means nothing. CR LF taken off
+     */
+    @Test
+    public void theCardsStartLinesAreTheOnesTheSystemReads() throws Exception {
+        assertEquals(new R36sBoot.OwnLines("plain", "0"), R36sBoot.ownLines("a=1\r\nzy_quick=1\r\nzy_start=plain\r\nzy_quick=0\r\n"));
+        assertEquals(new R36sBoot.OwnLines(null, "0"), R36sBoot.ownLines("zy_quick=0\nzy_quick=1\n"));
+        assertEquals(new R36sBoot.OwnLines(null, "0"), R36sBoot.ownLines("  zy_quick= 0\r\n"));
+        assertNull(R36sBoot.ownLines("zy_quick=1\n"));
+        assertNull(R36sBoot.ownLines("#zy_start=plain\n# zy_quick=0\n"));
+        assertNull(R36sBoot.ownLines("zy_start=fast\nzy_quick=2\nzy_quick=\n"));
+        assertNull(R36sBoot.ownLines(Repo.text("plastron/buildroot/board/r36s/r36s-boot.txt")));
+    }
+
+    /** They go in the image's file once each, with its own line ends; everything else stays */
+    @Test
+    public void theStartLinesGoInOnceEachAndNothingElseChanges() throws Exception {
+        String image = Repo.text("plastron/buildroot/board/r36s/r36s-boot.txt");
+        String out = R36sBoot.withOwn(image, R36sBoot.ownLines("zy_quick=1\r\nzy_start=plain\r\nzy_quick=0\r\n"));
+        assertEquals(new R36sBoot.OwnLines("plain", "0"), R36sBoot.ownLines(out));
+        List<String> rest = new ArrayList<>();
+        int start = 0, quick = 0;
+        for (String line : out.split("\n", -1)) {
+            if (line.startsWith("zy_start=")) start++;
+            else if (line.startsWith("zy_quick=")) quick++;
+            else rest.add(line);
+        }
+        assertEquals(1, start);
+        assertEquals(1, quick);
+        assertFalse(out.contains("\r"));
+        assertEquals(Arrays.asList(image.split("\n", -1)), rest);
+        // One alone: only that one
+        assertEquals(new R36sBoot.OwnLines("plain", null), R36sBoot.ownLines(R36sBoot.withOwn(image, new R36sBoot.OwnLines("plain", null))));
     }
 }

@@ -21,6 +21,7 @@
 #include "diatom_port.h"
 #include "libretro.h"
 #include "corefail.h"
+#include "diatom_vk.h"
 
 /* How many cores one Diatom process keeps open (the resident registry in
  * core.c, whose comment says why 64), and so how many need a table of their
@@ -106,6 +107,16 @@ typedef struct {
 	 * this game paused (true) or going on (false), said to the other
 	 * handheld's core. NULL for every other core. */
 	void   (*link_pause)(bool);
+	/* The last start was refused because the game's zip is damaged, for the
+	 * launcher's ERROR line (main.c) */
+	bool     zip_damaged;
+	/* FreeJ2ME-Plus's own (mk/patches/freej2me-plus-states.patch), whose game
+	 * is another process: it lets go of what a saved process cannot hold,
+	 * goes on, and is given a loaded one (procstate.h). NULL for every other
+	 * core. */
+	bool   (*proc_let_go)(int timeout_ms, int *pid, char *records, size_t n);
+	void   (*proc_go_on)(void);
+	void   (*proc_take_up)(int pid, int to_app, int from_app);
 } diatom_core;
 
 /* zip.c - launcher libraries arrive zipped, one ROM per archive */
@@ -117,11 +128,26 @@ bool diatom_zip_is(const char *path);
 void diatom_zip_on_progress(void (*fn)(double frac));
 bool diatom_zip_load(const char *path, void **out, size_t *out_len,
                      char *name, size_t name_n);
+/* After a diatom_zip_load that refused its file: whether the file is damaged,
+ * cut short or changed since it was made (its CRC-32), rather than one of a
+ * method this cannot read, or gone */
+bool diatom_zip_damaged(void);
+/* A Beehive pack (.hive) its core refused: whether the file is damaged, cut
+ * short or with lost blocks in its directory. False for any other file. */
+bool diatom_pack_damaged(const char *path);
 
 /* core.c */
 bool diatom_core_open(diatom_core *c, const char *path);
 bool diatom_core_start(diatom_core *c, const char *rom_path);
+/* The kinds of file the game's shelf lists ("sms,zip"; RUN kinds=, --kinds),
+ * for the next diatom_core_start, NULL or "" for none said: what a zip's
+ * entry is when its own name does not say (core.c, kind_by_shelf) */
+void diatom_core_shelf_kinds(const char *kinds);
+/* Whether the running game's kind came from its shelf that way */
+bool diatom_core_kind_from_shelf(void);
 void diatom_core_stop(diatom_core *c);
+/* How many cores the registry holds open now */
+int diatom_cores_open(void);
 
 /* Open once and keep. Returns the same core for the same path, so a repeat
  * launch skips dlopen and retro_init. Never unloaded. Locked, so the premap's
@@ -181,6 +207,9 @@ void diatom_env_rumble_level(int pct);
 bool diatom_rumble_asked(void);
 void diatom_env_core_quit_reset(void);
 void diatom_env_suppress(uint32_t mask);
+/* The core reads every pad and stick as at rest: the press that answers Auto
+ * Off's line (main.c's idle_note_input) */
+void diatom_env_deaf(bool on);
 /* Called at every poll the core makes, with the pad just read and what went
  * down in it (diatom_port_input_pressed: a tap let go again before the poll
  * too), before the core reads a button of it: returns what to hide from the
@@ -202,6 +231,38 @@ void diatom_env_poll_hook(diatom_poll_hook fn);
  * (the core then gives the game 0xFF, as before). NULL for none. */
 #define DIATOM_ENV_LINK_HOLD (RETRO_ENVIRONMENT_PRIVATE | 0x5A4C)
 #define DIATOM_ENV_LINK_LOST (RETRO_ENVIRONMENT_PRIVATE | 0x5A4D)
+/* A core that draws with Vulkan (src/vkhw.c; src/vkhw_none.c on a port
+ * with none). offered: the port shows Vulkan cores. ready: this run's
+ * check of the whole chain passed (run at the first ask, kept). The rest
+ * are hw.c's and env.c's: the core's negotiation interface and its shared
+ * images taken (any thread), the context made for a game (start), the
+ * images it handed over taken at each frame (frame), its queue drained
+ * (idle), everything let go (end), whether the core has yet to present its
+ * first frame (booting: the warmup, warmup.h), and the interface
+ * GET_HW_RENDER_INTERFACE answers with. */
+bool diatom_vk_offered(const diatom_port_caps *caps);
+bool diatom_vk_ready(const diatom_port_caps *caps);
+bool diatom_vk_negotiation(const void *iface);
+bool diatom_vk_images(const struct diatom_vk_images *in);
+bool diatom_vk_start(const diatom_gpu_spec *spec);
+void diatom_vk_frame(void);
+void diatom_vk_idle(void);
+void diatom_vk_end(void);
+bool diatom_vk_booting(void);
+/* Vulkan is being checked or started, or is up with no frame of the core's
+ * yet: a crash now is a failed Vulkan start (crashline.h). Reads two words,
+ * for the crash handler. */
+bool diatom_vk_unproven(void);
+/* Whether this game may draw with Vulkan (RUN novulkan=, --no-vulkan) */
+void diatom_vk_allow(bool on);
+/* The port shows the images the core draws into. False: they were refused,
+ * or the core made none, and Vulkan is not tried again this run. */
+bool diatom_vk_shown(void);
+const void *diatom_vk_interface(void);
+/* And the Vulkan core's three calls, after them (src/diatom_vk.h) */
+_Static_assert(DIATOM_ENV_VK_OFFERED == (RETRO_ENVIRONMENT_PRIVATE | 0x5A56) &&
+               DIATOM_ENV_VK_IMAGES == (RETRO_ENVIRONMENT_PRIVATE | 0x5A58),
+               "the Vulkan calls are in libretro's private range");
 struct diatom_link_hold {
 	int fd;       /* in */
 	int result;   /* out */
@@ -239,14 +300,18 @@ bool diatom_env_frame_skippable(void);
 /* hw.c - a core that draws with the GPU (libretro's hardware rendering).
  * _request answers SET_HW_RENDER; _load_begin forgets the last game's ask;
  * _start brings the context up after a successful load and tells the core;
- * _unload, after retro_unload_game, tells the core the context is going and
- * takes it down. While _active, the core's frames are the port's GPU frames,
- * not pixels. */
+ * _unload, after retro_unload_game, tells the core the context is going; _end,
+ * after retro_deinit, takes it down. While _active, the core's frames are the
+ * port's GPU frames, not pixels. */
 bool diatom_hw_request(struct retro_hw_render_callback *cb, const diatom_port_caps *caps);
 void diatom_hw_load_begin(void);
 
 bool diatom_hw_start(diatom_core *c);
+/* The last start failed on Vulkan. The core is told no the next time it asks,
+ * so the same game loads again on OpenGL ES (core.c). */
+bool diatom_hw_vulkan_failed(void);
 void diatom_hw_unload(void);
+void diatom_hw_end(void);
 bool diatom_hw_active(void);
 /* main.c, for env.c: whether frames are being run faster than they are
  * shown; and whether a core's own sound thread may be held for the speaker
@@ -277,6 +342,12 @@ bool        diatom_options_set(const char *key, const char *value);
 bool        diatom_options_take_update(void);   /* consumes the flag */
 void        diatom_options_list(void);
 void        diatom_options_emit(void);   /* over the protocol, for a menu */
+/* What the core shows and hides (SET_CORE_OPTIONS_DISPLAY), its callback that
+ * brings that up to date (..._UPDATE_DISPLAY_CALLBACK), and calling it: with
+ * a game loaded and between its frames only - see options.c. */
+void        diatom_options_display(const struct retro_core_option_display *d);
+void        diatom_options_on_display(retro_core_options_update_display_callback_t fn);
+void        diatom_options_ask_display(void);
 /* Drop values the launcher set for a game that is now over - see options.c. */
 void        diatom_options_clear_pending(void);
 
@@ -285,14 +356,21 @@ void        diatom_options_clear_pending(void);
  * it talks back.
  *
  * The governing rule is about the DISPLAY: ERROR means the game never started,
- * EXIT means it ran and stopped. A launcher that hears RUNNING stops drawing. */
+ * EXIT means it ran and stopped. A launcher that hears RUNNING stops drawing,
+ * and SHOWN, once after each RUNNING, says that a frame of the game's has
+ * reached the panel, so what the launcher drew last has left it. */
 typedef enum {
 	DIATOM_MSG_NONE = 0,
 	DIATOM_MSG_RUN,
 	DIATOM_MSG_STOP,
 	DIATOM_MSG_QUIT,
-	DIATOM_MSG_PAUSE,      /* open the menu, as a MENU press would */
-	DIATOM_MSG_SETIDLE,    /* report idleness after `ms` without input; 0 off */
+	/* Open the menu, as a MENU press would. After RUN paused=1 it is the
+	 * end of what the launcher sends with the game, and the game pauses on
+	 * its first frame then (main.c, start_paused) */
+	DIATOM_MSG_PAUSE,
+	DIATOM_MSG_SETIDLE,    /* report idleness after `ms` without input; 0 off.
+	                        * `warn`: ALONE ms= so long before, and ALONE ms=0
+	                        * as somebody is back */
 	DIATOM_MSG_RESUME,     /* leave the menu, Diatom takes the display back */
 	/* The menu is closing toward RESUME: the display is Diatom's from here,
 	 * and what comes before RESUME (a LOAD, a RESET) is part of the resume's
@@ -321,6 +399,8 @@ typedef enum {
 	DIATOM_MSG_SETAUDIO,   /* send it to `device`; empty means the default */
 	DIATOM_MSG_MUTE,       /* report whether the output is being held off */
 	DIATOM_MSG_SETMUTE,    /* hold it off, or release it: `on` = 1 | 0 */
+	DIATOM_MSG_SPEAKERQUIET,    /* report whether the speaker is to be silent for a TV */
+	DIATOM_MSG_SETSPEAKERQUIET, /* silent while a TV plays the sound, or not: `on` = 1 | 0 */
 	DIATOM_MSG_QUIET,      /* report whether the game's own sound is held silent */
 	DIATOM_MSG_SETQUIET,   /* hold it silent, or let it play: `on` = 1 | 0 */
 	DIATOM_MSG_SPEED,      /* report the speed step: 1, 1.5, 2, 3 or max */
@@ -337,6 +417,8 @@ typedef enum {
 	DIATOM_MSG_SETSCREENS, /* set it: `layout`, `swap` = 1 | 0 */
 	DIATOM_MSG_STYLUS,     /* report whether stylus mode is on */
 	DIATOM_MSG_SETSTYLUS,  /* turn it on or off: `on` = 1 | 0 */
+	DIATOM_MSG_SETMENU,    /* RUN's menu= for the game running: `menu`, with
+	                        * no answer */
 	DIATOM_MSG_SETHOTKEYS, /* SELECT's hotkeys: `hotkeys` (sent as `keys=`),
 	 * chord.h's chord_keys_parse form, and `ffspeed`; answered HOTKEYS ok=1|0 */
 	DIATOM_MSG_SETSTICK,   /* the d-pad as the stick: `dmode` (sent as `mode=`)
@@ -355,6 +437,10 @@ typedef enum {
 	 * never while a guest has port 1 (env.c's diatom_input_set_same). */
 	DIATOM_MSG_SAME,       /* report whether it is on */
 	DIATOM_MSG_SETSAME,    /* turn it on or off: `on` = 1 | 0 */
+	/* A USB pad as player 2 (env.c's diatom_input_set_usb2), answered USB2
+	 * on=1|0, as SAME is; the last said of the two has port 1 */
+	DIATOM_MSG_USB2,
+	DIATOM_MSG_SETUSB2,
 	/* POWER held, with the launcher's Power Button on Hold: the settings
 	 * pill fills over the game while it is. `on` = 1 with `ms` (the hold's
 	 * length, in `count`) and `at` (how far it has got, in `index`); `on` =
@@ -383,6 +469,18 @@ typedef enum {
 	 * reads it again at the next frame, as it does when it takes the
 	 * display (diatom_port_screen_again). No answer. */
 	DIATOM_MSG_SETSCREEN,
+	/* The volume's pop (diatom_audio_pop_file): `path`, the WAV each volume
+	 * step pops with, the launcher's UI Sounds' move; empty for none (UI
+	 * Sounds Off). No answer; ERROR code=bad_pop for a file it cannot read,
+	 * and then none. */
+	DIATOM_MSG_SETPOP,
+	/* The recording pill's words (diatom_port_rec): `path`, a picture as
+	 * OVERLAY's is, sent as HOTKEY key=rec is heard. No answer; one that
+	 * cannot be read leaves the pill its dot and its time. Or `recwhole`,
+	 * how the launcher's own recording stands now. Or `end`: the game's own
+	 * ends, answered REC with its path; in a pause at once, REC end=none
+	 * where there is none (after an ERROR where it failed). */
+	DIATOM_MSG_SETREC,
 	/* The launcher went away - or was displaced by a newer one, which means
 	 * the same thing. The game keeps running. */
 	DIATOM_MSG_HANGUP
@@ -436,6 +534,9 @@ typedef struct {
 	 * paced by its sound (PPSSPP) is late by its turns' work against the
 	 * sound they brought, not by the schedule (main.c, sound_debt_us). */
 	char frameskip[16];
+	/* RUN: 30 for a PSP game Frame Rate's Auto starts at an even 30, as it
+	 * was the last time; anything else is up to 60 (autorate.h) */
+	int  framerate;
 	/* RUN: "medium" or "light" caps the clocks for a system that keeps its
 	 * speed under them; empty or anything else is full. See diatom_port_power. */
 	char power[16];
@@ -446,6 +547,9 @@ typedef struct {
 	/* RUN: "games", the Super Game Boy for this game when its header says
 	 * it is made for one (src/sgb.h); empty or anything else, none */
 	char sgb[8];
+	/* RUN: the kinds of file the game's shelf lists, with commas ("sms,zip"),
+	 * for a zip whose entry's name does not say what it is (core.c) */
+	char kinds[256];
 	/* SETBORDER: "1", the game's own picture blurred around it (src/border.h) */
 	char blur[4];
 	/* SETBORDER: "WxH+X+Y", where the game goes in the picture's frame,
@@ -471,6 +575,9 @@ typedef struct {
 	 * stick (config/systems.cfg's lstick| lines) while the player's Left
 	 * Stick as D-pad is on; empty or anything else, the stick as ever. */
 	char lstick[8];
+	/* RUN usbpad=2: a pad plugged in is player 2 from the start, as
+	 * SETUSB2 on=1 has it; absent or 1, player 1 beside the handheld */
+	int usbpad;
 	/* RUN hotkeys= and SETHOTKEYS keys=: which button SELECT is held with for
 	 * each hotkey, "save:r1,load:l1,shot:y" or "none" (chord.h); absent on
 	 * RUN, the shoulders' four as ever */
@@ -488,6 +595,20 @@ typedef struct {
 	 * it, for the settings pill over SELECT's hold (diatom_port_menu_hold):
 	 * "" its three dots, else its word (MENU, FN). Absent, the dots */
 	char menumark[8];
+	/* RUN panel_h_um=: the panel's lit height in micrometres, the
+	 * launcher's profile's (diatom_port_panel); absent, 0, the surface's
+	 * shape alone */
+	int  panel_h_um;
+	/* RUN paused=1: the game starts paused, as the launcher's start straight
+	 * back into a game and its Link Cable page after a start again on
+	 * Gambatte want it: nothing of it seen or heard before the launcher's
+	 * PAUSE, which comes after the lines it sends with the game, then the
+	 * frame it is paused at and PAUSED. Absent or anything but "1", it runs
+	 * at once, as ever */
+	int  paused;
+	/* RUN novulkan=1: this game's Vulkan start crashed Diatom before
+	 * (crashline.h, draw=vulkan), so it draws with OpenGL ES */
+	int  novulkan;
 	/* RUN ffspeed= and SETHOTKEYS ffspeed=: the speed the Fast Forward
 	 * hotkey (ffwd) turns on from 1x, "1.5", "2", "3" or "max"; absent or
 	 * anything else, 2x */
@@ -496,6 +617,28 @@ typedef struct {
 	 * name ("/mnt/SDCARD/Screenshots/NES/Zelda"), the time and ".png" added;
 	 * absent, no screenshot */
 	char shots[1024];
+	/* RUN rec=: what makes a screen recording's video of the game (ZyperOS's
+	 * zyrec, src/rec.h), a program's path: MENU's screenshot chord held
+	 * starts one and ends it. "off": this handheld records, and not this
+	 * system's games: the hold takes the screenshot and says so. Absent, no
+	 * hold at all: the chord is its press, as ever */
+	char rec[1024];
+	/* RUN recgpu=1: a core that draws with the GPU is recorded too, each
+	 * frame read back. Absent, its hold is as rec=off's */
+	int  recgpu;
+	/* RUN and SETREC recwhole=: the launcher records the whole screen
+	 * (src/sysrec.h there). 1: a hold for a game that rec= does not make is
+	 * HOTKEY key=recwhole, and the launcher begins one. 2: one runs, and
+	 * every hold is that, to end it. 0, absent in RUN: it does not. -1, a
+	 * SETREC without it */
+	int  recwhole;
+	/* ...and recms=, how long the one that runs has, for its pill */
+	unsigned recms;
+	/* SETREC recagain=1: `path` is the pill's second words, and it opens
+	 * again with them */
+	int  recagain;
+	/* SETREC end=1: the recording of the game ends now */
+	int  recend;
 	char layout[16];       /* SETSCREENS: a name from scr_layout_names */
 	char swap[4];          /* SETSCREENS: "1" | "0"; empty leaves it */
 	int  console;          /* RUN / SETCHEEVOS */
@@ -505,8 +648,8 @@ typedef struct {
 	char value[128];       /* SETOPT */
 	char map[512];         /* SETMAP */
 	char lkind[32];        /* SETLEVEL: volume | brightness */
-	/* SETMUTE and SETQUIET. Both booleans. The mute is a cut measured inaudible
-	 * at both ends, so nothing ramps it; quiet is a step in the samples, so
+	/* SETMUTE, SETSPEAKERQUIET and SETQUIET. All booleans. The first two are
+	 * a cut measured inaudible at both ends, so nothing ramps them; quiet is a step in the samples, so
 	 * audio.c fades it. */
 	int  on;
 	int  blink;            /* SETLOWBATTERY: the disc blinks */
@@ -584,6 +727,17 @@ uint32_t diatom_env_menu_as(void);
  * and every end of a game (main.c), and until said. */
 void diatom_input_set_same(bool on);
 bool diatom_input_same(void);
+/* A pad plugged into the handheld (diatom_port_usb) is player 2: port 1
+ * answers its buttons and sticks, no map, turbo or chord on them, and player
+ * 1 is the handheld's own alone; its MENU stays Diatom's. Off, the pad plays
+ * as player 1 beside the handheld's buttons. Off at every RUN that does not
+ * say usbpad=2 and at every end of a game (main.c); never with Same Buttons
+ * or a guest of player 2, who have port 1 then. */
+void diatom_input_set_usb2(bool on);
+bool diatom_input_usb2(void);
+/* A hand on a stick, the handheld's (diatom_port_input_sticks_pushed) or a
+ * USB pad's: Auto Off's */
+bool diatom_env_sticks_pushed(void);
 /* The pad read now, and the pad as it is, with the left stick's d-pad in
  * both where RUN lstick=dpad says so: what Diatom reads the pad with, for
  * itself and for the core, in place of the port's own two */
@@ -619,6 +773,8 @@ void diatom_proto_send(const char *fmt, ...);
 /* timeout_ms < 0 blocks. `running` is reported to a launcher that connects
  * mid-game, so a restarted launcher does not draw over live output. */
 diatom_msg_kind diatom_proto_poll(diatom_msg *out, int timeout_ms, bool running);
+/* STOP or QUIT is among the lines waiting; takes none of them, never blocks */
+bool diatom_proto_stop_waiting(void);
 
 /* An fd polled alongside the socket, purely so a blocking poll can be woken.
  * Anything readable on it makes the current poll return DIATOM_MSG_NONE, so
@@ -655,8 +811,19 @@ void diatom_proto_emit_fatal(const char *line);
  * slot, a game or a system, and the launcher owns all three. */
 bool diatom_save_init(diatom_core *c, const char *save_dir, const char *rom_path);
 void diatom_save_tick(void);       /* once per frame; may schedule a write */
-void diatom_save_flush(void);      /* synchronous; exit and signal paths */
-void diatom_save_shutdown(void);
+/* Before the core loads the game: a save that had not got its name gets it */
+void diatom_save_find(const char *save_dir, const char *rom_path);
+void diatom_save_pause(void);      /* the frames stop for a while: write now, on its thread */
+void diatom_save_shutdown(void);   /* writes what is not written yet, and waits for it */
+/* The path of a game's save the card did not take or give whole,
+ * for the player to hear of: once, and again only after one it took; and
+ * after diatom_save_shutdown, for one that was never written. NULL else. */
+const char *diatom_save_failed(void);
+/* Whether this core's game can be saved at all, now that it runs */
+bool diatom_state_has(const diatom_core *c);
+/* Whether its states hold the game's records too, so a load puts older ones
+ * over the newer (procstate.h) */
+bool diatom_state_has_records(const diatom_core *c);
 bool diatom_state_save(diatom_core *c, const char *path);
 bool diatom_state_load(diatom_core *c, const char *path);
 
@@ -803,5 +970,19 @@ bool diatom_audio_eq(const char *bands);
  * moved to over 20 ms, so a step never clicks; held across sessions like the
  * bands, a session starting at it with no move. */
 void diatom_audio_boost(int db);
+
+/* The volume's pop (ZyperOS's DESIGN.md 11.6, levels.c): the WAV it is, as
+ * the launcher's sounds are (mono, 16-bit, 48 kHz; at most eqdsp.h's
+ * EQ_POP_MAX frames are kept), read now, or none for NULL or "". False when
+ * a file was named and could not be read: no pop then. Held across sessions;
+ * diatom_audio_pop_frames says how many frames it holds. */
+bool diatom_audio_pop_file(const char *path);
+int  diatom_audio_pop_frames(void);
+
+/* One pop, with `db` of the boost's gain on its own level (boost.h's
+ * boost_pop_scale), from the next push's first sample, mixed after the
+ * equalizer, the channels and quiet, on the sides the channels give.
+ * Asked without a lock, so a frame never waits on a core's push. */
+void diatom_audio_pop(int db);
 
 #endif /* DIATOM_H */

@@ -467,7 +467,7 @@ void PORT_FN(overlay)(const uint8_t *bgra, int w, int h, unsigned ms)
 	if (!bgra || ms == 0 || w <= 0 || h <= 0) {
 		g_ov = NULL;
 		g_ov_until = 0;
-	} else if (roundf(w * unit_scale()) > g_surface_w || roundf(h * unit_scale()) > g_surface_h) {
+	} else if (w > g_surface_w || h > g_surface_h) {
 		/* Refused, not clipped: see diatom_port.h. */
 		diatom_port_log(DIATOM_LOG_WARN, "overlay larger than the surface; ignored");
 	} else {
@@ -505,6 +505,11 @@ void PORT_FN(present_stop)(diatom_park park)
 	bool was_presenting;
 
 	if (!g_thread_running) return;
+	/* A Vulkan core's frame that comes from its own thread after this is
+	 * held: shown, it would take the display back from the launcher */
+	pthread_mutex_lock(&g_mx);
+	vk_turn_stop(&g_vk_turn);
+	pthread_mutex_unlock(&g_mx);
 	drain();
 
 	pthread_mutex_lock(&g_mx);
@@ -529,4 +534,5 @@ void PORT_FN(present_stop)(diatom_park park)
 	 * The launcher's first flip replaces it. */
 	release_frames();
 	give_display();
+	__atomic_store_n(&g_on_glass, false, __ATOMIC_RELAXED);
 }

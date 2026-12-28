@@ -23,6 +23,7 @@
 use crate::cards::Device;
 
 use std::io::{self, Cursor, Read, Seek, SeekFrom, Write};
+use std::path::Path;
 
 /// The card's file that names the handheld on the Brick's system
 pub const BRICK_BOOT_TXT: &str = "brick-boot.txt";
@@ -100,6 +101,28 @@ pub fn named_in(text: &str) -> Option<&str> {
     text.lines().filter_map(|l| l.trim().strip_prefix(KEY)).next_back().map(str::trim)
 }
 
+/// The handheld a card with `system`'s system is for, by the brick-boot.txt
+/// `text` on its boot partition: one `system`'s image carries by that line
+/// (the Brick Pro on a Brick card). None for no line, and for a name that
+/// isn't such a handheld, which the boot takes as the Brick's too. So a
+/// Brick Pro's card reads as the Brick Pro's, and an update keeps its line
+pub fn named_on(text: &str, system: Device) -> Option<Device> {
+    let d = Device::from_id(named_in(text)?)?;
+    (d.carried() && d.image() == system && board_of(d).is_none()).then_some(d)
+}
+
+/// The handheld the brick-boot.txt on a card's boot partition mounted at
+/// `root` names (named_on), None where it names none or can't be read
+pub fn on_volume(root: &Path, system: Device) -> Option<Device> {
+    named_on(&crate::cardfile::lines_on_volume(root, BRICK_BOOT_TXT)?, system)
+}
+
+/// The same on an opened card, read in place (cardfile.rs); an error only
+/// when the card itself can't be read
+pub fn on_device<T: Read + Seek>(card: &mut T, system: Device) -> Result<Option<Device>, String> {
+    Ok(crate::cardfile::lines_on_device(card, BRICK_BOOT_TXT)?.and_then(|text| named_on(&text, system)))
+}
+
 fn fat(e: impl std::fmt::Display) -> String {
     format!("Reading the image's boot partition: {e}")
 }
@@ -149,7 +172,7 @@ pub fn into_boot(boot: Vec<u8>, id: &str) -> Result<Vec<u8>, String> {
     // Read back from the FAT just written, before it goes on the card
     let back = boot_txt(&boot)?.unwrap_or_default();
     if back != want || named_in(&back) != Some(id) {
-        return Err(format!("{BRICK_BOOT_TXT} didn't read back as written. Nothing was written."));
+        return Err(format!("{BRICK_BOOT_TXT} did not read back as written. Nothing was written."));
     }
     Ok(boot)
 }
@@ -193,7 +216,7 @@ mod tests {
     fn the_line_is_the_boots() {
         let prelude = include_str!("../../../plastron/buildroot/board/brick/boot-prelude.cmd");
         assert!(prelude.contains(&format!("load ${{devtype}} ${{devnum}}:${{distro_bootpart}} ${{kernel_addr_r}} /{BRICK_BOOT_TXT}")));
-        assert!(prelude.contains("env import -t ${kernel_addr_r} ${filesize} zy_handheld"));
+        assert!(prelude.contains("env import -t -r ${kernel_addr_r} ${zy_end} zy_handheld"));
         assert_eq!(text("brickpro"), "zy_handheld=brickpro\n");
         assert_eq!(named_in("zy_handheld=brickpro\n"), Some("brickpro"));
         assert_eq!(named_in("zy_handheld=brick\nzy_handheld=brickpro\n"), Some("brickpro"), "the last, as env import");
@@ -291,6 +314,85 @@ mod tests {
         assert_eq!(written[(1 << 20) + boot.len()..], image[(1 << 20) + boot.len()..]);
         let on_card = boot_txt(&written[1 << 20..(1 << 20) + boot.len()]).unwrap();
         assert_eq!(on_card.as_deref().and_then(named_in), Some("brickpro"));
+    }
+
+    /// A card reads as the handheld its brick-boot.txt names, of those its
+    /// system's image carries by that line: the Brick Pro on a Brick card.
+    /// Nothing else is taken from the file (the boot takes no other name
+    /// either: boot-slot.cmd boots brick.dtb for a name with no tree)
+    #[test]
+    fn a_card_is_the_handheld_its_file_names() {
+        use crate::cards::dev;
+        let brick = dev("brick");
+        assert_eq!(named_on("zy_handheld=brickpro\n", brick), Some(dev("brickpro")));
+        assert_eq!(named_on("zy_handheld=brick\nzy_handheld=brickpro\n", brick), Some(dev("brickpro")), "the last line");
+        assert_eq!(named_on("", brick), None, "a Brick card's file names none");
+        assert_eq!(named_on("zy_handheld=brick\n", brick), None, "the image's own handheld is no carried one");
+        assert_eq!(named_on("zy_handheld=pixel2\n", brick), None, "another image's handheld");
+        assert_eq!(named_on("zy_handheld=nothing\n", brick), None, "a name this installer doesn't know");
+        assert_eq!(named_on("zy_handheld=brickpro\n", dev("pixel2")), None, "on another system's card");
+        assert_eq!(named_on("zy_handheld=rgb20s\n", dev("r36s")), None, "the RGB20S is named by its board's lines");
+    }
+
+    /// The same file read where the boot partition is mounted, and read in
+    /// place on a card that isn't, as an update reads it before it writes
+    #[test]
+    fn the_file_is_read_mounted_and_in_place() {
+        use crate::cards::dev;
+        let dir = std::env::temp_dir().join(format!("zyperos-carried-vol-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        assert_eq!(on_volume(&dir, dev("brick")), None, "no file");
+        std::fs::write(dir.join(BRICK_BOOT_TXT), text("brickpro")).unwrap();
+        assert_eq!(on_volume(&dir, dev("brick")), Some(dev("brickpro")));
+        std::fs::remove_dir_all(&dir).unwrap();
+
+        let pro = image_with(&into_boot(brick_boot(true), "brickpro").unwrap());
+        assert_eq!(on_device(&mut Cursor::new(pro), dev("brick")).unwrap(), Some(dev("brickpro")));
+        let plain = image_with(&brick_boot(true));
+        assert_eq!(on_device(&mut Cursor::new(plain), dev("brick")).unwrap(), None, "a Brick card");
+    }
+
+    /// A file with a byte that isn't UTF-8 (an accented letter in a comment,
+    /// saved by an older editor) is still read, mounted and in place: the
+    /// lines that matter are plain ASCII, so the one it has still counts
+    #[test]
+    fn a_file_that_isnt_utf8_is_still_read() {
+        use crate::cards::dev;
+        let file: &[u8] = b"# caf\xe9, in Latin-1\nzy_handheld=brickpro\n";
+        let dir = std::env::temp_dir().join(format!("zyperos-carried-latin1-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join(BRICK_BOOT_TXT), file).unwrap();
+        assert_eq!(on_volume(&dir, dev("brick")), Some(dev("brickpro")), "mounted");
+        std::fs::remove_dir_all(&dir).unwrap();
+
+        let mut boot = Cursor::new(brick_boot(true));
+        {
+            let fs = fatfs::FileSystem::new(&mut boot, fatfs::FsOptions::new()).unwrap();
+            fs.root_dir().create_file(BRICK_BOOT_TXT).unwrap().write_all(file).unwrap();
+        }
+        let card = image_with(&boot.into_inner());
+        assert_eq!(on_device(&mut Cursor::new(card), dev("brick")).unwrap(), Some(dev("brickpro")), "in place");
+    }
+
+    /// A file that isn't text is none to cardfile's on_volume and on_device,
+    /// mounted and in place: a caller that must not guess from it (the stock
+    /// card's boot.ini, which names the tree it loads) gets nothing
+    #[test]
+    fn a_file_that_isnt_text_is_none_to_the_cards_file_reader() {
+        let file: &[u8] = b"\xff\xfe";
+        let dir = std::env::temp_dir().join(format!("zyperos-cardfile-binary-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("boot.ini"), file).unwrap();
+        assert_eq!(crate::cardfile::on_volume(&dir, "boot.ini"), None, "mounted");
+        std::fs::remove_dir_all(&dir).unwrap();
+
+        let mut boot = Cursor::new(brick_boot(true));
+        {
+            let fs = fatfs::FileSystem::new(&mut boot, fatfs::FsOptions::new()).unwrap();
+            fs.root_dir().create_file("boot.ini").unwrap().write_all(file).unwrap();
+        }
+        let card = image_with(&boot.into_inner());
+        assert_eq!(crate::cardfile::on_device(&mut Cursor::new(card), "boot.ini").unwrap(), None, "in place");
     }
 
     /// The RGB20S on the R36S's image is its board there: the card gets that

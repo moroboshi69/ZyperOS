@@ -1,0 +1,1720 @@
+# Immich (src/immich_screen.c, src/album_immich.c; DESIGN.md 11.68): the player's own photo
+# server. MENU > Connections > Immich (finding it, signing in, what shows, its settings), the
+# backup of the card's screenshots and recordings, and Album's third tab. Immich is a name and
+# never translated, and neither is Pictures, the card's folder. Album is ZyperOS's own page
+# (album.name), in each language's word for it.
+
+[immich.intro_sub]
+note = MENU > Connections > Immich before it is connected, under the heading Immich: what Immich is for, for a player who never heard of it. One line, 41 letters at the most (21 in Chinese, Japanese and Korean).
+en = Keep screenshots on your own photo server
+zh-Hans = 把截图保存到你自己的照片服务器
+es = Guarda capturas en tu servidor de fotos
+pt-BR = Guarde capturas no seu servidor de fotos
+fr = Vos captures sur votre serveur photo
+de = Bildschirmfotos auf deinem Fotoserver
+ja = スクショを自分の写真サーバーに保存
+it = Tieni gli screenshot sul tuo server foto
+vi = Lưu ảnh chụp trên máy chủ ảnh của bạn
+ko = 스크린샷을 나만의 사진 서버에 보관해요
+ru = Скриншоты на вашем фотосервере
+
+[immich.intro_backup]
+note = The first of three lines about what connecting does: the handheld's screenshots go to the player's own server after each game.
+en = Screenshots back up after each game
+zh-Hans = 每次游戏后自动备份截图
+es = Las capturas se guardan tras cada juego
+pt-BR = As capturas são salvas após cada jogo
+fr = Captures sauvegardées après chaque jeu
+de = Bildschirmfotos werden nach jedem Spiel gesichert
+ja = ゲームのあとにスクショをバックアップ
+it = Screenshot salvati dopo ogni gioco
+vi = Sao lưu ảnh chụp sau mỗi game
+ko = 게임이 끝나면 스크린샷을 백업해요
+ru = Скриншоты копируются после каждой игры
+
+[immich.intro_photos]
+note = The second line: the server's photos and albums show in ZyperOS's Album page (album.name).
+en = Your photos and albums show in Album
+zh-Hans = 照片和相簿显示在“相册”里
+es = Tus fotos y álbumes se ven en Álbum
+pt-BR = Suas fotos e álbuns aparecem no Álbum
+fr = Vos photos et albums dans Album
+de = Deine Fotos und Alben erscheinen in Album
+ja = 写真とアルバムを「アルバム」に表示
+it = Foto e raccolte si vedono in Album
+vi = Ảnh và bộ ảnh hiện trong Album
+ko = 사진과 앨범이 앨범에 보여요
+ru = Ваши фото и альбомы видны в «Альбоме»
+
+[immich.intro_once]
+note = The third line: the player signs in one time, and the password is not stored.
+en = You sign in once. No password is kept
+zh-Hans = 只需登录一次，不保存密码
+es = Inicias sesión una vez, sin guardar la contraseña
+pt-BR = Você entra uma vez. A senha não fica salva
+fr = Une seule connexion, sans garder le mot de passe
+de = Einmal anmelden. Kein Passwort bleibt
+ja = サインインは一度だけ。パスワードは残りません
+it = Accedi una volta. La password non resta
+vi = Đăng nhập một lần, không lưu mật khẩu
+ko = 한 번만 로그인해요. 비밀번호는 남지 않아요
+ru = Вход один раз. Пароль не хранится
+
+[immich.intro_off]
+note = Under the three lines, over the keys: nothing happens before the player presses A (Connect). Two short sentences.
+en = Off until you connect. Nothing is sent before that.
+zh-Hans = 连接前一直关闭，不会发送任何内容。
+es = Desactivado hasta que conectes. Antes no se envía nada.
+pt-BR = Desativado até você conectar. Nada é enviado antes.
+fr = Désactivé jusqu'à la connexion. Rien n'est envoyé avant.
+de = Aus, bis du verbindest. Vorher wird nichts gesendet.
+ja = 接続するまでオフです。何も送信しません。
+it = Spento finché non connetti. Prima non invia nulla.
+vi = Tắt đến khi bạn kết nối. Trước đó không gửi gì.
+ko = 연결하기 전에는 꺼져 있고 아무것도 보내지 않아요.
+ru = Выключено, пока не подключите. До этого ничего не отправляется.
+
+[immich.looking]
+note = Under the heading while the handheld asks each address of the home network whether Immich is there.
+en = Looking for your server on this network
+zh-Hans = 正在此网络中寻找服务器
+es = Buscando tu servidor en esta red
+pt-BR = Procurando seu servidor nesta rede
+fr = Recherche du serveur sur ce réseau
+de = Suche nach deinem Server in diesem Netz
+ja = このネットワークでサーバーを探しています
+it = Cerco il server su questa rete
+vi = Đang tìm máy chủ trong mạng này
+ko = 이 네트워크에서 서버를 찾는 중
+ru = Поиск вашего сервера в этой сети
+
+[immich.looking_line]
+note = Over the keys while it looks.
+en = This takes a few seconds.
+zh-Hans = 需要几秒钟。
+es = Tarda unos segundos.
+pt-BR = Leva alguns segundos.
+fr = Cela prend quelques secondes.
+de = Das dauert ein paar Sekunden.
+ja = 数秒かかります。
+it = Ci vuole qualche secondo.
+vi = Mất vài giây.
+ko = 몇 초 걸려요.
+ru = Это займёт несколько секунд.
+
+[immich.found]
+note = Under the heading over a tile for each server found on the home network.
+en = Found on this network
+zh-Hans = 在此网络中找到
+es = Encontrado en esta red
+pt-BR = Encontrado nesta rede
+fr = Trouvé sur ce réseau
+de = In diesem Netz gefunden
+ja = このネットワークで見つかりました
+it = Trovato su questa rete
+vi = Tìm thấy trong mạng này
+ko = 이 네트워크에서 찾았어요
+ru = Найдено в этой сети
+
+[immich.found_here]
+note = The small line of a found server's tile, under its address. tight
+en = Immich answered here
+zh-Hans = Immich 在此应答
+es = Immich respondió aquí
+pt-BR = O Immich respondeu aqui
+fr = Immich a répondu ici
+de = Immich hat geantwortet
+ja = Immich が応答しました
+it = Immich ha risposto qui
+vi = Immich đã trả lời
+ko = Immich가 응답했어요
+ru = Здесь ответил Immich
+
+[immich.none_here]
+note = Under the heading when the search ended with no server found, neither on this network nor on the player's private one.
+en = No server answered here
+zh-Hans = 没有服务器应答
+es = Ningún servidor respondió
+pt-BR = Nenhum servidor respondeu
+fr = Aucun serveur n'a répondu
+de = Kein Server hat geantwortet
+ja = 応答したサーバーはありません
+it = Nessun server ha risposto
+vi = Không máy chủ nào trả lời
+ko = 응답한 서버가 없어요
+ru = Здесь ни один сервер не ответил
+
+[immich.none_here_line]
+note = Over the keys, one line: the port the player's private devices were asked at, and what the player can type instead: the server's address, or the name its device has on the private network. Short.
+en = Port %d was asked. Type the address, or the device's name.
+zh-Hans = 已查询端口 %d。请输入地址或设备名称。
+es = Puerto %d consultado. Escribe la dirección o el nombre.
+pt-BR = Porta %d consultada. Digite o endereço ou o nome.
+fr = Port %d interrogé. Saisissez l'adresse ou le nom.
+de = Port %d gefragt. Gib Adresse oder Gerätenamen ein.
+ja = ポート %d を確認。アドレスか機器名を入力してください。
+it = Porta %d provata. Scrivi l'indirizzo o il nome.
+vi = Đã hỏi cổng %d. Nhập địa chỉ hoặc tên thiết bị.
+ko = 포트 %d 확인함. 주소나 기기 이름을 입력하세요.
+ru = Проверен порт %d. Введите адрес или имя устройства.
+
+[immich.none_here_port]
+note = Over the keys, one line, in place of immich.none_here_line when the player's own computers on their private network stand as tiles above it. Choosing one opens the keyboard with its name and the usual port, to change the port. Short.
+en = Is Immich on one of these? Choose it and type its port.
+zh-Hans = Immich 在这些设备上吗？选一台并输入它的端口。
+es = ¿Está Immich en uno de estos? Elígelo y escribe su puerto.
+pt-BR = O Immich está em um destes? Escolha e digite a porta.
+fr = Immich est sur l'un d'eux ? Choisissez-le, tapez son port.
+de = Läuft Immich auf einem davon? Wähle es und gib den Port ein.
+ja = Immichはこの中にある？選んでポートを入力してください。
+it = Immich è su uno di questi? Sceglilo e scrivi la sua porta.
+vi = Immich có trên máy nào đây? Chọn máy đó và nhập cổng.
+ko = 이 중에 Immich가 있나요? 선택하고 포트를 입력하세요.
+ru = Immich на одном из них? Выберите и введите его порт.
+
+[immich.on_private]
+note = The small line of a tile that is one of the player's own devices on their private network, under the device's name. tight
+en = On your private network
+zh-Hans = 在你的专用网络中
+es = En tu red privada
+pt-BR = Na sua rede privada
+fr = Sur votre réseau privé
+de = In deinem privaten Netz
+ja = 専用ネットワーク上
+it = Nella tua rete privata
+vi = Trong mạng riêng của bạn
+ko = 내 사설 네트워크
+ru = В вашей частной сети
+
+[immich.another]
+note = The tile that opens the keyboard for a server's address typed by hand. tight
+en = Another Address
+zh-Hans = 其他地址
+es = Otra dirección
+pt-BR = Outro endereço
+fr = Autre adresse
+de = Andere Adresse
+ja = 別のアドレス
+it = Altro indirizzo
+vi = Địa chỉ khác
+ko = 다른 주소
+ru = Другой адрес
+
+[immich.another_sub]
+note = That tile's small line: a server that is not on this home network. tight
+en = For a server away
+zh-Hans = 不在此处的服务器
+es = Para un servidor lejano
+pt-BR = Para um servidor longe
+fr = Pour un serveur distant
+de = Für einen Server anderswo
+ja = 離れたサーバー用
+it = Per un server lontano
+vi = Cho máy chủ ở xa
+ko = 멀리 있는 서버용
+ru = Для сервера вне дома
+
+[immich.greeting]
+note = Over the keys, under the found servers: what the search said to each address, and no more.
+en = The handheld asks only for Immich's own greeting.
+zh-Hans = 掌机只询问 Immich 的问候。
+es = La consola solo pide el saludo de Immich.
+pt-BR = O portátil só pede a saudação do Immich.
+fr = La console ne demande que le salut d'Immich.
+de = Der Handheld fragt nur nach dem Gruß von Immich.
+ja = 本体は Immich のあいさつだけを確認します。
+it = La console chiede solo il saluto di Immich.
+vi = Máy chỉ hỏi lời chào của Immich.
+ko = 기기는 Immich의 인사만 물어봐요.
+ru = Консоль спрашивает только приветствие самого Immich.
+
+[immich.address]
+note = The keyboard's title: the address of the player's Immich server.
+en = Server Address
+zh-Hans = 服务器地址
+es = Dirección del servidor
+pt-BR = Endereço do servidor
+fr = Adresse du serveur
+de = Serveradresse
+ja = サーバーのアドレス
+it = Indirizzo del server
+vi = Địa chỉ máy chủ
+ko = 서버 주소
+ru = Адрес сервера
+
+[immich.address_bad]
+note = The message when what was typed is not an address.
+en = That is not a server address.
+zh-Hans = 这不是服务器地址。
+es = Eso no es una dirección de servidor.
+pt-BR = Isso não é um endereço de servidor.
+fr = Ce n'est pas une adresse de serveur.
+de = Das ist keine Serveradresse.
+ja = サーバーのアドレスではありません。
+it = Questo non è un indirizzo di server.
+vi = Đó không phải địa chỉ máy chủ.
+ko = 서버 주소가 아니에요.
+ru = Это не адрес сервера.
+
+[immich.open_net]
+note = The message when an http:// address on the Internet was typed: it has no encryption, so ZyperOS refuses it.
+en = This address is not secure: others could read your password on the internet. Type its https:// address.
+zh-Hans = 此地址不安全：在互联网上他人可能读到你的密码。请输入它的 https:// 地址。
+es = Esta dirección no es segura: en Internet otros podrían leer tu contraseña. Escribe su dirección https://
+pt-BR = Este endereço não é seguro: na Internet outros poderiam ler sua senha. Digite o endereço https:// dele.
+fr = Cette adresse n'est pas sécurisée\u00a0: sur Internet, d'autres pourraient lire votre mot de passe. Tapez son adresse https://
+de = Diese Adresse ist nicht sicher: Im Internet könnten andere dein Passwort mitlesen. Tippe die https://-Adresse ein.
+ja = このアドレスは安全ではありません。インターネットではパスワードを他人に読まれるおそれがあります。https:// のアドレスを入力してください。
+it = Questo indirizzo non è sicuro: su Internet altri potrebbero leggere la tua password. Scrivi il suo indirizzo https://
+vi = Địa chỉ này không an toàn: trên Internet người khác có thể đọc mật khẩu của bạn. Hãy gõ địa chỉ https:// của nó.
+ko = 안전하지 않은 주소라서 인터넷에서는 다른 사람이 비밀번호를 볼 수 있어요. https:// 주소를 입력하세요.
+ru = Этот адрес не защищён: другие могут прочитать ваш пароль в интернете. Введите адрес https://.
+
+[immich.mesh_unknown]
+note = The message when a device's name on the player's private network was typed as the server's address (nas.nord), and no device there has that name. The names are on the page Private Network of MENU > Connections, named as mesh.row.
+en = No device on your private network has that name. Private Network in Connections shows the names.
+zh-Hans = 你的专用网络中没有使用该名称的设备。“连接”中的“专用网络”会显示各设备名称。
+es = Ningún dispositivo de tu red privada tiene ese nombre. Red privada, en Conexiones, muestra los nombres.
+pt-BR = Nenhum aparelho da sua rede privada tem esse nome. Rede privada, em Conexões, mostra os nomes.
+fr = Aucun appareil de votre réseau privé n'a ce nom. Réseau privé, dans Connexions, affiche les noms.
+de = Kein Gerät in deinem privaten Netz heißt so. Privates Netz unter Verbindungen zeigt die Namen.
+ja = 専用ネットワークにその名前の機器はありません。名前は「接続」の「専用ネットワーク」で確認できます。
+it = Nessun dispositivo della tua rete privata ha questo nome. Rete privata, in Connessioni, mostra i nomi.
+vi = Không thiết bị nào trong mạng riêng của bạn có tên đó. Mạng riêng trong Kết nối hiển thị các tên.
+ko = 내 사설 네트워크에 그 이름의 기기가 없어요. 연결의 사설 네트워크에서 이름을 확인하세요.
+ru = В вашей частной сети нет устройства с таким именем. Имена показывает «Частная сеть» в «Связях».
+
+[immich.mesh_no_net]
+note = The message when such a name was typed and the private network is off or not connected. Connections is MENU's tab.
+en = That name works only through Private Network. Turn it on in Connections.
+zh-Hans = 该名称只能通过专用网络使用。请在“连接”中开启它。
+es = Ese nombre solo funciona por la Red privada. Actívala en Conexiones.
+pt-BR = Esse nome só funciona pela Rede privada. Ative-a em Conexões.
+fr = Ce nom ne fonctionne que via le Réseau privé. Activez-le dans Connexions.
+de = Dieser Name geht nur über Privates Netz. Schalte es unter Verbindungen ein.
+ja = その名前は専用ネットワーク経由でのみ使えます。「接続」でオンにしてください。
+it = Questo nome funziona solo tramite Rete privata. Attivala in Connessioni.
+vi = Tên đó chỉ dùng được qua Mạng riêng. Hãy bật nó trong Kết nối.
+ko = 그 이름은 사설 네트워크로만 연결돼요. 연결에서 켜세요.
+ru = Это имя работает только через «Частную сеть». Включите её в «Связях».
+
+[immich.mesh_waits]
+note = The message when such a name was typed and that device has no address on the private network yet.
+en = That device has no address on your private network yet. Try again in a moment.
+zh-Hans = 该设备在你的专用网络中还没有地址。请稍后重试。
+es = Ese dispositivo aún no tiene dirección en tu red privada. Inténtalo de nuevo en un momento.
+pt-BR = Esse aparelho ainda não tem endereço na sua rede privada. Tente de novo em instantes.
+fr = Cet appareil n'a pas encore d'adresse sur votre réseau privé. Réessayez dans un instant.
+de = Dieses Gerät hat noch keine Adresse in deinem privaten Netz. Versuche es gleich erneut.
+ja = その機器には、専用ネットワークのアドレスがまだありません。少し待ってからもう一度お試しください。
+it = Quel dispositivo non ha ancora un indirizzo nella tua rete privata. Riprova tra poco.
+vi = Thiết bị đó chưa có địa chỉ trong mạng riêng của bạn. Hãy thử lại sau giây lát.
+ko = 그 기기는 아직 사설 네트워크 주소가 없어요. 잠시 후 다시 시도하세요.
+ru = У этого устройства ещё нет адреса в вашей частной сети. Попробуйте чуть позже.
+
+[immich.mesh_two]
+note = The message when such a name was typed and two devices there have it. The number is the device's IP address, shown on the page Private Network.
+en = Two devices on your private network have that name. Type the number (100.x.x.x) of the right one.
+zh-Hans = 你的专用网络中有两台设备使用该名称。请输入正确设备的数字地址（100.x.x.x）。
+es = Dos dispositivos de tu red privada tienen ese nombre. Escribe el número (100.x.x.x) del correcto.
+pt-BR = Dois aparelhos da sua rede privada têm esse nome. Digite o número (100.x.x.x) do aparelho certo.
+fr = Deux appareils de votre réseau privé ont ce nom. Saisissez le numéro (100.x.x.x) du bon.
+de = Zwei Geräte in deinem privaten Netz heißen so. Gib die Nummer (100.x.x.x) des richtigen ein.
+ja = 専用ネットワークに同じ名前の機器が 2 台あります。使う機器の番号（100.x.x.x）を入力してください。
+it = Due dispositivi della tua rete privata hanno questo nome. Scrivi il numero (100.x.x.x) di quello giusto.
+vi = Hai thiết bị trong mạng riêng của bạn có tên đó. Nhập số (100.x.x.x) của đúng thiết bị.
+ko = 내 사설 네트워크에 그 이름의 기기가 두 대예요. 맞는 기기의 번호(100.x.x.x)를 입력하세요.
+ru = В вашей частной сети два устройства с таким именем. Введите номер (100.x.x.x) нужного.
+
+[immich.mesh_dev_off]
+note = What to do about No Answer (immich.no_answer), in the place of immich.no_answer_do, when the server is a device on the private network that is not connected to it now. Short, no full stop.
+en = That device is off, or away from your private network
+zh-Hans = 该设备已关机，或不在你的专用网络中
+es = Ese dispositivo está apagado o fuera de tu red privada
+pt-BR = Aparelho desligado ou fora da sua rede privada
+fr = Appareil éteint ou hors de votre réseau privé
+de = Gerät aus oder nicht in deinem privaten Netz
+ja = 機器がオフか、専用ネットワーク外です
+it = Dispositivo spento o fuori dalla tua rete privata
+vi = Thiết bị đã tắt hoặc ngoài mạng riêng của bạn
+ko = 기기가 꺼져 있거나 사설 네트워크에 없어요
+ru = Это устройство выключено или не в вашей частной сети
+
+[immich.email]
+note = The keyboard's title for the account's email.
+en = Email
+zh-Hans = 电子邮箱
+es = Correo
+pt-BR = E-mail
+fr = E-mail
+de = E-Mail
+ja = メールアドレス
+it = Email
+vi = Email
+ko = 이메일
+ru = Эл. почта
+
+[immich.no_lock]
+note = In the keyboard's empty Password field, dimmed, for a server at an http:// address: the password crosses the home network unencrypted. Two short sentences.
+en = This address is not secure. Use it at home only.
+zh-Hans = 此地址不安全，请只在家中使用。
+es = Esta dirección no es segura. Úsala solo en casa.
+pt-BR = Este endereço não é seguro. Use só em casa.
+fr = Cette adresse n'est pas sécurisée. Chez vous seulement.
+de = Diese Adresse ist nicht sicher. Nur zu Hause nutzen.
+ja = このアドレスは安全ではありません。家だけで使ってください。
+it = Questo indirizzo non è sicuro. Usalo solo a casa.
+vi = Địa chỉ này không an toàn. Chỉ dùng ở nhà.
+ko = 안전하지 않은 주소예요. 집에서만 쓰세요.
+ru = Адрес не защищён. Только для дома.
+
+[immich.signing_line]
+note = Over the keys while it signs in: it makes a key for itself, and the password is gone after.
+en = The handheld makes a key of its own, then forgets the password.
+zh-Hans = 掌机会生成自己的密钥，然后忘掉密码。
+es = La consola crea su propia clave y olvida la contraseña.
+pt-BR = O portátil cria uma chave própria e esquece a senha.
+fr = La console crée sa propre clé, puis oublie le mot de passe.
+de = Der Handheld macht sich einen Schlüssel und vergisst das Passwort.
+ja = 本体専用のキーを作り、パスワードは忘れます。
+it = La console crea una sua chiave, poi scorda la password.
+vi = Máy tạo khóa riêng rồi quên mật khẩu.
+ko = 기기 전용 키를 만들고 비밀번호는 잊어요.
+ru = Консоль создаёт свой ключ и забывает пароль.
+
+[immich.show]
+note = The heading of the page that asks which of the server's photos Album shows on this handheld.
+en = What to Show Here
+zh-Hans = 在此显示什么
+es = Qué mostrar aquí
+pt-BR = O que mostrar aqui
+fr = Quoi afficher ici
+de = Was hier erscheint
+ja = ここに表示するもの
+it = Cosa mostrare qui
+vi = Hiện gì ở đây
+ko = 여기에 보여 줄 것
+ru = Что показывать здесь
+
+[immich.photos]
+note = How many photos the account has.
+en.one = %d photo
+en.other = %d photos
+zh-Hans = %d 张照片
+es.one = %d foto
+es.other = %d fotos
+pt-BR.one = %d foto
+pt-BR.other = %d fotos
+fr.one = %d photo
+fr.other = %d photos
+de.one = %d Foto
+de.other = %d Fotos
+ja = 写真 %d 枚
+it.one = %d foto
+it.other = %d foto
+vi = %d ảnh
+ko = 사진 %d장
+ru.one = Фото: %d
+ru.other = Фото: %d
+
+[immich.all]
+note = A tile and a setting's value: every photo of the server shows; also the name of the album that holds them all. tight
+en = All Photos
+zh-Hans = 所有照片
+es = Todas las fotos
+pt-BR = Todas as fotos
+fr = Toutes les photos
+de = Alle Fotos
+ja = すべての写真
+it = Tutte le foto
+vi = Tất cả ảnh
+ko = 모든 사진
+ru = Все фото
+
+[immich.all_album]
+note = The name of the album that holds every photo of the server, under its picture on Album's Immich tab. tight: a quarter of the screen's width.
+en = All Photos
+zh-Hans = 所有照片
+es = Todas
+pt-BR = Todas
+fr = Toutes
+de = Alle Fotos
+ja = すべての写真
+it = Tutte le foto
+vi = Tất cả ảnh
+ko = 모든 사진
+ru = Все фото
+
+[immich.all_sub]
+note = That tile's small line. tight
+en = Everything
+zh-Hans = 全部内容
+es = Todo
+pt-BR = Tudo
+fr = Tout
+de = Alles
+ja = 全部
+it = Tutto
+vi = Mọi thứ
+ko = 전부
+ru = Всё
+
+[immich.some]
+note = A tile and a setting's value: only the albums the player ticks show. tight
+en = Some Albums
+zh-Hans = 部分相簿
+es = Algunos álbumes
+pt-BR = Alguns álbuns
+fr = Certains albums
+de = Einige Alben
+ja = 一部のアルバム
+it = Alcune raccolte
+vi = Vài bộ ảnh
+ko = 일부 앨범
+ru = Часть альбомов
+
+[immich.some_sub]
+note = That tile's small line: the albums are chosen on the next page. tight
+en = You pick next
+zh-Hans = 下一步选择
+es = Eliges después
+pt-BR = Você escolhe a seguir
+fr = À choisir ensuite
+de = Du wählst gleich
+ja = 次に選びます
+it = Scegli dopo
+vi = Chọn ở bước sau
+ko = 다음에 골라요
+ru = Выбор дальше
+
+[immich.none]
+note = A tile and a setting's value: no photo of the server shows on this handheld. tight
+en = None
+zh-Hans = 不显示
+es = Ninguna
+pt-BR = Nenhuma
+fr = Aucune
+de = Keine
+ja = なし
+it = Nessuna
+vi = Không
+ko = 없음
+ru = Ничего
+
+[immich.none_sub]
+note = That tile's small line: screenshots go to the server, and nothing of it shows. tight
+en = Back up only
+zh-Hans = 仅备份
+es = Solo copia
+pt-BR = Só backup
+fr = Sauvegarde seule
+de = Nur sichern
+ja = バックアップのみ
+it = Solo backup
+vi = Chỉ sao lưu
+ko = 백업만
+ru = Только копии
+
+[immich.show_line]
+note = Over the keys on that page.
+en = You can change this later.
+zh-Hans = 以后可以更改。
+es = Puedes cambiarlo después.
+pt-BR = Você pode mudar isso depois.
+fr = Vous pourrez changer cela plus tard.
+de = Du kannst das später ändern.
+ja = あとで変更できます。
+it = Puoi cambiarlo più tardi.
+vi = Bạn có thể đổi sau.
+ko = 나중에 바꿀 수 있어요.
+ru = Это можно изменить позже.
+
+[immich.send_where]
+note = Under the heading Back Up Screenshots, on the page that asks it after What to Show Here: where they would go. ZyperOS is the album's name in Immich.
+en = To your Immich, in the album ZyperOS
+zh-Hans = 存到你的 Immich 的 ZyperOS 相簿
+es = A tu Immich, en el álbum ZyperOS
+pt-BR = Para o seu Immich, no álbum ZyperOS
+fr = Vers votre Immich, dans l'album ZyperOS
+de = In dein Immich, ins Album ZyperOS
+ja = Immich のアルバム「ZyperOS」へ
+it = Nel tuo Immich, nella raccolta ZyperOS
+vi = Lên Immich của bạn, vào bộ ảnh ZyperOS
+ko = 내 Immich의 ZyperOS 앨범으로
+ru = В ваш Immich, в альбом ZyperOS
+
+[immich.send]
+note = A tile of that page: yes, back them up. tight
+en = Back Up
+zh-Hans = 备份
+es = Copiar
+pt-BR = Fazer backup
+fr = Sauvegarder
+de = Sichern
+ja = バックアップする
+it = Fai il backup
+vi = Sao lưu
+ko = 백업
+ru = Копировать
+
+[immich.send_now]
+note = That tile's small line: how many screenshots and recordings go at once, and that new ones follow. tight
+en = %d now, then after each game
+zh-Hans = 现在 %d 个，之后每次游戏后
+es = %d ahora, luego tras cada juego
+pt-BR = %d agora, depois após cada jogo
+fr = %d maintenant, puis après chaque jeu
+de = Jetzt %d, dann nach jedem Spiel
+ja = 今すぐ %d 件、以後はゲームのあと
+it = %d ora, poi dopo ogni gioco
+vi = %d tệp ngay, rồi sau mỗi game
+ko = 지금 %d개, 이후 게임 후마다
+ru = Сразу %d, потом после игр
+
+[immich.send_after]
+note = The same line when the card has none yet: they go after each game. tight
+en = After each game
+zh-Hans = 每次游戏后
+es = Tras cada juego
+pt-BR = Após cada jogo
+fr = Après chaque jeu
+de = Nach jedem Spiel
+ja = ゲームのあとに
+it = Dopo ogni gioco
+vi = Sau mỗi game
+ko = 게임이 끝날 때마다
+ru = После каждой игры
+
+[immich.not_now]
+note = The other tile of that page: no backup for now. As card2.not_now. tight
+en = Not Now
+zh-Hans = 暂不
+es = Ahora no
+pt-BR = Agora não
+fr = Pas maintenant
+de = Nicht jetzt
+ja = 今はしない
+it = Non ora
+vi = Để sau
+ko = 나중에
+ru = Не сейчас
+
+[immich.not_now_sub]
+note = That tile's small line: no screenshot leaves the handheld. tight
+en = Nothing is sent
+zh-Hans = 不会发送任何内容
+es = No se envía nada
+pt-BR = Nada é enviado
+fr = Rien n'est envoyé
+de = Es wird nichts gesendet
+ja = 何も送信しません
+it = Non viene inviato nulla
+vi = Không gửi gì cả
+ko = 아무것도 보내지 않아요
+ru = Без отправки
+
+[immich.pick]
+note = The heading of the list of the server's albums, each ticked or not.
+en = Albums to Show
+zh-Hans = 要显示的相簿
+es = Álbumes a mostrar
+pt-BR = Álbuns para mostrar
+fr = Albums à afficher
+de = Alben zum Anzeigen
+ja = 表示するアルバム
+it = Raccolte da mostrare
+vi = Bộ ảnh cần hiện
+ko = 보여 줄 앨범
+ru = Какие альбомы показывать
+
+[immich.pick_none]
+note = In that list's place when the server has no album.
+en = No albums in Immich yet
+zh-Hans = Immich 里还没有相簿
+es = Aún no hay álbumes en Immich
+pt-BR = Ainda não há álbuns no Immich
+fr = Pas encore d'album dans Immich
+de = Noch keine Alben in Immich
+ja = Immich にアルバムはまだありません
+it = Ancora nessuna raccolta in Immich
+vi = Immich chưa có bộ ảnh nào
+ko = Immich에 아직 앨범이 없어요
+ru = В Immich пока нет альбомов
+
+[immich.connected]
+note = The heading of the last page: it worked.
+en = Immich Is Connected
+zh-Hans = Immich 已连接
+es = Immich conectado
+pt-BR = Immich conectado
+fr = Immich est connecté
+de = Immich ist verbunden
+ja = Immich に接続しました
+it = Immich connesso
+vi = Đã kết nối Immich
+ko = Immich 연결됨
+ru = Immich подключён
+
+[immich.shows_all]
+note = On that page: every photo of the server shows in ZyperOS's Album.
+en = All your photos show in Album
+zh-Hans = 所有照片显示在“相册”里
+es = Todas tus fotos se ven en Álbum
+pt-BR = Todas as suas fotos aparecem no Álbum
+fr = Toutes vos photos sont dans Album
+de = Alle deine Fotos erscheinen in Album
+ja = すべての写真を「アルバム」に表示
+it = Tutte le tue foto sono in Album
+vi = Mọi ảnh hiện trong Album
+ko = 모든 사진이 앨범에 보여요
+ru = Все ваши фото видны в «Альбоме»
+
+[immich.shows_some]
+note = On that page, with some albums chosen: Album has a third tab now, named Immich.
+en = Album has a new tab: Immich
+zh-Hans = “相册”新增了 Immich 标签
+es = Álbum tiene otra pestaña: Immich
+pt-BR = O Álbum tem uma nova aba: Immich
+fr = Album a un nouvel onglet\u00a0: Immich
+de = Album hat einen neuen Tab: Immich
+ja = 「アルバム」に Immich タブを追加
+it = Album ha una nuova scheda: Immich
+vi = Album có thẻ mới: Immich
+ko = 앨범에 Immich 탭이 생겼어요
+ru = В «Альбоме» новая вкладка: Immich
+
+[immich.shows_none]
+note = On that page, with None chosen.
+en = Album shows no Immich photos
+zh-Hans = “相册”不显示 Immich 照片
+es = Álbum no muestra fotos de Immich
+pt-BR = O Álbum não mostra fotos do Immich
+fr = Album ne montre rien d'Immich
+de = Album zeigt keine Immich-Fotos
+ja = 「アルバム」に Immich の写真は出ません
+it = Album non mostra foto di Immich
+vi = Album không hiện ảnh Immich
+ko = 앨범에 Immich 사진은 안 보여요
+ru = «Альбом» не показывает фото из Immich
+
+[immich.key_name]
+note = On that page: the name the handheld's key has in Immich, for the player to find it there. %s is "ZyperOS, Pixel 2 7F2A".
+en = Its key in Immich: %s
+zh-Hans = 在 Immich 中的密钥：%s
+es = Su clave en Immich: %s
+pt-BR = A chave no Immich: %s
+fr = Sa clé dans Immich\u00a0: %s
+de = Schlüssel in Immich: %s
+ja = Immich でのキー：%s
+it = La chiave in Immich: %s
+vi = Khóa trong Immich: %s
+ko = Immich의 키: %s
+ru = Его ключ в Immich: %s
+
+[immich.key_line]
+note = Over the keys on that page: how to stop this handheld from the server's side.
+en = Remove that key in Immich to cut this handheld off.
+zh-Hans = 在 Immich 中删除该密钥即可断开此掌机。
+es = Borra esa clave en Immich para cortar el acceso.
+pt-BR = Apague essa chave no Immich para cortar o acesso.
+fr = Supprimez cette clé dans Immich pour couper l'accès.
+de = Lösche den Schlüssel in Immich, um den Zugriff zu beenden.
+ja = Immich でそのキーを消すと、この本体は使えなくなります。
+it = Elimina quella chiave in Immich per togliere l'accesso.
+vi = Xóa khóa đó trong Immich để ngắt máy này.
+ko = Immich에서 그 키를 지우면 연결이 끊겨요.
+ru = Удалите этот ключ в Immich, чтобы отключить консоль.
+
+[immich.no_answer]
+note = A page's heading: nothing answered at the server's address.
+en = No Answer
+zh-Hans = 没有应答
+es = Sin respuesta
+pt-BR = Sem resposta
+fr = Pas de réponse
+de = Keine Antwort
+ja = 応答なし
+it = Nessuna risposta
+vi = Không trả lời
+ko = 응답 없음
+ru = Нет ответа
+
+[immich.no_answer_do]
+note = What to do about it.
+en = Check Wi-Fi, or the server's address
+zh-Hans = 请检查 Wi-Fi 或服务器地址
+es = Revisa el Wi-Fi o la dirección
+pt-BR = Confira o Wi-Fi ou o endereço
+fr = Vérifiez le Wi-Fi ou l'adresse
+de = Prüfe WLAN oder Serveradresse
+ja = Wi-Fi かアドレスを確認してください
+it = Controlla il Wi-Fi o l'indirizzo
+vi = Kiểm tra Wi-Fi hoặc địa chỉ
+ko = Wi-Fi나 서버 주소를 확인하세요
+ru = Проверьте Wi-Fi или адрес сервера
+
+[immich.wrong]
+note = A page's heading: the server did not know the email and password.
+en = Wrong Email or Password
+zh-Hans = 邮箱或密码错误
+es = Correo o clave errónea
+pt-BR = E-mail ou senha errada
+fr = Identifiants incorrects
+de = Falsche Anmeldedaten
+ja = ログイン情報が違います
+it = Email o password errata
+vi = Sai email hoặc mật khẩu
+ko = 이메일이나 비밀번호가 틀려요
+ru = Неверная почта или пароль
+
+[immich.wrong_do]
+note = What to do about it.
+en = Check both, then type them again
+zh-Hans = 请检查后重新输入
+es = Revisa los dos y escríbelos de nuevo
+pt-BR = Confira os dois e digite de novo
+fr = Vérifiez-les, puis retapez-les
+de = Prüfe beides und tippe es neu ein
+ja = 両方を確認して入力し直してください
+it = Controlla entrambe e riscrivile
+vi = Kiểm tra rồi gõ lại
+ko = 확인하고 다시 입력하세요
+ru = Проверьте их и введите снова
+
+[immich.old]
+note = A page's heading: the server's Immich is an older version than ZyperOS needs.
+en = This Server Is Too Old
+zh-Hans = 服务器版本过旧
+es = Servidor muy antiguo
+pt-BR = Servidor muito antigo
+fr = Ce serveur est trop ancien
+de = Dieser Server ist zu alt
+ja = サーバーが古すぎます
+it = Il server è troppo vecchio
+vi = Máy chủ quá cũ
+ko = 서버가 너무 오래됐어요
+ru = Сервер слишком старый
+
+[immich.old_do]
+note = What to do about it. %s is the server's version (1.144.1). "It" is the player's own server.
+en = It has Immich %s. Update it to 2.0.0 or newer, then try again.
+zh-Hans = 当前为 Immich %s。请更新到 2.0.0 或更高版本，然后重试。
+es = Tiene Immich %s. Actualízalo a 2.0.0 o más y vuelve a intentarlo.
+pt-BR = Ele tem o Immich %s. Atualize para 2.0.0 ou mais e tente de novo.
+fr = Il a Immich %s. Passez-le en 2.0.0 ou plus, puis réessayez.
+de = Er hat Immich %s. Aktualisiere ihn auf 2.0.0 oder neuer und versuche es erneut.
+ja = Immich %s です。2.0.0 以降に更新してから、もう一度お試しください。
+it = Ha Immich %s. Aggiornalo alla 2.0.0 o successiva, poi riprova.
+vi = Máy chủ có Immich %s. Hãy cập nhật lên 2.0.0 trở lên rồi thử lại.
+ko = Immich %s예요. 2.0.0 이상으로 업데이트한 뒤 다시 시도하세요.
+ru = На нём Immich %s. Обновите его до 2.0.0 или новее и попробуйте снова.
+
+[immich.lock]
+note = A page's heading: the server's https certificate could not be verified. Short.
+en = This Address Is Not Secure
+zh-Hans = 此地址不安全
+es = Dirección no segura
+pt-BR = Endereço não seguro
+fr = Adresse non sécurisée
+de = Adresse ist nicht sicher
+ja = 安全でないアドレスです
+it = Indirizzo non sicuro
+vi = Địa chỉ không an toàn
+ko = 안전하지 않은 주소예요
+ru = Адрес не защищён
+
+[immich.lock_do]
+note = What to do about it: the name in the certificate must be the one typed; at home the http:// address works.
+en = Check the server's name, or type its http:// address at home
+zh-Hans = 请检查服务器域名，或在家中输入它的 http:// 地址
+es = Revisa el nombre del servidor o, en casa, escribe su dirección http://
+pt-BR = Confira o nome do servidor ou, em casa, digite o endereço http://
+fr = Vérifiez le nom du serveur, ou chez vous tapez son adresse http://
+de = Prüfe den Servernamen oder tippe zu Hause seine http://-Adresse ein
+ja = サーバー名を確認するか、自宅では http:// のアドレスを入力してください
+it = Controlla il nome del server o, a casa, scrivi il suo indirizzo http://
+vi = Kiểm tra tên máy chủ, hoặc ở nhà thì gõ địa chỉ http:// của nó
+ko = 서버 이름을 확인하거나, 집에서는 http:// 주소를 입력하세요
+ru = Проверьте имя сервера или дома введите его адрес http://
+
+[immich.not_immich]
+note = A page's heading: something answered at that address, and it is not Immich.
+en = This Is Not Immich
+zh-Hans = 这不是 Immich
+es = Esto no es Immich
+pt-BR = Isso não é o Immich
+fr = Ce n'est pas Immich
+de = Das ist nicht Immich
+ja = Immich ではありません
+it = Questo non è Immich
+vi = Đây không phải Immich
+ko = Immich가 아니에요
+ru = Это не Immich
+
+[immich.refused]
+note = A page's heading: the server would not make a key for the handheld.
+en = Immich Said No
+zh-Hans = Immich 拒绝了请求
+es = Immich no lo permitió
+pt-BR = O Immich não permitiu
+fr = Immich a refusé
+de = Immich hat abgelehnt
+ja = Immich に断られました
+it = Immich ha rifiutato
+vi = Immich đã từ chối
+ko = Immich가 거절했어요
+ru = Immich отказал
+
+[immich.refused_do]
+note = What to do about it.
+en = Try again, or ask who runs the server
+zh-Hans = 请重试，或询问服务器管理员
+es = Reintenta o pregunta a quien lo administra
+pt-BR = Tente de novo ou fale com quem o mantém
+fr = Réessayez, ou demandez à qui le gère
+de = Versuche es erneut oder frage den Betreiber
+ja = もう一度試すか、管理者に聞いてください
+it = Riprova, o chiedi a chi lo gestisce
+vi = Thử lại, hoặc hỏi người quản lý
+ko = 다시 시도하거나 관리자에게 물어보세요
+ru = Попробуйте снова или спросите владельца сервера
+
+[immich.nothing_changed]
+note = Over the keys on each of these pages: the handheld is as it was.
+en = Nothing was changed.
+zh-Hans = 没有任何更改。
+es = No se cambió nada.
+pt-BR = Nada foi alterado.
+fr = Rien n'a changé.
+de = Nichts wurde geändert.
+ja = 何も変更していません。
+it = Non è cambiato nulla.
+vi = Không có gì thay đổi.
+ko = 바뀐 것은 없어요.
+ru = Ничего не изменилось.
+
+[immich.back_up]
+note = A row of Immich's settings, On or Off: screenshots and recordings go to the server by themselves.
+en = Back Up Screenshots
+zh-Hans = 备份截图
+es = Copiar capturas
+pt-BR = Backup das capturas
+fr = Sauvegarde auto
+de = Bildschirmfotos sichern
+ja = スクショをバックアップ
+it = Backup degli screenshot
+vi = Sao lưu ảnh chụp
+ko = 스크린샷 백업
+ru = Копировать скриншоты
+
+[immich.back_up_now]
+note = A row of Immich's settings: A starts the backup at once.
+en = Back Up Now
+zh-Hans = 立即备份
+es = Copiar ahora
+pt-BR = Fazer backup agora
+fr = Sauvegarder maintenant
+de = Jetzt sichern
+ja = 今すぐバックアップ
+it = Backup adesso
+vi = Sao lưu ngay
+ko = 지금 백업
+ru = Копировать сейчас
+
+[immich.photos_here]
+note = A row of Immich's settings: All Photos, Some Albums or None.
+en = Photos Here
+zh-Hans = 在此显示的照片
+es = Fotos aquí
+pt-BR = Fotos aqui
+fr = Photos ici
+de = Fotos hier
+ja = ここに表示する写真
+it = Foto qui
+vi = Ảnh ở đây
+ko = 여기의 사진
+ru = Фото здесь
+
+[immich.disconnect_ask]
+note = The question before Disconnect, before immich.disconnect_body.
+en = Disconnect Immich?
+zh-Hans = 要断开 Immich 吗？
+es = ¿Desconectar Immich?
+pt-BR = Desconectar o Immich?
+fr = Déconnecter Immich\u00a0?
+de = Immich trennen?
+ja = Immich との接続を解除しますか？
+it = Disconnettere Immich?
+vi = Ngắt kết nối Immich?
+ko = Immich 연결을 끊을까요?
+ru = Отключить Immich?
+
+[immich.disconnect_body]
+note = What Disconnect leaves as it is, after that question.
+en = Every picture stays on the card and in Immich.
+zh-Hans = 所有图片都会保留在存储卡和 Immich 中。
+es = Todo queda en la tarjeta y en Immich.
+pt-BR = Tudo continua no cartão e no Immich.
+fr = Tout reste sur la carte et dans Immich.
+de = Alle Bilder bleiben auf der Karte und in Immich.
+ja = 画像はカードにも Immich にも残ります。
+it = Tutto resta sulla scheda e in Immich.
+vi = Mọi ảnh vẫn còn trên thẻ và trong Immich.
+ko = 사진은 카드와 Immich에 그대로 있어요.
+ru = Все картинки остаются на карте и в Immich.
+
+[immich.disconnecting]
+note = While the key is taken off the server.
+en = Disconnecting
+zh-Hans = 正在断开
+es = Desconectando
+pt-BR = Desconectando
+fr = Déconnexion
+de = Wird getrennt
+ja = 接続を解除しています
+it = Disconnessione
+vi = Đang ngắt kết nối
+ko = 연결을 끊는 중
+ru = Отключение
+
+[immich.disconnected]
+note = The pop-up after Disconnect.
+en = Disconnected. Your pictures stay in Immich
+zh-Hans = 已断开，图片仍在 Immich 中
+es = Desconectado. Tus fotos siguen en Immich
+pt-BR = Desconectado. As fotos continuam no Immich
+fr = Déconnecté. Vos photos restent dans Immich
+de = Getrennt. Deine Bilder bleiben in Immich
+ja = 解除しました。画像は Immich に残ります
+it = Disconnesso. Le foto restano in Immich
+vi = Đã ngắt. Ảnh vẫn còn trong Immich
+ko = 연결을 끊었어요. 사진은 Immich에 있어요
+ru = Отключено. Картинки остаются в Immich
+
+[immich.key_left]
+note = The message after Disconnect when the server was not told (no answer, or away from home): its key is still there. %s is the key's name.
+en = Disconnected here. Immich still has the key "%s": remove it there.
+zh-Hans = 此处已断开。Immich 中仍有密钥“%s”，请在那里删除。
+es = Desconectado aquí. Immich aún tiene la clave "%s": bórrala allí.
+pt-BR = Desconectado aqui. O Immich ainda tem a chave "%s": apague-a lá.
+fr = Déconnecté ici. Immich a encore la clé «\u00a0%s\u00a0»\u00a0: supprimez-la là-bas.
+de = Hier getrennt. Immich hat den Schlüssel „%s“ noch: Lösche ihn dort.
+ja = この本体では解除しました。Immich にキー「%s」が残っています。Immich で消してください。
+it = Disconnesso qui. Immich ha ancora la chiave "%s": eliminala lì.
+vi = Đã ngắt ở đây. Immich vẫn còn khóa "%s": hãy xóa nó ở đó.
+ko = 여기서는 끊었어요. Immich에 "%s" 키가 남아 있으니 거기서 지우세요.
+ru = Здесь отключено. В Immich остался ключ «%s»: удалите его там.
+
+[immich.st_off]
+note = The value of MENU's Immich row when it is connected and Back Up Screenshots is off. Short.
+en = Backup off
+zh-Hans = 备份已关闭
+es = Copia desactivada
+pt-BR = Backup desativado
+fr = Sauvegarde désactivée
+de = Sicherung aus
+ja = バックアップはオフ
+it = Backup disattivato
+vi = Sao lưu tắt
+ko = 백업 꺼짐
+ru = Копии выкл.
+
+[immich.st_done]
+note = The backup's state, at the right of Album's first heading and in the settings: the server has every screenshot and recording, it said so just now. It names screenshots because the player's own pictures (the Pictures folder) are never backed up. Short.
+en = Screenshots backed up
+zh-Hans = 截图已备份
+es = Capturas copiadas
+pt-BR = Capturas salvas
+fr = Captures sauvegardées
+de = Bildschirmfotos gesichert
+ja = スクショはバックアップ済み
+it = Screenshot salvati
+vi = Đã sao lưu ảnh chụp
+ko = 스크린샷 백업 완료
+ru = Скриншоты скопированы
+
+[immich.st_busy]
+note = The backup's state while files go: how many of how many. Short.
+en = Backing up %d of %d
+zh-Hans = 正在备份 %d/%d
+es = Copiando %d de %d
+pt-BR = Backup %d de %d
+fr = Sauvegarde %d sur %d
+de = Sichere %d von %d
+ja = バックアップ中 %d/%d
+it = Backup %d di %d
+vi = Đang sao lưu %d/%d
+ko = 백업 중 %d/%d
+ru = Копируется %d из %d
+
+[immich.st_wifi]
+note = The backup's state with no network: how many files wait. Short.
+en.one = %d waits for Wi-Fi
+en.other = %d wait for Wi-Fi
+zh-Hans = %d 个等待 Wi-Fi
+es.one = %d espera Wi-Fi
+es.other = %d esperan Wi-Fi
+pt-BR.one = %d espera o Wi-Fi
+pt-BR.other = %d esperam o Wi-Fi
+fr.one = %d attend le Wi-Fi
+fr.other = %d attendent le Wi-Fi
+de.one = %d wartet auf WLAN
+de.other = %d warten auf WLAN
+ja = %d 件が Wi-Fi 待ち
+it.one = %d aspetta il Wi-Fi
+it.other = %d aspettano il Wi-Fi
+vi = %d chờ Wi-Fi
+ko = %d개 Wi-Fi 대기
+ru.one = Ждут Wi-Fi: %d
+ru.other = Ждут Wi-Fi: %d
+
+[immich.st_battery]
+note = The backup's state on a battery under 10 percent: how many files wait for a charge. Short.
+en.one = %d waits: low battery
+en.other = %d wait: low battery
+zh-Hans = %d 个等待：电量低
+es.one = %d espera: batería baja
+es.other = %d esperan: batería baja
+pt-BR.one = %d espera: bateria fraca
+pt-BR.other = %d esperam: bateria fraca
+fr.one = Batterie faible\u00a0: %d
+fr.other = Batterie faible\u00a0: %d
+de.one = %d wartet: Akku schwach
+de.other = %d warten: Akku schwach
+ja = %d 件待ち：電池残量が少ない
+it.one = Batteria scarica: %d
+it.other = Batteria scarica: %d
+vi = %d chờ: pin yếu
+ko = %d개 대기: 배터리 부족
+ru.one = Мало заряда, ждут: %d
+ru.other = Мало заряда, ждут: %d
+
+[immich.st_screen]
+note = The backup's state while the screen is recorded or somebody watches it on Share Screen: how many files wait. It goes on by itself after. Short: beside the word Status it stands still up to about 24 letters.
+en.one = %d waits: screen in use
+en.other = %d wait: screen in use
+zh-Hans = %d 个等待：录像或共享中
+es.one = Pantalla en uso: %d
+es.other = Pantalla en uso: %d
+pt-BR.one = %d espera: tela em uso
+pt-BR.other = %d esperam: tela em uso
+fr.one = Écran occupé\u00a0: %d
+fr.other = Écran occupé\u00a0: %d
+de.one = Bildschirm belegt: %d
+de.other = Bildschirm belegt: %d
+ja = %d 件待ち：録画か共有中
+it.one = Schermo in uso: %d
+it.other = Schermo in uso: %d
+vi = %d chờ: ghi/chia sẻ
+ko = %d개 대기: 녹화/공유
+ru.one = Экран занят, ждут: %d
+ru.other = Экран занят, ждут: %d
+
+[immich.st_home]
+note = The backup's state on another Wi-Fi than the one the account was signed in on, for a server with no lock (http://): how many files wait. Short: beside the word Status it stands still up to about 24 letters.
+en.one = %d waits: home Wi-Fi
+en.other = %d wait: home Wi-Fi
+zh-Hans = %d 个等待家中 Wi-Fi
+es.one = Sin Wi-Fi de casa: %d
+es.other = Sin Wi-Fi de casa: %d
+pt-BR.one = Sem Wi-Fi de casa: %d
+pt-BR.other = Sem Wi-Fi de casa: %d
+fr.one = Attend Wi-Fi maison\u00a0: %d
+fr.other = Attend Wi-Fi maison\u00a0: %d
+de.one = %d wartet: Heim-WLAN
+de.other = %d warten: Heim-WLAN
+ja = %d 件が自宅の Wi-Fi 待ち
+it.one = %d in attesa: Wi-Fi di casa
+it.other = %d in attesa: Wi-Fi di casa
+vi = %d chờ Wi-Fi ở nhà
+ko = %d개 집 Wi-Fi 대기
+ru.one = Ждут дом. Wi-Fi: %d
+ru.other = Ждут дом. Wi-Fi: %d
+
+[immich.st_mesh]
+note = The backup's state for a server on the player's Private Network (mesh.row), while that network does not reach it: how many files wait. Short: beside the word Status it stands still up to about 24 letters.
+en.one = %d waits: Private Network
+en.other = %d wait: Private Network
+zh-Hans = %d 个等待专用网络
+es.one = Sin Red privada: %d
+es.other = Sin Red privada: %d
+pt-BR.one = Sem Rede privada: %d
+pt-BR.other = Sem Rede privada: %d
+fr.one = Attend Réseau privé\u00a0: %d
+fr.other = Attend Réseau privé\u00a0: %d
+de.one = %d wartet: Privates Netz
+de.other = %d warten: Privates Netz
+ja = 専用ネットワーク待ち：%d
+it.one = %d in attesa: Rete privata
+it.other = %d in attesa: Rete privata
+vi = %d chờ Mạng riêng
+ko = %d개 사설 네트워크 대기
+ru.one = Ждут частную сеть: %d
+ru.other = Ждут частную сеть: %d
+
+[immich.st_server]
+note = The backup's state when the server did not answer: how many files wait. Short.
+en.one = %d waits: no answer
+en.other = %d wait: no answer
+zh-Hans = %d 个等待：无应答
+es.one = %d espera: sin respuesta
+es.other = %d esperan: sin respuesta
+pt-BR.one = %d espera: sem resposta
+pt-BR.other = %d esperam: sem resposta
+fr.one = Pas de réponse\u00a0: %d
+fr.other = Pas de réponse\u00a0: %d
+de.one = %d wartet: keine Antwort
+de.other = %d warten: keine Antwort
+ja = %d 件待ち：応答なし
+it.one = Nessuna risposta: %d
+it.other = Nessuna risposta: %d
+vi = %d chờ: không trả lời
+ko = %d개 대기: 응답 없음
+ru.one = Нет ответа, ждут: %d
+ru.other = Нет ответа, ждут: %d
+
+[immich.st_other]
+note = The backup's state on a card whose list of sent files is another account's. Short.
+en = Another account's card
+zh-Hans = 其他账户的存储卡
+es = Tarjeta de otra cuenta
+pt-BR = Cartão de outra conta
+fr = Carte d'un autre compte
+de = Karte von anderem Konto
+ja = 別のアカウントのカード
+it = Scheda di altro account
+vi = Thẻ của tài khoản khác
+ko = 다른 계정의 카드
+ru = Карта другого аккаунта
+
+[immich.st_new]
+note = The backup's state on a card it has never seen, with pictures on it: nothing goes until the player says yes. A on it asks. Short.
+en = New card, not backed up
+zh-Hans = 新存储卡，未备份
+es = Tarjeta nueva, sin copia
+pt-BR = Cartão novo, sem backup
+fr = Nouvelle carte, en attente
+de = Neue Karte, ungesichert
+ja = 新しいカード：未バックアップ
+it = Nuova scheda, no backup
+vi = Thẻ mới, chưa sao lưu
+ko = 새 카드, 백업 안 됨
+ru = Новая карта, копий нет
+
+[immich.st_not_taken]
+note = The backup's state when the server refused some files: how many. Short.
+en.one = %d not taken
+en.other = %d not taken
+zh-Hans = %d 个未被接收
+es.one = %d rechazada
+es.other = %d rechazadas
+pt-BR.one = %d recusada
+pt-BR.other = %d recusadas
+fr.one = %d refusée
+fr.other = %d refusées
+de.one = %d nicht angenommen
+de.other = %d nicht angenommen
+ja = %d 件が受け付けられず
+it.one = %d rifiutato
+it.other = %d rifiutati
+vi = %d bị từ chối
+ko = %d개 거절됨
+ru.one = Не принято: %d
+ru.other = Не принято: %d
+
+[immich.st_card]
+note = The backup's state when the card would not take the list of sent files (full, or read-only). Short.
+en = Card not writable
+zh-Hans = 存储卡无法写入
+es = No se puede escribir
+pt-BR = Cartão sem gravação
+fr = Carte non inscriptible
+de = Karte nicht beschreibbar
+ja = カードに書き込めません
+it = Scheda non scrivibile
+vi = Không ghi được thẻ
+ko = 카드에 쓸 수 없음
+ru = Нет записи на карту
+
+[immich.why_not_taken]
+note = A on that state: why, and what to do. A sentence or two.
+en = Immich did not take these files. It may be full. Back Up Now tries again.
+zh-Hans = Immich 没有接收这些文件，空间可能已满。“立即备份”会重试。
+es = Immich no aceptó estos archivos. Quizá está lleno. Copiar ahora lo intenta de nuevo.
+pt-BR = O Immich não aceitou estes arquivos. Pode estar cheio. Fazer backup agora tenta de novo.
+fr = Immich n'a pas pris ces fichiers. Il est peut-être plein. Sauvegarder maintenant réessaie.
+de = Immich nahm diese Dateien nicht an. Vielleicht ist es voll. Jetzt sichern versucht es erneut.
+ja = Immich がこれらのファイルを受け付けませんでした。空きがないかもしれません。「今すぐバックアップ」でもう一度試します。
+it = Immich non ha preso questi file. Forse è pieno. Backup adesso riprova.
+vi = Immich không nhận các tệp này. Có thể đã đầy. Sao lưu ngay sẽ thử lại.
+ko = Immich가 이 파일들을 받지 않았어요. 꽉 찼을 수 있어요. 지금 백업으로 다시 시도하세요.
+ru = Immich не принял эти файлы. Возможно, он полон. «Копировать сейчас» пробует снова.
+
+[immich.why_server]
+note = A on the state that the server did not answer.
+en = The server did not answer. ZyperOS tries again after your next game.
+zh-Hans = 服务器没有应答。下次游戏结束后 ZyperOS 会再次尝试。
+es = El servidor no respondió. ZyperOS lo intenta de nuevo tras tu próximo juego.
+pt-BR = O servidor não respondeu. O ZyperOS tenta de novo após o seu próximo jogo.
+fr = Le serveur n'a pas répondu. ZyperOS réessaie après votre prochain jeu.
+de = Der Server hat nicht geantwortet. ZyperOS versucht es nach deinem nächsten Spiel erneut.
+ja = サーバーの応答がありません。ZyperOS は次のゲームのあとにもう一度試します。
+it = Il server non ha risposto. ZyperOS riprova dopo il tuo prossimo gioco.
+vi = Máy chủ không trả lời. ZyperOS sẽ thử lại sau game kế tiếp của bạn.
+ko = 서버가 응답하지 않았어요. 다음 게임이 끝나면 ZyperOS가 다시 시도해요.
+ru = Сервер не ответил. ZyperOS попробует снова после следующей игры.
+
+[immich.why_home]
+note = A on that state, and Back Up Now there: why nothing goes, and where it does. %s is the name of the Wi-Fi the player signed in on.
+en = This address is not secure, so ZyperOS uses it only on the Wi-Fi you signed in on: %s.
+zh-Hans = 此地址不安全，因此 ZyperOS 只在你登录时的 Wi-Fi 上使用它：%s。
+es = Esta dirección no es segura, así que ZyperOS solo la usa en el Wi-Fi donde iniciaste sesión, %s.
+pt-BR = Este endereço não é seguro, então o ZyperOS só o usa no Wi-Fi em que você entrou: %s.
+fr = Cette adresse n'est pas sécurisée\u00a0: ZyperOS ne l'utilise que sur le Wi-Fi de votre connexion, %s.
+de = Diese Adresse ist nicht sicher. ZyperOS nutzt sie nur im WLAN, in dem du dich angemeldet hast: %s.
+ja = このアドレスは安全ではないため、ZyperOS はサインインした Wi-Fi でだけ使います：%s
+it = Questo indirizzo non è sicuro: ZyperOS lo usa solo sul Wi-Fi in cui hai fatto l'accesso, %s.
+vi = Địa chỉ này không an toàn nên ZyperOS chỉ dùng nó trên Wi-Fi bạn đã đăng nhập: %s.
+ko = 안전하지 않은 주소라서 ZyperOS는 로그인한 Wi-Fi에서만 사용해요: %s
+ru = Адрес не защищён, поэтому ZyperOS использует его только в сети Wi-Fi, где вы входили: %s.
+
+[immich.why_mesh]
+note = A message: the server's address is one of the player's private network (http://100.64.0.0 to 100.127.255.255), and that network is off or does not reach it. Said when it is typed, and by A on the state above. Connections is MENU's tab.
+en = This address works only through Private Network. Turn it on in Connections, and check that the server is on it too.
+zh-Hans = 此地址只能通过专用网络访问。请在“连接”中开启它，并确认服务器也在该网络中。
+es = Esta dirección solo funciona por la Red privada. Actívala en Conexiones y comprueba que el servidor también esté en ella.
+pt-BR = Este endereço só funciona pela Rede privada. Ative-a em Conexões e confira se o servidor também está nela.
+fr = Cette adresse ne fonctionne que via le Réseau privé. Activez-le dans Connexions et vérifiez que le serveur y est aussi.
+de = Diese Adresse geht nur über Privates Netz. Schalte es unter Verbindungen ein und prüfe, ob auch der Server darin ist.
+ja = このアドレスは専用ネットワーク経由でのみ使えます。「接続」でオンにし、サーバーも参加しているか確認してください。
+it = Questo indirizzo funziona solo tramite Rete privata. Attivala in Connessioni e controlla che anche il server ne faccia parte.
+vi = Địa chỉ này chỉ dùng được qua Mạng riêng. Hãy bật nó trong Kết nối và kiểm tra máy chủ cũng ở trong mạng đó.
+ko = 이 주소는 사설 네트워크로만 연결돼요. 연결에서 켜고, 서버도 그 네트워크에 있는지 확인하세요.
+ru = Этот адрес работает только через «Частную сеть». Включите её в «Связях» и проверьте, что сервер тоже в ней.
+
+[immich.card_ask]
+note = The question on a card whose list is another account's: send its pictures to this account? %s is the account's name.
+en = Back up this card's pictures to %s?
+zh-Hans = 要把这张存储卡的图片备份到 %s 吗？
+es = ¿Copiar las imágenes de esta tarjeta a %s?
+pt-BR = Fazer backup das imagens deste cartão para %s?
+fr = Sauvegarder les images de cette carte chez %s\u00a0?
+de = Bilder dieser Karte bei %s sichern?
+ja = このカードの画像を %s にバックアップしますか？
+it = Fare il backup delle immagini di questa scheda su %s?
+vi = Sao lưu ảnh của thẻ này vào %s?
+ko = 이 카드의 사진을 %s에 백업할까요?
+ru = Копировать картинки этой карты в %s?
+
+[immich.card_yes]
+note = The answer that does it. One or two words.
+en = Back Up
+zh-Hans = 备份
+es = Copiar
+pt-BR = Fazer backup
+fr = Sauvegarder
+de = Sichern
+ja = バックアップ
+it = Backup
+vi = Sao lưu
+ko = 백업
+ru = Копировать
+
+[immich.in_immich]
+note = A picture's menu, the line that says where it is: on the player's server.
+en = In Immich
+zh-Hans = 在 Immich 中
+es = En Immich
+pt-BR = No Immich
+fr = Dans Immich
+de = In Immich
+ja = Immich にあります
+it = In Immich
+vi = Trong Immich
+ko = Immich에 있어요
+ru = В Immich
+
+[immich.on_both]
+note = The same line for a screenshot that is on the card and backed up.
+en = On this card and in Immich
+zh-Hans = 在这张存储卡和 Immich 中
+es = En esta tarjeta y en Immich
+pt-BR = Neste cartão e no Immich
+fr = Sur cette carte et dans Immich
+de = Auf dieser Karte und in Immich
+ja = このカードと Immich にあります
+it = Su questa scheda e in Immich
+vi = Trên thẻ này và trong Immich
+ko = 이 카드와 Immich에 있어요
+ru = На этой карте и в Immich
+
+[immich.on_waits]
+note = The same line for a screenshot that is not backed up yet and will be.
+en = On this card, waits for its backup
+zh-Hans = 在这张存储卡上，等待备份
+es = En esta tarjeta, espera su copia
+pt-BR = Neste cartão, espera o backup
+fr = Sur cette carte, à sauvegarder
+de = Auf dieser Karte, wird noch gesichert
+ja = このカードにあり、バックアップ待ちです
+it = Su questa scheda, in attesa di backup
+vi = Trên thẻ này, chờ sao lưu
+ko = 이 카드에 있고 백업을 기다려요
+ru = На карте, ждёт копирования
+
+[immich.saved_only]
+note = Album's Immich tab with no network: only the photos seen before show. A pill over the grid. Short.
+en = No Wi-Fi: saved pictures only
+zh-Hans = 无 Wi-Fi：仅显示已保存的图片
+es = Sin Wi-Fi: solo fotos guardadas
+pt-BR = Sem Wi-Fi: só fotos salvas
+fr = Sans Wi-Fi\u00a0: photos enregistrées
+de = Kein WLAN: nur gespeicherte Bilder
+ja = Wi-Fi なし：保存済みの画像のみ
+it = Senza Wi-Fi: solo foto salvate
+vi = Không có Wi-Fi: chỉ ảnh đã lưu
+ko = Wi-Fi 없음: 저장된 사진만
+ru = Нет Wi-Fi: только сохранённое
+
+[immich.home_only]
+note = The same on another Wi-Fi than the account's home, for a server with no lock. Short.
+en = Not home Wi-Fi: saved pictures only
+zh-Hans = 非家中 Wi-Fi：仅显示已保存的图片
+es = Fuera de casa: solo fotos guardadas
+pt-BR = Fora de casa: só fotos salvas
+fr = Hors de chez vous\u00a0: photos enregistrées
+de = Nicht zu Hause: nur gespeicherte Bilder
+ja = 自宅の Wi-Fi 以外：保存済みの画像のみ
+it = Fuori casa: solo foto salvate
+vi = Không ở nhà: chỉ ảnh đã lưu
+ko = 집 Wi-Fi 아님: 저장된 사진만
+ru = Не дома: только сохранённое
+
+[immich.mesh_only]
+note = The Immich tab's pill while Private Network does not reach the server: only pictures kept on the card show. Short.
+en = No Private Network: saved pictures only
+zh-Hans = 专用网络未连通：仅显示已保存的图片
+es = Sin Red privada: solo fotos guardadas
+pt-BR = Sem Rede privada: só fotos salvas
+fr = Sans Réseau privé\u00a0: photos enregistrées
+de = Ohne Privates Netz: nur gespeicherte Bilder
+ja = 専用ネットワークなし：保存済みの画像のみ
+it = Senza Rete privata: foto salvate
+vi = Mất Mạng riêng: chỉ ảnh đã lưu
+ko = 사설 네트워크 없음: 저장된 사진만
+ru = Нет частной сети: только сохранённое
+
+[immich.silent]
+note = The same when there is a network and the server does not answer. Short.
+en = No answer: saved pictures only
+zh-Hans = 无应答：仅显示已保存的图片
+es = Sin respuesta: solo fotos guardadas
+pt-BR = Sem resposta: só fotos salvas
+fr = Pas de réponse\u00a0: photos enregistrées
+de = Keine Antwort: nur gespeicherte Bilder
+ja = 応答なし：保存済みの画像のみ
+it = Nessuna risposta: solo foto salvate
+vi = Không trả lời: chỉ ảnh đã lưu
+ko = 응답 없음: 저장된 사진만
+ru = Нет ответа: только сохранённое
+
+[immich.nothing_saved]
+note = In the middle of the page then, when no photo of the list was seen before.
+en = No saved pictures to show
+zh-Hans = 没有已保存的图片
+es = No hay fotos guardadas
+pt-BR = Não há fotos salvas
+fr = Aucune photo enregistrée
+de = Keine gespeicherten Bilder
+ja = 保存済みの画像はありません
+it = Nessuna foto salvata
+vi = Chưa có ảnh nào được lưu
+ko = 저장된 사진이 없어요
+ru = Нет сохранённых картинок
+
+[immich.save]
+note = A row of an Immich photo's menu: a copy into the card's Pictures folder.
+en = Save to Handheld
+zh-Hans = 保存到掌机
+es = Guardar en la consola
+pt-BR = Salvar no portátil
+fr = Enregistrer sur la console
+de = Auf dem Handheld speichern
+ja = 本体に保存
+it = Salva sulla console
+vi = Lưu vào máy
+ko = 기기에 저장
+ru = Сохранить на консоль
+
+[immich.saved]
+note = The pop-up after it. Pictures is the card's folder and is never translated.
+en = Saved to Pictures
+zh-Hans = 已保存到 Pictures
+es = Guardada en Pictures
+pt-BR = Salva em Pictures
+fr = Enregistrée dans Pictures
+de = In Pictures gespeichert
+ja = Pictures に保存しました
+it = Salvata in Pictures
+vi = Đã lưu vào Pictures
+ko = Pictures에 저장했어요
+ru = Сохранено в Pictures
+
+[immich.not_saved]
+note = The message when the copy could not be made: the picture has not arrived, or the card is full.
+en = The picture was not saved. Check Wi-Fi and the card, and try again.
+zh-Hans = 图片未保存。请检查 Wi-Fi 和存储卡后重试。
+es = La foto no se guardó. Revisa el Wi-Fi y la tarjeta e inténtalo de nuevo.
+pt-BR = A foto não foi salva. Confira o Wi-Fi e o cartão e tente de novo.
+fr = La photo n'a pas été enregistrée. Vérifiez le Wi-Fi et la carte, puis réessayez.
+de = Das Bild wurde nicht gespeichert. Prüfe WLAN und Karte und versuche es erneut.
+ja = 画像を保存できませんでした。Wi-Fi とカードを確認してもう一度試してください。
+it = La foto non è stata salvata. Controlla Wi-Fi e scheda e riprova.
+vi = Ảnh chưa được lưu. Kiểm tra Wi-Fi và thẻ rồi thử lại.
+ko = 사진을 저장하지 못했어요. Wi-Fi와 카드를 확인하고 다시 시도하세요.
+ru = Картинка не сохранена. Проверьте Wi-Fi и карту и попробуйте снова.
+
+[immich.video]
+note = The pop-up for A on a video of the server's: this handheld does not play those for now. "Here" is this handheld. Short.
+en = Immich videos do not play here yet
+zh-Hans = 这里暂时无法播放 Immich 视频
+es = Aquí aún no se ven los vídeos de Immich
+pt-BR = Vídeos do Immich ainda não tocam aqui
+fr = Les vidéos Immich ne se lisent pas encore ici
+de = Immich-Videos laufen hier noch nicht
+ja = Immich の動画はまだここで再生できません
+it = I video di Immich qui non si vedono ancora
+vi = Chưa phát được video Immich trên máy này
+ko = Immich 동영상은 아직 재생할 수 없어요
+ru = Видео из Immich здесь пока не воспроизводится
+
+[immich.st_net]
+note = A status at a row's right side: the handheld is on another Private Network than the one the player signed in to Immich on. Short.
+en = Another Private Network
+zh-Hans = 另一个专用网络
+es = Otra Red privada
+pt-BR = Outra Rede privada
+fr = Autre Réseau privé
+de = Anderes Privates Netz
+ja = 別の専用ネットワーク
+it = Altra Rete privata
+vi = Mạng riêng khác
+ko = 다른 사설 네트워크
+ru = Другая частная сеть
+
+[immich.net_ask]
+note = A question when the handheld is on another Private Network (immich.st_net). %s is the server's address.
+en = This handheld is on another Private Network now. Is %s your Immich server here too?
+zh-Hans = 本掌机现在在另一个专用网络中。在这里，%s 也是你的 Immich 服务器吗？
+es = Esta consola está ahora en otra Red privada. ¿%s es tu servidor Immich también aquí?
+pt-BR = Este portátil está agora em outra Rede privada. %s é o seu servidor Immich aqui também?
+fr = Cette console est maintenant sur un autre Réseau privé. %s est-il aussi votre serveur Immich ici\u00a0?
+de = Dieser Handheld ist jetzt in einem anderen Privaten Netz. Ist %s auch hier dein Immich-Server?
+ja = この本体は今、別の専用ネットワークにあります。ここでも %s があなたの Immich サーバーですか？
+it = Questa console ora è su un'altra Rete privata. Anche qui %s è il tuo server Immich?
+vi = Máy này hiện ở một Mạng riêng khác. Ở đây %s cũng là máy chủ Immich của bạn chứ?
+ko = 이 기기는 지금 다른 사설 네트워크에 있어요. 여기서도 %s 주소가 내 Immich 서버인가요?
+ru = Консоль теперь в другой частной сети. %s и здесь ваш сервер Immich?
+
+[immich.net_yes]
+note = The button that says yes to immich.net_ask. Short.
+en = Yes, Use It
+zh-Hans = 是，使用
+es = Sí, usar
+pt-BR = Sim, usar
+fr = Oui, valider
+de = Ja, nutzen
+ja = はい、使う
+it = Sì, usalo
+vi = Có, dùng nó
+ko = 네, 사용
+ru = Да, использовать
+
+[immich.st_seen]
+note = The same with no connection now: the server had them all when it was last asked. %s is when, as "today 21:40" or "3d ago". Short.
+en = Backed up, checked %s
+zh-Hans = 已备份，检查于 %s
+es = Copiado, revisado %s
+pt-BR = Backup feito, conferido %s
+fr = Sauvegardé, vérifié %s
+de = Gesichert, geprüft %s
+ja = バックアップ済み（確認：%s）
+it = Salvati, verificati %s
+vi = Đã sao lưu, kiểm tra %s
+ko = 백업됨, %s 확인
+ru = Скопировано, проверено %s
+
+[immich.st_gone]
+note = The backup's state when files that were backed up are not on the server any more, or are in its trash: how many. A on it says what can be done. Short: beside the word Status it stands still up to about 24 letters.
+en.one = %d gone from Immich
+en.other = %d gone from Immich
+zh-Hans = %d 个已不在 Immich 中
+es.one = %d fuera de Immich
+es.other = %d fuera de Immich
+pt-BR.one = %d fora do Immich
+pt-BR.other = %d fora do Immich
+fr.one = %d absent d'Immich
+fr.other = %d absents d'Immich
+de.one = %d nicht mehr in Immich
+de.other = %d nicht mehr in Immich
+ja = Immich にない：%d 件
+it.one = %d non più in Immich
+it.other = %d non più in Immich
+vi = Immich thiếu: %d
+ko = %d개가 Immich에 없어요
+ru.one = Пропало из Immich: %d
+ru.other = Пропало из Immich: %d
+
+[immich.on_seen]
+note = A picture's menu, the line that says where it is, with no connection now: on the card, and the server had it when it was last asked. %s is when, as "today 21:40" or "3d ago".
+en = On this card, seen in Immich %s
+zh-Hans = 在这张存储卡上，Immich 中确认于 %s
+es = En esta tarjeta, vista en Immich %s
+pt-BR = Neste cartão, vista no Immich %s
+fr = Sur cette carte, vue dans Immich %s
+de = Auf dieser Karte, in Immich gesehen %s
+ja = このカードにあり、Immich で確認：%s
+it = Su questa scheda, visto in Immich %s
+vi = Trên thẻ này, thấy trong Immich %s
+ko = 이 카드에 있음, %s Immich에서 확인
+ru = На карте, в Immich было %s
+
+[immich.on_gone]
+note = The same line for a screenshot that was backed up and was deleted on the server since.
+en = On this card, not in Immich any more
+zh-Hans = 在这张存储卡上，已不在 Immich 中
+es = En esta tarjeta, ya no está en Immich
+pt-BR = Neste cartão, não está mais no Immich
+fr = Sur cette carte, plus dans Immich
+de = Auf dieser Karte, nicht mehr in Immich
+ja = このカードにあり、Immich にはもうありません
+it = Su questa scheda, non più in Immich
+vi = Trên thẻ này, không còn trong Immich
+ko = 이 카드에 있고 Immich에는 이제 없어요
+ru = На карте, в Immich больше нет
+
+[immich.stays]
+note = Added to the question before a screenshot is deleted from the card for good, when the server said a moment ago that it has it. One short sentence.
+en = It stays in Immich.
+zh-Hans = 它仍会保留在 Immich 中。
+es = Seguirá en Immich.
+pt-BR = Ela continua no Immich.
+fr = Elle reste dans Immich.
+de = Es bleibt in Immich.
+ja = Immich には残ります。
+it = Resta in Immich.
+vi = Ảnh vẫn còn trong Immich.
+ko = Immich에는 남아요.
+ru = Копия в Immich останется.
+
+[immich.gone_ask]
+note = The question at A on immich.st_gone: send those files to the server again? Send Again and Cancel under it.
+en.one = %d file is not in Immich any more. It may have been deleted there. Send it again?
+en.other = %d files are not in Immich any more. They may have been deleted there. Send them again?
+zh-Hans = %d 个文件已不在 Immich 中，可能是在那里特意删除的。要重新发送吗？
+es.one = %d archivo ya no está en Immich. Quizá lo borraron allí a propósito. ¿Enviarlo de nuevo?
+es.other = %d archivos ya no están en Immich. Quizá los borraron allí a propósito. ¿Enviarlos de nuevo?
+pt-BR.one = %d arquivo não está mais no Immich. Talvez tenha sido apagado lá de propósito. Enviar de novo?
+pt-BR.other = %d arquivos não estão mais no Immich. Talvez tenham sido apagados lá de propósito. Enviar de novo?
+fr.one = %d fichier n'est plus dans Immich. Il y a peut-être été supprimé exprès. Le renvoyer\u00a0?
+fr.other = %d fichiers ne sont plus dans Immich. Ils y ont peut-être été supprimés exprès. Les renvoyer\u00a0?
+de.one = %d Datei ist nicht mehr in Immich. Vielleicht wurde sie dort absichtlich gelöscht. Erneut senden?
+de.other = %d Dateien sind nicht mehr in Immich. Vielleicht wurden sie dort absichtlich gelöscht. Erneut senden?
+ja = %d 件のファイルが Immich にありません。Immich でわざと削除したのかもしれません。もう一度送りますか？
+it.one = %d file non è più in Immich. Forse è stato eliminato lì di proposito. Inviarlo di nuovo?
+it.other = %d file non sono più in Immich. Forse sono stati eliminati lì di proposito. Inviarli di nuovo?
+vi = %d tệp không còn trong Immich. Có thể chúng đã được cố ý xóa ở đó. Gửi lại chứ?
+ko = 파일 %d개가 Immich에 없어요. 거기서 일부러 지웠을 수도 있어요. 다시 보낼까요?
+ru.one = Этого файла больше нет в Immich (%d). Возможно, его там удалили. Отправить снова?
+ru.other = Файлов больше нет в Immich: %d. Возможно, их там удалили. Отправить снова?
+
+[immich.gone_yes]
+note = Its yes. Title Case in English. Short.
+en = Send Again
+zh-Hans = 重新发送
+es = Enviar de nuevo
+pt-BR = Enviar de novo
+fr = Renvoyer
+de = Erneut senden
+ja = もう一度送る
+it = Invia di nuovo
+vi = Gửi lại
+ko = 다시 보내기
+ru = Отправить снова
+
+[immich.gone_trash]
+note = A message at A on immich.st_gone when what is missing is in the server's trash, from which only Immich itself can bring it back. "Trash" is the word Immich uses.
+en.one = %d file is in Immich's trash. You can restore it there.
+en.other = %d files are in Immich's trash. You can restore them there.
+zh-Hans = %d 个文件在 Immich 的回收站中，可在那里恢复。
+es.one = %d archivo está en la Papelera de Immich. Puedes restaurarlo allí.
+es.other = %d archivos están en la Papelera de Immich. Puedes restaurarlos allí.
+pt-BR.one = %d arquivo está na Lixeira do Immich. Você pode restaurá-lo lá.
+pt-BR.other = %d arquivos estão na Lixeira do Immich. Você pode restaurá-los lá.
+fr.one = %d fichier est dans la Corbeille d'Immich. Vous pouvez l'y restaurer.
+fr.other = %d fichiers sont dans la Corbeille d'Immich. Vous pouvez les y restaurer.
+de.one = %d Datei ist im Papierkorb von Immich. Du kannst sie dort wiederherstellen.
+de.other = %d Dateien sind im Papierkorb von Immich. Du kannst sie dort wiederherstellen.
+ja = %d 件のファイルが Immich のゴミ箱にあります。Immich で復元できます。
+it.one = %d file è nel Cestino di Immich. Puoi ripristinarlo lì.
+it.other = %d file sono nel Cestino di Immich. Puoi ripristinarli lì.
+vi = %d tệp đang ở Thùng rác của Immich. Bạn có thể khôi phục ở đó.
+ko = 파일 %d개가 Immich 휴지통에 있어요. 거기서 복원할 수 있어요.
+ru.one = Файл в корзине Immich (%d). Восстановить можно там.
+ru.other = Файлов в корзине Immich: %d. Восстановить можно там.
+
+[immich.need_line]
+note = Under the heading What You Need (mesh.need_heading), on a page for a player who has no Immich server yet. One line.
+en = Immich is free, and not a part of ZyperOS.
+zh-Hans = Immich 是免费的，不属于 ZyperOS。
+es = Immich es gratis y no forma parte de ZyperOS.
+pt-BR = O Immich é grátis e não faz parte do ZyperOS.
+fr = Immich est gratuit et ne fait pas partie de ZyperOS.
+de = Immich ist kostenlos und kein Teil von ZyperOS.
+ja = Immich は無料で、ZyperOS の一部ではありません。
+it = Immich è gratis e non fa parte di ZyperOS.
+vi = Immich miễn phí và không thuộc ZyperOS.
+ko = Immich는 무료이며 ZyperOS의 일부가 아니에요.
+ru = Immich бесплатен и не входит в ZyperOS.
+
+[immich.need_server]
+note = The first of three steps there, beside a QR code of the guide's page. Two lines at most.
+en = Immich installed on your own computer or home server.
+zh-Hans = 在你自己的电脑或家庭服务器上安装 Immich。
+es = Immich instalado en tu ordenador o servidor de casa.
+pt-BR = Immich instalado no seu computador ou servidor de casa.
+fr = Immich installé sur votre ordinateur ou serveur maison.
+de = Immich auf deinem eigenen Computer oder Heimserver.
+ja = 自分のパソコンか自宅サーバーに Immich を入れます。
+it = Immich installato sul tuo computer o server di casa.
+vi = Immich được cài trên máy tính hoặc máy chủ nhà bạn.
+ko = 내 컴퓨터나 홈 서버에 설치한 Immich.
+ru = Immich на вашем компьютере или домашнем сервере.
+
+[immich.need_account]
+note = The second step. Two lines at most.
+en = Your account on it: an email and a password.
+zh-Hans = 你在上面的账户：电子邮箱和密码。
+es = Tu cuenta en él: un correo y una contraseña.
+pt-BR = Sua conta nele: um e-mail e uma senha.
+fr = Votre compte dessus\u00a0: un e-mail et un mot de passe.
+de = Dein Konto dort: eine E-Mail und ein Passwort.
+ja = そこのアカウント：メールアドレスとパスワード。
+it = Il tuo account lì: un'email e una password.
+vi = Tài khoản của bạn trên đó: email và mật khẩu.
+ko = 거기에 만든 내 계정: 이메일과 비밀번호.
+ru = Ваш аккаунт на нём: эл. почта и пароль.
+
+[immich.need_then]
+note = The third step, back on this handheld. Two lines at most.
+en = Then connect here with its address.
+zh-Hans = 然后在此输入它的地址进行连接。
+es = Luego conéctate aquí con su dirección.
+pt-BR = Depois conecte aqui com o endereço dele.
+fr = Puis connectez-vous ici avec son adresse.
+de = Dann hier mit seiner Adresse verbinden.
+ja = 次に、ここでそのアドレスを使って接続します。
+it = Poi connettiti qui con il suo indirizzo.
+vi = Sau đó kết nối tại đây bằng địa chỉ của nó.
+ko = 그런 다음 여기서 그 주소로 연결하세요.
+ru = Затем подключитесь здесь по его адресу.

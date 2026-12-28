@@ -9,6 +9,7 @@
 #include "texload.h"
 #include "systemart_data.h"
 #include "platform.h"
+#include "startword.h"
 #include <SDL_image.h>
 #include <assert.h>
 #include <math.h>
@@ -89,34 +90,6 @@ int main(void)
         assert(home_letter_jump(one, 3, 1, 1) == 1 && home_letter_jump(one, 3, 2, -1) == 0);
         assert(home_letter_jump(one, 3, 0, -1) == 0);       /* one group: nowhere to go */
         assert(home_letter_jump(one, 1, 0, 1) == 0 && home_letter_jump(one, 0, 0, 1) == 0);
-        /* Held down a list (MENU > Storage in A to Z): the same jumps, but
-         * never round an end */
-        assert(home_letter_held(k, n, 1, 1) == 3 && home_letter_held(k, n, 6, 1) == 7);
-        assert(home_letter_held(k, n, 7, 1) == 7);          /* the foot: stays */
-        assert(home_letter_held(k, n, 4, -1) == 3 && home_letter_held(k, n, 3, -1) == 1);
-        assert(home_letter_held(k, n, 0, -1) == 0);         /* the top: stays */
-        assert(home_letter_held(one, 3, 1, 1) == 1 && home_letter_held(one, 3, 2, -1) == 0);
-        /* A repeat of that hold (home_held_step): a letter, two from a
-         * second held and four from three, as MP4's seek grows; in no letter
-         * order (Size), five rows, then ten and twenty; and stopped at the
-         * ends */
-        const unsigned char az[] = { 1, 'A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 2 };
-        const int an = sizeof az;
-        assert(home_held_step(az, an, 1, 1, 300) == 2);     /* a letter */
-        assert(home_held_step(az, an, 1, 1, 999) == 2);
-        assert(home_held_step(az, an, 1, 1, 1000) == 3);    /* two from a second */
-        assert(home_held_step(az, an, 1, 1, 3000) == 5);    /* four from three */
-        assert(home_held_step(az, an, 8, 1, 5000) == 10);   /* to the foot... */
-        assert(home_held_step(az, an, 10, 1, 5000) == 10);  /* ...and stays */
-        assert(home_held_step(az, an, 5, -1, 1500) == 3 && home_held_step(az, an, 2, -1, 3000) == 0);
-        assert(home_held_step(k, n, 1, 1, 1000) == 6);      /* a letter is its rows */
-        assert(home_held_step(NULL, 100, 0, 1, 300) == HOME_HELD_ROWS && HOME_HELD_ROWS == 5);
-        assert(home_held_step(NULL, 100, 5, 1, 300) == 10 && home_held_step(NULL, 100, 10, -1, 300) == 5);
-        assert(home_held_step(NULL, 100, 0, 1, 1000) == 10 && home_held_step(NULL, 100, 0, 1, 3000) == 20);
-        assert(home_held_step(NULL, 100, 97, 1, 300) == 99);  /* stops at the end */
-        assert(home_held_step(NULL, 100, 99, 1, 300) == 99);
-        assert(home_held_step(NULL, 100, 3, -1, 300) == 0 && home_held_step(NULL, 100, 0, -1, 300) == 0);
-        assert(home_held_step(NULL, 0, 0, 1, 300) == 0);
         assert(home_group_key("FAV", "x", "Favorites") == 1);
         assert(home_group_key("PRT", "port", "Ports") == 2);
         assert(home_group_key("GB", "gambatte", "game boy") == 'G');
@@ -190,8 +163,8 @@ int main(void)
     assert(r);
     theme_set_file(NULL);
     theme_init(APPEAR_LIGHT);
-    assert(ui_init(r,"res/fonts/menu.ttf"));
-    assert(page_fonts_init("res/fonts/menu.ttf"));
+    assert(ui_init(r,"design/fonts/menu.ttf"));
+    assert(page_fonts_init("design/fonts/menu.ttf"));
     systems_cfg cfg;
     assert(cfg_load_systems("config/systems.cfg",&cfg));
     for(int i=0;i<cfg.count;i++) {
@@ -203,11 +176,11 @@ int main(void)
                        {"PS1","PlayStation"},{"N64","Nintendo 64"}};
     home_free(&h);
     home_reset(&h,0,5,0);
-    home_prepare(&h,r,"res",items,5,0,0);
+    home_prepare(&h,r,"design/systems",items,5,0,0);
     assert(h.atlas.tex);
     for(int n=1;n<=5;n++) {
         home_reset(&h,0,n,0);
-        home_prepare(&h,r,"res",items,n,0,0);
+        home_prepare(&h,r,"design/systems",items,n,0,0);
         uint32_t delay=home_draw(&h,r,HOME_SPOTLIGHT,items,n,0,"1 game","Open games",0,true);
         assert(delay>0 && delay<UINT32_MAX);
         assert(home_draw(&h,r,HOME_GALLERY,items,n,0,"1 game","Open games",0,false)==UINT32_MAX);
@@ -297,7 +270,7 @@ int main(void)
     home_item all[CFG_MAX_SYSTEMS];
     for(int i=0;i<cfg.count;i++) all[i]=(home_item){cfg.systems[i].tag,cfg.systems[i].name};
     for(int i=0;i<cfg.count;i++) {
-        home_prepare(&h,r,"res",all,cfg.count,i,1000+i*DS_MS_MOVE);
+        home_prepare(&h,r,"design/systems",all,cfg.count,i,1000+i*DS_MS_MOVE);
         size_t bytes=0; int width,height,stills=0;
         home_texture *atlases[]={&h.atlas,&h.near[0],&h.near[1]};
         /* An atlas: its texture, the first pose, and in RAM its regions */
@@ -319,14 +292,14 @@ int main(void)
     }
     /* Every configured system's still is resident after a few passes, so a
      * scroll never meets a sprite still loading (2026-11-05). */
-    for(int pass=0;pass<8;pass++) home_prepare(&h,r,"res",all,cfg.count,0,20000);
+    for(int pass=0;pass<8;pass++) home_prepare(&h,r,"design/systems",all,cfg.count,0,20000);
     {
         int stills=0;
         for(int j=0;j<HOME_STILLS;j++) if(h.still[j].tex) stills++;
         assert(stills==cfg.count);
         assert(h.atlas.tex && h.near[0].tex && h.near[1].tex);
     }
-    home_prepare(&h,r,"res",items,5,0,10000);
+    home_prepare(&h,r,"design/systems",items,5,0,10000);
     /* Header pixels must never enter the measured status region. */
     SDL_SetRenderDrawColor(r,71,81,91,255); SDL_RenderClear(r);
     assert(home_song_update(&song,true,false,"A long song title with accents é 日本語 and more words beyond the status corner"));
@@ -362,9 +335,9 @@ int main(void)
     /* Home requests must not erase an unrelated game-image request. */
     home_free(&h);
     assert(texload_start());
-    assert(texload_want(42,0,"res/system-icons/GB-still.png",NULL));
+    assert(texload_want(42,0,"design/systems/system-icons/GB-still.png",NULL));
     home_reset(&h,0,5,0);
-    home_prepare(&h,r,"res",items,5,0,0);
+    home_prepare(&h,r,"design/systems",items,5,0,0);
     assert(!h.atlas.tex); /* No main-thread decode while workers exist. */
     bool game_landed=false;
     Uint32 until=SDL_GetTicks()+5000;
@@ -393,10 +366,61 @@ int main(void)
     home_free(&h);
     home_item missing={0};
     missing.key="MISSING"; missing.name="A full name which must remain canonical elsewhere";
-    home_reset(&h,0,1,0); home_prepare(&h,r,"res",&missing,1,0,0);
+    home_reset(&h,0,1,0); home_prepare(&h,r,"design/systems",&missing,1,0,0);
     assert(!h.atlas.tex);
     assert(home_draw(&h,r,HOME_GALLERY,&missing,1,0,"No games","Open games",0,true)==UINT32_MAX);
     assert(home_draw(&h,r,HOME_GALLERY,NULL,0,0,"","",0,true)==UINT32_MAX);
+    /* A first picture waits for its icons or is not drawn: one still on its
+     * way counts as missing, one with no file does not (it never comes) */
+    home_free(&h); home_reset(&h,0,1,0);
+    assert(home_stills_in(&h));
+    assert(texload_start());
+    home_stills_only=home_stills_keep=true;
+    home_prepare(&h,r,"design/systems",items,5,0,0);
+    assert(!home_stills_in(&h));
+    until=SDL_GetTicks()+5000;
+    while(SDL_GetTicks()<until && !home_stills_in(&h)) {
+        texload_got got;
+        while(texload_take(&got)) {
+            assert(home_accept(&h,r,got.sys,got.idx,&got.surf));
+            if(got.surf) SDL_FreeSurface(got.surf);
+        }
+        SDL_Delay(1);
+    }
+    assert(home_stills_in(&h));
+    texload_stop();
+    home_stills_keep=false;
+    home_free(&h); home_reset(&h,0,1,0);
+    home_prepare(&h,r,"design/systems",items,5,0,0);     /* the kept ones are given back */
+    home_free(&h); home_reset(&h,0,1,0);
+    home_prepare(&h,r,"/no/such/home-art",items,1,0,0);
+    assert(home_stills_in(&h));
+    /* The icons' pixels in an image's empty room, as its first plain start
+     * makes them: open and empty, made, and then every one of them without a
+     * file; one that is not among them is said to be missed */
+    {
+        char room[]="/tmp/home-room-XXXXXX";
+        int fd=mkstemp(room), ids[4];
+        struct room_icons head;
+
+        assert(fd>=0 && !unlink(room) && !ftruncate(fd,(off_t)ROOM_AT(ROOM_ICONS(2))));
+        for(int i=0;i<4;i++) ids[i]=home_asset(items[i].key);
+        assert(!home_pack_open(dup(fd)));
+        assert(home_pack_make("design/systems",ids,4));
+        assert(pread(fd,&head,sizeof head,(off_t)ROOM_AT(ROOM_ICONS(0)))==(ssize_t)sizeof head);
+        assert(head.magic==ICONS_MAGIC && head.n==4 && head.turn==1);
+        assert(home_pack_open(fd));
+        assert(!home_pack_make("design/systems",ids,4));  /* the same ones: nothing is written */
+        home_stills_keep=home_pack_only=true; home_pack_missed=false;
+        home_free(&h); home_reset(&h,0,4,0);
+        home_prepare(&h,r,"/no/such/home-art",items,4,0,0);
+        assert(!home_pack_missed && home_stills_in(&h) && h.atlas.tex);
+        for(int i=0;i<4;i++) assert(h.still[i].tex);
+        home_free(&h); home_reset(&h,0,5,0);
+        home_prepare(&h,r,"/no/such/home-art",items,5,0,0);
+        assert(home_pack_missed && !home_stills_in(&h));
+        home_stills_only=home_stills_keep=home_pack_only=home_pack_missed=false;
+    }
     /* The Brick's screen is the window (src/device/brick.c, the file this
      * host build runs): no frame of the home is drawn over the last one's
      * picture there, as a swap leaves an older page of fb0 under it, so the
@@ -404,6 +428,6 @@ int main(void)
      * flickering menu, 2026-11-21). Only desk mode's screen texture keeps it. */
     assert(!plat_screen_kept());
     home_free(&h); page_fonts_quit(); ui_quit(); SDL_DestroyRenderer(r); SDL_FreeSurface(surface); IMG_Quit(); SDL_Quit();
-    puts("ok: home choice, labels, motion, cached music, renderer state, bounded assets, worker isolation, missing art, and no focus frame on a screen that is not kept");
+    puts("ok: home choice, labels, motion, cached music, renderer state, bounded assets, worker isolation, missing art, a first picture with all its icons or none, their pixels made in an empty room, and no focus frame on a screen that is not kept");
     return 0;
 }

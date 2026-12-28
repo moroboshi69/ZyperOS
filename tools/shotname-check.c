@@ -1,12 +1,14 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* A screenshot's file name (src/shotname.h, DESIGN.md 11.68): read as the
  * Screenshot hotkey writes it, every other file in the folder left alone,
- * the time kept by the calendar and read back to the same name, and the
- * Screenshots shelf's three orders. */
+ * the time kept by the calendar and read back to the same name. */
 #include <stdio.h>
+#include <sys/stat.h>
+#include <unistd.h>
 #include <stdlib.h>
 #include <string.h>
 
+#include "../src/gameshots.h"
 #include "../src/shotname.h"
 
 static int checks, failures;
@@ -18,13 +20,6 @@ static void ck(int ok, const char *what)
 		failures++;
 		fprintf(stderr, "FAIL: %s\n", what);
 	}
-}
-
-static int by_order;
-
-static int cmp(const void *x, const void *y)
-{
-	return shot_cmp(x, y, (shot_order)by_order);
 }
 
 int main(void)
@@ -49,6 +44,9 @@ int main(void)
 
 	/* What is no shot: OpenBOR's own, a picture of another name, a cut name */
 	ck(!shot_parse("ScreenShot - 0000.png", game, sizeof game, NULL), "a name with no time is no shot");
+	ck(shot_parse("Super Metroid (USA) 2026-11-18 21.40.05.mp4", game, sizeof game, &when) &&
+	   when == shot_secs(2026, 11, 18, 21, 40, 5) && !strcmp(game, "Super Metroid (USA)"),
+	   "a recording of the game is named the same");
 	ck(!shot_parse("Game 2026-11-18 21.40.05.jpg", game, sizeof game, NULL), "nor a picture of another kind");
 	ck(!shot_parse(" 2026-11-18 21.40.05.png", game, sizeof game, NULL) &&
 	   !shot_parse("2026-11-18 21.40.05.png", game, sizeof game, NULL), "nor a time with no game before it");
@@ -122,38 +120,47 @@ int main(void)
 	   "days apart on the calendar, not by the hours between");
 	ck(!shot_file_name("A long game", shot_secs(2026, 1, 1, 0, 0, 0), name, 12), "a name that does not fit is said");
 
-	/* The shelf's orders: the newest first in each */
+	/* One game's own, for Use as Cover (src/gameshots.h) */
 	{
-		shot_key k[6] = {
-			{ "Super Metroid", shot_secs(2026, 11, 18, 21, 40, 5), 2 },
-			{ "Golden Sun", shot_secs(2026, 11, 20, 9, 12, 40), 1 },
-			{ "Super Metroid", shot_secs(2026, 11, 20, 8, 0, 0), 2 },
-			{ "Chrono Trigger", shot_secs(2026, 11, 19, 22, 5, 11), 2 },
-			{ "golden sun", shot_secs(2026, 11, 17, 7, 0, 0), 1 },
-			{ "Metal Gear Solid", shot_secs(2026, 11, 19, 12, 0, 0), 0 },
+		static const char *const PUT[] = {
+			"Mario 2026-11-18 21.40.05.png", "Mario 2026-11-20 08.00.00.PNG", "Mario 2025-01-02 03.04.05.png",
+			"Mario 2026-11-19 10.00.00.mp4", "Mario Kart 2026-11-21 10.00.00.png", "._Mario 2026-11-18 21.40.05.png",
+			"Mario.png", "Doom-Doom 2 2026-11-18 21.40.05.png",
 		};
-		shot_key o[6];
+		char card[] = "/tmp/zyperos-gameshots-XXXXXX", p[512];
+		gameshot *g = NULL;
 
-		memcpy(o, k, sizeof o);
-		by_order = SHOT_ORDER_ADDED;
-		qsort(o, 6, sizeof *o, cmp);
-		ck(o[0].when == k[1].when && o[1].when == k[2].when && o[2].when == k[3].when &&
-		   o[3].when == k[5].when && o[4].when == k[0].when && o[5].when == k[4].when,
-		   "Recently Added: every shot, the newest first");
-		memcpy(o, k, sizeof o);
-		by_order = SHOT_ORDER_NAME;
-		qsort(o, 6, sizeof *o, cmp);
-		ck(!strcmp(o[0].title, "Chrono Trigger") && o[1].when == k[1].when && o[2].when == k[4].when &&
-		   !strcmp(o[3].title, "Metal Gear Solid") && o[4].when == k[2].when && o[5].when == k[0].when,
-		   "Name: the games A to Z in any case, each one's newest first");
-		memcpy(o, k, sizeof o);
-		by_order = SHOT_ORDER_SYSTEM;
-		qsort(o, 6, sizeof *o, cmp);
-		ck(o[0].owner == 0 && o[1].owner == 1 && o[1].when == k[1].when && o[2].owner == 1 &&
-		   !strcmp(o[3].title, "Chrono Trigger") && o[4].when == k[2].when && o[5].when == k[0].when,
-		   "System: the home's order of the systems, then as Name");
-		ck(shot_cmp(&k[0], &k[0], SHOT_ORDER_ADDED) == 0 && shot_cmp(&k[0], &k[2], SHOT_ORDER_NAME) > 0,
-		   "a shot is in its own place, and an older one of a game after the newer");
+		if (!mkdtemp(card)) return 1;
+		snprintf(p, sizeof p, "%s/Screenshots", card);
+		mkdir(p, 0777);
+		snprintf(p, sizeof p, "%s/Screenshots/SNES", card);
+		mkdir(p, 0777);
+		for (size_t i = 0; i < sizeof PUT / sizeof PUT[0]; i++) {
+			FILE *f;
+
+			snprintf(p, sizeof p, "%s/Screenshots/SNES/%s", card, PUT[i]);
+			if ((f = fopen(p, "wb"))) fclose(f);
+		}
+		ck(gameshots(card, "SNES", "Mario", NULL) == 3, "a game's own pictures: no recording, no other game, no Mac file");
+		ck(gameshots(card, "SNES", "Mario", &g) == 3 && g && g[0].when > g[1].when && g[1].when > g[2].when, "newest first");
+		if (g)
+			ck(gameshot_path(card, "SNES", "Mario", &g[0], p, sizeof p) &&
+			   strstr(p, "/Screenshots/SNES/Mario 2026-11-20 08.00.00.PNG") && access(p, F_OK) == 0, "its path is the file");
+		if (g) ck(!gameshot_path(card, "SNES", "Mario", &g[0], p, 20), "a path that does not fit is said");
+		free(g);
+		ck(gameshots(card, "SNES", "Doom/Doom 2", NULL) == 1, "a name as its file has it");
+		g = (gameshot *)1;
+		ck(gameshots(card, "SNES", "Zelda", &g) == 0 && !g && gameshots(card, "NES", "Mario", NULL) == 0,
+		   "none, and no folder");
+		for (size_t i = 0; i < sizeof PUT / sizeof PUT[0]; i++) {
+			snprintf(p, sizeof p, "%s/Screenshots/SNES/%s", card, PUT[i]);
+			unlink(p);
+		}
+		snprintf(p, sizeof p, "%s/Screenshots/SNES", card);
+		rmdir(p);
+		snprintf(p, sizeof p, "%s/Screenshots", card);
+		rmdir(p);
+		rmdir(card);
 	}
 
 	printf("shotname: %d checks, %d failed\n", checks, failures);

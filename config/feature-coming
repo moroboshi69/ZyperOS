@@ -1,0 +1,49 @@
+# What is in work and not in main yet, by hand: the features that people ask
+# about before they are merged. tools/feature-matrix.py reads it into the
+# table's "Coming in" group, and the Board's Control Room draws it.
+#
+# A feature is a block:
+#
+#   + its name | the group it joins | where it is made | the file that says it is in main
+#   handheld handheld | none, choice, unbuilt or tried | the reason, or who tried it | its record
+#
+# - where it is made: its pull request (pull/1162) or, with none yet, its
+#   branch (branch/mesh-net); its Board item after it (board/246).
+# - the file: one that the feature adds, or file:words for a file that is
+#   there already and gets those words. Once it is in the tree the feature
+#   is in main, and make check-feature-matrix fails until the feature has its
+#   own row and its rule in tools/feature-matrix.py and its block is out of
+#   here. So a row cannot stay "coming" by mistake. A feature that is only
+#   planned has its Board item alone and "-" here: every cell is Not built
+#   yet until it has a branch.
+# - a handheld with no line is In work, as the feature is: shared code is the
+#   same everywhere. A line says what is so on that handheld alone:
+#     none     its hardware cannot
+#     choice   it is left out there on purpose, or it does not apply to it
+#     unbuilt  it is not built for it yet
+#     has      it has it already
+#     tried    somebody tried it on one. Only from a record, which the last
+#              part names: a test on a Board item or the handheld's line in
+#              the pull request. Never a guess.
+#   The words are one plain sentence for people who test, with no full stop;
+#   a file or an option goes after " // ".
+
+# ---- Connections
+
++ An iPhone's internet over USB | Connections | branch/iphone-internet | src/phonelink.h:phonelink_says_ready
+rg35xxsp smartpros smartpro | unbuilt | its image does not have the part that pairs with an iPhone // BR2_PACKAGE_USBMUXD is in the px2, r36s, g350 and brick defconfigs alone
+
+# ---- Controls
+
+# ---- Display
+
+# ---- Sound
+
++ MP4 shows | Sound | branch/mp4-shows | src/vidwatch.h
+
+# ---- Power and lights
+
+# ---- Storage
+
+# ---- Games and ports
+

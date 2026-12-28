@@ -7,3 +7,6 @@ config BR2_PACKAGE_ZYPEROS_EQ
 	  the equalizer is on (ZyperOS's sd/zyperos/eq-port.sh). Its
 	  arithmetic is ZyperOS's src/eqdsp.h, read from the tree at
 	  /zyperos as the zyperos and diatom packages read theirs.
+
+	  And zyrelay, an alsa-lib I/O plugin over a port's sound that
+	  closes the sound card for a save state and opens it again.

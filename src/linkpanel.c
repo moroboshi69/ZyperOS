@@ -8,11 +8,13 @@
 #include "config.h"   /* CFG_NO_COLOR: the neutral light */
 #include "design.h"
 #include "ds/layout.h"
+#include "ds/mark.h"
 #include "ds/panel.h"
 #include "linebreak.h"
 #include "hotpanel.h"
 #include "linkpanel.h"
 #include "platform.h"
+#include "private.h"
 #include "ui.h"
 
 /* The panel's air and its gaps, on the grid. As wide as Player 2's page with
@@ -28,9 +30,7 @@
 #define LKP_BIG_LINES 2
 #define LKP_LINE_LINES 3                 /* each line under it, balanced: a long language's grows,
                                           * never cut (the dots give way first) */
-#define LKP_DOT      22                  /* the mock's three dots */
-#define LKP_DOT_GAP  (2 * DS_GRID)
-#define LKP_DOTS_MS  300                 /* the brightest moves on this often */
+#define LKP_DOT      DS_WAIT_DOT         /* the mock's three dots (ds_wait_dots) */
 #define LKP_ROW_W    (2 * DS_TILE_W)     /* a host's row, centered: two tiles' width */
 
 typedef struct {
@@ -44,6 +44,8 @@ typedef struct {
 	int  nline[LINKPANEL_LINES];
 } lkp_geom;
 
+int linkpanel_line_w(void) { return LKP_W - 2 * LKP_PAD; }
+
 static void geom(const linkpanel *p, lkp_geom *g)
 {
 	const int big = ui_font_line(UI_F_TITLE), meta = ui_font_line(UI_F_META);
@@ -55,7 +57,7 @@ static void geom(const linkpanel *p, lkp_geom *g)
 	g->panel.x = (ZYPEROS_SCREEN_W - LKP_W) / 2;
 	g->panel.y = LKP_TOP;
 	g->x0 = g->panel.x + LKP_PAD;
-	g->w = LKP_W - 2 * LKP_PAD;
+	g->w = linkpanel_line_w();
 	g->head_y = g->panel.y + LKP_PAD;
 	g->rule_y = g->head_y + ui_font_line(UI_F_LABEL) + LKP_GAP;
 	g->legend_cy = g->panel.y + LKP_H - LKP_PAD - meta / 2 + DS_GRID / 2;
@@ -131,6 +133,7 @@ void linkpanel_draw(SDL_Renderer *r, const linkpanel *p, bool lift, unsigned now
 		ui_text(r, ui_font(UI_F_TITLE), g.big[i], cx, ui_line_y(UI_F_TITLE, g.big_y + i * big), 0, UI_TEXT);
 	if (g.nbig > 1) ui_fit_drawn(p->big);
 	/* The code in **title** **accent-ink**, its letters tabular */
+	if (p->secret || (p->code && *p->code)) private_mark();
 	if (p->code && *p->code)
 		ui_text_tabular(r, ui_font(UI_F_TITLE), p->code, cx, ui_line_y(UI_F_TITLE, g.code_y), 0,
 		                ui_col(th->accent_ink, 255));
@@ -147,18 +150,7 @@ void linkpanel_draw(SDL_Renderer *r, const linkpanel *p, bool lift, unsigned now
 	}
 	/* Three dots in **accent-ink**, the brightest going round while it
 	 * waits (the mock's 1, 0.6 and 0.3) */
-	if (g.dots) {
-		static const float A[3] = { 1.0f, 0.6f, 0.3f };
-		const int step = (int)(now_ms / LKP_DOTS_MS % 3);
-		const int x = cx - (3 * LKP_DOT + 2 * LKP_DOT_GAP) / 2;
-
-		for (i = 0; i < 3; i++) {
-			SDL_Rect d = { x + i * (LKP_DOT + LKP_DOT_GAP), g.dots_y, LKP_DOT, LKP_DOT };
-
-			ui_round_rect(r, &d, LKP_DOT / 2,
-			              ui_col(th->accent_ink, (Uint8)(255.0f * A[(i - step + 3) % 3] + 0.5f)));
-		}
-	}
+	if (g.dots) ds_wait_dots(r, cx - ds_wait_dots_w(false) / 2, g.dots_y + LKP_DOT / 2, false, now_ms, 255);
 	/* The hosts as rows, each a **raised** tile and the one under the
 	 * cursor the **accent** fill with its name in **on-accent**, as a
 	 * menu's focus */

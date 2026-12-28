@@ -1,0 +1,92 @@
+# The 32-bit ARM (armhf) libraries of the systems whose GPU driver exists as
+# 64-bit only (the TrimUI Brick's, Brick Pro's, Smart Pro's and Smart Pro
+# S's: Imagination's and Arm's closed drivers), for PortMaster's 32-bit
+# ports. The same as configs/lib32_defconfig, which says why each part is
+# there, with two differences: the kernel's headers, which are the oldest
+# kernel's here, and no Mesa. OpenGL ES and EGL are ZyperOS's gl32
+# (package/gl32, the 32-bit side), which sends each call to a 64-bit server
+# on the handheld's own driver, and SDL2 has no KMSDRM display but the gl32
+# one (board/lib32gl/patches/sdl2). scripts/build.sh builds this in the
+# place of lib32 when the image asks for it (BR2_PACKAGE_LIB32_GL32).
+#
+# The CPU's 32-bit state as in lib32_defconfig: the Cortex-A35's code is
+# ARMv8-A with NEON, which the A53 and the A55 run as it is.
+BR2_arm=y
+BR2_cortex_a35=y
+BR2_ARM_EABIHF=y
+BR2_ARM_FPU_NEON_FP_ARMV8=y
+BR2_TOOLCHAIN_BUILDROOT_GLIBC=y
+BR2_TOOLCHAIN_BUILDROOT_CXX=y
+BR2_GCC_VERSION_15_X=y
+# The headers of the oldest kernel it runs on, the Brick's and the Smart Pro's
+# 4.9 (the Smart Pro S has 5.15). glibc is built for the headers' kernel and
+# later, and leaves out what an older one needs: with 6.19's, a 32-bit program
+# on 4.9 could not read the clock (clock_gettime64, 5.1) or a file's size
+# (statx, 4.11)
+BR2_KERNEL_HEADERS_VERSION=y
+BR2_DEFAULT_KERNEL_VERSION="4.9.337"
+BR2_PACKAGE_HOST_LINUX_HEADERS_CUSTOM_4_9=y
+BR2_PACKAGE_HOST_LINUX_HEADERS_LICENSE_FILES="COPYING"
+BR2_PLASTRON_LIB32_WORLD=y
+
+# Libraries only: no init, no shell, no BusyBox, no root file system. The
+# handheld's own system runs everything.
+BR2_INIT_NONE=y
+BR2_SYSTEM_BIN_SH_NONE=y
+# BR2_PACKAGE_BUSYBOX is not set
+# BR2_TARGET_ROOTFS_TAR is not set
+
+# The same patches as the 64-bit system's packages (board/zyperos/
+# zyperos.config): SDL2's, for the handhelds' pads, their keys without udev
+# and a panel mounted turned
+BR2_GLOBAL_PATCH_DIR="$(BR2_EXTERNAL_PX2_PATH)/board/zyperos/patches $(BR2_EXTERNAL_PX2_PATH)/board/lib32gl/patches"
+
+# What the 64-bit system gives its ports (configs/px2_defconfig and
+# board/zyperos/ports.config), built the same way, so a 32-bit port finds
+# what a 64-bit one does: gl32's EGL and OpenGL ES 2.0 (box86's x86 games
+# draw through the gl4es they carry, over this OpenGL ES); SDL2 on gl32's
+# display with its image, mixer and font
+# libraries; ALSA, with ZyperOS's equalizer plugin for the port's sound
+# (sd/zyperos/eq-port.sh), and PulseAudio's client libraries; OpenAL,
+# Vorbis, Theora, mpg123, libmodplug and libsndfile; PNG, JPEG, WebP and
+# FreeType; zlib, bzip2, xz and zstd; libevdev and libudev-zero; GLib and
+# D-Bus's library; and curl over OpenSSL.
+BR2_PACKAGE_ALSA_LIB=y
+BR2_PACKAGE_ZYPEROS_EQ=y
+BR2_PACKAGE_GL32_CLIENT=y
+BR2_PACKAGE_SDL2=y
+BR2_PACKAGE_SDL2_OPENGLES=y
+BR2_PACKAGE_SDL2_IMAGE=y
+BR2_PACKAGE_SDL2_MIXER=y
+BR2_PACKAGE_SDL2_TTF=y
+BR2_PACKAGE_LIBPULSE=y
+BR2_PACKAGE_OPENAL=y
+BR2_PACKAGE_LIBVORBIS=y
+BR2_PACKAGE_LIBTHEORA=y
+BR2_PACKAGE_MPG123=y
+BR2_PACKAGE_LIBMODPLUG=y
+BR2_PACKAGE_LIBSNDFILE=y
+BR2_PACKAGE_LIBPNG=y
+BR2_PACKAGE_JPEG=y
+BR2_PACKAGE_WEBP=y
+BR2_PACKAGE_WEBP_DEMUX=y
+BR2_PACKAGE_WEBP_MUX=y
+BR2_PACKAGE_FREETYPE=y
+BR2_PACKAGE_ZLIB=y
+BR2_PACKAGE_BZIP2=y
+BR2_PACKAGE_XZ=y
+BR2_PACKAGE_ZSTD=y
+BR2_PACKAGE_LIBEVDEV=y
+BR2_PACKAGE_LIBUDEV_ZERO=y
+BR2_PACKAGE_LIBGLIB2=y
+BR2_PACKAGE_DBUS=y
+BR2_PACKAGE_OPENSSL=y
+BR2_PACKAGE_LIBCURL=y
+BR2_PACKAGE_LIBCURL_OPENSSL=y
+# Fontconfig, which the GoldSrc and Source engines' 32-bit ports (Half-Life,
+# Left 4 Dead 2) find their fonts with; the port says where its fonts are
+# (FONTCONFIG_FILE), as the system has none
+BR2_PACKAGE_FONTCONFIG=y
+# libzip (libzip.so.5), which Risk of Rain's 32-bit port, an armhf program
+# only, loads at its start
+BR2_PACKAGE_LIBZIP=y

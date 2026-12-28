@@ -54,8 +54,15 @@ static inline unsigned ui_rgb(ds_rgb c)
  * it became src/osdbar.c's pill.) */
 #define UI_BAR_H DS_BAR   /* src/design.h: 8, on the grid */
 
+bool ui_open(const char *font_path);   /* ui_init's half without a renderer, before it */
 bool ui_init(SDL_Renderer *r, const char *font_path);
 void ui_quit(void);
+/* Every picture made for the renderer given back, the faces kept: ui_init
+ * with another renderer makes them again */
+void ui_pictures_free(bool again);
+void ui_texts_ahead(bool on);
+/* The shadows' and glows' pixels begun on a thread; ui_init waits for it */
+void ui_pixels_begin(void);
 
 /* TTF_OpenFont and TTF_CloseFont, one thread at a time. SDL_ttf opens every
  * face in one FreeType library, and FreeType's rule for a library shared by
@@ -93,7 +100,7 @@ typedef enum {
 	UI_F_COUNT
 } ui_font_role;
 
-/* MP4's tape labels' handwriting (Caveat SemiBold, res/fonts/hand.ttf) at
+/* MP4's tape labels' handwriting (Caveat SemiBold, design/fonts/hand.ttf) at
  * `pt`, NULL without its file. A line in it draws the characters Caveat
  * lacks run by run in Lexend (Regular, or SemiBold with `bold`), at the size
  * whose x-height meets Caveat's, or in Noto where Chinese or Japanese, on
@@ -116,8 +123,9 @@ TTF_Font *ui_face_at(int pt, bool semibold);
 /* The faces ui_font answers with from now: `l`'s (src/i18n.h). Called with
  * i18n_set. The Chinese set opens the first time and is kept. */
 void ui_fonts_for(lang l);
-/* Whether ui_font answers with a Chinese or Japanese set, and which set:
- * 0 Lexend's, 1 Chinese's, 2 Japanese's, 3 Korean's */
+/* Whether ui_font answers with a set other than Lexend's, and which set:
+ * 0 Lexend's, 1 Chinese's, 2 Japanese's, 3 Korean's, 4 Russian's */
+#define UI_FONT_SETS 5
 bool ui_fonts_cjk(void);
 int ui_font_set(void);
 /* The face's file of the set that is on (Chinese's while Lexend's is),
@@ -232,6 +240,9 @@ unsigned ui_pingpong_reach(int over);
  * The rule itself is src/linebreak.c's lb_fit, which has no SDL, so the
  * balanced break below cuts a word too wide for its box the same way and
  * tools/linebreak-check.c holds both. */
+/* Remembered (a fit of the same text, font and width is not measured
+ * again) for a `dst` of LB_LINE bytes or fewer; a larger one is measured
+ * with the font every time. */
 void ui_fit_text(TTF_Font *f, const char *src, char *dst, size_t dstn,
                  int maxw);
 
@@ -260,6 +271,10 @@ void ui_text_memo_clear(void);
 /* A new frame starts: the rects and lines the host's overflow check kept of
  * the last are forgotten (src/ui.c, "the box a string must stay inside") */
 void ui_fit_frame(void);
+/* What was said is forgotten, and "fit: afresh" said: each string drawn from
+ * here on is said again, so a check can wait for one that an earlier step
+ * drew too (desk's `afresh`, tools/deskwalk.py). Nothing on the device. */
+void ui_fit_afresh(void);
 /* A string drawn some way that is not ui_text (a notice's, rendered for
  * Diatom to show): said as drawn to the host's check, which holds it to its
  * box where it is cut (ui_fit_text) */
@@ -621,6 +636,10 @@ void ui_button_pressed(SDL_Renderer *r, const char *label, int cx, int cy, int s
 enum { UI_DPAD_UP, UI_DPAD_DOWN, UI_DPAD_LEFT, UI_DPAD_RIGHT, UI_DPAD_ARMS };
 void ui_dpad(SDL_Renderer *r, int cx, int cy, int size, const float arm[UI_DPAD_ARMS],
              float scale, float op);
+/* The d-pad with no arm pressed and only `dir`'s arrow (UI_DPAD_*): one
+ * direction named the way a plain button's glyph names its key, with no
+ * accent (a log row's) */
+void ui_dpad_dir(SDL_Renderer *r, int cx, int cy, int size, int dir);
 /* VOL- and VOL+: one rocker pill `size` high, a half each, VOL- on the left,
  * with a 2-unit **edge** line between them. `down` and `up` are each half's
  * press. ui_rocker_width is its width at `size`. */

@@ -21,15 +21,17 @@ int stickpad_centred(int value, int min, int max, int flat, int *range)
 
 void stickpad_update(stickpad *s, int x, int y, int max)
 {
-	int ax = abs(x), ay = abs(y), cur = -1, i, on, off, along, dir;
+	/* long: a USB device states its own range, up to all 32 bits */
+	long ax = labs(x), ay = labs(y), on, off, along;
+	int cur = -1, i, dir;
 	bool horizontal;
 
 	for (i = 0; i < STICK_DIRS; i++)
 		if (s->held[i]) cur = i;
 	memset(s->held, 0, sizeof s->held);
 	if (max <= 0) return;
-	on = max * STICK_ON_PCT / 100;
-	off = max * STICK_OFF_PCT / 100;
+	on = (long)max * STICK_ON_PCT / 100;
+	off = (long)max * STICK_OFF_PCT / 100;
 	if (cur == STICK_LEFT || cur == STICK_RIGHT)
 		horizontal = ax * 100 >= ay * STICK_KEEP_PCT;
 	else if (cur == STICK_UP || cur == STICK_DOWN)

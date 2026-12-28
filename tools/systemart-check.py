@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Focused checks of tools/systemart.py, the launcher's system art. Requires
+"""Focused checks of design/tools/systemart.py, the launcher's system art. Requires
 Pillow; no SDL or launcher build (the C contract needs a C compiler)."""
 import importlib.util
 import io
@@ -14,7 +14,7 @@ from unittest.mock import patch
 from PIL import Image
 
 sys.dont_write_bytecode = True
-SPEC = importlib.util.spec_from_file_location("systemart", Path(__file__).with_name("systemart.py"))
+SPEC = importlib.util.spec_from_file_location("systemart", Path(__file__).resolve().parents[1] / "design" / "tools" / "systemart.py")
 sa = importlib.util.module_from_spec(SPEC)
 sys.modules[SPEC.name] = sa
 SPEC.loader.exec_module(sa)
@@ -22,7 +22,7 @@ CELL = sa.CELL
 
 
 def export(directory, key, poses, frames, bounds=None, still=None):
-    """A design as tools/systemart-original-pack.py writes it: `poses` are
+    """A design as design/tools/systemart-original-pack.py writes it: `poses` are
     256-pixel RGBA images, `frames` (tile, ms) pairs"""
     directory.mkdir(parents=True, exist_ok=True)
     cols = min(8, len(poses))
@@ -169,9 +169,12 @@ class BuildTests(unittest.TestCase):
         export(art, "RECENTS", moving, [(0, 400), (1, 400)])
         export(art, "COLLECTIONS", moving, [(0, 400), (1, 400)])
         export(art, "SCREENSHOTS", moving, [(0, 400), (1, 400)])
+        export(art, "APPS", moving, [(0, 400), (1, 400)])
+        export(art, "ALLGAMES", moving, [(0, 400), (1, 400)])
         export(art, "MP4", moving, [(0, 400), (1, 400)])
         export(art, "FOLDER_SMALL", [pose()], [(0, 1000)])
-        for key in ("ROMS", "MUSIC", "BOOKS", "VIDEOS", "BIOS", "SAVES", "STATES", "BGM"):
+        export(art, "ADD", [pose()], [(0, 1000)])
+        for key in ("ROMS", "MUSIC", "BOOKS", "VIDEOS", "BIOS", "SAVES", "STATES", "BGM", "BORDERS"):
             export(art, key, [pose()], [(0, 1000)])
 
     def tearDown(self):
@@ -182,10 +185,10 @@ class BuildTests(unittest.TestCase):
         program = r'''
 #include "systemart_data.h"
 #include <string.h>
-_Static_assert(SA_ASSET_COUNT == 15, "every shelf, the folder and the card's folders, nothing else");
+_Static_assert(SA_ASSET_COUNT == 19, "every shelf, the folder and the card's folders, nothing else");
 _Static_assert(SA_CELL == 256 && SA_STILL == 128, "cell and still sizes");
 int main(void) {
-    const sa_asset *a = &SA_ASSETS[6], *f = &SA_ASSETS[5], *b = &SA_ASSETS[0];
+    const sa_asset *a = &SA_ASSETS[10], *f = &SA_ASSETS[9], *b = &SA_ASSETS[3];
     if (strcmp(a->key, "GB") || strcmp(a->atlas, "system-icons/GB.png") ||
         strcmp(a->still, "system-icons/GB-still.png")) return 1;
     if (a->cell != 256 || a->cols != 2 || a->rows != 1 || a->nframes != 3 ||
@@ -195,13 +198,16 @@ int main(void) {
     if (a->rx != 100 || a->ry != 60 || a->rw != 10 || a->rh != 8) return 4;
     if (strcmp(f->key, "FOLDER") || f->rw || f->nframes != 1 || f->duration_ms) return 5;
     if (strcmp(b->key, "BGM") || strcmp(b->still, "system-icons/BGM-still.png") || b->rw) return 6;
-    const sa_asset *m = &SA_ASSETS[8], *mp4 = &SA_ASSETS[7];
+    const sa_asset *m = &SA_ASSETS[12], *mp4 = &SA_ASSETS[11];
     if (strcmp(m->key, "MUSIC") || strcmp(m->still, "system-icons/MUSIC-still.png") ||
         m->rw || m->nframes != 1 || m->duration_ms) return 7;
     if (strcmp(mp4->key, "MP4") || mp4->nframes != 2) return 8;
-    if (strcmp(SA_ASSETS[9].key, "RECENTS") || SA_ASSETS[9].nframes != 2) return 9;
-    if (strcmp(SA_ASSETS[3].key, "COLLECTIONS") || SA_ASSETS[3].nframes != 2) return 10;
-    if (strcmp(SA_ASSETS[12].key, "SCREENSHOTS") || SA_ASSETS[12].nframes != 2) return 11;
+    if (strcmp(SA_ASSETS[13].key, "RECENTS") || SA_ASSETS[13].nframes != 2) return 9;
+    if (strcmp(SA_ASSETS[7].key, "COLLECTIONS") || SA_ASSETS[7].nframes != 2) return 10;
+    if (strcmp(SA_ASSETS[16].key, "SCREENSHOTS") || SA_ASSETS[16].nframes != 2) return 11;
+    if (strcmp(SA_ASSETS[0].key, "ADD") || SA_ASSETS[0].rw || SA_ASSETS[0].nframes != 1) return 12;
+    if (strcmp(SA_ASSETS[1].key, "ALLGAMES") || SA_ASSETS[1].nframes != 2) return 13;
+    if (strcmp(SA_ASSETS[2].key, "APPS") || SA_ASSETS[2].nframes != 2) return 14;
     return 0;
 }
 '''

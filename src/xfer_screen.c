@@ -1,20 +1,28 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
+#include "album_read.h"
+#include "meshd.h"
+#include "border_page.h"
 #include "syncd.h"
 #include "xfer_screen.h"
+#include "reportsend.h"
 #include "radl.h"
 #include "hwreport.h"
 #include "ds/mark.h"   /* ds_bar_in */
+#include "wipe.h"
 
 #include "aout_route.h"
 #include "app.h"
+#include "appshelf.h"
 #include "bgm.h"
 #include "biosfile.h"
 #include "bt.h"
 #include "captive.h"
+#include "codepage.h"
 #include "ds/layout.h"
 #include "ds/page.h"
 #include "esmedia.h"
 #include "favorites.h"
+#include "gamern_screen.h"
 #include "hare.h"
 #include "hareart.h"
 #include "hotpanel.h"
@@ -28,11 +36,16 @@
 #include "pace.h"
 #include "panel.h"
 #include "place.h"
+#include "posename.h"
 #include "rafetch.h"
 #include "sgdb.h"
 #include "card2_shelf.h"  /* card2_shelf_reread */
+#include "pathmove.h"
+#include "share_screen.h"
+#include "shareview_screen.h"
 #include "shelfbuild.h"
 #include "shelf_draw.h"   /* g_libpop, no_games */
+#include "shots_screen.h"
 #include "signin_screen.h"
 #include "ss.h"
 #include "spawn.h"
@@ -50,6 +63,7 @@
 #include "zyperdraw.h"
 #include "levels.h"
 #include "wdog.h"
+#include "textadd.h"
 
 #include <SDL.h>
 #include <SDL_image.h>
@@ -149,17 +163,14 @@ static struct {
 } g_way;
 
 #define XS_WAY_H     352         /* the header's room, its gap under it included */
-#define XS_WAY_KEY_W 80
-#define XS_WAY_KEY_H 96
 
 static void xs_way_header(app *a, const SDL_Rect *q)
 {
-	const ds_theme *t = theme();
 	TTF_Font *fm = ui_font(UI_F_META), *fn = ui_font(UI_F_MENU);
 	TTF_Font *big[3] = { ui_font(UI_F_TITLE), ui_font(UI_F_LABEL), ui_font(UI_F_MENU) };
 	TTF_Font *fb;
 	const int cx = q->x + q->w / 2, y = q->y;
-	int n = (int)strlen(g_way.pin), i, kx, ky = y + 228;
+	int i;
 
 	/* the screen's name, small, where a heading would be */
 	ui_text(a->r, fm, g_way.title, cx, ui_cap_y(fm, y + 18), 0, UI_TEXT_DIM);
@@ -172,34 +183,33 @@ static void xs_way_header(app *a, const SDL_Rect *q)
 	else
 		ui_text_marquee(a->r, fb, g_way.first, q->x, ui_cap_y(fb, y + 84), q->w,
 		                plat_now_ms(), UI_TEXT);
-	if (g_way.second[0])
-		ui_text(a->r, fn, g_way.second, cx, ui_cap_y(fn, y + 146), 0, UI_TEXT_SOFT);
+	if (g_way.second[0]) {
+		/* a step down where it does not fit whole: a private network's
+		 * address can be its longest */
+		TTF_Font *fs = ui_text_width(fn, g_way.second) <= q->w ? fn : fm;
+
+		ui_text(a->r, fs, g_way.second, cx, ui_cap_y(fs, y + 146), 0, UI_TEXT_SOFT);
+	}
 	/* the PIN, a key a digit: **raised** in an **edge** frame, the digit in
 	 * **title** **text**, as the page's four boxes take it */
 	ui_text(a->r, fm, "PIN", cx, ui_cap_y(fm, y + 204), 0, UI_TEXT_DIM);
-	kx = cx - (n * XS_WAY_KEY_W + (n - 1) * DS_GRID * 2) / 2;
-	for (i = 0; i < n; i++, kx += XS_WAY_KEY_W + DS_GRID * 2) {
-		SDL_Rect k = { kx, ky, XS_WAY_KEY_W, XS_WAY_KEY_H };
-		char d[2] = { g_way.pin[i], '\0' };
-
-		ui_round_rect(a->r, &k, DS_RADIUS_KEY, ui_col(t->edge, 255));
-		ui_round_rect(a->r, &(SDL_Rect){ k.x + DS_FRAME, k.y + DS_FRAME, k.w - DS_FRAME * 2,
-		                                 k.h - DS_FRAME * 2 }, DS_RADIUS_KEY - DS_FRAME,
-		              ui_col(t->raised, 255));
-		ui_text(a->r, big[0], d, k.x + k.w / 2, ui_cap_y(big[0], k.y + k.h / 2), 0, UI_TEXT);
-	}
+	codepage_pin(a->r, cx - codepage_pin_w(g_way.pin) / 2, y + 228, g_way.pin);
 }
 
 /* What the way in shows: the address first and the name under it, over the
  * cable as over Wi-Fi and a phone's tethering, as the heading orders them
- * (hare_head); over the cable the name with http:// */
-void xs_way_set(bool cable, bool phone, const char *name, const char *addr, const char *pin)
+ * (hare_head); over the cable the name with http://. `away`, over Wi-Fi
+ * while Private Network is up, is the address the player's own devices reach
+ * from any other network: it takes the name's line, which says no more than
+ * the address over it. */
+void xs_way_set(bool cable, bool phone, const char *name, const char *addr, const char *away, const char *pin)
 {
 	if (name && name[0] && !strncmp(addr, "http://", 7)) addr += 7;
 	g_way.title = cable || phone ? XFER_NAME_CABLE : XFER_NAME_WIFI;
 	snprintf(g_way.first, sizeof g_way.first, "%s", addr);
 	/* a phone's: where to type it, as no name is shown there */
-	if (name && name[0])
+	if (away && away[0]) snprintf(g_way.second, sizeof g_way.second, T(S_XFER_AWAY), away);
+	else if (name && name[0])
 		snprintf(g_way.second, sizeof g_way.second, "%s%s", cable ? "http://" : "", name);
 	else
 		snprintf(g_way.second, sizeof g_way.second, "%s", phone ? T(S_XFER_PHONE_WHERE) : "");
@@ -243,11 +253,13 @@ bool xs_way_hint(int h)
 /* One frame of the way in, over what the caller drew under it */
 void xs_way_draw(app *a, const menu_row *rows, int n)
 {
+	g_menu_secret = true;   /* the PIN's four keys */
 	g_menu_header = xs_way_header;
 	g_menu_header_h = XS_WAY_H;
 	menu_draw(a, NULL, rows, n, -1, menu_std_width(a), MENU_ZYPEROS);
 	g_menu_header = NULL;
 	g_menu_header_h = 0;
+	g_menu_secret = false;
 }
 
 /* THE CABLE'S LOADING BAR (DESIGN.md 11.35, 2026-11-12: USB File Transfer
@@ -471,9 +483,9 @@ void hot_panel(app *a, const char *heading, const menu_row *rows, int n,
 	hotpanel p;
 
 	if (n < 6) return;
-	p = (hotpanel){ heading, rows[0].label, rows[1].value, rows[2].value,
-	                rows[3].value, rows[4].value, rows[5].value,
-	                n > 6 ? rows[6].label : NULL };
+	p = (hotpanel){ .heading = heading, .qr = rows[0].label, .ssid = rows[1].value, .pass = rows[2].value,
+	                .pin = rows[3].value, .phones = rows[4].value, .now = rows[5].value,
+	                .legend = n > 6 ? rows[6].label : NULL };
 	if (posed) posed = panel_pass_begin(a);
 	hotpanel_draw(a->r, &p, plat_now_ms());
 	if (posed) panel_pass_end(a, &screen, pose);
@@ -516,7 +528,7 @@ void hot_preview(app *a, const char *ssid, const char *pass,
 	rows[0] = (menu_row){ qr,         NULL,   false };
 	rows[1] = (menu_row){ T(S_HOTPANEL_NETWORK), ssid,   false };
 	rows[2] = (menu_row){ T(S_PANEL_PASSWORD),   pass,   false };
-	rows[3] = (menu_row){ "PIN",                 "4071", false };
+	rows[3] = (menu_row){ "PIN",                 pose_code("4071"), false };
 	rows[4] = (menu_row){ T(S_HOTPANEL_PHONES),  phones, false };
 	rows[5] = (menu_row){ T(S_XFER_NOW),         now,    false };
 	rows[6] = MENU_NOTE(b_legend(S_KEYHINT_CLOSE));
@@ -540,14 +552,35 @@ static bool        g_xfer_sys_ok;
  * names. about.txt carries the first questions asked about any report. */
 app *g_logs_app;
 
-static bool pack_logs(char *path, size_t pn, char *name, size_t nn)
+/* What a pack is made from, gathered on the screens' thread (the launcher's
+ * state: the names to hide, the shelves, the system log) and kept whole, so
+ * the pack itself can be made on any thread (xfer_screen.h) */
+struct xfer_logs_kit {
+	wifi_net     nets[WIFI_MAX_NETS];
+	bt_device    bt[BT_MAX];
+	syncd_device sd[SYNCD_DEVICES];
+	mesh_status  mesh;
+	char         now_ssid[WIFI_SSID_MAX];
+	const char  *secrets[WIFI_MAX_NETS + BT_MAX + 5 + 2 * SYNCD_DEVICES + MESH_PRIVATE];
+	int          n;
+	char         logs[CFG_STR * 2], update[CFG_STR * 2], ports[CFG_STR * 2];
+	char         folder[64], name[96];
+	char         about[8192 + HWREPORT_KIT_ROOM];
+	char         slog[1 << 16];
+};
+
+xfer_logs_kit *xfer_logs_gather(void)
 {
-	wifi_net   nets[WIFI_MAX_NETS];
-	bt_device  bt[BT_MAX];
-	const char *secrets[WIFI_MAX_NETS + BT_MAX + 5];
-	char       now_ssid[WIFI_SSID_MAX] = "", ip[64], logs[CFG_STR * 2], update[CFG_STR * 2], ports[CFG_STR * 2] = "";
-	char       folder[64], about[8192 + HWREPORT_KIT_ROOM], err[128], stamp[32], sysver[64] = "-",
-	           hw[3072 + HWREPORT_KIT_ROOM];
+	xfer_logs_kit *k = calloc(1, sizeof *k);
+	wifi_net   *nets;
+	bt_device  *bt;
+	const char **secrets;
+	_Static_assert(sizeof k->secrets / sizeof *k->secrets <= LOGPACK_SECRETS_MAX,
+	               "every name handed to the pack is masked (logpack.h)");
+	syncd_device *sd;
+	int         nsd;
+	char       *now_ssid, *logs, *update, *ports, *folder, *about;
+	char       stamp[32], sysver[64] = "-", hw[3072 + HWREPORT_KIT_ROOM];
 	hw_facts   facts;
 	int        n = 0, saved, nb, i;
 	size_t     at = 0;
@@ -557,10 +590,23 @@ static bool pack_logs(char *path, size_t pn, char *name, size_t nn)
 	double     up = 0;
 	FILE      *f;
 
+	if (!k) return NULL;
+	nets = k->nets;
+	bt = k->bt;
+	sd = k->sd;
+	secrets = k->secrets;
+	now_ssid = k->now_ssid;
+	logs = k->logs;
+	update = k->update;
+	ports = k->ports;
+	folder = k->folder;
+	about = k->about;
 	saved = wifi_known(nets, WIFI_MAX_NETS);
 	for (i = 0; i < saved; i++) secrets[n++] = nets[i].ssid;
-	if (wifi_status(now_ssid, sizeof now_ssid, ip, sizeof ip) != WIFI_OFF && now_ssid[0])
-		secrets[n++] = now_ssid;
+	/* The one joined is in the list above from its join on; the look's too,
+	 * for a list that did not come */
+	snprintf(now_ssid, sizeof k->now_ssid, "%s", wifi_look()->ssid);
+	if (now_ssid[0]) secrets[n++] = now_ssid;
 	nb = bt_bonded(bt, BT_MAX);
 	for (i = 0; i < nb; i++) secrets[n++] = bt[i].name;
 	if (ra_signed_in() && ra_user()) secrets[n++] = ra_user();
@@ -568,15 +614,25 @@ static bool pack_logs(char *path, size_t pn, char *name, size_t nn)
 	/* The SteamGridDB key never goes into a log (src/sgdb.h); masked all the
 	 * same, so a line nobody meant to write cannot carry it out. */
 	if (sgdb_secret()) secrets[n++] = sgdb_secret();
+	/* Sync's devices, by name and ID: Syncthing's own log goes in too
+	 * (logpack.h), and names them */
+	nsd = syncd_devices(sd, SYNCD_DEVICES);
+	for (i = 0; i < nsd; i++) {
+		if (sd[i].name[0]) secrets[n++] = sd[i].name;
+		if (sd[i].id[0]) secrets[n++] = sd[i].id;
+	}
+	/* The private network's devices, by name and address (src/meshd.h) */
+	meshd_status(&k->mesh);
+	n += meshd_private(&k->mesh, secrets + n, MESH_PRIVATE);
 
 	localtime_r(&t, &tm);
 	strftime(stamp, sizeof stamp, "%Y-%m-%d %H:%M", &tm);
-	strftime(folder, sizeof folder, "zyperos-logs-%Y-%m-%d-%H%M", &tm);
+	strftime(folder, sizeof k->folder, "zyperos-logs-%Y-%m-%d-%H%M", &tm);
 	if ((f = fopen("/proc/uptime", "r"))) { if (fscanf(f, "%lf", &up) != 1) up = 0; fclose(f); }
 
 #define ABOUT(...) do { \
-		int k_ = snprintf(about + at, sizeof about - at, __VA_ARGS__); \
-		if (k_ > 0 && (size_t)k_ < sizeof about - at) at += (size_t)k_; \
+		int k_ = snprintf(about + at, sizeof k->about - at, __VA_ARGS__); \
+		if (k_ > 0 && (size_t)k_ < sizeof k->about - at) at += (size_t)k_; \
 	} while (0)
 	/* The system image's own version (its slot's), beside the launcher's */
 	if ((f = fopen("/etc/zyperos/system", "r"))) {
@@ -605,6 +661,7 @@ static bool pack_logs(char *path, size_t pn, char *name, size_t nn)
 	for (i = 0; g_logs_app && i < g_logs_app->sys.count; i++) {
 		const system_cfg *sc = &g_logs_app->sys.systems[i];
 
+		if (is_add(sc)) continue;
 		if (is_mp4(sc))
 			ABOUT("  %-22s %d albums, %d books, %d tracks\n", sc->name,
 			      ml_count(&g_mp4, false), ml_count(&g_mp4, true), g_mp4.ntracks);
@@ -613,9 +670,9 @@ static bool pack_logs(char *path, size_t pn, char *name, size_t nn)
 	}
 #undef ABOUT
 
-	snprintf(logs, sizeof logs, "%s/logs", P_USERDATA);
+	snprintf(logs, sizeof k->logs, "%s/logs", P_USERDATA);
 	/* System Update's state folder (update/main.c's C.state), its log in it */
-	snprintf(update, sizeof update, "%s/update", P_USERDATA);
+	snprintf(update, sizeof k->update, "%s/update", P_USERDATA);
 	/* The kernel's log as it is now, into the pack too (masked as the rest):
 	 * the panel, the GPU's and the Wi-Fi chip's own lines in full */
 	{
@@ -635,35 +692,94 @@ static bool pack_logs(char *path, size_t pn, char *name, size_t nn)
 	 * nothing says why (a tester's Brick, 2026-11-21, sent none). Read here
 	 * and handed to the pack, which keeps those lines alone, masked; none of
 	 * it is written to the card. None where no system logger runs */
-	static char slog[1 << 16];
 	{
 		char *argv[] = { (char *)"/sbin/logread", NULL };
 
-		if (spawn_capture(argv, slog, sizeof slog, 5) != 0) slog[0] = '\0';
+		if (spawn_capture(argv, k->slog, sizeof k->slog, 5) != 0) k->slog[0] = '\0';
 	}
 	/* The ports' own logs (logpack.h), from the Ports shelf's folder: the
 	 * system of the port core in systems.cfg, on every handheld that has
 	 * one, with or without a port in it */
+	if (!g_xfer_sys_ok) {
+		/* Not read yet: File Transfer has not opened (Report a Bug packs too) */
+		char cfgp[CFG_STR * 2];
+
+		snprintf(cfgp, sizeof cfgp, "%s/systems.cfg", P_ROOT);
+		if ((g_xfer_sys_ok = cfg_load_systems(cfgp, &g_xfer_sys))) shelf_folders_apply(&g_xfer_sys);
+	}
 	for (i = 0; g_xfer_sys_ok && i < g_xfer_sys.count && !ports[0]; i++)
 		if (!strcmp(g_xfer_sys.systems[i].core, PORT_CORE) && g_xfer_sys.systems[i].folder[0])
-			snprintf(ports, sizeof ports, "%s/%s", P_ROMS, g_xfer_sys.systems[i].folder);
-	snprintf(name, nn, "%s.tar.gz", folder);
-	snprintf(path, pn, "/tmp/%s", name);
-	/* tar, waited for as long as it takes (wdog.h) */
-	wdog_hold("Download logs");
-	if (!logpack_build(logs, update, ports, about, slog, secrets, n, folder, path, err, sizeof err)) {
-		wdog_release();
+			snprintf(ports, sizeof k->ports, "%s/%s", P_ROMS, g_xfer_sys.systems[i].folder);
+	snprintf(k->name, sizeof k->name, "%s.tar.gz", folder);
+	k->n = n;
+	return k;
+}
+
+const char *xfer_logs_name(const xfer_logs_kit *k)
+{
+	return k ? k->name : "";
+}
+
+bool xfer_logs_build(xfer_logs_kit *k, const char *out)
+{
+	char err[128];
+	logpack_setup setup;
+	boot_read boot;
+	int record;
+	bool ok;
+
+	if (!k) return false;
+	/* The setup record, read and the boot partition let go before the pack
+	 * is made: a writer of it waits no longer than the read */
+	if ((record = plat_boot_read_open(&boot))) {
+		logpack_setup_read(record > 0 ? boot.dir : "", &setup);
+		if (record > 0) plat_boot_read_close(&boot);
+	}
+	ok = logpack_build(k->logs, k->update, k->ports, record ? &setup : NULL, k->about, k->slog,
+	                   k->secrets, k->n, k->folder, out, err, sizeof err);
+	if (record) logpack_setup_free(&setup);
+	if (!ok) {
 		fprintf(stderr, "logs: could not pack them: %s\n", err);
 		return false;
 	}
-	wdog_release();
-	fprintf(stderr, "logs: packed %s, %d names masked\n", name, n);
+	fprintf(stderr, "logs: packed %s, %d names masked\n", k->name, k->n);
 	return true;
 }
 
+void xfer_logs_free(xfer_logs_kit *k)
+{
+	if (!k) return;
+	/* the names it kept to hide go with it */
+	memset(k, 0, sizeof *k);
+	free(k);
+}
+
+/* Report a Bug's logs on the card, for the page (hare_set_report): the
+ * pack, its size and time, the code's link kept beside it, the Board's
+ * address */
+static bool xs_report_info(hare_report *o)
+{
+	if (!reportsend_card_info(o->link, sizeof o->link, &o->bytes, &o->when)) return false;
+	reportsend_card_path(o->path, sizeof o->path);
+	snprintf(o->board, sizeof o->board, "%s", report_board_base());
+	return true;
+}
+
+/* Gathered and packed at once, on the screens' thread: tar, waited for as
+ * long as it takes (wdog.h) */
 bool xfer_logs_pack(char *path, size_t pn, char *name, size_t nn)
 {
-	return pack_logs(path, pn, name, nn);
+	xfer_logs_kit *k = xfer_logs_gather();
+	bool ok;
+
+	if (!k) return false;
+	snprintf(name, nn, "%s", k->name);
+	snprintf(path, pn, "/tmp/%s", k->name);
+	wdog_hold("Download logs");
+	ok = xfer_logs_build(k, path);
+	wdog_release();
+	xfer_logs_free(k);
+	return ok;
 }
 
 /* A folder about to be deleted whole from Wi-Fi File Transfer, or a folder or file
@@ -682,49 +798,6 @@ void mp4_before_delete(const char *abs)
 	if (!strncmp(full, abs, n) && (full[n] == '/' || !full[n])) {
 		fprintf(stderr, "mp4: stopped, what it played is being moved or deleted\n");
 		mp4c_stop();
-	}
-}
-
-/* Rows of the settings keyed "<kind><folder>" or "<kind><folder>/...", which
- * a folder renamed with everything in it takes along. Gathered first and
- * changed after, so the rows are not rewritten under the read. */
-typedef struct key_move { struct key_move *next; char *key, *val; } key_move;
-typedef struct { size_t n; key_move *list; } key_moves;
-
-static bool key_under(const char *key, const char *value, void *ctx)
-{
-	key_moves *m = ctx;
-	key_move *k;
-
-	/* "Album" and "Album/CD1", not "Album 2" */
-	if (key[m->n] && key[m->n] != '/') return true;
-	if (!(k = calloc(1, sizeof *k))) return false;
-	k->key = strdup(key);
-	k->val = strdup(value);
-	k->next = m->list;
-	m->list = k;
-	return true;
-}
-
-static void keys_follow(db *d, const char *kind, const char *frel, const char *trel)
-{
-	char prefix[LIB_PATH + 16], nkey[LIB_PATH * 2 + 32];
-	key_moves m = { 0, NULL };
-	key_move *k;
-
-	if (snprintf(prefix, sizeof prefix, "%s%s", kind, frel) >= (int)sizeof prefix) return;
-	m.n = strlen(prefix);
-	db_each_prefix(d, prefix, key_under, &m);
-	while ((k = m.list)) {
-		m.list = k->next;
-		if (k->key && k->val &&
-		    snprintf(nkey, sizeof nkey, "%s%s%s", kind, trel, k->key + m.n) < (int)sizeof nkey) {
-			db_del(d, k->key);
-			db_set_str(d, nkey, k->val);
-		}
-		free(k->key);
-		free(k->val);
-		free(k);
 	}
 }
 
@@ -749,6 +822,37 @@ static void book_file_follows(const char *folder, const char *from, const char *
 	db_set_str(db_dev(), key, val);
 }
 
+/* The pairs of one rename on the page, for "this path is now that path"
+ * (src/pathmove.h): the folder, and each file in it whose name changed */
+typedef struct { pm_pair *p; int n, cap; } tidy_go;
+
+static void tidy_pair(tidy_go *g, const char *from, const char *to)
+{
+	char *f, *t;
+
+	if (g->n == g->cap) {
+		const int cap = g->cap ? g->cap * 2 : 16;
+		pm_pair *more = realloc(g->p, (size_t)cap * sizeof *more);
+
+		if (!more) return;
+		g->p = more;
+		g->cap = cap;
+	}
+	if (!(f = strdup(from)) || !(t = strdup(to))) { free(f); return; }
+	g->p[g->n++] = (pm_pair){ f, t };
+}
+
+/* The go said, in pieces of PM_MAX, and let go of */
+static void tidy_say(tidy_go *g)
+{
+	int i;
+
+	for (i = 0; i < g->n; i += PM_MAX) pm_moved(g->p + i, g->n - i < PM_MAX ? g->n - i : PM_MAX);
+	for (i = 0; i < g->n; i++) { free((char *)g->p[i].from); free((char *)g->p[i].to); }
+	free(g->p);
+	*g = (tidy_go){ 0 };
+}
+
 /* The transfer page renamed a music or audiobook folder or file, by hand or
  * with Tidy names, which may also have renamed the files in the folder: what
  * is kept under the old names follows. An album's cover, from the .media
@@ -758,6 +862,7 @@ static void book_file_follows(const char *folder, const char *from, const char *
  * find the album's cover meanwhile. */
 static void mp4_after_rename(const char *from, const char *to, bool tidied)
 {
+	tidy_go go = { 0 };
 	size_t card = strlen(P_CARD), fl;
 	const char *frel, *trel, *fbase = strrchr(from, '/'), *tbase = strrchr(to, '/');
 	static const char *const EXT[] = { "jpg", "png" };
@@ -779,6 +884,8 @@ static void mp4_after_rename(const char *from, const char *to, bool tidied)
 		/* A rename names a sibling, so the folder is the same on both */
 		snprintf(cfrom, sizeof cfrom, "%.*s", (int)(fbase - frel), frel);
 		book_file_follows(cfrom, fbase + 1, tbase + 1);
+		/* And every list that names the song (src/pathmove.h) */
+		pm_moved(&(pm_pair){ from, to }, 1);
 		fprintf(stderr, "mp4: %s is now %s\n", frel, trel);
 		return;
 	}
@@ -794,22 +901,46 @@ static void mp4_after_rename(const char *from, const char *to, bool tidied)
 		file = t->path + fl + 1;
 		if (tidied && !strchr(file, '/') && ml_tidy_file(file, tidy, sizeof tidy)) {
 			snprintf(there, sizeof there, "%s/%s/%s", P_CARD, trel, tidy);
-			if (access(there, F_OK) == 0) file = tidy;
+			/* The file has another name too: its tidy name is there, and
+			 * its old one is gone. With the old one still there Tidy names
+			 * passed it over, the tidy name being another song's, and that
+			 * song's lists are not this one's. */
+			char old[LIB_PATH * 2 + 300];
+
+			snprintf(old, sizeof old, "%s/%s/%s", P_CARD, trel, file);
+			if (access(there, F_OK) == 0 && strcmp(file, tidy) && access(old, F_OK) != 0) {
+				char was[LIB_PATH * 2 + 300];
+
+				if (snprintf(was, sizeof was, "%s/%s", from, file) < (int)sizeof was) tidy_pair(&go, was, there);
+				file = tidy;
+			}
 		}
 		if (snprintf(np, sizeof np, "%s/%s", trel, file) < (int)sizeof np)
 			snprintf(t->path, sizeof t->path, "%s", np);
 	}
-	if (strcmp(frel, trel)) {
+	/* Every list that names a song of the folder, a book's speed, a video's
+	 * place: all that keeps a path of it follows (src/pathmove.h). One go:
+	 * each file that Tidy names renamed too, from its old name in the old
+	 * folder to where it is, and then the folder for all the rest - the
+	 * first pair that holds a path is the one that moves it. */
+	if (strcmp(frel, trel)) tidy_pair(&go, from, to);
+	tidy_say(&go);
+	/* A book's cover beside its folder. Music's pictures went with the go
+	 * (covers_moved in src/mp4moved.c), and one that stayed there had its
+	 * place taken: it is not written over that one here */
+	if (strcmp(frel, trel) && (strncmp(frel, "Music/", 6) || strncmp(trel, "Music/", 6))) {
 		for (k = 0; k < 2; k++) {
 			snprintf(cfrom, sizeof cfrom, "%.*s/.media/%s.%s", (int)(fbase - from), from,
 			         fbase + 1, EXT[k]);
 			if (access(cfrom, F_OK) != 0) continue;
-			snprintf(cto, sizeof cto, "%.*s/.media/%s.%s", (int)(fbase - from), from,
+			/* Beside the folder where it is now: a move to another artist
+			 * left the cover with the old one */
+			snprintf(cto, sizeof cto, "%.*s/.media", (int)(tbase - to), to);
+			mkdir(cto, 0755);
+			snprintf(cto, sizeof cto, "%.*s/.media/%s.%s", (int)(tbase - to), to,
 			         tbase + 1, EXT[k]);
 			rename(cfrom, cto);
 		}
-		keys_follow(db_lib(), "mp4art.", frel, trel);
-		keys_follow(db_dev(), "book.", frel, trel);
 	}
 	if (tidied) book_file_follows(trel, NULL, NULL);
 	if (strcmp(frel, trel)) fprintf(stderr, "mp4: %s is now %s\n", frel, trel);
@@ -817,21 +948,26 @@ static void mp4_after_rename(const char *from, const char *to, bool tidied)
 
 /* No network to be on, and an adapter that can be one: the screen makes the
  * handheld its own network (src/hotspot.h). On a network means an address,
- * as the screen needs it; a join still waiting for one is not. */
-static bool xfer_wants_hotspot(void)
+ * as the screen needs it; a join still waiting for one is not. By an answer
+ * of this moment's, as it decides what the screen is. */
+static bool xfer_wants_hotspot(app *a)
 {
-	char ip[64];
+	wifi_held w;
 
 	if (!hotspot_available()) return false;
-	return wifi_status(NULL, 0, ip, sizeof ip) != WIFI_CONNECTED || !ip[0];
+	w = wifi_fresh(a);
+	return w.state != WIFI_CONNECTED || !w.ip[0];
 }
 
+/* The system whose shelf shows this folder of Roms/, its own or another of
+ * its EmulationStation names (src/library.h) */
 static const system_cfg *xfer_sys_of(const char *folder)
 {
 	int i;
 
 	for (i = 0; g_xfer_sys_ok && i < g_xfer_sys.count; i++)
-		if (!strcmp(g_xfer_sys.systems[i].folder, folder)) return &g_xfer_sys.systems[i];
+		if (lib_shelf_has(g_xfer_sys.systems[i].home, g_xfer_sys.systems[i].folder, folder))
+			return &g_xfer_sys.systems[i];
 	return NULL;
 }
 
@@ -840,11 +976,7 @@ static const system_cfg *xfer_sys_of(const char *folder)
  * the card's folders are (vfat): "gba" is GBA's folder too. */
 static bool xfer_folder_known(const char *folder)
 {
-	int i;
-
-	for (i = 0; g_xfer_sys_ok && i < g_xfer_sys.count; i++)
-		if (!strcasecmp(g_xfer_sys.systems[i].folder, folder)) return true;
-	return false;
+	return xfer_sys_of(folder) != NULL;
 }
 
 /* A console's color for its folder, as hare_set_folder_color asks: its
@@ -864,6 +996,27 @@ static const char *xfer_folder_icon(const char *folder)
 	const system_cfg *s = xfer_sys_of(folder);
 
 	return s ? home_art_key(s->tag) : NULL;
+}
+
+/* The card folders of the apps on the card, each a place of the page's
+ * (hare_set_folders): Books' own, for one */
+static void xfer_app_folders(void)
+{
+	const char *names[XFER_FOLDERS_MAX];
+	app_item *v = NULL;
+	int n = apps_list(P_CARD, &v, NULL), got = 0, over = 0;
+
+	for (int i = 0; i < n; i++) {
+		bool twice = !v[i].known || !v[i].folder[0];
+
+		for (int k = 0; k < got && !twice; k++) twice = !strcasecmp(names[k], v[i].folder);
+		if (twice) continue;
+		if (got < XFER_FOLDERS_MAX) names[got++] = v[i].folder;
+		else over++;
+	}
+	if (over) fprintf(stderr, "xfer: %d more apps' folders than the %d places\n", over, XFER_FOLDERS_MAX);
+	hare_set_folders(names, got);
+	free(v);
 }
 
 /* A folder directly in the second card's games folder, as hare_set_card2
@@ -901,6 +1054,8 @@ static void xfer_stop(bool cable)
 	if (cable) sshlink_stop();
 	hare_set_ssh(NULL);
 	hare_stop();
+	album_share_card(NULL, false);
+	border_page_card(NULL, false);
 	hotspot_stop();     /* nothing when the screen was not the hotspot */
 	if (cable) usblink_after_transfer(db_dev());
 }
@@ -954,7 +1109,7 @@ void xs_move_set(const xs_flow flow[2], long long got, long long of)
 
 /* The page's rows (xs_page_draw reads them so; panel_show keeps them for
  * the page's way out): first the news, Now and what happened, or with no
- * `who` (Play after this file's wait) a line of its own; then Browsers and,
+ * `who` (Play After This File's wait) a line of its own; then Browsers and,
  * over the cable, SSH, on one line under it; and last the foot's hint, its
  * word as the label and its key as the value */
 int xs_page_rows(menu_row *out, const char *who, const char *ssh, const char *now, str_id word)
@@ -1010,7 +1165,9 @@ void move_page(app *a, const char *heading, const menu_row *rows, int n, mm_pose
 /* The page, through panel_show */
 void xs_page_show(app *a, const char *heading, const menu_row *rows, int n)
 {
+	g_menu_secret = true;   /* the address and the PIN in its heading */
 	panel_show(a, PANEL_MOVE, heading, rows, n, -1, 0, 0u, NULL, false, 0, NULL);
+	g_menu_secret = false;
 }
 
 /* The steps are a menu of their own, as before the news became Flash
@@ -1029,7 +1186,11 @@ void xs_view_draw(app *a, int view, const char *head, const menu_row *rows, int 
 		g_load_say = view == XS_VIEW_HOT_LOAD ? T(S_XFER_STARTING_HOTSPOT) : NULL;
 		xs_load_draw(a, rows, n, load_k);
 	}
-	else if (view == XS_VIEW_STEPS) menu_draw(a, head, rows, n, -1, menu_std_width(a), MENU_ZYPEROS);
+	else if (view == XS_VIEW_STEPS) {
+		g_menu_secret = true;   /* the PIN in the heading */
+		menu_draw(a, head, rows, n, -1, menu_std_width(a), MENU_ZYPEROS);
+		g_menu_secret = false;
+	}
 	else xs_page_show(a, head, rows, n);
 }
 
@@ -1082,7 +1243,7 @@ static char *xfer_sgdb(int op, const char *body, size_t n, size_t *len,
 		memcpy(key, body, m);
 		key[m] = '\0';
 		t = sgdb_try_begin(key);
-		memset(key, 0, sizeof key);
+		wipe(key, sizeof key);
 	} else if (op == HARE_SGDB_REMOVE) {
 		sgdb_key_forget();
 	}
@@ -1361,7 +1522,7 @@ static void up_jstr(char *out, size_t n, const char *s)
 		unsigned char c = (unsigned char)*s;
 
 		if (c == '"' || c == '\\') { out[o++] = '\\'; out[o++] = (char)c; }
-		else if (c < 0x20) o += (size_t)snprintf(out + o, n - o, "\\u%04x", c);
+		else if (c < 0x20) text_addf(out, n, &o, "\\u%04x", c);
 		else out[o++] = (char)c;
 	}
 	out[o++] = '"';
@@ -1663,14 +1824,18 @@ static void es_imported(const char *folder, const es_import_list *l, void *ctx)
 		bool changed = false;
 		int at;
 
-		if (v->owner || is_mp4(sc) || strcmp(sc->folder, folder) || v->list.count <= 0) continue;
-		snprintf(file, sizeof file, "%s", v->list.items[v->cursor].file);
+		if (v->owner || is_mp4(sc) || !lib_shelf_has(sc->home, sc->folder, folder) ||
+		    v->list.count <= 0)
+			continue;
+		snprintf(file, sizeof file, "%s", sv_game(v, v->cursor)->file);
 		for (int i = 0; i < l->n; i++) {
 			int k = lib_find_entry(&v->list, NULL, 0, l->got[i].file);
 			game_entry *e;
 
 			if (k < 0) continue;
-			e = &v->list.items[k];
+			e = sv_game(v, k);
+			/* its double in another of the shelf's folders has its own */
+			if (strcmp(game_folder(sc, e), folder)) continue;
 			if (l->got[i].title[0] && strcmp(e->title, l->got[i].title)) {
 				snprintf(e->title, sizeof e->title, "%s", l->got[i].title);
 				changed = true;
@@ -1799,16 +1964,16 @@ static bool xs_open(app *a, int way)
 	unsigned    t0 = plat_now_ms(), t_link, t_art, t_sys;
 	/* A phone's tethering (way 2, or whichever: the port a host with a
 	 * phone's network on it, which the cable cannot be then). Whichever is
-	 * the cable while it is the way (plat_cable_way: on the Brick, a
+	 * the cable while it is the way (xfer_cable_first: on the Brick, a
 	 * computer on it), its link up or not yet: the screen waits for the
 	 * link and says how far it is, where the link alone (plat_cable_link,
 	 * usb0's carrier on the Brick) opened it as Wi-Fi File Transfer with a
 	 * computer on the cable, and the page named and offered as Wi-Fi's. */
 	const bool  phone = way == 2 || (way < 0 && !plat_cable_way(NULL, 0) &&
 	                                 plat_phone_link(false, NULL, 0, ip, sizeof ip) && ip[0]);
-	const bool  cable = !phone && (way < 0 ? plat_cable_way(NULL, 0) : way == 1);
+	const bool  cable = !phone && (way < 0 ? xfer_cable_first() : way == 1);
 	const char *name  = cable || phone ? XFER_NAME_CABLE : XFER_NAME_WIFI;
-	const bool  hot   = !cable && !phone && xfer_wants_hotspot();
+	const bool  hot   = !cable && !phone && xfer_wants_hotspot(a);
 	bool        due   = g_xs.rescan_due;
 
 	memset(&g_xs, 0, sizeof g_xs);
@@ -1831,9 +1996,12 @@ static bool xs_open(app *a, int way)
 		plat_cable_reconnect();
 	}
 	t_link = plat_now_ms();
-	hare_set_logs(pack_logs);
+	hare_set_logs(xfer_logs_pack);
+	hare_set_report(xs_report_info, reportsend_card_remove);
 	hare_set_before_delete(mp4_before_delete);
 	hare_set_after_rename(mp4_after_rename);
+	hare_set_game_rename(true);     /* src/gamern_screen.h */
+	hare_set_move(game_moving, game_moved);
 	/* Box art fetched by the page is USB File Transfer's alone (hareart.h);
 	 * a cover uploaded into a shelf's .media is shrunk on every device. */
 	hareart_init(&a->sys, P_ROMS);
@@ -1847,6 +2015,8 @@ static bool xs_open(app *a, int way)
 		hare_set_art(NULL, NULL, NULL, NULL);
 		hare_set_albums(NULL, NULL);
 	}
+	album_share_card(a, true);
+	border_page_card(a, true);
 	hare_set_after_write(xfer_after_write);
 	/* The SteamGridDB key, pasted on the page: over Wi-Fi it is checked at
 	 * once; over the cable, which has no internet, it is kept unchecked */
@@ -1872,6 +2042,7 @@ static bool xs_open(app *a, int way)
 	 * by EmulationStation's names too (hare_set_card2) */
 	hare_set_card2(plat_card_slots() > 1 ? plat_slot2_name() : NULL,
 	               g_xfer_sys_ok ? xfer_card2_system : NULL);
+	xfer_app_folders();
 	snprintf(path, sizeof path, "%s/system-icons", P_ROOT);
 	hare_set_icons(path);
 	t_sys = plat_now_ms();
@@ -1884,6 +2055,7 @@ static bool xs_open(app *a, int way)
 		if (!hotspot_start()) {
 			menu_row row = { T(S_XFER_HOTSPOT_FAILED), NULL, false };
 
+			hare_set_folders(NULL, 0);
 			hotspot_stop();
 			timed_message(a, name, &row, 1, 0, MENU_ZYPEROS);
 			return false;
@@ -1893,6 +2065,7 @@ static bool xs_open(app *a, int way)
 	if (!hare_start(P_ROMS, P_CARD, P_SHARED, P_WEB)) {
 		menu_row row = { T(S_XFER_COULD_NOT_START), NULL, false };
 
+		hare_set_folders(NULL, 0);
 		if (hot) hotspot_stop();
 		/* Over **scrim.menu**, as every message is (DESIGN.md 11.8). */
 		timed_message(a, name, &row, 1, 0, MENU_ZYPEROS);
@@ -1926,7 +2099,7 @@ static bool xs_open(app *a, int way)
 void xs_tick(app *a)
 {
 	unsigned now = plat_now_ms();
-	char ssid[WIFI_SSID_MAX], ip[64];
+	char ip[64];
 
 	if (!g_xs.on) return;
 	g_xs.busy = hare_poll();
@@ -2016,18 +2189,19 @@ void xs_tick(app *a)
 		}
 	}
 
-	/* Two seconds, because wifi_status forks wpa_cli and this runs every
-	 * frame. Same cache the About screen uses. Over a cable the address
+	/* Two seconds, and at each answer of Wi-Fi's look. Over a cable the address
 	 * never changes, so it is always shown, and the browser row says
 	 * whether anyone is on the other end. */
 	if (g_xs.hot) {
 		/* Its own address, which never changes; port 80 needs no colon */
 		if (hare_port() == 80) snprintf(g_xs.addr, sizeof g_xs.addr, "%s", hotspot_addr());
 		else snprintf(g_xs.addr, sizeof g_xs.addr, "%s:%d", hotspot_addr(), hare_port());
-	} else if (!g_xs.addr[0] || now - g_xs.addr_at > 2000u) {
+	} else if (!g_xs.addr[0] || now - g_xs.addr_at > 2000u ||
+	           (!g_xs.cable && !g_xs.phone && wifi_look()->count != g_xs.wifi_seen)) {
+		const wifi_held *w = g_xs.cable || g_xs.phone ? NULL : wifi_look();
 		bool up = g_xs.cable ? plat_cable_link(ip, sizeof ip)
 		        : g_xs.phone ? plat_phone_link(false, NULL, 0, ip, sizeof ip) && ip[0]
-		        : wifi_status(ssid, sizeof ssid, ip, sizeof ip) == WIFI_CONNECTED && ip[0];
+		        : w->state == WIFI_CONNECTED && w->ip[0];
 		/* Over the cable with its link on its way: the cable still the way
 		 * (plat_cable_way, a computer on it) and its network not up yet.
 		 * The address the browser will open, as the Pixel 2 shows it then,
@@ -2036,6 +2210,10 @@ void xs_tick(app *a)
 		bool coming = g_xs.cable && !up && plat_cable_way(ip, sizeof ip) && ip[0];
 
 		g_xs.addr_at = now;
+		if (w) {
+			g_xs.wifi_seen = w->count;
+			snprintf(ip, sizeof ip, "%s", w->ip);
+		}
 		/* On a phone's tethering, joined while the phone gives an address;
 		 * no name there (a phone's browser does not look names up by mDNS),
 		 * the address shown alone (xs_way_set) */
@@ -2080,6 +2258,7 @@ void xs_tick(app *a)
 		xfer_stop(g_xs.cable);
 		g_xs.on = false;
 		uisound_play(DS_SOUND_ACCEPT);
+		screenshare_leave(SCREENSHARE_WAY_RESTART);
 		remember_place(a);
 		book_keep(true);
 		plat_request_reboot();
@@ -2180,9 +2359,6 @@ static void xs_stop(app *a, bool panels)
 
 			timed_message(a, g_xs.name, &row, 1, 0, MENU_ZYPEROS);
 		}
-		/* The hotspot down and the Wi-Fi the player had back up, which
-		 * takes the supplicant a second or two to answer (xfer_stop) */
-		wait_panel(a, g_xs.name, T(S_XFER_CLOSING_HOTSPOT));
 	}
 	xfer_stop(g_xs.cable);
 	g_xs.on = false;
@@ -2195,6 +2371,8 @@ static void xs_stop(app *a, bool panels)
 	}
 	media_tidy();
 	up_cable_tidy();
+	/* SFTP and SSH write where they like, Pictures/ too */
+	shots_changed();
 	/* Menu music read again, for what came into Menu Music: on its own
 	 * thread, and quick, so whatever the session changed */
 	bgm_rescan();
@@ -2229,7 +2407,7 @@ static void xs_move_now(void)
 	xs_move_set(g_xs.flow, up ? g_xs.st.up_got : 0, up ? g_xs.st.up_total : 0);
 }
 
-/* Play after this file's wait (xs_before_game), on the page: its line,
+/* Play After This File's wait (xs_before_game), on the page: its line,
  * saying which file, where the news is, and B's hint */
 int xs_finish_rows(menu_row *rows, char *line, size_t ln, const char *file)
 {
@@ -2347,6 +2525,28 @@ static int xs_stop_ask(app *a)
 	return xs_ask(a, T(S_XFER_STILL_MOVING), XS_STOP_L, XS_STOP_M, XS_STOP_W, 3, XS_STOP_LEGEND);
 }
 
+/* Another page wants the server (src/mesh_screen.c's sign-in): with nothing
+ * moving File Transfer closes for it; with files on their way the player
+ * says, as at B. True when the server is free. */
+bool xs_make_way(app *a)
+{
+	if (!g_xs.on && share_busy()) {
+		uisound_play(DS_SOUND_DENY);
+		result_message(a, T(S_SHARE_ROW), share_busy_text());
+		return false;
+	}
+	if (!g_xs.on) return true;
+	if (xs_moving()) {
+		int c = xs_stop_ask(a);
+
+		if (c == 1) hare_close_after();   /* and the sign-in once it is done */
+		if (c != 2 || !a->running) return false;
+		hare_drop_paused();
+	}
+	xs_stop(a, false);
+	return true;
+}
+
 /* A game asked for while File Transfer is on (My note: no game while it would get
  * in the way of the files; it does - the game takes the loop that
  * moves the files, and a port restarts the launcher). With nothing moving,
@@ -2396,7 +2596,7 @@ bool xs_before_game(app *a)
 		xs_stop(a, false);
 		return true;
 	}
-	/* Cancel and play (2), or nothing was moving (-2): closed for the game,
+	/* Cancel and Play (2), or nothing was moving (-2): closed for the game,
 	 * the shelf read again after it if anything arrived */
 	if (c == 2) hare_drop_paused();
 	xs_stop(a, false);
@@ -2461,6 +2661,14 @@ void xfer_screen_way(app *a, int way)
 	unsigned   asked_at = plat_now_ms(), opened_at, pass_at = 0, drawn_at;
 	bool       first = true;
 
+	/* Not beside Share Games' games: the server is one, and its hotspot.
+	 * Here, for every way in: the empty home's buttons come straight to
+	 * this (src/shelf_draw.c), past xfer_screen, where this was asked. */
+	if (!g_xs.on && share_busy()) {
+		uisound_play(DS_SOUND_DENY);
+		result_message(a, T(S_SHARE_ROW), share_busy_text());
+		return;
+	}
 	if (!g_xs.on && !xs_open(a, way)) return;
 	opened_at = plat_now_ms();
 	g_xs.shown = true;
@@ -2475,6 +2683,9 @@ void xfer_screen_way(app *a, int way)
 		 * in a frame - see httpd.h. */
 		xs_tick(a);
 		if (!a->running || !g_xs.on) break;
+		/* A game's rename the page asked for: no screen under this one holds
+		 * a game's entry across its frames */
+		game_rename_asked(a);
 		/* The hotspot did not come up: closed, and xs_stop says so */
 		if (g_xs.hot_failed && !g_xs.hot_up) { stop = true; break; }
 
@@ -2548,7 +2759,11 @@ void xfer_screen_way(app *a, int way)
 				nrows = xs_step_rows(a, rows, lines, hint, sizeof hint, &g_xs.steps, h,
 				                     g_xs.cable, XS_LEGEND);
 			} else {
-				xs_way_set(g_xs.cable, g_xs.phone, name, g_xs.addr, g_xs.pin);
+				char away[64] = "", at[48];
+
+				if (!g_xs.cable && !g_xs.phone && meshd_address(at, sizeof at))
+					snprintf(away, sizeof away, hare_port() == 80 ? "%s" : "%s:%d", at, hare_port());
+				xs_way_set(g_xs.cable, g_xs.phone, name, g_xs.addr, away, g_xs.pin);
 				nrows = xs_way_rows(rows, &g_xs.steps, g_xs.cable || g_xs.phone,
 				                    g_xs.cable && plat_usb_port()->cable_hint
 				                    ? T(plat_usb_port()->cable_hint) : NULL, XS_LEGEND);
@@ -2604,7 +2819,7 @@ void xfer_screen_way(app *a, int way)
 
 		/* The screen's light, ahead of every press: a press that lights a
 		 * dark or dim screen is the light's alone, POWER's too, as on the
-		 * shelf (src/chargedark.h) */
+		 * shelf (src/putdown.h) */
 		{
 			pace_light was = scr.light, light;
 			bool press = false, spent;
@@ -2616,7 +2831,11 @@ void xfer_screen_way(app *a, int way)
 			if (light != was) {
 				if (was == PACE_OFF) plat_backlight(true, "file transfer wake");
 				if (was == PACE_DIM) plat_backlight_dim(false);
-				if (light == PACE_OFF) { snap_off(); plat_backlight(false, "file transfer dark"); }
+				if (light == PACE_OFF) {
+					snap_off();
+					plat_backlight(false, "file transfer dark");
+					screenshare_leave(SCREENSHARE_WAY_DARK);    /* no sign of it in the dark: no share */
+				}
 				if (light == PACE_DIM) plat_backlight_dim(true);
 				fprintf(stderr, "xfer: screen %s\n", light == PACE_OFF ? "off, nothing moving"
 				        : light == PACE_DIM ? "dimmed, files moving" : "lit");
@@ -2680,7 +2899,7 @@ void xfer_screen_way(app *a, int way)
 				if (!a->running || !g_xs.on) return;
 				if (c == 1) { hare_close_after(); done = false; }  /* the screen closes it */
 				else if (c == 2 || c == -2) {
-					/* Cancel now: a paused upload's part with the rest */
+					/* Cancel Now: a paused upload's part with the rest */
 					if (c == 2) hare_drop_paused();
 					stop = true;
 				}

@@ -22,9 +22,9 @@ bool lstick_offered(const system_cfg *s, const device_profile *p)
 	return s && s->lstick_dpad && lstick_here(p);
 }
 
-const char *lstick_run_key(const system_cfg *s, bool here, bool on)
+const char *lstick_run_key(const system_cfg *s, bool on)
 {
-	return s && s->lstick_dpad && here && on ? "lstick=dpad" : "";
+	return s && s->lstick_dpad && on ? "lstick=dpad" : "";
 }
 
 bool lstick_base(void)

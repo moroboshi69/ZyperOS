@@ -2,6 +2,11 @@
 /build/
 /build-native/
 /out/
+# The app SDK's own build for a computer (make sdk, sdk/Makefile), and what
+# its example keeps beside itself there
+/sdk/build/
+# The reader app's own checks for a computer (apps/reader/Makefile)
+/apps/reader/build/
 # The string tables, written by tools/i18n.py from res/strings whenever a
 # build needs them (Makefile, I18N_SRC). Committed, their offsets moved with
 # every string added, and every pull request that touched a string
@@ -15,8 +20,9 @@
 /vendor/
 
 # ScreenScraper credentials: the developer pair the build compiles in, and the
-# account check-ss logs in with. Read by the Makefile and tools/ss-check.c.
+# account ss-live logs in with. Read by the Makefile and tools/ss-live.c.
 /.screenscraper.env
+/.tmdb.env
 
 # Python
 __pycache__/
@@ -26,7 +32,7 @@ __pycache__/
 .DS_Store
 ._*
 
-# Copied in from res/fonts at deploy and payload time so the browser can ask
+# Copied in from design/fonts at deploy and payload time so the browser can ask
 # for /web/menu.ttf and /web/title.ttf - one copy in the repo, two on the card.
 /res/web/menu.ttf
 /res/web/title.ttf
@@ -37,13 +43,13 @@ __pycache__/
 # The menu music lab's MP3s and data, made by tools/bgm-tracks.py lab (45 MB),
 # and the File Transfer page's pieces, made by tools/mockportal.py: made again
 # beside a lab when it needs them, never committed.
-/docs/design/mock/audio/
-/docs/design/mock/menu-music.js
-/docs/design/mock/portal.js
+/design/mock/audio/
+/design/mock/menu-music.js
+/design/mock/portal.js
 
 # Design labs: a page built on the mock kit to pick one design, thrown away
-# once DESIGN.md has the pick. Only the kit in docs/design/mock is kept.
-/docs/design/mock/*lab*.html
+# once DESIGN.md has the pick. Only the kit in design/mock is kept.
+/design/mock/*lab*.html
 
 # Design specs and plans stay on my computer, not in the repo
 docs/superpowers/

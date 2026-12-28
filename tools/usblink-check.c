@@ -22,6 +22,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 #include "../src/usblink.h"
@@ -50,8 +51,8 @@ static int      g_binds;
  * by default, whose peer while held is g_port. plat_usb_peer goes through
  * usbport_peer for a policy with a peer, as the device files do. */
 static usb_peer held_peer(void) { return g_port; }
-static const usb_port k_default = { false, NULL, 0 };
-static const usb_port k_host = { true, held_peer, 0 };
+static const usb_port k_default = { false, NULL, 0, false };
+static const usb_port k_host = { true, held_peer, 0, false };
 static const usb_port *g_policy = &k_default;
 const usb_port *plat_usb_port(void) { return g_policy; }
 
@@ -96,8 +97,14 @@ void plat_usb_developer(bool on) { g_dev_told = on; }
 static int  g_fresh;
 static bool g_peer_follows_link;
 
+/* usb0's address and its udhcpd, which the device file's plat_usb_link(1)
+ * brings up on a link it finds on, only what is missing: gone after a
+ * launcher that was killed between its bind and them */
+static bool g_net;
+
 bool plat_usb_link(int op)
 {
+	if (op == 1 && g_bound) g_net = true;
 	if (op == 2) {
 		g_bound = false;                     /* a fresh link: off, then on */
 		g_fresh++;
@@ -157,6 +164,42 @@ static int flag(void)
 	return c == '1' ? 1 : c == '0' ? 0 : -2;
 }
 
+/* A launcher killed right after its bind, on a port kept for SSH over USB
+ * (the R36S's): the link stays on, with no address on usb0 and no udhcpd.
+ * The next launcher takes the port and finds the link on, and its first look
+ * must still ask for it, or the computer gets no address and SSH none to
+ * listen on until a power-off. A process of its own: the first look is one
+ * a launcher. `kept`: the last one's hold is this one's too (launch.sh's id,
+ * the launcher started again), or another's, dropped and made new. */
+static int after_kill(const char *dir, bool kept)
+{
+	char path[320], sw[340], role[360];
+	FILE *f;
+
+	snprintf(g_request, sizeof g_request, "%s/device", dir);
+	snprintf(path, sizeof path, "%s/usb_role", dir); mkdir(path, 0700);
+	snprintf(sw, sizeof sw, "%s/sw", path); mkdir(sw, 0700);
+	snprintf(role, sizeof role, "%s/role", sw);
+	if ((f = fopen(role, "w"))) { fputs("device\n", f); fclose(f); }
+	usbport_set_dirs(dir, dir, path, NULL);
+	g_policy = &k_host;
+	g_port = USB_PEER_COMPUTER;
+	g_configured = 1;
+	g_bound = true;
+	g_net = false;
+	if ((f = fopen(g_request, "w"))) { fprintf(f, "%ld\n", kept ? (long)getppid() : 1L); fclose(f); }
+	/* the launcher's start, in main.c's order, then its first look */
+	usblink_release_dev(true);
+	usblink_port_start(true);
+	t = 1000;
+	usblink_first_look(NULL, t);
+	CHECK(g_bound && g_binds == 0, "the link it found on was let go or bound again (%d binds)", g_binds);
+	CHECK(g_net, "the link found on (%s hold) was left with no address and no udhcpd",
+	      kept ? "its own" : "another's");
+	unlink(g_request); unlink(role); rmdir(sw); rmdir(path);
+	return failures ? 1 : 0;
+}
+
 int main(void)
 {
 	char dir[] = "/tmp/usblink-checkXXXXXX", dev[300], lib[300], script[300];
@@ -169,6 +212,21 @@ int main(void)
 	/* The development image's marker, where the build pointed DEV_SCRIPT */
 	snprintf(script, sizeof script, "%s", USBLINK_CHECK_SCRIPT);
 	unlink(script);
+
+	printf("  a launcher killed after its bind, and the next one's first look:\n");
+	for (int k = 0; k < 2; k++) {
+		pid_t pid;
+		int st = 1;
+
+		fflush(stdout);
+		if ((pid = fork()) == 0) {
+			st = after_kill(dir, k);
+			fflush(stdout);
+			_exit(st);
+		}
+		if (pid < 0 || waitpid(pid, &st, 0) != pid || st != 0) failures++;
+	}
+
 	if (!db_init(dev, lib, NULL)) { printf("no database\n"); return 1; }
 
 	printf("  a release image (no dropbear at boot):\n");
@@ -296,14 +354,17 @@ int main(void)
 	g_port = USB_PEER_NONE;
 	step();
 
-	printf("  Developer Mode on a release image (src/devmode.h): the link, no question, no file:\n");
+	printf("  Developer Mode on a release image (src/devmode.h): the link kept, the question at each plug, no file:\n");
 	usblink_release_dev(true);
 	CHECK(usblink_developer(db_dev()), "the launcher's Developer Mode is not Developer Mode");
 	CHECK(g_dev_told == 1, "the link's owner not told Developer Mode is on (%d)", g_dev_told);
 	g_port = USB_PEER_COMPUTER;
-	CHECK(!wants(), "a menu would close for a computer in Developer Mode");
-	CHECK(!step(), "asked about a computer in Developer Mode");
+	CHECK(wants(), "a menu would not close for a computer in Developer Mode");
+	CHECK(step(), "a computer in Developer Mode not asked about");
 	CHECK(g_bound, "Developer Mode left the link off");
+	CHECK(!step(), "a computer in Developer Mode asked about twice in one plug");
+	usblink_hold(false);                  /* Charge Only */
+	CHECK(g_bound, "Charge Only took Developer Mode's link (and its SSH)");
 	usblink_for_transfer();
 	usblink_after_transfer(db_dev());
 	CHECK(g_bound, "closing USB File Transfer took Developer Mode's link");
@@ -311,7 +372,8 @@ int main(void)
 	step();
 	CHECK(g_bound, "Developer Mode let the link go for a charger");
 	g_port = USB_PEER_COMPUTER;
-	step();
+	CHECK(step(), "a computer plugged in again in Developer Mode not asked about");
+	CHECK(g_bound, "Developer Mode's link off after its question");
 	CHECK(flag() == -1, "Developer Mode wrote the card's file on a release image (%d)", flag());
 	usblink_release_dev(false);
 	CHECK(!usblink_developer(db_dev()) && !g_bound, "turned off, Developer Mode kept the link");
@@ -654,10 +716,20 @@ int main(void)
 		CHECK(!step() && !step() && !wants(), "a host port's plug was asked about");
 		CHECK(!g_bound, "a host port's Developer Mode bound the link with nothing holding it");
 		CHECK(access(g_request, F_OK) != 0, "a request for usbrole with nothing holding the port");
+		/* MENU's File Transfer row on a free port nothing holds: the
+		 * cable's with no network, Wi-Fi's while Wi-Fi of the board's own
+		 * has one (an RK915 on the sdio leaves the port free), and never
+		 * the cable's where the cable is no way */
+		CHECK(usbport_cable_first(true, false), "a free host port with no network was not the cable's");
+		CHECK(!usbport_cable_first(true, true),
+		      "a free host port nothing holds, Wi-Fi on a network: the row was USB File Transfer");
+		CHECK(!usbport_cable_first(false, false), "the cable's with the cable no way");
 		/* File Transfer opens: held first, the request written with this
 		 * process's id, then the link bound */
 		usblink_for_transfer();
 		CHECK(usbport_held(), "File Transfer did not hold the port");
+		/* held over the cable, a network coming leaves it the cable's */
+		CHECK(usbport_cable_first(true, true), "a port File Transfer holds turned Wi-Fi's on a network");
 		CHECK(g_bound && g_held_at_bind && g_request_at_bind,
 		      "the link bound before the port was held (bound %d, held %d, request %d)",
 		      g_bound, g_held_at_bind, g_request_at_bind);
@@ -725,19 +797,34 @@ int main(void)
 		rf = fopen(g_request, "w");
 		if (rf) { fputs("1\n", rf); fclose(rf); }
 		g_bound = true;
-		usblink_port_start();
+		usblink_port_start(false);
 		CHECK(access(g_request, F_OK) != 0 && !g_bound && !usbport_held(),
 		      "the launcher's start left the last one's hold or link");
 		/* the bus's devices: free with only a root hub, not with a device */
 		snprintf(line, sizeof line, "usb1");
 		{
-			char p[400];
+			char p[400], vf[420], pf[420];
+			FILE *f;
 
 			snprintf(p, sizeof p, "%s/usb1", bus); mkdir(p, 0700);
 			snprintf(p, sizeof p, "%s/1-0:1.0", bus); mkdir(p, 0700);
 			CHECK(usbport_free(), "a root hub alone read as a device on the port");
 			snprintf(p, sizeof p, "%s/1-1", bus); mkdir(p, 0700);
 			CHECK(!usbport_free(), "a Wi-Fi adapter on the port read as free");
+			/* A Mac in UFP mode on 1-1 does not hide USB File Transfer, while
+			 * an Apple USB-C DAC or iPhone still occupies the port */
+			snprintf(vf, sizeof vf, "%s/idVendor", p);
+			snprintf(pf, sizeof pf, "%s/product", p);
+			f = fopen(vf, "w"); if (f) { fputs("05ac\n", f); fclose(f); }
+			f = fopen(pf, "w"); if (f) { fputs("MacBook Pro\n", f); fclose(f); }
+			CHECK(usbport_free(), "a MacBook Pro in UFP mode hid USB File Transfer");
+			f = fopen(pf, "w"); if (f) { fputs("Mac\n", f); fclose(f); }
+			CHECK(usbport_free(), "a Mac in UFP mode hid USB File Transfer");
+			f = fopen(pf, "w"); if (f) { fputs("USB-C to 3.5mm Headphone Jack Adapter\n", f); fclose(f); }
+			CHECK(!usbport_free(), "an Apple USB-C DAC read as free");
+			f = fopen(pf, "w"); if (f) { fputs("iPhone\n", f); fclose(f); }
+			CHECK(!usbport_free(), "an iPhone read as free");
+			unlink(vf); unlink(pf);
 			rmdir(p);
 			snprintf(p, sizeof p, "%s/usb1", bus); rmdir(p);
 			snprintf(p, sizeof p, "%s/1-0:1.0", bus); rmdir(p);
@@ -749,6 +836,9 @@ int main(void)
 		g_policy = &k_default;
 		usbport_hold(true);
 		CHECK(!usbport_held() && access(g_request, F_OK) != 0, "the default port was held");
+		/* a port that is a device first sees its computer: the cable's
+		 * while it is a way, Wi-Fi up or not (the Brick's) */
+		CHECK(usbport_cable_first(true, true), "a device-first port with a computer on it turned Wi-Fi's");
 		usbport_hand_over();
 		usbport_hold(false);
 		CHECK(access(g_request, F_OK) != 0, "the default port's hold was handed on");
@@ -766,7 +856,7 @@ int main(void)
 		CHECK(!usbport_drive_ask(true, true, true),
 		      "asked with File Transfer on behind the shelf (its row opens it again)");
 		g_bound = true;
-		usblink_port_start();
+		usblink_port_start(false);
 		CHECK(g_bound, "the default port's start let its link go");
 		g_bound = false;
 	}
@@ -789,7 +879,8 @@ int main(void)
 	printf("usblink: a computer is asked about once per plug, once it has configured the gadget where usbrole says, "
 	       "and a charger and a ZyperOS handheld that feeds this one never; every choice ends "
 	       "with its screen or its cable; Developer Mode keeps the link, by default only on a "
-	       "development image, and its file says so for the next boot; a port that is a host by "
+	       "development image, and its file says so for the next boot; a launcher's first look asks for a link it finds on, "
+	       "so one a killed launcher left with no address gets it; a port that is a host by "
 	       "default is never asked about, held before File Transfer binds, its link off and then let go at its close, "
 	       "or handed on to the launcher's parent for Flash Drive, once, and dropped at the next launcher's start; "
 	       "File Transfer's watch makes the link of a computer that comes after the open fresh once if it did not take it in 3 s, "

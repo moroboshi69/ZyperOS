@@ -13,15 +13,19 @@
 
 #include "stapi.h"
 
+#define LOOK_MS 10   /* how often a wait that may be given up looks (stapi_do_until) */
+#define GAVE_UP (-2) /* the status then: sent, and its answer not waited for */
+
 #ifndef MSG_NOSIGNAL
 #define MSG_NOSIGNAL 0   /* a Mac's host build: SO_NOSIGPIPE below */
 #endif
 
-/* A connection to 127.0.0.1:port, or -1 when nothing listens */
-static int dial(int port)
+/* A connection to 127.0.0.1:port, or -1 when nothing listens; an answer
+ * waited for `wait_ms` at the most between two of its pieces */
+static int dial(int port, int wait_ms)
 {
 	struct sockaddr_in a;
-	struct timeval tv = { STAPI_WAIT_MS / 1000, (STAPI_WAIT_MS % 1000) * 1000 };
+	struct timeval tv = { wait_ms / 1000, (wait_ms % 1000) * 1000 };
 	int s = socket(AF_INET, SOCK_STREAM, 0);
 
 	if (s < 0) return -1;
@@ -95,7 +99,21 @@ bool stapi_enc(const char *in, char *out, size_t n)
 	return true;
 }
 
-char *stapi_req(const stapi *s, const char *method, const char *path, const char *body, int *status)
+/* Something to read, waited for `wait_ms` at the most and no longer than
+ * until `stop` says so, asked every LOOK_MS */
+static bool answer_there(int fd, int wait_ms, bool (*stop)(void))
+{
+	for (; wait_ms > 0; wait_ms -= LOOK_MS) {
+		struct pollfd p = { .fd = fd, .events = POLLIN };
+
+		if (stop()) return false;
+		if (poll(&p, 1, LOOK_MS) > 0) return true;
+	}
+	return false;
+}
+
+static char *req(const stapi *s, const char *method, const char *path, const char *body, int *status, int wait_ms,
+                 bool (*stop)(void))
 {
 	char head[1024], *buf = NULL, *p;
 	size_t blen = body ? strlen(body) : 0, n = 0, cap = 0;
@@ -111,7 +129,7 @@ char *stapi_req(const stapi *s, const char *method, const char *path, const char
 	              "Content-Type: application/json\r\nContent-Length: %zu\r\n\r\n",
 	              method, path, s->key, blen);
 	if (hl < 0 || (size_t)hl >= sizeof head) return NULL;
-	if ((fd = dial(s->port)) < 0) return NULL;
+	if ((fd = dial(s->port, wait_ms)) < 0) return NULL;
 	if (!send_all(fd, head, (size_t)hl) || (blen && !send_all(fd, body, blen))) {
 		close(fd);
 		return NULL;
@@ -128,9 +146,23 @@ char *stapi_req(const stapi *s, const char *method, const char *path, const char
 			buf = nb;
 			cap = nc;
 		}
+		if (stop && !answer_there(fd, wait_ms, stop)) {
+			if (n || !stop()) break;
+			close(fd);
+			free(buf);
+			if (status) *status = GAVE_UP;
+			return NULL;
+		}
 		r = recv(fd, buf + n, cap - n - 1, 0);
 		if (r < 0 && errno == EINTR) continue;
-		if (r <= 0) break;
+		/* Cut short (nothing more within the wait): no answer, never half
+		 * of one read as a whole one */
+		if (r < 0) {
+			close(fd);
+			free(buf);
+			return NULL;
+		}
+		if (!r) break;
 		n += (size_t)r;
 	}
 	close(fd);
@@ -149,6 +181,24 @@ char *stapi_req(const stapi *s, const char *method, const char *path, const char
 	p += 4;
 	memmove(buf, p, n - (size_t)(p - buf) + 1);
 	return buf;
+}
+
+char *stapi_req(const stapi *s, const char *method, const char *path, const char *body, int *status)
+{
+	return req(s, method, path, body, status, STAPI_WAIT_MS, NULL);
+}
+
+char *stapi_wait(const stapi *s, const char *path, int wait_ms, int *status)
+{
+	return req(s, "GET", path, NULL, status, wait_ms > STAPI_WAIT_MS ? wait_ms : STAPI_WAIT_MS, NULL);
+}
+
+bool stapi_do_until(const stapi *s, const char *method, const char *path, bool (*stop)(void))
+{
+	int st;
+
+	free(req(s, method, path, NULL, &st, STAPI_WAIT_MS, stop));
+	return st == GAVE_UP || (st >= 200 && st < 300);
 }
 
 bool stapi_do(const stapi *s, const char *method, const char *path, const char *body)

@@ -1,0 +1,13 @@
+# Hello Buttons' two pictures for the store (make-shots.py)
+20 A press
++6 A press
++6 A press
++6 RIGHT down
++2 R1 down
++10 shot 1            # the buttons, two of them held
++1 RIGHT up
++0 R1 up
++6 X press            # Details
++30 shot 2
++2 B press
++20 quit

@@ -35,6 +35,15 @@
 #      come up at boot: the log says so, and after that what the Wi-Fi
 #      script (a stand-in for /etc/init.d/wpa_supplicant) said on its
 #      standard error, its why, and nothing of its standard output.
+#  10. a launcher that the image's first program started (package/zystart) is
+#      there already: launch.sh starts none beside it, leaves its own number
+#      for it (src/startparent.h), and goes on as soon as it has ended, home
+#      shown or not.
+#  11. blueMSX's databases and C-BIOS machines are copied into Bios/ beside
+#      a player's own, which stay, one of the same name included; a new
+#      ZyperOS's replace the ones nobody changed; a copy that fails (a full
+#      card) leaves no half file and is made at the next start; and a start
+#      with nothing new copies nothing.
 D=${TMPDIR:-/tmp}/zyperos-launch-check.$$
 trap 'rm -rf "$D"' EXIT
 fails=0
@@ -49,12 +58,13 @@ fail() { echo "FAIL $dev: $*"; fails=$((fails + 1)); }
 edit() {
 	sed -e "s#/tmp/#$D/tmp/#g" -e "s#/mnt/SDCARD#$D/card#g" -e "s#/usr/share/zyperos/card#$D/seed#g" \
 	    -e "s#/dev/kmsg#$D/kmsg#g" -e 's#( sleep 8$#( exit#' \
+	    -e "s#/dev/early#$D/early/early#g" \
 	    -e "s#/etc/init.d/wpa_supplicant#$D/wpa_supplicant#g" \
 	    -e "s#/etc/zyperos/system#$D/system#g" "$1"
 }
 prepare() {
 	rm -rf "$D"
-	mkdir -p "$D/card/ZyperOS" "$D/card/.userdata/$dev" "$D/seed/ZyperOS" "$D/bin" "$D/tmp"
+	mkdir -p "$D/card/ZyperOS" "$D/card/.userdata/$dev" "$D/seed/ZyperOS" "$D/bin" "$D/tmp" "$D/early"
 	printf 'version 1.0.6\ndevice %s\n' "$dev" > "$D/system"
 	for p in '/mnt/SDCARD' '/usr/share/zyperos/card' '( sleep 8$' '/dev/kmsg' \
 	         '^device_radios &$' '/etc/init.d/wpa_supplicant start'; do
@@ -84,7 +94,7 @@ prepare() {
 # power-off asked for)
 launcher() {
 	if [ "$1" = off ]; then
-		printf '#!/bin/sh\n[ "$1" = --kernel-follow ] && exit 0\n: > "%s/tmp/zyperos_poweroff"\nexit 0\n' "$D" > "$D/card/ZyperOS/zyperos.elf"
+		printf '#!/bin/sh\n[ "$1" = --kernel-follow ] && exit 0\necho "the launcher runs"\n: > "%s/tmp/zyperos_poweroff"\nexit 0\n' "$D" > "$D/card/ZyperOS/zyperos.elf"
 	else
 		printf '#!/bin/sh\n[ "$1" = --kernel-follow ] && exit 0\necho "the launcher stops"\nexit 1\n' > "$D/card/ZyperOS/zyperos.elf"
 	fi
@@ -209,6 +219,59 @@ for dev in $(python3 tools/handhelds.py images); do
 	rm -rf "$D/bootfs"
 	[ "$fails" = 0 ] && echo "ok $dev: a fresh install's PICO-8 and home's systems copied from the boot partition at the first start only"
 
+	# The MSX2's free BIOS: stand-ins for blueMSX's files, a player's own
+	# machine and a database of theirs under the name of one of ours
+	prepare || continue
+	U=$D/card/.userdata/$dev
+	M="Machines/MSX2 - C-BIOS" new=$D/card/ZyperOS/bluemsx bios=$D/card/Bios
+	list=$D/card/.userdata/shared/msx-bios
+	mkdir -p "$new/$M" "$new/Databases" "$bios/Machines/MSX2+" "$bios/Databases"
+	echo e3086eb > "$new/.pin"
+	echo 'one' > "$new/$M/config.ini"
+	echo 'one' > "$new/$M/cbios.rom"
+	echo 'ours' > "$new/Databases/msxromdb.xml"
+	echo 'ours' > "$new/Databases/msxsysromdb.xml"
+	echo 'theirs' > "$bios/Machines/MSX2+/config.ini"
+	echo 'theirs' > "$bios/Databases/msxromdb.xml"
+	launcher off
+	# A card with no room, for the last file: cp leaves half of it and fails
+	last=$(cd "$new" && find Machines Databases -type f | tail -n 1)
+	cat > "$D/bin/cp" << EOF
+#!/bin/sh
+case \$1 in "$new/$last") printf ha > "\$2"; exit 1 ;; esac
+exec $(command -v cp) "\$@"
+EOF
+	chmod +x "$D/bin/cp"
+	[ "$last" != Databases/msxromdb.xml ] || rm "$bios/Databases/msxromdb.xml"
+	run
+	[ ! -f "$list" ] && [ ! -f "$bios/$last" ] || fail "a copy that failed counts as made"
+	rm "$D/bin/cp"
+	echo 'theirs' > "$bios/Databases/msxromdb.xml"
+	run
+	[ "$(cat "$bios/$M/config.ini" "$bios/$M/cbios.rom" "$bios/Databases/msxsysromdb.xml" 2> /dev/null)" = "one
+one
+ours" ] || fail "blueMSX's files are not all in Bios/: $(cd "$bios" && find . -type f)"
+	[ "$(cat "$bios/Machines/MSX2+/config.ini" "$bios/Databases/msxromdb.xml")" = "theirs
+theirs" ] || fail "a player's own MSX2 file was written over"
+	[ -z "$(find "$bios" "${list%/*}" -name '*.part' -o -name '*.sums')" ] || fail "a half file was left"
+	rm "$bios/$M/config.ini"
+	run
+	[ ! -f "$bios/$M/config.ini" ] || fail "a start with nothing new copied blueMSX's files"
+	echo 'one' > "$bios/$M/config.ini"
+	echo 'changed' > "$bios/$M/cbios.rom"
+	echo 2222222 > "$new/.pin"
+	echo 'two' > "$new/$M/config.ini"
+	echo 'two' > "$new/$M/cbios.rom"
+	run
+	[ "$(cat "$bios/$M/config.ini")" = two ] || fail "a new ZyperOS's machine did not replace the last one's"
+	[ "$(cat "$bios/$M/cbios.rom" "$bios/Machines/MSX2+/config.ini" "$bios/Databases/msxromdb.xml")" = "changed
+theirs
+theirs" ] || fail "a file a player changed was written over by a new ZyperOS"
+	rm -rf "$bios/Machines"
+	run
+	[ -f "$bios/$M/config.ini" ] || fail "the machines were not put back after they were deleted"
+	[ "$fails" = 0 ] && echo "ok $dev: the MSX2's free BIOS copied beside a player's own files, which stay"
+
 	# Wi-Fi left on and its radio not coming up at boot, on the handhelds
 	# whose device.sh starts it as the splash ends: the log says so, and then
 	# what the Wi-Fi script said on its standard error, its why (the
@@ -246,5 +309,58 @@ EOF
 			echo "ok $dev: Wi-Fi not up at boot: the log says so, then the script's why" ||
 			fail "Wi-Fi not up at boot: the log's wifi lines '$(grep -i 'wifi\|kernel\|insmod\|Success' "$LOG" 2> /dev/null)'"
 	fi
+
+	# The times below: launch.sh's own wait for a word is 60 s, and a busy
+	# computer took 29 s for what takes 2
+	# A launcher there before launch.sh: a second in, it asks for a power-off
+	# and ends, and the program that started it says so in early.end
+	for shown in 1 0; do
+		prepare || continue 2
+		launcher stop
+		E=$D/early/early
+		mkdir "$E.own"
+		mkfifo "$E.end"
+		[ $shown = 0 ] || : > "$E.shown"
+		(
+			sh -c 'sleep 1; : > "$1"' early "$D/tmp/zyperos_poweroff" &
+			echo $! > "$E.pid"
+			mkdir "$E.over"
+			wait
+			echo 1 <> "$E.end" 1>&0
+		) &
+		t=$(date +%s)
+		rm -f "$D/calls"
+		PATH="$D/bin:$PATH" sh -c 'echo $$ > "$1"; exec sh "$2"' run "$D/number" "$D/card/ZyperOS/launch.sh" < /dev/null > "$D/out" 2>&1
+		t=$(($(date +%s) - t))
+		LOG=$D/card/.userdata/$dev/logs/zyperos.log
+		wait
+		! grep -q 'the launcher stops' "$LOG" || fail "a second launcher beside the first program's (home shown: $shown)"
+		[ "$(cat "$E.done" 2> /dev/null)" = "$(cat "$D/number")" ] || fail "launch.sh left '$(cat "$E.done" 2> /dev/null)' as its number, not $(cat "$D/number")"
+		grep -q poweroff "$D/calls" 2> /dev/null || fail "no power-off after the first program's launcher (home shown: $shown)"
+		[ $t -le 45 ] || fail "launch.sh went on $t s after a launcher that ended in 1 s (home shown: $shown)"
+	done
+	# One that has ended before launch.sh comes to it: what it asked for is
+	# served, and with nothing asked the next launcher starts at once
+	for asked in poweroff nothing; do
+		prepare || continue 2
+		launcher off
+		E=$D/early/early
+		mkdir "$E.own" "$E.over"
+		mkfifo "$E.end"
+		sh -c 'exit 0' &
+		echo $! > "$E.pid"
+		wait
+		[ $asked = nothing ] || : > "$D/tmp/zyperos_poweroff"
+		t=$(date +%s)
+		run
+		t=$(($(date +%s) - t))
+		LOG=$D/card/.userdata/$dev/logs/zyperos.log
+		n=$(grep -c 'the launcher runs' "$LOG")
+		[ $asked = nothing ] && want=1 || want=0
+		[ "$n" = $want ] || fail "after a launcher that had ended by then ($asked asked): $n started, not $want"
+		grep -q poweroff "$D/calls" 2> /dev/null || fail "after a launcher that had ended by then ($asked asked): no power-off"
+		[ $t -le 45 ] || fail "after a launcher that had ended by then ($asked asked): $t s"
+	done
+	[ "$fails" = 0 ] && echo "ok $dev: a launcher that was there first is waited for, and only that long"
 done
 [ "$fails" = 0 ] || exit 1

@@ -2,7 +2,7 @@
 # The TrimUI Brick's kernel: Allwinner's Linux 4.9.191 for the A133, as
 # Creality published it, plus board/brick/linux/patches (carapace's commits),
 # and the modules the Brick loads: brick-pad, and Imagination's GPU driver
-# (pvrsrvkm, dc_sunxi) from the DDK 1.11 kernel source in the tree. Runs in
+# (pvrsrvkm, dc_sunxi) from the DDK 1.19@6345021 kernel source below. Runs in
 # plastron-brick-kernel (docker/brick-kernel), for its GCC 10. Output in
 # /work/brick-kernel/images: Image, the device trees (brick.dtb, and
 # brickpro.dtb for the TrimUI Brick Pro the image carries, from
@@ -35,6 +35,24 @@ LINUX_BASE=linux-4.9.191-a133
 LINUX_SHA256=93710f3a1f1a54678641fe15b7898fd64bc151b63377ac698c5eced8806fa743
 LINUX_URL=https://github.com/ericreinsmidt/plastron/releases/download/brick-linux-4.9.191-base/$LINUX_BASE.tar.xz
 
+# The GPU's kernel driver: Imagination's PowerVR DDK 1.19@6345021 kernel
+# half, the version of the closed userspace TrimUI ships and the image's
+# closed files are (package/pvr-ge8300), which must match it exactly. The
+# tree above carries only DDK 1.11's (modules/gpu/img-rgx), which is never
+# built now. PocketForge's gpu-km-tsp: the DDK 1.19@6345021 kernel source as
+# a vendor kernel publishes it (StarFive's JH7110 tree, via
+# DC-DeepComputing's fml13v01-linux), with Allwinner's A133 system layer and
+# dc_sunxi from the 1.11 tree brought over, its display class bridge laid
+# out as TrimUI's userspace calls it, and its build options TrimUI's
+# (0x10, mask 0xfffb, as TrimUI's own pvrsrvkm.ko checks them). Dual
+# MIT/GPLv2 (Imagination's files), GPL-2.0 (Allwinner's sunxi_platform.c).
+# Built as an outside module against this kernel, for PVR_SYSTEM=sunxi_a133,
+# which picks dc_sunxi on a 4.9 kernel with CONFIG_FB.
+GPU_KM_COMMIT=e38d3c724058c4b554dfa403323e6733d3ef6271
+GPU_KM_BASE=gpu-km-tsp-$GPU_KM_COMMIT
+GPU_KM_SHA256=a63df490b2e7e6e8894fa77a1200777d2873bdc3e82558d3a42f7c4ab55fbbe9
+GPU_KM_URL=https://codeload.github.com/pocketforge-os/gpu-km-tsp/tar.gz/$GPU_KM_COMMIT
+
 # Where it builds, and what it says about itself, fixed so the same sources
 # always build the same bytes. All can be set, to compare with an older build;
 # KERNEL_DIR moves all four (the tree, the build, the GPU driver's and the
@@ -44,7 +62,16 @@ KDIR=${KERNEL_DIR:-/work/$DEV-kernel}
 SRC=${KERNEL_SRC:-$KDIR/linux}
 OUT=${KERNEL_OUT:-$KDIR/out}
 GPU=${KERNEL_GPU:-$KDIR/gpu}
-export KBUILD_BUILD_VERSION=${KBUILD_BUILD_VERSION:-1}
+# What it states about apps (board/$DEV/linux/apps-level), as a word of its
+# version text: "#1 zyapps=1 SMP ...". Not in the release, which the modules
+# carry; no file, no word
+APPS_LEVEL=
+f=/src/buildroot/board/$DEV/linux/apps-level
+if [ -f "$f" ]; then
+	APPS_LEVEL=$(sed '/^#/d' "$f")
+	echo "$APPS_LEVEL" | grep -qxE '[1-9][0-9]{0,3}' || { echo "$(basename "$0"): $f has no number from 1 to 9999" >&2; exit 1; }
+fi
+export KBUILD_BUILD_VERSION="${KBUILD_BUILD_VERSION:-1}${APPS_LEVEL:+ zyapps=$APPS_LEVEL}"
 export KBUILD_BUILD_TIMESTAMP=${KBUILD_BUILD_TIMESTAMP:-Wed Oct 14 00:00:00 UTC 2026}
 export KBUILD_BUILD_USER=${KBUILD_BUILD_USER:-plastron}
 export KBUILD_BUILD_HOST=${KBUILD_BUILD_HOST:-plastron}
@@ -59,14 +86,26 @@ IMAGES=$KDIR/images
 # One kernel build in a folder at a time (scripts/lock.sh)
 . /src/scripts/lock.sh
 plastron_lock "$KDIR"
+# The sum of what it is built from, taken before the first file is read and
+# written beside the finished kernel, for the image build to compare
+# (scripts/kernel-inputs.sh)
+. /src/scripts/kernel-inputs.sh
+INPUTS=$(kernel_inputs_sum "$(flavor_of_device "$DEV")")
+rm -f "$IMAGES/inputs.sum"
 mkdir -p /work/dl "$IMAGES"
+# An earlier build's kernel goes before anything can stop this one: an image
+# would take it for this one's
+rm -f "$IMAGES/Image" "$IMAGES/config"
 
 f=/work/dl/$LINUX_BASE.tar.xz
 [ -f "$f" ] || wget -q -O "$f" "$LINUX_URL"
 echo "$LINUX_SHA256  $f" | sha256sum -c - >/dev/null
+g=/work/dl/$GPU_KM_BASE.tar.gz
+[ -f "$g" ] || wget -q -O "$g" "$GPU_KM_URL"
+echo "$GPU_KM_SHA256  $g" | sha256sum -c - >/dev/null
 
 rm -rf "$SRC" "$OUT" "$GPU"
-mkdir -p "$SRC" "$OUT" "$GPU/img-rgx"
+mkdir -p "$SRC" "$OUT" "$GPU"
 tar -C "$SRC" --strip-components=1 -xJf "$f"
 cd "$SRC"
 for p in "$BOARD"/patches/*.patch; do patch -p1 -F0 -s --batch < "$p"; done
@@ -84,18 +123,28 @@ CROSS_COMPILE=aarch64-linux-gnu-
 export KCFLAGS=-fdebug-prefix-map=/usr/lib/gcc-cross/=/usr/lib/gcc/
 k() { make -s -C "$SRC" O="$OUT" ARCH=arm64 CROSS_COMPILE=$CROSS_COMPILE LOCALVERSION="$LOCALVERSION" -j"$(nproc)" "$@"; }
 k ${DEV}_defconfig
+# The level it states about apps, where it states one, is kept by the config it
+# was made with (board/zyperos/apps-level.needs), or nothing is built. That
+# config stays beside the kernel, for the image's own look (board/brick/
+# post-image.sh)
+f=/src/buildroot/board/$DEV/linux/apps-level
+[ ! -f "$f" ] || sh /src/scripts/apps-level.sh "$f" "$OUT/.config" > /dev/null || exit 1
+cp "$OUT/.config" "$IMAGES/config"
 # All the modules, not each by name: the Wi-Fi driver's three need cfg80211's
 # symbols, and only a full modules pass resolves them between modules
 k Image modules
 
-# The GPU driver builds with Imagination's own build system, which writes
-# into its source, so from a copy
-cp -a "$SRC/modules/gpu/img-rgx/." "$GPU/img-rgx/"
-make -s -C "$GPU/img-rgx/linux/rogue_km/build/linux/sunxi_linux" \
-	BUILD=release KERNELDIR="$OUT" ARCH=arm64 CROSS_COMPILE=$CROSS_COMPILE > "$GPU/build.log" 2>&1 ||
+# The GPU driver (GPU_KM_* above), built in its own folder: an outside
+# module's build writes beside its sources, with board/brick/linux/
+# gpu-patches on it. The same compiler and flags as the kernel's; release,
+# the sunxi_a133 system layer and dc_sunxi, as its build-sunxi-a133.sh picks
+# them for a 4.9 kernel with CONFIG_FB
+G=$GPU/km
+mkdir -p "$G"
+tar -C "$G" --strip-components=1 -xzf "$g"
+for p in "$BOARD"/gpu-patches/*.patch; do (cd "$G" && patch -p1 -F0 -s --batch < "$p"); done
+k M="$G" CONFIG_DRM_IMG_ROGUE=m PVR_SYSTEM=sunxi_a133 modules > "$GPU/build.log" 2>&1 ||
 	{ tail -20 "$GPU/build.log"; exit 1; }
-
-G=$GPU/img-rgx/linux/rogue_km/binary_sunxi_linux_nullws_release/target_aarch64
 cp "$OUT/arch/arm64/boot/Image" "$IMAGES/"
 # The gamepad, the GPU's driver, the XR829's Wi-Fi driver (its own 802.11
 # layer, xr829_mac, takes mac80211's place) and its Bluetooth: the core, the
@@ -118,4 +167,7 @@ for dts in /src/buildroot/board/$DEV/dts/sun50iw10p1-trimui-*.dts; do
 	dtc -q -I dts -O dtb -o "$IMAGES/${id%.dts}.dtb" "$dts"
 done
 [ -f "$IMAGES/$DEV.dtb" ] || { echo "build-brick-kernel: no $DEV.dtb (board/$DEV/dts/sun50iw10p1-trimui-$DEV.dts)" >&2; exit 1; }
+[ -z "$APPS_LEVEL" ] || strings "$IMAGES/Image" | grep "^Linux version" | grep -q " zyapps=$APPS_LEVEL " ||
+	{ echo "$(basename "$0"): the kernel does not state zyapps=$APPS_LEVEL" >&2; exit 1; }
 strings "$IMAGES/Image" | grep -m1 "^Linux version"
+echo "$INPUTS" > "$IMAGES/inputs.sum"

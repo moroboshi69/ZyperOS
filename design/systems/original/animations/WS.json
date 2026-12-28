@@ -1,0 +1,95 @@
+{
+  "key": "WS",
+  "name": "WonderSwan",
+  "description": "The maker's mark comes up in three clear steps, holds, and goes",
+  "cell": 256,
+  "cols": 5,
+  "rows": 1,
+  "unique": 5,
+  "duration_ms": 6000,
+  "kind": "system",
+  "static": false,
+  "expected_poses": 5,
+  "pixel": true,
+  "grid": 256,
+  "motion_bounds": [
+    104,
+    113,
+    61,
+    63
+  ],
+  "frames": [
+    {
+      "tile": 0,
+      "ms": 600
+    },
+    {
+      "tile": 1,
+      "ms": 150
+    },
+    {
+      "tile": 2,
+      "ms": 150
+    },
+    {
+      "tile": 3,
+      "ms": 2000
+    },
+    {
+      "tile": 3,
+      "ms": 1700
+    },
+    {
+      "tile": 4,
+      "ms": 150
+    },
+    {
+      "tile": 3,
+      "ms": 50
+    },
+    {
+      "tile": 2,
+      "ms": 150
+    },
+    {
+      "tile": 1,
+      "ms": 150
+    },
+    {
+      "tile": 0,
+      "ms": 900
+    }
+  ],
+  "still_time_ms": 900,
+  "decoded_atlas_bytes": 1310720,
+  "inputs": [
+    "pixel/WS/palette.txt",
+    "pixel/WS/case.txt",
+    "pixel/WS/scene.json",
+    "pixel/WS/poses/blank.txt",
+    "pixel/WS/poses/f1.txt",
+    "pixel/WS/poses/f2.txt",
+    "pixel/WS/poses/mark.txt",
+    "pixel/WS/poses/mark+start.txt"
+  ],
+  "renderers": [
+    "../../tools/systemart-pixel.py"
+  ],
+  "input_sha256": {
+    "pixel/WS/palette.txt": "bfd7cc4a5580fae0313c17b10f3878360a87a0402824329fc1a22fb57d79f68c",
+    "pixel/WS/case.txt": "6acf5755543326dfa32ba7dd2ef40328bf5fa8a4384c28dd65150d57cbc08b1d",
+    "pixel/WS/scene.json": "a000278bb2c3c08e20e2a668d30941266f7e4499d9731c02820dcd8f16c257dd",
+    "pixel/WS/poses/blank.txt": "490fc2215dcb57bfd72c27dedff017b16bad4d1d85bce878ab512b152d5d2638",
+    "pixel/WS/poses/f1.txt": "ab48e13672c91bc65df0a465b6f05fbf88c0a46ed1d84ae2f73375b3fd28ac95",
+    "pixel/WS/poses/f2.txt": "d6b154fdfa4a444a616e29351aab54efbd64e3f2526708d0aa8aafac320af057",
+    "pixel/WS/poses/mark.txt": "2215881840f1ff821a82bcf004e7fd1f7a70866bcb639d25ac1a1cbf526f64f6",
+    "pixel/WS/poses/mark+start.txt": "ddfed28b070c8e048d56ce52bf86835dd84e3572509f42719d03a6d2b8404a91"
+  },
+  "renderer_sha256": {
+    "../../tools/systemart-pixel.py": "e85b6f914a17cae081ac74118d814db9e542465ac92cab6a335817b1c074657a"
+  },
+  "atlas": "WS.png",
+  "still": "WS-still.png",
+  "atlas_sha256": "a6a67f91a21b7e6ff80db2e311d5c06a3d6b0ef21cc36f06e32efc8a8ea58d79",
+  "still_sha256": "f2d78234d4dbb8b77dea1fc3d9734d530db43a7e92b451f32d9f2e3d212f06be"
+}

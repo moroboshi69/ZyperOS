@@ -1,6 +1,8 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* The Flash Drive page on the panel: see panel.h. */
 #include "panel.h"
+#include "device.h"
+#include "drmcard.h"
 
 #include <fcntl.h>
 #include <string.h>
@@ -52,9 +54,10 @@ bool panel_open(const uint32_t *page, int w, int h)
 	drmModeConnector *conn = NULL;
 	drmModeModeInfo mode;
 	uint32_t crtc;
-	int i;
+	int i, way;
 
-	if ((P.fd = open("/dev/dri/card0", O_RDWR | O_CLOEXEC)) < 0) return false;
+	/* The display's card, not always card0 (drmcard.h) */
+	if ((P.fd = drmcard_open(O_RDWR | O_CLOEXEC, NULL, 0)) < 0) return false;
 	if (!(res = drmModeGetResources(P.fd))) goto fail;
 	for (i = 0; i < res->count_connectors; i++) {
 		conn = drmModeGetConnector(P.fd, res->connectors[i]);
@@ -69,9 +72,8 @@ bool panel_open(const uint32_t *page, int w, int h)
 	P.ph = mode.vdisplay;
 	P.w = w;
 	P.h = h;
-	if (P.pw == h && P.ph == w) P.turned = true;
-	else if (P.pw == w && P.ph == h) P.turned = false;
-	else goto fail;
+	if ((way = panel_way(P.pw, P.ph, w, h, DEV_TURNED)) < 0) goto fail;
+	P.turned = way == 1;
 	{
 		struct drm_mode_create_dumb c = { .width = P.pw, .height = P.ph, .bpp = 32 };
 		struct drm_mode_map_dumb m = { 0 };

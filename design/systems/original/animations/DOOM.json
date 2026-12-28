@@ -1,0 +1,57 @@
+{
+  "key": "DOOM",
+  "name": "Doom",
+  "description": "The title kicks back and returns",
+  "cell": 256,
+  "cols": 2,
+  "rows": 1,
+  "unique": 2,
+  "duration_ms": 800,
+  "kind": "system",
+  "static": false,
+  "expected_poses": 2,
+  "pixel": true,
+  "grid": 256,
+  "motion_bounds": [
+    16,
+    75,
+    222,
+    124
+  ],
+  "frames": [
+    {
+      "tile": 0,
+      "ms": 400
+    },
+    {
+      "tile": 1,
+      "ms": 400
+    }
+  ],
+  "still_time_ms": 0,
+  "decoded_atlas_bytes": 524288,
+  "inputs": [
+    "pixel/DOOM/palette.txt",
+    "pixel/DOOM/case.txt",
+    "pixel/DOOM/scene.json",
+    "pixel/DOOM/poses/move.txt",
+    "pixel/DOOM/poses/rest.txt"
+  ],
+  "renderers": [
+    "../../tools/systemart-pixel.py"
+  ],
+  "input_sha256": {
+    "pixel/DOOM/palette.txt": "c81dcff1a805373e26e9c3250589282888ef68f182176f02faca705f1a4ebd3c",
+    "pixel/DOOM/case.txt": "1d7c93ad3c35ffec5fcd14d237a11bae35eb11a314b7944b750215d9583e2aaa",
+    "pixel/DOOM/scene.json": "9785bc6f9749662313b0ee54c63017ac04da8c044fd2bfa4afd21b88c088457c",
+    "pixel/DOOM/poses/move.txt": "01e6f34a9812280ae15fb3ad20fc29caafa1aab0a0683d4c1137e0107bd99439",
+    "pixel/DOOM/poses/rest.txt": "6cc389336c545aed8eca6705ef70459049b2f622415e3b7ffc6ba7aef55000d7"
+  },
+  "renderer_sha256": {
+    "../../tools/systemart-pixel.py": "e85b6f914a17cae081ac74118d814db9e542465ac92cab6a335817b1c074657a"
+  },
+  "atlas": "DOOM.png",
+  "still": "DOOM-still.png",
+  "atlas_sha256": "bd42edb9c67f7b49b432d968cc74128d738f9b118f274f816b2ae8510e50fa90",
+  "still_sha256": "9b41912edf34ad2788bd5d5d97b4d6a7f0ad5c56041a15d3cc8929cddced95b8"
+}

@@ -206,13 +206,7 @@ def shelf(w):
 
 def to_row(w, row):
     """MENU from the shelf, R1 to Connections, Down to `row`: True there"""
-    if not w.step('menu', None, then=lambda: w.state().get('screen', '') not in ('', 'systems', 'games')):
-        return False
-    for _ in range(8):
-        if w.at('Connections'):
-            break
-        w.step('r1', None, then=lambda: True)
-    return w.at('Connections') and w.to('down', row, 'Connections', most=16)
+    return w.leaves('menu') and w.tab('Connections') and w.to('down', row, 'Connections', most=16)
 
 
 def asked(s, after):
@@ -249,6 +243,29 @@ def computer_walk(binary, tmp, base):
                   f'{name}: A on Web Portal: File Transfer opens over the cable')
             w.press('b')
             check(dw.until(lambda: s.said(r'xfer: closed', m)), f'{name}: B closes it')
+    finally:
+        s.stop()
+
+
+def menu_walk(binary, tmp, base):
+    """A computer plugged in while MENU is open: MENU closes back to the
+    shelf and Computer Connected stays up until it is answered"""
+    s = Start(binary, tmp, base, 'menu', 'none', 'usbdrive usbdrive-hold')
+    name = 'a computer plugged in with MENU open'
+    print(f'{name}:')
+    try:
+        w = s.walk
+        check(w.up() and dw.until(lambda: shelf(w)), f'{name}: the shelf, nothing asked')
+        check(to_row(w, HEADING), f'{name}: MENU > Connections')
+        m = s.mark()
+        put(s.root / 'peer', 'computer\n')
+        check(dw.until(lambda: s.said(r'with a menu open: back to the shelf to ask', m)),
+              f'{name}: MENU closes back to the shelf')
+        # Either the question comes to rest, or it is answered by itself
+        dw.until(lambda: w.at('Computer Connected') or s.said(r'charging only', m))
+        check(w.at('Computer Connected') and not s.said(r'charging only', m),
+              f'{name}: Computer Connected is up, nothing answered ({w.state().get("screen")!r})')
+        check(w.step('b', None, then=lambda: shelf(w)), f'{name}: B, Charge Only, back to the shelf')
     finally:
         s.stop()
 
@@ -347,7 +364,7 @@ def r36s_walk(binary, tmp, base, device='r36s', label='the R36S'):
               f'{name}: the computer\'s network up: the way in, and not asked again')
         w.press('b')
         check(dw.until(lambda: s.said(r'xfer: closed', m)) and dw.until(lambda: not request.exists()) and
-              s.said(r'usb: the port let go', m),
+              dw.until(lambda: s.said(r'usb: the port let go', m)),
               f'{name}: B closes File Transfer and lets the port go (usbrole\'s request gone)')
         check(dw.until(back), f'{name}: back to MENU > Connections, the cursor on its row')
 
@@ -399,6 +416,7 @@ def main():
         base = tmp / 'base'
         desk.make_card(base, 'pixel2', False)
         computer_walk(binary, tmp, base)
+        menu_walk(binary, tmp, base)
         plain_walk(binary, tmp, base, 'nodrive', 'a computer on the cable, no usbdrive in the image',
                    'computer', 'hostapd', True)
         # The Pixel 2's row is the cable's whenever its port is not a host
@@ -411,7 +429,8 @@ def main():
         # port, so the same walk (their profiles once said nothing of the
         # port, and File Transfer never held it for a computer)
         for device, label in (('r36s', 'the R36S'), ('r36splus', 'the R36S Plus'), ('r36h', 'the R36H'),
-                              ('rgb20s', 'the Powkiddy RGB20S')):
+                              ('rgb20s', 'the Powkiddy RGB20S'), ('r46h', 'the R46H'), ('r36hpromax', 'the R36H Pro Max'),
+                              ('r36ultrax', 'the R36 Ultra X')):
             base_dev = tmp / f'base-{device}'
             desk.make_card(base_dev, device, False)
             r36s_walk(binary, tmp, base_dev, device, label)

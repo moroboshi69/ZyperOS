@@ -13,8 +13,11 @@ ROCKNIX leaves one: roms/gba with two games of its own and one the system
 card has too, and roms/gbc, a system the system card has no game for.
 Then:
   - the card in at the start: the question over the home, "A second card is
-    in TF2", the cursor on Add Its Games; A: "3 games joined from the second
-    card", and the home has the Game Boy Color, the second card's alone;
+    in TF2", the cursor on Add Its Games, nothing written on the card yet; A:
+    "3 games joined from the second card", Spotlight's and fseventsd's marks
+    at its top (src/macfiles.h), and the home has the Game Boy Color, the
+    second card's alone; a Mac's files on it (._ twins, .DS_Store, its
+    Spotlight index, a __MACOSX folder) none of its games;
   - on the GBA shelf, the second card's games, named as its gamelist.xml
     names them; X on one: the details' Card row says Second Card; the game
     on both cards is there once;
@@ -26,6 +29,17 @@ Then:
     card in at the start never got;
   - the state file "repairing" (the repair Storage asks for): its games
     grey, nothing said; mounted again: read again, nothing said;
+  - the next start with the same card: the listing the last one kept on the
+    system card (src/card2lib.h) on the shelves right after the first frame,
+    the card read again behind it, and nothing written when it is the same;
+  - no game on the system card, all of them on the second: "Checking" and
+    "Reading the second card" with the games found, never "No games yet"
+    before the card is read; the next start with its games on the first
+    frame, on the shelf the last one left; a game deleted on a computer
+    since: "couldn't start it", no save, no play time; a power-off's game
+    gone back into; the card out, another card, a changed systems.cfg, and a
+    system card that takes no file; Downloads opened meanwhile; and with
+    cardslot gone, "No games yet";
   - a start with the card out: no Game Boy Color on the home, the GBA shelf
     without the second card's games, no question;
   - a start with the card in: "Second card ready: 3 games joined", asked no
@@ -37,11 +51,16 @@ Then:
     no card in, nothing starts and the record stays for the next start; a
     game on neither card: its record cleared once the card's games join;
   - another card (a new serial), Not Now: "Not now: Storage can add it
-    later", none of its games, and no question at the next start;
+    later", none of its games, and no question at the next start; nothing
+    written on it, no mark at its top, its games not used;
   - a card with an OpenBOR game (run as a program: a port's request), and
     one with a PICO-8 cart, each joined, then the game a FIFO and the cart a
     link to the system card, as an ext4 card can have them: A on each is
     refused, "couldn't start it", before any way it starts;
+  - a card with a port beside its folder (PortMaster's layout, its
+    port.json there) and PortMaster's script another system left: the port
+    joins the Ports shelf and the script does not; Delete Game on it asks,
+    its folders found on its own card; A starts its script there;
   - as the Pixel 2, whose profile has one slot, with the same card in the
     same state: nothing of it at all;
   - as the R36S on a system older than its ZyperOS folder, whose "has" line
@@ -60,6 +79,7 @@ import importlib.machinery
 import importlib.util
 import os
 import shutil
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -68,6 +88,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tools'))
 import deskwalk as dw  # noqa: E402
+import fakediatom  # noqa: E402
 
 ASK = 'A second card is in TF2'
 # The line for a card put in while the handheld runs, its first line as the
@@ -150,6 +171,16 @@ def shelf_games(w):
     return seen
 
 
+def played(card):
+    """The play sessions written for this card's games (src/stats.h)"""
+    out = []
+    for f in (card / 'shared').rglob('library.db'):
+        db = sqlite3.connect(f)
+        out += [k for k, in db.execute("select key from settings where key like 'sess.%'")]
+        db.close()
+    return out
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--binary', default=str(ROOT / 'build-native/zyperos'))
@@ -160,11 +191,12 @@ def main():
         return 1
     desk = module('desk', ROOT / 'tools/desk')
     rs = module('readme_shots', ROOT / 'tools/readme-shots.py')
+    storage = module('storage_walk', ROOT / 'tools/storage-walk-check.py')
     tmp = Path(tempfile.mkdtemp(prefix='zyperos-card2-'))
-    starts = []
+    starts, fifos = [], []
 
-    def start(device, name):
-        s = Start(binary, env, tmp, device, name)
+    def start(device, name, other=None):
+        s = Start(binary, other or env, tmp, device, name)
         starts.append(s)
         return s
 
@@ -179,6 +211,17 @@ def main():
         for g in MINE + [both]:
             (c2 / 'roms/gba' / g).write_bytes(b'\0' * 4096)
         (c2 / 'roms/gbc/Tidepool (USA).gbc').write_bytes(b'\0' * 4096)
+        # A Mac had it: its twins, Finder's .DS_Store, Spotlight's index and
+        # a zip's __MACOSX, none of them a game (src/macfiles.h)
+        for g in MINE:
+            (c2 / 'roms/gba' / ('._' + g)).write_bytes(b'\0' * 4096)
+        (c2 / 'roms/gba/.DS_Store').write_bytes(b'\0' * 64)
+        (c2 / 'roms/gba/__MACOSX').mkdir()
+        (c2 / 'roms/gba/__MACOSX' / ('._' + MINE[0])).write_bytes(b'\0' * 4096)
+        (c2 / 'roms/gba/__MACOSX/Extra (USA).gba').write_bytes(b'\0' * 4096)
+        (c2 / '.Spotlight-V100/Store-V2').mkdir(parents=True)
+        (c2 / '.Spotlight-V100/Store-V2/Game (USA).gba').write_bytes(b'\0' * 4096)
+        marks = (c2 / '.metadata_never_index', c2 / '.fseventsd/no_log')
         # ROCKNIX's names for its games, in its gamelist.xml
         (c2 / 'roms/gba/gamelist.xml').write_text(
             '<?xml version="1.0"?>\n<gameList>\n  <game>\n    <path>./Moss Garden (World).gba</path>\n'
@@ -187,6 +230,11 @@ def main():
         env = desk.card_env(card, None)
         (tmp / 'system').write_text('has cardslot\n')
         (tmp / 'system-old').write_text('has usbdrive hostapd\n')
+        # The launcher's flags (a port's request, its way back) in the
+        # walk's folder, never the computer's /tmp
+        (tmp / 'flags').mkdir()
+        env.update(ZYPEROS_FLAG_DIR=str(tmp / 'flags'), ZYPEROS_DIATOM_SOCKET=str(tmp / 'd.sock'),
+                   ZYPEROS_DIATOM_PIDFILE=str(tmp / 'd.pid'))
         env.update(ZYPEROS_CARDSLOT_STATE=str(state), ZYPEROS_CARD2=str(c2),
                    ZYPEROS_SYSTEM_FILE=str(tmp / 'system'))
         env.pop('ZYPEROS_CARDSLOT_CTL', None)
@@ -197,9 +245,13 @@ def main():
         w = s.walk
         check(w.up() and dw.until(lambda: w.at(ASK), 20), f'the question over the home: "{ASK}"')
         check(w.at(ASK, 'Add Its Games'), 'its cursor on Add Its Games')
+        check(not any(m.exists() for m in marks), 'asked, not answered: nothing written on the card')
         w.press('a')
         check(drawn(w, '3 games joined from the second card'),
-              '"3 games joined from the second card": two GBA games and the Game Boy Color\'s')
+              '"3 games joined from the second card": two GBA games and the Game Boy Color\'s, '
+              'none of a Mac\'s files')
+        check(all(m.is_file() for m in marks),
+              'its games joined: .metadata_never_index and .fseventsd/no_log at its top')
         check(not any(PUT_IN in d for d in w.drawn()), 'in at the start: no "Next time, put it in..."')
         check(dw.until(lambda: w.at('systems'), 10) and home_has(w, 'GBC'),
               'the home has the Game Boy Color, the second card\'s alone')
@@ -261,6 +313,106 @@ def main():
         check(ASK not in w.drawn(), 'asked once: no question')
         s.stop()
 
+        print('the next start with the same card: the listing kept (src/card2lib.h):')
+        # The file beside the saved library stands in the walk's own folder;
+        # the state's seq is cardslot's count, from 1 again at each power-on
+        keep = tmp / 'kept-listing'
+        env['ZYPEROS_CARD2_KEEP'] = str(keep)
+        kept_at = mounted(SERIAL).replace('seq 1', 'seq 7')
+        dw.write_whole(state, kept_at)
+        s = start('r36s', 'keep-first')
+        w = s.walk
+        check(w.up() and drawn(w, 'Second card ready: 3 games joined') and dw.until(keep.exists, 10),
+              'a start with nothing kept: the card read, and its listing kept')
+        check('games kept from the last start' not in s.log.read_text(errors='replace'), 'nothing kept used')
+        s.stop()
+        written = keep.stat().st_mtime_ns
+        s = start('r36s', 'keep-again')
+        w = s.walk
+        log = lambda: s.log.read_text(errors='replace')
+        check(w.up() and dw.until(lambda: 'card2: 3 games kept from the last start' in log(), 10),
+              'the next start, the same card: the kept games on the shelves at once')
+        check(0 <= log().find('boot: first frame') < log().find('games kept from the last start'),
+              'after the first frame, which the system card\'s own games are on')
+        check(drawn(w, 'Second card ready: 3 games joined') and ASK not in w.drawn(),
+              '"Second card ready: 3 games joined" as a read says it, and no question')
+        check(dw.until(lambda: 'card2: the kept listing checked, 3 games on the shelves' in log(), 10) and
+              'kept listing differs' not in log(), 'the card read again behind them: the same, nothing moved')
+        check(keep.stat().st_mtime_ns == written, 'and nothing written on the system card')
+        check(home_has(w, 'GBC') and home_has(w, 'GBA') and w.step('a', 'games'), 'the GBA shelf')
+        games = shelf_games(w)
+        check(all(any(g.split(' (')[0] in (x or '') for x in games) for g in MINE) and
+              sum(1 for x in games if (x or '').startswith(both.split(' (')[0])) == 1,
+              f'its two games, the game on both cards there once ({games})')
+        s.stop()
+        away = tmp / 'away.gba'
+        (c2 / 'roms/gba' / MINE[0]).rename(away)
+        s = start('r36s', 'keep-moved')
+        w = s.walk
+        check(w.up() and dw.until(lambda: 'card2: 3 games kept from the last start' in log(), 10) and
+              dw.until(lambda: 'kept listing differs' in log(), 10) and
+              dw.until(lambda: 'card2: the kept listing checked, 2 games on the shelves' in log(), 10),
+              'a game gone from the card meanwhile: the kept listing shown, then the card as it is')
+        check(home_has(w, 'GBA') and w.step('a', 'games') and
+              not any('Lumen Drift' in (x or '') for x in shelf_games(w)), 'the gone game not on the shelf')
+        check(dw.until(lambda: keep.stat().st_mtime_ns != written, 10), 'the card as it is kept for the next start')
+        s.stop()
+        away.rename(c2 / 'roms/gba' / MINE[0])
+        dw.write_whole(state, mounted(SERIAL).replace('seq 1', 'seq 8'))
+        s = start('r36s', 'keep-power')
+        w = s.walk
+        check(w.up() and dw.until(lambda: 'card2: 2 games kept from the last start' in log(), 10) and
+              dw.until(lambda: 'card2: the kept listing checked, 3 games on the shelves' in log(), 10),
+              'after a power-off, another count of cardslot\'s: the same card, its listing used, '
+              'and a game put on it meanwhile joined')
+        s.stop()
+        print('the card out, back and mended, its games as they were: nothing written again:')
+        dw.write_whole(state, mounted(SERIAL).replace('seq 1', 'seq 9'))
+        s = start('r36s', 'keep-equal')
+        w = s.walk
+        check(w.up() and dw.until(lambda: 'card2: the kept listing checked, 3 games' in log(), 10), 'the card ready')
+        written = keep.stat().st_mtime_ns
+        dw.write_whole(state, 'seq 10\nstate absent\nslot TF2\ndisk mmcblk1\n')
+        check(drawn(w, 'Second card out') and keep.exists(), 'the card out: its listing stays for a start with it in')
+        dw.write_whole(state, mounted(SERIAL).replace('seq 1', 'seq 11'))
+        check(drawn(w, 'Second card back: its games are in'), 'the same games back')
+        dw.write_whole(state, mounted(SERIAL).replace('seq 1', 'seq 12').replace('state mounted', 'state repairing'))
+        check(dw.until(lambda: 'repair begun' in log(), 10), 'the card being repaired')
+        dw.write_whole(state, mounted(SERIAL).replace('seq 1', 'seq 13'))
+        check(dw.until(lambda: 'card2: read again,' in log(), 10) and keep.stat().st_mtime_ns == written,
+              'the same games reread, and the file as it was')
+        s.stop()
+
+        print('Delete Game while the kept listing is being verified:')
+        gate = tmp / 'read-gate'
+        os.mkfifo(gate)
+        env['ZYPEROS_CARD2_READ_GATE'] = str(gate)
+        s = start('r36s', 'keep-delete')
+        w = s.walk
+        check(w.up() and dw.until(lambda: '3 games kept from the last start' in log() and
+                                   'read waiting for the walk' in log(), 10),
+              'the kept games shown, the old read held after it has seen the files')
+        game = c2 / 'roms/gba' / MINE[0]
+        check(home_has(w, 'GBA') and w.step('a', 'games') and w.to('right', 'Lumen Drift', 'games', most=40) and
+              w.step('x', 'Lumen Drift') and w.to('down', 'Delete Game', most=24) and
+              w.step('a', 'Delete Game', 'Cancel') and w.step('right', 'Delete Game', 'Delete') and
+              w.press('a') and dw.until(lambda: not game.exists(), 10),
+              'Delete Game changes the shelf while the old result is waiting')
+
+        def release_read():
+            with os.fdopen(os.open(gate, os.O_WRONLY | os.O_NONBLOCK), 'w') as release:
+                release.write('x')
+            return True
+
+        check(dw.until(release_read, 10) and dw.until(lambda: 'shelf changed during the read' in log(), 10) and
+              dw.until(lambda: 'card2: the kept listing checked, 2 games on the shelves' in log(), 10),
+              'the old read discarded, the new read joined after the edit')
+        check('card2: the kept listing checked, 3 games on the shelves' not in log(), 'the old read never joined')
+        s.stop()
+        env.pop('ZYPEROS_CARD2_READ_GATE', None)
+        game.write_bytes(b'\0' * 4096)
+        env.pop('ZYPEROS_CARD2_KEEP', None)
+
         print('a start with the card in, the place left on its own shelf:')
         # The power-off left the home on the Game Boy Color, a shelf the
         # second card's games alone make, so it is not on the home until
@@ -299,8 +451,7 @@ def main():
         # card is read seconds after the home on a handheld (cardslot's
         # "checking", then mounted), and the start goes back into it then
         diatom = card / 'ZyperOS/diatom'
-        diatom.write_text('#!/bin/sh\nprintf "%s\\n" "$@" -- >> "$(dirname "$0")/diatom-args.txt"\nexit 0\n')
-        diatom.chmod(0o755)
+        fakediatom.install(diatom.parent)
         args = card / 'ZyperOS/diatom-args.txt'
         playing = card / 'ZyperOS/.playing'
         auto = card / 'shared/.zyperos/gbc/Tidepool (USA).gbc.auto.state'
@@ -323,7 +474,12 @@ def main():
         dw.write_whole(state, again)
         tidepool = str(c2 / 'roms/gbc/Tidepool (USA).gbc')
         check(dw.until(lambda: roms() == [tidepool], 20),
-              f'its games joined: back into Tidepool from the second card ({roms()})')
+              f'its shelf read: back into Tidepool from the second card ({roms()})')
+        check(drawn(w, 'Second card ready: 3 games joined'), 'after the game: the rest of its games joined')
+        said = s.log.read_text(errors='replace')
+        first, back, rest = (said.find(t) for t in ('card2: 1 games read', 'launch: ', 'card2: 3 games read'))
+        check(0 <= first < back < rest,
+              'the game started on its own shelf\'s read, the other shelves read after it')
         s.stop()
 
         # The second card not in at this start: the record is kept, for the
@@ -354,7 +510,194 @@ def main():
         diatom.unlink()
         dw.write_whole(state, mounted(SERIAL))
 
+        print('no game on the system card, all of them on the second (its own system card, src/emptyhome.h):')
+        bare, ctl = tmp / 'bare', tmp / 'cardslot-ctl'
+        rs.card_dirs(bare)
+        desk.card_sounds(bare)
+        fakediatom.install(bare / 'ZyperOS')
+        bare_keep = tmp / 'bare-kept'
+        alone = dict(env, **{k: v for k, v in desk.card_env(bare, None).items() if k.startswith('ZYPEROS_')})
+        alone.update(ZYPEROS_CARD2_KEEP=str(bare_keep), ZYPEROS_CARDSLOT_CTL=str(ctl),
+                     ZYPEROS_CARD2_READ_GATE=str(gate), ZYPEROS_DIATOM_SOCKET=str(tmp / 'd2.sock'),
+                     ZYPEROS_DIATOM_PIDFILE=str(tmp / 'd2.pid'))
+        subprocess.run([str(binary), '--set', 'tour.done=1'], env=alone, check=True, stdout=subprocess.DEVNULL)
+        none_yet, reading, looking = 'No games yet', 'Reading the second card', 'Checking the second card'
+        held = lambda: 'read waiting for the walk' in log()
+        # cardslot there and listening: what it is doing with a card is under way
+        slot = storage.Fifo(ctl)
+        fifos.append(slot)
+
+        dw.write_whole(state, checking)
+        s = start('r36s', 'alone-first', alone)
+        w = s.walk
+        check(w.up() and drawn(w, looking), f'the card being checked: "{looking}"')
+        for key in ('a', 'y'):
+            w.press(key)
+        dw.write_whole(state, again)
+        check(drawn(w, reading) and dw.until(held, 10), f'mounted, its games being read: "{reading}"')
+        check(drawn(w, '4 games found'), 'and how many it has found: "4 games found"')
+        check(none_yet not in w.drawn(), f'"{none_yet}" never said, and A and Y did nothing')
+        check(dw.until(release_read, 10) and dw.until(lambda: w.at(ASK), 20) and none_yet not in w.drawn(),
+              'read: the question, the page behind it as it was')
+        w.press('a')
+        check(drawn(w, '4 games joined from the second card') and dw.until(bare_keep.exists, 10),
+              'its four games joined, and kept for the next start')
+        s.stop()
+
+        written = bare_keep.stat().st_mtime_ns
+        dw.write_whole(state, mounted(SERIAL))
+        (bare / 'ZyperOS/.last').write_text('GBC\nTidepool (USA).gbc\n\n')
+        s = start('r36s', 'alone-next', alone)
+        w = s.walk
+        check(w.up('systems') and dw.until(held, 10), 'the next start, the read of the card held')
+        kept, frame = (log().find(t) for t in ('card2: 4 games kept from the last start', 'boot: first frame'))
+        check(0 <= kept < frame, 'its games there before the first frame')
+        check(w.at('systems', 'GBC'), 'on the shelf the last start left, though the home had none before they joined')
+        check(home_has(w, 'GBC') and home_has(w, 'GBA'), 'both systems on the home')
+        check(none_yet not in w.drawn() and reading not in w.drawn(), f'neither "{none_yet}" nor "{reading}" said')
+        check(dw.until(release_read, 10) and
+              dw.until(lambda: 'card2: the kept listing checked, 4 games on the shelves' in log(), 10) and
+              bare_keep.stat().st_mtime_ns == written, 'the card read behind them: the same, nothing written')
+        s.stop()
+
+        # every handheld's card has the script that runs your PICO-8, so Splore's
+        # entry is on its shelf, which is no game: the home is as empty
+        script = bare / 'ZyperOS/pico8/PICO-8.sh'
+        script.parent.mkdir()
+        (bare / 'ZyperOS/.last').write_text('GBC\nTidepool (USA).gbc\n\n')
+        shutil.copyfile(ROOT / 'sd/zyperos/PICO-8.sh', script)
+        s = start('r36s', 'alone-splore', alone)
+        w = s.walk
+        check(w.up('systems') and dw.until(held, 10), 'the same with Splore\'s entry on the PICO-8 shelf')
+        kept, frame = (log().find(t) for t in ('card2: 4 games kept from the last start', 'boot: first frame'))
+        check(0 <= kept < frame and w.at('systems', 'GBC') and none_yet not in w.drawn(),
+              'its games there before the first frame, on the shelf the last start left')
+        check(dw.until(release_read, 10) and
+              dw.until(lambda: 'card2: the kept listing checked, 4 games on the shelves' in log(), 10), 'and read behind them')
+        s.stop()
+        shutil.rmtree(script.parent)
+
+        print('  a game deleted on a computer since, started before the card is read again:')
+        tide = c2 / 'roms/gbc/Tidepool (USA).gbc'
+        tide.rename(away)
+        files = lambda: sorted(str(f.relative_to(bare)) for f in bare.rglob('*')
+                               if f.is_file() and ('Saves' in f.parts or f.suffix in ('.srm', '.state')))
+        before = files()
+        s = start('r36s', 'alone-gone', alone)
+        w = s.walk
+        check(w.up('systems') and dw.until(held, 10) and home_has(w, 'GBC') and w.step('a', 'games', 'Tidepool'),
+              'on its shelf from the kept listing')
+        w.press('a')
+        check(drawn(w, "couldn't start it"), 'A on it: "couldn\'t start it"')
+        check(not fakediatom.games(bare / 'ZyperOS') and not (bare / 'ZyperOS/.playing').exists() and
+              files() == before, 'nothing started, no save and no game left to go back into')
+        check(dw.until(release_read, 10) and dw.until(lambda: 'card2: ' in log() and '3 games on the shelves' in log(), 10),
+              'the card read: its three games')
+        s.stop()
+        rows = played(bare)
+        check(not rows, f'and no play time written for it ({rows})')
+        away.rename(tide)
+
+        print('  a power-off in a game of the second card:')
+        auto = bare / 'shared/.zyperos/gbc/Tidepool (USA).gbc.auto.state'
+        auto.parent.mkdir(parents=True, exist_ok=True)
+        auto.write_bytes(b'state')
+        alone.pop('ZYPEROS_CARD2_READ_GATE')
+        s = start('r36s', 'alone-whole', alone)
+        check(s.walk.up('systems') and dw.until(lambda: 'kept listing checked, 4 games' in log(), 10),
+              'the game back on the card: kept again')
+        dw.until(lambda: b'Tidepool' in bare_keep.read_bytes(), 10)
+        s.stop()
+        (bare / 'ZyperOS/.playing').write_text('GBC\nTidepool (USA).gbc\noff\n')
+        s = start('r36s', 'alone-resume', alone)
+        w = s.walk
+        check(dw.until(lambda: [g.get('--rom') for g in fakediatom.games(bare / 'ZyperOS')] == [str(tide)], 20),
+              'the next start: back into it')
+        kept, launch = (log().find(t) for t in ('games kept from the last start', 'launch: '))
+        check(0 <= kept < launch and 'games read in' not in log()[:launch], 'from the kept listing, before any read of the card')
+        check(dw.until(lambda: 'card2: the kept listing checked, 4 games' in log(), 20), 'the card read after the game')
+        s.stop()
+        # and with nothing kept, the card mounted after the home: the same
+        bare_keep.unlink()
+        (bare / 'ZyperOS/diatom-args.txt').unlink()
+        (bare / 'ZyperOS/.playing').write_text('GBC\nTidepool (USA).gbc\noff\n')
+        dw.write_whole(state, checking)
+        s = start('r36s', 'alone-resume-read', alone)
+        w = s.walk
+        check(w.up() and drawn(w, looking) and not fakediatom.games(bare / 'ZyperOS'), 'nothing kept, the card being checked')
+        dw.write_whole(state, again)
+        check(dw.until(lambda: [g.get('--rom') for g in fakediatom.games(bare / 'ZyperOS')] == [str(tide)], 20),
+              'mounted and read: back into it from the empty home')
+        check(dw.until(lambda: 'card2: ready, 4 games' in log(), 20) and dw.until(bare_keep.exists, 10), 'and the rest after it')
+        s.stop()
+        auto.unlink()
+        dw.write_whole(state, mounted(SERIAL))
+
+        print('  what is kept is not this card\'s, or cannot be kept:')
+        dw.write_whole(state, 'seq 1\nstate absent\nslot TF2\ndisk mmcblk1\n')
+        s = start('r36s', 'alone-out', alone)
+        w = s.walk
+        check(w.up() and drawn(w, none_yet), f'the card taken out while it was off: "{none_yet}"')
+        check('games kept' not in log() and reading not in w.drawn(), 'and none of its shelves')
+        s.stop()
+        dw.write_whole(state, mounted('6666-EEEE'))
+        s = start('r36s', 'alone-other', alone)
+        w = s.walk
+        check(w.up() and dw.until(lambda: w.at(ASK), 20) and 'games kept' not in log() and none_yet not in w.drawn(),
+              'another card: nothing kept of the last one used, the question')
+        w.press('b')
+        check(drawn(w, none_yet), f'B, Not Now: "{none_yet}"')
+        s.stop()
+        dw.write_whole(state, mounted(SERIAL))
+        with open(bare / 'ZyperOS/systems.cfg', 'a') as f:
+            f.write('\n# changed\n')
+        alone['ZYPEROS_CARD2_READ_GATE'] = str(gate)
+        s = start('r36s', 'alone-systems', alone)
+        w = s.walk
+        check(w.up() and drawn(w, reading) and drawn(w, '4 games found') and 'games kept' not in log() and
+              none_yet not in w.drawn(), 'a changed systems.cfg: the card read first, with the page that says so')
+        check(dw.until(release_read, 10) and drawn(w, 'Second card ready: 4 games joined'), 'then its games')
+        s.stop()
+        (tmp / 'no-folder').write_text('')
+        alone['ZYPEROS_CARD2_KEEP'] = str(tmp / 'no-folder/kept')
+        alone.pop('ZYPEROS_CARD2_READ_GATE')
+        s = start('r36s', 'alone-full', alone)
+        w = s.walk
+        check(w.up() and drawn(w, 'Second card ready: 4 games joined') and
+              dw.until(lambda: 'could not be kept for the next start' in log(), 10),
+              'a system card that takes no file: its games as today, one line in the log')
+        check(w.at('systems') and home_has(w, 'GBC'), 'and nothing said on the screen')
+        s.stop()
+
+        print('  MENU > Downloads while the card is read:')
+        alone['ZYPEROS_CARD2_KEEP'] = ''
+        dw.write_whole(state, checking)
+        s = start('r36s', 'alone-downloads', alone)
+        w = s.walk
+        check(w.up() and drawn(w, looking) and w.step('menu', 'Games') and w.to('down', 'Downloads', 'Games') and
+              w.step('a', 'Downloads'), 'its page, the card being checked')
+        dw.write_whole(state, again)
+        check(dw.until(lambda: 'card2: ready, 4 games on the shelves' in log(), 20) and w.at('Downloads'),
+              'its games joined with the page up')
+        check(w.to('down', 'Covers', 'Downloads'), 'and the page has its rows')
+        check(none_yet not in w.drawn() and 'Add games to the card first.' not in w.drawn(),
+              f'"{none_yet}" and "Add games to the card first." never said')
+        s.stop()
+
+        print('  cardslot not running:')
+        slot.close()
+        fifos.remove(slot)
+        dw.write_whole(state, checking)
+        s = start('r36s', 'alone-dead', alone)
+        w = s.walk
+        check(w.up() and drawn(w, none_yet) and looking not in w.drawn(), f'nothing is coming: "{none_yet}"')
+        s.stop()
+        dw.write_whole(state, mounted(SERIAL))
+
         print('another card, Not Now:')
+        for m in marks:
+            m.unlink()
+        (c2 / '.fseventsd').rmdir()
         dw.write_whole(state, mounted(OTHER))
         s = start('r36s', 'other')
         w = s.walk
@@ -368,6 +711,8 @@ def main():
         check(w.up('systems') and dw.until(lambda: 'its games not used' in s.log.read_text(errors='replace')) and
               not w.at(ASK) and ASK not in w.drawn(), 'the next start: not asked again, its games not used')
         s.stop()
+        check(not any(m.exists() for m in marks) and not (c2 / '.fseventsd').exists(),
+              'its games not used: no mark written on it, as on any card kept for another system')
 
         print('a card joined, then its game a FIFO; another, then its cart a link:')
         cases = (('3333-CCCC', 'OpenBOR', 'OPENBOR', 'Brawl (World).pak', 'fifo'),
@@ -399,6 +744,36 @@ def main():
             game.unlink()
             game.parent.rmdir()
 
+        print('a card with a port beside its folder, and PortMaster\'s script another system left:')
+        ports = c2 / 'roms' / 'ports'
+        ports.mkdir()
+        shutil.copy(ROOT / 'tools/fixtures/ports/Star Farm.sh', ports)
+        shutil.copytree(ROOT / 'tools/fixtures/ports/starfarm', ports / 'starfarm')
+        (ports / 'PortMaster.sh').write_text('#!/bin/bash\n')
+        dw.write_whole(state, mounted('8888-FFFF'))
+        s = start('r36s', 'port')
+        w = s.walk
+        check(w.up() and dw.until(lambda: w.at(ASK), 20), 'the question for the card with a port')
+        w.press('a')
+        check(drawn(w, '4 games joined from the second card'),
+              '"4 games joined": its three and its port, not PortMaster\'s script')
+        check(dw.until(lambda: w.at('systems'), 10) and home_has(w, 'PRT') and w.step('a', 'games') and
+              w.to('right', 'Star Farm', 'games', most=40), 'on the Ports shelf, its port Star Farm')
+        check(w.step('x', 'Star Farm') and drawn(w, 'Second Card'), 'X: the Card row says Second Card')
+        check(w.to('down', 'Delete Game', most=24) and w.step('a', 'Delete Game', 'Cancel'),
+              'Delete Game asks: its folders found on the second card, by its port.json there')
+        check(w.step('b', 'Star Farm') and w.step('b', 'games', 'Star Farm'), 'Cancel, and back on the shelf')
+        w.press('a')
+        want = f'port: {ports / "Star Farm.sh"}'
+        check(dw.until(lambda: want in s.log.read_text(errors='replace'), 10),
+              'A: the port starts from its script on the second card')
+        s.stop()
+        shutil.rmtree(ports)
+        # The port never ran: no way back into its shelf for the next start
+        for f in (tmp / 'flags').iterdir():
+            f.unlink()
+        (card / 'ZyperOS/.last').unlink(missing_ok=True)
+
         print('as the pixel2, one slot, the same card in:')
         dw.write_whole(state, mounted('5555-AAAA'))
         s = start('pixel2', 'pixel2')
@@ -418,6 +793,8 @@ def main():
     finally:
         for s in starts:
             s.stop()
+        for f in fifos:
+            f.close()
         if not fails:
             shutil.rmtree(tmp, ignore_errors=True)
     if fails:

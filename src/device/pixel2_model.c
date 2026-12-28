@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* The GKD Pixel 2's 3D drawing as data (src/device/td_model.h), in the
- * millimetres tools/build-pixel2-model.py builds the landing page's model
+ * millimetres design/tools/build-pixel2-model.py builds the landing page's model
  * from (its dimensioned drawing, 63 x 81 x 17 mm): the front's keys, MENU
  * and POWER on the right side, the volume rocker on the left, the shoulders
  * on the top edge, L1 and R1 outside. Drawn by src/tourdevice.c's Pixel 2
@@ -92,7 +92,7 @@ const td_model td_model_pixel2 = {
 	.tab = { 10.0f, 3.15f, 0.0f },
 	/* Every vertex of every pose and turn, a halo's faint edge too, as
 	 * --handheld-box measures it (src/tourdevice.c, td_box_holds) */
-	.keep_tour = { 0, 66, 304, 382 },
+	.keep_tour = { -12, 78, 293, 364 },
 	.keep_tab = { 128, 176, 261, 336 },
 	.flat = &pixel2_flat,
 };

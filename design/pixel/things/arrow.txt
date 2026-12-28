@@ -1,0 +1,10 @@
+# An arrow to the right, white with its shade under it. Beside the handheld
+# (things/handheld.txt) it is Share Games' Send, out of it at its right, and
+# Receive, into it at its left.
+.....W...
+.....WW..
+WWWWWWWW.
+WWWWWWWWW
+wwwwwwww.
+.....ww..
+.....w...

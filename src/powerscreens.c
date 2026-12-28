@@ -141,6 +141,7 @@ void lowbatt_off_frame(app *a, const zr_pose *from, unsigned t, unsigned now)
 	}
 	p.blink = 0.0f;
 	p.tongue = 0.0f;
+	p.worry = 1.0f;
 	lowbatt_draw(a, now, &p, dim, 1.0f - k, 0.0f);
 }
 
@@ -259,6 +260,10 @@ bool lowbatt_gate(app *a)
 #define CHG_RESTART    "/tmp/zyperos_restart"
 #define CHG_TAKEN      "/tmp/zyperos_charge_taken"
 #define CHG_OFF_PENDING "off-pending"   /* in P_USERDATA: launch.sh's, at a power-off */
+/* Off with the cable in, for plastron's last step of a power-off, which
+ * restarts the handheld for a cable otherwise (LASTOFF, its own words) */
+#define CHG_STAY_OFF   "/tmp/zyperos_stay_off"
+#define LASTOFF        "/usr/lib/zyperos/lastoff"
 /* After the send-off, dark, the cable still watched for this long before
  * the power-off goes on: back in by then, the screen again at once. 1.5 s
  * was shorter than a hand puts a cable back (seen on my Pixel 2) */
@@ -278,7 +283,7 @@ static bool chg_held(void)
  * tilt, rising and falling with a slow breath (**zyper-sleep**) */
 static zr_pose chg_pose(unsigned t)
 {
-	zr_pose p = { ZYPER_TILT_DEG, 0.0f, 0.0f, 1.0f, 0.0f, 1.0f, 1.0f, 0.0f };
+	zr_pose p = { ZYPER_TILT_DEG, 0.0f, 0.0f, 1.0f, 0.0f, 1.0f, 1.0f, 0.0f, 0.0f };
 	float ph = (float)(t % DS_MS_ZYPER_SLEEP) / (float)DS_MS_ZYPER_SLEEP;
 
 	p.dy = -3.0f * (0.5f - 0.5f * cosf(2.0f * (float)M_PI * ph));
@@ -525,6 +530,7 @@ static void chg_read(unsigned now, bool force)
 	g_chg.r.limit = charge_limit_now();
 	ch_kind_settle(&g_chg.kind, now, &g_chg.r);
 	ch_eta_note(&g_chg.eta, now, &g_chg.r);
+	ch_over_note(&g_chg.over, now, plat_charge_over(&g_chg.r));
 	eta = ch_eta_minutes(&g_chg.eta, now, &g_chg.r);
 	ch_words(&g_chg.r, eta, g_chg.eta.primed && eta < 0, g_chg.speed, sizeof g_chg.speed,
 	         g_chg.when, sizeof g_chg.when);
@@ -591,9 +597,33 @@ static cs_step chg_send_off(app *a)
 	return CS_OFF;
 }
 
+/* Whether this system's last step of a power-off knows CHG_STAY_OFF. One from
+ * before it would restart the handheld onto this screen every time the charge
+ * is over, so there it stays on, as it did */
+static bool system_stays_off(void)
+{
+	char line[256];
+	bool knows = false;
+	FILE *f = fopen(LASTOFF, "r");
+
+	if (!f) return false;
+	while (!knows && fgets(line, sizeof line, f)) knows = strstr(line, CHG_STAY_OFF) != NULL;
+	fclose(f);
+	return knows;
+}
+
+/* The charge is over: the handheld goes off, and stays off on the cable */
+static void stay_off_mark(void)
+{
+	FILE *f = fopen(CHG_STAY_OFF, "w");
+
+	if (f) fclose(f);
+}
+
 /* The charging screen until it ends in a start (CS_START, the screen's own
- * or POWER during the send-off), off with its send-off done (CS_OFF), or -1
- * for TERM; the cable back during the send-off is the screen again */
+ * or POWER during the send-off), off with its send-off done (CS_OFF), off
+ * from the dark with the charge over (CS_OVER), or -1 for TERM; the cable
+ * back during the send-off is the screen again */
 static int charging_run(app *a);
 
 static int charging_until(app *a)
@@ -613,8 +643,8 @@ static void chg_dark(app *a)
 	(void)a;
 }
 
-/* The screen until it ends: CS_START, CS_OFF, or -1 for the launcher told to
- * go (TERM). Lit and drawn while lit; dark, the backlight off and the loop
+/* The screen until it ends: CS_START, CS_OFF, CS_OVER, or -1 for the launcher
+ * told to go (TERM). Lit and drawn while lit; dark, the backlight off and the loop
  * waiting on input, as the charger's dark shelf does. */
 static int charging_run(app *a)
 {
@@ -671,6 +701,11 @@ static int charging_run(app *a)
 		}
 		if (step == CS_DARK) {
 			if (!dark) { plat_backlight(false, "charging screen dark"); dark = true; }
+			if (g_chg.valid && ch_over_due(&g_chg.over, now, step) && system_stays_off()) {
+				fprintf(stderr, "charging: the charge is over (%d%%, %d mV, %d mA), turning off\n",
+				        g_chg.r.pct, g_chg.r.mv, g_chg.r.ma);
+				return CS_OVER;
+			}
 			plat_input_wait(100);
 			continue;
 		}
@@ -690,17 +725,17 @@ static int charging_run(app *a)
  * it - the charging screen's own Hold POWER after a power-off on a charger,
  * a crash, a deploy - is not a start the charger made (seen on a Pixel 2,
  * 2026-11-06). */
-static bool charge_boot(void)
+bool charge_boot(void)
 {
 	char cmd[1024] = "";
 	bool pending;
 	FILE *f;
 
-	if (access(CHG_TEST_BOOT, F_OK) == 0) {
-		remove(CHG_TEST_BOOT);
+	if (access(plat_flag(CHG_TEST_BOOT), F_OK) == 0) {
+		remove(plat_flag(CHG_TEST_BOOT));
 		return true;
 	}
-	if (access(CHG_TAKEN, F_OK) == 0) return false;
+	if (access(plat_flag(CHG_TAKEN), F_OK) == 0) return false;
 	{
 		/* A power-off a charger came into while it ran: plastron's last
 		 * step restarts the handheld for it, and launch.sh left this at
@@ -723,7 +758,7 @@ static bool charge_boot(void)
 		    !(pending && chg_cable_in()))
 			return false;
 	}
-	if ((f = fopen(CHG_TAKEN, "w"))) fclose(f);
+	if ((f = fopen(plat_flag(CHG_TAKEN), "w"))) fclose(f);
 	return true;
 }
 
@@ -741,9 +776,56 @@ bool charge_boot_gate(app *a)
 		memset(&a->in, 0, sizeof a->in);
 		return true;
 	}
-	if (st == CS_OFF) power_off_with(a, chg_dark);
+	if (st == CS_OVER) stay_off_mark();
+	if (st == CS_OFF || st == CS_OVER) power_off_with(a, chg_dark);
 	a->running = false;
 	return false;
+}
+
+/* The home dark on the cable (src/putdown.h): the same rule as the
+ * charging screen's in the dark, for a handheld left charging without being
+ * turned off (Board #346). Read every CHG_READ_MS from when it went dark, its
+ * ten minutes counted from the last job's end: `busy` is main.c's, whatever
+ * runs or waits for somebody behind the dark. */
+static ch_over  g_home_over;
+static unsigned g_home_read;
+
+void charge_dark_began(void)
+{
+	memset(&g_home_over, 0, sizeof g_home_over);
+	g_home_read = plat_now_ms();
+}
+
+static bool home_charge_over(bool busy, ch_reading *r)
+{
+	unsigned now = plat_now_ms();
+
+	if (now - g_home_read >= CHG_READ_MS) {
+		g_home_read = now;
+		ch_over_note(&g_home_over, now, !busy && plat_charge_read(r) && plat_charge_over(r));
+	}
+	return ch_over_due(&g_home_over, now, CS_DARK);
+}
+
+/* The same rule under a screensaver that has no end of its own on the
+ * charger: over for as long, it is time for the dark */
+bool charge_home_full(void)
+{
+	ch_reading r = { 0 };
+
+	return home_charge_over(false, &r);
+}
+
+bool charge_dark_over(app *a, bool busy)
+{
+	ch_reading r = { 0 };
+
+	if (!home_charge_over(busy, &r) || !system_stays_off()) return false;
+	fprintf(stderr, "charging: the charge is over (%d%%, %d mV, %d mA) with the home dark, turning off\n",
+	        r.pct, r.mv, r.ma);
+	stay_off_mark();
+	power_off_with(a, chg_dark);
+	return true;
 }
 
 /* POWER, or Auto Off, on a charger: what power_off does - the game saved, the
@@ -765,13 +847,17 @@ bool charge_instead(app *a)
 	bgm_hold(BGM_HOLD_START, true);
 	playing_mark_clean();
 	anim_poweroff(a);
+	/* On, for as long as the charge takes: no power-off is under way */
+	plat_ending(false);
 	st = charging_until(a);
 	if (st == CS_START) {
-		FILE *f = fopen(CHG_RESTART, "w");
+		FILE *f = fopen(plat_flag(CHG_RESTART), "w");
 
 		if (f) fclose(f);
-	} else if (st == CS_OFF)
+	} else if (st == CS_OFF || st == CS_OVER) {
+		if (st == CS_OVER) stay_off_mark();
 		plat_request_poweroff();
+	}
 	a->running = false;
 	return true;
 }

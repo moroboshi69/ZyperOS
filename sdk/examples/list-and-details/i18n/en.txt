@@ -1,0 +1,19 @@
+# List and Details' words in English: what every other language falls back to.
+title = Teas
+open = Open
+back = Back
+kind = Kind
+water = Water
+time = Steep
+tried = Tried
+on = On
+off = Off
+kept = A favorite stays in the list. Turn Favorite off to delete it.
+empty = No tea is left in this list. Press %s for Details to put them all back.
+restore = Restore All
+restored = All teas are back
+delete = Delete
+delete.heading = Delete Tea
+delete.words = Delete %s from the list? This cannot be undone.
+cancel = Cancel
+deleted = Deleted

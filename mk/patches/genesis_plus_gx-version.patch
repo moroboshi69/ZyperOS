@@ -1,0 +1,18 @@
+genesis_plus_gx: the version libretro's own build of this commit says,
+"v1.7.4 b9c2316". The Makefile asks git for it, and the source archive has
+none, which would leave the core at "v1.7.4". Diatom loads a state only into
+the version that wrote it, so every state made before would be refused.
+
+diff --git a/Makefile.libretro b/Makefile.libretro
+index ab7cb7b..4493f5d 100644
+--- a/Makefile.libretro
++++ b/Makefile.libretro
+@@ -81,7 +81,7 @@ ifneq ($(SANITIZER),)
+    LDFLAGS  := -fsanitize=$(SANITIZER) $(LDFLAGS)
+ endif
+ 
+-GIT_VERSION ?= " $(shell git rev-parse --short HEAD || echo unknown)"
++GIT_VERSION ?= " b9c2316"
+ ifneq ($(GIT_VERSION)," unknown")
+    CFLAGS += -DGIT_VERSION=\"$(GIT_VERSION)\"
+ endif

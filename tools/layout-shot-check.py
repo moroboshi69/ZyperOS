@@ -54,13 +54,13 @@ def fixture(name):
     rows = [l for l in (ROOT / 'config/systems.cfg').read_text().splitlines()
             if l.startswith('sys|') and l.split('|')[4] in ('SFC', 'GBA')]
     (base / 'root/systems.cfg').write_text('\n'.join(rows) + '\n')
-    (base / 'root/system-icons').symlink_to(ROOT / 'res/system-icons', target_is_directory=True)
+    (base / 'root/system-icons').symlink_to(ROOT / 'design/systems/system-icons', target_is_directory=True)
     env = os.environ | {'ZYPEROS_HEADLESS': '1', 'SDL_VIDEODRIVER': 'dummy',
                         'SDL_RENDER_DRIVER': 'software', 'SDL_AUDIODRIVER': 'dummy',
                         'ZYPEROS_ROOT': str(base / 'root'), 'ZYPEROS_CARD': str(base),
                         'ZYPEROS_ROMS': str(base / 'Roms'), 'ZYPEROS_USERDATA': str(base / 'userdata'),
                         'ZYPEROS_SHARED': str(base / 'shared'), 'ZYPEROS_WEB': str(base),
-                        'ZYPEROS_FONT': str(ROOT / 'res/fonts/menu.ttf')}
+                        'ZYPEROS_FONT': str(ROOT / 'design/fonts/menu.ttf')}
     run(env, '--shot', str(base / 'first.png'), '--screen', 'systems', '--status', STATUS)
     lib = sqlite3.connect(base / 'shared/.zyperos/library.db')
     with lib:
@@ -121,7 +121,7 @@ for theme in ('light', 'dark'):
     need(abs(min(fr) - min(pr)) <= 3 and abs(max(fr) - max(pr)) <= 3,
          f'{theme}: the play time rows {min(pr)}..{max(pr)}, the system {min(fr)}..{max(fr)}')
 
-LANGS = ('en', 'zh-Hans', 'es', 'pt-BR', 'fr', 'de', 'ja', 'it', 'vi', 'ko')
+LANGS = ('en', 'zh-Hans', 'es', 'pt-BR', 'fr', 'de', 'ja', 'it', 'vi', 'ko', 'ru')
 CLOCK = (0, 44, 200, 84)     # top left: the clock only
 RIGHT = (200, 44, 1024, 84)  # top right: marks and battery text
 for lang in LANGS:

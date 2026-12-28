@@ -30,6 +30,18 @@ int phonelink_pick(const char *const *names, const char *const *drivers, int n)
 
 /* The length of s with its trailing white space (sysfs ends each file in a
  * newline) left out */
+bool phonelink_left(const char *resolv)
+{
+	static const char mark[] = " # " PHONELINK_IF;
+	const char *p = resolv;
+
+	while (p && (p = strstr(p, mark))) {
+		p += sizeof mark - 1;
+		if (!*p || *p == '\n') return true;
+	}
+	return false;
+}
+
 static size_t trimmed_len(const char *s)
 {
 	size_t n = strlen(s);
@@ -46,10 +58,20 @@ static bool same_word(const char *s, const char *word)
 	return n == strlen(word) && !strncmp(s, word, n);
 }
 
+/* Apple Mac product strings ("Mac", "MacBook Pro", "MacBook Air", "Mac mini",
+ * "Mac Studio", "Mac Pro", "iMac", etc.), trailing white space left out */
+static bool is_mac_product(const char *s)
+{
+	size_t n = trimmed_len(s);
+
+	return (n >= 3 && !strncmp(s, "Mac", 3)) ||
+	       (n >= 4 && !strncmp(s, "iMac", 4));
+}
+
 bool phonelink_is_iphone(const char *vendor, const char *product)
 {
 	return vendor && same_word(vendor, "05ac") && product && trimmed_len(product) &&
-	       !same_word(product, "Mac");
+	       !is_mac_product(product);
 }
 
 bool phonelink_is_handheld(const char *manufacturer)
@@ -71,13 +93,14 @@ bool phonelink_new(char last[64], const char *ifname, const char *ip)
 	return true;
 }
 
-bool phonelink_way_out(bool wifi, const char *route, bool *metered)
+/* The interface of the default route with the lowest metric, lo and `skip`
+ * (may be NULL) left out, and the phone's when its link is down; "" for none */
+static void best_route(const char *route, const char *skip, bool phone_linked, char best[32])
 {
 	const char *line = route;
-	char best[32] = "";
 	long best_metric = -1;
 
-	if (metered) *metered = false;
+	best[0] = '\0';
 	while (line && *line) {
 		const char *end = strchr(line, '\n');
 		char row[256], ifc[32];
@@ -93,11 +116,28 @@ bool phonelink_way_out(bool wifi, const char *route, bool *metered)
 		if (sscanf(row, "%31s %lx %lx %lx %d %d %ld", ifc, &dest, &gw, &flags, &refs, &use, &metric) != 7)
 			continue;
 		if (dest != 0 || !(flags & 1ul) || !strcmp(ifc, "lo")) continue;   /* RTF_UP */
+		if (skip && !strcmp(ifc, skip)) continue;
+		if (!phone_linked && !strcmp(ifc, PHONELINK_IF)) continue;
 		if (best_metric < 0 || metric < best_metric) {
 			best_metric = metric;
-			snprintf(best, sizeof best, "%s", ifc);
+			snprintf(best, 32, "%s", ifc);
 		}
 	}
-	if (best[0] && metered) *metered = !strcmp(best, PHONELINK_IF);
+}
+
+bool phonelink_way_out(bool wifi, const char *route, bool phone_linked, bool *metered)
+{
+	char best[32];
+
+	best_route(route, NULL, phone_linked, best);
+	if (metered) *metered = best[0] && !strcmp(best, PHONELINK_IF);
 	return wifi || best[0];
+}
+
+bool phonelink_way_beside(const char *route, const char *ifname, bool phone_linked)
+{
+	char best[32];
+
+	best_route(route, ifname, phone_linked, best);
+	return best[0] != '\0';
 }

@@ -149,6 +149,9 @@ long stats_window_start(stats_window w, long now);
  * Returns the number of rows. Cheap enough to call on every view change: it
  * is one pass over the session rows, and there are hundreds, not millions. */
 int  stats_summarize(stats_window w, bool by_system, long now);
+/* The same, once while stats_hold is on: sort_all asks for every shelf */
+int  stats_summarize_once(stats_window w, bool by_system, long now);
+void stats_hold(bool on);
 
 /* tag is the system, and file is the ROM - empty when the rows were folded
  * by system, because a system is not one file. */
@@ -197,8 +200,7 @@ void stats_format(long seconds, char *out, size_t n);
 /* "3h ago", "2d ago", "today", "never". `out` takes at least 16 bytes. */
 void stats_ago(long then, long now, char *out, size_t n);
 
-/* When, as the Screenshots shelf says when a shot was taken (DESIGN.md
- * 11.68) and Recents when a game was last played (11.48): stats_ago's words,
+/* When, as Recents says when a game was last played (DESIGN.md 11.48): stats_ago's words,
  * and for today and yesterday the clock as MENU > Clock has it ("today
  * 21:40", "yesterday 9:05 PM", "3d ago"). `out` takes at least 32 bytes. */
 void stats_when(long then, long now, bool clock24, char *out, size_t n);

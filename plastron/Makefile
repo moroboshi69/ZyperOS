@@ -50,7 +50,7 @@ STAMP += -e PLASTRON_CLEAN=$(CLEAN) -e PLASTRON_DEV=$(filter 0 1,$(DEV))
 # on, and the build goes on with nothing waiting for it
 DOCKER_RUN := docker run --rm -t --init $(STAMP) -v $(CURDIR):/src:ro $(SOURCES) -v $(VOLUME):/work $(IMAGE)
 
-.PHONY: gauge-check charge-limit-check start-soc-check push all builder volume cores image base qemu sdk brick brick-fetch brick-inputs brick-kernel smartpro smartpro-kernel brick-bootloader smartpro-bootloader smartpros smartpros-fetch smartpros-inputs smartpros-kernel smartpros-bootloader brick-probe r36s r36s-kernel kernel-config kernel-config-check g350 g350-kernel bootloader shell linux-rebuild copy-out clean-output release release-pixel2 release-brick release-r36s release-g350 release-smartpros release-qemu third-party third-party-r36s third-party-g350 third-party-smartpros
+.PHONY: gauge-check charge-limit-check battery-temp-check start-soc-check push all builder volume cores image base lib32 qemu sdk sdk-toolchain brick brick-fetch brick-inputs brick-kernel smartpro smartpro-kernel brick-bootloader smartpro-bootloader smartpros smartpros-fetch smartpros-inputs smartpros-kernel smartpros-bootloader brick-probe r36s r36s-kernel rg35xxsp rg35xxsp-kernel rg35xxsp-bootloader kernel-config kernel-config-check g350 g350-kernel bootloader shell linux-rebuild copy-out clean-output release release-pixel2 release-brick release-r36s release-g350 release-smartpros release-rg35xxsp release-qemu third-party third-party-r36s third-party-g350 third-party-smartpros third-party-rg35xxsp
 
 all: image
 
@@ -60,8 +60,11 @@ builder:
 # The small cores ZyperOS builds rather than fetches (its
 # mk/build-small-cores.sh): one that its systems.cfg names and ZYPEROS_VENDOR
 # lacks is built there before a card is made, since mk/payload.sh refuses a
-# card without it; with none missing this only looks, Docker never started
+# card without it; with none missing this only looks, Docker never started.
+# Before them a new card's free games (mk/starter.sh): an image lays them out
+# at its very end (board/zyperos/post-image-slots.sh)
 cores:
+	VENDOR_DIR="$(ZYPEROS_VENDOR)" sh $(ZYPEROS_SRC)/mk/starter.sh --have
 	ZYPEROS_VENDOR=$(ZYPEROS_VENDOR) sh $(ZYPEROS_SRC)/mk/build-small-cores.sh --missing
 
 # The volume is created owned by root; the build runs as uid 1000
@@ -76,6 +79,12 @@ image: builder volume cores
 base: builder volume
 	docker run --rm -t $(STAMP) -e FLAVOR=base -v $(CURDIR):/src:ro $(SOURCES) -v $(VOLUME):/work $(IMAGE) sh /src/scripts/build.sh
 	$(MAKE) copy-out OUTPUT=output-base CARD=sdcard-base.img
+
+# The 32-bit ARM libraries alone (configs/lib32_defconfig), in output-lib32,
+# no image: the RK3326 images' builds make their own, beside their output
+# (package/lib32, scripts/build.sh)
+lib32: builder volume
+	docker run --rm -t $(STAMP) -e FLAVOR=lib32 -v $(CURDIR):/src:ro $(SOURCES) -v $(VOLUME):/work $(IMAGE) sh /src/scripts/build.sh
 
 # ZyperOS on QEMU's arm64 virt machine, standing in for the Pixel 2
 # (configs/qemu_defconfig, docs/qemu.md), in output-qemu: out/qemu/sdcard.img,
@@ -95,9 +104,9 @@ qemu: builder volume cores
 
 # The TrimUI Brick's system (configs/brick_defconfig), in output-brick.
 # Imagination's GPU libraries for it are closed and never committed: they
-# come from BRICK_GPU, the userspace half of DDK 1.11@5516664 from the Sonic
-# Pad SDK (lib64/ and include/), mounted at /brick-gpu.
-BRICK_GPU ?= $(HOME)/brick-runtime/gpu-ddk-1.11
+# come from BRICK_GPU, the userspace half of DDK 1.19@6345021 as TrimUI ships
+# it (lib64/ and include/), mounted at /brick-gpu.
+BRICK_GPU ?= $(HOME)/brick-runtime/gpu-ddk-1.19
 # And XRadio's firmware for its XR829 Wi-Fi and Bluetooth chip, closed the same
 # way: from BRICK_XR829, mounted at /brick-xr829 (package/xr829-firmware)
 BRICK_XR829 ?= $(HOME)/brick-runtime/xr829
@@ -109,7 +118,7 @@ brick-fetch:
 # The closed parts the Brick's build needs, there before it starts
 brick-inputs:
 	@[ -d "$(BRICK_GPU)/lib64" ] || { echo "no GPU libraries in $(BRICK_GPU): the Brick needs" \
-		"Imagination's PowerVR DDK 1.11@5516664 userspace libraries for the GE8300," \
+		"Imagination's PowerVR DDK 1.19@6345021 userspace libraries for the GE8300," \
 		"which plastron doesn't include (buildroot/package/pvr-ge8300/Config.in" \
 		"says which files and where they go; make brick-fetch fetches them)" >&2; exit 1; }
 	@[ -f "$(BRICK_XR829)/fw_xr829.bin" ] || { echo "no XR829 firmware in $(BRICK_XR829): the" \
@@ -257,6 +266,47 @@ smartpro-bootloader: volume
 		chown $(shell id -u):$(shell id -g) /out/u-boot-sunxi-with-spl.bin'
 	@ls -l buildroot/board/smartpro/bootloader/u-boot-sunxi-with-spl.bin
 
+# The RG35XX SP (Allwinner H700): ZyperOS on the Pixel 2's system with
+# the SP's kernel, device tree, card and launcher (FLAVOR=rg35xxsp, configs/
+# rg35xxsp_defconfig), in output-rg35xxsp, out/rg35xxsp-sdcard.img. Its boot
+# loader comes from make rg35xxsp-bootloader; the kernel is built with the
+# card, as every defconfig's, and make rg35xxsp-kernel checks it alone. On
+# four CPUs (RG35XXSP_CPUS, docker's --cpuset-cpus), as the R36S is.
+RG35XXSP_CPUS ?= 0-3
+rg35xxsp: builder volume cores
+	@[ -f buildroot/board/rg35xxsp/bootloader/u-boot-sunxi-with-spl.bin ] || \
+		{ echo "no RG35XX SP boot loader yet: make rg35xxsp-bootloader first" >&2; exit 1; }
+	docker run --rm -t --cpuset-cpus=$(RG35XXSP_CPUS) $(STAMP) -v $(CURDIR):/src:ro $(SOURCES) \
+		-v $(VOLUME):/work $(IMAGE) env FLAVOR=rg35xxsp sh /src/scripts/build.sh $(RG35XXSP_TARGET)
+	$(if $(RG35XXSP_TARGET),,$(MAKE) copy-out OUTPUT=output-rg35xxsp CARD=rg35xxsp-sdcard.img)
+
+# The SP's kernel alone (scripts/build-rg35xxsp-kernel.sh): kernel.org 7.2.0
+# with board/rg35xxsp/patches/linux and the port's config, fragment, dts and
+# firmware, built into the volume's rg35xxsp-kernel and copied to
+# out/rg35xxsp-kernel. A quick check: make rg35xxsp builds the whole card,
+# with the same kernel in it. Four jobs at most: JOBS=N for more.
+rg35xxsp-kernel: builder volume
+	docker run --rm -t --cpus=$(or $(JOBS),4) -e JOBS=$(or $(JOBS),4) $(STAMP) -v $(CURDIR):/src:ro \
+		-v $(VOLUME):/work $(IMAGE) sh /src/scripts/build-rg35xxsp-kernel.sh
+	rm -rf out/rg35xxsp-kernel && mkdir -p out/rg35xxsp-kernel
+	docker run --rm -v $(VOLUME):/work:ro $(IMAGE) \
+		sh -c 'cd /work/rg35xxsp-kernel && tar -cf - Image *.dtb linux.config' | \
+		tar -C out/rg35xxsp-kernel -xf -
+
+# The SP's boot loader: TF-A's BL31 and U-Boot, built by scripts/
+# build-rg35xxsp-bootloader.sh in docker/brick-boot (the GCC 14 it was tested
+# with) into buildroot/board/rg35xxsp/bootloader/u-boot-sunxi-with-spl.bin,
+# which goes 8 KiB into the card. Rarely needed: the result is committed.
+rg35xxsp-bootloader: volume
+	docker build -q -t $(BRICK_BOOT_IMAGE) docker/brick-boot
+	docker run --rm -v $(CURDIR):/src:ro -v $(VOLUME):/work $(BRICK_BOOT_IMAGE) \
+		sh /src/scripts/build-rg35xxsp-bootloader.sh
+	mkdir -p buildroot/board/rg35xxsp/bootloader
+	docker run --rm -v $(VOLUME):/work -v $(CURDIR)/buildroot/board/rg35xxsp/bootloader:/out \
+		--user root $(BRICK_BOOT_IMAGE) sh -c 'cp /work/rg35xxsp-boot/u-boot-sunxi-with-spl.bin /out/ && \
+		chown $(shell id -u):$(shell id -g) /out/u-boot-sunxi-with-spl.bin'
+	@ls -l buildroot/board/rg35xxsp/bootloader/u-boot-sunxi-with-spl.bin
+
 # The TrimUI Smart Pro S's kernel: Allwinner's Linux 5.15 BSP for the A523
 # with board/smartpros/linux (scripts/build-smartpros-kernel.sh), in the
 # Brick's kernel container for its GCC 10, into the volume's
@@ -279,7 +329,6 @@ smartpros-bootloader: volume
 		--user root $(BRICK_BOOT_IMAGE) sh -c 'cp /work/smartpros-boot/u-boot-sunxi-with-spl.bin /out/ && \
 		chown $(shell id -u):$(shell id -g) /out/u-boot-sunxi-with-spl.bin'
 	@ls -l buildroot/board/smartpros/bootloader/u-boot-sunxi-with-spl.bin
-
 # The Brick panel probe (board/brick/probe): a card that shows and saves which
 # panel a Brick has, to hand to other Brick owners. Kernel and boot loader only,
 # none of Imagination's libraries, so it can be shared. In out/. After make
@@ -299,6 +348,14 @@ bootloader: builder volume
 	$(DOCKER_RUN) sh /src/scripts/build-bootloader.sh
 	docker run --rm --platform linux/amd64 -v $(CURDIR):/src -v $(VOLUME):/work \
 		$(BASE_IMAGE) sh /src/scripts/pack-bootloader.sh
+
+# The R36S's quick loader (buildroot/board/r36s/u-boot/quick): the same U-Boot
+# with zyquick in it, into buildroot/board/r36s/bootloader/quick.bin. Committed
+# too, and checked against the sums beside it
+quickloader: bootloader
+	$(DOCKER_RUN) sh /src/scripts/build-quickloader.sh
+	docker run --rm --platform linux/amd64 -v $(CURDIR):/src -v $(VOLUME):/work \
+		$(BASE_IMAGE) sh /src/scripts/pack-quickloader.sh
 
 # Rebuild just the kernel after changing its config, patches or device tree
 linux-rebuild: builder volume
@@ -333,8 +390,9 @@ release: builder volume brick-inputs brick-kernel
 # the card in the Licenses folder; make release stops when its build no
 # longer matches the list
 third-party:
-	docker run --rm -v $(VOLUME):/work -v $(CURDIR):/src:ro $(IMAGE) python3 /src/scripts/third-party.py \
-		/work/release-output-pixel2/legal-info/manifest.csv pixel2 > buildroot/board/px2/third-party-packages.md
+	docker run --rm -v $(VOLUME):/work -v $(CURDIR):/src:ro $(IMAGE) sh -c 'l=/work/release-output-pixel2/legal-info; \
+		python3 /src/scripts/third-party.py $$l/manifest.csv pixel2 $$(ls $$l/lib32/manifest.csv 2>/dev/null)' \
+		> buildroot/board/px2/third-party-packages.md
 	docker run --rm -v $(VOLUME):/work -v $(CURDIR):/src:ro $(IMAGE) python3 /src/scripts/third-party.py \
 		/work/release-output-brick/legal-info/manifest.csv brick > buildroot/board/brick/third-party-packages.md
 
@@ -345,13 +403,21 @@ third-party-smartpro:
 
 # The R36S's, from its release build (make release-r36s), on its own
 third-party-r36s:
-	docker run --rm -v $(VOLUME):/work -v $(CURDIR):/src:ro $(IMAGE) python3 /src/scripts/third-party.py \
-		/work/release-output-r36s/legal-info/manifest.csv r36s > buildroot/board/r36s/third-party-packages.md
+	docker run --rm -v $(VOLUME):/work -v $(CURDIR):/src:ro $(IMAGE) sh -c 'l=/work/release-output-r36s/legal-info; \
+		python3 /src/scripts/third-party.py $$l/manifest.csv r36s $$(ls $$l/lib32/manifest.csv 2>/dev/null)' \
+		> buildroot/board/r36s/third-party-packages.md
 
 # The BatleXP G350's, from its release build (make release-g350), on its own
 third-party-g350:
+	docker run --rm -v $(VOLUME):/work -v $(CURDIR):/src:ro $(IMAGE) sh -c 'l=/work/release-output-g350/legal-info; \
+		python3 /src/scripts/third-party.py $$l/manifest.csv g350 $$(ls $$l/lib32/manifest.csv 2>/dev/null)' \
+		> buildroot/board/g350/third-party-packages.md
+
+# The Anbernic RG35XX SP's, from its release build (make release-rg35xxsp),
+# on its own
+third-party-rg35xxsp:
 	docker run --rm -v $(VOLUME):/work -v $(CURDIR):/src:ro $(IMAGE) python3 /src/scripts/third-party.py \
-		/work/release-output-g350/legal-info/manifest.csv g350 > buildroot/board/g350/third-party-packages.md
+		/work/release-output-rg35xxsp/legal-info/manifest.csv rg35xxsp > buildroot/board/rg35xxsp/third-party-packages.md
 
 # The TrimUI Smart Pro S's, from its release build (make release-smartpros),
 # on its own
@@ -402,6 +468,14 @@ release-smartpros: smartpros-inputs cores
 		{ echo "no Smart Pro S kernel modules yet: make smartpros-kernel first" >&2; exit 1; }
 	$(SMARTPROS_RUN) sh /src/scripts/release.sh $(VERSION) smartpros > out/release-smartpros.log 2>&1 || \
 		{ tail -30 out/release-smartpros.log; exit 1; }
+
+# The Anbernic RG35XX SP's, for its releases from 1.1.2 (ZyperOS's
+# tools/release.sh): its kernel is built in Buildroot with the card, and its
+# boot loader is committed (make rg35xxsp-bootloader), so nothing comes first
+release-rg35xxsp: cores
+	@mkdir -p out
+	$(DOCKER_RUN) sh /src/scripts/release.sh $(VERSION) rg35xxsp > out/release-rg35xxsp.log 2>&1 || \
+		{ tail -30 out/release-rg35xxsp.log; exit 1; }
 
 # QEMU's image for a release, ZyperOS-v<VERSION>-qemu.tar.xz, and the
 # sources of what only it has, ZyperOS-v<VERSION>-qemu-sources.tar
@@ -457,6 +531,24 @@ SDK_NAME ?= px2
 sdk: builder
 	sh scripts/sdk.sh $(VOLUME) $(IMAGE) $(SDK_OUTPUT) $(SDK_NAME)
 
+# The handhelds' C toolchain as one file of a release, for building an app
+# without building ZyperOS (scripts/sdk-toolchain.sh): the compiler,
+# binutils, the sysroot's glibc, SDL2 and SDL2_ttf, mksquashfs and
+# unsquashfs, cut from the release build of SDK_TOOLCHAIN_OUTPUT and left
+# relocatable as Buildroot's own `make sdk` leaves its tarball (run its
+# relocate-sdk.sh where it is unpacked), with every package's license texts.
+# Into out/sdk-toolchain: zyperos-sdk-toolchain-<VERSION>-linux-<cpu>.tar.xz
+# and its .sha256, <cpu> being this computer's under Docker. The volume is
+# only read, under the output's shared lock; it stops when the output is
+# not VERSION's build. The catalog of apps builds every app with it.
+SDK_TOOLCHAIN_OUTPUT ?= release-output-pixel2
+sdk-toolchain: builder
+	@[ -n "$(VERSION)" ] || { echo "no VERSION in $(ZYPEROS_SRC)/Makefile" >&2; exit 1; }
+	mkdir -p out/sdk-toolchain
+	docker run --rm --user root -v $(VOLUME):/work:ro -v $(CURDIR):/src:ro -v $(CURDIR)/out/sdk-toolchain:/out $(IMAGE) \
+		sh -c 'sh /src/scripts/sdk-toolchain.sh /work/$(SDK_TOOLCHAIN_OUTPUT) $(VERSION) /out && chown -R $(shell id -u):$(shell id -g) /out'
+	@ls -l out/sdk-toolchain
+
 shell: builder volume
 	docker run --rm -it -v $(CURDIR):/src:ro $(SOURCES) -v $(VOLUME):/work $(IMAGE) bash
 
@@ -503,6 +595,42 @@ charge-limit-check:
 			buildroot/board/brick/charge-limit-check.c && \
 		$(CHARGE_LIMIT_OUT)/brick-check
 
+# The battery's temperature on the TrimUI Brick, Brick Pro and Smart Pro
+# (board/brick/battery-temp-check.c): the driver's rule out of its kernel patch
+# as it stands, against every pmu_ line of the two device trees (the Brick
+# Pro's includes the Brick's). First that the driver goes by the rule, and that
+# its older writes of the register, two on every start, are gone. No Docker, no
+# kernel, no device. Into out/.
+BATTERY_TEMP_PATCH := $(wildcard buildroot/board/brick/linux/patches/0086-*.patch)
+BATTERY_TEMP_OUT := out/battery-temp-check
+battery-temp-check:
+	@[ -n "$(BATTERY_TEMP_PATCH)" ] || { echo "no kernel patch for the battery's temperature"; exit 1; }
+	@grep -q '^-.*regmap_bulk_write(regmap, AXP2202_TS_CFG, data, 1);' $(BATTERY_TEMP_PATCH) && \
+		grep -q '^-.*regmap_update_bits(regmap, AXP2202_TS_CFG, 0x0a, 0x00);' $(BATTERY_TEMP_PATCH) && \
+		grep -q '^-.*regmap_update_bits(regmap, AXP2202_TS_CFG, 0x0a, 0x0a);' $(BATTERY_TEMP_PATCH) && \
+		grep -q '^+.*axp2202_ts_start(di->regmap, di->dev->of_node, &di->ts)' $(BATTERY_TEMP_PATCH) && \
+		grep -q '^+.*axp2202_ts_read(di->regmap, &di->ts, &val->intval)' $(BATTERY_TEMP_PATCH) || \
+		{ echo "the driver does not go by the battery's temperature rule"; exit 1; }
+	@mkdir -p $(BATTERY_TEMP_OUT) && \
+		{ sed -n 's/^+\(#define AXP2202_TS_\)/\1/p' $(BATTERY_TEMP_PATCH) && \
+		  sed -n '/^+struct axp2202_ts[a-z_]* {/,/^+};/s/^+//p' $(BATTERY_TEMP_PATCH) && \
+		  sed -n '/^+static const .*axp2202_ts_/,/^+};/s/^+//p' $(BATTERY_TEMP_PATCH) && \
+		  for f in start temp read; do \
+			sed -n "/^+static int axp2202_ts_$$f(/,/^+}/s/^+//p" $(BATTERY_TEMP_PATCH); \
+		  done; \
+		} > $(BATTERY_TEMP_OUT)/ts-rule.c && \
+		for d in brick smartpro; do \
+			echo "static const struct prop $${d}_lines[] = {" && \
+			sed -n 's/^[[:space:]]*\(pmu_[a-z0-9_]*\) = <\(0x[0-9a-f]*\)>;.*/	{ "\1", \2 },/p' \
+				buildroot/board/$$d/dts/sun50iw10p1-trimui-$$d.dts && \
+			echo "};" && \
+			echo "static const struct device_node $${d}_node = { $${d}_lines, sizeof $${d}_lines / sizeof $${d}_lines[0] };" || exit 1; \
+		done > $(BATTERY_TEMP_OUT)/ts-trees.c && \
+		sed -n '/^+.*axp2202_ts_start(di->regmap/,/^ }/s/^[+ ]//p' $(BATTERY_TEMP_PATCH) > $(BATTERY_TEMP_OUT)/ts-init.c && \
+		cc -std=gnu11 -Wall -Wextra -Werror -O1 -I$(BATTERY_TEMP_OUT) -o $(BATTERY_TEMP_OUT)/check \
+			buildroot/board/brick/battery-temp-check.c && \
+		$(BATTERY_TEMP_OUT)/check
+
 # The Pixel 2's battery level at a start (board/px2/start-soc-check.c): the
 # voltage at rest and where a start's level comes from, taken out of its
 # kernel patch as they stand (rk817_rest_uv and rk817_start_from, with
@@ -514,7 +642,11 @@ charge-limit-check:
 # (rk817_empty_due and its RK817_EMPTY_ limits) with ZyperOS's own
 # BATT_EMPTY_PCT beside them, a full charge from another charger out of the
 # wear5-external-charger patch (rk817_external_full_due and its
-# RK817_EXT_FULL_ limits), and the OCV table, the internal resistance and
+# RK817_EXT_FULL_ limits, rk817_external_full_known), the battery's status
+# on one out of the wear6-external-status patch (rk817_external_status and
+# RK817_EXT_OVER_UA, with the launcher's CH_MA_OVER beside it), a charge while
+# off out of the wear6-off-charge patch (rk817_charged_while_off), and the OCV
+# table, the internal resistance and
 # the charge's end current out of its device tree, with the R36S's and the
 # clones' battery values out of theirs. No Docker, no kernel, no device.
 # Into out/.
@@ -536,11 +668,16 @@ KEPT_LEVEL_PATCH := buildroot/board/px2/patches/linux/9-px2-rk817-wear4-kept-lev
 # and a full charge from another charger (the R36S's DC port), which needs
 # all five before it
 EXTERNAL_PATCH := buildroot/board/px2/patches/linux/9-px2-rk817-wear5-external-charger.patch
+# and the battery's status on it, which needs all six before it
+STATUS_PATCH := buildroot/board/px2/patches/linux/9-px2-rk817-wear6-external-status.patch
+# and a charge while off after such a full charge (rk817_charged_while_off),
+# which needs all seven before it
+OFF_CHARGE_PATCH := buildroot/board/px2/patches/linux/9-px2-rk817-wear6-off-charge.patch
 # with the R36S's battery (its design maximum, resistance and the voltage its
 # own OCV table calls 100%) and the clones' design maximum, out of their trees
 R36S_BATTERY_DTSI := buildroot/board/r36s/dts/rk3326-gameconsole-r3xs.dtsi
 R36S_CLONE_DTS := buildroot/board/r36s/dts/rk3326-gameconsole-eeclone.dts
-SOC_PATCH_ORDER := $(notdir $(START_SOC_PATCH) $(WEAR_PATCH) $(EMPTY_PATCH) $(CHARGER_START_PATCH) $(KEPT_LEVEL_PATCH) $(EXTERNAL_PATCH))
+SOC_PATCH_ORDER := $(notdir $(START_SOC_PATCH) $(WEAR_PATCH) $(EMPTY_PATCH) $(CHARGER_START_PATCH) $(KEPT_LEVEL_PATCH) $(EXTERNAL_PATCH) $(STATUS_PATCH) $(OFF_CHARGE_PATCH))
 start-soc-check:
 	@[ "$$(printf '%s\n' $(SOC_PATCH_ORDER) | LC_ALL=C sort | tr '\n' ' ')" = "$(SOC_PATCH_ORDER) " ] || \
 		{ echo "start-soc-check: the battery's patches must sort in this order, each after what it" \
@@ -559,6 +696,13 @@ start-soc-check:
 		  done && \
 		  sed -n 's/^+\(#define RK817_EXT_FULL_[A-Z_]*[[:space:]]\)/\1/p' $(EXTERNAL_PATCH) && \
 		  sed -n '/^+static bool rk817_external_full_due(/,/^+}/s/^+//p' $(EXTERNAL_PATCH) && \
+		  sed -n '/^+static bool rk817_external_full_known(/,/^+}/s/^+//p' $(EXTERNAL_PATCH) && \
+		  sed -n 's/^+\(#define RK817_EXT_OVER_UA[[:space:]]\)/\1/p' $(STATUS_PATCH) && \
+		  sed -n '/^+static int rk817_external_status(/,/^+}/s/^+//p' $(STATUS_PATCH) && \
+		  sed -n 's/^#define CH_MA_OVER[[:space:]]/#define ZYPEROS_CH_MA_OVER /p' \
+			$(ZYPEROS_SRC)/src/charging.h && \
+		  sed -n 's/^+\(#define RK817_OFF_CHARGE_SOC[[:space:]]\)/\1/p' $(OFF_CHARGE_PATCH) && \
+		  sed -n '/^+static bool rk817_charged_while_off(/,/^+}/s/^+//p' $(OFF_CHARGE_PATCH) && \
 		  sed -n 's/^#define BATT_EMPTY_PCT[[:space:]]/#define ZYPEROS_BATT_EMPTY_PCT /p' \
 			$(ZYPEROS_SRC)/src/status.h; \
 		} > $(START_SOC_OUT)/rule.c && \
@@ -572,6 +716,10 @@ start-soc-check:
 		  sed -n 's/.*voltage-max-design-microvolt = <\([0-9]*\)>;.*/#define CLONE_VMAX_UV \1/p' $(R36S_CLONE_DTS) && \
 		  echo 'static const int PX2_OCV[][2] = {' && \
 		  sed -n '/ocv-capacity-table-0/,/;/p' $(START_SOC_DTS) | grep -o '<[0-9]* [0-9]*>' | \
+			sed 's/<\([0-9]*\) \([0-9]*\)>/	{ \1, \2 },/' && \
+		  echo '};' && \
+		  echo 'static const int R36S_OCV[][2] = {' && \
+		  sed -n '/ocv-capacity-table-0/,/;/p' $(R36S_BATTERY_DTSI) | grep -o '<[0-9]* [0-9]*>' | \
 			sed 's/<\([0-9]*\) \([0-9]*\)>/	{ \1, \2 },/' && \
 		  echo '};'; \
 		} > $(START_SOC_OUT)/battery.h && \

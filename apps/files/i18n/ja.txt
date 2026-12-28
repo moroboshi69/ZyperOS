@@ -1,0 +1,351 @@
+# SPDX-License-Identifier: MIT
+# Files' words in Japanese. en.txt has every key and is what a missing one falls back to.
+# {1}, {2} and {3} are filled in by the app: a name, a count, a size.
+
+# The cards
+card.system = システムカード
+card.second = 2枚目のカード
+places.title = Files
+places.sub = 本体にカードが2枚入っています。
+places.room = {1} 空き（全 {2}）
+places.copy.one = 1 項目をコピー中。カード、フォルダの順に選びます。
+places.copy.many = {1} 項目をコピー中。カード、フォルダの順に選びます。
+places.move.one = 1 項目を移動中。カード、フォルダの順に選びます。
+places.move.many = {1} 項目を移動中。カード、フォルダの順に選びます。
+say.card.out = 2枚目のカードが抜かれました。
+say.card.in = 2枚目のカードが入りました。
+
+# The keys at the foot
+key.back = 戻る
+key.cards = カード
+key.clear = 解除
+key.select = 選択
+key.options = オプション
+key.scroll = スクロール
+key.page = 次のページ
+key.move = 移動
+key.next = 次へ
+key.zoom = 拡大
+key.fit = 全体表示
+cancel = キャンセル
+ok = OK
+
+# What A does on the item under the cursor
+do.open = 開く
+do.view = 見る
+do.read = 読む
+do.look = 中を見る
+do.info = 情報
+do.show = フォルダで表示
+
+# The list
+list.empty = このフォルダは空です
+# In the place of the list: the player did not allow Files the card, and no card is there. At most two lines on a square screen
+list.nocard = カードを開く許可がありません。Files を削除し、再インストールしてください。
+list.nocard.out = カードが見つかりません。カードを入れるか、本体を再起動してください。
+count.at = {1} / {2}
+count.selected = {1} 件を選択中
+items.one = 1 項目
+items.many = {1} 項目
+n.items = {1} 項目
+quoted = 「{1}」
+fact.two = {1} · {2}
+fact.inside = {1} · 中に {2}
+fact.bios = {1} 用 BIOS
+fact.line = {1} · 1 行
+fact.lines = {1} · {2} 行
+date = {3}年{2}{1}日
+month.1 = 1月
+month.2 = 2月
+month.3 = 3月
+month.4 = 4月
+month.5 = 5月
+month.6 = 6月
+month.7 = 7月
+month.8 = 8月
+month.9 = 9月
+month.10 = 10月
+month.11 = 11月
+month.12 = 12月
+
+# A card's whole size, as its box says it: {1} is its gigabytes
+size.gb = {1} GB
+
+# What a thing is
+kind.folder = フォルダ
+kind.kept = ZyperOS フォルダ
+kind.file = ファイル
+kind.ext = {1} ファイル
+kind.gba = Game Boy Advance ゲーム
+kind.gb = Game Boy ゲーム
+kind.gbc = Game Boy Color ゲーム
+kind.sfc = Super Nintendo ゲーム
+kind.nes = NES ゲーム
+kind.nds = Nintendo DS ゲーム
+kind.chd = ディスクゲーム
+kind.png = PNG 画像
+kind.jpg = JPEG 画像
+kind.bmp = BMP 画像
+kind.txt = テキスト
+kind.m3u = ディスクリスト
+kind.cfg = 設定テキスト
+kind.log = ログ
+kind.mp3 = MP3 の曲
+kind.flac = FLAC の曲
+kind.ogg = Ogg の曲
+kind.wav = WAV の音声
+kind.m4a = M4A の曲
+kind.m4b = オーディオブック
+kind.mp4 = MP4 動画
+kind.mkv = MKV 動画
+kind.zip = Zip ファイル
+kind.srm = セーブデータ
+kind.epub = 本
+kind.bin = システムファイル
+
+# Details, the menu X opens: what to do with the item
+more.extract = ここに展開
+more.copy = コピー
+more.move = 移動
+more.rename = 名前を変更
+more.delete = 削除
+more.info = 情報
+more.send = 本体に送る
+
+# Options: what to do with the folder
+opts.newfolder = 新しいフォルダ
+opts.search = 検索
+opts.sort = 並べ替え
+opts.hidden = 隠しファイル
+opts.all = すべて選択
+sort.name = 名前
+sort.size = サイズ
+sort.date = 日付
+sort.kind = 種類
+on = オン
+off = オフ
+
+# Why a row is dead or not there, or the tray's button is dead
+why.zip = zip ファイルはここで変更できません。
+why.zip.search = 検索では zip の中は調べません。
+why.kept = ZyperOS に必要なフォルダのため、変更できません。
+why.programs = {1} のゲームは、ファイル転送かカードリーダーでのみ変更できます。
+why.programs.folder = このフォルダは、ファイル転送かカードリーダーでのみ変更できます。
+why.ports = Ports は、ファイル転送かカードリーダーでのみ変更できます。
+why.bios = ZyperOS が知る BIOS だけ入れられます。
+why.top.file = ファイルはフォルダへ。Y を押して作り、もう一度。
+why.empty = このフォルダは空です。
+why.here.one = すでにこのフォルダにあります。
+why.here.many = すでにこのフォルダにあります。
+why.inside = フォルダは自分の中に入れられません。
+why.room = 空き容量が足りません。必要 {1}、空き {2}。
+
+# The tray: what is carried
+# The heading of what is carried, also {1} of places.carry and tray.one
+tray.moving = 移動
+tray.copying = コピー
+tray.from = {1} · {2} から
+tray.more = ほか {1} 件
+tray.move = ここに移動
+tray.copy = ここにコピー
+tray.moving.one = 移動：{1}
+tray.moving.many = 移動：{1} 項目
+tray.copying.one = コピー：{1}
+tray.copying.many = コピー：{1} 項目
+
+# A job
+# .ing and .ed are pieces: .ing goes into job.title and ask.stop.heading,
+# .ed into say.done, say.some, say.part and ask.stop.*
+job.copy.one = 1 項目をコピー中
+job.copy.many = {1} 項目をコピー中
+job.move.one = 1 項目を移動中
+job.move.many = {1} 項目を移動中
+job.delete.one = 1 項目を削除中
+job.delete.many = {1} 項目を削除中
+job.extract.one = 1 項目を展開中
+job.extract.many = {1} 項目を展開中
+job.at = {1} / {2}
+job.bytes = {1} · {2} / {3}
+job.left = 残り約 {1} 秒 · {2} へ
+job.to = {1} へ
+job.stopping = 停止しています
+
+# The questions
+ask.delete.file = ファイルを削除
+ask.delete.folder = フォルダを削除
+ask.delete.items = {1} 項目を削除
+ask.delete.one = {1}を削除しますか？元に戻せません。
+ask.delete.with = {1}と中の {2}を削除しますか？元に戻せません。
+ask.delete.all = {1}と中身をすべて削除しますか？元に戻せません。
+ask.delete.many = この {1} 項目を削除しますか？元に戻せません。
+ask.clash.heading = 同じ名前があります
+ask.clash.headings = 同じ名前があります
+ask.clash.one = {1} にはすでに{2}があります。両方残しますか、置き換えますか？
+ask.clash.all = この {1} 項目はすでに {3} にあります。両方残しますか、置き換えますか？
+ask.clash.some = {2} 項目中 {1} 項目はすでに {3} にあります。両方残しますか、置き換えますか？
+ask.bios.one = {1} にはすでに{2}があります。置き換えますか？
+ask.bios.many = {2} 個中 {1} 個のファイルはすでに {3} にあります。置き換えますか？
+ask.clash.keep = 両方残す
+ask.clash.replace = 置き換え
+ask.stop.copy.heading = コピーの停止
+ask.stop.move.heading = 移動の停止
+ask.stop.delete.heading = 削除の停止
+ask.stop.extract.heading = 展開の停止
+ask.stop.copy.some = 今のところ {1} / {2} をコピーしました。残りはそのままです。
+ask.stop.move.some = 今のところ {1} / {2} を移動しました。残りはそのままです。
+ask.stop.delete.some = 今のところ {1} / {2} を削除しました。残りはそのままです。
+ask.stop.extract.some = 今のところ {1} / {2} を展開しました。残りはそのままです。
+ask.stop.copy.one = まだコピーしていません。そのままです。
+ask.stop.move.one = まだ移動していません。そのままです。
+ask.stop.delete.one = まだ削除していません。そのままです。
+ask.stop.extract.one = まだ展開していません。そのままです。
+ask.stop.copy.none = {1} 項目はまだコピーしていません。そのままです。
+ask.stop.move.none = {1} 項目はまだ移動していません。そのままです。
+ask.stop.delete.none = {1} 項目はまだ削除していません。そのままです。
+ask.stop.extract.none = {1} 項目はまだ展開していません。そのままです。
+ask.stop.go = 続ける
+ask.stop.stop = 停止
+
+# The keyboard
+kb.newfolder = 新しいフォルダ
+kb.search = {1} を検索
+kb.empty = 先に名前を入力してください
+kb.taken = この名前はすでにあります
+kb.kept = この名前は ZyperOS が使います
+
+# The pop-up line
+say.copy.one = {1}をコピーしました
+say.copy.many = {1} 項目をコピーしました
+say.move.one = {1}を移動しました
+say.move.many = {1} 項目を移動しました
+say.delete.one = {1}を削除しました
+say.delete.many = {1} 項目を削除しました
+say.extracted = 「{1}」に展開しました
+say.nothing = 何も変更していません
+say.stopped = 停止しました。{1}
+say.copy.some = {1} / {2} をコピーしました。残りは元の場所です。
+say.move.some = {1} / {2} を移動しました。残りは元の場所です。
+say.delete.some = {1} / {2} を削除しました。残りは元の場所です。
+say.left.one = {1}。1 個は対象外で、元の場所に残っています。
+say.left.many = {1}。{2} 個は対象外で、元の場所に残っています。
+# A folder that was to be deleted, and several items: what stays is a file's second name after a power cut, which Files hides
+say.delete.kept = 壊れたファイルは、フォルダごと残ります。削除すると、ほかのファイルが壊れるおそれがあります。
+say.extract.some = {1} / {2} を展開しました。残りは元の場所です。
+say.copy.part = 一部をコピーしました。残りは元の場所です。
+say.move.part = 一部を移動しました。残りは元の場所です。
+say.delete.part = 一部を削除しました。残りは元の場所です。
+say.extract.part = 一部を展開しました。残りは元の場所です。
+say.none = 何も変更していません。
+say.two = {1}{2}
+say.full = カードがいっぱいです。空きを作ってから、もう一度お試しください。
+say.gone = カードかファイルが見つかりません。カードを確認して、もう一度お試しください。
+say.name = このカードではこの名前は使えません。
+say.failed = カードに書き込めませんでした。カードを確認して、もう一度お試しください。
+say.zip.damaged = この zip は壊れているか大きすぎます。
+say.bios.large = このファイルは BIOS としては大きすぎます。
+say.send.most = 一度に送れるのは {1} 項目までです。
+say.send.one = システムで送れませんでした。
+say.send.many = システムで送れませんでした。
+say.deep = このフォルダは階層が深すぎて開けません。
+
+# The search
+# The heading of a search: the folder's name follows it
+found.in = 「{1}」を検索：{2}
+found.none = 「{1}」は見つかりません
+found.looked = Files は {1} と中のすべてのフォルダを調べました。
+found.where = 場所：{1}
+
+# Information: the page of an item's facts
+info.kind = 種類
+info.size = サイズ
+info.counting = 数えています
+info.size.in = {1}（{2}）
+info.changed = 更新日
+info.where = 場所
+info.picture = 画像
+info.pixels = {1} ピクセル
+info.shelf = ゲーム一覧
+info.shelf.none = なし：Roms にありません
+info.inside = 中身
+info.inside.of = {1}、展開後 {2}
+info.bios = BIOS の対象
+# A row's name in Information; its value is why.kept
+info.kept = 保護
+
+# A text file and a picture
+text.large = 大きすぎて読めません。Files が読めるのは 1 MB までです。
+text.empty = このファイルは空です。
+text.cannot = Files はこのファイルを読み込めません。
+pic.of = {1} / {2}
+pic.facts = {1} · {2} · {3}
+pic.cannot = 表示できません
+
+# ---- The text editor ----
+# Its keys at the foot
+key.edit = 編集
+key.change = 変更
+key.turnon = オンにする
+key.turnoff = オフにする
+key.undo = 元に戻す
+key.nextmatch = 次へ
+key.clearfind = 検索を解除
+# Details of a text file, and of a line
+more.edit = 編集
+# {1}: the line's number
+edit.line = {1} 行目
+edit.newline = 新しい行
+edit.text = テキストを変更
+edit.below = 下に行を追加
+edit.above = 上に行を追加
+edit.copy = 行をコピー
+edit.paste = 下に貼り付け
+edit.remove = 行を削除
+# Options of the file that is edited
+edit.save = 保存
+edit.find = 検索
+edit.restore = 古いファイルを復元
+edit.restore.do = 復元
+# {1}: the file's name. {2}: the day the old file was written
+edit.restore.words = {1} を {2} の内容に戻します。今のファイルは古いファイルになります。
+edit.leave = 変更を保存
+# {1}: the file's name. {2}: how many lines are changed
+edit.leave.one = {1} は 1 行変更されています。保存すると、古いファイルが隣に残ります。
+edit.leave.many = {1} は {2} 行変更されています。保存すると、古いファイルが隣に残ります。
+edit.dont = 保存しない
+edit.none = このテキストを含む行はありません
+# Why a row is dead, or a file is read and not edited
+why.edit.nosave = まだ何も変更されていません。
+why.edit.unsaved = 先に変更を保存するか、元に戻してください。
+why.edit.large = Files で変更できるテキストは 1 MB までです。
+why.edit.nottext = Files で変更できるのはプレーンテキストだけです。
+why.edit.longline = この行は長すぎて、ここでは変更できません。
+# The pop-up line. {1}: the old file's name
+say.saved = 保存しました
+say.saved.old = 保存しました。古いファイルは {1}
+say.undone = 元に戻しました
+say.copied = 行をコピーしました
+say.restored = 古いファイルに戻しました
+say.game = このファイルはゲームが読み込みます。保存すると古いものが残ります。
+say.unfinished = 保存が完了しませんでした。ファイルは元のままです。
+# {1}: which match the cursor is on. {2}: how many there are
+say.hit = {1} / {2}
+say.edit.room = カードに保存する空きがありません。カードの内容は変わっていません。変更はここに残っています。
+say.edit.failed = カードに保存できませんでした。ファイルは元のままです。変更はここに残っています。
+say.edit.cardout = 2枚目のカードが抜かれました。変更はここに残っています。
+# The new text is in the file, and the card did not say that it is there for good
+say.edit.unsure = カードへの保存を確認できませんでした。保存した内容が残らないことがあります。変更はここに残っています。
+say.restore.unsure = 古いファイルに戻しました。カードへの保存を確認できなかったため、残らないことがあります。
+# A save over a file that another program wrote while it was open. {1}: the file's name
+edit.stale = ファイルが変更されました
+edit.stale.words = {1} は、ここで開いている間にカード上で変更されました。コピーを保存すると両方のファイルが残ります。
+edit.stale.copy = コピーを保存
+edit.stale.replace = 置き換え
+# Lines that were changed and not saved as Files closed, asked about as the file is opened again: Bring Back, or Delete Changes, under the file's name. The second where another program wrote the file meanwhile
+edit.last = 前回、一部の変更が保存されませんでした。
+edit.last.changed = 前回、一部の変更が保存されませんでした。その後ファイルは変更されています。
+edit.last.back = 取り戻す
+edit.last.delete = 変更を削除
+# The system card has no room to keep them, or did not take it
+say.edit.notkept = Files を閉じると、この変更は残せません。終了する前に保存してください。
+# The pop-up line. {1}: the copy's name
+say.saved.copy = {1} として保存しました

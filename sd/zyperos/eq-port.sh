@@ -7,7 +7,17 @@
 #                              "ZEQ1", a count, five signed bytes, the boost)
 #   eq-port.sh SLAVE [PLUGIN]  the port's own PCMs, on stdout
 #   eq-port.sh --after FILE    the file for the port's ALSA_CONFIG_PATH, on
-#                              stdout: a hook that loads FILE (the PCMs)
+#                              stdout: a hook that loads FILE (the PCMs;
+#                              a headset's too, bt-alsa.sh's bt_port_sound)
+#
+# With ZYPEROS_RELAY=1 (a port that has save states, launch.sh) the chain
+# starts with ZyperOS's relay (plastron's zyperos-eq, zyrelay.c), which can
+# close everything below it, the card with it, and open it again: "default"
+# is plug -> the relay -> pcm.zyperos_out -> the rest as it is without one.
+# The relay opens pcm.zyperos_out by that name each time, so a state loaded
+# later plays into what this file says that day; a headset's config
+# (--headset PCM, for bt_port_sound) has the same names. ZYPEROS_RELAY=FILE:
+# a check's build of the relay.
 #
 # The config's "default" is plug -> alsa-lib's ladspa PCM, running ZyperOS's
 # plugin (plastron's zyperos-eq, PLUGIN) -> plug -> SLAVE, the dmix every
@@ -49,8 +59,7 @@ fi
 
 if [ "${1:-}" = --after ]; then
 	cat <<CONF
-# The equalizer over this port's sound (ZyperOS's sd/zyperos/eq-port.sh):
-# its PCMs, loaded after alsa.conf's own hook (0, /etc/asound.conf)
+# This port's sound (ZyperOS's sd/zyperos/eq-port.sh): its PCMs, loaded after alsa.conf's own hook (0, /etc/asound.conf)
 @hooks.1 {
 	func load
 	files [ "${2:?eq-port.sh --after: which file}" ]
@@ -60,27 +69,91 @@ CONF
 	exit 0
 fi
 
-slave=${1:?eq-port.sh: which PCM the port mixes into}
-plugin=${2:-/usr/lib/ladspa/zyperos_eq.so}
-cat <<CONF
-# The equalizer over this port's sound (ZyperOS's sd/zyperos/eq-port.sh),
-# the program's rate and channels made the mix's first
-pcm.!default {
+# The port's "default" into PCM $1 (at $2, its rate and channels, where it is
+# known: a headset's codec says its own): through the relay, or a plug alone.
+# The relay's file as each program's own loader finds it: $LIB is glibc's, lib64
+# (a link to lib) in a 64-bit program and lib32 in an armhf one
+relay=
+case ${ZYPEROS_RELAY:-} in
+'') ;;
+1)	so=alsa-lib/libasound_module_pcm_zyrelay.so
+	if [ -s "/usr/lib/$so" ] && { [ ! -d /usr/lib32 ] || [ -s "/usr/lib32/$so" ]; }; then
+		relay="/usr/\$LIB/$so"
+	fi ;;
+*)	relay=$ZYPEROS_RELAY ;;
+esac
+port_default() {
+	[ -n "$relay" ] || { plug_to '!default' "$1" "${2:-}"; return; }
+	cat <<CONF
+pcm_type.zyrelay {
+	lib "$relay"
+}
+
+CONF
+	plug_to '!default' zyperos_relay mix
+	cat <<CONF
+
+# Lets go of the sound card for a save state, and takes it back
+pcm.zyperos_relay {
+	type zyrelay
+	slave.pcm "zyperos_out"
+	rate 48000
+	channels 2
+	format FLOAT_LE
+}
+
+CONF
+	plug_to zyperos_out "$1" "${2:-}"
+}
+plug_to() {
+	if [ -z "${3:-}" ]; then
+		printf 'pcm.%s {\n\ttype plug\n\tslave.pcm "%s"\n}\n' "$1" "$2"
+		return
+	fi
+	cat <<CONF
+pcm.$1 {
 	type plug
 	slave {
-		pcm "zyperos_eq"
+		pcm "$2"
 		rate 48000
 		channels 2
 	}
 }
+CONF
+}
+
+if [ "${1:-}" = --headset ]; then
+	echo "# This port's sound on a headset (ZyperOS's sd/zyperos/eq-port.sh)"
+	port_default "${2:?eq-port.sh --headset: which PCM}"
+	exit 0
+fi
+
+slave=${1:?eq-port.sh: which PCM the port mixes into}
+# Where alsa-lib looks for the plugin, by its label, folder by folder: the
+# system's own, then the 32-bit one, for the ports that are armhf programs
+# (plastron's lib32 puts the plugin's armhf build there). It passes over a
+# file it cannot load, the other architecture's, so each port gets the
+# plugin built for it. Named by its file, the 64-bit plugin was the one
+# every port loaded, and a 32-bit port's sound did not open at all. A
+# PLUGIN given (a check's build) is looked for in its own folder.
+if [ -n "${2:-}" ]; then
+	path=${2%/*}
+else
+	path=/usr/lib/ladspa:/usr/lib32/ladspa
+fi
+cat <<CONF
+# The equalizer over this port's sound (ZyperOS's sd/zyperos/eq-port.sh),
+# the program's rate and channels made the mix's first
+CONF
+port_default zyperos_eq mix
+cat <<CONF
 
 pcm.zyperos_eq {
 	type ladspa
 	slave.pcm "plug:$slave"
-	path "${plugin%/*}"
+	path "$path"
 	plugins [ {
 		label zyperos_eq
-		filename "$plugin"
 		policy none
 		input { bindings { 0 "Input L" 1 "Input R" } }
 		output { bindings { 0 "Output L" 1 "Output R" } }

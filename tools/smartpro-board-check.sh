@@ -121,6 +121,27 @@ ledc "$DT" | grep -q 'led_max_level = <0x3c>;' &&
 	ok "the device tree: the LEDs held to 60, TrimUI's limit" ||
 	bad "the Smart Pro's device tree does not hold its LEDs to 60 (led_max_level)"
 
+# 5c. Its LED 0, the centre light, takes its words green first: from the
+# same word in the same transfer as the rings it showed green for red, red
+# for green and lime for orange (a tester's photos, 2026-12-14), and sent
+# each channel 255 less, white for every colour (the same tester on
+# 1.1.2-rc.3). The device tree names it (led_grb, LED 0 alone), and the
+# kernel's patch 0064 reads that and sends such an LED red and green
+# traded, after the limit, on the frame and the per-channel files alike
+LP=$B/board/brick/linux/patches/0064-LEDs-that-take-their-words-green-first-led_grb.patch
+[ "$(ledc "$DT" | grep -c 'led_grb = ')" = 1 ] && ledc "$DT" | grep -q 'led_grb = <0x00>;' &&
+	! ledc "$DT" | grep -q 'led_active_low' &&
+	ok "the device tree: LED 0, the centre light, green first (led_grb)" ||
+	bad "the Smart Pro's device tree does not name LED 0 alone green first (led_grb = <0x00>): its centre light shows red as green"
+[ -f "$LP" ] && grep -q '^+	int count = of_property_count_u32_elems(np, "led_grb");$' "$LP" &&
+	grep -q '^+		return (v & 0xff0000) >> 8 | (v & 0x00ff00) << 8 | (v & 0x0000ff);$' "$LP" &&
+	! grep -q '0xffffff : v;$' "$LP" &&
+	grep -q '^+		led->data\[i\] = sunxi_led_word(led, i, words\[i\]);$' "$LP" &&
+	grep -q '^+	led->data\[pcdev_group->led_num\] = sunxi_led_word(led, pcdev_group->led_num, new_data);$' "$LP" &&
+	grep -q '^+		if (sunxi_led_word(led, i, led->data\[i\] & 0xffffff)) {$' "$LP" &&
+	ok "the kernel: led_grb read, its LEDs sent red and green traded on the frame and the per-channel files" ||
+	bad "no kernel patch 0064 that reads led_grb and sends those LEDs red and green traded on both paths"
+
 # 6. Its part of the card script: the Brick's, which takes its folder from the
 # system's device line (tools/launch-start-check.sh runs it as the Smart Pro)
 cmp -s sd/brick/device.sh sd/smartpro/device.sh && grep -q '^smartpro) DEVICE_ID=smartpro ;;$' sd/brick/device.sh &&

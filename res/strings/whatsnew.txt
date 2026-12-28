@@ -1,0 +1,255 @@
+# MENU > Help > What's New (src/whatsnew.c): what a version adds that no other
+# screen says is new. A name and a line for each thing, the line beside its
+# picture; the name of a feature is that feature's own string, not one here.
+
+[whatsnew.row]
+note = A row of MENU's Help tab, over Report a Bug: opens the page with what this version adds. Title Case.
+en = What's New
+zh-Hans = 新功能
+es = Novedades
+pt-BR = Novidades
+fr = Nouveautés
+de = Neuheiten
+ja = 新機能
+it = Novità
+vi = Có gì mới
+ko = 새로운 기능
+ru = Что нового
+
+[whatsnew.player_none]
+note = A message titled MP4, when A on MP4 or Shows in What's New finds nothing on the card to play. Music/ and Videos/ are the card's folders, never translated.
+en = Your card has no songs or videos yet. Put songs in Music/ and videos in Videos/.
+zh-Hans = 存储卡里还没有歌曲或视频。请把歌曲放入 Music/，视频放入 Videos/。
+es = Tu tarjeta aún no tiene canciones ni videos. Pon las canciones en Music/ y los videos en Videos/.
+pt-BR = Seu cartão ainda não tem músicas nem vídeos. Coloque músicas em Music/ e vídeos em Videos/.
+fr = Aucune musique ni vidéo sur votre carte. Mettez la musique dans Music/ et les vidéos dans Videos/.
+de = Noch keine Songs oder Videos auf der Karte. Songs gehören in Music/, Videos in Videos/.
+ja = カードに曲や動画がまだありません。曲は Music/ に、動画は Videos/ に入れてください。
+it = Sulla scheda non ci sono ancora brani né video. Metti i brani in Music/ e i video in Videos/.
+vi = Thẻ nhớ chưa có bài hát hay video nào. Chép bài hát vào Music/, video vào Videos/.
+ko = 카드에 아직 노래나 영상이 없어요. 노래는 Music/, 영상은 Videos/에 넣으세요.
+ru = На карте пока нет песен и видео. Положите песни в Music/, а видео в Videos/.
+
+[whatsnew.heading]
+note = That page's heading: %s is the name and the version, ZyperOS 1.1.3. Title size: keep it short.
+en = New in %s
+zh-Hans = %s 新功能
+es = Novedades de %s
+pt-BR = Novidades do %s
+fr = Nouveautés de %s
+de = Neu in %s
+ja = %s の新機能
+it = Novità di %s
+vi = Mới trong %s
+ko = %s의 새로운 기능
+ru = Новое в %s
+
+[whatsnew.record]
+note = A name on that page: a video of any screen, not only of a game. Title Case, as a row's name.
+en = Record Anywhere
+zh-Hans = 随处录制
+es = Grabar en cualquier pantalla
+pt-BR = Gravar em qualquer tela
+fr = Enregistrer partout
+de = Überall aufnehmen
+ja = どこでも録画
+it = Registra ovunque
+vi = Quay ở mọi màn hình
+ko = 어디서나 녹화
+ru = Запись везде
+
+[whatsnew.record_line]
+note = Under Record Anywhere: %s is the two buttons as one, MENU+L1 or FN+L1 (hotkeys.shot's). At most three lines of 600 units, beside its picture.
+en = Hold %s on any screen, in a game too. Hold again to stop.
+zh-Hans = 在任意画面长按 %s，游戏中也可。再次长按停止。
+es = Mantén %s en cualquier pantalla o juego. Repite para detener.
+pt-BR = Segure %s em qualquer tela ou jogo. Segure de novo para parar.
+fr = Maintenez %s sur tout écran, en jeu aussi. Recommencez pour arrêter.
+de = Halte überall %s, auch im Spiel. Zum Beenden noch einmal halten.
+ja = ゲーム中も、どの画面でも %s を長押し。もう一度で停止します。
+it = Tieni premuto %s ovunque, anche in gioco. Ripeti per fermare.
+vi = Giữ %s ở mọi màn hình, cả trong trò chơi. Giữ lần nữa để dừng.
+ko = 게임 중에도, 어느 화면에서든 %s을 길게 누르세요. 다시 길게 누르면 멈춰요.
+ru = Удерживайте %s где угодно, и в игре. Ещё раз: остановить.
+
+[whatsnew.mp4_line]
+note = Under MP4, the music and video player: what is new in it and how to open it. At most three lines of 600 units, beside its picture.
+en = Now with artists, playlists and lyrics. Press SELECT on the home.
+zh-Hans = 新增艺人、播放列表和歌词。在主屏幕按 SELECT。
+es = Ahora con artistas, listas y letras. Presiona SELECT en el inicio.
+pt-BR = Agora com artistas, playlists e letras. Aperte SELECT no início.
+fr = Avec désormais artistes, playlists et paroles. Appuyez sur SELECT à l'accueil.
+de = Jetzt mit Künstlern, Playlists und Songtexten. Drücke SELECT auf dem Startbildschirm.
+ja = アーティスト、プレイリスト、歌詞に対応。ホームで SELECT を押します。
+it = Ora con artisti, playlist e testi. Premi SELECT nella Home.
+vi = Giờ có nghệ sĩ, danh sách phát và lời bài hát. Nhấn SELECT ở màn hình chính.
+ko = 이제 아티스트, 재생목록, 가사를 지원해요. 홈 화면에서 SELECT를 누르세요.
+ru = Теперь с исполнителями, плейлистами и текстами песен. Нажмите SELECT на главном.
+
+[whatsnew.album_line]
+note = Under Album (album.name), the page of the player's screenshots. At most three lines of 600 units, beside its picture.
+en = Your screenshots by day and by game, on the home.
+zh-Hans = 在主屏幕按日期和游戏查看你的截图。
+es = Tus capturas por día y por juego, en el inicio.
+pt-BR = Suas capturas por dia e por jogo, no início.
+fr = Vos captures par jour et par jeu, sur l'accueil.
+de = Deine Screenshots nach Tag und Spiel, auf dem Startbildschirm.
+ja = スクショを日付別、ゲーム別に。ホームから見られます。
+it = I tuoi screenshot per giorno e per gioco, nella Home.
+vi = Ảnh chụp của bạn theo ngày và theo trò chơi, ở màn hình chính.
+ko = 스크린샷을 날짜별, 게임별로 홈 화면에서 볼 수 있어요.
+ru = Ваши скриншоты по дням и играм, на главном.
+
+[whatsnew.immich_line]
+note = Under Immich, a photo server a player runs at home (a name, never translated): screenshots and recordings are copied to it by themselves. %s is MENU's tab, Connections. At most three lines, beside its picture.
+en = Your screenshots and recordings go to your own Immich server. In MENU > %s.
+zh-Hans = 你的截图和录像会传到你自己的 Immich 服务器。位于 MENU > %s。
+es = Tus capturas y grabaciones van a tu propio servidor Immich. En MENU > %s.
+pt-BR = Suas capturas e gravações vão para o seu próprio servidor Immich. Em MENU > %s.
+fr = Vos captures et vidéos vont sur votre serveur Immich. Dans MENU > %s.
+de = Bilder und Videos gehen auf deinen Immich-Server. In MENU > %s.
+ja = スクショと録画が自分の Immich サーバーに送られます。MENU > %s にあります。
+it = Screenshot e registrazioni vanno sul tuo server Immich. In MENU > %s.
+vi = Ảnh chụp và bản ghi được gửi đến máy chủ Immich của riêng bạn. Trong MENU > %s.
+ko = 스크린샷과 녹화 영상이 내 Immich 서버로 보내져요. MENU > %s에 있어요.
+ru = Скриншоты и записи уходят на ваш сервер Immich. В MENU > %s.
+
+[whatsnew.share_line]
+note = Under Share Games (share.row): copies games to another handheld with ZyperOS that is near. %s is MENU's tab, Connections. At most three lines, beside its picture.
+en = Send games to a friend's ZyperOS handheld nearby. In MENU > %s.
+zh-Hans = 把游戏发送到附近朋友的 ZyperOS 掌机。位于 MENU > %s。
+es = Envía juegos a la consola ZyperOS de un amigo que esté cerca. En MENU > %s.
+pt-BR = Envie jogos para o console ZyperOS de um amigo por perto. Em MENU > %s.
+fr = Envoyez des jeux à la console ZyperOS d'un ami à côté. Dans MENU > %s.
+de = Schick Freunden mit ZyperOS in der Nähe Spiele. In MENU > %s.
+ja = 近くにいる友だちの ZyperOS 本体にゲームを送れます。MENU > %s にあります。
+it = Invia giochi alla console ZyperOS di un amico vicino. In MENU > %s.
+vi = Gửi trò chơi sang máy ZyperOS của bạn bè ở gần. Trong MENU > %s.
+ko = 가까이 있는 친구의 ZyperOS 기기로 게임을 보내요. MENU > %s에 있어요.
+ru = Отправьте игры другу на консоль с ZyperOS рядом. В MENU > %s.
+
+[whatsnew.allgames_line]
+note = Under All Games (home.all_games), a shelf that is off until the player turns it on: the first %s is MENU's tab, Display (sysmenu.tab_display), the second its row, Home Systems. At most three lines of 600 units, beside its picture.
+en = Every game on one shelf. Turn it on in MENU > %s > %s.
+zh-Hans = 所有游戏集中在一个列表。在 MENU > %s > %s 中开启。
+es = Todos los juegos en una sola lista. Actívala en MENU > %s > %s.
+pt-BR = Todos os jogos em uma só lista. Ative em MENU > %s > %s.
+fr = Tous les jeux dans une seule liste. Activez-la dans MENU > %s > %s.
+de = Alle Spiele in einer Liste. Aktiviere sie in MENU > %s > %s.
+ja = すべてのゲームを一つの一覧に。MENU > %s > %s でオンにできます。
+it = Tutti i giochi in un solo elenco. Attivalo in MENU > %s > %s.
+vi = Mọi trò chơi trong một danh sách. Bật trong MENU > %s > %s.
+ko = 모든 게임을 한 목록에서 볼 수 있어요. MENU > %s > %s에서 켜세요.
+ru = Все игры на одной полке. Включить: MENU > %s > %s.
+
+[whatsnew.search_line]
+note = Under Search Games (sysmenu.search): %s is MENU's tab, Games (sysmenu.tab_games). At most three lines of 600 units, beside its picture.
+en = Results now have covers and details. In MENU > %s.
+zh-Hans = 搜索结果现在带有封面和详情。位于 MENU > %s。
+es = Los resultados ahora tienen carátulas y detalles. En MENU > %s.
+pt-BR = Os resultados agora têm capas e detalhes. Em MENU > %s.
+fr = Les résultats ont désormais jaquettes et détails. Dans MENU > %s.
+de = Die Ergebnisse haben jetzt Cover und Details. In MENU > %s.
+ja = 検索結果にパッケージ画像と詳細が付きました。MENU > %s にあります。
+it = Ora i risultati hanno copertine e dettagli. In MENU > %s.
+vi = Kết quả giờ có ảnh bìa và chi tiết. Trong MENU > %s.
+ko = 이제 검색 결과에 표지와 상세 정보가 나와요. MENU > %s에 있어요.
+ru = В результатах теперь обложки и сведения. В MENU > %s.
+
+[whatsnew.network_line]
+note = Under Private Network (mesh.row): the player's phone or computer reaches this handheld from another Wi-Fi. Tailscale and Meshnet are products, never translated; %s is MENU's tab, Connections (sysmenu.tab_connections). At most three lines of 600 units, beside its picture.
+en = Reach this handheld from any Wi-Fi, with Tailscale or Meshnet. In MENU > %s.
+zh-Hans = 用 Tailscale 或 Meshnet，从任何 Wi-Fi 访问掌机。位于 MENU > %s。
+es = Accede a tu consola desde cualquier Wi-Fi con Tailscale o Meshnet. En MENU > %s.
+pt-BR = Acesse o console de qualquer Wi-Fi com Tailscale ou Meshnet. Em MENU > %s.
+fr = Votre console depuis tout Wi-Fi, avec Tailscale ou Meshnet. Dans MENU > %s.
+de = Deine Konsole aus jedem WLAN, mit Tailscale oder Meshnet. In MENU > %s.
+ja = Tailscale や Meshnet で、どの Wi-Fi からでも本体につながります。MENU > %s にあります。
+it = Raggiungi la console da qualsiasi Wi-Fi con Tailscale o Meshnet. In MENU > %s.
+vi = Truy cập máy từ mọi Wi-Fi bằng Tailscale hoặc Meshnet. Trong MENU > %s.
+ko = Tailscale이나 Meshnet으로 어느 Wi-Fi에서든 기기에 접속해요. MENU > %s에 있어요.
+ru = Доступ к консоли из любой сети Wi-Fi: Tailscale или Meshnet. В MENU > %s.
+
+[whatsnew.psp]
+note = A name on that page: PSP games run faster in this version. PSP is a name. Title Case, as a row's name.
+en = Faster PSP Games
+zh-Hans = 更快的 PSP 游戏
+es = Juegos de PSP más rápidos
+pt-BR = Jogos de PSP mais rápidos
+fr = Jeux PSP plus rapides
+de = Schnellere PSP-Spiele
+ja = PSP ゲームが高速に
+it = Giochi PSP più veloci
+vi = Trò chơi PSP nhanh hơn
+ko = 더 빨라진 PSP 게임
+ru = Игры PSP быстрее
+
+[whatsnew.psp_line]
+note = Under Faster PSP Games: ZyperOS picks 30 or 60 pictures a second for each game by itself, so that it runs evenly. At most three lines, beside its picture.
+en = PSP games run faster and more evenly.
+zh-Hans = PSP 游戏运行更快、更流畅。
+es = Los juegos de PSP van más rápido y más fluido.
+pt-BR = Jogos de PSP rodam mais rápido e com mais fluidez.
+fr = Les jeux PSP sont plus rapides et plus fluides.
+de = PSP-Spiele laufen schneller und gleichmäßiger.
+ja = PSP ゲームがより速く、なめらかに動きます。
+it = I giochi PSP sono più veloci e più fluidi.
+vi = Trò chơi PSP chạy nhanh hơn và mượt hơn.
+ko = PSP 게임이 더 빠르고 부드럽게 실행돼요.
+ru = Игры PSP идут быстрее и ровнее.
+
+[whatsnew.saver_line]
+note = Under Screensaver Shows (sysmenu.saver_shows), what the screensaver can show: the first %s is the page of pictures, Album (album.name), the second MENU's tab, Display (sysmenu.tab_display). At most three lines of 600 units, beside its picture.
+en = A pixel-art clock, game videos or your %s. In MENU > %s.
+zh-Hans = 可显示像素风时钟、游戏视频或你的%s。在 MENU > %s 中设置。
+es = Un reloj pixel art, videos de juegos o tu %s. En MENU > %s.
+pt-BR = Um relógio em pixel art, vídeos de jogos ou seu %s. Em MENU > %s.
+fr = Une horloge en pixel art, des vidéos de jeux ou votre %s. Dans MENU > %s.
+de = Eine Pixel-Art-Uhr, Spielvideos oder dein %s. In MENU > %s.
+ja = ドット絵の時計、ゲーム動画、%sから選べます。MENU > %s で設定します。
+it = Un orologio in pixel art, video dei giochi o il tuo %s. In MENU > %s.
+vi = Đồng hồ pixel art, video trò chơi hoặc %s của bạn. Trong MENU > %s.
+ko = 픽셀 아트 시계, 게임 영상, 내 %s 중에서 골라요. MENU > %s에 있어요.
+ru = Пиксельные часы, видео из игр или ваш %s. В MENU > %s.
+
+[whatsnew.player2_line]
+note = Under Player 2 (player2.row): a friend plays the second player in the browser of their phone; NES games had it before, SNES games are new. MENU is the button. At most three lines, beside its picture.
+en = A friend can join on a phone in SNES games too. Press MENU in the game.
+zh-Hans = 现在 SNES 游戏也能让朋友用手机加入。在游戏中按 MENU。
+es = En SNES un amigo también puede unirse con un celular. Presiona MENU en el juego.
+pt-BR = Em jogos de SNES, um amigo também entra pelo celular. Aperte MENU no jogo.
+fr = Sur SNES aussi, un ami peut jouer avec un téléphone. Appuyez sur MENU en jeu.
+de = Auch bei SNES-Spielen kann ein Freund per Handy mitspielen. Drücke MENU im Spiel.
+ja = SNES でも友だちがスマホで参加できます。ゲーム中に MENU を押します。
+it = Anche su SNES un amico può unirsi col telefono. Premi MENU nel gioco.
+vi = Giờ bạn bè cũng vào chơi game SNES được bằng điện thoại. Nhấn MENU trong trò chơi.
+ko = SNES 게임에서도 친구가 휴대폰으로 함께할 수 있어요. 게임 중에 MENU를 누르세요.
+ru = Друг может играть с телефона и в играх SNES. Нажмите MENU в игре.
+
+[whatsnew.help_line]
+note = Under Help (sysmenu.tab_help), a new tab of MENU: what is in it. %s is one of its rows, Report a Bug (report.row). At most three lines, beside its picture.
+en = The controls, the tutorial and %s are in one tab of MENU.
+zh-Hans = 按键说明、教程和“%s”都在 MENU 的同一个标签页里。
+es = Los controles, el tutorial e %s están en una pestaña de MENU.
+pt-BR = Os controles, o tutorial e %s ficam em uma só aba do MENU.
+fr = Commandes, tutoriel et « %s » sont dans un même onglet de MENU.
+de = Steuerung, Tutorial und „%s“ sind in einem Tab von MENU.
+ja = 操作方法、チュートリアル、「%s」は MENU の一つのタブにあります。
+it = Comandi, tutorial e %s sono in un'unica scheda di MENU.
+vi = Điều khiển, hướng dẫn và “%s” nằm chung một thẻ trong MENU.
+ko = 조작법, 사용 안내, ‘%s’가 MENU의 한 탭에 있어요.
+ru = Управление, обучение и «%s» — в одной вкладке MENU.
+
+[whatsnew.power_line]
+note = Under Power Button (sysmenu.power_button), its page: %s is MENU's tab, System (sysmenu.tab_system). At most three lines of 600 units, beside its picture.
+en = Pick how long to hold POWER to turn on. In MENU > %s.
+zh-Hans = 选择开机时要按住 POWER 多久。在 MENU > %s 中设置。
+es = Elige cuánto tiempo mantener POWER para encender. En MENU > %s.
+pt-BR = Escolha por quanto tempo segurar POWER para ligar. Em MENU > %s.
+fr = Choisissez combien de temps maintenir POWER pour allumer. Dans MENU > %s.
+de = Wähle, wie lange du POWER zum Einschalten hältst. In MENU > %s.
+ja = 電源を入れるときの POWER 長押しの時間を選べます。MENU > %s にあります。
+it = Scegli quanto tenere premuto POWER per accendere. In MENU > %s.
+vi = Chọn thời gian giữ POWER để bật máy. Trong MENU > %s.
+ko = 전원을 켤 때 POWER를 누르는 시간을 골라요. MENU > %s에 있어요.
+ru = Выберите, сколько держать POWER для включения. В MENU > %s.

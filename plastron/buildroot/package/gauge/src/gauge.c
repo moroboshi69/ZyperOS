@@ -47,14 +47,21 @@
  * and USB input, its card folder, and its 23 RGB LEDs as one frame (its
  * kernel's /sys/class/led/frame), which LEDs are each of the four lights and
  * how bright (lights.h, lights_map_parse): the same picture, in colour.
- * The R36S's names its one light, red or green and never dark (ONE_LIGHT,
- * lights.h's lights_one), and its charger, the DC port's gpio-charger.
+ * The Brick Pro, which runs the Brick's image with its LEDs in other places,
+ * has its own file beside it, BOARD.brickpro, read in its place when the
+ * boot names the Brick Pro (lights.h, lights_handheld). The R36S's names its one light, red or green and never dark (ONE_LIGHT,
+ * lights.h's lights_one; some of its family's boards have one that can go
+ * dark, one_colours), and its chargers, the DC port's gpio-charger and the
+ * RK817's own input, which its Y3506 boards charge through; the
+ * setting's "one=red" makes it red at rest, from the start, as the stock
+ * firmware's fix_power_led sets the chosen colour at every start.
  *
  * For trying each state without waiting on the battery, /tmp/gauge-test
  * holding "PERCENT PLUGGED [HELD]" ("60 1", "5 0", "85 1 1") stands in for
  * the battery while it is there; /tmp is empty again at every boot. SIGHUP
  * looks at once.
  */
+#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <linux/netlink.h>
@@ -77,14 +84,38 @@
 
 #define READ_MS 1000   /* while patterns step, the battery at most this often */
 
+/* Where each of those is (and the kernel's log): itself, or under
+ * GAUGE_ROOT in a host check's build (GAUGE_CHECK, ZyperOS's
+ * tools/gauge-run-check.sh), so a check never reads or writes the
+ * computer's own */
+#ifdef GAUGE_CHECK
+static const char *at(const char *path)
+{
+	static char buf[4][256];
+	static int k;
+	const char *root = getenv("GAUGE_ROOT");
+
+	k = (k + 1) % 4;
+	snprintf(buf[k], sizeof buf[k], "%s%s", root ? root : "/nonexistent", path);
+	return buf[k];
+}
+#else
+#define at(path) (path)
+#endif
+
 /* The board's (BOARD), the Pixel 2's where it says none */
 static char BATTERY[128] = "/sys/class/power_supply/battery/capacity";
 static char STATUS[128]  = "/sys/class/power_supply/battery/status";
 static char CHARGER[128] = "/sys/class/power_supply/rk817-charger/online";
+static char CHARGER_TOO[128];      /* a second input, "" for none */
 static char MODE[128]    = "/mnt/SDCARD/.userdata/pixel2/side-lights";
 
 static int led_fd[5] = { -1, -1, -1, -1, -1 };
 static int one_fd = -1;            /* the R36S's: one light, 1 red, 0 green */
+static int one_low_fd = -1;        /* its low colour's own LED, where it has one (ONE_LIGHT_LOW) */
+static int one_red_ok, one_off_ok; /* the rests its tree lets it have (one_colours) */
+static int one_alone;              /* its tree names no red one (lights_one_leds) */
+static int one_off;                /* the setting's: dark at rest */
 static int frame_fd = -1;          /* the Brick's: all its LEDs in one write */
 static struct lights_map frame_map;
 static unsigned frame_unlit;       /* the zones the setting leaves dark at rest */
@@ -101,7 +132,7 @@ static long now_ms(void)
 
 static void log_to_kernel(const char *text)
 {
-	int fd = open("/dev/kmsg", O_WRONLY | O_CLOEXEC);
+	int fd = open(at("/dev/kmsg"), O_WRONLY | O_CLOEXEC);
 
 	if (fd >= 0) {
 		if (write(fd, text, strlen(text)) < 0) { /* nowhere to say so */ }
@@ -128,18 +159,35 @@ static int read_int(const char *path, int fallback)
 	return buf[0] ? atoi(buf) : fallback;
 }
 
-/* The battery: its level, the cable, and whether the charger holds it at
- * the charge limit ("Not charging" with the cable in), or the test file's */
+/* Whether a charge limit is set: the driver's end threshold, beside the
+ * battery's status, under 100. A driver without one has no limit. */
+static int limit_set(void)
+{
+	const char *slash = strrchr(STATUS, '/');
+	char path[192];
+
+	if (!slash)
+		return 0;
+	snprintf(path, sizeof path, "%.*s/charge_control_end_threshold", (int)(slash - STATUS), STATUS);
+	return read_int(path, 100) < 100;
+}
+
+/* The battery: its level, the cable (in when either input says so, where the
+ * board has two), and whether the charger holds it at the charge limit, or
+ * the test file's. A hold is "Not charging" with the cable in and a limit
+ * set: with none, the driver says the same for the seconds between a charger
+ * going in and the charge starting (7 s on a Y3506), and on another charger
+ * while the current reads 0, and neither is a battery that is done. */
 static void read_battery(int *pct, int *plugged, int *held)
 {
 	char buf[32];
 	int p, c, h = 0;
 
 	*pct = read_int(BATTERY, 100);
-	*plugged = read_int(CHARGER, 0) == 1;
+	*plugged = read_int(CHARGER, 0) == 1 || (CHARGER_TOO[0] && read_int(CHARGER_TOO, 0) == 1);
 	read_text(STATUS, buf, sizeof buf);
-	*held = *plugged && !strncmp(buf, "Not charging", 12);
-	read_text(TEST, buf, sizeof buf);
+	*held = *plugged && !strncmp(buf, "Not charging", 12) && limit_set();
+	read_text(at(TEST), buf, sizeof buf);
 	if (sscanf(buf, "%d %d %d", &p, &c, &h) >= 2) {
 		*pct = p;
 		*plugged = c != 0;
@@ -155,7 +203,90 @@ static void read_mode(struct lights_cfg *c)
 	lights_parse(c, buf);
 	if (one_fd >= 0)
 		lights_one_parts(c);
+	/* A rest the board's tree does not let it have is the one it ships
+	 * with, as the launcher's Color shows it (its side_one_now): a card set
+	 * to Off on a clone and put in an R36S, whose one line has no dark */
+	if (!one_red_ok)
+		c->one_red = 0;
+	if (!one_off_ok)
+		c->one_off = 0;
+	one_off = c->one_off;
+	shown = -1;   /* the same bits can be other LEDs now (lights_one_leds) */
 	frame_unlit = lights_map_unlit(&frame_map, c->unlit);
+}
+
+/* <dir>/<child>/<prop>, a device-tree string, into out ("" for none) */
+static void tree_word(const char *dir, const char *child, const char *prop, char *out, size_t cap)
+{
+	char path[600];
+
+	snprintf(path, sizeof path, "%s/%s/%s", dir, child, prop);
+	read_text(path, out, cap);
+	out[strcspn(out, "\n")] = '\0';
+}
+
+/* What the one light's device tree node says it can show, on its gpio-leds
+ * child, found through the LED's device's of_node beside its brightness
+ * file, as ZyperOS's launcher reads it for LED Lights' Color (its
+ * src/sidelights.h, side_one_read): the colours it has lit and not lit
+ * (led-high-color, led-low-color), and led-goes-dark where it can show
+ * neither. "one=red" is its rest where it names a red one beside another
+ * rest, "one=off" where it goes dark. The R36S's tree names red and green or
+ * blue (a board's overlay names one) on one line, never dark; the clones'
+ * red alone, which goes dark; the R36 Ultra's overlay red and blue, an LED
+ * each; the Y3506's blue alone. */
+static void one_colours(const char *brightness)
+{
+	const char *slash = strrchr(brightness, '/');
+	char node[300], high[24], low[24];
+	struct dirent *e;
+	int found = 0;
+	DIR *d;
+
+	if (!slash)
+		return;
+	snprintf(node, sizeof node, "%.*s/device/of_node", (int)(slash - brightness), brightness);
+	if (!(d = opendir(node)))
+		return;
+	while (!found && (e = readdir(d))) {
+		char path[600];
+		int dark;
+
+		if (e->d_name[0] == '.')
+			continue;
+		tree_word(node, e->d_name, "led-high-color", high, sizeof high);
+		tree_word(node, e->d_name, "led-low-color", low, sizeof low);
+		snprintf(path, sizeof path, "%s/%s/led-goes-dark", node, e->d_name);
+		dark = access(path, F_OK) == 0;
+		found = high[0] && low[0] ? strcmp(high, low) != 0 : dark && (high[0] || low[0]);
+		if (!found)
+			continue;
+		one_red_ok = high[0] != '\0';
+		one_off_ok = dark;
+		one_alone = !high[0];
+	}
+	closedir(d);
+}
+
+/* The board's file: the handheld's own beside it where the boot names a
+ * handheld that has one (lights.h, lights_handheld: the Brick Pro on the
+ * Brick's image, BOARD.brickpro), else the board's */
+static char board_file[64] = BOARD;
+
+static void board_of_handheld(void)
+{
+	char line[2048], id[32];
+
+	read_text(at("/proc/cmdline"), line, sizeof line);
+	if (!lights_handheld(line, id, sizeof id))
+		return;
+	snprintf(board_file, sizeof board_file, BOARD ".%s", id);
+	if (access(at(board_file), R_OK) != 0) {
+		snprintf(board_file, sizeof board_file, "%s", BOARD);
+		return;
+	}
+	snprintf(line, sizeof line, "gauge: %s, as the boot names %s\n", board_file, id);
+	log_to_kernel(line);
 }
 
 /* The board's file, its values over the Pixel 2's paths; the lights it
@@ -163,23 +294,37 @@ static void read_mode(struct lights_cfg *c)
  * or groups lights_map_parse refuses). */
 static int read_board(void)
 {
-	char text[2048], v[128];
+	char text[LIGHTS_BOARD_MAX], v[128];
 	int count, level;
 
-	read_text(BOARD, text, sizeof text);
+	board_of_handheld();
+	read_text(at(board_file), text, sizeof text);
+	if (strlen(text) == sizeof text - 1) {
+		char line[384];   /* the file's name and a value of 127 */
+
+		snprintf(line, sizeof line, "gauge: %s is longer than it reads; its last lines are lost\n", board_file);
+		log_to_kernel(line);
+	}
 	if (lights_default(text, "BATTERY", v, sizeof v)) snprintf(BATTERY, sizeof BATTERY, "%s", v);
 	if (lights_default(text, "STATUS", v, sizeof v)) snprintf(STATUS, sizeof STATUS, "%s", v);
 	if (lights_default(text, "CHARGER", v, sizeof v)) snprintf(CHARGER, sizeof CHARGER, "%s", v);
+	if (lights_default(text, "CHARGER_TOO", v, sizeof v)) snprintf(CHARGER_TOO, sizeof CHARGER_TOO, "%s", v);
 	if (lights_default(text, "MODE", v, sizeof v)) snprintf(MODE, sizeof MODE, "%s", v);
 	if (lights_default(text, "ONE_LIGHT", v, sizeof v)) {
 		one_fd = open(v, O_WRONLY | O_CLOEXEC);
 		if (one_fd < 0) {
-			char line[256];
+			char line[384];   /* the file's name and a value of 127 */
 
-			snprintf(line, sizeof line, "gauge: " BOARD "'s ONE_LIGHT %s would not open\n", v);
+			snprintf(line, sizeof line, "gauge: %s's ONE_LIGHT %s would not open\n", board_file, v);
 			log_to_kernel(line);
 			return 0;
 		}
+		one_colours(v);
+		/* A light whose low colour is an LED on a line of its own (the
+		 * R36 Ultra's and the Y3506's blue), not the one line low
+		 * (lights_one_leds). No other board's tree has the LED */
+		if (lights_default(text, "ONE_LIGHT_LOW", v, sizeof v))
+			one_low_fd = open(v, O_WRONLY | O_CLOEXEC);
 		return 1;
 	}
 	if (!lights_default(text, "FRAME", v, sizeof v))
@@ -189,9 +334,9 @@ static int read_board(void)
 	level = lights_default(text, "FRAME_LEVEL", v, sizeof v) ? atoi(v) : 0;
 	lights_default(text, "FRAME_LIGHTS", v, sizeof v);
 	if (frame_fd < 0 || !lights_map_parse(&frame_map, v, count, level)) {
-		char line[256];
+		char line[384];   /* the file's name and a value of 127 */
 
-		snprintf(line, sizeof line, "gauge: " BOARD "'s frame does not work (%s, FRAME_LIGHTS \"%s\")\n",
+		snprintf(line, sizeof line, "gauge: %s's frame does not work (%s, FRAME_LIGHTS \"%s\")\n", board_file,
 		         frame_fd < 0 ? "its file would not open" : "its LEDs are not four lights", v);
 		log_to_kernel(line);
 		return 0;
@@ -199,15 +344,15 @@ static int read_board(void)
 	/* MENU > LED Lights' Brightness and zones, where the board names them:
 	 * without them every Brightness is FRAME_LEVEL and no zone has a row */
 	if (lights_default(text, "FRAME_LEVELS", v, sizeof v) && !lights_map_levels(&frame_map, v)) {
-		char line[256];
+		char line[384];   /* the file's name and a value of 127 */
 
-		snprintf(line, sizeof line, "gauge: " BOARD "'s FRAME_LEVELS \"%s\" are not three levels\n", v);
+		snprintf(line, sizeof line, "gauge: %s's FRAME_LEVELS \"%s\" are not three levels\n", board_file, v);
 		log_to_kernel(line);
 	}
 	if (lights_default(text, "FRAME_ZONES", v, sizeof v) && !lights_map_zones(&frame_map, v)) {
-		char line[256];
+		char line[384];   /* the file's name and a value of 127 */
 
-		snprintf(line, sizeof line, "gauge: " BOARD "'s FRAME_ZONES \"%s\" do not work\n", v);
+		snprintf(line, sizeof line, "gauge: %s's FRAME_ZONES \"%s\" do not work\n", board_file, v);
 		log_to_kernel(line);
 	}
 	return 1;
@@ -233,7 +378,13 @@ static void show(int bits, const struct lights_state *st)
 	}
 	if (bits == shown)
 		return;
-	if (one_fd >= 0 && pwrite(one_fd, bits & L_RED ? "1" : "0", 1, 0) < 0) { /* the light stays as it was */ }
+	if (one_fd >= 0) {
+		int red, other;
+
+		lights_one_leds(bits, one_off, one_alone, &red, &other);
+		if (pwrite(one_fd, red ? "1" : "0", 1, 0) < 0) { /* the light stays as it was */ }
+		if (one_low_fd >= 0 && pwrite(one_low_fd, other ? "1" : "0", 1, 0) < 0) { /* and its other LED */ }
+	}
 	for (int i = 0; i < 5; i++)
 		if (led_fd[i] >= 0) {
 			const char *v = bits & (1 << i) ? "1" : "0";
@@ -250,11 +401,11 @@ static int open_fifo(void)
 {
 	struct stat st;
 
-	if (lstat(FIFO, &st) == 0 && !S_ISFIFO(st.st_mode))
-		unlink(FIFO);
-	if (mkfifo(FIFO, 0600) < 0 && errno != EEXIST)
+	if (lstat(at(FIFO), &st) == 0 && !S_ISFIFO(st.st_mode))
+		unlink(at(FIFO));
+	if (mkfifo(at(FIFO), 0600) < 0 && errno != EEXIST)
 		return -1;
-	return open(FIFO, O_RDWR | O_NONBLOCK | O_CLOEXEC);
+	return open(at(FIFO), O_RDWR | O_NONBLOCK | O_CLOEXEC);
 }
 
 /* Whatever lines are waiting. A line cut by a full buffer is dropped: these
@@ -354,8 +505,10 @@ int main(void)
 
 			while (read(pf[0].fd, &si, sizeof si) == (ssize_t)sizeof si) {
 				if (si.ssi_signo == SIGTERM) {
-					lights_init(&st);   /* dark, the rest colour too */
-					show(0, &st);
+					/* Dark, the rest colour too; one light at its
+					 * colour at rest */
+					lights_init(&st);
+					show(one_fd >= 0 ? lights_one_rest(&cfg) : 0, &st);
 					return 0;
 				}
 				if (si.ssi_signo == SIGUSR1) {

@@ -8,7 +8,8 @@
 # no Buildroot output of its own. Output in /work/r36s-kernel/images: Image,
 # rk3326-gameconsole-r36s.dtb (ROCKNIX's), rk3326-gameconsole-r36s-zyperos.dtb
 # (the one the card boots, board/r36s/dts), rk3326-gameconsole-r36s-clone-zyperos.dtb
-# (the one it boots on a clone board) and the config it was built with.
+# (the one it boots on a clone board), rk3326-gameconsole-r36s-y3506-zyperos.dtb
+# (the one it boots on a Y3506 board) and the config it was built with.
 # A quick check of the kernel side alone: make r36s builds the whole card,
 # the same kernel in it.
 set -eu
@@ -21,7 +22,9 @@ SRC=$DIR/$LINUX
 OUT=$DIR/out
 IMAGES=$DIR/images
 JOBS=${JOBS:-4}
-export KBUILD_BUILD_VERSION=1 KBUILD_BUILD_USER=plastron KBUILD_BUILD_HOST=plastron
+# What it states about apps, as the image's kernel does (board/zyperos/apps-level.mk)
+APPS_LEVEL=$(sh /src/scripts/apps-level.sh /src/buildroot/board/r36s/linux/apps-level)
+export KBUILD_BUILD_VERSION="1 zyapps=$APPS_LEVEL" KBUILD_BUILD_USER=plastron KBUILD_BUILD_HOST=plastron
 export KBUILD_BUILD_TIMESTAMP="Sun Nov 22 00:00:00 UTC 2026"
 
 . /src/scripts/lock.sh
@@ -44,10 +47,14 @@ done
 D=arch/arm64/boot/dts/rockchip
 cp /src/buildroot/board/px2/dts/rk3326.dtsi "$D/"
 cp /src/buildroot/board/r36s/dts/* "$D/"
+# And the overlay the kernel lays itself (9-r36s-board-overlays.patch)
+cp /src/buildroot/board/r36s/overlays/board-v30.dts drivers/soc/rockchip/board-v30.dtso
 printf '%s\n' 'dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3326-gameconsole-r36s.dtb rk3326-gameconsole-r36s-zyperos.dtb' \
 	'dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3326-gameconsole-r36s-clone-zyperos.dtb' \
+	'dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3326-gameconsole-r36s-y3506-zyperos.dtb' \
 	'DTC_FLAGS_rk3326-gameconsole-r36s := -@' 'DTC_FLAGS_rk3326-gameconsole-r36s-zyperos := -@' \
-	'DTC_FLAGS_rk3326-gameconsole-r36s-clone-zyperos := -@' >> "$D/Makefile"
+	'DTC_FLAGS_rk3326-gameconsole-r36s-clone-zyperos := -@' \
+	'DTC_FLAGS_rk3326-gameconsole-r36s-y3506-zyperos := -@' >> "$D/Makefile"
 
 k() { make -s -C "$SRC" O="$OUT" ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- -j"$JOBS" "$@"; }
 # The Pixel 2's config names its kernel symbols list by the build
@@ -62,8 +69,12 @@ grep '^CONFIG_' /src/buildroot/board/r36s/linux-r36s.fragment | while read -r li
 	grep -qx "$line" "$OUT/.config" || { echo "r36s-kernel: $line did not hold" >&2; exit 1; }
 done || bad=1
 [ $bad = 0 ] || exit 1
+# The level it states about apps, where it states one, is kept by the config it
+# was made with (board/zyperos/apps-level.needs), or nothing is built
+f=/src/buildroot/board/r36s/linux/apps-level
+[ ! -f "$f" ] || sh /src/scripts/apps-level.sh "$f" "$OUT/.config" > /dev/null || exit 1
 k rockchip/rk3326-gameconsole-r36s.dtb rockchip/rk3326-gameconsole-r36s-zyperos.dtb \
-	rockchip/rk3326-gameconsole-r36s-clone-zyperos.dtb
+	rockchip/rk3326-gameconsole-r36s-clone-zyperos.dtb rockchip/rk3326-gameconsole-r36s-y3506-zyperos.dtb
 # The RK915 clones' Wi-Fi (board/r36s/dts/rk3326-rk915.dtsi), laid on the
 # R36S's tree as a board's tree would, built with this kernel's dtc and held
 # to the chip's lines (scripts/r36s-rk915-check.py)
@@ -71,12 +82,12 @@ python3 -I /src/scripts/r36s-rk915-check.py --kernel "$SRC" --dtc "$OUT/scripts/
 k Image
 cp "$OUT/arch/arm64/boot/Image" "$OUT/$D/rk3326-gameconsole-r36s.dtb" \
 	"$OUT/$D/rk3326-gameconsole-r36s-zyperos.dtb" "$OUT/$D/rk3326-gameconsole-r36s-clone-zyperos.dtb" \
-	"$IMAGES/"
-# The clone boards' overlays, each laid on the clone tree as U-Boot's fdt
-# apply does, with the kernel's own fdtoverlay and dtc
-# (scripts/r36s-clone-check.py)
+	"$OUT/$D/rk3326-gameconsole-r36s-y3506-zyperos.dtb" "$IMAGES/"
+# The clone boards' overlays, each laid on the tree it goes on (the clone
+# tree, or the Y3506 tree) as U-Boot's fdt apply does, with the kernel's own
+# fdtoverlay and dtc (scripts/r36s-clone-check.py)
 python3 -I /src/scripts/r36s-clone-check.py --base "$IMAGES/rk3326-gameconsole-r36s-clone-zyperos.dtb" \
-	--fdtoverlay "$OUT/scripts/dtc/fdtoverlay" --dtc "$OUT/scripts/dtc/dtc"
+	--y3506 "$IMAGES/rk3326-gameconsole-r36s-y3506-zyperos.dtb" --fdtoverlay "$OUT/scripts/dtc/fdtoverlay" --dtc "$OUT/scripts/dtc/dtc"
 # The genuine boards' own overlays (zy_board=), each laid on the R36S's tree
 # after each panel's (scripts/r36s-board-check.py)
 python3 -I /src/scripts/r36s-board-check.py --base "$IMAGES/rk3326-gameconsole-r36s-zyperos.dtb" \

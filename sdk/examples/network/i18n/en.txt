@@ -1,0 +1,17 @@
+# Network's words in English: what every other language falls back to.
+title = Network
+fetch = Fetch
+stop = Stop
+idle = Nothing is fetched yet.
+waiting = Fetching...
+slow = Still waiting. The network or the server is slow.
+said.denied = This app may not use the internet. It asked, and the answer was no, so nothing is fetched.
+said.menu = There is no network. Press MENU to turn on Wi-Fi.
+said.wifi = There is no network. Connect to Wi-Fi, and the text is fetched.
+said.network = No network, or no server by that name. Connect to Wi-Fi first, and check the address.
+said.nobody = Nothing answers at that address.
+said.late = No answer in 10 seconds. Try again.
+said.https = That address answers over HTTPS only, which this app cannot do yet. Use one that starts with http://
+said.address = That is not an address this app fetches. It starts with http:// and names a server.
+said.answer = The server answered, and sent no text.
+address.heading = Change Address

@@ -41,12 +41,18 @@
  * P2S_PAD_CEILING) and how many play at once, the handheld's own player
  * included. Diatom and p2d take both from SETPLAYER2, and the page builds its
  * pad from the buttons, so a system is added here: one row, and its pad's
- * layout on the page (res/web/play/play.js) if its buttons are not the NES's.
- * The NES's: B SELECT START and the d-pad and A (0x01FD), two players. */
+ * layout on the page (res/web/play/pad.js) if its buttons are neither the
+ * NES's nor a Super Nintendo's. `moves` says how its frames go to the page
+ * (src/p2d/codec.h): false for a picture of 256 colors at most that mostly
+ * stands still, the NES's; true for one that scrolls in layers or can hold
+ * more colors, which is every system after it.
+ * The NES's: B SELECT START and the d-pad and A (0x01FD), two players. The
+ * Super Nintendo's: those and Y, X, L and R (0x0FFF), two players. */
 typedef struct {
 	const char *core;
 	unsigned    buttons;
 	int         players;
+	bool        moves;
 } p2_system;
 
 /* ---- Same Buttons --------------------------------------------------------
@@ -186,6 +192,9 @@ typedef struct {
 	 * read), and that count taken away for a new PIN, false when it stays */
 	int  (*pin_wrong)(void);
 	bool (*pin_wrong_clear)(void);
+	/* The handheld's Wi-Fi is being turned on, the hotspot's end giving it
+	 * back too (wifi_turn_now, one stat): no network can be joined yet */
+	bool (*net_turning)(void);
 	const char *p2d;      /* the binary */
 	const char *root;     /* the folder p2d serves play/ and i18n/ from */
 	/* The handheld's own address on the cable, which p2d binds there: each

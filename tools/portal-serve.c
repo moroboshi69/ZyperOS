@@ -6,11 +6,12 @@
  *     make build-native/portal-serve
  *     build-native/portal-serve CARD WEB [usb] [update=off|on|test|ready|system] [space=FREE/TOTAL] [lang=CODE]
  *                                         [folders=WORD] [card2=SLOT] [space2=FREE/TOTAL]
+ *                                         [report=BOARD]
  *     build-native/portal-serve CARD WEB games
  *
  * CARD holds Roms/, Music/, Bios/, Saves/ and the rest as a card does,
  * ZyperOS/systems.cfg for the consoles' colors and icons, and
- * ZyperOS/system-icons for the pictures (res/system-icons); WEB is res/web
+ * ZyperOS/system-icons for the pictures (design/systems/system-icons); WEB is res/web
  * with the two fonts beside it, as mk/payload.sh lays it out. "usb" serves
  * the page as the USB cable does: under the cable's name, USB File Transfer,
  * with SSH's line; without it the page is Wi-Fi File Transfer's. "update="
@@ -30,7 +31,11 @@
  * second card slot of that name (hare_set_card2): the card is where
  * ZYPEROS_CARD2 says, its state in the file ZYPEROS_CARDSLOT_STATE names,
  * as a check writes them (src/card2.h), and "space2=76.8/256" is its room as
- * "space=" is the system card's. It prints the PIN and the port on one line, then
+ * "space=" is the system card's. "report=http://127.0.0.1:PORT/board" is
+ * Report a Bug's logs on the card (hare_set_report) as the launcher answers
+ * for them: CARD/ZyperOS/logs/zyperos-logs.tar.gz, its link in
+ * CARD/.userdata/pixel2/report-logs.txt, the Board at that address; the
+ * page's "sent" removes both. It prints the PIN and the port on one line, then
  * serves until stdin closes, or a line on it says to stop as the handheld's
  * question does:
  * "after" (once the files on their way are in) or "now"; "usb" and "wifi"
@@ -67,12 +72,18 @@
 #include <time.h>
 #include <unistd.h>
 
+#include "../src/album_share.h"
+#include "../src/border_share.h"
+#include "../src/dmodefit.h"
 #include "../src/card2.h"
 #include "../src/esmedia.h"
 #include "../src/hare.h"
+#include "../src/meshrule.h"
+#include "../src/meshseal.h"
 #include "../src/i18n.h"
 #include "../src/library.h"
 #include "../src/look.h"
+#include "../src/reportcard.h"
 #include "../src/xfer.h"
 
 #define MAX_SYS 64
@@ -308,6 +319,61 @@ static void cut_all(void)
 	}
 }
 
+/* Report a Bug's logs on the card, as src/xfer_screen.c's xs_report_info
+ * answers (report=BOARD) */
+static char g_report_card[1024], g_report_board[160];
+
+static void report_paths(char *pack, size_t pn, char *link, size_t ln)
+{
+	snprintf(pack, pn, "%s/" REPORT_CARD_DIR "/" REPORT_CARD_PACK, g_report_card);
+	snprintf(link, ln, "%s/.userdata/pixel2/report-logs.txt", g_report_card);
+}
+
+static bool report_info(hare_report *o)
+{
+	char side[1100];
+	struct stat st;
+	FILE *f;
+
+	report_paths(o->path, sizeof o->path, side, sizeof side);
+	if (stat(o->path, &st) != 0 || st.st_size <= 0) return false;
+	o->bytes = (long)st.st_size;
+	o->when = (long long)st.st_mtime;
+	snprintf(o->board, sizeof o->board, "%s", g_report_board);
+	if ((f = fopen(side, "r"))) {
+		if (fgets(o->link, sizeof o->link, f)) o->link[strcspn(o->link, "\r\n")] = '\0';
+		fclose(f);
+	}
+	return true;
+}
+
+static void report_sent(void)
+{
+	char pack[1100], side[1100];
+
+	report_paths(pack, sizeof pack, side, sizeof side);
+	unlink(pack);
+	unlink(side);
+}
+
+/* A private network's sign-in (hare_only_mesh): the token as the launcher
+ * reads it, and how it goes, said on stdin */
+static char g_mesh_said[16] = "wait";
+
+static bool mesh_token(const char *text, char *why, size_t n)
+{
+	static bool scanned;
+	char token[MESH_TOKEN_LEN + 1];
+	const mesh_taken is = meshseal_take("Ab3_-xyzAb3_-xyzAb3_-0", &scanned, text, token, sizeof token);
+
+	if (is == MT_TOKEN) snprintf(g_mesh_said, sizeof g_mesh_said, "joining");
+	if (is == MT_TOKEN || is == MT_HELLO) return true;
+	snprintf(why, n, "%s", is == MT_OLD ? T(S_MESH_TOKEN_OLD) : T(S_MESH_TOKEN_BAD));
+	return false;
+}
+
+static const char *mesh_said(void) { return g_mesh_said; }
+
 int main(int argc, char **argv)
 {
 	bool away = false;
@@ -316,7 +382,7 @@ int main(int argc, char **argv)
 
 	if (argc < 3) {
 		fprintf(stderr, "usage: %s CARD WEB [usb] [update=off|on|test|ready|system] [space=FREE/TOTAL] [lang=CODE] "
-		        "[folders=WORD] [card2=SLOT] [space2=FREE/TOTAL]\n       %s CARD WEB games\n", argv[0], argv[0]);
+		        "[folders=WORD] [mesh] [card2=SLOT] [space2=FREE/TOTAL]\n       %s CARD WEB games\n", argv[0], argv[0]);
 		return 2;
 	}
 	snprintf(roms, sizeof roms, "%s/Roms", argv[1]);
@@ -328,8 +394,44 @@ int main(int argc, char **argv)
 	hare_set_folder_icon(folder_icon);
 	xfer_set_systems(g_nsys ? folder_known : NULL);
 	hare_set_icons(icons);
+	/* `album`: the page's Album over the card's own Screenshots and Pictures */
 	for (int i = 3; i < argc; i++) {
-		if (!strcmp(argv[i], "usb")) {
+		static const alb_sys SYS[] = { { "SNES", 0 }, { "Game Boy", 1 } };
+
+		if (strcmp(argv[i], "album")) continue;
+		album_share_begin(argv[1], SYS, 2, -1);
+		hare_set_album(album_share_list, album_share_open);
+	}
+	/* `borders`: the page's Borders on a 640x480 screen, three handhelds
+	 * whose games leave room and one console whose games fill it;
+	 * `borders=1280x720` on a screen of that size */
+	for (int i = 3; i < argc; i++) {
+		static const hare_borders PAGE = { border_share_list, border_share_open, border_share_place, border_share_remove };
+		border_sys sys[] = {
+			{ .name = "Game Boy", .folder = "Game Boy", .tag = "GB", .icon = "GB" },
+			{ .name = "Game Boy Color", .folder = "Game Boy Color", .tag = "GBC", .icon = "GBC" },
+			{ .name = "Game Boy Advance", .folder = "Game Boy Advance", .tag = "GBA", .icon = "GBA" },
+			{ .name = "NES", .folder = "NES", .tag = "NES", .icon = "NES" },
+		};
+		static const int SRC[][2] = { { 160, 144 }, { 160, 144 }, { 240, 160 }, { 256, 224 } };
+		int w = 640, h = 480;
+
+		if (strncmp(argv[i], "borders", 7)) continue;
+		if (argv[i][7] == '=') sscanf(argv[i] + 8, "%dx%d", &w, &h);
+		for (int k = 0; k < 4; k++) {
+			const dmode_rect r = dmode_fit(k == 3 ? "stretch" : "integer", SRC[k][0], SRC[k][1], 0.0, w, h);
+
+			sys[k].x = r.x; sys[k].y = r.y; sys[k].w = r.w; sys[k].h = r.h;
+			sys[k].room = k != 3;
+		}
+		border_share_begin(argv[1], w, h, sys, 4, NULL, NULL);
+		hare_set_borders(&PAGE);
+	}
+	for (int i = 3; i < argc; i++) {
+		if (!strcmp(argv[i], "mesh")) {
+			hare_only_mesh(true);
+			hare_set_mesh(mesh_token, mesh_said);
+		} else if (!strcmp(argv[i], "usb")) {
 			hare_set_cable(true);
 			hare_set_ssh("root@10.42.99.45");
 		} else if (!strncmp(argv[i], "space=", 6) || !strncmp(argv[i], "space2=", 7)) {
@@ -341,6 +443,10 @@ int main(int argc, char **argv)
 				*(second ? &g_total2 : &g_total) = (long long)(t * 1e9);
 				hare_set_space(card_space);
 			}
+		} else if (!strncmp(argv[i], "report=", 7)) {
+			snprintf(g_report_card, sizeof g_report_card, "%s", argv[1]);
+			snprintf(g_report_board, sizeof g_report_board, "%s", argv[i] + 7);
+			hare_set_report(report_info, report_sent);
 		} else if (!strncmp(argv[i], "card2=", 6)) {
 			hare_set_card2(argv[i] + 6, g_nsys ? card2_system : NULL);
 		} else if (!strncmp(argv[i], "lang=", 5)) {
@@ -367,7 +473,7 @@ int main(int argc, char **argv)
 	/* A line on stdin is the handheld's stop question, for tools/portal-check.py:
 	 * "after" closes after the files on their way, "now" cancels them; or the
 	 * link the page is named after, "usb" or "wifi"; or "away", "cut" and
-	 * "back", a Wi-Fi drop */
+	 * "back", a Wi-Fi drop; or "mesh up", how a private network's sign-in goes */
 	for (;;) {
 		if (!away) hare_poll();
 		if (poll(&in, 1, 4) > 0) {
@@ -376,6 +482,7 @@ int main(int argc, char **argv)
 
 			if (n <= 0) break;
 			b[n] = '\0';
+			if (!strncmp(b, "mesh ", 5)) sscanf(b + 5, "%15s", g_mesh_said);
 			if (strstr(b, "usb")) hare_set_cable(true);
 			if (strstr(b, "wifi")) hare_set_cable(false);
 			if (strstr(b, "after")) hare_close_after();

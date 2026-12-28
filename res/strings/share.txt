@@ -1,0 +1,2052 @@
+# Share Games (src/share.c, src/share_screen.c): games, with their covers and videos, copied
+# from one ZyperOS handheld to another over Wi-Fi. MENU > Connections > Share Games, its page
+# (Send and Receive), the shelf in a pick mode, the page that lists the handhelds near, the
+# question the other handheld shows on its home, and the page both show while games move.
+# "Handheld" in each language's word, never a model; a handheld's own name ("Brick 0C11",
+# "Pixel 2 7F2A") is a name. "The other one" is the other handheld. Wi-Fi is WLAN in German.
+# BIOS, USB-C and ZyperOS are names and never translated.
+
+[share.row]
+note = MENU's row in Connections and the heading of its page: the feature that copies games to another ZyperOS handheld. Title Case. Short.
+en = Share Games
+zh-Hans = 分享游戏
+es = Compartir juegos
+pt-BR = Compartilhar jogos
+fr = Partage de jeux
+de = Spiele teilen
+ja = ゲーム共有
+it = Condividi giochi
+vi = Chia sẻ trò chơi
+ko = 게임 공유
+ru = Обмен играми
+
+[share.value_sending]
+note = Share Games' row value while this handheld sends games: how far, in percent. Starts with a capital. Short.
+en = Sending %d%%
+zh-Hans = 正在发送 %d%%
+es = Enviando %d%%
+pt-BR = Enviando %d%%
+fr = Envoi %d%%
+de = Sendet %d%%
+ja = 送信中 %d%%
+it = Invio %d%%
+vi = Đang gửi %d%%
+ko = 보내는 중 %d%%
+ru = Шлём %d%%
+
+[share.value_receiving]
+note = Share Games' row value while this handheld receives games: how far, in percent. Starts with a capital. Short.
+en = Receiving %d%%
+zh-Hans = 正在接收 %d%%
+es = Recibiendo %d%%
+pt-BR = Vindo %d%%
+fr = Réception %d%%
+de = Empfängt %d%%
+ja = 受信中 %d%%
+it = Ricezione %d%%
+vi = Đang nhận %d%%
+ko = 받는 중 %d%%
+ru = Приём %d%%
+
+[share.value_waiting]
+note = Share Games' row value while games were moving and the other handheld is out of reach: it goes on by itself when it is back. One word if the language allows.
+en = Waiting
+zh-Hans = 等待中
+es = Esperando
+pt-BR = Aguardando
+fr = En attente
+de = Wartet
+ja = 待機中
+it = In attesa
+vi = Đang chờ
+ko = 대기 중
+ru = Ждём
+
+[share.needs_net_why]
+note = What A says on the Share Games row of a handheld with no Wi-Fi radio: what it needs. One sentence.
+en = Share Games needs Wi-Fi: plug in a Wi-Fi adapter.
+zh-Hans = 分享游戏需要 Wi-Fi：请插入 Wi-Fi 适配器。
+es = Compartir juegos requiere Wi-Fi: conecta un adaptador Wi-Fi.
+pt-BR = Compartilhar jogos requer Wi-Fi: conecte um adaptador Wi-Fi.
+fr = Le partage de jeux requiert le Wi-Fi : branchez un adaptateur.
+de = Spiele teilen braucht WLAN: Schließe einen WLAN-Adapter an.
+ja = ゲーム共有には Wi-Fi が必要です：Wi-Fi アダプターを接続してください。
+it = Condividi giochi richiede Wi-Fi: collega un adattatore Wi-Fi.
+vi = Chia sẻ trò chơi cần Wi-Fi: hãy cắm bộ thu Wi-Fi.
+ko = 게임 공유에는 Wi-Fi가 필요해요. Wi-Fi 어댑터를 연결하세요.
+ru = Для обмена играми нужен Wi-Fi: вставьте адаптер.
+
+[share.send]
+note = The first tile of the Share Games page, and the heading of the pages after it: this handheld sends games. A verb, Title Case, one word.
+en = Send
+zh-Hans = 发送
+es = Enviar
+pt-BR = Enviar
+fr = Envoyer
+de = Senden
+ja = 送る
+it = Invia
+vi = Gửi
+ko = 보내기
+ru = Послать
+
+[share.receive]
+note = The second tile of the Share Games page, and the heading of its page: this handheld receives games. A verb, Title Case, one word.
+en = Receive
+zh-Hans = 接收
+es = Recibir
+pt-BR = Receber
+fr = Recevoir
+de = Empfangen
+ja = 受け取る
+it = Ricevi
+vi = Nhận
+ko = 받기
+ru = Получить
+
+[share.receive_wait]
+note = Under the two tiles of the Share Games page while Receive is in focus: what it does. Under Send the same place says "Pick games to send" (share.pick_none). No period.
+en = Wait for the other handheld
+zh-Hans = 等待另一台掌机
+es = Espera a la otra consola
+pt-BR = Espere o outro portátil
+fr = Attendez l'autre console
+de = Warte auf das andere Handheld
+ja = もう一台を待ちます
+it = Aspetta l'altra console
+vi = Chờ máy kia
+ko = 다른 기기를 기다리세요
+ru = Ждать другую консоль
+
+[share.pick_none]
+note = The pill over the shelf in pick mode while no game is picked, and the line under the tiles of the Share Games page while Send is in focus: what to do. No period.
+en = Pick games to send
+zh-Hans = 选择要发送的游戏
+es = Marca juegos para enviar
+pt-BR = Marque jogos para enviar
+fr = Cochez des jeux à envoyer
+de = Wähle Spiele zum Senden
+ja = 送るゲームを選んでください
+it = Scegli i giochi da inviare
+vi = Chọn trò chơi để gửi
+ko = 보낼 게임을 고르세요
+ru = Выберите игры
+
+[share.pick_count]
+note = The pill over the shelf in pick mode: how many games are picked (%d) and their size together (%s, "412 MB"). No period.
+en.one = %d picked · %s
+en.other = %d picked · %s
+zh-Hans = 已选 %d 个 · %s
+es.one = %d marcado · %s
+es.other = %d marcados · %s
+pt-BR.one = %d marcado · %s
+pt-BR.other = %d marcados · %s
+fr.one = %d coché · %s
+fr.other = %d cochés · %s
+de.one = %d gewählt · %s
+de.other = %d gewählt · %s
+ja = %d 本を選択 · %s
+it.one = %d scelto · %s
+it.other = %d scelti · %s
+vi = Đã chọn %d · %s
+ko = %d개 선택 · %s
+ru.one = Выбрана %d · %s
+ru.other = Выбор: %d · %s
+
+[share.hint_pick]
+note = The word of button A beside the game's name on the shelf in pick mode: it marks that game to send. A verb, one word.
+en = Pick
+zh-Hans = 选中
+es = Marcar
+pt-BR = Marcar
+fr = Cocher
+de = Wählen
+ja = 選ぶ
+it = Scegli
+vi = Chọn
+ko = 선택
+ru = Взять
+
+[share.hint_unpick]
+note = The word of button A beside a marked game's name on the shelf in pick mode: it takes the mark off. A verb, one word.
+en = Unpick
+zh-Hans = 取消选中
+es = Quitar
+pt-BR = Desmarcar
+fr = Décocher
+de = Abwählen
+ja = 外す
+it = Togli
+vi = Bỏ chọn
+ko = 해제
+ru = Убрать
+
+[share.hint_send]
+note = A button hint on the shelf in pick mode: START sends the picked games. A verb, one word.
+en = Send
+zh-Hans = 发送
+es = Enviar
+pt-BR = Enviar
+fr = Envoyer
+de = Senden
+ja = 送る
+it = Invia
+vi = Gửi
+ko = 보내기
+ru = Послать
+
+[share.hint_back]
+note = A button hint: B goes back. One word.
+en = Back
+zh-Hans = 返回
+es = Volver
+pt-BR = Voltar
+fr = Retour
+de = Zurück
+ja = 戻る
+it = Indietro
+vi = Quay lại
+ko = 뒤로
+ru = Назад
+
+[share.pick_full]
+note = Said when the player picks more games than one send takes: %d is the most. One sentence.
+en = One send takes %d games at most.
+zh-Hans = 一次最多发送 %d 个游戏。
+es = Cada envío admite %d juegos como máximo.
+pt-BR = Cada envio leva no máximo %d jogos.
+fr = Un envoi prend %d jeux au maximum.
+de = Pro Senden gehen höchstens %d Spiele.
+ja = 一度に送れるのは %d 本までです。
+it = Ogni invio prende al massimo %d giochi.
+vi = Mỗi lần gửi tối đa %d trò chơi.
+ko = 한 번에 최대 %d개까지 보낼 수 있어요.
+ru = За один раз — не больше %d игр.
+
+[share.pick_stop]
+note = The heading of the question B brings on the home while games are picked to send and nothing has gone yet: leaving the picking. The action, in Title Case, never a question.
+en = Stop Picking
+zh-Hans = 停止选择
+es = Parar de marcar
+pt-BR = Parar de marcar
+fr = Arrêter de cocher
+de = Auswahl beenden
+ja = 選ぶのをやめる
+it = Smetti di scegliere
+vi = Dừng chọn
+ko = 그만 고르기
+ru = Прервать выбор
+
+[share.pick_stop_ask]
+note = Under share.pick_stop, for one game ticked and for many: nothing was sent, the games stay on the handheld and only lose their tick. Where the language has no plain word for the tick on a game's cover, its word for a selection. Two short sentences.
+en = Nothing is sent. Only the ticks go, your games stay.
+zh-Hans = 不会发送任何内容。只取消勾选，游戏会保留。
+es = No se envía nada. Solo se van las marcas, no tus juegos.
+pt-BR = Nada é enviado. Só as marcas saem, seus jogos ficam.
+fr = Rien n'est envoyé. Seules les coches partent, pas vos jeux.
+de = Nichts wird gesendet. Nur die Häkchen gehen, Spiele bleiben.
+ja = 何も送られません。チェックが外れるだけで、ゲームは残ります。
+it = Non si invia nulla. Via solo le spunte, i giochi restano.
+vi = Không gửi gì cả. Chỉ bỏ dấu chọn, trò chơi vẫn còn.
+ko = 보내는 건 없어요. 선택만 풀리고 게임은 남아요.
+ru = Ничего не уйдёт. Пропадут лишь метки, игры останутся.
+
+[share.pick_keep]
+note = The safe answer of share.pick_stop, which B gives: back to picking, the picks as they were. Title Case.
+en = Keep Picking
+zh-Hans = 继续选择
+es = Seguir marcando
+pt-BR = Continuar
+fr = Continuer
+de = Weiter wählen
+ja = 選び続ける
+it = Continua
+vi = Chọn tiếp
+ko = 계속 고르기
+ru = Выбирать ещё
+
+[share.pick_leave]
+note = The other answer of share.pick_stop: picking ends, nothing is sent. The verb of the heading again ("Stop Picking"), alone. Title Case, one word if the language allows.
+en = Stop
+zh-Hans = 停止
+es = Parar
+pt-BR = Parar
+fr = Arrêter
+de = Beenden
+ja = やめる
+it = Smetti
+vi = Dừng
+ko = 그만
+ru = Стоп
+
+[share.pick_not_this]
+note = Said when the player picks something that cannot be sent and is neither a port nor a game: a folder, what MP4 plays, Splore's entry. One sentence.
+en = This one cannot be sent.
+zh-Hans = 这个无法发送。
+es = Esto no se puede enviar.
+pt-BR = Este não pode ser enviado.
+fr = Celui-ci ne peut pas être envoyé.
+de = Das lässt sich nicht senden.
+ja = これは送れません。
+it = Questo non si può inviare.
+vi = Mục này không gửi được.
+ko = 이건 보낼 수 없어요.
+ru = Это отправить нельзя.
+
+[share.pick_portmaster]
+note = Said when the player picks PortMaster's own entry on the Ports shelf to send: it is what every port runs on, and never goes to another handheld. One short sentence. PortMaster is a name.
+en = PortMaster stays on its handheld.
+zh-Hans = PortMaster 只留在它自己的掌机上。
+es = PortMaster se queda en su consola.
+pt-BR = O PortMaster fica no próprio portátil.
+fr = PortMaster reste sur sa console.
+de = PortMaster bleibt auf seinem Handheld.
+ja = PortMaster はその本体に残ります。
+it = PortMaster resta sulla sua console.
+vi = PortMaster ở lại trên máy của nó.
+ko = PortMaster는 원래 기기에 남아요.
+ru = PortMaster остаётся на консоли.
+
+[share.pick_port_unknown]
+note = Said when the player picks a port to send and nothing on the card names its folders, so it could not go whole. Two short sentences; the first says what gamemenu.delete_port_unknown says, without the port's name.
+en = Nothing says which folders this port has. It cannot be sent.
+zh-Hans = 无法确定哪些文件夹属于这个移植游戏。无法发送。
+es = Nada indica qué carpetas son de este port. No se puede enviar.
+pt-BR = Nada diz quais pastas são deste port. Ele não pode ser enviado.
+fr = Rien n'indique quels dossiers sont à ce portage. Impossible de l'envoyer.
+de = Nichts sagt, welche Ordner zu diesem Port gehören. Er kann nicht gesendet werden.
+ja = どのフォルダーがこの移植ゲームのものか分かりません。送れません。
+it = Niente dice quali cartelle sono di questo port. Non si può inviare.
+vi = Không rõ thư mục nào thuộc về bản port này. Không gửi được.
+ko = 이 포트의 폴더를 확인할 수 없어요. 보낼 수 없어요.
+ru = Нигде не сказано, какие папки у этого порта. Отправить его нельзя.
+
+[share.pick_no_files]
+note = Said when the player picks a game to send and its files could not be read from the card. Two short sentences; the second is the one ZyperOS uses everywhere for a card that did not read.
+en = This game's files could not be read. Check the card and try again.
+zh-Hans = 无法读取这个游戏的文件。请检查存储卡后重试。
+es = No se pudieron leer los archivos de este juego. Revisa la tarjeta e inténtalo de nuevo.
+pt-BR = Não foi possível ler os arquivos deste jogo. Verifique o cartão e tente de novo.
+fr = Les fichiers de ce jeu sont illisibles. Vérifiez la carte et réessayez.
+de = Die Dateien dieses Spiels konnten nicht gelesen werden. Prüfe die Karte und versuche es erneut.
+ja = このゲームのファイルを読み取れませんでした。カードを確認して、もう一度お試しください。
+it = Impossibile leggere i file di questo gioco. Controlla la scheda e riprova.
+vi = Không đọc được tệp của trò chơi này. Hãy kiểm tra thẻ nhớ và thử lại.
+ko = 이 게임의 파일을 읽지 못했어요. 카드를 확인하고 다시 시도하세요.
+ru = Файлы этой игры не прочитаны. Проверьте карту и попробуйте снова.
+
+[share.send_to]
+note = The heading of the page that lists the handhelds near, to send the picked games to. Title Case.
+en = Send To
+zh-Hans = 发送到
+es = Enviar a
+pt-BR = Enviar para
+fr = Envoyer à
+de = Senden an
+ja = 送り先
+it = Invia a
+vi = Gửi đến
+ko = 받는 기기
+ru = Кому
+
+[share.looking]
+note = The large line of Send To while no handheld has answered yet. No period.
+en = Looking for a handheld
+zh-Hans = 正在寻找掌机
+es = Buscando una consola
+pt-BR = Procurando um portátil
+fr = Recherche d'une console
+de = Suche nach einem Handheld
+ja = 本体を探しています
+it = Cerco una console
+vi = Đang tìm máy cầm tay
+ko = 기기를 찾는 중
+ru = Ищем консоль
+
+[share.looking_line1]
+note = First of two lines under "Looking for a handheld": what the other handheld must show. It reads on into the next string.
+en = On the other one: ZyperOS on its home,
+zh-Hans = 另一台：让 ZyperOS 停在主屏幕，
+es = En la otra: ZyperOS en el inicio,
+pt-BR = No outro: ZyperOS no início,
+fr = Sur l'autre : ZyperOS à l'accueil,
+de = Auf dem anderen: ZyperOS auf Start,
+ja = もう一台で ZyperOS のホームを開き、
+it = Sull'altra: ZyperOS sulla Home,
+vi = Trên máy kia: ZyperOS ở màn hình chính,
+ko = 다른 기기에서 ZyperOS 홈 화면을 열고,
+ru = На другой: ZyperOS на главном,
+
+[share.looking_line2]
+note = Second of the two lines: the other handheld must be on the same Wi-Fi network as this one. Ends with a period.
+en = on this Wi-Fi.
+zh-Hans = 并连接同一个 Wi-Fi。
+es = en este Wi-Fi.
+pt-BR = neste Wi-Fi.
+fr = sur ce Wi-Fi.
+de = in diesem WLAN.
+ja = 同じ Wi-Fi に接続してください。
+it = su questo Wi-Fi.
+vi = dùng Wi-Fi này.
+ko = 이 Wi-Fi에 연결하세요.
+ru = в этом Wi-Fi.
+
+[share.looking_line2_net]
+note = The same second line on a handheld whose network is not a Wi-Fi network (a phone's USB tethering, a wired link): the other handheld must be on the same network as this one. Ends with a period.
+en = on this network.
+zh-Hans = 并连接同一个网络。
+es = en esta red.
+pt-BR = nesta rede.
+fr = sur ce réseau.
+de = in diesem Netz.
+ja = 同じネットワークに接続してください。
+it = su questa rete.
+vi = dùng mạng này.
+ko = 이 네트워크에 연결하세요.
+ru = в этой сети.
+
+[share.looking_cable]
+note = A third line under "Looking for a handheld", on a handheld that can also send over a USB-C cable between the two: what the other handheld must show then. "Share Games" and "Receive" as their own strings (share.row, share.receive). USB-C is a name. Ends with a period.
+en = Or on a USB-C cable: Share Games, then Receive.
+zh-Hans = 或用 USB-C 线：分享游戏，然后接收。
+es = O con un cable USB-C: Compartir juegos y luego Recibir.
+pt-BR = Ou num cabo USB-C: Compartilhar jogos e depois Receber.
+fr = Ou par câble USB-C : Partage de jeux, puis Recevoir.
+de = Oder per USB-C-Kabel: Spiele teilen, dann Empfangen.
+ja = USB-C ケーブルでも：ゲーム共有、次に受け取る。
+it = O con un cavo USB-C: Condividi giochi, poi Ricevi.
+vi = Hoặc qua cáp USB-C: Chia sẻ trò chơi, rồi Nhận.
+ko = 또는 USB-C 케이블로: 게임 공유 > 받기.
+ru = Или по кабелю USB-C: Обмен играми, затем Получить.
+
+[share.looking_version]
+note = A line under "Looking for a handheld", once ten seconds have gone by with nobody found: the other handheld may have an older ZyperOS, which has no Share Games and never answers. 1.1.3 is the first version with Share Games; the number stays as it is. One sentence, with a period.
+en = The other handheld needs ZyperOS 1.1.3 or newer.
+zh-Hans = 另一台需要 ZyperOS 1.1.3 或更高版本。
+es = La otra necesita ZyperOS 1.1.3 o más nuevo.
+pt-BR = O outro precisa do ZyperOS 1.1.3 ou mais novo.
+fr = L'autre doit avoir ZyperOS 1.1.3 ou plus récent.
+de = Das andere braucht ZyperOS 1.1.3 oder neuer.
+ja = もう一台には ZyperOS 1.1.3 以降が必要です。
+it = L'altra richiede ZyperOS 1.1.3 o successivo.
+vi = Máy kia cần ZyperOS 1.1.3 trở lên.
+ko = 다른 기기에는 ZyperOS 1.1.3 이상이 필요합니다.
+ru = Другой консоли нужен ZyperOS 1.1.3 или новее.
+
+[share.cable_plug]
+note = On Send To and on the Receive page of a handheld that is on no Wi-Fi network and cannot make one: what to do first. A handheld, never a model. USB-C is a name. Ends with a period.
+en = Put a USB-C cable between the two handhelds.
+zh-Hans = 请用 USB-C 线连接两台掌机。
+es = Conecta las dos consolas con un cable USB-C.
+pt-BR = Ligue os dois portáteis com um cabo USB-C.
+fr = Reliez les deux consoles par un câble USB-C.
+de = Verbinde beide Handhelds mit einem USB-C-Kabel.
+ja = 2 台の本体を USB-C ケーブルでつないでください。
+it = Collega le due console con un cavo USB-C.
+vi = Hãy nối hai máy bằng cáp USB-C.
+ko = 두 기기를 USB-C 케이블로 연결하세요.
+ru = Соедините две консоли кабелем USB-C.
+
+[share.other_receive]
+note = Under share.cable_plug on Send To: what to open on the other handheld. "Share Games" and "Receive" as their own strings (share.row, share.receive). Ends with a period.
+en = On the other one: Share Games, then Receive.
+zh-Hans = 在另一台上：分享游戏，然后接收。
+es = En la otra: Compartir juegos y luego Recibir.
+pt-BR = No outro: Compartilhar jogos e depois Receber.
+fr = Sur l'autre : Partage de jeux, puis Recevoir.
+de = Auf dem anderen: Spiele teilen, dann Empfangen.
+ja = もう一台で：ゲーム共有、次に受け取る。
+it = Sull'altra: Condividi giochi, poi Ricevi.
+vi = Trên máy kia: Chia sẻ trò chơi, rồi Nhận.
+ko = 다른 기기에서: 게임 공유 > 받기.
+ru = На другой: Обмен играми, затем Получить.
+
+[share.looking_more]
+note = A line under Send To's list of handhelds: it goes on looking. No period; dots follow it.
+en = Looking for more
+zh-Hans = 继续寻找中
+es = Buscando más
+pt-BR = Procurando mais
+fr = Recherche d'autres consoles
+de = Suche läuft weiter
+ja = ほかの本体も探しています
+it = Ne cerco altre
+vi = Đang tìm thêm
+ko = 더 찾는 중
+ru = Ищем ещё
+
+[share.way_wifi]
+note = A handheld's value in Send To's list, and the way on the page while games move: it is on the same Wi-Fi network.
+en = Wi-Fi
+zh-Hans = Wi-Fi
+es = Wi-Fi
+pt-BR = Wi-Fi
+fr = Wi-Fi
+de = WLAN
+ja = Wi-Fi
+it = Wi-Fi
+vi = Wi-Fi
+ko = Wi-Fi
+ru = Wi-Fi
+
+[share.way_own]
+note = A handheld's value in Send To's list: it made its own Wi-Fi network (Receive, with no Wi-Fi near), and this one joins it with its code. On the page of the handheld that made the network it is the way too. Starts with a capital.
+en = Its own network
+zh-Hans = 自建网络
+es = Red propia
+pt-BR = Rede própria
+fr = Son propre réseau
+de = Eigenes Netz
+ja = 独自のネットワーク
+it = Rete propria
+vi = Mạng riêng
+ko = 자체 네트워크
+ru = Своя сеть
+
+[share.way_theirs]
+note = The way on the sender's page while games move over the other handheld's own network: %s is that handheld's name. The name stays first where the language allows.
+en = %s's network
+zh-Hans = %s 的网络
+es = %s: su red
+pt-BR = %s: rede dele
+fr = %s : son réseau
+de = %s: sein Netz
+ja = %s のネットワーク
+it = %s: la sua rete
+vi = %s: mạng máy
+ko = %s의 네트워크
+ru = %s: своя сеть
+
+[share.way_cable]
+note = A handheld's value in Send To's list, and the way on the page while games move: the two handhelds are on one USB-C cable. USB-C is a name. Starts with a capital.
+en = USB-C cable
+zh-Hans = USB-C 线
+es = Cable USB-C
+pt-BR = Cabo USB-C
+fr = Câble USB-C
+de = USB-C-Kabel
+ja = USB-C ケーブル
+it = Cavo USB-C
+vi = Cáp USB-C
+ko = USB-C 케이블
+ru = По USB-C
+
+[share.way_size]
+note = Under the heading of the offer: the way the games come (first %s, "Wi-Fi", "USB-C cable") and how much would come (second %s, "1.1 GB"). No period.
+en = %s · %s
+zh-Hans = %s · %s
+es = %s · %s
+pt-BR = %s · %s
+fr = %s · %s
+de = %s · %s
+ja = %s · %s
+it = %s · %s
+vi = %s · %s
+ko = %s · %s
+ru = %s · %s
+
+[share.games_size]
+note = How many games (%d) and their size together (%s, "1.2 GB"): under Send To's list and on the Asking page. No period.
+en.one = %d game · %s
+en.other = %d games · %s
+zh-Hans = %d 个游戏 · %s
+es.one = %d juego · %s
+es.other = %d juegos · %s
+pt-BR.one = %d jogo · %s
+pt-BR.other = %d jogos · %s
+fr.one = %d jeu · %s
+fr.other = %d jeux · %s
+de.one = %d Spiel · %s
+de.other = %d Spiele · %s
+ja = %d 本のゲーム · %s
+it.one = %d gioco · %s
+it.other = %d giochi · %s
+vi = %d trò chơi · %s
+ko = 게임 %d개 · %s
+ru.one = %d игра · %s
+ru.other = Игр: %d · %s
+
+[share.joining]
+note = The large line while this handheld joins the other one's own network: %s is the other handheld's name. No period.
+en = Joining %s
+zh-Hans = 正在加入 %s
+es = Uniéndose a %s
+pt-BR = Entrando em %s
+fr = Connexion à %s
+de = Verbinde mit %s
+ja = %s に参加しています
+it = Connessione a %s
+vi = Đang vào %s
+ko = %s에 참여 중
+ru = Связь с %s
+
+[share.join_failed]
+note = Said when this handheld could not join the other one's own network: most often the code was typed wrong. Two short sentences.
+en = Could not join. Check the code and try again.
+zh-Hans = 无法加入。请检查代码后重试。
+es = No se pudo unir. Revisa el código e inténtalo de nuevo.
+pt-BR = Não foi possível entrar. Confira o código e tente de novo.
+fr = Connexion impossible. Vérifiez le code et réessayez.
+de = Beitritt fehlgeschlagen. Prüfe den Code und versuche es erneut.
+ja = 参加できませんでした。コードを確認して、もう一度お試しください。
+it = Impossibile unirsi. Controlla il codice e riprova.
+vi = Không vào được. Hãy kiểm tra mã và thử lại.
+ko = 참여하지 못했어요. 코드를 확인하고 다시 시도하세요.
+ru = Не подключились. Проверьте код и попробуйте снова.
+
+[share.asking]
+note = The large line while the other handheld's player answers the question: %s is its name. No period.
+en = Asking %s
+zh-Hans = 正在询问 %s
+es = Preguntando a %s
+pt-BR = Perguntando ao %s
+fr = Demande à %s
+de = Frage %s
+ja = %s に確認しています
+it = Chiedo a %s
+vi = Đang hỏi %s
+ko = %s에 물어보는 중
+ru = Запрос к %s
+
+[share.asking_line]
+note = Under "Asking <name>": what to do on the other handheld (%s, its name) to take the games: its question opens with the cursor on Not Now, so the player there chooses Take Them (share.take_them, as that answer is written). Ends with a period.
+en = On %s: choose Take Them.
+zh-Hans = 在 %s 上：选择“接收”。
+es = En %s: elige «Recibirlos».
+pt-BR = No %s: escolha “Receber”.
+fr = Sur %s : choisissez « Les prendre ».
+de = Auf %s: Wähle „Annehmen“.
+ja = %s で「受け取る」を選んでください。
+it = Su %s: scegli «Accettali».
+vi = Trên %s: chọn “Nhận”.
+ko = %s에서 ‘받기’를 선택하세요.
+ru = На %s: выберите «Принять».
+
+[share.said_not_now]
+note = Said on the sender when the other handheld's player answered Not Now: %s is its name. "Not Now" as the answer is written (share.not_now).
+en = %s said Not Now.
+zh-Hans = %s 选择了“暂不”。
+es = %s respondió «Ahora no».
+pt-BR = %s respondeu “Agora não”.
+fr = %s a répondu « Pas maintenant ».
+de = %s hat „Nicht jetzt“ gewählt.
+ja = %s で「今はしない」が選ばれました。
+it = %s ha risposto «Non ora».
+vi = %s đã chọn “Để sau”.
+ko = %s에서 ‘나중에’를 선택했어요.
+ru = %s: «Не сейчас».
+
+[share.no_answer]
+note = Said on the sender when the other handheld stopped answering before the games went: %s is its name. It is off, out of reach, or in a game, where it answers nobody.
+en = %s did not answer. Make sure it is on and not in a game, then try again.
+zh-Hans = %s 没有回应。请确认它已开机且未在游戏中，然后重试。
+es = %s no respondió. Comprueba que esté encendida y sin juego abierto, y reintenta.
+pt-BR = %s não respondeu. Veja se está ligado e fora de um jogo e tente de novo.
+fr = %s n'a pas répondu. Vérifiez que la console est allumée et sans jeu en cours, puis réessayez.
+de = %s antwortet nicht. Ist das Gerät an und in keinem Spiel? Dann versuche es erneut.
+ja = %s が応答しません。電源が入っていてゲーム中でないか確認して、もう一度お試しください。
+it = %s non ha risposto. Controlla che sia accesa e senza giochi aperti, poi riprova.
+vi = %s không phản hồi. Hãy chắc máy đang bật và không trong trò chơi, rồi thử lại.
+ko = %s 응답이 없습니다. 전원이 켜져 있고 게임 중이 아닌지 확인한 뒤 다시 시도하세요.
+ru = %s не отвечает. Проверьте, что она включена и не в игре, и повторите.
+
+[share.refused_version]
+note = Said on the sender when the other handheld (%s, its name) answered but does not know what this one sends, or the other way round: the two have different versions of ZyperOS. Two short sentences.
+en = %s has another ZyperOS version. Update both, then try again.
+zh-Hans = %s 的 ZyperOS 版本不同。请将两台都更新后重试。
+es = %s tiene otra versión de ZyperOS. Actualiza las dos y reintenta.
+pt-BR = %s está com outra versão do ZyperOS. Atualize os dois e tente de novo.
+fr = %s a une autre version de ZyperOS. Mettez les deux à jour, puis réessayez.
+de = %s hat eine andere ZyperOS-Version. Aktualisiere beide und versuche es dann erneut.
+ja = %s は ZyperOS のバージョンが違います。両方をアップデートしてから、もう一度お試しください。
+it = %s ha un'altra versione di ZyperOS. Aggiorna entrambe, poi riprova.
+vi = %s dùng phiên bản ZyperOS khác. Hãy cập nhật cả hai máy, rồi thử lại.
+ko = %s 기기의 ZyperOS 버전이 다릅니다. 두 기기를 모두 업데이트한 뒤 다시 시도하세요.
+ru = У %s другая версия ZyperOS. Обновите обе и повторите.
+
+[share.busy_there]
+note = Said on the sender when the other handheld (%s, its name) answers that it is busy: it said Not Now a moment ago and takes no new offer from this one for half a minute. Two short sentences.
+en = %s is busy. Try again in a moment.
+zh-Hans = %s 正忙。请稍后再试。
+es = %s está ocupada. Inténtalo en un momento.
+pt-BR = %s está ocupado. Tente de novo em instantes.
+fr = %s est occupée. Réessayez dans un instant.
+de = %s ist beschäftigt. Versuche es gleich erneut.
+ja = %s は取り込み中です。少し待ってからお試しください。
+it = %s è occupata. Riprova tra poco.
+vi = %s đang bận. Hãy thử lại sau giây lát.
+ko = %s 기기가 사용 중이에요. 잠시 후 다시 시도하세요.
+ru = %s занята. Повторите чуть позже.
+
+[share.waiting_for_games]
+note = The large line of the Receive page while it waits for another handheld to send. No period.
+en = Waiting for games
+zh-Hans = 正在等待游戏
+es = Esperando juegos
+pt-BR = Aguardando jogos
+fr = En attente de jeux
+de = Warte auf Spiele
+ja = ゲームを待っています
+it = In attesa di giochi
+vi = Đang chờ trò chơi
+ko = 게임을 기다리는 중
+ru = Ждём игры
+
+[share.this_one_on]
+note = On the Receive page: this handheld's name (first %s) and the Wi-Fi network it is on (second %s), so the sender can tell it. Ends with a period.
+en = This one is %s, on %s.
+zh-Hans = 这台是 %s，已连接 %s。
+es = Este es %s, en %s.
+pt-BR = Este é o %s, em %s.
+fr = Celui-ci est %s, sur %s.
+de = Dieser ist %s, in %s.
+ja = この本体は %s です（接続先：%s）。
+it = Questo è %s, su %s.
+vi = Máy này là %s, dùng %s.
+ko = 이 기기는 %s, 네트워크는 %s입니다.
+ru = Это %s, в сети %s.
+
+[share.this_one_net]
+note = The same line of the Receive page on a network that has no name to tell (not a Wi-Fi network: a phone's USB tethering, a wired link): this handheld's name (%s). Ends with a period.
+en = This one is %s, on this network.
+zh-Hans = 这台是 %s，在当前网络上。
+es = Este es %s, en esta red.
+pt-BR = Este é o %s, nesta rede.
+fr = Celui-ci est %s, sur ce réseau.
+de = Dieser ist %s, in diesem Netz.
+ja = この本体は %s です（このネットワークに接続中）。
+it = Questo è %s, su questa rete.
+vi = Máy này là %s, trong mạng này.
+ko = 이 기기는 %s입니다. 이 네트워크에 있어요.
+ru = Это %s, в этой сети.
+
+[share.this_one_cable]
+note = On the Receive page once the USB-C cable between the two handhelds works: this handheld's name (%s), so the sender can tell it. USB-C is a name. Ends with a period.
+en = This one is %s, on the USB-C cable.
+zh-Hans = 这台是 %s，通过 USB-C 线连接。
+es = Este es %s, por el cable USB-C.
+pt-BR = Este é o %s, no cabo USB-C.
+fr = Celui-ci est %s, sur le câble USB-C.
+de = Dieser ist %s, am USB-C-Kabel.
+ja = この本体は %s です（USB-C ケーブル接続）。
+it = Questo è %s, sul cavo USB-C.
+vi = Máy này là %s, qua cáp USB-C.
+ko = 이 기기는 %s입니다. USB-C 케이블로 연결됐어요.
+ru = Это %s, на кабеле USB-C.
+
+[share.this_one]
+note = On the Receive page with its own network: this handheld's name (%s). Ends with a period.
+en = This one is %s.
+zh-Hans = 这台是 %s。
+es = Este es %s.
+pt-BR = Este é o %s.
+fr = Celui-ci est %s.
+de = Dieser ist %s.
+ja = この本体は %s です。
+it = Questo è %s.
+vi = Máy này là %s.
+ko = 이 기기는 %s입니다.
+ru = Это %s.
+
+[share.other_send]
+note = On the Receive page: what to open on the other handheld. "Share Games" and "Send" as their own strings (share.row, share.send). Ends with a period.
+en = On the other one: Share Games, then Send.
+zh-Hans = 在另一台上：分享游戏，然后发送。
+es = En la otra: Compartir juegos y luego Enviar.
+pt-BR = No outro: Compartilhar jogos e depois Enviar.
+fr = Sur l'autre : Partage de jeux, puis Envoyer.
+de = Auf dem anderen: Spiele teilen, dann Senden.
+ja = もう一台で：ゲーム共有、次に送る。
+it = Sull'altra: Condividi giochi, poi Invia.
+vi = Trên máy kia: Chia sẻ trò chơi, rồi Gửi.
+ko = 다른 기기에서: 게임 공유 > 보내기.
+ru = На другой: Обмен играми, затем Послать.
+
+[share.own_made]
+note = On the Receive page with no Wi-Fi network near: this handheld made a Wi-Fi network of its own. One sentence.
+en = No Wi-Fi network here: this one made its own.
+zh-Hans = 这里没有 Wi-Fi 网络：这台自己建了一个。
+es = No hay Wi-Fi aquí: esta creó su propia red.
+pt-BR = Sem Wi-Fi aqui: este criou a própria rede.
+fr = Pas de Wi-Fi ici : celle-ci a créé son réseau.
+de = Kein WLAN hier: Dieser hat ein eigenes erstellt.
+ja = Wi-Fi がないため、この本体がネットワークを作りました。
+it = Nessun Wi-Fi qui: questa ha creato la sua rete.
+vi = Không có Wi-Fi ở đây: máy này đã tự tạo mạng.
+ko = 주변에 Wi-Fi가 없어서 직접 만들었어요.
+ru = Тут нет Wi-Fi: консоль создала свою сеть.
+
+[share.other_code]
+note = On the Receive page with its own network, under the four-digit code: what to do on the other handheld. "Send" as share.send. Ends with a period.
+en = On the other one: Share Games, Send, then this code.
+zh-Hans = 在另一台上：分享游戏，发送，然后输入这个代码。
+es = En la otra: Compartir juegos, Enviar y luego este código.
+pt-BR = No outro: Compartilhar jogos, Enviar e depois este código.
+fr = Sur l'autre : Partage de jeux, Envoyer, puis ce code.
+de = Auf dem anderen: Spiele teilen, Senden, dann dieser Code.
+ja = もう一台で：ゲーム共有、送る、そしてこのコード。
+it = Sull'altra: Condividi giochi, Invia, poi questo codice.
+vi = Trên máy kia: Chia sẻ trò chơi, Gửi, rồi nhập mã này.
+ko = 다른 기기에서 게임 공유 > 보내기를 선택하고 이 코드를 입력하세요.
+ru = На другой: Обмен играми, Послать, потом этот код.
+
+[share.own_starting]
+note = The large line of the Receive page while its own Wi-Fi network starts. No period.
+en = Making its own network
+zh-Hans = 正在建立自己的网络
+es = Creando su propia red
+pt-BR = Criando a própria rede
+fr = Création de son réseau
+de = Eigenes Netz wird erstellt
+ja = 独自のネットワークを作成しています
+it = Creo la sua rete
+vi = Đang tạo mạng riêng
+ko = 자체 네트워크 만드는 중
+ru = Создаём свою сеть
+
+[share.own_failed]
+note = Said when the Receive page could not start its own Wi-Fi network. Two short sentences.
+en = The Wi-Fi network did not start. Try again.
+zh-Hans = Wi-Fi 网络未能启动。请重试。
+es = La red Wi-Fi no se inició. Inténtalo de nuevo.
+pt-BR = A rede Wi-Fi não iniciou. Tente de novo.
+fr = Le réseau Wi-Fi n'a pas démarré. Réessayez.
+de = Das WLAN-Netz ist nicht gestartet. Versuche es erneut.
+ja = Wi-Fi ネットワークを起動できませんでした。もう一度お試しください。
+it = La rete Wi-Fi non si è avviata. Riprova.
+vi = Không tạo được mạng Wi-Fi. Hãy thử lại.
+ko = Wi-Fi 네트워크를 시작하지 못했어요. 다시 시도하세요.
+ru = Сеть Wi-Fi не запустилась. Попробуйте снова.
+
+[share.offer_heading]
+note = The heading of the offer's page on the receiving handheld, over its home: %s is the name of the handheld that sends.
+en = Games from %s
+zh-Hans = 来自 %s 的游戏
+es = Juegos de %s
+pt-BR = Jogos de %s
+fr = Jeux de %s
+de = Spiele von %s
+ja = %s からのゲーム
+it = Giochi da %s
+vi = Trò chơi từ %s
+ko = %s에서 보낸 게임
+ru = Игры от %s
+
+[share.program]
+note = The first of two lines under the offer's one row, which is a port (a game for computers that PortMaster starts): a port is a program, not a game file, so the player decides whom to take one from. One sentence.
+en = This is a program.
+zh-Hans = 这是一个程序。
+es = Esto es un programa.
+pt-BR = Isto é um programa.
+fr = C'est un programme.
+de = Das ist ein Programm.
+ja = これはプログラムです。
+it = Questo è un programma.
+vi = Đây là một chương trình.
+ko = 이건 프로그램이에요.
+ru = Это программа.
+
+[share.program_named]
+note = As share.program, where the offer has games as well: %s is the port's name, cut where the line is full. One sentence.
+en = %s is a program.
+zh-Hans = %s 是程序。
+es = %s es un programa.
+pt-BR = %s é um programa.
+fr = %s est un programme.
+de = %s ist ein Programm.
+ja = %s はプログラムです。
+it = %s è un programma.
+vi = %s là một chương trình.
+ko = %s 게임은 프로그램이에요.
+ru = %s — это программа.
+
+[share.programs]
+note = As share.program_named, where two ports or more are offered: %s is the first one's name, %d how many other ports come. One sentence.
+en.one = %s and %d more are programs.
+en.other = %s and %d more are programs.
+zh-Hans = %s 和另外 %d 个是程序。
+es.one = %s y %d más son programas.
+es.other = %s y %d más son programas.
+pt-BR.one = %s e mais %d são programas.
+pt-BR.other = %s e mais %d são programas.
+fr.one = %s et %d autre sont des programmes.
+fr.other = %s et %d autres sont des programmes.
+de.one = %s und %d weiteres sind Programme.
+de.other = %s und %d weitere sind Programme.
+ja = %s ほか %d 本はプログラムです。
+it.one = %s e %d altro sono programmi.
+it.other = %s e altri %d sono programmi.
+vi = %s và %d mục khác là chương trình.
+ko = %s 외 %d개는 프로그램이에요.
+ru.one = %s и ещё %d — это программы.
+ru.other = %s и ещё %d — это программы.
+
+[share.program_from]
+note = The second line, under share.program or share.program_named: take the port only from a person the player knows. "It" is the program. One sentence.
+en = Take it only from somebody you know.
+zh-Hans = 只接收认识的人发来的程序。
+es = Acéptalo solo de alguien que conozcas.
+pt-BR = Receba só de quem você conhece.
+fr = Ne l'acceptez que d'une connaissance.
+de = Nimm es nur von jemandem, den du kennst.
+ja = 知っている人からだけ受け取ってください。
+it = Accettalo solo da chi conosci.
+vi = Chỉ nhận từ người bạn quen.
+ko = 아는 사람이 보낸 것만 받으세요.
+ru = Берите только у тех, кого знаете.
+
+[share.programs_from]
+note = As share.program_from, under share.programs: more than one program. One sentence.
+en = Take them only from somebody you know.
+zh-Hans = 只接收认识的人发来的程序。
+es = Acéptalos solo de alguien que conozcas.
+pt-BR = Receba só de quem você conhece.
+fr = Ne les acceptez que d'une connaissance.
+de = Nimm sie nur von jemandem, den du kennst.
+ja = 知っている人からだけ受け取ってください。
+it = Accettali solo da chi conosci.
+vi = Chỉ nhận từ người bạn quen.
+ko = 아는 사람이 보낸 것만 받으세요.
+ru = Берите их только у тех, кого знаете.
+
+[share.already_here_n]
+note = One quiet line under the rows of the offer and of the receiver's page while games move: how many of the games offered (%d) are not sent, since this handheld has them already, the same or another copy. "Others" are games, or files and folders. No period.
+en.one = %d other is already here
+en.other = %d others are already here
+zh-Hans = 另有 %d 项本机已有
+es.one = %d más ya está aquí
+es.other = %d más ya están aquí
+pt-BR.one = Mais %d já está aqui
+pt-BR.other = Mais %d já estão aqui
+fr.one = %d autre est déjà ici
+fr.other = %d autres sont déjà ici
+de.one = %d weiteres ist schon hier
+de.other = %d weitere sind schon hier
+ja = ほか %d 件はこちらにあり
+it.one = %d altro è già qui
+it.other = %d altri sono già qui
+vi = %d mục khác đã có sẵn
+ko = 다른 %d개는 이미 있음
+ru.one = %d уже есть тут
+ru.other = Уже есть тут: %d
+
+[share.checking]
+note = A game's value in the offer while both handhelds compare their copies of it. Starts with a capital. Short.
+en = Checking
+zh-Hans = 正在核对
+es = Revisando
+pt-BR = Conferindo
+fr = Vérification
+de = Wird geprüft
+ja = 確認中
+it = Verifica
+vi = Đang kiểm tra
+ko = 확인 중
+ru = Проверка
+
+[share.no_room]
+note = A game's value in the offer: this handheld's card has no room for it. Starts with a capital.
+en = No room
+zh-Hans = 空间不足
+es = Sin espacio
+pt-BR = Sem espaço
+fr = Pas de place
+de = Kein Platz
+ja = 空き不足
+it = Niente spazio
+vi = Hết chỗ
+ko = 공간 부족
+ru = Нет места
+
+[share.not_taken]
+note = A row's value in the offer and on the page while games move: this handheld has no place for it (a system it does not have, a file it does not take), so nothing of it comes. Starts with a capital.
+en = Not taken here
+zh-Hans = 本机不接收
+es = No se acepta aquí
+pt-BR = Não aceito aqui
+fr = Refusé ici
+de = Hier nicht nutzbar
+ja = 対象外
+it = Non accettato qui
+vi = Máy này không nhận
+ko = 받을 수 없음
+ru = Не подходит
+
+[share.bios_of]
+note = A row of the offer and of the page while games move: the BIOS file of a system that goes along, by the system's name (%s, "PlayStation"). BIOS is a name. No period.
+en = %s BIOS
+zh-Hans = %s BIOS
+es = BIOS de %s
+pt-BR = BIOS de %s
+fr = BIOS de %s
+de = %s-BIOS
+ja = %s の BIOS
+it = BIOS di %s
+vi = BIOS %s
+ko = %s BIOS
+ru = BIOS %s
+
+[share.and_more]
+note = Under the rows of the offer and of the page while games move, when there are more than fit: how many more (%d). It can be followed by " · " and share.already_here_n.
+en.one = And %d more
+en.other = And %d more
+zh-Hans = 还有 %d 项
+es.one = Y %d más
+es.other = Y %d más
+pt-BR.one = E mais %d
+pt-BR.other = E mais %d
+fr.one = Et %d de plus
+fr.other = Et %d de plus
+de.one = Und %d mehr
+de.other = Und %d mehr
+ja = ほか %d 件
+it.one = E %d in più
+it.other = E %d in più
+vi = Và %d mục nữa
+ko = 외 %d개
+ru.one = И ещё %d
+ru.other = И ещё %d
+
+[share.free_here]
+note = Under the offer's rows, after a card's mark: the room on this handheld's card (%s, "9.8 GB"). No period.
+en = %s free here
+zh-Hans = 本机可用 %s
+es = %s libres aquí
+pt-BR = %s livres aqui
+fr = %s libres ici
+de = %s frei hier
+ja = こちらの空き %s
+it = %s liberi qui
+vi = Máy này còn trống %s
+ko = 남은 공간 %s
+ru = Место: %s
+
+[share.card_free]
+note = The value of the offer's Card row on a handheld with two cards: the card the games go to (first %s, "System Card" or "Second Card") and the room on it (second %s, "9.8 GB"). No period.
+en = %s · %s free
+zh-Hans = %s · 可用 %s
+es = %s · %s libres
+pt-BR = %s · %s livres
+fr = %s · %s libres
+de = %s · %s frei
+ja = %s · 空き %s
+it = %s · %s liberi
+vi = %s · %s trống
+ko = %s · %s 남음
+ru = %s · место %s
+
+[share.not_now]
+note = The offer's first answer, where the cursor starts: the games do not come. Title Case.
+en = Not Now
+zh-Hans = 暂不
+es = Ahora no
+pt-BR = Agora não
+fr = Pas maintenant
+de = Nicht jetzt
+ja = 今はしない
+it = Non ora
+vi = Để sau
+ko = 나중에
+ru = Не сейчас
+
+[share.take_them]
+note = The offer's second answer: the games come. Title Case.
+en = Take Them
+zh-Hans = 接收
+es = Recibirlos
+pt-BR = Receber
+fr = Les prendre
+de = Annehmen
+ja = 受け取る
+it = Accettali
+vi = Nhận
+ko = 받기
+ru = Принять
+
+[share.sending_to]
+note = The heading of the sender's page while games move: %s is the other handheld's name.
+en = Sending to %s
+zh-Hans = 正在发送到 %s
+es = Enviando a %s
+pt-BR = Enviando para %s
+fr = Envoi à %s
+de = Sende an %s
+ja = %s に送信中
+it = Invio a %s
+vi = Đang gửi đến %s
+ko = %s에 보내는 중
+ru = Шлём на %s
+
+[share.from]
+note = The heading of the receiver's page while games move: %s is the name of the handheld that sends.
+en = From %s
+zh-Hans = 来自 %s
+es = De %s
+pt-BR = De %s
+fr = De %s
+de = Von %s
+ja = %s から
+it = Da %s
+vi = Từ %s
+ko = %s에서
+ru = От %s
+
+[share.time_less]
+note = Under the heading while games move: the time left, under a minute, then the way (%s, "Wi-Fi", "USB-C cable"). No capital: it follows a mark.
+en = less than a minute · %s
+zh-Hans = 不到 1 分钟 · %s
+es = menos de un minuto · %s
+pt-BR = menos de um minuto · %s
+fr = moins d'une minute · %s
+de = unter einer Minute · %s
+ja = 1 分未満 · %s
+it = meno di un minuto · %s
+vi = chưa đến 1 phút · %s
+ko = 1분 미만 · %s
+ru = меньше минуты · %s
+
+[share.time_min]
+note = Under the heading while games move: the time left in minutes (%d), rounded, then the way (%s, "Wi-Fi", "USB-C cable"). No capital: it follows a mark.
+en.one = about %d min · %s
+en.other = about %d min · %s
+zh-Hans = 约 %d 分钟 · %s
+es.one = unos %d min · %s
+es.other = unos %d min · %s
+pt-BR.one = cerca de %d min · %s
+pt-BR.other = cerca de %d min · %s
+fr.one = environ %d min · %s
+fr.other = environ %d min · %s
+de.one = etwa %d Min. · %s
+de.other = etwa %d Min. · %s
+ja = 約 %d 分 · %s
+it.one = circa %d min · %s
+it.other = circa %d min · %s
+vi = khoảng %d phút · %s
+ko = 약 %d분 · %s
+ru.one = около %d мин · %s
+ru.other = около %d мин · %s
+
+[share.waiting_for]
+note = Under the heading while the other handheld is out of reach: %s is its name.
+en = Waiting for %s
+zh-Hans = 正在等待 %s
+es = Esperando a %s
+pt-BR = Esperando %s
+fr = En attente de %s
+de = Warte auf %s
+ja = %s を待っています
+it = In attesa di %s
+vi = Đang chờ %s
+ko = %s 기다리는 중
+ru = Ждём %s
+
+[share.already_there_n]
+note = The same line on the sender's page: how many of the games (%d) are not sent, since the other handheld has them already. No period.
+en.one = %d other is already there
+en.other = %d others are already there
+zh-Hans = 另有 %d 项对方已有
+es.one = %d más ya está allí
+es.other = %d más ya están allí
+pt-BR.one = Mais %d já está lá
+pt-BR.other = Mais %d já estão lá
+fr.one = %d autre est déjà là-bas
+fr.other = %d autres sont déjà là-bas
+de.one = %d weiteres ist schon dort
+de.other = %d weitere sind schon dort
+ja = ほか %d 件は相手にあり
+it.one = %d altro è già lì
+it.other = %d altri sono già lì
+vi = Máy kia đã có %d mục khác
+ko = 다른 %d개는 상대에 있음
+ru.one = %d уже есть там
+ru.other = Уже есть там: %d
+
+[share.stayed]
+note = A game's value after a send that was stopped: this game was not sent. One word, starts with a capital.
+en = Stayed
+zh-Hans = 未发送
+es = Quedó
+pt-BR = Ficou
+fr = Resté
+de = Geblieben
+ja = 未送信
+it = Rimasto
+vi = Chưa gửi
+ko = 미전송
+ru = Остался
+
+[share.rate]
+note = The speed while games move: megabytes a second, one decimal (%s is the number, "2.9").
+en = %s MB/s
+zh-Hans = %s MB/s
+es = %s MB/s
+pt-BR = %s MB/s
+fr = %s Mo/s
+de = %s MB/s
+ja = %s MB/s
+it = %s MB/s
+vi = %s MB/s
+ko = %s MB/s
+ru = %s МБ/с
+
+[share.of]
+note = The first row of the page while games move, over the bar for them all: how much is in (first %s, "766 MB") of how much comes (second %s, "1.1 GB"). No period.
+en = %s of %s
+zh-Hans = %s / %s
+es = %s de %s
+pt-BR = %s de %s
+fr = %s sur %s
+de = %s von %s
+ja = %s / %s
+it = %s di %s
+vi = %s / %s
+ko = %s / %s
+ru = %s из %s
+
+[share.held_sender]
+note = The line over the button hints on the sender while the other handheld is out of reach. Two short sentences.
+en = The part it has stays. It goes on from there.
+zh-Hans = 对方已收到的部分会保留，之后从那里继续。
+es = Lo que ya tiene se queda. Seguirá desde ahí.
+pt-BR = O que ele já tem fica. Depois continua dali.
+fr = Ce qu'elle a reste. Ça reprendra de là.
+de = Was er hat, bleibt. Von dort geht es weiter.
+ja = 相手に届いた分は残ります。そこから再開します。
+it = La parte che ha resta. Riprenderà da lì.
+vi = Phần máy kia đã có vẫn còn. Sẽ gửi tiếp từ đó.
+ko = 상대가 받은 부분은 남아요. 거기서 이어서 해요.
+ru = Полученное там останется. Продолжим с него.
+
+[share.held_receiver]
+note = The line over the button hints on the receiver while the sender is out of reach. Two short sentences.
+en = The part here stays. It goes on from there.
+zh-Hans = 已收到的部分会保留，之后从那里继续。
+es = Lo que está aquí se queda. Seguirá desde ahí.
+pt-BR = O que está aqui fica. Depois continua dali.
+fr = Ce qui est ici reste. Ça reprendra de là.
+de = Was hier ist, bleibt. Von dort geht es weiter.
+ja = 届いた分は残ります。そこから再開します。
+it = La parte qui resta. Riprenderà da lì.
+vi = Phần ở đây vẫn còn. Sẽ nhận tiếp từ đó.
+ko = 받은 부분은 남아요. 거기서 이어서 해요.
+ru = Полученное тут останется. Продолжим с него.
+
+[share.going_on]
+note = The line over the button hints for a moment after the other handheld is back: the size it goes on from (%s, "753 MB").
+en = Going on from %s
+zh-Hans = 从 %s 处继续
+es = Sigue desde %s
+pt-BR = Continuando de %s
+fr = Reprise à %s
+de = Weiter ab %s
+ja = %s から再開
+it = Riprende da %s
+vi = Tiếp tục từ %s
+ko = %s부터 이어서
+ru = Дальше с %s
+
+[share.sent_to]
+note = The heading of the sender's page when every game is in, and the pop-up on its shelf: %s is the other handheld's name.
+en = Sent to %s
+zh-Hans = 已发送到 %s
+es = Enviado a %s
+pt-BR = Enviado para %s
+fr = Envoyé à %s
+de = An %s gesendet
+ja = %s に送りました
+it = Inviato a %s
+vi = Đã gửi đến %s
+ko = %s에 보냄
+ru = Послано на %s
+
+[share.stopped]
+note = The heading of the sender's page after Stop After This Game or Cancel Now: how many games went (first %d) of how many (second %d).
+en = Stopped: %d of %d sent
+zh-Hans = 已停止：已发送 %d / %d
+es = Detenido: %d de %d enviados
+pt-BR = Parou: %d de %d enviados
+fr = Arrêté : %d sur %d envoyés
+de = Gestoppt: %d von %d gesendet
+ja = 中止：%d / %d 本を送信
+it = Interrotto: %d di %d inviati
+vi = Đã dừng: đã gửi %d / %d
+ko = 중단: %d / %d개 보냄
+ru = Стоп: послано %d из %d
+
+[share.stopped_on]
+note = The heading of the sender's page when the other handheld stopped the send (its Stop After This Game or its Cancel Now): %s is that handheld's name.
+en = Stopped on %s
+zh-Hans = %s 已停止
+es = Detenido en %s
+pt-BR = Parado no %s
+fr = Arrêté sur %s
+de = Auf %s gestoppt
+ja = %s で中止されました
+it = Interrotto su %s
+vi = Đã dừng trên %s
+ko = %s에서 중단됨
+ru = Стоп на %s
+
+[share.games_in]
+note = The heading of the receiver's page at the end: how many games came (%d).
+en.one = %d game is in
+en.other = %d games are in
+zh-Hans = 已收到 %d 个游戏
+es.one = Llegó %d juego
+es.other = Llegaron %d juegos
+pt-BR.one = %d jogo chegou
+pt-BR.other = %d jogos chegaram
+fr.one = %d jeu arrivé
+fr.other = %d jeux arrivés
+de.one = %d Spiel ist da
+de.other = %d Spiele sind da
+ja = %d 本のゲームが届きました
+it.one = %d gioco arrivato
+it.other = %d giochi arrivati
+vi = Đã nhận %d trò chơi
+ko = 게임 %d개 도착
+ru.one = Пришла %d игра
+ru.other = Пришло игр: %d
+
+[share.nothing_came]
+note = The heading of the receiver's page at the end when no game came (the sender stopped, or it had them all).
+en = Nothing new came
+zh-Hans = 没有收到新游戏
+es = No llegó nada nuevo
+pt-BR = Não chegou nada novo
+fr = Rien de nouveau
+de = Nichts Neues angekommen
+ja = 新しいゲームはありません
+it = Nessun gioco nuovo
+vi = Không có gì mới
+ko = 새로 받은 게임 없음
+ru = Ничего нового
+
+[share.rest_stayed]
+note = Under the heading after a send that was stopped: the size that went (%s, "412 MB") and that the rest did not.
+en = %s · the rest stayed
+zh-Hans = %s · 其余未发送
+es = %s · el resto no se envió
+pt-BR = %s · o resto ficou
+fr = %s · le reste n'est pas parti
+de = %s · der Rest blieb
+ja = %s · 残りは未送信
+it = %s · il resto è rimasto
+vi = %s · phần còn lại chưa gửi
+ko = %s · 나머지는 안 보냄
+ru = %s · остальное осталось
+
+[share.stay_here_one]
+note = The line over the button hints on the sender at the end, one game sent: it was copied, not moved.
+en = It stays on this one too.
+zh-Hans = 这台上的游戏也保留着。
+es = También se queda en esta.
+pt-BR = Ele continua neste também.
+fr = Il reste aussi sur celle-ci.
+de = Es bleibt auch auf diesem.
+ja = こちらにも残っています。
+it = Resta anche su questa.
+vi = Máy này vẫn còn giữ.
+ko = 이 기기에도 그대로 있어요.
+ru = Тут она тоже остаётся.
+
+[share.stay_here]
+note = The same with more than one game sent.
+en = The games stay on this one too.
+zh-Hans = 这台上的游戏也都保留着。
+es = Los juegos siguen también en esta.
+pt-BR = Os jogos continuam neste também.
+fr = Les jeux restent aussi sur celle-ci.
+de = Die Spiele bleiben auch auf diesem.
+ja = ゲームはこちらにも残っています。
+it = I giochi restano anche su questa.
+vi = Các trò chơi vẫn còn trên máy này.
+ko = 게임은 이 기기에도 그대로 있어요.
+ru = Игры остаются и на этой.
+
+[share.on_shelf_one]
+note = The line over the button hints on the receiver at the end, one game in.
+en = It is on its shelf now.
+zh-Hans = 现在已在游戏列表中。
+es = Ya está en su lista de juegos.
+pt-BR = Já está na lista de jogos.
+fr = Il est dans sa liste des jeux.
+de = Es ist jetzt in seiner Spieleliste.
+ja = ゲーム一覧に追加されました。
+it = Ora è nel suo elenco giochi.
+vi = Giờ đã có trong danh sách.
+ko = 이제 게임 목록에 있어요.
+ru = Она уже на своей полке.
+
+[share.on_shelves]
+note = The same with more than one game in.
+en = They are on the shelves now.
+zh-Hans = 现在都在游戏列表中了。
+es = Ya están en las listas de juegos.
+pt-BR = Já estão nas listas de jogos.
+fr = Ils sont dans les listes des jeux.
+de = Sie sind jetzt in den Spielelisten.
+ja = 各ゲーム一覧に追加されました。
+it = Ora sono negli elenchi giochi.
+vi = Giờ đã có trong các danh sách.
+ko = 이제 게임 목록에 모두 있어요.
+ru = Они уже на полках.
+
+[share.still_moving]
+note = The heading of the question B opens while games move. No period.
+en = Games are still moving
+zh-Hans = 游戏仍在传输
+es = Aún se están transfiriendo juegos
+pt-BR = Ainda há jogos em transferência
+fr = Des jeux sont en cours de transfert
+de = Spiele werden noch übertragen
+ja = ゲームを転送中です
+it = Trasferimento ancora in corso
+vi = Trò chơi vẫn đang được chuyển
+ko = 게임 전송 중이에요
+ru = Игры ещё передаются
+
+[share.sending_game]
+note = Under that heading on the sender: the game on its way (%s).
+en = Sending %s
+zh-Hans = 正在发送 %s
+es = Enviando %s
+pt-BR = Enviando %s
+fr = Envoi de %s
+de = Sende %s
+ja = %s を送信中
+it = Invio di %s
+vi = Đang gửi %s
+ko = 보내는 중: %s
+ru = Шлём %s
+
+[share.receiving_game]
+note = Under that heading on the receiver: the game on its way (%s).
+en = Receiving %s
+zh-Hans = 正在接收 %s
+es = Recibiendo %s
+pt-BR = Recebendo %s
+fr = Réception de %s
+de = Empfange %s
+ja = %s を受信中
+it = Ricezione di %s
+vi = Đang nhận %s
+ko = 받는 중: %s
+ru = Приём: %s
+
+[share.tile_keep_going]
+note = The first tile while games move: they go on behind the shelf. Title Case, two lines ("\n" between them).
+en = Keep\nGoing
+zh-Hans = 继续\n传输
+es = Seguir
+pt-BR = Seguir
+fr = Continuer
+de = Weiter
+ja = そのまま\n続ける
+it = Continua
+vi = Tiếp\ntục
+ko = 계속
+ru = В\nфоне
+
+[share.keep_going_says]
+note = What the Keep Going tile does, under the tiles. One sentence.
+en = They move behind the shelf.
+zh-Hans = 游戏在后台继续传输。
+es = Siguen en segundo plano.
+pt-BR = Eles seguem em segundo plano.
+fr = Ils continuent en arrière-plan.
+de = Sie laufen im Hintergrund weiter.
+ja = バックグラウンドで転送されます。
+it = Continuano in sottofondo.
+vi = Vẫn được chuyển phía sau danh sách.
+ko = 게임 목록 뒤에서 계속 전송해요.
+ru = Они идут в фоне.
+
+[share.tile_stop_after]
+note = The second tile while games move: the game on its way finishes and no other starts. Title Case, two lines ("\n" between them).
+en = Stop After\nThis Game
+zh-Hans = 传完此游戏\n后停止
+es = Parar tras\neste juego
+pt-BR = Parar após\neste jogo
+fr = Arrêter après\nce jeu
+de = Stopp nach\ndiesem Spiel
+ja = このゲームの\n後に停止
+it = Ferma dopo\nquesto gioco
+vi = Dừng sau\ntrò này
+ko = 이 게임 후\n중단
+ru = Стоп после\nэтой игры
+
+[share.stop_after_says]
+note = What the Stop After This Game tile does, under the tiles. One sentence.
+en = Nothing new starts.
+zh-Hans = 不再开始传新的游戏。
+es = No empieza ninguno más.
+pt-BR = Nenhum outro começa.
+fr = Aucun autre ne commence.
+de = Nichts Neues startet.
+ja = 次の転送は始まりません。
+it = Non ne parte nessun altro.
+vi = Không bắt đầu thêm trò nào.
+ko = 새로 시작하지 않아요.
+ru = Новые не начнутся.
+
+[share.tile_cancel_now]
+note = The third tile while games move: it stops at once. Title Case, two lines ("\n" between them).
+en = Cancel\nNow
+zh-Hans = 立即\n取消
+es = Cancelar\nahora
+pt-BR = Cancelar\nagora
+fr = Annuler
+de = Jetzt\nabbrechen
+ja = 今すぐ\n中止
+it = Annulla\nora
+vi = Hủy\nngay
+ko = 지금\n취소
+ru = Отменить\nсейчас
+
+[share.cancel_now_says]
+note = What the Cancel Now tile does, under the tiles: the half-written part of the game on its way is deleted on the receiving handheld. One sentence.
+en = The part here is deleted.
+zh-Hans = 本机上未传完的部分会删除。
+es = La parte que hay aquí se borra.
+pt-BR = A parte daqui é apagada.
+fr = La partie reçue ici est supprimée.
+de = Der Teil hier wird gelöscht.
+ja = こちらの書きかけは削除されます。
+it = La parte qui viene eliminata.
+vi = Phần ở máy này sẽ bị xóa.
+ko = 여기 받던 부분은 삭제돼요.
+ru = Часть тут удалится.
+
+[share.cancel_now_says_sender]
+note = The same on the sender: the part is deleted on the other handheld.
+en = The part there is deleted.
+zh-Hans = 对方未传完的部分会删除。
+es = La parte que hay allí se borra.
+pt-BR = A parte de lá é apagada.
+fr = La partie là-bas est supprimée.
+de = Der Teil dort wird gelöscht.
+ja = 相手の書きかけは削除されます。
+it = La parte lì viene eliminata.
+vi = Phần ở máy kia sẽ bị xóa.
+ko = 상대가 받던 부분은 삭제돼요.
+ru = Часть там удалится.
+
+[share.tile_not_now]
+note = The first tile when a game is started while games move: the game does not start. Title Case, two lines ("\n" between them).
+en = Not\nNow
+zh-Hans = 暂不\n开始
+es = Luego
+pt-BR = Depois
+fr = Plus\ntard
+de = Nicht\njetzt
+ja = 今は\nやめる
+it = Non\nora
+vi = Để\nsau
+ko = 나중에
+ru = Не\nсейчас
+
+[share.not_now_says]
+note = What that tile does, under the tiles. Two short sentences.
+en = Back to the shelf. The games keep moving.
+zh-Hans = 回到游戏列表，游戏继续传输。
+es = Vuelves a la lista. Los juegos siguen.
+pt-BR = Volta à lista. Os jogos seguem.
+fr = Retour à la liste. Les jeux continuent.
+de = Zurück zur Spieleliste. Die Spiele laufen weiter.
+ja = ゲーム一覧に戻ります。転送は続きます。
+it = Torni all'elenco. I giochi continuano.
+vi = Về danh sách. Trò chơi vẫn được chuyển.
+ko = 게임 목록으로 돌아가요. 전송은 계속돼요.
+ru = Назад к полкам. Игры передаются дальше.
+
+[share.tile_play_after]
+note = The second tile when a game is started while games move: it starts once the game on its way is in. Title Case, two lines ("\n" between them).
+en = Play After\nThis Game
+zh-Hans = 传完此游戏\n后开始
+es = Jugar tras\neste juego
+pt-BR = Jogar após\neste jogo
+fr = Jouer après\nce jeu
+de = Spielen nach\ndiesem Spiel
+ja = このゲームの\n後にプレイ
+it = Gioca dopo\nquesto gioco
+vi = Chơi sau\ntrò này
+ko = 이 게임 후\n실행
+ru = Играть после\nэтой игры
+
+[share.play_after_says]
+note = What that tile does, under the tiles. One sentence.
+en = The one on its way finishes, then the game starts.
+zh-Hans = 正在传的游戏传完后开始。
+es = Termina el que va en camino y empieza el juego.
+pt-BR = O que está a caminho termina e o jogo começa.
+fr = Le transfert en cours finit, puis le jeu démarre.
+de = Das laufende wird fertig, dann startet das Spiel.
+ja = 転送中のゲームが終わったら始めます。
+it = Finisce quello in corso, poi parte il gioco.
+vi = Trò đang chuyển xong thì trò chơi bắt đầu.
+ko = 전송 중인 게임이 끝나면 시작해요.
+ru = Текущая передача кончится, потом игра.
+
+[share.tile_cancel_play]
+note = The third tile when a game is started while games move: the send stops at once and the game starts. Title Case, two lines ("\n" between them).
+en = Cancel\nand Play
+zh-Hans = 取消\n并开始
+es = Cancelar\ny jugar
+pt-BR = Cancelar\ne jogar
+fr = Annuler\net jouer
+de = Abbrechen\nund spielen
+ja = 中止して\nプレイ
+it = Annulla\ne gioca
+vi = Hủy\nvà chơi
+ko = 취소 후\n실행
+ru = Отменить\nи играть
+
+[share.finishing]
+note = Shown while a game waits to start for the one on its way (%s) to finish.
+en = Finishing %s
+zh-Hans = 正在传完 %s
+es = Terminando %s
+pt-BR = Terminando %s
+fr = Fin de %s
+de = Schließe %s ab
+ja = %s を完了中
+it = Completamento di %s
+vi = Đang hoàn tất %s
+ko = %s 마무리 중
+ru = Завершаем %s
+
+[share.stopping]
+note = Shown for a moment after Cancel and Play on the receiving handheld, while the other handheld is told that the games stopped. One word if the language allows. No period.
+en = Stopping
+zh-Hans = 正在停止
+es = Deteniendo
+pt-BR = Parando
+fr = Arrêt
+de = Stoppt
+ja = 中止中
+it = Interruzione
+vi = Đang dừng
+ko = 중단 중
+ru = Стоп
+
+[share.send_to_handheld]
+note = A row of a game's details, before Delete Game: send this game to another ZyperOS handheld. Title Case.
+en = Send to a Handheld
+zh-Hans = 发送到掌机
+es = Enviar a una consola
+pt-BR = Enviar a um portátil
+fr = Envoyer à une console
+de = An Handheld senden
+ja = 本体に送る
+it = Invia a una console
+vi = Gửi sang máy khác
+ko = 다른 기기로 보내기
+ru = Послать на консоль
+
+[share.games_from]
+note = The pop-up on the receiver's shelf when games came in behind it: how many (%d) and the name of the handheld that sent them (%s).
+en.one = %d game from %s
+en.other = %d games from %s
+zh-Hans = 收到 %d 个游戏，来自 %s
+es.one = %d juego de %s
+es.other = %d juegos de %s
+pt-BR.one = %d jogo de %s
+pt-BR.other = %d jogos de %s
+fr.one = %d jeu de %s
+fr.other = %d jeux de %s
+de.one = %d Spiel von %s
+de.other = %d Spiele von %s
+ja = %d 本のゲームを受信：%s
+it.one = %d gioco da %s
+it.other = %d giochi da %s
+vi = %d trò chơi từ %s
+ko = 게임 %d개 도착: %s
+ru.one = %d игра от %s
+ru.other = Игр: %d от %s
+
+[share.wifi_first]
+note = Said when Send or Receive needs a Wi-Fi network and the handheld is on none and cannot make its own. One sentence.
+en = Connect both handhelds to Wi-Fi first.
+zh-Hans = 请先让两台掌机都连接 Wi-Fi。
+es = Conecta ambas consolas al Wi-Fi primero.
+pt-BR = Conecte os dois portáteis ao Wi-Fi primeiro.
+fr = Connectez d'abord les deux consoles au Wi-Fi.
+de = Verbinde zuerst beide Handhelds mit dem WLAN.
+ja = 先に両方の本体を Wi-Fi に接続してください。
+it = Connetti prima entrambe le console al Wi-Fi.
+vi = Hãy kết nối Wi-Fi cho cả hai máy trước.
+ko = 먼저 두 기기를 Wi-Fi에 연결하세요.
+ru = Сначала подключите обе консоли к Wi-Fi.
+
+[share.busy_transfer]
+note = Said when Share Games is opened while File Transfer is on: one of them at a time. One sentence.
+en = Close File Transfer first.
+zh-Hans = 请先关闭文件传输。
+es = Primero cierra Transferir archivos.
+pt-BR = Primeiro feche Transferir arquivos.
+fr = Fermez d'abord le transfert de fichiers.
+de = Beende zuerst die Dateiübertragung.
+ja = 先にファイル転送を終了してください。
+it = Chiudi prima il trasferimento file.
+vi = Hãy đóng Truyền tệp trước.
+ko = 먼저 파일 전송을 닫으세요.
+ru = Сначала закройте передачу файлов.
+
+[share.busy_share]
+note = Said when a send is started while games already move. One sentence.
+en = Games are moving already.
+zh-Hans = 已有游戏正在传输。
+es = Ya hay juegos en camino.
+pt-BR = Já há jogos em transferência.
+fr = Des jeux sont déjà en cours d'envoi.
+de = Es werden schon Spiele übertragen.
+ja = すでにゲームを転送中です。
+it = Ci sono già giochi in trasferimento.
+vi = Đang chuyển trò chơi rồi.
+ko = 이미 게임을 전송 중이에요.
+ru = Игры уже передаются.
+
+[share.busy_share_items]
+note = The same when what already moves is plain files and folders, not games: "files" in the word File Transfer uses (xfer.still_moving). One sentence.
+en = Files are moving already.
+zh-Hans = 已有文件正在传输。
+es = Ya hay archivos en camino.
+pt-BR = Já há arquivos em transferência.
+fr = Des fichiers sont déjà en cours d'envoi.
+de = Es werden schon Dateien übertragen.
+ja = すでにファイルを転送中です。
+it = Ci sono già file in trasferimento.
+vi = Đang chuyển tệp rồi.
+ko = 이미 파일을 전송 중이에요.
+ru = Файлы уже передаются.
+
+[share.items_size]
+note = How many plain files and folders (%d) and their size together (%s, "1.2 GB"): under Send To's list and on the Asking page, where games say "3 games". An item is a file or a folder. No period.
+en.one = %d item · %s
+en.other = %d items · %s
+zh-Hans = %d 项 · %s
+es.one = %d elemento · %s
+es.other = %d elementos · %s
+pt-BR.one = %d item · %s
+pt-BR.other = %d itens · %s
+fr.one = %d élément · %s
+fr.other = %d éléments · %s
+de.one = %d Element · %s
+de.other = %d Elemente · %s
+ja = %d 件 · %s
+it.one = %d elemento · %s
+it.other = %d elementi · %s
+vi = %d mục · %s
+ko = 항목 %d개 · %s
+ru.one = %d объект · %s
+ru.other = Всего: %d · %s
+
+[share.items_n]
+note = The same line as share.items_size while the size is still counted: how many plain files and folders (%d), alone. No period.
+en.one = %d item
+en.other = %d items
+zh-Hans = %d 项
+es.one = %d elemento
+es.other = %d elementos
+pt-BR.one = %d item
+pt-BR.other = %d itens
+fr.one = %d élément
+fr.other = %d éléments
+de.one = %d Element
+de.other = %d Elemente
+ja = %d 件
+it.one = %d elemento
+it.other = %d elementi
+vi = %d mục
+ko = 항목 %d개
+ru.one = %d объект
+ru.other = Всего: %d
+
+[share.items_in]
+note = The heading of the receiver's page at the end when plain files and folders came, not games: how many (%d).
+en.one = %d item is in
+en.other = %d items are in
+zh-Hans = 已收到 %d 项
+es.one = Llegó %d elemento
+es.other = Llegaron %d elementos
+pt-BR.one = %d item chegou
+pt-BR.other = %d itens chegaram
+fr.one = %d élément arrivé
+fr.other = %d éléments arrivés
+de.one = %d Element ist da
+de.other = %d Elemente sind da
+ja = %d 件の項目が届きました
+it.one = %d elemento arrivato
+it.other = %d elementi arrivati
+vi = Đã nhận %d mục
+ko = 항목 %d개 도착
+ru.one = Пришёл %d объект
+ru.other = Объектов пришло: %d
+
+[share.items_from]
+note = The pop-up on the receiver's shelf when plain files and folders came in behind it: how many (%d) and the name of the handheld that sent them (%s).
+en.one = %d item from %s
+en.other = %d items from %s
+zh-Hans = 收到 %d 项，来自 %s
+es.one = %d elemento de %s
+es.other = %d elementos de %s
+pt-BR.one = %d item de %s
+pt-BR.other = %d itens de %s
+fr.one = %d élément de %s
+fr.other = %d éléments de %s
+de.one = %d Element von %s
+de.other = %d Elemente von %s
+ja = %d 件を受信：%s
+it.one = %d elemento da %s
+it.other = %d elementi da %s
+vi = %d mục từ %s
+ko = 항목 %d개 도착: %s
+ru.one = %d объект от %s
+ru.other = Объектов: %d от %s
+
+[share.stay_here_items]
+note = The line over the button hints on the sender at the end, more than one plain file or folder sent: they were copied, not moved.
+en = They stay on this one too.
+zh-Hans = 这台上的内容也都保留着。
+es = Siguen también en esta.
+pt-BR = Eles continuam neste também.
+fr = Ils restent aussi sur celle-ci.
+de = Sie bleiben auch auf diesem.
+ja = こちらにも残っています。
+it = Restano anche su questa.
+vi = Máy này vẫn còn giữ.
+ko = 이 기기에도 그대로 있어요.
+ru = Они остаются и на этой.
+
+[share.item_here_one]
+note = The line over the button hints on the receiver at the end, one plain file or folder in.
+en = It is on this one now.
+zh-Hans = 现在这台上已经有了。
+es = Ya está en esta.
+pt-BR = Agora está neste.
+fr = Il est maintenant sur celle-ci.
+de = Es ist jetzt auf diesem.
+ja = こちらに追加されました。
+it = Ora è su questa.
+vi = Giờ đã có trên máy này.
+ko = 이제 이 기기에 있어요.
+ru = Он теперь на этой.
+
+[share.items_here]
+note = The same with more than one in.
+en = They are on this one now.
+zh-Hans = 现在这台上都有了。
+es = Ya están en esta.
+pt-BR = Agora estão neste.
+fr = Ils sont maintenant sur celle-ci.
+de = Sie sind jetzt auf diesem.
+ja = こちらにすべて追加されました。
+it = Ora sono su questa.
+vi = Giờ tất cả đã có trên máy này.
+ko = 이제 이 기기에 모두 있어요.
+ru = Они теперь на этой.
+
+[share.tile_stop_after_item]
+note = The Stop After This Game tile while plain files and folders move: the one on its way finishes and no other starts. Title Case, two lines ("\n" between them).
+en = Stop After\nThis One
+zh-Hans = 传完这一项\n后停止
+es = Parar tras\neste
+pt-BR = Parar após\neste
+fr = Arrêter après\ncelui-ci
+de = Stopp nach\ndiesem
+ja = これの\n後に停止
+it = Ferma dopo\nquesto
+vi = Dừng sau\nmục này
+ko = 이 항목 후\n중단
+ru = Стоп после\nэтого
+
+[share.tile_play_after_item]
+note = The Play After This Game tile while plain files and folders move: the game starts once the one on its way is in. Title Case, two lines ("\n" between them).
+en = Play After\nThis One
+zh-Hans = 传完这一项\n后开始
+es = Jugar tras\neste
+pt-BR = Jogar após\neste
+fr = Jouer après\ncelui-ci
+de = Spielen nach\ndiesem
+ja = これの\n後にプレイ
+it = Gioca dopo\nquesto
+vi = Chơi sau\nmục này
+ko = 이 항목 후\n실행
+ru = Играть после\nэтого
+
+[share.offer_files]
+note = The heading of the question on the receiving handheld's home when the offer is plain files and folders, not games: %s is the name of the handheld that sends.
+en = Files from %s
+zh-Hans = 来自 %s 的文件
+es = Archivos de %s
+pt-BR = Arquivos de %s
+fr = Fichiers de %s
+de = Dateien von %s
+ja = %s からのファイル
+it = File da %s
+vi = Tệp từ %s
+ko = %s에서 보낸 파일
+ru = Файлы от %s
+
+[share.place_to]
+note = A line of an offer of plain files and folders: the folder they land in on this handheld (%s, "Received" or "ROMs / Game Boy Advance"). No period.
+en = To %s
+zh-Hans = 存入 %s
+es = En %s
+pt-BR = Para %s
+fr = Vers %s
+de = Nach %s
+ja = 保存先：%s
+it = In %s
+vi = Vào %s
+ko = 저장 위치: %s
+ru = В %s
+
+[share.place_several]
+note = The same when they land in more than one folder. No period.
+en = To several folders
+zh-Hans = 存入多个文件夹
+es = En varias carpetas
+pt-BR = Para várias pastas
+fr = Vers plusieurs dossiers
+de = In mehrere Ordner
+ja = 保存先：複数のフォルダ
+it = In più cartelle
+vi = Vào nhiều thư mục
+ko = 저장 위치: 여러 폴더
+ru = В несколько папок
+
+[share.no_place]
+note = Said when Send to a Handheld is asked for something that cannot be sent: one of the folders ZyperOS keeps for itself on the card (its programs, its settings, its save states), a hidden file, or something that is no longer there. "ZyperOS's own folders", never "system folders", which could be read as a console's folder of games. One sentence.
+en = Something here cannot be sent: ZyperOS's own folders and hidden files stay.
+zh-Hans = 这里有内容无法发送：ZyperOS 自己的文件夹和隐藏文件会留下。
+es = Algo aquí no se puede enviar: las carpetas propias de ZyperOS y los archivos ocultos se quedan.
+pt-BR = Algo aqui não pode ser enviado: as pastas do próprio ZyperOS e os arquivos ocultos ficam.
+fr = Un élément ne peut pas partir : les dossiers propres à ZyperOS et les fichiers cachés restent.
+de = Etwas hier lässt sich nicht senden: ZyperOS' eigene Ordner und versteckte Dateien bleiben.
+ja = 送れないものがあります：ZyperOS 自身のフォルダと隠しファイルは送れません。
+it = Qualcosa qui non si può inviare: le cartelle proprie di ZyperOS e i file nascosti restano.
+vi = Có thứ không gửi được: thư mục riêng của ZyperOS và tệp ẩn được giữ lại.
+ko = 보낼 수 없는 항목이 있어요. ZyperOS 자체 폴더와 숨김 파일은 남아요.
+ru = Тут есть то, что не послать: свои папки ZyperOS и скрытые файлы остаются.
+
+[share.no_name]
+note = Said when a file or folder to send has a name the other handheld's card cannot keep, or a path too long. Two short sentences.
+en = One name here does not work on the other card. Rename that file, then send again.
+zh-Hans = 这里有个名称在对方存储卡上无法使用。请重命名那个文件，然后重新发送。
+es = Hay un nombre que no sirve en la otra tarjeta. Renombra ese archivo y envía de nuevo.
+pt-BR = Há um nome que não funciona no outro cartão. Renomeie esse arquivo e envie de novo.
+fr = Un des noms ne va pas sur l'autre carte. Renommez ce fichier, puis renvoyez.
+de = Ein Name hier geht auf der anderen Karte nicht. Benenne die Datei um und sende erneut.
+ja = 相手のカードで使えない名前があります。そのファイルの名前を変更して、もう一度送ってください。
+it = Un nome qui non va bene sull'altra scheda. Rinomina quel file, poi invia di nuovo.
+vi = Có một tên không dùng được trên thẻ kia. Hãy đổi tên tệp đó, rồi gửi lại.
+ko = 상대 카드에서 쓸 수 없는 이름이 있어요. 그 파일의 이름을 바꾼 뒤 다시 보내세요.
+ru = Одно имя не подходит для другой карты. Переименуйте файл и повторите.
+
+[share.no_twice]
+note = Said when two of the files or folders to send would land on one name on the other handheld. Two short sentences.
+en = Two of them have the same name. Send them one at a time.
+zh-Hans = 其中两个名称相同。请逐个发送。
+es = Dos tienen el mismo nombre. Envíalos de uno en uno.
+pt-BR = Dois deles têm o mesmo nome. Envie um de cada vez.
+fr = Deux ont le même nom. Envoyez-les un par un.
+de = Zwei haben denselben Namen. Sende sie einzeln.
+ja = 同じ名前のものが 2 つあります。1 つずつ送ってください。
+it = Due hanno lo stesso nome. Inviali uno alla volta.
+vi = Có hai mục trùng tên. Hãy gửi từng mục một.
+ko = 이름이 같은 항목이 두 개 있어요. 하나씩 보내세요.
+ru = У двух из них одно имя. Посылайте по одному.
+
+[share.no_many]
+note = Said when more is picked than one send takes: at most %d items (first) and %d files in them (second). One sentence.
+en = One send takes %d items and %d files at most.
+zh-Hans = 一次最多发送 %d 项、共 %d 个文件。
+es = Cada envío admite %d elementos y %d archivos como máximo.
+pt-BR = Cada envio leva no máximo %d itens e %d arquivos.
+fr = Un envoi prend %d éléments et %d fichiers au maximum.
+de = Pro Senden gehen höchstens %d Elemente und %d Dateien.
+ja = 一度に送れるのは %d 項目、ファイル %d 個までです。
+it = Ogni invio prende al massimo %d elementi e %d file.
+vi = Mỗi lần gửi tối đa %d mục và %d tệp.
+ko = 한 번에 최대 항목 %d개, 파일 %d개까지 보낼 수 있어요.
+ru = За раз — не больше %d объектов и %d файлов.
+
+[share.no_empty]
+note = Said when the folders picked to send have no file in them. Two short sentences.
+en = These folders are empty. There is nothing to send.
+zh-Hans = 这些文件夹是空的。没有可发送的内容。
+es = Estas carpetas están vacías. No hay nada que enviar.
+pt-BR = Estas pastas estão vazias. Não há nada para enviar.
+fr = Ces dossiers sont vides. Il n'y a rien à envoyer.
+de = Diese Ordner sind leer. Es gibt nichts zu senden.
+ja = これらのフォルダは空です。送るものがありません。
+it = Queste cartelle sono vuote. Non c'è niente da inviare.
+vi = Các thư mục này trống. Không có gì để gửi.
+ko = 이 폴더들은 비어 있어요. 보낼 것이 없어요.
+ru = Эти папки пусты. Отправлять нечего.
+
+[share.no_read]
+note = Said when a folder picked to send could not be read. Two short sentences.
+en = A folder could not be read. Check the card and try again.
+zh-Hans = 有个文件夹无法读取。请检查存储卡后重试。
+es = No se pudo leer una carpeta. Revisa la tarjeta e inténtalo de nuevo.
+pt-BR = Não foi possível ler uma pasta. Verifique o cartão e tente de novo.
+fr = Un dossier est illisible. Vérifiez la carte et réessayez.
+de = Ein Ordner konnte nicht gelesen werden. Prüfe die Karte und versuche es erneut.
+ja = 読み取れないフォルダがあります。カードを確認して、もう一度お試しください。
+it = Impossibile leggere una cartella. Controlla la scheda e riprova.
+vi = Không đọc được một thư mục. Hãy kiểm tra thẻ nhớ và thử lại.
+ko = 폴더를 읽지 못했어요. 카드를 확인하고 다시 시도하세요.
+ru = Папка не прочитана. Проверьте карту и попробуйте снова.
+
+
+[share.app_sends]
+note = On Send To, while it looks for a handheld and while it asks one, when an app (a store app, Files) asked the system to send: which app (the first %s, its name) and what would go (the second %s: the names of the files and folders, "Trip, notes.txt", then share.and_n_more when they do not all fit). It is what tells the player what the app wants to send, before anything moves. One line, no period.
+en = Sending from %s: %s
+zh-Hans = 正在从 %s 发送：%s
+es = Enviando desde %s: %s
+pt-BR = Enviando de %s: %s
+fr = Envoi depuis %s : %s
+de = Sende aus %s: %s
+ja = %s から送信中：%s
+it = Invio da %s: %s
+vi = Đang gửi từ %s: %s
+ko = %s에서 보내는 중: %s
+ru = Отправка из %s: %s
+
+[share.and_n_more]
+note = After the names in share.app_sends when there are more than fit the line, a space before it: "Trip, notes.txt and 3 more". %d is how many files and folders are not named. It goes on in the middle of a line, so no capital. No period.
+en.one = and %d more
+en.other = and %d more
+zh-Hans = 还有 %d 项
+es.one = y %d más
+es.other = y %d más
+pt-BR.one = e mais %d
+pt-BR.other = e mais %d
+fr.one = et %d de plus
+fr.other = et %d de plus
+de.one = und %d mehr
+de.other = und %d mehr
+ja = ほか %d 件
+it.one = e %d in più
+it.other = e %d in più
+vi = và %d mục nữa
+ko = 외 %d개
+ru.one = и ещё %d
+ru.other = и ещё %d
+
+[share.keep_going_says_app]
+note = What the Keep Going tile does while files an app asked for move (share.keep_going_says is the same tile's line elsewhere): the app waits under the page, so nothing goes on behind it and the page stays up until they are in. One sentence, short.
+en = This page stays while they move.
+zh-Hans = 传输期间会停留在此页面。
+es = Esta página sigue durante la transferencia.
+pt-BR = Esta página fica durante a transferência.
+fr = Cette page reste pendant le transfert.
+de = Diese Seite bleibt, solange sie laufen.
+ja = 転送中はこの画面のままです。
+it = Questa pagina resta durante il trasferimento.
+vi = Trang này vẫn mở trong khi chuyển.
+ko = 전송하는 동안 이 화면이 유지돼요.
+ru = Страница открыта, пока идёт передача.

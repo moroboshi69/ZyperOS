@@ -40,6 +40,14 @@ bool phonelink_driver(const char *driver);
  * -1 for none */
 int phonelink_pick(const char *const *names, const char *const *drivers, int n);
 
+/* A phone's lease left its name server in `resolv`, /etc/resolv.conf's text
+ * as read (Buildroot's DHCP script ends each line it writes with "# " and
+ * its interface): with the phone gone, the resolver asks that one first and
+ * every name waits 5 s for it. PHONELINK_GONE is plastron's script that takes
+ * a gone network's lines out. */
+#define PHONELINK_GONE "/usr/share/udhcpc/default.script.d/gone-links"
+bool phonelink_left(const char *resolv);
+
 /* The device on the bus, by its idVendor and product strings, is an iPhone
  * or an iPad: Apple's (05ac) and not a Mac (a Mac whose port took the side
  * that waits for power shows up as "Mac", which usbrole stops feeding).
@@ -67,7 +75,13 @@ bool phonelink_new(char last[64], const char *ifname, const char *ip);
  * gives the handheld no route out, so File Transfer's cable link never
  * counts (it leads nowhere, 2026-11-09). *metered (may be NULL): the route
  * out with the lowest metric is the phone's, so its mobile data, likely,
- * and nothing large starts by itself over it. */
-bool phonelink_way_out(bool wifi, const char *route, bool *metered);
+ * and nothing large starts by itself over it. `phone_linked` is the phone's
+ * link having its carrier (phoneclient.h): the table lists its route without
+ * one too, and the kernel then goes by the next. */
+bool phonelink_way_out(bool wifi, const char *route, bool phone_linked, bool *metered);
+
+/* A way out on another link than `ifname` (Wi-Fi's), whatever their metrics:
+ * one that is there while Wi-Fi is not */
+bool phonelink_way_beside(const char *route, const char *ifname, bool phone_linked);
 
 #endif

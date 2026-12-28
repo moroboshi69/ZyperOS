@@ -1,0 +1,46 @@
+#!/bin/sh
+# The name servers of a network that is gone, out of /etc/resolv.conf.
+#
+# Buildroot's default.script marks each line it writes with its interface
+# ("nameserver 10.105.72.88 # phone0") and takes them out only when that
+# interface's client says deconfig. A phone's USB tethering that is unplugged
+# has no interface left to say it for: its client is ended, and its line stays
+# first. The resolver asks the servers in order and waits 5 s for each, so
+# every name took 5 s on the Wi-Fi joined after it, until the next start (an
+# R36S on 1.1.2, 2026-12-21: a port's pictures, 5 s each to connect, all failed).
+#
+# default.script runs this after each lease, any interface's, so the Wi-Fi
+# joined next puts it right by itself; the launcher runs it when the phone
+# goes (src/phoneclient.c). The Pixel 2's and those
+# that share its files, and the TrimUI ones' (board/brick/post-build.sh).
+#
+# A phone that stops sharing may keep its interface and only drop the link. The
+# kernel then takes no route over it (ignore_routes_with_linkdown, which the
+# launcher sets on the phone's), and its name servers go here by the same two.
+#
+# RESOLV_CONF, NET_DIR and CONF_DIR are for tools/gone-links-check.sh.
+CONF=${RESOLV_CONF:-/etc/resolv.conf}
+NET=${NET_DIR:-/sys/class/net}
+ROUTES=${CONF_DIR:-/proc/sys/net/ipv4/conf}
+
+gone() {
+	[ -e "$NET/$1" ] || return 0
+	[ "$(cat "$ROUTES/$1/ignore_routes_with_linkdown" 2> /dev/null)" = 1 ] &&
+		[ "$(cat "$NET/$1/carrier" 2> /dev/null)" = 0 ]
+}
+
+[ -s "$CONF" ] || exit 0
+# default.script's lock on the file
+exec 9>> "$CONF"
+! command -v flock > /dev/null || flock 9
+new=$(mktemp) || exit 0
+while IFS= read -r line || [ -n "$line" ]; do
+	case $line in
+	*" # "*) ! gone "${line##* # }" || continue ;;
+	esac
+	printf '%s\n' "$line"
+done < "$CONF" > "$new"
+# Written in place (a link into /run), and only when a line went
+cmp -s "$new" "$CONF" || cat "$new" > "$CONF"
+rm -f "$new"
+exit 0

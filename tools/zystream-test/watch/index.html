@@ -1,0 +1,160 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>zystream test</title>
+<style>body{font:14px system-ui;background:#111;color:#ddd;margin:12px}video{width:640px;max-width:100%;background:#000}pre{white-space:pre-wrap}</style>
+<video id="v" autoplay muted playsinline></video>
+<pre id="o">starting</pre>
+<canvas id="c" width="640" height="32" style="display:none"></canvas>
+<script>
+const q = new URLSearchParams(location.search);
+const mode = q.get('m') || 'rtc', want = +(q.get('n') || 600), skip = +(q.get('skip') || 180), lagT = +(q.get('lag') || 0.04);
+const v = document.getElementById('v'), o = document.getElementById('o');
+const cx = document.getElementById('c').getContext('2d', { willReadFrequently: true });
+const say = s => { o.textContent = s; };
+const facts = {
+  mode, query: location.search, ua: navigator.userAgent, host: location.host, secure: isSecureContext,
+  rtc: 'RTCPeerConnection' in window, ms: 'MediaSource' in window, mms: 'ManagedMediaSource' in window,
+  webcodecs: 'VideoDecoder' in window, rvfc: 'requestVideoFrameCallback' in HTMLVideoElement.prototype,
+};
+let off = 0, T0 = 0, got = [], bad = 0, seen = 0, done = false, extra = {};
+
+async function clock() {            // the server's clock against ours: the sample with the shortest trip
+  let best = 1e9;
+  for (let i = 0; i < 12; i++) {
+    const a = performance.timeOrigin + performance.now();
+    const t = (await (await fetch('/w/now', { cache: 'no-store' })).text()).split(' ').map(Number);
+    const b = performance.timeOrigin + performance.now();
+    if (b - a < best) { best = b - a; off = t[0] - (a + b) / 2; T0 = t[1]; }
+  }
+  facts.clock_trip_ms = +best.toFixed(2);
+}
+
+function read() {                   // the time in the picture
+  if (!v.videoWidth) return null;
+  cx.drawImage(v, 0, 0, v.videoWidth, v.videoWidth / 20, 0, 0, 640, 32);   // the strip is a twentieth of the width high, at any size
+  const d = cx.getImageData(0, 16, 640, 1).data;
+  let hi = 0, chk = 0;
+  for (let i = 0; i < 32; i++) hi = hi * 2 + (d[(8 + 16 * i) * 4] > 128 ? 1 : 0);
+  for (let i = 32; i < 40; i++) chk = chk * 2 + (d[(8 + 16 * i) * 4] > 128 ? 1 : 0);
+  const want = ((hi ^ (hi >>> 8) ^ (hi >>> 16) ^ (hi >>> 24) ^ 0xa5) & 0xff) >>> 0;
+  return chk === want ? hi : null;
+}
+
+function sample(shownAt) {
+  if (done) return;
+  const s = read();
+  seen++;
+  if (s === null) { bad++; return; }
+  const delay = shownAt + off - (T0 + s);
+  if (seen > skip) got.push(delay);
+  if (seen % 30 === 0) say(mode + ': ' + delay.toFixed(1) + ' ms, ' + got.length + '/' + want + ' samples, ' + bad + ' unread');
+  if (got.length >= want) finish();
+}
+
+async function finish() {
+  done = true;
+  const a = got.slice().sort((x, y) => x - y), at = p => +a[Math.min(a.length - 1, Math.floor(a.length * p))].toFixed(1);
+  const pq = v.getVideoPlaybackQuality ? v.getVideoPlaybackQuality() : {};
+  const r = Object.assign({}, facts, extra, {
+    n: a.length, min: at(0), p50: at(0.5), p95: at(0.95), max: at(1), unread: bad,
+    dropped: pq.droppedVideoFrames, total: pq.totalVideoFrames, w: v.videoWidth, h: v.videoHeight,
+  });
+  if (window.pc) {
+    for (const s of (await pc.getStats()).values())
+      if (s.type === 'inbound-rtp' && s.kind === 'audio') r.audio_jb_ms = s.jitterBufferEmittedCount ? +(1000 * s.jitterBufferDelay / s.jitterBufferEmittedCount).toFixed(1) : null;
+      else if (s.type === 'inbound-rtp' && s.kind === 'video') {
+        r.jb_ms = s.jitterBufferEmittedCount ? +(1000 * s.jitterBufferDelay / s.jitterBufferEmittedCount).toFixed(1) : null;
+        r.lost = s.packetsLost; r.nack = s.nackCount; r.pli = s.pliCount; r.decoder = s.decoderImplementation; r.fps = s.framesPerSecond;
+      }
+  }
+  say(JSON.stringify(r, null, 1));
+  fetch('/w/result', { method: 'POST', body: JSON.stringify(r) });
+}
+
+function watch() {
+  if (facts.rvfc) {
+    const cb = (now, md) => {       // Safari gives another clock for MSE pictures: then take the callback's own time
+      const e = md.expectedDisplayTime;
+      sample(performance.timeOrigin + (e && Math.abs(e - now) < 500 ? e : now)); v.requestVideoFrameCallback(cb);
+    };
+    v.requestVideoFrameCallback(cb);
+  } else {
+    const cb = () => { sample(performance.timeOrigin + performance.now()); requestAnimationFrame(cb); };
+    requestAnimationFrame(cb);
+  }
+}
+
+async function rtc() {
+  const pc = window.pc = new RTCPeerConnection();
+  const t0 = performance.now();
+  for (const k of q.get('a') === '0' ? ['video'] : ['video', 'audio']) {
+    const tr = pc.addTransceiver(k, { direction: 'recvonly' });
+    try { tr.receiver.jitterBufferTarget = 0; } catch (e) {}
+    try { tr.receiver.playoutDelayHint = 0; } catch (e) {}
+  }
+  const ms = new MediaStream();
+  pc.ontrack = e => {
+    if (q.get('split') === '1' && e.track.kind === 'audio') { const a = new Audio(); a.muted = true; a.srcObject = new MediaStream([e.track]); a.play().catch(() => {}); window.au = a; return; }
+    ms.addTrack(e.track); v.srcObject = ms;
+  };
+  pc.onconnectionstatechange = () => { if (pc.connectionState === 'connected') extra.connect_ms = +(performance.now() - t0).toFixed(0); extra.state = pc.connectionState; };
+  await pc.setLocalDescription(await pc.createOffer());
+  // Only the lines the handheld reads: under its 4 KB for a request
+  const lines = pc.localDescription.sdp.split(/\r?\n/).filter(l => /^(m=|a=mid:|a=fingerprint:)/.test(l) || (/^a=rtpmap:/.test(l) && /H264|opus/.test(l)) || (/^a=fmtp:/.test(l) && /profile-level-id/.test(l)));
+  const door = location.hash.length > 1 ? 'k=' + encodeURIComponent(location.hash.slice(1)) : 'pin=' + encodeURIComponent(q.get('pin') || '');
+  const res = await fetch('/w/offer?' + door, { method: 'POST', body: lines.join('\r\n') + '\r\n' });
+  extra.door = res.status;
+  if (!res.ok) throw new Error('the door said ' + res.status);
+  const sdp = await res.text();
+  await pc.setRemoteDescription({ type: 'answer', sdp });
+}
+
+function mse() {
+  const MS = window.ManagedMediaSource || window.MediaSource;
+  if (!MS) { extra.error = 'no MediaSource'; finishEarly(); return; }
+  extra.managed = !!window.ManagedMediaSource;
+  const ms = new MS(), queue = [];
+  let sb = null, jumps = 0;
+  v.disableRemotePlayback = true;
+  v.src = URL.createObjectURL(ms);
+  const pump = () => {
+    if (!sb || sb.updating) return;
+    if (queue.length) { try { sb.appendBuffer(queue.shift()); } catch (e) { extra.error = String(e); } return; }
+    const b = sb.buffered;
+    if (b.length && b.end(b.length - 1) - b.start(0) > 12) sb.remove(0, b.end(b.length - 1) - 4);
+  };
+  ms.addEventListener('sourceopen', () => {
+    const ws = new WebSocket('ws://' + location.host + '/ws');
+    ws.binaryType = 'arraybuffer';
+    ws.onmessage = e => {
+      if (typeof e.data === 'string') {
+        const type = 'video/mp4; codecs="' + e.data + '"';
+        extra.type = type; extra.supported = MS.isTypeSupported(type);
+        sb = ms.addSourceBuffer(type);
+        sb.addEventListener('updateend', pump);
+        return;
+      }
+      queue.push(e.data); pump();
+    };
+  });
+  setInterval(() => {               // stay near the newest picture
+    const b = v.buffered;
+    if (!b.length) return;
+    const end = b.end(b.length - 1), lag = end - v.currentTime;
+    if (lag > 0.3 || lag < 0) { v.currentTime = end - lagT; jumps++; }
+    else v.playbackRate = lag > lagT + 0.03 ? 1.08 : lag < lagT - 0.02 ? 0.95 : 1;
+    extra.lag_ms = +(lag * 1000).toFixed(0); extra.jumps = jumps;
+    if (v.paused) v.play().catch(() => {});
+  }, 50);
+}
+
+function finishEarly() { say(JSON.stringify(Object.assign({}, facts, extra), null, 1)); fetch('/w/result', { method: 'POST', body: JSON.stringify(Object.assign({}, facts, extra)) }); }
+
+(async () => {
+  await clock();
+  try { if (mode === 'rtc') await rtc(); else mse(); } catch (e) { extra.error = String(e); finishEarly(); return; }
+  watch();
+  setTimeout(() => { if (!done && got.length < 5) { extra.error = (extra.error || '') + ' no pictures in 25 s'; finishEarly(); } }, 25000);
+})();
+</script>

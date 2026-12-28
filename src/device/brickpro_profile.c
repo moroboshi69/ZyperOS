@@ -16,18 +16,36 @@
  * TG4040: TrimUI's TG4070, the Brick Pro U, is another chip (Snapdragon)
  * in the same body. */
 #include "profile.h"
+#include "pwron_chips.h"
+#include "try_rec.h"
 #include "brick_input.h"
 #include "brickpro_buttons.h"
 #include "brickpro_gpio.h"
 #include "../sidelights.h"   /* LIGHTS_ALL */
 #include "../fnswitch.h"    /* FNS_MUTE */
+#include "../i18n_ids.h"    /* S_LIGHTS_ZONE_TOP ... */
 
 /* The Brick's core options (src/device/brick_coreopts.c), in its image */
 extern const dev_default dev_coreopts_brick[];
 
+/* LED Lights' zones (src/device/profile.h, light_zones), as its own gauge
+ * file's FRAME_ZONES names them (plastron's
+ * board/brick/rootfs-overlay/etc/default/gauge.brickpro, from TrimUI's
+ * Brick Pro kernel): the two lights at the top of its face, each stick's
+ * ring, and the LEDs not on its face */
+static const dev_light_zone brickpro_zones_lit[] = {
+	{ "top",   S_LIGHTS_ZONE_TOP },
+	{ "left",  S_LIGHTS_ZONE_LEFT },
+	{ "right", S_LIGHTS_ZONE_RIGHT },
+	{ "back",  S_LIGHTS_ZONE_BACK },
+	{ NULL, 0 },
+};
+
 /* The A133's sensors, as the Brick's tree names their zones (its tree
  * includes the Brick's) */
 static const char *const brickpro_zones[] = { "cpu_thermal_zone", "gpu_thermal_zone", NULL };
+/* The zone with the slow-down trip (src/device/profile.h, DEV_THROTTLE_A133P) */
+static const char *const brickpro_throttle_zones[] = { "cpu_thermal_zone", NULL };
 
 const device_profile device_profile_brickpro = {
 	.id = "brickpro",
@@ -74,6 +92,7 @@ const device_profile device_profile_brickpro = {
 	.gpu_frames = true,
 	.coreopts = dev_coreopts_brick,
 	.speaker_mono = false,
+	.speaker_quiet = SPEAKER_QUIET_NOT_PROVEN,
 	/* The side switch, gpio243 (PH19) as on the Brick (TrimUI's start
 	 * script reads the same pin, its FN switch): Mute, as on the Brick */
 	.fn_switch = true,
@@ -94,21 +113,25 @@ const device_profile device_profile_brickpro = {
 	.link_wifi = true,
 	.link_cable = true,
 	.usb_shared_port = false,
+	/* A pad plugged in gets power and is read (src/outpad.h) */
+	.usb_port = { .pads = true },
 	/* One card slot, the Brick's: a microSD on its bottom edge (TrimUI's
 	 * views). TrimUI's TG4040 tree (its 1.1.1 firmware) turns on sdc0 alone
 	 * as an SD card, with its card-detect pin; sdc1 is the Wi-Fi's SDIO
 	 * (no-sd), sdc2 the 8 GB eMMC (non-removable, no-sd), sdc3 off */
 	.card_slots = 1,
 	.screen_colors = true,
-	/* Its 23 LEDs on the Brick's controller (TrimUI's tree: led_count
-	 * 0x17), driven by the Brick's gauge; their order on the chain is not
-	 * yet seen on a unit */
+	/* Its LEDs on the Brick's controller (TrimUI's tree: led_count 0x17;
+	 * TrimUI's kernel drives 22), driven by the Brick's gauge with its own
+	 * board file, where each LED is as TrimUI's kernel lays them out */
 	.side_lights = LIGHTS_ALL,
-	/* RGB, with Color, Effect and Brightness at rest; no zones, since
-	 * which LED is where is not seen on a unit yet */
+	/* RGB, with Color, Effect and Brightness at rest, and its four zones */
 	.rgb_lights = true,
+	.light_zones = brickpro_zones_lit,
 	.wifi = DEV_WIFI_BUILTIN,
+	.pwron = &PWRON_AXP717,
 	.thermal_zones = brickpro_zones,
+	.throttle = DEV_THROTTLE_A133P(63, brickpro_throttle_zones, 2),
 	/* The Brick's 3.40 V: the same AXP2202 and a 4.2 V cell; nothing
 	 * measured on a Brick Pro */
 	.batt_empty_mv = 3400,
@@ -119,4 +142,5 @@ const device_profile device_profile_brickpro = {
 	/* The port's 5 V: the Brick's AXP2202 DRIVEVBUS, from the Brick's tree
 	 * its own includes */
 	.usb_5v = "axp2202-drivevbus",
+	.rec_systems = try_rec,
 };

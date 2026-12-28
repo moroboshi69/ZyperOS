@@ -1,0 +1,1597 @@
+#!/bin/sh
+# SPDX-License-Identifier: MIT
+# zyper: the command an app's maker uses with the ZyperOS app SDK.
+#
+#     zyper new NAME [DIR]                    a new app from the template
+#     zyper build [--device] [DIR]            build it, for this computer or the handhelds
+#     zyper run [--as HANDHELD] [--headless] [--shot FILE.bmp] [--keys FILE] [DIR]
+#                                             build it and run it here as a handheld
+#     zyper check [--strict] [DIR|PACK]       what the catalog checks
+#     zyper pack [--no-build] [DIR]           <id>-<build>.zyper
+#     zyper push [--host ADDR] [DIR|PACK]     onto a handheld in Developer Mode
+#     zyper push --simulator[=NAME] [DIR|PACK]
+#                                             into the running Simulator, started there
+#     zyper version                           its version, and the SDK's API level
+#     zyper help [COMMAND]                    this list, or one command whole
+#
+# DIR is the app's folder, this one unless said: its zyper.manifest, its
+# icon.png, its LICENSE, and every .c file in it and in its src/. There is
+# no Makefile to write. What zyper makes goes into DIR/build.
+#
+# It is a POSIX shell script. It needs a C compiler, make, pkg-config, SDL2
+# and SDL2_ttf to build; python3 to check (it reads a PNG, an ELF program
+# and a pack's list with sdk/bin/zyper-read.py); mksquashfs to pack, and
+# unsquashfs to check a pack; ssh to push. Each command says
+# what it lacks and how to get it. docs/commands.md has every command whole.
+set -u
+
+ZYPER_VERSION=0.1.0
+# A pack's most bytes (docs/apps.md, "The pack": 100 MB), and the most its
+# files may be together once laid out: past that it is not laid out to be
+# looked at
+PACK_MOST=100000000
+LAID_OUT_MOST=1000000000
+# The most of about.txt and of news.txt the handheld copies out of a pack
+TEXT_MOST=16384
+
+say() { printf '%s\n' "$*"; }
+die() {
+	printf 'zyper: %s\n' "$*" >&2
+	exit 1
+}
+
+# Where this script is, through any link to it, and the SDK around it
+self=$0
+case $self in
+*/*) ;;
+*) self=$(command -v "$self") || die "cannot find where zyper is: run it by its path" ;;
+esac
+while [ -h "$self" ]; do
+	link=$(ls -l "$self")
+	link=${link##* -> }
+	case $link in
+	/*) self=$link ;;
+	*) self=$(dirname "$self")/$link ;;
+	esac
+done
+SDK=${ZYPER_SDK:-$(cd "$(dirname "$self")/.." && pwd)} || exit 1
+[ -f "$SDK/include/zyper/zyper.h" ] || die "no SDK at $SDK (include/zyper/zyper.h): set ZYPER_SDK to the sdk folder"
+# The ZyperOS repository the SDK is in, where the manifest's reader and the
+# cable's tool are
+REPO=$(dirname "$SDK")
+# Where the library and the manifest's reader are built for this computer
+SDK_BUILD=${ZYPER_SDK_BUILD:-$SDK/build}
+READ=$SDK/bin/zyper-read.py
+PARTS=$SDK/bin/zyper-parts.py
+API=$(sed -n 's/^#define ZY_API \([0-9][0-9]*\).*/\1/p' "$SDK/include/zyper/zyper.h" | sed -n 1p)
+
+TMP=
+tmp_make() {
+	[ -n "$TMP" ] && return
+	TMP=$(mktemp -d) || die "no scratch folder (mktemp)"
+	trap 'rm -rf "$TMP"' EXIT
+	trap 'exit 130' INT
+	trap 'exit 143' TERM
+}
+
+# ---- help ----
+
+usage() {
+	case ${1:-} in
+	new)
+		cat <<'EOF'
+zyper new NAME [DIR]
+
+A new app in DIR (a folder named by its id, unless said): main.c, a
+zyper.manifest, an icon and the script that draws it, a LICENSE to replace
+and a README. NAME is the app's name as the shelf shows it, 24 characters
+at most. Its id is made from it: lower case letters, digits and dashes, 3
+to 32, the first a letter.
+EOF
+		;;
+	build)
+		cat <<'EOF'
+zyper build [--device] [DIR]
+
+Build the app: every .c file in DIR and in DIR/src, with libzyper and SDL2.
+
+For this computer, into DIR/build/host/<id>. It needs a C compiler (CC, or
+cc), make, pkg-config, SDL2 and SDL2_ttf.
+
+--device  For the handhelds (aarch64), into DIR/build/device: the program
+          in bin/aarch64/ and libzyper.so.1 in lib/aarch64/, as the pack has
+          them. The compiler is ZYPER_CC, with ZYPER_SYSROOT where the
+          handheld's SDL2 and SDL2_ttf are (usr/include/SDL2, usr/lib);
+          with ZYPER_DOCKER naming an image, the build runs in it
+          (ZYPER_DOCKER_ARGS go to docker run); with neither,
+          aarch64-linux-gnu-gcc if it is here.
+
+An app that includes <zyper/video.h> is linked with libzyvideo by itself,
+and one that includes <curl/curl.h> with libcurl. For this computer the one
+needs FFmpeg's development files and the other libcurl's.
+
+A library the app carries as source is a folder, DIR/parts/<name>, with a
+DIR/parts/<name>.part beside it that says how to compile it: its files, its
+folders of headers, its defines (sdk/docs/libraries.md). It becomes a part
+of the program, and no other program or library sees its names. That needs
+python3 and make.
+
+ZYPER_CFLAGS and ZYPER_LIBS are added to the compiler's line.
+EOF
+		;;
+	run)
+		cat <<'EOF'
+zyper run [--as HANDHELD] [--headless] [--shot FILE.bmp] [--frame N]
+          [--keys FILE | --press STEPS] [--shots DIR] [--card2 in|out] [DIR]
+
+Build the app for this computer and run it. The keyboard is the buttons:
+the arrows are the d-pad, X and Z are A and B, S and A are X and Y, Q W E R
+are L1 R1 L2 R2, Return is START, Right Shift or Backspace is SELECT.
+
+--as HANDHELD  As that handheld: its screen's pixels and shape, its
+               buttons as printed (sdk/facts/<id>.txt). With a name it does
+               not know, zyper lists the ones it does.
+--headless     With no window and no sound (SDL's dummy drivers), for a
+               script or a build machine.
+--shot FILE.bmp
+               A picture of frame N (--frame, 30 unless said; the first
+               frame is 1), written by the library as the app shows it, in
+               the handheld's own pixels. The app goes on after it.
+--keys FILE    The buttons from a script, with no hand on the app: a line a
+               step, a frame's number or + and a wait, then a button with
+               down, up or press, or shot NAME, or quit, or card2 in and
+               card2 out (the stand-in's second card, below), or pause and
+               resume, or until NAME (it waits for the app's zy_mark), or
+               type TEXT (the open keyboard's field becomes TEXT).
+
+                   30 DOWN press
+                   +10 shot list
+                   +1 quit
+
+               The app's time then counts frames, so the same script draws
+               the same pictures; a round of the app's loop that shows
+               nothing is a frame too, so an app that draws only when
+               something changes is driven the same. With --headless no
+               frame waits for a panel: the run is as fast as the app. A
+               line that is no step ends the run before it starts, with the
+               line's number; an until whose mark does not come, or a type
+               with no keyboard open, ends it there, with the line's number
+               and the status 87. docs/script.md has it whole.
+--press STEPS  The same from one line, for a quick look: steps with commas
+               between them, each a button (a press), a button and xN (N
+               presses), wait N (frames), shot NAME, until NAME (and the
+               most frames it waits, if you say), pause, resume, or type
+               TEXT (a text with no comma in it). The first step is at
+               frame 20, each next one 4 frames on, and the app is told to
+               leave 10 frames after the last.
+
+                   zyper run --headless --press "A, DOWN x3, wait 10, shot list, B"
+
+--shots DIR    Where a script's shots go, each NAME.bmp: beside the script
+               unless said, and for --press this folder.
+--card2 in|out For an app that asks for the whole card: the stand-in has a
+               second card, DIR/build/card2, and it starts in its slot or
+               out of it. A script's `card2 in` and `card2 out` move it.
+
+The app's folders are DIR itself (its pack) and DIR/build/data and
+DIR/build/cache (its own). It is allowed everything its manifest asks for.
+An app that asks for the whole card (`asks card`) has a stand-in for it,
+DIR/build/card, with the same names kept for the system as on a handheld;
+what it asks changed at the card's top and in Bios is done there. While
+the app runs the stand-in is read only where a card is (its top, Bios,
+Emulators, a games root's top and its Ports), by its folders' modes, and
+ZyperOS's own folders are there, empty; the app's end gives the write bit
+back.
+EOF
+		;;
+	check)
+		cat <<'EOF'
+zyper check [--strict] [DIR|PACK]
+
+What the catalog checks that needs no build farm: the manifest (every key
+known and inside its rule), the files a pack must have, the icon rule, the
+pictures in shots/, the license, the size, the paths the source names, and
+for a device build or a pack: aarch64 programs, no setuid bit, libraries
+looked for inside the pack only. A pack is held to its size and to its own
+list first: one that holds a link, a device, a fifo or a socket, a setuid
+file, or more than 1 GB once laid out, is not laid out at all.
+
+It prints a line for each thing. "refused:" is what the catalog refuses,
+and makes the command fail. "warning:" is what is not ready for the catalog
+yet and does not stop a build or a push.
+
+--strict  Every warning is refused, as the catalog does.
+EOF
+		;;
+	pack)
+		cat <<'EOF'
+zyper pack [--no-build] [DIR]
+
+Build the app for the handhelds, check it, and make
+DIR/build/<id>-<build>.zyper: one squashfs image compressed with xz. The
+same files make the same bytes: every file's time is SOURCE_DATE_EPOCH (0
+unless set), every owner is root, and the names are sorted.
+
+The build is made anew for every pack: what was in DIR/build/device is
+removed first, so a pack never carries a program that is not this source's,
+however new the file looks.
+
+--no-build  Pack the build that is in DIR/build/device as it is, and say
+            so: for a build made another way. Whether it is this source's
+            is then yours to know.
+
+It needs mksquashfs, from squashfs-tools 4.4 or later (ZYPER_MKSQUASHFS
+names one that is not on the PATH).
+EOF
+		;;
+	push)
+		cat <<'EOF'
+zyper push [--host ADDR] [DIR|PACK]
+zyper push --simulator[=NAME] [DIR|PACK]
+
+Put the app on a handheld in Developer Mode, over the USB cable, by ssh as
+root: pack DIR (or take PACK), copy it to the card's Apps/<id>/app.zyper,
+and have the handheld read its manifest and icon out of it (zyapp
+extract). The app is marked as from the card (Apps/<id>/from-card), and
+is allowed everything its manifest asks for (Apps/<id>/allowed, one word
+a line).
+
+--host ADDR  The handheld's address. With none, ZYPER_HOST, or the handheld
+             on this computer's USB cable.
+
+--simulator[=NAME]
+             Into the ZyperOS Simulator that runs on this computer (the
+             window, or tools/qemu-run.sh start with no window; NAME when
+             more than one runs), in place of a handheld: no cable and no
+             Developer Mode. After the copy the app starts in its box, as A
+             on the Apps shelf starts it, and what it writes (its log.txt)
+             is shown here until it ends. Ctrl-C stops the showing; the app
+             goes on. The Simulator's system must be one that runs apps.
+
+A folder is built anew and packed, as zyper pack does. To push a build made
+another way, pack it (zyper pack --no-build) and push the pack.
+
+ssh signs in with your own key (ZYPER_KEY names another), which the
+handheld takes from the card's Developer folder, or asks for the password
+Developer Mode's page shows.
+EOF
+		;;
+	version)
+		cat <<'EOF'
+zyper version
+
+The command's version, the API level of the SDK it is in (zyper.h's
+ZY_API: the highest `api` a manifest may say), and where that SDK is.
+EOF
+		;;
+	help)
+		cat <<'EOF'
+zyper help [COMMAND]
+
+The commands, a line each; or with COMMAND (new, build, run, check, pack,
+push, version, help) that command whole: what it does, its options, and
+what it needs.
+EOF
+		;;
+	*)
+		sed -n '3,15p' "$self" | sed 's/^# \{0,1\}//'
+		say ""
+		say "zyper help COMMAND says more."
+		;;
+	esac
+}
+
+misuse() {
+	printf 'zyper: %s\n' "$1" >&2
+	usage "${2:-}" >&2
+	exit 2
+}
+
+# ---- the app ----
+
+# The first value of a key in a manifest
+mf() { sed -n "s/^$1 //p" "$2" | tr -d '\r' | sed -n 1p; }
+
+id_ok() {
+	case $1 in
+	[a-z]*) ;;
+	*) return 1 ;;
+	esac
+	case $1 in *[!a-z0-9-]*) return 1 ;; esac
+	[ ${#1} -ge 3 ] && [ ${#1} -le 32 ]
+}
+
+# Open the app in a folder: DIR, MF and what of its manifest zyper uses.
+# Only what a path is made from is held to its rule here; `zyper check`
+# reads the whole manifest as the handheld does.
+app_open() {
+	[ -d "$1" ] || die "no folder $1"
+	DIR=$(cd "$1" && pwd) || exit 1
+	MF=$DIR/zyper.manifest
+	[ -f "$MF" ] || die "no zyper.manifest in $DIR: zyper new NAME makes an app"
+	manifest_open "$MF"
+}
+
+manifest_open() {
+	APP_ID=$(mf id "$1")
+	APP_NAME=$(mf name "$1")
+	APP_BUILD=$(mf build "$1")
+	APP_EXEC=$(mf exec "$1")
+	APP_RUNTIME=$(mf runtime "$1")
+	id_ok "$APP_ID" ||
+		die "zyper.manifest: its id is not an id: 3 to 32 lower case letters, digits and dashes, the first a letter"
+	case $APP_BUILD in
+	'' | *[!0-9]*) die "zyper.manifest: its build is not a whole number" ;;
+	esac
+	[ "$APP_RUNTIME" = native ] ||
+		die "zyper.manifest: its runtime is \"$APP_RUNTIME\": zyper makes native apps, and a runtime's games are planned"
+	PROGRAM=${APP_EXEC#bin/aarch64/}
+	case $PROGRAM in
+	'' | */* | .* | *[!A-Za-z0-9._+-]*) PROGRAM= ;;
+	esac
+	[ -n "$PROGRAM" ] && [ "$APP_EXEC" = "bin/aarch64/$PROGRAM" ] ||
+		die "zyper.manifest: its exec is \"$APP_EXEC\": zyper builds bin/aarch64/<program>"
+}
+
+# Everything the manifest asks for, as ZY_ALLOWED has it: its asks, and
+# "folder" for a card folder, words with spaces between them
+asks_of() {
+	{
+		sed -n 's/^asks \([a-z]*\).*/\1/p' "$1"
+		sed -n 's/^folder .*/folder/p' "$1"
+	} | tr '\n' ' ' | sed 's/ $//'
+}
+
+# ---- new ----
+
+cmd_new() {
+	[ $# -ge 1 ] && [ $# -le 2 ] || misuse "new takes a name, and a folder if you want another" new
+	name=$1
+	case $name in
+	'' | ' '* | *' ') misuse "a name with no space at its ends" new ;;
+	*'
+'*) misuse "a name of one line" new ;;
+	esac
+	[ "$(printf '%s' "$name" | wc -m | tr -d ' ')" -le 24 ] ||
+		die "\"$name\" is more than 24 characters: the shelf shows a name of 24 at most"
+	# shellcheck disable=SC2018,SC2019 # an id's letters are ASCII's
+	id=$(printf '%s' "$name" | LC_ALL=C tr 'A-Z' 'a-z' | LC_ALL=C tr -c 'a-z0-9' '-' |
+		sed 's/--*/-/g; s/^-//; s/-$//' | cut -c1-32 | sed 's/-$//')
+	id_ok "$id" ||
+		die "no id can be made from \"$name\" (\"$id\"): an id is 3 to 32 lower case letters, digits and dashes, the first a letter. Give a name that starts with a letter, and change the manifest's name after"
+	dir=${2:-$id}
+	if [ -e "$dir" ]; then
+		[ -d "$dir" ] || die "$dir is there, and is no folder"
+		[ -z "$(ls -A "$dir")" ] || die "$dir is there, and not empty"
+	fi
+	T=$SDK/template
+	[ -f "$T/main.c" ] || die "no template at $T"
+	mkdir -p "$dir" || die "cannot make $dir"
+	# The name as sed's replacement, and inside a C string
+	esc=$(printf '%s' "$name" | sed 's/[\\&|]/\\&/g')
+	esc_c=$(printf '%s' "$name" | sed 's/[\\"]/\\&/g' | sed 's/[\\&|]/\\&/g')
+	for f in main.c zyper.manifest README.md; do
+		sed "s|@ID@|$id|g; s|@NAME@|$esc|g; s|@TITLE@|$esc_c|g" "$T/$f" > "$dir/$f" || die "cannot write $dir/$f"
+	done
+	cp "$T/LICENSE" "$T/icon.png" "$T/make-icon.py" "$dir/" || die "cannot write $dir"
+	cp "$T/gitignore" "$dir/.gitignore" || die "cannot write $dir"
+	chmod 0755 "$dir/make-icon.py"
+	say "made $dir: $name ($id)"
+	say "run it: zyper run $dir"
+}
+
+# ---- build ----
+
+sdl_here() {
+	# SDL2, and SDL2_ttf for the library's text, as sdk/Makefile finds them
+	SDL_CFLAGS=$(pkg-config --cflags sdl2 SDL2_ttf 2> /dev/null || sdl2-config --cflags 2> /dev/null)
+	SDL_LIBS=$(pkg-config --libs sdl2 SDL2_ttf 2> /dev/null) || SDL_LIBS="$(sdl2-config --libs 2> /dev/null) -lSDL2_ttf"
+	[ -n "$SDL_CFLAGS" ] ||
+		die "SDL2 was not found: brew install pkg-config sdl2 sdl2_ttf on a Mac, sudo apt install pkg-config libsdl2-dev libsdl2-ttf-dev on Debian or Ubuntu"
+}
+
+# The app's sources, one a line into $TMP/sources
+sources_of() {
+	tmp_make
+	: > "$TMP/sources"
+	for f in "$DIR"/*.c "$DIR"/src/*.c; do
+		[ -f "$f" ] && printf '%s\n' "$f" >> "$TMP/sources"
+	done
+	[ -s "$TMP/sources" ] || die "no .c file in $DIR or its src folder"
+}
+
+# Whether a source or a header of the app's own includes a header ($1, dots
+# escaped): what it is linked with goes by that and by nothing else, so the
+# catalog, which knows no flag of the maker's, links the same program
+uses() {
+	while IFS= read -r f; do
+		grep -q "^[[:space:]]*#[[:space:]]*include[[:space:]]*[<\"]$1[>\"]" "$f" && return 0
+	done < "$TMP/sources"
+	for f in "$DIR"/*.h "$DIR"/src/*.h; do
+		[ -f "$f" ] && grep -q "^[[:space:]]*#[[:space:]]*include[[:space:]]*[<\"]$1[>\"]" "$f" && return 0
+	done
+	return 1
+}
+uses_video() { uses 'zyper/video\.h'; }
+uses_curl() { uses 'curl/curl\.h'; }
+
+# Each folder and file under build/ that a build writes, $@: a link, which can
+# only have come with the app, would have it written somewhere else
+own_build() {
+	for f in "$DIR/build" "$@"; do
+		[ ! -L "$f" ] || die "$f is a link: what is built stays in the app's folder"
+	done
+}
+
+# The libraries the app carries as source (parts/), compiled with $1 into
+# build/parts/$2: what they are is what $DIR/parts holds, and nothing of the
+# app's is run. Sets has_parts, and makes $TMP/archives and $TMP/headers,
+# paths from $DIR, a line each.
+build_parts() {
+	has_parts=
+	[ -e "$DIR/parts" ] || [ -L "$DIR/parts" ] || return 0
+	command -v python3 > /dev/null 2>&1 || die "python3 is not here: it reads what parts/ says"
+	command -v make > /dev/null 2>&1 || die "make is not here: the libraries in parts/ are built with it"
+	ZY_CC=$1
+	ZY_AR=$(tool_of "$1" ar) || exit 1
+	export ZY_CC ZY_AR
+	if ! python3 "$PARTS" make "$DIR" "$2" "$TMP/parts.mk" > "$TMP/parts.log"; then
+		sed 's/^/zyper: /' "$TMP/parts.log" >&2
+		die "the libraries in parts/ are not built: the lines above say why"
+	fi
+	python3 "$PARTS" archives "$DIR" "$2" > "$TMP/archives" || die "the libraries in parts/ are not built"
+	python3 "$PARTS" headers "$DIR" > "$TMP/headers" || die "the libraries in parts/ are not built"
+	[ -s "$TMP/archives" ] || return 0
+	# (a make this one runs under has words of its own for it)
+	(unset MAKEFLAGS MFLAGS MAKELEVEL MAKEFILES && make -r -R -s --no-print-directory -C "$DIR" -f "$TMP/parts.mk" -j "$(cores)" all) ||
+		die "a library in parts/ does not build"
+	has_parts=1
+}
+
+# A tool that goes with a compiler (ar, objcopy), as the compiler names it
+tool_of() {
+	tool=$("$1" -print-prog-name="$2" 2> /dev/null)
+	command -v "${tool:-$2}" 2> /dev/null || die "no $2 that goes with $1: the libraries in parts/ need it"
+}
+
+cores() { getconf _NPROCESSORS_ONLN 2> /dev/null || echo 2; }
+
+# On Linux, the app and its parts as one object, $TMP/app.o, that shows main
+# and no other name: "$@" is the compiler and its line for the app's sources.
+# A system library the program loads looks for its own names in the program
+# first. With an app's own OpenSSL in sight, the system's libcurl would call
+# into that one with the other's structures.
+# The handhelds' compiler links every program position independent and compiles
+# for that by itself, but not on a line with -r, so -fPIE is said here.
+join_parts() {
+	objcopy=$(tool_of "$1" objcopy) || exit 1
+	set -- "$@" -fPIE -r -nostdlib -o "$TMP/app.o" -Wl,--start-group
+	while IFS= read -r f; do
+		set -- "$@" "$DIR/$f"
+	done < "$TMP/archives"
+	"$@" -Wl,--end-group || return 1
+	"$objcopy" --keep-global-symbol=main "$TMP/app.o"
+}
+
+build_host() {
+	cc=${CC:-cc}
+	command -v "$cc" > /dev/null 2>&1 || die "no C compiler ($cc): install one, or set CC"
+	command -v make > /dev/null 2>&1 || die "make is not here: the SDK's library is built with it"
+	sdl_here
+	tmp_make
+	mkdir -p "$SDK_BUILD" || die "cannot write $SDK_BUILD: set ZYPER_SDK_BUILD to a folder of yours"
+	if ! make --no-print-directory -C "$SDK" BUILD="$SDK_BUILD" CC="$cc" "$SDK_BUILD/libzyper.a" \
+		> "$TMP/lib.log" 2>&1; then
+		cat "$TMP/lib.log" >&2
+		die "libzyper does not build (sdk/Makefile)"
+	fi
+	sources_of
+	video=
+	if uses_video; then
+		video=$(pkg-config --libs libavcodec libavutil libswscale 2> /dev/null) ||
+			die "zyper/video.h needs FFmpeg's development files on a computer: brew install ffmpeg on a Mac, sudo apt install libavcodec-dev libswscale-dev on Debian or Ubuntu"
+		if ! make --no-print-directory -C "$SDK" BUILD="$SDK_BUILD" CC="$cc" "$SDK_BUILD/libzyvideo.a" \
+			> "$TMP/lib.log" 2>&1; then
+			cat "$TMP/lib.log" >&2
+			die "libzyvideo does not build (sdk/Makefile)"
+		fi
+		video="$video -lpthread"
+	fi
+	curl=
+	if uses_curl; then
+		curl=$(pkg-config --libs libcurl 2> /dev/null || curl-config --libs 2> /dev/null) ||
+			die "curl/curl.h needs libcurl's development files on a computer: brew install curl on a Mac, sudo apt install libcurl4-openssl-dev on Debian or Ubuntu"
+	fi
+	HOST_PROGRAM=$DIR/build/host/$APP_ID
+	own_build "$DIR/build/host" "$HOST_PROGRAM"
+	# Made anew: the compiler writes beside the program too (a Mac's
+	# debugging folder), and what was there may have come with the app
+	rm -rf "$DIR/build/host" || die "cannot remove the last build, $DIR/build/host"
+	mkdir -p "$DIR/build/host" || die "cannot write $DIR/build"
+	build_parts "$cc" host
+	set -- -std=gnu11 -O2 -g -Wall -Wextra "-I$SDK/include" "-I$DIR"
+	[ -d "$DIR/src" ] && set -- "$@" "-I$DIR/src"
+	if [ -n "$has_parts" ]; then
+		while IFS= read -r f; do
+			set -- "$@" "-I$DIR/$f"
+		done < "$TMP/headers"
+	fi
+	# shellcheck disable=SC2086 # flags, a word each
+	set -- "$@" $SDL_CFLAGS ${curl:+$(pkg-config --cflags libcurl 2> /dev/null)} ${ZYPER_CFLAGS:-}
+	while IFS= read -r f; do
+		set -- "$@" "$f"
+	done < "$TMP/sources"
+	if [ -n "$has_parts" ] && [ "$(uname -s)" = Linux ]; then
+		join_parts "$cc" "$@" || die "$APP_ID does not build"
+		set -- "$TMP/app.o"
+	elif [ -n "$has_parts" ]; then
+		# A Mac's program names the library each of its names is in, so
+		# two of one name never meet
+		while IFS= read -r f; do
+			set -- "$@" "$DIR/$f"
+		done < "$TMP/archives"
+	fi
+	set -- "$@" -o "$HOST_PROGRAM"
+	[ -z "$video" ] || set -- "$@" "$SDK_BUILD/libzyvideo.a"
+	# shellcheck disable=SC2086
+	set -- "$@" "$SDK_BUILD/libzyper.a" $video $curl $SDL_LIBS -lm ${ZYPER_LIBS:-}
+	"$cc" "$@" || die "$APP_ID does not build"
+}
+
+# The handhelds' build, in DIR/build/device as the pack lays it out. Until
+# every image carries libzyper, the pack carries it: the program looks for
+# it in the pack's own lib/aarch64 first.
+build_device() {
+	if [ -n "${ZYPER_DOCKER:-}" ]; then
+		command -v docker > /dev/null 2>&1 || die "ZYPER_DOCKER names an image, and docker is not here"
+		# shellcheck disable=SC2086 # ZYPER_DOCKER_ARGS: options, a word each
+		docker run --rm --user "$(id -u):$(id -g)" -v "$SDK:/zyper/sdk:ro" -v "$DIR:/zyper/app" \
+			-e ZYPER_CC -e ZYPER_SYSROOT -e ZYPER_CFLAGS -e ZYPER_LIBS ${ZYPER_DOCKER_ARGS:-} \
+			"$ZYPER_DOCKER" sh /zyper/sdk/bin/zyper build --device /zyper/app > /dev/null ||
+			die "the build in $ZYPER_DOCKER failed"
+		return
+	fi
+	cc=${ZYPER_CC:-}
+	if [ -z "$cc" ]; then
+		if command -v aarch64-linux-gnu-gcc > /dev/null 2>&1; then
+			cc=aarch64-linux-gnu-gcc
+		elif [ "$(uname -s)" = Linux ] && [ "$(uname -m)" = aarch64 ]; then
+			cc=${CC:-cc}
+		else
+			die "no compiler for the handhelds here: set ZYPER_CC and ZYPER_SYSROOT to an aarch64 Linux toolchain and its SDL2, or ZYPER_DOCKER to an image that has them (zyper help build)"
+		fi
+	fi
+	command -v "$cc" > /dev/null 2>&1 || die "no compiler at $cc (ZYPER_CC)"
+	root=${ZYPER_SYSROOT:-}
+	[ -n "$root" ] || root=$("$cc" -print-sysroot 2> /dev/null)
+	[ -f "$root/usr/include/SDL2/SDL.h" ] && [ -f "$root/usr/include/SDL2/SDL_ttf.h" ] ||
+		die "no SDL2 and SDL2_ttf for the handhelds at ${root:-/}/usr/include/SDL2: set ZYPER_SYSROOT to where they are"
+	sources_of
+	curl=
+	if uses_curl; then
+		[ -f "$root/usr/include/curl/curl.h" ] ||
+			die "no libcurl for the handhelds at ${root:-/}/usr/include/curl: the app includes curl/curl.h, and ZYPER_SYSROOT has to have it"
+		curl=-lcurl
+	fi
+	out=$DIR/build/device
+	own_build "$out" "$out/bin" "$out/lib" "$out/bin/aarch64" "$out/lib/aarch64" "$out/$APP_EXEC" "$out/lib/aarch64/libzyper.so.1"
+	mkdir -p "$out/bin/aarch64" "$out/lib/aarch64" || die "cannot write $out"
+	set -- -shared -fPIC -fvisibility=hidden -O2 -Wall -Wextra -std=gnu11 "-I$SDK/include" \
+		"-I$root/usr/include/SDL2" -D_REENTRANT "-L$root/usr/lib" "-Wl,-rpath-link,$root/usr/lib" \
+		-Wl,-soname,libzyper.so.1 "-Wl,--version-script=$SDK/src/zyper.map" -Wl,-z,defs \
+		-o "$out/lib/aarch64/libzyper.so.1"
+	for f in "$SDK"/src/*.c; do
+		set -- "$@" "$f"
+	done
+	"$cc" "$@" -lSDL2_ttf -lSDL2 -lpthread -lm || die "libzyper does not build for the handhelds"
+	build_parts "$cc" device
+	set -- -std=gnu11 -O2 -Wall -Wextra "-I$SDK/include" "-I$DIR"
+	[ -d "$DIR/src" ] && set -- "$@" "-I$DIR/src"
+	if [ -n "$has_parts" ]; then
+		while IFS= read -r f; do
+			set -- "$@" "-I$DIR/$f"
+		done < "$TMP/headers"
+	fi
+	# shellcheck disable=SC2086
+	set -- "$@" "-I$root/usr/include/SDL2" -D_REENTRANT ${ZYPER_CFLAGS:-}
+	[ -n "$has_parts" ] || set -- "$@" -o "$out/$APP_EXEC"
+	while IFS= read -r f; do
+		set -- "$@" "$f"
+	done < "$TMP/sources"
+	if [ -n "$has_parts" ]; then
+		join_parts "$cc" "$@" || die "$APP_ID does not build for the handhelds"
+		set -- -o "$out/$APP_EXEC" "$TMP/app.o"
+	fi
+	# shellcheck disable=SC2086,SC2016 # $ORIGIN is the loader's own word
+	set -- "$@" "$out/lib/aarch64/libzyper.so.1"
+	if uses_video; then
+		# The system's library, which no pack carries. A program is linked
+		# with a library's names alone, so one with the names and nothing
+		# behind them does, and no handheld's FFmpeg is asked for here.
+		sed -n 's/^\(zy_video_[a-z]*\)$/void \1(void); void \1(void) {}/p' "$SDK/abi/zyvideo-1.txt" > "$TMP/names.c"
+		"$cc" -shared -fPIC -nostdlib -Wl,-soname,libzyvideo.so.1 "-Wl,--version-script=$SDK/video/zyvideo.map" \
+			-o "$TMP/libzyvideo.so.1" "$TMP/names.c" || die "libzyvideo's names do not build for the handhelds"
+		set -- "$@" "$TMP/libzyvideo.so.1"
+	fi
+	# shellcheck disable=SC2016,SC2086
+	set -- "$@" "-L$root/usr/lib" "-Wl,-rpath-link,$root/usr/lib" \
+		-Wl,--enable-new-dtags '-Wl,-rpath,$ORIGIN/../../lib/aarch64' $curl -lSDL2 -lm ${ZYPER_LIBS:-}
+	"$cc" "$@" || die "$APP_ID does not build for the handhelds"
+}
+
+cmd_build() {
+	device=
+	dir=
+	while [ $# -gt 0 ]; do
+		case $1 in
+		--device) device=1 ;;
+		-*) misuse "build has no option $1" build ;;
+		*)
+			[ -z "$dir" ] || misuse "build takes one folder" build
+			dir=$1
+			;;
+		esac
+		shift
+	done
+	app_open "${dir:-.}"
+	if [ -n "$device" ]; then
+		build_device
+		say "built $DIR/build/device/$APP_EXEC"
+		say "and $DIR/build/device/lib/aarch64/libzyper.so.1"
+	else
+		build_host
+		say "built $HOST_PROGRAM"
+	fi
+}
+
+# ---- run ----
+
+cmd_run() {
+	as=
+	headless=
+	shot=
+	frame=30
+	dir=
+	keys=
+	press=
+	shots=
+	card2=
+	while [ $# -gt 0 ]; do
+		case $1 in
+		--card2)
+			[ $# -ge 2 ] || misuse "--card2 takes in or out" run
+			case $2 in in | out) ;; *) misuse "--card2 takes in or out" run ;; esac
+			card2=$2
+			shift
+			;;
+		--as)
+			[ $# -ge 2 ] || misuse "--as takes a handheld" run
+			as=$2
+			shift
+			;;
+		--headless) headless=1 ;;
+		--keys)
+			[ $# -ge 2 ] || misuse "--keys takes a script's file" run
+			keys=$2
+			shift
+			;;
+		--press)
+			[ $# -ge 2 ] || misuse "--press takes its steps, in quotes" run
+			press=$2
+			shift
+			;;
+		--shots)
+			[ $# -ge 2 ] || misuse "--shots takes a folder" run
+			shots=$2
+			shift
+			;;
+		--shot)
+			[ $# -ge 2 ] || misuse "--shot takes a file" run
+			shot=$2
+			shift
+			;;
+		--frame)
+			[ $# -ge 2 ] || misuse "--frame takes a number" run
+			frame=$2
+			shift
+			;;
+		-*) misuse "run has no option $1" run ;;
+		*)
+			[ -z "$dir" ] || misuse "run takes one folder" run
+			dir=$1
+			;;
+		esac
+		shift
+	done
+	case $frame in
+	'' | 0 | *[!0-9]*) misuse "--frame takes a number, the first frame being 1" run ;;
+	esac
+	case $shot in
+	'' | *.bmp) ;;
+	*) misuse "--shot writes a BMP picture: name it FILE.bmp" run ;;
+	esac
+	[ -z "$keys" ] || [ -z "$press" ] || misuse "--keys and --press are two scripts: give one" run
+	if [ -n "$keys" ]; then
+		[ -f "$keys" ] || die "no script at $keys"
+		keys=$(cd "$(dirname "$keys")" && pwd)/$(basename "$keys")
+	fi
+	if [ -n "$press" ]; then
+		# The steps as a script of the library's: a line each
+		tmp_make
+		keys=$TMP/press.keys
+		printf '%s\n' "$press" | tr ',' '\n' | awk '
+			function bad(why) { print "!" why; failed = 1; exit 1 }
+			BEGIN {
+				split("A B X Y L1 R1 L2 R2 L3 R3 START SELECT UP DOWN LEFT RIGHT", name, " ")
+				for (i in name) button[name[i]] = 1
+				at = "20"; more = 0
+			}
+			function when() { w = at == "20" ? 20 + more : "+" (4 + more); at = ""; more = 0; return w }
+			NF == 0 { bad("an empty step between two commas") }
+			{ word = toupper($1) }
+			word == "WAIT" {
+				if (NF != 2 || $2 !~ /^[0-9]+$/) bad("wait takes a number of frames: \"" $0 "\"")
+				more += $2
+				next
+			}
+			word == "SHOT" {
+				if (NF != 2 || $2 !~ /^[A-Za-z0-9_-]+$/) bad("shot takes a name of letters, digits, - and _: \"" $0 "\"")
+				print when() " shot " $2
+				next
+			}
+			word == "UNTIL" {
+				if ((NF != 2 && NF != 3) || $2 !~ /^[A-Za-z0-9_-]+$/ || (NF == 3 && $3 !~ /^[0-9]+$/))
+					bad("until takes the name of a mark, of letters, digits, - and _, and the most frames it waits if you say: \"" $0 "\"")
+				print when() " until " $2 (NF == 3 ? " " $3 : "")
+				next
+			}
+			word == "PAUSE" || word == "RESUME" {
+				if (NF != 1) bad(tolower(word) " takes nothing after it: \"" $0 "\"")
+				print when() " " tolower(word)
+				next
+			}
+			word == "TYPE" {
+				text = $0
+				sub(/^[ \t]*[^ \t]+[ \t]*/, "", text)
+				sub(/[ \t]+$/, "", text)
+				print when() " type " text
+				next
+			}
+			word in button {
+				n = 1
+				if (NF == 2 && $2 ~ /^[xX][0-9]+$/) n = substr($2, 2) + 0
+				else if (NF != 1) bad("a button, or a button and xN: \"" $0 "\"")
+				if (n < 1 || n > 1000) bad("x1 to x1000: \"" $0 "\"")
+				for (i = 0; i < n; i++) print when() " " word " press"
+				next
+			}
+			{ bad("\"" $1 "\" is no button, and not wait, shot, until, pause, resume or type") }
+			END { if (!failed) print (at == "20" ? 20 + more : "+" (10 + more)) " quit" }
+		' > "$keys" || misuse "--press: $(sed -n 's/^!//p' "$keys")" run
+		[ -n "$shots" ] || shots=.
+	fi
+	if [ -n "$shots" ]; then
+		[ -n "$keys" ] || misuse "--shots is where a script's shots go: give --keys or --press" run
+		mkdir -p "$shots" || die "cannot make $shots"
+		shots=$(cd "$shots" && pwd) || die "no folder $shots"
+	fi
+	app_open "${dir:-.}"
+	if [ -n "$as" ]; then
+		known=$(for f in "$SDK"/facts/*.txt; do
+			[ -f "$f" ] || continue
+			f=${f##*/}
+			printf '%s ' "${f%.txt}"
+		done)
+		case " $known" in
+		*" $as "*) ;;
+		*) die "no handheld \"$as\". The handhelds: ${known% }" ;;
+		esac
+	fi
+	if [ -n "$shot" ]; then
+		shot_dir=$(cd "$(dirname "$shot")" 2> /dev/null && pwd) || die "no folder for $shot"
+		shot=$shot_dir/$(basename "$shot")
+	fi
+	build_host
+	mkdir -p "$DIR/build/data" "$DIR/build/cache" || die "cannot write $DIR/build"
+	ZY_APP_DIR=$DIR
+	ZY_DATA_DIR=$DIR/build/data
+	ZY_CACHE_DIR=$DIR/build/cache
+	ZY_ALLOWED=$(asks_of "$MF")
+	export ZY_APP_DIR ZY_DATA_DIR ZY_CACHE_DIR ZY_ALLOWED
+	# The stand-in for the cards, for an app that asks for all of one
+	# (sdk/src/dirs.c): beside its own folder
+	case " $ZY_ALLOWED " in
+	*" card "*)
+		ZY_CARDS_DIR=$DIR/build
+		export ZY_CARDS_DIR
+		if [ -n "$card2" ]; then
+			ZY_CARD2=$card2
+			export ZY_CARD2
+		fi
+		;;
+	*) [ -z "$card2" ] || die "--card2 is for an app that asks for the whole card (asks card in its manifest)" ;;
+	esac
+	if [ -n "$as" ]; then
+		ZY_FACTS=$SDK/facts/$as.txt
+		export ZY_FACTS
+	fi
+	# The system's typeface, where the library looks on a computer: the
+	# SDK's own copy (sdk/Makefile), unless the maker named a folder
+	if [ -z "${ZY_FONTS:-}" ]; then
+		make --no-print-directory -C "$SDK" BUILD="$SDK_BUILD" "$SDK_BUILD/fonts/menu.ttf" > /dev/null 2>&1
+		if [ -f "$SDK_BUILD/fonts/menu.ttf" ]; then
+			ZY_FONTS=$SDK_BUILD/fonts
+			export ZY_FONTS
+		fi
+	fi
+	# The system's art, the same way: the SDK's own copy of the stills
+	if [ -z "${ZY_ART:-}" ]; then
+		make --no-print-directory -C "$SDK" BUILD="$SDK_BUILD" "$SDK_BUILD/art/NOTICE.txt" > /dev/null 2>&1
+		if [ -f "$SDK_BUILD/art/NOTICE.txt" ]; then
+			ZY_ART=$SDK_BUILD/art
+			export ZY_ART
+		fi
+	fi
+	if [ -n "$headless" ]; then
+		SDL_VIDEODRIVER=dummy
+		SDL_RENDER_DRIVER=software
+		SDL_AUDIODRIVER=dummy
+		export SDL_VIDEODRIVER SDL_RENDER_DRIVER SDL_AUDIODRIVER
+	fi
+	if [ -n "$keys" ]; then
+		# The library reads the script (sdk/src/keys.c)
+		ZY_KEYS=$keys
+		export ZY_KEYS
+		if [ -n "$shots" ]; then
+			ZY_SHOTS=$shots
+			export ZY_SHOTS
+		fi
+	fi
+	if [ -z "$shot" ] && [ -z "$press" ]; then
+		# The app in this process's place: a signal sent to zyper is the app's
+		rm -rf "$TMP"
+		exec "$HOST_PROGRAM"
+	fi
+	if [ -z "$shot" ]; then
+		# --press: its script is in zyper's scratch folder, so zyper stays
+		# until the app has left
+		"$HOST_PROGRAM" &
+		child=$!
+		trap 'kill -TERM "$child" 2> /dev/null' TERM
+		trap 'kill -INT "$child" 2> /dev/null' INT
+		wait "$child"
+		rc=$?
+		while kill -0 "$child" 2> /dev/null; do
+			wait "$child"
+			rc=$?
+		done
+		exit "$rc"
+	fi
+	# The library writes the frame as it shows it, and the app goes on
+	# (sdk/src/shot.c): zyper stays to pass a signal on and to say what came
+	rm -f "$shot"
+	ZY_SHOT=$shot:$frame
+	export ZY_SHOT
+	"$HOST_PROGRAM" &
+	child=$!
+	trap 'kill -TERM "$child" 2> /dev/null' TERM
+	trap 'kill -INT "$child" 2> /dev/null' INT
+	wait "$child"
+	rc=$?
+	# A signal passed on ends the wait before the app has left
+	while kill -0 "$child" 2> /dev/null; do
+		wait "$child"
+		rc=$?
+	done
+	if [ -f "$shot" ]; then
+		say "wrote $shot"
+	else
+		say "zyper: no picture at $shot: the app left before it showed frame $frame"
+	fi
+	exit "$rc"
+}
+
+# ---- check ----
+
+REFUSED=0
+WARNED=0
+ADVISED=0
+STRICT=
+refuse() {
+	say "refused: $1"
+	REFUSED=$((REFUSED + 1))
+}
+warn() {
+	if [ -n "$STRICT" ]; then
+		refuse "$1"
+	else
+		say "warning: $1"
+		WARNED=$((WARNED + 1))
+	fi
+}
+# A warning that stays one with --strict: what no check can settle from the
+# files, and so is the maker's to keep
+advise() {
+	say "warning: $1"
+	ADVISED=$((ADVISED + 1))
+}
+
+# The manifest's reader, the handheld's own (tools/zypack-check.c): ZYPACK
+zypack_here() {
+	if [ -n "${ZYPER_ZYPACK_CHECK:-}" ]; then
+		[ -x "$ZYPER_ZYPACK_CHECK" ] || die "no program at $ZYPER_ZYPACK_CHECK (ZYPER_ZYPACK_CHECK)"
+		ZYPACK=$ZYPER_ZYPACK_CHECK
+		return
+	fi
+	ZYPACK=$SDK_BUILD/zypack-check
+	if [ ! -f "$REPO/tools/zypack-check.c" ] || [ ! -f "$REPO/src/zypack.c" ]; then
+		[ -x "$ZYPACK" ] && return
+		die "the manifest's reader is not here: it is built from the ZyperOS repository (tools/zypack-check.c, src/zypack.c). Set ZYPER_ZYPACK_CHECK to a built one"
+	fi
+	if [ ! -x "$ZYPACK" ] || [ -n "$(find "$REPO/tools/zypack-check.c" "$REPO/src/zypack.c" "$REPO/src/zypack.h" \
+		-newer "$ZYPACK" 2> /dev/null)" ]; then
+		tmp_make
+		mkdir -p "$SDK_BUILD" || die "cannot write $SDK_BUILD: set ZYPER_SDK_BUILD to a folder of yours"
+		"${CC:-cc}" -std=gnu11 -O1 -D_GNU_SOURCE "-I$REPO/src" -o "$ZYPACK" \
+			"$REPO/tools/zypack-check.c" "$REPO/src/zypack.c" > "$TMP/zypack.log" 2>&1 || {
+			cat "$TMP/zypack.log" >&2
+			die "the manifest's reader does not build (tools/zypack-check.c)"
+		}
+	fi
+}
+
+# Each folder and file under build/ that a build writes, $@: a link, which can
+# only have come with the app, would have it written somewhere else
+own_build() {
+	for f in "$DIR/build" "$@"; do
+		[ ! -L "$f" ] || die "$f is a link: what is built stays in the app's folder"
+	done
+}
+
+python_here() {
+	command -v python3 > /dev/null 2>&1 || die "python3 is not here: zyper check reads the icon and the programs with it"
+	[ -f "$READ" ] || die "no $READ"
+}
+
+# What every pack is held to, on the files at $1: an app's folder, or a
+# pack laid out
+check_files() {
+	root=$1
+	mfile=$root/zyper.manifest
+	license=
+	if [ ! -f "$mfile" ]; then
+		refuse "zyper.manifest: there is none"
+	elif out=$("$ZYPACK" "$mfile" 2>&1); then
+		say "zyper.manifest: OK ($(mf id "$mfile"), build $(mf build "$mfile"))"
+		license=$(mf license "$mfile")
+		api=$(mf api "$mfile")
+		[ "$api" -le "${API:-1}" ] || refuse "zyper.manifest: api $api, and this SDK is level ${API:-1}"
+		[ "$(mf by "$mfile")" != "Your Name" ] || warn "zyper.manifest: by is still \"Your Name\""
+		case $(mf source "$mfile") in
+		https://example.org/*) warn "zyper.manifest: source is still the template's address" ;;
+		esac
+		# An example copied out of the SDK and given a new id still names
+		# the SDK's own repository. The catalog builds an app from the
+		# repository its source names, so it would refuse this one: said
+		# here, and never refused here, since only the catalog can know
+		# which repository is the app's
+		own=$(mf source "$SDK/examples/hello-buttons/zyper.manifest" 2> /dev/null)
+		if [ -n "$own" ] && [ "$(mf source "$mfile")" = "$own" ] && [ ! -f "$SDK/examples/$(mf id "$mfile")/zyper.manifest" ]; then
+			advise "zyper.manifest: source is still the SDK's own repository: name the repository your app is built from"
+		fi
+	else
+		refuse "$out"
+	fi
+
+	if [ ! -f "$root/icon.png" ]; then
+		refuse "icon.png: there is none"
+	elif out=$(python3 "$READ" icon "$root/icon.png" 2>&1); then
+		say "icon.png: OK ($out)"
+	else
+		tmp_make
+		printf '%s\n' "$out" > "$TMP/lines"
+		while IFS= read -r line; do
+			refuse "icon.png: $line"
+		done < "$TMP/lines"
+	fi
+
+	if [ ! -d "$root/shots" ]; then
+		warn "shots: none yet: the store shows one to five pictures of the app, shots/1.png to 5.png"
+	else
+		n=0
+		named=1
+		for f in "$root"/shots/* "$root"/shots/.[!.]*; do
+			[ -e "$f" ] || continue
+			n=$((n + 1))
+			case ${f##*/} in
+			[1-5].png) ;;
+			*)
+				refuse "shots/${f##*/}: a picture's name is 1.png to 5.png"
+				named=
+				;;
+			esac
+		done
+		if [ $n -eq 0 ]; then
+			refuse "shots: the folder is empty: one to five pictures, 1.png to 5.png"
+		elif [ -n "$named" ]; then
+			i=1
+			while [ $i -le $n ]; do
+				if [ ! -f "$root/shots/$i.png" ]; then
+					refuse "shots: no $i.png: the pictures are numbered from 1, none left out"
+				elif out=$(python3 "$READ" shot "$root/shots/$i.png" 2>&1); then
+					say "shots/$i.png: OK ($out)"
+				else
+					refuse "shots/$i.png: $out"
+				fi
+				i=$((i + 1))
+			done
+		fi
+	fi
+
+	for f in about.txt news.txt; do
+		[ -f "$root/$f" ] || continue
+		bytes=$(wc -c < "$root/$f" | tr -d ' ')
+		[ "$bytes" -le $TEXT_MOST ] ||
+			refuse "$f: $bytes bytes, and the handheld takes $TEXT_MOST of it at most"
+	done
+
+	if [ ! -s "$root/LICENSE" ]; then
+		refuse "LICENSE: there is none: the text of the app's license"
+	elif grep -q 'YEAR YOUR NAME' "$root/LICENSE"; then
+		warn "LICENSE: it still says YEAR YOUR NAME"
+	else
+		say "LICENSE: OK"
+	fi
+	if [ -n "$license" ]; then
+		if grep -qxF -e "$license" "$SDK/licenses.txt"; then
+			say "license: OK ($license)"
+		else
+			hint=
+			case $license in
+			GPL-[23].0 | LGPL-2.[01] | LGPL-3.0 | AGPL-3.0)
+				hint=": SPDX writes it $license-only or $license-or-later"
+				;;
+			esac
+			refuse "zyper.manifest: the license \"$license\" is not among the open licenses by their SPDX names (sdk/licenses.txt)$hint"
+		fi
+	fi
+}
+
+# How many bytes the files and folders named hold
+bytes_of() { find "$@" -type f -exec cat {} + 2> /dev/null | wc -c | tr -d ' '; }
+
+# The programs of a pack laid out at $1, said as under $2
+check_programs() {
+	if out=$(ZYPER_NEEDED_LIST="$SDK/abi/needed-${API:-1}.txt" python3 "$READ" programs "$1" 2>&1); then
+		say "${2}programs: OK ($out)"
+		# A library opened while the program runs is in no list a check reads
+		tmp_make
+		ZYPER_NEEDED_LIST="$SDK/abi/needed-${API:-1}.txt" python3 "$READ" openers "$1" > "$TMP/openers" 2> /dev/null || : > "$TMP/openers"
+		while IFS= read -r line; do
+			advise "$2$line: it can open a library while it runs (dlopen): open only what the pack carries or its API level promises"
+		done < "$TMP/openers"
+	else
+		tmp_make
+		printf '%s\n' "$out" > "$TMP/lines"
+		while IFS= read -r line; do
+			refuse "$2$line"
+		done < "$TMP/lines"
+	fi
+}
+
+# The libraries it carries as source
+check_parts() {
+	[ -e "$DIR/parts" ] || [ -L "$DIR/parts" ] || return 0
+	tmp_make
+	if python3 "$PARTS" check "$DIR" "$SDK/licenses.txt" > "$TMP/lines" 2>&1; then
+		while IFS= read -r line; do
+			say "parts: OK ($line)"
+		done < "$TMP/lines"
+	else
+		while IFS= read -r line; do
+			refuse "$line"
+		done < "$TMP/lines"
+	fi
+}
+
+# What of the app's folder goes into its pack
+PACKED="zyper.manifest icon.png LICENSE licenses shots data i18n about.txt news.txt"
+
+check_dir() {
+	# Before any file is opened: every entry that goes into the pack is a
+	# file or a folder. A link reads as another file, and a fifo is waited
+	# on for ever.
+	# shellcheck disable=SC2086 # names, a word each
+	if ! out=$(python3 "$READ" entries "$DIR" $PACKED build/device 2>&1); then
+		tmp_make
+		printf '%s\n' "$out" > "$TMP/lines"
+		while IFS= read -r line; do
+			refuse "$line"
+		done < "$TMP/lines"
+		return
+	fi
+	check_files "$DIR"
+	check_parts
+	# The app's own source: only the folders the SDK names. A library in
+	# parts/ is its makers' text, with the paths of every system it knows
+	# (a TLS library names four devices to ask for random numbers); what it
+	# reaches is what the box the app runs in has
+	tmp_make
+	(cd "$DIR" && find . \( -path ./build -o -path ./parts -o -name '.?*' \) -prune -o -type f \
+		\( -name '*.c' -o -name '*.h' -o -name '*.cc' -o -name '*.cpp' -o -name '*.hpp' \) -print) |
+		sed 's|^\./||' | LC_ALL=C sort > "$TMP/files"
+	: > "$TMP/lint"
+	while IFS= read -r f; do
+		awk -v f="$f" 'match($0, /"\/(mnt|sys|proc|dev)\/[^"]*"?/) {
+			printf "%s:%d: it names %s\n", f, NR, substr($0, RSTART, RLENGTH)
+		}' "$DIR/$f" >> "$TMP/lint"
+	done < "$TMP/files"
+	if [ -s "$TMP/lint" ]; then
+		while IFS= read -r line; do
+			warn "$line: an app reads and writes only the folders zy_dir gives"
+		done < "$TMP/lint"
+	else
+		say "paths: OK (no source file names a folder of the system's)"
+	fi
+	# The size, before it is packed
+	set --
+	for f in $PACKED build/device/bin build/device/lib; do
+		[ -e "$DIR/$f" ] && set -- "$@" "$DIR/$f"
+	done
+	bytes=$(bytes_of "$@")
+	if [ "$bytes" -gt $PACK_MOST ]; then
+		warn "size: $((bytes / 1000000)) MB of files before they are packed, and a pack is 100 MB at most: zyper pack says the pack's own size"
+	else
+		say "size: OK ($bytes bytes before they are packed)"
+	fi
+	if [ -d "$DIR/build/device/bin" ]; then
+		check_programs "$DIR/build/device" "build/device/"
+	else
+		say "programs: not built for the handhelds yet (zyper build --device)"
+	fi
+}
+
+squash_tool() {
+	# $1 the tool, $2 a path the maker named for it: prints where it is
+	if [ -n "$2" ]; then
+		[ -x "$2" ] || return 1
+		say "$2"
+		return 0
+	fi
+	command -v "$1" 2> /dev/null && return 0
+	for d in /opt/homebrew/opt/squashfs/bin /usr/local/opt/squashfs/bin /usr/sbin /sbin /usr/local/sbin; do
+		if [ -x "$d/$1" ]; then
+			say "$d/$1"
+			return 0
+		fi
+	done
+	return 1
+}
+SQUASH_GET="brew install squashfs on a Mac, sudo apt install squashfs-tools on Debian or Ubuntu"
+
+# A pack held to what can be known of it before any file in it is read:
+# its own size, then its own list of what it holds (unsquashfs -lln), which
+# has each entry's kind and mode as the image has them. Laid out by anyone
+# but root a file has lost its setuid bit, so the bit is read here; and a
+# pack that holds a link, a device, a fifo or a socket, or more bytes than
+# LAID_OUT_MOST, is not laid out at all. It says what it refuses, and
+# returns 1 for a pack that must not be opened further.
+pack_first() {
+	pack=$1
+	UNSQUASHFS=$(squash_tool unsquashfs "${ZYPER_UNSQUASHFS:-}") ||
+		die "unsquashfs is not here, and a pack is read with it: $SQUASH_GET"
+	tmp_make
+	size=$(wc -c < "$pack" | tr -d ' ')
+	if [ "$size" -gt $PACK_MOST ]; then
+		refuse "size: the pack is $size bytes, and a pack is 100 MB at most"
+		return 1
+	fi
+	if ! "$UNSQUASHFS" -s "$pack" > "$TMP/super" 2>&1; then
+		refuse "${pack##*/}: it is not a squashfs image"
+		return 1
+	fi
+	grep -q '^Compression xz' "$TMP/super" || refuse "${pack##*/}: it is not compressed with xz"
+	if ! "$UNSQUASHFS" -lln "$pack" > "$TMP/listed" 2> "$TMP/unsquash.log"; then
+		refuse "${pack##*/}: its list of what it holds cannot be read: $(sed -n '$p' "$TMP/unsquash.log")"
+		return 1
+	fi
+	if out=$(python3 "$READ" listing "$TMP/listed" $LAID_OUT_MOST 2>&1); then
+		say "size: OK ($size bytes; $out)"
+		return 0
+	fi
+	printf '%s\n' "$out" > "$TMP/lines"
+	while IFS= read -r line; do
+		refuse "$line"
+	done < "$TMP/lines"
+	return 1
+}
+
+check_pack() {
+	pack_first "$1" || return
+	if ! "$UNSQUASHFS" -no-progress -no-xattrs -d "$TMP/pack" "$pack" > "$TMP/unsquash.log" 2>&1; then
+		refuse "${pack##*/}: it cannot be laid out: $(sed -n '$p' "$TMP/unsquash.log")"
+		return
+	fi
+	check_files "$TMP/pack"
+	exec_line=$(mf exec "$TMP/pack/zyper.manifest" 2> /dev/null)
+	if [ -n "$exec_line" ] && [ ! -f "$TMP/pack/$exec_line" ]; then
+		refuse "$exec_line: the manifest's exec is not in the pack"
+	elif [ -n "$exec_line" ] && [ ! -x "$TMP/pack/$exec_line" ]; then
+		refuse "$exec_line: it is not a program (no x in its mode)"
+	fi
+	check_programs "$TMP/pack" ""
+}
+
+check_end() {
+	if [ $REFUSED -gt 0 ]; then
+		die "$1 does not pass: $REFUSED refused"
+	fi
+	if [ $WARNED -gt 0 ]; then
+		say "$1 passes, with $WARNED to see to before the catalog (zyper check --strict refuses them)"
+	elif [ $ADVISED -gt 0 ]; then
+		# What no check can settle from the files: the maker's to see to
+		say "$1 passes, with $ADVISED to see to yourself (no check can settle them)"
+	else
+		say "$1 passes"
+	fi
+}
+
+cmd_check() {
+	what=
+	while [ $# -gt 0 ]; do
+		case $1 in
+		--strict) STRICT=1 ;;
+		-*) misuse "check has no option $1" check ;;
+		*)
+			[ -z "$what" ] || misuse "check takes one folder or pack" check
+			what=$1
+			;;
+		esac
+		shift
+	done
+	what=${what:-.}
+	python_here
+	zypack_here
+	if [ -f "$what" ]; then
+		check_pack "$what"
+		check_end "${what##*/}"
+	else
+		# The folder as it is: the manifest's reader says what is wrong
+		# with a manifest, so none of it is asked for first
+		[ -d "$what" ] || die "no folder or pack at $what"
+		DIR=$(cd "$what" && pwd) || exit 1
+		MF=$DIR/zyper.manifest
+		check_dir
+		name=
+		[ ! -f "$MF" ] || name=$(mf id "$MF")
+		check_end "${name:-${DIR##*/}}"
+	fi
+}
+
+# ---- pack ----
+
+# Make PACK from the app at DIR
+pack_app() {
+	MKSQUASHFS=$(squash_tool mksquashfs "${ZYPER_MKSQUASHFS:-}") ||
+		die "mksquashfs is not here, and a pack is made with it: $SQUASH_GET (or set ZYPER_MKSQUASHFS)"
+	version=$("$MKSQUASHFS" -version 2> /dev/null | sed -n '1s/^mksquashfs version \([0-9][0-9]*\)\.\([0-9][0-9]*\).*/\1 \2/p')
+	# shellcheck disable=SC2086 # two numbers
+	set -- $version
+	[ $# -eq 2 ] || die "$MKSQUASHFS does not say its version"
+	[ "$1" -gt 4 ] || { [ "$1" -eq 4 ] && [ "$2" -ge 4 ]; } ||
+		die "$MKSQUASHFS is squashfs-tools $1.$2, and a pack with fixed times needs 4.4 or later"
+	say "mksquashfs: $MKSQUASHFS ($1.$2)"
+	epoch=${SOURCE_DATE_EPOCH:-0}
+	case $epoch in
+	'' | *[!0-9]*) die "SOURCE_DATE_EPOCH is \"$epoch\", not a number of seconds" ;;
+	esac
+	python_here
+	zypack_here
+	# The handhelds' build, anew for every pack. A build folder that is
+	# there says nothing of what it was built from: a file's time is
+	# whatever the one who put it there gave it, so a program that looks
+	# newer than the source is not known to be the source's. What is
+	# packed is what this run built, or, with --no-build, what the maker
+	# says to take as it is.
+	[ ! -L "$DIR/build" ] || die "$DIR/build is a link: the build folder is a folder of the app's own"
+	if [ -n "$NO_BUILD" ]; then
+		[ -f "$DIR/build/device/$APP_EXEC" ] ||
+			die "--no-build, and there is no build to pack: no $DIR/build/device/$APP_EXEC (zyper build --device makes it)"
+		say "not built here: $DIR/build/device is packed as it is (--no-build)"
+	else
+		# (the whole of build/parts: were it a link, the link alone goes)
+		rm -rf "$DIR/build/device" "$DIR/build/parts" ||
+			die "cannot remove the last build, $DIR/build/device"
+		build_device
+		say "built $DIR/build/device/$APP_EXEC"
+	fi
+	check_dir
+	[ $REFUSED -eq 0 ] || die "$APP_ID does not pass: $REFUSED refused. No pack made"
+
+	tmp_make
+	stage=$TMP/stage
+	rm -rf "$stage"
+	mkdir -p "$stage/bin/aarch64" || die "no scratch folder"
+	cp "$MF" "$DIR/icon.png" "$DIR/LICENSE" "$stage/" || die "cannot lay out the pack"
+	for f in licenses shots data i18n about.txt news.txt; do
+		[ -e "$DIR/$f" ] || continue
+		cp -RP "$DIR/$f" "$stage/$f" || die "cannot lay out the pack's $f"
+	done
+	cp "$DIR/build/device/$APP_EXEC" "$stage/$APP_EXEC" || die "cannot lay out the pack"
+	if [ -d "$DIR/build/device/lib" ]; then
+		cp -RP "$DIR/build/device/lib" "$stage/lib" || die "cannot lay out the pack's lib"
+	fi
+	# What a Mac leaves in a folder is no part of an app
+	find "$stage" \( -name .DS_Store -o -name '._*' \) -exec rm -f {} +
+	find "$stage" -type d -exec chmod 0755 {} +
+	find "$stage" -type f -exec chmod 0644 {} +
+	find "$stage/bin" -type f -exec chmod 0755 {} +
+
+	PACK=$DIR/build/$APP_ID-$APP_BUILD.zyper
+	rm -f "$PACK"
+	# The same bytes from the same files: one time for the image and every
+	# file, root for every owner, no extended attribute; mksquashfs sorts
+	# each folder's names itself. It refuses its own time options beside
+	# SOURCE_DATE_EPOCH, so the variable's value goes in as the options.
+	(
+		unset SOURCE_DATE_EPOCH
+		"$MKSQUASHFS" "$stage" "$PACK" -comp xz -b 131072 -all-root -no-xattrs -noappend \
+			-mkfs-time "$epoch" -all-time "$epoch" -no-progress
+	) > "$TMP/mksquashfs.log" 2>&1 || {
+		cat "$TMP/mksquashfs.log" >&2
+		die "mksquashfs did not make the pack"
+	}
+	size=$(wc -c < "$PACK" | tr -d ' ')
+	[ "$size" -le $PACK_MOST ] || die "$PACK is $size bytes, and a pack is 100 MB at most"
+	sum=
+	if command -v sha256sum > /dev/null 2>&1; then
+		sum=$(sha256sum "$PACK" | cut -d' ' -f1)
+	elif command -v shasum > /dev/null 2>&1; then
+		sum=$(shasum -a 256 "$PACK" | cut -d' ' -f1)
+	fi
+	say "packed $PACK: $size bytes${sum:+, sha256 $sum}"
+}
+
+# Set by pack --no-build: pack_app takes build/device as it is
+NO_BUILD=
+
+cmd_pack() {
+	dir=
+	while [ $# -gt 0 ]; do
+		case $1 in
+		--no-build) NO_BUILD=1 ;;
+		-*) misuse "pack has no option $1" pack ;;
+		*)
+			[ -z "$dir" ] || misuse "pack takes one folder" pack
+			dir=$1
+			;;
+		esac
+		shift
+	done
+	app_open "${dir:-.}"
+	pack_app
+}
+
+# ---- push ----
+
+# The Simulator that runs on this computer, for push --simulator: where
+# tools/qemu-run.sh keeps each VM (a folder by its name, with the port its
+# SSH is on at this computer's own address, and QEMU's process), and the
+# key it gave them all. One VM by its name, or the one that runs.
+sim_find() {
+	if [ -n "${ZYPEROS_QEMU_HOME:-}" ]; then
+		sim_home=$ZYPEROS_QEMU_HOME
+	elif [ "$(uname -s)" = Darwin ]; then
+		sim_home=$HOME/Library/Caches/zyperos-qemu
+	else
+		sim_home=${XDG_CACHE_HOME:-$HOME/.cache}/zyperos-qemu
+	fi
+	sim_runs=
+	for d in "$sim_home"/*/; do
+		[ -s "$d/ssh.port" ] && [ -s "$d/qemu.pid" ] || continue
+		kill -0 "$(sed -n 1p "$d/qemu.pid")" 2> /dev/null || continue
+		d=${d%/}
+		sim_runs="$sim_runs ${d##*/}"
+	done
+	if [ -n "$sim_name" ]; then
+		case " $sim_runs " in
+		*" $sim_name "*) ;;
+		*) die "no Simulator named $sim_name runs here${sim_runs:+ (running:$sim_runs)}: open it, or tools/qemu-run.sh start -n $sim_name" ;;
+		esac
+	else
+		# shellcheck disable=SC2086 # the names, one a word
+		set -- $sim_runs
+		[ $# -gt 0 ] || die "no Simulator runs here: open ZyperOS Simulator, or tools/qemu-run.sh start (docs/simulator.md)"
+		[ $# -eq 1 ] || die "more than one Simulator runs here:$sim_runs. Say which: --simulator=NAME"
+		sim_name=$1
+	fi
+	sim_port=$(sed -n 1p "$sim_home/$sim_name/ssh.port")
+	case $sim_port in
+	'' | *[!0-9]*) die "$sim_home/$sim_name/ssh.port names no port" ;;
+	esac
+	sim_key=$sim_home/ssh/zyperos_qemu
+	[ -f "$sim_key" ] || die "no key for the Simulator at $sim_key: tools/qemu-run.sh makes it at its first start"
+}
+
+cmd_push() {
+	host=${ZYPER_HOST:-}
+	what=
+	sim=
+	sim_name=
+	while [ $# -gt 0 ]; do
+		case $1 in
+		--host)
+			[ $# -ge 2 ] || misuse "--host takes an address" push
+			host=$2
+			shift
+			;;
+		--simulator) sim=1 ;;
+		--simulator=*)
+			sim=1
+			sim_name=${1#--simulator=}
+			case $sim_name in
+			'' | *[!A-Za-z0-9._-]* | .*) misuse "--simulator=NAME takes a Simulator's name: letters, digits, . _ and -" push ;;
+			esac
+			;;
+		-*) misuse "push has no option $1" push ;;
+		*)
+			[ -z "$what" ] || misuse "push takes one folder or pack" push
+			what=$1
+			;;
+		esac
+		shift
+	done
+	what=${what:-.}
+	ssh=${ZYPER_SSH:-ssh}
+	command -v "$ssh" > /dev/null 2>&1 || die "ssh is not here ($ssh)"
+	card=${ZYPER_CARD:-/mnt/SDCARD}
+	zyapp=${ZYPER_ZYAPP:-/usr/lib/zyperos/zyapp}
+	case $card$zyapp in
+	*[!A-Za-z0-9/._-]*) die "ZYPER_CARD and ZYPER_ZYAPP are plain paths: letters, digits, / . _ and -" ;;
+	esac
+
+	if [ -f "$what" ]; then
+		# A pack: its manifest says which app it is
+		PACK=$what
+		python_here
+		zypack_here
+		pack_first "$PACK" && [ $REFUSED -eq 0 ] || die "$PACK does not pass, and is not pushed"
+		# No more of it than a manifest may be, and a byte to know it is longer
+		"$UNSQUASHFS" -cat "$PACK" zyper.manifest 2> /dev/null | dd bs=1 count=8193 2> /dev/null > "$TMP/zyper.manifest"
+		[ -s "$TMP/zyper.manifest" ] || die "$PACK has no zyper.manifest that can be read: is it a pack?"
+		MF=$TMP/zyper.manifest
+		out=$("$ZYPACK" "$MF" 2>&1) || die "$PACK: $out"
+		manifest_open "$MF"
+	else
+		app_open "$what"
+		pack_app
+	fi
+	allowed=$(asks_of "$MF")
+	size=$(wc -c < "$PACK" | tr -d ' ')
+
+	if [ -n "$sim" ]; then
+		sim_find
+		host=127.0.0.1
+	fi
+	if [ -z "$host" ]; then
+		[ -x "$REPO/tools/cable-host" ] ||
+			die "which handheld? Give --host ADDR: the address on its File Transfer page"
+		host=$("$REPO/tools/cable-host" | sed -n 1p)
+		[ -n "$host" ] ||
+			die "no handheld on a USB cable here: turn Developer Mode on, plug it into this computer, or give --host ADDR"
+	fi
+	case $host in
+	-* | *[!A-Za-z0-9.:_-]*) die "\"$host\" is no address" ;;
+	esac
+	if [ -n "$sim" ]; then say "the Simulator $sim_name, at $host port $sim_port"; else say "the handheld at $host"; fi
+
+	# What runs on the handheld, with the pack as its input. Each step that
+	# fails leaves by its own number, and nothing is copied before the
+	# handheld is known to run apps. zyapp extract copies the manifest and
+	# the icon out of the pack into the folder, which must be there, and
+	# ends with 125 for a pack it refuses (tools/zyapp.c). allowed is what
+	# the player said yes to, one word a line (src/zyapp.h): for a pushed
+	# app, everything its manifest asks for.
+	# shellcheck disable=SC2016 # the handheld's shell reads these
+	remote='[ -x "$zyapp" ] || exit 3
+[ -d "$card" ] || exit 4
+d=$card/Apps/$id
+mkdir -p "$d" || exit 7
+: > "$d/from-card" || exit 7
+cat > "$d/app.zyper.part" || exit 7
+[ "$(wc -c < "$d/app.zyper.part" | tr -d " ")" = "$size" ] || { rm -f "$d/app.zyper.part"; exit 5; }
+mv -f "$d/app.zyper.part" "$d/app.zyper" || exit 7
+"$zyapp" extract "$d/app.zyper" "$d"
+z=$?
+[ "$z" != 125 ] || exit 6
+[ "$z" = 0 ] || exit 8
+: > "$d/allowed.part" || exit 7
+for w in $allowed; do echo "$w" >> "$d/allowed.part" || exit 7; done
+mv -f "$d/allowed.part" "$d/allowed" || exit 7
+sync'
+	remote="id='$APP_ID' size='$size' allowed='$allowed' card='$card' zyapp='$zyapp'
+$remote"
+	set -- -T -o ConnectTimeout=8
+	if [ -n "$sim" ]; then
+		# The VM's own port and key, and no host key kept: each start of a
+		# VM makes a new one, at this computer's own address
+		set -- "$@" -p "$sim_port" -i "$sim_key" -o BatchMode=yes -o StrictHostKeyChecking=no \
+			-o UserKnownHostsFile=/dev/null -o LogLevel=ERROR
+	else
+		[ -z "${ZYPER_PORT:-}" ] || set -- "$@" -p "$ZYPER_PORT"
+		[ -z "${ZYPER_KEY:-}" ] || set -- "$@" -i "$ZYPER_KEY"
+	fi
+	"$ssh" "$@" "root@$host" "$remote" < "$PACK"
+	rc=$?
+	[ -z "$sim" ] || case $rc in
+	3) die "the Simulator $sim_name has no $zyapp: its ZyperOS does not run apps. Nothing was copied. It needs the image of a release that runs apps (tools/qemu-run.sh fetch), then push again" ;;
+	255) die "no answer from the Simulator $sim_name by ssh at port $sim_port: has it started? What ssh said is above" ;;
+	esac
+	case $rc in
+	0) ;;
+	3) die "the handheld at $host has no $zyapp: its ZyperOS does not run apps yet. Nothing was copied. Update it, then push again" ;;
+	4) die "the handheld at $host has no card at $card. Nothing was copied" ;;
+	5) die "the pack did not arrive whole (the cable, or the card is full). Nothing was installed: push again" ;;
+	6) die "the handheld's zyapp refused the pack: its reason is above. The pack is on the card, and does not start" ;;
+	8) die "the handheld's zyapp failed on the pack: what it said is above" ;;
+	7) die "the handheld could not write $card/Apps/$APP_ID: what it said is above" ;;
+	255) die "no answer from $host by ssh: is Developer Mode on, and the cable in? What ssh said is above" ;;
+	*) die "the handheld's side ended with $rc: what it said is above" ;;
+	esac
+	say "pushed $APP_ID build $APP_BUILD: $card/Apps/$APP_ID/app.zyper"
+	if [ -z "$sim" ]; then
+		say "open it on the handheld: the Apps shelf, ${APP_NAME:-$APP_ID}. Its page says Not checked by ZyperOS"
+		return 0
+	fi
+	# In the Simulator: started as A on its shelf entry starts it (the
+	# launcher's own command channel, px2-open), in its box, and its log
+	# from this start on until the app has ended. Each failure by its number.
+	# shellcheck disable=SC2016 # the Simulator's shell reads these
+	remote='f=$card/Apps/$id/log.txt
+s=0
+[ -f "$f" ] && s=$(wc -c < "$f")
+px2-open --wait-running 30 "$card/Apps/$id" > /tmp/zyper-push.open 2>&1 || { cat /tmp/zyper-push.open; exit 9; }
+i=0
+while [ ! -f "$f" ] && [ $i -lt 50 ]; do sleep 0.1; i=$((i + 1)); done
+n=$(wc -c < "$f" 2> /dev/null || echo 0)
+[ "$n" -ge "$s" ] || s=0
+tail -c +$((s + 1)) -f "$f" 2> /dev/null &
+t=$!
+trap "kill $t 2> /dev/null" EXIT
+while px2-open --status 2> /dev/null | grep -q "^state=port"; do sleep 1; done
+sleep 1'
+	remote="id='$APP_ID' card='$card'
+$remote"
+	say "starting it in its box. What it writes, until it ends (Ctrl-C stops this, the app goes on):"
+	"$ssh" "$@" "root@$host" "$remote" < /dev/null
+	rc=$?
+	case $rc in
+	0) say "$APP_ID ended. Its log is on the Simulator's card: $card/Apps/$APP_ID/log.txt" ;;
+	9) die "pushed, but the Simulator did not start it: what it said is above. Is its home on the screen?" ;;
+	130) ;;
+	*) die "pushed and started, but the Simulator's side ended with $rc" ;;
+	esac
+}
+
+# ---- the command ----
+
+cmd=${1:-help}
+[ $# -gt 0 ] && shift
+case $cmd in
+new) cmd_new "$@" ;;
+build) cmd_build "$@" ;;
+run) cmd_run "$@" ;;
+check) cmd_check "$@" ;;
+pack) cmd_pack "$@" ;;
+push) cmd_push "$@" ;;
+version | --version)
+	say "zyper $ZYPER_VERSION, API level ${API:-?}, the SDK at $SDK"
+	;;
+help | --help | -h)
+	case ${1:-} in
+	'' | new | build | run | check | pack | push | version | help) usage "${1:-}" ;;
+	*) misuse "no command \"$1\"" ;;
+	esac
+	;;
+*) misuse "no command \"$cmd\"" ;;
+esac

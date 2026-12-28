@@ -178,7 +178,7 @@ static bool flush(guest *g, bool *moved)
 	}
 }
 
-void guest_frame_put(guest *g, size_t len, uint32_t frame)
+void guest_frame_put(guest *g, size_t len, uint32_t frame, long now_ms)
 {
 	uint8_t head[GUEST_HEAD];
 	size_t hl = ws_frame_head(head, OP_BINARY, len);
@@ -190,6 +190,7 @@ void guest_frame_put(guest *g, size_t len, uint32_t frame)
 	g->out_at = g->out_start;
 	g->out_end = GUEST_HEAD + len;
 	g->last_frame = frame;
+	if (g->nflight == 0) g->wait_ms = now_ms;
 	if (g->nflight < GUEST_FLIGHT) g->flight[g->nflight++] = frame;
 	if (!flush(g, &moved)) g->dead = true;
 }
@@ -306,6 +307,19 @@ static bool take(guest *g, long now_ms, guest_news *news)
 	return true;
 }
 
+long guest_silent_since(const guest *g)
+{
+	return g->wait_ms > g->in_ms ? g->wait_ms : g->in_ms;
+}
+
+bool guest_asleep(const guest *g, long now_ms)
+{
+	char b;
+
+	if (g->fd < 0 || g->dead || g->nflight == 0 || now_ms - guest_silent_since(g) < GUEST_NAP_MS) return false;
+	return recv(g->fd, &b, 1, MSG_PEEK | MSG_DONTWAIT) < 0 && (errno == EAGAIN || errno == EWOULDBLOCK);
+}
+
 bool guest_poll(guest *g, long now_ms, guest_news *news)
 {
 	news->pad = -1;
@@ -318,8 +332,10 @@ bool guest_poll(guest *g, long now_ms, guest_news *news)
 	if (!take(g, now_ms, news) || g->dead) return gone(g, "gone");
 	if (!flush(g, &news->moved) || g->dead) return gone(g, "a send to it failed");   /* a pong or a close */
 	/* Gone without a word (guest.h): no close to wait for, nobody to hear it */
-	if (g->nflight > 0 && now_ms - g->in_ms >= GUEST_QUIET_MS)
+	if (g->nflight > 0 && now_ms - guest_silent_since(g) >= GUEST_QUIET_MS) {
+		g->quiet_ms = guest_silent_since(g);
 		return gone(g, "5 s silent with a frame not acked");
+	}
 	if (g->closing && !g->out_end && !g->ctl_len) {
 		if (g->heard) return gone(g, "closed");
 		if (!g->shut) {

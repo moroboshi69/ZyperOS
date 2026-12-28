@@ -5,12 +5,16 @@
 #include "app.h"
 #include "card2_shelf.h"
 #include "card2io.h"
+#include "coverkeep.h"
 #include "artscrape.h"
 #include "artshrink.h"
 #include "artsrc.h"
 #include "battery_eta.h"
 #include "esmedia.h"
+#include "album_screen.h"
+#include "gameshots.h"
 #include "gamedel_screen.h"
+#include "device/desk.h"
 #include "mediafetch.h"
 #include "mediapage.h"
 #include "mediatex.h"
@@ -18,6 +22,7 @@
 #include "mp4c.h"
 #include "net.h"
 #include "panel.h"
+#include "shots_screen.h"
 #include "snaps.h"
 #include "snapshelf.h"
 #include "snapview.h"
@@ -26,6 +31,7 @@
 #include "topbar.h"
 #include "ui.h"
 #include "ds/layout.h"   /* DS_FOOT_Y */
+#include "hometoast.h"
 #include "uisound.h"
 #include "zyperdraw.h"
 #include "levels.h"
@@ -58,6 +64,7 @@ enum { MR_WATCH, MR_GET, MR_DELETE };                  /* a video row's job */
 
 typedef struct {
 	app        *a;
+	char        shelf_folder[CFG_STR];   /* its own on the system card, which names its screenshots' */
 	char        folder[CFG_STR], file[LIB_PATH], stem[LIB_NAME], title[LIB_NAME], exts[CFG_STR];
 	/* The games root of the game's own card (src/card2_shelf.h): a second
 	 * card's game has its cover and video in .media beside it there */
@@ -87,13 +94,19 @@ typedef struct {
 	int          snap_secs;
 	int          video_seen;        /* the download's end, once said */
 	/* The words the page shows, which it points into */
-	char         cap1[160], cap2[256], credit[96], vals[MPG_ROWS][64], lines[3][96], vnote[256];
+	char         cap1[160], cap2[256], credit[96], vals[MPG_ROWS][64], lines[3][96], vnote[256], cnote[256];
 	/* Something on the card changed: the shelf's textures go at the end */
 	bool         changed;
 	bool         shot;              /* a fixture: nothing is asked, nothing written */
 	mf_state     fix;
 	as_source    fix_asking;
 	unsigned     opened;
+	/* Change Cover's page: the game's own screenshots in the offers' place,
+	 * always in the big look. `used`: the one that is the cover, -1 none.
+	 * `was_none`: the game had no cover before it, and Before is that. */
+	bool         own, was_none;
+	gameshot    *shots;
+	int          nshots, used;
 } media_view;
 
 static const str_id MEDIA_KIND[AK_KINDS] = {
@@ -150,6 +163,24 @@ static void media_tex_free(SDL_Texture **t)
 	*t = NULL;
 }
 
+/* Change Cover's page: which screenshot is the cover; and for a game that
+ * had none before it, Before is what its shelf showed then, EmulationStation's
+ * cover or the card with its name */
+static void media_read_own(media_view *v)
+{
+	const long when = mf_file_own_when(v->roms, v->folder, v->stem);
+	char p[LIB_PATH * 3];
+
+	v->used = -1;
+	for (int i = 0; when >= 0 && i < v->nshots; i++)
+		if (v->shots[i].when == when) { v->used = i; break; }
+	v->was_none = !v->have_before && when >= 0;
+	if (!v->was_none) return;
+	v->have_before = true;
+	if (es_media(v->roms, v->folder, v->file, v->stem, ES_COVER, true, p, sizeof p)) mt_ask(MK_BEFORE, p, MF_FULL_PX);
+	else v->before_tex = ui_make_card(v->a->r, v->title, v->sys_rgb, &v->before_w, &v->before_h);
+}
+
 /* The cover and Before's, asked to be read again, and the video's facts:
  * when the page opens and after anything changes them */
 static void media_read_card(media_view *v)
@@ -159,6 +190,14 @@ static void media_read_card(media_view *v)
 
 	media_tex_free(&v->now_tex);
 	media_tex_free(&v->before_tex);
+	if (!v->shot) {
+		mf_file_settle(v->roms, v->folder, v->stem);
+		/* One of the player's own that has no place here is in Album from now */
+		if (coverkeep_out(P_CARD, v->roms, v->folder, v->stem)) {
+			hometoast_say(TOASTART_CAMERA, TOAST_PLAIN, T(S_MEDIA_KEPT), true);
+			shots_changed();
+		}
+	}
 	v->now_gen = false;
 	v->have_now = mf_media_path(v->roms, v->folder, v->stem, ".png", p, sizeof p) && art_is_cover(p);
 	v->now_es = !v->have_now && !v->shot &&
@@ -171,6 +210,7 @@ static void media_read_card(media_view *v)
 	}
 	v->have_before = mf_before_path(v->roms, v->folder, v->stem, p, sizeof p) && art_is_cover(p);
 	if (v->have_before) mt_ask(MK_BEFORE, p, MF_FULL_PX);
+	if (v->own && !v->shot) media_read_own(v);
 	if (!v->shot) {
 		artsrc_get(v->folder, v->stem, &v->now_as);
 		artsrc_get_before(v->folder, v->stem, &v->before_as);
@@ -216,7 +256,7 @@ static void media_take(media_view *v)
 /* The strip's tiles: Before first, when there is one, then the offers */
 static int media_tiles(media_view *v)
 {
-	return (v->have_before ? 1 : 0) + media_state(v)->n;
+	return (v->have_before ? 1 : 0) + (v->own ? v->nshots : media_state(v)->n);
 }
 
 static int media_cand(media_view *v, int tile)
@@ -230,6 +270,7 @@ static const char *media_q_word(mf_qstate q)
 	switch (q) {
 	case MFQ_UNKNOWN:   return T(S_MEDIA_SRC_UNKNOWN);
 	case MFQ_OFF:       return T(S_MEDIA_SRC_NOT_LINKED);
+	case MFQ_NOT_HERE:  return T(S_MEDIA_SRC_NOT_HERE);
 	case MFQ_NO_ANSWER: return T(S_MEDIA_SRC_NO_ANSWER);
 	default:            return T(S_MEDIA_SRC_NO_MATCH);
 	}
@@ -242,6 +283,37 @@ static bool media_done_asking(const mf_state *st)
 	for (i = 0; i < AS_SOURCES; i++)
 		if (st->q[i] == MFQ_WAIT || st->q[i] == MFQ_ASKING) return false;
 	return true;
+}
+
+/* Change Cover's page (`own`): the big look, and nothing else */
+static void media_build_own(media_view *v)
+{
+	mpg_page *p = &v->pg;
+	const int nt = media_tiles(v);
+	int c;
+
+	if (v->focus >= nt) v->focus = nt > 0 ? nt - 1 : 0;
+	if (nt <= 0) return;
+	c = media_cand(v, v->focus);
+	p->big = true;
+	p->big_load = -1;
+	p->back = T(S_MEDIA_BACK);
+	if (c < 0) {
+		p->big_tex = v->before_tex; p->big_w = v->before_w; p->big_h = v->before_h;
+		p->use = T(S_MEDIA_PUT_BACK);
+		p->cap1 = T(S_MEDIA_BEFORE);
+		snprintf(v->cap2, sizeof v->cap2, "%d / %d", v->focus + 1, nt);
+	} else {
+		char when[96];
+
+		/* The one before it stands in for the moment a picture takes */
+		p->big_tex = v->big_tex; p->big_w = v->big_w; p->big_h = v->big_h;
+		p->use = T(c == v->used ? S_MEDIA_PUT_BACK : S_MEDIA_USE);
+		p->cap1 = T(c == v->used ? S_MEDIA_NOW : S_MEDIA_KIND_SHOT);
+		album_when_words(v->shots[c].when, when, sizeof when);
+		snprintf(v->cap2, sizeof v->cap2, "%s \xc2\xb7 %d / %d", when, v->focus + 1, nt);
+	}
+	p->cap2 = v->cap2;
 }
 
 static void media_build(media_view *v, unsigned now)
@@ -267,7 +339,9 @@ static void media_build(media_view *v, unsigned now)
 	p->now_h = v->now_h;
 	if (v->now_es) p->now_credit = "EmulationStation";
 	else if (!v->have_now) p->now_credit = T(S_MEDIA_NO_COVER);
+	else if (v->now_as.src == AS_OWN) p->now_credit = T(S_MEDIA_KIND_SHOT);
 	else if (v->now_as.src != AS_NONE) p->now_credit = artsrc_name(v->now_as.src);
+	if (v->own) { media_build_own(v); return; }
 
 	/* Found */
 	p->found_head = T(S_MEDIA_FOUND);
@@ -285,8 +359,17 @@ static void media_build(media_view *v, unsigned now)
 		p->msg = MSG_NEEDS_WIFI;
 		p->msg_wrap = T(S_MEDIA_OR_PC);
 	} else if (done && nt == 0) {
+		/* Only SteamGridDB has this system, and it has no key: where the
+		 * covers would come from, rather than two sources with nothing */
+		bool only_sg = st->q[AS_LR] == MFQ_NOT_HERE && st->q[AS_SS] == MFQ_NOT_HERE &&
+		               st->q[AS_SG] == MFQ_OFF;
+
 		p->msg = T(S_MEDIA_NOTHING);
-		for (i = 0; i < AS_SOURCES && i < 3; i++) {
+		if (only_sg) {
+			snprintf(v->cnote, sizeof v->cnote, T(S_MEDIA_SG_LINK), T(S_DOWNLOADS_HEADING));
+			p->msg_wrap = v->cnote;
+		}
+		for (i = 0; i < AS_SOURCES && i < 3 && !only_sg; i++) {
 			snprintf(v->lines[i], sizeof v->lines[i], "%s · %s", artsrc_name((as_source)i),
 			         media_q_word(st->q[i]));
 			ui_fit_drawn(media_q_word(st->q[i]));    /* inside the line */
@@ -398,7 +481,7 @@ static void media_build(media_view *v, unsigned now)
 		p->vid_status = NULL;      /* the bar, and the row's bytes, say it */
 	} else if (!offline && (st->q[AS_SS] == MFQ_WAIT || st->q[AS_SS] == MFQ_ASKING)) {
 		p->vid_status = T(S_MEDIA_LOOKING);
-	} else if (!offline && st->q[AS_SS] != MFQ_OFF && !st->video_offer) {
+	} else if (!offline && st->q[AS_SS] != MFQ_OFF && st->q[AS_SS] != MFQ_NOT_HERE && !st->video_offer) {
 		p->vid_status = T(S_MEDIA_NONE_FOUND);
 		p->vid_note = T(S_MEDIA_VNOTE_NONE);
 	} else {
@@ -409,8 +492,10 @@ static void media_build(media_view *v, unsigned now)
 		if (offline) {
 			p->vid_note = T(S_MEDIA_VNOTE_OFFLINE);
 		} else if (st->q[AS_SS] == MFQ_OFF) {
-			snprintf(v->vnote, sizeof v->vnote, T(S_MEDIA_VNOTE_LINK), T(S_SCRAPER_HEADING));
+			snprintf(v->vnote, sizeof v->vnote, T(S_MEDIA_VNOTE_LINK), T(S_SYSMENU_TAB_CONNECTIONS));
 			p->vid_note = v->vnote;
+		} else if (st->q[AS_SS] == MFQ_NOT_HERE) {
+			p->vid_note = T(S_MEDIA_VNOTE_NOT_HERE);
 		}
 	}
 
@@ -444,6 +529,17 @@ static void media_ask(media_view *v)
 	const mf_state *st = media_state(v);
 	int i, lo = -1, hi = -1;
 
+	if (v->own) {
+		const int c = media_tiles(v) > 0 ? media_cand(v, v->focus) : -1;
+		char p[LIB_PATH * 3];
+
+		if (c >= 0 && v->big_key != MK_BIG + c) {
+			v->big_key = MK_BIG + c;
+			if (gameshot_path(P_CARD, v->shelf_folder, v->stem, &v->shots[c], p, sizeof p)) mt_ask(MK_BIG + c, p, 640);
+		}
+		return;
+	}
+
 	for (i = 0; i < media_tiles(v); i++) {
 		int c = media_cand(v, i);
 
@@ -474,6 +570,7 @@ static void media_open(media_view *v, app *a, int owner, const game_entry *g)
 
 	memset(v, 0, sizeof *v);
 	v->a = a;
+	snprintf(v->shelf_folder, sizeof v->shelf_folder, "%s", game_system_folder(s, g));
 	snprintf(v->folder, sizeof v->folder, "%s", game_folder(s, g));
 	snprintf(v->roms, sizeof v->roms, "%s", game_roms_root(s, g));
 	snprintf(v->exts, sizeof v->exts, "%s", s->exts);
@@ -482,7 +579,7 @@ static void media_open(media_view *v, app *a, int owner, const game_entry *g)
 	snprintf(v->title, sizeof v->title, "%s", g->title);
 	v->sys_rgb = s->accent;
 	v->row = -1;
-	v->big_key = -1;
+	v->big_key = v->used = -1;
 	v->opened = plat_now_ms();
 	v->now_as.src = v->before_as.src = AS_NONE;
 	mt_start();
@@ -498,6 +595,9 @@ static void media_close(media_view *v)
 	media_tex_free(&v->before_tex);
 	media_tex_free(&v->big_tex);
 	for (i = 0; i < MF_MAX; i++) media_tex_free(&v->tex[i]);
+	free(v->shots);
+	v->shots = NULL;
+	v->nshots = 0;
 }
 
 static void media_draw(app *a, media_view *v)
@@ -575,6 +675,50 @@ static void media_snap(media_view *v)
 	snapv_update(v->a->r);
 }
 
+/* The card did not take it: said, and the page is what is on the card */
+static void media_unchanged(media_view *v)
+{
+	uisound_play(DS_SOUND_DENY);
+	media_read_card(v);
+	result_message(v->a, T(S_MEDIA_ROW), T(mf_card_full() ? S_GAMEMENU_SYSTEM_FULL :
+	                                       mf_file_name_fits(v->stem) ? S_MEDIA_UNCHANGED : S_MEDIA_NAME_LONG));
+}
+
+/* A on Change Cover's page: the screenshot the cover, or Before put back.
+ * What became of the cover is on the page: Now is the new one, and the one
+ * there was stands first with Put Back. */
+static void media_pick_own(media_view *v, int c)
+{
+	char from[LIB_PATH * 3], dest[LIB_PATH * 3];
+	const int had = v->have_before ? 1 : 0;
+
+	/* The same button on the one that is the cover takes it off again */
+	const bool on_used = c >= 0 && c == v->used;
+
+	if (on_used) c = -1;
+	bool done;
+
+	if (c < 0) {
+		done = (v->was_none ? mf_file_own_off : mf_file_put_back)(v->roms, v->folder, v->stem);
+	} else {
+		mf_notes_clear();
+		done = gameshot_path(P_CARD, v->shelf_folder, v->stem, &v->shots[c], from, sizeof from) &&
+		       mf_file_use_own(v->roms, v->folder, v->stem, from, v->shots[c].when, dest, sizeof dest);
+	}
+	if (!done && !mf_in_place()) {
+		media_unchanged(v);
+		return;
+	}
+	/* Changed and not written out: as media_pick says it */
+	uisound_play(done ? DS_SOUND_ACCEPT : DS_SOUND_DENY);
+	v->changed = true;
+	if (c >= 0) art_shrink(dest);
+	media_read_card(v);
+	/* The picture stays under the cursor, as Now; Before, first in the row,
+	 * is the way back. After Put Back, Before's place again. */
+	if (c >= 0 || on_used) v->focus += (v->have_before ? 1 : 0) - had;
+}
+
 /* A on a tile: look closer; on Before, put it back; in the big look, use */
 static void media_pick(media_view *v)
 {
@@ -584,10 +728,15 @@ static void media_pick(media_view *v)
 
 	if (nt <= 0) { uisound_play(DS_SOUND_DENY); return; }
 	c = media_cand(v, v->focus);
+	if (v->own) { media_pick_own(v, c); return; }
 	if (c < 0) {
 		/* Put Back: the cover there was, and the one there is to Before */
-		if (!mf_put_back()) { uisound_play(DS_SOUND_DENY); return; }
-		uisound_play(DS_SOUND_ACCEPT);
+		bool done = mf_put_back();
+
+		if (!done && !mf_in_place()) { media_unchanged(v); return; }
+		/* Changed and not written out: the page shows it, and says neither
+		 * that it did not change nor that it is done */
+		uisound_play(done ? DS_SOUND_ACCEPT : DS_SOUND_DENY);
 		v->changed = true;
 		v->big = false;
 		media_read_card(v);
@@ -603,11 +752,11 @@ static void media_pick(media_view *v)
 		result_message(v->a, T(S_MEDIA_ROW), T(S_MEDIA_FAILED));
 		return;
 	}
-	if (st->c[c].full_st != MFT_HAVE || !mf_use(c, dest, sizeof dest)) {
-		uisound_play(DS_SOUND_DENY);
-		return;
-	}
-	uisound_play(DS_SOUND_ACCEPT);
+	if (st->c[c].full_st != MFT_HAVE) { uisound_play(DS_SOUND_DENY); return; }
+	bool done = mf_use(c, dest, sizeof dest);
+
+	if (!done && !mf_in_place()) { media_unchanged(v); return; }
+	uisound_play(done ? DS_SOUND_ACCEPT : DS_SOUND_DENY);
 	art_shrink(dest);
 	v->changed = true;
 	v->big = false;
@@ -648,25 +797,29 @@ static void media_row_act(media_view *v)
 	}
 }
 
-void media_screen(app *a, int owner, const game_entry *g)
+static void media_run(app *a, int owner, const game_entry *g, bool own)
 {
 	media_view *v = calloc(1, sizeof *v);
 	int base;
 
 	if (!v) return;
 	media_open(v, a, owner, g);
+	v->own = v->big = own;
+	if (own) v->nshots = gameshots(P_CARD, v->shelf_folder, v->stem, &v->shots);
 	/* A way out (net_internet: Wi-Fi, or a phone's tethering), not merely an
 	 * interface up: on a Pixel 2 with no adapter the USB cable's network is
 	 * up and leads nowhere, and a page that asked anyway said "Nothing
 	 * found." (2026-11-09, from my Pixel 2). mf_unreachable catches
 	 * what this misses. */
-	v->net = net_online() && net_internet(NULL);
+	v->net = !own && net_online() && net_internet(NULL);
 	/* The one async slot, which an account answer may still hold */
 	if (v->net) sync_abandon();
 	mf_begin(v->folder, v->file, v->stem, v->exts, v->roms, v->net);
 	media_read_card(v);
 	/* Nothing to pick with no network and no Before: the video's rows */
-	if (!v->net && !v->have_before) v->row = 0;
+	if (!own && !v->net && !v->have_before) v->row = 0;
+	/* The newest screenshot first, Before one step to its left */
+	if (own && v->have_before) v->focus = 1;
 	base = panel_base();
 	g_base_page = media_base;
 	g_base_ctx = v;
@@ -700,7 +853,7 @@ void media_screen(app *a, int owner, const game_entry *g)
 		if (a->in.pressed[IN_MENU]) { menu_leaving(a); break; }
 		if (a->in.pressed[IN_BACK]) {
 			uisound_play(DS_SOUND_BACK);
-			if (!v->big) break;
+			if (!v->big || own) break;
 			v->big = false;
 		} else if (v->big) {
 			in_button b = in_repeat(&a->in, IN_LEFT) ? IN_LEFT : in_repeat(&a->in, IN_RIGHT) ? IN_RIGHT : IN_NONE;
@@ -746,6 +899,11 @@ void media_screen(app *a, int owner, const game_entry *g)
 		media_snap(v);
 		media_draw(a, v);
 		media_ask(v);
+#ifdef ZYPEROS_DESK
+		/* tools/desk's `state`: Change Cover's page, on which picture, and
+		 * what A does there (tools/album-walk-check.py) */
+		if (own) desk_note_focus("Change Cover", v->focus, v->pg.use ? v->pg.use : "");
+#endif
 		panel_leave_draw(a, 0);
 		plat_draw_osd(a->r);
 		plat_present();
@@ -766,6 +924,10 @@ void media_screen(app *a, int owner, const game_entry *g)
 	refresh_game_titles(a);
 	free(v);
 }
+
+void media_screen(app *a, int owner, const game_entry *g) { media_run(a, owner, g, false); }
+
+void media_shots_screen(app *a, int owner, const game_entry *g) { media_run(a, owner, g, true); }
 
 /* --media NAME [TILE]: the page as the lab drew it, from a fixture rather
  * than the sources: page (the offers, the cursor on the first), look (Look
@@ -815,7 +977,7 @@ void media_shot(app *a)
 
 		made = true;
 		if (sv->list.count == 0) return;
-		media_open(&v, a, shelf_owner(a, a->sys_cursor, sv->cursor), &sv->list.items[sv->cursor]);
+		media_open(&v, a, shelf_owner(a, a->sys_cursor, sv->cursor), sv_game(sv, sv->cursor));
 		mf_begin(v.folder, v.file, v.stem, v.exts, v.roms, net_online());
 		media_read_card(&v);
 		mt_stop();               /* decoded here, so the frame has them all */
@@ -837,6 +999,40 @@ void media_shot(app *a)
 		fprintf(stderr, "media live: %d offers, libretro %d, ScreenScraper %d, SteamGridDB %d, video %d\n",
 		        mf_get()->n, mf_get()->q[AS_LR], mf_get()->q[AS_SS], mf_get()->q[AS_SG], mf_get()->video_offer);
 	}
+	/* own, own-used, own-before: Change Cover's page on the card's own
+	 * screenshots of the game under the cursor, as it opens; with the first
+	 * one the cover; and on Before then */
+	if (!made && !strncmp(name, "own", 3)) {
+		sysview *sv = &a->view[a->sys_cursor];
+
+		made = true;
+		if (sv->list.count == 0) return;
+		media_open(&v, a, shelf_owner(a, a->sys_cursor, sv->cursor), sv_game(sv, sv->cursor));
+		v.own = v.big = true;
+		v.nshots = gameshots(P_CARD, v.shelf_folder, v.stem, &v.shots);
+		mt_stop();               /* decoded here, so the frame has them all */
+		media_read_card(&v);
+		v.focus = v.have_before ? 1 : 0;
+		if (name[3] && v.nshots > 0 && !v.have_before) {
+			/* As the pick leaves the page, with nothing written: Now's
+			 * picture is Before, the screenshot is Now */
+			char p[LIB_PATH * 3];
+			SDL_Surface *s = NULL;
+
+			media_take(&v);
+			v.before_tex = v.now_tex; v.before_w = v.now_w; v.before_h = v.now_h;
+			v.now_tex = NULL;
+			if (gameshot_path(P_CARD, v.shelf_folder, v.stem, &v.shots[0], p, sizeof p)) s = mt_load(p, MF_FULL_PX);
+			if (s) { v.now_tex = SDL_CreateTextureFromSurface(a->r, s); v.now_w = s->w; v.now_h = s->h; SDL_FreeSurface(s); }
+			v.now_as = (art_source){ .src = AS_OWN, .kind = AK_SHOT };
+			v.have_now = v.have_before = true;
+			v.now_gen = false;
+			v.used = 0;
+			v.focus = strcmp(name, "own-before") ? 1 : 0;
+		}
+		media_ask(&v);
+		media_take(&v);
+	}
 	if (!made) {
 		/* Every kind and every region a caption can name, so the language
 		 * shots draw each (tools/i18n-shots.py's media-tile-N) */
@@ -852,7 +1048,9 @@ void media_shot(app *a)
 		/* nothing-off: nothing found, ScreenScraper not linked;
 		 * offline-novideo: offline, and the game has no video */
 		bool nothing_off = !strcmp(name, "nothing-off");
-		bool nothing = nothing_off || !strcmp(name, "nothing"), fetching = !strcmp(name, "fetching");
+		/* A port: only SteamGridDB has its system, with no key or no match */
+		bool port_off = !strcmp(name, "nothing-port-off"), port = port_off || !strcmp(name, "nothing-port");
+		bool nothing = nothing_off || port || !strcmp(name, "nothing"), fetching = !strcmp(name, "fetching");
 		bool offline_novideo = !strcmp(name, "offline-novideo");
 		bool after = !strcmp(name, "after"), offline = offline_novideo || !strcmp(name, "offline");
 		bool videoget = !strcmp(name, "videoget");
@@ -862,25 +1060,29 @@ void media_shot(app *a)
 		made = true;
 		if (sv->list.count == 0) return;
 		owner = shelf_owner(a, a->sys_cursor, sv->cursor);
-		media_open(&v, a, owner, &sv->list.items[sv->cursor]);
+		media_open(&v, a, owner, sv_game(sv, sv->cursor));
 		v.shot = true;
 		v.fix_asking = AS_NONE;
 		for (i = 0; i < AS_SOURCES; i++) v.fix.q[i] = MFQ_DONE;
 		v.have_now = !nothing;
-		v.now_as = (art_source){ AS_LR, AK_BOX, "", "Fixture (Japan)" };
+		v.now_as = (art_source){ .src = AS_LR, .kind = AK_BOX, .by = "Fixture (Japan)" };
 		if (nothing) {
 			v.now_tex = ui_make_card(a->r, v.title, v.sys_rgb, &v.now_w, &v.now_h);
 			v.fix.q[AS_SS] = nothing_off ? MFQ_OFF : MFQ_UNKNOWN;
 			v.fix.q[AS_LR] = MFQ_NONE;
 			v.fix.q[AS_SG] = MFQ_NO_ANSWER;
+			if (port) {
+				v.fix.q[AS_LR] = v.fix.q[AS_SS] = MFQ_NOT_HERE;
+				v.fix.q[AS_SG] = port_off ? MFQ_OFF : MFQ_NONE;
+			}
 			n = 0;
 		} else {
 			media_fixture_tex(&v, &v.now_tex, &v.now_w, &v.now_h, after ? "c0.png" : "now.png", v.title);
 		}
 		if (after) {
 			v.have_before = true;
-			v.before_as = (art_source){ AS_LR, AK_BOX, "", "Fixture (Japan)" };
-			v.now_as = (art_source){ AS_SS, AK_BOX, "us", "" };
+			v.before_as = (art_source){ .src = AS_LR, .kind = AK_BOX, .by = "Fixture (Japan)" };
+			v.now_as = (art_source){ .src = AS_SS, .kind = AK_BOX, .region = "us" };
 			media_fixture_tex(&v, &v.before_tex, &v.before_w, &v.before_h, "now.png", v.title);
 		}
 		if (fetching) {
@@ -893,7 +1095,7 @@ void media_shot(app *a)
 			for (i = 0; i < 3; i++) {
 				char f[16];
 
-				v.fix.c[i].as = (art_source){ FIX[LR[i]].src, FIX[LR[i]].kind, "", "" };
+				v.fix.c[i].as = (art_source){ .src = FIX[LR[i]].src, .kind = FIX[LR[i]].kind };
 				snprintf(v.fix.c[i].as.by, sizeof v.fix.c[i].as.by, "%s", FIX[LR[i]].by);
 				v.fix.c[i].thumb_st = MFT_HAVE;
 				snprintf(f, sizeof f, "c%d.png", LR[i]);
@@ -908,7 +1110,7 @@ void media_shot(app *a)
 			for (i = 0; i < n; i++) {
 				char f[16];
 
-				v.fix.c[i].as = (art_source){ FIX[i].src, FIX[i].kind, "", "" };
+				v.fix.c[i].as = (art_source){ .src = FIX[i].src, .kind = FIX[i].kind };
 				snprintf(v.fix.c[i].as.region, sizeof v.fix.c[i].as.region, "%s", FIX[i].reg);
 				snprintf(v.fix.c[i].as.by, sizeof v.fix.c[i].as.by, "%s", FIX[i].by);
 				v.fix.c[i].thumb_st = v.fix.c[i].full_st = MFT_HAVE;
@@ -946,9 +1148,15 @@ void media_shot(app *a)
 		/* Delete, the video row's question, over the page */
 		ui_scrim(a->r, 0);
 		confirm_preview(a, CQ_MEDIA_VIDEO_DELETE, T(S_MEDIA_DELETE_ASK));
-	} else if (!strcmp(name, "failed")) {
-		/* A picture or a video that did not come, as result_message says it */
-		const char *text = T(S_MEDIA_FAILED);
+	} else if (!strcmp(name, "kept")) {
+		/* A cover of the player's own that went to Album */
+		hometoast_say(TOASTART_CAMERA, TOAST_PLAIN, T(S_MEDIA_KEPT), true);
+		media_draw(a, &v);      /* its clock and battery as the toast has them */
+		hometoast_shot(a->r);
+	} else if (!strcmp(name, "failed") || !strcmp(name, "unchanged") || !strcmp(name, "long-name") || !strcmp(name, "not-picture")) {
+		/* A picture or a video that did not come, or a cover that the card
+		 * did not take, as result_message says it */
+		const char *text = T(*name == 'f' ? S_MEDIA_FAILED : *name == 'l' ? S_MEDIA_NAME_LONG : *name == 'n' ? S_MEDIA_NOT_PICTURE : S_MEDIA_UNCHANGED);
 		int w = menu_std_width(a);
 		char lines[3][LB_LINE];
 		menu_row rows[3];

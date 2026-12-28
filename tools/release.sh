@@ -8,7 +8,10 @@
 #   tools/release.sh --publish  the same, then a draft GitHub release
 #                               v<VERSION> with each device's image, its
 #                               sources, its System Update packs and signed
-#                               lists, and SHA256SUMS, and the tag pushed
+#                               lists, and SHA256SUMS, and the tag pushed. A
+#                               sources tar of 2 GiB or more, which GitHub
+#                               takes in no release file, goes up in parts,
+#                               each a tar of its own (tar_parts, below)
 #   tools/release.sh --publish-built
 #                               publish what the first form built, without
 #                               building again: the files tested on a device
@@ -43,9 +46,10 @@
 #                               Discord's #releases: a kit's testers get it
 #                               in its own thread.
 #
-#   tools/release.sh --rc [--publish | --publish-built]
+#   tools/release.sh --rc [IDS] [--publish | --publish-built]
 #                               a release candidate: every device in
-#                               config/devices, at a version like
+#                               config/devices, or of those only IDS
+#                               ("brick smartpro"), at a version like
 #                               1.1.1-rc.8, from a commit whose only change
 #                               from main is the version and its notes, as a
 #                               kit's. A GitHub pre-release, so the latest
@@ -53,7 +57,9 @@
 #                               Update's packs and signed lists as a release
 #                               has them: System Update's Test channel offers
 #                               it (docs/updates.md, "Channels"), and a
-#                               candidate without them is passed by. No
+#                               candidate without them is passed by: a
+#                               device that IDS leaves out stays with the
+#                               newest one that has its files. No
 #                               Tested on lines (the candidate is what is
 #                               tested), no QEMU image (fetch reads the
 #                               latest), nothing to #releases (its testers
@@ -70,6 +76,17 @@
 # it out, and fetch then finds none in that release. Before publishing,
 # ZYPEROS_QEMU_RELEASE_URL=file://$PWD/out/release/v<VERSION>
 # tools/qemu-run.sh fetch takes it as it would the release's.
+#
+# A release also carries the handhelds' C compiler for apps as one file,
+# zyperos-sdk-toolchain-<VERSION>-linux-<cpu>.tar.xz (plastron's make
+# sdk-toolchain, cut from the Pixel 2's release build after the devices'
+# images, <cpu> this computer's under Docker), its sha256 in SHA256SUMS:
+# the app catalog builds every app with it, and a maker builds for the
+# handhelds with it (sdk/docs/commands.md). A release with no such file
+# stops: no app could be built for it. A candidate has none unless
+# --sdk-toolchain asks for it (one the catalog is tried against), and what
+# a candidate was built with is what --publish-built publishes. A kit never
+# has one.
 #
 # Both --publish forms end by waiting for GitHub to publish the release, then
 # post its notes in the Discord's #releases channel (tools/discord-release.py,
@@ -137,28 +154,45 @@ PUBLISH=0
 BUILT=0
 KIT=
 RC=0
+# A release candidate's devices, when it is not for all of config/devices
+RC_IDS=
 QEMU=1
-usage() { echo "usage: tools/release.sh [--kit IDS | --rc] [--no-qemu] [--publish | --publish-built]" >&2; exit 2; }
+SDKTC=
+usage() { echo "usage: tools/release.sh [--kit IDS | --rc [IDS] [--sdk-toolchain]] [--no-qemu] [--publish | --publish-built]" >&2; exit 2; }
 while [ $# -gt 0 ]; do
 	case $1 in
 	--publish) PUBLISH=1 ;;
 	--publish-built) PUBLISH=1; BUILT=1 ;;
 	--no-qemu) QEMU=0 ;;
 	--kit) [ $# -ge 2 ] && [ -n "$2" ] || usage; KIT=$2; shift ;;
-	--rc) RC=1 ;;
+	--rc)
+		RC=1
+		case ${2---} in
+		--*) ;;
+		*[a-z0-9]*) RC_IDS=$2; shift ;;
+		*) usage ;;
+		esac
+		;;
+	--sdk-toolchain) SDKTC=1 ;;
 	*) usage ;;
 	esac
 	shift
 done
 [ -z "$KIT" ] || [ $RC = 0 ] || usage
-if [ -n "$KIT" ]; then
-	# The kit's devices, checked as config/devices is: each one id, once
-	KIT_LIST=$(mktemp)
-	echo "$KIT" | tr ' ' '\n' > "$KIT_LIST"
-	DEVICES=$(sh tools/release-devices.sh list "$KIT_LIST") || { rm -f "$KIT_LIST"; exit 1; }
-	rm -f "$KIT_LIST"
+if [ -n "$KIT$RC_IDS" ]; then
+	# The devices asked for, checked as config/devices is: each one id, once
+	RELEASED=$DEVICES
+	IDS_LIST=$(mktemp)
+	echo "$KIT$RC_IDS" | tr ' ' '\n' > "$IDS_LIST"
+	DEVICES=$(sh tools/release-devices.sh list "$IDS_LIST") || { rm -f "$IDS_LIST"; exit 1; }
+	rm -f "$IDS_LIST"
 	DEVICES=$(echo $DEVICES)
 	for d in $DEVICES; do
+		# A kit goes before a device joins config/devices, a candidate never
+		[ -n "$KIT" ] || case " $RELEASED " in
+		*" $d "*) ;;
+		*) echo "release.sh: a release candidate is for devices in config/devices, which has no $d" >&2; exit 1 ;;
+		esac
 		[ -f "src/device/${d}_profile.c" ] || { echo "release.sh: no device $d (src/device/${d}_profile.c)" >&2; exit 1; }
 	done
 	RELEASE_FILES=
@@ -172,6 +206,21 @@ QEMU_FILES="Image sdcard.img u-boot.bin "
 [ -z "$KIT" ] || QEMU=0
 [ $RC = 0 ] || QEMU=0
 [ $QEMU = 0 ] || RELEASE_FILES="$RELEASE_FILES $(qemu_image) $(qemu_sources)"
+# The handhelds' compiler for apps (see the top): in every release, in a
+# candidate only when asked for, never in a kit. Its name has this
+# computer's CPU under Docker in it, so the file itself says its name
+if [ -n "$KIT" ]; then
+	[ -z "$SDKTC" ] || usage
+	SDKTC=0
+elif [ $RC = 0 ]; then
+	SDKTC=1
+fi
+sdk_toolchain_file() { # the one such file of this version in this folder, in SDKTC_FILE
+	set -- zyperos-sdk-toolchain-"$VERSION"-linux-*.tar.xz
+	[ $# = 1 ] && [ -s "$1" ] ||
+		stop "no zyperos-sdk-toolchain-$VERSION-linux-<cpu>.tar.xz in $PWD (or more than one): a release carries the handhelds' compiler for apps, and a candidate does with --sdk-toolchain"
+	SDKTC_FILE=$1
+}
 # Its sources and the Pixel 2's together hold every package's (in $OUT)
 qemu_sources_check() {
 	[ -s "$(qemu_sources)" ] || stop "no $(qemu_sources)"
@@ -183,19 +232,285 @@ qemu_sources_check() {
 say() { printf '\n== %s\n' "$*"; }
 stop() { echo "release.sh: $*" >&2; exit 1; }
 
+# GitHub takes no release file of 2 GiB or more: the upload answers "size must
+# be less than 2147483648" (HTTP 422), with the draft made. Since the 32-bit
+# libraries (#870, legal-info/lib32) an RK3326 device's sources tar is over it
+# (2.5 GB in 1.1.2-rc.3). A tar that big goes up as parts (tar_parts), and any
+# other file that big stops the release before the draft (release_assets)
+ASSET_MAX=2147483648
+# tar_parts TAR DIR: TAR as tars of their own in DIR, <name>-1.tar,
+# <name>-2.tar..., each under $ASSET_MAX bytes, and their names printed. A part
+# is cut only where a member starts, and holds a folder whole when it fits in
+# one: in a sources tar, each of legal-info's folders, or else each package's.
+# Its members are TAR's own bytes, but a hard link to a file in an earlier part
+# is that file again, so each part lists and extracts alone. Then each part is
+# read back: its members are TAR's, in order, each with the same bytes (a hard
+# link made a file holds its file's)
+tar_parts() {
+	python3 -I - "$1" "$2" "$ASSET_MAX" <<'EOF'
+import copy, hashlib, os, sys, tarfile
+src, out, limit = sys.argv[1], sys.argv[2], int(sys.argv[3])
+NAME = os.path.basename(src)
+BLOCK, RECORD = tarfile.BLOCKSIZE, tarfile.RECORDSIZE
+def fail(why):
+    print(f"release.sh: {NAME}: {why}", file=sys.stderr)
+    sys.exit(1)
+def pad(n):
+    return -n % BLOCK
+# The most a part's members may take: its end (two zero blocks, then zeros to
+# a whole record, as tar ends a tar) keeps it under the limit
+room = limit - 2 * BLOCK - RECORD
+# Each member from its first header (a long name's) to the end of its data,
+# one right after the other, and only zeros after the last
+tf = tarfile.open(src, "r:")
+members, starts, ends = [], [], []
+while True:
+    m = tf.next()
+    if m is None:
+        break
+    if m.offset != (ends[-1] if ends else 0):
+        fail(f"{m.name} does not start where the member before it ends")
+    members.append(m)
+    starts.append(m.offset)
+    ends.append(tf.offset)
+if not members:
+    fail("has no members")
+with open(src, "rb") as f:
+    f.seek(ends[-1])
+    while True:
+        b = f.read(1 << 20)
+        if not b:
+            break
+        if b.count(0) != len(b):
+            fail("has more than zeros after its last member")
+# A hard link names a file written before it
+target, seen = {}, {}
+for i, m in enumerate(members):
+    if m.islnk():
+        t = seen.get(m.linkname)
+        t = target.get(t, t)
+        if t is None or not members[t].isreg() or members[t].issparse():
+            fail(f"{m.name} links to {m.linkname}, which is no plain file before it")
+        target[i] = t
+    seen[m.name] = i
+def kept(i, first):
+    """Member i as it is in the part that starts at member first"""
+    return i not in target or target[i] >= first
+def as_file(i):
+    """Hard link i's header as the file it links to"""
+    f = copy.copy(members[i])
+    f.type, f.linkname, f.size = tarfile.REGTYPE, "", members[target[i]].size
+    return f.tobuf(tarfile.GNU_FORMAT, tf.encoding, tf.errors)
+def cost(i, first):
+    if kept(i, first):
+        return ends[i] - starts[i]
+    size = members[target[i]].size
+    return len(as_file(i)) + size + pad(size)
+# A member goes with the outermost folder over it that fits in a part
+under = {}
+for i, m in enumerate(members):
+    p = m.name.split("/")
+    for k in range(1, len(p) + 1):
+        d = "/".join(p[:k])
+        under[d] = under.get(d, 0) + ends[i] - starts[i]
+def unit(i):
+    p = members[i].name.split("/")
+    for k in range(1, len(p) + 1):
+        d = "/".join(p[:k])
+        if under[d] <= room:
+            return d
+    return members[i].name
+# macOS's tar writes a file's extended attributes as "._<name>" right before
+# it, and reads the two as one: they stay together
+atoms = []
+for i, m in enumerate(members):
+    if atoms and len(atoms[-1]) == 1:
+        a = members[atoms[-1][0]].name.rpartition("/")
+        if a[2].startswith("._") and m.name == a[0] + a[1] + a[2][2:]:
+            atoms[-1].append(i)
+            continue
+    atoms.append([i])
+groups = []
+for atom in atoms:
+    u = unit(atom[-1])
+    if groups and groups[-1][0] == u:
+        groups[-1][1].append(atom)
+    else:
+        groups.append((u, [atom]))
+# The parts: each group in the open part when it fits, or in the next; a
+# group too big for a part of its own (hard links made files) a member (with
+# its "._") at a time
+parts, used = [[]], 0
+def put(group):
+    global used
+    c = sum(cost(i, (parts[-1] or group)[0]) for i in group)
+    if parts[-1] and used + c > room:
+        parts.append([])
+        used = 0
+        c = sum(cost(i, group[0]) for i in group)
+    if c > room:
+        return False
+    parts[-1].extend(group)
+    used += c
+    return True
+for u, group in groups:
+    if not put([i for atom in group for i in atom]):
+        for atom in group:
+            if not put(atom):
+                fail(f"{members[atom[-1]].name} alone is too big for a part")
+parts = [g for g in parts if g]
+def copy_range(f, o, a, b):
+    f.seek(a)
+    while a < b:
+        chunk = f.read(min(1 << 23, b - a))
+        if not chunk:
+            fail("ends early")
+        o.write(chunk)
+        a += len(chunk)
+stem = NAME[:-len(".tar")]
+names = []
+with open(src, "rb") as f:
+    for n, group in enumerate(parts, 1):
+        name = f"{stem}-{n}.tar"
+        first = group[0]
+        with open(os.path.join(out, name), "wb") as o:
+            run = None
+            for i in group:
+                if kept(i, first):
+                    if run is None:
+                        run = i
+                    continue
+                if run is not None:
+                    copy_range(f, o, starts[run], starts[i])
+                    run = None
+                t = members[target[i]]
+                o.write(as_file(i))
+                copy_range(f, o, t.offset_data, t.offset_data + t.size)
+                o.write(b"\0" * pad(t.size))
+            if run is not None:
+                copy_range(f, o, starts[run], ends[group[-1]])
+            end = o.tell() + 2 * BLOCK
+            o.write(b"\0" * (end + (-end % RECORD) - o.tell()))
+            if o.tell() >= limit:
+                fail(f"{name} came out {o.tell()} bytes")
+        names.append(name)
+# Read back
+def sha(f, a, b):
+    h = hashlib.sha256()
+    f.seek(a)
+    while a < b:
+        chunk = f.read(min(1 << 23, b - a))
+        if not chunk:
+            break
+        h.update(chunk)
+        a += len(chunk)
+    return h.digest()
+i = 0
+with open(src, "rb") as f:
+    for name, group in zip(names, parts):
+        path = os.path.join(out, name)
+        with tarfile.open(path, "r:") as pt, open(path, "rb") as p:
+            while True:
+                pm = pt.next()
+                if pm is None:
+                    break
+                if i >= len(members) or pm.name != members[i].name:
+                    fail(f"{name} holds {pm.name} where the tar has {members[i].name if i < len(members) else 'no more'}")
+                if kept(i, group[0]):
+                    same = sha(p, pm.offset, pt.offset) == sha(f, starts[i], ends[i])
+                else:
+                    t = members[target[i]]
+                    same = (pm.isreg() and pm.size == t.size and
+                            sha(p, pm.offset_data, pm.offset_data + pm.size) == sha(f, t.offset_data, t.offset_data + t.size))
+                if not same:
+                    fail(f"{name}'s {pm.name} is not the tar's")
+                i += 1
+        if i != group[-1] + 1:
+            fail(f"{name} does not end with {members[group[-1]].name}")
+if i != len(members):
+    fail(f"the parts hold {i} of its {len(members)} members")
+print("\n".join(names))
+EOF
+}
+# The files the release gets, in $ASSETS (from $OUT): the built files, but a
+# tar of $ASSET_MAX bytes or more as its parts, which upload/ holds with the
+# SHA256SUMS GitHub gets: the build's, with the parts' lines in their tar's
+# place. upload/ is made again each time, and the build's files stay as they
+# are, so --publish-built checks them as built
+release_assets() {
+	local f n parts p sums
+	rm -rf upload
+	mkdir upload
+	cp SHA256SUMS upload/SHA256SUMS
+	ASSETS=
+	for f in $RELEASE_FILES $UPDATE_FILES; do
+		n=$(wc -c < "$f" | tr -d ' ')
+		if [ "$n" -lt $ASSET_MAX ]; then
+			ASSETS="$ASSETS $f"
+			continue
+		fi
+		case $f in
+		*.tar) ;;
+		*) stop "$f is $n bytes, and GitHub takes no release file of $ASSET_MAX bytes or more: only a tar goes up in parts" ;;
+		esac
+		echo "$f is $n bytes, more than GitHub takes in one file: it goes up in parts"
+		parts=$(tar_parts "$f" upload) || stop "$f could not be cut into parts"
+		# And this computer's tar reads each part alone, and lists the tar's
+		# members in them, in order
+		[ "$(for p in $parts; do tar -tf "upload/$p" 2>&1 || echo "upload/$p: unreadable"; done)" = "$(tar -tf "$f")" ] ||
+			stop "tar does not read $f's parts as $f"
+		sums=$(cd upload && shasum -a 256 $parts) || stop "no sums of $f's parts"
+		SUMS=$sums awk -v f="$f" '$2 == f { print ENVIRON["SUMS"]; next } { print }' \
+			upload/SHA256SUMS > upload/SHA256SUMS.new
+		mv upload/SHA256SUMS.new upload/SHA256SUMS
+		for p in $parts; do
+			ASSETS="$ASSETS upload/$p"
+			echo "  $p: $(wc -c < "upload/$p" | tr -d ' ') bytes"
+		done
+	done
+	ASSETS="$ASSETS upload/SHA256SUMS"
+	# Each file the release gets has its line in that SHA256SUMS, and nothing else
+	[ "$(awk '{ print $2 }' upload/SHA256SUMS | LC_ALL=C sort)" = \
+		"$(for f in $ASSETS; do basename "$f"; done | grep -vx SHA256SUMS | LC_ALL=C sort)" ] ||
+		stop "upload/SHA256SUMS does not name exactly the files the release gets"
+}
+
+# A device's system pack is its image's own system: its kernel and boot files
+# are the image's, its root is too, and fits a card's slot (tools/
+# system-pack.py). System Update gives it to every card in use, and only the
+# image is what was tried
+system_pack() { # system_pack DEVICE LIST: in $OUT
+	python3 "$ROOT/tools/system-pack.py" "$1" "$VERSION" "$(image $1)" "ZyperOS-$TAG-$1-system.zpk" "$2" ||
+		stop "$1's system pack is not its image's system (tools/system-pack.py): nothing is published"
+}
+
 # The draft and the tag, from the files in $OUT
 publish() {
 	say "Publishing $TAG"
 	# A draft first, with the image on it: the tag's workflow adds the installer
 	# to this release and publishes it, and refuses a tag with no draft waiting
 	[ $UPDATES = 0 ] || [ -n "$UPDATE_FILES" ] || stop "the update list is not signed"
+	# The last look at the packs, whichever form built them
+	if [ $UPDATES = 1 ]; then
+		for d in $DEVICES; do system_pack $d "ZyperOS-$d-system.txt"; done
+	fi
+	release_assets
 	# A kit's commit, or a branch of the built commit with its Tested on lines,
 	# is on no branch GitHub has: the draft names main, and the tag, pushed
 	# before the workflow publishes it, is what it is made from
 	TARGET=$HEAD
 	git merge-base --is-ancestor "$HEAD" origin/main 2>/dev/null || TARGET=main
+	# The page's notes: which file to download first (tools/release-labels.py,
+	# from ZyperOS Installer's table), then the release's own
+	PAGE_NOTES=$(mktemp)
+	{ python3 "$ROOT/tools/release-labels.py" "$VERSION" --which-file $DEVICES && echo && cat "$ROOT/$NOTES"; } > "$PAGE_NOTES" ||
+		stop "the release page's notes could not be written"
 	gh release create "$TAG" --repo $REPO --draft $PRERELEASE --target "$TARGET" --title "ZyperOS $VERSION" \
-		--notes-file "$ROOT/$NOTES" $RELEASE_FILES $UPDATE_FILES SHA256SUMS
+		--notes-file "$PAGE_NOTES" $ASSETS
+	# The names GitHub shows for its card images (the workflow labels the
+	# Installers it adds): tools/release-labels.py, the files keep their names
+	python3 "$ROOT/tools/release-labels.py" "$VERSION" --apply "$TAG" --repo $REPO ||
+		stop "the card images' labels did not go on the draft"
 	cd "$ROOT"
 	git tag -a "$TAG" -m "ZyperOS $VERSION" "$HEAD"
 	git -c credential.helper= -c "credential.helper=!gh auth git-credential" push origin "refs/tags/$TAG"
@@ -222,6 +537,13 @@ publish() {
 	fi
 }
 
+# A release rests on whole gates only: with this set, no gate goes on from
+# one that stopped, and no kept gate that went on counts (tools/merge-train.py,
+# tools/check-run.py), in whatever this script or a program under it runs
+export CHECK_RELEASE_GATE=1
+# ... and it draws every language picture: no kept pass of tools/i18n-shots.py
+export ZYPEROS_SHOTS_CACHE=0
+
 say "Checks"
 sh tools/check-version.sh
 # A version with a hyphen (0.2.0-beta.1) is a pre-release, which the
@@ -236,8 +558,28 @@ case $VERSION in *-*) PRERELEASE=--prerelease ;; *) PRERELEASE= ;; esac
 # And a version like that is only ever a release candidate's
 [ $RC = 1 ] || [ -n "$KIT" ] || ! echo "$VERSION" | grep -Eq -- '-rc\.[0-9]+$' ||
 	stop "$VERSION is a release candidate's version: tools/release.sh --rc makes one"
+# Share Screen to a TV is on so that test versions reach real TVs (src/device/
+# build.h, DEV_SHARE_TV): a release has it once a real one showed the picture
+[ -n "$PRERELEASE" ] || python3 "$ROOT/tools/screenshare-tv-check.py" --release ||
+	stop "Share Screen to a TV is on and no real TV has shown it: DEV_SHARE_TV in src/device/build.h to 0, then make device-files"
+# A recording that nobody measured on a handheld is for test versions alone
+# (src/recsys.h): a release has it off there by itself, and it is said here. The
+# one mistake left is a profile that says measured of the list to be measured
+# (src/device/try_rec.h)
+if [ -z "$PRERELEASE" ]; then
+	for f in src/device/*_profile.c; do
+		d=$(basename "$f" _profile.c)
+		[ "$d" != desktop ] || continue
+		OFF=
+		grep -Eq 'rec_measured = [^,]*REC_GAMES' "$f" || OFF="its games"
+		grep -Eq 'rec_measured = [^,]*REC_SCREEN' "$f" || OFF="${OFF:+$OFF and }the whole screen"
+		[ -z "$OFF" ] || echo "release.sh: $d records no video of $OFF in this release: not measured there"
+		if grep -Eq 'rec_systems = try_rec' "$f" && grep -Eq 'rec_measured = [^,]*REC_GAMES' "$f"; then
+			stop "$d says its recording is measured, with the list of what is not (src/device/try_rec.h): give it a list of its own"
+		fi
+	done
+fi
 [ -z "$(git status --porcelain)" ] || stop "the working tree has changes: commit them first"
-git fetch -q origin
 HEAD=$(git rev-parse HEAD)
 # A kit: main as GitHub has it at some commit, with only its version and its
 # notes changed. Each version file's change is its version line alone
@@ -268,6 +610,10 @@ kit_change() {
 	echo "release.sh: a kit of main at $(git rev-parse --short "$BASE"), with its version and notes"
 }
 if [ $PUBLISH = 1 ]; then
+	# Main as GitHub has it now, which says what a published release is made
+	# from. Nothing else here reads origin/main, so a build that publishes
+	# nothing needs no network for it (tools/release-offline-check.sh)
+	git fetch -q origin
 	if [ -n "$KIT" ] || [ $RC = 1 ]; then
 		kit_change
 	else
@@ -282,6 +628,9 @@ if [ $PUBLISH = 1 ]; then
 	! gh release view "$TAG" --repo $REPO >/dev/null 2>&1 || stop "$REPO already has a $TAG release (a draft counts)"
 fi
 [ -d "$VENDOR/cores" ] || stop "no cores in $VENDOR/cores (ZYPEROS_VENDOR)"
+# A new card's free games, which an image lays out at its very end
+# (post-image-slots.sh): asked for now, not hours in
+[ $BUILT = 1 ] || VENDOR_DIR="$VENDOR" sh mk/starter.sh --have || stop "a new card's free games are not all in $VENDOR/starter"
 # The small cores ZyperOS builds rather than fetches (mk/build-small-cores.sh):
 # one that systems.cfg names and $VENDOR lacks is built into it now, not left
 # for mk/payload.sh to refuse an hour in; with none missing this only looks.
@@ -293,7 +642,7 @@ fi
 sh mk/core-stamp.sh check "$VENDOR" || stop "a patched core in $VENDOR is stale or unstamped"
 # ...and libco's old aarch64 co_switch in no core, as mk/payload.sh asks too
 # (mk/libco-aarch64.sh)
-sh mk/libco-aarch64.sh scan "$VENDOR/cores/"*.so || stop "a core in $VENDOR has libco's old co_switch"
+sh mk/libco-aarch64.sh scan $(ls "$VENDOR"/cores/*.so "$VENDOR"/cores-*/*.so 2>/dev/null) || stop "a core in $VENDOR has libco's old co_switch"
 # With no public key in res/update/keys the image has System Update off, and
 # the release has no update files. With one, a published release must carry a
 # signed list: the private key is checked for now, before the long build.
@@ -389,9 +738,23 @@ if [ $BUILT = 1 ]; then
 		xz -t "$(qemu_image)"
 		qemu_sources_check
 	fi
+	# A candidate is published with what it was built with
+	[ -n "$SDKTC" ] || { SDKTC=0; ! grep -q ' zyperos-sdk-toolchain-' SHA256SUMS || SDKTC=1; }
+	if [ $SDKTC = 1 ]; then
+		sdk_toolchain_file
+		awk -v f="$SDKTC_FILE" '$2 == f { found = 1 } END { exit !found }' SHA256SUMS ||
+			stop "$OUT's SHA256SUMS has no $SDKTC_FILE"
+		xz -t "$SDKTC_FILE"
+		RELEASE_FILES="$RELEASE_FILES $SDKTC_FILE"
+	fi
 	publish
 	exit 0
 fi
+
+# A candidate without the handhelds' compiler for apps says so now, not
+# after hours of building: the app catalog cannot build an app against it
+[ $RC = 0 ] || [ "${SDKTC:-0}" = 1 ] ||
+	echo "release.sh: this candidate carries no compiler for apps (--sdk-toolchain adds it): the app catalog cannot be tried against it"
 
 # The source as committed, never the working tree: a clean worktree of HEAD
 SRC=$(mktemp -d)/zyperos
@@ -405,6 +768,7 @@ stop_tree() {
 	kill "$1" 2>/dev/null || true
 }
 cleanup() {
+	exit_rc=$?
 	# A lane still building (this stopped before the lanes ended): stopped,
 	# before its source goes. Its container ends with its docker run
 	# (plastron's Makefile runs them with --init)
@@ -412,6 +776,9 @@ cleanup() {
 	for p in $LANE_PIDS; do wait "$p" 2>/dev/null || true; done
 	git worktree remove --force "$SRC" 2>/dev/null || true
 	if [ $HAVE_LOCK = 1 ]; then rm -rf $LOCK; echo "release.sh: $LOCK released"; fi
+	# Ends 1 unless it reached DONE=1, also where bash 3.2 ends 0 (tools/exit-trap-check.py)
+	[ "$exit_rc" != 0 ] || [ "${DONE-}" = 1 ] || { echo "$0: stopped before its end" >&2; exit_rc=1; }
+	exit "$exit_rc"
 }
 trap cleanup EXIT
 git worktree add -q --detach "$SRC" "$HEAD"
@@ -523,10 +890,25 @@ if [ $QEMU = 1 ]; then
 		{ tail -30 "$QEMU_LOG"; stop "QEMU's image did not build (its log: $QEMU_LOG); --no-qemu releases without it"; }
 	GET="$GET $(qemu_image) $(qemu_sources)"
 fi
+# The handhelds' compiler for apps, cut from the Pixel 2's release build,
+# which is whole by now: a read of the volume, and one xz. Its log beside $OUT
+SDKTC=${SDKTC:-0}
+SDKTC_LOG=$ROOT/out/release/$TAG-sdk-toolchain.log
+if [ $SDKTC = 1 ]; then
+	mkdir -p "$ROOT/out/release"
+	say "The handhelds' compiler for apps: plastron's sdk-toolchain (its log: $SDKTC_LOG)"
+	date
+	rm -rf "$PLASTRON/out/sdk-toolchain"
+	make -C "$PLASTRON" sdk-toolchain VERSION="$VERSION" ZYPEROS_SRC="$SRC" > "$SDKTC_LOG" 2>&1 ||
+		{ tail -30 "$SDKTC_LOG"; stop "the handhelds' compiler for apps was not made (its log: $SDKTC_LOG)"; }
+	date
+fi
 rm -rf "$OUT"
 mkdir -p "$OUT"
 docker run --rm -v plastron-work:/work -v "$OUT":/out --user root plastron-builder \
 	sh -c "cd /work/release/v$VERSION && cp $GET /out/ && chown -R $(id -u):$(id -g) /out"
+[ $SDKTC = 0 ] || cp "$PLASTRON"/out/sdk-toolchain/zyperos-sdk-toolchain-"$VERSION"-linux-*.tar.xz "$OUT/" ||
+	stop "plastron's sdk-toolchain left no zyperos-sdk-toolchain-$VERSION-linux-<cpu>.tar.xz"
 rm -rf $LOCK
 HAVE_LOCK=0
 echo "release.sh: $LOCK released"
@@ -555,6 +937,8 @@ for d in $DEVICES; do
 	if [ $UPDATES = 1 ]; then
 		set -- $(update_files $d)
 		sign_list "$1" "$2"
+		# Before its list is signed: an unsigned one no handheld takes
+		system_pack $d "$4.unsigned"
 		sign_list "$3" "$4"
 	fi
 done
@@ -565,6 +949,21 @@ if [ $QEMU = 1 ]; then
 	[ "$(tar -tf "$(qemu_image)" | LC_ALL=C sort | tr '\n' ' ')" = "$QEMU_FILES" ] ||
 		stop "$(qemu_image) holds other files than $QEMU_FILES, which fetch takes"
 	qemu_sources_check
+	# ...and its home on QEMU's screen: the image started once, as fetch's
+	# is (tools/qemu-screen-check.sh; skips where there is no QEMU)
+	QEMU_TRY=$(mktemp -d)
+	tar -xf "$(qemu_image)" -C "$QEMU_TRY"
+	sh "$ROOT/tools/qemu-screen-check.sh" "$QEMU_TRY" || { rm -rf "$QEMU_TRY"; stop "QEMU's image shows no home on its screen"; }
+	rm -rf "$QEMU_TRY"
+fi
+# The handhelds' compiler for apps: one file, whole, with the sum its own
+# build wrote beside it
+if [ $SDKTC = 1 ]; then
+	sdk_toolchain_file
+	xz -t "$SDKTC_FILE"
+	[ "$(shasum -a 256 "$SDKTC_FILE" | cut -c1-64)" = "$(cut -c1-64 "$PLASTRON/out/sdk-toolchain/$SDKTC_FILE.sha256")" ] ||
+		stop "$SDKTC_FILE is not the file plastron's sdk-toolchain summed"
+	RELEASE_FILES="$RELEASE_FILES $SDKTC_FILE"
 fi
 shasum -a 256 $RELEASE_FILES $UPDATE_FILES > SHA256SUMS
 printf 'ZyperOS %s (%s), plastron/ included\n' "$VERSION" "$HEAD" > BUILT-FROM
@@ -573,8 +972,13 @@ ls -l
 
 if [ $PUBLISH = 0 ]; then
 	echo
-	echo "Built in $OUT. Nothing was published: tools/release.sh ${KIT:+--kit \"$KIT\" }$([ $RC = 0 ] || echo '--rc ')--publish does that."
+	# A final release says which handhelds it gives no apps, for its notes
+	# shellcheck disable=SC2086
+	[ $RC != 0 ] || [ -n "$KIT" ] || sh "$ROOT/tools/appslevel-check.sh" --closed $DEVICES
+	echo "Built in $OUT. Nothing was published: tools/release.sh ${KIT:+--kit \"$KIT\" }$([ $RC = 0 ] || echo '--rc ')${RC_IDS:+\"$RC_IDS\" }--publish does that."
 	[ $QEMU = 0 ] || echo "QEMU's image as fetch takes it: ZYPEROS_QEMU_RELEASE_URL=file://$OUT tools/qemu-run.sh fetch"
+	DONE=1
 	exit 0
 fi
 publish
+DONE=1

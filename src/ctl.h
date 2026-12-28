@@ -12,8 +12,12 @@
  * The protocol, one line each way, fields split by tabs:
  *
  *   open<TAB>path=/mnt/SDCARD/Roms/NES/Game.nes[<TAB>fresh=1][<TAB>core=NAME]
+ *   open<TAB>path=/mnt/SDCARD/Apps/block-drop
  *   quit
  *   status
+ *   menu-select         SELECT held is the MENU Button from here on, on a
+ *                       handheld with no working MENU key (tools/zyhome.c,
+ *                       START+SELECT held)
  *
  * and the answer, one line: "ok" and key=value fields, or
  * "error<TAB>code=CODE<TAB>msg=TEXT". The launcher reads the socket on its
@@ -39,18 +43,19 @@
 #define CTL_PORT_NAME  "port"
 /* The player's MENU Button's word (src/menubutton.h: "menu", "r3", "l3",
  * "select"), beside the socket, for Home's chord (tools/zyhome.c), which has
- * no database: written as the launcher starts and as the player changes it.
- * Its second line is MENU's key as the launcher writes it (mb_menu_mark: ""
- * the three dots), for the settings pill portkeys fills over SELECT's hold */
+ * no database: written as the launcher starts and as the player changes it */
 #define CTL_MENU_NAME  "menubutton"
 /* MENU+START's mark (tools/zyhome.c): the launcher that starts next starts
  * on the home, and continues no game */
 #define CTL_HOME_FLAG  "/tmp/zyperos_home"
+/* START+SELECT held where no launcher answered: the one that starts next
+ * makes SELECT held the MENU Button (mk_init), and removes it */
+#define CTL_MENU_FLAG  "/tmp/zyperos_menu_select"
 #define CTL_LINE       1400          /* one command or one answer */
 #define CTL_PATH       1024
 #define CTL_CORE       256
 
-typedef enum { CTL_NONE = 0, CTL_OPEN, CTL_QUIT, CTL_STATUS } ctl_verb;
+typedef enum { CTL_NONE = 0, CTL_OPEN, CTL_QUIT, CTL_STATUS, CTL_MENU_SELECT } ctl_verb;
 
 typedef struct {
 	ctl_verb verb;
@@ -73,6 +78,13 @@ bool ctl_parse(const char *line, ctl_cmd *c, char *err, size_t en);
  * "Game/Game.cue"). False, with the reason, for anything else. */
 bool ctl_path_split(const char *roms, const char *path, char *folder, size_t fn,
                     char *file, size_t filen, char *err, size_t en);
+
+/* An app's path: `apps` ("/mnt/SDCARD/Apps") and one name under it, the
+ * app's folder, with nothing after it but a "/" or its pack's name
+ * ("app.zyper"). The name into `id`; false for any other path. Text only:
+ * whether the name is an id, and whether the app is on the card, are the
+ * launcher's to ask (src/zypack.h's zypack_id_ok). */
+bool ctl_path_app(const char *apps, const char *path, char *id, size_t n);
 
 /* And as the card has it: the file is there, and with every link followed
  * it is still under `roms`. */
@@ -115,12 +127,10 @@ void ctl_shut(int lfd, const char *dir);
 
 /* The port record: written as a port starts, read by px2-open, removed when
  * the launcher starts */
-/* The MENU Button's word in `dir` and MENU's key's mark under it, written
- * whole (a temporary file renamed over it); and each read back, false with
- * `out` "" for none (no mark from a launcher from before it) */
-bool ctl_menu_write(const char *dir, const char *word, const char *mark);
+/* The MENU Button's word in `dir`, written whole (a temporary file renamed
+ * over it); and read back, false with `out` "" for none */
+bool ctl_menu_write(const char *dir, const char *word);
 bool ctl_menu_read(const char *dir, char *out, size_t n);
-bool ctl_menu_mark_read(const char *dir, char *out, size_t n);
 bool ctl_port_write(const char *dir, int pid, long since, const char *path);
 bool ctl_port_read(const char *dir, int *pid, long *since, char *path, size_t pn);
 void ctl_port_clear(const char *dir);

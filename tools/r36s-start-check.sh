@@ -59,6 +59,39 @@ grep -q 'drm_fb_helper_restore_fbdev_mode_unlocked(drm_dev->fb_helper, false);' 
 	ok "kernel patch 6 sets fbdev's mode from a work item at the DRM bind" ||
 	bad "board/px2/patches/linux/6 no longer sets fbdev's mode from its work item"
 
+# The start's files are unpacked by several readers at once: more than one
+# squashfs decompressor, straight into the page cache. What counts is the
+# config the kernel is built with, not the fragment: olddefconfig drops a line
+# of it without a word. So the build holds the two together itself
+# (external.mk, kernel-fragment-check.sh), and this holds that it does, on a
+# made config with the fragment's lines and on one that kept one decompressor.
+V=plastron/scripts/kernel-fragment-check.sh
+grep -E '^CONFIG_|^# CONFIG_[A-Za-z0-9_]+ is not set$' "$F" > "$T/made"
+sed -e 's/^CONFIG_SQUASHFS_COMPILE_DECOMP_MULTI=y$/# CONFIG_SQUASHFS_COMPILE_DECOMP_MULTI is not set/' \
+	-e 's/^# CONFIG_SQUASHFS_COMPILE_DECOMP_SINGLE is not set$/CONFIG_SQUASHFS_COMPILE_DECOMP_SINGLE=y/' "$T/made" > "$T/single"
+grep -qx 'CONFIG_SQUASHFS_FILE_DIRECT=y' "$T/made" && grep -qx 'CONFIG_SQUASHFS_COMPILE_DECOMP_MULTI=y' "$T/made" &&
+	sh $V "$T/made" "$F" 2> /dev/null && ! sh $V "$T/single" "$F" 2> /dev/null &&
+	grep -q '^LINUX_PRE_BUILD_HOOKS += R36S_LINUX_CHECK_FRAGMENT ' plastron/buildroot/external.mk &&
+	ok "the R36S's kernel unpacks its root on more than one core, and the build stops when its config does not hold that" ||
+	bad "the R36S's kernel has one squashfs decompressor again, or the build no longer holds its config to the fragment ($V)"
+
+# The RK817's 3 A limit on the battery's current, on after every power-up,
+# is off from the kernel's first settings of the chip, as Rockchip's own
+# loader has it (docs/devices/r36s.md, "The battery's current limit"), on
+# every handheld with these patches: over it the supply gives way and the
+# RK817 restarts the handheld. Bit 3 alone, never the whole register.
+L=$B/px2/patches/linux/9-px2-rk817-discharge-limit.patch
+grep -q '^+	{ RK817_PMIC_BAT_DISCHRG, RK817_BAT_DIS_ILIM_EN, 0 },$' $L &&
+	grep -q '^+#define RK817_PMIC_BAT_DISCHRG		0xec$' $L &&
+	grep -q '^+#define RK817_BAT_DIS_ILIM_EN		BIT(3)$' $L &&
+	ok "the RK817's limit on the battery's current is off from the kernel's first settings" ||
+	bad "$L no longer clears bit 3 of the RK817's 0xEC: a load over 3 A restarts the handheld"
+for d in px2 g350; do
+	grep -q '^BR2_LINUX_KERNEL_PATCH="$(BR2_EXTERNAL_PX2_PATH)/board/px2/patches/linux"$' \
+		plastron/buildroot/configs/${d}_defconfig &&
+		ok "the $d kernel has it too" || bad "${d}_defconfig no longer builds with board/px2/patches/linux"
+done
+
 # 2. The boot card's SDR104 tuning in fewer steps than the driver's 360, in
 # the tree each device boots, as the Pixel 2's has had since 2026-10-23
 # (282 ms down to 136-141): with 360 the R36S-V21's took 144 to 273 ms of

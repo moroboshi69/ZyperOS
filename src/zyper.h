@@ -7,7 +7,7 @@
  * rig gives him and at any size (src/zyperhead.c), and his whole body from
  * the side, Try It's hero (src/zyperbody.c). Both make cells of a few colors
  * and nothing else: plain C with no SDL, so the tools hold them to their
- * rules and to tools/zyperdef.py, the definition, cell for cell.
+ * rules and to design/tools/zyperdef.py, the definition, cell for cell.
  * src/zyperdraw.c draws the cells. */
 
 #include <stdbool.h>
@@ -28,9 +28,9 @@ extern const uint32_t zy_rgb[ZY_COLORS];
 /* ---- his head -----------------------------------------------------------------
  *
  * The R36S video's method, which I picked for every place he is (the pixel
- * Zyper lab, 2026-12-05): tools/zyperdef.py's shapes put on a grid of square
+ * Zyper lab, 2026-12-05): design/tools/zyperdef.py's shapes put on a grid of square
  * cells, n across the video's frame, his resting extent and 6 units round it
- * (ZS_VW, 248.9 units). The rest is told at tools/zyperdef.py's cells(),
+ * (ZS_VW, 248.9 units). The rest is told at design/tools/zyperdef.py's cells(),
  * which this is, in C.
  *
  * A pose as the cells show it. The rig's poses move by small steps (a tilt
@@ -42,9 +42,12 @@ typedef struct {
 	int  tongue;    /* eighths out: 8 out, 0 in, and the mouth shuts as it goes */
 	int  tdx;       /* the tongue moved sideways, units */
 	int  ears;      /* degrees each ear tip swings out about its fold */
-	bool asleep;    /* the mouth shut, whatever the tongue (the charging screen) */
+	bool asleep;    /* the mouth shut, a small smile, whatever the tongue (the
+	                 * charging screen) */
+	bool worried;   /* the shut mouth's two ends a cell down, not up: a failure,
+	                 * a wrong PIN, low battery */
 	bool squash;    /* a hop's landing: ZS_SQUASH of his height about his chin */
-	bool shut;      /* the eyes */
+	bool shut;      /* the eyes, an arch each */
 	bool pant;      /* the tongue a cell lower */
 	bool outline;   /* a cell of ZY_OUT round him */
 } zy_look;
@@ -111,11 +114,14 @@ void zy_outline(uint8_t *c, int w, int h, int stride);
 #define ZY_BODY_COLS 48
 #define ZY_BODY_ROWS 42
 #define ZY_BODY_CELL 3.2f
+/* How far the ground goes by in one walking step (2 of phase), cells: a
+ * ground at that pace stays under his paws */
+#define ZY_WALK_CELLS 12
 
 enum { ZY_BODY_STAND, ZY_BODY_WALK, ZY_BODY_RUN, ZY_BODY_CRAWL };
 
 typedef struct {
-	float    phase;      /* his legs' beat */
+	float    phase;      /* his legs' beat: 2 is a whole step of all four */
 	int      gait;       /* ZY_BODY_STAND, _WALK, _RUN, _CRAWL (lying, his legs
 	                      * paddling) */
 	bool     air;        /* in a jump or a hop */
@@ -130,7 +136,7 @@ typedef struct {
 	float    sleep;      /* dozing off, 0 to 1: lying, his head going down onto
 	                      * his paws, his tail laid back */
 	bool     curled;     /* asleep, curled up: a round loaf, his tail tucked */
-	bool     shut;       /* his eyes, a dash each */
+	bool     shut;       /* his eye, a bowl: its two ends a cell up */
 	float    breath;     /* asleep: 0 to 1 and back over zyper-sleep */
 	float    bow;        /* waking: the play bow, 0 to 1 */
 	float    yawn;       /* ...his mouth open wide, 0 to 1 */

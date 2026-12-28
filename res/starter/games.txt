@@ -1,0 +1,47 @@
+# The free games a new card comes with (docs/building.md, "Starter games").
+# One line each, fields split by |:
+#   game|folder in Roms/|file|bytes|sha256|author|license|source|notice
+# and under it the game's clip, recorded from the game itself:
+#   video|folder in Roms/|file|bytes|sha256
+# A clip has no sound. A game that has none says why instead:
+#   noclip|folder in Roms/|file|reason
+# The notice is a file of res/starter/licenses: who made the game, its license's
+# whole text and, where the license asks for it, the source of this exact
+# version. It goes on the card as Licenses/Free Games/<notice>.
+# To take a game out, one line, which leaves the rest of the list as it is:
+#   off|folder in Roms/|file|reason
+# A new card then has neither the game nor its clip, cover or notice. A card
+# that has it keeps it, with its saves.
+# mk/starter.sh lays them out from vendor/starter, each held to its sum;
+# plastron puts them in the empty second system slot of a card image, and a
+# card's first start copies them out (zyperos.init). The card gets this file as
+# .userdata/shared/starter.txt, which is how the launcher knows them
+# (src/starter.h). A card that already runs ZyperOS never gets them.
+game|Game Boy Advance|Skyland.gba|26942808|6cc1fa296dc10f64cceb2f5e81032cbce94a4bc8daf053a8bb712af4f52dbd39|Evan Bowman|MPL-2.0|https://github.com/evanbowman/skyland-beta|Skyland.txt
+video|Game Boy Advance|Skyland.mp4|528485|fde5ce7ae19b7164c8bbccdbc80ba998bae38689018853399f6b8dd80801a1f8
+game|NES|Annalog.nes|393232|4f485e6583b3543ec6976c618c0bcfccd2a164ed7018cf92ff8c0f27b507061d|Matthew D. Steele|GPL-3.0|https://github.com/mdsteele/annalog|Annalog.txt
+video|NES|Annalog.mp4|640628|47a5eebad1089d34c842f876962ce7b2ec5757e61b3ab8b7505969b7e0ec7056
+game|NES|GunTneR.nes|24592|cc9341a2362096b3df77ff5d4c651e92cdd4b328f55920124ef008c402719cdc|Langel Bookbinder (LoBlast)|CC-BY-SA-4.0|https://github.com/langel/guntner|GunTneR.txt
+video|NES|GunTneR.mp4|1250529|9b212e3aaf06b40147bd5be2b54460558519da1453cf41220b228d2dcdc8c361
+game|NES|Super Tilt Bro.nes|524304|847155bb712e474f71554174c9d9ed402bf651b13ff1e4afc9a42ec69cd03d8d|sgadrat|WTFPL|https://github.com/sgadrat/super-tilt-bro|Super Tilt Bro.txt
+video|NES|Super Tilt Bro.mp4|645008|d500772d6756d6f30be69ce52a0ce13c8c636dd01e5fae5004fcb1bea49b319a
+game|NES|Witch n' Wiz.nes|65552|5ff6c6c633683e43966c24205747a7526bbaa11f5bb0174ef7f33abc20411e16|Matt Hughson|MIT|https://github.com/mhughson/mbh-A53-witchnwiz|Witch n' Wiz.txt
+video|NES|Witch n' Wiz.mp4|573647|cca60eadbde56d6c9a40558dc70d88bffd9b2fc64abd03ec8b116c570387eb69
+game|SNES|Fetch.sfc|1572864|fffcf4d256965bbc9542527769f3c25511796e6bb94d9f71f9c22c32670e0c59|Tarik Caramanico|GPL-3.0, CC-BY-4.0|https://github.com/tarikbc/ZyperOS/tree/main/games/fetch|Fetch.txt
+video|SNES|Fetch.mp4|1233611|8300331ae2d50bcde588d8bc70ffc1a4058ee5167c63d08e1fb2a853294f3fdd
+game|Genesis|Dragon's Castle.md|175708|c44c1d349ac7835b9a410ef3f58e9800897726c72be646208cf62dc9c8e0b975|Sik|Zlib|https://github.com/sikthehedgehog/dragon|Dragon's Castle.txt
+video|Genesis|Dragon's Castle.mp4|1760226|254ed32518d59f90706fff005d215844b5d182f0f1e4540c7ef9312b0410e88c
+game|Genesis|Miniplanets.md|524288|e8aee1b9fedca87b638a7624709d7f6e1a2aff8a5222083346d1cd63963acbe7|Sik|Zlib|https://github.com/sikthehedgehog/miniplanets|Miniplanets.txt
+video|Genesis|Miniplanets.mp4|1221044|c34753706f26165a1e176ea3fa2399320b74be2ff578f82850d6f21f5b486bd7
+game|Game Boy Color|Tobu Tobu Girl Deluxe.gbc|262144|0a0e8018dbbc8d7f8cd99f05e7cdc7b4cc9e358ecfe9377ebfb2291a84c6e310|Simon Larsen|MIT, CC-BY-4.0|https://github.com/SimonLarsen/tobutobugirl-dx|Tobu Tobu Girl Deluxe.txt
+video|Game Boy Color|Tobu Tobu Girl Deluxe.mp4|739995|a81cb23b2ea10f3708ddb6866d48e300e2a7b392d74176a0ad2854b1052aee23
+game|Game Boy Color|uCity.gbc|131072|9422ee2ca7b7ea1d46b58b2a429fff3f354dfd3e732dee1e7ae6220f148ce6e0|SkyLyrac|GPL-3.0, CC-BY-SA-4.0|https://codeberg.org/SkyLyrac/ucity|uCity.txt
+video|Game Boy Color|uCity.mp4|1710006|32b0a26d5f6393319886c17d4c53806f278af763b6a2b083f9377ff61907142f
+game|Game Boy|Big2Small.gb|65536|59c096333f93c12c8eb25a5fcffa2be15001abcd5d20b9a82c2bc2dae7e625b2|Matthew D. Steele|GPL-3.0|https://github.com/mdsteele/big2small|Big2Small.txt
+video|Game Boy|Big2Small.mp4|898275|520f470b432d406a78ef8e8ee3c11541efd46e594ef6cd06d72fb1bad4e1113a
+game|Game Boy|Libbet and the Magic Floor.gb|32768|3607412031c8287cf878299ce96e581e85b852dde703806343b95576fa3ff1a9|Damian Yerrick|Zlib|https://github.com/pinobatch/libbet|Libbet and the Magic Floor.txt
+video|Game Boy|Libbet and the Magic Floor.mp4|328782|7e26f50346970a686992227368f3a3777cf43205281cac869b64af3524b44074
+game|Game Boy|Rhythm Land.gb|131072|820b4e543bc1afb80b66be81aca64f429e97c8c0f4b5377350353788381ab160|Sinusoid Studios|MIT, GPL-3.0|https://github.com/sinusoid-studios/rhythm-land|Rhythm Land.txt
+video|Game Boy|Rhythm Land.mp4|2019586|2fcdbed97aba6d2e37e803f3537f8f004bdeed6d7b16fad7883ea9d3104b19e9
+game|Doom|freedoom1.wad|28795076|7323bcc168c5a45ff10749b339960e98314740a734c30d4b9f3337001f9e703d|the Freedoom project|BSD-3-Clause|https://github.com/freedoom/freedoom|freedoom1.txt
+video|Doom|freedoom1.mp4|3371689|1fd571f4bfcd527a7cb7552bdc791b17ab9512c1759161de009355917df06cbb

@@ -10,6 +10,11 @@ window, as check-ingame-colors runs it, on the README's demonstration card,
 with a Diatom of the check's own on the resident's socket (src/resident.c):
 a game a power-off left running, so the start goes straight back into it
 with the menu up, its RUN line kept. Then:
+  - as every handheld in config/handhelds, a Game Boy game: RUN says the
+    panel's lit height, panel_h_um= its profile's screen.active_h_mm in
+    micrometres, which Diatom draws the launcher's units over the game
+    with (src/canvasfit.h: the R36S's image runs on an R36S Plus, the
+    Brick's on a Brick Pro, and the panel alone does not say its glass);
   - as every handheld in config/handhelds whose profile has a left stick
     (the R36S and the Smart Pro; desk's `stick l` answered), a Game Boy
     game (a system whose
@@ -24,7 +29,8 @@ with the menu up, its RUN line kept. Then:
   - as the R36S, an N64 game (its games read the stick): no row, and RUN
     says no lstick;
   - as every other handheld (the Pixel 2 and the Brick), which have no left
-    stick: no row, and RUN says no lstick;
+    stick: no row, but RUN says lstick=dpad too, as a USB controller's stick
+    is the d-pad there (src/lstick.h);
   - as the R36S, a card whose handheld turned the old MENU > System row Off
     (lstick.dpad off in the device's database): RUN says no lstick, and
     Right on the row keeps This Game's On (lstick.GB.<file> on), which only
@@ -46,6 +52,7 @@ import argparse
 import importlib.machinery
 import importlib.util
 import os
+import re
 import shutil
 import socket
 import sqlite3
@@ -216,6 +223,14 @@ def controls(w):
     return w.rows() if ok else []
 
 
+def lit_um(device):
+    """The handheld's lit height in micrometres, as its profile writes it
+    (src/device/<id>_profile.c's screen.active_h_mm)"""
+    text = (ROOT / 'src' / 'device' / f'{device}_profile.c').read_text(encoding='utf-8')
+    m = re.search(r'\.active_h_mm\s*=\s*([0-9]+(?:\.[0-9]+)?)f?\b', text)
+    return round(float(m.group(1)) * 1000) if m else None
+
+
 def left_stick(s):
     """Whether the handheld the launcher runs as has a left stick, as its
     profile says (desk's `stick l` is answered where it has one, as
@@ -238,11 +253,12 @@ def game_walk(binary, desk, tmp, base, device):
             return
         here = left_stick(s)
         run = s.diatom.run()
-        if here:
-            check('lstick=dpad' in run, f'{name}: RUN says lstick=dpad, On as it ships ({sorted(run)})')
-        else:
-            check(not any(k.startswith('lstick') for k in run),
-                  f'{name}: no left stick, RUN says no lstick ({sorted(run)})')
+        um = lit_um(device)
+        check(um is not None and f'panel_h_um={um}' in run,
+              f'{name}: RUN says its glass, panel_h_um={um} '
+              f'({sorted(k for k in run if k.startswith("panel"))})')
+        # With no left stick of its own too: a USB controller's is the d-pad
+        check('lstick=dpad' in run, f'{name}: RUN says lstick=dpad, On as it ships ({sorted(run)})')
         w = s.walk
         rows = controls(w)
         if not here:
@@ -336,12 +352,7 @@ def system_walk(binary, desk, tmp, base, device):
     name = f'{device}, MENU > System'
     try:
         w = s.walk
-        ok = w.up() and w.step('menu', None) and dw.until(lambda: w.state().get('screen', '') != '')
-        for _ in range(8):
-            if w.at('System'):
-                break
-            w.step('r1', None)
-        rows = w.rows(most=24) if ok and w.at('System') else []
+        rows = w.rows(most=24) if w.up('systems') and w.leaves('menu') and w.tab('System') else []
         check('Hotkeys' in rows and 'Power Button' in rows,
               f'{name}: the System tab, its Hotkeys and Power Button ({rows})')
         check(rows and ROW not in rows, f'{name}: no {ROW} row there')

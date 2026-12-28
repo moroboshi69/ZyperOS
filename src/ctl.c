@@ -67,14 +67,15 @@ bool ctl_parse(const char *line, ctl_cmd *c, char *err, size_t en)
 	if (!strcmp(f, "open")) c->verb = CTL_OPEN;
 	else if (!strcmp(f, "quit")) c->verb = CTL_QUIT;
 	else if (!strcmp(f, "status")) c->verb = CTL_STATUS;
-	else { say(err, en, "no command '%.40s' (open, quit, status)", f); return false; }
+	else if (!strcmp(f, "menu-select")) c->verb = CTL_MENU_SELECT;
+	else { say(err, en, "no command '%.40s' (open, quit, status, menu-select)", f); return false; }
 
 	while ((f = strtok_r(NULL, "\t", &save))) {
 		char *eq = strchr(f, '=');
 		const char *v;
 
 		if (c->verb != CTL_OPEN) {
-			say(err, en, "%s takes nothing more", c->verb == CTL_QUIT ? "quit" : "status");
+			say(err, en, "%s takes nothing more", c->verb == CTL_QUIT ? "quit" : c->verb == CTL_STATUS ? "status" : "menu-select");
 			return false;
 		}
 		if (!eq) { say(err, en, "'%.40s' is not a key=value field", f); return false; }
@@ -137,6 +138,21 @@ bool ctl_path_split(const char *roms, const char *path, char *folder, size_t fn,
 	}
 	snprintf(folder, fn, "%.*s", (int)(slash - rest), rest);
 	snprintf(file, filen, "%s", slash + 1);
+	return true;
+}
+
+bool ctl_path_app(const char *apps, const char *path, char *id, size_t n)
+{
+	size_t al = strlen(apps), k;
+	const char *rest;
+
+	if (strncmp(path, apps, al) != 0 || path[al] != '/') return false;
+	rest = path + al + 1;
+	k = strcspn(rest, "/");
+	if (k == 0 || k >= n) return false;
+	if (rest[k] && strcmp(rest + k, "/") != 0 && strcmp(rest + k, "/app.zyper") != 0) return false;
+	memcpy(id, rest, k);
+	id[k] = '\0';
 	return true;
 }
 
@@ -376,7 +392,7 @@ static void port_file(const char *dir, char *out, size_t n)
 	snprintf(out, n, "%s/%s", dir, CTL_PORT_NAME);
 }
 
-bool ctl_menu_write(const char *dir, const char *word, const char *mark)
+bool ctl_menu_write(const char *dir, const char *word)
 {
 	char p[CTL_PATH], tmp[CTL_PATH + 8];
 	FILE *f;
@@ -387,26 +403,10 @@ bool ctl_menu_write(const char *dir, const char *word, const char *mark)
 	snprintf(p, sizeof p, "%s/%s", dir, CTL_MENU_NAME);
 	snprintf(tmp, sizeof tmp, "%s.tmp", p);
 	if (!(f = fopen(tmp, "w"))) return false;
-	ok = fprintf(f, "%s\n%s\n", word, mark ? mark : "") > 0;
+	ok = fprintf(f, "%s\n", word) > 0;
 	if (fclose(f) != 0) ok = false;
 	if (!ok || rename(tmp, p) != 0) { unlink(tmp); return false; }
 	return true;
-}
-
-bool ctl_menu_mark_read(const char *dir, char *out, size_t n)
-{
-	char p[CTL_PATH], first[64];
-	FILE *f;
-	bool ok;
-
-	if (!n) return false;
-	out[0] = '\0';
-	snprintf(p, sizeof p, "%s/%s", dir, CTL_MENU_NAME);
-	if (!(f = fopen(p, "r"))) return false;
-	ok = fgets(first, (int)sizeof first, f) != NULL && fgets(out, (int)n, f) != NULL;
-	fclose(f);
-	out[strcspn(out, "\r\n")] = '\0';
-	return ok;
 }
 
 bool ctl_menu_read(const char *dir, char *out, size_t n)

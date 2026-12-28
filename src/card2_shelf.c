@@ -1,17 +1,23 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* See card2_shelf.h. */
+#include "card2io.h"
 #include "card2_shelf.h"
 
 #include "card2.h"
 #include "card2lib.h"
 #include "confirmq.h"
 #include "db.h"
+#include "dlq.h"
 #include "ds/glyph.h"
-#include "ds/pop.h"
+#include "hometoast.h"
 #include "esmedia.h"
+#include "gamern_screen.h"
 #include "i18n.h"
+#include "macfiles.h"
 #include "panel.h"
+#include "pathat.h"
 #include "place.h"
+#include "shelf_draw.h"
 #include "shelfbuild.h"
 #include "storage.h"
 #include "taskhold.h"
@@ -22,14 +28,19 @@
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
+#include <sys/statvfs.h>
+#include <unistd.h>
 
 /* What a listing is for, which says what its end says */
 typedef enum {
 	J_ASK,      /* a card not seen: the question, with its count */
+	J_FIRST,    /* in at the start, a power-off's game waiting for it: that
+	             * game's shelf alone, then all of them (J_READY) */
 	J_READY,    /* in at the start: "Second card ready: 9 games joined" */
 	J_BACK,     /* in again, used before: "Second card back: its games are in" */
 	J_QUIET,    /* Use for Games turned on in Storage, which said so */
 	J_REREAD,   /* after a Rescan: joined again only if it moved */
+	J_VERIFY,   /* behind a kept listing shown at the start: nothing said, joined again only if it moved */
 } job_why;
 
 /* The listing's thread: one at a time */
@@ -37,11 +48,15 @@ static struct {
 	SDL_Thread  *t;
 	bool         on;          /* begun and not yet taken */
 	SDL_atomic_t done;
+	SDL_atomic_t found;       /* games so far */
+	int          of;          /* and how many the last read of this card found, 0 for not known */
 	job_why      why;
 	char         serial[40];
 	char         root[LIB_PATH];
+	char         tag[16], file[LIB_PATH];   /* J_FIRST's game */
 	card2_listing got;
 	bool         recheck;     /* the state moved while it ran */
+	bool         lib_changed; /* the shelves changed after this read began (main thread only) */
 } g_job;
 
 /* The library's listing: the card whose games are on the shelves, by its
@@ -51,14 +66,17 @@ static card2_lib g_st;        /* its card's serial, out, the slot empty since th
 #define g_lib_serial g_st.serial
 #define g_out g_st.out
 static bool g_seen;           /* a second card's games joined since the start */
-static bool g_started, g_reread;
-static unsigned g_gen_seen, g_use_seen;
+static bool g_begun, g_stepped, g_reread;
+static bool g_verify;         /* a kept listing is on the shelves: the card is to be read behind it */
+static bool g_rest;           /* g_lib is J_FIRST's one shelf: the others are not read yet */
+static bool g_went_back;      /* the start went back into the game a power-off left */
+static unsigned g_gen_seen, g_use_seen, g_joins;
 static unsigned g_busy_since;
 static bool g_posed_busy;
 
-/* The question, waiting for its pass */
+/* The question, waiting for its pass, then up */
 static struct {
-	bool due;
+	bool due, up;
 	char serial[40];
 	card2_listing got;
 } g_ask;
@@ -66,6 +84,12 @@ static struct {
 static bool mounted(const card2_state *st)
 {
 	return st->state == CARD2_MOUNTED && st->serial[0];
+}
+
+static void job_seen(int games, void *unused)
+{
+	(void)unused;
+	SDL_AtomicSet(&g_job.found, games);
 }
 
 static int job_run(void *unused)
@@ -76,10 +100,17 @@ static int job_run(void *unused)
 	(void)unused;
 	snprintf(path, sizeof path, "%s/systems.cfg", P_ROOT);
 	if (s && cfg_load_systems(path, s)) {
+		if (g_job.why == J_FIRST) {
+			int k = 0;
+
+			while (k < s->count && strcmp(s->systems[k].tag, g_job.tag)) k++;
+			if (k < s->count) s->systems[0] = s->systems[k];
+			s->count = k < s->count;
+		}
 		/* Each system's folder as the system card's shelf reads it, where
 		 * a game the second card has too is looked for */
 		shelf_folders_apply(s);
-		card2_listing_read(s, P_ROMS, g_job.root, &g_job.got);
+		card2_listing_read_seen(s, P_ROMS, g_job.root, &g_job.got, job_seen, NULL);
 		/* A card from EmulationStation's family names its games in its
 		 * gamelist.xml: those names into the library under the card's own
 		 * folders, before the join titles them, as a start does for the
@@ -92,6 +123,20 @@ static int job_run(void *unused)
 		}
 	}
 	free(s);
+#ifdef ZYPEROS_DESK
+	/* The walk can hold the first finished read before it is published. */
+	static bool gated;
+	const char *gate = getenv("ZYPEROS_CARD2_READ_GATE");
+	if (!gated && gate && *gate) {
+		gated = true;
+		fprintf(stderr, "card2: read waiting for the walk\n");
+		FILE *f = fopen(gate, "r");
+		if (f) {
+			(void)fgetc(f);
+			fclose(f);
+		}
+	}
+#endif
 	SDL_AtomicSet(&g_job.done, 1);
 	return 0;
 }
@@ -105,8 +150,19 @@ static void job_start(job_why why, const card2_state *st)
 	memset(&g_job.got, 0, sizeof g_job.got);
 	g_job.why = why;
 	g_job.recheck = false;
+	g_verify = false;
+	g_job.lib_changed = false;
 	snprintf(g_job.serial, sizeof g_job.serial, "%s", st->serial);
 	card2_games_root(card2_mount_path(), g_job.root, sizeof g_job.root);
+	SDL_AtomicSet(&g_job.found, 0);
+	/* For the empty home's bar, which is up only with none of its games in;
+	 * not over one shelf of the card */
+	g_job.of = 0;
+	if (!g_lib_serial[0] && why != J_FIRST) {
+		char path[LIB_PATH];
+
+		if (card2_keep_path(P_USERDATA, path, sizeof path)) g_job.of = card2_keep_games(path, st->serial);
+	}
 	SDL_AtomicSet(&g_job.done, 0);
 	g_job.on = true;
 	g_job.t = SDL_CreateThread(job_run, "zyperos-card2", NULL);
@@ -123,12 +179,6 @@ static void let_go(void)
 		SDL_WaitThread(g_job.t, NULL);
 		g_job.t = NULL;
 	}
-}
-
-static void say(int mark, const char *text)
-{
-	ds_pop_say(mark, text, plat_now_ms());
-	redraw_now();
 }
 
 void card2_unread_text(const card2_listing *l, char *out, size_t n)
@@ -173,25 +223,201 @@ static void say_joined(const char *fact, const card2_listing *l)
 	char text[768];
 
 	card2_facts_text(fact, l, card2_put_in_take(&g_st), text, sizeof text);
-	say(UI_GLYPH_CARD, text);
+	hometoast_say(TOASTART_SD, l && l->unread_n > 0 ? TOAST_WARNING : TOAST_PLAIN, text, false);
+}
+
+/* The second card's folders known by their systems (lib_folder_home): an
+ * EmulationStation folder there ("gba") is its system's, for its covers'
+ * collection and its ScreenScraper system, as the system card's are */
+static void folders_also(app *a)
+{
+	lib_folder_also(NULL, NULL);
+	for (int i = 0; i < g_lib.count; i++)
+		for (int k = 0; k < a->sys.count; k++)
+			if (!strcmp(a->sys.systems[k].tag, g_lib.shelves[i].tag))
+				lib_folder_also(a->sys.systems[k].home, g_lib.shelves[i].folder);
+}
+
+/* A card whose games join the library is one ZyperOS uses: Spotlight's and
+ * fseventsd's marks at its top (src/macfiles.h), so a Mac it goes into next
+ * writes no index or log on it; on my R36S's stock card Spotlight's index
+ * went onto clusters its damaged records called free, and the kernel then
+ * refused the card. Never on a card whose games are not used: one kept for
+ * another system is only read (DESIGN.md 11.77). A Mac's index already on
+ * it stays: deleting it on a card whose records are wrong would free
+ * clusters a game still holds. */
+static void mark_card(void)
+{
+	int root = at_root(card2_mount_path()), made;
+
+	if (root < 0) return;
+	made = macfiles_mark(root);
+	close(root);
+	if (made > 0) fprintf(stderr, "card2: %d mark(s) against a Mac's index and log made at its top\n", made);
+}
+
+/* The key of the card `st`, for this ZyperOS and its systems file
+ * (src/card2lib.h, the listing kept for the next start) */
+static bool keep_key(const card2_state *st, card2_keep_key *k)
+{
+	char path[CFG_STR * 2];
+
+	snprintf(path, sizeof path, "%s/systems.cfg", P_ROOT);
+	return card2_keep_key_of(st, path, ZYPEROS_VERSION, k);
+}
+
+/* The kept listing's file. Its bytes are made here, where the listing is,
+ * and written on a thread of their own: the system card takes its time over
+ * them. Only when the file does not say it already (`key` and `digest`, once
+ * it is `known` what it says), so a start that finds the card as it was
+ * writes nothing. */
+static struct {
+	SDL_Thread    *t;
+	SDL_atomic_t   done;
+	bool           on, due, ok, known;
+	void          *bytes;
+	size_t         len;
+	char           path[LIB_PATH];
+	card2_keep_key key;
+	uint64_t       digest;
+} g_keep;
+
+static int keep_run(void *unused)
+{
+	(void)unused;
+	g_keep.ok = card2_keep_put(g_keep.path, g_keep.bytes, g_keep.len);
+	SDL_AtomicSet(&g_keep.done, 1);
+	return 0;
+}
+
+static void keep_step(void)
+{
+	const card2_state *st = card2_now();
+	card2_keep_key k;
+	uint64_t digest;
+
+	if (g_keep.on) {
+		if (!SDL_AtomicGet(&g_keep.done)) return;
+		if (g_keep.t) SDL_WaitThread(g_keep.t, NULL);
+		g_keep.t = NULL;
+		g_keep.on = false;
+		free(g_keep.bytes);
+		g_keep.bytes = NULL;
+		if (!g_keep.ok) {
+			/* The system card is full or read only: the next start reads
+			 * the second card first, as one with nothing kept does */
+			g_keep.known = false;
+			fprintf(stderr, "card2: its listing could not be kept for the next start\n");
+		}
+	}
+	if (!g_keep.due) return;
+	g_keep.due = false;
+	/* Its games out, off, or only one shelf of them read: what was kept
+	 * stays for a start with that card in; its key is what says whether it
+	 * is this one's */
+	if (!g_lib_serial[0] || g_out || g_rest || !mounted(st) || strcmp(st->serial, g_lib_serial) ||
+	    !keep_key(st, &k) || !card2_keep_path(P_USERDATA, g_keep.path, sizeof g_keep.path))
+		return;
+	if (g_lib.unread_n) {
+		/* The next start is to say what the card could not read */
+		card2_keep_drop(g_keep.path);
+		g_keep.known = false;
+		return;
+	}
+	digest = card2_listing_digest(&g_lib);
+	if (g_keep.known && digest == g_keep.digest && card2_keep_key_same(&k, &g_keep.key)) return;
+	if (!(g_keep.bytes = card2_keep_pack(&k, &g_lib, &g_keep.len))) return;
+	g_keep.key = k;
+	g_keep.digest = digest;
+	g_keep.known = true;
+	SDL_AtomicSet(&g_keep.done, 0);
+	g_keep.on = true;
+	g_keep.t = SDL_CreateThread(keep_run, "zyperos-keep2", NULL);
+	if (!g_keep.t) keep_run(NULL);
+}
+
+/* What the library holds of the card, kept for the next start */
+static void keep_lib(void)
+{
+	g_keep.due = true;
+	keep_step();
 }
 
 /* The library's listing replaced by `got` (emptied), and the shelves built
  * again with its games; NULL for none, its games leaving */
-static void hold(app *a, card2_listing *got, const char *serial)
+static void hold_listing(app *a, card2_listing *got, const char *serial, bool kept)
 {
+	if (g_job.on) g_job.lib_changed = true;
+	g_joins++;
 	card2_lib_hold(NULL);
 	card2_listing_free(&g_lib);
 	g_lib_serial[0] = '\0';
 	g_out = false;
+	g_rest = false;
 	if (got) {
 		g_lib = *got;
 		memset(got, 0, sizeof *got);
 		snprintf(g_lib_serial, sizeof g_lib_serial, "%s", serial);
 		card2_lib_hold(&g_lib);
 		g_seen = true;
+		/* a listing from the file waits for nothing of the card: marked
+		 * as it is read (card2_shelf_step) */
+		if (!kept) mark_card();
 	}
+	if (!kept) keep_lib();
+	/* after the shelves: a system of the second card's alone has its
+	 * shelf from then on */
 	shelves_card2_rebuild(a);
+	folders_also(a);
+}
+
+static void hold(app *a, card2_listing *got, const char *serial)
+{
+	hold_listing(a, got, serial, false);
+}
+
+/* The card's games joined at the start, read or kept: the game a power-off
+ * left, or the start's place, and "Second card ready" */
+static void ready_joined(app *a, int n)
+{
+	char line[160];
+
+	/* The game a power-off left, when it was on this card: back into
+	 * it now, as the start would have (main.c launches it). Before the
+	 * place: the game's shelf is where a resume leaves the home */
+	if (playing_restore_joined(a)) {
+		a->resume_menu = true;
+	} else if (!g_went_back && place_restore_pending(a)) {
+		/* The start's place, when its shelf is the second card's own */
+		home_reset(&a->home, a->sys_cursor, a->sys.count, plat_now_ms());
+		a->tint = a->sys.systems[a->sys_cursor].accent;
+	}
+	snprintf(line, sizeof line, TN(S_CARD2_POP_READY, n), n);
+	say_joined(line, &g_lib);
+}
+
+/* At the start, the listing the last one kept of this very card: its games on
+ * the shelves at once, and the card read again behind them (J_VERIFY) by the
+ * passes after the first frame. False when there is none to use. */
+static bool ready_kept(app *a, const card2_state *st)
+{
+	card2_keep_key k;
+	card2_listing got;
+	char path[LIB_PATH];
+	unsigned t0 = plat_now_ms();
+
+	if (!keep_key(st, &k) || !card2_keep_path(P_USERDATA, path, sizeof path) ||
+	    !card2_keep_load(path, &k, &got))
+		return false;
+	fprintf(stderr, "card2: %d games kept from the last start with %s, loaded in %u ms: on the shelves, "
+	        "the card read again behind them\n", got.games, st->serial, plat_now_ms() - t0);
+	g_keep.key = k;
+	g_keep.digest = card2_listing_digest(&got);
+	g_keep.known = true;
+	hold_listing(a, &got, st->serial, true);
+	ready_joined(a, g_lib.games);
+	g_verify = true;
+	return true;
 }
 
 static void state_moved(app *a);
@@ -202,9 +428,8 @@ static void pictures_again(app *a);
 static void job_take(app *a)
 {
 	const card2_state *st = card2_now();
-	char line[160];
 	bool recheck = g_job.recheck;
-	int n;
+	int n, at;
 
 	if (!g_job.on || !SDL_AtomicGet(&g_job.done)) return;
 	if (g_job.t) SDL_WaitThread(g_job.t, NULL);
@@ -216,6 +441,21 @@ static void job_take(app *a)
 		fprintf(stderr, "card2: the card left while it was read: its games are not joined\n");
 		card2_listing_free(&g_job.got);
 		state_moved(a);
+		return;
+	}
+	/* The read and the shelf edit have separate owners. A read begun before
+	 * Delete Game, Rename or unhide may contain the old files, even when its
+	 * digest differs from the shelf's. Only a read begun after the edit can
+	 * replace the shelf, including when the card is back or being rescanned. */
+	if (g_job.why != J_ASK && card2_use(db_dev(), st->serial) != CARD2_USE_ON) {
+		card2_listing_free(&g_job.got);
+		return;
+	}
+	if (g_job.lib_changed) {
+		fprintf(stderr, "card2: the shelf changed during the read: reading again\n");
+		card2_listing_free(&g_job.got);
+		job_start(g_job.why, st);
+		g_job.recheck = recheck;
 		return;
 	}
 	n = g_job.got.games;
@@ -235,33 +475,53 @@ static void job_take(app *a)
 		    card2_listing_digest(&g_lib) == card2_listing_digest(&g_job.got)) {
 			card2_listing_free(&g_job.got);
 			g_out = false;
+			keep_lib();
 			pictures_again(a);
 		} else {
 			hold(a, &g_job.got, g_job.serial);
 		}
 		if (g_job.why == J_BACK) say_joined(T(S_CARD2_POP_BACK), &g_lib);
 		break;
+	case J_FIRST:
+		/* The game a power-off left, when it was on this card: back into
+		 * it before the rest of the card is read, which the pass after
+		 * the game does. Not among them, or the player moved: the rest
+		 * now, whose join says what became of the record */
+		if (!card2_listing_game(&g_job.got, g_job.tag, g_job.file, &at)) {
+			card2_listing_free(&g_job.got);
+			job_start(J_READY, st);
+			g_job.recheck = recheck;
+			return;
+		}
+		/* One shelf of the card: not a listing to keep for the next start */
+		hold_listing(a, &g_job.got, g_job.serial, true);
+		g_rest = true;
+		g_went_back = a->resume_menu = playing_restore_joined(a);
+		break;
 	case J_READY:
 		hold(a, &g_job.got, g_job.serial);
-		/* The game a power-off left, when it was on this card: back into
-		 * it now, as the start would have (main.c launches it). Before the
-		 * place: the game's shelf is where a resume leaves the home */
-		if (playing_restore_joined(a)) {
-			a->resume_menu = true;
-		} else if (place_restore_pending(a)) {
-			/* The start's place, when its shelf is the second card's own */
-			home_reset(&a->home, a->sys_cursor, a->sys.count, plat_now_ms());
-			a->tint = a->sys.systems[a->sys_cursor].accent;
-		}
-		snprintf(line, sizeof line, TN(S_CARD2_POP_READY, n), n);
-		say_joined(line, &g_lib);
+		ready_joined(a, n);
 		break;
 	case J_QUIET:
 		hold(a, &g_job.got, g_job.serial);
 		break;
+	case J_VERIFY:
+		/* The kept listing, read again: nothing seen when it is the card
+		 * as it is; its games as they are now when they moved meanwhile */
+		if (g_lib_serial[0] && !strcmp(g_lib_serial, g_job.serial) && !g_out &&
+		    card2_listing_digest(&g_lib) == card2_listing_digest(&g_job.got)) {
+			card2_listing_free(&g_job.got);
+		} else {
+			fprintf(stderr, "card2: the kept listing differs from the card: its games as read now\n");
+			hold(a, &g_job.got, g_job.serial);
+			/* "Second card ready" was said before the card was read */
+			if (g_lib.unread_n) say_joined(NULL, &g_lib);
+		}
+		break;
 	}
 	{
-		static const char *const WHY[] = { "the question asked", "ready", "back", "joined", "read again" };
+		static const char *const WHY[] = { "the question asked", "the shelf of the game left", "ready", "back",
+		                                   "joined", "read again", "the kept listing checked" };
 
 		fprintf(stderr, "card2: %s, %d games on the shelves\n", WHY[g_job.why], g_lib.games);
 	}
@@ -273,6 +533,13 @@ static void state_moved(app *a)
 {
 	const card2_state *st = card2_now();
 
+	/* A change of capitals cut on this card, now it is in (src/card2io.h) */
+	/* ...and its games whose rows wait for it (gamern_ask.h), before it is
+	 * listed */
+	if (mounted(st)) {
+		card2io_recase_run();
+		games_moved_finish(NULL);
+	}
 	for (;;) {
 		card2_do d = card2_decide(&g_st, st, mounted(st) ? card2_use(db_dev(), st->serial) : CARD2_USE_UNASKED);
 
@@ -300,7 +567,8 @@ static void state_moved(app *a)
 			fprintf(stderr, "card2: the card is out (state %d): its %d games grey\n", (int)st->state,
 			        g_lib.games);
 			pictures_again(a);
-			say(UI_GLYPH_CARD_OUT, T(S_CARD2_POP_OUT));
+			hometoast_show(&(notice){ .head = T(S_CARD2_POP_OUT), .art = TOASTART_SD, .gray = true,
+			                          .whole = true }, NULL, NULL, 0);
 			return;
 		case CARD2_DO_DROP:
 			fprintf(stderr, "card2: another card (%s): the last one's games leave\n", st->serial);
@@ -310,7 +578,11 @@ static void state_moved(app *a)
 			/* asked once: not again while its question waits for its pass */
 			if (!(g_ask.due && !strcmp(g_ask.serial, st->serial))) job_start(J_ASK, st);
 			return;
-		case CARD2_DO_READY: job_start(J_READY, st); return;
+		case CARD2_DO_READY:
+			if (ready_kept(a, st)) return;
+			job_start(playing_waits(g_job.tag, sizeof g_job.tag, g_job.file, sizeof g_job.file)
+			          ? J_FIRST : J_READY, st);
+			return;
 		case CARD2_DO_BACK:  job_start(J_BACK, st); return;
 		case CARD2_DO_JOIN:  job_start(J_QUIET, st); return;
 		case CARD2_DO_NOTHING:
@@ -343,29 +615,12 @@ static void use_moved(app *a)
 	}
 }
 
-/* The card's size as Storage heads its page: "256 GB" for a card of a
- * size sold, else to a tenth */
-static void size_text(unsigned long long bytes, char *out, size_t n)
-{
-	unsigned long long sold = st_nominal(bytes);
-	char num[32];
-
-	if (sold != bytes || bytes % 1000000000ull == 0) {
-		snprintf(num, sizeof num, "%llu", sold / 1000000000ull);
-	} else {
-		unsigned long long tenths = bytes / 100000000ull + (bytes % 100000000ull >= 50000000ull);
-
-		snprintf(num, sizeof num, "%llu%s%llu", tenths / 10, T(S_MENU_DECIMAL_POINT), tenths % 10);
-	}
-	snprintf(out, n, T(S_SYSMENU_SIZE_GB), num);
-}
-
 void card2_ask_text(unsigned long long bytes, const char *kind, int count, const char *shown,
                     char *out, size_t n)
 {
 	char size[48], games[160];
 
-	size_text(bytes, size, sizeof size);
+	sys_menu_card_size(st_nominal(bytes), size, sizeof size);
 	if (shown && shown[0]) snprintf(games, sizeof games, TN(S_CARD2_ASK_GAMES, count), count, shown);
 	else snprintf(games, sizeof games, TN(S_CARD2_ASK_GAMES_TOP, count), count);
 	/* Its words in the question's, which the panel wraps where it may:
@@ -396,7 +651,9 @@ static void ask(app *a)
 		return;
 	}
 	ask_text(st, &g_ask.got, text, sizeof text);
+	g_ask.up = true;
 	answer = confirm_ask_ex(a, CQ_CARD2_ASK, text, NULL, NULL, NULL);
+	g_ask.up = false;
 	if (answer == CQ_RIGHT) {
 		int n = g_ask.got.games;
 
@@ -429,16 +686,63 @@ static bool offered(void)
 	return known == 1;
 }
 
-void card2_shelf_step(app *a)
+/* The card's state followed from here on, once */
+static void begin(void)
 {
+	if (g_begun) return;
+	g_begun = true;
+	card2_on_let_go(let_go);
+	card2_watch();
+	g_use_seen = card2_use_changes();
+	card2_follow();
+	g_gen_seen = card2_gen();
+}
+
+void card2_shelf_first(app *a)
+{
+	const card2_state *st;
+
+	if (!offered()) return;
+	begin();
+	st = card2_now();
+	if (!own_games(a) && mounted(st) && card2_use(db_dev(), st->serial) == CARD2_USE_ON) ready_kept(a, st);
+}
+
+card2_coming card2_shelf_coming(void)
+{
+	const card2_state *st = card2_now();
+
+	if (!offered() || g_lib_serial[0]) return CARD2_COMING_NONE;
+	switch (st->state) {
+	case CARD2_NONE:     return card2_alive() ? CARD2_COMING_READING : CARD2_COMING_NONE;   /* its first look */
+	case CARD2_READING:  return card2_working(st) ? CARD2_COMING_READING : CARD2_COMING_NONE;
+	case CARD2_CHECKING: return card2_working(st) ? CARD2_COMING_CHECKING : CARD2_COMING_NONE;
+	case CARD2_MOUNTED:
+		/* its games being listed, or about to be by the first pass; or asked
+		 * about: the page behind the question stays as it is until the answer */
+		if (g_job.on || g_ask.up || (!g_stepped && mounted(st) && card2_use(db_dev(), st->serial) != CARD2_USE_OFF))
+			return CARD2_COMING_READING;
+		return CARD2_COMING_NONE;
+	default:             return CARD2_COMING_NONE;
+	}
+}
+
+int card2_shelf_found(int *of)
+{
+	*of = g_job.on ? g_job.of : 0;
+	return g_job.on ? SDL_AtomicGet(&g_job.found) : 0;
+}
+
+unsigned card2_shelf_joins(void) { return g_joins; }
+
+static void step(app *a, bool ask_now)
+{
+	static card2_coming was;
+
 	if (!offered() || !a->running) return;
-	if (!g_started) {
-		g_started = true;
-		card2_on_let_go(let_go);
-		card2_watch();
-		g_use_seen = card2_use_changes();
-		card2_follow();
-		g_gen_seen = card2_gen();
+	if (!g_stepped) {
+		begin();
+		g_stepped = true;
 		state_moved(a);
 	}
 	card2_follow();
@@ -458,7 +762,32 @@ void card2_shelf_step(app *a)
 		if (g_lib_serial[0] && !g_out && mounted(st) && !strcmp(st->serial, g_lib_serial))
 			job_start(J_REREAD, st);
 	}
-	if (g_ask.due && !g_job.on && a->running) ask(a);
+	/* The game a power-off left is over, or was not gone back into: the rest
+	 * of its card's games. Not beside the game's own start, which reads the
+	 * same card */
+	if (g_rest && !g_job.on && !a->resume_menu) {
+		const card2_state *st = card2_now();
+
+		if (!g_out && mounted(st) && !strcmp(st->serial, g_lib_serial)) job_start(J_READY, st);
+	}
+	/* The kept listing's card, read behind it: not beside the start of the
+	 * game a power-off left, as above */
+	if (g_verify && !g_job.on && !a->resume_menu) {
+		const card2_state *st = card2_now();
+
+		g_verify = false;
+		if (g_lib_serial[0] && !g_out && mounted(st) && !strcmp(st->serial, g_lib_serial)) {
+			mark_card();
+			job_start(J_VERIFY, st);
+		}
+	}
+	keep_step();
+	if (ask_now && g_ask.due && !g_job.on && a->running) ask(a);
+	/* What the empty home says of the card (card2_shelf_coming) */
+	if (card2_shelf_coming() != was) {
+		was = card2_shelf_coming();
+		redraw_now();
+	}
 	/* The card read, checked or repaired by cardslot while cardslot is
 	 * there to finish it (card2_working), or its games listed on our own
 	 * thread: Auto Off waits (src/taskhold.h). Said from here, the loop
@@ -468,6 +797,9 @@ void card2_shelf_step(app *a)
 	 * for ever */
 	if (g_job.on || card2_working(card2_now())) task_note(TASK_CARD2, plat_now_ms());
 }
+
+void card2_shelf_step(app *a) { step(a, true); }
+void card2_shelf_step_quiet(app *a) { step(a, false); }
 
 void card2_shelf_reread(void)
 {
@@ -488,29 +820,9 @@ bool card2_shelf_deny(const game_entry *g)
 	/* In its slot for the asked repair: nothing to put back */
 	if (g_st.repairing) return true;
 	snprintf(line, sizeof line, T(S_CARD2_POP_PUT_BACK), plat_slot2_name());
-	say(UI_GLYPH_CARD_OUT, line);
+	hometoast_show(&(notice){ .head = line, .art = TOASTART_SD, .gray = true, .quiet = true, .whole = true },
+	               NULL, NULL, 0);
 	return true;
-}
-
-void card2_grey_surface(SDL_Surface *s)
-{
-	if (!s || SDL_LockSurface(s) != 0) return;
-	for (int y = 0; y < s->h; y++) {
-		Uint8 *row = (Uint8 *)s->pixels + (size_t)y * s->pitch;
-
-		for (int x = 0; x < s->w; x++) {
-			Uint32 *px = (Uint32 *)(row + (size_t)x * s->format->BytesPerPixel), c;
-			Uint8 r, g, b, al, l;
-
-			if (s->format->BytesPerPixel != 4) break;
-			c = *px;
-			SDL_GetRGBA(c, s->format, &r, &g, &b, &al);
-			/* Rec. 601's weights, then at CARD2_GREY_LIGHT of its light */
-			l = (Uint8)((r * 77u + g * 150u + b * 29u) / 256u * CARD2_GREY_LIGHT / 100u);
-			*px = SDL_MapRGBA(s->format, l, l, l, al);
-		}
-	}
-	SDL_UnlockSurface(s);
 }
 
 /* The shelves' pictures made again, grey or not, as the card left or came
@@ -554,35 +866,108 @@ bool card2_shelf_seen(void)
 
 int card2_shelf_join(const system_cfg *sc, game_list *l)
 {
-	return g_lib_serial[0] ? card2_join(card2_listing_find(&g_lib, sc->tag), l) : 0;
+	return g_lib_serial[0] ? card2_join_all(&g_lib, sc->tag, l) : 0;
 }
 
 void card2_shelf_forget(const char *tag, const char *file)
 {
-	card2_shelf *sh = card2_listing_find(&g_lib, tag);
+	card2_shelf *sh;
 	int k;
 
-	if (!sh || (k = lib_find_entry(&sh->list, NULL, 0, file)) < 0) return;
+	if (!(sh = card2_listing_game(&g_lib, tag, file, &k))) return;
 	memmove(&sh->list.items[k], &sh->list.items[k + 1],
 	        (size_t)(sh->list.count - k - 1) * sizeof *sh->list.items);
 	sh->list.count--;
 	g_lib.games--;
+	if (g_job.on) g_job.lib_changed = true;
+	keep_lib();
 }
 
 bool card2_shelf_unhide(const char *tag, const char *file)
 {
-	return g_lib_serial[0] && card2_unhide(&g_lib, tag, file);
+	bool back = g_lib_serial[0] && card2_unhide(&g_lib, tag, file);
+
+	if (back) {
+		if (g_job.on) g_job.lib_changed = true;
+		keep_lib();
+	}
+	return back;
 }
 
 void card2_shelf_renamed(const char *tag, const char *file, const char *new_file,
                          const char *new_name)
 {
-	card2_shelf *sh = card2_listing_find(&g_lib, tag);
+	card2_shelf *sh;
 	int k;
 
-	if (!sh || (k = lib_find_entry(&sh->list, NULL, 0, file)) < 0) return;
+	if (!(sh = card2_listing_game(&g_lib, tag, file, &k))) return;
 	snprintf(sh->list.items[k].file, sizeof sh->list.items[k].file, "%s", new_file);
 	snprintf(sh->list.items[k].name, sizeof sh->list.items[k].name, "%s", new_name);
+	if (g_job.on) g_job.lib_changed = true;
+	keep_lib();
+}
+
+/* MENU > Downloads' part on the second card (src/dlcard2.h): the card
+ * whose games are on the shelves, followed as the run goes */
+static char g_dl_serial[sizeof g_lib_serial];
+static unsigned g_dl_room_at;
+static bool g_dl_room;
+
+/* Still that card, in its slot, mounted, with room above the downloads'
+ * floor (DLQ_FLOOR, looked at every DLQ_ROOM_MS as the queue looks at the
+ * system card's) */
+static bool dl_there(void)
+{
+	const card2_state *st;
+	unsigned now = plat_now_ms();
+
+	card2_follow();
+	st = card2_now();
+	if (!mounted(st) || strcmp(st->serial, g_dl_serial)) return false;
+	if (!g_dl_room_at || now - g_dl_room_at >= DLQ_ROOM_MS) {
+		struct statvfs v;
+		bool room;
+
+		g_dl_room_at = now | 1;
+		room = statvfs(st->mount[0] ? st->mount : card2_mount_path(), &v) != 0 ||
+		       (unsigned long long)v.f_bavail * v.f_frsize >= DLQ_FLOOR;
+		if (!room && g_dl_room) fprintf(stderr, "card2: below the downloads' floor: their part on it ends\n");
+		g_dl_room = room;
+	}
+	return g_dl_room;
+}
+
+bool card2_shelf_dl_in(void)
+{
+	const card2_state *st;
+
+	if (!offered() || !g_lib_serial[0] || g_rest) return false;
+	card2_follow();
+	st = card2_now();
+	if (!mounted(st) || strcmp(st->serial, g_lib_serial)) return false;
+	for (int i = 0; i < g_lib.count; i++)
+		if (g_lib.shelves[i].list.count > 0) return true;
+	return false;
+}
+
+bool card2_shelf_dl(dl_card2 *out)
+{
+	memset(out, 0, sizeof *out);
+	if (!card2_shelf_dl_in()) return false;
+	for (int i = 0; i < g_lib.count && out->n < LIB_SHELF_FOLDERS; i++) {
+		if (g_lib.shelves[i].list.count <= 0) continue;
+		snprintf(out->s[out->n].tag, sizeof out->s[out->n].tag, "%s", g_lib.shelves[i].tag);
+		snprintf(out->s[out->n].folder, sizeof out->s[out->n].folder, "%s", g_lib.shelves[i].folder);
+		out->n++;
+	}
+	if (!out->n) return false;
+	snprintf(out->root, sizeof out->root, "%s", g_lib.root);
+	snprintf(out->sys_roms, sizeof out->sys_roms, "%s", P_ROMS);
+	snprintf(g_dl_serial, sizeof g_dl_serial, "%s", g_lib_serial);
+	g_dl_room_at = 0;
+	g_dl_room = true;
+	out->there = dl_there;
+	return true;
 }
 
 const char *game_roms_root(const system_cfg *s, const game_entry *g)
@@ -593,7 +978,12 @@ const char *game_roms_root(const system_cfg *s, const game_entry *g)
 
 const char *game_folder(const system_cfg *s, const game_entry *g)
 {
-	return card2_game_folder(s->tag, s->folder, g && g->card);
+	return card2_game_folder(s, g && g->card, g ? g->sib : 0);
+}
+
+const char *game_system_folder(const system_cfg *s, const game_entry *g)
+{
+	return g && g->card ? s->folder : game_folder(s, g);
 }
 
 void card2_shelf_pose(bool seen, bool out, bool busy)

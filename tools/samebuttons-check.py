@@ -12,18 +12,21 @@ config/handhelds that desk mode runs (the Smart Pro is the Brick's board;
 its page is in check-i18n-shots). An SNES game runs, MENU opens the in-game
 menu:
 
-  - the Game tab has a Player 2 row (the SNES has no phone's Player 2: Same
-    Buttons alone gives it one, on every handheld);
+  - the Game tab has a Player 2 row, on every handheld;
   - Right on it turns Same Buttons on at once (the launcher says it, Diatom
     puts port 1 on port 0), Left turns it off;
-  - A opens the page, the cursor on the one in force (Off): Right moves to
-    Same Buttons, Right again goes round to Off (two choices, no phone),
-    Left back to Same Buttons; A takes it (Diatom says so); B goes back to
-    the menu on the Player 2 row;
+  - A opens the page, the cursor on the one in force (Off): Right goes along
+    every choice and round to Off, Left goes round the other way and back to
+    Same Buttons; A takes it (Diatom says so); B goes back to the menu on the
+    Player 2 row. The choices are Off and Same Buttons, and Phone where the
+    launcher offers it: on a core in src/p2.c's own list (SYSTEMS, read from
+    there) and on a handheld whose profile has .player2;
   - Continue: the pop-up over the game says "Player 2" over "Same Buttons";
   - MENU, Left on the row, Continue: the pop-up says "Player 2" over "Off";
   - MENU, Right (on again), Quit; the game again: the page opens on Off
-    (this play only), and Diatom has it off.
+    (this play only), and Diatom has it off;
+  - a Genesis game, whose core is not in that list: its page has Off and Same
+    Buttons alone, on every handheld, so a phone offered everywhere is seen.
 
 Each step reads the screen and focus (desk state) and the launcher's and
 Diatom's logs. Skips without SDL2 or a built launcher. The phone's side (it
@@ -34,6 +37,7 @@ import importlib.machinery
 import importlib.util
 import json
 import os
+import re
 import shutil
 import socket
 import subprocess
@@ -46,7 +50,11 @@ ROOT = Path(__file__).resolve().parents[1]
 BINARY = ROOT / 'build-native/zyperos'
 DIATOM = ROOT / 'diatom/build/desktop/diatom'
 STUB = ROOT / 'diatom/build/desktop/stubcore.so'
+# A system Same Buttons is offered on whose core no phone can play
+NO_PHONE = 'genesis_plus_gx'
 fails = []
+# Far beyond the slowest runner's answer: reached only when it never comes
+CEILING = 30
 
 
 def check(ok, what):
@@ -89,11 +97,26 @@ def handhelds():
     return ids()
 
 
+def phone_cores():
+    """The cores the launcher offers a phone on: src/p2.c's own list"""
+    src = (ROOT / 'src/p2.c').read_text()
+    body = re.search(r'p2_system SYSTEMS\[\] = \{(.*?)\n\};', src, re.S)
+    return re.findall(r'^\s*\{ "([^"]+)"', body.group(1), re.M) if body else []
+
+
+def phone_handheld(device):
+    """Whether the handheld has a phone's Player 2: its profile's .player2"""
+    m = re.search(r'\.player2\s*=\s*(true|false)\b', (ROOT / f'src/device/{device}_profile.c').read_text())
+    if not m:
+        sys.exit(f'check-samebuttons: src/device/{device}_profile.c says no .player2')
+    return m.group(1) == 'true'
+
+
 def count(path, text):
     return path.read_text(errors='replace').count(text) if path.exists() else 0
 
 
-def wait_count(path, text, n, timeout=15):
+def wait_count(path, text, n, timeout=CEILING):
     """Until `text` is in the log more than `n` times"""
     end = time.time() + timeout
     while time.time() < end:
@@ -103,13 +126,20 @@ def wait_count(path, text, n, timeout=15):
     return False
 
 
-def wait_state(sock, ok, timeout=10):
+def wait_state(sock, ok, timeout=CEILING):
     end = time.time() + timeout
     st = ask(sock, 'state')
     while not ok(st) and time.time() < end:
         time.sleep(0.05)
         st = ask(sock, 'state')
     return st
+
+
+def tap(sock, key):
+    """A press, and its let-go waited out: a press of a key still held is no
+    press (desk's `state`, `held`)"""
+    ask(sock, f'tap {key}')
+    wait_state(sock, lambda s: not s.get('held'))
 
 
 def open_game(ctl, path, core):
@@ -123,30 +153,50 @@ def open_game(ctl, path, core):
     return line
 
 
-def game_runs(ctl, dlog, game, core, device):
-    loads = count(dlog, 'retro_load_game')
+def game_runs(ctl, dlog, game, core, device, system='SNES'):
+    """The game opened, until Diatom reads keys: from its first frames on,
+    which it says, later than the display is the game's (`game` in desk's
+    `state`)"""
+    loads, warm = count(dlog, 'retro_load_game'), count(dlog, 'diatom: warmup ')
     open_game(ctl, game, core)
-    ok = wait_count(dlog, 'retro_load_game', loads)
-    check(ok, f'{device}: the SNES game runs on the stub core')
-    time.sleep(1.5)
+    ok = wait_count(dlog, 'retro_load_game', loads) and wait_count(dlog, 'diatom: warmup ', warm)
+    check(ok, f'{device}: the {system} game runs on the stub core')
     return ok
 
 
 def menu_to_row(sock, device, row='Player 2'):
     """MENU over the running game, then Down to `row`: true when the cursor
     is on it. The menu is open once the display is the launcher's again
-    (desk state's game false), so no press goes to the game instead"""
-    wait_state(sock, lambda s: s.get('game') is True, 15)
-    ask(sock, 'tap menu')
-    st = wait_state(sock, lambda s: s.get('game') is False and s.get('focus'), 15)
-    on = st.get('focus', '')
+    (desk state's game false) and the Game tab is drawn, so no press goes to
+    the game instead; each Down is waited for on the row it goes to"""
+    wait_state(sock, lambda s: s.get('game') is True)
+    # The display is the game's before Diatom goes on, and as it goes on it
+    # drops what was pressed until then: its frames say that it has
+    ask(sock, 'wait-frames 2')
+    tap(sock, 'menu')
+    st = wait_state(sock, lambda s: s.get('game') is False and s.get('screen') == 'Game' and s.get('focus'))
     for _ in range(16):
-        on = ask(sock, 'state').get('focus', '')
-        if on == row:
+        was = st.get('cursor')
+        if st.get('focus') == row:
             break
-        ask(sock, 'tap down')
-        time.sleep(0.25)
-    return on == row
+        tap(sock, 'down')
+        st = wait_state(sock, lambda s: s.get('cursor') != was)
+    # Not the row of the menu before, still in `state` while the game has it
+    return st.get('game') is False and st.get('screen') == 'Game' and st.get('focus') == row
+
+
+def walk_choices(sock, device, core, phone):
+    """On the page, the cursor on Off: Right along every choice and round to
+    Off, then Left round the other way to Same Buttons, where it ends"""
+    choices = ['Same Buttons'] + (['Phone'] if phone else []) + ['Off']
+    want = choices + choices[-2::-1]
+    walk = []
+    for key in ['right'] * len(choices) + ['left'] * (len(choices) - 1):
+        was = ask(sock, 'state').get('cursor')
+        tap(sock, key)
+        walk.append(wait_state(sock, lambda s: s.get('cursor') != was).get('focus', ''))
+    check(walk == want, f'{device}: on {core}, {"a phone too" if phone else "no phone"}: Right and Left go round '
+          f'{", ".join(want)}' + ('' if walk == want else f' (got {", ".join(walk)})'))
 
 
 def run(desk, tmp, device):
@@ -156,9 +206,12 @@ def run(desk, tmp, device):
     game = card / 'Roms/SNES/Same Buttons Test.sfc'
     game.parent.mkdir(parents=True, exist_ok=True)
     game.write_bytes(bytes(range(256)) * 256)
+    genesis = card / 'Roms/MD/Same Buttons Test.md'
+    genesis.parent.mkdir(parents=True, exist_ok=True)
+    genesis.write_bytes(bytes(range(256)) * 256)
     cores = tmp / device / 'cores'
     cores.mkdir()
-    for core in ('snes9x2010', 'snes9x'):
+    for core in ('snes9x2010', 'snes9x', NO_PHONE):
         shutil.copy(STUB, cores / f'{core}_libretro.so')
     for d in ('Saves', 'Bios'):
         (card / d).mkdir(exist_ok=True)
@@ -170,13 +223,22 @@ def run(desk, tmp, device):
     ctl = Path(tempfile.gettempdir()) / f'zsb-{os.getpid()}-{device}-ctl'
     ctl.mkdir(mode=0o700)
     env = desk.card_env(card, None)
-    env.update(ZYPEROS_DIATOM_SOCKET=str(dsock), ZYPEROS_DESK_FB=str(fb), DIATOM_DESKFB=str(fb),
+    # A pid file of its own: the launcher ends the Diatom that file names
+    # before it starts another, and /tmp/diatom.pid may name another check's
+    pidfile = tmp / device / 'diatom.pid'
+    env.update(ZYPEROS_DIATOM_SOCKET=str(dsock), ZYPEROS_DIATOM_PIDFILE=str(pidfile),
+               ZYPEROS_DESK_FB=str(fb), DIATOM_DESKFB=str(fb),
                DIATOM_SURFACE=f'{w}x{h}', SDL_AUDIODRIVER='dummy')
     dlog_path, llog_path = tmp / device / 'diatom.log', tmp / device / 'launcher.log'
     dlog = open(dlog_path, 'w')
     dp = subprocess.Popen([str(DIATOM), '--socket', str(dsock), '--cores', str(cores),
                            '--save', str(card / 'Saves'), '--system', str(card / 'Bios')],
                           env=dict(env, SDL_VIDEODRIVER='dummy'), stdout=dlog, stderr=subprocess.STDOUT)
+    pidfile.write_text(f'{dp.pid}\n')      # as launch.sh notes it
+    # Diatom is up before the launcher, as on a handheld: desk mode has no
+    # /proc to see one still starting in, so an open that comes before it
+    # listens has the launcher start its own, and this log says nothing
+    check(wait_count(dlog_path, 'proto: listening on', 0, 30), f'{device}: Diatom is up')
     flags = tmp / device / 'flags'
     flags.mkdir()
     env.update(SDL_VIDEODRIVER='dummy', ZYPEROS_DESK_FORCE='1', ZYPEROS_DESK_SOCK=str(sock),
@@ -189,10 +251,10 @@ def run(desk, tmp, device):
     said_on = 'player 2: said over the game: Player 2 / Same Buttons'
     said_off = 'player 2: said over the game: Player 2 / Off'
     try:
-        end = time.time() + 30
+        end = time.time() + CEILING
         while time.time() < end and not sock.exists() and p.poll() is None:
             time.sleep(0.05)
-        wait_state(sock, lambda s: s.get('screen'), 30)
+        wait_state(sock, lambda s: s.get('screen'))
         if not game_runs(ctl, dlog_path, game, 'snes9x2010', device):
             return
         check(menu_to_row(sock, device), f'{device}: an SNES game\'s Game tab has the Player 2 row')
@@ -200,68 +262,71 @@ def run(desk, tmp, device):
         # Right and Left on the row: Same Buttons on and off at once
         n_on, n_off, d_on, d_off = (count(llog_path, on_l), count(llog_path, off_l),
                                     count(dlog_path, on_d), count(dlog_path, off_d))
-        ask(sock, 'tap right')
+        tap(sock, 'right')
         check(wait_count(llog_path, on_l, n_on) and wait_count(dlog_path, on_d, d_on),
               f'{device}: Right on the row turns Same Buttons on, port 1 on port 0')
-        ask(sock, 'tap left')
+        tap(sock, 'left')
         check(wait_count(llog_path, off_l, n_off) and wait_count(dlog_path, off_d, d_off),
               f'{device}: Left turns it off')
 
         # The page: the choices at its top, the cursor on the one in force
-        ask(sock, 'tap a')
+        tap(sock, 'a')
         st = wait_state(sock, lambda s: s.get('screen') == 'Player 2' and s.get('focus'))
         check(st.get('screen') == 'Player 2' and st.get('focus') == 'Off',
               f'{device}: A opens the page on Off, the one in force (on "{st.get("focus")}")')
-        walk = []
-        for key in ('right', 'right', 'left'):
-            ask(sock, f'tap {key}')
-            time.sleep(0.2)
-            walk.append(ask(sock, 'state').get('focus', ''))
-        check(walk == ['Same Buttons', 'Off', 'Same Buttons'],
-              f'{device}: Right, Right, Left: Same Buttons, round to Off (no phone here), Same Buttons '
-              f'({walk})')
+        walk_choices(sock, device, 'snes9x2010', phone_handheld(device) and 'snes9x2010' in phone_cores())
         n_on, d_on = count(llog_path, on_l), count(dlog_path, on_d)
-        ask(sock, 'tap a')
+        tap(sock, 'a')
         check(wait_count(llog_path, on_l, n_on) and wait_count(dlog_path, on_d, d_on),
               f'{device}: A takes Same Buttons, at once')
-        ask(sock, 'tap b')
+        tap(sock, 'b')
         st = wait_state(sock, lambda s: s.get('screen') != 'Player 2' and s.get('focus') == 'Player 2')
         check(st.get('focus') == 'Player 2', f'{device}: B goes back to the menu on the Player 2 row')
 
         # Continue: the pop-up
         n = count(llog_path, said_on)
-        ask(sock, 'tap b')
+        tap(sock, 'b')
         check(wait_count(llog_path, said_on, n),
               f'{device}: as the game goes on, the pop-up says Player 2 over Same Buttons')
-        time.sleep(1.0)
         n_off, n = count(llog_path, off_l), count(llog_path, said_off)
         check(menu_to_row(sock, device), f'{device}: MENU, the Player 2 row again')
-        ask(sock, 'tap left')
+        tap(sock, 'left')
         check(wait_count(llog_path, off_l, n_off), f'{device}: Left turns it off')
-        ask(sock, 'tap b')
+        tap(sock, 'b')
         check(wait_count(llog_path, said_off, n),
               f'{device}: as the game goes on, the pop-up says Player 2 over Off')
-        time.sleep(1.0)
 
         # This play only: on, Quit, the game again, off
         n_on = count(llog_path, on_l)
         check(menu_to_row(sock, device), f'{device}: MENU, the Player 2 row once more')
-        ask(sock, 'tap right')
+        tap(sock, 'right')
         check(wait_count(llog_path, on_l, n_on), f'{device}: Right turns it on before Quit')
-        ask(sock, 'tap x')
-        st = wait_state(sock, lambda s: s.get('screen') in ('games', 'systems'), 15)
+        tap(sock, 'x')
+        st = wait_state(sock, lambda s: s.get('screen') in ('games', 'systems'))
         check(st.get('screen') in ('games', 'systems'), f'{device}: X quits the game')
         if not game_runs(ctl, dlog_path, game, 'snes9x2010', device):
             return
         check(menu_to_row(sock, device), f'{device}: the game again, its Player 2 row')
-        ask(sock, 'tap a')
+        tap(sock, 'a')
         st = wait_state(sock, lambda s: s.get('screen') == 'Player 2' and s.get('focus'))
         check(st.get('focus') == 'Off',
               f'{device}: the page opens on Off: Same Buttons was this play\'s alone (on "{st.get("focus")}")')
-        ask(sock, 'tap b')
+        tap(sock, 'b')
         wait_state(sock, lambda s: s.get('screen') != 'Player 2')
-        ask(sock, 'tap x')
-        wait_state(sock, lambda s: s.get('screen') in ('games', 'systems'), 15)
+        tap(sock, 'x')
+        wait_state(sock, lambda s: s.get('screen') in ('games', 'systems'))
+
+        # A core with no phone's Player 2, on the same handheld
+        if not game_runs(ctl, dlog_path, genesis, NO_PHONE, device, 'Genesis'):
+            return
+        check(menu_to_row(sock, device), f'{device}: a Genesis game\'s Game tab has the Player 2 row')
+        tap(sock, 'a')
+        wait_state(sock, lambda s: s.get('screen') == 'Player 2' and s.get('focus'))
+        walk_choices(sock, device, NO_PHONE, False)
+        tap(sock, 'b')
+        wait_state(sock, lambda s: s.get('screen') != 'Player 2')
+        tap(sock, 'x')
+        wait_state(sock, lambda s: s.get('screen') in ('games', 'systems'))
     finally:
         if p.poll() is None:
             ask(sock, 'quit')
@@ -287,6 +352,9 @@ def main():
     if not BINARY.is_file() or not DIATOM.is_file() or not STUB.is_file():
         print('check-samebuttons: skipped, no build-native/zyperos or Diatom\'s desktop build and stub')
         return 0
+    cores = phone_cores()
+    check('snes9x2010' in cores and NO_PHONE not in cores,
+          f'src/p2.c offers a phone on snes9x2010 and not on {NO_PHONE} ({", ".join(cores) or "no list found"})')
     desk = desk_module()
     tmp = Path(tempfile.mkdtemp(prefix='zyperos-samebuttons-'))
     try:

@@ -7,6 +7,7 @@
 #include "ds/flex.h"     /* the list's room, laid out by rules */
 
 #include "design.h"
+#include "keyrepeat.h"   /* repeat_paced: a held list's glide */
 #include "platform.h"
 #include "theme.h"
 #include "ui.h"
@@ -162,6 +163,13 @@ static unsigned now_since(unsigned now, unsigned t)
 	return now >= t ? now - t : 0;
 }
 
+/* How far into its glide the list is at `now`, as at the one pace: a move
+ * made on a quicker repeat glides as much quicker (repeat_paced) */
+static unsigned sp_since(const sp_motion *m, unsigned now)
+{
+	return repeat_paced(now_since(now, m->t0), m->every);
+}
+
 static float glide(float from, float to, unsigned t)
 {
 	float k = t >= DS_MS_QUICK ? 1.0f : ds_out((float)t / DS_MS_QUICK);
@@ -202,15 +210,17 @@ static void follow(const sp_page *p, sp_motion *m, unsigned now)
 		m->fill_from = m->fill_to = y;
 		m->top_from = m->top_to = top;
 		m->t0 = 0;
+		m->every = 0;
 		m->sel_at = now;
 	} else {
-		unsigned t = now_since(now, m->t0);
+		unsigned t = sp_since(m, now);
 
 		m->fill_from = glide(m->fill_from, m->fill_to, t);
 		m->top_from = glide(m->top_from, m->top_to, t);
 		m->fill_to = y;
 		m->top_to = top;
 		m->t0 = now;
+		m->every = p->every;
 		if (m->sel != p->sel) m->sel_at = now;
 	}
 	m->sel = p->sel;
@@ -219,7 +229,7 @@ static void follow(const sp_page *p, sp_motion *m, unsigned now)
 
 bool sp_moving(const sp_motion *m, unsigned now)
 {
-	return m->ready && now_since(now, m->t0) < DS_MS_QUICK;
+	return m->ready && sp_since(m, now) < DS_MS_QUICK;
 }
 
 /* ---- the bar --------------------------------------------------------------- */
@@ -628,7 +638,7 @@ void sp_draw(SDL_Renderer *r, const sp_page *p, sp_motion *m, unsigned now)
 		bool had = SDL_RenderIsClipEnabled(r);
 
 		follow(p, m, now);
-		t = (float)now_since(now, m->t0);
+		t = (float)sp_since(m, now);
 		fill = glide(m->fill_from, m->fill_to, (unsigned)t);
 		top = glide(m->top_from, m->top_to, (unsigned)t);
 		if (had) SDL_RenderGetClipRect(r, &was);
@@ -679,14 +689,23 @@ void sp_draw(SDL_Renderer *r, const sp_page *p, sp_motion *m, unsigned now)
 		if (m->top_to + wh < list_h(p) - 0.5f)
 			more_mark(r, ly + (int)((moving ? wh - SP_RULE_H : last) + 0.5f) + 6, false, UI_TEXT_DIM);
 		/* The list's order and the button that changes it, on the more
-		 * mark's line at the right, clear of the line under it: X's glyph,
-		 * then the order it is now (DESIGN.md 11.32) */
+		 * mark's line at the right, clear of the line under it: Y's glyph,
+		 * then the order it is now (DESIGN.md 11.32). Its capitals start 3
+		 * under the window, whose last row's fill can end at its very foot */
 		if (p->sort_label) {
-			int cy = ly + (int)(wh + 0.5f) + SP_FOOT_ROW / 2, gs = SP_FOOT_ROW, tw = ui_text_width(fs, p->sort_label);
-			int gw = ui_button_width("X", gs);
+			int cy = ly + (int)(wh + 0.5f) + 3 + ui_cap_height(fs) / 2, gs = SP_FOOT_ROW, tw = ui_text_width(fs, p->sort_label);
+			int gw = ui_button_width("Y", gs);
 
 			ui_text(r, fs, p->sort_label, SP_X1, ui_cap_y(fs, cy), 1, UI_TEXT_DIM);
-			ui_button(r, "X", SP_X1 - tw - 10 - gw / 2, cy, gs, UI_BUTTON_PLAIN);
+			ui_button(r, "Y", SP_X1 - tw - 10 - gw / 2, cy, gs, UI_BUTTON_PLAIN);
+			/* and X at the line's left, on a row that has details: the
+			 * more mark between the two, whatever an order's words take */
+			if (p->more_label) {
+				int xw = ui_button_width("X", gs);
+
+				ui_button(r, "X", SP_X0 + xw / 2, cy, gs, UI_BUTTON_PLAIN);
+				ui_text(r, fs, p->more_label, SP_X0 + xw + 10, ui_cap_y(fs, cy), -1, UI_TEXT_DIM);
+			}
 		}
 		caption_draw(r, p->rows[p->sel].caption, SP_CAP_Y);
 	}

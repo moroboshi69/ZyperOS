@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "../src/device/rk3326_ddr.h"
 #include "../src/hwreport.h"
 
 static int fails, checks;
@@ -38,10 +39,10 @@ int main(void)
 	strcpy(f.inputs[0], "brick-pad");
 	strcpy(f.inputs[1], "axp2202-pek");
 	strcpy(f.gpu_kernel, "PVR_K: 301: Read BVNC 22.102.54.38");
-	strcpy(f.gpu_user, "PowerVR Rogue GE8300, OpenGL ES 3.2 build 1.11@5516664");
+	strcpy(f.gpu_user, "PowerVR Rogue GE8300, OpenGL ES 3.2 build 1.19@6345021");
 	strcpy(f.wifi, "xr829");
-	f.closed_present = 13;
-	f.closed_total = 13;
+	f.closed_present = 14;
+	f.closed_total = 14;
 	strcpy(f.boot_times, "0.61 init\n0.72 closed\n\n1.43 card\n");
 	strcpy(f.leds, "2: sunxi_led0r sunxi_led0g");
 	strcpy(f.motor_rail, "axp2202-bldo3, 3300000 uV, enabled");
@@ -51,9 +52,9 @@ int main(void)
 	           "  Panel: jd9168, with TrimUI's waits\n"
 	           "  Inputs: brick-pad, axp2202-pek\n"
 	           "  GPU driver: PVR_K: 301: Read BVNC 22.102.54.38\n"
-	           "  Graphics: PowerVR Rogue GE8300, OpenGL ES 3.2 build 1.11@5516664\n"
+	           "  Graphics: PowerVR Rogue GE8300, OpenGL ES 3.2 build 1.19@6345021\n"
 	           "  Wi-Fi: xr829\n"
-	           "  Closed files: 13 of 13\n"
+	           "  Closed files: 14 of 14\n"
 	           "  LEDs: 2: sunxi_led0r sunxi_led0g\n"
 	           "  Motor rail: axp2202-bldo3, 3300000 uV, enabled\n"
 	           "Boot times:\n"
@@ -132,6 +133,47 @@ int main(void)
 		                "lz4), priority 100\n"
 		                "Boot times:\n  -\n"),
 		   "the report: the memory line after Wi-Fi, where it was read");
+
+		/* The memory's rate: at its one step; left by a driver that could
+		 * not move it; a DDR of several steps slowed on purpose; and no
+		 * driver, where no file says the rate */
+		hw_memory_rate_from("528000000\n", "528000000\n", "performance\n", f.memory_rate, sizeof f.memory_rate);
+		ck(!strcmp(f.memory_rate, "528 MHz (steps 528, performance)"), "memory rate: at its one step");
+		hwreport_build(&f, out, sizeof out);
+		ck(strstr(out, "priority 100\n  Memory rate: 528 MHz (steps 528, performance)\nBoot times:") != NULL,
+		   "the report: the rate's line after the memory's");
+		hw_memory_rate_from("333000000\n", "528000000\n", "userspace\n", mem, sizeof mem);
+		ck(!strcmp(mem, "333 MHz, NOT at its top step, 528 MHz (steps 528, userspace)"),
+		   "memory rate: a driver that did not move it says so");
+		hw_memory_rate_from("328000000\n", "328000000 666000000 786000000 \n", "performance\n", mem, sizeof mem);
+		ck(!strcmp(mem, "328 MHz, NOT at its top step, 786 MHz (steps 328 666 786, performance)"),
+		   "memory rate: every step it has");
+		hw_memory_rate_from("", "", "", mem, sizeof mem);
+		ck(!strcmp(mem, "as the loader set it, no driver moves it"), "memory rate: no driver says so");
+		hw_memory_rate_from("528000000", "528000000", "performance", line, 12);
+		ck(strlen(line) == 11, "memory rate: a line longer than its buffer is cut there");
+	}
+	/* The RK3326's memory type (src/device/rk3326_ddr.h), from registers read
+	 * on handhelds */
+	{
+		char t[96];
+
+		rk3326_ddr_from(0xCAA0, 0x30000001, 0, t, sizeof t);
+		ck(!strcmp(t, "LPDDR3 (OS_REG2 0x0000CAA0, OS_REG3 0x30000001)"), "memory type: LPDDR3");
+		rk3326_ddr_from(0x6281, 0x30000001, 0xC000, t, sizeof t);
+		ck(!strcmp(t, "DDR3 (OS_REG2 0x00006281, OS_REG3 0x30000001), PX30S"), "memory type: DDR3, on a PX30S");
+		rk3326_ddr_from(0xE000, 0x20001000, 0, t, sizeof t);
+		ck(!strncmp(t, "LPDDR4 (", 8), "memory type: no high bits before version 3");
+		rk3326_ddr_from(0x0, 0x30001000, 0, t, sizeof t);
+		ck(!strncmp(t, "unknown (", 9), "memory type: one it has no name for");
+		rk3326_ddr_from(0, 0, 0, t, sizeof t);
+		ck(!t[0], "memory type: a loader that left nothing says nothing");
+		memset(&f, 0, sizeof f);
+		f.closed_total = -1;
+		strcpy(f.memory_type, "LPDDR3");
+		strcpy(f.memory, "975 MB");
+		hwreport_build(&f, out, sizeof out);
+		ck(strstr(out, "  Memory type: LPDDR3\n  Memory: 975 MB\n") != NULL, "the report: the memory type where it was read");
 	}
 #ifdef ZYPEROS_KIT_BUILD
 	/* A test kit's report (src/kit.h; make check-kitbuild builds this with

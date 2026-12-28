@@ -27,6 +27,11 @@ static const dev_default SHARED[] = {
 	/* pcsx_rearmed's frameskip on "auto": Diatom drives it with a hint
 	 * (diatom/src/env.c), and its "auto" skips a frame reported as about to
 	 * underrun, which Diatom says only of frames fast forward will not show.
+	 * Upstream's "auto" also dropped pictures with no frame marked, down to
+	 * 30 or 20 a second at 1x; mk/patches/pcsx_rearmed-frameskip-auto.patch
+	 * ends that. At 1x it still differs from "disabled" in one thing: a
+	 * picture the GPU thread has not finished at the vblank is shown at the
+	 * next, and the game does not wait for it.
 	 * The PlayStation's fast forward is not yet measured on the Pixel 2. */
 	{ "coreopt..pcsx_rearmed_frameskip_type", "auto" },
 	/* PicoDrive's, for the Sega CD and 32X, the same way: not yet measured
@@ -46,6 +51,13 @@ static const dev_default SHARED[] = {
 	{ "coreopt..mgba_frameskip",            "auto" },
 	{ "coreopt..snes9x_2010_frameskip",     "auto" },
 	{ "coreopt..genesis_plus_gx_frameskip", "auto" },
+	/* Genesis Plus GX Beehive with a Sega CD disc: no backup RAM cartridge,
+	 * as PicoDrive has none unless asked. The core's own default is one of
+	 * 512 KB that all games share, Saves/4Mbit_cart.brm: a save a game put
+	 * there would not be in the game's own save, nor on PicoDrive. Disabled
+	 * is no cartridge at all by mk/patches/genesis_plus_gx_beehive-no-cart.patch.
+	 * Stock Genesis Plus GX has the same option and plays no discs here. */
+	{ "coreopt..genesis_plus_gx_cart_size", "disabled" },
 	/* gpSP, the GBA shelf's second core, the same way: its "auto" skips a
 	 * frame its audio buffer status callback says is about to underrun
 	 * (libretro/libretro.c at the commit mk/build-small-cores.sh builds),
@@ -100,6 +112,20 @@ static const dev_default SHARED[] = {
 	 * Fighter 2 on the GKD Pixel 2, 2026-11-20). Said here so no later
 	 * default turns it on; ZyperOS offers no row for it. */
 	{ "coreopt.SATURN.yabasanshiro_rbg_use_compute_shader", "disabled" },
+	/* FreeJ2ME-Plus, J2ME's core: no LCD backlight color. The core's own
+	 * default is Green (backlightColor = 1 in src/libretro/freej2me_libretro.c
+	 * at the commit mk/build-freej2me.sh builds), a monochrome phone's lit
+	 * screen, and it lays that color over the whole picture whenever a game
+	 * turns the backlight on: Tower Bloxx and Diamond Rush, color games,
+	 * came out all green on an R36H with 1.1.2-rc.2. The Java side's own
+	 * default is Disabled; a monochrome game's player can pick a color in
+	 * Core Settings. */
+	{ "coreopt.J2ME.freej2me_backlightcolor", "Disabled" },
+	/* The PSP draws up to 60 pictures a second, as before Frame Rate had a
+	 * row. Auto and 30 are the player's to pick in Core Settings: Auto, the
+	 * core's own default (mk/patches/ppsspp-frame-rate.patch), changes a
+	 * game's rate while it is played. */
+	{ "coreopt.PSP.ppsspp_frame_rate", "60" },
 	{ NULL, NULL },
 };
 
@@ -148,6 +174,31 @@ bool coreopt_add(coreopt *set, int *n, int max, const char *key, const char *val
 	memcpy(set[*n].tag, tag, tl + 1);
 	(*n)++;
 	return true;
+}
+
+typedef struct { coreopt *set; int *n, max, lost; } reading;
+
+/* A row of the player's. Refused whole, not stored short: half a key=value
+ * pair is still a valid-looking one, and it would be sent to a core as
+ * though someone meant it. */
+static bool read_row(const char *key, const char *value, void *ctx)
+{
+	reading *r = ctx;
+
+	if (*r->n >= r->max) r->lost++;
+	else if (!coreopt_add(r->set, r->n, r->max, key, value) && strchr(key + strlen(PREFIX), '.'))
+		fprintf(stderr, "coreopts: entry too long, ignoring: %.40s\n", key);
+	return true;
+}
+
+int coreopts_read(db *lib, coreopt *set, int *n, int max)
+{
+	reading r = { set, n, max, 0 };
+
+	db_each_prefix(lib, PREFIX, read_row, &r);
+	if (r.lost)
+		fprintf(stderr, "coreopts: no room for %d of the options set in Core Settings, %d are sent\n", r.lost, max);
+	return r.lost;
 }
 
 /* As the library's ORDER BY key: "coreopt.<tag>.<option>", byte by byte,
@@ -239,6 +290,35 @@ bool coreopt_at_default(const char *zyperos, const char *core, const char *value
 	return d && value && !strcmp(value, d);
 }
 
+/* "coreopt.<tag>.<opt>" into `out`: false for no tag, no option or no room */
+static bool own_key(const char *tag, const char *opt, char *out, size_t n)
+{
+	if (!tag || !tag[0] || !opt || !opt[0]) return false;
+	return snprintf(out, n, PREFIX "%s.%s", tag, opt) < (int)n;
+}
+
+int coreopts_own(db *lib, const char *tag, const char *const *opts, int n)
+{
+	char key[192];
+	int i, own = 0;
+
+	if (!lib) return 0;
+	for (i = 0; i < n; i++)
+		if (own_key(tag, opts[i], key, sizeof key) && db_has(lib, key)) own++;
+	return own;
+}
+
+int coreopts_reset(db *lib, const char *tag, const char *const *opts, int n)
+{
+	char key[192];
+	int i, gone = 0;
+
+	if (!lib) return 0;
+	for (i = 0; i < n; i++)
+		if (own_key(tag, opts[i], key, sizeof key) && db_has(lib, key) && db_del(lib, key)) gone++;
+	return gone;
+}
+
 /* `t`'s rows taken out of `lib` where they still hold the value `t` gives */
 static void take_out(db *lib, const dev_default *t)
 {
@@ -256,4 +336,159 @@ bool coreopts_migrate(db *lib)
 	take_out(lib, dev_coreopts_pixel2);
 	db_set_str(lib, COREOPTS_MIGRATED_KEY, "1");
 	return true;
+}
+
+/* ---- with no game running ------------------------------------------------- */
+
+/* A kept list of a core's options is at most this long: COREOPTS_PICKS names
+ * of COREOPTS_KEY, a line each */
+#define KEYS_MAX (COREOPTS_PICKS * COREOPTS_KEY)
+
+bool coreopts_keys_note(db *lib, const char *core, const char *const *opts, int n)
+{
+	char key[160], *list;
+	size_t at = 0;
+	int i;
+	bool ok;
+
+	if (!lib || !core || !core[0] || n <= 0 ||
+	    snprintf(key, sizeof key, COREOPTS_KEYS_KEY "%s", core) >= (int)sizeof key)
+		return false;
+	list = malloc(KEYS_MAX);
+	if (!list) return false;
+	list[0] = '\0';
+	for (i = 0; i < n && i < COREOPTS_PICKS; i++) {
+		size_t len = opts[i] ? strlen(opts[i]) : 0;
+
+		if (!len || len >= COREOPTS_KEY || strchr(opts[i], '\n') || at + len + 2 > KEYS_MAX) continue;
+		memcpy(list + at, opts[i], len);
+		at += len;
+		list[at++] = '\n';
+		list[at] = '\0';
+	}
+	ok = at > 0 && db_set_str(lib, key, list);
+	free(list);
+	return ok;
+}
+
+/* `core`'s kept list into `buf` (`n`): false where it was never seen */
+static bool keys_of(db *lib, const char *core, char *buf, size_t n)
+{
+	char key[160];
+
+	if (!core || !core[0] || snprintf(key, sizeof key, COREOPTS_KEYS_KEY "%s", core) >= (int)sizeof key)
+		return false;
+	return db_get_str(lib, key, buf, n, NULL) && buf[0];
+}
+
+/* Whether `opt` is a line of `list` */
+static bool listed(const char *list, const char *opt)
+{
+	size_t len = strlen(opt);
+	const char *p = list;
+
+	while ((p = strstr(p, opt))) {
+		if ((p == list || p[-1] == '\n') && p[len] == '\n') return true;
+		p += len;
+	}
+	return false;
+}
+
+typedef struct { char (*out)[COREOPTS_KEY]; int n, max; size_t skip; } picks_acc;
+
+static bool add_pick(const char *key, const char *value, void *ctx)
+{
+	picks_acc *a = ctx;
+	const char *opt = key + a->skip;
+
+	(void)value;
+	if (a->n >= a->max) return false;
+	if (opt[0] && strlen(opt) < COREOPTS_KEY) snprintf(a->out[a->n++], COREOPTS_KEY, "%s", opt);
+	return true;
+}
+
+int coreopts_core_picks(db *lib, const char *tag, const char *core, const char *const *others,
+                        int nothers, char (*out)[COREOPTS_KEY], int max)
+{
+	char prefix[32], *mine, *theirs;
+	picks_acc a = { out, 0, max, 0 };
+	bool seen;
+	int i, j, k = 0;
+
+	if (!lib || !tag || !tag[0] || !core || !core[0] || max <= 0 ||
+	    snprintf(prefix, sizeof prefix, PREFIX "%s.", tag) >= (int)sizeof prefix)
+		return 0;
+	a.skip = strlen(prefix);
+	db_each_prefix(lib, prefix, add_pick, &a);
+	if (!a.n || nothers <= 0) return a.n;
+
+	mine = malloc(KEYS_MAX);
+	theirs = malloc(KEYS_MAX);
+	if (!mine || !theirs) {
+		free(mine);
+		free(theirs);
+		return 0;
+	}
+	/* A shelf of two cores: its picks share the system's rows, so a pick
+	 * is this core's when it declared it, or, where it was never seen,
+	 * when no other core declared it */
+	seen = keys_of(lib, core, mine, KEYS_MAX);
+	for (i = 0; i < a.n; i++) {
+		bool ours = true;
+
+		if (seen) {
+			ours = listed(mine, out[i]);
+		} else {
+			for (j = 0; ours && j < nothers; j++)
+				if (keys_of(lib, others[j], theirs, KEYS_MAX) && listed(theirs, out[i])) ours = false;
+		}
+		if (ours && k != i) memcpy(out[k], out[i], COREOPTS_KEY);
+		k += ours;
+	}
+	free(mine);
+	free(theirs);
+	return k;
+}
+
+/* The picks, values and all, as one number: FNV-1a over "option=value" a line */
+static unsigned long long picks_print(db *lib, const char *tag, char (*picks)[COREOPTS_KEY], int n)
+{
+	unsigned long long h = 1469598103934665603ULL;
+	char key[192], v[192];
+	const char *p;
+	int i;
+
+	for (i = 0; i < n; i++) {
+		if (!own_key(tag, picks[i], key, sizeof key) || !db_get_str(lib, key, v, sizeof v, "")) v[0] = '\0';
+		for (p = picks[i]; *p; p++) h = (h ^ (unsigned char)*p) * 1099511628211ULL;
+		h = (h ^ '=') * 1099511628211ULL;
+		for (p = v; *p; p++) h = (h ^ (unsigned char)*p) * 1099511628211ULL;
+		h = (h ^ '\n') * 1099511628211ULL;
+	}
+	return h;
+}
+
+static bool kept_key(const char *tag, const char *core, char *out, size_t n)
+{
+	if (!tag || !tag[0] || !core || !core[0]) return false;
+	return snprintf(out, n, COREOPTS_KEPT_KEY "%s.%s", tag, core) < (int)n;
+}
+
+bool coreopts_start_asks(db *lib, const char *tag, const char *core, char (*picks)[COREOPTS_KEY], int n)
+{
+	char key[192], was[24], now[24];
+
+	if (!lib || n <= 0 || !kept_key(tag, core, key, sizeof key)) return false;
+	if (!db_get_str(lib, key, was, sizeof was, NULL)) return true;
+	snprintf(now, sizeof now, "%016llx", picks_print(lib, tag, picks, n));
+	return strcmp(was, now) != 0;
+}
+
+void coreopts_start_kept(db *lib, const char *tag, const char *core, char (*picks)[COREOPTS_KEY], int n)
+{
+	char key[192], now[24];
+
+	if (!lib || n <= 0 || !kept_key(tag, core, key, sizeof key)) return;
+	snprintf(now, sizeof now, "%016llx", picks_print(lib, tag, picks, n));
+	db_set_str(lib, key, now);
 }

@@ -3,6 +3,8 @@
  * 3.2 in at 1024x768, 65.0 x 48.8 mm. Its own handheld beside the
  * tutorial's lessons and on the Controls tab (src/device/brick_model.c). */
 #include "profile.h"
+#include "pwron_chips.h"
+#include "try_rec.h"
 #include "brick_input.h"
 #include "brick_gpio.h"
 #include "brick_buttons.h"
@@ -18,6 +20,8 @@ extern const dev_default dev_coreopts_brick[];
  * 90 C, and the GPU's. Its third, the DDR's, is the memory's, not the chip's
  * to warn of. */
 static const char *const brick_zones[] = { "cpu_thermal_zone", "gpu_thermal_zone", NULL };
+/* The zone with the slow-down trip (src/device/profile.h, DEV_THROTTLE_A133P) */
+static const char *const brick_throttle_zones[] = { "cpu_thermal_zone", NULL };
 
 const device_profile device_profile_brick = {
 	.id = "brick",
@@ -55,6 +59,7 @@ const device_profile device_profile_brick = {
 	 * (src/device/brick_coreopts.c) */
 	.coreopts = dev_coreopts_brick,
 	.speaker_mono = false,
+	.speaker_quiet = SPEAKER_QUIET_NOT_PROVEN,
 	/* The side switch, gpio243, 1 when down: Mute, as it always was, until
 	 * MENU > System > FN Switch gives it another job */
 	.fn_switch = true,
@@ -82,6 +87,8 @@ const device_profile device_profile_brick = {
 	.link_wifi = true,
 	.link_cable = true,
 	.usb_shared_port = false,
+	/* A pad plugged in gets power and is read (src/outpad.h) */
+	.usb_port = { .pads = true },
 	.card_slots = 1,          /* one card slot */
 	/* The A133's TCON has a gamma table, set through /dev/disp
 	 * (src/panelgamma_sunxi.h), and its display engine a saturation */
@@ -92,7 +99,9 @@ const device_profile device_profile_brick = {
 	 * which LED is where is not seen on a unit yet */
 	.rgb_lights = true,
 	.wifi = DEV_WIFI_BUILTIN,
+	.pwron = &PWRON_AXP717,
 	.thermal_zones = brick_zones,
+	.throttle = DEV_THROTTLE_A133P(63, brick_throttle_zones, 2),
 	/* 3.40 V, a careful guess, nothing measured: no cutoff is set or named
 	 * for its battery (its kernel's axp2202_charger.c sets no power-off
 	 * voltage and its device tree gives none; Allwinner's other AXP drivers
@@ -102,4 +111,5 @@ const device_profile device_profile_brick = {
 	.n_gpio = (int)(sizeof BRICK_GPIO / sizeof BRICK_GPIO[0]),
 	/* The port's 5 V: the AXP2202's DRIVEVBUS (sun50iw10p1-trimui-brick.dts) */
 	.usb_5v = "axp2202-drivevbus",
+	.rec_systems = try_rec,
 };

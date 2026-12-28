@@ -50,6 +50,16 @@ int luns_on(const char *g, const luns_drive *d, int n);
  * failed (the rest are still done). */
 bool luns_off(const char *g);
 
+/* Whether the gadget lets every card be mounted here: the function is gone
+ * (configfs closes its LUNs' files with it), or it is still there and each
+ * of its LUNs says it has no file, which is how the kernel shows a closed
+ * one. A LUN whose file cannot be read counts as open. luns_off can end with
+ * one open: the kernel refuses to empty a LUN's file while the computer locks
+ * its medium (EBUSY), and the function's folder stays while the function is
+ * in a configuration. Asked before each mount: f_mass_storage opens the
+ * partition for no one alone, so the kernel would let both write it. */
+bool luns_free(const char *g);
+
 /* Whether any of the first `n` LUNs still has its file: the computer has not
  * ejected every drive yet */
 bool luns_any_file(const char *g, int n);
@@ -57,5 +67,35 @@ bool luns_any_file(const char *g, int n);
 /* B: each of the `n` LUNs' medium taken away (forced_eject), as a computer
  * sees a card pulled from its reader */
 void luns_eject(const char *g, int n);
+
+/*
+ * The drive's USB serial number, the gadget's strings/0x409/serialnumber,
+ * while the card is the computer's.
+ *
+ * The gadget scripts write no serial, and configfs then still gives the
+ * device an iSerialNumber, pointing at an empty string (the kernel's
+ * copy_gadget_strings puts "" for a serial not set). The Bulk-Only
+ * Transport spec (4.1.1) asks every mass storage device for a serial of at
+ * least 12 hexadecimal digits, and Microsoft's USB storage FAQ says the
+ * same for Windows. A gadget with two LUNs and no serial showed Windows its
+ * first LUN only, the second never asked for, and both once it had a
+ * serial (the kernel's bugzilla 80711). Flash Drive with two cards did the
+ * same: Windows made a disk for the games partition and none for the
+ * second card.
+ *
+ * The serial is the handheld's own NCM device address (the gadget's
+ * functions/ncm.usb0/dev_addr, which its usbgadget script sets from the
+ * unit's cableid), its 12 hex digits in capitals: one per handheld, the
+ * same at every plug, and nothing the computer does not already see.
+ *
+ * luns_serial_on: 1 when written, 0 when the gadget already has a serial
+ * of its own (left as it is), -1 when there is no address to make it from
+ * (nothing written: the drive as before). luns_serial_off empties it again,
+ * as the gadget had it; only after a 1 from luns_serial_on, with the gadget
+ * unbound (the strings are read at bind).
+ */
+#define LUNS_SERIAL_LEN 12
+int luns_serial_on(const char *g);
+bool luns_serial_off(const char *g);
 
 #endif

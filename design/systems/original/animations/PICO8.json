@@ -1,0 +1,57 @@
+{
+  "key": "PICO8",
+  "name": "PICO-8",
+  "description": "The flower hops",
+  "cell": 256,
+  "cols": 2,
+  "rows": 1,
+  "unique": 2,
+  "duration_ms": 800,
+  "kind": "system",
+  "static": false,
+  "expected_poses": 2,
+  "pixel": true,
+  "grid": 256,
+  "motion_bounds": [
+    153,
+    92,
+    42,
+    44
+  ],
+  "frames": [
+    {
+      "tile": 0,
+      "ms": 400
+    },
+    {
+      "tile": 1,
+      "ms": 400
+    }
+  ],
+  "still_time_ms": 0,
+  "decoded_atlas_bytes": 524288,
+  "inputs": [
+    "pixel/PICO8/palette.txt",
+    "pixel/PICO8/case.txt",
+    "pixel/PICO8/scene.json",
+    "pixel/PICO8/poses/move.txt",
+    "pixel/PICO8/poses/rest.txt"
+  ],
+  "renderers": [
+    "../../tools/systemart-pixel.py"
+  ],
+  "input_sha256": {
+    "pixel/PICO8/palette.txt": "cdd6aad3900d17992fbbe8fe8987d0d6e3d7d8fbfbe90717d0341c6683b44af0",
+    "pixel/PICO8/case.txt": "5360f3a93b110e42610aedda9e04350f285c6a327257f7a54c33737e93cacf0a",
+    "pixel/PICO8/scene.json": "78a18efa2e4d1d643c22a8f79a51f6c902646c709f55c98b12752af1a103d0c6",
+    "pixel/PICO8/poses/move.txt": "d4afe001eb3d8139f66d10a39a5cc3f19619fcefd5a39aadede7eb7f21c96603",
+    "pixel/PICO8/poses/rest.txt": "26a44aaa74c4b7fa8f2afc33e7e19c8515fa150730f975cc320bc6c1efe1f5ab"
+  },
+  "renderer_sha256": {
+    "../../tools/systemart-pixel.py": "e85b6f914a17cae081ac74118d814db9e542465ac92cab6a335817b1c074657a"
+  },
+  "atlas": "PICO8.png",
+  "still": "PICO8-still.png",
+  "atlas_sha256": "31013133276abccd362f871edd2c298cc29371a38dd460b23ca364c8d2c59f49",
+  "still_sha256": "94aee1c30816c0bbd5590ab51ef1c7d4ad9d21d12e603021244bb38f680e6ab5"
+}

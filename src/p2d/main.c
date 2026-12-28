@@ -7,14 +7,16 @@
  * Diatom has made the share (src/p2share.h), and stops it with SIGTERM:
  *
  *     p2d --root DIR --share PATH --addr IP [--port N] [--dns] [--dns-port N]
- *         [--lang CODE] [--theme PATH] [--pin DIGITS [--wrong PATH]]
+ *         [--lang CODE] [--theme PATH] [--moves] [--pin DIGITS [--wrong PATH]]
  *
  * It serves DIR/play/ over plain HTTP, and DIR/i18n/CODE.js as /i18n.js, the
  * page's words in the handheld's language, and PATH as /play/theme.css, the
  * handheld's look (src/webtheme.h), read afresh at each request so a page
  * reload after a theme change has the new one; with no --theme, or no file,
  * that is a 404 and the page keeps its own tokens. One WebSocket on /p2ws per
- * browser: the frames out (codec.h), the acks and the pad in (guest.h).
+ * browser: the frames out (codec.h; with --moves the frames with moves, for
+ * a system whose picture scrolls or holds more than 256 colors), the acks
+ * and the pad in (guest.h).
  *
  * The share says what the system gives a guest (p2share.h): its buttons and
  * how many play at once, the NES's 0x01FD and 2. Up to players-1 browsers
@@ -90,6 +92,7 @@
 #define RAW_CAP ((size_t)P2S_MAX_W * P2S_MAX_H * 4)
 
 static const char *g_root, *g_share_path, *g_addr, *g_lang = "en", *g_theme;
+static bool g_moves;               /* --moves: the frames with moves (codec.h) */
 static int g_port = 80, g_dns_port = 53;
 static bool g_want_dns;
 
@@ -129,7 +132,7 @@ static char g_pin[PIN_MAX + 1];    /* "" for no door */
 static const char *g_wrong_path;   /* --wrong: the count for the PIN, kept */
 static bool g_door[GUESTS];        /* the slot's socket is at the door */
 static long g_door_ms[GUESTS];     /* since when */
-static door_peer g_door_peer[GUESTS];  /* from which address */
+static door_peer g_peer[GUESTS];   /* from which address, at the door or in */
 
 /* A guest's place in the game: port k+1, pad[k] in the share, player k+2 to
  * the page. Each its own encoder, so its chain of deltas is the frames it
@@ -139,7 +142,17 @@ typedef struct {
 	p2c_enc *enc;
 	uint32_t pad;                  /* what it holds, within g_buttons */
 	long     pad_ms;               /* its last 'P' */
+	/* What it was sent since `sent_ms`, for the log's line (RATE_MS) */
+	long     sent_ms;
+	unsigned sent_frames;
+	unsigned long sent_bytes;
+	uint32_t sent_from;            /* the game's frame number then */
 } place;
+
+/* How often the log says what a player was sent: its frames, the frames the
+ * game drew meanwhile and the bytes, which is what the link carried. One
+ * line every ten seconds while frames go, and nothing of who it is. */
+#define RATE_MS 10000
 
 static place g_place[P2S_GUESTS];
 
@@ -246,37 +259,69 @@ static void leave(int k)
 	pad_set(k, 0);
 	guests_set();
 	/* With why, and when (ms since p2d started), so a log of a guest that
-	 * came and went says what took it */
-	fprintf(stderr, "p2d: player %d left at %ld ms (the pass before at %ld ms): %s\n", k + 2,
+	 * came and went says what took it; one that went for its silence with
+	 * when that began, so the rule's own two times are in the line */
+	fprintf(stderr, "p2d: player %d left at %ld ms (the pass before at %ld ms): %s", k + 2,
 	        now_ms() - g_start_ms, g_pass_before - g_start_ms,
 	        g_guest[i].why ? g_guest[i].why : "p2d is going");
+	if (g_guest[i].quiet_ms) fprintf(stderr, ", since %ld ms", g_guest[i].quiet_ms - g_start_ms);
+	fputc('\n', stderr);
 }
 
-/* A guest in: the lowest free port if there is one, told which player it is
- * and the buttons; else told every port is taken */
+/* The port a page asleep on the newcomer's own phone holds, free now; g_places
+ * for none. A friend who reads the code with the camera and then goes on in
+ * the browser has the page open twice: the first one joined, the phone
+ * stopped it as the second took the screen, and the second would be told the
+ * game is full until the first one's 5 s were over. By the address, so on
+ * the hotspot and the cable only that phone's own page takes the place; two
+ * friends behind one router share an address, and there it takes a page that
+ * let a frame wait a whole second. The one that wakes tries again by itself
+ * (play.js), so the page on the screen is the one that plays. */
+static int place_asleep(const guest *g)
+{
+	const door_peer *who = &g_peer[g - g_guest];
+
+	for (int k = 0; k < g_places; k++) {
+		int i = g_place[k].guest;
+
+		if (i < 0 || !who->n || memcmp(who, &g_peer[i], sizeof *who) != 0) continue;
+		if (!guest_asleep(&g_guest[i], now_ms())) continue;
+		g_guest[i].quiet_ms = guest_silent_since(&g_guest[i]);
+		g_guest[i].why = "asleep, and its phone opened the page again";
+		leave(k);
+		guest_drop(&g_guest[i]);
+		return k;
+	}
+	return g_places;
+}
+
+/* A guest in: the lowest free port if there is one, or the one its own phone
+ * holds asleep, told which player it is and the buttons; else told every port
+ * is taken */
 static void seat(guest *g)
 {
 	int k;
 
 	for (k = 0; k < g_places && g_place[k].guest >= 0; k++) ;
+	if (k == g_places) k = place_asleep(g);
 	if (k < g_places) {
 		char st[80];
 
 		g_place[k].guest = (int)(g - g_guest);
 		/* A new browser has no palette: only a reset sends one (codec.h) */
 		p2c_reset(g_place[k].enc);
+		g_place[k].sent_ms = 0;
 		snprintf(st, sizeof st, "S{\"state\":\"playing\",\"player\":%d,\"buttons\":%u}",
 		         k + 2, (unsigned)g_buttons);
 		guest_text(g, st);
 		guests_set();
-		/* At the time its silence is counted from (in_ms: its open, or the
-		 * poll that read its PIN), not a later read of the clock: the join
-		 * and the "5 s silent" leave in the log are then that rule's own
-		 * two times */
+		/* When it came (in_ms: its open, or the poll that read its PIN),
+		 * not a later read of the clock */
 		fprintf(stderr, "p2d: player %d joined at %ld ms\n", k + 2, g->in_ms - g_start_ms);
 	} else {
 		guest_text(g, TAKEN);
 		guest_close(g, 1000);
+		fprintf(stderr, "p2d: full at %ld ms: a newcomer told it is taken\n", now_ms() - g_start_ms);
 	}
 }
 
@@ -298,14 +343,14 @@ static void on_taken(int fd, void *ctx)
 	}
 	guest_open(g, fd, now_ms());
 	i = (int)(g - g_guest);
+	if (!door_peer_of(fd, &g_peer[i]))
+		fprintf(stderr, "p2d: no address for a newcomer: %s\n", strerror(errno));
 	g_door[i] = door_on();
 	if (!g_door[i]) {
 		seat(g);
 		return;
 	}
 	g_door_ms[i] = now_ms();
-	if (!door_peer_of(fd, &g_door_peer[i]))
-		fprintf(stderr, "p2d: no address for a newcomer: %s\n", strerror(errno));
 	guest_text(g, "S{\"state\":\"pin\"}");
 }
 
@@ -314,7 +359,7 @@ static void door(int i, const guest_news *news, long now)
 {
 	guest *g = &g_guest[i];
 	int was = door_wrong(), left;
-	door_says says = door_knock(&g_door_peer[i], news->pin, news->pin_len, now, &left);
+	door_says says = door_knock(&g_peer[i], news->pin, news->pin_len, now, &left);
 	bool counted = door_wrong() != was;
 	char st[48];
 
@@ -384,14 +429,33 @@ static bool send_frames(void)
 		room = guest_frame_room(g, &cap);
 		n = p2c_encode(g_place[k].enc, g_raw, g_raw_w, g_raw_h, g_raw_frame, room, cap);
 		if (n < 0) {
-			/* More than 256 colors: not a frame the codec carries, so not
-			 * sent. The encoder reset itself, so the next that is goes as
-			 * KEY and PAL. */
+			/* More than 256 colors with no --moves: not a frame the codec
+			 * carries, so not sent. The encoder reset itself, so the next
+			 * that is goes as KEY and PAL. */
 			g->last_frame = g_raw_frame;
 			continue;
 		}
-		guest_frame_put(g, (size_t)n, g_raw_frame);
+		guest_frame_put(g, (size_t)n, g_raw_frame, now_ms());
 		moved = true;
+		{
+			place *pl = &g_place[k];
+			long now = now_ms();
+
+			if (!pl->sent_ms) {
+				pl->sent_ms = now;
+				pl->sent_frames = 0;
+				pl->sent_bytes = 0;
+				pl->sent_from = g_raw_frame;
+			}
+			pl->sent_frames++;
+			pl->sent_bytes += (unsigned long)n;
+			if (now - pl->sent_ms >= RATE_MS) {
+				fprintf(stderr, "p2d: player %d: %u frames of the game's %u in %.1f s, %lu kB\n", k + 2,
+				        pl->sent_frames, (unsigned)(g_raw_frame - pl->sent_from) + 1u,
+				        (double)(now - pl->sent_ms) / 1000.0, pl->sent_bytes / 1000ul);
+				pl->sent_ms = 0;
+			}
+		}
 	}
 	return moved;
 }
@@ -743,7 +807,7 @@ static int finish(int code, const char *state)
 static void usage(void)
 {
 	fprintf(stderr, "usage: p2d --root DIR --share PATH --addr IP [--port N] [--dns]"
-	                " [--dns-port N] [--lang CODE] [--theme PATH] [--pin DIGITS [--wrong PATH]]\n");
+	                " [--dns-port N] [--lang CODE] [--theme PATH] [--moves] [--pin DIGITS [--wrong PATH]]\n");
 	exit(2);
 }
 
@@ -792,6 +856,7 @@ int main(int argc, char **argv)
 		else if (!strcmp(argv[i], "--dns-port") && i + 1 < argc) g_dns_port = port_arg(argv[++i]);
 		else if (!strcmp(argv[i], "--lang") && i + 1 < argc) g_lang = lang_arg(argv[++i]);
 		else if (!strcmp(argv[i], "--theme") && i + 1 < argc) g_theme = argv[++i];
+		else if (!strcmp(argv[i], "--moves")) g_moves = true;
 		else if (!strcmp(argv[i], "--pin") && i + 1 < argc) pin_arg(argv[++i]);
 		else if (!strcmp(argv[i], "--wrong") && i + 1 < argc && *argv[i + 1]) g_wrong_path = argv[++i];
 		else usage();
@@ -835,7 +900,9 @@ int main(int argc, char **argv)
 	{
 		/* The longest message: the head, the whole palette, and deflate's
 		 * worst case for a frame of indices, with room to spare */
-		size_t cap = P2C_HEAD + 2 + 256 * 3 + compressBound((uLong)P2S_MAX_W * P2S_MAX_H) + 1024;
+		/* A frame with moves may be two bytes a pixel, with its table before them */
+		size_t cap = P2C_HEAD + 2 + 256 * 3
+			+ compressBound((uLong)P2S_MAX_W * P2S_MAX_H * (g_moves ? 2u : 1u) + (g_moves ? 4096u : 0u)) + 1024;
 		bool ok;
 
 		g_raw = malloc(RAW_CAP);
@@ -843,6 +910,7 @@ int main(int argc, char **argv)
 		for (int k = 0; k < g_places; k++) {
 			g_place[k].guest = -1;
 			if (!(g_place[k].enc = p2c_new())) ok = false;
+			else if (g_moves) p2c_moves(g_place[k].enc);
 		}
 		for (int i = 0; i < g_nguests; i++)
 			if (!guest_alloc(&g_guest[i], cap)) ok = false;

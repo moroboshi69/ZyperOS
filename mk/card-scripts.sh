@@ -31,6 +31,9 @@ cp "$ROOT/sd/zyperos/launch.sh" "$P/launch.sh"
 # The equalizer's config for a port (launch.sh's run_port), on every device:
 # a device whose device.sh names no EQ_SLAVE never runs it
 cp "$ROOT/sd/zyperos/eq-port.sh" "$P/eq-port.sh"
+# The ports that have save states, for the launcher and the image's helper
+# (src/portstates.h)
+cp "$ROOT/sd/zyperos/portstates.txt" "$P/portstates.txt"
 cp "$DEVICE_SH" "$P/device.sh"
 chmod +x "$P/launch.sh"
 # The headsets' ALSA config: the Brick's device.sh sources it at boot, and

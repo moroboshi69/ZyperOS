@@ -1,0 +1,13 @@
+# The world: sea and land, lit from the top left.
+....@@@@....
+..@Wll@@@@..
+.@Wlll@@@ll.
+.@llll@@Lll.
+@@lllL@@@Lll
+@@@lLL@@@@LL
+@@@@lL@@@@L&
+@@@@llL@@@&&
+.@@@lLL@@&&.
+.@@@@LL@&&&.
+..@@@L@&&&..
+....&&&&....

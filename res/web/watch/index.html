@@ -1,0 +1,66 @@
+<!-- SPDX-License-Identifier: GPL-3.0-only -->
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<!-- Share Screen in a browser: what the handheld shows and plays, live, on a
+     phone, a computer or a TV, served by zystream (src/zystream/). The frame
+     (the bar, the switch, the PIN's gate, the full-page states, the words) is
+     the play page's own, res/web/play/frame.css and frame.js, which zystream
+     serves here from their one place; watch.css and watch.js add the picture.
+     The words are the handheld's language: i18n.js, loaded before frame.js. -->
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title></title>
+<link rel="stylesheet" href="frame.css">
+<link rel="stylesheet" href="watch.css">
+<!-- Light or dark is the viewer's own device's (the frame's tokens). The handheld gives
+     its accent and its corners, when zystream has them; without them, the frame's alone. -->
+<link rel="stylesheet" href="theme.css">
+</head>
+<body>
+<!-- The picture, as large as the screen allows, under the bar: whose screen
+     it is, and the sound's switch. A browser plays no sound before a tap, so
+     the sound starts off, and one tap (or Enter, on a TV's remote) turns it on. -->
+<main id="watch" class="page watch" data-dot="wait">
+  <header class="bar">
+    <p class="state"><i aria-hidden="true"></i><span id="state" role="status"></span></p>
+    <label class="switch"><input id="sound" type="checkbox"><i aria-hidden="true"></i><span id="soundword"></span></label>
+  </header>
+  <div class="view"><video id="screen" autoplay muted playsinline disablepictureinpicture></video></div>
+  <p class="foot"><button id="full" class="btn" type="button" hidden data-t="watch.full_screen"></button></p>
+  <!-- A state that takes the page under the bar: the share ended, or this
+       browser cannot show it. The frame shows it, as a child of the page. -->
+  <section class="full" hidden>
+    <div class="in" role="status">
+      <img class="zy" src="zyper.svg" alt="" width="90" height="87">
+      <h1></h1>
+      <p></p>
+    </div>
+  </section>
+</main>
+
+<!-- The PIN, for an address typed by hand: the code on the handheld's screen
+     carries a key, so a scan never sees this. The frame's gate. -->
+<section class="gate" hidden>
+  <div class="panel">
+    <img class="zy" src="zyper.svg" alt="" width="90" height="87">
+    <h1 data-t="watch.name"></h1>
+    <p data-t="gate.sub"></p>
+    <form autocomplete="off">
+      <div class="boxes" role="group" aria-label="PIN">
+        <input inputmode="numeric" maxlength="1" autocomplete="one-time-code">
+        <input inputmode="numeric" maxlength="1">
+        <input inputmode="numeric" maxlength="1">
+        <input inputmode="numeric" maxlength="1">
+      </div>
+    </form>
+    <p class="msg" role="status"></p>
+  </div>
+</section>
+
+<script src="i18n.js"></script>
+<script src="frame.js"></script>
+<script src="watch.js"></script>
+</body>
+</html>

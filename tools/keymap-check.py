@@ -6,6 +6,9 @@ computer's keyboard stands in for them. The tables, read from their sources:
   src/device/keymap.h               desk mode and the host build (SDL scancodes)
   simulator/.../App.swift Keyboard  the Simulator (macOS key codes)
   diatom/port/desktop.c keymap[]    Diatom's own window (SDL scancodes)
+  src/outpad.c KEYS[]               a keyboard plugged into the handheld (the
+                                    kernel's codes): every key of keymap.h
+                                    but P, for nothing plugged in is POWER
 
 Each key the Simulator or Diatom has must be the same button in keymap.h, and
 keymap.h may have more only where a device has buttons the others' Pixel 2
@@ -72,8 +75,33 @@ def diatom():
     return {k: DIATOM[b] for k, b in re.findall(r'SDL_SCANCODE_(\w+),\s*(DIATOM_BTN_\w+)', block)}
 
 
+# The kernel's names for the keys, where SDL's are others
+KERNEL = {'ENTER': 'RETURN', 'KPENTER': 'KP_ENTER', 'ESC': 'ESCAPE', 'EQUAL': 'EQUALS',
+          'RIGHTSHIFT': 'RSHIFT', 'LEFTBRACE': 'LEFTBRACKET', 'RIGHTBRACE': 'RIGHTBRACKET'}
+
+
+def plugged():
+    text = (ROOT / 'src/outpad.c').read_text()
+    block = text[text.index('row KEYS[] = {'):]
+    block = block[:block.index('};')]
+    out = {KERNEL.get(k, k): IN[b] for k, b in re.findall(r'EVC_KEY_(\w+), (IN_\w+)', block)}
+    # Its media keys, which no computer's table here has
+    for k, b in (('VOLUMEUP', 'volup'), ('VOLUMEDOWN', 'voldown')):
+        if out.pop(k, None) != b:
+            fails.append(f'src/outpad.c: {k} is not {b}')
+    return out
+
+
 def main():
     ours, sim, dia = keymap_h(), simulator(), diatom()
+    out = plugged()
+    for key, button in sorted(ours.items()):
+        want = None if button == 'power' else button
+        if out.get(key) != want:
+            fails.append(f'{key}: {out.get(key, "nothing")} on a keyboard plugged in, '
+                         f'{want or "nothing"} by src/device/keymap.h')
+    for key in sorted(out.keys() - ours.keys()):
+        fails.append(f'{key}: {out[key]} on a keyboard plugged in, nothing in src/device/keymap.h')
     if len(ours) < 20:
         fails.append(f'src/device/keymap.h: only {len(ours)} keys read')
     for name, table in (('the Simulator', sim), ("Diatom's window", dia)):

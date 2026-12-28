@@ -7,12 +7,14 @@
 #include <strings.h>
 
 #include "ssfetch.h"
+#include "wipe.h"
 
 #include "library.h"
 #include "net.h"
 #include "rajson.h"
 #include "ss.h"
 #include "titletext.h"
+#include "textadd.h"
 
 #define SS_API  "https://api.screenscraper.fr/api2"
 
@@ -341,7 +343,7 @@ static void genres_of(jsv jeu, char *out, size_t n)
 			if (strcmp(lang, "en") != 0) continue;
 			if (!js_member(ne, "text", &v) || !js_str(v, name, sizeof name)) continue;
 			if (used && used + 1 < n) out[used++] = ',';
-			used += (size_t)snprintf(out + used, n - used, "%s", name);
+			text_addf(out, n, &used, "%s", name);
 			if (used >= n - 1) return;
 		}
 	}
@@ -608,7 +610,7 @@ bool ss_lookup_url(char *out, size_t n, const char *folder, const char *file,
 		                       "&romnom=%s",
 		               SS_API, auth, id, enc);
 
-	memset(auth, 0, sizeof auth);
+	wipe(auth, sizeof auth);
 	if (len < 0 || (size_t)len >= n) { out[0] = '\0'; return false; }
 	return true;
 }
@@ -626,7 +628,7 @@ static bool ask(const char *folder, const char *file, uint32_t crc, ss_result *o
 	if (!(body = malloc(SS_REPLY_MAX))) return false;
 
 	got = net_get_buf(url, NULL, 0, body, SS_REPLY_MAX, SS_WAIT_S);
-	memset(url, 0, sizeof url);          /* it carried both credentials */
+	wipe(url, sizeof url);          /* it carried both credentials */
 	if (got > 0) ok = ss_parse(body, (size_t)got, file, out);
 	free(body);
 	return ok;

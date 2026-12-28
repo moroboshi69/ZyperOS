@@ -141,6 +141,71 @@ static void sample(const char *path)
 	free(file);
 }
 
+/* A file with the sum's place and a save mark after the trailer, packed and
+ * sealed as save.c does it */
+static uint8_t *sealed_file(const uint8_t *payload, size_t n, const uint8_t *prog, uint32_t nprog,
+                            size_t *len)
+{
+	uint8_t *f = raw_file(payload, n, prog, nprog, len);
+
+	f = realloc(f, *len + DIATOM_STATESUM + SF_SAVEMARK);
+	memset(f + *len, 0, DIATOM_STATESUM + SF_SAVEMARK);
+	memcpy(f + *len, DIATOM_STATESUM_MAGIC, 4);
+	memcpy(f + *len + DIATOM_STATESUM, SF_SAVEMARK_MAGIC, 4);
+	put32(f + *len + DIATOM_STATESUM + 4, SF_SAVEMARK_KNOWN | SF_SAVEMARK_SHELF);
+	*len += DIATOM_STATESUM + SF_SAVEMARK;
+	f = sf_pack(f, len);
+	sf_seal(f, *len);
+	return f;
+}
+
+/* Whether the sum in the file is the file's, in parts of `part` bytes */
+static bool sum_right(const uint8_t *f, size_t len, size_t part)
+{
+	const size_t end = len - SF_SAVEMARK - DIATOM_STATESUM;
+	uint64_t h = 0;
+	size_t at;
+
+	if (memcmp(f + end, DIATOM_STATESUM_MAGIC, 4)) return false;
+	for (at = 0; at < end; at += part)
+		h = diatom_statesum_add(h, f + at, end - at < part ? end - at : part);
+	return diatom_statesum_end(h, f + len - SF_SAVEMARK, len) == diatom_statesum_read(f + end);
+}
+
+static void sums(const uint8_t *payload, size_t n, const uint8_t *prog, uint32_t nprog, const char *what)
+{
+	size_t len, i;
+	uint8_t *f = sealed_file(payload, n, prog, nprog, &len), *g = malloc(len);
+	sf_state st;
+	int missed = 0;
+
+	printf("a state's own sum, %s:\n", what);
+	CHECK(sum_right(f, len, len), "it is the file's");
+	CHECK(sum_right(f, len, 4096) && sum_right(f, len, 8), "read in one part or in many");
+	CHECK(sf_unpack(f, len, &st) == SF_OK && st.payload_n == n && !memcmp(st.payload, payload, n) &&
+	      st.nprog == nprog && st.shelf, "the state is read as before, its trailer and its save mark too");
+	sf_state_free(&st);
+	for (i = 0; i < 4000; i++) {
+		const size_t at = (rnd() | (size_t)rnd() << 8 | (size_t)rnd() << 16) % len;
+
+		memcpy(g, f, len);
+		g[at] ^= (uint8_t)(1u << i % 8);
+		if (at >= len - SF_SAVEMARK - DIATOM_STATESUM + 4 && at < len - SF_SAVEMARK - DIATOM_STATESUM + 8)
+			continue;                      /* the four zero bytes, for later */
+		if (sum_right(g, len, 4096)) missed++;
+	}
+	CHECK(!missed, "one bit changed, anywhere: it is not");
+	missed = 0;
+	for (i = 0; i + 4096 <= len - SF_SAVEMARK - DIATOM_STATESUM; i += 4096) {
+		memcpy(g, f, len);
+		memset(g + i, 0, 4096);
+		if (memcmp(g, f, len) && sum_right(g, len, 4096)) missed++;
+	}
+	CHECK(!missed, "4 KB of it not on the card yet, anywhere: it is not");
+	free(g);
+	free(f);
+}
+
 int main(int argc, char **argv)
 {
 	enum { N = 1 << 20 };
@@ -259,6 +324,24 @@ int main(int argc, char **argv)
 	CHECK(sf_unpack(f, len, &st) == SF_NOT_STATE, "another magic: not a state");
 	free(f);
 	free(payload);
+
+	{
+		uint8_t *p = malloc(N);
+
+		fill(p, N);
+		sums(p, N, prog, sizeof prog, "packed, with progress");
+		sums(p, N - 3, NULL, 0, "packed, with none");
+		for (i = 0; i < 65536; i++) p[i] = rnd();
+		sums(p, 65536, prog, 9, "not packed");
+		f = raw_file(p, 65536, prog, 9, &len);
+		g = malloc(len);
+		memcpy(g, f, len);
+		sf_seal(f, len);
+		CHECK(!memcmp(f, g, len), "a file with no place for one is left as it is");
+		free(g);
+		free(f);
+		free(p);
+	}
 
 	for (i = 1; i < (size_t)argc; i++) sample(argv[i]);
 

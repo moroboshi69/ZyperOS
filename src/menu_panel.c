@@ -8,6 +8,7 @@
 #include "ds/panel.h"     /* the slab, its lift and the pass */
 #include "ds/layout.h"
 #include "ds/mark.h"      /* the more marks */
+#include "ds/pixel.h"     /* a picture before a label */
 #include "ds/preview.h"   /* an option list's picture column */
 #include "ds/hover.h"     /* what its cursor shows */
 #include "look.h"
@@ -71,18 +72,16 @@ static void menu_pass_end(void *ctx, const SDL_Rect *panel, mm_pose pose) { pane
 /* X's glyph at a row's right (MENU_KEY_X): the keyboard's action keys' 40,
  * DESIGN.md 11.9, which sits in a menu row as a hint's sits in its legend */
 #define MENU_KEY_SIZE 40
-/* Between On/Off and Y's glyph after it (MENU_KEY_Y_ON, MENU_KEY_Y_OFF) */
-#define MENU_KEY_GAP 16
 /* A quiet row's keys (a MENU_KEYS_MARK value on a row that is not live) at
  * this much of their opacity: the glyphs as dimmed as its words, so the row
  * reads as one that cannot be chosen (the Hotkeys list's Home) */
 #define MENU_DEAD_KEYS_OP 0.5f
 
-/* A row whose value is a scale's (src/ds/scale.h): a note's, a body's and a
- * rule's value is a mark, not text */
+/* A row whose value is a scale's (src/ds/scale.h): a note's, a body's, a
+ * rule's and a gap's value is a mark, not text */
 static bool row_is_scale(menu_row r)
 {
-	return !ROW_IS_NOTE(r) && r.value != MENU_HR_MARK && ds_scale_is(r.value);
+	return !MENU_IS_MARK(r.value) && ds_scale_is(r.value);
 }
 
 /* What a row's value takes at the right of the rows, for the measures:
@@ -116,12 +115,11 @@ int menu_value_w(TTF_Font *fm, const char *v)
 		snprintf(words, sizeof words, "%.*s", (int)wn, v);
 		return ui_text_width(fm, words) + pw;
 	}
+	if (menu_glyph_is_meta(v))
+		return (menu_glyph_of(v) < 0 ? 0 : DS_PAGE_SUB_MARK + DS_HINT_GAP) + ui_text_width(ui_font(UI_F_META), menu_glyph_words(v));
 	if (menu_glyph_is(v)) return MENU_GLYPH_SIZE + MENU_GLYPH_GAP + ui_text_width(fm, menu_glyph_words(v));
 	if (v == MENU_KEY_X) return ui_button_width("X", MENU_KEY_SIZE);
 	if (ds_scale_is(v)) return DS_SCALE_MIN_W + ds_scale_num_w();
-	if (v == MENU_KEY_Y_ON || v == MENU_KEY_Y_OFF)
-		return ui_text_width(fm, T(v == MENU_KEY_Y_ON ? S_MENU_ON_TITLE : S_MENU_OFF_TITLE)) + MENU_KEY_GAP
-		       + ui_button_width("Y", MENU_KEY_SIZE);
 	return v ? ui_text_width(fm, v) : 0;
 }
 
@@ -206,7 +204,9 @@ int    g_menu_header_h;
  * the panel being drawn is a copy (snap_draw), which the picture is told */
 void (*g_menu_side)(app *a, const menu_side *at);
 int    g_menu_side_w;
+int    g_menu_side_foot;  /* menu_style's side_foot, set around its draw */
 bool   g_menu_pin_foot;   /* menu_style's pin_foot, set around its draw */
+bool   g_menu_secret;     /* menu_style's secret, the same: panel_show reads it */
 /* A page that takes the whole screen's width on a wide one (Developer
  * Tools' pages, src/devtools_page.h), set around its draw: the panel's
  * content may be menu_wide_w() wide rather than menu_most_w() */
@@ -225,7 +225,7 @@ bool   g_snap_drawing;
  * an ear over the frame. His foot is 16 units above the rule, so he never
  * reaches a row. Drawn after the heading; his shadow first, in Beard, which
  * stays on the panel while he hops. The high brow follows his tilt, as
- * tools/zyperdef.py draws it. */
+ * design/tools/zyperdef.py draws it. */
 static void menu_zyper_draw(app *a, const SDL_Rect *panel, int pad)
 {
 	const float cx = panel->x + panel->w - pad - MENU_ZYPER_H * ZYPER_W / ZYPER_H / 2.0f;
@@ -312,10 +312,11 @@ int g_menu_scroll_span, g_menu_scroll_line;
  * everywhere else */
 float g_menu_scroll_frac = -1;
 
-/* A row's height in a panel: a rule's, a note's, or a row's (ROW_H) */
+/* A row's height in a panel: a rule's, a note's or a quiet one's, or a
+ * row's (ROW_H) */
 static int panel_row_h(menu_row r, int rule_h, int note_h, int row_h)
 {
-	return !r.label ? rule_h : (ROW_IS_NOTE(r) ? note_h : row_h);
+	return !r.label ? rule_h : ROW_IS_QUIET(r) ? DS_LINE_META + DS_GRID / 2 : ROW_IS_NOTE(r) ? note_h : row_h;
 }
 
 /* A slot's (SLOT_H): in a list that goes round (menu_loop_*), slot `v`'s row
@@ -366,7 +367,7 @@ void tabs_turn(menu_tabs *t, int dir)
 /* menu_style's picture at the rows' left (g_menu_side), told where it is
  * and in which pass (menu_side) */
 static void menu_side_call(app *a, const SDL_Rect *panel, int content_x, int content_y,
-                           const menu_row *rows, int n, int sel, menu_side_stage stage)
+                           const menu_row *rows, int n, int sel, int rows_h, menu_side_stage stage)
 {
 	menu_side at;
 
@@ -378,6 +379,7 @@ static void menu_side_call(app *a, const SDL_Rect *panel, int content_x, int con
 	at.rows = rows;
 	at.n = n;
 	at.sel = sel;
+	at.rows_h = rows_h;
 	at.live = !g_snap_drawing;
 	at.tab_at = g_menu_tabs ? g_menu_tabs->at : -1;
 	at.tab_from = g_menu_tabs ? g_menu_tabs->from : -1;
@@ -397,7 +399,7 @@ void menu_panel(app *a, const char *heading, const menu_row *rows,
 	bool posed = pose.scale != 1.0f || pose.alpha != 1.0f;
 	/* The focused row's text, DESIGN.md 11.3: **on-accent**, its label whole
 	 * and its value at the 72% the mock draws a focused value at
-	 * (docs/design/mock/kit.css, .mrow.sel span), which on the lime still
+	 * (design/mock/kit.css, .mrow.sel span), which on the lime still
 	 * clears 6:1. */
 	const SDL_Color on = ui_col(thm->on_accent, 255);
 	const SDL_Color on_quiet = ui_col(thm->on_accent, 184);
@@ -502,6 +504,8 @@ void menu_panel(app *a, const char *heading, const menu_row *rows,
 	 * start `side_w` in from the content's left edge, the heading and its
 	 * rule do not */
 	const int side_w = g_menu_side ? g_menu_side_w : 0;
+	/* and the rows kept free under the list for it (side_foot) */
+	const int side_foot = g_menu_side ? g_menu_side_foot * row_h : 0;
 	int row_cx;
 
 	/* A rule's sentinel is no value: a list with a rule in it and no values,
@@ -511,13 +515,21 @@ void menu_panel(app *a, const char *heading, const menu_row *rows,
 	/* MENU's tabs are one list in pieces: a tab whose rows have no values
 	 * (About) is laid out as the others are, not centered */
 	if (g_menu_tabs) two_col = true;
-	for (i = 0; i < n; i++) {
+	/* Each row's width, for a panel sized to its rows. One of a width
+	 * given (fixed_w) measures none: the width is set below whatever they
+	 * say, and every row measured every frame was every label and value
+	 * through the font again once the list had more than the text memo
+	 * holds (64): Search Games' 51 results held, frames of 50 ms on the
+	 * Pixel 2, and thousands of them seconds a frame */
+	for (i = 0; fixed_w <= 0 && i < n; i++) {
 		int w;
 
 		if (!rows[i].label) continue;          /* a rule measures nothing */
 		/* A legend of button hints (keyhints.h) on its one row */
 		w = keyhints_is(rows[i].label) ? keyhints_line_width(rows[i].label)
 		  : menu_keys_is(rows[i].label) ? ui_button_width(menu_keys_names(rows[i].label), MENU_KEYS_SIZE)
+		  : menu_art_is(rows[i].label) ? DS_CONFIRM_ASK_ART + DS_CONFIRM_ASK_GAP +
+		                                 ui_text_width(fm, menu_art_words(rows[i].label))
 		                               : ui_text_width(fm, rows[i].label);
 		if (two_col && rows[i].value && !ROW_IS_NOTE(rows[i]))
 			w += gap + menu_value_w(fm, rows[i].value);
@@ -560,8 +572,8 @@ void menu_panel(app *a, const char *heading, const menu_row *rows,
 		for (i = 0; i < n; i++) sum += ROW_H(rows[i]);
 		rows_h = sum;
 	}
-	if (content_off + rows_h + pad > MENU_AVAIL_H) {
-		int avail = MENU_AVAIL_H - content_off - pad;
+	if (content_off + rows_h + pad + side_foot > MENU_AVAIL_H) {
+		int avail = MENU_AVAIL_H - content_off - pad - side_foot;
 
 		if (sel >= 0) {
 			/* A FOOTER STAYS, where the menu asks (pin_foot). What an
@@ -878,7 +890,7 @@ void menu_panel(app *a, const char *heading, const menu_row *rows,
 		                              content_w, g_menu_header_h - pad / 2 });
 	/* the picture at the rows' left, before the rows and with nothing
 	 * clipped: in the pass that moves the panel, or at rest */
-	menu_side_call(a, &panel, content_x, content_y, rows, n, sel,
+	menu_side_call(a, &panel, content_x, content_y, rows, n, sel, list_h,
 	               posed ? MENU_SIDE_PASS : MENU_SIDE_REST);
 
 	/* THE HIGHLIGHT SLIDES. It used to be drawn inside the row loop at
@@ -1040,7 +1052,7 @@ void menu_panel(app *a, const char *heading, const menu_row *rows,
 	if (vis < n) {
 		SDL_Rect rc = { panel.x + UI_PANEL_BORDER, content_y,
 		                panel.w - UI_PANEL_BORDER * 2,
-		                foot_h ? list_h : panel.y + panel.h - pad - content_y };
+		                foot_h || side_foot ? list_h : panel.y + panel.h - pad - content_y };
 		float cover;
 
 		SDL_RenderSetClipRect(a->r, &rc);
@@ -1127,6 +1139,7 @@ void menu_panel(app *a, const char *heading, const menu_row *rows,
 		/* The same bar as the heading's, in the same color and width. If
 		 * one is ever retuned the other follows, which is the point. */
 		if (!rows[i].label) {
+			if (ROW_IS_GAP(rows[i])) continue;
 			SDL_SetRenderDrawColor(a->r, rule.r, rule.g, rule.b, 255);
 			SDL_RenderFillRect(a->r, &(SDL_Rect){ content_x,
 			                                      y + rule_h - DS_RULE,
@@ -1194,6 +1207,21 @@ void menu_panel(app *a, const char *heading, const menu_row *rows,
 			/* Button hints: a glyph and a word each, centered */
 			keyhints_draw_packed(a->r, rows[i].label, content_x, content_x + content_w,
 			                     y + ROW_H(rows[i]) / 2, lc.a);
+		} else if (ROW_IS_QUIET(rows[i])) {
+			/* A caption in **meta**, and the small dots after one that
+			 * waits, the two centered together */
+			const bool waits = rows[i].value == MENU_WAIT_MARK;
+			const int dots = waits ? DS_GRID * 2 + ds_wait_dots_w(true) : 0, mid = y + ROW_H(rows[i]) / 2;
+			TTF_Font *fs = ui_font(UI_F_META);
+			SDL_Color c = waits ? UI_TEXT_SOFT : UI_TEXT_DIM;
+			char note[192];
+			int w;
+
+			c.a = lc.a;
+			ui_fit_text(fs, rows[i].label, note, sizeof note, content_w - dots);
+			w = ui_text_width(fs, note);
+			ui_text(a->r, fs, note, row_cx - (w + dots) / 2, ui_cap_y(fs, mid), -1, c);
+			if (waits) ds_wait_dots(a->r, row_cx + (w + dots) / 2 - ds_wait_dots_w(true), mid, true, anim_now(), lc.a);
 		} else if (ROW_IS_NOTE(rows[i])) {
 			char note[192];
 
@@ -1252,27 +1280,31 @@ void menu_panel(app *a, const char *heading, const menu_row *rows,
 			 * a caption and keeps its width; words too long for what is
 			 * left slide after the mark, as a long value does */
 			const char *words = menu_glyph_words(rows[i].value);
-			const int ww = ui_text_width(fm, words), lw = ui_text_width(fm, rows[i].label);
-			const int room = content_w - lw - fit_gap - MENU_GLYPH_SIZE - MENU_GLYPH_GAP;
-			const int cy = y + ROW_H(rows[i]) / 2;
-			const ui_glyph g = (ui_glyph)menu_glyph_of(rows[i].value);
+			/* ...or both a size smaller (MENU_GLYPH_META_MARK) */
+			const bool meta = menu_glyph_is_meta(rows[i].value);
+			TTF_Font *fv = meta ? ui_font(UI_F_META) : fm;
+			const int g = menu_glyph_of(rows[i].value);   /* -1: words alone (menu_meta_value) */
+			const int size = g < 0 ? 0 : meta ? DS_PAGE_SUB_MARK : MENU_GLYPH_SIZE;
+			const int air = g < 0 ? 0 : meta ? DS_HINT_GAP : MENU_GLYPH_GAP;
+			const int ww = ui_text_width(fv, words), lw = ui_text_width(fm, rows[i].label);
+			const int room = content_w - lw - fit_gap - size - air;
+			const int cy = y + ROW_H(rows[i]) / 2, vy = meta ? ui_cap_y(fv, cy) : ty;
 			char val[192];
 
 			ui_fit_value(words);
 			ui_text(a->r, fm, rows[i].label, content_x, ty, -1, lc);
 			if (ww <= room) {
-				ui_text(a->r, fm, words, content_x + content_w, ty, 1, vc);
-				ui_glyph_draw(a->r, g, content_x + content_w - ww - MENU_GLYPH_GAP - MENU_GLYPH_SIZE / 2, cy,
-				              MENU_GLYPH_SIZE, vc);
+				ui_text(a->r, fv, words, content_x + content_w, vy, 1, vc);
+				if (g >= 0) ui_glyph_draw(a->r, (ui_glyph)g, content_x + content_w - ww - air - size / 2, cy, size, vc);
 			} else if (room > 0) {
 				const int wx = content_x + content_w - room;
 
-				ui_glyph_draw(a->r, g, wx - MENU_GLYPH_GAP - MENU_GLYPH_SIZE / 2, cy, MENU_GLYPH_SIZE, vc);
+				if (g >= 0) ui_glyph_draw(a->r, (ui_glyph)g, wx - air - size / 2, cy, size, vc);
 				if (menu_row_moves(rows[i], i == sel, visits_all)) {
-					menu_marquee(a->r, fm, words, wx, ty, room, mq_row_phase(i == sel, heading, n, sel), vc);
+					menu_marquee(a->r, fv, words, wx, vy, room, mq_row_phase(i == sel, heading, n, sel), vc);
 				} else {
-					ui_fit_text(fm, words, val, sizeof val, room);
-					ui_text(a->r, fm, val, content_x + content_w, ty, 1, vc);
+					ui_fit_text(fv, words, val, sizeof val, room);
+					ui_text(a->r, fv, val, content_x + content_w, vy, 1, vc);
 				}
 			}
 		} else if (two_col && menu_keys_is(rows[i].value)) {
@@ -1322,14 +1354,26 @@ void menu_panel(app *a, const char *heading, const menu_row *rows,
 				content_x += isz + pad / 2;
 				content_w -= isz + pad / 2;
 			}
-			int lw = ui_text_width(fm, rows[i].label);
+			/* A picture before the label (MENU_ART_MARK): from the row's
+			 * left, in the box an asked thing's row gives it, and this
+			 * row's words after it; put back below, so the rows beside
+			 * it keep their place */
+			const char *label = menu_art_words(rows[i].label);
+
+			if (menu_art_is(rows[i].label)) {
+				ds_pixel_draw(a->r, (ds_pixel)menu_art_of(rows[i].label), content_x,
+				              y + ROW_H(rows[i]) / 2, DS_CONFIRM_ASK_ART, lc.a);
+				content_x += DS_CONFIRM_ASK_ART + DS_CONFIRM_ASK_GAP;
+				content_w -= DS_CONFIRM_ASK_ART + DS_CONFIRM_ASK_GAP;
+			}
+			int lw = ui_text_width(fm, label);
 			int vw = menu_value_w(fm, rows[i].value);
 			int room;
 
 			/* A value in words, for the host's check that it begins with a
 			 * capital (ui_fit_value): not a tick, a key or a scale */
 			if (rows[i].value && rows[i].value != MENU_TICK && rows[i].value != MENU_KEY_X &&
-			    rows[i].value != MENU_KEY_Y_ON && rows[i].value != MENU_KEY_Y_OFF && !row_is_scale(rows[i]))
+			    !row_is_scale(rows[i]))
 				ui_fit_value(rows[i].value);
 
 			/* WHICHEVER IS LONGER IS THE CONTENT, and the content is what
@@ -1370,30 +1414,19 @@ void menu_panel(app *a, const char *heading, const menu_row *rows,
 				ds_scale_kind sk;
 				int sv, sr;
 
-				ui_fit_text(fm, rows[i].label, lbl, sizeof lbl, scale_x - content_x - DS_GRID * 4);
+				ui_fit_text(fm, label, lbl, sizeof lbl, scale_x - content_x - DS_GRID * 4);
 				ui_text(a->r, fm, lbl, content_x, ty, -1, lc);
 				if (ds_scale_parse(rows[i].value, &sk, &sv, &sr))
 					ds_scale_draw(a->r, &(SDL_Rect){ scale_x, y, content_x + content_w - scale_x, ROW_H(rows[i]) },
 					              sk, sv, sr, sel_w >= 0.5f);
-			} else if (rows[i].value == MENU_KEY_Y_ON || rows[i].value == MENU_KEY_Y_OFF) {
-				/* Y's glyph at the right, as X's is, and the state before it */
-				int bw = ui_button_width("Y", MENU_KEY_SIZE);
-
-				ui_button(a->r, "Y", content_x + content_w - bw / 2,
-				          y + ROW_H(rows[i]) / 2, MENU_KEY_SIZE,
-				          sel_w >= 0.5f ? UI_BUTTON_ON_ACCENT : UI_BUTTON_PLAIN);
-				ui_text(a->r, fm, T(rows[i].value == MENU_KEY_Y_ON ? S_MENU_ON_TITLE : S_MENU_OFF_TITLE),
-				        content_x + content_w - bw - MENU_KEY_GAP, ty, 1, vc);
-				ui_fit_text(fm, rows[i].label, lbl, sizeof lbl, content_w - vw - gap);
-				ui_text(a->r, fm, lbl, content_x, ty, -1, lc);
 			} else if (rows[i].value == MENU_KEY_X) {
 				ui_button(a->r, "X", content_x + content_w - vw / 2,
 				          y + ROW_H(rows[i]) / 2, MENU_KEY_SIZE,
 				          sel_w >= 0.5f ? UI_BUTTON_ON_ACCENT : UI_BUTTON_PLAIN);
-				ui_fit_text(fm, rows[i].label, lbl, sizeof lbl, content_w - vw - gap);
+				ui_fit_text(fm, label, lbl, sizeof lbl, content_w - vw - gap);
 				ui_text(a->r, fm, lbl, content_x, ty, -1, lc);
 			} else if (lw + (vw ? fit_gap + vw : 0) <= content_w) {
-				ui_fit_text(fm, rows[i].label, lbl, sizeof lbl, content_w);
+				ui_fit_text(fm, label, lbl, sizeof lbl, content_w);
 				ui_text(a->r, fm, lbl, content_x, ty, -1, lc);
 				if (rows[i].value)
 					ui_text(a->r, fm, rows[i].value,
@@ -1418,7 +1451,7 @@ void menu_panel(app *a, const char *heading, const menu_row *rows,
 			} else if (vw > lw) {
 				/* The VALUE is the long one. The label keeps its width and
 				 * the value takes everything left of the right edge. */
-				ui_text(a->r, fm, rows[i].label, content_x, ty, -1, lc);
+				ui_text(a->r, fm, label, content_x, ty, -1, lc);
 				room = content_w - lw - fit_gap;
 				if (room <= 0) {
 					/* No room for it at all; the label alone is the row. */
@@ -1448,14 +1481,14 @@ void menu_panel(app *a, const char *heading, const menu_row *rows,
 				}
 				if (room <= 0) {
 					/* Nothing left for a name. Better a cut label than none. */
-					ui_fit_text(fm, rows[i].label, lbl, sizeof lbl, content_w);
+					ui_fit_text(fm, label, lbl, sizeof lbl, content_w);
 					ui_text(a->r, fm, lbl, content_x, ty, -1, lc);
 				} else if (moves) {
-					menu_marquee(a->r, fm, rows[i].label, content_x, ty,
+					menu_marquee(a->r, fm, label, content_x, ty,
 					                room,
 					                mq_row_phase(i == sel, heading, n, sel), lc);
 				} else {
-					ui_fit_text(fm, rows[i].label, lbl, sizeof lbl, room);
+					ui_fit_text(fm, label, lbl, sizeof lbl, room);
 					ui_text(a->r, fm, lbl, content_x, ty, -1, lc);
 				}
 			}
@@ -1548,7 +1581,7 @@ void menu_panel(app *a, const char *heading, const menu_row *rows,
 	if (posed) {
 		panel_pass_end(a, &panel, pose);
 		/* and a picture that holds still, over it at its place at rest */
-		menu_side_call(a, &panel, content_x, content_y, rows, n, sel, MENU_SIDE_OVER);
+		menu_side_call(a, &panel, content_x, content_y, rows, n, sel, list_h, MENU_SIDE_OVER);
 	}
 }
 

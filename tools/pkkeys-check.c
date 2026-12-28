@@ -34,11 +34,16 @@
 #include "pkkeys.h"
 #include "pkshot.h"
 #include "pkvpad.h"
+#include "pkcopy.h"
 #include "../src/p8draw.h"
 #include "../src/rumble.h"
 #include "../src/uisound.h"
+#include "../src/fileio.h"
 
 #include <zlib.h>
+
+#include <fcntl.h>
+#include <sys/mman.h>
 
 #include <stdarg.h>
 #include <stdio.h>
@@ -78,6 +83,9 @@ typedef struct {
 	int       opened;           /* how often it opened */
 	int       buzzes;           /* how often portkeys would buzz for it (pk_buzz_pct) */
 	int       buzz_pct;         /* and at what share, the last time */
+	int       tops;             /* how many of those landed on a top (BOOST_TOP) */
+	int       pops;             /* the volume's pops (boost_pops, portkeys' level_pop) */
+	int       pop_db[64], pop_vol[64];   /* each one's gain and the level it said */
 } rig;
 
 /* What portkeys's press() and boost_clock() hand boost_buzz: each step's and
@@ -89,7 +97,22 @@ static void buzz_of(rig *r, int did)
 	if (pct > 0) {
 		r->buzzes++;
 		r->buzz_pct = pct;
+		r->tops += !!(did & BOOST_TOP);
 	}
+}
+
+/* What portkeys's level_pop does with a volume step's `did`: a pop at the
+ * level reached, with the boost's gain (boost_pops, boost_pop_db) */
+static void pop_of(rig *r, pk_kind kind, int did)
+{
+	const boost_bar *bar = &r->bo->bar[PK_VOLUME];
+
+	if (kind != PK_VOLUME || !boost_pops(OSDBAR_VOLUME, bar, did)) return;
+	if (r->pops < 64) {
+		r->pop_db[r->pops] = boost_pop_db(bar, BOOST_OPEN);
+		r->pop_vol[r->pops] = r->l.vol;
+	}
+	r->pops++;
 }
 
 static void rig_init(rig *r, int vol, int bright)
@@ -112,6 +135,7 @@ static void take(rig *r, const pk_step *s, int m)
 			r->did |= did;
 			r->opened += !!(did & BOOST_OPENED);
 			buzz_of(r, did);
+			pop_of(r, s[i].kind, did);
 		} else {
 			pk_apply(r->db, &r->l, &s[i], line, sizeof line);
 		}
@@ -142,6 +166,7 @@ static void pass(rig *r, const pk_key *ev, int n, int64_t cutoff)
 			r->did |= did;
 			r->opened += !!(did & BOOST_OPENED);
 			buzz_of(r, did);
+			if (did & BOOST_GAIN) pop_of(r, (pk_kind)kind, did);
 		}
 	}
 }
@@ -696,11 +721,20 @@ static void the_log(void)
 
 /* ---- through the launcher's database ------------------------------------------------ */
 
+/* Where the scratch databases go: memory where Linux has it (/dev/shm). This
+ * check makes them by the hundred, 8,227 flushes to the disk in a run, and
+ * none of them is about the disk: as Docker's stalled for a minute, the
+ * checks beside it lost that minute and this one passed its 120 s limit */
+static const char *scratch_root(void)
+{
+	return access("/dev/shm", W_OK | X_OK) == 0 ? "/dev/shm" : "/tmp";
+}
+
 /* `boost`: the same presses through the boost (pk_press), as portkeys makes
  * them now, which saves and says the same, the top never reached */
 static void the_database(bool boost)
 {
-	char dir[] = "/tmp/zyperos-pkkeys-XXXXXX", path[128], bl[128], share[160];
+	char dir[64], path[128], bl[128], share[160];
 	pk_boost bo;
 	static const char *want =
 		"portkeys: volume 4 -> 5 (VOL+)\n"
@@ -712,6 +746,7 @@ static void the_database(bool boost)
 	rig r;
 	FILE *f;
 
+	snprintf(dir, sizeof dir, "%s/zyperos-pkkeys-XXXXXX", scratch_root());
 	if (!mkdtemp(dir)) {
 		ck(0, "db: a scratch directory");
 		return;
@@ -954,7 +989,7 @@ static bool scratch_make(scratch *sc, int vol, int bright, int vcells, int bcell
 {
 	db *d;
 
-	snprintf(sc->dir, sizeof sc->dir, "/tmp/zyperos-pkboost-XXXXXX");
+	snprintf(sc->dir, sizeof sc->dir, "%s/zyperos-pkboost-XXXXXX", scratch_root());
 	if (!mkdtemp(sc->dir)) return false;
 	snprintf(sc->db, sizeof sc->db, "%s/zyperos.db", sc->dir);
 	snprintf(sc->run, sizeof sc->run, "%s/run", sc->dir);
@@ -1029,14 +1064,16 @@ static void the_boost_is_apply(void)
 						moved = pk_apply(NULL, &a, &s, la, sizeof la);
 						did = pk_press(NULL, &c, &bo, &s, 1000, lc, sizeof lc);
 						if (strcmp(la, lc) || a.vol != c.vol || a.bright != c.bright ||
-						    moved != !!(did & BOOST_LEVEL) || (did & ~BOOST_LEVEL)) {
+						    moved != !!(did & BOOST_LEVEL) || (did & ~(BOOST_LEVEL | BOOST_TOP)) ||
+						    !!(did & BOOST_TOP) != (moved && (kind ? c.bright == BRIGHT_MAX : c.vol == VOL_MAX))) {
 							if (!bad++)
 								ck(0, "boost: a step is pk_apply's: from %d/%d %s %+d%s, \"%s\" vs \"%s\"",
 								   vols[v], brights[b], kind ? "brightness" : "volume", dir,
 								   held ? " held" : "", la, lc);
 						}
 					}
-	ck(!bad, "boost: every plain step as pk_apply makes it (%d differ)", bad);
+	ck(!bad, "boost: every plain step as pk_apply makes it, BOOST_TOP on the step that lands on a top "
+	   "(%d differ)", bad);
 }
 
 /* Three presses on the top: open, the gain in the file, kept; a held key
@@ -1253,20 +1290,25 @@ static long launcher_buzz_ms(void)
 	while (fgets(line, sizeof line, f)) {
 		char *at = strstr(line, "plat_rumble_buzz("), *comma;
 
-		if (at && (comma = strrchr(at, ',')) && sscanf(comma + 1, " %ld", &ms) == 1) break;
+		if (!at || !(comma = strrchr(at, ','))) continue;
+		/* a number, or the design's arm-tap by name, as the hold pills' */
+		if (sscanf(comma + 1, " %ld", &ms) == 1) break;
+		if (strstr(comma, "DS_MS_ARM_TAP")) { ms = DS_MS_ARM_TAP; break; }
 		ms = -1;
 	}
 	fclose(f);
 	return ms;
 }
 
-/* The boost's buzz as it opens (pk_buzz_pct), as the launcher gives its
- * own (src/levels.c): at MENU > Sound > Rumble's share, the word written and
- * read back through the launcher's src/db.c and src/rumble.c; once for each
- * opening of either boost, by presses or by a hold; never for a step, a cell
- * filled or emptied or a fold; none with Rumble Off. Its length is the
- * launcher's and Diatom's, its strength the launcher's scale. On 1.1.0-rc.8
- * portkeys gave none: nothing read BOOST_OPENED. */
+/* The motor's tap at the top and as the boost opens (pk_buzz_pct, src/boost.h's
+ * boost_tap), as the launcher gives its own (src/levels.c): at MENU > Sound >
+ * Rumble's share, the word written and read back through the launcher's
+ * src/db.c and src/rumble.c; once for each opening of either boost, by
+ * presses or by a hold, and once for each step that lands on a top; never
+ * for a step under it, a press already there, a cell filled or emptied or a
+ * fold; none with Rumble Off. Its length is the launcher's and Diatom's, its
+ * strength the launcher's scale. On 1.1.0-rc.8 portkeys gave none: nothing
+ * read BOOST_OPENED; until 2026-12-15 none came at the top. */
 static void the_boost_buzz(void)
 {
 	static const char *const words[] = { NULL, "off", "low", "medium", "full", "louder" };
@@ -1297,8 +1339,9 @@ static void the_boost_buzz(void)
 		ck(pk_rumble_pct(r.db) == want, "buzz: Rumble %s is %d%%, as the launcher reads it; got %d%%", name,
 		   want, pk_rumble_pct(r.db));
 		ck(!pk_buzz_pct(r.db, BOOST_LEVEL) && !pk_buzz_pct(r.db, BOOST_GAIN) &&
-		   !pk_buzz_pct(r.db, BOOST_LEVEL | BOOST_GAIN) && pk_buzz_pct(r.db, BOOST_GAIN | BOOST_OPENED) == want,
-		   "buzz: Rumble %s, only an opening asks the motor", name);
+		   !pk_buzz_pct(r.db, BOOST_LEVEL | BOOST_GAIN) && pk_buzz_pct(r.db, BOOST_GAIN | BOOST_OPENED) == want &&
+		   pk_buzz_pct(r.db, BOOST_LEVEL | BOOST_TOP) == want,
+		   "buzz: Rumble %s, only an opening and a step landing on the top ask the motor", name);
 
 		/* Three presses on the top: one buzz */
 		for (i = 0; i < BOOST_TAPS; i++) hold(&r, PK_KEY_VOLUMEUP, 80, 200);
@@ -1308,23 +1351,29 @@ static void the_boost_buzz(void)
 		/* Filled by a held key, emptied, folded under the top: none more */
 		hold(&r, PK_KEY_VOLUMEUP, REPEAT_DELAY_MS + 3 * REPEAT_RATE_MS + 20, 200);
 		for (i = 0; i <= BOOST_VOL_CELLS; i++) hold(&r, PK_KEY_VOLUMEDOWN, 80, 150);
+		ck(r.l.vol == VOL_MAX - 1 && !bo.bar[PK_VOLUME].open && r.buzzes == felt,
+		   "buzz: Rumble %s, the cells filled, emptied and folded under the top: no buzz; got %d", name,
+		   r.buzzes - felt);
+		/* The step back to the top: the tap at the top, once */
 		hold(&r, PK_KEY_VOLUMEUP, 80, 200);
-		ck(r.l.vol == VOL_MAX && !bo.bar[PK_VOLUME].open && r.buzzes == felt,
-		   "buzz: Rumble %s, the cells filled, emptied and folded, and a step back to the top: no buzz; "
-		   "got %d", name, r.buzzes - felt);
-		/* A hold on the top: the second */
+		ck(r.l.vol == VOL_MAX && r.buzzes == 2 * felt && r.tops == felt && (!felt || r.buzz_pct == want),
+		   "buzz: Rumble %s, the step back to the top taps, at %d%%; got %d taps", name, want, r.buzzes - felt);
+		hold(&r, PK_KEY_VOLUMEUP, 80, 1200);
+		ck(r.buzzes == 2 * felt, "buzz: Rumble %s, a press while already at the top: no tap; got %d", name,
+		   r.buzzes - 2 * felt);
+		/* A hold on the top: the third */
 		key(&r, PK_KEY_VOLUMEUP, 1);
 		frames_to(&r, r.now + BOOST_HOLD_MS + 20);
 		key(&r, PK_KEY_VOLUMEUP, 0);
 		frames_to(&r, r.now + 200);
-		ck(r.opened == 2 && r.buzzes == 2 * felt,
+		ck(r.opened == 2 && r.buzzes == 3 * felt,
 		   "buzz: Rumble %s, held on the top it opens again, buzzing again; got %d buzzes", name, r.buzzes);
 		/* MENU+VOL+ three times on the top rung: the backlight's, the third */
 		for (i = 0; i < BOOST_TAPS; i++) {
 			menu_chord(&r, PK_KEY_VOLUMEUP, i & 1, BOTH);
 			frames_to(&r, r.now + 200);
 		}
-		ck(r.opened == 3 && pk_boost_lift(&bo) == 1 && r.buzzes == 3 * felt,
+		ck(r.opened == 3 && pk_boost_lift(&bo) == 1 && r.buzzes == 4 * felt,
 		   "buzz: Rumble %s, the backlight's opening buzzes as the volume's; got %d buzzes", name, r.buzzes);
 		rig_done(&r);
 		scratch_drop(&sc);
@@ -1347,6 +1396,125 @@ static void the_boost_buzz(void)
 	}
 	ck(pct > 100 && pk_buzz_strength(100) == 0xFFFF && pk_buzz_strength(0) == 0 && pk_buzz_strength(1) > 0,
 	   "buzz: the strength at every share as plat_rumble_buzz scales it; first apart at %d%%", pct);
+}
+
+/* ---- the volume's pop over a port (pk_pop, pk_pop_voice) -----------------------
+ *
+ * Each step of the volume over a port pops once at the level it reached, as
+ * in the launcher and a game (src/boost.h's boost_pops): on portkeys' own
+ * loop, a pop per step, at the level pk_apply has saved, every boost cell 3
+ * dB louder, none for a press that moved nothing, none at 0, none for the
+ * backlight. The voice is MENU > UI Sounds' (none at Off, Wood on a card
+ * that never chose), read through the launcher's src/db.c. And the pop goes
+ * into the port's own sound: written into the shared file the gain is in,
+ * where the port's plugin takes it (src/eqdsp.h's eq_share_pop_take, read
+ * here as the plugin maps it): the voice's move times its scale, a new one
+ * once per pop, none before the reader started, none while half written. */
+static void the_level_pop(void)
+{
+	static const char *const sounds[] = { NULL, "wood", "glass", "bubble", "off", "chime" };
+	unsigned b;
+	pk_boost bo;
+	scratch sc;
+	rig r;
+	int i;
+
+	/* the steps, on portkeys' loop */
+	if (!scratch_make(&sc, VOL_MAX - 2, BRIGHT_MAX - 1, -1, -1) || !rig_boost(&r, &bo, &sc)) {
+		ck(0, "pop: portkeys over a scratch database");
+		return;
+	}
+	hold(&r, PK_KEY_VOLUMEUP, 80, 200);
+	hold(&r, PK_KEY_VOLUMEUP, 80, 1200);
+	ck(r.pops == 2 && r.pop_vol[0] == VOL_MAX - 1 && r.pop_vol[1] == VOL_MAX && r.pop_db[1] == 0,
+	   "pop: two steps up, two pops, at %d and %d, with no gain; got %d", VOL_MAX - 1, VOL_MAX, r.pops);
+	ck(r.tops == 1, "pop: and the step that lands on the top taps; got %d taps there", r.tops);
+	for (i = 0; i < BOOST_TAPS - 1; i++) hold(&r, PK_KEY_VOLUMEUP, 80, 200);
+	ck(r.pops == 2, "pop: presses on the top that only charge: none; got %d", r.pops - 2);
+	hold(&r, PK_KEY_VOLUMEUP, 80, 200);
+	ck(bo.bar[PK_VOLUME].open && r.pops == 3 && r.pop_db[2] == BOOST_DB_CELL,
+	   "pop: the third press opens the boost and pops at +%d dB; got %d at %d", BOOST_DB_CELL, r.pops,
+	   r.pop_db[2]);
+	hold(&r, PK_KEY_VOLUMEUP, 80, 200);
+	ck(r.pops == 4 && r.pop_db[3] == 2 * BOOST_DB_CELL, "pop: the next cell pops 3 dB louder, at +%d dB",
+	   2 * BOOST_DB_CELL);
+	for (i = 0; i < 2 + VOL_MAX; i++) hold(&r, PK_KEY_VOLUMEDOWN, 80, 150);
+	ck(r.l.vol == 0 && r.pops == 4 + 2 + VOL_MAX - 1,
+	   "pop: down through the cells and every step to 0: a pop each, none at 0; got %d", r.pops - 4);
+	hold(&r, PK_KEY_VOLUMEDOWN, 80, 150);
+	ck(r.pops == 4 + 2 + VOL_MAX - 1, "pop: a press at 0: none");
+	i = r.pops;
+	menu_chord(&r, PK_KEY_VOLUMEUP, false, BOTH);
+	frames_to(&r, r.now + 200);
+	ck(r.l.bright == BRIGHT_MAX && r.pops == i && r.tops == 2,
+	   "pop: MENU+VOL+ to the backlight's top: a tap, no pop; got %d pops, %d taps at a top", r.pops - i, r.tops);
+
+	/* into the file, as the port's plugin takes it */
+	{
+		size_t n;
+		char *wav = file_read("design/sounds/wood/move.wav", 1L << 20, &n);
+		int frames = 0, fd, ok = 1;
+		int16_t *pcm = wav ? uisound_wav((const uint8_t *)wav, n, &frames) : NULL;
+		const volatile eq_share *m = NULL;
+		static eq_pop got;
+		uint32_t seen = 0;
+
+		fd = open(sc.share, O_RDONLY);
+		if (fd >= 0) {
+			void *p = mmap(NULL, sizeof(eq_share), PROT_READ, MAP_SHARED, fd, 0);
+
+			if (p != MAP_FAILED) m = p;
+			close(fd);
+		}
+		ck(pcm && frames == 1440 && m, "pop: Wood's move read (1440 frames) and the file mapped as the plugin maps it");
+		if (pcm && m) {
+			const float scale = boost_pop_scale(2 * BOOST_DB_CELL, 1776);
+
+			seen = eq_share_pop_seen(m);
+			ck(!eq_share_pop_take(m, &seen, &got), "pop: a pop from before the reader began is not taken");
+			ck(pk_pop(&bo, pcm, frames, scale), "pop: written into the file");
+			ck(eq_share_pop_take(m, &seen, &got) && got.frames == frames,
+			   "pop: the plugin takes it whole, %d frames; got %d", frames, got.frames);
+			for (i = 0; i < frames; i++)
+				if (got.pcm[i] != (int16_t)((float)pcm[i] * scale)) { ok = 0; break; }
+			ck(ok, "pop: every sample the move's times x%.2f (+6 dB); first apart at %d", scale, i);
+			ck(!eq_share_pop_take(m, &seen, &got), "pop: taken once");
+			pk_pop(&bo, pcm, frames, 1.0f);
+			ck(eq_share_pop_take(m, &seen, &got) && got.pcm[100] == pcm[100], "pop: the next step's, at its own level");
+			((volatile eq_share *)bo.share)->pop_seq |= 1;
+			pk_pop(&bo, pcm, frames, 1.0f);
+			ck(eq_share_pop_take(m, &seen, &got), "pop: a count a writer left odd: the next pop is taken");
+			((volatile eq_share *)bo.share)->pop_seq += 1;
+			ck(!eq_share_pop_take(m, &seen, &got), "pop: none while one is half written (the count odd)");
+			((volatile eq_share *)bo.share)->pop_seq += 1;
+			munmap((void *)m, sizeof(eq_share));
+		}
+		free(pcm);
+		free(wav);
+	}
+	rig_done(&r);
+	scratch_drop(&sc);
+
+	/* the voice, by UI Sounds */
+	for (b = 0; b < sizeof sounds / sizeof sounds[0]; b++) {
+		const int setting = uisound_setting_parse(sounds[b]);
+		const int want = setting < DS_VOICES ? setting : -1;
+		sqlite3 *q = NULL;
+		db *d;
+
+		if (!scratch_make(&sc, -1, -1, -1, -1) || !(d = db_open(sc.db, DB_DEVICE))) {
+			ck(0, "pop: a scratch database");
+			return;
+		}
+		if (sounds[b]) db_set_str(d, "uisounds", sounds[b]);
+		db_close(d);
+		sqlite3_open_v2(sc.db, &q, SQLITE_OPEN_READONLY, NULL);
+		ck(pk_pop_voice(q) == want, "pop: UI Sounds %s, the pop in voice %d (-1 none); got %d",
+		   sounds[b] ? sounds[b] : "(none)", want, pk_pop_voice(q));
+		sqlite3_close(q);
+		scratch_drop(&sc);
+	}
+	ck(pk_pop_voice(NULL) == DS_VOICE_DEFAULT, "pop: with no database, the launcher's default voice, Wood");
 }
 
 /* ---- a screenshot's feel over your PICO-8 (tools/pkfeel.h) --------------------
@@ -1389,7 +1557,7 @@ static void the_screenshot_feel(void)
 					if (channels[c]) db_set_str(d, "channels", channels[c]);
 					db_close(d);
 					sqlite3_open_v2(sc.db, &q, SQLITE_OPEN_READONLY, NULL);
-					pk_shot_feel(q, dac, wired, &f);
+					pk_shot_feel(q, dac, wired, false, &f);
 					uisound_sides(aout_channels_parse(channels[c] ? channels[c] : "auto"), aout_resolve(&st),
 					              &wl, &wr);
 					ck(f.buzz_pct == want_pct,
@@ -1406,6 +1574,16 @@ static void the_screenshot_feel(void)
 					   "feel: Audio Channels %s on %s, sides %d %d; got %d %d",
 					   channels[c] ? channels[c] : "(none)", dac ? "a DAC" : wired ? "headphones" : "the speaker",
 					   wl, wr, f.left, f.right);
+					/* Over an app: the same buzz, and no voice whatever
+					 * UI Sounds says */
+					{
+						pk_feel over;
+
+						pk_shot_feel(q, dac, wired, true, &over);
+						ck(over.voice == -1 && over.buzz_pct == want_pct,
+						   "feel: over an app, UI Sounds %s: no shutter (voice -1), and the buzz as over a "
+						   "port; got voice %d, %d%%", sounds[b] ? sounds[b] : "(none)", over.voice, over.buzz_pct);
+					}
 					sqlite3_close(q);
 					scratch_drop(&sc);
 				}
@@ -1422,10 +1600,13 @@ static void the_screenshot_feel(void)
 	{
 		pk_feel f;
 
-		pk_shot_feel(NULL, false, false, &f);
+		pk_shot_feel(NULL, false, false, false, &f);
 		ck(f.buzz_pct == rumble_level_pct(RUMBLE_DEFAULT) && f.voice == DS_VOICE_DEFAULT &&
 		   !strcmp(f.device, "default") && f.left && f.right,
 		   "feel: with no database, the launcher's defaults: a full buzz and Wood's shutter, both sides");
+		pk_shot_feel(NULL, false, false, true, &f);
+		ck(f.voice == -1 && f.buzz_pct == rumble_level_pct(RUMBLE_DEFAULT),
+		   "feel: over an app the shutter has no voice, with the launcher's defaults too, and the buzz is whole");
 	}
 }
 
@@ -2074,16 +2255,65 @@ static void the_menu_chords(void)
 	ck(!pkkeys_menu_acts(&r.k) && !pkkeys_menu_tapped(&r.k), "L1 alone: nothing of MENU's");
 	tap(&r, PK_BTN_MENU, 80);
 	ck(!pkkeys_menu_acts(&r.k) && pkkeys_menu_tapped(&r.k), "MENU alone: the menu, as before");
+	/* The screenshot's hold, from its button's press to the first let-go of
+	 * the two; the lock's is none, and neither is one found down */
+	{
+		static const int first[2] = { 0, 1 };
+		int i;
+
+		for (i = 0; i < 2; i++) {
+			const int64_t t0 = 1000 + i * 2000;
+			const uint16_t code = first[i] ? PK_BTN_MENU : (uint16_t)l1;
+
+			r.now = t0;
+			e = ev(t0 * 1000, PK_BTN_MENU, 1);
+			pass(&r, &e, 1, t0 * 1000 + 1);
+			ck(pkkeys_shot_hold(&r.k, t0 + 50) == -1, "MENU alone holds no screenshot");
+			e = ev((t0 + 100) * 1000, l1, 1);
+			pass(&r, &e, 1, (t0 + 100) * 1000 + 1);
+			ck(pkkeys_shot_hold(&r.k, t0 + 100) == 0 && pkkeys_shot_hold(&r.k, t0 + 700) == 600,
+			   "MENU+L1 held: from L1's press (%d)", pkkeys_shot_hold(&r.k, t0 + 700));
+			e = ev((t0 + 800) * 1000, code, 0);
+			pass(&r, &e, 1, (t0 + 800) * 1000 + 1);
+			ck(pkkeys_shot_hold(&r.k, t0 + 900) == -1, "%s let go: held no more", first[i] ? "MENU" : "L1");
+			e = ev((t0 + 850) * 1000, first[i] ? l1 : PK_BTN_MENU, 0);
+			pass(&r, &e, 1, (t0 + 850) * 1000 + 1);
+			pkkeys_menu_acts(&r.k);
+			ck(!pkkeys_menu_tapped(&r.k), "and MENU opens nothing");
+		}
+		r.now = 5500;
+		e = ev(5500000, PK_BTN_MENU, 1);
+		pass(&r, &e, 1, 5500001);
+		e = ev(5510000, l1, 1);
+		pass(&r, &e, 1, 5510001);
+		pkkeys_menu_state(&r.k, true);
+		ck(pkkeys_shot_hold(&r.k, 6200) == -1, "events lost under it: no hold");
+		pkkeys_menu_acts(&r.k);
+	}
 	/* Kept through a resync; moved to R2 with the lock */
 	pkkeys_reset(&r.k);
 	pkkeys_menu_keys(&r.k, IN_L1, IN_R2);
-	r.now = 600;
-	e = ev(600000, PK_BTN_MENU, 1);
-	pass(&r, &e, 1, 600001);
-	e = ev(605000, r2, 1);
-	pass(&r, &e, 1, 606000);
+	r.now = 7000;
+	e = ev(7000000, PK_BTN_MENU, 1);
+	pass(&r, &e, 1, 7000001);
+	e = ev(7005000, r2, 1);
+	pass(&r, &e, 1, 7006000);
 	ck(pkkeys_menu_acts(&r.k) == 1u << MK_LOCK && r.k.mk[MK_SHOT] == IN_L1,
 	   "the lock moved to R2 is MENU+R2, the screenshot kept on L1");
+}
+
+/* What of the joypad's events goes on to a port's copy of it (tools/pkcopy.c):
+ * what a pad sends, and never a play of its motor, which the kernel shows to
+ * every reader of the pad: on the copy it would be the port's play again,
+ * played on the joypad, read back, without end */
+static void the_port_pad(void)
+{
+	ck(pkcopy_passes(1, 304) && pkcopy_passes(3, 0) && pkcopy_passes(0, 0) && pkcopy_passes(2, 0) &&
+	   pkcopy_passes(4, 4) && pkcopy_passes(5, 2), "port pad: keys, axes, reports and switches go on");
+	ck(!pkcopy_passes(0, 3), "port pad: SYN_DROPPED does not");
+	ck(!pkcopy_passes(0x15, 0) && !pkcopy_passes(0x15, 0x60), "port pad: a play of the motor (EV_FF) does not, nor its gain");
+	ck(!pkcopy_passes(0x11, 0) && !pkcopy_passes(0x12, 0) && !pkcopy_passes(0x14, 0),
+	   "port pad: nor lights, sounds or repeats, written to a pad too");
 }
 
 int main(void)
@@ -2108,6 +2338,7 @@ int main(void)
 	the_boost_bright();
 	the_boost_closing();
 	the_boost_buzz();
+	the_level_pop();
 	the_screenshot_feel();
 	the_kept_boost_at_start();
 	the_display_looks();
@@ -2115,6 +2346,7 @@ int main(void)
 	the_keyboard();
 	the_game_pad();
 	the_vpad_writes();
+	the_port_pad();
 	the_screenshot();
 	if (fails) {
 		printf("pkkeys: %d of %d FAILED\n", fails, checks);

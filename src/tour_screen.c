@@ -2,9 +2,11 @@
 #include "tour_screen.h"
 #include "menukeys_screen.h"
 
+#include "menubutton.h"
 #include "aout_route.h"
 #include "app.h"
 #include "bgm.h"
+#include "clock.h"
 #include "panel.h"
 #include "shelf_draw.h"
 #include "stickcal.h"
@@ -15,6 +17,7 @@
 #include "zyperdraw.h"
 #include "zypermark.h"
 #include "levels.h"
+#include "saver_pick.h"
 
 #include <SDL.h>
 #include <SDL_image.h>
@@ -208,8 +211,9 @@ void tour_settings(const app *a, int at[TOUR_CHOICES])
 {
 	at[0] = theme_index() == DS_DARK ? 1 : 0;
 	at[1] = (int)a->home_layout;          /* Spotlight, Gallery, Grid: home_layout's order */
-	at[2] = uisound_setting();
-	at[3] = bgm_on() ? 0 : 1;
+	at[2] = (int)g_saver_shows;
+	at[3] = uisound_setting();
+	at[4] = bgm_on() ? 0 : 1;
 }
 
 /* Choice `c`'s `v` applied, to be seen and heard as it is looked at, and
@@ -231,10 +235,12 @@ static void tour_apply(app *a, int c, int v, bool save)
 		a->home_layout = v == 2 ? HOME_GRID : v ? HOME_GALLERY : HOME_SPOTLIGHT;
 		db_set_str(db_dev(), "home", home_id(a->home_layout));
 		home_reset(&a->home, a->sys_cursor, a->sys.count, plat_now_ms());
-	} else if (c == 2) {
+	} else if (c == 2 && save) {
+		saver_shows_set((saver_shows)v);
+	} else if (c == 3) {
 		uisound_set(v);
 		if (save) db_set_str(db_dev(), "uisounds", uisound_setting_id(v));
-	} else if (c == 3) {
+	} else if (c == 4) {
 		/* Heard while On is looked at: at the first start the music waits
 		 * for the shelf, which comes after the tutorial, so it is let go */
 		bgm_set_on(v == 0);
@@ -243,9 +249,27 @@ static void tour_apply(app *a, int c, int v, bool save)
 	}
 }
 
+/* Settings' other buttons, for a unit that may not have the MENU key its
+ * profile prints (tour_set_other): while MENU is that key and no other */
+void tour_other_from(tour *t)
+{
+	const device_profile *p = plat_profile();
+	const mb_choice st = mb_stick(p);
+
+	const in_button b = st != MB_COUNT ? mb_stand_in(st) : IN_NONE;
+
+	/* Or a unit known to have no such key, its MENU the stick's press */
+	if (mk_no_key() && st != MB_COUNT && mk_menu_button() == st) {
+		tour_set_other(t, true, b);
+		tour_set_known(t);
+		return;
+	}
+	tour_set_other(t, mb_offered(p, MB_OWN) && mk_menu_button() == MB_OWN, b);
+}
+
 void tour_run(app *a, bool first)
 {
-	const tour_hooks hk = { tour_zyper_draw, tour_poweroff_draw, a, P_ROOT, sticks_stage };
+	const tour_hooks hk = { tour_zyper_draw, tour_poweroff_draw, a, P_ROOT, sticks_stage, saver_pick_draw };
 	tour t;
 	bool saved = false, shown = false, kept[TOUR_CHOICES] = { false };
 	int snd[IN_COUNT], n, i, at[TOUR_CHOICES], looked[TOUR_CHOICES];
@@ -255,6 +279,10 @@ void tour_run(app *a, bool first)
 	const appearance look_was = theme_appearance();
 
 	bool lang_kept = false;
+	/* Settings' other buttons (tour_set_other): the offer up, so SELECT
+	 * held is MENU; its answer kept; the own key's presses so far */
+	bool other_up = false, other_kept = false;
+	unsigned owns;
 
 	/* MENU's chords as MENU > System > Hotkeys has them, for its lesson
 	 * and the lock's, and how long SELECT and START open the lock. The
@@ -278,6 +306,8 @@ void tour_run(app *a, bool first)
 	tour_lang_from(&t, (int)i18n_lang());
 	/* The sticks step where the sticks can be calibrated (the R36S's) */
 	tour_set_sticks(&t, plat_stick_tuning_here());
+	tour_other_from(&t);
+	owns = mk_own_menus();
 	tour_settings(a, at);
 	tour_choices_from(&t, at);
 	memcpy(looked, at, sizeof looked);
@@ -295,6 +325,13 @@ void tour_run(app *a, bool first)
 		if (a->in.quit_requested) { a->running = false; break; }
 		now = plat_now_ms();
 		if (idle_due(a)) { power_off(a); break; }
+		/* A clock nobody set is not shown yet: the screensaver's step says so
+		 * while Clock is looked at, in MENU's own sentence, until it is set */
+		if (t.step == TOUR_SAVER) {
+			static char first[160];
+
+			tour_set_clock_first(&t, clock_is_set(time(NULL)) ? NULL : sys_menu_saver_clock_note(false, first, sizeof first));
+		}
 		/* POWER is the tutorial's in its own step, so it can be tried, and
 		 * anywhere else turns the handheld off as on every screen. */
 		if (a->in.pressed[IN_POWER]) {
@@ -304,6 +341,12 @@ void tour_run(app *a, bool first)
 		/* The levels' keys work in every step, as on every screen, and
 		 * answer their own. */
 		levels_keys(&a->in, BOOST_HIDE);
+		/* The handheld's own MENU key, before its press is read: it has
+		 * one, so Settings offers no other */
+		if (mk_own_menus() != owns) {
+			owns = mk_own_menus();
+			tour_own_menu(&t);
+		}
 		/* MENU and its button during that poll: the lock lesson's press
 		 * (and nothing in any other step), the launcher's lock left out;
 		 * the screenshot, taken, Settings' MENU (and nothing elsewhere) */
@@ -318,6 +361,7 @@ void tour_run(app *a, bool first)
 		/* SELECT and START held together: the unlock lesson's hold */
 		tour_sound(tour_hold(&t, a->in.down[IN_SELECT], a->in.down[IN_START], now));
 		tour_set_music(&t, bgm_count() > 0);
+		tour_set_empty(&t, no_games(a));
 		n = tour_buttons(&t, a->in.pressed, a->in.order, a->in.presses, now, snd);
 		/* A choice looked at is applied before its press is heard, so the
 		 * sounds' step plays in the voice it lands on; a kept one is saved */
@@ -355,6 +399,20 @@ void tour_run(app *a, bool first)
 		 * as the presses the answers read (src/inengine.h) */
 		tour_hands(&t, a->in.held, now);
 		tour_tick(&t, now);
+		/* Answered with another button: this unit has no MENU key, and
+		 * that one is its MENU Button, so the words, the glyphs and the
+		 * drawing name it from this frame on */
+		if (tour_other(&t) != IN_NONE && !other_kept) {
+			mk_no_menu_key(tour_other(&t) == IN_SELECT ? MB_SELECT : tour_other(&t) == IN_L3 ? MB_L3 : MB_R3);
+			other_kept = true;
+		}
+		/* While they are offered SELECT held is MENU, with its pill; the
+		 * MENU Button as it is once they are not */
+		if (tour_other_up(&t, now) != other_up) {
+			other_up = !other_up;
+			if (other_up) fprintf(stderr, "tour: another button offered for MENU\n");
+			plat_menu_as(mb_stand_in(other_up ? MB_SELECT : mk_menu_button()));
+		}
 		/* The sticks step's measure, from the frame it comes on until it
 		 * is left */
 		if (t.step == TOUR_STICKS && !t.over && !g_ts.on) sticks_begin(now);
@@ -398,6 +456,7 @@ void tour_run(app *a, bool first)
 		ui_frame_rest(6);
 	}
 	sticks_end();
+	if (other_up) plat_menu_as(mb_stand_in(mk_menu_button()));
 	mk_tour(false);
 	tour_draw_free();
 	if (!saved) tour_save(db_dev(), &t);

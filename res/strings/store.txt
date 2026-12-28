@@ -1,0 +1,789 @@
+# The store (src/store_screen.c, src/store_page.c; DESIGN.md 11.103 to 11.105):
+# Get Apps' list with its four tabs, an app's page with its one button, and
+# the questions of installing. The words: Get, Open, Update, Details, Remove,
+# Install, Not Now. An app is installed and on the shelf; its catalog is the
+# store; an app is stopped, never banned; what it wants is what it asks for.
+
+[store.tab_games]
+note = The store's first tab: the games it offers. One word, Title Case. It stands in a row of four with L1 and R1 at its ends.
+en = Games
+zh-Hans = 游戏
+es = Juegos
+pt-BR = Jogos
+fr = Jeux
+de = Spiele
+ja = ゲーム
+it = Giochi
+vi = Trò chơi
+ko = 게임
+ru = Игры
+
+[store.tab_tools]
+note = The store's third tab: small tools (a stopwatch, a tuner, dice). One word, Title Case.
+en = Tools
+zh-Hans = 工具
+es = Utilidades
+pt-BR = Utilitários
+fr = Outils
+de = Tools
+ja = ツール
+it = Utilità
+vi = Tiện ích
+ko = 도구
+ru = Утилиты
+
+[store.tab_installed]
+note = The store's last tab: every app that is on the card. One word, Title Case.
+en = Installed
+zh-Hans = 已安装
+es = Instaladas
+pt-BR = Instalados
+fr = Installées
+de = Installiert
+ja = インストール済み
+it = Installate
+vi = Đã cài
+ko = 설치됨
+ru = Установлено
+
+[store.on_shelf]
+note = Beside the list, at the right under an app's words, where an app not on the card has its size: this one is installed. Short, a state.
+en = On the shelf
+zh-Hans = 已安装
+es = Instalada
+pt-BR = Instalado
+fr = Installée
+de = Installiert
+ja = インストール済み
+it = Installata
+vi = Đã cài
+ko = 설치됨
+ru = Установлено
+
+[store.none_installed]
+note = The Installed tab with no app on the card, in the middle of the page. No full stop: a state, not a message.
+en = Nothing installed yet
+zh-Hans = 尚未安装任何应用
+es = Aún no hay nada instalado
+pt-BR = Nada instalado ainda
+fr = Rien d'installé pour l'instant
+de = Noch nichts installiert
+ja = まだ何もインストールされていません
+it = Ancora niente di installato
+vi = Chưa cài gì
+ko = 아직 설치한 앱이 없어요
+ru = Пока ничего не установлено
+
+[store.none_here]
+note = A tab of the store (Games, Apps, Tools) with nothing this handheld can run, in the middle of the page. No full stop: a state, not a message.
+en = Nothing here yet
+zh-Hans = 这里还没有内容
+es = Aún no hay nada aquí
+pt-BR = Nada por aqui ainda
+fr = Rien ici pour l'instant
+de = Hier gibt es noch nichts
+ja = ここにはまだ何もありません
+it = Qui non c'è ancora niente
+vi = Ở đây chưa có gì
+ko = 아직 아무것도 없어요
+ru = Здесь пока ничего нет
+
+[store.loading]
+note = The store's page while its list of apps is fetched for the first time, in the middle of the page.
+en = Getting the list…
+zh-Hans = 正在获取列表…
+es = Obteniendo la lista…
+pt-BR = Obtendo a lista…
+fr = Récupération de la liste…
+de = Liste wird geladen …
+ja = 一覧を取得中…
+it = Recupero dell'elenco…
+vi = Đang tải danh sách…
+ko = 목록을 가져오는 중…
+ru = Загрузка списка…
+
+[store.offline]
+note = The store's page with no network and no list kept on the card yet. A line under it says how this handheld connects.
+en = Connect to the internet to see the store.
+zh-Hans = 连接互联网后即可查看商店。
+es = Conéctate a internet para ver la tienda.
+pt-BR = Conecte-se à internet para ver a loja.
+fr = Connectez-vous à Internet pour voir la boutique.
+de = Verbinde dich mit dem Internet, um den Store zu sehen.
+ja = ストアを見るにはインターネットに接続してください。
+it = Connettiti a internet per vedere lo store.
+vi = Hãy kết nối internet để xem cửa hàng.
+ko = 스토어를 보려면 인터넷에 연결하세요.
+ru = Подключитесь к интернету, чтобы открыть магазин.
+
+[store.no_store]
+note = The store's page on a system that was built without the store. Says so, and what has it.
+en = This ZyperOS came without the store. A release from zyperos.com has it.
+zh-Hans = 此 ZyperOS 不含商店。zyperos.com 上的正式版本带有商店。
+es = Este ZyperOS vino sin la tienda. Una versión de zyperos.com la trae.
+pt-BR = Este ZyperOS veio sem a loja. Uma versão do zyperos.com tem.
+fr = Ce ZyperOS est fourni sans la boutique. Une version de zyperos.com l'inclut.
+de = Dieses ZyperOS kam ohne den Store. Eine Version von zyperos.com hat ihn.
+ja = この ZyperOS にはストアがありません。zyperos.com のリリース版には入っています。
+it = Questo ZyperOS è arrivato senza lo store. Una versione da zyperos.com ce l'ha.
+vi = ZyperOS này không có cửa hàng. Bản phát hành từ zyperos.com thì có.
+ko = 이 ZyperOS에는 스토어가 없습니다. zyperos.com의 릴리스에는 들어 있습니다.
+ru = Этот ZyperOS без магазина. Он есть в релизе с zyperos.com.
+
+[store.needs_system]
+note = The store's page when its list is for a newer ZyperOS than the one installed. Says so, and where to update.
+en = The store needs a newer ZyperOS. Update it in MENU > System Update.
+zh-Hans = 商店需要更新版本的 ZyperOS。请在 MENU > 系统更新 中更新。
+es = La tienda necesita un ZyperOS más nuevo. Actualízalo en MENU > Actualización del sistema.
+pt-BR = A loja precisa de um ZyperOS mais novo. Atualize em MENU > Atualização do sistema.
+fr = La boutique demande un ZyperOS plus récent. Mettez-le à jour dans MENU > Mise à jour du système.
+de = Der Store braucht ein neueres ZyperOS. Aktualisiere es unter MENU > Systemupdate.
+ja = ストアには新しい ZyperOS が必要です。MENU > システムアップデート で更新してください。
+it = Lo store richiede uno ZyperOS più recente. Aggiornalo in MENU > Aggiornamento di sistema.
+vi = Cửa hàng cần ZyperOS mới hơn. Hãy cập nhật trong MENU > Cập nhật hệ thống.
+ko = 스토어를 쓰려면 더 새로운 ZyperOS가 필요합니다. MENU > 시스템 업데이트에서 업데이트하세요.
+ru = Магазину нужен более новый ZyperOS. Обновите его в MENU > Обновление.
+
+[store.refused]
+note = The store's page when the list it fetched was not signed by ZyperOS, so nothing of it was used, and the card keeps no older list.
+en = The store's list did not pass ZyperOS's check, so it was not used. Try again later.
+zh-Hans = 商店的列表未通过 ZyperOS 的检查，因此未被采用。请稍后重试。
+es = La lista de la tienda no pasó la comprobación de ZyperOS, así que no se usó. Inténtalo más tarde.
+pt-BR = A lista da loja não passou na verificação do ZyperOS, então não foi usada. Tente de novo mais tarde.
+fr = La liste de la boutique n'a pas réussi le contrôle de ZyperOS : elle n'a pas été utilisée. Réessayez plus tard.
+de = Die Liste des Stores hat die Prüfung von ZyperOS nicht bestanden und wurde nicht verwendet. Versuche es später erneut.
+ja = ストアの一覧が ZyperOS の確認を通らなかったため、使用しませんでした。あとでもう一度お試しください。
+it = L'elenco dello store non ha superato il controllo di ZyperOS, quindi non è stato usato. Riprova più tardi.
+vi = Danh sách của cửa hàng không qua được bước kiểm tra của ZyperOS nên không được dùng. Hãy thử lại sau.
+ko = 스토어 목록이 ZyperOS의 검사를 통과하지 못해 사용하지 않았습니다. 나중에 다시 시도하세요.
+ru = Список магазина не прошёл проверку ZyperOS и не был использован. Попробуйте позже.
+
+[store.failed]
+note = The store's page when its list could not be fetched and the card keeps none.
+en = The store could not be reached. Check the Wi-Fi and try again.
+zh-Hans = 无法连接商店。请检查 Wi-Fi 后重试。
+es = No se pudo conectar con la tienda. Revisa el Wi-Fi e inténtalo de nuevo.
+pt-BR = Não foi possível acessar a loja. Verifique o Wi-Fi e tente de novo.
+fr = Impossible de joindre la boutique. Vérifiez le Wi-Fi et réessayez.
+de = Der Store war nicht erreichbar. Prüfe das WLAN und versuche es erneut.
+ja = ストアに接続できませんでした。Wi-Fi を確認して、もう一度お試しください。
+it = Impossibile raggiungere lo store. Controlla il Wi-Fi e riprova.
+vi = Không kết nối được với cửa hàng. Hãy kiểm tra Wi-Fi và thử lại.
+ko = 스토어에 연결하지 못했습니다. Wi-Fi를 확인하고 다시 시도하세요.
+ru = Магазин недоступен. Проверьте Wi-Fi и попробуйте снова.
+
+[store.get]
+note = The one button on an app's page, beside A's glyph, for an app that is not on the card: it installs it. One short word, a verb. tight: 150, the button's word.
+en = Install
+zh-Hans = 安装
+es = Instalar
+pt-BR = Instalar
+fr = Installer
+de = Installieren
+ja = インストール
+it = Installa
+vi = Cài đặt
+ko = 설치
+ru = Установить
+
+[store.update]
+note = The one button on an app's page when a newer version waits, and the answer that updates in the Update App and Stopped App questions. A verb, not the state under a name (apps.update). tight: 170, the button's word.
+en = Update
+zh-Hans = 更新
+es = Actualizar
+pt-BR = Atualizar
+fr = Mettre à jour
+de = Updaten
+ja = 更新
+it = Aggiorna
+vi = Cập nhật
+ko = 업데이트
+ru = Обновить
+
+[store.paused]
+note = The button on an app's page while its download waits for the network, beside its ring. One word, a state.
+en = Paused
+zh-Hans = 已暂停
+es = En pausa
+pt-BR = Pausado
+fr = En pause
+de = Pausiert
+ja = 一時停止
+it = In pausa
+vi = Tạm dừng
+ko = 일시 정지
+ru = Пауза
+
+[store.checking]
+note = The button on an app's page while the downloaded file is checked, beside its full ring. One word, a state.
+en = Checking
+zh-Hans = 正在检查
+es = Comprobando
+pt-BR = Verificando
+fr = Vérification
+de = Prüfung
+ja = 確認中
+it = Verifica
+vi = Đang kiểm tra
+ko = 확인 중
+ru = Проверка
+
+[store.waits_wifi]
+note = The line under the button on an app's page, in the warning color: its download waits for the network and goes on by itself. No full stop.
+en = Waits for Wi-Fi
+zh-Hans = 等待 Wi-Fi
+es = Espera el Wi-Fi
+pt-BR = Aguarda o Wi-Fi
+fr = Attend le Wi-Fi
+de = Wartet auf WLAN
+ja = Wi-Fi を待っています
+it = Attende il Wi-Fi
+vi = Chờ Wi-Fi
+ko = Wi-Fi 대기 중
+ru = Ждёт Wi-Fi
+
+[store.checking_file]
+note = The line under the button on an app's page while the downloaded file is checked. No full stop.
+en = Checking the file
+zh-Hans = 正在检查文件
+es = Comprobando el archivo
+pt-BR = Verificando o arquivo
+fr = Vérification du fichier
+de = Datei wird geprüft
+ja = ファイルを確認中
+it = Verifica del file
+vi = Đang kiểm tra tệp
+ko = 파일 확인 중
+ru = Проверка файла
+
+[store.almost]
+note = The line under the button on an app's page while the checked file is put in its place. No full stop.
+en = Almost done
+zh-Hans = 即将完成
+es = Casi listo
+pt-BR = Quase pronto
+fr = Presque fini
+de = Fast fertig
+ja = もうすぐ完了
+it = Quasi fatto
+vi = Sắp xong
+ko = 거의 다 됐어요
+ru = Почти готово
+
+[store.on_apps_shelf]
+note = The line under the Open button on an app's page: the app is installed, on the Apps shelf. No full stop. Apps is the shelf's name (apps.title).
+en = On the Apps shelf
+zh-Hans = 已在“应用”中
+es = En la lista de Apps
+pt-BR = Na lista de Apps
+fr = Dans la liste Applis
+de = In der Apps-Liste
+ja = 「アプリ」にあります
+it = Nell'elenco App
+vi = Trong Ứng dụng
+ko = 앱 목록에 있음
+ru = На полке Приложения
+
+[store.to_version]
+note = The line under the Update button on an app's page: the version on the card, then the one that waits ("1.0.4 to 1.1.0").
+en = %s to %s
+zh-Hans = %s 更新到 %s
+es = %s a %s
+pt-BR = %s para %s
+fr = %s vers %s
+de = %s auf %s
+ja = %s から %s へ
+it = %s a %s
+vi = %s lên %s
+ko = %s에서 %s
+ru = %s на %s
+
+[store.size]
+note = A caption on an app's page, over a size ("1.8 MB"). One word.
+en = Size
+zh-Hans = 大小
+es = Tamaño
+pt-BR = Tamanho
+fr = Taille
+de = Größe
+ja = サイズ
+it = Dimensione
+vi = Dung lượng
+ko = 크기
+ru = Размер
+
+[store.tested_on]
+note = A caption on an app's page, over the name of a handheld the app was tested on ("Pixel 2"). Short: a quarter of the page's width.
+en = Tested on
+zh-Hans = 测试机型
+es = Probada en
+pt-BR = Testado em
+fr = Testée sur
+de = Getestet auf
+ja = テスト済み
+it = Provata su
+vi = Đã thử trên
+ko = 테스트 기기
+ru = Проверено на
+
+[store.tested_others]
+note = Under Tested on, on an app's page, when the app was tested on other handhelds and not on this one: how many.
+en.one = %d other
+en.other = %d others
+zh-Hans = 其他 %d 款
+es.one = %d otra
+es.other = %d otras
+pt-BR.one = %d outro
+pt-BR.other = %d outros
+fr.one = %d autre
+fr.other = %d autres
+de.one = %d anderem
+de.other = %d anderen
+ja = ほか %d 機種
+it.one = %d altra
+it.other = %d altre
+vi = %d máy khác
+ko = 다른 기기 %d종
+ru.one = %d другой
+ru.other = Других: %d
+
+[store.not_yet]
+note = Under Tested on, on an app's page, for an app no handheld was tested with (one put on the card in Developer Mode). Begins with a capital, as a value.
+en = Not yet
+zh-Hans = 尚未测试
+es = Aún no
+pt-BR = Ainda não
+fr = Pas encore
+de = Noch nicht
+ja = 未テスト
+it = Non ancora
+vi = Chưa
+ko = 아직 없음
+ru = Пока нет
+
+[store.asks_for]
+note = A caption on an app's page, over how many things the app asks to use ("2 things", "Nothing"). Short: a quarter of the page's width.
+en = Asks for
+zh-Hans = 请求使用
+es = Pide
+pt-BR = Pede
+fr = Demande
+de = Fragt nach
+ja = 求めるもの
+it = Chiede
+vi = Yêu cầu
+ko = 요청 항목
+ru = Просит
+
+[store.things]
+note = Under Asks for, on an app's page: how many things the app asks to use (rumble, the LEDs, the internet, a card folder).
+en.one = %d thing
+en.other = %d things
+zh-Hans = %d 项
+es.one = %d cosa
+es.other = %d cosas
+pt-BR.one = %d coisa
+pt-BR.other = %d coisas
+fr.one = %d chose
+fr.other = %d choses
+de.one = %d Sache
+de.other = %d Sachen
+ja = %d 項目
+it.one = %d cosa
+it.other = %d cose
+vi = %d thứ
+ko = %d개
+ru.one = %d пункт
+ru.other = Пунктов: %d
+
+[store.nothing]
+note = Under Asks for, on an app's page: the app asks for nothing beyond its own folder. One word, with a capital.
+en = Nothing
+zh-Hans = 无
+es = Nada
+pt-BR = Nada
+fr = Rien
+de = Nichts
+ja = なし
+it = Niente
+vi = Không có
+ko = 없음
+ru = Ничего
+
+[store.new_in]
+note = A caption on an app's page, over what is new in the version on the card; %s is the version ("1.1.0").
+en = New in %s
+zh-Hans = %s 的新内容
+es = Novedades de %s
+pt-BR = Novidades da %s
+fr = Nouveautés de la %s
+de = Neu in %s
+ja = %s の新機能
+it = Novità della %s
+vi = Có gì mới trong %s
+ko = %s의 새로운 점
+ru = Новое в %s
+
+[store.it_asks_for]
+note = A caption on an app's page, over the list of what the app asks to use, each with the maker's reason.
+en = It asks for
+zh-Hans = 它请求使用
+es = Pide usar
+pt-BR = Pede para usar
+fr = Elle demande
+de = Sie fragt nach
+ja = このアプリが求めるもの
+it = Chiede di usare
+vi = Ứng dụng yêu cầu
+ko = 요청하는 항목
+ru = Оно просит
+
+[store.added]
+note = After the name of a thing an app asks for, on its page, in the accent color: the waiting update adds it. One word.
+en = Added
+zh-Hans = 新增
+es = Nuevo
+pt-BR = Novo
+fr = Nouveau
+de = Neu
+ja = 追加
+it = Nuovo
+vi = Mới
+ko = 추가됨
+ru = Новое
+
+[store.information]
+note = A caption on an app's page, over its rows of facts: who made it, its license, its source, where it runs. One word.
+en = Information
+zh-Hans = 信息
+es = Información
+pt-BR = Informações
+fr = Informations
+de = Informationen
+ja = 情報
+it = Informazioni
+vi = Thông tin
+ko = 정보
+ru = Информация
+
+[store.source]
+note = A row of an app's page: where its source code is. Its value is an address without https://. One word.
+en = Source
+zh-Hans = 源代码
+es = Código fuente
+pt-BR = Código-fonte
+fr = Code source
+de = Quellcode
+ja = ソースコード
+it = Codice sorgente
+vi = Mã nguồn
+ko = 소스 코드
+ru = Исходники
+
+[store.runs_on]
+note = A row of an app's page: which handhelds it runs on. Title Case in English, as a row's label.
+en = Runs On
+zh-Hans = 适用机型
+es = Funciona en
+pt-BR = Funciona em
+fr = Fonctionne sur
+de = Läuft auf
+ja = 対応機種
+it = Funziona su
+vi = Chạy trên
+ko = 지원 기기
+ru = Работает на
+
+[store.runs_every]
+note = The value of Runs On, on an app's page, for an app that needs no special hardware. Begins with a capital.
+en = Every ZyperOS handheld
+zh-Hans = 所有 ZyperOS 掌机
+es = Toda consola con ZyperOS
+pt-BR = Todo portátil com ZyperOS
+fr = Toute console sous ZyperOS
+de = Jeder Handheld mit ZyperOS
+ja = すべての ZyperOS 搭載機
+it = Ogni console con ZyperOS
+vi = Mọi máy chạy ZyperOS
+ko = 모든 ZyperOS 기기
+ru = Любая консоль с ZyperOS
+
+[store.runs_sticks]
+note = The value of Runs On, on an app's page, for an app that cannot work without an analog stick. Begins with a capital.
+en = Handhelds with a stick
+zh-Hans = 带摇杆的掌机
+es = Consolas con stick
+pt-BR = Portáteis com analógico
+fr = Consoles avec stick
+de = Handhelds mit Stick
+ja = スティック搭載機
+it = Console con levetta
+vi = Máy có cần analog
+ko = 스틱이 있는 기기
+ru = Консоли со стиком
+
+[store.stopped_by]
+note = Under the name on an app's page, in the warning color, where it says what the app is: ZyperOS's catalog stopped it (found unsafe). Stopped, never banned or blocked.
+en = Stopped by ZyperOS
+zh-Hans = 已被 ZyperOS 停用
+es = Detenida por ZyperOS
+pt-BR = Interrompido pelo ZyperOS
+fr = Arrêtée par ZyperOS
+de = Von ZyperOS gestoppt
+ja = ZyperOS により停止
+it = Fermata da ZyperOS
+vi = Bị ZyperOS dừng
+ko = ZyperOS가 중지함
+ru = Остановлено ZyperOS
+
+[store.safe_version]
+note = On a stopped app's page, after the catalog's own reason; %s is the version that is safe to update to. The player's saves are kept.
+en = Version %s is safe, and your saves stay.
+zh-Hans = 版本 %s 是安全的，你的存档会保留。
+es = La versión %s es segura, y tus partidas guardadas se conservan.
+pt-BR = A versão %s é segura, e seus saves ficam.
+fr = La version %s est sûre, et vos sauvegardes restent.
+de = Version %s ist sicher, und deine Spielstände bleiben.
+ja = バージョン %s は安全です。セーブデータは残ります。
+it = La versione %s è sicura, e i tuoi salvataggi restano.
+vi = Phiên bản %s an toàn, và các bản lưu của bạn vẫn còn.
+ko = 버전 %s은(는) 안전하며, 저장 데이터는 그대로 남습니다.
+ru = Версия %s безопасна, сохранения останутся.
+
+[store.no_safe_version]
+note = On a stopped app's page and in the Stopped App question, after the catalog's own reason, when the store has no safe version yet. The player's saves are kept.
+en = There is no safe version yet. Your saves stay.
+zh-Hans = 目前还没有安全的版本。你的存档会保留。
+es = Aún no hay una versión segura. Tus partidas guardadas se conservan.
+pt-BR = Ainda não há uma versão segura. Seus saves ficam.
+fr = Il n'y a pas encore de version sûre. Vos sauvegardes restent.
+de = Es gibt noch keine sichere Version. Deine Spielstände bleiben.
+ja = 安全なバージョンはまだありません。セーブデータは残ります。
+it = Non c'è ancora una versione sicura. I tuoi salvataggi restano.
+vi = Chưa có phiên bản an toàn. Các bản lưu của bạn vẫn còn.
+ko = 아직 안전한 버전이 없습니다. 저장 데이터는 그대로 남습니다.
+ru = Безопасной версии пока нет. Сохранения останутся.
+
+[store.say_left]
+note = On the page of an installed app the store no longer has. Two short sentences.
+en = It still works. It gets no more updates.
+zh-Hans = 它仍可使用，但不会再收到更新。
+es = Sigue funcionando. Ya no recibe actualizaciones.
+pt-BR = Ele continua funcionando. Não recebe mais atualizações.
+fr = Elle fonctionne toujours. Elle ne reçoit plus de mises à jour.
+de = Sie funktioniert weiter. Sie bekommt keine Updates mehr.
+ja = 引き続き使えます。今後アップデートは届きません。
+it = Funziona ancora. Non riceve più aggiornamenti.
+vi = Ứng dụng vẫn chạy. Nó không còn nhận bản cập nhật.
+ko = 계속 사용할 수 있습니다. 업데이트는 더 이상 받지 않습니다.
+ru = Оно всё ещё работает. Обновлений больше не будет.
+
+[store.say_card]
+note = On the page of an app put on the card over the cable in Developer Mode, its first sentence, in the warning color: the store did not review it.
+en = Not checked by ZyperOS.
+zh-Hans = 未经 ZyperOS 检查。
+es = No revisada por ZyperOS.
+pt-BR = Não verificado pelo ZyperOS.
+fr = Non vérifiée par ZyperOS.
+de = Nicht von ZyperOS geprüft.
+ja = ZyperOS による確認を受けていません。
+it = Non verificata da ZyperOS.
+vi = Chưa được ZyperOS kiểm tra.
+ko = ZyperOS가 확인하지 않았습니다.
+ru = Не проверено ZyperOS.
+
+[store.say_card_box]
+note = On the page of an app put on the card in Developer Mode, after "Not checked by ZyperOS.": it is kept apart from the system as every app is. The box is the sandbox apps run in.
+en = It is kept apart from the system, as every app is.
+zh-Hans = 它与所有应用一样，与系统隔离。
+es = Se mantiene aparte del sistema, como todas las apps.
+pt-BR = Ele fica separado do sistema, como todos os apps.
+fr = Elle est tenue à l'écart du système, comme toutes les applis.
+de = Sie ist vom System getrennt, wie jede App.
+ja = ほかのアプリと同じく、システムから切り離されています。
+it = È tenuta separata dal sistema, come ogni app.
+vi = Nó được tách riêng khỏi hệ thống, như mọi ứng dụng.
+ko = 다른 모든 앱처럼 시스템과 분리되어 있습니다.
+ru = Оно отделено от системы, как все приложения.
+
+[store.space]
+note = On an app's page when the card has too little room to install it; %s is the free room it needs ("210 MB"). What happened and what to do.
+en = The card needs %s free for this app. Make room on it, then try again.
+zh-Hans = 存储卡需要 %s 可用空间才能安装此应用。请腾出空间后重试。
+es = La tarjeta necesita %s libres para esta app. Libera espacio e inténtalo de nuevo.
+pt-BR = O cartão precisa de %s livres para este app. Libere espaço e tente de novo.
+fr = La carte a besoin de %s libres pour cette appli. Faites de la place, puis réessayez.
+de = Die Karte braucht %s freien Platz für diese App. Schaffe Platz und versuche es erneut.
+ja = このアプリにはカードに %s の空きが必要です。空きを作ってから、もう一度お試しください。
+it = La scheda deve avere %s liberi per questa app. Libera spazio e riprova.
+vi = Thẻ nhớ cần trống %s cho ứng dụng này. Hãy dọn chỗ rồi thử lại.
+ko = 이 앱을 설치하려면 카드에 %s의 여유 공간이 필요합니다. 공간을 비운 뒤 다시 시도하세요.
+ru = Для приложения на карте нужно %s. Освободите место и попробуйте снова.
+
+[store.app_refused]
+note = On an app's page when the file that came was not the one the store's list names, so nothing of it was installed. What happened and what to do.
+en = The download did not pass the check, so nothing was installed. Try again later.
+zh-Hans = 下载内容未通过检查，因此没有安装任何内容。请稍后重试。
+es = La descarga no pasó la comprobación, así que no se instaló nada. Inténtalo más tarde.
+pt-BR = O download não passou na verificação, então nada foi instalado. Tente de novo mais tarde.
+fr = Le téléchargement n'a pas réussi le contrôle : rien n'a été installé. Réessayez plus tard.
+de = Der Download hat die Prüfung nicht bestanden, also wurde nichts installiert. Versuche es später erneut.
+ja = ダウンロードが確認を通らなかったため、何もインストールしませんでした。あとでもう一度お試しください。
+it = Il download non ha superato il controllo, quindi non è stato installato nulla. Riprova più tardi.
+vi = Bản tải về không qua được kiểm tra nên chưa cài gì. Hãy thử lại sau.
+ko = 다운로드가 검사를 통과하지 못해 아무것도 설치하지 않았습니다. 나중에 다시 시도하세요.
+ru = Загрузка не прошла проверку, ничего не установлено. Попробуйте позже.
+
+[store.app_needs_system]
+note = On an app's page when the app needs a newer ZyperOS than the one installed. Says so, and where to update.
+en = This app needs a newer ZyperOS. Update ZyperOS in MENU > System Update.
+zh-Hans = 此应用需要更新版本的 ZyperOS。请在 MENU > 系统更新 中更新 ZyperOS。
+es = Esta app necesita un ZyperOS más nuevo. Actualiza ZyperOS en MENU > Actualización del sistema.
+pt-BR = Este app precisa de um ZyperOS mais novo. Atualize o ZyperOS em MENU > Atualização do sistema.
+fr = Cette appli demande un ZyperOS plus récent. Mettez ZyperOS à jour dans MENU > Mise à jour du système.
+de = Diese App braucht ein neueres ZyperOS. Aktualisiere ZyperOS unter MENU > Systemupdate.
+ja = このアプリには新しい ZyperOS が必要です。MENU > システムアップデート で ZyperOS を更新してください。
+it = Questa app richiede uno ZyperOS più recente. Aggiorna ZyperOS in MENU > Aggiornamento di sistema.
+vi = Ứng dụng này cần ZyperOS mới hơn. Hãy cập nhật ZyperOS trong MENU > Cập nhật hệ thống.
+ko = 이 앱을 쓰려면 더 새로운 ZyperOS가 필요합니다. MENU > 시스템 업데이트에서 ZyperOS를 업데이트하세요.
+ru = Нужен более новый ZyperOS. Обновите ZyperOS в MENU > Обновление.
+
+[store.app_failed]
+note = On an app's page when its download or its install did not finish. What happened and what to do.
+en = It was not installed. Check the Wi-Fi and try again.
+zh-Hans = 未能安装。请检查 Wi-Fi 后重试。
+es = No se instaló. Revisa el Wi-Fi e inténtalo de nuevo.
+pt-BR = Não foi instalado. Verifique o Wi-Fi e tente de novo.
+fr = Elle n'a pas été installée. Vérifiez le Wi-Fi et réessayez.
+de = Sie wurde nicht installiert. Prüfe das WLAN und versuche es erneut.
+ja = インストールできませんでした。Wi-Fi を確認して、もう一度お試しください。
+it = Non è stata installata. Controlla il Wi-Fi e riprova.
+vi = Chưa cài được. Hãy kiểm tra Wi-Fi và thử lại.
+ko = 설치하지 못했습니다. Wi-Fi를 확인하고 다시 시도하세요.
+ru = Оно не установлено. Проверьте Wi-Fi и попробуйте снова.
+
+[store.key_pictures]
+note = The hint by the d-pad's Left/Right at the foot of an app's page: they step through its pictures. One word.
+en = Pictures
+zh-Hans = 图片
+es = Imágenes
+pt-BR = Imagens
+fr = Images
+de = Bilder
+ja = 画像
+it = Immagini
+vi = Hình ảnh
+ko = 사진
+ru = Снимки
+
+[store.install_heading]
+note = The heading of the question asked before an app that asks for something is installed. Title Case, an action.
+en = Install App
+zh-Hans = 安装应用
+es = Instalar app
+pt-BR = Instalar app
+fr = Installer l'appli
+de = App installieren
+ja = アプリをインストール
+it = Installa app
+vi = Cài ứng dụng
+ko = 앱 설치
+ru = Установка
+
+[store.install_ask]
+note = The Install App question, over rows that list what the app asks to use (Rumble, The internet...), each with the maker's reason; %s is the app's name. Ends with a colon.
+en = %s asks to use:
+zh-Hans = %s 请求使用：
+es = %s pide usar:
+pt-BR = %s pede para usar:
+fr = %s demande à utiliser :
+de = %s möchte verwenden:
+ja = %s が次の使用を求めています：
+it = %s chiede di usare:
+vi = %s yêu cầu sử dụng:
+ko = %s에서 다음을 사용하려고 합니다:
+ru = %s просит доступ к:
+
+[store.update_heading]
+note = The heading of the question asked before an update that asks for more than the version on the card is installed. Title Case, an action.
+en = Update App
+zh-Hans = 更新应用
+es = Actualizar app
+pt-BR = Atualizar app
+fr = Mettre à jour l'appli
+de = App updaten
+ja = アプリを更新
+it = Aggiorna app
+vi = Cập nhật ứng dụng
+ko = 앱 업데이트
+ru = Обновление
+
+[store.update_ask]
+note = The Update App question, over rows that list what the new version adds; the first %s is the app's name, the second its new version, the third the version on the card, which stays if the answer is Not Now.
+en = %s %s asks for more. Version %s stays if you say no.
+zh-Hans = %s %s 请求使用更多内容。如果拒绝，将保留版本 %s。
+es = %s %s pide más. La versión %s se queda si dices que no.
+pt-BR = %s %s pede mais. A versão %s fica se você disser não.
+fr = %s %s demande davantage. La version %s reste si vous refusez.
+de = %s %s fragt nach mehr. Version %s bleibt, wenn du Nein sagst.
+ja = %s %s は追加の使用を求めています。断った場合はバージョン %s のままです。
+it = %s %s chiede di più. La versione %s resta se dici di no.
+vi = %s %s yêu cầu thêm. Phiên bản %s được giữ nếu bạn từ chối.
+ko = %s %s에서 더 많은 항목을 요청합니다. 거절하면 버전 %s이(가) 유지됩니다.
+ru = %s %s просит больше. Если отказаться, останется версия %s.
+
+[store.ask_next]
+note = The right answer of the Install App and Update App questions while rows of what the app asks for are still hidden under the ones shown: A on it shows the next row, and the answer says Install or Update once the last was shown. One short word, Title Case, with the list's small triangle after it. Not "More": on the handheld that was X's word once, and X is Details.
+en = Next
+zh-Hans = 下一项
+es = Siguiente
+pt-BR = Próximo
+fr = Suivant
+de = Weiter
+ja = 次へ
+it = Avanti
+vi = Tiếp
+ko = 다음
+ru = Далее
+
+[store.stopped_heading]
+note = The heading of the question A opens on a stopped app. Title Case. Stopped, never banned or blocked.
+en = Stopped App
+zh-Hans = 已停用的应用
+es = App detenida
+pt-BR = App interrompido
+fr = Appli arrêtée
+de = Gestoppte App
+ja = 停止中のアプリ
+it = App fermata
+vi = Ứng dụng đã dừng
+ko = 중지된 앱
+ru = Остановлено
+
+[store.stopped_ask]
+note = The Stopped App question's first sentence; %s is the app's name. The catalog's own reason and what the player can do come after it. Stopped, never banned or blocked.
+en = ZyperOS stopped %s.
+zh-Hans = ZyperOS 已停用 %s。
+es = ZyperOS detuvo %s.
+pt-BR = O ZyperOS interrompeu %s.
+fr = ZyperOS a arrêté %s.
+de = ZyperOS hat %s gestoppt.
+ja = ZyperOS が %s を停止しました。
+it = ZyperOS ha fermato %s.
+vi = ZyperOS đã dừng %s.
+ko = ZyperOS가 %s을(를) 중지했습니다.
+ru = ZyperOS остановил %s.
+
+[store.stopped_safe]
+note = The Stopped App question, after the catalog's own reason; %s is the version that is safe to update to. The player's saves are kept.
+en = Version %s is safe. Your saves stay.
+zh-Hans = 版本 %s 是安全的。你的存档会保留。
+es = La versión %s es segura. Tus partidas guardadas se conservan.
+pt-BR = A versão %s é segura. Seus saves ficam.
+fr = La version %s est sûre. Vos sauvegardes restent.
+de = Version %s ist sicher. Deine Spielstände bleiben.
+ja = バージョン %s は安全です。セーブデータは残ります。
+it = La versione %s è sicura. I tuoi salvataggi restano.
+vi = Phiên bản %s an toàn. Các bản lưu của bạn vẫn còn.
+ko = 버전 %s은(는) 안전합니다. 저장 데이터는 그대로 남습니다.
+ru = Версия %s безопасна. Сохранения останутся.

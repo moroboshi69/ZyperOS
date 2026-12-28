@@ -7,6 +7,7 @@
 
 #include "config.h"      /* CFG_NO_COLOR: a lift in no system's color */
 #include "ds/layout.h"
+#include "ds/pixelmark.h"
 #include "platform.h"    /* ZYPEROS_SCREEN_W and _H: the design space */
 #include "keyhints.h"
 #include "keyhints_draw.h"
@@ -396,6 +397,16 @@ static void tiles_panel(SDL_Renderer *r, const ds_pass *pass, ds_tiles_style kin
 			for (k = 0; k < ts.ns; k++)
 				ui_text(r, fs, ts.sub[k], t.x + t.w / 2, ui_line_y(UI_F_META, y + k * ls), 0, soft);
 			ui_fit_drawn(tiles[i].value);
+			continue;
+		}
+		if (marks && ds_pixelmark_is(marks[i])) {
+			/* Pixel art, larger than a stroke mark, and the name on one
+			 * line under it (Share Games' Send and Receive) */
+			f = ui_text_width(fm, label) <= t.w - 24 ? fm : fs;
+			ds_pixelmark_draw(r, marks[i], t.x + t.w / 2, t.y + DS_TILE_PIXEL_MID, DS_TILE_PIXEL);
+			ui_text(r, f, label, t.x + t.w / 2,
+			        ui_line_y(f == fs ? UI_F_META : UI_F_MENU, t.y + DS_TILE_PIXEL_NAME + (f == fs ? (lm - ls) / 2 : 0)),
+			        0, ink);
 			continue;
 		}
 		if (th == TILE_HG) {

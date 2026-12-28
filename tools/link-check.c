@@ -13,6 +13,8 @@
 #include "../src/hotspot.h"
 #include "../src/link.h"
 #include "../src/linknet.h"
+#include "../src/wifi.h"
+#include "../src/wifinow.h"
 
 static int fails;
 #define CHECK(c) do { if (!(c)) { printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #c); fails++; } } while (0)
@@ -26,7 +28,8 @@ static unsigned g_clock = 1000;
 static int      g_hs = HOTSPOT_STARTING;
 static bool     g_resident_ok = true, g_hotspot_ok = true, g_scan_ok = true;
 static int      g_scan_state;                 /* what scan_poll says */
-static const char *g_scan[8];                 /* what scan_take gives */
+static const char *g_scan[8];                 /* what scan_take gives: names */
+static const char *g_radio[8];                /* ...and radios, NULL for none */
 static int      g_nscan;
 static int      g_join;                       /* what join_poll says */
 static int      g_sock_next = 3;
@@ -86,20 +89,24 @@ static int  f_hs_poll(void) { return g_hs; }
 static void f_hs_stop(void) { say("hotspot stop"); }
 static bool f_scan_start(void) { say("scan"); return g_scan_ok; }
 static int  f_scan_poll(void) { return g_scan_state; }
-static int  f_scan_take(char ssids[][LINK_SSID_MAX], int max)
+static int  f_scan_take(link_heard *out, int max)
 {
 	int i;
 
-	for (i = 0; i < g_nscan && i < max; i++) snprintf(ssids[i], LINK_SSID_MAX, "%s", g_scan[i]);
+	for (i = 0; i < g_nscan && i < max; i++) {
+		snprintf(out[i].ssid, LINK_SSID_MAX, "%s", g_scan[i]);
+		snprintf(out[i].bssid, LINK_BSSID_MAX, "%s", g_radio[i] ? g_radio[i] : "");
+	}
 	return i;
 }
 /* The host's network's password: a join with another never associates, as
  * hostapd turns it down */
 static const char *g_host_wpa = "zyperlink7310";
 static bool g_wrong_pass;
-static bool f_join_start(const char *ssid, const char *pass)
+static bool f_join_start(const char *ssid, const char *bssid, const char *pass)
 {
 	say("join %s %s", ssid, pass);
+	if (bssid && *bssid) say("join radio %s", bssid);
 	g_wrong_pass = strcmp(pass, g_host_wpa) != 0;
 	return true;
 }
@@ -225,7 +232,89 @@ static void run(unsigned ms)
 	}
 }
 
+/* The `i`th host chosen on the list and its code typed, as the page does */
+static bool pick(int i, const char *typed)
+{
+	return link_join_choose(i) && link_join_pick(typed);
+}
+
 /* ---- the pure parts -------------------------------------------------------- */
+
+/* The supplicant on its way back after a drop (src/wifi.h's
+ * wifi_rejoin_parse), as an R36S's drop of 4 s had it (2026-12-18) */
+static bool rejoin(const char *status, const char *scan, const char *nets)
+{
+	char sc[2048], ne[1024];
+
+	snprintf(sc, sizeof sc, "%s", scan);
+	snprintf(ne, sizeof ne, "%s", nets);
+	return wifi_rejoin_parse(status, sc, ne, NULL);
+}
+
+/* Network 0 kept to 5 GHz, as the Wi-Fi screen's band picker saves it */
+static int kept_to_5(const char *id) { return strcmp(id, "0") ? 0 : wifi_list_bands("5180 5240\n"); }
+
+static void rejoining(void)
+{
+	const char *scan = "bssid / frequency / signal level / flags / ssid\n"
+	                   "78:3e:a1:c2:44:d9\t2412\t-45\t[WPA2-PSK-CCMP][ESS]\tHome\n"
+	                   "11:22:33:44:55:66\t2437\t-70\t[WPA2-PSK-CCMP][ESS]\tNeighbour\n";
+	const char *nets = "network id / ssid / bssid / flags\n0\tHome\tany\t\n";
+
+	/* scanning or just dropped, its own network heard: on its way back */
+	CHECK(rejoin("wpa_state=SCANNING\n", scan, nets));
+	CHECK(rejoin("bssid=00\nwpa_state=DISCONNECTED\n", scan, nets));
+	/* the joining steps, and joined with no address yet */
+	CHECK(rejoin("wpa_state=ASSOCIATING\n", "", ""));
+	CHECK(rejoin("wpa_state=4WAY_HANDSHAKE\n", "", ""));
+	CHECK(rejoin("wpa_state=COMPLETED\nssid=Home\n", "", ""));
+	/* joined with an address: back already, nothing to wait for */
+	CHECK(!rejoin("wpa_state=COMPLETED\nssid=Home\nip_address=192.168.1.20\n", scan, nets));
+	/* away from home: no network it holds is heard */
+	CHECK(!rejoin("wpa_state=SCANNING\n", "bssid / frequency / signal level / flags / ssid\n"
+	              "11:22:33:44:55:66\t2437\t-70\t[WPA2-PSK-CCMP][ESS]\tNeighbour\n", nets));
+	/* its network turned off for a wrong key, or by the player: no way back */
+	CHECK(!rejoin("wpa_state=SCANNING\n", scan, "network id / ssid / bssid / flags\n0\tHome\tany\t[TEMP-DISABLED]\n"));
+	CHECK(!rejoin("wpa_state=SCANNING\n", scan, "network id / ssid / bssid / flags\n0\tHome\tany\t[DISABLED]\n"));
+	/* no network saved, the radio off, or no answer */
+	CHECK(!rejoin("wpa_state=SCANNING\n", scan, "network id / ssid / bssid / flags\n"));
+	CHECK(!rejoin("wpa_state=INACTIVE\n", scan, nets));
+	CHECK(!rejoin("wpa_state=INTERFACE_DISABLED\n", scan, nets));
+	CHECK(!wifi_rejoin_parse(NULL, NULL, NULL, NULL));
+	/* kept to 5 GHz and heard on 2.4 GHz alone: it never joins there, so
+	 * nothing waits for it. Heard on 5 GHz too, or another network it
+	 * holds heard: on its way back */
+	{
+		char sc[512], ne[256];
+
+		snprintf(sc, sizeof sc, "%s", scan);
+		snprintf(ne, sizeof ne, "%s", nets);
+		CHECK(!wifi_rejoin_parse("wpa_state=SCANNING\n", sc, ne, kept_to_5));
+		snprintf(sc, sizeof sc, "%s78:3e:a1:c2:44:da\t5180\t-60\t[WPA2-PSK-CCMP][ESS]\tHome\n", scan);
+		snprintf(ne, sizeof ne, "%s", nets);
+		CHECK(wifi_rejoin_parse("wpa_state=SCANNING\n", sc, ne, kept_to_5));
+		snprintf(sc, sizeof sc, "%s", scan);
+		snprintf(ne, sizeof ne, "%s1\tNeighbour\tany\t\n", nets);
+		CHECK(wifi_rejoin_parse("wpa_state=SCANNING\n", sc, ne, kept_to_5));
+	}
+	CHECK(!wifi_list_bands("0\n") && !wifi_list_bands("FAIL\n") && !wifi_list_bands(""));
+	CHECK(wifi_list_bands("2412 2437") == WIFI_24 && wifi_list_bands("2412 5180\n") == (WIFI_24 | WIFI_5));
+	/* An access point whose security changed is heard and never joined, and
+	 * one that gives no address stays there: on its way back by its state,
+	 * for ever, so the wait for it ends */
+	{
+		unsigned since = 0;
+
+		CHECK(rejoin("wpa_state=SCANNING\n", "bssid / frequency / signal level / flags / ssid\n"
+		             "78:3e:a1:c2:44:d9\t2412\t-45\t[WPA3-SAE-CCMP][ESS]\tHome\n", nets));
+		CHECK(wifi_join_waits(&since, true, 0) && wifi_join_waits(&since, true, 4000));
+		CHECK(wifi_join_waits(&since, true, WIFI_JOIN_WAIT_MS));
+		CHECK(!wifi_join_waits(&since, true, WIFI_JOIN_WAIT_MS + 1));
+		CHECK(!wifi_join_waits(&since, true, 3 * WIFI_JOIN_WAIT_MS));
+		/* joined: a drop later is waited for afresh */
+		CHECK(!wifi_join_waits(&since, false, 90000) && wifi_join_waits(&since, true, 91000));
+	}
+}
 
 static void offered(void)
 {
@@ -625,10 +714,10 @@ static void join_side(void)
 	reset_log();
 	run(3100);
 	CHECK(logged("scan") >= 1);
-	CHECK(!link_join_pick(5, "7310"));
+	CHECK(!pick(5, "7310"));
 	CHECK(link_holds_radio());
 	/* The code as the player typed it, as the host made it */
-	CHECK(link_join_pick(0, "73 10"));
+	CHECK(pick(0, "73 10"));
 	snprintf(pass, sizeof pass, "%s", "zyperlink7310");
 	snprintf(want, sizeof want, "join ZyperOS-Link-Pixel 2 0C11 %s", pass);
 	CHECK(at(want) >= 0);
@@ -700,6 +789,24 @@ static void join_failures(void)
 	CHECK(link_failure_now() == LINK_FAIL_NETWORK);
 	link_stop();
 	g_scan_ok = true;
+	/* One that waited for Wi-Fi's own turn: looking all that time, and the
+	 * same words when it would not start then */
+	g_scan_state = 0;
+	CHECK(link_join_look("Tetris"));
+	run(20000);
+	CHECK(link_state_now() == LINK_JOIN_LOOKING);
+	g_scan_state = LINK_SCAN_REFUSED;
+	run(100);
+	CHECK(link_state_now() == LINK_FAILED && link_failure_now() == LINK_FAIL_NETWORK);
+	link_stop();
+	/* and a later one of the list's leaves the list, and is tried again */
+	g_scan_state = 1;
+	link_join_look("Tetris");
+	run(100);
+	g_scan_state = LINK_SCAN_REFUSED;
+	run(10000);
+	CHECK(link_state_now() == LINK_JOIN_LOOKING);
+	link_stop();
 
 	/* A scan alone owes the radio back as it was too */
 	g_scan_state = 1;
@@ -714,7 +821,7 @@ static void join_failures(void)
 	link_join_look("Tetris");
 	run(100);
 	reset_log();
-	CHECK(!link_join_pick(0, "731"));
+	CHECK(!pick(0, "731"));
 	CHECK(link_failure_now() == LINK_FAIL_CODE);
 	CHECK(logged("join ") == 0);
 	link_stop();
@@ -724,7 +831,7 @@ static void join_failures(void)
 	link_join_look("Tetris");
 	run(100);
 	reset_log();
-	link_join_pick(0, "1234");
+	pick(0, "1234");
 	g_join = 1;
 	run(30000);
 	CHECK(link_failure_now() == LINK_FAIL_JOIN);
@@ -736,7 +843,7 @@ static void join_failures(void)
 	/* The network never joins */
 	link_join_look("Tetris");
 	run(100);
-	link_join_pick(0, "7310");
+	pick(0, "7310");
 	g_join = 0;
 	run(30000);
 	CHECK(link_failure_now() == LINK_FAIL_JOIN);
@@ -747,7 +854,7 @@ static void join_failures(void)
 	/* On it, and nobody answers in ten seconds */
 	link_join_look("Tetris");
 	run(100);
-	link_join_pick(0, "7310");
+	pick(0, "7310");
 	g_join = 1;
 	run(9500);
 	CHECK(link_state_now() == LINK_JOIN_ASKING);
@@ -758,7 +865,7 @@ static void join_failures(void)
 	/* The host is linked with another */
 	link_join_look("Tetris");
 	run(100);
-	link_join_pick(0, "7310");
+	pick(0, "7310");
 	run(100);
 	reset_log();
 	arrive(LINK_MSG_BUSY, "Pixel 2 0C11", "", "10.42.1.1");
@@ -823,7 +930,7 @@ static void old_peer(void)
 	g_nscan = 1;
 	link_join_look("Tetris");
 	run(100);
-	CHECK(link_join_pick(0, "7310"));
+	CHECK(pick(0, "7310"));
 	run(100);
 	reset_log();
 	arrive_w(LINK_MSG_WELCOME, "Pixel 2 0C11", "Tetris", NULL, "10.42.1.1");
@@ -1212,24 +1319,179 @@ static void same_name(void)
 	CHECK(!strcmp(link_host_name(0), "Pixel 2 7F2A"));
 	CHECK(!strcmp(link_host_name(0), link_self_name()));
 	reset_log();
-	CHECK(link_join_pick(0, "7310"));
+	CHECK(pick(0, "7310"));
 	CHECK(at("join ZyperOS-Link-Pixel 2 7F2A zyperlink7310") >= 0);
 	link_stop();
 
-	/* Two hosts under one name at once: one row. The Wi-Fi scan keeps one
-	 * row a network name (src/wifi.c), and the join goes by the name */
+	/* Two hosts under one name at once, each its own radio: two rows, and
+	 * each joined on its own radio, so the second is in reach too */
 	g_scan[0] = two[0];
 	g_scan[1] = two[1];
+	g_radio[0] = "02:1a:11:f0:be:ef";
+	g_radio[1] = "02:1a:11:c4:be:ef";
 	g_nscan = 2;
 	g_scan_state = 1;
 	CHECK(link_join_look("Tetris"));
 	run(100);
+	CHECK(link_host_count() == 2);
+	CHECK(!strcmp(link_host_name(0), "Brick BEEF") && !strcmp(link_host_name(1), "Brick BEEF"));
+	reset_log();
+	CHECK(pick(1, "7310"));
+	CHECK(at("join ZyperOS-Link-Brick BEEF zyperlink7310") >= 0);
+	CHECK(at("join radio 02:1a:11:c4:be:ef") >= 0 && logged("join radio") == 1);
+	CHECK(!strcmp(link_joining_name(), "Brick BEEF"));
+	link_stop();
+	/* The same radio heard twice is one row */
+	g_radio[1] = g_radio[0];
+	CHECK(link_join_look("Tetris"));
+	run(100);
+	CHECK(link_host_count() == 1);
+	link_stop();
+	/* A scan that names no radio (desk mode's stand-in): one row a name */
+	g_radio[0] = g_radio[1] = NULL;
+	CHECK(link_join_look("Tetris"));
+	run(100);
 	CHECK(link_host_count() == 1 && !strcmp(link_host_name(0), "Brick BEEF"));
+	reset_log();
+	CHECK(pick(0, "7310"));
+	CHECK(at("join ZyperOS-Link-Brick BEEF zyperlink7310") >= 0 && logged("join radio") == 0);
 	link_stop();
 	memcpy(g_scan, kept, sizeof kept);
 	g_nscan = nkept;
 	g_scan_state = state;
 	g_hs = hs;
+}
+
+/* The list scanned again every few seconds while it is looked at, and
+ * under the number pad while a code is typed: a host keeps its row, and
+ * the code goes to the host chosen, wherever the scan puts it */
+static void held_pick(void)
+{
+	static const char *a = "ZyperOS-Link-Pixel 2 0C11", *b = "ZyperOS-Link-Brick BEEF",
+	                  *c = "ZyperOS-Link-Smart Pro 1C2D";
+	const char *kept[8];
+	int nkept = g_nscan, state = g_scan_state;
+
+	memcpy(kept, g_scan, sizeof kept);
+	link_stop();
+	g_scan[0] = a; g_radio[0] = "02:00:00:00:0c:11";
+	g_scan[1] = b; g_radio[1] = "02:00:00:00:be:ef";
+	g_nscan = 2;
+	g_scan_state = 1;
+	CHECK(link_join_look("Tetris"));
+	run(100);
+	CHECK(link_host_count() == 2 && !strcmp(link_host_name(0), "Pixel 2 0C11") &&
+	      !strcmp(link_host_name(1), "Brick BEEF"));
+	/* The next scan hears the Brick stronger, and a third host: the rows
+	 * stay where they were, the new one after them */
+	g_scan[0] = c; g_radio[0] = "02:00:00:00:1c:2d";
+	g_scan[1] = b; g_radio[1] = "02:00:00:00:be:ef";
+	g_scan[2] = a; g_radio[2] = "02:00:00:00:0c:11";
+	g_nscan = 3;
+	run(3100);
+	CHECK(link_host_count() == 3);
+	CHECK(!strcmp(link_host_name(0), "Pixel 2 0C11") && !strcmp(link_host_name(1), "Brick BEEF") &&
+	      !strcmp(link_host_name(2), "Smart Pro 1C2D"));
+	/* One not heard leaves; the others keep their order */
+	g_scan[0] = b; g_radio[0] = "02:00:00:00:be:ef";
+	g_scan[1] = c; g_radio[1] = "02:00:00:00:1c:2d";
+	g_nscan = 2;
+	run(3100);
+	CHECK(link_host_count() == 2 && !strcmp(link_host_name(0), "Brick BEEF") &&
+	      !strcmp(link_host_name(1), "Smart Pro 1C2D"));
+	/* The Brick chosen; while its code is typed the scans go on, the
+	 * Smart Pro now first and the Brick gone from one: the code is the
+	 * Brick's all the same */
+	CHECK(!link_join_choose(2));
+	CHECK(link_join_choose(0));
+	g_scan[0] = c; g_radio[0] = "02:00:00:00:1c:2d";
+	g_nscan = 1;
+	run(3100);
+	CHECK(!strcmp(link_host_name(0), "Smart Pro 1C2D"));
+	reset_log();
+	CHECK(link_join_pick("7310"));
+	CHECK(at("join ZyperOS-Link-Brick BEEF zyperlink7310") >= 0 && at("join radio 02:00:00:00:be:ef") >= 0);
+	CHECK(!strcmp(link_joining_name(), "Brick BEEF"));
+	link_stop();
+	/* The pad left with nothing typed: nothing chosen, nothing joined */
+	CHECK(link_join_look("Tetris"));
+	run(100);
+	CHECK(link_join_choose(0) && link_join_choose(-1));
+	reset_log();
+	CHECK(!link_join_pick("7310"));
+	CHECK(logged("join ") == 0 && link_state_now() == LINK_JOIN_LOOKING);
+	/* A new Join chooses again */
+	CHECK(link_join_choose(0));
+	link_stop();
+	CHECK(link_join_look("Tetris"));
+	CHECK(!link_join_pick("7310"));
+	link_stop();
+	memcpy(g_scan, kept, sizeof kept);
+	memset(g_radio, 0, sizeof g_radio);
+	g_nscan = nkept;
+	g_scan_state = state;
+}
+
+/* src/wifi.c's reading of wpa_cli's scan_results: the Wi-Fi screen's
+ * list one row a name, the Link Cable's one row a radio */
+static void scan_lines(void)
+{
+	static const char RESULTS[] =
+		"bssid / frequency / signal level / flags / ssid\n"
+		"a4:2b:b0:11:22:33\t2437\t-61\t[WPA2-PSK-CCMP][ESS]\tHome\n"
+		"02:1a:11:f0:be:ef\t2412\t-48\t[WPA2-PSK-CCMP][ESS]\tZyperOS-Link-Brick BEEF\n"
+		"a4:2b:b0:11:22:34\t5180\t-52\t[WPA2-PSK-CCMP][ESS]\tHome\n"
+		"02:1a:11:c4:be:ef\t2412\t-70\t[WPA2-PSK-CCMP][ESS]\tZyperOS-Link-Brick BEEF\n"
+		"02:1a:11:c4:be:ef\t2412\t-66\t[WPA2-PSK-CCMP][ESS]\tZyperOS-Link-Brick BEEF\n"
+		"02:1a:11:00:7f:2a\t2412\t-40\t[WPA2-PSK-CCMP][ESS]\tZyperOS-7F2A\n"
+		"0e:00:00:00:00:01\t2462\t-80\t[ESS]\t\n"
+		"nonsense\t2412\t-75\t[WPA2-PSK-CCMP][ESS]\tZyperOS-Link-Pixel 2 0C11\n";
+	char buf[sizeof RESULTS], known[1][WIFI_SSID_MAX] = { "Home" };
+	wifi_net out[WIFI_MAX_NETS];
+	int n;
+
+	/* The Wi-Fi screen's: one row a name, the strongest radio's */
+	memcpy(buf, RESULTS, sizeof buf);
+	n = wifi_scan_parse(buf, known, 1, NULL, out, WIFI_MAX_NETS);
+	CHECK(n == 4);
+	CHECK(n == 4 && !strcmp(out[0].ssid, "ZyperOS-7F2A") && !strcmp(out[1].ssid, "ZyperOS-Link-Brick BEEF") &&
+	      !strcmp(out[2].ssid, "Home") && !strcmp(out[3].ssid, "ZyperOS-Link-Pixel 2 0C11"));
+	CHECK(n == 4 && out[1].signal == -48 && !strcmp(out[1].bssid, "02:1a:11:f0:be:ef"));
+	CHECK(n == 4 && out[2].known && out[2].signal == -52 && !strcmp(out[2].bssid, "a4:2b:b0:11:22:34"));
+	CHECK(out[2].mhz == 5180 && out[2].bands == (WIFI_24 | WIFI_5));
+	CHECK(wifi_band(2412) == WIFI_24 && wifi_band(5825) == WIFI_5 &&
+	      wifi_band(5955) == WIFI_6 && wifi_band(0) == 0);
+	CHECK(n == 4 && !out[3].bssid[0] && out[3].secured && !out[1].known);
+	/* The Link Cable's: its networks alone, one row a radio */
+	memcpy(buf, RESULTS, sizeof buf);
+	n = wifi_scan_parse(buf, NULL, 0, "ZyperOS-Link-", out, WIFI_MAX_NETS);
+	CHECK(n == 3);
+	CHECK(n == 3 && !strcmp(out[0].bssid, "02:1a:11:f0:be:ef") && out[0].signal == -48);
+	CHECK(n == 3 && !strcmp(out[1].bssid, "02:1a:11:c4:be:ef") && out[1].signal == -66 &&
+	      !strcmp(out[1].ssid, "ZyperOS-Link-Brick BEEF"));
+	CHECK(n == 3 && !strcmp(out[2].ssid, "ZyperOS-Link-Pixel 2 0C11") && !out[2].bssid[0]);
+	{
+		char mixed[] =
+			"02:00:00:00:00:01\t2437\t-50\t[ESS]\tMixed\n"
+			"02:00:00:00:00:02\t5240\t-34\t[WPA2-PSK-CCMP][ESS]\tMixed\n"
+			"02:00:00:00:00:03\t5200\t-36\t[ESS]\tOnly5\n";
+		char freqs[256], caps[] = "Mode[G] Channels:\n 1 = 2412 MHz\nMode[A] Channels:\n"
+			" 36 = 5180 MHz\n 52 = 5260 MHz (NO_IR) (DFS)\n 1 = 5955 MHz\n";
+		CHECK(wifi_scan_parse(mixed, NULL, 0, NULL, out, WIFI_MAX_NETS) == 2);
+		CHECK(out[0].secured && out[0].signal == -34 && out[0].mhz == 5240 &&
+		      out[0].bands == WIFI_5 && !strcmp(out[0].bssid, "02:00:00:00:00:02"));
+		CHECK(!out[1].secured && out[1].bands == WIFI_5);
+		CHECK(wifi_freq_list(caps, WIFI_24, freqs, sizeof freqs) && !strcmp(freqs, "2412"));
+		CHECK(wifi_freq_list(caps, WIFI_5, freqs, sizeof freqs) && !strcmp(freqs, "5180 5260"));
+		CHECK(!wifi_freq_list(" 1 = 2412 MHz\n", WIFI_5, freqs, sizeof freqs));
+		CHECK(!wifi_freq_list(" 36 = 5180 MHz\n", WIFI_24, freqs, sizeof freqs));
+		CHECK(!wifi_freq_list(caps, WIFI_5, freqs, 5));
+		CHECK(!wifi_freq_list(caps, WIFI_AUTO, freqs, sizeof freqs));
+	}
+	/* An address read whole, or not at all */
+	CHECK(wifi_bssid_ok("02:1a:11:f0:be:ef") && wifi_bssid_ok("02:1A:11:F0:BE:EF"));
+	CHECK(!wifi_bssid_ok("02:1a:11:f0:be") && !wifi_bssid_ok("02-1a-11-f0-be-ef") &&
+	      !wifi_bssid_ok("02:1a:11:f0:be:eg") && !wifi_bssid_ok("02:1a:11:f0:be:ef0") && !wifi_bssid_ok(NULL));
 }
 
 int main(void)
@@ -1241,6 +1503,7 @@ int main(void)
 	link_use_cable_self(HOST_A);
 	CHECK(!strcmp(link_self_name(), "Pixel 2 7F2A"));
 	offered();
+	rejoining();
 	names();
 	digits();
 	options();
@@ -1249,6 +1512,8 @@ int main(void)
 	host_failures();
 	join_side();
 	same_name();
+	held_pick();
+	scan_lines();
 	join_failures();
 	game_end_is_quiet();
 	old_peer();

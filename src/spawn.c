@@ -162,12 +162,16 @@ static ssize_t read_all(int fd, void *buf, size_t n)
  * failed one sends its errno before the end. One writer, so the two cannot
  * arrive out of order. A pid written down for a program that never ran is
  * what made launch.sh start a second resident Diatom (2026-11-14), and a pid
- * file is only worth what it names. */
-long spawn_detached(char *const argv[], char *const envp[], const char *workdir)
+ * file is only worth what it names.
+ *
+ * `keep` is the one descriptor that is not closed. The caller has it
+ * close-on-exec, so that no other program gets it; the mark is taken off in
+ * the program alone (fcntl is async-signal-safe too). */
+static long spawn_away(char *const argv[], char *const envp[], const char *workdir, int keep, bool own)
 {
 	struct rlimit lim;
 	int fd[2], top, err = 0;
-	pid_t mid, pid = -1;
+	pid_t mid, pid = -1;     /* `mid`: the middle child, or for `own` the program itself */
 
 	top = getrlimit(RLIMIT_NOFILE, &lim) == 0 && lim.rlim_cur != RLIM_INFINITY &&
 	      lim.rlim_cur < 65536 ? (int)lim.rlim_cur : 65536;
@@ -182,14 +186,15 @@ long spawn_detached(char *const argv[], char *const envp[], const char *workdir)
 	}
 	if (mid == 0) {
 		close(fd[0]);
-		if (fork() == 0) {
+		if (own || fork() == 0) {
 			int i;
 
 			pid = getpid();
 			if (write(fd[1], &pid, sizeof pid) < 0) { /* the parent reads none */ }
 			setsid();
 			for (i = 3; i < top; i++)
-				if (i != fd[1]) close(i);
+				if (i != fd[1] && i != keep) close(i);
+			if (keep >= 0) fcntl(keep, F_SETFD, 0);
 			if (workdir && chdir(workdir) != 0) { /* still try */ }
 			if (envp) execve(argv[0], argv, envp);
 			else execv(argv[0], argv);
@@ -204,12 +209,29 @@ long spawn_detached(char *const argv[], char *const envp[], const char *workdir)
 	/* Then the end of the pipe (the exec done), or the exec's errno */
 	if (pid > 0 && read_all(fd[0], &err, sizeof err) == (ssize_t)sizeof err) pid = -1;
 	close(fd[0]);
-	while (waitpid(mid, NULL, 0) < 0 && errno == EINTR) { }
+	/* The middle child is done; one's own is waited for only if it never ran */
+	if (!own || pid <= 0)
+		while (waitpid(mid, NULL, 0) < 0 && errno == EINTR) { }
 	if (pid <= 0) {
 		errno = err ? err : ECHILD;
 		return -1;
 	}
 	return (long)pid;
+}
+
+long spawn_detached(char *const argv[], char *const envp[], const char *workdir)
+{
+	return spawn_away(argv, envp, workdir, -1, false);
+}
+
+long spawn_detached_with(char *const argv[], char *const envp[], const char *workdir, int keep)
+{
+	return spawn_away(argv, envp, workdir, keep, false);
+}
+
+long spawn_own(char *const argv[], char *const envp[], const char *workdir)
+{
+	return spawn_away(argv, envp, workdir, -1, true);
 }
 
 bool spawn_ended(long pid, int *status)

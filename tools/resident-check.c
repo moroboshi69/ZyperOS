@@ -12,17 +12,21 @@
  * picture's drawing (plat_resident_load_over) as a RUNNING does. And the pid
  * file a resident the launcher started again is written to
  * (plat_resident_note_pid). No SDL window: SDL_GetTicks only. */
+#include <limits.h>
+#include <poll.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <sys/un.h>
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
 
 #include "../src/device.h"
+#include "../src/diatompid.h"
 #include "../src/i18n.h"
 #include "../src/osdbar.h"
 #include "../src/platform.h"
@@ -35,11 +39,13 @@ const char *P_ROOT = "/tmp";
 const char *P_CARD = "/tmp";
 lang i18n_lang(void) { return LANG_EN; }
 const char *lang_code(lang l) { (void)l; return "en"; }
+/* The Diatom plat_resident_restart starts, for the checks of its start */
+static long (*new_diatom)(char *const argv[]);
 long plat_spawn_detached_pid(char *const argv[], const char *const envkv[],
                              const char *workdir)
 {
-	(void)argv; (void)envkv; (void)workdir;
-	return -1;
+	(void)envkv; (void)workdir;
+	return new_diatom ? new_diatom(argv) : -1;
 }
 
 /* What plat_resident_sync_line is given to wait for an answer the fake Diatom sends: it returns
@@ -53,10 +59,20 @@ long plat_spawn_detached_pid(char *const argv[], const char *const envkv[],
 /* ---- the device, stubbed: resident.c's other neighbours ------------------ */
 
 void device_display_release(void) {}
+/* The profile the launcher wears: its glass, for RUN's panel_h_um */
+static const device_profile worn = { .id = "desktop", .screen = { .active_h_mm = 48.8f } };
+const device_profile *plat_profile(void) { return &worn; }
 void device_display_take(void) {}
 unsigned device_game_wait(unsigned ms) { return ms; }
 void device_levels_forget(void) {}
-bool device_power_pressed(void) { return false; }
+static bool power_now;        /* POWER, pressed once */
+bool device_power_pressed(void)
+{
+	bool was = power_now;
+
+	power_now = false;
+	return was;
+}
 /* POWER's hold (src/powerhold.h): none under way, and no click with music */
 int plat_power_hold(void) { return -1; }
 bool plat_power_clicked(void) { return false; }
@@ -71,6 +87,7 @@ bool plat_mute_poll(bool own_volume) { (void)own_volume; return false; }
 bool fns_poll(bool own_volume) { (void)own_volume; return false; }
 bool fns_ffwd_held(void) { return false; }
 bool plat_muted(void) { return false; }
+bool plat_speaker_quiet_on(void) { return false; }
 void plat_set_power_pressed(bool on) { (void)on; }
 void plat_side_lights_say(const char *line) { (void)line; }
 bool plat_terminating(void) { return false; }
@@ -111,15 +128,31 @@ int  side_lights_level_line(char *out, size_t cap, bool volume, int val, int max
 	return 0;
 }
 
+/* The clock, and one a check turns itself, so no row counts on how fast this
+ * computer is (the way out below) */
+static bool own_clock;
+static unsigned own_ms;
+
 unsigned plat_now_ms(void)
 {
 	struct timespec t;
 
+	if (own_clock) return own_ms;
 	clock_gettime(CLOCK_MONOTONIC, &t);
 	return (unsigned)(t.tv_sec * 1000 + t.tv_nsec / 1000000);
 }
 
 /* What the on_stick callback heard: R2's turns, not the answers */
+static int refused_calls;
+static char refused_said[64];
+
+static void heard_refused(int what, const char *p)
+{
+	if (what != PLAT_QUICK_RESUME_REFUSED) return;
+	refused_calls++;
+	snprintf(refused_said, sizeof refused_said, "%s", p);
+}
+
 static int stick_calls;
 static bool stick_last;
 
@@ -133,6 +166,18 @@ static void heard_stick(bool on)
  * and a shot written (its path), in the order they came */
 static char hotkeys_heard[256];
 
+/* And the on_quick callback: the game's own save, which nobody asked for */
+static char quick_heard[256];
+
+static void heard_quick(int what, const char *path)
+{
+	size_t n = strlen(quick_heard);
+
+	snprintf(quick_heard + n, sizeof quick_heard - n, "%s%s:%s", n ? " " : "",
+	         what == PLAT_QUICK_SRM_FAILED ? "srm" : what == PLAT_QUICK_SRM_LOST ? "lost" :
+	         what == PLAT_QUICK_SAVE_FAILED ? "state" : "other", path ? path : "");
+}
+
 static void heard_hotkey(const char *key, const char *path)
 {
 	size_t n = strlen(hotkeys_heard);
@@ -145,16 +190,20 @@ static void heard_hotkey(const char *key, const char *path)
 
 /* What it says to the Nth command line it reads, after READY */
 static const char *const ANSWERS[] = {
-	/* SETPLAYER2 on=1: a picture first, then the answer */
-	"PREVIEW\tpath=/tmp/resident-check.png\nPLAYER2\ton=1\tbuttons=0x01FD\tplayers=2\n",
+	/* SETPLAYER2 on=1: a picture first, a state the core refused (REFUSED,
+	 * as a game starts), its first frame on the panel (SHOWN), then the
+	 * answer */
+	"PREVIEW\tpath=/tmp/resident-check.png\nREFUSED\tpath=/tmp/Game One.auto.state\nSHOWN\n"
+	"PLAYER2\ton=1\tbuttons=0x01FD\tplayers=2\n",
 	/* SETPLAYER2 on=1 again: the game ended first */
 	"EXIT\treason=user\n",
 	/* the third: nothing at all */
 	"",
 	/* SETSTICK from the Controls tab: its answer; then RESUME, and R2 turns
-	 * the d-pad back in the game before MENU pauses it again */
+	 * the d-pad back in the game, whose first frame came (SHOWN), before
+	 * MENU pauses it again */
 	"STICK\ton=1\n",
-	"STICK\ton=0\nPAUSED\n",
+	"SHOWN\nSTICK\ton=0\nREFUSED\tpath=/tmp/Game Two.auto.state\nRUNNING\nPAUSED\n",
 	/* SETSTICK again, its answer taken by a paused reader on its way to the
 	 * line it waits for, said after it; then RESUME and R2's turn */
 	"STICK\ton=0\nNOPE\tthere\n",
@@ -208,6 +257,13 @@ static const char *const GAME_ANSWERS[] = {
 	 * file once written, between them; then MENU */
 	"HOTKEY\tkey=shot\nSHOT\tpath=/tmp/Screenshots/SNES/Game 2026-11-20 21.40.05.png\n"
 	"HOTKEY\tkey=shot\nPAUSED\n",
+	/* the game's own save, which the card did not take: in play, a state's
+	 * failure after it, and as a game ends; then MENU. RUNNING first, as a
+	 * game says it: an ERROR before it is a game that did not start */
+	"RUNNING\n"
+	"ERROR\tcode=srm_failed\tended=0\tmsg=/tmp/Saves/GB/Game One.srm\n"
+	"ERROR\tcode=save_failed\tmsg=/tmp/Game One.2.state\n"
+	"ERROR\tcode=srm_failed\tended=1\tmsg=/tmp/Saves/GB/Game One.srm\nPAUSED\n",
 	/* each pause Diatom says what it is for (PAUSE_FOR below), one a RESUME */
 	"PAUSED\tfor=quit\n", "PAUSED\tfor=reset\n", "PAUSED\tfor=lock\n", "PAUSED\tfor=link\n",
 	"PAUSED\tfor=linklost\n", "PAUSED\tfor=abcdefghijklmno\trumble=1\n",
@@ -246,6 +302,117 @@ static void fake_game(int listener)
 			used -= len;
 		}
 	}
+}
+
+/* POWER in a game: STOP, and what Diatom does before its EXIT. `writes`: it
+ * says that it is writing to the card (WRITING on=1), and that it is done once
+ * the check says so; `ends`: then its EXIT, or it hangs. Each line is said to
+ * the check too (way_said), after it is on the socket: the check turns the
+ * clock only from there on. */
+static int way_said[2] = { -1, -1 }, way_go[2] = { -1, -1 };
+
+static void fake_way_out(int listener, bool writes, bool ends)
+{
+	char buf[256], x;
+	int c = accept(listener, NULL, NULL);
+	size_t used = 0;
+
+	if (c < 0) _exit(1);
+	if (write(c, "READY\tproto=14\tstate=idle\n", 26) != 26) _exit(1);
+	for (;;) {
+		ssize_t n = read(c, buf + used, sizeof buf - used - 1);
+
+		if (n <= 0) _exit(0);
+		buf[used += (size_t)n] = '\0';
+		if (strstr(buf, "STOP\n")) break;
+	}
+	if (writes && write(c, "WRITING\ton=1\n", 13) != 13) _exit(1);
+	if (write(way_said[1], "w", 1) != 1) _exit(1);
+	if (writes) {
+		if (read(way_go[0], &x, 1) != 1) _exit(0);
+		if (write(c, "WRITING\ton=0\n", 13) != 13) _exit(1);
+		if (ends && write(c, "EXIT\treason=user\n", 17) != 17) _exit(1);
+		if (write(way_said[1], "d", 1) != 1) _exit(1);
+	}
+	while (read(c, buf, sizeof buf) > 0) {}
+	_exit(0);
+}
+
+/* The wait loop's own pass: a second goes by at each, once the line said
+ * before it has been read. `way_writes_s`: how long the writing takes */
+static int way_writes_s, way_passes;
+static char way_at;           /* 0 STOP is on its way, 'w' writing, 'g' told to end, 'd' done */
+static bool way_press;        /* POWER is not pressed yet */
+static bool way_fresh;        /* said since the last pass: read at the next */
+
+static void way_tick(void)
+{
+	struct pollfd p = { way_said[0], POLLIN, 0 };
+	char x;
+
+	/* Pressed in the game: a press from before the wait is stale to it */
+	if (way_press) {
+		way_press = false;
+		power_now = true;
+	}
+	if (way_fresh) {
+		way_fresh = false;
+		return;
+	}
+	if ((way_at == 0 || way_at == 'g') && poll(&p, 1, 0) > 0 && read(way_said[0], &x, 1) == 1) {
+		way_at = x;
+		way_passes = 0;
+		way_fresh = true;
+		return;
+	}
+	if (way_at == 0 || way_at == 'g') return;
+	own_ms += 1000;
+	way_passes++;
+	if (way_at == 'w' && way_writes_s && way_passes == way_writes_s) {
+		way_at = 'g';
+		if (write(way_go[1], "g", 1) != 1) _exit(1);
+	}
+}
+
+/* A game that POWER ends: what the wait loop says of it */
+static int way_out(bool writes, bool ends, int writes_s)
+{
+	char path[64];
+	struct sockaddr_un a;
+	int listener, r;
+	pid_t pid;
+
+	snprintf(path, sizeof path, "/tmp/zyperos-resident-check-way-%d.sock", (int)getpid());
+	unlink(path);
+	listener = socket(AF_UNIX, SOCK_STREAM, 0);
+	memset(&a, 0, sizeof a);
+	a.sun_family = AF_UNIX;
+	snprintf(a.sun_path, sizeof a.sun_path, "%s", path);
+	if (listener < 0 || bind(listener, (struct sockaddr *)&a, sizeof a) != 0 || listen(listener, 1) != 0 ||
+	    pipe(way_said) != 0 || pipe(way_go) != 0) {
+		printf("FAIL: no socket at %s\n", path);
+		exit(1);
+	}
+	if ((pid = fork()) == 0) fake_way_out(listener, writes, ends);
+	close(listener);
+	setenv("ZYPEROS_DIATOM_SOCKET", path, 1);
+	way_at = 0;
+	way_passes = 0;
+	way_fresh = false;
+	way_writes_s = writes_s;
+	own_ms = plat_now_ms();
+	CHECK(plat_resident_line("RESUME"), "a game runs");
+	own_clock = true;
+	plat_resident_on_tick(way_tick);
+	way_press = true;
+	r = plat_resident_wait();
+	plat_resident_on_tick(NULL);
+	own_clock = false;
+	kill(pid, SIGKILL);
+	waitpid(pid, NULL, 0);
+	unlink(path);
+	close(way_said[0]); close(way_said[1]); close(way_go[0]); close(way_go[1]);
+	return r;
 }
 
 /* A Diatom asked for its options: a list longer than a line goes on in
@@ -295,6 +462,10 @@ static void option_line(const char *line, void *ctx)
 /* What the fake below says to a STEP line (a check's own, no command of
  * Diatom's): nothing, unless a check sets it before the fork */
 static const char *refusing_later = "";
+/* It dies right after its answer to a RUN, as a crash does (_exit) */
+static bool refusing_dies;
+/* Its READY: a Diatom from before SHOWN, unless a check says otherwise */
+static const char *refusing_ready = "READY\tproto=14\tstate=idle\n";
 
 /* A Diatom whose core would not load: it answers a RUN with the ERROR its
  * real one sends (diatom/src/corefail.h), a STEP with refusing_later, and
@@ -306,7 +477,7 @@ static void fake_refusing(int listener, const char *error)
 	int c = accept(listener, NULL, NULL);
 
 	if (c < 0) _exit(1);
-	if (write(c, "READY\tproto=14\tstate=idle\n", 26) != 26) _exit(1);
+	if (write(c, refusing_ready, strlen(refusing_ready)) != (ssize_t)strlen(refusing_ready)) _exit(1);
 	for (;;) {
 		ssize_t n = read(c, buf + used, sizeof buf - used - 1);
 		char *nl;
@@ -318,6 +489,7 @@ static void fake_refusing(int listener, const char *error)
 
 			if (!strncmp(buf, "RUN\t", 4)) {
 				if (write(c, error, strlen(error)) != (ssize_t)strlen(error)) _exit(1);
+				if (refusing_dies) _exit(0);
 			} else if (!strncmp(buf, "STEP\n", 5)) {
 				if (*refusing_later &&
 				    write(c, refusing_later, strlen(refusing_later)) != (ssize_t)strlen(refusing_later))
@@ -353,7 +525,8 @@ static void drew_loading(const char *path, int w, int h, unsigned seq, const cha
 }
 
 /* A game sent to a Diatom that answers with `error`, and what the launcher read: mode 0 waits
- * and takes the reason, 1 waits and leaves it, 2 only sends and takes */
+ * and takes the reason, 1 waits and leaves it, 2 only sends and takes, 3 waits once Diatom is
+ * gone and a line sent to it has failed, 4 waits once Diatom is gone */
 static int refused_by(const char *error, plat_start_error *e, bool *got, int mode)
 {
 	char path[64];
@@ -381,15 +554,295 @@ static int refused_by(const char *error, plat_start_error *e, bool *got, int mod
 	run.core = "/mnt/SDCARD/ZyperOS/cores/bsnes_libretro.so";
 	run.rom = "/mnt/SDCARD/Roms/SNES/Game.sfc";
 	if (!plat_resident_send(&run)) { printf("FAIL: the game was not sent\n"); failures++; r = -1; }
-	else r = mode == 2 ? -2 : plat_resident_wait();
+	else {
+		if (mode >= 3) {
+			waitpid(pid, NULL, 0);
+			pid = -1;
+		}
+		if (mode == 3) {
+			plat_resident_quiet(true);
+			plat_resident_quiet(false);
+		}
+		r = mode == 2 ? -2 : plat_resident_wait();
+	}
 	*got = mode == 1 ? false : plat_resident_start_error(e);
-	kill(pid, SIGTERM);
-	waitpid(pid, NULL, 0);
+	if (pid > 0) {
+		kill(pid, SIGTERM);
+		waitpid(pid, NULL, 0);
+	}
 	unlink(path);
 	return r;
 }
 
-int main(void)
+/* A Diatom that takes 300 ms to answer, as a cold one does, and one that is
+ * gone at once. Reaped by the system, not here: a child's end is not a zombie
+ * that still counts as there (SIGCHLD ignored). */
+static long slow_diatom(char *const argv[])
+{
+	pid_t pid = fork();
+
+	if (pid == 0) {
+		struct sockaddr_un a;
+		int l = socket(AF_UNIX, SOCK_STREAM, 0);
+
+		usleep(300 * 1000);
+		memset(&a, 0, sizeof a);
+		a.sun_family = AF_UNIX;
+		snprintf(a.sun_path, sizeof a.sun_path, "%s", argv[2]);
+		if (l < 0 || bind(l, (struct sockaddr *)&a, sizeof a) != 0 || listen(l, 1) != 0) _exit(1);
+		fake_diatom(l);
+	}
+	return pid;
+}
+
+static long dying_diatom(char *const argv[])
+{
+	pid_t pid = fork();
+
+	(void)argv;
+	if (pid == 0) _exit(1);
+	return pid;
+}
+
+/* plat_resident_start, and a game asked for right after a restart */
+static void check_start(void)
+{
+	char root[64], elf[80], path[80], pidfile[80];
+	const char *was_root = P_ROOT;
+	unsigned t0, waited;
+	FILE *f;
+
+	snprintf(root, sizeof root, "/tmp/zyperos-resident-start-%d", (int)getpid());
+	snprintf(elf, sizeof elf, "%s/diatom", root);
+	snprintf(path, sizeof path, "%s/d.sock", root);
+	snprintf(pidfile, sizeof pidfile, "%s/d.pid", root);
+	mkdir(root, 0755);
+	if ((f = fopen(elf, "w"))) fclose(f);
+	chmod(elf, 0755);
+	setenv("ZYPEROS_DIATOM_SOCKET", path, 1);
+	setenv("ZYPEROS_DIATOM_PIDFILE", pidfile, 1);
+	signal(SIGCHLD, SIG_IGN);
+	P_ROOT = root;
+
+	printf("a new Diatom started for a game:\n");
+	new_diatom = slow_diatom;
+	CHECK(plat_resident_start(), "one that takes 300 ms to answer is waited for");
+	plat_resident_restart();
+	CHECK(plat_resident_await(0, &waited) && waited >= 100,
+	      "a game asked for right after a restart waits for it too, and starts no other");
+	new_diatom = dying_diatom;
+	t0 = plat_now_ms();
+	CHECK(!plat_resident_start(), "one that is gone at once is not");
+	new_diatom = NULL;
+	CHECK(!plat_resident_start() && plat_now_ms() - t0 < 5000, "nor is one that could not start");
+
+	signal(SIGCHLD, SIG_DFL);
+	P_ROOT = was_root;
+	unsetenv("ZYPEROS_DIATOM_PIDFILE");
+	unlink(elf); unlink(path); unlink(pidfile); rmdir(root);
+}
+
+/* ---- the process in the pid file (src/diatompid.h) ------------------------ */
+
+/* One process of a /proc of the check's own */
+static void put_proc(const char *proc, long pid, const char *name, char state, long parent,
+                     long long ticks, const char *cmd, size_t cmdlen)
+{
+	char path[160];
+	FILE *f;
+
+	snprintf(path, sizeof path, "%s/%ld", proc, pid);
+	mkdir(path, 0755);
+	snprintf(path, sizeof path, "%s/%ld/stat", proc, pid);
+	if ((f = fopen(path, "w"))) {
+		fprintf(f, "%ld (%s) %c %ld 5 5 0 -1 4194304 1 0 0 0 3 4 0 0 20 0 1 0 %lld 1 2 3\n",
+		        pid, name, state, parent, ticks);
+		fclose(f);
+	}
+	snprintf(path, sizeof path, "%s/%ld/cmdline", proc, pid);
+	if ((f = fopen(path, "w"))) { fwrite(cmd, 1, cmdlen, f); fclose(f); }
+}
+
+#define SCRIPT 900
+#define SH_CMD  "/bin/sh\0/mnt/SDCARD/ZyperOS/launch.sh"
+#define DIA_CMD "/mnt/SDCARD/ZyperOS/diatom\0--socket\0/tmp/diatom.sock"
+#define PUT(pid, name, state, parent, ms, cmd) \
+	put_proc(proc, pid, name, state, parent, (100000 - (ms)) * hz / 1000, cmd, sizeof cmd)
+
+static void check_pid_is(void)
+{
+	static const long there[] = { SCRIPT, 1907, 1908, 1909, 1910, 1911, 1912, 1913, 1914, 1915, 1 };
+	static const char *const files[] = { "stat", "cmdline" };
+	const long long hz = sysconf(_SC_CLK_TCK);
+	char proc[64], path[160];
+	unsigned age = 0, i, j;
+	FILE *f;
+
+	snprintf(proc, sizeof proc, "/tmp/zyperos-resident-proc-%d", (int)getpid());
+	mkdir(proc, 0755);
+	snprintf(path, sizeof path, "%s/uptime", proc);
+	if ((f = fopen(path, "w"))) { fprintf(f, "100.00 350.12\n"); fclose(f); }
+	PUT(1, "init", 'S', 0, 100000, "init");
+	PUT(SCRIPT, "launch.sh", 'S', 1, 90000, SH_CMD);
+	PUT(1907, "diatom", 'S', SCRIPT, 2500, DIA_CMD);
+	PUT(1908, "launch.sh", 'D', SCRIPT, 400, SH_CMD);
+	PUT(1909, "launch.sh", 'S', 77, 400, SH_CMD);
+	PUT(1910, "sleep", 'S', SCRIPT, 400, "sleep\0" "8");
+	PUT(1911, "launch.sh", 'Z', SCRIPT, 400, "");
+	PUT(1912, "init", 'S', 1, 400, "init");
+	PUT(1913, "Web (a) b", 'S', SCRIPT, 400, "web");
+	put_proc(proc, 1914, "diatom", 'D', SCRIPT, (100000 - 400) * hz / 1000, "", 0);
+	put_proc(proc, 1915, "diatom", 'Z', SCRIPT, (100000 - 400) * hz / 1000, "", 0);
+
+	printf("the process in the pid file:\n");
+	CHECK(diatom_pid_is(proc, 1907, SCRIPT, &age), "a Diatom");
+	CHECK(age >= 2480 && age <= 2520, "and its age, from its fork");
+	CHECK(diatom_pid_is(proc, 1907, 1, NULL), "whoever started it");
+	CHECK(diatom_pid_is(proc, 1908, SCRIPT, &age),
+	      "one launch.sh has just started, still a copy of launch.sh until its file is read");
+	CHECK(age >= 380 && age <= 420, "and its age");
+	CHECK(diatom_pid_is(proc, 1914, SCRIPT, NULL), "and in its exec, named diatom, its command line not there yet");
+	CHECK(!diatom_pid_is(proc, 1915, SCRIPT, NULL), "not one that has ended");
+	CHECK(!diatom_pid_is(proc, 1909, SCRIPT, &age) && age == UINT_MAX,
+	      "not another launch.sh's child: a number some other process has by now");
+	CHECK(!diatom_pid_is(proc, 1910, SCRIPT, NULL), "nor a child of launch.sh's that is a program of its own");
+	CHECK(!diatom_pid_is(proc, 1911, SCRIPT, NULL), "nor a copy that has ended");
+	CHECK(!diatom_pid_is(proc, SCRIPT, SCRIPT, NULL), "nor launch.sh itself");
+	CHECK(!diatom_pid_is(proc, 1912, 1, NULL), "nor anything for a launcher whose launch.sh is gone (init its parent)");
+	CHECK(!diatom_pid_is(proc, 1913, SCRIPT, NULL), "nor one whose name has spaces and brackets");
+	CHECK(!diatom_pid_is(proc, 1999, SCRIPT, NULL) && !diatom_pid_is(proc, 0, SCRIPT, NULL) &&
+	      !diatom_pid_is(proc, -1, SCRIPT, NULL), "nor a process that is gone, or no number");
+	unlink(path);
+	CHECK(diatom_pid_is(proc, 1908, SCRIPT, &age) && age == UINT_MAX, "with no clock to read: there, its age not known");
+
+	for (i = 0; i < sizeof there / sizeof *there; i++) {
+		for (j = 0; j < 2; j++) {
+			snprintf(path, sizeof path, "%s/%ld/%s", proc, there[i], files[j]);
+			unlink(path);
+		}
+		snprintf(path, sizeof path, "%s/%ld", proc, there[i]);
+		rmdir(path);
+	}
+	rmdir(proc);
+}
+
+#ifdef __linux__
+/* launch.sh's Diatom, for real: this check is launch.sh, its first child the
+ * Diatom, a copy of the check for `exec_ms` and then a program named diatom
+ * (this one again, --fake-diatom), and its second the launcher. What an exec
+ * that waits for the card does to the process list is just that: the copy
+ * stays, under the script's name. */
+static void named_diatom(const char *sock)
+{
+	struct sockaddr_un a;
+	char buf[256];
+	int c, l = socket(AF_UNIX, SOCK_STREAM, 0);
+
+	memset(&a, 0, sizeof a);
+	a.sun_family = AF_UNIX;
+	snprintf(a.sun_path, sizeof a.sun_path, "%s", sock);
+	if (l < 0 || bind(l, (struct sockaddr *)&a, sizeof a) != 0 || listen(l, 1) != 0) _exit(1);
+	while ((c = accept(l, NULL, NULL)) >= 0) {
+		if (write(c, "READY\tproto=14\tstate=idle\n", 26) != 26) _exit(1);
+		while (read(c, buf, sizeof buf) > 0) { }
+		close(c);
+	}
+	_exit(1);
+}
+
+static int others_started;
+static long count_start(char *const argv[]) { others_started++; return slow_diatom(argv); }
+
+static pid_t copy_then_diatom(const char *elf, const char *sock, unsigned exec_ms)
+{
+	pid_t pid = fork();
+
+	if (pid == 0) {
+		usleep(exec_ms * 1000);
+		execl(elf, elf, "--fake-diatom", sock, (char *)NULL);
+		_exit(127);
+	}
+	return pid;
+}
+
+/* The launcher's half: `restart` ends whatever is there and starts another;
+ * else a game asks for the resident, as game_resident does. Its exit code:
+ * bit 0 answered, bit 1 another was started, bit 2 within 1.5 s */
+static int as_launcher(bool restart)
+{
+	int st = 0;
+	pid_t pid;
+
+	fflush(stdout);
+	if ((pid = fork()) == 0) {
+		unsigned waited = 0, t0 = plat_now_ms();
+		bool up;
+
+		signal(SIGCHLD, SIG_IGN);
+		new_diatom = count_start;
+		up = restart ? plat_resident_start() : plat_resident_await(1000, &waited);
+		_exit((up ? 1 : 0) | (others_started ? 2 : 0) | (plat_now_ms() - t0 < 1500 ? 4 : 0));
+	}
+	waitpid(pid, &st, 0);
+	return WIFEXITED(st) ? WEXITSTATUS(st) : -1;
+}
+
+static bool is_there(pid_t pid) { return waitpid(pid, NULL, WNOHANG) == 0; }
+static void end(pid_t pid) { kill(pid, SIGKILL); waitpid(pid, NULL, 0); }
+
+static void check_one_diatom(void)
+{
+	char root[64], elf[80], sock[80], pidfile[80], self[256];
+	const char *was_root = P_ROOT;
+	ssize_t n = readlink("/proc/self/exe", self, sizeof self - 1);
+	pid_t pid;
+	int r;
+
+	snprintf(root, sizeof root, "/tmp/zyperos-resident-one-%d", (int)getpid());
+	snprintf(elf, sizeof elf, "%s/diatom", root);
+	snprintf(sock, sizeof sock, "%s/d.sock", root);
+	snprintf(pidfile, sizeof pidfile, "%s/d.pid", root);
+	self[n > 0 ? n : 0] = '\0';
+	mkdir(root, 0755);
+	if (symlink(self, elf) != 0) { printf("  FAIL no %s\n", elf); failures++; return; }
+	setenv("ZYPEROS_DIATOM_SOCKET", sock, 1);
+	setenv("ZYPEROS_DIATOM_PIDFILE", pidfile, 1);
+	P_ROOT = root;
+
+	printf("a game right after launch.sh started Diatom, on a card that is slow to read it:\n");
+	pid = copy_then_diatom(elf, sock, 2000);
+	plat_resident_note_pid(pid);
+	r = as_launcher(false);
+	CHECK((r & 1) && !(r & 2), "the one that is on its way is waited for");
+	CHECK(is_there(pid), "and is still there");
+	end(pid);
+	unlink(sock);
+
+	printf("a restart in that moment (MENU > Language, a game it refused):\n");
+	pid = copy_then_diatom(elf, sock, 60000);
+	plat_resident_note_pid(pid);
+	r = as_launcher(true);
+	CHECK((r & 3) == 3, "another is started, and answers");
+	CHECK(!is_there(pid), "and the first has ended: never two");
+	unlink(sock);
+
+	printf("a pid file that names another process by now:\n");
+	if ((pid = fork()) == 0) { execlp("sleep", "sleep", "60", (char *)NULL); _exit(127); }
+	usleep(300 * 1000);
+	plat_resident_note_pid(pid);
+	r = as_launcher(false);
+	CHECK(!(r & 1) && (r & 4), "a game does not wait for it");
+	r = as_launcher(true);
+	CHECK((r & 3) == 3 && is_there(pid), "and a restart leaves it alone");
+	end(pid);
+
+	P_ROOT = was_root;
+	unsetenv("ZYPEROS_DIATOM_PIDFILE");
+	unlink(elf); unlink(sock); unlink(pidfile); rmdir(root);
+}
+#endif
+
+int main(int argc, char **argv)
 {
 	char path[64], out[256];
 	struct sockaddr_un a;
@@ -397,6 +850,10 @@ int main(void)
 	pid_t pid;
 	unsigned t0;
 
+#ifdef __linux__
+	if (argc == 3 && !strcmp(argv[1], "--fake-diatom")) named_diatom(argv[2]);
+#endif
+	(void)argc; (void)argv;
 	snprintf(path, sizeof path, "/tmp/zyperos-resident-check-%d.sock", (int)getpid());
 	unlink(path);
 	listener = socket(AF_UNIX, SOCK_STREAM, 0);
@@ -417,6 +874,11 @@ int main(void)
 	      !strcmp(out, "PLAYER2\ton=1\tbuttons=0x01FD\tplayers=2"), "the answer is the line asked for");
 	CHECK(!strcmp(plat_resident_last_preview(), "/tmp/resident-check.png"),
 	      "and the picture on the way is noted, as the other readers note it");
+	CHECK(plat_resident_refused(out, sizeof out) && !strcmp(out, "/tmp/Game One.auto.state"),
+	      "and a resume the core refused, on the way, is kept for the launcher");
+	CHECK(!plat_resident_refused(out, sizeof out), "  ...given once");
+	CHECK(plat_resident_shown() && !plat_resident_shown(),
+	      "and the game's first frame on the panel (SHOWN), once too");
 
 	printf("a game that ended before the answer:\n");
 	CHECK(plat_resident_line("SETPLAYER2\ton=1\tbuttons=0x01FD\tplayers=2"), "the line goes");
@@ -442,6 +904,8 @@ int main(void)
 	CHECK(plat_resident_wait() == RES_PAUSED, "the game is paused again");
 	CHECK(stick_calls == 1 && !stick_last,
 	      "the answer reached no callback (no pop-up); R2's turn back did");
+	CHECK(!plat_resident_shown(), "a SHOWN from before the pause says nothing of the panel after it");
+	plat_resident_on_quick(heard_refused);
 	CHECK(plat_resident_set_stick("toggle"), "SETSTICK again");
 	/* Its answer before the line waited for, so the reader has read past it
 	 * when it returns: a wait of 200 ms for a line never sent left it
@@ -452,6 +916,11 @@ int main(void)
 	CHECK(plat_resident_line("RESUME"), "RESUME");
 	CHECK(plat_resident_wait() == RES_PAUSED, "paused again");
 	CHECK(stick_calls == 2 && stick_last, "and still R2's turn alone is heard");
+	CHECK(refused_calls == 1 && !strcmp(refused_said, "/tmp/Game Two.auto.state"),
+	      "a REFUSED in the game is said over it, once");
+	CHECK(plat_resident_refused(out, sizeof out) && !strcmp(out, "/tmp/Game Two.auto.state"),
+	      "and kept by the wait loop too, never taken as a line");
+	plat_resident_on_quick(NULL);
 	plat_resident_on_stick(NULL);
 
 	printf("a game whose emulator crashed on the way out:\n");
@@ -514,6 +983,14 @@ int main(void)
 	      "each shot is heard as it is taken (its shutter, once), and the first again as its file is said");
 	if (strcmp(hotkeys_heard, "shot:taken shot:file shot:taken")) printf("         heard: %s\n", hotkeys_heard);
 	plat_resident_on_hotkey(NULL);
+	printf("the game's own save, which the card did not take:\n");
+	plat_resident_on_quick(heard_quick);
+	CHECK(plat_resident_line("RESUME") && plat_resident_wait() == RES_PAUSED, "the game goes on, then MENU pauses it");
+	CHECK(!strcmp(quick_heard, "srm:/tmp/Saves/GB/Game One.srm state:/tmp/Game One.2.state "
+	                           "lost:/tmp/Saves/GB/Game One.srm"),
+	      "heard as it is in play and as the game ends, and apart from a state's");
+	if (!quick_heard[0]) printf("         heard nothing\n");
+	plat_resident_on_quick(NULL);
 	/* What a pause is for decides what the launcher opens over it
 	 * (launch_screen.c): "linklost" read as "linklos" opened the in-game
 	 * menu on a pulled cable, not the Link Lost question (DESIGN.md 11.72) */
@@ -531,6 +1008,26 @@ int main(void)
 	kill(pid, SIGTERM);
 	waitpid(pid, NULL, 0);
 	unlink(path);
+
+	/* POWER in a game, and a card that is slow to take its state: a state
+	 * of 18 MB can take a slow card 10 s, and Diatom is not ended while it
+	 * says that it writes. One that hangs is, 5 s after STOP, or after the
+	 * last it wrote */
+	printf("POWER in a game, on a card that is slow to take its state:\n");
+	{
+		int r = way_out(true, true, 12);
+
+		CHECK(r == RES_EXIT && way_at == 'g',
+		      "Diatom writes for 12 s and is let finish: its EXIT ends the game");
+		r = way_out(false, false, 0);
+		CHECK(r == RES_DEAD && way_passes >= 5 && way_passes <= 6, "one that hangs and says nothing is ended after 5 s, as ever");
+		r = way_out(true, false, 12);
+		CHECK(r == RES_DEAD && way_at == 'd' && way_passes >= 5 && way_passes <= 6,
+		      "one that hangs once it has written is ended 5 s after that");
+		r = way_out(true, true, 0);
+		CHECK(r == RES_DEAD && way_at == 'w' && way_passes >= 30 && way_passes <= 31,
+		      "and one that says it writes and never ends is ended after 30 s");
+	}
 
 	/* A core that would not load: Diatom's ERROR before RUNNING says why, and
 	 * the launcher keeps it for the shelf (src/startfail.h) instead of falling
@@ -562,13 +1059,90 @@ int main(void)
 		memset(&e, 0, sizeof e);
 		r = refused_by("ERROR\tcode=core_missing\tmsg=no core given\n", &e, &got, 0);
 		CHECK(r == RES_DEAD && !got, "another refusal is the log's: nothing to take");
+		r = refused_by("ERROR\tcode=rom_unreadable\tmsg=core refused the rom\n", &e, &got, 0);
+		CHECK(r == RES_DEAD && got && !strcmp(e.code, "rom_unreadable") && e.why[0] == '\0',
+		      "a game its core refused: there to take, no why (the launcher looks for firmware)");
+		r = refused_by("ERROR\tcode=rom_unreadable\tmsg=the zip is damaged\twhy=damaged\n", &e, &got, 0);
+		CHECK(r == RES_DEAD && got && !strcmp(e.code, "rom_unreadable") && !strcmp(e.why, "damaged"),
+		      "a game whose zip is damaged: there to take");
 		r = refused_by("ERROR\tcode=core_load\tmsg=/c/y_libretro.so\twhy=machine\tname=\tversion=\n", &e, &got, 0);
 		CHECK(r == RES_DEAD && got && !strcmp(e.why, "machine") && e.name[0] == '\0', "another machine: no name");
+		/* A crash while a game's Vulkan start was not proven: its next starts
+		 * draw with OpenGL ES (src/vkstart.h) */
+		r = refused_by("ERROR\tcode=crash\tmsg=SIGSEGV\tdraw=vulkan\n", &e, &got, 0);
+		CHECK(r == RES_DEAD && plat_resident_vulkan_crashed(), "a crash in a Vulkan start is told as one");
+		r = refused_by("ERROR\tcode=crash\tmsg=SIGSEGV\n", &e, &got, 0);
+		CHECK(r == RES_DEAD && !plat_resident_vulkan_crashed(), "any other crash is not, nor the last game's kept");
+		r = refused_by("EXIT\treason=crash\tsignal=SIGSEGV\tdraw=vulkan\n", &e, &got, 0);
+		CHECK(r == RES_EXIT && plat_resident_crashed() && plat_resident_vulkan_crashed(),
+		      "nor is a crash after RUNNING, before the core's first frame, missed");
 		/* a game sent again forgets what was not taken */
 		r = refused_by("ERROR\tcode=core_load\tmsg=/c/z_libretro.so\twhy=other\tname=\tversion=\n", &e, &got, 1);
 		CHECK(r == RES_DEAD, "a refusal, left untaken");
 		r = refused_by("", &e, &got, 2);
 		CHECK(!got, "a new game starts with nothing left over from the last");
+		CHECK(!strcmp(plat_resident_error(), ""), "and no refusal's code");
+	}
+
+	/* An ERROR that answers another line is no refusal: the wait goes on to
+	 * what comes next, here the core's own */
+	{
+		plat_start_error e;
+		bool got;
+		int r = refused_by("ERROR\tcode=bad_pop\tmsg=/x/move.wav\nERROR\tcode=bad_option\tmsg=y\n"
+		                   "ERROR\tcode=core_missing\tmsg=no core given\n", &e, &got, 0);
+
+		CHECK(r == RES_DEAD && !strcmp(plat_resident_error(), "core_missing"),
+		      "a bad menu sound and a bad option before RUNNING: not what ends the start");
+	}
+
+	/* A core that dies as its game loads: Diatom's last line, then its end
+	 * of the socket closed. The launcher still sends the levels then, and
+	 * draws the loading picture: a send that failed, and the end of the
+	 * file seen by plat_resident_load_over, threw away the line that said
+	 * why, so the shelf never asked about the player's core settings. */
+	printf("a core that dies as its game loads:\n");
+	{
+		plat_start_error e;
+		bool got;
+		int r;
+
+		r = refused_by("ERROR\tcode=crash\tmsg=SIGSEGV\n", &e, &got, 0);
+		CHECK(r == RES_DEAD && !plat_resident_ready(),
+		      "its connection is let go while it still ends, so a new Diatom is started");
+		refusing_dies = true;
+		r = refused_by("ERROR\tcode=crash\tmsg=SIGSEGV\n", &e, &got, 3);
+		CHECK(r == RES_DEAD && !strcmp(plat_resident_error(), "crash"),
+		      "its last line is read after a send to it failed");
+		r = refused_by("RUNNING\nEXIT\treason=crash\tsignal=SIGSEGV\n", &e, &got, 3);
+		CHECK(r == RES_EXIT && plat_resident_started() && plat_resident_crashed(),
+		      "a game that ran and died is over, not one that never started");
+		plat_resident_on_loading(drew_loading);
+		r = refused_by("LOADING\tpath=/tmp/loading.dtld\tw=640\th=480\tseq=9\tstage=load\n"
+		               "ERROR\tcode=crash\tmsg=SIGSEGV\n", &e, &got, 4);
+		plat_resident_on_loading(NULL);
+		CHECK(r == RES_DEAD && !strcmp(plat_resident_error(), "crash"),
+		      "and after the loading picture saw the socket's end");
+		refusing_dies = false;
+	}
+
+	/* A launcher and a Diatom of two versions, as a folder whose copy was
+	 * cut short has: a recording's hold ends with the game either way */
+	printf("the game's first frame, from a Diatom that says it and one that does not:\n");
+	{
+		plat_start_error e;
+		bool got;
+
+		refused_by("RUNNING\nEXIT\treason=user\n", &e, &got, 0);
+		CHECK(plat_resident_shown(), "one from before SHOWN: its RUNNING is taken for it");
+		refused_by("ERROR\tcode=core_missing\tmsg=no core given\n", &e, &got, 0);
+		CHECK(!plat_resident_shown(), "  ...and a game that never ran showed nothing");
+		refusing_ready = "READY\tproto=14\tstate=idle\tshown=1\n";
+		refused_by("RUNNING\nEXIT\treason=user\n", &e, &got, 0);
+		CHECK(!plat_resident_shown(), "one that says shown=1: RUNNING alone is not its first frame");
+		refused_by("RUNNING\nSHOWN\nEXIT\treason=user\n", &e, &got, 0);
+		CHECK(plat_resident_shown(), "  ...its SHOWN is");
+		refusing_ready = "READY\tproto=14\tstate=idle\n";
 	}
 
 	/* A load that failed after its LOADING (src/loadstate.h): the ERROR ends
@@ -658,6 +1232,14 @@ int main(void)
 		unsetenv("ZYPEROS_DIATOM_PIDFILE");
 		unlink(pf);
 	}
+
+	check_start();
+	check_pid_is();
+#ifdef __linux__
+	check_one_diatom();
+#else
+	printf("  skipped: launch.sh's own Diatom in the process list, its /proc is Linux's\n");
+#endif
 
 	if (failures) { printf("%d resident check(s) failed\n", failures); return 1; }
 	printf("ok: the resident's answers\n");

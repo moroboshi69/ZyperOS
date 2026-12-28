@@ -34,6 +34,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tools'))
 import deskwalk as dw  # noqa: E402
+import scratch  # noqa: E402
 
 fails = []
 
@@ -66,12 +67,7 @@ def walk(binary, env, tmp, device, switch):
     w = dw.Walk(sock, proc, log)
     try:
         print(f'as the {device}, {"with" if switch else "without"} an FN switch:')
-        ok = w.up('systems') and w.step('menu', None) and dw.until(lambda: w.state().get('screen', '') != '')
-        for _ in range(8):
-            if not ok or w.at('System'):
-                break
-            w.step('r1', None)
-        check(ok and w.at('System'), 'MENU > System')
+        check(w.up('systems') and w.leaves('menu') and w.tab('System'), 'MENU > System')
         rows = w.rows(most=24)
         has = 'FN Switch' in rows
         check(has == switch, f'FN Switch {"there" if switch else "not there"} ({", ".join(rows)})')
@@ -103,7 +99,7 @@ def main():
         return 1
     desk = module('desk', ROOT / 'tools/desk')
     rs = module('readme_shots', ROOT / 'tools/readme-shots.py')
-    tmp = Path(tempfile.mkdtemp(prefix='zyperos-fnswitch-walk-'))
+    tmp = Path(scratch.folder('zyperos-fnswitch-walk-'))
     card = tmp / 'card'
     rs.demo_card(card, None, {'artwork': {}})
     desk.card_sounds(card)

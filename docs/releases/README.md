@@ -2,12 +2,13 @@
 
 Every ZyperOS version is one release on GitHub, tagged `v<version>`, with
 these files for each device in [`config/devices`](../../config/devices)
-(`<id>` is its id: `pixel2`, `brick`, `r36s` and `smartpro`):
+(`<id>` is its id: `pixel2`, `brick`, `r36s`, `smartpro`, `g350`, `smartpros`
+and `rg35xxsp`):
 
 | File | What |
 |---|---|
 | `ZyperOS-v<version>-<id>.img.xz` | The device's card image |
-| `ZyperOS-v<version>-<id>-sources.tar` | The licenses and sources of everything in it; for the libretro cores that `mk/fetch-vendor.sh` fetches, its `CORES-SOURCE.txt` points to the cores release |
+| `ZyperOS-v<version>-<id>-sources.tar` | The licenses and sources of everything in it; for the libretro cores that `mk/fetch-vendor.sh` fetches, its `CORES-SOURCE.txt` points to the cores release. GitHub takes no release file of 2 GiB or more, so a sources tar that big is on the release in parts, `ZyperOS-v<version>-<id>-sources-1.tar`, `-sources-2.tar` and on, each a tar of its own: they extract into the same `legal-info` folder, one by one or together, with a folder (legal-info's own, or else a package's) whole in one part (`tools/release.sh`'s `tar_parts`; since 1.1.2-rc.3, whose RK3326 devices' tars carry the 32-bit libraries' sources) |
 | `ZyperOS-v<version>-<id>-update.zpk` | System Update's pack: every file of the image's ZyperOS folder (docs/updates.md) |
 | `ZyperOS-<id>-update.txt` | System Update's list of those files, signed; no version in its name, so `releases/latest/download/` finds the newest |
 | `ZyperOS-v<version>-<id>-system.zpk` | System Update's pack of the system itself (root, kernel, device tree), for a card with two system slots |
@@ -26,7 +27,7 @@ and once for the release:
 | `latest.json` | What the installer's own update reads (`releases/latest/download/latest.json`): the version, and each update file with its signature |
 | `ZyperOS-v<version>-qemu.tar.xz` | The release in QEMU, for the [Simulator](../simulator.md) without plastron's build: `sdcard.img`, `Image` and `u-boot.bin`, with no SSH key in it (from 1.1.0; never in a test kit). `tools/qemu-run.sh fetch` downloads the latest release's, checked against `SHA256SUMS` ([qemu.md](../qemu.md)) |
 | `ZyperOS-v<version>-qemu-sources.tar` | The sources of what only the QEMU image has: px2sim, and the kernel's and U-Boot's configuration for QEMU. Its other packages' are the Pixel 2's sources tar's, at the same versions; `tools/qemu-sources-check.sh` makes sure of it before the release is written |
-| `SHA256SUMS` | The checksums of all of them |
+| `SHA256SUMS` | The checksums of all of them (of a sources tar in parts, its parts') |
 
 The installer has ZyperOS's version and downloads the newest published
 release's image, checked against its `SHA256SUMS`. A draft or a pre-release
@@ -47,6 +48,10 @@ check-release-devices` checks both). From the list:
 - `tools/release.sh` builds each device with plastron's `make release-<id>`,
   names, signs and checks its files, and writes one `SHA256SUMS` over all of
   them.
+- `tools/release.sh` stops, before it signs a device's system list and again
+  before it publishes, unless the system pack is its card image's own system
+  (`tools/system-pack.py`): the same kernel and boot files, the same root,
+  and a root that fits the 512 MiB slot of the cards in use.
 - The release workflow refuses a draft whose `SHA256SUMS` lacks a listed
   device's image.
 - ZyperOS Installer offers the devices the newest release has an image
@@ -81,9 +86,37 @@ Thanks.
    and the installer's `Cargo.toml` and `Cargo.lock`; `make check-installer`
    says when they disagree). Merge it to main.
 2. Write the release notes in `docs/releases/v<version>.md` and merge them.
-   Their Thanks section names the sources tar, and the cores release
+   Their Thanks section names the sources tars (as
+   `ZyperOS-v<version>-<id>-sources*.tar` for a device whose tar may come
+   in parts: the notes are written before the build, which tells the
+   sizes), and the cores release
    (`https://github.com/tarikbc/ZyperOS/releases/tag/<CORES_TAG>`, the tag in
-   `mk/fetch-vendor.sh`) for the libretro cores' sources.
+   `mk/fetch-vendor.sh`) for the libretro cores' sources. Everyone
+   who wrote code, translated or tested for the release is named in it, and
+   on About's Thanks page too (`src/about_thanks.c`).
+   They are final before the build: the first 12 points under "What's new",
+   up to its first smaller heading, are signed into System Update's lists
+   (`tools/update-pack.py --notes`), so a word changed after the build is a
+   new build. A handheld shows those 12 before it updates, 8 lines of each
+   at most, with the words before the first colon as the point's lead. So
+   they are for a person who updates: what only a new card has goes under a
+   heading of its own after them.
+   The README waits for step 7: the project's page would name a version
+   that nobody can download yet.
+   Then the developer docs' translations (`site/i18n/docs/`):
+   `python3 mk/site_docs_i18n.py --todo` lists, for each language, the texts
+   with no translation and the rows that no text uses any more. Translate
+   what is missing, take the unused rows out with
+   `python3 mk/site_docs_i18n.py --prune`, and merge that. A text with no
+   translation shows in English on its page, so this pass holds no release
+   back.
+   And what PortMaster's ports ask of the system, as they are today:
+   `python3 tools/portlibs-census.py --write` reads PortMaster's own files
+   (some minutes the first time) and writes
+   `plastron/buildroot/board/zyperos/ports-asked.txt`. A library that is new
+   there has a `?`, and `make check-portlibs` fails until somebody has
+   decided about it: add it to `ports-libs.txt` beside it, or say in its
+   place why not. Merge that before the build.
 3. On the Mac, in the main checkout on main, with plastron's checkout on its
    main: `make release` builds each listed device's image from this commit
    with plastron's release build (clean, so it takes a while, holding
@@ -107,7 +140,10 @@ Thanks.
    with the key in `~/.config/zyperos/update-signing-key.pem`
    (`ZYPEROS_UPDATE_KEY`; it refuses without it once `res/update/keys` has a
    key), makes a **draft** release `v<version>` with each device's image, its
-   sources, its update packs and lists, and `SHA256SUMS`, and pushes the
+   sources (a tar of 2 GiB or more in parts: the build's own tar and
+   `SHA256SUMS` stay in `out/release/v<version>/`, and the parts with the
+   `SHA256SUMS` that lists them in their tar's place go up from its
+   `upload/`), its update packs and lists, and `SHA256SUMS`, and pushes the
    tag. If a device's ZyperOS folder needs something new from its system
    image (a library, a driver), raise its `res/update/min-system-<id>` to
    this version first: devices with an older image are then told to use the
@@ -125,6 +161,25 @@ Thanks.
    `~/.config/zyperos/discord-bot.token`): the first paragraph, What's new,
    Updating and Good to know, with the release's link for the rest. If the
    wait was stopped, `tools/discord-release.py v<version>` posts them.
+7. Once the release is public, merge the pull request that waits for it, made
+   and checked before the tag: the site's pages and `site/release.json`, and
+   the README. The README's "New in" section becomes this release's few lines
+   (the one before folded under it), and `python3 tools/readme-art.py
+   --version <version>` draws its banner and Download button again with the
+   new number (`res/readme/hero-*`, `btn-download-*`).
+8. The site's Devices page, once `site/release.json` names the new release:
+   `make site-features` writes `site/features.json` from its tag. For 1.1.3,
+   go through [what else it needs](devices-page-1.1.3.md) in the same pull
+   request. No text or picture names a new number of handhelds before that:
+   it counts the ones the released version runs on.
+
+The tag's push in step 4 is the point of no return. The workflow then
+publishes the release with no more question: Stable's System Update and every
+installer offer it, #releases gets the notes, and the Board tells the people
+who follow what it finished. `tools/release.sh` refuses a version whose
+release is there, so a repair is the next version. A workflow that fails
+after the tag leaves the draft waiting, which nobody is offered: run its
+failed jobs again, with no new tag.
 
 ## Test kits
 
@@ -165,6 +220,9 @@ carries System Update's packs and signed lists as a release does: a
 candidate without them is passed by, as every one put up by hand before
 `--rc` was (images, sources and `SHA256SUMS` only).
 
+Before a version's first candidate, look at the ports' libraries as step 2
+of "Making one" says: what is missing then can still go into the image.
+
 1. On a branch of its own off main: `tools/set-version.sh 1.1.1-rc.8`, and
    its notes in `docs/releases/v1.1.1-rc.8.md`, committed on that branch
    (until now a candidate's notes were only on its GitHub page). Their
@@ -190,6 +248,14 @@ candidate without them is passed by, as every one put up by hand before
    (no `.rpm`, its version has a hyphen) and publishes it.
 4. A version like `1.1.1-rc.8` is refused by a plain `tools/release.sh`
    and by `--kit`: only `--rc` makes one.
+
+A candidate can be for some of the devices in `config/devices`:
+`tools/release.sh --rc "brick smartpro"`, with and without the two
+`--publish` forms. It carries those devices' images, packs and lists only.
+On the Test channel every other device stays with the newest candidate that
+has its files, as it does for a candidate without System Update's files, and
+the candidate's installer offers the images it has. A release is always for
+all of them.
 
 A test card (`tools/test-card.sh`, a tag `test/v<version>`) is never a
 release candidate: the Test channel takes only tags `v<a.b.c>-rc.<n>`.
@@ -222,12 +288,15 @@ pad cards on it, which read as rc.7 filed under rc.1.)
   release, then the notes file's `## What changed` (a list), `## What to
   test` and `## How to write it`, which says ZyperOS Installer and Image file
   (for an R36S, also to pick its board on the installer's page), and last the
-  commit, its branch and the image's checksum.
+  commit, its branch and the image's checksum. A card made by replacing the
+  change's files in a release's image, not built from the commit, says that
+  release and the change's last commit instead of "Built from": the commit's
+  branch can hold other work that is not on the card.
 
 `tools/test-card.sh` does all of it in one step:
 
 ```
-tools/test-card.sh [--dry-run] [--worktree DIR] [--commit REV] [--version V] IMAGE DEVICE NOTES
+tools/test-card.sh [--dry-run] [--worktree DIR] [--commit REV] [--version V] [--on-release TAG] IMAGE DEVICE NOTES
 ```
 
 for example, in the worktree the card was built in:
@@ -245,7 +314,8 @@ with `gh release create --prerelease --latest=false`, reads the files' sizes
 back from GitHub and prints the release's address. `--dry-run` does the
 checks and prints what it would do, changing nothing; `--version` names the
 version of an image whose name doesn't say it, and the image goes up under
-its release name. `make check-test-card` runs it against a git remote in a
+its release name; `--on-release v1.1.2` says the image is that published
+release's with only the change's files replaced. `make check-test-card` runs it against a git remote in a
 temporary folder and a stand-in `gh`.
 
 No installer and no System Update offers a card. System Update and

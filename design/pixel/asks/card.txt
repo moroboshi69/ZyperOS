@@ -1,0 +1,18 @@
+# The card, the design's one picture of it (the microSD of
+# design/tools/site-pixel-icons.py) on this set's cells: its grey edge, its
+# dark body lit along the top, its gold contacts at the top and the notch
+# in its side; one of its folders in front. The card's edge is part of the
+# picture (g): the tools' line (k) is its body's own color, and goes round
+# the whole.
+.....gggggg.
+....gddddddg
+....gykykykg
+....gykykykg
+....gkkkkkkg
+.YYYkkkkkkgg
+YYYYYYYYYkg.
+YWWWWWWWYkgg
+yyyyyyyyykkg
+yWyyyyyyykkg
+yyyyyyyyykkg
+YYYYYYYYYgg.

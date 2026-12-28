@@ -15,9 +15,16 @@ CUR_TTY=/dev/null
 # seat to one unless told not to (sd/pixel2/portmaster.txt). Its other
 # settings there are Mesa's; this GPU is PowerVR's, untried here.
 export SEATD_VTBOUND=0
+# Its Crusty opens "libudev.so", which this system has only as libudev.so.1,
+# and with none its udev calls called themselves for ever (found on a Pixel 2)
+export CRUSTY_LIBUDEV=/usr/lib/libudev.so.1
 
 # The pad's name for PortMaster's helpers (get_controls' param_device)
 PM_PARAM_DEVICE="trimui-smart-pro"
+
+# PortMaster's own name for it, from its device list
+# (harbourmaster/hardware.py): trimui-smart-pro, 1280 x 720 with two sticks
+PM_BOARD="trimui-smart-pro"
 
 # Two sticks, which sppad (tools/sppad.c) gives its gamepad as ABS_X/ABS_Y and
 # ABS_RX/ABS_RY. device_info.txt counts a TrimUI's sticks by the serial ports

@@ -63,6 +63,10 @@ void clock_short(time_t t, bool h24, char *out, size_t n);
  * not now; the shelf shows no clock until it is set. */
 bool clock_is_set(time_t t);
 
+/* The month, 0 to 11, as a date with its day has it (December 25): a form of
+ * its own in a language with cases */
+const char *clock_month_dated(int mon);
+
 /* The time zones on offer, by city. A short list rather than the four hundred
  * the zone database has, because stepping through those with left and right
  * would take minutes; every hour of offset anyone lives in is here. */
@@ -99,7 +103,7 @@ int clock_zone_step_auto(const char *id, bool autoz, int d);
  * unchecked. */
 bool clock_zone_name_ok(const char *id);
 
-/* Where the zone files are, on the devices (plastron's tzdata, every zone)
+/* Where the zone files are, on the devices (plastron's zoneinfo, every zone)
  * and on a Mac or a Linux host */
 #define CLOCK_ZONEINFO "/usr/share/zoneinfo"
 

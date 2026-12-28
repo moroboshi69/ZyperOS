@@ -23,9 +23,10 @@ import os
 import struct
 import subprocess
 import sys
-import tempfile
 import zlib
 from pathlib import Path
+
+import scratch
 
 ROOT = Path(__file__).resolve().parents[1]
 BEARD = (0xE4, 0xE2, 0xD8)
@@ -92,7 +93,7 @@ def shot(binary, tmp, theme):
                SDL_AUDIODRIVER='dummy', ZYPEROS_ROOT=str(card / 'ZyperOS'), ZYPEROS_CARD=str(card),
                ZYPEROS_ROMS=str(card / 'Roms'), ZYPEROS_USERDATA=str(card / 'userdata'),
                ZYPEROS_SHARED=str(card / 'shared'), ZYPEROS_WEB=str(card / 'web'),
-               ZYPEROS_FONT=str(ROOT / 'res/fonts/menu.ttf'))
+               ZYPEROS_FONT=str(ROOT / 'design/fonts/menu.ttf'))
     r = subprocess.run([str(binary), '--shot', str(out), '--theme', theme, '--device', 'brick',
                         '--charging', str(AT)], env=env, capture_output=True, text=True, timeout=60)
     return out if out.exists() else None, r.stdout + r.stderr
@@ -135,7 +136,7 @@ def main():
     if not binary.is_file():
         print(f'check-charging-zees: {binary} missing (make native)')
         return 1
-    tmp = Path(tempfile.mkdtemp(prefix='zyperos-chgz-'))
+    tmp = Path(scratch.folder('zyperos-chgz-'))
     # the first z with the cell round it, as zy_zee makes it: a cell of his
     # outline on each side of every white one (none at the box's corners,
     # which touch no white side to side: the ground, or his shadow on it)

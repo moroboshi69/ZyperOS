@@ -21,7 +21,8 @@
  * which PICO-8 reads as its directions (src/p8pad.h), from its next start.
  *
  * Only on a handheld with a left stick (the R36S, the Smart Pro): on the
- * Pixel 2 and the Brick there is no row, and nothing is sent.
+ * Pixel 2 and the Brick there is no row, and what is sent moves a USB
+ * controller's stick alone.
  *
  * Kept on the card, as Rumble's levels are (src/rumble.h):
  *
@@ -63,10 +64,11 @@ bool lstick_here(const device_profile *p);
 bool lstick_offered(const system_cfg *s, const device_profile *p);
 
 /* The RUN key for a game of `s` (config.h's lstick_dpad): "lstick=dpad"
- * when its controllers had no stick, the handheld has a left stick (`here`)
- * and the setting is `on`; "" otherwise, so a system with a stick keeps it
+ * when its controllers had no stick and the setting is `on`, on a handheld
+ * with no left stick too: a USB controller's may be plugged in, and Diatom
+ * moves whichever is there; "" otherwise, so a system with a stick keeps it
  * and Diatom hears nothing new. */
-const char *lstick_run_key(const system_cfg *s, bool here, bool on);
+const char *lstick_run_key(const system_cfg *s, bool on);
 
 /* What a system with no choice of its own plays with: lstick.dpad in the
  * device database, On unless it says "off" */

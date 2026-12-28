@@ -8,3 +8,9 @@
 setenv devtype mmc
 setenv devnum 0
 setenv distro_bootpart 1
+# When neither slot starts (board/zyperos/start-refused.cmd): off, by the
+# AXP717's power-off, bit 0 of its register 0x27, as SPL and TF-A do it.
+# U-Boot's poweroff sets the AXP152's bit, in another register, and this chip
+# stays on. The register's other bits are settings, so they are read first
+# and written as they were.
+setenv zy_off 'i2c dev 0 && i2c read 34 27 1 ${zy_state} && setexpr.b zy_pm *${zy_state} "|" 1 && i2c mw 34 27 ${zy_pm}'

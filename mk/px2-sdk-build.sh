@@ -5,8 +5,9 @@
 # plastron's zyperos and diatom packages (buildroot/package/zyperos,
 # buildroot/package/diatom), with the SDK's compiler and sysroot in place of
 # Buildroot's: mk/cross.mk for the launcher, MP4, portkeys, System
-# Update's program, p2d (NES Player 2's server) and p8fx.so (your PICO-8's
-# Shader and Border), Diatom's own Makefile, then mk/payload.sh.
+# Update's program, p2d (NES Player 2's server), zystream (Share
+# Screen's sender) and p8fx.so (your PICO-8's Shader and Border), Diatom's
+# own Makefile, then mk/payload.sh.
 #
 # Beside them, for tools/px2-deploy.sh: build/px2/sdk-manifest, the SDK's
 # manifest (which SDK, which plastron); build/px2/initns (tools/initns.c);
@@ -58,6 +59,10 @@ SS_DEVPASS="$(sed -n 's/^SS_DEVPASS=//p' /zyperos-ss.env 2> /dev/null | head -1)
 make -j"$JOBS" -f mk/cross.mk CC="$CC" SYSROOT="$SYSROOT" DEVICE=pixel2 BUILD=$B \
 	VERSION="$VERSION" device-programs
 PORT=$(sed -n 's/^ZYDEV_DIATOM_PORT = *//p' config/device/pixel2.mk)
+# zycast (Share Screen to a TV) only where the helpers name it, as
+# mk/payload.sh has it: one that an earlier build left in $B goes nowhere
+ZYCAST=
+case " $(sed -n 's/^ZYDEV_HELPERS = *//p' config/device/pixel2.mk) " in *" zycast "*) ZYCAST=zycast ;; esac
 make -j"$JOBS" -C diatom PORT="$PORT" CC="$CC"
 
 # The system's files a deploy can stand in for (tools/px2-deploy.sh
@@ -68,10 +73,14 @@ make -j"$JOBS" -C diatom PORT="$PORT" CC="$CC"
 S=$B/system
 PL=plastron/buildroot
 rm -rf "$S"
-mkdir -p "$S/usr/lib/ladspa" "$S/usr/sbin" "$S/etc"
+mkdir -p "$S/usr/lib/ladspa" "$S/usr/lib/alsa-lib" "$S/usr/sbin" "$S/etc"
 "$CC" -O2 -fPIC -shared -Wall -Wextra -Isrc -o "$S/usr/lib/ladspa/zyperos_eq.so" \
 	$PL/package/zyperos-eq/src/zyperos_eq.c -lm
 strip_as_image --strip-unneeded "$S/usr/lib/ladspa/zyperos_eq.so"
+"$CC" -std=gnu11 -O2 -fPIC -DPIC -shared -Wall -Wextra -Wl,-z,nodelete \
+	-o "$S/usr/lib/alsa-lib/libasound_module_pcm_zyrelay.so" \
+	$PL/package/zyperos-eq/src/zyrelay.c -lasound -ldl -lpthread
+strip_as_image --strip-unneeded "$S/usr/lib/alsa-lib/libasound_module_pcm_zyrelay.so"
 "$CC" -O2 -Wall -Wextra -o "$S/usr/sbin/gauge" $PL/package/gauge/src/gauge.c $PL/package/gauge/src/lights.c
 strip_as_image "$S/usr/sbin/gauge"
 cp $PL/board/px2/rootfs-overlay/etc/asound.conf "$S/etc/asound.conf"
@@ -89,7 +98,7 @@ if [ -n "${PROGRAMS_ONLY:-}" ]; then
 	P=$B/programs/ZyperOS
 	rm -rf "$B/programs"
 	mkdir -p "$P"
-	for f in zyperos.elf mp4d portkeys zyperos-update zyhome p2d; do
+	for f in zyperos.elf mp4d zyrec portkeys zyperos-update zyhome p2d zycap zystream $ZYCAST; do
 		[ -f "$B/$f" ] && strip_as_image -o "$P/$f" "$B/$f" && chmod +x "$P/$f"
 	done
 	strip_as_image -o "$P/diatom" "diatom/build/$PORT/diatom"
@@ -102,8 +111,9 @@ if [ -n "${PROGRAMS_ONLY:-}" ]; then
 fi
 
 DEVICE=pixel2 OUT=/zyperos/$B/payload VERSION="$VERSION" \
-	ZYPEROS_ELF=$B/zyperos.elf MP4D_ELF=$B/mp4d PORTKEYS_ELF=$B/portkeys ZYHOME_ELF=$B/zyhome \
-	UPDATE_ELF=$B/zyperos-update P2D_ELF=$B/p2d P8FX_SO=$B/p8fx.so DIATOM_ELF="diatom/build/$PORT/diatom" \
+	ZYPEROS_ELF=$B/zyperos.elf MP4D_ELF=$B/mp4d ZYREC_ELF=$B/zyrec PORTKEYS_ELF=$B/portkeys ZYHOME_ELF=$B/zyhome \
+	UPDATE_ELF=$B/zyperos-update P2D_ELF=$B/p2d ZYCAP_ELF=$B/zycap ZYSTREAM_ELF=$B/zystream ZYCAST_ELF=${ZYCAST:+$B/zycast} \
+	P8FX_SO=$B/p8fx.so DIATOM_ELF="diatom/build/$PORT/diatom" \
 	VENDOR_DIR=/zyperos-vendor sh mk/payload.sh
 # The image's tools for SSH (plastron's zyperos.mk builds them for /usr/bin),
 # beside the payload rather than in it: tools/px2 copies px2-perf to a device
@@ -113,7 +123,7 @@ for t in px2-shot px2-input px2-perf; do
 	strip_as_image "$B/$t"
 done
 # Stripped, as plastron's image strips every program it carries
-for f in zyperos.elf mp4d portkeys zyperos-update zyhome p2d diatom; do
+for f in zyperos.elf mp4d zyrec portkeys zyperos-update zyhome p2d zycap zystream $ZYCAST diatom; do
 	strip_as_image "$B/payload/ZyperOS/$f"
 done
 strip_as_image --strip-unneeded "$B/payload/ZyperOS/pico8/p8fx.so"

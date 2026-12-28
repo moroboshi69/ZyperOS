@@ -72,7 +72,8 @@ int mp4keys_tag_migrate(db *d)
 	char to[sizeof f.key[0] + sizeof MP4_TAG];
 	int i, moved = 0, gone;
 
-	if (!d) return 0;
+	/* Asked first of the keys alone: a card with none, nearly every start */
+	if (!d || !db_any_glob(d, "*." MP4_TAG_OLD "*")) return 0;
 	do {
 		f.n = 0;
 		gone = 0;

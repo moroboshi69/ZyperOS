@@ -5,9 +5,9 @@
 # it beside launch.sh as ZyperOS/device.sh.
 #
 # Shares the RK3326/Pixel 2 system with G350-specific hardware paths and
-# bring-up diagnostics (docs/devices/g350.md). No Wi-Fi: it has no radio, and
-# its one USB-C port is a device, so no adapter goes in, and it keeps
-# launch.sh's empty device_radios.
+# bring-up diagnostics (docs/devices/g350.md). It has no built-in radio; a
+# USB Wi-Fi adapter on its top USB-C port is followed as on the Pixel 2 and
+# R36S.
 
 export USERDATA_PATH=$SDCARD/.userdata/g350
 
@@ -17,9 +17,17 @@ HAS_PORTMASTER=1   # its files in this payload (ZyperOS/portmaster, src/device/g
 HAS_PORTKEYS=1     # portkeys in this payload: its M from its profile, tools/pkdev_g350.c
 HAS_PORT_STILL=1   # the loading screen held by plastron's splash, at the panel's own 640x480
 HAS_PORT_TURN=0    # its panel is landscape (640x480), not turned
+HAS_APPS=1         # apps from the Apps shelf: zyrun and zyapp in its image, the system call filter in its kernel
 HAS_ZYHOME=1       # MENU+START held: zyhome reads its M from src/device/g350_input.h
 HAS_USBDRIVE=1     # plastron's usbdrive with board/g350/usbdrive.h
 HAS_OFF_PENDING=1  # its power-off has the Pixel 2's last step (plastron's lastoff)
+# The level its apps need its kernel to state (src/zyrun.h, "What a kernel
+# states about apps"). Raised with plastron's board/g350/linux/apps-level, in
+# one change.
+APPS_KERNEL=1
+# The Board item of the first app that was started on a G350, by hand.
+# Empty: none yet, and a release has no apps here (launch.sh's apps_open).
+APPS_TRIED=
 # Your PICO-8 (ZyperOS/pico8/PICO-8.sh): retrogame_joypad as SDL knows it,
 # matching src/device/g350_input.h's G350_SDL_PAD
 export ZYPEROS_SDL_PAD="19009b4d4b4800000111000000010000,retrogame_joypad," ZYPEROS_SDL_PAD_CRC=4d9b \
@@ -36,6 +44,31 @@ device_boot_mount() {
 		BOOT_DIR=/tmp/zyperos-boot
 }
 device_boot_unmount() { umount /tmp/zyperos-boot 2> /dev/null; }
+
+WIFI_DOWN="no adapter, or it did not come up"
+
+# Wi-Fi follows a USB adapter as it comes and goes, as on the Pixel 2 and R36S
+wifi_follow() {
+	i=0
+	while [ $i -lt 200 ] && pidof splash > /dev/null; do
+		sleep 0.1
+		i=$((i + 1))
+	done
+	had=
+	while : ; do
+		if [ -d /sys/class/net/wlan0 ]; then
+			if [ -z "$had" ]; then
+				had=1
+				wifi_adapter_on &
+			fi
+		elif [ -n "$had" ]; then
+			had=
+			/etc/init.d/wpa_supplicant stop > /dev/null 2>&1
+		fi
+		sleep 2
+	done
+}
+device_radios() { wifi_follow; }
 
 # Bring-up telemetry for the BatleXP G350: model, cmdline, SD cards, SARADC
 # ch0 (hardware revision), DMC rate/governor, panel/joypad/battery/audio

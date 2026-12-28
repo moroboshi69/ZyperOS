@@ -20,7 +20,8 @@
 #define PORT_RETURN  "/tmp/zyperos_port_return"
 
 enum { PM_SHOT_RUNNING = 1, PM_SHOT_NONET = 2, PM_SHOT_NOPYTHON = 4, PM_SHOT_INSTALLED = 8,
-       PM_SHOT_REPAIR = 16, PM_SHOT_FAILED = 32, PM_SHOT_CARD = 64 };
+       PM_SHOT_REPAIR = 16, PM_SHOT_FAILED = 32, PM_SHOT_CARD = 64,
+       PM_SHOT_NEEDS = 128 };
 
 /* What main.c uses of it; each is described where it is defined */
 extern int g_pm_shot;
@@ -35,7 +36,36 @@ SDL_Texture *pm_icon_tex(app *a);
 void pm_install_screen(app *a, const system_cfg *s, bool repair, const char *failed,
                        bool crashed);
 void pm_after_run(app *a);
+void port_after_run(app *a);
 void launch(app *a);
+/* A port's Graphics (src/portgfx.h): the word it starts with, "opengl" or
+ * "vulkan", for the port `file` of the shelf `s` in `root`/`folder`; ""
+ * for a port with no choice (no FNA game, one with save states, or a system
+ * without ZyperOS's FNA3D), and for what is no port. port_graphics_step keeps the other one
+ * for it (zyperos.db; nothing kept for the one it starts with unasked). */
+const char *port_graphics(const system_cfg *s, const char *root, const char *folder, const char *file);
+void port_graphics_step(const system_cfg *s, const char *root, const char *folder, const char *file);
+/* A port put back to OpenGL after a start with Vulkan that drew nothing: said
+ * on its shelf, where the player is back, in Zyper's slab, and only for the
+ * game under the cursor, the one that was started. On any other start one look
+ * for the note in the flags. */
+void port_graphics_said(app *a);
+/* A system on another of its cores for one launch, and back on its own after:
+ * by its tag, as the play can put a shelf on the home or take one off it
+ * (sys_at_tag), and only while it is still on the one it was lent. */
+typedef struct {
+	char tag[CFG_STR], was[CFG_STR], lent[CFG_STR];
+} core_loan;
+void core_lend(app *a, int sys, const char *core, core_loan *l);
+void core_return(app *a, const core_loan *l);
+
+/* An app from the Apps shelf, by its id, handed to launch.sh as a port is
+ * (APP_REQUEST): true when it was, and the launcher is on its way out */
+bool launch_app(app *a, const char *id, const char *display);
+/* A resume that will not be gone on from, kept from the auto state the game
+ * writes as it ends: one the start does not hand Diatom, or one its core
+ * refused (Diatom's REFUSED, on_game_tick) */
+void keep_refused_resume(const char *st);
 /* The launch's core was named for it (px2-open's open, ctl_open_now): a
  * game's own core (core_game_get) does not stand in for it */
 extern bool g_launch_core_named;

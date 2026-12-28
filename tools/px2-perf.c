@@ -464,8 +464,8 @@ int main(int argc, char **argv)
 			printf("{\"seconds\":%.2f,\n \"panel\":", watched);
 			if (panel && fr.times)
 				printf("{\"fps\":%.2f,\"frames\":%d,\"vblank\":%s,\"frame_ms\":{\"min\":%.2f,"
-				       "\"median\":%.2f,\"p95\":%.2f,\"max\":%.2f}}", fr.fps, fr.frames,
-				       polled ? "false" : "true", fr.min_ms, fr.median_ms, fr.p95_ms, fr.max_ms);
+				       "\"median\":%.2f,\"p95\":%.2f,\"max\":%.2f,\"over25\":%d}}", fr.fps, fr.frames,
+				       polled ? "false" : "true", fr.min_ms, fr.median_ms, fr.p95_ms, fr.max_ms, fr.late);
 			else if (panel)
 				printf("{\"fps\":%.2f,\"frames\":%d,\"vblank\":%s,\"frame_ms\":null}", fr.fps,
 				       fr.frames, polled ? "false" : "true");
@@ -547,8 +547,8 @@ int main(int argc, char **argv)
 		if (have_b) printf(", %s running %s", name, strrchr(core, '/') ? strrchr(core, '/') + 1 : core);
 		printf("\n");
 		if (panel && fr.times)
-			printf("panel     %.1f fps; frame time min %.1f, median %.1f, 95th %.1f, max %.1f ms (%d frames%s)\n",
-			       fr.fps, fr.min_ms, fr.median_ms, fr.p95_ms, fr.max_ms, fr.frames,
+			printf("panel     %.1f fps; frame time min %.1f, median %.1f, 95th %.1f, max %.1f ms, %d over 25 ms (%d frames%s)\n",
+			       fr.fps, fr.min_ms, fr.median_ms, fr.p95_ms, fr.max_ms, fr.late, fr.frames,
 			       polled ? "; no vertical blank here, polled every 4 ms" : "");
 		else if (panel)
 			printf("panel     %.1f fps (%d new frames: nothing moves)\n", fr.fps, fr.frames);

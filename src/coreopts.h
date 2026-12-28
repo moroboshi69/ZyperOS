@@ -12,6 +12,7 @@
 
 #include <stdbool.h>
 
+#include "coreoptmax.h"
 #include "db.h"
 #include "device/profile.h"   /* dev_default */
 
@@ -24,6 +25,10 @@ typedef struct { char tag[8]; char kv[192]; } coreopt;
  * for a key with no tag, a tag of 8 characters or more, a pair too long for
  * `kv` (half a pair would still look meant), or a full set. */
 bool coreopt_add(coreopt *set, int *n, int max, const char *key, const char *value);
+
+/* The player's rows in `lib`, every system's, into `set` (`*n` of `max`).
+ * How many had no room, which stderr says too. */
+int coreopts_read(db *lib, coreopt *set, int *n, int max);
 
 /* The defaults under what `set` holds: the device's `dev` (ending in
  * { NULL, NULL }; NULL for none), then every device's, each only where
@@ -54,6 +59,57 @@ const char *coreopt_default(const dev_default *dev, const char *tag, const char 
  * the core's default but not ZyperOS's is kept, or ZyperOS's comes back at
  * the next start. */
 bool coreopt_at_default(const char *zyperos, const char *core, const char *value);
+
+/* Core Settings' Reset Core Settings row (DESIGN.md 11.65): how many of the
+ * `n` options `opts` (the running core's, no "coreopt." and no tag) have a
+ * row of the player's for `tag` in `lib` - the row is live while one has.
+ * 0 for an empty tag: the page never writes every system's rows. */
+int coreopts_own(db *lib, const char *tag, const char *const *opts, int n);
+
+/* ...and takes those rows out, so each option goes back to what the game
+ * gets with no row: ZyperOS's default where it gives one, else the core's.
+ * Every system's rows, another system's, and the rows of options not in
+ * `opts` (the other core's on a shelf of two, Gambatte's under mGBA) stay.
+ * How many went. */
+int coreopts_reset(db *lib, const char *tag, const char *const *opts, int n);
+
+/* ---- with no game running: a system's menu, and a start that failed --------
+ *
+ * The same Reset with no core to ask (DESIGN.md 11.65): a system's menu's
+ * Reset Core Settings, and the question after a start that ended before its
+ * first frame. Which of a system's picks are a core's comes from what that
+ * core said it offers, the last time it ran: Core Settings' OPTIONS, kept in
+ * `lib` as COREOPTS_KEYS_KEY<core>, one option a line. */
+
+/* The longest option name a pick is kept for */
+#define COREOPTS_KEY 96
+/* The most picks a system's core is taken to have: one an option */
+#define COREOPTS_PICKS CORE_OPTIONS_MAX
+#define COREOPTS_KEYS_KEY "coreopts.keys."
+/* The picks the player kept after the question: "coreopts.kept.<tag>.<core>" */
+#define COREOPTS_KEPT_KEY "coreopts.kept."
+
+/* `core`'s options, as it declared them (`n` names, no "coreopt." and no
+ * tag), kept for when it does not run. False for no core, no names or a
+ * library that would not take them. */
+bool coreopts_keys_note(db *lib, const char *core, const char *const *opts, int n);
+
+/* `tag`'s picks of the player's (its "coreopt.<tag>." rows) that are
+ * `core`'s, on a shelf whose other cores with options are `others` (`nothers`
+ * of them): every pick where there are no others; else the picks `core`
+ * declared, where its options were seen (coreopts_keys_note); else the picks
+ * no other core declared. Their option names into `out` (`max`), in the
+ * library's order; how many. */
+int coreopts_core_picks(db *lib, const char *tag, const char *core, const char *const *others,
+                        int nothers, char (*out)[COREOPTS_KEY], int max);
+
+/* After a start of `core` on `tag` that ended before its first frame, with
+ * these `n` picks (coreopts_core_picks): whether to ask to put them back.
+ * Not with none, and not again for the very picks, values and all, the
+ * player kept after the question last time (coreopts_start_kept). */
+bool coreopts_start_asks(db *lib, const char *tag, const char *core, char (*picks)[COREOPTS_KEY], int n);
+/* The player kept them (Cancel): the question waits for picks that differ */
+void coreopts_start_kept(db *lib, const char *tag, const char *core, char (*picks)[COREOPTS_KEY], int n);
 
 /* Once on a card (COREOPTS_MIGRATED_KEY says it was): the rows 1.0.5 seeded
  * and nobody changed - each "coreopt." row whose value is every device's

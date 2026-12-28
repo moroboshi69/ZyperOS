@@ -1,0 +1,324 @@
+# What the handheld does when nobody presses a button (src/putdown_page.h):
+# one page with three tabs, each a row of small pictures over a few rows
+
+[putdown.home]
+note = The page's first tab, turned with L1 and R1: what the handheld does on its home screen with nobody at it, on battery. The other tabs are putdown.charger and putdown.game. tight
+en = Home
+zh-Hans = 主屏幕
+es = Inicio
+pt-BR = Início
+fr = Accueil
+de = Start
+ja = ホーム
+it = Home
+vi = Trang chủ
+ko = 홈
+ru = Главная
+
+[putdown.charger]
+note = The page's second tab: the same home screen, with the charging cable in. tight
+en = Charger
+zh-Hans = 充电器
+es = Cargador
+pt-BR = Carregador
+fr = Chargeur
+de = Ladegerät
+ja = 充電器
+it = In carica
+vi = Bộ sạc
+ko = 충전기
+ru = Зарядка
+
+[putdown.game]
+note = The page's third tab: a game that runs with nobody pressing a button. tight
+en = Game
+zh-Hans = 游戏
+es = Juego
+pt-BR = Jogo
+fr = Jeu
+de = Spiel
+ja = ゲーム
+it = Gioco
+vi = Trò chơi
+ko = 게임
+ru = Игра
+
+[putdown.shows]
+note = A row under Screensaver: what the screensaver shows (Clock, Game Videos, Album). A verb with the screensaver as its subject. tight
+en = Shows
+zh-Hans = 显示内容
+es = Muestra
+pt-BR = Mostra
+fr = Affiche
+de = Zeigt
+ja = 表示内容
+it = Mostra
+vi = Hiển thị
+ko = 표시 내용
+ru = Показ
+
+[putdown.plays]
+note = A row under Screensaver: how long the screensaver plays before the screen dims and goes off. Its values are times (5 min, 1 hour) or putdown.until_press. tight
+en = Plays For
+zh-Hans = 播放时长
+es = Duración
+pt-BR = Duração
+fr = Durée
+de = Dauer
+ja = 再生時間
+it = Durata
+vi = Thời lượng
+ko = 재생 시간
+ru = Время
+
+[putdown.off_after]
+note = A row: the time with nothing pressed after which the handheld turns off. Its values are times (30 s, 2 min) or Never. As sysmenu's Auto Off, said as a sentence begins. tight
+en = Turns Off After
+zh-Hans = 关机时间
+es = Se apaga tras
+pt-BR = Desliga após
+fr = S'éteint après
+de = Aus nach
+ja = 電源オフまで
+it = Si spegne dopo
+vi = Tắt máy sau
+ko = 전원 끄기 시간
+ru = Выкл. через
+
+[putdown.after_secs]
+note = The Screensaver row's value: it comes on this many seconds after the last press. tight
+en = After %d s
+zh-Hans = %d 秒后
+es = Tras %d s
+pt-BR = Após %d s
+fr = Après %d s
+de = Nach %d s
+ja = %d 秒後
+it = Dopo %d s
+vi = Sau %d giây
+ko = %d초 후
+ru = Через %d с
+
+[putdown.after_mins]
+note = The Screensaver row's value: it comes on this many minutes after the last press. The number is 1, 2, 5 or 10. tight
+en = After %d min
+zh-Hans = %d 分钟后
+es = Tras %d min
+pt-BR = Após %d min
+fr = Après %d min
+de = Nach %d min
+ja = %d 分後
+it = Dopo %d min
+vi = Sau %d phút
+ko = %d분 후
+ru = Через %d мин
+
+[putdown.hour]
+note = A length of time in the Plays For list and under a picture: exactly one hour. tight
+en = 1 hour
+zh-Hans = 1 小时
+es = 1 hora
+pt-BR = 1 hora
+fr = 1 heure
+de = 1 Stunde
+ja = 1 時間
+it = 1 ora
+vi = 1 giờ
+ko = 1시간
+ru = 1 час
+
+[putdown.until_press]
+note = A value of Plays For, and the words under the screensaver's picture: it plays until somebody presses a button. tight
+en = Until a press
+zh-Hans = 直到按键
+es = Hasta presionar
+pt-BR = Até apertar
+fr = Jusqu'à appui
+de = Bis Tastendruck
+ja = 押すまで
+it = Fino a un tasto
+vi = Đến khi bấm
+ko = 누를 때까지
+ru = До нажатия
+
+[putdown.same_time]
+note = A value of Plays For on the Charger tab: the screensaver plays as long as it does without the cable (the Home tab's Plays For). The other value is putdown.until_press. tight
+en = Same time
+zh-Hans = 时长相同
+es = Misma duración
+pt-BR = Mesma duração
+fr = Même durée
+de = Gleiche Dauer
+ja = 同じ時間
+it = Stessa durata
+vi = Như nhau
+ko = 같은 시간
+ru = Столько же
+
+[putdown.left]
+note = Under the screensaver's picture when it plays until a press: it ends when this much battery is left. The number is 20. tight
+en = %d%% left
+zh-Hans = 剩 %d%%
+es = Queda %d%%
+pt-BR = Resta %d%%
+fr = Reste %d\u00a0%%
+de = %d\u00a0%% übrig
+ja = 残り %d%%
+it = Resta il %d%%
+vi = Còn %d%%
+ko = %d%% 남음
+ru = До %d%%
+
+[putdown.dim_secs]
+note = Under a picture: the screen is dimmed for this many seconds before it goes off. The number is 20. tight
+en = Dim %d s
+zh-Hans = 变暗 %d 秒
+es = Tenue %d s
+pt-BR = Atenuada %d s
+fr = Atténué %d s
+de = Gedimmt %d s
+ja = 減光 %d 秒
+it = Tenue %d s
+vi = Mờ %d giây
+ko = 흐리게 %d초
+ru = Тускло %d с
+
+[putdown.off]
+note = Under the last picture: the handheld is turned off. tight
+en = Off
+zh-Hans = 关机
+es = Apagada
+pt-BR = Desligado
+fr = Éteinte
+de = Aus
+ja = 電源オフ
+it = Spenta
+vi = Tắt máy
+ko = 전원 꺼짐
+ru = Выкл.
+
+[putdown.dark]
+note = Under the last picture: the screen is dark and the handheld stays on. tight
+en = Dark
+zh-Hans = 黑屏
+es = Negra
+pt-BR = Tela preta
+fr = Écran noir
+de = Dunkel
+ja = 画面消灯
+it = Nero
+vi = Màn hình tối
+ko = 검은 화면
+ru = Темно
+
+[putdown.last_secs]
+note = Under a game's picture with a line on it: the last seconds before the handheld turns off. The number is 20. tight
+en = Last %d s
+zh-Hans = 最后 %d 秒
+es = Últimos %d s
+pt-BR = Últimos %d s
+fr = Dernières %d s
+de = Letzte %d s
+ja = 最後の %d 秒
+it = Ultimi %d s
+vi = %d giây cuối
+ko = 마지막 %d초
+ru = Последние %d с
+
+[putdown.never_off]
+note = Under the only picture: the handheld never turns off by itself here. tight
+en = Never off
+zh-Hans = 不自动关机
+es = No se apaga
+pt-BR = Não desliga
+fr = Reste allumée
+de = Bleibt an
+ja = 電源は切れない
+it = Resta accesa
+vi = Không tự tắt
+ko = 안 꺼짐
+ru = Не гаснет
+
+[putdown.charger_note]
+note = Under the Charger tab's row: what happens after the screensaver while the cable is in.
+en = The screen goes dark at the end. The handheld stays on.
+zh-Hans = 最后屏幕变黑，掌机保持开机。
+es = Al final la pantalla queda negra. La consola sigue encendida.
+pt-BR = No fim, a tela fica preta. O console continua ligado.
+fr = L'écran devient noir à la fin. La console reste allumée.
+de = Am Ende wird der Bildschirm dunkel. Die Konsole bleibt an.
+ja = 最後は画面が消灯します。電源は入ったままです。
+it = Alla fine lo schermo diventa nero. La console resta accesa.
+vi = Cuối cùng màn hình tối đi. Máy vẫn bật.
+ko = 마지막에는 화면이 검게 꺼져요. 기기는 켜져 있어요.
+ru = В конце экран гаснет. Консоль остаётся включённой.
+
+[putdown.charger_press_note]
+note = Under the Charger tab's row, when the screensaver plays until a press.
+en = It plays while the cable is in.
+zh-Hans = 连接充电线期间会一直播放。
+es = Se reproduce mientras el cable esté conectado.
+pt-BR = Toca enquanto o cabo estiver conectado.
+fr = Il reste affiché tant que le câble est branché.
+de = Er läuft, solange das Kabel eingesteckt ist.
+ja = ケーブルをつないでいる間、再生します。
+it = Continua finché il cavo è collegato.
+vi = Phát trong lúc đang cắm cáp.
+ko = 케이블이 연결된 동안 계속 재생돼요.
+ru = Идёт, пока подключён кабель.
+
+[putdown.charger_full_note]
+note = Under the Charger tab's row, when the screensaver plays until a press, on a handheld that must turn off to finish a charge.
+en = It plays until the battery is full. Then the handheld turns off.
+zh-Hans = 会一直播放到电池充满，然后掌机关机。
+es = Se reproduce hasta llenar la batería. Luego la consola se apaga.
+pt-BR = Toca até a bateria encher. Depois, o console desliga.
+fr = Il reste affiché jusqu'à la batterie pleine. Puis la console s'éteint.
+de = Er läuft, bis der Akku voll ist. Dann geht die Konsole aus.
+ja = 満充電まで再生し、その後電源が切れます。
+it = Continua finché la batteria non è carica. Poi la console si spegne.
+vi = Phát đến khi pin đầy. Sau đó máy tắt.
+ko = 배터리가 다 찰 때까지 재생된 후 전원이 꺼져요.
+ru = Идёт, пока не зарядится батарея. Затем консоль выключается.
+
+[putdown.game_note]
+note = Under the Game tab's row. The line is popup.alone, over the game. Ports are the programs of the Ports shelf (PortMaster's), which Auto Off leaves alone.
+en = A line tells you 20 seconds before. Ports stay on.
+zh-Hans = 提前 20 秒会有一行提示。移植游戏不会关机。
+es = Un aviso te lo dice 20 segundos antes. Con Ports sigue encendida.
+pt-BR = Um aviso mostra 20 segundos antes. Com Ports, fica ligado.
+fr = Un message prévient 20 secondes avant. Les Ports restent allumés.
+de = Eine Zeile warnt 20 Sekunden vorher. Ports bleiben an.
+ja = 20 秒前にメッセージが出ます。移植ゲームは電源が入ったままです。
+it = Un avviso te lo dice 20 secondi prima. Con i Ports resta accesa.
+vi = Có dòng báo trước 20 giây. Ports thì máy vẫn bật.
+ko = 20초 전에 알려 줘요. 포트 게임은 켜져 있어요.
+ru = Строка предупредит за 20 секунд. Порты не выключаются.
+
+[putdown.game_never_note]
+note = Under the Game tab's row, when it is at Never.
+en = It stays on until the battery is empty.
+zh-Hans = 会一直开着，直到电池耗尽。
+es = Sigue encendida hasta que se agote la batería.
+pt-BR = Fica ligado até a bateria acabar.
+fr = Elle reste allumée jusqu'à ce que la batterie soit vide.
+de = Sie bleibt an, bis der Akku leer ist.
+ja = バッテリーがなくなるまで電源は入ったままです。
+it = Resta accesa finché la batteria non si scarica.
+vi = Máy vẫn bật cho đến khi hết pin.
+ko = 배터리가 다 닳을 때까지 켜져 있어요.
+ru = Она не выключится, пока не сядет батарея.
+
+[putdown.charger_dark_note]
+note = Under the Charger tab's row, when the screensaver plays for its time, on a handheld that must turn off to finish a charge. The other handhelds have putdown.charger_note.
+en = The handheld turns off when the battery is full.
+zh-Hans = 电池充满后掌机关机。
+es = Con la batería llena, la consola se apaga.
+pt-BR = Com a bateria cheia, o console desliga.
+fr = Batterie pleine, la console s'éteint.
+de = Ist der Akku voll, geht die Konsole aus.
+ja = 満充電になると電源が切れます。
+it = A batteria carica la console si spegne.
+vi = Pin đầy thì máy tắt.
+ko = 배터리가 다 차면 전원이 꺼져요.
+ru = Когда батарея зарядится, консоль выключится.

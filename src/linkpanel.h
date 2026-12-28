@@ -15,8 +15,13 @@
  * question before it is the tiles' (src/ds/tiles.h). src/link_screen.c says
  * what it shows, opens and closes it as every panel; this draws it. */
 
-#define LINKPANEL_LINES 3
+/* The lines under the large one, at most: Share Games' Send To for an app has
+ * five on a handheld with the cable's ends, once it has looked long */
+#define LINKPANEL_LINES 5
 #define LINKPANEL_HOSTS 6         /* LINK_HOSTS_MAX */
+/* The panel's rows as a page hands them to PANEL_LINK, with no host: the
+ * large line, the lines, the dots, the code and the legend */
+#define LINKPANEL_ROWS  (LINKPANEL_LINES + 4)
 /* A code row that is a QR code's text, behind this mark (link_panel) */
 #define LINKPANEL_QR_MARK "\x1bQ"
 #define LINKPANEL_QR_MODULE 6
@@ -27,6 +32,8 @@ typedef struct {
 	const char *code;                      /* under it, the host's code; NULL for none */
 	const char *qr;                        /* or a QR code of this text in its place (Sync's
 	                                        * Pair From Away: the handheld's device ID) */
+	bool        secret;                    /* its lines are private: a device's ID to compare
+	                                        * (src/private.h); a code of either kind always is */
 	const char *lines[LINKPANEL_LINES];    /* under it, NULL for none */
 	bool        dots;                      /* waiting: three dots, going round */
 	const char *hosts[LINKPANEL_HOSTS];    /* the hosts found, as rows */
@@ -38,6 +45,10 @@ typedef struct {
 /* Where the panel is, at rest, in the launcher's 1024x768: the same for
  * every page, so it does not jump as the link goes from one to the next */
 SDL_Rect linkpanel_rect(const linkpanel *p);
+
+/* The width a line has, on every page: what a caller fits its own words to
+ * (UI_F_META, a line under the large one) */
+int linkpanel_line_w(void);
 
 /* The panel at rest, its lift included (the caller's pass moves it); the
  * dots at `now_ms` */

@@ -1,0 +1,26 @@
+From: David Timber <dxdt@dev.snart.me>
+Date: Wed, 15 Jul 2026 16:37:03 +0900
+Subject: [PATCH] libexfat: fix invalid bitwise aligning in
+ exfat_de_iter_revert()
+
+Match the integer bit width of the operands to avoid potential undefined
+behaviour.
+
+Signed-off-by: David Timber <dxdt@dev.snart.me>
+Signed-off-by: Namjae Jeon <linkinjeon@kernel.org>
+Upstream: https://github.com/exfatprogs/exfatprogs/commit/9d67b85517662c690ecb572542d0ef9a18f49eca
+[ZyperOS: the same change, laid on 1.2.9]
+---
+diff --git a/lib/exfat_dir.c b/lib/exfat_dir.c
+index 8ab7366..c91822b 100644
+--- a/lib/exfat_dir.c
++++ b/lib/exfat_dir.c
+@@ -385,7 +385,7 @@ int exfat_de_iter_revert(struct exfat_de_iter *iter, int num)
+ out:
+ 	iter->max_skip_dentries = 0;
+ 	iter->de_file_offset = file_offset;
+-	iter->next_read_offset = (file_offset & ~(iter->read_size - 1)) + iter->read_size;
++	iter->next_read_offset = (file_offset & ~((off_t)iter->read_size - 1)) + iter->read_size;
+ 
+ 	return 0;
+ }

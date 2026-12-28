@@ -3,8 +3,8 @@
  * The GLB contains the product geometry and PBR materials. Only the display
  * texture, studio lighting and rotation change here. A slow turntable shows
  * the whole product, and pauses whenever the visitor takes control.
- * ZyperOS Installer runs this same file (installer/tools/site-3d.py copies
- * it): one view there shows each handheld in turn (show()), and turns the
+ * ZyperOS Installer runs this same file (installer/tools/design-files.py
+ * copies it): one view there shows each handheld in turn (show()), and turns the
  * small one in its side at fewer frames (setFrameRate()).
  */
 import * as THREE from "three";
@@ -28,8 +28,11 @@ const EYE_LONG = 3.7;
 // studio: how much the studio's reflections give its materials (env, the
 // scene's environment strength), and a tone on their colours, so the model
 // sits near its poster and its maker's colour (site/devices.json).
-export async function mount(canvas, { motionAllowed = () => true, screenSource = null, turntable = true, interactive = true, pose = REST, glb = PIXEL2.glb, shots = PIXEL2.shots, frameMm = null, studio = {} } = {}) {
-	const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+export async function mount(canvas, { motionAllowed = () => true, screenSource = null, turntable = true, interactive = true, pose = REST, glb = PIXEL2.glb, shots = PIXEL2.shots, frameMm = null, studio = {}, needsGpu = false } = {}) {
+	// needsGpu: no model where the browser would draw it on the processor. A
+	// model with a game on its screen is drawn for each of the game's frames,
+	// and that would take the time the game itself needs
+	const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, failIfMajorPerformanceCaveat: needsGpu });
 	renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 	renderer.toneMapping = THREE.ACESFilmicToneMapping;
 	renderer.toneMappingExposure = 1.15;
@@ -114,7 +117,12 @@ export async function mount(canvas, { motionAllowed = () => true, screenSource =
 		// Its texture is a canvas of the screen's own shape (4:3, or the Smart
 		// Pro's 16:9), and every picture is drawn into it whole, centred: a
 		// picture of another shape keeps its own, with black beside it.
-		const display = model.getObjectByName("Screen");
+		// The mesh is the "Screen" node itself, or its child where the model's
+		// geometry is quantized (the node holds the dequantizing scale, which is
+		// the same on every axis, so the shape below is unchanged)
+		const named = model.getObjectByName("Screen");
+		let display = named?.isMesh ? named : null;
+		named?.traverse(o => { if (!display && o.isMesh) display = o; });
 		let screenShape = 4 / 3;
 		if (display) {
 			display.geometry.computeBoundingBox();
@@ -371,5 +379,7 @@ export async function mount(canvas, { motionAllowed = () => true, screenSource =
 		fit(); showShot(); warm(current); schedule();
 		return true;
 	}
-	return Object.freeze({ updateScreen: showShot, setTurntable, setFrameRate, show });
+	// Make a handheld ahead of its show(), so it swaps in at once
+	function preload(options) { prepare(options).catch(() => {}); }
+	return Object.freeze({ updateScreen: showShot, setTurntable, setFrameRate, show, preload });
 }

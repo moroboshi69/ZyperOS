@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 #include "menu_runner.h"
 #include "menu_pick.h"
+#include "wipe.h"
 
 #include "aout_route.h"
 #include "app.h"
@@ -8,15 +9,19 @@
 #include "ctl_channel.h"
 #include "ctltab.h"
 #include "menu_panel.h"
+#include "morelist.h"
+#include "net.h"
 #include "message.h"
 #include "pace.h"
 #include "panel.h"
+#include "private.h"
 #include "saver.h"
 #include "shelf_draw.h"
 #include "uisound.h"
 #include "usbdrive_screen.h"
 #include "usblink.h"
 #include "wifi_menu.h"
+#include "wifinow.h"
 #include "zyperdraw.h"
 #include "zyperrig.h"
 #include "levels.h"
@@ -85,6 +90,24 @@ static const menu_style *g_message_over;
 static void *g_message_ctx;
 bool g_message_stopped;
 
+const menu_style *panel_over(void **ctx)
+{
+	if (!g_port_menu || !g_message_over || !g_message_over->backdrop) return NULL;
+	*ctx = g_message_ctx;
+	return g_message_over;
+}
+
+/* POWER, or Auto Off, where the screen has no rule of its own: the menu's it
+ * was opened from, or the handheld off */
+static void panel_power(app *a)
+{
+	void *ctx = NULL;
+	const menu_style *over = panel_over(&ctx);
+
+	if (over && over->on_power) over->on_power(a, ctx);
+	else power_off(a);
+}
+
 /* Read every frame through the caller's pointer, so a screen that keeps its
  * style inside its own context can change it between frames. The info screen
  * does: its accent belongs to the system that OWNS the game, and toggling a
@@ -131,9 +154,8 @@ static menu_result menu_send(app *a, zr_rig *z, menu_key_fn on_key, void *ctx,
 static menu_result menu_side_key(app *a, zr_rig *z, menu_build_fn build,
                                  menu_key_fn on_key, void *ctx,
                                  const menu_row *rows, int sel,
-                                 unsigned how, in_button b)
+                                 unsigned how, in_button b, menu_row *now, int cap)
 {
-	static menu_row now[MENU_RUN_ROWS];
 	const char *heading;
 	char was[128];
 	menu_result r;
@@ -148,8 +170,8 @@ static menu_result menu_side_key(app *a, zr_rig *z, menu_build_fn build,
 	         rows[sel].value && !ROW_IS_NOTE(rows[sel]) ? rows[sel].value : "");
 	r = menu_send(a, z, on_key, ctx, b, sel);
 	if (r == MENU_DONE || !a->running || want_quit || g_message_stopped) return r;
-	n = build(ctx, now, MENU_RUN_ROWS, &heading);
-	if (n > MENU_RUN_ROWS) n = MENU_RUN_ROWS;
+	n = build(ctx, now, cap, &heading);
+	if (n > cap) n = cap;
 	uisound_cue(uisound_step(&g_steps,
 	                         sel >= n || strcmp(was, now[sel].value && !ROW_IS_NOTE(now[sel])
 	                                                 ? now[sel].value : ""), !a->in.pressed[b]));
@@ -253,13 +275,15 @@ static unsigned zyper_key(const zr_rig *z, unsigned t)
 	return pace_int(h, (int)lroundf(p.mouth * 50.0f));
 }
 
+/* `rows` and `now` hold `cap` rows each: the rows built for the frame, and
+ * built again to hear a side key's change (menu_side_key) */
 static menu_exit menu_run_body(app *a, const menu_style *st,
                                menu_build_fn build, menu_key_fn on_key,
-                               void *ctx, int lv)
+                               void *ctx, int lv, menu_row *rows, menu_row *now, int cap)
 {
-	menu_row rows[MENU_RUN_ROWS];
 	const char *heading = NULL;
 	int sel = st->start_sel, n = 0, b;
+	int held = -1;       /* the row under the cursor, by id (st->ids) */
 	float k;
 	/* A menu over the shelf draws when its picture changes (src/pace.h).
 	 * One over a game's paused frame or Now Playing (st->backdrop) draws
@@ -279,10 +303,14 @@ static menu_exit menu_run_body(app *a, const menu_style *st,
 	}
 	while (a->running && !want_quit && !g_message_stopped) {
 		if (z) zr_tick(z, plat_now_ms());
-		n = build(ctx, rows, MENU_RUN_ROWS, &heading);
-		if (n > MENU_RUN_ROWS) n = MENU_RUN_ROWS;
+		n = build(ctx, rows, cap, &heading);
+		if (n > cap) n = cap;
 		if (n <= 0) return MENU_LEFT_GONE;
 
+		/* A row that came or went above the cursor's: the cursor goes with
+		 * its row. Wi-Fi's comes to the top of Connections as an adapter
+		 * starts, and A opened the row above the one chosen */
+		sel = menu_sel_held(st->ids, n, sel, held);
 		/* The list is rebuilt every frame and can shrink under the cursor -
 		 * a rescan finding fewer networks, a row going away. Clamp first,
 		 * then land on something live. */
@@ -293,6 +321,7 @@ static menu_exit menu_run_body(app *a, const menu_style *st,
 			if (!rows[sel].live) sel = menu_step_sel(rows, n, sel, -1);
 		}
 		if (st->sel_out) *st->sel_out = sel;
+		held = st->ids ? st->ids[sel] : -1;
 
 		plat_input_poll(&a->in);
 		/* The memory back at full before a press is acted on, whatever it
@@ -327,7 +356,7 @@ static menu_exit menu_run_body(app *a, const menu_style *st,
 		/* px2-open's quit over the in-game menu: its game is stopping */
 		if (g_ctl_close_menu) return MENU_LEFT_GONE;
 		if (a->in.pressed[IN_POWER] || idle_due(a)) {
-			if (!st->on_power) { power_off(a); return MENU_LEFT_GONE; }
+			if (!st->on_power) { panel_power(a); return MENU_LEFT_GONE; }
 			if (st->on_power(a, ctx) == MENU_DONE) return MENU_LEFT_GONE;
 		}
 		if (menu_leaving(a))
@@ -368,6 +397,7 @@ static menu_exit menu_run_body(app *a, const menu_style *st,
 			                      : menu_step_heard(a, rows, n, sel, +1, IN_DOWN);
 			if (z) zr_press(z, plat_now_ms());
 		}
+		if (st->ids) held = st->ids[sel];
 
 		/* Volume and brightness keep working here, as they do everywhere.
 		 *
@@ -385,11 +415,11 @@ static menu_exit menu_run_body(app *a, const menu_style *st,
 		 * once. Sent before the press loop below, which skips them. */
 		if (on_key && in_repeat(&a->in, IN_LEFT))
 			if (menu_side_key(a, z, build, on_key, ctx, rows, sel,
-			                  menu_sound_at(st->sound, n, sel), IN_LEFT) == MENU_DONE)
+			                  menu_sound_at(st->sound, n, sel), IN_LEFT, now, cap) == MENU_DONE)
 				return MENU_LEFT_SCREEN;
 		if (on_key && in_repeat(&a->in, IN_RIGHT))
 			if (menu_side_key(a, z, build, on_key, ctx, rows, sel,
-			                  menu_sound_at(st->sound, n, sel), IN_RIGHT) == MENU_DONE)
+			                  menu_sound_at(st->sound, n, sel), IN_RIGHT, now, cap) == MENU_DONE)
 				return MENU_LEFT_SCREEN;
 		if (!a->running || want_quit || g_message_stopped) return MENU_LEFT_GONE;
 		/* A step can move the cursor too: a Controls row whose change put a
@@ -397,6 +427,7 @@ static menu_exit menu_run_body(app *a, const menu_style *st,
 		if (g_menu_sel_to >= 0) {
 			sel = g_menu_sel_to < n ? g_menu_sel_to : n - 1;
 			g_menu_sel_to = -1;
+			held = -1;
 		}
 
 		/* Everything the runner did not consume goes to the screen, so a
@@ -414,7 +445,7 @@ static menu_exit menu_run_body(app *a, const menu_style *st,
 				const menu_choice *c = menu_choice_at(st->choices, n, sel);
 
 				if (c && !c->own && c->n >= 2) {
-					if (menu_choose(a, z, st, on_key, ctx, rows[sel].label, c, sel) == MENU_DONE)
+					if (menu_choose(a, z, st, on_key, ctx, c->title ? c->title : rows[sel].label, c, sel) == MENU_DONE)
 						return MENU_LEFT_SCREEN;
 					if (!a->running || want_quit || g_message_stopped) return MENU_LEFT_GONE;
 					if (g_menu_closing) return MENU_LEFT_BACK;
@@ -435,6 +466,7 @@ static menu_exit menu_run_body(app *a, const menu_style *st,
 			if (g_menu_sel_to >= 0) {
 				sel = g_menu_sel_to;
 				g_menu_sel_to = -1;
+				held = -1;
 			}
 			if (!a->running || want_quit || g_message_stopped) return MENU_LEFT_GONE;
 			/* The screen it opened was left with MENU: out of this one too,
@@ -450,7 +482,11 @@ static menu_exit menu_run_body(app *a, const menu_style *st,
 		if (st->at) st->at(a, ctx, sel);
 		if (!panel_frame(a, lv, &k)) continue;
 		tick_tint(a);
-		if (!st->backdrop) {
+		void *over_ctx = NULL;
+		const menu_style *over = st->backdrop ? NULL : panel_over(&over_ctx);
+		if (over) {
+			over->backdrop(a, over_ctx, k);
+		} else if (!st->backdrop) {
 			unsigned nowp = plat_now_ms();
 			unsigned key;
 			/* usbrole's state, followed every pass, as every frame's
@@ -494,8 +530,10 @@ static menu_exit menu_run_body(app *a, const menu_style *st,
 #ifdef ZYPEROS_DESK
 		/* tools/desk's `state`: the panel as drawn, its heading ("" for none)
 		 * and the row under the cursor, for a check that waits for a key's
-		 * screen rather than for a time */
-		desk_note_focus(heading ? heading : "", sel, sel >= 0 && sel < n && rows[sel].label ? rows[sel].label : "");
+		 * screen rather than for a time. A row with a picture before its
+		 * name (MENU_ART_MARK) is said by its words */
+		desk_note_focus(heading ? heading : "", sel,
+		                sel >= 0 && sel < n && rows[sel].label ? menu_art_words(rows[sel].label) : "");
 #endif
 		plat_draw_osd(a->r);
 		plat_present();
@@ -537,7 +575,24 @@ menu_exit menu_run(app *a, const menu_style *st,
 	/* And it opens and closes (panel_open): quit and power, and nothing left
 	 * to show, leave nothing to see go. */
 	lv = panel_open();
-	how = menu_run_body(a, st, build, on_key, ctx, lv);
+	{
+		/* MENU_RUN_ROWS rows on the stack, or a list as long as its screen
+		 * says (rows_max: Search Games', every game it finds) on the heap.
+		 * The side key's rebuild (menu_side_key) is done with by the time
+		 * a menu opened from it has ended, so one buffer serves them all,
+		 * as it always has, unless the list is longer */
+		static menu_row now_rows[MENU_RUN_ROWS];
+		menu_row rows[MENU_RUN_ROWS], *big = NULL, *r = rows, *nw = now_rows;
+		int cap = MENU_RUN_ROWS;
+
+		if (st->rows_max > MENU_RUN_ROWS && (big = malloc((size_t)st->rows_max * 2 * sizeof *big))) {
+			r = big;
+			nw = big + st->rows_max;
+			cap = st->rows_max;
+		}
+		how = menu_run_body(a, st, build, on_key, ctx, lv, r, nw, cap);
+		free(big);
+	}
 	g_menu_sel_to = -1;
 	panel_close(a, lv, how == MENU_LEFT_GONE);
 
@@ -572,6 +627,9 @@ bool timed_message(app *a, const char *heading, const menu_row *rows,
 	memset(&a->in, 0, sizeof a->in);
 	snap_record(g_snap_next, PANEL_MENU, heading, rows, n, -1, fixed_w,
 	            accent, n == 1 ? colors : NULL, false, 0, NULL);
+#ifdef ZYPEROS_DESK
+	desk_note_message(true);     /* tools/desk's `state`: up until it has gone */
+#endif
 	for (;;) {
 		bool press = false, back;
 		int b;
@@ -634,6 +692,9 @@ bool timed_message(app *a, const char *heading, const menu_row *rows,
 	/* All queued events went through the poll above, including on the last
 	 * frame. Clear held/repeat state too; do not blindly drain a new POWER. */
 	memset(&a->in, 0, sizeof a->in);
+#ifdef ZYPEROS_DESK
+	desk_note_message(false);
+#endif
 	/* The owner may return immediately too (Box Art). The result's exit
 	 * already finished; its saved panel must not leave a second time. */
 	if (!g_menu_closing && g_snap->level == lv) g_snap->ok = false;
@@ -675,6 +736,21 @@ bool result_message(app *a, const char *heading, const char *text)
 	return timed_message(a, heading, rows, n, w, MENU_ZYPEROS);
 }
 
+bool result_message_over(app *a, const char *heading, const char *text, const menu_style *over, void *ctx)
+{
+	const menu_style *previous = g_message_over;
+	void *previous_ctx = g_message_ctx;
+	bool on;
+
+	g_message_over = over;
+	g_message_ctx = ctx;
+	g_message_stopped = false;
+	on = result_message(a, heading, text);
+	g_message_over = previous;
+	g_message_ctx = previous_ctx;
+	return on;
+}
+
 /* One frame of it once it has arrived, over the shelf, for a shot: what
  * timed_message draws, as menu_message does for one row */
 void result_preview(app *a, const char *heading, const char *text)
@@ -694,6 +770,8 @@ kb_pose keyboard_panel(void *ctx, kb_stage stage, bool pressed)
 	keyboard_transition *tr = ctx;
 	app *a = tr->a;
 	const kb_pose gone = {1, 0, false};
+	const menu_style *over;
+	void *ctx_over = NULL;
 	mm_frame f;
 	unsigned now = anim_now();
 
@@ -739,9 +817,19 @@ kb_pose keyboard_panel(void *ctx, kb_stage stage, bool pressed)
 	}
 
 	ui_sounds_follow();
+	/* MP4 is read under the keyboard as under a menu (menu_run_body, #45): the
+	 * end of a song is when the next one is sent, and an album stopped at
+	 * the end of the song that played while a name was typed. Not for a
+	 * picture of the keyboard, which has no MP4 to ask. */
+	if (!shot_path) mp4_poll();
 	tick_theme(a);
-	draw_shelf(a);
-	ui_scrim_k(a->r, 0, f.scrim);
+	over = panel_over(&ctx_over);
+	if (over) {
+		over->backdrop(a, ctx_over, f.scrim);
+	} else {
+		draw_shelf(a);
+		ui_scrim_k(a->r, 0, f.scrim);
+	}
 	if (tr->closed)
 		return (kb_pose){f.before.scale, f.before.alpha, true};
 	if (f.before.alpha > 0.0f) snap_draw(a, f.before);
@@ -756,9 +844,22 @@ static bool keyboard_idle(void *ctx)
 
 kb_result keyboard_prompt(app *a, const char *title, char *buf, int cap)
 {
-	kb_field f = { title, buf, cap };
+	kb_field f = { .title = title, .buf = buf, .cap = cap };
 
 	return keyboard_prompt_fields(a, &f, 1);
+}
+
+kb_result keyboard_prompt_secret(app *a, const char *title, char *buf, int cap)
+{
+	kb_field f = { .title = title, .buf = buf, .cap = cap, .secret = true };
+
+	return keyboard_prompt_fields(a, &f, 1);
+}
+
+kb_result keyboard_search(app *a, const char *title, char *buf, int cap)
+{
+	kb_search_next();
+	return keyboard_prompt(a, title, buf, cap);
 }
 
 kb_result keyboard_prompt_fields(app *a, const kb_field *fields, int n)
@@ -785,10 +886,14 @@ static menu_result wifi_key(app *a, void *ctx, in_button key, int sel)
 {
 	wifi_ui *w = ctx;
 	char status[96], ssid[WIFI_SSID_MAX], ip[64];
-	int k = sel - 1;                    /* row 0 is the switch */
-	bool net_row = sel >= 1 && sel <= w->n;
+	int k = wifi_net_index(w, sel);
+	bool net_row = k >= 0;
 
-	/* Y scans, with the radio on; X forgets, on a network that was joined.
+	if (key == IN_LEFT || key == IN_RIGHT) {
+		wifi_step_band(w, sel, key == IN_LEFT ? -1 : 1);
+		return MENU_STAY;
+	}
+	/* Y scans, with the radio on; X is Details, on a network that was joined.
 	 * Anywhere else they can do nothing, and say so. */
 	if (key == IN_Y) uisound_play(w->on ? DS_SOUND_ACCEPT : DS_SOUND_DENY);
 	if (key == IN_X)
@@ -796,10 +901,10 @@ static menu_result wifi_key(app *a, void *ctx, in_button key, int sel)
 		                                                  : DS_SOUND_DENY);
 	if (key == IN_Y && w->on) { wifi_begin_scan(w); return MENU_STAY; }
 
-	/* Forget a saved network. Only saved rows offer it - there is nothing to
-	 * forget about one the device has never joined, and a button that silently
-	 * does nothing on some rows is the same defect as a menu entry wired to
-	 * nothing.
+	/* Details, on a saved network: Connect, as A does (not on the one the
+	 * handheld is on), and Forget. Only saved
+	 * rows have it - there is nothing to forget about one the device has never
+	 * joined.
 	 *
 	 * Forgetting the CONNECTED network is allowed, deliberately. Refusing would
 	 * be safer - it drops the device off the LAN, taking Wi-Fi File Transfer and ssh
@@ -808,15 +913,22 @@ static menu_result wifi_key(app *a, void *ctx, in_button key, int sel)
 	 * place to say what it costs is the confirm. */
 	if (key == IN_X && w->on && net_row && w->nets[k].known) {
 		char cur[WIFI_SSID_MAX], msg[160];
-		bool joined = wifi_status(cur, sizeof cur, NULL, 0) == WIFI_CONNECTED
-		              && !strcmp(cur, w->nets[k].ssid);
+		const bool joined = wifi_status(cur, sizeof cur, NULL, 0) == WIFI_CONNECTED
+		                    && !strcmp(cur, w->nets[k].ssid);
+		const menu_row more[2] = { { T(S_KEYHINT_CONNECT), NULL, true }, { T(S_WIFI_FORGET), NULL, true } };
+		/* The one it is on has nothing to connect to: Forget alone */
+		const int from = joined ? 1 : 0;
+		const int did = more_list(a, private_name(w->nets[k].ssid), more + from, 2 - from);
 
-		cq_text(joined ? CQ_WIFI_FORGET_JOINED : CQ_WIFI_FORGET, msg, sizeof msg, w->nets[k].ssid);
+		if (did < 0) return MENU_STAY;
+		if (did + from == 0) return wifi_key(a, ctx, IN_ACCEPT, sel);
+
+		cq_text(joined ? CQ_WIFI_FORGET_JOINED : CQ_WIFI_FORGET, msg, sizeof msg, private_name(w->nets[k].ssid));
 		if (confirm_ask(a, joined ? CQ_WIFI_FORGET_JOINED : CQ_WIFI_FORGET, msg)) {
 			snprintf(status, sizeof status,
 			         wifi_forget(w->nets[k].ssid) ? T(S_WIFI_FORGOT)
 			                                      : T(S_WIFI_FORGET_FAILED),
-			         w->nets[k].ssid);
+			         private_name(w->nets[k].ssid));
 			if (!result_message(a, T(S_MENU_WIFI), status)) return MENU_STAY;
 			if (w->on) wifi_begin_scan(w);
 		}
@@ -831,10 +943,13 @@ static menu_result wifi_key(app *a, void *ctx, in_button key, int sel)
 		if (w->on) {
 			/* Wi-Fi's own waits have no end of their own (wdog.h) */
 			wdog_hold("Wi-Fi");
+			wifi_scan_cancel();
+			w->scanning = false;
 			wifi_down();
 			wdog_release();
 			wifi_pref_save(false);
 			w->on = false;
+			w->band = WIFI_AUTO;
 			w->n = 0;
 		} else {
 			wait_panel(a, T(S_MENU_WIFI), T(S_WIFI_TURNING_ON));
@@ -855,32 +970,41 @@ static menu_result wifi_key(app *a, void *ctx, in_button key, int sel)
 		char psk[80] = "";
 		bool ok;
 
+		/* A single-band network can have a different name on the other
+		 * band. Leave the working connection alone and say what to do. */
+		if (w->band && w->nets[k].bands && !(w->nets[k].bands & w->band)) {
+			char said[WIFI_SAID_MAX];
+
+			wifi_not_seen(w->band, said, sizeof said);
+			result_message(a, T(S_MENU_WIFI), said);
+			return MENU_STAY;
+		}
 		/* A saved network already has its passphrase in wpa_supplicant.conf,
 		 * so asking again would be asking the user to retype something the
 		 * device is holding. An open network has none to ask for. */
 		if (w->nets[k].secured && !w->nets[k].known) {
-			kb_result kr = keyboard_prompt(a, w->nets[k].ssid, psk, (int)sizeof psk);
-			if (kr == KB_POWER) { power_off(a); return MENU_DONE; }
+			kb_result kr = keyboard_prompt_secret(a, w->nets[k].ssid, psk, (int)sizeof psk);
+			if (kr == KB_POWER) { panel_power(a); return MENU_DONE; }
 			if (kr != KB_ACCEPT) return MENU_STAY;
 		}
 
 		wait_panel(a, T(S_MENU_WIFI), T(S_WIFI_CONNECTING));
 		wdog_hold("Wi-Fi");
-		ok = wifi_connect(w->nets[k].ssid, psk[0] ? psk : NULL);
+		ok = wifi_join_network(&w->nets[k], psk[0] ? psk : NULL, w->band);
 		wdog_release();
 		/* Wiped as soon as it has been handed over. It still exists in the
 		 * supplicant's config, which is the point, but there is no reason for
 		 * a copy to sit in the launcher's stack afterwards. */
-		memset(psk, 0, sizeof psk);
+		wipe(psk, sizeof psk);
 
 		if (ok) {
 			/* Connecting is turning it on, whatever the switch said. */
 			wifi_pref_save(true);
 			w->on = true;
 			wifi_status(ssid, sizeof ssid, ip, sizeof ip);
-			snprintf(status, sizeof status, T(S_WIFI_CONNECTED_TO), ssid);
+			snprintf(status, sizeof status, T(S_WIFI_CONNECTED_TO), private_name(ssid));
 		} else {
-			snprintf(status, sizeof status, T(S_WIFI_CONNECT_FAILED), w->nets[k].ssid);
+			snprintf(status, sizeof status, T(S_WIFI_CONNECT_FAILED), private_name(w->nets[k].ssid));
 		}
 		if (!result_message(a, T(S_MENU_WIFI), status)) return MENU_STAY;
 		/* Out on success, because the job is done and the menu row behind this
@@ -893,9 +1017,48 @@ static menu_result wifi_key(app *a, void *ctx, in_button key, int sel)
 	return MENU_STAY;
 }
 
+wifi_held wifi_fresh(app *a)
+{
+	const unsigned asked = wifi_now_ms();
+	const wifi_held *w;
+
+	while (!(w = wifi_look_since(asked)) && a->running && !want_quit) {
+		plat_input_poll(&a->in);
+		if (a->in.pressed[IN_BACK]) break;
+		ui_frame_rest(8);
+	}
+	return w ? *w : *wifi_look();
+}
+
+/* Wi-Fi on and its saved network joined: false when no network was joined in
+ * 15 s, or the player pressed B. Splore's question and Report a Bug's. */
+bool wifi_join_saved(app *a)
+{
+	unsigned until;
+
+	wait_panel(a, T(S_MENU_WIFI), T(S_WIFI_TURNING_ON));
+	wdog_hold("Wi-Fi");                 /* its waits have no end of their own */
+	if (!wifi_up()) {
+		wdog_release();
+		return false;
+	}
+	wdog_release();
+	wifi_pref_save(true);
+	until = plat_now_ms() + 15000;
+	while (plat_now_ms() < until && a->running) {
+		if (wifi_status(NULL, 0, NULL, 0) == WIFI_CONNECTED && net_internet(NULL)) return true;
+		plat_input_poll(&a->in);
+		if (a->in.quit_requested) { a->running = false; return false; }
+		if (a->in.pressed[IN_BACK]) { uisound_play(DS_SOUND_BACK); return false; }
+		wait_panel(a, T(S_MENU_WIFI), T(S_WIFI_CONNECTING));
+		SDL_Delay(250);
+	}
+	return false;
+}
+
 void wifi_screen(app *a)
 {
-	wifi_ui w = { 0 };
+	wifi_ui w = { .via_phone = net_via_phone };
 
 	/* Entering does not switch the radio on. It used to, which made the screen
 	 * impossible to leave in the off state: you opened it to turn wifi OFF and
@@ -903,7 +1066,20 @@ void wifi_screen(app *a)
 	w.on = wifi_status(NULL, 0, NULL, 0) != WIFI_OFF;
 	if (w.on) wifi_begin_scan(&w);
 
+	/* A scan's results sort by signal: the cursor stays on its network, so
+	 * A joins, and X forgets, the one the player chose */
 	menu_run(a, &(menu_style){ .accent = MENU_ZYPEROS,
-	                           .fixed_w = menu_std_width(a) },
-	         wifi_build, wifi_key, &w);
+	                           .fixed_w = menu_std_width(a), .ids = w.row_id,
+	                           .sound = w.sound, .choices = w.choices },
+	         wifi_frame, wifi_key, &w);
+	wifi_scan_cancel();
+}
+
+void wifi_join_any(app *a)
+{
+	static wifi_net nets[WIFI_MAX_NETS];
+
+	if (!wifi_running() && wifi_known(nets, WIFI_MAX_NETS) > 0 && wifi_join_saved(a))
+		return;
+	if (a->running) wifi_screen(a);
 }

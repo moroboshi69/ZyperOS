@@ -1,0 +1,57 @@
+{
+  "key": "PORTS",
+  "name": "Ports",
+  "description": "The two arrows move along, one to each side",
+  "cell": 256,
+  "cols": 2,
+  "rows": 1,
+  "unique": 2,
+  "duration_ms": 800,
+  "kind": "system",
+  "static": false,
+  "expected_poses": 2,
+  "pixel": true,
+  "grid": 256,
+  "motion_bounds": [
+    65,
+    37,
+    121,
+    191
+  ],
+  "frames": [
+    {
+      "tile": 0,
+      "ms": 400
+    },
+    {
+      "tile": 1,
+      "ms": 400
+    }
+  ],
+  "still_time_ms": 0,
+  "decoded_atlas_bytes": 524288,
+  "inputs": [
+    "pixel/PORTS/palette.txt",
+    "pixel/PORTS/case.txt",
+    "pixel/PORTS/scene.json",
+    "pixel/PORTS/poses/move.txt",
+    "pixel/PORTS/poses/rest.txt"
+  ],
+  "renderers": [
+    "../../tools/systemart-pixel.py"
+  ],
+  "input_sha256": {
+    "pixel/PORTS/palette.txt": "71169a15a435e740c4d9e85c6dc3b44e743196fde4df0710bd484028262019ae",
+    "pixel/PORTS/case.txt": "6d49a32bc290b71fea9cb26a8e476ec1ec4e33312a50399a5074ed1be083884a",
+    "pixel/PORTS/scene.json": "2350eca7c42e3184aed1975f5d4a65760473432408d0c35d159a52637594a5cf",
+    "pixel/PORTS/poses/move.txt": "8229a5d8c58b16aac3baed0b1c30f5a24dc6f405298c25f5dc0709ecc5dc0f07",
+    "pixel/PORTS/poses/rest.txt": "07f4356a983e7132631f29360a365b4d45886031ae0733d6375bcd9308531118"
+  },
+  "renderer_sha256": {
+    "../../tools/systemart-pixel.py": "e85b6f914a17cae081ac74118d814db9e542465ac92cab6a335817b1c074657a"
+  },
+  "atlas": "PORTS.png",
+  "still": "PORTS-still.png",
+  "atlas_sha256": "91e78b5dff55000f2e386a11e1c35b08390b15a13d3335207d3252343583bbb7",
+  "still_sha256": "131e25434bad52eb933f627d7d3bc8a28950ece0ebcb80b74bd467f0a68faf4c"
+}

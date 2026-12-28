@@ -10,6 +10,7 @@
 #include <strings.h>
 #include <sys/stat.h>
 
+#include "macfiles.h"
 #include "rajson.h"
 
 /* The most of any one file that is read: a port.json is a kilobyte or two, a
@@ -441,8 +442,8 @@ static bool row_of(char *line, pd_row *r, bool *skip)
 		return true;
 	}
 	if (!buttons_of(left, r)) return false;
-	snprintf(r->said, sizeof r->said, "%s", right);
-	utf8_cut(r->said, sizeof r->said);
+	snprintf(r->said, PD_README_SAID, "%s", right);
+	utf8_cut(r->said, PD_README_SAID);
 	said_tidy(r->said);
 	if ((!r->key[0] && !r->dirs) || !r->said[0]) *skip = true;
 	return true;
@@ -557,6 +558,20 @@ void pd_script(const char *text, char *dir, size_t dn, char *gptk, size_t gn, bo
 	}
 }
 
+bool pd_on_portmaster(const char *text)
+{
+	static const char NAME[] = "control.txt";
+	const char *l, *at;
+
+	for (l = text; l && *l; l = strchr(l, '\n'), l = l ? l + 1 : NULL) {
+		while (*l == ' ' || *l == '\t') l++;
+		if (*l == '#') continue;
+		for (at = l; *at && *at != '\n'; at++)
+			if (!strncasecmp(at, NAME, sizeof NAME - 1)) return true;
+	}
+	return false;
+}
+
 /* ---- all of it ---------------------------------------------------------------- */
 
 /* The port's folder's own file of this kind: the one whose name (cased any
@@ -574,7 +589,7 @@ static bool find_in(const char *dir, const char *prefix, const char *suffix, con
 		size_t l = strlen(e->d_name), sl = strlen(suffix), pl = strlen(prefix);
 		char path[1024];
 
-		if (e->d_name[0] == '.' || l < sl + pl) continue;
+		if (card_hidden_name(e->d_name) || l < sl + pl) continue;
 		if (strncasecmp(e->d_name, prefix, pl) || strcasecmp(e->d_name + l - sl, suffix)) continue;
 		snprintf(path, sizeof path, "%s/%s", dir, e->d_name);
 		if (!is_file(path)) continue;
@@ -646,7 +661,7 @@ bool port_doc_read(const char *script, port_doc *out)
 		int looked = 0;
 
 		while (d && (e = readdir(d)) && looked < 400) {
-			if (e->d_name[0] == '.' || !strcasecmp(e->d_name, "PortMaster")) continue;
+			if (card_hidden_name(e->d_name) || !strcasecmp(e->d_name, "PortMaster")) continue;
 			snprintf(path, sizeof path, "%s/%s", ports, e->d_name);
 			if (!is_dir(path)) continue;
 			looked++;

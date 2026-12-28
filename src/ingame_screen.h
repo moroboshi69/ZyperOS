@@ -148,6 +148,13 @@ int port_display_next(app *a);
  * (game_reset_ask). PORT_MENU_RESET for Reset, PORT_MENU_POWER for POWER,
  * else PORT_MENU_CONTINUE */
 int port_reset_ask(app *a);
+int port_why(app *a, const char *word);
+/* The port ends (`how`: PORT_MENU_QUIT or _POWER): its Auto state first. The
+ * exit status: `how`, or PORT_MENU_CONTINUE when it cannot be saved and the
+ * player goes back to it */
+int port_end_save(app *a, int how);
+/* That question alone (PORT_MENU_ENDS_ARG), `word` the helper's code */
+int port_ends_unsaved(app *a, const char *word, int how);
 /* --lock (PORT_MENU_LOCK_ARG): MENU's lock chord over a program of its own,
  * with no menu: locked as on every screen (mk_lock_port), over the frame
  * the program stopped on as the menu is, then PORT_MENU_CONTINUE once

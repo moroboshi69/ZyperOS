@@ -11,13 +11,12 @@
 #include <sys/stat.h>
 
 #include "i18n.h"
+#include "macfiles.h"
+#include "mp4ext.h"
 
-/* What FFmpeg on the device was measured playing, plus the containers those
- * codecs arrive in. An .mp4 is the same container as an .m4a, often with
- * nothing but sound in it; a video in one plays its sound alone. */
-static const char *AUDIO[] = {
-	"mp3", "m4a", "m4b", "mp4", "aac", "flac", "ogg", "oga", "opus", "wav", NULL
-};
+/* The sound MP4 plays, by extension: src/mp4ext.h's list, the daemon's
+ * index's too */
+static const char *AUDIO[] = { MP4_AUDIO_EXTS, NULL };
 
 /* The containers the device's FFmpeg opens that carry pictures people keep:
  * MP4 and its relatives, Matroska and WebM, AVI, MPEG program and transport
@@ -31,7 +30,7 @@ static bool ext_in(const char *name, const char *const *list)
 	const char *dot = strrchr(name, '.');
 	int i;
 
-	if (!dot || name[0] == '.') return false;
+	if (!dot || card_hidden_name(name)) return false;
 	for (i = 0; list[i]; i++)
 		if (!strcasecmp(dot + 1, list[i])) return true;
 	return false;
@@ -241,6 +240,15 @@ int ml_album_of(const ml_lib *l, const char *track)
 	return -1;
 }
 
+void ml_file_cover_base(const char *root, const char *path, char *out, size_t n)
+{
+	size_t d = dir_len(path);
+	const char *f = path + (d ? d + 1 : 0), *dot = strrchr(f, '.');
+
+	snprintf(out, n, "%s/%.*s%s.media/%.*s", root, (int)d, path, d ? "/" : "",
+	         (int)(dot ? dot - f : (long)strlen(f)), f);
+}
+
 void ml_cover_base(const char *root, const ml_lib *l, int al, char *out, size_t n)
 {
 	const char *p;
@@ -251,12 +259,7 @@ void ml_cover_base(const char *root, const ml_lib *l, int al, char *out, size_t 
 	p = l->tracks[l->albums[al].first].path;
 	d = dir_len(p);                         /* "Radiohead/The Bends" */
 	if (l->albums[al].solo) {
-		/* Videos/Film.mp4 keeps its in Videos/.media/Film: the .media
-		 * beside the file, named after it without its extension. */
-		const char *f = p + (d ? d + 1 : 0), *dot = strrchr(f, '.');
-
-		snprintf(out, n, "%s/%.*s%s.media/%.*s", root, (int)d, p, d ? "/" : "",
-		         (int)(dot ? dot - f : (long)strlen(f)), f);
+		ml_file_cover_base(root, p, out, n);
 		return;
 	}
 	for (cut = d; cut > 0 && p[cut - 1] != '/'; cut--) { }
@@ -311,12 +314,27 @@ static void list_dir(const char *dir, names *dirs, names *files)
 	while ((e = readdir(d))) {
 		char full[LIB_PATH * 2];
 		struct stat st;
+		bool is_dir;
 
-		if (e->d_name[0] == '.') continue;
-		if (snprintf(full, sizeof full, "%s/%s", dir, e->d_name) >= (int)sizeof full)
-			continue;
-		if (stat(full, &st) != 0) continue;
-		if (S_ISDIR(st.st_mode)) { if (dirs) names_add(dirs, e->d_name); }
+		if (card_hidden_name(e->d_name)) continue;
+		if (snprintf(full, sizeof full, "%s/%s", dir, e->d_name) >= (int)sizeof full) continue;
+		/* What the folder's own listing says an entry is, where it says: a
+		 * card's file system does. Every entry was asked after one by one
+		 * before (stat), which is one more read of the card for each song,
+		 * at every start, on the thread that draws: ten thousand songs were
+		 * most of a second before the first frame. A link, and an entry
+		 * the listing does not name the kind of, is still asked after. */
+		if (e->d_type == DT_DIR) {
+			is_dir = true;
+		} else if (e->d_type == DT_REG) {
+			is_dir = false;
+		} else if (e->d_type == DT_LNK || e->d_type == DT_UNKNOWN) {
+			if (stat(full, &st) != 0) continue;
+			is_dir = S_ISDIR(st.st_mode);
+		} else {
+			continue;                   /* a pipe, a device: no folder and no song */
+		}
+		if (is_dir) { if (dirs) names_add(dirs, e->d_name); }
 		else if (files && (g_videos ? ml_is_video(e->d_name) : ml_is_audio(e->d_name)))
 			names_add(files, e->d_name);
 	}
@@ -547,7 +565,7 @@ bool ml_folder_image(const char *root, const ml_lib *l, int al, char *out, size_
 	while ((e = readdir(d)) && !found) {
 		const char *dot = strrchr(e->d_name, '.');
 
-		if (e->d_name[0] == '.' || !dot) continue;
+		if (card_hidden_name(e->d_name) || !dot) continue;
 		if (strcasecmp(dot, ".jpg") && strcasecmp(dot, ".jpeg") &&
 		    strcasecmp(dot, ".png"))
 			continue;

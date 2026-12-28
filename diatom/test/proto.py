@@ -90,7 +90,7 @@ class Diatom:
 
 def main():
     if not os.path.exists(BIN):
-        print(f"  skip  protocol: no {os.path.relpath(BIN, ROOT)}; run make first")
+        print(f"  skipped: the protocol, no {os.path.relpath(BIN, ROOT)} (make)")
         return 0
 
     with Diatom() as d:
@@ -98,6 +98,8 @@ def main():
         print(f"  READY: {ready}")
         ck(ready is not None and "proto=14" in ready,
            "READY announces proto=14, so a launcher knows player 2 is there")
+        ck(ready is not None and "shown=1" in ready.split("\t"),
+           "...and shown=1, so a launcher waits for SHOWN only where it comes")
 
         # Query. Empty is a real value - the port's default device - and the
         # launcher has to be able to tell it from "no answer".
@@ -172,6 +174,19 @@ def main():
         r = d.line()
         ck(r is not None and r.startswith("ERROR\tcode=bad_eq"), "and four or fewer")
         d.send("SETEQ\tbands=0,0,0,0,0")
+
+        # The volume's pop (ZyperOS's DESIGN.md 11.6): the WAV the launcher's
+        # UI Sounds plays as a step's pop, taken with no answer, none for an
+        # empty path (UI Sounds Off); a file it cannot read refused, and then
+        # no pop (test/levelfeel_test.c holds what it does with it)
+        d.send("SETPOP\tpath=/nonexistent/move.wav")
+        r = d.line()
+        ck(r is not None and r.startswith("ERROR\tcode=bad_pop\tmsg=/nonexistent/move.wav"),
+           "SETPOP refuses a file it cannot read")
+        d.send("SETPOP\tpath=")
+        d.send("SETEQ\tbands=0,0,0,0,9")
+        r = d.line()
+        ck(r is not None and r.startswith("ERROR\tcode=bad_eq"), "and takes an empty path (none) with no answer")
 
         # The stick, for a game's d-pad: each mode is answered with whether the
         # d-pad is now the stick (the live input is test/hotkeys.py's), and a

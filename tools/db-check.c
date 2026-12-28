@@ -21,6 +21,7 @@
 #include "../src/strength.h"
 
 #include <pthread.h>
+#include <sqlite3.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -194,6 +195,86 @@ static void the_games_table(void)
 
 	db_close(dev);
 	db_close(lib);
+}
+
+/* One number or text from a query on the card's file, through a connection
+ * of the check's own */
+static bool lib_ask(const char *sql, char *out, size_t n)
+{
+	sqlite3 *h = NULL;
+	sqlite3_stmt *st = NULL;
+	bool ok = false;
+
+	out[0] = '\0';
+	if (sqlite3_open_v2(LIB, &h, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE, NULL) == SQLITE_OK &&
+	    sqlite3_prepare_v2(h, sql, -1, &st, NULL) == SQLITE_OK) {
+		int rc;
+
+		ok = true;
+		while ((rc = sqlite3_step(st)) == SQLITE_ROW) {
+			const char *t = (const char *)sqlite3_column_text(st, sqlite3_column_count(st) - 1);
+			size_t at = strlen(out);
+
+			snprintf(out + at, n - at, "%s%s", at ? " | " : "", t ? t : "");
+		}
+		ok = rc == SQLITE_DONE;
+	}
+	sqlite3_finalize(st);
+	sqlite3_close(h);
+	return ok;
+}
+
+/* A start reads a folder's titles from their own index and never from the
+ * rows. The rows hold each game's synopsis, and the titles read through them
+ * were the whole database, off the card, at every start: 2049 pages (8.4 MB)
+ * for the 38 folders of a Pixel 2's library of 8589 games, and 81 (0.3 MB)
+ * through the index (2026-12-22). A card from before the index gets it at its
+ * next open, with its rows as they were. */
+static void titles_come_from_their_index(void)
+{
+	db *lib;
+	db_titles t = { 0 };
+	char said[512];
+
+	printf("a folder's titles come from their index:\n");
+	db_shutdown();
+	scrub();
+	/* A card from before: the table as it was made, and no index */
+	ck(lib_ask("CREATE TABLE games(folder TEXT NOT NULL, file TEXT NOT NULL, year TEXT, publisher TEXT,"
+	           " developer TEXT, players TEXT, genres TEXT, esrb TEXT, note TEXT, synopsis TEXT,"
+	           " scraped INTEGER, title TEXT NOT NULL DEFAULT '', renamed INTEGER, es TEXT,"
+	           " PRIMARY KEY(folder, file));", said, sizeof said) &&
+	   lib_ask("INSERT INTO games(folder, file, synopsis, title) VALUES"
+	           " ('NES', 'a.nes', 'long text', 'Alpha'), ('NES', 'b.nes', 'long text', ''),"
+	           " ('NES', 'c.nes', 'long text', 'Gamma'), ('SNES', 'd.sfc', 'long text', 'Delta');",
+	           said, sizeof said), "a card from before the index is made");
+	lib = db_open(LIB, DB_LIBRARY);
+	if (!lib) { ck(0, "it opens"); return; }
+	ck(lib_ask("SELECT name FROM sqlite_master WHERE type='index' AND tbl_name='games' AND name='games_titles';",
+	           said, sizeof said) && !strcmp(said, "games_titles"), "its open gives it the titles' index");
+	ck(lib_ask("EXPLAIN QUERY PLAN " DB_TITLES_SQL, said, sizeof said) &&
+	   strstr(said, "COVERING INDEX games_titles") != NULL,
+	   "and the titles' query reads that index alone, never a row");
+	if (!strstr(said, "COVERING INDEX games_titles")) printf("       the plan: %s\n", said);
+	ck(db_titles_load(lib, "NES", &t) && t.n == 2, "a folder's titles are the two it has");
+	ck(db_titles_find(&t, "a.nes") && !strcmp(db_titles_find(&t, "a.nes"), "Alpha") &&
+	   db_titles_find(&t, "c.nes") && !strcmp(db_titles_find(&t, "c.nes"), "Gamma") &&
+	   !db_titles_find(&t, "b.nes") && !db_titles_find(&t, "d.sfc"),
+	   "each with its own, none for the game without one, none from another folder");
+	db_titles_free(&t);
+	ck(db_game_title_fill(lib, "NES", "b.nes", "Beta", true) &&
+	   db_titles_load(lib, "NES", &t) && t.n == 3 && db_titles_find(&t, "b.nes") &&
+	   !strcmp(db_titles_find(&t, "b.nes"), "Beta"), "a title written later is in it");
+	db_titles_free(&t);
+	db_close(lib);
+
+	/* A new card has it from its first open */
+	scrub();
+	lib = db_open(LIB, DB_LIBRARY);
+	ck(lib && lib_ask("SELECT name FROM sqlite_master WHERE type='index' AND name='games_titles';",
+	                  said, sizeof said) && !strcmp(said, "games_titles"), "a new card has the index too");
+	if (lib) db_close(lib);
+	scrub();
 }
 
 static void the_scopes_stay_apart(void)
@@ -685,6 +766,117 @@ static void one_connection_two_threads(void)
 	db_close(d);
 }
 
+/* The settings read whole at a start's open (db_init_beside): the same answers
+ * as the table's, one by one and by every walk, and the table's again from the
+ * first write on */
+struct walk { char text[4096]; size_t n; int rows; };
+static bool walked(const char *k, const char *v, void *ctx)
+{
+	struct walk *w = ctx;
+	int n = snprintf(w->text + w->n, sizeof w->text - w->n, "%s=%s\n", k, v);
+
+	if (n < 0 || (size_t)n >= sizeof w->text - w->n) return false;
+	w->n += (size_t)n;
+	w->rows++;
+	return true;
+}
+struct beside { pthread_t t; int (*fn)(void *); void *ctx; };
+static void *beside_run(void *u) { struct beside *b = u; b->fn(b->ctx); return NULL; }
+static struct beside g_beside;
+static void *beside_begin(int (*fn)(void *), void *ctx)
+{
+	g_beside.fn = fn;
+	g_beside.ctx = ctx;
+	return pthread_create(&g_beside.t, NULL, beside_run, &g_beside) ? NULL : &g_beside;
+}
+static void *beside_none(int (*fn)(void *), void *ctx) { (void)fn; (void)ctx; return NULL; }
+static void beside_join(void *t) { pthread_join(((struct beside *)t)->t, NULL); }
+
+static void a_start_reads_the_settings_whole(void)
+{
+	static const char *const keys[] = { "volume", "fav.GBA\tA [b] (c).zip", "fav.GBA", "fav.", "fav.GBA\tzz", "empty", "\xc3\xa9", "none", "", "zzz" };
+	static const char *const globs[] = { "fav.*", "*.MUSE*", "*", "none*", "fav.GBA\t*" };
+	static struct walk a, b;
+	char x[128], y[128];
+	unsigned i, turn;
+	db *plain;
+
+	printf("a start's settings, read whole, answer as the table does:\n");
+	db_shutdown();
+	scrub();
+	plain = db_open(DEV, DB_DEVICE);
+	db_set_str(plain, "fav.GBA\tA [b] (c).zip", "1");
+	db_set_str(plain, "fav.GBA\tB.zip", "a value with = and \xc3\xa9");
+	db_set_str(plain, "fav.SFC\tB.zip", "2");
+	db_set_str(plain, "sort.MUSE", "3");
+	db_set_str(plain, "empty", "");
+	db_set_str(plain, "\xc3\xa9", "high");
+	db_set_int(plain, "volume", 13);
+	for (turn = 0; turn < 2; turn++) {
+		ck(db_init_beside(DEV, LIB, BOOT, turn ? beside_none : beside_begin, beside_join), "both open");
+		ck(db_lib() && db_dev(), "both are there");
+		for (i = 0; i < sizeof keys / sizeof *keys; i++) {
+			bool g = db_get_str(plain, keys[i], x, sizeof x, "no"), h = db_get_str(db_dev(), keys[i], y, sizeof y, "no");
+
+			ck(g == h && !strcmp(x, y), "the same value");
+			ck(db_has(plain, keys[i]) == db_has(db_dev(), keys[i]), "the same has");
+		}
+		for (i = 0; i < sizeof globs / sizeof *globs; i++) {
+			memset(&a, 0, sizeof a);
+			memset(&b, 0, sizeof b);
+			db_each_glob(plain, globs[i], walked, &a);
+			db_each_glob(db_dev(), globs[i], walked, &b);
+			ck(a.rows == b.rows && !strcmp(a.text, b.text), "the same walk by a glob");
+			ck(db_any_glob(plain, globs[i]) == db_any_glob(db_dev(), globs[i]), "the same any");
+		}
+		memset(&a, 0, sizeof a);
+		memset(&b, 0, sizeof b);
+		db_each_prefix(plain, "fav.GBA", walked, &a);
+		db_each_prefix(db_dev(), "fav.GBA", walked, &b);
+		ck(a.rows == 2 && b.rows == 2 && !strcmp(a.text, b.text), "the same walk by a prefix");
+		db_set_str(plain, "volume", "14");
+		ck(db_get_int(db_dev(), "volume", 0) == 13, "another handle's write is not seen while they are kept");
+		if (turn) db_kept_end();
+		else db_set_str(db_dev(), "own", "1");
+		ck(db_get_int(db_dev(), "volume", 0) == 14, "from the first write, or db_kept_end, the table answers");
+		ck(turn || db_get_int(db_dev(), "own", 0) == 1, "and has the write");
+		db_set_int(plain, "volume", 13);
+		db_shutdown();
+	}
+	ck(db_init(DEV, LIB, BOOT), "a plain open");
+	db_get_int(db_dev(), "volume", 0);
+	db_set_int(plain, "volume", 15);
+	ck(db_get_int(db_dev(), "volume", 0) == 15, "a plain open always asks the table");
+	db_shutdown();
+	db_close(plain);
+	scrub();
+}
+
+static void the_first_home_has_its_settings(void)
+{
+	char rows[8192], v[64];
+	size_t n;
+
+	printf("the first home's settings, kept and asked before the databases:\n");
+	db_shutdown();
+	scrub();
+	ck(db_init(DEV, LIB, BOOT), "both open");
+	db_set_str(db_dev(), "look.accent", "lime");
+	db_set_str(db_lib(), "timezone", "America/Sao_Paulo");
+	n = db_first_rows(rows, sizeof rows);
+	db_shutdown();
+	ck(n > 0 && db_first_begin(rows, n), "they stand in for the databases");
+	ck(db_get_str(db_dev(), "look.accent", v, sizeof v, "") && !strcmp(v, "lime"), "a handheld's setting");
+	ck(db_get_str(db_lib(), "timezone", v, sizeof v, "") && !strcmp(v, "America/Sao_Paulo"), "a card's setting");
+	ck(!db_get_str(db_dev(), "night.until", v, sizeof v, "x") && !strcmp(v, "x"), "one that was never set has its default");
+	ck(db_first_end() == 0, "and each key asked for is one that is kept");
+	ck(db_first_begin(rows, n), "again");
+	db_get_str(db_dev(), "a.new.setting", v, sizeof v, "");
+	db_get_str(db_dev(), "a.new.setting", v, sizeof v, "");
+	ck(db_first_end() == 1, "a key that is not kept is counted, once");
+	scrub();
+}
+
 int main(void)
 {
 	if (!mkdtemp(test_dir)) { perror("mkdtemp"); return 1; }
@@ -699,6 +891,7 @@ int main(void)
 	a_lost_database_self_heals();
 	a_broken_database_is_set_aside();
 	the_games_table();
+	titles_come_from_their_index();
 	the_scopes_stay_apart();
 	boot_env_says_what_the_shell_needs();
 	prefix_scan();
@@ -707,6 +900,8 @@ int main(void)
 	every_default_is_readable();
 	a_dump_hides_credentials();
 	one_connection_two_threads();
+	a_start_reads_the_settings_whole();
+	the_first_home_has_its_settings();
 	cleanup();
 
 	if (fails) { printf("\n%d FAILED\n", fails); return 1; }

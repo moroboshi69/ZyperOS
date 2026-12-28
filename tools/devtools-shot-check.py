@@ -16,7 +16,7 @@ the readout stands beside the rows, on the others over them. Every frame is draw
 "devtools: cut: ..." where a word did not fit its place, src/
 devtools_screen.c's fits), the test is a frame of its own, the two themes
 differ, and Buttons and Input's test is each handheld's own 3D model, its
-keys pressed and turned to R1. And MENU > About, opened on its last row: Developer Tools is
+keys pressed and turned to R1. And MENU > System, opened on its last row: Developer Tools is
 there with Developer Mode on, and the tab is the one without it once it is
 off (src/sys_menu.h, PM_DEVTOOLS).
 
@@ -123,6 +123,11 @@ def sysroot(d):
         put(r, "/proc/%d/status" % pid, "Name:\t%s\nState:\tS (sleeping)\n%s" %
             (name, "VmRSS:\t%8d kB\n" % rss if rss else ""))
     put(r, "/proc/mounts", "/dev/mmcblk0p3 %s exfat rw 0 0\n" % d)
+    # the Network page's Gateway and DNS rows: a default route over wlan0
+    put(r, "/proc/net/route", "Iface\tDestination\tGateway \tFlags\tRefCnt\tUse\tMetric\tMask\t\tMTU\tWindow\tIRTT\n"
+        "wlan0\t00000000\t0101A8C0\t0003\t0\t0\t0\t00000000\t0\t0\t0\n"
+        "wlan0\t0001A8C0\t00000000\t0001\t0\t0\t0\t00FFFFFF\t0\t0\t0\n")
+    put(r, "/etc/resolv.conf", "# from the network\nnameserver 192.168.1.1\nnameserver 1.1.1.1\n")
     put(r, "/kmsg.txt", "".join("[%8.6f] %s\n" % (i * 0.37, l) for i, l in enumerate((
         "Booting Linux on physical CPU 0x0", "Machine model: handheld", "rockchip-drm display-subsystem: bound",
         "panel: mode 640x480@60", "mmc0: new high speed SDXC card at address aaaa", "rk817-battery: capacity 82",
@@ -154,7 +159,7 @@ def env(d):
                 ZYPEROS_DEVTOOLS_ROOT=str(d / "sys-root"),
                 ZYPEROS_ROOT=str(d / "root"), ZYPEROS_CARD=str(d), ZYPEROS_ROMS=str(d / "Roms"),
                 ZYPEROS_USERDATA=str(d / "userdata"), ZYPEROS_SHARED=str(d / "shared"), ZYPEROS_WEB=str(d),
-                ZYPEROS_FONT=str(ROOT / "res" / "fonts" / "menu.ttf"))
+                ZYPEROS_FONT=str(ROOT / "design" / "fonts" / "menu.ttf"))
 
 
 def shot(d, out, name, *args):
@@ -201,15 +206,15 @@ def main():
                         # the readout beside the rows on a wide canvas alone
                         want = "wide" if dev in WIDE else "stacked"
                         ck(shot.layout == want, "%s %s: the page's layout is %s, not %s" % (dev, theme, shot.layout, want))
-                # MENU > About on its last row: Developer Tools with
-                # Developer Mode on, Show Tutorial the last without it
-                on = shot(d, out, "menu-about-on-%s" % theme, "--device", dev, "--theme", theme,
-                          "--menu-tab", "5", "--menu", "Developer Tools")
+                # MENU > System on its last row: Developer Tools with
+                # Developer Mode on, About ZyperOS the last without it
+                on = shot(d, out, "menu-system-on-%s" % theme, "--device", dev, "--theme", theme,
+                          "--menu-tab", "4", "--menu", "Developer Tools")
                 devmode(d, False)
-                off = shot(d, out, "menu-about-off-%s" % theme, "--device", dev, "--theme", theme,
-                           "--menu-tab", "5", "--menu", "0")
+                off = shot(d, out, "menu-system-off-%s" % theme, "--device", dev, "--theme", theme,
+                           "--menu-tab", "4", "--menu", "About ZyperOS")
                 ck(on is not None and off is not None and on != off,
-                   "%s %s: About's tab is the same with Developer Mode on and off" % (dev, theme))
+                   "%s %s: System's tab is the same with Developer Mode on and off" % (dev, theme))
                 for x, y in PAIRS:
                     ck(frames[(x, theme)] != frames[(y, theme)], "%s %s: %s draws as %s" % (dev, theme, y, x))
             for s in SHOTS:

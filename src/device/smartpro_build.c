@@ -18,7 +18,8 @@
  * (tools/portkeys.c, its hardware the Brick's, tools/pkdev_brick.c). A port
  * draws in landscape: fb0 is 1280x720 and the kernel's display driver turns
  * each page onto the upright panel with the G2D, as TrimUI's own system
- * does (sd/smartpro/portmaster.txt says how). */
+ * does (sd/smartpro/portmaster.txt says how).
+ * Not Share Screen's senders yet (build.h): no capture reads its display. */
 #include "build.h"
 
 const dev_build device_build_smartpro = {
@@ -34,7 +35,8 @@ const dev_build device_build_smartpro = {
 	.part_root_b = 4,
 	.part_games = 5,
 	.helpers = DEV_HELPER_PORTKEYS | DEV_HELPER_ZYHOME | DEV_HELPER_UPDATE | DEV_HELPER_BTPLAYER | DEV_HELPER_BTALSA |
-	           DEV_HELPER_SPPAD | DEV_HELPER_P2D | DEV_HELPER_PORTS | DEV_HELPER_P8FX,
+	           DEV_HELPER_SPPAD | DEV_HELPER_P2D | DEV_HELPER_PORTS | DEV_HELPER_P8FX |
+	           DEV_HELPER_APPS | DEV_HELPER_STORE,
 	/* sppad's gain for each direction, on its socket (tools/sppad.h) */
 	.sticks = "sppad",
 	/* Its 720x1280 panel, turned: fb0 and Diatom's surface are 1280x720 */

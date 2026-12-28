@@ -13,11 +13,13 @@ void ie_init(inengine *e, const device_profile *p)
 {
 	bool (*take)(in_button) = e->take;
 	void (*battery)(void) = e->battery;
+	void (*own)(void) = e->own;
 
 	memset(e, 0, sizeof *e);
 	e->p = p;
 	e->take = take;
 	e->battery = battery;
+	e->own = own;
 	e->vol_as[0] = e->vol_as[1] = IN_NONE;
 	e->due = IN_NONE;
 	e->menu_as = IN_NONE;
@@ -30,6 +32,11 @@ in_button ie_code(const device_profile *p, int code)
 	for (i = 0; p && i < p->input.n_keys; i++)
 		if (p->input.keys[i].code == code) return p->input.keys[i].b;
 	return IN_NONE;
+}
+
+bool ie_chord_held(const inengine *e, in_button b)
+{
+	return e->menu && b > IN_NONE && b < IN_COUNT && e->taken[b];
 }
 
 /* MENU went down or up: held, and pressed as it is let go when no chord was
@@ -237,8 +244,11 @@ static void source(inengine *e, const ie_sink *s, in_button b, int src, bool dow
 
 	if (!in_info_of(b) || !e->p) return;
 	/* A stick's press that is MENU's stand-in is MENU, never itself, but
-	 * under Developer Tools' test, where every key is its own */
-	if (b == e->menu_as && (b == IN_R3 || b == IN_L3) && !e->capture) {
+	 * under Developer Tools' test, where every key is its own; and one held
+	 * as itself since before it became the stand-in (the tutorial's R3) is
+	 * let go as itself, or it would stay held for good */
+	if (b == e->menu_as && (b == IN_R3 || b == IN_L3) && !e->capture &&
+	    (down || !(e->src[b] & 1u << src))) {
 		b = IN_MENU;
 		src = IE_SRC_AS;
 	}
@@ -246,10 +256,14 @@ static void source(inengine *e, const ie_sink *s, in_button b, int src, bool dow
 	if (down) e->src[b] |= (uint8_t)(1u << src);
 	else e->src[b] &= (uint8_t)~(1u << src);
 	now = e->src[b] != 0;
-	if (was == now) return;
+	/* POWER's let-go is said even when a flush forgot its press: what it is
+	 * doing is not in_state's, which the flush emptied too, but a state every
+	 * loop shares (platform.c, g_power), and that one still has it down */
+	if (was == now && (now || b != IN_POWER)) return;
 	s->hand(s->ctx, b, now);
 	edge(e, s, b, now);
 	if (b == IN_MENU || b == IN_START) home_edge(e);
+	if (b == IN_MENU && now && src != IE_SRC_AS && src != IE_SRC_OUT && e->own) e->own();
 }
 
 bool ie_key(inengine *e, const ie_sink *s, int code, int value)
@@ -264,6 +278,11 @@ bool ie_key(inengine *e, const ie_sink *s, int code, int value)
 void ie_button(inengine *e, const ie_sink *s, in_button b, bool down)
 {
 	source(e, s, b, IE_SRC_KEYS, down);
+}
+
+void ie_outside(inengine *e, const ie_sink *s, in_button b, bool down)
+{
+	if (b != IN_POWER) source(e, s, b, IE_SRC_OUT, down);
 }
 
 /* The stick and the axis (0 x, 1 y) `code` is, false for none */

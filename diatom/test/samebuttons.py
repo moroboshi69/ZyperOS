@@ -20,6 +20,15 @@ the presses come from the desktop port's script (DIATOM_INPUT_SCRIPT).
   - STOP: the next RUN starts with it off.
   - A core that says it has one port (STUBCORE_PORTS=1) cannot have it:
     SETSAME on=1 is answered on=0.
+  - A USB pad (the script's `u.` buttons, diatom_port_usb): player 1 beside
+    the handheld's buttons, its left stick port 0's; under SETUSB2 on=1 port
+    1's alone, its left stick too, and port 0 keeps the handheld's; the last
+    asked for of the two, it or Same Buttons, has port 1; refused as Same
+    Buttons is; off at the next RUN, and on from the start under RUN
+    usbpad=2; under RUN lstick=dpad its left stick is the d-pad, whoever's.
+    What it holds as it becomes player 2 (the A that said so) is not player
+    2's until it is let go, and what either holds as a game starts is not the
+    game's until then; its analog stick is, at once.
 
 Needs build/desktop (diatom and stubcore.so) and SKIPS without it, as
 check-player2 does. SDL's dummy drivers: no window, no sound. Every wait is
@@ -38,8 +47,8 @@ if not (os.path.exists(BIN) and os.path.exists(STUB)):
     sys.exit(0)
 
 TMP = tempfile.mkdtemp(prefix="diatom-same-")
-# The stub reads RETRO_DEVICE_ID_JOYPAD_*: B 0, RIGHT 7, A 8
-B, RIGHT, A = 1 << 0, 1 << 7, 1 << 8
+# The stub reads RETRO_DEVICE_ID_JOYPAD_*: B 0, LEFT 6, RIGHT 7, A 8
+B, LEFT, RIGHT, A = 1 << 0, 1 << 6, 1 << 7, 1 << 8
 JOYPAD, DUALSHOCK = 1, 517
 FULL = 0x7fff
 
@@ -52,7 +61,7 @@ def check(name, ok, got=None):
 class Diatom:
     """One Diatom on a socket, read a line at a time; the pad held from poll
     40 on as `script` says (each step holds its buttons from that poll)"""
-    def __init__(self, tag, script, ports=None):
+    def __init__(self, tag, script, ports=None, stand=None):
         self.log = f"{TMP}/{tag}.log"
         self.devlog = f"{TMP}/{tag}.devices"
         sock = f"{TMP}/{tag}.sock"
@@ -62,6 +71,10 @@ class Diatom:
                    DIATOM_INPUT_SCRIPT=script, DIATOM_P2_SHARE=f"{TMP}/{tag}.p2")
         env.pop("DIATOM_TEST_CLOCK", None)
         if ports is not None: env["STUBCORE_PORTS"] = str(ports)
+        # The script stands at poll `stand` until let_go()
+        self.go = f"{TMP}/{tag}.go"
+        env.pop("DIATOM_INPUT_SCRIPT_WAIT", None)
+        if stand is not None: env["DIATOM_INPUT_SCRIPT_WAIT"] = f"{stand}:{self.go}"
         self.p = subprocess.Popen([BIN, "--socket", sock, "--save", TMP, "--system", TMP],
                                   env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         procs.append(self.p)
@@ -119,6 +132,21 @@ class Diatom:
         while len(self.rows()) < n + count and time.time() < end:
             time.sleep(0.02)
         return self.rows()[n:]
+
+    def let_go(self, count, limit=30.0):
+        """The script goes on, to its step that holds nothing and the one that
+        presses again: `count` rows from that press on, [] if none came"""
+        n = len(self.rows())
+        open(self.go, "w").close()
+        end = time.time() + limit
+        while time.time() < end:
+            rows = self.rows()[n:]
+            up = next((i for i, r in enumerate(rows) if not r[0] and not r[1]), None)
+            if up is not None:
+                down = next((i for i in range(up, len(rows)) if rows[i][0] or rows[i][1]), None)
+                if down is not None and len(rows) >= down + count: return rows[down:]
+            time.sleep(0.02)
+        return []
 
     def quit(self):
         try: self.send("QUIT")
@@ -220,6 +248,74 @@ try:
     check("SETSAME on=1 on a core that says it has one port is refused: SAME on=0",
           d.ask("SETSAME\ton=1", "SAME") == "SAME\ton=0", d.got[-3:])
     check("and gives it no port 1", all(p != 1 for p, _ in d.devices()), d.devices())
+    check("SETUSB2 on=1 is refused there too: USB2 on=0",
+          d.ask("SETUSB2\ton=1", "USB2") == "USB2\ton=0", d.got[-3:])
+    d.quit()
+
+    # A pad plugged in: the handheld holds A, the pad RIGHT and its stick left
+    d = Diatom("usb", "40:a+u.right+u.lx=-32767;60:u.lx=-32767;80:a+u.right+u.lx=-32767", stand=59)
+    d.until("READY")
+    check("between games SETUSB2 on=1 is refused: USB2 on=0",
+          d.ask("SETUSB2\ton=1", "USB2") == "USB2\ton=0", d.got[-3:])
+    d.send(f"RUN\tcore={STUB}")
+    check("a USB pad: the game runs", d.until("RUNNING") is not None, d.got)
+    check("it is player 1 unless said: USB2 on=0", d.ask("USB2", "USB2") == "USB2\ton=0", d.got[-3:])
+    rows = held_rows(d.frames_after(0, 60))
+    check("port 0 reads the handheld's A and the pad's RIGHT and left stick, port 1 nothing",
+          len(rows) > 5 and all(r[0] == A | RIGHT and r[1] == 0 and r[4] == -FULL and r[5] == 0 for r in rows),
+          rows[:4])
+    check("SETUSB2 on=1 is answered USB2 on=1", d.ask("SETUSB2\ton=1", "USB2") == "USB2\ton=1", d.got[-3:])
+    check("and gives port 1 port 0's device", d.devices() == [(0, JOYPAD), (1, JOYPAD)], d.devices())
+    n = len(d.rows())
+    rows = d.frames_after(n + 1, 20)
+    check("the RIGHT it holds is no player's yet, port 0 the handheld's alone, port 1 the pad's stick",
+          len(rows) >= 20 and all(r[0] == A and r[1] == 0 and r[4] == 0 and r[5] == -FULL for r in rows),
+          rows[:4])
+    rows = d.let_go(20)
+    check("let go and pressed again, port 1 is the pad's and port 0 still the handheld's alone",
+          len(rows) >= 20 and all(r[0] == A and r[1] == RIGHT and r[4] == 0 and r[5] == -FULL for r in rows),
+          rows[:4])
+    check("SETSAME on=1 after it", d.ask("SETSAME\ton=1", "SAME") == "SAME\ton=1", d.got[-3:])
+    check("takes port 1 from it: USB2 on=0", d.ask("USB2", "USB2") == "USB2\ton=0", d.got[-3:])
+    n = len(d.rows())
+    rows = d.frames_after(n + 1, 20)
+    check("and both ports read both", len(rows) >= 20 and all(r[0] == r[1] == A | RIGHT for r in rows), rows[:4])
+    check("SETUSB2 on=1 again", d.ask("SETUSB2\ton=1", "USB2") == "USB2\ton=1", d.got[-3:])
+    check("takes it back: SAME on=0", d.ask("SAME", "SAME") == "SAME\ton=0", d.got[-3:])
+    check("a guest's player 2 is taken", d.ask("SETPLAYER2\ton=1", "PLAYER2").startswith("PLAYER2\ton=1"),
+          d.got[-3:])
+    check("and the pad is player 1's again: USB2 on=0", d.ask("USB2", "USB2") == "USB2\ton=0", d.got[-3:])
+    check("SETUSB2 on=1 is refused while it is on", d.ask("SETUSB2\ton=1", "USB2") == "USB2\ton=0", d.got[-3:])
+    d.ask("SETPLAYER2\ton=0", "PLAYER2")
+    d.ask("SETUSB2\ton=1", "USB2")
+    d.send("STOP")
+    check("STOP ends the game", d.until("EXIT") is not None, d.got[-3:])
+    d.send(f"RUN\tcore={STUB}")
+    check("the next game runs", d.until("RUNNING") is not None, d.got[-3:])
+    check("and starts with the pad player 1", d.ask("USB2", "USB2") == "USB2\ton=0", d.got[-3:])
+    n = len(d.rows())
+    rows = d.frames_after(n + 1, 20)
+    check("what both held as it started is not the game's, the pad's stick is",
+          len(rows) >= 20 and all(r[0] == r[1] == 0 and r[4] == -FULL for r in rows), rows[:4])
+    d.send("STOP")
+    d.until("EXIT")
+    d.send(f"RUN\tcore={STUB}\tusbpad=2")
+    check("RUN usbpad=2: the game runs", d.until("RUNNING") is not None, d.got[-3:])
+    check("with the pad player 2 from the start", d.ask("USB2", "USB2") == "USB2\ton=1", d.got[-3:])
+    d.quit()
+
+    # Its left stick as the d-pad, pushed from poll 40 on
+    d = Diatom("stick", "40:a+u.lx=-32767;60:;80:a+u.lx=-32767", stand=59)
+    d.until("READY")
+    d.send(f"RUN\tcore={STUB}\tlstick=dpad")
+    check("lstick=dpad: the game runs", d.until("RUNNING") is not None, d.got)
+    rows = held_rows(d.frames_after(0, 60))
+    check("the pad's left stick is port 0's d-pad",
+          len(rows) > 5 and all(r[0] == A | LEFT and r[1] == 0 for r in rows), rows[:4])
+    check("SETUSB2 on=1 there", d.ask("SETUSB2\ton=1", "USB2") == "USB2\ton=1", d.got[-3:])
+    rows = d.let_go(20)
+    check("and port 1's as player 2, port 0 the handheld's A alone",
+          len(rows) >= 20 and all(r[1] == LEFT and r[0] == A for r in rows), rows[:4])
     d.quit()
 finally:
     for p in procs:

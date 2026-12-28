@@ -39,11 +39,15 @@ typedef struct {
 	int     id;            /* the achievement, 0 for none */
 	int     ms;            /* how long it is shown */
 	char    head[96];      /* the small line */
+	char    bare[96];      /* the small line that names nobody, for a head
+	                        * that names a computer: said in its place while
+	                        * something captures the panel (src/private.h). ""
+	                        * for a head with no name in it */
 	char    body[160];     /* the large line */
 	char    badge[512];    /* a badge PNG to draw beside, "" for none */
 	int     value, target; /* progress, for the strip; target 0 for none */
-	int     mark;          /* a mark drawn where a badge goes: notice.h's
-	                        * NOTICE_MARK_*, 0 for none */
+	int     art, tone;     /* the toast's drawing and tone: a toastart_id
+	                        * and a toast_tone, 0 for none and for plain */
 } nq_item;
 
 typedef struct {

@@ -15,9 +15,17 @@ HAS_PORTMASTER=1
 HAS_PORTKEYS=1
 HAS_PORT_STILL=1
 HAS_PORT_TURN=1
+HAS_APPS=1         # apps from the Apps shelf: zyrun and zyapp in its image, the system call filter in its kernel
 HAS_ZYHOME=1
 HAS_USBDRIVE=1
 HAS_OFF_PENDING=1
+# The level its apps need its kernel to state (src/zyrun.h, "What a kernel
+# states about apps"). Raised with plastron's board/px2/linux/apps-level, in
+# one change.
+APPS_KERNEL=1
+# The Board item of the first app that was started on a Pixel 2, by hand.
+# Empty: none yet, and a release has no apps here (launch.sh's apps_open).
+APPS_TRIED=
 # Your PICO-8 (ZyperOS/pico8/PICO-8.sh): the joypad as SDL knows it, for the
 # mapping line that puts O and X where fake08 has them (src/p8pad.h): its
 # GUID with its name, the name's CRC-16, and the d-pad's four from SDL's
@@ -64,8 +72,7 @@ wifi_follow() {
 		if [ -d /sys/class/net/wlan0 ]; then
 			if [ -z "$had" ]; then
 				had=1
-				boot_env
-				[ "$WIFI" = 1 ] && wifi_on &
+				wifi_adapter_on &
 			fi
 		elif [ -n "$had" ]; then
 			had=

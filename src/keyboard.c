@@ -40,8 +40,11 @@
 #include "config.h"   /* CFG_NO_COLOR: the keyboard is no system's */
 #include "ds/layout.h"   /* DS_MENU_PAD */
 #include "kbnav.h"
+#include "kbsecret.h"   /* a password's dots */
+#include "kbtype.h"   /* kbtype_wipe: a keyboard's text, wiped once typed */
 #include "keyboard.h"
 #include "platform.h"   /* PLAT_TARGET_FORMAT */
+#include "private.h"    /* all typed text is private */
 #include "tween.h"
 #include "ui.h"
 #include "uisound.h"
@@ -96,6 +99,9 @@ typedef struct {
 	char field_text[512];
 	SDL_Color field_color;
 	int field_w, field_h;
+	kb_secret secret;
+	SDL_Texture *dot;   /* a secret's dot, white (dot_draw) */
+	bool dot_tried;
 	char note[128];     /* kb_note_next's words in the quiet line, or empty */
 	char hint[256];     /* kb_placeholder_next's, in the empty field */
 	/* The number pad's (kb_prompt_digits): its places (0, any number of
@@ -118,6 +124,7 @@ static void kb_clear(kb_state *k)
 	if (k->panel.texture) SDL_DestroyTexture(k->panel.texture);
 	if (k->grid.texture) SDL_DestroyTexture(k->grid.texture);
 	if (k->field) SDL_DestroyTexture(k->field);
+	if (k->dot) SDL_DestroyTexture(k->dot);
 	while (n--) *p++ = 0;
 }
 
@@ -128,21 +135,25 @@ static bool kb_room(const kb_state *k, int cap)
 	return k->len + 1 < cap && k->len + 1 < (int)sizeof k->buf;
 }
 
-static void ins(kb_state *k, char c, int cap)
+static void ins(kb_state *k, char c, int cap, unsigned now)
 {
 	if (!kb_room(k, cap)) return;
 	memmove(k->buf + k->cur + 1, k->buf + k->cur, (size_t)(k->len - k->cur) + 1);
 	k->buf[k->cur] = c;
+	kbsecret_typed(&k->secret, k->cur, now);
 	k->cur++;
 	k->len++;
 }
 
 static void del_left(kb_state *k)
 {
+	const int to = kb_left(k->buf, k->cur);
+
 	if (k->cur <= 0) return;
-	memmove(k->buf + k->cur - 1, k->buf + k->cur, (size_t)(k->len - k->cur) + 1);
-	k->cur--;
-	k->len--;
+	kbsecret_moved(&k->secret);
+	memmove(k->buf + to, k->buf + k->cur, (size_t)(k->len - k->cur) + 1);
+	k->len -= k->cur - to;
+	k->cur = to;
 }
 
 /* What an action does, from its key or from its button: one path for both,
@@ -159,7 +170,7 @@ static bool act(kb_state *k, kb_action a, int cap, unsigned now)
 	switch (a) {
 	case KB_ACT_SHIFT:
 	case KB_ACT_SYMBOLS: k->layer = kb_layer_after(k->layer, a); return false;
-	case KB_ACT_SPACE:   ins(k, ' ', cap); return false;
+	case KB_ACT_SPACE:   ins(k, ' ', cap, now); return false;
 	case KB_ACT_DELETE:  del_left(k); return false;
 	case KB_ACT_DONE:    return true;
 	default:             return false;
@@ -171,16 +182,15 @@ static bool act(kb_state *k, kb_action a, int cap, unsigned now)
 /* The keys' own sizes are src/kbnav.h's, and the panel around them is a
  * menu's (main.c's menu_draw): its padding at the sides, its heading in the
  * same band over the same rule, and its top where a tall menu's is. The field
- * is as wide as the keys, so their edges line up under it. The panel grows
- * with the fonts the language has, as a menu's does (kb_geo). */
+ * is as wide as the keys, so their edges line up under it. Every place is on
+ * the grid of 8. The panel grows with the fonts the language has, as a
+ * menu's does (kb_geo). */
 #define FIELD_H       64
-#define FIELD_PAD     16     /* the text from the field's ends */
-#define ACT_GLYPH     40     /* an action key's button glyph */
-/* A glyph to its label. The lab drew 10; Lexend's "unshift" beside X fills
- * all but 5 units of its key at that, so the grid's 8 gives it two more. */
-#define ACT_GAP  DS_GRID
-#define LINE_GLYPH    44     /* the line's glyphs */
-#define LINE_SEP      28     /* between the line's two pairs */
+#define FIELD_PAD     DS_HINTS_GAP_SPREAD   /* the text from the field's ends */
+#define ACT_MARK      DS_LINE_META          /* shift's and delete's mark */
+#define ACT_GAP       DS_GRID               /* a glyph to its word or mark */
+#define LINE_SEP      DS_HINTS_GAP          /* between the line's pairs */
+#define LINE_SEP_MIN  DS_HINTS_GAP_SPREAD   /* the least, on a line with a note */
 /* Space is drawn as the space mark, a bracket open at the top: the lab's 56
  * by 16 in 4-unit strokes, at 80% of the label's color. */
 #define SPACE_W       56
@@ -193,9 +203,8 @@ static bool act(kb_state *k, kb_action a, int cap, unsigned now)
 
 /* Where everything is, on the screen. pad is a menu's (main.c's menu_pad: three
  * quarters of a **menu** row), head the band its heading is centered in, down
- * to the rule. Under the rule half a pad to the field; the field and the keys
- * a key's gap apart, the grid and the action row as they always were; half a
- * pad, the quiet line, and half a pad to the bottom, as a menu's footer has. */
+ * to the rule, up to the grid's next 8. Then the parts of the panel, each a
+ * **section** from the next: the field, the keys, the quiet line, the foot. */
 typedef struct {
 	SDL_Rect panel;
 	int pad, head;          /* from the panel's top: the rule's y */
@@ -213,21 +222,21 @@ static kb_geo kb_geometry_of(bool pad)
 	int line_top, h;
 
 	g.pad = DS_MENU_PAD;   /* the menu panel's padding (menu_pad), on the grid */
-	g.head = ui_font_line(UI_F_LABEL) + g.pad;
-	g.keys_h = pad ? KP_GRID_H : KB_ROWS * (KB_KEY_H + KB_KEY_GAP) + KB_KEY_H;
-	h = g.head + g.pad / 2 + FIELD_H + KB_KEY_GAP + g.keys_h
-	  + g.pad / 2 + LINE_GLYPH + g.pad / 2;
+	g.head = (ui_font_line(UI_F_LABEL) + g.pad + DS_GRID - 1) / DS_GRID * DS_GRID;
+	g.keys_h = pad ? KP_GRID_H : KB_KEYS_H;
+	h = g.head + DS_SECTION + FIELD_H + DS_SECTION + g.keys_h
+	  + DS_SECTION + DS_LINE_META + DS_SECTION;
 	g.panel.w = KB_GRID_W + 2 * g.pad;
 	g.panel.h = h;
 	g.panel.x = (ZYPEROS_SCREEN_W - g.panel.w) / 2;
 	g.panel.y = (ZYPEROS_SCREEN_H - h) / 2;
 	if (g.panel.y < KB_TOP) g.panel.y = KB_TOP;
-	g.field_y = g.panel.y + g.head + g.pad / 2;
-	g.grid_y = g.field_y + FIELD_H + KB_KEY_GAP;
-	g.actions_y = pad ? g.grid_y + (KP_ROWS - 1) * (KP_KEY_H + KB_KEY_GAP)
-	                  : g.grid_y + KB_ROWS * (KB_KEY_H + KB_KEY_GAP);
-	line_top = g.grid_y + g.keys_h + g.pad / 2;
-	g.line_cy = line_top + LINE_GLYPH / 2;
+	g.field_y = g.panel.y + g.head + DS_SECTION;
+	g.grid_y = g.field_y + FIELD_H + DS_SECTION;
+	g.actions_y = pad ? g.grid_y + (KP_ROWS - 1) * (KP_KEY_H + KP_GAP)
+	                  : g.grid_y + KB_KEYS_H - KB_KEY_H;
+	line_top = g.grid_y + g.keys_h + DS_SECTION;
+	g.line_cy = line_top + DS_LINE_META / 2;
 	return g;
 }
 
@@ -236,40 +245,17 @@ static kb_geo kb_geometry_of(bool pad)
  * Half the descent, the rule before it, put Lexend's letters eight units low
  * in a key and its descenders out through the bottom of the field. */
 
-/* The least room between an action key's edge and its glyph or label: what
- * "unshift" has on the host in Lexend, 3 to 4 at each side of its 178. */
-#define ACT_EDGE 3
-
-/* A button's glyph and a label beside it, the pair centered on (cx, cy): an
- * action key's, or one of the line's. `room` is the width the pair may take,
- * an action key's less ACT_EDGE at each side, or 0 for the line, which has
- * the panel's width. A pair wider than its room gives up half its gap first
- * and then the end of its label, never the key's edge: a face that sets the
- * label wider than the host's Lexend does would otherwise run it over the
- * key, and **meta** is already the least size text has (DESIGN.md 13). */
-static void glyph_label(SDL_Renderer *r, const char *btn, int gsize, int style,
-                        const char *label, SDL_Color col, int cx, int cy,
-                        int room)
+/* A button's glyph and a label beside it, the pair centered on (cx, cy): the
+ * quiet line's, or an action key's that says a word. */
+static void glyph_label(SDL_Renderer *r, const char *btn, int style,
+                        const char *label, SDL_Color col, int cx, int cy)
 {
 	TTF_Font *fm = ui_font(UI_F_META);
-	int gw = ui_button_width(btn, gsize);
-	int gap = ACT_GAP;
-	char fit[32];
-	int tw, x;
+	int gw = ui_button_width(btn, DS_HINT_GLYPH);
+	int x = cx - (gw + ACT_GAP + ui_text_width(fm, label)) / 2;
 
-	snprintf(fit, sizeof fit, "%s", label);
-	tw = ui_text_width(fm, fit);
-	if (room > 0 && gw + gap + tw > room) {
-		gap = ACT_GAP - (gw + gap + tw - room);
-		if (gap < ACT_GAP / 2) gap = ACT_GAP / 2;
-		if (gw + gap + tw > room) {
-			ui_fit_text(fm, label, fit, sizeof fit, room - gw - gap);
-			tw = ui_text_width(fm, fit);
-		}
-	}
-	x = cx - (gw + gap + tw) / 2;
-	ui_button(r, btn, x + gw / 2, cy, gsize, style);
-	ui_text(r, fm, fit, x + gw + gap, ui_cap_y(fm, cy), -1, col);
+	ui_button(r, btn, x + gw / 2, cy, DS_HINT_GLYPH, style);
+	ui_text(r, fm, label, x + gw + ACT_GAP, ui_cap_y(fm, cy), -1, col);
 }
 
 /* The space mark, centered on (cx, cy). Three rects that do not overlap, so
@@ -285,6 +271,32 @@ static void space_mark(SDL_Renderer *r, int cx, int cy, SDL_Color col)
 	SDL_RenderFillRect(r, &(SDL_Rect){ x + SPACE_W - SPACE_STROKE, y,
 	                                   SPACE_STROKE, side });
 	SDL_RenderFillRect(r, &(SDL_Rect){ x, y + side, SPACE_W, SPACE_STROKE });
+}
+
+/* What an action key says, centered on (cx, cy) in `ink`: its button's glyph
+ * beside a mark for shift (filled while the capitals are on) and delete, or
+ * beside its word; space, which has no button, its mark. A mark is the same
+ * in every language and leaves its key room. */
+static void act_face(SDL_Renderer *r, kb_action a, int layer, int style,
+                     SDL_Color ink, int cx, int cy)
+{
+	const char *btn = kb_action_button(a);
+	int gw, x;
+
+	if (!btn) {
+		space_mark(r, cx, cy, ui_fade(ink, SPACE_ALPHA / 255.0f));
+		return;
+	}
+	if (a != KB_ACT_SHIFT && a != KB_ACT_DELETE) {
+		glyph_label(r, btn, style, kb_action_label(a, layer), ink, cx, cy);
+		return;
+	}
+	gw = ui_button_width(btn, DS_HINT_GLYPH);
+	x = cx - (gw + ACT_GAP + ACT_MARK) / 2;
+	ui_button(r, btn, x + gw / 2, cy, DS_HINT_GLYPH, style);
+	ui_glyph_draw(r, a == KB_ACT_DELETE ? UI_GLYPH_DELETE
+	              : layer == 1 ? UI_GLYPH_SHIFT_ON : UI_GLYPH_SHIFT,
+	              x + gw + ACT_GAP + ACT_MARK / 2, cy, ACT_MARK, ink);
 }
 
 /* Rasterize at unit scale, then shrink the complete key. Scaling primitive
@@ -398,27 +410,27 @@ static void key_end(SDL_Renderer *r, const key_cache *cache, key_pass saved)
 		SDL_RenderCopyF(r, cache->texture, &saved.source, &saved.destination);
 }
 
-/* A key of the grid, at `scale` of its size (a press's pop), as it always
- * was: **raised**, or the **accent** fill with its character in **on-accent**
+/* A key of the grid, at `scale` of its size (a press's pop), its character
+ * in **meta**, which leaves a tail room in the key: **raised**, or the **accent** fill with its character in **on-accent**
  * when selected. */
-static void grid_key(SDL_Renderer *r, kb_state *k, const ds_theme *t, TTF_Font *fk,
+static void grid_key(SDL_Renderer *r, kb_state *k, const ds_theme *t,
                      int gx, int gy, int i, int c, bool sel, float scale)
 {
 	char lbl[2] = { LAYER[k->layer][i * KB_COLS + c], '\0' };
 	SDL_Rect q = { gx + c * (KB_KEY_W + KB_KEY_GAP),
 	               gy + i * (KB_KEY_H + KB_KEY_GAP), KB_KEY_W, KB_KEY_H };
 	SDL_Color fill = ui_col(sel ? t->accent : t->raised, 255);
+	TTF_Font *fm = ui_font(UI_F_META);
 	key_pass saved = key_begin(r, &k->keys, &q, scale, fill);
 
 	ui_round_rect(r, &q, DS_RADIUS_KEY, fill);
-	ui_text(r, fk, lbl, q.x + q.w / 2,
-	        ui_cap_y(fk, q.y + q.h / 2), 0,
+	ui_text(r, fm, lbl, q.x + q.w / 2,
+	        ui_cap_y(fm, q.y + q.h / 2), 0,
 	        ui_col(sel ? t->on_accent : t->text_soft, 255));
 	key_end(r, &k->keys, saved);
 }
 
-/* An action key: its button's glyph beside its label in **meta**, space its
- * mark. On the selected key the glyph is outlined in **on-accent**, so it is
+/* An action key and what it says (act_face). On the selected key the glyph is outlined in **on-accent**, so it is
  * still a button on the fill. */
 static void action_key(SDL_Renderer *r, kb_state *k, const ds_theme *t,
                        int gx, int top, int i, bool sel, float scale)
@@ -427,7 +439,6 @@ static void action_key(SDL_Renderer *r, kb_state *k, const ds_theme *t,
 	SDL_Rect q;
 	SDL_Color ink, fill;
 	key_pass saved;
-	const char *btn = kb_action_button((kb_action)i);
 
 	kb_action_span(i, &x, &w);
 	q = (SDL_Rect){ gx + x, top, w, KB_KEY_H };
@@ -436,14 +447,8 @@ static void action_key(SDL_Renderer *r, kb_state *k, const ds_theme *t,
 	saved = key_begin(r, &k->keys, &q, scale, fill);
 
 	ui_round_rect(r, &q, DS_RADIUS_KEY, fill);
-	if (btn)
-		glyph_label(r, btn, ACT_GLYPH,
-		            sel ? UI_BUTTON_ON_ACCENT : UI_BUTTON_PLAIN,
-		            kb_action_label((kb_action)i, k->layer), ink,
-		            q.x + q.w / 2, q.y + q.h / 2, q.w - ACT_EDGE * 2);
-	else
-		space_mark(r, q.x + q.w / 2, q.y + q.h / 2,
-		           ui_fade(ink, SPACE_ALPHA / 255.0f));
+	act_face(r, (kb_action)i, k->layer, sel ? UI_BUTTON_ON_ACCENT : UI_BUTTON_PLAIN,
+	         ink, q.x + q.w / 2, q.y + q.h / 2);
 	key_end(r, &k->keys, saved);
 }
 
@@ -478,10 +483,9 @@ static void pad_key(SDL_Renderer *r, kb_state *k, const ds_theme *t, TTF_Font *f
 		ui_text(r, fk, lbl, q.x + q.w / 2, ui_cap_y(fk, q.y + q.h / 2), 0,
 		        ui_col(on ? t->on_accent : t->text_soft, 255));
 	} else {
-		glyph_label(r, kb_action_button(act), ACT_GLYPH,
-		            on ? UI_BUTTON_ON_ACCENT : UI_BUTTON_PLAIN,
-		            kb_action_label(act, 0), ui_col(on ? t->on_accent : t->text, 255),
-		            q.x + q.w / 2, q.y + q.h / 2, q.w - ACT_EDGE * 2);
+		act_face(r, act, 0, on ? UI_BUTTON_ON_ACCENT : UI_BUTTON_PLAIN,
+		         ui_col(on ? t->on_accent : t->text, 255),
+		         q.x + q.w / 2, q.y + q.h / 2);
 	}
 	if (look != PAD_INK) key_end(r, &k->keys, saved);
 }
@@ -539,7 +543,7 @@ static bool keys_kept(SDL_Renderer *r, kb_state *k, const ds_theme *t, TTF_Font 
 		} else {
 			for (i = 0; i < KB_ROWS; i++)
 				for (c = 0; c < KB_COLS; c++)
-					grid_key(r, k, t, fk, gx, gy, i, c, false, 1.0f);
+					grid_key(r, k, t, gx, gy, i, c, false, 1.0f);
 			for (i = 0; i < KB_ACTIONS; i++)
 				action_key(r, k, t, gx, g->actions_y, i, false, 1.0f);
 		}
@@ -671,6 +675,55 @@ static void pad_keys_draw(SDL_Renderer *r, kb_state *k, const ds_theme *t, TTF_F
 	SDL_RenderSetClipRect(r, NULL);
 }
 
+/* The heading's font for a title of `room` at the most: **label**, or the
+ * first size under it that fits, down to **meta** */
+static TTF_Font *title_font(const char *title, int room)
+{
+	static const ui_font_role down[] = { UI_F_LABEL, UI_F_MENU, UI_F_META };
+	int i = 0;
+
+	while (i < 2 && ui_text_width(ui_font(down[i]), title) > room) i++;
+	return ui_font(down[i]);
+}
+
+/* A secret's dot with its left at `x`, centered on `cy`: a circle with soft
+ * edges, made once a prompt and tinted, so every one is the same */
+static void dot_draw(SDL_Renderer *r, kb_state *k, int x, int cy, SDL_Color ink)
+{
+	enum { D = DS_SECRET_DOT, FINE = 8 };   /* FINE x FINE points a unit */
+	const SDL_Rect q = { x, cy - D / 2, D, D };
+
+	if (!k->dot_tried) {
+		SDL_Surface *s = SDL_CreateRGBSurfaceWithFormat(0, D, D, 32, SDL_PIXELFORMAT_ARGB8888);
+		int px, py, i;
+
+		k->dot_tried = true;
+		for (py = 0; s && py < D; py++)
+			for (px = 0; px < D; px++) {
+				Uint32 *to = (Uint32 *)((Uint8 *)s->pixels + py * s->pitch) + px;
+				int in = 0;
+
+				for (i = 0; i < FINE * FINE; i++) {
+					/* From the middle, in half points */
+					int dx = 2 * (px * FINE + i % FINE) + 1 - D * FINE;
+					int dy = 2 * (py * FINE + i / FINE) + 1 - D * FINE;
+
+					in += dx * dx + dy * dy <= D * FINE * D * FINE;
+				}
+				*to = (Uint32)(in * 255 / (FINE * FINE)) << 24 | 0xffffff;
+			}
+		k->dot = s ? SDL_CreateTextureFromSurface(r, s) : NULL;
+		if (s) SDL_FreeSurface(s);
+		if (k->dot) SDL_SetTextureBlendMode(k->dot, SDL_BLENDMODE_BLEND);
+	}
+	if (!k->dot) {
+		ui_round_rect(r, &q, D / 2, ink);
+		return;
+	}
+	SDL_SetTextureColorMod(k->dot, ink.r, ink.g, ink.b);
+	SDL_RenderCopy(r, k->dot, NULL, &q);
+}
+
 /* Every color is a role of the theme that is on, asked for here, on every
  * frame: the loop that draws this ticks the theme (the caller's backdrop),
  * and Auto can turn Beard into Salt & Pepper under an open keyboard. */
@@ -683,11 +736,13 @@ static void kb_draw(SDL_Renderer *r, kb_state *k, const char *title, unsigned no
 	int gx = panel.x + g.pad;
 	int gy = g.grid_y;
 	TTF_Font *fk = ui_font(UI_F_MENU);
-	TTF_Font *fl = ui_font(UI_F_LABEL);
+	const int title_w = panel.w - g.pad;   /* half a pad at each side, at the least */
+	TTF_Font *fl = title_font(title, title_w);
 	TTF_Font *fm = ui_font(UI_F_META);
 	int i, c;
-	char shown[sizeof k->buf];
+	char shown[sizeof k->buf], cut[128];
 
+	private_mark();         /* whatever the field: a name is typed on the same keys as a password */
 	/* DESIGN.md 11.3's panel, as every menu over the shelf is: **surface** in
 	 * an **edge** frame, lifted by a shadow on Beard and a neutral light in
 	 * Salt & Pepper, since the keyboard is ZyperOS's and no system's. */
@@ -695,7 +750,14 @@ static void kb_draw(SDL_Renderer *r, kb_state *k, const char *title, unsigned no
 	ui_panel(r, &panel, DS_RADIUS_PANEL);
 
 	/* The title, centered by its capitals in the band between the panel's
-	 * inner edge and the rule, over a rule in **edge**: a menu's heading */
+	 * inner edge and the rule, over a rule in **edge**: a menu's heading.
+	 * One that would come nearer than half a pad to the panel's edges (a
+	 * network's name, the Link Cable's with a long handheld's) takes the
+	 * next text size down, and is cut only past the smallest */
+	if (ui_text_width(fl, title) > title_w) {
+		ui_fit_text(fl, title, cut, sizeof cut, title_w);
+		title = cut;
+	}
 	ui_text(r, fl, title, panel.x + panel.w / 2,
 	        ui_cap_y(fl, panel.y + (UI_PANEL_BORDER + g.head) / 2), 0,
 	        ui_col(t->text_soft, 255));
@@ -706,8 +768,8 @@ static void kb_draw(SDL_Renderer *r, kb_state *k, const char *title, unsigned no
 	/* The number pad's field of so many digits, a place for each */
 	if (k->pad && k->places > 0)
 		places_draw(r, k, t, fk, (SDL_Rect){ gx, g.field_y, KB_GRID_W, FIELD_H });
-	/* The field: **ground** inside an **edge** line. Always in clear - see
-	 * the note in keyboard.h. */
+	/* The field: **ground** inside an **edge** line. In clear, but for a
+	 * secret's - see the note in keyboard.h. */
 	else {
 		SDL_Rect f = { gx, g.field_y, KB_GRID_W, FIELD_H };
 		SDL_Rect in = { f.x + DS_RULE, f.y + DS_RULE,
@@ -720,6 +782,14 @@ static void kb_draw(SDL_Renderer *r, kb_state *k, const char *title, unsigned no
 		int base = ty + (fk ? TTF_FontAscent(fk) : 0);
 		int room = f.w - FIELD_PAD * 2 - DS_CARET;
 		int caret, pre, shift = 0;
+		const bool hidden = kbsecret_hidden(&k->secret);
+		/* A dot for each letter, not for each byte of one: the letter
+		 * that shows, by its place in the text and by its count */
+		const int typed = kbsecret_peek(&k->secret, now);
+		const int from = typed >= 0 && typed < k->len ? kb_left(k->buf, typed + 1) : -1;
+		const int peek = from >= 0 ? kb_letters(k->buf, from) : -1;
+		const int letters = hidden ? kb_letters(k->buf, k->len) : 0;
+		int peek_w = 0, text_x = 0;
 
 		ui_round_rect(r, &f, DS_RADIUS_KEY, ui_col(t->edge, 255));
 		ui_round_rect(r, &in, DS_RADIUS_KEY - DS_RULE, ui_col(t->ground, 255));
@@ -728,10 +798,13 @@ static void kb_draw(SDL_Renderer *r, kb_state *k, const char *title, unsigned no
 		 * Data, not a password, so the shared text cache may have it. */
 		if (!k->len && k->hint[0]) {
 			char fit[sizeof k->hint];
+			/* A sentence wider than the field at its size: smaller */
+			bool small = ui_text_width(fk, k->hint) > room;
+			TTF_Font *fh = small ? ui_face_at(28, false) : fk;
 
-			ui_fit_text(fk, k->hint, fit, sizeof fit, room);
+			ui_fit_text(fh, k->hint, fit, sizeof fit, room);
 			SDL_RenderSetClipRect(r, &clip);
-			ui_text(r, fk, fit, f.x + FIELD_PAD, ty, -1, ui_col(t->text_dim, 255));
+			ui_text(r, fh, fit, f.x + FIELD_PAD, small ? ui_cap_y(fh, f.y + f.h / 2) : ty, -1, ui_col(t->text_dim, 255));
 			SDL_RenderSetClipRect(r, NULL);
 		}
 
@@ -739,13 +812,24 @@ static void kb_draw(SDL_Renderer *r, kb_state *k, const char *title, unsigned no
 		 * caret goes and what the scroll is computed from. A WPA key runs to
 		 * 63 characters and will not fit; without this the text simply walks
 		 * out of the panel and the caret goes with it. */
-		memcpy(shown, k->buf, (size_t)k->cur);
-		shown[k->cur] = '\0';
-		pre = ui_text_width(fk, shown);
-		if (pre > room) shift = pre - room;
+		if (hidden) {
+			/* Dots, and the letter just typed, if it still shows: the
+			 * one part of the text that is drawn */
+			const int n = from >= 0 ? kb_right(k->buf, from) - from : 0;
 
-		memcpy(shown, k->buf, (size_t)k->len);
-		shown[k->len] = '\0';
+			if (n) memcpy(shown, k->buf + from, (size_t)n);
+			shown[n] = '\0';
+			peek_w = shown[0] ? ui_text_width(fk, shown) : 0;
+			pre = kbsecret_x(kb_letters(k->buf, k->cur), peek, peek_w);
+			text_x = kbsecret_x(peek, peek, peek_w) + DS_SECRET_GAP / 2;
+		} else {
+			memcpy(shown, k->buf, (size_t)k->cur);
+			shown[k->cur] = '\0';
+			pre = ui_text_width(fk, shown);
+			memcpy(shown, k->buf, (size_t)k->len);
+			shown[k->len] = '\0';
+		}
+		if (pre > room) shift = pre - room;
 		SDL_RenderSetClipRect(r, &clip);
 		/* The same rasterization as ui_text, with prompt-scoped storage:
 		 * a password must not remain in its process-wide text cache. */
@@ -759,13 +843,20 @@ static void kb_draw(SDL_Renderer *r, kb_state *k, const char *title, unsigned no
 				k->field_w = s ? s->w : 0;
 				k->field_h = s ? s->h : 0;
 				if (s) SDL_FreeSurface(s);
+				kbtype_wipe(k->field_text, sizeof k->field_text);
 				snprintf(k->field_text, sizeof k->field_text, "%s", shown);
 				k->field_color = ink;
 			}
 			if (k->field) {
-				SDL_Rect dst = {f.x + FIELD_PAD - shift, ty - ui_text_overhang(fk, shown),
+				SDL_Rect dst = {f.x + FIELD_PAD - shift + text_x, ty - ui_text_overhang(fk, shown),
 				                k->field_w, k->field_h};
 				SDL_RenderCopy(r, k->field, NULL, &dst);
+			}
+			for (i = 0; i < letters; i++) {
+				int x = f.x + FIELD_PAD - shift + kbsecret_x(i, peek, peek_w) + DS_SECRET_GAP / 2;
+
+				if (i == peek || x + DS_SECRET_DOT <= clip.x || x >= clip.x + clip.w) continue;
+				dot_draw(r, k, x, f.y + f.h / 2, ink);
 			}
 		}
 		SDL_RenderSetClipRect(r, NULL);
@@ -824,50 +915,66 @@ static void kb_draw(SDL_Renderer *r, kb_state *k, const char *title, unsigned no
 					SDL_SetRenderDrawColor(r, t->surface.r, t->surface.g, t->surface.b, 255);
 					SDL_RenderFillRect(r, &q);
 				}
-				if (i < KB_ROWS) grid_key(r, k, t, fk, gx, gy, i, c, sel, scale);
+				if (i < KB_ROWS) grid_key(r, k, t, gx, gy, i, c, sel, scale);
 				else action_key(r, k, t, gx, g.actions_y, c, sel, scale);
 			}
 		}
 	}
 
-	/* One quiet line, **meta** **text-dim**: the two verbs that have no key.
+	/* One quiet line, **meta** **text-dim**: the verbs that have no key, a
+	 * secret field's SELECT between the two every field has.
 	 * A has no caption - it is OK everywhere. A note (kb_note_next) leads
 	 * it, words alone in the same ink, a pair's space before the verbs:
 	 * what the name typed changes, where the title cannot say it all
 	 * (Rename on a game whose file keeps its name). The line is never
-	 * wider than the keys; a note too long for its room is cut, which the
+	 * wider than the keys but where three pairs need the panel's padding too:
+	 * its parts stand closer, with a note down to
+	 * LINE_SEP_MIN, and only a note too long for that is cut, which the
 	 * language shots report. The number pad has no cursor to walk, and its
 	 * line is MENU's alone. */
 	{
-		static const char *const kb_btn[2] = { "L1/R1", "MENU" };
-		const char *kb_lbl[2] = { T(S_KEYBOARD_CURSOR), T(S_KEYBOARD_CANCEL) };
-		const char *const *btn = k->pad ? kb_btn + 1 : kb_btn;
-		const char **lbl = k->pad ? kb_lbl + 1 : kb_lbl;
-		int n = k->pad ? 1 : 2;
-		int wd[2], total = (n - 1) * LINE_SEP, x;
+		const char *btn[3], *lbl[3];
+		int n = 0;
+		int wd[3], total = 0, sep = LINE_SEP, x;
 		int cy = g.line_cy;
 		char note[sizeof k->note];
 		int nw = 0;
 
+		if (!k->pad) { btn[n] = "L1/R1"; lbl[n++] = T(S_KEYBOARD_CURSOR); }
+		if (k->secret.on) {
+			btn[n] = "SELECT";
+			lbl[n++] = k->secret.shown ? T(S_KEYBOARD_HIDE) : T(S_KEYBOARD_SHOW);
+		}
+		btn[n] = "MENU"; lbl[n++] = T(S_KEYBOARD_CANCEL);
 		for (i = 0; i < n; i++) {
-			wd[i] = ui_button_width(btn[i], LINE_GLYPH) + ACT_GAP
+			wd[i] = ui_button_width(btn[i], DS_HINT_GLYPH) + ACT_GAP
 			        + ui_text_width(fm, lbl[i]);
 			total += wd[i];
 		}
 		if (k->note[0]) {
-			ui_fit_text(fm, k->note, note, sizeof note, KB_GRID_W - total - LINE_SEP);
+			ui_fit_text(fm, k->note, note, sizeof note, KB_GRID_W - total - n * LINE_SEP_MIN);
 			nw = ui_text_width(fm, note);
-			total += nw + LINE_SEP;
+			total += nw;
+			if (total + n * sep > KB_GRID_W) sep = (KB_GRID_W - total) / n;
+			total += sep;
+		} else if (n > 1 && total + (n - 1) * sep > KB_GRID_W) {
+			/* Three pairs, long words and keys with their names on them:
+			 * into the panel's padding before they touch */
+			int room = KB_GRID_W;
+
+			if (total + (n - 1) * LINE_SEP_MIN > room) room = panel.w - 2 * LINE_SEP_MIN;
+			sep = (room - total) / (n - 1);
 		}
+		total += (n - 1) * sep;
 		x = panel.x + (panel.w - total) / 2;
 		if (nw) {
 			ui_text(r, fm, note, x, ui_cap_y(fm, cy), -1, ui_col(t->text_dim, 255));
-			x += nw + LINE_SEP;
+			x += nw + sep;
 		}
 		for (i = 0; i < n; i++) {
-			glyph_label(r, btn[i], LINE_GLYPH, UI_BUTTON_PLAIN, lbl[i],
-			            ui_col(t->text_dim, 255), x + wd[i] / 2, cy, 0);
-			x += wd[i] + LINE_SEP;
+			glyph_label(r, btn[i], UI_BUTTON_PLAIN, lbl[i],
+			            ui_col(t->text_dim, 255), x + wd[i] / 2, cy);
+			x += wd[i] + sep;
 		}
 	}
 }
@@ -937,6 +1044,12 @@ void kb_placeholder_next(const char *text)
 	snprintf(g_hint_next, sizeof g_hint_next, "%s", text ? text : "");
 }
 
+static kb_shot_secret g_secret_shot;
+void kb_secret_shot_next(kb_shot_secret how)
+{
+	g_secret_shot = how;
+}
+
 /* kb_note_next's words and kb_placeholder_next's, taken once */
 static void note_take(kb_state *k)
 {
@@ -960,6 +1073,10 @@ static void preview(SDL_Renderer *r, const char *title, const char *text,
 	k.col = col;
 	kb_clamp(&k.row, &k.col);
 	note_take(&k);
+	kbsecret_open(&k.secret, g_secret_shot != KB_SHOT_PLAIN);
+	if (g_secret_shot == KB_SHOT_TYPED && k.len) kbsecret_typed(&k.secret, k.len - 1, now);
+	k.secret.shown = g_secret_shot == KB_SHOT_SHOWN;
+	g_secret_shot = KB_SHOT_PLAIN;
 	if (pressed) kb_pop_press(&k.pop[k.row][k.col], 0);
 	if (pose) kb_draw_pose(r, &k, title, now, *pose);
 	else kb_draw(r, &k, title, now, true);
@@ -1095,10 +1212,17 @@ void kb_capital_next(void)
 	g_capital_next = true;
 }
 
+static bool g_search_next;
+
+void kb_search_next(void)
+{
+	g_search_next = true;
+}
+
 
 /* A field's text into the prompt, the cursor at its end and the keys back on
- * the letters' lower layer: what the keyboard opens on */
-static void field_load(kb_state *k, const char *text)
+ * the letters' lower layer: what the keyboard opens on. A secret's is hidden. */
+static void field_load(kb_state *k, const char *text, bool secret)
 {
 	volatile char *p = k->buf;
 	size_t i;
@@ -1110,13 +1234,14 @@ static void field_load(kb_state *k, const char *text)
 	k->layer = 0;
 	k->row = 1;             /* open on the letters, not the digits */
 	k->col = 0;
+	kbsecret_open(&k->secret, secret);
 }
 
 kb_result kb_prompt(SDL_Renderer *r, in_state *in, const char *title,
                     char *buf, int cap, kb_panel panel, kb_idle idle,
                     void *ctx)
 {
-	kb_field f = { title, buf, cap };
+	kb_field f = { .title = title, .buf = buf, .cap = cap };
 
 	return kb_prompt_fields(r, in, &f, 1, panel, idle, ctx);
 }
@@ -1125,6 +1250,7 @@ kb_result kb_prompt_fields(SDL_Renderer *r, in_state *in, const kb_field *fields
                            int n, kb_panel panel, kb_idle idle, void *ctx)
 {
 	bool first;         /* the name's one-letter Shift, still waiting */
+	const bool search = g_search_next;
 	kb_state k;
 	kb_result result = KB_CANCEL;
 	bool done = false;
@@ -1136,13 +1262,16 @@ kb_result kb_prompt_fields(SDL_Renderer *r, in_state *in, const kb_field *fields
 	int cap = n > 0 ? fields[0].cap : 1;
 
 	memset(&k, 0, sizeof k);
-	field_load(&k, buf);
+	field_load(&k, buf, n > 0 && fields[0].secret);
 	/* A name's first letter a capital (kb_capital_next) */
 	first = g_capital_next && k.len == 0;
 	g_capital_next = false;
+	g_search_next = false;
 	note_take(&k);
+	if (fields[0].hint) snprintf(k.hint, sizeof k.hint, "%s", fields[0].hint);
 	if (first) k.layer = 1;
 	if (panel) panel(ctx, KB_PANEL_OPEN, false);
+	plat_text(true);
 
 	for (;;) {
 		unsigned now;
@@ -1170,6 +1299,21 @@ kb_result kb_prompt_fields(SDL_Renderer *r, in_state *in, const kb_field *fields
 		levels_keys(in, BOOST_HIDE);
 		if (closing) goto draw;
 
+		/* A keyboard's text (plat_text), each character where its key on
+		 * the keyboard here would put it: at the cursor, as far as the field
+		 * has room. A letter typed ends a name's first Shift, as a key does. */
+		{
+			char typed[64];
+			int i, nt = plat_text_take(typed, (int)sizeof typed);
+
+			for (i = 0; i < nt && kb_room(&k, cap); i++) {
+				ins(&k, typed[i], cap, now);
+				k.layer = kb_layer_typed(k.layer, &first, typed[i]);
+			}
+			if (nt) pressed = true;
+			kbtype_wipe(typed, sizeof typed);
+		}
+
 		/* Wrapping in both axes, and through the action row: the grid is a
 		 * torus, which is what keeps the worst case from being a trip
 		 * across ten columns. src/kbnav.c says where each press lands. Up and
@@ -1196,11 +1340,24 @@ kb_result kb_prompt_fields(SDL_Renderer *r, in_state *in, const kb_field *fields
 		 * press at a time is the thing this exists to avoid. */
 		if (in_repeat(in, IN_L1)) {
 			kb_heard(in, IN_L1, k.cur > 0);
-			if (k.cur > 0) k.cur--;
+			k.cur = kb_left(k.buf, k.cur);
+			kbsecret_moved(&k.secret);
 		}
 		if (in_repeat(in, IN_R1)) {
 			kb_heard(in, IN_R1, k.cur < k.len);
-			if (k.cur < k.len) k.cur++;
+			k.cur = kb_right(k.buf, k.cur);
+			kbsecret_moved(&k.secret);
+		}
+
+		/* A secret in clear, or in dots again */
+		{
+			bool others = false;
+
+			for (b = 0; b < IN_COUNT; b++)
+				if (b != IN_SELECT && b != IN_LEFT && b != IN_RIGHT && b != IN_UP && b != IN_DOWN &&
+				    (in->pressed[b] || in->down[b])) others = true;
+			if (kbsecret_select(&k.secret, in->pressed[IN_SELECT], in->down[IN_SELECT], others))
+				uisound_play(DS_SOUND_ACCEPT);
 		}
 
 		/* A types the key it is on, and on an action key does what that
@@ -1227,13 +1384,17 @@ kb_result kb_prompt_fields(SDL_Renderer *r, in_state *in, const kb_field *fields
 			{
 				char c = LAYER[k.layer][k.row * KB_COLS + k.col];
 
-				ins(&k, c, cap);
+				ins(&k, c, cap, now);
 				k.layer = kb_layer_typed(k.layer, &first, c);
 			}
 		}
 		/* Repeating, so holding it clears a field instead of asking for
-		 * thirty presses. */
-		if (in_repeat(in, IN_BACK)) {
+		 * thirty presses. On a search, a press with nothing left to delete
+		 * closes it as START would. */
+		if (kb_back_closes(search, k.len, in->pressed[IN_BACK])) {
+			uisound_play(DS_SOUND_BACK);
+			done = true;
+		} else if (in_repeat(in, IN_BACK)) {
 			kb_delete_sound(in, IN_BACK, &k);
 			act(&k, KB_ACT_DELETE, cap, now);
 		}
@@ -1260,8 +1421,9 @@ kb_result kb_prompt_fields(SDL_Renderer *r, in_state *in, const kb_field *fields
 			title = fields[at].title;
 			buf = fields[at].buf;
 			cap = fields[at].cap;
-			field_load(&k, buf);
-			k.note[0] = k.hint[0] = '\0';   /* the first field's words */
+			field_load(&k, buf, fields[at].secret);
+			k.note[0] = '\0';   /* the first field's words */
+			snprintf(k.hint, sizeof k.hint, "%s", fields[at].hint ? fields[at].hint : "");
 			first = false;
 			done = false;
 		}
@@ -1279,6 +1441,25 @@ kb_result kb_prompt_fields(SDL_Renderer *r, in_state *in, const kb_field *fields
 		}
 draw:
 		if (panel) pose = panel(ctx, KB_PANEL_FRAME, pressed);
+#ifdef ZYPEROS_DESK
+		/* tools/desk's `state`: the keyboard's title, the key under the focus
+		 * (ten a row) as its row, and what is typed so far, a secret's as
+		 * stars: `state` is printed and kept; after the page under it is
+		 * drawn, which says its own (src/music_screen.c), and until the
+		 * keyboard is gone: a press before that only cuts its leave */
+		{
+			char said[sizeof k.buf];
+
+			snprintf(said, sizeof said, "%s", k.secret.on ? "" : k.buf);
+			if (k.secret.on) {
+				const int n = kb_letters(k.buf, k.len);
+
+				memset(said, '*', (size_t)n);
+				said[n] = '\0';
+			}
+			desk_note_focus(title, k.row * KB_COLS + k.col, said);
+		}
+#endif
 		if (closing && !pose.moving) goto out;
 		kb_draw_pose(r, &k, title, plat_now_ms(), pose);
 		plat_draw_osd(r);
@@ -1286,6 +1467,7 @@ draw:
 		ui_frame_rest(8);
 	}
 out:
+	plat_text(false);
 	if (result == KB_ACCEPT) snprintf(buf, (size_t)cap, "%s", k.buf);
 	kb_clear(&k);
 	if (panel) panel(ctx, KB_PANEL_FINISH, false);
@@ -1344,6 +1526,7 @@ kb_result kb_prompt_digits(SDL_Renderer *r, in_state *in, const char *title,
 	k.col = KP_OPEN_COL;
 	note_take(&k);
 	if (panel) panel(ctx, KB_PANEL_OPEN, false);
+	plat_text(true);
 
 	for (;;) {
 		unsigned now;
@@ -1369,6 +1552,23 @@ kb_result kb_prompt_digits(SDL_Renderer *r, in_state *in, const char *title,
 			if (in->pressed[b]) { pressed = true; break; }
 		levels_keys(in, BOOST_HIDE);
 		if (closing) goto draw;
+
+		/* A keyboard's digits (plat_text), each typed as its key on the pad
+		 * types it; the rest of its text is no digit, and nothing here */
+		{
+			char typed[64];
+			int i, nt = plat_text_take(typed, (int)sizeof typed);
+
+			for (i = 0; i < nt; i++) {
+				if (typed[i] < '0' || typed[i] > '9') continue;
+				if (!kp_room(k.len, cap, k.places)) break;
+				k.buf[k.len++] = typed[i];
+				k.buf[k.len] = '\0';
+				k.cur = k.len;
+			}
+			if (nt) pressed = true;
+			kbtype_wipe(typed, sizeof typed);
+		}
 
 		/* Round at every edge, as a list goes (src/kbnav.c), at the one pace
 		 * of a grid (in_repeat_even) */
@@ -1424,17 +1624,18 @@ kb_result kb_prompt_digits(SDL_Renderer *r, in_state *in, const char *title,
 			pressed = false; /* This press starts the leave; the next cuts it. */
 		}
 draw:
+		if (panel) pose = panel(ctx, KB_PANEL_FRAME, pressed);
 #ifdef ZYPEROS_DESK
 		/* tools/desk's `state`: the pad's title, and the key under the
-		 * focus as its row, a digit or delete's and done's word */
+		 * focus as its row, a digit or delete's and done's word; after the
+		 * page under it, as the keyboard's */
 		{
 			char key[2] = { kp_key(k.row, k.col, &act), '\0' };
 
 			desk_note_focus(title, k.row * KP_COLS + k.col,
-			                key[0] ? key : kb_action_label(act, 0));
+			                key[0] ? key : act == KB_ACT_DELETE ? "Delete" : kb_action_label(act, 0));
 		}
 #endif
-		if (panel) pose = panel(ctx, KB_PANEL_FRAME, pressed);
 		if (closing && !pose.moving) goto out;
 		kb_draw_pose(r, &k, title, plat_now_ms(), pose);
 		plat_draw_osd(r);
@@ -1442,6 +1643,7 @@ draw:
 		ui_frame_rest(8);
 	}
 out:
+	plat_text(false);
 	if (result == KB_ACCEPT) snprintf(buf, (size_t)cap, "%s", k.buf);
 	kb_clear(&k);
 	if (panel) panel(ctx, KB_PANEL_FINISH, false);

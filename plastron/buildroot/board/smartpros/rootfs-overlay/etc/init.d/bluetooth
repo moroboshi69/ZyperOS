@@ -23,6 +23,13 @@
 M=/usr/lib/smartpros
 FW=/lib/firmware/aic8800d80
 RUN=/var/run
+# One at a time, whoever asks: ZyperOS's start at boot, its Bluetooth page.
+# The second waits for the first, then finds everything running. Held until
+# this script and what it waits for end, however they end. In it, for the
+# launcher (src/btjob.h): start or stop and the uptime it began at, and after
+# a start that failed, failed. Descriptor 8, closed (8>&-) for the
+# daemons, which outlive this script and would keep it.
+LOCK=$RUN/bluetooth.lock
 STATE=/var/lib/state
 BTPLAYER=/mnt/SDCARD/ZyperOS/btplayer
 # The adapter's address, kept (see address below)
@@ -56,7 +63,7 @@ daemon() {
 	n=$1
 	shift
 	running $RUN/$n.pid && return 0
-	"$@" > /dev/null 2>&1 &
+	"$@" > /dev/null 2>&1 8>&- &
 	echo $! > $RUN/$n.pid
 }
 
@@ -164,7 +171,7 @@ start() {
 	# pause, next and previous for MP4 (they arrive as keys on its AVRCP
 	# keyboard, which nothing else reads), and its own volume. After
 	# bluetoothd, whose restart forgets the player it registers
-	[ -x $BTPLAYER ] && daemon btplayer $BTPLAYER
+	if [ -x $BTPLAYER ]; then daemon btplayer $BTPLAYER; fi
 }
 
 stop() {
@@ -178,9 +185,23 @@ stop() {
 	stopd syslogd
 }
 
+lock() {
+	exec 8>> "$LOCK"
+	flock 8
+	read -r up _ < /proc/uptime
+	echo "$1 ${up%.*}" > "$LOCK"
+}
+
+# A start's end, its exit status as it was
+ended() {
+	set -- $?
+	[ $1 = 0 ] && [ -d /sys/class/bluetooth/hci0 ] || echo failed > "$LOCK"
+	return $1
+}
+
 case "$1" in
-	start) start ;;
-	stop) stop ;;
-	restart) stop; start ;;
+	start) lock start; start; ended ;;
+	stop) lock stop; stop ;;
+	restart) lock start; stop; start; ended ;;
 	*) echo "usage: $0 start|stop|restart" >&2; exit 1 ;;
 esac

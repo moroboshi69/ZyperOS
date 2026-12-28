@@ -16,6 +16,7 @@
  * directory of its own.
  */
 #include "../src/config.h"
+#include "../src/library.h"      /* LIB_SIBS, LIB_SHELF_FOLDERS: the header alone */
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -69,7 +70,7 @@ static void es_names_check(void)
 {
 	static systems_cfg c;
 	char names[512][CFG_STR], one[CFG_STR];
-	int n = 0, i, k, j, lines = 0, tags = 0, dup = 0, own = 0, cut = 0;
+	int n = 0, i, k, j, lines = 0, tags = 0, dup = 0, own = 0, cut = 0, most = 0;
 	FILE *f;
 	char line[1024];
 
@@ -86,7 +87,12 @@ static void es_names_check(void)
 				}
 			snprintf(names[n++], sizeof names[0], "%s", one);
 		}
+		if (k > most) most = k;
 	}
+	/* A shelf shows them all: a name past the room would be left out, its
+	 * games with it (src/library.h, "The folders of one shelf") */
+	ck(most <= LIB_SIBS, "no shelf has more ES names than it can read");
+	ck(c.count + n <= LIB_SHELF_FOLDERS, "and every folder of every shelf has its room");
 	ck(n > 60, "the shipped shelves have their ES names");
 	ck(!dup, "an ES name belongs to one shelf");
 	ck(!own, "no ES name is a shelf's own folder in other capitals");
@@ -262,7 +268,11 @@ int main(void)
 	      "es|NAM|famicom, fds\n"
 	      "sys|Two|two|run:Emulators/Two/Two.sh,core|TWO|T.png|C4443A|gb\n"
 	      "brings|TWO|run:Emulators/Two/Two.sh|Bios/Two/a,Bios/Two/b\n"
-	      "brings|NAM|run:Emulators/None/None.sh|Bios/x\n", f);
+	      "brings|NAM|run:Emulators/None/None.sh|Bios/x\n"
+	      "takes|TWO|run:Emulators/Two/Two.sh|gb, gbc\n"
+	      "takes|TWO|run:Emulators/Two/Two.sh|zip\n"
+	      "takes|TWO|elsewhere|gb\n"
+	      "takes|NAM|core|nes\n", f);
 	fclose(f);
 
 	printf("reading:\n");
@@ -334,6 +344,25 @@ int main(void)
 		   "and the core field keeps its two cores");
 		s = find(&c, "Named");
 		ck(s && !s->brings_core[0] && !s->brings[0], "a brings line for a core the shelf lacks is none");
+
+		s = find(&c, "Two");
+		ck(s && s->ntakes == 1 && cfg_has_takes(s), "takes| gives a core of the shelf what it opens, once");
+		ck(s && cfg_core_takes(s, "run:Emulators/Two/Two.sh", "gb") &&
+		   cfg_core_takes(s, "run:Emulators/Two/Two.sh", "GBC"),
+		   "a kind on its list, in any case, the spaces after a comma dropped");
+		ck(s && !cfg_core_takes(s, "run:Emulators/Two/Two.sh", "zip") &&
+		   !cfg_core_takes(s, "run:Emulators/Two/Two.sh", "g"),
+		   "not one off it (the second line for the same core changes nothing), nor a part of one");
+		ck(s && cfg_core_takes(s, "core", "zip") && cfg_core_takes(s, "elsewhere", "zip"),
+		   "a core with no line takes every kind, and so does a line for a core the shelf lacks");
+		ck(s && cfg_core_takes(s, "run:Emulators/Two/Two.sh", "") &&
+		   cfg_core_takes(s, "run:Emulators/Two/Two.sh", NULL),
+		   "a kind not known is no kind a line can refuse");
+		s = find(&c, "Named");
+		ck(s && s->ntakes == 1 && !cfg_core_takes(s, "core", "fds") && cfg_core_takes(s, "core", "nes"),
+		   "a shelf of one core keeps its line: its games are its core's kinds alone");
+		s = find(&c, "Black");
+		ck(s && !s->ntakes && !cfg_has_takes(s), "a shelf with no takes line has none");
 		s = find(&c, "Black");
 		ck(s && !s->pace[0], "and a word that is neither smooth nor exact is no line: no Timing row");
 		s = find(&c, "Named");
@@ -375,6 +404,27 @@ int main(void)
 		ck(!strcmp(keys, "screens=2\tframeskip=late"), "and two screens send it once, after screens=2");
 		cfg_run_keys(find(&c, "Lower"), false, NULL, keys, (int)sizeof keys);
 		ck(!strcmp(keys, "controller=517\tpace=smooth"), "a system without the line sends none");
+	}
+
+	/* map2|: the two-stick handhelds' map, theirs alone, wherever the line
+	 * is; a system without one keeps its map| */
+	printf("the map with two sticks:\n");
+	{
+		char n64[96];
+
+		ck(cfg_load_systems("config/systems.cfg", &c), "config/systems.cfg loads");
+		s = find(&c, "Doom");
+		ck(s && !strcmp(s->map, "b:x,x:b"), "without them Doom has its map line");
+		s = find(&c, "Nintendo 64");
+		snprintf(n64, sizeof n64, "%s", s ? s->map : "");
+		cfg_two_sticks_set(true);
+		ck(cfg_load_systems("config/systems.cfg", &c), "and again, with two sticks");
+		s = find(&c, "Doom");
+		ck(s && !strcmp(s->map, "b:x,x:b,r1:x,l1:a"), "with them R1 fires and L1 uses");
+		ck(s && s->map_two && !strcmp(s->map_one, "b:x,x:b"), "and its map line is kept beside it");
+		s = find(&c, "Nintendo 64");
+		ck(s && n64[0] && !strcmp(s->map, n64), "a system with no map2 line keeps its map");
+		cfg_two_sticks_set(false);
 	}
 
 	printf("EmulationStation's folder names:\n");

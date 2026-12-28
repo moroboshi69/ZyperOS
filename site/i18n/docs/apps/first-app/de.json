@@ -1,0 +1,17 @@
+{
+ "You need": "Du brauchst",
+ "A Mac or a Linux computer": "Einen Mac oder einen Linux-Computer",
+ "A handheld": "Ein Handheld",
+ "Install the tools": "Die Werkzeuge installieren",
+ "Check it": "Prüfen",
+ "Terminal, on a Mac": "Terminal, auf einem Mac",
+ "Terminal, on Debian or Ubuntu": "Terminal, unter Debian oder Ubuntu",
+ "Terminal": "Terminal",
+ "<span>It prints</span>": "<span>Ausgabe</span>",
+ "The arrow keys": "Die Pfeiltasten",
+ "The d-pad": "Das Steuerkreuz",
+ "<kbd>X</kbd> and <kbd>Z</kbd>": "<kbd>X</kbd> und <kbd>Z</kbd>",
+ "<kbd class=\"key round\">A</kbd> and <kbd class=\"key round\">B</kbd>": "<kbd class=\"key round\">A</kbd> und <kbd class=\"key round\">B</kbd>",
+ "<kbd>S</kbd> and <kbd>A</kbd>": "<kbd>S</kbd> und <kbd>A</kbd>",
+ "<kbd class=\"key round\">X</kbd> and <kbd class=\"key round\">Y</kbd>": "<kbd class=\"key round\">X</kbd> und <kbd class=\"key round\">Y</kbd>"
+}

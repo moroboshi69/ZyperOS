@@ -44,7 +44,7 @@ run() {
 	ZYPEROS_HEADLESS=1 SDL_VIDEODRIVER=dummy SDL_RENDER_DRIVER=software \
 	ZYPEROS_ROOT="$D/root" ZYPEROS_CARD="$D" ZYPEROS_ROMS="$D/Roms" \
 	ZYPEROS_USERDATA="$D/userdata" ZYPEROS_SHARED="$D/shared" ZYPEROS_WEB="$D" \
-	ZYPEROS_FONT=res/fonts/menu.ttf "$BIN" "$@"
+	ZYPEROS_FONT=design/fonts/menu.ttf "$BIN" "$@"
 }
 
 fails=0
@@ -134,7 +134,7 @@ fi
 
 echo "Game Language on the DS shelf's MENU, in every language, and Left, Right and A round it"
 run --set ds_language=auto >/dev/null 2>&1
-for lang in en zh-Hans es pt-BR fr de ja it vi ko; do
+for lang in en zh-Hans es pt-BR fr de ja it vi ko ru; do
 	run --set "language=$lang" >/dev/null 2>&1
 	run --shot "$D/menu-$lang.png" --theme light --screen games --menu "Game Language" >"$D/one.log" 2>&1
 	st=$?

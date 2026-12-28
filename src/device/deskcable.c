@@ -144,3 +144,7 @@ void deskcable_reconnect(void)
 	setup();
 	gadget_fresh();
 }
+
+bool deskcable_no_radio(void) { return file_is("radio", "none"); }
+
+bool deskcable_own_addr(void) { return !file_is("own", "0"); }

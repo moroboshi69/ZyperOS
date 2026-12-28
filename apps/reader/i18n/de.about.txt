@@ -1,0 +1,9 @@
+Books macht deinen Handheld zum Taschenbuch.
+
+Lege deine Bücher in den Ordner Books auf der Karte, und sie stehen mit ihren Umschlägen im Regal. Es öffnet EPUB- und FB2-Bücher und auch Text- und HTML-Dateien. Vier Klassiker sind dabei, jeder in seiner Sprache: Alice's Adventures in Wonderland, The Adventures of Sherlock Holmes, Dom Casmurro und Don Quijote.
+
+Es merkt sich deine Seite in jedem Buch. Schließ es, spiel eine Runde, schalte den Handheld aus: Das Buch öffnet sich dort, wo du aufgehört hast. Lesezeichen merken sich die Seiten, die du wiederfinden willst.
+
+Die Seite ist so, wie du sie willst: die Größe des Textes, die Schrift, der Zeilenabstand, die Ränder und eine helle oder dunkle Seite. L1 und R1 blättern, L2 und R2 gehen zum nächsten Kapitel. Details (X) hat die Texteinstellungen, den Inhalt, die Suche und die Lesezeichen. Anmerkungen und Bilder öffnen sich auf der Seite.
+
+Was es nicht tut: Es hat keinen Laden und lädt nichts herunter. Es öffnet keine Bücher mit DRM, keine PDF-Dateien, keine Comics und keine Hörbücher. Bücher auf Arabisch, Hebräisch oder Hindi kann es noch nicht anzeigen.

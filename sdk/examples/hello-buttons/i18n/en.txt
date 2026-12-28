@@ -1,0 +1,10 @@
+# Hello Buttons' words in English: what every other language falls back to.
+presses = Presses
+count = Count
+reset = Reset
+reset.heading = Reset Count
+reset.words = Set the count of presses back to 0? This cannot be undone.
+cancel = Cancel
+name.heading = Your Name
+hello = Hello
+saved = Name saved

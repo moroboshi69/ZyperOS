@@ -50,6 +50,38 @@ void ds_more(SDL_Renderer *r, float cx, float top, bool up, SDL_Color c)
 	ui_fit_mark(&(SDL_Rect){ (int)(cx - hw), (int)top, DS_MORE_W, DS_MORE_H });
 }
 
+void ds_side_mark(SDL_Renderer *r, float x, float cy, bool left, SDL_Color c)
+{
+	const float hh = DS_MORE_W / 2.0f, base = left ? x + DS_MORE_H : x - DS_MORE_H;
+	SDL_Vertex v[3] = {
+		{ { base, cy - hh }, c, { 0, 0 } },
+		{ { base, cy + hh }, c, { 0, 0 } },
+		{ { x, cy }, c, { 0, 0 } },
+	};
+
+	SDL_RenderGeometry(r, NULL, v, 3, NULL, 0);
+	ui_fit_mark(&(SDL_Rect){ (int)(left ? x : base), (int)(cy - hh), DS_MORE_H, DS_MORE_W });
+}
+
+#define WAIT_MS 300   /* the brightest moves on this often */
+
+int ds_wait_dots_w(bool small)
+{
+	return small ? 3 * DS_WAIT_DOT_SMALL + 2 * DS_WAIT_DOT_SMALL_GAP : 3 * DS_WAIT_DOT + 2 * DS_WAIT_DOT_GAP;
+}
+
+void ds_wait_dots(SDL_Renderer *r, int x, int cy, bool small, unsigned now, Uint8 al)
+{
+	static const float A[3] = { 1.0f, 0.6f, 0.3f };
+	const int d = small ? DS_WAIT_DOT_SMALL : DS_WAIT_DOT, gap = small ? DS_WAIT_DOT_SMALL_GAP : DS_WAIT_DOT_GAP;
+	const int step = (int)(now / WAIT_MS % 3);
+	int i;
+
+	for (i = 0; i < 3; i++)
+		ui_round_rect(r, &(SDL_Rect){ x + i * (d + gap), cy - d / 2, d, d }, d / 2,
+		              ui_col(theme()->accent_ink, (Uint8)(al * A[(i - step + 3) % 3] + 0.5f)));
+}
+
 void ds_bar_in(SDL_Renderer *r, const SDL_Rect *track, int fill, SDL_Color track_c, SDL_Color fill_c)
 {
 	ui_round_rect(r, track, track->h / 2, track_c);

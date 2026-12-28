@@ -55,6 +55,32 @@ int main(void)
 	su_status_parse("", &v.st);
 	CHECK(v.st.state == SU_IDLE, "no status file is idle");
 
+	/* The system's ZyperOS with no room on the card (plastron's
+	 * zyperos.init): what it needs and what is free, until there is room */
+	v = base("state uptodate\nversion 0.1.0\ntime 1793900000\n");
+	su_room_parse("0.2.0 400000 1024\n", &v);
+	v.card_free = 230000000ull;
+	su_page_build(&v, &pg);
+	CHECK(su_no_room(&v) && !strcmp(pg.from, "0.1.0") && !strcmp(pg.to, "0.2.0") && strstr(pg.warn, "410") &&
+	      strstr(pg.warn, "230") && is(&pg, "A", "Restart Now", SUA_RESTART) && is(&pg, "B", "Back", SUA_BACK),
+	      "no room for the system's ZyperOS: said, with Restart Now");
+	v.card_free = 500000000ull;
+	su_page_build(&v, &pg);
+	CHECK(!pg.warn[0] && pg.line[0], "room made: it goes in at the next start");
+	snprintf(v.installed, sizeof v.installed, "0.2.0");
+	CHECK(!su_no_room(&v), "in, it is no news any more");
+	v = base("state available\nversion 0.3.0\ndownload 14200000\n");
+	su_room_parse("0.2.0 400000 1024", &v);
+	CHECK(!su_no_room(&v), "a newer release found comes before it");
+	v = base("state rollback\nversion 0.0.9\n");
+	su_room_parse("0.2.0 400000 1024", &v);
+	CHECK(!su_no_room(&v), "and a step back asked for");
+	v = base("state idle\n");
+	su_room_parse("", &v);
+	CHECK(!su_no_room(&v), "no file, no news");
+	su_room_parse("0.2.0", &v);
+	CHECK(!su_no_room(&v), "half a file, no news");
+
 	/* Sizes as the mock writes them */
 	su_size(14200000, buf, sizeof buf); CHECK(!strcmp(buf, "14 MB"), "14 MB");
 	su_size(6100000, buf, sizeof buf);  CHECK(!strcmp(buf, "6.1 MB"), "6.1 MB");
@@ -203,7 +229,23 @@ int main(void)
 	CHECK(pg.warn[0] && is(&pg, "A", "Try Again", SUA_CHECK), "could not look: why, and A Try Again looks");
 	v = base("state error\nversion 0.2.0\ndownload 14200000\n");
 	su_page_build(&v, &pg);
-	CHECK(pg.warn[0] && is(&pg, "A", "Try Again", SUA_DOWNLOAD), "download failed: why, and A Try Again downloads");
+	CHECK(!strcmp(pg.warn, "The download did not finish. Check the Wi-Fi and try again.") &&
+	      is(&pg, "A", "Try Again", SUA_DOWNLOAD), "download failed: why, and A Try Again downloads");
+	v = base("state error\nversion 0.2.0\ndownload 14200000\nnot-installed failed\n");
+	su_page_build(&v, &pg);
+	CHECK(!strcmp(pg.warn, "The update was not installed. If this happens again, use Report a Bug.") &&
+	      is(&pg, "A", "Try Again", SUA_DOWNLOAD),
+	      "downloaded and not installed: says that and the way out, not the Wi-Fi's line");
+	v = base("state error\nversion 0.3.0-rc.1\ndownload 14200000\nnot-installed test\n");
+	su_page_build(&v, &pg);
+	CHECK(!strcmp(pg.warn, "This is a test version. Choose the Test channel to install it.") &&
+	      is(&pg, "A", "Try Again", SUA_DOWNLOAD), "a test build refused on Stable: its own line");
+	v = base("state error\nversion 0.0.9\nkind system\nother 0.0.9\nrollback-folder back\nnot-installed back\n");
+	snprintf(v.prev, sizeof v.prev, "0.0.9");
+	su_page_build(&v, &pg);
+	CHECK(!strcmp(pg.warn, "Roll Back did not work. If this happens again, use Report a Bug.") &&
+	      is(&pg, "A", "Look Again", SUA_CHECK) && is(&pg, "Y", "Roll Back to 0.0.9", SUA_ROLLBACK),
+	      "a Roll Back that failed: says that, Y goes again, and nothing offers a download");
 	v = base("state space\nversion 0.2.0\ndownload 14200000\n");
 	su_page_build(&v, &pg);
 	CHECK(!strcmp(pg.warn, "The card is too full for the update. Make room on it, then try again.") &&
@@ -489,6 +531,11 @@ int main(void)
 		CHECK(su_auto_step(&au, &v, 1000, T0) == SU_AUTO_RESUME,
 		      "auto: cut, from the card over a phone's link: goes on, nothing comes over it");
 	}
+
+	CHECK(su_start_once("root=/dev/mmcblk0p2 zyperos.slot=a zyperos.trial=0 zytheme=- zyperos.once=1 zycharge=0\n") &&
+	      su_start_once("zyperos.once=1") && !su_start_once("zyperos.slot=a zyperos.trial=0\n") &&
+	      !su_start_once("zyperos.once=10") && !su_start_once("xzyperos.once=1 zyperos.once=0") && !su_start_once(""),
+	      "a start on the other slot for one time, by the kernel's line");
 
 	if (fails) { printf("check-sysupdate: %d failed\n", fails); return 1; }
 	printf("check-sysupdate: all passed\n");

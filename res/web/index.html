@@ -10,7 +10,7 @@
 <meta name="color-scheme" content="light dark">
 <title></title>
 <!-- Zyper's head alone, in a square: the lockup is nearly four times as wide
-     as it is tall and would be a smudge at 16px. tools/genzyper.py writes it. -->
+     as it is tall and would be a smudge at 16px. design/tools/genzyper.py writes it. -->
 <link rel="icon" type="image/svg+xml" href="/web/icon.svg">
 <link rel="stylesheet" href="/web/app.css">
 </head>
@@ -110,6 +110,19 @@
     </header>
     <nav id="chips" class="chips" data-t-aria="side.folders"></nav>
 
+    <!-- Report a Bug's logs, saved on the card while the handheld had no way
+         out: sent to the Board through this computer, which then opens the
+         form the handheld's code opens, with them (app.js, "Report a Bug"). -->
+    <section id="report" class="set report" hidden aria-live="polite">
+      <h2 data-t="report.head"></h2>
+      <p id="reportmsg"></p>
+      <div id="reportbar" class="bar" hidden><span id="reportfill"></span></div>
+      <div id="reportacts" class="acts">
+        <button id="reportgo" type="button" class="btn pri" data-t="report.send"></button>
+        <a id="reportdl" class="btn quiet" href="/api/report/pack" download data-t="report.download"></a>
+      </div>
+      <p id="reportopen" hidden><a id="reportlink" class="link" target="_blank" rel="noopener" data-t="report.open"></a></p>
+    </section>
     <section id="tidypanel" class="tidy" hidden>
       <h2 id="tidyhead"></h2>
       <ul id="tidylist"></ul>
@@ -118,6 +131,19 @@
         <button id="tidygo" type="button" class="btn pri" data-t="tidy.rename_all"></button>
       </div>
     </section>
+    <!-- Album: the screenshots, OpenBOR's and Pictures', by day; a tap picks,
+         and the bar downloads what is picked (app.js, "Album"). -->
+    <div id="albumpage" class="album" hidden>
+      <p id="albumnote" class="empty" role="status" hidden></p>
+      <div id="albumdays"></div>
+    </div>
+    <!-- Borders: the picture around each system's games, on its screen; one is
+         put in by a tap or a drop (app.js, "Borders"). Its id, as Album's, is
+         not its place in the address, or the browser would scroll to it. -->
+    <div id="borderpage" class="borders" hidden>
+      <p id="bordernote" class="lead"></p>
+      <ul id="borderlist"></ul>
+    </div>
     <ul id="list" class="list"></ul>
     <p id="empty" class="empty" hidden data-t="list.empty"></p>
     <!-- The second card's place: under its list, that its folders are the
@@ -175,6 +201,12 @@
     <!-- The rows picked (app.js, "picking"): how many, and what goes for all
          of them at once. Up while any is picked: held to the foot of the window on a computer,
          over Upload on a phone. -->
+    <div id="albumbar" class="selbar" role="toolbar" hidden>
+      <button id="albumclear" type="button" class="iconbtn i i-x" data-t-aria="sel.clear"></button>
+      <span id="albumcount" class="count" aria-live="polite"></span>
+      <button id="albumall" type="button" class="btn quiet" data-t="sel.all"></button>
+      <button id="albumget" type="button" class="btn pri i i-down" data-t="album.download"></button>
+    </div>
     <div id="selbar" class="selbar" role="toolbar" hidden>
       <button id="selclear" type="button" class="iconbtn i i-x" data-t-aria="sel.clear"></button>
       <span id="selcount" class="count" aria-live="polite"></span>
@@ -185,6 +217,7 @@
   </main>
 
   <input id="picker" type="file" multiple hidden>
+  <input id="borderpicker" type="file" accept="image/png,.png" hidden>
   <input id="folderpicker" type="file" webkitdirectory multiple hidden>
   <!-- A phone's Upload, under the thumb, and its uploads, folded to a line. -->
   <label id="fab" class="fab i i-up" for="picker" tabindex="0" data-t="tool.upload"></label>

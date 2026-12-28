@@ -1,5 +1,6 @@
 package com.zyperos.installer.core;
 
+import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertThrows;
@@ -7,6 +8,8 @@ import static org.junit.Assert.assertThrows;
 import java.io.File;
 import java.io.RandomAccessFile;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
 import org.junit.Test;
 
 /** The board's lines and the carried handheld's line, into a boot partition and read back, as r36s.rs and carried.rs */
@@ -48,6 +51,149 @@ public class BootLinesTest {
         }
     }
 
+    /** The lines of r36s-boot.txt a pick sets, as the desktop installer's table writes them */
+    private static String linesOf(String text) {
+        StringBuilder out = new StringBuilder();
+        for (String key : new String[]{"zy_panel", "zy_clone", "zy_handheld", "zy_board", "zy_light", "zy_board_id"}) {
+            String v = R36sBoot.valueIn(text, key);
+            if (v != null) out.append(' ').append(key).append('=').append(v);
+        }
+        return out.toString();
+    }
+
+    /**
+     * Each pick on the Board step puts the lines in the card that the desktop installer puts there:
+     * its testdata/r36s/lines.txt, a row per board and one more with the motor where it fits, which
+     * the desktop's own tests hold it to (r36s.rs, every_pick_writes_the_lines_the_android_app_writes)
+     */
+    @Test
+    public void everyPickWritesTheLinesTheDesktopWrites() throws Exception {
+        InstallerData.R36s r = Repo.data().r36s;
+        List<String> overlays = new ArrayList<>();
+        for (String p : r.panels) overlays.add("panel-" + p + ".dtbo");
+        for (String c : r.clones) overlays.add("clone-" + c + ".dtbo");
+        for (String p : r.boardParts) overlays.add("board-" + p + ".dtbo");
+        for (String l : r.lights) overlays.add("light-" + l + ".dtbo");
+        List<String> desktop = new ArrayList<>();
+        for (String l : Repo.text("installer/src-tauri/testdata/r36s/lines.txt").split("\\r?\\n")) {
+            if (!l.startsWith("#")) desktop.add(l);
+        }
+        List<String> android = new ArrayList<>();
+        // One partition for every pick, so each also takes out the lines of the one before it
+        try (RandomAccessFile f = new RandomAccessFile(r36s(overlays.toArray(new String[0])), "rw")) {
+            BootFat fat = BootFat.open(f, BootFatTest.PART_AT);
+            byte[] built = fat.read("r36s-boot.txt");
+            for (InstallerData.Board b : r.boards) {
+                if (b.value() == null) {
+                    // Not sure alone is never written: the card keeps the image's file
+                    fat.put("", "r36s-boot.txt", built);
+                } else {
+                    BootLines.board(fat, r, b);
+                    BootLines.checkBoard(fat, r, b);
+                }
+                android.add(b.id + linesOf(read(fat, "r36s-boot.txt")));
+                if (!b.motorFits()) continue;
+                InstallerData.Board motor = b.withMotor(r.motor);
+                BootLines.board(fat, r, motor);
+                BootLines.checkBoard(fat, r, motor);
+                android.add(b.id + "+motor" + linesOf(read(fat, "r36s-boot.txt")));
+            }
+        }
+        assertEquals(String.join("\n", desktop), String.join("\n", android));
+    }
+
+    /** A board whose light's colour is known: its zy_light= line, only where the image has its overlay */
+    @Test
+    public void writesTheLightsColourOfABoardThatHasOneAndReadsItBack() throws Exception {
+        InstallerData.R36s r = Repo.data().r36s;
+        assertEquals("green", r.board("v21").light);
+        assertNull("its tree says blue, a unit of it is green", r.board("v30").light);
+        assertNull("its tree says blue, no unit has shown it", r.board("v22-2534").light);
+        assertNull(r.board("v22").light);
+        File img = r36s("panel-4v22.dtbo", "light-green.dtbo", "light-blue.dtbo");
+        try (RandomAccessFile f = new RandomAccessFile(img, "rw")) {
+            BootFat fat = BootFat.open(f, BootFatTest.PART_AT);
+            BootLines.board(fat, r, r.board("v21"));
+            fat.flush();
+            BootLines.checkBoard(fat, r, r.board("v21"));
+            assertEquals("green", R36sBoot.lightIn(read(fat, "r36s-boot.txt")));
+            // A board whose colour is not known: the line goes
+            BootLines.board(fat, r, r.board("v22"));
+            fat.flush();
+            BootLines.checkBoard(fat, r, r.board("v22"));
+            assertNull(R36sBoot.lightIn(read(fat, "r36s-boot.txt")));
+            assertThrows(CoreException.class, () -> BootLines.checkBoard(fat, r, r.board("v21")));
+        }
+        // An image from before the lights' overlays: no line, and it installs
+        File old = r36s("panel-4v22.dtbo");
+        try (RandomAccessFile f = new RandomAccessFile(old, "rw")) {
+            BootFat fat = BootFat.open(f, BootFatTest.PART_AT);
+            BootLines.board(fat, r, r.board("v21"));
+            fat.flush();
+            BootLines.checkBoard(fat, r, r.board("v21"));
+            assertNull(R36sBoot.lightIn(read(fat, "r36s-boot.txt")));
+        }
+    }
+
+    @Test
+    public void writesTheR45hV22BoardAndRequiresBothOverlays() throws Exception {
+        InstallerData.R36s r = Repo.data().r36s;
+        File img = r36s("panel-r45hv22.dtbo", "board-r45hv22.dtbo");
+        try (RandomAccessFile f = new RandomAccessFile(img, "rw")) {
+            BootFat fat = BootFat.open(f, BootFatTest.PART_AT);
+            BootLines.board(fat, r, r.board("hl-r45h-v22"));
+            fat.flush();
+            BootLines.checkBoard(fat, r, r.board("hl-r45h-v22"));
+            String text = read(fat, "r36s-boot.txt");
+            assertEquals("r45hv22", R36sBoot.panelIn(text));
+            assertEquals("r36hpromax", R36sBoot.handheldIn(text));
+            assertEquals("r45hv22", R36sBoot.partsIn(text));
+            for (String id : new String[]{null, "hl-r45h-v22"}) {
+                // An update's image: its own file, with no board's line
+                fat.put("", "r36s-boot.txt", Repo.bytes("plastron/buildroot/board/r36s/r36s-boot.txt"));
+                R36sBoot.CardLines card = new R36sBoot.CardLines("r45hv22", null, "r36hpromax", "r45hv22", null, id);
+                BootLines.keepBoard(fat, r, card);
+                fat.flush();
+                BootLines.checkKeptBoard(fat, r, card);
+                assertEquals(card, R36sBoot.cardLines(read(fat, "r36s-boot.txt")));
+            }
+        }
+        for (String only : new String[]{"panel-r45hv22.dtbo", "board-r45hv22.dtbo"}) {
+            try (RandomAccessFile f = new RandomAccessFile(r36s(only), "rw")) {
+                BootFat fat = BootFat.open(f, BootFatTest.PART_AT);
+                byte[] before = fat.read("r36s-boot.txt");
+                CoreException e = assertThrows(CoreException.class, () -> BootLines.board(fat, r, r.board("hl-r45h-v22")));
+                assertEquals(CoreException.Kind.NO_OVERLAY, e.kind);
+                assertArrayEquals(before, fat.read("r36s-boot.txt"));
+                R36sBoot.CardLines card = new R36sBoot.CardLines("r45hv22", null, "r36hpromax", "r45hv22", null, "hl-r45h-v22");
+                CoreException update = assertThrows(CoreException.class, () -> BootLines.keepBoard(fat, r, card));
+                assertEquals(CoreException.Kind.KEPT_OLDER, update.kind);
+                assertArrayEquals(before, fat.read("r36s-boot.txt"));
+            }
+        }
+    }
+
+    @Test
+    public void writesTheR46hsBoardWithItsPartsAndReadsItBack() throws Exception {
+        InstallerData.R36s r = Repo.data().r36s;
+        File img = r36s("panel-r46h.dtbo", "board-r46h.dtbo", "panel-4v22.dtbo");
+        try (RandomAccessFile f = new RandomAccessFile(img, "rw")) {
+            BootFat fat = BootFat.open(f, BootFatTest.PART_AT);
+            BootLines.board(fat, r, r.board("hl-r46h-v20"));
+            fat.flush();
+            BootLines.checkBoard(fat, r, r.board("hl-r46h-v20"));
+            assertEquals("r46h", R36sBoot.partsIn(read(fat, "r36s-boot.txt")));
+            // Another board over it: the parts' line goes
+            BootLines.board(fat, r, r.board("v21"));
+            fat.flush();
+            BootLines.checkBoard(fat, r, r.board("v21"));
+            assertNull(R36sBoot.partsIn(read(fat, "r36s-boot.txt")));
+            // An image with the V22's panel and no overlay for its parts
+            CoreException e = assertThrows(CoreException.class, () -> BootLines.board(fat, r, r.board("hl-r46h-v22")));
+            assertEquals(CoreException.Kind.NO_OVERLAY, e.kind);
+        }
+    }
+
     @Test
     public void writesTheRgb20sBoardWithItsPartsAndReadsItBack() throws Exception {
         InstallerData.R36s r = Repo.data().r36s;
@@ -69,6 +215,47 @@ public class BootLinesTest {
         try (RandomAccessFile f = new RandomAccessFile(older, "rw")) {
             BootFat fat = BootFat.open(f, BootFatTest.PART_AT);
             CoreException e = assertThrows(CoreException.class, () -> BootLines.board(fat, r, r.board("rgb20s")));
+            assertEquals(CoreException.Kind.NO_OVERLAY, e.kind);
+        }
+    }
+
+    @Test
+    public void writesTheMotorAddedBesideAGenuineBoardAndReadsItBack() throws Exception {
+        InstallerData.R36s r = Repo.data().r36s;
+        // Who can take it: genuine boards and Not sure; not a clone board, the RGB20S, the R36XX or the R36H
+        assertEquals("motor", r.motor);
+        assertEquals(true, r.board("v22").motorFits());
+        assertEquals(true, r.board("not-sure").motorFits());
+        for (String no : new String[]{"v2p1", "rgb20s", "r36xx-v21", "hl-r36h-v21"}) {
+            assertEquals(no, false, r.board(no).motorFits());
+        }
+        File img = r36s("panel-4v22.dtbo", "board-motor.dtbo");
+        try (RandomAccessFile f = new RandomAccessFile(img, "rw")) {
+            BootFat fat = BootFat.open(f, BootFatTest.PART_AT);
+            InstallerData.Board v22 = r.board("v22").withMotor(r.motor);
+            BootLines.board(fat, r, v22);
+            fat.flush();
+            BootLines.checkBoard(fat, r, v22);
+            String text = read(fat, "r36s-boot.txt");
+            assertEquals("4v22", R36sBoot.panelIn(text));
+            assertEquals("motor", R36sBoot.partsIn(text));
+            // The board alone over it: the motor's line goes
+            BootLines.board(fat, r, r.board("v22"));
+            fat.flush();
+            BootLines.checkBoard(fat, r, r.board("v22"));
+            assertNull(R36sBoot.partsIn(read(fat, "r36s-boot.txt")));
+            // Not sure with the motor: the card's own panel kept, the motor's line alone
+            BootLines.board(fat, r, r.board("not-sure").withMotor(r.motor));
+            fat.flush();
+            BootLines.checkBoard(fat, r, r.board("not-sure").withMotor(r.motor));
+            assertEquals("motor", R36sBoot.partsIn(read(fat, "r36s-boot.txt")));
+        }
+        // An image older than the motor's overlay is refused
+        File older = r36s("panel-4v22.dtbo");
+        try (RandomAccessFile f = new RandomAccessFile(older, "rw")) {
+            BootFat fat = BootFat.open(f, BootFatTest.PART_AT);
+            CoreException e = assertThrows(CoreException.class,
+                    () -> BootLines.board(fat, r, r.board("v22").withMotor(r.motor)));
             assertEquals(CoreException.Kind.NO_OVERLAY, e.kind);
         }
     }
@@ -135,5 +322,235 @@ public class BootLinesTest {
                 }
             }
         }
+    }
+
+    private static final R36sBoot.CardLines CARD = new R36sBoot.CardLines("4v22", null, "r36h", "r46h", "blue", "hl-r36h-v21");
+
+    @Test
+    public void anUpdatesKeptBoardLinesGoInTheImagesFileAndReadBack() throws Exception {
+        InstallerData.R36s r = Repo.data().r36s;
+        File img = r36s("panel-4v22.dtbo", "board-r46h.dtbo", "light-blue.dtbo");
+        try (RandomAccessFile f = new RandomAccessFile(img, "rw")) {
+            BootFat fat = BootFat.open(f, BootFatTest.PART_AT);
+            BootLines.keepBoard(fat, r, CARD);
+            fat.flush();
+            BootLines.checkKeptBoard(fat, r, CARD);
+            assertEquals(CARD, R36sBoot.cardLines(read(fat, "r36s-boot.txt")));
+            // Not the lines read back
+            assertThrows(CoreException.class,
+                    () -> BootLines.checkKeptBoard(fat, r, new R36sBoot.CardLines("0", null, null, null, null, null)));
+        }
+    }
+
+    @Test
+    public void aValueNotInItsListOrAnOverlayTheImageLacksRefusesWithNothingWritten() throws Exception {
+        InstallerData.R36s r = Repo.data().r36s;
+        File img = r36s("panel-4v22.dtbo");
+        try (RandomAccessFile f = new RandomAccessFile(img, "rw")) {
+            BootFat fat = BootFat.open(f, BootFatTest.PART_AT);
+            byte[] before = fat.read("r36s-boot.txt");
+            for (R36sBoot.CardLines bad : new R36sBoot.CardLines[]{
+                    new R36sBoot.CardLines("nine", null, null, null, null, null),
+                    new R36sBoot.CardLines("4v22", "nope", null, null, null, null),
+                    new R36sBoot.CardLines("4v22", null, "r99", null, null, null),
+                    new R36sBoot.CardLines("4v22", null, null, "nope", null, null),
+                    new R36sBoot.CardLines("4v22", null, null, null, "pink", null)}) {
+                CoreException e = assertThrows(CoreException.class, () -> BootLines.keepBoard(fat, r, bad));
+                assertEquals(CoreException.Kind.KEPT_VALUE, e.kind);
+                assertArrayEquals(before, fat.read("r36s-boot.txt"));
+            }
+            // A panel, a clone board or parts the image has no overlay for: an image older than the card's board
+            for (R36sBoot.CardLines old : new R36sBoot.CardLines[]{
+                    new R36sBoot.CardLines("4", null, null, null, null, null),
+                    new R36sBoot.CardLines(null, "v3pa", null, null, null, null),
+                    new R36sBoot.CardLines("4v22", null, null, "r46h", null, null)}) {
+                CoreException e = assertThrows(CoreException.class, () -> BootLines.keepBoard(fat, r, old));
+                assertEquals(CoreException.Kind.KEPT_OLDER, e.kind);
+                assertArrayEquals(before, fat.read("r36s-boot.txt"));
+            }
+        }
+    }
+
+    @Test
+    public void aLightWithoutItsOverlayAndAnUnknownBoardIdAreDroppedAndTheUpdateGoesOn() throws Exception {
+        InstallerData.R36s r = Repo.data().r36s;
+        File img = r36s("panel-4v22.dtbo");
+        try (RandomAccessFile f = new RandomAccessFile(img, "rw")) {
+            BootFat fat = BootFat.open(f, BootFatTest.PART_AT);
+            R36sBoot.CardLines c = new R36sBoot.CardLines("4v22", null, null, null, "green", "board-of-the-future");
+            BootLines.keepBoard(fat, r, c);
+            fat.flush();
+            BootLines.checkKeptBoard(fat, r, c);
+            String text = read(fat, "r36s-boot.txt");
+            assertEquals("4v22", R36sBoot.panelIn(text));
+            assertNull(R36sBoot.lightIn(text));
+            assertNull(R36sBoot.boardIdIn(text));
+        }
+    }
+
+    @Test
+    public void aCardWithNoLinesWritesNothing() throws Exception {
+        InstallerData.R36s r = Repo.data().r36s;
+        File img = r36s();
+        try (RandomAccessFile f = new RandomAccessFile(img, "rw")) {
+            BootFat fat = BootFat.open(f, BootFatTest.PART_AT);
+            byte[] before = fat.read("r36s-boot.txt");
+            BootLines.keepBoard(fat, r, null);
+            BootLines.checkKeptBoard(fat, r, null);
+            assertArrayEquals(before, fat.read("r36s-boot.txt"));
+        }
+    }
+
+    /** An update keeps the card's own start lines with its board picked or kept: once each in the image's file, read back */
+    @Test
+    public void anUpdatesStartLinesGoInWithTheBoardPickedOrKeptAndReadBack() throws Exception {
+        InstallerData.R36s r = Repo.data().r36s;
+        R36sBoot.OwnLines own = new R36sBoot.OwnLines("plain", "0");
+        for (boolean kept : new boolean[]{false, true}) {
+            File img = r36s("panel-4.dtbo", "panel-4v22.dtbo", "board-r46h.dtbo", "light-blue.dtbo");
+            try (RandomAccessFile f = new RandomAccessFile(img, "rw")) {
+                BootFat fat = BootFat.open(f, BootFatTest.PART_AT);
+                if (kept) BootLines.keepBoard(fat, r, CARD); else BootLines.board(fat, r, r.board("hl-r36h-v21"));
+                BootLines.own(fat, r, own);
+                fat.flush();
+                BootLines.checkOwn(fat, r, own);
+                String text = read(fat, "r36s-boot.txt");
+                assertEquals(own, R36sBoot.ownLines(text));
+                int start = 0, quick = 0;
+                for (String line : text.split("\n", -1)) {
+                    if (line.startsWith("zy_start=")) start++;
+                    if (line.startsWith("zy_quick=")) quick++;
+                }
+                assertEquals(1, start);
+                assertEquals(1, quick);
+                // The board's lines are still there
+                assertEquals("4v22", R36sBoot.panelIn(text));
+                assertEquals("r36h", R36sBoot.handheldIn(text));
+                // Not the lines read back
+                assertThrows(CoreException.class, () -> BootLines.checkOwn(fat, r, new R36sBoot.OwnLines(null, "1")));
+            }
+        }
+        // A card with no board line at all, as many older cards are: nothing of the board kept, the start lines put in
+        File bare = r36s("panel-4v22.dtbo");
+        try (RandomAccessFile f = new RandomAccessFile(bare, "rw")) {
+            BootFat fat = BootFat.open(f, BootFatTest.PART_AT);
+            BootLines.keepBoard(fat, r, null);
+            BootLines.own(fat, r, own);
+            fat.flush();
+            BootLines.checkOwn(fat, r, own);
+            assertEquals(own, R36sBoot.ownLines(read(fat, "r36s-boot.txt")));
+        }
+        // None: nothing written
+        File img = r36s("panel-4v22.dtbo");
+        try (RandomAccessFile f = new RandomAccessFile(img, "rw")) {
+            BootFat fat = BootFat.open(f, BootFatTest.PART_AT);
+            byte[] before = fat.read("r36s-boot.txt");
+            BootLines.own(fat, r, null);
+            BootLines.checkOwn(fat, r, null);
+            assertArrayEquals(before, fat.read("r36s-boot.txt"));
+        }
+    }
+
+    /** The start lines go by the image the card is written with: the R36S's, for the R36S and the RGB20S it carries; no other */
+    @Test
+    public void theStartLinesGoByTheImageTheCardIsWrittenWith() throws Exception {
+        InstallerData d = Repo.data();
+        R36sBoot.OwnLines own = new R36sBoot.OwnLines("plain", "0");
+        assertEquals(own, BootLines.ownFor(d, d.handheld("r36s"), own));
+        assertEquals("the RGB20S, on the R36S's image", own, BootLines.ownFor(d, d.handheld("rgb20s"), own));
+        for (String id : new String[]{"pixel2", "brick", "brickpro", "smartpro", "smartpros", "g350", "rg35xxsp"}) {
+            assertNull(id, BootLines.ownFor(d, d.handheld(id), own));
+        }
+        assertNull(BootLines.ownFor(d, d.handheld("r36s"), null));
+    }
+
+    /** The start lines a card's own r36s-boot.txt has, read from the card's own bytes */
+    @Test
+    public void aCardsOwnBootFileSaysWhichStartLinesItHas() throws Exception {
+        InstallerData d = Repo.data();
+        InstallerData.R36s r = d.r36s;
+        String label = d.handheld("r36s").bootLabel;
+        File img = r36s("panel-4v22.dtbo");
+        try (RandomAccessFile f = new RandomAccessFile(img, "rw")) {
+            BootFat fat = BootFat.open(f, BootFatTest.PART_AT);
+            fat.put("", "r36s-boot.txt", (read(fat, "r36s-boot.txt") + "zy_start=plain\r\nzy_quick=0\r\n").getBytes(StandardCharsets.UTF_8));
+            fat.flush();
+        }
+        CardProbe.Disk disk = disk(java.nio.file.Files.readAllBytes(img.toPath()));
+        CardProbe.Card card = CardProbe.read(disk, java.util.Collections.singletonList(label));
+        assertEquals(new R36sBoot.OwnLines("plain", "0"), CardProbe.ownLinesOf(disk, card, r));
+        // A card whose file sets neither, or no system, or no handheld data: nothing, no error
+        CardProbe.Disk bareDisk = disk(java.nio.file.Files.readAllBytes(r36s().toPath()));
+        assertNull(CardProbe.ownLinesOf(bareDisk, CardProbe.read(bareDisk, java.util.Collections.singletonList(label)), r));
+        assertNull(CardProbe.ownLinesOf(disk, CardProbe.read(disk, java.util.Collections.emptyList()), r));
+        assertNull(CardProbe.ownLinesOf(disk, card, null));
+    }
+
+    /** A card whose boot partition holds r36s-boot.txt: the lines it has, read from the card's own bytes */
+    @Test
+    public void aCardsOwnBootFileSaysWhichBoardLinesItHas() throws Exception {
+        InstallerData d = Repo.data();
+        InstallerData.R36s r = d.r36s;
+        String label = d.handheld("r36s").bootLabel;
+        File img = r36s("panel-4v22.dtbo", "board-r46h.dtbo");
+        try (RandomAccessFile f = new RandomAccessFile(img, "rw")) {
+            BootFat fat = BootFat.open(f, BootFatTest.PART_AT);
+            BootLines.keepBoard(fat, r, new R36sBoot.CardLines("4v22", null, "r36h", "r46h", null, "hl-r36h-v21"));
+            fat.flush();
+        }
+        byte[] bytes = java.nio.file.Files.readAllBytes(img.toPath());
+        CardProbe.Disk disk = disk(bytes);
+        CardProbe.Card card = CardProbe.read(disk, java.util.Collections.singletonList(label));
+        assertEquals(label, card.system);
+        assertEquals(new R36sBoot.CardLines("4v22", null, "r36h", "r46h", null, "hl-r36h-v21"), CardProbe.boardLinesOf(disk, card, r));
+        // A card whose file sets none of them, or no system, or no handheld data: nothing, no error
+        byte[] bare = java.nio.file.Files.readAllBytes(r36s().toPath());
+        CardProbe.Disk bareDisk = disk(bare);
+        assertNull(CardProbe.boardLinesOf(bareDisk, CardProbe.read(bareDisk, java.util.Collections.singletonList(label)), r));
+        assertNull(CardProbe.boardLinesOf(disk, CardProbe.read(disk, java.util.Collections.emptyList()), r));
+        assertNull(CardProbe.boardLinesOf(disk, card, null));
+    }
+
+    /**
+     * A Brick card whose brick-boot.txt names the Brick Pro is the Brick Pro's card, as carried.rs's
+     * named_on reads it: the last line wins, and no other name makes it another handheld's
+     */
+    @Test
+    public void aCardThatNamesTheBrickProIsTheBrickPros() throws Exception {
+        InstallerData d = Repo.data();
+        assertEquals("brickpro", d.carried.named("zy_handheld=brickpro\n"));
+        assertEquals("brickpro", d.carried.named("zy_handheld=brick\nzy_handheld=brickpro\n"));
+        assertNull(d.carried.named("# zy_handheld=brickpro\n"));
+        String label = d.handheld("brick").bootLabel;
+        for (String line : new String[]{"zy_handheld=brickpro\n", null, "", "zy_handheld=brick\n", "zy_handheld=pixel2\n", "zy_handheld=rgb20s\n"}) {
+            File img = BootFatTest.imageHead(BootFatTest.fat16(32768, label));
+            try (RandomAccessFile f = new RandomAccessFile(img, "rw")) {
+                BootFat fat = BootFat.open(f, BootFatTest.PART_AT);
+                fat.put("a", "brick.dtb", new byte[]{1});
+                if (line != null) fat.put("", "brick-boot.txt", line.getBytes(StandardCharsets.UTF_8));
+                fat.flush();
+            }
+            CardProbe.Disk disk = disk(java.nio.file.Files.readAllBytes(img.toPath()));
+            CardProbe.Card card = CardProbe.read(disk, java.util.Collections.singletonList(label));
+            assertEquals(label, card.system);
+            String want = "zy_handheld=brickpro\n".equals(line) ? "brickpro" : null;
+            assertEquals(String.valueOf(line), want, CardProbe.carriedOf(disk, card, d, "brick"));
+            // Read for another system, or with no system: none
+            assertNull(CardProbe.carriedOf(disk, card, d, "pixel2"));
+            assertNull(CardProbe.carriedOf(disk, card, d, null));
+        }
+    }
+
+    /** A card's bytes as a Disk */
+    private static CardProbe.Disk disk(byte[] bytes) {
+        return new CardProbe.Disk() {
+            public byte[] read(long offset, int length) {
+                return java.util.Arrays.copyOfRange(bytes, (int) offset, (int) offset + length);
+            }
+
+            public long size() {
+                return bytes.length;
+            }
+        };
     }
 }

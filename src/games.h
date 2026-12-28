@@ -37,6 +37,9 @@ typedef struct {
      * **warning** first on the line under its name ("Needs disksys.rom in
      * Bios"); NULL or "" for none */
     const char *needs;
+    /* That line is no warning but news of the focused entry, in
+     * **accent-ink**: an app with an update waiting (DESIGN.md 11.102) */
+    bool needs_ink;
     /* Splore's entry on the PICO-8 shelf (src/pico8.h): while your PICO-8 is
      * not on the card, A says How to Add and the line Not installed
      * (`howto`); once it is, A says Open (`opens`). Neither resumes. */
@@ -66,6 +69,10 @@ typedef struct {
      * none on any. Asked with games_draw's ctx, for every cover drawn, every
      * frame, so a favorite set on the details page shows the next frame. */
     int (*badge_of)(void *ctx,int i);
+    /* All Games (DESIGN.md 11.88): entry i's system's short name, its pill
+     * on the card's art in the badge's place (src/artbadge_draw.h) and at
+     * the List's row end; NULL, or NULL for i, for none */
+    const char *(*label_of)(void *ctx, int i);
     /* The focused entry is a folder of games (src/shelfdir.h) holding this
      * many: A says Open, the line under its name its count, and there is
      * no X or Y. 0 for a game. */
@@ -75,7 +82,7 @@ typedef struct {
     /* A shelf of another kind's own words (MP4's albums, DESIGN.md 11.67):
      * A's word for the focused entry, and the foot's hints whole; NULL and
      * 0 for a games shelf's */
-    const char *a_word;
+    const char *a_word;           /* "" where A does nothing: no hint (Send's pick mode) */
     const key_hint *foot;
     int nfoot;
     /* The focused game is a second card's while its card is out (DESIGN.md

@@ -1,0 +1,9 @@
+Books convierte tu consola en un libro de bolsillo.
+
+Pon tus libros en la carpeta Books de la tarjeta y estarán en la estantería con sus portadas. Abre libros EPUB y FB2, y también archivos de texto y HTML. Trae cuatro clásicos, cada uno en su idioma: Alice's Adventures in Wonderland, The Adventures of Sherlock Holmes, Dom Casmurro y Don Quijote.
+
+Guarda tu página en cada libro. Ciérralo, juega un rato, apaga la consola: el libro se abre donde lo dejaste. Los marcadores guardan las páginas que quieres volver a encontrar.
+
+La página es como tú la quieres: el tamaño del texto, el tipo de letra, el interlineado, los márgenes y una página clara u oscura. L1 y R1 pasan la página, L2 y R2 van al capítulo siguiente. Detalles (X) tiene los ajustes del texto, el contenido, la búsqueda y los marcadores. Las notas y las imágenes se abren en la misma página.
+
+Lo que no hace: no tiene tienda y no descarga nada. No abre libros protegidos con DRM, archivos PDF, cómics ni audiolibros. Aún no puede mostrar libros en árabe, hebreo ni hindi.

@@ -9,8 +9,11 @@
  *   - Where its games are: roms/ or Roms/ in any case, else its top
  *     (card2_games_root), and each system's folder there by the shelves'
  *     rule (src/folderpick.h): ZyperOS's folder while it has games, else the
- *     EmulationStation folder with the most; Ports and MP4's left on the
- *     system card; a system with games on the second card alone listed.
+ *     EmulationStation folder with the most; MP4's left on the system
+ *     card; its ports on the Ports shelf, PortMaster's own script left out
+ *     (PortMaster is the system card's); a system with games on the second
+ *     card alone listed; an R36H's card with ROMS/ in capitals and
+ *     ZyperOS's own names (Game Boy Advance, J2ME, Neo Geo, PSP, Ports).
  *   - The same game on both cards (the same system, the same launch path
  *     under each card's folder, in any case): kept apart, with the size of
  *     the second card's copy, for Storage (card2_listing_both_each), and
@@ -138,6 +141,14 @@ static systems_cfg *systems(void)
 	return s;
 }
 
+static system_cfg *sys_of(systems_cfg *s, const char *tag)
+{
+	for (int i = 0; i < s->count; i++)
+		if (!strcmp(s->systems[i].tag, tag)) return &s->systems[i];
+	printf("FAIL no %s in config/systems.cfg\n", tag);
+	exit(1);
+}
+
 static card2_state st_of(card2_word w, const char *serial)
 {
 	card2_state st;
@@ -148,11 +159,22 @@ static card2_state st_of(card2_word w, const char *serial)
 	return st;
 }
 
+/* What a read says as it goes: the last number, and whether one went back */
+typedef struct { int last, said; bool back; } count_seen;
+static void count_fn(int games, void *ctx)
+{
+	count_seen *c = ctx;
+
+	if (games < c->last) c->back = true;
+	c->last = games;
+	c->said++;
+}
+
 static void where(systems_cfg *s)
 {
 	char root[512], shown[64];
 	card2_listing l;
-	card2_shelf *gba, *gbc;
+	card2_shelf *gba, *gbc, *prt;
 	both_seen both = { 0 };
 
 	printf("where a second card's games are, and each system's folder there:\n");
@@ -165,6 +187,9 @@ static void where(systems_cfg *s)
 	put("rocknix/roms/gba/.media/Lumen Drift (USA).png", 4);
 	put("rocknix/roms/gbc/Tidepool (USA).gbc", 4);
 	put("rocknix/roms/ports/Stardew.sh", 4);
+	put("rocknix/roms/ports/stardew/Stardew.dll", 4);
+	put("rocknix/roms/ports/PortMaster.sh", 4);
+	put("rocknix/roms/ports/PortMaster/control.txt", 4);
 	CHECK(card2_games_root(at("rocknix"), root, sizeof root) && !strcmp(root, at("rocknix/roms")),
 	      "roms/ is the games root");
 	card2_root_shown(root, at("rocknix"), shown, sizeof shown);
@@ -180,24 +205,38 @@ static void where(systems_cfg *s)
 	CHECK(gba && gba->both.count == 1 && !strcmp(gba->both.items[0].file, "Goodboy Galaxy (World).gba"),
 	      "the game the system card has too kept apart");
 	CHECK(gbc && gbc->list.count == 1, "a system with games on the second card alone is listed");
-	CHECK(!card2_listing_find(&l, "PRT"), "Ports stay on the system card");
-	CHECK(l.games == 3 && l.both == 1 && card2_listing_both_count(&l) == 1, "3 games to join, 1 on both");
+	prt = card2_listing_find(&l, "PRT");
+	CHECK(prt && !strcmp(prt->folder, "ports") && prt->list.count == 1 && listed(&prt->list, "Stardew.sh") &&
+	      prt->list.items[0].card == 1, "its port on the Ports shelf, from roms/ports");
+	CHECK(prt && !listed(&prt->list, "PortMaster.sh") && !prt->both.count,
+	      "PortMaster's own script left out: PortMaster is the system card's");
+	CHECK(l.games == 4 && l.both == 1 && card2_listing_both_count(&l) == 1, "4 games to join, 1 on both");
 	card2_listing_both_each(&l, both_fn, &both);
 	CHECK(both.n == 1 && !strcmp(both.tag, "GBA") && !strcmp(both.folder, "gba") && both.bytes == 10,
 	      "Games on Both Cards: the second card's copy, its folder and its size");
 	card2_listing_free(&l);
 
 	/* ZyperOS's own names under Roms/, and an EmulationStation folder
-	 * beside: ZyperOS's folder while it has games */
+	 * beside: ZyperOS's folder first, and the other's games on its shelf */
 	put("zyperos/Roms/Game Boy Advance/Brass Lantern (Europe).gba", 4);
 	put("zyperos/Roms/gba/Ferrous Knight (USA).gba", 4);
 	put("zyperos/Roms/gba/Orbit Courier (USA).gba", 4);
 	CHECK(card2_games_root(at("zyperos"), root, sizeof root) && !strcmp(root, at("zyperos/Roms")),
 	      "Roms/ is the games root too");
-	card2_listing_read(s, at("sys/Roms"), root, &l);
+	{
+		count_seen c = { 0 };
+
+		card2_listing_read_seen(s, at("sys/Roms"), root, &l, count_fn, &c);
+		CHECK(c.said >= 3 && c.last == 3 && !c.back, "the games found counted up as the card is read");
+	}
 	gba = card2_listing_find(&l, "GBA");
-	CHECK(gba && !strcmp(gba->folder, "Game Boy Advance") && gba->list.count == 1,
-	      "ZyperOS's folder while it has a game, the ES one beside it not read");
+	CHECK(gba && !strcmp(gba->folder, "Game Boy Advance") && gba->list.count == 1 && gba->sib == 0,
+	      "ZyperOS's folder is the shelf's own while it has a game");
+	gba = card2_listing_next(&l, gba);
+	CHECK(gba && !strcmp(gba->folder, "gba") && !strcmp(gba->tag, "GBA") && gba->sib > 0 &&
+	      gba->list.count == 2 && gba->list.items[0].sib == gba->sib && !card2_listing_next(&l, gba),
+	      "and the EmulationStation one beside it joins the same shelf");
+	CHECK(l.games == 3, "all three games of both to join");
 	card2_listing_free(&l);
 
 	/* ArkOS's second card: its system folders at its top, and two ES
@@ -213,6 +252,43 @@ static void where(systems_cfg *s)
 	gba = card2_listing_find(&l, "GBA");
 	CHECK(gba && !strcmp(gba->folder, "gbah") && gba->list.count == 2,
 	      "of two EmulationStation folders, the one with the most games");
+	card2_listing_free(&l);
+
+	/* An R36H's card: ROMS/ in capitals, ZyperOS's own names, its ports'
+	 * scripts beside their folders and PortMaster's, as another system
+	 * left them */
+	put("r36h/ROMS/Game Boy Advance/Comet Run (USA).gba", 4);
+	put("r36h/ROMS/J2ME/Snake Classic.jar", 4);
+	put("r36h/ROMS/Neo Geo/blazstar.zip", 4);
+	put("r36h/ROMS/PSP/Tide Racer (USA).iso", 4);
+	put("r36h/ROMS/Ports/Odd Keys.sh", 4);
+	put("r36h/ROMS/Ports/oddkeys/oddkeys.gptk", 4);
+	put("r36h/ROMS/Ports/oddkeys/port.json", 4);
+	put("r36h/ROMS/Ports/PortMaster.sh", 4);
+	put("r36h/ROMS/Ports/PortMaster/control.txt", 4);
+	CHECK(card2_games_root(at("r36h"), root, sizeof root) && !strcmp(root, at("r36h/ROMS")),
+	      "ROMS/ in capitals is the games root");
+	card2_listing_read(s, at("sys/Roms"), root, &l);
+	{
+		static const char *const TAGS[][3] = {
+			{ "GBA", "Game Boy Advance", "Comet Run (USA).gba" }, { "J2ME", "J2ME", "Snake Classic.jar" },
+			{ "NEOGEO", "Neo Geo", "blazstar.zip" }, { "PSP", "PSP", "Tide Racer (USA).iso" },
+			{ "PRT", "Ports", "Odd Keys.sh" },
+		};
+
+		for (size_t k = 0; k < sizeof TAGS / sizeof TAGS[0]; k++) {
+			card2_shelf *sh = card2_listing_find(&l, TAGS[k][0]);
+			char what[160];
+
+			snprintf(what, sizeof what, "%s reads ROMS/%s: %s", TAGS[k][0], TAGS[k][1], TAGS[k][2]);
+			CHECK(sh && !strcmp(sh->folder, TAGS[k][1]) && sh->list.count == 1 && listed(&sh->list, TAGS[k][2]),
+			      what);
+		}
+	}
+	prt = card2_listing_find(&l, "PRT");
+	CHECK(prt && !listed(&prt->list, "PortMaster.sh") && !listed(&prt->list, "oddkeys"),
+	      "its Ports shelf: the port alone, not PortMaster's script and no folder");
+	CHECK(l.games == 5, "5 games to join");
 	card2_listing_free(&l);
 }
 
@@ -259,14 +335,14 @@ static void join(systems_cfg *s)
 	card2_lib_hold(&l);
 	CHECK(!strcmp(card2_game_root("/sys/Roms", 1), root) && !strcmp(card2_game_root("/sys/Roms", 0), "/sys/Roms"),
 	      "a game's root by its card");
-	CHECK(!strcmp(card2_game_folder("GBA", "Game Boy Advance", 1), "gba") &&
-	      !strcmp(card2_game_folder("GBA", "Game Boy Advance", 0), "Game Boy Advance"),
+	CHECK(!strcmp(card2_game_folder(sys_of(s, "GBA"), 1, 0), "gba") &&
+	      !strcmp(card2_game_folder(sys_of(s, "GBA"), 0, 0), "Game Boy Advance"),
 	      "its folder by its card: its states in .zyperos/gba/, the folder it is in");
 	{
 		uint64_t before;
 		game_list ours = { 0 };
 		saved_lib back;
-		savedlib_row row = { "Game Boy Advance", "gba,agb,zip", &sys };
+		savedlib_row row = { .folder = "Game Boy Advance", .exts = "gba,agb,zip", .list = &sys };
 
 		lib_scan_listing(at("sys/Roms"), "Game Boy Advance", "gba,agb,zip", &ours);
 		before = lib_listing_digest(&ours);
@@ -279,7 +355,7 @@ static void join(systems_cfg *s)
 	/* The system card's copy of the game on both deleted: the second
 	 * card's joins in its place */
 	CHECK(card2_unhide(&l, "GBA", "goodboy galaxy (world).gba") && gba->both.count == 0 &&
-	      gba->list.count == 3 && listed(&gba->list, "Goodboy Galaxy (World).gba") && l.games == 4,
+	      gba->list.count == 3 && listed(&gba->list, "Goodboy Galaxy (World).gba") && l.games == 5,
 	      "the system card's copy deleted: the second card's joins in its place");
 	CHECK(!card2_unhide(&l, "GBA", "Anguna (World).gba"), "a game only the system card has: nothing to join");
 	/* The same launch path in other capitals is the same game (an exFAT
@@ -317,6 +393,135 @@ static void join(systems_cfg *s)
 	      !es_has_cover(at("sys/Roms"), "gba", "Lumen Drift (USA).gba", "Lumen Drift (USA)") &&
 	      !es_has_cover(root, "gba", "Anguna (World).gba", "Anguna (World)"),
 	      "a cover is its own card's, never the other card's folder of the same name");
+}
+
+/* Arcade's games in the folders EmulationStation has for them, on both cards
+ * (src/library.h, "The folders of one shelf") */
+static void folders(systems_cfg *s)
+{
+	static const char *const SYS[] = { "cps1", "cps2", NULL };
+	system_cfg *arc = sys_of(s, "ARCADE");
+	char root[512], was[sizeof arc->folder], was2[512];
+	const char *f, *r;
+	card2_listing l, back;
+	card2_shelf *own, *sib;
+	game_list shelf = { 0 };
+	card2_keep_key key = { .serial = "1A2B-3C4D", .size = 4 };
+	int k, n = 0;
+
+	printf("a system's games in several folders, on both cards:\n");
+	put("sys2/Roms/cps1/ffight.zip", 4);
+	put("sys2/Roms/cps1/sf2.zip", 4);
+	put("sys2/Roms/cps2/xmcota.zip", 4);
+	put("es/roms/cps1/strider.zip", 4);
+	put("es/roms/cps1/XMCOTA.zip", 9);     /* the system card's, in cps2 there */
+	/* A handheld's card is exFAT and knows a name in any case, a Mac's disk
+	 * too; a Linux disk does not, and there the card's file has that case */
+	if (access(at("sys2/Roms/cps2/XMCOTA.zip"), F_OK)) put("sys2/Roms/cps2/XMCOTA.zip", 4);
+	put("es/roms/cps2/ssf2t.zip", 4);
+	put("es/roms/cps2/mshvsf.zip", 4);
+	put("es/roms/cps2/avsp.zip", 4);
+	put("es/roms/cps3/jojo.zip", 4);
+	put("es/roms/cps3/AVSP.zip", 4);       /* twice on this card */
+	snprintf(was, sizeof was, "%s", arc->folder);
+	snprintf(arc->folder, sizeof arc->folder, "cps1");
+	lib_folder_set(arc->home, "cps1");
+	lib_sibs_clear(arc->home);
+	lib_sib_set(arc->home, 5, SYS[1]);
+	card2_games_root(at("es"), root, sizeof root);
+	CHECK(card2_listing_read(s, at("sys2/Roms"), root, &l), "the second card read");
+	own = card2_listing_find(&l, "ARCADE");
+	CHECK(own && !strcmp(own->folder, "cps2") && own->sib == 0 && own->list.count == 3,
+	      "its own is the folder with the most games");
+	sib = card2_listing_next(&l, own);
+	CHECK(sib && !strcmp(sib->folder, "cps1") && sib->sib == 4 && sib->list.count == 1 &&
+	      listed(&sib->list, "strider.zip"), "cps1 joins it");
+	CHECK(sib && sib->both.count == 1 && listed(&sib->both, "XMCOTA.zip"),
+	      "a game the system card has in another of its folders is on both cards");
+	sib = card2_listing_next(&l, sib);
+	CHECK(sib && !strcmp(sib->folder, "cps3") && sib->sib == 6 && sib->list.count == 1 &&
+	      listed(&sib->list, "jojo.zip"), "and cps3, a game in two of the folders listed once");
+	CHECK(l.games == 5 && l.both == 1, "5 games to join, 1 on both cards");
+	/* the listing kept for the next start has them all */
+	CHECK(card2_keep_save(at("keep"), &key, &l) && card2_keep_load(at("keep"), &key, &back) &&
+	      back.count == l.count && card2_listing_digest(&back) == card2_listing_digest(&l),
+	      "kept and taken back whole");
+	sib = card2_listing_next(&back, card2_listing_find(&back, "ARCADE"));
+	CHECK(sib && sib->sib == 4 && !strcmp(sib->folder, "cps1") && sib->list.items[0].sib == 4,
+	      "each folder with its number");
+	card2_listing_free(&back);
+
+	lib_scan(at("sys2/Roms"), "cps1", arc->exts, &shelf);
+	CHECK(shelf.count == 2, "the system card's own folder");
+	CHECK(card2_join_all(&l, "ARCADE", &shelf) == 5 && shelf.count == 7, "one shelf with every folder's games");
+	card2_lib_hold(&l);
+	for (k = 0; k < shelf.count; k++) {
+		const game_entry *g = &shelf.items[k];
+		char p[1024];
+
+		snprintf(p, sizeof p, "%s/%s/%s", card2_game_root(at("sys2/Roms"), g->card),
+		         card2_game_folder(arc, g->card, g->sib), g->file);
+		n += access(p, F_OK) == 0;
+	}
+	CHECK(n == shelf.count, "each game is where its card and its number say");
+	for (k = n = 0; (f = card2_system_folder(arc, "/sys/Roms", k, &r)); k++)
+		n += !strcmp(r, k < 2 ? "/sys/Roms" : root) &&
+		     !strcmp(f, k == 0 || k == 3 ? "cps1" : k == 1 || k == 2 ? "cps2" : "cps3");
+	CHECK(k == 5 && n == 5, "a system's folders: the system card's two, then the second card's three");
+	CHECK((f = card2_twin_folder(at("sys2/Roms"), arc->home, "cps1", "xmcota.zip")) && !strcmp(f, "cps2") &&
+	      !card2_twin_folder(at("sys2/Roms"), arc->home, "cps1", "nowhere.zip"),
+	      "the system card's folder with its copy of a game");
+	snprintf(was2, sizeof was2, "%s", at("sys2/Roms"));
+	CHECK(card2_game_twice(arc, was2, was2, "cps1", "xmcota.zip") &&
+	      card2_game_twice(arc, was2, root, "cps1", "ssf2t.zip"),
+	      "a game another folder of its shelf has too, on either card");
+	CHECK(!card2_game_twice(arc, was2, was2, "cps2", "xmcota.zip") &&
+	      !card2_game_twice(arc, was2, was2, "cps1", "strider.zip"),
+	      "never its own folder's, nor the other card's");
+	CHECK(card2_game_taken(arc, was2, was2, "cps1", "ssf2t.zip") &&
+	      !card2_game_taken(arc, was2, was2, "cps1", "nowhere.zip"),
+	      "a name another folder has on either card is taken for a rename");
+	lib_free(&shelf);
+	card2_lib_hold(NULL);
+	card2_listing_free(&l);
+
+	/* A game played from the folder that comes later: that copy is the
+	 * shelf's, the second card's states being by its folders' names in the
+	 * system card's data (src/library.h, "Which copy") */
+	put("shared/.zyperos/cps3/AVSP.zip.auto.state", 4);
+	put("shared/.zyperos/cps3/mshvsf.zip.auto.state", 4);      /* and one it has no file of */
+	snprintf(was2, sizeof was2, "%s", at("shared/.zyperos"));
+	lib_saves_at(was2, NULL);
+	CHECK(card2_listing_read(s, at("sys2/Roms"), root, &l) && l.games == 5 && l.both == 1, "5 games as before");
+	own = card2_listing_find(&l, "ARCADE");
+	CHECK(own && !strcmp(own->folder, "cps2") && own->list.count == 2 && !listed(&own->list, "avsp.zip") &&
+	      listed(&own->list, "mshvsf.zip"), "less the one played from cps3");
+	sib = card2_listing_next(&l, card2_listing_next(&l, own));
+	CHECK(sib && !strcmp(sib->folder, "cps3") && sib->list.count == 2 && listed(&sib->list, "AVSP.zip"),
+	      "which cps3 lists");
+	card2_listing_free(&l);
+
+	/* Its own folder with that game alone: the shelf is the other's */
+	put("es2/roms/Arcade/jojo.zip", 4);
+	put("es2/roms/cps3/jojo.zip", 4);
+	put("es2/roms/cps3/warzard.zip", 4);
+	put("shared/.zyperos/cps3/jojo.zip.1.state", 4);
+	card2_games_root(at("es2"), root, sizeof root);
+	CHECK(card2_listing_read(s, at("sys2/Roms"), root, &l) && l.games == 2, "a card whose own folder has nothing else");
+	own = card2_listing_find(&l, "ARCADE");
+	CHECK(own && !strcmp(own->folder, "cps3") && own->sib == 6 && own->list.count == 2 && !card2_listing_next(&l, own),
+	      "one folder's games, by its number");
+	memset(&shelf, 0, sizeof shelf);
+	card2_lib_hold(&l);
+	CHECK(card2_join_all(&l, "ARCADE", &shelf) == 2 && shelf.count == 2 &&
+	      !strcmp(card2_game_folder(arc, 1, shelf.items[0].sib), "cps3"), "each game where it is");
+	lib_free(&shelf);
+	card2_lib_hold(NULL);
+	card2_listing_free(&l);
+	lib_saves_at(NULL, NULL);
+	lib_sibs_clear(arc->home);
+	lib_folder_set(arc->home, arc->home);
+	snprintf(arc->folder, sizeof arc->folder, "%s", was);
 }
 
 static void rules(void)
@@ -417,7 +622,7 @@ static bool delete_game(const char *folder, const char *tag, const char *core, c
 	snprintf(roms, sizeof roms, "%s", at("ext4/roms"));
 	snprintf(saves, sizeof saves, "%s", at("hold/Saves"));
 	snprintf(states, sizeof states, "%s", at("hold/shared/.zyperos"));
-	card = (gd_card){ roms, saves, states, NULL, false };
+	card = (gd_card){ roms, saves, states, NULL, false, false };
 	g = (gd_game){ folder, tag, core, exts, file, name, 0 };
 	if (!plan) return false;
 	ok = gd_plan_make(&card, &g, NULL, 0, plan);
@@ -459,6 +664,26 @@ static void put_text(const char *rel, const char *text)
 	}
 }
 
+/* Delete Game's plan of a port on the ext4 card made in a child, given two
+ * seconds: false when it waited (on a FIFO under a port's port.json) or
+ * was refused */
+static bool port_plan_made(const char *file, const char *name)
+{
+	pid_t pid = fork();
+	int status;
+
+	if (pid == 0) {
+		gd_plan *plan = malloc(sizeof *plan);
+		gd_card card = { at("ext4/roms"), at("hold/Saves"), at("hold/shared/.zyperos"), NULL, false, false };
+		gd_game g = { "Ports", "PRT", "port", "sh", file, name, 0 };
+
+		alarm(2);
+		_exit(plan && gd_plan_make(&card, &g, NULL, 0, plan) ? 0 : 3);
+	}
+	if (pid < 0 || waitpid(pid, &status, 0) != pid) return false;
+	return WIFEXITED(status) && WEXITSTATUS(status) == 0;
+}
+
 /* An ext4 card from another system, its links pointing at a made-up system
  * card ("hold") */
 static void links(systems_cfg *s)
@@ -466,7 +691,7 @@ static void links(systems_cfg *s)
 	char root[512];
 	card2_listing l;
 	card2_shelf *gb, *ps;
-	art_source as = { AS_SS, AK_BOX, "", "" };
+	art_source as = { .src = AS_SS, .kind = AK_BOX };
 	gd_why why = GD_OK;
 
 	printf("a second card's links and FIFOs:\n");
@@ -482,12 +707,15 @@ static void links(systems_cfg *s)
 	put_text("ext4/roms/PlayStation/Good (World).cue", "FILE \"Good (World).bin\" BINARY\n");
 	put_text("ext4/roms/PlayStation/Disc (World).cue", "FILE \"Disc (World).bin\" BINARY\n");
 	put("pick.png", 8);
+	put("ext4/roms/Ports/stuck/stuck.dll", 8);
+	put_text("ext4/roms/Ports/Stuck Port.sh", "GAMEDIR=\"/$directory/ports/stuck\"\n");
 	CHECK(symlink(at("hold/Roms/Game Boy Advance"), at("ext4/roms/Game Boy Advance")) == 0 &&
 	      symlink(at("hold/Roms/Game Boy/Real (World).gb"), at("ext4/roms/Game Boy/Link (World).gb")) == 0 &&
 	      symlink(at("hold/Roms/Game Boy Color/.media"), at("ext4/roms/Game Boy Color/.media")) == 0 &&
 	      mkfifo(at("ext4/roms/Game Boy/Fifo (World).gb"), 0644) == 0 &&
 	      mkfifo(at("ext4/roms/PlayStation/Disc (World).bin"), 0644) == 0 &&
-	      mkfifo(at("ext4/roms/PlayStation/Stuck (World).cue"), 0644) == 0,
+	      mkfifo(at("ext4/roms/PlayStation/Stuck (World).cue"), 0644) == 0 &&
+	      mkfifo(at("ext4/roms/Ports/stuck/port.json"), 0644) == 0,
 	      "the made-up card's links and FIFOs");
 	card2io_mount(at("ext4"));
 
@@ -530,16 +758,23 @@ static void links(systems_cfg *s)
 	      "nothing written on the system card");
 
 	/* A start, and a sheet read */
-	CHECK(card2_game_plain(at("ext4/roms/Game Boy"), "Fifo (World).gb") == false,
+	CHECK(card2_game_plain(at("ext4/roms/Game Boy"), "Fifo (World).gb") == CARD2_GAME_REFUSED,
 	      "a start of a FIFO under a game's name: refused");
-	CHECK(card2_game_plain(at("ext4/roms/Game Boy"), "Link (World).gb") == false,
+	CHECK(card2_game_plain(at("ext4/roms/Game Boy"), "Link (World).gb") == CARD2_GAME_REFUSED,
 	      "a start of a game that is a link: refused");
-	CHECK(card2_game_plain(at("ext4/roms/PlayStation"), "Disc (World).cue") == false,
+	CHECK(card2_game_plain(at("ext4/roms/PlayStation"), "Disc (World).cue") == CARD2_GAME_REFUSED,
 	      "a start of a sheet that names a FIFO: refused");
-	CHECK(card2_game_plain(at("ext4/roms/PlayStation"), "Good (World).cue"),
+	CHECK(card2_game_plain(at("ext4/roms/PlayStation"), "Good (World).cue") == CARD2_GAME_PLAIN,
 	      "a start of a plain sheet with its plain track: on");
+	CHECK(card2_game_plain(at("ext4/roms/PlayStation"), "Missing (World).cue") == CARD2_GAME_GONE,
+	      "the launch file itself gone: read the card again");
+	CHECK(card2io_unlink(at("ext4/roms/PlayStation/Disc (World).bin")) == 0 &&
+	      card2_game_plain(at("ext4/roms/PlayStation"), "Disc (World).cue") == CARD2_GAME_REFUSED,
+	      "the sheet still there but its track gone: refuse without reading the card again");
 	CHECK(sheet_reads(at("ext4/roms/PlayStation"), "Stuck (World).cue"),
 	      "a sheet that is a FIFO is never waited on");
+	CHECK(port_plan_made("Stuck Port.sh", "Stuck Port"),
+	      "Delete Game of a port whose port.json is a FIFO: never waited on, its folder by its GAMEDIR");
 	card2io_mount(NULL);
 }
 
@@ -591,6 +826,329 @@ static void damaged(systems_cfg *s)
 	card2io_mount(NULL);
 }
 
+/* A card a Mac had (src/macfiles.h): its AppleDouble twins, Finder's
+ * .DS_Store, a zip's __MACOSX folder in a system's folder and at the games
+ * root, Spotlight's index and fseventsd's log at its top, which on a damaged
+ * card can give EIO: none of it a game, a port, a system or a folder that
+ * cannot be read */
+static void mac(systems_cfg *s)
+{
+	static const char *const SPOTLIGHT[] = { ".Spotlight-V100", "roms/gba/__MACOSX", NULL };
+	char root[512];
+	card2_listing l;
+	card2_shelf *gba, *prt;
+
+	printf("a card a Mac had: none of its files a game, a port, a system or a folder not read:\n");
+	put("mac/roms/gba/Lumen Drift (USA).gba", 4);
+	put("mac/roms/gba/._Lumen Drift (USA).gba", 4);
+	put("mac/roms/gba/.DS_Store", 4);
+	put("mac/roms/gba/__MACOSX/Lumen Drift (USA).gba", 4);
+	put("mac/roms/gba/__MACOSX/._Lumen Drift (USA).gba", 4);
+	put("mac/roms/__MACOSX/gba/._Lumen Drift (USA).gba", 4);
+	put("mac/roms/._gba", 4);
+	put("mac/roms/ports/Stardew.sh", 4);
+	put("mac/roms/ports/._Stardew.sh", 4);
+	put("mac/roms/ports/__MACOSX/._Stardew.sh", 4);
+	put("mac/.Spotlight-V100/Store-V2/A1B2/0.indexArrays", 4);
+	put("mac/.fseventsd/0000000000a1b2c3", 4);
+	put("mac/._roms", 4);
+	card2io_mount(at("mac"));
+	CHECK(card2_games_root(at("mac"), root, sizeof root) && !strcmp(root, at("mac/roms")),
+	      "roms/ is the games root, its ._ twin not");
+	card2io_eio = SPOTLIGHT;
+	CHECK(card2_listing_read(s, at("sys/Roms"), root, &l), "read, Spotlight's index and __MACOSX giving EIO");
+	gba = card2_listing_find(&l, "GBA");
+	prt = card2_listing_find(&l, "PRT");
+	CHECK(gba && gba->list.count == 1 && listed(&gba->list, "Lumen Drift (USA).gba"),
+	      "GBA: its one game, no twin, no __MACOSX");
+	CHECK(prt && prt->list.count == 1 && listed(&prt->list, "Stardew.sh"), "Ports: its one port, no twin");
+	CHECK(l.games == 2 && l.unread_n == 0, "2 games to join, no folder named as cannot be read");
+	card2_listing_free(&l);
+	card2io_eio = NULL;
+	card2io_mount(NULL);
+}
+
+static bool same_list(const game_list *a, const game_list *b)
+{
+	if (a->count != b->count || a->skipped != b->skipped || a->err != b->err) return false;
+	for (int i = 0; i < a->count; i++) {
+		const game_entry *x = &a->items[i], *y = &b->items[i];
+
+		if (strcmp(x->name, y->name) || strcmp(x->title, y->title) || strcmp(x->file, y->file) ||
+		    x->dir != y->dir || x->apart != y->apart || x->card != y->card || x->added != y->added)
+			return false;
+	}
+	return true;
+}
+
+static bool same_listing(const card2_listing *a, const card2_listing *b)
+{
+	if (strcmp(a->root, b->root) || a->count != b->count || a->games != b->games || a->both != b->both ||
+	    card2_listing_digest(a) != card2_listing_digest(b))
+		return false;
+	for (int i = 0; i < a->count; i++) {
+		const card2_shelf *x = &a->shelves[i], *y = &b->shelves[i];
+
+		if (strcmp(x->tag, y->tag) || strcmp(x->folder, y->folder) || strcmp(x->sys_folder, y->sys_folder) ||
+		    strcmp(x->exts, y->exts) || x->hooked != y->hooked || !same_list(&x->list, &y->list) ||
+		    !same_list(&x->both, &y->both))
+			return false;
+		for (int k = 0; k < x->both.count; k++)
+			if (x->both_bytes[k] != y->both_bytes[k]) return false;
+	}
+	return true;
+}
+
+static long file_size(const char *path)
+{
+	struct stat sb;
+
+	return stat(path, &sb) == 0 ? (long)sb.st_size : -1;
+}
+
+/* The listing kept on the system card for the next start (card2_keep_*): a
+ * power-on's, and a native port's exit, which starts a new launcher */
+static void kept(systems_cfg *s)
+{
+	static const char *const ROOT_EIO[] = { "roms/gb", NULL };
+	char root[512], keep[512], sysfile[512];
+	card2_listing l, got;
+	card2_state st;
+	card2_keep_key k, other;
+	card2_shelf *gba;
+	FILE *f;
+
+	printf("the listing kept for the next start:\n");
+	put("ksys/Roms/Game Boy Advance/Both (World).gba", 4);
+	put("kcard/roms/gba/Both (World).gba", 12);
+	put("kcard/roms/gba/Only (World).gba", 4);
+	put("kcard/roms/gba/Hacks/Deep (World).gba", 4);
+	put("kcard/roms/gb/Pocket (World).gb", 4);
+	put("ksystems.cfg", 16);
+	snprintf(sysfile, sizeof sysfile, "%s", at("ksystems.cfg"));
+	/* beside the system card's saved library, under the card's own data */
+	unsetenv("ZYPEROS_CARD2_KEEP");
+	CHECK(card2_keep_path("/card/data", keep, sizeof keep) && !strcmp(keep, "/card/data/saved-library-card2"),
+	      "kept beside the saved library");
+	setenv("ZYPEROS_CARD2_KEEP", "", 1);
+	CHECK(!card2_keep_path("/card/data", keep, sizeof keep), "nowhere when asked for none");
+	unsetenv("ZYPEROS_CARD2_KEEP");
+	snprintf(keep, sizeof keep, "%s", at("kept-listing"));
+	card2io_mount(at("kcard"));
+	CHECK(card2_games_root(at("kcard"), root, sizeof root), "its games root");
+	CHECK(card2_listing_read(s, at("ksys/Roms"), root, &l) && l.games == 3 && l.both == 1,
+	      "the card read: 3 games, 1 on both cards");
+
+	st = st_of(CARD2_MOUNTED, "KEEP-TF2");
+	st.seq = 41;
+	st.size = 255869321216ull;
+	snprintf(st.dev, sizeof st.dev, "/dev/mmcblk1p1");
+	snprintf(st.mount, sizeof st.mount, "%s", at("kcard"));
+	CHECK(card2_keep_key_of(&st, sysfile, "1.1.3", &k), "the mounted card's key");
+	{
+		card2_state out = st;
+
+		out.state = CARD2_HELD;
+		CHECK(!card2_keep_key_of(&out, sysfile, "1.1.3", &other), "no key for a card lent to Flash Drive");
+		out.state = CARD2_ABSENT;
+		CHECK(!card2_keep_key_of(&out, sysfile, "1.1.3", &other), "no key for an empty slot");
+		CHECK(!card2_keep_key_of(&st, at("no-such-systems.cfg"), "1.1.3", &other), "no key without the systems file");
+	}
+
+	/* kept, and read back whole at the next start */
+	CHECK(card2_keep_save(keep, &k, &l), "kept");
+	CHECK(card2_keep_load(keep, &k, &got) && same_listing(&l, &got),
+	      "the same card: every game, the copies on both cards and their sizes back as read");
+	gba = card2_listing_find(&got, "GBA");
+	CHECK(gba && gba->both.count == 1 && gba->both_bytes[0] == 12 && listed(&gba->both, "Both (World).gba") &&
+	      !listed(&gba->list, "Both (World).gba"), "the game on both cards still kept apart, never joined");
+	CHECK(gba && listed(&gba->list, "Hacks/Deep (World).gba"), "a game in a folder on its shelf, kept");
+	card2_listing_free(&got);
+
+	/* How many games that read found, for a bar over the next read of the
+	 * same card, also when its listing is not to be used (another version) */
+	CHECK(card2_keep_games(keep, "KEEP-TF2") == 4, "the games found then, 1 on both cards among them");
+	CHECK(!card2_keep_games(keep, "OTHER-CARD") && !card2_keep_games(at("no-such-file"), "KEEP-TF2"),
+	      "none known of another card, or with nothing kept");
+
+	/* A power off and on: cardslot counts from the start again, and the
+	 * systems file, written again with the same words, has another inode and
+	 * time, as FAT and exFAT give a file at each mount. The same key. */
+	{
+		card2_state on = st;
+		char cmd[3 * sizeof sysfile + 32];
+
+		on.seq = 3;
+		on.checked = true;
+		snprintf(cmd, sizeof cmd, "cp '%s' '%s.again' && touch -t 202001010000 '%s.again'", sysfile, sysfile,
+		         sysfile);
+		CHECK(system(cmd) == 0, "the systems file again, another file with the same words");
+		snprintf(cmd, sizeof cmd, "%s.again", sysfile);
+		CHECK(card2_keep_key_of(&on, cmd, "1.1.3", &other) && card2_keep_key_same(&k, &other) &&
+		      card2_keep_load(keep, &other, &got) && same_listing(&l, &got),
+		      "the start after a power-off: the same card, its listing used");
+		card2_listing_free(&got);
+	}
+
+	/* another card, another ZyperOS or other systems: never used */
+	other = k; snprintf(other.serial, sizeof other.serial, "OTHER-TF2");
+	CHECK(!card2_keep_load(keep, &other, &got) && got.count == 0, "another card in the slot: not used");
+	other = k; other.size -= 4096;
+	CHECK(!card2_keep_load(keep, &other, &got), "a card of another size with the same serial: not used");
+	other = k; snprintf(other.mount, sizeof other.mount, "/mnt/elsewhere");
+	CHECK(!card2_keep_load(keep, &other, &got), "another mount point: not used");
+	CHECK(card2_keep_key_of(&st, sysfile, "1.1.4", &other) && !card2_keep_load(keep, &other, &got),
+	      "another ZyperOS: not used");
+	put("ksystems-other.cfg", 17);
+	CHECK(card2_keep_key_of(&st, at("ksystems-other.cfg"), "1.1.3", &other) && !card2_keep_load(keep, &other, &got),
+	      "other words in the systems file: not used");
+	other = k; other.serial[0] = '\0';
+	CHECK(!card2_keep_load(keep, &other, &got), "no card: not used");
+	CHECK(!card2_keep_load(NULL, &k, &got), "no file to keep it in: nothing");
+
+	/* a cut or changed file: never used */
+	{
+		long n = file_size(keep);
+		char cmd[3 * sizeof keep + 96];
+
+		snprintf(cmd, sizeof cmd, "cp '%s' '%s.whole' && truncate -s %ld '%s'", keep, keep, n / 2, keep);
+		CHECK(n > 0 && system(cmd) == 0, "the kept file cut in half");
+		CHECK(!card2_keep_load(keep, &k, &got) && got.count == 0, "a cut file: not used");
+		snprintf(cmd, sizeof cmd, "cp '%s.whole' '%s'", keep, keep);
+		CHECK(system(cmd) == 0 && card2_keep_load(keep, &k, &got), "whole again: used");
+		card2_listing_free(&got);
+		if ((f = fopen(keep, "r+b"))) {
+			int c;
+
+			fseek(f, n - 20, SEEK_SET);
+			c = fgetc(f);
+			fseek(f, n - 20, SEEK_SET);
+			fputc(c ^ 0x5a, f);
+			fclose(f);
+		}
+		CHECK(!card2_keep_load(keep, &k, &got), "a byte changed: not used");
+		snprintf(cmd, sizeof cmd, "cp '%s.whole' '%s' && printf x >> '%s'", keep, keep, keep);
+		CHECK(system(cmd) == 0 && !card2_keep_load(keep, &k, &got), "something after its end: not used");
+	}
+
+	/* A file well formed and with its correct sum, but with a game entry
+	 * that the listing could never have written. */
+	{
+		card2_shelf *sh = card2_listing_find(&l, "GBA");
+		game_entry *e = &sh->list.items[0], valid = *e;
+
+		e->dir = (unsigned short)strlen(e->file);
+		CHECK(card2_keep_save(keep, &k, &l) && !card2_keep_load(keep, &k, &got),
+		      "dir at the end of a path: not used");
+		*e = valid;
+		e->dir = 1;
+		CHECK(card2_keep_save(keep, &k, &l) && !card2_keep_load(keep, &k, &got),
+		      "dir not at a slash: not used");
+		*e = valid;
+		e->apart = (unsigned short)strlen(e->title) + 1;
+		CHECK(card2_keep_save(keep, &k, &l) && !card2_keep_load(keep, &k, &got),
+		      "apart outside the title: not used");
+		*e = valid;
+		e->card = 0;
+		CHECK(card2_keep_save(keep, &k, &l) && !card2_keep_load(keep, &k, &got),
+		      "a system card game in a second card listing: not used");
+		*e = valid;
+		e = &sh->both.items[0]; valid = *e;
+		e->card = 2;
+		CHECK(card2_keep_save(keep, &k, &l) && !card2_keep_load(keep, &k, &got),
+		      "an invalid card in the apart list: not used");
+		*e = valid;
+		CHECK(card2_keep_save(keep, &k, &l), "kept in the current format");
+		if ((f = fopen(keep, "r+b"))) {
+			uint32_t version = 0;
+			uint64_t sum = 14695981039346656037ULL;
+			long start = (long)strlen("ZYC2KEEP\n"), end = file_size(keep) - (long)sizeof sum;
+
+			fseek(f, start, SEEK_SET);
+			fwrite(&version, sizeof version, 1, f);
+			/* A version mismatch even with a correct sum. */
+			fseek(f, start, SEEK_SET);
+			for (long i = start; i < end; i++) sum = (sum ^ (unsigned char)fgetc(f)) * 1099511628211ULL;
+			fseek(f, end, SEEK_SET);
+			fwrite(&sum, sizeof sum, 1, f);
+			fclose(f);
+		}
+		CHECK(!card2_keep_load(keep, &k, &got), "a different format version with a correct sum: not used");
+	}
+	/* The power gone while a new listing is written: the half of it is beside
+	 * the old one, which is whole and used; the next one written takes its
+	 * place. The old one is only ever behind the card, which is read again
+	 * after it is shown. */
+	CHECK(card2_keep_save(keep, &k, &l), "kept, for a power cut");
+	{
+		char cmd[3 * sizeof keep + 64];
+
+		snprintf(cmd, sizeof cmd, "head -c %ld '%s' > '%s.new'", file_size(keep) / 2, keep, keep);
+		CHECK(system(cmd) == 0 && card2_keep_load(keep, &k, &got) && same_listing(&l, &got),
+		      "a new listing cut half way by the power: the old one, whole");
+		card2_listing_free(&got);
+		snprintf(cmd, sizeof cmd, "%s.new", keep);
+		CHECK(card2_keep_save(keep, &k, &l) && file_size(cmd) < 0 && card2_keep_load(keep, &k, &got),
+		      "the next one written over the half");
+		card2_listing_free(&got);
+	}
+	/* A system card that takes no file (full, or read only): nothing kept, and
+	 * the old listing as it was */
+	{
+		char failed[sizeof keep + 5];
+
+		snprintf(failed, sizeof failed, "%s.new", keep);
+		CHECK(mkdir(failed, 0755) == 0 && !card2_keep_save(keep, &k, &l), "no file can be made: not kept");
+		CHECK(card2_keep_load(keep, &k, &got) && same_listing(&l, &got), "and the old one as it was");
+		card2_listing_free(&got);
+		CHECK(rmdir(failed) == 0, "the save path free again");
+		CHECK(!card2_keep_save(at("no-such-folder/list"), &k, &l) && file_size(at("no-such-folder/list")) < 0,
+		      "nowhere to write: not kept, nothing left");
+	}
+
+	/* what the launcher changes keeps the kept listing as the shelves have it */
+	CHECK(card2_keep_save(keep, &k, &l), "kept again");
+	{
+		card2_shelf *sh = card2_listing_find(&l, "GB");
+
+		if (sh && sh->list.count == 1) {
+			sh->list.count = 0;
+			l.games--;
+		}
+		CHECK(card2_keep_save(keep, &k, &l) && card2_keep_load(keep, &k, &got) &&
+		      card2_listing_find(&got, "GB") && card2_listing_find(&got, "GB")->list.count == 0 &&
+		      got.games == 2, "a game deleted from the shelf: the kept listing without it");
+		card2_listing_free(&got);
+	}
+	card2_listing_free(&l);
+
+	/* a card with folders it could not read is never kept: read whole each start */
+	card2io_eio = ROOT_EIO;
+	CHECK(card2_listing_read(s, at("ksys/Roms"), root, &l) && l.unread_n == 1, "read, its gb folder giving EIO");
+	CHECK(!card2_keep_save(keep, &k, &l) && file_size(keep) < 0,
+	      "a listing with a folder it could not read: not kept, and what was kept removed");
+	card2io_eio = NULL;
+	card2_listing_free(&l);
+
+	/* a copy on both cards that got another size (the digest says whether the
+	 * shelves and Storage are behind the card, and whether the file is) */
+	{
+		uint64_t was;
+		card2_shelf *sh;
+
+		CHECK(card2_listing_read(s, at("ksys/Roms"), root, &l), "read again");
+		was = card2_listing_digest(&l);
+		sh = card2_listing_find(&l, "GBA");
+		if (sh && sh->both.count == 1) sh->both_bytes[0]++;
+		CHECK(card2_listing_digest(&l) != was, "a copy with another size is another listing");
+		was = card2_listing_digest(&l);
+		snprintf(l.root, sizeof l.root, "%s", at("kcard/ROMs"));
+		CHECK(card2_listing_digest(&l) != was, "the games folder under another name on the card is another listing");
+		card2_listing_free(&l);
+	}
+	card2io_mount(NULL);
+}
+
 int main(void)
 {
 	char dev[512], lib[512];
@@ -604,9 +1162,12 @@ int main(void)
 	s = systems();
 	where(s);
 	join(s);
+	folders(s);
 	rules();
 	links(s);
 	damaged(s);
+	mac(s);
+	kept(s);
 	free(s);
 	db_shutdown();
 	{
@@ -618,7 +1179,8 @@ int main(void)
 	if (fails) return 1;
 	printf("ok card2-library: the second card's games found as its tree has them, joined as one, "
 	       "kept by their own card, the rules as it comes and goes, no link or FIFO on it "
-	       "listed, written through, deleted through, started or waited on, and a damaged "
-	       "card's folders that cannot be read named\n");
+	       "listed, written through, deleted through, started or waited on, a damaged "
+	       "card's folders that cannot be read named, a Mac's files excluded, and its listing kept for the next "
+	       "start with the same card only\n");
 	return 0;
 }

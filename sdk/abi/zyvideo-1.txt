@@ -1,0 +1,10 @@
+# SPDX-License-Identifier: MIT
+# libzyvideo.so.1's names of API level 1 (ZYVIDEO_1), one a line, by the
+# rule of zyper-1.txt beside this: from the first release that carries level
+# 1 no line here ever goes or changes.
+zy_video_can
+zy_video_close
+zy_video_error
+zy_video_open
+zy_video_put
+zy_video_take

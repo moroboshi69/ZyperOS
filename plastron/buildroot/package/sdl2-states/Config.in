@@ -1,0 +1,15 @@
+config BR2_PACKAGE_SDL2_STATES
+	bool "sdl2-states"
+	depends on BR2_PACKAGE_SDL2_KMSDRM
+	depends on BR2_PACKAGE_SDL2_OPENGLES
+	help
+	  A second SDL2, for the ports that have save states alone:
+	  package/sdl2's version, options and patches, and one patch more,
+	  which lets go of the display, OpenGL ES, the pads and the sound
+	  while the port is saved, and takes them back.
+
+	  It is in /usr/lib/zyperos/states, where no program looks by
+	  itself. ZyperOS's launch.sh puts that folder first in the
+	  LD_LIBRARY_PATH of a port on its list (sd/zyperos/
+	  portstates.txt); every other program, the launcher and Diatom
+	  among them, has package/sdl2's library as it was.

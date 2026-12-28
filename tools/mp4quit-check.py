@@ -153,6 +153,20 @@ def run(desk, tmp, card, name, paused, by):
         shots[tag] = path
         return path
 
+    def on_screen(tag):
+        """the screen `tag` on the screen, shot as `tag`: its foot not black
+        and the same in two shots in a row. A screen's text is said ("fit:
+        drawn: ") as its first frame is laid out, before that frame is
+        shown, so a shot taken at the word can be the black from before
+        the first: on a busy runner the home's was (all four cases, a
+        preflight's Mac half), and no foot after Quit matched it"""
+        seen = []
+
+        def ok():
+            seen.append(rows(shot(tag), *FOOT))
+            return any(seen[-1]) and len(seen) > 1 and seen[-2] == seen[-1]
+        return ok
+
     def foot_of(tag):
         """the screen `tag` was shot on is drawn again: its foot's keys the
         same, every pixel within NEAR of that shot's"""
@@ -168,8 +182,7 @@ def run(desk, tmp, card, name, paused, by):
         return False
 
     def key(k):
-        walk.ask(dsock, f'press {k}')
-        walk.ask(dsock, f'release {k}')
+        walk.tap(dsock, k)
 
     def sent(verb):
         return lambda: any(l.split('\t')[0] == verb for l in daemon.got)
@@ -184,13 +197,28 @@ def run(desk, tmp, card, name, paused, by):
             ok = (waited(lambda: dsock.exists() or p.poll() is not None, 'the launcher up') and
                   dsock.exists() and waited(lambda: drawn('Open games'), 'the home drawn'))
             if ok:
-                shot('home')
-                key('select')
-                ok = waited(lambda: drawn('MP4 / All'), 'SELECT: MP4\'s shelf drawn')
+                ok = waited(on_screen('home'), 'the home on the screen')
             if ok:
-                shot('shelf')
+                key('select')
+                ok = waited(lambda: drawn('MP4 / Library'), 'SELECT: MP4\'s Library drawn')
+            if ok:
+                ok = waited(on_screen('library'), 'MP4\'s Library on the screen')
+            if ok:
+                # Its third row (Playlists, Artists, Albums): the shelf (its
+                # START's word only it draws)
+                # Each row waited for: two presses read in one late pass are
+                # one step
+                for row in ('Artists', 'Albums'):
+                    key('down')
+                    ok = ok and waited(lambda: focus()[1] == row, f'DOWN: {row}')
+            if ok:
                 key('a')
-                ok = waited(lambda: drawn('Open Road'), 'A: the album\'s tracks drawn')
+                ok = waited(lambda: drawn('Grid'), 'Albums: MP4\'s shelf drawn')
+            if ok:
+                ok = waited(on_screen('shelf'), 'MP4\'s shelf on the screen')
+            if ok:
+                key('a')
+                ok = waited(lambda: drawn('Open Road'), 'A: the album\'s songs drawn')
             if ok:
                 key('a')
                 ok = (waited(sent('PLAY'), 'A on a song: PLAY sent') and
@@ -236,8 +264,8 @@ def run(desk, tmp, card, name, paused, by):
                           f'(shot: {shots["now"]})')
                     check(row is None, f'{how}: the power-off row is gone, nothing to open at a start ({row!r})')
                     key('select')
-                    check(waited(foot_of('shelf'), 'SELECT again: MP4\'s shelf, as at its first open'),
-                          f'{how}: SELECT opens MP4 afresh on its shelf, not on a Now Playing left loaded')
+                    check(waited(foot_of('library'), 'SELECT again: MP4\'s Library, as at its first open'),
+                          f'{how}: SELECT opens MP4 afresh on its Library, not on a Now Playing left loaded')
             walk.ask(dsock, 'quit')
             p.wait(timeout=CEILING)
         except (OSError, subprocess.TimeoutExpired, ValueError) as e:

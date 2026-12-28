@@ -30,6 +30,11 @@ for f in Image $DEV.dtb; do
 	[ -f "$KERNEL/$f" ] || { echo "no $f from make $DEV-kernel" >&2; exit 1; }
 	cp "$KERNEL/$f" "$BINARIES_DIR/"
 done
+# The kernel is this tree's as far as apps go: it states the level that
+# board/$DEV/linux/apps-level has, or none without one, and was built with what
+# a level needs (scripts/apps-level.sh)
+sh "$BR2_EXTERNAL_PX2_PATH/../scripts/apps-level.sh" --image "$KERNEL/Image" "$KERNEL/config" "$BOARD/linux/apps-level" ||
+	{ echo "$DEV post-image: make $DEV-kernel builds the kernel again" >&2; exit 1; }
 # The trees of the handhelds this image carries beside its own (the Brick's:
 # the Brick Pro's, brickpro.dtb), each in the slot beside $DEV.dtb
 # (genimage.cfg), and in System Update's system pack, which takes every tree

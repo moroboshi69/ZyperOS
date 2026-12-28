@@ -1,0 +1,127 @@
+{
+  "key": "GW",
+  "name": "Game & Watch",
+  "description": "Ball: two balls go over the juggler in clear steps, one on the outer way and one on the inner way; the hands go out to meet them",
+  "cell": 256,
+  "cols": 8,
+  "rows": 2,
+  "unique": 9,
+  "duration_ms": 6000,
+  "kind": "system",
+  "static": false,
+  "expected_poses": 9,
+  "pixel": true,
+  "grid": 256,
+  "motion_bounds": [
+    39,
+    111,
+    176,
+    58
+  ],
+  "frames": [
+    {
+      "tile": 0,
+      "ms": 60
+    },
+    {
+      "tile": 1,
+      "ms": 150
+    },
+    {
+      "tile": 0,
+      "ms": 290
+    },
+    {
+      "tile": 2,
+      "ms": 500
+    },
+    {
+      "tile": 3,
+      "ms": 500
+    },
+    {
+      "tile": 4,
+      "ms": 500
+    },
+    {
+      "tile": 5,
+      "ms": 500
+    },
+    {
+      "tile": 6,
+      "ms": 500
+    },
+    {
+      "tile": 7,
+      "ms": 60
+    },
+    {
+      "tile": 8,
+      "ms": 150
+    },
+    {
+      "tile": 7,
+      "ms": 290
+    },
+    {
+      "tile": 6,
+      "ms": 500
+    },
+    {
+      "tile": 5,
+      "ms": 500
+    },
+    {
+      "tile": 4,
+      "ms": 500
+    },
+    {
+      "tile": 3,
+      "ms": 500
+    },
+    {
+      "tile": 2,
+      "ms": 500
+    }
+  ],
+  "still_time_ms": 0,
+  "decoded_atlas_bytes": 4194304,
+  "inputs": [
+    "pixel/GW/palette.txt",
+    "pixel/GW/case.txt",
+    "pixel/GW/scene.json",
+    "pixel/GW/poses/b0.txt",
+    "pixel/GW/poses/b0+left.txt",
+    "pixel/GW/poses/b1.txt",
+    "pixel/GW/poses/b2.txt",
+    "pixel/GW/poses/b3.txt",
+    "pixel/GW/poses/b4.txt",
+    "pixel/GW/poses/b5.txt",
+    "pixel/GW/poses/b6.txt",
+    "pixel/GW/poses/b6+right.txt"
+  ],
+  "renderers": [
+    "../../tools/systemart-pixel.py"
+  ],
+  "input_sha256": {
+    "pixel/GW/palette.txt": "353c8c1589a6a1eba639e90b1d630902c5d149e3c042979addb506f4ed3e06d8",
+    "pixel/GW/case.txt": "391f590c328ddc9e1831c39fb3e79eca920d715e2b15250d1aaee1608581c051",
+    "pixel/GW/scene.json": "c9082903725732a26883196b3805ebf7440bfaf54d5a7816ba715bdea15dc553",
+    "pixel/GW/poses/b0.txt": "e8d47b288970c0d9f84e241e564b3e02e3ac44d67643d9d0a2e8e89977cfb813",
+    "pixel/GW/poses/b0+left.txt": "6c0677386d2e43ef7ae07203a713d48ae871c6340cf564090715f396090e73b1",
+    "pixel/GW/poses/b1.txt": "6061147006c9e201aeec5a6e01b07b31215c3afc31f52843beed47befe4b013d",
+    "pixel/GW/poses/b2.txt": "97937d8d1f411108005cc2aab88d093b8cd1285bcf93ef5254e2a6ead04e5940",
+    "pixel/GW/poses/b3.txt": "9c4cc735dce32c749b514565029c71794d57a5008095edb7a40c5a827ae69385",
+    "pixel/GW/poses/b4.txt": "9be2e32890759a1d8bebd951567e02ecec67bada7354656b7b47dc21e9f88098",
+    "pixel/GW/poses/b5.txt": "918da4f317828d62e8fb658adfb144c258ffb95663cafebc636e4b08e37cb377",
+    "pixel/GW/poses/b6.txt": "bf15bb30564a765cdb0a9ea40abcee77dbf9b1f413cbaa91c371484efb9889d0",
+    "pixel/GW/poses/b6+right.txt": "05d112f7ab3b954db52098bceacafcf6ca4ad7e24b86b69755efd2145918b662"
+  },
+  "renderer_sha256": {
+    "../../tools/systemart-pixel.py": "e85b6f914a17cae081ac74118d814db9e542465ac92cab6a335817b1c074657a"
+  },
+  "atlas": "GW.png",
+  "still": "GW-still.png",
+  "atlas_sha256": "1108760f92708e0696cd2cc6f27bf8ac9ad2926b013bd671a33a8d3b2aeee4ea",
+  "still_sha256": "e07fe3e6f6aef09877aec57bfd7d35bd35822ab0530071b5ac15f40222128322"
+}

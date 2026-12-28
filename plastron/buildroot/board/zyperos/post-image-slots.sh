@@ -27,7 +27,15 @@ COMMON=$(dirname "$0")
 # a build without slots, or the other way round) boots nothing (2026-11-06:
 # a Pixel hung at boot on exactly that)
 rm -f "$BINARIES_DIR/boot.cmd" "$BINARIES_DIR/boot.scr"
-cat "$BOARD_DIR/boot-prelude.cmd" "$COMMON/bootstate.cmd" "$TAIL" > "$BINARIES_DIR/boot.cmd"
+# A slot that does not start is tried again, then the other slot, then the
+# handheld turns off (the prelude's zy_off): the board's part goes into the
+# loop of start-tries.cmd and start-refused.cmd
+grep -q '^setenv zy_off ' "$BOARD_DIR/boot-prelude.cmd" || {
+	echo "post-image-slots: $BOARD_DIR/boot-prelude.cmd does not say how the handheld turns off (zy_off)" >&2
+	exit 1
+}
+cat "$BOARD_DIR/boot-prelude.cmd" "$COMMON/bootstate.cmd" "$COMMON/start-tries.cmd" "$TAIL" \
+	"$COMMON/start-refused.cmd" > "$BINARIES_DIR/boot.cmd"
 "$HOST_DIR/bin/mkimage" -A arm64 -O linux -T script -C none -n "ZyperOS A/B" \
 	-d "$BINARIES_DIR/boot.cmd" "$BINARIES_DIR/boot.scr" > /dev/null
 
@@ -51,8 +59,55 @@ fi
 echo "post-image-slots: rootfs.squashfs $(( ROOT_BYTES / 1048576 )) MB of the $SLOT slot" \
 	"($(( ROOT_BYTES * 100 / SLOT_BYTES ))%)"
 
+# Every driver this kernel has as a module, and every one a program or a start
+# script loads by name, is in the root, and the kernel is the one they were
+# built with (scripts/image-modules-check.py): a root without one says nothing
+# until a player plugs the adapter or the headphones in
+python3 -I "$COMMON/../../../scripts/image-modules-check.py" --target "$TARGET_DIR" --build "$BUILD_DIR" \
+	--images "$BINARIES_DIR" --br-config "$BR2_CONFIG"
+
+# An image that carries the second 32-bit world (gl32 in the place of Mesa,
+# package/lib32's BR2_PACKAGE_LIB32_GL32) stops well before its slot is
+# full (460 MiB of the 512 MiB): a later release's parts come into this root
+# too, and a card keeps its slots' size. The limit is a decision, not a measure: when
+# this stops a build, the numbers go to whoever decides, and the limit is
+# not raised here. What the 32-bit libraries take is said either way, since
+# it is the number that decision needs.
+# In MiB (1,048,576 bytes), the unit of genimage.cfg's 512M slot; not decimal MB
+GL32_ROOT_MIB=460
+if grep -q '^BR2_PACKAGE_LIB32_GL32=y' "${BR2_CONFIG:-/dev/null}" 2> /dev/null; then
+	LIB32_KB=$(du -sk "$TARGET_DIR/usr/lib32" 2> /dev/null | cut -f1)
+	echo "post-image-slots: the 32-bit libraries (/usr/lib32) are $(( ${LIB32_KB:-0} / 1024 )) MiB before the root is packed"
+	if [ "$ROOT_BYTES" -gt $(( GL32_ROOT_MIB * 1048576 )) ]; then
+		echo "post-image-slots: rootfs.squashfs is $(( ROOT_BYTES / 1048576 )) MiB with the 32-bit libraries" \
+			"($(( ${LIB32_KB:-0} / 1024 )) MiB unpacked), over the $GL32_ROOT_MIB MiB an image with them may take" \
+			"of its $SLOT slot. No image is made: this needs a decision" >&2
+		exit 1
+	fi
+fi
+
 VERSION=$(sed -n 's/^version //p' "$TARGET_DIR/etc/zyperos/system" 2>/dev/null || true)
 printf 'slot=a\ntrial=0\ntry=0\nfell=-\na=%s\nb=-\n' "${VERSION:--}" > "$BINARIES_DIR/bootstate.txt"
+
+# Root B's content on a new card: the free games it comes with (ZyperOS's
+# mk/starter.sh), which its first start copies onto the games partition
+# (zyperos.init). Nothing boots from it, bootstate's b=- says it holds no
+# system, and the first System Update writes over it, so no update carries
+# the games. Not compressed: the slot has the room, and the released image's
+# xz packs plain files better than packed ones.
+# Its header still names a compressor, and a kernel refuses the mount for one
+# it was built without: LZ4, the root's own (BR2_TARGET_ROOTFS_SQUASHFS4_LZ4),
+# which every board's kernel has; mksquashfs's own choice, zlib, QEMU's has
+# not.
+STARTER=$(mktemp -d)
+VENDOR_DIR=${ZYPEROS_VENDOR_DIR:-/zyperos-vendor} sh "${ZYPEROS_SRC_DIR:-/zyperos}/mk/starter.sh" "$STARTER/games"
+find "$STARTER/games" -exec touch -h -d "@${SOURCE_DATE_EPOCH:-1791936000}" {} +
+rm -f "$BINARIES_DIR/starter.squashfs"
+SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH:-1791936000} "$HOST_DIR/bin/mksquashfs" "$STARTER/games" \
+	"$BINARIES_DIR/starter.squashfs" -noappend -all-root -no-progress -quiet \
+	-comp lz4 -noI -noD -noF -noX
+rm -r "$STARTER"
+echo "post-image-slots: starter.squashfs $(( $(stat -c %s "$BINARIES_DIR/starter.squashfs") / 1048576 )) MB in root B"
 
 support/scripts/genimage.sh -c "$BOARD_DIR/genimage.cfg"
 

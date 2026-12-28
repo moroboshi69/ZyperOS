@@ -25,8 +25,12 @@ frame's colors as they are, as the stock firmware does), sound with
 headphone switching and USB-C headphone adapters, every button, the
 rumble motor (force feedback on the joypad's own input device), power,
 brightness and battery. It has no radio of its own; a USB Wi-Fi adapter on
-one of Linux's USB Wi-Fi drivers (rtl8xxxu, rtw88, mt7601u, mt76 and
-rt2800usb) gives it Wi-Fi while it's plugged in. In the ZyperOS
+one of Linux's USB Wi-Fi drivers gives it Wi-Fi while it's plugged in:
+rtl8xxxu, rtw88, rtw89, rtl8187, rtl8192du, mt7601u, mt76, rt2x00,
+ath9k_htc, carl9170, ar5523, ath6kl, mwifiex, libertas, rsi and brcmfmac
+(`buildroot/board/px2/linux-px2.config`; ZyperOS's
+`tools/kernelconfig-check.sh` lists the few of Linux 7.1.2's USB Wi-Fi
+drivers left out, each with its reason). In the ZyperOS
 image the RTL8188EU adapters (the TL-WN725N v2/v3 among them) go to Realtek's
 own driver, rtl8188eu, instead (`buildroot/board/zyperos/rootfs-overlay/etc/modprobe.d/rtl8188eu.conf`):
 rtl8xxxu drives that chip as a client only, and ZyperOS's Wi-Fi File Transfer
@@ -55,7 +59,9 @@ Pixel 2 uses, and the patches cut down to the ones it needs: PX30S support,
 the panel and joypad drivers, and a few fixes, 19 in all. The Brick's is
 Allwinner's Linux 4.9.191 for the A133, from Creality's Sonic Pad SDK, with
 plastron's patches: mainline Linux's exFAT driver, the SDK's charger driver,
-and the Brick's own changes.
+and the Brick's own changes. Its GPU driver is built beside it from the
+PowerVR DDK 1.19@6345021 kernel source (PocketForge's gpu-km-tsp, at a
+pinned commit), the version of TrimUI's GPU libraries.
 
 The Pixel 2's bootloader is put together by `make bootloader`: U-Boot
 (`buildroot/board/px2/u-boot/`), built from source, with Rockchip's BL31, DDR
@@ -86,7 +92,9 @@ be read on a computer. After a panic, the next first start also copies in
 what pstore kept across the reboot (`ramoops@110000` in `rk3326.dtsi`,
 where the device's own firmware keeps it): the panic's dump and the end of
 the kernel log before it. While it runs, an RCU stall panics, so a CPU stuck
-in the kernel reboots with a report instead of hanging.
+in the kernel reboots with a report instead of hanging. When there is no
+boot partition to write it on, or not the one with this handheld's label, one
+line in the kernel's log (`setuplog: no zyperos-setup.txt: ...`) says why.
 
 ## Building
 
@@ -99,26 +107,37 @@ Makefile).
 make                # out/sdcard.img: ZyperOS on the Pixel 2's base system (DEV=1: a development build; CLEAN=1: from empty)
 make base           # out/sdcard-base.img: the Pixel 2's base system alone
 make qemu           # out/qemu/: ZyperOS on QEMU's virt machine, standing in for the Pixel 2
-make linux-rebuild  # just the Pixel 2's kernel, after changing its config or patches (DEV=1 finds that anyway)
+make linux-rebuild  # the Pixel 2's kernel built again whatever changed (make finds a change to it itself)
 make kernel-config  # buildroot/board/px2/linux.config made again, after a change to linux-px2.config (kernel-config-check: compare only)
 make bootloader     # U-Boot -> buildroot/board/px2/bootloader/u-boot-px2.bin
 make brick-kernel   # the Brick's kernel and modules, from all its patches
 make brick          # out/brick-sdcard.img: ZyperOS on the Brick's system
+make quickloader    # the R36S's quick loader -> buildroot/board/r36s/bootloader/
 make brick-bootloader  # U-Boot -> buildroot/board/brick/bootloader/
 make release        # both devices' release images and sources -> out/release
 make release-qemu   # QEMU's image for a release, and its own sources -> out/release-qemu
 make third-party    # the package lists, from the last release build
 make sdk            # the last Pixel 2 build's toolchain and libraries, as an SDK volume
+make sdk-toolchain  # a release build's C toolchain for apps, as one file -> out/sdk-toolchain
 make shell          # a shell in the build container
 ```
+
+The Brick's, the Smart Pro's and the Smart Pro S's kernels are built outside
+Buildroot and stay in the volume (`make brick-kernel`, `smartpro-kernel`,
+`smartpros-kernel`). An image takes one only when it was built from the source
+as it is now: after a change to its patches, config, device tree or build
+script, the image's build stops at once and names the command to run
+(`scripts/kernel-inputs.sh`).
 
 The first build takes a while: it builds the whole toolchain. After that,
 Buildroot only rebuilds what changed. Buildroot alone never notices a change
 to a local package (the launcher and Diatom from the ZyperOS checkout, and the
 gauge, splash, powerkey, usbrole and jackswitch here), so `scripts/build.sh`
 fingerprints each one's source before every build and builds again any whose
-source changed since the last one. A dirclean by hand is only for a kernel
-config or patch change (`make linux-rebuild`).
+source changed since the last one. The kernel's too, where Buildroot builds
+it: its patches, config and device trees go into one sum by their contents,
+and a change to one builds the kernel again, and the Wi-Fi drivers built
+against it. An output with no such record builds its kernel once more.
 
 `DEV=1` (`make DEV=1`, `make brick DEV=1`, ...) makes an output a development
 output, for work that builds the system again and again. Off unless asked
@@ -134,8 +153,7 @@ keeps it (its compiler wrapper goes through ccache) and leaves it only clean,
   build: a local package's source (the same source from another worktree is
   not built twice); every package of this tree (`buildroot/package/<name>/`:
   its `.mk`, patches and files) and every package's patches in the global
-  patch folders; the kernel's patches, config and device trees, and
-  busybox's config; and the `.config`, where a package's own option
+  patch folders; busybox's config; and the `.config`, where a package's own option
   rebuilds that package and a change to the toolchain or the architecture
   stops the build and asks for `CLEAN=1`;
 - ends by saying what it built again and how many packages it took from the
@@ -159,10 +177,12 @@ Brick), take most of their objects from it.
 The Brick's build needs its two closed parts, which plastron doesn't include:
 Imagination's GPU libraries, in `BRICK_GPU`, and XRadio's XR829 firmware, in
 `BRICK_XR829`. `buildroot/package/pvr-ge8300/Config.in` and
-`buildroot/package/xr829-firmware/Config.in` say which files they are. Both
-come from Creality's Sonic Pad SDK: the GPU libraries from
-[`package/libs/libgpu/ge8300/fbdev/glibc`](https://github.com/CrealityTech/sonic_pad_os/tree/7f37a7f/package/libs/libgpu/ge8300/fbdev/glibc)
-and the firmware from
+`buildroot/package/xr829-firmware/Config.in` say which files they are. The
+GPU libraries and firmware are TrimUI's own (PowerVR DDK 1.19@6345021, the
+version the kernel's GPU driver is built from), which TrimUI publishes only
+inside its firmware image, from Knulli's copy of them in
+[`fbdev/glibc`](https://github.com/knulli-cfw/ge8300-drivers/tree/3213ecb88a9e9c6813a7a6aafe78da1f055aa050/fbdev/glibc).
+The XR829 firmware comes from Creality's Sonic Pad SDK, in
 [`package/firmware/linux-firmware/xr829`](https://github.com/CrealityTech/sonic_pad_os/tree/7f37a7f/package/firmware/linux-firmware/xr829),
 except the Wi-Fi firmware itself, `fw_xr829.bin`: TrimUI's own, which
 TrimUI publishes only inside its firmware image, from Knulli's copy of it in
@@ -198,7 +218,8 @@ builds of different outputs - the QEMU image beside the everyday one, the
 Pixel 2's and the Brick's release - run at the same time. The lock is
 `flock` on `/work/<output>.lock`, so the kernel lets it go when its build
 ends, a killed one too, and a build that waits says who has it. Steps that
-only read a build (`make copy-out`, `make push`, `make sdk`) take it shared.
+only read a build (`make copy-out`, `make push`, `make sdk`, `make
+sdk-toolchain`) take it shared.
 
 `make sdk` is for building ZyperOS without this volume. It copies the last
 Pixel 2 build's `host/` folder - the cross-compiler, pkg-config and the
@@ -213,6 +234,31 @@ number of ZyperOS branches build at once and none of them goes into this
 volume. Run it again after a build that changes the system's libraries;
 `SDK_OUTPUT` and `SDK_NAME` pack another output. Old SDKs stay until
 `docker volume rm`.
+
+`make sdk-toolchain` is for building an app for ZyperOS without building
+ZyperOS: the app catalog compiles every app with it, so an app is compiled
+against the headers, and linked to the libraries, it will run with. It cuts
+the Pixel 2's release build's `host/` (2.9 GB) down to what `zyper build
+--device` runs and links (`scripts/sdk-toolchain.sh`): Buildroot's compiler
+wrapper and the C compiler behind it, binutils, the sysroot's glibc, kernel
+headers, SDL2 and SDL2_ttf with the libraries those two load, and
+`mksquashfs` and `unsquashfs`, about 185 MB before xz. No C++ compiler, no
+sanitizers, nothing of the image an app does not link. It is left
+relocatable as Buildroot's own `make sdk` leaves its tarball: its
+`relocate-sdk.sh`, run once where the archive is unpacked. `licenses/` has
+every package's license texts from the build's legal-info, and
+`licenses/PACKAGES.txt` names them; the sources are the release's own
+sources tar. Before it writes anything, the cut copy builds a library and
+a program against SDL2 and SDL2_ttf with nothing of `host/` behind it, so a
+file left out stops the target and not somebody's build.
+
+It writes `out/sdk-toolchain/zyperos-sdk-toolchain-<version>-linux-<cpu>.tar.xz`
+and its `.sha256`, the same bytes from the same build. `<cpu>` is the CPU
+the release was built on, since the compiler is a program of that
+computer: built in Docker on an Apple Silicon Mac it is `linux-aarch64`,
+which no x86_64 Linux runs. One for x86_64 is this same target run where
+the release build itself ran on x86_64. It stops when the output is not
+`VERSION`'s build; `SDK_TOOLCHAIN_OUTPUT` names another release output.
 
 `make qemu` builds the Pixel 2's system for QEMU's arm64 virt machine
 (`configs/qemu_defconfig`): the same toolchain, packages and ZyperOS, a kernel
@@ -244,8 +290,9 @@ With the USB cable plugged into a computer, each device appears as a network
 interface, and gives the computer an address. Each handheld has its own: a
 /30 in 10.42.2.0 to 10.42.255.255, the handheld at its first address and the
 computer at its second, with MAC addresses of its own, all made from a
-SHA-256 of the SoC's serial (ZyperOS's `src/cableid.h`), which none of them
-carries, by `/usr/lib/zyperos/cableid` at boot, so two handhelds can be on
+SHA-256 of the chip's own id (the RK3326's OTP id, which the kernel reads;
+the TrimUI handhelds' serial from U-Boot; ZyperOS's `src/cableid.h`), which
+none of them carries, by `/usr/lib/zyperos/cableid` at boot, so two handhelds can be on
 one computer at once. The gadget scripts
 (`S40usbgadget`, the Brick's `usbgadget`) take them from it before anything
 can bind the gadget, and it writes udhcpd's file to `/run/udhcpd-cable.conf`.
@@ -268,7 +315,7 @@ development build, Developer (SSH). A development build keeps Developer Mode
 on the card as `.userdata/pixel2/developer` ("1" or "0"), which `S40usbgadget`
 reads at boot; a release build never binds at boot and ignores the file.
 
-In a release build, choose File Transfer (or open USB File Transfer on the
+In a release build, choose Web Portal (or open USB File Transfer on the
 handheld) and `ssh root@zyperos.local`, or the address on the File Transfer
 page, with the PIN it shows; `ssh-copy-id` saves a
 key on the card for later. SSH stops when the screen closes.
@@ -321,6 +368,9 @@ scripts/build.sh            runs Buildroot inside it
 scripts/release.sh          builds a release, image and sources
 scripts/ports-libs.sh       whether a built root has every library in
                             ports-libs.txt (release.sh, the Pixel 2's)
+scripts/ports-own-cxx.py    whether a built root's graphics driver and
+                            OpenAL load beside an old libstdc++.so.6 a port
+                            brings, and OpenGL ES has the names ports link
 scripts/third-party.py      writes the package lists from the release build
 scripts/make-logo.py        draws docs/plastron.svg and the card above
 ```

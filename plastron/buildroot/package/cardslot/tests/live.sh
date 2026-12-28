@@ -5,7 +5,7 @@
 # sends, so each case attaches the card first and starts cardslot after (its
 # look at sysfs at its start, the same reading as an add). Real mounts, real
 # fsck.fat and e2fsck, the real FIFO and state file. Run it from this folder:
-#   docker run --rm --privileged -u 0 -v plastron-work:/work:ro -v $PWD/../src:/s:ro \
+#   docker run --rm --privileged -u 0 -v plastron-work:/work:ro -v $PWD/../src:/s:ro -v $PWD/fixtures:/f:ro \
 #     -v $PWD/live.sh:/live.sh:ro plastron-builder sh /live.sh
 set -u
 O=/work/release-output-r36s
@@ -119,4 +119,97 @@ echo "    /gba after: $(ls /mnt/SDCARD2/gba | wc -l) files; /snes: $(ls /mnt/SDC
 echo "    report: $(grep -- '---' /mnt/SDCARD/logs/second-card-check.txt | tail -2 | cut -c1-100 | tr '\n' '|')"
 stop
 echo "    after it, a read-only look: $(fsck.exfat -n rep.img 2>&1 | grep -c ERROR) error(s); /gba's files in its clusters: $(python3 /tmp/gbacount.py rep.img)"
-echo "== cardslot's own lines (its stderr, where /dev/kmsg is not writable)"; sed 's/^/  /' /tmp/cs.err | head -30
+echo "== the same damaged card after a Mac had it: Spotlight's index, fseventsd's log and Finder's files"
+echo "   written by a filesystem that trusts the bitmap, onto the clusters it calls free (/gba's)"
+gzip -dc /f/damaged.img.gz > mac.img; truncate -s 64M mac.img
+mkdir -p /tmp/macm; mount -t exfat -o loop mac.img /tmp/macm
+mkdir -p /tmp/macm/.Spotlight-V100/Store-V2/A1B2 /tmp/macm/.fseventsd /tmp/macm/gba/__MACOSX
+i=0; while [ $i -lt 8 ]; do head -c 32768 /dev/urandom > /tmp/macm/.Spotlight-V100/Store-V2/A1B2/0.indexArrays.$i; i=$((i+1)); done
+head -c 4096 /dev/urandom > /tmp/macm/.fseventsd/0000000000a1b2c3; : > /tmp/macm/.fseventsd/fseventsd-uuid
+head -c 4096 /dev/urandom > /tmp/macm/._cover.png; head -c 6148 /dev/urandom > /tmp/macm/.DS_Store
+umount /tmp/macm
+fsck.exfat -n mac.img > /tmp/mac-n.txt 2>&1
+echo "  a read-only look: status $?, $(grep -c ERROR /tmp/mac-n.txt) error(s); /gba's files in its clusters: $(python3 /tmp/gbacount.py mac.img)"
+start mac.img
+i=0; while [ "$(st)" != mounted ] && [ "$(st)" != failed ] && [ $i -lt 300 ]; do sleep 0.1; i=$((i+1)); done
+echo "  cardslot: $(st); $(sed -n 's/^\(fs\|kind\|refused\) /\1 /p' /run/cardslot/state | tr '\n' ' ')"
+echo "  the kernel: $(dmesg 2>/dev/null | grep -i exfat | tail -2 | tr '\n' '|')"
+echo "  /gba as it reads: $(ls /mnt/SDCARD2/gba 2>&1 | wc -l) entries"
+echo repair > /run/cardslot/ctl
+i=0; while [ "$(st)" != repairing ] && [ $i -lt 50 ]; do sleep 0.05; i=$((i+1)); done; echo "  repair asked: $(st)"
+i=0; while [ "$(st)" = repairing ] && [ $i -lt 300 ]; do sleep 0.1; i=$((i+1)); done
+echo "  then: $(st); $(sed -n 's/^\(repaired\|left\|refused\) /\1 /p' /run/cardslot/state | tr '\n' ' ')"
+echo "  /gba after: $(ls /mnt/SDCARD2/gba 2>&1 | grep -c '\.gba$') games; /snes: $(ls /mnt/SDCARD2/snes 2>&1 | wc -l)"
+stop
+echo "  after it, a read-only look: $(fsck.exfat -n mac.img 2>&1 | grep -c ERROR) error(s)"
+echo "== an exFAT card marked not unmounted cleanly: the start takes the mark off where the check finds nothing"
+cat > /tmp/craft.py <<'PY'
+# craft.py IMAGE sys|1a|1b|2. sys: the bitmap's, up-case table's and root
+# folder's first clusters free in the bitmap (not compared by -n). The others
+# change the set of the root's last file: 1a its first entry deleted and the
+# rest not, 1b one bit of its first entry's type, 2 an empty vendor allocation
+# entry with NoFatChain in the set (2b is 2 on a card with no folder in the
+# root: with one after it, -n fails there, its changed buffer not writable)
+import struct, sys
+f = open(sys.argv[1], 'r+b'); b = f.read(512)
+heap, root = struct.unpack_from('<I', b, 88)[0], struct.unpack_from('<I', b, 96)[0]
+bps, spc = 1 << b[108], 1 << b[109]
+def at(c): return (heap + (c - 2) * spc) * bps
+f.seek(at(root)); d = bytearray(f.read(bps * spc))
+if sys.argv[2] == 'sys':
+    first = {d[i]: struct.unpack_from('<I', d, i + 20)[0] for i in range(0, len(d), 32) if d[i] in (0x81, 0x82)}
+    for c in (first[0x81], first[0x82], root):
+        off, bit = at(first[0x81]) + (c - 2) // 8, (c - 2) % 8
+        f.seek(off); v = f.read(1)[0]; assert v >> bit & 1
+        f.seek(off); f.write(bytes([v & ~(1 << bit)]))
+    sys.exit()
+i = [i for i in range(0, len(d), 32) if d[i] == 0x85][-1]
+if sys.argv[2] == '1a': d[i] = 0x05
+if sys.argv[2] == '1b': d[i] = 0x95
+if sys.argv[2] in ('2', '2b'):
+    n = d[i + 1] + 1; end = i + 32 * n
+    assert d[end] == 0
+    d[end:end + 32] = bytes([0xE1, 0x03]) + bytes([1] * 16) + bytes(14)
+    d[i + 1] = n
+    s = 0
+    for k in range(32 * (n + 1)):
+        if k in (2, 3): continue
+        s = (((s << 15) | (s >> 1)) + d[i + k]) & 0xFFFF
+    struct.pack_into('<H', d, i + 2, s)
+f.seek(at(root)); f.write(d)
+PY
+truncate -s 64M clean.img
+$T/lib/ld-linux-aarch64.so.1 --library-path $T/lib:$T/usr/lib $T/usr/sbin/mkfs.exfat -L FLAGGED clean.img >/dev/null
+mkdir -p /tmp/flagm; mount -t exfat -o loop clean.img /tmp/flagm
+mkdir /tmp/flagm/gba; head -c 100000 /dev/urandom > /tmp/flagm/gba/game.gba
+head -c 70000 /dev/urandom > /tmp/flagm/last.bin; umount /tmp/flagm
+truncate -s 64M flat.img
+$T/lib/ld-linux-aarch64.so.1 --library-path $T/lib:$T/usr/lib $T/usr/sbin/mkfs.exfat -L FLAGGED flat.img >/dev/null
+mount -t exfat -o loop flat.img /tmp/flagm; head -c 70000 /dev/urandom > /tmp/flagm/last.bin; umount /tmp/flagm
+for c in flag sys 1a 1b 2 2b; do
+	if [ $c = 2b ]; then cp flat.img $c.img; else cp clean.img $c.img; fi
+	[ $c != flag ] && python3 /tmp/craft.py $c.img $c
+	printf '\002' | dd of=$c.img bs=1 seek=106 conv=notrunc 2>/dev/null
+	cp $c.img ${c}0.img
+	echo "  card $c:"
+	fsck.exfat -n $c.img >/tmp/n.txt 2>&1; n="$? $(grep -c ERROR /tmp/n.txt) $(grep -c 'files corrupted' /tmp/n.txt)"
+	case $c in 1a) w="0 2 0"; st=4 ;; 1b) w="0 3 0"; st=4 ;; 2) w="8 0 1"; st=8 ;; 2b) w="0 0 1"; st=4 ;; *) w="0 0 0"; st=0 ;; esac
+	if [ "$n" = "$w" ]; then echo "    ok: a read-only look: status, error lines, count lines $n"; else echo "    FAIL: a read-only look: status, error lines, count lines $n, wanted $w"; sed 's/^/    | /' /tmp/n.txt; fi
+	# what a plain mount of the same card gives (the kernel refuses one whose
+	# bitmap calls its own clusters free)
+	cp ${c}0.img k.img
+	if mount -t exfat -o ro,loop k.img /tmp/flagm 2>/dev/null; then end=mounted; umount /tmp/flagm; else end=failed; fi
+	[ $c = sys ] || [ $end = mounted ] || echo "    FAIL: the kernel alone does not mount card $c"
+	start $c.img; waitfor $end
+	got=$(sed -n 's/^status //p' /run/cardslot/state)
+	if [ "$(st)" = $end ] && [ "$got" = $st ]; then echo "    ok: $end, status $got"; else echo "    FAIL: $(st), status $got; wanted $end, status $st"; fi
+	stop
+	echo "    bytes the start changed (place from 1, old, new): $(cmp -l ${c}0.img $c.img | tr -s ' ' | tr '\n' ';' | cut -c1-200)"
+	case $c in
+	flag|sys) wanted="106 2 0" ;;
+	*) wanted="" ;;
+	esac
+	got=$(cmp -l ${c}0.img $c.img | awk '{printf "%s%s %d %d", s, $1 - 1, $2, $3; s=";"}')
+	if [ "$got" = "$wanted" ]; then echo "    ok: ${wanted:-nothing} changed"; else echo "    FAIL: $got changed, wanted ${wanted:-nothing}"; fi
+done
+echo "== cardslot's own lines (its stderr, where /dev/kmsg is not writable)"; sed 's/^/  /' /tmp/cs.err | head -40

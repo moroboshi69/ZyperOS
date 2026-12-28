@@ -18,7 +18,7 @@
  *   press while it waits alone, full once it is MENU, none the moment it is
  *   let go, a button makes it a chord or a chord of MENU's takes it, and
  *   never under another MENU Button; with MENU's key as running text writes
- *   it on the pill's left (mb_menu_mark), each handheld's as printed;
+ *   the pill over the hold, MENU's three lines on every handheld (osdbar);
  * - MENU is drawn as the button that opens it (src/ds/button.h);
  * - Home's hold (ie_home_hold, src/homehold.h's HOME_HOLD_MS): MENU and START
  *   held together, in either order, MENU the MENU Button, fill the pill from
@@ -211,6 +211,78 @@ static void choices(const device_profile *p)
 	for (i = 0; i < n; i++)
 		ck(mb_shown(p, o[i]) == (own ? MB_OWN : o[i]), "%s: %s shown as %s", p->id, mb_word(o[i]),
 		   own ? "its own key" : "itself");
+}
+
+/* ---- a unit without the MENU key its profile prints ------------------------- */
+
+static int g_owns;
+static void own(void) { g_owns++; }
+
+/* mb_no_key: every answer as on a handheld that prints none, and back; the
+ * choice kept as its word, which reads back the same with or without the
+ * fact, as portkeys reads the word alone */
+static void no_key(const device_profile *p)
+{
+	mb_choice o[MB_COUNT];
+	const mb_choice st = mb_stick(p);
+	const int full = mb_options(p, o);
+	char s[16];
+	int i, n;
+
+	if (!mb_offered(p, MB_OWN)) return;
+	ck(st == MB_COUNT ? !mb_offered(p, MB_R3) && !mb_offered(p, MB_L3) : mb_offered(p, st),
+	   "%s: the stick's press it can offer", p->id);
+	mb_no_key(true);
+	n = mb_options(p, o);
+	ck(n == full - 1 && !mb_offered(p, MB_OWN), "%s, no MENU key: the others alone, %d", p->id, n);
+	ck(mb_default(p) == (st == MB_COUNT ? MB_SELECT : st), "%s, no MENU key: %s is its first", p->id,
+	   mb_word(mb_default(p)));
+	for (i = 0; i < n; i++) {
+		ck(mb_shown(p, o[i]) == o[i], "%s, no MENU key: %s shown as itself", p->id, mb_word(o[i]));
+		mb_store(p, o[i], s, sizeof s);
+		ck(!strcmp(s, mb_word(o[i])), "%s, no MENU key: %s kept as its word ('%s')", p->id, mb_word(o[i]), s);
+		mb_no_key(false);
+		ck(mb_parse(p, s) == o[i], "%s: and %s reads back without the fact", p->id, s);
+		ck(mb_shown(p, o[i]) == MB_OWN, "%s: its key there after all: %s shown as the key", p->id, s);
+		mb_no_key(true);
+	}
+	ck(mb_parse(p, "menu") == mb_default(p) && mb_parse(p, "") == mb_default(p),
+	   "%s, no MENU key: its own key kept is its first", p->id);
+	mb_no_key(false);
+	ck(mb_options(p, o) == full && mb_default(p) == MB_OWN, "%s: and as it was", p->id);
+}
+
+/* Who is told of the handheld's own key, and a stick held as it becomes MENU */
+static void own_key(const device_profile *p)
+{
+	const int menu = code_of(p, IN_MENU), r3 = code_of(p, IN_R3), sel = code_of(p, IN_SELECT);
+	rig r;
+
+	if (menu < 0) return;
+	rig_init(&r, p, IN_SELECT);
+	r.e.own = own;
+	g_owns = 0;
+	key(&r, sel, 1);
+	idle(&r, MB_HOLD_MS + 40);
+	key(&r, sel, 0);
+	ck(r.presses[IN_MENU] == 1 && !g_owns, "%s: SELECT held is MENU, not its own key", p->id);
+	key(&r, menu, 1);
+	ck(g_owns == 1, "%s: its own key said as it goes down", p->id);
+	key(&r, menu, 0);
+	ck(g_owns == 1 && r.presses[IN_MENU] == 2, "%s: once, and MENU's press as ever", p->id);
+	if (r3 < 0) return;
+	/* The tutorial's R3: held as itself while it becomes MENU */
+	ie_menu_as(&r.e, &r.sk, IN_NONE);
+	key(&r, r3, 1);
+	ck(r.presses[IN_R3] == 1, "%s: R3 is R3", p->id);
+	ie_menu_as(&r.e, &r.sk, IN_R3);
+	key(&r, r3, 0);
+	ck(!r.st.down[IN_R3] && !r.st.held[IN_R3] && r.presses[IN_MENU] == 2,
+	   "%s: made MENU while held, it is let go as R3, and opens nothing", p->id);
+	key(&r, r3, 1);
+	key(&r, r3, 0);
+	ck(r.presses[IN_MENU] == 3 && r.presses[IN_R3] == 1 && g_owns == 1,
+	   "%s: and is MENU from its next press, not its own key", p->id);
 }
 
 /* ---- a stick's press as MENU ---------------------------------------------- */
@@ -597,6 +669,8 @@ int main(void)
 		if (!strcmp(p->id, "desktop")) continue;
 		n++;
 		choices(p);
+		no_key(p);
+		own_key(p);
 		stick_as_menu(p, IN_R3);
 		stick_as_menu(p, IN_L3);
 		select_as_menu(p);
@@ -611,8 +685,15 @@ int main(void)
 		static const struct { const char *id, *choices; } FACTS[] = {
 			{ "pixel2", "menu select" }, { "brick", "menu select" }, { "smartpro", "menu select" },
 			{ "r36s", "menu r3 l3 select" }, { "r36splus", "menu r3 l3 select" },
+			{ "rg35xxsp", "menu select" },
 			/* The R36H: the R36S's board with no key on FN's pin */
 			{ "r36h", "r3 l3 select" },
+			/* The R46H: the same board in another case, no FN either */
+			{ "r46h", "r3 l3 select" },
+			/* The R36H Pro Max: the R36S's keys, FN on the top edge */
+			{ "r36hpromax", "menu r3 l3 select" },
+			/* The R36 Ultra X: the R36S's keys, FN a pill */
+			{ "r36ultrax", "menu r3 l3 select" },
 			/* The Powkiddy RGB20S: the R36S's keys, FN a pill */
 			{ "rgb20s", "menu r3 l3 select" },
 			{ "g350", "menu r3 l3 select" },
@@ -634,30 +715,6 @@ int main(void)
 			snprintf(got + strlen(got), sizeof got - strlen(got), "%s%s", k ? " " : "", mb_word(o[k]));
 		ck(want != NULL, "%s: no row of its choices in this check's FACTS: add one", p->id);
 		ck(!want || !strcmp(got, want), "%s: MENU Button offers '%s' (its facts '%s')", p->id, got, want ? want : "?");
-	}
-	/* MENU's key on the pill over SELECT's hold, as running text writes MENU
-	 * on each (DESIGN.md 11.9): the Pixel 2's three dots, "" here; else the
-	 * word printed on its key; with no MENU key, the hold's own SELECT */
-	for (i = 0; (p = plat_profile_at(i)); i++) {
-		static const struct { const char *id, *mark; } MARKS[] = {
-			{ "pixel2", "" }, { "brick", "MENU" }, { "smartpro", "MENU" }, { "brickpro", "MENU" },
-			{ "smartpros", "MENU" },
-			{ "r36s", "FN" }, { "r36splus", "FN" }, { "r36h", "SELECT" }, { "rgb20s", "FN" }, { "g350", "M" },
-			{ "desktop", "" },
-		};
-		char got[16], own[16];
-		const char *want = NULL;
-		int k;
-
-		for (k = 0; k < (int)(sizeof MARKS / sizeof MARKS[0]); k++)
-			if (!strcmp(MARKS[k].id, p->id)) want = MARKS[k].mark;
-		mb_menu_mark(p, MB_SELECT, got, sizeof got);
-		ck(want != NULL, "%s: no row of its MENU mark in this check's MARKS: add one", p->id);
-		ck(!want || !strcmp(got, want), "%s: SELECT's pill writes MENU as '%s' (its facts '%s')", p->id, got,
-		   want ? want : "?");
-		/* Whichever MENU Button: the key that opens MENU as it is shown */
-		mb_menu_mark(p, mb_default(p), own, sizeof own);
-		ck(!mb_offered(p, MB_OWN) || !strcmp(own, got), "%s: its own key's mark whatever the choice", p->id);
 	}
 	ck(r36s != NULL, "the R36S's profile is linked");
 	if (r36s) {
