@@ -15,6 +15,8 @@ Every wait is for an event (tools/deskwalk.py).
 
     python3 tools/sync-walk-check.py [FOLDER]     (make check-sync-walk; FOLDER keeps the pictures)
 """
+import importlib.machinery
+import importlib.util
 import os
 import shutil
 import sqlite3
@@ -27,7 +29,6 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tools'))
 import deskwalk as dw  # noqa: E402
-from importlib.machinery import SourceFileLoader  # noqa: E402
 
 BINARY = ROOT / 'build-native/zyperos'
 fails = []
@@ -46,9 +47,16 @@ def settings(card):
         return dict(db.execute('SELECT key,value FROM settings'))
 
 
+def load(name, path):
+    loader = importlib.machinery.SourceFileLoader(name, str(path))
+    mod = importlib.util.module_from_spec(importlib.util.spec_from_loader(name, loader))
+    loader.exec_module(mod)
+    return mod
+
+
 def launch(tmp, on):
-    desk = SourceFileLoader('desk', str(ROOT / 'tools/desk')).load_module()
-    rs = SourceFileLoader('readme_shots', str(ROOT / 'tools/readme-shots.py')).load_module()
+    desk = load('desk', ROOT / 'tools/desk')
+    rs = load('readme_shots', ROOT / 'tools/readme-shots.py')
     card, sock, log = tmp / 'card', tmp / 'd.sock', tmp / 'log'
     rs.demo_card(card, None, {'artwork': {}})
     (tmp / 'flags').mkdir()
