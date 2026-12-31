@@ -2298,9 +2298,9 @@ It is another thing only where its reason stands:
 | Pairing in Sync, Link Cable, Share Games (11.101) | SELECT opens nothing | a code is compared, and another handheld waits for this one |
 | Cover and Video (11.31) | SELECT plays **deny** | its search and the video it gets go on only while the page steps them, on the network MP4's Album Art and Lyrics use: the sheet, and MP4 from it, would stop them |
 | Developer Tools, Calibrate Sticks, and a hotkey or a button of the Album being set | SELECT is one of the buttons they show or take | the pad is what the screen is about |
-| A recording open in the Album | SELECT plays **deny**; over a picture it opens as anywhere | the recording plays on MP4's own player, which the sheet's song would take from it |
+| A clip open in MP4 | SELECT plays **deny**; over a picture it opens as anywhere | the recording plays on MP4's own player, which the sheet's song would take from it |
 | The menus over a clip of a rewind, and over a game played on from one (11.68) | SELECT opens nothing | Diatom holds the clip, which is no game being played: what the sheet does to a paused game is not for it, and the home is not what is on the screen |
-| The Album's slideshow | SELECT ends it, as any press does | nobody is at the buttons |
+| MP4's slideshow | SELECT brings its keys, as any press does | its music is its own, and its Details choose it |
 | Achievements and Controls opened over a game | SELECT opens nothing; on the home the same achievements open the sheet | POWER there ends the game from the page itself, which a sheet over it could not do |
 | The lock, charging, an empty battery | SELECT opens nothing | nobody is in the menus |
 
@@ -6068,8 +6068,8 @@ L1 under MENU is the DS's own L.
 My picks in the same lab. The home lists the systems **A to Z** by their
 full name, as the Gallery shows them, on a new card and after an upgrade:
 case and accents do not count, numbers count as numbers (3DO before 32X,
-Atari 2600 before Atari Lynx). **Favorites** stays first; **Ports**, **MP4**
-and **Album** stay last, after the consoles; the arcade shelves (Arcade, MAME, NAOMI,
+Atari 2600 before Atari Lynx). **Favorites** stays first; **Ports** and
+**MP4** stay last, after the consoles; the arcade shelves (Arcade, MAME, NAOMI,
 Atomiswave) take their places in A to Z with the rest. Sorted once when the
 card is read (`cfg_sort_systems`), never per frame.
 
@@ -10003,8 +10003,8 @@ tools/i18n-shots.py (`scene_bmp`).
 **Home Systems** in MENU's Display tab, under System Order: its value
 **All**, or how many of them are on ("8 of 10"); A opens its page. The page
 lists Favorites, Recents, Collections (11.56; its row once the card has
-a collection, as a system has one only with games), Album (11.68; its row
-once the card has a picture) and All Games (11.88; Off as it ships, and
+a collection, as a system has one only with games), MP4 (its row once the card
+has songs, videos or a picture; 11.68) and All Games (11.88; Off as it ships, and
 left out of the value's count), a rule, then every system
 the card has games for, in the home's order (a system with none is not on the home, so not on
 the page either), each **On** or **Off**, Left, Right or A turning it over,
@@ -11728,8 +11728,8 @@ where (RUN `shots=`, with every game, so a key set in the game works at
 once); Diatom adds the time. **The pop-up** *(my pick: the picture, small)*
 carries the shot itself beside "Screenshot saved", the folder under it,
 kept in its shape at the two lines' height (the notice's `picture`), for
-**hold-short**, as every pop-up over a game. The shots are in the home's
-Album (11.68), the first one making its group as the game ends.
+**hold-short**, as every pop-up over a game. The shots are in MP4's
+Captures (11.68), the first one bringing MP4 to the home as the game ends.
 
 **A shot is felt and heard** *(2026-11-20, on the PICO-8 hotkeys test: a
 screenshot makes a camera sound and a buzz)*, everywhere the
@@ -12967,41 +12967,54 @@ resumed: it was not heard.
   power-on did not show that video, paused. The way there is the sheet's song
   now, 11.99.)*
 
-### 11.68 Album
+### 11.68 Captures and Photos
 *(Asked for on the Board as a photo viewer on the handheld, and to use a
 screenshot as a game's cover. Until then the home had a Screenshots group, a
 shelf of the hotkey's shots with a viewer of its own (my picks of
 2026-11-20). My picks in the Album lab, 2026-12-22, replace them: a page of
 its own, five pictures a row cut square, A hiding the bars, and Delete into
 Recently Deleted with no question. src/album.h is the model,
-src/album_screen.h the page, src/album_view.h the viewer.)*
+src/album_screen.h the page, src/album_view.h the viewer. Since 2026-12-31
+they are two sections of MP4 (11.92) and no app of their own: Album's card is
+off the home, and nothing it did is gone. The source and this section say
+Album where a thing is the same in both.)*
 
-**A group on the home**, right after MP4 *(my pick, 2026-12-28; after
-Collections before)*, and at the end where there is no MP4, once the card has a picture Album
-lists, or one in its Recently Deleted: no picture, no card, as an empty
-Favorites shows none. Named **Album**
-in the language that is on, "5 pictures" under its name, A's hint **Open**.
-Its card is two prints, a picture and a video: the front one is pulled out and
-goes behind, the other comes forward, and they change back
-(`design/systems/original/pixel/SCREENSHOTS`). Home Systems
-(11.48) has its row once the card has a picture, On as it ships. Its tag is
-still SHOT and its art's key SCREENSHOTS, so a home that had Screenshots
-turned off has Album turned off. The group is a card and no shelf: it holds
-none of the pictures, only their count, and **A** opens Album's page, a loop
-of its own as Storage's page is. B on the page comes back to the home, on
-the group, which is counted again. The last picture deleted, the group
-stays, "0 pictures" under its name, for as long as Recently Deleted holds
-one: it is the way back to it. With none there either, the group goes and
-the home stands on what took its place.
+**Two sections.** **Captures** is what was taken of games, screenshots and
+clips; **Photos** is the player's own `Pictures/`, Immich, and an album a
+folder. Each has its tabs, its order and its zoom, kept on the handheld
+(`captures.sort`, `photos.sort`, `captures.zoom`, `photos.zoom`):
 
-**Its number** is the last start's, there from the home's first frame, with
+| Section | Tabs | Sort By (Y) |
+|---|---|---|
+| Captures | All, Screenshots, Clips | Newest First, Oldest First, Game Name, System, Largest First; Type in Clips |
+| Photos | All, Pictures, Albums, Immich once connected | Newest First, Oldest First, Largest First; the first two in Immich |
+
+Photos' All has the captures too, as a phone's stream has its screenshots.
+Every video of a game is a **clip**, however it was saved; only Sort By's Type
+parts the last 30 seconds from what was recorded.
+
+**The keys on both**: **A** opens, **X** Details, **Y** Sort, **B** back,
+MENU the section's menu, L1 and R1 the tabs, L2 and R2 the zoom. The menu has
+the section's Help first, then Play Slideshow, Select Several, Sort By,
+Favorites, Recently Deleted, Zoom, Shortcuts, and in Photos Immich once it is
+connected. Details have **Only This Game**, which opens the game's own
+captures as an album, and Help last.
+
+**Select Several** *(2026-12-31)*: A marks a picture and takes the mark off,
+and what is done after is done to all that are marked, how far it is in the
+buttons' place ("3 / 12"). A recording that waits to be made whole, or could
+not be, is never marked: what can be done to it is its own.
+
+**On the home** they are in MP4's card, which is there once the card has
+songs, videos, a picture, or one in Recently Deleted. Home Systems (11.48) has
+one row for all of it, MP4. A home that had Album on and MP4 off has MP4 on
+once, so its pictures are still to be found; the tag SHOT stays for that alone.
+
+**Their number** is the last start's, there from the home's first frame, with
 what was taken since added to it. The card's folders are counted beside the
 home once it has stood for ten seconds with no game and no recording of the
 screen (src/latework.h), and again after a File Transfer. That count moves
-nothing under the player: a group it finds empty stays till the next start,
-and a group it finds a first picture for comes while another screen is up. A
-card never counted says "Reading the pictures" till then, or at once how many
-it has where they are few.
+nothing under the player.
 
 **What it holds.** Every picture of the card, in one stream:
 
@@ -13030,8 +13043,8 @@ OpenBOR's and a `Pictures/` file's name has none, so its file's.
 
 **The page.** The clock, the tabs and the battery on one line at the top;
 the grid's window under it; then the line about the focused picture and the
-keys. Two tabs, **Library** and **Albums**, L1 and R1 turning them round,
-each keeping its place. A third, **Immich**, comes with the player's own photo
+keys, in their fixed places (11.93). L1 and R1 turn the tabs round,
+each keeping its place. Photos' last, **Immich**, comes with the player's own photo
 server, once one is connected, and not before *(my pick: the tab after the
 connection)*; "Immich", below. The row is the top bar's, so the tabs have
 the room its clock and its marks leave (`topbar_room`), 24 clear of each: in
@@ -13041,7 +13054,8 @@ and last the open tab stands alone between L1 and R1 (`alb_tabs_fit`). An open
 album's name has the same room, and slides where it is longer *(2026-12-28:
 with the time left on, the icons stood on "Immich" on a 4:3 screen)*.
 
-- **Library**: every picture, the newest first, **five a row** as it ships on a 1024
+- **All**, and each tab that is no list of albums: the newest first, **three a row** as it ships *(2026-12-31: large
+  pictures; five until then)*, five at the next zoom on a 1024
   canvas (`album-tile` 174, `album-gap` 6; a wider canvas has as many of
   about that size as fill it), each **cut square** from its middle *(my
   picks: 5, square)*. A picture read smaller than its tile is scaled by the
@@ -13055,7 +13069,7 @@ with the time left on, the icons stood on "Immich" on a 4:3 screen)*.
   always in sight.
   A recording has a pill at its tile's lower right, a play mark and how long
   it is ("0:34"), the mark alone on the smallest tiles.
-- **Albums**: **Favorites**, **Pictures** (the card's `Pictures/`),
+- **Albums**, in Photos: **Favorites**, **Pictures** (the card's `Pictures/`),
   **Videos** once there is a recording, an
   album a game, the game with the newest picture first, and **Recently
   Deleted** last, always. Four a row on a 1024 canvas (`album-card-w` 206 by
@@ -13096,12 +13110,6 @@ come in as it settles. What was read stays on the screen; a picture read
 smaller than its new tile is read again larger, and shows meanwhile. At an
 end, and on the albums, **edge**. An album's grid zooms too, with no
 headings to group.
-
-The keys on a picture: **A** View, **X** Details, **B** Systems (Back in an
-album), MENU the page's menu. X is a picture's details here as it is a game's
-on a shelf (11.1) *(2026-12-23; until then X deleted and Y made a favorite,
-which no other page does)*, and Y does nothing. X opens the picture with its
-sheet up, and is back on the page once the sheet closes or a row of it is done.
 
 **The viewer.** A on a picture opens it from its tile, in **move**: the
 picture whole on ink, as large as the screen holds it, a screenshot at a
@@ -13205,7 +13213,7 @@ is its picture alone. **A** in the viewer plays it (src/clip_screen.h):
 | B | the viewer, on the clip last shown |
 
 The time bar is there with a key and goes while it plays. The menu is the bottom
-menu (11.3): **Play from Here**, the game played on from that moment; **Loop**, Off, Whole Clip or Part; **Save This Frame**;
+menu (11.3): **Play from Here**, the game played on from that moment; **Loop**, Off, Whole Clip or Section; **Save This Frame**;
 **Trim**, A at its start and A at its end, a new clip; **Name**, kept in the
 file and not in its name; **Export as Video**, an MP4 beside it. What it saves
 is in the list as Album comes back. MENU in a game played on from a clip is a
@@ -13266,28 +13274,27 @@ card now? This cannot be undone." **Restore** where a file of that name is
 now, as OpenBOR gives a number again once it is free, puts it back beside it,
 under the next free number. The game always stays.
 
-**The slideshow** *(2026-12-22)*: START in the viewer, and **Play Slideshow**
-in the page's menu and in a picture's. The pictures of the list in sight one
-after another on ink, each as large as the screen takes it in its own shape,
-as a game's video is *(2026-12-23; a screenshot at a whole number of the
-panel's pixels until then, which left it small on a Brick; the viewer keeps
-that)*. A screenshot that does not come out at a whole number is made larger
-by the next one, pixel by pixel, and that is fitted, so its pixels keep their
-edges as Sharp keeps a game's. One stays **hold-show** (6 s) and fades into the next in
-**show-fade** (800 ms), round the list (src/albumshow.h). Its name and its
-system and day are in the screensaver's box at the lower left and the time at
-the top left, coming in with each picture and going after **hold-tell** (11.37). The next is read while one stays,
-and one that cannot be read is passed over. No slow zoom: pixel art flickers
-as it scales. Any button ends it, the volume and brightness keys aside, on
-the picture that was on. It holds Auto Off for its first 30 minutes, as a
-video that plays does; a still picture is one drawn frame, and one a second
-while the time is over it.
+**The slideshow** *(2026-12-22; its keys and its music 2026-12-31)*: START in
+the viewer, and **Play Slideshow** in the page's menu. The pictures of the
+list in sight one after another on ink, each as large as the screen takes it
+in its own shape, as a game's video is. A screenshot that does not come out at
+a whole number is made larger by the next one, pixel by pixel, and that is
+fitted, so its pixels keep their edges as Sharp keeps a game's. One stays
+**hold-show** (6 s, or 3 or 10 in its Details) and fades into the next in
+**show-fade** (800 ms), round the list (src/albumshow.h), in the order shown
+or shuffled. The next is read while one stays, and one that cannot be read is
+passed over. No slow zoom: pixel art flickers as it scales.
 
-**Its menu** (MENU on the page) has four rows under its name: **Play
-Slideshow**, dead with no picture in sight; **Sort By**,
-**Newest First** as it ships or **Oldest First**, kept on the handheld
-(`album.oldest`); **Zoom**, the four above by name; and **Shortcuts**. No
-View: the page has one.
+A press brings its two bands in from the edges, the picture's name over it
+and the song that plays, its day and its place under it, with the keys: **A**
+holds and goes on, music and pictures together; **Left** and **Right** the
+picture before and after; **L1** and **R1** the song before and after; **X**
+Details (Music, how long each stays, the order, the names); MENU its Help;
+**B** ends it, on the picture that was on. The music is MP4's own: what was
+playing goes on, else what its Music row says, a playlist, the favorites or
+none, started with the first picture and stopped with the last. It holds Auto
+Off for its first 30 minutes, as a video that plays does; a still picture is
+one drawn frame, and one a second while a level's bar is over it.
 
 **Shortcuts** *(2026-12-22)* is a row an action with its button at the right,
 as the Hotkeys list is (11.61): Zoom Out **L2**, Zoom In **R2**, Previous Tab or Day **L1**, Next Tab or Day **R1**
@@ -13325,10 +13332,10 @@ zoom, 95 in 100 of them within 16.8 ms and one of 358 late, at Years; 73 MB
 for the launcher.
 
 **Immich** *(2026-12-22; my picks in the Album lab: signed in on the
-handheld's keyboard, what shows is asked at once, the third tab only after
+handheld's keyboard, what shows is asked at once, its tab only after
 the connection, screenshots in the timeline and in an album named ZyperOS)*.
 The player's own [Immich](https://immich.app) server: the card's screenshots
-and recordings are backed up to it, and its photos show in Album. Off until
+and recordings are backed up to it, and its photos show in Photos. Off until
 it is connected: with no account nothing starts a thread, opens a file or
 asks a network anything (src/immichd.h). src/immich.h builds the requests
 and reads the replies, from Immich's own specification at v4.0.1; a server is
@@ -13524,8 +13531,8 @@ none; the Library's first heading says the state at its right end ("Backing
 up 2 of 5", "3 wait for Wi-Fi", "Backed up"), a picture's sheet where it is,
 and the top bar has Sync's arrows while files go.
 
-*The photos* are the third tab, there only while something is to show, and
-then Album is on the home for them alone, on a card with no picture too
+*The photos* are Photos' fourth tab, there only while something is to show, and
+then MP4 is on the home for them alone, on a card with no picture too
 (src/album_immich.h). With All Photos: **All Photos**, a heading a month as it
 ships and the grid's other zooms as in the Library, **Favorites**, then the
 server's albums. With Some Albums those albums and nothing else. The list
@@ -16747,29 +16754,15 @@ their numbers when every one has one, else in the folder's order; Singles'
 songs are each by their own artist. **No page waits for the index**: a song
 it does not have yet is its file's name with no length.
 
-**MP4 Home.** The MP4 card opens the selected title, its type, playback
-position and action on the left. The artwork sits on the right. A background
-image can fill the space behind the title. The thumbnail worker supplies it.
-The time bar needs a known length and a saved position. Without a length,
-the panel shows only the known time. Without a position, the action is
-**Play**. Selection alone never starts a file.
-
-Left and Right turn between the available kinds. The dots show the position.
-The current file or a saved paused song comes first. With neither, the
-panel shows a video or book in progress or the first available item.
-The page uses the existing video order, book place and player queue.
-It does not create another playback history.
-**X** opens the show's episodes, the book's files or the current music queue.
-**Y** starts **Shuffle Clips** when the card has music videos.
-
-Down selects the matching category. Left and Right move across **Music**,
-**Videos**, **Audiobooks** and **Search**. A category needs content on
-the card. A card with only videos also gives direct access to **Shows** and
-**Films** when present. Up returns to the panel. Back from a page keeps the
-selection. The home uses the existing page runner for MENU, Quick Settings,
-power and redraws. A picture that is absent uses its category's pixel art.
-The thumbnail worker fits the whole picture into the panel. It keeps its
-other shapes for existing lists and covers.
+**MP4 Home** *(2026-12-31, my pick in the Media lab)*. One row of sections,
+**Music**, **Videos**, **Audiobooks**, **Captures**, **Photos** and
+**Search**, each with how much is in it, under one large picture of what was
+used last: a song, a film, a book, or the newest capture. A section with
+nothing in it is not there. The picture has its title, its type, where it was
+left and what **A** does, and a time bar only where the length and the place
+are both known. Selection alone never starts a file. Down goes to the row, Up
+to the picture, and Back from a page is on its section again. MENU has Help
+for this page and every row MP4's menu has.
 
 **Quick Settings** opens MP4 Home on every card with media.
 For a playing or paused file, the shortcut opens **Now Playing** first.
@@ -16785,17 +16778,15 @@ Only the visible items request thumbnails. Left and Right move the focus.
 L1 and R1 change tabs. The browser remembers each tab's position during
 the visit. The title moves on the **move** curve. Browsing starts no player.
 
-A opens the selection. X plays an album or artist. On clips X opens the
-actual queue, including the shuffle order. Without a loaded clip, it previews
-the list. Y shuffles songs or clips according to the tab. All playback uses
+**A** opens what a cover holds, an album's songs or an artist's records, and
+plays a music video. **X** is its Details (Play, Shuffle, Add to Up Next,
+Help), **Y** shuffles, and Up or Down is the **Library**. All playback uses
 the existing Now Playing screen and the user's Player Look and Tape Style.
-Up or Down opens the music library for Albums and Artists. On Music
-Videos and the poster tabs these controls open the video library.
 
 **Music library.** The page uses the same accent selection as the album
 and episode lists. Each row has a pixel icon. The artwork column shows the
-current record and its details. The available rows are Now Playing,
-Playlists, Artists, Albums, Songs, Search and Shuffle All.
+current record and its details. The rows are Now Playing while something is
+loaded, Playlists, Songs, Shuffle All and Search: what the tabs do not have.
 
 **Music details.** Artist and album pages share a layout. The artwork,
 title and artist occupy the left column. The right column lists albums or
@@ -16920,21 +16911,26 @@ Auto Off waits while it runs (`TASK_LYRICS`).
 system SELECT was pressed on: MP4 is the system in front for as long as its
 Library is.
 
-**Search** (`music_search`, `src/search.h`) opens from MP4 home or the Library row over Shuffle
-All. The on-screen keyboard takes the words; a song is found when every word
-is in its title, or in its artist, album and title together, accents and
-case aside, the best first as Search Games ranks games. What it found is a
-list of songs as any other (`Music / Search`, the words typed under the
-cover, "Search" and the count under them): A plays the list from the song, X
-is Details. B on the list is the keyboard again with the words
-in it; nothing found says so (`No songs match "..."`) and asks again. Videos
-it finds have a tab beside the songs' (11.93).
+**Search** (`src/found_screen.h`, `src/search.h`) is one for all of MP4, from
+its home and from each Library. The on-screen keyboard takes the words, and
+what they find is one list, best first as Search Games ranks games, accents
+and case aside, with a tab for each kind that has something: **All**,
+**Music**, **Videos**, **Captures**, **Photos**; from a Library it opens on
+that one's. A song is found by its title, or by its artist, album and title
+together; a video by its name, an episode with its show and number too; a book
+by its name and author; a capture by its game, which opens as Only This Game,
+and a clip by its own name too; a photo by its folder or its file's name. A
+photo of Immich's in the list hides it from a recording (11.95). B on the list
+is the keyboard again with the words in it; nothing found says so and asks
+again.
 
 **Sleep Timer** (`src/mp4sleep.h`): a row of MP4's menu, the first of its
 third group,
 and the last row of Now Playing's Details. Off, 15 min, 30 min, 60 min, End of
 Song, round with Left and Right and on with A, as a ring row turns. Its
-value is the minutes it has left. When it is due the music pauses, and is
+value is the minutes it has left. In a timed one's last minute what plays goes
+quiet by degrees *(2026-12-31, `SLP_FADE_MS`)*, and is at its own loudness
+when it is played again. When it is due the music pauses, and is
 not stopped: the song is where it was, and Auto Off turns the handheld off
 from there as with any paused music. End of Song pauses in the song's last
 350 ms, so the next song is never heard, and waits through a song changed
@@ -16942,6 +16938,11 @@ by hand. It is Off after a restart. Over your PICO-8 it goes with the music
 from process to process (`src/mp4hand.h`): the launcher, the follower beside
 PICO-8 and the in-game menu each take the timer with the queue, due at the
 same moment.
+
+**A book goes back a little after a break** *(2026-12-31)*: 5 seconds after a
+minute or more, 30 seconds after an hour or more. **Rewind After a Break** in
+its Details, On as it ships, turns it off. A book's timer has no End of
+Chapter.
 
 **Menu Music in the player** (Board 18): where the card's Menu Music folder
 has songs (`src/bgm.h`), Playlists has a **Menu Music** row under the card's
@@ -17043,18 +17044,10 @@ card, and Repeat All plays the film again as Repeat One does. After a
 power-off the queue is every film. B goes back to the list, on the film the
 player reached.
 
-**Videos** opens the All poster tab or the only available tab. A card
-with clips alone opens Music Videos. Up or Down opens the video library.
-Changing category updates the current browser. Each tab remembers its cursor.
-
-**The video library** has two shortcuts. **Shuffle Clips** plays the
-music videos in a random order. **Continue Watching** shows the most
-recent show or film in progress. **A** plays that item. **X** opens the
-full list. With no history, the page says **Nothing started**. A card
-without clips omits Shuffle Clips. A card of clips alone omits Continue
-Watching. The row below holds **Music Videos**, **Shows**, **Films**,
-**Folders**, **Recently Added** and **Search**. It omits empty categories.
-The tiles share the row equally. Long labels use a second line.
+**Videos** opens the All poster tab or the only available tab. Up or Down
+opens the **Library**, the rows the tabs do not have: **Continue Watching**,
+**Recently Added**, **Folders** and **Search**. Changing category updates the
+current browser, and each tab remembers its cursor.
 
 **Music videos** use the existing video queue and the player's previous,
 next and repeat controls. The library reads the artist and title from the
@@ -17080,9 +17073,11 @@ moves. Child folders use the same type unless a closer setting takes priority.
 Under **Shows**, a season stays with its show. Other child folders start separate shows.
 
 **Shows and Films** open the poster browser. The All tab combines shows
-and films. A opens the detail page. X plays or resumes the selected item.
-Only films from that source enter the film queue. Playback stops at each
-film's end. Canceling a detail page keeps the selected poster.
+and films. **A** opens a show's episodes or a film's page, where A plays it.
+**X** is Details: Resume or Play, Episodes and Mark Season as Watched for a
+show, Play from Start and Mark as Watched for a film, Help. **Y** marks a film
+watched. Only films from that source enter the film queue. Playback stops at
+each film's end. Canceling a detail page keeps the selected poster.
 
 The thumbnail worker reads local artwork and a short UTF-8 description.
 A show can have `description.txt` and `fanart.jpg` beside its poster.
@@ -17223,13 +17218,47 @@ header comes down over it on **surface** at 92%, as the controls' band is.
 Kept for every video. A picture of the screen's shape has neither, and Y plays
 **edge**.
 
+**One player for all of it** *(2026-12-31)*. A film, an episode, a music video
+and a clip have the same player, and the same function is on the same button
+(`src/video_player.c`; a clip of the last 30 seconds is played by Diatom with
+the game's own core, `src/clip_screen.h`, and has the same keys and looks):
+
+| Button | A film or a show | A clip |
+|---|---|---|
+| A | pause and play | the same |
+| L2, R2 held | rewind and fast forward at 4x, doubling every 1.5 s to 32x (`WIND_STEP_MS`) | the same at 4x |
+| Left, Right | 10 seconds | 5 seconds; paused, one frame, JOG |
+| L1, R1 | the start, or the one before in the first 3 s; the next | the same |
+| Y | Fill and Fit | Slow |
+| X | Details | Details |
+| B | back | back |
+
+**Loop** in Details is Off, Whole Video (Whole Clip) or **Section**: A sets
+its start, then its end, and Left, Right, L2 and R2 find them, a second a
+press. Whole Video and MENU's Repeat One are one setting.
+
+**VHS Effect** in Details (`src/vidtape.h`), on for clips as it ships and off
+for videos, kept for each: the picture as a video tape has it, with the look
+a game's rewind has (11.61, diatom/src/tapelook.h), and everything on the
+screen with it, the title, the keys, Details and Help in the recorder's
+letters. Arrows stand for the d-pad there. PLAY, STILL, JOG, REW, FF and SLOW
+say what the tape does. The time bar is lit as the words are and is never bent.
+
+**The bottom line** (`src/footline.h`) is one on every screen of MP4: B, A, one
+of START, L2/R2 and Up/Down, MENU, Y and X, each in a place of its own. A key
+a screen has no use for leaves its place empty and moves no other, and every
+key that is listed works.
+
 **X on a video is Details**, the bottom menu over its picture, which goes on
 under it: its name, its show and which episode it is, and what is left of it,
 then **Subtitles**, the same panel, and B from it is Details again; **Audio**,
 the file's sound tracks, kept as the subtitles are; **Speed**, 1x, 1.25x, 1.5x, 2x and
-0.75x, kept for the show or the film as a book's is, "1.5x" before the time
-left when it is not 1x; **Picture**, Fit or Fill; the **Sleep Timer** (Off, 15,
-30 and 60 min, End of Episode, or End of Film) and **Lock Screen**. Audio,
+0.75x (0.5x too for a clip), kept for the show or the film as a book's is, "1.5x" before the time
+left when it is not 1x; **Loop**; **Picture**, Fit or Fill; **VHS Effect**; the **Sleep Timer** (Off, 15,
+30 and 60 min, End of Episode, or End of Film), **Lock Screen** and Help. A clip's are Play
+from Here (one of the last 30 seconds), Speed, Loop, VHS Effect, Save This
+Frame, Trim, Name, Export as Video (one of the last 30 seconds), the Sleep
+Timer, Lock Screen and Help. Audio,
 Speed, Picture and the Sleep Timer turn where they are read, on A, Left and
 Right, and the menu stays. Subtitles and Episodes stay panels in the middle:
 the words said are at the picture's foot, where Size and Delay show what they
@@ -17245,12 +17274,6 @@ big. The next card counts the seconds that pass, not the video's.
 **MENU on a video** is the video's, over its picture: **Repeat**,
 **Equalizer**, **Lock Screen**, **Rescan Folder** and **Quit**. On a Videos page
 it has the same rows, Repeat first, and none of the songs' (11.14).
-
-**Search**, the Videos page's last row, finds shows and films by name, and an
-episode by its title or with its show's name and number ("night ferry s1 e3"),
-as the Library's finds songs (11.92). What it found is a list as Films is, an
-episode with its show and number at the row's end. The Library's Search looks
-through both: where it finds songs and videos, each has a tab, on L1 and R1.
 
 **Checks.** `check-nextcard` (when the card is up), `check-subs` (what a file
 and a track say, and when), `check-vidname` (what a name says), `check-vidwatch` (watched, next,
@@ -17286,7 +17309,7 @@ same with a capture and without, so nobody has to wonder what changed.
 **Hidden**: everything typed, on the keyboard and the number pad, as a name is
 typed on the keys a password is; a password, a PIN, a code to compare and a QR
 code that lets somebody in; the names of networks, accounts, computers, phones,
-TVs and headsets, and addresses; Immich's pages past the first, its tab in Album,
+TVs and headsets, and addresses; Immich's pages past the first, its tab in Photos,
 and each of its photos, one saved to the card too, which its name says. What
 was typed to search is hidden on the page of what it found too, since that page
 says it again. **Shown**: a QR code of a page anybody may open (one with the

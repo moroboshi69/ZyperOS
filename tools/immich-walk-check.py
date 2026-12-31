@@ -175,7 +175,7 @@ def under_viewer(binary, desk, rs, dw, aw, fake, tmp):
             net.write_text('')
             if how == 'slideshow':
                 # It looks at the list it was given; after it, the page's news
-                check(waits(lambda: w.at('Album Slideshow')) and w.step('b', 'Photos'), 'slideshow: it goes on, and ends with B')
+                check(waits(lambda: w.at('Album Slideshow')) and w.step('b', 'Album Viewer' if left else 'Photos Lisbon 2026'), 'slideshow: it goes on, and ends with B')
             waits(lambda: any(a['on'] == 'POST /search/metadata' for a in W.asked[n:]))
             if left:
                 check(waits(lambda: w.state().get('focus') in [photo(i) for i in range(left)]) and w.at('Album Viewer'), f'{how}: the list is {left} now, and the viewer is on one of them')
