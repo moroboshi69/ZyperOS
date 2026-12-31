@@ -68,7 +68,8 @@ const device_profile device_profile_r36max = {
 	.link_wifi = true,
 	.link_cable = true,
 	.usb_shared_port = true,
-	.usb_port = { .host_default = true, .udc_peer = true, .cable_hint = S_XFER_CABLE_A_TO_C },
+	.usb_port = { .pads = true, .host_default = true, .udc_peer = true, .cable_hint = S_XFER_CABLE_A_TO_C,
+	              .no_charge = true },
 	/* Two card slots: TF1-OS and TF-game, both on the clone tree's
 	 * controllers, the second with card detect on gpio0 PA2 */
 	.card_slots = 2,
@@ -77,7 +78,9 @@ const device_profile device_profile_r36max = {
 	.screen_colors = true,
 	.side_lights = (1u << LP_BAR) | (1u << LP_LOW) | (1u << LP_DONE) | (1u << LP_CHEER),
 	.one_light = true,
-	/* No radio inside: a USB adapter on the OTG port, as on the R36S */
+	/* No radio inside: a USB adapter on the OTG port, as on the R36S,
+	 * a pad or a Bluetooth dongle too (usb_bluetooth, plat_usb_pad) */
+	.usb_bluetooth = true,
 	.wifi = DEV_WIFI_ADAPTER,
 	.pwron = &PWRON_RK817,
 	.thermal_zones = r36s_zones,
