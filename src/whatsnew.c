@@ -2,7 +2,7 @@
 /* MENU > Help > What's New. See whatsnew.h. */
 #include "whatsnew.h"
 
-#include "album_screen.h"
+#include "mp4_screen.h"
 #include "design.h"
 #include "ds/layout.h"
 #include "homesys_screen.h"
@@ -354,7 +354,7 @@ static bool power_has(void) { return plat_pwron_count() > 1; }
 /* In the order they are shown, the strongest first, the last with no `say` */
 static const news NEWS[] = {
 	/* record */
-	{ "record", S_WHATSNEW_RECORD, NULL, record_say, record_art, sysrec_can, album_screen, 0 },
+	{ "record", S_WHATSNEW_RECORD, NULL, record_say, record_art, sysrec_can, mp4_captures, 0 },
 	/* quick */
 	{ "quick", S_QUICK_NAME, NULL, quick_say, quick_art, NULL, quick_go, MENU_SND_OWN },
 	/* mp4 */
@@ -362,7 +362,7 @@ static const news NEWS[] = {
 	/* shows */
 	{ "shows", S_MP4_VID_SHOWS, NULL, shows_say, shows_art, NULL, player_go, MENU_SND_OWN },
 	/* album */
-	{ "album", S_ALBUM_NAME, NULL, album_say, album_art, NULL, album_screen, 0 },
+	{ "album", S_ALBUM_CAPTURES, NULL, album_say, album_art, NULL, mp4_captures, 0 },
 	/* psp */
 	{ "psp", S_WHATSNEW_PSP, NULL, psp_say, psp_art, psp_has, NULL, 0 },
 	/* search */

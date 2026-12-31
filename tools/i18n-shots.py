@@ -1475,6 +1475,16 @@ for _name, _args, _files, _set in (
     SHOT_FILES[_name] = _files
     if _set:
         SHOT_SETTINGS[_name] = _set
+# ...with a clip or a screenshot what was used last, and with nothing used
+# yet on a card with no music (its pictures are _ALBUM_CLIPS' own, below)
+_LAST = {"captures.last_name": "Super Metroid", "captures.last_on": "1"}
+_MP4_CAPTURES = ("mp4-home-clip", "mp4-home-shot", "mp4-home-captures", "mp4-home-photos", "mp4-home-bare")
+for _name, _args, _set in (("mp4-home-clip", ["0", "0"], dict(_LAST, **{"captures.last": "clip"})),
+                           ("mp4-home-shot", ["0", "0"], dict(_LAST, **{"captures.last": "shot"})),
+                           ("mp4-home-captures", ["0", "3"], {}), ("mp4-home-photos", ["0", "4"], {})):
+    EXTRA.setdefault(_name, ("media", "MP4", ["--music", "home", *_args]))
+    SHOT_SETTINGS[_name] = _set
+EXTRA.setdefault("mp4-home-bare", ("demo", "PS1", ["--music", "home", "0", "0"]))
 # MP4's menu with its cursor on the Sleep Timer
 EXTRA.setdefault("mp4-menu-sleep", ("media", "MP4", ["--screen", "games", "--menu", "Sleep Timer"]))
 # A Famicom Disk System game with no disksys.rom (config/systems.cfg's
@@ -2171,10 +2181,14 @@ _ALBUM["Roms/SNES/.media/Super Metroid (USA).png"] = scene_png(300, 420, (120, 3
 _ALBUM["Pictures/World Map.png"] = scene_png(480, 360, (70, 120, 200), (200, 180, 120), (60, 160, 90))
 _ALBUM["Pictures/trip/Lighthouse.png"] = scene_png(360, 480, (240, 170, 90), (40, 60, 110), (250, 240, 200))
 for _name, _arg in (("album-library", "library"), ("album-library-scrolled", "library-scrolled"),
-                    ("album-albums", "albums"), ("album-open", "open"), ("album-deleted", "deleted"),
+                    ("album-open", "open"), ("album-deleted", "deleted"), ("album-shots", "shots"),
+                    ("album-by-game", "by-game"), ("album-by-system", "by-system"), ("album-by-largest", "by-largest"),
+                    ("album-sort-by", "sort-by"), ("album-several", "several"), ("album-several-details", "several-details"),
+                    ("photos", "photos"), ("photos-pictures", "photos-pictures"), ("photos-albums", "photos-albums"),
+                    ("photos-open", "photos-open"), ("photos-empty", "photos-empty"), ("photos-menu", "photos-menu"),
                     ("album-deleted-empty", "deleted-empty"), ("album-empty", "empty"),
                     ("album-menu", "menu"), ("album-forever-ask", "forever-ask"), ("album-full-ask", "full-ask"),
-                    ("album-zoom-in", "zoom-0"), ("album-zoom-months", "zoom-2"), ("album-zoom-years", "zoom-3"),
+                    ("album-zoom-out", "zoom-1"), ("album-zoom-months", "zoom-2"), ("album-zoom-years", "zoom-3"),
                     ("album-reading", "reading"), ("album-shortcuts", "shortcuts"),
                     ("album-shortcut-wait", "shortcut-wait"), ("album-slideshow", "slideshow"),
                     ("album-slideshow-fade", "slideshow-fade")):
@@ -2242,7 +2256,7 @@ for _name, _arg in (("album-viewer", "viewer"), ("album-viewer-bars-off", "viewe
 
 # Recordings in Album (src/vidstill.h): MP4s made up here, their boxes and
 # the still zyrec puts in one, no frame in them. The Library with two of them
-# on its first row, Videos among the albums and open, the viewer on one
+# on its first row, the viewer on one
 # before it plays and while it does (a test picture for its frames), and its
 # sheet
 def rec_mp4(png, ms, w, h):
@@ -2264,8 +2278,7 @@ _ALBUM_VIDEOS["Screenshots/SNES/Super Metroid (USA) %s 21.39.02.mp4" % _today] =
     rec_mp4(scene_png(256, 224, (30, 60, 40), (100, 60, 50), (240, 160, 60)), 34200, 299, 224)
 _ALBUM_VIDEOS["Screenshots/PlayStation/Metal Gear Solid (USA) %s 18.10.00.mp4" % _before] = \
     rec_mp4(scene_png(320, 240, (50, 70, 90), (60, 70, 60), (200, 220, 230)), 300000, 320, 240)
-for _name, _arg in (("album-videos-library", "library"), ("album-videos-years", "zoom-3"), ("album-videos-albums", "albums"),
-                    ("album-videos", "videos"), ("album-video", "viewer-video"),
+for _name, _arg in (("album-videos-library", "library"), ("album-videos-years", "zoom-3"), ("album-video", "viewer-video"),
                     ("album-video-playing", "viewer-video-playing"), ("album-video-broken", "viewer-video-broken"), ("album-video-sheet", "sheet-video")):
     EXTRA.setdefault(_name, ("demo", "PS1", ["--album", _arg]))
     SHOT_TEXT[_name] = _ALBUM_VIDEOS
@@ -2283,12 +2296,19 @@ def clip_png(png, ms, **more):
 _ALBUM_CLIPS = dict(_ALBUM_VIDEOS)
 _ALBUM_CLIPS["Screenshots/SNES/Super Metroid (USA) %s 21.41.10.clip" % _today] = \
     clip_png(scene_png(256, 224, (60, 40, 80), (40, 80, 70), (240, 200, 90)), 30000)
-for _name, _arg in (("album-clips-library", "library"), ("album-clip", "viewer-clip"), ("album-clip-sheet", "sheet-clip"),
+for _name, _arg in (("album-clips-library", "library"), ("album-clips", "clips"), ("album-by-type", "by-type"),
+                    ("album-sort-by-clips", "sort-by-clips"), ("album-clip", "viewer-clip"), ("album-clip-sheet", "sheet-clip"),
                     ("album-clip-menu", "viewer-clip-menu"), ("album-clip-menu-part", "viewer-clip-menu-part"),
                     ("album-clip-played", "viewer-clip-played"),
                     *(("album-clip-said-%d" % _k, "viewer-clip-said-%d" % _k) for _k in range(4))):
     EXTRA.setdefault(_name, ("demo", "PS1", ["--album", _arg]))
     SHOT_TEXT[_name] = _ALBUM_CLIPS
+# MP4's home over the same card
+for _name in _MP4_CAPTURES:
+    SHOT_TEXT[_name] = _ALBUM_CLIPS
+    for _k, _end in (("clip", ".clip"), ("shot", ".png")):
+        if SHOT_SETTINGS.get(_name, {}).get("captures.last") == _k:
+            SHOT_SETTINGS[_name]["captures.last"] = next(p for p in _ALBUM_CLIPS if p.startswith("Screenshots/SNES/") and p.endswith(_end))
 # One that a cut left, the newest: being repaired, and given up. Its tile, its
 # page, its Details, and the question before it goes
 _CUT = "Screenshots/SNES/.Super Metroid (USA) %s 21.41.00.mp4" % _today

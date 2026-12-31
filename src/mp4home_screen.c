@@ -3,6 +3,9 @@
  * It owns neither a player nor a scan. Only the destination of an explicit
  * press may start playback. */
 #include "mp4home_screen.h"
+
+#include "album_screen.h"
+#include "capturelast.h"
 #include "mp4browse.h"
 #include "db.h"
 #include "ds/layout.h"
@@ -27,6 +30,7 @@
 #include "uisound.h"
 #include "video_screen.h"
 #include "vidstate.h"
+#include "vidstill.h"
 
 #include <SDL_image.h>
 #include <stdio.h>
@@ -36,15 +40,21 @@ typedef struct {
 	int al, track;
 	double at, len;
 	mh_item kind;
-	char title[160], by[300];
+	char title[192], by[300];
+	char path[256];        /* a capture's, from the card; al and track are none */
+	bool plays;            /* ...and it is a clip */
 } feature;
+
+/* What the large picture can be of: a kind of the library's, or a capture */
+enum { CAPTURE = ML_KINDS, FEATURES };
+#define NO_TRACK (-2)     /* never the one that plays (hub.playing, -1 for none) */
 
 typedef struct {
 	mh_item item[MH_COUNT];
 	int n, selected, nfeatures;
-	feature f[ML_KINDS];
+	feature f[FEATURES];
 	int nclips, sample, playing, nshows, nfilms, watching;
-	unsigned library, index, seen, queue;
+	unsigned library, index, seen, queue, capture;
 	bool built, loaded, videos;
 	mb_kind *target;
 	tween selection, category;
@@ -57,7 +67,8 @@ static const str_id LABEL[MH_COUNT] = {
 	[MH_MUSIC] = S_SYSMENU_MP4_MUSIC, [MH_VIDEO] = S_SYSMENU_MP4_VIDEOS, [MH_BOOKS] = S_SYSMENU_MP4_AUDIOBOOKS,
 	[MH_SEARCH] = S_MP4_SEARCH,       [MH_MIX] = S_MP4_SHUFFLE_CLIPS,    [MH_CONTINUE] = S_MP4_VID_CONTINUE,
 	[MH_CLIPS] = S_MP4_CLIPS,         [MH_SHOWS] = S_MP4_VID_SHOWS,      [MH_FILMS] = S_MP4_VID_FILMS,
-	[MH_FOLDERS] = S_MP4_FOLDERS,     [MH_ADDED] = S_MP4_VID_ADDED
+	[MH_FOLDERS] = S_MP4_FOLDERS,     [MH_ADDED] = S_MP4_VID_ADDED,
+	[MH_CAPTURES] = S_ALBUM_CAPTURES, [MH_PHOTOS] = S_ALBUM_PHOTOS
 };
 
 static const char *name_of(void *ctx, int i)
@@ -113,6 +124,19 @@ static void read_feature(feature *f, int al, int track, double at, bool playing)
 	if (f->at < 0 || (f->len > 0 && f->at >= f->len)) f->at = 0;
 }
 
+static void read_capture(feature *f, const alb_item *it, const char *name)
+{
+	char when[80], len[24] = "";
+
+	*f = (feature){ .al = -1, .track = NO_TRACK, .kind = MH_CAPTURES, .plays = it->kind != ALB_SHOT };
+	snprintf(f->path, sizeof f->path, "%s", it->path);
+	snprintf(f->title, sizeof f->title, "%s", name);
+	album_when_words(it->when, when, sizeof when);
+	if (it->ms) vidstill_time(it->ms, len, sizeof len);
+	snprintf(f->by, sizeof f->by, "%s \xc2\xb7 %s%s%s", T(f->plays ? S_MP4_HINT_CLIP : S_MEDIA_KIND_SHOT), when,
+	         len[0] ? " \xc2\xb7 " : "", len);
+}
+
 /* Rebuild on a real change. The idle loop must not walk the card or ask the
  * database about a book once per input poll. Store no library pointers. */
 static int build(mpage *p)
@@ -125,17 +149,20 @@ static int build(mpage *p)
 	const mh_item wanted = h->nfeatures ? h->f[h->selected].kind : MH_FEATURE;
 	int al[ML_KINDS] = { -1, -1, -1 }, track[ML_KINDS] = { 0 };
 	double at[ML_KINDS] = { 0 };
-	bool shows = false, films = false, continued = false;
+	bool shows = false, films = false, continued = false, captured = false, latest_capture = false;
+	alb_item capture;
+	char captured_name[192];
 	unsigned latest = 0;
 	int i, k, active = -1;
 
 	if (!playing) playing = "";
 	if (h->built && h->library == g_mp4_gen && h->index == mp4idx_gen() && h->seen == seen && h->loaded == loaded &&
-	    h->queue == mp4c_queue_left() && !strcmp(h->path, playing))
+	    h->capture == captures_last_gen() && h->queue == mp4c_queue_left() && !strcmp(h->path, playing))
 		return h->n;
 	h->library = g_mp4_gen;
 	h->index = mp4idx_gen();
 	h->seen = seen;
+	h->capture = captures_last_gen();
 	h->loaded = loaded;
 	h->queue = mp4c_queue_left();
 	snprintf(h->path, sizeof h->path, "%s", playing);
@@ -224,23 +251,26 @@ static int build(mpage *p)
 		h->item[h->n++] = MH_ADDED;
 		h->item[h->n++] = MH_SEARCH;
 	} else {
-		const int first = active >= 0 ? active : continued ? ML_VIDEOS : at[ML_BOOKS] > 0 ? ML_BOOKS : ML_MUSIC;
-		for (k = -1; k < ML_KINDS; ++k) {
+		captured = captures_last(&capture, captured_name, sizeof captured_name, &latest_capture);
+		const bool on = loaded && mp4c_now()->state == MU_PLAYING;
+		const int first = active >= 0 && on ? active : captured && latest_capture ? CAPTURE : active >= 0 ? active
+		                : continued ? ML_VIDEOS : at[ML_BOOKS] > 0 ? ML_BOOKS : ML_MUSIC;
+		for (k = -1; k < FEATURES; ++k) {
 			i = k < 0 ? first : k;
-			if (al[i] < 0 || (k >= 0 && k == first)) continue;
-			read_feature(&h->f[h->nfeatures], al[i], track[i], at[i], track[i] == h->playing);
+			if ((i == CAPTURE ? !captured : al[i] < 0) || (k >= 0 && k == first)) continue;
+			if (i == CAPTURE) read_capture(&h->f[h->nfeatures], &capture, captured_name);
+			else read_feature(&h->f[h->nfeatures], al[i], track[i], at[i], track[i] == h->playing);
 			if (wanted == h->f[h->nfeatures].kind) h->selected = h->nfeatures;
 			h->nfeatures++;
 		}
-		h->item[h->n++] = h->nfeatures ? MH_FEATURE : MH_MIX;
-		if (al[ML_MUSIC] >= 0) h->item[h->n++] = MH_MUSIC;
-		if (films || shows || h->nclips) h->item[h->n++] = MH_VIDEO;
+		if (h->nfeatures) h->item[h->n++] = MH_FEATURE;
+		/* Music videos are a tab of Music */
+		if (al[ML_MUSIC] >= 0 || h->nclips) h->item[h->n++] = MH_MUSIC;
+		if (films || shows) h->item[h->n++] = MH_VIDEO;
 		if (al[ML_BOOKS] >= 0) h->item[h->n++] = MH_BOOKS;
-		if (al[ML_MUSIC] < 0 && al[ML_BOOKS] < 0) {
-			if (shows) h->item[h->n++] = MH_SHOWS;
-			if (films) h->item[h->n++] = MH_FILMS;
-		}
-		if (al[ML_MUSIC] >= 0 || films || shows || h->nclips) h->item[h->n++] = MH_SEARCH;
+		h->item[h->n++] = MH_CAPTURES;
+		h->item[h->n++] = MH_PHOTOS;
+		h->item[h->n++] = MH_SEARCH;
 	}
 	if (h->built) {
 		p->cursor = 0;
@@ -309,7 +339,8 @@ static void icon(SDL_Renderer *r, hub *h, mh_item item, int cx, int cy, int side
 	static const char *const key[MH_COUNT] = { [MH_MUSIC] = "MUSIC",    [MH_VIDEO] = "VIDEOS",
 	                                           [MH_BOOKS] = "BOOKS",    [MH_CLIPS] = "MP4",
 	                                           [MH_FOLDERS] = "FOLDER", [MH_ADDED] = "RECENTS",
-	                                           [MH_FEATURE] = "MP4" };
+	                                           [MH_FEATURE] = "MP4",    [MH_CAPTURES] = "SCREENSHOTS",
+	                                           [MH_PHOTOS] = "PHOTOS" };
 	ds_pixel glyph = DS_PIXEL_NONE;
 	if (item == MH_SEARCH) glyph = DS_PIXEL_MP4_SEARCH;
 	if (item == MH_FILMS) glyph = DS_PIXEL_MP4_FILMS;
@@ -345,7 +376,24 @@ static void icon(SDL_Renderer *r, hub *h, mh_item item, int cx, int cy, int side
 
 static void cover(app *a, hub *h, const feature *f, SDL_Rect box)
 {
-	SDL_Texture *t = mp4thumb_whole(a, f->al, MPAGE_COVER_PX);
+	SDL_Texture *t;
+
+	if (f->kind == MH_CAPTURES) {
+		char path[LIB_PATH];
+
+		snprintf(path, sizeof path, "%s/%s", P_CARD, f->path);
+		int w, hh;
+
+		if ((t = mp4thumb_file(a, path, MPAGE_COVER_PX)) && !SDL_QueryTexture(t, NULL, NULL, &w, &hh) && w > 0 && hh > 0) {
+			/* All of it, at the right end, whatever screen it was of */
+			const double fit = SDL_min((double)box.w / w, (double)box.h / hh);
+			const SDL_Rect at = { box.x + box.w - (int)(w * fit), box.y + (box.h - (int)(hh * fit)) / 2, (int)(w * fit), (int)(hh * fit) };
+
+			mb_image_in(a->r, t, at, DS_RADIUS_CARD, false);
+		} else icon(a->r, h, f->kind, box.x + box.w / 2, box.y + box.h / 2, SDL_min(box.w, box.h) * 3 / 4);
+		return;
+	}
+	t = mp4thumb_whole(a, f->al, MPAGE_COVER_PX);
 	if (!t && f->kind == MH_VIDEO) t = mp4thumb_video(a, f->track, MPAGE_QUAD_PX);
 	if (!t) t = mp4thumb(a, f->al, MPAGE_QUAD_PX);
 	if (t)
@@ -382,6 +430,7 @@ static void position(SDL_Renderer *r, const feature *f, SDL_Rect box)
 static const char *action(const hub *h)
 {
 	const feature *f = &h->f[h->selected];
+	if (f->kind == MH_CAPTURES) return T(f->plays ? S_MP4_HINT_PLAY : S_GAMES_VIEW);
 	if (f->track == h->playing && mp4c_now()->state == MU_PLAYING) return T(S_MP4_LIB_NOW);
 	return T(f->at > 0 ? S_GAMES_RESUME : S_MP4_HINT_PLAY);
 }
@@ -398,10 +447,10 @@ static void panel(app *a, mpage *p, SDL_Rect box, unsigned phase, uint32_t *wait
 {
 	hub *h = p->ctx;
 	const feature *f = &h->f[h->selected];
-	const ml_album *album = &g_mp4.albums[f->al];
+	const bool clip = f->al >= 0 && g_mp4.albums[f->al].clip;
 	SDL_Renderer *r = a->r;
 	const bool focus = p->cursor == 0;
-	const mh_item label = album->clip ? MH_CLIPS : f->kind;
+	const mh_item label = clip ? MH_CLIPS : f->kind;
 	const char *word = action(h);
 	const int x = box.x, cy = box.y + box.h / 2;
 	const int art = SDL_min(box.h - DS_SECTION, box.w * 38 / 100);
@@ -413,8 +462,10 @@ static void panel(app *a, mpage *p, SDL_Rect box, unsigned phase, uint32_t *wait
 
 	/* Use only the selected record's own artwork. A plain folder still
 	 * gets a complete layout, with a locally generated sleeve or poster. */
-	const int side = f->kind == MH_VIDEO && !album->clip ? art * 2 / 3 : art;
-	const SDL_Rect sleeve = {edge - side, cy - art / 2, side, art};
+	const int side = f->kind == MH_VIDEO && !clip ? art * 2 / 3 : art;
+	SDL_Rect sleeve = {edge - side, cy - art / 2, side, art};
+	/* A screen's own shape, no record's */
+	if (f->kind == MH_CAPTURES) sleeve = (SDL_Rect){edge - art, cy - art * 3 / 8, art, art * 3 / 4};
 	cover(a, h, f, sleeve);
 	const int step = DS_SECTION, mid = cy - 2 * DS_LINE_TITLE;
 	const int badge = DS_HINT_GLYPH_FOCUS;
@@ -443,6 +494,19 @@ static void panel(app *a, mpage *p, SDL_Rect box, unsigned phase, uint32_t *wait
 	             bw - DS_LINE_MENU - 2 * DS_SECTION, focus ? ui_col(theme()->on_accent, 255) : UI_TEXT, phase, wait);
 	if (h->nfeatures > 1 && w - bw > DS_LINE_TITLE)
 		ui_button(r, KEYHINT_LEFT_RIGHT, x + w - DS_SECTION, button.y + button.h / 2, DS_HINTS_ROW, UI_BUTTON_PLAIN);
+}
+
+/* Nothing used yet: the section the row stands on, as large as what was used
+ * last will be */
+static void section(app *a, mpage *p, SDL_Rect box)
+{
+	hub *h = p->ctx;
+	TTF_Font *title = ui_face_at(DS_TYPE_TITLE, true);
+	const mh_item item = h->item[p->cursor];
+	const int cx = box.x + box.w / 2, cy = box.y + box.h / 2;
+
+	icon(a->r, h, item, cx, cy - DS_LINE_TITLE / 2, box.h / 2);
+	ui_text(a->r, title, T(LABEL[item]), cx, ui_cap_y(title, cy + box.h / 4 + DS_LINE_TITLE / 2), 0, UI_TEXT);
 }
 
 static void shortcuts(app *a, mpage *p, SDL_Rect box, unsigned phase, uint32_t *wait)
@@ -540,8 +604,10 @@ static void body(app *a, mpage *p, const shelf_frame *sf, uint32_t *wait)
 	}
 	if (h->item[0] == MH_FEATURE)
 		panel(a, p, box, phase, wait);
-	else
+	else if (n)
 		shortcuts(a, p, box, phase, wait);
+	else
+		section(a, p, box);
 	if (count <= 0) return;
 	/* Divide the entire row, including the last few units, so both
 	 * edges match the panels above it. Long labels wrap inside a tile. */
@@ -596,7 +662,8 @@ static void body(app *a, mpage *p, const shelf_frame *sf, uint32_t *wait)
 			SDL_Rect tile = { x, y, width, height };
 			ui_round_rect(r, &tile, DS_RADIUS_ROW, ui_col(theme()->accent, (Uint8)SDL_roundf(255 * amount)));
 		}
-		icon(r, h, item, x + width / 2, y + height / 2 - 34, SDL_min(106, width - 20));
+		/* The lens fills its cells to the edge, where the others have room */
+		icon(r, h, item, x + width / 2, y + height / 2 - 34, SDL_min(item == MH_SEARCH ? 80 : 106, width - 20));
 		const char *label = T(LABEL[item]);
 		const SDL_Color ink = on ? ui_col(theme()->on_accent, 255) : UI_TEXT_SOFT;
 		const int space = width - gap;
@@ -613,11 +680,8 @@ static void body(app *a, mpage *p, const shelf_frame *sf, uint32_t *wait)
 static bool can_open_more(const mpage *p)
 {
 	const hub *h = p->ctx;
-	const feature *f = &h->f[h->selected];
 	if (h->item[p->cursor] == MH_CONTINUE) return h->nfeatures != 0;
-	if (h->item[p->cursor] != MH_FEATURE) return false;
-	return f->kind == MH_BOOKS || (f->kind == MH_MUSIC && f->track == h->playing) ||
-	       (f->kind == MH_VIDEO && g_mp4.albums[f->al].show);
+	return h->item[p->cursor] == MH_FEATURE;
 }
 
 static int hints(mpage *p, key_hint *out)
@@ -629,14 +693,8 @@ static int hints(mpage *p, key_hint *out)
 	out[n++] = (key_hint){ "A", k == MH_MIX                                             ? T(S_MP4_SHUFFLE_CLIPS)
 	                            : k == MH_FEATURE || (k == MH_CONTINUE && h->nfeatures) ? action(h)
 		                                                                            : T(S_GAMES_OPEN) };
-	if (can_open_more(p)) {
-		const mh_item kind = h->f[h->selected].kind;
-		out[n++] = (key_hint){ "X", T(k == MH_CONTINUE   ? S_MP4_VID_CONTINUE
-		                              : kind == MH_VIDEO ? S_MP4_EPISODES
-			                      : kind == MH_BOOKS ? S_MP4_CHAPTERS
-			                                         : S_MP4_UP_NEXT) };
-	}
-	if (h->nclips && k != MH_MIX) out[n++] = (key_hint){ "Y", T(S_MP4_SHUFFLE_CLIPS) };
+	if (can_open_more(p)) out[n++] = (key_hint){ "X", T(k == MH_CONTINUE ? S_MP4_VID_CONTINUE : S_GAMES_DETAILS) };
+	if (h->videos && h->nclips && k != MH_MIX) out[n++] = (key_hint){ "Y", T(S_MP4_SHUFFLE_CLIPS) };
 	out[n++] = (key_hint){ "B", T(S_CONTROLS_BACK) };
 	return n;
 }
@@ -649,12 +707,14 @@ static bool more(app *a, mpage *p, mp4_exit *how)
 
 	if (h->item[p->cursor] == MH_CONTINUE)
 		got = video_destination(a, MH_CONTINUE);
+	else if (f->kind == MH_CAPTURES)
+		got = album_page_on(a, ALB_CAPTURES, f->path, true);
 	else if (f->kind == MH_BOOKS)
 		got = mp4_home_book(a, f->al, true);
 	else if (f->kind == MH_MUSIC)
-		got = music_up_next(a, false);
+		return music_song_more(a, p, g_mp4.tracks[f->track].path, how);
 	else
-		got = video_show_page(a, f->al, false);
+		return video_item_more(a, p, f->al, f->track - g_mp4.albums[f->al].first, NULL, 0, how);
 	return mpage_after(a, got, how);
 }
 
@@ -671,6 +731,7 @@ static bool mix(app *a, mpage *p, mp4_exit *how)
 
 static mp4_exit play(app *a, const feature *f)
 {
+	if (f->kind == MH_CAPTURES) return album_page_on(a, ALB_CAPTURES, f->path, false);
 	const char *path = g_mp4.tracks[f->track].path;
 	if (mpage_loaded() && !strcmp(mp4c_path(), path)) {
 		if (mp4c_now()->state == MU_PAUSED) mp4c_toggle();
@@ -693,15 +754,20 @@ static bool accept(app *a, mpage *p, mp4_exit *how)
 
 	switch (k) {
 	case MH_MUSIC:
-		got = mp4_browser(a, MBR_ALBUMS);
+		got = mp4_browser(a, ml_count_kind(&g_mp4, ML_MUSIC) ? MBR_ALBUMS : MBR_CLIPS);
 		break;
 	case MH_VIDEO:
 		/* One press opens the artwork. Only expose tabs which exist. */
-		got = mp4_browser(a, h->nshows && h->nfilms ? MBR_ALL : h->nshows ? MBR_SHOWS
-		                     : h->nfilms ? MBR_FILMS : MBR_CLIPS);
+		got = mp4_browser(a, h->nshows && h->nfilms ? MBR_ALL : h->nshows ? MBR_SHOWS : MBR_FILMS);
 		break;
 	case MH_BOOKS:
 		got = mp4_books(a);
+		break;
+	case MH_CAPTURES:
+		got = album_page(a, ALB_CAPTURES);
+		break;
+	case MH_PHOTOS:
+		got = album_page(a, ALB_PHOTOS);
 		break;
 	case MH_SEARCH:
 		got = h->videos ? video_destination(a, k) : music_search(a);
@@ -792,7 +858,7 @@ static mp4_exit home_page(app *a, bool videos, mb_kind *target)
 		.accept = accept,
 		.x_key = more,
 		.keys_on = can_open_more,
-		.y_open = mix,
+		.y_open = videos ? mix : NULL,
 	};
 	const bool paged = g_mp4_paged;
 	const unsigned gen = g_mp4_gen;
@@ -809,7 +875,7 @@ static mp4_exit home_page(app *a, bool videos, mb_kind *target)
 			how = video_folders(a, h.changed, false);
 			if (how == MP4_BACK) how = MP4_REBUILT;
 		}
-	} while (how == MP4_REBUILT && a->running && !want_quit && g_mp4.ntracks &&
+	} while (how == MP4_REBUILT && a->running && !want_quit &&
 	         (!videos || ml_count_kind(&g_mp4, ML_VIDEOS)));
 	g_mp4_paged = paged;
 	for (int i = 0; i < MH_COUNT; i++)

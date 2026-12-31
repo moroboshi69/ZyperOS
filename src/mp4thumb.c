@@ -6,13 +6,14 @@
 #include "mp4art.h"      /* mp4art_image_fits: a cover too large to decode */
 #include "panel.h"       /* shot_path: a shot decodes on the frame */
 #include "ui.h"
+#include "vidstill_img.h"
 
 #include <SDL_image.h>
 #include <string.h>
 #include <stdio.h>
 #include <sys/stat.h>
 
-typedef enum { TH_SQUARE, TH_WIDE, TH_WHOLE, TH_FEATURE, TH_ARTIST } th_shape;
+typedef enum { TH_SQUARE, TH_WIDE, TH_WHOLE, TH_FEATURE, TH_ARTIST, TH_FILE } th_shape;
 typedef enum { TH_FREE, TH_WAIT, TH_READY } th_state;
 
 #define TH_TEXT 512
@@ -69,7 +70,7 @@ static void wide_shape(SDL_Surface **ps)
  * poster keeps its proportions even when decoded on the worker. */
 static SDL_Surface *decode(const char *path, int side, th_shape shape)
 {
-	SDL_Surface *raw = mp4art_image_fits(path) ? IMG_Load(path) : NULL, *s, *small;
+	SDL_Surface *raw = shape == TH_FILE && vidstill_named(path) ? vidstill_load(path) : mp4art_image_fits(path) ? IMG_Load(path) : NULL, *s, *small;
 
 	if (!raw) return NULL;
 	s = SDL_ConvertSurfaceFormat(raw, SDL_PIXELFORMAT_ARGB8888, 0);
@@ -277,6 +278,9 @@ static int slot_for(int side)
 	return best;
 }
 
+static char g_file[LIB_PATH * 2 + 8];   /* mp4thumb_file's, and its number */
+static int  g_file_no;
+
 static SDL_Texture *thumb(app *a, int al, int side, th_shape shape, char *text, size_t n)
 {
 	char path[LIB_PATH * 2 + 8];
@@ -299,7 +303,8 @@ static SDL_Texture *thumb(app *a, int al, int side, th_shape shape, char *text, 
 		if (text && n) SDL_strlcpy(text, t->description, n);
 		return t->st == TH_READY ? t->tex : NULL;
 	}
-	if (shape == TH_FEATURE || shape == TH_ARTIST ? companion_base(al, shape, path, sizeof path) :
+	if (shape == TH_FILE ? snprintf(path, sizeof path, "%s", g_file) > 0 :
+	    shape == TH_FEATURE || shape == TH_ARTIST ? companion_base(al, shape, path, sizeof path) :
 	    al < 0 ? video_picture(-1 - al, path, sizeof path) : cover_file(al, path, sizeof path)) {
 		if ((k = slot_for(side)) < 0) return NULL;
 		t = &g_slot[k];
@@ -369,6 +374,15 @@ SDL_Texture *mp4thumb_video(app *a, int track, int w)
 SDL_Texture *mp4thumb_whole(app *a, int al, int side)
 {
 	return al < 0 || al >= g_mp4.nalbums ? NULL : thumb(a, al, side, TH_WHOLE, NULL, 0);
+}
+
+SDL_Texture *mp4thumb_file(app *a, const char *path, int side)
+{
+	if (strcmp(path, g_file)) {
+		snprintf(g_file, sizeof g_file, "%s", path);
+		g_file_no++;
+	}
+	return thumb(a, g_file_no, side, TH_FILE, NULL, 0);
 }
 
 SDL_Texture *mp4thumb_feature(app *a, int al, bool artist, int side, char *text, size_t n)

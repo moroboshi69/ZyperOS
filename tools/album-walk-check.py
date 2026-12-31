@@ -118,6 +118,30 @@ SHOTS = ['SNES/Super Metroid (USA) 2026-11-20 09.12.40.png',
          'SNES/A Game Since Deleted (USA) 2026-11-16 17.20.48.png']
 
 
+def section(w, name, focus=None):
+    """From the handheld's home, or MP4's: MP4's `name`, on `focus`"""
+    front = 'MP4 / Library'
+    if w.at('systems') and not w.step('a', front):
+        return False
+    # The large picture is over the row, and is what was used last
+    if w.state().get('cursor') == 0 and w.state().get('focus') not in ('Music', 'Captures') and not w.step('down', front, None, lambda: w.state().get('cursor') != 0):
+        return False
+    return w.to('right', name, front) and w.step('a', f'{name} All', focus)
+
+
+def captures(w, focus=None):
+    return section(w, 'Captures', focus)
+
+
+def photos(w, focus=None):
+    return section(w, 'Photos', focus)
+
+
+def home(w):
+    """B, and B on MP4's home"""
+    return w.step('b', 'MP4 / Library') and w.step('b', 'systems')
+
+
 def under_menu(binary, desk, rs, dw, tmp):
     """Photos slow to read, and the page's menu opened before they are in"""
     from PIL import Image
@@ -134,7 +158,7 @@ def under_menu(binary, desk, rs, dw, tmp):
         os.utime(f, (1790000000 + k * 60, 1790000000 + k * 60))
     env = desk.card_env(card, None)
     subprocess.run([str(binary), '--set', 'tour.done=1'], env=env, check=True, stdout=subprocess.DEVNULL)
-    subprocess.run([str(binary), '--set', 'startup_system=Album'], env=env, check=True, stdout=subprocess.DEVNULL)
+    subprocess.run([str(binary), '--set', 'startup_system=MP4'], env=env, check=True, stdout=subprocess.DEVNULL)
     sock = Path(tempfile.gettempdir()) / f'zyalbum-menu-{os.getpid()}.sock'
     sock.unlink(missing_ok=True)
     log = tmp / 'pixel2-photos.log'
@@ -147,17 +171,16 @@ def under_menu(binary, desk, rs, dw, tmp):
     read = 'album: in sight read'
     try:
         check(w.up('systems'), 'photos: the home is up, on Album')
-        check(w.step('a', 'Album Library', 'Pictures/Photo 14.jpg'), 'A opens its page, on the newest photo')
-        # MP4 lets go of what the workers have, and the page asks again after
-        check(w.mp4('MP4 / Library'), "SELECT, and A on the song's tile: MP4, before they are in")
-        check(w.step('b', 'Album Library', 'Pictures/Photo 14.jpg'), 'B: the page again')
+        check(photos(w, 'Pictures/Photo 14.jpg'), 'A opens its page, on the newest photo')
+        # With no song on, the sheet's tile has nothing to go to from here
+        check(w.mp4('Photos All') and w.at('Photos All', 'Pictures/Photo 14.jpg'), "SELECT, and A on the song's tile: the page still, before they are in")
         if read in w.text():
             print('  note the photos were read before MENU was pressed: nothing to see under the menu')
-        check(w.step('menu', 'Album'), 'MENU opens its menu')
+        check(w.step('menu', 'Photos'), 'MENU opens its menu')
         check(dw.until(lambda: proc.poll() is not None or read in w.text()) and read in w.text(),
               'the photos in sight are read with the menu up')
-        check(w.step('b', 'Album Library', 'Pictures/Photo 14.jpg'), 'B closes the menu')
-        check(w.step('b', 'systems'), 'B: the home')
+        check(w.step('b', 'Photos All', 'Pictures/Photo 14.jpg'), 'B closes the menu')
+        check(home(w), 'B: the home')
     finally:
         if proc.poll() is None:
             proc.kill()
@@ -184,7 +207,7 @@ def past_tiles(binary, desk, rs, dw, tmp):
         os.utime(card / name(k), (1790000000 + k * 60, 1790000000 + k * 60))
     env = desk.card_env(card, None)
     subprocess.run([str(binary), '--set', 'tour.done=1'], env=env, check=True, stdout=subprocess.DEVNULL)
-    subprocess.run([str(binary), '--set', 'startup_system=Album'], env=env, check=True, stdout=subprocess.DEVNULL)
+    subprocess.run([str(binary), '--set', 'startup_system=MP4'], env=env, check=True, stdout=subprocess.DEVNULL)
     place = Path(tempfile.mkdtemp(prefix='zyr-', dir='/tmp'))
     log = tmp / 'pixel2-run.log'
     e = dict(env, ZYPEROS_DESK_SOCK=str(place / 'desk'), SDL_VIDEODRIVER='dummy', SDL_AUDIODRIVER='dummy',
@@ -195,14 +218,14 @@ def past_tiles(binary, desk, rs, dw, tmp):
     w = dw.Walk(place / 'desk', proc, log)
     read = 'album: in sight read'
     try:
-        check(w.up('systems') and w.step('a', 'Album Library', name(59)) and w.step('a', 'Album Viewer', name(59)),
+        check(w.up('systems') and photos(w, name(59)) and w.step('a', 'Album Viewer', name(59)),
               'sixty photos: the viewer, at once')
         if read in w.text():
             print('  note the page was read before the viewer opened: nothing for it to push out')
         ok = all(w.step('right', 'Album Viewer', name(k)) for k in range(58, 28, -1))
         ok = ok and all(w.step('left', 'Album Viewer', name(k)) for k in range(30, 60))
         check(ok, 'Right thirty times, and Left as many')
-        check(w.step('b', 'Album Library', name(59)), 'B: the page, where it was')
+        check(w.step('b', 'Photos All', name(59)), 'B: the page, where it was')
         check(dw.until(lambda: proc.poll() is not None or read in w.text(), 30) and read in w.text(), 'and no tile of it stays gray')
     finally:
         if proc.poll() is None:
@@ -233,7 +256,7 @@ def cut_recording(binary, desk, rs, dw, tmp):
     zyrec.chmod(0o755)
     env = desk.card_env(card, None)
     subprocess.run([str(binary), '--set', 'tour.done=1'], env=env, check=True, stdout=subprocess.DEVNULL)
-    subprocess.run([str(binary), '--set', 'startup_system=Album'], env=env, check=True, stdout=subprocess.DEVNULL)
+    subprocess.run([str(binary), '--set', 'startup_system=MP4'], env=env, check=True, stdout=subprocess.DEVNULL)
     place = Path(tempfile.mkdtemp(prefix='zyc-', dir='/tmp'))
     log = tmp / 'pixel2-cut.log'
     e = dict(env, ZYPEROS_DESK_SOCK=str(place / 'desk'), SDL_VIDEODRIVER='dummy', SDL_AUDIODRIVER='dummy',
@@ -245,21 +268,21 @@ def cut_recording(binary, desk, rs, dw, tmp):
     try:
         waiting = str(part.relative_to(card))
         check(w.up('systems') and part.exists(), 'a cut recording: the home is up before it is whole')
-        check(w.step('a', 'Album Library', waiting), 'Album has it at once, at its place, the newest')
+        check(captures(w, waiting), 'Album has it at once, at its place, the newest')
         w.press('x')
         time.sleep(0.4)
-        check(w.at('Album Library', waiting), 'X says no there: Details with no row is no page')
+        check(w.at('Captures All', waiting), 'X says no there: Details with no row is no page')
         check(w.step('a', 'Album Viewer', waiting), 'A opens it: it is being repaired')
         w.press('x')
         time.sleep(0.4)
-        check(w.at('Album Viewer', waiting) and w.step('b', 'Album Library', waiting), 'X has nothing for it yet, and B goes back')
-        check(w.step('right', 'Album Library', names[0]) and w.step('right', 'Album Library', names[1]), 'and Album moves meanwhile')
+        check(w.at('Album Viewer', waiting) and w.step('b', 'Captures All', waiting), 'X has nothing for it yet, and B goes back')
+        check(w.step('right', 'Captures All', names[0]) and w.step('right', 'Captures All', names[1]), 'and Album moves meanwhile')
         go.write_text('')
         check(dw.until(lambda: proc.poll() is not None or (card / whole).exists(), 40) and not part.exists(), 'it gets its name with the page open')
         time.sleep(0.5)
         check(w.state().get('focus') == names[1], 'the focus stays on the picture it was on')
-        check(w.step('left', 'Album Library', names[0]) and w.step('left', 'Album Library', whole), 'and the recording is at its place, the newest')
-        check(w.step('b', 'systems') and 'cut short, and made whole' in w.text(), 'the home says that it is in Album')
+        check(w.step('left', 'Captures All', names[0]) and w.step('left', 'Captures All', whole), 'and the recording is at its place, the newest')
+        check(home(w) and 'cut short, and made whole' in w.text(), 'the home says that it is in Album')
     finally:
         go.write_text('')
         if proc.poll() is None:
@@ -291,7 +314,7 @@ def lost_recording(binary, desk, rs, dw, tmp):
     zyrec.write_text(f'#!/bin/sh\n[ -e "{able}" ] || exit 4\ncat "{tmp / "lost.mp4"}" > "$2"\n')
     zyrec.chmod(0o755)
     env = desk.card_env(card, None)
-    for k in ('tour.done=1', 'startup_system=Album'):
+    for k in ('tour.done=1', 'startup_system=MP4'):
         subprocess.run([str(binary), '--set', k], env=env, check=True, stdout=subprocess.DEVNULL)
     place = Path(tempfile.mkdtemp(prefix='zyl-', dir='/tmp'))
     log = tmp / 'pixel2-lost.log'
@@ -304,14 +327,14 @@ def lost_recording(binary, desk, rs, dw, tmp):
     waits = lambda ok: dw.until(lambda: proc.poll() is not None or ok()) and ok()
     details = lambda row: w.step('x', 'Album Sheet', 'Try Again') and w.to('down', row, 'Album Sheet')
     try:
-        check(w.up('systems') and w.step('a', 'Album Library', lost), 'a recording that could not be made whole is in Album, the newest')
+        check(w.up('systems') and captures(w, lost), 'a recording that could not be made whole is in Album, the newest')
         check(details('Delete') and w.step('down', 'Album Sheet', 'Try Again'), 'its details: Try Again and Delete, and nothing else')
         w.press('a')
         check(waits(lambda: beside[1].read_text() == 'x' and w.state().get('focus') is not None) and part.is_file(), 'Try Again, in vain: it is kept')
         time.sleep(0.5)
         if w.at('Album Viewer'):
             w.press('b')
-        check(waits(lambda: w.at('Album Library', lost)), 'and at its place as before')
+        check(waits(lambda: w.at('Captures All', lost)), 'and at its place as before')
         check(details('Delete'), 'Delete in its details')
         w.press('a')
         time.sleep(0.5)
@@ -320,7 +343,7 @@ def lost_recording(binary, desk, rs, dw, tmp):
         check(part.is_file() and all(p.is_file() for p in beside), 'asked first, and B leaves all of it')
         w.press('b')
         able.write_text('')
-        check(waits(lambda: w.at('Album Library', lost)) and w.step('a', 'Album Viewer', lost), 'A opens it')
+        check(waits(lambda: w.at('Captures All', lost)) and w.step('a', 'Album Viewer', lost), 'A opens it')
         w.press('a')
         # It has its name first, and what stood beside it goes after that is on the card
         check(waits(lambda: (card / whole).is_file() and not part.exists() and not any(p.exists() for p in beside)), 'A there tries again: whole, with its name')
@@ -345,8 +368,11 @@ def home_count(binary, desk, rs, dw, tmp):
         f = card / f'Pictures/Trip {i // 100}/{i:03}.png'
         f.parent.mkdir(parents=True, exist_ok=True)
         f.write_bytes(PNG)
+    # With no music and no video on it: MP4's card is the pictures' then
+    for d in ('Music', 'Videos', 'Audiobooks'):
+        shutil.rmtree(card / d, ignore_errors=True)
     env = desk.card_env(card, None)
-    for k in ('tour.done=1', 'startup_system=Album'):
+    for k in ('tour.done=1', 'startup_system=MP4'):
         subprocess.run([str(binary), '--set', k], env=env, check=True, stdout=subprocess.DEVNULL)
     log = None
     pictures = card / 'Pictures'
@@ -377,7 +403,7 @@ def home_count(binary, desk, rs, dw, tmp):
             check(dw.until(lambda: f'album: counted, {counted} and 0 deleted' in w.text(), 40),
                   f'start {at + 1}: the card is counted once the home has stood')
             # The number is kept, and Album still opens, with nothing in it too
-            check(not said or w.step('a', 'Album Library') and w.step('b', 'systems'), f'start {at + 1}: Album opens and closes')
+            check(not said or photos(w) and home(w), f'start {at + 1}: Album opens and closes')
         finally:
             if proc.poll() is None:
                 proc.kill()
@@ -397,7 +423,7 @@ def full_card(binary, desk, rs, dw, tmp):
         (card / f).write_bytes(PNG)
     env = desk.card_env(card, None)
     subprocess.run([str(binary), '--set', 'tour.done=1'], env=env, check=True, stdout=subprocess.DEVNULL)
-    subprocess.run([str(binary), '--set', 'startup_system=Album'], env=env, check=True, stdout=subprocess.DEVNULL)
+    subprocess.run([str(binary), '--set', 'startup_system=MP4'], env=env, check=True, stdout=subprocess.DEVNULL)
     lib = tmp / 'fullcard.so'
     subprocess.run([os.environ.get('CC', 'cc'), '-std=gnu11', '-O1', '-shared', '-fPIC', '-o', str(lib),
                     str(ROOT / 'tools/fullcard.c'), '-ldl'], check=True)
@@ -413,7 +439,7 @@ def full_card(binary, desk, rs, dw, tmp):
     ask = lambda: (w.step('x', 'Album Sheet') and w.to('down', 'Delete', 'Album Sheet') and (w.press('a') or True)
                    and dw.until(lambda: proc.poll() is not None or w.state().get('focus') == 'Cancel') and w.state().get('focus') == 'Cancel')
     try:
-        check(w.up('systems') and w.step('a', 'Album Library', names[0]) and w.step('a', 'Album Viewer', names[0]),
+        check(w.up('systems') and captures(w, names[0]) and w.step('a', 'Album Viewer', names[0]),
               'a full card: the viewer, on the newest')
         flag.write_text('')
         check(ask() and (card / names[0]).is_file(), 'Delete asks first, on Cancel, and the picture is there')
@@ -502,7 +528,7 @@ def recording(binary, desk, rs, dw, tmp):
         (card / f).write_bytes(mp4(34200, PNG) if f.endswith('.mp4') else PNG)
     env = desk.card_env(card, None)
     subprocess.run([str(binary), '--set', 'tour.done=1'], env=env, check=True, stdout=subprocess.DEVNULL)
-    subprocess.run([str(binary), '--set', 'startup_system=Album'], env=env, check=True, stdout=subprocess.DEVNULL)
+    subprocess.run([str(binary), '--set', 'startup_system=MP4'], env=env, check=True, stdout=subprocess.DEVNULL)
     place = Path(tempfile.mkdtemp(prefix='zyv-', dir='/tmp'))
     d = Daemon(place / 'mp4')
     # zyrec's --trim, written down and answered with a short one
@@ -524,7 +550,7 @@ def recording(binary, desk, rs, dw, tmp):
     play = 'PLAY ' + str(card / names[0])
     try:
         check(w.up('systems'), 'a recording: the home is up, on Album')
-        check(w.step('a', 'Album Library', names[0]), 'A opens its page, on the recording')
+        check(captures(w, names[0]), 'A opens its page, on the recording')
         check(w.step('a', 'Album Viewer', names[0]) and not d.got, 'A opens it in the viewer, and it waits')
         w.press('a')
         check(asked([play]), 'A plays it')
@@ -580,8 +606,8 @@ def recording(binary, desk, rs, dw, tmp):
         d.got.clear()
         w.press('b')
         check(dw.until(lambda: w.at('Album Viewer', names[0])) and asked(['STOP']), 'B: its picture, and it stops')
-        check(w.step('b', 'Album Library', names[0]), 'B: the page, on it')
-        check(w.step('b', 'systems'), 'B: the home')
+        check(w.step('b', 'Captures All', names[0]), 'B: the page, on it')
+        check(home(w), 'B: the home')
     finally:
         if proc.poll() is None:
             proc.kill()
@@ -620,7 +646,7 @@ def album_cover(binary, desk, rs, dw, tmp):
     size = lambda p: struct.unpack('>II', p.read_bytes()[16:24])
     env = desk.card_env(card, None)
     subprocess.run([str(binary), '--set', 'tour.done=1'], env=env, check=True, stdout=subprocess.DEVNULL)
-    subprocess.run([str(binary), '--set', 'startup_system=Album'], env=env, check=True, stdout=subprocess.DEVNULL)
+    subprocess.run([str(binary), '--set', 'startup_system=MP4'], env=env, check=True, stdout=subprocess.DEVNULL)
     place = Path(tempfile.mkdtemp(prefix='zya-', dir='/tmp'))
     log = tmp / 'pixel2-album-cover.log'
     e = dict(env, ZYPEROS_DESK_SOCK=str(place / 'desk'), SDL_VIDEODRIVER='dummy', SDL_AUDIODRIVER='dummy',
@@ -632,7 +658,7 @@ def album_cover(binary, desk, rs, dw, tmp):
     use = lambda: w.step('x', 'Album Sheet') and w.to('down', 'Use as Cover', 'Album Sheet') and (w.press('a') or True)
     now = lambda wh: dw.until(lambda: proc.poll() is not None or size(cover) == wh) and size(cover) == wh
     try:
-        check(w.up('systems') and w.step('a', 'Album Library', names[0]) and w.step('a', 'Album Viewer', names[0]),
+        check(w.up('systems') and photos(w, names[0]) and w.step('a', 'Album Viewer', names[0]),
               'covers: the viewer, on the newest screenshot')
         check(use() and now((512, 288)), 'X, Use as Cover: it is the cover, made smaller')
         check(before.read_bytes() == was, 'and the one there was is Before')
@@ -729,7 +755,7 @@ def kept_ways(binary, desk, rs, dw, tmp):
     cover = roms / f'.media/{game}.png'
     cover.unlink(missing_ok=True)
     env = desk.card_env(card, None)
-    for k in ('tour.done=1', 'startup_system=Album'):
+    for k in ('tour.done=1', 'startup_system=MP4'):
         subprocess.run([str(binary), '--set', k], env=env, check=True, stdout=subprocess.DEVNULL)
     # --set changes what a card has, and a new one has no All Games yet
     with closing(sqlite3.connect(env['ZYPEROS_USERDATA'] + '/zyperos.db')) as dev, dev:
@@ -745,14 +771,11 @@ def kept_ways(binary, desk, rs, dw, tmp):
     sheet = lambda back: w.step('x', 'Album Sheet') and w.to('down', 'Use as Cover', 'Album Sheet') and w.step('b', back, kept)
     try:
         check(w.up('systems'), 'a kept cover, All Games on: the home is up')
-        check(w.step('a', 'Album Library', kept) and sheet('Album Library'), 'the Library, and its Details there: Use as Cover is in them')
+        check(photos(w, kept) and sheet('Photos All'), 'the Library, and its Details there: Use as Cover is in them')
         check(w.step('a', 'Album Viewer', kept) and sheet('Album Viewer'), 'the viewer, and its Details there')
         check(w.step('right', 'Album Viewer', shot) and w.step('left', 'Album Viewer', kept), 'from the picture beside it')
         check(w.step('start', 'Album Slideshow', kept) and w.step('b', 'Album Viewer', kept), 'the slideshow on it')
-        check(w.step('b', 'Album Library', kept) and w.step('r1', 'Album Albums', 'Favorites') and w.to('right', 'Pictures', 'Album Albums'),
-              'Albums, on Pictures')
-        w.press('a')
-        check(dw.until(lambda: proc.poll() is not None or w.state().get('focus') == kept) and w.state().get('focus') == kept, 'the album Pictures has it')
+        check(w.step('b', 'Photos All', kept) and w.step('r1', 'Photos Pictures', kept), 'R1: Pictures has it too')
         at = w.state().get('screen')
         check(sheet(at) and w.step('a', 'Album Viewer', kept) and w.step('x', 'Album Sheet') and w.to('down', 'Use as Cover', 'Album Sheet'),
               'its Details and the viewer from there')
@@ -815,9 +838,9 @@ def two_folders(binary, desk, rs, dw, tmp):
     def album(w, waits):
         use = lambda: w.step('x', 'Album Sheet') and w.to('down', 'Use as Cover', 'Album Sheet') and (w.press('a') or True)
         check(w.up('systems') and all(f'Roms/{f}' in w.text() for f in files), 'two folders: the home is up, both on the one shelf')
-        check(w.step('a', 'Album Library', names[0]) and w.step('right', 'Album Library', names[1])
-              and w.step('right', 'Album Library', names[2]), 'Album has the pictures of both, by their time')
-        check(w.step('left', 'Album Library', names[1]) and w.step('left', 'Album Library', names[0]) and w.step('a', 'Album Viewer', names[0])
+        check(captures(w, names[0]) and w.step('right', 'Captures All', names[1])
+              and w.step('right', 'Captures All', names[2]), 'Album has the pictures of both, by their time')
+        check(w.step('left', 'Captures All', names[1]) and w.step('left', 'Captures All', names[0]) and w.step('a', 'Album Viewer', names[0])
               and use() and waits(lambda: size(cover['md']) == (512, 384)), 'Use as Cover on the newest: its own game has it')
         check(before['md'].read_bytes() == was['md'] and cover['megadrive'].read_bytes() == was['megadrive']
               and not before['megadrive'].exists(), 'Before is in its folder, and the other of its name is as it was')
@@ -848,7 +871,7 @@ def two_folders(binary, desk, rs, dw, tmp):
 
     last = card / 'ZyperOS/.last'
     last.parent.mkdir(exist_ok=True)
-    walk('Album', tmp / 'pixel2-two-folders.log', album)
+    walk('MP4', tmp / 'pixel2-two-folders.log', album)
     last.write_text(f"MD\n{files['md']}\n")
     walk('Genesis', tmp / 'pixel2-two-folders-cover.log', change)
     last.write_text(f"MD\n{files['md']}\n")
@@ -891,7 +914,7 @@ def main():
     os.utime(card / 'Pictures/World Map.png', (1700000000, 1700000000))   # 2023: the oldest of all
     env = desk.card_env(card, None)
     subprocess.run([str(binary), '--set', 'tour.done=1'], env=env, check=True, stdout=subprocess.DEVNULL)
-    subprocess.run([str(binary), '--set', 'startup_system=Album'], env=env, check=True, stdout=subprocess.DEVNULL)
+    subprocess.run([str(binary), '--set', 'startup_system=MP4'], env=env, check=True, stdout=subprocess.DEVNULL)
 
     sock = Path(tempfile.gettempdir()) / f'zyalbum-{os.getpid()}.sock'
     sock.unlink(missing_ok=True)
@@ -906,8 +929,8 @@ def main():
     gone = card / '.album/deleted' / shot[2]
     try:
         check(w.up('systems'), 'the home is up, on Album')
-        check(w.step('a', 'Album Library', shot[0]), 'A opens its page, on the newest picture')
-        check(w.step('right', 'Album Library', shot[1]), 'Right: the next picture')
+        check(captures(w, shot[0]), 'A opens its page, on the newest picture')
+        check(w.step('right', 'Captures All', shot[1]), 'Right: the next picture')
         check(w.step('a', 'Album Viewer', shot[1]), 'A opens it in the viewer')
         check(w.step('right', 'Album Viewer', shot[2]), 'Right there: the picture after')
         w.press('y')
@@ -919,44 +942,54 @@ def main():
         check(gone.is_file() and not (card / shot[2]).exists(), 'its file is in .album/deleted, under its own path')
         lst = card / '.album/deleted.txt'
         check(lst.is_file() and lst.read_text().rstrip('\n').endswith('\t' + shot[2]), 'and the list has its line')
-        check(w.step('b', 'Album Library', shot[3]), 'B: the Library, on that picture')
-        check(w.step('r1', 'Album Albums', 'Favorites'), 'R1: Albums, on Favorites')
-        ok = True
-        for _ in range(12):
-            if w.at('Album Albums', 'Recently Deleted'):
-                break
-            was = w.state().get('cursor')
-            w.press('right')
-            ok = dw.until(lambda: proc.poll() is not None or w.state().get('cursor') != was)
-            if not ok:
-                break
-        check(ok and w.at('Album Albums', 'Recently Deleted'), 'Recently Deleted is the last album')
-        check(w.step('a', 'Album Recently Deleted', shot[2]), 'A opens it, on the deleted picture')
-        check(w.step('x', 'Album Sheet', 'Restore') and w.step('a', 'Album Recently Deleted', ''), 'X, Restore: back, and the album is empty')
+        check(w.step('b', 'Captures All', shot[3]), 'B: the page, on that picture')
+        check(w.step('menu', 'Captures') and w.to('down', 'Recently Deleted', 'Captures') and w.step('a', 'Captures Recently Deleted', shot[2]),
+              'MENU, Recently Deleted: on the deleted picture')
+        check(w.step('x', 'Album Sheet', 'Restore') and w.step('a', 'Captures Recently Deleted', ''), 'X, Restore: back, and the album is empty')
         check((card / shot[2]).is_file() and not gone.exists(), 'its file is back where it was')
         check(w.text().count('album: read the card') == 1, 'and the card is read no second time for that either')
-        check(w.step('b', 'Album Albums'), 'B: the albums')
-        check(w.step('b', 'systems'), 'B: the home')
-        # by their places: the home goes round, so its first shelf is beside its last too
-        mp4 = w.state().get('cursor') if w.step('left', 'systems', 'MP4') else None
-        check(mp4 is not None and w.step('right', 'systems', 'SHOT') and w.state().get('cursor') == mp4 + 1,
-              'Album is right after MP4 there')
+        check(w.step('b', 'Captures All'), 'B: the page')
+        check(w.step('r1', 'Captures Screenshots', shot[0]) and w.step('r1', 'Captures Clips', '') and w.step('r1', 'Captures All'),
+              'R1: Screenshots, Clips with none in it, and all of them again')
+        # By its game's name, and the newest first again
+        check(w.step('y', 'Sort By', 'Newest First') and w.to('down', 'Game Name', 'Sort By') and w.step('a', 'Captures All', shot[5]),
+              'Y: Sort By, and Game Name: A Game Since Deleted is the first of them')
+        check(w.step('y', 'Sort By', 'Game Name') and w.to('up', 'Newest First', 'Sort By') and w.step('a', 'Captures All', shot[0]), 'and Newest First again, on the newest')
+        # Several at once
+        check(w.step('menu', 'Captures') and w.to('down', 'Select Several', 'Captures') and w.step('a', 'Captures All', shot[0]), 'MENU, Select Several')
+        w.press('a')
+        check(w.step('right', 'Captures All', shot[1]), 'A selects one, and Right goes on')
+        w.press('a')
+        check(w.step('x', '2 selected', 'Add to Favorites') and w.to('down', 'Delete', '2 selected') and w.step('a', 'Captures All', shot[2]),
+              'X: Details of both, and Delete')
+        check(not (card / shot[0]).exists() and not (card / shot[1]).exists() and (card / shot[2]).is_file(), 'both are gone, and no other')
+        check(w.step('menu', 'Captures') and w.to('down', 'Recently Deleted', 'Captures') and w.step('a', 'Captures Recently Deleted')
+              and w.step('menu', 'Captures', 'Select Several') and w.step('a', 'Captures Recently Deleted'), 'Recently Deleted, Select Several')
+        w.press('start')
+        check(w.step('x', '2 selected', 'Restore') and w.step('a', 'Captures Recently Deleted', '') and all((card / f).is_file() for f in shot),
+              'START selects both, and Restore puts them back')
+        check(w.step('b', 'Captures All') and home(w), 'B: the page, and the home')
+        check(w.step('left', 'systems') and w.step('right', 'systems', 'MP4') and 'scan: Album' not in w.text(), 'one card there, MP4\'s, for all of it')
+        check(captures(w) and w.to('left', shot[0], 'Captures All') and home(w), 'and back')
         said = lambda what, n: dw.until(lambda: proc.poll() is not None or w.text().count(what) >= n) and w.text().count(what) == n
-        check(w.step('a', 'Album Library', shot[0]) and w.step('right', 'Album Library', shot[1]), 'A: the page again, one to the right')
+        check(captures(w, shot[0]) and w.step('right', 'Captures All', shot[1]), 'A: the page again, one to the right')
         w.press('y')
-        check(w.step('x', 'Album Sheet', 'Play Game') and w.step('b', 'Album Library', shot[1]), 'on the page Y does nothing, X opens Details, and B is the page again')
-        check(w.step('x', 'Album Sheet') and w.to('down', 'Add to Favorites', 'Album Sheet') and w.step('a', 'Album Library', shot[1])
-              and w.step('x', 'Album Sheet') and w.to('down', 'Remove from Favorites', 'Album Sheet') and w.step('x', 'Album Library', shot[1]),
+        check(w.step('x', 'Album Sheet', 'Play Game') and w.step('b', 'Captures All', shot[1]), 'on the page Y does nothing, X opens Details, and B is the page again')
+        check(w.step('x', 'Album Sheet') and w.to('down', 'Add to Favorites', 'Album Sheet') and w.step('a', 'Captures All', shot[1])
+              and w.step('x', 'Album Sheet') and w.to('down', 'Remove from Favorites', 'Album Sheet') and w.step('x', 'Captures All', shot[1]),
               'Add to Favorites in it: the page, with the picture a favorite; X closes it too')
         w.press('l2')
-        check(said('album: zoom 2', 1) and w.at('Album Library', shot[1]), 'L2: the months, on the same picture')
+        check(said('album: zoom 1', 1) and w.at('Captures All', shot[1]), 'L2: recent days, on the same picture')
         w.press('l2')
-        check(said('album: zoom 3', 1) and w.at('Album Library', shot[1]), 'L2: the years, on the same picture')
+        check(said('album: zoom 2', 1) and w.at('Captures All', shot[1]), 'L2: the months, on the same picture')
+        w.press('l2')
+        check(said('album: zoom 3', 1) and w.at('Captures All', shot[1]), 'L2: the years, on the same picture')
         w.press('l2')
         w.press('r2')
         check(said('album: zoom 2', 2) and w.text().count('album: zoom 3') == 1, 'L2 at the end does nothing, and R2 zooms in')
         w.press('r2')
-        check(said('album: zoom 1', 1) and w.at('Album Library', shot[1]), 'R2: as it ships')
+        w.press('r2')
+        check(said('album: zoom 0', 1) and said('album: zoom 1', 2) and w.at('Captures All', shot[1]), 'R2, R2: as it ships')
         check(w.step('a', 'Album Viewer', shot[1]), 'A: the viewer')
         w.press('r2')
         check(said('album: picture at 2x', 1), 'R2: the picture at twice its size')
@@ -982,7 +1015,7 @@ def main():
         w.press('b')
         check(said('album: picture at 1x', 3) and bars('back', 3) and bars('hidden', 3), 'back by A in a picture at twice its size: the whole of it has them too')
         w.press('a')
-        check(bars('hidden', 4) and w.step('b', 'Album Library', shot[1]) and w.step('a', 'Album Viewer', shot[1]), 'hidden, B, and the picture opened again')
+        check(bars('hidden', 4) and w.step('b', 'Captures All', shot[1]) and w.step('a', 'Album Viewer', shot[1]), 'hidden, B, and the picture opened again')
         w.press('a')
         check(bars('hidden', 5) and bars('back', 3), 'it had them: A hides them')
         w.press('a')
@@ -991,19 +1024,19 @@ def main():
         check(dw.until(lambda: w.at('Album Slideshow', shot[2]), 12), 'and in its time the next one is on')
         check(w.step('b', 'Album Viewer', shot[2]), 'B: the viewer, on the picture it was on')
         check(w.step('left', 'Album Viewer', shot[1]), 'Left: the one before')
-        check(w.step('l2', 'Album Library', shot[1]), 'L2 there: the page')
-        check(w.step('menu', 'Album', 'Play Slideshow') and w.step('a', 'Album Slideshow', shot[1]), 'Play Slideshow in the menu')
-        check(w.step('b', 'Album Library', shot[1]), 'B: the page')
-        check(w.step('menu', 'Album') and w.to('down', 'Shortcuts', 'Album') and w.step('a', 'Shortcuts', 'Zoom Out'), 'MENU: Shortcuts')
+        check(w.step('l2', 'Captures All', shot[1]), 'L2 there: the page')
+        check(w.step('menu', 'Captures', 'Play Slideshow') and w.step('a', 'Album Slideshow', shot[1]), 'Play Slideshow in the menu')
+        check(w.step('b', 'Captures All', shot[1]), 'B: the page')
+        check(w.step('menu', 'Captures') and w.to('down', 'Shortcuts', 'Captures') and w.step('a', 'Shortcuts', 'Zoom Out'), 'MENU: Shortcuts')
         w.press('a')
         check(dw.until(lambda: 'Press a button' in w.text()) and True, 'A on Zoom Out waits for a button')
         w.press('start')
         check(said('album: shortcuts START R2 L1 R1', 1), 'START is Zoom Out')
-        check(w.step('b', 'Album') and w.step('b', 'Album Library', shot[1]), 'B, B: the page')
+        check(w.step('b', 'Captures') and w.step('b', 'Captures All', shot[1]), 'B, B: the page')
         w.press('l2')
         w.press('start')
-        check(said('album: zoom 2', 3), 'START zooms out, and L2 does nothing')
-        check(w.step('b', 'systems'), 'B: the home')
+        check(said('album: zoom 1', 3), 'START zooms out, and L2 does nothing')
+        check(home(w), 'B: the home')
     finally:
         if proc.poll() is None:
             proc.kill()

@@ -18,8 +18,8 @@
 #include <SDL.h>
 #include <stdbool.h>
 
-/* How many tabs the page has now */
-int album_tabs(void);
+/* Whether the tab is there now */
+bool album_imm_on(void);
 
 /* The tab's albums in st->al, as the card's are; and whether they are still
  * asked for with nothing to show meanwhile */
@@ -75,6 +75,8 @@ void album_imm_video_mark(SDL_Renderer *r, const SDL_Rect *q, int ms);
 
 /* Save to Handheld: a copy into Pictures/, under its date, over nothing */
 bool album_imm_save(album_state *st, int i);
+/* The same for all that Select Several picked: each as it comes */
+bool album_imm_save_all(album_state *st);
 
 /* ---- the backup's marks on the card's pictures ----------------------------- */
 

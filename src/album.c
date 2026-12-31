@@ -507,12 +507,27 @@ static bool same_game(const alb_album *a, const alb_item *it)
 	       !memcmp(a->game, alb_base(it), it->glen);
 }
 
+/* The folder of Pictures/ that a picture is in, the first under it; 0 for a
+ * loose one */
+static size_t folder_of(const alb_item *it, const char **at)
+{
+	const size_t d = strlen(ALB_PICTURES_DIR "/");
+	const char *end;
+
+	if (it->kind != ALB_PIC || strncmp(it->path, ALB_PICTURES_DIR "/", d)) return 0;
+	*at = it->path + d;
+	end = strchr(*at, '/');
+	return end ? (size_t)(end - *at) : 0;
+}
+
 bool alb_in_album(const alb_album *a, const alb_item *it)
 {
+	const char *f;
+	size_t n;
+
 	switch (a->kind) {
 	case ALB_A_FAV: return it->fav && !it->days;
-	case ALB_A_PICS: return it->kind == ALB_PIC && !it->days;
-	case ALB_A_VIDEOS: return it->kind == ALB_VIDEO && !it->days;
+	case ALB_A_FOLDER: return !it->days && (n = folder_of(it, &f)) && strlen(a->game) == n && !memcmp(a->game, f, n);
 	case ALB_A_GAME: return same_game(a, it) && !it->days;
 	case ALB_A_DELETED: return it->days > 0;
 	case ALB_A_IMMICH: return false;
@@ -520,38 +535,78 @@ bool alb_in_album(const alb_album *a, const alb_item *it)
 	return false;
 }
 
-int alb_albums(const alb_item *it, int n, const alb_item *del, int ndel, alb_album *out, int cap)
+int alb_albums(alb_section s, const alb_item *it, int n, const alb_item *del, int ndel, alb_album *out, int cap)
 {
-	int na = 0, games;
+	int na = 1;
 
-	if (cap < 4) return 0;
+	if (cap < 2) return 0;
 	memset(out, 0, (size_t)cap * sizeof *out);
-	out[na] = (alb_album){ .kind = ALB_A_FAV, .owner = -1, .first = -1 };
-	out[na + 1] = (alb_album){ .kind = ALB_A_PICS, .owner = -1, .first = -1 };
-	out[na + 2] = (alb_album){ .kind = ALB_A_VIDEOS, .owner = -1, .first = -1 };
-	for (int i = 0; i < n; i++)
-		for (int k = 0; k < 3; k++)
-			if (alb_in_album(&out[na + k], &it[i])) {
-				if (!out[na + k].count++) out[na + k].first = i;
-			}
-	na += out[na + 2].count ? 3 : 2;
-	games = na;
+	out[0] = (alb_album){ .kind = ALB_A_FAV, .owner = -1, .first = -1 };
 	for (int i = 0; i < n; i++) {
+		const char *name = NULL;
+		size_t len;
 		int k;
 
-		if (!alb_of_game(&it[i]) || !it[i].glen || it[i].glen >= sizeof out->game) continue;
-		for (k = games; k < na; k++)
-			if (same_game(&out[k], &it[i])) break;
+		if (!alb_in_section(s, &it[i])) continue;
+		if (alb_in_album(&out[0], &it[i]) && !out[0].count++) out[0].first = i;
+		if (s == ALB_PHOTOS) len = folder_of(&it[i], &name);
+		else len = it[i].glen, name = alb_base(&it[i]);
+		if (!len || len >= sizeof out->game) continue;
+		for (k = 1; k < na; k++)
+			if (alb_in_album(&out[k], &it[i])) break;
 		if (k == na) {
 			if (na >= cap - 1) continue;   /* room for Recently Deleted, always */
-			out[na] = (alb_album){ .kind = ALB_A_GAME, .owner = it[i].owner, .first = i };
-			memcpy(out[na].game, alb_base(&it[i]), it[i].glen);
+			out[na] = (alb_album){ .kind = s == ALB_PHOTOS ? ALB_A_FOLDER : ALB_A_GAME, .owner = it[i].owner, .first = i };
+			memcpy(out[na].game, name, len);
 			na++;
 		}
 		out[k].count++;
 	}
-	out[na] = (alb_album){ .kind = ALB_A_DELETED, .owner = -1, .count = ndel, .first = ndel > 0 && del ? 0 : -1 };
+	out[na] = (alb_album){ .kind = ALB_A_DELETED, .owner = -1, .first = -1 };
+	for (int i = 0; del && i < ndel; i++)
+		if (alb_in_section(s, &del[i]) && !out[na].count++) out[na].first = i;
 	return na + 1;
+}
+
+/* ---- Sort By ------------------------------------------------------------- */
+
+typedef struct { int place; const char *word; long long bytes; } ordered;
+
+/* The list is the newest first, so a place's number is its age */
+static int by_oldest(const void *x, const void *y) { return ((const ordered *)y)->place - ((const ordered *)x)->place; }
+
+static int by_word(const void *x, const void *y)
+{
+	const ordered *a = x, *b = y;
+	int d = strcasecmp(a->word, b->word);
+
+	/* Two names that differ in their capitals alone are two headings still */
+	if (!d) d = strcmp(a->word, b->word);
+	return d ? d : a->place - b->place;
+}
+
+static int by_size(const void *x, const void *y)
+{
+	const ordered *a = x, *b = y;
+
+	return a->bytes != b->bytes ? (a->bytes < b->bytes ? 1 : -1) : a->place - b->place;
+}
+
+bool alb_order(alb_sort s, int *place, const char **word, long long *bytes, int n)
+{
+	ordered *o;
+
+	if (s == ALB_S_NEWEST || n < 2) return true;
+	if (!(o = malloc((size_t)n * sizeof *o))) return false;
+	for (int i = 0; i < n; i++) o[i] = (ordered){ place[i], word ? word[i] : "", bytes ? bytes[i] : 0 };
+	qsort(o, (size_t)n, sizeof *o, s == ALB_S_OLDEST ? by_oldest : s == ALB_S_LARGEST ? by_size : by_word);
+	for (int i = 0; i < n; i++) {
+		place[i] = o[i].place;
+		if (word) word[i] = o[i].word;
+		if (bytes) bytes[i] = o[i].bytes;
+	}
+	free(o);
+	return true;
 }
 
 /* ---- favorites ------------------------------------------------------------ */

@@ -121,6 +121,15 @@ It has one pose, as the card folders have, and uses no image generation, no othe
 /usr/bin/python3 design/systems/original/placeholders/borders.py design/systems/original/animations
 ```
 
+## Photos
+
+The media app's section of the player's own pictures (`PHOTOS`) is a camera, drawn by `placeholders/photos.py` on a grid of 64 cells.
+It has one pose, as the card folders have, and uses no image generation, no other artist's work, and no photograph.
+
+```sh
+/usr/bin/python3 design/systems/original/placeholders/photos.py design/systems/original/animations
+```
+
 ## Utility files
 
 `utility/portmaster-icon.png` is the transparent PortMaster icon.

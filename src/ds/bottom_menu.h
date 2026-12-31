@@ -19,6 +19,7 @@ typedef struct {
 	const char *word;
 	bool dead;                /* it does nothing here: **text-dim**, and the cursor still stops on it */
 	const char *value;        /* what it is set to, at its right end; NULL for none */
+	bool on;                  /* the choice that is on, of a list of them: a check at its right end */
 } ds_bottom_row;
 
 typedef struct {

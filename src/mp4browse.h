@@ -22,6 +22,8 @@ void mp4_episode_body(app *a, mpage *p, const shelf_frame *sf, uint32_t *wait, i
 const ms_lib *music_model(void);
 mp4_exit music_artist_open(app *a, int artist, bool play);
 int video_show_next(int al);
+/* The Details of the song `path`, over a page: true to leave it, `how` said */
+bool music_song_more(app *a, mpage *p, const char *path, mp4_exit *how);
 mp4_exit video_item_open(app *a, int al, int ep);
 bool video_item_more(app *a, mpage *p, int al, int ep, const int *films, int nfilms, mp4_exit *how);
 void video_mark_toggle(int track);

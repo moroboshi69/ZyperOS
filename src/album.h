@@ -38,6 +38,8 @@ typedef struct {
 	 * is shown, its pixels' shape counted (src/vidstill.h); 0 for any other */
 	unsigned ms;
 	unsigned short vw, vh;
+	unsigned char pick;    /* Select Several has it (src/album_screen.c) */
+	long long bytes;       /* its size, read for Largest First alone; 0 until then */
 } alb_item;
 
 /* Whether it is of a game, by its name: a screenshot, a recording or a clip */
@@ -134,24 +136,44 @@ bool alb_one(const char *card, const char *rel, int owner, alb_item *out);
  * that place, or -1 with no memory and the list as it was */
 int alb_put_in(alb_item **it, int *n, const alb_item *x);
 
-/* The Albums tab: Favorites, Pictures, Videos once there is one, a game each
- * (the game with the newest picture first; one game on two systems is two),
- * and Recently Deleted last, always. */
+/* The media app's two sections that this is the model of (DESIGN.md 11.93):
+ * what was taken of a game, and the player's own pictures. A favorite and a
+ * deleted picture are each their own section's. */
+typedef enum { ALB_CAPTURES, ALB_PHOTOS } alb_section;
+static inline bool alb_in_section(alb_section s, const alb_item *it)
+{
+	return alb_of_game(it) == (s == ALB_CAPTURES);
+}
+
+/* A section's albums: Favorites first and Recently Deleted last, always.
+ * Between them Captures has a game each (the game with the newest one first;
+ * one game on two systems is two), and Photos a folder of Pictures/ each. */
 typedef enum {
-	ALB_A_FAV, ALB_A_PICS, ALB_A_VIDEOS, ALB_A_GAME, ALB_A_DELETED,
+	ALB_A_FAV, ALB_A_FOLDER, ALB_A_GAME, ALB_A_DELETED,
 	ALB_A_IMMICH           /* one of the player's Immich server (src/album_immich.h): `game` says which */
 } alb_album_kind;
 typedef struct {
 	alb_album_kind kind;
 	short owner;           /* a game's system, as alb_item's */
-	char game[128];        /* a game's part of its files' names */
+	char game[128];        /* a game's part of its files' names; a folder's name */
 	int count;
 	int first;             /* its newest picture's place in the list (Recently Deleted: in `del`), -1 when empty */
 } alb_album;
 /* `it` as alb_scan gave it, favorites marked; `del` as alb_deleted gave it.
  * How many albums, `cap` at most. */
-int alb_albums(const alb_item *it, int n, const alb_item *del, int ndel, alb_album *out, int cap);
+int alb_albums(alb_section s, const alb_item *it, int n, const alb_item *del, int ndel, alb_album *out, int cap);
+/* The section's own are asked first (alb_in_section) */
 bool alb_in_album(const alb_album *a, const alb_item *it);
+
+/* Sort By. The first two go by when each was taken; Largest First has no
+ * headings; the others are under a heading each, by its name, the newest
+ * first in each. Type is a clip's: Last 30 Seconds, or Recorded. */
+typedef enum { ALB_S_NEWEST, ALB_S_OLDEST, ALB_S_GAME, ALB_S_SYSTEM, ALB_S_LARGEST, ALB_S_TYPE, ALB_SORTS } alb_sort;
+static inline bool alb_sort_dated(alb_sort s) { return s == ALB_S_NEWEST || s == ALB_S_OLDEST; }
+/* `n` places in `it` (the newest first), put in order. word[k] is the heading
+ * place[k] goes under, or bytes[k] its size, for the sorts that ask; both move
+ * with it. False with no memory, and all as it was. */
+bool alb_order(alb_sort s, int *place, const char **word, long long *bytes, int n);
 /* The name of `it`'s file, after its folders */
 const char *alb_base(const alb_item *it);
 

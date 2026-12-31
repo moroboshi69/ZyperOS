@@ -192,6 +192,8 @@ void shelf_album_counted(int n, int deleted);
  * picture at the last read, on the home or turned off it (Home Systems' row) */
 int shelf_shots_at(const app *a);
 bool shelf_shots_have(void);
+/* ...and that they have a card of their own: MP4's, with no music and no video */
+bool shelf_shots_card(void);
 /* The Collections shelf's index, or -1 when the home has none */
 int shelf_coll_at(const app *a);
 /* Recents' (src/homesys.h), the same */

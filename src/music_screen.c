@@ -693,6 +693,13 @@ details:
 }
 
 /* X on a page's song: its details, and how the page goes on */
+static bool more_on_page(app *a, mpage *p, const char *path, const char *in_list, mp4_exit *how);
+
+bool music_song_more(app *a, mpage *p, const char *path, mp4_exit *how)
+{
+	return more_on_page(a, p, path, NULL, how);
+}
+
 static bool more_on_page(app *a, mpage *p, const char *path, const char *in_list, mp4_exit *how)
 {
 	mp4_exit got;

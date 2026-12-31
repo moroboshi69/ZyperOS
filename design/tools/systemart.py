@@ -39,7 +39,7 @@ MAX_UNIQUE = 64
 MIN_DELAY_MS, MAX_DELAY_MS, MAX_DURATION_MS = 10, 60000, 60000
 MAX_ATLAS_RGBA_BYTES = 4 * 1024 * 1024    # one decoded atlas, the base and its regions
 MAX_ATLAS_SIDE = 4096
-MAX_ASSETS = 64
+MAX_ASSETS = 80            # more than there are: a stray folder of pictures is an error, not a build
 MAX_OUTPUT_BYTES = 16 * 1024 * 1024       # all atlases, stills and the C header
 ART = Path("design/systems/original/animations")
 HEADER = Path("src/systemart_data.h")
@@ -50,10 +50,11 @@ KEY = re.compile(r"[A-Z0-9_]{1,32}\Z")
 # folder drawn for rows; the card's own folders have theirs, the same in
 # both places: Music wears its vinyl album, and the menu music's Menu Music
 # its cassette (design/systems/original/README.md). BORDERS is the page's
-# place for Border's pictures.
+# place for Border's pictures, and PHOTOS the media app's section of the
+# player's own.
 EXTRA = {"FOLDER": "FOLDER_SMALL", "ROMS": "ROMS", "MUSIC": "MUSIC", "BOOKS": "BOOKS", "VIDEOS": "VIDEOS",
          "BIOS": "BIOS", "SAVES": "SAVES", "STATES": "STATES", "BGM": "BGM",
-         "BORDERS": "BORDERS"}
+         "BORDERS": "BORDERS", "PHOTOS": "PHOTOS"}
 # Shelves that are not in config/systems.cfg
 SYNTHETIC = [("FAVORITES", "FAV", "Favorites"), ("RECENTS", "RECENT", "Recents"),
              ("COLLECTIONS", "COLL", "Collections"), ("SCREENSHOTS", "SHOT", "Screenshots"),

@@ -65,7 +65,8 @@ EXCEPT = {
 READS = {
     "src/apps_screen.c:apps_keys": {"X": "details", "Y": "nothing"},          # an app has nothing to start over from
     "src/apps_screen.c:details_key": {"X": "close", "Y": "favorite"},
-    "src/album_screen.c:album_keys": {"X": "nothing", "Y": "nothing"},        # X: with no picture under it
+    "src/album_screen.c:album_keys": {"X": "nothing", "Y": "second"},         # X: with no picture under it; Y: Sort By
+    "src/album_screen.c:several_keys": {"X": "details", "Y": "nothing"},      # Details of all that are selected
     "src/album_screen.c:picture_keys": {"X": "details"},
     "src/album_view.c:view_keys": {"X": "details", "Y": "nothing"},
     "src/lidrun.c:lid_covered_key": {"X": "nothing", "Y": "nothing"},         # any press under a shut lid

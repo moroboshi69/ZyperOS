@@ -742,10 +742,11 @@ its own says why beside it.
 | **album-top** | 108 | Album: where the grid's window starts |
 | **album-foot-room** | 160 | ...and the room under it, for the line about the picture and the keys (the window is 500 high on a 768 canvas) |
 | **album-tile** | 174 | Album: a picture in the Library, a square; five fill a 1024 canvas, and a wider canvas has as many of about this as fill it |
-| **album-tile-near** | 294 | ...zoomed in: three fill a 1024 canvas |
+| **album-tile-near** | 288 | ...as it ships: three fill a 1024 canvas |
 | **album-tile-far** | 122 | ...zoomed out: seven |
 | **album-tile-farthest** | 84 | ...zoomed out all the way: ten |
 | **album-gap** | 6 | ...between two |
+| **album-gap-near** | 16 | ...between two at **album-tile-near** |
 | **album-head-h** | 50 | Album: a day's heading over its pictures |
 | **album-part-gap** | 12 | ...the room after a day's last row, before the next heading |
 | **album-flat-top** | 14 | Album: the room over the first row of a grid with no headings (an album's, the albums') |
@@ -13083,8 +13084,8 @@ and each says how the headings group the days (src/album.h's `alb_group`):
 
 | Zoom | A row on 1024 | A heading |
 |---|---|---|
-| Every Day | 3 (`album-tile-near` 294) | each day, whatever its age, with the year for another year's |
-| Recent Days, as it ships | 5 (`album-tile` 174) | each day for 30 days, then the months of this year, then the years |
+| Every Day, as it ships | 3 (`album-tile-near` 288) | each day, whatever its age, with the year for another year's |
+| Recent Days | 5 (`album-tile` 174) | each day for 30 days, then the months of this year, then the years |
 | Months | 7 (`album-tile-far` 122) | each month, with the year for another year's |
 | Years | 10 (`album-tile-farthest` 84) | each year |
 

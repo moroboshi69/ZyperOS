@@ -126,8 +126,7 @@ static int home_letter_at(const app *a, int dir)
  * again as it closes */
 static void album_from_home(app *a)
 {
-	uisound_play(DS_SOUND_ACCEPT);
-	album_screen(a);
+	mp4_browse(a);
 	plat_input_flush();
 	memset(&a->in, 0, sizeof a->in);
 }

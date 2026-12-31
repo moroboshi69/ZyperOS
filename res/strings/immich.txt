@@ -1432,6 +1432,20 @@ vi = Lưu vào máy
 ko = 기기에 저장
 ru = Сохранить на консоль
 
+[immich.saving]
+note = The pop-up as Save to Handheld starts on several photos, which come from the server one after another. Pictures is the card's folder and is never translated. tight: one line of a pop-up.
+en = Saving to Pictures
+zh-Hans = 正在保存到 Pictures
+es = Guardando en Pictures
+pt-BR = Salvando em Pictures
+fr = Enregistrement dans Pictures
+de = Wird in Pictures gespeichert
+ja = Pictures に保存しています
+it = Salvataggio in Pictures
+vi = Đang lưu vào Pictures
+ko = Pictures에 저장하고 있어요
+ru = Сохраняется в Pictures
+
 [immich.saved]
 note = The pop-up after it. Pictures is the card's folder and is never translated.
 en = Saved to Pictures

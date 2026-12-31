@@ -126,7 +126,7 @@ static void played_draw(clip_menu *m, unsigned now)
 	ds_bottom_row row[PLAYED_ROWS];
 	const ds_bottom_menu b = { .title = m->name, .line = { m->facts }, .nlines = 1, .row = row, .nrows = PLAYED_ROWS, .sel = m->sel, .at = m->at };
 
-	for (int k = 0; k < PLAYED_ROWS; k++) row[k] = (ds_bottom_row){ played_word(k), false, NULL };
+	for (int k = 0; k < PLAYED_ROWS; k++) row[k] = (ds_bottom_row){ .word = played_word(k) };
 	ds_bottom_menu_draw(m->a->r, &b, now);
 }
 

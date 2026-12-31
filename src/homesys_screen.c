@@ -12,6 +12,7 @@
 #include "collect.h"
 #include "db.h"
 #include "homesys.h"
+#include "mp4keys.h"
 #include "menu_panel.h"
 #include "panel.h"
 #include "shelfbuild.h"
@@ -33,7 +34,7 @@ typedef struct {
 static int hs_build(void *ctx, menu_row *rows, int max, const char **heading)
 {
 	homesys_page *pg = ctx;
-	homesys_ui u = { pg->names, pg->tags, pg->n, coll_count() > 0, shelf_shots_have() };
+	homesys_ui u = { pg->names, pg->tags, pg->n, coll_count() > 0, shelf_shots_card() };
 	const char *ids[HS_ROWS];
 	int n, i;
 
@@ -47,7 +48,7 @@ static int hs_build(void *ctx, menu_row *rows, int max, const char **heading)
 static menu_result hs_key(app *a, void *ctx, in_button key, int sel)
 {
 	homesys_page *pg = ctx;
-	homesys_ui u = { pg->names, pg->tags, pg->n, coll_count() > 0, shelf_shots_have() };
+	homesys_ui u = { pg->names, pg->tags, pg->n, coll_count() > 0, shelf_shots_card() };
 	menu_row rows[HS_ROWS];
 	const char *ids[HS_ROWS];
 	int n = sys_menu_homesys_rows(&u, rows, ids);
@@ -87,6 +88,8 @@ void homesys_screen(app *a)
 	shelves_reload(a);
 }
 
+#define ONE_MEDIA "home.one_media"   /* homesys_load's one time */
+
 void homesys_setup(void)
 {
 	char path[512], text[HOMESYS_WORD + 512], word[HOMESYS_WORD], have[HOMESYS_WORD];
@@ -104,6 +107,7 @@ void homesys_setup(void)
 		fprintf(stderr, "home: the installer's systems not used, the card has its own (off: %s)\n", have);
 	else if (homesys_setup_word(text, word, sizeof word)) {
 		db_set_str(db_dev(), HOMESYS_KEY, word);
+		db_set_str(db_dev(), ONE_MEDIA, "1");   /* chosen as things are now */
 		fprintf(stderr, "home: the installer's systems, off: %s\n", word);
 	} else
 		fprintf(stderr, "home: the installer's file names no system\n");
@@ -118,6 +122,17 @@ void homesys_load(void)
 	homesys_parse(word);
 	db_get_str(db_dev(), HOMESYS_ALL_KEY, word, sizeof word, "");
 	homesys_all_parse(word);
+	/* MP4 has the screenshots and pictures (DESIGN.md 11.93), and Album no
+	 * card of its own any more. A home that had Album and not MP4 gets MP4
+	 * once, so they stay where they can be found. */
+	if (!db_has(db_dev(), ONE_MEDIA)) {
+		if (homesys_shown(HOMESYS_SHOT) && !homesys_shown(MP4_TAG) && homesys_set(MP4_TAG, true)) {
+			homesys_word(word, sizeof word);
+			db_set_str(db_dev(), HOMESYS_KEY, word);
+			fprintf(stderr, "home: MP4 on, which has Album's pictures now\n");
+		}
+		db_set_str(db_dev(), ONE_MEDIA, "1");
+	}
 }
 
 const char *homesys_value(char *out, size_t n)
@@ -125,7 +140,7 @@ const char *homesys_value(char *out, size_t n)
 	const shelf_have *have;
 	/* Collections is one of them once the card has a collection, and
 	 * Album once it has a picture */
-	bool shots = shelf_shots_have();
+	bool shots = shelf_shots_card();
 	int groups = HS_COUNTED - (coll_count() > 0 ? 0 : 1) - (shots ? 0 : 1);
 	int total = shelf_have_list(&have) + groups, on = groups, i;
 

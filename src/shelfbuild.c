@@ -898,12 +898,17 @@ void refresh_collections_shelf(app *a)
 
 /* Whether Album had anything to show at the last scan, on the home or not: Home
  * Systems' row for it (src/homesys_screen.c); and how many */
-static bool g_shots_have;
+static bool g_shots_have, g_shots_card;
 static int g_album_n, g_album_del;
 
 bool shelf_shots_have(void)
 {
 	return g_shots_have;
+}
+
+bool shelf_shots_card(void)
+{
+	return g_shots_card;
 }
 
 int shelf_album_count(void)
@@ -936,6 +941,14 @@ static int mp4_at(const app *a)
 	return -1;
 }
 
+/* MP4's shelf, on the home or parked off it (sys_kept) */
+static bool mp4_shelf(const app *a)
+{
+	for (int i = 0; i < sys_kept(a); i++)
+		if (is_mp4(&a->sys.systems[i])) return true;
+	return false;
+}
+
 /* Album's place: right after MP4, the player's pictures beside their music
  * and videos; at the end with no MP4, before Add your games */
 static int shots_place(const app *a)
@@ -953,7 +966,7 @@ static void build_shots_shelf(app *a)
 	game_entry *items;
 	int *owner, n, nd, at;
 
-	g_shots_have = g_album_come = false;
+	g_shots_have = g_shots_card = g_album_come = false;
 	g_album_n = g_album_del = 0;
 	if (sys_kept(a) <= 0) return;
 	if (g_album_known >= 0) {
@@ -967,9 +980,12 @@ static void build_shots_shelf(app *a)
 	g_album_n = n;
 	g_album_del = nd;
 	/* A server's photos are Album's too, on a card with no picture */
-	g_shots_have = n || nd > 0 || album_tabs() > ALBUM_TAB_IMMICH;
+	g_shots_have = n || nd > 0 || album_imm_on();
+	/* MP4 has them, its shelf there or turned off. With no music and no video
+	 * on the card this is its card. */
+	g_shots_card = g_shots_have && !mp4_shelf(a);
 	/* Off the home: whether there is one, for its row there */
-	if (!homesys_shown(HOMESYS_SHOT) || !g_shots_have) return;
+	if (!homesys_shown(HOMESYS_SHOT) || !g_shots_card) return;
 	if (sys_kept(a) >= CFG_MAX_SYSTEMS) {
 		fprintf(stderr, "scan: no room for Album on the home\n");
 		return;
@@ -977,12 +993,12 @@ static void build_shots_shelf(app *a)
 	items = calloc(1, sizeof *items);
 	owner = calloc(1, sizeof *owner);
 	if (!items || !owner) { free(items); free(owner); return; }
-	snprintf(items[0].name, sizeof items[0].name, "%s", T(S_ALBUM_NAME));
-	snprintf(items[0].title, sizeof items[0].title, "%s", T(S_ALBUM_NAME));
+	snprintf(items[0].name, sizeof items[0].name, "%s", "MP4");
+	snprintf(items[0].title, sizeof items[0].title, "%s", "MP4");
 	at = shots_place(a);
 	shelf_insert(a, at);
 	owner[0] = at;
-	if (!group_fill(a, at, T(S_ALBUM_NAME), HOMESYS_SHOT, "SCREENSHOTS.png", items, owner, 1))
+	if (!group_fill(a, at, "MP4", HOMESYS_SHOT, MP4_TAG ".png", items, owner, 1))
 		return;
 	if (n < 0) fprintf(stderr, "scan: %-16s to be counted\n", "Album");
 	else fprintf(stderr, "scan: %-16s %d picture%s\n", "Album", n, n == 1 ? "" : "s");
@@ -1418,8 +1434,6 @@ void shelf_groups_rename(app *a)
 		snprintf(a->sys.systems[i].name, sizeof a->sys.systems[i].name, "%s", T(S_LIBRARY_RECENTS));
 	if ((i = group_at(a, HOMESYS_COLL)) >= 0)
 		snprintf(a->sys.systems[i].name, sizeof a->sys.systems[i].name, "%s", T(S_LIBRARY_COLLECTIONS));
-	if ((i = group_at(a, HOMESYS_SHOT)) >= 0)
-		snprintf(a->sys.systems[i].name, sizeof a->sys.systems[i].name, "%s", T(S_ALBUM_NAME));
 	if ((i = group_at(a, HOMESYS_ALL)) >= 0)
 		snprintf(a->sys.systems[i].name, sizeof a->sys.systems[i].name, "%s", T(S_LIBRARY_ALL_GAMES));
 	/* and Apps, a word too, with its store's entry */

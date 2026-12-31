@@ -174,7 +174,7 @@ class BuildTests(unittest.TestCase):
         export(art, "MP4", moving, [(0, 400), (1, 400)])
         export(art, "FOLDER_SMALL", [pose()], [(0, 1000)])
         export(art, "ADD", [pose()], [(0, 1000)])
-        for key in ("ROMS", "MUSIC", "BOOKS", "VIDEOS", "BIOS", "SAVES", "STATES", "BGM", "BORDERS"):
+        for key in ("ROMS", "MUSIC", "BOOKS", "VIDEOS", "BIOS", "SAVES", "STATES", "BGM", "BORDERS", "PHOTOS"):
             export(art, key, [pose()], [(0, 1000)])
 
     def tearDown(self):
@@ -185,7 +185,7 @@ class BuildTests(unittest.TestCase):
         program = r'''
 #include "systemart_data.h"
 #include <string.h>
-_Static_assert(SA_ASSET_COUNT == 19, "every shelf, the folder and the card's folders, nothing else");
+_Static_assert(SA_ASSET_COUNT == 20, "every shelf, the folder and the card's folders, nothing else");
 _Static_assert(SA_CELL == 256 && SA_STILL == 128, "cell and still sizes");
 int main(void) {
     const sa_asset *a = &SA_ASSETS[10], *f = &SA_ASSETS[9], *b = &SA_ASSETS[3];
@@ -202,9 +202,9 @@ int main(void) {
     if (strcmp(m->key, "MUSIC") || strcmp(m->still, "system-icons/MUSIC-still.png") ||
         m->rw || m->nframes != 1 || m->duration_ms) return 7;
     if (strcmp(mp4->key, "MP4") || mp4->nframes != 2) return 8;
-    if (strcmp(SA_ASSETS[13].key, "RECENTS") || SA_ASSETS[13].nframes != 2) return 9;
+    if (strcmp(SA_ASSETS[14].key, "RECENTS") || SA_ASSETS[14].nframes != 2) return 9;
     if (strcmp(SA_ASSETS[7].key, "COLLECTIONS") || SA_ASSETS[7].nframes != 2) return 10;
-    if (strcmp(SA_ASSETS[16].key, "SCREENSHOTS") || SA_ASSETS[16].nframes != 2) return 11;
+    if (strcmp(SA_ASSETS[17].key, "SCREENSHOTS") || SA_ASSETS[17].nframes != 2) return 11;
     if (strcmp(SA_ASSETS[0].key, "ADD") || SA_ASSETS[0].rw || SA_ASSETS[0].nframes != 1) return 12;
     if (strcmp(SA_ASSETS[1].key, "ALLGAMES") || SA_ASSETS[1].nframes != 2) return 13;
     if (strcmp(SA_ASSETS[2].key, "APPS") || SA_ASSETS[2].nframes != 2) return 14;

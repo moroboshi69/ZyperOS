@@ -31,7 +31,14 @@
 #include "immichd.h"
 #include "meshd.h"
 #include "i18n.h"
+#include "biosfile.h"
+#include "footline.h"
 #include "keyhints_draw.h"
+#include "mp4_screen.h"
+#include "mpage.h"
+#include "nowplaying_screen.h"
+#include "sheetdoor.h"
+#include "usbdrive_screen.h"
 #include "levels.h"
 #include "library.h"
 #include "menumotion.h"
@@ -71,16 +78,18 @@
 /* A tile's and an album's corners, and the size of the words on them */
 #define TILE_RADIUS 6
 #define CARD_RADIUS 10
-/* A game's cover in its album's corner: the side it is read at, and drawn at */
-#define COVER_SIDE 96
-#define COVER_DRAWN 40
 /* A cell of the pixel art on an album with no picture to show, in units */
 #define ART_CELL 8
 
-#define ALBUM_OLDEST_KEY "album.oldest"
-#define ALBUM_ZOOM_KEY "album.zoom"
+/* Each section's own */
+static const char *const SORT_KEY[2] = { "captures.sort", "photos.sort" }, *const ZOOM_KEY[2] = { "captures.zoom", "photos.zoom" };
+/* How much lower the grid is under an open album's name, below the tabs */
+#define OPEN_H 46
 /* A tile too small for words on it */
 #define SMALL_TILE 100
+
+/* Where the grid begins, which is lower under an open album's name */
+#define TOP(st) (DS_ALBUM_TOP + (st)->drop)
 
 static int g_pending;
 
@@ -336,14 +345,13 @@ static void albums_build(album_state *st)
 		album_imm_albums(st);
 		return;
 	}
-	st->nal = alb_albums(st->it, st->n, st->del, st->ndel, st->al, ALBUM_ALBUMS);
+	st->nal = alb_albums(st->section, st->it, st->n, st->del, st->ndel, st->al, ALBUM_ALBUMS);
 	for (int i = 0; i < st->nal; i++) {
 		const alb_album *al = &st->al[i];
 
 		switch (al->kind) {
 		case ALB_A_FAV: snprintf(st->al_name[i], sizeof st->al_name[i], "%s", T(S_LIBRARY_FAVORITES)); break;
-		case ALB_A_PICS: snprintf(st->al_name[i], sizeof st->al_name[i], "%s", ALB_PICTURES_DIR); break;
-		case ALB_A_VIDEOS: snprintf(st->al_name[i], sizeof st->al_name[i], "%s", T(S_ALBUM_VIDEOS)); break;
+		case ALB_A_FOLDER: snprintf(st->al_name[i], sizeof st->al_name[i], "%s", al->game); break;
 		case ALB_A_DELETED: snprintf(st->al_name[i], sizeof st->al_name[i], "%s", T(S_ALBUM_DELETED)); break;
 		case ALB_A_GAME:
 			if (al->owner < 0) snprintf(st->al_name[i], sizeof st->al_name[i], "%s", al->game);
@@ -358,7 +366,135 @@ static void albums_build(album_state *st)
 
 static bool pictures(const album_state *st)
 {
-	return st->tab == ALBUM_TAB_LIBRARY || st->open >= 0;
+	return (st->tab != ALBUM_TAB_ALBUMS && st->tab != ALBUM_TAB_IMMICH) || st->open >= 0;
+}
+
+/* The section's tabs, in their order: how many */
+static int tabs_of(const album_state *st, int out[ALBUM_TABS])
+{
+	int n = 0;
+
+	out[n++] = ALBUM_TAB_LIBRARY;
+	if (st->section == ALB_CAPTURES) {
+		out[n++] = ALBUM_TAB_SHOTS;
+		out[n++] = ALBUM_TAB_CLIPS;
+	} else {
+		out[n++] = ALBUM_TAB_PICS;
+		out[n++] = ALBUM_TAB_ALBUMS;
+		if (album_imm_on()) out[n++] = ALBUM_TAB_IMMICH;
+	}
+	return n;
+}
+
+static bool is_a_clip(const alb_item *it)
+{
+	return it->kind == ALB_VIDEO || it->kind == ALB_CLIP;
+}
+
+/* What the tab has. A video of a game is a clip, however it was saved. */
+static bool in_tab(const album_state *st, const alb_item *it)
+{
+	switch (st->tab) {
+	case ALBUM_TAB_SHOTS: return it->kind == ALB_SHOT;
+	case ALBUM_TAB_CLIPS: return is_a_clip(it);
+	case ALBUM_TAB_PICS: return it->kind == ALB_PIC;
+	/* Photos' stream has the captures too, as a phone's has its screenshots */
+	case ALBUM_TAB_LIBRARY: return st->section == ALB_PHOTOS || alb_in_section(st->section, it);
+	default: return true;
+	}
+}
+
+const char *album_section_name(const album_state *st)
+{
+	return T(st->section == ALB_CAPTURES ? S_ALBUM_CAPTURES : S_ALBUM_PHOTOS);
+}
+
+/* What the tab in sight can be sorted by, in the menu's order */
+static int sorts_of(const album_state *st, alb_sort out[ALB_SORTS])
+{
+	int n = 0;
+
+	out[n++] = ALB_S_NEWEST;
+	out[n++] = ALB_S_OLDEST;
+	if (st->tab == ALBUM_TAB_IMMICH) return n;
+	if (st->section == ALB_CAPTURES) {
+		out[n++] = ALB_S_GAME;
+		out[n++] = ALB_S_SYSTEM;
+	}
+	out[n++] = ALB_S_LARGEST;
+	if (st->tab == ALBUM_TAB_CLIPS) out[n++] = ALB_S_TYPE;
+	return n;
+}
+
+alb_sort album_sort_now(const album_state *st)
+{
+	alb_sort s[ALB_SORTS];
+
+	for (int i = sorts_of(st, s); i-- > 0;)
+		if (s[i] == st->sort) return st->sort;
+	return ALB_S_NEWEST;
+}
+
+bool album_oldest(const album_state *st) { return album_sort_now(st) == ALB_S_OLDEST; }
+
+bool album_has_pics(const album_state *st)
+{
+	if (!pictures(st) || st->list_del) return false;
+	if (st->list_imm) return st->nlist > 0;
+	for (int i = 0; i < st->nlist; i++)
+		if (!is_a_clip(album_at(st, i)) && !album_at(st, i)->lost) return true;
+	return false;
+}
+
+/* ---- Select Several ------------------------------------------------------ */
+
+static bool picked(const album_state *st, int i)
+{
+	return st->list_imm ? st->sel && st->sel[i] : album_at(st, i)->pick != 0;
+}
+
+/* One that waits to be made whole, or could not be, is not picked with others:
+ * what can be done to it is its own (Details) */
+static bool may_pick(const album_state *st, int i)
+{
+	return !album_at(st, i)->lost;
+}
+
+static void pick_set(album_state *st, int i, bool on)
+{
+	if (picked(st, i) == on || (on && !may_pick(st, i))) return;
+	if (st->list_imm) st->sel[i] = on;
+	else album_at(st, i)->pick = on;
+	st->nsel += on ? 1 : -1;
+}
+
+static int pick_most(const album_state *st)
+{
+	int n = 0;
+
+	for (int i = 0; i < st->nlist; i++) n += may_pick(st, i);
+	return n;
+}
+
+static void pick_stop(album_state *st)
+{
+	for (int i = 0; i < st->n; i++) st->it[i].pick = 0;
+	for (int i = 0; i < st->ndel; i++) st->del[i].pick = 0;
+	free(st->sel);
+	st->sel = NULL;
+	st->nsel = 0;
+	if (st->picking) st->pick_at = anim_now() | 1;
+	st->picking = false;
+}
+
+static bool pick_start(album_state *st)
+{
+	pick_stop(st);
+	if (st->list_imm && !(st->sel = calloc((size_t)st->nlist, sizeof *st->sel))) return false;
+	st->picking = true;
+	st->pick_at = anim_now() | 1;
+	st->tog = -1;
+	return true;
 }
 
 bool pictures_in_sight(const album_state *st)
@@ -370,10 +506,6 @@ static void tex_free(album_state *st)
 {
 	for (int i = 0; i < st->ntex; i++)
 		if (st->tex[i].t) SDL_DestroyTexture(st->tex[i].t);
-	for (int i = 0; st->cov && i < st->ntex; i++)
-		if (st->cov[i].t) SDL_DestroyTexture(st->cov[i].t);
-	free(st->cov);
-	st->cov = NULL;
 	free(st->tex);
 	st->tex = NULL;
 	st->ntex = 0;
@@ -408,10 +540,10 @@ static void ring_rest(album_state *st)
 
 /* The longer side a cell's picture is read at: no less than the cell is on
  * the panel, so none is drawn larger than it was read, and no more than
- * that needs. A tile is cut square from a picture, mostly of 4:3. */
+ * that needs. A tile is a screen's shape, and has the whole of its picture. */
 static int tile_side(const album_state *st)
 {
-	float px = st->lay.n ? (float)st->lay.cell[0].w * ds_focus_k() * (pictures(st) ? 4.0f / 3 : 1) : 0;
+	float px = st->lay.n ? (float)st->lay.cell[0].w * ds_focus_k() : 0;
 
 	return px <= 128 ? 128 : px <= 256 ? 256 : 512;
 }
@@ -421,6 +553,7 @@ static void imm_lay(album_state *st, int n)
 {
 	long *key = n > 0 ? malloc((size_t)n * sizeof *key) : NULL;
 	int *list = n > 0 ? realloc(st->list, (size_t)n * sizeof *list) : NULL;
+	const int was = st->nlist;
 
 	if (list) st->list = list;
 	if (!key || !list) n = 0;
@@ -430,6 +563,13 @@ static void imm_lay(album_state *st, int n)
 	alb_lay_free(&st->lay);
 	alb_lay_photos(key, n, !album_imm_headed(st), alb_zoom_tile(st->zoom), ZYPEROS_SCREEN_W, ZYPEROS_SCREEN_H, &st->lay);
 	free(key);
+	if (st->picking) {
+		bool *sel = realloc(st->sel, (size_t)(n ? n : 1) * sizeof *sel);
+
+		if (!sel) { pick_stop(st); return; }
+		for (int i = was; i < n; i++) sel[i] = false;
+		st->sel = sel;
+	}
 }
 
 /* More of them came: they go after the ones there are, whose places,
@@ -447,6 +587,7 @@ static void imm_grow(album_state *st)
 		for (int i = 0; i < n && st->focus_id[0]; i++)
 			if (!strcmp(album_imm_item(st, i)->path, st->focus_id)) { to = i; break; }
 		st->list_no++;
+		pick_stop(st);          /* its places are other photos' now */
 		list_build(st, to, st->top_to);
 		return;
 	}
@@ -455,6 +596,35 @@ static void imm_grow(album_state *st)
 	memset(tex + was, 0, (size_t)(st->lay.n - was) * sizeof *tex);
 	st->tex = tex;
 	st->ntex = st->lay.n;
+}
+
+/* The heading a picture is under when the sort goes by a name */
+static const char *sort_word(const album_state *st, alb_sort by, const alb_item *it)
+{
+	const app *a = st->a;
+
+	switch (by) {
+	case ALB_S_GAME:
+		for (int i = 0; i < st->nal; i++)
+			if (st->al[i].kind == ALB_A_GAME && alb_in_album(&st->al[i], it)) return st->al_name[i];
+		return "";
+	case ALB_S_SYSTEM: return it->owner >= 0 && it->owner < sys_kept(a) ? a->sys.systems[it->owner].name : SHOT_LAUNCHER_DIR;
+	case ALB_S_TYPE: return T(it->kind == ALB_CLIP ? S_ALBUM_TYPE_LAST : S_ALBUM_TYPE_RECORDED);
+	default: return NULL;
+	}
+}
+
+/* How large its file is, read once */
+static long long item_bytes(alb_item *it)
+{
+	char p[1536];
+	struct stat sb;
+
+	if (!it->bytes) {
+		album_path(it, p, sizeof p);
+		if (stat(p, &sb) == 0) it->bytes = (long long)sb.st_size;
+	}
+	return it->bytes;
 }
 
 /* The list in sight and its layout, made from the model; the focus on `cur`
@@ -469,7 +639,10 @@ static void list_build(album_state *st, int cur, int top)
 	free(st->list);
 	st->list = NULL;
 	st->nlist = 0;
+	free(st->word);
+	st->word = NULL;
 	st->list_del = st->list_imm = false;
+	st->drop = st->open >= 0 && st->section == ALB_CAPTURES ? OPEN_H : 0;
 	st->words_for = -1;
 
 	if (!pictures(st)) {
@@ -479,7 +652,10 @@ static void list_build(album_state *st, int cur, int top)
 		imm_lay(st, album_imm_begin(st));
 	} else {
 		const alb_album *al = st->open >= 0 ? &st->al[st->open] : NULL;
-		const alb_item *src = st->it;
+		const alb_sort by = album_sort_now(st);
+		long long *bytes = NULL;
+		alb_item *src = st->it;
+		bool flat;
 		int count = st->n;
 
 		if (al && al->kind == ALB_A_DELETED) {
@@ -490,22 +666,37 @@ static void list_build(album_state *st, int cur, int top)
 		if (count > 0) {
 			st->list = malloc((size_t)count * sizeof *st->list);
 			key = malloc((size_t)count * sizeof *key);
+			if (by == ALB_S_LARGEST) bytes = malloc((size_t)count * sizeof *bytes);
+			else if (!alb_sort_dated(by)) st->word = malloc((size_t)count * sizeof *st->word);
 		}
 		if (st->list && key) {
-			for (int k = 0; k < count; k++) {
-				/* Oldest First turns the stream round; Recently Deleted
-				 * stays as it is, the one deleted last first */
-				int i = st->oldest && !st->list_del ? count - 1 - k : k;
+			for (int i = 0; i < count; i++) {
+				if (!in_tab(st, &src[i]) || (al && (!alb_in_section(st->section, &src[i]) || (!st->list_del && !alb_in_album(al, &src[i]))))) continue;
+				if (bytes) bytes[n] = item_bytes(&src[i]);
+				if (st->word) st->word[n] = sort_word(st, by, &src[i]);
+				st->list[n++] = i;
+			}
+			/* Recently Deleted stays as it is, the one deleted last first */
+			if (!st->list_del && ((!bytes && by == ALB_S_LARGEST) || (!st->word && !alb_sort_dated(by) && by != ALB_S_LARGEST) ||
+			                      !alb_order(by, st->list, st->word, bytes, n))) {
+				free(st->word);
+				st->word = NULL;
+			}
+			for (int k = 0; k < n; k++) {
 				alb_head h;
 
-				if (al && !alb_in_album(al, &src[i])) continue;
-				alb_head_of(src[i].when, now, album_group(st), &h);
-				st->list[n] = i;
-				key[n++] = h.key;
+				if (st->word) {
+					key[k] = k && !strcmp(st->word[k], st->word[k - 1]) ? key[k - 1] : k;
+					continue;
+				}
+				alb_head_of(src[st->list[k]].when, now, album_group(st), &h);
+				key[k] = h.key;
 			}
 		}
 		st->nlist = n;
-		alb_lay_photos(key, n, al != NULL, alb_zoom_tile(st->zoom), ZYPEROS_SCREEN_W, ZYPEROS_SCREEN_H, &st->lay);
+		flat = st->list_del || by == ALB_S_LARGEST;
+		alb_lay_photos(key, n, flat, alb_zoom_tile(st->zoom), ZYPEROS_SCREEN_W, ZYPEROS_SCREEN_H - st->drop, &st->lay);
+		free(bytes);
 		free(key);
 	}
 	st->zoom_at = 0;
@@ -513,7 +704,6 @@ static void list_build(album_state *st, int cur, int top)
 	if (st->lay.n > 0) {
 		st->tex = calloc((size_t)st->lay.n, sizeof *st->tex);
 		st->ntex = st->tex ? st->lay.n : 0;
-		if (st->ntex && !pictures(st)) st->cov = calloc((size_t)st->lay.n, sizeof *st->cov);
 	}
 	st->cur = cur < 0 ? 0 : cur >= st->lay.n ? st->lay.n - 1 : cur;
 	if (st->cur < 0) st->cur = 0;
@@ -575,6 +765,35 @@ static void tex_back(album_state *st, kept_tex *k, int n)
 	free(k);
 }
 
+/* One of the section's own opened from a list of it: a game's, its favorites,
+ * its deleted ones. Its tabs stay, and B is back at the place it was. */
+static void open_from(album_state *st, int al)
+{
+	if (st->open < 0) {
+		st->back_section = st->section;
+		st->back_tab = st->tab;
+		st->back_cur = st->cur;
+		st->back_top = st->top_to;
+		st->back_sort = st->sort;
+	}
+	st->open = al;
+	st->sort = ALB_S_NEWEST;
+	st->tab = ALBUM_TAB_LIBRARY;
+	list_build(st, 0, 0);
+}
+
+static void opened_back(album_state *st)
+{
+	st->open = -1;
+	st->tab = st->back_tab;
+	st->sort = st->back_sort;
+	if (st->section != st->back_section) {
+		st->section = st->back_section;
+		albums_build(st);
+	}
+	list_build(st, st->back_cur, st->back_top);
+}
+
 /* The albums and the list again after the model changed, the focus on place
  * `cur` or the last one before it */
 static void list_again(album_state *st, int cur)
@@ -592,8 +811,12 @@ static void list_again(album_state *st, int cur)
 		for (int i = 0; i < st->nal; i++)
 			if ((int)st->al[i].kind == open_kind && st->al[i].owner == owner && !strcmp(st->al[i].game, game)) st->open = i;
 		if (st->open < 0) {
-			st->tab = ALBUM_TAB_ALBUMS;
-			cur = st->keep_cur[ALBUM_TAB_ALBUMS];
+			/* Back to where it was opened from */
+			if (st->section == ALB_CAPTURES) {
+				opened_back(st);
+				return;
+			}
+			cur = st->keep_cur[st->tab];
 		}
 	}
 	list_build(st, cur, st->top_to);
@@ -773,7 +996,7 @@ static void zoom_to(album_state *st, int z)
 
 	if (z == st->zoom) return;
 	st->zoom = z;
-	db_set_int(db_dev(), ALBUM_ZOOM_KEY, z);
+	db_set_int(db_dev(), ZOOM_KEY[st->section], z);
 	if (!pictures(st) || !st->lay.n) return;
 	c = &st->lay.cell[st->cur];
 	s = (float)c->w;
@@ -871,17 +1094,6 @@ static void album_got(void *ctx, texload_got *g)
 			} else if (g->idx >= st->win_first && g->idx <= st->win_last) tex_put(st, x, g->surf, st->tile_side);
 		}
 	}
-	if (g->sys == ALBUM_COVER_SYS) {
-		album_tex *x = st->cov && g->idx >= 0 && g->idx < st->ntex ? &st->cov[g->idx] : NULL;
-
-		if (g_pending > 0) g_pending--;
-		if (x && !x->t && g->surf) {
-			x->t = SDL_CreateTextureFromSurface(st->a->r, g->surf);
-			x->w = g->surf->w;
-			x->h = g->surf->h;
-		}
-		if (x) x->failed = !x->t;
-	}
 	if (g->sys == ALBUM_VIEW_SYS && g->idx == st->view_for) {
 		st->view.asked = false;
 		/* A second read, larger, that failed leaves the first */
@@ -917,7 +1129,7 @@ bool album_put(texload_got *g)
 		album_show_got(g);
 		return true;
 	}
-	if (g->sys != ALBUM_TILE_SYS && g->sys != ALBUM_VIEW_SYS && g->sys != ALBUM_COVER_SYS) return false;
+	if (g->sys != ALBUM_TILE_SYS && g->sys != ALBUM_VIEW_SYS) return false;
 	if (g_page) {
 		album_got(g_page, g);
 	} else if (g->surf) {
@@ -952,10 +1164,7 @@ void album_ask_again(album_state *st)
 	st->asked_gen = gen;
 	g_pending = 0;
 	st->view.asked = false;
-	for (int i = 0; i < st->ntex; i++) {
-		st->tex[i].asked = false;
-		if (st->cov) st->cov[i].asked = false;
-	}
+	for (int i = 0; i < st->ntex; i++) st->tex[i].asked = false;
 }
 
 static void textures(album_state *st, int top);
@@ -966,24 +1175,6 @@ void album_tick(album_state *st)
 	textures(st, st->top_to);
 	texload_deliver(theme_index(), album_got, st);
 	imm_pass(st);
-}
-
-/* The box art of the game an album is of; false for an album that is no
- * game's, a game no longer on the card, or one with no cover */
-static bool cover_path(album_state *st, const alb_album *al, char *out, size_t n)
-{
-	app *a = st->a;
-	const system_cfg *s;
-	const game_entry *g;
-	struct stat sb;
-	int k;
-
-	if (al->kind != ALB_A_GAME || al->owner < 0 || al->owner >= sys_kept(a) || al->first < 0 || al->first >= st->n) return false;
-	if ((k = game_at(a, al->owner, st->it[al->first].path, al->game, strlen(al->game))) < 0) return false;
-	s = &a->sys.systems[al->owner];
-	g = &sys_games_c(&a->view[al->owner])->items[k];
-	box_art_path(game_roms_root(s, g), game_folder(s, g), g->name, out, n);
-	return stat(out, &sb) == 0 && sb.st_size > 0;
 }
 
 /* The cells near the window get their pictures, the nearest to the focus
@@ -1017,6 +1208,8 @@ static void textures(album_state *st, int top)
 			const alb_item *it;
 			album_tex *x;
 			char path[1536];
+			/* An album's is cut to its card; a picture's own is whole */
+			const int side = pictures(st) ? st->tile_side : -st->tile_side;
 
 			if (i < first || i > last || i >= st->ntex || (d == 0 && s > 0)) continue;
 			x = &st->tex[i];
@@ -1030,33 +1223,16 @@ static void textures(album_state *st, int top)
 			}
 			if (!texload_running()) {
 				if (x->t) SDL_DestroyTexture(x->t);
-				x->t = album_load_now(st->a->r, path, -st->tile_side, &x->w, &x->h);
+				x->t = album_load_now(st->a->r, path, side, &x->w, &x->h);
 				x->side = st->tile_side;
 				x->failed = !x->t;
-			} else if (g_pending < ASK_MAX && texload_want_fit(ALBUM_TILE_SYS, i, path, -st->tile_side)) {
+			} else if (g_pending < ASK_MAX && texload_want_fit(ALBUM_TILE_SYS, i, path, side)) {
 				x->asked = true;
 				g_pending++;
 			}
 		}
 	}
 	if (st->tab == ALBUM_TAB_IMMICH) album_imm_asked(st);
-	/* A game's album has the game's cover small in its corner, as the
-	 * shelf's card of a screenshot had: its own box art, where it has one */
-	for (int i = first; st->cov && i <= last && i < st->ntex; i++) {
-		album_tex *x = &st->cov[i];
-		char path[1536];
-
-		if (x->t || x->asked || x->failed) continue;
-		if (!cover_path(st, &st->al[i], path, sizeof path)) { x->failed = true; continue; }
-		if (!texload_running()) {
-			x->t = album_load_now(st->a->r, path, COVER_SIDE, &x->w, &x->h);
-			x->failed = !x->t;
-			x->asked = true;
-		} else if (g_pending < ASK_MAX && texload_want_fit(ALBUM_COVER_SYS, i, path, -COVER_SIDE)) {
-			x->asked = true;
-			g_pending++;
-		}
-	}
 }
 
 /* ---- the frame ---------------------------------------------------------- */
@@ -1086,6 +1262,10 @@ static void head_text(album_state *st, int hi, char *out, size_t n)
 {
 	alb_head h;
 
+	if (st->word) {
+		snprintf(out, n, "%s", st->word[st->lay.head[hi].item]);
+		return;
+	}
 	alb_head_of(album_at(st, st->lay.head[hi].item)->when, album_now(), album_group(st), &h);
 	heading_words(&h, out, n);
 }
@@ -1107,10 +1287,29 @@ static void draw_cut(SDL_Renderer *r, const album_tex *x, const SDL_Rect *dst)
 	SDL_RenderCopy(r, x->t, &src, dst);
 }
 
+/* The whole of a picture in `dst`, in its middle */
+static void draw_whole(SDL_Renderer *r, const album_tex *x, const SDL_Rect *dst)
+{
+	SDL_Rect q = *dst;
+
+	if (x->w <= 0 || x->h <= 0) return;
+	if ((long)x->w * dst->h > (long)x->h * dst->w) {
+		q.h = (int)((long)x->h * dst->w / x->w);
+		q.y += (dst->h - q.h) / 2;
+	} else {
+		q.w = (int)((long)x->w * dst->h / x->h);
+		q.x += (dst->w - q.w) / 2;
+	}
+	SDL_SetTextureScaleMode(x->t, (float)q.w * ds_focus_k() >= (float)x->w ? SDL_ScaleModeNearest : SDL_ScaleModeLinear);
+	SDL_RenderCopy(r, x->t, NULL, &q);
+}
+
 static void draw_tabs(album_state *st)
 {
-	const char *const TAB[ALBUM_TABS] = { T(S_ALBUM_LIBRARY), T(S_ALBUM_ALBUMS), "Immich" };
-	const int tabs = album_tabs();
+	const char *const WORD[ALBUM_TABS] = { T(S_ALBUM_ALL), T(S_ALBUM_TAB_SHOTS), T(S_ALBUM_TAB_CLIPS), ALB_PICTURES_DIR, T(S_ALBUM_ALBUMS), "Immich" };
+	const char *TAB[ALBUM_TABS];
+	int id[ALBUM_TABS], at = 0;
+	const int tabs = tabs_of(st, id);
 	SDL_Renderer *r = st->a->r;
 	TTF_Font *on = ui_face_at(34, true), *off = ui_face_at(34, false);
 	int cy = DS_ALBUM_TABS_Y + DS_ALBUM_TABS_H / 2, w[ALBUM_TABS], small[ALBUM_TABS], x, x0, x1;
@@ -1120,7 +1319,21 @@ static void draw_tabs(album_state *st)
 
 	/* The top bar's row: what its clock and its marks leave of it */
 	header_room(&x0, &x1);
-	if (st->open >= 0) {
+	/* An open album of Captures': its name under the tabs, or under how many are picked */
+	if (st->drop) {
+		TTF_Font *f = ui_face_at(37, true);
+
+		ui_text(r, f, st->al_name[st->open], DS_ALBUM_SIDE, ui_cap_y(f, DS_ALBUM_TOP + 20), -1, UI_TEXT);
+	}
+	if (st->picking) {
+		char s[96];
+
+		snprintf(s, sizeof s, TN(S_ALBUM_SELECTED, st->nsel), st->nsel);
+		x = alb_line_x(ui_text_width(on, s), x0, x1, ZYPEROS_SCREEN_W);
+		ui_text(r, on, s, x, ui_cap_y(on, cy), -1, UI_TEXT);
+		return;
+	}
+	if (st->open >= 0 && !st->drop) {
 		char count[32];
 		int full = ui_text_width(on, st->al_name[st->open]), nw = full, cw;
 
@@ -1136,18 +1349,22 @@ static void draw_tabs(album_state *st)
 		return;
 	}
 	for (int i = 0; i < tabs; i++) {
-		w[i] = ui_text_width(i == st->tab ? on : off, TAB[i]);
-		small[i] = ui_text_width(ui_face_at(28, i == st->tab), TAB[i]);
+		TAB[i] = WORD[id[i]];
+		if (id[i] == st->tab) at = i;
 	}
-	alb_tabs_fit(w, small, tabs, st->tab, bw, nw2, x0, x1, ZYPEROS_SCREEN_W, &row);
+	for (int i = 0; i < tabs; i++) {
+		w[i] = ui_text_width(i == at ? on : off, TAB[i]);
+		small[i] = ui_text_width(ui_face_at(28, i == at), TAB[i]);
+	}
+	alb_tabs_fit(w, small, tabs, at, bw, nw2, x0, x1, ZYPEROS_SCREEN_W, &row);
 	if (row.small) on = ui_face_at(28, true), off = ui_face_at(28, false);
 	ui_button(r, prev, row.prev + bw / 2, cy, 32, UI_BUTTON_PLAIN);
 	for (int i = row.first; i < row.first + row.n; i++) {
-		TTF_Font *f = i == st->tab ? on : off;
+		TTF_Font *f = i == at ? on : off;
 		char fit[64];
 
 		x = row.x[i];
-		if (i != st->tab) {
+		if (i != at) {
 			ui_text(r, f, TAB[i], x, ui_cap_y(f, cy), -1, UI_TEXT_DIM);
 			continue;
 		}
@@ -1178,7 +1395,7 @@ static void draw_album_art(album_state *st, SDL_Renderer *r, const alb_album *al
 		at = 0, rows = PIXEL_THINGS_ALBUM_FAVORITES;
 		w = PIXEL_THINGS_ALBUM_FAVORITES_W, h = PIXEL_THINGS_ALBUM_FAVORITES_H;
 		break;
-	case ALB_A_PICS:
+	case ALB_A_FOLDER:
 		at = 1, rows = PIXEL_THINGS_ALBUM_PICTURES;
 		w = PIXEL_THINGS_ALBUM_PICTURES_W, h = PIXEL_THINGS_ALBUM_PICTURES_H;
 		break;
@@ -1232,6 +1449,19 @@ void album_lost_mark(SDL_Renderer *r, const SDL_Rect *q, bool never)
 	}
 }
 
+/* Select Several's circle at a tile's upper left, filled with a check when it
+ * is picked; `part` of the way in */
+static void draw_circle(SDL_Renderer *r, const SDL_Rect *q, bool on, float part, bool small)
+{
+	const int d = (int)lroundf((float)(small ? 24 : 38) * (.6f + .4f * part)), in = small ? 4 : 10, full = small ? 24 : 38;
+	const Uint8 a = (Uint8)lroundf(255 * part);
+	const SDL_Rect c = { q->x + in + (full - d) / 2, q->y + in + (full - d) / 2, d, d }, m = { c.x + 3, c.y + 3, d - 6, d - 6 };
+
+	ui_round_rect(r, &c, d / 2, on ? ui_col(theme()->accent, a) : (SDL_Color){ 255, 255, 255, a });
+	if (on) ui_glyph_draw(r, UI_GLYPH_CHECK, c.x + d / 2, c.y + d / 2, d * 3 / 5, (SDL_Color){ 20, 22, 21, a });
+	else ui_round_rect(r, &m, (d - 6) / 2, (SDL_Color){ 20, 22, 21, a });
+}
+
 /* A recording's pill at its tile's lower right: the play mark and how long
  * it is; on the smallest tiles the mark alone */
 static void draw_length(SDL_Renderer *r, const alb_item *it, const SDL_Rect *q, bool small)
@@ -1280,7 +1510,7 @@ static SDL_Rect cell_at(const album_state *st, int i, const grid_at *g)
 	float x = g->x + ((float)c->x - g->cx) * g->s, y = g->y + ((float)c->y - g->cy) * g->s;
 	int l = (int)lroundf(x), t = (int)lroundf(y);
 
-	return (SDL_Rect){ l, t + DS_ALBUM_TOP, (int)lroundf(x + (float)c->w * g->s) - l, (int)lroundf(y + (float)c->h * g->s) - t };
+	return (SDL_Rect){ l, t + TOP(st), (int)lroundf(x + (float)c->w * g->s) - l, (int)lroundf(y + (float)c->h * g->s) - t };
 }
 
 /* The first heading worth drawing at `top`, a zoom's room over it kept: a
@@ -1303,15 +1533,16 @@ static int heads_from(const alb_layout *l, int top)
 static void draw_reading(album_state *st)
 {
 	SDL_Renderer *r = st->a->r;
-	int w = 0, gap = DS_ALBUM_GAP, cols, tile = alb_zoom_tile(st->zoom), room = ZYPEROS_SCREEN_W - 2 * DS_ALBUM_SIDE;
+	int w = 0, h, tile = alb_zoom_tile(st->zoom), gap = alb_gap(tile), cols, room = ZYPEROS_SCREEN_W - 2 * DS_ALBUM_SIDE;
 
-	if (st->tab == ALBUM_TAB_LIBRARY) {
+	if (pictures(st) && st->tab != ALBUM_TAB_IMMICH) {
 		cols = (room + gap + (tile + gap) / 2) / (tile + gap);
 		w = (room - gap * (cols - 1)) / cols;
-		SDL_RenderSetClipRect(r, &(SDL_Rect){ 0, DS_ALBUM_TOP, ZYPEROS_SCREEN_W, st->lay.view_h });
-		for (int y = DS_ALBUM_TOP + DS_ALBUM_HEAD_H; y < DS_ALBUM_TOP + st->lay.view_h; y += w + gap)
+		h = w * 3 / 4;
+		SDL_RenderSetClipRect(r, &(SDL_Rect){ 0, TOP(st), ZYPEROS_SCREEN_W, st->lay.view_h });
+		for (int y = TOP(st) + DS_ALBUM_HEAD_H; y < TOP(st) + st->lay.view_h; y += h + gap)
 			for (int c = 0; c < cols; c++)
-				ui_round_rect(r, &(SDL_Rect){ DS_ALBUM_SIDE + c * (w + gap), y, w, w }, TILE_RADIUS, ui_col(theme()->raised, 255));
+				ui_round_rect(r, &(SDL_Rect){ DS_ALBUM_SIDE + c * (w + gap), y, w, h }, TILE_RADIUS, ui_col(theme()->raised, 255));
 		SDL_RenderSetClipRect(r, NULL);
 	}
 	if (anim_now() - st->rd_at >= READ_SAID) {
@@ -1334,30 +1565,45 @@ static void draw_cells(album_state *st, int top)
 	if (pics)
 		for (int i = heads_from(&st->lay, top); i < st->lay.nhead; i++) {
 			SDL_Color col = UI_TEXT_SOFT;
-			int y = (int)lroundf(g.y + ((float)st->lay.head[i].y - g.cy) * g.s) + DS_ALBUM_TOP;
+			int y = (int)lroundf(g.y + ((float)st->lay.head[i].y - g.cy) * g.s) + TOP(st);
 
-			if (y > DS_ALBUM_TOP + st->lay.view_h) break;
+			if (y > TOP(st) + st->lay.view_h) break;
 			/* The headings of the new zoom come in as it settles */
 			col.a = (Uint8)lroundf((float)col.a * g.t);
 			head_text(st, i, s, sizeof s);
 			ui_text(r, hf, s, DS_ALBUM_SIDE, ui_cap_y(hf, y + DS_ALBUM_HEAD_H / 2), -1, col);
-			if (!i && st->tab == ALBUM_TAB_LIBRARY) album_backup_words_draw(r, ZYPEROS_SCREEN_W - DS_ALBUM_SIDE, y + DS_ALBUM_HEAD_H / 2, col.a);
+			if (!st->list_imm) {
+				/* How many are under it, but for the server's, which are not all known */
+				TTF_Font *cf = ui_face_at(24, false);
+				SDL_Color dim = UI_TEXT_DIM;
+				char k[16];
+
+				dim.a = col.a;
+				snprintf(k, sizeof k, "%d", (i + 1 < st->lay.nhead ? st->lay.head[i + 1].item : st->nlist) - st->lay.head[i].item);
+				ui_text(r, cf, k, DS_ALBUM_SIDE + ui_text_width(hf, s) + 14, ui_cap_y(hf, y + DS_ALBUM_HEAD_H / 2), -1, dim);
+			}
+			if (!i && st->tab != ALBUM_TAB_IMMICH && st->open < 0) album_backup_words_draw(r, ZYPEROS_SCREEN_W - DS_ALBUM_SIDE, y + DS_ALBUM_HEAD_H / 2, col.a);
 		}
 	/* Smaller than they will be, more of them are in sight */
-	while (g.s < 1 && first > 0 && cell_at(st, first - 1, &g).y + cell_at(st, first - 1, &g).h > DS_ALBUM_TOP) first--;
-	while (g.s < 1 && last + 1 < st->lay.n && cell_at(st, last + 1, &g).y < DS_ALBUM_TOP + st->lay.view_h) last++;
+	while (g.s < 1 && first > 0 && cell_at(st, first - 1, &g).y + cell_at(st, first - 1, &g).h > TOP(st)) first--;
+	while (g.s < 1 && last + 1 < st->lay.n && cell_at(st, last + 1, &g).y < TOP(st) + st->lay.view_h) last++;
 	for (int i = first; i <= last && i < st->lay.n; i++) {
 		const alb_cell *c = &st->lay.cell[i];
 		const album_tex *x = st->ntex ? &st->tex[i] : NULL;
 		SDL_Rect q = cell_at(st, i, &g);
 
-		if (q.y + q.h < DS_ALBUM_TOP - 80 || q.y > DS_ALBUM_TOP + st->lay.view_h + 80) continue;
+		if (q.y + q.h < TOP(st) - 80 || q.y > TOP(st) + st->lay.view_h + 80) continue;
 
 		if (x && x->t) {
 			const alb_item *of = st->tab == ALBUM_TAB_IMMICH ? NULL : cell_item(st, i);
 
 			if (of && alb_from_immich(of)) private_mark();     /* one saved from there */
-			draw_cut(r, x, &q);
+			if (pics) {
+				ui_round_rect(r, &q, TILE_RADIUS, ui_col(theme()->surface, 255));
+				draw_whole(r, x, &q);
+			} else {
+				draw_cut(r, x, &q);
+			}
 		} else {
 			ui_round_rect(r, &q, pics ? TILE_RADIUS : CARD_RADIUS, st->list_imm ? album_imm_color(st, i) : ui_col(theme()->raised, 255));
 			if (!pics) draw_album_art(st, r, &st->al[i], &q);
@@ -1368,7 +1614,13 @@ static void draw_cells(album_state *st, int top)
 			ui_glyph cloud = album_backup_mark(it);
 
 			if ((it->kind == ALB_VIDEO || it->kind == ALB_CLIP) && !it->lost && !st->list_imm) draw_length(r, it, &q, c->w < SMALL_TILE);
-			if (cloud != UI_GLYPH_COUNT) album_backup_mark_draw(r, &q, cloud);
+			if (cloud != UI_GLYPH_COUNT && !st->picking) album_backup_mark_draw(r, &q, cloud);
+			{
+				const float t = st->pick_at && now - st->pick_at < DS_MS_QUICK ? ds_out((float)(now - st->pick_at) / DS_MS_QUICK) : 1;
+				const float part = st->picking ? t : 1 - t;
+
+				if (part > 0) draw_circle(r, &q, st->picking && picked(st, i), part, c->w < SMALL_TILE);
+			}
 			if (st->list_imm && album_imm_ms(st, i)) album_imm_video_mark(r, &q, album_imm_ms(st, i));
 			/* On the smallest tiles the days are the line's to say, under the grid */
 			if (it->days > 0) {
@@ -1385,12 +1637,6 @@ static void draw_cells(album_state *st, int top)
 			const alb_album *al = &st->al[i];
 			char name[160];
 
-			if (st->cov && st->cov[i].t && x && x->t) {
-				SDL_Rect cq = { q.x + 8, q.y + q.h - 8 - COVER_DRAWN, COVER_DRAWN, COVER_DRAWN };
-
-				ui_round_rect(r, &(SDL_Rect){ cq.x - 2, cq.y - 2, cq.w + 4, cq.h + 4 }, 4, (SDL_Color){ 255, 255, 255, 255 });
-				draw_cut(r, &st->cov[i], &cq);
-			}
 			if (al->count > 0) {
 				snprintf(s, sizeof s, "%d", al->count);
 				draw_pill(r, s, q.x + q.w - 8, q.y + q.h - 40);
@@ -1401,6 +1647,57 @@ static void draw_cells(album_state *st, int top)
 	}
 }
 
+/* The line under the grid: the picture's words, what kind of capture it is
+ * before them, and how large its file is after them where they go by that */
+static void line_words(album_state *st)
+{
+	alb_item *it = album_at(st, st->cur);
+	char facts[sizeof st->facts], size[24];
+
+	const char *said = facts, *sys = sort_word(st, ALB_S_SYSTEM, it);
+	const alb_sort by = album_sort_now(st);
+
+	album_words(st, it, st->name, sizeof st->name, facts, sizeof facts);
+	/* The heading says the system already, and a size takes its room */
+	if (!st->list_imm && alb_of_game(it) && (by == ALB_S_SYSTEM || by == ALB_S_LARGEST) && !strncmp(facts, sys, strlen(sys)) &&
+	    !strncmp(facts + strlen(sys), " \xc2\xb7 ", 4)) said = facts + strlen(sys) + 4;
+	if (!st->list_imm && !it->days && alb_of_game(it))
+		snprintf(st->facts, sizeof st->facts, "%s \xc2\xb7 %s", T(is_a_clip(it) ? S_MP4_HINT_CLIP : S_MEDIA_KIND_SHOT), said);
+	else snprintf(st->facts, sizeof st->facts, "%s", said);
+	if (!st->list_imm && !st->list_del && album_sort_now(st) == ALB_S_LARGEST) {
+		const size_t have = strlen(st->facts);
+
+		bios_size_text((unsigned long long)item_bytes(it), size, sizeof size);
+		snprintf(st->facts + have, sizeof st->facts - have, " \xc2\xb7 %s", size);
+	}
+}
+
+static bool sorts_here(const album_state *st) { return pictures(st) && st->nlist > 0 && !st->list_del; }
+
+/* The page's buttons, each in its place (src/footline.h) */
+static int page_hints(album_state *st, key_hint *h)
+{
+	int n = 0;
+
+	h[n++] = (key_hint){ "B", T(S_GAMES_BACK) };
+	h[n++] = (key_hint){ "MENU", T(S_MP4_HINT_HELP) };
+	if (!pictures(st)) {
+		h[n++] = (key_hint){ "A", T(S_GAMES_OPEN) };
+		return n;
+	}
+	if (st->picking) {
+		h[n++] = (key_hint){ "A", T(picked(st, st->cur) ? S_ALBUM_UNSELECT : S_ALBUM_SELECT) };
+		h[n++] = (key_hint){ "START", T(st->nsel == pick_most(st) ? S_ALBUM_UNSELECT_ALL : S_ALBUM_SELECT_ALL) };
+		if (st->nsel) h[n++] = (key_hint){ "X", T(S_GAMES_DETAILS) };
+		return n;
+	}
+	h[n++] = (key_hint){ "A", T(!st->list_imm && is_a_clip(album_at(st, st->cur)) ? S_MP4_HINT_PLAY : S_GAMES_VIEW) };
+	if (album_at(st, st->cur)->lost != ALB_MENDING) h[n++] = (key_hint){ "X", T(S_GAMES_DETAILS) };
+	if (sorts_here(st)) h[n++] = (key_hint){ "Y", T(S_ALBUM_HINT_SORT) };
+	if (album_has_pics(st) && abk_of(&st->keys, IN_START) < 0) h[n++] = (key_hint){ "START", T(S_ALBUM_HINT_SHOW) };
+	return n;
+}
+
 static void album_draw(album_state *st)
 {
 	app *a = st->a;
@@ -1409,8 +1706,7 @@ static void album_draw(album_state *st)
 	int W = ZYPEROS_SCREEN_W, H = ZYPEROS_SCREEN_H, top = (int)lroundf(top_now(st, now));
 	int info = H - DS_ALBUM_INFO_UP + 26, foot = H - (768 - DS_FOOT_Y), nf = 0;
 	bool pics = pictures(st);
-	key_hint hints[5];
-	char zoom[24];
+	key_hint hints[6];
 	float ring[4];
 
 	/* The server's photos and albums, their names too, with a photo here or
@@ -1425,24 +1721,25 @@ static void album_draw(album_state *st)
 		bool del = st->open >= 0 && st->al[st->open].kind == ALB_A_DELETED;
 
 		if (st->rd) draw_reading(st);
-		else if (st->tab == ALBUM_TAB_IMMICH) ui_text(r, f, album_imm_nothing(st), W / 2, ui_cap_y(f, DS_ALBUM_TOP + st->lay.view_h / 2), 0, UI_TEXT_DIM);
-		else ui_text(r, f, T(del ? S_ALBUM_DELETED_EMPTY : S_ALBUM_EMPTY), W / 2, ui_cap_y(f, DS_ALBUM_TOP + st->lay.view_h / 2), 0, UI_TEXT_DIM);
-		hints[nf++] = (key_hint){ "B", T(st->open >= 0 ? S_GAMES_BACK : S_GAMES_SYSTEMS) };
-		keyhints_draw(r, hints, nf, DS_ALBUM_SIDE, W - DS_ALBUM_SIDE, foot, KEYHINTS_SPREAD, true, 255);
+		else if (st->tab == ALBUM_TAB_IMMICH) ui_text(r, f, album_imm_nothing(st), W / 2, ui_cap_y(f, TOP(st) + st->lay.view_h / 2), 0, UI_TEXT_DIM);
+		else ui_text(r, f, T(del ? S_ALBUM_DELETED_EMPTY : S_ALBUM_EMPTY), W / 2, ui_cap_y(f, TOP(st) + st->lay.view_h / 2), 0, UI_TEXT_DIM);
+		hints[nf++] = (key_hint){ "B", T(S_GAMES_BACK) };
+		hints[nf++] = (key_hint){ "MENU", T(S_MP4_HINT_HELP) };
+		footline_draw(r, hints, nf, foot, 255);
 		return;
 	}
 
 	textures(st, top);
-	SDL_RenderSetClipRect(r, &(SDL_Rect){ 0, DS_ALBUM_TOP, W, st->lay.view_h });
+	SDL_RenderSetClipRect(r, &(SDL_Rect){ 0, TOP(st), W, st->lay.view_h });
 	draw_cells(st, top);
 	for (int k = 0; k < 4; k++) ring[k] = glide(st->ring_from[k], st->ring_to[k], st->ring_at, now, DS_MS_QUICK);
 	if (zooming(st, now)) {
 		grid_at g = grid_now(st, top, now);
 		SDL_Rect q = cell_at(st, st->cur, &g);
 
-		ring[0] = (float)q.x, ring[1] = (float)(q.y - DS_ALBUM_TOP + top), ring[2] = (float)q.w, ring[3] = (float)q.h;
+		ring[0] = (float)q.x, ring[1] = (float)(q.y - TOP(st) + top), ring[2] = (float)q.w, ring[3] = (float)q.h;
 	}
-	ds_focus_ring(r, (SDL_FRect){ ring[0], ring[1] + (float)(DS_ALBUM_TOP - top), ring[2], ring[3] },
+	ds_focus_ring(r, (SDL_FRect){ ring[0], ring[1] + (float)(TOP(st) - top), ring[2], ring[3] },
 	              pics ? TILE_RADIUS : CARD_RADIUS, 255);
 	SDL_RenderSetClipRect(r, NULL);
 
@@ -1457,8 +1754,8 @@ static void album_draw(album_state *st)
 
 			head_text(st, hi, s, sizeof s);
 			w = ui_text_width(f, s) + 32;
-			ui_round_rect(r, &(SDL_Rect){ DS_ALBUM_SIDE - 8, DS_ALBUM_TOP + 4, w, 42 }, 21, ui_col(theme()->ground, 230));
-			ui_text(r, f, s, DS_ALBUM_SIDE + 8, ui_cap_y(f, DS_ALBUM_TOP + 25), -1, UI_TEXT_SOFT);
+			ui_round_rect(r, &(SDL_Rect){ DS_ALBUM_SIDE - 8, TOP(st) + 4, w, 42 }, 21, ui_col(theme()->ground, 230));
+			ui_text(r, f, s, DS_ALBUM_SIDE + 8, ui_cap_y(f, TOP(st) + 25), -1, UI_TEXT_SOFT);
 		}
 	}
 	/* With no way to the server: only what was seen before shows */
@@ -1467,16 +1764,16 @@ static void album_draw(album_state *st)
 		const char *s = album_imm_pill(st);
 		int w = ui_text_width(f, s) + 32;
 
-		ui_round_rect(r, &(SDL_Rect){ W - DS_ALBUM_SIDE + 8 - w, DS_ALBUM_TOP + 4, w, 42 }, 21, ui_col(theme()->ground, 230));
-		ui_text(r, f, s, W - DS_ALBUM_SIDE - 8, ui_cap_y(f, DS_ALBUM_TOP + 25), 1, UI_TEXT_DIM);
+		ui_round_rect(r, &(SDL_Rect){ W - DS_ALBUM_SIDE + 8 - w, TOP(st) + 4, w, 42 }, 21, ui_col(theme()->ground, 230));
+		ui_text(r, f, s, W - DS_ALBUM_SIDE - 8, ui_cap_y(f, TOP(st) + 25), 1, UI_TEXT_DIM);
 	}
 	/* The rail, as the Grid view's */
 	if (st->lay.height > st->lay.view_h) {
 		int x = W - DS_RAIL_INSET - DS_BAR, h = st->lay.view_h - 16, mh = h * st->lay.view_h / st->lay.height, my;
 
 		if (mh < DS_RAIL_MIN) mh = DS_RAIL_MIN;
-		my = DS_ALBUM_TOP + 8 + (int)((long)(h - mh) * top / (st->lay.height - st->lay.view_h));
-		ui_round_rect(r, &(SDL_Rect){ x, DS_ALBUM_TOP + 8, DS_BAR, h }, DS_BAR / 2, ui_col(theme()->track, 255));
+		my = TOP(st) + 8 + (int)((long)(h - mh) * top / (st->lay.height - st->lay.view_h));
+		ui_round_rect(r, &(SDL_Rect){ x, TOP(st) + 8, DS_BAR, h }, DS_BAR / 2, ui_col(theme()->track, 255));
 		ui_round_rect(r, &(SDL_Rect){ x, my, DS_BAR, mh }, DS_BAR / 2, ui_col(theme()->accent_ink, 255));
 	}
 
@@ -1488,14 +1785,13 @@ static void album_draw(album_state *st)
 
 		if (st->words_for != st->cur) {
 			if (pics) {
-				album_words(st, album_at(st, st->cur), st->name, sizeof st->name, st->facts, sizeof st->facts);
+				line_words(st);
 			} else {
 				const alb_album *al = &st->al[st->cur];
 
 				snprintf(st->name, sizeof st->name, "%s", st->al_name[st->cur]);
 				st->facts[0] = '\0';
-				if (al->kind == ALB_A_VIDEOS) snprintf(st->facts, sizeof st->facts, TN(S_ALBUM_VIDEO_COUNT, al->count), al->count);
-				else if (al->count >= 0) snprintf(st->facts, sizeof st->facts, TN(S_ALBUM_COUNT, al->count), al->count);
+				if (al->count >= 0) snprintf(st->facts, sizeof st->facts, TN(S_ALBUM_COUNT, al->count), al->count);
 			}
 			st->words_for = st->cur;
 			st->name_at = now;
@@ -1514,28 +1810,32 @@ static void album_draw(album_state *st)
 		else ui_text(r, title, st->name, x, ui_cap_y(title, info), -1, UI_TEXT);
 	}
 
-	hints[nf++] = (key_hint){ "B", T(st->open >= 0 ? S_GAMES_BACK : S_GAMES_SYSTEMS) };
-	if (pics) {
-		snprintf(zoom, sizeof zoom, "%s/%s", abk_name(st->keys.key[ABK_OUT]), abk_name(st->keys.key[ABK_IN]));
-		hints[nf++] = (key_hint){ zoom, T(S_ALBUM_ZOOM) };
-		if (album_at(st, st->cur)->lost != ALB_MENDING) hints[nf++] = (key_hint){ "X", T(S_GAMES_DETAILS) };
-		hints[nf++] = (key_hint){ "A", T(S_GAMES_VIEW) };
-	} else {
-		hints[nf++] = (key_hint){ "A", T(S_GAMES_OPEN) };
+	if (st->doing_of) {
+		/* What is done to all that were picked: how far it is, in the buttons' place */
+		TTF_Font *f = ui_font(UI_F_META);
+		char s[48];
+
+		snprintf(s, sizeof s, "%d / %d", st->doing, st->doing_of);
+		ui_text(r, f, s, W / 2, ui_cap_y(f, foot), 0, UI_TEXT_DIM);
+		return;
 	}
-	keyhints_draw(r, hints, nf, DS_ALBUM_SIDE, W - DS_ALBUM_SIDE, foot, KEYHINTS_SPREAD, true, 255);
+	nf = page_hints(st, hints);
+	footline_draw(r, hints, nf, foot, 255);
 }
 
 #ifdef ZYPEROS_DESK
-/* tools/desk's `state`: "Album Library", "Album Albums" or "Album <the
- * album that is open>", the focused place, and the picture's path or the
+/* tools/desk's `state`: "Captures All", "Photos Albums", "Captures <the album
+ * that is open> <its tab>" or "Photos <the album that is open>", the focused place, and the picture's path or the
  * album's name ("" with nothing in sight): tools/album-walk-check.py */
 static void album_desk_note(const album_state *st)
 {
 	char screen[192];
 
-	snprintf(screen, sizeof screen, "Album %s", st->open >= 0 ? st->al_name[st->open]
-	         : st->tab == ALBUM_TAB_LIBRARY ? "Library" : st->tab == ALBUM_TAB_IMMICH ? "Immich" : "Albums");
+	static const char *const TAB[ALBUM_TABS] = { "All", "Screenshots", "Clips", "Pictures", "Albums", "Immich" };
+
+	snprintf(screen, sizeof screen, "%s %s%s%s", st->section == ALB_CAPTURES ? "Captures" : "Photos",
+	         st->open >= 0 ? st->al_name[st->open] : "", st->open >= 0 && st->drop ? " " : "",
+	         st->open < 0 || st->drop ? TAB[st->tab] : "");
 	desk_note_focus(screen, st->lay.n ? st->cur : -1,
 	                !st->lay.n ? "" : pictures(st) ? album_at(st, st->cur)->path : st->al_name[st->cur]);
 }
@@ -1558,7 +1858,7 @@ SDL_Rect album_cell_on_screen(const album_state *st, int i)
 
 	if (i < 0 || i >= st->lay.n) return (SDL_Rect){ ZYPEROS_SCREEN_W / 2, ZYPEROS_SCREEN_H / 2, 0, 0 };
 	c = &st->lay.cell[i];
-	return (SDL_Rect){ c->x, c->y + DS_ALBUM_TOP - st->top_to, c->w, c->h };
+	return (SDL_Rect){ c->x, c->y + TOP(st) - st->top_to, c->w, c->h };
 }
 
 void album_focus(album_state *st, int to)
@@ -1583,30 +1883,109 @@ void album_tile_draw(album_state *st, int i, const SDL_Rect *dst)
 
 static const str_id ZOOM[ALB_ZOOMS] = { S_ALBUM_ZOOM_DAYS, S_ALBUM_ZOOM_RECENT, S_ALBUM_ZOOM_MONTHS, S_ALBUM_ZOOM_YEARS };
 
-/* Immich's last, and only where there is one */
-enum { MENU_SHOW, MENU_SORT, MENU_ZOOM, MENU_KEYS, MENU_IMMICH, MENU_ROWS };
+/* What can be sorted by, as the menu's rows say it */
+static const char *sort_name(alb_sort s)
+{
+	static const str_id NAME[ALB_SORTS] = { [ALB_S_NEWEST] = S_ALBUM_NEWEST, [ALB_S_OLDEST] = S_ALBUM_OLDEST, [ALB_S_GAME] = S_ALBUM_SORT_GAME,
+	                                        [ALB_S_SYSTEM] = S_SORT_SYSTEM, [ALB_S_LARGEST] = S_ALBUM_SORT_LARGEST, [ALB_S_TYPE] = S_ALBUM_SORT_TYPE };
 
-/* The rows' choices, by place, for the runner's list (menu.h) */
-static struct { menu_choice c[MENU_ROWS]; const char *sort[2], *zoom[ALB_ZOOMS]; } g_menu;
+	return T(NAME[s]);
+}
 
-static int menu_build(void *ctx, menu_row *rows, int max, const char **heading)
+static void menu_under(app *a, void *ctx)
 {
 	album_state *st = ctx;
 
-	(void)max;
-	*heading = T(S_ALBUM_NAME);
-	g_menu.sort[0] = T(S_ALBUM_NEWEST);
-	g_menu.sort[1] = T(S_ALBUM_OLDEST);
-	for (int z = 0; z < ALB_ZOOMS; z++) g_menu.zoom[z] = T(ZOOM[z]);
-	g_menu.c[MENU_SORT] = (menu_choice){ .n = 2, .cur = st->oldest, .labels = g_menu.sort };
-	g_menu.c[MENU_ZOOM] = (menu_choice){ .n = ALB_ZOOMS, .cur = (unsigned char)st->zoom, .labels = g_menu.zoom };
-	rows[MENU_SHOW] = (menu_row){ T(S_ALBUM_SHOW), "", pictures(st) && st->nlist > 0 && !st->list_del };
-	rows[MENU_SORT] = (menu_row){ T(S_SYSMENU_SORT_BY), g_menu.sort[st->oldest], true };
-	rows[MENU_ZOOM] = (menu_row){ T(S_ALBUM_ZOOM), g_menu.zoom[st->zoom], true };
-	rows[MENU_KEYS] = (menu_row){ T(S_ALBUM_SHORTCUTS), "", true };
-	if (!immichd_on()) return MENU_IMMICH;
-	rows[MENU_IMMICH] = (menu_row){ "Immich", immich_row_value(), true };
-	return MENU_ROWS;
+	(void)a;
+	texload_deliver(theme_index(), album_got, st);
+	album_draw(st);
+}
+
+/* A menu over the page closed: false when MP4 is to close with it */
+static bool menu_back(album_state *st, int picked)
+{
+	if (picked != BOTTOM_GONE && st->a->running && !g_mp4_gone) return true;
+	st->how = MP4_CLOSE;
+	return false;
+}
+
+/* Sort By: the order that is on has a check. False when the page closes. */
+static bool sort_menu(album_state *st)
+{
+	alb_sort by[ALB_SORTS];
+	ds_bottom_row row[ALB_SORTS];
+	const int n = sorts_of(st, by);
+	bottom_run b = { .under = menu_under, .under_ctx = st };
+	int k;
+
+	for (int i = 0; i < n; i++) {
+		const bool on = by[i] == album_sort_now(st);
+
+		row[i] = (ds_bottom_row){ .word = sort_name(by[i]), .on = on };
+		if (on) b.m.sel = i;
+	}
+	b.m.title = T(S_SYSMENU_SORT_BY);
+	b.m.row = row;
+	b.m.nrows = n;
+	k = bottom_menu_run(st->a, &b, true);
+	if (!menu_back(st, k)) return false;
+	if (k < 0 || by[k] == album_sort_now(st)) return true;
+	st->sort = by[k];
+	/* A game's own is for as long as it is open */
+	if (st->open < 0 || !st->drop) db_set_int(db_dev(), SORT_KEY[st->section], st->sort);
+	memset(st->keep_cur, 0, sizeof st->keep_cur);
+	memset(st->keep_top, 0, sizeof st->keep_top);
+	list_build(st, 0, 0);
+	return true;
+}
+
+typedef enum { AM_SHOW, AM_SEVERAL, AM_SORT, AM_FAVS, AM_DELETED, AM_ZOOM, AM_KEYS, AM_IMMICH, AM_ALL, AM_NONE, AM_MOST } page_row;
+typedef struct {
+	album_state *st;
+	ds_bottom_row row[AM_MOST];
+	page_row id[AM_MOST];
+	int n;
+} page_rows;
+
+static void page_put(page_rows *c, page_row id, const char *word, const char *value, bool dead)
+{
+	c->id[c->n] = id;
+	c->row[c->n++] = (ds_bottom_row){ .word = word, .value = value, .dead = dead };
+}
+
+static void page_rows_now(bottom_run *b)
+{
+	page_rows *c = b->ctx;
+	album_state *st = c->st;
+
+	c->n = 0;
+	if (st->picking) {
+		page_put(c, AM_ALL, T(S_ALBUM_SELECT_ALL), NULL, st->nsel == pick_most(st));
+		page_put(c, AM_NONE, T(S_ALBUM_UNSELECT_ALL), NULL, !st->nsel);
+	} else {
+		if (album_has_pics(st)) page_put(c, AM_SHOW, T(S_ALBUM_SHOW), NULL, false);
+		if (pictures(st) && st->nlist) page_put(c, AM_SEVERAL, T(S_ALBUM_SEVERAL), NULL, false);
+		if (sorts_here(st)) page_put(c, AM_SORT, T(S_SYSMENU_SORT_BY), sort_name(album_sort_now(st)), false);
+		if (st->section == ALB_CAPTURES && st->open < 0) {
+			page_put(c, AM_FAVS, T(S_LIBRARY_FAVORITES), NULL, false);
+			page_put(c, AM_DELETED, T(S_ALBUM_DELETED), NULL, false);
+		}
+		page_put(c, AM_ZOOM, T(S_ALBUM_ZOOM), T(ZOOM[st->zoom]), !pictures(st));
+		page_put(c, AM_KEYS, T(S_ALBUM_SHORTCUTS), NULL, false);
+		if (st->section == ALB_PHOTOS && immichd_on()) page_put(c, AM_IMMICH, "Immich", immich_row_value(), false);
+	}
+	b->m.row = c->row;
+	b->m.nrows = c->n;
+}
+
+/* Zoom turns where it is read, the page under the menu with it */
+static bool page_rows_turn(bottom_run *b, int row, int d)
+{
+	page_rows *c = b->ctx;
+
+	if (c->id[row] != AM_ZOOM) return false;
+	zoom_to(c->st, (c->st->zoom + d + ALB_ZOOMS) % ALB_ZOOMS);
+	return true;
 }
 
 /* Immich's settings were open: what shows of it can be other, or nothing */
@@ -1615,54 +1994,49 @@ static void imm_changed(album_state *st)
 	album_imm_close(st);
 	if (st->tab != ALBUM_TAB_IMMICH) return;
 	st->open = -1;
-	if (album_tabs() <= ALBUM_TAB_IMMICH) st->tab = ALBUM_TAB_LIBRARY;
+	if (!album_imm_on()) st->tab = ALBUM_TAB_LIBRARY;
 	albums_build(st);
 	list_build(st, 0, 0);
 }
 
-static menu_result menu_key(app *a, void *ctx, in_button key, int sel)
+static void show_from_here(album_state *st)
 {
-	album_state *st = ctx;
-	bool side = key == IN_LEFT || key == IN_RIGHT;
-
-	if (!side && key != IN_ACCEPT) return MENU_STAY;
-	switch (sel) {
-	case MENU_SHOW:
-		/* It has the whole screen: started once the menu is gone */
-		if (side || !pictures(st) || !st->nlist || st->list_del) return MENU_STAY;
-		st->show_asked = true;
-		return MENU_DONE;
-	case MENU_SORT:
-		st->oldest = !st->oldest;
-		db_set_int(db_dev(), ALBUM_OLDEST_KEY, st->oldest);
-		/* The other end of the stream, on its first picture */
-		st->keep_cur[ALBUM_TAB_LIBRARY] = st->keep_top[ALBUM_TAB_LIBRARY] = 0;
-		if (pictures(st)) list_build(st, 0, 0);
-		return MENU_CHANGED;
-	case MENU_ZOOM: {
-		int z = st->zoom + (key == IN_LEFT ? -1 : 1);
-
-		if (z < 0 || z >= ALB_ZOOMS) return MENU_STAY;
-		zoom_to(st, z);
-		return MENU_CHANGED;
-	}
-	case MENU_KEYS:
-		if (side) return MENU_STAY;
-		album_keys_screen(a, &st->keys);
-		return MENU_CHANGED;
-	case MENU_IMMICH:
-		if (side) return MENU_STAY;
-		immich_row_open(a);
-		imm_changed(st);
-		return MENU_CHANGED;
-	default:
-		return MENU_STAY;
-	}
+	album_focus(st, album_show(st, st->cur));
 }
 
-static menu_style page_menu(app *a)
+static void pick_every(album_state *st, bool on)
 {
-	return (menu_style){ .accent = MENU_ZYPEROS, .fixed_w = menu_std_width(a), .choices = g_menu.c };
+	for (int i = 0; i < st->nlist; i++) pick_set(st, i, on);
+	st->tog = -1;
+}
+
+/* MENU on the page. False when the page closes. */
+static bool page_menu(album_state *st)
+{
+	page_rows c = { .st = st };
+	bottom_run b = { .under = menu_under, .under_ctx = st, .live = true, .rows = page_rows_now, .turn = page_rows_turn, .ctx = &c };
+	int k;
+
+	b.m.title = album_section_name(st);
+	k = bottom_menu_run(st->a, &b, true);
+	if (!menu_back(st, k)) return false;
+	if (k < 0) return true;
+	switch (c.id[k]) {
+	case AM_SHOW: show_from_here(st); break;
+	case AM_SEVERAL: if (!pick_start(st)) uisound_play(DS_SOUND_DENY); break;
+	case AM_SORT: return sort_menu(st);
+	case AM_FAVS: open_from(st, 0); break;
+	case AM_DELETED: open_from(st, st->nal - 1); break;
+	case AM_KEYS: album_keys_screen(st->a, &st->keys); break;
+	case AM_IMMICH:
+		immich_row_open(st->a);
+		imm_changed(st);
+		break;
+	case AM_ALL: pick_every(st, true); break;
+	case AM_NONE: pick_every(st, false); break;
+	default: break;
+	}
+	return menu_back(st, BOTTOM_CLOSED);
 }
 
 /* ---- the keys ----------------------------------------------------------- */
@@ -1670,7 +2044,7 @@ static menu_style page_menu(app *a)
 static void said_failed(album_state *st)
 {
 	uisound_play(DS_SOUND_DENY);
-	result_message(st->a, T(S_ALBUM_NAME), T(S_ALBUM_NOT_MOVED));
+	result_message(st->a, album_section_name(st), T(S_ALBUM_NOT_MOVED));
 }
 
 /* The question before a picture leaves the card for good. That Immich has it
@@ -1759,7 +2133,7 @@ bool album_do_fav(album_state *st, int at)
 	uisound_play(DS_SOUND_ACCEPT);
 	/* In Favorites, one that is no favorite any more leaves the album */
 	if (st->open >= 0 && st->al[st->open].kind == ALB_A_FAV) album_left(st, at, false);
-	else st->nal = alb_albums(st->it, st->n, st->del, st->ndel, st->al, ALBUM_ALBUMS);
+	else if (st->tab != ALBUM_TAB_IMMICH) albums_build(st);
 	return true;
 }
 
@@ -1779,13 +2153,13 @@ bool album_do_cover(album_state *st, int at, int shelf, int game)
 	/* One from Pictures was put there by anyone: a file that is no picture
 	 * is not made a cover, which no page here would show */
 	if (it->kind == ALB_PIC && !art_is_cover(from)) {
-		result_message(a, T(S_ALBUM_NAME), T(S_MEDIA_NOT_PICTURE));
+		result_message(a, album_section_name(st), T(S_MEDIA_NOT_PICTURE));
 		return false;
 	}
 	/* One from Pictures is the player's own, and has no record */
 	if (it->kind == ALB_PIC ? !mf_file_use(roms, folder, g->name, from, NULL, dest, (int)sizeof dest)
 	                        : !mf_file_use_own(roms, folder, g->name, from, it->when, dest, (int)sizeof dest)) {
-		result_message(a, T(S_ALBUM_NAME), T(mf_file_name_fits(g->name) ? S_MEDIA_UNCHANGED : S_MEDIA_NAME_LONG));
+		result_message(a, album_section_name(st), T(mf_file_name_fits(g->name) ? S_MEDIA_UNCHANGED : S_MEDIA_NAME_LONG));
 		return false;
 	}
 	art_shrink(dest);
@@ -1796,21 +2170,200 @@ bool album_do_cover(album_state *st, int at, int shelf, int game)
 	return true;
 }
 
+/* ---- to all that are picked ---------------------------------------------- */
+
+/* A long one says how far it is, ten times a second */
+static void all_said(album_state *st, unsigned *last)
+{
+	if (anim_now() - *last < 100) return;
+	*last = anim_now();
+	album_draw(st);
+	plat_draw_osd(st->a->r);
+	plat_present();
+}
+
+bool album_do_all(album_state *st, album_all what)
+{
+	static const str_id SAID[] = { [ALBUM_ALL_FAV] = S_ALBUM_N_FAVED, [ALBUM_ALL_UNFAV] = S_ALBUM_N_UNFAVED, [ALBUM_ALL_DELETE] = S_ALBUM_N_MOVED,
+	                               [ALBUM_ALL_RESTORE] = S_ALBUM_N_RESTORED };
+	const bool gone = what == ALBUM_ALL_DELETE;
+	unsigned last = anim_now();
+	int done = 0, asked = st->nsel, cur = st->cur, before = 0;
+	bool failed = false;
+	alb_item *back = NULL;
+	kept_tex *k;
+	char s[320];
+	int n;
+
+	if (st->list_imm || !asked) { uisound_play(DS_SOUND_DENY); return false; }
+	if (what == ALBUM_ALL_FOREVER) {
+		uisound_play(DS_SOUND_ACCEPT);
+		snprintf(s, sizeof s, TN(S_ALBUM_N_FOREVER_ASK, asked), asked);
+		if (!confirm_ask(st->a, CQ_ALBUM_FOREVER, s) || !st->a->running) return false;
+	}
+	if (what == ALBUM_ALL_RESTORE && !(back = malloc((size_t)asked * sizeof *back))) { said_failed(st); return false; }
+	st->doing_of = asked;
+	for (int i = 0; i < st->nlist && !failed; i++) {
+		alb_item *it = album_at(st, i);
+
+		if (!it->pick) continue;
+		switch (what) {
+		case ALBUM_ALL_FAV:
+		case ALBUM_ALL_UNFAV: failed = it->fav != (what == ALBUM_ALL_FAV) && !alb_fav_set(db_lib(), it, what == ALBUM_ALL_FAV); break;
+		case ALBUM_ALL_DELETE: failed = !alb_delete(db_lib(), P_CARD, it, album_now() / 86400); break;
+		case ALBUM_ALL_RESTORE:
+			back[done] = *it;
+			failed = !alb_restore(P_CARD, &back[done]);
+			break;
+		case ALBUM_ALL_FOREVER: failed = !alb_forever(P_CARD, it); break;
+		}
+		if (failed) break;
+		/* What is still marked after this is what is left of the card's own */
+		it->pick = 2;
+		done++;
+		before += i < cur;
+		st->doing = done;
+		all_said(st, &last);
+	}
+	st->doing = st->doing_of = 0;
+	n = tex_keep(st, &k);
+	if (gone) {
+		int to = 0;
+
+		for (int i = 0; i < st->n; i++)
+			if (st->it[i].pick != 2) st->it[to++] = st->it[i];
+		st->n = to;
+	}
+	pick_stop(st);
+	for (int i = 0; back && i < done; i++) {
+		back[i].days = back[i].fav = back[i].pick = 0;
+		alb_put_in(&st->it, &st->n, &back[i]);
+	}
+	free(back);
+	if (what >= ALBUM_ALL_DELETE) deleted_read(st);
+	/* The one the cursor was on, or the next that is left */
+	if (what >= ALBUM_ALL_DELETE || (st->open >= 0 && st->al[st->open].kind == ALB_A_FAV && what == ALBUM_ALL_UNFAV)) cur -= before;
+	list_again(st, cur);
+	tex_back(st, k, n);
+	if (what >= ALBUM_ALL_DELETE) immichd_look();
+	if (failed) {
+		said_failed(st);
+	} else if (what != ALBUM_ALL_FOREVER) {
+		uisound_play(DS_SOUND_ACCEPT);
+		snprintf(s, sizeof s, TN(SAID[what], done), done);
+		hometoast_say(TOASTART_CAMERA, what == ALBUM_ALL_DELETE ? TOAST_PLAIN : TOAST_DONE, s, true);
+	}
+	return done > 0;
+}
+
+/* X while several are picked: what can be done to all of them. False when the
+ * page closes. */
+static bool several_menu(album_state *st)
+{
+	ds_bottom_row row[2];
+	album_all what[2];
+	int n = 0, k;
+	char title[96];
+	bottom_run b = { .under = menu_under, .under_ctx = st };
+
+	if (st->list_imm) {
+		row[n++] = (ds_bottom_row){ .word = T(S_IMMICH_SAVE) };
+	} else if (st->list_del) {
+		what[n] = ALBUM_ALL_RESTORE;
+		row[n++] = (ds_bottom_row){ .word = T(S_ALBUM_RESTORE) };
+		what[n] = ALBUM_ALL_FOREVER;
+		row[n++] = (ds_bottom_row){ .word = T(S_ALBUM_FOREVER) };
+	} else {
+		bool all = true;
+
+		/* All of them favorites already: taken off, else all made one */
+		for (int i = 0; i < st->nlist; i++) all = all && (!picked(st, i) || album_at(st, i)->fav);
+		what[n] = all ? ALBUM_ALL_UNFAV : ALBUM_ALL_FAV;
+		row[n++] = (ds_bottom_row){ .word = T(all ? S_ALBUM_FAV_REMOVE : S_ALBUM_FAV_ADD) };
+		what[n] = ALBUM_ALL_DELETE;
+		row[n++] = (ds_bottom_row){ .word = T(S_GAMEMENU_DELETE_YES) };
+	}
+	snprintf(title, sizeof title, TN(S_ALBUM_SELECTED, st->nsel), st->nsel);
+	b.m.title = title;
+	b.m.row = row;
+	b.m.nrows = n;
+	k = bottom_menu_run(st->a, &b, true);
+	if (!menu_back(st, k)) return false;
+	if (k < 0) return true;
+	if (st->list_imm) {
+		if (album_imm_save_all(st)) pick_stop(st);
+	} else {
+		album_do_all(st, what[k]);
+	}
+	return menu_back(st, BOTTOM_CLOSED);
+}
+
 static void turn_tab(album_state *st, int d)
 {
-	unsigned now = anim_now();
+	int id[ALBUM_TABS], at = 0;
+	const int n = tabs_of(st, id);
+	const bool inside = st->open >= 0;
 
-	st->keep_cur[st->tab] = st->cur;
-	st->keep_top[st->tab] = (int)lroundf(top_now(st, now));
-	st->tab = (st->tab + d + album_tabs()) % album_tabs();
-	if (st->tab != ALBUM_TAB_LIBRARY) albums_build(st);
-	list_build(st, st->keep_cur[st->tab], st->keep_top[st->tab]);
+	/* In an open album each tab starts at its first */
+	if (!inside) {
+		st->keep_cur[st->tab] = st->cur;
+		st->keep_top[st->tab] = (int)lroundf(top_now(st, anim_now()));
+	}
+	for (int i = 0; i < n; i++)
+		if (id[i] == st->tab) at = i;
+	st->tab = id[(at + d + n) % n];
+	if (st->section == ALB_PHOTOS) albums_build(st);
+	list_build(st, inside ? 0 : st->keep_cur[st->tab], inside ? 0 : st->keep_top[st->tab]);
+}
+
+/* Only This Game: everything of the game of place `at`, Captures' own album,
+ * from Photos too, where B goes back to */
+static void only_game(album_state *st, int at)
+{
+	const alb_item it = *album_at(st, at);
+	const struct { alb_section section; int tab, top_to; alb_sort sort; } was = { st->section, st->tab, st->top_to, st->sort };
+
+	if (was.section == ALB_PHOTOS) {
+		st->section = ALB_CAPTURES;
+		albums_build(st);
+	}
+	for (int i = 0; i < st->nal; i++) {
+		if (st->al[i].kind != ALB_A_GAME || !alb_in_album(&st->al[i], &it)) continue;
+		open_from(st, i);
+		if (was.section == ALB_PHOTOS) {
+			st->back_section = was.section;
+			st->back_tab = was.tab;
+			st->back_cur = at;
+			st->back_top = was.top_to;
+			st->back_sort = was.sort;
+		}
+		return;
+	}
+	st->section = was.section;
+	albums_build(st);
 }
 
 /* A press on a picture. False when the page is to close. */
+static bool picture_open(album_state *st, bool details)
+{
+	app *a = st->a;
+	int to = album_view(st, st->cur, album_cell_on_screen(st, st->cur), details);
+
+	if (to == ALBUM_VIEW_PLAY) return false;
+	if (to >= 0) {
+		album_focus(st, to);
+		if (st->only_asked) only_game(st, to);
+	}
+	mp4_input_reset();
+	plat_input_flush();
+	memset(&a->in, 0, sizeof a->in);
+	return true;
+}
+
 static bool picture_keys(album_state *st)
 {
 	app *a = st->a;
+	bool stays;
 
 	/* One that is being repaired has no Details: not known yet what it is */
 	if (a->in.pressed[IN_X] && album_at(st, st->cur)->lost == ALB_MENDING) {
@@ -1819,16 +2372,46 @@ static bool picture_keys(album_state *st)
 	}
 	/* A opens it; X opens it with Details up, and is back here as they close */
 	if (a->in.pressed[IN_ACCEPT] || a->in.pressed[IN_X]) {
-		int to;
-
 		uisound_play(DS_SOUND_ACCEPT);
-		to = album_view(st, st->cur, album_cell_on_screen(st, st->cur), a->in.pressed[IN_X]);
-		if (to == ALBUM_VIEW_PLAY) return false;
-		if (to >= 0) album_focus(st, to);
-		plat_input_flush();
-		memset(&a->in, 0, sizeof a->in);
+		stays = picture_open(st, a->in.pressed[IN_X]);
+		st->only_asked = false;
+		return stays;
 	}
 	return true;
+}
+
+/* While several are picked, the buttons that have a meaning of their own
+ * then. 1 when one was pressed, 0 for none of them, -1 when the page closes. */
+static int several_keys(album_state *st)
+{
+	app *a = st->a;
+
+	if (a->in.pressed[IN_BACK]) {
+		uisound_play(DS_SOUND_BACK);
+		pick_stop(st);
+		return 1;
+	}
+	if (a->in.pressed[IN_X]) {
+		if (!st->nsel) { uisound_play(DS_SOUND_DENY); return 1; }
+		uisound_play(DS_SOUND_ACCEPT);
+		return several_menu(st) ? 1 : -1;
+	}
+	if (a->in.pressed[IN_START]) {
+		uisound_play(DS_SOUND_ACCEPT);
+		pick_every(st, st->nsel != pick_most(st));
+		return 1;
+	}
+	if (a->in.pressed[IN_ACCEPT]) {
+		if (!may_pick(st, st->cur)) { uisound_play(DS_SOUND_DENY); return 1; }
+		uisound_play(DS_SOUND_ACCEPT);
+		pick_set(st, st->cur, !picked(st, st->cur));
+		return 1;
+	}
+	if (a->in.pressed[IN_Y] || a->in.pressed[st->keys.key[ABK_PREV]] || a->in.pressed[st->keys.key[ABK_NEXT]]) {
+		uisound_play(DS_SOUND_DENY);
+		return 1;
+	}
+	return 0;
 }
 
 /* This pass's keys; false when the page closes */
@@ -1838,35 +2421,47 @@ static bool album_keys(album_state *st)
 	in_button b = in_repeat(&a->in, IN_LEFT) ? IN_LEFT : in_repeat(&a->in, IN_RIGHT) ? IN_RIGHT :
 	              in_repeat(&a->in, IN_UP) ? IN_UP : in_repeat(&a->in, IN_DOWN) ? IN_DOWN : IN_NONE;
 	const in_button prev = st->keys.key[ABK_PREV], next = st->keys.key[ABK_NEXT], out = st->keys.key[ABK_OUT], in = st->keys.key[ABK_IN];
+	int k;
 
 	/* While the card is read there is nothing to do but leave */
 	if (st->rd) {
 		if (a->in.pressed[IN_BACK]) uisound_play(DS_SOUND_BACK);
 		return !a->in.pressed[IN_BACK];
 	}
+	if (st->picking && !st->nlist) pick_stop(st);
 	if (a->in.pressed[IN_MENU]) {
-		menu_style ms = page_menu(a);
-
 		uisound_play(DS_SOUND_ACCEPT);
-		menu_run(a, &ms, menu_build, menu_key, st);
-		if (st->show_asked && a->running) album_focus(st, album_show(st, st->cur));
-		st->show_asked = false;
-		return a->running;
+		return page_menu(st);
 	}
+	if (st->picking && (k = several_keys(st))) return k > 0;
 	if (a->in.pressed[IN_BACK]) {
 		uisound_play(DS_SOUND_BACK);
 		if (st->open < 0) return false;
-		st->open = -1;
-		list_build(st, st->keep_cur[st->tab], st->keep_top[st->tab]);
+		if (st->drop) {
+			opened_back(st);
+		} else {
+			st->open = -1;
+			list_build(st, st->keep_cur[st->tab], st->keep_top[st->tab]);
+		}
 		return true;
 	}
-	if (st->open < 0 && (a->in.pressed[prev] || a->in.pressed[next])) {
+	if ((st->open < 0 || st->drop) && (a->in.pressed[prev] || a->in.pressed[next])) {
 		step_sound(a, a->in.pressed[prev] ? IN_L1 : IN_R1, 0, 1);
 		turn_tab(st, a->in.pressed[prev] ? -1 : 1);
 		return true;
 	}
-	/* Y does nothing here, nor does X without a picture: said, as anywhere */
-	if (a->in.pressed[IN_Y] || (a->in.pressed[IN_X] && (!st->lay.n || !pictures(st)))) {
+	if (a->in.pressed[IN_Y] && sorts_here(st)) {
+		uisound_play(DS_SOUND_ACCEPT);
+		return sort_menu(st);
+	}
+	if (a->in.pressed[IN_START] && abk_of(&st->keys, IN_START) < 0 && album_has_pics(st)) {
+		uisound_play(DS_SOUND_ACCEPT);
+		show_from_here(st);
+		return true;
+	}
+	/* What a button has no use for here is said, as anywhere */
+	if (a->in.pressed[IN_Y] || (a->in.pressed[IN_START] && abk_of(&st->keys, IN_START) < 0) ||
+	    (a->in.pressed[IN_X] && (!st->lay.n || !pictures(st)))) {
 		uisound_play(DS_SOUND_DENY);
 		return true;
 	}
@@ -1895,6 +2490,7 @@ static bool album_keys(album_state *st)
 		}
 		return true;
 	}
+	if (st->picking) return true;
 	if (pictures(st)) {
 		return picture_keys(st);
 	} else if (a->in.pressed[IN_ACCEPT]) {
@@ -1917,16 +2513,18 @@ static void card_in(album_state *st)
 	list_build(st, 0, 0);
 }
 
-static void album_open(album_state *st, app *a, bool wait)
+static void album_open(album_state *st, app *a, alb_section s, bool wait)
 {
 	memset(st, 0, sizeof *st);
 	st->a = a;
+	st->section = st->back_section = s;
+	st->how = MP4_BACK;
 	st->open = -1;
 	st->win_last = -1;
 	st->view_for = -1;
 	st->play_shelf = st->play_game = -1;
-	st->oldest = db_get_int(db_dev(), ALBUM_OLDEST_KEY, 0) != 0;
-	st->zoom = db_get_int(db_dev(), ALBUM_ZOOM_KEY, ALB_ZOOM_SHIPS);
+	st->sort = (alb_sort)db_get_int(db_dev(), SORT_KEY[s], ALB_S_NEWEST);
+	st->zoom = db_get_int(db_dev(), ZOOM_KEY[s], ALB_ZOOM_SHIPS);
 	if (st->zoom < 0 || st->zoom >= ALB_ZOOMS) st->zoom = ALB_ZOOM_SHIPS;
 	album_keys_load(&st->keys);
 	st->mended = albmend_count();
@@ -1943,40 +2541,88 @@ static void album_close(album_state *st)
 	tex_free(st);
 	alb_lay_free(&st->lay);
 	free(st->list);
+	free(st->word);
+	free(st->sel);
 	model_free(st);
 }
 
-void album_screen(app *a)
+/* The one the page was opened for; false when the page is done with it */
+static bool open_asked(album_state *st, const char *path, bool details)
 {
+	for (int i = 0; i < st->nlist; i++) {
+		if (strcmp(album_at(st, i)->path, path)) continue;
+		album_focus(st, i);
+		if (!picture_open(st, details)) return false;
+		/* Only This Game was asked for: the page is that */
+		if (!st->only_asked) return false;
+		st->only_asked = false;
+		return true;
+	}
+	return true;
+}
+
+mp4_exit album_page(app *a, alb_section s)
+{
+	return album_page_on(a, s, NULL, false);
+}
+
+mp4_exit album_page_on(app *a, alb_section s, const char *path, bool details)
+{
+	void (*const was_page)(app *, void *) = g_base_page;
+	void *const was_ctx = g_base_ctx;
 	album_state *st = calloc(1, sizeof *st);
 	unsigned opened = plat_now_ms();
+	const unsigned gen = g_mp4_gen;
 	bool drawn = false;
-	int base;
+	mp4_exit how;
 
-	if (!st) return;
-	album_open(st, a, false);
-	/* Album opened: what waits for Immich goes (nothing with none), and what
+	if (!st) return MP4_BACK;
+	album_open(st, a, s, false);
+	/* Opened: what waits for Immich goes (nothing with none), and what
 	 * went is held against the server, since the page says it is there. Its
 	 * private network is wanted now, and not once the start is over. */
 	immichd_hold(true);
 	if (immichd_on() && immichd_by_mesh()) meshd_need();
 	g_page = st;
-	base = panel_base();
 	g_base_page = album_base;
 	g_base_ctx = st;
+	mp4_input_reset();
 	while (!want_quit && a->running) {
-		plat_input_poll(&a->in);
-		mp4_poll();
-		aout_apply(false);
+		mp4_quicked quick;
+
+		mp4_screen_poll();
+		mp4_input(a);
+		if (!a->running || mp4_display_changed(a)) { st->how = MP4_CLOSE; break; }
 		if (a->in.quit_requested) { a->running = false; break; }
-		if (plat_display_changed()) { display_handoff(a); break; }
-		if (a->in.pressed[IN_POWER] || idle_due(a)) { power_off(a); break; }
-		page_select(a, NULL);
+		if (usb_questions(a)) {
+			plat_input_flush();
+			memset(&a->in, 0, sizeof a->in);
+			mp4_input_reset();
+			continue;
+		}
+		if (a->in.pressed[IN_POWER] || idle_due(a)) { mp4_power(a); st->how = MP4_CLOSE; break; }
+		quick = mp4_quick(a, &st->how);
+		if (quick == MP4Q_LEAVE) break;
+		if (quick == MP4Q_NOW) {
+			const mp4_exit got = mp4_now_screen(a);
+
+			if (got != MP4_BACK) { st->how = got; break; }
+			mp4_input_reset();
+			continue;
+		}
 		levels_keys(&a->in, BOOST_HIDE);
 		if (st->rd && album_read_done(st->rd, 0)) card_in(st);
 		mended_in(st);
+		if (path && !st->rd) {
+			const bool stays = open_asked(st, path, details);
+
+			path = NULL;
+			if (g_mp4_gone || !a->running) { st->how = MP4_CLOSE; break; }
+			if (!stays && sheet_mp4_asks() == SHEET_ASKS_NOTHING) break;
+			continue;
+		}
 		if (!album_keys(st)) break;
-		if (g_menu_closing) break;
+		if (g_mp4_gone || !a->running) { st->how = MP4_CLOSE; break; }
 
 		texload_deliver(theme_index(), album_got, st);
 		imm_pass(st);
@@ -1987,7 +2633,6 @@ void album_screen(app *a)
 #ifdef ZYPEROS_DESK
 		album_desk_note(st);
 #endif
-		panel_leave_draw(a, 0);
 		plat_draw_osd(a->r);
 		plat_present();
 		if (!drawn) {
@@ -1996,14 +2641,21 @@ void album_screen(app *a)
 		}
 		ui_frame_rest(16);
 	}
-	mm_close(base, anim_now(), 0, g_menu_closing);
-	g_base_page = NULL;
-	g_base_ctx = NULL;
+	g_base_page = was_page;
+	g_base_ctx = was_ctx;
+	how = st->how;
 	{
-		int shelf = st->play_shelf, game = st->play_game;
 		bool covers = st->covers_changed, known = !st->rd;
 		int n = st->n, ndel = st->ndel;
 
+		/* Play Game: MP4 closes, and the game's shelf is opened on it and it
+		 * starts, as a pick from anywhere else is (mp4_front, pick_launch) */
+		if (st->play_shelf >= 0 && a->running) {
+			g_pick.shelf = st->play_shelf;
+			g_pick.game = st->play_game;
+			g_pick.hold_ms = 0;
+			how = MP4_CLOSE;
+		}
 		if (st->rd) album_read_drop(st->rd);
 		st->rd = NULL;
 		g_page = NULL;
@@ -2014,21 +2666,18 @@ void album_screen(app *a)
 			free_all_textures(a);
 			snapshelf_media_changed();
 		}
-		/* The home's group with what the page knows of the card, which is
+		/* The home's card with what the page knows of the card, which is
 		 * not read for it again */
 		if (known && a->running) {
 			shelf_album_counted(n, ndel);
 			refresh_shots_shelf(a);
 		}
-		/* Play Game: the game's shelf, on it, and its start, as a pick from
-		 * anywhere else is (pick_launch) */
-		if (shelf >= 0 && a->running) {
-			g_pick.shelf = shelf;
-			g_pick.game = game;
-			g_pick.hold_ms = 0;
-			pick_launch(a);
-		}
 	}
+	plat_input_flush();
+	memset(&a->in, 0, sizeof a->in);
+	mp4_input_reset();
+	/* The library read again while the page was up */
+	return how == MP4_BACK && gen != g_mp4_gen ? MP4_REBUILT : how;
 }
 
 /* ---- a shot ------------------------------------------------------------- */
@@ -2043,7 +2692,8 @@ void album_shot(app *a)
 
 	if (!made) {
 		made = true;
-		album_open(&st, a, true);
+		album_open(&st, a, !strncmp(name, "photos", 6) || !strcmp(name, "viewer-photo") || !strcmp(name, "viewer-broken") ||
+		                   (shot_immich && !strncmp(shot_immich, "tab-", 4)) ? ALB_PHOTOS : ALB_CAPTURES, true);
 		/* What the page read, for the checks that run a shot of it */
 		fprintf(stderr, "album: %d pictures, first [%s] second [%s]\n", st.n, st.n > 0 ? st.it[0].path : "",
 		        st.n > 1 ? st.it[1].path : "");
@@ -2064,31 +2714,46 @@ void album_shot(app *a)
 				if (strcmp(name, "immich")) st.open = strstr(shot_immich, "album") ? 2 : 0;
 				list_build(&st, 0, 0);
 			}
-		} else if (!strcmp(name, "albums")) {
+		} else if (!strcmp(name, "photos-albums")) {
 			st.tab = ALBUM_TAB_ALBUMS;
 			list_build(&st, 0, 0);
-		} else if (!strcmp(name, "open") || !strcmp(name, "videos")) {
-			const alb_album_kind want = name[0] == 'v' ? ALB_A_VIDEOS : ALB_A_GAME;
-
+		} else if (!strcmp(name, "photos-open") || !strcmp(name, "photos-empty")) {
+			/* A folder of Pictures, and Favorites with none */
 			st.tab = ALBUM_TAB_ALBUMS;
-			for (int i = 0; i < st.nal; i++)
-				if (st.al[i].kind == want) { st.open = i; break; }
+			st.open = name[7] == 'o' && st.nal > 2 ? 1 : 0;
 			list_build(&st, 0, 0);
-		} else if (!strcmp(name, "deleted") || !strcmp(name, "deleted-empty") || !strcmp(name, "forever-ask")) {
-			/* The newest picture deleted, for the album to have one */
-			if (strcmp(name, "deleted-empty") && st.n > 0) {
-				alb_delete(NULL, P_CARD, &st.it[0], album_now() / 86400 - 4);
+		} else if (!strcmp(name, "photos-pictures")) {
+			st.tab = ALBUM_TAB_PICS;
+			list_build(&st, 0, 0);
+		} else if (!strcmp(name, "shots") || !strcmp(name, "clips") || !strcmp(name, "sort-by-clips")) {
+			st.tab = name[1] == 'h' ? ALBUM_TAB_SHOTS : ALBUM_TAB_CLIPS;
+			list_build(&st, 0, 0);
+		} else if (!strcmp(name, "open")) {
+			for (int i = 0; i < st.nlist; i++)
+				if (alb_of_game(album_at(&st, i)) && album_at(&st, i)->owner >= 0) { only_game(&st, i); break; }
+		} else if (!strcmp(name, "deleted") || !strcmp(name, "deleted-empty") || !strcmp(name, "forever-ask") || !strcmp(name, "sheet-deleted")) {
+			/* The newest capture deleted, for the album to have one */
+			if (strcmp(name, "deleted-empty") && st.nlist > 0) {
+				alb_delete(NULL, P_CARD, album_at(&st, 0), album_now() / 86400 - 4);
 				album_left(&st, 0, true);
 			}
-			st.tab = ALBUM_TAB_ALBUMS;
-			st.open = st.nal - 1;
-			list_build(&st, 0, 0);
+			open_from(&st, st.nal - 1);
 		} else if (!strcmp(name, "empty")) {
-			st.tab = ALBUM_TAB_ALBUMS;
-			st.open = 0;                  /* Favorites, with none */
+			open_from(&st, 0);            /* Favorites, with none */
+		} else if (!strncmp(name, "by-", 3)) {
+			/* The page in each of its orders */
+			static const char *const BY[ALB_SORTS] = { "newest", "oldest", "game", "system", "largest", "type" };
+
+			for (int i = 0; i < ALB_SORTS; i++)
+				if (!strcmp(name + 3, BY[i])) st.sort = (alb_sort)i;
+			if (st.sort == ALB_S_TYPE) st.tab = ALBUM_TAB_CLIPS;
 			list_build(&st, 0, 0);
+		} else if (!strcmp(name, "several") || !strcmp(name, "several-details")) {
+			pick_start(&st);
+			for (int i = 0; i < st.nlist && i < 5; i += 2) pick_set(&st, i, true);
+			st.pick_at = 0;
 		} else if (!strncmp(name, "zoom-", 5)) {
-			/* The Library at each of its zooms */
+			/* All at each of its zooms */
 			zoom_to(&st, atoi(name + 5) % ALB_ZOOMS);
 			st.zoom_at = 0;
 		} else if (!strcmp(name, "reading")) {
@@ -2099,14 +2764,6 @@ void album_shot(app *a)
 			st.rd_at = anim_now() - READ_SAID;
 		} else if (!strcmp(name, "library-scrolled")) {
 			list_build(&st, st.lay.n - 1, 0);
-		} else if (!strcmp(name, "sheet-deleted")) {
-			if (st.n > 0) {
-				alb_delete(NULL, P_CARD, &st.it[0], album_now() / 86400 - 4);
-				album_left(&st, 0, true);
-			}
-			st.tab = ALBUM_TAB_ALBUMS;
-			st.open = st.nal - 1;
-			list_build(&st, 0, 0);
 		}
 	}
 	if (!strncmp(name, "slideshow", 9)) {
@@ -2119,14 +2776,12 @@ void album_shot(app *a)
 	}
 	album_draw(&st);
 	if (strstr(name, "-ask")) ui_fit_frame();   /* the question covers the page's words (the host's fit check) */
-	if (!strcmp(name, "menu")) {
-		/* MENU on the page: its rows, over the Library */
-		menu_row rows[MENU_ROWS];
-		const char *heading;
-		int n = menu_build(&st, rows, MENU_ROWS, &heading);
-		menu_style ms = page_menu(a);
-
-		menu_draw_styled(a, &ms, heading, rows, n, MENU_ZOOM);
+	if (!strcmp(name, "menu") || !strcmp(name, "photos-menu")) {
+		page_menu(&st);
+	} else if (!strcmp(name, "sort-by") || !strcmp(name, "sort-by-clips")) {
+		sort_menu(&st);
+	} else if (!strcmp(name, "several-details")) {
+		several_menu(&st);
 	} else if (!strcmp(name, "shortcuts") || !strcmp(name, "shortcut-wait")) {
 		album_keys_shot(a, !strcmp(name, "shortcut-wait"));
 	} else if (!strcmp(name, "forever-ask")) {

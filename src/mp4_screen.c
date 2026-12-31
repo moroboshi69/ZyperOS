@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 #include "mp4_screen.h"
+#include "shelfbuild.h"
 #include "mp4home_screen.h"
 #include "mp4browse.h"
 #include "mp4thumb.h"
@@ -12,6 +13,7 @@
 
 #include "aout_route.h"
 #include "app.h"
+#include "album_screen.h"
 #include "hareart.h"
 #include "home.h"
 #include "i18n.h"
@@ -616,7 +618,7 @@ static bool open_front(app *a, const menu_style *over, void *ctx, bool shortcut)
 	snap_off();
 
 	/* SELECT with nothing on the card to play: a press nothing can act on. */
-	if (g_mp4.ntracks == 0) { uisound_play(DS_SOUND_DENY); return false; }
+	if (g_mp4.ntracks == 0 && !shelf_shots_have()) { uisound_play(DS_SOUND_DENY); return false; }
 	uisound_play(DS_SOUND_ACCEPT);
 	g_mp4_over = over;
 	g_mp4_over_ctx = ctx;
@@ -921,13 +923,26 @@ static void mp4_front(app *a, bool now)
 	for (int i = 0; i < a->sys.count; i++)
 		if (is_mp4(&a->sys.systems[i])) { a->sys_cursor = i; a->screen = SCREEN_GAMES; break; }
 	if (now) mp4idx_open();
-	if ((!now || mp4_now_screen(a) != MP4_CLOSE) && a->running && !want_quit && g_mp4.ntracks)
+	if ((!now || mp4_now_screen(a) != MP4_CLOSE) && a->running && !want_quit)
 		mp4_home(a);
 	a->screen = prev_screen;
 	a->sys_cursor = prev_sys;
 	g_mp4_up--;
 	if (a->running && plat_display_changed() && !(g_mp4_over && g_mp4_over->backdrop))
 		display_handoff(a);
+	/* Play Game in Captures: its shelf, now that MP4 has closed */
+	if (g_pick.shelf >= 0 && a->running && !want_quit && !g_mp4_over) pick_launch(a);
+}
+
+void mp4_captures(app *a)
+{
+	uisound_play(DS_SOUND_ACCEPT);
+	g_mp4_gone = false;
+	g_mp4_up++;
+	album_page(a, ALB_CAPTURES);
+	g_mp4_up--;
+	g_menu_closing = false;
+	if (g_pick.shelf >= 0 && a->running && !want_quit) pick_launch(a);
 }
 
 /* ---- MP4: Album Art -------------------------------------------------------- */

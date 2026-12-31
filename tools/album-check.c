@@ -302,26 +302,40 @@ static void scan(void)
 
 	ck(on_card("Screenshots/SNES/notes.txt") && on_card("Screenshots/Other/X 2026-12-22 10.00.00.png"),
 	   "a file that is not listed is left where it is");
-	na = alb_albums(it, n, NULL, 0, al, 16);
-	ck(na == 7, "seven albums");
-	if (na == 7) {
+	na = alb_albums(ALB_CAPTURES, it, n, NULL, 0, al, 16);
+	ck(na == 6, "Captures has six albums");
+	if (na == 6) {
 		ck(al[0].kind == ALB_A_FAV && al[0].count == 0 && al[0].first == -1, "Favorites first, empty");
-		ck(al[1].kind == ALB_A_PICS && al[1].count == 2 && al[1].first == 4, "then Pictures, on its newest");
-		ck(al[2].kind == ALB_A_GAME && !strcmp(al[2].game, "Metroid Fusion") && al[2].count == 1 && al[2].owner == 1 &&
-		   !strcmp(al[3].game, "Super Metroid") && al[3].count == 2 && al[3].first == 1 &&
-		   !strcmp(al[4].game, "ZyperOS") && al[4].owner == -1 && !strcmp(al[5].game, "He-Man"),
+		ck(al[1].kind == ALB_A_GAME && !strcmp(al[1].game, "Metroid Fusion") && al[1].count == 1 && al[1].owner == 1 &&
+		   !strcmp(al[2].game, "Super Metroid") && al[2].count == 2 && al[2].first == 1 &&
+		   !strcmp(al[3].game, "ZyperOS") && al[3].owner == -1 && !strcmp(al[4].game, "He-Man"),
 		   "then a game each, the one with the newest picture first");
-		ck(al[6].kind == ALB_A_DELETED && al[6].count == 0 && al[6].first == -1, "Recently Deleted last, always");
-		ck(alb_in_album(&al[3], &it[1]) && alb_in_album(&al[3], &it[2]) && !alb_in_album(&al[3], &it[0]) &&
-		   alb_in_album(&al[1], &it[4]) && !alb_in_album(&al[1], &it[1]), "and each picture in its album");
+		ck(al[5].kind == ALB_A_DELETED && al[5].count == 0 && al[5].first == -1, "Recently Deleted last, always");
+		ck(alb_in_album(&al[2], &it[1]) && alb_in_album(&al[2], &it[2]) && !alb_in_album(&al[2], &it[0]), "and each picture in its album");
+	}
+	na = alb_albums(ALB_PHOTOS, it, n, NULL, 0, al, 16);
+	ck(na == 3 && al[0].kind == ALB_A_FAV && al[1].kind == ALB_A_FOLDER && !strcmp(al[1].game, "trip") && al[1].count == 1 &&
+	   al[1].first == 5 && al[2].kind == ALB_A_DELETED, "Photos has a folder of Pictures each, and a loose picture has none");
+	ck(na == 3 && alb_in_album(&al[1], &it[5]) && !alb_in_album(&al[1], &it[4]) && !alb_in_album(&al[1], &it[1]), "with its own pictures alone");
+	{
+		/* A favorite and a deleted picture are in their own section */
+		alb_item was = it[4], shot = it[1];
+
+		it[4].fav = it[1].fav = 1;
+		na = alb_albums(ALB_CAPTURES, it, n, &shot, 1, al, 16);
+		ck(na == 6 && al[0].count == 1 && al[0].first == 1 && al[5].count == 1 && al[5].first == 0, "a capture's favorite and deleted one are Captures'");
+		na = alb_albums(ALB_PHOTOS, it, n, &shot, 1, al, 16);
+		ck(na == 3 && al[0].count == 1 && al[0].first == 4 && al[2].count == 0 && al[2].first == -1, "and a photo's are Photos'");
+		it[4] = was;
+		it[1] = shot;
 	}
 	free(it);
 
 	/* Two games of one name on two systems are two albums */
 	put("Screenshots/GBA/Super Metroid 2026-12-19 10.00.00.png", 0, 0, 0);
 	n = alb_scan(g_card, SYS, 3, 2, NULL, &it);
-	na = alb_albums(it, n, NULL, 0, al, 16);
-	ck(n == 8 && na == 8, "a game of the same name on another system has an album of its own");
+	na = alb_albums(ALB_CAPTURES, it, n, NULL, 0, al, 16);
+	ck(n == 8 && na == 7, "a game of the same name on another system has an album of its own");
 	free(it);
 	/* One shelf with two folders (Arcade's cps1 and cps2): every one's
 	 * pictures are its, and a game's are one album, whichever it was in */
@@ -334,12 +348,13 @@ static void scan(void)
 			if (it[i].kind == ALB_SHOT && !strncmp(it[i].path, "Screenshots/", 12) && strstr(it[i].path, "ZyperOS/") == NULL)
 				its = its && it[i].owner == 0;
 		x = item(it, n, BOR);
-		na = alb_albums(it, n, NULL, 0, al, 16);
-		ck(n == 8 && its && na == 7, "a shelf's second folder is in Album too, as its own");
+		na = alb_albums(ALB_CAPTURES, it, n, NULL, 0, al, 16);
+		ck(n == 8 && its && na == 6, "a shelf's second folder is in Album too, as its own");
 		ck(x && x->owner == 1 && alb_count(g_card, TWO, 4, 1) == n, "and OpenBOR's own are read once");
 		free(it);
 	}
-	ck(alb_albums(NULL, 0, NULL, 0, al, 16) == 3, "with no picture: Favorites, Pictures and Recently Deleted");
+	ck(alb_albums(ALB_CAPTURES, NULL, 0, NULL, 0, al, 16) == 2 && alb_albums(ALB_PHOTOS, NULL, 0, NULL, 0, al, 16) == 2,
+	   "with no picture: Favorites and Recently Deleted");
 }
 
 #define DEL_SM1 ".album/deleted/" SM1
@@ -752,17 +767,17 @@ static void grid(void)
 	/* The Library on a 1024 x 768 canvas: five in a row, 174 wide, 6 apart */
 	ck(alb_lay_photos(KEYS, 7, false, 174, 1024, 768, &l) && l.n == 7 && l.cols == 5 && l.nhead == 2 && l.view_h == 500,
 	   "seven pictures under two headings, five in a row");
-	ck(cell_is(&l, 0, 65, 50, 174, 174, 0, 0) && l.cell[1].x == 245 && l.cell[4].x == 785 && l.head[0].y == 0 && l.head[0].item == 0,
+	ck(cell_is(&l, 0, 65, 50, 174, 130, 0, 0) && l.cell[1].x == 245 && l.cell[4].x == 785 && l.head[0].y == 0 && l.head[0].item == 0,
 	   "the first row under its heading");
-	ck(cell_is(&l, 5, 65, 230, 174, 174, 1, 0), "the sixth starts a second row");
-	ck(l.head[1].y == 416 && l.head[1].item == 6 && cell_is(&l, 6, 65, 466, 174, 174, 2, 0) && l.height == 654,
+	ck(cell_is(&l, 5, 65, 186, 174, 130, 1, 0), "the sixth starts a second row");
+	ck(l.head[1].y == 328 && l.head[1].item == 6 && cell_is(&l, 6, 65, 378, 174, 130, 2, 0) && l.height == 522,
 	   "the next heading after a part's last row, its picture under it");
 	ck(alb_move(&l, 4, 1, 0) == 5 && alb_move(&l, 0, -1, 0) == -1 && alb_move(&l, 6, 1, 0) == -1,
 	   "Right goes on to the next row, and the ends are ends");
 	ck(alb_move(&l, 4, 0, 1) == 5 && alb_move(&l, 5, 0, 1) == 6 && alb_move(&l, 6, 0, 1) == -1 && alb_move(&l, 6, 0, -1) == 5 &&
 	   alb_move(&l, 5, 0, -1) == 0 && alb_move(&l, 2, 0, -1) == -1,
 	   "Down and Up keep the column, or take the last of a shorter row");
-	ck(alb_aim(&l, 6, 0) == 152 && alb_aim(&l, 0, 152) == 0 && alb_aim(&l, 5, 0) == 0 && alb_aim(&l, 5, 152) == 152,
+	ck(alb_aim(&l, 6, 0) == 20 && alb_aim(&l, 0, 20) == 0 && alb_aim(&l, 5, 0) == 0 && alb_aim(&l, 5, 20) == 20,
 	   "the scroll moves only as far as it must");
 	ck(alb_head_at(&l, 0) == -1 && alb_head_at(&l, 60) == 0 && alb_head_at(&l, 430) == 1,
 	   "the heading that has scrolled away");
@@ -771,8 +786,8 @@ static void grid(void)
 	alb_lay_free(&l);
 
 	/* An album: no headings */
-	ck(alb_lay_photos(KEYS, 7, true, 174, 1024, 768, &l) && l.nhead == 0 && cell_is(&l, 0, 65, 14, 174, 174, 0, 0) &&
-	   cell_is(&l, 5, 65, 194, 174, 174, 1, 0) && alb_head_at(&l, 300) == -1, "a grid with no headings");
+	ck(alb_lay_photos(KEYS, 7, true, 174, 1024, 768, &l) && l.nhead == 0 && cell_is(&l, 0, 65, 14, 174, 130, 0, 0) &&
+	   cell_is(&l, 5, 65, 150, 174, 130, 1, 0) && alb_head_at(&l, 300) == -1, "a grid with no headings");
 	alb_lay_free(&l);
 	ck(alb_lay_photos(KEYS, 2, false, 174, 1024, 768, &l) && alb_aim(&l, 1, 77) == 0, "a grid shorter than the window never scrolls");
 	alb_lay_free(&l);
@@ -780,7 +795,7 @@ static void grid(void)
 	alb_lay_free(&l);
 
 	/* A wider canvas (1368 x 768) fills its width with more of them */
-	ck(alb_lay_photos(KEYS, 7, true, 174, 1368, 768, &l) && l.cols == 7 && cell_is(&l, 0, 64, 14, 172, 172, 0, 0) && l.cell[6].x == 64 + 6 * 178,
+	ck(alb_lay_photos(KEYS, 7, true, 174, 1368, 768, &l) && l.cols == 7 && cell_is(&l, 0, 64, 14, 172, 129, 0, 0) && l.cell[6].x == 64 + 6 * 178,
 	   "a wide screen has seven in a row");
 	alb_lay_free(&l);
 	/* A taller one (1024 x 1024) has a taller window */
@@ -789,11 +804,11 @@ static void grid(void)
 
 	/* Its zooms on a 1024 canvas: 3, 5, 7 and 10 in a row, filling it */
 	{
-		static const int COLS[ALB_ZOOMS] = { 3, 5, 7, 10 }, WIDE[ALB_ZOOMS] = { 294, 174, 122, 84 };
+		static const int COLS[ALB_ZOOMS] = { 3, 5, 7, 10 }, WIDE[ALB_ZOOMS] = { 288, 174, 122, 84 };
 
 		for (int z = 0; z < ALB_ZOOMS; z++) {
 			ck(alb_lay_photos(KEYS, 7, false, alb_zoom_tile(z), 1024, 768, &l) && l.cols == COLS[z] && l.cell[0].w == WIDE[z] &&
-			   l.cell[0].h == WIDE[z] && l.cell[COLS[z] > 6 ? 5 : COLS[z] - 1].x + WIDE[z] <= 1024 - 64, "a zoom's pictures in a row");
+			   l.cell[0].h == WIDE[z] * 3 / 4 && l.cell[COLS[z] > 6 ? 5 : COLS[z] - 1].x + WIDE[z] <= 1024 - 64, "a zoom's pictures in a row");
 			alb_lay_free(&l);
 		}
 	}
@@ -1037,11 +1052,8 @@ static void recordings(void)
 	ck(v && v->when == shot_secs(2026, 12, 20, 10, 0, 0), "its time the one in its name");
 	v = item(it, c, "Screenshots/SNES/Zelda 2026-12-19 10.00.00.mp4");
 	ck(v && v->kind == ALB_VIDEO && !v->ms, "a file by that name with no video in it is there, with no length");
-	na = alb_albums(it, c, NULL, 0, al, 8);
-	ck(na == 6 && al[0].kind == ALB_A_FAV && al[1].kind == ALB_A_PICS && al[2].kind == ALB_A_VIDEOS && al[3].kind == ALB_A_GAME &&
-	   al[5].kind == ALB_A_DELETED, "Videos is between Pictures and the games");
-	ck(na == 6 && al[2].count == 2 && !strcmp(it[al[2].first].path, V) && al[1].count == 0, "with every recording, the newest first");
-	ck(na == 6 && !strcmp(al[3].game, "Super Metroid") && al[3].count == 2, "and a game's album has its recordings with its pictures");
+	na = alb_albums(ALB_CAPTURES, it, c, NULL, 0, al, 8);
+	ck(na == 4 && !strcmp(al[1].game, "Super Metroid") && al[1].count == 2, "a game's album has its recordings with its pictures");
 
 	/* Delete and Restore are a picture's */
 	v = item(it, c, V);
@@ -1058,8 +1070,8 @@ static void recordings(void)
 	snprintf(p, sizeof p, "%s/Screenshots/SNES/Zelda 2026-12-19 10.00.00.mp4", g_card);
 	unlink(p);
 	c = alb_scan(g_card, SYS, 3, 2, NULL, &it);
-	na = alb_albums(it, c, NULL, 0, al, 8);
-	ck(na == 4 && al[2].kind == ALB_A_GAME, "with none, there is no Videos");
+	na = alb_albums(ALB_CAPTURES, it, c, NULL, 0, al, 8);
+	ck(na == 3 && al[1].kind == ALB_A_GAME && al[1].count == 1, "and one less with one gone");
 	free(it);
 	/* A clip of a rewind: a picture that says how long it plays */
 	{
@@ -1079,8 +1091,8 @@ static void recordings(void)
 		ck(v && v->kind == ALB_CLIP && v->ms == 30000 && !v->vw && v->owner == 0 && v->glen == 13, "a clip: its game, its system and its length");
 		ck(v && v == &it[0] && v->when == shot_secs(2026, 12, 22, 10, 0, 0), "the newest, by the time in its name");
 		ck(c == 2 && alb_count(g_card, SYS, 3, 2) == c, "counted with the pictures, and a file of another name is not");
-		na = alb_albums(it, c, NULL, 0, al, 8);
-		ck(na == 4 && al[2].kind == ALB_A_GAME && al[2].count == 2 && !strcmp(al[2].game, "Super Metroid"), "in its game's album, and no video");
+		na = alb_albums(ALB_CAPTURES, it, c, NULL, 0, al, 8);
+		ck(na == 3 && al[1].kind == ALB_A_GAME && al[1].count == 2 && !strcmp(al[1].game, "Super Metroid"), "in its game's album");
 		ck(v && alb_delete(NULL, g_card, v, 10000) && !on_card(CLIP), "it is deleted as a picture is");
 		d = alb_deleted(g_card, 10004, &del);
 		ck(d == 1 && del[0].kind == ALB_CLIP && del[0].ms == 30000, "a clip still in Recently Deleted");
@@ -1091,8 +1103,28 @@ static void recordings(void)
 	card_rm();
 }
 
+static void sorts(void)
+{
+	int p[5] = { 0, 1, 2, 3, 4 };
+	const char *w[5] = { "Zelda", "asteroids", "Zelda", "Metroid", "asteroids" };
+	long long b[5] = { 10, 30, 20, 30, 5 };
+
+	ck(alb_order(ALB_S_NEWEST, p, NULL, NULL, 5) && p[0] == 0 && p[4] == 4, "Newest First is as the card was read");
+	ck(alb_order(ALB_S_OLDEST, p, NULL, NULL, 5) && p[0] == 4 && p[4] == 0, "Oldest First turns it round");
+	for (int i = 0; i < 5; i++) p[i] = i;
+	ck(alb_order(ALB_S_GAME, p, w, NULL, 5) && p[0] == 1 && p[1] == 4 && p[2] == 3 && p[3] == 0 && p[4] == 2 &&
+	   !strcmp(w[0], "asteroids") && !strcmp(w[2], "Metroid") && !strcmp(w[4], "Zelda"),
+	   "Game Name: by the name whatever its capitals, the newest first in each, its heading with it");
+	for (int i = 0; i < 5; i++) p[i] = i;
+	ck(alb_order(ALB_S_LARGEST, p, NULL, b, 5) && p[0] == 1 && p[1] == 3 && p[2] == 2 && p[3] == 0 && p[4] == 4 && b[0] == 30 && b[4] == 5,
+	   "Largest First, the newer of two as large first");
+	ck(alb_order(ALB_S_TYPE, p, w, NULL, 0) && alb_order(ALB_S_LARGEST, p, NULL, b, 1), "none and one are no error");
+	ck(alb_sort_dated(ALB_S_NEWEST) && alb_sort_dated(ALB_S_OLDEST) && !alb_sort_dated(ALB_S_GAME) && !alb_sort_dated(ALB_S_LARGEST), "two go by the day");
+}
+
 int main(void)
 {
+	sorts();
 	snprintf(g_card, sizeof g_card, "%s/album-check-XXXXXX", getenv("TMPDIR") ? getenv("TMPDIR") : "/tmp");
 	if (!mkdtemp(g_card)) { perror("mkdtemp"); return 2; }
 	atexit(card_rm);

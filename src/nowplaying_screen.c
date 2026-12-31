@@ -18,6 +18,7 @@
 #include "i18n.h"
 #include "keyhints.h"
 #include "footline.h"
+#include "capturelast.h"
 #include "keyhints_draw.h"
 #include "keyrepeat.h"   /* repeat_stage: a second, three */
 #include "mp4frame.h"    /* MPF_TOO_BIG, MPF_NO_PICTURE */
@@ -1498,6 +1499,7 @@ static mp4_exit mp4_now_screen_run(app *a)
 	/* An end from before this screen is not one to leave it for, but a video
 	 * that would not open may have said so while this one came up */
 	mp4c_drop_over();
+	if (!vplay_side_on()) captures_last_passed();
 	vplay_still();
 
 	while (!want_quit && a->running) {

@@ -11,7 +11,7 @@
 #include "home.h"
 #include "hometoast.h"
 #include "i18n.h"
-#include "keyhints_draw.h"
+#include "footline.h"
 #include "levels.h"
 #include "mp4_screen.h"
 #include "mp4c.h"
@@ -132,9 +132,7 @@ static void page_draw(app *a, mpage *p, uint32_t now, uint32_t *wait)
 	/* Over your PICO-8: anywhere else SELECT is Quick Settings, which no
 	 * page's foot names */
 	if (sheet_place() == SHEET_PORT && mpage_loaded() && !p->in_now && nh < KEYHINTS_MAX) h[nh++] = (key_hint){ "SELECT", T(S_MP4_LIB_NOW) };
-	nh = keyhints_one_row(h, nh, sf.keys.w, KEYHINTS_GAP_SPREAD, keyhints_width, NULL);
-	keyhints_draw(r, h, nh, sf.keys.x, sf.keys.x + sf.keys.w, sf.keys.y + sf.keys.h / 2, KEYHINTS_SPREAD,
-	              true, 255);
+	footline_draw(r, h, nh, sf.keys.y + sf.keys.h / 2, 255);
 	corner = draw_topbar(r, theme_index(), UI_TEXT_SOFT, *wait <= 50);
 	if (corner < *wait) *wait = corner;
 	if (p->tabs && p->title) {

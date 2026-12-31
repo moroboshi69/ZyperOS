@@ -414,9 +414,9 @@ int album_show(album_state *st, int at)
 		mp4_poll();
 		aout_apply(false);
 		if (a->in.quit_requested) { a->running = false; break; }
-		if (plat_display_changed()) { display_handoff(a); break; }
+		if (mp4_display_changed(a)) break;
 		if (plat_now_ms() - started < AWAKE_MS) a->idle.started = false;
-		if (a->in.pressed[IN_POWER] || idle_due(a)) { power_off(a); break; }
+		if (a->in.pressed[IN_POWER] || idle_due(a)) { mp4_power(a); break; }
 		levels_keys(&a->in, BOOST_HIDE);
 		for (int b = 0; b < IN_COUNT; b++)
 			if (a->in.pressed[b] && b != IN_VOLUP && b != IN_VOLDN && b != IN_BRIGHTUP && b != IN_BRIGHTDN) press = true;

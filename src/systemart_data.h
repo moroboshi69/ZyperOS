@@ -281,6 +281,10 @@ static const sa_frame SA_FRAMES_PCE[] = {
     { 20, 120 }, { 19, 150 }, { 0, 190 }, { 21, 270 }, { 0, 310 },
 };
 
+static const sa_frame SA_FRAMES_PHOTOS[] = {
+    { 0, 0 },
+};
+
 static const sa_frame SA_FRAMES_PICO8[] = {
     { 0, 400 }, { 1, 400 },
 };
@@ -451,6 +455,7 @@ static const sa_asset SA_ASSETS[] = {
     { "NGPC", "system-icons/NGPC.png", "system-icons/NGPC-still.png", 256, 2, 6, 15, 58, 95, 151, 73, 7000, SA_FRAMES_NGPC },
     { "OPENBOR", "system-icons/OPENBOR.png", "system-icons/OPENBOR-still.png", 256, 2, 4, 8, 56, 51, 143, 171, 2010, SA_FRAMES_OPENBOR },
     { "PCE", "system-icons/PCE.png", "system-icons/PCE-still.png", 256, 2, 11, 37, 26, 125, 162, 96, 6000, SA_FRAMES_PCE },
+    { "PHOTOS", "system-icons/PHOTOS.png", "system-icons/PHOTOS-still.png", 256, 0, 0, 1, 0, 0, 0, 0, 0, SA_FRAMES_PHOTOS },
     { "PICO8", "system-icons/PICO8.png", "system-icons/PICO8-still.png", 256, 2, 1, 2, 153, 92, 42, 44, 800, SA_FRAMES_PICO8 },
     { "PKMINI", "system-icons/PKMINI.png", "system-icons/PKMINI-still.png", 256, 4, 2, 11, 101, 94, 55, 110, 6000, SA_FRAMES_PKMINI },
     { "PORTS", "system-icons/PORTS.png", "system-icons/PORTS-still.png", 256, 2, 1, 2, 65, 37, 121, 191, 800, SA_FRAMES_PORTS },

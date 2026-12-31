@@ -12,8 +12,9 @@
  * content (0 is its first heading, or its first row's room), not of the
  * screen: the page draws a cell at DS_ALBUM_TOP + y - the scroll.
  *
- * The Library has five pictures in a row on a 1024-wide canvas, 174 units
- * each, 6 apart; zoomed in three, zoomed out seven, then ten. A wider canvas
+ * Three pictures in a row on a 1024-wide canvas, 288 units each and 16
+ * apart; zoomed out five, seven, then ten, 6 apart. Each cell is a screen's
+ * shape, 4:3, and has the whole of its picture. A wider canvas
  * has as many of about that size as fill it, and a taller one a taller
  * window. The albums are four in a row there, 206
  * by 154, 24 apart, each with the room of its name under it. */
@@ -37,8 +38,10 @@ typedef struct {
  * the days (src/album.h's alb_group, the same number). And about how wide a
  * picture is at one. */
 #define ALB_ZOOMS 4
-#define ALB_ZOOM_SHIPS 1
+#define ALB_ZOOM_SHIPS 0
 int alb_zoom_tile(int zoom);
+/* ...and how far apart */
+int alb_gap(int tile);
 
 /* The pictures: key[i] is picture i's heading (alb_head.key), a new heading
  * wherever it changes; `flat` for a grid with no headings at all (an

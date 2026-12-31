@@ -22,6 +22,8 @@ void cover_shape(SDL_Surface **ps);
 void mp4_card_want(app *a, int s, int i);
 /* A on the MP4 system card opens the resume panel without starting playback. */
 void mp4_browse(app *a);
+/* Its Captures alone, from What's New */
+void mp4_captures(app *a);
 void mp4_set_mode(muq_mode mode);
 /* A player opened over a page returns to that page on SELECT over PICO-8. */
 extern bool g_mp4_paged;

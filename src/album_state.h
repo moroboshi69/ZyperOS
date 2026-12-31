@@ -20,8 +20,10 @@
 /* Favorites, Pictures, the games and Recently Deleted, at most */
 #define ALBUM_ALBUMS 1024
 
-/* The third is there only with an Immich server (album_tabs, src/album_immich.h) */
-enum { ALBUM_TAB_LIBRARY, ALBUM_TAB_ALBUMS, ALBUM_TAB_IMMICH, ALBUM_TABS };
+/* The tabs of the two sections: Captures has All, Screenshots and Clips, and
+ * Photos has All (its own and the captures in one stream), Pictures, Albums,
+ * and Immich, there only with a server (album_imm_on, src/album_immich.h) */
+enum { ALBUM_TAB_LIBRARY, ALBUM_TAB_SHOTS, ALBUM_TAB_CLIPS, ALBUM_TAB_PICS, ALBUM_TAB_ALBUMS, ALBUM_TAB_IMMICH, ALBUM_TABS };
 
 /* A picture as a texture: asked of the art workers, then here or not */
 typedef struct {
@@ -50,8 +52,16 @@ typedef struct album_state {
 	char al_name[ALBUM_ALBUMS][128];
 	int nal;
 
+	alb_section section;
 	int tab;                      /* ALBUM_TAB_* */
-	int open;                     /* the album that is open: its place in al; -1 for none */
+	/* The album that is open: its place in al; -1 for none. Captures' own
+	 * (Only This Game, Favorites, Recently Deleted) keep its tabs, and go back
+	 * to where they were opened from. */
+	int open;
+	alb_section back_section;     /* Only This Game from Photos goes to Captures */
+	int back_tab, back_cur, back_top;
+	alb_sort back_sort;
+	int drop;                     /* how far lower the grid begins, under an open album's name */
 	/* What is in sight. Pictures: each a place in `it` (in `del` when
 	 * list_del). The Albums tab: nothing here, the albums are al's. */
 	int *list;
@@ -65,7 +75,6 @@ typedef struct album_state {
 	album_tex *tex;               /* one a cell of the layout */
 	int ntex;
 	unsigned asked_gen;           /* the workers' texload_gen the asked ones were asked under */
-	album_tex *cov;               /* the Albums tab: a game's cover for its album's corner, one an album */
 	SDL_Texture *art[4];          /* the pixel art of Favorites, Pictures, Recently Deleted and All Photos, made when first drawn */
 	int win_first, win_last;      /* the cells that had a texture's turn last frame */
 	int strip;                    /* the viewer is up with a strip wider than a 4:3 canvas's: the cells either side of the focus it shows */
@@ -77,7 +86,16 @@ typedef struct album_state {
 	float ring_from[4], ring_to[4];
 	unsigned ring_at;
 	int keep_cur[ALBUM_TABS], keep_top[ALBUM_TABS];   /* each tab's place while another is up */
-	bool oldest;                  /* Sort By: Oldest First */
+	alb_sort sort;                /* Sort By */
+	const char **word;            /* the heading each place is under, for a sort by name; else NULL */
+	/* Select Several: the places picked, while `picking` */
+	bool picking;
+	bool *sel;                    /* one a place, for the server's photos; the card's have theirs (alb_item) */
+	int nsel;
+	unsigned pick_at;             /* when it began, or ended */
+	int tog;                      /* the place picked or let go last, and when */
+	unsigned tog_at;
+	int doing, doing_of;          /* what is done to them, how far it is */
 	int zoom;                     /* the grid's (src/albumgrid.h's ALB_ZOOMS) */
 	int tile_side;                /* what a cell's picture is read at in this list */
 	/* A zoom's move: the cells grow or shrink about the focused one, from
@@ -86,7 +104,6 @@ typedef struct album_state {
 	float zoom_s, zoom_x, zoom_y;
 	unsigned zoom_at;
 	abk_keys keys;                /* the shortcuts */
-	bool show_asked;              /* Play Slideshow, picked in the menu */
 	/* The focused picture's words, made when the focus moves */
 	int words_for;
 	char name[192], facts[224];
@@ -96,8 +113,10 @@ typedef struct album_state {
 	album_tex view;
 	int view_for;
 	int view_side;                /* what it was last asked at */
+	mp4_exit how;                 /* how the page was left, for MP4 */
 	/* Play Game, picked in the viewer: the page closes and starts it */
 	int play_shelf, play_game;
+	bool only_asked;              /* Only This Game, picked in the viewer: the page opens it */
 	/* Use as Cover wrote one: the shelves' cards are made again at the end */
 	bool covers_changed;
 } album_state;
@@ -126,11 +145,24 @@ void album_path(const alb_item *it, char *out, size_t n);
 SDL_Texture *album_load_now(SDL_Renderer *r, const char *path, int max_side, int *w, int *h);
 
 /* How the headings of the list in sight group: the zoom's, but a month
- * each for the server's photos as it ships (a library of years) */
+ * each for the server's photos until farther out (a library of years) */
 static inline alb_group album_group(const album_state *st)
 {
-	return st->tab == ALBUM_TAB_IMMICH && st->zoom == ALB_ZOOM_SHIPS ? ALB_G_MONTHS : (alb_group)st->zoom;
+	return st->tab == ALBUM_TAB_IMMICH && st->zoom <= ALB_G_RECENT ? ALB_G_MONTHS : (alb_group)st->zoom;
 }
+
+/* The effective Sort By of the tab in sight: Type is the Clips tab's alone */
+alb_sort album_sort_now(const album_state *st);
+/* Whether a slideshow has something to show: pictures, and no clip */
+bool album_has_pics(const album_state *st);
+/* The section's name */
+const char *album_section_name(const album_state *st);
+/* The one Sort By goes by: Immich's own list has the two by day alone */
+bool album_oldest(const album_state *st);
+/* What Select Several does to all that are picked, in one go: heard once and
+ * said once. False when nothing changed. */
+typedef enum { ALBUM_ALL_FAV, ALBUM_ALL_UNFAV, ALBUM_ALL_DELETE, ALBUM_ALL_RESTORE, ALBUM_ALL_FOREVER } album_all;
+bool album_do_all(album_state *st, album_all what);
 
 /* The page's own, for its viewer */
 bool pictures_in_sight(const album_state *st);

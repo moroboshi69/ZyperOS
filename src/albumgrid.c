@@ -42,16 +42,20 @@ static bool lay_begin(alb_layout *out, int n, int canvas_h, bool albums)
 	return true;
 }
 
+int alb_gap(int tile) { return tile >= DS_ALBUM_TILE_NEAR ? DS_ALBUM_GAP_NEAR : DS_ALBUM_GAP; }
+
 bool alb_lay_photos(const long *key, int n, bool flat, int tile, int canvas_w, int canvas_h, alb_layout *out)
 {
-	int w, x0, y = 0, col = 0, row = -1;
+	const int gap = alb_gap(tile);
+	int w, h, x0, y = 0, col = 0, row = -1;
 
 	if (!lay_begin(out, n, canvas_h, false)) return false;
-	out->cols = cols_for(canvas_w, tile, DS_ALBUM_GAP, &w, &x0);
+	out->cols = cols_for(canvas_w, tile, gap, &w, &x0);
+	h = w * 3 / 4;
 	if (n <= 0) return true;
 	for (int i = 0; i < n; i++) {
 		if (flat ? i == 0 : (i == 0 || key[i] != key[i - 1])) {
-			if (i) y += w + DS_ALBUM_PART_GAP;
+			if (i) y += h + DS_ALBUM_PART_GAP;
 			if (flat) {
 				y = DS_ALBUM_FLAT_TOP;
 			} else {
@@ -61,15 +65,15 @@ bool alb_lay_photos(const long *key, int n, bool flat, int tile, int canvas_w, i
 			col = 0;
 			row++;
 		} else if (col == out->cols) {
-			y += w + DS_ALBUM_GAP;
+			y += h + gap;
 			col = 0;
 			row++;
 		}
-		out->cell[i] = (alb_cell){ x0 + col * (w + DS_ALBUM_GAP), y, w, w, row, col };
+		out->cell[i] = (alb_cell){ x0 + col * (w + gap), y, w, h, row, col };
 		col++;
 	}
 	out->n = n;
-	out->height = y + w + DS_ALBUM_FOOT;
+	out->height = y + h + DS_ALBUM_FOOT;
 	return true;
 }
 

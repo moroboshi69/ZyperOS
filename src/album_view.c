@@ -2,6 +2,8 @@
 /* Album's viewer. See src/album_view.h. */
 #include "album_view.h"
 
+#include "capturelast.h"
+
 #include "album_immich.h"
 #include "farvid.h"
 #include "immichvid.h"
@@ -27,6 +29,7 @@
 #include "nowplaying_screen.h"
 #include "panel.h"
 #include "private.h"
+#include "sheetdoor.h"
 #include "shotname.h"
 #include "texload.h"
 #include "theme.h"
@@ -50,7 +53,7 @@
 /* How far a step's picture slides in */
 #define SLIDE 110
 
-enum { ROW_PLAY, ROW_COVER, ROW_FAV, ROW_SHOW, ROW_DELETE, ROW_RESTORE, ROW_FOREVER, ROW_SAVE, ROW_AGAIN, ROW_LOST };
+enum { ROW_PLAY, ROW_COVER, ROW_ONLY, ROW_FAV, ROW_SHOW, ROW_DELETE, ROW_RESTORE, ROW_FOREVER, ROW_SAVE, ROW_AGAIN, ROW_LOST };
 
 typedef struct {
 	album_state *st;
@@ -406,7 +409,6 @@ static void rows_for(viewer *v)
 	memset(v->dead, 0, sizeof v->dead);
 	if (st->list_imm) {
 		v->rows[v->nrows++] = ROW_SAVE;
-		v->rows[v->nrows++] = ROW_SHOW;
 		return;
 	}
 	if (st->list_del) {
@@ -423,7 +425,7 @@ static void rows_for(viewer *v)
 	if (alb_of_game(it) && it->owner >= 0) {
 		/* A game of a system turned off the home has no shelf to start
 		 * from: its screenshots are here, and its cover can be set */
-		v->dead[v->nrows] = !v->has_game || v->shelf >= st->a->sys.count;
+		v->dead[v->nrows] = !v->has_game || v->shelf >= st->a->sys.count || g_mp4_over;   /* nor over a game that runs */
 		v->rows[v->nrows++] = ROW_PLAY;
 		if (it->kind == ALB_SHOT) {
 			v->dead[v->nrows] = !v->has_game;
@@ -432,8 +434,9 @@ static void rows_for(viewer *v)
 	} else if (it->kind == ALB_PIC && v->has_game) {
 		v->rows[v->nrows++] = ROW_COVER;       /* a cover of its game's, given back */
 	}
+	/* Not in that game's own already */
+	if (alb_of_game(it) && (st->open < 0 || st->al[st->open].kind != ALB_A_GAME)) v->rows[v->nrows++] = ROW_ONLY;
 	v->rows[v->nrows++] = ROW_FAV;
-	v->rows[v->nrows++] = ROW_SHOW;
 	v->rows[v->nrows++] = ROW_DELETE;
 }
 
@@ -443,6 +446,7 @@ static const char *row_word(const viewer *v, int row)
 	case ROW_PLAY: return T(S_ALBUM_PLAY);
 	case ROW_COVER: return T(S_MEDIA_USE);
 	case ROW_FAV: return T(album_at(v->st, v->i)->fav ? S_ALBUM_FAV_REMOVE : S_ALBUM_FAV_ADD);
+	case ROW_ONLY: return T(S_ALBUM_ONLY_GAME);
 	case ROW_SHOW: return T(S_ALBUM_SHOW);
 	case ROW_AGAIN: return T(S_UPDATE_TRY_AGAIN);
 	case ROW_LOST:
@@ -574,7 +578,7 @@ static void draw_sheet(viewer *v, unsigned now)
 	else snprintf(where, sizeof where, "%s", st->list_imm ? T(S_IMMICH_IN_IMMICH) : album_backup_where(it));
 	m.line[0] = size;
 	m.line[1] = where;
-	for (int k = 0; k < v->nrows; k++) row[k] = (ds_bottom_row){ row_word(v, v->rows[k]), v->dead[k], NULL };
+	for (int k = 0; k < v->nrows; k++) row[k] = (ds_bottom_row){ .word = row_word(v, v->rows[k]), .dead = v->dead[k] };
 	ds_bottom_menu_draw(st->a->r, &m, now);
 }
 
@@ -799,7 +803,7 @@ static int act(viewer *v, int row)
 		if (album_imm_save(st, v->i)) v->sheet = false;
 		return 1;
 	case ROW_PLAY:
-		if (!v->has_game || v->shelf >= a->sys.count) { uisound_play(DS_SOUND_DENY); return 1; }
+		if (!v->has_game || v->shelf >= a->sys.count || g_mp4_over) { uisound_play(DS_SOUND_DENY); return 1; }
 		uisound_play(DS_SOUND_ACCEPT);
 		video_stop(v);
 		st->play_shelf = v->shelf;
@@ -810,6 +814,13 @@ static int act(viewer *v, int row)
 		uisound_play(DS_SOUND_ACCEPT);
 		v->sheet = false;
 		return 1;
+	case ROW_ONLY:
+		/* The page opens it, once this has closed */
+		uisound_play(DS_SOUND_ACCEPT);
+		video_stop(v);
+		v->sheet = false;
+		st->only_asked = true;
+		return 3;
 	case ROW_FAV:
 		if (!album_do_fav(st, v->i)) return 1;
 		v->sheet = false;
@@ -859,7 +870,7 @@ static int act(viewer *v, int row)
 	}
 }
 
-static void sheet_open(viewer *v)
+static void details_open(viewer *v)
 {
 	v->sheet = true;
 	v->sel = 0;
@@ -980,7 +991,7 @@ static int view_keys(viewer *v)
 		uisound_play(DS_SOUND_ACCEPT);
 		/* The sheet is over a recording that waits */
 		if (video_moves(v)) video_hold(v);
-		sheet_open(v);
+		details_open(v);
 		return 1;
 	}
 	const int side = in_repeat_axis(in, IN_LEFT, IN_RIGHT);
@@ -1046,7 +1057,7 @@ int album_view(album_state *st, int at, SDL_Rect from, bool more)
 	v.open_at = anim_now();
 	if ((v.more = more)) {
 		v.bars_off = true;
-		sheet_open(&v);
+		details_open(&v);
 	}
 	g_base_page = view_base;
 	g_base_ctx = &v;
@@ -1058,8 +1069,8 @@ int album_view(album_state *st, int at, SDL_Rect from, bool more)
 		video_tick(&v);
 		aout_apply(false);
 		if (a->in.quit_requested) { a->running = false; break; }
-		if (plat_display_changed()) { display_handoff(a); break; }
-		if (a->in.pressed[IN_POWER] || idle_due(a)) { power_off(a); break; }
+		if (mp4_display_changed(a)) break;
+		if (a->in.pressed[IN_POWER] || idle_due(a)) { mp4_power(a); break; }
 		/* A recording plays on MP4's own player, which MP4 would take from it */
 		if (!v.close_at) page_select(a, &(select_page){ .stay = is_video(&v) });
 		levels_keys(&a->in, BOOST_HIDE);
@@ -1081,7 +1092,8 @@ int album_view(album_state *st, int at, SDL_Rect from, bool more)
 			v.bars_said = v.bars_off;
 			fprintf(stderr, "album: bars %s\n", v.bars_off ? "hidden" : "back");
 		}
-		if (g_menu_closing) break;
+		/* The song in Quick Settings, or MP4 to close: the page's to see to */
+		if (g_menu_closing || g_mp4_gone || sheet_mp4_asks() != SHEET_ASKS_NOTHING) { out = v.i; break; }
 
 		no = st->list_no;
 		album_tick(st);
@@ -1121,6 +1133,12 @@ int album_view(album_state *st, int at, SDL_Rect from, bool more)
 	}
 	video_stop(&v);
 	st->strip = 0;
+	if (!more && !st->list_del && !st->list_imm && v.i < st->nlist) {
+		char name[192], facts[256];
+
+		album_words(st, album_at(st, v.i), name, sizeof name, facts, sizeof facts);
+		captures_last_is(album_at(st, v.i), name);
+	}
 	g_base_page = was_page;
 	g_base_ctx = was_ctx;
 	if (st->view.t) SDL_DestroyTexture(st->view.t);

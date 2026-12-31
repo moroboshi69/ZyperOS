@@ -58,15 +58,17 @@ struct album_immich {
 	bool net_asked;                  /* immich_net_question, once while Album is open */
 	uint8_t want[IMP_WANT][16];
 	int nwant;
+	uint8_t (*save)[16];          /* Save to Handheld for several: their ids, how far it is */
+	int nsave, save_at, saved;
 	bool shot;
 };
 
 static alb_item g_ring[RING];
 static unsigned g_ring_at;
 
-int album_tabs(void)
+bool album_imm_on(void)
 {
-	return immichd_on() && immichd_shows() != IMMICHD_NONE ? ALBUM_TABS : ALBUM_TAB_IMMICH;
+	return immichd_on() && immichd_shows() != IMMICHD_NONE;
 }
 
 static struct album_immich *im_of(album_state *st)
@@ -121,9 +123,9 @@ void album_imm_albums(album_state *st)
 		if (!im->begun && !im->shot) {
 			im->begun = true;
 			im->kind = IMM_L_ALL;
-			im->oldest = st->oldest;
+			im->oldest = album_oldest(st);
 			im->state = IMP_LOADING;
-			imp_list(IMM_L_ALL, NULL, st->oldest);
+			imp_list(IMM_L_ALL, NULL, album_oldest(st));
 		}
 	}
 	for (int i = 0; i < n; i++) {
@@ -183,13 +185,13 @@ int album_imm_begin(album_state *st)
 	list_kind(st, &kind, &album);
 	im->total = st->al[st->open].count;
 	if (im->shot) return im->n;
-	if (im->begun && im->kind == kind && !strcmp(im->album, album) && im->oldest == st->oldest) return im->n;
+	if (im->begun && im->kind == kind && !strcmp(im->album, album) && im->oldest == album_oldest(st)) return im->n;
 	/* The same list asked for again: the photos there are stay in sight,
 	 * and under the viewer, until the first page of it is here */
-	if (im->n && im->kind == kind && !strcmp(im->album, album) && im->oldest == st->oldest) {
+	if (im->n && im->kind == kind && !strcmp(im->album, album) && im->oldest == album_oldest(st)) {
 		im->begun = im->fresh = true;
 		im->more = false;
-		imp_list(kind, album, st->oldest);
+		imp_list(kind, album, album_oldest(st));
 		return im->n;
 	}
 	list_keep(im);
@@ -197,11 +199,11 @@ int album_imm_begin(album_state *st)
 	im->begun = true;
 	im->kind = kind;
 	snprintf(im->album, sizeof im->album, "%s", album);
-	im->oldest = st->oldest;
+	im->oldest = album_oldest(st);
 	im->n = 0;
 	im->more = false;
 	im->state = IMP_LOADING;
-	imp_list(kind, album, st->oldest);
+	imp_list(kind, album, album_oldest(st));
 	return 0;
 }
 
@@ -221,7 +223,7 @@ void album_imm_keys(const album_state *st, long *key, long now)
 		key[i] = h.key;
 		/* The server's order is by the moment, and a heading by the clock
 		 * where each was taken: one out of place stays with the last */
-		if (i && (st->oldest ? key[i] < key[i - 1] : key[i] > key[i - 1])) key[i] = key[i - 1];
+		if (i && (album_oldest(st) ? key[i] < key[i - 1] : key[i] > key[i - 1])) key[i] = key[i - 1];
 	}
 }
 
@@ -315,6 +317,8 @@ bool album_imm_another(album_state *st)
 	return a;
 }
 
+static void save_pass(album_state *st);
+
 bool album_imm_pass(album_state *st)
 {
 	static imm_album one[1];
@@ -339,6 +343,7 @@ bool album_imm_pass(album_state *st)
 		if (!im->fresh) im->state = imp_list_state(&im->more);
 		if (im->more && st->tab == ALBUM_TAB_IMMICH && st->open >= 0 && st->cur > im->n - NEAR_END) imp_more();
 	}
+	save_pass(st);
 	imp_albums(one, 1, &n, &gen);
 	if (st->tab != ALBUM_TAB_IMMICH) return false;
 	if (st->open < 0) return gen != im->gen || news || !im->begun;
@@ -350,6 +355,14 @@ void album_imm_close(album_state *st)
 	struct album_immich *im = st->im;
 
 	if (!im) return;
+	if (im->nsave) {
+		/* Left before all had come: how many did */
+		char said[160];
+
+		snprintf(said, sizeof said, TN(S_ALBUM_N_SAVED, im->saved), im->saved);
+		hometoast_say(TOASTART_CAMERA, TOAST_WARNING, said, true);
+	}
+	free(im->save);
 	if (im->open && !im->shot) {
 		list_keep(im);
 		imp_close();
@@ -552,7 +565,9 @@ static bool copy_new(const char *from, const char *to, long when)
 	return ok;
 }
 
-bool album_imm_save(album_state *st, int i)
+/* A copy of place `i` into Pictures/: 1 when it is there, 0 when the photo is
+ * not here yet (asked for), -1 when the card would not have it */
+static int save_one(album_state *st, int i)
 {
 	const uint8_t *id = cell_id(st, i);
 	alb_item it = { .owner = -1, .kind = ALB_PIC };
@@ -560,12 +575,10 @@ bool album_imm_save(album_state *st, int i)
 	int y, mo, d, h, mi, s;
 	bool ok = false;
 
-	if (!id || !imc_has(id, true)) {
-		/* Not here yet: asked for, and the answer is to press again */
-		if (id) imp_want_large(id);
-		uisound_play(DS_SOUND_DENY);
-		result_message(st->a, "Immich", T(S_IMMICH_NOT_SAVED));
-		return false;
+	if (!id) return -1;
+	if (!imc_has(id, true)) {
+		imp_want_large(id);
+		return 0;
 	}
 	imc_path(id, true, from, sizeof from);
 	it.when = (long)st->im->p[i].when;
@@ -580,17 +593,79 @@ bool album_imm_save(album_state *st, int i)
 		if (access(to, F_OK) == 0) continue;
 		if (!(ok = copy_new(from, to, it.when))) break;
 	}
-	if (!ok) {
+	if (!ok) return -1;
+	if (it.when < 0) it.when = 0;
+	alb_put_in(&st->it, &st->n, &it);
+	fprintf(stderr, "album: a photo saved to the card\n");   /* never its name: a log is sent to others */
+	return 1;
+}
+
+bool album_imm_save(album_state *st, int i)
+{
+	if (save_one(st, i) != 1) {
+		/* Not here yet: it was asked for, and the answer is to press again */
 		uisound_play(DS_SOUND_DENY);
 		result_message(st->a, "Immich", T(S_IMMICH_NOT_SAVED));
 		return false;
 	}
-	if (it.when < 0) it.when = 0;
-	alb_put_in(&st->it, &st->n, &it);
 	uisound_play(DS_SOUND_ACCEPT);
 	hometoast_say(TOASTART_CAMERA, TOAST_DONE, T(S_IMMICH_SAVED), true);
-	fprintf(stderr, "album: a photo saved to the card\n");   /* never its name: a log is sent to others */
 	return true;
+}
+
+/* Several: each is saved as it comes, beside the page. Its ids are kept, since
+ * a place of the list can be another photo's by then. */
+bool album_imm_save_all(album_state *st)
+{
+	struct album_immich *im = im_of(st);
+	uint8_t (*ids)[16];
+	int n = 0;
+
+	if (!im || im->nsave || st->nsel <= 0 || !(ids = malloc((size_t)st->nsel * sizeof *ids))) {
+		uisound_play(DS_SOUND_DENY);
+		return false;
+	}
+	for (int i = 0; i < st->nlist && n < st->nsel; i++) {
+		const uint8_t *id = st->sel[i] ? cell_id(st, i) : NULL;
+
+		if (id) memcpy(ids[n++], id, 16);
+	}
+	if (!n) { free(ids); uisound_play(DS_SOUND_DENY); return false; }
+	free(im->save);
+	im->save = ids;
+	im->nsave = n;
+	im->saved = im->save_at = 0;
+	uisound_play(DS_SOUND_ACCEPT);
+	hometoast_say(TOASTART_CAMERA, TOAST_PLAIN, T(S_IMMICH_SAVING), true);
+	return true;
+}
+
+static void save_pass(album_state *st)
+{
+	struct album_immich *im = st->im;
+	bool failed = false;
+	char said[160];
+
+	if (!im || !im->nsave) return;
+	if (im->save_at < im->nsave) {
+		int at = -1, k;
+
+		for (int i = 0; i < im->n && at < 0; i++)
+			if (!memcmp(im->p[i].id, im->save[im->save_at], 16)) at = i;
+		/* One that left the server's list meanwhile has nothing to save */
+		k = at < 0 ? 1 : save_one(st, at);
+		if (k == 1) im->saved += at >= 0, im->save_at++;
+		else failed = k < 0 || album_imm_pill(st) != NULL;
+	}
+	if (!failed && im->save_at < im->nsave) return;
+	if (failed) {
+		uisound_play(DS_SOUND_DENY);
+		hometoast_say(TOASTART_CAMERA, TOAST_FAILED, T(S_IMMICH_NOT_SAVED), false);
+	} else {
+		snprintf(said, sizeof said, TN(S_ALBUM_N_SAVED, im->saved), im->saved);
+		hometoast_say(TOASTART_CAMERA, TOAST_DONE, said, true);
+	}
+	im->nsave = 0;
 }
 
 /* ---- the backup's marks --------------------------------------------------------------------- */
