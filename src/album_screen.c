@@ -173,9 +173,8 @@ static int game_at(app *a, int owner, const char *path, const char *part, size_t
 /* A game's name as its shelf shows it, from the part of a file's name that
  * is the game's (the hotkey's shot_game_part, OpenBOR's module): the game's
  * own title when it is on the card, else that part as a title */
-static void game_title(album_state *st, int owner, const char *path, const char *part, size_t plen, char *out, size_t n)
+static void game_title(app *a, int owner, const char *path, const char *part, size_t plen, char *out, size_t n)
 {
-	app *a = st->a;
 	char name[256];
 	const char *in;
 	int k;
@@ -191,6 +190,11 @@ static void game_title(album_state *st, int owner, const char *path, const char 
 	snprintf(name, sizeof name, "%.*s", (int)plen, part);
 	in = folder_in(&a->sys.systems[owner], path);
 	lib_display_title(db_lib(), in ? in : a->sys.systems[owner].folder, "", name, out, n);
+}
+
+void album_game_name(app *a, const alb_item *it, char *out, size_t n)
+{
+	game_title(a, it->owner, it->path, alb_base(it), it->glen, out, n);
 }
 
 /* The game of a cover of the player's own that is in Pictures (src/coverkeep.h) */
@@ -251,7 +255,7 @@ void album_words(album_state *st, const alb_item *it, char *name, size_t nn, cha
 		snprintf(name, nn, "%.*s", (int)(dot ? dot - base : (long)strlen(base)), base);
 		sys = ALB_PICTURES_DIR;
 	} else {
-		game_title(st, it->owner, it->path, base, it->glen, name, nn);
+		game_title(st->a, it->owner, it->path, base, it->glen, name, nn);
 		sys = it->owner >= 0 && it->owner < sys_kept(a) ? a->sys.systems[it->owner].name : SHOT_LAUNCHER_DIR;
 		/* A clip the player named: that, and its game under it */
 		if (it->kind == ALB_CLIP || (it->kind == ALB_VIDEO && !it->lost)) {
@@ -355,7 +359,7 @@ static void albums_build(album_state *st)
 		case ALB_A_DELETED: snprintf(st->al_name[i], sizeof st->al_name[i], "%s", T(S_ALBUM_DELETED)); break;
 		case ALB_A_GAME:
 			if (al->owner < 0) snprintf(st->al_name[i], sizeof st->al_name[i], "%s", al->game);
-			else game_title(st, al->owner, st->it[al->first].path, al->game, strlen(al->game), st->al_name[i], sizeof st->al_name[i]);
+			else game_title(st->a, al->owner, st->it[al->first].path, al->game, strlen(al->game), st->al_name[i], sizeof st->al_name[i]);
 			break;
 		case ALB_A_IMMICH: break;
 		}
@@ -2436,7 +2440,7 @@ static bool album_keys(album_state *st)
 	if (st->picking && (k = several_keys(st))) return k > 0;
 	if (a->in.pressed[IN_BACK]) {
 		uisound_play(DS_SOUND_BACK);
-		if (st->open < 0) return false;
+		if (st->open < 0 || st->alone) return false;
 		if (st->drop) {
 			opened_back(st);
 		} else {
@@ -2561,12 +2565,36 @@ static bool open_asked(album_state *st, const char *path, bool details)
 	return true;
 }
 
-mp4_exit album_page(app *a, alb_section s)
+/* The album that the picture `path` is in, by itself: Only This Game, or its
+ * folder of Pictures. B there leaves. */
+static void open_whole(album_state *st, const char *path)
 {
-	return album_page_on(a, s, NULL, false);
+	int at = -1;
+
+	for (int i = 0; i < st->n && at < 0; i++)
+		if (!strcmp(st->it[i].path, path)) at = i;
+	for (int i = 0; at >= 0 && i < st->nal; i++) {
+		if ((st->al[i].kind != ALB_A_GAME && st->al[i].kind != ALB_A_FOLDER) || !alb_in_album(&st->al[i], &st->it[at])) continue;
+		if (st->section == ALB_PHOTOS) {
+			st->tab = ALBUM_TAB_ALBUMS;
+			st->open = i;
+			list_build(st, 0, 0);
+		} else {
+			open_from(st, i);
+		}
+		st->alone = true;
+		return;
+	}
 }
 
-mp4_exit album_page_on(app *a, alb_section s, const char *path, bool details)
+typedef enum { ON_IT, ON_DETAILS, ON_ALBUM } page_on;
+static mp4_exit page_run(app *a, alb_section s, const char *path, page_on on);
+
+mp4_exit album_page(app *a, alb_section s) { return page_run(a, s, NULL, ON_IT); }
+mp4_exit album_page_on(app *a, alb_section s, const char *path, bool details) { return page_run(a, s, path, details ? ON_DETAILS : ON_IT); }
+mp4_exit album_page_whole(app *a, alb_section s, const char *path) { return page_run(a, s, path, ON_ALBUM); }
+
+static mp4_exit page_run(app *a, alb_section s, const char *path, page_on on)
 {
 	void (*const was_page)(app *, void *) = g_base_page;
 	void *const was_ctx = g_base_ctx;
@@ -2614,7 +2642,9 @@ mp4_exit album_page_on(app *a, alb_section s, const char *path, bool details)
 		if (st->rd && album_read_done(st->rd, 0)) card_in(st);
 		mended_in(st);
 		if (path && !st->rd) {
-			const bool stays = open_asked(st, path, details);
+			const bool stays = on == ON_ALBUM || open_asked(st, path, on == ON_DETAILS);
+
+			if (on == ON_ALBUM) open_whole(st, path);
 
 			path = NULL;
 			if (g_mp4_gone || !a->running) { st->how = MP4_CLOSE; break; }

@@ -116,6 +116,7 @@ typedef struct album_state {
 	mp4_exit how;                 /* how the page was left, for MP4 */
 	/* Play Game, picked in the viewer: the page closes and starts it */
 	int play_shelf, play_game;
+	bool alone;                   /* the album that is open is all the page is for (Search) */
 	bool only_asked;              /* Only This Game, picked in the viewer: the page opens it */
 	/* Use as Cover wrote one: the shelves' cards are made again at the end */
 	bool covers_changed;

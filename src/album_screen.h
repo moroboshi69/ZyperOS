@@ -31,6 +31,10 @@ mp4_exit album_page(app *a, alb_section s);
 /* The same on the capture `path`, at once: it opens, or its Details do, and
  * leaving it is leaving the page. The page alone when it is not there. */
 mp4_exit album_page_on(app *a, alb_section s, const char *path, bool details);
+/* The game of the capture `path`, or the folder of the picture, by itself */
+mp4_exit album_page_whole(app *a, alb_section s, const char *path);
+/* A capture's game as its shelf names it */
+void album_game_name(app *a, const alb_item *it, char *out, size_t n);
 /* A picture the workers made for the page, the viewer or an album's corner
  * (texload_deliver's result): true when it was Album's, taken or freed. The
  * shelf's own pass gives it every result it gets, since a menu over the page

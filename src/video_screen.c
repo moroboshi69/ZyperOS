@@ -1039,14 +1039,6 @@ static void list_y(app *a, mpage *p)
 	if (p->n > 0 && c->item[p->cursor].ep >= 0) video_mark_toggle(track_of(c->item[p->cursor].al, c->item[p->cursor].ep));
 }
 
-/* A list under the tabs of a page it is one of: lower, as a show's */
-static void tabbed_wide(mpage *p, const shelf_frame *sf, const gl_boxes *b)
-{
-	mpage_wide(p, sf, b);
-	p->col.y += DS_MORE_H;
-	p->rows = (b->media.h - DS_MORE_H) / p->row_h;
-}
-
 static mp4_exit list_page(app *a, list_kind kind, const char *query, const video_tabs *tabs)
 {
 	list_ctx c = { .kind = kind, .query = query };
@@ -1070,7 +1062,7 @@ static mp4_exit list_page(app *a, list_kind kind, const char *query, const video
 		p.tabs = tabs->tabs;
 		p.turn = tabs->turn;
 		p.title = private_name(query);
-		p.layout = tabbed_wide;
+		p.layout = mpage_wide_tabs;
 	}
 	if (g_mpage_shot >= 0) p.cursor = g_mpage_shot;
 	g_list = &c;
@@ -1082,48 +1074,36 @@ static mp4_exit list_page(app *a, list_kind kind, const char *query, const video
 
 /* ---- Search ------------------------------------------------------------------------- */
 
-int video_found(const char *query)
+int video_found(const char *query, video_hit *out)
 {
-	list_ctx c = { .kind = VL_SEARCH, .query = query };
-	int n;
+	list_item *it = calloc((size_t)g_mp4.nalbums + (size_t)g_mp4.ntracks + 1, sizeof *it);
+	const int n = it ? fill_found(query, it) : 0;
 
-	list_fill(&c);
-	n = c.n;
-	free(c.item);
+	for (int i = 0; i < n; i++) out[i] = (video_hit){ it[i].al, it[i].ep };
+	free(it);
 	return n;
+}
+
+void video_hit_words(video_hit h, char *name, size_t n, char *end, size_t en)
+{
+	list_item it = { h.al, h.ep };
+	list_ctx c = { .kind = VL_SEARCH, .item = &it, .n = 1 };
+
+	snprintf(name, n, "%s", list_name_of(&c, 0));
+	snprintf(end, en, "%s", list_end_of(&c, 0));
+}
+
+SDL_Texture *video_hit_picture(app *a, video_hit h) { return item_picture(a, (list_item){ h.al, h.ep }, THUMB_PX); }
+
+mp4_exit video_hit_open(app *a, video_hit h)
+{
+	return h.ep < 0 ? video_show_page(a, h.al, false) : video_item_open(a, h.al, h.ep);
 }
 
 mp4_exit video_found_page(app *a, const char *query, const video_tabs *tabs)
 {
 	g_mpage_app = a;
 	return list_page(a, VL_SEARCH, query, tabs);
-}
-
-/* The keyboard, then what it found; B there is the keyboard again with the
- * words still in it, and B on that the Videos page, as the Library's */
-static mp4_exit front_search(app *a)
-{
-	static char query[64];
-	mp4_exit got = MP4_BACK;
-
-	while (got == MP4_BACK && a->running && !want_quit && !g_mp4_gone) {
-		const unsigned gen = g_mp4_gen;
-		kb_result kr = keyboard_search(a, T(S_MP4_SEARCH), query, (int)sizeof query);
-
-		if (kr == KB_POWER) { power_off(a); return MP4_CLOSE; }
-		if (kr != KB_ACCEPT || !query[0]) break;
-		if (g_mp4_gen != gen) return MP4_REBUILT;
-		if (!video_found(query)) {
-			char msg[192];
-
-			uisound_play(DS_SOUND_DENY);
-			snprintf(msg, sizeof msg, T(S_MP4_VID_SEARCH_NONE), private_name(query));
-			result_message(a, T(S_MP4_SEARCH), msg);
-			continue;
-		}
-		got = video_found_page(a, query, NULL);
-	}
-	return got;
 }
 
 /* Group the paths the scanner already knows, a level at a time. Even a
@@ -1307,7 +1287,6 @@ mp4_exit video_destination(app *a, video_dest to)
 	switch (to) {
 	case VD_CONTINUE: return list_page(a, VL_CONTINUE, NULL, NULL);
 	case VD_ADDED: return list_page(a, VL_ADDED, NULL, NULL);
-	case VD_SEARCH: return front_search(a);
 	default: return MP4_BACK;
 	}
 }

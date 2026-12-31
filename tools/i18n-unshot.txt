@@ -369,7 +369,6 @@ mp4.lyr_none_left  # Get Lyrics' run, as Album Art's: it asks LRCLIB, which no s
 mp4.lyr_busy
 mp4.pl_name  # New Playlist's keyboard and what it says of a name it cannot use, and Search's of words that find nothing: after typing, as search.none
 mp4.pl_name_bad
-mp4.search_none
 mp4.lib_title  # drawn inside a heading or the top bar's hint, a line of several strings ("MP4 / Library", "Now Playing / Up Next", "Lyrics · Up Next"), which the check reads whole: music-library, music-upnext and np-cassette draw them
 mp4.up_next
 mp4.lyrics
@@ -386,8 +385,7 @@ mp4.vid_finished  # a pop-up as a film is marked watched, which no shot waits fo
 mp4.vid_failed  # a pop-up when a video does not open, which no shot asks for
 mp4.subs_large  # Size's third word: the shots stand on another size
 mp4.track_n  # the name of a track that says neither its language nor a name, which no track of the stand-in videos is drawn with
-mp4.vid_search_none  # after typing, as mp4.search_none
-mp4.all_search_none  # after typing, as mp4.search_none
+mp4.all_search_none  # after typing
 
 # musiclib: no shot draws it yet
 musiclib.sort_artist

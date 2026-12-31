@@ -97,6 +97,17 @@ def run(tmp, device, only=False, saved_song=False, case=None):
                            'video.' + paths[3]: '76.0', 'video.' + paths[4]: '77.0',
                            'videoseen.' + paths[3]: '9', 'videoseen.' + paths[4]: '10',
                            'book.Audiobooks/Eva Shaw/The Signal House': '75.0\t01 Signal.mp3'}, True)
+    if case == 'search':
+        # A name with a Q for each kind: the keyboard opens on it
+        for name in ('Music/Mira Vale/Evening Mile/02 Quill.mp3', 'Audiobooks/Tim Bay/Quorum/01 One.mp3', 'Videos/Quartz.mp4'):
+            path = card / name
+            path.parent.mkdir(exist_ok=True, parents=True)
+            path.write_bytes(b'fixture')
+        for name in ('Screenshots/ZyperOS/Quest 2026-11-21 08.00.00.png', 'Screenshots/ZyperOS/Quest 2026-11-21 09.00.00.png',
+                     'Screenshots/ZyperOS/Other 2026-11-21 10.00.00.png', 'Pictures/Quay/Boats.png', 'Pictures/Quay/Quilt.png'):
+            path = card / name
+            path.parent.mkdir(exist_ok=True, parents=True)
+            path.write_bytes(png(256, 224))
     if case == 'slideshow':
         for at in ('08', '09'):
             pic = card / f'Screenshots/ZyperOS/MP4 2026-11-21 {at}.00.00.png'
@@ -365,6 +376,45 @@ def run(tmp, device, only=False, saved_song=False, case=None):
                     assert w.press('right')
                 assert w.to('down', 'Files', book) and 'End of Song' not in w.drawn(), w.drawn()
                 step('a', 'Audiobooks / ' + book, 'Dawn')
+                return
+            if case == 'search':
+                every, quest = 'MP4 / Search / All', 'Screenshots/ZyperOS/Quest 2026-11-21 0'
+                step('a', HOME)
+                assert w.to('left', 'Search', HOME) or (w.press('down') and w.to('left', 'Search', HOME)), w.state()
+                step('a', 'Search')
+                # The keyboard opens on Q
+                assert w.press('a') and dw.until(lambda: w.state().get('focus', '').lower() == 'q'), w.state()
+                step('start', every)
+                rows = [w.state()['focus']]
+                for _ in range(6):
+                    assert w.press('down') and dw.until(lambda: w.state()['focus'] != rows[-1]), (rows, w.state())
+                    rows.append(w.state()['focus'])
+                assert sorted(set(rows)) == ['Quartz', 'Quay', 'Quest', 'Quill', 'Quilt', 'Quorum'], rows
+                # A game is its captures alone, and B is what was found
+                assert w.to('down', 'Quest', every)
+                step('a', 'Captures Quest All', quest + '9.00.00.png')
+                step('b', every, 'Quest')
+                assert w.to('down', 'Quay', every)
+                step('a', 'Photos Quay')
+                step('b', every, 'Quay')
+                assert w.to('down', 'Quilt', every)
+                step('a', 'Album Viewer', 'Pictures/Quay/Quilt.png')
+                step('b', every, 'Quilt')
+                assert w.to('down', 'Quill', every)
+                step('a', 'Now Playing')
+                assert dw.until(lambda: len(plays()) == 1) and plays()[0]['path'].endswith('02 Quill.mp3'), plays()
+                step('b', every, 'Quill')
+                step('r1', 'MP4 / Music / Search' if w.at('MP4 / Music') else 'Music / Search', 'Quill')
+                step('r1', 'MP4 / Videos / Search', 'Quartz')
+                step('r1', 'MP4 / Search / Captures', 'Quest')
+                step('r1', 'MP4 / Search / Photos')
+                assert w.to('down', 'Quilt', 'MP4 / Search / Photos')
+                assert w.press('x') and dw.until(lambda: w.state().get('focus') != 'Quilt'), w.state()
+                step('b', 'MP4 / Search / Photos', 'Quilt')
+                step('b', 'Search')
+                # B takes the letter out, and with none goes back
+                assert w.press('b')
+                step('b', HOME, 'Search')
                 return
             if case == 'slideshow':
                 page, show = 'Captures All', 'Album Slideshow'
@@ -864,7 +914,7 @@ if __name__ == '__main__':
         with tempfile.TemporaryDirectory(prefix='mp4h-') as d:
             run(Path(d), 'r36s', case='entry-' + case)
             print('PASS entry', case, flush=True)
-    for case in ['book-break', 'slideshow', 'records', 'artist-queue', 'direct-resume', 'cinema', 'clip-ended', 'film-cancel', 'film-restart', 'pt-BR', 'follow', 'locked', 'missing', 'absent', 'held', 'parent', 'position', 'rules', 'playlist', 'quick', 'clip', 'boot']:
+    for case in ['book-break', 'slideshow', 'search', 'records', 'artist-queue', 'direct-resume', 'cinema', 'clip-ended', 'film-cancel', 'film-restart', 'pt-BR', 'follow', 'locked', 'missing', 'absent', 'held', 'parent', 'position', 'rules', 'playlist', 'quick', 'clip', 'boot']:
         with tempfile.TemporaryDirectory(prefix='mp4h-') as d:
             run(Path(d), 'pixel2', case=case)
             print('PASS', case, flush=True)

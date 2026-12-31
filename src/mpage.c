@@ -436,6 +436,13 @@ void mpage_wide(mpage *p, const shelf_frame *sf, const gl_boxes *b)
 	p->rows = b->media.h / p->row_h;
 }
 
+void mpage_wide_tabs(mpage *p, const shelf_frame *sf, const gl_boxes *b)
+{
+	mpage_wide(p, sf, b);
+	p->col.y += DS_MORE_H;
+	p->rows = (b->media.h - DS_MORE_H) / p->row_h;
+}
+
 /* A clip preview and a live queue resolve their order differently. Only the
  * visible rows ask the thumbnail cache for art. */
 typedef struct {

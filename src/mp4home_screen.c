@@ -5,6 +5,7 @@
 #include "mp4home_screen.h"
 
 #include "album_screen.h"
+#include "found_screen.h"
 #include "capturelast.h"
 #include "mp4browse.h"
 #include "db.h"
@@ -641,7 +642,7 @@ static bool accept(app *a, mpage *p, mp4_exit *how)
 		got = album_page(a, ALB_PHOTOS);
 		break;
 	case MH_SEARCH:
-		got = music_search(a);
+		got = found_search(a, FOUND_ALL);
 		break;
 	case MH_FEATURE:
 		got = play(a, &h->f[h->selected]);

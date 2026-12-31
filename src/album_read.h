@@ -23,6 +23,8 @@ bool album_read_done(album_reader *r, unsigned ms);
 /* What it read, the caller's to free, once it is done; the reader is gone
  * after. False for a card it could not read (no memory): none of either. */
 bool album_read_take(album_reader *r, alb_item **it, int *n, alb_item **del, int *ndel);
+/* Told to stop: it is done soon, with nothing. From any thread. */
+void album_read_stop(album_reader *r);
 /* Left before it was done: told to stop, and waited for */
 void album_read_drop(album_reader *r);
 

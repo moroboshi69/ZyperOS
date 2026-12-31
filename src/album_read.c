@@ -138,9 +138,11 @@ bool album_read_take(album_reader *r, alb_item **it, int *n, alb_item **del, int
 	return ok;
 }
 
+void album_read_stop(album_reader *r) { atomic_store(&r->stop, true); }
+
 void album_read_drop(album_reader *r)
 {
-	atomic_store(&r->stop, true);
+	album_read_stop(r);
 	if (r->t) SDL_WaitThread(r->t, NULL);
 	reader_free(r);
 }

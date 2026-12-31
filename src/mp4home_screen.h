@@ -10,7 +10,7 @@ mp4_exit mp4_home(app *a);
 /* The existing lists own their item numbers. For a clip, picked is its
  * track number, or -1 for Shuffle Clips. changed returns the folder path
  * to restore when a change requires the library to be read again. */
-typedef enum { VD_CONTINUE, VD_ADDED, VD_SEARCH } video_dest;
+typedef enum { VD_CONTINUE, VD_ADDED } video_dest;
 mp4_exit video_destination(app *a, video_dest to);
 mp4_exit video_clips(app *a, int picked);
 mp4_exit video_folders(app *a, char changed[LIB_PATH], bool shot_type);

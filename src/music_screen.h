@@ -7,7 +7,14 @@
 
 /* MP4's music pages (src/music_screen.c, DESIGN.md 11.92) */
 
-mp4_exit music_search(app *a);
+/* Search's songs (src/found_screen.c), by their numbers in the library: the
+ * page of them, and all of them played, from `track` on */
+#include "mp4songs.h"
+#include "video_screen.h"
+/* The songs as they are now: not to be held across a poll */
+const ms_lib *mp4_songs(void);
+mp4_exit music_found_page(app *a, const char *query, const int *tracks, int n, const video_tabs *tabs);
+bool music_tracks_play(app *a, const int *tracks, int n, int track, mp4_exit *how);
 mp4_exit music_play_track(app *a, int track);
 
 /* Album `al`'s page: its cover and its songs, in the order they play */

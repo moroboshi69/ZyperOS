@@ -1350,7 +1350,7 @@ for _name, _args, _files in (
         # ...its cursor on Move Down, under the fold, and X on the playlist itself: Rename and Delete
         ("music-more-list-down", ["--music", "more", "2", "6"], [_FAVS, _ROAD]),
         ("music-playlist-more", ["--music", "playlist-more"], [_ROAD]),
-        ("music-search", ["--music", "search"], None)):
+        ):
     EXTRA.setdefault(_name, ("media", "MP4", _args))
     if _files:
         SHOT_FILES[_name] = _files
@@ -1461,7 +1461,9 @@ for _name, _args, _files, _set in (
         ("video-fill-alone", ["--music", "video-player", "18", "4"], _ALL, _SUBBED),
         ("video-front-search", ["--music", "video-library", "3"], _ALL, _SEEN),
         ("video-found", ["--music", "video-found", "0", "1"], _ALL, _SEEN),
-        ("music-search-both", ["--music", "search", "1"], _ALL, _SEEN),
+        ("music-search-songs", ["--music", "search", "1"], _ALL, _SEEN),
+        ("music-search-all", ["--music", "search"], _ALL, _SEEN),
+        ("music-search-captures", ["--music", "search", "3"], _ALL, _SEEN),
         ("music-search-videos", ["--music", "search", "2"], _ALL, _SEEN)):
     EXTRA.setdefault(_name, ("media", "MP4", _args))
     SHOT_FILES[_name] = _files
@@ -1470,7 +1472,8 @@ for _name, _args, _files, _set in (
 # ...with a clip or a screenshot what was used last, and with nothing used
 # yet on a card with no music (its pictures are _ALBUM_CLIPS' own, below)
 _LAST = {"captures.last_name": "Super Metroid", "captures.last_on": "1"}
-_MP4_CAPTURES = ("mp4-home-clip", "mp4-home-shot", "mp4-home-captures", "mp4-home-photos", "mp4-home-bare")
+_MP4_CAPTURES = ("mp4-home-clip", "mp4-home-shot", "mp4-home-captures", "mp4-home-photos", "mp4-home-bare",
+                 "music-search-all", "music-search-captures")
 for _name, _args, _set in (("mp4-home-clip", ["0", "0"], dict(_LAST, **{"captures.last": "clip"})),
                            ("mp4-home-shot", ["0", "0"], dict(_LAST, **{"captures.last": "shot"})),
                            ("mp4-home-captures", ["0", "3"], {}), ("mp4-home-photos", ["0", "4"], {})):

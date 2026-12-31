@@ -43,7 +43,13 @@ void video_end_words(const char *track, char *out, size_t n);
  * turn (src/mpage.h). How it was left. */
 typedef struct mpage mpage;
 typedef struct { const ds_tabs *tabs; bool (*turn)(mpage *p, int dir); } video_tabs;
-int      video_found(const char *query);
+/* One of them: an album, and its episode, -1 for a show itself */
+typedef struct { int al, ep; } video_hit;
+/* Into `out`, which has room for every album and every file */
+int      video_found(const char *query, video_hit *out);
+void     video_hit_words(video_hit h, char *name, size_t n, char *end, size_t en);
+SDL_Texture *video_hit_picture(app *a, video_hit h);
+mp4_exit video_hit_open(app *a, video_hit h);
 mp4_exit video_found_page(app *a, const char *query, const video_tabs *tabs);
 
 /* The page of show `al`: its episodes, a tab for each of its seasons on L1

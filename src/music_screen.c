@@ -55,6 +55,7 @@
 #include "uisound.h"
 #include "usbdrive_screen.h"
 #include "video_screen.h"
+#include "found_screen.h"
 #include "vidstate.h"
 #include "zyperdraw.h"
 
@@ -2459,119 +2460,56 @@ void music_downloads(app *a)
 	menu_run(a, &(menu_style){ .accent = MENU_ZYPEROS, .fixed_w = menu_std_width(a) }, music_dl_build, music_dl_key, NULL);
 }
 
-/* What Search found of songs and what of videos, a tab each on L1 and R1
- * where it found both */
-static ds_tabs g_found_tabs;
+const ms_lib *mp4_songs(void) { return music(); }
 
-static const char *found_tab(int i) { return T(i ? S_SYSMENU_MP4_VIDEOS : S_MP4_LIB_SONGS); }
-
-static bool found_turn(mpage *p, int dir)
+/* The library's tracks `tracks` as songs, those that are */
+static int *songs_of(const int *tracks, int n, int *out_n)
 {
-	return p->turned = ds_tabs_turn(&g_found_tabs, dir, plat_now_ms());
+	const ms_lib *m = music();
+	int *songs = calloc((size_t)n + 1, sizeof *songs);
+
+	*out_n = 0;
+	for (int i = 0; m && songs && i < n; i++) {
+		const int s = ms_song_at(&g_mp4, m, g_mp4.tracks[tracks[i]].path);
+
+		if (s >= 0) songs[(*out_n)++] = s;
+	}
+	return songs;
 }
 
-/* Both, or the one there is. A tab turned leaves the one page for the other. */
-static mp4_exit found_pages(app *a, album_ctx *s, const char *heading, const char *query, int videos)
+bool music_tracks_play(app *a, const int *tracks, int n, int track, mp4_exit *how)
 {
-	const video_tabs vt = { &g_found_tabs, found_turn };
-	const unsigned gen = g_mp4_gen;
-	mp4_exit got;
-	int at;
+	int k, at = 0;
+	int *songs = songs_of(tracks, n, &k);
+	bool leave = false;
 
-	if (!videos) return songs_page(a, s, heading, 0);
-	if (!s->n) return video_found_page(a, query, NULL);
-	g_found_tabs = (ds_tabs){ .count = 2, .name = found_tab, .ends = true };
-	do {
-		at = g_found_tabs.at;
-		if (at) {
-			got = video_found_page(a, query, &vt);
-		} else {
-			mpage p = songs_list(s, heading, 0);
-
-			p.tabs = &g_found_tabs;
-			p.turn = found_turn;
-			p.title = query;
-			got = mpage_run(a, &p);
-		}
-	} while (got == MP4_BACK && at != g_found_tabs.at && gen == g_mp4_gen);
-	return got;
+	for (int i = 0; songs && i < k; i++)
+		if (music()->songs[songs[i]].track == track) at = i;
+	if (songs && k) leave = play_songs(a, music(), songs, k, at, NULL, NULL, SONG_OPEN, how);
+	free(songs);
+	return leave;
 }
 
-/* Search: a song by its title, its artist or its album, a show, a film or an
- * episode by its name, typed on the keyboard (src/search.h: every word typed,
- * accents and case aside), then what it found, best first: a list of songs
- * that plays, has details and takes a favorite as every list of songs does, and
- * a list of videos. B on a list is the keyboard again with the words still
- * in it; B there is the Library. */
-mp4_exit music_search(app *a)
+mp4_exit music_found_page(app *a, const char *query, const int *tracks, int n, const video_tabs *tabs)
 {
-	static char query[64];
-	const unsigned gen = g_mp4_gen;
 	album_ctx s = { .album = -1, .artist = -1 };
 	char heading[200];
-	mp4_exit got = MP4_BACK;
+	mp4_exit got;
+	mpage p;
+	int k;
 
+	if (!(s.songs = songs_of(tracks, n, &k))) return MP4_BACK;
+	snprintf(s.name, sizeof s.name, "%s", private_name(query));
+	snprintf(s.by, sizeof s.by, "%s", T(S_MP4_SEARCH_KIND));
+	album_set(&s, k);
 	snprintf(heading, sizeof heading, "%s / %s", T(S_SYSMENU_MP4_MUSIC), T(S_MP4_SEARCH));
-	while (got == MP4_BACK && a->running && !want_quit && !g_mp4_gone) {
-		kb_result kr = keyboard_search(a, T(S_MP4_SEARCH), query, (int)sizeof query);
-		const ms_lib *m;
-		sr_item *items, *hits;
-		char (*words)[400], (*titles)[160];
-		int *songs, found = 0, videos, i, n;
-
-		if (kr == KB_POWER) { power_off(a); got = MP4_CLOSE; break; }
-		if (kr != KB_ACCEPT || !query[0]) break;
-		/* The library read again under the keyboard: the Library builds
-		 * itself again */
-		if (g_mp4_gen != gen) { got = MP4_REBUILT; break; }
-		/* The songs as they are now, read after the keyboard and searched
-		 * before anything polls again: the keyboard's loop reads the card's
-		 * index (mp4_poll), which makes the songs anew, so nothing of them
-		 * is held across it. A song is found by its title, or by its
-		 * artist, album and title together: "low tide first" finds First
-		 * Light by Low Tide. */
-		m = music();
-		n = m ? m->nsongs : 0;
-		videos = video_found(query);
-		items = malloc((size_t)(n + 1) * sizeof *items);
-		hits = malloc((size_t)(n + 1) * sizeof *hits);
-		words = malloc((size_t)(n + 1) * sizeof *words);
-		titles = malloc((size_t)(n + 1) * sizeof *titles);
-		songs = calloc((size_t)n + 1, sizeof *songs);
-		if (items && hits && words && titles && songs) {
-			for (i = 0; i < n; i++) {
-				const ms_song *g = &m->songs[m->az[i]];
-
-				snprintf(titles[i], sizeof titles[i], "%s", g->title);
-				snprintf(words[i], sizeof words[i], "%s %s %s", g->artist, g_mp4.albums[g->album].name, g->title);
-				items[i] = (sr_item){ titles[i], words[i], 0, m->az[i] };
-			}
-			found = sr_search(query, items, n, hits, n);
-			for (i = 0; i < found && i < n; i++) songs[i] = hits[i].game;
-		}
-		free(titles);
-		free(words);
-		free(hits);
-		free(items);
-		if (!songs) break;
-		if (!found && !videos) {
-			char msg[192];
-			const bool both = n > 0 && ml_count_kind(&g_mp4, ML_VIDEOS) > 0;
-
-			free(songs);
-			uisound_play(DS_SOUND_DENY);
-			snprintf(msg, sizeof msg, T(both ? S_MP4_ALL_SEARCH_NONE : n > 0 ? S_MP4_SEARCH_NONE : S_MP4_VID_SEARCH_NONE), private_name(query));
-			result_message(a, T(S_MP4_SEARCH), msg);
-			continue;
-		}
-		s.songs = songs;
-		snprintf(s.name, sizeof s.name, "%s", private_name(query));
-		snprintf(s.by, sizeof s.by, "%s", T(S_MP4_SEARCH_KIND));
-		album_set(&s, found < n ? found : n);
-		got = found_pages(a, &s, heading, query, videos);
-		s.songs = NULL;
-		free(songs);
+	p = songs_list(&s, heading, g_mpage_shot >= 0 ? g_mpage_shot : 0);
+	if (tabs) {
+		p.tabs = tabs->tabs;
+		p.turn = tabs->turn;
 	}
+	got = mpage_run(a, &p);
+	free(s.songs);
 	return got;
 }
 
@@ -2728,7 +2666,7 @@ static bool lib_accept(app *a, mpage *p, mp4_exit *how)
 	case LIB_NOW: got = mp4_now_screen(a); break;
 	case LIB_LISTS: got = playlists_page(a); break;
 	case LIB_SONGS: got = all_songs_page(a); break;
-	case LIB_SEARCH: got = c->videos ? video_destination(a, VD_SEARCH) : music_search(a); break;
+	case LIB_SEARCH: got = found_search(a, c->videos ? FOUND_VIDEOS : FOUND_MUSIC); break;
 	case LIB_CONTINUE: got = video_destination(a, VD_CONTINUE); break;
 	case LIB_ADDED: got = video_destination(a, VD_ADDED); break;
 	case LIB_FOLDERS: got = video_folders(a, c->changed, false); break;
@@ -2855,30 +2793,10 @@ void music_shot(app *a, const char *page, int arg, int row)
 		music_album_page(a, 0);
 		mpage_say(text);
 		hometoast_shot(a->r);
-	} else if (!strcmp(page, "search") && m && m->nsongs > 0) {
-		/* What Search found for words typed: the first album's songs */
-		album_ctx s = { .album = -1, .artist = -1 };
-		char heading[200];
-		int i, n = m->albums[0].n;
-
-		if ((s.songs = calloc((size_t)n + 1, sizeof *s.songs))) {
-			for (i = 0; i < n; i++) s.songs[i] = m->order[m->albums[0].first + i];
-			snprintf(s.name, sizeof s.name, "%s", private_name("light"));
-			snprintf(s.by, sizeof s.by, "%s", T(S_MP4_SEARCH_KIND));
-			album_set(&s, n);
-			snprintf(heading, sizeof heading, "%s / %s", T(S_SYSMENU_MP4_MUSIC), T(S_MP4_SEARCH));
-			g_mpage_shot = 0;
-			/* 1: where it found videos too; 2: on their tab */
-			if (arg == 1) found_pages(a, &s, heading, "light", 1);
-			else if (arg == 2) {
-				const video_tabs vt = { &g_found_tabs, found_turn };
-
-				g_found_tabs = (ds_tabs){ .at = 1, .count = 2, .name = found_tab, .ends = true };
-				video_found_page(a, "the", &vt);
-			}
-			else songs_page(a, &s, heading, 0);
-			free(s.songs);
-		}
+	} else if (!strcmp(page, "search")) {
+		/* What Search found for words typed: 0 all of it, 1 to 4 a tab */
+		g_mpage_shot = 0;
+		found_shot(a, "me", (found_tab)arg);
 	}
 	g_mpage_shot = -1;
 }

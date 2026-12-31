@@ -278,8 +278,14 @@ static int slot_for(int side)
 	return best;
 }
 
-static char g_file[LIB_PATH * 2 + 8];   /* mp4thumb_file's, and its number */
-static int  g_file_no;
+/* mp4thumb_file's paths, and the number each is a slot's `al` by */
+static struct { char path[LIB_PATH * 2 + 8]; int no; } g_files[MP4THUMB_KEEP];
+static int g_file_no;
+
+static const char *file_of(int no)
+{
+	return g_files[no % MP4THUMB_KEEP].no == no ? g_files[no % MP4THUMB_KEEP].path : "";
+}
 
 static SDL_Texture *thumb(app *a, int al, int side, th_shape shape, char *text, size_t n)
 {
@@ -303,7 +309,7 @@ static SDL_Texture *thumb(app *a, int al, int side, th_shape shape, char *text, 
 		if (text && n) SDL_strlcpy(text, t->description, n);
 		return t->st == TH_READY ? t->tex : NULL;
 	}
-	if (shape == TH_FILE ? snprintf(path, sizeof path, "%s", g_file) > 0 :
+	if (shape == TH_FILE ? snprintf(path, sizeof path, "%s", file_of(al)) > 0 :
 	    shape == TH_FEATURE || shape == TH_ARTIST ? companion_base(al, shape, path, sizeof path) :
 	    al < 0 ? video_picture(-1 - al, path, sizeof path) : cover_file(al, path, sizeof path)) {
 		if ((k = slot_for(side)) < 0) return NULL;
@@ -378,10 +384,11 @@ SDL_Texture *mp4thumb_whole(app *a, int al, int side)
 
 SDL_Texture *mp4thumb_file(app *a, const char *path, int side)
 {
-	if (strcmp(path, g_file)) {
-		snprintf(g_file, sizeof g_file, "%s", path);
-		g_file_no++;
-	}
+	for (int i = 0; i < MP4THUMB_KEEP; i++)
+		if (g_files[i].no && !strcmp(path, g_files[i].path)) return thumb(a, g_files[i].no, side, TH_FILE, NULL, 0);
+	g_file_no++;
+	g_files[g_file_no % MP4THUMB_KEEP].no = g_file_no;
+	snprintf(g_files[g_file_no % MP4THUMB_KEEP].path, sizeof g_files[0].path, "%s", path);
 	return thumb(a, g_file_no, side, TH_FILE, NULL, 0);
 }
 

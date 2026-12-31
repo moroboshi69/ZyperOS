@@ -126,6 +126,8 @@ void mpage_thumb_mark(SDL_Renderer *r, SDL_Rect box, ui_glyph g, bool focus);
 /* A full-width list's layout: from the page's margins, as many rows as the
  * List view's rows take */
 void mpage_wide(mpage *p, const shelf_frame *sf, const gl_boxes *b);
+/* The same under a page's tabs: lower, as a show's */
+void mpage_wide_tabs(mpage *p, const shelf_frame *sf, const gl_boxes *b);
 
 /* ---- the bottom menu over a page (src/ds/bottom_menu.h, DESIGN.md 11.3) ----------
  *

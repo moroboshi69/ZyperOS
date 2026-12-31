@@ -1229,19 +1229,26 @@ vi = Tìm kiếm
 ko = 검색
 ru = Поиск
 
-[mp4.search_none]
-note = A message when no song matches what was typed in the Library's Search: %s is what was typed
-en = No songs match "%s"
-zh-Hans = 没有与“%s”匹配的歌曲
-es = Ninguna canción coincide con "%s"
-pt-BR = Nenhuma música corresponde a "%s"
-fr = Aucun morceau ne correspond à «\u00a0%s\u00a0»
-de = Kein Titel passt zu „%s“
-ja = 「%s」に一致する曲はありません
-it = Nessun brano corrisponde a "%s"
-vi = Không có bài hát nào khớp "%s"
-ko = "%s"와 일치하는 노래가 없습니다
-ru = Нет песен по запросу «%s»
+[mp4.n_captures]
+note = How many screenshots and clips of a game the card has, after "Game" at a found game's end: "Game · 4 captures"
+en.one = %d capture
+en.other = %d captures
+zh-Hans = 截图录像 %d 个
+es.one = %d captura
+es.other = %d capturas
+pt-BR.one = %d captura
+pt-BR.other = %d capturas
+fr.one = %d capture
+fr.other = %d captures
+de.one = %d Aufnahme
+de.other = %d Aufnahmen
+ja = キャプチャ %d 件
+it.one = %d cattura
+it.other = %d catture
+vi = %d ảnh và clip
+ko = 캡처 %d개
+ru.one = Записей: %d
+ru.other = Записей: %d
 
 [mp4.search_kind]
 note = Under the words typed, beside the songs the Library's Search found, where an album's page names its artist: what the list is. A capital first
@@ -2047,20 +2054,6 @@ it = In corso
 vi = Đang phát
 ko = 재생 중
 ru = Играет
-
-[mp4.vid_search_none]
-note = A message when no show, film or episode matches what was typed in the Videos page's Search: %s is what was typed
-en = No videos match "%s"
-zh-Hans = 没有与“%s”匹配的视频
-es = Ningún video coincide con "%s"
-pt-BR = Nenhum vídeo corresponde a "%s"
-fr = Aucune vidéo ne correspond à «\u00a0%s\u00a0»
-de = Kein Video passt zu „%s“
-ja = 「%s」に一致する動画はありません
-it = Nessun video corrisponde a "%s"
-vi = Không có video nào khớp "%s"
-ko = "%s"와 일치하는 동영상이 없습니다
-ru = Нет видео по запросу «%s»
 
 [mp4.all_search_none]
 note = A message when neither a song nor a video matches what was typed in the Library's Search, on a card with both: %s is what was typed

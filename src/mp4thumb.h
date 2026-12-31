@@ -40,8 +40,8 @@ SDL_Texture *mp4thumb_video(app *a, int track, int w);
 /* A whole poster, book or record. Fit both dimensions inside side, keeping
  * the source ratio. No generated cover: home draws its pixel object. */
 SDL_Texture *mp4thumb_whole(app *a, int al, int side);
-/* One picture or clip by its path, whole, as mp4thumb_whole: the one looked
- * at last, for the home. One path at a time. */
+/* One picture or clip by its path, whole, as mp4thumb_whole: the home's,
+ * and those Search found */
 SDL_Texture *mp4thumb_file(app *a, const char *path, int side);
 #define MP4THUMB_FEATURE_PX 768
 /* Optional local artwork and plain text. The worker loads both from
