@@ -804,6 +804,21 @@ static int fill_continue(list_item *out)
 	return n;
 }
 
+int video_library_has(int *watching, int *added)
+{
+	list_item *row = calloc((size_t)g_mp4.nalbums + (size_t)g_mp4.ntracks + 1, sizeof *row);
+	int track = -1;
+
+	*watching = *added = 0;
+	if (!row) return -1;
+	if ((*added = fill_added(row)) > 0) track = track_of(row[0].al, row[0].ep);
+	if ((*watching = fill_continue(row)) > 0) track = track_of(row[0].al, row[0].ep);
+	for (int i = 0; track < 0 && i < g_mp4.nalbums; i++)
+		if (g_mp4.albums[i].kind == ML_VIDEOS && g_mp4.albums[i].n > 0) track = track_of(i, 0);
+	free(row);
+	return track;
+}
+
 /* What `query` finds, best first (src/search.h): a show or a film by its
  * name, and an episode by its title, or by its show's name, its title and
  * which it is together ("night ferry tide", "night s1 e3") */
@@ -1287,12 +1302,12 @@ mp4_exit video_folders(app *a, char changed[LIB_PATH], bool shot_type)
 	return MP4_BACK;
 }
 
-mp4_exit video_destination(app *a, mh_item item)
+mp4_exit video_destination(app *a, video_dest to)
 {
-	switch (item) {
-	case MH_CONTINUE: return list_page(a, VL_CONTINUE, NULL, NULL);
-	case MH_ADDED: return list_page(a, VL_ADDED, NULL, NULL);
-	case MH_SEARCH: return front_search(a);
+	switch (to) {
+	case VD_CONTINUE: return list_page(a, VL_CONTINUE, NULL, NULL);
+	case VD_ADDED: return list_page(a, VL_ADDED, NULL, NULL);
+	case VD_SEARCH: return front_search(a);
 	default: return MP4_BACK;
 	}
 }
@@ -1305,7 +1320,7 @@ void video_shot(app *a, const char *page, int arg, int row)
 		if (g_mp4.albums[i].show) show = i;
 	g_mpage_app = a;
 	g_mpage_shot = row;
-	if (!strcmp(page, "library")) { g_mpage_shot = arg; mp4_video_library(a, NULL); }
+	if (!strcmp(page, "library")) { g_mpage_shot = arg; mp4_library(a, true); }
 	else if (!strcmp(page, "folders") || !strcmp(page, "folder-type")) {
 		char changed[LIB_PATH] = "";
 		video_folders(a, changed, !strcmp(page, "folder-type"));

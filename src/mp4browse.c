@@ -53,7 +53,7 @@ static void title_of(mpage *p)
 	browser *b = p->ctx;
 	p->videos = cinema(b->kind) || b->kind == MBR_CLIPS;
 	snprintf(p->heading, sizeof p->heading, "MP4 / %s / %s",
-	         T(p->videos ? S_SYSMENU_MP4_VIDEOS : S_SYSMENU_MP4_MUSIC), T(names[b->kind]));
+	         T(cinema(b->kind) ? S_SYSMENU_MP4_VIDEOS : S_SYSMENU_MP4_MUSIC), T(names[b->kind]));
 }
 
 static int count(mpage *p)
@@ -1077,18 +1077,14 @@ static bool details(app *a, mpage *p, mp4_exit *how)
 static bool library(app *a, mpage *p, mp4_exit *how)
 {
 	browser *b = p->ctx;
-	mb_kind target = MBR_COUNT; /* Back, unless the user chose a tab. */
-	const mp4_exit got = mp4_library_tab(a, b->kind, &target);
+	const mp4_exit got = mp4_library(a, cinema(b->kind));
 	if (got == MP4_REBUILT || p->gen != g_mp4_gen) {
-		/* A folder change can replace all IDs while the library stays
-		 * open. Carry only a subsequent explicit choice into a new view. */
-		b->reopen = target;
+		/* A folder change replaces every ID: the same tab, opened anew */
+		b->reopen = b->kind;
 		*how = got == MP4_CLOSE ? MP4_CLOSE : MP4_REBUILT;
 		return true;
 	}
-	if (mpage_after(a, got, how)) return true;
-	if (target != MBR_COUNT && target != b->kind) select_tab(p, target);
-	return false;
+	return mpage_after(a, got, how);
 }
 
 static bool secondary(app *a, mpage *p, mp4_exit *how)
@@ -1152,6 +1148,25 @@ void mp4_film_shot(app *a, int row)
 	}
 }
 
+/* The tab to open after the card's folders were read again: the same one, or
+ * another of its section where it has nothing now. MBR_COUNT for none. */
+static mb_kind still_there(mb_kind kind)
+{
+	bool has[MBR_COUNT] = {0};
+	for (int i = 0; i < g_mp4.nalbums; i++) {
+		const ml_album *al = &g_mp4.albums[i];
+		if (!al->n || al->book) continue;
+		if (al->kind == ML_MUSIC) has[MBR_ALBUMS] = has[MBR_ARTISTS] = true;
+		else has[al->clip ? MBR_CLIPS : al->show ? MBR_SHOWS : MBR_FILMS] = true;
+	}
+	has[MBR_ALL] = has[MBR_SHOWS] || has[MBR_FILMS];
+	if (has[kind]) return kind;
+	const int base = cinema(kind) ? MBR_ALL : MBR_ALBUMS;
+	for (int i = base; i < base + 3; i++)
+		if (has[i]) return (mb_kind)i;
+	return MBR_COUNT;
+}
+
 mp4_exit mp4_browser(app *a, mb_kind initial)
 {
 	for (;;) {
@@ -1173,6 +1188,7 @@ mp4_exit mp4_browser(app *a, mb_kind initial)
 		mp4_exit how = mpage_run(a, &p);
 		free(b.ids);
 		if (how != MP4_REBUILT || b.reopen == MBR_COUNT || !a->running || want_quit) return how;
-		initial = b.reopen;
+		initial = still_there(b.reopen);
+		if (initial == MBR_COUNT) return how;
 	}
 }

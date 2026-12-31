@@ -9,9 +9,13 @@
  * Playback and the queue stay with the existing players. */
 typedef enum { MBR_ALBUMS, MBR_ARTISTS, MBR_CLIPS, MBR_ALL, MBR_SHOWS, MBR_FILMS, MBR_COUNT } mb_kind;
 mp4_exit mp4_browser(app *a, mb_kind initial);
-/* A library choice changes the current tab without nesting another browser. */
-mp4_exit mp4_library_tab(app *a, mb_kind current, mb_kind *target);
-mp4_exit mp4_video_library(app *a, mb_kind *target);
+/* The library under the covers of Music or Videos. MP4_REBUILT: a folder's
+ * type changed while it was up, and its tabs are to be read again. */
+mp4_exit mp4_library(app *a, bool videos);
+mp4_exit mp4_library_page(app *a, bool videos, char changed[LIB_PATH], int *cursor);
+/* What its rows say: how many are started, how many are in Recently Added, and
+ * the video beside them, a track's number (-1 none) */
+int video_library_has(int *watching, int *added);
 void mb_text_line(SDL_Renderer *r, TTF_Font *font, const char *s, int x, int cy, int width, SDL_Color ink,
                   unsigned phase, uint32_t *wait);
 void mb_backdrop(SDL_Renderer *r, SDL_Texture *pic, int bottom, float opacity);

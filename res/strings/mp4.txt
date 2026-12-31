@@ -583,27 +583,6 @@ ko = 앨범 %d장
 ru.one = Альбомов: %d
 ru.other = Альбомов: %d
 
-[mp4.n_artists]
-note = A count under the Library's picture: how many artists. %d is the number
-en.one = %d artist
-en.other = %d artists
-zh-Hans = %d 位艺人
-es.one = %d artista
-es.other = %d artistas
-pt-BR.one = %d artista
-pt-BR.other = %d artistas
-fr.one = %d artiste
-fr.other = %d artistes
-de.one = %d Künstler
-de.other = %d Künstler
-ja = アーティスト %d 組
-it.one = %d artista
-it.other = %d artisti
-vi = %d nghệ sĩ
-ko = 아티스트 %d명
-ru.one = Исполнителей: %d
-ru.other = Исполнителей: %d
-
 [mp4.len_min]
 note = How long an album or a list plays, under its cover: minutes. %d is the number; keep it short
 en = %d min
@@ -1425,48 +1404,6 @@ vi = Phim lẻ
 ko = 영화
 ru = Фильмы
 
-[mp4.n_shows]
-note = A count beside the Videos page's picture: how many series. %d is the number
-en.one = %d show
-en.other = %d shows
-zh-Hans = %d 部剧集
-es.one = %d serie
-es.other = %d series
-pt-BR.one = %d série
-pt-BR.other = %d séries
-fr.one = %d série
-fr.other = %d séries
-de.one = %d Serie
-de.other = %d Serien
-ja = シリーズ %d 本
-it.one = %d serie
-it.other = %d serie
-vi = %d phim bộ
-ko = 시리즈 %d편
-ru.one = Сериалов: %d
-ru.other = Сериалов: %d
-
-[mp4.n_films]
-note = A count beside the Videos page's picture: how many films. %d is the number
-en.one = %d film
-en.other = %d films
-zh-Hans = %d 部电影
-es.one = %d película
-es.other = %d películas
-pt-BR.one = %d filme
-pt-BR.other = %d filmes
-fr.one = %d film
-fr.other = %d films
-de.one = %d Film
-de.other = %d Filme
-ja = 映画 %d 本
-it.one = %d film
-it.other = %d film
-vi = %d phim lẻ
-ko = 영화 %d편
-ru.one = Фильмов: %d
-ru.other = Фильмов: %d
-
 [mp4.vid_none]
 note = Continue Watching with nothing in it: the first line
 en = Nothing started
@@ -1508,27 +1445,6 @@ it = mancano %s
 vi = còn %s
 ko = %s 남음
 ru = ещё %s
-
-[mp4.and_more]
-note = After what is said of the first video of Continue Watching: how many others there are. %d is the number
-en.one = and %d more
-en.other = and %d more
-zh-Hans = 另有 %d 个
-es.one = y %d más
-es.other = y %d más
-pt-BR.one = e mais %d
-pt-BR.other = e mais %d
-fr.one = et %d autre
-fr.other = et %d autres
-de.one = und %d weiteres
-de.other = und %d weitere
-ja = ほか %d 本
-it.one = e %d altro
-it.other = e altri %d
-vi = và %d video khác
-ko = 외 %d개
-ru.one = и ещё %d
-ru.other = и ещё %d
 
 [mp4.vid_big]
 note = At a video's row's end: this handheld is not fast enough to play it well. Keep it short
@@ -2104,20 +2020,6 @@ vi = Đang phát
 ko = 재생 중
 ru = Играет
 
-[mp4.vid_search]
-note = The Videos page, Search: what it looks through, a short line under its name
-en = Shows, films, episodes, clips and artists
-zh-Hans = 剧集、电影、单集、音乐视频和艺人
-es = Series, películas, episodios, videoclips y artistas
-pt-BR = Séries, filmes, episódios, clipes e artistas
-fr = Séries, films, épisodes, clips et artistes
-de = Serien, Filme, Folgen, Clips und Künstler
-ja = シリーズ、映画、エピソード、クリップ、アーティスト
-it = Serie, film, episodi, videoclip e artisti
-vi = Phim bộ, phim lẻ, tập phim, clip và nghệ sĩ
-ko = 시리즈, 영화, 에피소드, 뮤직비디오, 아티스트
-ru = Сериалы, фильмы, серии, клипы и исполнители
-
 [mp4.vid_search_none]
 note = A message when no show, film or episode matches what was typed in the Videos page's Search: %s is what was typed
 en = No videos match "%s"
@@ -2243,20 +2145,6 @@ it = Impossibile salvare il tipo di cartella.
 vi = Không thể lưu loại thư mục.
 ko = 폴더 유형을 저장할 수 없습니다.
 ru = Не удалось сохранить тип папки.
-
-[mp4.chapters]
-note = X on the audiobook at MP4 home opens its chapters.
-en = Chapters
-zh-Hans = 章节
-es = Capítulos
-pt-BR = Capítulos
-fr = Chapitres
-de = Kapitel
-ja = チャプター
-it = Capitoli
-vi = Chương
-ko = 챕터
-ru = Главы
 
 [mp4.hint_help]
 note = The word by MENU on the media app's bottom line: its menu, where this part's Help is. As short as it can be

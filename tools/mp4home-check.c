@@ -7,9 +7,6 @@
 int main(void)
 {
 	const mh_item all[] = { MH_FEATURE, MH_MUSIC, MH_VIDEO, MH_BOOKS, MH_SEARCH };
-	const mh_item only[] = { MH_FEATURE, MH_VIDEO, MH_SHOWS, MH_FILMS, MH_SEARCH };
-	const mh_item video[] = { MH_MIX, MH_CONTINUE, MH_CLIPS, MH_SHOWS, MH_FILMS, MH_FOLDERS };
-	const mh_item sparse[] = { MH_CONTINUE, MH_SHOWS, MH_FOLDERS };
 	const mh_item home[] = { MH_FEATURE, MH_MUSIC, MH_VIDEO, MH_BOOKS, MH_CAPTURES, MH_PHOTOS, MH_SEARCH };
 	const mh_item bare[] = { MH_CAPTURES, MH_PHOTOS, MH_SEARCH };
 	muq q = { 0 };
@@ -41,14 +38,6 @@ int main(void)
 	assert(mh_step(all, 5, 2, 0, -1, false, MH_VIDEO) == 0);
 	assert(mh_step(all, 5, 4, 1, 0, true, MH_VIDEO) == 4);
 	assert(mh_step(all, 5, 4, 1, 0, false, MH_VIDEO) == 1);
-	assert(mh_step(only, 5, 0, 0, 1, false, MH_VIDEO) == 1);
-	assert(mh_step(video, 6, 0, 0, 1, false, MH_VIDEO) == 2);
-	assert(mh_step(video, 6, 1, 0, 1, false, MH_VIDEO) == 3);
-	assert(mh_step(video, 6, 3, 0, -1, false, MH_VIDEO) == 1);
-	assert(mh_step(video, 6, 2, -1, 0, false, MH_VIDEO) == 5);
-	assert(mh_step(sparse, 3, 0, 0, 1, false, MH_VIDEO) == 1);
-	assert(mh_step(sparse, 3, 2, 0, -1, false, MH_VIDEO) == 0);
-	assert(mh_step(sparse, 1, 0, 1, 0, false, MH_VIDEO) == 0);
 	/* Down goes to the section of what is on top, a capture's too */
 	assert(mh_step(home, 7, 0, 0, 1, false, MH_CAPTURES) == 4);
 	assert(mh_step(home, 7, 6, 1, 0, false, MH_CAPTURES) == 1);

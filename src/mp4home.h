@@ -15,7 +15,7 @@ static inline void mh_slide(tween *motion, int from, int to, unsigned ms, unsign
 }
 
 /* Each page keeps a compact array of the destinations present on this card.
- * The first row contains the feature or the available video shortcuts. A home
+ * The first row is the feature. A home
  * with nothing used yet has the sections alone. */
 typedef enum {
 	MH_FEATURE,
@@ -25,13 +25,6 @@ typedef enum {
 	MH_CAPTURES,
 	MH_PHOTOS,
 	MH_SEARCH,
-	MH_MIX,
-	MH_CONTINUE,
-	MH_CLIPS,
-	MH_SHOWS,
-	MH_FILMS,
-	MH_FOLDERS,
-	MH_ADDED,
 	MH_COUNT
 } mh_item;
 
@@ -63,8 +56,7 @@ static inline void mh_widths(int *widths, const int *need, int count, int availa
 
 static inline int mh_first_row(const mh_item *items, int n)
 {
-	if (n > 1 && items[0] == MH_MIX && items[1] == MH_CONTINUE) return 2;
-	return n > 0 && (items[0] == MH_FEATURE || items[0] == MH_MIX || items[0] == MH_CONTINUE);
+	return n > 0 && items[0] == MH_FEATURE;
 }
 
 static inline int mh_step(const mh_item *items, int n, int at, int dx, int dy, bool held, mh_item kind)
@@ -76,9 +68,7 @@ static inline int mh_step(const mh_item *items, int n, int at, int dx, int dy, b
 	if (n < 2 || at < 0 || at >= n) return at;
 	if (dy) {
 		if (held || !split || split == n) return at;
-		if (first) return split == 2 && items[at] != MH_CLIPS ? 1 : 0;
-		if (items[at] == MH_CONTINUE) kind = MH_SHOWS;
-		if (items[at] == MH_MIX) kind = MH_CLIPS;
+		if (first) return 0;
 		for (i = split; i < n; i++)
 			if (items[i] == kind) return i;
 		return split;
