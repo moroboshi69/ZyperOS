@@ -1,0 +1,47 @@
+Fetch, by Tarik Caramanico
+For the Super Nintendo
+
+License: GNU General Public License 3.0
+Page: https://github.com/tarikbc/ZyperOS/tree/main/games/fetch
+Source of this version: https://github.com/tarikbc/ZyperOS/tree/main/games/fetch
+
+Its song is "Bop It Like You Mean It" by Sean B. Moore (moroboshi69), CC BY 4.0, https://opengameart.org/content/bop-it-like-you-mean-it, converted to the console's sound format at 24 kHz and played softer at night.
+Made with PVSnesLib by alekmaul, https://github.com/alekmaul/pvsneslib (MIT, with parts under zlib).
+
+The whole license text is on this card, in Licenses/Free Games/Fetch.txt.
+
+------------------------------------------------------------------------
+GNU General Public License, version 3
+
+@include LICENSE
+
+------------------------------------------------------------------------
+Creative Commons Attribution 4.0
+https://creativecommons.org/licenses/by/4.0/
+
+@include LICENSES/CC-BY-4.0.txt
+
+------------------------------------------------------------------------
+MIT License: PVSnesLib
+
+MIT License
+
+Copyright (c) 2012-2026 alekmaul
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

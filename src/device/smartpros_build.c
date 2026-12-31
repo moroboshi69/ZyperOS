@@ -17,7 +17,11 @@
  * ports.config is the system's part), portkeys on its DRM display, the
  * Pixel 2's (tools/pkdev_smartpros.c), and your PICO-8's Shader and
  * Border's library (p8fx.so), which draws with GL ES through SDL as on the
- * Pixel 2, whose KMS, GBM and GLES path this one shares. */
+ * Pixel 2, whose KMS, GBM and GLES path this one shares.
+ * And Share Screen's senders with the capture they show, which also records
+ * the whole screen: src/zycap/ reads its DRM display, and as its driver has no
+ * cursor window the sign is on a free overlay plane (src/recplane.c). Not
+ * tried on a unit yet. */
 #include "build.h"
 
 const dev_build device_build_smartpros = {
@@ -32,8 +36,9 @@ const dev_build device_build_smartpros = {
 	.part_root_a = 2,
 	.part_root_b = 4,
 	.part_games = 5,
-	.helpers = DEV_HELPER_PORTKEYS | DEV_HELPER_ZYHOME | DEV_HELPER_UPDATE | DEV_HELPER_P2D | DEV_HELPER_PORTS |
-	           DEV_HELPER_BTPLAYER | DEV_HELPER_BTALSA | DEV_HELPER_SPPAD | DEV_HELPER_P8FX,
+	.helpers = DEV_HELPER_PORTKEYS | DEV_HELPER_ZYHOME | DEV_HELPER_UPDATE | DEV_HELPER_TESTS | DEV_HELPER_P2D | DEV_HELPER_PORTS |
+	           DEV_HELPER_BTPLAYER | DEV_HELPER_BTALSA | DEV_HELPER_SPPAD | DEV_HELPER_P8FX |
+	           DEV_HELPER_ZYCAP | DEV_HELPER_ZYSTREAM | DEV_SHARE_TV | DEV_HELPER_APPS | DEV_HELPER_STORE,
 	/* sppad's gain for each direction, on its socket (tools/sppad.h) */
 	.sticks = "sppad",
 	/* Its 720x1280 panel, turned: Diatom's surface is 1280x720, as the

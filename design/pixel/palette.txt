@@ -18,5 +18,56 @@ b         #C9B48A kraft: card, a clipboard's board, wood
 B         #9C8455 wood's shade: bark
 y         #D4A017 gold: first place, the Pack Leader's crown
 Y         #A87C0E gold's shade
+@         #5B8FD6 blue: water (the world's sea, and nothing else yet)
+&         #3C66A8 blue's shade
 X         text    one-color art: drawn in the text's own color
 x         text55  one-color art's shaded edge: the text's color at 55%
+o         #E8772E orange: a fox, a beak, a flame
+O         #B4541C orange's shade
+r         #E2423A red: a ball, a cap, a flower
+R         #A82C2A red's shade
+u         #4C8EE0 blue: a ribbon, a screen's light
+U         #2F5FA8 blue's shade
+n         #8A5A3A brown: fur, a nest
+N         #5E3B26 brown's shade
+
+# Color drawings (color/): each has its own dark outline, a tint of its body
+0         #8F8D84 grey
+1         #C9C7BC a light grey
+2         #3A3D40 a dark grey
+3         #DCFF7A a light lime
+4         #8FB82A lime
+5         #F2D27A yellow
+6         #D9A63E yellow
+7         #3F5212 a dark lime
+8         #5F8A12 a dark lime
+9         #7A5208 a dark yellow
+A         #C9891C orange
+C         #FFF1A8 a light yellow
+D         #F2C43C yellow
+E         #3A2E08 a dark yellow
+F         #E2FF8A a light lime
+G         #4A1D14 a dark red
+H         #E0523C red
+I         #FF9A82 a light red
+J         #A83222 red
+K         #A0643C orange
+M         #7A4A2C orange
+P         #26330A a near-black lime
+Q         #D8432C red
+S         #FFFFFF a light grey
+T         #5A3D05 a dark yellow
+V         #142A52 a dark blue
+Z         #8CC0FF a light blue
+a         #3F86EA blue
+c         #2458A8 blue
+e         #F08A2C orange
+f         #4A3205 a dark yellow
+h         #26220F a near-black yellow
+i         #2B3560 a dark blue
+j         #46549A blue
+m         #8A5A06 a dark yellow
+q         #D9A878 light wood: a painter's palette
+v         #F0CDA4 its lit edge
+z         #4A6D0E a switch's track under the cursor, its shaded edge
++         #6F6D66 a switch's track, off: its shaded edge

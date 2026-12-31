@@ -26,14 +26,18 @@ import importlib.machinery
 import importlib.util
 import os
 import shutil
+import sqlite3
 import subprocess
 import sys
 import tempfile
+from contextlib import closing
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tools'))
 import deskwalk as dw  # noqa: E402
+
+import scratch
 
 fails = []
 
@@ -72,11 +76,11 @@ def launch_sh(tmp):
         if src.name == 'launch.sh':
             for pat in ('/mnt/SDCARD2', '/proc/mounts', '/tmp/'):
                 check(pat in text, f'launch.sh has {pat}')
-        return (text.replace('/tmp/', f'{d}/tmp/').replace('/mnt/SDCARD2', str(card2))
+        return (text.replace('/tmp/', f'{d}/tmp/').replace('/sys/', f'{d}/sys/').replace('/mnt/SDCARD2', str(card2))
                 .replace('/mnt/SDCARD', str(card)).replace('/proc/mounts', str(d / 'mounts'))
                 .replace('/usr/share/zyperos/card', str(d / 'seed')).replace('/dev/kmsg', str(d / 'kmsg')))
 
-    def run(script, folder, is_mounted):
+    def run(script, folder, is_mounted, keep_mp4=False):
         """What the script saw of the two, or None when it never ran"""
         shutil.rmtree(d, ignore_errors=True)
         for p in (zy, bin_, d / 'tmp', card2, card / '.userdata/r36s', ports / 'PortMaster'):
@@ -94,7 +98,7 @@ def launch_sh(tmp):
         put(zy / 'portkeys', '#!/bin/sh\ntrap "exit 0" TERM\nwhile :; do sleep 0.05; done\n', True)
         fields = [str(ports / script), '', 'PRT', 'stretch']
         if folder:
-            fields += ['', str(card2 / folder)]
+            fields += ['mp4' if keep_mp4 else '', str(card2 / folder)]
         put(d / 'request', '\t'.join(fields) + '\n')
         put(zy / 'zyperos.elf', f'''#!/bin/sh
 case $1 in -*) exit 0 ;; esac
@@ -119,6 +123,8 @@ exit 0
     got = run('PortMaster.sh', 'roms/ports', True)
     check(got == f'{want}|{want}', f'HM_PORTS_DIR and HM_SCRIPTS_DIR are that folder ({got})')
     check(Path(want).is_dir(), 'and it is made on a card that has none')
+    got = run('PortMaster.sh', 'roms/ports', True, keep_mp4=True)
+    check(got == f'{want}|{want}', f'MP4 in field five: both PortMaster folders still use TF2 ({got})')
     got = run('PortMaster.sh', 'roms/ports', False)
     check(got == 'none|none', f'no card mounted: the system card\'s, as it always was ({got})')
     check(not (card2 / 'roms').exists(), 'and nothing made under the empty mount')
@@ -133,6 +139,7 @@ exit 0
 ASK = 'A second card is in TF2'
 ROW = 'Use for PortMaster'
 ON = 'Install Ports On'
+PM_KEY = 'card2pm.1A2B-3C4D'     # src/card2.c, pm_key: the card's serial
 
 
 def mounted(mount):
@@ -142,6 +149,11 @@ def mounted(mount):
 
 def drawn(w, text):
     return dw.until(lambda: any(text in d for d in w.drawn()), 15)
+
+
+def drawn_afresh(w, text):
+    """`text`, the whole string, drawn since the last w.afresh()"""
+    return dw.until(lambda: text in w.drawn_afresh(), 15)
 
 
 def go_home(w):
@@ -188,11 +200,14 @@ def launcher(tmp):
     request = flags / 'zyperos_port'
     procs = []
 
-    def start(name):
+    def start(name, shared=False):
         sock = Path(tempfile.gettempdir()) / f'zypm-{os.getpid()}-{name}.sock'
         sock.unlink(missing_ok=True)
         log = tmp / f'{name}.log'
-        p = subprocess.Popen([str(binary), '--device', 'r36s'], env=dict(env, ZYPEROS_DESK_SOCK=str(sock)),
+        launch_env = dict(env, ZYPEROS_DESK_SOCK=str(sock))
+        if shared:
+            launch_env['ZYPEROS_MIX_PCM'] = '1'
+        p = subprocess.Popen([str(binary), '--device', 'r36s'], env=launch_env,
                              stdout=open(log, 'w'), stderr=subprocess.STDOUT)
         procs.append((p, sock))
         return dw.Walk(sock, p, log)
@@ -203,6 +218,18 @@ def launcher(tmp):
             p.kill()
         p.wait()
         sock.unlink(missing_ok=True)
+
+    def answer(is_on):
+        """The answer the row keeps for this card, `is_on` ("1" the second
+        card, "0" the system card). The page draws "System Card" in its Card
+        row too, so the row's own words do not say it."""
+        def kept():
+            try:
+                with closing(sqlite3.connect(f'file:{card / "userdata/zyperos.db"}?mode=ro', uri=True)) as db:
+                    return db.execute('SELECT value FROM settings WHERE key=?', (PM_KEY,)).fetchone()
+            except sqlite3.Error:
+                return None
+        return dw.until(lambda: kept() == (is_on,), 15)
 
     def asked(w):
         """A on PortMaster: the request's fields"""
@@ -220,12 +247,7 @@ def launcher(tmp):
         print('the launcher, Storage\'s Second Card tab:')
         w = start('one')
         check(w.up() and dw.until(lambda: w.at(ASK), 20) and w.step('a', 'systems'), 'its games added')
-        ok = w.step('menu', None) and dw.until(lambda: w.state().get('screen', '') != '')
-        for _ in range(8):
-            if not ok or w.at('System'):
-                break
-            w.step('r1', None)
-        check(ok and w.to('down', 'Storage', 'System', most=24) and w.step('a', 'System Card') and
+        check(w.leaves('menu') and w.tab('System') and w.to('down', 'Storage', 'System', most=24) and w.step('a', 'System Card') and
               w.step('r1', 'Second Card', 'Use for Games'), 'on it')
         check(w.step('down', 'Second Card', ROW), f'{ROW}, under Use for Games')
         check(drawn(w, 'PortMaster installs ports on the system card.'), 'Off at first, and it says so')
@@ -234,28 +256,36 @@ def launcher(tmp):
               drawn(w, 'PortMaster installs ports on this card'), 'A: On')
 
         print('PortMaster\'s details page:')
-        check(to_portmaster(w) and w.step('x', 'PortMaster'), 'X on its entry')
-        check(w.to('down', ON, most=24) and drawn(w, 'Second Card'), f'{ON}, Second Card: the same answer')
+        # Storage's tabs drew "Second Card" before this page: waited for
+        # from the step that brings it on
+        check(to_portmaster(w) and w.afresh() and w.step('x', 'PortMaster'), 'X on its entry')
+        check(w.to('down', ON, most=24) and drawn_afresh(w, 'Second Card'), f'{ON}, Second Card: the same answer')
         w.press('a')
-        check(drawn(w, 'System Card'), 'A: System Card')
+        check(answer('0'), 'A: System Card')
+        w.afresh()
         w.press('right')
-        check(drawn(w, 'Second Card'), 'Right: Second Card again')
+        check(answer('1') and drawn_afresh(w, 'Second Card'), 'Right: Second Card again')
         check(w.step('b', 'games', 'PortMaster'), 'back on the shelf')
         got = asked(w)
         check(len(got) == 6 and got[0].endswith('/PortMaster.sh') and got[4] == '' and got[5] == str(ports),
               f'A on PortMaster: the request has the second card\'s Ports folder ({got[1:]})')
+
+        w = start('mix', shared=True)
+        check(w.up('systems') and to_portmaster(w), 'PortMaster with the shared output')
+        got = asked(w)
+        check(got[4:] == ['mp4', str(ports)], f'MP4 and the selected TF2 folder travel together ({got[4:]})')
 
         print('the system card chosen:')
         w = start('two')
         check(w.up('systems') and to_portmaster(w) and w.step('x', 'PortMaster') and w.to('down', ON, most=24),
               f'{ON} again')
         w.press('a')
-        check(drawn(w, 'System Card') and w.step('b', 'games', 'PortMaster'), 'A: System Card')
+        check(answer('0') and w.step('b', 'games', 'PortMaster'), 'A: System Card')
         got = asked(w)
         check(len(got) == 4, f'the request has no folder ({got[1:]})')
 
         print('the second card chosen, and out:')
-        subprocess.run([str(binary), '--set', 'card2pm.1A2B-3C4D=1'], env=env, check=True, stdout=subprocess.DEVNULL)
+        subprocess.run([str(binary), '--set', f'{PM_KEY}=1'], env=env, check=True, stdout=subprocess.DEVNULL)
         dw.write_whole(state, 'seq 2\nstate absent\nslot TF2\n')
         w = start('three')
         check(w.up('systems') and to_portmaster(w) and w.step('x', 'PortMaster'), 'PortMaster\'s details page')
@@ -272,7 +302,7 @@ def launcher(tmp):
 
 
 def main():
-    tmp = Path(tempfile.mkdtemp(prefix='zyperos-pmcard-')).resolve()
+    tmp = Path(scratch.folder('zyperos-pmcard-')).resolve()
     try:
         launch_sh(tmp)
         launcher(tmp)

@@ -10,7 +10,10 @@
 #include "app.h"
 #include "aout_route.h"
 #include "card2_shelf.h"
+#include "clock.h"
+#include "codepage.h"
 #include "confirmq.h"
+#include "device.h"
 #include "device/profile.h"
 #include "dsbios.h"
 #include "favorites.h"
@@ -21,16 +24,21 @@
 #include "loadstate.h"
 #include "panel.h"
 #include "platform.h"
+#include "posename.h"
+#include "private.h"
 #include "rafetch.h"
+#include "raplaying.h"
 #include "shelfbuild.h"
 #include "stats.h"
 #include "sync_screen.h"
 #include "syncd.h"
 #include "syncpair.h"
+#include "syncstart.h"
 #include "sysmenu_screen.h"
 #include "theme.h"
 #include "ui.h"
 #include "uisound.h"
+#include "wdog.h"
 #include "wifi.h"
 #include "zyperdraw.h"
 
@@ -51,18 +59,22 @@ void sync_shot_set(const char *kind)
 
 void sync_start(app *a)
 {
-	const char *names[96], *cores[96];
-	char corebuf[96][96];
+	const char *names[LIB_SHELF_FOLDERS], *cores[LIB_SHELF_FOLDERS], *f;
+	static char corebuf[LIB_SHELF_FOLDERS][96];
 	int i, n = 0;
 
-	for (i = 0; i < a->sys.count && n < 96; i++) {
+	for (i = 0; i < a->sys.count; i++) {
 		const system_cfg *s = &a->sys.systems[i];
 
 		if (!s->folder[0] || !s->core[0]) continue;
-		names[n] = s->folder;
-		snprintf(corebuf[n], sizeof corebuf[n], "%s", s->cores[0] ? s->cores : s->core);
-		cores[n] = corebuf[n];
-		n++;
+		/* A game's save folder is its own folder's, one of several on some
+		 * shelves (src/library.h) */
+		for (int k = 0; n < LIB_SHELF_FOLDERS && (f = lib_shelf_folder(s->home, s->folder, k, NULL)); k++) {
+			names[n] = f;
+			snprintf(corebuf[n], sizeof corebuf[n], "%s", s->cores[0] ? s->cores : s->core);
+			cores[n] = corebuf[n];
+			n++;
+		}
 	}
 	syncd_init(link_self_name(), plat_system_has("syncthing"), names, cores, n);
 	syncd_set_model(plat_profile() ? plat_profile()->id : "");
@@ -89,6 +101,7 @@ static void apply(app *a, unsigned changed)
 		boot_theme_changed();
 		sort_load(a);
 		view_load(a);
+		saver_load();
 		theme_changed(a);
 	}
 	if (changed & (1u << SG_SOUND)) {
@@ -101,7 +114,10 @@ static void apply(app *a, unsigned changed)
 		db_get_str(db_dev(), "clock", v, sizeof v, "12h");
 		g_clock24 = !strcmp(v, "24h");
 	}
-	if (changed & (1u << SG_PRIVATE)) ra_creds_load();
+	if (changed & (1u << SG_PRIVATE)) {
+		ra_creds_load();
+		ra_playing_load();
+	}
 	redraw_now();
 }
 
@@ -117,7 +133,7 @@ void sync_tick(app *a, bool home)
 	if (!syncd_engine() || g_shot_kind) return;
 	/* On the shelf's own pass no game runs, however the last one ended */
 	if (home) syncd_game_over();
-	battery_now(&pct, &charging);
+	if (!battery_now(&pct, &charging)) pct = -1;   /* no reading is not 0% */
 	f.radio = g_radio = plat_has_wifi();
 	f.network = g_network = net_internet(NULL) || menu_wifi(NULL, 0) == WIFI_CONNECTED;
 	f.charging = charging;
@@ -135,18 +151,30 @@ bool sync_row_here(void)
 	return syncd_engine();
 }
 
-/* No radio and no other network: the row stays and says it needs Wi-Fi,
- * on or off, and A says how (sync_row_open; my pick: Needs Wi-Fi) */
-bool sync_row_live(void)
+/* A radio to find a network with, or a network already */
+static bool net_here(void)
 {
 	return g_radio || g_network;
 }
 
+/* No radio and no other network: the row stays and says it needs Wi-Fi, on
+ * or off (my pick: Needs Wi-Fi). On, A opens the page all the same, as Sync
+ * is turned off there; off, the cursor passes over the row */
+bool sync_row_live(void)
+{
+	return net_here() || syncd_on();
+}
+
+/* Sync's words, tagged where they name a device that is away */
+static const char *value_words(void)
+{
+	return syncd_value(g_value, sizeof g_value) ? private_name(g_value) : g_value;
+}
+
 const char *sync_row_value(void)
 {
-	if (!sync_row_live()) return T(S_MENU_NEEDS_WIFI);
-	syncd_value(g_value, sizeof g_value);
-	return g_value;
+	if (!net_here()) return T(S_MENU_NEEDS_WIFI);
+	return value_words();
 }
 
 /* ---- the pages' helpers ------------------------------------------------- */
@@ -173,21 +201,22 @@ static bool engine_up(app *a, const char *heading)
 /* ---- the pairing pages (the Link Cable's panel) ------------------------- */
 
 typedef struct {
-	const char *big, *lines[3], *code, *legend;
+	const char *big, *lines[LINKPANEL_LINES], *code, *legend;
 	bool dots;
+	bool secret;            /* a device's ID in the lines (src/private.h) */
 	const char *rows[LINKPANEL_HOSTS];
 	int nrows, sel;
 } page_view;
 
 static void page_draw_at(app *a, const char *heading, const page_view *pv, float k, bool present)
 {
-	menu_row rows[6 + LINKPANEL_HOSTS + 1];
+	menu_row rows[LINKPANEL_ROWS + LINKPANEL_HOSTS];
 	int n = 0, i;
 
 	rows[n++] = (menu_row){ pv->big, NULL, false };
-	for (i = 0; i < 3; i++) rows[n++] = (menu_row){ pv->lines[i], NULL, false };
+	for (i = 0; i < LINKPANEL_LINES; i++) rows[n++] = (menu_row){ pv->lines[i], NULL, false };
 	rows[n++] = (menu_row){ pv->dots ? "..." : NULL, NULL, false };
-	rows[n++] = (menu_row){ pv->code, NULL, false };
+	rows[n++] = (menu_row){ pv->code, NULL, pv->secret };
 	for (i = 0; i < pv->nrows && i < LINKPANEL_HOSTS; i++) rows[n++] = (menu_row){ pv->rows[i], NULL, true };
 	rows[n++] = MENU_NOTE(pv->legend ? pv->legend : "");
 	tick_tint(a);
@@ -213,7 +242,7 @@ static const char *legend2(const char *k1, str_id w1, const char *k2, str_id w2)
 
 /* One pass of a pairing page's input: what was pressed, heard by the
  * caller; MENU, POWER and the idle timer close it */
-typedef enum { PK_NONE, PK_A, PK_B, PK_X, PK_UP, PK_DOWN, PK_GONE } page_key;
+typedef enum { PK_NONE, PK_A, PK_B, PK_Y, PK_UP, PK_DOWN, PK_GONE } page_key;
 
 static page_key page_input(app *a)
 {
@@ -226,7 +255,7 @@ static page_key page_input(app *a)
 	}
 	if (a->in.pressed[IN_ACCEPT]) return PK_A;
 	if (a->in.pressed[IN_BACK]) return PK_B;
-	if (a->in.pressed[IN_X]) return PK_X;
+	if (a->in.pressed[IN_Y]) return PK_Y;
 	if (in_repeat(&a->in, IN_UP)) return PK_UP;
 	if (in_repeat(&a->in, IN_DOWN)) return PK_DOWN;
 	return PK_NONE;
@@ -280,6 +309,8 @@ static void handheld_page(app *a)
 	while (!done) {
 		syncd_pair_state ps = syncd_pair_now(name, sizeof name, code, sizeof code);
 		page_key pk = page_input(a);
+		/* Hidden on each page it is on, with the code beside it or not */
+		const char *who = private_name(name);
 		page_view pv;
 		int i;
 
@@ -306,7 +337,7 @@ static void handheld_page(app *a)
 			if (pk == PK_B) { uisound_play(DS_SOUND_BACK); done = true; }
 			if (n) {
 				pv.big = T(S_SYNC_CHOOSE_HANDHELD);
-				for (i = 0; i < n; i++) pv.rows[i] = near[i].name;
+				for (i = 0; i < n; i++) pv.rows[i] = private_name(near[i].name);
 				pv.nrows = n;
 				pv.sel = sel;
 				pv.legend = legend2("A", S_KEYHINT_PAIR, "B", S_KEYHINT_STOP);
@@ -319,13 +350,13 @@ static void handheld_page(app *a)
 		} else if (ps == SYNCD_PAIR_ASKED) {
 			pv.big = T(S_SYNC_COMPARE_BOTH);
 			pv.code = code;
-			snprintf(line, sizeof line, T(S_SYNC_COMPARE_ASK), name);
+			snprintf(line, sizeof line, T(S_SYNC_COMPARE_ASK), who);
 			pv.lines[0] = line;
 			pv.legend = legend2("A", S_SYNC_HINT_SAME, "B", S_KEYHINT_STOP);
 			if (pk == PK_A) { uisound_play(DS_SOUND_ACCEPT); syncd_pair_yes(); }
 			if (pk == PK_B) { uisound_play(DS_SOUND_BACK); syncd_pair_no(); }
 		} else if (ps == SYNCD_PAIR_WAITING) {
-			snprintf(big, sizeof big, T(S_SYNC_WAITING_OTHER), name);
+			snprintf(big, sizeof big, T(S_SYNC_WAITING_OTHER), who);
 			pv.big = big;
 			pv.code = code;
 			pv.lines[0] = T(S_SYNC_WAITING_OTHER_LINE);
@@ -334,7 +365,7 @@ static void handheld_page(app *a)
 			if (pk == PK_B) { uisound_play(DS_SOUND_BACK); syncd_pair_no(); }
 		} else if (ps == SYNCD_PAIR_DONE) {
 			uisound_play(DS_SOUND_REWARD);
-			snprintf(big, sizeof big, T(S_SYNC_PAIRED), name);
+			snprintf(big, sizeof big, T(S_SYNC_PAIRED), who);
 			page_end(a, lv, heading, big, T(S_SYNC_PAIRED_LINE));
 			syncd_pair_no();
 			break;
@@ -371,15 +402,16 @@ static void incoming_page(app *a)
 		char now_name[SYNCD_NAME], now_code[SYNCPAIR_CODE_MAX];
 		syncd_pair_state ps = syncd_pair_now(now_name, sizeof now_name, now_code, sizeof now_code);
 		page_key pk = page_input(a);
+		const char *who = private_name(name);
 		page_view pv;
 
 		if (pk == PK_GONE) { syncd_pair_no(); break; }
 		memset(&pv, 0, sizeof pv);
 		pv.code = code;
 		if (ps == SYNCD_PAIR_NONE) {
-			snprintf(big, sizeof big, T(S_SYNC_WANTS), name);
+			snprintf(big, sizeof big, T(S_SYNC_WANTS), who);
 			pv.big = big;
-			snprintf(line, sizeof line, T(S_SYNC_COMPARE_ASK), name);
+			snprintf(line, sizeof line, T(S_SYNC_COMPARE_ASK), who);
 			pv.lines[0] = T(S_SYNC_COMPARE_BOTH);
 			pv.lines[1] = line;
 			pv.legend = legend2("A", S_SYNC_HINT_SAME, "B", S_KEYHINT_STOP);
@@ -390,7 +422,7 @@ static void incoming_page(app *a)
 				break;
 			}
 		} else if (ps == SYNCD_PAIR_WAITING) {
-			snprintf(big, sizeof big, T(S_SYNC_WAITING_OTHER), name);
+			snprintf(big, sizeof big, T(S_SYNC_WAITING_OTHER), who);
 			pv.big = big;
 			pv.lines[0] = T(S_SYNC_WAITING_OTHER_LINE);
 			pv.dots = true;
@@ -398,7 +430,7 @@ static void incoming_page(app *a)
 			if (pk == PK_B) { uisound_play(DS_SOUND_BACK); syncd_pair_no(); break; }
 		} else if (ps == SYNCD_PAIR_DONE) {
 			uisound_play(DS_SOUND_REWARD);
-			snprintf(big, sizeof big, T(S_SYNC_PAIRED), name);
+			snprintf(big, sizeof big, T(S_SYNC_PAIRED), who);
 			page_end(a, lv, heading, big, T(S_SYNC_PAIRED_LINE));
 			syncd_pair_no();
 			break;
@@ -454,6 +486,7 @@ static bool hub_wait_page(app *a, const syncd_found *f, syncd_job j)
 		syncd_hub_kind hs = syncd_hub_state(name, sizeof name, id, sizeof id);
 		const char *who = name[0] ? name : f->name[0] ? f->name : f->addr[0] ? f->addr : f->short_id;
 
+		who = private_name(who);
 		if (pk == PK_GONE) break;
 		if (syncd_job_now(j) == SYNCD_JOB_FAILED || (confirm && syncd_job_now(confirm) == SYNCD_JOB_FAILED)) {
 			uisound_play(DS_SOUND_DENY);
@@ -478,6 +511,7 @@ static bool hub_wait_page(app *a, const syncd_found *f, syncd_job j)
 			snprintf(idline, sizeof idline, T(S_SYNC_SERVER_CHECK), two);
 			pv.big = big;
 			pv.lines[0] = idline;
+			pv.secret = true;
 			pv.legend = legend2("A", S_SYNC_HINT_SAME, "B", S_KEYHINT_STOP);
 			if (pk == PK_A) {
 				if ((confirm = syncd_hub_confirm())) uisound_play(DS_SOUND_ACCEPT);
@@ -496,6 +530,7 @@ static bool hub_wait_page(app *a, const syncd_found *f, syncd_job j)
 			snprintf(idline, sizeof idline, T(S_SYNC_SERVER_ID), self_short);
 			pv.big = big;
 			pv.lines[0] = idline;
+			pv.secret = true;
 			pv.lines[1] = T(S_SYNC_SERVER_AUTO);
 			pv.lines[2] = T(S_SYNC_SERVER_AUTO2);
 			pv.dots = true;
@@ -546,7 +581,7 @@ static int found_build(void *ctx, menu_row *rows, int max, const char **heading)
 		const char *label = f->name[0] ? f->name : f->addr[0] ? f->addr : f->short_id;
 
 		pg->sound[n] = MENU_SND_OWN;   /* A's sound is the pick's (found_key) */
-		rows[n] = (menu_row){ label, label == f->short_id ? NULL : f->short_id, true };
+		rows[n] = (menu_row){ private_name(label), label == f->short_id ? NULL : private_name(f->short_id), true };
 		snprintf(pg->key[n], SYNCD_ID, "%s", f->id);
 		if (was[0] && !strcmp(was, f->id)) at = n;
 		n++;
@@ -614,13 +649,34 @@ static void computer_page(app *a)
 	syncd_look(false);
 }
 
+/* The page with this handheld's device ID as a code (src/codepage.h), and
+ * beside it what to do, or the ID as text (`text`), its groups two and two,
+ * broken between the pairs; private whole */
+static void away_draw(app *a, bool text, const char *legend, float k)
+{
+	const char *id = syncd_self_id();
+	char groups[SYNCD_ID + 8] = "";
+	codepage p = { .title = T(S_SYNC_AWAY), .sub = T(S_XFER_WAITING), .state = CODEPAGE_WAITS, .qr = id, .legend = legend };
+	int i;
+
+	for (i = 0; text && (int)strlen(id) > 16 * i; i++)
+		snprintf(groups + strlen(groups), sizeof groups - strlen(groups), "%s%.15s", i ? " " : "", id + 16 * i);
+	if (text) p.part[p.n++] = (codepage_part){ CODEPAGE_WORDS, NULL, groups, NULL };
+	else p.part[p.n++] = (codepage_part){ CODEPAGE_STEP, NULL, T(S_SYNC_AWAY_LINE), NULL };
+	p.part[p.n++] = (codepage_part){ text ? CODEPAGE_WORDS : CODEPAGE_STEP, NULL, T(S_SYNC_AWAY_WAIT), NULL };
+	tick_tint(a);
+	draw_shelf(a);
+	ui_scrim_k(a->r, 0, k);
+	codepage_show(a, &p);
+}
+
 /* Pair From Away: this handheld's device ID as a QR code, the only place
- * it is ever shown (X: as text, in its eight groups, for typing); a device
+ * it is ever shown (Y: as text, in its eight groups, for typing); a device
  * that added it asks here once it reaches this one, over any network */
 static bool away_page(app *a)
 {
 	const char *heading = T(S_SYNC_AWAY);
-	char qr[80], groups[2][40], id[SYNCD_ID], name[SYNCD_NAME], big[160], idline[192];
+	char id[SYNCD_ID], name[SYNCD_NAME], big[160], idline[192];
 	bool text = false, asking = false, linked = false;
 	syncd_job adding = 0;
 	int lv;
@@ -632,13 +688,10 @@ static bool away_page(app *a)
 	for (;;) {
 		page_key pk = page_input(a);
 		page_view pv;
+		bool code = false;
 
 		if (pk == PK_GONE) break;
 		memset(&pv, 0, sizeof pv);
-		/* Its ID, once Syncthing answered with it */
-		snprintf(qr, sizeof qr, "%s%s", LINKPANEL_QR_MARK, syncd_self_id());
-		snprintf(groups[0], sizeof groups[0], "%.31s", syncd_self_id());
-		snprintf(groups[1], sizeof groups[1], "%s", strlen(syncd_self_id()) > 32 ? syncd_self_id() + 32 : "");
 		if (!asking && syncd_ready()) asking = syncd_away_pending(id, sizeof id, name, sizeof name);
 		if (adding) {
 			/* Accepted: added, and the folders shared with it, the dots
@@ -647,7 +700,7 @@ static bool away_page(app *a)
 
 			if (js == SYNCD_JOB_DONE) {
 				uisound_play(DS_SOUND_REWARD);
-				snprintf(big, sizeof big, T(S_SYNC_LINKED), name);
+				snprintf(big, sizeof big, T(S_SYNC_LINKED), private_name(name));
 				page_end(a, lv, heading, big, T(S_SYNC_LINKED_LINE));
 				linked = true;
 				break;
@@ -657,7 +710,7 @@ static bool away_page(app *a)
 				page_end(a, lv, heading, T(S_SYNC_DID_NOT_ANSWER), NULL);
 				break;
 			}
-			snprintf(big, sizeof big, T(S_SYNC_LINKING), name);
+			snprintf(big, sizeof big, T(S_SYNC_LINKING), private_name(name));
 			pv.big = big;
 			pv.dots = true;
 			pv.legend = legend2("B", S_KEYHINT_CLOSE, NULL, S_COUNT);
@@ -672,12 +725,13 @@ static bool away_page(app *a)
 		} else if (asking) {
 			char two[24];
 
-			snprintf(big, sizeof big, T(S_SYNC_ASKS), name);
+			snprintf(big, sizeof big, T(S_SYNC_ASKS), private_name(name));
 			pv.big = big;
 			/* Its ID, to compare with its page: a name is anyone's to tell */
 			id_two_groups(id, two, sizeof two);
 			snprintf(idline, sizeof idline, T(S_SYNC_SERVER_CHECK), two);
 			pv.lines[0] = idline;
+			pv.secret = true;
 			pv.legend = legend2("A", S_SYNC_HINT_ACCEPT, "B", S_KEYHINT_STOP);
 			if (pk == PK_A) {
 				if ((adding = syncd_away_accept(id, name))) uisound_play(DS_SOUND_ACCEPT);
@@ -685,25 +739,23 @@ static bool away_page(app *a)
 			}
 			if (pk == PK_B) { uisound_play(DS_SOUND_BACK); syncd_away_dismiss(id); asking = false; }
 		} else {
-			if (text) {
-				pv.lines[0] = groups[0];
-				pv.lines[1] = groups[1];
-				pv.lines[2] = T(S_SYNC_AWAY_WAIT);
-			} else {
-				/* The code and what to do with it: the wait is said with
-				 * the code as text, where there is room */
-				pv.code = qr;
-				pv.lines[0] = T(S_SYNC_AWAY_LINE);
-			}
-			pv.legend = legend2("X", text ? S_SYNC_HINT_HIDE_CODE : S_SYNC_HINT_SHOW_CODE, "B", S_KEYHINT_CLOSE);
-			if (pk == PK_X) { uisound_play(text ? DS_SOUND_BACK : DS_SOUND_ACCEPT); text = !text; }
+			/* The code, or it as text too, once Syncthing answered with it */
+			code = true;
+			pv.legend = legend2("Y", text ? S_SYNC_HINT_HIDE_CODE : S_SYNC_HINT_SHOW_CODE, "B", S_KEYHINT_CLOSE);
+			if (pk == PK_Y) { uisound_play(text ? DS_SOUND_BACK : DS_SOUND_ACCEPT); text = !text; }
 			if (pk == PK_A) uisound_play(DS_SOUND_DENY);
 			if (pk == PK_B) { uisound_play(DS_SOUND_BACK); break; }
 		}
 		if (pk != PK_NONE) page_flush(a);
 		if (!panel_frame(a, lv, &k)) continue;
 		tick_theme(a);
-		page_draw(a, heading, &pv, k);
+		if (code) {
+			away_draw(a, text, pv.legend, k);
+			plat_draw_osd(a->r);
+			plat_present();
+		} else {
+			page_draw(a, heading, &pv, k);
+		}
 		ui_frame_rest(8);
 	}
 	panel_close(a, lv, false);
@@ -761,6 +813,10 @@ static void what_screen(app *a)
 typedef struct {
 	syncd_device dev[SYNCD_DEVICES];
 	int ndev;
+	/* Which row each is: a device's own, kept from one list to the next by
+	 * its ID (menu_ids_keep), so the cursor stays on it as another comes or
+	 * goes; the two Add rows' (DEV_ADD_*) */
+	unsigned char id[SYNCD_DEVICES], row_id[SYNCD_DEVICES + 4];
 	char via[SYNCD_DEVICES][SYNCD_NAME + 32];
 	unsigned char sound[SYNCD_DEVICES + 4];
 	/* the one being taken out (Stop Syncing), until Syncthing has it */
@@ -770,7 +826,8 @@ typedef struct {
 
 /* A device's row value: Removing while it is taken out; connected, what
  * Syncthing says is left (Scanning, files to send or to get, Up to Date);
- * else when this one last saw it (Syncthing's lastSeen: Seen 3 h ago), or
+ * else that a save waits for it, when this one last saw it (Syncthing's
+ * lastSeen: Seen 3 h ago), or
  * the computer it came through */
 static const char *device_value(devices_page *pg, int i)
 {
@@ -785,21 +842,36 @@ static const char *device_value(devices_page *pg, int i)
 		else return T(S_SYNC_UP_TO_DATE);
 		return pg->via[i];
 	}
+	if (d->save_waits) return T(S_SYNC_SAVE_WAITS);
 	if (d->seen > 0) {
 		syncstat_seen(d->seen, (long long)time(NULL), pg->via[i], sizeof pg->via[i]);
 		return pg->via[i];
 	}
 	if (d->via[0]) {
-		snprintf(pg->via[i], sizeof pg->via[i], T(S_SYNC_THROUGH), d->via);
+		snprintf(pg->via[i], sizeof pg->via[i], T(S_SYNC_THROUGH), private_name(d->via));
 		return pg->via[i];
 	}
 	return T(S_MENU_NOT_CONNECTED);
 }
 
+/* No device's id, which start at 1 and are never this many */
+enum { DEV_RULE = 253, DEV_ADD_HANDHELD, DEV_ADD_COMPUTER };
+
+typedef struct { const syncd_device *now, *was; } two_lists;
+
+static bool same_device(const void *ctx, int i, int j)
+{
+	const two_lists *l = ctx;
+
+	return !strcmp(l->now[i].id, l->was[j].id);
+}
+
 static int devices_build(void *ctx, menu_row *rows, int max, const char **heading)
 {
 	devices_page *pg = ctx;
-	int i, n = 0;
+	syncd_device now[SYNCD_DEVICES];
+	unsigned char id[SYNCD_DEVICES];
+	int i, nd, n = 0;
 
 	(void)max;
 	*heading = T(S_SYNC_DEVICES);
@@ -809,15 +881,25 @@ static int devices_build(void *ctx, menu_row *rows, int max, const char **headin
 		pg->remove_job = 0;
 		pg->removing[0] = '\0';
 	}
-	pg->ndev = syncd_devices(pg->dev, SYNCD_DEVICES);
+	nd = syncd_devices(now, SYNCD_DEVICES);
+	menu_ids_keep(id, nd, pg->id, pg->ndev, same_device, &(two_lists){ now, pg->dev });
+	memcpy(pg->id, id, sizeof id[0] * (size_t)nd);
+	memcpy(pg->dev, now, sizeof now[0] * (size_t)nd);
+	pg->ndev = nd;
 	for (i = 0; i < pg->ndev; i++) {
 		pg->sound[n] = 0;
-		rows[n++] = (menu_row){ pg->dev[i].name, device_value(pg, i), true };
+		pg->row_id[n] = pg->id[i];
+		rows[n++] = (menu_row){ private_name(pg->dev[i].name), device_value(pg, i), true };
 	}
-	if (n) rows[n++] = MENU_RULE;
+	if (n) {
+		pg->row_id[n] = DEV_RULE;
+		rows[n++] = MENU_RULE;
+	}
 	pg->sound[n] = 0;
+	pg->row_id[n] = DEV_ADD_HANDHELD;
 	rows[n++] = (menu_row){ T(S_SYNC_ADD_HANDHELD), NULL, true };
 	pg->sound[n] = 0;
+	pg->row_id[n] = DEV_ADD_COMPUTER;
 	rows[n++] = (menu_row){ T(S_SYNC_ADD_COMPUTER), NULL, true };
 	return n;
 }
@@ -829,12 +911,14 @@ static menu_result devices_key(app *a, void *ctx, in_button key, int sel)
 
 	if (key != IN_ACCEPT) return MENU_STAY;
 	if (sel >= 0 && sel < pg->ndev) {
+		/* The one the question names, whatever the list becomes under it */
+		const syncd_device d = pg->dev[sel];
 		char q[256];
 
 		if (pg->remove_job) return MENU_STAY;
-		cq_text(CQ_SYNC_STOP, q, sizeof q, pg->dev[sel].name);
-		if (confirm_ask(a, CQ_SYNC_STOP, q) && (pg->remove_job = syncd_device_remove(pg->dev[sel].id)))
-			snprintf(pg->removing, sizeof pg->removing, "%s", pg->dev[sel].id);
+		cq_text(CQ_SYNC_STOP, q, sizeof q, private_name(d.name));
+		if (confirm_ask(a, CQ_SYNC_STOP, q) && (pg->remove_job = syncd_device_remove(d.id)))
+			snprintf(pg->removing, sizeof pg->removing, "%s", d.id);
 		return MENU_CHANGED;
 	}
 	if (sel == add) handheld_page(a);
@@ -848,7 +932,8 @@ static void devices_screen(app *a)
 
 	memset(&pg, 0, sizeof pg);
 	syncd_watch(true);
-	menu_run(a, &(menu_style){ .accent = MENU_ZYPEROS, .fixed_w = menu_std_width(a), .sound = pg.sound },
+	menu_run(a, &(menu_style){ .accent = MENU_ZYPEROS, .fixed_w = menu_std_width(a), .sound = pg.sound,
+	                           .ids = pg.row_id },
 	         devices_build, devices_key, &pg);
 	syncd_watch(false);
 }
@@ -887,8 +972,8 @@ static int page_build(void *ctx, menu_row *rows, int max, const char **heading)
 
 	(void)max;
 	*heading = T(S_SYNC_ROW);
-	syncd_value(pg->status, sizeof pg->status);
-	if (nd == 1) snprintf(pg->devices, sizeof pg->devices, "%s", d[0].name);
+	snprintf(pg->status, sizeof pg->status, "%s", value_words());
+	if (nd == 1) snprintf(pg->devices, sizeof pg->devices, "%s", private_name(d[0].name));
 	else if (nd) snprintf(pg->devices, sizeof pg->devices, TN(S_SYNC_DEVICES_COUNT, nd), nd);
 	else snprintf(pg->devices, sizeof pg->devices, "%s", T(S_SYNC_DEVICES_NONE));
 	for (g = 0; g < SG_COUNT; g++) on += (m >> g) & 1;
@@ -944,8 +1029,8 @@ void sync_row_open(app *a)
 {
 	static sync_page pg;
 
-	/* No radio and no other network: what it needs, and that any network
-	 * will do (my pick: Needs Wi-Fi) */
+	/* Off, with no radio and no other network: what it needs, and that any
+	 * network will do (my pick: Needs Wi-Fi) */
 	if (!sync_row_live()) {
 		uisound_play(DS_SOUND_DENY);
 		result_message(a, T(S_SYNC_ROW), T(S_SYNC_NEEDS_NET_WHY));
@@ -972,7 +1057,7 @@ static bool game_names(app *a, int sys, int cursor, const system_cfg **s, const 
 	if (cursor < 0 || cursor >= v->list.count) return false;
 	o = shelf_owner(a, sys, cursor);
 	*s = &a->sys.systems[o];
-	*ge = &v->list.items[cursor];
+	*ge = sv_game(v, cursor);
 	base = strrchr((*ge)->file, '/');
 	base = base ? base + 1 : (*ge)->file;
 	dot = strrchr(base, '.');
@@ -995,6 +1080,21 @@ void sync_save_dir(app *a, int sys, int cursor, char *out, size_t n)
 		return;
 	}
 	syncd_save_dir(game_folder(s, ge), stem, out, n);
+}
+
+void sync_game_note(app *a, int sys, int cursor)
+{
+	static const char END[] = ".auto.state";
+	const system_cfg *s;
+	const game_entry *ge;
+	char stem[512], rel[1024];
+	size_t l;
+
+	if (!game_names(a, sys, cursor, &s, &ge, stem, sizeof stem, rel, sizeof rel)) return;
+	l = strlen(rel);
+	if (l > sizeof END - 1 && !strcmp(rel + l - (sizeof END - 1), END)) rel[l - (sizeof END - 1)] = '\0';
+	else rel[0] = '\0';
+	syncd_game_note(game_folder(s, ge), stem, rel);
 }
 
 /* Two Saves (DESIGN.md 11.83): each version by the handheld that played
@@ -1103,11 +1203,15 @@ static int conflict_build(void *ctx, menu_row *rows, int max, const char **headi
 	 * when it was left */
 	for (i = 0; i < 2; i++) {
 		snprintf(pg->label[i], sizeof pg->label[i], "%s",
-		         pg->c[i].where[0] ? pg->c[i].where : T(S_SYNC_CONFLICT_UNKNOWN));
+		         pg->c[i].where[0] ? private_name(pg->c[i].where) : T(S_SYNC_CONFLICT_UNKNOWN));
 		saved_ago(pg->c[i].f.mtime, pg->now, pg->when[i], sizeof pg->when[i]);
 		pg->sound[n] = 0;
 		rows[n++] = (menu_row){ pg->label[i], pg->when[i], true };
 	}
+	/* Both by one handheld, two hours of one day, say: the same words twice.
+	 * Then the day and the time of each */
+	if (!strcmp(pg->label[0], pg->label[1]) && !strcmp(pg->when[0], pg->when[1]))
+		for (i = 0; i < 2; i++) clock_label(pg->c[i].f.mtime, g_clock24, pg->when[i], sizeof pg->when[i]);
 	rows[n++] = MENU_RULE;
 	/* What A on the cursor's does: goes on where it was left, or starts
 	 * from that save */
@@ -1179,74 +1283,102 @@ bool sync_state_from(app *a, int sys, int cursor, char *name, size_t n)
 	return r == 1;
 }
 
-/* The supplicant on its way back to a network after a drop (wifi_rejoining),
- * asked at most twice a second: each answer is three wpa_cli forks out of
- * the launcher */
-static bool rejoin_now(void)
+static void begin_draw(app *a, unsigned ms)
 {
-	static unsigned at;
-	static bool was;
-	unsigned now = plat_now_ms();
+	loadstate_draw_waiting(a, T(S_SYNC_NOW_RUNNING), -1.0f, "", ms);
+}
 
-	if (!at || now - at >= 500) {
-		was = wifi_rejoining();
-		at = now;
+void sync_game_begin(app *a)
+{
+	unsigned t0 = plat_now_ms();
+	bool said = false;
+
+	/* Nearly always at once. After a second the loading picture says that
+	 * Sync is at it; it moves on ten times a second, no key gives up on it */
+	while (!syncd_game_begin_in(said ? 100 : 1000)) {
+		said = true;
+		begin_draw(a, plat_now_ms() - t0);
+		plat_present();
 	}
-	return was;
+	if (said) fprintf(stderr, "sync: the start waited %u ms for what had to be held first\n", plat_now_ms() - t0);
+}
+
+void sync_copy_sign(app *a, long long bytes)
+{
+	if (bytes >= SYNC_SIGN_BYTES) {
+		loadstate_draw_waiting(a, T(S_USBDRIVE_FINISHING), 0.0f, NULL, 0);
+		plat_present();
+	}
+	wdog_hold("Sync");
+}
+
+void sync_copy_over(void) { wdog_release(); }
+
+/* The keys that queued up behind the sign: POWER's turn-off is done now, the
+ * copies ended (a press or a hold as MENU > Power Button says); the others
+ * were for nothing on the screen and go. False when the game does not start */
+static bool copy_keys(app *a)
+{
+	bool power = device_power_pressed();
+
+	/* A click with music playing: too late to be a lock, as after a program */
+	(void)plat_power_clicked();
+	page_flush(a);
+	if (want_quit) return false;
+	if (power) power_off(a);
+	return !power;
+}
+
+/* The question the last start asked and its answer, for sync_starts */
+typedef struct {
+	int found;                 /* syncd_conflict_find's */
+	bool made;                 /* `pick` was made the game's */
+	syncd_conflict pick;
+	char folder[600], stem[512], base[1024];
+} two_saves;
+static two_saves g_two;
+
+/* The game does not start, and why, over its shelf */
+static void say_unstarted(app *a, const char *heading, const char *body)
+{
+	uisound_play(DS_SOUND_DENY);
+	tick_theme(a);
+	render(a);
+	result_message(a, heading, body);
+}
+
+bool sync_stands(bool state)
+{
+	if (syncd_conflict_starts(g_two.folder, g_two.stem, state ? g_two.base : NULL, g_two.found, g_two.made ? &g_two.pick : NULL))
+		return true;
+	fprintf(stderr, "sync: %s not started: %s\n", g_two.stem,
+	        g_two.found < 0 ? "its two saves could not be asked about" : "the save picked is not in place");
+	return false;
+}
+
+bool sync_starts(app *a, const char *title)
+{
+	if (sync_stands(true)) return true;
+	say_unstarted(a, title, T(S_LAUNCH_COULDNT_START));
+	return false;
 }
 
 bool sync_before_game(app *a, int sys, int cursor)
 {
 	const system_cfg *s;
 	const game_entry *ge;
-	char stem[512], rel[1024], base[1024], from[SYNCD_NAME], line[256], tag[16], bios[512];
+	char stem[512], rel[1024], base[1024], tag[16], bios[512];
 	const char *folder, *slash;
-	unsigned t0 = plat_now_ms();
-	int pct;
+	const unsigned t0 = plat_now_ms();
 
+	g_two = (two_saves){ .found = 0 };
 	if (!syncd_on() || !game_names(a, sys, cursor, &s, &ge, stem, sizeof stem, rel, sizeof rel)) return true;
 	folder = game_folder(s, ge);
 	game_bios(s, bios, sizeof bios);
 	slash = strrchr(rel, '/');
 	snprintf(base, sizeof base, "%s", slash ? slash + 1 : rel);
 	if (strlen(base) > 11 && !strcmp(base + strlen(base) - 11, ".auto.state")) base[strlen(base) - 11] = '\0';
-	/* A newer save on its way: the loading picture says from where, and B
-	 * plays with the one this handheld has. The Wi-Fi joining after a wake
-	 * is waited for the same way, and so is the supplicant on its way back
-	 * after a drop, while its own state says it is (wifi_rejoining): a drop
-	 * of a few seconds stops Syncthing, and a start in it would read
-	 * nothing on its way and start the older save (an R36S, 2026-12-18:
-	 * its link lost 4 s, a start in the middle, the Pixel 2's newer save
-	 * already announced). */
-	for (;;) {
-		bool joining;
-		int coming = 0;
-
-		sync_tick(a, false);
-		joining = plat_has_wifi() && (menu_wifi(NULL, 0) == WIFI_CONNECTING || (!g_network && rejoin_now()));
-		if (!joining) coming = syncd_fetching(folder, stem, base, bios, from, sizeof from, &pct);
-		if (!joining && !coming) break;
-		plat_input_poll(&a->in);
-		if (a->in.pressed[IN_BACK] || want_quit) {
-			uisound_play(DS_SOUND_ACCEPT);
-			page_flush(a);
-			break;
-		}
-		/* Asked of Sync's thread and not answered yet: a few ms, the
-		 * shelf as it is, the keys read */
-		if (!joining && coming < 0) {
-			ui_frame_rest(16);
-			continue;
-		}
-		if (joining) snprintf(line, sizeof line, "%s", T(S_SYNC_LOADING_WIFI));
-		else if (coming == 2) snprintf(line, sizeof line, T(S_SYNC_LOADING_CHECKING), from);
-		else if (coming == 3) snprintf(line, sizeof line, T(S_SYNC_LOADING_BIOS), from);
-		else snprintf(line, sizeof line, T(S_SYNC_LOADING_GETTING), from);
-		loadstate_draw_waiting(a, line, pct >= 0 ? (float)pct / 100.0f : -1.0f,
-		                       legend2("B", S_SYNC_HINT_PLAY_WITHOUT, NULL, S_COUNT), plat_now_ms() - t0);
-		plat_present();
-		ui_frame_rest(16);
-	}
+	sync_start_wait(a, folder, stem, base, bios, t0);
 	/* What the start waited for Sync, for a log read after the fact: 0 ms
 	 * when the events already said nothing is on its way. Every start says
 	 * it, with Sync's state, so a start that did not wait says why */
@@ -1256,49 +1388,89 @@ bool sync_before_game(app *a, int sys, int cursor)
 	snprintf(tag, sizeof tag, "%s", s->tag);
 	{
 		static conflict_page pg;
-		int i;
+		/* A pick the power cut off is ended first: a file written whole */
+		const bool ends = syncd_conflict_to_end(folder, stem, base);
+		const syncd_conflict *pick = NULL;
+		long lacks;
+		char line[256];
+		int found, i;
 
 		memset(&pg, 0, sizeof pg);
 		pg.pick = -1;
-		if (!syncd_conflict_find(folder, stem, base, tag, ge->file, pg.c)) {
-			syncd_fetch_done();
-			return true;
-		}
+		if (ends) sync_copy_sign(a, syncd_conflict_bytes(folder, stem, base));
+		found = syncd_conflict_find(folder, stem, base, tag, ge->file, pg.c);
+		if (ends) sync_copy_over();
 		syncd_fetch_done();
-		snprintf(pg.heading, sizeof pg.heading, "%s", T(S_SYNC_CONFLICT_HEADING));
-		pg.now = time(NULL);
-		/* Each version's picture, as Continue's card shows it */
-		for (i = 0; i < 2; i++) {
-			char pic[1600];
+		if (ends && !copy_keys(a)) return false;
+		if (found == 1) {
+			/* One answer, so nothing is asked: it goes the pick's way */
+			pg.pick = 0;
+			fprintf(stderr, "sync: of %s only %s is there: it is to be the game's\n", stem,
+			        pg.c[0].save[0] ? pg.c[0].save : pg.c[0].state);
+		} else if (found > 1) {
+			snprintf(pg.heading, sizeof pg.heading, "%s", T(S_SYNC_CONFLICT_HEADING));
+			pg.now = time(NULL);
+			/* Each version's picture, as Continue's card shows it */
+			for (i = 0; i < 2; i++) {
+				char pic[1600];
 
-			syncd_conflict_picture(folder, &pg.c[i], pic, sizeof pic);
-			if (pg.c[i].state[0] && pic[0]) pg.pic[i] = IMG_LoadTexture(a->r, pic);
-		}
-		for (i = 0; i < 2; i++)
-			fprintf(stderr, "sync: two saves of %s: %s by %s (%s), %ld s old, %s\n", stem,
-			        pg.c[i].state[0] ? pg.c[i].state : pg.c[i].save, pg.c[i].by[0] ? pg.c[i].by : "not known",
-			        pg.c[i].where[0] ? pg.c[i].where : "-", (long)(pg.now - pg.c[i].f.mtime),
-			        pg.c[i].resumes ? "goes on from its state" : "starts from its save");
-		uisound_play(DS_SOUND_ACCEPT);
-		{
-			menu_style st = conflict_style(a, &pg);
+				syncd_conflict_picture(folder, &pg.c[i], pic, sizeof pic);
+				if (pg.c[i].state[0] && pic[0]) pg.pic[i] = IMG_LoadTexture(a->r, pic);
+			}
+			for (i = 0; i < 2; i++)
+				fprintf(stderr, "sync: two saves of %s: %s by %s (%s), %ld s old, %s\n", stem,
+				        pg.c[i].state[0] ? pg.c[i].state : pg.c[i].save, pg.c[i].by[0] ? pg.c[i].by : "not known",
+				        pg.c[i].where[0] ? pg.c[i].where : "-", (long)(pg.now - pg.c[i].f.mtime),
+				        pg.c[i].resumes ? "goes on from its state" : "starts from its save");
+			uisound_play(DS_SOUND_ACCEPT);
+			{
+				menu_style st = conflict_style(a, &pg);
 
-			menu_run(a, &st, conflict_build, conflict_key, &pg);
+				menu_run(a, &st, conflict_build, conflict_key, &pg);
+			}
+			conflict_free(&pg);
+			if (pg.pick < 0) {
+				fprintf(stderr, "sync: two saves of %s: none picked\n", stem);
+				return false;
+			}
+			fprintf(stderr, "sync: two saves of %s: picked %s\n", stem,
+			        pg.c[pg.pick].state[0] ? pg.c[pg.pick].state : pg.c[pg.pick].save);
 		}
-		conflict_free(&pg);
-		if (pg.pick < 0) {
-			fprintf(stderr, "sync: two saves of %s: none picked\n", stem);
-			return false;
+		if (found > 0) {
+			/* No room for the copies: said, both saves as they are, and the
+			 * question comes again at the next start */
+			if ((lacks = syncd_conflict_short(folder, stem, base)) > 0 ||
+			    (lacks = syncd_conflict_core_short(folder, stem, base, &pg.c[pg.pick])) > 0) {
+				fprintf(stderr, "sync: %s: %ld MB more are needed for the pick\n", stem, lacks);
+				snprintf(line, sizeof line, T(S_SYNC_CARD_FULL_FREE_NOTE), lacks);
+				say_unstarted(a, T(S_SCRAPER_NO_ROOM), line);
+				return false;
+			}
+			/* Its save and its auto state together: Continue goes on from
+			 * where that device left it. Copies, so up to twice the state's
+			 * size written: the sign before the first of them */
+			{
+				const long long bytes = syncd_conflict_bytes(folder, stem, base);
+				const unsigned from_ms = plat_now_ms();
+
+				sync_copy_sign(a, bytes);
+				if (syncd_conflict_pick(folder, stem, base, &pg.c[pg.pick])) pick = &pg.c[pg.pick];
+				sync_copy_over();
+				fprintf(stderr, "sync: the pick took %u ms, about %lld KB\n", plat_now_ms() - from_ms, bytes / 1024);
+			}
+			if (!copy_keys(a)) return false;
 		}
-		fprintf(stderr, "sync: two saves of %s: picked %s\n", stem,
-		        pg.c[pg.pick].state[0] ? pg.c[pg.pick].state : pg.c[pg.pick].save);
-		/* Its save and its auto state together: Continue goes on from
-		 * where that device left it */
-		if (!syncd_conflict_pick(folder, stem, base, &pg.c[pg.pick]))
-			fprintf(stderr, "sync: could not put %s's pick in place\n", stem);
-		/* The pick goes on to the others as this game ends */
+		g_two = (two_saves){ .found = found };
+		snprintf(g_two.folder, sizeof g_two.folder, "%s", folder);
+		snprintf(g_two.stem, sizeof g_two.stem, "%s", stem);
+		snprintf(g_two.base, sizeof g_two.base, "%s", base);
+		if (pick) {
+			g_two.pick = *pick;
+			g_two.made = true;
+		}
 	}
-	return true;
+	/* The pick goes on to the others as this game ends */
+	return sync_starts(a, ge->title);
 }
 
 /* ---- shots --------------------------------------------------------------- */
@@ -1352,7 +1524,7 @@ static SDL_Texture *shot_picture(app *a, int which)
 
 bool sync_shot(app *a, const char *k)
 {
-	char big[160], line[160], name[SYNCD_NAME], code[SYNCPAIR_CODE_MAX], qr[80], g0[40], g1[40];
+	char big[160], line[160], name[SYNCD_NAME], code[SYNCPAIR_CODE_MAX];
 	char idline[192], self_short[SYNCPAIR_SHORT_MAX] = "";
 	syncd_device near[LINKPANEL_HOSTS];
 	page_view pv;
@@ -1372,7 +1544,8 @@ bool sync_shot(app *a, const char *k)
 		return true;
 	}
 	if (!strcmp(k, "devices") || !strcmp(k, "devices-up-to-date") || !strcmp(k, "devices-one") ||
-	    !strcmp(k, "devices-busy") || !strcmp(k, "devices-away") || !strcmp(k, "devices-seen-now")) {
+	    !strcmp(k, "devices-busy") || !strcmp(k, "devices-away") || !strcmp(k, "devices-seen-now") ||
+	    !strcmp(k, "devices-save-waits")) {
 		static devices_page pg;
 
 		memset(&pg, 0, sizeof pg);
@@ -1420,7 +1593,8 @@ bool sync_shot(app *a, const char *k)
 		page_draw_at(a, T(S_SYNC_ADD_COMPUTER), &pv, 1.0f, false);
 		return true;
 	}
-	if (!strcmp(k, "conflict") || !strcmp(k, "conflict-save-only") || !strcmp(k, "conflict-unknown")) {
+	if (!strcmp(k, "conflict") || !strcmp(k, "conflict-save-only") || !strcmp(k, "conflict-unknown") ||
+	    !strcmp(k, "conflict-one-hand")) {
 		static conflict_page pg;
 
 		memset(&pg, 0, sizeof pg);
@@ -1430,18 +1604,25 @@ bool sync_shot(app *a, const char *k)
 		 * menu 24 min ago; or one just now and a save alone 3 days old,
 		 * the cursor on the save; or a maker not known, 2 h ago */
 		pg.c[0].f.mtime = pg.now - (!strcmp(k, "conflict-save-only") ? 30 : !strcmp(k, "conflict-unknown") ? 7200 : 180);
-		snprintf(pg.c[0].where, sizeof pg.c[0].where, "Pixel 2 7F2A");
+		snprintf(pg.c[0].where, sizeof pg.c[0].where, "%s", pose_name("Pixel 2 7F2A"));
 		snprintf(pg.c[0].state, sizeof pg.c[0].state, "x");
 		pg.c[0].resumes = true;
 		pg.c[1].f.mtime = pg.now - (!strcmp(k, "conflict-save-only") ? 3 * 86400 : 1440);
 		pg.sel = !strcmp(k, "conflict-save-only");
 		if (strcmp(k, "conflict-unknown")) {
-			snprintf(pg.c[1].where, sizeof pg.c[1].where, "R36S 1A2B");
+			snprintf(pg.c[1].where, sizeof pg.c[1].where, "%s", pose_name("R36S 1A2B"));
 			pg.c[1].mine = true;
 		}
 		if (strcmp(k, "conflict-save-only")) {
 			snprintf(pg.c[1].state, sizeof pg.c[1].state, "x");
 			pg.c[1].resumes = true;
+		}
+		/* Two by one handheld, both two days old */
+		if (!strcmp(k, "conflict-one-hand")) {
+			snprintf(pg.c[0].where, sizeof pg.c[0].where, "%s", pg.c[1].where);
+			pg.c[0].mine = true;
+			pg.c[0].f.mtime = pg.now - 2 * 86400 - 600;
+			pg.c[1].f.mtime = pg.now - 2 * 86400 - 5 * 3600;
 		}
 		pg.pic[0] = shot_picture(a, 0);
 		if (pg.c[1].state[0]) pg.pic[1] = shot_picture(a, 1);
@@ -1459,16 +1640,25 @@ bool sync_shot(app *a, const char *k)
 		conflict_free(&pg);
 		return true;
 	}
+	if (!strcmp(k, "loading-begin")) {
+		begin_draw(a, 0);
+		return true;
+	}
 	if (!strcmp(k, "loading-getting") || !strcmp(k, "loading-wifi") || !strcmp(k, "loading-getting-zima") ||
 	    !strcmp(k, "loading-getting-long") || !strcmp(k, "loading-checking") || !strcmp(k, "loading-bios")) {
 		/* A handheld's name, a server's, and one of 30 characters */
 		if (!strcmp(k, "loading-wifi")) snprintf(line, sizeof line, "%s", T(S_SYNC_LOADING_WIFI));
-		else if (!strcmp(k, "loading-bios")) snprintf(line, sizeof line, T(S_SYNC_LOADING_BIOS), "Pixel 2 3B90");
-		else if (!strcmp(k, "loading-checking")) snprintf(line, sizeof line, T(S_SYNC_LOADING_CHECKING), "Pixel 2 3B90");
-		else snprintf(line, sizeof line, T(S_SYNC_LOADING_GETTING), !strcmp(k, "loading-getting-zima") ? "zimaboard-sync"
-		              : !strcmp(k, "loading-getting-long") ? "Living Room Media Server Lab 2" : "Brick 0C11");
+		else if (!strcmp(k, "loading-bios")) snprintf(line, sizeof line, T(S_SYNC_LOADING_BIOS), private_name(pose_name("Pixel 2 3B90")));
+		else if (!strcmp(k, "loading-checking")) snprintf(line, sizeof line, T(S_SYNC_LOADING_CHECKING), private_name(pose_name("Pixel 2 3B90")));
+		else snprintf(line, sizeof line, T(S_SYNC_LOADING_GETTING), private_name(pose_name(!strcmp(k, "loading-getting-zima") ? "zimaboard-sync"
+		              : !strcmp(k, "loading-getting-long") ? "Living Room Media Server Lab 2" : "Brick 0C11")));
 		loadstate_draw_waiting(a, line, !strcmp(k, "loading-wifi") ? -1.0f : 0.4f,
 		                       legend2("B", S_SYNC_HINT_PLAY_WITHOUT, NULL, S_COUNT), 0);
+		return true;
+	}
+	/* The sign while a pick's copies are written (sync_copy_sign) */
+	if (!strcmp(k, "loading-copying")) {
+		loadstate_draw_waiting(a, T(S_USBDRIVE_FINISHING), 0.0f, NULL, 0);
 		return true;
 	}
 	if (!strcmp(k, "needs-net") || !strcmp(k, "turn-on")) {
@@ -1481,7 +1671,7 @@ bool sync_shot(app *a, const char *k)
 		n = syncd_near(near, LINKPANEL_HOSTS);
 		if (n) {
 			pv.big = T(S_SYNC_CHOOSE_HANDHELD);
-			for (i = 0; i < n; i++) pv.rows[i] = near[i].name;
+			for (i = 0; i < n; i++) pv.rows[i] = private_name(near[i].name);
 			pv.nrows = n;
 			pv.legend = legend2("A", S_KEYHINT_PAIR, "B", S_KEYHINT_STOP);
 		} else {
@@ -1497,14 +1687,14 @@ bool sync_shot(app *a, const char *k)
 		pv.code = code;
 		if (!strcmp(k, "incoming")) {
 			syncd_incoming(name, sizeof name, code, sizeof code);
-			snprintf(big, sizeof big, T(S_SYNC_WANTS), name);
+			snprintf(big, sizeof big, T(S_SYNC_WANTS), private_name(name));
 			pv.big = big;
 			pv.lines[0] = T(S_SYNC_COMPARE_BOTH);
-			snprintf(line, sizeof line, T(S_SYNC_COMPARE_ASK), name);
+			snprintf(line, sizeof line, T(S_SYNC_COMPARE_ASK), private_name(name));
 			pv.lines[1] = line;
 		} else {
 			pv.big = T(S_SYNC_COMPARE_BOTH);
-			snprintf(line, sizeof line, T(S_SYNC_COMPARE_ASK), name);
+			snprintf(line, sizeof line, T(S_SYNC_COMPARE_ASK), private_name(name));
 			pv.lines[0] = line;
 		}
 		pv.legend = legend2("A", S_SYNC_HINT_SAME, "B", S_KEYHINT_STOP);
@@ -1512,7 +1702,7 @@ bool sync_shot(app *a, const char *k)
 		return true;
 	}
 	if (!strcmp(k, "handheld-waiting") || !strcmp(k, "incoming-waiting")) {
-		snprintf(big, sizeof big, T(S_SYNC_WAITING_OTHER), name);
+		snprintf(big, sizeof big, T(S_SYNC_WAITING_OTHER), private_name(name));
 		pv.big = big;
 		pv.code = !strcmp(k, "handheld-waiting") ? code : NULL;
 		pv.lines[0] = T(S_SYNC_WAITING_OTHER_LINE);
@@ -1523,7 +1713,7 @@ bool sync_shot(app *a, const char *k)
 	}
 	if (!strcmp(k, "handheld-paired") || !strcmp(k, "handheld-no")) {
 		if (!strcmp(k, "handheld-paired")) {
-			snprintf(big, sizeof big, T(S_SYNC_PAIRED), name);
+			snprintf(big, sizeof big, T(S_SYNC_PAIRED), private_name(name));
 			pv.big = big;
 			pv.lines[0] = T(S_SYNC_PAIRED_LINE);
 		} else pv.big = T(S_SYNC_NOT_PAIRED);
@@ -1548,15 +1738,16 @@ bool sync_shot(app *a, const char *k)
 		pv.dots = true;
 		if (!strcmp(k, "computer-connected")) {
 			syncd_hub_state(NULL, 0, id, sizeof id);
-			snprintf(big, sizeof big, T(S_SYNC_SERVER_CONNECTED), "Den PC");
+			snprintf(big, sizeof big, T(S_SYNC_SERVER_CONNECTED), private_name(pose_name("Den PC")));
 			id_two_groups(id, two, sizeof two);
 			snprintf(idline, sizeof idline, T(S_SYNC_SERVER_CHECK), two);
 			pv.big = big;
 			pv.lines[0] = idline;
+			pv.secret = true;
 			pv.dots = false;
 			pv.legend = legend2("A", S_SYNC_HINT_SAME, "B", S_KEYHINT_STOP);
 		} else if (!strcmp(k, "computer-sharing")) {
-			snprintf(big, sizeof big, T(S_SYNC_SERVER_CONNECTED), "Den PC");
+			snprintf(big, sizeof big, T(S_SYNC_SERVER_CONNECTED), private_name(pose_name("Den PC")));
 			pv.big = big;
 			pv.lines[0] = T(S_SYNC_SERVER_AUTO);
 			pv.lines[1] = T(S_SYNC_SERVER_AUTO2);
@@ -1565,6 +1756,7 @@ bool sync_shot(app *a, const char *k)
 			snprintf(idline, sizeof idline, T(S_SYNC_SERVER_ID), self_short);
 			pv.big = big;
 			pv.lines[0] = idline;
+			pv.secret = true;
 			pv.lines[1] = T(S_SYNC_SERVER_AUTO);
 			pv.lines[2] = T(S_SYNC_SERVER_AUTO2);
 		}
@@ -1572,7 +1764,7 @@ bool sync_shot(app *a, const char *k)
 		return true;
 	}
 	if (!strcmp(k, "computer-linked")) {
-		snprintf(big, sizeof big, T(S_SYNC_LINKED), "Den PC");
+		snprintf(big, sizeof big, T(S_SYNC_LINKED), private_name(pose_name("Den PC")));
 		pv.big = big;
 		pv.lines[0] = T(S_SYNC_LINKED_LINE);
 		pv.legend = legend2("A", S_KEYHINT_CLOSE, NULL, S_COUNT);
@@ -1580,7 +1772,7 @@ bool sync_shot(app *a, const char *k)
 		return true;
 	}
 	if (!strcmp(k, "away-adding")) {
-		snprintf(big, sizeof big, T(S_SYNC_LINKING), "Den PC");
+		snprintf(big, sizeof big, T(S_SYNC_LINKING), private_name(pose_name("Den PC")));
 		pv.big = big;
 		pv.dots = true;
 		pv.legend = legend2("B", S_KEYHINT_CLOSE, NULL, S_COUNT);
@@ -1595,31 +1787,21 @@ bool sync_shot(app *a, const char *k)
 		return true;
 	}
 	if (!strcmp(k, "away-qr") || !strcmp(k, "away-text")) {
-		snprintf(qr, sizeof qr, "%s%s", LINKPANEL_QR_MARK, syncd_self_id());
-		snprintf(g0, sizeof g0, "%.31s", syncd_self_id());
-		snprintf(g1, sizeof g1, "%s", syncd_self_id() + 32);
-		if (!strcmp(k, "away-text")) {
-			pv.lines[0] = g0;
-			pv.lines[1] = g1;
-			pv.lines[2] = T(S_SYNC_AWAY_WAIT);
-		} else {
-			pv.code = qr;
-			pv.lines[0] = T(S_SYNC_AWAY_LINE);
-		}
-		pv.legend = legend2("X", !strcmp(k, "away-text") ? S_SYNC_HINT_HIDE_CODE : S_SYNC_HINT_SHOW_CODE,
-		                    "B", S_KEYHINT_CLOSE);
-		page_draw_at(a, T(S_SYNC_AWAY), &pv, 1.0f, false);
+		const bool text = !strcmp(k, "away-text");
+
+		away_draw(a, text, legend2("Y", text ? S_SYNC_HINT_HIDE_CODE : S_SYNC_HINT_SHOW_CODE, "B", S_KEYHINT_CLOSE), 1.0f);
 		return true;
 	}
 	if (!strcmp(k, "away-asks")) {
 		char id[SYNCD_ID], two[24];
 
 		syncd_away_pending(id, sizeof id, name, sizeof name);
-		snprintf(big, sizeof big, T(S_SYNC_ASKS), name);
+		snprintf(big, sizeof big, T(S_SYNC_ASKS), private_name(name));
 		pv.big = big;
 		id_two_groups("AIR6LPZ-7K4PTTV-UXQSMUU-CPQ5YWH-OEDFIIQ-JUG777G-2YQXXR5-YD6AWQR", two, sizeof two);
 		snprintf(idline, sizeof idline, T(S_SYNC_SERVER_CHECK), two);
 		pv.lines[0] = idline;
+		pv.secret = true;
 		pv.legend = legend2("A", S_SYNC_HINT_ACCEPT, "B", S_KEYHINT_STOP);
 		page_draw_at(a, T(S_SYNC_AWAY), &pv, 1.0f, false);
 		return true;

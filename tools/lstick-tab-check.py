@@ -29,7 +29,8 @@ with the menu up, its RUN line kept. Then:
   - as the R36S, an N64 game (its games read the stick): no row, and RUN
     says no lstick;
   - as every other handheld (the Pixel 2 and the Brick), which have no left
-    stick: no row, and RUN says no lstick;
+    stick: no row, but RUN says lstick=dpad too, as a USB controller's stick
+    is the d-pad there (src/lstick.h);
   - as the R36S, a card whose handheld turned the old MENU > System row Off
     (lstick.dpad off in the device's database): RUN says no lstick, and
     Right on the row keeps This Game's On (lstick.GB.<file> on), which only
@@ -65,6 +66,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tools'))
 from handhelds import ids  # noqa: E402
+
+import scratch
 ROW = 'Left Stick as D-pad'
 RESTART_Q = 'Start Cart Again'
 fails = []
@@ -256,11 +259,8 @@ def game_walk(binary, desk, tmp, base, device):
         check(um is not None and f'panel_h_um={um}' in run,
               f'{name}: RUN says its glass, panel_h_um={um} '
               f'({sorted(k for k in run if k.startswith("panel"))})')
-        if here:
-            check('lstick=dpad' in run, f'{name}: RUN says lstick=dpad, On as it ships ({sorted(run)})')
-        else:
-            check(not any(k.startswith('lstick') for k in run),
-                  f'{name}: no left stick, RUN says no lstick ({sorted(run)})')
+        # With no left stick of its own too: a USB controller's is the d-pad
+        check('lstick=dpad' in run, f'{name}: RUN says lstick=dpad, On as it ships ({sorted(run)})')
         w = s.walk
         rows = controls(w)
         if not here:
@@ -354,12 +354,7 @@ def system_walk(binary, desk, tmp, base, device):
     name = f'{device}, MENU > System'
     try:
         w = s.walk
-        ok = w.up() and w.step('menu', None) and dw.until(lambda: w.state().get('screen', '') != '')
-        for _ in range(8):
-            if w.at('System'):
-                break
-            w.step('r1', None)
-        rows = w.rows(most=24) if ok and w.at('System') else []
+        rows = w.rows(most=24) if w.up('systems') and w.leaves('menu') and w.tab('System') else []
         check('Hotkeys' in rows and 'Power Button' in rows,
               f'{name}: the System tab, its Hotkeys and Power Button ({rows})')
         check(rows and ROW not in rows, f'{name}: no {ROW} row there')
@@ -414,7 +409,7 @@ def main():
         return 1
     desk = module('desk', ROOT / 'tools/desk')
     rs = module('readme_shots', ROOT / 'tools/readme-shots.py')
-    tmp = Path(tempfile.mkdtemp(prefix='zyperos-lstick-'))
+    tmp = Path(scratch.folder('zyperos-lstick-'))
     try:
         base = tmp / 'base'
         rs.demo_card(base, None, {'artwork': {}})

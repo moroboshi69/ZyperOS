@@ -17,7 +17,8 @@
  *                       card over Flash Drive (docs/updates.md)
  *   message <words>     for the log and the screen's note
  *   pid <pid>           the program, while it runs
- *   time <unix time>    when this was written */
+ *   time <unix time>    when this was written; not in confirm's, which has no
+ *                       look behind it: the launcher looks as Wi-Fi joins */
 #include <stdio.h>
 #include <string.h>
 #include <time.h>
@@ -49,7 +50,9 @@ void up_status_write(up_status *s)
 	if (s->channel[0]) fprintf(f, "channel %s\n", s->channel);
 	if (s->source[0]) fprintf(f, "source %s\n", s->source);
 	if (s->message[0]) fprintf(f, "message %s\n", s->message);
-	fprintf(f, "pid %ld\ntime %lld\n", (long)getpid(), (long long)time(NULL));
+	if (s->not_installed[0]) fprintf(f, "not-installed %s\n", s->not_installed);
+	fprintf(f, "pid %ld\n", (long)getpid());
+	if (!s->unlooked) fprintf(f, "time %lld\n", (long long)time(NULL));
 	if (fclose(f) == 0) rename(tmp, s->path);
 	else unlink(tmp);
 }

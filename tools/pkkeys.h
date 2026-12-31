@@ -86,6 +86,10 @@ typedef struct {
 	 * and the lock's, IN_NONE for none (pkkeys_menu_keys) */
 	in_button mk[2];
 	unsigned  mk_acts;           /* 1 << MK_SHOT, 1 << MK_LOCK, not yet taken */
+	bool      mk_down[2];        /* each held, and the time of its press */
+	int64_t   mk_us[2];
+	bool      shot_held;         /* the screenshot's button and MENU, both down yet, since */
+	int64_t   shot_ms;           /* this (ms on the events' clock) */
 	bool menu_held;              /* MENU is down */
 	/* MENU on its own, as Diatom reads it (diatom/src/main.c): armed by its
 	 * press, a modifier once a step goes under it (MENU+VOL, the backlight),
@@ -181,10 +185,18 @@ bool pkkeys_menu_tapped(pkkeys *k);
 
 /* MENU's chords made since the last call, 1 << MK_SHOT and 1 << MK_LOCK
  * (src/menukeys.h), as over every screen and a game: the button pressed
- * while MENU is held, and MENU then opens nothing as it is let go. Over a
+ * while MENU is held, or in one report with it, which a pad read in turns
+ * (the Brick's) says in its table's order, L1 before MENU; and MENU then
+ * opens nothing as it is let go. One down before MENU is the port's. Over a
  * port the port still sees the button: portkeys holds no pad (but over
  * your PICO-8, tools/pkvpad.h). Taken once. */
 unsigned pkkeys_menu_acts(pkkeys *k);
+
+/* How long the screenshot's chord has been held, for the hold that records
+ * the screen (DS_MS_HOLD_RECORD), as over every screen (src/platform.h's
+ * plat_menu_holds): ms since its button went down under MENU, -1 once either
+ * is let go, or when what is down was read again after events were lost. */
+int pkkeys_shot_hold(const pkkeys *k, int64_t now_ms);
 
 /* What a device says is down when its events cannot be trusted (after a
  * SYN_DROPPED, from EVIOCGKEY) or when it has gone, which is all up: MENU, and
@@ -220,10 +232,10 @@ mb_choice pk_menu_button_load(sqlite3 *db, const device_profile *p);
 void pk_db_set(sqlite3 *db, const char *key, int v);
 
 /* As the launcher starts: the saved levels, or for the backlight, the rung
- * of `ladder` (the handheld's, PK_BRIGHT_MAX + 1 of them, tools/pkdev.h)
+ * from `raw_for_level` (the handheld's, PK_BRIGHT_MAX + 1 of them, tools/pkdev.h)
  * nearest what the panel is at (the sysfs file at `backlight`, NULL for a
  * backlight with none), or the middle. */
-void pk_levels_load(sqlite3 *db, const char *backlight, const unsigned char *ladder, pk_levels *l);
+void pk_levels_load(sqlite3 *db, const char *backlight, int (*raw_for_level)(int), pk_levels *l);
 
 /* One step on the levels, saved when it moved the level; a volume never saved
  * starts from the middle. Writes the log line for it into `line`, as

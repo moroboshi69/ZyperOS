@@ -2,8 +2,9 @@
 /*
  * powerkey: a press of the power button shuts the device down cleanly.
  *
- * Watches whichever input device reports KEY_POWER (on the Pixel 2, the
- * RK817's "rk805 pwrkey") and runs poweroff when the button is let go
+ * Watches whichever of the handheld's own input devices reports KEY_POWER
+ * (on the Pixel 2, the RK817's "rk805 pwrkey"; never a keyboard plugged in)
+ * and runs poweroff when the button is let go
  * after a press. Holding it about 10 s is still the power chip's own hard
  * cut-off, for when nothing answers. ZyperOS will take this over, since a
  * press should save the game first.
@@ -13,6 +14,8 @@
 #include <stdio.h>
 #include <string.h>
 #include <unistd.h>
+
+#include "device/evown.h"   /* ZyperOS's src/: the handheld's own power key */
 
 #define BIT_IS_SET(array, bit) ((array)[(bit) / 8] & (1 << ((bit) % 8)))
 
@@ -26,7 +29,7 @@ static int open_power_key(void)
 		int fd = open(path, O_RDONLY | O_CLOEXEC);
 		if (fd < 0)
 			continue;
-		if (ioctl(fd, EVIOCGBIT(EV_KEY, sizeof(keys)), keys) >= 0 &&
+		if (evown_fd(fd) && ioctl(fd, EVIOCGBIT(EV_KEY, sizeof(keys)), keys) >= 0 &&
 		    BIT_IS_SET(keys, KEY_POWER))
 			return fd;
 		close(fd);

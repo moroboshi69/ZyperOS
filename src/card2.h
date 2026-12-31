@@ -101,6 +101,12 @@ bool card2_working(const card2_state *st);
 int card2_watch(void);
 bool card2_changed(void);
 
+/* Whether the card mounted at `mount` takes no writes now. cardslot mounts a
+ * card to be written; the kernel makes it read-only the moment it finds an
+ * error in the filesystem's own records (a folder cut by a power cut), and
+ * tells no program: it is asked, and the asking reads nothing from the card. */
+bool card2_read_only(const char *mount);
+
 /* Where a mounted second card keeps its games: the folder at its top named
  * "Roms" (ZyperOS's, MinUI's) or "roms" (ROCKNIX's, Batocera's, Knulli's),
  * any case, "Roms" first where an ext4 card has more than one; else the

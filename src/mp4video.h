@@ -33,6 +33,11 @@ SDL_Texture *mp4v_texture(SDL_Rect *src);
  * 16:9 picture - centered in it. `box` itself when there is no picture. */
 SDL_Rect mp4v_fit(SDL_Rect box);
 
+/* The part of the picture, in `src` of its texture, that covers `box` with
+ * nothing of it left black: the picture's middle, its sides cut, or its top
+ * and foot where it is the taller. The whole of it in a box of its shape. */
+void mp4v_cut(const SDL_Rect *box, SDL_Rect *src);
+
 /* What the daemon says became of the picture of the file playing
  * (src/mp4frame.h's trouble): MPF_FINE, MPF_TOO_BIG while this CPU drops
  * more than a quarter of its pictures, or MPF_NO_PICTURE for a format

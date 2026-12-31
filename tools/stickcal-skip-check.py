@@ -15,6 +15,9 @@ window as the R36S, as tools/stickcal-try-check.py runs it:
     a shorter way: the left's four reaches are the same, the right's are new;
   - a fresh card, both skipped: no reach kept, the reader's gains what they
     were, and the panel the measure came from is back;
+  - then START in the left stick's spin, which asks (Reset is there for as
+    long as the measure is up, not only while the sticks rest): B goes back to
+    the measure with all kept, and Reset deletes the eight reaches;
   - the tutorial's sticks step on a fresh card, the left skipped and the
     right spun: the right kept alone and the tutorial goes on to Theme; then
     both skipped: nothing kept, and it goes on to Theme too.
@@ -29,7 +32,6 @@ import shutil
 import subprocess
 import sys
 import tempfile
-import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -46,8 +48,11 @@ def module(name, path):
 tc = module('stickcal_try_check', ROOT / 'tools/stickcal-try-check.py')
 dw = tc.dw
 check = tc.check
+tour = module('tour_chords_check', ROOT / 'tools/tour-chords-check.py')
 LEFT = 'Spin the left stick all the way round.'
 RIGHT = 'Spin the right stick all the way round.'
+SPIN = 'stickcal: the sticks are at rest, the spin is next'
+SKIPPED = 'stickcal: the left stick skipped'
 
 
 def spin(s, side, scale=1.0):
@@ -62,12 +67,7 @@ def spin(s, side, scale=1.0):
 def to_sticks(s, name):
     """MENU > System, the cursor on Sticks"""
     w = s.walk
-    ok = w.up() and w.step('menu', None) and dw.until(lambda: w.state().get('screen', '') != '')
-    for _ in range(8):
-        if w.at('System'):
-            break
-        w.step('r1', None)
-    ok = ok and w.at('System') and w.to('down', 'Sticks', 'System', most=24)
+    ok = w.up('systems') and w.leaves('menu') and w.tab('System') and w.to('down', 'Sticks', 'System', most=24)
     check(ok, f'{name}: MENU > System > Sticks')
     return ok
 
@@ -140,13 +140,14 @@ def left_skipped_kept(s, card):
     w.step('a', 'System')
     before = tc.reaches(card / 'userdata/zyperos.db')
     check(len(before) == 8, f'{name}: eight reaches kept ({len(before)})')
-    # The lines a second measure draws are not said again, so Y is pressed
-    # until the launcher says the stick was skipped (at the rest it is a
-    # wrong press, and does nothing)
-    said = w.text().count('stickcal: the left stick skipped')
+    # The lines a second measure draws are not said again, so the launcher
+    # says when the spin comes: before it Y does nothing
+    said, spins = w.text().count(SKIPPED), w.text().count(SPIN)
     w.press('a')
-    ok = dw.until(lambda: (w.press('y') and False) or
-                  w.text().count('stickcal: the left stick skipped') > said or w.proc.poll() is not None, 20)
+    ok = dw.until(lambda: w.text().count(SPIN) > spins or w.proc.poll() is not None, 20)
+    if ok:
+        w.press('y')
+        ok = dw.until(lambda: w.text().count(SKIPPED) > said or w.proc.poll() is not None)
     check(ok, f'{name}: the left stick skipped')
     if not ok:
         return
@@ -159,6 +160,29 @@ def left_skipped_kept(s, card):
     check(all(after.get(k) == v for k, v in left.items()), f'{name}: the left\'s reaches the same')
     check(any(after.get(k) != v for k, v in before.items() if k not in left),
           f'{name}: the right\'s reaches new')
+    reset_in_spin(s, card, after)
+
+
+def reset_in_spin(s, card, kept):
+    """MENU > System on Sticks, `kept` calibrated: START past the rest"""
+    name = 'Reset in the spin'
+    w = s.walk
+    db = card / 'userdata/zyperos.db'
+    spins = w.text().count(SPIN)
+    w.press('a')
+    ok = dw.until(lambda: w.text().count(SPIN) > spins or w.proc.poll() is not None, 20)
+    check(ok and tc.drew(w, 'Reset'), f'{name}: the spin, and the foot says Reset')
+    if not ok:
+        return
+    ok = w.step('start', 'Reset Sticks', 'Cancel')
+    check(ok, f'{name}: START asks, on Cancel ({w.state()})')
+    if not ok:
+        return
+    w.step('b', 'Calibrate Sticks')
+    check(w.at('Calibrate Sticks') and tc.reaches(db) == kept, f'{name}: B goes back to the measure, all kept')
+    ok = w.step('start', 'Reset Sticks', 'Cancel') and w.step('right', 'Reset Sticks', 'Reset')
+    check(ok and w.step('a', 'System') and w.at('System'), f'{name}: Reset, and the panel it came from')
+    check(tc.reaches(db) == {}, f'{name}: nothing kept')
 
 
 def both_skipped(s, card):
@@ -185,47 +209,40 @@ def tutorial(binary, desk, tmp, base, both):
     subprocess.run([str(binary), '--set', 'tour.done=0'], env=env, check=True, stdout=subprocess.DEVNULL)
     s = tc.Start(binary, desk, tmp, card, card.name)
     w = s.walk
+    # The tutorial's keys and steps as check-tour-chords waits for them: a
+    # step on and taking a press, a key let go and acted on
+    steps = tour.Steps(w.text, lambda: s.proc.poll() is not None)
+    step = steps.now
 
-    def step():
-        said = [l for l in w.text().splitlines() if l.startswith('tour: the ') and l.endswith(' step')]
-        return said[-1][len('tour: the '):-len(' step')] if said else None
+    def to(n=None):
+        return steps.to(n) == n
 
-    def to(n, secs=8.0):
-        return dw.until(lambda: step() == n or w.proc.poll() is not None, secs) and step() == n
+    def tap(key):
+        tour.tap(s.sock, key)
 
     try:
         if not dw.until(lambda: s.sock.exists() or s.proc.poll() is not None):
             check(False, f'{name}: the control socket')
             return
-        time.sleep(1.0)
+        to()
         for key, then in (('a', 'welcome'), ('a', 'move'), ('right', None), ('left', 'a'), ('a', 'b'),
-                          ('b', 'x'), ('x', 'y'), ('y', 'menu'), ('menu', 'quit')):
-            dw.ask(s.sock, f'tap {key} 40')
+                          ('b', 'x'), ('x', 'fav'), ('y', 'menu'), ('menu', 'quit')):
+            tap(key)
             if then:
                 to(then)
-            time.sleep(0.35)
-        dw.ask(s.sock, 'tap menu 40')
-        time.sleep(0.4)
-        dw.ask(s.sock, 'tap x 40')
+        tour.leave_game(s.sock)
         to('shot')
         # Take a Screenshot, then Lock the Screen: MENU held, and its button
         for key, then in (('l1', 'lock'), ('l2', 'unlock')):
-            time.sleep(0.4)
-            dw.ask(s.sock, 'press menu')
-            time.sleep(0.2)
-            dw.ask(s.sock, f'tap {key} 40')
-            time.sleep(0.2)
-            dw.ask(s.sock, 'release menu')
+            tour.chord(s.sock, key)
             to(then)
-        time.sleep(0.5)
         dw.ask(s.sock, 'press select+start')
-        to('select', 6.4)
+        to('select')
         dw.ask(s.sock, 'release select+start')
-        time.sleep(0.5)
+        tour.acted(s.sock)
         for key, then in (('select', 'vol'), ('volup', 'bright'), ('brightup', 'power'), ('power', 'sticks')):
-            dw.ask(s.sock, f'tap {key} 40')
+            tap(key)
             to(then)
-            time.sleep(0.4)
         check(step() == 'sticks', f'{name}: pressed through to the sticks step ({step()})')
         if step() != 'sticks':
             return
@@ -233,11 +250,10 @@ def tutorial(binary, desk, tmp, base, both):
         # Skip Stick yet; the spin's line comes once the sticks are at rest
         check(tc.drew(w, LEFT), f'{name}: the left stick\'s spin')
         check(tc.drew(w, 'Skip Stick'), f'{name}: the foot says Skip Stick')
-        dw.ask(s.sock, 'tap y 40')
+        tap('y')
         if both:
             check(tc.drew(w, RIGHT), f'{name}: the left skipped, the right is next')
-            time.sleep(0.4)
-            dw.ask(s.sock, 'tap y 40')
+            tap('y')
         else:
             check(tc.drew(w, RIGHT), f'{name}: the left skipped, the right is next')
             spin(s, 'r')
@@ -266,11 +282,11 @@ def main():
         desk.card_sounds(base)
         subprocess.run([str(binary), '--set', 'tour.done=1'], env=desk.card_env(base, None), check=True,
                        stdout=subprocess.DEVNULL)
-        print('the left stick skipped, the right measured:')
+        print('Y on the left stick, the right measured:')
         card_walk(binary, desk, tmp, base, 'left', left_skipped)
-        print('the left skipped with both calibrated before:')
+        print('Y on the left with both calibrated before:')
         card_walk(binary, desk, tmp, base, 'kept', left_skipped_kept)
-        print('both skipped:')
+        print('Y on both:')
         card_walk(binary, desk, tmp, base, 'both', both_skipped)
         print('the tutorial\'s sticks step:')
         tutorial(binary, desk, tmp, base, False)

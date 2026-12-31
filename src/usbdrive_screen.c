@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
+#include "putdown_home.h"
 #include "usbdrive_screen.h"
 #include "saver_screen.h"
 
@@ -10,12 +11,18 @@
 #include "ds/layout.h"
 #include "ds/mark.h"
 #include "ds/page.h"
+#include "hometoast.h"
 #include "look.h"
 #include "osdbar.h"
 #include "panel.h"
 #include "phonelink.h"
 #include "place.h"
+#include "shareview_screen.h"
+#include "sheetdoor.h"
+#include "startwrites.h"
+#include "sysrec_screen.h"
 #include "uisound.h"
+#include "usbcable_screen.h"
 #include "usblink.h"
 #include "usblog.h"
 #include "usbport.h"
@@ -45,22 +52,11 @@
 #include <time.h>
 #include <unistd.h>
 
-/* A computer on the cable, asked once per plug over the shelf (usblink.h):
- * Charge Only, File Transfer, or on a development image Developer (SSH), as
- * three tiles side by side (DESIGN.md 11.18; my pick in the USB lab,
- * 2026-11-05), starting on Charge Only, my pick too, so a quick A keeps it
- * charging. Left/Right move, A chooses; B, MENU or the cable coming out
- * keep charging only. */
-/* The tiles of that question: two, and on a development image a third */
-/* What a tile of Computer Connected does */
-enum { UA_CHARGE, UA_XFER, UA_DEV, UA_DRIVE };
-
 /* USB Drive is offered by an image that has usbdrive (plastron), whose
- * kernel exports the card (f_mass_storage); --usb-ask's shots say so */
-bool shot_usb_drive;
+ * kernel exports the card (f_mass_storage) */
 bool usb_drive_offered(void)
 {
-	return shot_usb_drive || plat_system_has("usbdrive");
+	return plat_system_has("usbdrive");
 }
 
 /* File Transfer over the cable asks Web Portal or Flash Drive
@@ -77,33 +73,9 @@ bool usb_xfer_ask(bool cable, bool met, bool configured)
 	return usbport_xfer_ask(has == 1, cable, met, configured);
 }
 
-int usb_ask_tiles(menu_row tiles[4], int what[4], int marks[4], bool dev)
-{
-	int n = 0;
-
-	what[n] = UA_CHARGE; marks[n] = UI_GLYPH_CHARGE;
-	tiles[n++] = (menu_row){ T(S_XFER_TILE_CHARGE_ONLY), NULL, true };
-	/* Web Portal, the File Transfer page in the computer's browser, by the
-	 * name and the globe MENU > USB File Transfer's question gives it (my
-	 * pick in the USB SSH lab, 2026-12-19: one name everywhere) */
-	what[n] = UA_XFER; marks[n] = UI_GLYPH_GLOBE;
-	tiles[n++] = (menu_row){ T(S_XFER_MODE_PORTAL), NULL, true };
-	/* Two to a row (tiles_panel's grid): Charge Only and File Transfer,
-	 * then Flash Drive and, on a development image, Developer (SSH) */
-	if (usb_drive_offered()) {
-		what[n] = UA_DRIVE; marks[n] = UI_GLYPH_USB;
-		tiles[n++] = (menu_row){ T(S_XFER_TILE_USB_DRIVE), NULL, true };
-	}
-	if (dev) {
-		what[n] = UA_DEV; marks[n] = UI_GLYPH_TERMINAL;
-		tiles[n++] = (menu_row){ T(S_XFER_TILE_DEVELOPER), NULL, true };
-	}
-	return n;
-}
-
 /* ---------- USB Drive (plastron's usbdrive, DESIGN.md 11.18) -----------
  *
- * Computer Connected > USB Drive: the card as a USB drive, which any
+ * The USB cable's list > Flash Drive: the card as a USB drive, which any
  * computer opens with no driver (a Windows 10 player met File Transfer's
  * "no driver" hint, 2026-11-11). The card is where ZyperOS itself lives, so
  * ZyperOS leaves: it draws the pictures the image's usbdrive shows (it has
@@ -124,8 +96,8 @@ int usb_ask_tiles(menu_row tiles[4], int what[4], int marks[4], bool dev)
 #define UD_SPEED_H   80          /* the speed's slot: the title face's line */
 #define UD_TOTAL_CY  488
 #define UD_TOTAL_H   48          /* the total's: the meta face's */
-/* The saved pictures (usbdrive_screen.h's UD_SAVE_W and UD_SAVE_H): the
- * canvas at 480 rows, 640 x 480 on a 4:3 one; a place on them in units
+/* The saved pictures (usbdrive_pics.h's UD_SAVE_W and UD_SAVE_H): the
+ * canvas at 480 rows, 640 x 480 on a 4:3 one, or the panel's own; a place on them in units
  * (UD_PX) and a length up to the pixel it ends in (UD_PX_UP) */
 
 /* The tokens of a number, as plastron's usbdrive makes them (its
@@ -378,23 +350,37 @@ void usb_drive_start(void)
 		fprintf(stderr, "usb: the second card is still held from Flash Drive, and no cardslot reads its requests\n");
 }
 
+/* "Eject it on the computer to finish." on the news line in **meta**
+ * **text-soft**, one line or two; how many */
+static int ud_eject_line(SDL_Renderer *r, TTF_Font *f, int y)
+{
+	char lines[2][LB_LINE];
+	int n = ui_balance_lines(f, T(S_USBDRIVE_EJECT), ZYPEROS_SCREEN_W - 2 * DS_INSET, 2, lines), k;
+
+	if (n > 1) ui_fit_drawn(T(S_USBDRIVE_EJECT));
+	for (k = 0; k < n; k++)
+		ui_text(r, f, lines[k], ZYPEROS_SCREEN_W / 2, ui_cap_y(f, y + k * DS_LINE_META), 0, UI_TEXT_SOFT);
+	return n;
+}
+
 /* One of the pages: Zyper beside the heading, as on the empty home, unless
  * the look has him off.
  * Connected: two **raised** tiles (**radius-card**) side by side, to the
  * card and from it, the eject line under them in **meta** **text-soft**, and
- * POWER's hint at the foot as the shelves' are. One moment and The card is
- * busy: their words in one tile the width of both. */
+ * POWER's hint at the foot as the shelves' are. One moment, The card is
+ * busy and The card is still shared: their words in one tile the width of
+ * both. */
 void usb_drive_draw(app *a, int which)
 {
 	static const str_id HEAD[UD_FRAMES] = { S_USBDRIVE_CONNECTED, S_USBDRIVE_FINISHING, S_USBDRIVE_FAILED,
-	                                        S_USBDRIVE_CONFIRM_HEAD };
+	                                        S_USBDRIVE_CONFIRM_HEAD, S_USBDRIVE_HELD };
 	static const str_id BODY[UD_FRAMES] = { S_USBDRIVE_EJECT, S_USBDRIVE_FINISHING_BODY, S_USBDRIVE_FAILED_BODY,
-	                                        S_USBDRIVE_CONFIRM_BODY };
+	                                        S_USBDRIVE_CONFIRM_BODY, S_USBDRIVE_HELD_BODY };
 	const ds_theme *t = theme();
 	TTF_Font *fm = ui_font(UI_F_MENU), *fs = ui_font(UI_F_META);
 	char lines[3][LB_LINE];
 	/* With Zyper off (Theme), the heading starts where the tiles do */
-	ds_page_frame pf = page_top(a, which == UD_FAILED ? 0.0f : 1.0f);
+	ds_page_frame pf = page_top(a, which == UD_FAILED || which == UD_HELD ? 0.0f : 1.0f);
 	int n, k;
 
 	/* The heading on one line, or two balanced beside him */
@@ -409,8 +395,11 @@ void usb_drive_draw(app *a, int which)
 		for (k = 0; k < n; k++)
 			ui_text(a->r, fm, lines[k], ZYPEROS_SCREEN_W / 2,
 			        ui_cap_y(fm, q.y + q.h / 2 + (2 * k - (n - 1)) * 26), 0, UI_TEXT_SOFT);
-		if (which == UD_CONFIRM)
+		if (which == UD_CONFIRM) {
+			/* The safe way out under the question, where the page had it */
+			ud_eject_line(a->r, fs, pf.news_y);
 			ud_foot(a->r, "A", T(S_USBDRIVE_EJECT_KEY), "B", T(S_USBDRIVE_KEEP));
+		}
 		return;
 	}
 	{
@@ -457,11 +446,7 @@ void usb_drive_draw(app *a, int which)
 		ui_balance_lines(fs, T(S_USBDRIVE_EJECT), ZYPEROS_SCREEN_W - 2 * DS_INSET, 1, lines);
 		ui_text(a->r, fs, lines[0], ZYPEROS_SCREEN_W / 2, ui_cap_y(fs, eject_y), 0, UI_TEXT_DIM);
 	} else {
-		n = ui_balance_lines(fs, T(S_USBDRIVE_EJECT), ZYPEROS_SCREEN_W - 2 * DS_INSET, 2, lines);
-		if (n > 1) ui_fit_drawn(T(S_USBDRIVE_EJECT));
-		for (k = 0; k < n; k++)
-			ui_text(a->r, fs, lines[k], ZYPEROS_SCREEN_W / 2, ui_cap_y(fs, pf.news_y + k * DS_LINE_META), 0,
-			        UI_TEXT_SOFT);
+		n = ud_eject_line(a->r, fs, pf.news_y);
 		/* Under it, quieter: ZyperOS Installer on the computer puts an update
 		 * on the card from here (docs/updates.md, "Over Flash Drive"). Another
 		 * line of words under the tiles, so the page's step to it, as File
@@ -501,7 +486,7 @@ void usb_drive_draw(app *a, int which)
  * the speeds' face and in the totals', and each way's mark moving and idle,
  * on the tiles' color, each from an edge that is a multiple of 8, saved as
  * atlas.raw beside the pages, and atlas.txt saying where they and the
- * page's slots are in the saved 640 x 480. A shot (`shot`, --usb-drive 3)
+ * page's slots are in the saved picture. A shot (`shot`, --usb-drive 3)
  * prints atlas.txt there and saves nothing. */
 bool usb_drive_atlas(app *a, const char *raw, const char *txt, FILE *shot)
 {
@@ -570,28 +555,29 @@ bool usb_drive_atlas(app *a, const char *raw, const char *txt, FILE *shot)
 #define UD_BAR_Y UD_PX(OSDBAR_Y)
 #define UD_BAR_W UD_PX_UP(OSDBAR_W)
 #define UD_BAR_H UD_PX_UP(OSDBAR_H)
-/* The bar's pixels a unit there, and the most it is: 0.625 a unit, a
- * canvas being 768 high at the least */
+/* The bar's pixels a unit there */
 #define UD_BAR_K ((float)UD_SAVE_H / (float)ZYPEROS_SCREEN_H)
-#define UD_BAR_MOST (((OSDBAR_W * 5 + 7) / 8) * ((OSDBAR_H * 5 + 7) / 8))
 
 static bool usb_drive_bright(const char *txt, const char *raw)
 {
-	static uint32_t px[UD_BAR_MOST];
+	const int bw = UD_BAR_W, bh = UD_BAR_H;
 	const ds_theme *t = theme();
+	uint32_t *px;
 	FILE *f;
 	int k, i;
+	bool ok = true;
 
 	if (plat_brightness_raw(0) < 0 || !(f = fopen(txt, "w"))) return false;
 	fprintf(f, "zyperos-drive-bright 1\nlevel %d\nladder", plat_brightness_get());
 	for (k = 0; k <= PLAT_BRIGHT_MAX; k++) fprintf(f, " %d", plat_brightness_raw(k));
-	fprintf(f, "\nbar %d %d %d %d\n", UD_BAR_X, UD_BAR_Y, UD_BAR_W, UD_BAR_H);
+	fprintf(f, "\nbar %d %d %d %d\n", UD_BAR_X, UD_BAR_Y, bw, bh);
 	if (fclose(f) != 0 || !(f = fopen(raw, "wb"))) return false;
-	for (k = 0; k <= PLAT_BRIGHT_MAX; k++) {
-		osdbar_render(px, UD_BAR_W, UD_BAR_H, UD_BAR_W, UD_BAR_K, theme_index(), OSDBAR_BRIGHT, k,
+	if (!(px = malloc((size_t)bw * bh * 4))) ok = false;
+	for (k = 0; ok && k <= PLAT_BRIGHT_MAX; k++) {
+		osdbar_render(px, bw, bh, bw, UD_BAR_K, theme_index(), OSDBAR_BRIGHT, k,
 		              PLAT_BRIGHT_MAX, 1.0f, false);
 		/* Over the ground, as the page has it there */
-		for (i = 0; i < UD_BAR_W * UD_BAR_H; i++) {
+		for (i = 0; i < bw * bh; i++) {
 			uint32_t c = px[i], al = c >> 24;
 			uint32_t r = ((c >> 16 & 255) * al + t->ground.r * (255 - al) + 127) / 255;
 			uint32_t g = ((c >> 8 & 255) * al + t->ground.g * (255 - al) + 127) / 255;
@@ -599,17 +585,16 @@ static bool usb_drive_bright(const char *txt, const char *raw)
 
 			px[i] = 0xFF000000u | r << 16 | g << 8 | b;
 		}
-		if (fwrite(px, 4, (size_t)UD_BAR_W * UD_BAR_H, f) != (size_t)UD_BAR_W * UD_BAR_H) {
-			fclose(f);
-			return false;
-		}
+		ok = fwrite(px, 4, (size_t)bw * bh, f) == (size_t)bw * bh;
 	}
-	return fclose(f) == 0;
+	free(px);
+	return fclose(f) == 0 && ok;
 }
 
 void usb_drive(app *a)
 {
-	static const char *const NAME[UD_FRAMES] = { "connected.raw", "finishing.raw", "failed.raw", "confirm.raw" };
+	static const char *const NAME[UD_FRAMES] = { "connected.raw", "finishing.raw", "failed.raw", "confirm.raw",
+	                                            "held.raw" };
 	char path[256], txt[256];
 	int i;
 	FILE *f;
@@ -665,24 +650,28 @@ void usb_drive(app *a)
 		fprintf(stderr, "usb: USB Drive: no brightness for its page\n");
 		unlink(txt);
 	}
+	/* Do not release any cable service until the request can be made. */
+	if (!(f = fopen(USB_DRIVE_ASK, "w"))) return;
+	fclose(f);
 	/* What it was doing comes back after, as from a power-off. From File
 	 * Transfer over the cable on a port that is a host by default, its
 	 * close hands the port's hold on to launch.sh, which becomes usbdrive,
-	 * so the port stays the computer's device (usbport_hand_over) */
+	 * so the port stays the computer's device (usbport_hand_over).
+	 * From the cable's list, with File Transfer not on, such a port rests as
+	 * a host: held first, and then handed on the same way */
+	if (usbport_rests()) usbport_hold(true);
 	usbport_hand_over();
 	xs_end();
+	/* The last cable service unbinds the gadget before the role is handed
+	 * on. Both senders and the page's files must be off the card. */
+	screenshare_leave(SCREENSHARE_WAY_DRIVE);
+	usbport_hold(false);
 	/* What of the launcher still uses the second card lets go of it, so
 	 * cardslot can lend it to usbdrive (card2.h) */
 	if (plat_card_slots() > 1) card2_let_go();
 	snap_off();
 	remember_place(a);
 	book_keep(true);
-	if (!(f = fopen(USB_DRIVE_ASK, "w"))) {
-		/* no usbdrive after all: the hold handed on is let go */
-		usbport_reset();
-		return;
-	}
-	fclose(f);
 	/* usbdrive steps the backlight on these rungs but sets no gamma table:
 	 * the light at the two under the floor is the floor's there, and the
 	 * others are right only with no table on */
@@ -690,120 +679,12 @@ void usb_drive(app *a)
 	fprintf(stderr, "usb: USB Drive: ZyperOS leaves the card to the computer\n");
 	usb_drive_draw(a, UD_FINISHING);
 	plat_present();
+	/* A recording of the screen is nobody's child: it would go on, and hold
+	 * the card */
+	sysrec_gone();
 	a->running = false;
 }
 static void ulog_note(const char *what);
-
-/* The tiles' rows and, while Developer Mode's SSH runs on the cable, the
- * line under them with what to type (DESIGN.md 11.18; my pick in the USB SSH
- * lab, 2026-12-19): the tiles, no line under the rule, that line, the
- * legend. How many rows there are. */
-int usb_ask_rows(menu_row rows[7], int n, const char *ssh_ip, char *line, size_t ln)
-{
-	if (!ssh_ip || !ssh_ip[0]) return n;
-	snprintf(line, ln, T(S_XFER_SSH_ON), ssh_ip);
-	rows[n] = MENU_NOTE(NULL);
-	rows[n + 1] = MENU_NOTE(line);
-	rows[n + 2] = MENU_NOTE(tiles_hints(T(S_KEYHINT_CHARGE_ONLY)));
-	return n + 3;
-}
-
-void usb_ask(app *a)
-{
-	menu_row tiles[7];
-	char line[128];
-	int what[4], marks[4];
-	int n, sel = 0, choice = -1, lv;
-	usbpower_guard guard;
-	float k;
-
-	n = usb_ask_tiles(tiles, what, marks, usblink_dev_image());
-	lv = panel_open();
-	ask_guard_start(a, &guard);
-	while (choice < 0) {
-		plat_input_poll(&a->in);
-		ask_settle(a, &guard);
-		ui_sounds_follow();
-		if (a->in.quit_requested) { a->running = false; break; }
-		if (a->in.pressed[IN_POWER] || idle_due(a)) { panel_close(a, lv, true); power_off(a); return; }
-		if (menu_leaving(a)) choice = 0;
-		if (plat_usb_peer() != USB_PEER_COMPUTER) choice = 0;   /* unplugged */
-		/* each button read once a frame: a second read of a held Left
-		 * was false and turned it Right (in_repeat_axis) */
-		int lr = in_repeat_axis(&a->in, IN_LEFT, IN_RIGHT);
-
-		if (lr) {
-			in_button b = lr < 0 ? IN_LEFT : IN_RIGHT;
-
-			moved_sound(a, b);
-			sel = (sel + lr + n) % n;
-		}
-		/* Up and down between the grid's two rows, at the one pace: a grid,
-		 * not a list (in_repeat_even) */
-		int ud = in_repeat_axis_even(&a->in, IN_UP, IN_DOWN);
-
-		if (ud && n > 2) {
-			in_button b = ud < 0 ? IN_UP : IN_DOWN;
-			int to = sel >= 2 ? sel - 2 : sel + 2;
-
-			if (to >= n) to = n - 1;
-			if (to != sel) { moved_sound(a, b); sel = to; }
-		}
-		if (a->in.pressed[IN_ACCEPT]) {
-			uisound_play(DS_SOUND_ACCEPT);
-			choice = sel;
-			/* Flash Drive takes the card, and SSH with it: asked first,
-			 * the cursor on Cancel, which comes back here */
-			if (what[sel] == UA_DRIVE && dev_ssh_cable_ip()) {
-				char q[512];
-
-				cq_text(CQ_DRIVE_SSH, q, sizeof q);
-				if (!confirm_ask(a, CQ_DRIVE_SSH, q)) {
-					choice = -1;
-					plat_input_flush();
-					memset(&a->in, 0, sizeof a->in);
-					if (!a->running) break;
-					continue;
-				}
-			}
-		}
-		if (!panel_frame(a, lv, &k)) continue;
-		tick_tint(a);
-		tick_theme(a);
-		draw_shelf(a);
-		ui_scrim_k(a->r, 0, k);
-		tiles_show(a, PANEL_TILES_GRID, T(S_XFER_COMPUTER_CONNECTED), tiles,
-		           usb_ask_rows(tiles, n, dev_ssh_cable_ip(), line, sizeof line), marks, n, sel);
-#ifdef ZYPEROS_DESK
-		/* For a check's walk: the question up and taking buttons (its hints
-		 * shown, ask_settle), the tile under the cursor */
-		if (g_tiles_hints) desk_note_focus(T(S_XFER_COMPUTER_CONNECTED), sel, tiles[sel].label);
-#endif
-		plat_draw_osd(a->r);
-		plat_present();
-		ui_frame_rest(8);
-	}
-	g_tiles_hints = true;
-	panel_close(a, lv, !a->running);
-	plat_input_flush();
-	memset(&a->in, 0, sizeof a->in);
-	choice = choice >= 0 && choice < n ? what[choice] : UA_CHARGE;
-	ulog_note(choice == UA_XFER ? "Computer Connected: File Transfer"
-	          : choice == UA_DEV ? "Computer Connected: Developer"
-	          : choice == UA_DRIVE ? "Computer Connected: Flash Drive" : "Computer Connected: Charge Only");
-	if (choice == UA_DRIVE) {
-		usb_drive(a);
-	} else if (choice == UA_XFER) {
-		xfer_screen(a);
-	} else if (choice == UA_DEV) {
-		menu_row row = { T(S_XFER_DEV_LINK_ON), NULL, false };
-
-		usblink_hold(true);
-		timed_message(a, T(S_XFER_DEV_HEADING), &row, 1, 0, MENU_ZYPEROS);
-	} else {
-		usblink_hold(false);
-	}
-}
 
 const int UP_MARK[UP_TILES] = { UI_GLYPH_HEADPHONES, UI_GLYPH_LAPTOP, UI_GLYPH_PHONE };
 
@@ -1005,6 +886,13 @@ static usbpower_follow_state g_power_f;
 unsigned g_power_ask;            /* a plug to ask about, 0 none */
 replug_state g_replug;
 
+/* The message up is a phone's, an iPhone's among them */
+static bool replug_phone(void)
+{
+	return g_replug.say == USBPOWER_SAY_PHONE || g_replug.say == USBPOWER_SAY_IPHONE ||
+	       g_replug.say == USBPOWER_SAY_IPHONE_NET;
+}
+
 static void said_on(unsigned plug, int say)
 {
 	if (g_replug.on && g_replug.plug == plug && g_replug.say == say) return;
@@ -1059,6 +947,58 @@ static void replug_off(void)
 static unsigned g_net_asked;    /* the interface last asked about */
 static unsigned g_net_yes;      /* the one answered yes, 0 none */
 static unsigned g_net_due;      /* one to ask about on the shelf, 0 none */
+/* An iPhone there has no network until it trusts the handheld, and asks its
+ * player for that only once usbmuxd speaks to it (plat_iphone_pair). So the
+ * iPhone itself is asked about (CQ_IPHONE_NET), once each time it comes, and
+ * the network it then makes was answered already. */
+static bool g_iphone_there;     /* one is on the port */
+static bool g_iphone_yes;       /* and the player asked to go online through it */
+static bool g_iphone_due;       /* to ask about on the shelf */
+static unsigned g_iphone_since; /* asked for at, ms */
+static bool g_iphone_online;    /* and its network had an address since */
+
+/* The answer to it: Go Online again has the iPhone ask again, too */
+static void iphone_answered(bool yes)
+{
+	if (g_iphone_yes) plat_iphone_pair(false);
+	g_iphone_yes = yes;
+	if (!yes) g_net_yes = 0;
+	g_iphone_online = false;
+	g_iphone_since = plat_now_ms();
+	plat_iphone_answer(yes);
+}
+
+static void host_iphone_follow(void)
+{
+	static bool acted = true;       /* true at first, as host_phone_follow's */
+	bool there = plat_iphone_net() && plat_usb_iphone();
+
+	if (there && !g_iphone_there) {
+		int was = plat_iphone_answered();     /* to the launcher before this one, at this plug */
+
+		g_iphone_due = was < 0;
+		g_iphone_yes = was > 0;
+		g_iphone_online = false;
+		g_iphone_since = plat_now_ms();
+		fprintf(stderr, "usb: an iPhone on the port: %s\n",
+		        was < 0 ? "asked about on the shelf" : was ? "used, as answered" : "not used, as answered");
+	}
+	if (there) acted = true;
+	if (!there) {
+		if (acted) plat_iphone_pair(false);
+		acted = false;
+		g_iphone_yes = g_iphone_due = false;
+	}
+	g_iphone_there = there;
+	if (g_iphone_yes) {
+		plat_iphone_pair(true);
+		if (g_iphone_online) g_iphone_due = false;
+		else if (!g_iphone_due && phonelink_iphone_again(plat_now_ms() - g_iphone_since, false)) {
+			g_iphone_due = true;
+			fprintf(stderr, "usb: no network from the iPhone yet: asked about again\n");
+		}
+	}
+}
 
 static void host_phone_follow(void)
 {
@@ -1077,14 +1017,17 @@ static void host_phone_follow(void)
 		return;
 	}
 	if (plat_usb_handheld() || !(idx = if_nametoindex(ifname))) return;
+	if (g_iphone_yes) g_net_yes = idx;
 	if (idx == g_net_yes) {
 		acted = true;
 		if (!plat_phone_link(true, ifname, sizeof ifname, ip, sizeof ip)) ifname[0] = ip[0] = '\0';
+		if (ip[0]) g_iphone_online = true;
 		if (!phonelink_new(last, ifname, ip)) return;
 		fprintf(stderr, "usb: the phone shared its network: %s on %s\n", ip, ifname);
 		ulog_note("phone network");
 		return;
 	}
+	if (g_iphone_there) return;     /* its player was asked about the iPhone itself */
 	if (idx == g_net_asked) return;
 	g_net_asked = g_net_due = idx;
 	fprintf(stderr, "usb: a phone's network on the port (%s): asked about on the shelf\n", ifname);
@@ -1109,6 +1052,7 @@ void phone_link_follow(void)
 		redraw_now();
 	}
 	if (plat_usb_port()->host_default || plat_usb_port()->host_demand) {
+		host_iphone_follow();
 		host_phone_follow();
 		return;
 	}
@@ -1118,6 +1062,7 @@ void phone_link_follow(void)
 		 * lease's client goes too (plat_phone_link finds no interface) */
 		if (acted && !p.host) {
 			plat_phone_link(true, NULL, 0, NULL, 0);
+			plat_iphone_pair(false);
 			acted = false;
 		}
 		if (last[0]) phonelink_new(last, NULL, NULL);
@@ -1125,25 +1070,84 @@ void phone_link_follow(void)
 		return;
 	}
 	acted = true;
+	/* An iPhone: asked to trust the handheld, or its network never comes */
+	if (plat_usb_iphone()) plat_iphone_pair(true);
 	if (!plat_phone_link(true, ifname, sizeof ifname, ip, sizeof ip)) ifname[0] = ip[0] = '\0';
 	if (!phonelink_new(last, ifname, ip)) return;
 	fprintf(stderr, "usb: the phone shared its network: %s on %s\n", ip, ifname);
 	ulog_note("phone network");
-	if (g_replug.on && (g_replug.say == USBPOWER_SAY_PHONE || g_replug.say == USBPOWER_SAY_IPHONE))
+	if (g_replug.on && replug_phone())
 		replug_off();
+}
+
+/* How long the word on a computer waits for Developer Mode's SSH to run on
+ * the cable, whose address it then has: SSH starts once the link has its
+ * address, a moment after the computer took it (dev_ssh_tick) */
+#define COMPUTER_SSH_MS 5000u
+
+static bool     g_computer_due;     /* a computer's plug nobody was told of yet */
+static unsigned g_computer_at;
+
+void usb_computer_look(void)
+{
+	const unsigned now = plat_now_ms();
+
+	/* File Transfer's page has the cable: its link is not this look's to
+	 * let go, and a plug that comes meanwhile is told of once it is left */
+	if (xs_page_open()) return;
+	if (usblink_charge(db_dev(), now)) {
+		ulog_note("Computer Connected: Charge Only");
+		g_computer_due = true;
+		g_computer_at = now;
+	} else if (g_computer_due && plat_usb_peer() != USB_PEER_COMPUTER) {
+		g_computer_due = false;
+	}
+}
+
+/* What a computer on the cable does before the person chooses: nothing to say
+ * where it does not charge */
+const char *usb_computer_line(void)
+{
+	return usb_cable_charges() ? T(S_XFER_TOAST_CHARGE_ONLY) : "";
+}
+
+void usb_computer_say(app *a, bool key)
+{
+	const char *ssh;
+	char line[128];
+
+	usb_computer_look();
+	if (!g_computer_due) return;
+	ssh = dev_ssh_cable_host();
+	if (!ssh && usblink_developer(db_dev()) && plat_now_ms() - g_computer_at < COMPUTER_SSH_MS) return;
+	g_computer_due = false;
+	saver_stop(a, "a computer was plugged in");
+	putdown_home_light("a computer was plugged in");
+	/* What to type, alone: with words before it, it is cut in five languages */
+	if (ssh) snprintf(line, sizeof line, "ssh root@%s", ssh);
+	else snprintf(line, sizeof line, "%s", usb_computer_line());
+	/* Its button where a press of it finds the USB Cable tile: not on a page
+	 * the sheet itself opened, nor while File Transfer over Wi-Fi has the
+	 * tile's place */
+	key = key && page_depth() == 0 && sheet_place() == SHEET_HOME && sheet_opens(SHEET_HOME) && usb_cable_here();
+	usb_computer_toast(line, key);
+	fprintf(stderr, "usb: told of a computer: %s%s\n", ssh ? "SSH on" : "Charge Only", key ? ", with its button" : "");
+}
+
+void usb_computer_toast(const char *line, bool key)
+{
+	const notice n = { .head = T(S_XFER_COMPUTER_CONNECTED), .body = line, .art = TOASTART_CABLE };
+
+	hometoast_show(&n, key ? "SELECT" : NULL, T(S_XFER_TOAST_FILES), DS_MS_HOLD_LONG);
+	toast_sound(&n, false);
 }
 
 bool usb_questions(app *a)
 {
 	bool asked = false;
 
-	/* USB charges only until asked: a computer plugged in gets its
-	 * question, once per plug (usblink.h) */
-	if (usblink_follow(db_dev(), plat_now_ms())) {
-		saver_stop(a, "a computer was plugged in");
-		usb_ask(a);
-		asked = true;
-	}
+	/* A computer plugged in is told of, and nothing opens for it */
+	usb_computer_say(a, true);
 	/* Something on the port wants power: asked too, once per plug; the
 	 * replug message is the overlay's, over any screen */
 	power_follow();
@@ -1152,26 +1156,33 @@ bool usb_questions(app *a)
 
 		g_power_ask = 0;
 		saver_stop(a, "something was plugged in");
+		putdown_home_light("something was plugged in");
 		usb_power_ask(a, plug);
 		asked = true;
 	}
 	/* A phone's tethering on a port that is a host by default (above,
-	 * host_phone_follow): whether to go online through it */
-	if (g_net_due) {
+	 * host_phone_follow), or an iPhone there that could share its own
+	 * (host_iphone_follow): whether to go online through it */
+	if (g_net_due || g_iphone_due) {
 		const unsigned idx = g_net_due;
+		const bool iphone = g_iphone_due;
+		const int cq = iphone ? CQ_IPHONE_NET : CQ_PHONE_NET;
 		usbpower_guard guard;
 		char q[512];
 		int r;
 
 		g_net_due = 0;
-		saver_stop(a, "a phone shared its network");
-		cq_text(CQ_PHONE_NET, q, sizeof q);
+		g_iphone_due = false;
+		saver_stop(a, iphone ? "an iPhone was plugged in" : "a phone shared its network");
+		putdown_home_light(iphone ? "an iPhone was plugged in" : "a phone shared its network");
+		cq_text(cq, q, sizeof q);
 		ask_guard_start(a, &guard);
-		r = confirm_ask_ex(a, CQ_PHONE_NET, q, NULL, NULL, &guard);
+		r = confirm_ask_ex(a, cq, q, NULL, NULL, &guard);
 		g_tiles_hints = true;
 		plat_input_flush();
 		memset(&a->in, 0, sizeof a->in);
-		if (r == CQ_RIGHT) g_net_yes = idx;
+		if (iphone) iphone_answered(r == CQ_RIGHT);
+		else if (r == CQ_RIGHT) g_net_yes = idx;
 		fprintf(stderr, "usb: the phone's network: %s\n", r == CQ_RIGHT ? "used" : "not used");
 		ulog_note(r == CQ_RIGHT ? "asked: the phone's internet, used" : "asked: the phone's internet, not used");
 		asked = true;
@@ -1195,13 +1206,39 @@ void power_follow(void)
 	}
 	ulog_follow(&p);
 	if (plat_usb_port()->host_demand) {
+		static bool last_host;
 		bool host = p.known && p.host;
 
+		/* The switch shows the requested value immediately. Only usbrole's
+		 * reply can tell us whether the port actually became a host. */
+		if (!usbpower_store(usb_kept_path(), &p, &last_host))
+			fprintf(stderr, "usb: could not save the accessory power state\n");
 		if (host != g_usb_host) {
 			g_usb_host = host;
 			redraw_now();
 		}
 		g_usb_wait = 0;
+		/* The accessory powered when the handheld turned off, powered
+		 * again: a Wi-Fi adapter left in is On at the next start too */
+		{
+			static usbpower_kept kept;
+			static bool begun;
+
+			/* Its note off the card first (src/startwrites.h): a handheld
+			 * that restarts as the port comes on must not find it again */
+			if (!begun && (!g_usb_kept || startwrites_done())) { begun = true; kept.kept = g_usb_kept; g_usb_kept = false; }
+			switch (usbpower_kept_step(&kept, &p, kept.asked && !usbport_free(), now - t_boot0)) {
+			case USBPOWER_KEPT_ON:
+				fprintf(stderr, "usb: an accessory was powered at the last power-off: powered again\n");
+				plat_usb_host_demand(true);
+				break;
+			case USBPOWER_KEPT_OFF:
+				fprintf(stderr, "usb: nothing on the port: its power off again\n");
+				plat_usb_host_demand(false);
+				break;
+			default: break;
+			}
+		}
 		return;
 	}
 	{
@@ -1218,17 +1255,21 @@ void power_follow(void)
 	if (g_replug.on && usbpower_said_ends(g_replug.say, g_replug.plug, &p))
 		replug_off();
 	/* Phone's message, the phone powered and on the bus: an iPhone, which
-	 * shares its network only with a computer it trusts, gets its own */
+	 * shares its network only with a computer it trusts, gets its own: how
+	 * it does (plat_iphone_net), or that it cannot here */
 	if (g_replug.on && g_replug.say == USBPOWER_SAY_PHONE && p.host && plat_usb_iphone()) {
 		fprintf(stderr, "usb: the phone is an iPhone: its message\n");
 		ulog_note("an iPhone");
-		g_replug.say = USBPOWER_SAY_IPHONE;
+		g_replug.say = plat_iphone_net() ? USBPOWER_SAY_IPHONE_NET : USBPOWER_SAY_IPHONE;
 		redraw_now();
 	}
 	if (g_power_ask && (p.plug != g_power_ask || !p.ask)) g_power_ask = 0;
 	/* The accessory powered when the handheld turned off, there again from
 	 * the start: powered, and never asked about (usbpower_resume) */
 	if (g_usb_kept) {
+		/* Its note off the card first (src/startwrites.h), and no question
+		 * about that plug meanwhile. The same time as below at most */
+		if (!startwrites_done() && now - t_boot0 < USBPOWER_RESUME_MS) return;
 		if (usbpower_resume(&p, true, now - t_boot0)) {
 			fprintf(stderr, "usb: plug %u is the accessory powered before: powered again\n", p.plug);
 			plat_usb_power_grant(p.plug);
@@ -1251,8 +1292,9 @@ void power_follow(void)
 #define REPLUG_LINES 6
 static int replug_lines(int w, char lines[LB_MAX_LINES][LB_LINE], bool *small)
 {
-	bool phone = g_replug.say == USBPOWER_SAY_PHONE || g_replug.say == USBPOWER_SAY_IPHONE;
-	const char *text = T(g_replug.say == USBPOWER_SAY_IPHONE ? S_XFER_IPHONE_SAID
+	bool phone = replug_phone();
+	const char *text = T(g_replug.say == USBPOWER_SAY_IPHONE_NET ? S_XFER_IPHONE_NET_SAID
+	                     : g_replug.say == USBPOWER_SAY_IPHONE ? S_XFER_IPHONE_SAID
 	                     : phone ? S_XFER_PHONE_SAID : S_XFER_REPLUG_COMPUTER);
 	int n;
 
@@ -1287,14 +1329,16 @@ static int replug_lines(int w, char lines[LB_MAX_LINES][LB_LINE], bool *small)
 #define REPLUG_TIP_GAP 8
 void replug_draw_at(SDL_Renderer *r)
 {
-	bool phone = g_replug.say == USBPOWER_SAY_PHONE || g_replug.say == USBPOWER_SAY_IPHONE;
+	bool phone = replug_phone();
 	/* the smaller line under the words: the cable that always connects a
 	 * computer (up to two lines); for a phone asked to share its network,
 	 * what one with no USB tethering does and that Flash Drive needs an
-	 * adapter, the phone being the device here (up to three); none for an
-	 * iPhone, whose message names the adapter itself */
+	 * adapter, the phone being the device here (up to three); for an iPhone
+	 * asked for its trust, the way to the files in the same few words;
+	 * one that cannot share its network has no smaller line */
 	int tip_id = g_replug.say == USBPOWER_SAY_COMPUTER ? S_XFER_REPLUG_TIP
-	           : g_replug.say == USBPOWER_SAY_PHONE ? S_XFER_PHONE_TIP : -1;
+	           : g_replug.say == USBPOWER_SAY_PHONE ? S_XFER_PHONE_TIP
+	           : g_replug.say == USBPOWER_SAY_IPHONE_NET ? S_XFER_IPHONE_NET_TIP : -1;
 	char lines[LB_MAX_LINES][LB_LINE], tip[3][LB_LINE];
 	TTF_Font *fm = ui_font(UI_F_MENU), *fs = ui_font(UI_F_META), *fb;
 	const int lm = ui_font_line(UI_F_MENU), ls = ui_font_line(UI_F_META);

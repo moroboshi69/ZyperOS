@@ -74,6 +74,8 @@ int main(void)
 			}
 			close_ui();
 		}
+		printf("theme %d: %d steps looked at\n", th, TOUR_FINISH - TOUR_WELCOME + 1);
+		fflush(stdout);
 	}
 	SDL_DestroyRenderer(renderer);
 	SDL_FreeSurface(surface);

@@ -24,9 +24,9 @@
  * when it was written (its Play Time session, src/synclists.h), and when.
  * The one picked takes the game's own names, its save, its state and its
  * picture together; every other copy goes into the folder's older copies
- * (.stversions at the root of its Syncthing folder, named as Syncthing's
- * versioning names them, "Moss Knight~20261211-143012.srm" at the time it
- * goes there), which Syncthing does not sync and keeps 30 days.
+ * (.stversions at the root of its Syncthing folder, under a name of its own
+ * with the time it goes there: src/syncolder.h), which Syncthing does not
+ * sync and keeps 30 days.
  *
  * POSIX only, no SDL: tools/sync-check.c holds it on a scratch folder. */
 
@@ -46,7 +46,9 @@ typedef struct {
 
 /* The conflict copies of `file` ("Moss Knight.srm") in `dir`, newest
  * first; how many (at most SYNCCONFL_MAX). `by` is the seven characters in
- * the copy's name: the device whose change WON against it, not its maker. */
+ * the copy's name: the device whose change WON against it, not its maker. Below 0:
+ * the folder can't be read whole, -1 less those seen; one that is not there has
+ * none. */
 int syncconfl_find(const char *dir, const char *file, syncconfl_file *out, int max);
 
 /* Both, newer first, for the question: the save as it is and its newest
@@ -55,8 +57,11 @@ bool syncconfl_pair(const char *dir, const char *file, syncconfl_file out[2]);
 
 /* The player's pick: `keep` (the file's own name, or one of its conflict
  * copies' names) becomes `file`; every other copy goes into `dir`'s
- * .stversions under Syncthing's version name. False when a rename failed
- * (nothing is ever deleted). */
+ * .stversions (src/syncolder.h). Each is copied before anything goes, and
+ * the copy that was picked goes last. One that can't be read has no copy: it
+ * stays, a conflict copy under its name, `file` under a kept name beside it
+ * (src/leftover.h); picked itself, nothing is changed. False when a step failed, or a save came
+ * meanwhile and `file` is not the one picked: each is still on the card. */
 bool syncconfl_resolve(const char *dir, const char *file, const char *keep);
 /* The same with the older copies in `vdir`: the root .stversions of the
  * Syncthing folder `dir` is in, and `dir`'s path below it (the states'
@@ -64,9 +69,22 @@ bool syncconfl_resolve(const char *dir, const char *file, const char *keep);
  * the file and every copy of it go there. */
 bool syncconfl_resolve_into(const char *dir, const char *vdir, const char *file, const char *keep);
 
-/* `file` in `dir` into the older copies in `vdir`, under its version name
- * at the time it goes there (a resume the launcher does not hand Diatom:
- * the state Diatom writes as the game ends would go over it) */
+/* A pick that was not ended, ended: the file is a conflict copy's bytes and
+ * time already, and that copy is still there. The two count as one version, so
+ * no question comes. Before syncconfl_game_versions; true when there is none. */
+bool syncconfl_end(const char *dir, const char *file);
+/* The same with the older copies in `vdir`, as syncconfl_resolve_into has it */
+bool syncconfl_end_in(const char *dir, const char *vdir, const char *file);
+/* Whether syncconfl_end may have one to end, by the sizes and times alone:
+ * it reads both files whole then, and can write one, so a sign goes up first */
+bool syncconfl_to_end(const char *dir, const char *file);
+/* The size of `file` and its conflict copies together: about what a pick
+ * writes, the one in use to the older copies and the one picked over it */
+long long syncconfl_bytes(const char *dir, const char *file);
+
+/* `file` in `dir` into the older copies in `vdir`, as src/syncolder.h puts
+ * one there (a resume the launcher does not hand Diatom: the state Diatom
+ * writes as the game ends would go over it) */
 bool syncconfl_set_aside(const char *dir, const char *vdir, const char *file);
 
 /* Two times of one moment on two cards: FAT keeps even seconds; the window
@@ -96,38 +114,66 @@ bool syncconfl_played_at(const syncconfl_session *s, int n, time_t t, char by[8]
 
 /* ---- a game's versions --------------------------------------------------- */
 
+/* A file as the question showed it: its length and its time. -1: none */
+typedef struct { long long size; time_t mtime; } syncconfl_mark;
+/* `file` in `dir` is that one now (none there, for none). On a FAT card an odd
+ * second may have gone to the even one below it meanwhile */
+bool syncconfl_is(const char *dir, const char *file, const syncconfl_mark *as);
+
 typedef struct {
 	char state[SYNCCONFL_NAME];   /* its auto state in the states' folder, by its name there ("" none) */
 	char save[SYNCCONFL_NAME];    /* the battery save that state was made with ("" none) */
 	char bmp[SYNCCONFL_NAME];     /* the state's picture ("" none) */
+	syncconfl_mark state_is;      /* that state, none for a save alone */
+	syncconfl_mark save_is;       /* that save; with `save` "", the one the game has now */
 	time_t when;                  /* when it was left: its state's time, else its save's */
 	bool resumes;                 /* Continue goes on from its state: its own save is here (or it
 	                               * is from before the save mark) */
 	char by[8];                   /* the handheld that played it ("" not known) */
 } syncconfl_version;
 
+/* What was found out about a game's files, kept for its next start by a
+ * number of their names, lengths and times: whether `what` is known, or
+ * (`learn`) it is from now on */
+typedef bool (*syncconfl_known)(void *ctx, unsigned long long what, bool learn);
+
 typedef struct {
 	const char *sdir, *sfile;     /* the saves' folder, the save's own name ("Moss Knight.srm") */
 	const char *tdir, *tfile;     /* the states' folder, the auto state's own name (NULL: none) */
 	const char *bfile;            /* the auto state's picture's own name */
+	syncconfl_known known;        /* NULL: nothing is */
+	void *ctx;
 } syncconfl_game;
 
 /* When `g` has a conflict copy of its save or its auto state: its versions,
  * each handheld's newest one, those that go on from a state before those
- * that start from a save, newer first; how many (at most `max`). The files
+ * that start from a save, newer first; how many (at most `max`). The one the
+ * game has now is one of two, and two by one handheld are two when a start
+ * from the one has what a start from the other has not. The files
  * of one version that are the same as another's (two copies of one file,
- * made on two devices) count once. 0: no conflict copy. */
+ * made on two devices) count once. 0: no conflict copy, and none
+ * known where a folder can't be read (said in the log). -1: there is one, and
+ * the versions can't be told. */
 int syncconfl_game_versions(const syncconfl_game *g, const syncconfl_session *s, int ns,
                             syncconfl_version *out, int max);
+
+/* After a pick: the conflict copies of `file` that are there still and can't be
+ * read are known from now on, and are no version of the game: the question
+ * would come at each start, and end the same way */
+void syncconfl_unread(const char *dir, const char *file, syncconfl_known known, void *ctx);
+/* `file` or a conflict copy of it can be read; true too when that is not known,
+ * and when there is none of them */
+bool syncconfl_any_reads(const char *dir, const char *file);
 
 /* `file`'s older copies in `dir`/.stversions, newest first; how many */
 int syncconfl_versions(const char *dir, const char *file, syncconfl_file *out, int max);
 
 /* Put back an older copy (a name syncconfl_versions gave): the save now
- * goes into the older copies first, so nothing is lost either way */
+ * goes into the older copies first, so nothing is lost either way. False too
+ * when another save has the name by the end */
 bool syncconfl_put_back(const char *dir, const char *file, const char *version);
 
-/* The version's name for `file` at `t` ("Moss Knight~20261211-143012.srm") */
+/* Syncthing's name for a version of `file` at `t` ("Moss Knight~20261211-143012.srm") */
 void syncconfl_version_name(const char *file, time_t t, char *out, size_t n);
 
 #endif

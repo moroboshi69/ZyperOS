@@ -8,7 +8,18 @@
 # are not the Brick's start, but for S40network, the loopback's (below).
 
 ::sysinit:/etc/init.d/splash start
-::sysinit:/bin/mount -t proc proc /proc
+# /proc with the system's processes hidden from a process with no rights
+# (hidepid=2, and a group no process is in, so that being in user 0's group
+# opens nothing): an app from the Apps shelf is user 0 with no rights, and
+# this kernel's /proc has no subset=pid (Linux 5.8), so its box has the
+# whole /proc. With this an app sees its own processes there and no other's
+# name or command line. On Linux 4.9 it is a setting of the whole system's
+# process list, so it is made here, once, the same with an app and without
+# one; zyrun reads it back and holds no box without it (ZyperOS's
+# src/zyrun.h, "/proc in the box", ZYRUN_PROC_HIDE; make check-appkernel
+# holds the two to one word). The system's own programs, user 0 with every
+# right, see every process as before.
+::sysinit:/bin/mount -t proc -o hidepid=2,gid=65533 proc /proc
 ::sysinit:/bin/mkdir -p /dev/pts /dev/shm
 ::sysinit:/bin/mount -a
 # The hardware watchdog petted from here on (package/hwdog), as on the Pixel
@@ -21,7 +32,8 @@
 # POWER held 6 s (-p): the card written and read-only, and the handheld off,
 # ahead of the AXP's own cut at 10 s (pmu_powkey_off_time), which took what
 # the card had not been given yet (Board #250)
-::sysinit:/usr/sbin/hwdog -b -n /sys/bus/nvmem/devices/sunxi-rtc-gpdata0/nvmem:28 -p 6000
+# (9.5 s with a power-off under way, so a game still saving is not cut short)
+::sysinit:/usr/sbin/hwdog -b -n /sys/bus/nvmem/devices/sunxi-rtc-gpdata0/nvmem:28 -p 6000:9500
 ::sysinit:/etc/init.d/brick start
 ::sysinit:/etc/init.d/datapart start
 # The start before's report, as soon as the card is there: no pstore on the
@@ -53,7 +65,7 @@ null::sysinit:/bin/ln -sf /proc/self/fd/2 /dev/stderr
 ::sysinit:/etc/init.d/usbgadget start
 
 # The watchdog's second petter: waits while the first has it (package/hwdog)
-::respawn:/usr/sbin/hwdog -n /sys/bus/nvmem/devices/sunxi-rtc-gpdata0/nvmem:28 -p 6000
+::respawn:/usr/sbin/hwdog -n /sys/bus/nvmem/devices/sunxi-rtc-gpdata0/nvmem:28 -p 6000:9500
 
 # The battery on the LEDs, and what ZyperOS asks of them (package/gauge,
 # its board's /etc/default/gauge)

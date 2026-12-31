@@ -22,7 +22,7 @@
 #  - The key: start hands QEMU the public half of the key it uses, the
 #    VMs' own made on the first start when there is no other, as the fw_cfg
 #    file the image reads (a stand-in qemu-system-aarch64 records the
-#    arguments; macOS only, as qemu-run.sh is). The image's S49sshkey puts
+#    arguments). The image's S49sshkey puts
 #    that file where /root/.ssh points, before dropbear starts, and the
 #    kernel has fw_cfg in sysfs; the image's post-build leaves no key in it.
 set -u
@@ -228,8 +228,8 @@ if [ ! -e "$T/sshroot/authorized_keys" ] && said "QEMU handed no key"; then
 else bad "S49sshkey with no key: $(cat "$T/out")"; fi
 
 # start, as far as QEMU: a stand-in that records its arguments and exits, so
-# start stops at "QEMU exited"
-if [ "$(uname -s)" = Darwin ] && command -v ssh-keygen > /dev/null; then
+# start stops at "QEMU exited". On a Mac and on Linux alike.
+if command -v ssh-keygen > /dev/null; then
 	mkdir -p "$T/bin" "$T/home2"
 	cat > "$T/bin/qemu-system-aarch64" <<-EOF
 	#!/bin/sh
@@ -258,9 +258,75 @@ if [ "$(uname -s)" = Darwin ] && command -v ssh-keygen > /dev/null; then
 	if [ -n "$f" ] && [ "$(cut -d' ' -f1-2 "$f")" = "$(cut -d' ' -f1-2 "$T/mykey.expect")" ]; then
 		ok "start with PX2_KEY and no .pub beside it: the public half read from the key"
 	else bad "start with PX2_KEY: $(cat "$T/out")"; fi
+
+	# The CPU start gives the VM: this computer's own where a hypervisor
+	# runs an aarch64 guest on it, QEMU's own everywhere else
+	start
+	args=$(tr '\n' ' ' < "$T/qemu-args" 2> /dev/null)
+	if [ "$(uname -s)" = Darwin ]; then
+		cpu="-accel hvf -cpu host" where="a Mac: Apple's hypervisor"
+	elif [ "$(uname -m)" = aarch64 ] && [ -r /dev/kvm ] && [ -w /dev/kvm ]; then
+		cpu="-accel kvm -cpu host" where="an aarch64 Linux with /dev/kvm: KVM"
+	else
+		cpu="-accel tcg,thread=multi -cpu max" where="a Linux with no hypervisor for an aarch64 guest: TCG, and start says so"
+	fi
+	case $args in
+	*"-machine virt $cpu -smp 4 "*)
+		case $cpu in
+		*tcg*) said "runs on TCG" && ok "start's CPU on $where" || bad "start on TCG did not say so: $(cat "$T/out")" ;;
+		*) said "runs on TCG" && bad "start said TCG with a hypervisor" || ok "start's CPU on $where" ;;
+		esac
+		;;
+	*) bad "start's CPU, wanted \"$cpu\": $args" ;;
+	esac
+	case $args in
+	*"-kernel $T/home2/vms/check/Image "*"-display "*) ok "and the image's kernel, with no window" ;;
+	*) bad "start's kernel and display: $args" ;;
+	esac
+	# Where the VMs are when nothing says: the user's cache folder, as the
+	# system names it
+	mkdir -p "$T/home3"
+	env -u ZYPEROS_QEMU_HOME -u XDG_CACHE_HOME PATH="$T/bin:$PATH" HOME=$T/home3 \
+		sh "$RUN" start -n check --image "$T/src" --no-test-rom > "$T/out" 2>&1
+	if [ "$(uname -s)" = Darwin ]; then vms=$T/home3/Library/Caches/zyperos-qemu; else vms=$T/home3/.cache/zyperos-qemu; fi
+	if [ -f "$vms/check/ssh.port" ] && [ -f "$vms/check/card.img" ] && [ -f "$vms/ssh/zyperos_qemu" ]; then
+		ok "with no \$ZYPEROS_QEMU_HOME the VMs are in ${vms#"$T/home3/"}, the user's cache folder here"
+	else bad "the VMs' folder with no \$ZYPEROS_QEMU_HOME (wanted $vms): $(cat "$T/out")"; fi
+	if [ "$(uname -s)" != Darwin ]; then
+		env -u ZYPEROS_QEMU_HOME XDG_CACHE_HOME="$T/xdg" PATH="$T/bin:$PATH" HOME=$T/home3 \
+			sh "$RUN" start -n check --image "$T/src" --no-test-rom > "$T/out" 2>&1
+		[ -f "$T/xdg/zyperos-qemu/check/ssh.port" ] && ok "or in \$XDG_CACHE_HOME/zyperos-qemu, when that is set" ||
+			bad "the VMs' folder with \$XDG_CACHE_HOME: $(cat "$T/out")"
+	fi
 else
-	echo "  skip start's key (not macOS, or no ssh-keygen)"
+	echo "  skipped: start, as far as QEMU, no ssh-keygen"
 fi
+
+# shot's picture where there is no sips: a PPM as px2-shot writes one,
+# written again as a PNG, read back pixel for pixel
+printf 'P6\n3 2\n255\n\377\000\000\000\377\000\000\000\377\020\040\060\377\377\377\000\000\000' > "$T/shot.ppm"
+if python3 "$ROOT/tools/qemu/ppm-png.py" "$T/shot.ppm" "$T/shot.png" > "$T/out" 2>&1 && python3 - "$T/shot.png" << 'EOF_PY'
+import struct, sys, zlib
+d = open(sys.argv[1], 'rb').read()
+assert d[:8] == b'\x89PNG\r\n\x1a\n'
+at, idat, head = 8, b'', None
+while at < len(d):
+    n, kind = struct.unpack('>I4s', d[at:at + 8])
+    body = d[at + 8:at + 8 + n]
+    assert zlib.crc32(kind + body) == struct.unpack('>I', d[at + 8 + n:at + 12 + n])[0]
+    if kind == b'IHDR': head = struct.unpack('>IIBBBBB', body)
+    if kind == b'IDAT': idat += body
+    at += 12 + n
+assert head == (3, 2, 8, 2, 0, 0, 0), head
+want = b'\0\xff\0\0\0\xff\0\0\0\xff' + b'\0\x10\x20\x30\xff\xff\xff\0\0\0'
+assert zlib.decompress(idat) == want
+EOF_PY
+then ok "tools/qemu/ppm-png.py: a PPM of 3 x 2 is a PNG of 3 x 2 with the same six pixels"
+else bad "ppm-png.py: $(cat "$T/out")"; fi
+printf 'P6\n3 2\n255\n\377\000' > "$T/cut.ppm"
+if python3 "$ROOT/tools/qemu/ppm-png.py" "$T/cut.ppm" "$T/cut.png" > "$T/out" 2>&1 || [ -e "$T/cut.png" ]; then
+	bad "ppm-png.py took a PPM cut short"
+else said "cut short" && ok "and one cut short is refused, with no PNG written" || bad "ppm-png.py on a cut PPM: $(cat "$T/out")"; fi
 
 echo
 if [ $fails -eq 0 ]; then

@@ -7,6 +7,7 @@
 #define CARDSLOT_CARD_H
 
 #include <stdbool.h>
+#include <stdint.h>
 #include <stddef.h>
 
 /* What a partition's first bytes say */
@@ -25,6 +26,18 @@ typedef bool (*cs_read_fn)(void *ctx, unsigned long long off, void *buf, size_t 
  * False for anything else (NTFS, an empty card, an external journal). */
 bool cs_probe(cs_read_fn rd, void *ctx, unsigned long long size, cs_fs *out);
 
+/* fsck.exfat -n's whole output, of a check that ended with 0. CS_CLEAN only
+ * for exactly the two lines of a card with nothing found: the version, then
+ * "<dev>: clean. directories N, files N". CS_FAULT where it names an error or
+ * a file it counted. CS_UNKNOWN for anything else */
+enum { CS_CLEAN, CS_FAULT, CS_UNKNOWN };
+int cs_check_read(const char *out, const char *dev);
+
+/* Takes VolumeDirty off an exFAT first sector (512 bytes): false, and nothing
+ * changed, where it is no exFAT, has no mark or has not the serial number
+ * (cs_fs's) of the card that was checked */
+bool cs_mark_clear(uint8_t *sector, const char *serial);
+
 /* The fsck that checks it ("fsck.exfat", "fsck.fat", "e2fsck") and its
  * option: "-n", read only, for all three (card.c says why); it never asks
  * a question and never changes the card */
@@ -33,6 +46,20 @@ const char *cs_fsck_opt(const char *fs);
 /* The asked repair's option: fsck.exfat -p, fsck.fat -a, e2fsck -p, which
  * never ask a question; only on the person's "repair" */
 const char *cs_fsck_repair_opt(const char *fs);
+/* Whether the asked repair runs once more: its round `rounds` ended with
+ * `status`, `ms` after the request, and its output says the card was changed
+ * or not (cs_repair_changed). fsck.fat's 1 is not "clean": what it mends late
+ * in a round is first seen by the next one (dosfstools' check.c, where a
+ * folder that starts nowhere is asked for before one is cut to that). It is
+ * also what it ends with where it could not go on, and then nothing was
+ * changed. So it runs until it finds nothing more, FAT alone. No round begins
+ * past either limit, and none is stopped by one: a repair killed as it writes
+ * is a power cut of its own. */
+#define CS_REPAIR_ROUNDS 5
+#define CS_REPAIR_MS 120000
+bool cs_repair_again(const char *fs, int status, bool changed, int rounds, long ms);
+/* fsck.fat -a's output, or its end: it wrote something on the card */
+bool cs_repair_changed(const char *out);
 /* mount(2)'s data for it: names as UTF-8 on exFAT and FAT */
 const char *cs_mount_data(const char *fs);
 
@@ -95,6 +122,12 @@ typedef struct {
 	int (*check_start)(void *ctx, const cs_part *p);
 	/* Starts the asked repair the same way: the process's id, or -1 */
 	int (*repair_start)(void *ctx, const cs_part *p);
+	/* Whether the repair that ended changed the card (cs_repair_changed) */
+	bool (*repair_changed)(void *ctx);
+	/* What the last check's output says (cs_check_read) */
+	int (*check_read)(void *ctx, const cs_part *p);
+	/* Clears an exFAT card's mark (cs_mark_clear), written out: 0, or the errno */
+	int (*mark_off)(void *ctx, const cs_part *p);
 	/* Stops a running check (the card went) */
 	void (*check_stop)(void *ctx, int pid);
 	/* mount(2) at CS_MOUNT: 0, or the errno */
@@ -124,6 +157,9 @@ typedef struct {
 	 * was read), and the read-only check's status after it */
 	int repair_pid, repaired, left;
 	bool repair_checking;
+	/* its rounds so far, and when the first began (cs_repair_again) */
+	int repair_rounds;
+	long repair_t0;
 	unsigned long seq;
 	char refused[64];
 } cs_machine;

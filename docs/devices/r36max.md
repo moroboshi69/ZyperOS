@@ -4,6 +4,8 @@ Working page for the R36Max port (ZyperOS Board item
 [#230](https://zyperos.com/board/230)). The profile, overlays' sources,
 boot mapping, installer rows and check rows are in the tree, with the three
 overlay binaries built from the stock trees; nothing here has run on a unit.
+The PR (tarikbc/ZyperOS#1359) waits on 1.1.3 and on a first start on a real
+unit.
 
 ## What it is
 
@@ -19,7 +21,7 @@ family's chip and PMIC and its own 4.0 in 720 x 720 square panel:
 | Storage | Two microSD slots: TF1-OS on the right and TF-game on the left; the stock tree enables `sdio` with card detect on gpio0 PA2 | Box sheet, retrocatalog, stock tree's `&sdio` |
 | Radio | No Wi-Fi or Bluetooth built in on the original R36Max; a USB adapter on the OTG port | Box sheet, retrocatalog, ArkOS4Clone issue #475 (an RTL8188EU adapter) |
 | LEDs | The stock tree names a red light on gpio0 PC1 and a blue one on gpio0 PA0; the clone tree drives the red one alone so far | `arkos4clone-led` in the stock tree |
-| Battery | 4000 mAh on the box; the stock tree's RK817 battery says 2832 mAh design capacity, 2000 mA charge, 4.2 V | Box sheet; stock tree `battery` and `charger` |
+| Battery | 4000 mAh on the box; the stock tree's RK817 battery says 2832 mAh design capacity, 2000 mA charge, 4.2 V; the overlay charges at 800 mA | Box sheet; stock tree `battery` and `charger`; the factory tree `rf3536k4ka.dtb`'s 800 mA (`CHARGE_CURRENT`) |
 | Body | 83 x 153 x 35 mm on the maker's sheet; 4 shoulder buttons; USB-C charging and OTG, 3.5 mm jack | Box spec sheet, Retro Handhelds' photos |
 
 The name covers more than one board: ArkOS4Clone issue #321 reports an
@@ -47,9 +49,16 @@ ArkOS4Clone's 4.4 kernel has three R36Max trees (all
 | Codec | `spk-ctl-gpios` gpio3 PA7, `use-ext-amplifier` | no amplifier line, no `use-ext-amplifier` | no amplifier line, no `use-ext-amplifier` |
 | Sound card the stock codec plays | amplifier fed from HP (`rk817-sound-amplified`) | class D alone (`rk817-sound-simple`) | class D alone (`rk817-sound-simple`) |
 | Panel init and mode | same 24 commands and 720 x 720 at 50 MHz | same | same |
-| Battery | 2832 mAh, 2000 mA charge | same | same |
+| Battery | 2832 mAh, its tree's 2000 mA charge | same | same |
 | Second card slot | `sdio`, card detect gpio0 PA2 | same | same |
 | Sticks | clone tree's lines, channels 2 3 1 0, left turned | same | same |
+
+Each panel has an enable line and no supply of its own (`power-supply` is
+absent): it is powered by that line alone, so `r36s-panel.py` writes the line
+as the overlay's power switch on `vcc18_lcd0` rather than as `enable-gpios`
+beside a supply that never comes (a panel whose supply never comes waits for
+it for good, and the screen stays black). Its stock tree's 2000 mA charge
+current is the factory tree's 800 mA in the overlay (`CHARGE_CURRENT`).
 
 The panel's init sequence is the same as the R36 Ultra V1's in
 `plastron/buildroot/board/r36s/overlays/clone-ultrav1.dts`; its stock tree
@@ -78,8 +87,12 @@ with one overlay per type:
   and so on, and their `.dtbo` builds beside them.
 - `plastron/scripts/r36s-panel.py --clone` knows the R36Max's stock model
   for its 72 x 72 mm glass (`PANEL_SIZE_BY_MODEL`), switches the overlay's
-  backlight to `pwm0` when the stock tree wires it there (Type2), and reads
-  the stock tree's `vbus_host` regulator for the OTG 5 V line.
+  backlight to `pwm0` when the stock tree wires it there (Type2), reads the
+  stock tree's `vbus_host` regulator for the OTG 5 V line, writes the
+  panel's enable line as its power switch and caps its charge current at
+  800 mA (`CHARGE_CURRENT`). The stock trees name the joypad
+  `odroidgo3-joypad`, channels and orientation included, so no `--sticks`
+  tree is needed.
 - The profile is `src/device/r36max_profile.c` with its GPIO table
   `src/device/r36max_gpio.h`, carried by the R36S image
   (`r36max r36s` in `config/handhelds`). `boot-prelude.cmd` names
@@ -91,16 +104,22 @@ with one overlay per type:
   the PortMaster case (720 x 720, aspect 1:1, no PortMaster board name) know
   the same ids.
 - `plastron/scripts/r36s-clone-check.py` holds the three overlays' lines
-  (mode, 24 init commands, reset/enable, PWM0 for Type2, battery, sound card)
-  and `docs/devices/r36s.md` lists the boards.
+  (mode, 24 init commands, the 72 x 72 mm glass, reset and power switch, PWM0
+  for Type2, battery and its 800 mA, sound card), `config/family-boards` puts
+  the three rows on the R36Max's line, and `docs/devices/r36s.md` lists the
+  boards.
 
 ## Still to do, in order
 
 1. Test on a real unit: which type it is, screen, sound (all three types on
    both speaker and headphones), sticks, card in TF2, Wi-Fi adapter, LEDs,
-   battery percentage and charge cutoff.
-2. Model, site page, README row and installer release bring-up once a unit
-   passes.
+   battery percentage and charge cutoff. The maintainer looks for an owner
+   of a unit (Board item 230).
+2. The drawing (`src/device/r36max_model.c`), the 3D model
+   (`design/handhelds/models/`, `tools/build-r36max-model.py`) and the site
+   page (`site/handhelds/r36max.html`), first as drafts before they are
+   finished; then the OG cards, the README row, `docs/guide.md`, a blog
+   post and `site/llms.txt`.
 
 Unproven assumptions to check before claiming hardware support: the 71.8 mm
 glass size, 85 C Slow Down At default, red-only LED, `.no_charge_limit`, and

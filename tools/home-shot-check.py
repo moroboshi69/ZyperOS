@@ -75,6 +75,7 @@ for layout in ('spotlight','gallery'):
         flipped=shot(env,f'{layout}-{theme}-flip','--home',layout,'--theme',
                      'dark' if theme=='light' else 'light','--flip')
         assert same(flipped,plain), f'{layout} {theme} flip'
+    print(f'{layout}: its header and foot looked at',flush=True)
 # Actual motion and animated atlas frames from the same native path.
 for layout in ('spotlight','gallery'):
     moved=shot(env,f'{layout}-moving','--home',layout,'--theme','light','--sysmove','0.25')
@@ -98,6 +99,7 @@ for theme,extra in (('light',()),('dark',('--song','Posters'))):
             assert box[0]>=536 and box[1]>=112 and box[2]<=984 and box[3]<=560, \
                 f'{theme}: the frame at {ph} changed {box}, outside the focus square'
     assert moved, f'{theme}: no atlas frame changed between 0 and 1200 ms'
+    print(f'{theme}: the focus frames looked at',flush=True)
 # The replug message up (src/usbdrive_screen.c, replug_draw_at; DESIGN.md 11.36): over the
 # focused machine, which a focus frame would draw over it (2026-11-10, on the
 # device). A frame with the message is a whole frame, so the part asked for
@@ -146,6 +148,7 @@ def sweep(f):
         assert out.returncode == 0, (tag, args, out.stderr[-1500:])
         return Image.open(file).convert('RGBA'), out.stderr
     phases, fell = tile_phases(tag), 0
+    print(f'{tag}: {len(phases)} poses',flush=True)
     for ph in phases:
         whole, _ = one(f'whole-{ph}','--phase',str(ph))
         part, said = one(f'part-{ph}','--phase',str(ph),'--focus-from','0')
@@ -172,6 +175,7 @@ def highlight(f):
     base, envs = fixture(f'focus-hl-{tag}', {g[4] for g in ALL})
     (base/'root/.last').write_text(tag+'\n')
     out = []
+    print(f'{tag}: under each Highlight',flush=True)
     def one(name, *args):
         file = base/(name+'.png')
         r = subprocess.run([str(BIN),'--shot',str(file),'--screen','systems','--status',STATUS,
@@ -196,38 +200,38 @@ assert len(REACH) == 4, 'a machine whose frames reach the row is gone from syste
 with ThreadPoolExecutor(4) as pool:
     wrong = [w for ws in pool.map(highlight, REACH) for w in ws]
 assert not wrong, 'Highlight on Spotlight: ' + '; '.join(wrong)
-# Zyper's song pop-up (DESIGN.md 11.22): under the header, its slab inside the
-# standard panel's 800 centered, nothing it draws above y 40 and only the
-# panel's faint shadow in the header row; nothing at its first instant, nor
-# once it has gone; a long name holds the slab at the panel's width; on the
-# games shelf too.
+# Zyper's song pop-up (DESIGN.md 11.22): a toast at the top (src/toastplace.h),
+# centered, no wider than 7/8 of the screen and off its top edge; nothing at
+# its first instant, nor once it has gone; a long name holds it at its widest;
+# on the games shelf too.
 def footprint(image, plain, floor=24):
     """The box of what changed by more than `floor`, the shadow left out"""
     d = ImageChops.difference(image.convert('RGB'), plain.convert('RGB')).convert('L')
     return d.point(lambda v: 255 if v > floor else 0).getbbox()
+def toast_box(b):
+    """A toast's place, Zyper mid-hop over its edge or not: its foot, the
+    shadow with it, is 32 cells of 3 under 15"""
+    return b and b[0] >= 64 and b[2] <= 960 and abs(b[0] + b[2] - 1024) <= 8 and b[1] >= 0 and 104 <= b[3] <= 118
 SONG = 'Batman|Stage 1 - Gotham City'
 for layout in ('spotlight','gallery'):
     for theme in ('light','dark'):
         plain=Image.open(OUT/f'{layout}-{theme}.png').convert('RGBA')
         up=shot(env,f'{layout}-{theme}-songpop','--home',layout,'--theme',theme,'--songpop',SONG)
         box=footprint(up,plain)
-        assert box and box[0] >= 112 and box[2] <= 912 and box[1] >= 82 and box[3] <= 216, \
-            f'{layout} {theme}: the pop-up at {box}'
-        assert same(up.crop((0,0,1024,40)),plain.crop((0,0,1024,40))), f'{layout} {theme}: over the top'
-        assert footprint(up.crop((0,0,1024,90)),plain.crop((0,0,1024,90)),16) is None, \
-            f'{layout} {theme}: more than a shadow in the header'
+        assert toast_box(box), f'{layout} {theme}: the pop-up at {box}'
         for ms in ('0','5000'):
             gone=shot(env,f'{layout}-{theme}-songpop-{ms}','--home',layout,'--theme',theme,'--songpop',SONG,ms)
             assert same(gone,plain), f'{layout} {theme}: the pop-up at {ms} ms'
 long=shot(env,'songpop-long','--home','spotlight','--theme','light','--songpop',
           'A game whose name runs on|A song title far too long for any panel, which scrolls')
 box=footprint(long,Image.open(OUT/'spotlight-light.png').convert('RGBA'))
-assert box and box[0] >= 112 and box[2] <= 912 and box[2] - box[0] > 700, f'a long name at {box}'
+assert toast_box(box) and box[2] - box[0] > 860, f'a long name at {box}'
 run(env,'--shot',str(OUT/'games-plain.png'),'--screen','games','--status',STATUS,'--theme','dark')
 run(env,'--shot',str(OUT/'games-songpop.png'),'--screen','games','--status',STATUS,'--theme','dark',
     '--songpop',SONG)
 box=footprint(Image.open(OUT/'games-songpop.png'),Image.open(OUT/'games-plain.png'))
-assert box and box[1] >= 82 and box[3] <= 216, f'the games shelf\'s pop-up at {box}'
+assert toast_box(box), f'the games shelf\'s pop-up at {box}'
+print('the song pop-up looked at',flush=True)
 # The real settings handler changes the database; a new process restores it.
 shot(env,'setting-gallery','--menu','Home Screen','--press','right','--theme','light')
 saved=shot(env,'restored-gallery','--theme','light')
@@ -296,6 +300,7 @@ assert not same(held,full), 'On hold and Charged are different words'
 assert same(held,corner('time-held-eta',STATUS+' icon=time held eta=45')), 'held says On hold, not a time'
 assert same(full,corner('time-full-eta',STATUS+' icon=time full eta=45')), 'full says Charged, not a time'
 assert not same(corner('time-on-cable',STATUS+' icon=time chg eta=45'),corner('time-on-cable-bars',STATUS+' icon=bars chg')), 'the time to full on the cable'
+print('the settings and the battery mark looked at',flush=True)
 # One, two, empty and an unknown system remain valid native screens.
 for name,tags in [('one',{'GB'}),('two',{'GB','GBA'}),('empty',set())]:
     _,small=fixture(name,tags)
@@ -327,14 +332,13 @@ for theme in ('light','dark'):
     brick=shot(empty,f'empty-brick-{theme}','--ways','none,brick','--theme',theme)
     assert in_pad(brick,CARD_L) and in_pad(brick,CARD_R), f'brick {theme}: a card overflows'
     assert not same(left(brick),left(ways['none'])) and not same(right(brick),right(ways['none']))
-# Music and no games is the empty home too, with SELECT for MP4 in its foot
+# Music alone gives a playable MP4 shelf. The file transfer cards stay on an empty card.
 mus,menv=fixture('empty-mp4',set())
 (mus/'Music/ZyperOS/Tones').mkdir(parents=True)
 (mus/'Music/ZyperOS/Tones/01 Tone.mp3').touch()
 with_mp4=shot(menv,'empty-mp4','--ways','usb','--theme','light')
 plain=Image.open(OUT/'empty-usb-light.png').convert('RGBA')
-assert same(with_mp4.crop((0,0,1024,680)),plain.crop((0,0,1024,680))), 'MP4 alone is still the empty home'
-assert not same(with_mp4.crop((700,680,1024,768)),plain.crop((700,680,1024,768))), 'SELECT MP4 in the foot'
+assert not same(with_mp4,plain), 'MP4 alone must leave the empty home'
 # The home with MP4 focused is still the home: the header every system has
 # (the clock at the left), not the corner of MP4's own shelf of albums.
 mp4,menv=fixture('mp4',{'GB','GBA'})

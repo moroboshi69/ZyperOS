@@ -12,6 +12,7 @@
  * The protocol, one line each way, fields split by tabs:
  *
  *   open<TAB>path=/mnt/SDCARD/Roms/NES/Game.nes[<TAB>fresh=1][<TAB>core=NAME]
+ *   open<TAB>path=/mnt/SDCARD/Apps/block-drop
  *   quit
  *   status
  *   menu-select         SELECT held is the MENU Button from here on, on a
@@ -78,6 +79,13 @@ bool ctl_parse(const char *line, ctl_cmd *c, char *err, size_t en);
 bool ctl_path_split(const char *roms, const char *path, char *folder, size_t fn,
                     char *file, size_t filen, char *err, size_t en);
 
+/* An app's path: `apps` ("/mnt/SDCARD/Apps") and one name under it, the
+ * app's folder, with nothing after it but a "/" or its pack's name
+ * ("app.zyper"). The name into `id`; false for any other path. Text only:
+ * whether the name is an id, and whether the app is on the card, are the
+ * launcher's to ask (src/zypack.h's zypack_id_ok). */
+bool ctl_path_app(const char *apps, const char *path, char *id, size_t n);
+
 /* And as the card has it: the file is there, and with every link followed
  * it is still under `roms`. */
 bool ctl_path_real(const char *roms, const char *path, char *err, size_t en);
@@ -123,6 +131,10 @@ void ctl_shut(int lfd, const char *dir);
  * over it); and read back, false with `out` "" for none */
 bool ctl_menu_write(const char *dir, const char *word);
 bool ctl_menu_read(const char *dir, char *out, size_t n);
+/* START+SELECT held with no launcher to hear it: SELECT held is the MENU
+ * Button, the word written and `flag` (CTL_MENU_FLAG) left for the next
+ * launcher. False when it is that already, and nothing is written. */
+bool ctl_menu_select(const char *dir, const char *flag);
 bool ctl_port_write(const char *dir, int pid, long since, const char *path);
 bool ctl_port_read(const char *dir, int *pid, long *since, char *path, size_t pn);
 void ctl_port_clear(const char *dir);

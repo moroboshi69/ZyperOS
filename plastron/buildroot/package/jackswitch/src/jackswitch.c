@@ -29,6 +29,15 @@
  * own switch turns it off, and a jack read the wrong way round would turn it
  * off with nothing in the jack. So it is turned off only on a board whose
  * device tree says its jack is proven (JACK_PROVEN below).
+ *
+ * A card with no "Playback Mux" and a "Speaker Switch" (the Allwinner
+ * H616's own codec, mainline's sun4i-codec.c) has one output, its line out,
+ * which the board gives its speaker amplifier and its jack alike, and the
+ * kernel's jack switch moves nothing but the card's "Headphone" pin. There
+ * the speaker's pin is what is set, by the same rule: off with headphones in
+ * a proven jack, on otherwise, as alsa-ucm-conf does it (jackswitch_rule.h).
+ * HP and SPK for good are the pin off and on for good. Which card it is
+ * comes from the controls the card has.
  */
 #include <alsa/asoundlib.h>
 #include <ctype.h>
@@ -38,8 +47,13 @@
 #include <string.h>
 #include <unistd.h>
 
+#include "device/evown.h"       /* ZyperOS's: whose a headphone jack is */
+#include "jackswitch_rule.h"
+
 #define BIT_IS_SET(array, bit) ((array)[(bit) / 8] & (1 << ((bit) % 8)))
 
+/* The codec's own jack, by whose it is and not by its number: a PS5 pad's
+ * headset jack reports the same switch (evown.h) */
 static int open_headphone_jack(void)
 {
 	for (int i = 0; i < 32; i++) {
@@ -51,19 +65,20 @@ static int open_headphone_jack(void)
 		if (fd < 0)
 			continue;
 		if (ioctl(fd, EVIOCGBIT(EV_SW, sizeof(switches)), switches) >= 0 &&
-		    BIT_IS_SET(switches, SW_HEADPHONE_INSERT))
+		    BIT_IS_SET(switches, SW_HEADPHONE_INSERT) && evown_jack(fd, i))
 			return fd;
 		close(fd);
 	}
 	return -1;
 }
 
+/* 1 headphones in, 0 out, -1 not known: the switch could not be read */
 static int headphones_in(int fd)
 {
 	unsigned char switches[SW_MAX / 8 + 1] = { 0 };
 
 	if (ioctl(fd, EVIOCGSW(sizeof(switches)), switches) < 0)
-		return 0;
+		return -1;
 	return BIT_IS_SET(switches, SW_HEADPHONE_INSERT) != 0;
 }
 
@@ -160,8 +175,24 @@ static int set_output(snd_ctl_t *ctl, const char *output)
 /* A property at the root of the device tree of a board where a log shows the
  * jack reading "out" with nothing in it. plastron/scripts/r36s-panel.py
  * writes it into the overlays of the boards in its JACK_PROVEN, each with its
- * proof. */
+ * proof; a board with a tree of its own states it there, beside its proof. */
 #define JACK_PROVEN "/proc/device-tree/zyperos,jack-proven"
+
+/* A card's switch of one value, on or off, by its name */
+static int set_switch(snd_ctl_t *ctl, const char *name, int on)
+{
+	snd_ctl_elem_id_t *id;
+	snd_ctl_elem_value_t *value;
+
+	snd_ctl_elem_id_alloca(&id);
+	snd_ctl_elem_value_alloca(&value);
+
+	snd_ctl_elem_id_set_interface(id, SND_CTL_ELEM_IFACE_MIXER);
+	snd_ctl_elem_id_set_name(id, name);
+	snd_ctl_elem_value_set_id(value, id);
+	snd_ctl_elem_value_set_boolean(value, 0, on);
+	return snd_ctl_elem_write(ctl, value) < 0 ? -1 : 0;
+}
 
 /* The speaker's own switch, where it has one: the pin switch of a speaker on
  * an amplifier fed from the headphone output. That speaker hears whatever
@@ -174,17 +205,7 @@ static int set_output(snd_ctl_t *ctl, const char *output)
  * play nothing at all. */
 static int set_speaker(snd_ctl_t *ctl, int on)
 {
-	snd_ctl_elem_id_t *id;
-	snd_ctl_elem_value_t *value;
-
-	snd_ctl_elem_id_alloca(&id);
-	snd_ctl_elem_value_alloca(&value);
-
-	snd_ctl_elem_id_set_interface(id, SND_CTL_ELEM_IFACE_MIXER);
-	snd_ctl_elem_id_set_name(id, "Internal Speakers Switch");
-	snd_ctl_elem_value_set_id(value, id);
-	snd_ctl_elem_value_set_boolean(value, 0, on);
-	return snd_ctl_elem_write(ctl, value) < 0 ? -1 : 0;
+	return set_switch(ctl, "Internal Speakers Switch", on);
 }
 
 /* The mux's output for a state of the jack, and the speaker's own switch
@@ -212,28 +233,112 @@ static int follow(snd_ctl_t *ctl, const char *speaker, int proven, int headphone
 	return ret;
 }
 
+/* Whether the card has a mixer control of this name */
+static int has_control(snd_ctl_t *ctl, const char *name)
+{
+	snd_ctl_elem_id_t *id;
+	snd_ctl_elem_info_t *info;
+
+	snd_ctl_elem_id_alloca(&id);
+	snd_ctl_elem_info_alloca(&info);
+
+	snd_ctl_elem_id_set_interface(id, SND_CTL_ELEM_IFACE_MIXER);
+	snd_ctl_elem_id_set_name(id, name);
+	snd_ctl_elem_info_set_id(info, id);
+	return snd_ctl_elem_info(ctl, info) >= 0;
+}
+
+/* The speaker's pin is what moves the sound on this card (jackswitch_rule.h) */
+static int speaker_pin_card(snd_ctl_t *ctl)
+{
+	return js_speaker_pin_card(has_control(ctl, "Playback Mux"), has_control(ctl, JS_SPEAKER_SWITCH));
+}
+
+/* The speaker's pin for a state of the jack, logged as the mux's is */
+static int follow_speaker_pin(snd_ctl_t *ctl, int proven, int headphones)
+{
+	int on = js_speaker_switch(NULL, proven, headphones);
+	int ret = set_switch(ctl, JS_SPEAKER_SWITCH, on);
+	char line[120];
+
+	if (ret < 0)
+		snprintf(line, sizeof(line), "jackswitch: can't set Speaker Switch %s\n", on ? "on" : "off");
+	else
+		snprintf(line, sizeof(line), "jackswitch: headphones %s, Speaker Switch %s%s\n",
+			 headphones ? "in" : "out", on ? "on" : "off",
+			 proven ? "" : ", this board's jack not proven");
+	log_to_kernel(line);
+	return ret;
+}
+
+/* A state of the jack, on the card's own control: the speaker's pin where
+ * that is what moves the sound (`pin`), else the mux */
+static int jack_moved(snd_ctl_t *ctl, int pin, const char *speaker, int proven, int headphones)
+{
+	return pin ? follow_speaker_pin(ctl, proven, headphones) : follow(ctl, speaker, proven, headphones);
+}
+
+/* The jack as its switch reads now. One that cannot be read says nothing of
+ * the plug: nothing is set by it, and that is a failure like a control that
+ * cannot be set */
+static int jack_now(snd_ctl_t *ctl, int fd, int pin, const char *speaker, int proven)
+{
+	int headphones = headphones_in(fd);
+
+	if (headphones < 0) {
+		log_to_kernel("jackswitch: can't read the headphone jack\n");
+		return -1;
+	}
+	return jack_moved(ctl, pin, speaker, proven, headphones);
+}
+
+/* One output for good: the mux's item, or the speaker's pin on (SPK) or off
+ * (HP) where the pin is what moves the sound */
+static int hold(snd_ctl_t *ctl, const char *fixed)
+{
+	char line[64];
+
+	if (speaker_pin_card(ctl)) {
+		int on = js_speaker_switch(fixed, 0, 0);
+
+		if (set_switch(ctl, JS_SPEAKER_SWITCH, on) < 0) {
+			log_to_kernel("jackswitch: can't set Speaker Switch\n");
+			return -1;
+		}
+		snprintf(line, sizeof(line), "jackswitch: Speaker Switch %s for good\n", on ? "on" : "off");
+	} else {
+		if (set_output(ctl, fixed) < 0) {
+			log_to_kernel("jackswitch: can't set Playback Mux\n");
+			return -1;
+		}
+		snprintf(line, sizeof(line), "jackswitch: Playback Mux %s for good\n", fixed);
+	}
+	log_to_kernel(line);
+	return 0;
+}
+
 int main(void)
 {
 	const char *fixed = mode_in("/proc/cmdline", "zyaudio=");
 	const char *speaker;
 	int proven = access(JACK_PROVEN, F_OK) == 0;
 	snd_ctl_t *ctl = NULL;
-	int fd;
+	int fd, pin;
 
 	if (!fixed)
 		fixed = mode_in("/etc/default/jackswitch", "OUTPUT=");
 	if (fixed && !strcmp(fixed, "JACK"))
 		fixed = NULL;
 	if (fixed) {
-		char line[64];
-
-		if (snd_ctl_open(&ctl, "hw:0", 0) < 0 || set_output(ctl, fixed) < 0) {
-			log_to_kernel("jackswitch: can't set Playback Mux\n");
+		if (snd_ctl_open(&ctl, "hw:0", 0) < 0) {
+			log_to_kernel("jackswitch: no sound card\n");
 			sleep(10);
 			return 1;
 		}
-		snprintf(line, sizeof(line), "jackswitch: Playback Mux %s for good\n", fixed);
-		log_to_kernel(line);
+		if (hold(ctl, fixed) < 0) {
+			sleep(10);
+			return 1;
+		}
 		/* init respawns us if we end */
 		for (;;)
 			pause();
@@ -248,16 +353,29 @@ int main(void)
 		return 1;
 	}
 
-	speaker = speaker_output(ctl);
-	if (follow(ctl, speaker, proven, headphones_in(fd)) < 0) {
+	pin = speaker_pin_card(ctl);
+	speaker = pin ? NULL : speaker_output(ctl);
+	if (jack_now(ctl, fd, pin, speaker, proven) < 0) {
 		sleep(10);
 		return 1;
 	}
 
+	/* A control that refuses a change, or a switch that no longer reads, is
+	 * a card or an input device that went from under the files held open
+	 * here, and no later event would put it right: the speaker would play on
+	 * beside the headphones. So it ends there, and init starts it again, to
+	 * open the card and the jack as they are now and set what the jack reads.
+	 * SYN_DROPPED is events that were lost, so the switch itself is read. */
 	struct input_event event;
 	while (read(fd, &event, sizeof(event)) == sizeof(event)) {
+		int ret = 0;
+
 		if (event.type == EV_SW && event.code == SW_HEADPHONE_INSERT)
-			follow(ctl, speaker, proven, event.value);
+			ret = jack_moved(ctl, pin, speaker, proven, event.value);
+		else if (event.type == EV_SYN && event.code == SYN_DROPPED)
+			ret = jack_now(ctl, fd, pin, speaker, proven);
+		if (ret < 0)
+			return 1;
 	}
 	return 1;
 }

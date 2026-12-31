@@ -6,14 +6,16 @@ stand-in MP4 daemon on its own socket (ZYPEROS_MP4_SOCKET), so no window opens
 and no sound plays. A series of three files on the README's media card, the
 second and third with a place kept, the first back on its player after a
 power-off (mp4.resume):
-  - R1 in its middle keeps the first's place, and arriving leaves the second's,
-    even with a second of the first's still on its way from the daemon;
-  - L1 at once leaves both;
-  - a file played past its first minute takes a new place, and R1 keeps it;
+  - R1 in its middle keeps the first's place, and the second plays from its
+    own, even with a second of the first's still on its way from the daemon;
+  - L1 there is its start, and its place stays for its first minute; L1 again
+    is the first, from its place;
+  - a file played past its first minute takes a new place;
   - a file that plays out to its end has none, and the one the queue goes on
-    to keeps its own;
+    to by itself plays from its own;
   - a file that plays on, no key pressed and no pause, is written every half
-    minute, as a book is: what a battery that dies leaves.
+    minute, as a book is: what a battery that dies leaves;
+  - a file the card stops giving, as one pulled out does, keeps its place.
 Every wait is for an event, never a time: the daemon sent what a key asks, the
 row saying what it should, or the launcher answering its socket.
 build-native/zyperos must be built (make native)."""
@@ -189,6 +191,11 @@ def steps(card, daemon, p, dsock):
         check(daemon.plays()[-1].endswith(name), f'{key} goes to {Path(name).name}')
         taken()
 
+    def begins():
+        """the second the last PLAY was to begin at"""
+        line = next(x for x in reversed(list(daemon.got)) if x.startswith('PLAY'))
+        return next((x[3:] for x in line.split('\t') if x.startswith('at=')), '')
+
     def at(second, name):
         """the file on the player reaches `second`, and its row says so"""
         daemon.at = second
@@ -212,16 +219,22 @@ def steps(card, daemon, p, dsock):
     taken()
     says('1200.0', '900.0', '700.0', 'R1: the place left is kept, the place arrived at too')
 
+    check(begins() == '900.0', f'and it plays from its place ({begins()})')
+
+    # L1 is Start Over in a file's middle, and then the file before
+    walk.ask(dsock, 'press l1')
+    walk.ask(dsock, 'release l1')
+    waited(lambda: 'SEEK\tat=0.0' in list(daemon.got), 'L1: to its start')
+    taken()
+    says('1200.0', '900.0', '700.0', 'taken back to its start: its place stays for its first minute')
     move('l1', ONE)
-    says('1200.0', '900.0', '700.0', 'L1 at once, back to the first')
+    check(begins() == '1200.0', f'L1 again: the file before, from its place ({begins()})')
+    says('1200.0', '900.0', '700.0', 'which stays, as the second\'s does')
 
     move('r1', TWO)
+    check(begins() == '900.0', f'the second from its place again ({begins()})')
     at(1500.0, TWO)
     says('1200.0', '1500.0', '700.0', 'the second past its first minute takes a new place')
-    move('r1', THREE)
-    says('1200.0', '1500.0', '700.0', 'R1 keeps it')
-
-    move('l1', TWO)
     # Short of the length said, as a file whose length is a guess ends
     at(LEN - 200, TWO)
     before = len(daemon.plays())
@@ -229,6 +242,7 @@ def steps(card, daemon, p, dsock):
     waited(lambda: len(daemon.plays()) > before, 'the end: the next PLAY sent')
     taken()
     says('1200.0', '', '700.0', 'played out: none, and the next keeps its own')
+    check(begins() == '700.0', f'the next one goes on from its place by itself ({begins()})')
 
     def plays_to(second):
         """the daemon's next report, read by the launcher"""
@@ -237,15 +251,21 @@ def steps(card, daemon, p, dsock):
             daemon.send(f'POS\tat={second:.1f}\tlen={LEN:.1f}')
         taken()
 
-    for second in (20.0, 45.0):
-        plays_to(second)
-    says('1200.0', '', '700.0', 'in its first minute, the third keeps its own')
-    plays_to(70.0)
-    says('1200.0', '', '70.0', 'past it, written as it plays')
-    plays_to(90.0)
-    says('1200.0', '', '70.0', 'not again within half a minute')
-    plays_to(105.0)
-    says('1200.0', '', '105.0', 'and again after it')
+    plays_to(720.0)
+    says('1200.0', '', '700.0', 'not again within half a minute')
+    plays_to(735.0)
+    says('1200.0', '', '735.0', 'written as it plays')
+    plays_to(750.0)
+    says('1200.0', '', '735.0', 'not again within half a minute of that')
+    plays_to(770.0)
+    says('1200.0', '', '770.0', 'and again after it')
+
+    with daemon.lock:
+        daemon.state = 'stopped'
+        daemon.send('ERROR\twhy=Input/output error')
+        daemon.send(f'STATE\tstate=stopped\tpath={daemon.file}')
+    taken()
+    says('1200.0', '', '770.0', 'a file that cannot be read on is not one played out')
 
 
 if __name__ == '__main__':

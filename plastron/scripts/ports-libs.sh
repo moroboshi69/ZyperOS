@@ -33,10 +33,23 @@
 # ("No module named '_bz2'", 1.1.1). ZyperOS's make check-portlibs runs this
 # over roots of its own making.
 #
+# The libraries ports ask of the system that no line of the list names, as the
+# system has them for itself (ports-asked.txt's "system"), must be there too,
+# so a package that leaves takes no port with it unseen.
+#
 # And bash must not load libreadline from the system: ports carry older ones.
+# Nor FluidSynth libsndfile: Doom Engines carries an old one of its own.
+# Nor SDL2_mixer FluidSynth, which brings GLib: it is for the ports that load
+# it themselves.
+# Nor any program or library of the image's own FFmpeg 4's libraries: those are
+# for the ports, and MP4 has the newer FFmpeg's.
 # A root with fontconfig must have its settings (/etc/fonts/fonts.conf) and a
 # font in /usr/share/fonts, or a program that draws with a system font, as
 # Java does, finds none.
+#
+# glibc must have its converter for UTF-32, where it looks for one
+# (/usr/lib64/gconv, by the name in its gconv-modules): Minetest's engine turns
+# every text it draws into it, and nothing in the engine's file says so.
 #
 # A root with the 32-bit ARM loader (/lib/ld-linux-armhf.so.3, plastron's
 # lib32) must have every armhf library its 32-bit ports load
@@ -47,11 +60,13 @@ BOARD_LIST=${2:-}
 LIST=${PORTS_LIBS:-$(dirname "$0")/../buildroot/board/zyperos/ports-libs.txt}
 CMDS=${PORTS_CMDS:-$(dirname "$0")/../buildroot/board/zyperos/ports-cmds.txt}
 PY=${PORTS_PYTHON:-$(dirname "$0")/../buildroot/board/zyperos/ports-python.txt}
+ASKED=${PORTS_ASKED:-$(dirname "$0")/../buildroot/board/zyperos/ports-asked.txt}
 LIST32=${PORTS_LIBS_ARMHF:-$(dirname "$0")/../buildroot/board/zyperos/ports-libs-armhf.txt}
 [ -d "$TARGET" ] || { echo "ports-libs: no folder $TARGET" >&2; exit 2; }
 [ -f "$LIST" ] || { echo "ports-libs: no list $LIST" >&2; exit 2; }
 [ -f "$CMDS" ] || { echo "ports-libs: no list $CMDS" >&2; exit 2; }
 [ -f "$PY" ] || { echo "ports-libs: no list $PY" >&2; exit 2; }
+[ -f "$ASKED" ] || { echo "ports-libs: no list $ASKED" >&2; exit 2; }
 [ -z "$BOARD_LIST" ] || [ -f "$BOARD_LIST" ] || { echo "ports-libs: no list $BOARD_LIST" >&2; exit 2; }
 
 # Whether the link at $1 (in TARGET) leads, by links inside TARGET, to a
@@ -75,13 +90,17 @@ closed() {
 	done
 	return 1
 }
+# Whether the image has the library $1
+has_lib() {
+	[ -e "$TARGET/usr/lib/$1" ] || [ -e "$TARGET/lib/$1" ] ||
+		closed "$TARGET/usr/lib/$1" || closed "$TARGET/lib/$1"
+}
 missing=0 n=0
 for list in "$LIST" ${BOARD_LIST:+"$BOARD_LIST"}; do
 	while read -r so pkg opt who; do
 		case $so in '' | '#'*) continue ;; esac
 		n=$((n + 1))
-		if [ ! -e "$TARGET/usr/lib/$so" ] && [ ! -e "$TARGET/lib/$so" ] &&
-			! closed "$TARGET/usr/lib/$so" && ! closed "$TARGET/lib/$so"; then
+		if ! has_lib "$so"; then
 			echo "ports-libs: $so is not in the image ($pkg, $opt): $who" >&2
 			missing=$((missing + 1))
 		fi
@@ -89,6 +108,20 @@ for list in "$LIST" ${BOARD_LIST:+"$BOARD_LIST"}; do
 done
 if [ "$n" -eq 0 ]; then
 	echo "ports-libs: $LIST lists no library" >&2
+	exit 2
+fi
+y=0
+while read -r so state count who; do
+	case $so in '' | '#'*) continue ;; esac
+	[ "$state" = system ] || continue
+	y=$((y + 1))
+	if ! has_lib "$so"; then
+		echo "ports-libs: $so is not in the image, and $count ports ask the system for it (ports-asked.txt): $who" >&2
+		missing=$((missing + 1))
+	fi
+done < "$ASKED"
+if [ "$y" -eq 0 ]; then
+	echo "ports-libs: $ASKED names no library of the system's" >&2
 	exit 2
 fi
 
@@ -134,6 +167,39 @@ for f in "$TARGET/bin/bash" "$TARGET/usr/bin/bash"; do
 	fi
 done
 
+# FluidSynth takes no libsndfile: Doom Engines' folder, first in its
+# LD_LIBRARY_PATH, has an old libsndfile.so.1, which FluidSynth would get
+# (board/zyperos/ports.config)
+f=$TARGET/usr/lib/libfluidsynth.so.3
+if [ -f "$f" ] && LC_ALL=C grep -q 'libsndfile\.so' "$f"; then
+	echo "ports-libs: /usr/lib/libfluidsynth.so.3 loads libsndfile.so, and Doom Engines' Crispy Doom would get that port's own old one (board/zyperos/ports.config)" >&2
+	missing=$((missing + 1))
+fi
+# And SDL2_mixer takes no FluidSynth: every port that plays a sound with
+# SDL2_mixer would load it and its GLib too, past the older GLib some ports
+# carry (buildroot/external.mk)
+f=$TARGET/usr/lib/libSDL2_mixer-2.0.so.0
+if [ -f "$f" ] && LC_ALL=C grep -q 'libfluidsynth\.so' "$f"; then
+	echo "ports-libs: /usr/lib/libSDL2_mixer-2.0.so.0 loads libfluidsynth.so, and with it a GLib some ports have an older one of (buildroot/external.mk)" >&2
+	missing=$((missing + 1))
+fi
+# FFmpeg 4's libraries are the ports' alone (package/ffmpeg4-compat): MP4,
+# Diatom, SDL2_mixer and whatever else the image has of its own load the
+# FFmpeg Buildroot builds, whose names have other numbers. Only the five
+# themselves name each other. The seed of the card is in the image too
+own=$(for d in bin sbin lib usr/bin usr/sbin usr/lib usr/libexec usr/share/zyperos; do
+	[ -d "$TARGET/$d" ] && [ ! -L "$TARGET/$d" ] || continue
+	find "$TARGET/$d" -type f -exec env LC_ALL=C grep -lF -e libavcodec.so.58 -e libavformat.so.58 \
+		-e libavutil.so.56 -e libswresample.so.3 -e libswscale.so.5 {} +
+done | sort -u)
+for f in $own; do
+	case ${f##*/} in
+	libavcodec.so.58* | libavformat.so.58* | libavutil.so.56* | libswresample.so.3* | libswscale.so.5*) continue ;;
+	esac
+	echo "ports-libs: ${f#"$TARGET"} loads FFmpeg 4's libraries, which are for ports alone: the image's own programs have the newer FFmpeg (buildroot/package/ffmpeg4-compat)" >&2
+	missing=$((missing + 1))
+done
+
 m=0
 while read -r mod pkg opt who; do
 	case $mod in '' | '#'*) continue ;; esac
@@ -157,14 +223,28 @@ fi
 a=0
 if [ -e "$TARGET/lib/ld-linux-armhf.so.3" ]; then
 	[ -f "$LIST32" ] || { echo "ports-libs: no list $LIST32" >&2; exit 2; }
+	# A system whose GPU driver exists as 64-bit only has no Mesa in its
+	# 32-bit libraries: its libEGL.so.1 and libGLESv2.so.2 are gl32's
+	# (libgl32.so, configs/lib32gl_defconfig), and Mesa's other files are not
+	# asked of it. What it must have in their place is the 64-bit server that
+	# library starts: without it every 32-bit port has no graphics.
+	gl32=
+	[ ! -e "$TARGET/usr/lib32/libgl32.so" ] || gl32=1
 	while read -r so pkg opt who; do
 		case $so in '' | '#'*) continue ;; esac
+		if [ -n "$gl32" ] && [ "$pkg" = mesa3d-px2 ]; then
+			case $so in libEGL.so.1 | libGLESv2.so.2) ;; *) continue ;; esac
+		fi
 		a=$((a + 1))
 		if [ ! -e "$TARGET/usr/lib32/$so" ]; then
 			echo "ports-libs: the 32-bit $so is not in the image's /usr/lib32 ($pkg, $opt in lib32_defconfig): $who" >&2
 			missing=$((missing + 1))
 		fi
 	done < "$LIST32"
+	if [ -n "$gl32" ] && [ ! -x "$TARGET/usr/libexec/gl32-server" ]; then
+		echo "ports-libs: the image has the 32-bit gl32 library and no /usr/libexec/gl32-server (gl32, BR2_PACKAGE_GL32_SERVER): its 32-bit ports have no graphics" >&2
+		missing=$((missing + 1))
+	fi
 	if [ "$a" -eq 0 ]; then
 		echo "ports-libs: $LIST32 lists no library" >&2
 		exit 2
@@ -186,7 +266,16 @@ if [ -e "$TARGET/usr/lib/libfontconfig.so.1" ]; then
 		missing=$((missing + 1))
 	fi
 fi
+# glibc's converter for UTF-32, which it loads itself when a program asks for
+# that charset: the module, and the line that names it. In /usr/lib64/gconv,
+# where this glibc looks (usr/lib64 is Buildroot's link to lib)
+g=$TARGET/usr/lib64/gconv
+if [ ! -s "$g/UTF-32.so" ] ||
+	! awk '$1 == "module" && $2 == "INTERNAL" && $3 == "UTF-32LE//" && $4 == "UTF-32" { found = 1 } END { exit !found }' "$g/gconv-modules" 2> /dev/null; then
+	echo "ports-libs: glibc's converter for UTF-32 is not in the image (/usr/lib64/gconv: UTF-32.so and its line in gconv-modules; BR2_TOOLCHAIN_GLIBC_GCONV_LIBS_COPY and _LIST): every text in Minetest is \"<invalid UTF-8 string>\"" >&2
+	missing=$((missing + 1))
+fi
 [ "$missing" -eq 0 ] || exit 1
 more=
 [ "$a" -eq 0 ] || more=", and all $a 32-bit libraries its 32-bit ports load"
-echo "ports-libs: all $n libraries the ports load, all $c commands they run and all $m Python modules they import are in the image$more"
+echo "ports-libs: all $n libraries the ports load and the $y more the system has for itself, all $c commands they run and all $m Python modules they import are in the image$more"

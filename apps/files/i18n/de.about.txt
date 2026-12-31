@@ -1,0 +1,11 @@
+Files ist der Dateimanager für ZyperOS: Kopiere, verschiebe, benenne um und lösche, was auf deinen Karten ist, direkt auf der Konsole, ohne Computer.
+
+Geh durch deine Ordner wie durch die Liste eines Regals. Das Element unter dem Cursor steht groß neben der Liste: ein Bild, die ersten Zeilen eines Textes, seine Art, seine Größe und sein Datum. A öffnet einen Ordner, zeigt ein Bild mit Zoom, liest eine Textdatei und schaut in eine Zip-Datei.
+
+X ist Details: Kopieren, Verschieben, Umbenennen, Informationen und Löschen für das Element unter dem Cursor. Nach Kopieren oder Verschieben kommt das Element neben der Liste mit: Geh zum Zielordner und drück START, das dann Einfügen oder Ablegen heißt. Y wählt mehrere auf einmal. START ist Optionen, für den Ordner, in dem du bist: Neuer Ordner, Suchen, Sortieren nach, Versteckte Dateien und Alle auswählen. Files sagt vor dem Start, wenn auf einer Karte der Platz fehlt, fragt, bevor es eine Datei ersetzt oder etwas löscht, und zeigt, wie weit eine lange Kopie ist, mit einem Weg, sie anzuhalten.
+
+Eine Textdatei öffnet sich zum Lesen, und noch einmal A bearbeitet sie: Einstellungen, Wiedergabelisten und Notizen. A ändert die Zeile unter dem Cursor mit der Tastatur oder schaltet einen Wert wie an und aus mit einem Druck um, und Y nimmt die letzte Änderung zurück. Sichern steht in den Optionen. Das erste Sichern behält die Datei, wie sie war, neben der neuen, und Alte Datei wiederherstellen holt sie zurück.
+
+Jede Kopie bekommt ihren Namen erst, wenn jedes Byte auf der Karte ist, und ein Verschieben auf die andere Karte entfernt das Original erst danach. Wenn ein Vorgang Elemente auslässt, sagt Files, wie viele.
+
+Die eigenen Ordner von ZyperOS (Roms, Saves, Bios und ähnliche) bleiben erhalten: Ihr Inhalt gehört dir, und die Ordner bleiben dort, wo das System sie findet.

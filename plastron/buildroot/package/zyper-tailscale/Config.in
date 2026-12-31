@@ -1,0 +1,17 @@
+config BR2_PACKAGE_ZYPER_TAILSCALE
+	bool "zyper-tailscale"
+	depends on BR2_PACKAGE_HOST_GO_TARGET_ARCH_SUPPORTS
+	depends on BR2_TOOLCHAIN_HAS_THREADS
+	select BR2_PACKAGE_HOST_GO
+	select BR2_PACKAGE_HOST_TAILSCALE_GO
+	help
+	  The program behind MENU > Connections > Private Network with
+	  Tailscale: it joins the handheld to the player's own tailnet
+	  and carries their devices on mesh0. ZyperOS's own (tailnet/),
+	  on Tailscale's library tsnet, whose source it is built in.
+	  The launcher starts it only once a player signs in, and stops
+	  it during a game.
+
+	  Needs the kernel's CONFIG_TUN.
+
+	  https://github.com/tailscale/tailscale

@@ -7,10 +7,11 @@
 
 #include "db.h"
 #include "device.h"       /* plat_resident_tell */
+#include "lightsdark.h"
 #include "nightkeep.h"
 #include "platform.h"
-#include "sidelights.h"
 #include "wifi.h"
+#include "hotspot.h"
 
 /* The job the switch holds now. Not known until the first reading: then
  * the switch's position is acted on as if it had just been flipped there,
@@ -35,7 +36,7 @@ fns_job fns_job_get(void)
 
 fns_caps fns_caps_here(void)
 {
-	return (fns_caps){ .night = plat_night_here(), .lights = plat_side_light_parts() != 0,
+	return (fns_caps){ .night = plat_night_here(), .lights = side_lights_dark_can(),
 	                   .wifi = plat_has_wifi() };
 }
 
@@ -64,13 +65,14 @@ static void act(fns_job j, bool on)
 		break;
 	}
 	case FNS_LIGHTS:
-		plat_side_lights_say(on ? SIDE_LIGHTS_DARK_ON : SIDE_LIGHTS_DARK_OFF);
+		side_lights_dark_hold(on);
 		break;
 	case FNS_WIFI:
 		/* Off at once; back on only where Wi-Fi was on (its own row's
 		 * setting, which launch.sh reads at the start too) */
-		if (on) wifi_turn(false);
-		else if (db_get_int(db_dev(), "wifi", 0) == 1) wifi_turn(true);
+		if (on || db_get_int(db_dev(), "wifi", 0) == 1) {
+			if (!hotspot_restore_wifi(!on)) wifi_turn(!on);
+		}
 		break;
 	case FNS_MUTE: case FNS_NOTHING: case FNS_JOBS:
 		break;

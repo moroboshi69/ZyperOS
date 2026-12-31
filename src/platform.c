@@ -20,6 +20,7 @@
 #include "menubutton.h" /* SELECT held as MENU: its hold and its mark */
 #include "osdbar.h" /* the volume and brightness bar, drawn here and elsewhere */
 #include "powerhold.h"
+#include "private.h"  /* a frame with a secret, and the capture of the system */
 #include "pwron.h"
 #include "rumble.h" /* the motor's tap as a hold is done, at MENU's Rumble */
 #include "theme.h"  /* which theme the bar is drawn in */
@@ -54,25 +55,14 @@
  * so a DMG cartridge comes out colorized and framed in a border, on a shelf
  * that says Game Boy. Pinning the model globally would force GBC titles into
  * DMG mode too, and a 0xC0 cartridge would refuse to boot. */
-#define COREOPT_MAX 96
+/* Every system's rows and the defaults, all in one set */
+#define COREOPT_MAX CORE_OPTIONS_MAX
 static coreopt coreopts[COREOPT_MAX];
 static int  ncoreopts = -1;   /* -1 = not read yet */
 
 void plat_coreopts_invalidate(void)
 {
 	ncoreopts = -1;
-}
-
-/* A row of the player's. Refused whole, not stored short: half a key=value
- * pair is still a valid-looking one, and it would be sent to a core as
- * though someone meant it. */
-static bool coreopt_row(const char *key, const char *value, void *ctx)
-{
-	(void)ctx;
-	if (ncoreopts >= COREOPT_MAX) return false;
-	if (!coreopt_add(coreopts, &ncoreopts, COREOPT_MAX, key, value) && strchr(key + strlen("coreopt."), '.'))
-		fprintf(stderr, "coreopts: entry too long, ignoring: %.40s\n", key);
-	return true;
 }
 
 /* Keys are "coreopt.<tag>.<option>", with an empty tag for a global - so
@@ -86,7 +76,7 @@ static void coreopts_load(void)
 	const device_profile *p = plat_profile();
 
 	ncoreopts = 0;
-	db_each_prefix(db_lib(), "coreopt.", coreopt_row, NULL);
+	coreopts_read(db_lib(), coreopts, &ncoreopts, COREOPT_MAX);
 	coreopt_defaults(coreopts, &ncoreopts, COREOPT_MAX, p->coreopts);
 }
 
@@ -218,22 +208,40 @@ unsigned plat_now_ms(void) { return SDL_GetTicks(); }
 static powerhold g_power;
 static bool      g_power_pill;      /* the pill shows this hold */
 
-/* The hold's clock: SDL's, except where desk mode stopped it (platform.h) */
-static bool     g_power_stopped;
-static unsigned g_power_stop_at, g_power_behind;
+/* A hold's clock: SDL's, except where desk mode stopped it (platform.h) */
+typedef struct {
+	bool     stopped;
+	unsigned stop_at, behind;
+} hold_clock;
 
-static unsigned power_ms(void)
+static unsigned hold_clock_ms(const hold_clock *c)
 {
-	return (g_power_stopped ? g_power_stop_at : SDL_GetTicks()) - g_power_behind;
+	return (c->stopped ? c->stop_at : SDL_GetTicks()) - c->behind;
 }
 
-void plat_power_clock(bool runs)
+static void hold_clock_run(hold_clock *c, bool runs)
 {
-	if (runs != g_power_stopped) return;
-	if (runs) g_power_behind += SDL_GetTicks() - g_power_stop_at;
-	else g_power_stop_at = SDL_GetTicks();
-	g_power_stopped = !runs;
+	if (runs != c->stopped) return;
+	if (runs) c->behind += SDL_GetTicks() - c->stop_at;
+	else c->stop_at = SDL_GetTicks();
+	c->stopped = !runs;
 }
+
+static hold_clock g_power_clock;
+
+static unsigned power_ms(void) { return hold_clock_ms(&g_power_clock); }
+void plat_power_clock(bool runs) { hold_clock_run(&g_power_clock, runs); }
+
+/* The engine's clock, for SELECT held as MENU and MENU+START held: SDL's
+ * alone in a handheld's build */
+#ifdef ZYPEROS_DESK
+static hold_clock g_menu_clock;
+
+static unsigned menu_ms(void) { return hold_clock_ms(&g_menu_clock); }
+void plat_menu_clock(bool runs) { hold_clock_run(&g_menu_clock, runs); }
+#else
+static unsigned menu_ms(void) { return SDL_GetTicks(); }
+#endif
 
 static void power_pill(void)
 {
@@ -262,6 +270,30 @@ static void (*g_power_click)(in_state *st);
 static bool g_capture;
 static void (*g_watch)(int type, int code, int value);
 
+/* The lid (platform.h): its frame, and what the frame last said */
+static void (*g_lid_frame)(in_state *st);
+static bool g_lid_shut, g_lid_dark, g_lid_opened;
+
+void plat_on_lid(void (*frame)(in_state *st)) { g_lid_frame = frame; }
+
+void plat_lid_set(bool shut, bool dark)
+{
+	if (g_lid_shut && !shut) g_lid_opened = true;
+	g_lid_shut = shut;
+	g_lid_dark = dark;
+}
+
+bool plat_lid_shut(void) { return g_lid_shut; }
+bool plat_lid_dark(void) { return g_lid_dark; }
+
+bool plat_lid_opened(void)
+{
+	bool was = g_lid_opened;
+
+	g_lid_opened = false;
+	return was;
+}
+
 void plat_power_on_music(bool (*playing)(void), void (*click)(in_state *st))
 {
 	g_power_music = playing;
@@ -273,8 +305,9 @@ bool plat_power_event(bool down)
 	/* Asked only as it goes down, and not again for a repeat */
 	const bool music = down && !g_power.down && g_power_music && g_power_music();
 	/* The button test: a hold whatever the mode, as with music playing,
-	 * and its click locks nothing (forgotten below) */
-	bool off = powerhold_key_music(&g_power, down, power_ms(), music || g_capture);
+	 * and its click locks nothing (forgotten below). A shut lid's POWER is
+	 * a hold too, and its click the lid's (src/lid.h) */
+	bool off = powerhold_key_music(&g_power, down, power_ms(), music || g_capture || g_lid_shut);
 
 	if (music) fprintf(stderr, "power: music playing: a click locks, a hold turns off\n");
 	if (g_capture && !down) powerhold_clicked(&g_power);
@@ -290,6 +323,12 @@ bool plat_power_clicked(void)
 }
 
 bool plat_power_by_music(void) { return g_power.music; }
+
+void plat_power_turn_off(in_state *st)
+{
+	g_power.music = true;
+	st->pressed[IN_POWER] = true;
+}
 
 bool plat_music_plays(void) { return g_power_music && g_power_music(); }
 
@@ -385,6 +424,11 @@ static unsigned (*g_wait_hook)(unsigned ms);
 
 void plat_on_input_wait(unsigned (*hook)(unsigned ms)) { g_wait_hook = hook; }
 
+static bool (*g_display_busy)(void);
+
+void plat_on_display_wait(bool (*busy)(void)) { g_display_busy = busy; }
+bool plat_display_waits(void) { return g_display_busy && g_display_busy(); }
+
 static inengine *engine(void);
 
 static int menu_pill_next(void);
@@ -395,7 +439,7 @@ unsigned plat_input_wait_hook(unsigned ms)
 	/* SELECT held as MENU's stand-in: woken when the hold is MENU, which
 	 * no event marks (src/menubutton.h), and for its pill's next segment;
 	 * and for Home's pill's (MENU+START) */
-	const int hold = ie_wait(engine(), SDL_GetTicks()), seg = menu_pill_next(), home = home_pill_next();
+	const int hold = ie_wait(engine(), menu_ms()), seg = menu_pill_next(), home = home_pill_next();
 
 	if (hold >= 0 && (unsigned)hold < ms) ms = (unsigned)hold;
 	if (seg >= 0 && (unsigned)seg < ms) ms = (unsigned)seg;
@@ -466,18 +510,23 @@ static void sink_hold(void *ctx, in_button b, bool down)
 	st->down[b] = down;
 }
 
+static unsigned g_presses;
 /* `b` pressed this frame, after the ones already pressed in it */
 static void press(in_state *st, in_button b)
 {
 	if (!st->pressed[b] && st->presses >= 0 && st->presses < IN_COUNT) st->order[st->presses++] = b;
 	st->pressed[b] = true;
+	g_presses++;
 }
+unsigned plat_presses(void) { return g_presses; }
 static void sink_press(void *ctx, in_button b) { press(ctx, b); }
+/* Its place in `order` stays, as a press filtered out after has it */
+static void sink_unpress(void *ctx, in_button b) { ((in_state *)ctx)->pressed[b] = false; }
 static void sink_hand(void *ctx, in_button b, bool down) { ((in_state *)ctx)->held[b] = down; }
 
 static ie_sink sink_of(in_state *st)
 {
-	return (ie_sink){ st, sink_set, sink_hold, sink_press, sink_hand };
+	return (ie_sink){ st, sink_set, sink_hold, sink_press, sink_unpress, sink_hand };
 }
 
 void plat_key(in_state *st, in_button b, bool down)
@@ -490,6 +539,13 @@ void plat_key(in_state *st, in_button b, bool down)
 		if (code >= 0) g_watch(1, code, down);
 	}
 	ie_button(engine(), &s, b, down);
+}
+
+void plat_in_out(in_state *st, in_button b, bool down)
+{
+	const ie_sink s = sink_of(st);
+
+	ie_outside(engine(), &s, b, down);
 }
 
 bool plat_in_key(in_state *st, int code, int value)
@@ -531,7 +587,7 @@ void plat_in_begin(in_state *st)
 	const ie_sink s = sink_of(st);
 
 	ie_poll_begin(engine(), &s);
-	ie_tick(engine(), &s, SDL_GetTicks());
+	ie_tick(engine(), &s, menu_ms());
 }
 
 void plat_menu_as(in_button as)
@@ -562,6 +618,12 @@ static bool g_menu_again;
 
 void plat_menu_again(void) { g_menu_again = true; }
 
+bool plat_menu_holds(in_button b) { return ie_chord_held(engine(), b); }
+
+static void (*g_each_poll)(void);
+
+void plat_each_poll(void (*fn)(void)) { g_each_poll = fn; }
+
 static void menu_pill(void);
 static void home_pill(void);
 
@@ -573,6 +635,9 @@ void plat_menu_after(in_state *st)
 	 * as this poll left them */
 	menu_pill();
 	home_pill();
+	if (g_each_poll) g_each_poll();
+	/* The lid before anything a button asks for: shut, none does */
+	if (g_lid_frame) g_lid_frame(st);
 	/* POWER clicked with music playing: the lock, on any screen */
 	if (plat_power_clicked() && g_power_click) g_power_click(st);
 	b = ie_due(engine());
@@ -615,7 +680,9 @@ static SDL_Texture *grab_under(SDL_Renderer *r, SDL_Texture *frame, int w, int h
 	}
 	SDL_SetRenderDrawColor(r, u->bg.r, u->bg.g, u->bg.b, 255);
 	SDL_RenderClear(r);
-	if (u->tex) SDL_RenderCopy(r, u->tex, u->src.w > 0 ? &u->src : NULL, &u->dst);
+	if (u->tex)
+		plat_copy_turned(r, u->tex, u->src.w > 0 ? &u->src : NULL,
+		                 (SDL_FRect){ (float)u->dst.x, (float)u->dst.y, (float)u->dst.w, (float)u->dst.h }, 0);
 	ok = SDL_SetTextureBlendMode(frame, premul) == 0 && SDL_RenderCopy(r, frame, NULL, NULL) == 0;
 	SDL_SetTextureBlendMode(frame, was);
 	if (!ok) {
@@ -753,8 +820,28 @@ unsigned in_glide_ms(const in_state *st, unsigned ms)
 static bool run_power_pressed;
 
 bool plat_run_power_pressed(void) { return run_power_pressed; }
-void plat_note_power_pressed(void) { run_power_pressed = true; }
-void plat_set_power_pressed(bool on) { run_power_pressed = on; }
+static void (*g_on_power_asked)(void);
+
+void plat_on_power_asked(void (*fn)(void)) { g_on_power_asked = fn; }
+void plat_note_power_pressed(void) { plat_set_power_pressed(true); }
+void plat_set_power_pressed(bool on)
+{
+	run_power_pressed = on;
+	plat_ending(on);
+	if (on && g_on_power_asked) g_on_power_asked();
+}
+
+void plat_ending(bool on)
+{
+	const char *path = plat_flag(ZYPEROS_ENDING_FLAG);
+	FILE *f;
+
+	if (!on) {
+		unlink(path);
+		return;
+	}
+	if ((f = fopen(path, "w"))) fclose(f);
+}
 
 extern char **environ;
 
@@ -796,14 +883,6 @@ static char **child_environ(const char *const envkv[])
 	return out;
 }
 
-/* The launcher's slice of a game run the slow way (plat_run_on_tick), and
- * a stop asked of it (plat_run_stop) */
-static void (*run_tick)(void);
-static volatile bool run_stop;
-
-void plat_run_on_tick(void (*fn)(void)) { run_tick = fn; }
-void plat_run_stop(void) { run_stop = true; }
-
 int plat_run(char *const argv[], const char *const envkv[], const char *workdir)
 {
 	pid_t pid;
@@ -811,8 +890,7 @@ int plat_run(char *const argv[], const char *const envkv[], const char *workdir)
 	size_t alen = strlen(argv[0]);
 
 	if (!env) return -1;
-	run_power_pressed = false;
-	run_stop = false;
+	plat_set_power_pressed(false);
 	pid = fork();
 	if (pid < 0) { free(env); return -1; }
 	if (pid == 0) {
@@ -821,6 +899,7 @@ int plat_run(char *const argv[], const char *const envkv[], const char *workdir)
 		if (workdir) {
 			if (chdir(workdir) != 0) { /* still try to run */ }
 		}
+		spawn_unblock();
 		execve(argv[0], argv, env);
 		/* write, not fprintf - see child_environ. */
 		w = write(2, "execve ", 7);
@@ -843,9 +922,8 @@ int plat_run(char *const argv[], const char *const envkv[], const char *workdir)
 		if (r == pid) break;
 		if (r < 0) return -1;
 		usleep(100 * 1000);
-		if (run_tick) run_tick();
 		if (device_power_pressed() && ms_since_term < 0) {
-			run_power_pressed = true;
+			plat_set_power_pressed(true);
 			kill(pid, SIGTERM);
 			ms_since_term = 0;
 		}
@@ -853,13 +931,6 @@ int plat_run(char *const argv[], const char *const envkv[], const char *workdir)
 		 * the screen and nothing stops it for a lock. Taken, so it is not
 		 * a lock on the screen after it (a hold still turns it off) */
 		(void)plat_power_clicked();
-		/* A quit asked from the launcher's own channel (px2-open): ended as
-		 * a power press ends it, TERM and its state written, but not taken
-		 * for one */
-		if (run_stop && ms_since_term < 0) {
-			kill(pid, SIGTERM);
-			ms_since_term = 0;
-		}
 		if (ms_since_term >= 0) {
 			ms_since_term += 100;
 			if (ms_since_term > 3000) {
@@ -889,6 +960,18 @@ long plat_spawn_detached_pid(char *const argv[], const char *const envkv[],
 	return pid;
 }
 
+long plat_spawn_own(char *const argv[], const char *const envkv[],
+                    const char *workdir)
+{
+	char **env = child_environ(envkv);
+	long pid;
+
+	if (!env) return -1;
+	pid = spawn_own(argv, env, workdir);
+	free(env);
+	return pid;
+}
+
 bool plat_spawn_detached(char *const argv[], const char *const envkv[],
                          const char *workdir)
 {
@@ -910,7 +993,10 @@ const char *plat_flag(const char *path)
 
 void plat_request_poweroff(void)
 {
-	FILE *f = fopen(plat_flag(ZYPEROS_POWEROFF_FLAG), "w");
+	FILE *f;
+
+	plat_ending(true);
+	f = fopen(plat_flag(ZYPEROS_POWEROFF_FLAG), "w");
 	if (f) fclose(f);
 	fprintf(stderr, "power: a power-off asked of launch.sh\n");
 }
@@ -920,6 +1006,13 @@ void plat_request_reboot(void)
 	FILE *f = fopen(plat_flag(ZYPEROS_REBOOT_FLAG), "w");
 	if (f) fclose(f);
 	fprintf(stderr, "power: a restart asked of launch.sh\n");
+}
+
+void plat_request_display(void)
+{
+	FILE *f = fopen(plat_flag(ZYPEROS_DISPLAY_FLAG), "w");
+	if (f) fclose(f);
+	fprintf(stderr, "display: the other display asked of launch.sh\n");
 }
 
 /* The settings indicator: the pill src/osdbar.c draws, at the top center on
@@ -947,6 +1040,7 @@ static Uint32 osd_done_at = 0;
 static int    osd_tapped = 0;
 static bool   osd_dirty = true;
 static int    osd_theme = -1; /* what osd_tex was painted in; -1 nothing yet */
+static unsigned osd_gen;      /* and the look (osdbar_gen) */
 
 void plat_osd_show(int kind, int val, int max)
 {
@@ -1044,7 +1138,7 @@ static bool g_menu_pill_off;       /* the lock's screen: no MENU */
 
 static int menu_pill_held(void)
 {
-	return g_menu_pill_off ? -1 : ie_select_hold(engine(), SDL_GetTicks());
+	return g_menu_pill_off ? -1 : ie_select_hold(engine(), menu_ms());
 }
 
 static void menu_pill(void)
@@ -1096,7 +1190,7 @@ static bool g_home_pill;           /* the pill shows MENU+START's hold */
 
 static int home_pill_held(void)
 {
-	return g_menu_pill_off ? -1 : ie_home_hold(engine(), SDL_GetTicks());
+	return g_menu_pill_off ? -1 : ie_home_hold(engine(), menu_ms());
 }
 
 static void home_pill(void)
@@ -1131,6 +1225,10 @@ Uint32 plat_osd_until(void)
 	Uint32 now = SDL_GetTicks();
 	float a, rise;
 
+	/* A capture of the system waits for frames with no secret in them, or a
+	 * secret waits for it (src/private.h): every loop asks here when to draw
+	 * again, and a still screen would take a second for each */
+	if (private_wants_frame()) return now;
 	if (!osd_kind || !osdbar_envelope(now - osd_shown_at, now - osd_changed_at, &a, &rise))
 		return UINT32_MAX;
 	/* The boost charging, opening or folding, and the mark following the
@@ -1174,6 +1272,10 @@ static bool osd_drawn;          /* plat_draw_osd ran since the last present */
 
 void plat_set_overlay(void (*fn)(SDL_Renderer *r)) { g_overlay = fn; }
 
+static void (*g_frame_end)(void), (*g_frame_up)(void);   /* plat_set_frame */
+
+void plat_set_frame(void (*end)(void), void (*up)(void)) { g_frame_end = end; g_frame_up = up; }
+
 /* Each device's plat_present first: a frame that did not come through
  * plat_draw_osd (a cleared screen, a loading screen, a power screen) gets
  * the overlay here, last, so it is over everything on every frame */
@@ -1181,6 +1283,25 @@ void plat_overlay_present(SDL_Renderer *r)
 {
 	if (g_overlay && !osd_drawn) g_overlay(r);
 	osd_drawn = false;
+	if (g_frame_end) g_frame_end();
+	/* A frame with a secret in it, while something captures the panel and
+	 * has not said it is hidden: black goes up in its place, and the next
+	 * frame asks again (src/private.h) */
+	if (!private_may_show()) {
+		Uint8 cr, cg, cb, ca;
+
+		SDL_GetRenderDrawColor(r, &cr, &cg, &cb, &ca);
+		SDL_SetRenderDrawColor(r, 0, 0, 0, 255);
+		SDL_RenderClear(r);
+		SDL_SetRenderDrawColor(r, cr, cg, cb, ca);
+	}
+}
+
+/* Each device's plat_present last, once the frame is presented */
+void plat_frame_shown(void)
+{
+	private_shown(device_frame_landed);
+	if (g_frame_up) g_frame_up();
 }
 
 void plat_draw_osd(SDL_Renderer *r)
@@ -1192,6 +1313,18 @@ void plat_draw_osd(SDL_Renderer *r)
 	Uint32 now = SDL_GetTicks();
 	osdbar_look look;
 	float a, rise;
+	/* The bar is pixel art: painted at the screen's own pixels a unit, so a
+	 * cell is whole pixels, and put on a whole pixel. A screen with more
+	 * pixels than the design's canvas gets the bar of scale 1, as large as
+	 * the buffer is */
+	static float osd_k;
+	static int osd_w, osd_h;
+	float k = 1.0f, ky = 1.0f;
+	int bw, bh;
+
+	SDL_RenderGetScale(r, &k, &ky);
+	if (!(k > 0.0f) || k > 1.0f) k = 1.0f;
+	osdbar_size(k, &bw, &bh);
 
 	if (!osd_kind) return;
 	if (!osdbar_envelope(now - osd_shown_at, now - osd_changed_at, &a, &rise)) {
@@ -1199,13 +1332,16 @@ void plat_draw_osd(SDL_Renderer *r)
 		levels_bar_gone();
 		return;
 	}
-	if (osd_tex_for != r) {
+	if (osd_tex_for != r || osd_k != k || osd_w != bw || osd_h != bh) {
 		if (osd_tex) SDL_DestroyTexture(osd_tex);
-		osd_tex = SDL_CreateTexture(r, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STATIC,
-		                            OSDBAR_W, OSDBAR_H);
+		osd_tex = SDL_CreateTexture(r, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STATIC, bw, bh);
 		osd_tex_for = NULL;
 		if (!osd_tex) return;
 		SDL_SetTextureBlendMode(osd_tex, SDL_BLENDMODE_BLEND);
+		SDL_SetTextureScaleMode(osd_tex, SDL_ScaleModeNearest);
+		osd_k = k;
+		osd_w = bw;
+		osd_h = bh;
 		osd_tex_for = r;
 		osd_dirty = true;
 	}
@@ -1213,8 +1349,9 @@ void plat_draw_osd(SDL_Renderer *r)
 	 * volume press, or the Appearance row itself - repaints it. osdbar_render
 	 * would paint the new theme anyway, its own canvas being keyed on it; but
 	 * the texture is only uploaded when something is dirty, and without this
-	 * the bar would hold the old theme until the level next moved. */
-	if (theme_index() != osd_theme) osd_dirty = true;
+	 * the bar would hold the old theme until the level next moved.
+	 * The look's colors and corners the same (osdbar_gen). */
+	if (theme_index() != osd_theme || osd_gen != osdbar_gen()) osd_dirty = true;
 	/* The level's bar as the boost has it now (src/levels.c), moving while
 	 * it charges or opens; POWER's as it was */
 	if (osd_kind == OSDBAR_MENU) {
@@ -1235,15 +1372,17 @@ void plat_draw_osd(SDL_Renderer *r)
 	if (memcmp(&look, &drawn, sizeof look)) osd_dirty = true;
 	if (osd_dirty) {
 		osd_theme = theme_index();
-		osdbar_render_look(px, OSDBAR_W, OSDBAR_H, OSDBAR_W, 1.0f, osd_theme, &look, 1.0f, false);
-		SDL_UpdateTexture(osd_tex, NULL, px, OSDBAR_W * 4);
+		osd_gen = osdbar_gen();
+		osdbar_render_look(px, bw, bh, bw, k, osd_theme, &look, 1.0f, false);
+		SDL_UpdateTexture(osd_tex, NULL, px, bw * 4);
 		drawn = look;
 		osd_dirty = false;
 	}
 	SDL_SetTextureAlphaMod(osd_tex, (Uint8)(a * 255 + 0.5f));
 	/* In the canvas's middle, as Diatom and portkeys put it on theirs */
 	SDL_RenderCopyF(r, osd_tex, NULL,
-	                &(SDL_FRect){ OSDBAR_X_ON(ZYPEROS_SCREEN_W), OSDBAR_Y - rise, OSDBAR_W, OSDBAR_H });
+	                &(SDL_FRect){ floorf(OSDBAR_X_ON(ZYPEROS_SCREEN_W) * k + 0.5f) / k,
+	                              floorf((OSDBAR_Y - rise) * k + 0.5f) / k, bw / k, bh / k });
 	/* Muted, the word after the mark, in **menu** **text**, at the bar's
 	 * opacity, in the same frame as the pill it was measured for */
 	if (look.muted) {

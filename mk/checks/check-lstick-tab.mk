@@ -10,7 +10,8 @@ CHECKS += check-lstick-tab
 #| row right under Applies To, Right keeps This Game's Off (`lstick.GB.<file>`) and sends `SETLSTICK
 #| lstick=off` to the paused game, Left puts it back On (the key gone, `SETLSTICK lstick=dpad`),
 #| Applies To the system keeps the system's Off (`lstick.GB`) and the game is told so, B resumes it;
-#| where it has none (the Pixel 2, the Brick) no row and no `lstick` in RUN; an N64 game has no row;
+#| where it has none (the Pixel 2, the Brick) no row, and RUN says `lstick=dpad` for a USB controller's
+#| stick; an N64 game has no row and no `lstick` in RUN;
 #| a card whose old MENU > System row was Off (`lstick.dpad off`) plays with it Off and Right turns
 #| the game's row On; MENU > System has no such row on any handheld; and over your PICO-8
 #| (`--port-menu PICO8 CART --device r36s`) the Controls tab has the row, Right keeps the cart's

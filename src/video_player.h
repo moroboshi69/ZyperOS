@@ -1,0 +1,59 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+/* What MP4's player has over a video beside its controls (DESIGN.md 11.93):
+ * the card that names the next episode, what the pill says of where a video
+ * goes on from, and X's Details. The player itself, its keys, its picture and
+ * its controls, is src/nowplaying_screen.c. */
+#ifndef ZYPEROS_VIDEO_PLAYER_H
+#define ZYPEROS_VIDEO_PLAYER_H
+
+#include "app.h"
+
+/* A queue of videos started, its first at second `at` */
+void vplay_from(double at);
+/* The player's screen opens, or stands still (locked): no card on it */
+void vplay_still(void);
+/* Each pass of the player with a video on it: true to draw a frame */
+bool vplay_step(unsigned now);
+/* The next card is up: A plays the next, B hides it */
+bool vplay_card(void);
+void vplay_card_hide(void);
+/* The card, over the controls whose top is at `band`, `k` of the way up, with
+ * A's and B's hints on it where the controls that name them are away; and
+ * the pill */
+void vplay_draw(app *a, int band, float k);
+/* The queue has played to its end: says what is next, or that it is finished */
+void vplay_ended(void);
+/* Up: the Subtitles panel over `under`, or, for a video with none, the pill
+ * that says so */
+void vplay_subs(app *a, void (*under)(app *a, void *ctx));
+/* What is said, over the picture `pic` that has the controls' top at `band`,
+ * `k` of the way up; over the next card while it is up */
+void vplay_said(app *a, const SDL_Rect *pic, int band, float k);
+/* What Up and Down open, in pills at the top right of a picture whose top is
+ * `top`; Down's with `episodes` alone */
+void vplay_ways(SDL_Renderer *r, int top, Uint8 al, bool episodes);
+/* Down: the season's episodes in a panel over `under`; A plays one */
+void vplay_episodes(app *a, void (*under)(app *a, void *ctx));
+
+/* Fit or Fill, kept for every video: which it is, turned at `now`, and how far
+ * the picture is on its way from Fit to Fill, 0 to 1 */
+bool  vplay_filled(void);
+void  vplay_fill_turn(unsigned now);
+float vplay_fill(void);
+
+/* How fast video `track` plays: kept for its show, or for the film, as a
+ * book's is */
+double vplay_speed_of(const char *track);
+/* X: the video's Details over `under`, which draws the player. True to lock. */
+bool vplay_more(app *a, void (*under)(app *a, void *ctx));
+
+/* The player on episode `ep` of show `al`, for a shot: `what` 0 the card
+ * alone, 1 the card over the controls, 2 Details, 3 Details with the Sleep Timer at
+ * the end, 4 the pill of a video that goes on from where it was left, 5 the
+ * Subtitles panel, 6 to 8 the subtitles in each size, the controls away, 9
+ * with them, 10 under the next card, 11 to 14 in Japanese, Korean, Chinese
+ * and Russian, 15 with no subtitles, 16 the season's episodes, 17 and 18 the
+ * picture filling the screen at 1.5x, with the controls and without */
+void vplay_shot(app *a, int al, int ep, int what);
+
+#endif

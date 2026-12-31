@@ -42,9 +42,12 @@ typedef struct {
 	int  tongue;    /* eighths out: 8 out, 0 in, and the mouth shuts as it goes */
 	int  tdx;       /* the tongue moved sideways, units */
 	int  ears;      /* degrees each ear tip swings out about its fold */
-	bool asleep;    /* the mouth shut, whatever the tongue (the charging screen) */
+	bool asleep;    /* the mouth shut, a small smile, whatever the tongue (the
+	                 * charging screen) */
+	bool worried;   /* the shut mouth's two ends a cell down, not up: a failure,
+	                 * a wrong PIN, low battery */
 	bool squash;    /* a hop's landing: ZS_SQUASH of his height about his chin */
-	bool shut;      /* the eyes */
+	bool shut;      /* the eyes, an arch each */
 	bool pant;      /* the tongue a cell lower */
 	bool outline;   /* a cell of ZY_OUT round him */
 } zy_look;
@@ -133,7 +136,7 @@ typedef struct {
 	float    sleep;      /* dozing off, 0 to 1: lying, his head going down onto
 	                      * his paws, his tail laid back */
 	bool     curled;     /* asleep, curled up: a round loaf, his tail tucked */
-	bool     shut;       /* his eyes, a dash each */
+	bool     shut;       /* his eye, a bowl: its two ends a cell up */
 	float    breath;     /* asleep: 0 to 1 and back over zyper-sleep */
 	float    bow;        /* waking: the play bow, 0 to 1 */
 	float    yawn;       /* ...his mouth open wide, 0 to 1 */

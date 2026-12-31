@@ -46,6 +46,36 @@
 	};
 };
 
+/*
+ * The back USB-C port: the A133's second USB host (usbc1, on in the Brick's
+ * tree), a host and nothing else. As TrimUI's Brick Pro tree has it, but off,
+ * and with no drvvbus-supply: theirs is a fixed 5 V regulator on PL8, high to
+ * run, and their usb_host.sh, usb_dock.sh and usb_device.sh all raise PL8 too
+ * ("PL08 back USB host"). Nothing here names it or drives PL8 until a unit
+ * has shown it (make check-a133host). The Brick has no such port
+ */
+/ {
+	soc@03000000 {
+		ehci1: ehci1-controller@0x05200000 {
+			compatible = "allwinner,sunxi-ehci1";
+			reg = <0x00 0x5200000 0x00 0xfff 0x00 0x00 0x00 0x100 0x00 0x5100000 0x00 0x1000 0x00 0x7010250 0x00 0x10>;
+			interrupts = <0x00 0x21 0x04>;
+			clocks = <&clk_usbphy1 &clk_usbehci1>;
+			hci_ctrl_no = <0x01>;
+			status = "disabled";
+		};
+
+		ohci1: ohci1-controller@0x05200400 {
+			compatible = "allwinner,sunxi-ohci1";
+			reg = <0x00 0x5200000 0x00 0xfff 0x00 0x00 0x00 0x100 0x00 0x5100000 0x00 0x1000 0x00 0x7010250 0x00 0x10>;
+			interrupts = <0x00 0x22 0x04>;
+			clocks = <&clk_usbphy1 &clk_usbohci1 &clk_usbohci1_12m &clk_osc48md4 &clk_hosc &clk_losc>;
+			hci_ctrl_no = <0x01>;
+			status = "disabled";
+		};
+	};
+};
+
 &lcd0 {
 	lcd_dclk_freq = <0x39>;
 	lcd_hbp = <0x28>;

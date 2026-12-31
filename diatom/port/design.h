@@ -134,6 +134,8 @@ static const char *const DS_TONE_ID[DS_THEMES][DS_TONES] = {
 #define DS_FONT_JA_TITLE "ja-title.otf"
 #define DS_FONT_KO "ko-menu.ttf"
 #define DS_FONT_KO_TITLE "ko-title.ttf"
+#define DS_FONT_RU "ru-menu.ttf"
+#define DS_FONT_RU_TITLE "ru-title.ttf"
 #define DS_FONT_HAND "hand.ttf"
 
 /* Space and shape, in units. */
@@ -145,9 +147,26 @@ static const char *const DS_TONE_ID[DS_THEMES][DS_TONES] = {
 #define DS_RAIL_ENDS 90
 #define DS_RAIL_MIN 18
 #define DS_LEVEL_MARK 42
+#define DS_HOLD_MARK 40
 #define DS_BOOST_GAP 12
 #define DS_BOOST_CHARGE_W 36
 #define DS_BOOST_CHARGE_H 30
+#define DS_TOPBAR_IN 64
+#define DS_TOPBAR_MID 64
+#define DS_REC_PILL 48
+#define DS_REC_PILL_PAD 16
+#define DS_REC_PILL_DOT 16
+#define DS_REC_PILL_LOCK 26
+#define DS_REC_PILL_GAP 11
+#define DS_REC_PILL_AFTER 14
+#define DS_REC_PILL_BESIDE 16
+#define DS_REC_PILL_UNDER 8
+#define DS_LOW_DISC_IN 54
+#define DS_LOW_DISC_R 15
+#define DS_LOCK_SHACKLE 46
+#define DS_LOCK_BODY 72
+#define DS_LOCK_BODY_H 62
+#define DS_REC_WORDS 640
 #define DS_RADIUS_CARD 22
 #define DS_RADIUS_PANEL 28
 #define DS_RADIUS_ROW 14
@@ -187,12 +206,14 @@ static const char *const DS_TONE_ID[DS_THEMES][DS_TONES] = {
 #define DS_MS_QUICK 120
 #define DS_MS_MOVE 160
 #define DS_MS_EXIT 140
+#define DS_MS_CURTAIN 200
 #define DS_MS_TURN 300
 #define DS_MS_SPIN 900
 #define DS_MS_HOLD_SPIN 1800
 #define DS_MS_LAUNCH 190
 #define DS_MS_FADE_OUT 200
 #define DS_MS_HOLD_BAR 1500
+#define DS_MS_SECRET_PEEK 1000
 #define DS_MS_HOLD_SHORT 1600
 #define DS_MS_HOLD_LONG 2200
 #define DS_MS_HOLD_LINE 600
@@ -220,10 +241,16 @@ static const char *const DS_TONE_ID[DS_THEMES][DS_TONES] = {
 #define DS_MS_ZYPER_RETURN 1000
 #define DS_MS_TOUR_REWARD 1100
 #define DS_MS_TOUR_TOLD 2600
+#define DS_MS_HOLD_DEMO 2000
+#define DS_MS_DEMO_OPEN 320
+#define DS_MS_DEMO_SHUT 200
 #define DS_MS_TOUR_PULSE 440
 #define DS_MS_HOLD_UNLOCK 2000
 #define DS_MS_HOLD_POWER 1000
 #define DS_MS_ARM_TAP 40
+#define DS_MS_HOLD_RECORD 600
+#define DS_MS_HOLD_REC_WORDS 3000
+#define DS_MS_REC_BLINK 1000
 #define DS_MS_HOLD_BOOST 1000
 #define DS_MS_TAP_GAP 1000
 #define DS_MS_BOOST_OPEN 240
@@ -241,9 +268,14 @@ static const char *const DS_TONE_ID[DS_THEMES][DS_TONES] = {
 #define DS_MS_HOLD_BAND 2000
 #define DS_MS_SLIDE_HOLD 1400
 #define DS_MS_SLIDE_END 900
+#define DS_MS_LETTER_HOLD 700
 #define DS_MS_SHEEN 480
 #define DS_MS_SWEEP 1200
 #define DS_MS_SHARPEN 200
+#define DS_MS_HOLD_TELL 2500
+#define DS_MS_TELL 400
+#define DS_MS_HOLD_SHOW 6000
+#define DS_MS_SHOW_FADE 800
 #define DS_MS_HOLD_LOAD 500
 #define DS_MS_LOAD_IN 200
 #define DS_MS_HOLD_SCAN 1000
@@ -292,11 +324,15 @@ typedef enum {
 	DS_SOUND_SHUTTER,
 	DS_SOUND_TAPE_KEY,
 	DS_SOUND_TAPE_WIND,
+	DS_SOUND_TOAST,
+	DS_SOUND_TOAST_FAILED,
+	DS_SOUND_TOAST_WARNING,
+	DS_SOUND_ACHIEVEMENT,
 	DS_SOUND_SNORE,
 	DS_SOUND_WHOOSH,
 	DS_SOUNDS
 } ds_sound;
-static const char *const DS_SOUND_ID[DS_SOUNDS] = { "move", "edge", "accept", "back", "deny", "reward", "shutter", "tape-key", "tape-wind", "snore", "whoosh" };
+static const char *const DS_SOUND_ID[DS_SOUNDS] = { "move", "edge", "accept", "back", "deny", "reward", "shutter", "tape-key", "tape-wind", "toast", "toast-failed", "toast-warning", "achievement", "snore", "whoosh" };
 typedef enum {
 	DS_VOICE_WOOD,
 	DS_VOICE_GLASS,

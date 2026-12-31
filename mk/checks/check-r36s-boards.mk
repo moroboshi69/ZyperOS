@@ -7,7 +7,9 @@ CHECKS += check-r36s-boards
 #| off, the OTG controller on a fixed 5 V with no switch, PWM0 on and the joypad's rumble on it, and
 #| its model; `board-motor`: the same parts for a genuine R36S whose owner added a motor on that
 #| line, with no model, so the R36S's stays; `board-v30`: the R36S-V30's LDO9 the same way, with no
-#| model, laid for a card whose `zy_board_id=` is `v30`; `board-r46h` and `board-r46hv22`: the
+#| model, laid for a card whose `zy_board_id=` is `v30`, and by the kernel itself
+#| (`9-r36s-board-overlays.patch`, from the same source) for a card whose boot files are older than
+#| it, when the rail has no name yet; `board-r46h` and `board-r46hv22`: the
 #| R46H's motor line
 #| as the joypad's `rumble-gpios`, and the V22's battery capacity and curve); the light's colour
 #| with its line low by board (`light-green`, `light-blue`: `led-low-color` on the genuine light

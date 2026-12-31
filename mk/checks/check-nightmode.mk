@@ -4,4 +4,6 @@ CHECKS += check-nightmode
 #| clock against them, the nights by the hours across midnight, on the same day, none for the same
 #| hour twice, On and Off, and in New York across both ends of summer time; and the first start's
 #| migration from 1.0.5's Appearance Auto, pure and on a scratch database: Auto kept, its hours
-#| kept as Night Hours (and as Auto's), Night Mode left Off, once a card
+#| kept as Night Hours (and as Auto's), Night Mode left Off, once a card; and Quick Settings' tile,
+#| which gives By Hours back where it turned it off, by night and by day and over a start between the
+#| two presses, unless MENU chose another mode meanwhile

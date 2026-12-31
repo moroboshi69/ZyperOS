@@ -25,6 +25,7 @@
  * SDL knows it are src/device/smartpro_input.h's. */
 #include "profile.h"
 #include "pwron_chips.h"
+#include "try_rec.h"
 #include "smartpro_input.h"
 #include "brick_gpio.h"   /* the same SoC and tree lines as the Brick's */
 #include "../sidelights.h"   /* LIGHTS_ALL */
@@ -60,6 +61,8 @@ static const dev_button smartpro_buttons[] = {
 /* The A133's zones as the Brick's device tree names them, until the Smart
  * Pro's own is read (the plan's Task 1) */
 static const char *const smartpro_zones[] = { "cpu_thermal_zone", "gpu_thermal_zone", NULL };
+/* The zone with the slow-down trip (src/device/profile.h, DEV_THROTTLE_A133P) */
+static const char *const smartpro_throttle_zones[] = { "cpu_thermal_zone", NULL };
 
 /* LED Lights' zones (src/device/profile.h, light_zones) */
 static const dev_light_zone smartpro_zones_lit[] = {
@@ -102,6 +105,8 @@ const device_profile device_profile_smartpro = {
 	.n_buttons = (int)(sizeof smartpro_buttons / sizeof smartpro_buttons[0]),
 	.model = &td_model_smartpro,
 	.bluetooth = true,
+	/* Neither tile switches yet: not seen on one */
+	.tile_switches = { .wifi = false, .bluetooth = false },
 	/* The old screens' shaders and the GPU consoles (N64, Dreamcast, PSP,
 	 * Saturn, NAOMI, Atomiswave) on the GPU path, as on the Brick, whose
 	 * PowerVR it shares and which has them on in releases from 1.1.0. Off,
@@ -111,6 +116,7 @@ const device_profile device_profile_smartpro = {
 	.gpu_frames = true,
 	.coreopts = dev_coreopts_brick,
 	.speaker_mono = false,
+	.speaker_quiet = SPEAKER_QUIET_NOT_PROVEN,
 	/* Its switch on the bottom edge, PH19 (gpio243) as the Brick's: TrimUI's
 	 * own start script for it exports the pin as "DIP Switch PH19", its
 	 * input daemon reads it, and its scene daemon runs the action the player
@@ -157,14 +163,18 @@ const device_profile device_profile_smartpro = {
 	.wifi = DEV_WIFI_BUILTIN,
 	.pwron = &PWRON_AXP717,
 	.thermal_zones = smartpro_zones,
+	.throttle = DEV_THROTTLE_A133P(80, smartpro_throttle_zones, 3),
 	/* 3.40 V, the Brick's: the same AXP717 and a 4.2 V cell. The chip's own
 	 * power-off voltage is its reset value, 2.6 V (REG 24 bits 6:4 at 0, the
 	 * AXP717's datasheet), which plastron's kernel never writes, and
 	 * TrimUI's tree names a safe voltage of 3.5 V (charger0's pmu_safe_vol,
 	 * firmware 1.1.1). Nothing measured on a Smart Pro */
 	.batt_empty_mv = 3400,
+	.lid = DEV_LID_NONE,    /* no lid */
+	.lid_off_s = 0,
 	.gpio = SMARTPRO_GPIO,
 	.n_gpio = (int)(sizeof SMARTPRO_GPIO / sizeof SMARTPRO_GPIO[0]),
 	/* The port's 5 V: the AXP2202's DRIVEVBUS (sun50iw10p1-trimui-smartpro.dts) */
 	.usb_5v = "axp2202-drivevbus",
+	.rec_systems = try_rec,
 };

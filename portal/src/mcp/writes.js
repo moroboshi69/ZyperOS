@@ -5,7 +5,7 @@
 // on the website.
 import { findSimilar } from "../meaning.js";
 import { now, createRequest, addEvent } from "../db.js";
-import { similar, handhelds, cutTitle, addVote, TITLE_MAX, BODY_MAX } from "../requests.js";
+import { handhelds, cutTitle, addVote, canSee, TITLE_MAX, BODY_MAX } from "../requests.js";
 import { act } from "./act.js";
 import * as claims from "../claims.js";
 import * as maint from "../maint.js";
@@ -18,26 +18,33 @@ import { NEEDS } from "../asks.js";
 import { unlimited } from "../limits.js";
 import { STATUS } from "../pages/parts.js";
 import { saveDraft } from "../imports.js";
+import { appsOn, STOP_CHARS } from "../apps.js";
+import { publishOn } from "../apps-github.js";
+import * as appPages from "../pages/apps.js";
 import { markUrgent, WHY_MAX } from "../urgent.js";
 import { recount } from "../kept.js";
+import { checkReport, undoCheck, bonesOf } from "../runs.js";
+import { sha256 } from "../auth/session.js";
 
 const MAX_WAITING = 200;
 const OPEN = ["new", "accepted", "progress", "ready"];
 const STEP = { works: ["ready", "released"], still_broken: ["ready", "released"], accept: ["new", "draft"], close: OPEN, merge: [...OPEN, "draft"], ask_reporter: ["new", "accepted", "progress"], comment: [...OPEN, "released", "closed"],
-  claim: ["accepted", "progress"], join: ["accepted", "progress"], plan_version: OPEN, done_item: [...OPEN, "released"] };
+  claim: ["accepted", "progress"], join: ["accepted", "progress"], plan_version: OPEN, done_item: [...OPEN, "released"], link_pr: ["accepted", "progress", "ready", "released"] };
 const n = v => { const x = Number(v); return Number.isInteger(x) && x > 0 && x < 1e9 ? x : 0; };
 const s = (v, max) => String(v ?? "").slice(0, max);
+const ofPost = name => name === "post" || name === "edit_post";
 // How long a text of a change may be: for a comment and a post, what the page
 // that runs it keeps. One place for the tool, its draft and the approve page,
 // so a draft never shows words that are not saved
-export const maxOf = (name, k) => k === "body" ? (name === "post" ? BODY_MAX : COMMENT_MAX) : { title: TITLE_MAX, reason: 120, note: 300, version: 40, add: 200 }[k];
+export const maxOf = (name, k) => k === "body" ? (ofPost(name) ? BODY_MAX : COMMENT_MAX) : { title: TITLE_MAX, reason: 120, note: 300, version: 40, add: 200 }[k];
 // A longer comment or post is refused, never cut with no word
-const tooLong = (name, a) => { const max = maxOf(name, "body"), len = typeof a.body === "string" ? a.body.trim().length : 0;
-  return len > max ? { error: `The text has ${len} characters, and a ${name === "post" ? "post" : "comment"} keeps ${max}. Shorten it${name === "post" ? "" : ", or send it as two comments"}.` } : null; };
+const tooLong = (name, a, k = "body") => { const max = maxOf(name, k), len = typeof a[k] === "string" ? a[k].trim().length : 0;
+  return len > max ? { error: `The ${k === "title" ? "title" : "text"} has ${len} characters, and a ${ofPost(name) ? "post" : "comment"} keeps ${max}. Shorten it${ofPost(name) ? "" : ", or send it as two comments"}.` } : null; };
 const ID = { id: { type: "integer", minimum: 1 } };
 const obj = (props, req = ["id"]) => ({ type: "object", properties: props, required: req, additionalProperties: false });
 
 // name, who may, input, and how it maps to the website: [handler, path, form fields]
+const AREAS = ["firmware", "site", "discord"];
 // close's reasons by key, in the order maint.closeReasons gives their words
 const CLOSE_KEYS = ["not_zyperos", "not_enough", "not_planned", "already_done"];
 const OTHER_MAX = 200;
@@ -65,9 +72,11 @@ export const DEFS = {
     web: a => [(r, e) => maint.editDone(r, e, a.id), `/board/${a.id}/done`, { ...(a.add ? { add: s(a.add, 200) } : {}), ...(a.tick ? { tick: String(n(a.tick)) } : {}) }] },
   plan_version: { maint: true, input: obj({ ...ID, version: { type: "string", maxLength: 12 } }), title: "Plan for a version", description: "Plan it for a version (1.1.3), or clear with an empty version.",
     web: a => [(r, e) => setPlan(r, e, a.id), `/board/${a.id}/plan`, { planned_for: s(a.version, 12) }] },
-  set_area: { maint: true, input: obj({ ...ID, area: { type: "string", enum: ["firmware", "site", "discord"] } }), title: "Area", description: "Firmware, site or Discord. An item whose fix is merged shows as released at once when it moves to site or Discord, and its followers are told.",
+  // To firmware it only writes a line; to another area an item whose fix is
+  // merged is Released at once, with its followers told and the bones paid
+  set_area: { maint: true, public: a => a.area !== "firmware", input: obj({ ...ID, area: { type: "string", enum: AREAS } }, ["id", "area"]), title: "Area", description: "Firmware, site or Discord. To site or Discord it waits for the maintainer's OK as a draft, since it can move the item in public: one whose fix is merged is Released at once, with its followers told. To firmware it moves nothing and tells nobody, so it runs at once.",
     web: a => [(r, e, c) => maint.setArea(r, e, c, a.id), `/board/${a.id}/area`, { area: s(a.area, 10) }] },
-  needs_design: { maint: true, input: obj(ID), title: "Needs design", description: "Turn Needs design on or off. Off, the claim of a maintainer that waited for it starts at once, and the item is in progress.", web: a => [(r, e, c) => maint.toggleDesign(r, e, c, a.id), `/board/${a.id}/needs-design`, {}] },
+  needs_design: { maint: true, public: true, input: obj(ID), title: "Needs design", description: "Turn Needs design on, or off when it is on. It can move the item in public: off, the claim of a maintainer that waited for it starts, the item is in progress and its followers are told.", web: a => [(r, e, c) => maint.toggleDesign(r, e, c, a.id), `/board/${a.id}/needs-design`, {}] },
   // Public: people read these, or they message people
   comment: { public: true, input: obj({ ...ID, body: { type: "string", maxLength: COMMENT_MAX } }, ["id", "body"]), title: "Comment", description: "Comment on it.",
     web: a => [(r, e, c) => postComment(r, e, a.id, c), `/board/${a.id}/comment`, { body: s(a.body, COMMENT_MAX) }], text: ["body"] },
@@ -79,14 +88,67 @@ export const DEFS = {
     web: a => [(r, e, c) => maint.close(r, e, c, a.id), `/board/inbox/${a.id}/close`, a.other ? { other: a.other } : { reason: s(a.reason, 120) }] },
   merge: { public: true, maint: true, input: obj({ ...ID, into: { type: "integer", minimum: 1 } }, ["id", "into"]), title: "Merge", description: "Merge it into another item: votes and followers move. Works on a Draft too.",
     web: a => [(r, e, c) => maint.merge(r, e, c, a.id, n(a.into)), `/board/inbox/${a.id}/merge/${n(a.into)}`, {}] },
+  // It can move the item, tell its followers and pay the author's bones
+  link_pr: { public: true, maint: true, input: obj({ ...ID, number: { type: "integer", minimum: 1 }, rel: { type: "string", enum: ["fixes", "part"] } }, ["id", "number", "rel"]), title: "Link a pull request",
+    description: "Maintainers only: this moves an item in public, as a merge does. It writes its history, moves it to Ready to test or Released when a release has the merge (a site or Discord item at once), tells its followers and its reporter, and pays the author's bones. Use it for a pull request of ZyperOS that named the item in a form the Board did not read, or not at all: fixes when it does the whole item, part when it does a part. GitHub says its state, its merge and its author. The same link again does only what is missing.",
+    web: a => [(r, e, c) => maint.itemLink(r, e, c, a.id), `/board/${a.id}/pr`, { number: String(n(a.number)), rel: a.rel === "part" ? "part" : "fixes" }] },
+  // Taken out, it can free an item that only it held back, and that one moves with its followers told
+  unlink_pr: { public: true, maint: true, input: obj({ ...ID, number: { type: "integer", minimum: 1 } }, ["id", "number"]), title: "Remove a pull request's link",
+    description: "Maintainers only: this can move an item in public. It takes out a link that a maintainer made between an item and a pull request (link_pr, the item's page, or the review queue) and writes that in its history; an item that only this link held back moves on, with its followers told. Never one that the pull request's own text makes, nor one that moved the item to Ready to test or Released: then still_broken says that the fix is not in it.",
+    web: a => [(r, e, c) => maint.itemUnlink(r, e, c, a.id), `/board/${a.id}/pr/remove`, { number: String(n(a.number)) }] },
+  // In every status, as the website's Edit; draftEdit and editOf check it
+  edit_post: { public: true, maint: true, input: obj({ ...ID, title: { type: "string", maxLength: TITLE_MAX }, body: { type: "string", maxLength: BODY_MAX } }), title: "Edit a post's title and text",
+    description: "Maintainers only: this changes a post's title, its text (body), or both, in public. What you send replaces the whole title or the whole text, so call get_item first and send the full new text, with all that stays. Another person's words are theirs: change only what a maintainer has to (a dead link, private data, a wrong handheld name). Everyone sees in the item's history that it was edited; the old words stay there for the post's author and the team. When get_item shows original, the post was written in another language, and its title and body are the English of it: edit the English. Any edit, of the title alone too, drops that original from the post, and the new words are read again: English stays as you sent it, another language becomes English with your words as its original. The kind, the handheld and the board stay as they are. If somebody changes the same words before the draft runs, it is refused.",
+    web: a => [(r, e) => maint.saveEdit(r, e, a.id), `/board/${a.id}/edit`, { ...(a.title !== undefined ? { title: a.title } : {}), ...(a.body !== undefined ? { body: a.body } : {}) }] },
   ask_reporter: { public: true, maint: true, input: obj({ ...ID, needs: { type: "array", items: { type: "string", enum: Object.keys(NEEDS) } }, note: { type: "string", maxLength: 300 } }, ["id", "needs"]),
     title: "Ask the reporter", description: "Ask the reporter for logs, the board, the version or more.",
     web: a => [(r, e, c) => asks.ask(r, e, c, a.id), `/board/${a.id}/ask`, { need: (Array.isArray(a.needs) ? a.needs : []).filter(k => NEEDS[k]).join(","), ...(a.note ? { note: s(a.note, 300) } : {}) }], text: ["note"] },
+  // Apps (src/apps.js), by the number of the app's item. A maintainer's own: each waits as a draft for their OK
+  app_refuse: { public: true, maint: true, on: appsOn, input: obj({ ...ID, commit: { type: "string", description: "The commit app_decisions showed for it" }, decision: { type: "integer", minimum: 0, description: "The newest decision app_decisions showed for it" }, reason: { type: "string", maxLength: STOP_CHARS } }, ["id", "commit", "decision", "reason"]), title: "Refuse an app",
+    description: "Refuse the version of an app that is being decided (its commit, from app_decisions), with a reason in one line: the catalog's status goes red with it, and its maker reads it on the item. It is for that commit only.",
+    web: a => [(r, e, c) => appPages.refuseRoute(r, e, c, a.id), `/board/${a.id}/app/refuse`, { reason: s(a.reason, STOP_CHARS), sha: s(a.commit, 40), upto: String(n(a.decision)) }] },
+  app_stop: { public: true, maint: true, on: publishOn, input: obj({ ...ID, reason: { type: "string", maxLength: STOP_CHARS }, build: { type: "integer", minimum: 1, description: "The build to stop: the one app_decisions showed in the store, or an older or newer one" }, decision: { type: "integer", minimum: 0, description: "The newest decision app_decisions showed for it" },
+      older: { type: "boolean", description: "True only to stop a build below the one in the store: the store's build then keeps running" } }, ["id", "reason", "build"]), title: "Stop an app",
+    description: "Stop an app that is in the store, with a reason in one line that the handheld shows: a line in the catalog's stops.txt, published at once. That build and every older one do not start. Name the build: the Board picks none. A build below the one in the store, or below one that is merged and on its way there (in_store.build, on_its_way.build), leaves that build running, and is refused unless older is true. A stop never lowers a stop that is there: only Undo does.",
+    web: a => [(r, e, c) => appPages.stopRoute(r, e, c, a.id), `/board/${a.id}/app/stop`, { reason: s(a.reason, STOP_CHARS), build: String(n(a.build) || ""), upto: String(n(a.decision)), ...(a.older ? { older: "1" } : {}) }] },
 };
 
+// An edit against the post as it is now: only the words that change, as the
+// site keeps them, or why it cannot run. was: what each of them replaces, as
+// its SHA-256, so an old draft never writes over somebody's later edit
+const WORDS = { title: "title", body: "text" };
+const asKept = (k, v) => k === "title" ? v.replace(/\s+/g, " ").trim() : v.replace(/\r\n?/g, "\n").trim();
+async function editOf(env, a, was = null) {
+  const r = await env.DB.prepare("SELECT title, body FROM requests WHERE id = ?").bind(n(a.id)).first();
+  if (!r) return { error: "Not found." };
+  const o = { id: n(a.id), was: {} };
+  for (const k of Object.keys(WORDS)) {
+    if (a[k] === undefined) continue;
+    const old = r[k] || "", hash = await sha256(old);
+    if (was && was[k] !== hash) return { error: `The ${WORDS[k]} of #${o.id} was changed after this draft was made, so nothing was written. Drop it, and make it again from the post as it is now.` };
+    const v = typeof a[k] === "string" ? asKept(k, a[k]) : "";
+    if (!v) return { error: `The new ${WORDS[k]} may not be empty. Leave ${k} out to keep the ${WORDS[k]} as it is.` };
+    const long = tooLong("edit_post", { [k]: v }, k);
+    if (long) return long;
+    if (v === asKept(k, old)) continue;
+    o[k] = v;
+    o.was[k] = hash;
+  }
+  return o.title || o.body ? { a: o } : { error: "That changes nothing: give a new title, a new body, or both." };
+}
+// The draft of an edit, and the words the post has after it, whole
+async function draftEdit(env, person, client, raw) {
+  if (Object.keys(raw).some(k => k !== "id" && !WORDS[k])) return { error: "edit_post takes id, title and body, and changes nothing else." };
+  const { a, error } = await editOf(env, raw);
+  if (error) return { error };
+  const d = await draftIt(env, person, client, "edit_post", a), ks = Object.keys(WORDS).filter(k => a[k]);
+  return d.error ? d : { ...d, replaces: `the whole ${ks.map(k => WORDS[k]).join(" and the whole ")} of #${a.id}`, after: Object.fromEntries(ks.map(k => [k, a[k]])) };
+}
+
 function summary(name, a) {
-  const t = { comment: `Comment on #${a.id}: ${s(a.body, 200)}`, works: `Works for you on #${a.id}`, still_broken: `Still broken on #${a.id}`, accept: `Accept #${a.id}`,
-    close: `Close #${a.id}: ${a.other || s(a.reason, 120)}`, merge: `Merge #${a.id} into #${n(a.into)}`, ask_reporter: `Ask #${a.id}'s reporter for ${(a.needs || []).join(", ")}${a.note ? `: ${s(a.note, 200)}` : ""}`, post: `Post ${a.kind === "bug" ? "a bug" : "an idea"}${a.for ? ` for ${a.for.name}` : ""}: ${s(a.title, 120)}` };
+  const t = { set_area: `Set the area of #${a.id} to ${a.area}`, needs_design: a.on ? `Needs design: turn it on for #${a.id}` : `The design of #${a.id} is agreed`, comment: `Comment on #${a.id}: ${s(a.body, 200)}`, works: `Works for you on #${a.id}`, still_broken: `Still broken on #${a.id}`, accept: `Accept #${a.id}`,
+    close: `Close #${a.id}: ${a.other || s(a.reason, 120)}`, merge: `Merge #${a.id} into #${n(a.into)}`, link_pr: `Link pull request #${n(a.number)} to #${a.id} (${a.rel === "part" ? "Part of" : "Fixes"})`, unlink_pr: `Remove the link of pull request #${n(a.number)} to #${a.id}`, edit_post: `Edit #${a.id}, in place of what it has now: ${[a.title && `title "${a.title}"`, a.body && `text "${s(a.body, 200)}"`].filter(Boolean).join(", ")}`, ask_reporter: `Ask #${a.id}'s reporter for ${(a.needs || []).join(", ")}${a.note ? `: ${s(a.note, 200)}` : ""}`, post: `Post ${a.kind === "bug" ? "a bug" : "an idea"}${a.for ? ` for ${a.for.name}` : ""}: ${s(a.title, 120)}`,
+    app_refuse: `Refuse the app of #${a.id}${a.commit ? ` at ${s(a.commit, 12)}` : ""}: ${s(a.reason, 120)}`, app_stop: `Stop the app of #${a.id}${a.build ? `, build ${n(a.build)} and older` : ""}${a.older ? " (older builds only: the store's build keeps running)" : ""}: ${s(a.reason, 120)}` };
   return t[name] || `${name} #${a.id}`;
 }
 
@@ -101,16 +163,28 @@ export async function runCall(env, ctx, person, client, name, a) {
     return id ? { done: true, url: `${env.ORIGIN}/board/${id}` } : { error: r.error || "It could not be posted." };
   }
   const d = DEFS[name];
-  if (!d || !n(a.id)) return { error: "Not a valid call." };
+  if (!d || !n(a.id) || (d.on && !d.on(env))) return { error: "Not a valid call." };
   // The item must still be where the change makes sense (a draft may be old)
   if (STEP[name]) {
     const r = await env.DB.prepare("SELECT status FROM requests WHERE id = ?").bind(n(a.id)).first();
-    if (!r || !STEP[name].includes(r.status)) return { error: r ? `#${n(a.id)} is ${STATUS[r.status] || r.status} now, so this no longer applies.` : "Not found." };
+    if (!canSee(r, person)) return { error: "Not found." };
+    if (!STEP[name].includes(r.status)) return { error: `#${n(a.id)} is ${STATUS[r.status] || r.status} now, so this no longer applies.` };
     // Accepting a Draft (moved here from Discord or GitHub) is the Drafts page's Publish
     if (name === "accept" && r.status === "draft") {
       const pub = await act(env, ctx, person, client, (rq, e) => saveDraft(rq, e, n(a.id)), `/board/inbox/${n(a.id)}/draft`, { action: "publish" });
       return pub.ok ? { done: true, url: `${env.ORIGIN}/board/${n(a.id)}` } : { error: pub.error };
     }
+  }
+  // It turns the mark over, so a draft that waited runs only as it was read
+  if (name === "needs_design" && a.on !== undefined) {
+    const r = await env.DB.prepare("SELECT needs_design FROM requests WHERE id = ?").bind(n(a.id)).first();
+    if (!r) return { error: "Not found." };
+    if (!!r.needs_design === a.on) return { error: `#${n(a.id)} ${a.on ? "needs design" : "has its design agreed"} already, so this no longer applies.` };
+  }
+  if (name === "edit_post") {
+    const e = await editOf(env, a, a.was || {});
+    if (e.error) return e;
+    a = e.a;
   }
   // Done means: the number in the list, as get_item shows it, to that line's id
   if (name === "done_item" && a.tick) {
@@ -120,7 +194,7 @@ export async function runCall(env, ctx, person, client, name, a) {
   }
   const [fn, path, fields] = d.web(a);
   const r = await act(env, ctx, person, client, fn, path, fields);
-  return r.ok ? { done: true, url: `${env.ORIGIN}/board/${n(a.id)}` } : { error: r.error };
+  return r.ok ? { done: true, ...(r.code === "linked-already" ? { already: "It was linked already." } : {}), url: `${env.ORIGIN}/board/${n(a.id)}` } : { error: r.error };
 }
 
 // Only the values that will run: numbers as numbers, text cut to what runs
@@ -128,9 +202,21 @@ export function clean(name, a) {
   const o = {};
   if (a.id !== undefined) o.id = n(a.id);
   if (a.into !== undefined) o.into = n(a.into);
+  if (a.number !== undefined) o.number = n(a.number);
+  if (a.rel !== undefined) o.rel = a.rel === "part" ? "part" : "fixes";
   for (const k of ["title", "body", "reason", "note", "version", "add"]) if (a[k] !== undefined) o[k] = s(a[k], maxOf(name, k));
+  // An edit's check (editOf): compared with the post, never written
+  if (name === "edit_post" && a.was) o.was = Object.fromEntries(Object.keys(WORDS).filter(k => a.was[k]).map(k => [k, s(a.was[k], 64)]));
   if (a.other !== undefined) o.other = oneLine(a.other);
   if (a.tick !== undefined) o.tick = n(a.tick);
+  if (AREAS.includes(a.area)) o.area = a.area;
+  if (typeof a.on === "boolean") o.on = a.on;
+  if (a.build !== undefined && n(a.build)) o.build = n(a.build);
+  // The commit a yes or a no is for: a full hash, or none
+  if (a.commit !== undefined) o.commit = /^[0-9a-f]{40}$/.test(String(a.commit)) ? String(a.commit) : "";
+  // The newest decision the tool was shown: what came after it was not seen
+  if (a.decision !== undefined) o.decision = n(a.decision);
+  if (a.older !== undefined) o.older = a.older === true;
   if (Array.isArray(a.needs)) o.needs = a.needs.filter(k => NEEDS[k]);
   if (a.kind !== undefined) o.kind = a.kind === "bug" ? "bug" : "idea";
   if (a.handheld !== undefined) o.handheld = handhelds().includes(a.handheld) ? a.handheld : "Every handheld";
@@ -174,23 +260,63 @@ export async function draftIt(env, person, client, name, raw, why = null) {
   // A draft runs only what its page shows: a line and a tick go in one call each
   if (name === "done_item" && a.add && a.tick !== undefined) return { error: "Add a line and tick a line in one call each." };
   if (name !== "post" && !a.id) return { error: "Give the item's number (id)." };
+  if (name === "unlink_pr" && !a.number) return { error: "Give the pull request's number." };
+  if (name === "link_pr" && !(a.number && ["fixes", "part"].includes(raw.rel))) return { error: "Give the pull request's number, and rel: fixes or part." };
+  if (name === "set_area" && !a.area) return { error: `area is one of: ${AREAS.join(", ")}.` };
+  // Where it goes: one that is New or a Draft can be accepted while this waits
+  let first = null;
+  if (name === "merge") {
+    if (!a.into) return { error: "Give the number of the item that it goes into (into)." };
+    if (a.into === a.id) return { error: "An item cannot merge into itself." };
+    const t = await env.DB.prepare("SELECT status FROM requests WHERE id = ?").bind(a.into).first();
+    if (!t) return { error: `There is no #${a.into}.` };
+    if (["new", "draft"].includes(t.status)) first = `#${a.into} is ${STATUS[t.status]}, and nothing can merge into it yet. Accept #${a.into} before this draft is approved.`;
+    else if (!STEP.link_pr.includes(t.status)) return { error: `#${a.into} is not on the board now (${STATUS[t.status] || t.status}), so nothing can merge into it.` };
+  }
+  // Which way it turns now, so the draft says it
+  if (name === "needs_design") {
+    const r = await env.DB.prepare("SELECT needs_design FROM requests WHERE id = ?").bind(a.id).first();
+    if (!r) return { error: "Not found." };
+    a.on = !r.needs_design;
+  }
   const waiting = (await env.DB.prepare("SELECT COUNT(*) AS c FROM mcp_drafts WHERE person_id = ? AND status = 'waiting'").bind(person.id).first()).c;
   if (!unlimited(person) && waiting >= MAX_WAITING) return { error: `${MAX_WAITING} drafts already wait for your OK. Approve or drop some on the Board first.` };
   const r = await env.DB.prepare("INSERT INTO mcp_drafts (person_id, client, tool, args, summary, request_id, why, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id")
     .bind(person.id, client, name, JSON.stringify(a), summary(name, a), n(a.id) || null, why ? oneLine(why) : null, now()).first();
-  return { draft: r.id, waiting: `Waiting for your OK: ${env.ORIGIN}/board/inbox/sessions`, summary: summary(name, a) };
+  return { draft: r.id, waiting: `Waiting for your OK: ${env.ORIGIN}/board/inbox/sessions`, summary: summary(name, a), ...(first ? { first } : {}) };
 }
 
 const tool = (name, d) => ({ name, title: d.title, description: d.description + (d.public === true ? " A maintainer's change waits for their OK as a draft." : ""), input: d.input,
-  scope: "write", maint: d.maint, dev: d.dev,
+  scope: "write", maint: d.maint, dev: d.dev, on: d.on,
   async run({ env, ctx, person, client, args }) {
     if (!n(args.id)) return { error: "Give the item's number (id)." };
+    if (name === "edit_post") return draftEdit(env, person, client, args);
     const long = tooLong(name, args);
     if (long) return long;
     const pub = typeof d.public === "function" ? d.public(args) : d.public;
     if (pub && person.roles.has("maint")) return draftIt(env, person, client, name, args);
     return runCall(env, ctx, person, client, name, args);
   } });
+
+// A test report's check, through the website's own buttons. Its row in the Control Room is
+// the coordinator's, and an Undo takes every bone back, so it waits for no OK
+const CHECKS = { count: "count", not_a_test: "reject", undo: "undo" };
+async function checkOf(env, ctx, person, client, id, answer) {
+  const read = () => env.DB.prepare(`SELECT r.id, r.version, r.sent_at, r.logs_ok, r.checked, r.person_id, pe.name, c.name AS checker FROM reports r
+    JOIN people pe ON pe.id = r.person_id LEFT JOIN people c ON c.id = r.checked_by WHERE r.id = ?`).bind(id).first();
+  const r = await read();
+  if (!r) return { error: `There is no test report ${id}.` };
+  if (r.person_id === person.id) return { error: `Report ${id} is this maintainer's own: another one checks it.` };
+  if (!r.sent_at) return { error: `Report ${id} is not sent yet.` };
+  if (answer === "undo" ? !r.checked : r.checked) return { error: answer === "undo" ? `Nothing changed: nobody checked report ${id}, or somebody took that back already.`
+    : `Nothing changed: ${r.checker || "a maintainer"} ${r.checked === 1 ? "counted" : "turned down"} report ${id} already. Take that back first, with answer undo.` };
+  if (r.logs_ok && r.checked !== 2) return { error: `Report ${id} needs no check: its logs name the build, so its bones count.` };
+  const path = `/board/t/${r.version}/report/${id}`;
+  const out = await act(env, ctx, person, client, (rq, e, c) => answer === "undo" ? undoCheck(rq, e, c, r.version, id) : checkReport(rq, e, c, r.version, id, answer === "count"), `${path}/${CHECKS[answer]}`);
+  if (!out.ok) return { error: out.error };
+  const is = await read();
+  return { done: true, report: id, tester: is.name, bones: bonesOf(is), ...(answer === "undo" ? {} : { undo: "check_report with answer undo" }), url: env.ORIGIN + path };
+}
 
 export const WRITES = [
   ...Object.entries(DEFS).map(([k, d]) => tool(k, d)),
@@ -212,6 +338,14 @@ export const WRITES = [
       if (args.id !== undefined && !n(args.id)) return { error: "Give the item's number (id), or none for every item." };
       return recount(env.DB, n(args.id) || null);
     } },
+  { name: "check_report", title: "Check a test report", scope: "write", maint: true,
+    description: "Maintainers: answer a tester's report that waits for a check, by its id (test_reports, inbox's reports_to_check and coordinator_rows give it). count: they ran these tests, so its bones count now. not_a_test: it is not a real test, and its bones are taken back; the tester sees that on their page. undo: take the last answer back, a person's or ZyperBot's, and the report waits again. Read its answers, its notes and its logs with test_reports first. It runs at once, with no draft, and sends the tester no message; bones that count can raise their rank, which Discord shows. A report whose logs name the build needs no check, and nobody checks their own.",
+    input: obj({ ...ID, answer: { type: "string", enum: Object.keys(CHECKS) } }, ["id", "answer"]),
+    async run({ env, ctx, person, client, args }) {
+      if (!n(args.id)) return { error: "Give the report's number (id)." };
+      if (!Object.hasOwn(CHECKS, args.answer)) return { error: `answer is one of: ${Object.keys(CHECKS).join(", ")}.` };
+      return checkOf(env, ctx, person, client, n(args.id), args.answer);
+    } },
   { name: "drop_draft", title: "Drop a draft", scope: "write", maint: true,
     description: "Maintainers: drop one of your tools' drafts that still waits for your OK (the id from drafts), so it never runs.",
     input: { type: "object", properties: { id: { type: "integer", minimum: 1 } }, required: ["id"], additionalProperties: false },
@@ -224,7 +358,7 @@ export const WRITES = [
       return { error: was ? `Draft ${id} is not waiting: ${was.status === "done" ? "it already ran" : "it was dropped"}.` : "No such draft of yours." };
     } },
   { name: "post", title: "Post a bug or idea", scope: "write",
-    description: "Post a bug or an idea to New. First call shows similar items; call again with confirm: true to post. A maintainer's post waits for their OK as a draft. A maintainer can post in someone else's name with for (their Discord or GitHub account): approved, it goes on the board as Accepted and is theirs when they sign in.",
+    description: "Post a bug or an idea to New, where anyone with its link can read its title and text at once. First call shows similar items; call again with confirm: true to post. A maintainer's post waits for their OK as a draft. A maintainer can post in someone else's name with for (their Discord or GitHub account): approved, it goes on the board as Accepted and is theirs when they sign in.",
     input: { type: "object", properties: { kind: { type: "string", enum: ["bug", "idea"] }, title: { type: "string", maxLength: TITLE_MAX }, body: { type: "string", maxLength: BODY_MAX },
       handheld: { type: "string" }, version: { type: "string", maxLength: 40 }, confirm: { type: "boolean" },
       for: { type: "object", description: "Maintainers only: post it in someone else's name, so it is theirs when they sign in.",

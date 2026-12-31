@@ -2,10 +2,12 @@
 /* src/p2share.h: Diatom's frames to p2d, and p2d's pads back. Runs the writer
  * and the reader against each other on one malloc'd block, and holds the
  * header's layout to the offsets the Python checks map it by. */
+#include <pthread.h>
 #include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 #include "../src/p2share.h"
 
@@ -182,6 +184,133 @@ static void buttons_and_players(void)
 	CHECK(p2s_players(5) == 2 && p2s_players(1000) == 2);
 }
 
+/* A reader that is slow costs the writer nothing: the game writes its frames
+ * and never looks at who reads them. Here the game writes 3000 frames, each
+ * filled with its own number, one after another with no pause, while a
+ * reader takes 2 ms over each one it reads (an encoder with a heavy frame).
+ * The writer writes every one; the reader skips to the newest each time,
+ * never goes back, and never gets a frame that is part one and part
+ * another. */
+#define SLOW_FRAMES 3000u
+#define SLOW_W 256u
+#define SLOW_H 224u
+
+static struct {
+	void *base;
+	unsigned read, torn, back;
+	int done;
+} g_slow;
+
+static void *slow_reader(void *arg)
+{
+	static uint32_t got[SLOW_W * SLOW_H];
+	uint32_t last = 0;
+
+	(void)arg;
+	for (;;) {
+		int done = __atomic_load_n(&g_slow.done, __ATOMIC_ACQUIRE);
+		unsigned w, h;
+		uint32_t frame;
+
+		if (p2s_read(g_slow.base, (uint8_t *)got, sizeof got, &w, &h, &frame)) {
+			if (frame < last) g_slow.back++;
+			if (frame != last) g_slow.read++;
+			last = frame;
+			for (unsigned i = 0; i < SLOW_W * SLOW_H; i++)
+				if (got[i] != frame) { g_slow.torn++; break; }
+		}
+		if (done) break;
+		usleep(2000);
+	}
+	return NULL;
+}
+
+static void slow_reader_costs_nothing(void)
+{
+	static uint32_t px[SLOW_W * SLOW_H];
+	p2s_head *hd;
+	pthread_t t;
+
+	g_slow.base = fresh();
+	hd = g_slow.base;
+	g_slow.read = g_slow.torn = g_slow.back = 0;
+	g_slow.done = 0;
+	CHECK(pthread_create(&t, NULL, slow_reader, NULL) == 0);
+	for (uint32_t f = 1; f <= SLOW_FRAMES; f++) {
+		for (unsigned i = 0; i < SLOW_W * SLOW_H; i++) px[i] = f;
+		p2s_write(g_slow.base, px, SLOW_W, SLOW_H, SLOW_W * 4, 1);
+	}
+	__atomic_store_n(&g_slow.done, 1, __ATOMIC_RELEASE);
+	pthread_join(t, NULL);
+	/* Every frame written, whatever the reader did */
+	CHECK(hd->frame == SLOW_FRAMES);
+	/* The reader took some, skipped most, and each one whole and newer */
+	CHECK(g_slow.read >= 1 && g_slow.read < SLOW_FRAMES);
+	CHECK(g_slow.torn == 0 && g_slow.back == 0);
+	free(g_slow.base);
+}
+
+/* The sound's ring: what Diatom writes is what p2d reads, as mono, in
+ * order, across the ring's end; a reader that is late skips to now and says
+ * so; and the writer never waits for one */
+static void sound_ring(void)
+{
+	void *b = fresh();
+	p2s_head *hd = b;
+	static int16_t in[2 * 40000], out[40000];
+	uint32_t at = 0, rate = 0;
+	bool lost = true;
+	size_t n;
+
+	hd->version = P2S_VERSION;
+	hd->magic = P2S_MAGIC;
+	CHECK(P2S_SIZE == P2S_SOUND_AT + P2S_SOUND * 2u && (P2S_SOUND & (P2S_SOUND - 1u)) == 0);
+	/* nothing written: nothing to read, no rate */
+	CHECK(p2s_sound_read(b, &at, out, 40000, &rate, &lost) == 0 && !lost);
+	/* stereo in, its two sides' mean out */
+	for (int i = 0; i < 1000; i++) { in[2 * i] = (int16_t)(i * 2); in[2 * i + 1] = (int16_t)(i * 4); }
+	p2s_sound_write(b, in, 1000, 48000);
+	n = p2s_sound_read(b, &at, out, 40000, &rate, &lost);
+	CHECK(n == 1000 && rate == 48000 && !lost && at == 1000);
+	CHECK(out[0] == 0 && out[1] == 3 && out[999] == 999 * 3);
+	CHECK(p2s_sound_read(b, &at, out, 40000, &rate, &lost) == 0);
+	/* a small buffer takes its part, and the rest the next time */
+	p2s_sound_write(b, in, 300, 48000);
+	CHECK(p2s_sound_read(b, &at, out, 100, &rate, &lost) == 100 && out[99] == 99 * 3 && at == 1100);
+	CHECK(p2s_sound_read(b, &at, out, 40000, &rate, &lost) == 200 && out[0] == 100 * 3 && at == 1300);
+	/* across the ring's end, many times round, in order */
+	for (int round = 0; round < 40; round++) {
+		for (int i = 0; i < 997; i++) in[2 * i] = in[2 * i + 1] = (int16_t)((round * 997 + i) & 0x7fff);
+		p2s_sound_write(b, in, 997, 48000);
+		n = p2s_sound_read(b, &at, out, 40000, &rate, &lost);
+		CHECK(n == 997 && !lost && out[0] == (int16_t)((round * 997) & 0x7fff) && out[996] == (int16_t)((round * 997 + 996) & 0x7fff));
+	}
+	/* a reader that stood still while the ring went round: it skips to a
+	 * little before now, says it lost its place, and goes on from there */
+	for (int i = 0; i < 30000; i++) in[2 * i] = in[2 * i + 1] = (int16_t)(i & 0x7fff);
+	p2s_sound_write(b, in, 30000, 48000);
+	n = p2s_sound_read(b, &at, out, 40000, &rate, &lost);
+	CHECK(lost && n == P2S_SOUND / 32u && at == hd->sound_at && out[n - 1] == (int16_t)(29999 & 0x7fff));
+	CHECK(p2s_sound_read(b, &at, out, 40000, &rate, &lost) == 0 && !lost);
+	/* the count goes round at 2^32 and nothing is lost by it */
+	hd->sound_at = 0xffffff00u;
+	at = 0xffffff00u;
+	for (int i = 0; i < 1000; i++) in[2 * i] = in[2 * i + 1] = (int16_t)i;
+	p2s_sound_write(b, in, 1000, 44100);
+	n = p2s_sound_read(b, &at, out, 40000, &rate, &lost);
+	CHECK(n == 1000 && !lost && rate == 44100 && out[0] == 0 && out[999] == 999 && at == 0xffffff00u + 1000u);
+	/* no rate, no frames, no data: nothing written */
+	p2s_sound_write(b, in, 10, 0);
+	p2s_sound_write(b, in, 0, 48000);
+	p2s_sound_write(b, NULL, 10, 48000);
+	CHECK(p2s_sound_read(b, &at, out, 40000, &rate, &lost) == 0);
+	/* a file that is not a game's any more gives nothing */
+	p2s_sound_write(b, in, 10, 48000);
+	hd->magic = 0;
+	CHECK(p2s_sound_read(b, &at, out, 40000, &rate, &lost) == 0);
+	free(b);
+}
+
 int main(void)
 {
 	write_then_read();
@@ -193,6 +322,8 @@ int main(void)
 	too_big_refused();
 	layout();
 	buttons_and_players();
+	slow_reader_costs_nothing();
+	sound_ring();
 	if (fails) return 1;
 	printf("p2share: ok\n");
 	return 0;

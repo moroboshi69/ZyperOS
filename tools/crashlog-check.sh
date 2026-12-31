@@ -14,7 +14,9 @@
 # battery that ran out; and a console that lost its power-off line in the RAM
 # is no reset after a clean stop (zyperos.init's shutdown.txt, let go at the
 # start after). A reset as a USB adapter's Wi-Fi came up says so in the
-# summary (wifi=usb). The boot partition is the device's, so not here. Runs with
+# summary (wifi=usb). The RK817's reason for a start: E for the reset line
+# (0x14, RESET or a dip of the power), W for the chip's watchdog (0x04). The
+# boot partition is the device's, so not here. Runs with
 # the computer's sh; the device's is busybox 1.37's ash.
 set -u
 CRASHLOG=plastron/buildroot/board/px2/rootfs-overlay/usr/sbin/crashlog
@@ -26,16 +28,21 @@ trap 'rm -rf "$T"' EXIT
 # This mount refuses, as mount does for a user on CI.
 mkdir "$T/bin"
 printf '#!/bin/sh\nexit 32\n' > "$T/bin/mount"
-chmod +x "$T/bin/mount"
+# The kernel's log, for the RK817's word where no RK817_ON gives it: each read
+# of it is counted
+printf '#!/bin/sh\necho read >> "%s"\ncat "%s" 2> /dev/null\n' "$T/log-reads" "$T/kernel-log" > "$T/bin/dmesg"
+chmod +x "$T/bin/mount" "$T/bin/dmesg"
 PATH=$T/bin:$PATH
 fails=0
 ok() { echo "  ok   $1"; }
 bad() { echo "  FAIL $1"; fails=$((fails + 1)); }
 
 run() {
+	# "ask": the RK817's word from the kernel's log, as on a handheld
+	if [ "$on_source" = ask ]; then unset RK817_ON; else export RK817_ON="$on_source"; fi
 	PSTORE=$T/pstore RCU_PANIC=$T/rcu RUN_REPORT=$T/run-report CRASH_DIR=$T/logs CRASH_KEEP=3 \
 		LASTBOOT=$T/lastboot ZYSTART=$T/card/.plastron/starting.txt CMDLINE=$T/cmdline \
-		ZYSTART_SYNC_PID=$T/sync-pid KMSG=$T/kmsg sh "$CRASHLOG" > "$T/out" 2>&1
+		ZYSTART_SYNC_PID=$T/sync-pid KMSG=$T/kmsg CRASHLOG_DONE=$T/done sh "$CRASHLOG" > "$T/out" 2>&1
 	# the marker's sync, in crashlog's background, done before the next step
 	if [ -s "$T/sync-pid" ]; then
 		while kill -0 "$(cat "$T/sync-pid")" 2> /dev/null; do sleep 0.05; done
@@ -43,10 +50,11 @@ run() {
 	fi
 }
 fresh() {
-	rm -rf "$T/pstore" "$T/logs" "$T/run-report" "$T/lastboot" "$T/card"
+	rm -rf "$T/pstore" "$T/logs" "$T/run-report" "$T/lastboot" "$T/card" "$T/log-reads"
 	mkdir -p "$T/pstore"
 	echo 0 > "$T/rcu"
 	echo 'root=/dev/mmcblk0p2 rootwait=20 zyperos.slot=a' > "$T/cmdline"
+	on_source=
 }
 MARK=$T/card/.plastron/starting.txt
 reports() { ls "$T/logs" 2> /dev/null | grep -c '^crash-.*\.txt$'; }
@@ -148,7 +156,7 @@ echo "the launcher's own crash (crashlog --launcher, src/crashrec.h)"
 fresh
 printf 'crash: SIGSEGV (code 1) at 0x10 in thread zyperos, pid 812, ZyperOS 1.1.1\ncrash: backtrace, each frame the binary and its offset (addr2line -e with this build):\n/mnt/SDCARD/ZyperOS/zyperos(+0x8a1c4)[0x5585e8a1c4]\r\n/lib/libc.so.6(+0x2773c)[0x7f9a12773c]\n' > "$T/record"
 launcher() {
-	PSTORE=$T/pstore RCU_PANIC=$T/rcu RUN_REPORT=$T/run-report CRASH_DIR=$T/logs CRASH_KEEP=3 \
+	PSTORE=$T/pstore RCU_PANIC=$T/rcu RUN_REPORT=$T/run-report CRASH_DIR=$T/logs CRASH_KEEP=3 CRASHLOG_DONE=$T/done \
 		sh "$CRASHLOG" --launcher "$T/record" > "$T/out" 2>&1
 }
 launcher
@@ -273,12 +281,83 @@ usb_reset "a reset as it comes up a second time" wifi=usb \
 usb_reset "a reset with no adapter" "" '[    9.000000] rk817: battery 87\n'
 usb_reset "the launcher's own watchdog as it comes up" "" \
 	"$UP"'[  121.000000] zyperos: watchdog: the loop has not come round for 60 s: the screen off, an emergency sync, and a restart\n'
+# Its Bluetooth says the same with lines of its own, beside Wi-Fi's
+BT='[    6.100000] bluetooth: a USB adapter comes up\n'
+bt_reset() {
+	usb_reset "$1" "$2" "$4"
+	got=$(sed -n '/^bt=/p' "$T/lastboot")
+	[ "$got" = "$3" ] && ok "$1: ${3:-no bt=}" || bad "$1: '$got', wanted '$3'"
+}
+bt_reset "Bluetooth, as it comes up" "" bt=usb "$BT"
+bt_reset "Bluetooth, up for its time" "" "" "$BT"'[   36.100000] bluetooth: a USB adapter up for 30 s\n'
+bt_reset "Bluetooth, turned off" "" "" "$BT"'[   12.000000] bluetooth: a USB adapter goes down\n'
+bt_reset "both as they come up" wifi=usb bt=usb "$UP$BT"
 fresh
 printf '<0>[    4.9] Kernel panic - not syncing: Fatal exception\n' > "$T/pstore/dmesg-ramoops-0"
 printf "[    4.451000] zyperos: first frame at 4.451 s\n$UP" > "$T/pstore/console-ramoops-0"
 run
 [ -f "$T/lastboot" ] && ! grep -q '^wifi=' "$T/lastboot" && ok "a panic as it comes up is the panic's: no wifi=" ||
 	bad "a panic as it comes up: $(cat "$T/lastboot" 2> /dev/null)"
+echo "the reset line, as the RK817 says"
+fresh
+echo 'root=/dev/mmcblk0p2 zyperos.slot=b zyreset=chip' > "$T/cmdline"
+printf '[    1.736000] zyperos: first frame at 1.736 s\n[   49.511022] usbrole: lines now\n' > "$T/pstore/console-ramoops-0"
+on_source=0x14
+run
+summary_is "RESET pressed on the home" E H 49.511022
+r=$(ls "$T/logs"/crash-*.txt 2> /dev/null | head -n 1)
+grep -q "the reset line was pulled low (0x14)" "$r" 2> /dev/null && ! grep -q "watchdog or its thermal" "$r" &&
+	ok "the report names the reset line, not the watchdog" || bad "the report: $(head -5 "$r" 2> /dev/null)"
+fresh
+echo 'root=/dev/mmcblk0p2 zyreset=chip' > "$T/cmdline"
+printf '[    2.1] zyboot: stage=L1\n[    4.901000] 8188eu: up\n' > "$T/pstore/console-ramoops-0"
+on_source=0x14
+run
+summary_is "the reset line in a start" E L1 4.901000
+fresh
+echo 'root=/dev/mmcblk0p2 zyreset=chip' > "$T/cmdline"
+printf '[    2.1] zyboot: stage=L1\n[    4.700000] wifi: a USB adapter comes up\n[    4.901000] 8188eu: up\n' > "$T/pstore/console-ramoops-0"
+on_source=0x14
+run
+summary_is "the reset line as a USB adapter's Wi-Fi comes up" E L1 4.901000
+grep -q '^wifi=usb$' "$T/lastboot" && ok "and the summary keeps the adapter: Wi-Fi off this start" || bad "no wifi=usb: $(cat "$T/lastboot")"
+fresh
+echo 'root=/dev/mmcblk0p2 zyreset=chip' > "$T/cmdline"
+printf '[    1.736000] zyperos: first frame at 1.736 s\n[  900.000000] end\n' > "$T/pstore/console-ramoops-0"
+on_source=0x04
+run
+summary_is "the chip's own watchdog, 0x04" W H 900.000000
+for on in 0x94 0x54 0x80 junk ""; do
+	fresh
+	printf '[    1.736000] zyperos: first frame at 1.736 s\n[  900.000000] end\n' > "$T/pstore/console-ramoops-0"
+	on_source=$on
+	run
+	summary_is "started by \"$on\": not the reset line's" X H 900.000000
+done
+fresh
+printf '[    1.736000] zyperos: first frame at 1.736 s\n[  900.000000] zyperos: watchdog: 64 s without the loop: an emergency sync, and a restart\n' > "$T/pstore/console-ramoops-0"
+on_source=0x14
+run
+summary_is "the launcher's watchdog said it: its own" W H 900.000000
+
+echo "the kernel's log, read for the RK817's word only when there is something to report"
+printf '[    0.9] rk817-charger rk817-charger: battery at start: 49%% from the voltage; off 0 min, on 0x14, sampled 3815 mV\n' > "$T/kernel-log"
+reads() { [ -f "$T/log-reads" ] && wc -l < "$T/log-reads" | tr -d ' ' || echo 0; }
+fresh
+on_source=ask
+run
+[ "$(reads)" = 0 ] && [ "$(reports)" = 0 ] && ok "nothing kept: not read" || bad "nothing kept: read $(reads) times, $(reports) reports"
+fresh
+printf '[  900.0] zyperos: first frame\n[  901.0] reboot: Power down\n' > "$T/pstore/console-ramoops-0"
+on_source=ask
+run
+[ "$(reads)" = 0 ] && [ "$(reports)" = 0 ] && ok "a power-off that was asked for: not read" || bad "a power-off: read $(reads) times, $(reports) reports"
+fresh
+printf '[    1.736000] zyperos: first frame at 1.736 s\n[   49.511022] end\n' > "$T/pstore/console-ramoops-0"
+on_source=ask
+run
+summary_is "RESET pressed, with no word from U-Boot" E H 49.511022
+[ "$(reads)" = 1 ] && ok "and the log read once" || bad "the log read $(reads) times"
 
 echo "the start's marker, for a reset that took the RAM"
 fresh
@@ -319,6 +398,14 @@ printf '[  10.0] zyboot: stage=L1\n[  12.0] reboot: Power down\n' > "$T/pstore/c
 run
 [ "$(reports)" = 0 ] && ok "a marker with a console that ends in a power-off: the console says" ||
 	bad "a report from the marker with the kernel's power-off kept"
+
+fresh
+run
+echo 'root=/dev/mmcblk0p2 zyreset=chip' > "$T/cmdline"
+printf 'stage=L1\n' >> "$MARK"
+on_source=0x14
+run
+summary_is_nt "a start that stopped at L1, the reset line" E L1
 
 echo "a board with no pstore: the session's marker and the PMIC's word (the Brick's)"
 SESS=$T/card/.plastron/session.txt

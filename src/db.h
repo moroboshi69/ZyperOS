@@ -38,9 +38,16 @@ typedef enum { DB_DEVICE, DB_LIBRARY } db_scope;
  * deleted database therefore comes back as a fresh one with shipped defaults
  * rather than as a failure - there is no .db in the payload to drift from
  * this code - and so does one SQLite cannot read (not a database, or damaged
- * in its header or schema), which is set aside as PATH.broken first. NULL if
- * it cannot be opened. */
+ * in its header or schema), which is set aside as PATH.broken first. On a card
+ * with no room, or one that takes no write, what is there is read all the same
+ * and a setting that can't be written is a false from its setter. NULL if it
+ * cannot be opened: what is kept elsewhere from the settings (the next start's
+ * theme, language and light) must then stay as it is, as the defaults are not
+ * the player's. */
 db *db_open(const char *path, db_scope scope);
+/* An immutable fallback reads only the main file. It cannot decide a
+ * recovery that depends on the most recent committed row. */
+bool db_sees_wal(const db *d);
 void db_close(db *d);
 
 /* A missing key is not an error: every getter takes what to say instead. That
@@ -62,11 +69,26 @@ bool db_has(db *d, const char *key);
 
 bool db_set_str(db *d, const char *key, const char *val);
 bool db_set_int(db *d, const char *key, int val);
+/* A row's mark (DB_LEFT_ROW) goes with it, in one step: a row of that name that
+ * comes later is another's */
 bool db_del(db *d, const char *key);
+/* A setting was not kept as the card has no room: true once, and then not
+ * before a setting was kept with room on the card again. `player` false, before
+ * anybody pressed anything: one of the start's own is forgotten, so the one
+ * time is left for what the player changes. Any thread's writes, asked by one. */
+bool db_full_said(bool player);
+/* Before a row's key: a rename on this device left that row there, for the
+ * others' game of that name (src/gamern.c). Of no group, so it is told to
+ * no other device */
+#define DB_LEFT_ROW "stayed."
 /* Every row this connection has written, deleted or changed since it
  * opened (sqlite3_total_changes): check-hover-sweep's proof that a list's
  * cursor wrote nothing. 0 for none. */
 long db_changes(db *d);
+/* Every page this connection has looked at since it opened, in memory or on
+ * the card: check-stats' and check-mp4keys' proof that a start's question
+ * does not go through the whole table. 0 for none. */
+long db_looks(db *d);
 
 /* Every key under a prefix, in key order, until the callback returns false.
  *
@@ -80,10 +102,24 @@ long db_changes(db *d);
  * another row, so there is nothing to preserve. */
 typedef bool (*db_each_fn)(const char *key, const char *value, void *ctx);
 void db_each_prefix(db *d, const char *prefix, db_each_fn fn, void *ctx);
-/* Every key matching SQLite's GLOB `glob` (case kept; *, ? and [...] its
- * wildcards), in key order, as db_each_prefix: for a walk no prefix names,
- * a setting keyed by a shelf's tag whatever came before it */
-void db_each_glob(db *d, const char *glob, db_each_fn fn, void *ctx);
+/* Every key under a prefix, the last one first, without the values: from the
+ * primary key's index alone, for a walk that wants the newest and stops. */
+void db_each_key_down(db *d, const char *prefix, bool (*fn)(const char *key, void *ctx), void *ctx);
+/* Every key whose second part begins with `second`, whatever the first is
+ * (a setting keyed by a shelf's tag: sort.MUSE, fav.MUSE<tab><file>), in key
+ * order, as db_each_prefix. The second part begins after the key's first
+ * dot. It steps from one first part to the next, a dozen on a card, and
+ * reads none of the rows between: a start asks this of both databases. */
+void db_each_second(db *d, const char *second, db_each_fn fn, void *ctx);
+/* Every play session whose value ends in a tab and "open" (stats.h), in key
+ * order, as db_each_prefix: from an index of those alone. */
+void db_each_open_session(db *d, db_each_fn fn, void *ctx);
+/* Whether any key matches SQLite's GLOB `glob` (case kept; *, ? and [...] its
+ * wildcards): the keys alone are read, never a value */
+bool db_any_glob(db *d, const char *glob);
+/* Whether the settings are in memory still, as a start has them until its
+ * first write: a question of all the keys costs no read of the card then */
+bool db_in_memory(const db *d);
 
 /* --- what a scrape knows about one game -----------------------------------
  * A TABLE, not more settings rows. The settings namespace above is key/value
@@ -200,11 +236,53 @@ bool db_game_title_fill(db *d, const char *folder, const char *file, const char 
 /* A setting's key changed, its value kept, over any setting `to` was. True
  * when there was one. */
 bool db_key_move(db *d, const char *from, const char *to);
+/* The same with `from` left as it is: `to` has its value too */
+bool db_key_copy(db *d, const char *from, const char *to);
 /* Many writes as one transaction, for an import of a few thousand rows: one
  * commit where there would be one each. False when it could not begin, and
  * then each write commits on its own, as without it. */
 bool db_begin(db *d);
 bool db_commit(db *d);
+/* End our own failed transaction, including one SQLite rolled back itself. */
+bool db_rollback(db *d);
+/* The same, and on the card before db_commit_kept is back: for the few rows
+ * that a file's place depends on; `ok` false, or a card that does not take
+ * them, and none of them is. An fsync, so never for a setting. False
+ * while another thread has a transaction open: db_commit_kept is then not to
+ * be called, which would end that one. */
+bool db_begin_kept(db *d);
+bool db_commit_kept(db *d, bool ok);
+/* After a secret was taken out or replaced: what the file's journal still has
+ * of it goes from the card too (the settings' own pages are overwritten as a
+ * value leaves them). Costs a write; nothing goes wrong where it cannot. */
+void db_wipe_old(db *d);
+
+/* The launch paths `folder`'s rows name: details, the player's names and
+ * ScreenScraper's misses */
+void db_game_files(db *d, const char *folder, void (*fn)(const char *file, void *ctx), void *ctx);
+/* A game's row, the player's name for it and ScreenScraper's miss following
+ * its launch path to `to` in `to_folder` when it moved: the file keeps its
+ * name, so what is shown stays */
+void db_game_relocate(db *d, const char *folder, const char *from, const char *to_folder,
+                      const char *to);
+/* The same three back to `to_folder` under the name they have, where a row
+ * written since stays: none is left in `folder` */
+void db_game_return(db *d, const char *folder, const char *file, const char *to_folder);
+
+/* Settings rows set aside for `why` (a moved game that cannot be found,
+ * gamern_ask.h): kept, under "aside.<its key>", which no reader's prefix
+ * reaches. No list, shelf, sync file or export is told of them */
+bool db_aside(db *d, const char *why, const char *key);
+/* ...a row that is set aside from the start */
+bool db_aside_put(db *d, const char *why, const char *key);
+/* Whether `key` is set aside, for anything */
+bool db_aside_has(db *d, const char *key);
+/* Every key set aside for `why`, with its value; `fn` may write */
+void db_aside_each(db *d, const char *why, void (*fn)(const char *key, const char *value, void *ctx),
+                   void *ctx);
+/* One of them back, as `to`; a row already there stays and this one goes.
+ * NULL: dropped */
+bool db_aside_back(db *d, const char *why, const char *key, const char *to);
 
 /* Inspectable without being editable. Nothing on the device can read a
  * database - there is no sqlite3 binary - and losing the ability to SEE what a
@@ -223,9 +301,28 @@ const db_default *db_defaults(db_scope scope, size_t *count);
  * SDL-free and the check can link it without a window. */
 bool db_init(const char *device_path, const char *library_path,
              const char *boot_env_path);
+/* The same, the card's database opened on a thread of its own beside the
+ * handheld's: `begin` starts it (NULL: opened here), `join` waits for it. */
+bool db_init_beside(const char *device_path, const char *library_path, const char *boot_env_path,
+                    void *(*begin)(int (*fn)(void *), void *ctx), void (*join)(void *thread));
+/* The settings read whole at the open answer until the first write; from here
+ * on the table alone does. Once the start is over: another program (a port's
+ * helper, tools/pkset.c) may write them too. */
+void db_kept_end(void);
+size_t db_first_rows(char *out, size_t cap);
+bool db_first_begin(const char *rows, size_t n);
+/* How many keys were asked for that START_KEYS lacks: the picture then shows a
+ * default in place of the player's choice. Each is said in the log once */
+int db_first_end(void);
 void db_shutdown(void);
 db  *db_dev(void);      /* per handheld  */
 db  *db_lib(void);      /* per card      */
+/* Keep only the device database open. A follower must not create a
+ * library or hold a stale handle while the port menu changes the card. */
+bool db_init_follower(const char *device_path, const char *library_path);
+/* Walk the current library table, including committed WAL changes. False
+ * if unavailable, incomplete, or the callback stops before the end. */
+bool db_library_prefix_current(const char *prefix, db_each_fn fn, void *ctx);
 
 /* The pages `d` has read so far, from SQLite's cache or from the card
  * (sqlite3_db_status's cache hits and misses): what a screen's frames cost

@@ -52,6 +52,20 @@ typedef struct {
 	 * screen) at `op`, clear of the TOUR_GLYPH_IN at its foot the step's
 	 * glyph stands in. NULL draws the stage empty. */
 	void (*sticks)(void *ctx, SDL_Renderer *r, float x, float y, float w, float h, float op, uint32_t now);
+	/* Record a Game's pill, the recording's own (src/recpill.h), `ms` into
+	 * it, its top right corner at (right, y) on the screen, `k` of its size,
+	 * at `op`. NULL draws none. */
+	void (*record)(void *ctx, SDL_Renderer *r, float right, float y, float k, unsigned ms, float op);
+	/* The screensaver step's picture of choice `i` (src/saver_pick.h) on the
+	 * small screen `screen`. NULL draws them as empty frames. */
+	void (*saver)(SDL_Renderer *r, int i, const SDL_Rect *screen);
+	/* The Quick Settings step's sheet in `stage`, `down` of the way
+	 * (quick_scene). NULL draws none. */
+	void (*sheet)(void *ctx, SDL_Rect stage, float down);
+	/* That step's demo (src/tour.h): the screensaver as it runs, the whole
+	 * screen in a texture, drawn before this is called. NULL, or none yet,
+	 * draws the dark it starts from. */
+	SDL_Texture *(*demo)(void);
 } tour_hooks;
 
 /* The whole screen for `t` at `now`: the welcome, a step, or the finish.
@@ -64,13 +78,26 @@ void tour_draw(SDL_Renderer *r, const tour *t, uint32_t now, const tour_hooks *h
  * shelf. */
 void tour_message(SDL_Renderer *r, const char *s, float op);
 
+/* A choice shown because the focus rests on it (src/restdemo.h), in the
+ * tutorial's screensaver step and in Screensaver Shows' list in MENU
+ * (src/saver_choice.c), on the screen's canvas. The ring round the small
+ * picture `b`, `o` outside it, and the line filling it (0 to 1); `rest` is
+ * the ring's opacity with no line, 1 where it is the focus's own: */
+void tour_demo_ring(SDL_Renderer *r, const SDL_FRect *b, float rad, float o, float rest, float line);
+/* and the picture `tex` grown out of `b` by `k` (0 to 1) over everything
+ * drawn before it, which goes under the scrim or, `bare`, to the ground, its
+ * keys under it with `keys` once it is there: */
+void tour_demo_draw(SDL_Renderer *r, const SDL_FRect *b, float b_rad, float k, SDL_Texture *tex, bool bare,
+                    bool keys);
+
 /* What the drawing made for itself - the details panel and the stand-in bar
  * - goes, before its renderer does. Made again the next time it is drawn. */
 void tour_draw_free(void);
 
-/* How START's hint "(START) skip" is drawn: the launcher's button hints
- * (keyhints.h), its width and a draw from x with the row's middle at cy */
+/* How the foot's hints ("(A) Choose", "(START) Skip") are drawn: the
+ * launcher's button hints (keyhints.h), a hint's width and a draw from x with
+ * the row's middle at cy, at `alpha` of 255 */
 void tour_hint_draw_set(int (*width)(const char *key, const char *label),
-                        void (*draw)(SDL_Renderer *r, const char *key, const char *label, int x, int cy));
+                        void (*draw)(SDL_Renderer *r, const char *key, const char *label, int x, int cy, int alpha));
 
 #endif

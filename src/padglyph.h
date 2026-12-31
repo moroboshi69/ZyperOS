@@ -32,16 +32,21 @@
 #define PAD_RIGHT    "\xE2\x86\x92"   /* U+2192 */
 #define PAD_DOWN     "\xE2\x86\x93"   /* U+2193 */
 
+/* And the note a subtitle puts at both ends of what is sung (U+266A, and
+ * U+266B, drawn the same), which no face here has either */
+#define PAD_NOTE     "\xE2\x99\xAA"   /* U+266A */
+
 /* The shape at the start of `p`: 0 cross, 1 circle, 2 triangle, 3 square
- * (first byte 0xEE), 4 left, 5 up, 6 right, 7 down (first byte 0xE2), or -1
- * for none. Three bytes each. */
-#define PAD_GLYPHS 8
+ * (first byte 0xEE), 4 left, 5 up, 6 right, 7 down, 8 a note (first byte
+ * 0xE2), or -1 for none. Three bytes each. */
+#define PAD_GLYPHS 9
 static inline int pad_glyph_at(const char *p)
 {
 	const unsigned char *u = (const unsigned char *)p;
 
 	if (u[0] == 0xEE && u[1] == 0x80 && u[2] >= 0x80 && u[2] <= 0x83) return u[2] - 0x80;
 	if (u[0] == 0xE2 && u[1] == 0x86 && u[2] >= 0x90 && u[2] <= 0x93) return 4 + (u[2] - 0x90);
+	if (u[0] == 0xE2 && u[1] == 0x99 && (u[2] == 0xAA || u[2] == 0xAB)) return 8;
 	return -1;
 }
 

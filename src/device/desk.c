@@ -3,12 +3,17 @@
 #include "desk.h"
 #include "inmodel.h"   /* the buttons' words */
 
+#include "../covertile.h"  /* cover_tile_made: `state`'s tiles */
 #include "../device.h"
 #include "../db.h"         /* db_reads: `stats`' lib_reads */
+#include "../startearly.h"
 #include "../texload.h"    /* texload_idle: `state`'s art */
+#include "../ui.h"         /* ui_fit_afresh */
+#include "../kbtype.h"     /* `type`: its text, kept for the on-screen keyboard */
 #include "deskface.h"
 #include "keymap.h"
 #include "profile.h"
+#include "private.h"
 
 #include <SDL_image.h>
 #include <SDL_ttf.h>
@@ -17,6 +22,7 @@
 #endif
 
 #include "../../diatom/include/diatom_deskfb.h"
+#include "../textadd.h"
 
 #include <errno.h>
 #include <fcntl.h>
@@ -32,6 +38,10 @@
 #include <time.h>
 #include <unistd.h>
 
+/* ui.h's: a screen cleared is a new frame to the host's check. What desk mode
+ * clears is the window */
+#undef SDL_RenderClear
+
 static SDL_Window   *g_win;
 static SDL_Renderer *g_ren;
 static SDL_Texture  *g_screen;      /* ZyperOS's 1024x768 */
@@ -40,6 +50,8 @@ static int           g_pw, g_ph;    /* the panel, landscape */
 static float         g_zoom;        /* window points a panel pixel (0 until set) */
 static bool          g_face = true; /* the handheld drawn around the screen */
 static bool          g_help;
+static void        (*g_quick)(void);  /* `quick` and `lock` (desk_asks) */
+static bool        (*g_lock)(void);
 static double        g_hz = 60;
 
 /* The buttons held by desk mode's own ways in (keys, mouse, controller,
@@ -59,6 +71,12 @@ static int            g_npower;
 
 /* ---- what this run is ---------------------------------------------------- */
 
+void desk_asks(void (*quick)(void), bool (*lock)(void))
+{
+	g_quick = quick;
+	g_lock = lock;
+}
+
 bool desk_on(void)
 {
 	static int on = -1;
@@ -72,6 +90,19 @@ bool desk_on(void)
 		if (getenv("ZYPEROS_DESK_FORCE")) on = 1;
 	}
 	return on;
+}
+
+/* A walk can present a display change without a DRM device. The same
+ * platform hook is used by the screen that owns the handover. */
+bool plat_display_changed(void)
+{
+	const char *path = getenv("ZYPEROS_DESK_DISPLAY_CHANGE");
+	struct stat st;
+
+	if (!desk_on() || !path || !*path || stat(path, &st) != 0) return false;
+	/* An empty file is a TV that went, anything in it one that came, which
+	 * waits for files on their way as on the RG35XX SP */
+	return st.st_size == 0 || !plat_display_waits();
 }
 
 SDL_Texture *desk_screen(void) { return desk_on() ? g_screen : NULL; }
@@ -304,6 +335,24 @@ static char g_wshot[512];
 static int  g_wshot_fd = -1;
 static void reply(int fd, const char *fmt, ...);
 
+/* tools/desk's `type`: its text, while the on-screen keyboard is open
+ * (desk_text), until src/keyboard.c takes it (src/kbtype.h) */
+static bool g_text_on;
+static char g_typed[256];
+static int g_typed_n;
+
+void desk_text(bool on)
+{
+	g_text_on = on;
+	g_typed_n = 0;
+	kbtype_wipe(g_typed, sizeof g_typed);
+}
+
+int desk_text_take(char *out, int cap)
+{
+	return kbtype_take(g_typed, &g_typed_n, out, cap);
+}
+
 static void window_shot(SDL_Renderer *r)
 {
 	int w = 0, h = 0;
@@ -380,6 +429,7 @@ static void compose(SDL_Renderer *r, bool launcher)
 	SDL_RenderPresent(r);
 	g_dirty = false;
 	g_last_present = SDL_GetPerformanceCounter();
+	if (launcher && start_early_on()) start_early_mark("display-taken");
 	if (launcher) {
 		double t = now_ms();
 
@@ -423,6 +473,7 @@ bool desk_video_init(SDL_Window **win, SDL_Renderer **ren)
 
 	float want = 0;
 
+	cover_tile_watch();
 	g_pw = p->screen.turn % 180 ? p->screen.panel_h : p->screen.panel_w;
 	g_ph = p->screen.turn % 180 ? p->screen.panel_w : p->screen.panel_h;
 	/* The zoom asked for: the display's pixels a panel pixel */
@@ -887,6 +938,15 @@ static int g_listen = -1;
 #define DESK_NOSIGPIPE 0     /* SO_NOSIGPIPE instead, at accept (ctl_thread) */
 #endif
 
+/* The line's end is what the client waits for. A program that another thread
+ * started meanwhile (a request's curl) can have a copy of `fd`, and close()
+ * alone ends nothing until that program goes too. */
+static void hang_up(int fd)
+{
+	shutdown(fd, SHUT_RDWR);
+	close(fd);
+}
+
 static void reply(int fd, const char *fmt, ...)
 {
 	char buf[4096];
@@ -900,7 +960,7 @@ static void reply(int fd, const char *fmt, ...)
 	if (n > (int)sizeof buf - 2) n = (int)sizeof buf - 2;
 	buf[n++] = '\n';
 	if (send(fd, buf, (size_t)n, DESK_NOSIGPIPE) < 0) { /* the client went */ }
-	close(fd);
+	hang_up(fd);
 }
 
 static void *ctl_thread(void *arg)
@@ -937,7 +997,7 @@ static void *ctl_thread(void *arg)
 		e.user.data2 = (void *)(intptr_t)fd;
 		if (!e.user.data1 || SDL_PushEvent(&e) != 1) {
 			free(e.user.data1);
-			close(fd);
+			hang_up(fd);
 		}
 	}
 }
@@ -987,9 +1047,12 @@ static const char *btn_name(int b) { return in_info_of((in_button)b) ? in_info_o
 static Uint32 chord(const char *s)
 {
 	char buf[128], *tok, *save = NULL;
+	const size_t n = strlen(s);
 	Uint32 m = 0;
 
-	snprintf(buf, sizeof buf, "%s", s);
+	/* Longer than every button joined: cut short it could be another chord */
+	if (n >= sizeof buf) return 0;
+	memcpy(buf, s, n + 1);
 	for (tok = strtok_r(buf, "+", &save); tok; tok = strtok_r(NULL, "+", &save)) {
 		int b;
 		for (b = 0; b < IN_COUNT; b++)
@@ -1028,7 +1091,13 @@ void desk_note_colors(const screen_colors *c, bool keep)
 /* The backlight: lit, as a launcher starts, until it is put out */
 static bool g_lit = true, g_dim;
 
-void desk_note_backlight(bool on) { g_lit = on; }
+/* Said as it changes too: a launcher that ended cannot be asked how it left
+ * the light (tools/menukeys-check.py) */
+void desk_note_backlight(bool on)
+{
+	if (on != g_lit) fprintf(stderr, "desk: backlight %s\n", on ? "on" : "off");
+	g_lit = on;
+}
 void desk_note_dim(bool dim) { g_dim = dim; }
 
 /* The memory's clock: full, as a launcher starts, until a still screen
@@ -1038,10 +1107,24 @@ static bool g_ram_slow, g_ram_slow_pressed;
 
 void desk_note_ram(bool slow) { g_ram_slow = slow; }
 
+/* MP4's looks on the card for a cover, so far */
+static unsigned g_cover_looks;
+
+void desk_note_cover_looks(unsigned n) { g_cover_looks = n; }
+
 /* Zyper's song pop-up, up or not, as the shelf last drew it */
 static bool g_songpop_up;
 
 void desk_note_songpop(bool up) { g_songpop_up = up; }
+
+static bool g_message_up;
+static unsigned g_messages;
+
+void desk_note_message(bool up)
+{
+	if (up && !g_message_up) g_messages++;
+	g_message_up = up;
+}
 
 static void json_copy(char *out, size_t cap, const char *in);
 
@@ -1114,7 +1197,7 @@ static void held_json(char *out, size_t cap)
 	out[0] = '\0';
 	for (int b = 0; b < IN_COUNT; b++)
 		if ((g_held >> b & 1) && btn_name(b))
-			used += (size_t)snprintf(out + used, used < cap ? cap - used : 0, "%s\"%s\"", used ? "," : "", btn_name(b));
+			text_addf(out, cap, &used, "%s\"%s\"", used ? "," : "", btn_name(b));
 }
 
 static char g_focus_screen[96] = "", g_focus_name[96] = "";
@@ -1142,18 +1225,22 @@ static void json_copy(char *out, size_t cap, const char *in)
 static int g_trail[TRAIL_MAX], g_ntrail;
 static bool g_trail_lost;
 
+static unsigned g_media_reads;
+
+void desk_media_read(void) { g_media_reads++; }
+
 void desk_note_focus(const char *screen, int cursor, const char *name)
 {
 	char was[sizeof g_focus_screen];
 
 	snprintf(was, sizeof was, "%s", g_focus_screen);
-	json_copy(g_focus_screen, sizeof g_focus_screen, screen);
+	json_copy(g_focus_screen, sizeof g_focus_screen, private_plain(screen));
 	if (cursor != g_focus_cursor || strcmp(was, g_focus_screen)) {
 		if (g_ntrail < TRAIL_MAX) g_trail[g_ntrail++] = cursor;
 		else g_trail_lost = true;
 	}
 	g_focus_cursor = cursor;
-	json_copy(g_focus_name, sizeof g_focus_name, name);
+	json_copy(g_focus_name, sizeof g_focus_name, private_plain(name));
 }
 
 /* `state`'s trail, emptied as it is said */
@@ -1163,7 +1250,7 @@ static void trail_json(char *out, size_t cap)
 
 	out[0] = '\0';
 	for (int i = 0; i < g_ntrail; i++)
-		used += (size_t)snprintf(out + used, used < cap ? cap - used : 0, "%s%d", i ? "," : "", g_trail[i]);
+		text_addf(out, cap, &used, "%s%d", i ? "," : "", g_trail[i]);
 	g_ntrail = 0;
 }
 
@@ -1207,14 +1294,18 @@ static void ctl_event(const SDL_Event *e, in_state *st)
 		 * songpop first: until then the screen still changes by itself;
 		 * every: the time to Up's and to Down's next repeat at their last
 		 * one (src/keyrepeat.h: a list's sooner the longer it is held,
-		 * the one pace's REPEAT_RATE_MS), 0 from a press to its first */
+		 * the one pace's REPEAT_RATE_MS), 0 from a press to its first;
+		 * tiles: a list's covers scaled on the frame, and by the art
+		 * workers (src/covertile.h);
+		 * message, messages: a message that goes by itself is up, and how
+		 * many came since the start (desk_note_message) */
 		reply(fd, "{\"ok\":true,\"device\":\"%s\",\"panel\":[%d,%d],\"zoom\":%.2f,\"frame\":%s,"
 		          "\"hz\":%.0f,\"fps\":%.0f,\"held\":[%s],\"screen\":\"%s\",\"cursor\":%d,\"focus\":\"%s\","
 		          "\"colors\":%s,\"game\":%s,\"lit\":%s,\"dim\":%s,\"trail\":[%s],\"trail_lost\":%s,"
 		          "\"art\":%s,\"songpop\":%s,\"ram_slow\":%s,\"ram_slow_pressed\":%s,"
 		          "\"libpop\":{\"up\":%s,\"ms\":%u,\"head\":\"%s\",\"body\":\"%s\"},"
 		          "\"arrivals\":%u,\"came\":\"%s\",\"stick_gains\":%s,\"osd\":[%d,%d],\"osd_done\":%s,"
-		          "\"every\":[%u,%u]}",
+		          "\"every\":[%u,%u],\"tiles\":[%u,%u],\"cover_looks\":%u,\"text_work\":%u,\"message\":%s,\"messages\":%u}",
 		      plat_profile()->id, g_pw, g_ph, g_zoom * g_ratio, face_on() ? "true" : "false", g_hz,
 		      fps_last_second(), held, g_focus_screen, g_focus_cursor, g_focus_name, colors,
 		      g_game ? "true" : "false", g_lit ? "true" : "false", g_dim ? "true" : "false", trail,
@@ -1222,7 +1313,21 @@ static void ctl_event(const SDL_Event *e, in_state *st)
 		      g_ram_slow ? "true" : "false", g_ram_slow_pressed ? "true" : "false",
 		      g_libpop_up ? "true" : "false", g_libpop_ms, g_libpop_head, g_libpop_body, g_arrivals, g_came,
 		      gains, osd_kind, osd_level, plat_osd_is_done() ? "true" : "false",
-		      (unsigned)st->repeat_every[IN_UP], (unsigned)st->repeat_every[IN_DOWN]);
+		      (unsigned)st->repeat_every[IN_UP], (unsigned)st->repeat_every[IN_DOWN],
+		      cover_tile_made(true), cover_tile_made(false), g_cover_looks, ui_text_work(),
+		      g_message_up ? "true" : "false", g_messages);
+	} else if (!strcmp(verb, "type")) {
+		/* The rest of the line as typed on a keyboard, spaces and all */
+		const char *text = line + strlen(verb);
+
+		if (*text == ' ') text++;
+		if (!g_text_on) {
+			reply(fd, "{\"ok\":false,\"error\":\"no on-screen keyboard is open\"}");
+		} else {
+			int n = kbtype_add(g_typed, (int)sizeof g_typed, &g_typed_n, text);
+
+			reply(fd, "{\"ok\":true,\"typed\":%d}", n);
+		}
 	} else if (!strcmp(verb, "press") || !strcmp(verb, "release") || !strcmp(verb, "tap") ||
 	           !strcmp(verb, "latency")) {
 		Uint32 m = chord(a1);
@@ -1264,10 +1369,11 @@ static void ctl_event(const SDL_Event *e, in_state *st)
 		size_t used = 0;
 		unsigned n = g_nlat < 16 ? g_nlat : 16;
 		for (unsigned i = 0; i < n; i++)
-			used += (size_t)snprintf(lat + used, sizeof lat - used, "%s%.1f", i ? "," : "",
-			                         g_lat[(g_nlat - n + i) % 16]);
-		reply(fd, "{\"ok\":true,\"fps\":%.0f,\"frames\":%u,\"press_to_present_ms\":[%s],\"lib_reads\":%ld}",
-		      fps_last_second(), g_presents, lat, db_reads(db_lib()));
+			text_addf(lat, sizeof lat, &used, "%s%.1f", i ? "," : "",
+			          g_lat[(g_nlat - n + i) % 16]);
+		reply(fd, "{\"ok\":true,\"fps\":%.0f,\"frames\":%u,\"press_to_present_ms\":[%s],\"lib_reads\":%ld,"
+		          "\"media_reads\":%u}",
+		      fps_last_second(), g_presents, lat, db_reads(db_lib()), g_media_reads);
 	} else if (!strcmp(verb, "zoom") && atof(a1) > 0) {
 		zoom_to((float)atof(a1));
 		reply(fd, "{\"ok\":true,\"zoom\":%.2f}", g_zoom * g_ratio);
@@ -1293,11 +1399,31 @@ static void ctl_event(const SDL_Event *e, in_state *st)
 		ok = ok && stick_put(st, i, 0, x) && stick_put(st, i, 1, y);
 		g_dirty = true;
 		reply(fd, ok ? "{\"ok\":true}" : "{\"ok\":false,\"error\":\"stick l|r X Y (-1800..1800), on a handheld with that stick\"}");
+	} else if (!strcmp(verb, "afresh")) {
+		/* Drawn again, so what is on the screen now is said too */
+		ui_fit_afresh();
+		g_dirty = true;
+		reply(fd, "{\"ok\":true}");
 	} else if (!strcmp(verb, "power-clock") && (*a1 == '0' || *a1 == '1')) {
 		/* POWER's hold stands still at 0 and goes on at 1 (plat_power_clock) */
 		plat_power_clock(*a1 == '1');
 		g_dirty = true;
 		reply(fd, "{\"ok\":true}");
+	} else if (!strcmp(verb, "menu-clock") && (*a1 == '0' || *a1 == '1')) {
+		/* SELECT's hold as MENU, and MENU+START's, likewise (plat_menu_clock) */
+		plat_menu_clock(*a1 == '1');
+		g_dirty = true;
+		reply(fd, "{\"ok\":true}");
+	} else if (!strcmp(verb, "quick")) {
+		/* Quick Settings over the home at its next pass (quick_ask) */
+		if (g_quick) g_quick();
+		g_dirty = true;
+		reply(fd, g_quick ? "{\"ok\":true}" : "{\"ok\":false,\"error\":\"not in this program\"}");
+	} else if (!strcmp(verb, "lock")) {
+		/* As a tile locks (mk_lock_now), with no chord held */
+		reply(fd, g_lock && g_lock() ? "{\"ok\":true}"
+		                        : "{\"ok\":false,\"error\":\"locked already, or in the tutorial\"}");
+		g_dirty = true;
 	} else if (!strcmp(verb, "quit")) {
 		SDL_Event q;
 		SDL_zero(q);
@@ -1305,9 +1431,9 @@ static void ctl_event(const SDL_Event *e, in_state *st)
 		SDL_PushEvent(&q);
 		reply(fd, "{\"ok\":true}");
 	} else {
-		reply(fd, "{\"ok\":false,\"error\":\"state | press|release|tap BUTTON[+BUTTON] [MS] | latency BUTTON | "
+		reply(fd, "{\"ok\":false,\"error\":\"state | press|release|tap BUTTON[+BUTTON] [MS] | menu-clock 0|1 | latency BUTTON | "
 		          "shot FILE.png [window] | wait-frames N | stats | zoom N | frame 0|1 | hints [0|1] | help [0|1] | "
-		          "stick l|r X Y | power-clock 0|1 | quit\"}");
+		          "stick l|r X Y | afresh | power-clock 0|1 | lock | quick | quit\"}");
 	}
 	free(line);
 }

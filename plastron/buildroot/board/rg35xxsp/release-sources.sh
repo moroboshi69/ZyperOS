@@ -20,12 +20,12 @@ mkdir -p "$BOOT/plastron"
 # against its pinned sum either way
 BL_DL=/work/rg35xxsp-boot/dl
 mkdir -p "$BL_DL"
+. /src/scripts/fetch.sh
 for f in "tf-a-$TFA_COMMIT.tar.gz https://github.com/ARM-software/arm-trusted-firmware/archive/$TFA_COMMIT.tar.gz $TFA_SHA256" \
 	"u-boot-$UBOOT_COMMIT.tar.gz https://github.com/u-boot/u-boot/archive/$UBOOT_COMMIT.tar.gz $UBOOT_SHA256"; do
 	set -- $f
 	if [ ! -f "$BL_DL/$1" ]; then
-		wget -q -O "$BL_DL/$1.part" "$2"
-		mv "$BL_DL/$1.part" "$BL_DL/$1"
+		plastron_fetch release "$BL_DL/$1" "$2"
 	fi
 	echo "$3  $BL_DL/$1" | sha256sum -c - >/dev/null || {
 		echo "release: $BL_DL/$1 is not $2 (sha256 $3)" >&2

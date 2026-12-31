@@ -14,8 +14,9 @@
 # DESTDIR/panels/anbernic,rg35xx-sp-v2-panel.panel. Downloads are cached in
 # PANEL_CACHE (default ${TMPDIR:-/tmp}/plastron/rg35xxsp-panels/dl), and every
 # use, cached or fresh, is checked: a file that is not the bytes pinned below
-# stops the build with the expected and actual hashes printed. Nothing is
-# retried or accepted because it was there already.
+# stops the build with the expected and actual hashes printed. A server that
+# refuses is asked again (fetch.sh); a wrong file is not, nor is one accepted
+# because it was there already.
 set -eu
 LC_ALL=C
 export LC_ALL
@@ -27,6 +28,7 @@ CACHE=${PANEL_CACHE:-${TMPDIR:-/tmp}/plastron/rg35xxsp-panels/dl}
 [ $# = 1 ] && [ -n "$1" ] || { echo "usage: $0 DESTDIR" >&2; exit 2; }
 DESTDIR=$1
 
+. "$(dirname "$0")/fetch.sh"
 mkdir -p "$CACHE" "$DESTDIR/panels"
 
 # $1 the file's name in ROCKNIX's folder, $2 its pinned sha256. A download that
@@ -35,8 +37,7 @@ mkdir -p "$CACHE" "$DESTDIR/panels"
 fetch() {
 	_dl=$CACHE/$1
 	if [ ! -f "$_dl" ]; then
-		wget -q -O "$_dl.part" "$PANELS/$1"
-		mv "$_dl.part" "$_dl"
+		plastron_fetch fetch-rg35xxsp-panels "$_dl" "$PANELS/$1"
 	fi
 	_actual=$(sha256sum "$_dl" | cut -d' ' -f1)
 	if [ "$_actual" != "$2" ]; then

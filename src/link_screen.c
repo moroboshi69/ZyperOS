@@ -4,9 +4,11 @@
 
 #include "aout_route.h"
 #include "app.h"
+#include "cablelink.h"
 #include "card2_shelf.h"
 #include "ctl_channel.h"
 #include "platform.h"
+#include "posename.h"
 #include "fileio.h"
 #include "hotspot.h"
 #include "ingame_screen.h"
@@ -14,12 +16,11 @@
 #include "levels.h"
 #include "linknet.h"
 #include "linkpanel.h"
+#include "ownnet.h"
 #include "panel.h"
 #include "uisound.h"
 #include "wifi.h"
-#include "db.h"
 #include "usbpeer.h"
-#include "usblink.h"
 #include "zyperdraw.h"
 #ifdef ZYPEROS_DESK
 #include "device/desk.h"
@@ -229,6 +230,7 @@ static link_side cable_side(void)
 	static link_side was;
 	static char said[96];
 	unsigned now = plat_now_ms();
+	cable_look look;
 	usb_power p;
 	usb_peer peer;
 	bool known;
@@ -237,8 +239,10 @@ static link_side cable_side(void)
 	if (desk_cable()) return LINK_SIDE_GIVES;
 	if (at && now - at < 200u) return was;
 	at = now ? now : 1;
-	known = plat_usb_power(&p) && p.known;
-	peer = plat_usb_peer();
+	cablelink_look(&look);
+	p = look.power;
+	peer = look.peer;
+	known = look.known;
 	was = link_cable_side(known && p.plug && p.ask, known && p.host, peer == USB_PEER_COMPUTER);
 	if (known)
 		snprintf(line, sizeof line, "plug %u ask=%d host=%d pin=%d vbus=%d computer=%d, the PHY's %s", p.plug,
@@ -304,7 +308,7 @@ static void view_shot(link_view *v)
 	memset(v, 0, sizeof *v);
 	v->medium = LINK_WIFI;
 	v->self = self;
-	v->code = "4821";
+	v->code = pose_code("4821");
 	v->peer = v->joining = hosts[0];
 	switch (g_shot_link_kind) {
 	case LINK_SHOT_STARTING: v->st = LINK_HOST_STARTING; break;
@@ -408,11 +412,11 @@ static int tiles_rows(const link_view *v, menu_row *rows, link_bufs *b)
 }
 
 /* The panel's rows (PANEL_LINK, link_panel reads them back): the large
- * line, three lines under it, the dots (any label for on), the host's code
+ * line, LINKPANEL_LINES under it, the dots (any label for on), the host's code
  * (NULL for none), the hosts, and the legend last */
 static int panel_rows(const link_view *v, menu_row *rows, link_bufs *b)
 {
-	const char *lines[3] = { NULL, NULL, NULL }, *code = NULL;
+	const char *lines[LINKPANEL_LINES] = { NULL }, *code = NULL;
 	bool dots = false;
 	int n = 0, i;
 
@@ -470,7 +474,7 @@ static int panel_rows(const link_view *v, menu_row *rows, link_bufs *b)
 		keyhints_pack(hh, 2, b->legend, sizeof b->legend);
 	}
 	rows[n++] = (menu_row){ b->big, NULL, false };
-	for (i = 0; i < 3; i++) rows[n++] = (menu_row){ lines[i], NULL, false };
+	for (i = 0; i < LINKPANEL_LINES; i++) rows[n++] = (menu_row){ lines[i], NULL, false };
 	rows[n++] = (menu_row){ dots ? "..." : NULL, NULL, false };
 	rows[n++] = (menu_row){ code, NULL, false };
 	for (i = 0; i < v->nhosts && v->st == LINK_JOIN_LOOKING && !v->stopping; i++)
@@ -487,18 +491,15 @@ void link_panel(app *a, const char *heading, const menu_row *rows, int n, int se
 	SDL_Rect q;
 	int i;
 
-	if (n < 7) return;
+	if (n < LINKPANEL_ROWS) return;
 	memset(&p, 0, sizeof p);
 	p.heading = heading;
 	p.big = rows[0].label;
 	for (i = 0; i < LINKPANEL_LINES; i++) p.lines[i] = rows[1 + i].label;
-	p.dots = rows[4].label != NULL;
-	p.code = rows[5].label;
-	if (p.code && !strncmp(p.code, LINKPANEL_QR_MARK, 2)) {
-		p.qr = p.code + 2;
-		p.code = NULL;
-	}
-	for (i = 6; i < n - 1 && p.nhosts < LINKPANEL_HOSTS; i++) p.hosts[p.nhosts++] = rows[i].label;
+	p.dots = rows[1 + LINKPANEL_LINES].label != NULL;
+	p.code = rows[2 + LINKPANEL_LINES].label;
+	p.secret = rows[2 + LINKPANEL_LINES].live;
+	for (i = LINKPANEL_ROWS - 1; i < n - 1 && p.nhosts < LINKPANEL_HOSTS; i++) p.hosts[p.nhosts++] = rows[i].label;
 	p.sel = sel;
 	p.legend = rows[n - 1].label ? rows[n - 1].label : "";
 	q = linkpanel_rect(&p);
@@ -519,7 +520,7 @@ static const int MARKS[2] = { UI_GLYPH_BEACON, UI_GLYPH_SEARCH };
 /* The page as the view says, through panel_show: the tiles or the panel */
 static void show(app *a, const link_view *v, int sel)
 {
-	menu_row rows[6 + LINKPANEL_HOSTS + 1];
+	menu_row rows[LINKPANEL_ROWS + LINKPANEL_HOSTS];
 	link_bufs b;
 	int n;
 
@@ -564,6 +565,7 @@ static void stop_shown(app *a, SDL_Texture *bg)
 		view_now(&v, true);
 		page_frame(a, bg, &v, 0);
 	}
+	wifi_scan_cancel();
 	link_stop();
 }
 
@@ -573,7 +575,7 @@ static const char *game_title(app *a)
 	sysview *sv = &a->view[a->sys_cursor];
 
 	if (sv->list.count <= 0 || sv->cursor < 0 || sv->cursor >= sv->list.count) return "";
-	return sv->list.items[sv->cursor].title;
+	return sv_game(sv, sv->cursor)->title;
 }
 
 /* This handheld's address for its names: the adapter's, else one made from
@@ -1009,16 +1011,16 @@ bool link_restart_on_core(app *a)
 	if (o < 0) return false;
 	s = &a->sys.systems[o];
 	if (!core_ready(s, LINK_CORE)) return false;
-	snprintf(rom, sizeof rom, "%s/%s/%s", game_roms_root(s, &sv->list.items[sv->cursor]),
-	         game_folder(s, &sv->list.items[sv->cursor]), sv->list.items[sv->cursor].file);
+	snprintf(rom, sizeof rom, "%s/%s/%s", game_roms_root(s, sv_game(sv, sv->cursor)),
+	         game_folder(s, sv_game(sv, sv->cursor)), sv_game(sv, sv->cursor)->file);
 	/* This game's own core from now on (my pick, 2026-11-27): the
 	 * shelf and its other games stay as they are; the game's details page
 	 * steps it back (its Core row) */
-	core_game_set(s, sv->list.items[sv->cursor].file, LINK_CORE);
-	fprintf(stderr, "link: %s now runs on %s, starting again on it\n", sv->list.items[sv->cursor].file,
+	core_game_set(s, sv_game(sv, sv->cursor)->file, LINK_CORE);
+	fprintf(stderr, "link: %s now runs on %s, starting again on it\n", sv_game(sv, sv->cursor)->file,
 	        LINK_CORE);
 	ctl_open_after(rom, LINK_CORE);
-	snprintf(g_page_file, sizeof g_page_file, "%s", sv->list.items[sv->cursor].file);
+	snprintf(g_page_file, sizeof g_page_file, "%s", sv_game(sv, sv->cursor)->file);
 	g_page_next = true;
 	plat_resident_line("STOP");
 	return true;
@@ -1028,6 +1030,7 @@ void link_game_end(app *a)
 {
 	link_game_over();
 	if (link_owes_wifi()) wait_panel(a, T(S_LINK_ROW), T(S_LINK_STOPPING));
+	wifi_scan_cancel();
 	link_stop();
 }
 
@@ -1036,20 +1039,16 @@ void link_game_end(app *a)
 static bool lop_hs_start(const char *ssid, const char *pass) { return hotspot_start_named(ssid, pass); }
 static int  lop_hs_poll(void) { return (int)hotspot_poll(); }
 static void lop_hs_stop(void) { hotspot_stop(); }
-/* The radio as it was before the Join page's first scan: a scan brings the
- * supplicant up, and the end of the link puts it back down if it was */
-static bool g_radio_known, g_radio_was_off;
-
+/* The radio as it was before the Join page's first scan is src/ownnet.h's
+ * to keep, and to put back at the link's end: Share Games' Send To looks
+ * for a handheld's own network the same way */
 static bool lop_scan_start(void)
 {
 	if (desk_wifi()) return true;
-	if (!g_radio_known) {
-		g_radio_was_off = wifi_status(NULL, 0, NULL, 0) == WIFI_OFF;
-		g_radio_known = true;
-	}
-	return wifi_up() && wifi_scan_start();
+	return ownnet_scan_start();
 }
-static int  lop_scan_poll(void) { return desk_wifi() ? 1 : wifi_scan_poll(); }
+
+static int lop_scan_poll(void) { return desk_wifi() ? 1 : ownnet_scan_poll(); }
 
 static int lop_scan_take(link_heard *out, int max)
 {
@@ -1075,7 +1074,7 @@ static int lop_scan_take(link_heard *out, int max)
 	 * name are two handhelds (src/wifi.h) */
 	n = wifi_scan_take_named(LINK_SSID_PREFIX, nets, WIFI_MAX_NETS);
 	for (i = 0; i < n && i < max; i++) {
-		snprintf(out[i].ssid, LINK_SSID_MAX, "%s", nets[i].ssid);
+		snprintf(out[i].ssid, LINK_SSID_MAX, "%.*s", LINK_SSID_MAX - 1, nets[i].ssid);
 		snprintf(out[i].bssid, LINK_BSSID_MAX, "%s", nets[i].bssid);
 	}
 	return i;
@@ -1090,150 +1089,53 @@ static bool lop_join_start(const char *ssid, const char *bssid, const char *pass
 	return wifi_join_temp(ssid, bssid, pass);
 }
 
-/* The supplicant asked at most twice a second: each ask is a fork of
- * wpa_cli out of the launcher */
+/* The supplicant asked at most twice a second (ownnet_join_poll) */
 static int lop_join_poll(char *addr, unsigned n)
 {
-	static unsigned at;
-	unsigned now = plat_now_ms();
-
 	if (desk_wifi()) return 0;
-	if (at && now - at < 500u) return 0;
-	at = now ? now : 1;
-	return wifi_join_temp_poll(addr, (int)n);
+	return ownnet_join_poll(addr, n);
 }
 
 static void lop_join_end(void)
 {
-	if (!desk_wifi()) wifi_join_temp_end();
-	if (g_radio_known && g_radio_was_off) wifi_down();
-	g_radio_known = g_radio_was_off = false;
+	if (!desk_wifi()) ownnet_join_end();
 }
 static unsigned lop_now(void) { return plat_now_ms(); }
 
-/* The cable's host end: its network gadget bound, as USB File Transfer
- * binds it, and this plug never asked about (Computer Connected) after:
- * the other Pixel 2 that powers it looks like a computer */
+/* The cable's two ends on the port are src/cablelink.h's, Share Games'
+ * too: the host's network gadget bound and let go, the joiner's port the
+ * host, its lease and its end, and the cable out. Desk mode is the cable's
+ * joiner on a computer's network: it never hosts, its port is asked
+ * nothing, and its cable is never pulled. */
 static bool lop_cable_host_up(void)
 {
 	if (desk_cable()) return false;
-	usblink_for_transfer();
-	usblink_skip_ask();
-	return plat_usb_link(-1);
+	return cablelink_host_up();
 }
 
-static void lop_cable_host_down(void) { usblink_after_transfer(db_dev()); }
+static void lop_cable_host_down(void) { cablelink_host_down(); }
 
-/* The cable's joining end: the port the host for the plug on it, through
- * usbrole and every one of its safety rules (rule.h): it never gives power
- * while power comes in, so two that both chose Join cannot both */
 static bool lop_cable_join_start(void)
 {
-	usb_power p;
-	bool ok;
-
 	if (desk_cable()) return true;
-	if (!plat_usb_power(&p) || !p.known) {
-		fprintf(stderr, "link: no usbrole state: the port cannot be the host for the cable\n");
-		return false;
-	}
-	if (p.host) {
-		ok = true;
-	} else if (!p.plug || !p.ask) {
-		fprintf(stderr, "link: the port may not be the host (plug %u ask=%d vbus=%d): "
-		        "power comes in, or nothing wants it\n", p.plug, p.ask, p.vbus);
-		return false;
-	} else {
-		fprintf(stderr, "link: the port the host for plug %u, for the cable\n", p.plug);
-		ok = plat_usb_power_grant(p.plug);
-	}
-	/* This one's own cable address (USB File Transfer's, Developer Mode's)
-	 * goes while it joins: should the host's cable network be the same
-	 * block as its own, the hello and the game's connection never leave it */
-	if (ok) plat_cable_join(true);
-	return ok;
+	return cablelink_join_start("link");
 }
 
-/* The other one's network gadget, met as a phone's is (cdc_ncm,
- * plat_phone_link), the address its udhcpd gives, and the host as the other
- * end of that lease's /30 (each handheld's own, cableid.h); asked twice a
- * second. -1 once the port gives no power any more (the cable out): the
- * join waits without a limit otherwise. Each step said once in the log. */
 static int lop_cable_join_poll(char *addr, unsigned n, char *host, unsigned hn)
 {
-	static unsigned at;
-	static char said[64];
-	unsigned now = plat_now_ms();
-	char ifn[16] = "", ip[32] = "", line[64];
-	usb_power p = { 0 };
-	bool net;
-
-	if (at && now - at < 500u) return 0;
-	at = now ? now : 1;
-	if (desk_cable()) return desk_cable_addr(addr, n, host, hn);
-	if (plat_usb_power(&p) && p.known && !p.host && !(p.plug && p.ask)) {
-		fprintf(stderr, "link: the port no longer gives power (plug %u ask=%d pin=%d vbus=%d)\n", p.plug, p.ask,
-		        p.pin, p.vbus);
-		said[0] = '\0';
-		return -1;
-	}
-	net = plat_phone_link(true, ifn, sizeof ifn, ip, sizeof ip);
-	snprintf(line, sizeof line, "%s %s %s", p.known && p.host ? "host" : "asked", net ? ifn : "-",
-	         ip[0] ? ip : "-");
-	if (strcmp(line, said)) {
-		snprintf(said, sizeof said, "%s", line);
-		fprintf(stderr, "link: the cable: the port %s, the other's network %s, this end's address %s\n",
-		        p.known && p.host ? "the host" : "asked to be the host", net ? ifn : "not seen yet",
-		        ip[0] ? ip : "none yet");
-	}
-	if (!net || !ip[0]) return 0;
-	/* The lease's own address and its other end, from the interface: the
-	 * address alone can be the last network's while the new lease comes */
-	if (!cableid_if_peer(ifn, addr, n, host, hn)) return 0;
-	return 1;
+	return cablelink_join_poll("link", addr, n, host, hn, desk_cable() ? desk_cable_addr : NULL);
 }
 
-/* The port stays the host until the cable comes out: usbrole alone writes
- * the role, and ends it with the plug. This one's cable address back. */
 static void lop_cable_join_end(void)
 {
-	if (!desk_cable()) plat_cable_join(false);
+	if (!desk_cable()) cablelink_join_end();
 	fprintf(stderr, "link: the cable's link off; the port stays the host until the cable comes out\n");
 }
 
-/* While linked on the cable, the cable out (link_ops's cable_out), looked
- * at five times a second at most. The host's end: power no longer comes in
- * (vbus 0), so the gadget has nobody on it. The joiner's: the port no longer
- * gives power (a Pixel 2's usbrole ends the host with the plug), or the
- * other's network went (cdc_ncm's interface gone: an R36S's port is a host
- * from its start and stays one with nothing on it). Desk mode's cable is a
- * computer's network, never pulled. */
 static bool lop_cable_out(bool host)
 {
-	static unsigned at;
-	static bool was;
-	unsigned now = plat_now_ms();
-	usb_power p = { 0 };
-	bool known;
-
 	if (desk_cable()) return false;
-	if (at && now - at < 200u) return was;
-	at = now ? now : 1;
-	known = plat_usb_power(&p) && p.known;
-	if (host) {
-		was = known && !p.vbus;
-		if (was) fprintf(stderr, "link: no power comes in on the port any more (plug %u vbus=%d)\n", p.plug, p.vbus);
-	} else if (known && !p.host && !(p.plug && p.ask)) {
-		fprintf(stderr, "link: the port no longer gives power (plug %u ask=%d pin=%d vbus=%d)\n", p.plug, p.ask,
-		        p.pin, p.vbus);
-		was = true;
-	} else {
-		char ifn[16] = "", ip[32] = "";
-
-		was = !plat_phone_link(false, ifn, sizeof ifn, ip, sizeof ip);
-		if (was) fprintf(stderr, "link: the other's network on the cable went\n");
-	}
-	return was;
+	return cablelink_out("link", host);
 }
 
 /* The game's own link socket cut (link_ops's cut): on Gambatte's port, or
@@ -1262,7 +1164,12 @@ static void lop_notice(link_news what, const char *peer)
 	if (what == LINK_NEWS_LINKED) snprintf(body, sizeof body, T(S_LINK_LINKED_WITH), peer);
 	else if (what == LINK_NEWS_LEFT) snprintf(body, sizeof body, T(S_LINK_LEFT), peer);
 	else snprintf(body, sizeof body, "%s", T(S_LINK_LOST));
-	notice_queue(NQ_SET, 0, 3000, T(S_LINK_ROW), body, NULL, 0, 0);
+	{
+		const bool lost = what != LINK_NEWS_LINKED && what != LINK_NEWS_LEFT;
+
+		notice_queue_art(NQ_SET, 3000, lost ? TOASTART_LINK_LOST : TOASTART_LINK,
+		                 lost ? TOAST_FAILED : TOAST_PLAIN, T(S_LINK_ROW), body);
+	}
 }
 
 static const link_ops g_link_ops = {

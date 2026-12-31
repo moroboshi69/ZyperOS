@@ -47,6 +47,10 @@ static const pt CURL_HIP_IN[] = { { -33, -22 }, { -28, -27 }, { -18, -27 }, { -1
                                   { -27, -8 }, { -33, -12 } };
 static const pt PAW_HIND[] = { { -26, -6 }, { -6, -6 }, { -4, 0 }, { -28, 0 } };
 static const pt PAW_FORE[] = { { 14, -6 }, { 40, -6 }, { 42, 0 }, { 12, 0 } };
+/* ...his chest behind his beard, and the beard's end on his fore paw, so no
+ * ground shows between its tufts and his body */
+static const pt CURL_CHEST[] = { { 30, -26 }, { 42, -26 }, { 42, -9 }, { 30, -9 } };
+static const pt CURL_TUFT[] = { { 38, -9 }, { 42, -9 }, { 42, -5 }, { 38, -5 } };
 /* Waking, the yawn: his jaw dropped open, over the beard */
 static const pt YAWN[] = { { 27, 3 }, { 45, 3 }, { 43, 9 }, { 37, 15 }, { 31, 12 } };
 /* Flying: the cape, a cloth from his shoulders, its top edge and its hem
@@ -269,15 +273,18 @@ static void head(grid g, mat part, const zy_body_pose *h)
 	}
 	shape(g, part, BROW, N(BROW), ZY_BEARD);
 	if (h->shut) {
-		/* A shut eye is stamped, as the head's is (DESIGN.md 10.1): a dash
-		 * of three cells of ink on the row through the eye's middle, on
-		 * cells that are his */
+		/* A shut eye is stamped, as the head's is (DESIGN.md 10.1): a bowl
+		 * of four cells of ink, two on the row through the eye's middle and
+		 * its two ends a cell up, on cells that are his */
 		const float ex = part.a * EYE_X + part.c * EYE_Y + part.e, ey = part.b * EYE_X + part.d * EYE_Y + part.f;
-		const int r = (int)floorf(ey), c0 = (int)lroundf(ex - 1.5f);
+		const int r0 = (int)floorf(ey), c0 = (int)lroundf(ex - 2.0f);
 		int c;
 
-		for (c = c0; c < c0 + 3; c++)
+		for (c = c0; c < c0 + 4; c++) {
+			const int r = c == c0 || c == c0 + 3 ? r0 - 1 : r0;
+
 			if (r >= 0 && r < ZY_BODY_ROWS && c >= 0 && c < ZY_BODY_COLS && g[r][c]) g[r][c] = ZY_INK;
+		}
 	} else {
 		for (i = 0; i < EYE_SIDES; i++) {
 			const float t = 2.0f * PI_F * (float)i / EYE_SIDES;
@@ -337,6 +344,8 @@ static void curl(const zy_body_pose *h, grid g)
 	shape(g, body, CURL, N(CURL), ZY_COAT);
 	shape(g, body, CURL_HIP, N(CURL_HIP), ZY_CAP);
 	shape(g, body, CURL_HIP_IN, N(CURL_HIP_IN), ZY_COAT);
+	shape(g, m, CURL_CHEST, N(CURL_CHEST), ZY_COAT);
+	shape(g, m, CURL_TUFT, N(CURL_TUFT), ZY_BEARD);
 	shape(g, m, PAW_HIND, N(PAW_HIND), ZY_BEARD);
 	shape(g, m, PAW_FORE, N(PAW_FORE), ZY_BEARD);
 	part = sized(turned(moved(m, 20, -31 * br), 0.12f), 1.08f, 1.08f);

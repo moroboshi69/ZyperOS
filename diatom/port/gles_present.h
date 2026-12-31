@@ -304,15 +304,18 @@ void PORT_FN(strength)(int percent)
 	g_strength = percent;
 }
 
-void PORT_FN(present)(const void *src, int w, int h, size_t pitch,
-                         diatom_pixfmt fmt, diatom_rect dst, diatom_filter filter)
+/* A frame into a free slot: copied there, or with `swap` (the size of the
+ * buffer `*swap`, which is the frame) the slot's buffer and the host's
+ * exchanged. True when the slot took the frame. */
+static bool present_pixels(const void *src, void **swap, size_t *cap, int w, int h, size_t pitch,
+                           diatom_pixfmt fmt, diatom_rect dst, diatom_filter filter)
 {
 	mailbox_frame *f;
 	size_t need;
 	int i;
 
 	/* Dupe frame: the panel already shows it. */
-	if (!src || w <= 0 || h <= 0 || !g_thread_running) return;
+	if (!src || w <= 0 || h <= 0 || !g_thread_running) return false;
 
 	pthread_mutex_lock(&g_mx);
 	for (i = 0; i < MAILBOX_FRAMES; i++)
@@ -325,18 +328,18 @@ void PORT_FN(present)(const void *src, int w, int h, size_t pitch,
 	pthread_mutex_unlock(&g_mx);
 	/* Every slot busy and none pending: the core holds one to draw into. A
 	 * GPU core's session presents no pixels, so this is never its frame. */
-	if (i < 0) return;
+	if (i < 0) return false;
 
 	f = &g_frames[i];
 	f->gpu = false;
 	need = pitch * (size_t)h;
-	if (need > f->cap) {
+	if (!swap && need > f->cap) {
 		/* Grows only, and only when a core's geometry outgrows every frame so
 		 * far: a few times per game at most, never per frame. */
 		uint8_t *p = realloc(f->pixels, need);
 		if (!p) {
 			diatom_port_log(DIATOM_LOG_WARN, "present: no memory for the frame; dropped");
-			return;
+			return false;
 		}
 		f->pixels = p;
 		f->cap = need;
@@ -360,7 +363,18 @@ void PORT_FN(present)(const void *src, int w, int h, size_t pitch,
 			          filter == DIATOM_FILTER_SHARP ? "sharp" : "nearest");
 		}
 	}
-	memcpy(f->pixels, src, need);
+	if (swap) {
+		/* The slot has no role, so nothing reads the buffer given back */
+		uint8_t *old = f->pixels;
+		size_t old_cap = f->cap;
+
+		f->pixels = *swap;
+		f->cap = *cap;
+		*swap = old;
+		*cap = old_cap;
+	} else {
+		memcpy(f->pixels, src, need);
+	}
 	f->w = w;
 	f->h = h;
 	f->pitch = pitch;
@@ -377,6 +391,21 @@ void PORT_FN(present)(const void *src, int w, int h, size_t pitch,
 	g_pending = i;
 	pthread_cond_signal(&g_cv);
 	pthread_mutex_unlock(&g_mx);
+	return true;
+}
+
+void PORT_FN(present)(const void *src, int w, int h, size_t pitch,
+                         diatom_pixfmt fmt, diatom_rect dst, diatom_filter filter)
+{
+	present_pixels(src, NULL, NULL, w, h, pitch, fmt, dst, filter);
+}
+
+const void *PORT_FN(present_swap)(void **pixels, size_t *cap, int w, int h, size_t pitch,
+                                  diatom_pixfmt fmt, diatom_rect dst, diatom_filter filter)
+{
+	const void *took = *pixels;
+
+	return present_pixels(took, pixels, cap, w, h, pitch, fmt, dst, filter) ? took : NULL;
 }
 
 /* A loading picture (diatom_port.h): into a free slot as a frame of the
@@ -467,7 +496,7 @@ void PORT_FN(overlay)(const uint8_t *bgra, int w, int h, unsigned ms)
 	if (!bgra || ms == 0 || w <= 0 || h <= 0) {
 		g_ov = NULL;
 		g_ov_until = 0;
-	} else if (roundf(w * unit_scale()) > g_surface_w || roundf(h * unit_scale()) > g_surface_h) {
+	} else if (w > g_surface_w || h > g_surface_h) {
 		/* Refused, not clipped: see diatom_port.h. */
 		diatom_port_log(DIATOM_LOG_WARN, "overlay larger than the surface; ignored");
 	} else {
@@ -505,6 +534,11 @@ void PORT_FN(present_stop)(diatom_park park)
 	bool was_presenting;
 
 	if (!g_thread_running) return;
+	/* A Vulkan core's frame that comes from its own thread after this is
+	 * held: shown, it would take the display back from the launcher */
+	pthread_mutex_lock(&g_mx);
+	vk_turn_stop(&g_vk_turn);
+	pthread_mutex_unlock(&g_mx);
 	drain();
 
 	pthread_mutex_lock(&g_mx);
@@ -529,4 +563,5 @@ void PORT_FN(present_stop)(diatom_park park)
 	 * The launcher's first flip replaces it. */
 	release_frames();
 	give_display();
+	__atomic_store_n(&g_on_glass, false, __ATOMIC_RELAXED);
 }

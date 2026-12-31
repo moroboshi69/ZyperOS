@@ -11,31 +11,60 @@ name: Installer
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, closed]
     paths:
       - installer/**
       # What its page takes from the rest of the repository at build time
       # (installer/tools/design-files.py)
       - design/fonts/**
       - design/handhelds/models/**
+      - design/handhelds/packed/**
       - res/web/*.svg
+      - site/pixel/icons/*.png
       - site/pixel2.js
       - site/devices.json
+      - res/readme/**systems.png
       # The installers' shared data, which the tests hold to the tables
       - android/app/src/main/assets/installer-data.json
-      # What the tests hold each handheld's row to: its image's card layout
-      # (boot_loader_at) and build (closed), by plastron's flavor for it
+      # What the tests hold each handheld's row to: its profile, its build,
+      # and its image's card layout (boot_loader_at) and packages (closed),
+      # by plastron's flavor for it
+      - config/devices
+      - config/handhelds
+      - config/device/*.mk
+      - src/device/*_profile.c
       - plastron/buildroot/board/*/genimage.cfg
       - plastron/buildroot/board/*/*.flavor
+      - plastron/buildroot/board/*/*.config
       - plastron/buildroot/configs/*_defconfig
       - plastron/buildroot/package/*/*.mk
+      # The boot scripts and the card's files that take the lines the
+      # installer writes, and the Brick's check of its closed files
+      - plastron/buildroot/board/*/*.cmd
+      - plastron/buildroot/board/*/*-boot.txt
+      - plastron/buildroot/board/brick/rootfs-overlay/etc/init.d/brick
+      # The tables it shares with ZyperOS
+      - config/systems.cfg
+      - src/pminstall.h
+      - src/xfer_screen.c
+      - src/xfer_screen.h
+      - plastron/buildroot/package/usbdrive/src/inquiry.h
+      # make check-installer holds this list to what the tests read
       - .github/workflows/installer.yml
   workflow_dispatch:
 
 permissions:
   contents: read
 
+# A new push to a pull request, and its close, stop its older run (check.yml).
+# A run by hand is a group of its own, so it goes to its end
+concurrency:
+  group: installer-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   linux:
+    if: github.event.action != 'closed'
     runs-on: ubuntu-22.04
     defaults:
       run:
@@ -46,10 +75,18 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libgtk-3-dev \
-            libsoup-3.0-dev libjavascriptcoregtk-4.1-dev librsvg2-dev libayatana-appindicator3-dev libxdo-dev
+            libsoup-3.0-dev libjavascriptcoregtk-4.1-dev librsvg2-dev libayatana-appindicator3-dev libxdo-dev nasm
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
         with:
           toolchain: stable
+      # The installer's ffmpeg (installer/tools/ffmpeg.sh), which build.rs puts
+      # inside it: built once for each version of the script
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: installer/src-tauri/ffmpeg/x86_64-unknown-linux-gnu
+          key: ffmpeg-x86_64-unknown-linux-gnu-${{ hashFiles('installer/tools/ffmpeg.sh') }}
+      - name: ffmpeg
+        run: test -f ffmpeg/x86_64-unknown-linux-gnu/ffmpeg || sh ../tools/ffmpeg.sh
       # The page's fonts, marks and 3D handhelds, from design/, res/web and
       # site/ (Tauri's own build runs it too; cargo's alone does not)
       - name: The page's files
@@ -71,6 +108,7 @@ jobs:
             installer/src-tauri/target/release/bundle/rpm/*.rpm
 
   windows:
+    if: github.event.action != 'closed'
     runs-on: windows-latest
     defaults:
       run:
@@ -80,6 +118,22 @@ jobs:
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
         with:
           toolchain: stable
+      # The installer's ffmpeg (installer/tools/ffmpeg.sh), which build.rs puts
+      # inside it, built with MinGW in MSYS2: once for each version of the script.
+      # setup-msys2 is a third-party action, so pinned to a commit (v2.35.0)
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: installer/src-tauri/ffmpeg/x86_64-pc-windows-msvc
+          key: ffmpeg-x86_64-pc-windows-msvc-${{ hashFiles('installer/tools/ffmpeg.sh') }}
+      - uses: msys2/setup-msys2@44f5200f40cc9c28b5d3fdc83540783f92d61f5e # v2.35.0
+        with:
+          msystem: MINGW64
+          update: false
+          path-type: inherit
+          install: make diffutils bzip2 nasm mingw-w64-x86_64-gcc mingw-w64-x86_64-pkgconf
+      - name: ffmpeg
+        shell: msys2 {0}
+        run: test -f ffmpeg/x86_64-pc-windows-msvc/ffmpeg.exe || sh ../tools/ffmpeg.sh x86_64-pc-windows-msvc
       - name: The page's files
         run: python ../tools/design-files.py
       - name: Tests

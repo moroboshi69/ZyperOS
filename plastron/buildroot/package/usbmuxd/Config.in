@@ -1,0 +1,19 @@
+config BR2_PACKAGE_USBMUXD
+	bool "usbmuxd"
+	depends on BR2_TOOLCHAIN_HAS_THREADS
+	select BR2_PACKAGE_LIBIMOBILEDEVICE
+	select BR2_PACKAGE_LIBIMOBILEDEVICE_GLUE
+	select BR2_PACKAGE_LIBPLIST
+	select BR2_PACKAGE_LIBUSB
+	help
+	  An iPhone's internet over the USB cable (Personal Hotspot). The
+	  kernel's driver for it, ipheth, hears nothing from an iPhone
+	  that does not trust the computer it is on; usbmuxd is what asks
+	  it to ("Trust This Computer?") and turns on the USB
+	  configuration that has the network in it.
+
+	  Nothing starts it at boot. The launcher starts it for an iPhone
+	  the player asked to go online through, and stops it when that
+	  iPhone leaves the port (src/device/usbhost.c).
+
+	  https://github.com/libimobiledevice/usbmuxd

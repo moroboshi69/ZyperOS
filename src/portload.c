@@ -1,7 +1,9 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
+#include "apps_screen.h"
 #include "portload.h"
 
 #include "blur.h"
+#include "card2_shelf.h"
 #include "design.h"
 #include "device/profile.h"   /* dev_menu_word */
 #include "menukeys_screen.h"  /* mk_menu_word: the MENU Button's */
@@ -42,6 +44,9 @@
 /* The letters and the box splash draws the port's latest output with, at
  * the screen's foot (port_out_write, plastron's splash/src/portout.h) */
 #define PORT_LOADING_OUT "/tmp/zyperos_loading_out"
+
+/* The shelf the launcher comes back on, for launch.sh (port_back_screen) */
+#define PORT_BACK "/tmp/zyperos_back.raw"
 
 /* Which line the next draw writes: the start's, or the one after a minute */
 bool g_port_loading_later;
@@ -557,7 +562,7 @@ static unsigned load_band_fit(app *a, const load_layout *L, unsigned mark, float
 SDL_Texture *loading_cover(app *a, int i, int *tw, int *th, float *cb, bool *own)
 {
 	sysview *v = &a->view[a->sys_cursor];
-	const char *title = v->list.items[i].title;
+	const char *title = sv_game(v, i)->title;
 	int o = shelf_owner(a, a->sys_cursor, i);
 	SDL_Texture *cover = game_get_tex(a, i, tw, th, cb);
 
@@ -565,13 +570,22 @@ SDL_Texture *loading_cover(app *a, int i, int *tw, int *th, float *cb, bool *own
 	/* The shelf's card when it has one for this theme, and otherwise one
 	 * read or made now, as the shelf would with no worker: the shelf may not
 	 * have drawn it yet, or holds the card of the theme that was. */
+	/* An app's icon (src/apps_screen.h), made now where the shelf has not
+	 * drawn it yet */
+	if ((!cover || tex_stale(cover)) && is_apps(&a->sys.systems[o]) &&
+	    (cover = apps_cover_now(a, o, sv_game(v, i), tw, th))) {
+		*cb = 1.0f;
+		*own = true;
+	}
 	if (!cover || tex_stale(cover)) {
 		char art[LIB_PATH * 3], prev[LIB_PATH * 3];
 
 		/* PortMaster's own cover in this theme, else the box art */
-		if (!own_cover_path(a, o, &v->list.items[i], theme_index(), art, sizeof art))
-			box_art_path(P_ROMS, a->sys.systems[o].folder, v->list.items[i].name, art, sizeof art);
-		preview_path(a, o, &v->list.items[i], prev, sizeof prev);
+		if (!own_cover_path(a, o, sv_game(v, i), theme_index(), art, sizeof art))
+			box_art_path(game_roms_root(&a->sys.systems[o], sv_game(v, i)),
+			             game_folder(&a->sys.systems[o], sv_game(v, i)), sv_game(v, i)->name, art,
+			             sizeof art);
+		preview_path(a, o, sv_game(v, i), prev, sizeof prev);
 		cover = load_image(a->r, art, tw, th, cb);
 		if (!cover) cover = load_image(a->r, prev, tw, th, cb);
 		if (!cover) {
@@ -626,7 +640,7 @@ float loading_worst(app *a, const SDL_Rect *q, SDL_Color c)
 bool port_loading_draw(app *a, const system_cfg *s, int i)
 {
 	sysview *v = &a->view[a->sys_cursor];
-	const char *title = v->list.items[i].title;
+	const char *title = sv_game(v, i)->title;
 	int tw = 0, th = 0, role, k, steps = 0;
 	int moved = 0;
 	float cb = 1.0f, floor = 0.0f, top, out = 0.0f;
@@ -937,6 +951,31 @@ bool port_out_write(const char *path, SDL_Point still)
 	return true;
 }
 
+/* No still: a program that is handed over with no loading screen of its own
+ * (an app, until its shelf draws one) starts under none of an earlier one's */
+void port_loading_none(void)
+{
+	unlink(PORT_LOADING);
+	unlink(PORT_LOADING_LATER);
+	unlink(PORT_LOADING_OUT);
+}
+
+void port_back_screen(app *a, bool shelf)
+{
+	const screen_id was = a->screen;
+	SDL_Point still;
+
+	unlink(PORT_BACK);
+	if (!plat_still_size(&still)) return;
+	/* Drawn anew and never shown: the last frame may have a menu, the volume
+	 * bar or a pop-up on it, which the next launcher does not come back with */
+	if (shelf && a->view[a->sys_cursor].list.count > 0) a->screen = SCREEN_GAMES;
+	plat_draw_to_screen();
+	draw_shelf(a);
+	a->screen = was;
+	if (!plat_save_back(PORT_BACK)) unlink(PORT_BACK);
+}
+
 /* The still for the game under the cursor, written for splash, and the same
  * with the line after a minute, for splash a minute in (1.0.6: a port that
  * hung under the still looked the same as one starting, and nothing said how
@@ -953,6 +992,9 @@ void port_loading_screen(app *a, const system_cfg *s)
 	if (!plat_save_screen(PORT_LOADING_LATER)) unlink(PORT_LOADING_LATER);
 	g_port_loading_later = false;
 	port_loading_draw(a, s, a->view[a->sys_cursor].cursor);
+	/* A share that ended for the port is said here, at the top: on the start's
+	 * still alone, so it is gone after a minute at the latest */
+	mk_say_into(a->r);
 	unlink(PORT_LOADING);
 	held = plat_save_screen(PORT_LOADING);
 	if (!held) plat_present();

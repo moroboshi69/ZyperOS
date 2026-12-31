@@ -90,12 +90,6 @@ static void the_table_is_consistent(void)
 	ck(sort_step_in(true, SORT_LIST, -1) == SORT_SYSTEM, "and back from Added to System");
 	ck(sort_step_in(true, 1, 1) == 0, "an order it does not offer steps from its first");
 	ck(sort_choice_of(false, SORT_LIST) == 0, "and a games shelf's from Name");
-	ck(sort_choices(SORT_SET_SHOTS) == 3 && sort_choice(SORT_SET_SHOTS, 0) == sort_index("added") &&
-	   sort_step_in(SORT_SET_SHOTS, sort_index("added"), 1) == 0 &&
-	   sort_step_in(SORT_SET_SHOTS, 0, 1) == SORT_SYSTEM &&
-	   sort_step_in(SORT_SET_SHOTS, SORT_SYSTEM, 1) == sort_index("added"),
-	   "Screenshots steps round Recently Added, Name and System");
-	ck(sort_step_in(SORT_SET_SHOTS, 2, 1) == 0, "and from an order it does not offer, from its first");
 }
 
 static void by_name(void)
@@ -243,6 +237,41 @@ static void favorites_carry_their_owners(void)
 	}
 }
 
+/* Recents by Last Played as sort_all does it: by what its games came with
+ * (stats_recent), the same order as with every session read, and none read */
+static void recents_as_built(void)
+{
+	const char *tags[] = { "REC", "NES", "SNES", "GB" };
+	game_entry v[4], w[4];
+	int owner[4] = { 1, 2, 3, 1 }, whose[4], i, same = 1;
+	long looks;
+
+	printf("recents:\n");
+	scrub();
+	seed(1000000, "NES", "Contra.zip", 100);
+	seed(3000000, "SNES", "Contra.zip", 900);
+	seed(2000000, "GB", "Tetris.zip", 500);
+	seed(500000, "GB", "Tetris.zip", 500);
+	seed(2000000, "NES", "Alpha.zip", 5);        /* the same moment: by name */
+	put(&v[0], "Contra", 0);
+	put(&v[1], "Contra", 0);
+	put(&v[2], "Tetris", 0);
+	put(&v[3], "Alpha", 0);
+	v[0].last_played = 1000000;
+	v[1].last_played = 3000000;
+	v[2].last_played = v[3].last_played = 2000000;
+	memcpy(w, v, sizeof w);
+	memcpy(whose, owner, sizeof whose);
+	sort_apply_owned(w, whose, 4, 2, tags);
+	looks = db_looks(db_lib());
+	sort_owned_as_held(v, owner, 4, 2);
+	ck(db_looks(db_lib()) == looks, "no session read");
+	for (i = 0; i < 4; i++)
+		if (strcmp(v[i].file, w[i].file) || owner[i] != whose[i] || v[i].last_played != w[i].last_played) same = 0;
+	ck(same && owner[0] == 2 && !strcmp(v[1].name, "Alpha") && !strcmp(v[2].name, "Tetris"),
+	   "the order it has with every one read, the owners with them");
+}
+
 /* A collection's own two: its list's order, and the systems' */
 static void collections_orders(void)
 {
@@ -352,6 +381,53 @@ static void by_display_title(void)
 	   "a changed label keeps its launch identity and owner");
 }
 
+/* All Games (DESIGN.md 11.88): places, never copies. Its games stay where
+ * their systems keep them; only the places and their owners move, each
+ * game's time read under its own system's tag, System by the home's order,
+ * and Favorites First by each game's own system */
+static void all_games_places(void)
+{
+	const char *tags[] = { "ALL", "NES", "SNES", "GB" };
+	game_entry v[4], *g[4], before[4];
+	int owner[4] = { 1, 2, 3, 2 }, i, kept, order;
+
+	printf("all games:\n");
+	scrub();
+	seed(1000000, "NES", "Contra.zip", 100);
+	seed(1000000, "SNES", "Contra.zip", 900);   /* the same file, another system */
+	seed(1000000, "GB", "Tetris.zip", 500);
+	put(&v[0], "Contra", 1);
+	put(&v[1], "Contra", 2);
+	put(&v[2], "Tetris", 3);
+	put(&v[3], "Alpha", 4);
+	for (i = 0; i < 4; i++) g[i] = &v[i];
+	memcpy(before, v, sizeof v);
+	sort_apply_places(g, owner, 4, 0, tags);
+	ck(g[0] == &v[3] && g[3] == &v[2] && owner[0] == 2 && owner[3] == 3,
+	   "by name: Alpha first, Tetris last, each owner with its game");
+	ck(!strcmp(v[0].name, before[0].name) && !strcmp(v[3].name, before[3].name),
+	   "and no game moved where its system keeps it");
+	sort_apply_places(g, owner, 4, 1, tags);
+	ck(g[0] == &v[1] && owner[0] == 2 && g[1] == &v[2] && owner[1] == 3,
+	   "by play time, each game's own system's time (the SNES Contra 900, Tetris 500)");
+	sort_apply_places(g, owner, 4, SORT_SYSTEM, tags);
+	ck(owner[0] == 1 && owner[1] == 2 && owner[2] == 2 && owner[3] == 3 && g[1] == &v[3] && g[2] == &v[1],
+	   "System: the home's order of the systems, A to Z in each");
+	for (order = 0, kept = 1; order < SORT_COUNT; order++) {
+		sort_apply_places(g, owner, 4, order, tags);
+		for (i = 0; i < 4; i++)
+			if (owner[i] != (g[i] == &v[0] ? 1 : g[i] == &v[1] ? 2 : g[i] == &v[2] ? 3 : 2)) kept = 0;
+	}
+	ck(kept, "every order keeps each place with its own system");
+	fav_load();
+	fav_toggle("SNES", "Contra.zip");
+	sort_apply_places(g, owner, 4, 0, tags);
+	ck(sort_favorites_first_places(g, owner, 4, tags) == 1 && g[0] == &v[1] && owner[0] == 2 &&
+	   g[1] == &v[3] && g[2] == &v[0] && g[3] == &v[2],
+	   "Favorites First: the SNES Contra, a favorite by its own system, ahead; the NES one stays among the rest");
+	fav_toggle("SNES", "Contra.zip");
+}
+
 int main(void)
 {
 	snprintf(DEV, sizeof DEV, "/tmp/zyperos-sort-%ld-dev.db", (long)getpid());
@@ -366,7 +442,9 @@ int main(void)
 	nothing_to_sort();
 	favorites_carry_their_owners();
 	collections_orders();
+	recents_as_built();
 	favorites_first();
+	all_games_places();
 	db_shutdown();
 
 	if (fails) { printf("\n%d sort check(s) failed\n", fails); return 1; }

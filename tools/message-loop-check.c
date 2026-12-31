@@ -36,13 +36,20 @@ static int g_menu_header_h;
 typedef struct menu_side menu_side;
 static void (*g_menu_side)(app *a, const menu_side *at);
 static int g_menu_side_w;
+/* ...and the rows kept free under its list for the picture (menu_style's side_foot) */
+static int g_menu_side_foot;
 /* ...and whether its footer stays under its rows (menu_style's pin_foot) */
 static bool g_menu_pin_foot;
+static bool g_menu_secret;
+/* No recording here (src/private.h): tools/private-gate-check.c has one */
+static void private_mark(void) { }
+/* ...and whether it gives its air before it hides a row (close) */
+static bool g_menu_close;
 static bool g_snap_drawing;
 static mm_frame g_pframe;
 #define PANEL_REST ((mm_frame){ {1,0}, {1,1}, 1, false })
 enum { PANEL_MENU, PANEL_HOT, PANEL_TILES, PANEL_P2, PANEL_MOVE, PANEL_TILES_GRID, PANEL_LIST, PANEL_LINK,
-       PANEL_CONFIRM, PANEL_REPORT, PANEL_TEST,
+       PANEL_CONFIRM, PANEL_CODE, PANEL_SHARE,
        VCOL_MESSAGE };
 /* A tiles panel's marks (src/ds/glyph.h's ui_glyph): none here */
 #define UI_GLYPH_COUNT 0
@@ -120,13 +127,14 @@ static void move_page(app *a, const char *heading, const menu_row *rows, int n, 
 static void link_panel(app *a, const char *heading, const menu_row *rows, int n, int sel,
                        unsigned accent, mm_pose pose)
 { (void)a; (void)heading; (void)rows; (void)n; (void)sel; (void)accent; (void)pose; assert(0); }
-static void confirm_panel_draw(app *a, const char *heading, const menu_row *rows, const int *marks,
+static void confirm_panel_draw(app *a, const char *heading, const menu_row *rows, const int *marks, int n,
                                int sel, int width, bool live, mm_pose pose)
-{ (void)a; (void)heading; (void)rows; (void)marks; (void)sel; (void)width; (void)live; (void)pose; assert(0); }
-static void report_panel(app *a, const menu_row *rows, int n, mm_pose pose)
-{ (void)a; (void)rows; (void)n; (void)pose; assert(0); }
-static void testbuild_panel(app *a, const menu_row *rows, int n, mm_pose pose)
-{ (void)a; (void)rows; (void)n; (void)pose; assert(0); }
+{ (void)a; (void)heading; (void)rows; (void)marks; (void)n; (void)sel; (void)width; (void)live; (void)pose; assert(0); }
+static void codepage_panel(app *a, const char *heading, const menu_row *rows, int n, mm_pose pose)
+{ (void)a; (void)heading; (void)rows; (void)n; (void)pose; assert(0); }
+static void screenshare_panel(app *a, const char *heading, const menu_row *rows, int n, int sel,
+                              unsigned look, mm_pose pose)
+{ (void)a; (void)heading; (void)rows; (void)n; (void)sel; (void)look; (void)pose; assert(0); }
 #include "message-loop.inc"
 
 static void game_backdrop(app *a, void *ctx, float k)

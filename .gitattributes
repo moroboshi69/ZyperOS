@@ -1,0 +1,3 @@
+# The installer's tests put this file on a pretend card (installer/src-tauri/src/r36s.rs)
+# as the image has it, with LF. Git on Windows would check it out with CR LF.
+plastron/buildroot/board/r36s/r36s-boot.txt text eol=lf

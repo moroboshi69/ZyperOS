@@ -4,8 +4,12 @@
 # board: the power-off's line with the level, the voltage, the status, the
 # cable, whether it came from a game (the launcher's .playing with its "off"
 # line) and the power chip's registers; the start's lines at their times and
-# a line at a jump of the level and at a change of the charger's status; the
-# log kept to its last lines; nothing at all on a board with no settings
+# a line at a jump of the level and at a change of the charger's status; a
+# line as a game starts and as it ends, with its system's tag and the time it
+# ran, never its name, and none for the record a power-off leaves; a board's
+# own words (temperatures, the fan's step, the charge current) and its lines
+# while the cable is in; the log
+# kept to its last lines; nothing at all on a board with no settings
 # file. And the register file's one danger: only two hex digits from the
 # board's lists ever reach its reader (from 0x100 on, the AXP2202's file
 # writes the chip), every other word said "refused" and given to nothing,
@@ -17,7 +21,6 @@
 set -u
 BATTLOG=${BATTLOG:-plastron/buildroot/package/zyperos/zyperos-battlog}
 CONF=plastron/buildroot/board/brick/rootfs-overlay/etc/default/battlog
-INITTAB=plastron/buildroot/board/brick/rootfs-overlay/etc/inittab
 INIT=plastron/buildroot/package/zyperos/zyperos.init
 T=$(mktemp -d "${TMPDIR:-/tmp}/battlog-check.XXXXXX")
 WATCH=
@@ -46,9 +49,26 @@ chmod +x "$T/pmic"
 printf '#!/bin/sh\n[ -e "%s/card-up" ]\n' "$T" > "$T/mountpoint"
 chmod +x "$T/mountpoint"
 touch "$T/card-up"
-# A lock someone else holds, as flock says it: -n refused, waiting given
-printf '#!/bin/sh\n[ "$1" = -n ] && exit 1\nexit 0\n' > "$T/flock-held"
-chmod +x "$T/flock-held"
+# A lock someone else holds, as flock says it. The other lets go only once it
+# is waited for, by a flock that waits or by a second try, so the order shows
+# a wait, whatever the computer's load: each way flock was asked is written
+# down, one -n alone is refused, and anything after it is given
+cat > "$T/flock-held" << 'EOF'
+#!/bin/sh
+echo "$*" >> "$LOCK_ASKED"
+[ "$(cat "$LOCK_ASKED")" = "-n 9" ] && exit 1
+exit 0
+EOF
+# The same before flock's own: the holder's end is what lets go
+cat > "$T/flock-real" << 'EOF'
+#!/bin/sh
+echo "$*" >> "$LOCK_ASKED"
+[ "$(cat "$LOCK_ASKED")" = "-n 9" ] || kill "$LOCK_HOLDER" 2> /dev/null
+exec flock "$@"
+EOF
+chmod +x "$T/flock-held" "$T/flock-real"
+export LOCK_ASKED="$T/lock-asked"
+lock_asked() { tr '\n' ',' < "$LOCK_ASKED" 2> /dev/null; }
 conf() {
 	cat > "$T/conf" << EOF
 LOG=$T/logs/battery.log
@@ -65,13 +85,13 @@ EOF
 run() {
 	BATTLOG_CONF=$T/conf FLOCK=${FLOCK_T:-true} MOUNTPOINT=$T/mountpoint LOCK=$T/lock PMIC_READ=$T/pmic \
 		PMIC_ASKED=$T/asked UPTIME=$T/uptime PLAYING=$T/playing SYSTEM=$T/system STARTS=${STARTS_T:-1 2} \
-		EVERY=1 JUMP=3 KEEP_LINES=${KEEP_LINES:-600} sh "$BATTLOG" "$@"
+		EVERY=1 JUMP=3 KEEP_LINES=${KEEP_LINES:-600} GAME_EVERY=0.1 sh "$BATTLOG" "$@"
 }
 # The same, the script in place of this subshell, so its pid is $! here
 run_exec() {
 	exec env BATTLOG_CONF=$T/conf FLOCK=true MOUNTPOINT=$T/mountpoint LOCK=$T/lock PMIC_READ=$T/pmic \
 		PMIC_ASKED=$T/asked UPTIME=$T/uptime PLAYING=$T/playing SYSTEM=$T/system STARTS="${STARTS_T:-1 2}" \
-		EVERY=1 JUMP=3 KEEP_LINES=${KEEP_LINES:-600} sh "$BATTLOG" "$@"
+		EVERY=1 JUMP=3 KEEP_LINES=${KEEP_LINES:-600} GAME_EVERY=0.1 sh "$BATTLOG" "$@"
 }
 last() { tail -n 1 "$T/logs/battery.log" 2> /dev/null; }
 asked() { tr '\n' ' ' < "$T/asked" 2> /dev/null | sed 's/ $//'; }
@@ -163,35 +183,161 @@ kill $WATCH 2> /dev/null
 wait $WATCH 2> /dev/null
 WATCH=
 
-# The power-off never waits for the lock: held by another process, its line
-# goes at once, without registers, and the reader is not asked
+# A game's start and end, from the games' watch in the foreground here
 conf "20 21 a4" "a4 a2"
-rm -f "$T/asked"
-t0=$(date +%s)
+rm -rf "$T/logs" "$T/asked" "$T/playing"
+echo 78 > "$T/sys/capacity"
+echo Discharging > "$T/sys/status"
+# the record the last power-off left, its "off" line there: no game yet
+printf 'NDS\n/mnt/SDCARD/Roms/NDS/Secret Name.nds\noff\n' > "$T/playing"
+echo "100.50 80.00" > "$T/uptime"
+( run_exec games ) > /dev/null 2>&1 &
+WATCH=$!
+sleep 0.5
+[ ! -s "$T/logs/battery.log" ] && ok "the record a power-off left is no game started" \
+	|| bad "the power-off's record: $(cat "$T/logs/battery.log")"
+# the launcher back into it, or a new game: its record without "off"
+printf 'NDS\n/mnt/SDCARD/Roms/NDS/Secret Name.nds\n' > "$T/playing"
+n=0
+while ! grep -q " game " "$T/logs/battery.log" 2> /dev/null && [ $n -lt 100 ]; do sleep 0.05; n=$((n + 1)); done
+grep -q " up 100 game capacity=78 voltage=3912000 status=Discharging cable=0 system=NDS version=1.1.3 a4=0xa4 a2=0xa2$" \
+	"$T/logs/battery.log" 2> /dev/null && ok "a game started: a line with its system, the level, the voltage and the gauge's registers" \
+	|| bad "a game started: $(cat "$T/logs/battery.log" 2> /dev/null)"
+echo 71 > "$T/sys/capacity"
+echo 3801000 > "$T/sys/voltage"
+echo "1480.75 900.00" > "$T/uptime"
+rm -f "$T/playing"
+n=0
+while ! grep -q " game-end " "$T/logs/battery.log" 2> /dev/null && [ $n -lt 100 ]; do sleep 0.05; n=$((n + 1)); done
+grep -q " up 1480 game-end capacity=71 voltage=3801000 status=Discharging cable=0 system=NDS for=1380s version=1.1.3 a4=0xa4 a2=0xa2$" \
+	"$T/logs/battery.log" 2> /dev/null && ok "  ...and ended: a line with the time it ran, 1380 s" \
+	|| bad "  ...ended: $(tail -n 1 "$T/logs/battery.log" 2> /dev/null)"
+# a power-off asked over a game: its record gets "off", and no end line
+printf 'G B$A\n/mnt/SDCARD/Roms/GBA/x.gba\n' > "$T/playing"
+n=0
+while [ "$(grep -c ' game ' "$T/logs/battery.log" 2> /dev/null)" != 2 ] && [ $n -lt 100 ]; do sleep 0.05; n=$((n + 1)); done
+grep -q " game .* system=G_B_A version=" "$T/logs/battery.log" && ok "  ...a tag's other characters made _ (system=G_B_A)" \
+	|| bad "  ...the odd tag: $(tail -n 1 "$T/logs/battery.log")"
+printf 'off\n' >> "$T/playing"
+sleep 0.5
+[ "$(grep -c ' game-end ' "$T/logs/battery.log")" = 1 ] && ok "  ...a power-off asked over a game is no game's end (its own line says game=yes)" \
+	|| bad "  ...the power-off over a game: $(tail -n 1 "$T/logs/battery.log")"
+! grep -q 'Secret\|Roms\|x\.gba' "$T/logs/battery.log" && ok "  ...never the game's name or file" \
+	|| bad "  ...a game's name in the log: $(grep 'Secret\|Roms\|x\.gba' "$T/logs/battery.log")"
+kill $WATCH 2> /dev/null
+wait $WATCH 2> /dev/null
+WATCH=
+rm -f "$T/playing"
+echo 78 > "$T/sys/capacity"
+echo 3912000 > "$T/sys/voltage"
+echo "100.50 80.00" > "$T/uptime"
+
+# A board's own words: files, a thermal zone and a cooling device found by
+# type whatever their number, "-" for what is not there; in every line but
+# the power-off's. And with the cable in, a line each CHARGE_EVERY s
+mkdir -p "$T/thermal/thermal_zone0" "$T/thermal/thermal_zone3" "$T/thermal/cooling_device0" "$T/thermal/cooling_device2"
+echo gpu_zone > "$T/thermal/thermal_zone0/type"; echo 39000 > "$T/thermal/thermal_zone0/temp"
+echo cpu_zone > "$T/thermal/thermal_zone3/type"; echo 41300 > "$T/thermal/thermal_zone3/temp"
+echo cpufreq > "$T/thermal/cooling_device0/type"; echo 0 > "$T/thermal/cooling_device0/cur_state"
+echo pwm-fan > "$T/thermal/cooling_device2/type"; echo 11 > "$T/thermal/cooling_device2/cur_state"
+echo 312 > "$T/sys/temp"
+conf "" ""
+cat >> "$T/conf" << EOF
+THERMAL=$T/thermal
+EXTRA="temp=$T/sys/temp cpu=zone:cpu_zone npu=zone:npu_zone fan=cooler:pwm-fan ma=$T/sys/none"
+CHARGE_EVERY=10
+EOF
+rm -rf "$T/logs"
+echo 0 > "$T/sys/online"
+( STARTS_T=1 run_exec watch ) > /dev/null 2>&1 &
+WATCH=$!
+n=0
+while ! grep -q ' start-1s ' "$T/logs/battery.log" 2> /dev/null && [ $n -lt 100 ]; do sleep 0.05; n=$((n + 1)); done
+case $(last) in
+*" up 100 start-1s capacity=78 voltage=3912000 status=Discharging cable=0 temp=312 cpu=41300 npu=- fan=11 ma=- version=1.1.3")
+	ok "a board's own words: a file, a zone and the fan found by type, \"-\" for one that is not there" ;;
+*) bad "a board's own words: $(last)" ;; esac
+sleep 1.5
+! grep -q ' charge ' "$T/logs/battery.log" && ok "  ...the cable out: no charge line" || bad "  ...the cable out: $(last)"
+echo 1 > "$T/sys/online"
+n=0
+while ! grep -q ' charge ' "$T/logs/battery.log" && [ $n -lt 100 ]; do sleep 0.05; n=$((n + 1)); done
+sleep 2.2
+[ "$(grep -c ' charge ' "$T/logs/battery.log")" = 1 ] && ok "  ...the cable in: a charge line, and no second one before its time" \
+	|| bad "  ...the cable in: $(grep -c ' charge ' "$T/logs/battery.log") charge lines"
+echo "110.50 80.00" > "$T/uptime"
+n=0
+while [ "$(grep -c ' charge ' "$T/logs/battery.log")" != 2 ] && [ $n -lt 100 ]; do sleep 0.05; n=$((n + 1)); done
+[ "$(grep -c ' charge .* cable=1 temp=312 cpu=41300 ' "$T/logs/battery.log")" = 2 ] && ok "  ...and the next 10 s later" \
+	|| bad "  ...10 s later: $(last)"
+kill $WATCH 2> /dev/null
+wait $WATCH 2> /dev/null
+WATCH=
+run off
+case $(last) in
+*" off capacity=78 voltage=3912000 status=Discharging cable=1 game=no version=1.1.3") ok "  ...the power-off's line goes without them" ;;
+*) bad "  ...the power-off's line: $(last)" ;; esac
+echo 0 > "$T/sys/online"
+echo "100.50 80.00" > "$T/uptime"
+
+# The boards with settings of their own, against what their kernels have:
+# each word of EXTRA well formed, the zones the ones the launcher reads, and
+# neither of them with registers to read
+for board in smartpros rg35xxsp; do
+	c=plastron/buildroot/board/$board/rootfs-overlay/etc/default/battlog
+	w=$(sed -n 's/^EXTRA="\(.*\)"$/\1/p' "$c" 2> /dev/null)
+	good=yes
+	[ -n "$w" ] || good="no EXTRA"
+	for x in $w; do
+		case $x in
+		[a-z]*=/sys/class/power_supply/*/* | fan=cooler:pwm-fan) ;;
+		[a-z]*=zone:*) grep -q "\"${x#*=zone:}\"" "src/device/${board}_profile.c" || good="$x is no zone of its profile" ;;
+		*) good="$x" ;;
+		esac
+	done
+	grep -q '^CHARGE_EVERY=[1-9][0-9]*$' "$c" 2> /dev/null || good="no CHARGE_EVERY"
+	# 144 lines a day on a charger: at the script's own 600 the power-offs before it are soon gone
+	[ "$(sed -n 's/^KEEP_LINES=\([0-9]*\)$/\1/p' "$c" 2> /dev/null)" -ge 1500 ] 2> /dev/null || good="KEEP_LINES under 1500"
+	grep -q '^\(PMIC_REG\|REGS_[A-Z]*\)=' "$c" 2> /dev/null && good="registers"
+	[ "$good" = yes ] && ok "$board's own settings: $(echo "$w" | wc -w | tr -d ' ') words, a line while the cable is in, no registers" \
+		|| bad "$board's own settings: $good"
+done
+s=plastron/buildroot/board/rg35xxsp/rootfs-overlay/etc/init.d/S90battlog
+[ -x "$s" ] && grep -q '/usr/lib/zyperos/battlog start ;;$' "$s" && ok "rg35xxsp: its own start script runs it" \
+	|| bad "rg35xxsp: no start script runs it ($s)"
+
+# The power-off never waits for the lock: held by another process, its line
+# goes without registers, the lock asked for once and the reader not at all
+conf "20 21 a4" "a4 a2"
+rm -f "$T/asked" "$LOCK_ASKED"
 FLOCK_T=$T/flock-held run off
-t1=$(date +%s)
 case $(last) in *" off capacity="*" game=no version=1.1.3 regs=busy") ok "the lock held: the power-off's line at once, regs=busy" ;;
 *) bad "the lock held: $(last)" ;; esac
-[ ! -s "$T/asked" ] && [ $((t1 - t0)) -le 2 ] && ok "  ...in $((t1 - t0)) s, the reader not asked" \
-	|| bad "  ...took $((t1 - t0)) s, the reader asked: $(asked)"
+[ ! -s "$T/asked" ] && [ "$(lock_asked)" = "-n 9," ] && ok "  ...the lock asked for once and never waited for, the reader not asked" \
+	|| bad "  ...the lock was asked for: $(lock_asked) the reader: $(asked)"
 # ...and with the real lock where the computer has flock (the device's
-# busybox does): another process holding it, the power-off within 2 s
+# busybox does): the line is there, and the other process still holds it
 if command -v flock > /dev/null 2>&1; then
-	# the holder is the sleep itself (exec), so killing it lets the lock go
-	( flock 9 && exec sleep 30 ) 9>> "$T/lock" &
-	holder=$!
-	n=0
-	while ! FLOCK_T=flock sh -c 'flock -n 9 && exit 1 || exit 0' 9>> "$T/lock" && [ $n -lt 100 ]; do sleep 0.05; n=$((n + 1)); done
-	t0=$(date +%s)
-	FLOCK_T=flock run off
-	t1=$(date +%s)
-	kill $holder 2> /dev/null
-	wait $holder 2> /dev/null
-	case $(last) in *" regs=busy") [ $((t1 - t0)) -le 2 ] && ok "  ...with flock's own lock held by another process: back in $((t1 - t0)) s" \
-		|| bad "  ...with flock: $((t1 - t0)) s" ;;
-	*) bad "  ...with flock: $(last)" ;; esac
+	# the holder is the cat itself (exec), on a pipe nobody writes to, so
+	# killing it, and nothing else, lets the lock go
+	mkfifo "$T/held" "$T/never"
+	( flock 9; echo $? > "$T/held"; exec cat "$T/never" ) 9>> "$T/lock" &
+	WATCH=$!
+	read -r n < "$T/held"
+	[ "$n" = 0 ] || bad "  ...with flock: the lock was not taken ($n)"
+	export LOCK_HOLDER=$WATCH
+	rm -f "$LOCK_ASKED"
+	FLOCK_T=$T/flock-real run off
+	flock -n "$T/lock" true && n=free || n=held
+	kill $WATCH 2> /dev/null
+	wait $WATCH 2> /dev/null
+	WATCH=
+	case $n,$(lock_asked)$(last) in "held,-n 9,"*" regs=busy") ok "  ...with flock's own lock: the line written, and the other process holds it still" ;;
+	*) bad "  ...with flock: the lock $n after it, asked for: $(lock_asked) the line: $(last)" ;; esac
 	FLOCK_T=flock run off
 	case $(last) in *" a4=0xa4 a2=0xa2") ok "  ...and with it free, the registers read under it" ;; *) bad "  ...with flock free: $(last)" ;; esac
+else
+	echo "  skipped: the lock as the real flock takes it, no flock on this computer"
 fi
 
 # No card mounted: no line, and no folder made where it would be (every line
@@ -217,15 +363,19 @@ WATCH=
 n=$(wc -l < "$T/logs/battery.log" | tr -d ' ')
 [ "$n" = 4 ] && ok "  ...the start trims it to its last lines, then writes its own (4)" || bad "  ...after the start: $n lines"
 
-# The order on the Brick
+# The order, on the Brick and on the Smart Pro S, which has an inittab of its
+# own over the Brick's settings
+for board in brick smartpros; do
+INITTAB=plastron/buildroot/board/$board/rootfs-overlay/etc/inittab
 c=$(grep -n '^::sysinit:/usr/sbin/crashlog$' "$INITTAB" | cut -d: -f1)
 b=$(grep -n '^::sysinit:/usr/lib/zyperos/battlog start$' "$INITTAB" | cut -d: -f1)
-[ -n "$c" ] && [ -n "$b" ] && [ "$b" -gt "$c" ] && ok "the inittab starts it after crashlog (line $b after $c)" \
-	|| bad "the inittab's battlog start line ($b) is not after crashlog's ($c)"
+[ -n "$c" ] && [ -n "$b" ] && [ "$b" -gt "$c" ] && ok "$board: the inittab starts it after crashlog (line $b after $c)" \
+	|| bad "$board: the inittab's battlog start line ($b) is not after crashlog's ($c)"
 z=$(grep -n '^::shutdown:/etc/init.d/zyperos stop$' "$INITTAB" | cut -d: -f1)
 d=$(grep -n '^::shutdown:/etc/init.d/datapart stop$' "$INITTAB" | cut -d: -f1)
-[ -n "$z" ] && [ -n "$d" ] && [ "$z" -lt "$d" ] && ok "zyperos stop comes before the card's unmount (line $z, $d)" \
-	|| bad "zyperos stop ($z) is not before datapart stop ($d)"
+[ -n "$z" ] && [ -n "$d" ] && [ "$z" -lt "$d" ] && ok "$board: zyperos stop comes before the card's unmount (line $z, $d)" \
+	|| bad "$board: zyperos stop ($z) is not before datapart stop ($d)"
+done
 o=$(grep -n '/usr/lib/zyperos/battlog off$' "$INIT" | head -n 1 | cut -d: -f1)
 s=$(grep -n '/shutdown.txt"$' "$INIT" | head -n 1 | cut -d: -f1)
 k=$(grep -n 'killall -TERM zyperos.elf mp4d diatom' "$INIT" | head -n 1 | cut -d: -f1)

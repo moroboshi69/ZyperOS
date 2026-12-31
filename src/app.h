@@ -19,7 +19,10 @@
 #include "mp4queue.h"
 #include "platform.h"
 #include "status.h"
+#include "topbar.h"
 #include "sysupdate.h"
+#include "texload.h"
+#include "toastart.h"
 
 #include <SDL.h>
 #include <signal.h>
@@ -72,6 +75,16 @@ typedef struct {
 	 * is under, the accent, and where the save state lives all follow from
 	 * it, and every one of them would be wrong if taken from the shelf. */
 	int *owner;
+	/* All Games only (DESIGN.md 11.88), NULL on every other shelf: where
+	 * each of its games is, a pointer into its own system's games
+	 * (sys_games), with `owner` the system. Its `list.items` is NULL and
+	 * `list.count` how many: a game is read where it is, never copied, so
+	 * 10,000 games cost 32 bytes each here and not 1,120 (my pick in the
+	 * All Games lab, 2026-12-16: places). Read a shelf's game with
+	 * sv_game, never list.items. A system's games moved or let go
+	 * (sort_shelf, a scan, a delete, a rename) take All Games' places with
+	 * them: allgames_follow builds it again (src/shelfbuild.h). */
+	game_entry **ref;
 	/* MP4's shelf only, NULL on every other: the album card k is. A card's
 	 * cover, a fetched cover landing on it, and A on it all go by the album,
 	 * and with two orders a card's place is no longer its album's number. */
@@ -124,6 +137,19 @@ static inline game_list *sys_games(sysview *v)
 static inline const game_list *sys_games_c(const sysview *v)
 {
 	return v->all ? v->all : &v->list;
+}
+
+/* Game `i` of a shelf as it shows it: in its list, or on All Games where
+ * its place says (sysview.ref) */
+static inline game_entry *sv_game(const sysview *v, int i)
+{
+	return v->ref ? v->ref[i] : &v->list.items[i];
+}
+/* Game `k` of every game of a shelf, sys_games's index (a folder's games
+ * too): on All Games, whose places are every game it has, its place `k` */
+static inline game_entry *sys_game(sysview *v, int k)
+{
+	return v->ref ? v->ref[k] : &sys_games(v)->items[k];
 }
 
 /* Diatom's display modes, in the order ZyperOS offers them: the sensible
@@ -198,6 +224,7 @@ static const struct { const char *name; str_id text; bool gpu; const char *only;
 	{ "scanlines",   S_GAMEMENU_SHADER_SCANLINES,    true,  NULL },
 	{ "lcd",         S_GAMEMENU_SHADER_LCD,          true,  NULL },
 	{ "lcd-unlit",   S_GAMEMENU_SHADER_LCD_UNLIT,    true,  " GB GBC GBA " },
+	{ "gb-dmg",      S_GAMEMENU_SHADER_GB_DMG,       true,  " GB " },
 };
 #define SHADER_COUNT ((int)(sizeof SHADERS / sizeof SHADERS[0]))
 
@@ -364,14 +391,37 @@ void preview_path(app *a, int s, const game_entry *g, char *out, size_t n);
 void card_frame_path(app *a, int s, const game_entry *g, char *out, size_t n);
 void state_path(app *a, int s, const game_entry *g, char *out, size_t n);
 int  shelf_owner(app *a, int sysidx, int item);
+/* The system `tag` in sys.systems[] now, the ones off the home too, or -1.
+ * A shelf coming or going moves every one after it, so an index or a pointer
+ * into sys.systems[] or view[] is good until a shelf can have moved: past a
+ * game, a rescan or Sync, the system is found again by its tag. */
+int  sys_at_tag(const app *a, const char *tag);
 void box_art_path(const char *roms, const char *folder, const char *name, char *out, size_t n);
+/* Game `g` of system `o`'s cover asked of the art workers as slot (sys, idx),
+ * where a game's card finds it (its own, then EmulationStation's); a game
+ * with none comes back with no picture, and no card is drawn for it. False
+ * with no workers (a shot): `*now` is it, the caller's to free, or NULL.
+ * From a worker it comes as the tile `t` says; `*now` is the whole picture */
+bool game_cover_ask(app *a, int sys, int idx, int o, const game_entry *g, const texload_tile *t,
+                    SDL_Surface **now);
 SDL_Texture *game_get_tex(void *ctx, int i, int *w, int *h, float *cb);
 
 /* MP4: the place in a book or a film kept, and the player polled */
 void book_keep(bool now);
+/* Files of MP4's are gone from the card: the keepers of a video's and a
+ * book's place forget the one they remember */
+void mp4_places_forget(void);
+/* Video `track` was marked by hand, watched or not: the player, which may
+ * still have it, writes no place of it until it goes on (src/vidplace.h) */
+void mp4_place_marked(const char *track, bool watched);
 /* MP4's resume row gone (src/mp4resume.h): a port about to take the sound,
  * after which nothing should open by itself */
 void resume_clear(void);
+/* NULL: after power off, held. Otherwise A on this saved song on MP4 home. */
+bool mp4_resume_queue(const char *manual);
+/* A song put into MP4's queue or taken out: the queue is kept by its songs
+ * from now on (src/mp4resume.h's list) */
+void mp4_queue_edited(void);
 /* MP4's Quit on something paused: it stops, a book's or a video's place kept */
 void mp4_quit(void);
 void mp4_poll(void);
@@ -382,7 +432,7 @@ bool mp4_hand_take(void);
 /* Your PICO-8 quiet while MP4 plays (src/main.c): the equalizer's file's cut
  * set for what MP4 does as the launcher hands over to your PICO-8 (`pico8`),
  * cleared for any other program and as the launcher starts */
-void port_quiet_hand(bool pico8);
+void port_quiet_hand(bool keeps_mp4);
 /* SELECT in the in-game menu over such a program: MP4 made ready there,
  * false over any other (src/main.c) */
 bool port_mp4_ready(app *a);
@@ -410,7 +460,14 @@ bool status_clock(time_t t, char *out, size_t n);
 /* The power-off: the send-off, and everything it does around it */
 void anim_poweroff(app *a);
 void power_off_with(app *a, void (*anim)(app *a));
+/* The picture moving to the display there is now (plat_display_changed): the
+ * place kept and a game left running continued, as at a power-off, and the
+ * launcher ended for launch.sh to start again there (src/shelf_draw.c) */
+void display_handoff(app *a);
 void snap_off(void);
+/* What plays belongs to something drawn over the shelf until it is given back:
+ * the shelf behind it neither stops it nor shows one of its own */
+void snap_lend(bool lent);
 
 /* Each system's display mode, core and sort order, loaded; a shelf sorted */
 void display_load(app *a);
@@ -495,17 +552,32 @@ void core_game_step(const system_cfg *s, const char *file, int d, char *out, int
 void premap_home_changed(void);
 void premap_home_say(app *a);
 bool is_mp4(const system_cfg *s);
+/* Whether a system is Apps (src/apps_screen.h) */
+bool is_apps(const system_cfg *s);
+/* The home's last card, Add your games (src/starter.h): no system, no games */
+bool is_add(const system_cfg *s);
 void gm_quit(void);
+/* Whether the game that just ended left a save the card did not take, once */
+bool srm_lost_take(void);
 /* A pop-up over the running game, as the quick slot's (main.c's popup_now):
  * `head` and under it `body`, at the top for about a second and a half */
-void popup_say(const char *head, const char *body);
+void popup_say(toastart_id art, const char *head, const char *body);
+/* ...and how it went (src/toast.h), with the picture at `path` small beside
+ * the words: a screenshot, or a recording's still, and with `body` NULL the
+ * folder it went to. `path` NULL: a camera, and no folder */
+void popup_picture(toast_tone tone, const char *head, const char *body, const char *path);
 /* A Ports shelf's core, and a standalone emulator's: "run:<script>"
  * (main.c's launch_port hands both to launch.sh) */
 #define PORT_CORE    "port"
 #define RUN_PREFIX   "run:"
 /* A game Random Game, Search Games or px2-open picked, started once the
  * menu has gone (main.c's pick_launch) */
-typedef struct { int shelf, game; unsigned hold_ms; } game_pick;
+typedef struct {
+	int shelf, game;
+	unsigned hold_ms;
+	bool fresh;    /* from its beginning, without its resume point (the Search
+	                * page's Y, px2-open's --fresh) */
+} game_pick;
 extern game_pick g_pick;
 void pick_launch(app *a);
 
@@ -514,6 +586,9 @@ void pick_launch(app *a);
  * the last time), and its page up, which keeps the corner's mark off */
 void up_path(char *buf, size_t n, const char *name);
 void up_spawn(const char *cmd);
+/* The quick loader's word that this start came this far (shelf_draw.c); from the
+ * screens' loops and a game's, once a start */
+void quickload_tick(void);
 /* Cancel on System Update's page: the update program stops and removes what it staged */
 void up_cancel(void);
 /* The page said a folder from the computer (Flash Drive) was refused: once */
@@ -528,8 +603,18 @@ extern bool g_up_shown;
  * Menu Music's Song Pop-up */
 void theme_changed(app *a);
 void boot_theme_changed(void);
+/* This process writes the boot screen's words (src/bootwrite.h): the launcher,
+ * from its start on. boot_theme_last: a menu's or a list's own process that
+ * turns the handheld off, with no launcher after it to write them; it waits */
+void boot_theme_begin(void);
+void boot_theme_last(void);
 bool net_internet(bool *metered);
+/* A number that changes each time a link's lease is written, 0 while
+ * there is none: whoever failed with no network asks again when it is another
+ * (stm_again, src/store_model.h) */
+unsigned long long net_lease(void);
 bool net_via_phone(void);
+bool net_beside_wifi(void);
 extern bool g_clock24;
 extern bool g_song_popup;
 /* --status, for a shot: what the corner shows in place of the device's
@@ -564,7 +649,15 @@ void mp4_before_delete(const char *abs);
  * asked for or stopped (at g_snap_force_vol's sound, -1 for the setting's),
  * the account's one async slot let go, and the titles read again */
 unsigned draw_topbar(SDL_Renderer *r, int theme, SDL_Color soft, bool moving);
+/* The same bar with the battery as `batt_mode` shows it (BATT_BOTH), at rest,
+ * for a screen that draws it into a picture of its own (Quick Settings'
+ * top line): the clock, the marks and the battery with its words, as the
+ * home's bar shows them. Where it drew goes to `out`, and the home's own
+ * boxes stay. */
+unsigned draw_topbar_as(SDL_Renderer *r, int theme, SDL_Color soft, bool moving, int batt_mode,
+                        topbar_drawn *out);
 int  header_half(void);
+void header_room(int *x0, int *x1);   /* topbar_room, as the bar was drawn last */
 unsigned title_phase(app *a);
 void snap_ask(const char *req, bool hold);
 extern int g_snap_force_vol;
@@ -583,6 +676,10 @@ typedef struct { unsigned char st; unsigned asked_ms; } cover_state;
 extern ml_lib       g_mp4;
 extern char         g_mp4_root[CFG_STR * 2];
 extern unsigned     g_mp4_gen;
+/* One more each time a place on a shelf may be another game: every read of
+ * the shelves, a game renamed (File Transfer's page can, with any screen up)
+ * and one deleted. A page that keeps a game finds it again when it moved */
+unsigned            shelves_gen(void);
 extern cover_state *g_cov;
 extern int          g_mp4_kind;
 extern bool        *g_book_done;
@@ -608,10 +705,12 @@ void book_cycle_speed(void);
 void mp4_play(const char *const *paths, int n, int start, double at,
                bool book, double speed, const char *artist, const char *album);
 void mp4_cycle_mode(void);
-void video_cycle_repeat(void);   /* Y on a video: MP4's Repeat, Off, One, All */
+/* The same a step either way: Details' Mode row, Left and Right */
+void mp4_turn_mode(int d);
 typedef struct { const char *key; int glyph; } mp4_mode_name;
 extern const mp4_mode_name MP4_MODES[MUQ_MODES];
 void mp4_power(app *a);
+bool mp4_display_changed(app *a);
 typedef struct {
 	int          album;
 	char         song[LIB_PATH];   /* a song of Singles, whose own cover it is; "" */

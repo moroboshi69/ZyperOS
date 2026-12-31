@@ -24,7 +24,7 @@ static void setting(sqlite3 *db, const char *key, char *out, size_t n, const cha
 	sqlite3_finalize(st);
 }
 
-void pk_shot_feel(sqlite3 *db, bool dac, bool wired, pk_feel *f)
+void pk_shot_feel(sqlite3 *db, bool dac, bool wired, bool app, pk_feel *f)
 {
 	char v[32];
 	int s;
@@ -34,7 +34,9 @@ void pk_shot_feel(sqlite3 *db, bool dac, bool wired, pk_feel *f)
 	/* The launcher's own default when the row was never set (src/main.c) */
 	setting(db, "uisounds", v, sizeof v, uisound_setting_id(DS_VOICE_DEFAULT));
 	s = uisound_setting_parse(v);
-	f->voice = uisound_shot(s).level > 0.0f ? s : -1;
+	/* Never a voice over an app: nothing of the system's plays into the mix
+	 * an app shares (tools/portkeys.c, shot_feel) */
+	f->voice = !app && uisound_shot(s).level > 0.0f ? s : -1;
 	f->device = dac ? AOUT_USB_DEVICE : "default";
 	/* Audio Channels as src/aout_route.c's channels_load reads it */
 	setting(db, "channels", v, sizeof v, "auto");

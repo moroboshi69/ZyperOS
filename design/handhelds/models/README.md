@@ -105,9 +105,10 @@ quarter-size thumbnail for its card in Made for yours (`<id>-thumb.png`) and the
 section's picture (`<id>-music.png`, the poster's pose with its own Now Playing,
 in the Cassette look, on the screen), all written by its `tools/build-<id>-model.py`.
 
-ZyperOS Installer shows the same handhelds, with the same files: its Handheld
-step's cards show each poster, the chosen card and the side after it the
-`.glb` through `site/pixel2.js`. `installer/tools/design-files.py` copies
+ZyperOS Installer shows the same handhelds: its Handheld step's cards show each
+poster, the chosen card and the side after it the `.glb` through
+`site/pixel2.js`, as `installer/tools/pack-models.py` packed it into
+`design/handhelds/packed`. `installer/tools/design-files.py` copies
 them, `site/pixel2.js` and `site/devices.json` into `installer/ui/3d` before
 every build of the installer; nothing there is kept in git.
 
@@ -325,6 +326,151 @@ with `res/readme/rgb20s/systems.png` on its screen (or `RGB20S_SCREEN`), and
 the R36S's (the same 640x480 screen, keys and words) but `controls-tab.png`,
 which shows its own drawing.
 
+## R36S Plus
+
+`r36splus.glb`, `r36splus-poster.webp`, `r36splus-thumb.png` and
+`r36splus-music.png` are the R36S Plus, built by
+`tools/build-r36splus-model.py` from the measures of the launcher's own
+drawing of it, `src/device/r36splus_measures.h`, which the script reads: an
+inch tape on a tester's unit, and photos of it from every side beside an R36S.
+The photos are reference only: nothing is traced from them, and no maker's
+mark is on the model (the label on its back is blank). The same words on GUESS
+hold.
+
+It is that tester's yellow one with black keys and red stick caps, the colours
+of the maker's own pictures too. What the drawing leaves out is in the script:
+the back's swell behind each pair of shoulder keys (24.2 deep, where the thin
+part is 13.9 and the grip 20.2) with the trough between them, the battery's
+ribbed cover and its catch, the card slots, and the ports. All four corners
+are 5.8 round, by the maker's straight view; the drawing's 3.0 at the top is a
+guess.
+
+```sh
+blender -t 4 --background --python-exit-code 1 --python tools/build-r36splus-model.py -- --render
+```
+
+The poster is 960 x 1370 (`frame_mm = 155.55`), the same pose, studio and
+scale, with `res/readme/r36splus/systems.png` on its square screen (or
+`R36SPLUS_SCREEN`), and `res/readme/r36splus/nowplaying-cassette.png` for
+`r36splus-music.png`. The posters' AgX view washes the yellow out, so the
+shell is `c08000` in the model and comes out near the photos'
+(`R36SPLUS_SHELL` and `R36SPLUS_STICKS` set others: `ecece8` and `121315` are
+the white one).
+
+## R36H
+
+`r36h.glb`, `r36h-poster.webp`, `r36h-thumb.png` and `r36h-music.png` are the
+R36H, built by `tools/build-r36h-model.py` from the measures of the launcher's
+own drawing of it, `src/device/r36h_measures.h`, which the script reads from
+there: an inch tape and straight photos of a tester's unit (board
+HL-R36H-V21). The photos are reference only: nothing is traced from them, and
+no maker's mark is on the model. It is a visual reconstruction, not CAD: every
+number the script marks GUESS was not measured, and a caliper's number
+replaces it.
+
+It is that unit's green, drawn solid: the unit's shell is clear, and what
+shows through it is not modelled. Black keys and sticks, SELECT and START with
+leaning sides, L1 and R1 round the corners; on the back the two rubber pads,
+the battery cover's line and its slanting stripes.
+
+```sh
+blender -t 4 --background --python-exit-code 1 --python tools/build-r36h-model.py -- --render
+```
+
+The poster uses the Smart Pro's pose, studio and scale, 1480 x 800
+(`frame_mm = 90.83`), with `res/readme/r36h/systems.png` on its screen (or
+`R36H_SCREEN`), and `res/readme/r36h/nowplaying-cassette.png` for
+`r36h-music.png`. The posters' AgX view washes the green out, so the shell is
+`00694f` in the model and comes out near the photos' (`R36H_SHELL` and
+`R36H_KEYS` set others).
+
+## R46H
+
+`r46h.glb`, `r46h-poster.webp`, `r46h-thumb.png` and `r46h-music.png` are the
+R46H, built by `tools/build-r46h-model.py` from
+`src/device/r46h_measures.h`, which the script reads: the maker's straight
+view of its front, 5.778 px a millimetre at 162 mm, and published photos of
+one beside an R36H. Nobody has measured one with a tape or calipers yet. The
+pictures are reference only: nothing is traced from them, and no maker's mark
+is on the model. The same words on GUESS hold.
+
+It is the white one of the maker's picture with black keys: the grips' steps
+on its top and bottom edges and 1.7 of depth more behind them, the volume
+rocker, one speaker slot under each grip, and a plain back with four screws.
+
+```sh
+blender -t 4 --background --python-exit-code 1 --python tools/build-r46h-model.py -- --render
+```
+
+The poster is 1640 x 880 (`frame_mm = 99.92`), the same pose, studio and
+scale, with `res/readme/r46h/systems.png` on its screen (or `R46H_SCREEN`;
+`R46H_SHELL` and `R46H_KEYS` set other colours).
+
+## R36H Pro Max
+
+`r36hpromax.glb`, `r36hpromax-poster.webp`, `r36hpromax-thumb.png` and
+`r36hpromax-music.png` are the R36H Pro Max, built by
+`tools/build-r36hpromax-model.py` from its listings (172 mm across, a 4.2 in
+4:3 screen) and the places `src/device/r36hpromax_measures.h` gives the
+launcher's own drawing of it, which the script reads from there: the maker's
+six straight views at that width, 3.552 px a millimetre. The pictures are
+reference only: nothing is traced from them, and no maker's mark is on the
+model. It is a visual reconstruction, not CAD: every number the script marks
+GUESS was not measured, and a caliper's number replaces it.
+
+It is the white one with red keys: a white shell with a wide curve at each
+top corner and a rounder one at the bottom, the sides bowed between them, and
+two grips behind it with a knurl on their outer side; the glass in the
+middle, SELECT and START round beside its top corners, the d-pad and A B X Y
+(each letter in its own colour) level with each other, a stick in a pale well
+under each, five leaning slots under each stick, and the light beside the
+glass. L1 and L2, R1 and R2 are bands round the top corners, one behind the
+other, their names moulded in; POWER, the reset key, VOL-, VOL+ and the round
+FN each sit in a shallow bed on the top edge; DC, TF1-OS, the jack, TF2-GAME
+and OTG are on a plate on the bottom edge. The back has the row of vents, the
+lattice of grooves and four screws.
+
+```sh
+R36HPROMAX_SCREEN=SHOT.png blender -t 4 --background --python-exit-code 1 --python tools/build-r36hpromax-model.py -- --render
+```
+
+The poster uses the Smart Pro's pose, studio and scale, 1720 x 880
+(`frame_mm = 99.92`), with `res/readme/r36hpromax/systems.png` on its screen
+(or `R36HPROMAX_SCREEN`), and `res/readme/r36hpromax/nowplaying-cassette.png`
+for `r36hpromax-music.png`. The posters' AgX view washes a bright red toward
+pink, so the keys are `9a0a10` in the model and come out near the picture's
+red (`R36HPROMAX_KEYS` and `R36HPROMAX_SHELL` set others).
+
+## R36 Ultra X
+
+`r36ultrax.glb`, `r36ultrax-poster.webp`, `r36ultrax-thumb.png` and
+`r36ultrax-music.png` are the R36 Ultra X, built by
+`tools/build-r36ultrax-model.py` from the places
+`src/device/r36ultrax_measures.h` gives the launcher's own drawing of it,
+which the script reads from there: photos of a real one, its front, back,
+both sides, top and bottom, scaled by its 4.5 in screen (101 x 145.7 mm). The
+photos are reference only and are not here: nothing is traced from them, no
+maker's mark is on the model, and its label is blank. It is a visual
+reconstruction, not CAD: every number the script marks GUESS was not measured,
+and a caliper's number replaces it.
+
+It is the clear green one with white keys, sticks and shoulders: SELECT, START
+and FN clear as the shell, A B X Y's letters in four colours, a football
+between the sticks, and two round grips behind it. The shell lets light
+through (`KHR_materials_transmission` in the `.glb`), and a dark board and a
+battery inside it, plain blocks, are what shows. The page draws a clear shell
+in a pass of its own, so it takes more of a graphics chip than a solid one.
+
+```sh
+R36ULTRAX_SCREEN=SHOT.png blender -t 4 --background --python-exit-code 1 --python tools/build-r36ultrax-model.py -- --render
+```
+
+The poster uses the Pixel 2 poster's pose, studio and scale, 960 x 1370
+(`frame_mm = 155.55`), with `res/readme/r36ultrax/systems.png` on its screen
+(or `R36ULTRAX_SCREEN`), and `res/readme/r36ultrax/nowplaying-cassette.png`
+for `r36ultrax-music.png`. `R36ULTRAX_CLEAR=0` makes the shell solid,
+`R36ULTRAX_SHELL` and `R36ULTRAX_KEYS` set other colours.
+
 ## TrimUI Brick Pro
 
 `brickpro.glb`, `brickpro-poster.webp`, `brickpro-thumb.png` and
@@ -399,6 +545,125 @@ held, with
 are its own (`DEVICE=rg35xxsp tools/readme-shots.py --art`): the R36S's
 640x480 screen and canvas, its own battery icon and its own drawing on
 `controls-tab.png`.
+
+## R36 Pro
+
+`r36pro.glb`, `r36pro-poster.webp`, `r36pro-thumb.png` and `r36pro-music.png`
+are the R36 Pro, built by `tools/build-r36pro-model.py` from
+`src/device/r36pro_measures.h`, which the script reads: the maker's straight
+views of its front, back and bottom at the 83 mm its size sheet gives the
+width, and its turned views for the sides. Nobody has measured one with a tape
+or calipers yet: the header's GUESSED block and the script's GUESS lines are
+what a caliper's number replaces. The pictures are reference only: nothing is
+traced from them, and no maker's mark is on the model.
+
+It is the solid white one with black keys: the football that is FN over the
+pitch of the speaker's grille, SELECT and START as hearts, the grips behind
+it, and the four shoulders.
+
+```sh
+blender -t 4 --background --python-exit-code 1 --python tools/build-r36pro-model.py -- --render
+```
+
+The poster is 880 x 1320 (`frame_mm = 149.88`), the Pixel 2 poster's pose,
+studio and scale, with `res/readme/r36s/systems.png` on its screen, 640x480
+too (or `R36PRO_SCREEN`; `R36PRO_SHELL` sets another colour).
+
+## RX6H
+
+`rx6h.glb`, `rx6h-poster.webp`, `rx6h-thumb.png` and `rx6h-music.png` are the
+RX6H, built by `tools/build-rx6h-model.py` from `src/device/rx6h_measures.h`,
+which the script reads: the maker's straight views of its front and back, 4.69
+px a millimetre by its lit 3.5 in screen, checked on a frame of an owner's
+video, and its depth from the maker's picture of the bottom edge of the
+Abxylute E1, which has the same shell. Nobody has measured one with a tape or
+calipers yet. The pictures are reference only: no maker's mark is on the
+model, and the label on its back is left out. The same words on GUESS hold.
+
+It is the white one: white keys, black sticks and a green light on each grip,
+the d-pad's cross on a disc in its well, L1 and R1 round the corners, and on
+the back the ten slanted grooves beside each grip and the speakers' slits.
+
+```sh
+blender -t 4 --background --python-exit-code 1 --python tools/build-rx6h-model.py -- --render
+```
+
+The poster is 1640 x 880 (`frame_mm = 99.92`), the same pose, studio and
+scale, with `res/readme/r36s/systems.png` on its screen, 640x480 too (or
+`RX6H_SCREEN`; `RX6H_SHELL` and `RX6H_KEYS` set other colours).
+
+## R36 Ultra
+
+`r36ultra.glb`, `r36ultra-poster.webp`, `r36ultra-thumb.png` and
+`r36ultra-music.png` are the R36 Ultra, built by
+`tools/build-r36ultra-model.py` from `src/device/r36ultra_measures.h`, which
+the script reads: the maker's straight view of its front, 5.88 px a millimetre
+at 145 mm, which a photo of one gives within 1 mm; its depth from the maker's
+turned view; and its back from photos of a white one, by its four screws.
+Nobody has measured one with a tape or calipers yet. The pictures are
+reference only: nothing is traced from them, and no maker's mark is on the
+model. The same words on GUESS hold.
+
+It is the white one, its keys and sticks white too: the square 4.0 in screen,
+a ring of light in each stick's well, the speaker's 34 holes in five slots,
+the four shoulders, and the rows of raised bricks over the battery's door.
+
+```sh
+blender -t 4 --background --python-exit-code 1 --python tools/build-r36ultra-model.py -- --render
+```
+
+The poster is 880 x 1430 (`frame_mm = 162.36`), the same pose, studio and
+scale. Its panel is 720x720 as the R36S Plus's, so `res/readme/r36splus/systems.png`
+is on its screen and `res/readme/r36splus/nowplaying-cassette.png` on
+`r36ultra-music.png`'s (or `R36ULTRA_SCREEN` and `R36ULTRA_MUSIC`;
+`R36ULTRA_SHELL` sets another colour).
+
+## R36XX
+
+`r36xx.glb`, `r36xx-poster.webp`, `r36xx-thumb.png` and `r36xx-music.png` are
+the R36XX, built by `tools/build-r36xx-model.py` from
+`src/device/r36xx_measures.h`, which the script reads: the maker's straight
+view of its front, 7.13 px a millimetre by its lit 3.5 in screen, and its
+turned and slanted views for the depth and the back. Every one of them is the
+maker's drawing: no photo of an R36XX was at hand, and nobody has measured one
+with a tape or calipers yet. The pictures are reference only: nothing is
+traced from them, and no maker's mark is on the model. The same words on GUESS
+hold, and the card slit on the left is where the right one is.
+
+It is the solid white one with black keys and sticks: round FN, SELECT and
+START on a slant, the speaker's pad between the d-pad and A B X Y, the four
+shoulders, and the battery's door with its five bars.
+
+```sh
+blender -t 4 --background --python-exit-code 1 --python tools/build-r36xx-model.py -- --render
+```
+
+The poster is 880 x 1250 (`frame_mm = 141.93`), the same pose, studio and
+scale, with `res/readme/r36s/systems.png` on its screen, 640x480 too (or
+`R36XX_SCREEN`; `R36XX_SHELL` sets another colour).
+
+## K36
+
+`k36.glb`, `k36-poster.webp`, `k36-thumb.png` and `k36-music.png` are the K36,
+built by `tools/build-k36-model.py` from `src/device/k36_measures.h`, which
+the script reads: the maker's straight view of its front, 8.68 px a millimetre
+by its lit 3.5 in screen, the maker's side and turned views, and photos of a
+white one for the front's print and the back. Nobody has measured one with a
+tape or calipers yet, and no picture found shows its bottom edge, which is
+plain on the model. The pictures are reference only: nothing is traced from
+them, and no maker's mark is on the model. The same words on GUESS hold.
+
+It is the warm grey one with black keys and sticks: FN, SELECT and START with
+their words on them, its name between slashes, the four shoulders over a step,
+and a back that swells into two halves for the hands.
+
+```sh
+blender -t 4 --background --python-exit-code 1 --python tools/build-k36-model.py -- --render
+```
+
+The poster is 880 x 1250 (`frame_mm = 141.93`), the same pose, studio and
+scale, with `res/readme/r36s/systems.png` on its screen, 640x480 too (or
+`K36_SCREEN`; `K36_SHELL` sets another colour).
 
 ## The R36S family's shoulders
 

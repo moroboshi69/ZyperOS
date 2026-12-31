@@ -1,0 +1,19 @@
+zyper-pack 1
+id hello-buttons
+name Hello Buttons
+by ZyperOS
+kind tools
+what Button test
+line Every button lights while you hold it.
+version 1.0.0
+build 1
+api 1
+runtime native
+exec bin/aarch64/hello-buttons
+license MIT
+source https://github.com/tarikbc/ZyperOS
+asks rumble A buzzes as it counts a press
+control dpad Lights its arm
+control a Counts a press
+control x Details: name, reset
+control lstick Moves L3's dot

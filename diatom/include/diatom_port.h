@@ -79,6 +79,7 @@ typedef enum {
 	 * the screen's backing rather than glowing white. Which systems it is
 	 * for is the host's to say (ZyperOS: the Game Boy's three). */
 	DIATOM_FILTER_LCD_UNLIT,
+	DIATOM_FILTER_GB_DMG,
 	DIATOM_FILTER_COUNT
 } diatom_filter;
 
@@ -94,6 +95,9 @@ typedef struct {
 	int  audio_buffer_frames;   /* capacity; DRC needs this, not just queued */
 	bool present_blocks;        /* does present() wait for vblank? */
 	bool gpu;                   /* can draw a core's GPU frames (diatom_port_gpu_begin) */
+	/* and a Vulkan core's, in images it shares (diatom_port_gpu_images):
+	 * the port says it can, and the system has a Vulkan driver */
+	bool vulkan;
 	bool rumble;                /* has a motor diatom_port_rumble can run */
 	/* The panel's refresh rate from its mode, Hz; 0 where the port does not
 	 * know it. A core within 1% of it runs at it, one frame a refresh (the
@@ -140,6 +144,23 @@ void diatom_port_shutdown(void);
 void diatom_port_present(const void *src, int w, int h, size_t pitch,
                          diatom_pixfmt fmt, diatom_rect dst,
                          diatom_filter filter);
+
+/* The same present, with the pixels handed over in place of copied: `*pixels`
+ * (malloc'd by the host, `*cap` bytes) becomes the port's, and the host gets
+ * one of the port's old buffers for it, or NULL with a cap of 0, to grow and
+ * write the next frame into. What the new one holds is an old frame, never
+ * to be shown.
+ *
+ * Returns the buffer it took, which the host may read, never write, until
+ * its next present of any kind or present_stop: the port reads it too. NULL
+ * when it took none: the frame was copied, or dropped, as present does, and
+ * `*pixels` is still the host's, untouched (the Brick, painting a frame on its
+ * CPU).
+ *
+ * A DS frame is 393 KB, and this copy is on the thread the game runs on. */
+const void *diatom_port_present_swap(void **pixels, size_t *cap, int w, int h, size_t pitch,
+                                     diatom_pixfmt fmt, diatom_rect dst,
+                                     diatom_filter filter);
 
 /* Parts of the frame drawn to places of their own: a Nintendo DS frame holds
  * two screens, top over bottom, and a layout puts each somewhere else on the
@@ -189,13 +210,11 @@ void diatom_port_strength(int percent);
  * buffer in one place instead of one per port, which matters on a device where
  * a notice is 150KB and the whole process is meant to hold 8MB.
  *
- * In ZyperOS's 1024-unit screen, as the port's level bar is drawn: a port
- * whose surface is narrower scales it by the same factor (the Pixel 2's 640,
- * 0.625), and one whose surface is that screen (the Brick's) draws it as it
- * is.
+ * In the surface's own pixels, laid one to one: at the top, in the middle,
+ * and under the level bar while that is up.
  *
- * ms == 0, or bgra == NULL, clears it. An image larger than the surface, so
- * scaled, is refused rather than clipped: something drawn half off the
+ * ms == 0, or bgra == NULL, clears it. An image larger than the surface is
+ * refused rather than clipped: something drawn half off the
  * screen is a bug that looks like a design choice. */
 void diatom_port_overlay(const uint8_t *bgra, int w, int h, unsigned ms);
 
@@ -273,6 +292,13 @@ typedef enum {
 
 void diatom_port_present_stop(diatom_park park);
 
+/* Whether a frame given to the port since the last present_stop has reached
+ * the panel, as the display said and not as it was asked: what the launcher
+ * showed before it is gone from there. A frame the display refused, or did
+ * not finish in time, is not one. The frame loop asks once a turn, until it
+ * is true. */
+bool diatom_port_on_glass(void);
+
 /* Frames drawn by the GPU: a core that renders with OpenGL ES draws into a
  * framebuffer the port owns instead of handing over pixels. Pixels would mean
  * reading every frame back from the GPU and uploading it again, which on the
@@ -292,10 +318,65 @@ typedef struct {
 	int  max_w, max_h;      /* the largest frame the core will draw */
 	bool depth, stencil;
 	bool top_down;          /* its first row at the top, not GL's way up */
+	/* The core draws with Vulkan, into images it shares
+	 * (diatom_port_gpu_images): begin makes the context and the slots'
+	 * textures, with no storage and no framebuffer */
+	bool shared;
 } diatom_gpu_spec;
+
+/* The frames a GPU core draws into in turn: the port's mailbox slots. A
+ * Vulkan core is told this many sync indices (src/vkhw.c). */
+#define DIATOM_GPU_SLOTS 3
+
+/* The images a Vulkan core draws into and shares (src/vkhw.c), image i the
+ * one it draws at sync index i: each a dma-buf of one plane, `fourcc` a
+ * DRM_FORMAT_ code. */
+typedef struct {
+	int      fd;
+	uint64_t modifier;      /* DRM format modifier, 0 = linear */
+	uint32_t offset, pitch; /* plane 0, bytes */
+} diatom_gpu_image;
+
+typedef struct {
+	int              w, h;
+	uint32_t         fourcc;
+	int              count;
+	diatom_gpu_image img[DIATOM_GPU_SLOTS];
+} diatom_gpu_images;
+
+/* A Vulkan core's frames (src/vkhw.c), after begin with `shared`:
+ * images: its images into the slots' textures, again whenever it makes new
+ *         ones; the host's thread, the fds the port's from then on.
+ * slot:   the slot its next frame goes into, one with no role once the GL
+ *         side is done reading it; any thread.
+ * drawn:  that frame is drawn once sync_fd (a sync file) signals; any
+ *         thread, the fd the port's. present_gpu then shows it as any GPU
+ *         frame.
+ * fast:   the host fast-forwards, or no longer: the slot is then given
+ *         without waiting for the last frame to reach the panel.
+ * image_check: the boot's check, its GL half: image 0 imported in a context
+ *         of the port's own, read after the GPU waited for sync_fd, its
+ *         first pixel `rgba` (R in the low byte); the fds stay the caller's. */
+bool diatom_port_gpu_images(const diatom_gpu_images *imgs);
+int  diatom_port_gpu_slot(void);
+void diatom_port_gpu_drawn(int slot, int sync_fd);
+void diatom_port_gpu_fast(bool on);
+bool diatom_port_gpu_image_check(const diatom_gpu_images *imgs, int sync_fd, uint32_t rgba,
+                                 char *why, size_t n);
+/* The Vulkan driver's opt-ins this handheld needs, set (on) while the host
+ * makes the instance and the core's device, and taken away (off) once the
+ * device is made: they are for that device alone. */
+void diatom_port_vk_env(bool on);
 
 bool  diatom_port_gpu_begin(const diatom_gpu_spec *spec);
 void  diatom_port_gpu_end(void);
+/* The largest frame changed in the middle of a game, up or down, as the core
+ * said before it draws one (PPSSPP's Rendering Resolution): the area made that
+ * size, on the same context, under the same framebuffer name. Only on the
+ * thread the context is current on, from inside the core's frame or between
+ * two. Frames already presented stay whole. False, with the area as it was,
+ * when it cannot be made. */
+bool  diatom_port_gpu_resize(int max_w, int max_h);
 /* The framebuffer to draw into, as a GL name: always the same one, with the
  * frame's own texture put under it here. The host calls it before every
  * frame, on its thread, since a core may read the name once and keep it; a
@@ -324,6 +405,18 @@ bool  diatom_port_gpu_read(void *xrgb, int *w, int *h, size_t cap);
  * more than caps.audio_buffer_frames; partial acceptance is how it says no. */
 size_t diatom_port_audio_write(const int16_t *frames, size_t n);
 size_t diatom_port_audio_queued(void);
+/* Drop only the outstanding game following a load, reset or game exit.
+ * Other sources on a shared device keep playing. */
+void diatom_port_audio_discard(void);
+
+/* An output that other sources share with the game boosts what they make
+ * together (the volume past its top): true, and the host leaves the game's
+ * own sound as it is. False from a port whose output is the game's alone. */
+bool diatom_port_audio_boost(int db);
+/* A short sound beside the game's, `n` mono frames at 48 kHz, each side's
+ * share given: true when the port plays it. False, and the host mixes it
+ * into the game's. */
+bool diatom_port_audio_aside(const int16_t *mono, size_t n, float left, float right);
 
 /* WHERE the sound goes, named the way this port's audio system names a device -
  * an ALSA device string on the Brick, an SDL device name on the desktop.
@@ -386,6 +479,19 @@ bool diatom_port_audio_start(void);
 void diatom_port_mute_set(bool on);
 bool diatom_port_mute_get(void);
 
+/* THE SPEAKER SILENT WHILE A TV PLAYS THE SOUND, the launcher's word too.
+ *
+ * Unlike the mute it cuts the built-in speaker alone: with headphones in the
+ * jack, or the sound on a named device, the level is as ever. A port that
+ * cannot read its jack silences headphones with the speaker. And it is not
+ * held on the launcher's word alone: the port looks whether the TV still
+ * watches (port/speakerquiet.h), and the speaker plays again when it does
+ * not. Applied at the next diatom_port_input_poll, so a word that comes
+ * while no game runs writes nothing under the launcher. A port with no
+ * speaker to cut keeps the state and is correct. `get` is what was set. */
+void diatom_port_speaker_quiet_set(bool on);
+bool diatom_port_speaker_quiet_get(void);
+
 /* Where the sound actually is now.
  *
  * Polled, like the level pair below and for the same reason: the port must not
@@ -437,6 +543,19 @@ bool diatom_port_input_sticks_pushed(void);
  * core reads the state only, as libretro polls it. Each poll starts it again
  * and diatom_port_input_reset clears it. */
 uint32_t diatom_port_input_pressed(void);
+
+/* The pads and keyboards plugged into the handheld (a USB pad), apart from
+ * its own buttons, so the host can have them play as player 1 with the
+ * handheld or as player 2 (env.c). */
+typedef struct {
+	uint32_t held;       /* DIATOM_BIT, as diatom_port_input_state has them */
+	uint32_t pressed;    /* went down during the last poll, a tap too */
+	int16_t  axes[4];    /* as diatom_port_input_axes, 0 with no stick */
+} diatom_usb;
+
+/* All of them together, as the last poll left them. False, and all 0, with
+ * nothing plugged in or on a port that reads none. */
+bool diatom_port_usb(diatom_usb *u);
 
 /* Where the player's MENU Button is not the handheld's own MENU key
  * (ZyperOS's src/menubutton.h): `also`, the buttons (DIATOM_BIT) that are
@@ -598,6 +717,50 @@ void diatom_port_panel(int lit_h_um);
  * from the emulation thread. A port with no screen of its own implements
  * these as no-ops and is correct. */
 void diatom_port_hud(bool on, double fps, double speed);
+
+/* A few words said on that line, small and at the top right, in place of
+ * its numbers until NULL: the game's speed and a rewind's, with VHS Effect
+ * off. Letters, digits, ". : - / %" and the middle dot. A no-op where
+ * diatom_port_hud is. */
+void diatom_port_say(const char *text);
+
+/* A recording's pill over the game (ZyperOS's src/recpill.h), at the top
+ * right of the screen: a dot that blinks and the time, on the port's own
+ * clock from the first on=true, and `bgra` (w x h, straight alpha, at the
+ * launcher's scale as an overlay's is), the words that say how to stop it,
+ * for as long as that file says. The picture comes a moment after the pill:
+ * a second on=true with it leaves the clock as it is. Borrowed, as an
+ * overlay's: until the next call. on=false takes the pill off. Drawn over
+ * the game and never into the frame the host has: it is not in the
+ * recording. A port with no screen of its own implements this as a no-op and
+ * is correct. */
+void diatom_port_rec(bool on, const uint8_t *bgra, int w, int h);
+
+/* The words it was just given are its second ones: it opens again with them,
+ * now, for as long as with the first. A no-op where diatom_port_rec is. */
+void diatom_port_rec_again(void);
+
+/* Its clock is `ms` now: a recording that rested goes on. A no-op where
+ * diatom_port_rec is. */
+void diatom_port_rec_at(uint32_t ms);
+
+/* The same pill for a recording of the whole screen, which is the
+ * launcher's and `ms` old: beside the frame, on a layer of the display's
+ * own, as in the frame it would be in the video. Again while it is up: the
+ * time is taken anew. Its words and its end are diatom_port_rec's. A port
+ * whose display has no such layer shows none, never one in the frame. */
+void diatom_port_rec_beside(uint32_t ms);
+
+/* The screen is shared, live, and nothing is recorded: the pill's other kind
+ * (recpill_look's `share`), beside the frame as that one is, and none where
+ * there is no such layer. 0 takes it off, and does nothing to a recording's,
+ * which takes its place by the calls above. */
+void diatom_port_rec_share(int share);
+
+/* The display refused that pill the last time it was put up: it is wanted and
+ * not there. False for one that is up, for none wanted, and where there is no
+ * layer to ask for. Any thread. */
+bool diatom_port_rec_refused(void);
 
 /* The screen's colors file (PANELGAMMA_COLOR_FILE, Screen Colors and Night
  * Mode as the launcher keeps them) changed while the game runs (SETSCREEN:

@@ -1,0 +1,29 @@
+# Turning the handheld off from the screen (src/powerask.h)
+
+[power.off]
+note = Three places with the one word: Quick Settings' tile that turns the handheld off, the heading of the question it asks (the action, never a question), and that question's right answer, beside Cancel. As controls.turn_off says it. tight
+en = Power Off
+zh-Hans = 关机
+es = Apagar
+pt-BR = Desligar
+fr = Éteindre
+de = Ausschalten
+ja = 電源オフ
+it = Spegni
+vi = Tắt máy
+ko = 전원 끄기
+ru = Выключить
+
+[power.off_ask]
+note = The question, under the heading power.off: its answers are Cancel and power.off. A game that runs is saved, so nothing is lost by it.
+en = Turn the handheld off?
+zh-Hans = 要关闭掌机吗？
+es = ¿Apagar la consola?
+pt-BR = Desligar o console?
+fr = Éteindre la console\u00a0?
+de = Die Konsole ausschalten?
+ja = 本体の電源を切りますか？
+it = Spegnere la console?
+vi = Bạn muốn tắt máy?
+ko = 기기 전원을 끌까요?
+ru = Выключить консоль?

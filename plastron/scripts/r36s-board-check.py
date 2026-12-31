@@ -32,8 +32,10 @@ The genuine tree itself stays as it is for every other board.
          as its stock tree has them (3140 mAh, board R36S-V12 Panel 0's), and
          its name.
 
-  r45hv22  the R36H Pro Max on HL-R45H-V22: LDO9 powers its USB Wi-Fi,
-           with the test card's backlight PWM, rumble GPIO and OPP settings.
+  r45hv22  the R36H Pro Max on HL-R45H-V22: LDO9 powers its USB Wi-Fi, FN
+           is on GPIO0_B5, active low, as the joypad's BTN_MODE, its motor's
+           line is GPIO2_C5, its backlight's PWM period 40 us, and its
+           CPU's 1.416 GHz step is off.
 
   rgb20s the Powkiddy RGB20S: GPIO0_B7 is its rumble motor's line, driven by
          PWM0, not the OTG port's 5 V switch (vcc_host) it is on the genuine
@@ -55,8 +57,9 @@ led-low-color "green", "blue"; overlays/light-ID.dtbo names one, which
 r36s-boot.txt's zy_light=ID picks, laid after the board's overlay:
 
   green  my R36S-V21, seen green.
-  blue   R36S-V22 2534 and R36S-V30 2603, whose makers' trees say so
-         (led-high-color "red", led-low-color "blue" on their gpio_leds).
+  blue   for a player who sees blue. The makers' trees of R36S-V22 2534 and
+         R36S-V30 2603 say it (led-low-color "blue" on their gpio_leds), and
+         a V30 2603 is green: no board's card gets it from the installers.
 
   r36s-board-check.py
       Each overlay: its .dtbo is dtc's build of its .dts; it holds the
@@ -158,7 +161,6 @@ JOYPAD_PROPS = ['pwm-names', 'pwms', 'rumble-boost-strong', 'rumble-boost-weak']
 MOTOR_LABELS = ['joypad', 'pwm0', 'usb20_otg', 'vcc_host']
 # GPIO0_B7: bank 0, pin 15
 B7 = (0, 15)
-FN_MARKER = 'zyperos,joypad-fn'
 FN_PIN = 'r45hv22_fn_pin'
 FN_GROUP = 'r45hv22-buttons'
 FN_GPIO = (0, 13, 1)
@@ -170,7 +172,7 @@ def targets(b):
     return (['/'] if b['model'] else []) + ([b['rail']] if 'rail' in b else []) + ([JOYPAD] if 'rumble' in b else []) + \
         ([BATTERY] if 'battery' in b else []) + ([BACKLIGHT] if 'backlight_pwm' in b else []) + \
         ([b['disabled_opp']] if 'disabled_opp' in b else []) + \
-        (['/chosen', 'pinctrl'] if b.get('fn') else [])
+        (['pinctrl'] if b.get('fn') else [])
 
 
 def battery_ok(node, b):
@@ -276,9 +278,6 @@ def check_overlay(bid, b):
 
 
 def check_fn_overlay(o, pad):
-    marker = o.by.get('/chosen')
-    check(marker is not None and marker.props == {FN_MARKER: b''} and not marker.kids,
-          'chosen declares only the physical Fn marker')
     pinctrl = o.by.get('pinctrl')
     group = pinctrl.at(FN_GROUP) if pinctrl is not None else None
     pin = group.at('fn-pin') if group is not None else None
@@ -454,6 +453,47 @@ def check_source():
           'the kernel\'s joypad takes rumble-gpios as its motor (9-px2-joypad-gpio-rumble.patch)')
 
 
+def check_kernel_overlays():
+    """A board's own overlay (own), laid by the kernel for a card whose boot files are older than it"""
+    print('the kernel\'s own overlays (9-r36s-board-overlays.patch)')
+    px2 = os.path.join(PLASTRON, 'buildroot', 'board', 'px2')
+    with open(os.path.join(px2, 'patches', 'linux', '9-r36s-board-overlays.patch')) as f:
+        patch = f.read()
+    own = sorted(i for i in BOARDS if BOARDS[i].get('own'))
+    rows = re.findall(r'^\+\t\t\.board = "(\w+)",\n\+\t\t\.node = "([^"]+)",\n\+\t\t\.prop = "([^"]+)",\n'
+                      r'\+\t\t\.begin = __dtbo_board_(\w+)_begin,\n\+\t\t\.end = __dtbo_board_(\w+)_end,', patch, re.M)
+    check(sorted(rows) == [(i, BOARDS[i]['rail'], 'regulator-name', i, i) for i in own],
+          'one row for each board with parts of its own (%s), on its rail\'s node, by its name' % ' '.join(own))
+    check('+early_param("zyperos.board", board_name_setup);' in patch and '+subsys_initcall(board_overlays_init);' in patch,
+          'by zyperos.board= on the kernel\'s line, before the I2C controller and the RK817 probe')
+    check('+\tif (of_property_present(node, o->prop))\n+\t\treturn 0;\n' in patch
+          and patch.index('of_property_present(node') < patch.index('of_overlay_fdt_apply(o->begin'),
+          'not laid again where the boot script\'s own, or another board\'s, is there')
+    obj = re.search(r'^\+obj-\$\(CONFIG_ROCKCHIP_BOARD_OVERLAYS\) \+= board-overlays\.o (.*)$', patch, re.M)
+    check(obj is not None and obj.group(1).split() == ['board-%s.dtbo.o' % i for i in own], 'built with each one\'s .dtso')
+    # From the card's own source: copied beside it by the image build and by
+    # make r36s-kernel
+    for rel, src, dst in (('buildroot/external.mk', '$(BR2_EXTERNAL_PX2_PATH)/board/r36s/overlays', '$(@D)/drivers/soc/rockchip'),
+                          ('scripts/build-r36s-kernel.sh', '/src/buildroot/board/r36s/overlays', 'drivers/soc/rockchip')):
+        with open(os.path.join(PLASTRON, rel)) as f:
+            text = f.read()
+        check(all('cp %s/board-%s.dts %s/board-%s.dtso\n' % (src, i, dst, i) in text for i in own),
+              '%s copies it from board/r36s/overlays' % rel)
+    with open(os.path.join(BOARD, 'linux-r36s.fragment')) as f:
+        on = '\nCONFIG_ROCKCHIP_BOARD_OVERLAYS=y\n' in f.read()
+    with open(os.path.join(px2, 'linux.config')) as f:
+        off = '\n# CONFIG_ROCKCHIP_BOARD_OVERLAYS is not set\n' in f.read()
+    check(on and off, 'on in the R36S\'s kernel, off in the config the Pixel 2 and the G350 share')
+    # A card's zyperos.board= can name such a board on a clone's tree
+    # (zy_clone= with a zy_board_id= left from another board): there the rail
+    # has its own name, so nothing is laid
+    for f, node in (('rk3326-gameconsole-eeclone.dts', r'LDO_REG9 \{([^}]*)\}'),
+                    ('rk3326-gameconsole-r36s-y3506-zyperos.dts', r'LDO_REG9 \{([^}]*)\}')):
+        with open(os.path.join(BOARD, 'dts', f)) as h:
+            m = re.search(node, h.read())
+        check(m is not None and 'regulator-name = "' in m.group(1), '%s names its own LDO9, so it stays' % f)
+
+
 def read(rel):
     assert REPO, 'read(%r) in a part that an image build runs too: use PLASTRON' % rel
     with open(os.path.join(REPO, rel)) as f:
@@ -481,7 +521,7 @@ def check_wiring():
                   r'/overlays/board-\$\{zy_board\}\.dtbo; then\n'
                   r'\t\tfdt addr \$\{zy_fdt\}\n\t\tfdt resize \d+\n\t\tfdt apply \$\{zy_ovl_addr\}\n\tfi\nfi\n', slots)
     panel = slots.find('fdt apply ${zy_ovl_addr}')
-    check(m is not None and panel != -1 and m.start() > panel and m.end() < slots.find('\nbooti '),
+    check(m is not None and panel != -1 and m.start() > panel and m.end() < slots.find('\tbooti ${kernel_addr_r} '),
           'boot-slots.cmd: zy_board=ID lays overlays/board-ID.dtbo after the panel\'s, before booti')
     pre = read('plastron/buildroot/board/r36s/boot-prelude.cmd')
     clone = re.search(r'\nif test -n "\$\{zy_clone\}"; then\n(.*?)\nfi\n', pre, re.S)
@@ -515,7 +555,7 @@ def check_wiring():
           'boot-slots.cmd: zyperos.board= names the board for Report a Bug (its id, else the clone or the panel)')
     txt = read('plastron/buildroot/board/r36s/r36s-boot.txt')
     check(not re.search(r'^\s*zy_board=', txt, re.M) and all('\n#zy_board=%s\n' % i in txt for i in BOARDS if i not in own)
-          and all('zy_board_id=%s' % i in txt for i in own),
+          and all('(its id is %s)' % i in txt for i in own),
           'r36s-boot.txt: each board\'s line there, commented out (a card as built picks none)')
     # The light's colours: every overlay on the card, laid after the
     # board's, never on a clone's tree, each line commented out
@@ -528,7 +568,7 @@ def check_wiring():
                    r'\tif load \$\{devtype\} \$\{devnum\}:\$\{distro_bootpart\} \$\{zy_ovl_addr\} '
                    r'/overlays/light-\$\{zy_light\}\.dtbo; then\n'
                    r'\t\tfdt addr \$\{zy_fdt\}\n\t\tfdt resize \d+\n\t\tfdt apply \$\{zy_ovl_addr\}\n\tfi\nfi\n', slots)
-    check(lm is not None and m is not None and lm.start() > m.start() and lm.end() < slots.find('\nbooti '),
+    check(lm is not None and m is not None and lm.start() > m.start() and lm.end() < slots.find('\tbooti ${kernel_addr_r} '),
           'boot-slots.cmd: zy_light=ID lays overlays/light-ID.dtbo after the board\'s, before booti')
     check(clone is not None and '\tsetenv zy_light\n' in clone.group(1) + '\n',
           'boot-prelude.cmd: a clone board never gets the genuine light\'s colour')
@@ -553,7 +593,7 @@ def check_wiring():
                           '/overlays/light-blue.dtbo']),
                         ('zy_panel=4v22\nzy_board_id=v21\n', ['/overlays/panel-4v22.dtbo']),
                         ('zy_clone=v2p1\nzy_board_id=v30\n', ['/overlays/clone-v2p1.dtbo']),
-                        ('zy_panel=r45hv22\nzy_board=r45hv22\nzy_handheld=r46h\n',
+                        ('zy_panel=r45hv22\nzy_board=r45hv22\nzy_handheld=r36hpromax\n',
                          ['/overlays/panel-r45hv22.dtbo', '/overlays/board-r45hv22.dtbo']),
                         ('zy_clone=v2p1\nzy_light=blue\n', ['/overlays/clone-v2p1.dtbo'])):
         card = dict(files, **{'/r36s-boot.txt': lines})
@@ -615,7 +655,7 @@ def check_applied(bid, b, base, tool):
                 pad = sym(z, JOYPAD)
                 pins = sym(z, 'pinctrl') + '/' + FN_GROUP
                 added = {pins, pins + '/fn-pin'}
-                changed |= {('/chosen', FN_MARKER), ('/__symbols__', FN_PIN),
+                changed |= {('/__symbols__', FN_PIN),
                             (pad, 'pinctrl-0'), (pad + '/sw13', 'gpios'), (pad + '/sw13', 'linux,code')}
             skip = lambda path: path in added or (rail is not None and (path == rail or path.startswith(rail + '/')))
             rest = lambda root: [(p_, [kv for kv in props if (p_, kv[0]) not in changed])
@@ -665,11 +705,9 @@ def has_lines(root, b):
 
 
 def fn_lines(root):
-    chosen = root.at('/chosen')
     pad, pin, buttons, pull_up = (labelled(root, label) for label in (JOYPAD, FN_PIN, 'btn_pins', 'pcfg_pull_up'))
     sw = pad.at('sw13') if pad is not None else None
-    return (chosen is not None and chosen.props.get(FN_MARKER) == b''
-            and sw is not None and sw.u32s('linux,code') == [BTN_MODE]
+    return (sw is not None and sw.u32s('linux,code') == [BTN_MODE]
             and cc.gpio_of(root, by_phandle(root), sw, 'gpios') == FN_GPIO
             and pin is not None and buttons is not None and pull_up is not None
             and pin.path == sym(root, 'pinctrl') + '/' + FN_GROUP + '/fn-pin'
@@ -785,6 +823,7 @@ def main():
         else:
             REPO = os.path.join(PLASTRON, '..')
             check_source()
+            check_kernel_overlays()
             check_wiring()
     if cc.failed:
         print('r36s-board-check: %d failed' % len(cc.failed))

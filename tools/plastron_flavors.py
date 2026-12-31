@@ -32,7 +32,7 @@ def read(path):
     with open(path, encoding="utf-8") as f:
         for line in f:
             key, eq, value = line.rstrip("\n").partition("=")
-            if eq and re.fullmatch(r"[A-Z_]+", key):
+            if eq and re.fullmatch(r"[A-Z][A-Z0-9_]*", key):
                 facts[key] = value
     return facts
 
@@ -55,6 +55,31 @@ def released_boards():
             if facts.get("RELEASE") == "1":
                 out[board] = facts["DEFCONFIG"][: -len("_defconfig")]
     return dict(sorted(out.items()))
+
+
+def released_images():
+    """[(image, handheld, the files its configuration is made of)] for each
+    flavor a release builds (RELEASE=1): its defconfig and its fragments, as
+    plastron's build merges them"""
+    out = []
+    for found in flavors().values():
+        for board, facts in found:
+            if facts.get("RELEASE") == "1":
+                files = [os.path.join(BR, "configs", facts["DEFCONFIG"])] + \
+                    [os.path.join(BR, "board", f) for f in facts.get("FRAGMENTS", "").split()]
+                out.append((facts["DEFCONFIG"][: -len("_defconfig")], facts.get("DEVICE", board), files))
+    return sorted(out)
+
+
+def has_network(device):
+    """Whether the handheld has a way to a network, from
+    src/device/<device>_profile.c: Wi-Fi built in or from an adapter (wifi),
+    or a port that can be a host (link_cable)"""
+    with open(os.path.join(ROOT, "src", "device", f"{device}_profile.c"), encoding="utf-8") as f:
+        text = f.read()
+    wifi = re.search(r"\.wifi\s*=\s*(DEV_WIFI_[A-Z]+)", text)
+    host = re.search(r"\.link_cable\s*=\s*true\b", text)
+    return bool(host) or (bool(wifi) and wifi.group(1) != "DEV_WIFI_NONE")
 
 
 def plastron_device(defconfig, fragments):

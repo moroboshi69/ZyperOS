@@ -10,7 +10,10 @@
 # mounted with no check; one the kernel refuses (a Mac's index on clusters
 # its bitmap called free) repaired with fsck.exfat -p, then mounted; one
 # still refused after it left unmounted after one repair, never a loop; a
-# dirty one repaired first, as ever.
+# dirty one repaired first, as ever. And the RK3326's whole start(), at the
+# handheld's start and once more after Flash Drive: a card that the start's
+# first program has mounted is left as it is there, and mounted again when
+# the computer has had it since.
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 T=$(mktemp -d "${TMPDIR:-/tmp}/datapart-check.XXXXXX")
 fails=0
@@ -52,6 +55,24 @@ rm -r "$T/sys/class/block/mmcblk0p4" "$T/sys/class/block/mmcblk0p5"
 [ -z "$(place)" ] && grep -q "no root B" "$T/kmsg" && ok "no root B: no games partition, and why" ||
 	bad "no root B: '$(place)'"
 
+# The clock set back from TrimUI's 2076 at any start whose RTC reads past
+# 2070 (clock_once), not only the start that makes the games partition:
+# ZyperOS Installer can make that partition itself
+wrong() { (DATAPART_TEST=1 SYS=$T/sys RTC=$T/rtc; . "$ROOT/plastron/buildroot/board/brick/rootfs-overlay/etc/init.d/datapart"; BUILT=$1; clock_wrong); }
+echo 3365000000 > "$T/rtc"   # 2076
+wrong 1765000000 && ok "a clock in 2076 is set back" || bad "a clock in 2076 left"
+echo 1765700000 > "$T/rtc"   # 2025
+wrong 1765000000 && bad "a good clock set back" || ok "a good clock left as it is"
+echo 3365000000 > "$T/rtc"
+wrong 0 && bad "set back with no build time" || ok "no build time: left as it is"
+rm "$T/rtc"
+wrong 1765000000 && bad "set back with no RTC, today's clock" || ok "no RTC: today's clock, from date, left as it is"
+# In start(), before the games partition is looked for, outside the branch
+# that makes it
+awk '/^start\(\)/ { s = 1 } s && /^\tclock_once$/ { c = NR } s && /games=\$\(part zyperos\)/ { g = NR; exit }
+	END { exit !(c && g && c < g) }' "$ROOT/plastron/buildroot/board/brick/rootfs-overlay/etc/init.d/datapart" &&
+	ok "clock_once at every start, not only when the games partition is made" ||
+	bad "clock_once only when the games partition is made"
 # The mount, with stand-ins: MOUNT_FAILS refusals before the kernel mounts
 # it, FLAGS the boot sector's VolumeFlags (2: not unmounted cleanly)
 # (programs first on PATH: a shell function cannot be named fsck.exfat in
@@ -106,6 +127,110 @@ done
 	 mkdir -p "$T/mnt"; report) && grep -q -- '--- .* the kernel would not mount it; fsck.exfat -p:' "$T/mnt/card-check.txt" &&
 	ok "px2: the repair's report on the card says why it ran" ||
 	bad "px2: the report: $(cat "$T/mnt/card-check.txt" 2> /dev/null)"
+
+# Then ZyperOS's own start (package/zyperos/zyperos.init) on such a card, the
+# init as it ships with its paths moved: the games partition that stayed
+# unmounted is no new card. It said "Setting up ZyperOS" for ever, over a copy
+# that had nowhere to go; it says the card is damaged (C4), copies nothing,
+# writes nothing where the card would be, and POWER works. A new card, mounted
+# and empty, gets its copy as ever.
+D=$T/init
+mkdir -p "$D/seed/ZyperOS" "$D/seed/Roms/GB" "$D/sbin"
+printf '#!/bin/sh\necho powerkey >> "%s/ran"\n' "$D" > "$D/sbin/powerkey"
+printf 'echo launch >> "%s/ran"\n' "$D" > "$D/seed/ZyperOS/launch.sh"
+echo launcher > "$D/seed/ZyperOS/zyperos.elf"
+echo systems > "$D/seed/ZyperOS/systems.cfg"
+chmod 755 "$D/sbin/powerkey"
+sed -e "s|/tmp/|$D/tmp/|g" -e "s|^CARD=.*|CARD=$D/card|" -e "s|^SEED=.*|SEED=$D/seed|" \
+	-e "s|/usr/lib/zyperos/|$D/none/|g" -e "s|> /dev/kmsg|>> $D/kmsg|g" -e "s|/usr/sbin/|$D/sbin/|g" \
+	-e "s|/etc/default/|$D/none/|g" -e "s|/run/|$D/tmp/|g" \
+	"$ROOT/plastron/buildroot/package/zyperos/zyperos.init" > "$D/zyperos.init"
+printf '#!/bin/sh\n' > "$T/bin/sync"
+chmod 755 "$T/bin/sync"
+# starts MOUNTED: what a start on an empty card folder leaves: the last step
+# said, whether the setup's line was asked for, the files on the card, what ran
+starts() {
+	rm -r "$D/card" "$D/tmp" "$D/ran" "$D/kmsg" 2> /dev/null
+	mkdir -p "$D/card" "$D/tmp"
+	echo "/dev/root / squashfs ro 0 0" > "$D/mounts"
+	# With no partition over it the folder is the root's, which is read-only
+	if [ "$1" = no ]; then chmod 555 "$D/card"; else echo "/dev/data $D/card exfat rw 0 0" >> "$D/mounts"; fi
+	(PATH=$T/bin:$PATH ZYPEROS_MOUNTS=$D/mounts SPLASH_STAGE=$D/tmp/stage KMSG=/dev/null
+	 export PATH ZYPEROS_MOUNTS SPLASH_STAGE KMSG
+	 sh "$D/zyperos.init" start 2> "$D/err")
+	n=0
+	while [ ! -s "$D/ran" ] && [ $n -lt 100 ]; do n=$((n + 1)); sleep 0.1; done
+	echo "stage=$(cat "$D/tmp/stage") setup=$([ -e "$D/tmp/splash-copy" ] && echo said || echo no)" \
+		"files=$(find "$D/card" -type f | wc -l | tr -d ' ') ran=$(tr '\n' ' ' < "$D/ran")"
+}
+got=$(starts no)
+[ "$got" = "stage=C4 setup=no files=0 ran=powerkey " ] &&
+	grep -q "games partition is not mounted" "$D/kmsg" &&
+	ok "a card that would not mount: said (C4), nothing copied, POWER works" ||
+	bad "a card that would not mount: $got"
+got=$(starts yes)
+[ "$got" = "stage=L1 setup=said files=3 ran=launch " ] && ok "a new card, mounted and empty: copied and started" ||
+	bad "a new card: $got; $(cat "$D/err")"
+
+# The memory's rate in the kernel's log (the RK3326's datapart): at the step
+# the driver has, left at the loader's by a driver that could not move it, and
+# with no driver at all; the start goes on in each
+said() { # CUR STEPS, "" for no driver
+	rm -rf "$T/dmc" "$T/kmsg"
+	[ -z "$1" ] || { mkdir "$T/dmc"; echo "$1" > "$T/dmc/cur_freq"; echo "$2" > "$T/dmc/available_frequencies"; }
+	(DATAPART_TEST=1 KMSG=$T/kmsg DMC=$T/dmc
+	 . "$ROOT/plastron/buildroot/board/px2/rootfs-overlay/etc/init.d/datapart"
+	 memory_said) 2>&1
+	echo "rc=$? $(cat "$T/kmsg")"
+}
+for c in "528000000|528000000|memory: at 528 MHz" \
+         "786000000|328000000 666000000 786000000 |memory: at 786 MHz" \
+         "333000000|528000000|memory: STAYS at 333 MHz, the driver did not take it to 528" \
+         "||memory: no driver for its rate, left at the loader's"; do
+	want=${c##*|}; cur=${c%%|*}; steps=${c#*|}; steps=${steps%|*}
+	got=$(said "$cur" "$steps")
+	[ "$got" = "rc=0 $want" ] && ok "px2: $want" || bad "px2: '$got', not '$want'"
+done
+
+# The RK3326's start() itself, run as init runs it and as usbdrive does once
+# the computer is done with the card. The start's first program (zystart) has
+# mounted a clean card and left /dev/early.card, which stays until the power
+# goes: after Flash Drive it is there still, and the card is not mounted. The
+# script as it ships, its paths moved, a plain file for the partition
+S=$T/start
+mkdir -p "$S/bin" "$S/dev" "$S/mnt" "$S/dmc" "$S/sys/queue"
+: > "$S/data"
+sed -e "s|/dev/early|$S/dev/early|g" -e "s|\[ ! -b \$DATA \]|[ ! -e \$DATA ]|" \
+	"$ROOT/plastron/buildroot/board/px2/rootfs-overlay/etc/init.d/datapart" > "$S/datapart"
+grep -q '\[ ! -e \$DATA \]' "$S/datapart" || bad "px2: start(): the partition's test is not where this check moves it"
+printf '#!/bin/sh\necho "mount $*" >> "$S/calls"\necho "$S/data $S/mnt exfat rw 0 0" >> "$S/mounts"\n' > "$S/bin/mount"
+printf '#!/bin/sh\necho "fsck $*" >> "$S/calls"\nexit 1\n' > "$S/bin/fsck.exfat"
+printf '#!/bin/sh\n' > "$S/bin/seedrng"
+chmod 755 "$S/bin/"*
+# start_run FLAGS: what one start() leaves
+start_run() {
+	: > "$S/calls"
+	(DATAPART_TEST=1 KMSG=$S/kmsg SPLASH_STAGE=$S/stage ZYBOOT_C1=$S/c1 DMC=$S/dmc MOUNTS=$S/mounts FLAGS=$1 PATH=$S/bin:$T/bin:$PATH
+	 export S FLAGS
+	 . "$S/datapart"
+	 DATA=$S/data PART=$S/p DISK=$S/sys MOUNT=$S/mnt CHECK_OUT=$S/check-out CARDCHECK=$S/none CHECK_LOG=check.txt CHECK_CPU_MAX=
+	 start) 2> "$S/stderr"
+	echo "rc=$? repairs=$(grep -c '^fsck' "$S/calls") mounts=$(grep -c '^mount' "$S/calls") there=$(grep -c " $S/mnt " "$S/mounts")"
+}
+start_is() { # FLAGS WANTED WHAT
+	got=$(start_run "$1")
+	[ "$got" = "$2" ] && ok "px2: $3" || bad "px2: $3: $got, not $2"
+}
+root="/dev/root / squashfs ro 0 0"
+echo "$root" > "$S/mounts"
+start_is 0 "rc=0 repairs=0 mounts=1 there=1" "a plain start mounts the card"
+: > "$S/dev/early.card"
+printf '%s\n' "$root" "$S/data $S/mnt exfat rw 0 0" > "$S/mounts"
+start_is 2 "rc=0 repairs=0 mounts=0 there=1" "a card the first program has mounted is left as it is"
+echo "$root" > "$S/mounts"
+start_is 0 "rc=0 repairs=0 mounts=1 there=1" "after Flash Drive the card is mounted again"
+echo "$root" > "$S/mounts"
+start_is 2 "rc=0 repairs=1 mounts=1 there=1" "after Flash Drive a card the computer left dirty is repaired, then mounted"
 
 rm -rf "$T"
 if [ $fails -gt 0 ]; then

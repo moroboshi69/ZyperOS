@@ -1,0 +1,255 @@
+# Save states of a port, in the in-game menu over it (src/port_saves.c): what
+# stands on the screen while one is saved or loaded, and the one sentence that
+# says why it was not. The rows are a game's own (gamemenu.save, .load, .undo).
+
+[portsave.busy_save]
+note = tight: under the slot's picture, in the place of the save's time, while the port is saved (2 to 20 s). Also alone in the middle of the screen as a port is saved on Quit or POWER. With the ellipsis character.
+en = Saving…
+zh-Hans = 正在存档…
+es = Guardando…
+pt-BR = Salvando…
+fr = Sauvegarde…
+de = Speichert …
+ja = セーブ中…
+it = Salvataggio…
+vi = Đang lưu…
+ko = 저장 중…
+ru = Сохранение…
+
+[portsave.busy_load]
+note = tight: as busy_save, while a state is loaded
+en = Loading…
+zh-Hans = 正在读档…
+es = Cargando…
+pt-BR = Carregando…
+fr = Chargement…
+de = Lädt …
+ja = ロード中…
+it = Caricamento…
+vi = Đang tải…
+ko = 불러오는 중…
+ru = Загрузка…
+
+[portsave.starting]
+note = Why Save did nothing: the port has not drawn its first picture yet. One sentence, no full stop, in a small panel under the heading Save. So are all below.
+en = The game is still starting
+zh-Hans = 游戏仍在启动
+es = El juego aún se está iniciando
+pt-BR = O jogo ainda está iniciando
+fr = Le jeu démarre encore
+de = Das Spiel startet noch
+ja = ゲームはまだ起動中です
+it = Il gioco si sta ancora avviando
+vi = Trò chơi vẫn đang khởi động
+ko = 게임이 아직 시작 중입니다
+ru = Игра ещё запускается
+
+[portsave.loading]
+note = Why Save did nothing: the port does not answer now, which is most often a loading screen of its own
+en = The game is loading
+zh-Hans = 游戏正在加载
+es = El juego está cargando
+pt-BR = O jogo está carregando
+fr = Le jeu est en cours de chargement
+de = Das Spiel lädt gerade
+ja = ゲームを読み込み中です
+it = Il gioco sta caricando
+vi = Trò chơi đang tải
+ko = 게임을 불러오는 중입니다
+ru = Игра загружается
+
+[portsave.video]
+note = Why Save did nothing: the port plays a video (a cutscene)
+en = Cannot save during a video
+zh-Hans = 播放视频时无法存档
+es = No se puede guardar durante un video
+pt-BR = Não dá para salvar durante um vídeo
+fr = Impossible de sauvegarder pendant une vidéo
+de = Speichern geht nicht während eines Videos
+ja = 動画の再生中はセーブできません
+it = Non si può salvare durante un video
+vi = Không thể lưu khi đang phát video
+ko = 영상 재생 중에는 저장할 수 없습니다
+ru = Нельзя сохранить во время видео
+
+[portsave.memory]
+note = Why Save did nothing: too little free memory on the handheld
+en = Not enough memory to save
+zh-Hans = 内存不足，无法存档
+es = No hay memoria suficiente para guardar
+pt-BR = Memória insuficiente para salvar
+fr = Pas assez de mémoire pour sauvegarder
+de = Zu wenig Speicher zum Speichern
+ja = メモリ不足でセーブできません
+it = Memoria insufficiente per salvare
+vi = Không đủ bộ nhớ để lưu
+ko = 메모리가 부족해 저장할 수 없습니다
+ru = Мало памяти для сохранения
+
+[portsave.memory_load]
+note = Why Load did nothing: too little free memory on the handheld
+en = Not enough memory to load
+zh-Hans = 内存不足，无法读档
+es = No hay memoria suficiente para cargar
+pt-BR = Memória insuficiente para carregar
+fr = Pas assez de mémoire pour charger
+de = Zu wenig Speicher zum Laden
+ja = メモリ不足でロードできません
+it = Memoria insufficiente per caricare
+vi = Không đủ bộ nhớ để tải
+ko = 메모리가 부족해 불러올 수 없습니다
+ru = Мало памяти для загрузки
+
+[portsave.full]
+note = Why Save or Load did nothing: no room on the SD card (a load first keeps the game as it is, for Undo Load, which needs room too), and where to make some. Shown in a message box over the paused game; the text wraps. The menu names are the menu's own.
+en = The card is full. Make room in MENU > System > Storage, then try again.
+zh-Hans = 存储卡已满。请在 MENU > 系统 > 存储空间 中腾出空间后重试。
+es = La tarjeta está llena. Libera espacio en MENU > Sistema > Almacenamiento y vuelve a intentarlo.
+pt-BR = O cartão está cheio. Libere espaço em MENU > Sistema > Armazenamento e tente de novo.
+fr = La carte est pleine. Libérez de la place dans MENU > Système > Stockage, puis réessayez.
+de = Die Karte ist voll. Schaffe Platz unter MENU > System > Speicher und versuche es erneut.
+ja = カードがいっぱいです。MENU > システム > ストレージ で空きを作ってから、もう一度お試しください。
+it = La scheda è piena. Libera spazio in MENU > Sistema > Archiviazione, poi riprova.
+vi = Thẻ nhớ đã đầy. Hãy dọn chỗ trong MENU > Hệ thống > Bộ nhớ, rồi thử lại.
+ko = 카드가 가득 찼습니다. MENU > 시스템 > 저장 공간에서 공간을 확보한 뒤 다시 시도하세요.
+ru = Карта заполнена. Освободите место в MENU > Система > Хранилище и попробуйте снова.
+
+[portsave.system]
+note = Why Load did nothing: the state was made by another version of ZyperOS, which only that version can load
+en = From another ZyperOS version
+zh-Hans = 来自其他版本的 ZyperOS
+es = De otra versión de ZyperOS
+pt-BR = De outra versão do ZyperOS
+fr = D'une autre version de ZyperOS
+de = Aus einer anderen ZyperOS-Version
+ja = 別バージョンの ZyperOS で作成
+it = Da un'altra versione di ZyperOS
+vi = Từ phiên bản ZyperOS khác
+ko = 다른 ZyperOS 버전에서 만든 것입니다
+ru = Из другой версии ZyperOS
+
+[portsave.foreign]
+note = Why Load did nothing: the state was made on another handheld's card. For safety a state loads only on the card that made it.
+en = Made on another card
+zh-Hans = 在另一张存储卡上创建
+es = Creado en otra tarjeta
+pt-BR = Criado em outro cartão
+fr = Créée sur une autre carte
+de = Auf einer anderen Karte erstellt
+ja = 別のカードで作成されています
+it = Creato su un'altra scheda
+vi = Được tạo trên thẻ khác
+ko = 다른 카드에서 만든 것입니다
+ru = Сделано на другой карте
+
+[portsave.damaged]
+note = Why Load did nothing: the state's file is broken
+en = This state cannot be read
+zh-Hans = 无法读取此即时存档
+es = No se puede leer este estado
+pt-BR = Não é possível ler este save state
+fr = Impossible de lire cette sauvegarde d'état
+de = Speicherstand ist nicht lesbar
+ja = このステートセーブは読み込めません
+it = Impossibile leggere questo stato
+vi = Không đọc được điểm lưu này
+ko = 이 상태 저장은 읽을 수 없습니다
+ru = Это сохранение не читается
+
+[portsave.failed]
+note = Why Save did nothing: any other reason. "Here" is this place in the game: it may work a moment later or in another place.
+en = Could not save here
+zh-Hans = 无法在此处存档
+es = No se pudo guardar aquí
+pt-BR = Não foi possível salvar aqui
+fr = Impossible de sauvegarder ici
+de = Hier konnte nicht gespeichert werden
+ja = ここではセーブできませんでした
+it = Impossibile salvare qui
+vi = Không lưu được ở đây
+ko = 여기서는 저장할 수 없었습니다
+ru = Не удалось сохранить здесь
+
+[portsave.failed_load]
+note = Why Load did nothing: any other reason. The game goes on as it was.
+en = Could not load this state
+zh-Hans = 未能读取此即时存档
+es = No se pudo cargar este estado
+pt-BR = Não foi possível carregar este save state
+fr = Impossible de charger cette sauvegarde d'état
+de = Speicherstand konnte nicht geladen werden
+ja = このステートセーブはロードできませんでした
+it = Impossibile caricare questo stato
+vi = Không tải được điểm lưu này
+ko = 이 상태 저장을 불러올 수 없었습니다
+ru = Не удалось загрузить это сохранение
+
+[portsave.keep_playing]
+note = The answer that does nothing in the question before Quit or Turn Off, when a port cannot be saved now: the port goes on. A button beside gamemenu.quit or sysmenu.power_turn_off, so short: both stand side by side. Title Case.
+en = Keep Playing
+zh-Hans = 继续游戏
+es = Seguir jugando
+pt-BR = Continuar
+fr = Continuer
+de = Weiterspielen
+ja = このまま遊ぶ
+it = Continua
+vi = Chơi tiếp
+ko = 계속하기
+ru = Играть дальше
+
+[portsave.turn_off]
+note = The right answer when POWER is pressed over a port that cannot be saved now: turns the handheld off (a button, so a verb)
+en = Turn Off
+zh-Hans = 关机
+es = Apagar
+pt-BR = Desligar
+fr = Éteindre
+de = Ausschalten
+ja = 電源を切る
+it = Spegni
+vi = Tắt máy
+ko = 전원 끄기
+ru = Выключить
+
+[portsave.quit_unsaved]
+note = The heading of the question before Quit, when a port cannot be saved now: the action and what it costs, never a question. The reason stands under it, then Keep Playing and Quit.
+en = Quit Without Saving
+zh-Hans = 不存档退出
+es = Salir sin guardar
+pt-BR = Sair sem salvar
+fr = Quitter sans sauvegarder
+de = Beenden ohne Speichern
+ja = セーブせずに終了
+it = Esci senza salvare
+vi = Thoát mà không lưu
+ko = 저장하지 않고 종료
+ru = Выйти без сохранения
+
+[portsave.off_unsaved]
+note = The same heading when POWER turns the handheld off
+en = Turn Off Without Saving
+zh-Hans = 不存档关机
+es = Apagar sin guardar
+pt-BR = Desligar sem salvar
+fr = Éteindre sans sauvegarder
+de = Ausschalten ohne Speichern
+ja = セーブせずに電源を切る
+it = Spegni senza salvare
+vi = Tắt máy mà không lưu
+ko = 저장하지 않고 전원 끄기
+ru = Выключить без сохранения
+
+[portsave.sentence]
+note = %s is a reason above without a full stop (Cannot save during a video): the same with the language's full stop, as the text of the question before a port ends unsaved
+en = %s.
+zh-Hans = %s。
+es = %s.
+pt-BR = %s.
+fr = %s.
+de = %s.
+ja = %s。
+it = %s.
+vi = %s.
+ko = %s.
+ru = %s.

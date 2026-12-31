@@ -30,7 +30,7 @@ import sys
 ROOT = Path(__file__).resolve().parent.parent
 DECL_DIR = ROOT / 'mk' / 'checks'
 # A path of the repository as a recipe writes it
-PATH = re.compile(r'(?<![\w/.-])((?:tools|plastron|diatom|mk|config|res|design|src|docs|installer|site|simulator|android)'
+PATH = re.compile(r'(?<![\w/.-])((?:tools|plastron|diatom|mk|config|res|design|src|docs|installer|site|simulator|android|sdk)'
                   r'/[\w.@+-]+(?:/[\w.@+-]+)*/?)')
 # What the host launcher (make native) and Diatom's own build read
 NATIVE = ('src/', 'res/', 'design/', 'config/systems.cfg', 'mk/native.mk')

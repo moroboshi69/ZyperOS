@@ -5,12 +5,15 @@
  *
  * It answers one name, zyperos.local, with one IPv4 address, on one
  * interface: the USB cable's (usb0) while USB File Transfer or Developer
- * Mode's SSH is on, and Wi-Fi's (wlan0) while Wi-Fi File Transfer is open.
+ * Mode's SSH is on, and Wi-Fi's (wlan0) while Wi-Fi File Transfer is open or
+ * Share Screen runs (src/sharefront.h).
  * On the cable it answers the handheld's own name beside it (mdns_use_own:
  * "pixel2-4f2a.local", cableid.h): with two handhelds on one computer each
  * answers zyperos.local on its own cable, and the computer asks one of
- * them; the own name is the one that reaches a given handheld, and the
- * screen shows it. Never on Wi-Fi: the own name is the same on every
+ * them. Neither handheld can know: the two cables are two links, and a
+ * computer passes no multicast DNS from one to the other. So the screen
+ * shows zyperos.local, easy to type, beside the cable's address, which is
+ * each handheld's own and reaches it with two (cableid.h). Never on Wi-Fi: the own name is the same on every
  * network, so on a shared one it would let others follow the handheld
  * from network to network.
  * Nothing else: no services, no browsing, no IPv6, no daemon. It lives in the
@@ -94,11 +97,26 @@ void mdns_poll(unsigned now_ms);
  * mdns_start on, never on Wi-Fi; NULL or "" for none */
 void mdns_use_own(const char *host);
 
-/* The name the screen shows: on the cable the own one
- * ("pixel2-4f2a.local"), else the one it answers to or is probing for:
- * "zyperos.local", "zyperos-2.local". NULL while off, and once it gave the
- * name up. */
+/* The name the screen shows, the one it answers to or is probing for:
+ * "zyperos.local", or on Wi-Fi "zyperos-2.local" where another has it.
+ * NULL while off, and once it gave the name up. */
 const char *mdns_name(void);
+
+/* The same where it answers with `addr`, else NULL: it is on one link at a
+ * time, and Share Screen's address is Wi-Fi's */
+const char *mdns_name_at(const char *addr);
+
+/* An answer somebody else sent, as it came to the name's socket: its bytes,
+ * whom it is from and its TTL (-1 unknown). The kernel gives a packet sent to
+ * the handheld alone to one of the sockets on port 5353, not to each, so the
+ * search for a TV (src/tvfind.c) hears here what came past its own. NULL for
+ * nobody. */
+typedef void (*mdns_answer_fn)(const uint8_t *p, size_t n, const uint8_t src[4], int ttl);
+void mdns_answers_to(mdns_answer_fn fn);
+
+/* The handheld's own name on the cable, "pixel2-4f2a.local", for Developer
+ * Tools; NULL where it answers none. */
+const char *mdns_own(void);
 
 /* The name is its own (probing is over): it answers queries. */
 bool mdns_ready(void);

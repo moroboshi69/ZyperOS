@@ -1,0 +1,80 @@
+From 46a557694b464881b3c2c4a0ba389a6436419a37 Mon Sep 17 00:00:00 2001
+From: Yuezhang Mo <Yuezhang.Mo@sony.com>
+Date: Thu, 10 Apr 2025 17:26:14 -0600
+Subject: [PATCH] exfat: do not clear volume dirty flag during sync
+
+xfstests generic/482 tests the file system consistency after each
+FUA operation. It fails when run on exfat.
+
+exFAT clears the volume dirty flag with a FUA operation during sync.
+Since s_lock is not held when data is being written to a file, sync
+can be executed at the same time. When data is being written to a
+file, the FAT chain is updated first, and then the file size is
+updated. If sync is executed between updating them, the length of the
+FAT chain may be inconsistent with the file size.
+
+To avoid the situation where the file system is inconsistent but the
+volume dirty flag is cleared, this commit moves the clearing of the
+volume dirty flag from exfat_fs_sync() to exfat_put_super(), so that
+the volume dirty flag is not cleared until unmounting. After the
+move, there is no additional action during sync, so exfat_fs_sync()
+can be deleted.
+
+Reviewed-by: Sungjong Seo <sj1557.seo@samsung.com>
+Signed-off-by: Yuezhang Mo <Yuezhang.Mo@sony.com>
+Signed-off-by: Namjae Jeon <linkinjeon@kernel.org>
+
+[plastron: from Linux 6.16, for the driver of patch 0027, where
+exfat_put_super() clears the flag already, once all is written. A card is
+checked more surely.]
+---
+ fs/exfat/super.c | 21 +++------------------
+ 1 file changed, 3 insertions(+), 18 deletions(-)
+
+diff --git a/fs/exfat/super.c b/fs/exfat/super.c
+index 92d4fc7..9bdf194 100644
+--- a/fs/exfat/super.c
++++ b/fs/exfat/super.c
+@@ -56,22 +56,6 @@ static void exfat_put_super(struct super_block *sb)
+ 	call_rcu(&sbi->rcu, exfat_delayed_free);
+ }
+ 
+-static int exfat_sync_fs(struct super_block *sb, int wait)
+-{
+-	struct exfat_sb_info *sbi = EXFAT_SB(sb);
+-	int err = 0;
+-
+-	/* If there are some dirty buffers in the bdev inode */
+-	mutex_lock(&sbi->s_lock);
+-	if (test_and_clear_bit(EXFAT_SB_DIRTY, &sbi->s_state)) {
+-		sync_blockdev(sb->s_bdev);
+-		if (exfat_clear_volume_dirty(sb))
+-			err = -EIO;
+-	}
+-	mutex_unlock(&sbi->s_lock);
+-	return err;
+-}
+-
+ static int exfat_statfs(struct dentry *dentry, struct kstatfs *buf)
+ {
+ 	struct super_block *sb = dentry->d_sb;
+@@ -201,8 +185,10 @@ static int exfat_remount(struct super_block *sb, int *flags, char *opt)
+ 
+ 	*flags |= SB_NODIRATIME;
+ 
+-	/* volume flag will be updated in exfat_sync_fs */
+ 	sync_filesystem(sb);
++	mutex_lock(&EXFAT_SB(sb)->s_lock);
++	exfat_clear_volume_dirty(sb);
++	mutex_unlock(&EXFAT_SB(sb)->s_lock);
+ 
+ 	ret = exfat_parse_options(sb, opt, 0, &EXFAT_SB(sb)->options);
+ 	if (ret)
+@@ -221,7 +207,6 @@ static const struct super_operations exfat_sops = {
+ 	.write_inode	= exfat_write_inode,
+ 	.evict_inode	= exfat_evict_inode,
+ 	.put_super	= exfat_put_super,
+-	.sync_fs	= exfat_sync_fs,
+ 	.statfs		= exfat_statfs,
+ 	.show_options	= exfat_show_options,
+ 	.remount_fs	= exfat_remount,

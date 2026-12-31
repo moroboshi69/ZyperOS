@@ -1,0 +1,757 @@
+YabaSanshiro: the emulation and the drawing of one frame on two threads.
+
+The core did both on the frontend's thread: the two SH-2s with all that hangs
+on their clock, then the drawing of what they wrote. That one thread was full
+on an RK3326 while two of its four cores had little to do. The source has a
+switch for this, YAB_ASYNC_RENDERING, but its drawing thread makes its own
+OpenGL context, which a libretro core does not have. So here the frontend's
+thread, which has the context, serves the drawing, and one frame's emulation
+runs beside it on a thread of its own. At a frame's end both rest: a state is
+saved or loaded, and a game closed, with nothing half done. A game that reads
+the VDP1's frame buffer back asks the drawing thread for it.
+
+The emulation waits for the VDP1's part of a drawing at the line where it ends.
+In the source a drawing was answered only sometimes, so that wait could be for
+an answer that nobody sends, and the game stood still for good. Here each one
+sent has one answer, and they are counted. A game that changes the clock resets
+both video chips while a frame is drawn: the emulation waits for the drawing
+first, and the queues between the two threads are never freed under it.
+
+The drawing never reads the chips' own memory and registers: the emulated
+program already writes them for its next picture. When a drawing is sent, the
+emulation's thread copies all the drawing reads into one of two slots
+(vdp_draw.h), the palette as it is then too, and what the drawing writes of the
+VDP1's registers goes back when the emulation waits for it. So a picture is
+the one a single thread draws, whenever the program writes.
+
+diff -ruN a/yabause/src/libretro/libretro.c b/yabause/src/libretro/libretro.c
+--- a/yabause/src/libretro/libretro.c
++++ b/yabause/src/libretro/libretro.c
+@@ -208,6 +208,50 @@
+       return input_state_cb(port, device, index, id);
+ }
+ 
++#if defined(YAB_ASYNC_RENDERING)
++/* ZyperOS (yabasanshiro-two-threads.patch): the emulation, the two SH-2s and
++ * what hangs on their clock, on a thread of its own, one frame for each
++ * retro_run. The drawing stays on the frontend's thread, whose GL context it
++ * needs, and runs beside it (vdp2.cpp, VdpServeFrame). It was one thread for
++ * both, full at 95% on an RK3326 while two of the four cores had little to do. */
++static YabEventQueue *emu_go = NULL;
++static int emu_running = 0;
++
++static void * EmuProc(void *arg)
++{
++   (void)arg;
++   while (YabWaitEventQueue(emu_go) == 1)
++   {
++      YabauseExec();
++      VdpFrameEnd();
++   }
++   return NULL;
++}
++
++static void emu_frame(void)
++{
++   if (!emu_running)
++   {
++      if (emu_go == NULL)
++         emu_go = YabThreadCreateQueue(2);
++      if (YabThreadStart(YAB_THREAD_VDP, EmuProc, NULL) < 0)
++         return;
++      emu_running = 1;
++   }
++   YabAddEventQueue(emu_go, 1);
++   VdpServeFrame();
++}
++
++static void emu_stop(void)
++{
++   if (!emu_running)
++      return;
++   YabAddEventQueue(emu_go, 0);
++   YabThreadWait(YAB_THREAD_VDP);
++   emu_running = 0;
++}
++#endif
++
+ static int PERLIBRETROHandleEvents(void)
+ {
+    unsigned i = 0;
+@@ -319,8 +363,12 @@
+          }
+    }
+ 
++#if defined(YAB_ASYNC_RENDERING)
++   emu_frame();
++#else
+    if ( YabauseExec() != 0 )
+       return -1;
++#endif
+    return 0;
+ }
+ 
+@@ -1311,6 +1359,9 @@
+ 
+ void retro_unload_game(void)
+ {
++#if defined(YAB_ASYNC_RENDERING)
++   emu_stop();
++#endif
+    if (!renderer_running)
+       VIDCore->Init();
+    YabauseDeInit();
+diff -ruN a/yabause/src/smpc.c b/yabause/src/smpc.c
+--- a/yabause/src/smpc.c
++++ b/yabause/src/smpc.c
+@@ -197,6 +197,9 @@
+ //////////////////////////////////////////////////////////////////////////////
+ 
+ void SmpcCKCHG352(void) {
++#if defined(YAB_ASYNC_RENDERING) && defined(__LIBRETRO__)
++   VdpWaitDrawn(); /* ZyperOS: the other thread draws from what is reset here */
++#endif
+    // Reset VDP1, VDP2, SCU, and SCSP
+    Vdp1Reset();  
+    Vdp2Reset();  
+@@ -220,6 +223,9 @@
+ //////////////////////////////////////////////////////////////////////////////
+ 
+ void SmpcCKCHG320(void) {
++#if defined(YAB_ASYNC_RENDERING) && defined(__LIBRETRO__)
++   VdpWaitDrawn(); /* ZyperOS: the other thread draws from what is reset here */
++#endif
+    // Reset VDP1, VDP2, SCU, and SCSP
+    Vdp1Reset();  
+    Vdp2Reset();  
+diff -ruN a/yabause/src/vdp1.cpp b/yabause/src/vdp1.cpp
+--- a/yabause/src/vdp1.cpp
++++ b/yabause/src/vdp1.cpp
+@@ -141,6 +141,14 @@
+ }
+ 
+ //////////////////////////////////////////////////////////////////////////////
++
++/* ZyperOS (yabasanshiro-two-threads.patch): the frame buffer is touched when
++ * the drawing that was sent before is in it. */
++#if defined(YAB_ASYNC_RENDERING) && defined(__LIBRETRO__)
++#define VDP1_WAIT_DRAWS() Vdp1WaitDraws()
++#else
++#define VDP1_WAIT_DRAWS()
++#endif
+ 
+ extern "C" u8 FASTCALL Vdp1FrameBufferReadByte(u32 addr) {
+    addr &= 0x3FFFF;
+@@ -160,6 +168,7 @@
+    addr &= 0x3FFFF;
+    if (VIDCore->Vdp1ReadFrameBuffer ){
+      u16 val;
++     VDP1_WAIT_DRAWS();
+      VdpLockVram();
+      VIDCore->Vdp1ReadFrameBuffer(1, addr, &val);
+      VdpUnLockVram();
+@@ -174,6 +183,7 @@
+    addr &= 0x3FFFF;
+    if (VIDCore->Vdp1ReadFrameBuffer ){
+      u32 val;
++     VDP1_WAIT_DRAWS();
+      VdpLockVram();
+      VIDCore->Vdp1ReadFrameBuffer(2, addr, &val);
+      VdpUnLockVram();
+@@ -189,6 +199,7 @@
+ 
+    if (VIDCore->Vdp1WriteFrameBuffer)
+    {
++      VDP1_WAIT_DRAWS();
+       VdpLockVram();
+       VIDCore->Vdp1WriteFrameBuffer(0, addr, val);
+       VdpUnLockVram();
+@@ -204,6 +215,7 @@
+ 
+    if (VIDCore->Vdp1WriteFrameBuffer)
+    {
++      VDP1_WAIT_DRAWS();
+       VdpLockVram();
+       VIDCore->Vdp1WriteFrameBuffer(1, addr, val);
+       VdpUnLockVram();
+@@ -219,6 +231,7 @@
+ 
+    if (VIDCore->Vdp1WriteFrameBuffer)
+    {
++      VDP1_WAIT_DRAWS();
+       VdpLockVram();
+       VIDCore->Vdp1WriteFrameBuffer(2, addr, val);
+       VdpUnLockVram();
+@@ -443,18 +456,13 @@
+ #if YAB_ASYNC_RENDERING
+       if (val == 1){ 
+         FRAMELOG("[VDP1] VDPEV_DIRECT_DRAW %d/%d", YaGetQueueSize(vdp1_rcv_evqueue), yabsys.LineCount);
+-        if ( YaGetQueueSize(vdp1_rcv_evqueue) > 0){
+-          yabsys.wait_line_count = -1;
+-          do{
+-            YabWaitEventQueue(vdp1_rcv_evqueue);
+-          } while (YaGetQueueSize(vdp1_rcv_evqueue) != 0);
+-        }
++        Vdp1WaitDraws(); /* ZyperOS: a drawing under way writes EDSR too */
+         Vdp1Regs->EDSR >>= 1;
+         yabsys.wait_line_count = yabsys.LineCount + 50;
+         yabsys.wait_line_count %= yabsys.MaxLineCount;
+         if (yabsys.wait_line_count == 5) { yabsys.wait_line_count = 4; }
+         FRAMELOG("SET DIRECT WAIT %d", yabsys.wait_line_count);
+-        YabAddEventQueue(evqueue,VDPEV_DIRECT_DRAW); 
++        Vdp1SendDraw(VDPEV_DIRECT_DRAW);
+         YabThreadYield();
+       }
+ #else
+@@ -481,6 +489,9 @@
+          break;
+       case 0xC:
+          Vdp1Regs->ENDR = val;
++#if defined(YAB_ASYNC_RENDERING)
++         Vdp1WaitDraws(); /* ZyperOS: or a drawing under way sets the status after this */
++#endif
+          Vdp1External.status = VDP1_STATUS_IDLE;
+          yabsys.wait_line_count = -1;
+          LOG("Force to stop Vdp1\n", addr);
+@@ -499,6 +510,7 @@
+ 
+ //////////////////////////////////////////////////////////////////////////////
+ 
++#include "vdp_draw.h" /* from here on the slot, not the chips */
+ extern "C" void Vdp1DrawCommands(u8 * ram, Vdp1 * regs, u8* back_framebuffer)
+ {
+   std::unique_lock<std::mutex> lk(vdp1_clock_mtx);
+@@ -808,6 +820,8 @@
+ 
+ //////////////////////////////////////////////////////////////////////////////
+ 
++#define VDP_DRAW_LIVE
++#include "vdp_draw.h" /* and the chips again */
+ extern "C" void FASTCALL Vdp1ReadCommand(vdp1cmd_struct *cmd, u32 addr, u8* ram) {
+   addr &= 0x7FFFF;
+    cmd->CMDCTRL = T1ReadWord(ram, addr);
+diff -ruN a/yabause/src/vdp2.cpp b/yabause/src/vdp2.cpp
+--- a/yabause/src/vdp2.cpp
++++ b/yabause/src/vdp2.cpp
+@@ -90,6 +90,12 @@
+ YabEventQueue * vout_rcv_evqueue = NULL;
+ static u64 syncticks = 0;       // CPU time sync for real time.
+ static int vdp_proc_running = 0;
++#if defined(YAB_ASYNC_RENDERING) && defined(__LIBRETRO__)
++#define VDP_DRAW_LIVE
++#include "vdp_draw.h"
++static YabEventQueue * read_rcv_evqueue = NULL;
++extern "C" { int vdp_serves_read = 0; }
++#endif
+ YabMutex * vrammutex = NULL;
+ int g_frame_count = 0;
+ 
+@@ -338,6 +344,13 @@
+    if (vdp1_rcv_evqueue==NULL) vdp1_rcv_evqueue = YabThreadCreateQueue(8);
+    if (vout_rcv_evqueue==NULL) vout_rcv_evqueue = YabThreadCreateQueue(2);
+    yabsys.wait_line_count = -1;
++#if defined(__LIBRETRO__)
++   /* ZyperOS (yabasanshiro-two-threads.patch): no thread of its own draws,
++    * the frontend's does (VdpServeFrame) */
++   if (evqueue==NULL) evqueue = YabThreadCreateQueue(32);
++   if (read_rcv_evqueue==NULL) read_rcv_evqueue = YabThreadCreateQueue(2);
++   vdp_proc_running = 1;
++#endif
+ #endif
+ 
+    vrammutex = YabThreadCreateMutex();
+@@ -357,6 +370,9 @@
+ 
+ void Vdp2DeInit(void) {
+ #if defined(YAB_ASYNC_RENDERING)
++#if defined(__LIBRETRO__)
++   vdp_proc_running = 0; /* the frontend's thread drew: nothing to join */
++#endif
+    if (vdp_proc_running == 1) {
+    	YabAddEventQueue(evqueue,VDPEV_FINSH);
+    	//vdp_proc_running = 0;
+@@ -471,19 +487,171 @@
+    Vdp2External.cpu_cycle_b = 0;
+ 
+ #if defined(YAB_ASYNC_RENDERING)
+-   if (rcv_evqueue != NULL){
+-     YabThreadDestoryQueue(rcv_evqueue);
+-     rcv_evqueue = YabThreadCreateQueue(8);
+-   }
+-   if (vdp1_rcv_evqueue != NULL){
+-     YabThreadDestoryQueue(vdp1_rcv_evqueue);
+-     vdp1_rcv_evqueue = YabThreadCreateQueue(8);
+-   }
++   /* ZyperOS (yabasanshiro-two-threads.patch): the queues stay, a game resets
++    * the VDP2 in the middle of a frame (SmpcCKCHG352) and the thread that
++    * draws has them in its hands. Only what was sent is waited for. */
++   Vdp1WaitDraws();
+    yabsys.wait_line_count = -1;
++#endif
++
++}
++
++
++///////////////////////////////////////////////////////////////////////////////
++#if defined(YAB_ASYNC_RENDERING)
++/* ZyperOS (yabasanshiro-two-threads.patch): every drawing that is sent, a
++ * VBLANK_OUT or a DIRECT_DRAW, has one answer when the VDP1's part of it is
++ * done, drawn or not, and they are counted here, on the emulation's thread.
++ * So a wait has an answer on its way, always, and never takes an older one.
++ * The source answered only a VBLANK_OUT that drew: with a list that has no
++ * end and a game that writes the VDP1's RAM on each line, the emulation
++ * waited for an answer that nobody sent. */
++static int vdp1_sent = 0;
++
++#if defined(__LIBRETRO__)
++/* Two slots (vdp_draw.h). The next drawing is sent when the VDP1's part of the
++ * last one is done, but the VDP2's part of it may still read its slot; so it
++ * gets the other one, whose drawing has ended. Both threads change slots at
++ * each drawing. */
++static VdpDrawSlot draw_slots[2];
++static int slot_sent = 0;
++static int slot_drawn = 0;
++extern "C" { VdpDrawSlot * vdp_draw = &draw_slots[0]; u8 vdp_draw_vdp2_ram[0x80000]; }
++
++static void SlotTakeRegs( VdpDrawSlot * s ){
++  s->vdp1_regs = *Vdp1Regs;
++  s->edsr = Vdp1Regs->EDSR;
++  s->vdp1_external = Vdp1External;
++  s->vdp2_regs = *Vdp2Regs;
++  memcpy(s->vdp2_lines, Vdp2Lines, sizeof(s->vdp2_lines));
++  s->vdp2_external = Vdp2External;
++  const bool a = Vdp2External.perline_alpha == &Vdp2External.perline_alpha_a;
++  s->vdp2_external.perline_alpha = a ? &s->vdp2_external.perline_alpha_a : &s->vdp2_external.perline_alpha_b;
++  s->vdp2_external.perline_alpha_draw = a ? &s->vdp2_external.perline_alpha_b : &s->vdp2_external.perline_alpha_a;
++  s->vdp2_internal = Vdp2Internal;
++  memcpy(s->color_ram, Vdp2ColorRam, sizeof(s->color_ram));
++}
++
++static void SlotNextDrawing( void ){ /* on the thread that draws */
++  slot_drawn ^= 1;
++  vdp_draw = &draw_slots[slot_drawn];
++}
++#endif
++
++extern "C" void Vdp1WaitDraws( void ){
++  if (vdp1_sent == 0) return;
++  YabWaitEventQueue(vdp1_rcv_evqueue);
++  vdp1_sent = 0;
++#if defined(__LIBRETRO__)
++  /* what the VDP1's drawing writes, and nothing else */
++  const VdpDrawSlot * s = &draw_slots[slot_sent];
++  Vdp1Regs->addr = s->vdp1_regs.addr;
++  Vdp1Regs->COPR = s->vdp1_regs.COPR;
++  Vdp1Regs->LOPR = s->vdp1_regs.LOPR;
++  Vdp1Regs->EDSR |= s->vdp1_regs.EDSR & ~s->edsr;
++  Vdp1Regs->localX = s->vdp1_regs.localX;
++  Vdp1Regs->localY = s->vdp1_regs.localY;
++  Vdp1Regs->systemclipX1 = s->vdp1_regs.systemclipX1;
++  Vdp1Regs->systemclipY1 = s->vdp1_regs.systemclipY1;
++  Vdp1Regs->systemclipX2 = s->vdp1_regs.systemclipX2;
++  Vdp1Regs->systemclipY2 = s->vdp1_regs.systemclipY2;
++  Vdp1Regs->userclipX1 = s->vdp1_regs.userclipX1;
++  Vdp1Regs->userclipY1 = s->vdp1_regs.userclipY1;
++  Vdp1Regs->userclipX2 = s->vdp1_regs.userclipX2;
++  Vdp1Regs->userclipY2 = s->vdp1_regs.userclipY2;
++  Vdp1External.status = s->vdp1_external.status;
++#endif
++}
++
++extern "C" void Vdp1SendDraw( int event ){
++  Vdp1WaitDraws();
++#if defined(__LIBRETRO__)
++  slot_sent ^= 1;
++  VdpDrawSlot * s = &draw_slots[slot_sent];
++  SlotTakeRegs(s);
++  memcpy(s->vdp1_ram, Vdp1Ram, sizeof(s->vdp1_ram));
++  if (event == VDPEV_VBLANK_OUT) {
++    /* the VDP2's part of the last picture ended before its VBlank IN did */
++    memcpy(vdp_draw_vdp2_ram, Vdp2Ram, sizeof(vdp_draw_vdp2_ram));
++    YglTakeColorRam();
++    if (Vdp1External.swap_frame_buffer == 1) { /* as vdp2VBlankOUT does it with the slot's */
++      Vdp1External.manualerase = 0;
++      Vdp1External.current_frame = !Vdp1External.current_frame;
++      Vdp1External.swap_frame_buffer = 0;
++    }
++  }
+ #endif
++  vdp1_sent = 1;
++  YabAddEventQueue(evqueue, event);
++}
++#endif
++
++#if defined(YAB_ASYNC_RENDERING) && defined(__LIBRETRO__)
++/* ZyperOS (yabasanshiro-two-threads.patch): one frame's drawing, on the
++ * frontend's thread, which has the GL context, while the emulation runs the
++ * same frame on its own (libretro.c, EmuProc). VBlank IN waits for the
++ * drawing (Vdp2VBlankIN), so nothing is left in the queue at a frame's end,
++ * and a state is saved or loaded between two frames with both at rest. */
++static struct { u32 type; u32 addr; void * out; } read_call;
++
++extern "C" void VdpServeFrame( void ){
++  for (;;) {
++    switch (YabWaitEventQueue(evqueue)) {
++    case VDPEV_VBLANK_IN:
++      vdp2VBlankIN();
++      break;
++    case VDPEV_VBLANK_OUT:
++      SlotNextDrawing();
++      vdp2VBlankOUT();
++      break;
++    case VDPEV_DIRECT_DRAW:
++      SlotNextDrawing();
++      Vdp1Draw();
++      VIDCore->Vdp1DrawEnd();
++      YabAddEventQueue(vdp1_rcv_evqueue, 0);
++      break;
++    case VDPEV_READ_FRAMEBUFFER:
++      vdp_serves_read = 1;
++      VIDCore->Vdp1ReadFrameBuffer(read_call.type, read_call.addr, read_call.out);
++      vdp_serves_read = 0;
++      YabAddEventQueue(read_rcv_evqueue, 0);
++      break;
++    case VDPEV_SYNC:
++      YabAddEventQueue(read_rcv_evqueue, 0);
++      break;
++    case VDPEV_FRAME_END:
++      return;
++    }
++  }
++}
++
++extern "C" void VdpFrameEnd( void ){
++  Vdp1WaitDraws(); /* a state is saved or loaded after this */
++  YabAddEventQueue(evqueue, VDPEV_FRAME_END);
++}
+ 
++/* All that was sent is drawn, the VDP2's part too. The emulated program
++ * changes the clock (SmpcCKCHG352) and both chips are reset by it: on one
++ * thread nothing was left to draw then. Only while a frame runs. */
++extern "C" void VdpWaitDrawn( void ){
++  YabAddEventQueue(evqueue, VDPEV_SYNC);
++  YabWaitEventQueue(read_rcv_evqueue);
++  Vdp1WaitDraws(); /* before the resets, not after them */
+ }
+ 
++/* The emulated program reads the VDP1's frame buffer and it is not in the
++ * CPU's memory yet: the frontend's thread fetches it, after what is queued.
++ * Called with the VRAM lock held, which the drawing takes. */
++extern "C" void VdpReadFrameBufferServed( u32 type, u32 addr, void * out ){
++  read_call.type = type;
++  read_call.addr = addr;
++  read_call.out = out;
++  VdpUnLockVram();
++  YabAddEventQueue(evqueue, VDPEV_READ_FRAMEBUFFER);
++  YabWaitEventQueue(read_rcv_evqueue);
++  VdpLockVram();
++}
++#endif
+ 
+ ///////////////////////////////////////////////////////////////////////////////
+ extern "C" void * VdpProc( void *arg ){
+@@ -697,6 +865,9 @@
+    now we're lying a little here as we're not swapping the framebuffers. */
+    //if (Vdp1External.manualchange) Vdp1Regs->EDSR >>= 1;
+ 
++#if defined(YAB_ASYNC_RENDERING) && defined(__LIBRETRO__)
++   SlotTakeRegs(vdp_draw); /* as they are now: the emulation waits here */
++#endif
+    VIDCore->Vdp2DrawEnd();
+    VIDCore->Sync();
+    Vdp2Regs->TVSTAT |= 0x0008;
+@@ -725,6 +896,9 @@
+   }
+ 
+   FrameProfileAdd("VIN event");
++#if defined(__LIBRETRO__)
++  Vdp1WaitDraws();
++#endif
+   YabAddEventQueue(evqueue,VDPEV_VBLANK_IN);
+ 
+    // sync
+@@ -903,19 +1077,14 @@
+         FRAMELOG("SET Vdp1 end wait at %d", yabsys.wait_line_count);
+       }
+     }
+-    //YabClearEventQueue(vdp1_rcv_evqueue);
+-    if (YaGetQueueSize(vdp1_rcv_evqueue) != 0) {
+-      FRAMELOG("YaGetQueueSizeYaGetQueueSize !=0  %d", YaGetQueueSize(vdp1_rcv_evqueue));
+-    }
+-    YabAddEventQueue(evqueue, VDPEV_VBLANK_OUT);
++    Vdp1SendDraw(VDPEV_VBLANK_OUT);
+     YabThreadYield();
+     //YabThreadUSleep(10000);
+ 
+   }
+   if (yabsys.wait_line_count != -1 && yabsys.LineCount == yabsys.wait_line_count) {
+       FRAMELOG("**WAIT START %d %d**", yabsys.wait_line_count, YaGetQueueSize(vdp1_rcv_evqueue));
+-      YabWaitEventQueue(vdp1_rcv_evqueue); // sync VOUT
+-      YabClearEventQueue(vdp1_rcv_evqueue);
++      Vdp1WaitDraws();
+       FRAMELOG("**WAIT END**");
+       FrameProfileAdd("DirectDraw sync");
+       if (Vdp1External.status == VDP1_STATUS_IDLE) {
+@@ -924,6 +1093,10 @@
+         yabsys.wait_line_count = -1;
+         Vdp1Regs->EDSR |= 2;
+       }
++      else {
++        yabsys.wait_line_count += 10;
++        yabsys.wait_line_count %= yabsys.VBlankLineCount;
++      }
+   }
+ #else
+     vdp2VBlankOUT();
+@@ -1073,6 +1246,7 @@
+ 
+ 
+ //////////////////////////////////////////////////////////////////////////////
++#include "vdp_draw.h" /* from here on the slot, not the chips */
+ void vdp2VBlankOUT(void) {
+   static int framestoskip = 0;
+   static int framesskipped = 0;
+@@ -1196,9 +1370,7 @@
+   }
+ 
+ #if defined(YAB_ASYNC_RENDERING)
+-  if (isrender){
+-    YabAddEventQueue(vdp1_rcv_evqueue, 0);
+-  }
++  YabAddEventQueue(vdp1_rcv_evqueue, 0);
+ #else
+   //yabsys.wait_line_count = 45;
+ #endif
+@@ -1303,6 +1475,8 @@
+ }
+ 
+ //////////////////////////////////////////////////////////////////////////////
++#define VDP_DRAW_LIVE
++#include "vdp_draw.h" /* and the chips again */
+ void Vdp2VBlankOUT(void) {
+   g_frame_count++;
+ 
+@@ -2434,14 +2608,14 @@
+ 
+ 
+ void VdpResume( void ){
+-#if defined(YAB_ASYNC_RENDERING)
++#if defined(YAB_ASYNC_RENDERING) && !defined(__LIBRETRO__)
+ 	YabAddEventQueue(evqueue,VDPEV_MAKECURRENT);
+   YabWaitEventQueue(command_);
+ #endif
+ }
+ 
+ void VdpRevoke( void ){
+-#if defined(YAB_ASYNC_RENDERING)
++#if defined(YAB_ASYNC_RENDERING) && !defined(__LIBRETRO__)
+ 	YabAddEventQueue(evqueue,VDPEV_REVOKE);
+   YabWaitEventQueue(command_);
+ #endif
+diff -ruN a/yabause/src/vdp2.h b/yabause/src/vdp2.h
+--- a/yabause/src/vdp2.h
++++ b/yabause/src/vdp2.h
+@@ -458,6 +458,17 @@
+ #define VDPEV_MAKECURRENT 0x300
+ #define VDPEV_REVOKE 0x400
+ #define VDPEV_FINSH 0xFF00
++/* ZyperOS (yabasanshiro-two-threads.patch) */
++#define VDPEV_READ_FRAMEBUFFER 0x500
++#define VDPEV_FRAME_END 0x600
++#define VDPEV_SYNC 0x700
++void VdpServeFrame( void );
++void VdpFrameEnd( void );
++void VdpWaitDrawn( void );
++void Vdp1SendDraw( int event );
++void Vdp1WaitDraws( void );
++void VdpReadFrameBufferServed( u32 type, u32 addr, void * out );
++extern int vdp_serves_read;
+ 
+ extern YabEventQueue * evqueue;
+ 
+diff -ruN a/yabause/src/vdp_draw.h b/yabause/src/vdp_draw.h
+--- a/yabause/src/vdp_draw.h
++++ b/yabause/src/vdp_draw.h
+@@ -0,0 +1,63 @@
++/* ZyperOS (yabasanshiro-two-threads.patch): what the drawing reads.
++ *
++ * The emulation and the drawing run at the same time, so the drawing never
++ * reads the chips' own memory and registers, which the emulated program
++ * already writes for its next picture. When a drawing is sent, the emulation's
++ * thread puts all it reads into one of two slots, and the drawing reads that
++ * slot (vdp2.cpp, Vdp1SendDraw). So it sees what it would see on one thread,
++ * where it is done before the emulated program's next instruction.
++ *
++ * Included once more at each place where the names below begin to mean the
++ * slot, and with VDP_DRAW_LIVE defined where they mean the chips again. */
++#if defined(YAB_ASYNC_RENDERING) && defined(__LIBRETRO__)
++
++#ifndef VDP_DRAW_H
++#define VDP_DRAW_H
++#include "vdp1.h"
++#include "vdp2.h"
++#if defined(__cplusplus)
++extern "C" {
++#endif
++typedef struct {
++   Vdp1 vdp1_regs;
++   Vdp1External_struct vdp1_external;
++   Vdp2 vdp2_regs;
++   Vdp2 vdp2_lines[270];
++   Vdp2External_struct vdp2_external;
++   Vdp2Internal_struct vdp2_internal;
++   u16 edsr;               /* EDSR when it was sent: only new bits go back */
++   u8 color_ram[0x1000];
++   u8 vdp1_ram[0x80000];
++} VdpDrawSlot;
++extern VdpDrawSlot * vdp_draw;   /* the slot of the drawing under way */
++extern u8 vdp_draw_vdp2_ram[0x80000];
++void YglTakeColorRam(void);
++#if defined(__cplusplus)
++}
++#endif
++#endif
++
++#undef Vdp1Ram
++#undef Vdp1Regs
++#undef Vdp1External
++#undef Vdp2Ram
++#undef Vdp2ColorRam
++#undef Vdp2Regs
++#undef Vdp2Lines
++#undef Vdp2External
++#undef Vdp2Internal
++#ifdef VDP_DRAW_LIVE
++#undef VDP_DRAW_LIVE
++#else
++#define Vdp1Ram (vdp_draw->vdp1_ram)
++#define Vdp1Regs (&vdp_draw->vdp1_regs)
++#define Vdp1External (vdp_draw->vdp1_external)
++#define Vdp2Ram (vdp_draw_vdp2_ram)
++#define Vdp2ColorRam (vdp_draw->color_ram)
++#define Vdp2Regs (&vdp_draw->vdp2_regs)
++#define Vdp2Lines (vdp_draw->vdp2_lines)
++#define Vdp2External (vdp_draw->vdp2_external)
++#define Vdp2Internal (vdp_draw->vdp2_internal)
++#endif
++
++#endif
+diff -ruN a/yabause/src/vidogl.c b/yabause/src/vidogl.c
+--- a/yabause/src/vidogl.c
++++ b/yabause/src/vidogl.c
+@@ -47,6 +47,7 @@
+ #define EPSILON (1e-10 )
+ 
+ 
++#include "vdp_draw.h" /* from here on the slot, not the chips */
+ #include "vidogl.h" 
+ #include "vidshared.h"
+ #include "debug.h"
+diff -ruN a/yabause/src/ygles.c b/yabause/src/ygles.c
+--- a/yabause/src/ygles.c
++++ b/yabause/src/ygles.c
+@@ -979,7 +979,15 @@
+     }
+     return;
+   }
++
+ 
++#if defined(YAB_ASYNC_RENDERING) && defined(__LIBRETRO__)
++  /* ZyperOS (yabasanshiro-two-threads.patch): no GL on the emulation's thread */
++  if (_Ygl->smallfbo == 0 && !vdp_serves_read) {
++      VdpReadFrameBufferServed(type, addr, out);
++      return;
++  }
++#endif
+ 
+   if (_Ygl->smallfbo == 0) {
+       GLuint error;
+@@ -1034,6 +1042,13 @@
+   while (_Ygl->vpd1_running){ YabThreadYield(); }
+ 
+   YabThreadLock(_Ygl->mutex);
++#if defined(YAB_ASYNC_RENDERING) && defined(__LIBRETRO__)
++  if (_Ygl->pFrameBuffer == NULL && !vdp_serves_read) {
++    YabThreadUnLock(_Ygl->mutex);
++    VdpReadFrameBufferServed(type, addr, out);
++    return;
++  }
++#endif
+   if (_Ygl->pFrameBuffer == NULL){
+     FrameProfileAdd("ReadFrameBuffer start");
+     FRAMELOG("READ FRAME");
+@@ -1141,6 +1156,7 @@
+ }
+ 
+ //////////////////////////////////////////////////////////////////////////////
++#include "vdp_draw.h" /* from here on the slot, not the chips */
+ int YglGenFrameBuffer() {
+   int status;
+   GLuint error;
+@@ -4296,6 +4312,8 @@
+   return _Ygl->cram_tex_buf;
+ }
+ 
++#define VDP_DRAW_LIVE
++#include "vdp_draw.h" /* and the chips again */
+ void YglOnUpdateColorRamWord(u32 addr) {
+ 
+   if (_Ygl == NULL) return;
+@@ -4340,10 +4358,49 @@
+   }
+   YabThreadUnLock(_Ygl->crammutex);
+ }
++
++
++#if defined(YAB_ASYNC_RENDERING) && defined(__LIBRETRO__)
++/* ZyperOS (yabasanshiro-two-threads.patch): the palette as it is when a
++ * drawing is sent, on the emulation's thread. What was not uploaded yet, as
++ * a skipped picture uploads nothing, stays to be uploaded. */
++static u32 cram_taken[2048];
++static u32 cram_taken_min = 0xFFFFFFFF, cram_taken_max = 0;
++static int cram_taken_new = 0;
+ 
++void YglTakeColorRam(void) {
++  if (_Ygl == NULL) return;
++  YabThreadLock(_Ygl->crammutex);
++  if (Vdp2ColorRamUpdated && _Ygl->cram_tex_buf != NULL) {
++    memcpy(cram_taken, _Ygl->cram_tex_buf, sizeof(cram_taken));
++    if (_Ygl->colupd_min_addr < cram_taken_min) cram_taken_min = _Ygl->colupd_min_addr;
++    if (_Ygl->colupd_max_addr > cram_taken_max) cram_taken_max = _Ygl->colupd_max_addr;
++    cram_taken_new = 1;
++    Vdp2ColorRamUpdated = 0;
++    _Ygl->colupd_min_addr = 0xFFFFFFFF;
++    _Ygl->colupd_max_addr = 0x00000000;
++  }
++  YabThreadUnLock(_Ygl->crammutex);
++}
++#endif
+ 
++#include "vdp_draw.h" /* from here on the slot, not the chips */
+ void YglUpdateColorRam() {
+   YabThreadLock(_Ygl->crammutex);
++#if defined(YAB_ASYNC_RENDERING) && defined(__LIBRETRO__)
++  if (cram_taken_new && cram_taken_min <= cram_taken_max) {
++    const int shft = (Vdp2Internal.ColorMode == 2) ? 2 : 1;
++    const u32 from = (cram_taken_min & 0xFFF) >> shft;
++    const u32 n = (((cram_taken_max & 0xFFF) - (cram_taken_min & 0xFFF)) >> shft) + 1;
++    YglGetColorRamPointer();
++    glBindTexture(GL_TEXTURE_2D, _Ygl->cram_tex);
++    glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
++    glTexSubImage2D(GL_TEXTURE_2D, 0, from, 0, n, 1, GL_RGBA, GL_UNSIGNED_BYTE, &cram_taken[from]);
++    cram_taken_new = 0;
++    cram_taken_min = 0xFFFFFFFF;
++    cram_taken_max = 0;
++  }
++#else
+   if (Vdp2ColorRamUpdated) {
+     Vdp2ColorRamUpdated = 0;
+     if (_Ygl->colupd_min_addr > _Ygl->colupd_max_addr) {
+@@ -4380,6 +4437,7 @@
+     _Ygl->colupd_min_addr = 0xFFFFFFFF;
+     _Ygl->colupd_max_addr = 0x00000000;
+   }
++#endif
+   YabThreadUnLock(_Ygl->crammutex);
+   return;
+ 

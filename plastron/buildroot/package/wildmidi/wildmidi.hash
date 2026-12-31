@@ -1,0 +1,6 @@
+# https://github.com/Mindwerks/wildmidi/releases/tag/wildmidi-0.5.2
+sha256  ef16a02f0701f91535df638a15962b8143826df8b8da29f16791e470ed6f3593  wildmidi-0.5.2.tar.gz
+# Computed locally from the release tarball
+sha256  79efa278c4787b71cc11dd1fde798bb4a5be550cce85143a1a3277dabd5414c5  COPYING
+sha256  e3a994d82e644b03a792a930f574002658412f62407f5fee083f2555c5f23118  docs/license/LGPLv3.txt
+sha256  3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986  docs/license/GPLv3.txt

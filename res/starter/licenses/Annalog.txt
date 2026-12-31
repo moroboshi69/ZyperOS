@@ -1,0 +1,13 @@
+Annalog, by Matthew D. Steele (mdsteele)
+Version 1.0.0, for the NES
+
+License: GNU General Public License 3.0 or later
+Page: https://github.com/mdsteele/annalog
+Source of this version: https://github.com/tarikbc/ZyperOS/releases/download/starter-2026-12-22/annalog-dbfe2d3-source.tar.gz (commit dbfe2d391f48080c643ec822d39be2f059729a8e), as at https://github.com/mdsteele/annalog/tree/v1.0.0
+
+The whole license text is on this card, in Licenses/Free Games/Annalog.txt.
+
+------------------------------------------------------------------------
+GNU General Public License, version 3
+
+@include LICENSE

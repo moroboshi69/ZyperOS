@@ -56,6 +56,7 @@ fun words(w: Words): String = w.resolve(LocalContext.current.resources)
 object Glyphs {
     const val UPDATE = "M19 12a7 7 0 1 1-2.05-4.95M19 4.5V8h-3.5"
     const val ERASE = "M12 4 2.8 19.5h18.4z M12 10v4.5 M12 17v.2"
+    const val DARK = "M3.5 5h17v11h-17z M9 20h6 M12 16v4 M8.5 10.5l2.5 2.5 4.5-4.5"
     const val DOWNLOAD = "M12 4v11m0 0-4.5-4.5M12 15l4.5-4.5M5 19.5h14"
     const val FILE = "M6 3.5h8l4 4v13H6z M14 3.5v4h4"
     const val PICO8 = "M6 3.5h12v17H6z M8.5 6.5h7v6h-7z M8.5 16h3"

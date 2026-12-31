@@ -31,6 +31,7 @@
 #include <stdbool.h>
 
 #include "mp4look.h"
+#include "pixtape_mat.h"
 
 /* The grid: the tape `w` x `h` units in cells of `u` */
 typedef struct {
@@ -56,16 +57,7 @@ typedef struct {
 
 void pt_boxes_of(const pt_grid *g, mp4t_id style, pt_boxes *b);
 
-/* A style's materials and its print: the shell, the paper and the ink the
- * words are in (0xRRGGBB) */
-typedef struct {
-	unsigned shell, rim, inside, paper, hub, ink, dim, mark, print, outline;
-	unsigned deco, deco2;   /* its stripes or bands; 0 for none or the cover's */
-	float    shell_a;       /* Clear's see-through shell */
-	bool     light_shell, dark_paper, worn;
-} pt_mat;
-
-const pt_mat *pt_material(mp4t_id style);
+/* A style's materials and pt_material: src/pixtape_mat.h */
 
 /* A sprite in a sheet: where, and its top-left from its reel's middle cell */
 typedef struct {

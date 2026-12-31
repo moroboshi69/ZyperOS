@@ -239,6 +239,32 @@ int main(void)
 		   "a seventh color is no bar line either");
 	}
 
+	/* Corners: Square under them (themefile_write_look): one more line, read
+	 * with the colors and with the tokens', and no file without it is square */
+	{
+		ds_theme bar = DS_THEME[DS_DARK], got;
+		bool sq = false;
+
+		bar.accent_ink = (ds_rgb){ 0x7a, 0xb8, 0xff };
+		ck(themefile_write_look(p, DS_DARK, &bar, true) && themefile_read_look(p, &got, &sq) == DS_DARK &&
+		   sq && got.accent_ink.r == 0x7a, "square corners with the look's colors, both read back");
+		ck(themefile_read(p) == DS_DARK && themefile_read_bar(p, &got) == DS_DARK && got.accent_ink.r == 0x7a,
+		   "and the theme and the colors alone read as before");
+		ck(themefile_write_look(p, DS_LIGHT, NULL, true) && slurp(p, text) > 0 && !strcmp(text, "light\nsquare\n"),
+		   "square corners in the colors as they ship: the word and the line");
+		ck(themefile_read_look(p, &got, &sq) == DS_LIGHT && sq, "read back as both");
+		ck(themefile_write_look(p, DS_DARK, NULL, true) && themefile_read_look(p, NULL, &sq) == DS_DARK && sq,
+		   "in dark too");
+		ck(themefile_write_look(p, DS_DARK, &bar, false) && themefile_read_look(p, &got, &sq) == DS_DARK && !sq &&
+		   got.accent_ink.r == 0x7a, "rounded: no line, and not square");
+		put(p, "square\n", 7);
+		ck(themefile_read_look(p, &got, &sq) == DS_LIGHT && !sq, "the word on its own is no theme's file");
+		unlink(p);
+		sq = true;
+		ck(themefile_read_look(p, NULL, &sq) == DS_LIGHT && !sq, "no file: Beard, rounded");
+		ck(themefile_write(p, DS_DARK), "dark again");
+	}
+
 	/* A temporary left by a launcher that was killed mid-write is no reason
 	 * the next write cannot happen */
 	put(tmp, "dar", 3);

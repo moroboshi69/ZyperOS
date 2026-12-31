@@ -7,6 +7,7 @@
 #include "devmode.h"
 #include "keyhints.h"
 #include "mdns.h"
+#include "share_screen.h"
 #include "panel.h"
 #include "sshlink.h"
 #include "sys_menu.h"
@@ -16,6 +17,9 @@
 #include "platform.h"
 #include "usbport.h"
 #include "zyperdraw.h"
+#ifdef ZYPEROS_DESK
+#include "device/deskcable.h"
+#endif
 
 #include <SDL.h>
 #include <SDL_image.h>
@@ -114,9 +118,10 @@ static void dev_ssh_poll(unsigned now)
 		task_note(TASK_SSH, now);
 }
 
-const char *dev_ssh_cable_ip(void)
+const char *dev_ssh_cable_host(void)
 {
-	return g_dv.run && g_dv.up && g_dv.mode == SSHLINK_CABLE && g_dv.ip[0] ? g_dv.ip : NULL;
+	if (!g_dv.run || !g_dv.up || g_dv.mode != SSHLINK_CABLE || !g_dv.ip[0]) return NULL;
+	return mdns_ready() && mdns_name() ? mdns_name() : g_dv.ip;
 }
 
 /* A development image's name over Wi-Fi (sshlink_dev_image_name): its own
@@ -132,6 +137,8 @@ static struct {
 	unsigned at, started;
 } g_dimg;
 
+bool dev_ssh_has_name(void) { return g_dv.run || g_dimg.run; }
+
 static void dev_image_name(unsigned now)
 {
 	char ifn[16], wip[64];
@@ -140,8 +147,9 @@ static void dev_image_name(unsigned now)
 	if (g_dimg.at && now - g_dimg.at < 2000u) return;
 	g_dimg.at = now ? now : 1;
 	wip[0] = '\0';
-	/* Not on the Link Cable's network: no name there (src/link.h) */
-	if (!g_xs.on && !link_holds_radio()) sshlink_radio(ifn, sizeof ifn, wip, sizeof wip);
+	/* Not on the Link Cable's network, nor on one Share Games made or
+	 * joined: no name there (src/link.h, src/share_screen.h) */
+	if (!g_xs.on && !link_holds_radio() && !share_holds_radio()) sshlink_radio(ifn, sizeof ifn, wip, sizeof wip);
 	if (!sshlink_dev_image_name(true, g_xs.on, wip)) {
 		/* File Transfer's now, or no address: ours stops, and File
 		 * Transfer's stays its own */
@@ -159,6 +167,19 @@ static void dev_image_name(unsigned now)
 	snprintf(g_dimg.ip, sizeof g_dimg.ip, "%s", wip);
 	g_dimg.run = mdns_start(ifn, wip, true);
 	g_dimg.started = now ? now : 1;
+}
+
+/* Whether usb0 has the handheld's own address, which the launcher's network
+ * thread gives it. Desk mode's stand-in cable is no interface of the
+ * computer's: its folder says so. */
+static bool dev_cable_has_addr(void)
+{
+	char has[64];
+
+#ifdef ZYPEROS_DESK
+	if (deskcable_on()) return deskcable_own_addr();
+#endif
+	return sshlink_if_addr("usb0", has, sizeof has) && !strcmp(has, plat_cable_addr());
 }
 
 void dev_ssh_tick(void)
@@ -202,6 +223,10 @@ void dev_ssh_tick(void)
 		g_dv.spent = false;
 		g_dv.retry = 0;
 		if (g_dv.run) dev_ssh_poll(now);
+		/* A failed Wi-Fi start has no listener to stop. Its notice must
+		 * still leave with the switch. Cable File Transfer owns its status. */
+		else if (!g_xs.cable && sshlink_needs_key() && !devmode_wifi(db_dev()))
+			sshlink_clear_missing_key();
 		return;
 	}
 	if (g_dv.run) {
@@ -220,9 +245,14 @@ void dev_ssh_tick(void)
 	wip[0] = '\0';
 	f.radio = g_dv.radio = sshlink_radio(ifn, sizeof ifn, wip, f.over_wifi ? sizeof wip : 0);
 	f.cable_spent = false;                   /* sshlink_step's to say */
-	/* The Link Cable's network is the game's alone: SSH over Wi-Fi and its
-	 * name end while the link holds the radio, and come back after */
-	f.link = link_holds_radio();
+	/* Looked at only while the cable's SSH waits to start */
+	f.cable_no_addr = false;
+	f.cable_off = !dev_usb_on();
+	if (f.cable && !f.cable_off && !g_dv.run && !g_dv.spent && !f.radio) f.cable_no_addr = !dev_cable_has_addr();
+	/* The Link Cable's network is the game's alone, and Share Games' is
+	 * the games' on their way: SSH over Wi-Fi and its name end while either
+	 * holds the radio, and come back after */
+	f.link = link_holds_radio() || share_holds_radio();
 	if (f.link) wip[0] = '\0';
 	{
 		sshlink_plan p = { g_dv.run ? (sshlink_mode)g_dv.mode : SSHLINK_OFF, g_dv.spent };
@@ -237,7 +267,8 @@ void dev_ssh_tick(void)
 		            want == SSHLINK_NET ? "a radio, SSH over Wi-Fi next" :
 		            f.radio ? "a radio, so the cable's SSH stopped" :
 		            g_dv.mode == SSHLINK_NET ? (f.over_wifi ? "the radio is gone, SSH over Wi-Fi stopped"
-		                                                    : "SSH over Wi-Fi turned off")
+		                                                    : "SSH over Wi-Fi turned off") :
+		            f.cable && f.cable_off ? "SSH over USB turned off"
 		                                     : "the cable is out, SSH stopped");
 	}
 	if (g_dv.run && g_dv.mode == SSHLINK_NET) {
@@ -255,6 +286,10 @@ void dev_ssh_tick(void)
 		}
 		return;
 	}
+	/* An empty key list prevented a Wi-Fi start, not a cable start.
+	 * Drop just that notice and its retry time when leaving Wi-Fi. */
+	if (!g_dv.run && want != SSHLINK_NET && sshlink_clear_missing_key())
+		g_dv.retry = 0;
 	if (g_dv.run || want == SSHLINK_OFF) return;
 	if (g_dv.retry && now - g_dv.retry < 15000u) return;
 	g_dv.nkeys = dev_keys_read();
@@ -312,15 +347,16 @@ int dev_rows(menu_row rows[DEV_ROWS], char lines[DEV_LINES][DEV_LINE], bool over
 
 	rows[n++] = (menu_row){ T(S_DEVMODE_WIFI), over_wifi ? T(S_MENU_ON_TITLE) : T(S_MENU_OFF_TITLE), true };
 	/* SSH over USB, under SSH over Wi-Fi as its kin (my pick in the USB SSH
-	 * lab, 2026-12-19), only where the port is a host by default */
+	 * lab, 2026-12-19) */
 	if (usb >= 0)
 		rows[n++] = (menu_row){ T(S_DEVMODE_USB), usb ? T(S_MENU_ON_TITLE) : T(S_MENU_OFF_TITLE), true };
 	rows[n++] = MENU_RULE;
-	/* What to type: the address first and, over Wi-Fi, the name under it,
-	 * as Wi-Fi File Transfer puts the address first (mdns.h); on the cable
-	 * the password made for this plug, which Wi-Fi never takes */
+	/* What to type, as File Transfer orders it (hare_head): over Wi-Fi the
+	 * address and the name under it; on the cable the name (the address while
+	 * there is none) and the password made for this plug, which Wi-Fi never
+	 * takes */
 	if (up && ip && ip[0]) {
-		snprintf(lines[k], DEV_LINE, "ssh root@%s", ip);
+		snprintf(lines[k], DEV_LINE, "ssh root@%s", !wifi && name && name[0] ? name : ip);
 		rows[n++] = MENU_BODY(lines[k++]);
 		if (wifi && name && name[0]) snprintf(lines[k], DEV_LINE, "ssh root@%s", name);
 		else if (wifi) lines[k][0] = '\0';
@@ -384,10 +420,65 @@ static void dev_usb_message(app *a)
 	timed_message(a, T(S_DEVMODE_USB), rows, n, menu_std_width(a), MENU_ZYPEROS);
 }
 
-/* The page's SSH over USB value, -1 where the port is not a host by default */
-static int dev_usb_row(void)
+bool dev_usb_on(void)
 {
-	return plat_usb_port()->host_default ? devmode_usb(db_dev()) : -1;
+	return plat_usb_port()->host_default ? devmode_usb(db_dev()) : devmode_cable(db_dev());
+}
+
+void dev_usb_apply(void)
+{
+	const bool on = dev_usb_on();
+
+	/* On, the port first, as the link needs it a device; off, the link
+	 * first, as usbrole gives the port back once no computer has it */
+	if (on) usbport_keep(true);
+	usblink_release_dev(on);
+	if (!on) usbport_keep(false);
+}
+
+void dev_usb_set(bool on)
+{
+	devmode_set_cable(db_dev(), on);
+	if (plat_usb_port()->host_default) devmode_set_usb(db_dev(), on);
+	fprintf(stderr, "devmode: SSH over USB %s\n", on ? "on" : "off");
+	dev_usb_apply();
+	g_dv.at = 0;                             /* followed at once */
+	dev_ssh_tick();
+}
+
+bool dev_ssh_any(void)
+{
+	return devmode_wifi(db_dev()) || dev_usb_on();
+}
+
+bool dev_ssh_set_all(bool on)
+{
+	devmode_set_wifi(db_dev(), on);
+	fprintf(stderr, "devmode: SSH over Wi-Fi %s\n", on ? "on" : "off");
+	if (on && plat_usb_port()->host_default && !dev_usb_on() && !usbport_free()) {
+		fprintf(stderr, "devmode: something is in the USB port: SSH over USB stays off\n");
+		g_dv.at = 0;
+		dev_ssh_tick();
+		return false;
+	}
+	dev_usb_set(on);
+	return true;
+}
+
+bool dev_ssh_usb_waits(void)
+{
+	char ifn[16];
+
+	return plat_usb_port()->host_default && devmode_wifi(db_dev()) && !dev_usb_on() && usbport_free() &&
+	       !sshlink_radio(ifn, sizeof ifn, NULL, 0);
+}
+
+bool g_dev_port_kept_shot;
+
+bool dev_usb_keeps_wifi_off(void)
+{
+	return g_dev_port_kept_shot ||
+	       (plat_usb_port()->host_default && !plat_has_wifi() && devmode_usb(db_dev()));
 }
 
 static void dev_wifi_message(app *a)
@@ -412,12 +503,12 @@ static int dev_build(void *ctx, menu_row *rows, int max, const char **heading)
 
 	(void)max;
 	*heading = T(S_XFER_DEV_HEADING);
-	n = dev_rows(rows, pg->lines, devmode_wifi(db_dev()), dev_usb_row(), g_dv.mode == SSHLINK_NET,
+	n = dev_rows(rows, pg->lines, devmode_wifi(db_dev()), dev_usb_on(), g_dv.mode == SSHLINK_NET,
 	             g_dv.up, g_dv.ip, mdns_ready() ? mdns_name() : NULL, g_dv.pw, pg->nkeys,
 	             sshlink_status());
 	memset(pg->sound, 0, sizeof pg->sound);
 	pg->sound[DEV_ROW_WIFI] = MENU_SND_RING;
-	if (dev_usb_row() >= 0) pg->sound[DEV_ROW_USB] = MENU_SND_RING;
+	pg->sound[DEV_ROW_USB] = MENU_SND_RING;
 	return n;
 }
 
@@ -438,15 +529,12 @@ static menu_result dev_key(app *a, void *ctx, in_button key, int sel)
 		if (on) dev_wifi_message(a);
 		return MENU_CHANGED;
 	}
-	if (sel == DEV_ROW_USB && dev_usb_row() >= 0) {
-		bool on = !devmode_usb(db_dev());
+	if (sel == DEV_ROW_USB) {
+		const bool on = !dev_usb_on();
 
-		devmode_set_usb(db_dev(), on);
-		fprintf(stderr, "devmode: SSH over USB %s\n", on ? "on" : "off");
-		usbport_keep(on);
-		g_dv.at = 0;                             /* followed at once */
-		dev_ssh_tick();
-		if (on) dev_usb_message(a);
+		dev_usb_set(on);
+		/* What the port gives up, where it gives something up */
+		if (on && plat_usb_port()->host_default) dev_usb_message(a);
 		return MENU_CHANGED;
 	}
 	return MENU_STAY;
@@ -455,6 +543,13 @@ static menu_result dev_key(app *a, void *ctx, in_button key, int sel)
 /* MENU's Developer Mode row opens this page. B closes it and leaves
  * everything running. */
 void dev_screen(app *a)
+{
+	dev_screen_at(a, DEV_ROW_WIFI);
+}
+
+/* The same page with the cursor on `row` (DEV_ROW_USB: from MENU's Wi-Fi
+ * row while that switch is why there is no Wi-Fi) */
+void dev_screen_at(app *a, int row)
 {
 	static dev_page pg;
 
@@ -465,6 +560,6 @@ void dev_screen(app *a)
 	snprintf(keydir, sizeof keydir, "%s/ssh", P_USERDATA);
 	pg.nkeys = sshlink_keys(keydir);
 	menu_run(a, &(menu_style){ .accent = MENU_ZYPEROS, .fixed_w = menu_std_width(a),
-	                           .sound = pg.sound },
+	                           .sound = pg.sound, .start_sel = row, .secret = true },   /* what SSH takes */
 	         dev_build, dev_key, &pg);
 }

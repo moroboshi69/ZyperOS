@@ -28,12 +28,11 @@ favorites and two games played, one of each on the SNES. Then:
   both, and its shelf, opened on it, looks the same with the SNES off as on;
 - with Favorites, Recents and Collections off as well, nothing of the SNES
   is anywhere;
-- Screenshots (DESIGN.md 11.68): with the SNES off, a shot of its game is on
-  the Screenshots shelf with the others and OpenBOR's own, the newest first
-  (OpenBOR's by its file's time); A opens one, and A again in the viewer
-  starts nothing; a shot of a game gone from the card stays, with no game;
-  Delete Screenshot takes its file, OpenBOR's too, the last one the shelf;
-  no shot, or the group turned off, no shelf.
+- Album (DESIGN.md 11.68): with the SNES off, a shot of its game is counted
+  with the others and OpenBOR's own, and Album's page reads them newest first
+  (OpenBOR's by its file's time), starting no game; Delete keeps the picture
+  in Recently Deleted, the last one taking the group off the home; a file in
+  Pictures/ alone brings it; no picture, or the group turned off, no group.
 
 Shots of Favorites and Recents in both themes go to
 build-native/homesys-groups-shots/."""
@@ -42,9 +41,16 @@ import shutil
 import sqlite3
 from contextlib import closing
 import subprocess
+import tempfile
 import time
 from pathlib import Path
+
+import fakediatom
 from PIL import Image, ImageChops
+
+import scratch
+
+scratch.programs()             # those it starts end with it
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / 'build-native/homesys-groups-shots'
@@ -57,10 +63,10 @@ GAMES = {'SFC': ('SNES', ['Chrono Trigger (USA).sfc', 'Super Metroid (USA).sfc']
 FAVS = [('SFC', 'Chrono Trigger (USA).sfc'), ('GBA', 'Metroid Fusion (USA).gba')]
 # Played last first: the SNES game an hour ago, the GBA game two
 PLAYED = [('SFC', 'Super Metroid (USA).sfc'), ('GBA', 'Golden Sun (USA).gba')]
-# Diatom's stand-in: each start's arguments, one a line, and a line "--" after
-# them. The launcher starts it for the game, and again after it as the resident
-# for the next one (respawn_resident), which exits at once here.
-DIATOM = '#!/bin/sh\nprintf "%s\\n" "$@" -- >> "$(dirname "$0")/diatom-args.txt"\nexit 0\n'
+# Diatom is tools/fakediatom.py, which the launcher starts itself: each game's
+# RUN keys as arguments, one a line, and a line "--" after them. Its sockets are
+# in a short folder, as a socket's path is 104 characters at most.
+SOCKS = tempfile.TemporaryDirectory(prefix='zhg', dir='/tmp')
 
 
 def card(name, hidden, coll=None, games=GAMES):
@@ -83,13 +89,14 @@ def card(name, hidden, coll=None, games=GAMES):
         (base / 'Collections').mkdir()
         (base / 'Collections/Couch.txt').write_text(coll)
     (base / 'root/system-icons').symlink_to(ROOT / 'design/systems/system-icons', target_is_directory=True)
-    (base / 'root/diatom').write_text(DIATOM)
-    (base / 'root/diatom').chmod(0o755)
+    fakediatom.install(base / 'root')
     env = os.environ | {'ZYPEROS_HEADLESS': '1', 'SDL_VIDEODRIVER': 'dummy',
                         'SDL_RENDER_DRIVER': 'software', 'ZYPEROS_ROOT': str(base / 'root'),
                         'ZYPEROS_CARD': str(base), 'ZYPEROS_ROMS': str(base / 'Roms'),
                         'ZYPEROS_USERDATA': str(base / 'userdata'), 'ZYPEROS_SHARED': str(base / 'shared'),
-                        'ZYPEROS_WEB': str(base), 'ZYPEROS_FONT': str(ROOT / 'design/fonts/menu.ttf')}
+                        'ZYPEROS_WEB': str(base), 'ZYPEROS_FONT': str(ROOT / 'design/fonts/menu.ttf'),
+                        'ZYPEROS_DIATOM_SOCKET': f'{SOCKS.name}/{name}.sock',
+                        'ZYPEROS_DIATOM_PIDFILE': f'{SOCKS.name}/{name}.pid'}
     env.pop('ZYPEROS_AUTOLAUNCH', None)
     run(env, '--shot', str(base / 'first.png'), '--screen', 'systems', '--status', STATUS)
     with closing(sqlite3.connect(base / 'shared/.zyperos/library.db')) as lib, lib:
@@ -196,7 +203,7 @@ for shelf, game in (('FAV', 'Chrono Trigger (USA).sfc'), ('RECENT', 'Super Metro
     assert got.get('--core', '').endswith(f'/cores/{core}_libretro.so'), \
         f'{shelf}: Diatom was given the core {got.get("--core")}, not the SNES\'s {core}'
     if shelf == 'RECENT':
-        state = Path(got['--state-on-exit'])
+        state = Path(got['--exit_state'])
 # The GBA game beside it, a system on the home, still starts from there too
 got, log = start(base, env, 'FAV', 'Metroid Fusion (USA).gba')
 assert got and got.get('--rom') == str(base / 'Roms/Game Boy Advance/Metroid Fusion (USA).gba'), log[-800:]
@@ -275,10 +282,10 @@ SHOTS = ['SNES/Chrono Trigger (USA) 2026-11-20 09.12.40.png',
 
 
 def shots_on(log):
-    """'scan: Screenshots 3 screenshots' -> 3; no line -> 0 (no shelf)"""
+    """'scan: Album 3 pictures' -> 3; no line -> 0 (no group)"""
     for line in log.splitlines():
         f = line.split()
-        if f[:2] == ['scan:', 'Screenshots'] and len(f) > 2 and f[2].isdigit():
+        if f[:2] == ['scan:', 'Album'] and len(f) > 2 and f[2].isdigit():
             return int(f[2])
     return 0
 
@@ -288,7 +295,7 @@ def shots_on(log):
 OPENBOR_SHOTS = [('Streets Demo - 0000.png', 1795300000), ('Menu - 0000.png', 1795000000)]
 base, env = card('shots', 'SFC', games=GAMES | {'OPENBOR': ('OpenBOR', ['Streets Demo.pak'])})
 log = run(env, '--shot', str(OUT / 'shots-none.png'), '--screen', 'systems', '--status', STATUS)
-assert shots_on(log) == 0, 'a Screenshots shelf with no shot on the card:\n' + log[-800:]
+assert shots_on(log) == 0, 'Album on the home with no shot on the card:\n' + log[-800:]
 for k, f in enumerate(SHOTS):
     (base / 'Screenshots' / f).parent.mkdir(parents=True, exist_ok=True)
     Image.new('RGB', (256 if f.startswith('SNES') else 240, 224 if f.startswith('SNES') else 160),
@@ -299,30 +306,51 @@ obor.mkdir(parents=True)
 for f, when in OPENBOR_SHOTS:
     Image.new('RGB', (320, 240), (200, 60, 40)).save(obor / f)
     os.utime(obor / f, (when, when))
-run(env, '--set', 'startup_system=Screenshots')
-log = run(env, '--shot', str(OUT / 'shots-shelf.png'), '--screen', 'games', '--shelf-press', 'a,right,a',
-          '--status', STATUS)
-assert shots_on(log) == 5, 'the SNES off the home, its shot, or OpenBOR\'s, not on Screenshots:\n' + log[-800:]
-assert 'shelf-press: a -> top [Saves/openbor/ScreenShots/Streets Demo - 0000.png] 1/5' in log and \
-    'shelf-press: right -> top [Screenshots/SNES/Chrono Trigger (USA) 2026-11-20 09.12.40.png] 2/5' in log, \
-    'Screenshots is not newest first, OpenBOR\'s by its file\'s time, or A did not open a shot:\n' + log[-800:]
+log = run(env, '--shot', str(OUT / 'shots-home.png'), '--screen', 'systems', '--status', STATUS)
+assert shots_on(log) == 5, 'the SNES off the home, its shot, or OpenBOR\'s, not in the group:\n' + log[-800:]
+# Album's page reads them (DESIGN.md 11.68): the newest first, OpenBOR's by
+# its file's time, and a file the hotkey did not name left out
+log = run(env, '--shot', str(OUT / 'album-library.png'), '--album', 'library', '--status', STATUS)
+assert 'album: 5 pictures, first [Saves/openbor/ScreenShots/Streets Demo - 0000.png] ' \
+       'second [Screenshots/SNES/Chrono Trigger (USA) 2026-11-20 09.12.40.png]' in log, \
+    'Album is not newest first, or OpenBOR\'s is not by its file\'s time:\n' + log[-800:]
 args = base / 'root/diatom-args.txt'
-assert not args.exists() or '--rom' not in args.read_text(), 'A in the viewer started a game'
+assert not args.exists() or '--rom' not in args.read_text(), 'a shot of Album started a game'
+# A screenshot of the SNES, which is off the home: the home has no shelf to
+# start its game from, so Play Game is dead there; Use as Cover is not
+log = run(env, '--shot', str(OUT / 'album-sheet-off.png'), '--album', 'sheet-off', '--status', STATUS)
+assert 'album: sheet of [Screenshots/SNES/Chrono Trigger (USA) 2026-11-20 09.12.40.png]: play (dead) cover row row' in log, \
+    'Play Game is offered for a game whose system is off the home, or Use as Cover is not:\n' + log[-800:]
+# X deletes at once, and the picture is kept: it moves to .album/deleted
 for n in (4, 3, 2, 1, 0):
-    log = run(env, '--shot', str(OUT / f'shots-delete-{n}.png'), '--screen', 'games', '--shots-delete-now',
-              '--status', STATUS)
-    assert 'shots: deleted' in log, 'Delete Screenshot deleted nothing:\n' + log[-800:]
+    log = run(env, '--shot', str(OUT / f'album-delete-{n}.png'), '--album', 'delete-now', '--status', STATUS)
+    assert 'album: deleted [' in log, 'Delete deleted nothing:\n' + log[-800:]
     left = list((base / 'Screenshots').rglob('* 2026-*.png')) + list(obor.glob('* - 0*.png'))
-    assert len(left) == n, f'{n} shots should be left, not {len(left)}'
+    kept = [p for p in (base / '.album/deleted').rglob('*.png')]
+    assert len(left) == n and len(kept) == 5 - n, f'{n} shots should be left and {5 - n} kept, not {len(left)} and {len(kept)}'
+# The last picture deleted: Album stays on the home, with none, for as long
+# as Recently Deleted holds one, so it can be put back
+log = run(env, '--shot', str(OUT / 'shots-deleted.png'), '--screen', 'systems', '--status', STATUS)
+assert 'scan: Album            0 pictures' in log and (base / 'Screenshots/SNES/ScreenShot - 0000.png').exists(), \
+    'the last picture deleted, Album left the home with Recently Deleted full, or another file went:\n' + log[-800:]
+# ...and goes with the last of those
+shutil.rmtree(base / '.album')
 log = run(env, '--shot', str(OUT / 'shots-gone.png'), '--screen', 'systems', '--status', STATUS)
-assert shots_on(log) == 0 and (base / 'Screenshots/SNES/ScreenShot - 0000.png').exists(), \
-    'the last shot deleted, Screenshots is still on the home, or another file went:\n' + log[-800:]
+assert 'scan: Album' not in log, 'no picture and none deleted, Album is still on the home:\n' + log[-800:]
+# A card with no screenshot and one file of the player's own in Pictures/:
+# Album is on the home for it, counting it
+base, env = card('pictures-only', 'SFC')
+(base / 'Pictures').mkdir(parents=True, exist_ok=True)
+Image.new('RGB', (320, 240), (60, 120, 200)).save(base / 'Pictures/World Map.png')
+(base / 'Pictures/._World Map.png').write_bytes(b'a Mac left this')
+log = run(env, '--shot', str(OUT / 'album-pictures-only.png'), '--screen', 'systems', '--status', STATUS)
+assert shots_on(log) == 1, 'a card with only a file in Pictures/ has no Album, or it counts the Mac\'s file:\n' + log[-800:]
 base, env = card('shots-off', 'SHOT')
 (base / 'Screenshots' / SHOTS[0]).parent.mkdir(parents=True, exist_ok=True)
 Image.new('RGB', (256, 224), (40, 90, 160)).save(base / 'Screenshots' / SHOTS[0])
 log = run(env, '--shot', str(OUT / 'shots-off.png'), '--screen', 'systems', '--status', STATUS)
-assert shots_on(log) == 0, 'Screenshots turned off is on the home:\n' + log[-800:]
+assert shots_on(log) == 0, 'Album turned off is on the home:\n' + log[-800:]
 
 print('ok: a system off the home keeps its games on Favorites, Recents and Collections, the groups as they were, '
       'and they start and resume there on its own core; off the home and off the groups, nowhere; its shots, and '
-      'OpenBOR\'s, on Screenshots, opened and deleted from there')
+      'OpenBOR\'s, in Album, read newest first and deleted from there into Recently Deleted')

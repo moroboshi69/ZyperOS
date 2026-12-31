@@ -3,7 +3,8 @@
 # on the handhelds that have them (board/zyperos/ports-lib32.config). The
 # same fields as ports-libs.txt beside this: the library (under /usr/lib32),
 # its package and option in configs/lib32_defconfig ("-" where another
-# brings it in), and who loads it. Found 2026-12-14 from the armhf programs
+# brings it in), and who loads it. Check a joined root with
+# tools/portlibs-census.py --armhf ROOT. Original sample from 2026-12-14
 # in PortMaster's ports (56 ports with armhf programs, 14 of them with no
 # other: the libraries each one's programs ask for that it does not carry),
 # and from box86, which those 14 run x86 games with: it loads the system's
@@ -23,6 +24,8 @@ libSDL2-2.0.so.0    sdl2         BR2_PACKAGE_SDL2         box86's games, Fire Ar
 libSDL2_image-2.0.so.0 sdl2_image BR2_PACKAGE_SDL2_IMAGE  Fire Arrow
 libSDL2_mixer-2.0.so.0 sdl2_mixer BR2_PACKAGE_SDL2_MIXER  box86's wrapped SDL2_mixer
 libSDL2_ttf-2.0.so.0 sdl2_ttf    BR2_PACKAGE_SDL2_TTF     box86's wrapped SDL2_ttf
+libSDL2_gfx-1.0.so.0 sdl2_gfx   BR2_PACKAGE_SDL2_GFX     Block Dude, Dynamate, Formula 1 and Puztrix (the armhf Playdate ports)
+libSDL2_net-2.0.so.0 sdl2_net   BR2_PACKAGE_SDL2_NET     Blob Wars (blobwars.armhf)
 libEGL.so.1         mesa3d-px2   BR2_PACKAGE_MESA3D_PX2   SDL2's OpenGL ES, and the gl4es box86's games carry
 libGLESv2.so.2      mesa3d-px2   BR2_PACKAGE_MESA3D_PX2   NFSHP2, and the gl4es box86's games carry
 libGLESv1_CM.so.1   mesa3d-px2   BR2_PACKAGE_MESA3D_PX2   the gl4es builds that draw with OpenGL ES 1.1
@@ -31,6 +34,8 @@ gbm/dri_gbm.so      mesa3d-px2   BR2_PACKAGE_MESA3D_PX2   libgbm.so.1, its backe
 libz.so.1           libzlib      BR2_PACKAGE_ZLIB         Fire Arrow, Mystik Belle, Pixel Skater Dude, Risk of Rain, Waking Mars, box86's wrapped zlib
 libasound.so.2      alsa-lib     BR2_PACKAGE_ALSA_LIB     SDL2's sound, and box86's wrapped ALSA
 ladspa/zyperos_eq.so zyperos-eq  BR2_PACKAGE_ZYPEROS_EQ   every port's sound chain (sd/zyperos/eq-port.sh): the equalizer and the boost
+alsa-lib/libasound_module_pcm_zyrelay.so zyperos-eq BR2_PACKAGE_ZYPEROS_EQ the same chain's top, for a port with save states: lets go of the sound card
+alsa-lib/libasound_module_pcm_zymix.so zyperos-eq BR2_PACKAGE_ZYPEROS_EQ game audio to the launcher's shared mixer, under the save relay
 libopenal.so.1      openal       BR2_PACKAGE_OPENAL       Fire Arrow, Waking Mars, box86's wrapped OpenAL
 libvorbisfile.so.3  libvorbis    BR2_PACKAGE_LIBVORBIS    box86's wrapped libvorbisfile
 libpng16.so.16      libpng       BR2_PACKAGE_LIBPNG       Waking Mars, box86's wrapped libpng
@@ -40,3 +45,36 @@ libfontconfig.so.1  fontconfig   BR2_PACKAGE_FONTCONFIG   the GoldSrc and Source
 libbz2.so.1.0       bzip2        BR2_PACKAGE_BZIP2        Fire Arrow
 libzip.so.5         libzip       BR2_PACKAGE_LIBZIP       Risk of Rain
 libpulse.so.0       libpulse     BR2_PACKAGE_LIBPULSE     box86's wrapped PulseAudio client, and the libraries 32-bit ports carry from Debian
+# The rest of what configs/lib32_defconfig builds so that a 32-bit port
+# finds what a 64-bit one does. The release's check held only the names
+# above, so one of these could go missing from an image unseen: found
+# 2026-12-25 by reading a built image's /usr/lib32 against this list (36
+# files that no name above loads). "as 64-bit" = the reason is the one in
+# ports-libs.txt beside this, where the 64-bit library first failed a port;
+# the 32-bit build of the same port, or of the libraries it carries, asks
+# for the same name.
+libvorbis.so.0      libvorbis    BR2_PACKAGE_LIBVORBIS    libvorbisfile.so.3 loads it
+libogg.so.0         libogg       -                        libvorbis.so.0, libvorbisfile.so.3 and libtheoradec load it
+libtheoradec.so.1   libtheora    BR2_PACKAGE_LIBTHEORA    as 64-bit: the LOVE 11.5 runtime's name for it (package/lib32's link to libtheoradec.so.2)
+libmpg123.so.0      mpg123       BR2_PACKAGE_MPG123       as 64-bit: the LOVE 11.5 runtime
+libmodplug.so.1     libmodplug   BR2_PACKAGE_LIBMODPLUG   as 64-bit: Dodgin Diamonds 2D ("error while loading shared libraries: libmodplug.so.1")
+libsndfile.so.1     libsndfile   BR2_PACKAGE_LIBSNDFILE   as 64-bit: the FluidSynth and libinstpatch ports carry from Debian and Ubuntu
+libpulse-simple.so.0 libpulse    BR2_PACKAGE_LIBPULSE     as 64-bit: the FluidSynth and MikMod ports carry from Debian and Ubuntu
+libglib-2.0.so.0    libglib2     BR2_PACKAGE_LIBGLIB2     as 64-bit: the FluidSynth and libinstpatch ports carry
+libgobject-2.0.so.0 libglib2     BR2_PACKAGE_LIBGLIB2     as 64-bit: the FluidSynth and libinstpatch ports carry
+libgmodule-2.0.so.0 libglib2     BR2_PACKAGE_LIBGLIB2     as 64-bit: the FluidSynth (libfluidsynth.so.2) ports carry
+libgthread-2.0.so.0 libglib2     BR2_PACKAGE_LIBGLIB2     GLib's own, built with it: a GLib library a port carries may name it
+libgio-2.0.so.0     libglib2     BR2_PACKAGE_LIBGLIB2     GLib's own, built with it: a GLib library a port carries may name it
+libdbus-1.so.3      dbus         BR2_PACKAGE_DBUS         as 64-bit: the FluidSynth (libfluidsynth.so.2) ports carry
+libwebp.so.7        webp         BR2_PACKAGE_WEBP         libwebpdemux.so.2 and libwebpmux.so.3 load it
+libwebpdemux.so.2   webp         BR2_PACKAGE_WEBP_DEMUX   as 64-bit: Blupimania ("error while loading shared libraries: libwebpdemux.so.2")
+libwebpmux.so.3     webp         BR2_PACKAGE_WEBP_MUX     as 64-bit: libwebp's writing half, for a port built with all of libwebp
+libzstd.so.1        zstd         BR2_PACKAGE_ZSTD         libzip.so.5 loads it; as 64-bit: the libtiff.so.5 ports carry from Ubuntu (Yatka)
+liblzma.so.5        xz           BR2_PACKAGE_XZ           libzip.so.5 loads it
+libevdev.so.2       libevdev     BR2_PACKAGE_LIBEVDEV     as 64-bit: the libinput a port carries
+libudev.so.1        libudev-zero BR2_PACKAGE_LIBUDEV_ZERO as 64-bit: the libinput a port carries
+libcurl.so.4        libcurl      BR2_PACKAGE_LIBCURL      box86 hands the system's libcurl to the x86 games that ask for it
+libssl.so.3         libopenssl   BR2_PACKAGE_OPENSSL      libcurl.so.4 loads it
+libcrypto.so.3      libopenssl   BR2_PACKAGE_OPENSSL      libcurl.so.4, libssl.so.3 and libzip.so.5 load it
+libnss_dns.so.2     glibc        -                        the C library loads it to find a host by name: libcurl.so.4's downloads
+libnss_files.so.2   glibc        -                        the C library loads it to read /etc/hosts and /etc/passwd

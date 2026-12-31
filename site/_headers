@@ -30,6 +30,8 @@
   Cache-Control: public, max-age=31536000, immutable
 /player-two.js
   Cache-Control: public, max-age=31536000, immutable
+/player-two-art.js
+  Cache-Control: public, max-age=31536000, immutable
 /music.js
   Cache-Control: public, max-age=31536000, immutable
 /pixel2.js

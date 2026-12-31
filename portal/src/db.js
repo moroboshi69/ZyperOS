@@ -6,7 +6,7 @@ import { refreshSeasoned } from "./trust.js";
 
 export const now = () => Date.now();
 // The tool that made a change, kept beside the history line (src/mcp/act.js)
-const viaTool = () => { const v = context().via; return v ? String(v).slice(0, 40) : null; };
+export const viaTool = () => { const v = context().via; return v ? String(v).slice(0, 40) : null; };
 
 // Names only the Board's own accounts carry (ZyperBot, src/zyperbot.js), so
 // nobody passes for it. Read without case, width or accents, with the letters
@@ -113,8 +113,12 @@ const NUMBER = /^#?(\d{1,9})$/;
 // author: the person's Board name, or for an item moved here, the name it had
 // on Discord or GitHub (the tracker is never shown as a source)
 export const AUTHOR = "COALESCE(pe.name, CASE WHEN r.origin_provider IN ('discord', 'github') THEN NULLIF(r.origin_name, '') END) AS author", BY = "LEFT JOIN people pe ON pe.id = r.person_id";
-export async function listRequests(db, { tab = "open", sort = "top", q = "", hh = "", kind = "", planned = "", viewerId = 0, limit = 200 } = {}) {
+export async function listRequests(db, { tab = "open", sort = "top", q = "", hh = "", kind = "", planned = "", viewerId = 0, limit = 200, apps = false } = {}) {
   const where = [TABS[tab] || TABS.open], binds = [];
+  // apps: the setting APPS is on. An app's item is then in the Apps area
+  // (src/apps.js), with its own list; words typed find it here too. Off, the
+  // tables of Apps are not read: a deploy may come before their migration
+  if (apps && !String(q).trim()) where.push("NOT EXISTS (SELECT 1 FROM apps ap WHERE ap.request_id = r.id)");
   // A developer's picks: the open items they marked Interested
   if (tab === "picked") { where[0] = TABS.open; where.push("EXISTS (SELECT 1 FROM interest i WHERE i.request_id = r.id AND i.person_id = ?)"); binds.push(viewerId); }
   // Every word in the title or the text, as typed (at most 6 words)

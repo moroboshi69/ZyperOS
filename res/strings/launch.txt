@@ -13,6 +13,7 @@ ja = Bios に %.*s が必要です
 it = Richiede %.*s in Bios
 vi = Cần %.*s trong Bios
 ko = Bios에 %.*s 필요
+ru = Нужен %.*s в Bios
 
 [launch.bios_size]
 note = A message under the game's name when its firmware file is in Bios/ but is not the size a good copy is (an empty or cut-short file, which would start the game to a black screen): the file's name, the size it is ("0 bytes", "10 bytes", "256 KB", from launch.bios_bytes or sysmenu.size_kb / size_mb) and the size it should be ("512 KB"). Bios/ is the folder on the card (never translated). Drawn on up to three lines
@@ -26,6 +27,7 @@ ja = Bios/%s は %s です（正しくは %s）
 it = Bios/%s è di %s; dovrebbe essere di %s
 vi = Bios/%s có %s; đúng ra phải là %s
 ko = Bios/%s 크기: %s·필요 크기: %s
+ru = Bios/%s — это %s; должен быть %s
 
 [launch.bios_hides]
 note = launch.bios_size's message when a later name of the same firmware is there and the right size: the core uses the first name it finds, so deleting the bad file is the whole fix. The bad file's name, its size (as in launch.bios_size), and the good file's name (beside it in Bios/). Drawn on up to three lines: keep it short
@@ -39,6 +41,21 @@ ja = Bios/%s（%s）を削除すると %s が使われます
 it = Bios/%s è di %s; eliminalo per usare %s
 vi = Bios/%s có %s; hãy xóa nó để dùng %s
 ko = Bios/%s 크기: %s·삭제하면 %s 사용 가능
+ru = Bios/%s — это %s; удалите его, чтобы использовать %s
+
+[launch.bios_spare]
+note = launch.bios_size's message for a file its games start without (a Nintendo DS's firmware.bin, which the DS core has one of its own in place of): deleting the bad file is the whole fix. The bad file's name and its size (as in launch.bios_size). Drawn on up to three lines: keep it short
+en = Bios/%s is %s; delete it, games start without it
+zh-Hans = Bios/%s 的大小是 %s；请删除它，没有它游戏也能启动
+es = Bios/%s ocupa %s; bórralo, los juegos arrancan sin él
+pt-BR = Bios/%s tem %s; apague-o, os jogos iniciam sem ele
+fr = Bios/%s fait %s : supprimez-le, les jeux démarrent sans lui
+de = Bios/%s hat %s; lösche sie, Spiele starten auch ohne sie
+ja = Bios/%s（%s）を削除してください。なくてもゲームは起動します
+it = Bios/%s è di %s; eliminalo, i giochi partono anche senza
+vi = Bios/%s có %s; hãy xóa nó, không có nó trò chơi vẫn chạy
+ko = Bios/%s 크기: %s·삭제하세요. 없어도 게임이 시작됩니다
+ru = Bios/%s — это %s; удалите его, игры запустятся и без него
 
 [launch.bios_bytes]
 note = A size under 1 KB in launch.bios_size: how many bytes a firmware file has ("0 bytes", "10 bytes"). French writes octets
@@ -58,6 +75,8 @@ it.one = %llu byte
 it.other = %llu byte
 vi = %llu byte
 ko = %llu바이트
+ru.one = %llu байт
+ru.other = %llu байт
 
 [launch.bios_fixed]
 note = The one notice shown when the launcher fixed a firmware file in Bios/ by itself (a good dump with a copier's header or extra bytes after it, cut to the known-good file): the file's name, then that the original is kept beside it (as NAME.orig). Bios/ is the folder on the card (never translated). Keep it short
@@ -71,6 +90,7 @@ ja = Bios/%s を修正しました（元のファイルは残してあります�
 it = Bios/%s corretto, l'originale è conservato
 vi = Đã sửa Bios/%s, bản gốc vẫn được giữ
 ko = Bios/%s 수정됨, 원본은 보관돼요
+ru = Bios/%s исправлен, оригинал сохранён
 
 [launch.bios_fixed_many]
 note = launch.bios_fixed when more than one firmware file was fixed at once: how many, then that the originals are kept. Keep it short
@@ -90,6 +110,8 @@ it.one = %d file firmware corretto, l'originale è conservato
 it.other = %d file firmware corretti, gli originali sono conservati
 vi = Đã sửa %d tệp firmware, bản gốc vẫn được giữ
 ko = 펌웨어 파일 %d개 수정됨, 원본은 보관돼요
+ru.one = Исправлен %d файл прошивки, оригинал сохранён
+ru.other = Исправлено файлов прошивки: %d, оригиналы сохранены
 
 [launch.game_empty]
 note = A message under the game's name when the game's own file on the card is 0 bytes (a copy that failed, a placeholder): the shelf says so instead of starting a core that would crash on it
@@ -103,6 +125,7 @@ ja = このゲームファイルは空です
 it = Questo file di gioco è vuoto
 vi = Tệp trò chơi này trống
 ko = 게임 파일이 비어 있습니다
+ru = Этот файл игры пуст
 
 [launch.game_short]
 note = A message under the game's name when the game's own file is shorter than its kind can be (a .zip under 22 bytes, an .iso under one sector): a copy cut short. %s is its size ("10 bytes", "1 KB", as in launch.bios_size)
@@ -116,6 +139,7 @@ ja = このゲームファイルは不完全です（%s）
 it = Questo file di gioco è incompleto: %s
 vi = Tệp trò chơi này chưa đủ: %s
 ko = 불완전한 게임 파일: %s
+ru = Этот файл игры неполный: %s
 
 [launch.game_damaged]
 note = A message under the game's name when its zip is damaged: cut short, or the game in it is not what its checksum says. Nothing started. Says what to do: copy the file to the card again. Drawn on up to five lines
@@ -129,9 +153,10 @@ ja = このゲームファイルは壊れています。もう一度カードに
 it = Questo file di gioco è danneggiato. Copialo di nuovo sulla scheda.
 vi = Tệp trò chơi này bị hỏng. Hãy chép lại vào thẻ nhớ.
 ko = 게임 파일이 손상되었습니다. 카드에 다시 복사하세요.
+ru = Этот файл игры повреждён. Скопируйте его на карту заново.
 
 [launch.couldnt_start]
-note = A message under a port's name when it could not be handed to the system to start
+note = A message under a port's or a game's name when it could not be handed to the system to start
 en = couldn't start it
 zh-Hans = 无法启动
 es = no se pudo iniciar
@@ -142,6 +167,35 @@ ja = 起動できませんでした
 it = avvio non riuscito
 vi = không khởi động được
 ko = 실행하지 못했습니다
+ru = не удалось запустить
+
+[launch.stopped]
+note = A message under the game's name, back on the shelf, when the game or its emulator crashed while it was played and nobody asked it to stop. Its last save is untouched.
+en = The game stopped by itself.
+zh-Hans = 游戏自行停止了。
+es = El juego se detuvo solo.
+pt-BR = O jogo parou sozinho.
+fr = Le jeu s'est arrêté tout seul.
+de = Das Spiel hat sich von selbst beendet.
+ja = ゲームがひとりでに止まりました。
+it = Il gioco si è fermato da solo.
+vi = Trò chơi đã tự dừng.
+ko = 게임이 스스로 멈췄어요.
+ru = Игра остановилась сама.
+
+[launch.ended]
+note = A message on the shelf, the game's name over it, when a game ended by itself seconds after its start (a Java game's own Exit, or an error that looks like one). The words of play.state.ended
+en = The game ended
+zh-Hans = 游戏已结束
+es = La partida terminó
+pt-BR = A partida acabou
+fr = La partie est terminée
+de = Das Spiel ist beendet
+ja = ゲームが終了しました
+it = La partita è finita
+vi = Trò chơi đã kết thúc
+ko = 게임이 끝났습니다
+ru = Игра завершилась
 
 [launch.zip_method]
 note = A message under a game's name when its zip is compressed in a way ZyperOS cannot unpack (bzip2, Zstandard): nothing started. Says how to make one that works: zip it again with Deflate, the usual method of every zip tool
@@ -155,6 +209,7 @@ ja = この zip は ZyperOS が読めない圧縮方式です。一般的な Def
 it = Questo zip usa una compressione che ZyperOS non sa leggere. Comprimi di nuovo il gioco con Deflate, il metodo usuale.
 vi = Tệp zip này dùng kiểu nén mà ZyperOS không đọc được. Hãy nén lại trò chơi bằng Deflate, kiểu nén thông dụng.
 ko = 지원하지 않는 압축 방식입니다. 일반적인 Deflate 방식으로 다시 압축하세요.
+ru = В этом zip используется сжатие, которое ZyperOS не читает. Перепакуйте игру в Deflate, обычным способом.
 
 [launch.core_machine]
 note = A message under the game's name when its core's file would not load because it is a build for another kind of computer (an x86-64 or 32-bit one: an added core). %s is the core's file name (bsnes_libretro.so), never translated. Linux, ARM and the numbers are as written. Drawn on up to five lines
@@ -168,6 +223,7 @@ ja = %s を読み込めませんでした（64 ビット ARM Linux 用ではあ�
 it = Impossibile caricare %s: non è una versione per Linux ARM a 64 bit
 vi = Không tải được %s: đây không phải bản dựng Linux ARM 64-bit
 ko = %s 로드 실패: 64비트 ARM Linux 빌드가 아닙니다
+ru = %s не загрузился: это не 64-битная сборка для ARM Linux
 
 [launch.core_library]
 note = A message under the game's name when its core would not load because a library it needs (a file with .so in its name) is not on the system: the core's file name and the library's file name (libfoo.so.2), both never translated. Drawn on up to five lines
@@ -181,6 +237,7 @@ ja = %s を読み込めませんでした（%s が必要ですが、ZyperOS に�
 it = Impossibile caricare %s: richiede %s, che ZyperOS non ha
 vi = Không tải được %s: cần %s, mà ZyperOS không có
 ko = %s 로드 실패: ZyperOS에 없는 %s 라이브러리가 필요합니다
+ru = %s не загрузился: ему нужна %s, которой нет в ZyperOS
 
 [launch.core_version]
 note = A message under the game's name when its core would not load because a library it needs is on the system and too old: the core's file name, the library's file name (libstdc++.so.6) and the version of it the core asks for (GLIBCXX_3.4.30), all never translated. Drawn on up to five lines
@@ -194,6 +251,7 @@ ja = %s を読み込めませんでした（%s（%s）が必要ですが、Zyper
 it = Impossibile caricare %s: richiede %s (%s), che ZyperOS non ha
 vi = Không tải được %s: cần %s (%s), mà ZyperOS không có
 ko = %s 로드 실패: ZyperOS에 없는 %s (%s)가 필요합니다
+ru = %s не загрузился: ему нужна %s (%s), которой нет в ZyperOS
 
 [launch.core_symbol]
 note = A message under the game's name when its core would not load because it calls a function that nothing on the system has: the core's file name and the function's name (_ZN5bsnes3fooEv), both never translated. Drawn on up to five lines
@@ -207,6 +265,7 @@ ja = %s を読み込めませんでした（%s を呼び出しますが、ZyperO
 it = Impossibile caricare %s: chiama %s, che ZyperOS non ha
 vi = Không tải được %s: gọi %s, mà ZyperOS không có
 ko = %s 로드 실패: ZyperOS에 없는 %s 함수를 사용합니다
+ru = %s не загрузился: он вызывает %s, которого нет в ZyperOS
 
 [launch.core_failed]
 note = A message under the game's name when its core would not load and nothing more is known (the log has the system's own words): the core's file name, never translated. Drawn on up to five lines
@@ -220,3 +279,185 @@ ja = %s を読み込めませんでした
 it = Impossibile caricare %s
 vi = Không tải được %s
 ko = %s 로드 실패
+ru = %s не загрузился
+[launch.card_damaged]
+note = A message under the game's name when no game can start because the program that runs them, or the game's emulator, is damaged on the memory card, and the card did not keep a new copy of it either. "Try another card" means: use a different memory card. Drawn on up to five lines
+en = ZyperOS's files on this card are damaged. Try another card.
+zh-Hans = 此存储卡上的 ZyperOS 文件已损坏。请换一张存储卡。
+es = Los archivos de ZyperOS en esta tarjeta están dañados. Prueba con otra tarjeta.
+pt-BR = Os arquivos do ZyperOS neste cartão estão danificados. Tente com outro cartão.
+fr = Les fichiers de ZyperOS sur cette carte sont endommagés. Essayez une autre carte.
+de = Die Dateien von ZyperOS auf dieser Karte sind beschädigt. Versuche es mit einer anderen Karte.
+ja = このカードの ZyperOS のファイルが壊れています。別のカードをお試しください。
+it = I file di ZyperOS su questa scheda sono danneggiati. Prova con un'altra scheda.
+vi = Các tệp của ZyperOS trên thẻ nhớ này đã bị hỏng. Hãy thử thẻ nhớ khác.
+ko = 이 카드의 ZyperOS 파일이 손상되었습니다. 다른 카드를 사용해 보세요.
+ru = Файлы ZyperOS на этой карте повреждены. Попробуйте другую карту.
+
+[launch.why_retroarch]
+note = The question panel after a port closed as it started, the port's name its heading, one sentence and Close under it. The port is a script around RetroArch, another program for emulators. RetroArch and ZyperOS are names, never translated.
+en = This port needs RetroArch, which ZyperOS does not have.
+zh-Hans = 此移植游戏需要 RetroArch，但 ZyperOS 中没有。
+es = Este port necesita RetroArch, que ZyperOS no tiene.
+pt-BR = Este port precisa do RetroArch, que o ZyperOS não tem.
+fr = Ce portage a besoin de RetroArch, que ZyperOS n'a pas.
+de = Dieser Port braucht RetroArch, das ZyperOS nicht hat.
+ja = この移植ゲームには RetroArch が必要ですが、ZyperOS にはありません。
+it = Questo port richiede RetroArch, che ZyperOS non ha.
+vi = Bản port này cần RetroArch, mà ZyperOS không có.
+ko = 이 포트 게임은 ZyperOS에 없는 RetroArch가 필요합니다.
+ru = Этому порту нужен RetroArch, которого нет в ZyperOS.
+
+[launch.why_memory]
+note = The question panel after a port closed as it started, the port's name its heading, one sentence and Close under it. The system ended the port because the handheld's memory (RAM) was full.
+en = This port needs more memory than this handheld has.
+zh-Hans = 此移植游戏需要的内存超过本掌机的内存。
+es = Este port necesita más memoria de la que tiene esta consola.
+pt-BR = Este port precisa de mais memória do que este console tem.
+fr = Ce portage demande plus de mémoire que n'en a cette console.
+de = Dieser Port braucht mehr Speicher, als diese Konsole hat.
+ja = この移植ゲームには、この本体にある以上のメモリが必要です。
+it = Questo port richiede più memoria di quanta ne ha questa console.
+vi = Bản port này cần nhiều bộ nhớ hơn máy này có.
+ko = 이 포트 게임에는 이 기기보다 많은 메모리가 필요합니다.
+ru = Этому порту нужно больше памяти, чем есть у этой консоли.
+
+[launch.why_portmaster]
+note = The question panel after a port closed as it started, the port's name its heading, one sentence and Close under it. PortMaster (a name) is not on the card. Ports is the shelf's name, as shelf.txt and the guide write it in this language.
+en = This port needs PortMaster. Install it from the Ports shelf.
+zh-Hans = 此移植游戏需要 PortMaster。请从 Ports 游戏列表安装。
+es = Este port necesita PortMaster. Instálalo desde la lista de juegos de Ports.
+pt-BR = Este port precisa do PortMaster. Instale-o pela lista de jogos de Ports.
+fr = Ce portage a besoin de PortMaster. Installez-le depuis la liste des jeux Ports.
+de = Dieser Port braucht PortMaster. Installiere es über die Spieleliste von Ports.
+ja = この移植ゲームには PortMaster が必要です。Ports のゲーム一覧からインストールしてください。
+it = Questo port richiede PortMaster. Installalo dall'elenco giochi di Ports.
+vi = Bản port này cần PortMaster. Hãy cài từ danh sách Ports.
+ko = 이 포트 게임에는 PortMaster가 필요합니다. 포트 게임 목록에서 설치하세요.
+ru = Этому порту нужен PortMaster. Установите его с полки «Порты».
+
+[launch.why_files]
+note = The question panel after a port closed as it started, the port's name its heading, one sentence and Close under it. The card gave errors as the port read its files.
+en = This port's files could not be read.
+zh-Hans = 无法读取此移植游戏的文件。
+es = No se pudieron leer los archivos de este port.
+pt-BR = Não foi possível ler os arquivos deste port.
+fr = Les fichiers de ce portage n'ont pas pu être lus.
+de = Die Dateien dieses Ports konnten nicht gelesen werden.
+ja = この移植ゲームのファイルを読み込めませんでした。
+it = Impossibile leggere i file di questo port.
+vi = Không đọc được tệp của bản port này.
+ko = 이 포트 게임의 파일을 읽을 수 없습니다.
+ru = Не удалось прочитать файлы этого порта.
+
+[launch.why_library]
+note = The question panel after a port closed as it started, the port's name its heading, one sentence and Close and Report a Bug under it. %s is a library's file name (libFLAC.so.8), never translated. Say it as launch.core_library's second half does.
+en = This port needs %s, which ZyperOS does not have.
+zh-Hans = 此移植游戏需要 %s，但 ZyperOS 中没有。
+es = Este port necesita %s, que ZyperOS no tiene.
+pt-BR = Este port precisa de %s, que o ZyperOS não tem.
+fr = Ce portage a besoin de %s, que ZyperOS n'a pas.
+de = Dieser Port braucht %s, das ZyperOS nicht hat.
+ja = この移植ゲームには %s が必要ですが、ZyperOS にはありません。
+it = Questo port richiede %s, che ZyperOS non ha.
+vi = Bản port này cần %s, mà ZyperOS không có.
+ko = 이 포트 게임은 ZyperOS에 없는 %s 라이브러리가 필요합니다.
+ru = Этому порту нужна библиотека %s, которой нет в ZyperOS.
+
+[launch.why_old_system]
+note = The question panel after a port closed as it started, the port's name its heading, one sentence and Close and Report a Bug under it. %s is a library's file name (libstdc++.so.6), never translated.
+en = This port needs a newer %s than ZyperOS has.
+zh-Hans = 此移植游戏需要比 ZyperOS 自带版本更新的 %s。
+es = Este port necesita un %s más nuevo que el de ZyperOS.
+pt-BR = Este port precisa de um %s mais novo que o do ZyperOS.
+fr = Ce portage demande un %s plus récent que celui de ZyperOS.
+de = Dieser Port braucht ein neueres %s, als ZyperOS hat.
+ja = この移植ゲームには、ZyperOS にあるものより新しい %s が必要です。
+it = Questo port richiede un %s più recente di quello di ZyperOS.
+vi = Bản port này cần %s mới hơn bản của ZyperOS.
+ko = 이 포트 게임에는 ZyperOS에 있는 것보다 새로운 %s 라이브러리가 필요합니다.
+ru = Этому порту нужна более новая библиотека %s, чем в ZyperOS.
+
+[launch.why_old_port]
+note = The question panel after a port closed as it started, the port's name its heading, one sentence and Close and Report a Bug under it. The port's own folder has an old copy of a library.
+en = This port brings a library that is too old for this system.
+zh-Hans = 此移植游戏自带的库过旧，无法在此系统上使用。
+es = Este port trae una biblioteca demasiado antigua para este sistema.
+pt-BR = Este port traz uma biblioteca antiga demais para este sistema.
+fr = Ce portage fournit une bibliothèque trop ancienne pour ce système.
+de = Dieser Port bringt eine Bibliothek mit, die für dieses System zu alt ist.
+ja = この移植ゲームに含まれるライブラリは、このシステムには古すぎます。
+it = Questo port include una libreria troppo vecchia per questo sistema.
+vi = Bản port này kèm một thư viện quá cũ cho hệ thống này.
+ko = 이 포트 게임에 포함된 라이브러리는 이 시스템에 비해 너무 오래되었습니다.
+ru = Этот порт несёт библиотеку, слишком старую для этой системы.
+
+[launch.why_bad_library]
+note = The question panel after a port closed as it started, the port's name its heading, one sentence and Close and Report a Bug under it. %s is a library's file name (libz.so.1), never translated: it is damaged or made for another program, which is not known.
+en = This port cannot use its library %s.
+zh-Hans = 此移植游戏无法使用它的库 %s。
+es = Este port no puede usar su biblioteca %s.
+pt-BR = Este port não consegue usar a biblioteca %s dele.
+fr = Ce portage ne peut pas utiliser sa bibliothèque %s.
+de = Dieser Port kann seine Bibliothek %s nicht nutzen.
+ja = この移植ゲームは、ライブラリ %s を使えません。
+it = Questo port non può usare la sua libreria %s.
+vi = Bản port này không dùng được thư viện %s của nó.
+ko = 이 포트 게임은 %s 라이브러리를 사용할 수 없습니다.
+ru = Этот порт не может использовать свою библиотеку %s.
+
+[launch.why_bad_runtime]
+note = The question panel after a port closed as it started, the port's name its heading, one sentence and Close and Report a Bug under it. A runtime is a file many ports share (Godot, .NET), as PortMaster's texts name it. Not that it is damaged: that is not known.
+en = This system cannot open a runtime that this port needs.
+zh-Hans = 此系统无法打开此移植游戏需要的运行库。
+es = Este sistema no puede abrir un runtime que este port necesita.
+pt-BR = Este sistema não consegue abrir um runtime de que este port precisa.
+fr = Ce système ne peut pas ouvrir un runtime nécessaire à ce portage.
+de = Dieses System kann eine Runtime nicht öffnen, die dieser Port braucht.
+ja = このシステムでは、この移植ゲームに必要なランタイムを開けません。
+it = Questo sistema non può aprire un runtime richiesto da questo port.
+vi = Hệ thống này không mở được runtime mà bản port này cần.
+ko = 이 시스템에서는 이 포트 게임에 필요한 런타임을 열 수 없습니다.
+ru = Система не может открыть среду, нужную этому порту.
+
+[launch.why_program]
+note = The question panel after a port closed as it started, the port's name its heading, one sentence and Close and Report a Bug under it. A program made for another processor or another system.
+en = This system cannot run a program of this port.
+zh-Hans = 此系统无法运行此移植游戏的某个程序。
+es = Este sistema no puede ejecutar un programa de este port.
+pt-BR = Este sistema não consegue executar um programa deste port.
+fr = Ce système ne peut pas exécuter un programme de ce portage.
+de = Dieses System kann ein Programm dieses Ports nicht ausführen.
+ja = このシステムでは、この移植ゲームのプログラムを実行できません。
+it = Questo sistema non può eseguire un programma di questo port.
+vi = Hệ thống này không chạy được một chương trình của bản port này.
+ko = 이 시스템에서는 이 포트 게임의 프로그램을 실행할 수 없습니다.
+ru = Система не может запустить программу этого порта.
+
+[launch.why_crash]
+note = The question panel after a port closed as it started, the port's name its heading, one sentence and Close and Report a Bug under it. It ended by an error of its own; the cause is not known.
+en = This port crashed.
+zh-Hans = 此移植游戏已崩溃。
+es = Este port falló.
+pt-BR = Este port travou.
+fr = Ce portage a planté.
+de = Dieser Port ist abgestürzt.
+ja = この移植ゲームはクラッシュしました。
+it = Questo port è andato in crash.
+vi = Bản port này bị lỗi.
+ko = 이 포트 게임이 오류로 종료되었습니다.
+ru = Порт аварийно завершился.
+
+[launch.why_error]
+note = The question panel after a port closed as it started, the port's name its heading, one sentence and Close and Report a Bug under it. The port gave up by itself and gave no cause: often a file of the game's is missing. No crash.
+en = This port closed with an error.
+zh-Hans = 此移植游戏出错关闭了。
+es = Este port se cerró con un error.
+pt-BR = Este port fechou com um erro.
+fr = Ce portage s'est fermé sur une erreur.
+de = Dieser Port wurde mit einem Fehler beendet.
+ja = この移植ゲームはエラーで終了しました。
+it = Questo port si è chiuso con un errore.
+vi = Bản port này đã đóng do lỗi.
+ko = 이 포트 게임이 오류로 닫혔습니다.
+ru = Этот порт закрылся с ошибкой.

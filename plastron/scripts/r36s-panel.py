@@ -3,7 +3,7 @@
 """An R36S panel's overlay, from the device tree its own firmware boots.
 
     python3 plastron/scripts/r36s-panel.py STOCK.dtb [OUT.dtbo]
-    python3 plastron/scripts/r36s-panel.py --clone STOCK.dtb OUT.dtbo [NAME] [--sticks TREE]
+    python3 plastron/scripts/r36s-panel.py --clone STOCK.dtb OUT.dtbo [NAME] [--sticks TREE] [--screen TREE]
     python3 plastron/scripts/r36s-panel.py --y3506 STOCK.dtb OUT.dtbo [NAME]
 
 R36S units ship with several panels (ZyperOS's docs/devices/r36s.md,
@@ -25,7 +25,9 @@ board/r36s/overlays/clone-*.dtbo are made (their README). NAME names a board
 the overlay serves with others, or one whose tree names another (a vendor's
 reference board). A vendor's own stock tree names no channels or
 orientation for the sticks: TREE, another tree for the same board, gives
-them. A tree that differs from the clone tree's lines is refused, with what
+them. A board whose units have another panel than its stock tree names takes
+the panel from --screen TREE, the stock tree of a board with that panel on
+the same reset and power. A tree that differs from the clone tree's lines is refused, with what
 differs.
 
 With --y3506, a Y3506 board's overlay for ZyperOS's Y3506 tree
@@ -68,9 +70,18 @@ NO_ENABLE_WAIT = {
 # hears. Y3506_V04_20250529 2548: on its overlay with the class D card the
 # speaker stayed silent with the mux on SPK and played once headphones put
 # it on HP (a tester's logs on 1.1.2, 2026-12-18), and a unit on clone-ssp2,
-# an amplifier fed from HP, played its speaker.
+# an amplifier fed from HP, played its speaker. Y3506_V05_20251215 2551: the
+# same codec and headset nodes as the 2548's in its stock tree, and on the
+# class D card its speaker is silent, with sound only while a plug holds the
+# mux on HP (a player's report on 1.1.2, zyperos.com/board/355).
+# Y3506_V06_20260120: its stock tree is the 2548's but for the names, the
+# charge light and the card slots' speeds, and the unit it came from plays
+# its speaker on clone-ssp2 with nothing in the jack (its owner on 1.1.2).
 SPEAKER_FROM_HP = {
     'Y3506_V04_20250529 2548': 'the speaker silent on SPKO, playing on HP (1.1.2 logs)',
+    'Y3506_V05_20251215 2551': 'the speaker silent on SPKO, sound with a plug alone (a report on 1.1.2), its '
+                               'stock tree\'s sound the 2548\'s',
+    'Y3506_V06_20260120': 'the speaker playing on HP, on clone-ssp2 (its owner on 1.1.2)',
 }
 
 # Boards whose jack a log shows reading "out" with nothing in it, each with
@@ -83,6 +94,10 @@ JACK_PROVEN = {
                                '(a tester\'s logs, 2026-12-23)',
     'Y3506_V05_20251215 2601': 'its line low and the speaker silent with nothing in it, high and playing with '
                                'a plug, on a card whose jack was still active low (a tester\'s logs, 2026-12-23)',
+    'R36 Ultra X': 'its line low at eight starts with nothing in it and the speakers playing, high with a plug, '
+                   'low again after (a tester\'s log on 1.1.2, 2026-12-24)',
+    'RX6H': 'its line low at nine starts and the speaker playing with nothing in it, high with each plug, '
+            'low again after (its owner\'s logs on 1.1.2, 2026-12-26)',
 }
 
 # Boards whose stock tree writes the jack active low, though its line reads
@@ -99,6 +114,11 @@ def jack_proven(model):
     """The overlay's root line for a board in JACK_PROVEN"""
     return ['\tzyperos,jack-proven;'] if model in JACK_PROVEN else []
 
+# Clone boards whose case has no MENU key (the R36S's FN), though their stock
+# trees list its line, by their model or NAME: the overlay says so to the
+# launcher (zyperos,no-menu-key at the root, src/menubutton.h), which reads
+# the kernel's keys and would find one there. The RX6H: zyperos.com/board/139.
+NO_MENU_KEY = ('RX6H',)
 
 # And the clone boards the other way round: the speaker on the RK817's class D
 # (SPKO), though the stock tree names use-ext-amplifier, for the same reason.
@@ -111,12 +131,34 @@ SPEAKER_FROM_SPKO = {
     'R36S-V12 2023-08-18 Variant 1 Panel 8 A': 'the speaker silent on HP, playing on SPKO (two units on 1.1.2)',
 }
 
-# Clone boards with a blue LED beside the red one, each on a line of its own
-# (the BSP battery's charge_blue_gpio and charge_red_gpio): the R36 Ultra, whose
-# owners see a blue and a red light on their stock cards. Other vendors' trees
-# (the K36's, the R36S EE clone's) name the same two lines, but nobody has said
-# which lights their cases show, so those keep the clone tree's red one.
-BLUE_LIGHT = ('R36 Ultra V1', 'R36 Ultra V2')
+# The lights of the clone boards whose stock trees name them, for LED Lights'
+# Color; a board not here keeps the clone tree's red light, with no Color
+# row. Two lights: a blue LED beside the red one, each on a line of its own
+# (the BSP battery's charge_blue_gpio and charge_red_gpio), blue at rest. The
+# R36 Ultra's owners see a blue and a red light on their stock cards; the
+# K36's, the XiFan R36 Pro's, the RX6H's and both EE clones' trees name the
+# same two lines. The V12's Variant 1 Panel 3 A and Variant 3 Panel 3 and the G80C-MB
+# Panel 8 are not here: their trees' two properties point at a UART's pins,
+# not a GPIO bank, so their kernel lights nothing by them.
+# One: the red one alone (bat_low_gpio), dark at rest.
+TWO_LIGHTS = 'charge_red_gpio', 'charge_blue_gpio'
+ONE_LIGHT = 'bat_low_gpio',
+CLONE_LIGHTS = {
+    'R36 Ultra V1': TWO_LIGHTS,
+    'R36 Ultra V2': TWO_LIGHTS,
+    'K36 Panel 1': TWO_LIGHTS,
+    'K36 Panel 4': TWO_LIGHTS,
+    'XiFan R36 Pro Panel 4': TWO_LIGHTS,
+    'RX6H': TWO_LIGHTS,
+    'R36S-V12 EE clone Panel 1': TWO_LIGHTS,
+    'R36S EE clone Panel 4': TWO_LIGHTS,
+    'R36S-V12 2023-08-18 Variant 2 Panel 1': ONE_LIGHT,
+    'R36S-V12 2023-08-18 Variant 2 Panel 1 A': ONE_LIGHT,
+}
+# The boards whose blue a unit has shown. Another's is by its stock tree
+# alone, which is no proof of a colour (the genuine R36S-V30's says blue, and
+# a unit of it is green): it names "green", "blue", and Color says so
+LIGHT_SEEN = 'R36 Ultra V1', 'R36 Ultra V2', 'R36S-V12 EE clone Panel 1'
 CLONE_RED_LED = (0, 17, 0)     # the clone tree's red:status
 
 # Panels whose stock trees give another panel's size, known by their init
@@ -127,11 +169,14 @@ CLONE_RED_LED = (0, 17, 0)     # the clone tree's red:status
 # a side by its diagonal (no unit measured yet). The R46H's two panels
 # (boards HL-R46H-V20 2025-09-09, 1024x768, and HL-R46H-V22 2026-03-12,
 # 640x480): their stock trees say the R36S's 52 x 70, for a 4.0 in 4:3
-# glass, 81.3 x 61.0 by its diagonal (no unit measured yet).
+# glass, 81.3 x 61.0 by its diagonal (no unit measured yet). The R36 Ultra
+# X's 1024x768: its stock tree says 153 x 85, a 16:9 panel's, for a 4.5 in
+# 4:3 glass, 91.4 x 68.6 by its diagonal (no unit measured yet).
 PANEL_SIZE = {
     '2819d4e2bab93b8616025875d5ce965db86a65af7154ceea8cc6fae179a7624b': (72, 72, 'the R36S Plus\'s 4.0 in square'),
     '7d3c3e91cd836c9e457053fcfd65d347723fd205705d569052e1994413d53b2d': (81, 61, 'the R46H\'s 4.0 in at 4:3 (V20)'),
     '118338bb43f6d5b64fbc2b67417091491ebe9a90764314019ba85462fa673bab': (81, 61, 'the R46H\'s 4.0 in at 4:3 (V22)'),
+    '088c75b09269105fed383c0a1eb42786aabbde472c530e7904f4a6cc15e9017f': (91, 69, 'the R36 Ultra X\'s 4.5 in at 4:3'),
 }
 
 # Panels whose stock tree names another model or gives no useful size, by the
@@ -154,7 +199,10 @@ PANEL_SIZE_BY_MODEL = {
 # gives that clock a 450 Mbit/s lane where the vendor's kernel gives 400. A
 # unit with an HL-R45H-V22, the same sequence, lit with this mode and that
 # order: 60.0 Hz, 392 Mbit/s a lane. With this mode alone it showed stripes;
-# the order with the stock mode was not tried.
+# the order with the stock mode was not tried. The R36 Ultra X's 1024x768,
+# on a controller whose pages are selected the same way (EE 01 to EE 0F),
+# needs none of this: it lit on 1.1.2 with its stock tree's own numbers, 62
+# MHz and the clock lane running (Board 272, 2026-12-24).
 VENDOR_LINK = {
     '7d3c3e91cd836c9e457053fcfd65d347723fd205705d569052e1994413d53b2d': (
         {'clock': 52272, 'h': (1024, 24, 8, 33), 'v': (768, 16, 8, 8)}, 'the R46H\'s 1024x768 panel'),
@@ -340,6 +388,16 @@ def panel_description(text, src, use_native=False, stock_mode=None, stock_model=
     return lines, t, fmt, no_enable, len(init)
 
 
+def panel_facts(lines):
+    """What PANEL_SIZE and VENDOR_LINK say of the panel with these I lines"""
+    known = hashlib.sha256('\n'.join(l for l in lines if l.startswith('I ')).encode()).hexdigest()
+    return PANEL_SIZE.get(known), VENDOR_LINK.get(known)
+
+
+SIZE_SAID = '/* %s: %d x %d mm, not the stock tree\'s size (PANEL_SIZE in r36s-panel.py says why) */'
+LINK_SAID = '/* %s: its mode, flags and clock lane as VENDOR_LINK in r36s-panel.py says */'
+
+
 def described(lines, indent='\t'):
     """panel_description = the lines, one string a line"""
     out = [indent + 'panel_description =']
@@ -366,6 +424,21 @@ def dtc_overlay(dts, dst):
     subprocess.run(['dtc', '-q', '-@', '-I', 'dts', '-O', 'dtb', '-o', dst, out], check=True)
 
 
+# Clone boards whose stock tree charges the battery past what the cell takes:
+# (the voltage in mV, why). The R36 Ultra X's tree says 4.35 V, but its cell's
+# label says 3.7 V, 3500 mAh and 12.95 Wh, a 4.2 V cell, and the tree's own
+# table has it full at 4.179 V.
+CHARGE_VOLTAGE = {
+    'R36 Ultra X': (4200, 'its cell is a 3.7 V one, full at 4.2 V, where its stock tree says 4.35 V'),
+}
+
+# Clone boards whose stock tree charges the battery faster than its maker
+# allows: (the current in mA, why). The R36Max's three stock trees say 2000
+# mA; the factory R36 Max tree (rf3536k4ka.dtb) charges at 800 mA.
+CHARGE_CURRENT = {
+    'XiFan R36Max': (800, 'the maker\'s 800 mA in its factory tree (rf3536k4ka.dtb), where the stock tree says 2000'),
+}
+
 # ---- --clone: a clone board's overlay ---------------------------------------
 #
 # The R36S clone boards wire the panel's reset and power, the sticks' enable
@@ -391,7 +464,9 @@ def dtc_overlay(dts, dst):
 # lines as one list, but not the sticks' channels or which way each turns:
 # their driver holds those. So a vendor tree needs a second tree for the
 # same board that names them (--sticks TREE), whose sticks' lines must be the
-# stock tree's.
+# stock tree's. A button the clone tree reads on a pin the stock tree has no
+# key on takes the line that second tree gives the button, when the stock
+# tree has a key there (the R36 Ultra X's FN, L2 and R2).
 
 # The clone tree's: each GPIO line it holds for every board, as (bank, pin,
 # active low) as the board's stock tree names it, and the buttons' pins.
@@ -409,8 +484,18 @@ CLONE_TREE = {
 # the slot's mmc-pwrseq-simple there. On a clone with a second slot the same
 # pin is that slot's card detect (sdio_cd above)
 RK915_ENABLE = (0, 2, 0)
-CLONE_BUTTONS = {(2, 13), (2, 14), (3, 10), (3, 11), (3, 12), (3, 13), (3, 14), (3, 16),
-                 (3, 17), (3, 18), (3, 19), (3, 20), (3, 21), (3, 22), (3, 23), (3, 24), (3, 25)}
+# The buttons: each one's pin, its node there, and its code in the trees that
+# name the joypad odroidgo3-joypad (NAMED_PADS), whose SELECT, START, L3, R3
+# and FN are BTN_TRIGGER_HAPPY1 to 5
+CLONE_KEYS = {
+    (3, 22): ('sw1', 0x220, 'UP'), (3, 23): ('sw2', 0x221, 'DOWN'), (3, 20): ('sw3', 0x222, 'LEFT'),
+    (3, 21): ('sw4', 0x223, 'RIGHT'), (3, 16): ('sw5', 0x131, 'A'), (3, 17): ('sw6', 0x130, 'B'),
+    (3, 19): ('sw7', 0x134, 'Y'), (3, 18): ('sw8', 0x133, 'X'), (2, 13): ('sw11', 0x2c2, 'L3'),
+    (2, 14): ('sw12', 0x2c3, 'R3'), (3, 10): ('sw13', 0x2c4, 'FN'), (3, 13): ('sw15', 0x136, 'L1'),
+    (3, 11): ('sw16', 0x137, 'R1'), (3, 24): ('sw19', 0x2c0, 'SELECT'), (3, 12): ('sw20', 0x139, 'R2'),
+    (3, 14): ('sw21', 0x138, 'L2'), (3, 25): ('sw22', 0x2c1, 'START'),
+}
+CLONE_BUTTONS = set(CLONE_KEYS)
 # The RK817's rails a panel's power can be on, by the clone tree's labels
 PMIC_RAILS = {'LDO_REG8': 'vcc3v0_dvp'}
 GPIO_BANKS = {'ff040000': 0, 'ff250000': 1, 'ff260000': 2, 'ff270000': 3}
@@ -546,10 +631,12 @@ def where(path, levels):
     return os.path.join(*parts[-levels - 1:])
 
 
-def battery_of(st, charger, refuse):
+def battery_of(st, charger, refuse, model=None, stock_model=None):
     """The battery's overlay lines: the BSP battery's capacity and curve (21
     voltages from empty to full, in mV), resistance (mOhm), and its
-    charger's current, voltage and end current (mA, mV)"""
+    charger's current, voltage and end current (mA, mV), the voltage no
+    higher than CHARGE_VOLTAGE and the current no higher than CHARGE_CURRENT
+    gives the board"""
     bat = next(iter(st.find(lambda n: n.compatible('rk817,battery'))), None)
     if bat is None or charger is None:
         refuse('no rk817 battery and charger')
@@ -561,7 +648,15 @@ def battery_of(st, charger, refuse):
     if not (capacity and res and current and voltage and finish and ocv and len(ocv) == 21):
         refuse('its battery or charger misses a number')
     pairs = ', '.join('<%d %d>' % (mv * 1000, 100 - 5 * k) for k, mv in enumerate(reversed(ocv)))
-    return ['/* Its battery and charging */',
+    why = ''
+    if model in CHARGE_VOLTAGE and CHARGE_VOLTAGE[model][0] < voltage:
+        voltage, why = CHARGE_VOLTAGE[model]
+        why = ': %s (CHARGE_VOLTAGE)' % why
+    fast = CHARGE_CURRENT.get(model) or CHARGE_CURRENT.get(stock_model)
+    if fast and fast[0] < current:
+        current, why = fast
+        why = ': %s (CHARGE_CURRENT)' % why
+    return ['/* Its battery and charging%s */' % why,
             '&battery {',
             '\tcharge-full-design-microamp-hours = <%d>;' % (capacity * 1000),
             '\tfactory-internal-resistance-micro-ohms = <%d>;' % (res * 1000),
@@ -572,35 +667,17 @@ def battery_of(st, charger, refuse):
             '};', '']
 
 
-def clone_main(args):
-    sticks_src = None
-    if '--sticks' in args:
-        i = args.index('--sticks')
-        if i + 1 >= len(args):
-            sys.exit('usage: r36s-panel.py --clone STOCK.dtb OUT.dtbo [NAME] [--sticks TREE]')
-        sticks_src = args[i + 1]
-        args = args[:i] + args[i + 2:]
-    if len(args) not in (2, 3):
-        sys.exit('usage: r36s-panel.py --clone STOCK.dtb OUT.dtbo [NAME] [--sticks TREE]')
-    src, dst = args[:2]
-    st = Stock(src)
-    # The board's name: its stock tree's model, or NAME for an overlay that
-    # serves several boards with the same facts
-    model = (args[2] if len(args) == 3 else '') or st.root.text('model') or os.path.basename(src)
-    refuse = lambda why: sys.exit('r36s-panel: %s: %s' % (model, why))
+def panel_power(st, panel, refuse):
+    """What powers a stock tree's panel, as (switch, rail, enable): a switch
+    on a GPIO (a fixed regulator, which the clone tree's vcc18_lcd0 is) or an
+    RK817 rail, and an enable line beside it, None for each it has not.
 
-    panel = next(iter(st.find(lambda n: 'panel-init-sequence' in n.props)), None)
-    if panel is None:
-        refuse('no panel-init-sequence: not a stock tree?')
-    lines, t, fmt, no_enable, n_init = panel_description(dts_of(src), src, stock_mode=STOCK_LINK.get(model, (None,))[0],
-                                                          stock_model=st.root.text('model'))
-
-    # The panel's reset, and its power: a switch on a GPIO (a fixed
-    # regulator, which the clone tree's vcc18_lcd0 is), an RK817 rail, or an
-    # enable line on the panel itself
-    reset = st.gpio(panel, 'reset-gpios')
-    if reset is None:
-        refuse('the panel has no reset line')
+    A panel with an enable line and no supply is powered by that line: it is
+    the switch. The clone tree's panel has its vdd and iovcc on vcc18_lcd0,
+    and an overlay cannot delete a property, so vcc18_lcd0 has to be there:
+    turned off, it is a supply that never comes, and the panel's driver waits
+    for it for good (the regulator core's -EPROBE_DEFER for a supply whose
+    node has no regulator), a black screen."""
     enable = st.gpio(panel, 'enable-gpios')
     switch = rail = None
     psu = panel.u32s('power-supply')
@@ -617,6 +694,72 @@ def clone_main(args):
                    (reg.name if reg is not None else 'nothing'))
     elif enable is None:
         refuse('the panel has neither a power supply nor an enable line')
+    elif enable[2]:
+        refuse('the panel\'s enable line, its only power, is not on while high as the clone tree\'s switch is')
+    else:
+        switch, enable = enable, None
+    return switch, rail, enable
+
+
+def power_lines(switch, rail):
+    """The overlay's lines for vcc18_lcd0: the board's switch, or off on a
+    board whose panel is on an RK817 rail"""
+    if switch:
+        return ['/* Its power switch */',
+                '&vcc18_lcd0 {', '\tgpio = ' + gpio_cells(switch), '};', '',
+                '&vcc18_lcd_n {', '\trockchip,pins = ' + pins_cells(switch), '};', '']
+    return ['/* No power switch: the RK817\'s %s */' % rail,
+            '&vcc18_lcd0 {', '\tstatus = "disabled";', '};', '']
+
+
+def panel_lines(st, panel, refuse):
+    """The panel's reset, and its power (panel_power), as (reset, enable,
+    switch, rail)"""
+    reset = st.gpio(panel, 'reset-gpios')
+    if reset is None:
+        refuse('the panel has no reset line')
+    switch, rail, enable = panel_power(st, panel, refuse)
+    return reset, enable, switch, rail
+
+
+def clone_main(args):
+    usage = 'usage: r36s-panel.py --clone STOCK.dtb OUT.dtbo [NAME] [--sticks TREE] [--screen TREE]'
+    trees = dict.fromkeys(('--sticks', '--screen'))
+    for option in trees:
+        if option in args:
+            i = args.index(option)
+            if i + 1 >= len(args):
+                sys.exit(usage)
+            trees[option] = args[i + 1]
+            args = args[:i] + args[i + 2:]
+    sticks_src, screen_src = trees['--sticks'], trees['--screen']
+    if len(args) not in (2, 3):
+        sys.exit(usage)
+    src, dst = args[:2]
+    st = Stock(src)
+    # The board's name: its stock tree's model, or NAME for an overlay that
+    # serves several boards with the same facts
+    model = (args[2] if len(args) == 3 else '') or st.root.text('model') or os.path.basename(src)
+    refuse = lambda why: sys.exit('r36s-panel: %s: %s' % (model, why))
+
+    panel = next(iter(st.find(lambda n: 'panel-init-sequence' in n.props)), None)
+    if panel is None:
+        refuse('no panel-init-sequence: not a stock tree?')
+    screen = screen_src or src
+    lines, t, fmt, no_enable, n_init = panel_description(dts_of(screen), screen,
+                                                         stock_mode=STOCK_LINK.get(model, (None,))[0],
+                                                         stock_model=st.root.text('model'))
+    reset, enable, switch, rail = panel_lines(st, panel, refuse)
+    if screen_src:
+        # Another board's panel goes on this board's lines only where they are
+        # the same ones: an init sequence sent to a panel whose reset or power
+        # is elsewhere lights nothing
+        other = Stock(screen_src)
+        theirs = next(iter(other.find(lambda n: 'panel-init-sequence' in n.props)), None)
+        if theirs is None:
+            refuse('%s has no panel-init-sequence' % screen_src)
+        if panel_lines(other, theirs, refuse) != (reset, enable, switch, rail):
+            refuse('%s has its panel on another reset or power' % screen_src)
 
     # The joypad: its sticks' lines, channels and orientation, and its
     # buttons on the clone tree's pins
@@ -625,6 +768,7 @@ def clone_main(args):
         refuse('no joypad the clone tree knows (%s)' % ', '.join(NAMED_PADS + VENDOR_PADS))
     vendor = pad.text('compatible') in VENDOR_PADS
     extra = set()
+    moved = {}
     named = pad
     if vendor:
         amux = {'amux-en-gpios': st.gpio(pad, 'rocker0-gpios'), 'amux-a-gpios': st.gpio(pad, 'rocker1-gpios'),
@@ -654,6 +798,15 @@ def clone_main(args):
         if theirs != amux:
             refuse('%s has the sticks on other lines (%s)' % (sticks_src, ', '.join(
                 '%s %s' % (k, pin_name(v) if v else 'none') for k, v in sorted(theirs.items()))))
+        # A button on another line than the clone tree's: the clone tree's
+        # pin has no key in the stock tree, and the sticks' tree gives the
+        # button a line the stock tree has a key on
+        at = {(k.u32s('linux,code') or [None])[0]: sk.gpio(k, 'gpios') for k in named.kids}
+        for pin in sorted(CLONE_BUTTONS - keys):
+            line = at.get(CLONE_KEYS[pin][1])
+            if line and line[:2] != pin and line[:2] in extra:
+                moved[pin] = line
+                extra = extra - {line[:2]}
     else:
         if sticks_src is not None:
             refuse('its stock tree names the sticks itself: no --sticks')
@@ -745,15 +898,16 @@ def clone_main(args):
     if model in SPEAKER_FROM_SPKO:
         from_hp = False
 
-    battery = battery_of(st, charger, refuse)
+    battery = battery_of(st, charger, refuse, model, st.root.text('model'))
 
-    # Its blue LED, beside the clone tree's red one
-    blue = None
-    if model in BLUE_LIGHT:
-        lit = next(iter(st.find(lambda n: 'charge_blue_gpio' in n.props)), None)
-        blue = lit and st.gpio(lit, 'charge_blue_gpio')
-        if blue is None or st.gpio(lit, 'charge_red_gpio') != CLONE_RED_LED:
-            refuse('its battery names no blue light, or its red one is not on %s' % pin_name(CLONE_RED_LED))
+    # Its lights: the clone tree's red one, and its blue one if it has it
+    lights = [None] * len(CLONE_LIGHTS.get(model, ()))
+    for i, prop in enumerate(CLONE_LIGHTS.get(model, ())):
+        lit = next(iter(st.find(lambda n: prop in n.props)), None)
+        lights[i] = lit and st.gpio(lit, prop)
+        if lights[i] is None or (i == 0 and lights[i] != CLONE_RED_LED):
+            refuse('its battery names no light as %s%s' % (prop, '' if i else ' on ' + pin_name(CLONE_RED_LED)))
+    blue = lights[1] if len(lights) > 1 else None
 
     name = os.path.basename(dst)[:-5] if dst.endswith('.dtbo') else os.path.basename(dst)
     dts = ['/dts-v1/;', '/plugin/;', '',
@@ -764,8 +918,11 @@ def clone_main(args):
         # Its model names the vendor's reference board, not this one: the
         # board by its folders
         dts += [' * %s (%s)' % (model, where(src, 2))]
-        dts += [' * and its sticks\' channels and orientation from %s (%s)' % (
+        dts += [' * and its sticks\' channels and orientation%s from %s (%s)' % (
+            ''.join(', its ' + CLONE_KEYS[p][2] for p in sorted(moved)),
             Stock(sticks_src).root.text('model'), where(sticks_src, 1))]
+        if screen_src:
+            dts += [' * and its panel, not the one its stock tree names, from %s' % where(screen_src, 2)]
     else:
         dts += [' * %s (%s)' % (st.root.text('model'), where(src, 1))]
     dts += [' * by plastron/scripts/r36s-panel.py --clone']
@@ -774,7 +931,14 @@ def clone_main(args):
     dts += [' */']
     if no_enable:
         dts.append('/* %s: no enable wait (NO_ENABLE_WAIT in r36s-panel.py says why) */' % no_enable)
+    size, link = panel_facts(lines)
+    if size:
+        dts.append(SIZE_SAID % (size[2], size[0], size[1]))
+    if link:
+        dts.append(LINK_SAID % link[1])
     dts += ['', '&{/} {', '\tmodel = "R36S clone: %s";' % model] + jack_proven(model)
+    if model in NO_MENU_KEY:
+        dts += ['\tzyperos,no-menu-key;\t/* its case has no FN */']
     if rk915:
         # Its RK915's enable line, as the slot's power sequence (its sdio, below)
         dts += ['', '\trk915_pwrseq: rk915-pwrseq {',
@@ -785,6 +949,8 @@ def clone_main(args):
     dts += ['};', '']
     dts += ['/* Its panel, on its own reset and power */',
             '&internal_display {', '\tcompatible = "rocknix,generic-dsi";']
+    if link:
+        dts.append('\tzyperos,init-lp-clock;')
     dts += described(lines)
     dts += ['\treset-gpios = ' + gpio_cells(reset)]
     if enable:
@@ -792,14 +958,8 @@ def clone_main(args):
     supply = rail or 'vcc18_lcd0'
     dts += ['\tvdd-supply = <&%s>;' % supply, '\tiovcc-supply = <&%s>;' % supply, '};', '',
             '&lcd_rst {', '\trockchip,pins = ' + pins_cells(reset), '};', '']
-    if switch:
-        dts += ['/* Its power switch */',
-                '&vcc18_lcd0 {', '\tgpio = ' + gpio_cells(switch), '};', '',
-                '&vcc18_lcd_n {', '\trockchip,pins = ' + pins_cells(switch), '};', '']
-    else:
-        dts += ['/* No power switch: %s */' % ('the RK817\'s %s' % rail if rail else 'the panel\'s enable line'),
-                '&vcc18_lcd0 {', '\tstatus = "disabled";', '};', '']
-    dts += ['/* Its sticks\' multiplexer */']
+    dts += power_lines(switch, rail)
+    dts += ['/* Its sticks\' multiplexer%s */' % (', and the buttons it has on other lines than the clone tree' if moved else '')]
     if extra:
         dts += ['/* Key lines in its stock tree that the clone tree reads no button on: %s */' %
                 ', '.join(pin_name(b + (0,)) for b in sorted(extra))]
@@ -809,7 +969,15 @@ def clone_main(args):
             '\tamux-b-gpios = ' + gpio_cells(amux['amux-b-gpios']),
             '\tamux-channel-mapping = <%s>;' % ' '.join(map(str, mapping))]
     dts += ['\t%s;' % k for k in inverts]
+    for pin, line in sorted(moved.items()):
+        node, _, cap = CLONE_KEYS[pin]
+        dts += ['', '\t%s {' % node, '\t\tgpios = %s: %s' % (gpio_cells(line)[:-3], cap) + ' */', '\t};']
     dts += ['};', '']
+    if moved:
+        lines_now = sorted((CLONE_BUTTONS - set(moved)) | {v[:2] for v in moved.values()})
+        dts += ['/* Every button\'s pin a GPIO, pulled up */', '&btn_pins {', '\trockchip,pins =']
+        dts += ['\t\t<%d %d 0 &pcfg_pull_up>%s' % (b + (';' if b == lines_now[-1] else ',',)) for b in lines_now]
+        dts += ['};', '']
     # The sound card for where the stock kernel plays the speaker (above):
     # the EE clone's card with the amplifier, fed from the headphone output;
     # the clone tree's with the class D behind the amplifier line; or the
@@ -867,13 +1035,19 @@ def clone_main(args):
     elif no_slot:
         dts += ['/* No second card slot: its sdio is a chip soldered on, with no card detect */',
                 '&sdio {', '\tstatus = "disabled";', '};', '']
+    if lights:
+        # What LED Lights' Color offers: the colours, and Off, as each light
+        # has a line of its own
+        low = '"blue"' if model in LIGHT_SEEN else '"green", "blue"'
+        dts += [('/* Its blue light, on a line of its own beside the red one' + (
+                    ' */' if model in LIGHT_SEEN else
+                    '; blue by its stock\n * tree alone, so it names green or blue */')) if blue else
+                '/* Its light is red alone, on a line of its own */',
+                '&red_status_led {', '\tled-high-color = "red";'] + ['\tled-low-color = %s;' % low] * bool(blue) + [
+                '\tled-goes-dark;', '};', '']
     if blue:
-        # The gauge lights it whenever the red one is not (the board's
-        # etc/default/gauge, ONE_LIGHT_LOW), and the two names are what LED
-        # Lights' Color offers
-        dts += ['/* Its blue light, on a line of its own beside the red one */',
-                '&red_status_led {', '\tled-high-color = "red";', '\tled-low-color = "blue";', '};', '',
-                '&leds {',
+        # The gauge lights it (the board's etc/default/gauge, ONE_LIGHT_LOW)
+        dts += ['&leds {',
                 '\tblue_status_led: led-3 {',
                 '\t\tcolor = <3>;\t/* LED_COLOR_ID_BLUE */',
                 '\t\tfunction = "status";',
@@ -890,7 +1064,7 @@ def clone_main(args):
     dtc_overlay(dts, dst)
     print('r36s-panel: %s: %s: reset %s, power %s, sticks %s, %s, %d init commands, %dx%d' % (
         dst, model, pin_name(reset),
-        pin_name(switch) if switch else rail or 'enable ' + pin_name(enable),
+        pin_name(switch) if switch else rail,
         pin_name(amux['amux-en-gpios']),
         ('amplifier ' if from_hp else 'class D, amplifier line ') + pin_name(amp) if amp else 'class D',
         n_init, t['h'][0], t['v'][0]) + (', RK915 Wi-Fi, host-wake %s' % pin_name(rk915) if rk915 else '') +
@@ -935,6 +1109,7 @@ Y3506_TREE = {
     'amp': (3, 20, 0),         # the speaker's amplifier line, where a board has one
     'reset': (3, 16, 1),       # the panel's reset
     'enable': (1, 18, 1),      # the panel's enable line
+    'blue': (0, 0, 0),         # the blue light, where a tree names it
 }
 
 
@@ -1001,6 +1176,10 @@ def y3506_main(args):
         slot = next(iter(st.find(lambda n: n.name.endswith('@' + addr) and n.on())), None)
         if (slot and st.gpio(slot, 'cd-gpios')) != Y3506_TREE[k]:
             differs(k, slot and st.gpio(slot, 'cd-gpios'), Y3506_TREE[k])
+    for n in st.find(lambda n: any(k in n.props for k in ('led-blue1-gpios', 'led-blue'))):
+        blue = st.gpio(n, 'led-blue1-gpios') or st.gpio(n, 'led-blue')
+        if blue != Y3506_TREE['blue']:
+            differs('blue light', blue, Y3506_TREE['blue'])
     # The jack on its pin, either way round: the stock trees write it both
     # ways, and the overlay keeps the board's own
     # ways, and the overlay keeps the board's own. On the sound card, or on
@@ -1087,13 +1266,11 @@ def main():
            '/* A panel, from %s, by plastron/scripts/r36s-panel.py */' % os.path.basename(src)]
     if no_enable:
         dts.append('/* %s: no enable wait (NO_ENABLE_WAIT in r36s-panel.py says why) */' % no_enable)
-    known = hashlib.sha256('\n'.join(l for l in lines if l.startswith('I ')).encode()).hexdigest()
-    size, link = PANEL_SIZE.get(known), VENDOR_LINK.get(known)
+    size, link = panel_facts(lines)
     if size:
-        dts.append('/* %s: %d x %d mm, not the stock tree\'s size (PANEL_SIZE in r36s-panel.py says why) */'
-                   % (size[2], size[0], size[1]))
+        dts.append(SIZE_SAID % (size[2], size[0], size[1]))
     if link:
-        dts.append('/* %s: its mode, flags and clock lane as VENDOR_LINK in r36s-panel.py says */' % link[1])
+        dts.append(LINK_SAID % link[1])
     dts += ['&internal_display {', '\tcompatible = "rocknix,generic-dsi";']
     if link:
         dts.append('\tzyperos,init-lp-clock;')

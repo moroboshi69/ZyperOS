@@ -102,6 +102,7 @@ void guest_close(guest *g, unsigned code)
 	}
 	g->closing = true;
 	if (g->out_end && g->out_at == g->out_start) g->out_end = g->out_at = g->out_start = 0;
+	if (g->snd_end && g->snd_at == g->snd_start) g->snd_end = g->snd_at = g->snd_start = 0;
 }
 
 void guest_refuse(int fd, const char *text, unsigned code)
@@ -129,7 +130,7 @@ bool guest_ready(guest *g)
 {
 	struct pollfd p;
 
-	if (g->fd < 0 || g->closing || g->dead || g->out_end || g->ctl_len ||
+	if (g->fd < 0 || g->closing || g->dead || g->out_end || g->snd_end || g->ctl_len ||
 	    g->nflight >= GUEST_FLIGHT)
 		return false;
 	/* Writable now, so the frame encoded next starts out at once rather
@@ -146,31 +147,42 @@ uint8_t *guest_frame_room(guest *g, size_t *cap)
 	return g->out + GUEST_HEAD;
 }
 
-/* What is queued, until the socket takes no more. A frame that has started
- * goes first; then ctl; then a frame that has not. False on a failed socket. */
+uint8_t *guest_sound_room(guest *g)
+{
+	return g->fd < 0 || g->closing || g->dead || g->snd_end ? NULL : g->snd + GUEST_HEAD;
+}
+
+/* What is queued, until the socket takes no more. A frame or a piece of
+ * sound that has started goes first; then ctl; then a piece that has not,
+ * and a frame that has not. False on a failed socket. */
 static bool flush(guest *g, bool *moved)
 {
 	for (;;) {
-		bool frame;
+		enum { FRAME, SOUND, CTL } what;
 		const uint8_t *src;
 		size_t len;
 		ssize_t put;
 
-		if (g->out_end && g->out_at > g->out_start) frame = true;
-		else if (g->ctl_sent < g->ctl_len) frame = false;
-		else if (g->out_end) frame = true;
+		if (g->out_end && g->out_at > g->out_start) what = FRAME;
+		else if (g->snd_end && g->snd_at > g->snd_start) what = SOUND;
+		else if (g->ctl_sent < g->ctl_len) what = CTL;
+		else if (g->snd_end) what = SOUND;
+		else if (g->out_end) what = FRAME;
 		else return true;
-		src = frame ? g->out + g->out_at : g->ctl + g->ctl_sent;
-		len = frame ? g->out_end - g->out_at : g->ctl_len - g->ctl_sent;
+		src = what == FRAME ? g->out + g->out_at : what == SOUND ? g->snd + g->snd_at : g->ctl + g->ctl_sent;
+		len = what == FRAME ? g->out_end - g->out_at : what == SOUND ? g->snd_end - g->snd_at : g->ctl_len - g->ctl_sent;
 		put = send(g->fd, src, len, 0);
 		if (put < 0) {
 			if (errno == EINTR) continue;
 			return errno == EAGAIN || errno == EWOULDBLOCK;
 		}
 		*moved = true;
-		if (frame) {
+		if (what == FRAME) {
 			g->out_at += (size_t)put;
 			if (g->out_at == g->out_end) g->out_end = g->out_at = g->out_start = 0;
+		} else if (what == SOUND) {
+			g->snd_at += (size_t)put;
+			if (g->snd_at == g->snd_end) g->snd_end = g->snd_at = g->snd_start = 0;
 		} else {
 			g->ctl_sent += (size_t)put;
 			if (g->ctl_sent == g->ctl_len) g->ctl_sent = g->ctl_len = 0;
@@ -178,7 +190,7 @@ static bool flush(guest *g, bool *moved)
 	}
 }
 
-void guest_frame_put(guest *g, size_t len, uint32_t frame)
+void guest_frame_put(guest *g, size_t len, uint32_t frame, long now_ms)
 {
 	uint8_t head[GUEST_HEAD];
 	size_t hl = ws_frame_head(head, OP_BINARY, len);
@@ -190,7 +202,20 @@ void guest_frame_put(guest *g, size_t len, uint32_t frame)
 	g->out_at = g->out_start;
 	g->out_end = GUEST_HEAD + len;
 	g->last_frame = frame;
+	if (g->nflight == 0) g->wait_ms = now_ms;
 	if (g->nflight < GUEST_FLIGHT) g->flight[g->nflight++] = frame;
+	if (!flush(g, &moved)) g->dead = true;
+}
+
+void guest_sound_put(guest *g, size_t len)
+{
+	uint8_t head[GUEST_HEAD];
+	size_t hl = ws_frame_head(head, OP_BINARY, len);
+	bool moved = false;
+
+	g->snd_at = g->snd_start = GUEST_HEAD - hl;
+	memcpy(g->snd + g->snd_start, head, hl);
+	g->snd_end = GUEST_HEAD + len;
 	if (!flush(g, &moved)) g->dead = true;
 }
 
@@ -239,6 +264,10 @@ static bool message(guest *g, const ws_msg *m, guest_news *news)
 	}
 	if (m->opcode == OP_BINARY && m->len == 1 && m->data[0] == 'K') {
 		news->key = true;
+		return true;
+	}
+	if (m->opcode == OP_BINARY && m->len == 2 && m->data[0] == 'U' && m->data[1] <= 1) {
+		news->sound = m->data[1];
 		return true;
 	}
 	/* The PIN: only the first in a poll is looked at, so a page that sends
@@ -306,10 +335,24 @@ static bool take(guest *g, long now_ms, guest_news *news)
 	return true;
 }
 
+long guest_silent_since(const guest *g)
+{
+	return g->wait_ms > g->in_ms ? g->wait_ms : g->in_ms;
+}
+
+bool guest_asleep(const guest *g, long now_ms)
+{
+	char b;
+
+	if (g->fd < 0 || g->dead || g->nflight == 0 || now_ms - guest_silent_since(g) < GUEST_NAP_MS) return false;
+	return recv(g->fd, &b, 1, MSG_PEEK | MSG_DONTWAIT) < 0 && (errno == EAGAIN || errno == EWOULDBLOCK);
+}
+
 bool guest_poll(guest *g, long now_ms, guest_news *news)
 {
 	news->pad = -1;
 	news->key = false;
+	news->sound = -1;
 	news->moved = false;
 	news->pin_said = false;
 	news->pin_len = 0;
@@ -318,9 +361,11 @@ bool guest_poll(guest *g, long now_ms, guest_news *news)
 	if (!take(g, now_ms, news) || g->dead) return gone(g, "gone");
 	if (!flush(g, &news->moved) || g->dead) return gone(g, "a send to it failed");   /* a pong or a close */
 	/* Gone without a word (guest.h): no close to wait for, nobody to hear it */
-	if (g->nflight > 0 && now_ms - g->in_ms >= GUEST_QUIET_MS)
+	if (g->nflight > 0 && now_ms - guest_silent_since(g) >= GUEST_QUIET_MS) {
+		g->quiet_ms = guest_silent_since(g);
 		return gone(g, "5 s silent with a frame not acked");
-	if (g->closing && !g->out_end && !g->ctl_len) {
+	}
+	if (g->closing && !g->out_end && !g->snd_end && !g->ctl_len) {
 		if (g->heard) return gone(g, "closed");
 		if (!g->shut) {
 			g->shut = true;

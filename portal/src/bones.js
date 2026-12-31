@@ -43,9 +43,14 @@ export const TOYS = {
 
 // The most of each kind one person earns in a day
 const CAP = { answer: 120, verify: 25, bug_ok: 50, idea_ok: 50, merged_second: 25, logs_helped: 50 };
-const KIND_OF = { bug_ok: "bug", bug_fixed: "bug", idea_ok: "idea", idea_shipped: "idea", answer: "test", verify: "test", pr_merged: "code", pr_released: "code" };
+export const KIND_OF = { bug_ok: "bug", bug_fixed: "bug", idea_ok: "idea", idea_shipped: "idea", answer: "test", verify: "test", pr_merged: "code", pr_released: "code" };
 
 const OK = "status = 'ok'";
+// A test report that proves its logs, by the archive or by a person's look. ZyperBot's own
+// count (src/reports-bot.js) gives the report's bones and is no proof here: a rank that asks
+// for one, and its line in #general, wait for logs, a fixed bug or a person
+export const LOGS_PROVED = `sent_at IS NOT NULL AND ((logs_ok = 1 AND checked != 2) OR (checked = 1
+  AND checked_by IS NOT COALESCE((SELECT CAST(value AS INTEGER) FROM settings WHERE key = 'zyperbot_person'), -1)))`;
 export async function totals(db, personId) {
   const r = await db.prepare(`SELECT COALESCE(SUM(CASE WHEN status = 'ok' THEN amount END), 0) AS all_,
       COALESCE(SUM(CASE WHEN status = 'ok' AND season IS NULL THEN amount END), 0) AS season,
@@ -54,7 +59,7 @@ export async function totals(db, personId) {
 }
 export async function facts(db, personId) {
   const rows = (await db.prepare(`SELECT kind, COALESCE(season, 'now') AS s FROM bones WHERE person_id = ? AND ${OK}`).bind(personId).all()).results;
-  const logs = await db.prepare("SELECT 1 FROM reports WHERE person_id = ? AND sent_at IS NOT NULL AND ((logs_ok = 1 AND checked != 2) OR checked = 1)").bind(personId).first();
+  const logs = await db.prepare(`SELECT 1 FROM reports WHERE person_id = ? AND ${LOGS_PROVED}`).bind(personId).first();
   return {
     deeds: rows.length,
     kinds: new Set(rows.map(r => KIND_OF[r.kind]).filter(Boolean)).size,
@@ -67,15 +72,19 @@ export async function rankFor(db, personId) {
   return rankOf((await totals(db, personId)).all, await facts(db, personId));
 }
 
-// A new rank: the Discord role follows, and rank 4 and up is a shout-out
-export async function checkRank(env, ctx, personId) {
+// A new rank: the Discord role follows, and rank 4 and up is a shout-out, which says
+// nothing for hold ms. A rank that is lost takes back a shout-out that did not go yet
+export async function checkRank(env, ctx, personId, hold = 0) {
   const p = await env.DB.prepare("SELECT rank_role FROM people WHERE id = ?").bind(personId).first();
   const i = await rankFor(env.DB, personId), name = RANKS[i].name;
   if (!p || p.rank_role === name) return;
   const before = RANKS.findIndex(r => r.name === p.rank_role);
+  const lost = RANKS.slice(i + 1).map(r => `${personId}:${r.name}`);
+  if (i < before) await env.DB.prepare(`DELETE FROM shouts WHERE kind = 'rank' AND sent_at IS NULL AND ref IN (${lost.map(() => "?").join(", ")})`).bind(...lost).run();
+  // Kept last: cut short before that, the next look sees the difference and does it again
+  await syncRole(env, ctx, personId, name);
+  if (i >= 3 && i > before) await queueShout(env, ctx, personId, "rank", name, `is a **${name}** now!`, hold);
   await env.DB.prepare("UPDATE people SET rank_role = ? WHERE id = ?").bind(name, personId).run();
-  await syncRole(env, ctx, personId);
-  if (i >= 3 && i > before) await queueShout(env, ctx, personId, "rank", name, `is a **${name}** now!`);
 }
 
 export async function award(env, personId, kind, ref, amount, { held = false, ctx = null } = {}) {
@@ -97,11 +106,15 @@ export async function award(env, personId, kind, ref, amount, { held = false, ct
 // Proof came (logs, a check, a release): held rows of that deed count now,
 // unless the account is still young (those wait for confirmHeld)
 export async function release(env, ctx, kind, refLike) {
-  const rows = (await env.DB.prepare(`UPDATE bones SET status = 'ok', reason = NULL WHERE kind = ? AND ref LIKE ? AND status = 'held' AND reason = 'proof'
-      AND person_id IN (SELECT id FROM people WHERE blocked = 0 AND seasoned_at IS NOT NULL AND seasoned_at <= ?) RETURNING person_id`).bind(kind, refLike, now()).all()).results;
-  await env.DB.prepare("UPDATE bones SET reason = 'young' WHERE kind = ? AND ref LIKE ? AND status = 'held' AND reason = 'proof'").bind(kind, refLike).run();
-  for (const id of new Set(rows.map(r => r.person_id))) await checkRank(env, ctx, id);
+  const [gone] = await env.DB.batch(letGo(env.DB, kind, refLike));
+  for (const id of new Set(gone.results.map(r => r.person_id))) await checkRank(env, ctx, id);
 }
+// Its two statements, for a batch of the caller's too, which may add what must hold (also)
+export const letGo = (db, kind, refLike, also = "", args = []) => [
+  db.prepare(`UPDATE bones SET status = 'ok', reason = NULL WHERE kind = ? AND ref LIKE ? AND status = 'held' AND reason = 'proof'
+      AND person_id IN (SELECT id FROM people WHERE blocked = 0 AND seasoned_at IS NOT NULL AND seasoned_at <= ?)${also} RETURNING person_id`).bind(kind, refLike, now(), ...args),
+  db.prepare(`UPDATE bones SET reason = 'young' WHERE kind = ? AND ref LIKE ? AND status = 'held' AND reason = 'proof'${also}`).bind(kind, refLike, ...args),
+];
 
 // Daily: a young account's bones count once it is seasoned
 export async function confirmHeld(env, ctx) {
@@ -125,20 +138,26 @@ export async function giveToy(env, ctx, personId, toy, ref = null) {
   const p = await env.DB.prepare("SELECT blocked FROM people WHERE id = ?").bind(personId).first();
   if (!p || p.blocked) return false;
   const r = await env.DB.prepare("INSERT OR IGNORE INTO toys (person_id, toy, ref, at) VALUES (?, ?, ?, ?)").bind(personId, toy, ref, now()).run();
-  if (!r.meta.changes) return false;
-  const t = TOYS[toy];
-  // The Gold Ball is named in the release's thank-you post instead
-  if (t && t.big && toy !== "gold") await queueShout(env, ctx, personId, "toy", toy, t.secret ? `found a secret toy: **the ${t.name}**!` : `got the **${t.name}**: ${t.why.toLowerCase()}!`);
-  return true;
+  const t = TOYS[toy], given = !!r.meta.changes;
+  // The Gold Ball is named in the release's thank-you post instead. A toy of
+  // this same deed again: its words may be missing, and are kept once
+  if (t && t.big && toy !== "gold" && (given || await env.DB.prepare("SELECT 1 FROM toys WHERE person_id = ? AND toy = ? AND ref = ?").bind(personId, toy, ref).first())) await queueShout(env, ctx, personId, "toy", toy, t.secret ? `found a secret toy: **the ${t.name}**!` : `got the **${t.name}**: ${t.why.toLowerCase()}!`);
+  return given;
 }
 
 // A final release ends the season: its ok bones carry the version, the top 3
 // get the Gold Ball, and everyone with an ok deed is thanked
+// The bones' version and the thanks list (kept for About and the notes) are
+// written together, once a version. All after them can be done again: it reads
+// the season that is closed, and gives what is not given
 export async function closeSeason(env, ctx, version) {
-  const db = env.DB;
-  const thanks = (await db.prepare(`SELECT b.person_id AS id, p.name, SUM(b.amount) AS n FROM bones b JOIN people p ON p.id = b.person_id
-    WHERE b.season IS NULL AND b.status = 'ok' AND p.blocked = 0 AND p.deleted_at IS NULL GROUP BY b.person_id ORDER BY n DESC, MIN(b.created_at)`).all()).results;
-  await db.prepare("UPDATE bones SET season = ? WHERE season IS NULL AND status = 'ok'").bind(version).run();
+  const db = env.DB, helped = `SELECT b.person_id AS id, p.name, SUM(b.amount) AS n FROM bones b JOIN people p ON p.id = b.person_id
+    WHERE b.season = ?1 AND b.status = 'ok' AND p.blocked = 0 AND p.deleted_at IS NULL GROUP BY b.person_id ORDER BY n DESC, MIN(b.created_at)`;
+  await db.batch([
+    db.prepare("UPDATE bones SET season = ?1 WHERE season IS NULL AND status = 'ok' AND NOT EXISTS (SELECT 1 FROM settings WHERE key = 'thanks:' || ?1)").bind(version),
+    db.prepare(`INSERT OR IGNORE INTO settings (key, value) SELECT 'thanks:' || ?1, json_group_array(name) FROM (${helped})`).bind(version),
+  ]);
+  const thanks = (await db.prepare(helped).bind(version).all()).results;
   for (const t of thanks.slice(0, 3)) await giveToy(env, ctx, t.id, "gold", version);
   return thanks;
 }
@@ -147,37 +166,56 @@ export async function closeSeason(env, ctx, version) {
 // Maintainers merge for a living: their own PRs earn no bones
 const isMaint = (db, personId) => db.prepare(`SELECT 1 FROM identities i JOIN role_cache rc ON rc.github_id = i.provider_id
   WHERE i.person_id = ? AND i.provider = 'github' AND rc.role = 'maint'`).bind(personId).first();
+const hasBone = (db, personId, kind, ref) => db.prepare("SELECT 1 FROM bones WHERE person_id = ? AND kind = ? AND ref = ? AND status != 'revoked'").bind(personId, kind, ref).first();
 export async function onPrMerged(env, ctx, personId, n) {
   if (await isMaint(env.DB, personId)) return;
-  if (await award(env, personId, "pr_merged", `pr:${n}`, 30, { ctx })) await giveToy(env, ctx, personId, "tag", `pr:${n}`);
+  const paid = await award(env, personId, "pr_merged", `pr:${n}`, 30, { ctx });
+  // Paid before: by a request that was cut short, maybe before what follows
+  if (!paid) {
+    if (!(await hasBone(env.DB, personId, "pr_merged", `pr:${n}`))) return;
+    await checkRank(env, ctx, personId);
+  }
+  await giveToy(env, ctx, personId, "tag", `pr:${n}`);
 }
-export async function onShipped(env, ctx, requestId, version) {
+// The authors of a shipped request's Fixes PRs, each once for each PR: not of one that
+// merged after the request was released, which is in no release yet. n: only of that PR,
+// at any time: a person linked it again. That can be too early for a firmware item that
+// somebody released by hand before the merge
+export async function authorsShipped(env, ctx, requestId, n = null) {
+  const db = env.DB;
+  const prs = (await db.prepare("SELECT number FROM prs WHERE request_id = ?1 AND rel = 'fixes' AND state = 'merged' AND (number = ?2 OR (?2 IS NULL AND COALESCE(merged_at, 0) <= (SELECT COALESCE(step_at, 9e15) FROM requests WHERE id = ?1)))").bind(requestId, n).all()).results;
+  for (const p of prs) {
+    const a = await db.prepare("SELECT person_id FROM bones WHERE kind = 'pr_merged' AND ref = ? AND status != 'revoked'").bind(`pr:${p.number}`).first();
+    if (a && !(await isMaint(db, a.person_id))) await award(env, a.person_id, "pr_released", `pr:${p.number}`, 30, { ctx });
+  }
+}
+// again: the work was cut short in this item (src/release.js, src/github.js). A bone
+// that is there already pays nothing more, but what follows it may be missing
+export async function onShipped(env, ctx, requestId, version, { again = false } = {}) {
   const db = env.DB;
   const r = await db.prepare("SELECT id, kind, title, person_id FROM requests WHERE id = ?").bind(requestId).first();
   if (!r) return;
   if (r.person_id) {
     if (r.kind === "bug") await award(env, r.person_id, "bug_fixed", `req:${r.id}`, 20, { ctx });
-    else if (await award(env, r.person_id, "idea_shipped", `req:${r.id}`, 40, { ctx })) {
+    else if (await award(env, r.person_id, "idea_shipped", `req:${r.id}`, 40, { ctx })
+      || (again && await hasBone(db, r.person_id, "idea_shipped", `req:${r.id}`))) {
       await giveToy(env, ctx, r.person_id, "frisbee", `req:${r.id}`);
       await queueShout(env, ctx, r.person_id, "shipped", `req:${r.id}`, `'s idea **${safe(r.title)}** shipped${version ? ` in ${version}` : ""}! 40 bones and the Frisbee.`);
     }
   }
   // "Works" and "Still broken" on it are confirmed by the release
   await release(env, ctx, "verify", `req:${r.id}`);
-  // The authors of its Fixes PRs
-  const prs = (await db.prepare("SELECT number FROM prs WHERE request_id = ? AND rel = 'fixes' AND state = 'merged'").bind(requestId).all()).results;
-  for (const p of prs) {
-    const a = await db.prepare("SELECT person_id FROM bones WHERE kind = 'pr_merged' AND ref = ? AND status != 'revoked'").bind(`pr:${p.number}`).first();
-    if (a && !(await isMaint(db, a.person_id))) await award(env, a.person_id, "pr_released", `pr:${p.number}`, 30, { ctx });
-  }
+  await authorsShipped(env, ctx, requestId);
+  if (!again) return;
+  const paid = (await db.prepare(`SELECT DISTINCT person_id AS id FROM bones WHERE (kind IN ('bug_fixed', 'idea_shipped', 'verify') AND ref = ?1)
+    OR (kind = 'pr_released' AND ref IN (SELECT 'pr:' || number FROM prs WHERE request_id = ?2 AND rel = 'fixes'))`).bind(`req:${r.id}`, requestId).all()).results;
+  for (const p of paid) await checkRank(env, ctx, p.id);
 }
-// A final release: the season ends; its thanks list is kept for About and the notes
-export async function endSeason(env, ctx, version) {
-  // Once a version: a release published again does not end a second season
-  if (await env.DB.prepare("SELECT 1 FROM settings WHERE key = ?").bind(`thanks:${version}`).first()) return [];
+// A final release: the season ends, once a version: a release published again
+// does not end a second one. again: this one was cut short, and is finished
+export async function endSeason(env, ctx, version, { again = false } = {}) {
+  if (!again && await env.DB.prepare("SELECT 1 FROM settings WHERE key = ?").bind(`thanks:${version}`).first()) return [];
   const thanks = await closeSeason(env, ctx, version);
-  await env.DB.prepare("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value")
-    .bind(`thanks:${version}`, JSON.stringify(thanks.map(t => t.name))).run();
   await releaseThanks(env, ctx, version, thanks);
   return thanks;
 }

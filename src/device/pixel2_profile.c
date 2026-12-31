@@ -11,6 +11,7 @@
 #include "pixel2_gpio.h"
 #include "pixel2_levels.h"   /* PX2_BATT_EMPTY_MV */
 #include "../sidelights.h"   /* LIGHTS_ALL */
+#include "rk3326_rate.h"
 
 static const dev_button pixel2_buttons[] = {
 	{ IN_UP,     "UP",     DEV_CAP_DPAD,     DEV_ICON_NONE, 0 },
@@ -39,6 +40,30 @@ static const dev_button pixel2_buttons[] = {
  * GPU's. Both slow their part at 70 and 85 C (src/heat.h). */
 static const char *const pixel2_zones[] = { "soc-thermal", "gpu-thermal", NULL };
 
+/* The systems it records (src/recsys.h): the ones drawn in 2D by a core on
+ * the CPU, whose frames are small and which leave most of the RK3326 idle.
+ * Measured on one (2026-12-22), a game recording against the same not: the
+ * SNES, a game with its 3D chip too, and the Game Boy Advance, 60 frames a
+ * second and full speed both ways, no frame and no sound dropped in five
+ * recordings, the encoder a third of a core, 58% at most. The rest of the
+ * list draw no larger a picture at no higher a rate, and were not each
+ * measured. None whose core draws with the GPU (each frame would be read
+ * back), and none that is known to need all four cores. */
+static const char *const pixel2_rec[] = {
+	"NES", "SFC", "GB", "GBC", "GBA", "SMS", "GG", "MD", "SG1000", "PCE", "SEGACD",
+	"NEOGEO", "NEOCD", "NGP", "NGPC", "WS", "WSC", "A2600", "A5200", "A7800", "LYNX",
+	"COLECO", "MSX2", "GW", "PKMINI", "ARCADE", "TIC80", "PICO8", NULL
+};
+
+/* tools/zyvideo-bench.c on 1.1.3-quick.8, 5 Mbit/s in four slices beside sound
+ * and 6 Mbit/s of packets, ten minutes: 95 units in 100 inside 11.1 ms, none
+ * refused, 49.6 degrees at most. In one slice it is 13.9 ms, and 1280x720 at 30
+ * is 26.3 ms, so neither has a line, nor has HEVC (27.5 ms at this size) */
+static const dev_video pixel2_video[] = {
+	{ "h264", 640, 480, 60, .low_delay = true },
+	{ 0 },
+};
+
 const device_profile device_profile_pixel2 = {
 	.id = "pixel2",
 	.name = "GKD Pixel 2",
@@ -66,25 +91,42 @@ const device_profile device_profile_pixel2 = {
 	.n_buttons = (int)(sizeof pixel2_buttons / sizeof pixel2_buttons[0]),
 	.model = &td_model_pixel2,
 	.bluetooth = false,
+	.tile_switches = { .wifi = true },
 	.gpu_shaders = true,
 	.gpu_frames = true,
+	/* Celeste's title screen: 38.7 fps with Vulkan, 28.2 with OpenGL ES
+	 * (2026-12-22). TMNT: Shredder's Revenge stays out: 56.7 and 59.4 fps in
+	 * two runs, 59.4 with OpenGL ES, and about 170 MB less memory free */
+	.vulkan_ports = "Celeste.sh",
 	.coreopts = dev_coreopts_pixel2,
+	.rate30 = RK3326_RATE30,
 	.speaker_mono = true,
+	.speaker_quiet = SPEAKER_QUIET_NOT_PROVEN,
 	.rumble = true,   /* PWM0, the joypad's force feedback (diatom/port/rumble_evdev.c) */
 	.player2 = true,
 	.link_wifi = true,
 	.link_cable = true,
 	.usb_shared_port = true,
+	/* A pad plugged in gets power and is read (src/outpad.h) */
+	.usb_port = { .pads = true },
 	.card_slots = 1,          /* one card slot */
 	.screen_colors = true,
 	/* Its four side lights show every part (DESIGN.md 11.27) */
 	.side_lights = LIGHTS_ALL,
-	.wifi = DEV_WIFI_ADAPTER,
+	.usb_bluetooth = true, .wifi = DEV_WIFI_ADAPTER,
+	.video = pixel2_video,
 	.pwron = &PWRON_RK817,
 	.thermal_zones = pixel2_zones,
 	.throttle = DEV_THROTTLE_PX30(85),
 	/* 3.45 V: 50 mV over its battery's 3.40 V design minimum (pixel2_levels.h) */
 	.batt_empty_mv = PX2_BATT_EMPTY_MV,
+	.rec_systems = pixel2_rec,
+	.rec_measured = REC_GAMES,
+	/* AV1 at 1920x1080, 60 a second: 53 to 91 pictures of each 2 s dropped,
+	 * where 30 a second drops none (src/mp4d/vidtry.h) */
+	.video_big = "av1 124416000",
+	.lid = DEV_LID_NONE,    /* no lid */
+	.lid_off_s = 0,
 	.gpio = PIXEL2_GPIO,
 	.n_gpio = (int)(sizeof PIXEL2_GPIO / sizeof PIXEL2_GPIO[0]),
 	/* The port's 5 V: its rk817's OTG_SWITCH, the controller's vbus-supply (rk3326s-gkd-pixel2.dts) */

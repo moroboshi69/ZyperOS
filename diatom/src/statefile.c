@@ -70,6 +70,19 @@ uint8_t *sf_pack(uint8_t *file, size_t *len)
 	return out;
 }
 
+void sf_seal(uint8_t *file, size_t len)
+{
+	const size_t after = DIATOM_STATESUM + SF_SAVEMARK;
+	uint64_t h;
+	int i;
+
+	if (len < SF_HEADER + after || memcmp(file + len - after, DIATOM_STATESUM_MAGIC, 4) ||
+	    memcmp(file + len - SF_SAVEMARK, SF_SAVEMARK_MAGIC, 4))
+		return;
+	h = diatom_statesum_end(diatom_statesum_add(0, file, len - after), file + len - SF_SAVEMARK, len);
+	for (i = 0; i < 8; i++) file[len - after + 8 + i] = (uint8_t)(h >> (8 * i));
+}
+
 sf_error sf_unpack(const uint8_t *file, size_t len, sf_state *st)
 {
 	struct header h;
@@ -156,6 +169,7 @@ const char *sf_error_text(sf_error e)
 	case SF_TRUNCATED: return "is truncated";
 	case SF_DAMAGED:   return "is damaged";
 	case SF_NO_MEMORY: return "is more than there is memory for";
+	case SF_FOREIGN:   return "was not made on this card";
 	}
 	return "?";
 }

@@ -259,3 +259,74 @@ bool diatom_zip_load(const char *path, void **out, size_t *out_len,
 		return true;
 	}
 }
+
+/* A Beehive pack (.hive) is a zip whose entries are all stored, and its core
+ * reads it itself: the core refuses a cut-short one as it refuses a game of
+ * another system or a missing BIOS, with no reason. So a refused pack is
+ * looked at here: its directory at the end, each entry whole inside the file
+ * where the directory says it is, and its manifest by its CRC-32, which is
+ * what a copy that stopped or a card's lost blocks break first. Not the CRC
+ * of the game's own data, hundreds of megabytes to read for a game that will
+ * not start: a pack damaged there alone is not said to be. */
+bool diatom_pack_damaged(const char *path)
+{
+	enum { TAIL = 65535 + 22, MANIFEST_MAX = 1 << 20 };
+	size_t n = path ? strlen(path) : 0, got, i;
+	unsigned char *tail, h[46], lh[30];
+	uint32_t cd_off = 0, cd_n = 0, k;
+	bool found = false, whole = true;
+	long fsize;
+	FILE *f;
+
+	if (n <= 5 || strcasecmp(path + n - 5, ".hive")) return false;
+	f = fopen(path, "rb");
+	if (!f) return false;
+	tail = malloc(TAIL);
+	if (!tail || fseek(f, 0, SEEK_END) || (fsize = ftell(f)) < 0) { free(tail); fclose(f); return false; }
+	fseek(f, fsize > TAIL ? fsize - TAIL : 0, SEEK_SET);
+	got = fread(tail, 1, TAIL, f);
+	for (i = got >= 22 ? got - 22 + 1 : 0; i-- > 0; )
+		if (rd32(tail + i) == 0x06054b50) {
+			cd_n = rd16(tail + i + 10);
+			cd_off = rd32(tail + i + 16);
+			found = true;
+			break;
+		}
+	free(tail);
+	/* A zip64 pack, past 4 GB, has its directory elsewhere: not judged */
+	if (found && (cd_off == 0xffffffffu || cd_n == 0xffff)) { fclose(f); return false; }
+	whole = found && cd_n > 0;
+	for (k = 0; whole && k < cd_n; k++) {
+		uint32_t csize, lho, crc;
+		char name[16] = "";
+		uint16_t nlen;
+		long next, at;
+
+		if (k == 0 && fseek(f, (long)cd_off, SEEK_SET)) { whole = false; break; }
+		if (fread(h, 1, 46, f) != 46 || rd32(h) != 0x02014b50) { whole = false; break; }
+		crc = rd32(h + 16);
+		csize = rd32(h + 20);
+		nlen = rd16(h + 28);
+		lho = rd32(h + 42);
+		next = ftell(f) + nlen + rd16(h + 30) + rd16(h + 32);
+		if (nlen < sizeof name && fread(name, 1, nlen, f) != nlen) { whole = false; break; }
+		if (fseek(f, (long)lho, SEEK_SET) || fread(lh, 1, 30, f) != 30 || rd32(lh) != 0x04034b50) {
+			whole = false;
+			break;
+		}
+		at = (long)lho + 30 + rd16(lh + 26) + rd16(lh + 28);
+		if ((uint64_t)at + csize > cd_off) { whole = false; break; }
+		if (!strcmp(name, "manifest.json") && csize <= MANIFEST_MAX) {
+			unsigned char *m = malloc(csize ? csize : 1);
+
+			if (m)
+				whole = !fseek(f, at, SEEK_SET) && fread(m, 1, csize, f) == csize &&
+				        (uint32_t)crc32(0L, m, csize) == crc;
+			free(m);
+		}
+		if (fseek(f, next, SEEK_SET)) whole = false;
+	}
+	fclose(f);
+	if (!whole) fprintf(stderr, "diatom: %s is not whole: a damaged Beehive pack\n", path);
+	return !whole;
+}

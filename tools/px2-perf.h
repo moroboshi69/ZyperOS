@@ -38,6 +38,8 @@ static int perf_cmp_double(const void *a, const void *b)
 	return (x > y) - (x < y);
 }
 
+#define PERF_LATE_MS 25.0
+
 /* The panel's frames, from the times (microseconds) a new framebuffer was
  * first seen at a vertical blank */
 struct perf_frames {
@@ -45,6 +47,7 @@ struct perf_frames {
 	double fps;                        /* frames over the seconds watched */
 	int    times;                      /* frame times: frames - 1 */
 	double min_ms, median_ms, p95_ms, max_ms;
+	int    late;                       /* frame times over PERF_LATE_MS: what an eye sees as a hitch */
 };
 
 /* `t` holds n times in order, `seconds` how long the panel was watched.
@@ -67,6 +70,7 @@ static void perf_frame_stats(const uint64_t *t, int n, double seconds, struct pe
 	out->median_ms = perf_percentile(d, n - 1, 50.0);
 	out->p95_ms = perf_percentile(d, n - 1, 95.0);
 	out->max_ms = d[n - 2];
+	for (i = n - 2; i >= 0 && d[i] > PERF_LATE_MS; i--) out->late++;
 	free(d);
 }
 

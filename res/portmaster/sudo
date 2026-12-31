@@ -1,0 +1,50 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-only
+#
+# sudo for the ports: everything runs as root on ZyperOS, so this runs its
+# command as it is and gives back its result code.
+#
+# PortMaster's way for a system with no sudo is an empty $ESUDO
+# (control.txt), and the ports in its list follow it. Some made elsewhere
+# write ESUDO=${ESUDO:-sudo}, which takes the empty one for a missing one, or
+# plain sudo, as the system they were made on has it. Each such line then
+# ended with "not found", most of them with their errors sent to /dev/null:
+# the port ran without the clocks, priorities and swap it had asked for, and
+# its log did not say so.
+#
+# Only a port's PATH has it, at its end (launch.sh's run_port), so a system
+# with a sudo of its own keeps that one, and nothing but a port finds this.
+#
+# Taken: the options ports use, which change nothing for root to root (-E,
+# --preserve-env, -H, -n, -S, -k, -u root, -g root) and NAME=value before the
+# command. Not taken, and said: another user, as there is none, and what asks
+# for more than a command (a shell, a list, an edit). -S reads nothing here,
+# as sudo itself does when it needs no password: the input is the command's.
+no() { echo "sudo (ZyperOS): $*" >&2; exit 1; }
+root() { case $1 in root | '#0' | 0) ;; *) no "there is no user or group $1 here, only root" ;; esac; }
+
+while [ $# -gt 0 ]; do
+	case $1 in
+	--) shift; break ;;
+	--preserve-env | --preserve-env=* | --set-home | --non-interactive | --stdin | --reset-timestamp) ;;
+	--user=* | --group=*) root "${1#*=}" ;;
+	-u | -g | --user | --group)
+		[ $# -gt 1 ] || no "$1 names nobody"
+		root "$2"; shift ;;
+	-u* | -g*) root "${1#-?}" ;;
+	-*[!EHnSk-]* | --* | -) no "$1 is not known here" ;;
+	-*) ;;
+	*) break ;;
+	esac
+	shift
+done
+while :; do
+	case ${1-} in
+	[A-Za-z_]*=*)
+		case ${1%%=*} in *[!A-Za-z0-9_]*) break ;; esac
+		export "$1"; shift ;;
+	*) break ;;
+	esac
+done
+[ $# -gt 0 ] || no "no command"
+exec "$@"

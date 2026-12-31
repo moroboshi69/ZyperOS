@@ -1,0 +1,410 @@
+# Quick Settings (src/quick.c, src/quick_tiles.c, src/quick_draw.c): the
+# sheet SELECT pulls down from the top of the screen. A tile has the name of
+# its row in MENU, so most of its words are that row's and not here. The
+# date in its top line is written in each language's own order.
+
+[quick.mp4]
+note = The first tile's name while no song is there: MP4, the music player's own name, the same in every language. tight
+en = MP4
+zh-Hans = MP4
+es = MP4
+pt-BR = MP4
+fr = MP4
+de = MP4
+ja = MP4
+it = MP4
+vi = MP4
+ko = MP4
+ru = MP4
+
+[quick.record]
+note = A tile's name: A on it records the screen as a video, or stops the recording. Title Case, as a row's name; beside screenshare.row, which shares the screen. tight: half of the screen's width
+en = Record Screen
+zh-Hans = 录制屏幕
+es = Grabar pantalla
+pt-BR = Gravar tela
+fr = Enregistrer l'écran
+de = Bildschirm aufnehmen
+ja = 画面を録画
+it = Registra schermo
+vi = Quay màn hình
+ko = 화면 녹화
+ru = Запись экрана
+
+[quick.brightness]
+note = The name of the tile with the screen's brightness as a row of steps. tight
+en = Brightness
+zh-Hans = 亮度
+es = Brillo
+pt-BR = Brilho
+fr = Luminosité
+de = Helligkeit
+ja = 明るさ
+it = Luminosità
+vi = Độ sáng
+ko = 밝기
+ru = Яркость
+
+[quick.volume]
+note = The name of the tile with the sound's level as a row of steps. tight
+en = Volume
+zh-Hans = 音量
+es = Volumen
+pt-BR = Volume
+fr = Volume
+de = Lautstärke
+ja = 音量
+it = Volume
+vi = Âm lượng
+ko = 음량
+ru = Громкость
+
+[quick.game_volume]
+note = Quick Settings over a game while a song plays in MP4: how loud the game is under the song, beside Volume. 0 reads Off (menu.off_title).
+en = Game Volume
+zh-Hans = 游戏音量
+es = Volumen del juego
+pt-BR = Volume do jogo
+fr = Volume du jeu
+de = Spiellautstärke
+ja = ゲーム音量
+it = Volume di gioco
+vi = Âm lượng trò chơi
+ko = 게임 음량
+ru = Громкость игры
+
+[quick.date]
+note = The sheet's top line, beside the clock: the day of the week, the month and the day, in the language's own order and with its own marks. %1$s is the weekday (quick.day_...), %2$s the month (quick.month_...), %3$d the day's number.
+en = %1$s, %2$s %3$d
+zh-Hans = %2$s %3$d 日 %1$s
+es = %1$s, %3$d de %2$s
+pt-BR = %1$s, %3$d de %2$s
+fr = %1$s %3$d %2$s
+de = %1$s, %3$d. %2$s
+ja = %2$s%3$d日 %1$s
+it = %1$s %3$d %2$s
+vi = %1$s, %3$d %2$s
+ko = %2$s %3$d일 %1$s
+ru = %1$s, %3$d %2$s
+
+[quick.date_year]
+note = The same line with the year, where there is room: %4$d is the year.
+en = %1$s, %2$s %3$d, %4$d
+zh-Hans = %4$d 年 %2$s %3$d 日 %1$s
+es = %1$s, %3$d de %2$s de %4$d
+pt-BR = %1$s, %3$d de %2$s de %4$d
+fr = %1$s %3$d %2$s %4$d
+de = %1$s, %3$d. %2$s %4$d
+ja = %4$d年%2$s%3$d日 %1$s
+it = %1$s %3$d %2$s %4$d
+vi = %1$s, %3$d %2$s, %4$d
+ko = %4$d년 %2$s %3$d일 %1$s
+ru = %1$s, %3$d %2$s %4$d
+
+[quick.date_first]
+note = quick.date on the first day of a month, for the languages that write that day as an ordinal (1er, 1º); the others repeat quick.date. Same three arguments.
+en = %1$s, %2$s %3$d
+zh-Hans = %2$s %3$d 日 %1$s
+es = %1$s, %3$d de %2$s
+pt-BR = %1$s, %3$dº de %2$s
+fr = %1$s %3$der %2$s
+de = %1$s, %3$d. %2$s
+ja = %2$s%3$d日 %1$s
+it = %1$s %3$dº %2$s
+vi = %1$s, %3$d %2$s
+ko = %2$s %3$d일 %1$s
+ru = %1$s, %3$d %2$s
+
+[quick.date_year_first]
+note = quick.date_year on the first day of a month: the year is there or not on that day as on every other. Same four arguments.
+en = %1$s, %2$s %3$d, %4$d
+zh-Hans = %4$d 年 %2$s %3$d 日 %1$s
+es = %1$s, %3$d de %2$s de %4$d
+pt-BR = %1$s, %3$dº de %2$s de %4$d
+fr = %1$s %3$der %2$s %4$d
+de = %1$s, %3$d. %2$s %4$d
+ja = %4$d年%2$s%3$d日 %1$s
+it = %1$s %3$dº %2$s %4$d
+vi = %1$s, %3$d %2$s, %4$d
+ko = %4$d년 %2$s %3$d일 %1$s
+ru = %1$s, %3$d %2$s %4$d
+
+[quick.day_0]
+note = A day of the week in the sheet's date line (quick.date), which it starts in English. Written as the language writes it at that place in a date.
+en = Sunday
+zh-Hans = 星期日
+es = Domingo
+pt-BR = Domingo
+fr = Dimanche
+de = Sonntag
+ja = 日曜日
+it = Domenica
+vi = Chủ Nhật
+ko = 일요일
+ru = Воскресенье
+
+[quick.day_1]
+note = A day of the week in the sheet's date line (quick.date), which it starts in English. Written as the language writes it at that place in a date.
+en = Monday
+zh-Hans = 星期一
+es = Lunes
+pt-BR = Segunda-feira
+fr = Lundi
+de = Montag
+ja = 月曜日
+it = Lunedì
+vi = Thứ Hai
+ko = 월요일
+ru = Понедельник
+
+[quick.day_2]
+note = A day of the week in the sheet's date line (quick.date), which it starts in English. Written as the language writes it at that place in a date.
+en = Tuesday
+zh-Hans = 星期二
+es = Martes
+pt-BR = Terça-feira
+fr = Mardi
+de = Dienstag
+ja = 火曜日
+it = Martedì
+vi = Thứ Ba
+ko = 화요일
+ru = Вторник
+
+[quick.day_3]
+note = A day of the week in the sheet's date line (quick.date), which it starts in English. Written as the language writes it at that place in a date.
+en = Wednesday
+zh-Hans = 星期三
+es = Miércoles
+pt-BR = Quarta-feira
+fr = Mercredi
+de = Mittwoch
+ja = 水曜日
+it = Mercoledì
+vi = Thứ Tư
+ko = 수요일
+ru = Среда
+
+[quick.day_4]
+note = A day of the week in the sheet's date line (quick.date), which it starts in English. Written as the language writes it at that place in a date.
+en = Thursday
+zh-Hans = 星期四
+es = Jueves
+pt-BR = Quinta-feira
+fr = Jeudi
+de = Donnerstag
+ja = 木曜日
+it = Giovedì
+vi = Thứ Năm
+ko = 목요일
+ru = Четверг
+
+[quick.day_5]
+note = A day of the week in the sheet's date line (quick.date), which it starts in English. Written as the language writes it at that place in a date.
+en = Friday
+zh-Hans = 星期五
+es = Viernes
+pt-BR = Sexta-feira
+fr = Vendredi
+de = Freitag
+ja = 金曜日
+it = Venerdì
+vi = Thứ Sáu
+ko = 금요일
+ru = Пятница
+
+[quick.day_6]
+note = A day of the week in the sheet's date line (quick.date), which it starts in English. Written as the language writes it at that place in a date.
+en = Saturday
+zh-Hans = 星期六
+es = Sábado
+pt-BR = Sábado
+fr = Samedi
+de = Samstag
+ja = 土曜日
+it = Sabato
+vi = Thứ Bảy
+ko = 토요일
+ru = Суббота
+
+[quick.month_1]
+note = A month in the sheet's date line (quick.date), after the weekday in English. Written as the language writes it inside a date, a small first letter where the language has one there; with the number where the language counts its months (12月).
+en = January
+zh-Hans = 1 月
+es = enero
+pt-BR = janeiro
+fr = janvier
+de = Januar
+ja = 1月
+it = gennaio
+vi = tháng 1
+ko = 1월
+ru = января
+
+[quick.month_2]
+note = A month in the sheet's date line (quick.date), after the weekday in English. Written as the language writes it inside a date, a small first letter where the language has one there; with the number where the language counts its months (12月).
+en = February
+zh-Hans = 2 月
+es = febrero
+pt-BR = fevereiro
+fr = février
+de = Februar
+ja = 2月
+it = febbraio
+vi = tháng 2
+ko = 2월
+ru = февраля
+
+[quick.month_3]
+note = A month in the sheet's date line (quick.date), after the weekday in English. Written as the language writes it inside a date, a small first letter where the language has one there; with the number where the language counts its months (12月).
+en = March
+zh-Hans = 3 月
+es = marzo
+pt-BR = março
+fr = mars
+de = März
+ja = 3月
+it = marzo
+vi = tháng 3
+ko = 3월
+ru = марта
+
+[quick.month_4]
+note = A month in the sheet's date line (quick.date), after the weekday in English. Written as the language writes it inside a date, a small first letter where the language has one there; with the number where the language counts its months (12月).
+en = April
+zh-Hans = 4 月
+es = abril
+pt-BR = abril
+fr = avril
+de = April
+ja = 4月
+it = aprile
+vi = tháng 4
+ko = 4월
+ru = апреля
+
+[quick.month_5]
+note = A month in the sheet's date line (quick.date), after the weekday in English. Written as the language writes it inside a date, a small first letter where the language has one there; with the number where the language counts its months (12月).
+en = May
+zh-Hans = 5 月
+es = mayo
+pt-BR = maio
+fr = mai
+de = Mai
+ja = 5月
+it = maggio
+vi = tháng 5
+ko = 5월
+ru = мая
+
+[quick.month_6]
+note = A month in the sheet's date line (quick.date), after the weekday in English. Written as the language writes it inside a date, a small first letter where the language has one there; with the number where the language counts its months (12月).
+en = June
+zh-Hans = 6 月
+es = junio
+pt-BR = junho
+fr = juin
+de = Juni
+ja = 6月
+it = giugno
+vi = tháng 6
+ko = 6월
+ru = июня
+
+[quick.month_7]
+note = A month in the sheet's date line (quick.date), after the weekday in English. Written as the language writes it inside a date, a small first letter where the language has one there; with the number where the language counts its months (12月).
+en = July
+zh-Hans = 7 月
+es = julio
+pt-BR = julho
+fr = juillet
+de = Juli
+ja = 7月
+it = luglio
+vi = tháng 7
+ko = 7월
+ru = июля
+
+[quick.month_8]
+note = A month in the sheet's date line (quick.date), after the weekday in English. Written as the language writes it inside a date, a small first letter where the language has one there; with the number where the language counts its months (12月).
+en = August
+zh-Hans = 8 月
+es = agosto
+pt-BR = agosto
+fr = août
+de = August
+ja = 8月
+it = agosto
+vi = tháng 8
+ko = 8월
+ru = августа
+
+[quick.month_9]
+note = A month in the sheet's date line (quick.date), after the weekday in English. Written as the language writes it inside a date, a small first letter where the language has one there; with the number where the language counts its months (12月).
+en = September
+zh-Hans = 9 月
+es = septiembre
+pt-BR = setembro
+fr = septembre
+de = September
+ja = 9月
+it = settembre
+vi = tháng 9
+ko = 9월
+ru = сентября
+
+[quick.month_10]
+note = A month in the sheet's date line (quick.date), after the weekday in English. Written as the language writes it inside a date, a small first letter where the language has one there; with the number where the language counts its months (12月).
+en = October
+zh-Hans = 10 月
+es = octubre
+pt-BR = outubro
+fr = octobre
+de = Oktober
+ja = 10月
+it = ottobre
+vi = tháng 10
+ko = 10월
+ru = октября
+
+[quick.month_11]
+note = A month in the sheet's date line (quick.date), after the weekday in English. Written as the language writes it inside a date, a small first letter where the language has one there; with the number where the language counts its months (12月).
+en = November
+zh-Hans = 11 月
+es = noviembre
+pt-BR = novembro
+fr = novembre
+de = November
+ja = 11月
+it = novembre
+vi = tháng 11
+ko = 11월
+ru = ноября
+
+[quick.month_12]
+note = A month in the sheet's date line (quick.date), after the weekday in English. Written as the language writes it inside a date, a small first letter where the language has one there; with the number where the language counts its months (12月).
+en = December
+zh-Hans = 12 月
+es = diciembre
+pt-BR = dezembro
+fr = décembre
+de = Dezember
+ja = 12月
+it = dicembre
+vi = tháng 12
+ko = 12월
+ru = декабря
+
+[quick.name]
+note = The sheet's own name, where a guide, the tutorial or the home's foot names it: Quick Settings
+en = Quick Settings
+zh-Hans = 快捷设置
+es = Configuración rápida
+pt-BR = Configurações rápidas
+fr = Paramètres rapides
+de = Schnelleinstellungen
+ja = クイック設定
+it = Impostazioni rapide
+vi = Cài đặt nhanh
+ko = 빠른 설정
+ru = Быстрые настройки

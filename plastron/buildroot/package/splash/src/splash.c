@@ -106,6 +106,7 @@
 #include "zytheme.h"
 
 #define COPY_ASK   "/tmp/splash-copy"
+#define STARTER_DIR "/run/starter"
 /* The start's word that the card can't start: a TrimUI handheld's init
  * (init.d/smartpros) writes it when the card lacks its closed files */
 #define NO_START   "/tmp/zyperos-no-start"
@@ -358,6 +359,9 @@ static int copy_start(void)
 	copy.written0 = copy_written();
 	copy_sum = 0;
 	nftw(source, copy_add, 16, FTW_PHYS);
+	/* A new card's free games go with it, mounted here by zyperos.init before
+	 * it asked (its STARTER); no such folder on any other copy */
+	if (!update) nftw(STARTER_DIR, copy_add, 16, FTW_PHYS);
 	copy.total = copy_sum;
 	if (!copy.total) return -1;
 
@@ -1058,7 +1062,14 @@ static int still(const char *path)
 	}
 	fclose(f);
 	if (drmModeSetCrtc(fd, crtc, b.fb, 0, 0, &conn->connector_id, 1, &mode)) return 1;
-	drmDropMaster(fd);
+	if (drmDropMaster(fd)) return 1;
+	/* launch.sh must not count any of our card opens as the port's.
+	 * On failure exit closes the pipe instead, also before the start. */
+	const char *ready = getenv("SPLASH_READY_FD");
+	if (ready && !strcmp(ready, "3")) {
+		if (write(3, "ready\n", 6) != 6) return 1;
+		close(3);
+	}
 	log_to_kernel("splash: holding a port's loading screen\n");
 	/* After a minute, the same screen saying how to leave, when launch.sh
 	 * gave one (see the top of the file): read whole first, so a short file

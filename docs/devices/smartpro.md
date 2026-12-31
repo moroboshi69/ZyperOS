@@ -19,6 +19,10 @@ more updates this list.
 
 - Wi-Fi of its own, its own hotspot for File Transfer, and Bluetooth
   headphones for game sound.
+- A tuning for its two speakers, `res/speaker/smartpro.tune`, which MENU >
+  Sound > Improved Speaker turns off and on
+  ([speaker tuning](../speaker-tuning.md)). Made by ear on a unit on 1.1.2,
+  not measured with a microphone.
 - Its 1280x720 panel, mounted turned, filled in 16:9; both sticks reach games,
   and **Sticks** calibrates them (below).
   The kernel turns each page of fb0 onto the panel with the G2D, which probes
@@ -57,21 +61,35 @@ more updates this list.
   takes its words green first, red and green traded from the rings', which
   its device tree's `led_grb` tells the kernel), and the low-battery cutoff
   at 3400 mV.
+- The battery's temperature, in `axp2202-battery`'s `temp`, and the limits it
+  charges by, as on the Brick and the Brick Pro (kernel patch 0086, `make
+  check-battery-temp`): TrimUI's tree names them, 0 to 50 C with half the
+  current under 16 C, and the PMIC keeps them with the handheld off too.
 - NES Player 2 and the Link Cable over Wi-Fi. No Link Cable over a cable:
   the Brick's kernel has the USB host, but its AXP2202's Type-C logic is off
   (`pmu_usb_typec_used` 0 in TrimUI's tree), so usbrole never makes its port
   a host.
 - The charging screen when a charger goes in while it is off
   (`CONFIG_TRIMUI_CHARGER_STARTS` in its U-Boot).
+- What it asks of the cable, as TrimUI's kernel does it with the Type-C logic
+  off (kernel patch 0018): 500 mA at each plug-in and at the start, and the
+  tree's `pmu_usbad_cur`, 2500 mA, 5 s after a plug-in and 20 s after a
+  start, unless a computer reset the bus in between. Ours alone: the second
+  step waits for a battery whose temperature is known, its readings steady
+  and between the limits it charges by. The kernel's log says which: `usb
+  input: no computer on the cable, 2500 mA`, or why `500 mA stay`.
 - A computer sees "TrimUI Smart Pro" on the USB cable, and Developer Mode
   reads `.userdata/smartpro/developer`.
 - The release checks its image has dropbear and dropbearkey (`IMAGE_NEEDS`
   in `smartpro.flavor`), which USB File Transfer and Developer Mode run.
-- Not yet seen on a unit: which way the FN switch is on (taken as the
-  Brick's: the way that reads 1), where each group of LEDs starts in the stick rings
-  and which way it runs (one line in the gauge file), its own hotspot for
-  File Transfer and Player 2 (AP mode), the Charge Limit and the charging
-  screen.
+- Its own network (AP mode): a player's Smart Pro hosted the Link Cable on
+  it, and an R36S joined it (1.1.1-rc.11, 2026-12-09).
+- The FN switch: each of its jobs held and let go as the switch moved, on a
+  player's unit (2026-12-14). Which side is on is taken as the Brick's: the way
+  that reads 1.
+- Not yet seen on a unit: where each group of LEDs starts in the stick rings
+  and which way it runs (one line in the gauge file), the Charge Limit, the
+  charging screen, and a whole charge with a charger's 2500 mA.
 
 ## The sticks
 
@@ -187,6 +205,15 @@ it (`arch/arm/mach-sunxi/dram_sun50i_a133_dxrec.h` in the patch, which
    it back. A sector that is neither empty nor a record is never written. A
    partial scan is never saved, so the next start scans again.
 
+The card driver allocates its state, and SPL has no memory for that at this
+point: with `SPL_STACK_R` and `SPL_SYS_MALLOC_SIMPLE`, `spl_init()` leaves the
+early pool's size (`gd->malloc_limit`) at 0 until SPL moves its stack into
+DRAM, after all of the above. `dxrec_card()` gives the pool the 8 KiB SPL
+keeps for it in SRAM. The boot loaders up to 1.1.3-rc.1's did not: the card
+was never found, no record was ever read or saved, and every start scanned
+(their packs say 2.37 to 2.49 s before the kernel). Those need ZyperOS
+Installer's Update to change, as System Update does not write the boot loader.
+
 So a new card, a card written again, a new boot loader, or a card moved to
 another Smart Pro scans once, on its first start.
 
@@ -263,6 +290,12 @@ carries:
 ```
 dram: 792 MHz, dram_tpr11 0x211b151e, dram_tpr12 0x14141312
 ```
+
+After ZyperOS's first frame the script adds what the boot loader did, for the
+same pack: `dram record: this boot loader's, in use` (the saved delays, or the
+start that scanned and saved them), `none, this start scanned`, or whose
+record is there and not in use; and U-Boot's own times, `uboot board_init_f`
+first, which is where SPL ended, with or without a scan.
 
 ## What two units showed
 

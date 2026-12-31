@@ -16,7 +16,7 @@ export function privacyPage() {
 <li>${tr("Your name on the board, which everyone sees.")}</li>
 <li>${tr("How you sign in: your Discord, GitHub, Google or Apple account id, and the email address Google or GitHub gives (Apple gives none). Nobody else sees these.")}</li>
 <li>${tr("Your email address, to send you a sign-in link and, if you want them, messages about what you follow.")} ${tr("Resend sends those messages.")}</li>
-<li>${tr("What you post: requests, comments, pictures, votes and follows. Cloudflare Workers AI reads the text of requests and comments to find similar ones and to show text in other languages in English; your words as written stay beside the English.")} ${tr("Claude (Anthropic's API) reads a new request's title, text and fields once, as ZyperBot, for a first review; never your logs, pictures, videos or account.")}</li>
+<li>${tr("What you post: requests, comments, pictures, votes and follows. Cloudflare Workers AI reads the text of requests and comments to find similar ones and to show text in other languages in English; your words as written stay beside the English.")} ${tr("Claude (Anthropic's API) reads a new request's title, text and fields once, as ZyperBot, for a first review; never your logs, pictures, videos or account.")} ${tr("It also reads the answers and notes of a test report that its logs do not prove, with the handheld, how long the tests took, and how many of your other reports counted or were turned down; never your logs or your name.")}</li>
 <li>${tr("Your test reports and their logs, and the bones you earn.")}</li>
 <li>${tr("When your Discord and GitHub accounts were made, and when you joined our Discord, so new accounts wait before their votes count.")}</li>
 <li>${tr("If you leave a tip: the amount, the day, Stripe's number for the payment, and when your browser first opened the thank-you page. Stripe keeps the payment itself; your email and card never reach us.")} ${tr("Your name and words only if you choose to show them. As Anonymous, only the amount and the day show. A private tip shows nowhere: it only counts in the number of tips.")}</li>
@@ -24,6 +24,7 @@ export function privacyPage() {
 <li>${tr("A cookie that keeps you signed in for 90 days.")}</li>
 <li>${tr("When you are signed in, a cookie with the name of your browser's time zone, for example Europe/Rome, so the days on a page are yours. It is not kept with your account.")}</li>
 </ul>
+<p>${tr("On zyperos.com, a video loads from YouTube only when you press it. YouTube then sees your visit.")}</p>
 <h2>${tr("Messages")}</h2>
 <p>${tr("You get a message when something you follow moves. Turn them off on {page}.", { page: html`<a href="/board/me">${tr("your page")}</a>` })}</p>
 <h2>${tr("Deleting your account")}</h2>

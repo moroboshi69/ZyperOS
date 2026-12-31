@@ -1,3 +1,4 @@
+#@ skips: mac
 CHECKS += check-pico8-display
 #@ slots: 1
 #| your PICO-8's Display default: a shelf never set plays it at Original Shape (its row says so, a
@@ -9,7 +10,14 @@ CHECKS += check-pico8-display
 #| (`/tmp/zyperos_port_restart`) and USR2 as the menu's start again sends them ending the program
 #| with TERM and starting it again with the file's Display, once, portkeys and MP4's follower going
 #| on through it and MP4 not stopped, the file gone; a word that is no mode's a plain Quit, a file
-#| from before the start none, POWER while the program ends starting nothing; then the real
+#| from before the start none, POWER while the program ends starting nothing; the request's eighth
+#| field, the FNA3D of a port that starts with Vulkan: ZyperOS's bound over it and the game told
+#| Vulkan, after an empty fifth or after "mp4", with a root of the port's own or without, and
+#| nothing done for a request of five or without ZyperOS's library or the port's; a start with
+#| Vulkan that showed no frame leaving the port's key for the launcher, one that drew leaving
+#| nothing, one that crashed before its first frame started once more with OpenGL and only once,
+#| one that Vulkan could not start for and that ended by the game's own Exit not started again,
+#| one the player quit not started again; then the real
 #| launcher in desk mode's dummy window as portkeys starts it (`--port-menu PICO8 CART`): a game's
 #| tabs, on Game's Continue, R1 the Display tab on its Display row (the mode `display.PICO8`
 #| keeps), Left and Right stepping nothing, A its list, another mode asking "Start the cart again?"

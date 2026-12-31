@@ -17,6 +17,8 @@
 #include "usbpeer.h"        /* plat_usb_peer, plat_usb_power */
 #include "uisound.h"
 #include "wifi.h"
+#include "textadd.h"
+#include "wifinow.h"
 
 #include <dirent.h>
 #include <stdlib.h>
@@ -24,7 +26,7 @@
 
 #define NW_URL       "https://zyperos.com/"
 #define NW_TIMEOUT_S 8
-#define NW_WIFI_MS   2000
+#define NW_ROUTE_MS  2000
 #define NW_ROWS      12
 
 static struct {
@@ -36,7 +38,7 @@ static struct {
 	char     gw[64], dns[96];      /* the default route's gateway, the name servers */
 	wifi_state ws;
 	bool     way_out;
-	unsigned read_at, wifi_at, route_at;
+	unsigned read_at, route_at;
 	dt_row   rows[NW_ROWS];
 	char     v[NW_ROWS][96];
 	int      nrows, sel, top;
@@ -242,7 +244,7 @@ static void dns_of(char *out, size_t n)
 		char ns[64];
 
 		if (sscanf(line, " nameserver %63s", ns) != 1 || at + strlen(ns) + 3 >= n) continue;
-		at += (size_t)snprintf(out + at, n - at, "%s%s", at ? ", " : "", ns);
+		text_addf(out, n, &at, "%s%s", at ? ", " : "", ns);
 	}
 }
 
@@ -276,15 +278,16 @@ static void read_all(unsigned now)
 	/* what the port is doing: a host and what is in it, or a gadget and its
 	 * far end (dt_usb_port); the gadget controller's own word under it */
 	dt_usb_port(g_nw.port, sizeof g_nw.port, g_nw.peer);
-	if (plat_has_wifi() && (!g_nw.wifi_at || now - g_nw.wifi_at >= NW_WIFI_MS)) {
-		char poll[256];
+	if (plat_has_wifi()) {
+		const wifi_held *w = wifi_look();
 
-		g_nw.ws = wifi_status(g_nw.ssid, sizeof g_nw.ssid, g_nw.ip, sizeof g_nw.ip);
+		g_nw.ws = w->state;
+		snprintf(g_nw.ssid, sizeof g_nw.ssid, "%s", w->ssid);
+		snprintf(g_nw.ip, sizeof g_nw.ip, "%s", w->ip);
 		g_nw.signal[0] = '\0';
-		if (g_nw.ws == WIFI_CONNECTED && wifi_signal_poll(poll, sizeof poll)) signal_words(poll, g_nw.signal, sizeof g_nw.signal);
-		g_nw.wifi_at = now ? now : 1;
+		if (w->state == WIFI_CONNECTED && w->signal[0]) signal_words(w->signal, g_nw.signal, sizeof g_nw.signal);
 	}
-	if (!g_nw.route_at || now - g_nw.route_at >= NW_WIFI_MS) {
+	if (!g_nw.route_at || now - g_nw.route_at >= NW_ROUTE_MS) {
 		gateway_of(g_nw.gw, sizeof g_nw.gw);
 		dns_of(g_nw.dns, sizeof g_nw.dns);
 		g_nw.route_at = now ? now : 1;
@@ -298,7 +301,7 @@ static void read_all(unsigned now)
 	if (g_nw.gadget[0] && g_nw.computer) ROW("Gadget State", "%s", g_nw.gadget);
 	ROW("Cable Address", "%s", g_nw.cable[0] ? g_nw.cable : "Not Connected");
 	if (g_nw.peer[0]) ROW("Computer", "%s", g_nw.peer);
-	ROW("zyperos.local", "%s", mdns_ready() ? (mdns_name()[0] ? mdns_name() : "Answers") : "Not Answering");
+	ROW("zyperos.local", "%s", !mdns_ready() ? "Not Answering" : mdns_own() ? mdns_own() : mdns_name() ? mdns_name() : "Answers");
 	ROW("SSH", "%s", sshlink_on() ? "Listening" : "Off");
 	if (sshlink_on()) ROW("SSH Sessions", "%d", sshlink_sessions());
 	ROW("Gateway", "%s", g_nw.gw[0] ? g_nw.gw : "None");
@@ -376,7 +379,6 @@ static void body(app *a, const SDL_Rect *r)
 static void enter(void)
 {
 	g_nw.sel = g_nw.top = 0;
-	g_nw.wifi_at = 0;
 	g_nw.route_at = 0;
 	read_all(plat_now_ms());
 	g_nw.read_at = plat_now_ms();
@@ -456,4 +458,5 @@ static bool shot(app *a, const char *what)
 const dt_page_ops devtools_network_ops = {
 	.enter = enter, .leave = leave, .keys = keys, .back = back, .body = body, .snap = snap,
 	.line = line, .tick = tick, .wants_run = no_run, .run = NULL, .shot = shot,
+	.secret = true,
 };

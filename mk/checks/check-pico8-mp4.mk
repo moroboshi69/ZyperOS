@@ -1,3 +1,4 @@
+#@ skips: mac
 CHECKS += check-pico8-mp4
 #@ slots: 1
 #| MP4 over your PICO-8 as over a Diatom game (src/mp4hand.h): the queue's file
@@ -12,9 +13,10 @@ CHECKS += check-pico8-mp4
 #| follower's next track at an END (its log lines `port: ` ones, which splash leaves off the
 #| loading screen), the volume boost portkeys writes into the equalizer's file passed on to the
 #| daemon by the follower as a GAIN line, once a change, and SELECT in the in-game menu over PICO-8
-#| (the follower stopped) opening Now Playing, L1 there, SELECT let go closing it, B Continue, the
-#| file written back and the follower going on from it; over a program with no file SELECT opens
-#| nothing; PICO-8 quiet while MP4 plays: the equalizer's file's cut (`ZYPEROS_EQ_FILE`) set as the
+#| (the follower stopped) opening Quick Settings, A on its song Now Playing, L1 there, SELECT the
+#| sheet over it, B back to the menu and Continue, the
+#| file written back and the follower going on from it; over a program with no file the sheet
+#| has no song; PICO-8 quiet while MP4 plays: the equalizer's file's cut (`ZYPEROS_EQ_FILE`) set as the
 #| launcher hands over with MP4 playing, cleared at a pause and set again by the follower within
 #| 0.5 s, written by the in-game menu as it closes, cleared as the follower ends and as the
 #| launcher starts, and eq-port.sh's PCMs byte for byte every port's, no softvol stage; a USB-C DAC

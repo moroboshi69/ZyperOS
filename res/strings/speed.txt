@@ -1,0 +1,720 @@
+# Rewind and Speed (src/hotkeys_screen.c): MENU > System > Rewind and Speed and
+# a game's Controls tab > Rewind and Speed, under Hotkeys. Rewind, fast forward
+# and slow motion, for every game, a system or one game. A row's name is in
+# Title Case where English writes one, as every menu row; the note is one line
+# under the list, for the row the cursor is on. SELECT, L2 and R2 are buttons,
+# never translated.
+
+[speed.page]
+note = The page's name, a row of MENU > System and of a game's Controls tab and the page's heading. Little room in the Controls tab. Title Case where English writes one.
+en = Rewind and Speed
+zh-Hans = 倒带与速度
+es = Rebobinar y velocidad
+pt-BR = Retroceder e velocidade
+fr = Rembobinage et vitesse
+de = Rückspulen und Tempo
+ja = 巻き戻しと速度
+it = Riavvolgi e velocità
+vi = Tua lại và tốc độ
+ko = 되감기 및 속도
+ru = Перемотка и скорость
+
+[speed.rewind]
+note = A row: whether a game can be rewound. Its value is slots.auto (by the system), menu.on_title or menu.off_title, or speed.not_here. As hotkeys.rewind, as a noun where the language writes a switch so.
+en = Rewind
+zh-Hans = 倒带
+es = Rebobinar
+pt-BR = Retroceder
+fr = Rembobinage
+de = Zurückspulen
+ja = 巻き戻し
+it = Riavvolgi
+vi = Tua lại
+ko = 되감기
+ru = Перемотка назад
+
+[speed.not_here]
+note = The value of speed.rewind for a system whose games cannot be rewound (Nintendo 64, Dreamcast, PSP). Tight.
+en = Not Available
+zh-Hans = 不可用
+es = No disponible
+pt-BR = Indisponível
+fr = Indisponible
+de = Nicht verfügbar
+ja = 利用不可
+it = Non disponibile
+vi = Không có
+ko = 사용 불가
+ru = Недоступно
+
+[speed.length]
+note = A row: how far back a game can be rewound. Its value is speed.seconds.
+en = Rewind Length
+zh-Hans = 倒带时长
+es = Tiempo atrás
+pt-BR = Tempo de retrocesso
+fr = Durée de retour
+de = Rückspuldauer
+ja = 巻き戻しの長さ
+it = Durata riavvolgi
+vi = Độ dài tua lại
+ko = 되감기 길이
+ru = Длина перемотки
+
+[speed.seconds]
+note = A value of speed.length: %d is 10, 30 or 60.
+en = %d Seconds
+zh-Hans = %d 秒
+es = %d segundos
+pt-BR = %d segundos
+fr = %d secondes
+de = %d Sekunden
+ja = %d 秒
+it = %d secondi
+vi = %d giây
+ko = %d초
+ru = %d секунд
+
+[speed.slow]
+note = A row: slow motion's speed. Its value is 3/4x, 1/2x or 1/4x.
+en = Slow Motion Speed
+zh-Hans = 慢动作速度
+es = Velocidad de cámara lenta
+pt-BR = Velocidade da câmera lenta
+fr = Vitesse du ralenti
+de = Zeitlupentempo
+ja = スロー再生の速度
+it = Velocità rallentatore
+vi = Tốc độ quay chậm
+ko = 슬로 모션 속도
+ru = Скорость замедления
+
+[speed.sound]
+note = A row: the game's sound while it is rewound, fast or slow. Its value is menu.off_title or hotkeys.ff_follow. The same word as MENU's Sound tab.
+en = Sound
+zh-Hans = 声音
+es = Sonido
+pt-BR = Som
+fr = Son
+de = Ton
+ja = サウンド
+it = Audio
+vi = Âm thanh
+ko = 소리
+ru = Звук
+
+[speed.vhs]
+note = A switch: the picture and the sound get a video tape's faults, and REW, FF and SLOW are written as a video recorder writes them. VHS is not translated.
+en = VHS Effect
+zh-Hans = VHS 效果
+es = Efecto VHS
+pt-BR = Efeito VHS
+fr = Effet VHS
+de = VHS-Effekt
+ja = VHS エフェクト
+it = Effetto VHS
+vi = Hiệu ứng VHS
+ko = VHS 효과
+ru = Эффект VHS
+
+[speed.alone]
+note = A switch: L2 rewinds and R2 fast forwards with no SELECT held, in the games that do not use them. Title Case where English writes one.
+en = L2 and R2 Alone
+zh-Hans = 单独使用 L2 和 R2
+es = L2 y R2 solos
+pt-BR = Só L2 e R2
+fr = L2 et R2 seuls
+de = Nur L2 und R2
+ja = L2 と R2 だけで操作
+it = Solo L2 e R2
+vi = Chỉ L2 và R2
+ko = L2·R2만으로 조작
+ru = Только L2 и R2
+
+[speed.rewind_note]
+note = The line under the list on speed.rewind where it is On or Off.
+en = Goes back in the game.
+zh-Hans = 在游戏中往回倒。
+es = Vuelve atrás en el juego.
+pt-BR = Volta atrás no jogo.
+fr = Revient en arrière dans le jeu.
+de = Geht im Spiel zurück.
+ja = ゲームの場面を戻します。
+it = Torna indietro nel gioco.
+vi = Quay ngược lại trò chơi.
+ko = 게임을 뒤로 되돌립니다.
+ru = Возвращает игру назад.
+
+[speed.rewind_auto_note]
+note = The line under the list on speed.rewind where it is slots.auto, which is on for the simpler systems (NES, SNES, Game Boy) and off for the heavier ones (PlayStation, arcade games).
+en = Auto: on for simpler systems.
+zh-Hans = 自动：较简单的系统开启。
+es = Auto: sí en sistemas sencillos.
+pt-BR = Auto: sim em sistemas simples.
+fr = Auto : systèmes simples.
+de = Auto: an bei einfachen Systemen.
+ja = 自動：軽いシステムでオン。
+it = Auto: sui sistemi più semplici.
+vi = Tự động: hệ máy đơn giản.
+ko = 자동: 가벼운 시스템만 켜짐
+ru = Авто: для простых систем.
+
+[speed.rewind_heavy_note]
+note = The line under the list on speed.rewind for a system it is off for from the start (PlayStation, arcade games).
+en = Games may stutter with it on.
+zh-Hans = 开启后游戏可能会卡顿。
+es = El juego puede dar tirones.
+pt-BR = O jogo pode engasgar.
+fr = Le jeu peut saccader.
+de = Spiele können damit ruckeln.
+ja = オンだとカクつくことがあります。
+it = Il gioco può andare a scatti.
+vi = Trò chơi có thể bị giật.
+ko = 켜면 끊길 수 있습니다.
+ru = Игра может подтормаживать.
+
+[speed.length_note]
+note = The line under the list on speed.length.
+en = How far back a game can go.
+zh-Hans = 最多可以倒回多久。
+es = Hasta dónde puede volver.
+pt-BR = Até onde o jogo pode voltar.
+fr = Jusqu'où le jeu peut revenir.
+de = Wie weit es zurückgeht.
+ja = どこまで戻れるか。
+it = Fin dove può tornare.
+vi = Tua lại được bao xa.
+ko = 얼마나 되돌릴 수 있는지
+ru = Насколько назад можно уйти.
+
+[speed.slow_note]
+note = The line under the list on speed.slow. Rewind is hotkeys.rewind, the hotkey.
+en = Tap Rewind to turn it on.
+zh-Hans = 轻按倒带键开启。
+es = Toca Rebobinar para activarla.
+pt-BR = Toque em Retroceder para ligar.
+fr = Appuyer sur Rembobiner.
+de = Zurückspulen kurz antippen.
+ja = 巻き戻しを短く押すとオン。
+it = Tocca Riavvolgi per attivarlo.
+vi = Nhấn Tua lại để bật.
+ko = 되감기를 짧게 눌러 켭니다.
+ru = Нажмите «Перемотка назад».
+
+[speed.sound_note]
+note = The line under the list on speed.sound.
+en = At any speed but normal.
+zh-Hans = 用于正常速度以外的所有速度。
+es = A velocidad no normal.
+pt-BR = Fora da velocidade normal.
+fr = Hors vitesse normale.
+de = Bei jedem anderen Tempo.
+ja = 通常速度以外のときの音。
+it = A velocità non normale.
+vi = Khi không ở tốc độ thường.
+ko = 보통 속도가 아닐 때의 소리
+ru = Кроме обычной скорости.
+
+[speed.vhs_note]
+note = The line under the list on speed.vhs.
+en = Looks like a video tape.
+zh-Hans = 画面像录像带一样。
+es = Se ve como una cinta VHS.
+pt-BR = Parece uma fita VHS.
+fr = L'image d'une cassette VHS.
+de = Sieht aus wie eine VHS-Kassette.
+ja = ビデオテープのような画面。
+it = Sembra una videocassetta.
+vi = Trông như băng video.
+ko = 비디오테이프 같은 화면
+ru = Как на видеокассете.
+
+[speed.alone_note]
+note = The line under the list on speed.alone. SELECT is the button.
+en = Without holding SELECT.
+zh-Hans = 无需按住 SELECT。
+es = Sin mantener SELECT.
+pt-BR = Sem segurar SELECT.
+fr = Sans maintenir SELECT.
+de = Ohne SELECT zu halten.
+ja = SELECTを押さずに使えます。
+it = Senza tenere SELECT.
+vi = Không cần giữ SELECT.
+ko = SELECT 없이 사용합니다.
+ru = Без удержания SELECT.
+
+[speed.last]
+note = A row: as a game goes on from its save, its last seconds are played first as a tape, as a TV series begins. Title Case where English writes one.
+en = Last Time On...
+zh-Hans = 前情回顾
+es = Anteriormente...
+pt-BR = Anteriormente...
+fr = Précédemment...
+de = Rückblick
+ja = 前回のあらすじ
+it = Riassunto
+vi = Lần trước...
+ko = 지난 이야기
+ru = В прошлый раз...
+
+[speed.last_day]
+note = A value of speed.last: only where the save is a day old or more.
+en = After a Day
+zh-Hans = 一天后
+es = Tras un día
+pt-BR = Após um dia
+fr = Après un jour
+de = Nach einem Tag
+ja = 1日後から
+it = Dopo un giorno
+vi = Sau một ngày
+ko = 하루 뒤
+ru = Через день
+
+[speed.last_always]
+note = A value of speed.last: every time.
+en = Always
+zh-Hans = 始终
+es = Siempre
+pt-BR = Sempre
+fr = Toujours
+de = Immer
+ja = いつも
+it = Sempre
+vi = Luôn luôn
+ko = 항상
+ru = Всегда
+
+[speed.saves]
+note = A row: a save keeps its last 10 seconds of rewind in a file beside it. Title Case where English writes one.
+en = Rewind Saves
+zh-Hans = 保存倒带
+es = Guardar rebobinado
+pt-BR = Salvar rebobinagem
+fr = Garder le rembobinage
+de = Rückspulen sichern
+ja = 巻き戻しを保存
+it = Salva riavvolgimento
+vi = Lưu tua lại
+ko = 되감기 저장
+ru = Сохранять перемотку
+
+[speed.last_note]
+note = The line under the list on speed.last.
+en = Plays your last 10 seconds.
+zh-Hans = 播放最后 10 秒。
+es = Muestra tus últimos 10 s.
+pt-BR = Mostra seus últimos 10 s.
+fr = Rejoue vos 10 dernières s.
+de = Zeigt die letzten 10 s.
+ja = 最後の10秒を再生。
+it = Mostra gli ultimi 10 s.
+vi = Phát lại 10 giây cuối.
+ko = 마지막 10초를 보여 줍니다.
+ru = Показывает последние 10 с.
+
+[speed.saves_note]
+note = The line under the list on speed.saves, for a system whose files are small.
+en = Up to 0.3 MB a save. It adds up.
+zh-Hans = 每个存档最多 0.3 MB。
+es = Hasta 0,3 MB por guardado.
+pt-BR = Até 0,3 MB por save.
+fr = Jusqu'à 0,3 Mo par sauvegarde.
+de = Bis zu 0,3 MB je Spielstand.
+ja = セーブ1つにつき最大 0.3 MB。
+it = Fino a 0,3 MB a salvataggio.
+vi = Tối đa 0,3 MB mỗi bản lưu.
+ko = 저장당 최대 0.3 MB
+ru = До 0,3 МБ на сохранение.
+
+[speed.saves_big_note]
+note = The line under the list on speed.saves, for a system whose files are big.
+en = About 2 MB a save. It adds up.
+zh-Hans = 每个存档约 2 MB。
+es = Unos 2 MB por guardado.
+pt-BR = Cerca de 2 MB por save.
+fr = Environ 2 Mo par sauvegarde.
+de = Etwa 2 MB je Spielstand.
+ja = セーブ1つにつき約 2 MB。
+it = Circa 2 MB a salvataggio.
+vi = Khoảng 2 MB mỗi bản lưu.
+ko = 저장당 약 2 MB
+ru = Около 2 МБ на сохранение.
+
+[speed.guide]
+note = A row, and the page it opens: every button of rewind and fast forward. Title Case where English writes one.
+en = Button Guide
+zh-Hans = 按键说明
+es = Guía de botones
+pt-BR = Guia de botões
+fr = Guide des boutons
+de = Tastenübersicht
+ja = ボタン一覧
+it = Guida ai pulsanti
+vi = Hướng dẫn nút
+ko = 버튼 안내
+ru = Кнопки
+
+[speed.guide_note]
+note = The line under the list on speed.guide.
+en = Every rewind and speed button.
+zh-Hans = 所有倒带和速度按键。
+es = Botones de rebobinado y velocidad.
+pt-BR = Botões de rebobinar e velocidade.
+fr = Rembobinage et vitesse.
+de = Alle Tasten dafür.
+ja = 巻き戻しと速度のボタン。
+it = Riavvolgimento e velocità.
+vi = Các nút tua và tốc độ.
+ko = 되감기와 속도 버튼
+ru = Все кнопки перемотки.
+
+[speed.g_rewind]
+note = Button Guide: the row for going back.
+en = Rewind
+zh-Hans = 倒带
+es = Rebobinar
+pt-BR = Rebobinar
+fr = Rembobiner
+de = Zurückspulen
+ja = 巻き戻し
+it = Riavvolgi
+vi = Tua lại
+ko = 되감기
+ru = Перемотка назад
+
+[speed.g_slow]
+note = Button Guide: the row for slow motion.
+en = Slow Motion
+zh-Hans = 慢动作
+es = Cámara lenta
+pt-BR = Câmera lenta
+fr = Ralenti
+de = Zeitlupe
+ja = スロー
+it = Rallentatore
+vi = Quay chậm
+ko = 슬로 모션
+ru = Замедление
+
+[speed.g_ff]
+note = Button Guide: fast forward for as long as it is held.
+en = Fast Forward
+zh-Hans = 快进
+es = Avance rápido
+pt-BR = Avanço rápido
+fr = Avance rapide
+de = Vorspulen
+ja = 早送り
+it = Avanti veloce
+vi = Tua nhanh
+ko = 빨리 감기
+ru = Перемотка вперед
+
+[speed.g_ff_on]
+note = Button Guide: fast forward that stays on with nothing held.
+en = Fast Forward, Hands Off
+zh-Hans = 保持快进
+es = Avance rápido fijo
+pt-BR = Avanço rápido fixo
+fr = Avance rapide continue
+de = Dauerhaft vorspulen
+ja = 早送りを続ける
+it = Avanti veloce fisso
+vi = Giữ tua nhanh
+ko = 빨리 감기 유지
+ru = Вперед без удержания
+
+[speed.g_while]
+note = Button Guide: over the rows for the buttons pressed with rewind held.
+en = While you hold Rewind
+zh-Hans = 按住倒带时
+es = Mientras rebobinas
+pt-BR = Enquanto rebobina
+fr = En rembobinant
+de = Beim Zurückspulen
+ja = 巻き戻し中
+it = Mentre riavvolgi
+vi = Khi đang giữ tua lại
+ko = 되감기를 누른 채로
+ru = Удерживая перемотку
+
+[speed.g_forward]
+note = Button Guide: forward again along the tape.
+en = Go Forward Again
+zh-Hans = 再往前
+es = Volver adelante
+pt-BR = Avançar de novo
+fr = Revenir en avant
+de = Wieder vor
+ja = 先へ戻る
+it = Torna avanti
+vi = Tiến lại
+ko = 다시 앞으로
+ru = Снова вперед
+
+[speed.g_picture]
+note = Button Guide: one picture back or ahead.
+en = One Frame at a Time
+zh-Hans = 逐帧
+es = Fotograma a fotograma
+pt-BR = Quadro a quadro
+fr = Image par image
+de = Bild für Bild
+ja = コマ送り
+it = Un fotogramma alla volta
+vi = Từng khung hình
+ko = 한 프레임씩
+ru = По кадру
+
+[speed.g_mark]
+note = Button Guide: a mark to practice from.
+en = Set a Mark
+zh-Hans = 设置标记
+es = Poner una marca
+pt-BR = Pôr uma marca
+fr = Poser un repère
+de = Marke setzen
+ja = 目印を付ける
+it = Metti un segno
+vi = Đặt dấu
+ko = 표시하기
+ru = Поставить метку
+
+[speed.g_retry]
+note = Button Guide: back to the mark for another try.
+en = Retry From the Mark
+zh-Hans = 从标记重试
+es = Reintentar desde la marca
+pt-BR = Tentar da marca
+fr = Réessayer au repère
+de = Ab Marke neu versuchen
+ja = 目印からやり直す
+it = Riprova dal segno
+vi = Thử lại từ dấu
+ko = 표시부터 다시
+ru = Снова от метки
+
+[speed.g_jump]
+note = Button Guide: to the save, load, reset or mark before or after.
+en = Jump to a Save or Mark
+zh-Hans = 跳到存档或标记
+es = Ir a un guardado o marca
+pt-BR = Ir a um save ou marca
+fr = Aller à une sauvegarde
+de = Zu Stand oder Marke
+ja = セーブや目印へ
+it = Vai a salvataggio o segno
+vi = Đến bản lưu hoặc dấu
+ko = 저장이나 표시로
+ru = К сохранению или метке
+
+[speed.g_undo]
+note = Button Guide: the rewind taken back.
+en = Undo the Rewind
+zh-Hans = 撤销倒带
+es = Deshacer
+pt-BR = Desfazer
+fr = Annuler
+de = Rückgängig
+ja = 取り消す
+it = Annulla
+vi = Hoàn tác
+ko = 되감기 취소
+ru = Отменить перемотку
+
+[speed.g_video]
+note = Button Guide: the tape as a video.
+en = Save as a Video
+zh-Hans = 保存为视频
+es = Guardar como video
+pt-BR = Salvar como vídeo
+fr = Enregistrer en vidéo
+de = Als Video sichern
+ja = 動画で保存
+it = Salva come video
+vi = Lưu thành video
+ko = 영상으로 저장
+ru = Сохранить видео
+
+[speed.g_cut]
+note = Button Guide: a loaded save or a reset taken back, by rewinding past it.
+en = Undo a Load or Reset
+zh-Hans = 撤销读档或重置
+es = Deshacer carga
+pt-BR = Desfazer load ou reset
+fr = Annuler chargement
+de = Laden rückgängig
+ja = ロードを取り消す
+it = Annulla caricamento
+vi = Hoàn tác tải
+ko = 불러오기 취소
+ru = Отменить загрузку
+
+[speed.g_rewind_note]
+note = The line under speed.g_rewind: a rewind to before a save made in the game takes that save back too.
+en = Hold. Undoes in-game saves too.
+zh-Hans = 按住。游戏内存档也会撤销。
+es = Mantén. Deshace tus guardados.
+pt-BR = Segure. Desfaz saves também.
+fr = Maintenez. Annule les sauvegardes.
+de = Halten. Speichern rückgängig.
+ja = 押し続ける。セーブも戻る。
+it = Tieni. Annulla i salvataggi.
+vi = Giữ. Hoàn tác cả bản lưu.
+ko = 누르고 있기. 게임 저장도 취소.
+ru = Держите. Отменит и сохранения.
+
+[speed.g_ff_on_note]
+note = The line under speed.g_ff_on: each press of its keys is the next speed, and after the last the normal one.
+en = Each tap is faster, then off.
+zh-Hans = 每按一次更快，最后关闭。
+es = Cada toque, más rápido; luego no.
+pt-BR = Cada toque acelera; depois para.
+fr = Chaque appui accélère, puis arrête.
+de = Jedes Tippen schneller, dann aus.
+ja = 押すたびに速く、最後は通常。
+it = Ogni tocco accelera, poi stop.
+vi = Mỗi lần nhấn nhanh hơn, rồi tắt.
+ko = 누를 때마다 빨라지고 끝에 꺼짐
+ru = Каждый раз быстрее, потом стоп.
+
+[speed.g_ff_note]
+note = The line under speed.g_ff.
+en = Hold. It gets faster.
+zh-Hans = 按住会越来越快。
+es = Mantén. Va cada vez más rápido.
+pt-BR = Segure. Fica mais rápido.
+fr = Maintenez, ça accélère.
+de = Halten, es wird schneller.
+ja = 押し続けると速くなる。
+it = Tieni premuto, accelera.
+vi = Giữ để nhanh dần.
+ko = 누르고 있으면 빨라집니다.
+ru = Держите, скорость растет.
+
+[speed.g_forward_note]
+note = The line under speed.g_forward.
+en = Hold if you went too far.
+zh-Hans = 倒过头时按住。
+es = Mantén si te pasaste.
+pt-BR = Segure se passou do ponto.
+fr = Maintenez si c'est trop loin.
+de = Halten, wenn es zu weit war.
+ja = 戻りすぎたら押し続ける。
+it = Tieni premuto se è troppo.
+vi = Giữ nếu lùi quá xa.
+ko = 너무 갔으면 누르고 있기
+ru = Держите, если далеко ушли.
+
+[speed.g_picture_note]
+note = The line under speed.g_picture.
+en = Stops the tape and steps it.
+zh-Hans = 停住并逐帧移动。
+es = Para la cinta y avanza.
+pt-BR = Para a fita e avança.
+fr = Arrête la bande et avance.
+de = Hält an und geht weiter.
+ja = 止めて1コマずつ。
+it = Ferma e avanza.
+vi = Dừng và đi từng bước.
+ko = 멈추고 한 칸씩
+ru = Стоп и шаг по кадру.
+
+[speed.g_mark_note]
+note = The line under speed.g_mark: the mark is where the tape stands.
+en = Marks this spot to retry from.
+zh-Hans = 标记此处以便重试。
+es = Marca este punto.
+pt-BR = Marca este ponto.
+fr = Marque cet endroit.
+de = Merkt sich diese Stelle.
+ja = ここからやり直せる。
+it = Segna questo punto.
+vi = Đánh dấu chỗ này.
+ko = 이 자리를 표시합니다.
+ru = Помечает это место.
+
+[speed.g_retry_note]
+note = The line under speed.g_retry: the try's number and the last one's time are shown.
+en = Goes back and times each try.
+zh-Hans = 返回并为每次计时。
+es = Vuelve y mide cada intento.
+pt-BR = Volta e mede cada tentativa.
+fr = Revient et chronomètre.
+de = Geht zurück und misst die Zeit.
+ja = 戻って毎回計測。
+it = Torna e cronometra.
+vi = Quay lại và tính giờ.
+ko = 돌아가서 시간을 잽니다.
+ru = Назад, с замером времени.
+
+[speed.g_jump_note]
+note = The line under speed.g_jump.
+en = Up goes back, Down ahead.
+zh-Hans = 上为后退，下为前进。
+es = Arriba atrás, abajo adelante.
+pt-BR = Cima volta, baixo avança.
+fr = Haut recule, bas avance.
+de = Hoch zurück, runter vor.
+ja = 上で戻り、下で進む。
+it = Su indietro, giù avanti.
+vi = Lên là lùi, xuống là tiến.
+ko = 위는 뒤로, 아래는 앞으로
+ru = Вверх - назад, вниз - вперед.
+
+[speed.g_undo_note]
+note = The line under speed.g_undo.
+en = Goes back to where you were.
+zh-Hans = 回到原来的位置。
+es = Vuelve a donde estabas.
+pt-BR = Volta para onde você estava.
+fr = Revient où vous étiez.
+de = Zurück, wo du warst.
+ja = 元の場所に戻る。
+it = Torna dov'eri.
+vi = Về chỗ cũ.
+ko = 있던 곳으로 돌아갑니다.
+ru = Возвращает, где вы были.
+
+[speed.g_video_note]
+note = The line under speed.g_video.
+en = Saves the tape so far.
+zh-Hans = 保存到目前为止的内容。
+es = Guarda la cinta hasta aquí.
+pt-BR = Salva a fita até aqui.
+fr = Enregistre la bande.
+de = Sichert das Band bis hier.
+ja = ここまでを保存。
+it = Salva il nastro fin qui.
+vi = Lưu phần đã quay.
+ko = 지금까지를 저장합니다.
+ru = Сохраняет запись до сих пор.
+
+[speed.g_cut_note]
+note = The line under speed.g_cut.
+en = Rewind to before it, let go.
+zh-Hans = 倒带到之前再松开。
+es = Rebobina hasta antes y suelta.
+pt-BR = Rebobine até antes e solte.
+fr = Rembobinez avant, relâchez.
+de = Davor zurückspulen, loslassen.
+ja = その前まで戻して離す。
+it = Riavvolgi a prima e lascia.
+vi = Tua về trước đó rồi thả.
+ko = 그 전까지 되감고 놓기
+ru = Перемотайте до нее.
+
+[speed.needs_saves]
+note = The value of speed.last while speed.saves is off: a quiet row.
+en = No Rewind Saves
+zh-Hans = 未保存倒带
+es = Nada guardado
+pt-BR = Nada salvo
+fr = Rien de gardé
+de = Nichts gesichert
+ja = 保存なし
+it = Nulla salvato
+vi = Không lưu tua
+ko = 저장 안 함
+ru = Не сохраняется

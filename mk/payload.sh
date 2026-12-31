@@ -15,10 +15,19 @@
 # card. Both offer Player 2 in an NES game's menu, and without p2d the row
 # would start nothing but an error.
 #
+# ZYSTREAM_ELF where the device has Share Screen, and needed there: its sender
+# to a browser (src/zystream/). The launcher shows no Share Screen row where
+# it is not beside it. ZYCAST_ELF, the sender to a TV (src/zycast/), only for a
+# device whose helpers name zycast (src/device/build.h, DEV_SHARE_TV):
+# one that is given for another device is left out.
+#
 # P8FX_SO for the Pixel 2, and needed there too: p8fx.so (src/p8fx/), the
 # library your PICO-8's script loads before SDL for the PICO-8 shelf's
 # Shader and Border (src/p8fx.h). Without it those rows would change nothing
 # over your PICO-8, with nothing to say why.
+#
+# TESTS_ELF for every device with Board Tests, and needed there: without
+# zyperos-tests (boardtest/) the launcher's menu would have nothing to run.
 #
 # TrimUI's own firmware is no longer supported, so there is one Brick payload,
 # plastron's. NATIVE=1, which used to choose it, is accepted and ignored. And
@@ -42,6 +51,7 @@ if [ "$DEVICE" = brick ]; then OUT=${OUT:-$ROOT/out/sd}; else OUT=${OUT:-$ROOT/o
 P=$OUT/ZyperOS
 ZYPEROS_ELF=${ZYPEROS_ELF:-$ROOT/build/zyperos.elf}
 MP4D_ELF=${MP4D_ELF:-$ROOT/build/mp4d}
+ZYREC_ELF=${ZYREC_ELF:-$ROOT/build/zyrec}
 VENDOR_DIR=${VENDOR_DIR:-$ROOT/vendor}
 
 [ -f "$ZYPEROS_ELF" ] || { echo "run make first"; exit 1; }
@@ -50,6 +60,22 @@ DIATOM_ELF=${DIATOM_ELF:-$ROOT/diatom/build/$DIATOM_PORT/diatom}
 [ -f "$VENDOR_DIR/cores/fceumm_libretro.so" ] || { echo "run mk/fetch-vendor.sh first"; exit 1; }
 if has_helper p2d && [ ! -f "${P2D_ELF:-}" ]; then
 	echo "payload: no p2d for $DEVICE's Player 2 (set P2D_ELF)" >&2
+	exit 1
+fi
+if has_helper zystream && [ ! -f "${ZYSTREAM_ELF:-}" ]; then
+	echo "payload: no zystream for $DEVICE's Share Screen (set ZYSTREAM_ELF)" >&2
+	exit 1
+fi
+if has_helper zycast && [ ! -f "${ZYCAST_ELF:-}" ]; then
+	echo "payload: no zycast for $DEVICE's Share Screen on a TV (set ZYCAST_ELF)" >&2
+	exit 1
+fi
+if has_helper zycap && [ ! -f "${ZYCAP_ELF:-}" ]; then
+	echo "payload: no zycap for $DEVICE's recordings of the whole system (set ZYCAP_ELF)" >&2
+	exit 1
+fi
+if has_helper tests && [ ! -f "${TESTS_ELF:-}" ]; then
+	echo "payload: no zyperos-tests for $DEVICE's Board Tests (set TESTS_ELF)" >&2
 	exit 1
 fi
 if has_helper p8fx && [ ! -f "${P8FX_SO:-}" ]; then
@@ -64,14 +90,21 @@ mkdir -p "$P/system-icons" "$P/cores" "$P/res/web" \
 
 cp "$ZYPEROS_ELF" "$P/zyperos.elf"
 cp "$MP4D_ELF" "$P/mp4d"                  # the audio player's engine; MP4 cannot play without it
+cp "$ZYREC_ELF" "$P/zyrec"                # a screen recording's encoder (src/zyrec/), which Diatom starts
+[ -n "${ZYCAP_ELF:-}" ] && cp "$ZYCAP_ELF" "$P/zycap"       # the picture and sound of a recording of the whole system (src/zycap/)
 [ -n "$BTPLAYER_ELF" ] && cp "$BTPLAYER_ELF" "$P/btplayer"   # a headset's keys and volume
 [ -n "${PORTKEYS_ELF:-}" ] && cp "$PORTKEYS_ELF" "$P/portkeys" # the volume keys during a port
 [ -n "${ZYHOME_ELF:-}" ] && cp "$ZYHOME_ELF" "$P/zyhome"     # MENU+START, back to the home (src/device/<id>_build.c)
 [ -n "${UPDATE_ELF:-}" ] && cp "$UPDATE_ELF" "$P/zyperos-update"  # System Update (update/, docs/updates.md)
+[ -n "${TESTS_ELF:-}" ] && cp "$TESTS_ELF" "$P/zyperos-tests"  # Board Tests (boardtest/)
 # NES Player 2's server, where the launcher looks for it: beside itself, at
 # P_ROOT/p2d (src/main.c's p2_setup). It serves the page from res/web/play,
 # below.
 [ -n "${P2D_ELF:-}" ] && cp "$P2D_ELF" "$P/p2d"
+# Share Screen's sender, beside the launcher too (src/shareview_screen.c's
+# screenshare_setup). zystream serves its page from res/web/watch, below.
+[ -n "${ZYSTREAM_ELF:-}" ] && cp "$ZYSTREAM_ELF" "$P/zystream"
+has_helper zycast && cp "$ZYCAST_ELF" "$P/zycast"
 # The card's scripts: launch.sh, eq-port.sh, the device's device.sh and the
 # helpers' own (OpenBOR's, your PICO-8's, the headsets' ALSA config), one
 # list with make px2-programs (mk/card-scripts.sh)
@@ -111,6 +144,8 @@ cp "$ROOT/design/fonts/ja-menu.otf" "$P/"    # when Chinese or Japanese is drawn
 cp "$ROOT/design/fonts/ja-title.otf" "$P/"
 cp "$ROOT/design/fonts/ko-menu.ttf" "$P/"
 cp "$ROOT/design/fonts/ko-title.ttf" "$P/"
+cp "$ROOT/design/fonts/ru-menu.ttf" "$P/"    # Русский's faces: Inter (tools/russian-font.py)
+cp "$ROOT/design/fonts/ru-title.ttf" "$P/"
 cp "$ROOT/design/fonts/hand.ttf" "$P/"       # MP4's tape labels' handwriting, Caveat
 cp "$ROOT/design/illustrations/singles.png" "$P/"          # MP4's cover for Singles, the loose songs
 cp "$ROOT/design/brand/zyper-photo.png" "$P/zyper.png"  # Zyper's photo, on About's The name page
@@ -122,11 +157,20 @@ for v in "$ROOT"/design/sounds/*/; do
 	mkdir -p "$P/res/sounds/$v"
 	cp "$ROOT/design/sounds/$v/"*.wav "$P/res/sounds/$v/"
 done
+# The speakers' tunings (src/spktune.h, docs/speaker-tuning.md): every
+# handheld's, a few hundred bytes each, and the launcher reads the one named
+# for the handheld it runs on. On every card, so a handheld carried by
+# another's image has its own.
+mkdir -p "$P/res/speaker"
+cp "$ROOT"/res/speaker/*.tune "$P/res/speaker/"
 # Zyper's loading loop over a paused game while a resume loads (src/loadstate.h,
 # DESIGN.md 11.73): Salt & Pepper's frames, which everything over a paused
 # game is drawn in, whatever the theme. plastron's splash has its own.
-mkdir -p "$P/res/loading"
+# Beard's frames too, his shadow in them, for the store while its list is
+# fetched (DESIGN.md 11.103), which is drawn on the theme's ground.
+mkdir -p "$P/res/loading/light"
 cp "$ROOT/design/illustrations/loading/"zyper-*.png "$P/res/loading/"
+cp "$ROOT/design/illustrations/loading/light/"zyper-*.png "$P/res/loading/light/"
 # Menu music for a card with none of its own in Menu Music (src/bgm.h): ZyperOS's few
 # free tracks, credited in THIRD-PARTY-LICENSES.md, which goes to Licenses/
 # below. The OGGs only, so a .DS_Store left in the folder does not ship;
@@ -136,8 +180,11 @@ cp "$ROOT/res/bgm/"*.mp3 "$P/res/bgm/"
 # The tutorial's home screen previews (DESIGN.md 11.10, "The choices"): the
 # Theme and Home Screen steps read them from res/tour/, and show empty frames
 # without them.
-mkdir -p "$P/res/tour"
+mkdir -p "$P/res/tour/album"
 cp "$ROOT/design/illustrations/tour/"*.png "$P/res/tour/"
+# And the pictures its Album screensaver shows on a card with none yet
+# (src/album_show.c), a moment each of three of the games a card comes with.
+cp "$ROOT/design/illustrations/tour/album/"*.png "$P/res/tour/album/"
 # The Shader and Strength lists' pictures (src/shaderdemo.h), made by
 # tools/shaderdemo.c for each panel: the panels of the handhelds the image
 # runs alone, as its build says them (ZYDEV_SHADERDEMO: the Pixel 2's
@@ -165,6 +212,8 @@ cp "$ROOT/design/fonts/title.ttf" "$P/res/web/title.ttf"
 # outside play/, so the page's faces go in a third time, beside it.
 cp "$ROOT/design/fonts/menu.ttf" "$P/res/web/play/menu.ttf"
 cp "$ROOT/design/fonts/title.ttf" "$P/res/web/play/title.ttf"
+# And Zyper, for the states that take the whole page
+cp "$ROOT/res/web/zyper.svg" "$P/res/web/play/zyper.svg"
 # The device has curl and OpenSSL but nothing to trust - see res/ssl/README.md.
 # Without this, every HTTPS request fails verification and achievements never
 # arrive, with an error that reads like the network being down.
@@ -178,9 +227,12 @@ cp "$ROOT/LICENSE" "$OUT/Licenses/ZyperOS-LICENSE.md"
 cp "$ROOT/NOTICE" "$OUT/Licenses/ZyperOS-NOTICE.txt"
 cp "$ROOT/TRADEMARK.md" "$OUT/Licenses/ZyperOS-TRADEMARK.md"
 cp "$ROOT/LICENSES/MIT-TortOS.txt" "$OUT/Licenses/"
+# ...ZyperOS/beehive's own, and those of everything linked into it
+cp "$ROOT/LICENSES/MIT-Beehive.txt" "$ROOT/LICENSES/beehive-notices.txt" "$OUT/Licenses/"
 # ...and the Open Font License of the font that is on the card for itself,
 # Caveat, which its license says goes with it
 cp "$ROOT/design/fonts/OFL-NotoSansKR.txt" "$OUT/Licenses/"
+cp "$ROOT/design/fonts/OFL-Inter.txt" "$OUT/Licenses/"
 cp "$ROOT/LICENSES/OFL-Caveat.txt" "$OUT/Licenses/"
 # ...and PortMaster's, for its info.py (res/portmaster/harbourmaster-info.py)
 cp "$ROOT/LICENSES/MIT-PortMaster.txt" "$OUT/Licenses/"
@@ -189,6 +241,14 @@ for f in "$ROOT"/res/bgm/LICENSE-*.txt; do
 	cp "$f" "$OUT/Licenses/menu-music-${f##*/LICENSE-}"
 done
 cp "$DIATOM_ELF" "$P/diatom"
+# Negotiate the output protocol once, off the handheld's startup path.
+# A card assembled with older binaries keeps its existing output policy.
+rm -f "$P/mix-v1"
+if LC_ALL=C grep -aqF ZYPEROS_MIX_V1 "$P/diatom" &&
+   LC_ALL=C grep -aqF ZYPEROS_MIX_V1 "$P/mp4d" &&
+   LC_ALL=C grep -aqF ZYPEROS_MIX_V1 "$P/zyperos.elf"; then
+	printf '1\n' > "$P/mix-v1"
+fi
 # A core ZyperOS patches goes on the card only as the build of the patches in
 # mk/patches now: the 1.0.1 images carried a Nintendo DS core built before its
 # language patch, and the Game Language row did nothing (mk/core-stamp.sh)
@@ -197,9 +257,17 @@ sh "$ROOT/mk/core-stamp.sh" check "$VENDOR_DIR" ||
 # ...and no core, built here or fetched, with libco's old aarch64 co_switch,
 # which handed the frontend's d8-d15 and the core's cothread's to each other
 # at every switch (mk/libco-aarch64.sh)
-sh "$ROOT/mk/libco-aarch64.sh" scan "$VENDOR_DIR/cores/"*.so ||
+sh "$ROOT/mk/libco-aarch64.sh" scan $(ls "$VENDOR_DIR"/cores/*.so "$VENDOR_DIR"/cores-*/*.so 2>/dev/null) ||
 	{ echo "payload: a core in $VENDOR_DIR has libco's old co_switch" >&2; exit 1; }
-cp "$VENDOR_DIR/cores/"*.so "$P/cores/"
+# Every core in vendor/cores, then the ones built for this handheld's CPU
+# over them (vendor/cores-<ZYDEV_CPU>/: the PSP's, mk/build-ppsspp.sh), less
+# the ones that are other handhelds' alone (config/device-cores)
+sh "$ROOT/mk/vendor-cores.sh" "$DEVICE" "$VENDOR_DIR" "$P/cores"
+# beehive, the packer for the .hive packs the Beehive cores play, run over
+# SSH (mk/build-beehive.sh, which mk/build-small-cores.sh --missing runs)
+[ -f "$VENDOR_DIR/beehive" ] ||
+	{ echo "payload: no beehive in $VENDOR_DIR: run mk/build-beehive.sh --missing" >&2; exit 1; }
+cp "$VENDOR_DIR/beehive" "$P/beehive"
 # ScummVM's engine data and GUI theme, from mk/build-scummvm.sh with its core.
 # The core reads them from Bios/scummvm, which launch.sh fills from here: a
 # payload cannot write Bios/ over a player's card, and a ZyperOS update brings
@@ -239,6 +307,24 @@ if [ -f "$P/cores/freej2me_plus_libretro.so" ]; then
 	   "$VENDOR_DIR/freej2me/.pin" "$P/freej2me/"
 fi
 
+# blueMSX's databases and its three C-BIOS machines, the free BIOS an MSX2
+# cartridge starts on when the player brought none, from its core's own tree
+# (system/bluemsx at the commit the core is built from, mk/fetch-vendor.sh).
+# The core reads them from Bios/Machines and Bios/Databases, which launch.sh
+# fills from here, never over a player's own.
+if [ -f "$P/cores/bluemsx_libretro.so" ]; then
+	[ -f "$VENDOR_DIR/bluemsx/.pin" ] ||
+		{ echo "payload: blueMSX's C-BIOS machines are missing; run mk/fetch-vendor.sh" >&2; exit 1; }
+	# The BIOS of a real MSX is its maker's: C-BIOS's machines alone
+	for m in "$VENDOR_DIR/bluemsx/Machines/"*; do
+		case $m in
+		*" - C-BIOS") ;;
+		*) echo "payload: $m is not a C-BIOS machine, and must not ship" >&2; exit 1 ;;
+		esac
+	done
+	cp -R "$VENDOR_DIR/bluemsx" "$P/bluemsx"
+fi
+
 # Every system on the shelf must have its core on the card.
 #
 # The copy above is a glob: it ships whatever vendor/cores happens to hold and
@@ -247,13 +333,12 @@ fi
 # vendor/ still held the original three, and nothing failed. A shelf whose
 # cards open onto nothing is a worse failure than a build that refuses.
 missing=
-# "port" and "run:<script>" are not cores: those shelves hand their games to
-# launch.sh, which runs a script instead of Diatom. A shelf can list several
-# cores, comma separated (the Dreamcast: flycast2021 and Flycast 2.7's
-# script), and each libretro one of them must be here.
-for core in $(awk -F'|' '$1=="sys"{n=split($4, c, ","); for (i = 1; i <= n; i++) {
-                  gsub(/^[ \t]+|[ \t]+$/,"",c[i]); if (c[i] != "port" && c[i] !~ /^run:/) print c[i] } }' \
-              "$ROOT/config/systems.cfg" | sort -u); do
+# Each core systems.cfg names must be here, but for the ones that
+# config/device-cores gives to other handhelds only: a card for the Pixel 2
+# without arq_n64 is refused, and a Brick's never has it.
+needs=$(sh "$ROOT/mk/vendor-cores.sh" --needs "$DEVICE") && [ -n "$needs" ] ||
+	{ echo "payload: mk/vendor-cores.sh does not say which cores $DEVICE needs" >&2; exit 1; }
+for core in $needs; do
 	[ -f "$P/cores/${core}_libretro.so" ] || missing="$missing $core"
 done
 if [ -n "$missing" ]; then
@@ -263,12 +348,15 @@ if [ -n "$missing" ]; then
 	echo "payload: mk/build-flycast2021.sh, mk/build-scummvm.sh, mk/build-freej2me.sh," >&2
 	echo "payload: mk/build-small-cores.sh, mk/build-ppsspp.sh, mk/build-tic80.sh," >&2
 	echo "payload: mk/build-pcsx-rearmed.sh, mk/build-mupen64plus-next.sh, mk/build-parallel-n64.sh," >&2
-	echo "payload: mk/build-yabasanshiro.sh (and mk/build-openbor.sh for the Pixel 2)" >&2
+	echo "payload: mk/build-arq-n64.sh (the Pixel 2's)," >&2
+	echo "payload: mk/build-yabasanshiro.sh, mk/build-yabasanshiro-beehive.sh" >&2
+	echo "payload: (and mk/build-openbor.sh for the Pixel 2)" >&2
 	# The small cores have one command for all of them; tools/release.sh,
 	# tools/px2-payload.sh and plastron's card builds run it before this
 	small=
 	for core in $missing; do
 		grep -q "^$core|" "$ROOT/mk/build-small-cores.sh" && small="$small $core"
+		[ "$core" = yabasanshiro_beehive ] && small="$small $core"
 	done
 	if [ -n "$small" ]; then
 		echo "payload:$small: in the main checkout (or with ZYPEROS_VENDOR set to the vendor/ this build reads), run" >&2
@@ -290,12 +378,15 @@ if [ -z "$room" ] || [ "$ncores" -gt "$room" ]; then
 	exit 1
 fi
 
-chmod +x "$P/launch.sh" "$P/zyperos.elf" "$P/diatom" "$P/mp4d"
+chmod +x "$P/launch.sh" "$P/zyperos.elf" "$P/diatom" "$P/mp4d" "$P/zyrec"
 [ -f "$P/btplayer" ] && chmod +x "$P/btplayer"
 [ -f "$P/portkeys" ] && chmod +x "$P/portkeys"
 [ -f "$P/zyhome" ] && chmod +x "$P/zyhome"
 [ -f "$P/zyperos-update" ] && chmod +x "$P/zyperos-update"
+[ -f "$P/zyperos-tests" ] && chmod +x "$P/zyperos-tests"
 [ -f "$P/p2d" ] && chmod +x "$P/p2d"
+[ -f "$P/zystream" ] && chmod +x "$P/zystream"
+[ -f "$P/zycast" ] && chmod +x "$P/zycast"
 
 # PortMaster's control.txt for the Ports shelf, which launch.sh puts in place
 # before each port, and the installer the shelf runs when PortMaster is not on
@@ -310,7 +401,15 @@ if has_helper ports; then
 	mkdir -p "$P/portmaster"
 	cp "$ROOT/res/portmaster/control.txt" "$ROOT/res/portmaster/libgl_ZyperOS.txt" \
 	   "$ROOT/res/portmaster/mod_ZyperOS.txt" "$ROOT/res/portmaster/pm-install.py" \
-	   "$ROOT/res/portmaster/pm-fix.py" "$ROOT/res/portmaster/harbourmaster-info.py" "$P/portmaster/"
+	   "$ROOT/res/portmaster/pm-fix.py" "$ROOT/res/portmaster/pm-zips.py" "$ROOT/res/portmaster/pm-drop.py" \
+	   "$ROOT/res/portmaster/harbourmaster-info.py" \
+	   "$ROOT/res/portmaster/port-runtimes.sh" "$ROOT/res/portmaster/port-runtimes.py" \
+	   "$ROOT/res/portmaster/port-env.sh" "$ROOT/res/portmaster/port-patch.sh" "$P/portmaster/"
+	# sudo, for ports that call it: at the end of a port's PATH alone
+	# (launch.sh's run_port)
+	mkdir -p "$P/portmaster/bin"
+	cp "$ROOT/res/portmaster/sudo" "$P/portmaster/bin/sudo"
+	chmod +x "$P/portmaster/bin/sudo"
 	# Its art under the names the launcher asks for (src/pminstall.h)
 	for f in cover-light cover-dark icon; do
 		cp "$ROOT/design/systems/original/utility/portmaster-$f.png" "$P/portmaster/$f.png"

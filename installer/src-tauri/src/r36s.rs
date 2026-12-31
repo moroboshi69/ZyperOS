@@ -44,9 +44,10 @@ pub const PANELS: [&str; 11] = ["0", "1", "2", "3", "4", "4v22", "plus", "rgb20s
 /// board/r36s/overlays/README, and its scripts/r36s-clone-check.py's
 /// BOARDS): the only values zy_clone= is ever given here. None of them is
 /// one of PANELS, so a value says which line it goes on.
-pub const CLONES: [&str; 23] = [
-    "v1p3a", "v1p8a", "v2p1", "v2p1a", "v3p3", "v3pa", "g80p8", "g80p9", "eep1", "k36p1", "eep4", "k36p4", "ultrav1",
-    "ultrav2", "r36maxt1", "r36maxt2", "r36maxt3", "ss2551", "ss2601", "ssp1", "ssp2", "ssp4", "ss2548",
+pub const CLONES: [&str; 27] = [
+    "v1p3a", "v1p8a", "v2p1", "v2p1a", "v3p3", "v3pa", "g80p8", "g80p9", "eep1", "k36p1", "eep4", "k36p4", "r36prop4",
+    "rx6h", "ultrav1", "ultrav2", "ultrax", "r36maxt1", "r36maxt2", "r36maxt3", "ss2551", "ss2601", "ssp1", "ssp2", "ssp4",
+    "ss2548", "ssv06",
 ];
 
 /// The handhelds a board's zy_handheld= line names (boot-prelude.cmd): each
@@ -55,7 +56,7 @@ pub const CLONES: [&str; 23] = [
 /// Plus's own panel names it), or whose panel another handheld has too (the
 /// R46H's V20 panel, which the R40XX Pro Max's stock tree has). The only
 /// values zy_handheld= is given here.
-pub const HANDHELDS: [&str; 2] = ["r36h", "r46h"];
+pub const HANDHELDS: [&str; 3] = ["r36h", "r46h", "r36hpromax"];
 
 /// The genuine boards' own parts a board's zy_board= line names: each one's
 /// overlay, overlays/board-ID.dtbo (plastron's board/r36s/overlays/), laid on
@@ -199,7 +200,8 @@ pub const NOT_SURE: &str = "not-sure";
 /// 640x480, overlays made from their stock trees) and a motor on a line the
 /// R36S has none on: their lines name the panel, the handheld (zy_handheld=
 /// r46h) and the board's parts (zy_board=r46h or r46hv22). HL-R45H-V22
-/// uses the R46H software profile with its own panel and board overlays.
+/// is the R36H Pro Max, a landscape case of its own with an FN key on its
+/// top edge, a 1024x768 panel and its board's parts (zy_board=r45hv22).
 /// Other revisions of HL-R45H and HL-R40PRO-MAX, HL-R50H, HL-R50S remain unlisted.
 ///
 /// The Powkiddy RGB20S is the R36S's board design with a panel of its own
@@ -220,22 +222,22 @@ pub const NOT_SURE: &str = "not-sure";
 /// out for now: its G80D-MB, GR36S-MB, R36 MAX and R36S-V20 2025-05-18
 /// clones.
 ///
-/// And two handhelds on the same clone board, from their own stock trees
+/// And three handhelds on the same clone tree, from their own stock trees
 /// (their vendors', rk3326-evb-lp3-v12-linux.dtb): the K36, one row for each
 /// of its two panels (its Panel 1 trees, plain, "V2" and "2TF", give the
 /// same overlay), and the R36 Ultra, one row for each of its two stock trees
-/// (the same 720x720 panel at 50 and 45 MHz). And the R36S EE clones on the
+/// (the same 720x720 panel at 50 and 45 MHz), and the R36 Ultra X, a
+/// 1024x768 one on a board of its own, GRC802-MB V1.1-20260305. And the R36S EE clones on the
 /// K36's board, a row for each of the same two panels, their right stick
 /// not turned round as the K36's is (the board comes both ways): the Panel 4
 /// one's stock tree came on a board printed R36S-V20 2025-05-18.
+/// And the RX6H, whose stock trees (rf3700kg3sa_boe.dtb) give one overlay.
 ///
-/// The light's colour with its line low, where it is known: blue for
-/// R36S-V30 (its stock tree, 2603, the only one dArkOSen-R36S has, says
-/// led-low-color "blue") and for R36S-V22 2534 (its stock tree says the
-/// same; the V22's other trees, 2535, 2545, 2548 and its plain one, name no
-/// colour, so that row stays apart); green for R36S-V21 (its stock trees
-/// name no colour; my R36S-V21, on panel 4v22, is green). No other board's
-/// tree names one, so their cards say "Green or Blue".
+/// The light's colour with its line low, where a unit has shown it: green
+/// for R36S-V21 (my R36S-V21, on panel 4v22). A stock tree is no proof:
+/// R36S-V30's (2603) says led-low-color "blue", and a unit printed 2603 is
+/// green (2026-12-24). R36S-V22 2534's says blue too, and no unit has shown
+/// it. So their cards, and every other board's, say "Green or Blue".
 ///
 /// And the boards printed Y3506 (the R36S "Soy Sauce"), on a tree of their
 /// own (plastron's board/r36s/dts/rk3326-gameconsole-r36s-y3506-zyperos.dts,
@@ -244,14 +246,14 @@ pub const NOT_SURE: &str = "not-sure";
 /// each with a panel of its own (its Panel 3 and Panel 5), and a row for
 /// each of the Y3506's other three panels (1, 2 and 4), from device trees
 /// made for them, for a board whose screen stays black with its mark's; and
-/// board Y3506_V04_20250529 marked 2548, from its own tree: Panel 2's panel,
-/// its own sound and battery.
+/// boards Y3506_V04_20250529 marked 2548 and Y3506_V06_20260120, each from
+/// its own tree: Panel 2's panel, their own sound and battery.
 /// The R36Max: XiFan's 4.0 in square 720x720 handheld, its three hardware
 /// types from arkos4clone's 4.4 kernel trees (rk3326-r36max-type1, type2 and
 /// type3): Type 1's amplifier, Type 2's panel lines and pwm0 backlight, and
 /// Type 3's panel lines with the class D alone. Each boots the clone tree
 /// with its own overlay and the R36Max profile (boot-prelude.cmd).
-pub const BOARDS: [Board; 51] = [
+pub const BOARDS: [Board; 55] = [
     Board { id: NOT_SURE, name: "Not sure", group: "common", panel: None, clone: None, tested: false, handheld: None, parts: None, light: None },
     // R36S-V12 2023-08-18 Panel 4: panel 4, as on Sylver's unit, the board
     // ZyperOS's R36S card was first started on (docs/devices/r36s.md)
@@ -265,12 +267,12 @@ pub const BOARDS: [Board; 51] = [
     board("v21-2537", "R36S-V21 2537 or 2547", "common", "4"),
     // R36S-V22 2024-12-18, and its 2535, 2545 and 2548: panel 4v22
     board("v22", "R36S-V22", "common", "4v22"),
-    // R36S-V22 2024-12-18 2534: panel 4v22, and its light blue low, as its
-    // stock tree says
-    lit(board("v22-2534", "R36S-V22 2534", "common", "4v22"), "blue"),
-    // R36S-V30 2025-18-11 2603: panel 4v22, and its light blue low, as its
-    // stock tree says
-    lit(board("v30", "R36S-V30", "common", "4v22"), "blue"),
+    // R36S-V22 2024-12-18 2534: panel 4v22; its stock tree says its light is
+    // blue low, not seen on a unit, so no colour
+    board("v22-2534", "R36S-V22 2534", "common", "4v22"),
+    // R36S-V30 2025-18-11 2603: panel 4v22; its stock tree says its light is
+    // blue low, and a unit of it is green, so no colour
+    board("v30", "R36S-V30", "common", "4v22"),
     // R36S Plus-V20 2025-03-18 (2551): the R36S Plus, its 720x720 ST7703
     // panel the same in dArkOSen-R36S's, dArkOSRE-R36's and arkos4clone's
     // trees for it
@@ -283,8 +285,8 @@ pub const BOARDS: [Board; 51] = [
     // HL-R36H-V21 2024-11-18: the R36H, panel 4v22 (its tree is R36S-V21
     // 2544's but for its name and one line of the BSP charger's)
     carried("hl-r36h-v21", "HL-R36H-V21", "4v22", "r36h"),
-    // HL-R45H-V22: tested with its 1024x768 panel and board overlays and the R46H profile.
-    carried_parts("hl-r45h-v22", "HL-R45H-V22 (R36H Pro Max)", "r45hv22", "r46h", "r45hv22"),
+    // HL-R45H-V22: the R36H Pro Max, its 1024x768 panel and its board's parts
+    carried_parts("hl-r45h-v22", "HL-R45H-V22 (R36H Pro Max)", "r45hv22", "r36hpromax", "r45hv22"),
     // HL-R46H-V20 2025-09-09: the R46H, its 1024x768 panel (its tree is
     // R36S-V21 2544's but for its name, its panel, its backlight and a
     // motor on GPIO2_C5)
@@ -324,8 +326,18 @@ pub const BOARDS: [Board; 51] = [
     // R36S-V20 2025-05-18 too
     clone("eep4", "R36S EE clone · Panel 4", false),
     clone("k36p4", "K36 · Panel 4", false),
+    // For the R36 Pros that run on K36 · Panel 4: the same screen and sticks,
+    // their speaker on the headphone output and their own battery
+    clone("r36prop4", "XiFan R36 Pro (K36 · Panel 4 screen)", false),
+    // The RX6H: the K36 Panel 4's lines and panel, its right stick alone
+    // turned round, its speaker on an amplifier fed from the headphone output
+    clone("rx6h", "RX6H", false),
     clone("ultrav1", "R36 Ultra · V1", false),
     clone("ultrav2", "R36 Ultra · V2", false),
+    // GRC802-MB V1.1-20260305: its 1024x768 panel, FN, L2 and R2 on lines of
+    // their own, the R36 Ultra's Wi-Fi
+    clone("ultrax", "R36 Ultra X", false),
+    // XiFan R36Max, its three hardware types (docs/devices/r36max.md)
     clone("r36maxt1", "R36Max · Type 1", false),
     clone("r36maxt2", "R36Max · Type 2", false),
     clone("r36maxt3", "R36Max · Type 3", false),
@@ -338,6 +350,8 @@ pub const BOARDS: [Board; 51] = [
     clone("ssp4", "Y3506 · Panel 4", false),
     // Y3506_V04_20250529 marked 2548: Panel 2's panel, its own sound
     clone("ss2548", "Y3506_V04_20250529 · 2548 (Panel 2)", false),
+    // Y3506_V06_20260120, from its own tree: the 2548's panel and sound
+    clone("ssv06", "Y3506_V06_20260120 (Panel 2)", false),
     // Each overlay by its own name, for a player who knows the panel, or is
     // trying them in r36s-boot.txt's order (0, 4v22, 2, 3, 1). Where each
     // one's init sequence comes from: overlays/README (lcdyk0517/arkos4clone
@@ -542,7 +556,7 @@ pub fn boot_txt(boot: &[u8]) -> Result<String, String> {
     let mut file = fs
         .root_dir()
         .open_file(BOOT_TXT)
-        .map_err(|_| format!("This image's boot partition has no {BOOT_TXT}: it isn't the R36S's. Nothing was written."))?;
+        .map_err(|_| format!("This image's boot partition has no {BOOT_TXT}: it is not the R36S's. Nothing was written."))?;
     let mut text = String::new();
     file.read_to_string(&mut text).map_err(fat)?;
     Ok(text)
@@ -618,7 +632,7 @@ pub fn into_boot(boot: Vec<u8>, board: &str) -> Result<Vec<u8>, String> {
         || parts_in(&back) != parts
         || light_in(&back) != light
     {
-        return Err(format!("{BOOT_TXT} didn't read back as written. Nothing was written."));
+        return Err(format!("{BOOT_TXT} did not read back as written. Nothing was written."));
     }
     Ok(boot)
 }
@@ -632,8 +646,26 @@ const KEPT: [&str; 6] = ["zy_panel", "zy_clone", "zy_handheld", "zy_board", "zy_
 /// an update's Board step starts on. None for a card from before that line,
 /// whose lines an update keeps all the same (keep_into_boot)
 pub fn on_card(root: &std::path::Path) -> Option<String> {
-    let text = crate::cardfile::on_volume(root, BOOT_TXT)?;
+    let text = crate::cardfile::lines_on_volume(root, BOOT_TXT)?;
     find(value_in(&text, "zy_board_id")?).map(|b| b.id.to_string())
+}
+
+/// The boards a card's r36s-boot.txt (`text`) fits, for Read That Card, and whether it names one of them: the one its
+/// zy_board_id= line names, or the only one its zy_clone= line is of. A card from before the first of those lines has
+/// only its panel's, which several boards share: all of them, none named. A board id whose panel or clone board is not
+/// the one the file starts was changed by hand since, and names nothing. Nothing for a card with none of the lines
+pub fn fits(text: &str) -> (Vec<&'static str>, bool) {
+    let has = |key: &str| value_in(text, key).filter(|v| !v.is_empty());
+    let (panel, clone) = (has("zy_panel"), has("zy_clone"));
+    if let Some(b) = has("zy_board_id").and_then(find).filter(|b| b.id != NOT_SURE && b.panel == panel && b.clone == clone) {
+        return (vec![b.id], true);
+    }
+    if panel.is_none() && clone.is_none() {
+        return (Vec::new(), false);
+    }
+    let all: Vec<_> = BOARDS.iter().filter(|b| if clone.is_some() { b.clone == clone } else { b.panel == panel }).map(|b| b.id).collect();
+    let named = clone.is_some() && all.len() == 1;
+    (all, named)
 }
 
 /// A boot partition's FAT (its whole bytes) with the board lines of the
@@ -645,16 +677,23 @@ pub fn on_card(root: &std::path::Path) -> Option<String> {
 /// board and parts: else refused, nothing written, as a card made with them
 /// missing may not light. A light whose overlay the image lacks is left
 /// out, as into_boot leaves it, and a board id no row has. A card with no
-/// such line keeps the image's file as it is. Read back from the FAT
+/// such line keeps the image's file as it is. With `motor`, a motor added
+/// since goes in as its zy_board= line: refused on a board that can't take
+/// one (motor_fits, by the lines the card has). Read back from the FAT
 /// written.
-pub fn keep_into_boot(boot: Vec<u8>, card: &str) -> Result<Vec<u8>, String> {
-    let of = |key: &str| value_in(card, key).filter(|v| !v.is_empty());
+pub fn keep_into_boot(boot: Vec<u8>, card: &str, motor: bool) -> Result<Vec<u8>, String> {
+    let has = |key: &str| value_in(card, key).filter(|v| !v.is_empty());
+    let other = has("zy_board").is_some_and(|v| v != MOTOR);
+    if motor && (other || has("zy_clone").is_some() || has("zy_handheld").is_some()) {
+        return Err("The board on this card cannot use an added rumble motor. Nothing was written.".into());
+    }
+    let of = |key: &str| if motor && key == "zy_board" { Some(MOTOR) } else { has(key) };
     let known: [(&str, &[&str]); 5] =
         [("zy_panel", &PANELS), ("zy_clone", &CLONES), ("zy_handheld", &HANDHELDS), ("zy_board", &BOARD_PARTS), ("zy_light", &LIGHTS)];
     for (key, values) in known {
         if let Some(v) = of(key).filter(|v| !values.contains(v)) {
             return Err(format!(
-                "This card's {BOOT_TXT} has {key}={v}, which this installer doesn't know. Pick the board on the Board step. \
+                "This card's {BOOT_TXT} has {key}={v}, which this installer does not know. Pick the board on the Board step. \
                  Nothing was written."
             ));
         }
@@ -685,11 +724,58 @@ pub fn keep_into_boot(boot: Vec<u8>, card: &str) -> Result<Vec<u8>, String> {
     }
     let text = boot_txt(&boot)?;
     let want = KEPT.iter().zip(values).fold(text, |t, (key, v)| with_line(&t, &[key], key, v));
+    let boot = put_boot_txt(boot, &want, "the card's board")?;
+    let back = boot_txt(&boot)?;
+    if back != want || KEPT.iter().zip(values).any(|(key, v)| value_in(&back, key) != v) {
+        return Err(format!("{BOOT_TXT} did not read back as written. Nothing was written."));
+    }
+    Ok(boot)
+}
+
+/// The card's own lines an update keeps whatever the board, as the system
+/// reads them: zy_start=plain (the plain start, no quick one), its last line
+/// not commented out as U-Boot's env import takes it, and zy_quick=0 (the
+/// quick loader off), any line of it, with blanks before it or after its "="
+/// too, as the system holds the quick loader off by any. Someone whose screen
+/// stayed dark puts one in; an update that took it out would make the screen
+/// dark again. Every other own line goes, as the image's file has it.
+pub fn own_lines(card: &str) -> Vec<(&'static str, &'static str)> {
+    let start = (value_in(card, "zy_start") == Some("plain")).then_some(("zy_start", "plain"));
+    let quick = card
+        .lines()
+        .any(|l| l.trim_start().strip_prefix("zy_quick=").is_some_and(|v| v.trim_start().starts_with('0')))
+        .then_some(("zy_quick", "0"));
+    start.into_iter().chain(quick).collect()
+}
+
+/// A boot partition's FAT (its whole bytes) with the own lines the card's
+/// own r36s-boot.txt (`card`, read on the card: cardfile.rs) sets put in the
+/// image's, for an update with a board picked or kept: each once, under its
+/// commented-out example or at the end, with the file's own line ends,
+/// everything else as it was. A card with none keeps the image's file as it
+/// is. Read back from the FAT written.
+pub fn own_into_boot(boot: Vec<u8>, card: &str) -> Result<Vec<u8>, String> {
+    let lines = own_lines(card);
+    if lines.is_empty() {
+        return Ok(boot);
+    }
+    let want = lines.iter().fold(boot_txt(&boot)?, |t, &(key, v)| with_line(&t, &[key], key, Some(v)));
+    let boot = put_boot_txt(boot, &want, "the card's start lines")?;
+    let back = boot_txt(&boot)?;
+    if back != want || lines.iter().any(|&(key, v)| value_in(&back, key) != Some(v)) {
+        return Err(format!("{BOOT_TXT} did not read back as written. Nothing was written."));
+    }
+    Ok(boot)
+}
+
+/// A boot partition's FAT (its whole bytes) with `want` as its r36s-boot.txt,
+/// `what` naming the lines put in, for an error
+fn put_boot_txt(boot: Vec<u8>, want: &str, what: &str) -> Result<Vec<u8>, String> {
     let mut disk = Cursor::new(boot);
     {
         let fs = fatfs::FileSystem::new(&mut disk, fatfs::FsOptions::new()).map_err(fat)?;
         {
-            let put = |e: io::Error| format!("Putting the card's board in {BOOT_TXT}: {e}");
+            let put = |e: io::Error| format!("Putting {what} in {BOOT_TXT}: {e}");
             let mut file = fs.root_dir().open_file(BOOT_TXT).map_err(put)?;
             file.seek(SeekFrom::Start(0)).map_err(put)?;
             file.truncate().map_err(put)?;
@@ -698,12 +784,7 @@ pub fn keep_into_boot(boot: Vec<u8>, card: &str) -> Result<Vec<u8>, String> {
         }
         fs.unmount().map_err(|e| format!("Finishing the boot partition: {e}"))?;
     }
-    let boot = disk.into_inner();
-    let back = boot_txt(&boot)?;
-    if back != want || KEPT.iter().zip(values).any(|(key, v)| value_in(&back, key) != v) {
-        return Err(format!("{BOOT_TXT} didn't read back as written. Nothing was written."));
-    }
-    Ok(boot)
+    Ok(disk.into_inner())
 }
 
 #[cfg(test)]
@@ -712,6 +793,27 @@ pub(crate) mod tests {
 
     /// The card's own r36s-boot.txt, as plastron's build puts it on R36SBOOT
     const CARDS: &str = include_str!("../../../plastron/buildroot/board/r36s/r36s-boot.txt");
+
+    /// Read That Card with a ZyperOS card: every board's own lines name that board, a panel alone names none of the
+    /// boards that share it, and a commented-out line says nothing
+    #[test]
+    fn a_zyperos_card_fits_what_its_file_says() {
+        for b in BOARDS.iter().filter(|b| b.id != NOT_SURE) {
+            let line = |k: &str, v: Option<&str>| v.map(|v| format!("{k}={v}\n")).unwrap_or_default();
+            let lines = line("zy_panel", b.panel) + &line("zy_clone", b.clone);
+            assert_eq!(fits(&format!("{lines}zy_board_id={}\n", b.id)), (vec![b.id], true), "{}", b.id);
+            let (all, named) = fits(&lines);
+            assert!(all.contains(&b.id) && !named || all == [b.id] && b.clone.is_some(), "{}: {all:?} {named}", b.id);
+        }
+        let (panel, named) = fits("zy_panel=4v22\n#zy_board_id=v21\n");
+        assert!(panel.contains(&"v21") && panel.contains(&"v22") && panel.contains(&"v30") && !panel.contains(&"v12-panel4") && !named);
+        // The panel changed by hand since the board was picked
+        let (other, named) = fits("zy_panel=4\nzy_board_id=v21\n");
+        assert!(other.contains(&"v12-panel4") && !other.contains(&"v21") && !named);
+        assert_eq!(fits(CARDS), (vec![], false), "the file as a new card has it");
+        assert_eq!(fits("zy_board_id=not-sure\nzy_panel=\n"), (vec![], false));
+        assert_eq!(fits("zy_board_id=v99\n"), (vec![], false));
+    }
 
     /// The Android app's boards (installer-data.json) are these, in this
     /// order, with the same panels, clone boards and boot file
@@ -730,6 +832,43 @@ pub(crate) mod tests {
             "id": b.id, "name": b.name, "group": b.group, "panel": b.panel, "clone": b.clone, "tested": b.tested,
             "handheld": b.handheld, "parts": b.parts, "light": b.light,
         })).collect::<Vec<_>>()).unwrap());
+    }
+
+    /// What each pick on the Board step puts in r36s-boot.txt, a row per board
+    /// and one more with the motor where it fits, is testdata/r36s/lines.txt,
+    /// which the Android app's tests hold it to as well (BootLinesTest's
+    /// everyPickWritesTheLinesTheDesktopWrites): the two write the same card.
+    /// After a change of BOARDS or of into_boot, ZYPEROS_WRITE_LINES=1 cargo
+    /// test writes the file again
+    #[test]
+    fn every_pick_writes_the_lines_the_android_app_writes() {
+        let mut table = String::from(
+            "# The lines each pick on the Board step puts in an R36S card's r36s-boot.txt.\n\
+             # Both installers' tests hold it; r36s.rs's writes it (ZYPEROS_WRITE_LINES=1 cargo test).\n",
+        );
+        let picks = BOARDS.iter().flat_map(|b| {
+            std::iter::once(b.id.to_string()).chain(motor_fits(b).then(|| format!("{}{WITH_MOTOR}", b.id)))
+        });
+        for pick in picks {
+            table += &pick;
+            // Not sure alone writes nothing: the card keeps the image's file
+            if writes(&pick) {
+                let text = boot_txt(&into_boot(r36s_boot_lit(&PANELS, &CLONES, &LIGHTS), &pick).unwrap()).unwrap();
+                for key in KEPT {
+                    if let Some(v) = value_in(&text, key) {
+                        table += &format!(" {key}={v}");
+                    }
+                }
+            }
+            table.push('\n');
+        }
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("testdata/r36s/lines.txt");
+        if std::env::var_os("ZYPEROS_WRITE_LINES").is_some() {
+            std::fs::write(&path, &table).unwrap();
+        }
+        // Line by line: a Windows checkout ends its lines with CRLF
+        let held = std::fs::read_to_string(&path).unwrap();
+        assert_eq!(held.lines().collect::<Vec<_>>(), table.lines().collect::<Vec<_>>());
     }
 
     #[test]
@@ -820,7 +959,7 @@ pub(crate) mod tests {
         let tail = include_str!("../../../plastron/buildroot/board/r36s/boot-slots.cmd");
         let board = tail.find("/overlays/board-${zy_board}.dtbo").expect("zy_board's overlay");
         let light = tail.find("/overlays/light-${zy_light}.dtbo").expect("zy_light's overlay");
-        assert!(board < light && light < tail.find("\nbooti ").unwrap());
+        assert!(board < light && light < tail.find("\n\tbooti ").unwrap());
         let word = "if test -n \"${zy_handheld}\"; then setenv zy_handheld_arg zyperos.handheld=${zy_handheld}; fi";
         assert!(tail.lines().any(|l| l.trim_end() == word));
         assert!(tail.lines().any(|l| l.starts_with("setenv bootargs ") && l.contains(" ${zy_handheld_arg}")));
@@ -857,10 +996,11 @@ pub(crate) mod tests {
         // The light's colour with its line low, where it is known
         let light = |id: &str| find(id).unwrap().light;
         assert_eq!(light("v21"), Some("green"));
-        assert_eq!(light("v22-2534"), Some("blue"));
-        assert_eq!(light("v30"), Some("blue"));
+        // Their stock trees say blue, and a unit of the V30 is green
+        assert_eq!(light("v22-2534"), None);
+        assert_eq!(light("v30"), None);
         let lit: Vec<&str> = BOARDS.iter().filter(|b| b.light.is_some()).map(|b| b.id).collect();
-        assert_eq!(lit, ["v21", "v22-2534", "v30"]);
+        assert_eq!(lit, ["v21"]);
         // dArkOSRE's list: V2 Panel 1, V3 Panel 3 and Panel A, G80CA Panel 8
         let tested: Vec<&str> = BOARDS.iter().filter(|b| b.tested).map(|b| b.id).collect();
         assert_eq!(tested, ["v2p1", "v3p3", "v3pa", "g80p8"]);
@@ -887,24 +1027,79 @@ pub(crate) mod tests {
         for board in ["v21", "v2p1", "hl-r46h-v20", "rgb20s", "v22+motor", "hl-r36h-v21"] {
             // The card as an install for that board made it
             let card = card_with(&into_boot(lit(), board).unwrap());
-            let text = crate::cardfile::on_device(&mut Raw(Cursor::new(card)), BOOT_TXT).unwrap().unwrap();
-            let out = keep_into_boot(lit(), &text).unwrap();
+            let text = crate::cardfile::lines_on_device(&mut Raw(Cursor::new(card)), BOOT_TXT).unwrap().unwrap();
+            let out = keep_into_boot(lit(), &text, false).unwrap();
             assert_eq!(boot_txt(&out).unwrap(), boot_txt(&into_boot(lit(), board).unwrap()).unwrap(), "{board}");
         }
         // A board id the card names (Report a Bug's line) stays with it
         let card = with_line(CARDS, &["zy_board_id"], "zy_board_id", Some("v21"));
         let card = with_line(&card, &["zy_panel"], "zy_panel", Some("4v22"));
-        let out = boot_txt(&keep_into_boot(lit(), &card).unwrap()).unwrap();
+        let out = boot_txt(&keep_into_boot(lit(), &card, false).unwrap()).unwrap();
         assert_eq!((panel_in(&out), value_in(&out, "zy_board_id")), (Some("4v22"), Some("v21")));
         // One no row has is left out
         let odd = with_line(&card, &["zy_board_id"], "zy_board_id", Some("v99"));
-        assert_eq!(value_in(&boot_txt(&keep_into_boot(lit(), &odd).unwrap()).unwrap(), "zy_board_id"), None);
+        assert_eq!(value_in(&boot_txt(&keep_into_boot(lit(), &odd, false).unwrap()).unwrap(), "zy_board_id"), None);
         // A card with none of the lines: the image's file as it is
-        assert_eq!(keep_into_boot(lit(), CARDS).unwrap(), lit());
+        assert_eq!(keep_into_boot(lit(), CARDS, false).unwrap(), lit());
         // The light without its overlay in the image: left out, the rest kept
         let green = boot_txt(&into_boot(lit(), "v21").unwrap()).unwrap();
-        let old = boot_txt(&keep_into_boot(r36s_boot(&PANELS), &green).unwrap()).unwrap();
+        let old = boot_txt(&keep_into_boot(r36s_boot(&PANELS), &green, false).unwrap()).unwrap();
         assert_eq!((panel_in(&old), light_in(&old)), (Some("4v22"), None));
+    }
+
+    /// An update keeps the card's own start lines, with a board picked and
+    /// with the board kept: once each, the last one the card sets, with the
+    /// image's line ends. A line commented out, a value the system doesn't
+    /// read, and a card with neither leave the image's file as it is.
+    #[test]
+    fn an_update_keeps_the_cards_start_lines() {
+        let lit = || r36s_boot_lit(&PANELS, &CLONES, &LIGHTS);
+        let count = |t: &str, key: &str| t.lines().filter(|l| sets(l, key)).count();
+        // A card made for the V21, its file edited on a computer that ends
+        // lines with CR LF, one line put in twice
+        let card = boot_txt(&into_boot(lit(), "v21").unwrap()).unwrap() + "zy_quick=1\r\nzy_start=plain\r\nzy_quick=0\r\n";
+        assert_eq!(own_lines(&card), [("zy_start", "plain"), ("zy_quick", "0")]);
+        // Any zy_quick=0 holds the quick loader off, as the system reads it:
+        // one above a zy_quick=1, and one with blanks before it or after its
+        // "=". zy_quick=1 means nothing, so it is not kept
+        assert_eq!(own_lines("zy_quick=0\nzy_quick=1\n"), [("zy_quick", "0")]);
+        assert_eq!(own_lines("  zy_quick= 0\r\n"), [("zy_quick", "0")]);
+        for (how, out) in [
+            ("picked", into_boot(lit(), "hl-r46h-v20").and_then(|b| own_into_boot(b, &card))),
+            ("kept", keep_into_boot(lit(), &card, false).and_then(|b| own_into_boot(b, &card))),
+        ] {
+            let out = boot_txt(&out.unwrap()).unwrap();
+            assert_eq!((value_in(&out, "zy_start"), value_in(&out, "zy_quick")), (Some("plain"), Some("0")), "{how}");
+            assert_eq!((count(&out, "zy_start"), count(&out, "zy_quick")), (1, 1), "{how}");
+            // (the image's file here is the checkout's, which git ends with
+            // CR LF on Windows)
+            let crlf = CARDS.contains("\r\n");
+            assert!(out.split_inclusive('\n').all(|l| l.ends_with("\r\n") == crlf), "{how}");
+        }
+        // With a board picked the board is the picked one's, and the rest is
+        // the image's file: only the two lines are added
+        let picked = boot_txt(&into_boot(lit(), "hl-r46h-v20").unwrap()).unwrap();
+        let out = boot_txt(&own_into_boot(into_boot(lit(), "hl-r46h-v20").unwrap(), &card).unwrap()).unwrap();
+        let rest: Vec<_> = out.lines().filter(|l| !sets(l, "zy_start") && !sets(l, "zy_quick")).collect();
+        assert_eq!(rest, picked.lines().collect::<Vec<_>>());
+        // A card with no board line at all, as many older cards are: not
+        // refused, and its lines kept with the board kept and picked
+        let bare = "zy_quick=0\r\nzy_start=plain\r\n";
+        for (how, out) in [
+            ("kept", keep_into_boot(lit(), bare, false).and_then(|b| own_into_boot(b, bare))),
+            ("picked", into_boot(lit(), "v21").and_then(|b| own_into_boot(b, bare))),
+        ] {
+            let out = boot_txt(&out.unwrap()).unwrap();
+            assert_eq!((value_in(&out, "zy_start"), value_in(&out, "zy_quick")), (Some("plain"), Some("0")), "{how}");
+        }
+        // One of the two alone
+        let out = boot_txt(&own_into_boot(lit(), "zy_quick=0\n").unwrap()).unwrap();
+        assert_eq!((value_in(&out, "zy_start"), value_in(&out, "zy_quick")), (None, Some("0")));
+        // Commented out, a value the system doesn't read, none: the image's file
+        for card in [CARDS, "#zy_start=plain\n# zy_quick=0\n", "zy_start=fast\nzy_quick=2\nzy_quick=\n", "zy_quick=1\n"] {
+            assert!(own_lines(card).is_empty(), "{card}");
+            assert_eq!(own_into_boot(lit(), card).unwrap(), lit(), "{card}");
+        }
     }
 
     /// What can't be kept is refused with nothing written, never a card
@@ -912,13 +1107,24 @@ pub(crate) mod tests {
     /// panel, clone board or parts the image has no overlay for
     #[test]
     fn an_update_refuses_lines_the_image_cannot_take() {
-        let e = keep_into_boot(r36s_boot(&PANELS), "zy_panel=9\n").unwrap_err();
+        let e = keep_into_boot(r36s_boot(&PANELS), "zy_panel=9\n", false).unwrap_err();
         assert!(e.contains("zy_panel=9") && e.contains("Board step") && e.contains("Nothing was written"), "{e}");
-        let e = keep_into_boot(r36s_boot(&["4"]), "zy_panel=4v22\n").unwrap_err();
+        let e = keep_into_boot(r36s_boot(&["4"]), "zy_panel=4v22\n", false).unwrap_err();
         assert!(e.contains("overlays/panel-4v22.dtbo") && e.contains("newer image"), "{e}");
-        let e = keep_into_boot(r36s_boot_with(&PANELS, &[]), "zy_clone=v2p1\n").unwrap_err();
+        let e = keep_into_boot(r36s_boot_with(&PANELS, &[]), "zy_clone=v2p1\n", false).unwrap_err();
         assert!(e.contains("overlays/clone-v2p1.dtbo"), "{e}");
-        assert!(keep_into_boot(r36s_boot(&PANELS), "zy_board=nothing\n").is_err());
+        assert!(keep_into_boot(r36s_boot(&PANELS), "zy_board=nothing\n", false).is_err());
+        // A motor added since: its line beside the card's own, and once only when the card has it already
+        for card in ["zy_panel=4v22\n", "zy_panel=4v22\nzy_board=motor\n"] {
+            let out = boot_txt(&keep_into_boot(r36s_boot(&PANELS), card, true).unwrap()).unwrap();
+            assert_eq!((panel_in(&out), parts_in(&out)), (Some("4v22"), Some(MOTOR)));
+            assert_eq!(out.matches("\nzy_board=").count(), 1);
+        }
+        assert_eq!(parts_in(&boot_txt(&keep_into_boot(r36s_boot(&PANELS), CARDS, true).unwrap()).unwrap()), Some(MOTOR));
+        // not on a clone board, a handheld named, or a board with parts of its own
+        for card in ["zy_clone=v2p1\n".to_string(), format!("zy_handheld={}\n", HANDHELDS[0]), format!("zy_board={}\n", BOARD_PARTS.iter().find(|p| **p != MOTOR).unwrap())] {
+            assert!(keep_into_boot(r36s_boot(&PANELS), &card, true).unwrap_err().contains("cannot use an added rumble motor"), "{card}");
+        }
     }
 
     #[test]
@@ -1108,11 +1314,11 @@ pub(crate) mod tests {
         let lines: Vec<&str> = text.lines().map(str::trim_end).collect();
         let at = lines.iter().position(|l| *l == "#zy_light=green").expect("its help's example");
         assert_eq!(lines[at + 1], "zy_light=green", "after its example");
-        let out = into_boot(lit(), "v30").unwrap();
-        assert_eq!(light_in(&boot_txt(&out).unwrap()), Some("blue"));
-        assert_eq!(light_in(&boot_txt(&into_boot(lit(), "v22-2534").unwrap()).unwrap()), Some("blue"));
+        for id in ["v22-2534", "v30"] {
+            assert_eq!(light_in(&boot_txt(&into_boot(lit(), id).unwrap()).unwrap()), None, "{id}");
+        }
         // Made again for a board whose colour is not known: the line gone
-        let again = boot_txt(&into_boot(out, "v22").unwrap()).unwrap();
+        let again = boot_txt(&into_boot(into_boot(lit(), "v21").unwrap(), "v22").unwrap()).unwrap();
         assert_eq!(again, with_board_id(&with_board(CARDS, "4v22"), Some("v22")));
         assert_eq!(light_in(&again), None);
         // With the motor ticked, the light still
@@ -1120,8 +1326,8 @@ pub(crate) mod tests {
         // A clone board never gets one
         assert_eq!(light_in(&boot_txt(&into_boot(lit(), "v2p1").unwrap()).unwrap()), None);
         // An image from before the lights' overlays: no line, and it installs
-        let old = boot_txt(&into_boot(r36s_boot(&PANELS), "v30").unwrap()).unwrap();
-        assert_eq!(old, with_board_id(&with_board(CARDS, "4v22"), Some("v30")));
+        let old = boot_txt(&into_boot(r36s_boot(&PANELS), "v21").unwrap()).unwrap();
+        assert_eq!(old, with_board_id(&with_board(CARDS, "4v22"), Some("v21")));
         assert_eq!(light_in(&old), None);
         // The card's file names each colour's line, commented out
         for l in LIGHTS {
@@ -1177,7 +1383,7 @@ pub(crate) mod tests {
             [
                 ("hl-r36h-v20", Some("4"), Some("r36h")),
                 ("hl-r36h-v21", Some("4v22"), Some("r36h")),
-                ("hl-r45h-v22", Some("r45hv22"), Some("r46h")),
+                ("hl-r45h-v22", Some("r45hv22"), Some("r36hpromax")),
                 ("hl-r46h-v20", Some("r46h"), Some("r46h")),
                 ("hl-r46h-v22", Some("r46hv22"), Some("r46h")),
             ]
@@ -1371,11 +1577,11 @@ pub(crate) mod tests {
         let out = into_boot(r36s_boot(&PANELS), "hl-r45h-v22").unwrap();
         let text = boot_txt(&out).unwrap();
         assert_eq!((panel_in(&text), handheld_in(&text), parts_in(&text), board_id_in(&text)),
-                   (Some("r45hv22"), Some("r46h"), Some("r45hv22"), Some("hl-r45h-v22")));
-        for existing in [text.as_str(), "zy_panel=r45hv22\nzy_handheld=r46h\nzy_board=r45hv22\n"] {
-            let kept = boot_txt(&keep_into_boot(r36s_boot(&PANELS), existing).unwrap()).unwrap();
+                   (Some("r45hv22"), Some("r36hpromax"), Some("r45hv22"), Some("hl-r45h-v22")));
+        for existing in [text.as_str(), "zy_panel=r45hv22\nzy_handheld=r36hpromax\nzy_board=r45hv22\n"] {
+            let kept = boot_txt(&keep_into_boot(r36s_boot(&PANELS), existing, false).unwrap()).unwrap();
             assert_eq!((panel_in(&kept), handheld_in(&kept), parts_in(&kept), board_id_in(&kept)),
-                       (Some("r45hv22"), Some("r46h"), Some("r45hv22"), board_id_in(existing)));
+                       (Some("r45hv22"), Some("r36hpromax"), Some("r45hv22"), board_id_in(existing)));
         }
         let other = boot_txt(&into_boot(out, "v12-panel4").unwrap()).unwrap();
         assert_eq!((panel_in(&other), handheld_in(&other), parts_in(&other), board_id_in(&other)),
@@ -1392,8 +1598,11 @@ pub(crate) mod tests {
             }
             let bytes = disk.into_inner();
             assert!(into_boot(bytes.clone(), "hl-r45h-v22").unwrap_err().contains(missing));
-            assert!(keep_into_boot(bytes, &text).unwrap_err().contains(missing));
+            assert!(keep_into_boot(bytes, &text, false).unwrap_err().contains(missing));
         }
+        // Its parts are its own: a motor its owner added is never put on it
+        assert!(!motor_fits(find("hl-r45h-v22").unwrap()));
+        assert!(keep_into_boot(r36s_boot(&PANELS), &text, true).unwrap_err().contains("cannot use an added rumble motor"));
     }
 
     #[test]

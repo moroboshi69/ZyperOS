@@ -11,7 +11,8 @@
  * port, rather than three hands copying one picture.
  *
  * A pill at the top center of the screen: the setting's mark on the left (a
- * speaker, with a cross at silence, or a sun whose rays grow with the level)
+ * speaker, with a cross at silence, or a sun whose rays come with the level,
+ * each a sprite of design/pixel/marks)
  * and one segment per step to its right, filled up to the level. And the
  * holds, the same pill with their own mark, its segments filling as the
  * buttons are held: POWER's (OSDBAR_POWER), SELECT's where SELECT held is
@@ -40,9 +41,10 @@
  * with src/design.h they read, is MPL.
  *
  * The geometry is in DESIGN UNITS, the launcher's 1024x768 drawing space,
- * and `scale` is output pixels per unit: 1 for ZyperOS, 0.625 for the Pixel 2's
- * 640x480 panel. Every edge is antialiased from its distance to the pixel's
- * center, so it is as crisp at 0.625 as at 1. */
+ * and `scale` is output pixels per unit: 1 on a 1024x768 panel, 0.625 on the
+ * Pixel 2's 640x480. The bar is pixel art: a grid of cells, each a whole
+ * number of pixels at `scale` (osdbar_cell), every cell one flat color, the
+ * pill's ends stepped and its steps square. Nothing is antialiased. */
 
 #include <stdbool.h>
 #include <stdint.h>
@@ -213,6 +215,38 @@ void osdbar_look_plain(osdbar_look *l, int kind, int level, int max);
 float osdbar_pill_w(const osdbar_look *l);
 float osdbar_word_x(const osdbar_look *l);
 
+/* The bar is pixel art, and its grid is whole pixels on the screen it is
+ * drawn for: a cell is this many pixels at `scale` (3 at 1, 2 on a 640x480
+ * panel). So a host draws the buffer of osdbar_size at the same `scale` its
+ * screen has and puts it on a whole pixel; a bar painted at one scale and
+ * stretched to another has no whole cells. */
+int osdbar_cell(float scale);
+
+/* Where things stand in the buffer for a look at `scale`, in pixels: the
+ * pill's box (whole cells each way); step `i`'s box, 0 the first; and the
+ * corner of the mark with its sprite as the look has it, a level's or a
+ * hold's, 16 rows of 16 cells of design/pixel/marks (X a cell, x a cell at
+ * 55%). */
+void osdbar_pill_px(const osdbar_look *l, float scale, int *x, int *y, int *w, int *h);
+void osdbar_step_px(const osdbar_look *l, float scale, int i, int *x, int *y, int *w, int *h);
+const char *const *osdbar_mark_px(const osdbar_look *l, float scale, int *x, int *y);
+
+/* A level for a tile of the Quick Settings sheet (src/quick.h): the mark of
+ * the look's kind at its step at the left and the same square steps over the
+ * rest of `w`, in the middle of `h`, into px (ARGB, `stride` pixels a row).
+ * The boost (ncells, fill, charge, grow, morph, tick) is in the tile too: the
+ * steps draw in, and its cells stand at the end, the charging one before
+ * them, the mark with the boost's own part, all in the theme's warning color;
+ * with none of it, or no cells at all, the plain level. Flash and push are the
+ * pill's own. `ink`, for the tile under the cursor: everything but the
+ * boost in that color, a step not reached at OSDBAR_THIN of 255, and each
+ * boost cell in a frame of it. NULL, the pill's colors. `bare` leaves the
+ * pixels around it all clear, else they are the theme's surface. `scale`,
+ * `theme` and `premul` as osdbar_render's. */
+#define OSDBAR_THIN 72
+void osdbar_render_tile(uint32_t *px, int w, int h, int stride, float scale,
+                        int theme, const osdbar_look *look, const ds_rgb *ink, bool bare, bool premul);
+
 /* OSDBAR_MENU's look: the hold's segments, MENU's three lines drawn in
  * with them */
 void osdbar_look_menu(osdbar_look *l, int level, int max);
@@ -230,6 +264,21 @@ void osdbar_render_look(uint32_t *px, int w, int h, int stride, float scale,
  * file (themefile_read_bar). For the thread that draws the bar, as
  * osdbar_render is. */
 void osdbar_colors(int theme, const ds_theme *t);
+
+/* Corners: Square (DESIGN.md 3.5): the pill with square ends, everywhere it
+ * is drawn. Set where osdbar_colors is, from the same settings; any thread
+ * may set it, and a bar on the screen is painted again. */
+void osdbar_square(bool square);
+
+/* Moves when the colors or the corners do: for a host that keeps the bar it
+ * painted, on the thread that draws */
+unsigned osdbar_gen(void);
+
+/* The color of the boost's parts in a tile under the cursor, where they lie
+ * on the accent: the theme's warning, and the light theme's surface, in both
+ * themes, where the accent is of the warning's own family (Red, Orange and
+ * Pink), on which it would be lost. Off the accent the boost is the warning. */
+ds_rgb osdbar_boost_on(const ds_theme *th);
 
 /* Draws the bar into px, w x h from osdbar_size, `stride` pixels a row,
  * clearing what is there. `theme` is DS_LIGHT or DS_DARK (src/design.h);

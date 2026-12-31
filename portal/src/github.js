@@ -1,32 +1,23 @@
 // GitHub's webhook: PRs link to requests ("Fixes zyperos.com/board/12" or
 // "Part of ..."), a merge moves them, and a release that has the merge marks
 // them Ready to test (an rc) or Released (a final). Nobody types a status.
-import { onPrMerged, onShipped, endSeason } from "./bones.js";
-import { createRun } from "./runs.js";
-import { json } from "./http.js";
-import { now, addEvent, putSetting, getSetting } from "./db.js";
+// The request writes a release down; its items move on the timer (src/release.js).
+import { onPrMerged, onShipped, authorsShipped } from "./bones.js";
+import { json, outside } from "./http.js";
+import { now, viaTool, putSetting, getSetting, dbRefused } from "./db.js";
 import { touch } from "./claims.js";
-import { notify } from "./notify.js";
+import { tellMoved, moveNotice, releaseSays } from "./notify.js";
+import { COUNTS, cmp, label, writeDown, isMoving } from "./release.js";
 import { en } from "./i18n.js";
+import { parseLinks } from "./pr-links.js";
 import { RELEASE_IMAGES } from "./gen/devices.js";
 
-const LINK = /^\s*(fixes|part of)\s+(?:https?:\/\/)?zyperos\.com\/board\/(\d+)\b/gim;
-export function parseLinks(body) {
-  const out = [];
-  for (const m of String(body || "").matchAll(LINK)) out.push({ n: Number(m[2]), rel: m[1].toLowerCase() === "fixes" ? "fixes" : "part" });
-  return out;
-}
-
-// Only v1.2.3 and v1.2.3-rc.4 count; test/, cores-, kit and backup tags do not
-const COUNTS = /^v(\d+)\.(\d+)\.(\d+)(?:-rc\.(\d+))?$/;
-const key = tag => { const m = tag.match(COUNTS); return [+m[1], +m[2], +m[3], m[4] == null ? Infinity : +m[4]]; };
-const cmp = (a, b) => { const x = key(a), y = key(b); for (let i = 0; i < 4; i++) if (x[i] !== y[i]) return x[i] < y[i] ? -1 : 1; return 0; };
-const label = tag => tag.slice(1);
-
-async function verify(req, env, body) {
-  if (!env.GITHUB_WEBHOOK_SECRET) return false;
+// A delivery's signature, against the webhook's secret: this repository's
+// here, the catalog's in src/apps-hook.js
+export async function signed(req, secret, body) {
+  if (!secret) return false;
   const sig = req.headers.get("X-Hub-Signature-256") || "";
-  const k = await crypto.subtle.importKey("raw", new TextEncoder().encode(env.GITHUB_WEBHOOK_SECRET || ""), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const k = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
   const want = "sha256=" + [...new Uint8Array(await crypto.subtle.sign("HMAC", k, new TextEncoder().encode(body)))].map(b => b.toString(16).padStart(2, "0")).join("");
   if (sig.length !== want.length) return false;
   let d = 0;
@@ -34,14 +25,15 @@ async function verify(req, env, body) {
   return d === 0;
 }
 
-const gh = (env, path, init = {}) => fetch(`https://api.github.com/repos/${env.REPO || "tarikbc/ZyperOS"}${path}`,
+const gh = (env, path, init = {}) => outside(env, `https://api.github.com/repos/${env.REPO || "tarikbc/ZyperOS"}${path}`,
   { headers: { Authorization: "Bearer " + env.GITHUB_TOKEN, Accept: "application/vnd.github+json", "User-Agent": "zyper-board" }, ...init });
 
-// A GET for the timer's numbers: its JSON, or null for no answer. A slow
-// GitHub must not hold the timer
+// A slow GitHub must not hold the timer
+const inTime = env => AbortSignal.timeout(Number(env.GITHUB_TIMEOUT_MS) || 5000);
+// A GET for the timer's numbers: its JSON, or null for no answer
 async function timedGet(env, path) {
   try {
-    const r = await gh(env, path, { signal: AbortSignal.timeout(Number(env.GITHUB_TIMEOUT_MS) || 5000) });
+    const r = await gh(env, path, { signal: inTime(env) });
     return r.status === 204 ? [] : r.ok ? await r.json() : null;
   } catch { return null; }
 }
@@ -97,40 +89,82 @@ async function countedReleases(env) {
     .map(x => ({ tag: x.tag_name, pre: !!x.prerelease, at: Date.parse(x.published_at || 0) || 0 })).sort((a, b) => cmp(a.tag, b.tag));
 }
 
+// One word of the answer counts here, and the whole of it has up to 250 commits
+// and the text of 300 changed files. GitHub gives the files on the first page
+// only, so the second one, of one commit, is the smallest answer with the word
 async function contains(env, sha, tag, cache) {
   const k = sha + "@" + tag;
   if (!(k in cache)) {
-    const r = await gh(env, `/compare/${sha}...${encodeURIComponent(tag)}`);
+    const r = await gh(env, `/compare/${sha}...${encodeURIComponent(tag)}?per_page=1&page=2`, { signal: inTime(env) });
     if (!r.ok && r.status !== 404) throw new Error("GitHub compare: " + r.status);
     cache[k] = r.ok && ["ahead", "identical"].includes((await r.json()).status);
   }
   return cache[k];
 }
 
-// The merged "Fixes" PRs of a request and when the last one merged, or null
-// while any is not merged
-async function fixes(db, id) {
-  const rows = (await db.prepare("SELECT state, merge_sha, merged_at FROM prs WHERE request_id = ? AND rel = 'fixes'").bind(id).all()).results;
-  if (!rows.length || rows.some(x => x.state !== "merged" || !x.merge_sha)) return null;
-  return { shas: rows.map(x => x.merge_sha), mergedAt: Math.max(...rows.map(x => x.merged_at || 0)) };
+// The last commit of a merged pull request: GitHub keeps it as it was at the merge.
+// Null when GitHub says that it is not merged, or merged as another commit than ours
+async function headOf(env, n, sha, cache) {
+  const k = "head of " + n;
+  if (!(k in cache)) {
+    const r = await gh(env, `/pulls/${n}`, { signal: inTime(env) });
+    if (!r.ok && r.status !== 404) throw new Error("GitHub pull request: " + r.status);
+    const p = r.ok ? await r.json() : null;
+    cache[k] = p && p.merged === true && p.merge_commit_sha === sha && p.head && p.head.sha || null;
+  }
+  return cache[k];
 }
 
-// Move a request only from where it is expected to be, in one statement, so
-// two deliveries at once cannot both move it (and tell people twice)
-async function moveIf(db, id, status, from, eventText, extra = {}) {
-  const keys = Object.keys(extra);
-  const r = await db.prepare(`UPDATE requests SET status = ?, updated_at = ?${keys.map(k => `, ${k} = ?`).join("")}
-    WHERE id = ? AND status IN (${from.map(() => "?").join(",")}) RETURNING id`).bind(status, now(), ...keys.map(k => extra[k]), id, ...from).first();
-  if (r) await addEvent(db, id, eventText);
-  return !!r;
+// A release has a merged pull request when its tag has the merge, or the pull
+// request's own last commit: a tag can be on that commit, and the merge into main
+// is then beside it (1.1.3-rc.1). GitHub is asked for that commit only when the
+// merge is not in the tag. After a squash it is in no tag, so the merge alone counts
+async function has(env, f, tag, cache) {
+  if (await contains(env, f.sha, tag, cache)) return true;
+  const head = await headOf(env, f.number, f.sha, cache);
+  return !!head && contains(env, head, tag, cache);
+}
+
+// The merged "Fixes" PRs of a request and when the last one merged, or null
+// while any is not merged. One that was closed is no link any more (onPull)
+async function fixes(db, id) {
+  const rows = (await db.prepare("SELECT number, state, merge_sha, merged_at FROM prs WHERE request_id = ? AND rel = 'fixes' AND state != 'closed'").bind(id).all()).results;
+  if (!rows.length || rows.some(x => x.state !== "merged" || !x.merge_sha)) return null;
+  return { merges: rows.map(x => ({ number: x.number, sha: x.merge_sha })), mergedAt: Math.max(...rows.map(x => x.merged_at || 0)) };
+}
+
+// Move a request only from where it is expected to be, so two deliveries at
+// once cannot both move it (and tell people twice). The move, its line in the
+// history and what its followers read of it (notice: { text, v }) are one
+// transaction: all of them, or none. The move is the last statement, since the
+// others ask if it is still to come
+async function moveIf(db, id, status, from, eventText, extra, notice) {
+  const keys = Object.keys(extra), t = now(), marks = from.map(() => "?").join(",");
+  const out = await db.batch([
+    db.prepare(`INSERT INTO events (request_id, text, person_id, created_at, step, via) SELECT id, ?, NULL, ?, ?, ? FROM requests WHERE id = ? AND status IN (${marks})`).bind(eventText, t, status, viaTool(), id, ...from),
+    moveNotice(db, id, notice, from, t),
+    db.prepare(`UPDATE requests SET status = ?, updated_at = ?${keys.map(k => `, ${k} = ?`).join("")} WHERE id = ? AND status IN (${marks}) RETURNING id`).bind(status, t, ...keys.map(k => extra[k]), id, ...from),
+  ]);
+  return out.at(-1).results.length > 0;
 }
 
 // Move a firmware request on to the first rc and the first final, among
 // `rels`, that have all its fixes. Releases made before the last fix merged
-// cannot have it, so GitHub is not asked about them.
-async function advance(env, ctx, id, rels, cache) {
+// cannot have it, so GitHub is not asked about them. While that release's items
+// still move (src/release.js), its people hear of all of them in one message.
+// work: the version whose work this is, which may have been cut short in this
+// item: then it is moved, and what comes after the move is done again. since:
+// the same for GitHub's request (webhook), and when it first came
+export async function advance(env, ctx, id, rels, cache, work = null, since = 0) {
   const db = env.DB;
-  const r = await db.prepare("SELECT id, status, area, ready_in FROM requests WHERE id = ?").bind(id).first();
+  const r = await db.prepare("SELECT id, status, area, ready_in, released_in, step_at FROM requests WHERE id = ?").bind(id).first();
+  if (work && r && r.status === "released" && r.released_in === work) return onShipped(env, ctx, id, work, { again: true });
+  if (r && r.area === "firmware" && cutShort(r, since)) {
+    const v = r.status === "released" ? r.released_in : r.ready_in;
+    if (!(await isMoving(env, v))) await tellMoved(env, ctx, id, null, false);
+    if (r.status === "released") await onShipped(env, ctx, id, v, { again: true });
+    return;
+  }
   if (!r || r.area !== "firmware" || !["accepted", "progress", "ready"].includes(r.status)) return;
   const f = await fixes(db, id);
   if (!f) return;
@@ -138,19 +172,20 @@ async function advance(env, ctx, id, rels, cache) {
   for (const x of rels) {
     if ((x.pre ? rc : fin) || (f.mergedAt && x.at && x.at < f.mergedAt)) continue;
     let all = true;
-    for (const s of f.shas) if (!(await contains(env, s, x.tag, cache))) { all = false; break; }
+    for (const m of f.merges) if (!(await has(env, m, x.tag, cache))) { all = false; break; }
     if (all) { if (x.pre) rc = x.tag; else fin = x.tag; }
   }
-  if (fin) {
-    if (await moveIf(db, id, "released", ["accepted", "progress", "ready"], en("Released in {v}", { v: label(fin) }), { released_in: label(fin), ready_in: r.ready_in || (rc && cmp(rc, fin) < 0 ? label(rc) : null) })) {
-      await notify(env, ctx, id, en("Released in {v}.", { v: label(fin) }), { to: "followers", origin: true });
-      await onShipped(env, ctx, id, label(fin));
-    }
-  } else if (rc) {
-    if (await moveIf(db, id, "ready", ["accepted", "progress"], en("Ready to test in {v}", { v: label(rc) }), { ready_in: label(rc) }))
-      await notify(env, ctx, id, en("Ready to test in {v}. Install it, then tell us if it works.", { v: label(rc) }), { to: "followers", origin: true });
-  }
+  if (!fin && !rc) return;
+  const v = label(fin || rc), text = releaseSays(v, !fin), held = work || await isMoving(env, v), notice = { text, v: held ? v : null };
+  const moved = fin ? await moveIf(db, id, "released", ["accepted", "progress", "ready"], en("Released in {v}", { v }), { released_in: v, ready_in: r.ready_in || (rc && cmp(rc, fin) < 0 ? label(rc) : null) }, notice)
+    : await moveIf(db, id, "ready", ["accepted", "progress"], en("Ready to test in {v}", { v }), { ready_in: v }, notice);
+  if (!moved) return;
+  if (!held) await tellMoved(env, ctx, id, text, true);
+  if (fin) await onShipped(env, ctx, id, v);
 }
+
+// A request that came first at since and was cut short moved it
+const cutShort = (r, since) => since > 0 && ["ready", "released"].includes(r.status) && r.step_at >= since;
 
 // After a Fixes PR merges or closes, or a request's area changes: a site or
 // Discord request is live at once; a firmware one waits for the release that
@@ -158,119 +193,236 @@ async function advance(env, ctx, id, rels, cache) {
 export async function settle(env, ctx, id, state = { rels: null, cache: {} }) {
   const db = env.DB;
   if (!(await fixes(db, id))) return;
-  const r = await db.prepare("SELECT area FROM requests WHERE id = ?").bind(id).first();
+  const r = await db.prepare("SELECT area, status, step_at FROM requests WHERE id = ?").bind(id).first();
   if (r.area !== "firmware") {
-    if (await moveIf(db, id, "released", ["accepted", "progress"], en("Released"))) {
-      await notify(env, ctx, id, en("Released: it is live now."), { to: "followers", origin: true });
-      await onShipped(env, ctx, id, null);
-    }
+    const text = LIVE(), moved = await moveIf(db, id, "released", ["accepted", "progress"], en("Released"), {}, { text });
+    if (!moved && !cutShort(r, state.since)) return;
+    await tellMoved(env, ctx, id, text, moved);
+    await onShipped(env, ctx, id, null, { again: !moved });
     return;
   }
   state.rels = state.rels || await countedReleases(env);
-  await advance(env, ctx, id, state.rels, state.cache);
+  await advance(env, ctx, id, state.rels, state.cache, null, state.since);
 }
 
-// The versions a bug's form offers: the newest final, and the newest rc when it is newer
-async function keepVersions(db, rels) {
-  const fin = rels.filter(x => !x.pre).at(-1), rc = rels.filter(x => x.pre).at(-1);
-  const v = [fin, rc && (!fin || cmp(rc.tag, fin.tag) > 0) ? rc : null].filter(Boolean).map(x => label(x.tag));
-  if (v.length) await putSetting(db, "versions", v.join(","));
+// GitHub's events of one pull request can come out of order, two at once, or
+// days late (Redeliver). settings["pull:<number>"] keeps the time of the newest
+// one taken, at: GitHub's own updated_at of the pull request, in milliseconds.
+// - A merge is the end: its time is after every other, so nothing opens it again,
+//   and an event that comes after it links nothing, moves nothing and tells nobody.
+//   The merge has the newest text, so a link that an older text has and it has not
+//   is one that somebody took out.
+// - updated_at has whole seconds. In one second a close goes before what is open,
+//   and a reopen before the close, since a reopen always follows one. Of two that
+//   are the same in this too, the last to come counts.
+// The rule is in each statement (isNewest), never in a read before it, so what
+// another event wrote meanwhile holds. sha and merged: the merge's own, for a
+// link that comes after it. closed: 1 for a close without a merge, for the same (linkPr)
+const MERGE_END = 9e15;
+const timeOf = (p, action) => (p.merged ? MERGE_END : (Date.parse(p.updated_at || "") || now()) + (p.state === "closed" ? 1 : action === "reopened" ? 2 : 0));
+const isNewest = (n, at) => `EXISTS (SELECT 1 FROM settings WHERE key = 'pull:${n}' AND json_extract(value, '$.at') = ${at})`;
+// A merge from before these times were kept is known by its rows
+const takeTime = (db, n, at, sha, merged, closed = 0) => db.prepare(`INSERT INTO settings (key, value) SELECT 'pull:${n}', json_object('at', ${at}, 'sha', ?1, 'merged', ?2, 'closed', ${closed ? 1 : 0})
+  WHERE ${at === MERGE_END ? "1" : `NOT EXISTS (SELECT 1 FROM prs WHERE number = ${n} AND state = 'merged') AND NOT EXISTS (SELECT 1 FROM unlinked_prs WHERE number = ${n} AND state = 'merged')`}
+  ON CONFLICT(key) DO UPDATE SET value = excluded.value WHERE json_extract(value, '$.at') < json_extract(excluded.value, '$.at')`).bind(sha, merged);
+
+// Steps that do not stop each other: one that always fails leaves only itself
+// undone. end() then says so, and the event stays begun (webhook)
+function steps() {
+  const failed = [];
+  return { async go(f) { try { return await f(); } catch (e) { if (dbRefused(e)) throw e; console.error("github webhook", e && e.message || e); failed.push(e); } }, end() { if (failed.length) throw failed[0]; } };
 }
 
-async function onPull(env, ctx, p, action) {
-  const db = env.DB, n = p.number, state = { rels: null, cache: {} };
+// Each step can be done again, by the same request that was cut short (since:
+// when it first came, else 0; webhook): the links and their lines in the
+// history are one transaction, a move and its followers' lines are another,
+// and bones and toys have a key of their own. True when it was the newest event
+async function onPull(env, ctx, p, action, since = 0) {
+  const db = env.DB, n = Number(p.number), state = { rels: null, cache: {}, since }, each = steps();
   // A merged PR's links are what they were at the merge: a later edit moves nothing
-  if (p.merged && action !== "closed") return;
+  if (p.merged && action !== "closed") return false;
+  const at = timeOf(p, action), NEWEST = isNewest(n, at), t = now(), line = "INSERT INTO events (request_id, text, person_id, created_at, step, via)";
   // Closed without a merge: it no longer links anything, and stops holding its requests back
   if (p.state === "closed" && !p.merged) {
-    const had = (await db.prepare("SELECT request_id FROM prs WHERE number = ?").bind(n).all()).results;
-    await db.batch([db.prepare("DELETE FROM prs WHERE number = ?").bind(n), db.prepare("DELETE FROM unlinked_prs WHERE number = ?").bind(n)]);
-    for (const h of had) await addEvent(db, h.request_id, en("Pull request #{n} was closed", { n }));
-    for (const h of had) await settle(env, ctx, h.request_id, state);
-    return;
+    // Its links are marked first and go last, so one cut short still knows its items
+    const out = await db.batch([
+      takeTime(db, n, at, null, null, true),
+      db.prepare(`${line} SELECT r.id, ?, NULL, ?, r.status, ? FROM prs p JOIN requests r ON r.id = p.request_id WHERE p.number = ? AND p.state != 'closed' AND ${NEWEST}`).bind(en("Pull request #{n} was closed", { n }), t, viaTool(), n),
+      db.prepare(`UPDATE prs SET state = 'closed' WHERE number = ? AND state != 'closed' AND ${NEWEST}`).bind(n),
+      db.prepare(`DELETE FROM unlinked_prs WHERE number = ? AND ${NEWEST}`).bind(n),
+      db.prepare(`SELECT request_id FROM prs WHERE number = ? AND state = 'closed' AND ${NEWEST}`).bind(n),
+      db.prepare(`SELECT ${NEWEST} AS yes`),
+    ]);
+    if (!out.at(-1).results[0].yes) return false;
+    const had = out.at(-2).results;
+    for (const h of had) await each.go(() => settle(env, ctx, h.request_id, state));
+    each.end();
+    if (had.length) await db.prepare(`DELETE FROM prs WHERE number = ? AND state = 'closed' AND ${NEWEST}`).bind(n).run();
+    return true;
   }
   const links = parseLinks(p.body);
   const pstate = p.merged ? "merged" : p.draft ? "draft" : "open";
   const known = (await db.prepare(`SELECT id FROM requests WHERE id IN (${links.map(() => "?").join(",") || "NULL"}) AND status NOT IN ('hidden', 'draft')`).bind(...links.map(l => l.n)).all()).results.map(x => x.id);
-  const said = links.filter(l => known.includes(l.n));
-  // The links a maintainer made in the review queue hold whatever the description says
-  const kept = (await db.prepare("SELECT request_id AS n, rel FROM prs WHERE number = ? AND manual = 1").bind(n).all()).results;
-  const mine = [...said, ...kept.filter(k => !said.some(l => l.n === k.n))];
-  const before = (await db.prepare("SELECT request_id FROM prs WHERE number = ?").bind(n).all()).results.map(x => x.request_id);
-  const mergedAt = p.merged ? (Date.parse(p.merged_at || "") || now()) : null;
+  const said = links.filter((l, i) => known.includes(l.n) && !links.some((x, j) => j > i && x.n === l.n)), ids = said.map(l => l.n), marks = ids.map(() => "?").join(",");
+  const mergedAt = p.merged ? (Date.parse(p.merged_at || "") || t) : null;
   const sha = p.merged ? p.merge_commit_sha : null;
+  // A line in an item's history, while there is no such pull request on it yet
+  // and not when a maintainer took this one out of it (takenOut)
+  const stays = id => `(EXISTS (SELECT 1 FROM prs WHERE number = ${n} AND request_id = ${id}) OR NOT ${takenOut(n, id)})`;
+  const lineOnce = (id, text, merged) => db.prepare(`${line} SELECT id, ?, NULL, ?, status, ? FROM requests
+    WHERE id = ? AND NOT EXISTS (SELECT 1 FROM prs WHERE number = ? AND request_id = requests.id${merged ? " AND state = 'merged'" : ""}) AND ${stays("requests.id")} AND ${NEWEST}`).bind(text, t, viaTool(), id, n);
   // GitHub tells of each push, label and word: a row that says the same already
-  // is not written, since a write makes every kept page and the line old
-  await db.batch([
-    db.prepare(`DELETE FROM prs WHERE number = ? AND manual = 0${said.length ? ` AND request_id NOT IN (${said.map(() => "?").join(",")})` : ""}`).bind(n, ...said.map(l => l.n)),
-    ...said.map(l => db.prepare(`INSERT INTO prs (number, request_id, rel, state, merge_sha, merged_at) VALUES (?, ?, ?, ?, ?, ?)
+  // is not written, since a write makes every kept page and the line old. The
+  // links a maintainer made in the review queue (manual) hold whatever the description says
+  const out = await db.batch([
+    takeTime(db, n, at, sha, mergedAt),
+    db.prepare(`DELETE FROM prs WHERE number = ? AND manual = 0${ids.length ? ` AND request_id NOT IN (${marks})` : ""} AND ${NEWEST}`).bind(n, ...ids),
+    // A new link is a line in the item's history, and so is the merge
+    ...said.map(l => lineOnce(l.n, l.rel === "fixes" ? en("Pull request #{n} fixes it", { n }) : en("Pull request #{n} is part of it", { n }), false)),
+    ...(p.merged ? [...said.map(l => lineOnce(l.n, en("#{n} merged", { n }), true)),
+      db.prepare(`${line} SELECT r.id, ?, NULL, ?, r.status, ? FROM prs p JOIN requests r ON r.id = p.request_id WHERE p.number = ? AND p.manual = 1 AND p.state != 'merged'${ids.length ? ` AND r.id NOT IN (${marks})` : ""} AND ${NEWEST}`).bind(en("#{n} merged", { n }), t, viaTool(), n, ...ids)] : []),
+    ...said.map(l => db.prepare(`INSERT INTO prs (number, request_id, rel, state, merge_sha, merged_at) SELECT ?, ?, ?, ?, ?, ? WHERE ${NEWEST} AND ${stays(l.n)}
       ON CONFLICT(number, request_id) DO UPDATE SET rel = excluded.rel, state = excluded.state, merge_sha = excluded.merge_sha, merged_at = excluded.merged_at
       WHERE rel IS NOT excluded.rel OR state IS NOT excluded.state OR merge_sha IS NOT excluded.merge_sha OR merged_at IS NOT excluded.merged_at`)
       .bind(n, l.n, l.rel, pstate, sha, mergedAt)),
-    db.prepare("UPDATE prs SET state = ?, merge_sha = ?, merged_at = ? WHERE number = ? AND manual = 1 AND (state IS NOT ? OR merge_sha IS NOT ? OR merged_at IS NOT ?)").bind(pstate, sha, mergedAt, n, pstate, sha, mergedAt),
+    db.prepare(`UPDATE prs SET state = ?, merge_sha = ?, merged_at = ? WHERE number = ? AND manual = 1 AND (state IS NOT ? OR merge_sha IS NOT ? OR merged_at IS NOT ?) AND ${NEWEST}`).bind(pstate, sha, mergedAt, n, pstate, sha, mergedAt),
+    ...keepUnlinked(db, p, pstate, sha, mergedAt, NEWEST),
+    db.prepare(`SELECT request_id AS n, rel FROM prs WHERE number = ? AND ${NEWEST}`).bind(n),
+    db.prepare(`SELECT ${NEWEST} AS yes`),
   ]);
-  // A new link is a line in the item's history
-  for (const l of said) if (!before.includes(l.n)) await addEvent(db, l.n, l.rel === "fixes" ? en("Pull request #{n} fixes it", { n }) : en("Pull request #{n} is part of it", { n }));
-  await keepUnlinked(env, p, mine.length > 0, pstate, sha, mergedAt);
+  if (!out.at(-1).results[0].yes) return false;
+  const mine = out.at(-2).results;
   // A PR is activity on a claim only when its author is on that claim
   const author = p.user && await db.prepare("SELECT person_id FROM identities WHERE provider = 'github' AND provider_id = ?").bind(String(p.user.id)).first();
-  if (author) for (const l of mine) await touch(db, l.n, author.person_id);
-  if (!p.merged) return;
-  if (author && mine.some(l => l.rel === "fixes")) await onPrMerged(env, ctx, author.person_id, n);
-  for (const l of mine) {
-    await addEvent(db, l.n, en("#{n} merged", { n }));
-    if (l.rel === "fixes") await settle(env, ctx, l.n, state);
+  if (author) for (const l of mine) await each.go(() => touch(db, l.n, author.person_id));
+  if (p.merged) {
+    // The author's bones first: what an item pays at its move is found by them
+    if (author && mine.some(l => l.rel === "fixes")) await each.go(() => onPrMerged(env, ctx, author.person_id, n));
+    for (const l of mine) if (l.rel === "fixes") await each.go(() => settle(env, ctx, l.n, state));
   }
+  each.end();
+  return true;
 }
 
 // A PR from outside (not the repo's owner, members or collaborators, not a
-// bot) with no Board item waits in the review queue; once linked it leaves
+// bot) with no Board item waits in the review queue; once linked it leaves.
+// Its statements, after those of its links
 const INSIDE = ["OWNER", "MEMBER", "COLLABORATOR"];
 const isOutside = (bot, association) => !bot && !INSIDE.includes(association);
-async function keepUnlinked(env, p, linked, state, sha, mergedAt) {
-  const db = env.DB;
-  const outside = p.user && isOutside(p.user.type === "Bot", p.author_association);
-  if (linked || !outside) return db.prepare("DELETE FROM unlinked_prs WHERE number = ?").bind(p.number).run();
-  await db.prepare(`INSERT INTO unlinked_prs (number, title, url, author_id, author_login, state, merge_sha, merged_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-    ON CONFLICT(number) DO UPDATE SET title = excluded.title, state = excluded.state, merge_sha = excluded.merge_sha, merged_at = excluded.merged_at`)
-    .bind(p.number, String(p.title || "").slice(0, 200), String(p.html_url || ""), String(p.user.id), String(p.user.login || "").slice(0, 60), state, sha, mergedAt, now()).run();
+const fromOutside = p => !!p.user && isOutside(p.user.type === "Bot", p.author_association);
+function keepUnlinked(db, p, state, sha, mergedAt, NEWEST) {
+  const outside = fromOutside(p), linked = "EXISTS (SELECT 1 FROM prs WHERE number = ?1)";
+  return [db.prepare(`DELETE FROM unlinked_prs WHERE number = ?1${outside ? ` AND ${linked}` : ""} AND ${NEWEST}`).bind(p.number),
+    ...(outside ? [db.prepare(`INSERT INTO unlinked_prs (number, title, url, author_id, author_login, state, merge_sha, merged_at, created_at) SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9 WHERE NOT ${linked} AND ${NEWEST}
+      ON CONFLICT(number) DO UPDATE SET title = excluded.title, state = excluded.state, merge_sha = excluded.merge_sha, merged_at = excluded.merged_at`)
+      .bind(p.number, String(p.title || "").slice(0, 200), String(p.html_url || ""), String(p.user.id), String(p.user.login || "").slice(0, 60), state, sha, mergedAt, now())] : [])];
 }
 
-// The review queue's Link: a maintainer's link from a PR to an item. It
+// ---- a maintainer's own link, from the review queue or from an item's page. It
 // counts as a link in the description would: the author's claim activity,
 // and for a merged PR the event, the author's bones and the item's move
-export async function linkPr(env, ctx, u, id, rel) {
-  const db = env.DB;
-  await db.batch([
-    db.prepare(`INSERT INTO prs (number, request_id, rel, state, merge_sha, merged_at, manual) VALUES (?, ?, ?, ?, ?, ?, 1)
-      ON CONFLICT(number, request_id) DO UPDATE SET rel = excluded.rel, manual = 1`).bind(u.number, id, rel, u.state, u.merge_sha, u.merged_at),
-    db.prepare("DELETE FROM unlinked_prs WHERE number = ?").bind(u.number),
-  ]);
-  const author = await db.prepare("SELECT person_id FROM identities WHERE provider = 'github' AND provider_id = ?").bind(u.author_id).first();
-  if (author) await touch(db, id, author.person_id);
-  if (u.state !== "merged") return addEvent(db, id, en("#{n} linked", { n: u.number }));
-  if (author && rel === "fixes") await onPrMerged(env, ctx, author.person_id, u.number);
-  await addEvent(db, id, en("#{n} merged", { n: u.number }));
-  if (rel === "fixes") await settle(env, ctx, id, { rels: null, cache: {} });
+const SAID = { fixes: n => en("Pull request #{n} fixes it", { n }), part: n => en("Pull request #{n} is part of it", { n }) };
+const UNLINKED = n => en("Pull request #{n} is no longer linked", { n });
+// How the queue's link was written in the history before: these lines are still read
+const WAS_LINKED = n => en("#{n} linked", { n });
+const LIVE = () => en("Released: it is live now.");
+// A maintainer took this pull request out of the item: the newest line about their
+// link says so. It holds against whatever the pull request's text says and whenever
+// its events come, until a maintainer links it again. id: a number, or a column's name
+const takenOut = (n, id) => { const says = [UNLINKED(n), SAID.fixes(n), SAID.part(n), WAS_LINKED(n)].map(x => `'${x.replaceAll("'", "''")}'`);
+  return `COALESCE((SELECT e.text = ${says[0]} FROM events e WHERE e.request_id = ${id} AND e.text IN (${says}) ORDER BY e.created_at DESC, e.id DESC LIMIT 1), 0)`; };
+// A line of this pull request in the item's history, once since it was last unlinked, while the link is there
+const sayOnce = (db, id, n, text, linked) => db.prepare(`INSERT INTO events (request_id, text, person_id, created_at, step, via) SELECT r.id, ?1, NULL, ?2, r.status, ?3 FROM requests r WHERE r.id = ?4
+  AND NOT EXISTS (SELECT 1 FROM events e WHERE e.request_id = r.id AND e.text = ?1 AND e.id > COALESCE((SELECT MAX(x.id) FROM events x WHERE x.request_id = r.id AND x.text = ?5), 0)) AND ${linked}`).bind(text, now(), viaTool(), id, UNLINKED(n));
+
+// One pull request of our repository as GitHub has it, in the form of a row of
+// unlinked_prs: null for no answer, { none } when there is none, { closed } for
+// one that was closed without a merge
+export async function askPull(env, n) {
+  if (!env.GITHUB_TOKEN) return null;
+  try {
+    const r = await gh(env, `/pulls/${n}`, { signal: inTime(env) });
+    if (r.status === 404) return { none: true };
+    const p = r.ok ? await r.json() : null;
+    if (!p || p.number !== n || !p.user) return null;
+    if (p.state === "closed" && !p.merged) return { closed: true };
+    return { number: n, state: p.merged ? "merged" : p.draft ? "draft" : "open", merge_sha: p.merged ? p.merge_commit_sha : null, merged_at: p.merged ? Date.parse(p.merged_at || "") || now() : null, author_id: String(p.user.id), at: timeOf(p) };
+  } catch (e) { console.error("GitHub pull request", n, e && e.message || e); return null; }
 }
 
-// GitHub sends "published" and also "prereleased" or "released" for one
-// release; only "published" counts. Only the new release is asked about:
-// older ones were checked when each fix merged.
-async function onRelease(env, ctx, rel) {
-  if (!rel || rel.draft || !COUNTS.test(rel.tag_name)) return;
-  const all = await countedReleases(env);
-  const me = { tag: rel.tag_name, pre: !!rel.prerelease, at: Date.parse(rel.published_at || "") || now() };
-  if (!all.some(x => x.tag === me.tag)) all.push(me), all.sort((a, b) => cmp(a.tag, b.tag));
-  await keepVersions(env.DB, all);
-  const waiting = (await env.DB.prepare(`SELECT DISTINCT r.id FROM requests r JOIN prs p ON p.request_id = r.id
-    WHERE r.area = 'firmware' AND r.status IN ('accepted', 'progress', 'ready') AND p.rel = 'fixes'`).all()).results;
-  const cache = {};
-  for (const w of waiting) await advance(env, ctx, w.id, [me], cache);
-  // A final release ends the season (its own bones in it)
-  if (!me.pre) await endSeason(env, ctx, label(me.tag));
-  // An rc's "Please test" list becomes its test run
-  else await createRun(env, label(me.tag), rel.body || "");
+// u: the pull request, as in unlinked_prs. Done again it does only what is
+// missing, so a request that was cut short is finished by the same link: the
+// link and its lines are one transaction, and what follows has keys of its own.
+// What the Board knows of the pull request holds against u, in the statement: a
+// merge that GitHub told of after u was read makes the link a merged one, and a
+// close that is not older than u (u.at, 0 when nobody knows) refuses it. A merge
+// that u brings is kept as GitHub's event would keep it, so no older event opens it.
+// { already } when nothing of the link was new; { closed }; { own } with the word
+// of the pull request's own text, which a link here does not change
+export async function linkPr(env, ctx, u, id, rel) {
+  const db = env.DB, n = Number(u.number);
+  const had = await db.prepare("SELECT rel, manual FROM prs WHERE number = ? AND request_id = ?").bind(n, id).first();
+  if (had && !had.manual && had.rel !== rel) return { own: had.rel };
+  const linked = state => `EXISTS (SELECT 1 FROM prs WHERE number = ${n} AND request_id = ${Number(id)} AND state ${state ? `= '${state}'` : "!= 'closed'"})`;
+  const merge = (key, column) => `COALESCE((SELECT json_extract(value, '$.${key}') FROM settings WHERE key = 'pull:${n}' AND json_extract(value, '$.at') = ${MERGE_END}),
+    (SELECT ${column} FROM unlinked_prs WHERE number = ${n} AND state = 'merged'), (SELECT ${column} FROM prs WHERE number = ${n} AND state = 'merged' LIMIT 1))`;
+  const out = await db.batch([
+    ...(u.state === "merged" ? [takeTime(db, n, MERGE_END, u.merge_sha, u.merged_at)] : []),
+    db.prepare(`INSERT INTO prs (number, request_id, rel, state, merge_sha, merged_at, manual)
+      SELECT ${n}, ?1, ?2, CASE WHEN k.sha IS NULL THEN ?3 ELSE 'merged' END, k.sha, CASE WHEN k.sha IS NULL THEN NULL ELSE k.at END, 1 FROM (SELECT ${merge("sha", "merge_sha")} AS sha, ${merge("merged", "merged_at")} AS at) k
+      WHERE k.sha IS NOT NULL OR NOT EXISTS (SELECT 1 FROM settings WHERE key = 'pull:${n}' AND json_extract(value, '$.closed') = 1 AND json_extract(value, '$.at') >= ${Number(u.at) || 0})
+      ON CONFLICT(number, request_id) DO UPDATE SET rel = excluded.rel, state = excluded.state, merge_sha = excluded.merge_sha, merged_at = excluded.merged_at
+      WHERE (manual = 1 OR rel IS excluded.rel) AND (rel IS NOT excluded.rel OR state IS NOT excluded.state OR merge_sha IS NOT excluded.merge_sha)`).bind(id, rel, u.state),
+    sayOnce(db, id, n, SAID[rel](n), linked()),
+    sayOnce(db, id, n, en("#{n} merged", { n }), linked("merged")),
+    db.prepare(`DELETE FROM unlinked_prs WHERE number = ${n} AND ${linked()}`),
+    db.prepare(`SELECT state FROM prs WHERE number = ${n} AND request_id = ?`).bind(id),
+  ]);
+  const [row] = out.at(-1).results;
+  if (!row || row.state === "closed") return { closed: true };
+  const merged = row.state === "merged", already = !!had && out.slice(-5, -1).every(r => !r.meta.changes);
+  const author = await db.prepare("SELECT person_id FROM identities WHERE provider = 'github' AND provider_id = ?").bind(u.author_id).first();
+  if (author) await touch(db, id, author.person_id);
+  if (!merged || rel !== "fixes") return { already };
+  if (author) await onPrMerged(env, ctx, author.person_id, n);
+  await settle(env, ctx, id, { rels: null, cache: {} });
+  if (had) await finishMove(env, ctx, id, n);
+  return { already };
+}
+
+// The step the item came to by this link: not one that is older than the link's line
+const movedBy = (db, id, n) => db.prepare(`SELECT status, step_at, ready_in, released_in FROM requests WHERE id = ?1 AND status IN ('ready', 'released')
+  AND step_at >= COALESCE((SELECT MAX(created_at) FROM events WHERE request_id = ?1 AND text IN (?2, ?3)), 0)`).bind(id, SAID.fixes(n), WAS_LINKED(n)).first();
+
+// What comes after a move, when the link that made it was cut short in the last
+// day: the followers' lines were written with the move, so they only have to go,
+// and the bones that are missing. A reporter with no account is not written to
+// again, since nothing says if they were. The bones of this one's author have no such
+// end: each is one row, so a link made again pays what is missing and never twice
+async function finishMove(env, ctx, id, n) {
+  const r = await movedBy(env.DB, id, n);
+  if (r && r.status === "released") await authorsShipped(env, ctx, id, n);
+  if (!r || r.step_at < now() - 86400000) return;
+  const v = r.status === "ready" ? r.ready_in : r.released_in;
+  if (!(v && await isMoving(env, v))) await tellMoved(env, ctx, id, null, false);
+  if (r.status === "released") await onShipped(env, ctx, id, v, { again: true });
+}
+
+// Take out a link that a maintainer made. { gone }, or why not: { none },
+// { own } (the pull request's own text makes it), { moved } (it moved the item, to that step)
+export async function unlinkPr(env, ctx, id, n) {
+  const db = env.DB, l = await db.prepare("SELECT rel, state, manual FROM prs WHERE number = ? AND request_id = ?").bind(n, id).first();
+  if (!l) return { none: true };
+  if (!l.manual) return { own: true };
+  const moved = l.rel === "fixes" && l.state === "merged" && await movedBy(db, id, n);
+  if (moved) return { moved: moved.status };
+  await db.batch([
+    db.prepare("INSERT INTO events (request_id, text, person_id, created_at, step, via) SELECT r.id, ?, NULL, ?, r.status, ? FROM prs p JOIN requests r ON r.id = p.request_id WHERE p.number = ? AND p.request_id = ? AND p.manual = 1").bind(UNLINKED(n), now(), viaTool(), n, id),
+    db.prepare("DELETE FROM prs WHERE number = ? AND request_id = ? AND manual = 1").bind(n, id),
+  ]);
+  // It may have been what held the item back, as a pull request that closes
+  await settle(env, ctx, id);
+  return { gone: true };
 }
 
 // What GitHub tells changes the Control Room: null when it does not, "read"
@@ -287,29 +439,107 @@ function changes(ev, p) {
 // When GitHub last told of a change, for the two answers that are kept: its
 // own read (below) and the alarms (alarmsForReport in src/control-room.js)
 export const CHANGED = "control_room_changed";
-const markChanged = (env, alarms, t = now()) => env.DB.prepare(`INSERT INTO settings (key, value) VALUES (?1, json_object('read', ?2, 'alarms', ?3))
+export const markChanged = (env, alarms, t = now()) => env.DB.prepare(`INSERT INTO settings (key, value) VALUES (?1, json_object('read', ?2, 'alarms', ?3))
   ON CONFLICT(key) DO UPDATE SET value = json_object('read', ?2, 'alarms', MAX(?3, COALESCE(json_extract(value, '$.alarms'), 0)))`).bind(CHANGED, t, alarms ? t : 0).run();
 
 export async function webhook(req, env, ctx) {
   const body = await req.text();
-  if (!(await verify(req, env, body))) return json({ error: "bad signature" }, 401);
+  if (!(await signed(req, env.GITHUB_WEBHOOK_SECRET, body))) return json({ error: "bad signature" }, 401);
   const id = req.headers.get("X-GitHub-Delivery") || "";
-  const fresh = await env.DB.prepare("INSERT OR IGNORE INTO webhook_deliveries (id, received_at) VALUES (?, ?)").bind(id, now()).run();
-  if (!fresh.meta.changes) return json({ ok: true, seen: true });
+  const ev = req.headers.get("X-GitHub-Event"), seen = env.DB.prepare("INSERT OR IGNORE INTO webhook_deliveries (id, received_at) VALUES (?, ?)").bind(id, now());
+  // A release's number is kept with its work, in one transaction (src/release.js),
+  // and one told again is read again, since that changes nothing: Redeliver sends
+  // the same number, and is how a person has the items tried again that did not move
+  // A pull request's event is kept as begun, with its pull request and what it
+  // was, before the work, and its number as seen only after all of it. One that
+  // was cut short or failed is still begun, so the same one again does what is
+  // missing (onPull), and the Control Room says it (unfinished). The others only mark a change
   try {
-    const ev = req.headers.get("X-GitHub-Event"), p = JSON.parse(body || "{}");
-    if (ev === "pull_request" && p.pull_request) await onPull(env, ctx, p.pull_request, p.action);
-    if (ev === "release" && p.action === "published") await onRelease(env, ctx, p.release);
+    const p = JSON.parse(body || "{}"), pull = ev === "pull_request" && p.pull_request, t = now();
+    let since = 0, ended = [];
+    if (pull) {
+      const mark = `${BEGUN}${Number(pull.number)}:${String(p.action).replace(/[^a-z_]/g, "")}:${id}:${wouldGive(pull)}`;
+      const got = (await env.DB.batch([
+        env.DB.prepare("INSERT OR IGNORE INTO webhook_deliveries (id, received_at) SELECT ?1, ?2 WHERE NOT EXISTS (SELECT 1 FROM webhook_deliveries WHERE id = ?3 AND received_at > 0)").bind(mark, t, id),
+        env.DB.prepare("SELECT (SELECT received_at FROM webhook_deliveries WHERE id = ?1) AS begun, EXISTS (SELECT 1 FROM webhook_deliveries WHERE id = ?2 AND received_at > 0) AS seen").bind(mark, id),
+      ]))[1].results[0];
+      if (got.seen) return json({ ok: true, seen: true });
+      since = got.begun === t ? 0 : got.begun;
+      const newest = await onPull(env, ctx, pull, p.action, since);
+      ended = [env.DB.prepare("DELETE FROM webhook_deliveries WHERE id = ?").bind(mark)];
+      // What this one was newer than has nothing left to do, but a merge stays: a close whose row says so (m), or does not say
+      const older = `${BEGUN}${Number(pull.number)}:`;
+      if (newest) ended.push(env.DB.prepare("DELETE FROM webhook_deliveries WHERE id >= ?1 AND id < ?2 AND received_at < ?3 AND (id NOT GLOB ?4 || '*' OR (id GLOB ?4 || '*:*' AND id NOT GLOB ?4 || '*:m*'))").bind(older, older.slice(0, -1) + ";", t, older + "closed:"));
+    }
+    if (ev === "release" && p.action === "published") await writeDown(env, p.release, seen);
     const says = changes(ev, p);
     if (says) await markChanged(env, says === "alarms");
+    await env.DB.batch([...ended, env.DB.prepare("INSERT INTO webhook_deliveries (id, received_at) VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET received_at = excluded.received_at WHERE received_at < 0").bind(id, now())]);
   } catch (e) {
-    // Not done: free the delivery so GitHub's Redeliver can bring it back.
+    // The whole day's limit has an answer of its own (src/soft.js)
+    if (dbRefused(e)) throw e;
+    // Not done, and not kept as seen: GitHub's Redeliver brings it back.
     // The reason goes to the Worker's log, not into the answer.
-    console.error("github webhook", req.headers.get("X-GitHub-Event"), e && e.message || e);
-    await env.DB.prepare("DELETE FROM webhook_deliveries WHERE id = ?").bind(id).run();
+    console.error("github webhook", ev, e && e.message || e);
     return json({ error: "Not done. Redeliver it from GitHub." }, 500);
   }
   return json({ ok: true });
+}
+// The events that were begun and never seen, for the Control Room: rows whose id is
+// begun:<pull request>:<action>:<GitHub's number of the delivery>:<what it would give>
+const BEGUN = "begun:";
+export const begunRows = `SELECT id AS key, received_at AS value FROM webhook_deliveries WHERE id >= '${BEGUN}' AND id < '${BEGUN.slice(0, -1)};'`;
+// GitHub sends an event again for this long. Later it is for a person's hand
+export const RESEND_MS = 3 * 86400000;
+// What an event would have given, from its own words: m, it is a merge; o, the pull
+// request is from outside; u and a number, the author of a merge; then each item, f for
+// Fixes and p for Part of
+const wouldGive = p => `${p.merged ? "m" : ""}${fromOutside(p) ? "o" : ""}${p.merged && p.user ? "u" + Number(p.user.id) : ""}${[...new Map(parseLinks(p.body).map(l => [l.n, l.rel])).entries()].map(([id, rel]) => `,${id}${rel[0]}`).join("")}`;
+const GIVES = /^m?o?(?:u\d+)?(?:,\d+[fp])*$/;
+export const unfinished = (rows, t, ms) => rows.filter(r => r.key.startsWith(BEGUN) && t - Number(r.value) >= ms).map(r => {
+  const [, pr, action, ...rest] = r.key.split(":"), gives = rest.length > 1 && GIVES.test(rest.at(-1)) ? rest.pop() : null;
+  return { key: r.key, pr: Number(pr), action, id: rest.join(":"), gives, since: Number(r.value), byHand: t - Number(r.value) >= RESEND_MS };
+}).sort((a, b) => a.since - b.since);
+
+// What the Board has not of what the event e would have given: "" for nothing, by
+// whoever's hand; "bones" when only the author's of a merge are missing, which the same
+// link made again by hand pays; else "all": a link, or the step of an item that the merge fixes. releases: GitHub's, as the
+// Control Room has them, or null when they are not known. Asked only of an event that
+// GitHub cannot send again, since one that it can brings the messages too
+export async function missingOf(db, e, releases) {
+  if (e.gives == null) return "all";
+  const [head, ...items] = e.gives.split(","), merged = head.includes("m"), text = new Map(items.map(x => [parseInt(x, 10), x.endsWith("f") ? "fixes" : "part"]));
+  const links = (await db.prepare("SELECT request_id AS id, rel, state, manual FROM prs WHERE number = ?").bind(e.pr).all()).results;
+  const queued = await db.prepare("SELECT state FROM unlinked_prs WHERE number = ?").bind(e.pr).first();
+  // Closed without a merge: nothing of it is left
+  if (e.action === "closed" && !merged) return !links.length && !queued ? "" : "all";
+  const ids = [...new Set([...text.keys(), ...links.map(l => l.id)])].slice(0, 90);
+  const about = new Map((await db.prepare(`SELECT r.id, r.status, r.area, ${takenOut(e.pr, "r.id")} AS out, (SELECT MAX(x.merged_at) FROM prs x WHERE x.request_id = r.id AND x.rel = 'fixes') AS at,
+    EXISTS (SELECT 1 FROM prs x WHERE x.request_id = r.id AND x.rel = 'fixes' AND x.state IN ('open', 'draft')) AS held FROM requests r WHERE r.id IN (${ids.join(",") || "NULL"}) AND r.status NOT IN ('hidden', 'draft')`).all()).results.map(r => [r.id, r]));
+  // Each link is one of the text or a maintainer's, and none of the text is missing
+  if (links.some(l => !l.manual && text.get(l.id) !== l.rel) || links.some(l => (l.state === "merged") !== merged || l.state === "closed")) return "all";
+  for (const id of text.keys()) if (about.has(id) && !about.get(id).out && !links.some(l => l.id === id)) return "all";
+  // One from outside with no item waits in the review queue
+  if (!links.length) return !head.includes("o") || (queued && (queued.state === "merged") === merged) ? "" : "all";
+  const fixed = links.filter(l => l.rel === "fixes" && about.has(l.id));
+  if (!merged || !fixed.length) return "";
+  if (!fixed.every(l => isSettled(about.get(l.id), releases))) return "all";
+  // The author's bones: for the merge, and for an item that it brought to a release. None is missing when the merge's were taken back
+  const by = (head.match(/u(\d+)/) || [])[1], bone = kind => `(SELECT b.status FROM bones b WHERE b.person_id = p.id AND b.kind = '${kind}' AND b.ref = 'pr:${e.pr}') AS ${kind}`;
+  const author = by && await db.prepare(`SELECT ${bone("pr_merged")}, ${bone("pr_released")} FROM identities i JOIN people p ON p.id = i.person_id WHERE i.provider = 'github' AND i.provider_id = ?1
+    AND p.blocked = 0 AND p.deleted_at IS NULL AND NOT EXISTS (SELECT 1 FROM role_cache WHERE github_id = ?1 AND role = 'maint')`).bind(by).first();
+  if (!author || author.pr_merged === "revoked") return "";
+  if (!author.pr_merged) return "bones";
+  if (!author.pr_released) for (const l of fixed) if (((await movedBy(db, l.id, e.pr)) || {}).status === "released") return "bones";
+  return "";
+}
+// Nothing moves the item now: it has gone on, another pull request holds it back, or
+// no release came after its last merge (advance). Not known, so no, when the releases
+// do not reach back to before that merge: GitHub's read has the newest 40
+function isSettled(r, releases) {
+  if (r.held || !["accepted", "progress", "ready"].includes(r.status)) return true;
+  if (r.area !== "firmware") return r.status === "ready";
+  return !!releases && releases.some(x => x.at < r.at) && !releases.some(x => COUNTS.test(x.tag) && x.at >= r.at && (!x.pre || r.status !== "ready"));
 }
 
 // The Control Room's read of GitHub (src/control-room.js): the open pull

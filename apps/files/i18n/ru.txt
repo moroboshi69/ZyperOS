@@ -1,0 +1,349 @@
+# SPDX-License-Identifier: MIT
+# Files' words in Russian. en.txt has every key and is what a missing one falls back to.
+# {1}, {2} and {3} are filled in by the app: a name, a count, a size.
+
+# The cards
+card.system = Системная карта
+card.second = Вторая карта
+places.title = Files
+places.sub = В консоли две карты.
+places.room = Свободно {1} из {2}
+places.copy.one = Копирование. Выберите карту и папку.
+places.copy.many = Копирование: {1}. Выберите карту и папку.
+places.move.one = Перемещение. Выберите карту и папку.
+places.move.many = Перемещение: {1}. Выберите карту и папку.
+say.card.out = Вторую карту вынули.
+say.card.in = Вставлена вторая карта.
+
+# The keys at the foot
+key.back = Назад
+key.cards = Карты
+key.clear = Снять
+key.select = Выбрать
+key.options = Параметры
+key.scroll = Прокрутка
+key.page = След. стр.
+key.move = Движение
+key.next = Далее
+key.zoom = Масштаб
+key.fit = Вписать
+cancel = Отмена
+ok = OK
+
+# What A does on the item under the cursor
+do.open = Открыть
+do.view = Смотреть
+do.read = Читать
+do.look = Заглянуть
+do.info = Информация
+do.show = Показать в папке
+
+# The list
+list.empty = В этой папке пусто
+# In the place of the list: the player did not allow Files the card, and no card is there. At most two lines on a square screen
+list.nocard = Files не разрешён доступ к карте. Удалите Files и установите снова.
+list.nocard.out = Карта не найдена. Вставьте карту или перезапустите консоль.
+count.at = {1} / {2}
+count.selected = Выбрано: {1}
+items.one = 1 элемент
+items.many = Элементов: {1}
+n.items = Элементов: {1}
+quoted = «{1}»
+fact.two = {1} · {2}
+fact.inside = {1} · внутри: {2}
+fact.bios = BIOS для {1}
+fact.line = {1} · 1 строка
+fact.lines = {1} · строк: {2}
+date = {1} {2} {3}
+month.1 = янв
+month.2 = фев
+month.3 = мар
+month.4 = апр
+month.5 = мая
+month.6 = июн
+month.7 = июл
+month.8 = авг
+month.9 = сен
+month.10 = окт
+month.11 = ноя
+month.12 = дек
+
+# A card's whole size, as its box says it: {1} is its gigabytes
+size.gb = {1} ГБ
+
+# What a thing is
+kind.folder = Папка
+kind.kept = Папка ZyperOS
+kind.file = Файл
+kind.ext = Файл {1}
+kind.gba = Игра Game Boy Advance
+kind.gb = Игра Game Boy
+kind.gbc = Игра Game Boy Color
+kind.sfc = Игра Super Nintendo
+kind.nes = Игра NES
+kind.nds = Игра Nintendo DS
+kind.chd = Игра на диске
+kind.png = Картинка PNG
+kind.jpg = Картинка JPEG
+kind.bmp = Картинка BMP
+kind.txt = Текст
+kind.m3u = Список дисков
+kind.cfg = Файл настроек
+kind.log = Лог
+kind.mp3 = Песня MP3
+kind.flac = Песня FLAC
+kind.ogg = Песня Ogg
+kind.wav = Звук WAV
+kind.m4a = Песня M4A
+kind.m4b = Аудиокнига
+kind.mp4 = Видео MP4
+kind.mkv = Видео MKV
+kind.zip = Zip-архив
+kind.srm = Сохранение игры
+kind.epub = Книга
+kind.bin = Системный файл
+
+# Details, the menu X opens: what to do with the item
+more.extract = Распаковать сюда
+more.copy = Копировать
+more.move = Переместить
+more.rename = Переименовать
+more.delete = Удалить
+more.info = Информация
+more.send = Послать на консоль
+
+# Options: what to do with the folder
+opts.newfolder = Новая папка
+opts.search = Поиск
+opts.sort = Сортировка
+opts.hidden = Скрытые файлы
+opts.all = Выбрать всё
+sort.name = Название
+sort.size = Размер
+sort.date = Дата
+sort.kind = Тип
+on = Вкл
+off = Выкл
+
+# Why a row is dead or not there, or the tray's button is dead
+why.zip = Zip-архив здесь нельзя изменить.
+why.zip.search = Поиск не заглядывает в zip-архивы.
+why.kept = Эта папка нужна ZyperOS, её нельзя изменить.
+# A folder of games that are programs ({1}: the folder, as the card spells it), that folder as an item, and Ports
+why.programs = Игры {1}: через «Передачу файлов» или картридер.
+why.programs.folder = Через «Передачу файлов» или картридер.
+why.ports = Порты: через «Передачу файлов» или картридер.
+why.bios = Только BIOS, известные ZyperOS.
+why.top.file = Файлам нужна папка. Создайте её: Y.
+why.empty = Эта папка пуста.
+why.here.one = Уже находится в этой папке.
+why.here.many = Они уже в этой папке.
+why.inside = Папку нельзя поместить в саму себя.
+why.room = Не хватает места. Нужно {1}, свободно {2}.
+
+# The tray: what is carried
+tray.moving = Перемещение
+tray.copying = Копирование
+tray.from = {1} · откуда: {2}
+tray.more = и ещё {1}
+tray.move = Переместить
+tray.copy = Вставить
+tray.moving.one = Перемещение: {1}
+tray.moving.many = Перемещение: {1}
+tray.copying.one = Копирование: {1}
+tray.copying.many = Копирование: {1}
+
+# A job
+job.copy.one = Копирование
+job.copy.many = Копирование: {1}
+job.move.one = Перемещение
+job.move.many = Перемещение: {1}
+job.delete.one = Удаление
+job.delete.many = Удаление: {1}
+job.extract.one = Распаковка
+job.extract.many = Распаковка: {1}
+job.at = {1} из {2}
+job.bytes = {1} · {2} из {3}
+job.left = Ещё около {1} с · куда: {2}
+job.to = Куда: {1}
+job.stopping = Остановка
+
+# The questions
+ask.delete.file = Удалить файл
+ask.delete.folder = Удалить папку
+ask.delete.items = Удалить элементы: {1}
+ask.delete.one = Удалить {1}? Это нельзя отменить.
+ask.delete.with = Удалить {1} со всем содержимым ({2})? Это нельзя отменить.
+ask.delete.all = Удалить {1} и всё, что внутри? Это нельзя отменить.
+ask.delete.many = Удалить выбранные элементы ({1})? Это нельзя отменить.
+ask.clash.heading = Имя уже занято
+ask.clash.headings = Имена уже заняты
+ask.clash.one = {1}: здесь уже есть {2}. Оставить оба или заменить тот, что есть?
+ask.clash.all = {3}: эти элементы ({1}) там уже есть. Оставить оба варианта или заменить?
+ask.clash.some = {3}: уже есть элементов: {1} из {2}. Оставить оба варианта или заменить?
+ask.bios.one = {1}: здесь уже есть {2}. Заменить?
+ask.bios.many = {3}: уже есть файлов: {1} из {2}. Заменить их?
+ask.clash.keep = Оставить оба
+ask.clash.replace = Заменить
+ask.stop.copy.heading = Остановить копирование
+ask.stop.move.heading = Остановить перемещение
+ask.stop.delete.heading = Остановить удаление
+ask.stop.extract.heading = Остановить распаковку
+ask.stop.copy.some = Уже скопировано: {1} из {2}. Остальное останется на месте.
+ask.stop.move.some = Уже перемещено: {1} из {2}. Остальное останется на месте.
+ask.stop.delete.some = Уже удалено: {1} из {2}. Остальное останется на месте.
+ask.stop.extract.some = Уже распаковано: {1} из {2}. Остальное останется на месте.
+ask.stop.copy.one = Пока не скопировано. Останется на месте.
+ask.stop.move.one = Пока не перемещено. Останется на месте.
+ask.stop.delete.one = Пока не удалено. Останется на месте.
+ask.stop.extract.one = Пока не распаковано. Останется на месте.
+ask.stop.copy.none = Из всех элементов ({1}) пока не скопирован ни один. Они останутся на месте.
+ask.stop.move.none = Из всех элементов ({1}) пока не перемещён ни один. Они останутся на месте.
+ask.stop.delete.none = Из всех элементов ({1}) пока не удалён ни один. Они останутся на месте.
+ask.stop.extract.none = Из всех элементов ({1}) пока не распакован ни один. Они останутся на месте.
+ask.stop.go = Продолжить
+ask.stop.stop = Остановить
+
+# The keyboard
+kb.newfolder = Новая папка
+kb.search = Поиск: {1}
+kb.empty = Сначала введите имя
+kb.taken = Это имя здесь уже есть
+kb.kept = Это имя занято ZyperOS
+
+# The pop-up line
+say.copy.one = Скопировано: {1}
+say.copy.many = Скопировано элементов: {1}
+say.move.one = Перемещено: {1}
+say.move.many = Перемещено элементов: {1}
+say.delete.one = Удалено: {1}
+say.delete.many = Удалено элементов: {1}
+say.extracted = Распаковано в «{1}»
+say.nothing = Ничего не изменилось
+say.stopped = Остановлено. {1}
+say.copy.some = Скопировано: {1} из {2}. Остальное на месте.
+say.move.some = Перемещено: {1} из {2}. Остальное на месте.
+say.delete.some = Удалено: {1} из {2}. Остальное на месте.
+# A job that is done, with what it did not take: {1} what it did ("Copied 3 items"), {2} how many it left out
+say.left.one = {1}. Пропущен 1 элемент, он остался на месте.
+say.left.many = {1}. Пропущено элементов: {2}. Они остались на месте.
+# A folder that was to be deleted, and several items: what stays is a file's second name after a power cut, which Files hides
+say.delete.kept = Повреждённый файл остаётся вместе с папкой. Его удаление может навредить другим файлам.
+say.extract.some = Распаковано: {1} из {2}. Остальное на месте.
+say.copy.part = Часть скопирована. Остальное на месте.
+say.move.part = Часть перемещена. Остальное на месте.
+say.delete.part = Часть удалена. Остальное на месте.
+say.extract.part = Часть распакована. Остальное на месте.
+say.none = Ничего не изменилось.
+say.two = {1} {2}
+say.full = Карта заполнена. Освободите место и попробуйте снова.
+say.gone = Карты или файла больше нет. Проверьте карту и попробуйте снова.
+say.name = Карта не принимает такое имя.
+say.failed = Карта не приняла это. Проверьте карту и попробуйте снова.
+say.zip.damaged = Этот zip-архив повреждён или слишком велик.
+say.bios.large = Этот файл слишком велик для BIOS.
+# A send to another handheld that the system did not take. {1}: how many items one send takes
+say.send.most = Лимит элементов за одну отправку: {1}.
+say.send.one = Система не смогла это отправить.
+say.send.many = Система не смогла их отправить.
+say.deep = Эта папка вложена слишком глубоко для Files.
+
+# The search
+found.in = «{1}» · {2}
+found.none = Не найдено: «{1}»
+found.looked = Files искал здесь: {1}, включая все вложенные папки.
+found.where = Где: {1}
+
+# Information: the page of an item's facts
+info.kind = Тип
+info.size = Размер
+info.counting = Подсчёт
+info.size.in = {1} · {2}
+info.changed = Изменено
+info.where = Где
+info.picture = Картинка
+info.pixels = {1} пикс.
+info.shelf = Полка
+info.shelf.none = Нет: не в Roms
+info.inside = Внутри
+info.inside.of = {1}, после распаковки: {2}
+info.bios = BIOS для
+info.kept = Защищено
+
+# A text file and a picture
+text.large = Файл слишком большой. Files читает текст до 1 МБ.
+text.empty = Этот файл пуст.
+text.cannot = Files не может прочитать этот файл.
+pic.of = {1} из {2}
+pic.facts = {1} · {2} · {3}
+pic.cannot = Не показать
+
+# ---- The text editor ----
+# Its keys at the foot
+key.edit = Править
+key.change = Изменить
+key.turnon = Включить
+key.turnoff = Выключить
+key.undo = Отменить
+key.nextmatch = Следующее
+key.clearfind = Сбросить поиск
+# Details of a text file, and of a line
+more.edit = Править
+# {1}: the line's number
+edit.line = Строка {1}
+edit.newline = Новая строка
+edit.text = Изменить текст
+edit.below = Добавить строку ниже
+edit.above = Добавить строку выше
+edit.copy = Копировать строку
+edit.paste = Вставить ниже
+edit.remove = Удалить строку
+# Options of the file that is edited
+edit.save = Сохранить
+edit.find = Найти
+edit.restore = Вернуть старый файл
+edit.restore.do = Вернуть
+# {1}: the file's name. {2}: the day the old file was written
+edit.restore.words = {1}: вернётся версия от {2}. Нынешний файл станет старым.
+edit.leave = Сохранить изменения
+# {1}: the file's name. {2}: how many lines are changed
+edit.leave.one = {1}: изменена 1 строка. При сохранении старый файл останется рядом.
+edit.leave.many = {1}: изменено строк: {2}. При сохранении старый файл останется рядом.
+edit.dont = Не сохранять
+edit.none = Нет строк с таким текстом
+# Why a row is dead, or a file is read and not edited
+why.edit.nosave = Пока ничего не изменено.
+why.edit.unsaved = Сначала сохраните или отмените изменения.
+why.edit.large = Files изменяет текст только до 1 МБ.
+why.edit.nottext = Files изменяет только простой текст.
+why.edit.longline = Строка слишком длинная, здесь её не изменить.
+# The pop-up line. {1}: the old file's name
+say.saved = Сохранено
+say.saved.old = Сохранено. Старый файл: {1}
+say.undone = Отменено
+say.copied = Строка скопирована
+say.restored = Старый файл снова на месте
+say.game = Этот файл читает игра. При сохранении старый останется.
+say.unfinished = Сохранение не завершилось. Файл остался прежним.
+# {1}: which match the cursor is on. {2}: how many there are
+say.hit = {1} из {2}
+say.edit.room = На карте нет места для сохранения. На ней ничего не изменено. Ваши изменения всё ещё здесь.
+say.edit.failed = Карта не приняла сохранение. Файл остался прежним. Ваши изменения всё ещё здесь.
+say.edit.cardout = Вторую карту вынули. Ваши изменения всё ещё здесь.
+# The new text is in the file, and the card did not say that it is there for good
+say.edit.unsure = Карта не подтвердила сохранение. Оно может не остаться. Ваши изменения всё ещё здесь.
+say.restore.unsure = Старый файл снова на месте. Карта это не подтвердила, он может не остаться.
+# A save over a file that another program wrote while it was open. {1}: the file's name
+edit.stale = Файл изменён
+edit.stale.words = {1}: файл изменился на карте, пока был открыт здесь. Копия сохранит оба файла.
+edit.stale.copy = Сохранить копию
+edit.stale.replace = Заменить
+# Lines that were changed and not saved as Files closed, asked about as the file is opened again: Bring Back, or Delete Changes, under the file's name. The second where another program wrote the file meanwhile
+edit.last = В прошлый раз не все изменения были сохранены.
+edit.last.changed = В прошлый раз не все изменения были сохранены. С тех пор файл изменился.
+edit.last.back = Вернуть
+edit.last.delete = Удалить изменения
+# The system card has no room to keep them, or did not take it
+say.edit.notkept = Если Files закроется, эти изменения пропадут. Сохраните их перед выходом.
+# The pop-up line. {1}: the copy's name
+say.saved.copy = Сохранено как {1}

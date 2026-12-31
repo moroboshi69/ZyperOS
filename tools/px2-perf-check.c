@@ -63,6 +63,7 @@ int main(void)
 		near("the 95th falls between the two-blank frame and the three-blank one",
 		     f.p95_ms, 33.333 + 0.1 * (50.0 - 33.333));
 		near("the most is three blanks'", f.max_ms, 50.0);
+		near("three frames are over 25 ms", f.late, 3);
 	}
 	perf_frame_stats(NULL, 0, 10.0, &f);
 	yes("no frames: 0 fps and no spread", f.frames == 0 && f.fps == 0.0 && f.times == 0);

@@ -35,6 +35,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tools'))
 import deskwalk as dw  # noqa: E402
+import scratch  # noqa: E402
 
 fails = []
 
@@ -78,12 +79,7 @@ def walk(binary, env, tmp, device, reg, times):
 
     try:
         print(f'as the {device}, ' + (f'its chip come with {reg}:' if reg else 'with no chip to reach:'))
-        ok = w.up('systems') and w.step('menu', None) and dw.until(lambda: w.state().get('screen', '') != '')
-        for _ in range(8):
-            if not ok or w.at('System'):
-                break
-            w.step('r1', None)
-        check(ok and w.at('System'), 'MENU > System')
+        check(w.up('systems') and w.leaves('menu') and w.tab('System'), 'MENU > System')
         check(w.to('down', 'Power Button', 'System', most=24), 'Power Button is a row of it')
         if times:
             check(dw.until(lambda: f'power: POWER held {times[0][1]} ms turns the handheld on from its next start'
@@ -134,7 +130,7 @@ def main():
         return 1
     desk = module('desk', ROOT / 'tools/desk')
     rs = module('readme_shots', ROOT / 'tools/readme-shots.py')
-    tmp = Path(tempfile.mkdtemp(prefix='zyperos-power-walk-'))
+    tmp = Path(scratch.folder('zyperos-power-walk-'))
     for device, reg, times in (
             ('pixel2', '06', [('Press', 100), ('Hold 0.5 s', 500)]),
             ('brick', '1e', [('Press', 128), ('Hold 0.5 s', 512), ('Hold 1 s', 1000), ('Hold 2 s', 2000)]),

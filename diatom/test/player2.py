@@ -56,9 +56,12 @@ if not (os.path.exists(BIN) and os.path.exists(STUB)):
     sys.exit(0)
 
 # p2share.h's layout (tools/p2share-check.c holds the offsets)
-P2S_MAGIC, P2S_VERSION, P2S_SLOTS = 0x50325348, 1, 3
+P2S_MAGIC, P2S_VERSION, P2S_SLOTS = 0x50325348, 2, 3
 P2S_HEAD, P2S_SLOT_BYTES = 4096, 512 * 480 * 4
+P2S_SOUND, P2S_SOUND_AT = 16384, P2S_HEAD + P2S_SLOTS * P2S_SLOT_BYTES
+P2S_SIZE = P2S_SOUND_AT + P2S_SOUND * 2
 OFF_PLAYERS, OFF_BUTTONS, OFF_PAD, OFF_BEAT, OFF_SLOT = 16, 20, 24, 36, 44
+OFF_SOUND_RATE, OFF_SOUND = 92, 96
 P2S_PAD_MASK = 0x01FD
 P2_BEAT_MS = 500                 # src/player2.c: five of p2d's beats missed
 B, A, X = 1, 1 << 8, 1 << 9
@@ -169,7 +172,7 @@ def share():
     while time.time() < end:
         try:
             with open(SHARE, "r+b") as f:
-                if os.fstat(f.fileno()).st_size >= P2S_HEAD + P2S_SLOTS * P2S_SLOT_BYTES:
+                if os.fstat(f.fileno()).st_size >= P2S_SIZE:
                     m = mmap.mmap(f.fileno(), 0)
                     if u32(m, 0) == P2S_MAGIC: return m
                     m.close()
@@ -252,6 +255,20 @@ try:
     check("as XRGB8888, converted from the core's RGB565",
           corner & 0xFFFFFF == 0xFFFFFF and inside & 0xFFFFFF in (0x181821, 0x313442),
           (hex(corner), hex(inside)))
+
+    # The stub makes 32040 samples a second, some 536 a frame. The two counts
+    # are read a moment apart, and a batch comes whole: a few frames either way
+    f0, a0 = u32(m, 12), u32(m, OFF_SOUND)
+    end = time.time() + 30
+    while u32(m, 12) < f0 + 60 and time.time() < end:
+        time.sleep(0.02)
+    f1, a1 = u32(m, 12), u32(m, OFF_SOUND)
+    made = (a1 - a0) % 2 ** 32
+    check("the game's sound is in the ring, a frame's worth a frame, at the core's own rate",
+          u32(m, OFF_SOUND_RATE) == 32040 and f1 >= f0 + 60 and abs(made / 536.4 - (f1 - f0)) <= 10,
+          (u32(m, OFF_SOUND_RATE), made, f1 - f0))
+    ring = struct.unpack_from(f"<{P2S_SOUND}h", m, P2S_SOUND_AT)
+    check("and it is not silence", max(ring) > 500 and min(ring) < -500, (min(ring), max(ring)))
 
     # port1_reads_pad. Counted from the first frame the core read after the
     # first beat was in: that frame polled after it, so reads the pad. Until

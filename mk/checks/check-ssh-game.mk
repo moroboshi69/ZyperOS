@@ -1,9 +1,13 @@
 CHECKS += check-ssh-game
 #| SSH over USB on a start that goes straight back into a game (src/usblink.h's usblink_first_look):
 #| the real launcher as the R36S, with desk mode's stand-in cable, usbrole, computer and Diatom. The
-#| link is bound with the game up, a computer that takes it gets its SSH, and nothing is asked over the
-#| game, but on the home once it ends; the same on a start to the home; nothing bound and the port a
-#| host with SSH over USB or Developer Mode off; and the Pixel 2, whose start asks for the link itself
+#| link is bound with the game up, a computer that takes it gets its SSH once usb0 has the handheld's
+#| address, and nothing is asked over the game, but on the home once it ends; the same on a start to
+#| the home; nothing bound and the port a host with SSH over USB or Developer Mode off; and the Pixel
+#| 2, whose start asks for the link itself; and Quick Settings' SSH, one switch for both ways, as the
+#| R36S and the Pixel 2: off, SSH over Wi-Fi and over USB are, the link let go and the port a host;
+#| on, both, but not over USB on an R36S with something in its port, which is said, and the tile
+#| is SSH over USB once the port is empty
 
 # On an R36S back in its game, SSH over USB had kept the port for the
 # computer and bound no link, so the computer saw nothing and SSH waited

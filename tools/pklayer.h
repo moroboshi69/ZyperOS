@@ -38,9 +38,10 @@ typedef struct pklayer_ops {
 	bool (*open)(pklayer_panel *p);
 	/* `px`, `bh` rows of `bw` premultiplied ARGB pixels whose w x h at the
 	 * top left go on the panel at (x, y): written into a buffer of the
-	 * layer's that is not on the panel, then switched to in one. False when
-	 * it did not go up. */
-	bool (*show)(const uint32_t *px, int bw, int bh, int x, int y, int w, int h);
+	 * layer's that is not on the panel, then switched to in one. `share`
+	 * where a share's sign is in it, which the capture has to know from
+	 * all else (src/sunxi_layer.h). False when it did not go up. */
+	bool (*show)(const uint32_t *px, int bw, int bh, int x, int y, int w, int h, bool share);
 	/* The layer off */
 	void (*hide)(void);
 	/* The layer off and everything given back, as portkeys ends */
@@ -57,7 +58,7 @@ void pklayer_landscape(const pklayer_panel *p, int *lw, int *lh);
  * (`scratch_px`), then shown. `*win` the window. False when nothing is up,
  * the picture is more than the room, or the layer did not take it. */
 bool pklayer_put(const pklayer_ops *ops, const pklayer_panel *p, const pk_scene *s, uint32_t *out,
-                 size_t out_px, uint32_t *scratch, size_t scratch_px, pk_window *win);
+                 size_t out_px, uint32_t *scratch, size_t scratch_px, pk_window *win, bool share);
 
 /* ---- the A133's, tools/pklayer_sunxi.c ----------------------------------- */
 

@@ -1,15 +1,21 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* MENU > Storage's numbers: src/storage.h says what and why. */
 #include "storage.h"
+#include "card2io.h"
+#include "leftover.h"
 #include "dscache.h"
 
+#include "appshelf.h"
 #include "atomic.h"
 #include "card2.h"
+#include "card2io.h"
 #include "card2lib.h"
 #include "gamedel.h"
 #include "macfiles.h"
 #include "pathat.h"
 #include "portinfo.h"
+#include "portkeep.h"
+#include "shareopen.h"
 
 #include <dirent.h>
 #include <errno.h>
@@ -103,8 +109,8 @@ size_t st_media_suffix(const char *name, bool *video)
 {
 	/* The longest first: ".png.part" before ".part" would never be asked,
 	 * but ".mp4.snap" must not read as ".snap" */
-	static const char *const SUF[] = { ".png.part", ".mp4.part", ".mp4.snap", ".png.sgdb",
-	                                   ".png.tmp", ".png", ".mp4" };
+	static const char *const SUF[] = { ".png.part", ".mp4.part", ".mp4.snap", ".png.sgdb.part", ".png.sgdb",
+	                                   ".png.new.part", ".png.new", ".png.tmp", ".png", ".mp4" };
 	size_t n = strlen(name), i;
 
 	for (i = 0; i < sizeof SUF / sizeof SUF[0]; i++)
@@ -275,17 +281,23 @@ typedef struct {
 typedef struct {
 	smap dirs;
 	smap games;                       /* "folder\tfile" -> gnode */
-	sysc sc[ST_MAX_SYS];
+	sysc sc[ST_MAX_FOLDERS];
 	int nsc;
 	unsigned long long other_prev;
 	bool have_prev;
 	bool cache_read;
 	char card_root[PATH_MAX_ST];
 	int listed;                       /* folders listed by the last refresh */
+	/* The walk's numbers folder by folder, and the row of its system each
+	 * goes to (parts_sum) */
+	st_sys part[ST_MAX_FOLDERS];
+	int part_row[ST_MAX_FOLDERS], nparts;
 	st_orphan orph[ST_ORPHANS];       /* the Ports shelf's, under g_mu */
 	int norph;
 	st_media *media[STM_KINDS];       /* the media folders' items, under g_mu */
 	int nmedia[STM_KINDS];
+	st_app *apps;                     /* the card's apps, under g_mu */
+	int napps;
 	st_card pub;
 	atomic_int cancel;                /* the page asks the walk to end */
 	pthread_t th;
@@ -319,7 +331,7 @@ static sysc *sys_cache(st_store *w, const char *folder)
 
 	for (i = 0; i < w->nsc; i++)
 		if (!strcmp(w->sc[i].folder, folder)) return &w->sc[i];
-	if (w->nsc >= ST_MAX_SYS) return NULL;
+	if (w->nsc >= ST_MAX_FOLDERS) return NULL;
 	memset(&w->sc[w->nsc], 0, sizeof w->sc[w->nsc]);
 	snprintf(w->sc[w->nsc].folder, sizeof w->sc[w->nsc].folder, "%s", folder);
 	return &w->sc[w->nsc++];
@@ -445,6 +457,33 @@ typedef struct {
 	int audio_n, video_n;
 } tsum;
 
+/* One folder's own listing, from the cache where its time has not moved:
+ * `trust` takes the cache as it is, with no look at the card; `force` lists
+ * it again whatever its time. NULL for what is no folder of the card's (a
+ * file, a link, nothing there) or, with `trust`, was never listed. */
+static dnode *visit(st_store *w, const char *abs, bool trust, bool force)
+{
+	struct stat st;
+	void **slot;
+	long long mt;
+	dnode *d;
+
+	if (trust) {
+		slot = smap_slot(&w->dirs, rel_of(w, abs), false);
+		return slot ? *slot : NULL;
+	}
+	if (lstat_in(w, abs, &st) != 0 || !S_ISDIR(st.st_mode)) return NULL;
+	mt = mtime_ns(&st);
+	slot = smap_slot(&w->dirs, rel_of(w, abs), false);
+	d = slot ? *slot : NULL;
+	/* Listed within ST_RACY_S of its own time: a change in that same
+	 * moment could be in the time and not in the listing */
+	if (!d || d->unread || force || d->mtime != mt || d->mtime / 1000000000LL + ST_RACY_S >= d->listed)
+		d = relist(w, abs, mt);
+	if (d) d->seen = true;
+	return d;
+}
+
 /* A folder and everything in it, from the cache where its time has not
  * moved. `trust` takes the cache as it is, with no look at the card;
  * `force` lists every folder again. `skip_media` leaves out the folder's own
@@ -457,26 +496,7 @@ static bool walk(st_store *w, const char *abs, bool skip_media, bool trust, bool
 	size_t len;
 
 	if (w->cancel) return false;
-	if (trust) {
-		void **slot = smap_slot(&w->dirs, rel_of(w, abs), false);
-
-		if (!slot || !(d = *slot)) return true;
-	} else {
-		struct stat st;
-		void **slot;
-		long long mt;
-
-		if (lstat_in(w, abs, &st) != 0 || !S_ISDIR(st.st_mode)) return true;
-		mt = mtime_ns(&st);
-		slot = smap_slot(&w->dirs, rel_of(w, abs), false);
-		d = slot ? *slot : NULL;
-		/* Listed within ST_RACY_S of its own time: a change in that same
-		 * moment could be in the time and not in the listing */
-		if (!d || d->unread || force || d->mtime != mt || d->mtime / 1000000000LL + ST_RACY_S >= d->listed)
-			d = relist(w, abs, mt);
-		if (!d) return true;
-		d->seen = true;
-	}
+	if (!(d = visit(w, abs, trust, force))) return true;
 	out->bytes += d->own;
 	out->video += d->video;
 	out->audio_n += d->audio_n;
@@ -670,9 +690,145 @@ static bool has_name(const char **v, int n, const char *name)
 	return n > 0 && bsearch(&name, v, (size_t)n, sizeof *v, ci_cmp) != NULL;
 }
 
-/* One folder's files of no game on its shelf: counted, or deleted too */
-static unsigned long long unused_in(const char *dir, const char **names, int nn, bool del,
-                                    int *covers, int *snaps)
+/* The games of a system's other folders, by name, for a folder that may have
+ * the file of one of them too: a game two folders have is listed from one
+ * (src/library.h, "Which copy"), and the other's art is still a game's */
+typedef struct {
+	const st_game_in **g;    /* none for a system of one folder; copies_here sorts them */
+	int n;
+	uint64_t sig;
+} copies;
+
+static const char *system_of(const st_systems *s, int i)
+{
+	return s->system[i] ? s->system[i] : s->folders[i];
+}
+
+static int copy_cmp(const void *a, const void *b)
+{
+	return strcasecmp((*(const st_game_in *const *)a)->name, (*(const st_game_in *const *)b)->name);
+}
+
+static int copy_file_cmp(const void *a, const void *b)
+{
+	return strcasecmp((*(const st_game_in *const *)a)->file, (*(const st_game_in *const *)b)->file);
+}
+
+/* False with no memory to say, when nothing may be deleted by it */
+static bool copies_of(const st_systems *s, const char *folder, const st_game_in *g, int n, copies *out)
+{
+	const char *of[ST_MAX_FOLDERS], *own = NULL;
+	int i, k, nof = 0;
+
+	memset(out, 0, sizeof *out);
+	for (i = 0; i < s->n && !own; i++) if (!strcmp(s->folders[i], folder)) own = system_of(s, i);
+	for (i = 0; own && i < s->n; i++)
+		if (strcmp(s->folders[i], folder) && !strcmp(system_of(s, i), own)) of[nof++] = s->folders[i];
+	if (!nof) return true;
+	if (!(out->g = malloc((size_t)(n > 0 ? n : 1) * sizeof *out->g))) return false;
+	for (i = 0; i < n; i++) {
+		for (k = 0; k < nof && strcmp(g[i].folder, of[k]); k++) ;
+		if (k == nof) continue;
+		out->g[out->n++] = &g[i];
+		out->sig += fnv_lower(g[i].file);
+	}
+	return true;
+}
+
+/* The first of them, sorted by file, that is not before `file` */
+static int copy_from(const copies *c, const char *file)
+{
+	int lo = 0, hi = c->n;
+
+	while (lo < hi) {
+		int mid = lo + (hi - lo) / 2;
+
+		if (strcasecmp(c->g[mid]->file, file) < 0) lo = mid + 1;
+		else hi = mid;
+	}
+	return lo;
+}
+
+/* Marks in `here` those whose file is in `dir`, `rel` of the system's folder
+ * ("" or "old/"), or in a folder in it that one of theirs has. False when a
+ * listing could not be read to its end. */
+static bool copies_mark(const copies *c, bool *here, const char *dir, const char *rel)
+{
+	struct dirent *e;
+	bool whole = true;
+	DIR *d = opendir(dir);
+
+	if (!d) return errno == ENOENT || errno == ENOTDIR || errno == ELOOP;
+	while (errno = 0, (e = readdir(d))) {
+		char p[PATH_MAX_ST], file[PATH_MAX_ST];
+		size_t k;
+		int i;
+
+		if (card_hidden_name(e->d_name) ||
+		    snprintf(p, sizeof p, "%s/%s", dir, e->d_name) >= (int)sizeof p ||
+		    (k = (size_t)snprintf(file, sizeof file, "%s%s", rel, e->d_name)) + 1 >= sizeof file)
+			continue;
+		for (i = copy_from(c, file); i < c->n && !strcasecmp(c->g[i]->file, file); i++) here[i] = true;
+		file[k++] = '/';
+		file[k] = '\0';
+		i = copy_from(c, file);
+		if (i < c->n && !strncasecmp(c->g[i]->file, file, k) && !copies_mark(c, here, p, file)) whole = false;
+	}
+	if (errno) whole = false;
+	closedir(d);
+	return whole;
+}
+
+/* Leaves of them those that have their file in `roms`/`folder` too, sorted by
+ * name. By the folder's listing and in any case, as the shelf knows a copy:
+ * a card that tells SF2.zip from sf2.zip (ext4) has the one game all the
+ * same. False when that is not known, and then no art is known as unused. */
+static bool copies_here(copies *c, const char *roms, const char *folder)
+{
+	char dir[PATH_MAX_ST];
+	bool *here, whole;
+	int i, keep = 0;
+
+	if (!c->n) return true;
+	if (snprintf(dir, sizeof dir, "%s/%s", roms, folder) >= (int)sizeof dir ||
+	    !(here = calloc((size_t)c->n, sizeof *here)))
+		return false;
+	qsort(c->g, (size_t)c->n, sizeof *c->g, copy_file_cmp);
+	whole = copies_mark(c, here, dir, "");
+	for (i = 0; i < c->n; i++) if (here[i]) c->g[keep++] = c->g[i];
+	free(here);
+	c->n = keep;
+	qsort(c->g, (size_t)c->n, sizeof *c->g, copy_cmp);
+	return whole;
+}
+
+static bool has_copy(const copies *c, const char *name)
+{
+	const st_game_in g = { .name = name }, *key = &g;
+
+	return c->n > 0 && bsearch(&key, c->g, (size_t)c->n, sizeof *c->g, copy_cmp) != NULL;
+}
+
+/* The times of a system's folder and of the folders of games in it, from the
+ * walk's listings: a file put in or taken out of any moves it */
+static uint64_t tree_times(st_store *w, const char *abs)
+{
+	dnode *d = node_of(w, abs);
+	uint64_t sum = d ? (uint64_t)d->mtime * 31u : 0;
+	char p[PATH_MAX_ST];
+	char *k;
+
+	for (k = d ? d->kids : NULL; k && k < d->kids + d->kids_len; k += strlen(k) + 1)
+		if (k[0] != '.' && snprintf(p, sizeof p, "%s/%s", abs, k) < (int)sizeof p)
+			sum = sum * 31u + tree_times(w, p);
+	return sum;
+}
+
+/* One folder's files of no game: of none on its shelf (`names`), and of none
+ * listed from another folder whose file is here too (`twice`, after
+ * copies_here). Counted, or deleted. */
+static unsigned long long unused_in(const char *dir, const char **names, int nn, const copies *twice,
+                                    bool del, int *covers, int *snaps)
 {
 	DIR *d;
 	struct dirent *e;
@@ -690,10 +846,10 @@ static unsigned long long unused_in(const char *dir, const char **names, int nn,
 		if (!(suf = st_media_suffix(e->d_name, &video))) continue;
 		n = strlen(e->d_name) - suf;
 		snprintf(stem, sizeof stem, "%.*s", (int)n, e->d_name);
-		if (has_name(names, nn, stem)) continue;
+		if (has_name(names, nn, stem) || has_copy(twice, stem)) continue;
 		if (snprintf(p, sizeof p, "%s/%s", dir, e->d_name) >= (int)sizeof p) continue;
 		if (lstat(p, &st) != 0 || !S_ISREG(st.st_mode)) continue;
-		if (del && unlink(p) != 0) continue;
+		if (del && card2io_unlink(p) != 0) continue;
 		sum += alloc_of(&st);
 		if (video) (*snaps)++;
 		else (*covers)++;
@@ -702,34 +858,37 @@ static unsigned long long unused_in(const char *dir, const char **names, int nn,
 	return sum;
 }
 
-/* Its .media's files of no game on its shelf, and its .media/.before's (the
+/* Its .media's files of no game, and its .media/.before's (the
  * covers Cover and Video put aside, DESIGN.md 11.34): counted, or deleted
  * too, the emptied .before with them */
 static unsigned long long unused_art(const char *roms, const char *folder,
-                                     const char **names, int nn, bool del,
-                                     int *covers, int *snaps)
+                                     const char **names, int nn, const copies *twice,
+                                     bool del, int *covers, int *snaps)
 {
 	char dir[PATH_MAX_ST];
 	unsigned long long sum;
 
 	*covers = *snaps = 0;
 	if (snprintf(dir, sizeof dir, "%s/%s/.media", roms, folder) >= (int)sizeof dir) return 0;
-	sum = unused_in(dir, names, nn, del, covers, snaps);
+	sum = unused_in(dir, names, nn, twice, del, covers, snaps);
 	if (snprintf(dir, sizeof dir, "%s/%s/.media/.before", roms, folder) >= (int)sizeof dir) return sum;
-	sum += unused_in(dir, names, nn, del, covers, snaps);
+	sum += unused_in(dir, names, nn, twice, del, covers, snaps);
 	if (del) rmdir(dir);
 	return sum;
 }
 
-/* "<base>.<slot>.state", ".bmp" or ".lang" (the language a DS game's Auto was
- * left in, src/dsresume.h): its base's length, 0 when it is not one */
+/* "<base>.<slot>.state", ".bmp", ".rew" (its saved rewind) or ".lang" (the language a DS game's Auto was
+ * left in, src/dsresume.h): its base's length, 0 when it is not one. What a
+ * port's states have beside them (src/portkeep.h) is none here: counted in
+ * the port's size (gd_plan_make) and its system's, but never an old state,
+ * since only the port's next start knows which of them it goes on from */
 static size_t state_base_len(const char *name)
 {
 	static const char *const SLOTS[] = { "auto", "1", "2", "3", "4", "5", "6", "undo" };
 	size_t n = strlen(name), i;
 
 	if (ends_ci(name, n, ".state")) n -= 6;
-	else if (ends_ci(name, n, ".bmp")) n -= 4;
+	else if (ends_ci(name, n, ".bmp") || ends_ci(name, n, ".rew")) n -= 4;
 	else if (ends_ci(name, n, ".lang")) n -= 5;
 	else return 0;
 	for (i = 0; i < sizeof SLOTS / sizeof SLOTS[0]; i++) {
@@ -851,9 +1010,11 @@ static int others_of(const st_game_in *all, int n, int self, int lo, int hi,
 	uint64_t h = stem_hash(g->file);
 	int no = 0, a = 0, b = n, i;
 
+	/* A shelf of several folders has their games one among another */
 	for (i = lo; i < hi; i++)
-		if (i != self) out[no++] = (gd_other){ all[i].folder, all[i].file, all[i].name, all[i].hooked,
-		                                       all[i].dir };
+		if (i != self && !strcmp(all[i].folder, g->folder))
+			out[no++] = (gd_other){ all[i].folder, all[i].file, all[i].name, all[i].hooked,
+			                           all[i].dir };
 	while (a < b) {
 		int m = (a + b) / 2;
 
@@ -885,7 +1046,7 @@ static void size_game(st_store *w, const st_paths *p, const st_game_in *g, const
 	if (snprintf(media, sizeof media, "%s/.media", romdir) >= (int)sizeof media) return;
 	/* No Cheats/ root: a game's cheat files are a few KB, not a size the
 	 * page has a part of its bar for (src/cheats.h) */
-	card = (gd_card){ p->roms, saves, states, NULL, false };
+	card = (gd_card){ p->roms, saves, states, NULL, false, false };
 	gg = (gd_game){ g->folder, g->tag, g->core, g->exts, g->file, g->name, g->dir };
 	if (!gd_plan_make(&card, &gg, others, no, plan) &&
 	    plan->why != GD_RUNTIME && plan->why != GD_PORT_UNKNOWN) {
@@ -916,6 +1077,50 @@ static void size_game(st_store *w, const st_paths *p, const st_game_in *g, const
 		else                                    out->games += b;
 		out->bytes += b;
 	}
+}
+
+/* ---- the card's apps -------------------------------------------------------- */
+
+/* One more app in a list being made: false when there is no memory for it,
+ * or more apps than the shelf lists (APPS_MAX) */
+static bool apps_add(int *n, st_app **v, int *cap, const st_app *one)
+{
+	if (*n >= APPS_MAX) return false;
+	if (*n == *cap) {
+		int nc = *cap ? *cap * 2 : 16;
+		st_app *nv = realloc(*v, (size_t)nc * sizeof *nv);
+
+		if (!nv) return false;
+		*v = nv;
+		*cap = nc;
+	}
+	(*v)[(*n)++] = *one;
+	return true;
+}
+
+/* The apps as a walk, or the cache, found them: the store's from here on */
+static void apps_keep(st_store *w, st_app *v, int n)
+{
+	pthread_mutex_lock(&g_mu);
+	free(w->apps);
+	w->apps = v;
+	w->napps = n;
+	pthread_mutex_unlock(&g_mu);
+}
+
+static bool app_kept(st_store *w, const char *id, unsigned long long *bytes)
+{
+	bool ok = false;
+	int i;
+
+	pthread_mutex_lock(&g_mu);
+	for (i = 0; i < w->napps && !ok; i++)
+		if (!strcmp(w->apps[i].id, id)) {
+			*bytes = w->apps[i].bytes;
+			ok = true;
+		}
+	pthread_mutex_unlock(&g_mu);
+	return ok;
 }
 
 /* ---- the cache ------------------------------------------------------------- */
@@ -982,6 +1187,8 @@ static void cache_write(st_store *w, const st_paths *p)
 					fprintf(f, "B %llu %ld\t%s\n", c->bases[j].bytes, c->bases[j].newest, c->bases[j].name);
 		}
 	}
+	/* The card's apps, each with what Remove App would give back */
+	for (k = 0; k < w->napps; k++) fprintf(f, "A %llu\t%s\n", w->apps[k].bytes, w->apps[k].id);
 	/* The second card's listing: its systems, and its copies of the
 	 * system card's games */
 	if (w->have_s2) {
@@ -1015,6 +1222,11 @@ static void forget_all(st_store *w)
 	w->both = 0;
 	w->both_games = 0;
 	w->unread_n = 0;
+	pthread_mutex_lock(&g_mu);
+	free(w->apps);
+	w->apps = NULL;
+	w->napps = 0;
+	pthread_mutex_unlock(&g_mu);
 }
 
 /* The cache into memory. Anything it does not understand drops all of it:
@@ -1026,7 +1238,8 @@ static bool cache_read(st_store *w, const st_paths *p)
 	ssize_t len;
 	FILE *f;
 	dnode *d = NULL;
-	int kids_left = 0, bases_left = 0, nz = 0;
+	int kids_left = 0, bases_left = 0, nz = 0, napps_read = 0, apps_cap = 0;
+	st_app *apps_read = NULL;
 	sysc *sc = NULL;
 	bool ok = true, first = true;
 
@@ -1092,6 +1305,17 @@ static bool cache_read(st_store *w, const st_paths *p)
 			if (slot) { free(*slot); *slot = g; }
 			pthread_mutex_unlock(&g_mu);
 			if (!slot) { free(g); ok = false; }
+		} else if (line[0] == 'A' && tab) {
+			/* An app: its id held to an id's rule again, as the card's
+			 * folders are */
+			st_app one;
+
+			memset(&one, 0, sizeof one);
+			ok = zypack_id_ok(tab + 1) && sscanf(line, "A %llu", &one.bytes) == 1;
+			if (ok) {
+				snprintf(one.id, sizeof one.id, "%s", tab + 1);
+				ok = apps_add(&napps_read, &apps_read, &apps_cap, &one);
+			}
 		} else if (line[0] == 'Y' && tab) {
 			ok = (sc = sys_cache(w, tab + 1)) && sscanf(line, "Y %llu", &sc->sizes_sig) == 1;
 		} else if (line[0] == 'U' && tab) {
@@ -1136,9 +1360,11 @@ static bool cache_read(st_store *w, const st_paths *p)
 	fclose(f);
 	if (!ok || kids_left || bases_left) {
 		fprintf(stderr, "storage: %s is not one this reads; measuring the card again\n", path);
+		free(apps_read);
 		forget_all(w);
 		return false;
 	}
+	apps_keep(w, apps_read, napps_read);
 	return true;
 }
 
@@ -1414,6 +1640,122 @@ static int books_in(st_store *w, const char *path)
 	return nb;
 }
 
+/* The card's Apps folder (src/storage.h, "The card's apps"): each folder of
+ * it that is an app by what apps_size says Remove App gives back, the rest
+ * of it from the walk's listings. The cache's pass takes each app as the
+ * last walk left it, with no look at the card. False when the walk was
+ * asked to end. */
+static bool apps_root(st_store *w, const job_view *j, st_card *c, bool trust, bool force)
+{
+	char path[PATH_MAX_ST], *kids = NULL, *k;
+	st_app *found = NULL;
+	unsigned long long sum;
+	size_t len = 0;
+	int nf = 0, cap = 0;
+	bool whole = true;
+	dnode *d;
+
+	c->apps = 0;
+	c->napps = 0;
+	if (w->cancel) return false;
+	if (snprintf(path, sizeof path, "%s/" APPS_DIR, j->p.card) >= (int)sizeof path) return true;
+	if (!(d = visit(w, path, trust, force))) {
+		/* No Apps folder on the card (or a link in its place): no app */
+		if (!trust) apps_keep(w, NULL, 0);
+		return true;
+	}
+	sum = d->own;
+	/* A copy: walking a folder below may list this one again in place */
+	if (d->kids_len && (kids = malloc(d->kids_len))) {
+		len = d->kids_len;
+		memcpy(kids, d->kids, len);
+	}
+	for (k = kids; k && k < kids + len; k += strlen(k) + 1) {
+		char sub[PATH_MAX_ST];
+		st_app one;
+		tsum t = { 0 };
+
+		if (w->cancel) { whole = false; break; }
+		memset(&one, 0, sizeof one);
+		if (trust ? app_kept(w, k, &one.bytes) : apps_size(j->p.card, k, &one.bytes, NULL)) {
+			/* An app: apps_size took the folder for one, so its name is
+			 * an id and fits */
+			snprintf(one.id, sizeof one.id, "%s", k);
+			if (trust || apps_add(&nf, &found, &cap, &one)) {
+				sum += one.bytes;
+				c->napps++;
+				continue;
+			}
+		}
+		/* No app's: the store's own folders, a folder with no pack */
+		if (snprintf(sub, sizeof sub, "%s/%s", path, k) >= (int)sizeof sub) continue;
+		if (!walk(w, sub, false, trust, force, &t)) { whole = false; break; }
+		sum += t.bytes;
+	}
+	free(kids);
+	if (!whole) {
+		free(found);
+		c->napps = 0;
+		return false;
+	}
+	c->apps = sum;
+	if (!trust) apps_keep(w, found, nf);
+	return true;
+}
+
+/* The rows for the folders the walk is told of, one a system, and each
+ * folder's own numbers from none */
+static void parts_begin(st_store *w, const st_systems *s, st_card *c)
+{
+	c->nsys = w->nparts = 0;
+	for (int i = 0; i < s->n && i < ST_MAX_FOLDERS; i++) {
+		const char *own = s->system[i] ? s->system[i] : s->folders[i];
+		st_sys *p = &w->part[i];
+		int row;
+
+		memset(p, 0, sizeof *p);
+		snprintf(p->folder, sizeof p->folder, "%s", s->folders[i]);
+		for (row = 0; row < c->nsys && strcmp(c->sys[row].folder, own); row++) ;
+		if (row == c->nsys) {
+			if (row == ST_MAX_SYS) break;
+			c->nsys++;
+			memset(&c->sys[row], 0, sizeof c->sys[row]);
+			snprintf(c->sys[row].folder, sizeof c->sys[row].folder, "%s", own);
+		}
+		w->part_row[w->nparts++] = row;
+	}
+}
+
+/* Each system's row from its folders' numbers */
+static void parts_sum(const st_store *w, st_card *c)
+{
+	for (int i = 0; i < c->nsys; i++) {
+		st_sys sum;
+
+		memset(&sum, 0, sizeof sum);
+		memcpy(sum.folder, c->sys[i].folder, sizeof sum.folder);
+		for (int k = 0; k < w->nparts; k++) {
+			const st_sys *p = &w->part[k];
+
+			if (w->part_row[k] != i) continue;
+			sum.games += p->games;
+			sum.covers += p->covers;
+			sum.snaps += p->snaps;
+			sum.states += p->states;
+			sum.saves += p->saves;
+			sum.unused_art += p->unused_art;
+			sum.unused_covers += p->unused_covers;
+			sum.unused_snaps += p->unused_snaps;
+			sum.old_states += p->old_states;
+			sum.old_state_games += p->old_state_games;
+			sum.ds_copies += p->ds_copies;
+			sum.games_sized += p->games_sized;
+		}
+		c->sys[i] = sum;
+	}
+	st_totals(c);
+}
+
 /* Everything, once: from the cache alone with `trust`, else from the card.
  * Publishes as it goes when `live`. False when it was asked to end. */
 static bool measure(st_store *w, const job_view *j, st_card *c, bool trust, bool force, bool live)
@@ -1429,12 +1771,7 @@ static bool measure(st_store *w, const job_view *j, st_card *c, bool trust, bool
 	snprintf(saves, sizeof saves, "%s/Saves", j->p.card);
 	snprintf(states, sizeof states, "%s/.zyperos", j->p.shared);
 	if (!trust) card_size(j->p.card, c);
-	c->nsys = 0;
-	for (i = 0; i < j->s.n && i < ST_MAX_SYS; i++) {
-		memset(&c->sys[i], 0, sizeof c->sys[i]);
-		snprintf(c->sys[i].folder, sizeof c->sys[i].folder, "%s", j->s.folders[i]);
-	}
-	c->nsys = i;
+	parts_begin(w, &j->s, c);
 
 	/* The roots that are not a system's */
 	snprintf(path, sizeof path, "%s/Music", j->p.card);
@@ -1459,16 +1796,22 @@ static bool measure(st_store *w, const job_view *j, st_card *c, bool trust, bool
 	c->emulators = root_bytes(w, path, trust, force, &cut, NULL);
 	c->saves = root_bytes(w, saves, trust, force, &cut, NULL);
 	c->states = root_bytes(w, states, trust, force, &cut, NULL);
+	/* The card's apps, where the image starts them; elsewhere none,
+	 * whatever a cache written under another image says */
+	c->apps = 0;
+	c->napps = 0;
+	if (!j->p.apps) apps_keep(w, NULL, 0);
+	else if (!cut && !apps_root(w, j, c, trust, force)) cut = true;
 	if (cut) return false;
-	if (live && !c->measured) { st_totals(c); publish(w, c); }
+	if (live && !c->measured) { parts_sum(w, c); publish(w, c); }
 
 	/* Each system's folders */
-	for (i = 0; i < c->nsys; i++) {
-		st_sys *s = &c->sys[i];
+	for (i = 0; i < w->nparts; i++) {
+		st_sys *s = &w->part[i];
 		tsum t = { 0 };
 
 		/* The first walk says where it is */
-		snprintf(c->at, sizeof c->at, "%s", s->folder);
+		snprintf(c->at, sizeof c->at, "%s", c->sys[w->part_row[i]].folder);
 		c->at_done = 0;
 		for (k = 0, c->at_total = 0; k < j->n; k++) if (!strcmp(j->g[k].folder, s->folder)) c->at_total++;
 		snprintf(path, sizeof path, "%s/%s", j->p.roms, s->folder);
@@ -1485,30 +1828,42 @@ static bool measure(st_store *w, const job_view *j, st_card *c, bool trust, bool
 		    !walk(w, path, false, trust, force, &t))
 			return false;
 		s->states = t.bytes;
-		if (live && !c->measured) { st_totals(c); publish(w, c); }
+		if (live && !c->measured) { parts_sum(w, c); publish(w, c); }
 	}
 
 	/* Each system's unused art and old states, against its folders' times */
-	for (i = 0; i < c->nsys; i++) {
-		st_sys *s = &c->sys[i];
+	for (i = 0; i < w->nparts; i++) {
+		st_sys *s = &w->part[i];
 		sysc *sc = sys_cache(w, s->folder);
 		const char **names;
+		copies twice;
 		int nn, b;
 		uint64_t sig;
 		long long mt;
+		bool known;
 
 		if (w->cancel) return false;
 		if (!sc) continue;
 		names = names_of(s->folder, j->g, j->n, &nn, &sig);
+		known = copies_of(&j->s, s->folder, j->g, j->n, &twice);
+		if (twice.n) {
+			snprintf(path, sizeof path, "%s/%s", j->p.roms, s->folder);
+			sig = (sig * 31u + twice.sig) * 31u + tree_times(w, path);
+		}
 		snprintf(path, sizeof path, "%s/%s/.media", j->p.roms, s->folder);
 		mt = dir_mtime(w, path, trust);
 		if (!trust && (!sc->have_unused || sc->media_mt != mt || sc->names_sig != sig || force)) {
-			sc->unused = unused_art(j->p.roms, s->folder, names, nn, false, &sc->ucovers, &sc->usnaps);
+			/* Not known which copies are here: none counted, and looked at
+			 * again by the next walk */
+			sc->have_unused = known && copies_here(&twice, j->p.roms, s->folder);
+			if (sc->have_unused)
+				sc->unused = unused_art(j->p.roms, s->folder, names, nn, &twice, false,
+				                        &sc->ucovers, &sc->usnaps);
 			sc->media_mt = mt;
 			sc->names_sig = sig;
-			sc->have_unused = true;
 		}
 		free(names);
+		free(twice.g);
 		if (sc->have_unused) {
 			s->unused_art = sc->unused;
 			s->unused_covers = sc->ucovers;
@@ -1539,8 +1894,8 @@ static bool measure(st_store *w, const job_view *j, st_card *c, bool trust, bool
 			qsort(hs, (size_t)j->n, sizeof *hs, hix_cmp);
 		}
 	}
-	for (i = 0; i < c->nsys; i++) {
-		st_sys *s = &c->sys[i];
+	for (i = 0; i < w->nparts; i++) {
+		st_sys *s = &w->part[i];
 		sysc *sc = sys_cache(w, s->folder);
 		unsigned long long sig;
 		int total = 0, done = 0, lo = -1, hi = -1;
@@ -1560,7 +1915,7 @@ static bool measure(st_store *w, const job_view *j, st_card *c, bool trust, bool
 				hi = k + 1;
 				total++;
 			}
-		snprintf(c->at, sizeof c->at, "%s", s->folder);
+		snprintf(c->at, sizeof c->at, "%s", c->sys[w->part_row[i]].folder);
 		c->at_total = total;
 		c->at_done = 0;
 		for (k = 0; k < j->n; k++) {
@@ -1620,7 +1975,7 @@ static bool measure(st_store *w, const job_view *j, st_card *c, bool trust, bool
 		}
 		s->games_sized = done;
 		sc->sizes_sig = sig;
-		if (live && !c->measured) { st_totals(c); publish(w, c); }
+		if (live && !c->measured) { parts_sum(w, c); publish(w, c); }
 	}
 	free(plan);
 	free(others);
@@ -1628,7 +1983,7 @@ static bool measure(st_store *w, const job_view *j, st_card *c, bool trust, bool
 	if (!trust && j->s.ports) ports_orphans(w, j);
 	c->at[0] = '\0';
 	c->at_done = c->at_total = 0;
-	st_totals(c);
+	parts_sum(w, c);
 	return true;
 }
 
@@ -1671,6 +2026,13 @@ static void prune(st_store *w)
 	pthread_mutex_unlock(&g_mu);
 }
 
+/* Other less the apps in it: an app installed or removed moves Other by
+ * its own bytes, which the walk has read and can explain */
+static unsigned long long unnamed(const st_card *c)
+{
+	return c->cat[STC_OTHER] > c->apps ? c->cat[STC_OTHER] - c->apps : 0;
+}
+
 static void refresh(st_store *w, const job_view *j, bool use_cache)
 {
 	st_card c;
@@ -1705,16 +2067,16 @@ static void refresh(st_store *w, const job_view *j, bool use_cache)
 	if (done) {
 		/* Other moved more than the folders explain: something changed
 		 * that their times did not show. Everything again, listed afresh. */
-		if (j->p.own_fs && w->have_prev && (c.cat[STC_OTHER] > w->other_prev + ST_UNEXPLAINED ||
-		                    w->other_prev > c.cat[STC_OTHER] + ST_UNEXPLAINED)) {
+		if (j->p.own_fs && w->have_prev && (unnamed(&c) > w->other_prev + ST_UNEXPLAINED ||
+		                    w->other_prev > unnamed(&c) + ST_UNEXPLAINED)) {
 			fprintf(stderr, "storage: Other moved %llu to %llu; listing every folder again\n",
-			        w->other_prev, c.cat[STC_OTHER]);
+			        w->other_prev, unnamed(&c));
 			done = measure(w, j, &c, false, true, true);
 		}
 	}
 	if (done) {
 		prune(w);
-		w->other_prev = c.cat[STC_OTHER];
+		w->other_prev = unnamed(&c);
 		w->have_prev = true;
 		c.measured = true;
 	}
@@ -1753,7 +2115,10 @@ static job *job_make(const st_paths *p, const st_systems *s, const st_game_in *g
 #define PUT(dst, x) do { size_t k_ = strlen((x) ? (x) : "") + 1; memcpy(b + at, (x) ? (x) : "", k_); (dst) = b + at; at += k_; } while (0)
 	if (!jb) return NULL;
 	LEN(p->card); LEN(p->roms); LEN(p->shared); LEN(p->root);
-	for (i = 0; i < s->n && i < ST_MAX_SYS; i++) LEN(s->folders[i]);
+	for (i = 0; i < s->n && i < ST_MAX_FOLDERS; i++) {
+		LEN(s->folders[i]);
+		if (s->system[i]) LEN(s->system[i]);
+	}
 	if (s->ports) LEN(s->ports);
 	for (i = 0; i < n; i++) {
 		LEN(g[i].folder); LEN(g[i].tag); LEN(g[i].core); LEN(g[i].exts); LEN(g[i].file); LEN(g[i].name);
@@ -1766,7 +2131,11 @@ static job *job_make(const st_paths *p, const st_systems *s, const st_game_in *g
 	PUT(jb->v.p.card, p->card); PUT(jb->v.p.roms, p->roms);
 	PUT(jb->v.p.shared, p->shared); PUT(jb->v.p.root, p->root);
 	jb->v.p.own_fs = p->own_fs;
-	for (i = 0; i < s->n && i < ST_MAX_SYS; i++) PUT(jb->v.s.folders[i], s->folders[i]);
+	jb->v.p.apps = p->apps;
+	for (i = 0; i < s->n && i < ST_MAX_FOLDERS; i++) {
+		PUT(jb->v.s.folders[i], s->folders[i]);
+		if (s->system[i]) PUT(jb->v.s.system[i], s->system[i]);
+	}
 	jb->v.s.n = i;
 	if (s->ports) PUT(jb->v.s.ports, s->ports);
 	for (i = 0; i < n; i++) {
@@ -1808,12 +2177,30 @@ static void walk_done(st_store *w)
 	pthread_mutex_unlock(&g_mu);
 }
 
+#ifdef ZYPEROS_DESK
+/* A card's walk held at its beginning while the file that `env` names is
+ * there, or until it is stopped, so a check acts before the walk's end at no
+ * chance of it ending first: the second card pulled out while it is read
+ * (ZYPEROS_STORAGE_HOLD, tools/storage-walk-check.py), the system card's
+ * page with no rows yet (ZYPEROS_STORAGE_HOLD_SYSTEM,
+ * tools/listhold-games-check.py) */
+static void walk_held(const st_store *w, const char *env)
+{
+	const char *hold = getenv(env);
+
+	while (hold && *hold && !w->cancel && !access(hold, F_OK)) usleep(5000);
+}
+#endif
+
 static void *worker(void *arg)
 {
 	job *jb = arg;
 	st_store *w = jb->w;
 
 	walk_behind();
+#ifdef ZYPEROS_DESK
+	walk_held(w, "ZYPEROS_STORAGE_HOLD_SYSTEM");
+#endif
 	refresh(w, &jb->v, jb->use_cache);
 	job_free(jb);
 	walk_done(w);
@@ -1986,7 +2373,8 @@ static job2 *job2_make(st_store *w, const st2_paths *p, const systems_cfg *cfg)
 	snprintf(j->sys_card, sizeof j->sys_card, "%s", p->sys_card ? p->sys_card : "");
 	snprintf(j->sys_roms, sizeof j->sys_roms, "%s", p->sys_roms ? p->sys_roms : "");
 	j->p = (st2_paths){ j->card, j->serial, j->shared, j->sys_card, j->sys_roms, p->own_fs };
-	j->sp = (st_paths){ j->card, j->card, j->shared, j->card, p->own_fs };
+	/* Apps are the system card's: an Apps folder here is no system's */
+	j->sp = (st_paths){ j->card, j->card, j->shared, j->card, p->own_fs, false };
 	j->use_cache = true;
 	return j;
 }
@@ -2009,7 +2397,7 @@ static bool copy_plan(const char *root, const card2_shelf *sh, const systems_cfg
 {
 	const game_entry *e = &sh->both.items[bi];
 	const system_cfg *sc = cfg_of(cfg, sh->tag);
-	gd_card card = { root, saves, states, NULL, false };
+	gd_card card = { root, saves, states, NULL, false, false };
 	gd_game g = { sh->folder, sh->tag, sc ? sc->core : "", sh->exts, e->file, e->name, e->dir };
 	char mine[PATH_MAX_ST];
 	size_t ml;
@@ -2046,8 +2434,8 @@ static bool copy_plan(const char *root, const card2_shelf *sh, const systems_cfg
  * copy is counted and deleted only as the card itself holds it: each of its
  * files reached from the card's root with no link on the way
  * (src/pathat.h), on the card's own filesystem, and never the same file as
- * its twin on the system card (the same path under the system card's folder
- * for the system), by device and inode. A delete names the file in its
+ * its twin on the system card (the same path under one of the system card's
+ * folders for the system), by device and inode. A delete names the file in its
  * opened folder (unlinkat), never by a path. */
 
 typedef struct {
@@ -2100,9 +2488,10 @@ static bool c2_folder_own(const c2_card *k, const char *folder)
 static bool copy_held(const c2_card *k, const card2_shelf *sh, const char *path, bool own,
                       char *rel, size_t rn, int *pfd, const char **leaf, struct stat *st)
 {
-	char twin[PATH_MAX_ST];
+	char twin[PATH_MAX_ST], home[ST_FOLDER * 3];
 	size_t rl = strlen(k->root), fl = strlen(sh->folder);
-	const char *under;
+	const char *under, *f;
+	bool there = false, same = false;
 	struct stat ts;
 
 	*pfd = -1;
@@ -2110,13 +2499,21 @@ static bool copy_held(const c2_card *k, const card2_shelf *sh, const char *path,
 	    path[rl + 1 + fl] != '/')
 		return false;
 	under = path + rl + 1 + fl + 1;
-	if (snprintf(rel, rn, "%s%s%s/%s", k->games, k->games[0] ? "/" : "", sh->folder, under) >= (int)rn ||
-	    snprintf(twin, sizeof twin, "%s/%s/%s", k->sys_roms, sh->sys_folder, under) >= (int)sizeof twin)
+	if (snprintf(rel, rn, "%s%s%s/%s", k->games, k->games[0] ? "/" : "", sh->folder, under) >= (int)rn)
 		return false;
 	if ((*pfd = at_parent(k->fd, rel, false, leaf)) < 0) return false;
 	if (fstatat(*pfd, *leaf, st, AT_SYMLINK_NOFOLLOW) != 0 || st->st_dev != k->dev ||
-	    !(S_ISREG(st->st_mode) || S_ISDIR(st->st_mode)) ||
-	    (stat(twin, &ts) == 0 ? ts.st_dev == st->st_dev && ts.st_ino == st->st_ino : own)) {
+	    !(S_ISREG(st->st_mode) || S_ISDIR(st->st_mode)))
+		same = true;            /* none of the card's own */
+	lib_folder_home(sh->sys_folder, home, sizeof home);
+	for (int i = 0; !same && (f = lib_shelf_folder(home, sh->sys_folder, i, NULL)); i++) {
+		if (snprintf(twin, sizeof twin, "%s/%s/%s", k->sys_roms, f, under) >= (int)sizeof twin) same = true;
+		else if (stat(twin, &ts) == 0) {
+			there = true;
+			same = ts.st_dev == st->st_dev && ts.st_ino == st->st_ino;
+		}
+	}
+	if (same || (own && !there)) {
 		close(*pfd);
 		*pfd = -1;
 		return false;
@@ -2156,7 +2553,7 @@ static unsigned long long tree_at(int fd, dev_t dev, bool go, int depth)
 			/* a link, a FIFO, a device node: never opened, counted or
 			 * deleted, so the folder stays with it */
 			continue;
-		} else if (!go || unlinkat(fd, e->d_name, 0) == 0) {
+		} else if (!go || card2io_unlinkat(fd, e->d_name, 0) == 0) {
 			sum += alloc_of(&st);
 		}
 	}
@@ -2211,14 +2608,18 @@ static unsigned long long copy_at(const c2_card *k, const card2_shelf *sh, const
 			int sub = plan->kind[i] == GD_TREE
 			          ? openat(pfd, leaf, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC) : -1;
 
-			if (sub >= 0) {
+			if (sub >= 0 && go && card2io_lift_at(k->fd, sub)) {
+				/* a kept file could not leave it: it stays whole */
+				close(sub);
+				if (own) *whole = false;
+			} else if (sub >= 0) {
 				b = tree_at(sub, k->dev, go, 0);
 				close(sub);
 				if (go && unlinkat(pfd, leaf, AT_REMOVEDIR) != 0 && own) *whole = false;
 			}
 		} else if (!go) {
 			b = alloc_of(&st);
-		} else if (unlinkat(pfd, leaf, 0) == 0) {
+		} else if (card2io_unlinkat(pfd, leaf, 0) == 0) {
 			b = alloc_of(&st);
 		} else if (own) {
 			*whole = false;
@@ -2459,19 +2860,6 @@ static void refresh2(st_store *w, const job2 *j)
 	if (!w->cancel) atomic_fetch_add(&g_walks2, 1);
 }
 
-#ifdef ZYPEROS_DESK
-/* The walk of the second card held at its beginning while the file
- * ZYPEROS_STORAGE_HOLD names is there, or until it is stopped: the card
- * pulled out while it is read, at no chance of the walk ending first
- * (tools/storage-walk-check.py) */
-static void walk_held(const st_store *w)
-{
-	const char *hold = getenv("ZYPEROS_STORAGE_HOLD");
-
-	while (hold && *hold && !w->cancel && !access(hold, F_OK)) usleep(5000);
-}
-#endif
-
 static void *worker2(void *arg)
 {
 	job2 *j = arg;
@@ -2479,7 +2867,7 @@ static void *worker2(void *arg)
 
 	walk_behind();
 #ifdef ZYPEROS_DESK
-	walk_held(w);
+	walk_held(w, "ZYPEROS_STORAGE_HOLD");
 #endif
 	refresh2(w, j);
 	job2_free(j);
@@ -2614,12 +3002,33 @@ unsigned long long st_delete_unused_art(const st_paths *p, const st_systems *s,
 	for (i = 0; i < s->n; i++) {
 		int nn, cv = 0, sn = 0;
 		const char **names = names_of(s->folders[i], games, n, &nn, NULL);
+		copies twice;
 
-		sum += unused_art(p->roms, s->folders[i], names, nn, true, &cv, &sn);
+		if (copies_of(s, s->folders[i], games, n, &twice) && names &&
+		    copies_here(&twice, p->roms, s->folders[i]))
+			sum += unused_art(p->roms, s->folders[i], names, nn, &twice, true, &cv, &sn);
 		*files += cv + sn;
 		free(names);
+		free(twice.g);
 	}
 	return sum;
+}
+
+/* `path`, a state of the game `base`: on one data with one that the port
+ * keeps beside its slots, after a power cut (src/portkeep.h). It is aside
+ * then, or stays */
+static bool state_twin(const char *dir, const char *base, const char *path)
+{
+	static const char *const ENDS[] = KEEP_ENDS;
+	char   p[PATH_MAX_ST];
+	size_t i;
+
+	for (i = 0; i < sizeof ENDS / sizeof ENDS[0]; i++)
+		if (snprintf(p, sizeof p, "%s/%s.%s", dir, base, ENDS[i]) < (int)sizeof p && keep_there(p) &&
+		    keep_twin(path, p))
+			return true;
+	/* and with what it was written in */
+	return snprintf(p, sizeof p, "%s.tmp", path) < (int)sizeof p && keep_there(p) && keep_twin(path, p);
 }
 
 unsigned long long st_delete_old_states(const st_paths *p, const st_systems *s,
@@ -2657,7 +3066,9 @@ unsigned long long st_delete_old_states(const st_paths *p, const st_systems *s,
 				if (snprintf(path, sizeof path, "%s/%s", dir, e->d_name) >= (int)sizeof path) continue;
 				if (lstat(path, &st) != 0 || !S_ISREG(st.st_mode)) continue;
 				if ((long)st.st_mtime >= now - ST_OLD_S) continue;
-				if (unlink(path) == 0) sum += alloc_of(&st);
+				/* A port's may be on the data of one that stays */
+				if (state_twin(dir, base, path)) continue;
+				if (card2io_apart(path) == 0 && card2io_unlink(path) == 0) sum += alloc_of(&st);
 			}
 			closedir(d);
 		}
@@ -2695,7 +3106,7 @@ static unsigned long long tree_remove(const char *dir, int depth)
 		if (snprintf(p, sizeof p, "%s/%s", dir, e->d_name) >= (int)sizeof p) continue;
 		if (lstat(p, &st) != 0) continue;
 		if (S_ISDIR(st.st_mode)) sum += tree_remove(p, depth + 1);
-		else if (unlink(p) == 0) sum += alloc_of(&st);
+		else if (card2io_unlink(p) == 0) sum += alloc_of(&st);
 	}
 	closedir(d);
 	rmdir(dir);
@@ -2722,7 +3133,7 @@ unsigned long long st_delete_port_folder(const st_paths *p, const st_systems *s,
 	 * port's, and it stays */
 	if (!(claimed = malloc(PI_MAX * sizeof *claimed))) return 0;
 	nc = ports_claimed(dir, games, n, s->ports, claimed, PI_MAX);
-	b = claimed_by(claimed, nc, real) ? 0 : tree_remove(sub, 0);
+	b = claimed_by(claimed, nc, real) || card2io_lift(sub, p->card) ? 0 : tree_remove(sub, 0);
 	free(claimed);
 	return b;
 }
@@ -2782,8 +3193,8 @@ unsigned long long st_delete_media(const st_paths *p, st_media_kind k, const cha
 		if (lstat(up, &st) != 0 || !S_ISDIR(st.st_mode)) return 0;
 	}
 	if (lstat(path, &st) != 0) return 0;
-	if (S_ISDIR(st.st_mode)) b = tree_remove(path, 0);
-	else if (S_ISREG(st.st_mode) && unlink(path) == 0) b = alloc_of(&st);
+	if (S_ISDIR(st.st_mode)) b = card2io_lift(path, p->card) ? 0 : tree_remove(path, 0);
+	else if (S_ISREG(st.st_mode) && card2io_unlink(path) == 0) b = alloc_of(&st);
 	if (!b) return 0;
 
 	/* Out of the numbers now: the item, its root's bytes, the card's room */
@@ -2807,6 +3218,50 @@ unsigned long long st_delete_media(const st_paths *p, st_media_kind k, const cha
 		}
 	pthread_mutex_unlock(&g_mu);
 	return b;
+}
+
+int st_apps(st_app **out)
+{
+	st_store *w = SYS_STORE;
+	int n;
+
+	*out = NULL;
+	pthread_mutex_lock(&g_mu);
+	n = w->napps;
+	if (n > 0 && (*out = malloc((size_t)n * sizeof **out))) memcpy(*out, w->apps, (size_t)n * sizeof **out);
+	else n = 0;
+	pthread_mutex_unlock(&g_mu);
+	return n;
+}
+
+bool st_app_bytes(const char *id, unsigned long long *bytes)
+{
+	return id && app_kept(SYS_STORE, id, bytes);
+}
+
+void st_app_removed(const char *id)
+{
+	st_store *w = SYS_STORE;
+	int i;
+
+	if (!id) return;
+	/* Out of the numbers now: the app, Apps' bytes, the card's room */
+	pthread_mutex_lock(&g_mu);
+	for (i = 0; i < w->napps; i++)
+		if (!strcmp(w->apps[i].id, id)) {
+			unsigned long long b = w->apps[i].bytes;
+
+			w->pub.apps = w->pub.apps > b ? w->pub.apps - b : 0;
+			if (w->pub.napps > 0) w->pub.napps--;
+			w->pub.free += b;
+			if (w->pub.free > w->pub.total) w->pub.free = w->pub.total;
+			memmove(&w->apps[i], &w->apps[i + 1], (size_t)(w->napps - i - 1) * sizeof w->apps[i]);
+			w->napps--;
+			st_totals(&w->pub);
+			w->pub.gen++;
+			break;
+		}
+	pthread_mutex_unlock(&g_mu);
 }
 
 /* ---- the lists' orders ----------------------------------------------------- */
@@ -2848,6 +3303,27 @@ bool st_sort_items(st_item *v, int n, st_sort mode)
 	return true;
 }
 
+st_key st_key_of(int kind, const char *name)
+{
+	const unsigned char *p = (const unsigned char *)(name ? name : "");
+	unsigned h = 2166136261u;            /* FNV-1a */
+
+	for (; *p; p++) h = (h ^ *p) * 16777619u;
+	return (st_key){ kind, h };
+}
+
+int st_key_at(const st_key *first, size_t stride, int n, st_key want, int sel)
+{
+	int i;
+
+	for (i = 0; i < n; i++) {
+		const st_key *k = (const st_key *)(const void *)((const char *)first + (size_t)i * stride);
+
+		if (k->kind == want.kind && k->id == want.id) return i;
+	}
+	return sel < 0 || n <= 0 ? 0 : sel < n ? sel : n - 1;
+}
+
 st_sort st_sort_next(st_sort mode, bool has_last)
 {
 	st_sort next = (st_sort)(((int)mode + 1) % ST_SORTS);
@@ -2882,7 +3358,7 @@ static unsigned long long ds_clear(const char *dir, int *files)
 
 		if (!ds_copy_name(e->d_name)) continue;
 		if (snprintf(p, sizeof p, "%s/%s", dir, e->d_name) >= (int)sizeof p) continue;
-		if (lstat(p, &st) != 0 || !S_ISREG(st.st_mode) || unlink(p) != 0) continue;
+		if (lstat(p, &st) != 0 || !S_ISREG(st.st_mode) || card2io_unlink(p) != 0) continue;
 		sum += alloc_of(&st);
 		if (ends_ci(e->d_name, strlen(e->d_name), ".nds")) (*files)++;
 	}
@@ -2918,4 +3394,94 @@ unsigned long long st_delete_ds_copies(const st_paths *p, const st_systems *s, i
 		closedir(d);
 	}
 	return sum;
+}
+
+/* ---- the size of some paths (Send To's) -------------------------------------- */
+
+/* Its thread is a walk's (walk_start, walk_stop); nothing else of a store's
+ * is used */
+static st_store g_sum;
+static const char *const *g_sum_paths;
+static int g_sum_n;
+static unsigned long long g_sum_each[ST_SUM_MAX];
+static int g_sum_got;                     /* how many of them are counted: both under g_mu */
+
+/* A file's length, or a folder's files', links never followed, dot names and
+ * what its mode closes left out, as the engine walks one (share_send_paths) */
+static unsigned long long sum_path(const char *path, int depth)
+{
+	unsigned long long total = 0;
+	struct dirent *e;
+	struct stat st;
+	DIR *d;
+
+	if (g_sum.cancel || card2io_lstat(path, &st) != 0 || !share_open_to(&st)) return 0;
+	if (S_ISREG(st.st_mode)) return (unsigned long long)st.st_size;
+	if (!S_ISDIR(st.st_mode) || depth > 32 || !(d = card2io_opendir(path))) return 0;
+	while (!g_sum.cancel && (e = readdir(d))) {
+		char sub[PATH_MAX_ST];
+
+		if (e->d_name[0] == '.') continue;
+		if (snprintf(sub, sizeof sub, "%s/%s", path, e->d_name) < (int)sizeof sub) total += sum_path(sub, depth + 1);
+	}
+	closedir(d);
+	return total;
+}
+
+static void *sum_worker(void *arg)
+{
+	int i;
+
+	(void)arg;
+	walk_behind();
+	for (i = 0; i < g_sum_n && !g_sum.cancel; i++) {
+		unsigned long long bytes = sum_path(g_sum_paths[i], 0);
+
+		if (g_sum.cancel) break;
+		pthread_mutex_lock(&g_mu);
+		g_sum_each[i] = bytes;
+		g_sum_got = i + 1;
+		pthread_mutex_unlock(&g_mu);
+	}
+	walk_done(&g_sum);
+	return NULL;
+}
+
+void st_sum_start(const char *const *paths, int n)
+{
+	st_sum_stop();
+	g_sum_paths = paths;
+	g_sum_n = n < ST_SUM_MAX ? n : ST_SUM_MAX;
+	g_sum_got = 0;
+	walk_start(&g_sum, sum_worker, NULL);
+}
+
+bool st_sum_now(unsigned long long *bytes)
+{
+	bool done;
+	int i;
+
+	if (!g_sum.th_on) return false;
+	pthread_mutex_lock(&g_mu);
+	done = g_sum.th_done;
+	if (done) for (i = 0, *bytes = 0; i < g_sum_got; i++) *bytes += g_sum_each[i];
+	pthread_mutex_unlock(&g_mu);
+	return done;
+}
+
+bool st_sum_item(int i, unsigned long long *bytes)
+{
+	bool got;
+
+	if (!g_sum.th_on || i < 0) return false;
+	pthread_mutex_lock(&g_mu);
+	got = i < g_sum_got;
+	if (got) *bytes = g_sum_each[i];
+	pthread_mutex_unlock(&g_mu);
+	return got;
+}
+
+void st_sum_stop(void)
+{
+	walk_stop(&g_sum);
 }

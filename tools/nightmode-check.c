@@ -226,6 +226,64 @@ static void migrate(void)
 }
 
 /* The same on a device database, as the launcher's start runs it */
+/* One press of Quick Settings' tile at `now`, and what is there after it as a
+ * start reads it: the mode kept in the database */
+static night_mode pressed(night_cfg *n, time_t now)
+{
+	night_turn(n, now);
+	*n = night_load();
+	return n->mode;
+}
+
+/* The tile and By Hours, 21:00 to 7:00 UTC. A start stands between any two
+ * presses: `pressed` reads the settings again */
+static void tile(void)
+{
+	const time_t day = 1794916800, night = day + 11 * 3600;   /* 2026-11-17, 12:00 and 23:00 */
+	night_cfg n = { NIGHT_HOURS, 8, 21 * 60, 7 * 60 };
+
+	zone("UTC");
+	night_keep(&n);
+	ck(night_warm(&n, night) && !night_warm(&n, day), "By Hours: warm at 23:00, not at noon");
+	ck(pressed(&n, night) == NIGHT_OFF && !night_warm(&n, night), "the tile at 23:00: Off");
+	ck(pressed(&n, night) == NIGHT_HOURS && night_warm(&n, night), "and again: By Hours, not On");
+	ck(kept_on_display.mode == NIGHT_HOURS, "and the display by its hours");
+	ck(pressed(&n, night) == NIGHT_OFF && pressed(&n, day) == NIGHT_HOURS && !night_warm(&n, day),
+	   "turned off at night and on at noon: By Hours, which warms at 21:00");
+	ck(pressed(&n, day) == NIGHT_ON && night_warm(&n, day), "By Hours at noon, not warm: the tile warms it now, On");
+	ck(pressed(&n, day) == NIGHT_HOURS && !night_warm(&n, day), "and again: By Hours, not warm");
+	ck(pressed(&n, day) == NIGHT_ON && pressed(&n, night) == NIGHT_OFF && pressed(&n, night) == NIGHT_HOURS,
+	   "warmed at noon and turned off at 23:00: Off, and then By Hours");
+
+	/* MENU's choice between two presses is the setting */
+	night_turn(&n, night);
+	night_pick(&n, NIGHT_ON);
+	ck(!db_has(db_dev(), "night.timed") && pressed(&n, night) == NIGHT_OFF && pressed(&n, night) == NIGHT_ON,
+	   "Off by the tile, On in MENU: the tile gives On back");
+	night_pick(&n, NIGHT_HOURS);
+	night_turn(&n, night);
+	night_pick(&n, NIGHT_OFF);
+	ck(pressed(&n, night) == NIGHT_ON, "Off by the tile, Off in MENU: By Hours is given up, the tile is On");
+	/* the warmth and the hours are no choice of a mode */
+	night_pick(&n, NIGHT_HOURS);
+	night_turn(&n, night);
+	n.warmth = 5;
+	n.from = 22 * 60;
+	night_keep(&n);
+	ck(pressed(&n, night) == NIGHT_HOURS && n.warmth == 5 && n.from == 22 * 60,
+	   "the warmth and the hours changed in MENU meanwhile: By Hours comes back with them");
+
+	/* On and Off alone, as ever */
+	night_pick(&n, NIGHT_OFF);
+	ck(pressed(&n, day) == NIGHT_ON && pressed(&n, day) == NIGHT_OFF && !db_has(db_dev(), "night.timed"),
+	   "with no By Hours: On, Off, and nothing kept for it");
+	/* the same hour twice: By Hours has no night, and the tile still turns */
+	n = (night_cfg){ NIGHT_HOURS, 8, 21 * 60, 21 * 60 };
+	night_keep(&n);
+	ck(pressed(&n, night) == NIGHT_ON && pressed(&n, night) == NIGHT_HOURS, "By Hours with no night: On, and back");
+	db_del(db_dev(), "night.timed");
+}
+
 static void migrate_db(void)
 {
 	char dir[] = "/tmp/nightmode-db-XXXXXX", dev[64], lib[64], w[16];
@@ -289,6 +347,7 @@ static void migrate_db(void)
 	switch_holds_night = false;
 	night_keep(&(night_cfg){ NIGHT_OFF, 3, 22 * 60, 6 * 60 });
 	ck(kept_on_display.mode == NIGHT_OFF, "and with the switch off, shown Off");
+	tile();
 	db_shutdown();
 	unlink(dev);
 	unlink(lib);

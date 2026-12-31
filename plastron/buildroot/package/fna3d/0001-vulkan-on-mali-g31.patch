@@ -1,0 +1,1142 @@
+FNA3D's Vulkan renderer on Mali-G31 (PanVK), for PortMaster's FNA ports
+
+Tag 22.03's Vulkan renderer did not start on this GPU, and once it did, it
+took about 250 MB more than the OpenGL one, which a 1 GB handheld does not
+have (TMNT's vkAllocateMemory failed twice). Each change, with its cause:
+
+- Device features are asked for only when the GPU has them. It asked for
+  fillModeNonSolid and others without looking, and vkCreateDevice refuses a
+  device asked for a feature it lacks. A wireframe fill mode is drawn
+  filled there, with a warning, as there is no line fill to draw it with.
+- ASTC 4x4 textures (format 25 in the port's FNA) and the BC7 rows the
+  Vulkan tables lacked.
+- A turned panel (SDL_KMSDRM_ROTATION 90 or 270, the GKD Pixel 2's): the
+  finished frame is drawn turned into the swapchain image with one
+  triangle (FNA3D_Driver_Vulkan_turn.h) where vkCmdBlitImage, which cannot
+  turn, drew it sideways.
+- Upload buffers. A texture upload that did not fit the fast transfer
+  buffer got a "slow" one, and when the GPU was done with it, it went back
+  to the pool with its fill offset as it was: a full one never fitted
+  another upload and was never freed. The offset is reset.
+- On a GPU with under 2 GB of memory: memory blocks of 8 MB that grow by
+  1 MB (64 and 16), a fast transfer buffer of 8 MB (64), and the uploads
+  that wait in the command buffer are sent once 16 MB of them wait, as a
+  game that loads its textures between two frames otherwise holds a second
+  copy of all of them. Only the thread that presents sends them: another
+  one would take the command buffer from under that thread's open render
+  pass.
+
+- FNA3D_SYSTEM_DRIVER, an environment variable that goes over the game's
+  FNA3D_FORCE_DRIVER: a port's start script often sets that one itself,
+  last, and the system that starts the port has no line after it.
+  Where that driver cannot start, the game's own choice is used as if the
+  system had asked for nothing. And FNA3D_SYSTEM_DRIVER_SHOWN names a file
+  that is made, empty, when the first frame is on the display with Vulkan,
+  by which the system tells a start that drew from one that did not. Where
+  the game's own driver draws in its place, the file says "own".
+
+Measured on the GKD Pixel 2 (RK3326, Mesa 26.2.6): Celeste's title screen
+38.7 fps with 274 MB available, 28.2 fps and 370 MB on OpenGL ES.
+
+Not upstream.
+
+diff --git a/include/FNA3D.h b/include/FNA3D.h
+index da91be6..983e0c3 100644
+--- a/include/FNA3D.h
++++ b/include/FNA3D.h
+@@ -137,6 +137,7 @@ typedef enum FNA3D_SurfaceFormat
+ 	FNA3D_SURFACEFORMAT_DXT5SRGB_EXT,
+ 	FNA3D_SURFACEFORMAT_BC7_EXT,
+ 	FNA3D_SURFACEFORMAT_BC7SRGB_EXT,
++	FNA3D_SURFACEFORMAT_ASTC4X4_EXT,
+ } FNA3D_SurfaceFormat;
+ 
+ typedef enum FNA3D_DepthFormat
+diff --git a/src/FNA3D.c b/src/FNA3D.c
+index 68614a2..228d41c 100644
+--- a/src/FNA3D.c
++++ b/src/FNA3D.c
+@@ -144,6 +144,14 @@ uint32_t FNA3D_PrepareWindowAttributes(void)
+ 	uint32_t result = 0;
+ 	uint32_t i;
+ 	const char *hint = SDL_GetHint("FNA3D_FORCE_DRIVER");
++	/* The system's choice goes over the game's: a start script that sets
++	 * FNA3D_FORCE_DRIVER itself cannot be told otherwise from outside it
++	 */
++	const char *systemDriver = SDL_getenv("FNA3D_SYSTEM_DRIVER");
++	if (systemDriver != NULL && systemDriver[0] != '\0')
++	{
++		hint = systemDriver;
++	}
+ 	for (i = 0; drivers[i] != NULL; i += 1)
+ 	{
+ 		if (hint != NULL)
+@@ -158,6 +166,50 @@ uint32_t FNA3D_PrepareWindowAttributes(void)
+ 			break;
+ 		}
+ 	}
++	if (	drivers[i] == NULL &&
++		systemDriver != NULL &&
++		systemDriver[0] != '\0'	)
++	{
++		/* The system's choice cannot start here: the game's own, as if
++		 * the system had asked for nothing
++		 */
++		FNA3D_LogWarn(
++			"The system's driver %s cannot start, using the game's own",
++			systemDriver
++		);
++		hint = SDL_GetHint("FNA3D_FORCE_DRIVER");
++		for (i = 0; drivers[i] != NULL; i += 1)
++		{
++			if (	hint != NULL &&
++				SDL_strcmp(hint, drivers[i]->Name) != 0	)
++			{
++				continue;
++			}
++			if (SDL_strcmp(systemDriver, drivers[i]->Name) == 0)
++			{
++				continue;
++			}
++			if (drivers[i]->PrepareWindowAttributes(&result))
++			{
++				/* Said to the system as the first frame is, with a
++				 * word: the game's own driver draws this start, so
++				 * no frame of the asked one will ever come, and its
++				 * end is no crash
++				 */
++				const char *shown = SDL_getenv("FNA3D_SYSTEM_DRIVER_SHOWN");
++				if (shown != NULL && shown[0] != '\0')
++				{
++					SDL_RWops *f = SDL_RWFromFile(shown, "w");
++					if (f != NULL)
++					{
++						SDL_RWwrite(f, "own\n", 1, 4);
++						SDL_RWclose(f);
++					}
++				}
++				break;
++			}
++		}
++	}
+ 	if (drivers[i] == NULL)
+ 	{
+ 		FNA3D_LogError("No supported FNA3D driver found!");
+diff --git a/src/FNA3D_Driver.h b/src/FNA3D_Driver.h
+index 9473e6a..ff2fd36 100644
+--- a/src/FNA3D_Driver.h
++++ b/src/FNA3D_Driver.h
+@@ -98,6 +98,7 @@ static inline int32_t Texture_GetBlockSize(
+ 	case FNA3D_SURFACEFORMAT_DXT5SRGB_EXT:
+ 	case FNA3D_SURFACEFORMAT_BC7_EXT:
+ 	case FNA3D_SURFACEFORMAT_BC7SRGB_EXT:
++	case FNA3D_SURFACEFORMAT_ASTC4X4_EXT:
+ 		return 4;
+ 	case FNA3D_SURFACEFORMAT_ALPHA8:
+ 	case FNA3D_SURFACEFORMAT_BGR565:
+@@ -139,6 +140,7 @@ static inline int32_t Texture_GetFormatSize(
+ 		case FNA3D_SURFACEFORMAT_DXT5SRGB_EXT:
+ 		case FNA3D_SURFACEFORMAT_BC7_EXT:
+ 		case FNA3D_SURFACEFORMAT_BC7SRGB_EXT:
++		case FNA3D_SURFACEFORMAT_ASTC4X4_EXT:
+ 			return 16;
+ 		case FNA3D_SURFACEFORMAT_ALPHA8:
+ 			return 1;
+diff --git a/src/FNA3D_Driver_OpenGL.c b/src/FNA3D_Driver_OpenGL.c
+index 8383b7f..73e9287 100644
+--- a/src/FNA3D_Driver_OpenGL.c
++++ b/src/FNA3D_Driver_OpenGL.c
+@@ -343,6 +343,7 @@ static int32_t XNAToGL_TextureFormat[] =
+ 	GL_COMPRESSED_TEXTURE_FORMATS,	/* SurfaceFormat.Dxt5SrgbEXT */
+ 	GL_COMPRESSED_TEXTURE_FORMATS,	/* SurfaceFormat.Bc7EXT */
+ 	GL_COMPRESSED_TEXTURE_FORMATS,	/* SurfaceFormat.Bc7SrgbEXT */
++	GL_COMPRESSED_TEXTURE_FORMATS,	/* SurfaceFormat.Astc4x4EXT */
+ };
+ 
+ static int32_t XNAToGL_TextureInternalFormat[] =
+@@ -372,6 +373,7 @@ static int32_t XNAToGL_TextureInternalFormat[] =
+ 	GL_COMPRESSED_SRGB_ALPHA_S3TC_DXT5_EXT,	/* SurfaceFormat.Dxt5SrgbEXT */
+ 	GL_COMPRESSED_RGBA_BPTC_UNORM_EXT,	/* SurfaceFormat.BC7EXT */
+ 	GL_COMPRESSED_SRGB_ALPHA_BPTC_UNORM_EXT,/* SurfaceFormat.BC7SrgbEXT */
++	0x93B0,	/* GL_COMPRESSED_RGBA_ASTC_4x4_KHR, SurfaceFormat.Astc4x4EXT */
+ };
+ 
+ static int32_t XNAToGL_TextureDataType[] =
+@@ -401,6 +403,7 @@ static int32_t XNAToGL_TextureDataType[] =
+ 	GL_ZERO,			/* NOPE */
+ 	GL_ZERO,			/* NOPE */
+ 	GL_ZERO,			/* NOPE */
++	GL_ZERO,			/* NOPE */
+ };
+ 
+ static int32_t XNAToGL_BlendMode[] =
+diff --git a/src/FNA3D_Driver_Vulkan.c b/src/FNA3D_Driver_Vulkan.c
+index c149d83..a5d836c 100644
+--- a/src/FNA3D_Driver_Vulkan.c
++++ b/src/FNA3D_Driver_Vulkan.c
+@@ -152,6 +152,14 @@ static inline void CreateDeviceExtensionArray(
+ #define MAX_ALLOCATION_SIZE 256000000 /* 256MB */
+ #define FAST_TRANSFER_SIZE 64000000 /* 64MB */
+ 
++/* The same on a device with little memory, shared with the CPU: a block's
++ * unused rest is memory the game itself does not get */
++#define SMALL_HEAP_SIZE 2147483648ull /* 2GB */
++#define SMALL_STARTING_ALLOCATION_SIZE 8000000 /* 8MB */
++#define SMALL_ALLOCATION_INCREMENT 1000000 /* 1MB */
++#define SMALL_FAST_TRANSFER_SIZE 8000000 /* 8MB */
++#define SMALL_PENDING_TRANSFER_SIZE 16000000 /* 16MB */
++
+ /* Should be equivalent to the number of values in FNA3D_PrimitiveType */
+ #define PRIMITIVE_TYPES_COUNT 5
+ 
+@@ -967,8 +975,27 @@ static inline void PipelineLayoutHashArray_Insert(
+ 	arr->count += 1;
+ }
+ 
++/* A frame turned by a draw instead of a blit, see VULKAN_INTERNAL_SwapChainTurn */
++typedef struct VulkanTurn
++{
++	VkRenderPass renderPass;
++	VkSampler sampler;
++	VkDescriptorSetLayout setLayout;
++	VkDescriptorPool pool;
++	VkDescriptorSet set;
++	VkPipelineLayout layout;
++	VkPipeline pipeline;
++	VkFormat format;
++	VkImageView boundView;
++} VulkanTurn;
++
+ typedef struct VulkanSwapchainData
+ {
++	/* 0, or 90 or 270: the images are portrait and the window is landscape */
++	int32_t turn;
++	VkImageView *turnViews;
++	VkFramebuffer *turnFramebuffers;
++
+ 	/* Window surface */
+ 	VkSurfaceKHR surface;
+ 	VkSurfaceFormatKHR surfaceFormat;
+@@ -1268,6 +1295,15 @@ typedef struct VulkanRenderer
+ 	int8_t backBufferIsSRGB;
+ 	FNA3D_PresentInterval presentInterval;
+ 
++	VulkanTurn turn;
++	VkDeviceSize startingAllocationSize;
++	VkDeviceSize allocationIncrement;
++	VkDeviceSize fastTransferSize;
++	uint8_t smallHeap;
++	uint8_t shownSaid;
++	SDL_threadID drawThread; /* the one that presents */
++	uint8_t noWireframe;
++
+ 	VulkanColorBuffer fauxBackbufferColor;
+ 	VulkanTexture *fauxBackbufferMultiSampleColor;
+ 	VulkanDepthStencilBuffer fauxBackbufferDepthStencil;
+@@ -1492,6 +1528,8 @@ static inline VkSampleCountFlagBits XNAToVK_SampleCount(int32_t sampleCount)
+ 	}
+ }
+ 
++#include "FNA3D_Driver_Vulkan_turn.h"
++
+ static VkComponentMapping XNAToVK_SurfaceSwizzle[] =
+ {
+ 	IDENTITY_SWIZZLE,	/* SurfaceFormat.Color */
+@@ -1562,6 +1600,9 @@ static VkComponentMapping XNAToVK_SurfaceSwizzle[] =
+ 	IDENTITY_SWIZZLE,	/* SurfaceFormat.ColorBgraEXT */
+ 	IDENTITY_SWIZZLE,	/* SurfaceFormat.ColorSrgbEXT */
+ 	IDENTITY_SWIZZLE,	/* SurfaceFormat.Dxt5SrgbEXT */
++	IDENTITY_SWIZZLE,	/* SurfaceFormat.BC7EXT */
++	IDENTITY_SWIZZLE,	/* SurfaceFormat.BC7SrgbEXT */
++	IDENTITY_SWIZZLE,	/* SurfaceFormat.Astc4x4EXT */
+ };
+ 
+ static VkFormat XNAToVK_SurfaceFormat[] =
+@@ -1591,6 +1632,7 @@ static VkFormat XNAToVK_SurfaceFormat[] =
+ 	VK_FORMAT_BC3_SRGB_BLOCK,		/* SurfaceFormat.Dxt5SrgbEXT */
+ 	VK_FORMAT_BC7_UNORM_BLOCK,		/* SurfaceFormat.BC7EXT */
+ 	VK_FORMAT_BC7_SRGB_BLOCK,		/* SurfaceFormat.BC7SrgbEXT */
++	VK_FORMAT_ASTC_4x4_UNORM_BLOCK,		/* SurfaceFormat.Astc4x4EXT */
+ };
+ 
+ static inline VkFormat XNAToVK_DepthFormat(
+@@ -2668,6 +2710,23 @@ static uint8_t VULKAN_INTERNAL_DeterminePhysicalDevice(VulkanRenderer *renderer,
+ 		&renderer->memoryProperties
+ 	);
+ 
++	renderer->startingAllocationSize = SMALL_STARTING_ALLOCATION_SIZE;
++	renderer->allocationIncrement = SMALL_ALLOCATION_INCREMENT;
++	renderer->fastTransferSize = SMALL_FAST_TRANSFER_SIZE;
++	renderer->smallHeap = 1;
++	renderer->drawThread = SDL_ThreadID();
++	for (i = 0; i < renderer->memoryProperties.memoryHeapCount; i += 1)
++	{
++		if (	(renderer->memoryProperties.memoryHeaps[i].flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT) &&
++			renderer->memoryProperties.memoryHeaps[i].size >= SMALL_HEAP_SIZE	)
++		{
++			renderer->startingAllocationSize = STARTING_ALLOCATION_SIZE;
++			renderer->allocationIncrement = ALLOCATION_INCREMENT;
++			renderer->fastTransferSize = FAST_TRANSFER_SIZE;
++			renderer->smallHeap = 0;
++		}
++	}
++
+ 	deviceLocalHeapUsageFactorStr = SDL_GetHint("FNA3D_VULKAN_DEVICE_LOCAL_HEAP_USAGE_FACTOR");
+ 	if (deviceLocalHeapUsageFactorStr != NULL)
+ 	{
+@@ -2710,6 +2769,7 @@ static uint8_t VULKAN_INTERNAL_CreateLogicalDevice(VulkanRenderer *renderer)
+ 	VkResult vulkanResult;
+ 	VkDeviceCreateInfo deviceCreateInfo;
+ 	VkPhysicalDeviceFeatures deviceFeatures;
++	VkPhysicalDeviceFeatures hadFeatures;
+ 	VkPhysicalDevicePortabilitySubsetFeaturesKHR portabilityFeatures;
+ 	const char **deviceExtensions;
+ 
+@@ -2727,9 +2787,12 @@ static uint8_t VULKAN_INTERNAL_CreateLogicalDevice(VulkanRenderer *renderer)
+ 	/* specifying used device features */
+ 
+ 	SDL_zero(deviceFeatures);
+-	deviceFeatures.occlusionQueryPrecise = VK_TRUE;
+-	deviceFeatures.fillModeNonSolid = VK_TRUE;
+-	deviceFeatures.samplerAnisotropy = VK_TRUE;
++	/* Only what the GPU has: vkCreateDevice refuses the rest */
++	renderer->vkGetPhysicalDeviceFeatures(renderer->physicalDevice, &hadFeatures);
++	deviceFeatures.occlusionQueryPrecise = hadFeatures.occlusionQueryPrecise;
++	deviceFeatures.fillModeNonSolid = hadFeatures.fillModeNonSolid;
++	deviceFeatures.samplerAnisotropy = hadFeatures.samplerAnisotropy;
++	renderer->noWireframe = !hadFeatures.fillModeNonSolid;
+ 
+ 	/* Creating the logical device */
+ 
+@@ -3654,7 +3717,7 @@ static uint8_t VULKAN_INTERNAL_BindResourceMemory(
+ 	{
+ 		/* allocate a page of required size aligned to ALLOCATION_INCREMENT increments */
+ 		allocationSize =
+-			VULKAN_INTERNAL_NextHighestAlignment(requiredSize, ALLOCATION_INCREMENT);
++			VULKAN_INTERNAL_NextHighestAlignment(requiredSize, renderer->allocationIncrement);
+ 	}
+ 	else
+ 	{
+@@ -4898,7 +4961,7 @@ static VulkanTransferBuffer* VULKAN_INTERNAL_AcquireTransferBuffer(
+ 
+ 	/* Is the fast transfer buffer available? */
+ 	if (	renderer->transferBufferPool.fastTransferBufferAvailable &&
+-		requiredSize < FAST_TRANSFER_SIZE	)
++		requiredSize < renderer->fastTransferSize	)
+ 	{
+ 		transferBuffer = renderer->transferBufferPool.fastTransferBuffer;
+ 		renderer->transferBufferPool.fastTransferBufferAvailable = 0;
+@@ -5672,6 +5735,520 @@ static void VULKAN_INTERNAL_FetchDescriptorSetDataAndOffsets(
+ 
+ /* Vulkan: Command Submission */
+ 
++/* A display whose panel is mounted turned hands out portrait images for a
++ * landscape window (SDL_KMSDRM_ROTATION, the same setting SDL turns OpenGL by).
++ * A blit can mirror but not turn, so the finished frame is drawn instead. */
++
++static void VULKAN_INTERNAL_DestroyTurn(VulkanRenderer *renderer)
++{
++	VulkanTurn *turn = &renderer->turn;
++
++	/* All of these take VK_NULL_HANDLE */
++	renderer->vkDestroyPipeline(renderer->logicalDevice, turn->pipeline, NULL);
++	renderer->vkDestroyPipelineLayout(renderer->logicalDevice, turn->layout, NULL);
++	renderer->vkDestroyDescriptorPool(renderer->logicalDevice, turn->pool, NULL);
++	renderer->vkDestroyDescriptorSetLayout(renderer->logicalDevice, turn->setLayout, NULL);
++	renderer->vkDestroySampler(renderer->logicalDevice, turn->sampler, NULL);
++	renderer->vkDestroyRenderPass(renderer->logicalDevice, turn->renderPass, NULL);
++	SDL_zerop(turn);
++}
++
++static uint8_t VULKAN_INTERNAL_CreateTurn(VulkanRenderer *renderer, VkFormat format)
++{
++	VulkanTurn *turn = &renderer->turn;
++	VkDevice device = renderer->logicalDevice;
++	VkAttachmentDescription attachment;
++	VkAttachmentReference reference;
++	VkSubpassDescription subpass;
++	VkRenderPassCreateInfo passInfo;
++	VkSamplerCreateInfo samplerInfo;
++	VkDescriptorSetLayoutBinding binding;
++	VkDescriptorSetLayoutCreateInfo setLayoutInfo;
++	VkDescriptorPoolSize poolSize;
++	VkDescriptorPoolCreateInfo poolInfo;
++	VkDescriptorSetAllocateInfo setInfo;
++	VkPushConstantRange range;
++	VkPipelineLayoutCreateInfo layoutInfo;
++	VkShaderModuleCreateInfo moduleInfo;
++	VkShaderModule vert = VK_NULL_HANDLE, frag = VK_NULL_HANDLE;
++	VkPipelineShaderStageCreateInfo stages[2];
++	VkPipelineVertexInputStateCreateInfo vertexInput;
++	VkPipelineInputAssemblyStateCreateInfo assembly;
++	VkPipelineViewportStateCreateInfo viewport;
++	VkPipelineRasterizationStateCreateInfo raster;
++	VkPipelineMultisampleStateCreateInfo multisample;
++	VkPipelineColorBlendAttachmentState blendAttachment;
++	VkPipelineColorBlendStateCreateInfo blend;
++	VkDynamicState dynamics[2] = { VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR };
++	VkPipelineDynamicStateCreateInfo dynamic;
++	VkGraphicsPipelineCreateInfo info;
++	VkResult result;
++
++	if (turn->pipeline != VK_NULL_HANDLE && turn->format == format)
++	{
++		return 1;
++	}
++	VULKAN_INTERNAL_DestroyTurn(renderer);
++
++	#define TURN_CHECK(call) \
++		result = call; \
++		if (result != VK_SUCCESS) \
++		{ \
++			FNA3D_LogError(#call ": %s", VkErrorMessages(result)); \
++			goto fail; \
++		}
++
++	SDL_zero(attachment);
++	attachment.format = format;
++	attachment.samples = VK_SAMPLE_COUNT_1_BIT;
++	attachment.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR; /* outside the destination */
++	attachment.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
++	attachment.stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
++	attachment.stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
++	attachment.initialLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
++	attachment.finalLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
++	reference.attachment = 0;
++	reference.layout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
++	SDL_zero(subpass);
++	subpass.pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS;
++	subpass.colorAttachmentCount = 1;
++	subpass.pColorAttachments = &reference;
++	SDL_zero(passInfo);
++	passInfo.sType = VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO;
++	passInfo.attachmentCount = 1;
++	passInfo.pAttachments = &attachment;
++	passInfo.subpassCount = 1;
++	passInfo.pSubpasses = &subpass;
++	TURN_CHECK(renderer->vkCreateRenderPass(device, &passInfo, NULL, &turn->renderPass))
++
++	SDL_zero(samplerInfo);
++	samplerInfo.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
++	samplerInfo.magFilter = VK_FILTER_LINEAR; /* as the blit */
++	samplerInfo.minFilter = VK_FILTER_LINEAR;
++	samplerInfo.addressModeU = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
++	samplerInfo.addressModeV = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
++	samplerInfo.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
++	TURN_CHECK(renderer->vkCreateSampler(device, &samplerInfo, NULL, &turn->sampler))
++
++	SDL_zero(binding);
++	binding.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
++	binding.descriptorCount = 1;
++	binding.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
++	SDL_zero(setLayoutInfo);
++	setLayoutInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
++	setLayoutInfo.bindingCount = 1;
++	setLayoutInfo.pBindings = &binding;
++	TURN_CHECK(renderer->vkCreateDescriptorSetLayout(device, &setLayoutInfo, NULL, &turn->setLayout))
++
++	poolSize.type = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
++	poolSize.descriptorCount = 1;
++	SDL_zero(poolInfo);
++	poolInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
++	poolInfo.maxSets = 1;
++	poolInfo.poolSizeCount = 1;
++	poolInfo.pPoolSizes = &poolSize;
++	TURN_CHECK(renderer->vkCreateDescriptorPool(device, &poolInfo, NULL, &turn->pool))
++
++	SDL_zero(setInfo);
++	setInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
++	setInfo.descriptorPool = turn->pool;
++	setInfo.descriptorSetCount = 1;
++	setInfo.pSetLayouts = &turn->setLayout;
++	TURN_CHECK(renderer->vkAllocateDescriptorSets(device, &setInfo, &turn->set))
++
++	range.stageFlags = VK_SHADER_STAGE_VERTEX_BIT;
++	range.offset = 0;
++	range.size = 20;
++	SDL_zero(layoutInfo);
++	layoutInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
++	layoutInfo.setLayoutCount = 1;
++	layoutInfo.pSetLayouts = &turn->setLayout;
++	layoutInfo.pushConstantRangeCount = 1;
++	layoutInfo.pPushConstantRanges = &range;
++	TURN_CHECK(renderer->vkCreatePipelineLayout(device, &layoutInfo, NULL, &turn->layout))
++
++	SDL_zero(moduleInfo);
++	moduleInfo.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO;
++	moduleInfo.codeSize = sizeof(turn_vert_spv);
++	moduleInfo.pCode = turn_vert_spv;
++	TURN_CHECK(renderer->vkCreateShaderModule(device, &moduleInfo, NULL, &vert))
++	moduleInfo.codeSize = sizeof(turn_frag_spv);
++	moduleInfo.pCode = turn_frag_spv;
++	TURN_CHECK(renderer->vkCreateShaderModule(device, &moduleInfo, NULL, &frag))
++
++	SDL_zero(stages);
++	stages[0].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
++	stages[0].stage = VK_SHADER_STAGE_VERTEX_BIT;
++	stages[0].module = vert;
++	stages[0].pName = "main";
++	stages[1] = stages[0];
++	stages[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT;
++	stages[1].module = frag;
++	SDL_zero(vertexInput);
++	vertexInput.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO;
++	SDL_zero(assembly);
++	assembly.sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO;
++	assembly.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP;
++	SDL_zero(viewport);
++	viewport.sType = VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO;
++	viewport.viewportCount = 1;
++	viewport.scissorCount = 1;
++	SDL_zero(raster);
++	raster.sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO;
++	raster.polygonMode = VK_POLYGON_MODE_FILL;
++	raster.cullMode = VK_CULL_MODE_NONE;
++	raster.lineWidth = 1.0f;
++	SDL_zero(multisample);
++	multisample.sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO;
++	multisample.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
++	SDL_zero(blendAttachment);
++	blendAttachment.colorWriteMask =
++		VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT |
++		VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
++	SDL_zero(blend);
++	blend.sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO;
++	blend.attachmentCount = 1;
++	blend.pAttachments = &blendAttachment;
++	SDL_zero(dynamic);
++	dynamic.sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO;
++	dynamic.dynamicStateCount = 2;
++	dynamic.pDynamicStates = dynamics;
++	SDL_zero(info);
++	info.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO;
++	info.stageCount = 2;
++	info.pStages = stages;
++	info.pVertexInputState = &vertexInput;
++	info.pInputAssemblyState = &assembly;
++	info.pViewportState = &viewport;
++	info.pRasterizationState = &raster;
++	info.pMultisampleState = &multisample;
++	info.pColorBlendState = &blend;
++	info.pDynamicState = &dynamic;
++	info.layout = turn->layout;
++	info.renderPass = turn->renderPass;
++	TURN_CHECK(renderer->vkCreateGraphicsPipelines(device, VK_NULL_HANDLE, 1, &info, NULL, &turn->pipeline))
++	#undef TURN_CHECK
++
++	renderer->vkDestroyShaderModule(device, vert, NULL);
++	renderer->vkDestroyShaderModule(device, frag, NULL);
++	turn->format = format;
++	return 1;
++
++fail:
++	renderer->vkDestroyShaderModule(device, vert, NULL);
++	renderer->vkDestroyShaderModule(device, frag, NULL);
++	VULKAN_INTERNAL_DestroyTurn(renderer);
++	return 0;
++}
++
++static void VULKAN_INTERNAL_FreeSwapchainTurn(
++	VulkanRenderer *renderer,
++	VulkanSwapchainData *swapchainData
++) {
++	uint32_t i;
++
++	for (i = 0; i < swapchainData->imageCount; i += 1)
++	{
++		if (swapchainData->turnFramebuffers != NULL)
++		{
++			renderer->vkDestroyFramebuffer(
++				renderer->logicalDevice,
++				swapchainData->turnFramebuffers[i],
++				NULL
++			);
++		}
++		if (swapchainData->turnViews != NULL)
++		{
++			renderer->vkDestroyImageView(
++				renderer->logicalDevice,
++				swapchainData->turnViews[i],
++				NULL
++			);
++		}
++	}
++	SDL_free(swapchainData->turnFramebuffers);
++	SDL_free(swapchainData->turnViews);
++	swapchainData->turnFramebuffers = NULL;
++	swapchainData->turnViews = NULL;
++	swapchainData->turn = 0;
++}
++
++static void VULKAN_INTERNAL_InitSwapchainTurn(
++	VulkanRenderer *renderer,
++	VulkanSwapchainData *swapchainData,
++	void *windowHandle
++) {
++	const char *rotation = SDL_getenv("SDL_KMSDRM_ROTATION");
++	int32_t degrees = rotation != NULL ? SDL_atoi(rotation) : 0;
++	int windowWidth, windowHeight;
++	VkImageViewCreateInfo viewInfo;
++	VkFramebufferCreateInfo framebufferInfo;
++	VkResult result;
++	uint32_t i;
++
++	swapchainData->turn = 0;
++	swapchainData->turnViews = NULL;
++	swapchainData->turnFramebuffers = NULL;
++
++	SDL_GetWindowSize((SDL_Window*) windowHandle, &windowWidth, &windowHeight);
++	if (	(degrees != 90 && degrees != 270) ||
++		windowWidth <= windowHeight ||
++		swapchainData->extent.width >= swapchainData->extent.height	)
++	{
++		return;
++	}
++
++	if (!VULKAN_INTERNAL_CreateTurn(renderer, swapchainData->surfaceFormat.format))
++	{
++		return;
++	}
++
++	swapchainData->turnViews = (VkImageView*) SDL_calloc(
++		swapchainData->imageCount,
++		sizeof(VkImageView)
++	);
++	swapchainData->turnFramebuffers = (VkFramebuffer*) SDL_calloc(
++		swapchainData->imageCount,
++		sizeof(VkFramebuffer)
++	);
++	if (swapchainData->turnViews == NULL || swapchainData->turnFramebuffers == NULL)
++	{
++		SDL_OutOfMemory();
++		VULKAN_INTERNAL_FreeSwapchainTurn(renderer, swapchainData);
++		return;
++	}
++
++	/* The swapchain's own views may be swizzled, a framebuffer's may not */
++	SDL_zero(viewInfo);
++	viewInfo.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
++	viewInfo.viewType = VK_IMAGE_VIEW_TYPE_2D;
++	viewInfo.format = swapchainData->surfaceFormat.format;
++	viewInfo.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
++	viewInfo.subresourceRange.levelCount = 1;
++	viewInfo.subresourceRange.layerCount = 1;
++	SDL_zero(framebufferInfo);
++	framebufferInfo.sType = VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO;
++	framebufferInfo.renderPass = renderer->turn.renderPass;
++	framebufferInfo.attachmentCount = 1;
++	framebufferInfo.width = swapchainData->extent.width;
++	framebufferInfo.height = swapchainData->extent.height;
++	framebufferInfo.layers = 1;
++	for (i = 0; i < swapchainData->imageCount; i += 1)
++	{
++		viewInfo.image = swapchainData->images[i];
++		result = renderer->vkCreateImageView(
++			renderer->logicalDevice,
++			&viewInfo,
++			NULL,
++			&swapchainData->turnViews[i]
++		);
++		if (result == VK_SUCCESS)
++		{
++			framebufferInfo.pAttachments = &swapchainData->turnViews[i];
++			result = renderer->vkCreateFramebuffer(
++				renderer->logicalDevice,
++				&framebufferInfo,
++				NULL,
++				&swapchainData->turnFramebuffers[i]
++			);
++		}
++		if (result != VK_SUCCESS)
++		{
++			FNA3D_LogError("Turned swapchain: %s", VkErrorMessages(result));
++			VULKAN_INTERNAL_FreeSwapchainTurn(renderer, swapchainData);
++			return;
++		}
++	}
++
++	swapchainData->turn = degrees;
++}
++
++static void VULKAN_INTERNAL_SwapChainTurn(
++	VulkanRenderer *renderer,
++	VulkanSwapchainData *swapchainData,
++	FNA3D_Rect *sourceRectangle,
++	FNA3D_Rect *destinationRectangle,
++	uint32_t swapchainImageIndex
++) {
++	VulkanTurn *turn = &renderer->turn;
++	VulkanTexture *frame = renderer->fauxBackbufferColor.handle;
++	float frameWidth = (float) renderer->fauxBackbufferWidth;
++	float frameHeight = (float) renderer->fauxBackbufferHeight;
++	/* The landscape the program sees */
++	int32_t width = swapchainData->extent.height;
++	int32_t height = swapchainData->extent.width;
++	FNA3D_Rect dst;
++	VkDescriptorImageInfo imageInfo;
++	VkWriteDescriptorSet write;
++	VkClearValue clear;
++	VkRenderPassBeginInfo begin;
++	VkViewport viewport;
++	VkRect2D scissor;
++	struct
++	{
++		float src[4];
++		int32_t turn;
++	} push;
++
++	push.src[0] = 0.0f;
++	push.src[1] = 0.0f;
++	push.src[2] = 1.0f;
++	push.src[3] = 1.0f;
++	push.turn = swapchainData->turn;
++	if (sourceRectangle != NULL)
++	{
++		push.src[0] = sourceRectangle->x / frameWidth;
++		push.src[1] = sourceRectangle->y / frameHeight;
++		push.src[2] = sourceRectangle->w / frameWidth;
++		push.src[3] = sourceRectangle->h / frameHeight;
++	}
++
++	dst.x = 0;
++	dst.y = 0;
++	dst.w = width;
++	dst.h = height;
++	if (destinationRectangle != NULL)
++	{
++		dst = *destinationRectangle;
++	}
++
++	if (turn->boundView != frame->view)
++	{
++		/* Frames in flight still read the set. Only after the back buffer was made or moved. */
++		renderer->vkDeviceWaitIdle(renderer->logicalDevice);
++		imageInfo.sampler = turn->sampler;
++		imageInfo.imageView = frame->view;
++		imageInfo.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
++		SDL_zero(write);
++		write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
++		write.dstSet = turn->set;
++		write.descriptorCount = 1;
++		write.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
++		write.pImageInfo = &imageInfo;
++		renderer->vkUpdateDescriptorSets(renderer->logicalDevice, 1, &write, 0, NULL);
++		turn->boundView = frame->view;
++	}
++
++	VULKAN_INTERNAL_ImageMemoryBarrier(
++		renderer,
++		RESOURCE_ACCESS_FRAGMENT_SHADER_READ_SAMPLED_IMAGE,
++		VK_IMAGE_ASPECT_COLOR_BIT,
++		0,
++		1,
++		0,
++		1,
++		0,
++		frame->image,
++		&frame->resourceAccessType
++	);
++	VULKAN_INTERNAL_ImageMemoryBarrier(
++		renderer,
++		RESOURCE_ACCESS_COLOR_ATTACHMENT_WRITE,
++		VK_IMAGE_ASPECT_COLOR_BIT,
++		0,
++		1,
++		0,
++		1,
++		1,
++		swapchainData->images[swapchainImageIndex],
++		&swapchainData->resourceAccessTypes[swapchainImageIndex]
++	);
++
++	SDL_zero(clear);
++	clear.color.float32[3] = 1.0f;
++	SDL_zero(begin);
++	begin.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO;
++	begin.renderPass = turn->renderPass;
++	begin.framebuffer = swapchainData->turnFramebuffers[swapchainImageIndex];
++	begin.renderArea.extent = swapchainData->extent;
++	begin.clearValueCount = 1;
++	begin.pClearValues = &clear;
++
++	if (swapchainData->turn == 90)
++	{
++		viewport.x = (float) (height - (dst.y + dst.h));
++		viewport.y = (float) dst.x;
++	}
++	else
++	{
++		viewport.x = (float) dst.y;
++		viewport.y = (float) (width - (dst.x + dst.w));
++	}
++	viewport.width = (float) dst.h;
++	viewport.height = (float) dst.w;
++	viewport.minDepth = 0.0f;
++	viewport.maxDepth = 1.0f;
++	scissor.offset.x = 0;
++	scissor.offset.y = 0;
++	scissor.extent = swapchainData->extent;
++
++	RECORD_CMD(renderer->vkCmdBeginRenderPass(
++		renderer->currentCommandBufferContainer->commandBuffer,
++		&begin,
++		VK_SUBPASS_CONTENTS_INLINE
++	));
++	RECORD_CMD(renderer->vkCmdBindPipeline(
++		renderer->currentCommandBufferContainer->commandBuffer,
++		VK_PIPELINE_BIND_POINT_GRAPHICS,
++		turn->pipeline
++	));
++	RECORD_CMD(renderer->vkCmdSetViewport(
++		renderer->currentCommandBufferContainer->commandBuffer, 0, 1, &viewport
++	));
++	RECORD_CMD(renderer->vkCmdSetScissor(
++		renderer->currentCommandBufferContainer->commandBuffer, 0, 1, &scissor
++	));
++	RECORD_CMD(renderer->vkCmdBindDescriptorSets(
++		renderer->currentCommandBufferContainer->commandBuffer,
++		VK_PIPELINE_BIND_POINT_GRAPHICS,
++		turn->layout,
++		0,
++		1,
++		&turn->set,
++		0,
++		NULL
++	));
++	RECORD_CMD(renderer->vkCmdPushConstants(
++		renderer->currentCommandBufferContainer->commandBuffer,
++		turn->layout,
++		VK_SHADER_STAGE_VERTEX_BIT,
++		0,
++		sizeof(push),
++		&push
++	));
++	RECORD_CMD(renderer->vkCmdDraw(
++		renderer->currentCommandBufferContainer->commandBuffer, 4, 1, 0, 0
++	));
++	RECORD_CMD(renderer->vkCmdEndRenderPass(
++		renderer->currentCommandBufferContainer->commandBuffer
++	));
++
++	VULKAN_INTERNAL_ImageMemoryBarrier(
++		renderer,
++		RESOURCE_ACCESS_PRESENT,
++		VK_IMAGE_ASPECT_COLOR_BIT,
++		0,
++		1,
++		0,
++		1,
++		0,
++		swapchainData->images[swapchainImageIndex],
++		&swapchainData->resourceAccessTypes[swapchainImageIndex]
++	);
++	VULKAN_INTERNAL_ImageMemoryBarrier(
++		renderer,
++		RESOURCE_ACCESS_COLOR_ATTACHMENT_READ_WRITE,
++		VK_IMAGE_ASPECT_COLOR_BIT,
++		0,
++		1,
++		0,
++		1,
++		0,
++		frame->image,
++		&frame->resourceAccessType
++	);
++}
++
+ static void VULKAN_INTERNAL_SwapChainBlit(
+ 	VulkanRenderer *renderer,
+ 	VulkanSwapchainData *swapchainData,
+@@ -5683,6 +6260,18 @@ static void VULKAN_INTERNAL_SwapChainBlit(
+ 	FNA3D_Rect dstRect;
+ 	VkImageBlit blit;
+ 
++	if (swapchainData->turn)
++	{
++		VULKAN_INTERNAL_SwapChainTurn(
++			renderer,
++			swapchainData,
++			sourceRectangle,
++			destinationRectangle,
++			swapchainImageIndex
++		);
++		return;
++	}
++
+ 	if (sourceRectangle != NULL)
+ 	{
+ 		srcRect = *sourceRectangle;
+@@ -5829,6 +6418,9 @@ static void VULKAN_INTERNAL_CleanCommandBuffer(
+ 		}
+ 		else
+ 		{
++			/* The GPU has read it, the whole buffer is free again */
++			transferBuffer->offset = 0;
++
+ 			if (renderer->transferBufferPool.availableSlowTransferBufferCount == renderer->transferBufferPool.availableSlowTransferBufferCapacity)
+ 			{
+ 				renderer->transferBufferPool.availableSlowTransferBufferCapacity += 1;
+@@ -6248,6 +6840,25 @@ static void VULKAN_INTERNAL_SubmitCommands(
+ 			renderer->unifiedQueue,
+ 			&presentInfo
+ 		);
++
++		/* The first frame shown: said to the system that asked for
++		 * this driver, in the file it named, so that it can tell a
++		 * start that drew from one that did not
++		 */
++		if (	!renderer->shownSaid &&
++			(presentResult == VK_SUCCESS || presentResult == VK_SUBOPTIMAL_KHR)	)
++		{
++			const char *shown = SDL_getenv("FNA3D_SYSTEM_DRIVER_SHOWN");
++			renderer->shownSaid = 1;
++			if (shown != NULL && shown[0] != '\0')
++			{
++				SDL_RWops *f = SDL_RWFromFile(shown, "w");
++				if (f != NULL)
++				{
++					SDL_RWclose(f);
++				}
++			}
++		}
+ 	}
+ 
+ 	/* Now that commands are totally done, check if we need new swapchain */
+@@ -6734,6 +7345,8 @@ static CreateSwapchainResult VULKAN_INTERNAL_CreateSwapchain(
+ 
+ 	swapchainData->fence = VK_NULL_HANDLE;
+ 
++	VULKAN_INTERNAL_InitSwapchainTurn(renderer, swapchainData, windowHandle);
++
+ 	SDL_SetWindowData(windowHandle, WINDOW_SWAPCHAIN_DATA, swapchainData);
+ 
+ 	if (renderer->swapchainDataCount >= renderer->swapchainDataCapacity)
+@@ -6795,6 +7408,7 @@ static void VULKAN_INTERNAL_DestroySwapchain(
+ 		);
+ 	}
+ 
++	VULKAN_INTERNAL_FreeSwapchainTurn(renderer, swapchainData);
+ 	SDL_free(swapchainData->images);
+ 	SDL_free(swapchainData->views);
+ 	SDL_free(swapchainData->resourceAccessTypes);
+@@ -7719,6 +8333,11 @@ static VkPipeline VULKAN_INTERNAL_FetchPipeline(VulkanRenderer *renderer)
+ 	rasterizerInfo.polygonMode = XNAToVK_PolygonMode[
+ 		renderer->rasterizerState.fillMode
+ 	];
++	if (renderer->noWireframe && rasterizerInfo.polygonMode != VK_POLYGON_MODE_FILL)
++	{
++		FNA3D_LogWarn("This GPU has no wireframe, drawing filled!");
++		rasterizerInfo.polygonMode = VK_POLYGON_MODE_FILL;
++	}
+ 	rasterizerInfo.cullMode = XNAToVK_CullMode[
+ 		renderer->rasterizerState.cullMode
+ 	];
+@@ -8009,6 +8628,7 @@ static uint8_t VULKAN_INTERNAL_CreateFauxBackbuffer(
+ 		/* FIXME: Transfer bit probably only needs to be set on 0? */
+ 		(
+ 			VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT |
++			VK_IMAGE_USAGE_SAMPLED_BIT |
+ 			VK_IMAGE_USAGE_TRANSFER_SRC_BIT |
+ 			VK_IMAGE_USAGE_TRANSFER_DST_BIT
+ 		),
+@@ -8167,6 +8787,9 @@ static uint8_t VULKAN_INTERNAL_CreateFauxBackbuffer(
+ 
+ static void VULKAN_INTERNAL_DestroyFauxBackbuffer(VulkanRenderer *renderer)
+ {
++	/* A new view may get the old one's handle */
++	renderer->turn.boundView = VK_NULL_HANDLE;
++
+ 	renderer->vkDestroyFramebuffer(
+ 		renderer->logicalDevice,
+ 		renderer->fauxBackbufferFramebuffer,
+@@ -9073,6 +9696,7 @@ static void VULKAN_DestroyDevice(FNA3D_Device *device)
+ 	VULKAN_INTERNAL_DestroyTexture(renderer, renderer->dummyFragTextureCube);
+ 
+ 	MOJOSHADER_vkDestroyContext(renderer->mojoshaderContext);
++	VULKAN_INTERNAL_DestroyTurn(renderer);
+ 	VULKAN_INTERNAL_DestroyFauxBackbuffer(renderer);
+ 
+ 	renderer->vkDestroySemaphore(
+@@ -9352,6 +9976,8 @@ static void VULKAN_SwapBuffers(
+ ) {
+ 	VulkanRenderer *renderer = (VulkanRenderer*) driverData;
+ 
++	renderer->drawThread = SDL_ThreadID();
++
+ 	/* Perform any pending clears before presenting */
+ 	if (	renderer->shouldClearColorOnBeginPass ||
+ 		renderer->shouldClearDepthOnBeginPass ||
+@@ -10536,6 +11162,35 @@ static void VULKAN_INTERNAL_SetTextureData(
+ 	int32_t bufferRowLength = w;
+ 	int32_t bufferImageHeight = h;
+ 	int32_t blockSize = Texture_GetBlockSize(texture->colorFormat);
++	VkDeviceSize pending = 0;
++	uint32_t i;
++
++	/* A game that loads its textures between two frames would hold a second
++	 * copy of all of them until the next one. Only the thread that draws may
++	 * submit: another one would take the command buffer from under its draws,
++	 * and while that thread presents, its frames free the copies anyway.
++	 */
++	if (renderer->smallHeap && SDL_ThreadID() == renderer->drawThread)
++	{
++		SDL_LockMutex(renderer->transferLock);
++		if (renderer->currentCommandBufferContainer != NULL)
++		{
++			for (i = 0; i < renderer->currentCommandBufferContainer->transferBufferCount; i += 1)
++			{
++				pending += renderer->currentCommandBufferContainer->transferBuffers[i]->buffer->size;
++			}
++		}
++		SDL_UnlockMutex(renderer->transferLock);
++		if (pending >= SMALL_PENDING_TRANSFER_SIZE)
++		{
++			VULKAN_INTERNAL_FlushCommands(renderer, 1);
++
++			/* Nothing is bound in the new command buffer */
++			renderer->currentPipeline = VK_NULL_HANDLE;
++			renderer->needNewPipeline = 1;
++			renderer->needNewRenderPass = 1;
++		}
++	}
+ 
+ 	if (dataLength > uploadLength)
+ 	{
+@@ -12136,7 +12791,7 @@ static FNA3D_Device* VULKAN_CreateDevice(
+ 	for (i = 0; i < VK_MAX_MEMORY_TYPES; i += 1)
+ 	{
+ 		renderer->memoryAllocator->subAllocators[i].memoryTypeIndex = i;
+-		renderer->memoryAllocator->subAllocators[i].nextAllocationSize = STARTING_ALLOCATION_SIZE;
++		renderer->memoryAllocator->subAllocators[i].nextAllocationSize = renderer->startingAllocationSize;
+ 		renderer->memoryAllocator->subAllocators[i].allocations = NULL;
+ 		renderer->memoryAllocator->subAllocators[i].allocationCount = 0;
+ 		renderer->memoryAllocator->subAllocators[i].sortedFreeRegions = SDL_malloc(
+@@ -12154,7 +12809,7 @@ static FNA3D_Device* VULKAN_CreateDevice(
+ 	renderer->transferBufferPool.fastTransferBuffer->offset = 0;
+ 	renderer->transferBufferPool.fastTransferBuffer->buffer = VULKAN_INTERNAL_CreateBuffer(
+ 		renderer,
+-		FAST_TRANSFER_SIZE,
++		renderer->fastTransferSize,
+ 		RESOURCE_ACCESS_MEMORY_TRANSFER_READ_WRITE,
+ 		VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+ 		1,
+diff --git a/src/FNA3D_Driver_Vulkan_turn.h b/src/FNA3D_Driver_Vulkan_turn.h
+new file mode 100644
+index 0000000..f824f09
+--- /dev/null
++++ b/src/FNA3D_Driver_Vulkan_turn.h
+@@ -0,0 +1,94 @@
++/* The turn of the finished frame for a panel mounted turned: turn.vert, turn.frag, compiled */
++	// 1116.6.0
++static const uint32_t turn_vert_spv[] = {
++	0x07230203,0x00010000,0x0008000b,0x00000052,0x00000000,0x00020011,0x00000001,0x0006000b,
++	0x00000001,0x4c534c47,0x6474732e,0x3035342e,0x00000000,0x0003000e,0x00000000,0x00000001,
++	0x0008000f,0x00000000,0x00000004,0x6e69616d,0x00000000,0x0000000c,0x00000037,0x00000046,
++	0x00030003,0x00000002,0x000001c2,0x00040005,0x00000004,0x6e69616d,0x00000000,0x00030005,
++	0x00000009,0x00000063,0x00060005,0x0000000c,0x565f6c67,0x65747265,0x646e4978,0x00007865,
++	0x00030005,0x00000015,0x00000074,0x00030005,0x00000017,0x00000050,0x00040006,0x00000017,
++	0x00000000,0x00637273,0x00050006,0x00000017,0x00000001,0x6e727574,0x00000000,0x00030005,
++	0x00000019,0x00000070,0x00030005,0x00000037,0x00007675,0x00060005,0x00000044,0x505f6c67,
++	0x65567265,0x78657472,0x00000000,0x00060006,0x00000044,0x00000000,0x505f6c67,0x7469736f,
++	0x006e6f69,0x00070006,0x00000044,0x00000001,0x505f6c67,0x746e696f,0x657a6953,0x00000000,
++	0x00070006,0x00000044,0x00000002,0x435f6c67,0x4470696c,0x61747369,0x0065636e,0x00070006,
++	0x00000044,0x00000003,0x435f6c67,0x446c6c75,0x61747369,0x0065636e,0x00030005,0x00000046,
++	0x00000000,0x00040047,0x0000000c,0x0000000b,0x0000002a,0x00030047,0x00000017,0x00000002,
++	0x00050048,0x00000017,0x00000000,0x00000023,0x00000000,0x00050048,0x00000017,0x00000001,
++	0x00000023,0x00000010,0x00040047,0x00000037,0x0000001e,0x00000000,0x00030047,0x00000044,
++	0x00000002,0x00050048,0x00000044,0x00000000,0x0000000b,0x00000000,0x00050048,0x00000044,
++	0x00000001,0x0000000b,0x00000001,0x00050048,0x00000044,0x00000002,0x0000000b,0x00000003,
++	0x00050048,0x00000044,0x00000003,0x0000000b,0x00000004,0x00020013,0x00000002,0x00030021,
++	0x00000003,0x00000002,0x00030016,0x00000006,0x00000020,0x00040017,0x00000007,0x00000006,
++	0x00000002,0x00040020,0x00000008,0x00000007,0x00000007,0x00040015,0x0000000a,0x00000020,
++	0x00000001,0x00040020,0x0000000b,0x00000001,0x0000000a,0x0004003b,0x0000000b,0x0000000c,
++	0x00000001,0x0004002b,0x0000000a,0x0000000e,0x00000001,0x00040017,0x00000016,0x00000006,
++	0x00000004,0x0004001e,0x00000017,0x00000016,0x0000000a,0x00040020,0x00000018,0x00000009,
++	0x00000017,0x0004003b,0x00000018,0x00000019,0x00000009,0x00040020,0x0000001a,0x00000009,
++	0x0000000a,0x0004002b,0x0000000a,0x0000001d,0x0000005a,0x00020014,0x0000001e,0x00040015,
++	0x00000023,0x00000020,0x00000000,0x0004002b,0x00000023,0x00000024,0x00000001,0x00040020,
++	0x00000025,0x00000007,0x00000006,0x0004002b,0x00000006,0x00000028,0x3f800000,0x0004002b,
++	0x00000023,0x00000029,0x00000000,0x00040020,0x00000036,0x00000003,0x00000007,0x0004003b,
++	0x00000036,0x00000037,0x00000003,0x0004002b,0x0000000a,0x00000038,0x00000000,0x00040020,
++	0x00000039,0x00000009,0x00000016,0x0004001c,0x00000043,0x00000006,0x00000024,0x0006001e,
++	0x00000044,0x00000016,0x00000006,0x00000043,0x00000043,0x00040020,0x00000045,0x00000003,
++	0x00000044,0x0004003b,0x00000045,0x00000046,0x00000003,0x0004002b,0x00000006,0x00000048,
++	0x40000000,0x0004002b,0x00000006,0x0000004c,0x00000000,0x00040020,0x00000050,0x00000003,
++	0x00000016,0x00050036,0x00000002,0x00000004,0x00000000,0x00000003,0x000200f8,0x00000005,
++	0x0004003b,0x00000008,0x00000009,0x00000007,0x0004003b,0x00000008,0x00000015,0x00000007,
++	0x0004003b,0x00000008,0x00000020,0x00000007,0x0004003d,0x0000000a,0x0000000d,0x0000000c,
++	0x000500c7,0x0000000a,0x0000000f,0x0000000d,0x0000000e,0x0004006f,0x00000006,0x00000010,
++	0x0000000f,0x0004003d,0x0000000a,0x00000011,0x0000000c,0x000500c3,0x0000000a,0x00000012,
++	0x00000011,0x0000000e,0x0004006f,0x00000006,0x00000013,0x00000012,0x00050050,0x00000007,
++	0x00000014,0x00000010,0x00000013,0x0003003e,0x00000009,0x00000014,0x00050041,0x0000001a,
++	0x0000001b,0x00000019,0x0000000e,0x0004003d,0x0000000a,0x0000001c,0x0000001b,0x000500aa,
++	0x0000001e,0x0000001f,0x0000001c,0x0000001d,0x000300f7,0x00000022,0x00000000,0x000400fa,
++	0x0000001f,0x00000021,0x0000002e,0x000200f8,0x00000021,0x00050041,0x00000025,0x00000026,
++	0x00000009,0x00000024,0x0004003d,0x00000006,0x00000027,0x00000026,0x00050041,0x00000025,
++	0x0000002a,0x00000009,0x00000029,0x0004003d,0x00000006,0x0000002b,0x0000002a,0x00050083,
++	0x00000006,0x0000002c,0x00000028,0x0000002b,0x00050050,0x00000007,0x0000002d,0x00000027,
++	0x0000002c,0x0003003e,0x00000020,0x0000002d,0x000200f9,0x00000022,0x000200f8,0x0000002e,
++	0x00050041,0x00000025,0x0000002f,0x00000009,0x00000024,0x0004003d,0x00000006,0x00000030,
++	0x0000002f,0x00050083,0x00000006,0x00000031,0x00000028,0x00000030,0x00050041,0x00000025,
++	0x00000032,0x00000009,0x00000029,0x0004003d,0x00000006,0x00000033,0x00000032,0x00050050,
++	0x00000007,0x00000034,0x00000031,0x00000033,0x0003003e,0x00000020,0x00000034,0x000200f9,
++	0x00000022,0x000200f8,0x00000022,0x0004003d,0x00000007,0x00000035,0x00000020,0x0003003e,
++	0x00000015,0x00000035,0x00050041,0x00000039,0x0000003a,0x00000019,0x00000038,0x0004003d,
++	0x00000016,0x0000003b,0x0000003a,0x0007004f,0x00000007,0x0000003c,0x0000003b,0x0000003b,
++	0x00000000,0x00000001,0x0004003d,0x00000007,0x0000003d,0x00000015,0x00050041,0x00000039,
++	0x0000003e,0x00000019,0x00000038,0x0004003d,0x00000016,0x0000003f,0x0000003e,0x0007004f,
++	0x00000007,0x00000040,0x0000003f,0x0000003f,0x00000002,0x00000003,0x00050085,0x00000007,
++	0x00000041,0x0000003d,0x00000040,0x00050081,0x00000007,0x00000042,0x0000003c,0x00000041,
++	0x0003003e,0x00000037,0x00000042,0x0004003d,0x00000007,0x00000047,0x00000009,0x0005008e,
++	0x00000007,0x00000049,0x00000047,0x00000048,0x00050050,0x00000007,0x0000004a,0x00000028,
++	0x00000028,0x00050083,0x00000007,0x0000004b,0x00000049,0x0000004a,0x00050051,0x00000006,
++	0x0000004d,0x0000004b,0x00000000,0x00050051,0x00000006,0x0000004e,0x0000004b,0x00000001,
++	0x00070050,0x00000016,0x0000004f,0x0000004d,0x0000004e,0x0000004c,0x00000028,0x00050041,
++	0x00000050,0x00000051,0x00000046,0x00000038,0x0003003e,0x00000051,0x0000004f,0x000100fd,
++	0x00010038
++};
++	// 1116.6.0
++static const uint32_t turn_frag_spv[] = {
++	0x07230203,0x00010000,0x0008000b,0x0000001b,0x00000000,0x00020011,0x00000001,0x0006000b,
++	0x00000001,0x4c534c47,0x6474732e,0x3035342e,0x00000000,0x0003000e,0x00000000,0x00000001,
++	0x0007000f,0x00000004,0x00000004,0x6e69616d,0x00000000,0x00000009,0x00000011,0x00030010,
++	0x00000004,0x00000007,0x00030003,0x00000002,0x000001c2,0x00040005,0x00000004,0x6e69616d,
++	0x00000000,0x00040005,0x00000009,0x6f6c6f63,0x00000072,0x00040005,0x0000000d,0x6d617266,
++	0x00000065,0x00030005,0x00000011,0x00007675,0x00040047,0x00000009,0x0000001e,0x00000000,
++	0x00040047,0x0000000d,0x00000021,0x00000000,0x00040047,0x0000000d,0x00000022,0x00000000,
++	0x00040047,0x00000011,0x0000001e,0x00000000,0x00020013,0x00000002,0x00030021,0x00000003,
++	0x00000002,0x00030016,0x00000006,0x00000020,0x00040017,0x00000007,0x00000006,0x00000004,
++	0x00040020,0x00000008,0x00000003,0x00000007,0x0004003b,0x00000008,0x00000009,0x00000003,
++	0x00090019,0x0000000a,0x00000006,0x00000001,0x00000000,0x00000000,0x00000000,0x00000001,
++	0x00000000,0x0003001b,0x0000000b,0x0000000a,0x00040020,0x0000000c,0x00000000,0x0000000b,
++	0x0004003b,0x0000000c,0x0000000d,0x00000000,0x00040017,0x0000000f,0x00000006,0x00000002,
++	0x00040020,0x00000010,0x00000001,0x0000000f,0x0004003b,0x00000010,0x00000011,0x00000001,
++	0x00040017,0x00000014,0x00000006,0x00000003,0x0004002b,0x00000006,0x00000016,0x3f800000,
++	0x00050036,0x00000002,0x00000004,0x00000000,0x00000003,0x000200f8,0x00000005,0x0004003d,
++	0x0000000b,0x0000000e,0x0000000d,0x0004003d,0x0000000f,0x00000012,0x00000011,0x00050057,
++	0x00000007,0x00000013,0x0000000e,0x00000012,0x0008004f,0x00000014,0x00000015,0x00000013,
++	0x00000013,0x00000000,0x00000001,0x00000002,0x00050051,0x00000006,0x00000017,0x00000015,
++	0x00000000,0x00050051,0x00000006,0x00000018,0x00000015,0x00000001,0x00050051,0x00000006,
++	0x00000019,0x00000015,0x00000002,0x00070050,0x00000007,0x0000001a,0x00000017,0x00000018,
++	0x00000019,0x00000016,0x0003003e,0x00000009,0x0000001a,0x000100fd,0x00010038
++};
+diff --git a/src/FNA3D_Driver_Vulkan_vkfuncs.h b/src/FNA3D_Driver_Vulkan_vkfuncs.h
+index 938e19d..f80271f 100644
+--- a/src/FNA3D_Driver_Vulkan_vkfuncs.h
++++ b/src/FNA3D_Driver_Vulkan_vkfuncs.h
+@@ -101,6 +101,7 @@ VULKAN_DEVICE_FUNCTION(vkCmdDraw)
+ VULKAN_DEVICE_FUNCTION(vkCmdDrawIndexed)
+ VULKAN_DEVICE_FUNCTION(vkCmdEndRenderPass)
+ VULKAN_DEVICE_FUNCTION(vkCmdPipelineBarrier)
++VULKAN_DEVICE_FUNCTION(vkCmdPushConstants)
+ VULKAN_DEVICE_FUNCTION(vkCmdResolveImage)
+ VULKAN_DEVICE_FUNCTION(vkCmdSetBlendConstants)
+ VULKAN_DEVICE_FUNCTION(vkCmdSetDepthBias)
+@@ -137,6 +138,7 @@ VULKAN_DEVICE_FUNCTION(vkDestroyPipelineCache)
+ VULKAN_DEVICE_FUNCTION(vkDestroyPipelineLayout)
+ VULKAN_DEVICE_FUNCTION(vkDestroyRenderPass)
+ VULKAN_DEVICE_FUNCTION(vkDestroySampler)
++VULKAN_DEVICE_FUNCTION(vkDestroyShaderModule)
+ VULKAN_DEVICE_FUNCTION(vkDestroySemaphore)
+ VULKAN_DEVICE_FUNCTION(vkDestroyQueryPool)
+ VULKAN_DEVICE_FUNCTION(vkDeviceWaitIdle)

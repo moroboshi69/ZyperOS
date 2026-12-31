@@ -70,7 +70,7 @@ other() { cmp -s "$D/$2.png" "$D/$3.png" && fail "$1 ($D/$2.png is $D/$3.png)"; 
 # passes as PYIMG; without it, said and not judged.
 edge() {
 	if [ -z "${PYIMG:-}" ]; then
-		echo "  (no Python with Pillow: $1 not judged)"
+		echo "  skipped: $1, no Python with Pillow"
 		return
 	fi
 	"$PYIMG" -c 'import sys
@@ -144,6 +144,19 @@ while [ "$p" -lt 5 ]; do
 done
 port_shot "port-past" --theme light --screen games --gamecontrols 5 PRT
 same "a port: a page past the end is the first" "port-past" "port-0"
+# A d-pad that types four key words is wider than the panel: its row slides,
+# so all of it can be read (DESIGN.md 1: text that does not fit scrolls).
+# A port made here, not a fixture, so that no other check counts it
+mv "$D/Roms/Ports/Star Farm.sh" "$D/Roms/Ports/starfarm" "$D/aside/" || exit 1
+mkdir -p "$D/Roms/Ports/longkeys" || exit 1
+printf '#!/bin/bash\n$GPTOKEYB "longkeys" -c "/$directory/ports/longkeys/longkeys.gptk" &\n' \
+	>"$D/Roms/Ports/Long Keys.sh"
+printf 'up = up\ndown = down\nleft = mouse_left\nright = mouse_right\n' \
+	>"$D/Roms/Ports/longkeys/longkeys.gptk"
+port_shot "keys-long" --theme light --screen games --gamecontrols 0 PRT --phase 0
+port_shot "keys-long-later" --theme light --screen games --gamecontrols 0 PRT --phase 4000
+other "a port's row too long for its panel does not slide" "keys-long" "keys-long-later"
+rm -r "$D/Roms/Ports/Long Keys.sh" "$D/Roms/Ports/longkeys" || exit 1
 mv "$D/aside/"* "$D/Roms/Ports/" || exit 1
 
 echo "every Controls page fits the panel, measured with the font"
@@ -251,7 +264,7 @@ if command -v sqlite3 >/dev/null; then
 	grep -q "^fit: drawn: Full Screen$" "$F/one.log" &&
 		fail "over a favorite, Display says Favorites' Full Screen (stretch) ($F/gm-fav.png)"
 else
-	echo "  (no sqlite3: the Display row over a favorite not judged)"
+	echo "  skipped: the Display row over a favorite, no sqlite3"
 fi
 
 echo "the Controls tab: its rows beside the handheld, in both themes, still"
@@ -299,7 +312,7 @@ for th in light dark; do
 	other "$th: the Brick's L1 is not its R2" "ctltab-l1-brick-$th" "ctltab-r2-brick-$th"
 	lit=$(lime "ctltab-stick-$th")
 	if [ "$lit" = -1 ]; then
-		echo "  (no Python with Pillow: the handhelds' lit keys not judged)"
+		echo "  skipped: the handhelds' lit keys, no Python with Pillow"
 	else
 		[ "$lit" -gt 50 ] || fail "$th: the host's Controls tab lights the handheld's d-pad ($lit lime pixels)"
 		for row in stick l1 r2; do

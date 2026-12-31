@@ -3,9 +3,19 @@
 <section class="hero">
 <div>
 <h1>Build for ZyperOS</h1>
+<!-- if apps -->
+<p class="lead">Make an app for the store, change the system itself, or bring ZyperOS to a new handheld. Each page here answers one question. A check runs the steps of the tutorial, so they work on the day you read them.</p>
+<!-- else
 <p class="lead">Change the system itself, bring ZyperOS to a new handheld, or find out how it works. Each page here answers one question, and a check holds every file, every command and every link that a page names.</p>
+-->
+<!-- end -->
 <div class="hero-go">
+<!-- if apps -->
+<a class="btn go" href="../sdk/docs/start.md">Make your first app</a>
+<!-- else
 <a class="btn go" href="contributing/start-here.md">Run it on your computer</a>
+-->
+<!-- end -->
 <a class="btn alt" href="system/start.md">See how it works</a>
 </div>
 <p class="hero-note">On a Mac or Linux. You need no handheld.</p>
@@ -16,9 +26,16 @@
 <h2>What do you want to do?</h2>
 <p class="sub">Each path starts at a page that needs nothing before it.</p>
 <ul class="paths">
+<!-- if apps -->
+<li><a href="../sdk/docs/start.md"><img src="/pixel/icons/pad.png" alt="" width="40" height="40"><div><b>Make an app or a game</b><span>Write it in C with the app SDK, try it on your computer as each handheld, and send it to the store. From ZyperOS 1.1.3.</span></div><div class="first">Starts with<em>Your first app</em></div></a></li>
+<!-- end -->
 <li><a href="contributing/start-here.md"><img src="/pixel/icons/laptop.png" alt="" width="40" height="40"><div><b>Change ZyperOS</b><span>Run the launcher in a window on your computer, change something, pick an item on the Board, and open a pull request.</span></div><div class="first">Starts with<em>Start here</em></div></a></li>
 <li><a href="porting/before-you-start.md"><img src="/pixel/icons/handheld.png" alt="" width="40" height="40"><div><b>Bring ZyperOS to a new handheld</b><span>From the name of its chip to a release with your handheld in it: what to collect, the order of the work, and what proves each step.</span></div><div class="first">Starts with<em>Before you start</em></div></a></li>
+<!-- if apps -->
+<!-- else
 <li><div class="soon"><img src="/pixel/icons/pad.png" alt="" width="40" height="40"><div><b>Make an app or a game</b><span>Write it with the app SDK, try it on your computer as each handheld, and send it to the store.</span></div><div class="first">Opens with<em>ZyperOS 1.1.3</em></div></div></li>
+-->
+<!-- end -->
 <li><a href="https://zyperos.com/board"><img src="/pixel/icons/users.png" alt="" width="40" height="40"><div><b>Report a problem or test a build</b><span>Post what broke, with your handheld and your version. A test build has its tests there too.</span></div><div class="first">Starts with<em>The ZyperOS Board</em></div></a></li>
 </ul>
 </section>
@@ -26,6 +43,10 @@
 <section>
 <h2>Look something up</h2>
 <ul class="refs">
+<!-- if apps -->
+<li><a href="../sdk/include/zyper/zyper.h"><img src="/pixel/icons/pad.png" alt="" width="40" height="40"><b>The app SDK</b><span>Every function of <code>zyper.h</code>, with a call from an example.</span><span class="n">Made from the header</span></a></li>
+<li><a href="../sdk/docs/commands.md"><img src="/pixel/icons/laptop.png" alt="" width="40" height="40"><b>The zyper command</b><span>new, build, run, check, pack and push, each whole.</span><span class="n">The SDK's own file</span></a></li>
+<!-- end -->
 <li><a href="system/parts.md"><img src="/pixel/icons/chip.png" alt="" width="40" height="40"><b>The parts</b><span>What runs on the handheld, and what each folder of the repository is.</span><span class="n">How ZyperOS works</span></a></li>
 <li><a href="system/start.md"><img src="/pixel/icons/power.png" alt="" width="40" height="40"><b>From power-on to the home</b><span>Each stage of a start, and what it reads.</span><span class="n">How ZyperOS works</span></a></li>
 <li><a href="system/words.md"><img src="/pixel/icons/book.png" alt="" width="40" height="40"><b>Words we use</b><span>Diatom, plastron, a slot, a shelf: what each name means here.</span><span class="n">How ZyperOS works</span></a></li>

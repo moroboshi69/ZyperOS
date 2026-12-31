@@ -14,6 +14,14 @@
 
 #define HW_INPUTS 10
 
+/* The start's marks, whole (/tmp/boot-times). The most of them are U-Boot's
+ * own times on the TrimUI handhelds: 60 records at most
+ * (CONFIG_BOOTSTAGE_RECORD_COUNT), each a line of 50 at most, as the start
+ * script cuts a name at 31 (init.d/brick, bootstage): 3000. The start's other
+ * lines, about twenty, are under 1000 together. `make check-loadertime` fills
+ * it so and looks for the last line. */
+#define HW_BOOT_TIMES 4096
+
 typedef struct {
 	char panel[96];          /* which panel the kernel found, "" when it doesn't say */
 	char inputs[HW_INPUTS][64];
@@ -29,9 +37,15 @@ typedef struct {
 	 * and rumble, which its next work needs facts about */
 	char leds[256];
 	char motor_rail[96];
+	/* The memory chips' type as the loader found it, "" where nothing says
+	 * it (src/device/rk3326_ddr.h) */
+	char memory_type[96];
 	/* The memory and the swap, hw_memory_from's line, "" where unread (the
 	 * host): whether a port that ran out of memory had zram to go to */
 	char memory[256];
+	/* The rate the memory runs at, hw_memory_rate_from's line, "" where
+	 * unread (the host): how fast every game's memory is */
+	char memory_rate[128];
 #ifdef ZYPEROS_KIT_BUILD
 	/* A test kit's (src/kit.h): the PMIC's registers as its kernel's
 	 * regmap shows them, "addr: value" a line, "" where unread; and the
@@ -39,8 +53,12 @@ typedef struct {
 	char pmic_regs[6144];
 	char led_facts[2048];
 #endif
-	char boot_times[1024];   /* the start's own marks, a line each */
+	char boot_times[HW_BOOT_TIMES];   /* the start's own marks, a line each */
 } hw_facts;
+
+/* The room a report needs: the start's marks, each line of them two more for
+ * its place under "Boot times:", and the facts before them */
+#define HWREPORT_ROOM (HW_BOOT_TIMES + 3072 + HWREPORT_KIT_ROOM)
 
 /* Room a test kit's report needs past a release's (src/xfer_screen.c's
  * buffers): its PMIC registers, eight a line, and its lights' facts */
@@ -71,6 +89,18 @@ void hw_memory_from(const char *meminfo, const char *swaps, const char *zcomp,
 
 /* The same, from the files where it runs; "" on the host */
 void hw_memory_text(char *out, size_t n);
+
+/* The memory's rate as one line of the report, into out (n bytes), from its
+ * devfreq device's files' text: cur_freq and available_frequencies in Hz,
+ * and governor. "528 MHz (steps 528, performance)"; "333 MHz, NOT at its top
+ * step, 528 MHz (...)" where the driver did not move it; and with no driver
+ * for it (cur ""), that it runs as the loader set it, a rate no file says. */
+void hw_memory_rate_from(const char *cur, const char *steps, const char *governor,
+                         char *out, size_t n);
+
+/* The same, from the kernel's devfreq device of the memory where it runs (the
+ * RK3326's dmc, the H700's mbus); "" on the host */
+void hw_memory_rate_text(char *out, size_t n);
 
 /* The input devices' names from /proc/bus/input/devices' text, into out
  * (max of them): the number found */

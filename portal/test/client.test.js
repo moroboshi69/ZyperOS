@@ -15,6 +15,10 @@ describe("the page script's helpers", () => {
     ZB.clearDraft(s);
     expect(ZB.loadDraft(s, "bug")).toBeNull();
   });
+  it("the form's address loses the words a link brought, and nothing else", () => {
+    expect(ZB.formAddress("https://zyperos.com/board/new?kind=bug&from=installer&hh=r36s&title=Installer%3A+&body=What%0A")).toBe("/board/new?kind=bug&from=installer&hh=r36s");
+    expect(ZB.formAddress("https://zyperos.com/board/new?kind=bug")).toBe("/board/new?kind=bug");
+  });
   it("gives a text box the height of its words, and none to a box that is not drawn", () => {
     // Drawn: what scrolls, plus the border that offsetHeight has and clientHeight has not
     expect(ZB.boxHeight({ getClientRects: () => [{}], scrollHeight: 72, offsetHeight: 50, clientHeight: 48 })).toBe("74px");

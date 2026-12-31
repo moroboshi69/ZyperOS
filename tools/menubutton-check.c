@@ -79,6 +79,7 @@ static void s_set(void *c, in_button b, bool d)
 }
 static void s_hold(void *c, in_button b, bool d) { ((sim *)c)->down[b] = d; }
 static void s_press(void *c, in_button b) { ((sim *)c)->pressed[b] = true; }
+static void s_unpress(void *c, in_button b) { ((sim *)c)->pressed[b] = false; }
 static void s_hand(void *c, in_button b, bool d) { ((sim *)c)->held[b] = d; }
 
 /* MENU's chords: L1 the screenshot, as ZyperOS's own */
@@ -100,7 +101,7 @@ static void rig_init(rig *r, const device_profile *p, in_button as)
 	r->p = p;
 	r->e.take = take;
 	ie_init(&r->e, p);
-	r->sk = (ie_sink){ &r->st, s_set, s_hold, s_press, s_hand };
+	r->sk = (ie_sink){ &r->st, s_set, s_hold, s_press, s_unpress, s_hand };
 	r->now = 100000u;
 	g_shots = 0;
 	ie_menu_as(&r->e, &r->sk, as);
@@ -690,6 +691,10 @@ int main(void)
 			{ "r36h", "r3 l3 select" },
 			/* The R46H: the same board in another case, no FN either */
 			{ "r46h", "r3 l3 select" },
+			/* The R36H Pro Max: the R36S's keys, FN on the top edge */
+			{ "r36hpromax", "menu r3 l3 select" },
+			/* The R36 Ultra X: the R36S's keys, FN a pill */
+			{ "r36ultrax", "menu r3 l3 select" },
 			/* The Powkiddy RGB20S: the R36S's keys, FN a pill */
 			{ "rgb20s", "menu r3 l3 select" },
 			/* The R36Max: the clone tree's keys, as the R36S's */

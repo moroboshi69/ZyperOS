@@ -4,6 +4,7 @@
 #define _GNU_SOURCE
 #endif
 #include "card2lib.h"
+#include "atomic.h"
 #include "card2io.h"
 #include "folderpick.h"
 #include "portinfo.h"
@@ -19,10 +20,6 @@
 #include <string.h>
 #include <strings.h>
 #include <sys/stat.h>
-#ifdef __APPLE__
-#include <sys/sysctl.h>
-#include <sys/time.h>
-#endif
 #include <time.h>
 
 /* MP4's shelf's tag (src/mp4keys.h, which this half does not link) */
@@ -76,16 +73,21 @@ static void copy_path(const char *root, const char *folder, const char *file, un
 		snprintf(out, n, "%s/%s/%s", root, folder, file);
 }
 
-/* Whether the system card has this game: the same launch path under its
- * folder for the system. A stat, so it needs no shelf; on the exFAT system
- * card in any case, as everything there is. */
-static bool on_system_card(const char *sys_roms, const char *sys_folder, const char *file)
+/* Whether the system card has this game: the same launch path under one of
+ * its folders for the system. A stat, so it needs no shelf; on the exFAT
+ * system card in any case, as everything there is. */
+const char *card2_twin_folder(const char *sys_roms, const char *home, const char *sys_folder,
+                              const char *file)
 {
 	char path[LIB_PATH * 3];
 	struct stat st;
+	const char *f;
 
-	snprintf(path, sizeof path, "%s/%s/%s", sys_roms, sys_folder, file);
-	return stat(path, &st) == 0;
+	for (int k = 0; (f = lib_shelf_folder(home, sys_folder, k, NULL)); k++) {
+		snprintf(path, sizeof path, "%s/%s/%s", sys_roms, f, file);
+		if (stat(path, &st) == 0) return f;
+	}
+	return NULL;
 }
 
 static bool list_push(game_list *l, int *cap, const game_entry *e)
@@ -102,9 +104,101 @@ static bool list_push(game_list *l, int *cap, const game_entry *e)
 	return true;
 }
 
+/* One folder of a system, `sh` with its listing read, into `out`: what was
+ * left out of it said, and the games the system card has too kept apart */
+static void folder_take(const system_cfg *sc, const char *sys_roms, const char *root,
+                        card2_shelf *sh, card2_listing *out)
+{
+	card2_shelf *grown;
+	int keep = 0, cap_both = 0;
+
+	/* What was left out of its folder, and what the folder takes, as
+	 * the system card's scan says it: a game on the card and not on
+	 * the shelf has its reason in the log */
+	if (sh->list.skipped > 0) {
+		char names[LIB_SKIPS_SHOWN * (LIB_NAME + 4)] = "";
+		int shown = sh->list.skipped < LIB_SKIPS_SHOWN ? sh->list.skipped : LIB_SKIPS_SHOWN;
+
+		for (int k = 0; k < shown; k++) {
+			size_t at = strlen(names);
+
+			snprintf(names + at, sizeof names - at, "%s\"%s\"", k ? ", " : "", sh->list.skipped_eg[k]);
+		}
+		fprintf(stderr, "card2: %-16s left out %d in %s (it takes %s): %s%s\n", sc->tag,
+		        sh->list.skipped, sh->folder, sc->exts[0] ? sc->exts : "anything", names,
+		        sh->list.skipped > shown ? ", and more" : "");
+	}
+	if (sh->list.count <= 0) {
+		lib_free(&sh->list);
+		return;
+	}
+	/* The games the system card has too, kept apart. On the Ports
+	 * shelf, PortMaster's own script is no port: PortMaster and the
+	 * runtimes every port runs on are the system card's
+	 * (src/portinfo.h), and a copy another system left here is
+	 * never started. */
+	for (int k = 0; k < sh->list.count; k++) {
+		game_entry *e = &sh->list.items[k];
+
+		e->card = 1;
+		if (!strcmp(sc->core, "port") && pi_runtime(e->file)) continue;
+		if (card2_twin_folder(sys_roms, sc->home, sh->sys_folder, e->file)) {
+			unsigned long long *b;
+			char path[LIB_PATH * 3];
+
+			if (!list_push(&sh->both, &cap_both, e)) continue;
+			b = realloc(sh->both_bytes, (size_t)cap_both * sizeof *b);
+			if (!b) { sh->both.count--; continue; }
+			sh->both_bytes = b;
+			copy_path(root, sh->folder, e->file, e->dir, path, sizeof path);
+			sh->both_bytes[sh->both.count - 1] = tree_bytes(path, 0);
+			continue;
+		}
+		if (keep != k) sh->list.items[keep] = *e;
+		keep++;
+	}
+	sh->list.count = keep;
+	/* PortMaster's script alone: no port there */
+	if ((!keep && !sh->both.count) ||
+	    !(grown = realloc(out->shelves, (size_t)(out->count + 1) * sizeof *grown))) {
+		lib_free(&sh->list);
+		lib_free(&sh->both);
+		free(sh->both_bytes);
+		return;
+	}
+	out->shelves = grown;
+	out->shelves[out->count++] = *sh;
+	out->games += sh->list.count;
+	out->both += sh->both.count;
+}
+
+/* The card's games so far: the folders before this one under this one's */
+typedef struct {
+	lib_seen_fn seen;
+	void *ctx;
+	int before, said;
+} seen_card;
+
+static void seen_one(int games, void *ctx)
+{
+	seen_card *c = ctx;
+
+	/* a folder's last number can be a little over what it holds */
+	if (c->before + games <= c->said) return;
+	c->said = c->before + games;
+	c->seen(c->said, c->ctx);
+}
+
 bool card2_listing_read(const systems_cfg *s, const char *sys_roms, const char *root,
                         card2_listing *out)
 {
+	return card2_listing_read_seen(s, sys_roms, root, out, NULL, NULL);
+}
+
+bool card2_listing_read_seen(const systems_cfg *s, const char *sys_roms, const char *root,
+                             card2_listing *out, lib_seen_fn seen, void *ctx)
+{
+	seen_card sofar = { seen, ctx, 0, 0 };
 	roms_dirs dirs = { 0 };
 	roms_unread unread = { 0 };
 	unsigned t0 = ms_now();
@@ -118,8 +212,8 @@ bool card2_listing_read(const systems_cfg *s, const char *sys_roms, const char *
 	for (int i = 0; i < s->count; i++) {
 		const system_cfg *sc = &s->systems[i];
 		const char *home;
-		card2_shelf sh, *grown;
-		int keep = 0, cap_both = 0;
+		card2_shelf sh, more;
+		sib_lists sibs;
 
 		if (!strcmp(sc->tag, CARD2_MP4_TAG) || !sc->home[0]) continue;
 		memset(&sh, 0, sizeof sh);
@@ -127,75 +221,25 @@ bool card2_listing_read(const systems_cfg *s, const char *sys_roms, const char *
 		snprintf(sh.sys_folder, sizeof sh.sys_folder, "%s", sc->folder);
 		snprintf(sh.exts, sizeof sh.exts, "%s", sc->exts);
 		sh.hooked = lib_shelf_hooked(sc->exts);
+		more = sh;
 		/* ZyperOS's folder as this card spells it: an ext4 card keeps
 		 * the case it was given */
 		home = roms_dirs_find(&dirs, sc->home);
-		lib_folder_choose(root, "card2", root, sc->tag, home ? home : sc->home,
-		                  sc->es, sc->exts, &dirs, sh.folder, sizeof sh.folder, &sh.list, &unread);
-		/* What was left out of its folder, and what the folder takes, as
-		 * the system card's scan says it: a game on the card and not on
-		 * the shelf has its reason in the log */
-		if (sh.list.skipped > 0) {
-			char names[LIB_SKIPS_SHOWN * (LIB_NAME + 4)] = "";
-			int shown = sh.list.skipped < LIB_SKIPS_SHOWN ? sh.list.skipped : LIB_SKIPS_SHOWN;
-
-			for (int k = 0; k < shown; k++) {
-				size_t at = strlen(names);
-
-				snprintf(names + at, sizeof names - at, "%s\"%s\"", k ? ", " : "", sh.list.skipped_eg[k]);
-			}
-			fprintf(stderr, "card2: %-16s left out %d in %s (it takes %s): %s%s\n", sc->tag,
-			        sh.list.skipped, sh.folder, sc->exts[0] ? sc->exts : "anything", names,
-			        sh.list.skipped > shown ? ", and more" : "");
+		lib_folder_choose_seen(root, "card2", root, sc->tag, home ? home : sc->home, sc->es, sc->exts,
+		                       &dirs, sh.folder, sizeof sh.folder, &sh.list, &sibs, &unread,
+		                       seen ? seen_one : NULL, &sofar);
+		sofar.before += sh.list.count;
+		for (int k = 0; k < sibs.n; k++) sofar.before += sibs.of[k].list.count;
+		folder_take(sc, sys_roms, root, &sh, out);
+		for (int k = 0; k < sibs.n; k++) {
+			sh = more;
+			sh.sib = sibs.of[k].sib;
+			snprintf(sh.folder, sizeof sh.folder, "%s", sibs.of[k].folder);
+			sh.list = sibs.of[k].list;
+			memset(&sibs.of[k].list, 0, sizeof sibs.of[k].list);
+			folder_take(sc, sys_roms, root, &sh, out);
 		}
-		if (sh.list.count <= 0) {
-			lib_free(&sh.list);
-			continue;
-		}
-		/* The games the system card has too, kept apart. On the Ports
-		 * shelf, PortMaster's own script is no port: PortMaster and the
-		 * runtimes every port runs on are the system card's
-		 * (src/portinfo.h), and a copy another system left here is
-		 * never started. */
-		for (int k = 0; k < sh.list.count; k++) {
-			game_entry *e = &sh.list.items[k];
-
-			e->card = 1;
-			if (!strcmp(sc->core, "port") && pi_runtime(e->file)) continue;
-			if (on_system_card(sys_roms, sh.sys_folder, e->file)) {
-				unsigned long long *b;
-				char path[LIB_PATH * 3];
-
-				if (!list_push(&sh.both, &cap_both, e)) continue;
-				b = realloc(sh.both_bytes, (size_t)cap_both * sizeof *b);
-				if (!b) { sh.both.count--; continue; }
-				sh.both_bytes = b;
-				copy_path(root, sh.folder, e->file, e->dir, path, sizeof path);
-				sh.both_bytes[sh.both.count - 1] = tree_bytes(path, 0);
-				continue;
-			}
-			if (keep != k) sh.list.items[keep] = *e;
-			keep++;
-		}
-		sh.list.count = keep;
-		/* PortMaster's script alone: no port there */
-		if (!keep && !sh.both.count) {
-			lib_free(&sh.list);
-			lib_free(&sh.both);
-			free(sh.both_bytes);
-			continue;
-		}
-		grown = realloc(out->shelves, (size_t)(out->count + 1) * sizeof *grown);
-		if (!grown) {
-			lib_free(&sh.list);
-			lib_free(&sh.both);
-			free(sh.both_bytes);
-			continue;
-		}
-		out->shelves = grown;
-		out->shelves[out->count++] = sh;
-		out->games += sh.list.count;
-		out->both += sh.both.count;
+		sib_lists_free(&sibs);
 	}
 	roms_dirs_free(&dirs);
 	out->unread = unread.name;
@@ -227,7 +271,9 @@ static uint64_t fnv(uint64_t h, const char *s)
 
 uint64_t card2_listing_digest(const card2_listing *l)
 {
-	uint64_t sum = 0;
+	/* the games folder's own name, which a computer can change ("roms" to
+	 * "ROMs") while a listing is kept: every path of a game has it */
+	uint64_t sum = l ? fnv(14695981039346656037ULL ^ 2, l->root) : 0;
 
 	/* a folder that could not be read, or now can, is a change too */
 	for (int i = 0; l && i < l->unread_n; i++) sum += fnv(14695981039346656037ULL ^ 1, l->unread[i]);
@@ -242,7 +288,7 @@ uint64_t card2_listing_digest(const card2_listing *l)
 
 			for (int k = 0; k < gl->count; k++)
 				sum += fnv(fnv(at ^ (uint64_t)(gl->items[k].dir * 2u + (unsigned)c), gl->items[k].file),
-				           gl->items[k].name);
+				           gl->items[k].name) + (c && sh->both_bytes ? sh->both_bytes[k] : 0);
 		}
 	}
 	return sum;
@@ -252,6 +298,20 @@ card2_shelf *card2_listing_find(card2_listing *l, const char *tag)
 {
 	for (int i = 0; l && i < l->count; i++)
 		if (!strcmp(l->shelves[i].tag, tag)) return &l->shelves[i];
+	return NULL;
+}
+
+card2_shelf *card2_listing_next(card2_listing *l, const card2_shelf *after)
+{
+	for (int i = after ? (int)(after - l->shelves) + 1 : l->count; i < l->count; i++)
+		if (!strcmp(l->shelves[i].tag, after->tag)) return &l->shelves[i];
+	return NULL;
+}
+
+card2_shelf *card2_listing_game(card2_listing *l, const char *tag, const char *file, int *k)
+{
+	for (card2_shelf *sh = card2_listing_find(l, tag); sh; sh = card2_listing_next(l, sh))
+		if ((*k = lib_find_entry(&sh->list, NULL, 0, file)) >= 0) return sh;
 	return NULL;
 }
 
@@ -276,10 +336,10 @@ int card2_listing_both_count(const card2_listing *l)
 	return l ? l->both : 0;
 }
 
-/* ---- the listing kept for the next launcher of the same boot */
+/* ---- the listing kept for the next start */
 
 #define KEEP_MAGIC "ZYC2KEEP\n"
-#define KEEP_VERSION 1u
+#define KEEP_VERSION 3u          /* 2: a folder's number (card2_shelf.sib); 3: a key a power-off keeps */
 /* Bounds a kept file is held to before anything of it is believed */
 #define KEEP_MAX_SHELVES 512
 #define KEEP_MAX_GAMES   (1 << 20)
@@ -289,65 +349,57 @@ static bool is_mounted_state(const card2_state *st)
 	return st && st->state == CARD2_MOUNTED && st->serial[0];
 }
 
-const char *card2_keep_path(void)
+bool card2_keep_path(const char *userdata, char *out, size_t n)
 {
 	const char *p = getenv("ZYPEROS_CARD2_KEEP");
 
-	if (p) return p[0] ? p : NULL;
+	out[0] = '\0';
+	if (p) return p[0] && snprintf(out, n, "%s", p) < (int)n;
 	/* A host standing in for cardslot keeps nothing unless asked */
-	if (getenv("ZYPEROS_CARDSLOT_STATE")) return NULL;
-	return "/run/zyperos-card2-listing";
+	if (getenv("ZYPEROS_CARDSLOT_STATE")) return false;
+	return snprintf(out, n, "%s/saved-library-card2", userdata) < (int)n;
 }
 
-bool card2_keep_key_of(const card2_state *st, const char *systems_path, card2_keep_key *k)
+/* An FNV sum of the file's bytes; false when it cannot be read whole */
+static bool file_sum(const char *path, uint64_t *sum)
 {
-	struct stat sb;
+	unsigned char b[4096];
+	uint64_t h = 14695981039346656037ULL;
+	size_t n;
+	bool ok;
 	FILE *f;
 
+	if (!path || !(f = fopen(path, "rb"))) return false;
+	while ((n = fread(b, 1, sizeof b, f)) > 0)
+		for (size_t i = 0; i < n; i++) h = (h ^ b[i]) * 1099511628211ULL;
+	ok = !ferror(f);
+	fclose(f);
+	*sum = h;
+	return ok;
+}
+
+bool card2_keep_key_of(const card2_state *st, const char *systems_path, const char *version,
+                       card2_keep_key *k)
+{
 	memset(k, 0, sizeof *k);
-	if (!is_mounted_state(st)) return false;
-	k->seq = st->seq;
+	if (!is_mounted_state(st) || !file_sum(systems_path, &k->systems)) return false;
 	snprintf(k->serial, sizeof k->serial, "%s", st->serial);
-	snprintf(k->dev, sizeof k->dev, "%s", st->dev);
+	k->size = st->size;
 	snprintf(k->mount, sizeof k->mount, "%s", st->mount);
-	if ((f = fopen("/proc/sys/kernel/random/boot_id", "r"))) {
-		if (!fgets(k->boot, sizeof k->boot, f)) k->boot[0] = '\0';
-		fclose(f);
-		k->boot[strcspn(k->boot, "\n")] = '\0';
-	}
-#ifdef __APPLE__
-	/* Desktop has no procfs. Its boot time identifies a launcher's session. */
-	if (!k->boot[0]) {
-		struct timeval tv;
-		size_t len = sizeof tv;
-		int mib[] = { CTL_KERN, KERN_BOOTTIME };
-		if (sysctl(mib, 2, &tv, &len, NULL, 0) == 0 && len == sizeof tv)
-			snprintf(k->boot, sizeof k->boot, "%lld.%06ld", (long long)tv.tv_sec, (long)tv.tv_usec);
-	}
-#endif
-	if (!k->boot[0]) return false;
-	if (!systems_path || stat(systems_path, &sb) != 0) return false;
-	k->sys_size = (long long)sb.st_size;
-	k->sys_ino = (long long)sb.st_ino;
-#ifdef __APPLE__
-	struct timespec mt = sb.st_mtimespec;
-#else
-	struct timespec mt = sb.st_mtim;
-#endif
-	k->sys_mtime_ns = (long long)mt.tv_sec * 1000000000LL + mt.tv_nsec;
+	snprintf(k->version, sizeof k->version, "%s", version);
 	return true;
 }
 
 bool card2_keep_key_same(const card2_keep_key *a, const card2_keep_key *b)
 {
-	return a->seq == b->seq && !strcmp(a->serial, b->serial) && !strcmp(a->dev, b->dev) &&
-	       !strcmp(a->mount, b->mount) && !strcmp(a->boot, b->boot) && a->sys_size == b->sys_size &&
-	       a->sys_ino == b->sys_ino && a->sys_mtime_ns == b->sys_mtime_ns && a->serial[0];
+	return a->serial[0] && !strcmp(a->serial, b->serial) && a->size == b->size &&
+	       !strcmp(a->mount, b->mount) && !strcmp(a->version, b->version) && a->systems == b->systems;
 }
 
 /* The file's words: each string its length then its bytes, each number as
- * it is in memory (the same launcher, the same boot, reads it); an FNV sum
- * of everything after the header at its end */
+ * it is in memory (the same ZyperOS on the same handheld reads it, or
+ * nothing does: kw_shape); an FNV sum of everything after the header at its
+ * end */
 typedef struct {
 	FILE *f;
 	uint64_t sum;
@@ -481,27 +533,21 @@ static void kr_list(keep_io *io, game_list *l, int *games_left)
 
 static void kw_key(keep_io *io, const card2_keep_key *k)
 {
-	kw(io, &k->seq, sizeof k->seq);
 	kw_str(io, k->serial);
-	kw_str(io, k->dev);
+	kw(io, &k->size, sizeof k->size);
 	kw_str(io, k->mount);
-	kw_str(io, k->boot);
-	kw(io, &k->sys_size, sizeof k->sys_size);
-	kw(io, &k->sys_ino, sizeof k->sys_ino);
-	kw(io, &k->sys_mtime_ns, sizeof k->sys_mtime_ns);
+	kw_str(io, k->version);
+	kw(io, &k->systems, sizeof k->systems);
 }
 
 static void kr_key(keep_io *io, card2_keep_key *k)
 {
 	memset(k, 0, sizeof *k);
-	kr(io, &k->seq, sizeof k->seq);
 	kr_str(io, k->serial, sizeof k->serial);
-	kr_str(io, k->dev, sizeof k->dev);
+	kr(io, &k->size, sizeof k->size);
 	kr_str(io, k->mount, sizeof k->mount);
-	kr_str(io, k->boot, sizeof k->boot);
-	kr(io, &k->sys_size, sizeof k->sys_size);
-	kr(io, &k->sys_ino, sizeof k->sys_ino);
-	kr(io, &k->sys_mtime_ns, sizeof k->sys_mtime_ns);
+	kr_str(io, k->version, sizeof k->version);
+	kr(io, &k->systems, sizeof k->systems);
 }
 
 /* The layout the numbers are in: a launcher built otherwise reads nothing */
@@ -520,26 +566,19 @@ static bool kr_shape(keep_io *io)
 	return !io->bad && !memcmp(shape, want, sizeof want);
 }
 
-bool card2_keep_save(const char *path, const card2_keep_key *k, const card2_listing *l)
+void *card2_keep_pack(const card2_keep_key *k, const card2_listing *l, size_t *len)
 {
-	char tmp[LIB_PATH + 16];
 	keep_io io = { 0 };
 	int32_t count, games, both;
 	uint32_t ms, version = KEEP_VERSION;
-	bool ok;
+	char *bytes = NULL;
 
-	if (!path) return false;
+	*len = 0;
 	/* A listing with folders it could not read is never kept: the next start
-	 * reads the card again, as it does now */
-	if (!k || !k->serial[0] || !l || l->unread_n || l->count < 0 || l->count > KEEP_MAX_SHELVES) {
-		unlink(path);
-		return false;
-	}
-	if (snprintf(tmp, sizeof tmp, "%s.new", path) >= (int)sizeof tmp ||
-	    !(io.f = fopen(tmp, "wb"))) {
-		unlink(path);
-		return false;
-	}
+	 * reads the card first, as it does now */
+	if (!k || !k->serial[0] || !l || l->unread_n || l->count < 0 || l->count > KEEP_MAX_SHELVES ||
+	    !(io.f = open_memstream(&bytes, len)))
+		return NULL;
 	io.sum = 14695981039346656037ULL;
 	if (fwrite(KEEP_MAGIC, 1, strlen(KEEP_MAGIC), io.f) != strlen(KEEP_MAGIC)) io.bad = true;
 	kw(&io, &version, sizeof version);
@@ -556,9 +595,10 @@ bool card2_keep_save(const char *path, const card2_keep_key *k, const card2_list
 	kw(&io, &ms, sizeof ms);
 	for (int i = 0; i < l->count; i++) {
 		const card2_shelf *sh = &l->shelves[i];
-		uint8_t hooked = sh->hooked;
+		uint8_t hooked = sh->hooked, sib = (uint8_t)sh->sib;
 
 		kw_str(&io, sh->tag);
+		kw(&io, &sib, sizeof sib);
 		kw_str(&io, sh->folder);
 		kw_str(&io, sh->sys_folder);
 		kw_str(&io, sh->exts);
@@ -576,14 +616,59 @@ bool card2_keep_save(const char *path, const card2_keep_key *k, const card2_list
 
 		if (!io.bad && fwrite(&sum, 1, sizeof sum, io.f) != sizeof sum) io.bad = true;
 	}
-	ok = !io.bad && fflush(io.f) == 0;
-	if (fclose(io.f) != 0) ok = false;
-	if (!ok || rename(tmp, path) != 0) {
-		unlink(tmp);
-		unlink(path);
+	if (fclose(io.f) != 0) io.bad = true;
+	if (io.bad) {
+		free(bytes);
+		*len = 0;
+		return NULL;
+	}
+	return bytes;
+}
+
+bool card2_keep_put(const char *path, const void *bytes, size_t len)
+{
+	FILE *f;
+
+	if (!bytes || !len || !(f = atomic_open(path, 0644))) return false;
+	if (fwrite(bytes, 1, len, f) != len) {
+		atomic_abort(f, path);
 		return false;
 	}
-	return true;
+	return atomic_commit(f, path);
+}
+
+bool card2_keep_save(const char *path, const card2_keep_key *k, const card2_listing *l)
+{
+	size_t len;
+	void *bytes = card2_keep_pack(k, l, &len);
+	bool ok = card2_keep_put(path, bytes, len);
+
+	if (l && l->unread_n) card2_keep_drop(path);
+	free(bytes);
+	return ok;
+}
+
+int card2_keep_games(const char *path, const char *serial)
+{
+	char magic[sizeof KEEP_MAGIC] = "", root[LIB_PATH];
+	keep_io io = { 0 };
+	card2_keep_key k;
+	int32_t count = 0, games = 0, both = 0;
+	uint32_t version = 0;
+
+	if (!path || !serial || !serial[0] || !(io.f = fopen(path, "rb"))) return 0;
+	io.bad = fread(magic, 1, strlen(KEEP_MAGIC), io.f) != strlen(KEEP_MAGIC) || strcmp(magic, KEEP_MAGIC);
+	kr(&io, &version, sizeof version);
+	if (version != KEEP_VERSION || !kr_shape(&io)) io.bad = true;
+	kr_key(&io, &k);
+	kr_str(&io, root, sizeof root);
+	kr(&io, &count, sizeof count);
+	kr(&io, &games, sizeof games);
+	kr(&io, &both, sizeof both);
+	fclose(io.f);
+	if (io.bad || strcmp(k.serial, serial) || games < 0 || both < 0 || games > KEEP_MAX_GAMES || both > KEEP_MAX_GAMES)
+		return 0;
+	return games + both;
 }
 
 bool card2_keep_load(const char *path, const card2_keep_key *want, card2_listing *out)
@@ -617,10 +702,13 @@ bool card2_keep_load(const char *path, const card2_keep_key *want, card2_listing
 	if (count && !(out->shelves = calloc((size_t)count, sizeof *out->shelves))) goto bad;
 	for (int i = 0; i < count && !io.bad; i++) {
 		card2_shelf *sh = &out->shelves[i];
-		uint8_t hooked = 0;
+		uint8_t hooked = 0, sib = 0;
 
 		out->count = i + 1;
 		kr_str(&io, sh->tag, sizeof sh->tag);
+		kr(&io, &sib, sizeof sib);
+		if (sib > LIB_SIBS) io.bad = true;
+		sh->sib = sib;
 		kr_str(&io, sh->folder, sizeof sh->folder);
 		kr_str(&io, sh->sys_folder, sizeof sh->sys_folder);
 		kr_str(&io, sh->exts, sizeof sh->exts);
@@ -629,6 +717,8 @@ bool card2_keep_load(const char *path, const card2_keep_key *want, card2_listing
 		kr_list(&io, &sh->list, &games_left);
 		kr_list(&io, &sh->both, &games_left);
 		if (io.bad) break;
+		for (int k = 0; k < sh->list.count; k++) sh->list.items[k].sib = sib;
+		for (int k = 0; k < sh->both.count; k++) sh->both.items[k].sib = sib;
 		if (sh->both.count && !(sh->both_bytes = calloc((size_t)sh->both.count, sizeof *sh->both_bytes))) {
 			io.bad = true;
 			break;
@@ -688,12 +778,69 @@ const char *card2_game_root(const char *sys_roms, int card)
 	return g_held ? g_held->root : card2_mount_path();
 }
 
-const char *card2_game_folder(const char *tag, const char *sys_folder, int card)
+const char *card2_game_folder(const system_cfg *s, int card, int sib)
 {
-	if (card && g_held)
-		for (int i = 0; i < g_held->count; i++)
-			if (!strcmp(g_held->shelves[i].tag, tag)) return g_held->shelves[i].folder;
-	return sys_folder;
+	const char *f;
+
+	/* The folder of that number; the first of the system's for one the
+	 * card has no more (the game is grey, or about to leave the shelf) */
+	if (card && g_held) {
+		const char *own = NULL;
+
+		for (int i = 0; i < g_held->count; i++) {
+			if (strcmp(g_held->shelves[i].tag, s->tag)) continue;
+			if (g_held->shelves[i].sib == sib) return g_held->shelves[i].folder;
+			if (!own) own = g_held->shelves[i].folder;
+		}
+		if (own) return own;
+	}
+	if (!card && sib && (f = lib_sib_folder(s->home, sib))) return f;
+	return s->folder;
+}
+
+const char *card2_system_folder(const system_cfg *s, const char *sys_roms, int k, const char **root)
+{
+	const char *f;
+	int n = 0;
+
+	*root = sys_roms;
+	if ((f = lib_shelf_folder(s->home, s->folder, k, NULL))) return f;
+	while (lib_shelf_folder(s->home, s->folder, n, NULL)) n++;
+	k -= n;
+	for (int i = 0; g_held && i < g_held->count; i++)
+		if (!strcmp(g_held->shelves[i].tag, s->tag) && k-- == 0) {
+			*root = g_held->root;
+			return g_held->shelves[i].folder;
+		}
+	return NULL;
+}
+
+bool card2_game_twice(const system_cfg *s, const char *sys_roms, const char *root,
+                      const char *folder, const char *file)
+{
+	char path[LIB_PATH * 3];
+	const char *f, *r;
+
+	for (int k = 0; (f = card2_system_folder(s, sys_roms, k, &r)); k++) {
+		if (strcmp(r, root) || !strcmp(f, folder)) continue;
+		snprintf(path, sizeof path, "%s/%s/%s", r, f, file);
+		if (card2io_access(path, F_OK) == 0) return true;
+	}
+	return false;
+}
+
+bool card2_game_taken(const system_cfg *s, const char *sys_roms, const char *root,
+                      const char *folder, const char *file)
+{
+	char path[LIB_PATH * 3];
+	const char *f, *r;
+
+	for (int k = 0; (f = card2_system_folder(s, sys_roms, k, &r)); k++) {
+		if (!strcmp(r, root) && !strcmp(f, folder)) continue;
+		snprintf(path, sizeof path, "%s/%s/%s", r, f, file);
+		if (card2io_access(path, F_OK) == 0) return true;
+	}
+	return false;
 }
 
 static card2_state g_now;
@@ -773,22 +920,19 @@ bool card2_grey(const card2_lib *lib, const game_entry *g)
 	return lib && g && g->card && lib->serial[0] && lib->out;
 }
 
-/* The system card's files of a listing, sorted in any case, for a lookup
- * of each second card's game */
-static int file_cmp(const void *x, const void *y)
-{
-	return strcasecmp(*(const char *const *)x, *(const char *const *)y);
-}
-
 bool card2_unhide(card2_listing *l, const char *tag, const char *file)
 {
-	card2_shelf *sh = card2_listing_find(l, tag);
+	card2_shelf *sh;
 	game_entry *bigger;
-	int k;
+	int k = 0;
 
-	if (!sh || !file) return false;
-	for (k = 0; k < sh->both.count && strcasecmp(sh->both.items[k].file, file); k++) ;
-	if (k == sh->both.count) return false;
+	if (!file) return false;
+	/* in whichever of the system's folders there it is */
+	for (sh = card2_listing_find(l, tag); sh; sh = card2_listing_next(l, sh)) {
+		for (k = 0; k < sh->both.count && strcasecmp(sh->both.items[k].file, file); k++) ;
+		if (k < sh->both.count) break;
+	}
+	if (!sh) return false;
 	if (!(bigger = realloc(sh->list.items, (size_t)(sh->list.count + 1) * sizeof *bigger))) return false;
 	sh->list.items = bigger;
 	sh->list.items[sh->list.count] = sh->both.items[k];
@@ -803,9 +947,9 @@ bool card2_unhide(card2_listing *l, const char *tag, const char *file)
 
 int card2_join(const card2_shelf *sh, game_list *l)
 {
+	const game_list *ours = l;
 	game_list more = { 0 };
-	const char **ours = NULL;
-	int n, keep = 0;
+	int n;
 
 	if (!sh || sh->list.count <= 0) return 0;
 	more.items = malloc((size_t)sh->list.count * sizeof *more.items);
@@ -813,22 +957,23 @@ int card2_join(const card2_shelf *sh, game_list *l)
 	memcpy(more.items, sh->list.items, (size_t)sh->list.count * sizeof *more.items);
 	more.count = sh->list.count;
 	more.scanned = true;
-	if (l->count > 0 && (ours = malloc((size_t)l->count * sizeof *ours))) {
-		for (int k = 0; k < l->count; k++) ours[k] = l->items[k].file;
-		qsort(ours, (size_t)l->count, sizeof *ours, file_cmp);
-	}
 	for (int k = 0; k < more.count; k++) {
-		const char *f = more.items[k].file;
-
-		if (ours && bsearch(&f, ours, (size_t)l->count, sizeof *ours, file_cmp)) continue;
-		more.items[keep] = more.items[k];
-		more.items[keep++].card = 1;
+		more.items[k].card = 1;
+		more.items[k].sib = (unsigned char)sh->sib;
 	}
-	free(ours);
-	more.count = keep;
+	lib_drop_doubles(&more, &ours, 1);
 	lib_scan_finish(sh->folder, &more);
 	n = more.count;
 	if (!lib_list_join(l, &more)) return 0;
+	return n;
+}
+
+int card2_join_all(card2_listing *from, const char *tag, game_list *l)
+{
+	int n = 0;
+
+	for (card2_shelf *sh = card2_listing_find(from, tag); sh; sh = card2_listing_next(from, sh))
+		n += card2_join(sh, l);
 	return n;
 }
 

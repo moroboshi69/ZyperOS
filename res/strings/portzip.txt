@@ -1,0 +1,86 @@
+# A port's zip the player put in the Ports folder (src/portzip.c): the toasts
+# that say what became of it. PortMaster is a name and stays as it is.
+
+[portzip.installing]
+note = Toast, one line: ZyperOS installs a port from a zip. %s is the port's name (Celeste).
+en = Installing %s
+zh-Hans = 正在安装 %s
+es = Instalando %s
+pt-BR = Instalando %s
+fr = Installation de %s
+de = %s wird installiert
+ja = %s をインストール中
+it = Installazione di %s
+vi = Đang cài %s
+ko = %s 설치 중
+ru = Установка %s
+
+[portzip.installed]
+note = Toast. First line %s, the port's name; second line, where it is. "Ports" is the shelf's name (system names stay as they are).
+en = %s is installed\nIt is on the Ports shelf.
+zh-Hans = %s 已安装\n它在 Ports 游戏列表中。
+es = %s está instalado\nEstá en la lista de Ports.
+pt-BR = %s foi instalado\nEstá na lista de jogos de Ports.
+fr = %s est installé\nDans la liste des jeux Ports.
+de = %s ist installiert\nJetzt in der Spieleliste von Ports.
+ja = %s をインストールしました\nPorts のゲーム一覧にあります。
+it = %s è installato\nÈ nell'elenco giochi di Ports.
+vi = Đã cài %s\nCó trong danh sách Ports.
+ko = %s 설치 완료\nPorts 게임 목록에 있습니다.
+ru = %s установлен\nОн на полке Ports.
+
+[portzip.no_room]
+note = Toast. %1$s is the port's name, %2$s how much room it needs (1.6 GB).
+en = No room for %1$s\nIt needs %2$s free on the card.
+zh-Hans = 没有空间安装 %1$s\n存储卡需要 %2$s 可用空间。
+es = No hay espacio para %1$s\nRequiere %2$s libres en la tarjeta.
+pt-BR = Sem espaço para %1$s\nPrecisa de %2$s livres no cartão.
+fr = Pas de place pour %1$s\nIl faut %2$s libres sur la carte.
+de = Kein Platz für %1$s\nBraucht %2$s frei auf der Karte.
+ja = %1$s の容量が足りません\nカードに %2$s の空きが必要です。
+it = Manca spazio per %1$s\nServono %2$s liberi sulla scheda.
+vi = Không đủ chỗ cho %1$s\nCần %2$s trống trên thẻ nhớ.
+ko = %1$s 설치 공간 부족\n카드에 %2$s 공간이 필요합니다.
+ru = Нет места для %1$s\nНужно %2$s свободных на карте.
+
+[portzip.not_port]
+note = Toast. %s is the zip's file name (my-game.zip). It is no port, or is damaged; it stays where it is.
+en = Cannot install %s\nIt is not a port for PortMaster.
+zh-Hans = 无法安装 %s\n它不是 PortMaster 的移植游戏。
+es = No se puede instalar %s\nNo es un port para PortMaster.
+pt-BR = Impossível instalar %s\nNão é um port para PortMaster.
+fr = Impossible d'installer %s\nCe n'est pas un port PortMaster.
+de = %s nicht installierbar\nKein Port für PortMaster.
+ja = %s はインストール不可\nPortMaster 用ではありません。
+it = Impossibile installare %s\nNon è un port per PortMaster.
+vi = Không cài được %s\nKhông phải bản port cho PortMaster.
+ko = %s 설치 불가\nPortMaster용 포트가 아닙니다.
+ru = Не удалось установить %s\nЭто не порт для PortMaster.
+
+[portzip.there]
+note = Toast. %s is the port's name. Nothing was changed: installing would write over the player's files.
+en = %s is already installed\nIts zip was not used.
+zh-Hans = %s 已经安装\n没有使用它的 zip 文件。
+es = %s ya está instalado\nSu zip no se usó.
+pt-BR = %s já está instalado\nO zip dele não foi usado.
+fr = %s est déjà installé\nSon zip n'a pas été utilisé.
+de = %s ist schon installiert\nDie Zip-Datei blieb ungenutzt.
+ja = %s はインストール済みです\nzip は使いませんでした。
+it = %s è già installato\nIl suo zip non è stato usato.
+vi = %s đã cài rồi\nKhông dùng tệp zip của nó.
+ko = %s 이미 설치됨\nzip 파일은 사용하지 않았습니다.
+ru = %s уже установлен\nЕго zip не использован.
+
+[portzip.need_pm]
+note = Toast. %s is the port's name. PortMaster, first on the Ports shelf, is not on the card yet.
+en = Install PortMaster first\nThen %s installs by itself.
+zh-Hans = 请先安装 PortMaster\n之后 %s 会自动安装。
+es = Instala primero PortMaster\nDespués %s se instala solo.
+pt-BR = Instale o PortMaster primeiro\nDepois %s se instala sozinho.
+fr = Installez d'abord PortMaster\nEnsuite %s s'installe seul.
+de = Erst PortMaster installieren\nDann installiert sich %s selbst.
+ja = 先に PortMaster をインストール\nその後 %s は自動で入ります。
+it = Prima installa PortMaster\nPoi %s si installa da solo.
+vi = Hãy cài PortMaster trước\nSau đó %s sẽ tự cài.
+ko = PortMaster를 먼저 설치하세요\n그러면 %s도 자동 설치됩니다.
+ru = Сначала установите PortMaster\nПотом %s установится сам.

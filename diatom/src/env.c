@@ -17,12 +17,25 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "rewind.h"
 #include "cheevos.h"
 #include "diatom.h"
 #include "fdsdisk.h"
 #include "mic.h"
 #include "player2.h"
 #include "stick.h"
+#include "autorate.h"
+#include "textadd.h"
+/* A build made with REPLAY=1 (replay.h): the pad that this file reads is the
+ * one written down, where a test start names one. No other build has it. */
+#ifdef DIATOM_REPLAY
+#include "replay.h"
+#define diatom_port_input_poll    diatom_replay_poll
+#define diatom_port_input_state   diatom_replay_state
+#define diatom_port_input_pressed diatom_replay_pressed
+#define diatom_port_input_axes    diatom_replay_axes
+#define diatom_port_input_lstick  diatom_replay_lstick
+#endif
 
 /* Experimental commands carry 0x10000, and the same command reads the same
  * with or without it. ONLY that bit: RetroArch's private commands sit at
@@ -36,6 +49,9 @@
  * around the end of a game to have the frontend let go of any thread it is
  * holding. flycast2021 calls it at unload without checking it got one. */
 #define RA_GET_CLEAR_ALL_THREAD_WAITS_CB (3 | 0x800000)
+
+/* What a core that writes its saves by itself says when the card did not take one */
+#define SAVE_LOST "ZyperOS: the save failed"
 
 static bool clear_thread_waits(unsigned clear, void *data)
 {
@@ -80,6 +96,11 @@ void diatom_env_suppress(uint32_t mask)
 {
 	g_suppress = mask;
 }
+
+/* No pad at all for the core, every port's and the sticks */
+static bool g_deaf;
+
+void diatom_env_deaf(bool on) { g_deaf = on; }
 
 void diatom_env_link_hold(diatom_link_hold_fn fn) { g_link_hold = fn; }
 
@@ -435,6 +456,15 @@ static bool env_cb(unsigned cmd, void *data)
 		h->result = r;
 		return true;
 	}
+	/* A Vulkan core's (src/diatom_vk.h, src/vkhw.c): whether this handheld
+	 * shows Vulkan cores, whether this run's check of the chain passed, and
+	 * the images it shares */
+	if (cmd == DIATOM_ENV_VK_OFFERED || cmd == DIATOM_ENV_VK_READY) {
+		if (!data) return false;
+		*(bool *)data = cmd == DIATOM_ENV_VK_OFFERED ? diatom_vk_offered(g_caps) : diatom_vk_ready(g_caps);
+		return true;
+	}
+	if (cmd == DIATOM_ENV_VK_IMAGES) return data && diatom_vk_images(data);
 	switch (MASK(cmd)) {
 
 	/* ---- video ---------------------------------------------------------- */
@@ -452,6 +482,18 @@ static bool env_cb(unsigned cmd, void *data)
 	case MASK(RETRO_ENVIRONMENT_SET_HW_RENDER):
 		/* A core that draws with the GPU. See hw.c. */
 		return data && diatom_hw_request(data, g_caps);
+	case MASK(RETRO_ENVIRONMENT_SET_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE):
+		/* A Vulkan core's way to make its own device (src/vkhw.c) */
+		return data && diatom_vk_negotiation(data);
+	case MASK(RETRO_ENVIRONMENT_GET_HW_RENDER_INTERFACE): {
+		/* The Vulkan core's device, queue and sync calls, once its context
+		 * is up (src/vkhw.c) */
+		const void *iface = diatom_vk_interface();
+
+		if (!data || !iface) return false;
+		*(const void **)data = iface;
+		return true;
+	}
 	case MASK(RETRO_ENVIRONMENT_GET_PERF_INTERFACE): {
 		struct retro_perf_callback *p = data;
 
@@ -489,16 +531,20 @@ static bool env_cb(unsigned cmd, void *data)
 		 * Zwei), then stays there. The load-time value is a boot artifact and
 		 * the caller cannot tell without seeing what replaced it. */
 		const struct retro_game_geometry *g = data;
+		bool made = true;
 
-		if (MASK(cmd) == MASK(RETRO_ENVIRONMENT_SET_SYSTEM_AV_INFO) && data)
+		if (MASK(cmd) == MASK(RETRO_ENVIRONMENT_SET_SYSTEM_AV_INFO) && data) {
 			g = &((const struct retro_system_av_info *)data)->geometry;
+			/* The one of the two that may move max_width and max_height */
+			made = diatom_hw_resize(g);
+		}
 		if (g && g->base_width && g->base_height) {
 			g_new_w      = (int)g->base_width;
 			g_new_h      = (int)g->base_height;
 			g_new_aspect = (double)g->aspect_ratio;
 		}
 		g_geometry_dirty = true;
-		return true;
+		return made;
 	}
 	case MASK(RETRO_ENVIRONMENT_GET_CAN_DUPE):
 		*(bool *)data = true;
@@ -543,6 +589,12 @@ static bool env_cb(unsigned cmd, void *data)
 		g_frame_status = cb ? cb->callback : NULL;
 		return true;
 	}
+
+	/* A core that can hold a game at 30 (diatom_rate.h) */
+	case DIATOM_ENVIRONMENT_GET_RATE:
+		if (!data) return false;
+		*(diatom_rate **)data = autorate_shared();
+		return true;
 
 	/* ---- paths - supplied by the host, never by the port ----------------- */
 	/* Handed out of buffers of Diatom's own, PATH_MAX long and zero past the
@@ -601,6 +653,15 @@ static bool env_cb(unsigned cmd, void *data)
 	case MASK(RETRO_ENVIRONMENT_SET_VARIABLES):
 		diatom_options_define_vars(data);
 		return true;
+	case MASK(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY):
+		diatom_options_display(data);
+		return true;
+	case MASK(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_UPDATE_DISPLAY_CALLBACK): {
+		const struct retro_core_options_update_display_callback *cb = data;
+
+		diatom_options_on_display(cb ? cb->callback : NULL);
+		return true;
+	}
 	case MASK(RETRO_ENVIRONMENT_GET_VARIABLE): {
 		struct retro_variable *v = data;
 		if (!v) return false;
@@ -739,17 +800,26 @@ static bool env_cb(unsigned cmd, void *data)
 
 	/* ---- a core's own words ---------------------------------------------- */
 	/* What a core says on the screen, in its English: RetroArch draws it
-	 * over the game. ZyperOS draws none of it, but for the one that answers
-	 * a press: FCEUmm's word on a Famicom Disk System disk, after L1 or R1
-	 * (src/fdsdisk.h), which goes to the launcher as DISK, and its pop-up
-	 * says it in the player's language ("Disk 1 · Side B"). Every other
+	 * over the game. ZyperOS draws none of it, but for two. The one that
+	 * answers a press: FCEUmm's word on a Famicom Disk System disk, after L1
+	 * or R1 (src/fdsdisk.h), which goes to the launcher as DISK, and its
+	 * pop-up says it in the player's language ("Disk 1 · Side B"). And a
+	 * core that writes the game's save by itself, and the card did not take
+	 * it: SAVE_LOST, our own words in PICO-8's core
+	 * (mk/patches/fake08-save-whole.patch), which goes as the line that
+	 * save_report (main.c) has for the saves that Diatom writes. Every other
 	 * message is the core talking to nobody, as it was when this was
 	 * declined. Called inside retro_run, on the frame loop's thread, as the
-	 * STICK line is sent. */
+	 * STICK line is sent; SAVE_LOST in retro_unload_game too, the poll hook
+	 * gone by then: the game has ended. */
 	case MASK(RETRO_ENVIRONMENT_SET_MESSAGE): {
 		const struct retro_message *msg = data;
 		fdsdisk_msg d;
 
+		if (msg && msg->msg && !strcmp(msg->msg, SAVE_LOST)) {
+			diatom_proto_send("ERROR\tcode=srm_failed\tended=%d\tmsg=the core's own save", g_poll_hook ? 0 : 1);
+			return true;
+		}
 		if (!msg || !diatom_fdsdisk_parse(msg->msg, &d)) return false;
 		if (d.what == FDSDISK_EJECT_FIRST)
 			diatom_proto_send("DISK\tstate=%s", diatom_fdsdisk_word(d.what));
@@ -814,9 +884,49 @@ bool diatom_input_same(void)
 	return g_same;
 }
 
+/* What is plugged in (diatom_port_usb), read with player 1's pad: player 1's
+ * too, beside the handheld's own buttons, or port 1's alone under
+ * diatom_input_set_usb2. Its left stick is the d-pad as the handheld's own is
+ * (g_lstick_on), whoever plays with it. */
+static bool       g_usb2;
+static diatom_usb g_usb;
+static uint32_t   g_usb_lstick, g_usb_lstick_down;
+/* What of it is not player 2's until it is let go: held as the pad became
+ * player 2's (the A that started the game), or under MENU, a chord's */
+static uint32_t   g_usb2_hide;
+static bool       g_usb2_new;
+
+void diatom_input_set_usb2(bool on)
+{
+	g_usb2_new = on && !g_usb2;
+	g_usb2 = on;
+}
+
+bool diatom_input_usb2(void)
+{
+	return g_usb2;
+}
+
+/* The buttons of `pad` that Diatom reads with player 1's: all, or while the
+ * pad is player 2's its MENU, which is Diatom's and no player's, and under it
+ * the rest, for MENU's chords */
+static uint32_t usb_p1(uint32_t pad)
+{
+	return !g_usb2 || (g_usb.held & DIATOM_BIT(DIATOM_BTN_MENU)) ? pad : 0;
+}
+
+/* And player 2's */
+static uint32_t usb_p2(void)
+{
+	return g_usb2 ? ((g_usb.held & ~DIATOM_BIT(DIATOM_BTN_MENU)) | g_usb_lstick) & ~g_usb2_hide : 0;
+}
+
 void diatom_env_frame_begin(void)
 {
 	g_polled = false;
+#ifdef DIATOM_REPLAY
+	diatom_replay_frame();
+#endif
 }
 
 /* RUN lstick=dpad: the left stick is the d-pad too (stick.h). g_lstick is
@@ -830,6 +940,7 @@ void diatom_input_set_lstick(bool on)
 {
 	g_lstick_on = on;
 	g_lstick = g_lstick_down = g_pad_was = 0;
+	g_usb_lstick = g_usb_lstick_down = 0;
 }
 
 /* RUN menu=r3 or l3: the stick's press that is MENU (DIATOM_BIT), 0 none.
@@ -863,22 +974,47 @@ void diatom_env_input_poll(void)
 	g_lstick = g_lstick_on && diatom_port_input_lstick(&x, &y)
 	         ? stick_dpad_of(g_lstick, x, y, STICK_FULL) : 0;
 	g_lstick_down = g_lstick & ~g_pad_was;
+	{
+		const uint32_t was = g_usb.held | g_usb_lstick;
+
+		if (!diatom_port_usb(&g_usb)) memset(&g_usb, 0, sizeof g_usb);
+		g_usb_lstick = g_lstick_on ? stick_dpad_of(g_usb_lstick, g_usb.axes[0], g_usb.axes[1], STICK_FULL) : 0;
+		g_usb_lstick_down = g_usb_lstick & ~was;
+		if (g_usb2_new || (g_usb.held & DIATOM_BIT(DIATOM_BTN_MENU))) g_usb2_hide = ~0u;
+		g_usb2_hide &= g_usb.held | g_usb_lstick;
+		g_usb2_new = false;
+	}
 }
 
 uint32_t diatom_env_input_state(void)
 {
-	return as_menu(diatom_port_input_state()) | g_lstick;
+	return as_menu(diatom_port_input_state() | usb_p1(g_usb.held | g_usb_lstick)) | g_lstick;
+}
+
+/* The same for the game, player 1's alone: a button of player 2's pad under
+ * MENU is a chord's or nobody's */
+static uint32_t game_input_state(void)
+{
+	return g_usb2 ? as_menu(diatom_port_input_state()) | g_lstick : diatom_env_input_state();
 }
 
 /* What went down at the last poll, the stick's d-pad's too */
 static uint32_t env_input_pressed(void)
 {
-	return as_menu(diatom_port_input_pressed()) | g_lstick_down;
+	return as_menu(diatom_port_input_pressed() | usb_p1(g_usb.pressed | g_usb_lstick_down)) | g_lstick_down;
+}
+
+bool diatom_env_sticks_pushed(void)
+{
+	return diatom_port_input_sticks_pushed() ||
+	       g_usb.axes[0] || g_usb.axes[1] || g_usb.axes[2] || g_usb.axes[3];
 }
 
 static void cb_input_poll(void)
 {
-	if (g_polled) return;
+	/* A frame run again has its own answers: the pad, and the hotkeys on
+	 * it, are the next one's */
+	if (g_polled || rw_replaying()) return;
 	g_polled = true;
 	diatom_env_input_poll();
 	g_pressed |= env_input_pressed();
@@ -899,9 +1035,9 @@ uint32_t diatom_env_pressed(void)
 
 uint32_t diatom_env_p2_pad(void)
 {
-	uint32_t any = 0;
+	uint32_t any = usb_p2();
 
-	if (!p2_on()) return 0;
+	if (!p2_on()) return any;
 	for (unsigned k = 0; k < P2S_GUESTS; k++) any |= g_p2_pad[k];
 	return any;
 }
@@ -1069,11 +1205,11 @@ static void turbo_tick(void)
 	int b;
 
 	g_input_frame++;
-	held = (diatom_env_input_state() & ~(g_suppress | g_hook_hide)) | g_hook_give;
+	held = (game_input_state() & ~(g_suppress | g_hook_hide)) | g_hook_give;
 	if (g_stick_on && !g_stick_toggle) {
 		/* The pad as pressed, less only what was held as the game began:
 		 * SELECT goes by the stick's own rule here, not by the chords' */
-		uint32_t pad = diatom_env_input_state() & ~g_suppress;
+		uint32_t pad = game_input_state() & ~g_suppress;
 
 		g_stick_sel = stick_turn(&g_stick, pad, g_stick_was);
 		g_stick_was = pad;
@@ -1147,6 +1283,16 @@ uint32_t diatom_input_stick_keys(uint32_t *hold)
 {
 	if (hold) *hold = g_stick_on ? g_stick_hold_keys : 0;
 	return g_stick_on ? g_stick_tog_keys : 0;
+}
+
+bool diatom_input_plain(int b)
+{
+	uint32_t hold;
+
+	ensure_identity();
+	/* As it comes, or given nothing (-1) by the player */
+	return b >= 0 && b < DIATOM_BTN_COUNT && (button_map[b] == identity_map[b] || button_map[b] < 0) && !turbo_period[b] &&
+	       shift_src != b && !shift_set[b] && !((diatom_input_stick_keys(&hold) | hold) & DIATOM_BIT(b));
 }
 
 /* `spec` is the state plane's whole-table form: `a:b,x:none`, or `identity`.
@@ -1304,19 +1450,11 @@ void diatom_input_emit_map(void)
 			}
 		if (g_stick_tog_keys & DIATOM_BIT(b)) to = "stick";
 		if (g_stick_hold_keys & DIATOM_BIT(b)) to = "stickhold";
-		n += (size_t)snprintf(out + n, sizeof out - n, "%s%s:%s",
-		                      n ? "," : "", button_names[b], to);
-		/* Checked between the two writes, not only after: snprintf returns what
-		 * it WOULD have written, so a second call with an already-overflowed n
-		 * would underflow `sizeof out - n` and write past the buffer. */
-		if (n >= sizeof out) break;
-		if (turbo_period[b])
-			n += (size_t)snprintf(out + n, sizeof out - n, "~%d",
-			                      turbo_period[b]);
-		if (n >= sizeof out) break;
+		if (!text_addf(out, sizeof out, &n, "%s%s:%s", n ? "," : "", button_names[b], to)) break;
+		if (turbo_period[b] && !text_addf(out, sizeof out, &n, "~%d", turbo_period[b])) break;
 	}
 	/* And the layer, as it was sent */
-	for (b = 0; shift_src >= 0 && b < DIATOM_BTN_COUNT && n < sizeof out; b++) {
+	for (b = 0; shift_src >= 0 && b < DIATOM_BTN_COUNT; b++) {
 		const char *to = "none";
 		int t;
 
@@ -1326,10 +1464,9 @@ void diatom_input_emit_map(void)
 				to = button_names[t];
 				break;
 			}
-		n += (size_t)snprintf(out + n, sizeof out - n, "%s%s+%s:%s", n ? "," : "",
-		                      button_names[shift_src], button_names[b], to);
+		text_addf(out, sizeof out, &n, "%s%s+%s:%s", n ? "," : "",
+		          button_names[shift_src], button_names[b], to);
 	}
-	if (n >= sizeof out) out[sizeof out - 1] = '\0';
 	diatom_proto_send("MAP\tmap=%s", out[0] ? out : "identity");
 }
 
@@ -1351,8 +1488,8 @@ void diatom_input_emit_labels(void)
 			                  button_names[b], g_label[b]);
 }
 
-static int16_t cb_input_state(unsigned port, unsigned device,
-                              unsigned index, unsigned id)
+static int16_t input_answer(unsigned port, unsigned device,
+                            unsigned index, unsigned id)
 {
 	uint32_t state;
 	int b;
@@ -1368,6 +1505,7 @@ static int16_t cb_input_state(unsigned port, unsigned device,
 	}
 	/* A core that asks before it polls, this frame: see cb_input_poll */
 	if (!g_polled) cb_input_poll();
+	if (g_deaf) return 0;
 
 	/* Same Buttons: player 2's joypad and sticks are player 1's, the very
 	 * answer port 0 gets below (the map, turbo, the chords' hidden buttons
@@ -1390,12 +1528,17 @@ static int16_t cb_input_state(unsigned port, unsigned device,
 		bool own = index <= RETRO_DEVICE_INDEX_ANALOG_RIGHT && diatom_port_input_axes(axes);
 
 		if (g_stick_on && !stick_dpad_now() && index == RETRO_DEVICE_INDEX_ANALOG_LEFT) {
-			state = (diatom_env_input_state() & ~(g_suppress | g_hook_hide)) | g_hook_give;
+			state = (game_input_state() & ~(g_suppress | g_hook_hide)) | g_hook_give;
 			stick_axes(state, &x, &y);
 		}
 		if (!x && !y && own) {
 			x = axes[index * 2];
 			y = axes[index * 2 + 1];
+		}
+		/* And a USB pad's, where the handheld's is at rest or is none */
+		if (!x && !y && !g_usb2 && index <= RETRO_DEVICE_INDEX_ANALOG_RIGHT) {
+			x = g_usb.axes[index * 2];
+			y = g_usb.axes[index * 2 + 1];
 		}
 		return id == RETRO_DEVICE_ID_ANALOG_X ? x : id == RETRO_DEVICE_ID_ANALOG_Y ? y : 0;
 	}
@@ -1411,11 +1554,26 @@ static int16_t cb_input_state(unsigned port, unsigned device,
 		if (id == RETRO_DEVICE_ID_JOYPAD_MASK) return (int16_t)pad;
 		return id <= 15 && ((pad >> id) & 1u);
 	}
+	/* A USB pad as player 2 (diatom_input_set_usb2): its buttons and sticks
+	 * as they are, no map and no chord, as a guest's */
+	if (port == 1 && g_usb2 && device == RETRO_DEVICE_ANALOG && index <= RETRO_DEVICE_INDEX_ANALOG_RIGHT)
+		return id == RETRO_DEVICE_ID_ANALOG_X ? g_usb.axes[index * 2]
+		     : id == RETRO_DEVICE_ID_ANALOG_Y ? g_usb.axes[index * 2 + 1] : 0;
+	if (port == 1 && g_usb2 && device == RETRO_DEVICE_JOYPAD) {
+		const uint32_t held = usb_p2();
+		uint32_t pad = 0;
+
+		ensure_identity();
+		for (b = 0; b < DIATOM_BTN_COUNT; b++)
+			if ((held & DIATOM_BIT(b)) && identity_map[b] >= 0) pad |= 1u << identity_map[b];
+		if (id == RETRO_DEVICE_ID_JOYPAD_MASK) return (int16_t)pad;
+		return id <= 15 && ((pad >> id) & 1u);
+	}
 	if (port != 0 || device != RETRO_DEVICE_JOYPAD) return 0;
 
 	/* The pad, the left stick's d-pad in it under RUN lstick=dpad: the
 	 * stick moves the game as the d-pad does, through the same map */
-	state = (diatom_env_input_state() & ~(g_suppress | g_hook_hide)) | g_hook_give;
+	state = (game_input_state() & ~(g_suppress | g_hook_hide)) | g_hook_give;
 	/* The d-pad is the stick, and only the stick, unless SELECT says; or
 	 * both, under stick=plain */
 	if (g_stick_on && !stick_dpad_now() && !g_stick_both) state &= ~STICK_DPAD;
@@ -1448,6 +1606,19 @@ static int16_t cb_input_state(unsigned port, unsigned device,
 	return 0;
 }
 
+/* What the core is told, written down for a rewind (rewind.h); and in a frame
+ * a rewind runs again, what it was told then */
+static int16_t cb_input_state(unsigned port, unsigned device,
+                              unsigned index, unsigned id)
+{
+	int16_t v;
+
+	if (rw_replaying()) return rw_replay_input();
+	v = input_answer(port, device, index, id);
+	rw_input(v);
+	return v;
+}
+
 /* Video and audio callbacks live in main.c, which owns the frame buffer and
  * the pacing decision - the frame is consumed after retro_run returns, not
  * from inside the callback. */
@@ -1456,6 +1627,9 @@ extern void diatom_on_audio_batch_store(const int16_t *data, size_t frames);
 
 static void cb_video(const void *data, unsigned w, unsigned h, size_t pitch)
 {
+#ifdef DIATOM_REPLAY
+	diatom_replay_video(data, w, h, pitch, g_policy->pixfmt == DIATOM_PIX_RGB565 ? 2 : 4);
+#endif
 	diatom_on_video(data, w, h, pitch);
 	/* Player 2's copy of the frame (player2.h), after Diatom's own, so the
 	 * Pixel's picture never waits on it. Nothing for a dupe, for a frame the
@@ -1467,12 +1641,18 @@ static void cb_video(const void *data, unsigned w, unsigned h, size_t pitch)
 }
 static size_t cb_audio_batch(const int16_t *data, size_t frames)
 {
+#ifdef DIATOM_REPLAY
+	diatom_replay_audio(data, frames);
+#endif
 	diatom_on_audio_batch_store(data, frames);
 	return frames;
 }
 static void cb_audio_sample(int16_t l, int16_t r)
 {
 	int16_t f[2] = { l, r };
+#ifdef DIATOM_REPLAY
+	diatom_replay_audio(f, 1);
+#endif
 	diatom_on_audio_batch_store(f, 1);
 }
 
@@ -1549,6 +1729,9 @@ void diatom_env_bind(diatom_core *c, diatom_policy *p, diatom_port_caps *caps)
 	 * options from inside that call, and they must land in its own table. */
 	diatom_options_bind(c);
 
+#ifdef DIATOM_REPLAY
+	diatom_replay_start(c->get_memory_data, c->get_memory_size);
+#endif
 	c->set_environment(env_cb);
 	c->set_video_refresh(cb_video);
 	c->set_audio_sample(cb_audio_sample);

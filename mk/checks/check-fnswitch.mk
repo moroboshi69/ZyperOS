@@ -5,4 +5,7 @@ CHECKS += check-fnswitch
 #| in every language, and each step of the switch: the job taken at the first reading on and let
 #| go of at the first reading off, taken at a flip on and let go of at a flip off, a change of job
 #| with the switch on letting go of the old one before the new, and nothing on a reading that
-#| failed
+#| failed; then every light dark at once (src/lightsdark.h), from a press and from the switch: a
+#| press's kept and said again at a start, the switch's over it and gone with it, no press lighting
+#| what the switch holds, a change on the page ending the press's, its file for a gauge that starts
+#| again, and on one light only where its tree says it goes dark (that part skips without SDL2)

@@ -383,7 +383,7 @@ def nose_center(f):
 WEB_POSES = (
     ("zyper.svg", {}),
     ("zyper-shut.svg", {"shut": True}),
-    ("zyper-wrong.svg", {"tilt": -8.0, "tongue": 0.0}),
+    ("zyper-wrong.svg", {"tilt": Z.WRONG_TILT, "tongue": 0.0, "worried": True}),
     ("zyper-land.svg", {"squash": Z.SQUASH}),
 )
 

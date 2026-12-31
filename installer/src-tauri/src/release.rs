@@ -205,6 +205,21 @@ pub fn sums(release: &Release) -> Result<String, String> {
     get(&sums.browser_download_url).and_then(|mut r| r.body_mut().read_to_string()).map_err(unreachable)
 }
 
+/// The release's list of its files for the handheld whose image is
+/// `device`'s (ZyperOS-r36s-update.txt, about 100 KB), checked against the
+/// release's checksums
+pub fn files_list(release: &Release, device: Device) -> Result<String, String> {
+    let name = format!("ZyperOS-{}-update.txt", device.image().id());
+    let asset = release.file(&name).ok_or_else(|| format!("ZyperOS {} has no {name}.", release.version()))?;
+    let want = sum_for(&sums(release)?, &name)
+        .ok_or_else(|| format!("ZyperOS {}'s checksums do not name {name}.", release.version()))?;
+    let text = get(&asset.browser_download_url).and_then(|mut r| r.body_mut().read_to_string()).map_err(unreachable)?;
+    if hex(&Sha256::digest(text.as_bytes())) != want {
+        return Err(format!("{name} did not match its checksum, so it was not used."));
+    }
+    Ok(text)
+}
+
 /// Two versions in order, as the handheld's update program and launcher
 /// order them (src/sysupdate.c, su_version_cmp): three numbers; one with a
 /// suffix before the same without (1.1.1-rc.3 before 1.1.1); two suffixes
@@ -246,8 +261,16 @@ pub fn version_cmp(a: &str, b: &str) -> std::cmp::Ordering {
     }
 }
 
-/// What the screen says when there is no release to download yet
-pub const NO_RELEASE: &str = "ZyperOS has no release to download yet. Choose an image file instead.";
+/// What the screen says when GitHub has no release to download. The page does not ask again after it: it knows it
+/// by "available on GitHub" (findRelease, app.js; a test holds the two together)
+pub const NO_RELEASE: &str =
+    "No ZyperOS release is available on GitHub. Choose an image file, or download the newest installer from zyperos.com.";
+
+/// The same for an installer that reads one release alone, its own (kit_tag), when that one is not there: not out
+/// yet, or taken down
+fn not_there(version: &str) -> String {
+    format!("ZyperOS {version} is not available on GitHub. Choose an image file, or download the newest installer from zyperos.com.")
+}
 
 fn unreachable(e: ureq::Error) -> String {
     match e {
@@ -256,7 +279,7 @@ fn unreachable(e: ureq::Error) -> String {
             "GitHub is asking for a break: too many checks from this network for now. Try again in a while.".into()
         }
         ureq::Error::StatusCode(code) => format!("GitHub answered {code}. Try again in a while."),
-        e => format!("Couldn't reach GitHub, where ZyperOS is downloaded from: {e}"),
+        e => format!("Could not reach GitHub, where ZyperOS is downloaded from: {e}"),
     }
 }
 
@@ -278,10 +301,13 @@ pub fn latest() -> Result<Release, String> {
 fn release_for(api: &str, version: &str) -> Result<Release, String> {
     if let Some(tag) = kit_tag(version) {
         // GitHub answers 404 for a kit not out yet, and for a draft
-        let mut response = get(&format!("{api}/repos/{REPO}/releases/tags/{tag}")).map_err(unreachable)?;
+        let mut response = match get(&format!("{api}/repos/{REPO}/releases/tags/{tag}")) {
+            Err(ureq::Error::StatusCode(404)) => return Err(not_there(version)),
+            r => r.map_err(unreachable)?,
+        };
         let text = response.body_mut().read_to_string().map_err(unreachable)?;
         let kit: Release = serde_json::from_str(&text).map_err(|e| format!("Reading GitHub's answer: {e}"))?;
-        return if kit.draft { Err(NO_RELEASE.to_string()) } else { Ok(kit) };
+        return if kit.draft { Err(not_there(version)) } else { Ok(kit) };
     }
     published(api).map_err(unreachable)?.into_iter().next().ok_or_else(|| NO_RELEASE.to_string())
 }
@@ -355,7 +381,7 @@ pub fn download_against(
     cancelled: &dyn Fn() -> bool,
 ) -> Result<PathBuf, String> {
     let want = sum_for(sums, &asset.name)
-        .ok_or_else(|| format!("ZyperOS {}'s checksums don't name {}.", release.version(), asset.name))?;
+        .ok_or_else(|| format!("ZyperOS {}'s checksums do not name {}.", release.version(), asset.name))?;
 
     std::fs::create_dir_all(dir).map_err(|e| format!("Making {}: {e}", dir.display()))?;
     let path = dir.join(&asset.name);
@@ -384,7 +410,7 @@ pub fn download_against(
             return Err(format!("The download ended early, at {done} of {} bytes. Try again.", asset.size));
         }
         if hex(&hash.finalize()) != want {
-            return Err(format!("{} didn't match its checksum, so it wasn't used. Try again.", asset.name));
+            return Err(format!("{} did not match its checksum, so it was not used. Try again.", asset.name));
         }
         Ok(())
     })();
@@ -435,7 +461,7 @@ pub fn check_local(
     if hex(&hash.finalize()) != want {
         let name = image.file_name().unwrap_or_default().to_string_lossy();
         return Err(format!(
-            "{name} doesn't match its line in the SHA256SUMS beside it, so it wasn't written. \
+            "{name} does not match its line in the SHA256SUMS beside it, so it was not written. \
              The file may be damaged: download it again."
         ));
     }
@@ -598,6 +624,11 @@ mod tests {
     #[test]
     fn no_release_yet_says_so() {
         assert_eq!(unreachable(ureq::Error::StatusCode(404)), NO_RELEASE);
+        // The page asks again for every other failure, and tells them apart by these words
+        let known = "available on GitHub";
+        assert!(NO_RELEASE.contains(known) && not_there("1.1.3-rc.2").contains(known));
+        assert!(include_str!("../../ui/app.js").contains(&format!("!/{known}/.test(state.releaseError)")));
+        assert!(!unreachable(ureq::Error::StatusCode(500)).contains(known));
     }
 
     #[test]
@@ -649,7 +680,7 @@ mod tests {
         check_local(&img, &want, &mut |_| seen += 1, &|| false).unwrap();
         assert!(seen > 0);
         std::fs::write(&img, b"not really an image, changed").unwrap();
-        assert!(check_local(&img, &want, &mut |_| {}, &|| false).unwrap_err().contains("doesn't match"));
+        assert!(check_local(&img, &want, &mut |_| {}, &|| false).unwrap_err().contains("does not match"));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
@@ -738,7 +769,7 @@ mod tests {
         let base = fake_github(image.clone(), format!("{}  ZyperOS-v0.1.0-pixel2.img.xz\n", "0".repeat(64)), 3);
         let r = release_for(&base, "1.0.5").unwrap();
         let e = download(&r, r.asset(dev("pixel2")).unwrap(), &dir, &mut |_| {}, &|| false).unwrap_err();
-        assert!(e.contains("didn't match its checksum"), "{e}");
+        assert!(e.contains("did not match its checksum"), "{e}");
         assert!(!dir.join("ZyperOS-v0.1.0-pixel2.img.xz").exists(), "a bad download is removed");
 
         // No release at all yet, and a repository that isn't there
@@ -764,11 +795,11 @@ mod tests {
         assert_eq!(r.devices(), vec![dev("brick"), dev("brickpro")]);
         let path = download(&r, r.asset(dev("brick")).unwrap(), &dir, &mut |_| {}, &|| false).unwrap();
         assert_eq!(std::fs::read(&path).unwrap(), image);
-        assert_eq!(release_for(&base, "0.2.0-kit.2").unwrap_err(), NO_RELEASE, "a draft");
-        assert_eq!(release_for(&base, "0.2.0-kit.3").unwrap_err(), NO_RELEASE, "not out");
+        assert_eq!(release_for(&base, "0.2.0-kit.2").unwrap_err(), not_there("0.2.0-kit.2"), "a draft");
+        assert_eq!(release_for(&base, "0.2.0-kit.3").unwrap_err(), not_there("0.2.0-kit.3"), "not out");
         // A release candidate's installer, with a test card out that its own
         // candidate isn't: the card is not its release
-        assert_eq!(release_for(&base, "0.2.0-rc.1").unwrap_err(), NO_RELEASE, "a test card is no candidate's");
+        assert_eq!(release_for(&base, "0.2.0-rc.1").unwrap_err(), not_there("0.2.0-rc.1"), "a test card is no candidate's");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

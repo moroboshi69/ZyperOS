@@ -1,0 +1,47 @@
+# The open licenses a pack's manifest may name (`license`), by their SPDX
+# names, one a line: the common ones of those the Open Source Initiative
+# approves. `zyper check` reads this file. A license that is open and not
+# here is added by a pull request that adds its line.
+0BSD
+AFL-3.0
+AGPL-3.0-only
+AGPL-3.0-or-later
+Apache-2.0
+Artistic-2.0
+BlueOak-1.0.0
+BSD-2-Clause
+BSD-2-Clause-Patent
+BSD-3-Clause
+BSL-1.0
+CDDL-1.0
+CECILL-2.1
+ECL-2.0
+EPL-1.0
+EPL-2.0
+EUPL-1.1
+EUPL-1.2
+GPL-2.0-only
+GPL-2.0-or-later
+GPL-3.0-only
+GPL-3.0-or-later
+ISC
+LGPL-2.0-only
+LGPL-2.0-or-later
+LGPL-2.1-only
+LGPL-2.1-or-later
+LGPL-3.0-only
+LGPL-3.0-or-later
+MIT
+MIT-0
+MPL-1.1
+MPL-2.0
+MS-PL
+MS-RL
+MulanPSL-2.0
+NCSA
+OFL-1.1
+OSL-3.0
+PostgreSQL
+Unlicense
+UPL-1.0
+Zlib

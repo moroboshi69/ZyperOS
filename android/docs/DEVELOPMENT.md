@@ -42,7 +42,7 @@ when it is stale, and the desktop's cargo tests hold it to their tables
    the board, the image, the home's systems, and end on the review.
 2. `ZyperViewModel` gets the image: the release's (`Releases`), downloaded
    only when `SHA256SUMS` names it and checked for its size and sum, or the
-   player's file (an `.img.xz` copied into the cache when it is chosen, an
+   player's file (an `.img.xz` copied into the app's own folder when it is chosen, an
    `.img` read where it is), and shows it on the working screen.
 3. `Preparer` checks the image is ZyperOS for the handheld picked, reads the
    closed files its own lists name (Brick's system only) and fetches each one
@@ -58,7 +58,13 @@ when it is stale, and the desktop's cargo tests hold it to their tables
    service refuses a handheld's Flash Drive (`FlashDrive`), checks the card
    for an update (`UpdatePlanner`, `UpdateRegistry`), writes, reads the whole
    card back, and on success hands its claimed reader to `CardHold` instead
-   of letting it go, so Android doesn't take the card back.
+   of letting it go, so Android doesn't take the card back. A reader that drops
+   while the card is written or read back does give it to Android, which mounts
+   it and writes to it: when the job goes on, what was written before is read
+   first, and each piece that isn't the image's any more is written again. A
+   read-back that differs ends the job, and its screen says at which byte, how
+   much of the 16 MB from there differs, and whether that place, read again by
+   itself, is right (then the reader answered a long read wrong).
 
 ## The app's own update
 
@@ -104,8 +110,8 @@ states, as the desktop page's `demo()` does, and saves each one as a PNG:
 ## Translations
 
 The app's own words are `res/values/zyper_strings.xml`, in the firmware's
-ten languages (`values-de`, `-es`, `-fr`, `-it`, `-ja`, `-ko`, `-pt-rBR`,
-`-vi`, `-zh-rCN`), with `res/strings/GLOSSARY.md`'s terms: "write", never "flash".
+eleven languages (`values-de`, `-es`, `-fr`, `-it`, `-ja`, `-ko`, `-pt-rBR`,
+`-ru`, `-vi`, `-zh-rCN`), with `res/strings/GLOSSARY.md`'s terms: "write", never "flash".
 EtchDroid's own screens keep its `strings.xml` in those languages.
 
 ## Releases

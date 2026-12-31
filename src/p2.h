@@ -40,13 +40,20 @@
  * the RetroPad buttons a guest gets (libretro's bit ids, within
  * P2S_PAD_CEILING) and how many play at once, the handheld's own player
  * included. Diatom and p2d take both from SETPLAYER2, and the page builds its
- * pad from the buttons, so a system is added here: one row, and its pad's
- * layout on the page (res/web/play/play.js) if its buttons are not the NES's.
- * The NES's: B SELECT START and the d-pad and A (0x01FD), two players. */
+ * pad from the buttons, so a system is added here: a row for each core of its
+ * shelf in config/systems.cfg (make check-p2 names one left out), and its pad's
+ * layout on the page (res/web/play/pad.js) if its buttons are neither the
+ * NES's nor a Super Nintendo's. `moves` says how its frames go to the page
+ * (src/p2d/codec.h): false for a picture of 256 colors at most that mostly
+ * stands still, the NES's; true for one that scrolls in layers or can hold
+ * more colors, which is every system after it.
+ * The NES's: B SELECT START and the d-pad and A (0x01FD), two players. The
+ * Super Nintendo's: those and Y, X, L and R (0x0FFF), two players. */
 typedef struct {
 	const char *core;
 	unsigned    buttons;
 	int         players;
+	bool        moves;
 } p2_system;
 
 /* ---- Same Buttons --------------------------------------------------------
@@ -77,9 +84,10 @@ bool p2_offered(const char *core, bool device);
 typedef enum { P2_OFF, P2_WAITING, P2_CONNECTED, P2_FAILED } p2_state;
 
 /* Who plays player 2 now, as the in-game menu's Player 2 row and its page
- * say it: nobody, the handheld's own buttons, or a friend's phone (or
- * computer on the cable) while it is on, waiting or connected */
-typedef enum { P2_CHOICE_OFF, P2_CHOICE_SAME, P2_CHOICE_PHONE } p2_choice;
+ * say it: nobody, the handheld's own buttons, a controller plugged into it,
+ * or a friend's phone (or computer on the cable) while it is on, waiting or
+ * connected */
+typedef enum { P2_CHOICE_OFF, P2_CHOICE_SAME, P2_CHOICE_USB, P2_CHOICE_PHONE } p2_choice;
 typedef enum { P2_HOTSPOT, P2_CABLE, P2_NETWORK, P2_NO_LINK } p2_link;
 /* What a notice over the game says: a player joined or left, or Player 2
  * stopped by itself (p2d, the hotspot or the network went away) */
@@ -186,6 +194,13 @@ typedef struct {
 	 * read), and that count taken away for a new PIN, false when it stays */
 	int  (*pin_wrong)(void);
 	bool (*pin_wrong_clear)(void);
+	/* The handheld's Wi-Fi is being turned on, the hotspot's end giving it
+	 * back too (wifi_turn_now, one stat): no network can be joined yet */
+	bool (*net_turning)(void);
+	/* A pad or a keyboard on the handheld's USB port now: 1, 0 for none,
+	 * -1 on a handheld that reads none (plat_usb_pad); NULL where nothing
+	 * asks. A look at the plugs, asked twice a second at most. */
+	int  (*usb_pad)(void);
 	const char *p2d;      /* the binary */
 	const char *root;     /* the folder p2d serves play/ and i18n/ from */
 	/* The handheld's own address on the cable, which p2d binds there: each
@@ -272,6 +287,20 @@ bool p2_same_set(bool on);
  * phone's Player 2 starts (p2_start turns it off before SETPLAYER2) */
 bool p2_same_on(void);
 
+/* The pad on the handheld's USB port as player 2, or player 1 again beside
+ * the handheld's own buttons: SETUSB2, by p2_same_set's rules; Diatom gives
+ * port 1 to the last of the two asked for, so each one on is the other off.
+ * This play only. While it is on, p2_tick says over the game when the pad
+ * is pulled out ("Player 2 left") and when one is plugged in again ("Player
+ * 2 joined"), the phone's own notices; the choice stays. */
+bool p2_usb_set(bool on);
+bool p2_usb_on(void);
+/* The RUN key for a game of the system tagged `tag`, which starts now:
+ * "usbpad=2" where src/outpad.h's OUTPAD_PLAYER is 2 and the game's console
+ * had a second controller, "" for player 1. The page then says it too
+ * (p2_usb_on). OUTPAD_PLAYER is the one place the default is said. */
+const char *p2_usb_run_key(const char *tag);
+
 /* Who plays player 2 now (p2_choice) */
 p2_choice p2_choice_now(void);
 
@@ -281,12 +310,35 @@ p2_choice p2_choice_now(void);
  * or when a phone was started from Off (the notice says it waits, below);
  * the row's words, Player 2 over its new value, for Same Buttons on and for
  * Off; and Same Buttons over Off when the phone took player 2 from it */
-typedef enum { P2_SAY_NOTHING, P2_SAY_ROW, P2_SAY_SAME_OFF } p2_say;
+typedef enum { P2_SAY_NOTHING, P2_SAY_ROW, P2_SAY_SAME_OFF, P2_SAY_USB_OFF } p2_say;
 p2_say p2_said(p2_choice was, p2_choice now);
 /* And the notice under it (11.7's, as a player's join): the phone's Player 2
  * is on and nobody has joined, so a game played on after B never hides
  * that the handheld waits for one (on its own Wi-Fi, with the internet off) */
 bool p2_waiting_said(p2_choice now, p2_state st);
+
+/* ---- a friend can play ---------------------------------------------------
+ *
+ * A game made for two, played alone, says so as it starts: "A friend can
+ * play" over the game, with the key that opens the menu where Player 2 is
+ * *(my pick, 2026-12-26)*. A wrong one is worse than none, so only for a game
+ * known by its own words to have a second player: Fetch, by the name in its
+ * cartridge. At its first two starts on a handheld, as one pop-up is easily
+ * missed, and never again once Player 2 has been opened there. */
+#define P2_HINT_KEY    "p2.hint"         /* db_dev: how often it was said */
+#define P2_HINT_TIMES  2
+#define P2_HINT_AT     0x7FC0            /* the cartridge's name in the file... */
+#define P2_HINT_NAME   21                /* ...and its length */
+
+/* Whether a game's file is worth a look into it: by its system's tag and its
+ * name, so no other game's start reads a byte more */
+bool p2_hint_named(const char *tag, const char *file);
+/* ...and whether its Player 2 page offers the friend's phone: on the core the
+ * game runs on and on this device (p2_offered), or the pop-up would send the
+ * player to a page that cannot do what it said */
+bool p2_hint_for(const char *tag, const char *file, const char *core, bool device);
+/* ...and what the look found: the cartridge's name, P2_HINT_NAME bytes */
+bool p2_hint_is(const char *name);
 
 /* ---- what the row and the page say -------------------------------------- */
 
@@ -303,6 +355,12 @@ bool     p2_joining(void);
 const char *p2_pin(void);
 /* The guests as last read, bit k for player k+2 */
 unsigned p2_guests(void);
+/* Goes up each time player 2 joins: a friend's phone or handheld, also one
+ * back after it was said to have left, or a USB controller taken as player 2
+ * or plugged in while it is. A link back within the grace is no join. Compare
+ * across the page's own input and tick only: a guest already playing never
+ * closes a reopened menu. */
+unsigned p2_joins(void);
 /* How many play at once, the handheld's player too: 2 on the NES; 0 off */
 int      p2_players(void);
 /* The page's address on the link it is on, the same for every player:

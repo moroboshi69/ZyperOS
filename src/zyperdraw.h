@@ -27,6 +27,12 @@ void draw_zyper_scaled(SDL_Renderer *r, float cx, float cy, float h, const zr_po
 /* ...in a tilt and a tongue alone */
 void draw_zyper(SDL_Renderer *r, float cx, float cy, float h,
                 float tilt, float tongue, float dim, Uint8 alpha);
+/* Where draw_zyper draws him in that tilt and tongue: his cells' box in the
+ * panel's own pixels, the cell round him with it, and a cell's pixels, for
+ * a thing that stands beside him on his grid (src/ds/pixel.h's
+ * ds_pixel_stand). False when he has no frame at that size. */
+bool zyper_cells_box(SDL_Renderer *r, float cx, float cy, float h, float tilt, float tongue,
+                     SDL_Rect *box, int *cell);
 /* His shadow, on Beard only, drawn before him */
 void zyper_shadow_draw(SDL_Renderer *r, float cx, float cy, float h,
                        float tilt, float k);
@@ -74,6 +80,9 @@ void battery_eta_keep(void);
 void battery_eta_restore(void);
 /* Has the player been away long enough to power the device off? */
 bool idle_due(app *a);
+/* The same look on the home, whose own time is src/putdown.h's: the heat, an
+ * empty battery (true), and the clock a share left alone goes by */
+bool idle_due_home(app *a);
 /* The update program at work on an update (downloading, checking its files,
  * installing): Auto Off waits for it, as it waits for the charger (main.c) */
 bool up_working(void);

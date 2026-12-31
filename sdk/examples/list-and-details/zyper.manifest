@@ -1,0 +1,18 @@
+zyper-pack 1
+id list-and-details
+name List and Details
+by ZyperOS
+kind tools
+what List example
+line A list, a page for each item, and Details.
+version 1.0.0
+build 1
+api 1
+runtime native
+exec bin/aarch64/list-and-details
+license MIT
+source https://github.com/tarikbc/ZyperOS
+control dpad Moves the cursor
+control a Opens the item
+control b Goes back
+control x Details: tried, favorite

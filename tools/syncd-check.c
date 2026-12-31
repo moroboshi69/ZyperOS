@@ -14,7 +14,9 @@
  *     sent as one change of its config, however many there are;
  *   - a game's save folder decided by its save, never by a cartridge's
  *     clock (.rtc) alone: Sync off, the save in Saves/; Sync on, that save
- *     copied in with its clock; a game with no save, its clock's folder;
+ *     copied in with its clock; a game with no save, its clock's folder; a
+ *     system's folder that can't be looked into, that folder and never an
+ *     older save in Saves/; a save that can't be copied in, the one in Saves/;
  *   - Add a Phone or Computer's list: the devices heard on the Wi-Fi and the
  *     ones asking to connect, by name and the first seven of their ID, not
  *     this one nor one Syncthing has; in the order first found as the list
@@ -53,7 +55,11 @@
  *     the MB free and needed, never Not Synced Yet;
  *   - Sync off: Syncthing told to stop, and gone;
  *   - a Syncthing that ends as it starts: Could Not Start, and not started
- *     again pass after pass.
+ *     again pass after pass;
+ *   - a Syncthing that ended, and another process with its number since
+ *     (kill below stands in for the kernel giving it out): the next game's
+ *     start never stops that process, and Sync off never ends it. The number
+ *     is nobody else's until the engine has seen its Syncthing end.
  *
  *   build-native/syncd-check
  *
@@ -69,6 +75,7 @@
 
 #include <arpa/inet.h>
 #include <dirent.h>
+#include <dlfcn.h>
 #include <netinet/in.h>
 #include <pthread.h>
 #include <signal.h>
@@ -78,6 +85,7 @@
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/time.h>
+#include <sys/types.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -97,8 +105,10 @@ unsigned plat_now_ms(void)
 	return (unsigned)(ts.tv_sec * 1000u + ts.tv_nsec / 1000000u) + clock_skip;
 }
 
-/* As src/platform.c's: the environment and these, the program detached */
-long plat_spawn_detached_pid(char *const argv[], const char *const envkv[], const char *workdir)
+/* As src/platform.c's: the environment and these, the program detached, or
+ * this process's own */
+static long start_with(long (*how)(char *const[], char *const[], const char *), char *const argv[],
+                       const char *const envkv[], const char *workdir)
 {
 	char *env[256];
 	int n = 0, k;
@@ -106,7 +116,42 @@ long plat_spawn_detached_pid(char *const argv[], const char *const envkv[], cons
 	for (k = 0; envkv && envkv[k] && n < 200; k++) env[n++] = (char *)envkv[k];
 	for (k = 0; environ[k] && n < 255; k++) env[n++] = environ[k];
 	env[n] = NULL;
-	return spawn_detached(argv, env, workdir);
+	return how(argv, env, workdir);
+}
+
+long plat_spawn_detached_pid(char *const argv[], const char *const envkv[], const char *workdir)
+{
+	return start_with(spawn_detached, argv, envkv, workdir);
+}
+
+#ifndef SYNCD_CHECK_OLD
+long plat_spawn_own(char *const argv[], const char *const envkv[], const char *workdir)
+{
+	return start_with(spawn_own, argv, envkv, workdir);
+}
+#endif
+
+/* The kernel giving a number out again, which takes a wrap of all of them to
+ * see: every kill() of this program comes here, and one to `taken`, once no
+ * process has that number any more, is for `foreign`, a process of nobody's */
+static long taken, foreign;
+static int foreign_got;          /* the signals it was sent */
+
+static int real_kill(pid_t pid, int sig)
+{
+	static int (*libc_kill)(pid_t, int);
+
+	if (!libc_kill) *(void **)&libc_kill = dlsym(RTLD_NEXT, "kill");
+	return libc_kill(pid, sig);
+}
+
+int kill(pid_t pid, int sig)
+{
+	if (taken && pid == (pid_t)taken && real_kill(pid, 0) != 0) {
+		if (sig) foreign_got++;
+		return real_kill((pid_t)foreign, sig);
+	}
+	return real_kill(pid, sig);
 }
 
 bool wifi_remember(const char *ssid, const char *key_mgmt, const char *psk)
@@ -150,12 +195,35 @@ static char state_of(long pid)
 	char cmd[64], out[16] = "";
 	FILE *f;
 
-	if (pid <= 0 || kill((pid_t)pid, 0)) return '?';
+	if (pid <= 0 || real_kill((pid_t)pid, 0)) return '?';
 	snprintf(cmd, sizeof cmd, "ps -o stat= -p %ld", pid);
 	if (!(f = popen(cmd, "r"))) return '?';
 	if (!fgets(out, sizeof out, f)) out[0] = '?';
 	pclose(f);
 	return out[0];
+}
+
+/* Its state once it is `want`, or what it still is after a second. A signal is
+ * only sent when kill() returns; the process stops as it next gets a CPU */
+static char state_comes(long pid, char want)
+{
+	unsigned t0 = plat_now_ms();
+	char is;
+
+	while ((is = state_of(pid)) != want && plat_now_ms() - t0 < 1000) usleep(1000);
+	return is;
+}
+
+/* Syncthing ended as the kernel ends it when memory is short, and nothing
+ * else: its number alone could be another process's */
+static void engine_end(void)
+{
+#ifndef SYNCD_CHECK_OLD
+	syncd_engine_signal(SIGKILL);
+#else
+	if (syncd_engine_pid() > 0) kill((pid_t)syncd_engine_pid(), SIGKILL);
+#endif
+	usleep(200000);
 }
 
 /* Linux: its CPU time so far, in clock ticks; -1 elsewhere */
@@ -461,6 +529,31 @@ static int found_wait(const syncd_facts *f, syncd_found *out, int n)
 #define AWAY  "ZM4SRVR-7PQ2LNA-KD5WXHC-3MJTRVE-BQ2ZFYU-4NCXGAP-W2HKDLT-ERS6QMB"
 #endif
 
+#ifndef SYNCD_CHECK_OLD
+/* The Dreamcast memory cards in `dir` made with `by`, each byte looked at */
+static int cards_whole(const char *dir, int by)
+{
+	char p[1200];
+	DIR *d = opendir(dir);
+	struct dirent *e;
+	int n = 0;
+
+	while (d && (e = readdir(d))) {
+		FILE *f;
+		int k = 0, c;
+
+		if (strncmp(e->d_name, "vmu_save_A1", 11)) continue;
+		snprintf(p, sizeof p, "%s/%s", dir, e->d_name);
+		if (!(f = fopen(p, "rb"))) continue;
+		while ((c = fgetc(f)) != EOF && c == ((k * by) & 0xFF)) k++;
+		n += c == EOF && k == 131072;
+		fclose(f);
+	}
+	if (d) closedir(d);
+	return n;
+}
+#endif
+
 int main(int argc, char **argv)
 {
 	char card[300], shared[300], user[300], dev[400], lib[400], port[16], fake[4096], saveenv[16];
@@ -469,6 +562,9 @@ int main(int argc, char **argv)
 	long pid, t;
 	int i;
 
+	/* Start in the half of the tick range where zero is in the future.
+	 * The first pass must ask Syncthing on either side of the sign bit. */
+	clock_skip = 0x80000000u - plat_now_ms();
 	snprintf(scratch, sizeof scratch, "/tmp/zyperos-syncd-check-XXXXXX");
 	if (!mkdtemp(scratch)) return 2;
 	snprintf(card, sizeof card, "%s/card", scratch);
@@ -508,7 +604,9 @@ int main(int argc, char **argv)
 		          * another firmware.bin, a good scph5501.bin */
 		         " \"bios_global\": {\"bios9.bin\": {\"size\": 4096, \"blocksHash\":"
 		         " \"OjnmNwRXxB8b6IpJ9i4ZgBp1cObBdlBGydPSHGm1dP0=\"}, \"firmware.bin\": {\"size\": 262144,"
-		         " \"blocksHash\": \"another\"}, \"scph5501.bin\": {\"size\": 524288, \"blocksHash\": \"x\"}}}",
+		         " \"blocksHash\": \"another\"}, \"scph5501.bin\": {\"size\": 524288, \"blocksHash\": \"x\"},"
+		         /* and its Dreamcast's memory card */
+		         " \"dc/vmu_save_A1.bin\": {\"size\": 131072, \"blocksHash\": \"another card\"}}}",
 		         shared);
 		world(w);
 	}
@@ -553,6 +651,31 @@ int main(int argc, char **argv)
 		syncd_save_dir("Game Boy Color", "Pokemon Gold", sd, sizeof sd);
 		snprintf(want, sizeof want, "%s/Saves/Game Boy Color", card);
 		CHECK(!strcmp(sd, want), "a game with no save anywhere: its clock's folder, got %s", sd);
+		/* A save in the system's folder that has not got its name:
+		 * it is there all the same, the older one in Saves/ not the game's */
+		snprintf(p, sizeof p, "%s/Saves/Game Boy Color/Cut Game.srm.tmp", card);
+		put(p, "the newest", 60);
+		snprintf(p, sizeof p, "%s/Saves/Cut Game.srm", card);
+		put(p, "an old one", 600);
+		syncd_save_dir("Game Boy Color", "Cut Game", sd, sizeof sd);
+		CHECK(!strcmp(sd, want), "Sync off, a save with its name still to come in the system's folder: that folder, got %s", sd);
+		/* but a part of one, a first save not written whole, is not the game's save */
+		snprintf(p, sizeof p, "%s/Saves/Game Boy Color/Part Game.srm.tmp", card);
+		put(p, "half", 60);
+		snprintf(p, sizeof p, "%s/Saves/Part Game.srm", card);
+		put(p, "the save, whole", 600);
+		syncd_save_dir("Game Boy Color", "Part Game", sd, sizeof sd);
+		snprintf(want, sizeof want, "%s/Saves", card);
+		CHECK(!strcmp(sd, want), "Sync off, a part in the system's folder, shorter than the save in Saves/: the save's folder, got %s", sd);
+		/* A folder nothing can be looked up in (a link to itself here, a
+		 * damaged one on a card): the game's save may be in it */
+		snprintf(want, sizeof want, "%s/Saves/Game Gear", card);
+		CHECK(!symlink("Game Gear", want), "a folder that can't be looked into");
+		snprintf(p, sizeof p, "%s/Saves/Far Game.srm", card);
+		put(p, "an old one", 600);
+		syncd_save_dir("Game Gear", "Far Game", sd, sizeof sd);
+		CHECK(!strcmp(sd, want), "Sync off, a system's folder that can't be looked into: that folder, not the older save's, got %s", sd);
+		unlink(want);
 	}
 #endif
 
@@ -571,6 +694,15 @@ int main(int argc, char **argv)
 		mkdir(p, 0755);
 		snprintf(p, sizeof p, "%s/Saves/Moss Knight.srm", card);
 		if ((o = fopen(p, "w"))) { fputs("the save", o); fclose(o); }
+		/* one whose newer save is in the system's folder, its name to come */
+		snprintf(p, sizeof p, "%s/Roms/Game Boy Advance/Cut Knight.gba", card);
+		if ((o = fopen(p, "w"))) fclose(o);
+		snprintf(p, sizeof p, "%s/Saves/Cut Knight.srm", card);
+		if ((o = fopen(p, "w"))) { fputs("an old one", o); fclose(o); }
+		snprintf(p, sizeof p, "%s/Saves/Game Boy Advance", card);
+		mkdir(p, 0755);
+		snprintf(p, sizeof p, "%s/Saves/Game Boy Advance/Cut Knight.srm.tmp", card);
+		if ((o = fopen(p, "w"))) { fputs("the newest", o); fclose(o); }
 		/* and a game kept in a folder of the Roms folder */
 		snprintf(p, sizeof p, "%s/Roms/Game Boy Advance/Hacks", card);
 		mkdir(p, 0755);
@@ -597,6 +729,14 @@ int main(int argc, char **argv)
 		if ((o = fopen(p, "wb"))) { for (k = 0; k < 16384; k++) fputc(k & 0xFF, o); fclose(o); }
 		snprintf(p, sizeof p, "%s/Bios/scph5501.bin", card);
 		if ((o = fopen(p, "wb"))) fclose(o);
+		/* This one's Dreamcast memory card, other games on it than on the
+		 * one shared, and a conflict copy of a third */
+		snprintf(p, sizeof p, "%s/Bios/dc", card);
+		mkdir(p, 0755);
+		snprintf(p, sizeof p, "%s/Bios/dc/vmu_save_A1.bin", card);
+		if ((o = fopen(p, "wb"))) { for (k = 0; k < 131072; k++) fputc((k * 7) & 0xFF, o); fclose(o); }
+		snprintf(p, sizeof p, "%s/Bios/dc/vmu_save_A1.sync-conflict-20261212-185630-C4QU6PM.bin", card);
+		if ((o = fopen(p, "wb"))) { for (k = 0; k < 131072; k++) fputc((k * 11) & 0xFF, o); fclose(o); }
 	}
 #endif
 	TIMED("Sync turned on", syncd_set_on(true));
@@ -646,6 +786,32 @@ int main(int argc, char **argv)
 		CHECK(holds(p, "its clock"), "its clock with it, over the one alone");
 		snprintf(p, sizeof p, "%s/Saves/Pokemon Gold.srm", card);
 		CHECK(holds(p, "the save put in"), "and the one in Saves/ left as it was");
+		/* the save whose name is still to come: nothing over its name */
+		syncd_save_dir("Game Boy Color", "Cut Game", sd, sizeof sd);
+		snprintf(p, sizeof p, "%s/Saves/Game Boy Color/Cut Game.srm", card);
+		CHECK(!strcmp(sd, want) && access(p, F_OK), "Sync on, the same: that folder, and the old one not copied there");
+		syncd_save_dir("Game Boy Color", "Part Game", sd, sizeof sd);
+		snprintf(p, sizeof p, "%s/Saves/Game Boy Color/Part Game.srm", card);
+		CHECK(!strcmp(sd, want) && holds(p, "the save, whole"), "Sync on, a part there: the save in Saves/ copied in");
+		/* and in Saves/, it is what is copied in */
+		snprintf(p, sizeof p, "%s/Saves/Cut Two.srm.tmp", card);
+		put(p, "the only one", 60);
+		syncd_save_dir("Game Boy Color", "Cut Two", sd, sizeof sd);
+		snprintf(p, sizeof p, "%s/Saves/Game Boy Color/Cut Two.srm.tmp", card);
+		CHECK(!strcmp(sd, want) && holds(p, "the only one"), "in Saves/ with its name still to come: copied in as it is");
+		snprintf(p, sizeof p, "%s/Saves/Game Boy Advance/Cut Knight.srm", card);
+		CHECK(access(p, F_OK), "nor as Sync starts");
+		snprintf(want, sizeof want, "%s/Saves/Game Gear", card);
+		CHECK(!symlink("Game Gear", want), "a folder that can't be looked into");
+		syncd_save_dir("Game Gear", "Far Game", sd, sizeof sd);
+		CHECK(!strcmp(sd, want), "Sync on, the same: that folder, got %s", sd);
+		unlink(want);
+		/* and one a save can't be copied into (a file has its name) */
+		put(want, "no folder", 60);
+		syncd_save_dir("Game Gear", "Far Game", sd, sizeof sd);
+		snprintf(p, sizeof p, "%s/Saves", card);
+		CHECK(!strcmp(sd, p), "Sync on, a save that can't be copied in: the game goes on from the one in Saves/, got %s", sd);
+		unlink(want);
 	}
 #endif
 	for (i = 0; i < 100 && !log_count("PUT /rest/config/folders", "zyperos-states"); i++) pass(&f, 50);
@@ -657,6 +823,34 @@ int main(int argc, char **argv)
 	      log_count("PUT /rest/config/folders", NULL));
 	CHECK(!log_count("PUT /rest/config/folders", "P56IOI7-MZJNU2Y"), "no folder shared with the device nobody confirmed");
 #ifndef SYNCD_CHECK_OLD
+	/* A folder shared by a version before had fewer ignore lines, and its
+	 * config is not sent again: the lines are, for it alone */
+	{
+		static const char GBA[] = "POST /rest/db/ignores?folder=zyperos-saves-game-boy-advance";
+		char p[700];
+		FILE *o;
+		int puts = log_count("PUT /rest/config/folders", NULL), all = log_count("POST /rest/db/ignores", NULL),
+		    one = log_count(GBA, NULL);
+
+		snprintf(p, sizeof p, "%s/Saves/Game Boy Advance/.stignore", card);
+		CHECK(one == 1 && has_text(p, "*.srm.unread*\n"), "a system's saves sent with their ignore lines");
+		if ((o = fopen(p, "w"))) {
+			fputs("*.zyperos-new\nmy own.txt\n", o);
+			fclose(o);
+		}
+		syncd_set_group(SG_STATES, true);
+		/* asked first, on the card a moment after: the file is waited for */
+		for (i = 0; i < 100 && (log_count(GBA, NULL) == one || !has_text(p, "*.srm.tmp\n")); i++) pass(&f, 50);
+		CHECK(has_text(p, "*.zyperos-new\n") && has_text(p, "*.srm.unread*\n") && has_text(p, "*.srm.tmp\n"), "the lines it had not are there");
+		CHECK(has_text(p, "my own.txt\n"), "what its owner wrote in it stays");
+		syncd_set_group(SG_STATES, true);
+		pass(&f, 600);
+		CHECK(log_count(GBA, NULL) == one + 1 && log_count("POST /rest/db/ignores", NULL) == all + 1 &&
+		      log_count("PUT /rest/config/folders", NULL) == puts,
+		      "sent once, for that folder alone, no config changed: %d, %d and %d",
+		      log_count(GBA, NULL) - one, log_count("POST /rest/db/ignores", NULL) - all,
+		      log_count("PUT /rest/config/folders", NULL) - puts);
+	}
 	/* The BIOS group (src/syncbios.h): Bios/ shared with no delete taken,
 	 * scanned when Sync asks; every file of it held from Syncthing's first
 	 * scan, then decided once the other device's list is in */
@@ -682,6 +876,10 @@ int main(int argc, char **argv)
 		snprintf(p, sizeof p, "%s/Bios/.stversions", card);
 		CHECK(conflicts_in(p) == 0 && dir_has(p, "firmware~") && dir_has(p, "scph5501~"),
 		      "both in the older copies, no conflict copy");
+		snprintf(p, sizeof p, "%s/Bios/.stversions/dc", card);
+		CHECK(cards_whole(p, 7) == 1 && cards_whole(p, 11) == 1,
+		      "this one's Dreamcast memory card in the older copies, whole to the byte, and the conflict copy: %d and %d",
+		      cards_whole(p, 7), cards_whole(p, 11));
 		snprintf(p, sizeof p, "%s/Bios/.stignore", card);
 		CHECK(!has_text(p, "/bios9.bin") && !has_text(p, "/bios7.bin") && !has_text(p, "held"),
 		      "nothing held any more");
@@ -1082,7 +1280,11 @@ int main(int argc, char **argv)
 
 	/* A game */
 	syncd_game_begin();
-	CHECK(state_of(pid) == 'T', "a game starts: the process stopped, got %c", state_of(pid));
+	{
+		char is = state_comes(pid, 'T');
+
+		CHECK(is == 'T', "a game starts: the process stopped, got %c", is);
+	}
 	t = ticks_of(pid);
 	pass(&f, 1500);
 	CHECK(state_of(pid) == 'T', "and stopped at every pass of the game");
@@ -1139,9 +1341,20 @@ int main(int argc, char **argv)
 
 	/* One that ends by itself while it runs is not started again at every
 	 * pass: at the next edge (here, a game's end) */
-	kill((pid_t)pid, SIGKILL);
-	usleep(200000);
+	engine_end();
+#ifndef SYNCD_CHECK_OLD
+	{
+		/* Sync's thread sees the end too, as the answer it waits for breaks
+		 * off, and may be first */
+		char c = state_of(pid);
+
+		CHECK(c == 'Z' || (c == '?' && !syncd_engine_pid()), "its number stays its own until its end is seen, got %c", c);
+	}
+#endif
 	pass(&f, 300);
+#ifndef SYNCD_CHECK_OLD
+	CHECK(state_of(pid) == '?', "and no zombie after that, got %c", state_of(pid));
+#endif
 	CHECK(!syncd_engine_pid(), "ended by itself: not started again pass after pass");
 	syncd_game_begin();
 	syncd_game_end("Game Boy Advance");
@@ -1149,12 +1362,47 @@ int main(int argc, char **argv)
 	pid = syncd_engine_pid();
 	CHECK(pid > 0 && state_of(pid) != 'T', "started again as the next game ended");
 
-	/* Off: told to stop, waited for by Sync's thread */
+	/* Ended while a game runs, and its number another process's by the time
+	 * the game ends: that one is neither stopped by the next game nor taken
+	 * for Syncthing, which is started again */
+	if ((foreign = fork()) == 0) {
+		execl("/bin/sleep", "sleep", "600", (char *)NULL);
+		_exit(127);
+	}
+	CHECK(foreign > 0 && state_of(foreign) != '?', "a process of nobody's runs");
+	syncd_game_begin();
+	engine_end();
+	taken = pid;
+	syncd_game_end("Game Boy Advance");
+	for (i = 0; i < 200 && !syncd_ready(); i++) pass(&f, 50);
+	syncd_game_begin();
+	CHECK(state_of(foreign) != 'T' && !foreign_got, "a game starts: another process with the ended Syncthing's number "
+	      "is not stopped, got %c after %d signals", state_of(foreign), foreign_got);
+	syncd_game_end("Game Boy Advance");
+	pass(&f, 100);
+	CHECK(syncd_engine_pid() > 0 && syncd_engine_pid() != pid, "and Syncthing was started again");
+	pid = syncd_engine_pid();
+	if (state_of(foreign) == 'T') real_kill((pid_t)foreign, SIGCONT);
+
+	/* Off: told to stop, waited for by Sync's thread; its number another
+	 * process's as soon as it is free */
+	taken = pid;
+	foreign_got = 0;
 	TIMED("Sync turned off", syncd_set_on(false));
 	for (i = 0; i < 100 && syncd_engine_pid(); i++) pass(&f, 50);
 	CHECK(!syncd_engine_pid() && state_of(pid) == '?' && log_has("POST /rest/system/shutdown"),
 	      "Sync off: told to stop, and gone");
-	if (state_of(pid) != '?') kill((pid_t)pid, SIGKILL);
+	{
+		bool runs = !spawn_ended(foreign, NULL);
+
+		CHECK(runs && !foreign_got, "Sync off: another process with that number goes on, %d signals sent to it",
+		      foreign_got);
+		taken = 0;
+		if (runs) {
+			real_kill((pid_t)foreign, SIGKILL);
+			while (!spawn_ended(foreign, NULL)) usleep(10000);
+		}
+	}
 
 #ifndef SYNCD_CHECK_OLD
 	/* A Syncthing that ends as it starts */
@@ -1193,7 +1441,7 @@ int main(int argc, char **argv)
 		const char *base = "Mario Kart DS (USA) (En,Fr,De,Es,It).zip", *stem = "Mario Kart DS (USA) (En,Fr,De,Es,It)";
 		const char *file = "Mario Kart DS (USA) (En,Fr,De,Es,It).zip";
 		long long now = (long long)time(NULL);
-		syncd_conflict two[2];
+		syncd_conflict two[2], none[2];
 		FILE *lf;
 
 		snprintf(sd, sizeof sd, "%s/Saves/Nintendo DS", card);
@@ -1249,6 +1497,12 @@ int main(int argc, char **argv)
 		snprintf(p, sizeof p, "%s/%s.auto.state", td, base);
 		snprintf(q, sizeof q, "%s/%s.srm", sd, stem);
 		CHECK(begins(p, "R36S race") && holds(q, "R36S save"), "Continue loads the race, with its own save");
+		CHECK(syncd_conflict_starts("Nintendo DS", stem, base, 2, &two[0]), "the game starts from the one picked");
+		CHECK(!syncd_conflict_starts("Nintendo DS", stem, base, 2, &two[1]) &&
+		      !syncd_conflict_starts("Nintendo DS", stem, base, 2, NULL) &&
+		      !syncd_conflict_starts("Nintendo DS", stem, base, -1, NULL) &&
+		      syncd_conflict_starts("Nintendo DS", stem, base, 0, NULL),
+		      "from no other one, with no pick made and nothing known not at all, and with no question as always");
 		CHECK(!conflicts_in(sd) && !conflicts_in(td), "no conflict copy left in the shared folders");
 		CHECK(dir_holds(vd, "Pixel menu") && dir_holds(vd, "R36S old race"),
 		      "every other state in the states' folder's older copies, at its root (.zyperos/.stversions)");
@@ -1286,6 +1540,10 @@ int main(int argc, char **argv)
 		snprintf(q, sizeof q, "%s/%s.srm", sd, stem);
 		CHECK(holds(q, "R36S save only") && access(p, F_OK) != 0 && dir_holds(vd, "Pixel menu 2"),
 		      "its save in place and no state left to go over it: the game starts from that save");
+		CHECK(syncd_conflict_starts("Nintendo DS", stem, base, 2, &two[1]), "and may");
+		put_state(p, "comes", 1, q);
+		CHECK(!syncd_conflict_starts("Nintendo DS", stem, base, 2, &two[1]), "not with a state that came since");
+		unlink(p);
 
 		/* Nobody's session at that time: said plainly, never a name */
 		snprintf(q, sizeof q, "%s/%s.sync-conflict-20261217-032000-3TAAKFN.srm", sd, stem);
@@ -1342,6 +1600,304 @@ int main(int argc, char **argv)
 		CHECK(!syncd_conflict_pick("Nintendo DS", "Race", "Race.zip", &two[1]), "its copy gone: the pick says so");
 		snprintf(p, sizeof p, "%s/Race.zip.auto.state", td);
 		CHECK(begins(p, "there"), "and the state here is where it was, not moved to the older copies");
+		CHECK(!syncd_conflict_starts("Nintendo DS", "Race", "Race.zip", 2, &two[1]), "no start from it");
+		/* The other one is the game's already: until a save takes its place,
+		 * before the pick or after it */
+		CHECK(syncd_conflict_starts("Nintendo DS", "Race", "Race.zip", 2, &two[0]), "the one in use: a start");
+		snprintf(q, sizeof q, "%s/Race.srm", sd);
+		put(q, "comes", 5);
+		CHECK(!syncd_conflict_starts("Nintendo DS", "Race", "Race.zip", 2, &two[0]), "another save under its name: none");
+		/* The first use of Sync: the save is in Saves/ still, and the auto
+		 * states of two handhelds met. The start copies the save into its
+		 * system's folder, and that is no other save than the one picked.
+		 * With Sync on, as only then it copies: a Syncthing that ends as it
+		 * starts, since this is of the card's files alone */
+		{
+			int found, k;
+
+			setenv("ZYPEROS_SYNC_FAKE_FAIL", "1", 1);
+			syncd_set_on(true);
+			snprintf(q, sizeof q, "%s/Saves/Flat.srm", card);
+			put(q, "flat", 700);
+			snprintf(p, sizeof p, "%s/Flat.zip.auto.state", td);
+			put_state(p, "flat's", 690, q);
+			snprintf(p, sizeof p, "%s/Flat.zip.auto.sync-conflict-20261213-080001-3TAAKFN.state", td);
+			put_state(p, "far", 300, q);
+			found = syncd_conflict_find("Nintendo DS", "Flat", "Flat.zip", "NDS", "Flat.zip", none);
+			k = found > 0 && !strcmp(none[1].state, "Flat.zip.auto.state");
+			CHECK(found > 0 && syncd_conflict_pick("Nintendo DS", "Flat", "Flat.zip", &none[k]), "two states and a save in Saves/: picked");
+			syncd_save_dir("Nintendo DS", "Flat", key, sizeof key);
+			snprintf(q, sizeof q, "%s/Flat.srm", sd);
+			CHECK(!strcmp(key, sd) && holds(q, "flat"), "the start reads it in its system's folder: %s", key);
+			CHECK(syncd_conflict_starts("Nintendo DS", "Flat", "Flat.zip", found, &none[k]), "and starts at once");
+			syncd_set_on(false);
+			for (i = 0; i < 100 && syncd_engine_pid(); i++) pass(&f, 50);
+			CHECK(!syncd_engine_pid(), "Sync off again");
+			unsetenv("ZYPEROS_SYNC_FAKE_FAIL");
+		}
+		/* A conflict copy that can't be read (a link here, which is not
+		 * followed): the other one starts the game, the copy stays under its
+		 * name, and the question does not come back. Picked itself: no start,
+		 * and both stay */
+		{
+			struct stat st;
+			int k;
+
+			snprintf(p, sizeof p, "%s/Unread.srm", sd);
+			put(p, "can be read", 300);
+			snprintf(key, sizeof key, "%s/far-away.bin", card);
+			put(key, "can't be read", 200);
+			snprintf(q, sizeof q, "%s/Unread.sync-conflict-20261213-080001-3TAAKFN.srm", sd);
+			CHECK(!symlink(key, q), "a copy that can't be read");
+			CHECK(syncd_conflict_find("Nintendo DS", "Unread", "Unread.zip", "NDS", "Unread.zip", none) == 2, "asked");
+			k = strstr(none[1].save, "sync-conflict") != NULL;
+			CHECK(!syncd_conflict_pick("Nintendo DS", "Unread", "Unread.zip", &none[k]), "the copy picked: not made");
+			CHECK(holds(p, "can be read") && !lstat(q, &st), "both as they were");
+			CHECK(syncd_conflict_find("Nintendo DS", "Unread", "Unread.zip", "NDS", "Unread.zip", none) == 2, "asked again");
+			k = strstr(none[1].save, "sync-conflict") != NULL;
+			CHECK(syncd_conflict_pick("Nintendo DS", "Unread", "Unread.zip", &none[!k]) &&
+			      syncd_conflict_starts("Nintendo DS", "Unread", "Unread.zip", 2, &none[!k]), "the other one picked: it starts");
+			CHECK(holds(p, "can be read") && !lstat(q, &st), "the copy stays under its name");
+			CHECK(!syncd_conflict_find("Nintendo DS", "Unread", "Unread.zip", "NDS", "Unread.zip", none), "and is not asked about again");
+			unlink(q);
+			put(q, "another one", 100);
+			CHECK(syncd_conflict_find("Nintendo DS", "Unread", "Unread.zip", "NDS", "Unread.zip", none) == 2, "another copy is");
+			unlink(q);
+		}
+		/* Neither can be read: no answer starts the game, so after one that
+		 * failed it starts as it would with no copy, and both stay */
+		{
+			struct stat st;
+			int k;
+
+			snprintf(p, sizeof p, "%s/Neither.srm", sd);
+			snprintf(key, sizeof key, "%s/far-in-use.bin", card);
+			put(key, "in use", 300);
+			CHECK(!symlink(key, p), "a save in use that can't be read");
+			snprintf(q, sizeof q, "%s/Neither.sync-conflict-20261213-090001-3TAAKFN.srm", sd);
+			snprintf(key, sizeof key, "%s/far-copy.bin", card);
+			put(key, "the copy", 200);
+			CHECK(!symlink(key, q), "and its copy");
+			for (k = 0; k < 2; k++) {
+				CHECK(syncd_conflict_find("Nintendo DS", "Neither", "Neither.zip", "NDS", "Neither.zip", none) == 2, "asked");
+				CHECK(!syncd_conflict_pick("Nintendo DS", "Neither", "Neither.zip", &none[k]), "answer %d: not made", k);
+				CHECK(!syncd_conflict_find("Nintendo DS", "Neither", "Neither.zip", "NDS", "Neither.zip", none),
+				      "answer %d: the next start asks nothing", k);
+				CHECK(!lstat(p, &st) && !lstat(q, &st), "answer %d: both are there", k);
+				/* Another copy, for the other answer */
+				put(key, "another copy", 100);
+			}
+			unlink(p);
+			unlink(q);
+		}
+		/* A save there only as a conflict copy, nothing under the game's own
+		 * name: a device deleted it as another one changed it. It is the
+		 * game's before the start, with its state (k & 1), also where the
+		 * state is there under its own name (k & 2) and after an end between
+		 * the save and the state (k == 4). What the player deleted, with no
+		 * copy left, stays deleted */
+		{
+			char state[1300], own[1300], copy[1300];
+			struct stat st;
+			int k, found;
+
+			snprintf(own, sizeof own, "%s/Lone.srm", sd);
+			snprintf(copy, sizeof copy, "%s/Lone.sync-conflict-20261225-120000-MFZWI3D.srm", sd);
+			snprintf(state, sizeof state, "%s/Lone.zip.auto.state", td);
+			for (k = 0; k < 5; k++) {
+				const bool with = k & 1 || k == 4;
+
+				put(k == 4 ? own : copy, "played there", 300);
+				snprintf(p, sizeof p, "%s/Lone.zip.auto.sync-conflict-20261225-120001-MFZWI3D.state", td);
+				if (with) put_state(p, "left there", 290, k == 4 ? own : copy);
+				if (k == 2) put_state(state, "left there", 290, copy);
+				if (k == 3) {
+					unlink(p);
+					put_state(state, "left there", 290, copy);
+				}
+				memset(none, 0, sizeof none);
+				found = syncd_conflict_find("Nintendo DS", "Lone", "Lone.zip", "NDS", "Lone.zip", none);
+				CHECK(found == 1, "only a copy is there (%d): %d", k, found);
+				if (found == 1) {
+					CHECK(!syncd_conflict_starts("Nintendo DS", "Lone", "Lone.zip", 1, NULL), "no start without it (%d)", k);
+					CHECK(syncd_conflict_pick("Nintendo DS", "Lone", "Lone.zip", &none[0]) &&
+					      syncd_conflict_starts("Nintendo DS", "Lone", "Lone.zip", 1, &none[0]), "it is the game's (%d)", k);
+				}
+				CHECK(holds(own, "played there") && lstat(copy, &st), "the save, whole and once (%d)", k);
+				CHECK(k ? begins(state, "left there") : access(state, F_OK) != 0, "its state with it, or none (%d)", k);
+				CHECK(!syncd_conflict_find("Nintendo DS", "Lone", "Lone.zip", "NDS", "Lone.zip", none), "and that is all (%d)", k);
+				unlink(own);
+				unlink(copy);
+				unlink(state);
+				unlink(p);
+				CHECK(!syncd_conflict_find("Nintendo DS", "Lone", "Lone.zip", "NDS", "Lone.zip", none), "deleted, no copy: a delete (%d)", k);
+			}
+			/* One that can't be read closes no game, and stays */
+			snprintf(key, sizeof key, "%s/far-lone.bin", card);
+			put(key, "can't be read", 200);
+			CHECK(!symlink(key, copy), "a copy that can't be read");
+			for (k = 0; k < 2; k++) {
+				found = syncd_conflict_find("Nintendo DS", "Lone", "Lone.zip", "NDS", "Lone.zip", none);
+				CHECK(!found && !lstat(copy, &st), "a start, and it stays: %d", found);
+			}
+			unlink(copy);
+			/* Nor does a state that can't be read keep the save back */
+			put(copy, "played there", 300);
+			put_state(key, "left there", 290, copy);
+			CHECK(!symlink(key, p), "a state that can't be read");
+			found = syncd_conflict_find("Nintendo DS", "Lone", "Lone.zip", "NDS", "Lone.zip", none);
+			if (found == 2) found = strcmp(none[0].save, "") && !none[0].state[0] ? 1 : 2;
+			CHECK(found == 1 && syncd_conflict_pick("Nintendo DS", "Lone", "Lone.zip", &none[0]) && holds(own, "played there") &&
+			      !lstat(p, &st), "the save goes alone, the state stays: %d", found);
+			unlink(own);
+			unlink(p);
+			/* A save Diatom wrote whole that has not got its name is the
+			 * game's: its start takes it, and the copy is not put over it */
+			snprintf(p, sizeof p, "%s.tmp", own);
+			put(p, "newer", 100);
+			put(copy, "played there", 300);
+			CHECK(!syncd_conflict_find("Nintendo DS", "Lone", "Lone.zip", "NDS", "Lone.zip", none) && holds(p, "newer") &&
+			      access(own, F_OK) != 0 && holds(copy, "played there"), "a save with no name yet goes before the only copy");
+			unlink(p);
+			/* A copy beside a save in use is the question it was, never taken */
+			put(own, "in use", 100);
+			put(copy, "played there", 300);
+			CHECK(syncd_conflict_find("Nintendo DS", "Lone", "Lone.zip", "NDS", "Lone.zip", none) != 1 && holds(own, "in use"),
+			      "a save in use is not replaced unasked");
+			unlink(own);
+			unlink(copy);
+		}
+		/* Two versions by one handheld, with none by another: asked as well,
+		 * the newer first, whichever of the two has the game's name; and
+		 * once, as the one not picked is one of the older copies then.
+		 * Copies that are the same bytes at another time are no question */
+		{
+			static const struct { const char *file, *copy; long file_ago, copy_ago; bool ask; const char *what; } c[] = {
+				{ "solo, before", "solo, after", 400, 100, true, "the copy newer than the save in use" },
+				{ "solo, last", "solo, first", 100, 400, true, "the save in use newer than the copy" },
+				{ "solo, one", "solo, one", 100, 400, false, "the same bytes, an older copy" },
+				{ "solo, one", "solo, one", 400, 100, false, "the same bytes, a newer copy" },
+			};
+			syncconfl_file old[SYNCCONFL_MAX];
+			syncd_conflict pair[2] = { 0 };
+			size_t i;
+			int found, k, v, kept;
+
+			snprintf(key, sizeof key, "sess.%lld.95.NDS\tSolo.zip", now - 450);
+			db_set_str(db_lib(), key, "400\tquit");
+			for (i = 0; i < sizeof c / sizeof c[0]; i++) {
+				snprintf(p, sizeof p, "%s/Solo.srm", sd);
+				put(p, c[i].file, c[i].file_ago);
+				snprintf(q, sizeof q, "%s/Solo.sync-conflict-20261218-080001-3TAAKFN.srm", sd);
+				put(q, c[i].copy, c[i].copy_ago);
+				found = syncd_conflict_find("Nintendo DS", "Solo", "Solo.zip", "NDS", "Solo.zip", pair);
+				CHECK(found == (c[i].ask ? 2 : 0), "one handheld's two, %s: %d", c[i].what, found);
+				if (found != 2) { unlink(q); continue; }
+				CHECK(pair[0].mine && pair[1].mine && pair[0].f.mtime > pair[1].f.mtime, "both by it, the newer first");
+				k = i % 2;
+				CHECK(syncd_conflict_pick("Nintendo DS", "Solo", "Solo.zip", &pair[k]) &&
+				      syncd_conflict_starts("Nintendo DS", "Solo", "Solo.zip", found, &pair[k]), "picked, and it starts");
+				CHECK(holds(p, !strcmp(pair[k].f.name, "Solo.srm") ? c[i].file : c[i].copy),
+				      "from the one picked");
+				v = syncconfl_versions(sd, "Solo.srm", old, SYNCCONFL_MAX);
+				for (kept = 0; v > 0; v--) kept += old[v - 1].mtime == pair[!k].f.mtime;
+				CHECK(kept == 1, "the other one is an older copy: %d", kept);
+				CHECK(!syncd_conflict_find("Nintendo DS", "Solo", "Solo.zip", "NDS", "Solo.zip", none), "and is not asked about again");
+			}
+			/* Two states of the save in use. The same bytes at another time
+			 * are nothing to choose, and are read once: two states are 34 MB
+			 * and more, and each start of the game would read them. So a
+			 * byte changed behind the name, the length and the time is not
+			 * seen; another time says that it is */
+			snprintf(q, sizeof q, "%s/Solo.srm", sd);
+			put(q, "solo, one", 220);
+			snprintf(p, sizeof p, "%s/Solo.zip.auto.state", td);
+			put_state(p, "solo", 200, q);
+			snprintf(p, sizeof p, "%s/Solo.zip.auto.sync-conflict-20261218-080002-3TAAKFN.state", td);
+			put_state(p, "solo", 150, q);
+			found = syncd_conflict_find("Nintendo DS", "Solo", "Solo.zip", "NDS", "Solo.zip", none);
+			CHECK(!found, "a copy of the state in use, another time: %d", found);
+			{
+				struct stat was;
+				struct timeval tv[2];
+
+				CHECK(!stat(p, &was), "its time");
+				put_state(p, "sole", 150, q);
+				tv[0] = tv[1] = (struct timeval){ was.st_mtime, 0 };
+				utimes(p, tv);
+				found = syncd_conflict_find("Nintendo DS", "Solo", "Solo.zip", "NDS", "Solo.zip", none);
+				CHECK(!found, "the pair is not read at the next start: %d", found);
+				tv[0].tv_sec = tv[1].tv_sec += 4;
+				utimes(p, tv);
+			}
+			found = syncd_conflict_find("Nintendo DS", "Solo", "Solo.zip", "NDS", "Solo.zip", pair);
+			CHECK(found == 2 && strstr(pair[0].state, "sync-conflict") && !strcmp(pair[1].state, "Solo.zip.auto.state"),
+			      "one of the two changed: read again, and asked: %d", found);
+			/* States no start would go on from, as another save made them:
+			 * either answer is the save in use */
+			snprintf(q, sizeof q, "%s/Race.srm", sd);
+			put_state(p, "solo, later", 150, q);
+			snprintf(p, sizeof p, "%s/Solo.zip.auto.state", td);
+			put_state(p, "solo", 200, q);
+			found = syncd_conflict_find("Nintendo DS", "Solo", "Solo.zip", "NDS", "Solo.zip", none);
+			CHECK(!found, "two states that are refused both: %d", found);
+			unlink(p);
+			snprintf(p, sizeof p, "%s/Solo.zip.auto.sync-conflict-20261218-080002-3TAAKFN.state", td);
+			unlink(p);
+			/* Two older versions with a state each, which come first, and the
+			 * save in use with none: it is one of the two all the same, also
+			 * where the other one is another handheld's */
+			for (i = 0; i < 2; i++) {
+				snprintf(q, sizeof q, "%s/Three.srm", sd);
+				put(q, "three, in use", 60);
+				snprintf(q, sizeof q, "%s/Three.sync-conflict-20261218-090001-3TAAKFN.srm", sd);
+				put(q, "three, a", 300);
+				snprintf(p, sizeof p, "%s/Three.zip.auto.sync-conflict-20261218-090002-3TAAKFN.state", td);
+				put_state(p, "three, a", 290, q);
+				snprintf(q, sizeof q, "%s/Three.sync-conflict-20261218-100001-3TAAKFN.srm", sd);
+				put(q, "three, bb", i ? 5000 : 200);
+				snprintf(p, sizeof p, "%s/Three.zip.auto.sync-conflict-20261218-100002-3TAAKFN.state", td);
+				put_state(p, "three, bb", i ? 4990 : 190, q);
+				snprintf(key, sizeof key, "sess.%lld.96.NDS\tThree.zip", now - 350);
+				db_set_str(db_lib(), key, "340\tquit");
+				found = syncd_conflict_find("Nintendo DS", "Three", "Three.zip", "NDS", "Three.zip", pair);
+				CHECK(found == 2 && pair[0].state[0] && !pair[1].state[0] && !strcmp(pair[1].save, "Three.srm"),
+				      "three versions, by %s: the save in use is one of the two (%s, %s)", i ? "two" : "one",
+				      found == 2 ? pair[0].save : "-", found == 2 ? pair[1].save : "-");
+			}
+		}
+		/* A new game on a new card: no folder yet, for its saves or its
+		 * states, and it starts */
+		{
+			int found;
+
+			snprintf(q, sizeof q, "%s/Saves/WonderSwan", card);
+			CHECK(access(q, F_OK), "no such folder");
+			found = syncd_conflict_find("WonderSwan", "New", "New.ws", "WS", "New.ws", none);
+			CHECK(!found && syncd_conflict_starts("WonderSwan", "New", "New.ws", found, NULL),
+			      "no folder yet: a start (%d)", found);
+			/* One that can't be opened (a link to itself: for root too), and
+			 * no question known: as always */
+			/* the one the start made, out of the way with what Sync put in it */
+			snprintf(p, sizeof p, "%s/WonderSwan-made", card);
+			if (rename(q, p)) { }
+			CHECK(!symlink("WonderSwan", q), "a folder that can't be read");
+			found = syncd_conflict_find("WonderSwan", "New", "New.ws", "WS", "New.ws", none);
+			CHECK(!found && syncd_conflict_starts("WonderSwan", "New", "New.ws", found, NULL), "can't be read: a start (%d)", found);
+			/* The same with a conflict copy seen in the other folder: the
+			 * question is there, and can't be asked */
+			snprintf(p, sizeof p, "mkdir -p '%s/.zyperos/WonderSwan'", shared);
+			if (system(p)) { }
+			snprintf(p, sizeof p, "%s/.zyperos/WonderSwan/New.ws.auto.sync-conflict-20261212-080001-3TAAKFN.state", shared);
+			put(p, "there", 90);
+			found = syncd_conflict_find("WonderSwan", "New", "New.ws", "WS", "New.ws", none);
+			CHECK(found < 0 && !syncd_conflict_starts("WonderSwan", "New", "New.ws", found, NULL),
+			      "and with a question known: none (%d)", found);
+			unlink(q);
+		}
+		snprintf(q, sizeof q, "%s/Race.srm", sd);
+		CHECK(!syncd_conflict_pick("Nintendo DS", "Race", "Race.zip", &two[0]) && holds(q, "comes"),
+		      "nor is that one taken for the one the question showed");
 	}
 #endif
 

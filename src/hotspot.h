@@ -24,7 +24,8 @@
  *
  * Like wifi.c, a client of programs the system already has, started with
  * fork/execv and never through a shell. On the host build every call fails
- * quietly and hotspot_available is false. */
+ * quietly and hotspot_available is false. Its end is a program beside the
+ * launcher (hotend.h). */
 
 typedef enum {
 	HOTSPOT_OFF,
@@ -43,7 +44,8 @@ bool hotspot_available(void);
  * child), and hotspot_poll takes on each step as the one before ends - the
  * radio, then the name, password and QR text, the configurations and
  * hostapd, then hostapd's ENABLED. A frame's work, a wpa_cli's answer at most,
- * so the screen that asked draws on (its loading bar, hotspot_step). False
+ * so the screen that asked draws on (its loading bar, hotspot_step). A turn
+ * of Wi-Fi's that is under way, the last hotspot's end too, comes first. False
  * when it could not even begin. The name, password and QR text are empty
  * until the radio is on (hotspot_step past HOTSPOT_STEP_RADIO), the caller's
  * at once for hotspot_start_named. */
@@ -60,6 +62,10 @@ bool hotspot_start(void);
  * other mode after a stop works. hotspot_poll stays bounded in both modes and
  * is safe to call from a game's tick (on_game_tick). */
 bool hotspot_start_dns(bool own_dns);
+/* Move DNS between the launcher and p2d without restarting the radio. */
+void hotspot_dns(bool own);
+/* True if the hotspot took this request for when it gives back the radio. */
+bool hotspot_restore_wifi(bool on);
 /* A game's hotspot under a name and password of the caller's: the Game
  * Boy's Link Cable (src/link.h), whose joiner makes the same password from
  * the name and so needs no code. As hotspot_start_dns(false) in all else:

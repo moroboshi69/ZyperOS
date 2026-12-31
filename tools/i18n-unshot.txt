@@ -13,6 +13,31 @@ about.battery_charging
 about.support_thanks  # wrapped beside the Discord's QR code a line a row (ui_fill_lines), so no drawn line is the string; about-4 draws it
 about.support_tip_note  # wrapped beside the tip's QR code, as about.support_thanks; about-5 draws it
 
+# album: no shot draws it yet
+album.wday_sun  # the stand-in album's days are Thursdays; the heading and the clock saver draw all seven the same way
+album.wday_mon  # the stand-in album's days are Thursdays; the heading and the clock saver draw all seven the same way
+album.wday_tue  # the stand-in album's days are Thursdays; the heading and the clock saver draw all seven the same way
+album.wday_wed  # the stand-in album's days are Thursdays; the heading and the clock saver draw all seven the same way
+album.wday_fri  # the stand-in album's days are Thursdays; the heading and the clock saver draw all seven the same way
+album.wday_sat  # the stand-in album's days are Thursdays; the heading and the clock saver draw all seven the same way
+album.goes_in.one  # a plural's one form: the stand-in's deleted pictures have more days left
+album.moved  # a toast after the delete, which a shot does not press
+album.restored  # a toast after Restore, which a shot does not press
+album.not_moved  # the message after a move the card refused
+album.oldest  # the sort's second word: the shots stand on the first
+album.fav_remove  # the row on a favorite: the shots stand on a picture that is none
+album.in_deleted.one  # a plural's one form, as album.goes_in.one
+album.cover_now  # a toast after the cover is set, with the game's name in it
+album.day_year  # a day of another year: the stand-in's pictures are of this one
+album.zoom_days  # a step of the zoom the shots do not take
+album.zoom_months  # a step of the zoom the shots do not take
+album.zoom_years  # a step of the zoom the shots do not take
+album.video_count.one  # a plural's one form: the stand-in album has more videos
+
+# apps: no shot draws it yet
+apps.pick_heading  # the folder question an app asks for, over a running app
+apps.pick_none  # the folder question's answer on a card with no folder
+
 # audio: no shot draws it yet
 audio.wired
 audio.bluetooth
@@ -23,12 +48,16 @@ audio.mono_right
 # bgm: no shot draws it yet
 bgm.now_playing
 
+# boardtest: no shot draws it yet
+boardtest.lines.one  # a plural's one form: the stand-in test's script has 11 lines
+
 # books: no shot draws it yet
 books.finished
 
 # bt: no shot draws it yet
 bt.turning_on
 bt.turning_off
+bt.not_off
 bt.not_up
 bt.disconnecting
 bt.disconnected
@@ -118,6 +147,7 @@ emptyhome.cheer.other
 
 # gamemenu: no shot draws it yet
 gamemenu.delete_ask_port
+gamemenu.delete_ask_port_states
 gamemenu.deleting
 gamemenu.delete_partly
 gamemenu.delete_failed
@@ -132,6 +162,8 @@ gamemenu.own_buttons  # wrapped to the Controls tab's column a line a row, as a 
 gamemenu.layout_stacked
 gamemenu.layout_focus
 gamemenu.hud_items.one  # Shows names one or two items and counts only three or more, so its singular is never drawn; hud-page draws .other
+gamemenu.system_full  # the message after a write the full system card refused
+gamemenu.graphics_opengl_now  # a note after a port's Vulkan start failed
 
 # games: no shot draws it yet
 games.no_games
@@ -198,6 +230,16 @@ hare.moved
 hare.cannot_move
 hare.move_into_itself
 hare.move_exists
+hare.border_not_png
+hare.border_not_read
+hare.border_not_fit
+hare.rename_waits
+hare.rename_open
+hare.folder_open
+hare.rename_ending
+hare.rename_folder
+hare.rename_instead
+hare.rename_keeps
 
 # heat: no shot draws it yet
 heat.head
@@ -206,20 +248,72 @@ heat.head
 home.audio
 home.no_artwork
 
+# hotkeys: no shot draws it yet
+hotkeys.shot_note  # the Screenshot row's note where the handheld records: the shots are of one that does not
+hotkeys.rec_stop  # drawn with the keys' glyphs in its middle, so no drawn line is the string (src/record.c)
+
+# immich: no shot draws it yet
+immich.looking  # drawn with the dots of the wait after it, so no drawn line is the string; immich-looking draws it
+immich.mesh_dev_off  # an error of a server on the private network
+immich.email  # the keyboard's heading in the sign-in, one field after the shots' last
+immich.photos.one  # drawn after the server's name in one line, so no drawn line is the string
+immich.photos.other  # drawn after the server's name in one line, so no drawn line is the string
+immich.shows_some  # the page's last line with some albums chosen: the shots have all
+immich.shows_none  # the page's last line with no album chosen: the shots have all
+immich.gone_ask.one  # a plural's one form: the shot asks for more
+immich.gone_trash.one  # a sentence joined to the question before it, so no drawn line is the string
+immich.gone_trash.other  # a sentence joined to the question before it, so no drawn line is the string
+
 # keyhint: no shot draws it yet
 keyhint.turn_on_boot
 keyhint.search
 keyhint.turn_off  # Bluetooth's toggle row legend (src/bt_menu.c), and no shot draws Bluetooth with an adapter; it was counted before only because Developer Mode's old legend had the same English words
 keyhint.disconnect
-keyhint.unpair
 keyhint.connect
 keyhint.pair
 keyhint.rescan
-keyhint.forget
 keyhint.go
 keyhint.by_game
 keyhint.window
 keyhint.by_system
+
+# media: no shot draws it yet
+media.shots.one  # a plural's one form: the stand-in game has more screenshots, or none
+
+# popup: no shot draws it yet
+popup.bios_head_from  # popup-bios_from marks the name as private, and a pop-up with a marked name is not drawn (notice_render)
+
+# portsave: no shot draws it yet
+portsave.busy_save  # a port's save states, off in this release: no port has them, and no shot starts one
+portsave.busy_load  # a port's save states, off in this release: no port has them, and no shot starts one
+portsave.starting  # a port's save states, off in this release: no port has them, and no shot starts one
+portsave.loading  # a port's save states, off in this release: no port has them, and no shot starts one
+portsave.video  # a port's save states, off in this release: no port has them, and no shot starts one
+portsave.memory  # a port's save states, off in this release: no port has them, and no shot starts one
+portsave.memory_load  # a port's save states, off in this release: no port has them, and no shot starts one
+portsave.system  # a port's save states, off in this release: no port has them, and no shot starts one
+portsave.foreign  # a port's save states, off in this release: no port has them, and no shot starts one
+portsave.damaged  # a port's save states, off in this release: no port has them, and no shot starts one
+portsave.failed  # a port's save states, off in this release: no port has them, and no shot starts one
+portsave.failed_load  # a port's save states, off in this release: no port has them, and no shot starts one
+
+# putdown: no shot draws it yet
+putdown.after_secs  # a time under a minute, which only a value set by hand has
+
+# share: no shot draws it yet
+share.pick_port_unknown  # the message on a port whose folders are not known: the stand-in's are
+share.way_theirs  # the way over the other handheld's network, which needs a second handheld
+share.time_less  # the last seconds of a transfer
+share.already_there_n.one  # a plural's one form: the shot has more
+share.and_n_more.one  # drawn after the names in one line, so no drawn line is the string
+share.and_n_more.other  # drawn after the names in one line, so no drawn line is the string
+
+# starter: no shot draws it yet
+starter.row_caption.one  # one free game left; the form for more, a digit longer, is drawn (starter-storage)
+starter.delete_ask.one  # one free game left; the form for more is drawn (ask-storage-free-games)
+starter.delete_ask_sync.one  # as starter.delete_ask.one (ask-storage-free-games-sync)
+starter.row  # below the window's five rows: starter-storage stands higher up since Apps came into its list of rows (src/storage_screen.c)
+starter.row_caption.other  # the caption of starter.row, drawn with the row under the cursor
 
 # tour: no shot draws it yet
 tour.lang.hello
@@ -233,6 +327,7 @@ launch.bios_fixed  # wrapped onto balanced lines, as launch.bios_size
 launch.bios_fixed_many.one  # wrapped onto balanced lines, as launch.bios_size
 launch.bios_fixed_many.other  # wrapped onto balanced lines, as launch.bios_size
 launch.couldnt_start
+launch.ended  # wrapped onto balanced lines, as launch.bios_size
 launch.game_empty  # wrapped onto balanced lines, as launch.bios_size
 launch.game_short  # wrapped onto balanced lines, as launch.bios_size
 launch.core_machine  # wrapped onto balanced lines, as launch.bios_size
@@ -247,9 +342,14 @@ library.scanning
 # lowbatt: no shot draws it yet
 lowbatt.charging
 
+# mesh: no shot draws it yet
+mesh.token_old  # the answer to a phone whose page is of an older code, on the sign-in page, which draws it (check-mesh-page, in every language); the launcher never does
+mesh.card_full  # an error of the page on a full card
+
 # mp4: no shot draws it yet
 mp4.hold_unlock
-mp4.hold_off  # drawn in pieces round the POWER key (lock_panel), as mp4.hold_unlock round its pair, so no drawn line is the string; mp4-locked-music draws its pieces, and a cut one fails as anywhere
+mp4.clock_unlock  # the two lines are measured separately around SELECT and START in menu-locked
+mp4.hold_off  # drawn in pieces round the POWER key (lock_panel), as mp4.hold_unlock round its pair, so no drawn line is the string; mp4-locked-power draws its pieces, and a cut one fails as anywhere
 
 # mp4: no shot draws it yet
 mp4.chapter_of
@@ -265,6 +365,29 @@ mp4.art_all_crisp
 mp4.art_albums
 mp4.art_counts
 mp4.art_counts_failed
+mp4.lyr_none_left  # Get Lyrics' run, as Album Art's: it asks LRCLIB, which no shot can hold still
+mp4.lyr_busy
+mp4.pl_name  # New Playlist's keyboard and what it says of a name it cannot use, and Search's of words that find nothing: after typing, as search.none
+mp4.pl_name_bad
+mp4.search_none
+mp4.lib_title  # drawn inside a heading or the top bar's hint, a line of several strings ("MP4 / Library", "Now Playing / Up Next", "Lyrics · Up Next"), which the check reads whole: music-library, music-upnext and np-cassette draw them
+mp4.up_next
+mp4.lyrics
+mp4.n_albums.one  # a plural's form the stand-in card has none of: its one artist has three albums, and no list of it is an hour long
+mp4.n_artists.other
+mp4.len_h_min
+mp4.n_episodes.one  # a plural's one form: each show of the stand-in card has more episodes
+mp4.n_shows.one  # a plural's one form: the stand-in card has more shows
+mp4.n_films.one  # a plural's one form: the stand-in card has more films
+mp4.and_more.other  # the shot has only one other video in progress
+mp4.folder_error  # only a failed settings write shows this message
+mp4.sleep_film  # the Sleep Timer row's value while a film plays; the shots play an episode, whose value takes its place
+mp4.vid_finished  # a pop-up as a film is marked watched, which no shot waits for
+mp4.vid_failed  # a pop-up when a video does not open, which no shot asks for
+mp4.subs_large  # Size's third word: the shots stand on another size
+mp4.track_n  # the name of a track that says neither its language nor a name, which no track of the stand-in videos is drawn with
+mp4.vid_search_none  # after typing, as mp4.search_none
+mp4.all_search_none  # after typing, as mp4.search_none
 
 # musiclib: no shot draws it yet
 musiclib.sort_artist
@@ -321,6 +444,23 @@ scraper.sgdb_refused
 scraper.sgdb_not_checked
 scraper.unlink_key_ask
 scraper.names_n.one
+
+# screenshare: no shot draws it yet
+screenshare.value_watching.one  # one who watches, in MENU's row; its shots have two, which draw .other
+screenshare.needs_net  # a message in lines after A on Share Screen's row (result_message, src/shareview_screen.c), asked live
+screenshare.no_start  # a message in lines, as screenshare.needs_net
+screenshare.news_joined  # a pop-up over a game or a menu while the screen is shared (op_notice, src/shareview_screen.c), and --popup has no kind for it
+screenshare.news_left  # a pop-up, as screenshare.news_joined
+screenshare.news_stopped  # a pop-up, as screenshare.news_joined
+screenshare.news_smaller  # a pop-up, as screenshare.news_joined
+screenshare.news_new_code  # a pop-up, as screenshare.news_joined
+screenshare.news_pin_off  # a pop-up, as screenshare.news_joined
+screenshare.news_tv_on  # a pop-up, as screenshare.news_joined
+screenshare.news_tv_stopped  # a pop-up, as screenshare.news_joined
+screenshare.news_wifi_gone  # a pop-up, as screenshare.news_joined
+screenshare.news_no_picture  # a pop-up, as screenshare.news_joined
+screenshare.news_port  # a pop-up, as screenshare.news_joined: on the home, after a port that ended a share
+screenshare.busy_recording  # a pop-up, as screenshare.news_joined: A on the row while a recording runs
 
 # search: no shot draws it yet
 search.heading
@@ -414,6 +554,7 @@ sysmenu.sn_needs_ss
 sysmenu.sn_quiet
 sysmenu.sn_full
 sysmenu.sn_delete
+sysmenu.setting_not_changed  # the message after a switch the card refused, on the page ra-page draws
 sysmenu.sg_key
 sysmenu.sg_not_checked
 sysmenu.sg_note_get
@@ -491,6 +632,7 @@ wifi.forgot
 wifi.forget_failed
 wifi.turning_on
 wifi.did_not_come_up
+wifi.not_off
 wifi.connecting
 wifi.connected_to
 wifi.connect_failed
@@ -541,7 +683,6 @@ downloads.delete_sys_videos_ask
 downloads.delete_sets_ask
 downloads.delete_sys_sets_ask
 downloads.delete_sets_body
-downloads.key_delete
 downloads.delete_cheats_ask
 downloads.delete_cheats_body
 downloads.delete_sys_cheats_ask
@@ -586,3 +727,42 @@ radl.n_achievements.other  # as radl.n_achievements.one
 shelf.videos.one  # a video count of one, drawn in a shelf caption and in a media row's caption ("Nature Walks · 2 videos"), where the line is the caption's, never this string alone
 stats.mins_secs  # a play time under an hour with seconds left (src/stats.c): the shots' play times are whole minutes or hours
 storage.files.other  # a book folder's count in a media row's caption ("H. G. Wells · 12 files", storage-page-books), where the line is the caption's, never this string alone
+sysmenu.size_tb  # a size from 1000 GB up, drawn inside MENU > System's Storage row (menu-storage-two, "476.3 GB + 1.9 TB free"), where the line is the row's, never this string alone
+
+# Quick Settings: a level's row is its mark and its steps, with no name in it (tile_paint, src/quick_draw.c)
+quick.game_volume  # Volume and Brightness are in the same place, and other screens draw those words
+
+# Quick Settings: no shot draws it yet
+quickradio.transfer
+quickradio.ssh
+tape.video_saved  # drawn by Diatom over a game, from the file the launcher draws (src/tapewords.c, make check-tapewords)
+tape.video_failed  # drawn by Diatom over a game, from the file the launcher draws (src/tapewords.c, make check-tapewords)
+tape.loaded  # drawn by Diatom over a game, from the file the launcher draws (src/tapewords.c, make check-tapewords)
+tape.reset  # drawn by Diatom over a game, from the file the launcher draws (src/tapewords.c, make check-tapewords)
+tape.hold_back  # drawn by Diatom over a game, from the file the launcher draws (src/tapewords.c, make check-tapewords)
+tape.go_back  # drawn by Diatom over a game, from the file the launcher draws (src/tapewords.c, make check-tapewords)
+tape.before_load  # drawn by Diatom over a game, from the file the launcher draws (src/tapewords.c, make check-tapewords)
+tape.before_reset  # drawn by Diatom over a game, from the file the launcher draws (src/tapewords.c, make check-tapewords)
+tape.your_save  # drawn by Diatom over a game, from the file the launcher draws (src/tapewords.c, make check-tapewords)
+tape.your_mark  # drawn by Diatom over a game, from the file the launcher draws (src/tapewords.c, make check-tapewords)
+tape.no_video_here  # drawn by Diatom over a game, from the file the launcher draws (src/tapewords.c, make check-tapewords)
+tape.no_video  # drawn by Diatom over a game, from the file the launcher draws (src/tapewords.c, make check-tapewords)
+tape.one_at_a_time  # drawn by Diatom over a game, from the file the launcher draws (src/tapewords.c, make check-tapewords)
+tape.saving  # drawn by Diatom over a game, from the file the launcher draws (src/tapewords.c, make check-tapewords)
+tape.press_any  # drawn by Diatom over a game, from the file the launcher draws (src/tapewords.c, make check-tapewords)
+tape.last_time  # drawn by Diatom over a game, from the file the launcher draws (src/tapewords.c, make check-tapewords)
+tape.skips  # drawn by Diatom over a game, from the file the launcher draws (src/tapewords.c, make check-tapewords)
+tape.no_mark  # drawn by Diatom over a game, from the file the launcher draws (src/tapewords.c, make check-tapewords)
+tape.no_mark_game  # drawn by Diatom over a game, from the file the launcher draws (src/tapewords.c, make check-tapewords)
+tape.mark_set  # drawn by Diatom over a game, from the file the launcher draws (src/tapewords.c, make check-tapewords)
+tape.not_linked  # drawn by Diatom over a game, from the file the launcher draws (src/tapewords.c, make check-tapewords)
+tape.saved_since  # drawn by Diatom over a game, from the file the launcher draws (src/tapewords.c, make check-tapewords)
+tape.retry_failed  # drawn by Diatom over a game, from the file the launcher draws (src/tapewords.c, make check-tapewords)
+tape.no_more  # drawn by Diatom over a game, from the file the launcher draws (src/tapewords.c, make check-tapewords)
+tape.start  # drawn by Diatom over a game, from the file the launcher draws (src/tapewords.c, make check-tapewords)
+tape.let_go  # drawn by Diatom over a game, from the file the launcher draws (src/tapewords.c, make check-tapewords)
+tape.rewind_undone  # drawn by Diatom over a game, from the file the launcher draws (src/tapewords.c, make check-tapewords)
+tape.load_undone  # drawn by Diatom over a game, from the file the launcher draws (src/tapewords.c, make check-tapewords)
+tape.reset_undone  # drawn by Diatom over a game, from the file the launcher draws (src/tapewords.c, make check-tapewords)
+tape.try  # drawn by Diatom over a game, from the file the launcher draws (src/tapewords.c, make check-tapewords)
+tape.last_try  # drawn by Diatom over a game, from the file the launcher draws (src/tapewords.c, make check-tapewords)

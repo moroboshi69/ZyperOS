@@ -42,6 +42,7 @@
 #include "wdog.h"
 
 #include <fcntl.h>
+#include <pthread.h>
 #include <signal.h>
 #include <stdbool.h>
 #include <stdio.h>
@@ -83,6 +84,8 @@ bool sfx_bend_target(SDL_Renderer *r, int w, int h) { (void)r; (void)w; (void)h;
 void wdog_feed(void) { }
 /* The volume bar over the frame: none up */
 void plat_overlay_present(SDL_Renderer *r) { (void)r; }
+/* No capture of the system to tell (src/private.h) */
+void plat_frame_shown(void) { }
 
 static void signal_splash(int sig) { (void)sig; }
 
@@ -117,9 +120,24 @@ static SDL_Rect     pic;          /* the canvas on the panel (src/canvasfit.h) *
 static double       panel_turn;
 static bool         display_lost;
 static Uint32       display_lost_at;
+#define HELD_FRAME_MS 16
+#include "heldframe.h"
 static bool         video_shown = true;
 bool                g_port_menu;
-static void take_from_splash(void) { }
+static bool take_from_splash(void) { return true; }
+/* The kernel's frame buffer, written once the first frame is up (kernelfb.h) */
+static bool kernelfb_black(void) { return true; }
+/* The first picture's own way to the screen, before the display is taken
+ * (plat_soft_begin): never on here, soft_ren stays NULL */
+static SDL_Renderer *soft_ren __attribute__((unused));
+static struct { uint32_t pitch, w, h; uint64_t size; } pic_buf __attribute__((unused));
+static pthread_t     video_thread __attribute__((unused));
+static bool          video_thread_known __attribute__((unused));
+static void pic_whole(void) { }
+static void soft_present(void) { }
+static void soft_let_go(void) { }
+static void soft_forget(void) { }
+static void start_early_mark(const char *name) { (void)name; }
 static bool take_back(unsigned max_ms, int *err) { (void)max_ms; (void)err; return true; }
 
 #if defined SV_PIXEL2
@@ -401,6 +419,10 @@ int main(int argc, char **argv)
 		{ "r36splus r36max", "the R36S Plus and the R36Max (their 1056 x 1056 canvas on a 720 x 720 panel)", 1056, 1056,
 		  720, 720, true, false },
 		{ "r46h", "the R46H (its 1192 x 896 canvas on board V20's 1024 x 768 panel, not turned)", 1192, 896,
+		  1024, 768, true, false },
+		{ "r36hpromax", "the R36H Pro Max (its 1256 x 944 canvas on a 1024 x 768 panel, not turned)", 1256, 944,
+		  1024, 768, true, false },
+		{ "r36ultrax", "the R36 Ultra X (its 1344 x 1008 canvas on a 1024 x 768 panel, not turned)", 1344, 1008,
 		  1024, 768, true, false },
 		{ "smartpros", "the Smart Pro S (its 1624 x 912 canvas on a 720 x 1280 panel, turned)", 1624, 912, 720,
 		  1280, true, false },

@@ -20,9 +20,10 @@ import json
 import os
 import subprocess
 import sys
-import tempfile
 import urllib.parse
 import urllib.request
+
+import scratch
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BIN = os.path.join(ROOT, "build-native", "raset-check")
@@ -51,7 +52,7 @@ def post(**kw):
 def main():
     user, pw = os.environ.get("RA_USER"), os.environ.get("RA_PASS")
     if not user or not pw:
-        print("  skip: set RA_USER and RA_PASS to run this one")
+        print("  skipped: no sign-in to RetroAchievements (RA_USER and RA_PASS)")
         return 0
     ras = importlib.util.spec_from_file_location(
         "ra_sets", os.path.join(ROOT, "tools", "ra-sets.py"))
@@ -63,7 +64,7 @@ def main():
         print("  login failed")
         return 1
 
-    tmp = tempfile.mkdtemp(prefix="raset-check-")
+    tmp = scratch.folder("raset-check-")
     bad = 0
     for gid in GAMES:
         d = post(r="patch", u=user, t=tok, g=gid)

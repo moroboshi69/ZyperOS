@@ -5,6 +5,7 @@
  * exactly as it is. */
 #include "snap.h"
 #include "dec.h"
+#include "../mixbus.h"
 #include "../mp4frame.h"
 #include "../snapframe.h"
 
@@ -304,8 +305,8 @@ static void *sthread(void *arg)
 
 /* ---- the sound, when it is not muted ------------------------------------
  *
- * Its own thread, decoder (dec.c, a second instance of it) and ALSA handle on
- * "default", the system's mix, so it plays beside a button's tick without
+ * Its own thread, decoder (dec.c, a second instance of it) and shared
+ * preview input or legacy default PCM. It plays beside a button's tick without
  * either knowing. The write paces it; the picture runs on the wall clock
  * from the same moment, which keeps the two together across a clip of a few
  * seconds. A new request drops what is queued at once. */
@@ -322,6 +323,7 @@ static void *athread(void *arg)
 	while (!S.quit) {
 		char path[1024], err[128];
 		snd_pcm_t *pcm = NULL;
+		mix_client preview = { 0 };
 		dec *d = NULL;
 		int vol;
 
@@ -333,10 +335,11 @@ static void *athread(void *arg)
 		snprintf(path, sizeof path, "%s", S.path);
 		vol = S.vol;
 		pthread_mutex_unlock(&S.mu);
-		if (path[0] && vol > 0 && (d = dec_open(path, 0, 1.0, err, sizeof err)) &&
-		    snd_pcm_open(&pcm, "default", SND_PCM_STREAM_PLAYBACK, 0) == 0 &&
-		    snd_pcm_set_params(pcm, SND_PCM_FORMAT_S16_LE, SND_PCM_ACCESS_RW_INTERLEAVED,
-		                       DEC_CHANNELS, DEC_RATE, 0, 100000) == 0) {
+		if (path[0] && vol > 0 && (d = dec_open(path, 0, 1.0, -1, err, sizeof err)) &&
+		    (mix_enabled() ? mix_join(&preview, MIX_PREVIEW) :
+		     (snd_pcm_open(&pcm, "default", SND_PCM_STREAM_PLAYBACK, 0) == 0 &&
+		      snd_pcm_set_params(pcm, SND_PCM_FORMAT_S16_LE, SND_PCM_ACCESS_RW_INTERLEAVED,
+		                         DEC_CHANNELS, DEC_RATE, 0, 100000) == 0))) {
 			/* Held: opened and ready, and silent until the picture goes */
 			pthread_mutex_lock(&S.mu);
 			while (!S.quit && S.req == seen && S.hold) pthread_cond_wait(&S.cv, &S.mu);
@@ -353,15 +356,21 @@ static void *athread(void *arg)
 				if (n <= 0) {
 					/* The end: round again from the start, as the picture does */
 					dec_close(d);
-					if (!(d = dec_open(path, 0, 1.0, err, sizeof err))) break;
+					if (!(d = dec_open(path, 0, 1.0, -1, err, sizeof err))) break;
 					continue;
 				}
 				if (vol < 100)
 					for (i = 0; i < n * DEC_CHANNELS; i++) buf[i] = (int16_t)(buf[i] * vol / 100);
-				if (snd_pcm_writei(pcm, buf, (snd_pcm_uframes_t)n) < 0)
+				if (preview.q) {
+					if (!mix_write_all(&preview, buf, n)) {
+						fprintf(stderr, "snap: shared output stopped\n");
+						break;
+					}
+				} else if (snd_pcm_writei(pcm, buf, (snd_pcm_uframes_t)n) < 0)
 					snd_pcm_recover(pcm, -EPIPE, 1);
 			}
-			snd_pcm_drop(pcm);
+			if (preview.q) mix_leave(&preview, false);
+			else snd_pcm_drop(pcm);
 		}
 		if (pcm) snd_pcm_close(pcm);
 		if (d) dec_close(d);

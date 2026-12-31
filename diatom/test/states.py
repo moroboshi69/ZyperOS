@@ -6,10 +6,12 @@ stub core with a state big enough to pack (STUBCORE_STATE_PAD).
     and a log line that says both sizes and what each half cost
   - a game resumed from it carries on where it stopped: the core is given
     every byte it serialized (the stub refuses a state with one changed)
+  - between the STOP and its EXIT it says that it writes to the card, and that
+    it has, and the state it left has its own sum
   - a quick SAVE and LOAD while the game runs, on Diatom's thread, the same
   - a version 1 state, as every Diatom before wrote it, resumes as it did
-  - a state damaged or cut short (into the core's bytes, past the save mark
-    at its end) is said and refused, and the game starts from its
+  - a state damaged or cut short (into the core's bytes, past the sum and the
+    save mark at its end) is said and refused, and the game starts from its
     beginning, as for any state that will not load
 
 Python has no LZ4 to unpack with, so the bytes' round trip is the stub's
@@ -32,8 +34,10 @@ if not (os.path.exists(BIN) and os.path.exists(STUB)):
 
 PAD = 1 << 20
 # The save mark, the file's last 24 bytes since 1.1.2: the battery save the
-# state goes with (src/statefile.h; test/savemark.py holds it)
+# state goes with (src/statefile.h; test/savemark.py holds it); and before it
+# the 16 of the file's own sum, since 1.1.3
 MARK = 24
+SUM = 16
 TMP = tempfile.mkdtemp(prefix="diatom-states-")
 ROM, LOG, ERR = f"{TMP}/A Game.stub", f"{TMP}/input.log", f"{TMP}/d.err"
 with open(ROM, "wb") as f:
@@ -56,6 +60,24 @@ def header(path):
     if h["version"] == 2:
         h["codec"], h["stored"] = struct.unpack("<II", b[112:120])
     return h
+
+M64 = (1 << 64) - 1
+
+def sum_of(path):
+    """The file's sum as include/diatom_statesum.h has it, written out again
+    here: all before the sum's 16 bytes, the save mark, the length"""
+    with open(path, "rb") as f: b = f.read()
+    h = 0
+    for part in (b[:-SUM - MARK], b[-MARK:], struct.pack("<Q", len(b))):
+        part += bytes(-len(part) % 8)
+        for w in struct.unpack(f"<{len(part) // 8}Q", part):
+            h = ((h ^ w) * 0x9e3779b97f4a7c15) & M64
+            h ^= h >> 32
+    return h
+
+def sum_in(path):
+    with open(path, "rb") as f: b = f.read()[-SUM - MARK:-MARK]
+    return struct.unpack("<Q", b[8:])[0] if b[:8] == b"DSUM\0\0\0\0" else None
 
 def frames():
     try:
@@ -121,14 +143,19 @@ try:
 
     ok, _ = run(f"\texit_state={A}", 1.0)
     send("STOP")
-    check("a game runs and stops", ok and drain(30.0, "EXIT") is not None)
+    # Taken as they come: one out of its order is not found after the next
+    check("a game runs and stops: it says that it writes to the card, that it has, and then EXIT",
+          ok and drain(30.0, "WRITING\ton=1") is not None and drain(30.0, "WRITING\ton=0") is not None
+          and os.path.exists(A) and drain(30.0, "EXIT") is not None)
     last = frames()[-1] if frames() else 0
     h = header(A)
     check("its state is version 2, packed with LZ4, the core named where version 1 had it",
           h["magic"] == b"DIATOMST" and h["version"] == 2 and h["codec"] == 1
           and h["core"] == "diatom-stub", h)
-    check("its sizes: the core's bytes in full, the packed block, then the save mark alone",
-          h["payload"] == 4 + PAD and h["len"] == 120 + h["stored"] + MARK, h)
+    check("its sizes: the core's bytes in full, the packed block, then its sum and the save mark alone",
+          h["payload"] == 4 + PAD and h["len"] == 120 + h["stored"] + SUM + MARK, h)
+    check("its sum is the file's, as the launcher asks of a state still named .tmp",
+          sum_in(A) == sum_of(A), (sum_in(A), sum_of(A)))
     check(f"packed to a fraction: {h['len']} bytes for {120 + 4 + PAD}",
           h["stored"] < PAD // 4, h)
     check("the log says both sizes and what serialize, pack and write cost",
@@ -148,7 +175,7 @@ try:
     check("a quick SAVE while the game runs is answered SAVED", drain(30.0, "SAVED") is not None)
     hc = header(C)
     check("and written packed", hc["version"] == 2 and hc["codec"] == 1
-          and hc["len"] == 120 + hc["stored"] + MARK < PAD // 4, hc)
+          and hc["len"] == 120 + hc["stored"] + SUM + MARK < PAD // 4, hc)
     send(f"LOAD\tpath={C}")
     check("a quick LOAD of it is answered LOADED", drain(30.0, "LOADED") is not None)
     send("STOP")
@@ -176,7 +203,7 @@ try:
     for i in range(120 + 40, len(bad_bytes) - 40, 97):
         bad_bytes[i] ^= 0x5A
     open(bad, "wb").write(bad_bytes)
-    open(cut, "wb").write(good[:-(MARK + 10)])
+    open(cut, "wb").write(good[:-(SUM + MARK + 10)])
     for path, why in ((bad, "damaged"), (cut, "cut short")):
         ok, first = run(f"\tresume={path}", 0.4)
         said = (f"state: {path} is damaged" in log() or f"state: {path} is truncated" in log()

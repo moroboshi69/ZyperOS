@@ -136,6 +136,8 @@ h1 { margin: 0; font: 600 40px/1.12 var(--font); text-wrap: balance; }
 .prose h4 { margin: 26px 0 0; font: 600 17px/1.4 var(--font); }
 .prose h2 + *, .prose h3 + *, .prose h4 + * { margin-top: 12px; }
 .prose p, .prose li { max-width: 70ch; text-wrap: pretty; }
+/* An item with more than its words: paragraphs, a list */
+.prose li > p + * { margin-top: 8px; }
 .prose ul, .prose ol { margin-bottom: 0; padding-left: 1.3em; display: grid; gap: 8px; }
 .prose a { color: var(--accent-ink); text-decoration-thickness: 1px; text-underline-offset: 3px; }
 .prose a:hover { text-decoration-thickness: 2px; }
@@ -321,6 +323,12 @@ figcaption { font-size: 14.5px; color: var(--text-dim); line-height: 1.45; max-w
 .diagram { padding: 22px 24px 12px; border-radius: 22px; box-shadow: inset 0 0 0 2px var(--edge); }
 .diagram > h3 { margin: 0; font: 600 18px/1.3 var(--font); }
 .diagram > .dia-sub { margin-top: 2px; font-size: 14.5px; color: var(--text-dim); max-width: none; }
+
+/* A color token's own color, beside its value */
+.swatch { display: inline-block; width: 14px; height: 14px; margin-right: 8px; border-radius: 4px; box-shadow: 0 0 0 2px var(--edge); vertical-align: -2px; }
+.table-wrap.wide table { min-width: 760px; }
+.table-wrap.tokens td:nth-child(2) { white-space: nowrap; }
+.table-wrap.tokens td:nth-child(2) code { overflow-wrap: normal; }
 
 /* ---- The filter over the table of checks ---- */
 .filter { display: flex; align-items: center; gap: 16px; max-width: none !important; }

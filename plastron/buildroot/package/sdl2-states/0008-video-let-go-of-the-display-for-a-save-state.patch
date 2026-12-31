@@ -1,0 +1,1705 @@
+From: ZyperOS
+Subject: [PATCH] video: let go of the display, GL and the pads for a save state
+
+A save state of a running port is a copy of its processes, and no copy can
+hold the display's file, a GL context or an open pad: those live in the
+kernel and the driver. SDL holds all three for the port, so SDL lets go of
+them between two frames, when the helper that started the port asks, and
+takes them back after, the port none the wiser: GL's objects and state are
+read out to a file and made again under their names in a new context, the
+pads' files are opened again under their own numbers, and the frame that was
+due is drawn. Sound does the same through ZY_StateAdd (zyrelay).
+
+The helper names its two pipes in ZY_STATE_FDS. In a program started without
+it nothing here runs: SDL's own files ask zy_state_on or zy_state_r, which
+stay off, and do what they did. An SDL without KMSDRM has none of the code.
+---
+--- a/src/events/SDL_events.c
++++ b/src/events/SDL_events.c
+@@ -32,6 +32,7 @@
+ #include "../joystick/SDL_joystick_c.h"
+ #endif
+ #include "../video/SDL_sysvideo.h"
++#include "../video/SDL_zystate.h"
+ #include "SDL_syswm.h"
+ 
+ /* An arbitrary limit so we don't have unbounded growth */
+@@ -909,6 +910,10 @@
+ {
+     SDL_VideoDevice *_this = SDL_GetVideoDevice();
+ 
++    if (zy_state_r >= 0) {
++        ZY_StatePump();
++    }
++
+     /* Release any keys held down from last frame */
+     SDL_ReleaseAutoReleaseKeys();
+ 
+--- a/src/video/SDL_egl.c
++++ b/src/video/SDL_egl.c
+@@ -35,6 +35,7 @@
+ 
+ #include "SDL_sysvideo.h"
+ #include "SDL_egl_c.h"
++#include "SDL_zystate.h"
+ #include "SDL_loadso.h"
+ #include "SDL_hints.h"
+ 
+@@ -952,6 +953,9 @@
+ 
+     if (_this->gl_config.share_with_current_context) {
+         share_context = (EGLContext)SDL_GL_GetCurrentContext();
++        if (zy_state_on) {
++            share_context = (EGLContext)ZY_StateReal((void *)share_context);
++        }
+     }
+ 
+ #ifdef SDL_VIDEO_DRIVER_ANDROID
+@@ -1081,12 +1085,15 @@
+         }
+     }
+ 
++    if (zy_state_on) {
++        return (SDL_GLContext)ZY_StateMade((void *)egl_context);
++    }
+     return (SDL_GLContext)egl_context;
+ }
+ 
+ int SDL_EGL_MakeCurrent(_THIS, EGLSurface egl_surface, SDL_GLContext context)
+ {
+-    EGLContext egl_context = (EGLContext)context;
++    EGLContext egl_context = (EGLContext)(zy_state_on ? ZY_StateReal(context) : context);
+ 
+     if (!_this->egl_data) {
+         return SDL_SetError("EGL not initialized");
+@@ -1165,7 +1172,7 @@
+ 
+ void SDL_EGL_DeleteContext(_THIS, SDL_GLContext context)
+ {
+-    EGLContext egl_context = (EGLContext)context;
++    EGLContext egl_context = (EGLContext)(zy_state_on ? ZY_StateReal(context) : context);
+ 
+     /* Clean up GLES and EGL */
+     if (!_this->egl_data) {
+@@ -1174,6 +1181,9 @@
+ 
+     if (egl_context != NULL && egl_context != EGL_NO_CONTEXT) {
+         _this->egl_data->eglDestroyContext(_this->egl_data->egl_display, egl_context);
++        if (zy_state_on) {
++            ZY_StateGone(context);
++        }
+     }
+ }
+ 
+--- a/src/video/SDL_video.c
++++ b/src/video/SDL_video.c
+@@ -26,6 +26,7 @@
+ #include "SDL.h"
+ #include "SDL_video.h"
+ #include "SDL_sysvideo.h"
++#include "SDL_zystate.h"
+ #include "SDL_blit.h"
+ #include "SDL_pixels_c.h"
+ #include "SDL_rect_c.h"
+@@ -561,6 +562,7 @@
+ 
+     _this->current_glwin_tls = SDL_TLSCreate();
+     _this->current_glctx_tls = SDL_TLSCreate();
++    ZY_StateInit();
+ 
+     /* Initialize the video subsystem */
+     if (_this->VideoInit(_this) < 0) {
+@@ -4226,6 +4228,9 @@
+         return SDL_SetError("The specified window has not been made current");
+     }
+ 
++    if (zy_state_r >= 0) {
++        ZY_StateFrame(window);
++    }
+     return _this->GL_SwapWindow(_this, window);
+ }
+ 
+--- /dev/null
++++ b/src/video/SDL_zygl.h
+@@ -0,0 +1,433 @@
++/* The GL functions SDL_zyglstate.c and SDL_zystate.c call, found at run time
++ * (SDL_GL_GetProcAddress): SDL links no GL */
++#ifndef SDL_zygl_h_
++#define SDL_zygl_h_
++#include <GLES3/gl31.h>
++#include <GLES2/gl2ext.h>
++#include "SDL_zyglstate.h"
++struct zygl {
++    __typeof__(&glActiveTexture) ActiveTexture;
++    __typeof__(&glAttachShader) AttachShader;
++    __typeof__(&glBindBuffer) BindBuffer;
++    __typeof__(&glBindBufferBase) BindBufferBase;
++    __typeof__(&glBindBufferRange) BindBufferRange;
++    __typeof__(&glBindFramebuffer) BindFramebuffer;
++    __typeof__(&glBindRenderbuffer) BindRenderbuffer;
++    __typeof__(&glBindSampler) BindSampler;
++    __typeof__(&glBindTexture) BindTexture;
++    __typeof__(&glBindVertexArray) BindVertexArray;
++    __typeof__(&glBlendColor) BlendColor;
++    __typeof__(&glBlendEquationSeparate) BlendEquationSeparate;
++    __typeof__(&glBlendFuncSeparate) BlendFuncSeparate;
++    __typeof__(&glBlitFramebuffer) BlitFramebuffer;
++    __typeof__(&glBufferData) BufferData;
++    __typeof__(&glCheckFramebufferStatus) CheckFramebufferStatus;
++    __typeof__(&glClearColor) ClearColor;
++    __typeof__(&glClearDepthf) ClearDepthf;
++    __typeof__(&glClearStencil) ClearStencil;
++    __typeof__(&glColorMask) ColorMask;
++    __typeof__(&glCompileShader) CompileShader;
++    __typeof__(&glCreateProgram) CreateProgram;
++    __typeof__(&glCreateShader) CreateShader;
++    __typeof__(&glCullFace) CullFace;
++    __typeof__(&glDeleteBuffers) DeleteBuffers;
++    __typeof__(&glDeleteFramebuffers) DeleteFramebuffers;
++    __typeof__(&glDeleteProgram) DeleteProgram;
++    __typeof__(&glDeleteRenderbuffers) DeleteRenderbuffers;
++    __typeof__(&glDeleteSamplers) DeleteSamplers;
++    __typeof__(&glDeleteShader) DeleteShader;
++    __typeof__(&glDeleteTextures) DeleteTextures;
++    __typeof__(&glDeleteVertexArrays) DeleteVertexArrays;
++    __typeof__(&glDepthFunc) DepthFunc;
++    __typeof__(&glDepthMask) DepthMask;
++    __typeof__(&glDepthRangef) DepthRangef;
++    __typeof__(&glDisable) Disable;
++    __typeof__(&glDrawArrays) DrawArrays;
++    __typeof__(&glDrawBuffers) DrawBuffers;
++    __typeof__(&glEnable) Enable;
++    __typeof__(&glEnableVertexAttribArray) EnableVertexAttribArray;
++    __typeof__(&glFinish) Finish;
++    __typeof__(&glFramebufferRenderbuffer) FramebufferRenderbuffer;
++    __typeof__(&glFramebufferTexture2D) FramebufferTexture2D;
++    __typeof__(&glFrontFace) FrontFace;
++    __typeof__(&glGenBuffers) GenBuffers;
++    __typeof__(&glGenFramebuffers) GenFramebuffers;
++    __typeof__(&glGenRenderbuffers) GenRenderbuffers;
++    __typeof__(&glGenSamplers) GenSamplers;
++    __typeof__(&glGenTextures) GenTextures;
++    __typeof__(&glGenVertexArrays) GenVertexArrays;
++    __typeof__(&glGetActiveUniform) GetActiveUniform;
++    __typeof__(&glGetActiveUniformBlockiv) GetActiveUniformBlockiv;
++    __typeof__(&glGetAttachedShaders) GetAttachedShaders;
++    __typeof__(&glGetBooleanv) GetBooleanv;
++    __typeof__(&glGetBufferParameteriv) GetBufferParameteriv;
++    __typeof__(&glGetError) GetError;
++    __typeof__(&glGetFloatv) GetFloatv;
++    __typeof__(&glGetFramebufferAttachmentParameteriv) GetFramebufferAttachmentParameteriv;
++    __typeof__(&glGetInteger64i_v) GetInteger64i_v;
++    __typeof__(&glGetIntegeri_v) GetIntegeri_v;
++    __typeof__(&glGetIntegerv) GetIntegerv;
++    __typeof__(&glGetProgramBinary) GetProgramBinary;
++    __typeof__(&glGetProgramiv) GetProgramiv;
++    __typeof__(&glGetRenderbufferParameteriv) GetRenderbufferParameteriv;
++    __typeof__(&glGetSamplerParameteriv) GetSamplerParameteriv;
++    __typeof__(&glGetShaderSource) GetShaderSource;
++    __typeof__(&glGetShaderiv) GetShaderiv;
++    __typeof__(&glGetString) GetString;
++    __typeof__(&glGetTexLevelParameteriv) GetTexLevelParameteriv;
++    __typeof__(&glGetTexParameteriv) GetTexParameteriv;
++    __typeof__(&glGetUniformLocation) GetUniformLocation;
++    __typeof__(&glGetUniformfv) GetUniformfv;
++    __typeof__(&glGetUniformiv) GetUniformiv;
++    __typeof__(&glGetUniformuiv) GetUniformuiv;
++    __typeof__(&glGetVertexAttribPointerv) GetVertexAttribPointerv;
++    __typeof__(&glGetVertexAttribfv) GetVertexAttribfv;
++    __typeof__(&glGetVertexAttribiv) GetVertexAttribiv;
++    __typeof__(&glIsBuffer) IsBuffer;
++    __typeof__(&glIsEnabled) IsEnabled;
++    __typeof__(&glIsFramebuffer) IsFramebuffer;
++    __typeof__(&glIsProgram) IsProgram;
++    __typeof__(&glIsProgramPipeline) IsProgramPipeline;
++    __typeof__(&glIsQuery) IsQuery;
++    __typeof__(&glIsRenderbuffer) IsRenderbuffer;
++    __typeof__(&glIsSampler) IsSampler;
++    __typeof__(&glIsShader) IsShader;
++    __typeof__(&glIsTexture) IsTexture;
++    __typeof__(&glIsTransformFeedback) IsTransformFeedback;
++    __typeof__(&glIsVertexArray) IsVertexArray;
++    __typeof__(&glLineWidth) LineWidth;
++    __typeof__(&glLinkProgram) LinkProgram;
++    __typeof__(&glMapBufferRange) MapBufferRange;
++    __typeof__(&glPixelStorei) PixelStorei;
++    __typeof__(&glPolygonOffset) PolygonOffset;
++    __typeof__(&glProgramBinary) ProgramBinary;
++    __typeof__(&glReadBuffer) ReadBuffer;
++    __typeof__(&glReadPixels) ReadPixels;
++    __typeof__(&glRenderbufferStorageMultisample) RenderbufferStorageMultisample;
++    __typeof__(&glSamplerParameteri) SamplerParameteri;
++    __typeof__(&glScissor) Scissor;
++    __typeof__(&glShaderSource) ShaderSource;
++    __typeof__(&glStencilFuncSeparate) StencilFuncSeparate;
++    __typeof__(&glStencilMaskSeparate) StencilMaskSeparate;
++    __typeof__(&glStencilOpSeparate) StencilOpSeparate;
++    __typeof__(&glTexImage2D) TexImage2D;
++    __typeof__(&glTexParameteri) TexParameteri;
++    __typeof__(&glTexStorage2D) TexStorage2D;
++    __typeof__(&glTexSubImage2D) TexSubImage2D;
++    __typeof__(&glUniform1f) Uniform1f;
++    __typeof__(&glUniform1fv) Uniform1fv;
++    __typeof__(&glUniform1i) Uniform1i;
++    __typeof__(&glUniform1iv) Uniform1iv;
++    __typeof__(&glUniform1uiv) Uniform1uiv;
++    __typeof__(&glUniform2fv) Uniform2fv;
++    __typeof__(&glUniform2iv) Uniform2iv;
++    __typeof__(&glUniform2uiv) Uniform2uiv;
++    __typeof__(&glUniform3fv) Uniform3fv;
++    __typeof__(&glUniform3iv) Uniform3iv;
++    __typeof__(&glUniform3uiv) Uniform3uiv;
++    __typeof__(&glUniform4fv) Uniform4fv;
++    __typeof__(&glUniform4iv) Uniform4iv;
++    __typeof__(&glUniform4uiv) Uniform4uiv;
++    __typeof__(&glUniformBlockBinding) UniformBlockBinding;
++    __typeof__(&glUniformMatrix2fv) UniformMatrix2fv;
++    __typeof__(&glUniformMatrix2x3fv) UniformMatrix2x3fv;
++    __typeof__(&glUniformMatrix2x4fv) UniformMatrix2x4fv;
++    __typeof__(&glUniformMatrix3fv) UniformMatrix3fv;
++    __typeof__(&glUniformMatrix3x2fv) UniformMatrix3x2fv;
++    __typeof__(&glUniformMatrix3x4fv) UniformMatrix3x4fv;
++    __typeof__(&glUniformMatrix4fv) UniformMatrix4fv;
++    __typeof__(&glUniformMatrix4x2fv) UniformMatrix4x2fv;
++    __typeof__(&glUniformMatrix4x3fv) UniformMatrix4x3fv;
++    __typeof__(&glUnmapBuffer) UnmapBuffer;
++    __typeof__(&glUseProgram) UseProgram;
++    __typeof__(&glVertexAttrib4fv) VertexAttrib4fv;
++    __typeof__(&glVertexAttribDivisor) VertexAttribDivisor;
++    __typeof__(&glVertexAttribIPointer) VertexAttribIPointer;
++    __typeof__(&glVertexAttribPointer) VertexAttribPointer;
++    __typeof__(&glViewport) Viewport;
++};
++extern struct zygl zygl;
++bool zygl_load(void);
++#ifdef ZYGL_NAMES
++static const struct { const char *n; size_t at; } zygl_names[] = {
++    { "glActiveTexture", offsetof(struct zygl, ActiveTexture) },
++    { "glAttachShader", offsetof(struct zygl, AttachShader) },
++    { "glBindBuffer", offsetof(struct zygl, BindBuffer) },
++    { "glBindBufferBase", offsetof(struct zygl, BindBufferBase) },
++    { "glBindBufferRange", offsetof(struct zygl, BindBufferRange) },
++    { "glBindFramebuffer", offsetof(struct zygl, BindFramebuffer) },
++    { "glBindRenderbuffer", offsetof(struct zygl, BindRenderbuffer) },
++    { "glBindSampler", offsetof(struct zygl, BindSampler) },
++    { "glBindTexture", offsetof(struct zygl, BindTexture) },
++    { "glBindVertexArray", offsetof(struct zygl, BindVertexArray) },
++    { "glBlendColor", offsetof(struct zygl, BlendColor) },
++    { "glBlendEquationSeparate", offsetof(struct zygl, BlendEquationSeparate) },
++    { "glBlendFuncSeparate", offsetof(struct zygl, BlendFuncSeparate) },
++    { "glBlitFramebuffer", offsetof(struct zygl, BlitFramebuffer) },
++    { "glBufferData", offsetof(struct zygl, BufferData) },
++    { "glCheckFramebufferStatus", offsetof(struct zygl, CheckFramebufferStatus) },
++    { "glClearColor", offsetof(struct zygl, ClearColor) },
++    { "glClearDepthf", offsetof(struct zygl, ClearDepthf) },
++    { "glClearStencil", offsetof(struct zygl, ClearStencil) },
++    { "glColorMask", offsetof(struct zygl, ColorMask) },
++    { "glCompileShader", offsetof(struct zygl, CompileShader) },
++    { "glCreateProgram", offsetof(struct zygl, CreateProgram) },
++    { "glCreateShader", offsetof(struct zygl, CreateShader) },
++    { "glCullFace", offsetof(struct zygl, CullFace) },
++    { "glDeleteBuffers", offsetof(struct zygl, DeleteBuffers) },
++    { "glDeleteFramebuffers", offsetof(struct zygl, DeleteFramebuffers) },
++    { "glDeleteProgram", offsetof(struct zygl, DeleteProgram) },
++    { "glDeleteRenderbuffers", offsetof(struct zygl, DeleteRenderbuffers) },
++    { "glDeleteSamplers", offsetof(struct zygl, DeleteSamplers) },
++    { "glDeleteShader", offsetof(struct zygl, DeleteShader) },
++    { "glDeleteTextures", offsetof(struct zygl, DeleteTextures) },
++    { "glDeleteVertexArrays", offsetof(struct zygl, DeleteVertexArrays) },
++    { "glDepthFunc", offsetof(struct zygl, DepthFunc) },
++    { "glDepthMask", offsetof(struct zygl, DepthMask) },
++    { "glDepthRangef", offsetof(struct zygl, DepthRangef) },
++    { "glDisable", offsetof(struct zygl, Disable) },
++    { "glDrawArrays", offsetof(struct zygl, DrawArrays) },
++    { "glDrawBuffers", offsetof(struct zygl, DrawBuffers) },
++    { "glEnable", offsetof(struct zygl, Enable) },
++    { "glEnableVertexAttribArray", offsetof(struct zygl, EnableVertexAttribArray) },
++    { "glFinish", offsetof(struct zygl, Finish) },
++    { "glFramebufferRenderbuffer", offsetof(struct zygl, FramebufferRenderbuffer) },
++    { "glFramebufferTexture2D", offsetof(struct zygl, FramebufferTexture2D) },
++    { "glFrontFace", offsetof(struct zygl, FrontFace) },
++    { "glGenBuffers", offsetof(struct zygl, GenBuffers) },
++    { "glGenFramebuffers", offsetof(struct zygl, GenFramebuffers) },
++    { "glGenRenderbuffers", offsetof(struct zygl, GenRenderbuffers) },
++    { "glGenSamplers", offsetof(struct zygl, GenSamplers) },
++    { "glGenTextures", offsetof(struct zygl, GenTextures) },
++    { "glGenVertexArrays", offsetof(struct zygl, GenVertexArrays) },
++    { "glGetActiveUniform", offsetof(struct zygl, GetActiveUniform) },
++    { "glGetActiveUniformBlockiv", offsetof(struct zygl, GetActiveUniformBlockiv) },
++    { "glGetAttachedShaders", offsetof(struct zygl, GetAttachedShaders) },
++    { "glGetBooleanv", offsetof(struct zygl, GetBooleanv) },
++    { "glGetBufferParameteriv", offsetof(struct zygl, GetBufferParameteriv) },
++    { "glGetError", offsetof(struct zygl, GetError) },
++    { "glGetFloatv", offsetof(struct zygl, GetFloatv) },
++    { "glGetFramebufferAttachmentParameteriv", offsetof(struct zygl, GetFramebufferAttachmentParameteriv) },
++    { "glGetInteger64i_v", offsetof(struct zygl, GetInteger64i_v) },
++    { "glGetIntegeri_v", offsetof(struct zygl, GetIntegeri_v) },
++    { "glGetIntegerv", offsetof(struct zygl, GetIntegerv) },
++    { "glGetProgramBinary", offsetof(struct zygl, GetProgramBinary) },
++    { "glGetProgramiv", offsetof(struct zygl, GetProgramiv) },
++    { "glGetRenderbufferParameteriv", offsetof(struct zygl, GetRenderbufferParameteriv) },
++    { "glGetSamplerParameteriv", offsetof(struct zygl, GetSamplerParameteriv) },
++    { "glGetShaderSource", offsetof(struct zygl, GetShaderSource) },
++    { "glGetShaderiv", offsetof(struct zygl, GetShaderiv) },
++    { "glGetString", offsetof(struct zygl, GetString) },
++    { "glGetTexLevelParameteriv", offsetof(struct zygl, GetTexLevelParameteriv) },
++    { "glGetTexParameteriv", offsetof(struct zygl, GetTexParameteriv) },
++    { "glGetUniformLocation", offsetof(struct zygl, GetUniformLocation) },
++    { "glGetUniformfv", offsetof(struct zygl, GetUniformfv) },
++    { "glGetUniformiv", offsetof(struct zygl, GetUniformiv) },
++    { "glGetUniformuiv", offsetof(struct zygl, GetUniformuiv) },
++    { "glGetVertexAttribPointerv", offsetof(struct zygl, GetVertexAttribPointerv) },
++    { "glGetVertexAttribfv", offsetof(struct zygl, GetVertexAttribfv) },
++    { "glGetVertexAttribiv", offsetof(struct zygl, GetVertexAttribiv) },
++    { "glIsBuffer", offsetof(struct zygl, IsBuffer) },
++    { "glIsEnabled", offsetof(struct zygl, IsEnabled) },
++    { "glIsFramebuffer", offsetof(struct zygl, IsFramebuffer) },
++    { "glIsProgram", offsetof(struct zygl, IsProgram) },
++    { "glIsProgramPipeline", offsetof(struct zygl, IsProgramPipeline) },
++    { "glIsQuery", offsetof(struct zygl, IsQuery) },
++    { "glIsRenderbuffer", offsetof(struct zygl, IsRenderbuffer) },
++    { "glIsSampler", offsetof(struct zygl, IsSampler) },
++    { "glIsShader", offsetof(struct zygl, IsShader) },
++    { "glIsTexture", offsetof(struct zygl, IsTexture) },
++    { "glIsTransformFeedback", offsetof(struct zygl, IsTransformFeedback) },
++    { "glIsVertexArray", offsetof(struct zygl, IsVertexArray) },
++    { "glLineWidth", offsetof(struct zygl, LineWidth) },
++    { "glLinkProgram", offsetof(struct zygl, LinkProgram) },
++    { "glMapBufferRange", offsetof(struct zygl, MapBufferRange) },
++    { "glPixelStorei", offsetof(struct zygl, PixelStorei) },
++    { "glPolygonOffset", offsetof(struct zygl, PolygonOffset) },
++    { "glProgramBinary", offsetof(struct zygl, ProgramBinary) },
++    { "glReadBuffer", offsetof(struct zygl, ReadBuffer) },
++    { "glReadPixels", offsetof(struct zygl, ReadPixels) },
++    { "glRenderbufferStorageMultisample", offsetof(struct zygl, RenderbufferStorageMultisample) },
++    { "glSamplerParameteri", offsetof(struct zygl, SamplerParameteri) },
++    { "glScissor", offsetof(struct zygl, Scissor) },
++    { "glShaderSource", offsetof(struct zygl, ShaderSource) },
++    { "glStencilFuncSeparate", offsetof(struct zygl, StencilFuncSeparate) },
++    { "glStencilMaskSeparate", offsetof(struct zygl, StencilMaskSeparate) },
++    { "glStencilOpSeparate", offsetof(struct zygl, StencilOpSeparate) },
++    { "glTexImage2D", offsetof(struct zygl, TexImage2D) },
++    { "glTexParameteri", offsetof(struct zygl, TexParameteri) },
++    { "glTexStorage2D", offsetof(struct zygl, TexStorage2D) },
++    { "glTexSubImage2D", offsetof(struct zygl, TexSubImage2D) },
++    { "glUniform1f", offsetof(struct zygl, Uniform1f) },
++    { "glUniform1fv", offsetof(struct zygl, Uniform1fv) },
++    { "glUniform1i", offsetof(struct zygl, Uniform1i) },
++    { "glUniform1iv", offsetof(struct zygl, Uniform1iv) },
++    { "glUniform1uiv", offsetof(struct zygl, Uniform1uiv) },
++    { "glUniform2fv", offsetof(struct zygl, Uniform2fv) },
++    { "glUniform2iv", offsetof(struct zygl, Uniform2iv) },
++    { "glUniform2uiv", offsetof(struct zygl, Uniform2uiv) },
++    { "glUniform3fv", offsetof(struct zygl, Uniform3fv) },
++    { "glUniform3iv", offsetof(struct zygl, Uniform3iv) },
++    { "glUniform3uiv", offsetof(struct zygl, Uniform3uiv) },
++    { "glUniform4fv", offsetof(struct zygl, Uniform4fv) },
++    { "glUniform4iv", offsetof(struct zygl, Uniform4iv) },
++    { "glUniform4uiv", offsetof(struct zygl, Uniform4uiv) },
++    { "glUniformBlockBinding", offsetof(struct zygl, UniformBlockBinding) },
++    { "glUniformMatrix2fv", offsetof(struct zygl, UniformMatrix2fv) },
++    { "glUniformMatrix2x3fv", offsetof(struct zygl, UniformMatrix2x3fv) },
++    { "glUniformMatrix2x4fv", offsetof(struct zygl, UniformMatrix2x4fv) },
++    { "glUniformMatrix3fv", offsetof(struct zygl, UniformMatrix3fv) },
++    { "glUniformMatrix3x2fv", offsetof(struct zygl, UniformMatrix3x2fv) },
++    { "glUniformMatrix3x4fv", offsetof(struct zygl, UniformMatrix3x4fv) },
++    { "glUniformMatrix4fv", offsetof(struct zygl, UniformMatrix4fv) },
++    { "glUniformMatrix4x2fv", offsetof(struct zygl, UniformMatrix4x2fv) },
++    { "glUniformMatrix4x3fv", offsetof(struct zygl, UniformMatrix4x3fv) },
++    { "glUnmapBuffer", offsetof(struct zygl, UnmapBuffer) },
++    { "glUseProgram", offsetof(struct zygl, UseProgram) },
++    { "glVertexAttrib4fv", offsetof(struct zygl, VertexAttrib4fv) },
++    { "glVertexAttribDivisor", offsetof(struct zygl, VertexAttribDivisor) },
++    { "glVertexAttribIPointer", offsetof(struct zygl, VertexAttribIPointer) },
++    { "glVertexAttribPointer", offsetof(struct zygl, VertexAttribPointer) },
++    { "glViewport", offsetof(struct zygl, Viewport) },
++};
++#endif
++#define glActiveTexture zygl.ActiveTexture
++#define glAttachShader zygl.AttachShader
++#define glBindBuffer zygl.BindBuffer
++#define glBindBufferBase zygl.BindBufferBase
++#define glBindBufferRange zygl.BindBufferRange
++#define glBindFramebuffer zygl.BindFramebuffer
++#define glBindRenderbuffer zygl.BindRenderbuffer
++#define glBindSampler zygl.BindSampler
++#define glBindTexture zygl.BindTexture
++#define glBindVertexArray zygl.BindVertexArray
++#define glBlendColor zygl.BlendColor
++#define glBlendEquationSeparate zygl.BlendEquationSeparate
++#define glBlendFuncSeparate zygl.BlendFuncSeparate
++#define glBlitFramebuffer zygl.BlitFramebuffer
++#define glBufferData zygl.BufferData
++#define glCheckFramebufferStatus zygl.CheckFramebufferStatus
++#define glClearColor zygl.ClearColor
++#define glClearDepthf zygl.ClearDepthf
++#define glClearStencil zygl.ClearStencil
++#define glColorMask zygl.ColorMask
++#define glCompileShader zygl.CompileShader
++#define glCreateProgram zygl.CreateProgram
++#define glCreateShader zygl.CreateShader
++#define glCullFace zygl.CullFace
++#define glDeleteBuffers zygl.DeleteBuffers
++#define glDeleteFramebuffers zygl.DeleteFramebuffers
++#define glDeleteProgram zygl.DeleteProgram
++#define glDeleteRenderbuffers zygl.DeleteRenderbuffers
++#define glDeleteSamplers zygl.DeleteSamplers
++#define glDeleteShader zygl.DeleteShader
++#define glDeleteTextures zygl.DeleteTextures
++#define glDeleteVertexArrays zygl.DeleteVertexArrays
++#define glDepthFunc zygl.DepthFunc
++#define glDepthMask zygl.DepthMask
++#define glDepthRangef zygl.DepthRangef
++#define glDisable zygl.Disable
++#define glDrawArrays zygl.DrawArrays
++#define glDrawBuffers zygl.DrawBuffers
++#define glEnable zygl.Enable
++#define glEnableVertexAttribArray zygl.EnableVertexAttribArray
++#define glFinish zygl.Finish
++#define glFramebufferRenderbuffer zygl.FramebufferRenderbuffer
++#define glFramebufferTexture2D zygl.FramebufferTexture2D
++#define glFrontFace zygl.FrontFace
++#define glGenBuffers zygl.GenBuffers
++#define glGenFramebuffers zygl.GenFramebuffers
++#define glGenRenderbuffers zygl.GenRenderbuffers
++#define glGenSamplers zygl.GenSamplers
++#define glGenTextures zygl.GenTextures
++#define glGenVertexArrays zygl.GenVertexArrays
++#define glGetActiveUniform zygl.GetActiveUniform
++#define glGetActiveUniformBlockiv zygl.GetActiveUniformBlockiv
++#define glGetAttachedShaders zygl.GetAttachedShaders
++#define glGetBooleanv zygl.GetBooleanv
++#define glGetBufferParameteriv zygl.GetBufferParameteriv
++#define glGetError zygl.GetError
++#define glGetFloatv zygl.GetFloatv
++#define glGetFramebufferAttachmentParameteriv zygl.GetFramebufferAttachmentParameteriv
++#define glGetInteger64i_v zygl.GetInteger64i_v
++#define glGetIntegeri_v zygl.GetIntegeri_v
++#define glGetIntegerv zygl.GetIntegerv
++#define glGetProgramBinary zygl.GetProgramBinary
++#define glGetProgramiv zygl.GetProgramiv
++#define glGetRenderbufferParameteriv zygl.GetRenderbufferParameteriv
++#define glGetSamplerParameteriv zygl.GetSamplerParameteriv
++#define glGetShaderSource zygl.GetShaderSource
++#define glGetShaderiv zygl.GetShaderiv
++#define glGetString zygl.GetString
++#define glGetTexLevelParameteriv zygl.GetTexLevelParameteriv
++#define glGetTexParameteriv zygl.GetTexParameteriv
++#define glGetUniformLocation zygl.GetUniformLocation
++#define glGetUniformfv zygl.GetUniformfv
++#define glGetUniformiv zygl.GetUniformiv
++#define glGetUniformuiv zygl.GetUniformuiv
++#define glGetVertexAttribPointerv zygl.GetVertexAttribPointerv
++#define glGetVertexAttribfv zygl.GetVertexAttribfv
++#define glGetVertexAttribiv zygl.GetVertexAttribiv
++#define glIsBuffer zygl.IsBuffer
++#define glIsEnabled zygl.IsEnabled
++#define glIsFramebuffer zygl.IsFramebuffer
++#define glIsProgram zygl.IsProgram
++#define glIsProgramPipeline zygl.IsProgramPipeline
++#define glIsQuery zygl.IsQuery
++#define glIsRenderbuffer zygl.IsRenderbuffer
++#define glIsSampler zygl.IsSampler
++#define glIsShader zygl.IsShader
++#define glIsTexture zygl.IsTexture
++#define glIsTransformFeedback zygl.IsTransformFeedback
++#define glIsVertexArray zygl.IsVertexArray
++#define glLineWidth zygl.LineWidth
++#define glLinkProgram zygl.LinkProgram
++#define glMapBufferRange zygl.MapBufferRange
++#define glPixelStorei zygl.PixelStorei
++#define glPolygonOffset zygl.PolygonOffset
++#define glProgramBinary zygl.ProgramBinary
++#define glReadBuffer zygl.ReadBuffer
++#define glReadPixels zygl.ReadPixels
++#define glRenderbufferStorageMultisample zygl.RenderbufferStorageMultisample
++#define glSamplerParameteri zygl.SamplerParameteri
++#define glScissor zygl.Scissor
++#define glShaderSource zygl.ShaderSource
++#define glStencilFuncSeparate zygl.StencilFuncSeparate
++#define glStencilMaskSeparate zygl.StencilMaskSeparate
++#define glStencilOpSeparate zygl.StencilOpSeparate
++#define glTexImage2D zygl.TexImage2D
++#define glTexParameteri zygl.TexParameteri
++#define glTexStorage2D zygl.TexStorage2D
++#define glTexSubImage2D zygl.TexSubImage2D
++#define glUniform1f zygl.Uniform1f
++#define glUniform1fv zygl.Uniform1fv
++#define glUniform1i zygl.Uniform1i
++#define glUniform1iv zygl.Uniform1iv
++#define glUniform1uiv zygl.Uniform1uiv
++#define glUniform2fv zygl.Uniform2fv
++#define glUniform2iv zygl.Uniform2iv
++#define glUniform2uiv zygl.Uniform2uiv
++#define glUniform3fv zygl.Uniform3fv
++#define glUniform3iv zygl.Uniform3iv
++#define glUniform3uiv zygl.Uniform3uiv
++#define glUniform4fv zygl.Uniform4fv
++#define glUniform4iv zygl.Uniform4iv
++#define glUniform4uiv zygl.Uniform4uiv
++#define glUniformBlockBinding zygl.UniformBlockBinding
++#define glUniformMatrix2fv zygl.UniformMatrix2fv
++#define glUniformMatrix2x3fv zygl.UniformMatrix2x3fv
++#define glUniformMatrix2x4fv zygl.UniformMatrix2x4fv
++#define glUniformMatrix3fv zygl.UniformMatrix3fv
++#define glUniformMatrix3x2fv zygl.UniformMatrix3x2fv
++#define glUniformMatrix3x4fv zygl.UniformMatrix3x4fv
++#define glUniformMatrix4fv zygl.UniformMatrix4fv
++#define glUniformMatrix4x2fv zygl.UniformMatrix4x2fv
++#define glUniformMatrix4x3fv zygl.UniformMatrix4x3fv
++#define glUnmapBuffer zygl.UnmapBuffer
++#define glUseProgram zygl.UseProgram
++#define glVertexAttrib4fv zygl.VertexAttrib4fv
++#define glVertexAttribDivisor zygl.VertexAttribDivisor
++#define glVertexAttribIPointer zygl.VertexAttribIPointer
++#define glVertexAttribPointer zygl.VertexAttribPointer
++#define glViewport zygl.Viewport
++#endif
+--- /dev/null
++++ b/src/video/SDL_zyglstate.c
+@@ -0,0 +1,526 @@
++#include "../SDL_internal.h"
++#if SDL_VIDEO_DRIVER_KMSDRM && SDL_VIDEO_OPENGL_EGL
++#pragma GCC diagnostic ignored "-Wdeclaration-after-statement"
++#include <limits.h>
++#include <stdarg.h>
++#include <stdlib.h>
++#include <string.h>
++#define ZYGL_NAMES
++#include <stddef.h>
++#include "SDL_zygl.h"
++#include "SDL_video.h"
++#ifndef GL_CONTEXT_FLAGS             /* GLES 3.2's */
++#define GL_CONTEXT_FLAGS 0x821E
++#endif
++struct zygl zygl;
++bool zygl_load(void)
++{
++    static int ok = -1; size_t i;
++    if (ok < 0) for (ok = 1, i = 0; i < SDL_arraysize(zygl_names); i++) if (!(*(void **)((char *)&zygl + zygl_names[i].at) = SDL_GL_GetProcAddress(zygl_names[i].n))) { fprintf(stderr, "zystate: no %s\n", zygl_names[i].n); ok = 0; }
++    return ok;
++}
++
++
++#define NO(...) do { snprintf(why, n, __VA_ARGS__); return false; } while (0)
++#define ARR(a) (int)(sizeof(a) / sizeof *(a))
++static void wi(FILE *f, int v) { fwrite(&v, 4, 1, f); }
++static int  ri(FILE *f) { int v = 0; if (fread(&v, 4, 1, f) != 1) v = 0; return v; }
++static int  gi(GLenum e) { GLint v[4] = { 0 }; glGetIntegerv(e, v); return v[0]; }
++static void clr(void) { while (glGetError()) { } }
++#define STEP(what) do { GLenum e_ = glGetError(); if (e_) NO("%s: 0x%x", what, e_); } while (0)
++
++/* The save proves its own load (gls_save): the whole file goes into a second
++ * context first, which is thrown away. SLIM: with room for one texture at a
++ * time, so what is drawn into is not whole there. */
++enum { NOT, WHOLE, SLIM };
++static int proof;
++static long unpacked;                   /* what comes back larger than it was: compressed textures, as RGBA */
++#define ROOM (32L << 20)
++/* The memory that is free, in bytes; 0 when it cannot be told */
++static long room(void)
++{
++	char l[128]; unsigned long long k = 0; FILE *f = fopen("/proc/meminfo", "r");
++	while (f && fgets(l, sizeof l, f) && sscanf(l, "MemAvailable: %llu", &k) != 1) { }
++	if (f) fclose(f);
++	k *= 1024;
++	return k > (unsigned long long)LONG_MAX ? LONG_MAX : (long)k;
++}
++
++static const GLenum TT[] = { GL_TEXTURE_2D, GL_TEXTURE_CUBE_MAP };
++static const GLenum TB[] = { GL_TEXTURE_BINDING_2D, GL_TEXTURE_BINDING_CUBE_MAP };
++static const GLenum TP[] = { GL_TEXTURE_MIN_FILTER, GL_TEXTURE_MAG_FILTER, GL_TEXTURE_WRAP_S, GL_TEXTURE_WRAP_T,
++	GL_TEXTURE_WRAP_R, GL_TEXTURE_BASE_LEVEL, GL_TEXTURE_MAX_LEVEL, GL_TEXTURE_COMPARE_MODE, GL_TEXTURE_COMPARE_FUNC,
++	GL_TEXTURE_SWIZZLE_R, GL_TEXTURE_SWIZZLE_G, GL_TEXTURE_SWIZZLE_B, GL_TEXTURE_SWIZZLE_A };
++static const GLenum SP[] = { GL_TEXTURE_MIN_FILTER, GL_TEXTURE_MAG_FILTER, GL_TEXTURE_WRAP_S, GL_TEXTURE_WRAP_T,
++	GL_TEXTURE_WRAP_R, GL_TEXTURE_COMPARE_MODE, GL_TEXTURE_COMPARE_FUNC };
++static const GLenum BT[] = { GL_ARRAY_BUFFER, GL_COPY_READ_BUFFER, GL_COPY_WRITE_BUFFER, GL_PIXEL_PACK_BUFFER,
++	GL_PIXEL_UNPACK_BUFFER, GL_UNIFORM_BUFFER, GL_TRANSFORM_FEEDBACK_BUFFER };
++static const GLenum BB[] = { GL_ARRAY_BUFFER_BINDING, GL_COPY_READ_BUFFER_BINDING, GL_COPY_WRITE_BUFFER_BINDING,
++	GL_PIXEL_PACK_BUFFER_BINDING, GL_PIXEL_UNPACK_BUFFER_BINDING, GL_UNIFORM_BUFFER_BINDING, GL_TRANSFORM_FEEDBACK_BUFFER_BINDING };
++static const GLenum EN[] = { GL_BLEND, GL_CULL_FACE, GL_DEPTH_TEST, GL_DITHER, GL_POLYGON_OFFSET_FILL, GL_SCISSOR_TEST,
++	GL_STENCIL_TEST, GL_SAMPLE_ALPHA_TO_COVERAGE, GL_SAMPLE_COVERAGE, GL_PRIMITIVE_RESTART_FIXED_INDEX, GL_RASTERIZER_DISCARD };
++static const GLenum PS[] = { GL_UNPACK_ALIGNMENT, GL_UNPACK_ROW_LENGTH, GL_UNPACK_IMAGE_HEIGHT, GL_UNPACK_SKIP_PIXELS,
++	GL_UNPACK_SKIP_ROWS, GL_UNPACK_SKIP_IMAGES, GL_PACK_ALIGNMENT, GL_PACK_ROW_LENGTH, GL_PACK_SKIP_PIXELS, GL_PACK_SKIP_ROWS };
++
++/* A texture's texels by drawing it, for the formats no framebuffer takes:
++ * luminance, alpha, compressed */
++static GLuint blit_prog(bool cube)
++{
++	const char *vs = "#version 300 es\nvoid main(){vec2 p=vec2((gl_VertexID&1)*4-1,(gl_VertexID&2)*2-1);gl_Position=vec4(p,0,1);}";
++	const char *f2 = "#version 300 es\nprecision highp float;uniform highp sampler2D t;uniform int l;out vec4 c;void main(){c=texelFetch(t,ivec2(gl_FragCoord.xy),l);}";
++	const char *fc = "#version 300 es\nprecision highp float;uniform highp samplerCube t;uniform int l;uniform int s;uniform float w;out vec4 c;void main(){vec2 q=gl_FragCoord.xy/w*2.-1.;"
++		"vec3 d=s==0?vec3(1,-q.y,-q.x):s==1?vec3(-1,-q.y,q.x):s==2?vec3(q.x,1,q.y):s==3?vec3(q.x,-1,-q.y):s==4?vec3(q.x,-q.y,1):vec3(-q.x,-q.y,-1);c=textureLod(t,d,float(l));}";
++	const char *fs = cube ? fc : f2;
++	GLuint v = glCreateShader(GL_VERTEX_SHADER), g = glCreateShader(GL_FRAGMENT_SHADER), p = glCreateProgram();
++	glShaderSource(v, 1, &vs, NULL); glCompileShader(v); glShaderSource(g, 1, &fs, NULL); glCompileShader(g);
++	glAttachShader(p, v); glAttachShader(p, g); glLinkProgram(p); glDeleteShader(v); glDeleteShader(g);
++	return p;
++}
++
++/* State that our own drawing, reading and uploading needs plain; the game's
++ * has been read before */
++static void plain(void)
++{
++	int i;
++	for (i = 0; i < ARR(EN); i++) glDisable(EN[i]);
++	for (i = 0; i < ARR(PS); i++) glPixelStorei(PS[i], PS[i] == GL_UNPACK_ALIGNMENT || PS[i] == GL_PACK_ALIGNMENT ? 1 : 0);
++	for (i = 0; i < ARR(BT); i++) glBindBuffer(BT[i], 0);
++	glColorMask(1, 1, 1, 1); glActiveTexture(GL_TEXTURE0); glBindSampler(0, 0); glBindVertexArray(0);
++}
++
++/* The global state: read into f, or put from f. The names it has are bound
++ * as they are, so the objects are there first. */
++static void state(FILE *f, bool save)
++{
++	int i, k, v[4]; float c[4]; GLboolean m[4];
++	int units = gi(GL_MAX_COMBINED_TEXTURE_IMAGE_UNITS), ubo = gi(GL_MAX_UNIFORM_BUFFER_BINDINGS);
++#define ST(e, put) do { if (save) { memset(v, 0, sizeof v); glGetIntegerv(e, v); fwrite(v, 4, 4, f); } else { if (fread(v, 4, 4, f) != 4) return; put; } } while (0)
++#define SF(e, put) do { if (save) { memset(c, 0, sizeof c); glGetFloatv(e, c); fwrite(c, 4, 4, f); } else { if (fread(c, 4, 4, f) != 4) return; put; } } while (0)
++	for (i = 0; i < ARR(EN); i++) if (save) wi(f, glIsEnabled(EN[i])); else if (ri(f)) glEnable(EN[i]); else glDisable(EN[i]);
++	for (i = 0; i < ARR(PS); i++) if (save) wi(f, gi(PS[i])); else glPixelStorei(PS[i], ri(f));
++	for (i = 0; i < ubo; i++) {
++		GLint b; GLint64 o, z; if (save) { glGetIntegeri_v(GL_UNIFORM_BUFFER_BINDING, i, &b); glGetInteger64i_v(GL_UNIFORM_BUFFER_START, i, &o); glGetInteger64i_v(GL_UNIFORM_BUFFER_SIZE, i, &z);
++			wi(f, b); wi(f, (int)o); wi(f, (int)z); } else { b = ri(f); o = ri(f); z = ri(f); if (b && z) glBindBufferRange(GL_UNIFORM_BUFFER, i, b, o, z); else if (b) glBindBufferBase(GL_UNIFORM_BUFFER, i, b); } }
++	for (i = 0; i < ARR(BT); i++) if (save) wi(f, gi(BB[i])); else glBindBuffer(BT[i], ri(f));
++	k = save ? gi(GL_ACTIVE_TEXTURE) : 0;
++	for (i = 0; i < units; i++) { int t; glActiveTexture(GL_TEXTURE0 + i);
++		for (t = 0; t < ARR(TT); t++) if (save) wi(f, gi(TB[t])); else glBindTexture(TT[t], ri(f));
++		if (save) wi(f, gi(GL_SAMPLER_BINDING)); else glBindSampler(i, ri(f)); }
++	if (save) { glActiveTexture(k); wi(f, k); } else glActiveTexture(ri(f));
++	if (save) wi(f, gi(GL_CURRENT_PROGRAM)); else glUseProgram(ri(f));
++	if (save) wi(f, gi(GL_VERTEX_ARRAY_BINDING)); else glBindVertexArray(ri(f));
++	if (save) wi(f, gi(GL_RENDERBUFFER_BINDING)); else glBindRenderbuffer(GL_RENDERBUFFER, ri(f));
++	if (save) wi(f, gi(GL_DRAW_FRAMEBUFFER_BINDING)); else glBindFramebuffer(GL_DRAW_FRAMEBUFFER, ri(f));
++	if (save) wi(f, gi(GL_READ_FRAMEBUFFER_BINDING)); else glBindFramebuffer(GL_READ_FRAMEBUFFER, ri(f));
++	ST(GL_VIEWPORT, glViewport(v[0], v[1], v[2], v[3])); ST(GL_SCISSOR_BOX, glScissor(v[0], v[1], v[2], v[3]));
++	SF(GL_COLOR_CLEAR_VALUE, glClearColor(c[0], c[1], c[2], c[3])); SF(GL_DEPTH_CLEAR_VALUE, glClearDepthf(c[0]));
++	ST(GL_STENCIL_CLEAR_VALUE, glClearStencil(v[0])); SF(GL_BLEND_COLOR, glBlendColor(c[0], c[1], c[2], c[3]));
++	SF(GL_DEPTH_RANGE, glDepthRangef(c[0], c[1])); SF(GL_LINE_WIDTH, glLineWidth(c[0]));
++	ST(GL_DEPTH_FUNC, glDepthFunc(v[0])); ST(GL_DEPTH_WRITEMASK, glDepthMask(v[0])); ST(GL_CULL_FACE_MODE, glCullFace(v[0])); ST(GL_FRONT_FACE, glFrontFace(v[0]));
++	{ GLenum q[] = { GL_BLEND_SRC_RGB, GL_BLEND_DST_RGB, GL_BLEND_SRC_ALPHA, GL_BLEND_DST_ALPHA, GL_BLEND_EQUATION_RGB, GL_BLEND_EQUATION_ALPHA }; int b[6];
++	  for (i = 0; i < 6; i++) if (save) wi(f, gi(q[i])); else b[i] = ri(f);
++	  if (!save) { glBlendFuncSeparate(b[0], b[1], b[2], b[3]); glBlendEquationSeparate(b[4], b[5]); } }
++	for (k = 0; k < 2; k++) { GLenum q[2][7] = { { GL_STENCIL_FUNC, GL_STENCIL_REF, GL_STENCIL_VALUE_MASK, GL_STENCIL_FAIL, GL_STENCIL_PASS_DEPTH_FAIL, GL_STENCIL_PASS_DEPTH_PASS, GL_STENCIL_WRITEMASK },
++		{ GL_STENCIL_BACK_FUNC, GL_STENCIL_BACK_REF, GL_STENCIL_BACK_VALUE_MASK, GL_STENCIL_BACK_FAIL, GL_STENCIL_BACK_PASS_DEPTH_FAIL, GL_STENCIL_BACK_PASS_DEPTH_PASS, GL_STENCIL_BACK_WRITEMASK } };
++		int b[7]; GLenum face = k ? GL_BACK : GL_FRONT;
++		for (i = 0; i < 7; i++) if (save) wi(f, gi(q[k][i])); else b[i] = ri(f);
++		if (!save) { glStencilFuncSeparate(face, b[0], b[1], b[2]); glStencilOpSeparate(face, b[3], b[4], b[5]); glStencilMaskSeparate(face, b[6]); } }
++	if (save) { glGetBooleanv(GL_COLOR_WRITEMASK, m); fwrite(m, 1, 4, f); } else if (fread(m, 1, 4, f) == 4) glColorMask(m[0], m[1], m[2], m[3]);
++	{ float p[2]; if (save) { glGetFloatv(GL_POLYGON_OFFSET_FACTOR, p); glGetFloatv(GL_POLYGON_OFFSET_UNITS, p + 1); fwrite(p, 4, 2, f); } else if (fread(p, 4, 2, f) == 2) glPolygonOffset(p[0], p[1]); }
++}
++
++/* The highest name of a kind that the program holds, or -1: this driver's names
++ * cannot be told. Every name is asked, from NAMES down, so a hole of freed
++ * names under it, however large, hides none. A name that was given and never
++ * bound is no object yet, and the driver says so: it shows as a gap in the
++ * names given to us, which are the lowest free ones in their order. */
++#define NAMES 65536
++static int top(void (*gen)(GLsizei, GLuint *), void (*del)(GLsizei, const GLuint *), GLboolean (*is)(GLuint))
++{
++	GLuint g[256], *all = NULL, *more; int hi, last = 0, na = 0, k; bool gap, order = true, end = false;
++	for (hi = NAMES; hi > 0 && !is(hi); hi--) { }
++	if (hi > NAMES / 2) return -1;
++	while (order && !end && na <= NAMES && (more = realloc(all, sizeof g + sizeof *g * na))) {
++		all = more; gen(256, g); memcpy(all + na, g, sizeof g); na += 256;
++		for (k = 0, gap = false; k < 256 && order; last = (int)g[k++]) {
++			if ((int)g[k] <= last) order = false;
++			if ((int)g[k] > last + 1) { if (k) gap = true; if ((int)g[k] - 1 > hi) hi = (int)g[k] - 1; }
++		}
++		end = !gap && (int)g[0] > hi;
++	}
++	if (na) del(na, all);
++	free(all);
++	return order && end ? hi : -1;
++}
++
++/* How many numbers a uniform of this type is, and which: 'f', 'i' (samplers
++ * too), 'u', or a matrix, 'm' with its columns and rows */
++static int uni_n(GLenum t, int *kind)
++{
++#define MAT(c, r) *kind = 'm' | (c) << 8 | (r) << 12; return (c) * (r)
++	*kind = 'f';
++	switch (t) {
++	case GL_FLOAT: return 1; case GL_FLOAT_VEC2: return 2; case GL_FLOAT_VEC3: return 3; case GL_FLOAT_VEC4: return 4;
++	case GL_FLOAT_MAT2: MAT(2, 2); case GL_FLOAT_MAT3: MAT(3, 3); case GL_FLOAT_MAT4: MAT(4, 4);
++	case GL_FLOAT_MAT2x3: MAT(2, 3); case GL_FLOAT_MAT2x4: MAT(2, 4); case GL_FLOAT_MAT3x2: MAT(3, 2);
++	case GL_FLOAT_MAT3x4: MAT(3, 4); case GL_FLOAT_MAT4x2: MAT(4, 2); case GL_FLOAT_MAT4x3: MAT(4, 3); }
++	*kind = 'u';
++	switch (t) { case GL_UNSIGNED_INT: return 1; case GL_UNSIGNED_INT_VEC2: return 2; case GL_UNSIGNED_INT_VEC3: return 3; case GL_UNSIGNED_INT_VEC4: return 4; }
++	*kind = 'i';
++	switch (t) {
++	case GL_INT_VEC2: case GL_BOOL_VEC2: return 2; case GL_INT_VEC3: case GL_BOOL_VEC3: return 3; case GL_INT_VEC4: case GL_BOOL_VEC4: return 4;
++	default: return 1; }
++}
++static void uni_put(int loc, int n, int kind, const float *v)
++{
++	const GLint *i = (const GLint *)v; const GLuint *u = (const GLuint *)v;
++	switch (kind & 0xff) {
++	case 'f': (n == 1 ? glUniform1fv : n == 2 ? glUniform2fv : n == 3 ? glUniform3fv : glUniform4fv)(loc, 1, v); return;
++	case 'i': (n == 1 ? glUniform1iv : n == 2 ? glUniform2iv : n == 3 ? glUniform3iv : glUniform4iv)(loc, 1, i); return;
++	case 'u': (n == 1 ? glUniform1uiv : n == 2 ? glUniform2uiv : n == 3 ? glUniform3uiv : glUniform4uiv)(loc, 1, u); return; }
++	switch (kind >> 8) {
++	case 0x22: glUniformMatrix2fv(loc, 1, 0, v); return; case 0x33: glUniformMatrix3fv(loc, 1, 0, v); return; case 0x44: glUniformMatrix4fv(loc, 1, 0, v); return;
++	case 0x32: glUniformMatrix2x3fv(loc, 1, 0, v); return; case 0x42: glUniformMatrix2x4fv(loc, 1, 0, v); return; case 0x23: glUniformMatrix3x2fv(loc, 1, 0, v); return;
++	case 0x43: glUniformMatrix3x4fv(loc, 1, 0, v); return; case 0x24: glUniformMatrix4x2fv(loc, 1, 0, v); return; case 0x34: glUniformMatrix4x3fv(loc, 1, 0, v); return; }
++}
++
++static bool uniforms(FILE *f, GLuint p, bool save)
++{
++	int i, k, nu = 0;
++	if (!save) {
++		glUseProgram(p); nu = ri(f);
++		for (i = 0; i < nu; i++) { int loc = ri(f), cn = ri(f), kind = ri(f); float v[16];
++			if (fread(v, 4, 16, f) != 16) return false;
++			uni_put(loc, cn, kind, v); }
++		nu = ri(f); for (i = 0; i < nu; i++) glUniformBlockBinding(p, i, ri(f));
++		return !glGetError();
++	}
++	long at = ftell(f); wi(f, 0); glGetProgramiv(p, GL_ACTIVE_UNIFORMS, &k);
++	for (i = 0; i < k; i++) { char name[300], e[320]; GLint sz; GLenum ty; int kind, j, cn;
++		glGetActiveUniform(p, i, sizeof name, NULL, &sz, &ty, name); cn = uni_n(ty, &kind);
++		if (strlen(name) > 3 && !strcmp(name + strlen(name) - 3, "[0]")) name[strlen(name) - 3] = 0;
++		for (j = 0; j < sz; j++) { float v[16] = { 0 }; int loc;
++			snprintf(e, sizeof e, sz > 1 ? "%s[%d]" : "%s", name, j); loc = glGetUniformLocation(p, e); if (loc < 0) continue;
++			if (kind == 'i') glGetUniformiv(p, loc, (GLint *)v); else if (kind == 'u') glGetUniformuiv(p, loc, (GLuint *)v); else glGetUniformfv(p, loc, v);
++			wi(f, loc); wi(f, cn); wi(f, kind); fwrite(v, 4, 16, f); nu++; } }
++	fseek(f, at, SEEK_SET); wi(f, nu); fseek(f, 0, SEEK_END);
++	glGetProgramiv(p, GL_ACTIVE_UNIFORM_BLOCKS, &k); wi(f, k);
++	for (i = 0; i < k; i++) { GLint b; glGetActiveUniformBlockiv(p, i, GL_UNIFORM_BLOCK_BINDING, &b); wi(f, b); }
++	return true;
++}
++
++/* The colour formats that go back, and how their texels are given: the save
++ * takes no other one, and put_level() asks the same row */
++static const struct { GLenum in, ef; int c; } FM[] = {
++	{ GL_RGBA, GL_RGBA, 4 }, { GL_RGBA8, GL_RGBA, 4 }, { GL_RGBA4, GL_RGBA, 4 }, { GL_RGB5_A1, GL_RGBA, 4 }, { GL_RGB, GL_RGB, 3 }, { GL_RGB8, GL_RGB, 3 }, { GL_RGB565, GL_RGB, 3 },
++	{ GL_BGRA_EXT, GL_BGRA_EXT, 4 }, { GL_BGRA8_EXT, GL_BGRA_EXT, 4 }, { GL_RED, GL_RED, 1 }, { GL_R8, GL_RED, 1 }, { GL_RG, GL_RG, 2 }, { GL_RG8, GL_RG, 2 },
++	{ GL_ALPHA, GL_ALPHA, 1 }, { GL_ALPHA8_EXT, GL_ALPHA, 1 }, { GL_LUMINANCE, GL_LUMINANCE, 1 }, { GL_LUMINANCE8_EXT, GL_LUMINANCE, 1 },
++	{ GL_LUMINANCE_ALPHA, GL_LUMINANCE_ALPHA, 2 }, { GL_LUMINANCE8_ALPHA8_EXT, GL_LUMINANCE_ALPHA, 2 } };
++static int colour(GLenum in) { int i; for (i = 0; i < ARR(FM); i++) if (FM[i].in == in) return i; return -1; }
++
++/* RGBA bytes as `fmt` wants them */
++static void put_level(GLenum tg, int l, int fmt, int w, int h, unsigned char *px, bool sub, bool comp, bool depth, int rs)
++{
++	GLenum ef = GL_RGBA, ty = GL_UNSIGNED_BYTE, in = fmt; int i, c = 4, np = w * h;
++	if (depth) { ef = GL_DEPTH_COMPONENT; ty = GL_UNSIGNED_INT; if (fmt == GL_DEPTH24_STENCIL8 || fmt == GL_DEPTH_STENCIL) { ef = GL_DEPTH_STENCIL; ty = GL_UNSIGNED_INT_24_8; }
++		if (fmt == GL_DEPTH_COMPONENT32F) ty = GL_FLOAT;
++		if (fmt == GL_DEPTH32F_STENCIL8) { ef = GL_DEPTH_STENCIL; ty = GL_FLOAT_32_UNSIGNED_INT_24_8_REV; }
++		if (!sub) glTexImage2D(tg, l, in, w, h, 0, ef, ty, NULL); return; }
++	if (comp) in = GL_RGBA8;
++	/* 16 bits a texel, also where the driver only says "RGB" (rs is red's bits): kept so, as smoothing rounds by the size */
++	if (!comp && (rs == 5 || rs == 4) && (in == GL_RGB || in == GL_RGB565 || in == GL_RGBA || in == GL_RGBA4 || in == GL_RGB5_A1)) {
++		unsigned short *o = (unsigned short *)px; bool rgb = in == GL_RGB || in == GL_RGB565;
++#define ZB(v, m) (((v) * (m) + 127) / 255)
++		for (i = 0; i < np; i++) { unsigned char *s = px + i * 4; unsigned r = s[0], g = s[1], b = s[2], a = s[3];
++			o[i] = rgb ? ZB(r, 31) << 11 | ZB(g, 63) << 5 | ZB(b, 31) : rs == 4 ? ZB(r, 15) << 12 | ZB(g, 15) << 8 | ZB(b, 15) << 4 | ZB(a, 15) : ZB(r, 31) << 11 | ZB(g, 31) << 6 | ZB(b, 31) << 1 | ZB(a, 1); }
++		ef = rgb ? GL_RGB : GL_RGBA; ty = rgb ? GL_UNSIGNED_SHORT_5_6_5 : rs == 4 ? GL_UNSIGNED_SHORT_4_4_4_4 : GL_UNSIGNED_SHORT_5_5_5_1;
++		if (sub) glTexSubImage2D(tg, l, 0, 0, w, h, ef, ty, px); else glTexImage2D(tg, l, in, w, h, 0, ef, ty, px);
++		return;
++	}
++	if ((i = colour(in)) >= 0) { ef = FM[i].ef; c = FM[i].c; }
++	for (i = 0; i < np && (c < 4 || ef == GL_BGRA_EXT); i++) { unsigned char *s = px + i * 4, *d = px + i * c, r = s[0], g = s[1], b = s[2], a = s[3];
++		if (ef == GL_ALPHA) d[0] = a; else if (ef == GL_LUMINANCE_ALPHA) d[0] = r, d[1] = a; else if (ef == GL_BGRA_EXT) d[0] = b, d[1] = g, d[2] = r, d[3] = a;
++		else { d[0] = r; if (c > 1) d[1] = g; if (c > 2) d[2] = b; } }
++	if (sub) glTexSubImage2D(tg, l, 0, 0, w, h, ef, ty, px); else glTexImage2D(tg, l, in, w, h, 0, ef, ty, px);
++}
++
++/* Its levels, its own parameters aside */
++static bool tex_levels(FILE *f, int name, int t, int levels, GLuint fbo, GLuint *bp, char *why, size_t n)
++{
++	int i, l; GLenum first = t ? GL_TEXTURE_CUBE_MAP_POSITIVE_X : GL_TEXTURE_2D;
++	for (l = 0; l < levels; l++) for (i = 0; i < (t ? 6 : 1); i++) {
++		GLint w, h, fmt, comp, rs, dep, srgb, rt = 0, at = 0; GLenum tg = first + i;
++		glGetTexLevelParameteriv(tg, l, GL_TEXTURE_WIDTH, &w); glGetTexLevelParameteriv(tg, l, GL_TEXTURE_HEIGHT, &h);
++		glGetTexLevelParameteriv(tg, l, GL_TEXTURE_INTERNAL_FORMAT, &fmt); glGetTexLevelParameteriv(tg, l, GL_TEXTURE_COMPRESSED, &comp);
++		glGetTexLevelParameteriv(tg, l, GL_TEXTURE_RED_SIZE, &rs); glGetTexLevelParameteriv(tg, l, GL_TEXTURE_DEPTH_SIZE, &dep);
++		glGetTexLevelParameteriv(tg, l, GL_TEXTURE_RED_TYPE, &rt); glGetTexLevelParameteriv(tg, l, GL_TEXTURE_ALPHA_TYPE, &at);
++		srgb = fmt == GL_SRGB8 || fmt == GL_SRGB8_ALPHA8 || fmt == GL_COMPRESSED_SRGB8_ETC2 || fmt == GL_COMPRESSED_SRGB8_PUNCHTHROUGH_ALPHA1_ETC2 || fmt == GL_COMPRESSED_SRGB8_ALPHA8_ETC2_EAC ||
++			(fmt >= 0x8C4C && fmt <= 0x8C4F) || (fmt >= 0x93D0 && fmt <= 0x93DD) || fmt == 0x8E8D;       /* S3TC, ASTC, BPTC */
++		wi(f, w); wi(f, h); wi(f, fmt); wi(f, comp); wi(f, rs); wi(f, dep);
++		if (!w) continue;
++		if (!dep) {
++			if ((rt != GL_UNSIGNED_NORMALIZED && rt != GL_NONE) || (at != GL_UNSIGNED_NORMALIZED && at != GL_NONE)) NO("a float, integer or signed texture (%d, 0x%x)", name, fmt);
++			if (srgb) NO("an sRGB texture (%d)", name);
++			if (rs > 8 || (!comp && colour(fmt) < 0)) NO("a texture of a format that is not put back (%d, 0x%x)", name, fmt);
++		}
++		if (dep) continue;                     /* depth: nothing of last frame's is used again */
++		unsigned char *px = malloc((size_t)w * h * 4); if (!px) NO("no memory");
++		if (comp) unpacked += (long)w * h * 4;
++		glBindFramebuffer(GL_FRAMEBUFFER, fbo); glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, tg, name, l);
++		if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
++			GLuint tmp; if (!bp[t]) bp[t] = blit_prog(t);
++			glGenTextures(1, &tmp); glActiveTexture(GL_TEXTURE1); glBindTexture(GL_TEXTURE_2D, tmp); glTexStorage2D(GL_TEXTURE_2D, 1, GL_RGBA8, w, h);
++			glActiveTexture(GL_TEXTURE0); glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, tmp, 0);
++			glUseProgram(bp[t]); glUniform1i(glGetUniformLocation(bp[t], "l"), l); glUniform1i(glGetUniformLocation(bp[t], "s"), i); glUniform1f(glGetUniformLocation(bp[t], "w"), w);
++			glViewport(0, 0, w, h); glDrawArrays(GL_TRIANGLES, 0, 3); glReadPixels(0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, px); glDeleteTextures(1, &tmp);
++		} else glReadPixels(0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, px);
++		fwrite(px, 4, (size_t)w * h, f); free(px);
++	}
++	return true;
++}
++
++static bool tex_save(FILE *f, int name, GLuint fbo, GLuint *bp, char *why, size_t n)
++{
++	int t, i, levels, imm = 0, il = 0; GLint v; bool ok;
++	for (t = 0, clr(); t < ARR(TT); t++) { glBindTexture(TT[t], name); if (!glGetError()) break; }
++	if (t == ARR(TT)) NO("a 3D, array or multisample texture (%d)", name);
++	wi(f, name); wi(f, t);
++	glGetTexParameteriv(TT[t], GL_TEXTURE_IMMUTABLE_FORMAT, &imm); glGetTexParameteriv(TT[t], GL_TEXTURE_IMMUTABLE_LEVELS, &il);
++	GLenum first = t ? GL_TEXTURE_CUBE_MAP_POSITIVE_X : GL_TEXTURE_2D;
++	for (levels = 0; levels < 15; levels++) { glGetTexLevelParameteriv(first, levels, GL_TEXTURE_WIDTH, &v); if (!v) break; }
++	if (imm) levels = il;
++	wi(f, imm); wi(f, levels);
++	/* its own parameters go aside while its levels are read */
++	int par[ARR(TP)]; for (i = 0; i < ARR(TP); i++) { par[i] = 0; glGetTexParameteriv(TT[t], TP[i], &par[i]); wi(f, par[i]); }
++	glTexParameteri(TT[t], GL_TEXTURE_BASE_LEVEL, 0); glTexParameteri(TT[t], GL_TEXTURE_MAX_LEVEL, 1000);
++	glTexParameteri(TT[t], GL_TEXTURE_MIN_FILTER, levels > 1 ? GL_NEAREST_MIPMAP_NEAREST : GL_NEAREST); glTexParameteri(TT[t], GL_TEXTURE_MAG_FILTER, GL_NEAREST);
++	for (i = 9; i < 13; i++) glTexParameteri(TT[t], TP[i], GL_RED + i - 9);
++	ok = tex_levels(f, name, t, levels, fbo, bp, why, n);
++	for (i = 0; i < ARR(TP); i++) glTexParameteri(TT[t], TP[i], par[i]);
++	clr();
++	return ok;
++}
++
++static bool tex_load(FILE *f, char *why, size_t n)
++{
++	int name = ri(f), t = ri(f), imm = ri(f), levels = ri(f), par[ARR(TP)], i, l;
++	for (i = 0; i < ARR(TP); i++) par[i] = ri(f);
++	glBindTexture(TT[t], name);
++	for (l = 0; l < levels; l++) for (i = 0; i < (t ? 6 : 1); i++) {
++		int w = ri(f), h = ri(f), fmt = ri(f), comp = ri(f), rs = ri(f), dep = ri(f); GLenum tg = (t ? GL_TEXTURE_CUBE_MAP_POSITIVE_X : GL_TEXTURE_2D) + i;
++		if (imm && !l && !i) glTexStorage2D(TT[t], levels, comp ? GL_RGBA8 : fmt, w, h);
++		if (dep) { put_level(tg, l, fmt, w, h, NULL, imm, false, true, rs); continue; }
++		if (!w) continue;
++		unsigned char *px = malloc((size_t)w * h * 4); if (!px) NO("no memory");
++		if (fread(px, 4, (size_t)w * h, f) != (size_t)w * h) { free(px); NO("the file ends in texture %d", name); }
++		put_level(tg, l, fmt, w, h, px, imm, comp, false, rs); free(px);
++	}
++	for (i = 0; i < ARR(TP); i++) glTexParameteri(TT[t], TP[i], par[i]);
++	GLenum e = glGetError(); if (e) NO("texture %d: 0x%x", name, e);
++	if (proof == SLIM) { GLuint x = name; glDeleteTextures(1, &x); glFinish(); glGenTextures(1, &x); if ((int)x != name) NO("texture %d came as %u", name, x); glBindTexture(TT[t], name); }
++	return true;
++}
++
++/* Every object into f. A NO leaves here at once: what this has bound, made and
++ * switched is gls_save's to put back */
++static bool objects(FILE *f, GLuint *fbo, GLuint *bp, char *why, size_t n)
++{
++	int hi, fhi, k, i, c; long at;
++#define HEAD(is) at = ftell(f); wi(f, hi); wi(f, 0); for (k = 1, c = 0; k <= hi; k++) if (is(k)) { c++;
++#define TAIL } fseek(f, at + 4, SEEK_SET); wi(f, c); fseek(f, 0, SEEK_END);
++	/* programs and shaders share their names */
++	for (hi = NAMES; hi > 0 && !glIsProgram(hi) && !glIsShader(hi); hi--) { }
++	if (hi > NAMES / 2) NO("too many programs");
++	at = ftell(f); wi(f, hi); wi(f, 0);
++	for (k = 1, c = 0; k <= hi; k++) {
++		if (glIsShader(k)) { GLint ty, len, ok, del; char *src; c++;
++			glGetShaderiv(k, GL_SHADER_TYPE, &ty); glGetShaderiv(k, GL_SHADER_SOURCE_LENGTH, &len); glGetShaderiv(k, GL_COMPILE_STATUS, &ok); glGetShaderiv(k, GL_DELETE_STATUS, &del);
++			src = calloc(1, len + 1); if (len) glGetShaderSource(k, len, NULL, src);
++			wi(f, k); wi(f, ty); wi(f, ok); wi(f, del); wi(f, len); fwrite(src, 1, len, f); free(src); }
++		else if (glIsProgram(k)) { GLint ok, len, na; GLenum bf = 0; GLuint sh[8]; void *b; c++;
++			glGetProgramiv(k, GL_LINK_STATUS, &ok); glGetProgramiv(k, GL_PROGRAM_BINARY_LENGTH, &len); glGetAttachedShaders(k, 8, &na, sh);
++			b = malloc(len + 1); if (ok) glGetProgramBinary(k, len, &len, &bf, b); else len = 0;
++			wi(f, k); wi(f, 0); wi(f, na); fwrite(sh, 4, na, f); wi(f, bf); wi(f, len); fwrite(b, 1, len, f); free(b);
++			if (len) uniforms(f, k, true); else if (ok) NO("program %d has no binary", k); }
++	}
++	fseek(f, at + 4, SEEK_SET); wi(f, c); fseek(f, 0, SEEK_END);
++	if ((hi = top(glGenBuffers, glDeleteBuffers, glIsBuffer)) < 0) NO("names of glGenBuffers");
++	HEAD(glIsBuffer) GLint sz, us, mp; void *p; glBindBuffer(GL_COPY_READ_BUFFER, k);
++		glGetBufferParameteriv(GL_COPY_READ_BUFFER, GL_BUFFER_SIZE, &sz); glGetBufferParameteriv(GL_COPY_READ_BUFFER, GL_BUFFER_USAGE, &us); glGetBufferParameteriv(GL_COPY_READ_BUFFER, GL_BUFFER_MAPPED, &mp);
++		if (mp) NO("buffer %d is mapped", k);
++		wi(f, k); wi(f, sz); wi(f, us); if (sz) { if (!(p = glMapBufferRange(GL_COPY_READ_BUFFER, 0, sz, GL_MAP_READ_BIT))) NO("buffer %d cannot be read", k); fwrite(p, 1, sz, f); glUnmapBuffer(GL_COPY_READ_BUFFER); }
++	TAIL
++	glBindBuffer(GL_COPY_READ_BUFFER, 0);
++	if ((hi = top(glGenTextures, glDeleteTextures, glIsTexture)) < 0) NO("names of glGenTextures"); 
++	if ((fhi = top(glGenFramebuffers, glDeleteFramebuffers, glIsFramebuffer)) < 0) NO("names of glGenFramebuffers");
++	glGenFramebuffers(1, fbo);
++	HEAD(glIsTexture) if (!tex_save(f, k, *fbo, bp, why, n)) return false; TAIL
++	if ((hi = top(glGenRenderbuffers, glDeleteRenderbuffers, glIsRenderbuffer)) < 0) NO("names of glGenRenderbuffers");
++	HEAD(glIsRenderbuffer) GLint w, h, fm, sm, r; glBindRenderbuffer(GL_RENDERBUFFER, k); glGetRenderbufferParameteriv(GL_RENDERBUFFER, GL_RENDERBUFFER_WIDTH, &w); glGetRenderbufferParameteriv(GL_RENDERBUFFER, GL_RENDERBUFFER_HEIGHT, &h);
++		glGetRenderbufferParameteriv(GL_RENDERBUFFER, GL_RENDERBUFFER_INTERNAL_FORMAT, &fm); glGetRenderbufferParameteriv(GL_RENDERBUFFER, GL_RENDERBUFFER_SAMPLES, &sm); glGetRenderbufferParameteriv(GL_RENDERBUFFER, GL_RENDERBUFFER_RED_SIZE, &r);
++		if (r) NO("a colour renderbuffer (%d)", k);
++		wi(f, k); wi(f, w); wi(f, h); wi(f, fm); wi(f, sm); TAIL
++	glBindFramebuffer(GL_FRAMEBUFFER, 0); glDeleteFramebuffers(1, fbo); *fbo = 0; hi = fhi;
++	HEAD(glIsFramebuffer) GLenum a[] = { GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT1, GL_COLOR_ATTACHMENT2, GL_COLOR_ATTACHMENT3, GL_DEPTH_ATTACHMENT, GL_STENCIL_ATTACHMENT };
++		glBindFramebuffer(GL_FRAMEBUFFER, k); wi(f, k);
++		for (i = 0; i < 6; i++) { GLint ty = 0, nm = 0, lv = 0, face = 0; glGetFramebufferAttachmentParameteriv(GL_FRAMEBUFFER, a[i], GL_FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE, &ty);
++			if (ty) glGetFramebufferAttachmentParameteriv(GL_FRAMEBUFFER, a[i], GL_FRAMEBUFFER_ATTACHMENT_OBJECT_NAME, &nm);
++			if (ty == GL_TEXTURE) { glGetFramebufferAttachmentParameteriv(GL_FRAMEBUFFER, a[i], GL_FRAMEBUFFER_ATTACHMENT_TEXTURE_LEVEL, &lv); glGetFramebufferAttachmentParameteriv(GL_FRAMEBUFFER, a[i], GL_FRAMEBUFFER_ATTACHMENT_TEXTURE_CUBE_MAP_FACE, &face); }
++			/* One that was deleted while this framebuffer was not the bound one is still in it, under a name that is no object any more, or a later one's.
++			 * That it is a later one of the same kind cannot be told. */
++			if ((ty == GL_TEXTURE && !glIsTexture(nm)) || (ty == GL_RENDERBUFFER && !glIsRenderbuffer(nm))) NO("framebuffer %d draws into a deleted one (%d)", k, nm);
++			if (ty == GL_TEXTURE) { GLint sm = 0; clr(); glGetFramebufferAttachmentParameteriv(GL_FRAMEBUFFER, a[i], GL_FRAMEBUFFER_ATTACHMENT_TEXTURE_SAMPLES_EXT, &sm); clr(); if (sm) NO("framebuffer %d draws with samples", k); }
++			wi(f, a[i]); wi(f, ty); wi(f, nm); wi(f, lv); wi(f, face); }
++		for (i = 4; i < gi(GL_MAX_COLOR_ATTACHMENTS); i++) { GLint ty = 0; glGetFramebufferAttachmentParameteriv(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0 + i, GL_FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE, &ty); if (ty) NO("framebuffer %d has more than 4 colours", k); }
++		for (i = 0; i < 4; i++) wi(f, gi(GL_DRAW_BUFFER0 + i)); wi(f, gi(GL_READ_BUFFER)); wi(f, glCheckFramebufferStatus(GL_FRAMEBUFFER)); TAIL
++	if ((hi = top(glGenSamplers, glDeleteSamplers, glIsSampler)) < 0) NO("names of glGenSamplers");
++	HEAD(glIsSampler) wi(f, k); for (i = 0; i < ARR(SP); i++) { GLint v; glGetSamplerParameteriv(k, SP[i], &v); wi(f, v); } TAIL
++	if ((hi = top(glGenVertexArrays, glDeleteVertexArrays, glIsVertexArray)) < 0) NO("names of glGenVertexArrays"); { int na = gi(GL_MAX_VERTEX_ATTRIBS); if (na > 16) na = 16;
++	at = ftell(f); wi(f, hi); wi(f, 0);
++	for (k = 0, c = 0; k <= hi; k++) if (!k || glIsVertexArray(k)) { c++; glBindVertexArray(k); wi(f, k); i = gi(GL_ELEMENT_ARRAY_BUFFER_BINDING); if (i && !glIsBuffer(i)) NO("vertex array %d reads a deleted buffer (%d)", k, i);
++		wi(f, i); wi(f, na);
++		for (i = 0; i < na; i++) { GLenum q[] = { GL_VERTEX_ATTRIB_ARRAY_ENABLED, GL_VERTEX_ATTRIB_ARRAY_SIZE, GL_VERTEX_ATTRIB_ARRAY_TYPE, GL_VERTEX_ATTRIB_ARRAY_NORMALIZED, GL_VERTEX_ATTRIB_ARRAY_STRIDE, GL_VERTEX_ATTRIB_ARRAY_INTEGER, GL_VERTEX_ATTRIB_ARRAY_DIVISOR, GL_VERTEX_ATTRIB_ARRAY_BUFFER_BINDING };
++			int j, v[8] = { 0 }; void *p; float cv[4]; for (j = 0; j < 8; j++) glGetVertexAttribiv(i, q[j], &v[j]);
++			/* deleted while another vertex array was the bound one: the data is still there, and cannot be asked for */
++			if (v[7] && !glIsBuffer(v[7])) { if (v[0]) NO("vertex array %d reads a deleted buffer (%d)", k, v[7]); v[7] = 0; }
++			fwrite(v, 4, 8, f);
++			glGetVertexAttribPointerv(i, GL_VERTEX_ATTRIB_ARRAY_POINTER, &p); fwrite(&p, sizeof p, 1, f); glGetVertexAttribfv(i, GL_CURRENT_VERTEX_ATTRIB, cv); fwrite(cv, 4, 4, f); } }
++	fseek(f, at + 4, SEEK_SET); wi(f, c); fseek(f, 0, SEEK_END); }
++	return true;
++}
++
++/* What was saved from `at` on, loaded once into another context: a no here is a
++ * refused save, and the game goes on. A no at the load itself would find the
++ * game's own context gone. */
++static bool proven(FILE *f, long at, const char *sb, size_t sn, gls_other *other, void *to, char *why, size_t n)
++{
++	char w2[160] = "", *b2 = NULL; size_t n2 = 0; long end = ftell(f), have = room(); FILE *s; bool ok;
++	if (end < 0 || fflush(f)) return false;
++	if (have && unpacked + ROOM > have) NO("no memory for a load (%ld MB of it unpacked textures)", unpacked >> 20);
++	if (!other(to, true)) NO("no second context");
++	proof = have && end - at + ROOM > have ? SLIM : WHOLE;
++	ok = !fseek(f, at, SEEK_SET) && gls_load(f, w2, sizeof w2);
++	proof = NOT;
++	if (ok && (s = open_memstream(&b2, &n2))) {
++		state(s, true);
++		ok = !fclose(s) && n2 == sn && !memcmp(b2, sb, sn);
++		if (!ok) snprintf(w2, sizeof w2, "another state");
++		free(b2);
++	}
++	clr();
++	if (!other(to, false)) NO("its own context is gone");
++	if (fseek(f, end, SEEK_SET)) return false;
++	if (!ok) NO("a load would fail: %s", w2);
++	return true;
++}
++
++/* What is in use and has no place in the file. A program that was deleted while
++ * it is the current one lives only until another is used, and the save uses its
++ * own. Asked first, before anything is bound. Fences cannot be listed: one that
++ * the program still waits for is not known after a load. */
++static bool alone(char *why, size_t n)
++{
++	static const struct { GLenum e; const char *what; } Q[] = { { GL_PROGRAM_PIPELINE_BINDING, "a program pipeline" }, { GL_TRANSFORM_FEEDBACK_ACTIVE, "transform feedback" }, { GL_TRANSFORM_FEEDBACK_BINDING, "transform feedback" },
++		{ GL_SHADER_STORAGE_BUFFER_BINDING, "a storage buffer" }, { GL_ATOMIC_COUNTER_BUFFER_BINDING, "an atomic counter" }, { GL_DRAW_INDIRECT_BUFFER_BINDING, "an indirect draw" }, { GL_DISPATCH_INDIRECT_BUFFER_BINDING, "an indirect compute" } };
++	static const struct { GLenum max, e; const char *what; } X[] = { { GL_MAX_SHADER_STORAGE_BUFFER_BINDINGS, GL_SHADER_STORAGE_BUFFER_BINDING, "a storage buffer" }, { GL_MAX_ATOMIC_COUNTER_BUFFER_BINDINGS, GL_ATOMIC_COUNTER_BUFFER_BINDING, "an atomic counter" } };
++	int i, k, p = gi(GL_CURRENT_PROGRAM); GLint del = 0, b;
++	if (p) glGetProgramiv(p, GL_DELETE_STATUS, &del);
++	if (del) NO("the program in use (%d) is a deleted one", p);
++	for (i = 0; i < ARR(Q); i++) if (gi(Q[i].e)) NO("%s is in use", Q[i].what);
++	for (i = 0; i < ARR(X); i++) for (k = gi(X[i].max); k-- > 0; ) { b = 0; glGetIntegeri_v(X[i].e, k, &b); if (b) NO("%s is in use", X[i].what); }
++	/* one that is only held is lost too: its name would be nothing, or be given again */
++	for (k = NAMES; k > 0; k--) if (glIsQuery(k) || glIsTransformFeedback(k) || glIsProgramPipeline(k)) NO("a query, transform feedback or program pipeline (%d)", k);
++	clr();
++	return true;
++}
++
++bool gls_save(FILE *f, gls_other *other, void *to, char *why, size_t n)
++{
++	long at = ftell(f);
++	GLuint fbo = 0, bp[2] = { 0 }; FILE *s; char *sb; size_t sn; bool ok; GLenum e; int i;
++	if (gi(GL_MAJOR_VERSION) * 10 + gi(GL_MINOR_VERSION) < 31) NO("this driver answers less than GLES 3.1");
++	if (!gi(GL_NUM_PROGRAM_BINARY_FORMATS)) NO("this driver gives no program binaries");
++	clr(); if (gi(GL_CONTEXT_FLAGS) & GL_CONTEXT_FLAG_NO_ERROR_BIT_KHR) NO("a context that tells no errors");
++	clr(); if (!alone(why, n)) { clr(); return false; }
++	glFinish(); unpacked = 0;
++	if (!(s = open_memstream(&sb, &sn))) NO("no memory");
++	state(s, true); if (fclose(s)) NO("no memory");       /* first: what follows binds over it */
++	if (!(s = fmemopen(sb, sn, "r"))) { free(sb); NO("no memory"); }
++	fwrite("ZYGL2\n\0", 8, 1, f); wi(f, (int)sn); fwrite(sb, sn, 1, f);
++	plain();
++	ok = objects(f, &fbo, bp, why, n);
++	/* the one way out, saved or not: the game goes on in this context, with its own state again */
++	if (fbo) glDeleteFramebuffers(1, &fbo);
++	for (i = 0; i < 2; i++) if (bp[i]) glDeleteProgram(bp[i]);
++	if (!ok) clr();
++	state(s, false); fclose(s);
++	if (!ok) clr();
++	else if ((e = glGetError())) { snprintf(why, n, "GL error 0x%x at the save", e); ok = false; }
++	else ok = !ferror(f) && proven(f, at, sb, sn, other, to, why, n);
++	free(sb);
++	return ok;
++}
++
++/* Names 1..hi taken, so none is given to the game that it might hold already;
++ * those not in use are given back when the caller knows they are free */
++#define RESERVE(gen) do { hi = ri(f); c = ri(f); if (hi) { GLuint *g = malloc(sizeof(GLuint) * hi); gen(hi, g); if (g[0] != 1 || g[hi - 1] != (GLuint)hi) { free(g); NO(#gen " gives other names"); } free(g); } } while (0)
++
++/* The load's own memory, a place for each use: it goes at the end, whatever way
++ * that is. A load that is only a proof ends in a game that plays on. */
++enum { STATE, MADE, USED, GOING, SOURCE, BINARY, BYTES, PLACES };
++static void *place[PLACES];
++static void *room_for(int i, size_t z) { free(place[i]); return place[i] = calloc(1, z ? z : 1); }
++
++static bool load(FILE *f, char *why, size_t n)
++{
++	char m[8]; int hi, c, i, sn; char *sb; GLuint *mk; int nmk = 0; unsigned char *isused;
++	if (fread(m, 8, 1, f) != 1 || memcmp(m, "ZYGL2", 5)) NO("no GL state");
++	sn = ri(f); if (!(sb = room_for(STATE, sn))) NO("no memory"); if (fread(sb, sn, 1, f) != 1) NO("the file ends");
++	clr(); plain();
++	hi = ri(f); c = ri(f); mk = room_for(MADE, (hi + 1) * sizeof *mk); isused = room_for(USED, hi + 1); (void)nmk;
++	{ /* each made under its name: shaders and programs share one row of names, in the order they are made */
++	  long at = ftell(f); int kind[2]; int next = 1; int *delsh = room_for(GOING, (hi + 1) * sizeof *delsh), nd = 0;
++	  (void)at; if (!mk || !isused || !delsh) NO("no memory");
++	  for (i = 0; i < c; i++) { int k = ri(f); kind[0] = ri(f);
++		while (next < k) { mk[next] = glCreateProgram(); if ((int)mk[next] != next) NO("programs get other names"); next++; }
++		if (kind[0]) { int ok = ri(f), del = ri(f), len = ri(f); char *src = room_for(SOURCE, len + 1); const char *q = src; GLuint s;
++			if (!src) NO("no memory"); if (len && fread(src, 1, len, f) != (size_t)len) NO("the file ends"); s = glCreateShader(kind[0]); if ((int)s != k) NO("shader %d came as %u", k, s);
++			if (len) glShaderSource(s, 1, &q, NULL); if (ok) glCompileShader(s); if (del) delsh[nd++] = k; }
++		else { int na = ri(f), j, len; GLuint sh[8], p = glCreateProgram(); GLenum bf; void *b; GLint ok;
++			if ((int)p != k) NO("program %d came as %u", k, p); for (j = 0; j < na; j++) sh[j] = ri(f);
++			bf = ri(f); len = ri(f); if (!(b = room_for(BINARY, len + 1))) NO("no memory"); if (len && fread(b, 1, len, f) != (size_t)len) NO("the file ends");
++			if (len) { glProgramBinary(p, bf, b, len); glGetProgramiv(p, GL_LINK_STATUS, &ok); if (!ok) NO("program %d: its binary is not taken", k); if (!uniforms(f, p, false)) NO("program %d: a uniform is not taken", k); }
++			for (j = 0; j < na; j++) mk[0] = sh[j], glAttachShader(p, sh[j]); clr(); }
++		isused[k] = 1; next = k + 1; }
++	  glUseProgram(0); for (i = 1; i <= hi; i++) if (!isused[i] && mk[i]) glDeleteProgram(i); for (i = 0; i < nd; i++) glDeleteShader(delsh[i]); }
++	RESERVE(glGenBuffers);
++	for (i = 0; i < c; i++) { int k = ri(f), sz = ri(f), us = ri(f); void *p = room_for(BYTES, sz); if (!p) NO("no memory"); if (sz && fread(p, 1, sz, f) != (size_t)sz) NO("the file ends"); glBindBuffer(GL_COPY_WRITE_BUFFER, k); if (sz) glBufferData(GL_COPY_WRITE_BUFFER, sz, p, us); }
++	room_for(BYTES, 0);
++	glBindBuffer(GL_COPY_WRITE_BUFFER, 0); STEP("buffers");
++	RESERVE(glGenTextures); for (i = 0; i < c; i++) if (!tex_load(f, why, n)) return false;
++	RESERVE(glGenRenderbuffers); for (i = 0; i < c; i++) { int k = ri(f), w = ri(f), h = ri(f), fm = ri(f), sm = ri(f); glBindRenderbuffer(GL_RENDERBUFFER, k); if (w) glRenderbufferStorageMultisample(GL_RENDERBUFFER, sm, fm, w, h); }
++	STEP("renderbuffers");
++	RESERVE(glGenFramebuffers); for (i = 0; i < c; i++) { int k = ri(f), j, db[4], r, nd = 0; glBindFramebuffer(GL_FRAMEBUFFER, k);
++		for (j = 0; j < 6; j++) { int a = ri(f), ty = ri(f), nm = ri(f), lv = ri(f), face = ri(f); if (ty == GL_TEXTURE) glFramebufferTexture2D(GL_FRAMEBUFFER, a, face ? face : GL_TEXTURE_2D, nm, lv); else if (ty == GL_RENDERBUFFER) glFramebufferRenderbuffer(GL_FRAMEBUFFER, a, GL_RENDERBUFFER, nm); }
++		for (j = 0; j < 4; j++) if ((db[j] = ri(f))) nd = j + 1; r = ri(f); glDrawBuffers(nd ? nd : 1, (GLenum *)db); glReadBuffer(r);
++		if (ri(f) == GL_FRAMEBUFFER_COMPLETE && proof != SLIM && glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) NO("framebuffer %d is not whole", k); }
++	STEP("framebuffers");
++	RESERVE(glGenSamplers); for (i = 0; i < c; i++) { int k = ri(f), j; for (j = 0; j < ARR(SP); j++) glSamplerParameteri(k, SP[j], ri(f)); }
++	STEP("samplers");
++	RESERVE(glGenVertexArrays); for (i = 0; i < c; i++) { int k = ri(f), eb = ri(f), na = ri(f), a; glBindVertexArray(k);
++		for (a = 0; a < na; a++) { int v[8], j; void *p; float cv[4]; for (j = 0; j < 8; j++) v[j] = ri(f); if (fread(&p, sizeof p, 1, f) != 1 || fread(cv, 4, 4, f) != 4) NO("the file ends");
++			glBindBuffer(GL_ARRAY_BUFFER, v[7]); if (v[7] || !k) { if (v[5]) glVertexAttribIPointer(a, v[1], v[2], v[4], p); else glVertexAttribPointer(a, v[1], v[2], v[3], v[4], p); } glVertexAttribDivisor(a, v[6]); if (v[0]) glEnableVertexAttribArray(a); if (!k) glVertexAttrib4fv(a, cv); }
++		glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, eb); }
++	STEP("vertex arrays");
++	{ FILE *s = fmemopen(sb, sn, "r"); state(s, false); fclose(s); }
++	{ GLenum e = glGetError(); if (e) NO("GL error 0x%x at the load", e); }
++	return true;
++}
++
++bool gls_load(FILE *f, char *why, size_t n)
++{
++	bool ok = load(f, why, n); int i;
++	for (i = 0; i < PLACES; i++) { free(place[i]); place[i] = NULL; }
++	return ok;
++}
++#endif /* SDL_VIDEO_DRIVER_KMSDRM && SDL_VIDEO_OPENGL_EGL */
+--- /dev/null
++++ b/src/video/SDL_zyglstate.h
+@@ -0,0 +1,14 @@
++/* A GLES context's objects and state, out to a file and back into a new
++ * context of the same driver build, under the same names: no wrapper around
++ * the game's GL calls. Asks the driver for everything (GLES 3.1 queries,
++ * which Mesa gives an ES 2 context too). */
++#include <stdbool.h>
++#include <stdio.h>
++/* on: another, new context of the same kind is the current one; off: it is
++ * gone, and the program's own is current again. False: it is not so. */
++typedef bool gls_other(void *to, bool on);
++/* The current context's into f, open for reading too, and loaded into another
++ * one to prove it. False: `why`, nothing changed. */
++bool gls_save(FILE *f, gls_other *other, void *to, char *why, size_t n);
++/* Into the current, new context. */
++bool gls_load(FILE *f, char *why, size_t n);
+--- /dev/null
++++ b/src/video/SDL_zystate.c
+@@ -0,0 +1,407 @@
++#include "../SDL_internal.h"
++#if SDL_VIDEO_DRIVER_KMSDRM && SDL_VIDEO_OPENGL_EGL
++#include "SDL_zystate.h"
++#include "SDL_sysvideo.h"
++#include "SDL_egl_c.h"
++#include <dirent.h>
++#include <errno.h>
++#include <fcntl.h>
++#include <poll.h>
++#include <pthread.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include <sys/inotify.h>
++#include <sys/ioctl.h>
++#include <sys/stat.h>
++#include <sys/sysmacros.h>
++#include <unistd.h>
++#include <linux/input.h>
++#include "SDL_zygl.h"
++
++int zy_state_on = 0, zy_state_r = -1;
++static int wfd = -1, inited;
++static ZY_StatePart parts[16];
++static int nparts;
++/* The parts, held from a request to its end: one that registers from another
++ * thread while all is let go waits, before it opens anything */
++static pthread_mutex_t plock = PTHREAD_MUTEX_INITIALIZER;
++static SDL_VideoDevice *vid;
++static SDL_Window *win;
++/* The program's contexts. What it holds is ours, a ZyContext: the driver's own
++ * is another one after each take back, and its address may be given again */
++typedef struct ZyContext { void *real; struct ZyContext *next; } ZyContext;
++static ZyContext *ctxs;
++static ZyContext *asked_ctx;        /* the one a request is about */
++static bool ctx_untold;             /* one that could not be noted: no save */
++static pthread_mutex_t ctx_lock = PTHREAD_MUTEX_INITIALIZER;
++static int ctx_major, ctx_minor, swapint;
++/* Held from let go to take back, and by another thread for the time it shows a
++ * turned panel's last picture */
++static pthread_mutex_t dlock = PTHREAD_MUTEX_INITIALIZER;
++
++#define NO(...) do { snprintf(why, n, __VA_ARGS__); return false; } while (0)
++
++int ZY_StateAdd(const ZY_StatePart *p)
++{
++    int i;
++    pthread_mutex_lock(&plock);
++    if (nparts == SDL_arraysize(parts)) { pthread_mutex_unlock(&plock); return -1; }
++    for (i = nparts; i > 0 && parts[i - 1].order > p->order; i--) parts[i] = parts[i - 1];
++    parts[i] = *p; nparts++;
++    pthread_mutex_unlock(&plock);
++    return 0;
++}
++
++void *ZY_StateMade(void *real)
++{
++    ZyContext *c = malloc(sizeof *c);
++    pthread_mutex_lock(&ctx_lock);
++    if (c) { c->real = real; c->next = ctxs; ctxs = c; } else ctx_untold = true;
++    pthread_mutex_unlock(&ctx_lock);
++    return c ? c : real;
++}
++void ZY_StateGone(void *context)
++{
++    ZyContext **p, *c;
++    pthread_mutex_lock(&ctx_lock);
++    for (p = &ctxs; (c = *p) && c != context; p = &c->next) { }
++    if (c) *p = c->next;
++    pthread_mutex_unlock(&ctx_lock);
++    free(c);
++}
++void *ZY_StateReal(void *context)
++{
++    ZyContext *c; void *r = context;
++    pthread_mutex_lock(&ctx_lock);
++    for (c = ctxs; c; c = c->next) if (c == context) r = c->real;
++    pthread_mutex_unlock(&ctx_lock);
++    return r;
++}
++/* The program's one context; NULL when it has none, or more */
++static ZyContext *the_ctx(void)
++{
++    ZyContext *c;
++    pthread_mutex_lock(&ctx_lock);
++    c = ctxs && !ctxs->next && !ctx_untold ? ctxs : NULL;
++    pthread_mutex_unlock(&ctx_lock);
++    return c;
++}
++bool ZY_StateDisplayTry(void) { return pthread_mutex_trylock(&dlock) == 0; }
++void ZY_StateDisplayDone(void) { pthread_mutex_unlock(&dlock); }
++
++/* A driver's context of the program's own version */
++static EGLContext new_context(void)
++{
++    EGLint at[] = { EGL_CONTEXT_MAJOR_VERSION_KHR, 0, EGL_CONTEXT_MINOR_VERSION_KHR, 0, EGL_NONE };
++    at[1] = ctx_major; at[3] = ctx_minor;
++    vid->egl_data->eglBindAPI(EGL_OPENGL_ES_API);
++    return vid->egl_data->eglCreateContext(vid->egl_data->egl_display, vid->egl_data->egl_config, EGL_NO_CONTEXT, at);
++}
++/* The context a save is tried in: on no surface, so the program's picture that
++ * is not presented yet stays as it is */
++static bool gl_other(void *to, bool on)
++{
++    static EGLContext x; bool ok;
++    if (on) {
++        if (!(x = new_context())) return false;
++        if (vid->egl_data->eglMakeCurrent(vid->egl_data->egl_display, EGL_NO_SURFACE, EGL_NO_SURFACE, x)) return true;
++    }
++    ok = vid->GL_MakeCurrent(vid, win, asked_ctx) == 0;
++    vid->egl_data->eglDestroyContext(vid->egl_data->egl_display, x);
++    return ok && !on;
++}
++
++/* ---- GL, order 20: every object out of the context, and the context gone ---- */
++static bool gl_can(void *c, char *why, size_t n)
++{
++    const char *v;
++    if (!(asked_ctx = the_ctx())) NO("gl not one context");
++    if (SDL_GL_GetCurrentContext() != asked_ctx) NO("threads no context where it presents");
++    if (!zygl_load()) NO("gl a function is missing");
++    v = (const char *)glGetString(GL_VERSION);
++    if (!v || strncmp(v, "OpenGL ES", 9)) NO("gl not GLES: %s", v ? v : "none");
++    return true;
++}
++/* the frame that is due: read before anything is bound over it */
++static void *frame_read_from(GLuint from, int w, int h)
++{
++    static const GLenum pk[] = { GL_PACK_ALIGNMENT, GL_PACK_ROW_LENGTH, GL_PACK_SKIP_ROWS, GL_PACK_SKIP_PIXELS };
++    GLint keep[4], fb, pb; int i; void *px = malloc((size_t)w * h * 4);
++    glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &fb); glGetIntegerv(GL_PIXEL_PACK_BUFFER_BINDING, &pb);
++    for (i = 0; i < 4; i++) { glGetIntegerv(pk[i], &keep[i]); glPixelStorei(pk[i], i ? 0 : 4); }
++    glBindFramebuffer(GL_READ_FRAMEBUFFER, from); glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
++    if (px) glReadPixels(0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, px);
++    glBindFramebuffer(GL_READ_FRAMEBUFFER, fb); glBindBuffer(GL_PIXEL_PACK_BUFFER, pb);
++    for (i = 0; i < 4; i++) glPixelStorei(pk[i], keep[i]);
++    return px;
++}
++static void *frame_read(int w, int h) { return frame_read_from(0, w, h); }
++static void frame_draw(int w, int h, const void *px)
++{
++    GLuint t, f;
++    glGenTextures(1, &t); glBindTexture(GL_TEXTURE_2D, t);
++    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, px);
++    glGenFramebuffers(1, &f); glBindFramebuffer(GL_READ_FRAMEBUFFER, f);
++    glFramebufferTexture2D(GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, t, 0);
++    glBlitFramebuffer(0, 0, w, h, 0, 0, w, h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
++    glBindFramebuffer(GL_READ_FRAMEBUFFER, 0); glDeleteFramebuffers(1, &f); glDeleteTextures(1, &t);
++}
++/* The picture on the display, which a program between two presents does not draw
++ * again by itself: NULL when it cannot be read */
++static bool still;                  /* asked at the pump, not at a present */
++static void *shown_read(int w, int h)
++{
++    void *(*mk)(void *, void *, unsigned, void *, const EGLint *) = NULL; unsigned (*rm)(void *, void *) = NULL; void (*tex)(GLenum, void *) = NULL;
++    ZY_Buffer b; void *px, *im; GLuint t, f; GLint tb, fb, y; EGLint at[20]; int k = 0; unsigned char *row;
++    if (!ZY_KmsShown(vid, win, w, h, &px, &b)) return NULL;
++    if (px) return px;
++    *(void **)&mk = SDL_GL_GetProcAddress("eglCreateImageKHR"); *(void **)&rm = SDL_GL_GetProcAddress("eglDestroyImageKHR");
++    *(void **)&tex = SDL_GL_GetProcAddress("glEGLImageTargetTexture2DOES");
++    at[k++] = EGL_WIDTH; at[k++] = w; at[k++] = EGL_HEIGHT; at[k++] = h;
++    at[k++] = 0x3271; at[k++] = (EGLint)b.fourcc;                 /* EGL_LINUX_DRM_FOURCC_EXT */
++    at[k++] = 0x3272; at[k++] = b.fd; at[k++] = 0x3273; at[k++] = (EGLint)b.offset; at[k++] = 0x3274; at[k++] = (EGLint)b.pitch;
++    if (b.mod != (1ULL << 56) - 1) { at[k++] = 0x3443; at[k++] = (EGLint)(b.mod & 0xffffffff); at[k++] = 0x3444; at[k++] = (EGLint)(b.mod >> 32); }
++    at[k] = EGL_NONE;
++    im = mk && rm && tex ? mk(vid->egl_data->egl_display, NULL, 0x3270, NULL, at) : NULL;   /* EGL_LINUX_DMA_BUF_EXT */
++    close(b.fd);
++    if (!im) return NULL;
++    glGetIntegerv(GL_TEXTURE_BINDING_2D, &tb); glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &fb);
++    glGenTextures(1, &t); glBindTexture(GL_TEXTURE_2D, t); tex(GL_TEXTURE_2D, im);
++    glGenFramebuffers(1, &f); glBindFramebuffer(GL_READ_FRAMEBUFFER, f);
++    glFramebufferTexture2D(GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, t, 0);
++    px = frame_read_from(f, w, h);
++    glBindFramebuffer(GL_READ_FRAMEBUFFER, fb); glDeleteFramebuffers(1, &f);
++    glBindTexture(GL_TEXTURE_2D, tb); glDeleteTextures(1, &t); rm(vid->egl_data->egl_display, im);
++    /* the buffer's top row is first, GL's is last */
++    if (px && (row = malloc((size_t)w * 4))) {
++        for (y = 0; y < h / 2; y++) {
++            unsigned char *p = (unsigned char *)px + (size_t)y * w * 4, *q = (unsigned char *)px + (size_t)(h - 1 - y) * w * 4;
++            memcpy(row, p, (size_t)w * 4); memcpy(p, q, (size_t)w * 4); memcpy(q, row, (size_t)w * 4);
++        }
++        free(row);
++    }
++    return px;
++}
++static bool gl_letgo(void *c, const char *dir, char *why, size_t n)
++{
++    char p[512], w2[200] = ""; FILE *f; int wh[2]; void *px; bool ok;
++    snprintf(p, sizeof p, "%s/gl.bin", dir);
++    if (!(f = fopen(p, "w+b"))) NO("full %s: %s", p, strerror(errno));
++    SDL_GL_GetDrawableSize(win, &wh[0], &wh[1]);
++    glGetIntegerv(GL_MAJOR_VERSION, &ctx_major); glGetIntegerv(GL_MINOR_VERSION, &ctx_minor);
++    swapint = vid->egl_data->egl_swapinterval;
++    if (!(px = frame_read(wh[0], wh[1]))) { fclose(f); NO("memory"); }
++    fwrite(wh, sizeof wh, 1, f); fwrite(px, 4, (size_t)wh[0] * wh[1], f); free(px);
++    if (still) {
++        if (!(px = shown_read(wh[0], wh[1]))) { fclose(f); NO("gl the picture shown cannot be read"); }
++        fwrite(px, 4, (size_t)wh[0] * wh[1], f); free(px);
++    }
++    ok = gls_save(f, gl_other, NULL, w2, sizeof w2);
++    if (ferror(f) | fclose(f)) NO("full %s", p);
++    if (!ok) NO("gl %s", w2);
++    return true;   /* the context goes with the display's own part */
++}
++static bool gl_back(void *c, const char *dir, char *why, size_t n)
++{
++    char p[512], w2[200] = ""; FILE *f; int wh[2]; void *px = NULL; bool ok;
++    snprintf(p, sizeof p, "%s/gl.bin", dir);
++    if (!(f = fopen(p, "rb"))) NO("gl %s: %s", p, strerror(errno));
++    ok = fread(wh, sizeof wh, 1, f) == 1 && (px = malloc((size_t)wh[0] * wh[1] * 4)) && fread(px, 4, (size_t)wh[0] * wh[1], f) == (size_t)wh[0] * wh[1];
++    if (ok && still) {
++        /* on the display again first, then what was drawn since */
++        void *up = malloc((size_t)wh[0] * wh[1] * 4);
++        ok = up && fread(up, 4, (size_t)wh[0] * wh[1], f) == (size_t)wh[0] * wh[1];
++        if (ok) { frame_draw(wh[0], wh[1], up); vid->GL_SwapWindow(vid, win); }
++        free(up);
++    }
++    if (ok) frame_draw(wh[0], wh[1], px);
++    free(px);
++    ok = ok && gls_load(f, w2, sizeof w2);
++    fclose(f);
++    if (!ok) NO("gl %s", w2);
++    return true;
++}
++
++/* ---- the display, order 30: surfaces, context, EGL, GBM, the card's file ---- */
++static bool kms_can(void *c, char *why, size_t n) { return ZY_KmsCan(vid, win, why, n); }
++static bool kms_letgo(void *c, const char *dir, char *why, size_t n)
++{
++    vid->egl_data->eglMakeCurrent(vid->egl_data->egl_display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
++    vid->egl_data->eglDestroyContext(vid->egl_data->egl_display, (EGLContext)asked_ctx->real);
++    asked_ctx->real = NULL;
++    pthread_mutex_lock(&dlock);     /* given back once the display is there again */
++    return ZY_KmsLetGo(vid, win, why, n);
++}
++static bool kms_back(void *c, const char *dir, char *why, size_t n)
++{
++    if (!ZY_KmsTakeBack(vid, win, why, n)) return false;
++    asked_ctx->real = new_context();
++    if (!asked_ctx->real) NO("gl no context: 0x%x", vid->egl_data->eglGetError());
++    if (vid->GL_MakeCurrent(vid, win, asked_ctx) < 0) NO("gl %s", SDL_GetError());
++    vid->egl_data->eglSwapInterval(vid->egl_data->egl_display, swapint);
++    pthread_mutex_unlock(&dlock);
++    return true;
++}
++
++/* ---- pads and keyboards, order 40: each open file under /dev/input becomes
++ * /dev/null under its own number, and is opened again by its device's name
++ * (a pad made by a helper may come back at another number) ---- */
++typedef struct { int fd, fl, cloexec, watch; char path[64], name[96]; } InFile;
++static InFile in[64];
++static int nin;
++static bool watches_input(int fd)
++{
++    char p[64], l[256]; FILE *f; struct stat st; unsigned long ino, dev; bool r = false;
++    if (stat("/dev/input", &st)) return false;
++    snprintf(p, sizeof p, "/proc/self/fdinfo/%d", fd);
++    if (!(f = fopen(p, "r"))) return false;
++    while (fgets(l, sizeof l, f)) if (sscanf(l, "inotify wd:%*x ino:%lx sdev:%lx", &ino, &dev) == 2 && ino == st.st_ino && (dev & 0xfffff) == minor(st.st_dev)) r = true;
++    fclose(f);
++    return r;
++}
++static bool in_can(void *c, char *why, size_t n) { return true; }
++static bool in_letgo(void *c, const char *dir, char *why, size_t n)
++{
++    DIR *d = opendir("/proc/self/fd"); struct dirent *e; char p[300]; ssize_t k; int i, nul = open("/dev/null", O_RDWR | O_CLOEXEC);
++    if (!d || nul < 0) { if (d) closedir(d); if (nul >= 0) close(nul); NO("failed no /proc or /dev/null"); }
++    nin = 0;
++    while ((e = readdir(d)) && nin < (int)SDL_arraysize(in)) {
++        InFile *x = &in[nin]; int fd = atoi(e->d_name);
++        if (e->d_name[0] == '.') continue;
++        if ((k = readlinkat(dirfd(d), e->d_name, p, sizeof p - 1)) < 0) continue;
++        p[k] = 0; x->watch = !strcmp(p, "anon_inode:inotify") && watches_input(fd);
++        if (!x->watch && strncmp(p, "/dev/input/", 11)) continue;
++        x->fd = fd; x->fl = fcntl(fd, F_GETFL) & (O_ACCMODE | O_NONBLOCK); x->cloexec = fcntl(fd, F_GETFD) & FD_CLOEXEC;
++        snprintf(x->path, sizeof x->path, "%.60s", p); x->name[0] = 0;
++        if (!x->watch) ioctl(fd, EVIOCGNAME(sizeof x->name), x->name);
++        nin++;
++    }
++    closedir(d);
++    for (i = 0; i < nin; i++) dup3(nul, in[i].fd, in[i].cloexec ? O_CLOEXEC : 0);
++    close(nul);
++    return true;
++}
++static int in_open(const char *path, const InFile *x)
++{
++    char nm[96] = ""; int fd = open(path, x->fl | O_CLOEXEC);
++    if (fd < 0 || !x->name[0]) return fd;
++    ioctl(fd, EVIOCGNAME(sizeof nm), nm);
++    if (!strcmp(nm, x->name)) return fd;
++    close(fd); return -1;
++}
++static bool in_back(void *c, const char *dir, char *why, size_t n)
++{
++    int i, k, fd;
++    for (i = 0; i < nin; i++) {
++        InFile *x = &in[i]; char p[64];
++        if (x->watch) { if ((fd = inotify_init1(IN_CLOEXEC | (x->fl & O_NONBLOCK ? IN_NONBLOCK : 0))) >= 0) inotify_add_watch(fd, "/dev/input", IN_CREATE | IN_DELETE | IN_MOVE | IN_ATTRIB); }
++        else for (fd = in_open(x->path, x), k = 0; fd < 0 && k < 32; k++) { snprintf(p, sizeof p, "/dev/input/event%d", k); fd = in_open(p, x); }
++        if (fd < 0) { fprintf(stderr, "zystate: %s (%s) is gone\n", x->path, x->name); continue; }
++        dup3(fd, x->fd, x->cloexec ? O_CLOEXEC : 0); close(fd);
++    }
++    nin = 0;
++    return true;
++}
++
++/* ---- the gate ---- */
++/* The helper's pipe, and not a file of the program's: a program inside a port
++ * whose parent closed the pipes can have its own files at these numbers */
++static bool pipe_end(int fd, int mode)
++{
++    struct stat st; int fl = fcntl(fd, F_GETFL);
++    return fl >= 0 && (fl & O_ACCMODE) == mode && !fstat(fd, &st) && S_ISFIFO(st.st_mode);
++}
++void ZY_StateInit(void)
++{
++    static const ZY_StatePart own[] = { { "gl", 20, NULL, gl_can, gl_letgo, gl_back }, { "display", 30, NULL, kms_can, kms_letgo, kms_back }, { "pads", 40, NULL, in_can, in_letgo, in_back } };
++    const char *e = getenv("ZY_STATE_FDS"); int i, r, w;
++    if (inited) return;
++    inited = 1;
++    if (!e || sscanf(e, "%d,%d", &r, &w) != 2 || !pipe_end(r, O_RDONLY) || !pipe_end(w, O_WRONLY)) return;
++    for (i = 0; i < 3; i++) ZY_StateAdd(&own[i]);
++    fcntl(r, F_SETFL, fcntl(r, F_GETFL) | O_NONBLOCK);
++    zy_state_r = r; wfd = w; zy_state_on = 1;
++}
++static void answer(const char *a, const char *b) { char l[400]; int k = snprintf(l, sizeof l, "%s%s%s\n", a, b ? " " : "", b ? b : ""); if (write(wfd, l, k) != k) zy_state_r = -1; }
++static char req[600]; static int nreq;
++/* One request line. wait: blocks for it. False: none yet, or the helper is gone */
++static bool line(bool wait)
++{
++    for (;;) {
++        struct pollfd p; ssize_t k; char *nl;
++        p.fd = zy_state_r; p.events = POLLIN; p.revents = 0;
++        if (wait && poll(&p, 1, -1) < 0 && errno == EINTR) continue;
++        k = read(zy_state_r, req + nreq, sizeof req - 1 - nreq);
++        if (k == 0) { zy_state_r = -1; return false; }
++        if (k < 0) { if (errno == EINTR) continue; if (wait && errno == EAGAIN) continue; return false; }
++        nreq += (int)k; req[nreq] = 0;
++        if ((nl = strchr(req, '\n'))) { *nl = 0; nreq = 0; return true; }
++        if (nreq == sizeof req - 1) nreq = 0;
++    }
++}
++static bool all_can(char *why, size_t n) { int i; for (i = 0; i < nparts; i++) if (!parts[i].can(parts[i].ctx, why, n)) return false; return true; }
++static void request(SDL_Window *window)
++{
++    char why[300] = "failed", dir[512]; int i, k;
++    vid = SDL_GetVideoDevice(); win = window;
++    if (!strcmp(req, "can")) { bool y = all_can(why, sizeof why); answer(y ? "yes" : "no", y ? NULL : why); return; }
++    if (strncmp(req, "letgo ", 6)) { answer("no", "failed an unknown request"); return; }
++    snprintf(dir, sizeof dir, "%s", req + 6);
++    if (!all_can(why, sizeof why)) { answer("no", why); return; }
++    for (i = 0; i < nparts; i++) if (!parts[i].let_go(parts[i].ctx, dir, why, sizeof why)) break;
++    if (i < nparts) {
++        char w2[300];
++        while (--i >= 0) parts[i].take_back(parts[i].ctx, dir, w2, sizeof w2);
++        answer("no", why); return;
++    }
++    snprintf(why, sizeof why, "%d", (int)getpid());
++    answer("gone", why);
++    while (line(true) && strcmp(req, "goon")) answer("no", "failed it is let go");
++    /* the display comes before GL, which needs its context: high order first */
++    for (k = nparts - 1; k >= 0; k--) if (!parts[k].take_back(parts[k].ctx, dir, why, sizeof why)) { answer("lost", why); _exit(1); }
++    answer("back", NULL);
++}
++
++static Uint32 shown_id;             /* the window a picture of was presented */
++static SDL_threadID shown_by;       /* on this thread */
++static bool asked;                  /* a request is read and not answered yet */
++static bool wanted(void) { return asked || (asked = line(false)); }
++static void ask(SDL_Window *window, bool at_pump)
++{
++    if (!wanted()) return;
++    pthread_mutex_lock(&plock);
++    still = at_pump;
++    asked = false;
++    request(window);
++    pthread_mutex_unlock(&plock);
++}
++void ZY_StateFrame(SDL_Window *window)
++{
++    static int ready; char pid[16];
++    if (!ready) { ready = 1; snprintf(pid, sizeof pid, "%d", (int)getpid()); answer("ready", pid); }
++    shown_id = SDL_GetWindowID(window);
++    shown_by = SDL_ThreadID();
++    ask(window, false);
++}
++/* Only the thread that presents may answer: the one with the context. A
++ * program may let go of the context after each picture (sdl12-compat does, for
++ * programs that draw from more than one thread): then the thread that
++ * presented takes it for the answer and lets go of it again. Another thread
++ * that has it by then keeps it, and the request waits for the next picture */
++void ZY_StatePump(void)
++{
++    SDL_Window *window; void *now; ZyContext *c;
++    if (!shown_id || !(c = the_ctx())) return;
++    now = SDL_GL_GetCurrentContext();
++    if (now == c) {
++        window = SDL_GL_GetCurrentWindow();
++        if (window && SDL_GetWindowID(window) == shown_id) ask(window, true);
++        return;
++    }
++    if (now || SDL_ThreadID() != shown_by || !wanted() || !(window = SDL_GetWindowFromID(shown_id))) return;
++    if (SDL_GL_MakeCurrent(window, c) < 0) return;
++    ask(window, true);
++    SDL_GL_MakeCurrent(NULL, NULL);
++}
++#endif /* SDL_VIDEO_DRIVER_KMSDRM && SDL_VIDEO_OPENGL_EGL */
+--- /dev/null
++++ b/src/video/SDL_zystate.h
+@@ -0,0 +1,48 @@
++/* Save states of a running program: lets go of the display, GL and the pads
++ * when the helper outside asks, and takes them back. The helper gives the
++ * program two pipes, named in ZY_STATE_FDS=R,W. A program started without it
++ * has zy_state_on 0 and zy_state_r -1 for good, and SDL does what it always
++ * did: every call from SDL's own files is behind one of the two. */
++#ifndef SDL_zystate_h_
++#define SDL_zystate_h_
++#include "SDL_stdinc.h"
++#include "SDL_sysvideo.h"
++#include <stdbool.h>
++#include <stddef.h>
++#if SDL_VIDEO_DRIVER_KMSDRM && SDL_VIDEO_OPENGL_EGL
++typedef struct {
++    const char *name; int order; void *ctx;     /* let go: low first; take back: high first */
++    bool (*can)(void *ctx, char *why, size_t n);
++    bool (*let_go)(void *ctx, const char *dir, char *why, size_t n); /* false: it is as it was */
++    bool (*take_back)(void *ctx, const char *dir, char *why, size_t n);
++} ZY_StatePart;
++extern __attribute__((visibility("default"))) int ZY_StateAdd(const ZY_StatePart *p);
++extern int zy_state_on;                         /* a helper started this program: 1 from the start to its end */
++extern int zy_state_r;                          /* the request pipe, or -1: none, or the helper is gone */
++void ZY_StateInit(void);
++void ZY_StateFrame(SDL_Window *window);         /* at the start of a present */
++void ZY_StatePump(void);                        /* where a program asks for its buttons: a still screen presents nothing */
++void *ZY_StateMade(void *real);                 /* a GL context was made: what the program gets for it */
++void *ZY_StateReal(void *context);              /* the driver's context behind that, as it is today */
++void ZY_StateGone(void *context);               /* it was deleted */
++bool ZY_StateDisplayTry(void);                  /* the display for a moment, from any thread; false: it is let go */
++void ZY_StateDisplayDone(void);
++/* SDL_kmsdrmvideo.c */
++bool ZY_KmsCan(SDL_VideoDevice *_this, SDL_Window *window, char *why, size_t n);
++bool ZY_KmsLetGo(SDL_VideoDevice *_this, SDL_Window *window, char *why, size_t n);
++bool ZY_KmsTakeBack(SDL_VideoDevice *_this, SDL_Window *window, char *why, size_t n);
++typedef struct { int fd; Uint32 fourcc, pitch, offset; Uint64 mod; } ZY_Buffer;
++bool ZY_KmsShown(SDL_VideoDevice *_this, SDL_Window *window, int w, int h, void **px, ZY_Buffer *b);
++#else /* another video driver: no save states, and none of the code */
++#define zy_state_on 0
++#define zy_state_r (-1)
++#define ZY_StateInit() do { } while (0)
++#define ZY_StateFrame(window) do { } while (0)
++#define ZY_StatePump() do { } while (0)
++#define ZY_StateMade(real) (real)
++#define ZY_StateReal(context) (context)
++#define ZY_StateGone(context) do { } while (0)
++#define ZY_StateDisplayTry() true
++#define ZY_StateDisplayDone() do { } while (0)
++#endif
++#endif
+--- a/src/video/kmsdrm/SDL_kmsdrmrotate.c
++++ b/src/video/kmsdrm/SDL_kmsdrmrotate.c
+@@ -40,6 +40,7 @@
+ #include "SDL_log.h"
+ #include "SDL_timer.h"
+ #include "SDL_kmsdrmvideo.h"
++#include "../SDL_zystate.h"
+ #include "SDL_kmsdrmdyn.h"
+ #include "SDL_kmsdrmopengles.h" /* SDL_EGL_VideoData, for the swap */
+ 
+@@ -659,6 +660,11 @@
+     SDL_VideoData *viddata = (SDL_VideoData *)_this->driverdata;
+     int i;
+ 
++    if (zy_state_on) {
++        if (!ZY_StateDisplayTry()) {
++            return;
++        }
++    }
+     for (i = 0; i < viddata->num_windows; i++) {
+         SDL_WindowData *windata = (SDL_WindowData *)viddata->windows[i]->driverdata;
+         KMSDRM_Rotator *r = windata ? windata->rotator : NULL;
+@@ -669,8 +675,46 @@
+                 rot_flip(_this, viddata->windows[i]);
+             }
+             SDL_UnlockMutex(r->lock);
++        }
++    }
++    if (zy_state_on) {
++        ZY_StateDisplayDone();
++    }
++}
++
++
++/* ---- save states (video/SDL_zystate.c): the newest picture shown, turned back
++ * the program's way round, RGBA, the bottom row first as GL has it ---- */
++void *ZY_RotatorShown(KMSDRM_Rotator *r, int w, int h);
++void *ZY_RotatorShown(KMSDRM_Rotator *r, int w, int h)
++{
++    int at = r->ready >= 0 ? r->ready : r->queued >= 0 ? r->queued : r->shown, x, y;
++    RotSaved saved;
++    Uint32 *in, *out;
++
++    if (at < 0 || w != r->height || h != r->width) {
++        return NULL;
++    }
++    in = malloc((size_t)w * h * 4);
++    out = malloc((size_t)w * h * 4);
++    if (in && out) {
++        rot_enter(r, &saved);
++        r->BindFramebuffer(GL_FRAMEBUFFER, r->fbos[at]);
++        r->ReadPixels(0, 0, r->width, r->height, GL_RGBA, GL_UNSIGNED_BYTE, in);
++        r->BindFramebuffer(GL_FRAMEBUFFER, 0);
++        rot_leave(r, &saved);
++        for (y = 0; y < h; y++) {
++            for (x = 0; x < w; x++) {
++                out[(size_t)(h - 1 - y) * w + x] = r->degrees == 90 ? in[(size_t)x * h + (h - 1 - y)]
++                                                                   : in[(size_t)(w - 1 - x) * h + y];
++            }
+         }
++    } else {
++        free(out);
++        out = NULL;
+     }
++    free(in);
++    return out;
+ }
+ 
+ #endif /* SDL_VIDEO_DRIVER_KMSDRM */
+--- a/src/video/kmsdrm/SDL_kmsdrmvideo.c
++++ b/src/video/kmsdrm/SDL_kmsdrmvideo.c
+@@ -1876,6 +1876,69 @@
+      return SDL_TRUE;
+ }
+ 
++
++/* ---- save states (video/SDL_zystate.c): the display let go, and taken back ---- */
++#include "../SDL_zystate.h"
++bool ZY_KmsCan(_THIS, SDL_Window *window, char *why, size_t n)
++{
++    SDL_VideoData *viddata = (SDL_VideoData *)_this->driverdata;
++    if (_this->VideoInit != KMSDRM_VideoInit) { SDL_snprintf(why, n, "gl not on the display itself"); return false; }
++    if (viddata->vulkan_mode || (window->flags & SDL_WINDOW_VULKAN)) { SDL_snprintf(why, n, "gl Vulkan"); return false; }
++    if (viddata->num_windows != 1 || !viddata->gbm_init) { SDL_snprintf(why, n, "gl %d windows", viddata->num_windows); return false; }
++    return true;
++}
++/* As KMSDRM_DestroyWindow's last window, with the window, its size and the
++ * libraries kept. The context is gone already. */
++bool ZY_KmsLetGo(_THIS, SDL_Window *window, char *why, size_t n)
++{
++    SDL_VideoData *viddata = (SDL_VideoData *)_this->driverdata;
++    SDL_WindowData *windata = (SDL_WindowData *)window->driverdata;
++    SDL_VideoDisplay *display = SDL_GetDisplayForWindow(window);
++    KMSDRM_WaitPageflip(_this, windata);
++    windata->waiting_for_flip = SDL_FALSE;
++    KMSDRM_DestroyCursorBO(_this, display);
++    KMSDRM_DestroySurfaces(_this, window);
++    _this->egl_data->eglTerminate(_this->egl_data->egl_display);
++    _this->egl_data->egl_display = NULL;
++    KMSDRM_GBMDeinit(_this, (SDL_DisplayData *)display->driverdata);
++    if (viddata->drm_fd >= 0) {
++        close(viddata->drm_fd);
++        viddata->drm_fd = -1;
++    }
++    return true;
++}
++bool ZY_KmsTakeBack(_THIS, SDL_Window *window, char *why, size_t n)
++{
++    SDL_VideoData *viddata = (SDL_VideoData *)_this->driverdata;
++    SDL_VideoDisplay *display = SDL_GetDisplayForWindow(window);
++    struct SDL_EGL_VideoData *e = _this->egl_data;
++    if (KMSDRM_GBMInit(_this, (SDL_DisplayData *)display->driverdata) < 0) { SDL_snprintf(why, n, "failed %s", SDL_GetError()); return false; }
++    e->egl_display = e->eglGetPlatformDisplay ? e->eglGetPlatformDisplay(EGL_PLATFORM_GBM_MESA, viddata->gbm_dev, NULL)
++                   : e->eglGetPlatformDisplayEXT ? e->eglGetPlatformDisplayEXT(EGL_PLATFORM_GBM_MESA, viddata->gbm_dev, NULL)
++                   : e->eglGetDisplay((NativeDisplayType)viddata->gbm_dev);
++    if (!e->egl_display || !e->eglInitialize(e->egl_display, NULL, NULL)) { SDL_snprintf(why, n, "failed no EGL"); return false; }
++    e->egl_config = NULL;
++    KMSDRM_CreateCursorBO(display);
++    if (KMSDRM_CreateSurfaces(_this, window) < 0) { SDL_snprintf(why, n, "failed %s", SDL_GetError()); return false; }
++    return true;
++}
++/* The newest picture shown: read already (a turned panel), or as the buffer that
++ * holds it, for the program's own context to import. */
++extern void *ZY_RotatorShown(KMSDRM_Rotator *r, int w, int h);
++bool ZY_KmsShown(_THIS, SDL_Window *window, int w, int h, void **px, ZY_Buffer *b)
++{
++    SDL_WindowData *windata = (SDL_WindowData *)window->driverdata;
++    struct gbm_bo *bo = windata->next_bo ? windata->next_bo : windata->bo;
++    *px = NULL; b->fd = -1;
++    if (windata->rotator) { *px = ZY_RotatorShown(windata->rotator, w, h); return *px != NULL; }
++    if (!bo || (int)KMSDRM_gbm_bo_get_width(bo) != w || (int)KMSDRM_gbm_bo_get_height(bo) != h) return false;
++    b->fourcc = KMSDRM_gbm_bo_get_format(bo); b->pitch = KMSDRM_gbm_bo_get_stride(bo);
++    b->offset = KMSDRM_gbm_bo_get_offset ? KMSDRM_gbm_bo_get_offset(bo, 0) : 0;
++    b->mod = KMSDRM_gbm_bo_get_modifier ? KMSDRM_gbm_bo_get_modifier(bo) : (1ULL << 56) - 1;
++    b->fd = KMSDRM_gbm_bo_get_fd(bo);
++    return b->fd >= 0;
++}
++
+ #endif /* SDL_VIDEO_DRIVER_KMSDRM */
+ 
+ /* vi: set ts=4 sw=4 expandtab: */

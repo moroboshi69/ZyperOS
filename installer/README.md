@@ -1,9 +1,9 @@
 # ZyperOS Installer
 
-Puts [ZyperOS](../README.md) on a microSD card for the
-GKD Pixel 2 or the TrimUI Brick, or updates a card that already has it
-without touching the games, music and saves on it. For macOS, Windows and
-Linux.
+Puts [ZyperOS](../README.md) on a microSD card, updates a card that already
+has it without touching the games, music and saves on it, and copies games
+and files to one: from this computer, or from another system's card. For
+macOS, Windows and Linux.
 
 Its window is in ZyperOS's design ([DESIGN.md](../design/DESIGN.md): Lexend, the
 Beard and Salt & Pepper themes, Zyper).
@@ -13,9 +13,7 @@ Beard and Salt & Pepper themes, Zyper).
 Every ZyperOS release on the
 [releases page](https://github.com/tarikbc/ZyperOS/releases/latest), from
 1.0.0 on, carries the installer with ZyperOS's card images, at ZyperOS's
-version: one for each device the release is for (`config/devices`): the GKD
-Pixel 2's and the TrimUI Brick's, and from 1.1.1 the R36S's and the TrimUI
-Smart Pro's.
+version: one for each device the release is for (`config/devices`).
 
 | | |
 |---|---|
@@ -44,142 +42,260 @@ The first time it opens:
 
 ## Using it
 
-The window asks one thing at a time, with **Back** and **Next** under it
-and the steps at the top: a step done has a tick, and a click on it goes
-back there. **Next** stays off until the step has its answer, and the line
-beside it says what is missing. A step with nothing to ask for your choices
-is left out (the board for every handheld but the R36S, which ZyperOS for
-Add, the extras when nothing can go on that card).
+The window goes a page at a time, with **Back** and the button for the next
+page at its foot, named for the page it opens, and the three parts of the
+job at the top: Setup, Files and Finish. When the next page can't be opened
+yet, the line beside the button says what is missing. **Help**, at the top
+of every page, says what the page asks and what comes after it, and has the
+[logs](#its-logs).
 
-1. **Handheld:** each device the newest release has a card image for
-   (`ZyperOS-v<version>-<id>.img.xz`), and those this installer's own
-   release carries: the GKD Pixel 2 and the TrimUI Brick, and from 1.1.1
-   the R36S and the TrimUI Smart Pro. A device with no image there is not
-   offered, unless an image file you choose is for it. Before a release
-   carries the R36S or the TrimUI Smart Pro, each is offered only for an
-   image file that is for it (boot partition `R36SBOOT` or `SMARTBOOT`).
-   The TrimUI Brick Pro (TG4040 only, said under its name) has no image of
-   its own: the Brick's carries it, and it is offered for a Brick image file
-   that has its device tree (`a/brickpro.dtb`). Its card is the Brick's
-   image with `zy_handheld=brickpro` in `brick-boot.txt` on the boot
-   partition (`src-tauri/src/carried.rs`); a Brick image from before it is
-   refused. A card with that line is the Brick Pro's: it names the Brick
-   Pro here, and its update is the Brick Pro's, which writes the line again.
-   Updated as the Brick's, its boot partition would lose the line and the
-   Brick Pro would start with the Brick's keys, so that is refused, read on
-   the card itself where its boot partition isn't mounted. A Brick card
-   updated as the Brick Pro's becomes one.
-   None is chosen at first, unless a card in the computer already
-   has ZyperOS: it names its device. An image file dropped on the window on
-   this step chooses its device. Each handheld is a card, side by side
-   with the others: its picture, to scale with the others as on
-   zyperos.com, and its name under it, with *In testing* for one no release
-   carries (offered only for an image file). The arrow
-   keys go from card to card, and Enter or Space chooses. The chosen card's
-   picture becomes its 3D model, with ZyperOS's home on its screen, turning
-   slowly: a drag turns it, the pointer over it stops it, and nothing moves
-   when the computer asks for reduced motion. Its poster shows until its
-   model is ready, and stays when the computer's web view can't draw 3D
-   (WebKitGTK on some Linux systems has no WebGL). No other step shows it.
-2. **Card:** put the card in. It shows up by itself, with what is on it.
-   The only card is chosen by itself; with several, click one. A card with
-   its lock switch down is shown, but can't be chosen. Past this step, a
-   card taken out stays chosen: put it back, or go back and choose another.
-3. **What to do:**
-   - **Update card**, a card that already has ZyperOS (or TortOS) for that
-     handheld, the default when the card can take it: the system part is
-     written, and the games, music, saves and settings stay. Your PICO-8
-     and PortMaster's file, if chosen, are copied first, while the ZYPEROS
-     partition is still mounted (PortMaster's file is downloaded before
-     anything is written). Any other card says why it can't be updated.
-   - **Erase and install**, any card, never chosen by itself and in
-     warning's color: the card is erased, and ZyperOS goes on. A card has
-     no ZYPEROS partition until its first start makes it, so your PICO-8,
-     if chosen, goes in `pico8/` on the image's boot partition, on its way
-     to the card, and the first start moves it to `Bios/PICO-8`. An update
-     of a card that never started does the same. When the boot partition
-     has no room for it, the installer says so and writes nothing.
-   - **Add PICO-8 or PortMaster** (**Add PICO-8** for a handheld that runs
-     no ports), on a card that has started in the handheld: your PICO-8
-     and PortMaster's file only, copied to its ZYPEROS partition. No system
-     is written, and no password is asked.
-4. **Board** (the R36S only, when a system is written): the name printed
-   on the board, under the back cover, for the panel its card drives: the
-   most common boards first (R36S-V12, V21, V22, V30), then the others,
-   then each panel by its own name. Each board's panel is the one its stock
-   device tree has (dArkOSen-R36S's trees, `src-tauri/src/r36s.rs` says how
-   each was read). The installer puts `zy_panel=<panel>` in `r36s-boot.txt`
-   on the image's boot partition on its way to the card, reads it back
-   there, and the card is read back whole after the write, as always. *Not
-   sure*, chosen at first, writes nothing: the card drives panel 4, its own
-   default. If the screen stays black, pick another board and install again
-   (or edit `r36s-boot.txt` on a computer, as the file says).
-5. **ZyperOS** (when a system is written): the latest release, downloaded
-   from GitHub and checked against the release's `SHA256SUMS`; or an image
-   file on your computer (`ZyperOS-v<version>-<device>.img.xz`, or a plain
-   `.img`). Choose one, or drop it on the window. A file with a `SHA256SUMS`
-   beside it that names it, as `make release` in plastron leaves them, is
-   checked against it first. An image that isn't ZyperOS's is refused; one
-   for another handheld says which, and **Next** waits for the right file
-   or another handheld.
-6. **Extras**, both optional (**Next** skips them; for Add, choose at least
-   one):
-   - **Your PICO-8**: the "PICO-8 for Raspberry Pi" zip you bought from
-     Lexaloffle (`pico-8_<version>_raspi.zip`). Choose it, or drop it on the
-     window. The installer never downloads PICO-8, and keeps no copy of it:
-     it reads the zip on this computer, checks that it is the Raspberry Pi
-     build (it has `pico8_64`, the 64-bit ARM build the handheld runs), and
-     copies `pico8_64`, `pico8.dat`, the zip's `license.txt` and a
-     `version.txt` to this card only, in `Bios/PICO-8` on its ZYPEROS
-     partition. The zips for Windows, Mac and Linux on a PC are refused, as
-     are those too old to have `pico8_64`, and versions 0.2.5d and 0.2.5e,
-     whose `pico8_64` shows a black screen on the handheld; the row says
-     which, and **Next** waits until the zip is removed or another is
-     chosen. Each file is written to a temporary name, read back and
-     compared with the zip's, then renamed into place.
-   - **PortMaster for use without Wi-Fi** (only for a handheld that runs
-     ports, the GKD Pixel 2 and the TrimUI Brick, on an update or Add of a
-     card that has started; off until you click it): PortMaster's own full
-     installer, `Install.Full.PortMaster.sh` from the latest release of
-     [PortMaster-GUI](https://github.com/PortsMaster/PortMaster-GUI/releases/latest),
-     about 664 MB: PortMaster and the runtimes most ports need. The row
-     says its version and size. It goes in `Roms/Ports/PortMaster-offline`
-     on the card's ZYPEROS partition, where the handheld's **Install** on
-     PortMaster's page takes it with no network (docs/guide.md, "PortMaster
-     without Wi-Fi"). The installer downloads it once into its own cache
-     folder (a download cut off goes on from where it stopped the next
-     time), checks it against the size and the SHA-256 GitHub keeps for it
-     and against the size its own header gives, keeps it there for the next
-     card (the next PortMaster release replaces it), then copies it to the
-     card under a temporary name, reads it back and compares, and renames
-     it into place. It is never run, here or on the handheld. A card that
-     never started has no ZYPEROS partition yet, and the file is far too big
-     for the boot partition PICO-8 rides in, so on **Erase and install** the
-     step says instead: start the card in the handheld once, then put it
-     back and choose **Add PICO-8 or PortMaster**. The finished page says it
-     again. `src-tauri/src/portmaster.rs` has the rest.
-7. **Systems** (**Erase and install** only): which systems the home
-   shows, a box each in the home's order (`config/systems.cfg`), the
-   systems first and the engines and apps (Doom, J2ME, ScummVM, OpenBOR,
-   PICO-8, TIC-80, Ports) after them, each group with **All** and
-   **None**. All are on, as a card ships, and **Next** keeps them; at least
-   one stays on. Ports shows only for a handheld that runs ports. A PICO-8
-   zip chosen in Extras turns PICO-8 on, and its box says so. Nothing is
-   left off the card: a system turned off only leaves the home, its games
-   still start from Favorites and Recents, and MENU > Display > Home
-   Systems turns it on again. The installer puts the tags turned off in
-   `zyperos-home.txt` on the image's boot partition on its way to the card
-   (`hidden=N64,DC`), reads it back, and the card's first start sets Home
-   Systems from it (`src-tauri/src/home.rs`). With every system on there
-   is no file.
-8. **Review:** the card by name, what is on it, its disk and its size;
-   each choice with **Change**, back to its step; and what happens to the
-   card. **Erase and install** has the card's name and size in a box to
-   tick, and its button is in warning's color, off until the box is
-   ticked. The button starts the write.
+What stops the copy is in a box at the top of the page, with the button that
+fixes it: **Fix It…**, or **Fix 3 Problems…**, which goes through them one
+at a time.
 
-**The Brick's graphics and Wi-Fi files.** The Brick (and the Smart Pro,
-which runs its system) needs closed files for its graphics and its Wi-Fi
+### Setup
+
+Setup is one page of numbered steps. Choosing in one opens the next, and
+**Change** goes back to it. A step with nothing to ask is left out.
+
+1. **What do you want to do?** The first page asks it, before the handheld
+   and the card, and **Change** on its line asks it again. What was already
+   answered is kept wherever it still holds.
+   - **Install ZyperOS** erases the card, then installs ZyperOS. The ZYPEROS
+     partition for your games is made on this computer, where the handheld's
+     first start would make it: formatted exFAT as its `mkfs.exfat` formats
+     it (`src-tauri/src/exfat.rs`), with ZyperOS's own files on it from the
+     same image (`src-tauri/src/seed.rs`). The partition table is written
+     last.
+   - **Update ZyperOS** writes the system part, and keeps the games, music,
+     saves and settings. The card must be one for the handheld chosen: to go
+     to another handheld, [migrate](#migrating-from-another-system). For a
+     handheld connected by its USB cable the update is copied to its Flash
+     Drive: see [What it never writes](#what-it-never-writes).
+   - **Add or manage games** copies to the ZYPEROS partition of a card that
+     has it, and renames or deletes what is there. No system is written, and
+     no password is asked.
+   - **Migrate from another system**: see
+     [Migrating](#migrating-from-another-system).
+
+   **Restore last session** shows here when the last run added files and
+   didn't finish. It puts back the folders, games, BIOS files, music, audiobooks,
+   videos and settings, and asks for the same card. Games compressed for that run are kept on this computer
+   until they are on the card; **Delete them** removes them.
+2. **Choose your handheld.** Each one this installer's release carries, and
+   any the newest release has a card image for
+   (`ZyperOS-v<version>-<id>.img.xz`). One marked *In testing* is in no
+   release yet, and takes an image file. A card already in the computer
+   with ZyperOS on it chooses its handheld, and so does an image file
+   dropped on the window. The one chosen shows as a 3D model, or as its picture
+   where the computer's web view can't draw 3D (WebKitGTK on some Linux
+   systems has no WebGL).
+
+   The TrimUI Brick Pro (TG4040 only) has no image of its own: the Brick's
+   carries it, and its card has `zy_handheld=brickpro` in `brick-boot.txt`
+   on the boot partition (`src-tauri/src/carried.rs`). A Brick card updated
+   as the Brick Pro's becomes one. A Brick Pro's card can't be updated as
+   the Brick's, which would lose that line and start it with the Brick's
+   keys.
+
+   The ZyperOS image starts downloading as soon as the handheld is chosen
+   (`src-tauri/src/prefetch.rs`).
+3. **Choose your card.** A card shows up by itself when it is put in, with
+   what is on it. The only card is chosen by itself. One with its lock
+   switch down, one the computer calls a fixed disk, and one that could not
+   be read are shown, but can't be chosen.
+
+   A card is known by the ids on it (`cards.rs`, `Card`'s `key`: its
+   partitions' and volumes', the disk's own on Windows) and its size, asked
+   again before the write and once more with the disk open. A card that was
+   taken out, or had another in its place, is chosen again before anything
+   erases or updates it. Two blank cards of one size are alike, and so are
+   two just written from one image and not started yet: the name and size
+   on the page are all there is to tell them by.
+
+   A card with no ZyperOS on it can't be updated, and can't have games added:
+   a red box says so, with **Install ZyperOS…**, which makes the job an
+   install of that card.
+4. **Add games now or later** (New Install). **Add games now** goes on to
+   Add Files while ZyperOS installs, and copies the files once it has.
+   **Add games later** installs ZyperOS only.
+5. **Choose the board** (the R36S, the BatleXP G350 and the Anbernic RG35XX
+   SP, when a system is written). For the R36S it is the name printed on the
+   board, under the back cover; for the others, the screen panel.
+   *Not sure*, for the R36S, keeps the card's default. The answer goes in a file on the
+   image's boot partition on its way to the card (`zy_panel=<panel>` in
+   `r36s-boot.txt`, for the R36S: `src-tauri/src/r36s.rs`,
+   `src-tauri/src/panels.rs`). If the screen stays black, pick another and
+   install again. For an R36S board that can take one, a window then asks
+   whether a rumble motor was added. An update keeps two of the card's own
+   lines whatever the board, once each: `zy_start=plain` (its last line) and
+   `zy_quick=0` (any line of it); every other line is the image's.
+
+   **Read That Card…** opens a window that finds the board from the card the
+   handheld came with. **Read Card** shows the boards that card fits, by the
+   device tree its boot partition starts, and **Choose a .dtb File…** the
+   same from a copy of the tree
+   (`src-tauri/src/stocktree.rs`; what each board's tree says is
+   `stock-boards.json`, which `make installer-data` writes). It reads only a
+   volume the computer has mounted, and asks for no password. The only board
+   it fits is selected; of several the player chooses one, or *Not sure*,
+   before going on. Where the name printed on a board and its tree disagree
+   about the panel, the tree is right, as it drives that screen. The stock
+   card is never the card written unless its own checkbox is selected.
+   The Installer reads `r36s-boot.txt` on a ZyperOS card. It selects the
+   board named there, except on the card you chose for **New Install**.
+   That card may belong to another handheld. If the file names only a
+   panel, choose a board from the matching rows. **Read Again** replaces
+   an automatic selection. It keeps a matching board you chose by hand.
+6. **Choose your ZyperOS.** **Latest release**, downloaded from GitHub and
+   checked against the release's `SHA256SUMS`; or **Image file**, an
+   `.img.xz` or `.img` on this computer. A file with a `SHA256SUMS` beside
+   it that names it is checked against that first. An image that isn't
+   ZyperOS's, or is another handheld's, is refused.
+7. **Erase and install** (New Install). Says what will be erased, and waits
+   for **Erase this card** to be selected. **Verify data after writing**, on
+   to start with, reads back everything written. An Update is always read
+   back. Its last page is **Ready to update**.
+
+   An R36S card's update has **Fix a dark screen** here, for a handheld that
+   shows nothing since an update: the same update, with `zy_start=plain` and
+   `zy_quick=0` written in `r36s-boot.txt` once each whatever the card had
+   (`install.rs`, `Dark`). Refused, with nothing written, for any other
+   handheld's image.
+
+### Add Files
+
+Drop folders or files anywhere on the page, or use **Add Folders…** and
+**Add Files…**. They are sorted for you: each game to its system's folder,
+and songs, menu music, audiobooks, videos and BIOS files to theirs. Files
+that can't be copied are listed with the reason, and systems ZyperOS doesn't
+have are named.
+
+**Easy** copies everything ZyperOS can play, with a line for each kind and
+where it goes on the card. **Choose systems…** leaves whole systems out.
+
+**Advanced** lists every file:
+
+- **Games**, **Audio and Video** and **BIOS** each have a table: size, size
+  once compressed, whether the card has it, and its artwork. Selection works
+  as in Finder (click, ⌘-click, shift-click, ⌘A, Space). A BIOS file the
+  selected games need and don't have is marked.
+- **Manage SD card** shows what is on the card, to rename, move or delete.
+  Nothing on the card changes until **Save to Card**, and until then it can
+  be undone. A file's tags can be edited in both lists.
+
+On both:
+
+- **Download missing artwork while copying** gets box art
+  ([libretro-thumbnails](https://github.com/libretro-thumbnails)) and album
+  art (MusicBrainz, the Cover Art Archive and Open Library) for what has
+  none. It is off until selected. Box art, videos and game details that came with the games
+  (EmulationStation's `gamelist.xml` and media folders) are copied without
+  it. With a free [ScreenScraper](https://www.screenscraper.fr) account,
+  games also get their videos and details. **Choose Source…** on a picture
+  in a game's, an album's or a video's window picks where that one comes
+  from: a search, a file on the computer, or none.
+- **PICO-8** takes the "PICO-8 for Raspberry Pi" zip you bought from
+  Lexaloffle (`pico-8_<version>_raspi.zip`). The installer never downloads
+  PICO-8, and keeps no copy of it: it copies `pico8_64`, `pico8.dat`, the
+  zip's `license.txt` and a `version.txt` to `Bios/PICO-8` on the card. Zips
+  for other computers are refused, as are those with no `pico8_64`, and
+  versions 0.2.5d and 0.2.5e, whose `pico8_64` shows a black screen on the
+  handheld.
+- **PortMaster** (a handheld that runs ports) downloads PortMaster's own
+  full installer, `Install.Full.PortMaster.sh` from the latest release of
+  [PortMaster-GUI](https://github.com/PortsMaster/PortMaster-GUI/releases/latest),
+  about 664 MB, and checks it against the size and SHA-256 GitHub keeps for
+  it. It is copied to `Roms/Ports/PortMaster-offline` on the card, where the
+  handheld's **Install** on PortMaster's page takes it with no network
+  (docs/guide.md, "PortMaster without Wi-Fi"). The download is kept for the
+  next card, and never run here (`src-tauri/src/portmaster.rs`).
+
+When the files don't fit, the box at the top says by how much and offers
+the ways to fix it: compress them, copy fewer, make room on the card, or use
+a larger one.
+
+### Compression
+
+Off unless you turn it on. **Compress files** has a slider from the smallest
+size to the original, with the smallest change that fits marked.
+**Compression Settings…** has each kind on its own:
+
+- **Games:** `.hive` (Beehive's pack: the smallest, for the Beehive cores) or
+  `.chd` (a compressed disc image), with Beehive's seven steps of audio
+  quality for a `.hive`. Each game can have its own format and quality, and
+  shows its size now and about its size after.
+- **Audio and Video:** a format and quality for each kind.
+- **Artwork:** box art and game videos made smaller.
+
+Compressing never changes the files on this computer: copies of them are
+compressed. Those are deleted once they are on the card, or kept in a folder you choose, so the
+next card is faster. Games in `.7z` files are copied as `.zip`, which
+ZyperOS opens, except where their system takes a `.7z` (Arcade).
+
+### Review and copying
+
+**Review** lists everything about to be done, with **Change** beside each.
+**Save to Card** (**Update Card** for an Update) starts it.
+**Verify copied files**, off to start with, reads each file back from the
+card and compares it before it is put in place. It is slower.
+
+Each file is copied under a hidden name and renamed when all of it is on the
+card, so a copy cut short never looks finished. Games are compressed while
+others are copied. A `.hive` with music adds its tracks to the music player
+at the foot as soon as it is made.
+
+The last page says what was copied and what is on the card now.
+**Eject Card** ejects it; nothing ejects it by itself. **Add More Files**
+goes back to Add Files for the same card, and **Done** starts again for
+another. If the copy stopped or some files failed, the page says why, with a
+button that copies the rest.
+
+### Migrating from another system
+
+Copies the games, saves and settings from another system's card, a card from
+another ZyperOS handheld, or a backup of one, to a ZyperOS card. The card you're migrating from is only
+ever read.
+
+- **From:** ArkOS, dArkOS, AmberELEC, EmuELEC, UnofficialOS, ROCKNIX,
+  AURKNIX, Knulli, Batocera, muOS, MinUI, NextUI, spruceOS, TrimUI's own
+  system, CrossMix and ZyperOS. Which one is on the card is told by its
+  folders and partition names (`src-tauri/src/otheros.rs`). **Choose a
+  folder…** takes a backup on this computer or on the network. A card this
+  computer can't open (ext4, and exFAT that macOS won't mount) is read by
+  the installer itself.
+- **To:** a card with ZyperOS on it can be kept or erased. Any other is
+  erased, and gets ZyperOS.
+- **With two card readers,** the files go from one card to the other. **With
+  one,** the card is first copied to this computer and every file checked,
+  then a page asks for the cards to be swapped. The backup goes in **ZyperOS
+  Backups** in your home folder, or where **Change…** says, and stays until
+  you delete it.
+
+**Migration Settings** lists what will be copied: games, saves, BIOS files,
+music, menu music, audiobooks, videos, box art, favorites and collections.
+From a ZyperOS card also its save states, library (play time and
+achievements), Wi-Fi networks, accounts, and each handheld's settings, for
+the same model only. **Not copied** says what stays behind and why: another
+system's save states, which its emulators wrote and ZyperOS's can't load,
+its ports, and its own files.
+
+On a card that is kept, its own games and saves stay. Where both have a save
+of a game, the newer one is used and the older kept beside it as a backup, which
+the game's Saves section can restore. Collections and libraries are merged,
+and a BIOS file on the card is replaced only when its size is wrong
+(`src-tauri/src/migcopy.rs`).
+
+A game a gamelist.xml marks as a favorite becomes one in ZyperOS, whether it
+was copied now or was on the card before. One with no game on the card is
+said at the end. The high scores and memory of arcade games go with the saves,
+FinalBurn Neo's to `Saves/fbneo` and MAME 2003-Plus's to
+`Saves/mame2003-plus`; those of other MAME versions are listed under
+**Not copied**.
+
+### The closed files some handhelds need
+
+The Brick (and the Smart Pro, which runs its system) needs closed files for its graphics and its Wi-Fi
 and Bluetooth: Imagination's PowerVR driver and GPU firmware, and XRadio's
 firmware, which come with its chip and which ZyperOS does not pass on. The
 image says which: its system's own lists, `/usr/share/zyperos/closed/*.list`,
@@ -208,11 +324,6 @@ on the computer, so the next card needs no download. On Linux, where the
 write runs as root through `pkexec`, the helper reads the lists from the
 image again itself and checks each file against them.
 
-Everything written is read back and compared. When it's done, the card is
-ejected, ready to go in the handheld, and **Done** goes to the Card step for
-the next card. When a write stops or fails, the page says what is on the
-card now, and **Back** goes to the review with every choice as it was.
-
 ### What it never writes
 
 - Only removable media is listed: an SD card in a reader (the Mac's built-in
@@ -233,14 +344,50 @@ card now, and **Back** goes to the review with every choice as it was.
   update, an erase or Add asked of it is refused before anything is opened.
 - A Flash Drive whose handheld says what it is (its `.zyperos-handheld`,
   from a ZyperOS with Update over Flash Drive) can be chosen for one thing:
-  **Update over Flash Drive**. The installer puts the release the handheld
-  takes on its Update Channel in one folder on its card, each file checked
-  against the release's SHA256SUMS, and ejects it; the handheld installs it
+  **Update over Flash Drive**. The installer copies the release the handheld
+  takes on its Update Channel to its card, each file checked
+  against the release's SHA256SUMS; its finished page's **Eject Flash
+  Drive** ejects it. The handheld installs it
   from MENU > System Update, after checking the list's signature and every
   file itself ([docs/updates.md](../docs/updates.md#over-flash-drive)).
   Nothing else on the card is written, and no password is asked. A Flash
   Drive with no note (an older ZyperOS), or whose handheld takes no update,
   is shown with why, and says to put the card in a card reader.
+
+### Its settings
+
+The gear beside **Help** opens **Settings**: light or dark, sound, the
+notification when a run is complete, the view Add Files opens in, checking
+every file copied, whether color and non-color games (Game Boy, Neo Geo
+Pocket, WonderSwan) found in one folder stay together or are
+sorted by system, the region and language of downloaded artwork and details,
+the ScreenScraper account, and the size of each cache with a button to clear
+it. The account is kept in the installer's configuration folder, in a file
+only the player's account can read (`src-tauri/src/screenscraper.rs`).
+
+### Its logs
+
+**Help**, at the top of every page, has **Save Logs…**: one zip on the
+Desktop with the logs of the last five times the installer was open, and
+`installer-report.txt`, which says its version, the computer's system, the
+handheld, the card, the page and the last error. Send it to whoever looks
+into a problem. In the zip, a file's path has only the folder it is in and
+its name: the rest of its folders, the drive or share and the account's name
+are left out (`src-tauri/src/savelogs.rs`). When the Desktop can't be
+written, a save window asks where.
+
+**Report a Bug…**, beside it and in Settings, shows what is sent, then sends
+the same files to the [ZyperOS Board](https://zyperos.com/board) and opens its
+bug form in the browser with them attached. The report is public; only its
+writer and the developers can open the logs. Nothing is sent until **Send Logs
+and Open Report** is clicked. If the logs cannot be sent, the form can be
+opened without them.
+
+When the installer doesn't open, the logs themselves are in
+`~/Library/Logs/com.tarikbc.zyperos-installer` on a Mac,
+`%LOCALAPPDATA%\com.tarikbc.zyperos-installer\logs` on Windows and
+`~/.local/share/com.tarikbc.zyperos-installer/logs` on Linux. Those have
+whole paths in them.
 
 ### Its own updates
 
@@ -276,6 +423,13 @@ page.
 - **Linux:** the window never runs as root: it runs itself again through
   `pkexec` (polkit asks for the password), in a helper mode with no window
   that writes the card and reports its progress.
+
+From the start of a write to its end, its downloads too, the computer
+doesn't go to sleep by itself: on macOS through a power assertion (the one
+`caffeinate -i` takes), on Linux through logind's lock (`systemd-inhibit
+--what=idle:sleep`), on Windows through the thread's execution state
+(`SetThreadExecutionState`). It is given back as the write ends, however it
+ends, and by the system if the installer is closed by force.
 
 ## Building
 
@@ -316,12 +470,14 @@ cd src-tauri && npx --yes @tauri-apps/cli@2 dev
 ```
 
 The page takes some of its files from the rest of the repository, so each
-one is kept in one place: Lexend from `design/fonts` (`ui/fonts`), Zyper and
-the lettering from `res/web` (`ui/zyper*.svg`, `ui/mark*.svg`), and the
+one is kept in one place: Lexend from `design/fonts` (`ui/fonts`), the
+lettering from `res/web` (`ui/mark*.svg`), and the
 handhelds' 3D models, the site's own files, so the page and zyperos.com show
 the same handhelds: the renderer `site/pixel2.js`, the list that frames and
-lights each one (`site/devices.json`), each one's model and poster (WebP) in
-`design/handhelds/models`, and the ZyperOS screen the site puts on it
+lights each one (`site/devices.json`), each one's poster (WebP) in
+`design/handhelds/models` and its model in `design/handhelds/packed` (packed
+from the same folder's by `tools/pack-models.py`, which a changed model needs
+run again), and the ZyperOS screen the site puts on it
 (`res/readme/<captures>/systems.png`), in `ui/3d` with the site's layout, for
 the handhelds `ui/app.js` knows. `tools/design-files.py` copies them into
 `ui/` before every build: Tauri runs it before `tauri dev` and `tauri build`
@@ -339,7 +495,12 @@ load nothing from elsewhere; Tauri adds the map's hash to it).
 `ZYPEROS_G350_IMAGE` (G350) and `ZYPEROS_SMARTPROS_IMAGE` (Smart Pro S) name a local
 image the release row uses in place of a download, for trying a build before
 it is published; its device is offered even when the release has no image
-for it. The page also opens in a plain browser, on made-up cards and a
+for it. Looking up video posters on
+[TMDB](https://www.themoviedb.org) is written but off (`tmdbOn` in
+`ui/app.js`), until its terms are settled; `TMDB_API_KEY`, set while
+building, is its key. `SS_DEVID` and `SS_DEVPASS` are the developer
+pair ScreenScraper asks of an app; a build without them has no ScreenScraper.
+The page also opens in a plain browser, on made-up cards and a
 made-up write, to look at the design: serve `ui/` and open it (add
 `?r36s` for an image file that is the R36S's, which shows its board choice,
 `?image=brickpro` for a Brick image file that carries the TrimUI Brick Pro,

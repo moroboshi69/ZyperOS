@@ -1,0 +1,441 @@
+# The words over a game on a rewind's tape, in fast forward and in slow motion
+# (src/tapewords.c draws them, Diatom shows them), as a video recorder writes
+# on the TV: capitals where the language has them. The English is what Diatom
+# finds a line by (diatom/src/tapewords.h), so change it there too. Where the
+# English is two lines, so is every language: the two stand one over the other
+# at the top right, about 16 letters each. REW, FF, SLOW, INDEX and STILL are a
+# recorder's own marks and stay. L2 is a button, never translated.
+
+[tape.video_saved]
+note = A rewind saved as a video.
+en = VIDEO\nSAVED
+zh-Hans = 视频\n已保存
+es = VIDEO\nGUARDADO
+pt-BR = VÍDEO\nSALVO
+fr = VIDÉO\nENREGISTRÉE
+de = VIDEO\nGESICHERT
+ja = ビデオ\n保存完了
+it = VIDEO\nSALVATO
+vi = ĐÃ LƯU\nVIDEO
+ko = 비디오\n저장됨
+ru = ВИДЕО\nСОХРАНЕНО
+
+[tape.video_failed]
+note = The video could not be saved.
+en = VIDEO\nFAILED
+zh-Hans = 视频\n保存失败
+es = ERROR\nDE VIDEO
+pt-BR = FALHA\nNO VÍDEO
+fr = ÉCHEC\nDE LA VIDÉO
+de = VIDEO\nFEHLER
+ja = ビデオ\n保存失敗
+it = VIDEO\nNON RIUSCITO
+vi = LỖI\nVIDEO
+ko = 비디오\n저장 실패
+ru = ОШИБКА\nВИДЕО
+
+[tape.loaded]
+note = A save state was loaded over the game.
+en = LOADED
+zh-Hans = 已读取
+es = CARGADO
+pt-BR = CARREGADO
+fr = CHARGÉ
+de = GELADEN
+ja = ロード完了
+it = CARICATO
+vi = ĐÃ TẢI
+ko = 불러옴
+ru = ЗАГРУЖЕНО
+
+[tape.reset]
+note = The game was started again.
+en = RESET
+zh-Hans = 已重置
+es = REINICIADO
+pt-BR = REINICIADO
+fr = RÉINITIALISÉ
+de = NEUSTART
+ja = リセット
+it = RIAVVIATO
+vi = ĐÃ ĐẶT LẠI
+ko = 재시작됨
+ru = СБРОС
+
+[tape.hold_back]
+note = Under tape.loaded and tape.reset: L2 held goes back to before it. L2 is a button.
+en = HOLD L2 TO GO BACK
+zh-Hans = 按住 L2 返回
+es = MANTÉN L2 PARA VOLVER
+pt-BR = SEGURE L2 PARA VOLTAR
+fr = MAINTENEZ L2 : RETOUR
+de = L2 HALTEN: ZURÜCK
+ja = L2 長押しで戻る
+it = TIENI L2 PER TORNARE
+vi = GIỮ L2 ĐỂ QUAY LẠI
+ko = L2를 길게 눌러 되돌리기
+ru = ДЕРЖИТЕ L2: НАЗАД
+
+[tape.go_back]
+note = The same after the keys that do it, as in SELECT+L2 TO GO BACK: the keys come first in every language.
+en = TO GO BACK
+zh-Hans = 返回
+es = PARA VOLVER
+pt-BR = PARA VOLTAR
+fr = POUR REVENIR
+de = FÜR ZURÜCK
+ja = で戻る
+it = PER TORNARE
+vi = ĐỂ QUAY LẠI
+ko = 되돌리기
+ru = - НАЗАД
+
+[tape.before_load]
+note = A place on the tape: just before a save state was loaded.
+en = BEFORE THE LOAD
+zh-Hans = 读取之前
+es = ANTES DE CARGAR
+pt-BR = ANTES DE CARREGAR
+fr = AVANT LE CHARGEMENT
+de = VOR DEM LADEN
+ja = ロードの前
+it = PRIMA DEL CARICAMENTO
+vi = TRƯỚC KHI TẢI
+ko = 불러오기 전
+ru = ДО ЗАГРУЗКИ
+
+[tape.before_reset]
+note = A place on the tape: just before the game was reset.
+en = BEFORE THE RESET
+zh-Hans = 重置之前
+es = ANTES DE REINICIAR
+pt-BR = ANTES DE REINICIAR
+fr = AVANT LA RÉINITIALISATION
+de = VOR DEM NEUSTART
+ja = リセットの前
+it = PRIMA DEL RIAVVIO
+vi = TRƯỚC KHI ĐẶT LẠI
+ko = 재시작 전
+ru = ДО СБРОСА
+
+[tape.your_save]
+note = A place on the tape: where the player saved a state.
+en = YOUR SAVE
+zh-Hans = 你的存档
+es = TU GUARDADO
+pt-BR = SEU SAVE
+fr = VOTRE SAUVEGARDE
+de = DEIN SPEICHERSTAND
+ja = セーブした所
+it = IL TUO SALVATAGGIO
+vi = ĐIỂM LƯU CỦA BẠN
+ko = 저장한 곳
+ru = ВАШЕ СОХРАНЕНИЕ
+
+[tape.your_mark]
+note = A place on the tape: the player's practice mark (speed.g_mark).
+en = YOUR MARK
+zh-Hans = 你的标记
+es = TU MARCA
+pt-BR = SUA MARCA
+fr = VOTRE REPÈRE
+de = DEINE MARKE
+ja = 付けた目印
+it = IL TUO SEGNO
+vi = DẤU CỦA BẠN
+ko = 표시한 곳
+ru = ВАША МЕТКА
+
+[tape.no_video_here]
+note = No video can be made of this game's tape.
+en = NO VIDEO\nHERE
+zh-Hans = 此处无法\n保存视频
+es = AQUÍ NO\nHAY VIDEO
+pt-BR = SEM VÍDEO\nAQUI
+fr = PAS DE VIDÉO\nICI
+de = HIER KEIN\nVIDEO
+ja = ここでは\nビデオ不可
+it = NIENTE VIDEO\nQUI
+vi = KHÔNG CÓ VIDEO\nỞ ĐÂY
+ko = 여기서는\n비디오 불가
+ru = ЗДЕСЬ\nБЕЗ ВИДЕО
+
+[tape.no_video]
+note = The video could not begin.
+en = NO VIDEO
+zh-Hans = 无法保存视频
+es = SIN VIDEO
+pt-BR = SEM VÍDEO
+fr = PAS DE VIDÉO
+de = KEIN VIDEO
+ja = ビデオなし
+it = NIENTE VIDEO
+vi = KHÔNG CÓ VIDEO
+ko = 비디오 없음
+ru = НЕТ ВИДЕО
+
+[tape.one_at_a_time]
+note = A video is being saved already.
+en = ONE AT\nA TIME
+zh-Hans = 一次只能\n保存一个
+es = UNO A\nLA VEZ
+pt-BR = UM DE\nCADA VEZ
+fr = UNE À\nLA FOIS
+de = EINS NACH\nDEM ANDEREN
+ja = 一度に\n一つだけ
+it = UNO ALLA\nVOLTA
+vi = TỪNG CÁI\nMỘT
+ko = 한 번에\n하나씩
+ru = ПО ОДНОМУ\nЗА РАЗ
+
+[tape.saving]
+note = A video is being saved; its length is under it.
+en = SAVING
+zh-Hans = 正在保存
+es = GUARDANDO
+pt-BR = SALVANDO
+fr = ENREGISTREMENT
+de = SICHERT
+ja = 保存中
+it = SALVATAGGIO
+vi = ĐANG LƯU
+ko = 저장 중
+ru = СОХРАНЕНИЕ
+
+[tape.press_any]
+note = The end of Last Time On...: a press goes on with the game.
+en = PRESS ANY\nBUTTON >
+zh-Hans = 按任意键\n继续
+es = PULSA\nUN BOTÓN
+pt-BR = APERTE\nUM BOTÃO
+fr = APPUYEZ SUR\nUN BOUTON
+de = BELIEBIGE\nTASTE
+ja = ボタンを\n押してね
+it = PREMI\nUN TASTO
+vi = NHẤN NÚT\nBẤT KỲ
+ko = 아무 버튼이나\n누르세요
+ru = НАЖМИТЕ\nКНОПКУ
+
+[tape.last_time]
+note = Over the last seconds of the last play, as a TV series begins (speed.last).
+en = LAST TIME\nON...
+zh-Hans = 前情\n回顾
+es = LA ÚLTIMA\nVEZ...
+pt-BR = NA ÚLTIMA\nVEZ...
+fr = LA DERNIÈRE\nFOIS...
+de = WAS BISHER\nGESCHAH
+ja = 前回の\nあらすじ
+it = L'ULTIMA\nVOLTA...
+vi = LẦN\nTRƯỚC...
+ko = 지난\n이야기
+ru = В ПРОШЛЫЙ\nРАЗ...
+
+[tape.skips]
+note = Under tape.last_time.
+en = ANY BUTTON SKIPS
+zh-Hans = 按任意键跳过
+es = UN BOTÓN LO SALTA
+pt-BR = UM BOTÃO PULA
+fr = UN BOUTON POUR PASSER
+de = TASTE ÜBERSPRINGT
+ja = ボタンでスキップ
+it = UN TASTO PER SALTARE
+vi = NHẤN NÚT ĐỂ BỎ QUA
+ko = 버튼을 누르면 건너뛰기
+ru = КНОПКА - ПРОПУСТИТЬ
+
+[tape.no_mark]
+note = Retry pressed with no mark on the tape: none was set, or it has left the tape.
+en = NO MARK\nON THE TAPE
+zh-Hans = 磁带上\n没有标记
+es = NO HAY MARCA\nEN LA CINTA
+pt-BR = NÃO HÁ MARCA\nNA FITA
+fr = AUCUN REPÈRE\nSUR LA BANDE
+de = KEINE MARKE\nAUF DEM BAND
+ja = テープに\n目印がない
+it = NESSUN SEGNO\nSUL NASTRO
+vi = KHÔNG CÓ DẤU\nTRÊN BĂNG
+ko = 테이프에\n표시 없음
+ru = НЕТ МЕТКИ\nНА ЛЕНТЕ
+
+[tape.no_mark_game]
+note = A or B pressed while Rewind is held, in a game that can have no marks: its emulator keeps the save to itself, and going back could undo it.
+en = NO MARK\nIN THIS GAME
+zh-Hans = 本游戏\n不支持标记
+es = ESTE JUEGO\nNO USA MARCAS
+pt-BR = ESTE JOGO\nNÃO TEM MARCAS
+fr = PAS DE REPÈRE\nDANS CE JEU
+de = KEINE MARKEN\nIN DIESEM SPIEL
+ja = このゲームは\n目印が使えない
+it = QUESTO GIOCO\nNON HA SEGNI
+vi = TRÒ CHƠI NÀY\nKHÔNG CÓ DẤU
+ko = 이 게임은\n표시 불가
+ru = В ЭТОЙ ИГРЕ\nНЕТ МЕТОК
+
+[tape.mark_set]
+note = The practice mark was set.
+en = MARK\nSET
+zh-Hans = 标记\n已设置
+es = MARCA\nPUESTA
+pt-BR = MARCA\nFEITA
+fr = REPÈRE\nPOSÉ
+de = MARKE\nGESETZT
+ja = 目印を\n付けた
+it = SEGNO\nMESSO
+vi = ĐÃ ĐẶT\nDẤU
+ko = 표시\n완료
+ru = МЕТКА\nПОСТАВЛЕНА
+
+[tape.not_linked]
+note = Rewind or slow motion pressed while a Link Cable joins two handhelds.
+en = NOT WITH A\nLINK CABLE
+zh-Hans = 连接联机线时\n无法使用
+es = NO CON EL\nCABLE LINK
+pt-BR = NÃO COM O\nCABO LINK
+fr = PAS AVEC LE\nCÂBLE LINK
+de = NICHT MIT\nLINK-KABEL
+ja = 通信ケーブル\nでは使えない
+it = NON CON IL\nCAVO LINK
+vi = KHÔNG DÙNG VỚI\nCÁP NỐI
+ko = 통신 케이블\n연결 중 불가
+ru = НЕ РАБОТАЕТ С\nКАБЕЛЕМ СВЯЗИ
+
+[tape.saved_since]
+note = Retry pressed, and the game itself saved after the mark: going back would lose that save.
+en = SAVED SINCE\nTHE MARK
+zh-Hans = 标记之后\n已存档
+es = GUARDADO DESDE\nLA MARCA
+pt-BR = SALVOU DEPOIS\nDA MARCA
+fr = SAUVEGARDE\nAPRÈS LE REPÈRE
+de = GESPEICHERT\nSEIT DER MARKE
+ja = 目印のあとで\nセーブした
+it = SALVATO DOPO\nIL SEGNO
+vi = ĐÃ LƯU SAU\nKHI ĐẶT DẤU
+ko = 표시 뒤에\n저장함
+ru = СОХРАНЕНИЕ\nПОСЛЕ МЕТКИ
+
+[tape.retry_failed]
+note = Retry pressed, and the game could not go back to the mark.
+en = RETRY\nFAILED
+zh-Hans = 重试\n失败
+es = REINTENTO\nFALLIDO
+pt-BR = TENTATIVA\nFALHOU
+fr = ÉCHEC DU\nNOUVEL ESSAI
+de = NEUER VERSUCH\nGESCHEITERT
+ja = やり直し\n失敗
+it = TENTATIVO\nNON RIUSCITO
+vi = THỬ LẠI\nTHẤT BẠI
+ko = 다시 시도\n실패
+ru = ПОВТОР\nНЕ УДАЛСЯ
+
+[tape.no_more]
+note = No save or mark further that way on the tape.
+en = NO MORE\nMARKS
+zh-Hans = 没有更多\n标记
+es = NO HAY MÁS\nMARCAS
+pt-BR = NÃO HÁ MAIS\nMARCAS
+fr = PLUS DE\nREPÈRES
+de = KEINE WEITEREN\nMARKEN
+ja = 目印は\nもうない
+it = NESSUN ALTRO\nSEGNO
+vi = HẾT\nDẤU
+ko = 표시가\n더 없음
+ru = БОЛЬШЕ\nНЕТ МЕТОК
+
+[tape.start]
+note = The tape is at its beginning. Not the START button.
+en = START
+zh-Hans = 开头
+es = INICIO
+pt-BR = INÍCIO
+fr = DÉBUT
+de = ANFANG
+ja = 先頭
+it = INIZIO
+vi = ĐẦU BĂNG
+ko = 처음
+ru = НАЧАЛО
+
+[tape.let_go]
+note = Rewind pressed again at once: let go now, and the rewind is undone.
+en = LET GO\nTO UNDO
+zh-Hans = 松开\n即撤销
+es = SUELTA PARA\nDESHACER
+pt-BR = SOLTE PARA\nDESFAZER
+fr = RELÂCHEZ POUR\nANNULER
+de = LOSLASSEN:\nRÜCKGÄNGIG
+ja = 離すと\n取り消し
+it = LASCIA PER\nANNULLARE
+vi = THẢ RA ĐỂ\nHOÀN TÁC
+ko = 놓으면\n취소
+ru = ОТПУСТИТЕ\nДЛЯ ОТМЕНЫ
+
+[tape.rewind_undone]
+note = The rewind was taken back.
+en = REWIND\nUNDONE
+zh-Hans = 倒带\n已撤销
+es = REBOBINADO\nDESHECHO
+pt-BR = RETROCESSO\nDESFEITO
+fr = REMBOBINAGE\nANNULÉ
+de = SPULEN\nRÜCKGÄNGIG
+ja = 巻き戻しを\n取り消した
+it = RIAVVOLGIMENTO\nANNULLATO
+vi = ĐÃ HOÀN TÁC\nTUA LẠI
+ko = 되감기\n취소됨
+ru = ПЕРЕМОТКА\nОТМЕНЕНА
+
+[tape.load_undone]
+note = Rewound to before a save state was loaded.
+en = LOAD\nUNDONE
+zh-Hans = 读取\n已撤销
+es = CARGA\nDESHECHA
+pt-BR = CARGA\nDESFEITA
+fr = CHARGEMENT\nANNULÉ
+de = LADEN\nRÜCKGÄNGIG
+ja = ロードを\n取り消した
+it = CARICAMENTO\nANNULLATO
+vi = ĐÃ HOÀN TÁC\nTẢI
+ko = 불러오기\n취소됨
+ru = ЗАГРУЗКА\nОТМЕНЕНА
+
+[tape.reset_undone]
+note = Rewound to before the game was reset.
+en = RESET\nUNDONE
+zh-Hans = 重置\n已撤销
+es = REINICIO\nDESHECHO
+pt-BR = REINÍCIO\nDESFEITO
+fr = RÉINITIALISATION\nANNULÉE
+de = NEUSTART\nRÜCKGÄNGIG
+ja = リセットを\n取り消した
+it = RIAVVIO\nANNULLATO
+vi = ĐÃ HOÀN TÁC\nĐẶT LẠI
+ko = 재시작\n취소됨
+ru = СБРОС\nОТМЕНЕН
+
+[tape.try]
+note = A try from the practice mark; its number follows: TRY 3.
+en = TRY
+zh-Hans = 尝试
+es = INTENTO
+pt-BR = TENTATIVA
+fr = ESSAI
+de = VERSUCH
+ja = 挑戦
+it = TENTATIVO
+vi = LẦN THỬ
+ko = 시도
+ru = ПОПЫТКА
+
+[tape.last_try]
+note = How long the try before took; the time follows: LAST TRY 0:12.3.
+en = LAST TRY
+zh-Hans = 上次尝试
+es = INTENTO ANTERIOR
+pt-BR = TENTATIVA ANTERIOR
+fr = ESSAI PRÉCÉDENT
+de = LETZTER VERSUCH
+ja = 前回の挑戦
+it = TENTATIVO PRECEDENTE
+vi = LẦN THỬ TRƯỚC
+ko = 지난 시도
+ru = ПРОШЛАЯ ПОПЫТКА

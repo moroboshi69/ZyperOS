@@ -58,7 +58,8 @@
  * give them on their gpio_leds node (R36S-V22 2534 and R36S-V30 2603:
  * led-gpio <&gpio2 RK_PB5 0>, led-high-color, led-low-color). Red high on
  * every board. Low it is green on some boards (my R36S-V21) and blue on
- * others (those two trees say so), and nothing on the board tells which:
+ * others (those two trees say so, and a V30 2603 is green all the same),
+ * and nothing on the board tells which:
  * so this tree, which every genuine board starts, names both, "green" or
  * "blue", and a board whose colour is known names its own with
  * overlays/light-ID.dtbo, which r36s-boot.txt's zy_light=ID lays on it
@@ -66,7 +67,8 @@
  * player picks). The launcher reads them (src/sidelights.h, side_one_read):
  * MENU > LED Lights' Color, the light's colour at rest, says "Green or Blue"
  * where the board's is not known, never a colour the light may not have.
- * The clone trees' one red LED names none: no Color there.
+ * One line, a colour at each level, so it is never dark: the clone boards'
+ * led-goes-dark, which gives Color its Off, is never on this node.
  */
 &leds {
 	red_green_led: led-1 {
@@ -116,6 +118,17 @@
 		pinctrl-names = "default";
 		pinctrl-0 = <&dc_det>;
 	};
+};
+
+/*
+ * A battery level that the battery's voltage rules out is set right
+ * (rk817_charger.c, patches/linux/9-px2-rk817-wear7-ruled-out.patch). The
+ * boards of this tree and of the clones' come with batteries nobody can know
+ * and charge in two ways, so a wrong level can stay over a start. The Y3506's
+ * tree has it from here. Not in the Pixel 2's tree.
+ */
+&rk817_charger {
+	zyperos,level-ruled-out;
 };
 
 /*
@@ -170,8 +183,13 @@
  * a Wi-Fi adapter got no power, and a Mac's 5 V on the OTG port did not reach
  * the RK817's input. The stock trees never turn otg_switch on either (their
  * BSP charger turns it off at its start, and only the PHY's otg-port, disabled
- * on every R36S tree, could turn it on), so it is left with no user here and
- * the kernel turns it off as an unused regulator.
+ * on every R36S tree, could turn it on), so it is left with no user here,
+ * and off from the start: ROCKNIX's tree has it regulator-boot-on, for which
+ * the kernel turned it on with the RK817's other regulators and, as nobody
+ * used it, off again 30 s later. In between the RK817's boost fed the
+ * RK817's own charger input: 5 V there with no charger in ("in=5 V" in every
+ * start's log until "otg_switch: disabling" at 32 s). The Y3506 boards' tree,
+ * on top of this one, gives it a user, vcc_host, which turns it on.
  *
  * Not always on, so dwc2 turns it on as a host and off before the device
  * role (File Transfer, src/usbport.h; make check-usbhold), where a computer
@@ -187,8 +205,19 @@
 		enable-active-high;
 		pinctrl-names = "default";
 		pinctrl-0 = <&vcc_host_en>;
-		vin-supply = <&vccsys>;
+		/*
+		 * No vin-supply. It named vccsys, the battery's rail, which is
+		 * always on and switches nothing. But vccsys is probed just after
+		 * this regulator, so this one was put aside until the kernel's
+		 * late pass, and the USB controller, which needs it, with it: its
+		 * probe (0.127 s) then held the root's mount. A board whose 5 V
+		 * comes from another supply names it itself (the Y3506's tree).
+		 */
 	};
+};
+
+&otg_switch {
+	/delete-property/ regulator-boot-on;
 };
 
 &pinctrl {
@@ -266,4 +295,38 @@
 	center-supply = <&vdd_logic>;
 	operating-points-v2 = <&r36s_dmc_opp_table>;
 	status = "okay";
+};
+
+/*
+ * The GPU's steps, as the stock card's tree has them (rk3326-rg351mp-linux.dtb,
+ * its gpu-opp-table's -L0 row, the one for the slowest chips): 400 MHz at
+ * 1.05 V and 480 MHz at 1.125 V. Its third, 520 MHz, is the same 480 MHz on
+ * this chip: no PLL divides to 520, so the clock rounds it down, and it is
+ * left out. rk3326.dtsi's one "560 MHz" step was that same 480 MHz too, at
+ * 1.15 V.
+ *
+ * Steps need the GPU's clock as Rockchip's kernels have it (patch
+ * 9-px2-px30-gpu-clock): 400 MHz is GPLL / 3 and 480 MHz is USB480M, both on
+ * one leg. With mainline's clock, any step under 480 moved the GPU to the
+ * other leg and gated the first, and the R36S stopped dead the next time the
+ * GPU's power domain went off and on.
+ */
+/ {
+	r36s_gpu_opp_table: opp-table-gpu-r36s {
+		compatible = "operating-points-v2";
+
+		opp-400000000 {
+			opp-hz = /bits/ 64 <400000000>;
+			opp-microvolt = <1050000>;
+		};
+
+		opp-480000000 {
+			opp-hz = /bits/ 64 <480000000>;
+			opp-microvolt = <1125000>;
+		};
+	};
+};
+
+&gpu {
+	operating-points-v2 = <&r36s_gpu_opp_table>;
 };

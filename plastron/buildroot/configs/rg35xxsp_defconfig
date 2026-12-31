@@ -20,14 +20,17 @@ BR2_TARGET_GENERIC_HOSTNAME="rg35xxsp"
 BR2_TARGET_GENERIC_ISSUE="rg35xxsp"
 BR2_INIT_BUSYBOX=y
 # No logger, kernel logger or cron: see the fragment
-BR2_PACKAGE_BUSYBOX_CONFIG_FRAGMENT_FILES="$(BR2_EXTERNAL_PX2_PATH)/board/rg35xxsp/busybox.fragment"
+BR2_PACKAGE_BUSYBOX_CONFIG_FRAGMENT_FILES="$(BR2_EXTERNAL_PX2_PATH)/board/rg35xxsp/busybox.fragment $(BR2_EXTERNAL_PX2_PATH)/board/zyperos/ports-busybox.fragment"
 BR2_ROOTFS_DEVICE_CREATION_DYNAMIC_DEVTMPFS=y
 # No getty: see board/px2/rootfs-overlay/etc/inittab (ZyperOS's, in
 # board/zyperos/rootfs-overlay, is the one on the card)
 # BR2_TARGET_GENERIC_GETTY is not set
 BR2_ROOTFS_OVERLAY="$(BR2_EXTERNAL_PX2_PATH)/board/px2/rootfs-overlay"
-BR2_ROOTFS_POST_BUILD_SCRIPT="$(BR2_EXTERNAL_PX2_PATH)/board/px2/post-build.sh"
+BR2_ROOTFS_POST_BUILD_SCRIPT="$(BR2_EXTERNAL_PX2_PATH)/board/px2/post-build.sh $(BR2_EXTERNAL_PX2_PATH)/board/rg35xxsp/check-ports-stage.sh"
 BR2_ROOTFS_POST_IMAGE_SCRIPT="$(BR2_EXTERNAL_PX2_PATH)/board/rg35xxsp/post-image.sh"
+# The board whose package list board/px2/post-build.sh puts in the card's
+# Licenses folder
+BR2_ROOTFS_POST_SCRIPT_ARGS="rg35xxsp"
 
 # Kernel: kernel.org 7.2.0 with ROCKNIX's H700 patches (board/rg35xxsp/
 # patches/linux), the unit's own config with board/rg35xxsp/
@@ -76,6 +79,9 @@ BR2_PACKAGE_LIBDRM=y
 # stack, which the SP's launcher and Diatom port run, and the boot order
 # board/px2/boot-order.txt reads: package/mesa3d-px2/mesa3d-px2.mk)
 BR2_PACKAGE_MESA3D_PX2=y
+# Vulkan's headers, for Diatom's build only (the Pixel 2's port, which this
+# one runs, has Diatom's Vulkan half); nothing of them goes in the root
+BR2_PACKAGE_VULKAN_HEADERS=y
 BR2_PACKAGE_LIBGLVND=y
 BR2_PACKAGE_SDL2=y
 BR2_PACKAGE_SDL2_KMSDRM=y
@@ -83,12 +89,17 @@ BR2_PACKAGE_SDL2_OPENGLES=y
 
 # A press of the power button shuts down cleanly
 BR2_PACKAGE_POWERKEY=y
-# No jackswitch: the SP's device tree has no headphone jack switch (the
-# board's dts deletes hp-det-gpios), so board/px2/post-build.sh drops its
-# inittab line
+# The speaker off while headphones are in the jack, on otherwise: the H616
+# codec plays its one line out into both, and jackswitch sets the card's
+# "Speaker Switch" by the jack's switch (hp-det-gpios on PI3, board/rg35xxsp/
+# dts), so board/px2/post-build.sh keeps its inittab line
+BR2_PACKAGE_JACKSWITCH=y
 # ZyperOS's equalizer for ports: a LADSPA plugin alsa-lib's ladspa PCM runs
 # (launch.sh, while the equalizer is on)
 BR2_PACKAGE_ZYPEROS_EQ=y
+# For PortMaster's Westonpack ports on Mesa, as on the other handhelds. The
+# SP's portmaster.txt doesn't point Crusty at it yet: untried on this GPU
+BR2_PACKAGE_CRUSTY_MESA=y
 # The USB-C port a host for a USB-C DAC, a device for a computer, by the ID pin
 BR2_PACKAGE_USBROLE=y
 BR2_PACKAGE_USBDRIVE=y
@@ -97,6 +108,14 @@ BR2_PACKAGE_USBDRIVE=y
 # from init's first step (package/hwdog): a kernel that stops, or a start that
 # hangs, is reset rather than left to a flat battery
 BR2_PACKAGE_HWDOG=y
+# POWER held 4 s through a freeze would write the card and turn off, ahead of
+# the AXP717's own cut, 6 s as the chip resets (OFFLEVEL, 0x26 bits 3:2, 01),
+# with 0x22's bit 1 set (datasheet V1.0, 6.15.2.21 and .25). Neither is read on
+# a unit yet, and another system's value stays in 0x26, so here a hold is only
+# said in the log, beside both registers (device.sh): nothing is turned off
+BR2_PACKAGE_HWDOG_POWER_MS=4000
+BR2_PACKAGE_HWDOG_POWER_LATE_MS=5500
+BR2_PACKAGE_HWDOG_POWER_LOOK=y
 
 # Sound: ZyperOS, diatom (through SDL2) and jackswitch talk to ALSA directly
 BR2_PACKAGE_ALSA_LIB=y
@@ -113,6 +132,16 @@ BR2_PACKAGE_UTIL_LINUX=y
 BR2_PACKAGE_UTIL_LINUX_BINARIES=y
 BR2_PACKAGE_UTIL_LINUX_PARTX=y
 BR2_PACKAGE_EXFATPROGS=y
+# The second card slot, TF2 (package/cardslot, board/rg35xxsp's
+# etc/default/cardslot): it checks a FAT card with dosfstools' fsck.fat and an
+# ext2/3/4 card with e2fsprogs' e2fsck after a power cut, as exfatprogs
+# checks an exFAT one. e2fsprogs' own fsck front end is not needed: cardslot
+# runs each check itself
+BR2_PACKAGE_CARDSLOT=y
+BR2_PACKAGE_DOSFSTOOLS=y
+BR2_PACKAGE_DOSFSTOOLS_FSCK_FAT=y
+BR2_PACKAGE_E2FSPROGS=y
+# BR2_PACKAGE_E2FSPROGS_FSCK is not set
 
 # Wi-Fi: the SP's own RTL8821CS on SDIO (kernel 7.2 drives it through rtw88,
 # and linux-rg35xxsp.config embeds this package's rtw8821c_fw.bin in Image,
@@ -131,6 +160,13 @@ BR2_PACKAGE_WPA_SUPPLICANT_WPA3=y
 # Sync's engine (MENU > Connections > Sync, src/syncd.h): Syncthing, which
 # the launcher runs only while Sync is on and never during a game
 BR2_PACKAGE_SYNCTHING=y
+# A Java phone game's save states (diatom/src/procstate.h): its game is a
+# process of its own, which CRIU writes to files and makes again from them
+BR2_PACKAGE_ZYPEROS_CRIU=y
+# Private Network's Meshnet program (MENU > Connections > Private Network,
+# meshnet/), which the launcher runs only once a player signed in
+BR2_PACKAGE_ZYPER_MESHNET=y
+BR2_PACKAGE_ZYPER_TAILSCALE=y
 # And the wireless regulatory database, so the 8821CS follows the country's
 # rules rather than the kernel's conservative world ones (this package
 # installs it in /lib/firmware, and linux-rg35xxsp.config embeds the same

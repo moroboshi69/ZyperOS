@@ -23,12 +23,12 @@ extern bool g_ctl_close_menu;
  * its wait loop, its in-game menu up or not, asked to stop by the channel */
 typedef struct {
 	bool on, paused, stopping;
-	bool fallback;   /* run the slow way, by plat_run: no resident to tell */
 	char tag[8], name[CFG_STR], core[CFG_STR], path[LIB_PATH * 2];
 	long since;
 } ctl_game_state;
 extern ctl_game_state g_ctl_game;
-/* The launch under way is px2-open's --fresh: no auto state this once */
+/* The launch under way is a fresh one, no auto state this once: px2-open's
+ * --fresh and the Search page's Y (by g_pick), and the shelf's own */
 extern bool g_ctl_fresh;
 
 /* The channel opened, and shut */

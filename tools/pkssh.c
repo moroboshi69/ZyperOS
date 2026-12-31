@@ -6,18 +6,19 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "devmode.h"
 #include "mdns.h"
 #include "sshlink.h"
 
 #define CABLE_IF   "usb0"
 #define LOOK_MS    200        /* the link and the radio, as the launcher's tick */
-#define READ_MS    2000       /* the two settings, which only the launcher's menus change */
+#define READ_MS    2000       /* the settings, which only the launcher's menus change */
 #define RETRY_MS   15000      /* a start that failed, tried again */
 
 static sqlite3     *g_db;
 static char         g_keydir[512];
 static sshlink_mode g_mode;   /* what this started and believes runs */
-static bool         g_dev, g_wifi, g_gave_up;
+static bool         g_dev, g_wifi, g_nocable, g_gave_up;
 static long         g_read_at = -1, g_look_at = -1, g_retry_at = -1;
 static char         g_ip[64], g_ifn[16];
 
@@ -76,9 +77,11 @@ int pkssh_tick(long now)
 		g_read_at = now;
 		g_dev = setting_on("devmode");
 		g_wifi = g_dev && setting_on("devmode.wifi");
+		g_nocable = setting_on(DEVMODE_NOCABLE_KEY);
 	}
 	f.cable = sshlink_if_addr(CABLE_IF, ip, sizeof ip);
 	f.over_wifi = g_wifi;
+	f.cable_off = g_nocable;
 	f.radio = sshlink_radio(ifn, sizeof ifn, wip, g_wifi ? sizeof wip : 0);
 	want = sshlink_want_port(&f, g_dev);
 	if (g_mode != SSHLINK_OFF && (want != g_mode || sshlink_running() != g_mode)) {

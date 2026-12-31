@@ -3,8 +3,13 @@ CHECKS += check-storage
 #| back) and the bar held to the clusters the files take; a second start reads the cache and lists
 #| no folder again, a game added lists its own folder alone, a cache it cannot read is measured
 #| again; the walk on its thread ends and stops when asked; Unused Art and Old Save States delete
-#| exactly their files; a Mac's files (._ twins, .DS_Store, __MACOSX, Spotlight's index, fseventsd's
-#| log) in no part, no song, film or port folder, their room Other's. The second card: its systems where the library reads them, its games and
+#| exactly their files, the art of a game's copy listed from another folder never, its name in
+#| capitals or not, and none while a folder of the system cannot be listed; a Mac's files (._ twins, .DS_Store, __MACOSX, Spotlight's index, fseventsd's
+#| log) in no part, no song, film or port folder, their room Other's. The card's apps where the image
+#| starts them (src/appshelf.h): `Apps/` whole, Other's in the bar, each app exactly what Remove
+#| App gives back (a link in its saves never followed), from the cache on a second start, a name
+#| that is no app (200 letters, a capital, a link, a folder with no pack) never a row and never
+#| removed, and nothing of `Apps/` read on an image that starts none. The second card: its systems where the library reads them, its games and
 #| art, its own cache by its serial (never another card's, never the system card's), and Games on
 #| Both Cards taking only the second card's copy and its art, never the system card's copy, a save
 #| or a state; a second card whose games root or system folder is a link to the system card's only
@@ -14,6 +19,7 @@ CHECKS += check-storage
 #| launcher, headless (`--storage delete-open`): Delete Game's question
 #| opens on the page from nothing, never as a swap from the panel before it; on a handheld with a
 #| second slot the cards' tabs turn on L1 and R1 with edge at their ends, the second card's tab
-#| lists its own rows first with Cannot Be Read last on a damaged card, and MENU's Storage row
+#| lists its own rows first with Cannot Be Read last on a damaged card, Apps is a row with a page
+#| of its own in X's orders only where the image starts apps, and MENU's Storage row
 #| gives both cards' room left only where the system has cardslot (builds the host
 #| launcher; that part skips without SDL2)

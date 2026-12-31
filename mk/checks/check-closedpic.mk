@@ -10,4 +10,4 @@ check-closedpic: build-native/closedpic-check
 
 build-native/closedpic-check: tools/closedpic-check.c plastron/buildroot/package/splash/src/closedpic.h FORCE
 	@mkdir -p build-native
-	$(CC) -std=gnu11 -Wall -Wextra -Werror -O1 -g -o $@ tools/closedpic-check.c -lz
+	$(CC) -std=gnu11 -Wall -Wextra -Werror -O1 -g -iquote src -o $@ tools/closedpic-check.c -lz

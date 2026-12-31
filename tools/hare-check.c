@@ -17,6 +17,7 @@
  * A real server on a real socket, against a real directory tree in /tmp.
  */
 #include <dirent.h>
+#include <fcntl.h>
 #include <errno.h>
 #include <pthread.h>
 #include <stdio.h>
@@ -33,14 +34,20 @@
 #include <sys/time.h>
 #include <sys/un.h>
 #ifdef __linux__
+#include <sys/mount.h>
 #include <sys/sysmacros.h>   /* makedev */
 #endif
 
 #include <zlib.h>
 
+#include "joins.h"
+#include "../src/card2io.h"
 #include "../src/card2.h"
 #include "../src/card2lib.h"
+#include "../src/cardwork.h"
+#include "../src/gamern_ask.h"
 #include "../src/hare.h"
+#include "../src/httpd.h"
 #include "../src/i18n.h"
 #include "../src/monoclock.h"
 #include "../src/xfer.h"
@@ -72,6 +79,18 @@ static char *art_seen(const char *folder, const char *body, size_t *len,
  * and a reply that, like the launcher's, carries the tail and not the key. */
 static int  g_sgdb_op = -1;
 static char g_sgdb_body[300];
+
+/* A private network's sign-in: what the hook was handed, and what it says */
+static char g_mesh_token[300];
+
+static bool mesh_token_seen(const char *text, char *why, size_t wn)
+{
+	if (strstr(text, "not one")) { snprintf(why, wn, "no token"); return false; }
+	snprintf(g_mesh_token, sizeof g_mesh_token, "%s", text);
+	return true;
+}
+
+static const char *mesh_state_said(void) { return "joining"; }
 
 static char *sgdb_seen(int op, const char *body, size_t n, size_t *len,
                        char *why, size_t wn)
@@ -116,6 +135,16 @@ static void serve_polls(void)
 {
 	g_stop = 0;
 	pthread_create(&g_thread, NULL, server_loop, NULL);
+}
+
+/* Takes g_late's name between a request's look and its rename */
+static char g_late[1024];
+static void take_late(const char *abs)
+{
+	FILE *f = fopen(g_late, "w");
+
+	(void)abs;
+	if (f) fclose(f);
 }
 
 static bool serve_up(const char *web)
@@ -175,6 +204,25 @@ static bool complete(const char *out, size_t got)
 }
 
 /* One request, one answer. Returns the status, and copies the body out. */
+/* A server that refused an upload closes with the body unread: the client
+ * gets an error from its send, as a browser does, not a signal */
+#ifdef MSG_NOSIGNAL
+#define QUIET MSG_NOSIGNAL
+#else
+#define QUIET 0
+#endif
+
+static void no_sigpipe(int fd)
+{
+#ifdef SO_NOSIGPIPE
+	int on = 1;
+
+	setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &on, sizeof on);
+#else
+	(void)fd;
+#endif
+}
+
 static int req(const char *method, const char *path, const char *cookie,
                const void *body, size_t blen, char *outbody, size_t outn)
 {
@@ -185,6 +233,7 @@ static int req(const char *method, const char *path, const char *cookie,
 	int fd, n, status = 0;
 
 	fd = socket(AF_INET, SOCK_STREAM, 0);
+	no_sigpipe(fd);
 	memset(&a, 0, sizeof a);
 	a.sin_family = AF_INET;
 	a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
@@ -205,13 +254,13 @@ static int req(const char *method, const char *path, const char *cookie,
 	             cookie ? "Cookie: hare=" : "", cookie ? cookie : "",
 	             cookie ? "\r\n" : "", blen);
 	while (sent < (size_t)n) {
-		ssize_t w = write(fd, head + sent, (size_t)n - sent);
+		ssize_t w = send(fd, head + sent, (size_t)n - sent, QUIET);
 		if (w <= 0) break;
 		sent += (size_t)w;
 	}
 	sent = 0;
 	while (sent < blen) {
-		ssize_t w = write(fd, (const char *)body + sent, blen - sent);
+		ssize_t w = send(fd, (const char *)body + sent, blen - sent, QUIET);
 		if (w <= 0) break;
 		sent += (size_t)w;
 	}
@@ -387,6 +436,24 @@ static int host_req(const char *method, const char *host, const char *path,
 	return status;
 }
 
+/* `say` as it is, and the whole answer into `out` */
+static void raw_req(const char *say, char *out, size_t n)
+{
+	struct sockaddr_in a = { .sin_family = AF_INET, .sin_port = htons((unsigned short)hare_port()) };
+	struct timeval tv = { WAIT_MS / 1000, 0 };
+	const int fd = socket(AF_INET, SOCK_STREAM, 0);
+	size_t got = 0;
+	ssize_t r;
+
+	out[0] = '\0';
+	a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+	setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
+	if (connect(fd, (struct sockaddr *)&a, sizeof a) == 0 && write(fd, say, strlen(say)) == (ssize_t)strlen(say))
+		while (got + 1 < n && !complete(out, got) && (r = recv(fd, out + got, n - got - 1, 0)) > 0)
+			out[got += (size_t)r] = '\0';
+	close(fd);
+}
+
 /* A file's bytes into `out`: how many, or -1 when it is not there or is
  * bigger than `n` */
 static long file_bytes(const char *path, char *out, size_t n)
@@ -408,6 +475,42 @@ static bool exists(const char *path)
 }
 
 /* ---- a small tree to serve --------------------------------------------- */
+
+/* A full system card: the list of renames, and it alone, cannot be flushed.
+ * The Makefile builds this check with -Dfsync=check_fsync */
+static const char *g_full;   /* the list, while its card is full */
+#undef fsync
+int fsync(int fd);
+int check_fsync(int fd);
+int check_fsync(int fd)
+{
+	struct stat a, b;
+
+	if (g_full && !fstat(fd, &a) && !stat(g_full, &b) && a.st_dev == b.st_dev && a.st_ino == b.st_ino) {
+		errno = ENOSPC;
+		return -1;
+	}
+	return fsync(fd);
+}
+#ifdef __APPLE__
+/* A card (vfat, exFAT) says that a change of capitals is onto a taken name;
+ * the Mac's APFS, under this check, lets it through in the one call. The
+ * Makefile builds the check with -Drenameatx_np=check_renameatx_np, so that
+ * the rows for it run here as they would on a card */
+#undef renameatx_np
+int renameatx_np(int from_dir, const char *from, int to_dir, const char *to, unsigned int flags);
+int check_renameatx_np(int from_dir, const char *from, int to_dir, const char *to, unsigned int flags);
+int check_renameatx_np(int from_dir, const char *from, int to_dir, const char *to, unsigned int flags)
+{
+	struct stat st;
+
+	if ((flags & RENAME_EXCL) && !fstatat(to_dir, to, &st, AT_SYMLINK_NOFOLLOW)) {
+		errno = EEXIST;
+		return -1;
+	}
+	return renameatx_np(from_dir, from, to_dir, to, flags);
+}
+#endif
 
 static void mkfile(const char *path, const char *text)
 {
@@ -482,6 +585,7 @@ static int dial(void)
 	a.sin_family = AF_INET;
 	a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
 	a.sin_port = htons((unsigned short)hare_port());
+	no_sigpipe(fd);
 	if (connect(fd, (struct sockaddr *)&a, sizeof a) != 0) { close(fd); return -1; }
 	setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
 	setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof tv);
@@ -493,7 +597,7 @@ static bool put_all(int fd, const void *p, size_t n)
 	size_t sent = 0;
 
 	while (sent < n) {
-		ssize_t w = write(fd, (const char *)p + sent, n - sent);
+		ssize_t w = send(fd, (const char *)p + sent, n - sent, QUIET);
 		if (w <= 0) return false;
 		sent += (size_t)w;
 	}
@@ -531,6 +635,15 @@ static long long upload_have(const char *key, bool *busy, bool *done)
 	if (busy) *busy = strstr(b, "\"busy\":true") != NULL;
 	if (done) *done = strstr(b, "\"done\":true") != NULL;
 	return strtoll(h + 7, NULL, 10);
+}
+
+/* Whether GET /api/upload says the name of `key` is taken, its answer in `b` */
+static bool upload_taken(const char *key, char *b, size_t n)
+{
+	char url[512];
+
+	snprintf(url, sizeof url, "/api/upload?%s", key);
+	return req("GET", url, g_cookie, NULL, 0, b, n) == 200 && json_ok(b) && strstr(b, "\"taken\":\"");
 }
 
 /* Until the handheld holds `want` bytes of it, written by a request or not
@@ -720,6 +833,27 @@ static void polls_pause(void)
 	if (g_thread) { g_stop = 1; pthread_join(g_thread, NULL); g_thread = 0; }
 }
 
+/* What is on a card once its line comes to a job added now, as cardslot finds it
+ * at Eject (src/storage_screen.c's store_let_go) */
+typedef struct {
+	cardwork    w;
+	const char *plain, *kept;
+	bool        plain_there;
+	long long   kept_size;
+	bool        over;
+} seen_at;
+
+static void seen_job(cardwork *w)
+{
+	seen_at *at = (seen_at *)w;
+	struct stat st;
+
+	at->plain_there = exists(at->plain);
+	at->kept_size = stat(at->kept, &st) == 0 ? (long long)st.st_size : -1;
+}
+
+static void seen_over(cardwork *w) { ((seen_at *)w)->over = true; }
+
 /* File Transfer opened, and signed in to */
 static bool open_in(void)
 {
@@ -739,6 +873,42 @@ static void text_of(const char *path, char *out, size_t n)
 	long got = file_bytes(path, out, n - 1);
 
 	out[got > 0 ? got : 0] = '\0';
+}
+
+/* A device node at path: made there, or /dev/null's own bound over an empty
+ * file where only the making is refused (root in a container). 0 where the
+ * computer allows neither, 1 made, 2 bound */
+static int make_node(const char *path)
+{
+	if (mknod(path, S_IFCHR | 0666, makedev(1, 3)) == 0) return 1;
+#ifdef __linux__
+	if (errno == EPERM) {
+		mkfile(path, "");
+		if (mount("/dev/null", path, NULL, MS_BIND, NULL) == 0) return 2;
+		remove(path);
+	}
+#endif
+	return 0;
+}
+
+static void remove_node(const char *path, int how)
+{
+#ifdef __linux__
+	if (how == 2) CHECK(umount(path) == 0, "the bound device node stayed: %s", strerror(errno));
+#else
+	(void)how;
+#endif
+	CHECK(remove(path) == 0, "the device node stayed: %s", strerror(errno));
+}
+
+/* Whether a folder with no rights at all opens all the same: a mode does not
+ * stop root, unless it lacks the right to pass over one */
+static bool mode_passed_over(const char *path)
+{
+	DIR *d = opendir(path);
+
+	if (d) closedir(d);
+	return d != NULL;
 }
 
 /* A UNIX socket bound at `path`: a file name a card from another system can
@@ -788,11 +958,243 @@ static int answer_on(int fd)
 	return head_on(fd, resp, sizeof resp);
 }
 
+/* What the launcher is told of a path that moves */
+static int g_going, g_went;
+static char g_went_from[1024], g_went_to[1024];
+
+static void path_going(const char *abs) { (void)abs; g_going++; }
+
+static void path_went(const char *from, const char *to, bool tidied)
+{
+	(void)tidied;
+	g_went++;
+	snprintf(g_went_from, sizeof g_went_from, "%s", from);
+	snprintf(g_went_to, sizeof g_went_to, "%s", to);
+}
+
+/* ---- a game's rename, the launcher's part (src/gamern_ask.h) ----------- */
+
+/* A file under the check's own root, made with the folders it is in */
+static void put_at(const char *rel, const char *text)
+{
+	char p[1200];
+	int i, n = snprintf(p, sizeof p, "%s/%s", g_root, rel);
+
+	for (i = (int)strlen(g_root) + 1; i < n; i++)
+		if (p[i] == '/') { p[i] = '\0'; mkdir(p, 0777); p[i] = '/'; }
+	mkfile(p, text);
+}
+
+static bool at_root(const char *rel)
+{
+	char p[1200];
+
+	snprintf(p, sizeof p, "%s/%s", g_root, rel);
+	return exists(p);
+}
+
+/* The result of ask `n` as the page reads it: "state\nsentence" */
+static const char *ask_state(const char *n)
+{
+	static char body[1024];
+	char url[200];
+
+	snprintf(url, sizeof url, "/api/renamed?n=%s", n);
+	if (req("GET", url, g_cookie, NULL, 0, body, sizeof body) != 200) return "?";
+	return body;
+}
+
+/* The launcher's turn, on one thread with the polls as it is on the handheld:
+ * they stop while it works */
+static bool take_ask(char *from, size_t nf, char *to, size_t nt)
+{
+	bool got;
+
+	g_stop = 1;
+	pthread_join(g_thread, NULL);
+	g_thread = 0;
+	got = hare_rename_take(from, nf, to, nt);
+	serve_polls();
+	return got;
+}
+
+static void ask_done(hare_renamed how, const char *said)
+{
+	g_stop = 1;
+	pthread_join(g_thread, NULL);
+	g_thread = 0;
+	hare_rename_done(how, said);
+	serve_polls();
+}
+
+static const char *g_folder_no;
+static int g_folder_asked, g_folder_told;
+
+static const char *folder_before(const char *from, const char *to)
+{
+	(void)from;
+	(void)to;
+	g_folder_asked++;
+	return g_folder_no;
+}
+
+static void folder_after(void) { g_folder_told++; }
+
+/* A game of two files whose second one goes before its turn: what the caller
+ * is asked and told */
+static char g_cut_file[1200];
+static bool g_cut_told_home;
+static int  g_cut_told;
+
+static const char *cut_before(const char *from, const char *to)
+{
+	(void)from;
+	(void)to;
+	unlink(g_cut_file);
+	return NULL;
+}
+
+static void cut_after(void)
+{
+	g_cut_told++;
+	g_cut_told_home = at_root("card/Roms/Game Boy/Two.cue");
+}
+
+static void game_rename_rows(void)
+{
+	static system_cfg gb;
+	static char states[1200], saves[1200], cheats[1200];
+	const gr_system sys = { &gb, NULL, NULL };
+	gr_places at = { g_roms, NULL, saves, states, cheats, NULL };
+	char from[XFER_PATH_MAX], to[XFER_NAME_MAX], n[64], p[1200];
+	gr_asked got;
+
+	printf("  a game's rename is asked of the launcher, and answered by its number:\n");
+	snprintf(gb.folder, sizeof gb.folder, "Game Boy");
+	snprintf(gb.tag, sizeof gb.tag, "GB");
+	snprintf(gb.core, sizeof gb.core, "mgba");
+	snprintf(gb.exts, sizeof gb.exts, "gb,zip");
+	snprintf(saves, sizeof saves, "%s/card/Saves", g_root);
+	snprintf(states, sizeof states, "%s/shared/.zyperos", g_root);
+	snprintf(cheats, sizeof cheats, "%s/card/Cheats", g_root);
+	put_at("card/Roms/Game Boy/Asked (USA).gb", "rom");
+	put_at("card/Roms/Game Boy/Other.gb", "rom");
+	put_at("card/Saves/Asked (USA).srm", "save");
+	put_at("shared/.zyperos/Game Boy/Asked (USA).gb.auto.state", "st");
+	put_at("card/Roms/Game Boy/.media/Asked (USA).png", "png");
+	hare_set_game_rename(true);
+	CHECK(open_in(), "File Transfer did not open for the rename rows");
+
+	CHECK(req("POST", "/api/rename?p=roms/Game%20Boy/Asked%20(USA).gb&to=Asked.gb", g_cookie, NULL, 0,
+	          n, sizeof n) == 202, "a game's rename was not held for the launcher");
+	CHECK(at_root("card/Roms/Game Boy/Asked (USA).gb"), "the server renamed the game itself");
+	CHECK(!strncmp(ask_state(n), "asked\n", 6), "a waiting ask reads \"%s\"", ask_state(n));
+	CHECK(post("/api/rename?p=roms/Game%20Boy/Other.gb&to=Second.gb", g_cookie) == 409,
+	      "a second ask was taken while the first waited");
+
+	CHECK(take_ask(from, sizeof from, to, sizeof to) && !strcmp(to, "Asked.gb"), "the launcher got no ask");
+	CHECK(!strncmp(ask_state(n), "working\n", 8), "a taken ask reads \"%s\"", ask_state(n));
+	gr_ask(&at, &sys, 1, from, to, &got);
+	CHECK(got.how == GR_ASK_DONE, "the game was not renamed: %d %d", got.how, got.why);
+	ask_done(HARE_RENAME_DONE, "");
+	CHECK(!strncmp(ask_state(n), "done\n", 5), "a done ask reads \"%s\"", ask_state(n));
+	CHECK(at_root("card/Roms/Game Boy/Asked.gb") && at_root("card/Saves/Asked.srm") &&
+	      at_root("shared/.zyperos/Game Boy/Asked.gb.auto.state") &&
+	      at_root("card/Roms/Game Boy/.media/Asked.png"),
+	      "a save, a state or the cover did not follow the page's rename");
+	CHECK(!take_ask(from, sizeof from, to, sizeof to), "an ask was taken twice");
+
+	/* A taken name is refused at once, with nothing asked */
+	CHECK(post("/api/rename?p=roms/Game%20Boy/Other.gb&to=Asked.gb", g_cookie) == 409,
+	      "a taken name was not refused");
+	CHECK(!hare_rename_waits(), "a refused name was asked of the launcher");
+
+	/* No game: the launcher hands it back, and the server renames it */
+	put_at("card/Roms/Game Boy/gamelist.txt", "x");
+	CHECK(req("POST", "/api/rename?p=roms/Game%20Boy/gamelist.txt&to=list.txt", g_cookie, NULL, 0,
+	          n, sizeof n) == 202, "a file in a console's folder was not asked");
+	CHECK(take_ask(from, sizeof from, to, sizeof to), "no ask");
+	ask_done(HARE_RENAME_PLAIN, "");
+	CHECK(!strncmp(ask_state(n), "done\n", 5) && at_root("card/Roms/Game Boy/list.txt"),
+	      "a file that is no game was not renamed: %s", ask_state(n));
+
+	/* Refused by the launcher: its sentence, and no change */
+	CHECK(req("POST", "/api/rename?p=roms/Game%20Boy/Other.gb&to=Open.gb", g_cookie, NULL, 0,
+	          n, sizeof n) == 202, "no ask");
+	CHECK(take_ask(from, sizeof from, to, sizeof to), "no ask");
+	ask_done(HARE_RENAME_NO, "that game is open");
+	CHECK(!strcmp(ask_state(n), "refused\nthat game is open") && at_root("card/Roms/Game Boy/Other.gb"),
+	      "a refusal reads \"%s\"", ask_state(n));
+
+	/* A launcher that does not come to it: dropped, and nothing happens later */
+	CHECK(req("POST", "/api/rename?p=roms/Game%20Boy/Other.gb&to=Late.gb", g_cookie, NULL, 0,
+	          n, sizeof n) == 202, "no ask");
+	usleep((HARE_RENAME_WAIT_MS + 200) * 1000);
+	CHECK(!strncmp(ask_state(n), "dropped\n", 8), "an ask nobody took reads \"%s\"", ask_state(n));
+	CHECK(!take_ask(from, sizeof from, to, sizeof to), "a dropped ask was still taken");
+	CHECK(at_root("card/Roms/Game Boy/Other.gb"), "a dropped ask renamed the file");
+	CHECK(get("/api/renamed?n=99999", g_cookie) == 404, "a number never given was answered");
+
+	/* Outside the consoles' folders the server renames at once */
+	put_at("card/Roms/Game Boy/.media/note.txt", "x");
+	CHECK(post("/api/rename?p=roms/Game%20Boy/.media/note.txt&to=n2.txt&hidden=1", g_cookie) == 200,
+	      "a file of the shelf's own folder was held");
+
+	/* A folder of games: asked before it moves and told after, for a move
+	 * and for a rename */
+	put_at("card/Roms/Game Boy/Packs/One.gb", "rom");
+	put_at("card/Roms/Game Boy/Into/.keep", "");
+	hare_set_move(folder_before, folder_after);
+	g_folder_no = "not that folder";
+	CHECK(post("/api/move?p=roms/Game%20Boy/Packs&to=roms/Game%20Boy/Into", g_cookie) == 409 &&
+	      at_root("card/Roms/Game Boy/Packs/One.gb"), "a refused folder moved");
+	g_folder_no = NULL;
+	CHECK(post("/api/move?p=roms/Game%20Boy/Packs&to=roms/Game%20Boy/Into", g_cookie) == 200 &&
+	      at_root("card/Roms/Game Boy/Into/Packs/One.gb"), "a folder of games did not move");
+	CHECK(g_folder_asked == 2 && g_folder_told == 1, "a move asked %d times, told %d",
+	      g_folder_asked, g_folder_told);
+	CHECK(req("POST", "/api/rename?p=roms/Game%20Boy/Into&to=Inside", g_cookie, NULL, 0,
+	          n, sizeof n) == 202 && take_ask(from, sizeof from, to, sizeof to), "no ask for a folder");
+	ask_done(HARE_RENAME_PLAIN, "");
+	CHECK(at_root("card/Roms/Game Boy/Inside/Packs/One.gb") && g_folder_asked == 3 && g_folder_told == 2,
+	      "a folder's rename asked %d times, told %d", g_folder_asked, g_folder_told);
+	put_at("card/Roms/Game Boy/Lone.gb", "rom");
+	CHECK(post("/api/move?p=roms/Game%20Boy/Lone.gb&to=roms/Game%20Boy/Inside", g_cookie) == 200 &&
+	      g_folder_asked == 4 && g_folder_told == 3, "a game's move asked %d times, told %d",
+	      g_folder_asked, g_folder_told);
+
+	/* A move of two files that stops at the second: the caller is told once,
+	 * after the first is back where it was */
+	put_at("card/Roms/Game Boy/Two.cue", "FILE \"Two.bin\" BINARY\n");
+	put_at("card/Roms/Game Boy/Two.bin", "x");
+	snprintf(g_cut_file, sizeof g_cut_file, "%s/card/Roms/Game Boy/Two.bin", g_root);
+	hare_set_move(cut_before, cut_after);
+	CHECK(post("/api/move?p=roms/Game%20Boy/Two.cue&to=roms/Game%20Boy/Inside", g_cookie) != 200 &&
+	      at_root("card/Roms/Game Boy/Two.cue"), "a move that stopped left its first file moved");
+	CHECK(g_cut_told == 1 && g_cut_told_home, "told %d times, the first file at home %d",
+	      g_cut_told, g_cut_told_home);
+	hare_set_move(NULL, NULL);
+
+	/* Closing the screen, as a game's start does, drops what waits */
+	CHECK(post("/api/rename?p=roms/Game%20Boy/Other.gb&to=Gone.gb", g_cookie) == 202, "no ask");
+	serve_down();
+	CHECK(!hare_rename_waits(), "an ask outlived the screen");
+	hare_set_game_rename(false);
+	snprintf(p, sizeof p, "%s/card/Roms/Game Boy/Other.gb", g_root);
+	CHECK(exists(p), "closing renamed the file");
+}
+
+/* hare_start's word before it takes its port */
+static int g_told;
+static void before_start(void) { g_told += httpd_running() ? 100 : 1; }
+
 int main(void)
 {
 	char body[4096];
 	char pin[8];
 
+	/* A FAIL line reaches the log also when the run is cut */
+	setvbuf(stdout, NULL, _IOLBF, 0);
 	build_tree();
 	printf("hare: the routes, and who may use them\n");
 
@@ -1196,6 +1598,32 @@ int main(void)
 
 		snprintf(url, sizeof url, "/api/delete?p=roms%%2FNES%%2F%s&all=1", enc[2]);
 		CHECK(post(url, g_cookie) == 200, "a folder of 80 letters was not deleted");
+
+		/* A leftover kept aside leaves a folder before it is deleted */
+		{
+			char folder[1200], kept[1300];
+
+			snprintf(folder, sizeof folder, "%s/NES/With Kept", g_roms);
+			CHECK(mkdir(folder, 0755) == 0, "no folder: %s", strerror(errno));
+			snprintf(kept, sizeof kept, "%s/.Game.nes.zyperos-kept", folder);
+			mkfile(kept, "GAME");
+			/* ...with the game itself on the same data */
+			{
+				struct timespec t[2] = { { 1000, 0 }, { 1000, 0 } };
+				char game[1300];
+
+				snprintf(game, sizeof game, "%s/Game.nes", folder);
+				mkfile(game, "GAME");
+				CHECK(!utimensat(AT_FDCWD, game, t, 0) && !utimensat(AT_FDCWD, kept, t, 0),
+				      "no old time to give: %s", strerror(errno));
+			}
+			CHECK(post("/api/delete?p=roms/NES/With%20Kept&all=1", g_cookie) == 200, "the folder was not deleted");
+			CHECK(!exists(folder), "the folder is still there");
+			snprintf(kept, sizeof kept, "%s/.zyperos-twins/.1.zyperos-kept", g_card);
+			CHECK(exists(kept), "the kept file did not leave the folder first");
+			snprintf(kept, sizeof kept, "%s/.zyperos-twins/.2.zyperos-kept", g_card);
+			CHECK(exists(kept), "a file on a kept one's data was deleted with its folder");
+		}
 	}
 
 	/* Drag and drop on the page (2026-11-13): an entry into a folder, a
@@ -1217,6 +1645,27 @@ int main(void)
 		CHECK(post("/api/move?p=roms/NES/Hacks/Move%20Me.nes&to=roms/NES", g_cookie) == 200,
 		      "a move up failed");
 		CHECK(stat(p, &st) == 0, "the file did not come back");
+		/* A video renamed or moved: the launcher is told, before and after,
+		 * as for a song, so what it keeps of it follows; a game is not its */
+		{
+			snprintf(p, sizeof p, "%s/Videos", g_card); mkdir(p, 0755);
+			snprintf(p, sizeof p, "%s/Videos/Show", g_card); mkdir(p, 0755);
+			snprintf(p, sizeof p, "%s/Videos/One.mp4", g_card); mkfile(p, "V");
+			hare_set_before_delete(path_going);
+			hare_set_after_rename(path_went);
+			CHECK(post("/api/rename?p=videos/One.mp4&to=Two.mp4", g_cookie) == 200 && g_going == 1 && g_went == 1 &&
+			      strstr(g_went_from, "/Videos/One.mp4") && strstr(g_went_to, "/Videos/Two.mp4"),
+			      "a video renamed: said %d before and %d after, %s to %s", g_going, g_went, g_went_from, g_went_to);
+			CHECK(post("/api/move?p=videos/Two.mp4&to=videos/Show", g_cookie) == 200 && g_going == 2 && g_went == 2 &&
+			      strstr(g_went_from, "/Videos/Two.mp4") && strstr(g_went_to, "/Videos/Show/Two.mp4"),
+			      "a video moved: said %d before and %d after, %s to %s", g_going, g_went, g_went_from, g_went_to);
+			CHECK(post("/api/rename?p=roms/NES/Move%20Me.nes&to=Moved.nes", g_cookie) == 200 &&
+			      post("/api/rename?p=roms/NES/Moved.nes&to=Move%20Me.nes", g_cookie) == 200 && g_went == 2,
+			      "a game renamed was said to MP4");
+			hare_set_before_delete(NULL);
+			hare_set_after_rename(NULL);
+			snprintf(p, sizeof p, "%s/NES/Move Me.nes", g_roms);
+		}
 		/* Into the folder it is in: nothing to do, and nothing done */
 		CHECK(post("/api/move?p=roms/NES/Move%20Me.nes&to=roms/NES", g_cookie) == 200 &&
 		      stat(p, &st) == 0, "a move onto its own folder lost it");
@@ -1432,6 +1881,73 @@ int main(void)
 		hare_set_sgdb(NULL);
 	}
 
+	/* A private network's sign-in (hare_only_mesh): the page and the token
+	 * alone, nothing of the card, and the token goes to the hook and no
+	 * further */
+	printf("  a private network's token, and nothing of the card with it:\n");
+	{
+		static const char token[] = "  0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcd9f\n";
+		static char big[600];
+		char resp[4096];
+
+		CHECK(get("/mesh", g_cookie) == 404, "the sign-in's page with no sign-in on the screen");
+		CHECK(req("POST", "/api/mesh/token", g_cookie, token, sizeof token - 1, resp, sizeof resp) == 404,
+		      "a token taken with no sign-in on the screen");
+		{
+			char p[512];
+
+			snprintf(p, sizeof p, "%s/mesh.html", g_web); mkfile(p, "<script src=\"/web/mesh.js\"></script>");
+			snprintf(p, sizeof p, "%s/mesh.js", g_web);   mkfile(p, "// mesh");
+		}
+		hare_set_mesh(mesh_token_seen, mesh_state_said);
+		hare_only_mesh(true);
+		CHECK(req("GET", "/mesh", NULL, NULL, 0, resp, sizeof resp) == 200 && strstr(resp, "mesh.js"),
+		      "the sign-in's page: %s", resp);
+		CHECK(req("GET", "/", NULL, NULL, 0, resp, sizeof resp) == 200 && strstr(resp, "mesh.js"),
+		      "the address alone is not the sign-in's page");
+		CHECK(get("/web/mesh.js", NULL) == 200 && get("/web/app.css", NULL) == 200 && get("/i18n.js", NULL) == 200,
+		      "the page's files");
+		CHECK(req("POST", "/api/mesh/token", NULL, token, sizeof token - 1, resp, sizeof resp) == 401 &&
+		      !g_mesh_token[0], "a token was taken without the PIN");
+		{
+			/* one under the code's key is more than a PIN: it comes first, so
+			 * a PIN read off the air finds the code scanned already */
+			static const char sealed[] = "1.00.00.00";
+
+			CHECK(req("POST", "/api/mesh/token", NULL, sealed, sizeof sealed - 1, resp, sizeof resp) == 200 &&
+			      !strcmp(g_mesh_token, sealed), "a sealed one waits for the PIN");
+			g_mesh_token[0] = '\0';
+		}
+		CHECK(get("/api/mesh", NULL) == 401, "the state was told without the PIN");
+		CHECK(req("POST", "/api/mesh/token", g_cookie, token, sizeof token - 1, resp, sizeof resp) == 200 &&
+		      !strcmp(g_mesh_token, token), "the token did not reach the hook as pasted");
+		CHECK(!strstr(resp, "0123456789abcdef"), "the reply carried the token: %s", resp);
+		CHECK(req("GET", "/api/mesh", g_cookie, NULL, 0, resp, sizeof resp) == 200 && strstr(resp, "joining"),
+		      "how the sign-in goes: %s", resp);
+		{
+			unsigned quiet;
+
+			usleep(120000);
+			CHECK(get("/api/mesh", g_cookie) == 200, "the state");
+			quiet = hare_quiet_ms();
+			CHECK(quiet >= 100, "the page asking how it goes counts as someone using it (%u ms)", quiet);
+		}
+		CHECK(req("POST", "/api/mesh/token", g_cookie, "not one", 7, resp, sizeof resp) == 400 &&
+		      strstr(resp, "no token"), "one that is none, and why: %s", resp);
+		memset(big, 'a', sizeof big);
+		g_mesh_token[0] = '\0';
+		CHECK(req("POST", "/api/mesh/token", g_cookie, big, sizeof big, resp, sizeof resp) == 413 &&
+		      !g_mesh_token[0], "600 bytes were handed over as a token");
+		CHECK(get("/api/mesh/other", g_cookie) == 404, "an unknown route answered");
+		CHECK(get("/api/list", g_cookie) == 404 && get("/api/list?p=roms", g_cookie) == 404 &&
+		      get("/api/file?p=roms/x", g_cookie) == 404 && get("/icons/NES.png", g_cookie) == 404 &&
+		      req("POST", "/api/mkdir?p=roms/New", g_cookie, "", 0, resp, sizeof resp) == 404,
+		      "the card was answered for in the sign-in");
+		hare_only_mesh(false);
+		hare_set_mesh(NULL, NULL);
+		CHECK(get("/api/list?p=roms", g_cookie) == 200 && get("/mesh", g_cookie) == 404, "File Transfer after it");
+	}
+
 	/* Music listed as the page draws it: an album marked as one with its
 	 * cover, an artist with their albums' covers. Two covers for the artist,
 	 * because the second is the one that went out as seven bytes of garbage
@@ -1573,6 +2089,19 @@ int main(void)
 		      "the page itself was redirected");
 		CHECK(host_req("GET", "10.42.1.1:80", "/web/captive.js", NULL, NULL, 0, b, sizeof b) == 200 &&
 		      !strcmp(b, "note();"), "on the hotspot, captive.js is not the file");
+		/* What a phone and a computer ask as they join, each answer to
+		 * the byte, on port 80 and on another */
+		for (int k = 0; k < 2 * JOINS_N; k++) {
+			static char ask[2048], want[2048], got[4096];
+			const char *who = JOINS_ASKED[k / 2];
+
+			hare_set_captive(k % 2 ? "10.42.1.1:8080" : "10.42.1.1");
+			CHECK(joins_part("ask", who, "", 0, ask, sizeof ask) &&
+			      joins_part("answer", "files", "10.42.1.1", k % 2 ? 8080 : 80, want, sizeof want),
+			      "tools/fixtures/phone-joins.txt has no %s", who);
+			raw_req(ask, got, sizeof got);
+			CHECK(!strcmp(got, want), "%s was answered\n%s\nwanted\n%s", who, got, want);
+		}
 		hare_set_captive(NULL);
 		CHECK(host_req("GET", "captive.apple.com", "/", NULL, loc, sizeof loc, NULL, 0) == 200,
 		      "off the hotspot, another host is still redirected");
@@ -1715,7 +2244,7 @@ int main(void)
 
 				memcpy(body, data, sz);
 				memcpy(body + sz, trailer, sizeof trailer - 1);
-				snprintf(url, sizeof url, "%s%s&trailer=16", WAYS[w], name);
+				snprintf(url, sizeof url, "%s%s&replace=1&trailer=16", WAYS[w], name);
 				CHECK(req("PUT", url, g_cookie, body, sz + sizeof trailer - 1, resp, sizeof resp) == 200,
 				      "%s of %zu bytes the page's way was refused: %s", what, sz, resp);
 				n = file_bytes(dest, back, sizeof back);
@@ -1727,7 +2256,7 @@ int main(void)
 			/* Plain: as sent, even when it ends with the trailer's bytes */
 			memcpy(body, data, 131072);
 			memcpy(body + 131072, trailer, sizeof trailer - 1);
-			snprintf(url, sizeof url, "%s%s", WAYS[w], name);
+			snprintf(url, sizeof url, "%s%s&replace=1", WAYS[w], name);
 			CHECK(req("PUT", url, g_cookie, body, 131072, resp, sizeof resp) == 200 &&
 			      file_bytes(dest, back, sizeof back) == 131072 && !memcmp(back, data, 131072),
 			      "%s of 128 KiB made plainly is not stored as sent", what);
@@ -1739,16 +2268,16 @@ int main(void)
 			/* Malformed, each with the file of that name as it was before */
 			mkfile(dest, "ORIGINAL");
 			memcpy(body + 131072, "--zyperos-pad--X", 16);     /* not its end */
-			snprintf(url, sizeof url, "%s%s&trailer=16", WAYS[w], name);
+			snprintf(url, sizeof url, "%s%s&replace=1&trailer=16", WAYS[w], name);
 			CHECK(req("PUT", url, g_cookie, body, 131072 + 16, resp, sizeof resp) == 400,
 			      "%s that does not end with the trailer was taken", what);
-			snprintf(url, sizeof url, "%s%s&trailer=17", WAYS[w], name);
+			snprintf(url, sizeof url, "%s%s&replace=1&trailer=17", WAYS[w], name);
 			CHECK(req("PUT", url, g_cookie, body, 131072 + 17, resp, sizeof resp) == 400,
 			      "%s with a trailer of another length was taken", what);
-			snprintf(url, sizeof url, "%s%s&trailer=x", WAYS[w], name);
+			snprintf(url, sizeof url, "%s%s&replace=1&trailer=x", WAYS[w], name);
 			CHECK(req("PUT", url, g_cookie, body, 131072 + 16, resp, sizeof resp) == 400,
 			      "%s with a trailer that is no number was taken", what);
-			snprintf(url, sizeof url, "%s%s&trailer=16", WAYS[w], name);
+			snprintf(url, sizeof url, "%s%s&replace=1&trailer=16", WAYS[w], name);
 			CHECK(req("PUT", url, g_cookie, trailer, 5, resp, sizeof resp) == 400,
 			      "%s shorter than its trailer was taken", what);
 			CHECK(strstr(resp, "nothing was stored") != NULL, "the refusal does not say why: %s", resp);
@@ -1834,6 +2363,110 @@ int main(void)
 		CHECK(!exists(part), "the whole file left its part");
 		CHECK(upload_have(K, &busy, &done) == 600000 && done, "a file in place is not said to be done");
 		CHECK(hare_paused() == 0 && hare_inflight() == 0, "the file in place is still paused");
+
+		/* A name that has a file is refused unless the page says replace */
+		{
+			char full[600];
+
+			CHECK(req("PUT", "/api/file?p=roms/NES/Disc.bin", g_cookie, "NEW", 3, b, sizeof b) == 412 &&
+			      strstr(b, "Disc.bin"), "a taken name was taken: %s", b);
+			CHECK(file_bytes(dest, back, sizeof back) == (long)sizeof data, "a refused upload changed the file");
+			CHECK(req("PUT", "/api/file?p=roms/NES/Disc.bin&replace=1", g_cookie, "NEW", 3, NULL, 0) == 200 &&
+			      file_bytes(dest, back, sizeof back) == 3, "Replace did not replace");
+
+			/* Taken while the upload was paused: the next request is refused
+			 * before a byte of it is sent, the part as it was, and Replace
+			 * goes on from there */
+			remove(dest);
+			snprintf(url, sizeof url, "/api/file?%s&from=0", K);
+			put_cut(url, data, sizeof data, 250000, false);
+			CHECK(wait_have(K, 250000, false), "the part sent is not kept");
+			snprintf(url, sizeof url, "/api/file?%s&from=250000", K);
+			snprintf(full, sizeof full, "%s", dest);
+			mkfile(full, "theirs");
+			{
+				char resp[1024];
+
+				put_head(url, sizeof data - 250000, resp, sizeof resp);
+				CHECK(strstr(resp, "HTTP/1.1 412"), "a paused upload was to go over a new file: %s", resp);
+			}
+			/* A page that lost that answer asks, and hears the same */
+			CHECK(upload_taken(K, b, sizeof b) && strstr(b, "Disc.bin"),
+			      "the question does not say the name is taken: %s", b);
+			snprintf(url, sizeof url, "%s&replace=1", K);
+			CHECK(!upload_taken(url, b, sizeof b), "Replace is told the name is taken: %s", b);
+			CHECK(file_bytes(dest, back, sizeof back) == 6 && upload_have(K, NULL, &done) == 250000 && !done,
+			      "a refused resume did not leave both files as they were");
+			snprintf(url, sizeof url, "/api/file?%s&from=250000&replace=1", K);
+			CHECK(req("PUT", url, g_cookie, data + 250000, sizeof data - 250000, b, sizeof b) == 200 &&
+			      file_bytes(dest, back, sizeof back) == (long)sizeof data && !exists(part),
+			      "Replace did not go on from the kept part: %s", b);
+
+			/* Taken while the bytes arrive: refused as it is placed, the whole
+			 * part kept, and Replace places it with nothing left to send */
+			remove(dest);
+			snprintf(url, sizeof url, "/api/file?%s&from=0", K);
+			{
+				int fd = put_cut(url, data, sizeof data, 250000, true);
+				size_t got = 0;
+				ssize_t r;
+
+				CHECK(wait_have(K, 250000, true), "the upload did not start");
+				mkfile(full, "theirs");
+				CHECK(put_all(fd, data + 250000, sizeof data - 250000), "the rest was not sent");
+				b[0] = '\0';
+				while (got + 1 < sizeof b && !complete(b, got) && (r = recv(fd, b + got, sizeof b - got - 1, 0)) > 0) {
+					got += (size_t)r;
+					b[got] = '\0';
+				}
+				CHECK(strstr(b, "HTTP/1.1 412"), "an upload went over a new file: %s", b);
+				close(fd);
+			}
+			CHECK(file_bytes(dest, back, sizeof back) == 6, "the new file is gone");
+			CHECK(upload_have(K, NULL, &done) == 600000 && !done, "the refused upload was not kept");
+			snprintf(url, sizeof url, "/api/file?%s&from=600000&replace=1", K);
+			CHECK(req("PUT", url, g_cookie, "", 0, b, sizeof b) == 200, "Replace at the end was refused: %s", b);
+			CHECK(file_bytes(dest, back, sizeof back) == (long)sizeof data && !exists(part),
+			      "the kept upload is not the file");
+			CHECK(!upload_taken(K, b, sizeof b), "the file this upload put there is called taken: %s", b);
+			/* A refused client that sends its whole body before it reads, as
+			 * a browser does */
+			{
+				static char big[4 * 1024 * 1024];
+				char head[512];
+				size_t got = 0;
+				ssize_t r = 0;
+				int fd = dial(), n2;
+
+				n2 = snprintf(head, sizeof head, "PUT /api/file?p=roms/NES/Disc.bin HTTP/1.1\r\n"
+				              "Host: x\r\nCookie: hare=%s\r\nContent-Length: %zu\r\n\r\n",
+				              g_cookie, sizeof big);
+				CHECK(put_all(fd, head, (size_t)n2) && put_all(fd, big, sizeof big),
+				      "the connection broke under a refused upload");
+				b[0] = '\0';
+				while (got + 1 < sizeof b && !complete(b, got) && (r = recv(fd, b + got, sizeof b - got - 1, 0)) > 0) {
+					got += (size_t)r;
+					b[got] = '\0';
+				}
+				CHECK(strstr(b, "HTTP/1.1 412") && strstr(b, "Disc.bin"),
+				      "the refusal did not reach a client still sending: %s", b);
+				close(fd);
+			}
+			/* The browser sending a PUT it never heard the answer to */
+			snprintf(url, sizeof url, "/api/file?%s&from=0", K);
+			CHECK(req("PUT", url, g_cookie, data, sizeof data, b, sizeof b) == 200,
+			      "our own file in place was said to be taken: %s", b);
+			/* ...and that one, broken on its way, goes on too */
+			snprintf(url, sizeof url, "/api/file?%s&from=0", K);
+			put_cut(url, data, sizeof data, 250000, false);
+			CHECK(wait_have(K, 250000, false), "the file sent again is not kept");
+			snprintf(url, sizeof url, "/api/file?%s&from=250000", K);
+			CHECK(req("PUT", url, g_cookie, data + 250000, sizeof data - 250000, b, sizeof b) == 200 &&
+			      file_bytes(dest, back, sizeof back) == (long)sizeof data && !exists(part),
+			      "our own file, sent again in two parts, was said to be taken: %s", b);
+			remove(dest);
+			CHECK(upload_have(K, NULL, &done) == 0 && !done, "a file gone since is still done");
+		}
 
 		/* Another file under the same name: not the kept one's to go on from */
 		snprintf(url, sizeof url, "/api/file?%s&from=0", K);
@@ -1923,6 +2556,25 @@ int main(void)
 		CHECK(get(url, NULL) == 401 && req("DELETE", url, NULL, NULL, 0, NULL, 0) == 401,
 		      "asking about a kept upload needed no PIN");
 
+		/* A PUT of the stopped sending that comes after its DELETE: the
+		 * browser sent it again by itself when it broke, and it waited on
+		 * a connection of its own. Nothing of it is taken; the same file
+		 * sent anew (another run=) is */
+		snprintf(url, sizeof url, "/api/file?%s&from=0&run=71", K);
+		put_cut(url, data, sizeof data, 100000, false);
+		CHECK(wait_have(K, 100000, false), "the cut before the second DELETE is not kept");
+		snprintf(url, sizeof url, "/api/upload?%s&run=71", K);
+		CHECK(req("DELETE", url, g_cookie, NULL, 0, b, sizeof b) == 200, "the second DELETE was refused: %s", b);
+		snprintf(url, sizeof url, "/api/file?%s&from=0&run=71", K);
+		put_head(url, sizeof data, resp, sizeof resp);
+		CHECK(!strncmp(resp, "HTTP/1.1 410", 12), "a stopped upload began again: %.80s", resp);
+		CHECK(!exists(part) && upload_have(K, NULL, NULL) == 0 && hare_paused() == 0,
+		      "a stopped upload left a part");
+		snprintf(url, sizeof url, "/api/file?%s&from=0&run=72", K);
+		CHECK(req("PUT", url, g_cookie, data, sizeof data, b, sizeof b) == 200, "the file sent anew was refused: %s", b);
+		CHECK(exists(dest), "the file sent anew is not there");
+		remove(dest);
+
 		/* File Transfer closed and opened again keeps it; a part of a
 		 * transfer that died goes, by the list of parts. What a launcher
 		 * that died in the middle of a plain upload leaves: its part, and
@@ -1938,8 +2590,9 @@ int main(void)
 		g_cookie[0] = '\0';
 		snprintf(b, sizeof b, "%s", hare_pin());
 		CHECK(req("POST", "/api/auth", NULL, b, 4, NULL, 0) == 200 && g_cookie[0], "no session after opening again");
-		CHECK(!exists(stray), "a dead transfer's listed part outlived opening again");
-		CHECK(!listed(stray), "a part the open removed is still listed");
+		/* At once, or after what the close left on the card's line */
+		CHECK(wait_gone(stray), "a dead transfer's listed part outlived opening again");
+		CHECK(wait_listed(stray, false), "a part the open removed is still listed");
 		CHECK(exists(part) && upload_have(K, NULL, NULL) == 300000,
 		      "the kept part did not outlive closing and opening again");
 		CHECK(listed(part), "the kept part is off the list after opening again");
@@ -2133,7 +2786,11 @@ int main(void)
 		list_path(p, sizeof p);
 		CHECK(remove(p) == 0, "no list to take away: %s", strerror(errno));
 		serve_down();
+		/* Who has port 80 till then is told before it is taken */
+		hare_before_start(before_start);
 		CHECK(hare_start(g_roms, g_card, g_shared, g_web), "File Transfer did not open again");
+		hare_before_start(NULL);
+		CHECK(g_told == 1, "a start said %d times that it takes its port, wanted once, before it does", g_told);
 		hare_stop();
 		CHECK(exists(plain) && list_has(NULL, NULL) == -1, "a walk cut short left a list: %d lines",
 		      list_has(NULL, NULL));
@@ -2144,6 +2801,234 @@ int main(void)
 		rmdir(away);
 		snprintf(p, sizeof p, "%s/Link", g_roms);          remove(p);
 		snprintf(p, sizeof p, "%s/NES/Sub", g_roms);       rmdir(p);
+	}
+
+	/* A part that may be its file's own data is kept aside (src/leftover.h) */
+	printf("  a part that may be its file's own data is kept aside:\n");
+	{
+		char file[300], part[300], aside[300], p[300];
+		struct timespec t[2] = { { 1000, 0 }, { 1000, 0 } };
+		struct stat st;
+
+		snprintf(file, sizeof file, "%s/NES/Twin.nes", g_roms);
+		snprintf(part, sizeof part, "%s/NES/Twin.nes.part", g_roms);
+		snprintf(aside, sizeof aside, "%s/NES/.Twin.nes.zyperos-kept", g_roms);
+#define TWIN() do { mkfile(file, "GAME"); mkfile(part, "GAME"); \
+		CHECK(!utimensat(AT_FDCWD, file, t, 0) && !utimensat(AT_FDCWD, part, t, 0), \
+		      "no old time to give: %s", strerror(errno)); } while (0)
+
+		/* At the open, here the walk of a card with no list */
+		TWIN();
+		list_path(p, sizeof p);
+		CHECK(remove(p) == 0, "no list to take away: %s", strerror(errno));
+		CHECK(reopen(), "File Transfer did not open again");
+		CHECK(wait_gone(part) && wait_lines(0), "the walk did not end");
+		CHECK(exists(aside), "the walk removed the file's twin");
+
+		/* At an upload of that name, which writes the part again */
+		remove(aside);
+		TWIN();
+		CHECK(req("PUT", "/api/file?p=roms/NES/Twin.nes&replace=1", g_cookie, "OTHERDATA", 9, NULL, 0) == 200,
+		      "the upload over a twin failed");
+		CHECK(stat(aside, &st) == 0 && st.st_size == 4, "the upload wrote over the file's twin");
+		CHECK(stat(file, &st) == 0 && st.st_size == 9 && !exists(part), "the upload did not land");
+		/* The file itself still shared its data with the kept one */
+		snprintf(p, sizeof p, "%s/NES/.Twin.nes.zyperos-kept2", g_roms);
+		CHECK(stat(p, &st) == 0 && st.st_size == 4, "the upload replaced one of two names on one data");
+
+		/* And so deleted */
+		remove(p);
+		remove(aside);
+		TWIN();
+		CHECK(!rename(part, aside), "no twin to make: %s", strerror(errno));
+		CHECK(post("/api/delete?p=roms/NES/Twin.nes", g_cookie) == 200, "the file was not deleted");
+		CHECK(!exists(file) && exists(aside) && stat(p, &st) == 0 && st.st_size == 4,
+		      "one of two names on one data was deleted");
+		remove(p);
+		remove(aside);
+		mkfile(file, "OTHERDATA");
+
+		/* A rename takes the kept name of the same data along */
+		{
+			char from[1400], to[1400];
+
+			remove(aside);
+			TWIN();
+			CHECK(!rename(part, aside), "no twin to make: %s", strerror(errno));
+			CHECK(post("/api/rename?p=roms/NES/Twin.nes&to=Moved.nes", g_cookie) == 200, "not renamed");
+			snprintf(from, sizeof from, "%s/NES/Moved.nes", g_roms);
+			snprintf(to, sizeof to, "%s/NES/.Moved.nes.zyperos-kept", g_roms);
+			CHECK(exists(from) && exists(to) && !exists(aside), "the kept name did not follow the rename");
+			remove(from);
+			remove(to);
+			mkfile(file, "OTHERDATA");
+		}
+
+		/* The part gives its data back to an empty file */
+		remove(aside);
+		mkfile(file, "");
+		mkfile(part, "GAME");
+		CHECK(backdate(part), "no old time to give: %s", strerror(errno));
+		list_path(p, sizeof p);
+		CHECK(remove(p) == 0, "no list to take away: %s", strerror(errno));
+		CHECK(reopen(), "File Transfer did not open again");
+		CHECK(wait_gone(part) && wait_lines(0), "the walk did not end");
+		CHECK(stat(file, &st) == 0 && st.st_size == 4 && !exists(aside), "the empty file did not get its data back");
+#undef TWIN
+		remove(aside);
+		remove(file);
+	}
+
+	/* rename(2) replaces what has the new name already, with no question */
+	printf("  a rename onto a taken name is refused:\n");
+	{
+		static const char *const DIRS[] = { "Roms/NES/R", "Roms/NES/R/X", "Roms/NES/R/Y",
+		                                    "Music", "Music/Caps" };
+		static const char *const FILES[][2] = {
+			{ "Roms/NES/R/A.nes", "AAAA" }, { "Roms/NES/R/B.nes", "BB" },
+			{ "Roms/NES/R/X/x.nes", "x" },
+			/* two names that tidy to "my song" and "My Song" */
+			{ "Music/Caps/my.song.mp3", "one" }, { "Music/Caps/My_Song.mp3", "three" },
+		};
+		char p[512];
+		struct stat st;
+		struct dirent *e;
+		DIR *d;
+		size_t i;
+		int lower = 0, upper = 0, tracks = 0, bytes = 0;
+#define SIZE(rel) (snprintf(p, sizeof p, "%s/%s", g_card, rel), stat(p, &st) == 0 ? (int)st.st_size : -1)
+
+		for (i = 0; i < sizeof DIRS / sizeof DIRS[0]; i++) {
+			snprintf(p, sizeof p, "%s/%s", g_card, DIRS[i]);
+			mkdir(p, 0777);
+		}
+		for (i = 0; i < sizeof FILES / sizeof FILES[0]; i++) {
+			snprintf(p, sizeof p, "%s/%s", g_card, FILES[i][0]);
+			mkfile(p, FILES[i][1]);
+		}
+		CHECK(post("/api/rename?p=roms/NES/R/A.nes&to=B.nes", g_cookie) == 409,
+		      "a rename onto a taken name was not refused");
+		CHECK(SIZE("Roms/NES/R/A.nes") == 4 && SIZE("Roms/NES/R/B.nes") == 2,
+		      "a refused rename changed a file");
+		CHECK(post("/api/rename?p=roms/NES/R/X&to=Y", g_cookie) == 409,
+		      "a folder took an empty folder's name");
+		CHECK(SIZE("Roms/NES/R/X/x.nes") == 1 && SIZE("Roms/NES/R/Y") >= 0, "a folder was replaced");
+
+		/* A change of capitals is written down first: with nowhere to
+		 * write it, nothing is renamed */
+		card2io_recase_list(g_card);
+		snprintf(p, sizeof p, "%s/Roms/NES/R/a.nes", g_card);
+		/* only a card that ignores capitals takes the second name */
+		if (!access(p, F_OK))
+			CHECK(post("/api/rename?p=roms/NES/R/A.nes&to=a.nes", g_cookie) != 200,
+			      "a change of capitals ran with its list unwritten");
+		snprintf(p, sizeof p, "%s/recase", g_card);
+		card2io_recase_list(p);
+
+		/* Its own name in other capitals is not another file */
+		CHECK(post("/api/rename?p=roms/NES/R/A.nes&to=a.nes", g_cookie) == 200,
+		      "a change of capitals was refused");
+		snprintf(p, sizeof p, "%s/Roms/NES/R", g_card);
+		if ((d = opendir(p))) {
+			while ((e = readdir(d))) {
+				lower += !strcmp(e->d_name, "a.nes");
+				upper += !strcmp(e->d_name, "A.nes");
+			}
+			closedir(d);
+		}
+		CHECK(lower == 1 && !upper, "the capitals did not change");
+		snprintf(p, sizeof p, "%s/recase", g_card);
+		CHECK(access(p, F_OK) != 0, "a finished change of capitals left its line");
+		card2io_recase_list(NULL);
+		CHECK(post("/api/rename?p=roms/NES/R/a.nes&to=a.nes", g_cookie) == 200,
+		      "a rename to the same name failed");
+
+		/* A full system card: a rename and a move are refused in words
+		 * that say so, delete works, and then they work too */
+		{
+			char list[512], said[256];
+
+			snprintf(list, sizeof list, "%s/recase", g_card);
+			card2io_recase_list(list);
+			snprintf(p, sizeof p, "%s/Roms/NES/R/full.nes", g_card);
+			mkfile(p, "full");
+			snprintf(p, sizeof p, "%s/Roms/NES/R/goes.nes", g_card);
+			mkfile(p, "goes");
+			g_full = list;
+			CHECK(req("POST", "/api/rename?p=roms/NES/R/full.nes&to=kept.nes", g_cookie, NULL, 0,
+			          said, sizeof said) == 507 && strstr(said, T(S_GAMEMENU_SYSTEM_FULL)),
+			      "a rename on a full system card did not say so");
+			CHECK(req("POST", "/api/move?p=roms/NES/R/full.nes&to=roms/NES/R/Y", g_cookie, NULL, 0,
+			          said, sizeof said) == 507 && strstr(said, T(S_GAMEMENU_SYSTEM_FULL)),
+			      "a move on a full system card did not say so");
+			CHECK(SIZE("Roms/NES/R/full.nes") == 4 && SIZE("Roms/NES/R/kept.nes") < 0 &&
+			      SIZE("Roms/NES/R/Y/full.nes") < 0, "a refused rename changed a file");
+			CHECK(post("/api/delete?p=roms/NES/R/goes.nes", g_cookie) == 200 &&
+			      SIZE("Roms/NES/R/goes.nes") < 0, "delete failed on a full system card");
+			g_full = NULL;
+			CHECK(post("/api/rename?p=roms/NES/R/full.nes&to=kept.nes", g_cookie) == 200 &&
+			      SIZE("Roms/NES/R/kept.nes") == 4, "the rename failed after room was made");
+			snprintf(p, sizeof p, "%s/Roms/NES/R/kept.nes", g_card);
+			unlink(p);
+			card2io_recase_list(NULL);
+		}
+
+		/* A name longer than the second name can carry: said in words */
+		snprintf(p, sizeof p, "%s/Roms/NES/R/a.nes", g_card);
+		{
+			char low[251], up[251], url[600];
+
+			memset(low, 'b', 250);
+			memset(up, 'B', 250);
+			memcpy(low + 246, ".nes", 4);
+			memcpy(up + 246, ".nes", 4);
+			low[250] = up[250] = '\0';
+			snprintf(p, sizeof p, "%s/Roms/NES/R/%s", g_card, low);
+			mkfile(p, "x");
+			snprintf(p, sizeof p, "%s/Roms/NES/R/%s", g_card, up);
+			/* only a card that ignores capitals takes the second name */
+			if (!access(p, F_OK)) {
+				snprintf(url, sizeof url, "/api/rename?p=roms/NES/R/%s&to=%s", low, up);
+				CHECK(post(url, g_cookie) == 400, "a long name's capitals: not said in words");
+			}
+		}
+		/* A name taken while the request ran: refused as a taken name is */
+		snprintf(p, sizeof p, "%s/Music/Late", g_card);    mkdir(p, 0777);
+		snprintf(p, sizeof p, "%s/Music/Later", g_card);   mkdir(p, 0777);
+		snprintf(p, sizeof p, "%s/Music/Late/a.mp3", g_card);
+		mkfile(p, "x");
+		hare_set_before_delete(take_late);
+		snprintf(g_late, sizeof g_late, "%s/Music/Late/b.mp3", g_card);
+		CHECK(post("/api/rename?p=music/Late/a.mp3&to=b.mp3", g_cookie) == 409,
+		      "a name taken during a rename: not 409");
+		snprintf(g_late, sizeof g_late, "%s/Music/Later/a.mp3", g_card);
+		CHECK(post("/api/move?p=music/Late/a.mp3&to=music/Later", g_cookie) == 409,
+		      "a name taken during a move: not 409");
+		hare_set_before_delete(NULL);
+		CHECK(!access(p, F_OK), "a refused rename or move leaves the file where it was");
+
+		CHECK(post("/api/tidy?p=music/Caps", g_cookie) == 200, "tidy failed");
+		snprintf(p, sizeof p, "%s/Music/Caps", g_card);
+		if ((d = opendir(p))) {
+			while ((e = readdir(d))) {
+				char one[800];
+
+				if (e->d_name[0] == '.') continue;
+				snprintf(one, sizeof one, "%s/%s", p, e->d_name);
+				if (stat(one, &st) == 0) { tracks++; bytes += (int)st.st_size; }
+				unlink(one);
+			}
+			closedir(d);
+		}
+		CHECK(tracks == 2 && bytes == 8, "Tidy names replaced a track: %d left, %d bytes", tracks, bytes);
+#undef SIZE
+		snprintf(p, sizeof p, "%s/Roms/NES/R/a.nes", g_card);   unlink(p);
+		snprintf(p, sizeof p, "%s/Roms/NES/R/B.nes", g_card);   unlink(p);
+		snprintf(p, sizeof p, "%s/Roms/NES/R/X/x.nes", g_card); unlink(p);
+		for (i = sizeof DIRS / sizeof DIRS[0]; i-- > 0; ) {
+			snprintf(p, sizeof p, "%s/%s", g_card, DIRS[i]);
+			rmdir(p);
+		}
 	}
 
 	printf("  stopping after the files on their way:\n");
@@ -2204,6 +3089,224 @@ int main(void)
 	CHECK(hare_pin()[0] == '\0', "the PIN outlived the screen");
 	CHECK(!hare_closing(), "closing outlived the screen");
 
+	/* An installed app's card folder (hare_set_folders): a place of the
+	 * page's, made where it is not there yet, taking a book and giving it
+	 * back; gone from the page once no app names it, the folder kept */
+	printf("  an app's card folder is a place, and only while an app names it:\n");
+	{
+		static const char *const names[] = { "Books" };
+		char p[400], b[8192];
+		struct stat sb;
+
+		hare_set_folders(names, 1);
+		CHECK(open_in(), "File Transfer did not open with an app's folder");
+		snprintf(p, sizeof p, "%s/Books", g_card);
+		CHECK(stat(p, &sb) == 0 && S_ISDIR(sb.st_mode), "Books was not made at the card's top");
+		CHECK(req("GET", "/api/list", g_cookie, NULL, 0, b, sizeof b) == 200 && json_ok(b) &&
+		      strstr(b, "{\"name\":\"Books\",\"path\":\"app.Books\",\"dir\":true,\"size\":0}"),
+		      "Books is no place of the page's: %s", b);
+		snprintf(p, sizeof p, "%s/Books/Alice.epub", g_card);
+		mkfile(p, "BOOK");
+		CHECK(req("GET", "/api/list?p=app.Books", g_cookie, NULL, 0, b, sizeof b) == 200 && strstr(b, "Alice.epub"),
+		      "the book is not in its place: %s", b);
+		CHECK(req("GET", "/api/file?p=app.Books%2FAlice.epub", g_cookie, NULL, 0, b, sizeof b) == 200 && strstr(b, "BOOK"),
+		      "the book does not come back: %s", b);
+		/* A link in the folder: the app's program writes there. Not
+		 * listed, not opened, nothing written through it */
+		{
+			char dev[400], in[400], kept[400], out[400];
+
+			snprintf(dev, sizeof dev, "%s/Developer", g_card);
+			mkdir(dev, 0777);
+			snprintf(out, sizeof out, "%s/Developer/keys.txt", g_card);
+			mkfile(out, "KEYS");
+			snprintf(in, sizeof in, "%s/Books/more", g_card);
+			CHECK(symlink("../Developer", in) == 0, "no link made for the check");
+			CHECK(req("GET", "/api/list?p=app.Books", g_cookie, NULL, 0, b, sizeof b) == 200 && json_ok(b) &&
+			      strstr(b, "Alice.epub") && !strstr(b, "\"more\""), "a link in an app's folder is listed: %s", b);
+			CHECK(get("/api/list?p=app.Books%2Fmore", g_cookie) == 403, "a link in an app's folder opened");
+			CHECK(req("GET", "/api/file?p=app.Books%2Fmore%2Fkeys.txt", g_cookie, NULL, 0, b, sizeof b) != 200 && !strstr(b, "KEYS"),
+			      "a file came through a link in an app's folder");
+			snprintf(out, sizeof out, "%s/Developer/new.txt", g_card);
+			CHECK(req("PUT", "/api/file?p=app.Books%2Fmore%2Fnew.txt", g_cookie, "X", 1, NULL, 0) != 200 && access(out, F_OK) != 0,
+			      "a file went through a link in an app's folder");
+			unlink(in);
+			/* And a link where the folder itself was, put there with the
+			 * page open */
+			snprintf(in, sizeof in, "%s/Books", g_card);
+			snprintf(kept, sizeof kept, "%s/Books.kept", g_card);
+			CHECK(rename(in, kept) == 0 && symlink("Developer", in) == 0, "no link made for the check");
+			CHECK(get("/api/list?p=app.Books", g_cookie) == 403, "a link in an app's folder's place opened");
+			CHECK(req("GET", "/api/file?p=app.Books%2Fkeys.txt", g_cookie, NULL, 0, b, sizeof b) != 200 && !strstr(b, "KEYS"),
+			      "a file came through a link in an app's folder's place");
+			CHECK(req("PUT", "/api/file?p=app.Books%2Fnew.txt", g_cookie, "X", 1, NULL, 0) != 200 && access(out, F_OK) != 0,
+			      "a file went through a link in an app's folder's place");
+			unlink(in);
+			CHECK(rename(kept, in) == 0, "the folder did not come back");
+			snprintf(out, sizeof out, "%s/Developer/keys.txt", g_card);
+			CHECK(access(out, F_OK) == 0, "the file behind the links went");
+			unlink(out);
+			rmdir(dev);
+		}
+		/* The app removed while the page is open: its folder is the
+		 * player's and stays, so a book on its way there still lands; the
+		 * next File Transfer has no such place */
+		hare_set_folders(NULL, 0);
+		snprintf(p, sizeof p, "%s/Books/Emma.epub", g_card);
+		CHECK(req("PUT", "/api/file?p=app.Books%2FEmma.epub", g_cookie, "BOOK", 4, NULL, 0) == 200 && access(p, F_OK) == 0,
+		      "a book sent after its app went did not land in Books");
+		serve_down();
+		CHECK(open_in(), "File Transfer did not open again");
+		CHECK(get("/api/list?p=app.Books", g_cookie) == 403, "an app's folder stayed with no app that names it");
+		CHECK(stat(p, &sb) == 0, "the book went with the app's place");
+		serve_down();
+
+		/* A book half sent as the power went: its part is on the list. The
+		 * sign-in's page, which is told no apps' folders, leaves the list
+		 * as it is, and so the next File Transfer takes the part: with
+		 * Books still a place, and with its app removed */
+		for (int gone = 0; gone < 2; gone++) {
+			char sub[400], part[400];
+
+			snprintf(sub, sizeof sub, "%s/Books/Dumas", g_card);
+			mkdir(sub, 0777);
+			snprintf(part, sizeof part, "%s/Books/Dumas/Half.epub.part", g_card);
+			mkfile(part, "HALF");
+			list_add(part, true);
+			hare_only_mesh(true);
+			CHECK(hare_start(g_roms, g_card, g_shared, g_web), "the sign-in's page did not open");
+			hare_stop();
+			hare_only_mesh(false);
+			CHECK(exists(part) && listed(part), "the sign-in's page took a part in an app's folder off the list");
+			hare_set_folders(names, gone ? 0 : 1);
+			CHECK(open_in(), "File Transfer did not open again");
+			CHECK(!exists(part) && !listed(part), "a part in an app's folder stayed, its app %s", gone ? "removed" : "there");
+			serve_down();
+			remove(part);
+			rmdir(sub);
+		}
+		/* The same page on a card with no list: no walk of its own, which
+		 * would end without the apps' folders and write a list */
+		{
+			char list[300];
+
+			list_path(list, sizeof list);
+			remove(list);
+			hare_only_mesh(true);
+			CHECK(serve_up(g_web), "the sign-in's page did not open");
+			usleep(300000);
+			serve_down();
+			hare_only_mesh(false);
+			CHECK(list_has(NULL, NULL) == -1, "the sign-in's page wrote the list of a card it did not walk");
+			mkfile(list, "");
+		}
+		/* A book paused, its app removed: the page may still go on with it,
+		 * so its part stays and stays listed, and goes on once Books is a
+		 * place again */
+		{
+			static char book[60000];
+			const char *K = "p=app.Books%2FBig.epub&size=60000&mod=1";
+			char url[200], part[400];
+
+			memset(book, 'b', sizeof book);
+			hare_set_folders(names, 1);
+			CHECK(open_in(), "File Transfer did not open again");
+			snprintf(url, sizeof url, "/api/file?%s&from=0", K);
+			put_cut(url, book, sizeof book, 20000, false);
+			CHECK(wait_have(K, 20000, false), "the book did not pause");
+			serve_down();
+			snprintf(part, sizeof part, "%s/Books/Big.epub.part", g_card);
+			CHECK(open_in(), "File Transfer did not open again");
+			CHECK(exists(part) && listed(part), "a paused book's part went with its app's place");
+			serve_down();
+			hare_set_folders(names, 1);
+			CHECK(open_in(), "File Transfer did not open again");
+			CHECK(wait_have(K, 20000, false), "a paused book does not go on once its place is back");
+			snprintf(url, sizeof url, "/api/upload?%s", K);
+			req("DELETE", url, g_cookie, NULL, 0, b, sizeof b);
+			serve_down();
+			CHECK(!exists(part), "the paused book's part outlived its end");
+		}
+		/* The place itself is no file of the page's, whatever is there: a
+		 * plain file named Books at the card's top is neither sent, removed,
+		 * renamed nor written over, and nothing lands beside a place */
+		{
+			char kept[400], beside[400];
+
+			snprintf(p, sizeof p, "%s/Books", g_card);
+			snprintf(kept, sizeof kept, "%s/Books.kept", g_card);
+			snprintf(beside, sizeof beside, "%s/Books.part", g_card);
+			CHECK(rename(p, kept) == 0, "the folder did not move away: %s", strerror(errno));
+			mkfile(p, "MINE");
+			hare_set_folders(names, 1);
+			CHECK(open_in(), "File Transfer did not open again");
+			CHECK(req("GET", "/api/file?p=app.Books", g_cookie, NULL, 0, b, sizeof b) != 200 && !strstr(b, "MINE"),
+			      "a file in an app's folder's place was sent: %s", b);
+			CHECK(post("/api/delete?p=app.Books", g_cookie) != 200, "a file in an app's folder's place was removed");
+			CHECK(post("/api/rename?p=app.Books&to=Mine", g_cookie) != 200, "a file in an app's folder's place was renamed");
+			CHECK(req("PUT", "/api/file?p=app.Books", g_cookie, "X", 1, NULL, 0) == 403, "an upload named an app's place itself");
+			CHECK(req("PUT", "/api/file?p=music", g_cookie, "X", 1, NULL, 0) == 403, "an upload named a place itself");
+			CHECK(req("PUT", "/api/file?p=music&size=1&mod=1&from=0", g_cookie, "X", 1, NULL, 0) == 403,
+			      "an upload that says which file it is named a place itself");
+			CHECK(!exists(beside), "an upload left its part at the card's top");
+			CHECK(file_bytes(p, b, sizeof b) == 4 && !memcmp(b, "MINE", 4), "the player's file named Books is not as it was");
+			serve_down();
+			remove(p);
+			CHECK(rename(kept, p) == 0, "the folder did not come back");
+		}
+		/* A half book behind a link in the place of its folder stays, and
+		 * stays listed, until the folder is back */
+		{
+			char dev[400], kept[400], part[400];
+
+			snprintf(dev, sizeof dev, "%s/Developer", g_card);
+			mkdir(dev, 0777);
+			snprintf(p, sizeof p, "%s/Books", g_card);
+			snprintf(kept, sizeof kept, "%s/Books.kept", g_card);
+			snprintf(part, sizeof part, "%s/Books/Half.epub.part", g_card);
+			mkfile(part, "HALF");
+			list_add(part, true);
+			CHECK(rename(p, kept) == 0 && symlink("Developer", p) == 0, "no link made for the check");
+			hare_set_folders(names, 1);
+			CHECK(open_in(), "File Transfer did not open again");
+			CHECK(listed(part), "a half book behind a link in its folder's place came off the list");
+			serve_down();
+			unlink(p);
+			CHECK(rename(kept, p) == 0, "the folder did not come back");
+			hare_set_folders(names, 1);
+			CHECK(open_in(), "File Transfer did not open again");
+			CHECK(!exists(part) && !listed(part), "a half book stayed once its folder was back");
+			serve_down();
+			rmdir(dev);
+		}
+		/* A line is only words on a card: one into the system's folders, or
+		 * through a link in a folder that is no place now, takes nothing */
+		{
+			char dev[400], key[400], in[400], line[500];
+
+			snprintf(dev, sizeof dev, "%s/Developer", g_card);
+			mkdir(dev, 0777);
+			snprintf(key, sizeof key, "%s/Developer/keys.part", g_card);
+			mkfile(key, "KEYS");
+			snprintf(in, sizeof in, "%s/Books/more", g_card);
+			CHECK(symlink("../Developer", in) == 0, "no link made for the check");
+			list_add(key, true);
+			snprintf(line, sizeof line, "%s/Books/more/keys.part", g_card);
+			list_add(line, true);
+			snprintf(line, sizeof line, "%s/Books/../Developer/keys.part", g_card);
+			list_add(line, true);
+			CHECK(open_in(), "File Transfer did not open again");
+			CHECK(exists(key), "a line on the list took a file of the system's");
+			serve_down();
+			unlink(in);
+			unlink(key);
+			rmdir(dev);
+			CHECK(open_in(), "File Transfer did not open again");
+			CHECK(list_has(NULL, NULL) == 0, "%d lines stayed on the list", list_has(NULL, NULL));
+			serve_down();
+		}
+	}
+
 	/* THE SECOND CARD (hare_set_card2): on a handheld with a slot for one, a
 	 * place of its own after ROMs while cardslot has a state to read, the
 	 * card's tree as it has it, nothing reached through a link on it, its
@@ -2218,6 +3321,8 @@ int main(void)
 		char c2[200], st[200], p[400], b[8192];
 		const char *roms_at, *card2_at, *music_at;
 		struct stat sb;
+		char locked[400];
+		int node;
 		int fd;
 
 		snprintf(c2, sizeof c2, "%s/card2", g_root);
@@ -2405,9 +3510,11 @@ int main(void)
 			snprintf(kpart, sizeof kpart, "%s/roms/psx/Kept.chd.part", c2);
 			do {
 				hare_status(&hs);
-				/* both parts made (their bytes are in the server's buffers
-				 * until it closes them) and the download on its way */
-				if (hs.uploads == 2 && hs.sends == 1 && exists(ppart) && exists(kpart)) break;
+				/* both parts made, the kept one's bytes on the card (what still
+				 * waits for the card at a let go is dropped, for the page to
+				 * send again) and the download on its way */
+				if (hs.uploads == 2 && hs.sends == 1 && exists(ppart) &&
+				    stat(kpart, &sb) == 0 && sb.st_size == 2000) break;
 				usleep(10000);
 			} while ((int)(until - now_ms32()) > 0);
 			CHECK(hs.uploads == 2 && hs.sends == 1, "the transfers did not start: %d up, %d down",
@@ -2418,8 +3525,25 @@ int main(void)
 			CHECK(hs.uploads == 0 && hs.sends == 0, "let go of, the card still has %d up, %d down",
 			      hs.uploads, hs.sends);
 			CHECK(hare_paused() == 1, "the upload that said which file it is did not pause: %d", hare_paused());
-			CHECK(!exists(ppart), "a plain upload's part is still on the card");
-			CHECK(stat(kpart, &sb) == 0 && sb.st_size == 2000, "the paused upload's part is not kept on the card");
+			/* What the two still had to do on the card is done on its line,
+			 * ahead of the next job there, as Eject's request is */
+			{
+				static seen_at at;
+				unsigned end = now_ms32() + WAIT_MS;
+
+				at.plain = ppart;
+				at.kept = kpart;
+				CHECK(stat(c2, &sb) == 0, "the second card's folder is not there");
+				cardwork_add(cardwork_line(sb.st_dev), &at.w, seen_job, seen_over);
+				while (!at.over && (int)(end - now_ms32()) > 0) {
+					cardwork_poll();
+					usleep(1000);
+				}
+				CHECK(at.over, "the card's line did not come to its end");
+				CHECK(!at.plain_there, "a plain upload's part is still on the card");
+				CHECK(at.kept_size == 2000, "the paused upload's part is not kept on the card: %lld", at.kept_size);
+				CHECK(cardwork_idle(), "the let go of card still has a job on its line");
+			}
 			serve_polls();
 			{
 				char c;
@@ -2576,8 +3700,9 @@ int main(void)
 			text_of(p, got, sizeof got);
 			CHECK(!strcmp(got, "KEEP"), "deleting a folder followed a link in it: \"%s\"", got);
 
-			/* A socket under a file's name (a device node where the check
-			 * is root): no download, no resume through it */
+			/* A socket under a file's name, and a device node where the
+			 * computer lets the check have one: no download, no resume
+			 * through it */
 			snprintf(p, sizeof p, "%s/roms/psx/Sock.bin", c2);
 			CHECK(make_socket(p), "no socket for the check: %s", strerror(errno));
 			CHECK(get("/api/file?p=card2/roms/psx/Sock.bin", g_cookie) != 200, "a socket was downloaded");
@@ -2588,27 +3713,30 @@ int main(void)
 			remove(p);
 			remove(part);
 			hare_drop_paused();
-			if (geteuid() == 0) {
-				snprintf(p, sizeof p, "%s/roms/psx/Node.bin", c2);
-				CHECK(mknod(p, S_IFCHR | 0666, makedev(1, 3)) == 0, "no device node: %s", strerror(errno));
+			snprintf(p, sizeof p, "%s/roms/psx/Node.bin", c2);
+			node = make_node(p);
+			if (node) {
+				CHECK(lstat(p, &sb) == 0 && S_ISCHR(sb.st_mode), "the device node is not one");
 				CHECK(get("/api/file?p=card2/roms/psx/Node.bin", g_cookie) != 200, "a device node was downloaded");
-				remove(p);
+				remove_node(p, node);
+			} else {
+				printf("  skipped: a device node as a download, only root can have one there\n");
 			}
 
 			/* A folder the card will not open or describe (a damaged exFAT
 			 * folder gives EIO; here, a folder with no read or no search
-			 * permission stands in, where the check is not root): listed in
+			 * permission stands in, where a mode stops the check): listed in
 			 * its parent, which lists the rest; opening it says why */
-			if (geteuid() != 0) {
-				char locked[400], blind[400];
+			snprintf(locked, sizeof locked, "%s/roms/psx/Locked", c2);
+			mkdir(locked, 0777);
+			chmod(locked, 0);
+			if (!mode_passed_over(locked)) {
+				char blind[400];
 
-				snprintf(locked, sizeof locked, "%s/roms/psx/Locked", c2);
 				snprintf(blind, sizeof blind, "%s/roms/psx/Blind", c2);
-				mkdir(locked, 0777);
 				mkdir(blind, 0777);
 				snprintf(p, sizeof p, "%s/Inner", blind);    mkdir(p, 0777);
 				snprintf(p, sizeof p, "%s/g.bin", blind);    mkfile(p, "G");
-				chmod(locked, 0);
 				chmod(blind, 0444);
 				CHECK(req("GET", "/api/list?p=card2/roms/psx", g_cookie, NULL, 0, b, sizeof b) == 200 && json_ok(b) &&
 				      strstr(b, "\"name\":\"Locked\",\"path\":\"card2/roms/psx/Locked\"") &&
@@ -2618,13 +3746,15 @@ int main(void)
 				CHECK(req("GET", "/api/list?p=card2/roms/psx/Blind", g_cookie, NULL, 0, b, sizeof b) == 200 && json_ok(b) &&
 				      strstr(b, "\"name\":\"Inner\",\"path\":\"card2/roms/psx/Blind/Inner\",\"dir\":true") &&
 				      strstr(b, "\"name\":\"g.bin\""), "names the card will not describe were left out: %s", b);
-				chmod(locked, 0755);
 				chmod(blind, 0755);
 				snprintf(p, sizeof p, "%s/Inner", blind);    rmdir(p);
 				snprintf(p, sizeof p, "%s/g.bin", blind);    remove(p);
 				rmdir(blind);
-				rmdir(locked);
+			} else {
+				printf("  skipped: the folders that will not open, a folder's mode does not stop root\n");
 			}
+			chmod(locked, 0755);
+			rmdir(locked);
 
 			/* FIFOs, last: a FIFO opened as a file holds its opener until
 			 * the other end comes, which would be the server, for good.
@@ -2690,6 +3820,8 @@ int main(void)
 		      "the cable outlived the screen: \"%s\"", b);
 		serve_down();
 	}
+
+	game_rename_rows();
 
 	rmtree(g_root);
 	if (failures) { printf("\n%d check(s) failed\n", failures); return 1; }

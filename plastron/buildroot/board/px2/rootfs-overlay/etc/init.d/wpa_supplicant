@@ -52,6 +52,7 @@ RUN=${WIFI_RUN:-/var/run}
 NET=${WIFI_NET:-/sys/class/net}
 PID=$RUN/wpa_supplicant.pid
 LOCK=$RUN/wpa_supplicant.lock
+STUCK=
 WATCH=${WIFI_WATCH:-/usr/lib/zyperos/wifi-watch}
 WATCH_PID=$RUN/wifi-watch.pid
 DHCP=${WIFI_DHCP:-/usr/lib/zyperos/wifi-dhcp}
@@ -110,7 +111,7 @@ start() {
 		sleep 0.1
 	done
 	settle_start
-	ifconfig wlan0 up || return 1
+	step 30 ifconfig wlan0 up || return 1
 	mkdir -p "${CONF%/*}"
 	[ -f "$CONF" ] ||
 		printf 'ctrl_interface=/var/run/wpa_supplicant\nupdate_config=1\n' > "$CONF"
@@ -126,13 +127,66 @@ start() {
 	# -W: it joins nothing until a monitor is attached, the DHCP client's
 	# owner, so it misses no join (and the watcher's tail of the log is
 	# started meanwhile); if that owner cannot start, no supplicant
-	wpa_supplicant -B -W -i wlan0 -D nl80211 -c "$CONF" -P $PID -t -f "$LOG" 8>&- || return 1
+	# One that is there and does not answer goes first: a second beside it
+	# would give up, and take the PID file with it (see the top)
+	p=$(cat $PID 2> /dev/null)
+	if [ -n "$p" ] && [ "$p" != $$ ] && [ "$(cat "/proc/$p/comm" 2> /dev/null)" = wpa_supplicant ]; then
+		supplicant_stop
+		[ -d "/proc/$p" ] && return 1
+	fi
+	step 30 wpa_supplicant -B -W -i wlan0 -D nl80211 -c "$CONF" -P $PID -t -f "$LOG" || {
+		# Killed, it leaves its socket, which says that Wi-Fi is on
+		[ $? = 124 ] && rm -f $RUN/wpa_supplicant/wlan0
+		return 1
+	}
 	watch_start
-	$DHCP wlan0 start > /dev/null 2>&1 8>&- || {
+	step -q 30 $DHCP wlan0 start || {
 		watch_stop
 		supplicant_stop
 		return 1
 	}
+}
+
+# step SECONDS COMMAND: a step of the driver's or the supplicant's, waited for
+# at most that long, many times what it takes when all is well. One that has
+# not ended by then is a failure (124) with a line in the log, and this script
+# goes on without it: one stuck in the kernel does not end when it is killed,
+# and waited for it kept the lock, and with it every later start and stop,
+# until a restart. So it has neither the lock nor its caller's standard
+# error, which launch.sh reads until all that have it are gone: what it says
+# is passed on after, when it failed, and with -q not at all. WIFI_STEP_S is a
+# shorter time, for tools/wifi-start-check.sh.
+step() {
+	step_said=1
+	[ "$1" = -q ] && { step_said=; shift; }
+	step_s=${WIFI_STEP_S:-$1}
+	shift
+	step_late=
+	trap 'step_late=1' ALRM
+	"$@" > "$RUN/wifi-step.said" 2>&1 8>&- &
+	step_p=$!
+	( sleep "$step_s" & s=$!
+	  trap 'kill $s; exit 0' TERM
+	  wait $s
+	  kill -ALRM $$ ) > /dev/null 2>&1 8>&- &
+	step_guard=$!
+	wait $step_p
+	step_st=$?
+	if [ -n "$step_late" ] && [ $step_st -gt 128 ]; then
+		STUCK=1
+		step_st=124
+		echo "wifi: not ended after $step_s s: $*" >&2
+		kill $step_p 2> /dev/null
+		sleep 1
+		kill -KILL $step_p 2> /dev/null
+	else
+		kill $step_guard 2> /dev/null
+	fi
+	# Gone, or its signal could come in the next step
+	wait $step_guard 2> /dev/null
+	trap - ALRM
+	[ $step_st != 0 ] && [ -n "$step_said" ] && cat "$RUN/wifi-step.said" >&2
+	return $step_st
 }
 
 supplicant_stop() {
@@ -143,7 +197,8 @@ supplicant_stop() {
 			[ -d "/proc/$p" ] || break
 			sleep 0.1
 		done
-		rm -f $PID
+		# Still there: its PID file kept, so the next stop finds it
+		if [ -d "/proc/$p" ]; then STUCK=1; else rm -f $PID $RUN/wpa_supplicant/wlan0; fi
 	fi
 }
 
@@ -154,20 +209,39 @@ stop() {
 	# The DHCP client's owner and the client first, by their PID files, not
 	# every udhcpc by name: the phone's tethering has a udhcpc of its own
 	# (src/device/pixel2.c), which this used to end too
-	$DHCP wlan0 stop
+	step 30 $DHCP wlan0 stop
 	supplicant_stop
-	ifconfig wlan0 down 2> /dev/null
+	step -q 30 ifconfig wlan0 down
 }
 
-# One at a time (see the top): the lock, held until this script ends
+# One at a time (see the top): the lock, held until this script ends, with
+# what it does in it, for the launcher (src/wifinow.h). Opened to add: one
+# that waits here must not take away the word of the one at work
 lock() {
-	exec 8> "$LOCK"
+	exec 8>> "$LOCK"
 	flock 8
+	echo "$1" > "$LOCK"
+}
+
+# A start's end, its exit status as it was. A script that is killed leaves its
+# first word, which the launcher takes for a failure
+ended() {
+	set -- $?
+	if [ $1 = 0 ]; then echo up > "$LOCK"; else echo failed > "$LOCK"; fi
+	return $1
+}
+
+# A stop's: down, or kept when something of it did not end, or a supplicant
+# is still there
+stopped() {
+	set -- $?
+	if [ -n "$STUCK" ] || [ -e $RUN/wpa_supplicant/wlan0 ]; then echo kept > "$LOCK"; else echo down > "$LOCK"; fi
+	return $1
 }
 
 case "$1" in
-	start) lock; start ;;
-	stop) lock; stop ;;
-	restart) lock; stop; start ;;
+	start) lock start; start; ended ;;
+	stop) lock stop; stop; stopped ;;
+	restart) lock start; stop; start; ended ;;
 	*) echo "usage: $0 start|stop|restart" >&2; exit 1 ;;
 esac

@@ -28,6 +28,8 @@ describe("the bug form", () => {
     const form = await text(call("/board/new?kind=bug"));
     expect(form).toContain('name="installed"');
     for (const o of ["Installer: Erase and install", "Installer: Update card", "Installer: Update over Flash Drive", "System Update on the handheld"]) expect(form).toContain(o);
+    // The first two are kept as they always were, and shown by the Installer's buttons
+    for (const o of ["Install ZyperOS", "Update ZyperOS"]) expect(form).toContain(`>Installer: ${o}</option>`);
     const [c] = await signedIn("sami");
     const r = await call("/board/new", { method: "POST", cookie: c, form: { kind: "bug", title: "Sound stops after sleep", handheld: "R36S", found_on: "1.1.1", installed: "System Update on the handheld", confirm: "new" } });
     const id = Number(r.headers.get("location").match(/\/board\/(\d+)/)[1]);
@@ -44,7 +46,7 @@ describe("the bug form", () => {
     const [c] = await signedIn("sami");
     const back = await text(call("/board/new", { method: "POST", cookie: c, form: { kind: "bug", title: "Sound stops", handheld: "R36S", board: "R36S-V21", installed: "Installer: Update card" } }));
     expect(back).toMatch(/<option selected>R36S-V21<\/option>/);
-    expect(back).toMatch(/<option selected>Installer: Update card<\/option>/);
+    expect(back).toMatch(/<option value="Installer: Update card" selected>Installer: Update ZyperOS<\/option>/);
   });
   it("says what helps for a game, a restart, a card and Wi-Fi", async () => {
     const form = await text(call("/board/new?kind=bug"));
@@ -203,5 +205,16 @@ describe("asking the reporter", () => {
     const all = (await env.DB.prepare("SELECT text FROM updates WHERE person_id = ? ORDER BY id").bind(reporter).all()).results;
     expect(all.length).toBe(2);
     expect(all[1].text).toBe(`Still waiting for your answer on #${id}: your logs.`);
+  });
+});
+
+describe("the logs of an R36S", () => {
+  it("with them, the first start's record is asked for, unless its board is known and no clone", async () => {
+    const [m] = await signedIn("Tarik C", { github: "tarikbc", maint: true }), add = "If your R36S is a clone, please also add zyperos-setup.txt";
+    const about = async (o, need = "logs") => { const id = await request({ kind: "bug", status: "accepted", ...o }); await call(`/board/${id}/ask`, { method: "POST", cookie: m, form: { need } }); return (await text(call(`/board/${id}`))).includes(add); };
+    for (const board of [null, "K36 · Panel 4", "R36S-V12 EE clone · Panel 1", "Panel 4"]) expect(await about({ handheld: "R36S", board }), String(board)).toBe(true);
+    for (const board of ["R36S-V21", "R36S-V12 · panel 4", "R36S-Y02"]) expect(await about({ handheld: "R36S", board }), board).toBe(false);
+    expect(await about({ handheld: "R36S" }, "board")).toBe(false);
+    expect(await about({ handheld: "GKD Pixel 2" })).toBe(false);
   });
 });

@@ -51,6 +51,32 @@ const dev_default dev_coreopts_pixel2[] = {
 	{ "coreopt.N64.parallel-n64-cpucore", "dynamic_recompiler" },
 	{ "coreopt.N64.parallel-n64-screensize", "320x240" },
 	{ "coreopt.N64.parallel-n64-pak1", "rumble" },
+	/* arqN64, the Nintendo 64's core on Vulkan (mk/build-arq-n64.sh): the set
+	 * its six games were measured with on a Pixel 2 (2026-12-27, one minute
+	 * from the start of each). Behind the clock at the end, beside
+	 * ParallelN64: Super Mario 64 0.2 s to 1.9, Mario Kart 64 0.5 to 2.7,
+	 * Majora's Mask 1.4 to 5.2, F-Zero X 2.7 to 4.1. With the core's own
+	 * defaults Super Mario 64 ran at 44% of its speed. A picture shown twice
+	 * is copied once, and the display lists and the sound have a CPU core of
+	 * their own (mk/patches/arq_n64-*.patch). Where Vulkan does not start,
+	 * the core draws with OpenGL ES. */
+	{ "coreopt.N64.arq_n64_renderer",       "vulkan" },
+	{ "coreopt.N64.arq_n64_accuracy",       "fle" },
+	{ "coreopt.N64.arq_n64_gl_shaders",     "fast" },
+	{ "coreopt.N64.arq_n64_gl_fb_effects",  "fast" },
+	{ "coreopt.N64.arq_n64_gl_coverage",    "disabled" },
+	{ "coreopt.N64.arq_n64_repeats",        "enabled" },
+	{ "coreopt.N64.arq_n64_rsp_thread",     "ahead" },
+	{ "coreopt.N64.arq_n64_sound_thread",   "enabled" },
+	/* The whole picture, as the other two cores give it: the core cuts a
+	 * thirtieth off each side. */
+	{ "coreopt.N64.arq_n64_crop_overscan",  "disabled" },
+	/* The Rumble Pak in, and the motor on: the core has a switch for each.
+	 * And no swap of the stick and the d-pad on START with the d-pad, which a
+	 * game's own buttons press. */
+	{ "coreopt.N64.arq_n64_pak1",           "rumble" },
+	{ "coreopt.N64.arq_n64_rumble",         "enabled" },
+	{ "coreopt.N64.arq_n64_swap_hotkeys",   "disabled" },
 	/* The PlayStation's DualShock (config/systems.cfg, controller|PS1) turns
 	 * analog on a button combo, L1+R1+SELECT by default, which a game's own
 	 * buttons can press. On L3+R3 it cannot be: the Pixel 2 has neither,
@@ -80,7 +106,16 @@ const dev_default dev_coreopts_pixel2[] = {
 	 * ppsspp_frontend_frameskip (auto, its default) on the PSP's
 	 * frameskip|PSP|late in config/systems.cfg, which marks only a frame
 	 * that really is late. */
-	{ "coreopt.PSP.ppsspp_backend",                       "opengl" },
+	/* And Vulkan, PanVK, in Diatom's images shared with its OpenGL ES (its
+	 * src/vkhw.c): the Mali-G31 held the PSP back on OpenGL ES. The same
+	 * scene for 60 s each, a late frame left undrawn as players get it:
+	 * Tekken 6's Practice at 55.2 drawn fps against 45.4 (0.97x and 0.96x
+	 * of its speed), GTA Vice City Stories' city at 0.98x against 0.90x
+	 * and 25.5 drawn fps against 19.3 (2026-12-21). The GPU is then about
+	 * 30% busy: what is left is the PSP's CPU, on one A35 core. Where the
+	 * system has no PanVK, the core offers no Vulkan and this falls back to
+	 * its auto, OpenGL ES. */
+	{ "coreopt.PSP.ppsspp_backend",                       "vulkan" },
 	{ "coreopt.PSP.ppsspp_cpu_core",                      "JIT" },
 	{ "coreopt.PSP.ppsspp_fast_memory",                   "enabled" },
 	{ "coreopt.PSP.ppsspp_internal_resolution",           "480x272" },

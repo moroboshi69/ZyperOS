@@ -34,6 +34,11 @@ Apple's hypervisor; the card's U-Boot and its system slots, for System
 Update, are `tools/qemu-run.sh start --uboot`, several times slower
 ([qemu.md](qemu.md), "How it boots").
 
+The images of 1.1.0 to 1.1.2 have a dark launcher in QEMU, and only a game
+shows ([qemu.md](qemu.md), "What it covers, and what still needs the
+device"). An image that plastron's `make qemu` builds now shows the launcher
+too.
+
 ## Using it
 
 - **Buttons.** Click and hold any of them: the d-pad (it rolls between
@@ -45,7 +50,7 @@ Update, are `tools/qemu-run.sh start --uboot`, several times slower
   the one key map of `src/device/keymap.h`, desk mode's too, by the keys'
   places on a US keyboard. The pointer over a button shows its key on a
   small keycap beside it, and holding Option shows every one.
-- **Power.** POWER is ZyperOS's power button. When the VM is off (after Power
+- **Power.** POWER is ZyperOS's power button. When the VM is off (after Turn
   Off, or Auto Off), POWER turns it on again.
 - **The panel** (View > Hardware Panel, ⌘I, or the sidebar button under the
   device): the battery level, the charging cable, the headphones; what the
@@ -67,6 +72,23 @@ on the cable, a filling bar while charging, a red flash every five seconds
 under 10% on the battery. The backlight dims the screen a little (enough to
 see a level change, not so much that a low setting hides the picture) and
 blacks it out when ZyperOS turns the panel off. Rumble shakes the device.
+
+<!-- if apps -->
+## An app from the SDK
+
+An app made with the app SDK (`sdk/`, [docs/apps.md](apps.md)) goes into
+the running Simulator with one command, from the app's folder:
+
+```sh
+zyper push --simulator
+```
+
+It packs the app, installs it on the Simulator's card as on a handheld,
+starts it in its box, and shows the app's log in the terminal until the
+app ends. It works the same with the window and with a VM started by
+`tools/qemu-run.sh start`, on a Mac and on Linux. The Simulator's image
+must be one whose system runs apps.
+<!-- end -->
 
 ## Driving it from a shell
 

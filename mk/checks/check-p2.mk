@@ -1,7 +1,10 @@
 CHECKS += check-p2
 #| the launcher's side of NES Player 2 (`src/p2.c`), on fakes for every process and protocol
-#| action: Player 2 offered on the NES's core (`fceumm`) alone, with its buttons (0x01FD) and two
-#| players, and only on a device that has it; the cable when a computer is on it, else the Wi-Fi
+#| action: Player 2 offered on the NES's core (`fceumm`), with its buttons (0x01FD), two players
+#| and its frames as they always were, and on the Super Nintendo's three (`snes9x2010`,
+#| `snes9x_beehive`, `snes9x`), with its buttons (0x0FFF) and frames with moves (p2d started with
+#| `--moves`), on every core of a shelf in `config/systems.cfg` that has one of them, on no other core,
+#| and only on a device that has it; the cable when a computer is on it, else the Wi-Fi
 #| network the handheld has joined, else the hotspot when an adapter is in; the page's address on
 #| each link; Diatom's PLAYER2 answer read by its
 #| pairs; on the hotspot `SETPLAYER2 on=1 buttons=0x01FD players=2`, the theme file and the
@@ -36,4 +39,10 @@ CHECKS += check-p2
 #| wins: `SETSAME on=0` before `SETPLAYER2 on=1`, Same Buttons refused with nothing sent while
 #| the phone is on, not back after its stop; off at the game's end; and what is said over the game
 #| as it goes on after the menu (the row's words at each change, Same Buttons over Off when the
-#| phone took it, the notice while the phone waits)
+#| phone took it, the notice while the phone waits); and the controller on the USB port as player
+#| 2: `SETUSB2` and its `USB2` answer by the same rules, taken with none plugged in too, Same
+#| Buttons and it taking port 1 from each other, `SETUSB2 on=0` before the phone's start, a
+#| controller pulled out and plugged in again said over the game once each and only while it is
+#| the choice, off at the game's end, and no RUN key while a pad's default is player 1; and "A friend can play" for Fetch alone, by
+#| its file's name and then its cartridge's, so no other game's start reads its file, and only on a
+#| core and a device where the Player 2 page offers a friend's phone

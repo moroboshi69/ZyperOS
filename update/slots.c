@@ -7,7 +7,8 @@
  * /bootstate.txt there: slot=, trial=, try=, fell=, a=, b= (the version in
  * each slot). U-Boot's boot.scr (plastron's board/zyperos/boot-slots.cmd)
  * reads it, counts trial starts, and goes back to the other slot after three;
- * it tells the kernel zyperos.slot= and zyperos.trial=.
+ * it tells the kernel zyperos.slot= and zyperos.trial=, and zyperos.once=1
+ * when the slot that starts from now on was not read this time.
  *
  * Tests point everything at files: ZYPEROS_UPDATE_CMDLINE (a file standing
  * for /proc/cmdline), ZYPEROS_UPDATE_BOOT (a folder standing for the mounted
@@ -15,6 +16,7 @@
  * standing for the root partitions). */
 #include <errno.h>
 #include <fcntl.h>
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -31,11 +33,12 @@
 #include "update.h"
 #include "../src/bootlock.h"
 #include "../src/bootmount.h"
+#include "../src/leftover.h"
 
 #define BOOT_MOUNT "/run/zyperos-boot"
 
 static char g_part[2][512], g_bootdev[512], g_bootdir[256], g_slot;
-static bool g_mounted, g_remounted, g_trial;
+static bool g_mounted, g_remounted, g_trial, g_once;
 /* The boot partition's writers' lock (src/bootlock.h), held from
  * up_boot_open to up_boot_close; -1 when not held */
 static int g_bootlock = -1;
@@ -46,6 +49,7 @@ static bool read_line_file(const char *path, char *out, size_t n)
 	size_t got;
 	if (!f) return false;
 	got = fread(out, 1, n - 1, f);
+	if (ferror(f)) { out[0] = 0; fclose(f); return false; }
 	fclose(f);
 	out[got] = 0;
 	return true;
@@ -89,7 +93,7 @@ static int system_part(const char *text, const char *key, int fallback)
 	return fallback;
 }
 
-bool up_slots_init(void)
+int up_slots_probe(void)
 {
 	char text[2048], card[480] = "/dev/mmcblk0", sys[1024] = "";
 	const char *cmd = getenv("ZYPEROS_UPDATE_CMDLINE"), *s;
@@ -98,13 +102,15 @@ bool up_slots_init(void)
 	int boot, root_a, root_b;
 
 	g_slot = 0;
-	g_trial = false;
-	if (!read_line_file(cmd ? cmd : "/proc/cmdline", text, sizeof text)) return false;
+	g_trial = g_once = false;
+	if (!read_line_file(cmd ? cmd : "/proc/cmdline", text, sizeof text) || !*text) return -1;
 	s = strstr(text, "zyperos.slot=");
-	if (!s || (s[13] != 'a' && s[13] != 'b')) return false;
+	if (!s) return 0;
+	if (s[13] != 'a' && s[13] != 'b') return -1;
 	g_slot = s[13];
 	s = strstr(text, "zyperos.trial=");
 	g_trial = s && s[14] == '1';
+	g_once = strstr(text, "zyperos.once=1") != NULL;
 
 	if (read_line_file("/etc/default/datapart", text, sizeof text)) {
 		/* The value after CARD=, on the first line or after a newline.
@@ -121,12 +127,12 @@ bool up_slots_init(void)
 	/* The card's device for the checks (tools/update-check.sh), as the
 	 * kernel's line and the system file have theirs */
 	if ((s = getenv("ZYPEROS_UPDATE_CARD"))) {
-		if (strlen(s) >= sizeof card) return false;
+		if (strlen(s) >= sizeof card) return -1;
 		snprintf(card, sizeof card, "%s", s);
 	}
 	/* Its partitions as the image says them (the boot partition, root A,
 	 * root B), or the Pixel 2's 1, 2 and 4 on an image from before */
-	read_line_file(sysfile ? sysfile : "/etc/zyperos/system", sys, sizeof sys);
+	if (!read_line_file(sysfile ? sysfile : "/etc/zyperos/system", sys, sizeof sys) && (sysfile || errno != ENOENT)) return -1;
 	boot = system_part(sys, "part-boot", 1);
 	root_a = system_part(sys, "part-root-a", 2);
 	root_b = system_part(sys, "part-root-b", 4);
@@ -134,16 +140,23 @@ bool up_slots_init(void)
 	 * no slots: its partition 4 is something else (the Brick's games, before
 	 * its own A/B), never a place for a new system */
 	if (system_part(sys, "part-root-a", 0) && !system_part(sys, "part-root-b", 0))
-		return false;
+		return 0;
 	if (!part_name(card, boot, g_bootdev, sizeof g_bootdev) ||
 	    !part_name(card, root_a, g_part[0], sizeof g_part[0]) ||
 	    !part_name(card, root_b, g_part[1], sizeof g_part[1]))
-		return false;
+		return -1;
 	if ((s = getenv("ZYPEROS_UPDATE_PART2"))) snprintf(g_part[0], sizeof g_part[0], "%s", s);
 	if ((s = getenv("ZYPEROS_UPDATE_PART4"))) snprintf(g_part[1], sizeof g_part[1], "%s", s);
-	/* A card from before the slots boots slot a and has no partition 4 */
-	return !stat(g_part[0], &sb) && !stat(g_part[1], &sb);
+	if (stat(g_part[0], &sb)) return -1;
+	if (!stat(g_part[1], &sb)) return 1;
+	/* An old, single-root card may boot A without a fourth partition.
+	 * A missing declared root, or any other lookup error, is inconclusive. */
+	if (errno == ENOENT && g_slot == 'a' && !system_part(sys, "part-root-b", 0) &&
+	    !getenv("ZYPEROS_UPDATE_PART4")) return 0;
+	return -1;
 }
+
+bool up_slots_init(void) { return up_slots_probe() == 1; }
 
 /* The running U-Boot unpacks an LZ4 kernel at speed: it says so in the
  * device tree it gives the kernel, /chosen/zyperos,fast-lz4 (the RK3326
@@ -163,6 +176,7 @@ bool up_boot_fast_lz4(void)
 
 char up_slot_running(void) { return g_slot; }
 bool up_slot_trial(void) { return g_trial; }
+bool up_slot_once(void) { return g_once; }
 char up_slot_other(void) { return g_slot == 'b' ? 'a' : 'b'; }
 const char *up_slot_part(char slot) { return g_part[slot == 'b' ? 1 : 0]; }
 
@@ -188,6 +202,20 @@ static bool boot_mounted_ro_at(char *out, size_t n)
 	return bootmount_find(text, g_bootdev, NULL, out, n, &ro) && ro;
 }
 #endif
+
+/* The menu cannot wait for a boot writer, or proceed without the lock.
+ * A download checks the pending marker under this same lock before it
+ * can make a trial bootable. Tests use a private boot folder. */
+const char *up_boot_try_open(char *err, size_t errn)
+{
+#ifdef __linux__
+	if (!getenv("ZYPEROS_UPDATE_BOOT") && (g_bootlock = bootlock_take(0)) < 0) {
+		snprintf(err, errn, "cannot lock the boot partition: %s", strerror(errno));
+		return NULL;
+	}
+#endif
+	return up_boot_open(err, errn);
+}
 
 const char *up_boot_open(char *err, size_t errn)
 {
@@ -282,26 +310,140 @@ bool up_bootstate_read(const char *dir, up_bootstate *b)
 	return true;
 }
 
-/* Written whole under another name, synced, and renamed over: a cut write
- * leaves the old file, which U-Boot reads as it was */
-bool up_bootstate_write(const char *dir, const up_bootstate *b)
+int up_clear_new(const char *dir, const char *left, const char *name)
+{
+	int fd, r, err;
+
+	if ((fd = open(dir, O_RDONLY | O_DIRECTORY)) < 0) return errno == ENOENT ? 0 : -1;
+	/* Not leftover_drop_at's test by size and time: U-Boot writes
+	 * bootstate.txt into its own blocks, which changes both */
+	r = leftover_shares_at(fd, left, name);
+	if (r > 0) r = leftover_keep_at(fd, left, fd, name);
+	else if (!r && unlinkat(fd, left, 0) && errno != ENOENT) r = -1;
+	err = errno;
+	close(fd);
+	errno = err;
+	return r;
+}
+
+int up_clear_new_spent(const char *dir, const char *left, const char *name)
+{
+	char p[PATH_MAX];
+	struct stat st;
+
+	snprintf(p, sizeof p, "%s/%s", dir, name);
+	if (lstat(p, &st) || !S_ISREG(st.st_mode) || st.st_size) return up_clear_new(dir, left, name);
+	snprintf(p, sizeof p, "%s/%s", dir, left);
+	return unlink(p) && errno != ENOENT ? -1 : 0;
+}
+
+int up_put_new(const char *dir, const char *left, const char *name)
+{
+	int fd = open(dir, O_RDONLY | O_DIRECTORY), r, err;
+
+	if (fd < 0) return SAFEMOVE_NOT;
+	r = leftover_apart_at(fd, name) < 0 ? SAFEMOVE_NOT : safemove_at(fd, left, fd, name);
+	err = errno;
+	close(fd);
+	errno = err;
+	return r;
+}
+
+/* Whether a kept name of bootstate.txt's (src/leftover.h) is, or may be, on
+ * bootstate.txt's own data. Its blocks are asked and not its size and time,
+ * as in up_clear_new. The kept names are looked at up to the first number not
+ * taken, where the last one went; one that cannot be looked at may be */
+static bool bootstate_has_twin(const char *dir)
+{
+	int fd = open(dir, O_RDONLY | O_DIRECTORY), i, r = 0;
+	char kept[NAME_MAX + 1];
+	struct stat st;
+
+	if (fd < 0) return false;
+	for (i = 1; !r && i <= LEFTOVER_KEPT_MAX; i++) {
+		if (!leftover_kept_name(kept, sizeof kept, "bootstate.txt", i)) break;
+		if (fstatat(fd, kept, &st, AT_SYMLINK_NOFOLLOW)) {
+			r = errno != ENOENT;
+			break;
+		}
+		r = leftover_shares_at(fd, kept, "bootstate.txt");
+	}
+	close(fd);
+	return r != 0;
+}
+
+/* bootstate.txt's lines; every field is shorter than what holds them */
+static size_t bootstate_text(char *out, size_t n, const up_bootstate *b)
+{
+	return (size_t)snprintf(out, n, "slot=%s\ntrial=%s\ntry=%s\nfell=%s\na=%s\nb=%s\n",
+	                        b->slot, b->trial, b->try_, b->fell, b->a, b->b);
+}
+
+/* Written whole under another name and renamed over in safemove.h's order: a
+ * cut write leaves the old file, which U-Boot reads as it was. Where a kept
+ * name is on the old file's data, a rename would give that data back under
+ * it: then it is written in place */
+int up_bootstate_write(const char *dir, const up_bootstate *b)
 {
 	char p[512], tmp[520], text[256];
-	int fd, n;
+	int fd, n, r, err;
 	bool ok;
 
-	n = snprintf(text, sizeof text, "slot=%s\ntrial=%s\ntry=%s\nfell=%s\na=%s\nb=%s\n",
-	             b->slot, b->trial, b->try_, b->fell, b->a, b->b);
+	n = (int)bootstate_text(text, sizeof text, b);
 	snprintf(p, sizeof p, "%s/bootstate.txt", dir);
 	snprintf(tmp, sizeof tmp, "%s/bootstate.new", dir);
+	/* One left by a cut may be bootstate.txt's own data: not written over */
+	if (up_clear_new(dir, "bootstate.new", "bootstate.txt")) return SAFEMOVE_NOT;
+	if (bootstate_has_twin(dir)) return up_bootstate_overwrite(dir, b);
 	fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC, 0644);
-	if (fd < 0) return false;
+	if (fd < 0) return SAFEMOVE_NOT;
 	ok = write(fd, text, (size_t)n) == n && fsync(fd) == 0;
 	ok = close(fd) == 0 && ok;
-	ok = ok && rename(tmp, p) == 0;
-	if (!ok) unlink(tmp);
+	r = ok ? safe_rename(tmp, p) : SAFEMOVE_NOT;
+	err = errno;
+	if (r == SAFEMOVE_NOT) unlink(tmp);
 	sync();
-	return ok;
+	errno = err;
+	return r;
+}
+
+/* Into bootstate.txt's own blocks, as U-Boot writes it at a start on trial:
+ * nothing is renamed or removed, so a name that shares its data keeps it. A
+ * shorter text is padded with NULs, where U-Boot and up_bootstate_read stop,
+ * so the file's size and blocks stay. A longer one gets its room first, as
+ * NULs behind the old text: the size is written after the bytes, and a cut
+ * between them would end the new text where the old one did. So a cut leaves
+ * the whole old text or the whole new one (it is less than a sector).
+ * SAFEMOVE_NOT where nothing was written,
+ * SAFEMOVE_UNSYNCED where that is not known */
+int up_bootstate_overwrite(const char *dir, const up_bootstate *b)
+{
+	static const char none[1024];
+	char p[512], text[1024] = "";
+	struct stat st;
+	size_t n, room;
+	int fd;
+	bool ok;
+
+	n = bootstate_text(text, sizeof text, b);
+	snprintf(p, sizeof p, "%s/bootstate.txt", dir);
+	if ((fd = open(p, O_WRONLY)) < 0) return SAFEMOVE_NOT;
+	if (fstat(fd, &st)) { close(fd); return SAFEMOVE_NOT; }
+	if ((size_t)st.st_size > n && (size_t)st.st_size <= sizeof text) n = (size_t)st.st_size;
+	if ((size_t)st.st_size < n) {
+		room = n - (size_t)st.st_size;
+		if (pwrite(fd, none, room, st.st_size) != (ssize_t)room || fsync(fd)) {
+			int err = errno;
+
+			close(fd);
+			errno = err;
+			return SAFEMOVE_NOT;
+		}
+	}
+	ok = write(fd, text, n) == (ssize_t)n && fsync(fd) == 0;
+	ok = close(fd) == 0 && ok;
+	sync();
+	return ok ? SAFEMOVE_DONE : SAFEMOVE_UNSYNCED;
 }
 
 const char *up_bootstate_version(const up_bootstate *b, char slot)

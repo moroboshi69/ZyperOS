@@ -1,0 +1,17 @@
+{
+ "You need": "필요한 것",
+ "A Mac or a Linux computer": "Mac이나 Linux 컴퓨터",
+ "A handheld": "게임기",
+ "Install the tools": "도구 설치하기",
+ "Check it": "검사하기",
+ "Terminal, on a Mac": "Mac의 터미널",
+ "Terminal, on Debian or Ubuntu": "Debian이나 Ubuntu의 터미널",
+ "Terminal": "터미널",
+ "<span>It prints</span>": "<span>출력 결과</span>",
+ "The arrow keys": "방향키",
+ "The d-pad": "십자 버튼",
+ "<kbd>X</kbd> and <kbd>Z</kbd>": "<kbd>X</kbd>와 <kbd>Z</kbd>",
+ "<kbd class=\"key round\">A</kbd> and <kbd class=\"key round\">B</kbd>": "<kbd class=\"key round\">A</kbd>와 <kbd class=\"key round\">B</kbd>",
+ "<kbd>S</kbd> and <kbd>A</kbd>": "<kbd>S</kbd>와 <kbd>A</kbd>",
+ "<kbd class=\"key round\">X</kbd> and <kbd class=\"key round\">Y</kbd>": "<kbd class=\"key round\">X</kbd>와 <kbd class=\"key round\">Y</kbd>"
+}

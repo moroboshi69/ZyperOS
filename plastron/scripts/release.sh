@@ -73,6 +73,13 @@ if ! cmp -s /tmp/third-party-$DEVICE.md "/src/buildroot/board/$BOARD/third-party
 	exit 1
 fi
 
+# And it is the one on the card, where the image carries ZyperOS's folder
+LICENSES=$OUTPUT/target/usr/share/zyperos/card/Licenses
+if [ -d "$LICENSES" ] && ! cmp -s "$LICENSES/plastron-packages.md" "/src/buildroot/board/$BOARD/third-party-packages.md"; then
+	echo "release: the image's Licenses/plastron-packages.md is not buildroot/board/$BOARD/third-party-packages.md (BR2_ROOTFS_POST_SCRIPT_ARGS): $(sed -n 1p "$LICENSES/plastron-packages.md")" >&2
+	exit 1
+fi
+
 # Checked, not trusted: the build has no key of its own to leave behind, but a
 # leftover in the output from a development build would ship to everyone
 if [ -e "$OUTPUT/target/root/.ssh" ]; then
@@ -81,6 +88,12 @@ if [ -e "$OUTPUT/target/root/.ssh" ]; then
 fi
 if [ -e "$OUTPUT/target/etc/init.d/S50dropbear" ]; then
 	echo "release: dropbear's start script is in the image" >&2
+	exit 1
+fi
+# Limit Test, the app a tester starts first, is on a test card alone
+# (ZyperOS's tools/limit-test-card.sh)
+if [ -e "$OUTPUT/target/usr/share/zyperos/card/Apps/limit-test" ] && ! sh /zyperos/tools/limit-test-card.sh --version "$VERSION"; then
+	echo "release: Limit Test is in the image of $VERSION" >&2
 	exit 1
 fi
 # And the programs the device's ZyperOS runs from the image are (its
@@ -105,6 +118,14 @@ if grep -q '^BR2_PACKAGE_BASH=y' "$OUTPUT/.config"; then
 		echo "release: a library, command or Python module the ports need is not in the image (board/zyperos/ports-libs.txt, ports-cmds.txt, ports-python.txt${BOARD_PORTS:+, $BOARD_PORTS})" >&2
 		exit 1
 	fi
+fi
+
+# And the graphics driver and OpenAL ask for no libstdc++.so.6, which a port
+# may bring in an old version, and the OpenGL ES library has the names ports
+# link (scripts/ports-own-cxx.py), in every image that has them
+if ! python3 -I /src/scripts/ports-own-cxx.py "$OUTPUT/target" "$OUTPUT/.config"; then
+	echo "release: ports that bring their own C++ library, or link GL_OES_mapbuffer, would not start on this image" >&2
+	exit 1
 fi
 
 # What the board builds outside Buildroot, which legal-info has no source
@@ -185,9 +206,9 @@ if [ -f /zyperos/tools/update-pack.py ] && [ -f "$CARDDIR/ZyperOS/zyperos-update
 	# U-Boot's own fallback
 	for f in $(flavor_get "$flavor" SYSTEM_BOOT); do cp "$OUTPUT/images/$f" "$SYS/boot/"; done
 	# And the LZ4 form of the ones its flavor's SYSTEM_BOOT_LZ4 names (the
-	# Pixel 2's kernel), in boot/lz4/ under the same name: System
-	# Update puts it in the slot in their place where U-Boot unpacks it at
-	# speed (ZyperOS's docs/updates.md, "The kernel's form"). A
+	# Pixel 2's, the R36S's and the G350's kernel), in boot/lz4/ under the same
+	# name: System Update puts it in the slot in their place where U-Boot
+	# unpacks it at speed (ZyperOS's docs/updates.md, "The kernel's form"). A
 	# zyperos-update from before skips boot/'s folders
 	for f in $(flavor_get "$flavor" SYSTEM_BOOT_LZ4); do
 		mkdir -p "$SYS/boot/lz4"

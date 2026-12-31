@@ -1,19 +1,21 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-3.0-only
-# make check-xferway: File Transfer's way in and heading put the address
-# first and the name under it or beside the PIN, over the USB cable as over
-# Wi-Fi (src/xfer_screen.c, xs_way_set and hare_head; DESIGN.md 11.35).
-# Over the cable the name went first until 2026-11-23, and Windows does not
-# resolve it there (Discord), while the address works on every computer.
+# make check-xferway: File Transfer's way in and heading (src/xfer_screen.c,
+# xs_way_set and hare_head; DESIGN.md 11.35): over the USB cable zyperos.local
+# first and the address under it or beside the PIN, over Wi-Fi the other way
+# round. The address is never missing over the cable: Windows does not always
+# resolve the name there (Discord, 2026-11-23), while the address works on
+# every computer.
 #
 # Read off the real launcher's shots (--hare-steps) through the lines it
-# says it drew ("fit: drawn: ...", the host build's I18N_PSEUDO): the
-# address is drawn before the name. The way in writes the cable's name with
+# says it drew ("fit: drawn: ...", the host build's I18N_PSEUDO): the one is
+# drawn right after the other, but for the single digits and marks a tabular
+# address is drawn in. The way in writes the cable's name with
 # http://, the heading bare, as Wi-Fi's. With no name the address is alone.
-# The cable's address and name are the handheld's own (src/cableid.h), desk
-# mode's from its test serial: a Pixel 2 at 10.42.99.45, pixel2-4f2a.local
-# (tools/cableid-check.c holds the scheme). Over Wi-Fi the name is
-# zyperos.local, never the own one (src/mdns.h).
+# The name is zyperos.local on both, never the handheld's own
+# (pixel2-4f2a.local, src/mdns.h). The cable's address is the handheld's own
+# (src/cableid.h), desk mode's from its test serial: a Pixel 2 at 10.42.99.45
+# (tools/cableid-check.c holds the scheme).
 # And no Flash Drive in the legend, B "Close" alone: on a port that is a host
 # by default File Transfer asks Web Portal or Flash Drive in the way in's
 # place once the computer has the link (src/usbport.h, usbport_xfer_ask;
@@ -22,7 +24,7 @@
 set -u
 CABLE=10.42.99.45
 OWN=pixel2-4f2a.local
-WIFI=zyperos.local
+NAME=zyperos.local
 
 BIN=build-native/zyperos
 D=build-native/xferway-card
@@ -44,28 +46,28 @@ drawn() {
 	ZYPEROS_ROOT="$D/root" ZYPEROS_CARD="$D" ZYPEROS_ROMS="$D/Roms" \
 	ZYPEROS_USERDATA="$D/userdata" ZYPEROS_SHARED="$D/shared" ZYPEROS_WEB="$D" \
 	ZYPEROS_FONT=design/fonts/menu.ttf "$BIN" --device pixel2 --shot "$D/shot.png" --hare-steps "$@" 2>&1 |
-		sed -n 's/^fit: drawn: //p'
+		sed -n 's/^fit: drawn: //p' | grep -v '^.$'
 }
 
 fails=0
-# want WAY STATE [noname] -- ADDRESS SECOND: ADDRESS is drawn, then SECOND
-# right after it (empty: nothing of the name drawn at all)
+# want WHAT FIRST SECOND WAY STATE [noname]: FIRST is drawn, then SECOND right
+# after it (empty: nothing of the name drawn at all)
 want() {
 	what=$1
-	addr=$2
+	first=$2
 	second=$3
 	shift 3
 	lines=$(drawn "$@")
-	a=$(printf '%s\n' "$lines" | grep -n -F -x "$addr" | head -n 1 | cut -d: -f1)
+	a=$(printf '%s\n' "$lines" | grep -n -F -x "$first" | head -n 1 | cut -d: -f1)
 	if [ -z "$a" ]; then
-		echo "  FAIL $what: \"$addr\" never drawn"
+		echo "  FAIL $what: \"$first\" never drawn"
 		fails=$((fails + 1))
 		return
 	fi
 	if [ -n "$second" ]; then
 		got=$(printf '%s\n' "$lines" | sed -n "$((a + 1))p")
 		if [ "$got" != "$second" ]; then
-			echo "  FAIL $what: after \"$addr\" came \"$got\", not \"$second\""
+			echo "  FAIL $what: after \"$first\" came \"$got\", not \"$second\""
 			fails=$((fails + 1))
 			return
 		fi
@@ -74,14 +76,8 @@ want() {
 		fails=$((fails + 1))
 		return
 	fi
-	if [ "$NAME" != "$OWN" ] && printf '%s\n' "$lines" | grep -q -F "$OWN"; then
-		echo "  FAIL $what: the own name drawn off the cable"
-		fails=$((fails + 1))
-		return
-	fi
-	n=$(printf '%s\n' "$lines" | grep -n -F "$NAME" | head -n 1 | cut -d: -f1)
-	if [ -n "$n" ] && [ "$n" -lt "$a" ]; then
-		echo "  FAIL $what: the name drawn before the address"
+	if printf '%s\n' "$lines" | grep -q -F "$OWN"; then
+		echo "  FAIL $what: the own name drawn"
 		fails=$((fails + 1))
 		return
 	fi
@@ -89,17 +85,43 @@ want() {
 }
 
 echo "the way in"
-NAME=$OWN
-want "USB: its own address, then http://$OWN" "$CABLE" "http://$OWN" usb browser
-want "USB, a browser with the page: the same" "$CABLE" "http://$OWN" usb pin
+want "USB: http://$NAME, then its own address" "http://$NAME" "$CABLE" usb browser
+want "USB, a browser with the page: the same" "http://$NAME" "$CABLE" usb pin
 want "USB with no name: the address alone" "$CABLE" "" usb browser noname
-NAME=$WIFI
-want "Wi-Fi: the address, then $WIFI, never the own name" "192.168.1.42" "$WIFI" wifi browser
+want "Wi-Fi: the address, then $NAME" "192.168.1.42" "$NAME" wifi browser
+want "Wi-Fi, a browser with the page: the same" "192.168.1.42" "$NAME" wifi pin
+want "Wi-Fi with no name: the address alone" "192.168.1.42" "" wifi browser noname
 echo "the heading, while a step stalls"
-NAME=$OWN
-want "USB: the address over the PIN and the own name" "$CABLE" "PIN 4071 · $OWN" usb noaddress
-NAME=$WIFI
-want "Wi-Fi: the same, with $WIFI" "192.168.1.42" "PIN 4071 · $WIFI" wifi noaddress
+want "USB: $NAME over the PIN and the address" "$NAME" "PIN 4071 · $CABLE" usb noaddress
+want "Wi-Fi: the address over the PIN and $NAME" "192.168.1.42" "PIN 4071 · $NAME" wifi noaddress
+
+# says WHAT YES NO WAY STATE: the line YES is drawn, and NO is not
+says() {
+	what=$1
+	yes=$2
+	no=$3
+	shift 3
+	lines=$(drawn "$@")
+	if ! printf '%s\n' "$lines" | grep -q -F -x "$yes"; then
+		echo "  FAIL $what: \"$yes\" never drawn"
+		fails=$((fails + 1))
+	elif printf '%s\n' "$lines" | grep -q -F "$no"; then
+		echo "  FAIL $what: \"$no\" drawn"
+		fails=$((fails + 1))
+	else
+		echo "  ok   $what"
+	fi
+}
+
+echo "what the page says"
+says "Wi-Fi just gone: no code to wait at" "Wi-Fi went away" "Waiting for your phone" wifi gone
+says "Wi-Fi gone: nothing to scan" "Connect to Wi-Fi first." "Scan the code" wifi unplugged
+says "Wi-Fi gone: no address of another network" "Wi-Fi went away" "100.124" wifi gone --hare-away 100.124.255.248
+says "a phone's cable just out" "Cable unplugged" "Waiting for your phone" phone gone
+says "a phone's cable out: no browser to go to" "Cable unplugged" "in the phone's browser" phone unplugged
+says "a phone's cable out: nothing to scan" "Cable unplugged" "Scan the code" phone unplugged
+says "a browser with the page: its PIN is waited for" "PIN · Waiting" "Waiting for your phone" wifi pin
+says "a phone's browser with the page: the same" "PIN · Waiting" "Waiting for your phone" phone pin
 
 # key WHAT 1|0 WAY STATE [options]: "Flash Drive" drawn (1) and before
 # "Close", or not drawn at all (0)
@@ -131,5 +153,5 @@ key "USB, a stalled step's hint: the same" 0 usb noaddress
 key "Wi-Fi: the same" 0 wifi browser
 
 rm -rf "$D"
-[ "$fails" = 0 ] && echo "ok: the address first and the name second, over the cable as over Wi-Fi; no Flash Drive key in the legend" && exit 0
+[ "$fails" = 0 ] && echo "ok: over the cable zyperos.local first and the address second, over Wi-Fi the address first; no Flash Drive key in the legend" && exit 0
 exit 1

@@ -30,18 +30,35 @@ CHECKS += check-portlibs
 #| without pgrep and pkill fail on those two, 1.1.1's without Python's _bz2 on it alone, naming the
 #| katanazero port, and 1.1.1-rc.11's without libwebp and libmodplug on those five, libwebpdemux.so.2
 #| and libmodplug.so.1 among them, and 1.1.1's without what Yatka's libraries load on those eight
-#| (the Brick's, with GLib and D-Bus, on the other four), and 1.1.2's without the six
+#| (the Brick's, with GLib and D-Bus, on the other four), and 1.1.2's without the eight
 #| `tools/portlibs-census.py` found PortMaster's own programs ask for (libSDL2_net, FreeCiv's
-#| libSDL2_gfx, the RPG Maker ports' libpixman, libcairo, Armagetron Advanced's libxml2.so.2 and
-#| libfontconfig) on those six, and 1.1.2-rc.1's without ICU (libicuuc, libicui18n and
+#| libSDL2_gfx, the RPG Maker ports' libpixman, libcairo, Armagetron Advanced's libxml2.so.2,
+#| libFLAC.so.8, libopusfile.so.0 and libfontconfig) on those eight, and without the two Doom Engines loads (Crispy Doom's
+#| libfluidsynth.so.3, GZDoom's libgomp.so.1) on those two, and a FluidSynth that loads libsndfile,
+#| of which that port carries an old one, and an SDL2_mixer that loads FluidSynth on it alone, and one without FFmpeg 4's five libraries on those five, and an MP4,
+#| a Diatom or an SDL2_mixer that loads them, which are for ports alone, on each, and 1.1.2-rc.1's without ICU (libicuuc, libicui18n and
 #| libicudata, for the .NET ports) on those three and with BusyBox's grep, which has neither --line-buffered nor -P,
 #| on grep alone, where GNU grep's is asked for, and 1.1.2's without stat and 7-Zip and with BusyBox's unzip,
 #| which the port stores' installers run, on those; and the 32-bit ARM libraries PortMaster's 32-bit ports load
 #| (`board/zyperos/ports-libs-armhf.txt`, plastron's lib32: SDL2, Mesa's OpenGL ES and GBM, OpenAL and the rest
 #| box86 and the armhf-only ports ask for), each option set in `configs/lib32_defconfig`, taken by the RK3326
-#| handhelds' flavors (`board/zyperos/ports-lib32.config`) and by no A133 or A523 one, and a root with the armhf
-#| loader without the 32-bit SDL2 in /usr/lib32 fails on it; and bash that loads the system's libreadline, which
+#| handhelds' flavors (`board/zyperos/ports-lib32.config`), and by the A133 and A523 ones, whose GPU drivers exist
+#| as 64-bit only, built without Mesa and with ZyperOS's gl32 for OpenGL ES (`configs/lib32gl_defconfig`,
+#| `board/zyperos/ports-lib32gl.config`; one of them without that fragment fails, and so does a package list
+#| whose 32-bit kernel headers are not that build's; such an image stops at 460 MiB
+#| of its 512 MiB slot, `board/zyperos/post-image-slots.sh`), and a root with the armhf
+#| loader without the 32-bit SDL2 in /usr/lib32 fails on it, as does one without any other name of the list, each
+#| alone (libcurl, GLib, mpg123, libudev and the C library's name lookup among them, which 1.1.2's list of 29 did
+#| not name), one with gl32's library and no `/usr/libexec/gl32-server`
+#| fails, and one with neither Mesa nor gl32 fails on libEGL.so.1; and bash that loads the system's libreadline, which
 #| a port's older one takes the place of (1.1.2), fails, and the one with its own inside passes;
 #| and an image with fontconfig and no font or no fonts.conf (UniCiv: "No fonts found") fails, where the
-#| ports' post-build links the menu's font into /usr/share/fonts; and on aarch64 that post-build tries the
-#| image's ash (`check-ashwait`) and stops when it fails (no image built)
+#| ports' post-build links the menu's font into /usr/share/fonts; and every library PortMaster's ports
+#| ask of the system at all (`board/zyperos/ports-asked.txt`, which `tools/portlibs-census.py --write`
+#| makes from PortMaster's own files before each release) with a word of what is done about it that is
+#| true of ports-libs.txt: one nobody has decided about fails and names its ports, and an image that
+#| lost one the system has for itself (SDL2_mixer) fails; and on aarch64 that post-build tries the
+#| image's ash (`check-ashwait`) and stops when it fails; and `scripts/ports-own-cxx.py`, which the release
+#| runs over every built image, over made-up ones: the graphics driver and OpenAL ask for no libstdc++.so.6 (a port
+#| that brings an old one had no OpenGL on 1.1.2) and offer none of its names, and OpenGL ES offers the three
+#| names of GL_OES_mapbuffer, with 1.1.2's image failing on each of those (no image built)

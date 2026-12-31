@@ -74,7 +74,7 @@ echo "$OPEN" | grep -q 'const bool  phone = way == 2 || (way < 0 && !plat_cable_
 	! echo "$OPEN" | grep -q 'plat_cable_link(' &&
 	ok "File Transfer from MENU and from Computer Connected (xfer_screen, way -1) is USB File Transfer while the cable is the way (xfer_cable_first), its link up or not yet" ||
 	bad "xs_open picks the cable by its link (plat_cable_link), not its way (xfer_cable_first): with a computer on a Brick's cable and usb0's carrier not up, File Transfer opens as Wi-Fi File Transfer, its page Wi-Fi's, with no box art"
-cfn src/main.c 'bool xfer_link_up(void)' | grep -q 'return xfer_cable_first() || (plat_phone_link(' &&
+cfn src/main.c 'bool xfer_link_up(void)' | grep -q 'return g_shot_phone_online || xfer_cable_first() || (plat_phone_link(' &&
 	ok "MENU's row says USB File Transfer by the same way (xfer_link_up)" ||
 	bad "MENU's row (xfer_link_up) names File Transfer by the cable's link, not its way (xfer_cable_first)"
 # The way both ask is plat_cable_way, as it is, on a port that is a device
@@ -376,7 +376,7 @@ int main(void)
 	CHECK(!cablenet_peer_known(), "an entry on wlan0 reads as the computer's on the cable");
 	put(CHECK_DIR "/proc/net/arp",
 	    "IP address       HW type     Flags       HW address            Mask     Device\n"
-	    "10.42.99.46    0x1         0x2         02:e5:65:03:35:02     *        usb0\n");
+	    "10.42.99.46    0x1         0x2         5c:5a:59:e5:65:03     *        usb0\n");
 	CHECK(cablenet_peer_known(), "a complete entry on usb0 does not read as the computer's address");
 	cablenet_nudge();                    /* the ARP request's datagram: Linux's alone */
 

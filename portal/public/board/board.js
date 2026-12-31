@@ -21,14 +21,52 @@
   const KEY = "zb-draft";
 
   const ZB = {
+    // Approval requires the navigation triggered by a click. Keep it out
+    // of the Control Room's asynchronous form handler.
+    inboxCard(form) {
+      if (/^\/board\/\d+\/app\/approve$/.test(form.getAttribute("action"))) return null;
+      return form.closest(".ibx, .zbrow, .fy");
+    },
     saveDraft(store, kind, fields) {
-      try { store.setItem(KEY, JSON.stringify({ kind, fields, at: Date.now() })); } catch {}
+      try { store.setItem(KEY, JSON.stringify({ kind, fields, at: Date.now() })); return true; } catch { return false; }
     },
     loadDraft(store, kind) {
       try {
         const d = JSON.parse(store.getItem(KEY) || "null");
         return d && d.kind === kind && Date.now() - d.at < 7 * 864e5 ? d.fields : null;
       } catch { return null; }
+    },
+    // One of the buttons over a text field (src/richtext.js): what takes the
+    // place of value's from..to, and what is selected after it. Pressed again
+    // it takes the marks away
+    mark(kind, value, a, b) {
+      const lines = kind === "list" || kind === "steps" || value.slice(a, b).includes("\n");
+      if (lines) { a = value.lastIndexOf("\n", a - 1) + 1; if (b > a && value[b - 1] === "\n") b--; const e = value.indexOf("\n", b); b = e < 0 ? value.length : e; }
+      else { while (a < b && /\s/.test(value[a])) a++; while (b > a && /\s/.test(value[b - 1])) b--; }
+      const sel = value.slice(a, b), said = sel.split("\n").filter(l => l.trim());
+      const put = (text, s = 0, e = text.length) => ({ from: a, to: b, text, start: a + s, end: a + e });
+      if (kind === "list" || kind === "steps") {
+        const at = kind === "list" ? /^( *)[-*] / : /^( *)\d{1,3}[.)] /, any = /^( *)(?:[-*]|\d{1,3}[.)]) /, off = said.length > 0 && said.every(l => at.test(l));
+        let n = 0;
+        const text = sel.split("\n").map(l => l.trim() || !said.length ? off ? l.replace(at, "$1") : `${/^ */.exec(l)[0]}${kind === "list" ? "-" : ++n + "."} ${l.replace(any, "$1").trimStart()}` : l).join("\n");
+        // A list right under a line of text is its own part with a line between
+        return said.length > 1 ? put(text) : put(text, text.length);
+      }
+      if (kind === "link") return /^https?:\/\/\S+$/i.test(sel) ? put(`[](${sel})`, 1, 1) : put(`[${sel.replace(/[[\]\n]/g, " ")}](https://)`, sel.length + 3, sel.length + 11);
+      if (kind === "code" && lines) return /^```\n[\s\S]*\n```$/.test(sel) ? put(sel.slice(4, -4)) : put("```\n" + sel + "\n```");
+      const m = kind === "bold" ? "**" : "`", n = m.length;
+      if (!lines && sel.length >= 2 * n && sel.startsWith(m) && sel.endsWith(m)) return put(sel.slice(n, -n));
+      if (!lines && value.slice(a - n, a) === m && value.slice(b, b + n) === m) { a -= n; b += n; return put(sel); }
+      if (!lines) return put(m + sel + m, n, n + sel.length);
+      const lead = /^( *(?:(?:[-*]|\d{1,3}[.)]) )?)(.*?)( *)$/, on = said.every(l => /^\*\*.+\*\*$/.test(lead.exec(l)[2]));
+      return put(sel.split("\n").map(l => { const [, x, w, z] = lead.exec(l); return !w ? l : x + (on ? w.slice(2, -2) : /^\*\*.+\*\*$/.test(w) ? w : `**${w}**`) + z; }).join("\n"));
+    },
+    // The form's address without the words a link brought: once the browser
+    // keeps them, a reload or a sign-in comes back to them as the person left them
+    formAddress(href) {
+      const u = new URL(href);
+      for (const k of ["title", "body"]) u.searchParams.delete(k);
+      return u.pathname + u.search;
     },
     clearDraft(store) { try { store.removeItem(KEY); } catch {} },
     // The height that shows all of a text box's words, or null when the box
@@ -163,16 +201,28 @@
     const kind = form.elements.kind.value;
     const sel = n => form.elements[n];
     const val = n => (sel(n) ? sel(n).value : "");
-    const fields = () => ({ title: val("title"), body: val("body"), handheld: val("handheld"), handheld_other: val("handheld_other"), board: val("board"), found_on: val("found_on") });
+    // Where a link filled the form in: hh, installer. A report from the handheld
+    // does not start with words that were meant for the Installer
+    const from = new URLSearchParams(val("hhq")).get("from") || "";
+    const fields = () => ({ title: val("title"), body: val("body"), handheld: val("handheld"), handheld_other: val("handheld_other"), board: val("board"), found_on: val("found_on"), installed: val("installed"), from });
     const kept = ZB.loadDraft(store, kind);
-    if (kept && !sel("title").value && !sel("body").value) {
+    if (kept && !(from === "hh" && kept.from === "installer") && !sel("title").value && !sel("body").value) {
       sel("title").value = kept.title || ""; sel("body").value = kept.body || "";
       if (sel("handheld_other")) sel("handheld_other").value = kept.handheld_other || "";
-      for (const n of ["handheld", "found_on", "board"]) if (sel(n) && kept[n] && [...sel(n).options].some(o => o.value === kept[n])) sel(n).value = kept[n];
+      for (const n of ["handheld", "found_on", "board", "installed"]) if (sel(n) && kept[n] && [...sel(n).options].some(o => o.value === kept[n])) sel(n).value = kept[n];
     }
-    form.addEventListener("input", () => ZB.saveDraft(store, kind, fields()));
-    form.addEventListener("change", () => ZB.saveDraft(store, kind, fields()));
-    form.addEventListener("submit", () => { ZB.saveDraft(store, kind, fields()); if (flags) flags.setItem("zb-sent", "1"); });
+    const keep = () => {
+      if (!ZB.saveDraft(store, kind, fields())) return;
+      const to = ZB.formAddress(location.href);
+      if (to !== location.pathname + location.search) history.replaceState(history.state, "", to);
+    };
+    form.addEventListener("input", keep);
+    form.addEventListener("change", keep);
+    // Signing in first, or another language, with nothing typed yet: a link's words are kept too
+    const keepWords = () => { if (sel("title").value || sel("body").value) keep(); };
+    document.addEventListener("click", e => { if (e.target.closest && e.target.closest('a[href^="/board/signin"]')) keepWords(); });
+    document.addEventListener("submit", e => { if (e.target.getAttribute("action") === "/board/lang") keepWords(); });
+    form.addEventListener("submit", () => { keep(); if (flags) flags.setItem("zb-sent", "1"); });
 
     // the title's count, n/120
     const count = form.querySelector("[data-count]");
@@ -181,7 +231,8 @@
     const box = form.querySelector("[data-similar]");
     let t = 0, last = "";
     const look = async () => {
-      const q = form.elements.title.value.trim();
+      // (without the word the Installer starts its titles with)
+      const q = form.elements.title.value.replace(/^\s*Installer:/i, "").trim();
       if (q === last) return;
       last = q;
       if (q.length < 4) { box.innerHTML = ""; return; }
@@ -193,6 +244,43 @@
     form.elements.title.addEventListener("input", () => { clearTimeout(t); t = setTimeout(look, 250); });
     look();
   }
+
+  // The buttons over a text field, and Preview: the same file draws it as draws
+  // the page, asked for at the first press
+  document.querySelectorAll("[data-fmt]").forEach(bar => {
+    const x = document.getElementById(bar.dataset.fmt), shown = document.getElementById(bar.dataset.fmt + "-shown"), look = bar.querySelector("[data-preview]");
+    if (!x || !shown) return;
+    bar.hidden = false;
+    const press = kind => {
+      const m = ZB.mark(kind, x.value, x.selectionStart, x.selectionEnd);
+      x.focus(); x.setSelectionRange(m.from, m.to);
+      // As if typed, so Undo takes it back
+      let typed = false;
+      try { typed = m.text ? document.execCommand("insertText", false, m.text) : document.execCommand("delete"); } catch {}
+      if (!typed) { x.setRangeText(m.text, m.from, m.to); x.dispatchEvent(new Event("input", { bubbles: true })); }
+      x.setSelectionRange(m.start, m.end);
+    };
+    const show = async on => {
+      if (on) {
+        let r;
+        try { r = await import(bar.dataset.draw); } catch { return; }
+        if (x.value.trim()) shown.innerHTML = r.draw(x.value.trim());
+        else { const p = document.createElement("p"); p.className = "none"; p.textContent = T("Nothing to show yet."); shown.replaceChildren(p); }
+        shown.style.minHeight = x.offsetHeight + "px";
+      }
+      x.hidden = on; shown.hidden = !on;
+      look.setAttribute("aria-pressed", String(on));
+      bar.querySelectorAll("[data-mark]").forEach(b => { b.disabled = on; });
+    };
+    bar.addEventListener("click", e => {
+      const b = e.target.closest("button");
+      if (b === look) show(x.hidden === false);
+      else if (b) press(b.dataset.mark);
+    });
+    x.addEventListener("keydown", e => {
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "b") { e.preventDefault(); press("bold"); }
+    });
+  });
 
   // Votes without a reload; the form still works on its own
   document.addEventListener("submit", async e => {
@@ -259,31 +347,30 @@
     } catch { f.submit(); }
   });
 
-  // To review, the drafts page and the Control Room's For you act in the
-  // background: each card (or draft, or ZyperBot's step) shows its own
+  // The drafts page and the Control Room's rows act in the background: each
+  // row (or card, or draft, or step of ZyperBot's) shows its own
   // result, and several can run at once. The forms still work on their own;
   // index.js answers these as JSON
-  const IBX = ".ibx, .zbrow, .fy";
   document.addEventListener("submit", async e => {
     const f = e.target, sub = e.submitter;
     const drafts = f.matches(".drafts");
     const row = f.closest(".fy");
     const cards = drafts ? String(sub && sub.value || "").replace(/^\w+:/, "").split(",").map(id => document.getElementById("draft" + id)).filter(Boolean)
-      : [f.closest(IBX)].filter(Boolean);
+      : [ZB.inboxCard(f)].filter(Boolean);
     if (!cards.length) return;
     e.preventDefault();
     if (cards.some(c => c.classList.contains("busy"))) return;
     const body = new FormData(f);
     if (sub && sub.name) body.append(sub.name, sub.value);
     for (const c of cards) { c.classList.add("busy"); c.setAttribute("aria-busy", "true"); c.querySelectorAll(":scope > .ibres").forEach(x => x.remove()); }
-    let code = null, ok = false;
+    let code = null, ok = false, to = "";
     try {
       // Not f.action: the drafts' buttons are named "action", and a form's
       // control hides the form's own property of that name
       const r = await fetch(f.getAttribute("action"), { method: "POST", body, headers: { "x-zb-async": "1" } });
       const j = r.ok && /json/.test(r.headers.get("content-type") || "") ? await r.json() : null;
       if (j && /^\/board\/signin/.test(j.to || "")) { location.href = j.to; return; }
-      code = j && j.ok; ok = !!j && !/^not-/.test(code || "");
+      code = j && j.ok; ok = !!j && !/^not-/.test(code || ""); to = (ok && j.to) || "";
     } catch {}
     // In For you a draft says which it was: approved or dropped
     const ran = row && drafts ? (/^drop:/.test(sub && sub.value || "") ? T("Dropped.") : T("Approved. It ran.")) : SAY[code];
@@ -291,14 +378,18 @@
     // from the Board again, with the row among the answered ones or gone. So
     // does one whose answer was refused, with what it asks now
     const own = row && /\/(decisions|pulls)\//.test(f.getAttribute("action"));
-    if (row && (own ? code : ok && ![...row.querySelectorAll(".draft:not(.did)")].some(x => !cards.includes(x)))) {
+    // A draft that was answered leaves its row while another draft on it waits
+    if (row && (own ? code : ok && !(drafts && [...row.querySelectorAll(".draft:not(.did)")].some(x => !cards.includes(x))))) {
       row.classList.add("busy");
       if (ok) tell(ran || T("Done."));
       document.dispatchEvent(new CustomEvent("zb-reread", { detail: { row: row.id, open: !ok, warn: ok ? "" : SAY[code] || T("It did not go through. Try again.") } }));
       return;
     }
+    for (const c of cards) { c.classList.remove("busy"); c.removeAttribute("aria-busy"); }
+    // The answer is a row of For you (Review it now): the lane comes again with it, open
+    const opens = !row && (to.match(/^\/board\/control-room\?row=([\w-]+)$/) || [])[1];
+    if (opens) { document.dispatchEvent(new CustomEvent("zb-reread", { detail: { row: "fy-" + opens, open: true, look: true } })); return; }
     for (const c of cards) {
-      c.classList.remove("busy"); c.removeAttribute("aria-busy");
       const res = document.createElement("p");
       res.className = ok ? "ibres" : "ibres warn"; res.setAttribute("role", "status");
       res.textContent = ok ? ran || T("Done.") : SAY[code] || T("It did not go through. Try again.");
@@ -597,16 +688,23 @@
   // hold-short and gone in fade-out, while Zyper in the header hops
   const SAY = {
     voted: T("Voted. You follow it now."), unvoted: T("Vote taken back."), followed: T("Following. You hear when it moves."), unfollowed: T("Not following now."),
-    commented: T("Comment posted."), claimed: T("It's yours. Put the PR line in your PR."), asked: T("Asked. A maintainer OKs it once the design is agreed."),
+    commented: T("Comment posted."), "commented-follows": `${T("Comment posted.")} ${T("Following. You hear when it moves.")}`, claimed: T("It's yours. Put the PR line in your PR."), asked: T("Asked. A maintainer OKs it once the design is agreed."),
     approved: T("Approved. The work can start."), joined: T("You joined the work."), interested: T("Saved to Picked. Others see you are interested."), uninterested: T("Unmarked."), still: T("Thanks. The 14 days start again."), letgo: T("It's open for others again."),
-    ended: T("The claim ended."), declined: T("Not yet: the design comes first."), edited: T("Saved."), saved: T("Saved."), "not-version": T("Not a version. Type it as 1.1.3."), "commented-no-logs": T("Commented. A log file did not save. Add it again under Logs."), "commented-no-pics": T("Commented. Its pictures or video did not save: that is a day's uploads."), "not-done": T("It could not run now. The draft still waits; see why on it."), accepted: T("Accepted. It's on the board."), linked: T("Linked. The item shows the pull request now."), noitem: T("No item with that number on the board."), dismissed: T("Set aside."),
+    ended: T("The claim ended."), declined: T("Not yet: the design comes first."), "turned-down": T("Declined. They hear it."), edited: T("Saved."), saved: T("Saved."), "not-version": T("Not a version. Type it as 1.1.3."), "commented-no-logs": T("Commented. A log file did not save. Add it again under Logs."), "commented-no-pics": T("Commented. Its pictures or video did not save: that is a day's uploads."), "not-done": T("It could not run now. The draft still waits; see why on it."), accepted: T("Accepted. It's on the board."), linked: T("Linked. The item shows the pull request now."), "linked-already": T("It was linked already."), "not-item": T("No item with that number on the board."), dismissed: T("Set aside."),
     closed: T("Closed. The reporter sees why."), merged: T("Merged. Votes and followers moved."), hidden: T("Hidden."), "hidden-comment": T("Comment hidden."),
-    blocked: T("Hidden and blocked."), picture: T("Picture added."), video: T("Video added."), logs: T("Logs added. Thank you."), "asked-reporter": T("Asked. You hear when they answer."), "review-again": T("ZyperBot reviews it again in the next 15 minutes."), undone: T("Undone. It is back in To review."), "not-undone": T("Not undone: it changed since ZyperBot's step."), "taken-down": T("Taken down. You can open it again for 30 days."), "close-asked": T("Asked. A maintainer decides."), reopened: T("Open again."), kept: T("Kept open."),
+    blocked: T("Hidden and blocked."), picture: T("Picture added."), video: T("Video added."), logs: T("Logs added. Thank you."), "logs-hidden": T("Logs added. The passwords and account names in them were hidden first."), "commented-hidden": T("Commented. The passwords and account names in your file were hidden first."), "log-removed": T("The file is gone for good."), "asked-reporter": T("Asked. You hear when they answer."), "review-again": T("ZyperBot reviews it again in the next 15 minutes."), "step-undone": T("Undone. It is as it was before ZyperBot's step."), "not-step-undone": T("Not undone: it changed since ZyperBot's step."), "taken-down": T("Taken down. You can open it again for 30 days."), "close-asked": T("Asked. A maintainer decides."), reopened: T("Open again."), kept: T("Kept open."),
     works: T("Thanks for testing it."), broken: T("Sent to the developers."), sent: T("Sent."), name: T("Name saved."), "not-name": T("That name is the Board's own. Pick another."),
     "machine-name": T("Give the machine a name."), "machine-max": T("That is the most machines for one person. Remove one first."), "machine-removed": T("Removed. Its token stopped."),
+    "app-approved": T("Approved. The catalog publishes it."), "app-refused": T("Refused. Its maker sees why."), "app-stopped": T("Stopped. The new list goes out now."), "app-left": T("Taken out of the store."), "app-undone": T("Undone."),
+    "not-app": T("Not done: the app is not at that step now."), "not-reason": T("Give a reason in one line, 120 characters at most."), "not-build": T("Give the build to stop: a whole number."),
+    "not-app-same": T("It changed since you looked. Look again."),
+    "not-catalog": T("Not done: GitHub did not answer, or did not take the change. Try again."), "not-checks": T("Not approved: its checks are not green for this commit now, or its pull request changed."),
+    "not-busy": T("Another step on this app is running, or it is being merged. Try again."),
+    "not-older": T("That build is older than the one in the store, which would keep running. Tick the box to stop only older builds."), "not-lower": T("It is stopped at a higher build already. Only Undo lowers a stop."),
+    "app-stopped-older": T("Stopped up to that build. The build in the store keeps running."), "not-merged": T("GitHub did not merge its pull request"),
     "urgent-why": T("Say why, in 1 to 300 characters."), "messages-on": T("Messages on."), "messages-off": T("Messages off."),
     answered: T("Sent."), undone: T("Taken back."), "not-same": T("It changed since you read it. Read it again."), "not-open": T("It is not open any more."), "not-undone": T("Its session took the answer already."),
-    "not-here": T("Answer it in its session."), "not-held": T("Hold the button until it is full."), "not-long": T("The text is too long."), "not-empty": T("Write the reply first."), "not-thoughts": T("Write your thoughts first."), "not-many": T("At most 10 messages."), held: T("Out of your lists until something new comes."), "not-waiting": T("It does not wait for you now."), copied: T("Copied."),
+    "not-here": T("Answer it in its session."), "not-held": T("Hold the button until it is full."), "not-long": T("The text is too long."), "not-empty": T("Write the reply first."), "not-thoughts": T("Write your thoughts first."), "not-many": T("At most 10 messages."), held: T("Out of your lists until something new comes."), "not-waiting": T("It does not wait for you now."), "not-only-mine": T("No other maintainer who was here in the last day is on Everything, so you cannot switch."), copied: T("Copied."), "by-hand": T("Taken out of the alarm."),
   };
   // The bar's places on a phone: the one you are in is in view, and the line
   // fades on each side that has more
@@ -640,6 +738,11 @@
   const ok = (document.cookie.match(/(?:^|; )zb_ok=([\w-]+)/) || [])[1];
   if (ok) { document.cookie = "zb_ok=; Path=/board; Max-Age=0; Secure; SameSite=Lax"; say(ok); }
   ZB.say = say;
+  // A large log of yours is searched for sign-ins after it is kept, a file at a time (src/media.js, searchLogs)
+  const search = document.querySelector("[data-search]");
+  if (search) (async () => {
+    try { while ((await (await fetch(search.dataset.search, { method: "POST" })).json()).more); } catch { /* the first who opens it has it searched */ }
+  })();
 
   // Copy buttons (the line a developer puts in a PR)
   document.addEventListener("click", async e => {
@@ -709,25 +812,34 @@
     }
   }
 
-  // The comment box: each chosen picture as a thumbnail you can take off,
-  // the video made smaller first. The file input itself holds what is kept,
-  // so the form sends it; a second choice adds to the first.
-  const pics = document.getElementById("cpics");
-  const thumbs = document.querySelector("[data-thumbs]"), pcount = document.querySelector("[data-pcount]");
-  if (pics && thumbs && pcount && typeof DataTransfer === "function") {
-    const form = pics.form, cancelBtn = form.querySelector("[data-vcancel]"), fnote = form.querySelector("[data-fnote]");
+  // The files of a comment or a new post: each chosen picture as a thumbnail
+  // you can take off, a log by its name, the video made smaller first. The file
+  // input itself holds what is kept; a second choice adds to the first.
+  // names: a picture and a video by their names too, one to a row.
+  function picker(pics, oneVideo, names) {
+    const form = pics && pics.form, thumbs = form && form.querySelector("[data-thumbs]"), pcount = form && form.querySelector("[data-pcount]");
+    if (!thumbs || !pcount || typeof DataTransfer !== "function") return;
+    const cancelBtn = form.querySelector("[data-vcancel]"), fnote = form.querySelector("[data-fnote]");
     const kb = n => n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1048576).toFixed(1)} MB`;
     let urls = [], kept = [], note = "", busy = false;
     const set = list => { kept = list; const dt = new DataTransfer(); list.forEach(f => dt.items.add(f)); pics.files = dt.files; draw(); };
+    // Each thumbnail is made of nodes, so a file's name is only ever text
+    const part = (tag, cls, ...kids) => { const n = document.createElement(tag); if (cls) n.className = cls; n.append(...kids); return n; };
+    const off = (i, label) => { const b = part("button", "x", "\u00d7"); b.type = "button"; b.dataset.drop = i; b.setAttribute("aria-label", label); return b; };
+    // A thumbnail, with its file's name and size beside it on a new post
+    const shown = (cls, f, el, x) => names ? part("span", "logf", part("span", cls, el), part("span", "", `${f.name} · ${kb(f.size)}`), x) : part("span", cls, el, x);
     const draw = () => {
       urls.forEach(u => u && URL.revokeObjectURL(u));
       urls = kept.map(f => ZB.isLogFile(f) ? "" : URL.createObjectURL(f));
       thumbs.hidden = !kept.length;
-      thumbs.innerHTML = kept.map((f, i) => ZB.isLogFile(f)
-        ? `<span class="logf"><span>${esc(f.name)} · ${kb(f.size)}</span><button type="button" class="x" aria-label="${esc(T("Take {file} off", { file: f.name }))}" data-drop="${i}">×</button></span>`
-        : ZB.isVideoFile(f)
-        ? `<span class="thumb vid"><video src="${urls[i]}" muted preload="metadata" aria-label="${esc(T("Your video"))}"></video><button type="button" class="x" aria-label="${esc(T("Take the video off"))}" data-drop="${i}">×</button></span>`
-        : `<span class="thumb"><img src="${urls[i]}" alt="${esc(T("Picture {n}", { n: i + 1 }))}"><button type="button" class="x" aria-label="${esc(T("Take picture {n} off", { n: i + 1 }))}" data-drop="${i}">×</button></span>`).join("");
+      thumbs.replaceChildren(...kept.map((f, i) => {
+        if (ZB.isLogFile(f)) return part("span", "logf", part("span", "", `${f.name} · ${kb(f.size)}`), off(i, T("Take {file} off", { file: f.name })));
+        if (!ZB.isVideoFile(f)) return shown("thumb", f, Object.assign(new Image(), { src: urls[i], alt: T("Picture {n}", { n: i + 1 }) }), off(i, T("Take picture {n} off", { n: i + 1 })));
+        const vid = document.createElement("video");
+        vid.muted = true; vid.preload = "metadata"; vid.src = urls[i];
+        vid.setAttribute("aria-label", T("Your video"));
+        return shown("thumb vid", f, vid, off(i, T("Take the video off")));
+      }));
       const v = kept.filter(ZB.isVideoFile).length, l = kept.filter(ZB.isLogFile).length;
       pcount.textContent = [ZB.picCount(kept.length - v - l, v, l), note].filter(Boolean).join(". ");
     };
@@ -735,9 +847,9 @@
       const all = [...pics.files], bad = all.find(ZB.whyNot), chosen = all.filter(f => !ZB.whyNot(f));
       if (fnote) { fnote.hidden = !bad; fnote.textContent = bad ? T("{file}: {why}", { file: bad.name, why: ZB.whyNot(bad) }) : ""; }
       const vids = chosen.filter(ZB.isVideoFile), shots = chosen.filter(f => !ZB.isVideoFile(f));
-      // One video a comment, and one being made smaller at a time
+      // One video, and one being made smaller at a time
       const hasVideo = busy || kept.some(ZB.isVideoFile);
-      note = vids.length && (hasVideo || vids.length > 1) ? T("A comment can have 1 video.") : "";
+      note = vids.length && (hasVideo || vids.length > 1) ? oneVideo : "";
       set(ZB.keepPics([...kept, ...shots], -1));
       if (busy) { pcount.textContent = T("Making the video smaller…"); return; }
       if (!vids.length || hasVideo || !cancelBtn) return;
@@ -748,6 +860,86 @@
       set(ZB.keepPics(r.file ? [...kept, r.file] : kept, -1));
     });
     thumbs.addEventListener("click", e => { const b = e.target.closest("[data-drop]"); if (b) { note = ""; if (fnote) fnote.hidden = true; set(ZB.keepPics(kept, Number(b.dataset.drop))); } });
+  }
+  picker(document.getElementById("cpics"), T("A comment can have 1 video."));
+
+  // A new post with files: the post goes first, then each file to the item it
+  // made, as the item's own page sends it. Until all is there this page stays,
+  // with the files: a refusal, "Is it one of these?" and a lost sign-in are
+  // answered here. What the item did not take is said by name.
+  const filesBox = document.querySelector("form[data-draft] [data-files]"), npics = document.getElementById("npics");
+  if (filesBox && typeof DataTransfer === "function") {
+    const post = filesBox.closest("form"), main = post.closest("main"), line = post.querySelector("[data-sending]"), err = document.createElement("p");
+    filesBox.hidden = false;
+    post.querySelector("[data-nofiles]").hidden = true;
+    picker(npics, T("A request can have 1 video."), true);
+    err.className = "err"; err.setAttribute("role", "alert");
+    const el = (tag, cls, ...kids) => { const n = document.createElement(tag); if (cls) n.className = cls; n.append(...kids); return n; };
+    const parse = async r => new DOMParser().parseFromString(await r.text(), "text/html");
+    const send = async (data, near) => {
+      const buttons = [...main.querySelectorAll("button")].filter(b => !b.disabled), files = [...npics.files];
+      const wait = near === post ? line : el("p", "hint");
+      const stop = (...why) => { wait.hidden = true; err.replaceChildren(...why); near.after(err); if (near === post) line.before(err); err.scrollIntoView({ block: "center" }); };
+      if (near !== post) near.after(wait);
+      wait.hidden = false; wait.textContent = T("Sending…");
+      err.remove();
+      buttons.forEach(b => { b.disabled = true; });
+      try {
+        const r = await fetch("/board/new", { method: "POST", body: data, headers: { "x-zb-async": "1" } });
+        if (!(r.headers.get("content-type") || "").includes("json")) {
+          const doc = await parse(r), said = doc.querySelector("p.err") || doc.querySelector("main .sub") || doc.querySelector("main h1");
+          if (doc.querySelector(".simc")) return similar(doc);
+          return stop(said ? said.textContent : T("That did not arrive. Try again."));
+        }
+        // Where it would go: the post, the one it joined with its own number, or the sign-in
+        const { to } = await r.json(), at = new URL(to, location.href);
+        const id = at.searchParams.get("joined") || (at.pathname.match(/^\/board\/(\d+)$/) || [])[1];
+        if (!id) {
+          const a = el("a", "", T("Sign in"));
+          a.href = "/board/signin"; a.target = "_blank"; a.rel = "noopener";
+          return stop(T("You are signed out. Sign in in another tab, then press Send again here."), " ", a);
+        }
+        const bad = [];
+        let hid = false;
+        for (const [i, f] of files.entries()) {
+          wait.textContent = T("Sending file {i} of {total}…", { i: i + 1, total: files.length });
+          const one = new FormData();
+          one.append("file", f);
+          let why = "";
+          try {
+            const a = await fetch(`/board/${id}/${ZB.isLogFile(f) ? "logs" : "media"}`, { method: "POST", body: one, headers: { "x-zb-async": "1" } });
+            // Kept: the answer has the step's word; with none, as when the sign-in ended, it is not there
+            if ((a.headers.get("content-type") || "").includes("json")) {
+              const { ok } = await a.json();
+              hid = hid || ok === "logs-hidden";
+              if (!ok) why = T("That did not arrive. Try again.");
+            }
+            else { const h = (await parse(a)).querySelector("main h1"); why = h ? h.textContent : T("That did not arrive. Try again."); }
+          } catch { why = T("That did not arrive. Try again."); }
+          if (why) bad.push([f.name, why]);
+        }
+        // The item's page says that a log's passwords were hidden, as after its own form
+        if (hid) document.cookie = "zb_ok=logs-hidden; Path=/board; Max-Age=600; Secure; SameSite=Lax";
+        if (!bad.length) { location.href = to; return; }
+        const go = el("a", "btn pri", T("Open your post"));
+        go.href = to;
+        main.replaceChildren(el("h1", "", T("Your post is sent")), el("p", "sub", T("These files were not added. You can add them on its page.")),
+          el("ul", "notadded", ...bad.map(([name, why]) => el("li", "", el("b", "", name), " ", why))), el("p", "", go));
+        scrollTo(0, 0);
+      } catch { stop(T("That did not arrive. Try again.")); }
+      finally { buttons.forEach(b => { b.disabled = false; }); }
+    };
+    // "Is it one of these?" in this page's place, its answers sent from here
+    const similar = doc => {
+      const was = [...main.childNodes];
+      line.hidden = true;
+      main.replaceChildren(...doc.querySelector("main").childNodes);
+      main.querySelectorAll('form[action="/board/new"]').forEach(f => f.addEventListener("submit", e => { e.preventDefault(); send(new FormData(f), f); }));
+      const back = main.querySelector("a.back");
+      if (back) back.addEventListener("click", e => { e.preventDefault(); main.replaceChildren(...was); scrollTo(0, 0); });
+      scrollTo(0, 0);
+    };
+    post.addEventListener("submit", e => { if (npics && npics.files.length) { e.preventDefault(); send(new FormData(post), post); } });
   }
 
   // The Control Room (src/pages/control-room.js): a station opens beside the
@@ -808,7 +1000,7 @@
       const stale = () => { const s = cr.querySelector(".crsrc .stale"); if (s) s.hidden = false; };
       try {
         // Not location.href: a ?row= in it would open that row's fold each time
-        const r = await fetch(location.pathname + (told ? "?kept" : ""), { credentials: "same-origin", headers: { accept: "text/html" } });
+        const r = await fetch(location.pathname + (told ? "?kept" : ""), { credentials: "same-origin", headers: { accept: "text/html", "x-zb-live": "1" } });
         const next = r.ok && new DOMParser().parseFromString(await r.text(), "text/html").getElementById("cr");
         // An answer can start while the page is read
         if (!next || [...cr.querySelectorAll(told ? ".busy" : "form:focus-within, .busy")].some(x => !told || !x.closest(`#${CSS.escape(told.row)}`))) return next ? undefined : stale();
@@ -816,9 +1008,9 @@
         const waiting = told ? [...cr.querySelectorAll(".fy:not(.did)")].map(x => x.id) : [], at = told ? waiting.indexOf(told.row) : 0, nextRows = [...waiting.slice(at + 1), ...waiting.slice(0, Math.max(0, at)).reverse()];
         const open = current(), had = document.activeElement && cr.contains(document.activeElement) ? document.activeElement.closest("[data-st], [data-close], .xpg, .fy > summary") : null;
         // For you keeps its open row, a draft's words that were edited and not
-        // sent, the answer picked in place of the suggested one, and a reply's
-        // messages as they were left
-        const row = told ? told.open && told.row : (cr.querySelector(".fy[open]") || {}).id, folds = [...cr.querySelectorAll(".fold[open]")].map(x => x.id), words = [...cr.querySelectorAll(".fy textarea")].filter(x => x.name !== "message" && x.value !== x.defaultValue).map(x => [x.id, x.value, x.closest(".fy").id])
+        // sent (or an item's number, or a reason to close), the answer picked in
+        // place of the suggested one, and a reply's messages as they were left
+        const row = told ? told.open && told.row : (cr.querySelector(".fy[open]") || {}).id, folds = [...cr.querySelectorAll(".fold[open], .closepick[open]")].map(x => x.id), words = [...cr.querySelectorAll(".fy :is(textarea, input:not([type]))")].filter(x => x.name !== "message" && x.value !== x.defaultValue).map(x => [x.id, x.value, x.closest(".fy").id])
           .concat([...cr.querySelectorAll(".msgs")].filter(g => JSON.stringify(valuesOf(g)) !== g.asked).map(g => [g.id, valuesOf(g), g.closest(".fy").id])), picked = [...cr.querySelectorAll(".opt :checked")].map(x => x.id);
         const hadRow = told ? told.row : had && had.matches("summary") ? had.parentNode.id : "";
         ZB.keepScroll(content, () => {
@@ -846,11 +1038,13 @@
         }
         if (told && told.warn) {
           const x = document.getElementById(told.row), p = document.createElement("p");
-          if (x) { p.className = "ibres warn"; p.setAttribute("role", "status"); p.textContent = told.warn; x.append(p); const f = x.closest(".fold"); if (f) f.open = true; }
+          if (x) { p.className = "ibres warn"; p.setAttribute("role", "status"); p.textContent = told.warn; x.append(p); }
         }
+        if (told && told.open) { const x = document.getElementById(told.row), f = x && x.closest(".fold"); if (f) f.open = true; }
         const waits = x => x && !x.classList.contains("did") && !folded(x), target = told && [told.row, ...nextRows].map(id => document.getElementById(id)).find(waits);
         const again = told && !told.warn ? (target || cr.querySelector("#fy-answered") || cr).querySelector(":scope > summary") : hadRow ? cr.querySelector(`#${CSS.escape(hadRow)} > summary`) : had && (had.matches(".xpg") ? content() : had.hasAttribute("data-close") ? open && sheetOf(open).querySelector("[data-close]") : cardOf(had.dataset.st));
-        if (again) again.focus({ preventScroll: true });
+        // One that was asked for from further down the page is brought into view
+        if (again) again.focus({ preventScroll: !(told && told.look) });
       } catch { stale(); }
       finally {
         const x = told && document.getElementById(told.row);

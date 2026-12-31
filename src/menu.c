@@ -6,8 +6,6 @@
 
 const char MENU_TICK[] = "";
 const char MENU_KEY_X[] = "";
-const char MENU_KEY_Y_ON[] = "";
-const char MENU_KEY_Y_OFF[] = "";
 
 bool menu_keys_is(const char *label)
 {
@@ -21,7 +19,13 @@ const char *menu_keys_names(const char *label)
 
 bool menu_glyph_is(const char *value)
 {
-	return value && value[0] == MENU_GLYPH_MARK[0] && value[1] == MENU_GLYPH_MARK[1] && value[2] >= 'A';
+	return value && value[0] == MENU_GLYPH_MARK[0] &&
+	       (value[1] == MENU_GLYPH_MARK[1] || value[1] == MENU_GLYPH_META_MARK[1]) && value[2] >= '@';
+}
+
+bool menu_glyph_is_meta(const char *value)
+{
+	return menu_glyph_is(value) && value[1] == MENU_GLYPH_META_MARK[1];
 }
 
 int menu_glyph_of(const char *value)
@@ -39,6 +43,36 @@ void menu_glyph_value(int glyph, const char *words, char *out, size_t n)
 	snprintf(out, n, "%s%c%s", MENU_GLYPH_MARK, 'A' + glyph, words ? words : "");
 }
 
+void menu_glyph_meta_value(int glyph, const char *words, char *out, size_t n)
+{
+	snprintf(out, n, "%s%c%s", MENU_GLYPH_META_MARK, 'A' + glyph, words ? words : "");
+}
+
+void menu_meta_value(const char *words, char *out, size_t n)
+{
+	menu_glyph_meta_value(-1, words, out, n);
+}
+
+bool menu_art_is(const char *label)
+{
+	return label && label[0] == MENU_ART_MARK[0] && label[1] == MENU_ART_MARK[1] && label[2] >= 'A';
+}
+
+int menu_art_of(const char *label)
+{
+	return menu_art_is(label) ? label[2] - 'A' : -1;
+}
+
+const char *menu_art_words(const char *label)
+{
+	return menu_art_is(label) ? label + 3 : label;
+}
+
+void menu_art_label(int art, const char *words, char *out, size_t n)
+{
+	snprintf(out, n, "%s%c%s", MENU_ART_MARK, 'A' + art, words ? words : "");
+}
+
 int menu_step_sel(const menu_row *rows, int n, int sel, int dir)
 {
 	int k;
@@ -49,6 +83,41 @@ int menu_step_sel(const menu_row *rows, int n, int sel, int dir)
 	for (k = sel + dir; k >= 0 && k < n; k += dir)
 		if (rows[k].live) return k;
 	return sel;
+}
+
+int menu_sel_held(const unsigned char *ids, int n, int sel, int held)
+{
+	int k;
+
+	if (!ids || held < 0) return sel;
+	for (k = 0; k < n; k++)
+		if (ids[k] == held) return k;
+	return sel;
+}
+
+void menu_ids_keep(unsigned char *ids, int n, const unsigned char *was, int nwas,
+                   bool (*same)(const void *ctx, int i, int j), const void *ctx)
+{
+	bool used[256] = { true };
+	int i, j, next = 1;
+
+	/* The old list's ids too, gone rows and all: a new row under a gone
+	 * one's id would take the cursor that was on it */
+	for (j = 0; j < nwas; j++) used[was[j]] = true;
+	for (i = 0; i < n; i++) {
+		ids[i] = 0;
+		for (j = 0; j < nwas && !ids[i]; j++) {
+			int k;
+
+			if (!was[j] || !same(ctx, i, j)) continue;
+			for (k = 0; k < i && ids[k] != was[j]; k++) ;
+			if (k == i) ids[i] = was[j];
+		}
+		if (ids[i]) continue;
+		while (next < 255 && used[next]) next++;
+		used[next] = true;
+		ids[i] = (unsigned char)next;
+	}
 }
 
 int menu_step_round(const menu_row *rows, int n, int sel, int dir)

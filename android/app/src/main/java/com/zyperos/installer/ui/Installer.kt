@@ -94,7 +94,10 @@ interface Actions {
     fun device(id: String) {}
     fun card(key: String) {}
     fun action(a: Action) {}
+    fun dark() {}
     fun board(id: String) {}
+    fun stockCard() {}
+    fun stockFile() {}
     fun panel(id: String) {}
     fun motor() {}
     fun release() {}
@@ -550,11 +553,16 @@ private fun ActionStep(s: UiState, pages: Pages, z: ZyColors, act: Actions) {
     val blocked = pages.updateBlocked(s, r)
     Panel(z) {
         Choice(
-            z, stringResource(R.string.zy_update_card), blocked?.let { words(it) } ?: stringResource(R.string.zy_update_what),
-            glyph = Glyphs.UPDATE, on = s.action == Action.UPDATE, enabled = blocked == null,
+            z, stringResource(R.string.zy_update_zyperos), blocked?.let { words(it) } ?: stringResource(R.string.zy_update_what),
+            glyph = Glyphs.UPDATE, on = s.action == Action.UPDATE && !s.dark, enabled = blocked == null,
         ) { act.action(Action.UPDATE) }
+        // An R36S's card only: Update card that also writes both start lines
+        if (pages.darkOffered(s, r)) Choice(
+            z, stringResource(R.string.zy_fix_dark), stringResource(R.string.zy_fix_dark_what),
+            glyph = Glyphs.DARK, on = s.action == Action.UPDATE && s.dark,
+        ) { act.dark() }
         Choice(
-            z, stringResource(R.string.zy_erase_install), stringResource(R.string.zy_erase_what),
+            z, stringResource(R.string.zy_install_zyperos), stringResource(R.string.zy_erase_what),
             glyph = Glyphs.ERASE, on = s.action == Action.FRESH, erases = true,
         ) { act.action(Action.FRESH) }
     }
@@ -570,6 +578,7 @@ private fun BoardStep(s: UiState, pages: Pages, z: ZyColors, act: Actions) {
     Head(stringResource(R.string.zy_board_title, pages.deviceName(s.device)), stringResource(R.string.zy_board_sub), z)
     val r = pages.data.r36s
     val picked = pages.boardFor(s)
+    StockCard(s, pages, z, act)
     for ((group, boards) in pages.boards(s).groupBy { it.group }) {
         Column(Modifier.padding(bottom = 14.dp)) {
             GroupHead(
@@ -613,6 +622,34 @@ private fun BoardStep(s: UiState, pages: Pages, z: ZyColors, act: Actions) {
         }
     }
     Hint(stringResource(R.string.zy_board_hint_black), z)
+}
+
+/**
+ * The board from the card the R36S came with, for a player who can't see its name: read when asked,
+ * and its rows shown over the list: the only one picked, several for the player to pick
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun StockCard(s: UiState, pages: Pages, z: ZyColors, act: Actions) {
+    val picked = pages.boardFor(s)
+    val boards = pages.stockBoards(s)
+    Column(Modifier.padding(bottom = 14.dp)) {
+        Text(
+            stringResource(R.string.zy_stock_head), color = z.textDim, fontFamily = Lexend, fontSize = Design.TYPE_META.sp,
+            modifier = Modifier.padding(start = 2.dp),
+        )
+        // The links' own room at their left taken back, so their words line up with the heading
+        FlowRow(Modifier.offset(x = (-8).dp)) {
+            Link(z, stringResource(R.string.zy_stock_read), enabled = !s.stockReading) { act.stockCard() }
+            Link(z, stringResource(R.string.zy_stock_pick), enabled = !s.stockReading) { act.stockFile() }
+        }
+        pages.stockNote(s)?.let { Hint(words(it), z, modifier = Modifier.padding(bottom = if (boards.isEmpty()) 0.dp else 8.dp)) }
+        if (boards.isNotEmpty()) {
+            Panel(z) {
+                for (b in boards) Choice(z, b.name, on = picked?.id == b.id) { act.board(b.id) }
+            }
+        }
+    }
 }
 
 /** A handheld's screen panels, the card's own default first: each one's name and what its handheld's docs say tells it */
@@ -788,7 +825,8 @@ private fun ReviewStep(s: UiState, pages: Pages, z: ZyColors, act: Actions) {
             + (plan.keepBoard?.let { " · " + pages.boardLabel(it) } ?: "")
             + (plan.panel?.let { " · " + it.name } ?: "")
             + (if (plan.motor) " · " + stringResource(R.string.zy_review_motor_added) else "")))
-        add(Triple(Step.ACTION, R.string.zy_track_action, stringResource(if (fresh) R.string.zy_erase_install else R.string.zy_update_card)))
+        add(Triple(Step.ACTION, R.string.zy_track_action, stringResource(
+            if (fresh) R.string.zy_install_zyperos else if (plan.dark) R.string.zy_fix_dark else R.string.zy_update_zyperos)))
         add(Triple(Step.SOURCE, R.string.zy_track_source, zyperos))
         add(Triple(Step.EXTRAS, R.string.zy_track_extras, stringResource(R.string.zy_none_extras)))
         if (pages.applies(s, Step.SYSTEMS)) {
@@ -887,6 +925,7 @@ private fun Bottom(s: UiState, pages: Pages, z: ZyColors, act: Actions) {
                     when {
                         !review -> R.string.zy_next
                         s.action == Action.FRESH -> R.string.zy_erase_install
+                        s.dark && pages.plan(s)?.dark == true -> R.string.zy_fix_dark
                         else -> R.string.zy_update_card
                     }
                 ),
@@ -1045,13 +1084,22 @@ private fun Bar(z: ZyColors, part: Float?) {
 
 // ---- how it ended ----------------------------------------------------------------------------
 
-/** The finished screen's words: its title, its head line (in warning's color when it failed), what to do now */
-data class FinishedView(val ok: Boolean, val title: Words, val head: Words, val bad: Boolean, val what: Words)
+/**
+ * The finished screen's words: its title, its head line (in warning's color when it failed), what to
+ * do now, and a small line with where it failed, for a report of it, in English whatever the language
+ */
+data class FinishedView(
+    val ok: Boolean, val title: Words, val head: Words, val bad: Boolean, val what: Words, val technical: String? = null,
+)
 
 fun finishedOf(f: Finished): FinishedView {
     val plan = f.plan
     val fresh = plan?.action == Action.FRESH
     return when {
+        // Fix a dark screen: one line, the card back in and POWER
+        f.ok && plan?.dark == true -> FinishedView(
+            true, Res(R.string.zy_finished_update), Res(R.string.zy_finished_held), false, Res(R.string.zy_finished_dark),
+        )
         f.ok && plan != null -> {
             val parts = mutableListOf<Words>(
                 Res(if (fresh) R.string.zy_finished_fresh_what else R.string.zy_finished_update_what, plan.deviceName)
@@ -1071,7 +1119,7 @@ fun finishedOf(f: Finished): FinishedView {
         )
         else -> FinishedView(
             false, Res(R.string.zy_failed), f.message ?: Res(R.string.zy_failed_unknown), true,
-            Res(if (f.wrote) R.string.zy_failed_wrote else R.string.zy_failed_nothing),
+            Res(if (f.wrote) R.string.zy_failed_wrote else R.string.zy_failed_nothing), f.technical,
         )
     }
 }
@@ -1122,6 +1170,10 @@ fun FinishedPage(z: ZyColors, v: FinishedView, act: Actions) {
         )
         Text(
             words(v.what), color = z.textDim, fontFamily = Lexend, fontSize = Design.TYPE_META.sp, textAlign = TextAlign.Center,
+            modifier = Modifier.widthIn(max = 480.dp).padding(bottom = if (v.technical == null) 26.dp else 10.dp),
+        )
+        if (v.technical != null) Text(
+            v.technical, color = z.textDim, fontFamily = Lexend, fontSize = Design.TYPE_META.sp, textAlign = TextAlign.Center,
             modifier = Modifier.widthIn(max = 480.dp).padding(bottom = 26.dp),
         )
         PageButton(z, stringResource(if (v.ok) R.string.zy_done else R.string.zy_back), go = true) { act.finished(v.ok) }

@@ -9,8 +9,9 @@ CHECKS += check-cardslot
 #| or checked first; a pull while mounted detaches it, during a check stops it; Eject done, refused
 #| while busy, or kept for a check's end; Flash Drive's hold and release (a dirty card checked at the
 #| release); an unreadable card still lent; a failed mount said; every write counted; each check read only
-#| (-n), a damaged card (a folder's cluster free in the bitmap) read; the asked repair: refused while a file
-#| is open or with no filesystem, unmounted first, then fsck -p/-a, a read-only check of what is left, the
+#| (-n), an exFAT card's mark cleared (one bit, no fsck) where its check ended with 0 and names nothing, kept and the repair offered where it names a fault, a damaged card (a folder's cluster free in the bitmap) read; the asked repair: refused while a file
+#| is open or with no filesystem, unmounted first, then fsck -p/-a, on FAT until it finds nothing more (at most 5 rounds and
+#| none begun after 2 minutes, one on a clean card), a read-only check of what is left, the
 #| mount again and both statuses said, Eject refused meanwhile, stopped when the card is pulled; a
 #| mount the kernel refuses with EIO (a stock card a Mac indexed): failed with its filesystem said,
 #| repaired from there with nothing to unmount, refused again after it with both statuses, mended,

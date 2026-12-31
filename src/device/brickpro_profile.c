@@ -17,6 +17,7 @@
  * in the same body. */
 #include "profile.h"
 #include "pwron_chips.h"
+#include "try_rec.h"
 #include "brick_input.h"
 #include "brickpro_buttons.h"
 #include "brickpro_gpio.h"
@@ -43,6 +44,8 @@ static const dev_light_zone brickpro_zones_lit[] = {
 /* The A133's sensors, as the Brick's tree names their zones (its tree
  * includes the Brick's) */
 static const char *const brickpro_zones[] = { "cpu_thermal_zone", "gpu_thermal_zone", NULL };
+/* The zone with the slow-down trip (src/device/profile.h, DEV_THROTTLE_A133P) */
+static const char *const brickpro_throttle_zones[] = { "cpu_thermal_zone", NULL };
 
 const device_profile device_profile_brickpro = {
 	.id = "brickpro",
@@ -85,10 +88,13 @@ const device_profile device_profile_brickpro = {
 	.n_buttons = (int)(sizeof brickpro_buttons / sizeof brickpro_buttons[0]),
 	.model = &td_model_brickpro,
 	.bluetooth = true,
+	/* Neither tile switches yet: not seen on one */
+	.tile_switches = { .wifi = false, .bluetooth = false },
 	.gpu_shaders = true,
 	.gpu_frames = true,
 	.coreopts = dev_coreopts_brick,
 	.speaker_mono = false,
+	.speaker_quiet = SPEAKER_QUIET_NOT_PROVEN,
 	/* The side switch, gpio243 (PH19) as on the Brick (TrimUI's start
 	 * script reads the same pin, its FN switch): Mute, as on the Brick */
 	.fn_switch = true,
@@ -109,6 +115,8 @@ const device_profile device_profile_brickpro = {
 	.link_wifi = true,
 	.link_cable = true,
 	.usb_shared_port = false,
+	/* A pad plugged in gets power and is read (src/outpad.h) */
+	.usb_port = { .pads = true },
 	/* One card slot, the Brick's: a microSD on its bottom edge (TrimUI's
 	 * views). TrimUI's TG4040 tree (its 1.1.1 firmware) turns on sdc0 alone
 	 * as an SD card, with its card-detect pin; sdc1 is the Wi-Fi's SDIO
@@ -125,9 +133,12 @@ const device_profile device_profile_brickpro = {
 	.wifi = DEV_WIFI_BUILTIN,
 	.pwron = &PWRON_AXP717,
 	.thermal_zones = brickpro_zones,
+	.throttle = DEV_THROTTLE_A133P(63, brickpro_throttle_zones, 2),
 	/* The Brick's 3.40 V: the same AXP2202 and a 4.2 V cell; nothing
 	 * measured on a Brick Pro */
 	.batt_empty_mv = 3400,
+	.lid = DEV_LID_NONE,    /* no lid */
+	.lid_off_s = 0,
 	/* Its GPIO lines: its own tree's keys, the sticks' 5 V and backlight
 	 * pin, and the Brick's on the same pins (brickpro_gpio.h) */
 	.gpio = BRICKPRO_GPIO,
@@ -135,4 +146,5 @@ const device_profile device_profile_brickpro = {
 	/* The port's 5 V: the Brick's AXP2202 DRIVEVBUS, from the Brick's tree
 	 * its own includes */
 	.usb_5v = "axp2202-drivevbus",
+	.rec_systems = try_rec,
 };

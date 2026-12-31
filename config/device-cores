@@ -1,0 +1,14 @@
+# The cores only some handhelds carry, one a line: the core as config/systems.cfg
+# names it, then those handhelds (config/device/<name>.mk).
+#
+#   core|handheld,handheld
+#
+# A core here is left out of every other handheld's card, also when vendor/ has
+# it, and a card for one of its own handhelds is not built without it
+# (mk/vendor-cores.sh, mk/payload.sh; tools/vendor-cores-check.sh). The launcher
+# offers a shelf only the cores its card has. A core that is not here goes on
+# every card.
+#
+# arqN64 is there for its Vulkan (mk/build-arq-n64.sh), and is measured on the
+# Pixel 2 alone.
+arq_n64|pixel2

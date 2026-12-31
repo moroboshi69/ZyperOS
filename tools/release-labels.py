@@ -4,11 +4,13 @@
     python3 tools/release-labels.py VERSION < NAMES     each file's label, a tab between
     python3 tools/release-labels.py VERSION --apply TAG [--repo OWNER/NAME]
                                                      label the release's files (gh api)
-    python3 tools/release-labels.py VERSION --which-file   the table over the notes
+    python3 tools/release-labels.py VERSION --which-file [ID...]   the table over the notes,
+                                                     of a release with these card images only
 
 GitHub shows an asset's label in place of its file name; the name stays, and
 every ZyperOS Installer, the site's download page and the Board's card count
-find the files by it. Each ZyperOS Installer says it is where to start. Each
+find the files by it. Each ZyperOS Installer says it is where to start, and a
+pre-release's (a release candidate's, a kit's) that it is a test build. Each
 card image (ZyperOS-v<version>-<id>.img.xz) says the handhelds it is for and,
 when one of them needs ZyperOS Installer (closed files, a board or a panel to
 pick: mk/site_devices.py's image_writers, from the Installer's own table,
@@ -31,14 +33,21 @@ INSTALLERS = {"Windows.exe": "Windows", "macOS.zip": "macOS", "amd64.deb": "Debi
               "x86_64.rpm": "Fedora", "Android.apk": "Android phones"}
 
 
+def test_build(version):
+    """Whether a version is a pre-release's (a release candidate, 1.1.3-rc.1, or a kit, 1.0.6-kit.2): its own
+    Installers are test builds, and it has no .rpm, whose version can't hold the hyphen (release.yml)"""
+    return "-" in version
+
+
 def labels(version, names, data):
     """{file name: label} for the release's files that get one"""
     writers = site_devices.image_writers(data)
+    test = ", test build" if test_build(version) else ""
     out = {}
     for name in names:
         for end, system in INSTALLERS.items():
             if name == f"ZyperOS-Installer-{version}-{end}":
-                out[name] = f"ZyperOS Installer for {system} (start here)"
+                out[name] = f"ZyperOS Installer for {system}{test} (start here)"
         prefix = f"ZyperOS-v{version}-"
         if name.startswith(prefix) and name.endswith(".img.xz"):
             image = name[len(prefix):-len(".img.xz")]
@@ -51,15 +60,18 @@ def labels(version, names, data):
     return out
 
 
-def which_file(version, data):
+def which_file(version, data, ids=()):
     """The table at the top of the release's page (tools/release.sh puts it
     over the notes): which file to download, for a computer, a phone, and the
-    handhelds any disk image writer writes"""
-    plain = [(i, w) for i, w in site_devices.image_writers(data).items() if not w["installer"]]
+    handhelds any disk image writer writes. ids: the card images the release
+    has, when not all of them (a kit, a candidate for some handhelds)"""
+    plain = [(i, w) for i, w in site_devices.image_writers(data).items()
+             if not w["installer"] and (not ids or i in ids)]
     who = " or a ".join(n for _, w in plain for n in w["names"])
     files = " or ".join(f"`ZyperOS-v{version}-{i}.img.xz`" for i, _ in plain)
+    linux = "or `-amd64.deb`" if test_build(version) else "`-amd64.deb` or `-x86_64.rpm`"
     rows = [f"| A computer | **ZyperOS Installer**: `ZyperOS-Installer-{version}-Windows.exe`, "
-            f"`-macOS.zip`, `-amd64.deb` or `-x86_64.rpm` |",
+            f"`-macOS.zip`{'' if test_build(version) else ','} {linux} |",
             f"| An Android phone and a USB card reader | `ZyperOS-Installer-{version}-Android.apk` |"]
     if plain:
         rows.append(f"| A {who} and your own disk image writer | {files} |")
@@ -91,8 +103,8 @@ def apply(version, tag, repo, data):
 
 def main():
     data = json.loads((ROOT / "android/app/src/main/assets/installer-data.json").read_text(encoding="utf-8"))
-    if len(sys.argv) == 3 and sys.argv[2] == "--which-file":
-        print(which_file(sys.argv[1], data), end="")
+    if len(sys.argv) >= 3 and sys.argv[2] == "--which-file":
+        print(which_file(sys.argv[1], data, sys.argv[3:]), end="")
         return 0
     if len(sys.argv) >= 4 and sys.argv[2] == "--apply":
         repo = sys.argv[5] if len(sys.argv) >= 6 and sys.argv[4] == "--repo" else "tarikbc/ZyperOS"

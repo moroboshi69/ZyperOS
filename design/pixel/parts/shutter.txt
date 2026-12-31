@@ -1,0 +1,13 @@
+# The shop's shutter, all of it: it runs in the window of store/open,
+# from the awning's edge down, its lit foot last
+gggggggggggggg
+dddddddddddddd
+gggggggggggggg
+dddddddddddddd
+gggggggggggggg
+dddddddddddddd
+gggggggggggggg
+dddddddddddddd
+gggggggggggggg
+dddddddddddddd
+wwwwwwwwwwwwww

@@ -1111,6 +1111,9 @@ static int one(const struct lights_cfg *c, struct lights_state *s, long now)
 	return lights_one(c, s, now, &w);
 }
 
+/* What the gauge leaves on it as it stops, told nothing of the dark */
+#define ONE_REST(c) lights_one_rest(&(c), &(struct lights_state){ 0 })
+
 static struct lights_cfg one_cfg(const char *text)
 {
 	struct lights_cfg c = cfg(text);
@@ -1234,7 +1237,7 @@ static void one_light_red(void)
 	      "one=red: red at rest; none, another colour or a minus: green, as before");
 	CHECK(c.bar && c.low && c.done && c.cheer && !one_cfg("off -done -cheer one=red").bar,
 	      "the word changes no part");
-	CHECK(lights_one_rest(&c) == L_RED && lights_one_rest(&g) == 0,
+	CHECK(ONE_REST(c) == L_RED && ONE_REST(g) == 0,
 	      "what the gauge leaves as it stops: the colour at rest");
 
 	s = battery(60, 0, 0);
@@ -1271,6 +1274,127 @@ static void one_light_red(void)
 	}
 }
 
+/* One light dark at rest ("one=off", LED Lights' Color on Off, on a board
+ * whose light can go dark): dark with nothing to say, and every part, every
+ * moment, in the colours it has with no word at all */
+static void one_light_off(void)
+{
+	static const char *const lines[] = { NULL, "preview bar", "preview low", "preview done",
+	                                     "preview cheer", "done", "cheer", "move 5000000 0", "move 0 500000" };
+	struct lights_cfg c = one_cfg("auto one=off"), g = one_cfg("auto");
+	struct lights_state s, t;
+	int w, red, low;
+
+	CHECK(c.one_off && !c.one_red && !g.one_off && !one_cfg("auto one=red").one_off && !one_cfg("auto -one=off").one_off,
+	      "one=off: dark at rest; red, a minus or no word: not");
+	CHECK(!one_cfg("auto one=off one=red").one_off && !one_cfg("auto one=red one=off").one_red, "the last word is the one");
+	CHECK(c.bar && c.low && c.done && c.cheer, "the word changes no part");
+	CHECK(ONE_REST(c) == L_DARK, "what the gauge leaves as it stops: dark");
+
+	s = battery(60, 0, 0);
+	CHECK(one(&c, &s, 0) == L_DARK, "off the cable with battery: dark");
+	lights_one(&c, &s, 0, &w);
+	CHECK(w == IDLE_MS, "and nothing to wake for (%d)", w);
+	s = battery(40, 1, 0);
+	CHECK(one(&c, &s, 0) == L_RED && one(&c, &s, 999) == L_RED, "charging: red, still");
+	s = battery(100, 1, 0);
+	CHECK(one(&c, &s, 0) == 0, "full: the other colour, as ever");
+	s = battery(8, 0, 0);
+	CHECK(one(&c, &s, 0) == L_RED && one(&c, &s, 200) == L_DARK && one(&c, &s, 5000) == L_RED,
+	      "under 10%%: the red flash, dark between");
+	s = battery(60, 0, 0);
+	lights_line(&s, &c, "done", 1000);
+	CHECK(one(&c, &s, 1000) == 0 && one(&c, &s, 1300) == L_RED && one(&c, &s, 1800) == L_DARK,
+	      "done: its two colours, then dark");
+	lights_line(&s, &c, "preview done", 4000);
+	CHECK(one(&c, &s, 4000) == L_RED && one(&c, &s, 4400) == 0 && one(&c, &s, 6500) == L_DARK,
+	      "a preview's rest between two loops: dark");
+	c = one_cfg("off -done -cheer one=off");
+	s = battery(3, 0, 0);
+	CHECK(one(&c, &s, 0) == L_DARK, "every part off: dark whatever the battery");
+	s = battery(40, 1, 0);
+	CHECK(one(&c, &s, 0) == L_DARK, "and on the cable");
+
+	c = one_cfg("auto one=off");
+	for (int b = 0; b < 4; b++) {
+		static const int pct[] = { 60, 3, 40, 100 }, plug[] = { 0, 0, 1, 1 };
+
+		for (unsigned i = 0; i < sizeof lines / sizeof lines[0]; i++) {
+			s = battery(pct[b], plug[b], 0);
+			t = s;
+			if (lines[i]) {
+				lights_line(&s, &c, lines[i], 0);
+				lights_line(&t, &g, lines[i], 0);
+			}
+			for (long ms = 0; ms < 6000; ms += 50) {
+				const int o = one(&c, &s, ms), as = one(&g, &t, ms);
+
+				CHECK(o == as || (o == L_DARK && as == 0), "%d%%%s, %s at %ld ms: the same, or dark", pct[b],
+				      plug[b] ? " charging" : "", lines[i] ? lines[i] : "nothing", ms);
+			}
+		}
+	}
+
+	/* The LEDs, where the other colour is one of its own */
+#define LEDS(bits, off, alone, r, l) \
+	(lights_one_leds(bits, off, alone, &red, &low), red == (r) && low == (l))
+	CHECK(LEDS(0, 0, 0, 0, 1) && LEDS(L_RED, 0, 0, 1, 0) && LEDS(L_DARK, 1, 0, 0, 0) && LEDS(0, 1, 0, 0, 1) &&
+	      LEDS(L_RED, 1, 0, 1, 0), "two LEDs: one, the other, or neither");
+	/* A board whose red one is not known to work: each part on the other
+	 * LED alone, so none is lost */
+	CHECK(LEDS(0, 0, 1, 0, 1) && LEDS(L_RED, 0, 1, 1, 0), "one sure LED, lit at rest: a part darkens it");
+	CHECK(LEDS(L_DARK, 1, 1, 0, 0) && LEDS(0, 1, 1, 0, 0) && LEDS(L_RED, 1, 1, 1, 1),
+	      "one sure LED, dark at rest: a part lights it");
+#undef LEDS
+}
+
+/* "dark on" on one light: dark where its node says it can be, by the four
+ * lights' rule, whatever its colour at rest; nothing on one that cannot */
+static void one_light_told_dark(void)
+{
+	static const char *const rests[] = { "auto", "auto one=red", "auto one=off" };
+	static const char *const lines[] = { NULL, "done", "cheer", "move 5000000 0" };
+	static const int pct[] = { 60, 3, 40, 100 }, plug[] = { 0, 0, 1, 1 };
+	int w;
+
+	for (unsigned r = 0; r < sizeof rests / sizeof rests[0]; r++) {
+		struct lights_cfg c = one_cfg(rests[r]);
+		struct lights_state s, t;
+
+		c.one_goes_dark = 1;
+		for (int b = 0; b < 4; b++)
+			for (unsigned i = 0; i < sizeof lines / sizeof lines[0]; i++) {
+				s = battery(pct[b], plug[b], 0);
+				lights_line(&s, &c, "dark on", 0);
+				if (lines[i])
+					lights_line(&s, &c, lines[i], 0);
+				for (long ms = 0; ms < 6000; ms += 50) {
+					CHECK(lights_one(&c, &s, ms, &w) == L_DARK, "%s, told dark: %d%%%s, %s at %ld ms",
+					      rests[r], pct[b], plug[b] ? " charging" : "", lines[i] ? lines[i] : "nothing", ms);
+					CHECK(w == IDLE_MS, "and nothing of it wakes the gauge (%d)", w);
+				}
+			}
+		s = battery(3, 0, 0);
+		lights_line(&s, &c, "dark on", 0);
+		CHECK(lights_one_rest(&c, &s) == L_DARK, "%s, told dark: left dark as the gauge stops", rests[r]);
+		lights_line(&s, &c, "preview low", 1000);
+		CHECK(one(&c, &s, 1000) != L_DARK, "%s, told dark: a preview still shows", rests[r]);
+		lights_line(&s, &c, "dark off", 9000);
+		t = battery(3, 0, 0);
+		CHECK(one(&c, &s, 9000) == one(&c, &t, 9000) && lights_one_rest(&c, &s) == ONE_REST(c),
+		      "%s, dark off: as it was", rests[r]);
+
+		/* The R36S's one line, which lights one LED or the other */
+		c.one_goes_dark = 0;
+		s = battery(3, 0, 0);
+		t = s;
+		lights_line(&s, &c, "dark on", 0);
+		for (long ms = 0; ms < 6000; ms += 50)
+			CHECK(one(&c, &s, ms) == one(&c, &t, ms), "%s, no dark of its own: the word changes nothing at %ld ms",
+			      rests[r], ms);
+	}
+}
+
 int main(void)
 {
 	parse();
@@ -1287,6 +1411,8 @@ int main(void)
 	never_spins();
 	one_light();
 	one_light_red();
+	one_light_off();
+	one_light_told_dark();
 	rest();
 	printf("gauge-check: %d checks, %d failed\n", checks, fails);
 	return fails != 0;

@@ -10,6 +10,7 @@
  * their drivers, usbrole's folder. */
 #include <arpa/inet.h>
 #include <dirent.h>
+#include <errno.h>
 #include <fcntl.h>
 #include <net/if.h>
 #include <netinet/in.h>
@@ -19,10 +20,13 @@
 #include <string.h>
 #include <sys/ioctl.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
+#include "phoneclient.h"
 #include "phonelink.h"
+#include "portroot.h"
 #include "spawn.h"
 #include "usbpeer.h"
 #include "usbpower.h"
@@ -71,69 +75,20 @@ bool plat_usb_host_demand(bool on)
 	return ok;
 }
 
-/* A phone's USB tethering (phonelink.h). The phone's network interface, by
- * its driver, renamed PHONELINK_IF while still down (the kernel gave it
- * "usb0" when that was free, and USB File Transfer's gadget needs that
- * name), brought up, and a lease asked of the phone's DHCP server once, as
- * Wi-Fi's is (plastron's wifi-dhcp): udhcpc stays and renews, its script
- * sets the address and a default route through the phone (whose internet the
- * handheld then has: the clock syncs, as on Wi-Fi). When the interface goes
- * (the cable out, tethering off), the client goes too. All that only with
- * `act` (the plug answered Phone); otherwise it is only looked at. A few
- * small reads; asked twice a second at most. */
-#define PHONE_DHCP_PID "/var/run/udhcpc." PHONELINK_IF ".pid"
-
-static pid_t phone_dhcp_running(void)
+/* The interface's IPv4 address, "" for none */
+static void netdev_addr(const char *name, char *ip, size_t n)
 {
-	char buf[16] = "";
-	pid_t pid;
+	struct ifreq ifr;
+	int fd = socket(AF_INET, SOCK_DGRAM | SOCK_CLOEXEC, 0);
 
-	if (!usbhost_read(PHONE_DHCP_PID, buf, sizeof buf)) return 0;
-	pid = (pid_t)atoi(buf);
-	return pid > 0 && kill(pid, 0) == 0 ? pid : 0;
-}
-
-/* The phone's network is gone: its client ended, and its name server taken
- * out of /etc/resolv.conf, which the client, ended by SIGTERM or stopped by
- * the interface going, leaves there (gone-links says what that did). Asked
- * for a phone that went under a port or a game too, whose launcher is
- * another one now, so the files say whether there is anything to do. */
-static void phone_gone(void)
-{
-	char resolv[1024];
-	pid_t pid = phone_dhcp_running();
-
-	if (pid) {
-		kill(pid, SIGTERM);
-		unlink(PHONE_DHCP_PID);
-		fprintf(stderr, "usb: the phone's network went\n");
-	}
-	if (usbhost_read("/etc/resolv.conf", resolv, sizeof resolv) && phonelink_left(resolv)) {
-		char *argv[] = { "/bin/sh", PHONELINK_GONE, "deconfig", NULL };
-
-		fprintf(stderr, "usb: the phone's name server taken out (%d)\n", spawn_capture(argv, NULL, 0, 3));
-	}
-}
-
-static void phone_dhcp_start(const char *ifname)
-{
-	pid_t pid = fork();
-
-	if (pid < 0) return;
-	if (pid == 0) {
-		if (fork() == 0) {
-			char *argv[] = { "/sbin/udhcpc", "-i", (char *)ifname, "-S", "-t", "10", "-T", "3",
-			                 "-b", "-p", PHONE_DHCP_PID, NULL };
-			int null = open("/dev/null", O_RDWR);
-
-			if (null >= 0) { dup2(null, 1); dup2(null, 2); }
-			execv(argv[0], argv);
-			_exit(127);
-		}
-		_exit(0);
-	}
-	waitpid(pid, NULL, 0);
-	fprintf(stderr, "usb: the phone's network %s: asking it for an address\n", ifname);
+	ip[0] = '\0';
+	if (fd < 0) return;
+	memset(&ifr, 0, sizeof ifr);
+	snprintf(ifr.ifr_name, sizeof ifr.ifr_name, "%s", name);
+	ifr.ifr_addr.sa_family = AF_INET;
+	if (ioctl(fd, SIOCGIFADDR, &ifr) == 0)
+		inet_ntop(AF_INET, &((struct sockaddr_in *)&ifr.ifr_addr)->sin_addr, ip, (socklen_t)n);
+	close(fd);
 }
 
 static bool netdev_up(const char *ifname)
@@ -144,13 +99,23 @@ static bool netdev_up(const char *ifname)
 	return usbhost_read(path, buf, sizeof buf) && (strtoul(buf, NULL, 16) & 1);   /* IFF_UP */
 }
 
+/* A phone's USB tethering (phonelink.h). The phone's network interface, by
+ * its driver, renamed PHONELINK_IF while still down (the kernel gave it
+ * "usb0" when that was free, and USB File Transfer's gadget needs that
+ * name), brought up, and a lease asked of the phone's DHCP server once, as
+ * Wi-Fi's is (phoneclient.h): udhcpc stays and renews, its script sets the
+ * address and a default route through the phone, before Wi-Fi's (whose
+ * internet the handheld then has: the clock syncs, as on Wi-Fi). When the
+ * interface goes (the cable out, tethering off), the client goes too. All
+ * that only with `act` (the plug answered Phone); otherwise it is only looked
+ * at. A few small reads; asked twice a second at most. */
 bool plat_phone_link(bool act, char *ifname, size_t in, char *ip, size_t n)
 {
 	char names[16][IFNAMSIZ], drivers[16][32], name[IFNAMSIZ];
 	const char *np[16], *dp[16];
 	DIR *d = opendir("/sys/class/net");
 	struct dirent *e;
-	int count = 0, k, fd;
+	int count = 0, k;
 
 	if (ifname && in) ifname[0] = '\0';
 	if (ip && n) ip[0] = '\0';
@@ -172,47 +137,172 @@ bool plat_phone_link(bool act, char *ifname, size_t in, char *ip, size_t n)
 	}
 	if (d) closedir(d);
 	if ((k = phonelink_pick(np, dp, count)) < 0) {
-		if (act) phone_gone();
+		if (act) phoneclient_gone();
 		return false;
 	}
 	snprintf(name, sizeof name, "%s", names[k]);
-	if (act && strcmp(name, PHONELINK_IF) && !netdev_up(name)) {
-		char *argv[] = { "/sbin/ip", "link", "set", "dev", name, "name", PHONELINK_IF, NULL };
-		int r = spawn_capture(argv, NULL, 0, 3);
-
-		fprintf(stderr, "usb: the phone's network (%s, %s) renamed %s (%d)\n", name, drivers[k],
-		        PHONELINK_IF, r);
-		if (r == 0) snprintf(name, sizeof name, "%s", PHONELINK_IF);
+	if (act) {
+		if (!phoneclient_name(name)) return false;
+		snprintf(name, sizeof name, "%s", PHONELINK_IF);
 	}
 	if (act && !netdev_up(name)) {
 		char *argv[] = { "/sbin/ip", "link", "set", name, "up", NULL };
 
+		phoneclient_prepare(name);
 		fprintf(stderr, "usb: the phone's network up (%d)\n", spawn_capture(argv, NULL, 0, 3));
 	}
-	if (act && !phone_dhcp_running()) phone_dhcp_start(name);
+	if (act) phoneclient_follow(name);
 	if (ifname && in) snprintf(ifname, in, "%s", name);
-	if (ip && n && (fd = socket(AF_INET, SOCK_DGRAM | SOCK_CLOEXEC, 0)) >= 0) {
-		struct ifreq ifr;
-
-		memset(&ifr, 0, sizeof ifr);
-		snprintf(ifr.ifr_name, sizeof ifr.ifr_name, "%s", name);
-		ifr.ifr_addr.sa_family = AF_INET;
-		if (ioctl(fd, SIOCGIFADDR, &ifr) == 0)
-			inet_ntop(AF_INET, &((struct sockaddr_in *)&ifr.ifr_addr)->sin_addr, ip, (socklen_t)n);
-		close(fd);
-	}
+	/* An iPhone whose Personal Hotspot went off keeps its interface and its
+	 * address: with no link it is no way out, so it is not said to be one */
+	if (ip && n && (!act || phoneclient_linked())) netdev_addr(name, ip, n);
 	return true;
 }
 
-/* The device on the port's bus is an iPhone (or an iPad): the bus's first
- * device, while the port is a host */
+/* An iPhone (or an iPad) on the port's bus, behind a hub too: its name there
+ * ("1-1", "1-1.2"), while the port is a host */
+static bool iphone_find(char *dev, size_t n)
+{
+	DIR *d = opendir("/sys/bus/usb/devices");
+	struct dirent *e;
+	bool found = false;
+
+	while (d && !found && (e = readdir(d))) {
+		char path[300], v[16], id[16];
+
+		/* the devices alone: not the root hubs (usb1) nor the interfaces (1-1:1.0) */
+		if (e->d_name[0] < '0' || e->d_name[0] > '9' || strchr(e->d_name, ':')) continue;
+		snprintf(path, sizeof path, "/sys/bus/usb/devices/%s/idVendor", e->d_name);
+		if (!usbhost_read(path, v, sizeof v)) continue;
+		snprintf(path, sizeof path, "/sys/bus/usb/devices/%s/idProduct", e->d_name);
+		if (!usbhost_read(path, id, sizeof id) || !phonelink_is_iphone(v, id)) continue;
+		snprintf(dev, n, "%.31s", e->d_name);
+		found = true;
+	}
+	if (d) closedir(d);
+	return found;
+}
+
 bool plat_usb_iphone(void)
 {
-	char v[16], prod[64];
+	char dev[32];
 
-	return usbhost_read("/sys/bus/usb/devices/1-1/idVendor", v, sizeof v) &&
-	       usbhost_read("/sys/bus/usb/devices/1-1/product", prod, sizeof prod) &&
-	       phonelink_is_iphone(v, prod);
+	return iphone_find(dev, sizeof dev);
+}
+
+/* An iPhone's network (phonelink.h). usbmuxd turns on the iPhone's USB
+ * configuration that has the network in it, asks the iPhone to trust the
+ * handheld and pairs once the player says so on it; the kernel's ipheth then
+ * has its answer, and plat_phone_link takes it from there. It starts for an
+ * iPhone the player asked to go online through and goes with that iPhone.
+ *
+ * What a pairing leaves is a key that opens more of the iPhone than its
+ * internet, so it is kept in memory (/run, a tmpfs) and never on the card: the
+ * iPhone asks again after the handheld was off. usbmuxd's own socket gives
+ * that key to whoever asks for it, so both are in a folder only root
+ * opens, and which a port finds empty (portroot.h). */
+#define IPHONE_MUXD     "/usr/sbin/usbmuxd"
+#define IPHONE_MUXD_PID "/var/run/usbmuxd.pid"
+#define IPHONE_DIR      PORTROOT_HIDDEN
+#define IPHONE_KEYS     IPHONE_DIR "/keys"
+#define IPHONE_SOCKET   IPHONE_DIR "/socket"
+#define IPHONE_ANSWER   IPHONE_DIR "/answer"   /* the player's, for this plug (phonelink_answer) */
+
+bool plat_iphone_net(void) { return access(IPHONE_MUXD, X_OK) == 0; }
+
+/* That process is usbmuxd, and not another one with a number it had */
+static bool iphone_muxd_is(pid_t pid)
+{
+	char path[48], comm[32];
+
+	if (pid <= 0) return false;
+	snprintf(path, sizeof path, "/proc/%d/comm", (int)pid);
+	return usbhost_read(path, comm, sizeof comm) && !strcmp(comm, "usbmuxd\n");
+}
+
+static pid_t iphone_muxd_running(void)
+{
+	char buf[16] = "";
+	pid_t pid;
+
+	if (!usbhost_read(IPHONE_MUXD_PID, buf, sizeof buf)) return 0;
+	pid = (pid_t)atoi(buf);
+	return iphone_muxd_is(pid) ? pid : 0;
+}
+
+static bool iphone_folder(void)
+{
+	if ((mkdir(IPHONE_DIR, 0700) == 0 || errno == EEXIST) && chmod(IPHONE_DIR, 0700) == 0) return true;
+	fprintf(stderr, "usb: an iPhone: no folder for its pairing: %s\n", strerror(errno));
+	return false;
+}
+
+/* This plug's name for phonelink_answer */
+static bool iphone_plug(char *plug, size_t n)
+{
+	char dev[32], path[96], num[16], serial[64] = "";
+
+	if (!iphone_find(dev, sizeof dev)) return false;
+	snprintf(path, sizeof path, "/sys/bus/usb/devices/%s/devnum", dev);
+	if (!usbhost_read(path, num, sizeof num)) return false;
+	snprintf(path, sizeof path, "/sys/bus/usb/devices/%s/serial", dev);
+	usbhost_read(path, serial, sizeof serial);
+	num[strcspn(num, "\n")] = serial[strcspn(serial, "\n")] = '\0';
+	snprintf(plug, n, "%s %s %s", dev, num, serial);
+	return true;
+}
+
+int plat_iphone_answered(void)
+{
+	char plug[128], kept[160];
+
+	if (!iphone_plug(plug, sizeof plug) || !usbhost_read(IPHONE_ANSWER, kept, sizeof kept)) return -1;
+	return phonelink_answer(kept, plug);
+}
+
+void plat_iphone_answer(bool yes)
+{
+	char plug[128];
+	FILE *f;
+
+	if (!iphone_plug(plug, sizeof plug) || !iphone_folder()) return;
+	if (!(f = fopen(IPHONE_ANSWER, "we"))) {
+		fprintf(stderr, "usb: an iPhone: its answer not kept: %s\n", strerror(errno));
+		return;
+	}
+	fprintf(f, "%s\n%s\n", plug, yes ? "yes" : "no");
+	if (fclose(f)) fprintf(stderr, "usb: an iPhone: its answer not kept: %s\n", strerror(errno));
+}
+
+void plat_iphone_pair(bool on)
+{
+	static bool started;      /* for this iPhone: one that ended by itself is not started again */
+	static pid_t ending;      /* told to end: the next one starts once it did, and has the iPhone */
+	pid_t pid = iphone_muxd_running();
+
+	if (!on) {
+		started = false;
+		if (access(IPHONE_ANSWER, F_OK) == 0) unlink(IPHONE_ANSWER);
+		if (!pid) return;
+		kill(pid, SIGTERM);
+		/* it never takes its file out itself, and its number is used again */
+		unlink(IPHONE_MUXD_PID);
+		ending = pid;
+		fprintf(stderr, "usb: the iPhone's pairing done with: usbmuxd ended\n");
+		return;
+	}
+	if (pid || started || !plat_iphone_net() || iphone_muxd_is(ending)) return;
+	ending = 0;
+	started = true;
+	{
+		/* usbmuxd pairs through its own socket, which the library finds by
+		 * the environment */
+		char *argv[] = { "/usr/bin/env", "USBMUXD_SOCKET_ADDRESS=UNIX:" IPHONE_SOCKET, IPHONE_MUXD,
+		                 "--background", "--socket", IPHONE_SOCKET, "--config-dir", IPHONE_KEYS, NULL };
+
+		if (!iphone_folder()) return;
+		fprintf(stderr, "usb: an iPhone: usbmuxd started, for its trust (%d)\n", spawn_capture(argv, NULL, 0, 3));
+	}
 }
 
 /* ...or another ZyperOS handheld, the Link Cable's other end: its gadget's

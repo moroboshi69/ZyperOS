@@ -95,12 +95,14 @@
 	--t-quick: 120ms;
 	--t-move: 160ms;
 	--t-exit: 140ms;
+	--t-curtain: 200ms;
 	--t-turn: 300ms;
 	--t-spin: 900ms;
 	--t-hold-spin: 1800ms;
 	--t-launch: 190ms;
 	--t-fade-out: 200ms;
 	--t-hold-bar: 1500ms;
+	--t-secret-peek: 1000ms;
 	--t-hold-short: 1600ms;
 	--t-hold-long: 2200ms;
 	--t-hold-line: 600ms;
@@ -128,10 +130,16 @@
 	--t-zyper-return: 1000ms;
 	--t-tour-reward: 1100ms;
 	--t-tour-told: 2600ms;
+	--t-hold-demo: 2000ms;
+	--t-demo-open: 320ms;
+	--t-demo-shut: 200ms;
 	--t-tour-pulse: 440ms;
 	--t-hold-unlock: 2000ms;
 	--t-hold-power: 1000ms;
 	--t-arm-tap: 40ms;
+	--t-hold-record: 600ms;
+	--t-hold-rec-words: 3000ms;
+	--t-rec-blink: 1000ms;
 	--t-hold-boost: 1000ms;
 	--t-tap-gap: 1000ms;
 	--t-boost-open: 240ms;
@@ -149,9 +157,14 @@
 	--t-hold-band: 2000ms;
 	--t-slide-hold: 1400ms;
 	--t-slide-end: 900ms;
+	--t-letter-hold: 700ms;
 	--t-sheen: 480ms;
 	--t-sweep: 1200ms;
 	--t-sharpen: 200ms;
+	--t-hold-tell: 2500ms;
+	--t-tell: 400ms;
+	--t-hold-show: 6000ms;
+	--t-show-fade: 800ms;
 	--t-hold-load: 500ms;
 	--t-load-in: 200ms;
 	--t-hold-scan: 1000ms;
@@ -444,6 +457,21 @@ button {
 .msg { min-height: 1.45em; margin-top: 16px; color: var(--warning); font-size: 14.5px; }
 .msg.ok { color: var(--text-dim); }
 
+/* ---- a private network's sign-in (mesh.html) --------------------------- */
+
+/* The gate's panel with the update's steps in it (.steps) and a dialog's one
+ * field, the button that matters as wide as the field */
+/* a word or a syllable is never left alone on a sentence's last line */
+.mesh p, .mesh .steps span { text-wrap: pretty; }
+.mesh .steps { list-style: none; padding: 0; text-align: start; }
+.mesh .steps .btn { min-height: 44px; }
+.mesh form { display: grid; gap: 12px; margin-top: 20px; }
+.mesh #plain { margin: 20px 0 0; text-align: left; }
+.mesh form .btn { min-height: 46px; font-size: var(--fs-menu); }
+.mesh #how { transition: opacity var(--t-quick) var(--ease-out); }
+.mesh #how.busy { opacity: .45; pointer-events: none; }
+.mesh .msg:empty { display: none; }
+
 /* ---- the app ----------------------------------------------------------- */
 
 .app {
@@ -622,8 +650,8 @@ a.btn { text-decoration: none; }
 /* A link for each of the update's files, a long name on two lines on a phone */
 .steps .dl { display: grid; gap: 8px; justify-items: start; max-width: 100%; }
 .steps .dl .btn { white-space: normal; overflow-wrap: anywhere; text-align: left; padding-block: 8px; }
-.steps .files { display: grid; gap: 2px; color: var(--text-dim); font-size: var(--fs-meta); overflow-wrap: anywhere; }
-.steps .files .have { color: var(--accent-ink); }
+.dz .files { display: grid; min-width: 0; gap: 2px; color: var(--text-dim); font-size: var(--fs-meta); overflow-wrap: anywhere; }
+.dz .files .have { color: var(--accent-ink); }
 /* Where the downloaded files are dropped: lit while they are over it */
 .dz {
 	justify-self: stretch;
@@ -874,6 +902,50 @@ a.btn { text-decoration: none; }
 .selbar .iconbtn { width: 40px; height: 40px; color: var(--text-soft); }
 .selbar .iconbtn:hover { color: var(--text); background: var(--raised); }
 .selbar .iconbtn.i-bin:hover { color: var(--warning); }
+/* Album (app.js, "Album"): a heading a day, its pictures cut square under
+ * it, as on the handheld. A picked one steps in, ringed, with a tick. */
+.album h2 { font-size: var(--fs-label); font-weight: 600; padding: 18px 2px 8px; }
+.album .day { display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 6px; }
+.album .pic { position: relative; aspect-ratio: 1; padding: 0; border: 0; border-radius: 6px; overflow: hidden;
+              background: var(--raised); cursor: pointer; }
+.album .pic img { width: 100%; height: 100%; object-fit: cover; image-rendering: pixelated; display: block;
+                  transition: transform var(--t-quick) var(--ease-out); }
+.album .pic.photo img { image-rendering: auto; }
+.album .pic:focus-visible { outline: 3px solid var(--accent-ink); outline-offset: 2px; }
+.album .pic[aria-pressed="true"] { outline: 3px solid var(--accent-ink); outline-offset: -3px; }
+.album .pic[aria-pressed="true"] img { transform: scale(.86); }
+.album .pic[aria-pressed="true"]::after { content: ""; position: absolute; right: 8px; bottom: 8px; width: 26px; height: 26px;
+              border-radius: 50%; background: var(--accent) center / 16px no-repeat
+              url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23111310' stroke-width='3.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5'/%3E%3C/svg%3E"); }
+.album .len { position: absolute; right: 6px; top: 6px; padding: 1px 8px; border-radius: 10px; background: rgba(0, 0, 0, .66);
+              color: #fff; font-size: 13px; }
+@media (max-width: 879px) { .album .day { grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 4px; } }
+/* Borders (app.js, "Borders"): a screen for each system, its picture on it
+ * and the game's place dark; an empty one is dashed, as a drop is */
+.borders .lead { color: var(--text-dim); padding: 4px 2px 16px; }
+.borders ul { list-style: none; margin: 0; padding: 0; display: grid;
+              grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 22px 18px; align-items: start; }
+.borders .shot { position: relative; display: block; width: 100%; padding: 0; border: 0; border-radius: 10px;
+                 overflow: hidden; background: #000; cursor: pointer; }
+.borders .shot img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
+.borders .shot .game { position: absolute; background: #111310; box-shadow: 0 0 0 1px rgba(255, 255, 255, .08); }
+.borders .none .shot { background: var(--surface); border: 2px dashed var(--edge); }
+.borders .none .shot .game { background: var(--raised); box-shadow: none; opacity: .6; }
+.borders .none .shot:hover, .borders .over .shot { border-color: var(--accent-ink); }
+.borders .over .shot, .borders .shot:focus-visible { outline: 3px solid var(--accent-ink); outline-offset: 2px; }
+.borders .plus { position: absolute; inset: 0; display: grid; place-items: center; font-weight: 600; color: var(--text); }
+.borders .foot { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 4px 0 0 2px; }
+.borders .foot img { width: 30px; height: 30px; object-fit: contain; flex: none; }
+.borders .foot .name { flex: 1; min-width: 0; }
+.borders .said { font-size: var(--fs-meta); color: var(--text-dim); padding: 0 2px; }
+.borders .said:empty { display: none; }
+.borders .said.bad { color: var(--warning); }
+.borders .busy { opacity: .55; pointer-events: none; }
+@media (max-width: 879px) {
+	.borders { padding: 0 16px; }
+	.borders ul { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 14px 12px; }
+	.album h2 { padding-left: 16px; }
+}
 /* Move to folder's panel: the crumbs, the folders as rows, and the button
  * that says where they go */
 /* One height whatever the folder holds, so it does not jump while walked */
@@ -1016,7 +1088,8 @@ a.btn { text-decoration: none; }
 .dialog h2 { font-size: var(--fs-label); font-weight: 600; overflow-wrap: anywhere; }
 .dialog p { color: var(--text-dim); font-size: 15px; overflow-wrap: anywhere; }
 .dialog p:empty { display: none; }
-.dialog input {
+.dialog input,
+.mesh form input {
 	width: 100%;
 	height: 46px;
 	padding: 0 12px;
@@ -1026,7 +1099,8 @@ a.btn { text-decoration: none; }
 	color: var(--text);
 	font: inherit;
 }
-.dialog input:focus { outline: none; border: 2px solid var(--accent-ink); padding: 0 11px; }
+.dialog input:focus,
+.mesh form input:focus { outline: none; border: 2px solid var(--accent-ink); padding: 0 11px; }
 .dialog .acts { margin-top: 6px; }
 
 .toast {
@@ -1128,6 +1202,8 @@ a.btn { text-decoration: none; }
 	.app.picking .fab { display: none; }
 	/* Nor with the second card out: nothing goes to it */
 	.app.card2out .fab { display: none; }
+	/* Album and Borders are no folder: nothing is sent into them from here */
+	.inalbum .fab { display: none; }
 	/* Two lines on a phone: how many and Select all, then Move to folder
 	 * across under the thumb, and Delete */
 	.selbar:not([hidden]) {

@@ -1,0 +1,22 @@
+ParallelN64 334998e: forget a deleted program in the GL state cache.
+
+Glide64 closes the first set of shaders while the initial program is
+current. GL keeps that program alive until the frontend unbinds it.
+glsm_state_bind then tries to restore its name from gl_state.program.
+With joined draws, the replacement program can wait until the first
+draw. Each frame before that draw raises GL_INVALID_VALUE.
+
+Drop only the cached name when its program is deleted. Leave the current
+binding alone: the driver still owns it until the normal unbind. The next
+rglUseProgram installs the replacement as usual.
+
+--- a/libretro-common/glsm/glsm.c
++++ b/libretro-common/glsm/glsm.c
+@@ -1666,4 +1666,7 @@
+    log_cb(RETRO_LOG_INFO, "glDeleteProgram.\n");
+ #endif
+    glDeleteProgram(program);
++   /* The next unbind releases this name. Do not restore it. */
++   if (gl_state.program == program)
++      gl_state.program = 0;
+ }

@@ -59,6 +59,7 @@ bool device_power_pressed(void) { return false; }
 /* POWER's hold (src/powerhold.h): none under way, and no click with music */
 int plat_power_hold(void) { return -1; }
 bool plat_power_clicked(void) { return false; }
+bool plat_display_changed(void) { return false; }
 bool plat_power_by_music(void) { return false; }
 int  plat_brightness_get(void) { return -1; }
 void plat_brightness_set(int level) { (void)level; }
@@ -71,6 +72,7 @@ bool plat_mute_poll(bool own_volume) { (void)own_volume; return false; }
 bool fns_poll(bool own_volume) { (void)own_volume; return false; }
 bool fns_ffwd_held(void) { return false; }
 bool plat_muted(void) { return false; }
+bool plat_speaker_quiet_on(void) { return false; }
 void plat_set_power_pressed(bool on) { (void)on; }
 void plat_side_lights_say(const char *line) { (void)line; }
 bool plat_terminating(void) { return false; }
@@ -103,7 +105,7 @@ unsigned plat_now_ms(void)
 #define WAIT_MS 30000
 
 static const char *g_bin;
-static char g_sock[64], g_log[64];
+static char g_sock[64], g_log[64], g_pidfile[64];
 static pid_t g_pid = -1;
 
 static void diatom_start(void)
@@ -208,6 +210,10 @@ int main(int argc, char **argv)
 	snprintf(g_sock, sizeof g_sock, "/tmp/gamezone-check-%d.sock", (int)getpid());
 	snprintf(g_log, sizeof g_log, "/tmp/gamezone-check-%d.log", (int)getpid());
 	setenv("ZYPEROS_DIATOM_SOCKET", g_sock, 1);
+	/* No file is there: this check ends its own Diatoms, and resident.c
+	 * finds none to signal, never the one /tmp/diatom.pid names */
+	snprintf(g_pidfile, sizeof g_pidfile, "/tmp/gamezone-check-%d.pid", (int)getpid());
+	setenv("ZYPEROS_DIATOM_PIDFILE", g_pidfile, 1);
 	signal(SIGPIPE, SIG_IGN);
 
 	printf("a game's clock in the chosen zone:\n");

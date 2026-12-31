@@ -2,7 +2,7 @@
 #ifndef ZYPEROS_REPORTSEND_H
 #define ZYPEROS_REPORTSEND_H
 
-/* The logs sent to the Board, for MENU > About > Report a Bug
+/* The logs sent to the Board, for MENU > Help > Report a Bug
  * (src/report_screen.h) and Test This Build (src/testbuild_screen.h): the
  * pack Wi-Fi File Transfer's Download logs makes (src/logpack.h, the names
  * in it masked), its contents gathered on the screens' thread and packed
@@ -14,11 +14,11 @@
  * it ends, or taken over by a send started again before then.
  *
  * With no way out, Report a Bug saves the same pack on the card instead
- * (reportsend_save): REPORT_CARD_PACK in the card's top folder, one file,
- * replaced each time, and beside it in the handheld's own folder the link the
- * code had (REPORT_CARD_LINK), so File Transfer's page can send it through a
- * computer and open the same form (src/hare.c's /api/report). A save goes on
- * to the card when its screen is left before it ends. */
+ * (reportsend_save): zyperos-logs.tar.gz in ZyperOS/logs, one file, replaced
+ * each time, and in the handheld's own folder the link the code had
+ * (src/reportcard.h), so File Transfer's page can send it through a computer
+ * and open the same form (src/hare.c's /api/report). A save goes on to the
+ * card when its screen is left before it ends. */
 #include <stdbool.h>
 #include <stddef.h>
 
@@ -32,11 +32,6 @@ typedef enum {
 	RS_SAVED       /* on the card instead (reportsend_save) */
 } rs_stage;
 
-/* The pack on the card, in its top folder (P_CARD), and the link it goes
- * with, in the handheld's folder (P_USERDATA) */
-#define REPORT_CARD_PACK "zyperos-logs.tar.gz"
-#define REPORT_CARD_LINK "report-logs.txt"
-
 /* The way out the logs may take: none, Wi-Fi (they go at once), or a
  * phone's USB tethering, its mobile data likely, on which nothing large
  * starts by itself (net_internet): they go there only on a yes */
@@ -47,8 +42,12 @@ typedef enum { RS_WAY_NONE, RS_WAY_FREE, RS_WAY_METERED } rs_way;
 const char *report_board_base(void);
 rs_way reportsend_way(void);
 
-/* The pack started (RS_PACKING), or RS_FAILED where it cannot be */
-void reportsend_start(void);
+/* The pack started (RS_PACKING), or RS_FAILED where it cannot be. It is made
+ * now, at each send; `with_saved`: what a visit before could only save on the
+ * card goes in it too (src/logpack.h) */
+void reportsend_start(bool with_saved);
+/* Whether it did, from the send on: the Board has both once RS_SENT */
+bool reportsend_has_saved(void);
 /* The pack started for the card (RS_PACKING, then RS_SAVED or RS_FAILED),
  * `link` the code's link, kept beside it */
 void reportsend_save(const char *link);
@@ -59,8 +58,14 @@ bool reportsend_to_card(void);
 bool reportsend_card_info(char *link, size_t ln, long *bytes, long long *when);
 /* Its two files gone: sent, through File Transfer's page or Wi-Fi */
 void reportsend_card_remove(void);
+/* Or offered no more, and still there under another name (reportcard_aside) */
+void reportsend_card_aside(void);
 /* The pack's path on the card */
 void reportsend_card_path(char *out, size_t n);
+/* Once a start, with the version off trial: a pack an older version or an
+ * update left elsewhere on the card, to its folder (reportcard_tidy), on a
+ * thread of its own */
+void reportsend_card_tidy(void);
 /* A frame's look: the pack made, the send started, the Board's answer
  * read. Never waits. The stage it comes to. */
 rs_stage reportsend_step(void);

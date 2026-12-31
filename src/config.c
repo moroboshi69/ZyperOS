@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 #include "config.h"
+#include "textadd.h"
 
 #include <ctype.h>
 #include <stdio.h>
@@ -56,32 +57,37 @@ typedef struct {
 /* Each of a shelf's disc bios names gets the sizes its firmware line gives,
  * in the field's order; a name no line gives stays 0, which checks nothing
  * but that the file is there */
-static void names_sized(const char *p, unsigned (*bytes)[CFG_BIOS_SIZES],
+static void names_sized(const char *p, const char *between, unsigned (*bytes)[CFG_BIOS_SIZES],
                         char (*md5)[CFG_BIOS_MD5][CFG_MD5_HEX], const fw_line *fw, int nfw)
 {
 	int k, j;
 
 	for (k = 0; *p && k < CFG_BIOS_NAMES; k++) {
-		size_t n = strcspn(p, ",");
+		size_t n = strcspn(p, between);
 
 		for (j = 0; j < nfw; j++)
 			if (strlen(fw[j].file.name) == n && !strncmp(fw[j].file.name, p, n))
 			{
 				memcpy(bytes[k], fw[j].file.bytes, sizeof bytes[k]);
-				memcpy(md5[k], fw[j].md5, sizeof md5[k]);
+				if (md5) memcpy(md5[k], fw[j].md5, sizeof md5[k]);
 			}
 		p += n;
 		if (*p) p++;
 	}
 }
 
-/* And the names a type of file needs (a `bios|tag|names|extensions` line),
- * the same way */
+/* And the names a type of file needs (a `bios|tag|names|extensions` line)
+ * and those a core reads when they are there (a `reads` line), the same way */
 static void bios_sizes_apply(system_cfg *s, const fw_line *fw, int nfw)
 {
-	names_sized(s->disc_bios, s->bios_bytes, s->bios_md5, fw, nfw);
-	names_sized(s->type_bios, s->type_bios_bytes, s->type_bios_md5, fw, nfw);
+	names_sized(s->disc_bios, ",", s->bios_bytes, s->bios_md5, fw, nfw);
+	names_sized(s->type_bios, ",", s->type_bios_bytes, s->type_bios_md5, fw, nfw);
+	names_sized(s->reads, ",+", s->reads_bytes, NULL, fw, nfw);
 }
+
+static bool g_two_sticks;
+
+void cfg_two_sticks_set(bool both) { g_two_sticks = both; }
 
 /* sys|display name|rom folder|core|tag|card|RRGGBB|extensions */
 bool cfg_load_systems(const char *path, systems_cfg *out)
@@ -90,7 +96,7 @@ bool cfg_load_systems(const char *path, systems_cfg *out)
 	FILE *f = fopen(path, "r");
 	if (!f) return false;
 	char line[1024];
-	/* power|tag|level, map|tag|spec, controller|tag|n, stick|tag|dpad,
+	/* power|tag|level, map|tag|spec, map2|tag|spec, controller|tag|n, stick|tag|dpad,
 	 * rumble|tag|percent, bios|tag|names (and bios|tag|names|extensions), es|tag|names and
 	 * needs|tag|what lines, applied
 	 * once every system is read, so they may sit anywhere in the file; and
@@ -101,6 +107,9 @@ bool cfg_load_systems(const char *path, systems_cfg *out)
 	int nfw = 0;
 	struct { char tag[8], core[CFG_STR], paths[160]; } br[CFG_MAX_SYSTEMS];
 	int nbr = 0;
+	/* reads|tag|core|names and set|tag|core|names lines */
+	struct { char tag[8], core[CFG_STR], names[160]; bool set; } rd[CFG_MAX_SYSTEMS];
+	int nrd = 0;
 	/* takes|tag|core|extensions lines, for a core the tag's shelf lists */
 	struct { char tag[8], core[CFG_STR], exts[96]; } tk[CFG_MAX_SYSTEMS];
 	int ntk = 0;
@@ -142,6 +151,18 @@ bool cfg_load_systems(const char *path, systems_cfg *out)
 				snprintf(br[nbr].core, sizeof br[nbr].core, "%s", fld[2]);
 				snprintf(br[nbr].paths, sizeof br[nbr].paths, "%s", fld[3]);
 				nbr++;
+			}
+			continue;
+		}
+		/* reads|tag|core|names, firmware the core starts without, and
+		 * set|tag|core|names, the BIOS set a game's zip may bring itself */
+		if (n == 4 && (!strcmp(fld[0], "reads") || !strcmp(fld[0], "set"))) {
+			if (nrd < CFG_MAX_SYSTEMS) {
+				snprintf(rd[nrd].tag, sizeof rd[nrd].tag, "%s", fld[1]);
+				snprintf(rd[nrd].core, sizeof rd[nrd].core, "%s", fld[2]);
+				snprintf(rd[nrd].names, sizeof rd[nrd].names, "%s", fld[3]);
+				rd[nrd].set = !strcmp(fld[0], "set");
+				nrd++;
 			}
 			continue;
 		}
@@ -202,9 +223,11 @@ bool cfg_load_systems(const char *path, systems_cfg *out)
 			}
 			continue;
 		}
-		if (n == 3 && (!strcmp(fld[0], "power") || !strcmp(fld[0], "map") || !strcmp(fld[0], "pace") ||
+		if (n == 3 && (!strcmp(fld[0], "power") || !strcmp(fld[0], "map") || !strcmp(fld[0], "map2") ||
+		               !strcmp(fld[0], "pace") ||
 		               !strcmp(fld[0], "controller") || !strcmp(fld[0], "stick") ||
 		               !strcmp(fld[0], "lstick") || !strcmp(fld[0], "dpadgames") ||
+		               !strcmp(fld[0], "rewind") ||
 		               !strcmp(fld[0], "rumble") || !strcmp(fld[0], "needs") ||
 		               !strcmp(fld[0], "frameskip") ||
 	               !strcmp(fld[0], "bios") || !strcmp(fld[0], "es"))) {
@@ -245,6 +268,8 @@ bool cfg_load_systems(const char *path, systems_cfg *out)
 			}
 			else if (!strcmp(extra[i].kind, "map"))
 				snprintf(s->map, sizeof s->map, "%s", extra[i].value);
+			else if (!strcmp(extra[i].kind, "map2"))
+				continue;   /* below, over a map| line wherever each is */
 			else if (!strcmp(extra[i].kind, "stick"))
 				snprintf(s->stick, sizeof s->stick, "%s", extra[i].value);
 			else if (!strcmp(extra[i].kind, "stickoff"))
@@ -253,6 +278,8 @@ bool cfg_load_systems(const char *path, systems_cfg *out)
 				snprintf(s->dpad_games, sizeof s->dpad_games, "%s", extra[i].value);
 			else if (!strcmp(extra[i].kind, "lstick"))
 				s->lstick_dpad = !strcmp(extra[i].value, "dpad");
+			else if (!strcmp(extra[i].kind, "rewind"))
+				s->rewind_on = !strcmp(extra[i].value, "on");
 			else if (!strcmp(extra[i].kind, "bios")) {
 				snprintf(s->disc_bios, sizeof s->disc_bios, "%s", extra[i].value);
 				s->bios_every = true;
@@ -278,6 +305,15 @@ bool cfg_load_systems(const char *path, systems_cfg *out)
 			else
 				s->controller = (unsigned)strtoul(extra[i].value, NULL, 10);
 		}
+	for (int i = 0; g_two_sticks && i < nextra; i++)
+		for (int k = 0; k < out->count; k++)
+			if (!strcmp(extra[i].kind, "map2") && !strcmp(out->systems[k].tag, extra[i].tag)) {
+				system_cfg *s = &out->systems[k];
+
+				if (!s->map_two) memcpy(s->map_one, s->map, sizeof s->map_one);
+				s->map_two = true;
+				snprintf(s->map, sizeof s->map, "%s", extra[i].value);
+			}
 	/* The files a shelf's core needs from the player, for a core it lists */
 	for (int i = 0; i < nbr; i++)
 		for (int k = 0; k < out->count; k++) {
@@ -291,6 +327,20 @@ bool cfg_load_systems(const char *path, systems_cfg *out)
 					snprintf(s->brings_core, sizeof s->brings_core, "%s", br[i].core);
 					snprintf(s->brings, sizeof s->brings, "%s", br[i].paths);
 				}
+		}
+	/* The firmware a core starts without, and the set a game may bring */
+	for (int i = 0; i < nrd; i++)
+		for (int k = 0; k < out->count; k++) {
+			system_cfg *s = &out->systems[k];
+
+			if (strcmp(s->tag, rd[i].tag)) continue;
+			if (rd[i].set) {
+				snprintf(s->set_core, sizeof s->set_core, "%s", rd[i].core);
+				snprintf(s->set_bios, sizeof s->set_bios, "%s", rd[i].names);
+			} else {
+				snprintf(s->reads_core, sizeof s->reads_core, "%s", rd[i].core);
+				snprintf(s->reads, sizeof s->reads, "%s", rd[i].names);
+			}
 		}
 	/* What a core opens, for a core the shelf lists: a line for another
 	 * shelf's core, or a second for the same core, changes nothing */
@@ -330,21 +380,22 @@ void cfg_run_keys(const system_cfg *s, bool dual, const char *pace, char *out, i
 void cfg_run_keys_at(const system_cfg *s, bool dual, const char *pace, int rumble,
                      char *out, int cap)
 {
-	int n = 0;
+	const size_t room = (size_t)cap;
+	size_t n = 0;
 
 	out[0] = '\0';
-	if (dual) n += snprintf(out + n, (size_t)(cap - n), "screens=2\tframeskip=late");
-	else if (s->late_skip) n += snprintf(out + n, (size_t)(cap - n), "frameskip=late");
-	if (s->power[0] && n < cap)
-		n += snprintf(out + n, (size_t)(cap - n), "%spower=%s", n ? "\t" : "", s->power);
-	if (s->controller && n < cap)
-		n += snprintf(out + n, (size_t)(cap - n), "%scontroller=%u", n ? "\t" : "", s->controller);
+	if (dual) text_addf(out, room, &n, "screens=2\tframeskip=late");
+	else if (s->late_skip) text_addf(out, room, &n, "frameskip=late");
+	if (s->power[0])
+		text_addf(out, room, &n, "%spower=%s", n ? "\t" : "", s->power);
+	if (s->controller)
+		text_addf(out, room, &n, "%scontroller=%u", n ? "\t" : "", s->controller);
 	/* The motor's share in percent, 0 (Off) to 99; all of it says nothing */
-	if (rumble >= 0 && rumble < 100 && n < cap)
-		n += snprintf(out + n, (size_t)(cap - n), "%srumble=%d", n ? "\t" : "", rumble);
-	if (s->pace[0] && n < cap) {
+	if (rumble >= 0 && rumble < 100)
+		text_addf(out, room, &n, "%srumble=%d", n ? "\t" : "", rumble);
+	if (s->pace[0]) {
 		if (!pace || (strcmp(pace, "smooth") && strcmp(pace, "exact"))) pace = s->pace;
-		n += snprintf(out + n, (size_t)(cap - n), "%space=%s", n ? "\t" : "", pace);
+		text_addf(out, room, &n, "%space=%s", n ? "\t" : "", pace);
 	}
 	/* The stick is not here: whether a game has it on is its own
 	 * (rms_run_stick), added by the launch */

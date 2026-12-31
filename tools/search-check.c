@@ -31,6 +31,50 @@ static int find(const char *q, sr_item *out, int max)
 	return sr_search(q, LIB, NLIB, out, max);
 }
 
+/* A title with each language's own letters, its file's name, and words of it as
+ * the on-screen keyboard can type them: a-z, 0-9 and ASCII's signs, no accent
+ * and no other script (LAYER in src/keyboard.c) */
+static const struct {
+	const char *lang, *title, *name, *typed[3];
+} WORDS[] = {
+	{ "English", "Assassin\u2019s Creed\u2122 \u2013 Pok\u00e9mon", "a", { "assassin's", "creed", "pokemon" } },
+	{ "Spanish", "El Se\u00f1or del Oc\u00e9ano: \u00a1\u00daltima Misi\u00f3n!", "b", { "senor", "oceano ultima", "mision" } },
+	{ "Portuguese", "Cora\u00e7\u00e3o de Drag\u00e3o: A Li\u00e7\u00e3o", "c", { "coracao", "dragao", "licao" } },
+	{ "French", "Le C\u0153ur de No\u00ebl et l\u2019\u00cele Myst\u00e8re", "d", { "coeur", "noel", "l'ile mystere" } },
+	{ "German", "Die Stra\u00dfe der K\u00f6nige: \u00dcberfall", "e", { "strasse", "konige", "uberfall" } },
+	{ "Italian", "Citt\u00e0 Perduta: Perch\u00e9 Cos\u00ec", "f", { "citta", "perche", "cosi" } },
+	{ "Vietnamese", "\u0110\u01b0\u1eddng \u0110ua R\u1ef1c L\u1eeda: C\u1edd T\u01b0\u1edbng", "g", { "duong dua", "ruc lua", "co tuong" } },
+	{ "Japanese in Latin letters", "\u014ckami to Sh\u014dgun \uff26\uff26\uff17", "h", { "okami", "shogun", "ff7" } },
+	{ "Japanese", "\u30d5\u30a1\u30a4\u30ca\u30eb\u30d5\u30a1\u30f3\u30bf\u30b8\u30fc", "Final Fantasy III (Japan)", { "final", "fantasy iii", "japan" } },
+	{ "Korean", "\ub85d\ub9e8 X", "Mega Man X (Korea)", { "mega man", "x", "korea" } },
+	{ "Chinese", "\u541e\u98df\u5929\u5730", "Tenchi wo Kurau (China)", { "tenchi", "kurau", "china" } },
+	{ "a Mac's file names", "L'E\u0301te\u0301 Dernier", "Poke\u0301mon E\u0301meraude", { "pokemon", "emeraude", "ete" } },
+};
+
+/* Every word typed finds its game, among the games of every other language */
+static void every_language(void)
+{
+	enum { N = sizeof WORDS / sizeof WORDS[0] };
+	sr_item lib[N], r[N];
+	char what[160];
+	int i, k, j, n;
+
+	for (i = 0; i < N; i++) lib[i] = (sr_item){ WORDS[i].title, WORDS[i].name, i, 0 };
+	for (i = 0; i < N; i++)
+		for (k = 0; k < 3; k++) {
+			const char *q = WORDS[i].typed[k], *c;
+			int here = 0;
+
+			for (c = q; *c; c++)
+				if (*c < ' ' || *c > '~') here = -1;
+			ck(!here, "a word the keyboard cannot type");
+			n = sr_search(q, lib, N, r, N);
+			for (j = 0; j < n; j++) here |= r[j].shelf == i;
+			snprintf(what, sizeof what, "%s: \"%s\" finds its game", WORDS[i].lang, q);
+			ck(here == 1, what);
+		}
+}
+
 int main(void)
 {
 	char b[128];
@@ -46,6 +90,16 @@ int main(void)
 	ck(!strcmp(b, "dr mario"), "a dot is a space");
 	sr_fold("abcdef", b, 4);
 	ck(!strcmp(b, "abc"), "cut to the buffer");
+
+	sr_fold("\u30ed\u30c3\u30af\u30de\u30f3\u30fb\u30a8\u30b0\u30bc\u3000\uff08\uff12\uff09", b, sizeof b);
+	ck(!strcmp(b, "\u30ed\u30c3\u30af\u30de\u30f3 \u30a8\u30b0\u30bc 2"), "Japanese letters stay, its signs are spaces");
+	sr_fold("\u30ed\u30c3", b, 5);
+	ck(!strcmp(b, "\u30ed"), "cut between two letters, never in one");
+	sr_fold("a\xff\xe3\x83", b, sizeof b);
+	ck(!strcmp(b, "a\xff\xe3\x83"), "bytes that are no letter kept, and none read past the end");
+
+	printf("each language, by what the keyboard types:\n");
+	every_language();
 
 	printf("what a query finds:\n");
 	n = find("mario", r, NLIB);

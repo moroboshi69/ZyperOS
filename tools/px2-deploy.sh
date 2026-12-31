@@ -71,7 +71,7 @@
 # Then what has to start again, and nothing else, and never with zyperos
 # stop, which would end SSH with nothing to start ZyperOS again:
 #  - launch.sh, device.sh, zyhome, or what launch.sh copies at its start
-#    (scummvm/, ppsspp/, freej2me/, prboom/): the device restarts, as the
+#    (scummvm/, ppsspp/, freej2me/, bluemsx/, prboom/): the device restarts, as the
 #    shell running launch.sh keeps reading the file it opened; a deploy with
 #    --system binds its files again once SSH is back.
 #  - zyperos.elf, or anything else the launcher reads: the launcher, as the
@@ -81,9 +81,10 @@
 #    one before the launcher). mp4d, p2d: that program, which the launcher
 #    starts again when it needs it. gauge: gauge, which init starts again.
 #    /etc/asound.conf: what plays sound.
-#  - eq-port.sh, portkeys, pico8/, openbor/, portmaster/, zyperos-update,
-#    the ports' equalizer: nothing; they are read at the next port (or
-#    System Update).
+#  - eq-port.sh, portstates.txt, portkeys, pico8/, openbor/, portmaster/, zyperos-update,
+#    zyperos-tests, zystream, zycast, the ports' equalizer: nothing; they are read at the
+#    next port (or System Update, or the next Share Screen: a share that
+#    runs ends when the player stops it, not in a deploy).
 # After a restart the deploy waits for SSH and says which build each
 # restarted program runs.
 set -eu
@@ -151,7 +152,14 @@ status) [ -z "$SRC" ] && [ -z "$PIECES" ] && [ "$FROMSYS" = 0 ] && [ "$NORESTART
 esac
 
 W=$(mktemp -d "${TMPDIR:-/tmp}/px2-deploy.XXXXXX") || die "no scratch folder"
-trap 'rm -rf "$W"' EXIT
+# Ends 1 unless it reached DONE=1, also where bash 3.2 ends 0 (tools/exit-trap-check.py)
+on_exit() {
+	exit_rc=$?
+	rm -rf "$W"
+	[ "$exit_rc" != 0 ] || [ "${DONE-}" = 1 ] || { echo "$0: stopped before its end" >&2; exit_rc=1; }
+	exit "$exit_rc"
+}
+trap on_exit EXIT
 trap 'rm -rf "$W"; exit 130' INT
 trap 'rm -rf "$W"; exit 143' TERM
 
@@ -187,6 +195,16 @@ sysid() {
 	done
 	echo unknown
 }
+# The launcher's pid: the zyperos.elf with no argument, as launch.sh starts
+# it. Not every zyperos.elf: the kernel's follower (--kernel-follow), which
+# launch.sh starts once for the whole session and never again, has the name
+# too, and a TERM to it left the rest of the session's log with no kernel
+# lines
+launcher() {
+	for p in $(pidof zyperos.elf 2> /dev/null); do
+		case $(tr '\0' ' ' < "$PROC/$p/cmdline" 2> /dev/null) in *zyperos.elf\ ) echo "$p" ;; esac
+	done
+}
 # What a restart would cut short, a line each
 busy() {
 	[ -n "$(pidof usbdrive 2> /dev/null)" ] && echo "usbdrive"
@@ -196,7 +214,7 @@ busy() {
 		r=$(sed -n 's/^rom=//p' "$FLAGS/diatom-now")
 		[ -n "$p" ] && [ -d "$PROC/$p" ] && echo "game $r"
 	fi
-	[ -n "$(pidof zyperos.elf 2> /dev/null)" ] || echo "nolauncher"
+	[ -n "$(launcher)" ] || echo "nolauncher"
 	return 0
 }
 # Init's mount namespace, or one of its own (Developer Mode's SSH)
@@ -379,11 +397,11 @@ plan() {
 	reboot= diatom= mp4d= p2d= gauge= launcher= later=
 	while IFS= read -r p; do
 		case $p in
-		launch.sh | device.sh | zyhome | scummvm/* | ppsspp/* | freej2me/* | prboom/*) reboot=1 ;;
+		launch.sh | device.sh | zyhome | scummvm/* | ppsspp/* | freej2me/* | bluemsx/* | prboom/*) reboot=1 ;;
 		diatom | cores/*) diatom=1 launcher=1 ;;
 		mp4d) mp4d=1 ;;
 		p2d) p2d=1 ;;
-		eq-port.sh | portkeys | zyperos-update | bt-alsa.sh | pico8/* | openbor/* | portmaster/* | .files) later="$later $p" ;;
+		eq-port.sh | portstates.txt | portkeys | zyperos-update | zyperos-tests | zyrec | zycap | zystream | zycast | bt-alsa.sh | pico8/* | openbor/* | portmaster/* | .files) later="$later $p" ;;
 		/etc/asound.conf) diatom=1 mp4d=1 launcher=1 ;;
 		/usr/sbin/gauge) gauge=1 ;;
 		/*) later="$later $p" ;;
@@ -435,7 +453,11 @@ case " $PLAN " in *" p2d "*) stop_wait $(pidof p2d 2> /dev/null) ;; esac
 case " $PLAN " in *" gauge "*) stop_wait $(pidof gauge 2> /dev/null) ;; esac
 case " $PLAN " in *" launcher "*)
 	: > "$FLAGS/zyperos_restart"
-	for p in $(pidof zyperos.elf 2> /dev/null); do $KILL -TERM "$p"; done ;;
+	# The launcher alone (device_head's launcher, which this file has not):
+	# the kernel's follower has the name too
+	for p in $(pidof zyperos.elf 2> /dev/null); do
+		case $(tr '\0' ' ' < "$PROC/$p/cmdline" 2> /dev/null) in *zyperos.elf\ ) $KILL -TERM "$p" ;; esac
+	done ;;
 esac
 rm -f "$FLAGS/px2-restart.sh"
 PX2_STEPS
@@ -468,7 +490,7 @@ look() {
 [ -f "$PROC/sys/kernel/random/boot_id" ] && echo "boot=$(cat "$PROC/sys/kernel/random/boot_id")"
 for w in $PLAN; do
 	case $w in
-	launcher | reboot) look zyperos.elf "$(pidof zyperos.elf 2> /dev/null | cut -d' ' -f1)" "$DEST/zyperos.elf" ;;
+	launcher | reboot) look zyperos.elf "$(launcher | head -n 1)" "$DEST/zyperos.elf" ;;
 	diatom)
 		p=$(cat "$FLAGS/diatom.pid" 2> /dev/null)
 		[ -n "$p" ] && [ "$(cat "$PROC/$p/comm" 2> /dev/null)" = diatom ] || p=
@@ -526,7 +548,7 @@ say_plan() {
 	else
 		echo "px2-deploy: restarting $(plan_names)"
 	fi
-	[ -z "$LATER" ] || echo "px2-deploy: read at their next use (a port, System Update), nothing to restart for:$LATER"
+	[ -z "$LATER" ] || echo "px2-deploy: read at their next use (a port, System Update, Share Screen), nothing to restart for:$LATER"
 	return 0
 }
 
@@ -579,7 +601,8 @@ true
 EOF
 	} > "$W/status.sh"
 	$SSH 'sh -s' < "$W/status.sh"
-	exit $?
+	DONE=1
+	exit 0
 fi
 
 if [ "$MODE" = restore ]; then
@@ -647,10 +670,11 @@ EOF
 	awk -F"$TAB" '$1 == "restored" || $1 == "unbound" { print $2 }' "$W/done" > "$W/changed"
 	plan
 	say_plan
-	[ "$NORESTART" = 1 ] && exit 0
+	[ "$NORESTART" = 1 ] && { DONE=1; exit 0; }
 	restart
 	verify
-	exit $?
+	DONE=1
+	exit 0
 fi
 
 # --- deploy -------------------------------------------------------------------
@@ -694,6 +718,7 @@ awk -F"$TAB" 'NR == FNR { have[$2] = $1; next } have[$3] != $1' "$W/sysremote" "
 same=$(($(wc -l < "$W/local") - $(wc -l < "$W/card.list")))
 if [ ! -s "$W/card.list" ] && [ ! -s "$W/sys.list" ]; then
 	echo "px2-deploy: the card has every one of these $same files already; nothing sent, nothing restarted"
+	DONE=1
 	exit 0
 fi
 while IFS="$TAB" read -r s f rel; do
@@ -755,7 +780,7 @@ n=$(grep -c "^put$TAB" "$W/done" || true)
 [ "$n" -gt 0 ] && echo "px2-deploy: $n file$([ "$n" = 1 ] || echo s) on the card$([ "$KEEP" = 1 ] && echo "; the card's own are kept: tools/px2 restore puts them back")"
 awk -F"$TAB" '$1 == "bound" { print "px2-deploy: " $2 " stands in for the system'"'"'s own until the next restart (or tools/px2 restore)" }' "$W/done"
 say_plan
-[ "$NORESTART" = 1 ] && exit 0
+[ "$NORESTART" = 1 ] && { DONE=1; exit 0; }
 restart
 rc=0
 verify || rc=$?
@@ -784,4 +809,5 @@ if [ -n "$REBOOT_SYS" ] && [ "$rc" = 0 ]; then
 	restart
 	verify || rc=$?
 fi
-exit $rc
+[ "$rc" = 0 ] || exit "$rc"
+DONE=1

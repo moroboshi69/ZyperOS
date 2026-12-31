@@ -2,8 +2,8 @@
 
 The Anbernic RG35XX SP is the Anbernic H700 (four Cortex-A53, Mali-G31) in a
 clamshell case: a 640x480 panel on an RGB+SPI interface, **two microSD
-slots**, a USB-C port that follows its ID pin, and no HDMI, camera, PCIe or
-second radio. The two slots divide the work: **TF1** carries the system - the
+slots**, a USB-C port that follows its ID pin, a mini-HDMI port, and no
+camera, PCIe or second radio. The two slots divide the work: **TF1** carries the system - the
 `ZyperOS/` folder, saves, states, BIOS and settings; **TF2** is for extra
 games, in a later PR (below, "What is left, in order"). ZyperOS's port is
 `plastron/buildroot/board/rg35xxsp/`.
@@ -35,8 +35,10 @@ and reset line, and the button pads and codes were read from its tree.
 What the unit did not show, and this page marks as unmeasured throughout: the
 first ZyperOS frame and the boot budget's inner edges, every button press under
 ZyperOS (the driver is built; no key has been pressed under ZyperOS), the lid and
-suspend, the Wi-Fi, brightness and volume levels, and the battery and charger
-readings.
+suspend, the Wi-Fi, the brightness levels, and the battery and charger readings.
+One of the last has been seen since, on a unit with 1.1.2's kernel and patch
+0166: the charge state at the end of a charge ("The hardware", the battery's
+row).
 
 ### The boot budget
 
@@ -60,8 +62,10 @@ ticks, is the boundary between the kernel's share and userspace's; the
 launcher's log line `boot: first frame` marks the other end, in the same clock,
 as `docs/device-test-ab.md` uses it. The kernel's first edge - the instant the
 kernel takes over from U-Boot - is in neither: stamping it needs a program as
-the initramfs's `/rdinit`, and that tool is not in this tree yet. Until it
-lands, "BROM, boot0 and U-Boot" is the stopwatch's total minus the two inner
+the initramfs's `/rdinit`, and that tool is not in this tree yet. The log pack
+has the time without a stopwatch: `about.txt`'s `before the kernel`, from the
+processor's counter, which runs from reset (`src/device/startmarks.h`). Until
+the tool lands, "BROM, boot0 and U-Boot" is the stopwatch's total minus the two inner
 edges, and the table says so.
 
 ### What the kernel leaves out
@@ -96,13 +100,12 @@ trim as well as its own.
 
 The kernel keeps, and why:
 
-- **The HDMI controller.** The SP has no HDMI port, but the unit's tree
-  enables `6000000.hdmi` and 0204's HDMI sound machine names it, and
-  sun4i-drm's component walk follows tcon-top's HDMI ports to that node: a
-  tree with the node enabled and no driver leaves the display engine waiting
-  for a component that never registers - no card1, no display, no frame. It
-  is a device tree change (disable the node, drop 0204), not a config line,
-  and it is worth 2 to 4 ms when someone does it.
+- **The HDMI controller.** It is the SP's mini-HDMI port (below, "The HDMI
+  port"). The display needs its driver either way: the unit's tree enables
+  `6000000.hdmi`, 0204's HDMI sound machine names it, and sun4i-drm's
+  component walk follows tcon-top's HDMI ports to that node, so a tree with
+  the node enabled and no driver leaves the display engine waiting for a
+  component that never registers - no card1, no display, no frame.
 - **exFAT**, because it is what the games partition is (`mkfs.exfat` in
   `board/px2/rootfs-overlay/etc/init.d/datapart`).
 - **USB audio and USB HID**, because the USB-C port follows its ID pin and can
@@ -123,7 +126,7 @@ The card sets `bootdelay=0` and no USB or network initialisation, boots
 | EFI | not built | `CONFIG_EFI_LOADER=n` in the fragment |
 | The kernel | `Image.lz4`, unpacked straight to `kernel_addr_r` | `boot-slot.cmd`; U-Boot reads the card at about 17 MB/s (`post-image.sh`), so the smaller file is the shorter read |
 | USB | not enumerated: no `CONFIG_CMD_USB` and no `CONFIG_USB_STORAGE`, so the distro script's usb target is not built at all | U-Boot's `.config` |
-| Network | compiled in (`NET`, `CMD_NET`, `CMD_DHCP`, `CMD_PXE`) but only reached after *both* slots fail to boot: the distro script scans mmc0 first and `boot.scr` transfers control | `boot.scr`'s `zy_slot_boot` and the two fallbacks in `boot-slot.cmd` |
+| Network | compiled in (`NET`, `CMD_NET`, `CMD_DHCP`, `CMD_PXE`) but only reached when *both* slots fail to boot and the power-off after them does nothing: the distro script scans mmc0 first and `boot.scr` transfers control | `board/zyperos/start-tries.cmd` and `start-refused.cmd`, around `boot-slot.cmd` |
 | Environment | `ENV_IS_IN_FAT`, 64 KiB, and no `uboot.env` on the card: the read is a FAT lookup that misses | `genimage.cfg`'s boot partition |
 
 Nothing here is worth removing: the network code costs binary size and no boot
@@ -142,16 +145,22 @@ time (it runs only where the card has already failed to boot).
 | Its boot loader (TF-A and U-Boot) | built and committed; the unit's boot chain was timed under ROCKNIX only | `board/rg35xxsp/bootloader/`, `make -C plastron rg35xxsp-bootloader` |
 | The launcher's device file and Diatom's port | built and checked on the host; not run on a unit | `src/device/rg35xxsp.c`, `diatom/port/rg35xxsp.c` (the Pixel 2's, with the SP's keys, GPU node and codec) |
 | The buttons | the codes are the unit's tree's; not pressed under ZyperOS yet | `src/device/rg35xxsp_input.h`, below, "The face buttons' codes" |
-| Sound | the H616 codec's route is set at the start; the volume window is unmeasured | `src/device/rg35xxsp_levels.h` |
-| The headphone jack | not read: the tree has no detect line, so the image has no jackswitch | below, "The hardware" |
-| Wi-Fi, the hotspot | built (RTL8821CS, wpa_supplicant, hostapd); not tried | `board/rg35xxsp/rg35xxsp.config` |
+| Sound | the H616 codec's route is set at the start, its line out at 0 dB; the volume window is walked by ear on one unit (2026-12-24): positions 1 and 20, speaker and headphones | `src/device/rg35xxsp_levels.h` |
+| Improved Speaker | a tuning made by ear on a unit on 1.1.2, with the line out at 0 dB | `res/speaker/rg35xxsp.tune`, [speaker tuning](../speaker-tuning.md) |
+| The headphone jack | works on one unit (2026-12-24, this change on 1.1.2): the speaker goes quiet as headphones go in, they play, and it returns as they come out, through restarts. Their volume window is the speaker's, walked by ear at both ends with the line out at 0 dB | below, "The hardware" and "The headphone jack" |
+| Wi-Fi, the hotspot | on one unit (2026-12-24) it joined a home network, and the hotspot came up in 1.4 s. On another (2026-12-26, [Board 449](https://zyperos.com/board/449)) a phone joined that hotspot and used Wi-Fi File Transfer on it | `board/rg35xxsp/rg35xxsp.config` |
+| Player 2 (NES and Super Nintendo), the Link Cable over Wi-Fi | built: p2d in the payload, the kernel's `INET_DIAG_DESTROY` for the link's cut; not tried | the profile's `player2` and `link_wifi`; below, "Player 2 and the Link Cable" |
 | The charging screen, and a power-off with a charger in | built: lastoff reads the AXP717's `axp20x-usb`; not tried | `board/rg35xxsp/rootfs-overlay/etc/default/lastoff` |
 | File Transfer over the USB cable | built: usbrole owns the cable's link (ROLE=device, LINK_GADGET: the kernel has no role switch, its PHY follows the ID pin), binds the gadget at each power-in and tells a computer from a charger in its 3 s probe; the launcher asks it. Not tried | `board/rg35xxsp/rootfs-overlay/etc/default/usbrole`, `src/device/rg35xxsp_usb.h` |
 | Developer Tools' Power and USB page | the port's 5 V is `usb0-vbus` | the profile's `usb_5v` |
-| Ports, PortMaster | none: the image carries no bash (`HAS_PORTS=0`) | `sd/rg35xxsp/device.sh` |
-| Screen Colors, Night Mode | none: this kernel has no gamma table | the profile's `screen_colors` |
-| Rumble | the motor is in the tree; off until a unit has felt it | the profile's `rumble` |
-| Bluetooth, NES Player 2, the second card (TF2), the lid and suspend | not started | below, "What is left, in order" |
+| HDMI | the picture goes to a TV on the port and back to the panel; no sound over HDMI yet | below, "The HDMI port" |
+| Ports, PortMaster | common runtime, SP gamepad and portkeys; image and payload must pass their checks | `sd/rg35xxsp/device.sh` |
+| Share Screen, Record Anywhere | built, not tried on a unit: `zycap` reads its DRM display, and the sign, the pill and the level bar over a port are on the cursor window | kernel patch 0165; `src/device/rg35xxsp_build.c` |
+| Screen Colors, Night Mode | built, not seen on a unit: the LCD timing controller's gamma table. No Saturation | kernel patch 0164; the profile's `screen_colors` |
+| Rumble | built: the joypad's motor on PWM channel 2, in MENU > Sound > Rumble and in games; not felt on a unit yet | the profile's `rumble`, `src/device/rg35xxsp_coreopts.c` |
+| The second card (TF2), for games | built: cardslot in the image, two slots in the profile; not tried on a unit | `board/rg35xxsp/rootfs-overlay/etc/default/cardslot`, `src/device/rg35xxsp_profile.c` |
+| The lid and its sleep | written, on, not tried on a unit | "The lid and sleep"; `src/lid.c`, `src/lidrun.c`, kernel patch 0054 |
+| Bluetooth | not started | below, "What is left, in order" |
 | A release: config/devices, the installer, zyperos.com | from 1.1.2 | `config/devices`, `res/update/min-system-rg35xxsp`, plastron's `make release-rg35xxsp`, `installer/src-tauri/src/cards.rs`, `site/devices.json` |
 
 On the host, every screen can be seen as the RG35XX SP:
@@ -177,14 +186,44 @@ written from; "chosen" means a value ZyperOS's tree or code sets, not a reading.
 | Volume | two keys of their own, PE1 (down) and PE2 (up), not a rocker axis | 2024.dts; `src/device/rg35xxsp_input.h` | unmeasured |
 | Power key | the AXP717's `axp20x-pek`, which sends `KEY_POWER` | `dts/README`; `src/device/rg35xxsp.c` | no power-key event read under ZyperOS |
 | Wi-Fi | the RTL8821CS is on the board, so a missing `wlan0` is Wi-Fi off, not a missing adapter | `src/device/rg35xxsp.c` header | not tried |
-| Lid | `gpio-keys-lid`, PE7, `SW_LID`, `wakeup-source` | the unit's tree; inherited from `sun50i-h700-anbernic-rg35xx-sp.dts` | not tried; suspend comes later |
+| Lid | `gpio-keys-lid`, PE7, `SW_LID`, `wakeup-source` | the unit's tree; inherited from `sun50i-h700-anbernic-rg35xx-sp.dts` | read, and it puts the handheld to sleep; not tried on a unit |
 | RTC | the SoC's RTC, inherited from `sun50i-h616.dtsi`; no board node of its own | `dts/README` (the file adds only what the chain does not) | unmeasured |
-| PMIC / battery | the AXP717's charger and gauge (`axp20x-usb`, `axp20x-battery`), not the RK817's | `src/device/rg35xxsp.c` header | voltage, charge and `usb_type` unmeasured on the unit |
+| PMIC / battery | the AXP717's charger and gauge (`axp20x-usb`, `battery`), not the RK817's; a finished charge reads `Full` (kernel patch 0166, `make check-charge-full`), where mainline says `Not charging` | `src/device/rg35xxsp.c` header; kernel patches 0124 and 0166 | the status register read on a unit at the end of a charge (0xb3, 0x95, 0x94), and `Full` there with the same patch on 1.1.2's kernel; voltage and `usb_type` unmeasured on the unit |
 | Backlight | `pwm-backlight` on pwm0, PD28, 40,000 ns period; eight anchor levels expanded to 0..2499, default level 0; the launcher's twelve rungs | `dts/README`; `src/device/rg35xxsp_levels.h` | chosen, not measured: the levels, the default and the top are unverified |
 | USB-C | follows its ID pin in the kernel (phy-sun4i-usb, `usb0_id_det-gpios` PI4; no USB role switch, no otg manager). usbrole owns the gadget's link and tells a computer from a charger | the 7.2 kernel's PHY and MUSB source; the built tree; `rg35xxsp_usb.h` | usbrole's probe waits 3 s; unmeasured on a computer |
-| Headphone jack | Anbernic's product sheet shows a 3.5 mm jack on the bottom edge. The tree deletes the codec's `hp-det-gpios` (PI3, the Plus's jack detect), so no switch is read: the image has no jackswitch, and the launcher reads no jack (`RK_JACK 0`) | the product sheet; `dts/sun50i-h700-anbernic-rg35xxsp-zyperos.dts` | not tried: whether headphones play, and whether PI3 is the SP's jack detect |
-| Sound | the SoC's H616 codec: "DAC Playback Volume", "Line Out Playback Volume", "Speaker Switch" | `src/device/rg35xxsp_levels.h` | volume levels unmeasured |
-| Suspend | none claimed; the lid is a wakeup key only until the lid and suspend land | the unit's tree | unmeasured |
+| Headphone jack | a 3.5 mm jack on the bottom edge, its detect line on PI3, active high (the codec's `hp-det-gpios`). The kernel makes it the input switch "H616 Audio Codec Headphone Jack" (`SW_HEADPHONE_INSERT`) | the product sheet; the stock firmware's tree (`hp-det-gpio` on PI3); mainline's b2163b513e97 and 86a8f1aef970 | yes, on one unit (2026-12-24): PI3 reads 0 with nothing in the jack and 1 with headphones in |
+| Sound | the SoC's H616 codec: "DAC Playback Volume" is the level, "Line Out Playback Volume" is held, and "Speaker Switch" is jackswitch's alone. The line out is held at 31 (0 dB), as Anbernic's tree (`lineout-vol = <0x1f>`), muOS and Knulli have it; the volume keys move the DAC from raw 26 (position 1) to 63 (position 20, 0 dB) | `src/device/rg35xxsp_levels.h` | the line out at 18 (-19.5 dB) before, read on a unit (register 0x310 = 0x0015e812); the window walked by ear on one unit (2026-12-24): positions 1 and 20, speaker and headphones. No loudness measured |
+| Suspend | s2idle only, not tried on a unit ("The lid and sleep") | the boot firmware offers no deeper one | unmeasured |
+
+### The HDMI port
+
+The launcher and Diatom each draw on the first connected display with a mode,
+so there is only one usable output. `device_display` (`sd/rg35xxsp/device.sh`) runs before both
+start and before each launcher restart: only a connected TV reporting a mode
+turns the panel and its backlight off. Otherwise it keeps or restores the panel.
+An empty mode list does not count as a usable TV, even if the connector says
+connected; an empty EDID alone does not disqualify a reported mode. A plug
+updates the status alone, so the launcher writes `detect` once for each plug to
+have the modes listed. The panel has no
+hotplug pin, so `detect` leaves it disconnected once it has been off. The
+launcher also checks for a cable change before SDL finds its connector.
+
+A TV plugged in or taken out is the kernel's hotplug uevent
+(`src/device/rg35xxsp_hdmi.h`). The launcher keeps its place and ends, a game
+saves its state and ends as at a power-off, and `launch.sh` starts both again
+on the other display. A TV plugged in while File Transfer moves files or a
+download runs waits until they are done, the picture staying on the panel; one
+taken out never waits, as nothing would show the picture. If the panel cannot
+be turned off for a TV, the picture stays on the panel. Charging comes back to the charging screen. The mode
+is the TV's preferred one up to 1920x1080 at 60 Hz (`src/outmode.h`, the same
+rule on the DRM connector's modes in both programs), and the launcher's
+4:3 canvas goes in its middle.
+
+A port is a program of its own, and nothing runs `device_display` while one is
+open: a cable plugged in or pulled then takes effect as the port ends, and
+pulled from a TV that showed the port, it leaves the panel dark until then.
+
+Sound stays on the speaker: nothing opens the HDMI sound card yet.
 
 ### The face buttons' codes
 
@@ -213,6 +252,143 @@ button, the fourth of its keys in code order, **X**, and BTN_NORTH, the third,
 A and B names disagree with their codes the same way, and there the caps are
 what the launcher follows too. The codes are the unit's dtb's until a tester
 presses them under ZyperOS (below, "For a tester with an RG35XX SP").
+
+## The lid and sleep
+
+**On, and not tried on a unit yet**: the profile's `lid` is `DEV_LID_SLEEPS`, so
+that the owners of one can test it. A file named `lid-off.txt` at the top of the
+card turns the sleep off from the next start (`sd/rg35xxsp/device.sh`): the
+switch is then only read and logged.
+
+What a shut lid does then (src/lid.h, src/lidrun.c):
+
+- **The screen goes dark at once.** A game is paused, its save is written to
+  the card and its state where leaving it would write it, before anything
+  sleeps. A sleep that never wakes loses nothing. The time the lid is shut is
+  not play time.
+- **The handheld sleeps**, unless something is playing or running: music plays
+  on in the dark with the lock on, and a download, a scrape, an update or a
+  transfer ends first. File Transfer that is only on, with nobody connected,
+  does not hold it. Off on its charger it stays awake and dark, as it is with
+  the lid open, so taking the charger out turns it off.
+- **A game that does not pause in five seconds** sleeps as it is, so that the
+  handheld is not awake in a bag for it. The log says so, and again as the lid
+  opens. It is saved the moment it does pause, and asked once more before a low
+  battery turns the handheld off.
+- **A switch that fails shut** leaves no dark handheld. POWER lights the
+  screen, and three presses of the keys the lid covers in that light
+  (`LID_LIT_KEYS`) say that somebody has it open. The log says that the switch
+  is wrong, and the lid is left alone until the next start. Ten presses over a
+  minute with no light do the same. One that reads shut from the start on is
+  not listened to before it has read open once. Both are kept in
+  `/tmp/zyperos_lid`, over a launcher that starts again.
+- **With the picture on a TV the lid does nothing.** Shut, the handheld plays on
+  there. A TV that goes with the lid shut starts the launcher again on the
+  panel, dark, and it waits 15 seconds (`LID_START_MS`) before it sleeps, so a
+  signal that dropped and is back is seen.
+- **Opening it lights the screen**, opens the lock the lid put on, and the game
+  goes on. A lock the player put on stays.
+- **POWER with the lid shut only lights the screen**, for ten seconds. Held as
+  MENU > Power Button has it, it turns the handheld off.
+- **It turns itself off after five minutes** (the profile's `lid_off_s`), so a
+  quick look comes back at once and a longer break costs no battery. The time
+  runs from the lid, or from the end of the last thing that kept it awake: a
+  song, a download, a transfer, a linked game. The next start opens the game
+  where it was.
+- **Only with the game proven saved.** Its save and its state must both be
+  answered for. If not, it is asked once more, and if that fails too the
+  handheld stays asleep and no time turns it off. That is a core that keeps no
+  state, a full card, and a game that hangs.
+  Auto Off does not count while the lid is shut.
+- **Over a port the lid does nothing yet.** The launcher is not there then, and
+  portkeys does not read the switch: the port runs on, its picture lit.
+- **Below 5% battery** (`LID_LOW_PCT`) it turns off whatever else.
+- **On the charger it sleeps on.** A power-off with a charger in is a restart
+  into the charging screen, which draws more than the sleep, and the AXP717
+  goes back to charging without a limit when it turns off (0x19 bit 1, reset
+  with the system). The five minutes start as the charger comes out. With a
+  Charge Limit set it looks every five minutes (`LID_LOOK_LIMIT_S`): the
+  kernel's watch over the limit sleeps too, and looks again at each wake.
+- **Off, the lid cannot start it.** The switch is on the H700's own pin PE7,
+  which has no power then. The AXP717 starts for its POWER pin, for a charger
+  or a battery put in, and for a low level on its IRQ pin (datasheet 6.5.4.2),
+  and nothing in the tree joins the lid to one of them. So after five minutes
+  the player opens the lid and presses POWER.
+
+### The sleep itself
+
+The kernel's s2idle: `mem` into `/sys/power/state`. The boot firmware offers no
+deeper one (`/sys/power/mem_sleep` holds `[s2idle]` alone), so the memory and
+the chip stay powered and the processors stop. What it takes:
+
+- **The wakeup count.** The launcher reads `/sys/power/wakeup_count`, looks at
+  the lid, and writes the count back before it asks. A lid opened in between
+  makes the write or the sleep fail, and the launcher sees it open. The switch
+  wakes the handheld only by its opening edge, so an opening missed here would
+  leave it asleep, open.
+- **A wakeup source that never ends** is not waited for: the kernel's read of
+  the count has no end, and the launcher would hang in it. After five seconds
+  the sleep is put off a minute, and the log names the source.
+- **A wake with the lid still shut** (the charger, the clock, POWER) does not
+  end the sleep: it looks at the battery and sleeps again. Ten sleeps in a row
+  of under two seconds stop it for a minute, dark, with a line in the log.
+- **The chip's watchdog stops for the sleep** (kernel patch 0054). It counts on
+  while the processors stand still, and its 16 seconds would restart the
+  handheld. The launcher's own watchdogs take a sleep for what it is and not
+  for a launcher that hangs (src/wdog.h, src/hwdog.c).
+- **The clock that wakes it** is the H616's own, `sun6i-rtc`. The PCF8563 has
+  no interrupt in the tree.
+- **POWER's press** is kept from the launcher by the kernel when it is what
+  woke it, so it is read from the count of its interrupt (`axp20x-pek-dbf`).
+- **The bounce** is the tree's, `debounce-interval = <300>`.
+
+`make check-lid` holds the rules and the kernel's part against files, and
+`make check-lidrun` the launcher's, over a handheld stood in for. Neither can
+say that this board sleeps, wakes, or gets its panel, sound and Wi-Fi back.
+
+### Proving it on a unit
+
+First with `lid-off.txt` on the card, so that the lid is only watched. In the log (File Transfer >
+**Download logs**, or `.userdata/rg35xxsp/logs/`):
+
+    lid: watched only: shut, nothing sleeps
+    lid: gpio-keys-lid at /dev/input/event2, open
+    lid: the kernel's states "freeze mem", mem_sleep "[s2idle]", wakeup_count there, the clock that wakes it /sys/class/rtc/rtc1, POWER's interrupt come 0 times
+
+1. Close and open the lid five times, slowly: `lid: closed` and `lid: opened`,
+   once each time. One that never says `opened` must not be made to sleep.
+
+Then without that file, and nothing on the card that is not kept
+elsewhere:
+
+2. On the shelf, close the lid for ten seconds and open it. The screen comes
+   back, and the log says `lid: awake after`, with the kernel's count one
+   higher.
+3. The same for two minutes: longer than every watchdog. The handheld must not
+   have restarted.
+4. Close and open it at once, ten times. It never stays dark while open.
+5. In a game, save in it, close the lid at once, open it a minute later. The
+   game goes on, with picture and sound.
+6. In a game, close the lid, then hold POWER until the power is cut. At the
+   next start the game's save and its state are those of the close.
+7. Lid shut, put the charger in and take it out. It stays dark, and opens
+   normally. No `holds the handheld awake` in the log; the same with a
+   computer on the cable.
+8. Lid shut, press POWER: light for ten seconds, dark again.
+9. Music on, close the lid: it plays on, the volume keys work, and opening the
+   lid shows no lock.
+10. A download on, close the lid: it ends, then the handheld sleeps.
+11. After a sleep, Wi-Fi comes back by itself, and Bluetooth sound too.
+12. In a game, lid shut for six minutes, then open: it is off. POWER starts it,
+    and the game opens where it was. The log says `min with nothing to do:
+    turning off`, and at the start `first frame` and `the first game runs`.
+13. A download on, lid shut until six minutes after its end: it ended, and the
+    handheld is off.
+14. On the charger, lid shut for ten minutes: asleep, not off. Then below 10%
+    with no charger, over a game: off, and the game's state is there.
+
+What a sleep costs is not known. An hour of it, on a card
+with the profile's time made longer, would say.
 
 ## Measurements
 
@@ -266,8 +442,7 @@ few minutes.
   anything. Each line in it says what it does; a line starting with `#` is off.
 - Its log names the device tree that booted (`rg35xxsp: model`), the kernel's
   line, and the kernel's own lines on the panel, the power chip and the card.
-- Its version is a test one, so System Update offers it nothing, and the
-  second card slot is not wired into the launcher yet.
+- Its version is a test one, so System Update offers it nothing.
 
 ### Switching panels
 
@@ -287,6 +462,47 @@ differs in the panel's first compatible string
 compatible loads a different panel firmware blob and gives a garbled screen
 (`dts/README`).
 
+### The headphone jack
+
+The H616 codec has one output, its line out, and the board gives it to the
+speaker's amplifier and to the 3.5 mm jack alike: with nothing done, sound
+comes from both at once (mainline's 86a8f1aef970 says so of this series, the
+SP among them). Three parts deal with it:
+
+- **The switch.** The tree gives the codec its detect line, `hp-det-gpios` on
+  PI3, active high, as the stock firmware, mainline (b2163b513e97), Knulli and
+  ROCKNIX have it.
+- **The speaker.** The kernel's driver moves only the card's "Headphone" pin
+  by the switch, never the speaker. plastron's jackswitch does that, as
+  alsa-ucm-conf does on this codec (`ucm2/Allwinner/sun4i-h616/HiFi.conf`):
+  "Speaker Switch" off while headphones are in, on otherwise. It picks this
+  rule by the card's controls, a "Speaker Switch" and no "Playback Mux", and
+  turns the speaker off only because the tree says the jack is proven
+  (`zyperos,jack-proven`). With the speaker off, the driver drops the
+  amplifier's enable (PI5) and its supply (cldo1, patch 0163); headphones play
+  all the same. The launcher and Diatom do not write that switch.
+- **The level.** The launcher, Diatom and a port's volume keys read the same
+  switch for the volume's window, the headphones mark and Audio Output. The
+  headphones' window is the speaker's numbers
+  (`src/device/rg35xxsp_levels.h`), so a plug moves no level. A volume kept by
+  1.1.2 or 1.1.3-rc.1, whose line out was 19.5 dB lower, is moved once at the
+  first start to the nearest step that is not louder: 20 to 11, 10 to 3, 8 to
+  2, and its boost off (`src/device/rg35xxsp_volume.h`,
+  `make check-rg35xxsp-volume`). Steps 1 to 7 become 1, which is louder than 1
+  to 5 were by 2 to 9 dB, near -43 dB. The older ZyperOS after a Roll Back
+  plays that step quieter, and a volume turned up there is not moved again at
+  the next update.
+- **Whose jack.** A PS5 pad has a headset jack that reports the same switch, so
+  jackswitch, the launcher and Diatom take the one of sound card 0 alone
+  (`src/device/evown.h`). A reading that fails is not "no headphones": the
+  launcher and Diatom keep the last one, and jackswitch ends, as it does when
+  the card refuses a change, for init to start it on the card and the jack as
+  they are then.
+
+Each change is logged: `jackswitch: headphones in, Speaker Switch off` in
+`dmesg`, and `audio: headphone jack in (the kernel's switch)` in
+`zyperos.log`.
+
 ### Where the pieces are
 
 | Part | Where |
@@ -304,21 +520,20 @@ compatible loads a different panel firmware blob and gives a garbled screen
    taken from `board/px2/patches/linux` by reference now that #624 is on main -
    and 17 GPIO keys are described in the tree. The table and codes above are
    what it delivers; they are not measured until a tester presses each key.
-2. **The lid and suspend.** `gpio-keys-lid` (PE7, `SW_LID`,
-   `wakeup-source`) is in the tree, but closing the lid does nothing that has
-   been measured: no suspend entry, no wake, no lid event under ZyperOS.
+2. **The lid and its sleep.** Written and on: "The lid and sleep" has the
+   fourteen steps a unit goes through.
 3. **The unmeasured hardware.** The GPU steps (whether Panfrost renders and
-   what it costs), the volume window and the twelve brightness rungs (their
-   top, their floor, the default of 0), and the AXP717's `usb_type` are all
+   what it costs), the twelve brightness rungs (their top, their floor, the
+   default of 0), and the AXP717's `usb_type` are all
    chosen or inherited, not read on the unit. The cable probe's 3 s wait is
    equally unmeasured on a real computer.
 4. **The other H700 handhelds.** The SP has an image of its own
    (`rg35xxsp`), which ZyperOS Installer writes from 1.1.2. The other H700
    boards (RG35XX H, RG40XX H and V, RG CubeXX, RG28XX, RG34XX SP) need their
    own trees and profiles, as handhelds this image carries.
-5. **The second card.** TF1 carries the system today; TF2 is reserved for
-   extra games in a later PR. Nothing mounts TF2 yet, and the games partition
-   still grows over the rest of TF1 on the first start.
+5. **The second card on a unit.** TF1 carries the system, and cardslot reads
+   a card of games in TF2. No unit has run it yet. The games partition still
+   grows over the rest of TF1 on the first start.
 
 ## For a tester with an RG35XX SP
 
@@ -341,7 +556,7 @@ panel first (above, "Switching panels") before reporting anything.
 ### 3. The buttons
 
 Unlock Developer Mode (hold L2 and R2 together for five seconds on
-About's first page), open Developer Tools (About's last row) > Buttons and
+About ZyperOS's first page), open Developer Tools (System's last row) > Buttons and
 Input, press A to start its test, and press every key once, in this order:
 UP, DOWN, LEFT, RIGHT, A, B, X, Y, L1, L2, R1, R2, SELECT, START, MENU, then
 VOL- and VOL+, then POWER. The page lights each key on the drawing and shows
@@ -362,6 +577,7 @@ what the kernel sends for it.
   (each start's `zyperos.log`).
 - With File Transfer, once the screen and the keys work: **Download logs** on
   its page. Wi-Fi is on the board (RTL8821CS), so no adapter is needed.
+  Both are in it.
 
 ### 5. Power behaviour
 
@@ -374,10 +590,52 @@ what the kernel sends for it.
   percentage and voltage it reported at the end, and whether the AXP717's
   `usb_type` said what was plugged in.
 - Close the lid and say what happens: nothing, a suspend, or a wakeup on
-  opening. (Lid support is a later PR; until then "nothing" is the expected answer.)
+  opening. (It sleeps and wakes on opening is the expected answer.)
 - Time three cold starts with a stopwatch, press to first ZyperOS frame, and
   give the median, plus `dmesg | grep 'Run /init'` and the launcher's
   `boot: first frame` line from each.
+
+### 6. Player 2 and the Link Cable
+
+Both go over the handheld's own Wi-Fi network, so start with that. Each step
+says what to see. Stop at the first one that fails and send the logs.
+
+1. **The hotspot.** MENU > Connections: turn Wi-Fi off. Open **Wi-Fi File
+   Transfer**, point a phone's camera at the code and join. The page asks for
+   the PIN on the phone. Leave the screen.
+2. **Player 2 on the hotspot.** Start an NES game for two players. MENU >
+   **Player 2** > **Phone**, and join with the phone's camera. The page says
+   `Connected`, and the phone shows the game. Play five minutes: the phone's
+   buttons move player 2, the picture keeps up, and the game's own speed and
+   sound stay as they were. The same in a Super Nintendo game.
+3. **Player 2 on your home Wi-Fi.** The same with both on that network.
+4. **Off again.** **Player 2** > **Off**, then quit the game: Wi-Fi is as it was
+   before, on or off.
+5. **The Link Cable,** with a second ZyperOS handheld (each one with Wi-Fi) and
+   a Game Boy game that links. Set **Core** to gambatte on both. The SP hosts and
+   the other joins; then the other hosts and the SP joins. Both say
+   `Linked with ...`, and a trade or a match goes through.
+6. **The cut.** While linked, turn the other handheld off. The SP's game goes on
+   after about six seconds: it does not stay frozen.
+
+In the logs: the `hotspot:` lines, and for the Link Cable the `link:` lines,
+`link: linked with ...` and, at step 6, `link: the game's link cut`.
+
+### 7. Screen Colors and Night Mode
+
+Kernel patch 0164 was written from Allwinner's driver and has not met a panel.
+On a card with SSH, `R=$(ls -d /sys/kernel/debug/regmap/*lcd-controller* | head -1)`:
+
+1. Night Mode on: the picture turns warm, towards yellow. Towards blue, the
+   table's three colours are in the wrong order.
+2. `grep -E '^0*(000|400|5fc|7fc):' $R/registers`: bit 30 of `000` is on, and
+   the three entries are not all alike. The same after a game, after the lid
+   has been closed for ten seconds, and after a restart. The launcher does not
+   write a table again that the kernel says it has, so one lost by the chip
+   stays lost until a setting changes.
+3. Go through Screen Colors and look at the top of the picture at each change.
+   The table is off while it is written, in the time between two frames; a
+   flash of the plain colours in the first lines says that this is too short.
 
 ## What only a real RG35XX SP can answer
 
@@ -391,11 +649,30 @@ what the kernel sends for it.
   build host.
 - Whether Panfrost renders, and what the GPU steps cost.
 - The brightness rungs (0..2499: the default 0, the top, and whether the panel
-  is visible at the low end) and the volume window (where it is loud and where
-  it distorts).
-- The AXP717's readings: `usb_type`, charge state, the gauge's percentages and
-  the real cutoff.
+  is visible at the low end).
+- When the AXP717 cuts the power itself, POWER held. The log of each start says
+  it (`rg35xxsp: power chip 0x22 0x.. 0x26 0x14`). The last digit of 0x26
+  counts: 4 to 7 is 6 s, as the datasheet has it at reset; 0 to 3 is 4 s; 8 and
+  above is later still. It cuts there only with bit 1 of 0x22 set (its last
+  digit 2, 3, 6, 7, a, b, e or f), which the factory decides. What another
+  system wrote to 0x26 stays until the battery is taken off, so each unit's own
+  log counts. hwdog only looks at a hold here
+  (`BR2_PACKAGE_HWDOG_POWER_LOOK`): past 4 s it says so in the log, and at the
+  end how long the hold was. Writing the card and turning off, as on the
+  Pixel 2, comes once units have said 6 s or more.
+- The AXP717's readings: `usb_type`, the gauge's percentages and the real
+  cutoff. The charge state was seen on one unit, on 1.1.2's kernel with patch
+  0166: Charging, then Full at the end of a charge that stops at 4.1 V, and
+  still Full after 22 hours on the charger. Not seen: this kernel, a charge to
+  ZyperOS's own 4.2 V, and the cable pulled out at Full.
+- Whether the percentage is right at the end of a charge. It is the AXP717's
+  own number, and no battery model is given to the chip. battery.log (in
+  **Download logs**, `/etc/default/battlog`) holds it beside the voltage and
+  the current: at the start, every ten minutes with the cable in, when the
+  charger's status changes, at each step of 3 points and at the power-off.
+  Not while the lid is shut: the unit sleeps then. Wanted: a charge to Full
+  with the lid open, the cable out, and half an hour of play after it.
 - Whether the lid suspends and wakes the unit, and whether a computer on
   the USB-C cable is recognised as a device (the 3 s probe).
-- That TF2 works as the second card: that the launcher and the games partition
-  use it as the later PR intends.
+- That TF2 works as the second card: with a card of games in it, the launcher
+  asks to add its games, and they start.

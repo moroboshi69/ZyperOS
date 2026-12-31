@@ -1,0 +1,21 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Tarik Caramanico <tarikcaramanico@gmail.com>
+Subject: [PATCH] brick_defconfig: the A133's second USB host's
+ drivers (ehci1, ohci1), for the Brick Pro's back USB-C port, a host and
+ nothing else, as TrimUI's kernel has them. They do nothing until a device
+ tree has the port on: the Brick Pro's has it off
+
+---
+diff --git a/arch/arm64/configs/brick_defconfig b/arch/arm64/configs/brick_defconfig
+--- a/arch/arm64/configs/brick_defconfig
++++ b/arch/arm64/configs/brick_defconfig
+@@ -236,7 +236,9 @@
+ CONFIG_USB_SUNXI_HCD=y
+ CONFIG_USB_SUNXI_HCI=y
+ CONFIG_USB_SUNXI_EHCI0=y
++CONFIG_USB_SUNXI_EHCI1=y
+ CONFIG_USB_SUNXI_OHCI0=y
++CONFIG_USB_SUNXI_OHCI1=y
+ CONFIG_USB_GADGET=y
+ CONFIG_USB_SUNXI_UDC0=y
+ CONFIG_USB_CONFIGFS=y

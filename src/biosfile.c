@@ -14,10 +14,16 @@
 #include "md5.h"
 
 /* A name is there when it is a file that can be read: what the launcher
- * asked before it knew sizes (access R_OK), less a folder of the name */
+ * asked before it knew sizes (access R_OK), less a folder of the name. One
+ * that ends in a slash is a folder (blueMSX's Machines/), and a file of that
+ * name is not it */
 static bool bios_there(const char *path, struct stat *st)
 {
-	return stat(path, st) == 0 && S_ISREG(st->st_mode) && access(path, R_OK) == 0;
+	size_t n = strlen(path);
+	const bool folder = n && path[n - 1] == '/';
+
+	return stat(path, st) == 0 && (folder ? S_ISDIR(st->st_mode) : S_ISREG(st->st_mode)) &&
+	       access(path, R_OK) == 0;
 }
 
 static bool size_good(const unsigned *want, off_t bytes)
@@ -44,7 +50,7 @@ static bios_state check_names(const char *names, const unsigned (*bytes)[CFG_BIO
 
 		snprintf(path, sizeof path, "%s/%.*s", dir, (int)n, p);
 		if (n && bios_there(path, &st)) {
-			const unsigned *want = k < CFG_BIOS_NAMES ? bytes[k] : NULL;
+			const unsigned *want = bytes && k < CFG_BIOS_NAMES ? bytes[k] : NULL;
 
 			if (r->state == BIOS_WRONG_SIZE) {
 				/* After the bad file: the first name past it that is
@@ -115,17 +121,100 @@ bool bios_needs(const system_cfg *s, const char *file, bool disc)
 	return names_for(s, file, disc, &bytes, NULL) != NULL;
 }
 
+/* The files the shelf's core reads when they are there: names in groups, a
+ * comma between groups and a plus inside one. In a group of one, a file of the
+ * wrong size is one to delete. In a bigger one each needs the others, so a
+ * wrong size is said as any is, and a file without its other as missing. */
+static bios_state check_reads(const system_cfg *s, const char *dir, bios_result *r)
+{
+	const char *p = s->reads;
+	int k = 0;
+
+	memset(r, 0, sizeof *r);
+	if (!*p || strcmp(s->core, s->reads_core)) return r->state = BIOS_OK;
+	while (*p) {
+		const char *end = p + strcspn(p, ",");
+		const bool alone = !memchr(p, '+', (size_t)(end - p));
+		char lacks[CFG_STR] = "";
+		int have = 0;
+
+		while (p < end) {
+			size_t n = strcspn(p, ",+");
+			char path[CFG_STR * 3];
+			struct stat st;
+
+			snprintf(path, sizeof path, "%s/%.*s", dir, (int)n, p);
+			if (n && !bios_there(path, &st)) {
+				if (!lacks[0]) snprintf(lacks, sizeof lacks, "%.*s", (int)n, p);
+			} else if (n) {
+				const unsigned *want = k < CFG_BIOS_NAMES ? s->reads_bytes[k] : NULL;
+
+				have++;
+				if (want && want[0] && !size_good(want, st.st_size)) {
+					snprintf(r->name, sizeof r->name, "%.*s", (int)n, p);
+					r->have = (unsigned long long)st.st_size;
+					r->want = want[0];
+					r->spare = alone;
+					return r->state = BIOS_WRONG_SIZE;
+				}
+			}
+			k++;
+			p += n;
+			if (*p == '+') p++;
+		}
+		if (have && lacks[0]) {
+			snprintf(r->name, sizeof r->name, "%s", lacks);
+			return r->state = BIOS_MISSING;
+		}
+		if (*p) p++;
+	}
+	return r->state = BIOS_OK;
+}
+
+bool bios_set_missing(const system_cfg *s, const char *rom, const char *dir, bios_result *r)
+{
+	const char *slash = strrchr(rom, '/');
+
+	if (!s->set_bios[0] || strcmp(s->core, s->set_core)) {
+		memset(r, 0, sizeof *r);
+		return false;
+	}
+	/* "./name" is beside the game; in Bios/ it is the plain name again */
+	for (const char *p = s->set_bios; slash && *p; p += strcspn(p, ","), p += *p == ',') {
+		char path[CFG_STR * 4];
+		struct stat st;
+
+		if (strncmp(p, "./", 2)) continue;
+		snprintf(path, sizeof path, "%.*s/%.*s", (int)(slash - rom), rom, (int)strcspn(p + 2, ","), p + 2);
+		if (bios_there(path, &st)) {
+			memset(r, 0, sizeof *r);
+			return false;
+		}
+	}
+	return check_names(s->set_bios, NULL, dir, r) == BIOS_MISSING;
+}
+
 bios_state bios_check_file(const system_cfg *s, const char *file, bool disc, const char *dir,
                            bios_result *r)
 {
 	const unsigned (*bytes)[CFG_BIOS_SIZES] = NULL;
 	const char *names = names_for(s, file, disc, &bytes, NULL);
 
-	if (!names) {
-		memset(r, 0, sizeof *r);
-		return r->state = BIOS_OK;
-	}
-	return check_names(names, bytes, dir, r);
+	if (names && check_names(names, bytes, dir, r) != BIOS_OK) return r->state;
+	return check_reads(s, dir, r);
+}
+
+bios_state bios_check_refused(const system_cfg *s, const char *file, const char *dir,
+                              bios_result *r)
+{
+	const char *dot = strrchr(file, '/');
+
+	dot = strrchr(dot ? dot : file, '.');
+	if (s->disc_bios[0] && dot && !strcasecmp(dot, ".hive") &&
+	    bios_check_file(s, file, true, dir, r) != BIOS_OK)
+		return r->state;
+	memset(r, 0, sizeof *r);
+	return r->state = BIOS_OK;
 }
 
 static void size_bytes(unsigned long long bytes, char *out, size_t n)
@@ -162,6 +251,8 @@ void bios_message(const bios_result *r, char *out, size_t n)
 	}
 	if (r->good[0])
 		snprintf(out, n, T(S_LAUNCH_BIOS_HIDES), r->name, have, r->good);
+	else if (r->spare)
+		snprintf(out, n, T(S_LAUNCH_BIOS_SPARE), r->name, have);
 	else
 		snprintf(out, n, T(S_LAUNCH_BIOS_SIZE), r->name, have, want);
 }

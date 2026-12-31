@@ -1,0 +1,8 @@
+config BR2_PACKAGE_WILDMIDI
+	bool "wildmidi"
+	depends on !BR2_STATIC_LIBS
+	help
+	  The shared MIDI library for ports such as Fade to Black.
+	  No standalone player or sound bank is installed.
+
+	  https://github.com/Mindwerks/wildmidi

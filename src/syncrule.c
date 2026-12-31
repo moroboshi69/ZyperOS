@@ -251,38 +251,38 @@ sync_mark syncstat_mark(const syncstat *s, sync_run r, int *pct)
 	return s->cut ? SYNCMARK_WARN : SYNCMARK_NONE;
 }
 
-void syncstat_value(const syncstat *s, sync_run r, long long now, long long ran_s, char *out, size_t n)
+bool syncstat_value(const syncstat *s, sync_run r, long long now, long long ran_s, char *out, size_t n)
 {
 	long long ago;
 
 	switch (r) {
 	case SR_OFF: case SR_NO_ENGINE:
 		snprintf(out, n, "%s", T(S_MENU_OFF_TITLE));
-		return;
+		return false;
 	case SR_NEEDS_WIFI: case SR_NO_NETWORK:
 		snprintf(out, n, "%s", T(S_MENU_NEEDS_WIFI));
-		return;
+		return false;
 	case SR_WAIT_BATTERY:
 		snprintf(out, n, "%s", T(S_SYNC_VALUE_BATTERY));
-		return;
+		return false;
 	case SR_WAIT_HEAT:
 		snprintf(out, n, "%s", T(S_SYNC_VALUE_HOT));
-		return;
+		return false;
 	case SR_GAME: case SR_RUN:
 		break;
 	}
 	if (r == SR_RUN && syncstat_moving(s)) {
 		snprintf(out, n, T(S_SYNC_VALUE_SYNCING), syncstat_pct(s));
-		return;
+		return false;
 	}
 	if (s->cut) {
 		snprintf(out, n, "%s", T(S_SYNC_VALUE_NOT_FINISHED));
-		return;
+		return false;
 	}
 	/* Every paired device as this one at the last check */
 	if (s->up) {
 		snprintf(out, n, "%s", T(S_SYNC_UP_TO_DATE));
-		return;
+		return false;
 	}
 	/* One not reached for long, while the engine had that long to reach
 	 * it: by its name alone, as MENU's row has room for little more than
@@ -290,17 +290,18 @@ void syncstat_value(const syncstat *s, sync_run r, long long now, long long ran_
 	ago = now - s->away_seen;
 	if (r == SR_RUN && s->away[0] && s->away_seen > 0 && ran_s >= SYNCSTAT_AWAY_S && ago >= SYNCSTAT_AWAY_S) {
 		snprintf(out, n, T(S_SYNC_VALUE_AWAY), s->away);
-		return;
+		return true;
 	}
 	if (s->last_done <= 0) {
 		snprintf(out, n, "%s", T(S_SYNC_VALUE_NEVER));
-		return;
+		return false;
 	}
 	ago = now - s->last_done;
 	if (ago < 60)            snprintf(out, n, "%s", T(S_SYNC_VALUE_NOW));
 	else if (ago < 3600)     snprintf(out, n, T(S_SYNC_VALUE_MIN), (int)(ago / 60));
 	else if (ago < 86400)    snprintf(out, n, T(S_SYNC_VALUE_HOURS), (int)(ago / 3600));
 	else                     snprintf(out, n, T(S_SYNC_VALUE_DAYS), (int)(ago / 86400));
+	return false;
 }
 
 void syncstat_seen(long long seen, long long now, char *out, size_t n)

@@ -1,0 +1,21 @@
+# Saves' words in English: what every other language falls back to.
+title = Saves
+count = Count
+change = Change
+on = On
+off = Off
+row.count = Count
+row.ten = Count by Ten
+row.down = Count Down
+saved = Everything is saved.
+waits = Not saved yet. It is written at the next pause or quit.
+writes = Saves written so far: %s.
+unread.heading = Save Not Read
+unread.damaged = The save is damaged, so Saves starts clean. The old file is kept as save.unread.
+unread.left = The save did not read from the card, so Saves starts clean and saves nothing this time. The file stays as it is.
+unread.newer = The save is from a newer version of Saves, so this one starts clean. The old file is kept as save.unread.
+ok = OK
+reset.heading = Reset Progress
+reset.words = Set the count back to 0? The settings stay. This cannot be undone.
+reset = Reset
+cancel = Cancel

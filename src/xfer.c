@@ -9,17 +9,30 @@
 
 #include "xfer.h"
 
+#include "cardown.h"
 #include "i18n.h"
 
-static xfer_root g_roots[9];
-static str_id    g_label[9];        /* each root's label, as a string's ID */
+#define ROOTS_MAX (9 + XFER_FOLDERS_MAX)
+static xfer_root g_roots[ROOTS_MAX];
+static str_id    g_label[ROOTS_MAX];  /* each root's label, as a string's ID */
 static int       g_nroots;
+static char      g_card_dir[XFER_PATH_MAX];   /* the system card's top */
+
+/* Received (xfer_set_share): a share's own place, in no list of roots */
+static xfer_root g_received;
+static bool      g_share;
 
 /* The second card (xfer_set_card2, xfer_card2_set) */
 static char       g_card2_mount[XFER_PATH_MAX];
 static bool     (*g_card2_known)(const char *folder);
 static xfer_card2 g_card2;
 static char       g_card2_games[XFER_PATH_MAX];
+
+/* The apps' card folders (xfer_set_folders), for the next xfer_init */
+static char g_folders[XFER_FOLDERS_MAX][XFER_FOLDER_MAX + 1];
+static int  g_nfolders;
+static char g_card_top[XFER_PATH_MAX];    /* the system card's top (xfer_init) */
+#define APP_ROOT "app."                   /* before a folder's name in a URL */
 
 static void add_root(const char *name, str_id label, const char *fmt,
                      const char *base, bool no_cfg)
@@ -38,10 +51,62 @@ static void add_root(const char *name, str_id label, const char *fmt,
 	g_nroots++;
 }
 
+/* A card folder's name a place may have (xfer.h): nobody's at the card's
+ * top, by the one table of whose the names there are (src/cardown.h) */
+static bool folder_ok(const char *name)
+{
+	size_t n = name ? strlen(name) : 0, i;
+
+	if (n == 0 || n > XFER_FOLDER_MAX || name[0] == ' ' || name[n - 1] == ' ') return false;
+	for (i = 0; i < n; i++) {
+		char c = name[i];
+
+		if (!(c >= 'a' && c <= 'z') && !(c >= 'A' && c <= 'Z') && !(c >= '0' && c <= '9') &&
+		    !(c == ' ' && name[i + 1] != ' ')) return false;
+	}
+	if (!cardown_free(name)) return false;
+	return true;
+}
+
+/* Whether one of the places set so far is that folder already */
+static bool folder_set(const char *name)
+{
+	for (int i = 0; i < g_nfolders; i++)
+		if (cardown_same(name, g_folders[i])) return true;
+	return false;
+}
+
+void xfer_set_folders(const char *const *names, int count)
+{
+	g_nfolders = 0;
+	for (int i = 0; names && i < count && g_nfolders < XFER_FOLDERS_MAX; i++)
+		if (folder_ok(names[i]) && !folder_set(names[i]))
+			snprintf(g_folders[g_nfolders++], sizeof g_folders[0], "%s", names[i]);
+}
+
+/* An app's card folder as a root, its label its own name: the root's, so a
+ * list set later changes nothing here */
+static void add_folder(int i, const char *card_dir)
+{
+	xfer_root *r;
+
+	if (g_nroots >= ROOTS_MAX) return;
+	r = &g_roots[g_nroots];
+	memset(r, 0, sizeof *r);
+	r->app = true;
+	snprintf(r->name, sizeof r->name, APP_ROOT "%s", g_folders[i]);
+	r->label = r->name + strlen(APP_ROOT);
+	if (snprintf(r->path, sizeof r->path, "%s/%s", card_dir, g_folders[i]) >= (int)sizeof r->path) return;
+	g_nroots++;
+}
+
 void xfer_init(const char *roms_dir, const char *card_dir,
                const char *shared_dir)
 {
 	g_nroots = 0;
+	snprintf(g_card_dir, sizeof g_card_dir, "%s", card_dir);
+	if (snprintf(g_card_top, sizeof g_card_top, "%s", card_dir) >= (int)sizeof g_card_top)
+		g_card_top[0] = '\0';
 	/* cores/ is deliberately not among these. A .so uploaded there
 	 * is dlopen'd into the launcher's own address space on the next launch,
 	 * which makes an upload form a way to run code as root and a way to break
@@ -63,6 +128,8 @@ void xfer_init(const char *roms_dir, const char *card_dir,
 	add_root("books", S_TRANSFER_ROOT_BOOKS, "%s/Audiobooks", card_dir, false);
 	/* And MP4's films and series, its third folder, for the same reason. */
 	add_root("videos", S_TRANSFER_ROOT_VIDEOS, "%s/Videos", card_dir, false);
+	/* And the folders the installed apps keep the player's files in */
+	for (int i = 0; i < g_nfolders; i++) add_folder(i, card_dir);
 	/* The menu music's own folder (src/bgm.h), filled from here as Music is
 	 * (2026-11-13: a folder of its own for the owner's songs, filled from
 	 * Flash Drive, the card or this page) */
@@ -86,9 +153,31 @@ void xfer_init(const char *roms_dir, const char *card_dir,
 	 * under this root out of listings and out of every path that resolves. */
 	add_root("saves",  S_TRANSFER_ROOT_SAVES,  "%s/Saves", card_dir, false);
 	add_root("states", S_TRANSFER_ROOT_STATES, "%s/.zyperos", shared_dir, true);
+	/* Received is not one of these: the page lists these, and a path the
+	 * page sends is looked up among these alone. It has no label, since
+	 * nothing ever shows it as a root. One that does not fit is no place. */
+	memset(&g_received, 0, sizeof g_received);
+	snprintf(g_received.name, sizeof g_received.name, "received");
+	g_received.label = "";
+	if (snprintf(g_received.path, sizeof g_received.path, "%s/Received", card_dir) >=
+	    (int)sizeof g_received.path)
+		g_received.path[0] = '\0';
 }
 
 int xfer_root_count(void) { return g_nroots; }
+
+const char *xfer_card_top(const xfer_root *rt)
+{
+	return rt->card2 ? g_card2_mount : g_card_dir;
+}
+
+
+void xfer_set_share(bool on) { g_share = on; }
+
+const xfer_root *xfer_received(void)
+{
+	return g_received.path[0] ? &g_received : NULL;
+}
 
 void xfer_set_card2(const char *mount, bool (*known)(const char *folder))
 {
@@ -149,6 +238,17 @@ static const xfer_root *root_of(const char *abs, int *depth)
 		if (n > best && !strncmp(abs, g_roots[i].path, n) &&
 		    (abs[n] == '\0' || abs[n] == '/')) {
 			root = &g_roots[i];
+			best = n;
+		}
+	}
+	/* Received, a share's server on or not: this is asked of a path that
+	 * is on the card already, never of one a page sent */
+	if (g_received.path[0]) {
+		size_t n = strlen(g_received.path);
+
+		if (n > best && !strncmp(abs, g_received.path, n) &&
+		    (abs[n] == '\0' || abs[n] == '/')) {
+			root = &g_received;
 			best = n;
 		}
 	}
@@ -239,7 +339,7 @@ xfer_del xfer_delete_rule(const char *abs, const char **why)
 		return XFER_DEL_EMPTY;
 	}
 	if (!strcmp(root->name, "music") || !strcmp(root->name, "books") ||
-	    !strcmp(root->name, "bgm"))
+	    !strcmp(root->name, "bgm") || root->app)
 		return XFER_DEL_ALL;
 	if (why) *why = T(S_TRANSFER_WHY_EMPTY);
 	return XFER_DEL_EMPTY;
@@ -250,7 +350,7 @@ const xfer_root *xfer_root_at(int i)
 	if (i < 0 || i >= g_nroots) return NULL;
 	/* In the language that is on now, not the one File Transfer opened in:
 	 * it goes on behind the shelf, where MENU can change it */
-	g_roots[i].label = T(g_label[i]);
+	if (!g_roots[i].app) g_roots[i].label = T(g_label[i]);
 	return &g_roots[i];
 }
 
@@ -349,12 +449,44 @@ bool xfer_inside(const char *abs)
 		if (!n || (n == 1 && seg[0] == '.') || (n == 2 && seg[0] == '.' && seg[1] == '.'))
 			return false;
 	} while (*p);
+	if (root->app) {
+		struct stat st;
+
+		if (lstat(root->path, &st) != 0 || !S_ISDIR(st.st_mode)) return false;
+	}
 	/* Its folder where the links take it, under where they take the root */
 	if (snprintf(dir, sizeof dir, "%s", abs) >= (int)sizeof dir) return false;
 	*strrchr(dir, '/') = '\0';
 	if (!realpath(dir, rdir) || !realpath(root->path, rroot)) return false;
 	n = strlen(rroot);
 	return !strncmp(rdir, rroot, n) && (rdir[n] == '\0' || rdir[n] == '/');
+}
+
+bool xfer_left(const char *abs, const char **rel)
+{
+	char folder[XFER_FOLDER_MAX + 1];
+	const char *p, *seg;
+	size_t n = strlen(g_card_top);
+	const xfer_root *root;
+	int depth;
+
+	if (!abs || !n || strncmp(abs, g_card_top, n) || abs[n] != '/') return false;
+	if ((root = root_of(abs, &depth)) && !root->app) return false;
+	p = abs + n + 1;
+	n = strcspn(p, "/");
+	if (n >= sizeof folder || p[n] != '/') return false;
+	memcpy(folder, p, n);
+	folder[n] = '\0';
+	if (!folder_ok(folder)) return false;
+	*rel = p;
+	p += n;
+	do {
+		seg = ++p;
+		while (*p && *p != '/') p++;
+		n = (size_t)(p - seg);
+		if (!n || (n == 1 && seg[0] == '.') || (n == 2 && seg[0] == '.' && seg[1] == '.')) return false;
+	} while (*p);
+	return true;
 }
 
 bool xfer_resolve(const char *url_path, char *out, size_t outn)
@@ -378,6 +510,10 @@ bool xfer_resolve(const char *url_path, char *out, size_t outn)
 	if (*p == '/') *p++ = '\0';
 	for (i = 0; i < g_nroots; i++)
 		if (!strcmp(seg, g_roots[i].name)) { root = &g_roots[i]; break; }
+	/* Received, to a share's server alone (xfer_set_share): the same
+	 * decoded name, and every rule below as for a root */
+	if (!root && g_share && g_received.path[0] && !strcmp(seg, g_received.name))
+		root = &g_received;
 	if (!root || !reachable(root)) return false;
 
 	used = strlen(root->path);
@@ -411,9 +547,11 @@ bool xfer_resolve(const char *url_path, char *out, size_t outn)
 	}
 	/* A card that may have links (xfer.h): each name past the root, where
 	 * it is on the card. The first that is not there ends the look, since
-	 * nothing below a name that is not there is there either. */
-	if (root->card2) {
-		size_t at = strlen(root->path);
+	 * nothing below a name that is not there is there either. An app's
+	 * folder the same way and its own name with it: the app's program
+	 * writes there, and could leave a link where the folder was. */
+	if (root->card2 || root->app) {
+		size_t at = root->app ? (size_t)(strrchr(root->path, '/') - root->path) : strlen(root->path);
 
 		while (out[at] == '/') {
 			struct stat st;

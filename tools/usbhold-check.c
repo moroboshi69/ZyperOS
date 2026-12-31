@@ -53,6 +53,7 @@
 #include "../src/usblink.h"
 #include "../src/usbpeer.h"
 #include "../src/usbport.h"
+#include "../plastron/buildroot/package/usbrole/src/contact.h"
 #include "../plastron/buildroot/package/usbrole/src/rule.h"
 #include "../plastron/buildroot/package/usbdrive/src/hostport.h"
 
@@ -277,6 +278,42 @@ static void computer_takes(void)
 	if (!strcmp(b, "1") && !strcmp(role, "device")) put(g_state, "configured\n");
 }
 
+/* usbrole's state line, as it writes it (usbpower.h) */
+static void there(const char *role, const char *word)
+{
+	char path[200], line[160];
+
+	snprintf(path, sizeof path, "%s/state", g_run);
+	snprintf(line, sizeof line, "plug=0 ask=0 pin=0 vbus=0 computer=0 role=%s auto=0 paused=0 fed=- there=%s\n", role, word);
+	put(path, line);
+}
+
+/* The same with usbrole's number for the computer */
+static void there_nr(const char *word, int contact)
+{
+	char w[40];
+
+	snprintf(w, sizeof w, "%s contact=%d", word, contact);
+	there("host", w);
+}
+
+/* A launcher that starts, looks at the port for a second and leaves: whether
+ * it told of a computer */
+static bool next_launcher(void)
+{
+	int st = 0;
+	pid_t l = fork();
+
+	if (l == 0) {
+		bool told = false;
+
+		for (unsigned t = 50000; t < 51000; t += 250) told |= usblink_charge(NULL, t);
+		_exit(told);
+	}
+	waitpid(l, &st, 0);
+	return WIFEXITED(st) && WEXITSTATUS(st) == 1;
+}
+
 static bool role_is(const char *want, unsigned within_ms)
 {
 	char role[16];
@@ -328,6 +365,11 @@ static void board_facts(void)
 		CHECK(pwm && end && strstr(pwm, "status = \"disabled\"") &&
 		      strstr(pwm, "status = \"disabled\"") < end,
 		      "PWM0 is on: its probe would take GPIO0_B7 from vcc_host and the port's 5 V with it");
+		reg = strstr(t, "&otg_switch {");
+		end = reg ? strstr(reg, "};") : NULL;
+		CHECK(reg && end && strstr(reg, "/delete-property/ regulator-boot-on;") &&
+		      strstr(reg, "/delete-property/ regulator-boot-on;") < end,
+		      "the R36S's otg_switch must drop regulator-boot-on: the start would feed the RK817's own charger input for 30 s");
 		reg = strstr(t, "vcc_host: regulator-vcc-host {");
 		end = reg ? strstr(reg, "};") : NULL;
 		CHECK(reg && end, "the R36S's vcc_host regulator not found");
@@ -392,9 +434,8 @@ static void board_facts(void)
 	      strstr(t, "\"/sys/class/power_supply/dc-charger/online\""),
 	      "the G350's usbdrive.h does not set DEV_VBUS_IN to dc-charger/online");
 	free(t);
-	/* no kernel patch moves dwc2's order (its role switch, its vbus-supply)
-	 * but the one that makes its vbus-supply's enable and disable pair up
-	 * across role switches, so the disable is never skipped. 040 sets only
+	/* The patches that affect dwc2's role and VBUS order. 010 tracks
+	 * the supply state across role changes. 040 sets only
 	 * the Rockchip params' otg_caps.otg_rev (the gadget's OTG descriptor,
 	 * read at bind): no role switch, no vbus-supply (read again 2026-12-02).
 	 * 041 only guards dwc2_enable_acg()/dwc2_hsotg_core_connect() in
@@ -404,12 +445,33 @@ static void board_facts(void)
 	 * after dwc2_vbus_supply_exit() (5 V already off) and preserves
 	 * port_connect_status_change across dwc2_hcd_reinit() so fast
 	 * host -> device -> host switches never leave zombie USB devices
-	 * (read 2026-12-14). */
+	 * (read 2026-12-14).
+	 * 043 adds dwc2_hcd_shutdown(), called only from dwc2_driver_shutdown()
+	 * during power-off/reboot (never a role switch), stopping host mode and
+	 * calling dwc2_vbus_supply_exit() to turn 5 V off (read 2026-12-22).
+	 * 044 unconfigures attached host children in dwc2_drd_role_sw_set()
+	 * before locking hsotg->lock and calling dwc2_force_mode(hsotg, false),
+	 * without reordering or skipping dwc2_vbus_supply_exit() or moving
+	 * device connect earlier (read 2026-12-22).
+	 * 045 serializes role changes, host resets and the regulator. The
+	 * setter cuts power after child teardown and before forcing device
+	 * mode. A stale enable needs both a host request and host mode
+	 * (check-dwc2-vbus).
+	 * 9-rk3326-card-sooner adds only the option USB_DWC2_ASYNC_PROBE and
+	 * the driver's probe_type: no role switch, no vbus-supply. The kernel
+	 * waits for the probe before it mounts the root
+	 * (wait_for_device_probe), there is no initramfs and no other user of
+	 * the role switch in the kernel, so usbrole never meets a probe that
+	 * still runs (read 2026-12-27). */
 	CHECK(system("! grep -rl 'drivers/usb/dwc2/' plastron/buildroot/board/px2/patches/linux | "
 	             "grep -v -e '/2-rk3326-010-dwc2-track-vbus-supply-state.patch$' "
 	             "-e '/2-rk3326-040-dwc2-rk-otg-descriptor-no-hnp.patch$' "
 	             "-e '/2-rk3326-041-dwc2-conn-id-connect-when-enabled.patch$' "
-	             "-e '/2-rk3326-042-dwc2-disconnect-host-on-role-switch.patch$' | grep -q .") == 0,
+	             "-e '/2-rk3326-042-dwc2-disconnect-host-on-role-switch.patch$' "
+	             "-e '/2-rk3326-043-dwc2-disable-vbus-on-shutdown.patch$' "
+	             "-e '/2-rk3326-044-dwc2-unconfigure-host-children-on-role-switch.patch$' "
+	             "-e '/2-rk3326-045-dwc2-vbus-off-once-the-role-is-device.patch$' "
+	             "-e '/9-rk3326-card-sooner.patch$' | grep -q .") == 0,
 	      "another kernel patch touches drivers/usb/dwc2: read again that the 5 V goes off before the device role");
 }
 
@@ -456,8 +518,42 @@ int main(void)
 	printf("  the boot and normal use: a host, its 5 V on, no question:\n");
 	ms(40);
 	CHECK(role_is("host", 0), "the boot's port not a host");
-	CHECK(!usblink_follow(NULL, 1000) && !usblink_follow(NULL, 2000), "a plug was asked about");
+	CHECK(!usblink_charge(NULL, 1000) && !usblink_charge(NULL, 2000), "a plug was asked about");
 	CHECK(log_end() == 0, "something moved with nothing holding the port");
+
+	/* Here, while this process has looked at no cable yet: each of its
+	 * children is a launcher from its start */
+	printf("  a launcher that starts again with the cable in: one word for one plug:\n");
+	there_nr("computer", 1);
+	CHECK(next_launcher(), "a computer already on the cable at the first start not told of");
+	CHECK(!next_launcher(), "the same computer told of again by the next launcher");
+	there_nr("computer", 2);
+	CHECK(next_launcher(), "a computer plugged in while no launcher ran not told of");
+	there_nr("nothing", 2);
+	CHECK(!next_launcher(), "an empty port told of");
+	there_nr("computer", 3);
+	{
+		/* File Transfer has it before a word, and the launcher leaves */
+		pid_t l = fork();
+
+		if (l == 0) {
+			usblink_for_transfer();
+			plat_usb_peer();
+			computer_takes();
+			usblink_after_transfer(NULL);
+			plat_usb_peer();
+			_exit(0);
+		}
+		waitpid(l, NULL, 0);
+		CHECK(role_is("host", 500), "the port not a host after File Transfer");
+		there_nr("computer", 3);
+		CHECK(!next_launcher(), "File Transfer's computer told of by the next launcher");
+	}
+	there_nr("computer", 0);
+	CHECK(!next_launcher(), "a computer that came while the port was a device told of as a plug");
+	there("host", "computer");
+	CHECK(next_launcher(), "an older usbrole's computer not told of");
+	there("host", "-");
 
 	printf("  File Transfer opens: 5 V off, then the device role, then the link:\n");
 	from = log_end();
@@ -485,7 +581,53 @@ int main(void)
 	c = at("role host", from);
 	CHECK(a >= 0 && b > a && c > b && at("5V on", from) > c,
 	      "not unbind, host, 5 V on in that order (%d %d %d)", a, b, c);
-	CHECK(!usblink_follow(NULL, 9000), "the let-go port was asked about");
+	CHECK(!usblink_charge(NULL, 9000), "the let-go port was asked about");
+
+	printf("  the port at rest: usbrole's word off the lines, a computer told of once a plug, and nothing done for it:\n");
+	from = log_end();
+	CHECK(plat_usb_peer() == USB_PEER_UNKNOWN, "a port with no word from usbrole told as something");
+	there("host", "computer");
+	CHECK(plat_usb_peer() == USB_PEER_COMPUTER, "usbrole's computer not read");
+	CHECK(!usblink_charge(NULL, 20000), "the computer File Transfer had is told of as a new plug");
+	there("host", "nothing");
+	CHECK(!usblink_charge(NULL, 21000), "an empty port told of");
+	there("host", "computer");
+	CHECK(usblink_charge(NULL, 22000), "a computer's plug on the resting port not told of");
+	CHECK(!usblink_charge(NULL, 23000), "one plug told of twice");
+	there("host", "-");
+	CHECK(!usblink_charge(NULL, 24000), "a port usbrole cannot tell of told of");
+	there("host", "computer");
+	CHECK(!usblink_charge(NULL, 25000), "a moment with no word made a new plug");
+	/* File Transfer has it and closes: a host again, whose first look at the
+	 * same computer sees a contact and whose second one says it (contact.h) */
+	from = log_end();
+	usblink_for_transfer();
+	plat_usb_peer();
+	computer_takes();
+	usblink_after_transfer(NULL);
+	plat_usb_peer();
+	CHECK(role_is("host", 500) && logged("5V on", from, 500), "the port not a host with its 5 V again after File Transfer");
+	there("host", uc_word(UC_UNTOLD));
+	CHECK(!usblink_charge(NULL, 25200), "File Transfer's computer told of before a look");
+	there("host", uc_word(UC_CONTACT));
+	CHECK(!usblink_charge(NULL, 25400), "File Transfer's computer told of at the first look");
+	there("host", uc_word(UC_COMPUTER));
+	CHECK(!usblink_charge(NULL, 25600), "the computer File Transfer had is told of again after its close");
+	there("host", uc_word(UC_NOTHING));
+	CHECK(!usblink_charge(NULL, 25900), "its going told of");
+	there("host", uc_word(UC_COMPUTER));
+	CHECK(usblink_charge(NULL, 26200), "its next plug not told of");
+	from = log_end();
+	there("host", "charger");
+	CHECK(!usblink_charge(NULL, 26600) && plat_usb_peer() == USB_PEER_CHARGER, "a charger told of as a computer");
+	there("host", "nothing");             /* a Wi-Fi adapter, or an empty port */
+	CHECK(!usblink_charge(NULL, 27000), "a device of the port's own told of");
+	there("device", "computer");
+	CHECK(plat_usb_peer() == USB_PEER_UNKNOWN, "a line from while the port was a device read for the host it is now");
+	plat_usb_peer();
+	ms(40);
+	CHECK(log_end() == from && access(g_hold, F_OK) != 0, "the port's role, its 5 V or its link moved for a computer at rest");
+	there("host", "-");
 
 	printf("  a crash with no computer: a host again at once:\n");
 	{

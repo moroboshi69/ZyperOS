@@ -48,7 +48,9 @@ check-link: build-native/link-check
 	@./build-native/link-check
 
 build-native/link-check: tools/link-check.c src/link.c src/link.h src/linknet.c src/linknet.h \
-                         src/hotspot.h src/wifi.c src/wifi.h src/spawn.c src/spawn.h FORCE
+                         src/hotspot.h src/wifi.c src/wifi.h src/wifinow.c src/wifinow.h src/spawnread.c src/spawn.c \
+                         src/spawn.h FORCE
 	@mkdir -p build-native
 	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -g \
-	      -o $@ tools/link-check.c src/link.c src/linknet.c src/wifi.c src/spawn.c
+	      -o $@ tools/link-check.c src/link.c src/linknet.c src/wifi.c src/wifinow.c \
+	      src/spawnread.c src/spawn.c

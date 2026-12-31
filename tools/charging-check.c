@@ -6,6 +6,7 @@
  * and while it settles, and the screen's rules - lit, dark, a press, POWER
  * held, unplugged - across the clock's wrap. No device, no SDL. */
 #include "../src/charging.h"
+#include "../plastron/buildroot/package/gauge/src/charge_once.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -87,8 +88,7 @@ static void kind_wait(unsigned b)
 
 /* Y: to 100% this time (2026-11-11). Offered with a limit saved and the
  * battery short of full, charging up to the limit or held at it; a press
- * that only lights a dark screen does nothing more; over with the cable out
- * or full */
+ * that only lights a dark screen does nothing more; over with the cable out */
 static void full_once(void)
 {
 	ch_reading r;
@@ -106,7 +106,12 @@ static void full_once(void)
 	CHECK(ch_full_step(&r, 85, false, true, true) == CH_FULL_START, "held at the limit: Y too");
 	ch_fake_parse("100 -5 4290 wall 1 1", &r);             /* full */
 	CHECK(!ch_full_offered(&r, 85, false), "full: no Y");
-	CHECK(ch_full_step(&r, 85, true, false, false) == CH_FULL_END, "asked for, now full: over, the limit back");
+	CHECK(ch_full_step(&r, 85, true, false, false) == CH_FULL_NONE, "full in the dark: still on this cable");
+	r.full = false;
+	CHECK(ch_full_step(&r, 85, true, false, true) == CH_FULL_NONE, "100% before Full: keep this charge");
+	r.full = true;
+	r.pct = 99;
+	CHECK(ch_full_step(&r, 85, true, false, true) == CH_FULL_NONE, "Full below 100% is no unplug");
 	ch_fake_parse("70 0 3900 wall 0", &r);                 /* the cable out */
 	CHECK(!ch_full_offered(&r, 85, false), "the cable out: no Y");
 	CHECK(ch_full_step(&r, 85, true, false, true) == CH_FULL_END, "asked for, the cable out: over");
@@ -212,9 +217,93 @@ static void rules(unsigned b)
 	CHECK(ch_screen_tick(&s, b + 9000, false, false, false) == CS_START, "and it stays");
 }
 
-int main(void)
+/* POWER down as the screen comes: the hold that turned the handheld off. It
+ * is over once it is let go, however long that takes, and only a hold after
+ * that starts ZyperOS */
+static void held_from_before(unsigned b)
+{
+	/* What is left of a hold of 0.2, 1.5, 2, 3 and 5 s, a send-off later */
+	static const unsigned left[] = { 0, 400, 999, 1000, 1001, 1900, 3900 };
+	ch_screen s;
+
+	for (unsigned i = 0; i < sizeof left / sizeof left[0]; i++) {
+		bool on = true;
+		unsigned t;
+
+		ch_screen_start(&s, b);
+		for (t = 0; t < left[i]; t += 16) {
+			on = on && ch_screen_tick(&s, b + t, false, true, true) == CS_LIT;
+			on = on && ch_screen_hold(&s, b + t) == 0.0f;
+		}
+		on = on && ch_screen_tick(&s, b + left[i], false, true, true) == CS_LIT;
+		CHECK(on, "POWER still held from the power-off starts nothing, and fills no bar");
+		CHECK(ch_screen_tick(&s, b + left[i] + 16, false, false, true) == CS_LIT, "let go: the screen stays");
+		CHECK(ch_screen_tick(&s, b + left[i] + 500, true, true, true) == CS_LIT, "pressed anew: not yet");
+		CHECK(ch_screen_tick(&s, b + left[i] + 500 + DS_MS_HOLD_POWER - 1, false, true, true) == CS_LIT,
+		      "a little short of its second");
+		CHECK(ch_screen_tick(&s, b + left[i] + 500 + DS_MS_HOLD_POWER, false, true, true) == CS_START,
+		      "held its second: ZyperOS starts");
+	}
+
+	/* The cable out under that same hold: off, not on again */
+	ch_screen_start(&s, b);
+	ch_screen_tick(&s, b, false, true, true);
+	CHECK(ch_screen_tick(&s, b + 300, false, true, false) == CS_UNPLUGGED, "unplugged, POWER held from before: no start");
+	CHECK(ch_screen_tick(&s, b + 300 + DS_MS_HOLD_SHORT, false, true, false) == CS_OFF, "and it turns off");
+	/* ...and pressed anew on "Unplugged", on at once */
+	ch_screen_start(&s, b);
+	ch_screen_tick(&s, b, false, true, true);
+	ch_screen_tick(&s, b + 300, false, true, false);
+	ch_screen_tick(&s, b + 400, false, false, false);
+	CHECK(ch_screen_tick(&s, b + 500, true, true, false) == CS_START, "let go and pressed there: on at once");
+
+	/* A start the charger made, nobody at the button: lit, dark, no start */
+	ch_screen_start(&s, b);
+	for (unsigned t = 0; t < 60000; t += 100) ch_screen_tick(&s, b + t, false, false, true);
+	CHECK(s.step == CS_DARK, "nobody at the button: dark, and nothing starts");
+	/* POWER held from the cable's coming on: the launcher sees it down, or,
+	 * down since before its first look, not at all until it is let go */
+	ch_screen_start(&s, b);
+	for (unsigned t = 0; t < 5000; t += 100) ch_screen_tick(&s, b + t, false, true, true);
+	CHECK(s.step == CS_LIT, "POWER held as the cable goes in: the charging screen");
+	ch_screen_tick(&s, b + 5000, false, false, true);
+	ch_screen_tick(&s, b + 5100, true, true, true);
+	CHECK(ch_screen_tick(&s, b + 5100 + DS_MS_HOLD_POWER, false, true, true) == CS_START, "and a new hold starts it");
+}
+
+/* The desk walk sends the gauge an actual NUL-separated event in its
+ * private working directory, with the launcher gone for an app. */
+static int cable_event(void)
+{
+	char buf[4096];
+	size_t n = fread(buf, 1, sizeof buf, stdin);
+	const char *online = "sys/rk817-charger/online";
+	unsigned long long seq = charge_unplug(buf, n, online);
+
+	if (ferror(stdin) || !n || n == sizeof buf) return 2;
+	if (seq && charge_restore("zyperos_charge_full", "zyperos_charge_lock",
+	                          "sys/status", online, seq) < 0) return 1;
+	return 0;
+}
+
+static void unplug_events(void)
+{
+	const char msg[] = "change@/devices/x\0SUBSYSTEM=power_supply\0POWER_SUPPLY_NAME=rk817-charger\0"
+	                   "POWER_SUPPLY_ONLINE=0\0SEQNUM=4294967301";
+	const char *input = "/sys/class/power_supply/rk817-charger/online";
+
+	CHECK(charge_unplug(msg, sizeof msg, input) == 4294967301ULL, "the charger unplug, full sequence number");
+	CHECK(!charge_unplug(msg, sizeof msg - 1, input), "no incomplete event");
+	CHECK(!charge_unplug(msg, sizeof msg, "/sys/class/power_supply/other/online"), "not the board's input");
+	CHECK(!charge_unplug(msg, sizeof msg, "/sys/class/power_supply/xrk817-charger/online"), "not a suffix");
+}
+
+int main(int argc, char **argv)
 {
 	ch_reading r;
+
+	if (argc == 2 && !strcmp(argv[1], "--cable-event")) return cable_event();
+	unplug_events();
 
 	printf("charging: the charger's kind\n");
 	CHECK(ch_kind_parse("Unknown SDP [DCP] CDP ACA") == CH_WALL, "DCP is a wall charger");
@@ -348,8 +437,10 @@ int main(void)
 
 	printf("charging: the screen's rules\n");
 	rules(1000);
+	held_from_before(1000);
 	printf("charging: across the clock's wrap\n");
 	rules(0xFFFFFFFFu - 30000u);
+	held_from_before(0xFFFFFFFFu - 30000u);
 
 	if (failures) {
 		printf("charging: %d FAILED\n", failures);

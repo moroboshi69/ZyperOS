@@ -8,6 +8,8 @@
  *   night.warmth    1 to 10
  *   night.from      minutes into the local day
  *   night.until     minutes into the local day
+ *   night.timed     "1" while By Hours is what Quick Settings' tile turned
+ *                   away from, and gives back (night_turn); else not there
  *
  * and the migration's mark, appearance.auto_106 (AUTO_MIGRATED_KEY), out
  * of Night Mode's keys.
@@ -44,6 +46,14 @@ void night_theme_hours(const night_cfg *n);
  * FN switch holds it (fns_night_held); and its hours Auto's
  * (night_theme_hours) */
 void night_keep(const night_cfg *n);
+
+/* n's mode from here on, kept as night_keep keeps it. night_pick is a mode
+ * the player chose by its name (MENU's row and page): it is the setting, and
+ * a tile has nothing to give back. night_turn is one press of the tile at
+ * `now` (night_turned, src/nightmode.h), what it gives back kept in the
+ * database, so a start between two presses changes nothing. */
+void night_pick(night_cfg *n, night_mode m);
+void night_turn(night_cfg *n, time_t now);
 
 /* The migration (night_migrate) on the database: before the appearance and
  * the Night Hours are read at the start. Once a card: it keeps

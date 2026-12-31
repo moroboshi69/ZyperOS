@@ -10,8 +10,9 @@
  * lanes, System Update's download and install, PortMaster's installer, the
  * library read again, the second card read, checked, repaired or listed,
  * Storage's walk of a card, File Transfer's copies, MP4's cover fetch, Sync
- * at work (files moving, a scan, a pairing, a start waiting on a save), a
- * Developer Mode SSH session over Wi-Fi) holds Auto Off's clock the way the
+ * at work (files moving, a scan, a pairing, a start waiting on a save), Immich's
+ * backup sending, a recording of the screen or of a game, a
+ * Board Test, a Developer Mode SSH session over Wi-Fi) holds Auto Off's clock the way the
  * charger does: the countdown does not run while the job does, and a whole
  * fresh one starts when it ends. Nobody has to be pressing buttons for a
  * download to be work somebody is waiting for, and a handheld that powers
@@ -51,11 +52,15 @@
 typedef enum {
 	TASK_TRANSFER,      /* File Transfer: bytes moving, a browser, an SSH session, a phone */
 	TASK_COVERS,        /* MP4's album covers coming */
+	TASK_LYRICS,        /* MP4's lyrics coming (Get Lyrics) */
 	TASK_STORAGE,       /* Storage's walk of a card, and a repair of the second */
 	TASK_SSH,           /* Developer Mode's SSH: somebody signed in, over Wi-Fi above all */
 	TASK_CARD2,         /* the second card read, checked or repaired, or its games listed */
 	TASK_SYNC,          /* Sync: files moving, a folder scanned, a pairing open, a newer save or a
 	                     * BIOS file awaited at a game's start (src/syncd.h, syncd_tick) */
+	TASK_IMMICH,        /* Immich's backup: screenshots on their way to the server (src/immich_screen.c) */
+	TASK_SCREENSHARE,         /* Share Screen: somebody watches what the handheld shows, until nobody has
+	                     * touched the handheld for an hour and the share ends (src/shareidle.h) */
 	TASK_COUNT
 } task_id;
 
@@ -69,6 +74,8 @@ void task_note(task_id t, unsigned now_ms);
 /* Whether any task was noted within TASK_HOLD_MS, and which was noted last in
  * *which (may be NULL). */
 bool task_noted(unsigned now_ms, task_id *which);
+/* ...and whether this one was */
+bool task_noted_is(task_id t, unsigned now_ms);
 
 /* Its name, as the log says it. */
 const char *task_name(task_id t);
@@ -85,6 +92,9 @@ typedef struct {
 	bool cheats;        /* the Downloads lane of cheats */
 	bool portmaster;    /* PortMaster's installer: an install or an update */
 	bool library;       /* the card read again, "Updating the library" */
+	bool recording;     /* the screen or a game recorded: a cutscene has no press. It ends by
+	                     * itself at a file of 4 GB or a card with no room (src/zyrec) */
+	bool board_test;    /* a Board Test: its steps may ask for no press for minutes */
 	bool in_game;       /* a game runs: the Downloads lanes wait (src/dlq.h) */
 } task_asked;
 

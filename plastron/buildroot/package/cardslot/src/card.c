@@ -227,8 +227,9 @@ const char *cs_fsck_prog(const char *fs)
 	return !strcmp(fs, "exfat") ? "fsck.exfat" : !strcmp(fs, "vfat") ? "fsck.fat" : "e2fsck";
 }
 
-/* Read only, for all three: the second card is another system's or a
- * computer's, and the person decides what is changed on it, not a start.
+/* A start's check is read only, for all three: the second card is another
+ * system's or a computer's, and the person decides what is mended on it, not
+ * a start.
  * A repair can cost files: on a stock R36S card (2026-12-11) fsck.exfat -n
  * found, besides folders whose clusters the bitmap calls free (which -p
  * mends in the bitmap alone, tests/live.sh), a file sharing its clusters
@@ -236,7 +237,51 @@ const char *cs_fsck_prog(const char *fs)
  * ER_FILE_DUPLICATED_CLUS), and entries it deletes (ER_DE_UNKNOWN); fsck.fat
  * -a and e2fsck -p cut and delete in the same way. So the check only says
  * what it finds (the report on the system card), the kernel replays an ext
- * journal at the mount itself, and a repair is a step the person asks for. */
+ * journal at the mount itself, and a repair is a step the person asks for.
+ *
+ * One byte a start does write, on an exFAT card marked as not unmounted
+ * cleanly whose check finds nothing: the mark itself, bit 1 of byte 106 of
+ * the first sector (cs_mark_clear). The kernel keeps a mark it found at the
+ * mount (fs/exfat/super.c), so that card stayed marked for good, checked at
+ * every start and with no repair offered. No fsck writes there: exfatprogs
+ * 1.2.9's -p can change or delete entries of a card its -n ended with 0 on
+ * (an entry of an unknown type, an empty vendor allocation; tests/live.sh).
+ * For the same reason status 0 alone is not "nothing found": the mark goes
+ * only where the output is the two lines of a clean card (cs_check_read), and
+ * a card whose output names a fault is offered the repair. FAT's check counts
+ * the mark itself as a finding, so its card is offered the repair. */
+int cs_check_read(const char *out, const char *dev)
+{
+	static const char version[] = "exfatprogs version : ";
+	const char *line = strchr(out, '\n');
+	char want[80];
+	unsigned long dirs, files;
+	int n = -1;
+
+	if (strstr(out, "ERROR") || strstr(out, "files corrupted")) return CS_FAULT;
+	if (strncmp(out, version, sizeof version - 1) || !line) return CS_UNKNOWN;
+	line++;
+	snprintf(want, sizeof want, "%s: clean. directories ", dev);
+	if (strncmp(line, want, strlen(want))) return CS_UNKNOWN;
+	line += strlen(want);
+	if (sscanf(line, "%lu, files %lu%n", &dirs, &files, &n) != 2 || n < 0 || strcmp(line + n, "\n"))
+		return CS_UNKNOWN;
+	return CS_CLEAN;
+}
+
+bool cs_mark_clear(uint8_t *sector, const char *serial)
+{
+	/* the name at byte 3, the serial at 100, VolumeFlags at 106, VolumeDirty
+	 * its bit 1. The boot region's checksum leaves these flags out */
+	uint32_t n = le32(sector + 100);
+	char is[16];
+
+	snprintf(is, sizeof is, "%04X-%04X", n >> 16, n & 0xffff);
+	if (memcmp(sector + 3, "EXFAT   ", 8) || strcmp(is, serial) || !(sector[106] & 2)) return false;
+	sector[106] &= (uint8_t)~2;
+	return true;
+}
+
 const char *cs_fsck_opt(const char *fs)
 {
 	(void)fs;
@@ -246,6 +291,16 @@ const char *cs_fsck_opt(const char *fs)
 const char *cs_fsck_repair_opt(const char *fs)
 {
 	return !strcmp(fs, "vfat") ? "-a" : "-p";
+}
+
+bool cs_repair_changed(const char *out)
+{
+	return strstr(out, "\n*** Filesystem was changed ***\n") != NULL;
+}
+
+bool cs_repair_again(const char *fs, int status, bool changed, int rounds, long ms)
+{
+	return !strcmp(fs, "vfat") && status == 1 && changed && rounds < CS_REPAIR_ROUNDS && ms < CS_REPAIR_MS;
 }
 
 const char *cs_mount_data(const char *fs)
@@ -488,14 +543,33 @@ void cs_removed(cs_machine *m)
 	publish(m);
 }
 
-/* The asked repair's process ended: its follow-up read-only check, then the
- * mount */
+/* The next round of the asked repair: false when it could not start */
+static bool repair_round(cs_machine *m)
+{
+	m->check_t0 = m->ops->now_ms(m->ops->ctx);
+	m->repair_pid = m->ops->repair_start(m->ops->ctx, &m->part);
+	if (m->repair_pid <= 0) {
+		m->repair_pid = 0;
+		return false;
+	}
+	m->repair_rounds++;
+	return true;
+}
+
+/* The asked repair's process ended: once more while it finds something
+ * (cs_repair_again), then its follow-up read-only check, then the mount */
 static void repair_done(cs_machine *m, int pid, int status)
 {
 	if (!m->repair_checking) {
-		m->repaired = status;
+		long ms = m->ops->now_ms(m->ops->ctx) - m->repair_t0;
+
+		/* what an earlier round mended is said, whatever the last one says */
+		if (status > m->repaired) m->repaired = status;
 		m->repair_pid = 0;
-		say(m, "repair of %s finished with status %d; checking what is left", m->part.dev, status);
+		if (cs_repair_again(m->part.fs.fs, status, m->ops->repair_changed(m->ops->ctx), m->repair_rounds, ms) &&
+		    repair_round(m)) return;
+		say(m, "repair of %s finished with status %d after %d round%s in %ld ms; checking what is left", m->part.dev,
+		    status, m->repair_rounds, m->repair_rounds == 1 ? "" : "s", ms);
 		m->check_t0 = m->ops->now_ms(m->ops->ctx);
 		m->check_pid = m->ops->check_start(m->ops->ctx, &m->part);
 		if (m->check_pid > 0) {
@@ -527,6 +601,23 @@ void cs_check_done(cs_machine *m, int pid, int status)
 	m->status = status;
 	m->check_ms = m->ops->now_ms(m->ops->ctx) - m->check_t0;
 	say(m, "check finished with status %d after %ld ms", status, m->check_ms);
+	if (!status && !strcmp(m->part.fs.fs, "exfat")) {
+		int found = m->ops->check_read(m->ops->ctx, &m->part);
+
+		if (found == CS_FAULT) {
+			/* fsck's "errors left": Storage offers the repair */
+			m->status = 4;
+			say(m, "the check ended with 0 and names a fault; the mark stays");
+		} else if (found != CS_CLEAN) {
+			say(m, "the check's output is not a clean card's; the mark stays");
+		} else if (!m->want_hold && !m->want_eject) {
+			/* nothing is written on a card the person wants out or lent */
+			int err = m->ops->mark_off(m->ops->ctx, &m->part);
+
+			if (err) say(m, "the mark stays: %s", strerror(err));
+			else say(m, "nothing found: took the mark off");
+		}
+	}
 	if (m->want_hold) m->state = CS_HELD;
 	else if (m->want_eject) m->state = CS_EJECTED;
 	else mount_now(m);
@@ -582,10 +673,9 @@ void cs_request(cs_machine *m, const char *word)
 		}
 		m->repaired = m->left = -1;
 		m->repair_checking = false;
-		m->check_t0 = m->ops->now_ms(m->ops->ctx);
-		m->repair_pid = m->ops->repair_start(m->ops->ctx, &m->part);
-		if (m->repair_pid <= 0) {
-			m->repair_pid = 0;
+		m->repair_rounds = 0;
+		m->repair_t0 = m->ops->now_ms(m->ops->ctx);
+		if (!repair_round(m)) {
 			snprintf(m->refused, sizeof m->refused, "repair could not start");
 			mount_now(m);
 			publish(m);

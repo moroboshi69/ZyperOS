@@ -33,7 +33,7 @@ BR2_PACKAGE_ZONEINFO=y
 # (board/zyperos/patches): SDL2 finding a pad of buttons alone, as the
 # Brick's is, and the keyboard PortMaster's gptokeyb makes for a port, with
 # no udev. Then the Brick's own: SDL2's pvrfb video and its GLES 2 shaders.
-BR2_GLOBAL_PATCH_DIR="$(BR2_EXTERNAL_PX2_PATH)/board/zyperos/patches $(BR2_EXTERNAL_PX2_PATH)/board/brick/patches"
+BR2_GLOBAL_PATCH_DIR="$(BR2_EXTERNAL_PX2_PATH)/board/zyperos/patches $(BR2_EXTERNAL_PX2_PATH)/board/brick/patches $(BR2_EXTERNAL_PX2_PATH)/board/brick/patches-headers-4.9"
 BR2_ROOTFS_OVERLAY="$(BR2_EXTERNAL_PX2_PATH)/board/brick/rootfs-overlay"
 # udhcpd for the USB link: see the fragment; then the ports' applets (pgrep,
 # pkill...), board/zyperos/ports-busybox.fragment, the same on every board
@@ -72,6 +72,11 @@ BR2_PACKAGE_GAUGE=y
 # gadget's binds following the cable's power
 # (board/brick/rootfs-overlay/etc/default/usbrole)
 BR2_PACKAGE_USBROLE=y
+# An iPhone's internet over the USB cable: usbmuxd, which the iPhone has to
+# trust before its Personal Hotspot answers the kernel's ipheth
+# (package/usbmuxd). The launcher runs it only for an iPhone the player asked
+# to go online through
+BR2_PACKAGE_USBMUXD=y
 # The kernel modules (the GPU's, the gamepad's) and the two startup tools, in
 # /usr/lib/brick, where /etc/init.d/brick loads and runs them
 BR2_PACKAGE_BRICK_KMODS=y
@@ -92,6 +97,15 @@ BR2_PACKAGE_WPA_SUPPLICANT_WPA3=y
 # Sync's engine (MENU > Connections > Sync, src/syncd.h): Syncthing, which
 # the launcher runs only while Sync is on and never during a game
 BR2_PACKAGE_SYNCTHING=y
+# A Java phone game's save states (diatom/src/procstate.h): its game is a
+# process of its own, which CRIU writes to files and makes again from them
+BR2_PACKAGE_ZYPEROS_CRIU=y
+# and its clocks go on after a restart, for which Linux 4.9 has nothing
+BR2_PACKAGE_ZYPEROS_ONECLOCK=y
+# Private Network's Meshnet program (MENU > Connections > Private Network,
+# meshnet/), which the launcher runs only once a player signed in
+BR2_PACKAGE_ZYPER_MESHNET=y
+BR2_PACKAGE_ZYPER_TAILSCALE=y
 # The XR829's firmware, closed, from outside the repository (see its package)
 BR2_PACKAGE_XR829_FIRMWARE=y
 # Wi-Fi File Transfer's hotspot, NES Player 2's and the Link Cable's

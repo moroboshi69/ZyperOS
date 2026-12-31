@@ -34,6 +34,21 @@ void levels_init(void);
  * key did something this frame. */
 bool levels_keys(in_state *in, int where);
 
+/* One step of `kind` (OSDBAR_VOLUME, OSDBAR_BRIGHT) with no key: `dir` +1
+ * or -1, `held` for a repeat, where the last levels_keys said the keys are.
+ * What a key's press does, all of it (the device's level, the boost, the
+ * motor's tap, the pop): Left and Right on a level's tile of the Quick
+ * Settings sheet. False where nothing moved: the level at its end. A press
+ * on the top that charges the boost is no end. */
+bool levels_step(int kind, int dir, bool held);
+
+/* Right is held on the tile of `kind`: in the next levels_keys, and in that
+ * one alone, it is that level's own key going up held down, so a hold on the
+ * tile charges the boost and opens it as the key's does. Said before each
+ * pass's levels_keys for as long as it is so; the first one it is not said
+ * for is the let-go, whichever screen's it is. */
+void levels_hold(int kind);
+
 /* The bar's look for `kind` (OSDBAR_VOLUME, OSDBAR_BRIGHT) now, for
  * plat_draw_osd: false for any other kind */
 bool levels_look(int kind, osdbar_look *out);

@@ -16,8 +16,11 @@ CHECKS += check-wifi-start
 #| standard error (the log, by its callers) the XR829 driver's kernel lines from its last load only
 #| and, with no wlan0, each of the chip's firmware files against the image's list (whole, damaged
 #| with both sums, or missing) and how to put them back, where a start and a radio that worked
-#| read neither the kernel's log nor a file's bytes; flock is the computer's, or one in perl on
-#| macOS
+#| read neither the kernel's log nor a file's bytes; the Smart Pro S's (board/smartpros) too: one
+#| supplicant, off, and what hangs; the word each leaves in the lock's file (up, failed, down, kept
+#| when something of a stop did not end); and a step that hangs as one stuck in the kernel does,
+#| still there after it is killed: the script ends at the step's bound with a failure and a line in
+#| the log, and the next start or stop works; flock is the computer's, or one in perl on macOS
 
 check-wifi-start:
 	@sh tools/wifi-start-check.sh

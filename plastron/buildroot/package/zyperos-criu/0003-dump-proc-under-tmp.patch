@@ -1,0 +1,32 @@
+A dump mounts its /proc under /tmp, not where the game stands
+
+A game that is the first process of a number space of its own sees the
+system's /proc, so CRIU has it make a folder, mount a /proc of its own there,
+open it and take both away. The folder was made where the game stood, which
+for a Java game is Bios/ on the card: on a card that takes no more writes
+there was no save, and the power gone in that moment left a folder that
+failed each later one. /tmp is memory, and one left there by a CRIU that was
+stopped is used again.
+
+For ZyperOS, package/zyperos-criu; GPL-2.0 as the code it changes.
+
+--- a/criu/pie/parasite.c
++++ b/criu/pie/parasite.c
+@@ -610,7 +610,7 @@
+ 	return dump_thread_common(args);
+ }
+ 
+-static char proc_mountpoint[] = "proc.crtools";
++static char proc_mountpoint[] = "/tmp/proc.crtools";
+ 
+ static int pie_atoi(char *str)
+ {
+@@ -644,7 +644,7 @@
+ 	}
+ 
+ 	ret = sys_mkdir(proc_mountpoint, 0700);
+-	if (ret) {
++	if (ret && ret != -EEXIST) {
+ 		pr_err("Can't create a directory (%d)\n", ret);
+ 		return -1;
+ 	}

@@ -1,0 +1,9 @@
+# FLAVOR=lib32gl: the 32-bit ARM (armhf) libraries of a system whose GPU
+# driver exists as 64-bit only (configs/lib32gl_defconfig): no Mesa, with
+# ZyperOS's gl32 for OpenGL ES. No handheld's system, so no DEVICE; no image.
+# scripts/build.sh builds it in the place of lib32, into the output of an
+# image that asks for it (BR2_PACKAGE_LIB32_GL32), beside it: OUTPUT-lib32.
+# scripts/flavor.sh says what each line is.
+DEFCONFIG=lib32gl_defconfig
+FRAGMENTS=
+OUTPUT=/work/output-lib32gl

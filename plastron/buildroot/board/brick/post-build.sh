@@ -45,7 +45,10 @@ install -D -m 0755 "$BR2_EXTERNAL_PX2_PATH/board/px2/rootfs-overlay/usr/sbin/cra
 # wlan0's DHCP client and its one owner, wpa_cli's action script, the Pixel
 # 2's script itself as well (init.d/wpa_supplicant starts and stops it)
 install -D -m 0755 "$BR2_EXTERNAL_PX2_PATH/board/px2/rootfs-overlay/usr/lib/zyperos/wifi-dhcp" "$TARGET_DIR/usr/lib/zyperos/wifi-dhcp"
-# And the DHCP script's step that takes out a gone network's name servers
+# And the DHCP script, which says the order of Wi-Fi and a phone on the cable,
+# with its step that takes out a gone network's name servers
+install -D -m 0755 "$BR2_EXTERNAL_PX2_PATH/board/px2/rootfs-overlay/usr/share/udhcpc/default.script" \
+	"$TARGET_DIR/usr/share/udhcpc/default.script"
 install -D -m 0755 "$BR2_EXTERNAL_PX2_PATH/board/px2/rootfs-overlay/usr/share/udhcpc/default.script.d/gone-links" \
 	"$TARGET_DIR/usr/share/udhcpc/default.script.d/gone-links"
 
@@ -107,3 +110,6 @@ if [ -d "$SEED_CARD" ]; then
 	[ -f "$SEED_CARD/ZyperOS/THIRD-PARTY-LICENSES.md" ] && cp "$SEED_CARD/ZyperOS/THIRD-PARTY-LICENSES.md" "$L/ZyperOS.md"
 	ls "$L"
 fi
+
+# The index of the image's ZyperOS folder, after everything that changes it
+sh "$BR2_EXTERNAL_PX2_PATH/board/zyperos/files-index.sh" "$SEED_CARD/ZyperOS"

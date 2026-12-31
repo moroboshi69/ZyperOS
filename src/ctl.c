@@ -141,6 +141,21 @@ bool ctl_path_split(const char *roms, const char *path, char *folder, size_t fn,
 	return true;
 }
 
+bool ctl_path_app(const char *apps, const char *path, char *id, size_t n)
+{
+	size_t al = strlen(apps), k;
+	const char *rest;
+
+	if (strncmp(path, apps, al) != 0 || path[al] != '/') return false;
+	rest = path + al + 1;
+	k = strcspn(rest, "/");
+	if (k == 0 || k >= n) return false;
+	if (rest[k] && strcmp(rest + k, "/") != 0 && strcmp(rest + k, "/app.zyper") != 0) return false;
+	memcpy(id, rest, k);
+	id[k] = '\0';
+	return true;
+}
+
 bool ctl_path_real(const char *roms, const char *path, char *err, size_t en)
 {
 	char rr[PATH_MAX], rp[PATH_MAX];
@@ -408,6 +423,17 @@ bool ctl_menu_read(const char *dir, char *out, size_t n)
 	fclose(f);
 	out[strcspn(out, "\r\n")] = '\0';
 	return ok && out[0];
+}
+
+bool ctl_menu_select(const char *dir, const char *flag)
+{
+	char w[16];
+	FILE *f;
+
+	if (ctl_menu_read(dir, w, sizeof w) && !strcmp(w, "select")) return false;
+	if ((f = fopen(flag, "w"))) fclose(f);
+	ctl_menu_write(dir, "select");
+	return true;
 }
 
 bool ctl_port_write(const char *dir, int pid, long since, const char *path)

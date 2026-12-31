@@ -26,19 +26,21 @@ static int definition(void)
 	int frames = 0, bad = 0;
 
 	while (fgets(line, sizeof line, stdin)) {
-		int n, tilt, tongue, tdx, ears, asleep, squash, shut, pant, outline, i0, j0, w, h, used, x, y;
+		int n, tilt, tongue, tdx, ears, asleep, squash, shut, pant, outline, worried, i0, j0, w, h, used,
+		    x, y;
 		const char *c;
 		zy_look o;
 
-		if (sscanf(line, "%d %d %d %d %d %d %d %d %d %d %d %d %d %d %n", &n, &tilt, &tongue, &tdx,
-		           &ears, &asleep, &squash, &shut, &pant, &outline, &i0, &j0, &w, &h, &used) != 14) {
+		if (sscanf(line, "%d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %n", &n, &tilt, &tongue, &tdx,
+		           &ears, &asleep, &squash, &shut, &pant, &outline, &worried, &i0, &j0, &w, &h,
+		           &used) != 15) {
 			CHECK(0, "a line of the definition's I cannot read: %.60s", line);
 			continue;
 		}
 		frames++;
 		memset(&o, 0, sizeof o);
 		o.tilt = tilt; o.tongue = tongue; o.tdx = tdx; o.ears = ears; o.asleep = asleep;
-		o.squash = squash; o.shut = shut; o.pant = pant; o.outline = outline;
+		o.squash = squash; o.shut = shut; o.pant = pant; o.outline = outline; o.worried = worried;
 		if (!zy_head(n, &o, &f)) {
 			bad++;
 			CHECK(0, "n %d tilt %d tongue %d/8: no frame made", n, tilt, tongue);
@@ -79,7 +81,7 @@ static int count(const zy_frame *a, int col)
 
 static void launcher(void)
 {
-	zr_pose p = { 10.0f, 1.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f };
+	zr_pose p = { 10.0f, 1.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f };
 	zy_look o;
 	int n, cpx;
 
@@ -122,6 +124,78 @@ static void launcher(void)
 	CHECK(count(&g, ZY_TONGUE) == 0 && count(&g, ZY_INK) < count(&f, ZY_INK),
 	      "the tongue in: %d tongue cells, ink %d of rest's %d", count(&g, ZY_TONGUE),
 	      count(&g, ZY_INK), count(&f, ZY_INK));
+	/* a mouth all the way shut is a smile, never a straight line: its lowest
+	 * row is one run of ink, and the row above holds its two ends and nothing
+	 * between them. Asleep and awake, at the sizes the launcher draws and past them,
+	 * where the mouth is thicker than a cell */
+	{
+		static const int sizes[] = { 16, 20, 26, 33, 36, 47, 74, 80 };
+		size_t i;
+		int asleep;
+
+		for (i = 0; i < sizeof sizes / sizeof sizes[0]; i++)
+			for (asleep = 0; asleep <= 1; asleep++) {
+				int x, y, x0 = -1, x1 = -1, between = 0;
+
+				o = zy_rest();
+				o.tongue = 0;
+				o.asleep = o.shut = asleep;
+				if (!zy_head(sizes[i], &o, &g)) {
+					CHECK(false, "n %d: no head", sizes[i]);
+					continue;
+				}
+				for (y = g.h - 1; y > 0 && x0 < 0; y--)
+					for (x = 0; x < g.w; x++)
+						if (g.c[y][x] == ZY_INK) {
+							if (x0 < 0) x0 = x;
+							x1 = x;
+						}
+				y++;
+				for (x = x0; x <= x1; x++) between += g.c[y][x] != ZY_INK || g.c[y - 1][x] == ZY_INK;
+				CHECK(x0 > 0 && between == 0 && g.c[y - 1][x0 - 1] == ZY_INK && g.c[y - 1][x1 + 1] == ZY_INK,
+				      "n %d %s: the shut mouth is not a smile (row %d, cells %d to %d)", sizes[i],
+				      asleep ? "asleep" : "awake", y, x0, x1);
+			}
+	}
+	/* worried, after a failure, at a wrong PIN and at low battery, the same
+	 * mouth has its ends a cell down: its lowest row is the two ends alone,
+	 * and the row above is one run of ink between them */
+	{
+		static const int sizes[] = { 16, 20, 26, 33, 36, 47, 74, 80 };
+		static const int tilts[] = { 18, -8, 0 };
+		size_t i, t;
+
+		for (i = 0; i < sizeof sizes / sizeof sizes[0]; i++)
+			for (t = 0; t < sizeof tilts / sizeof tilts[0]; t++) {
+				int x, y, x0 = -1, x1 = -1, low = 0, gaps = 0;
+
+				o = zy_rest();
+				o.tongue = 0;
+				o.tilt = tilts[t];
+				o.worried = true;
+				if (!zy_head(sizes[i], &o, &g)) {
+					CHECK(false, "n %d: no worried head", sizes[i]);
+					continue;
+				}
+				for (y = g.h - 1; y > 0 && x0 < 0; y--)
+					for (x = 0; x < g.w; x++)
+						if (g.c[y][x] == ZY_INK) {
+							if (x0 < 0) x0 = x;
+							x1 = x;
+							low++;
+						}
+				y++;
+				for (x = x0 + 1; x < x1; x++) gaps += g.c[y - 1][x] != ZY_INK;
+				CHECK(x0 > 0 && low == 2 && x1 - x0 >= 2 && gaps == 0 &&
+				      g.c[y - 1][x0] != ZY_INK && g.c[y - 1][x1] != ZY_INK,
+				      "n %d tilt %d: the worried mouth is not turned down (row %d, cells %d to %d, "
+				      "%d in its lowest row)", sizes[i], tilts[t], y, x0, x1, low);
+			}
+		p = (zr_pose){ 18.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f };
+		CHECK(!zy_look_at(&p).worried, "a pose is worried with no worry in it");
+		p.worry = 1.0f;
+		CHECK(zy_look_at(&p).worried, "a worried pose lands on the cells as a smile");
+	}
 	/* a big eye has its light, and a blink has none */
 	CHECK(count(&f, ZY_SHINE) == 2, "at rest, n 36: %d light cells in the eyes", count(&f, ZY_SHINE));
 	o = zy_rest();

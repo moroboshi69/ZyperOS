@@ -1,14 +1,22 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 #include "shelf_keys.h"
+#include "jumppop.h"
 
 #include "app.h"
+#include "apps_screen.h"
 #include "ctl_channel.h"
 #include "favorites.h"
 #include "launch_screen.h"
 #include "panel.h"
+#include "mp4_screen.h"
 #include "shelf_draw.h"
+#include "share_screen.h"
 #include "shelfbuild.h"
 #include "shots_screen.h"
+#include "album_screen.h"
+#include "sort.h"
+#include "store_screen.h"
+#include "keyrepeat.h"
 #include "sys_menu.h"
 #include "uisound.h"
 
@@ -46,13 +54,15 @@ void enter_system(app *a)
 	/* MP4 too: its cards are albums, and opening one is the games shelf's
 	 * own A - see update_games. */
 	if (v->list.count == 0) return;
+	/* Apps on a handheld that starts none yet: its one page, no shelf */
+	if (is_apps(&a->sys.systems[a->sys_cursor]) && apps_closed()) { store_open(a); return; }
 	a->screen = SCREEN_GAMES;
 	cf_reset(&v->cf, v->cursor);
 	games_reset(&v->row, v->cursor, v->list.count, plat_now_ms());
 	prime_window(a, a->sys_cursor);
 }
 
-/* Y on a card: a favorite added is a reward, one taken away goes back, and a
+/* Favorite in a game's details: a favorite added is a reward, one taken away goes back, and a
  * list already full (FAV_MAX) is a press nothing can act on. */
 void fav_toggle_heard(const char *tag, const char *file)
 {
@@ -112,12 +122,49 @@ static int home_letter_at(const app *a, int dir)
 	return home_letter_jump(keys, n, a->sys_cursor, dir);
 }
 
+/* A on Album's card: its page (src/album_screen.h), which counts the group
+ * again as it closes */
+static void album_from_home(app *a)
+{
+	uisound_play(DS_SOUND_ACCEPT);
+	album_screen(a);
+	plat_input_flush();
+	memset(&a->in, 0, sizeof a->in);
+}
+
+/* The home's L1 or R1 pressed, and the system it jumped from */
+static struct {
+	in_button b;
+	int from;
+} g_jumped = { IN_NONE, 0 };
+
+/* L1 or R1 down just before MENU was MENU's chord (src/inengine.h): the
+ * system to go back to and in `dir` the way there, the cursor's own and 0 for
+ * no such jump. Once: the chord is held for many frames. */
+static int jump_back(app *a, int n, int *dir)
+{
+	const in_button b = g_jumped.b;
+
+	*dir = 0;
+	if (a->in.pressed[IN_L1] || a->in.pressed[IN_R1]) {
+		g_jumped.b = a->in.pressed[IN_L1] ? IN_L1 : IN_R1;
+		g_jumped.from = a->sys_cursor;
+		return a->sys_cursor;
+	}
+	if (b == IN_NONE || a->in.down[b]) return a->sys_cursor;
+	g_jumped.b = IN_NONE;
+	if (!plat_menu_holds(b) || g_jumped.from >= n || g_jumped.from == a->sys_cursor) return a->sys_cursor;
+	*dir = b == IN_L1 ? +1 : -1;
+	a->home.grid_ax = -1;
+	return g_jumped.from;
+}
+
 void update_systems(app *a)
 {
 	int n = a->sys.count;
 
-	/* No games: the empty home's keys (and MP4 alone is no shelf to move
-	 * on). No systems at all also means the modulo below divides by zero:
+	/* Nothing to open: the empty home's keys.
+	 * No systems at all also means the modulo below divides by zero:
 	 * the first press of left or right took the launcher down with SIGFPE
 	 * the moment empty systems started being hidden. */
 	if (no_games(a)) { empty_keys(a); return; }
@@ -125,6 +172,9 @@ void update_systems(app *a)
 		a->home_prime_at = 0;
 		load_ahead(a);
 	}
+
+	/* Send's pick mode (src/share_screen.h): START sends, B leaves it */
+	if (share_pick_home_keys(a)) return;
 
 	/* START turns the home's layout on, Spotlight to Gallery to Grid and
 	 * round, as MENU > Home Screen's row does and as START turns a shelf's
@@ -150,6 +200,7 @@ void update_systems(app *a)
 	 * on every layout */
 	bool grid = a->home_layout == HOME_GRID;
 
+	a->sys_cursor = jump_back(a, n, &dir);
 	if (in_repeat_even(&a->in, back)) {
 		sb = back;
 		if (!grid || a->sys_cursor > 0 || a->in.pressed[back]) {
@@ -200,7 +251,9 @@ void update_systems(app *a)
 		if (dir) load_later(a);
 		if (sb != IN_NONE) step_sound(a, sb, was, a->sys_cursor);
 		if (a->in.pressed[IN_ACCEPT]) {
-			if (is_mp4(&a->sys.systems[a->sys_cursor])) mp4_open(a, NULL, NULL);
+			if (is_mp4(&a->sys.systems[a->sys_cursor])) mp4_browse(a);
+			else if (shots_shelf(a, a->sys_cursor)) album_from_home(a);
+			else if (is_add(&a->sys.systems[a->sys_cursor])) { uisound_play(DS_SOUND_ACCEPT); add_page(a, false); return; }
 			else { uisound_play(DS_SOUND_ACCEPT); enter_system(a); }
 		}
 		home_select(&a->home, a->sys_cursor, n, dir, plat_now_ms());
@@ -226,9 +279,11 @@ void update_systems(app *a)
 	if (a->sys_cursor == was) dir = 0;
 	if (dir) load_later(a);
 	if (sb != IN_NONE) step_sound(a, sb, was, a->sys_cursor);
-	/* MP4's card opens MP4, the one SELECT opens - see update_games. */
+	/* The MP4 card opens its home. Quick Settings can go straight to the player. */
 	if (a->in.pressed[IN_ACCEPT]) {
-		if (is_mp4(&a->sys.systems[a->sys_cursor])) mp4_open(a, NULL, NULL);
+		if (is_mp4(&a->sys.systems[a->sys_cursor])) mp4_browse(a);
+		else if (shots_shelf(a, a->sys_cursor)) album_from_home(a);
+		else if (is_add(&a->sys.systems[a->sys_cursor])) { uisound_play(DS_SOUND_ACCEPT); add_page(a, false); return; }
 		else { uisound_play(DS_SOUND_ACCEPT); enter_system(a); }
 	}
 	home_select(&a->home, a->sys_cursor, n, dir, plat_now_ms());
@@ -257,8 +312,8 @@ static const char *shelf_key(const sysview *v, int i)
 {
 	/* A film loose in Videos is under no name, and goes by its own: MP4's
 	 * All in folder order puts it where its title does (mp4lib.h) */
-	return v->jump_by_name && v->list.items[i].name[0] ? v->list.items[i].name
-	                                                   : v->list.items[i].title;
+	return v->jump_by_name && sv_game(v, i)->name[0] ? sv_game(v, i)->name
+	                                                   : sv_game(v, i)->title;
 }
 
 /* The run game i is in: its initial, and with Favorites First on, which of
@@ -268,8 +323,29 @@ static const char *shelf_key(const sysview *v, int i)
  * others, and not past it. */
 static int shelf_group(const sysview *v, int i)
 {
-	return (unsigned char)shelf_initial(shelf_key(v, i)) |
-	       (v->nfav > 0 && i >= v->fav_from && i < v->fav_from + v->nfav ? 0x100 : 0);
+	const int fav = v->nfav > 0 && i >= v->fav_from && i < v->fav_from + v->nfav ? 0x100 : 0;
+
+	/* All Games in its System order (DESIGN.md 11.88): a system at a time,
+	 * as its order runs */
+	if (v->ref && v->sort == SORT_SYSTEM) return (v->owner[i] + 1) << 9 | fav;
+	return (unsigned char)shelf_initial(shelf_key(v, i)) | fav;
+}
+
+/* The letter for the entry at `i`, over the shelf (src/jumppop.h): its
+ * initial, or on All Games in the System order its system's short name */
+static void shelf_jump_say(app *a, const sysview *v, int i)
+{
+	char one[2] = { 0, 0 };
+
+	if (i < 0 || i >= v->list.count) return;
+	if (v->ref && v->sort == SORT_SYSTEM) {
+		const system_cfg *o = &a->sys.systems[v->owner[i]];
+
+		jumppop_show(home_label(o->tag, o->name), true, anim_now());
+		return;
+	}
+	one[0] = shelf_initial(shelf_key(v, i));
+	jumppop_show(one[0] ? one : "#", false, anim_now());
 }
 
 static int shelf_group_start(sysview *v, int idx)
@@ -332,8 +408,8 @@ int shelf_move(app *a, sysview *v)
 	in_button jup = IN_UP, jdn = IN_DOWN;
 	in_button sb = IN_NONE;              /* the step's button, for its sound */
 	int dir = 0, was = v->cursor;
-	/* L1/R1's jump: a screenful of covers, or of the list's rows */
-	int page = v->listed ? gl_in_sight() : CF_WINDOW;
+	/* L1/R1's page: the list's rows in sight, or the grid's below */
+	int page = v->listed ? gl_in_sight() : 1;
 
 	/* The list (MENU > View) is the row turned: Up and Down step along it,
 	 * Left and Right jump a letter (DESIGN.md 11.39) */
@@ -387,31 +463,54 @@ int shelf_move(app *a, sysview *v)
 		}
 	}
 	/* A letter: a jump, at the one pace held (in_repeat_even), Up and Down
-	 * on the cover row too */
-	if (jdn != IN_NONE && in_repeat_even(&a->in, jdn))  { v->cursor = shelf_letter_jump(v, +1); sb = jdn; }
-	if (jup != IN_NONE && in_repeat_even(&a->in, jup))  { v->cursor = shelf_letter_jump(v, -1); sb = jup; }
-	/* L1/R1 jump a screenful, so a long shelf is crossable. On the list and
+	 * on the cover row too, and the letter it lands on over the shelf. A
+	 * shelf of one letter has nowhere to jump, and says none */
+	if (jdn != IN_NONE && in_repeat_even(&a->in, jdn))  {
+		int to = shelf_letter_jump(v, +1);
+
+		if (to != v->cursor) shelf_jump_say(a, v, to);
+		v->cursor = to;
+		sb = jdn;
+	}
+	if (jup != IN_NONE && in_repeat_even(&a->in, jup))  {
+		int to = shelf_letter_jump(v, -1);
+
+		if (to != v->cursor) shelf_jump_say(a, v, to);
+		v->cursor = to;
+		sb = jup;
+	}
+	/* ...and on All Games' List and Grid held past its first pace, the
+	 * letter it runs through */
+	if (v->ref && (v->listed || v->grid) && v->cursor != was && in_held_every(&a->in) > 0 &&
+	    in_held_every(&a->in) < REPEAT_RATE_MS)
+		shelf_jump_say(a, v, v->cursor);
+	/* L1/R1 jump, so a long shelf is crossable. On the list and
 	 * the grid they page as every list does (gg_page, DESIGN.md 11.3): on
 	 * to the end, then a press round and a held one stopping there. The
-	 * cover row and the Video view's band go round, as the home's row does;
-	 * wrapped the long way round on purpose: C's % truncates toward zero,
-	 * so on a shelf of three games the obvious `(cursor - CF_WINDOW + n*2) %
-	 * n` lands on -1 and the draw walks off the front of the list. */
+	 * cover row and the Video view's band go round, as the home's row does
+	 * (games_jump). */
 	{
 		const bool pages = v->listed || v->grid;
 
 		if (in_repeat_even(&a->in, IN_L1)) {
 			v->cursor = pages ? gg_page(v->cursor, n, page, -1, a->in.pressed[IN_L1])
-			                  : ((v->cursor - page) % n + n) % n;
+			                  : games_jump(v->cursor, n, -1);
 			sb = IN_L1;
 		}
 		if (in_repeat_even(&a->in, IN_R1)) {
-			v->cursor = pages ? gg_page(v->cursor, n, page, +1, a->in.pressed[IN_R1]) : (v->cursor + page) % n;
+			v->cursor = pages ? gg_page(v->cursor, n, page, +1, a->in.pressed[IN_R1])
+			                  : games_jump(v->cursor, n, +1);
 			sb = IN_R1;
 		}
 	}
 	if (sb != IN_NONE)
 		step_sound(a, sb, was, v->cursor);
+	/* The letter goes with a press that leaves the shelf or turns its View:
+	 * what comes next is not where the jump landed (main.c reads MENU on a
+	 * games shelf, and hides it too) */
+	if (a->in.pressed[IN_ACCEPT] || a->in.pressed[IN_BACK] || a->in.pressed[IN_X] || a->in.pressed[IN_Y] ||
+	    a->in.pressed[IN_START] || a->in.pressed[IN_SELECT] || a->in.pressed[IN_MENU])
+		jumppop_hide();
 	return dir;
 }
 
@@ -420,16 +519,19 @@ void update_games(app *a)
 	sysview *v = &a->view[a->sys_cursor];
 	int n = v->list.count;
 	if (n <= 0) { a->screen = SCREEN_SYSTEMS; return; }
-	/* MP4 HAS ONE DOOR. Its card used to open its shelf HERE, in the main
-	 * loop, as if it were a console: a second MP4 beside the one SELECT
-	 * opens, so SELECT on it opened that one on top, and the two looked
-	 * alike. Eric's call, 2026-09-23: the card opens the same MP4 SELECT
-	 * does. Whatever lands the main loop on MP4's shelf - A on its card, a
-	 * jump to it, a screen put back at boot - hands over to mp4_open, which
-	 * comes back to the card on the systems row. */
+	/* MP4 has its own page runner. A jump to its shelf or a screen
+	 * restored at boot returns to the systems row when that runner exits. */
 	if (is_mp4(&a->sys.systems[a->sys_cursor])) {
 		a->screen = SCREEN_SYSTEMS;
-		mp4_open(a, NULL, NULL);
+		mp4_browse(a);
+		return;
+	}
+	/* Album has one door too (DESIGN.md 11.68): whatever lands the main loop
+	 * on its group's shelf - a jump to it, a screen put back at a start -
+	 * opens its page, which comes back to its card on the home */
+	if (shots_shelf(a, a->sys_cursor)) {
+		a->screen = SCREEN_SYSTEMS;
+		album_from_home(a);
 		return;
 	}
 	/* The Video view's band (src/videoview.h): any press, or a button
@@ -437,13 +539,9 @@ void update_games(app *a)
 	 * what it does */
 	if (v->video) {
 		bool any = false;
-		/* but not A in the Screenshots viewer: A puts the band down there
-		 * (shots_keys), and A still held the next pass would bring it
-		 * straight back up */
-		in_button skip = shots_shelf(a, a->sys_cursor) ? IN_ACCEPT : IN_NONE;
 
 		for (int b = 0; b < IN_COUNT && !any; b++)
-			any = b != (int)skip && (a->in.pressed[b] || a->in.down[b]);
+			any = a->in.pressed[b] || a->in.down[b];
 		if (any) snaprest_touch(&v->vm, plat_now_ms());
 	}
 	/* The List view's details over the media (src/snaprest.h): any press,
@@ -454,13 +552,7 @@ void update_games(app *a)
 		for (int b = 0; b < IN_COUNT && !any; b++) any = a->in.pressed[b] || a->in.down[b];
 		if (any) snaprest_touch(&v->lm.details, plat_now_ms());
 	}
-	/* The Screenshots shelf (DESIGN.md 11.68, src/shots_screen.h): in its
-	 * viewer L1 and R1 go to the next or the last game's shots, read before
-	 * the shelf's own L1 and R1 */
-	bool shots = shots_shelf(a, a->sys_cursor);
-	/* (a press reads true however often it is read: a jump is this pass's
-	 * move, not the shelf's screenful as well) */
-	int dir = shots && shots_jump(a, v) ? 0 : shelf_move(a, v);
+	int dir = shelf_move(a, v);
 
 	/* HERE, AND NOT AT THE END OF THE PASS, because four of the handlers below
 	 * return without reaching the end.
@@ -475,7 +567,7 @@ void update_games(app *a)
 	 * game off to the side and then slides across to the right one - and the
 	 * one-in-five is why it only happened sometimes.
 	 *
-	 * X and Y are the same shape: the info screen and a favorite toggle both
+	 * X and Y are the same shape: the info screen and a game's fresh start both
 	 * return from here too. B is the only one that got away with it, because
 	 * enter_system resets this coverflow on the way back in.
 	 *
@@ -483,9 +575,12 @@ void update_games(app *a)
 	 * move the cursor without a direction, and cf_set_cursor_dir works out the
 	 * rest itself. It returns immediately when the cursor has not moved. */
 	games_select(&v->row, v->cursor, n, dir, plat_now_ms());
-	/* ...and its A, B, X, Y and START where they are its own: A opens a
-	 * shot on the whole screen, B closes it, X deletes it */
-	if (shots && shots_keys(a, v)) return;
+	/* Send's pick mode (src/share_screen.h): Y and A tick the game under the
+	 * cursor, START sends; B, a folder and the directions stay the shelf's */
+	if (share_pick_keys(a)) return;
+	/* An app's A, X and Y (src/apps_screen.h), on Apps and on Recents: A
+	 * starts it or says why not, X is its details with Remove App */
+	if (apps_keys(a, v)) return;
 	/* START turns the shelf's View on, Covers to Grid to List and round, as
 	 * MENU's View row does (2026-11-13: START on a system's shelf switches
 	 * it to List and back; the grid between them,
@@ -511,22 +606,22 @@ void update_games(app *a)
 	}
 	/* A folder has no details and nothing to start over: a press nobody can
 	 * act on still gets its sound (DESIGN.md 1) */
-	if ((a->in.pressed[IN_X] || a->in.pressed[IN_Y]) && v->list.items[v->cursor].folder) {
+	if ((a->in.pressed[IN_X] || a->in.pressed[IN_Y]) && sv_game(v, v->cursor)->folder) {
 		uisound_play(DS_SOUND_DENY);
 		return;
 	}
 	/* A on a folder opens it */
-	if (a->in.pressed[IN_ACCEPT] && v->list.items[v->cursor].folder) {
+	if (a->in.pressed[IN_ACCEPT] && sv_game(v, v->cursor)->folder) {
 		uisound_play(DS_SOUND_ACCEPT);
 		shelf_into(a, v);
 		return;
 	}
-	/* X opens the game's details, where Y marks it a favorite. */
+	/* X opens the game's details, where Favorite is a row. */
 	if (a->in.pressed[IN_X] && n > 0) { uisound_play(DS_SOUND_ACCEPT); game_info_screen(a); return; }
 	/* Y starts the game under the cursor fresh, without its resume point
 	 * (2026-11-08): A continues it, Y starts over. A game with nothing to
 	 * resume has nothing to start over from, so Y does nothing there.
-	 * Favorites moved to the details page (X, then Y). */
+	 * Favorites moved to the details page (X, then its row). */
 	if (a->in.pressed[IN_Y] && n > 0) {
 		if (!(g_game_page.valid && g_game_page.resume)) { uisound_play(DS_SOUND_DENY); return; }
 		g_ctl_fresh = true;

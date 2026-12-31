@@ -28,6 +28,9 @@ no half here (PORTS), and when, on any of them:
     LCD No Backlight, and under 100%, its bright quarter is not top left;
   - a DS frame's top screen is not at the top, or a GPU core's frame, drawn
     GL's way up or top down, is not the picture to the pixel;
+  - a GPU core's frame that grows or shrinks in the middle of its game is not
+    the picture to the pixel from that frame on, or the frame before it is
+    not whole on the panel meanwhile;
   - the Border, a notice, the level bar, On-Screen Stats or the low-battery
     disc is drawn anywhere but in its place, or not at all, or a notice
     upside down; the bar and the line at the launcher's scale, the
@@ -73,6 +76,10 @@ PORTS = {"brick": ("diatom/port/brick.c", "UPRIGHT_BRICK"),
          "rgb20s": ("diatom/port/pixel2.c", "UPRIGHT_RGB20S"),
          # the R46H on the R36S's image: the R36S's port, its 1024x768 panel
          "r46h": ("diatom/port/pixel2.c", "UPRIGHT_R46H"),
+         # the R36H Pro Max on the R36S's image: the same port and panel size
+         "r36hpromax": ("diatom/port/pixel2.c", "UPRIGHT_R36HPROMAX"),
+         # the R36 Ultra X, on it too
+         "r36ultrax": ("diatom/port/pixel2.c", "UPRIGHT_R36ULTRAX"),
          # port/rg35xxsp.c is port/pixel2.c with its keys, on its 640x480
          # panel as it scans
          "rg35xxsp": ("diatom/port/pixel2.c", "UPRIGHT_RG35XXSP"),
@@ -154,7 +161,7 @@ def run(cc, B):
         exe = B / ("upright-" + name)
         build = ("%s -std=gnu11 -O2 -Wall -Wextra -Wno-unused-parameter -D_GNU_SOURCE -D%s %s "
                  "-Idiatom/include -Idiatom/src -Idiatom/port $(pkg-config --cflags egl glesv2 sdl2) "
-                 "-o %s diatom/test/upright_test.c diatom/port/osdbar.c diatom/port/hud.c "
+                 "-o %s diatom/test/upright_test.c diatom/port/osdbar.c diatom/port/hud.c diatom/port/recpill.c diatom/port/themefile.c "
                  "$(pkg-config --libs egl glesv2 sdl2) -lm -lpthread"
                  % (cc, model, flag or "", exe))
         r = sh(build, cwd=ROOT)

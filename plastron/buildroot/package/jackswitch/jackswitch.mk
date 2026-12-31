@@ -10,9 +10,12 @@ JACKSWITCH_SITE_METHOD = local
 JACKSWITCH_LICENSE = GPL-3.0+
 JACKSWITCH_LICENSE_FILES = LICENSE
 JACKSWITCH_DEPENDENCIES = alsa-lib
+# Whose a headphone jack is, ZyperOS's src/device/evown.h, outside this
+# folder, so plastron's build.sh is told to watch it
+JACKSWITCH_PLASTRON_INPUTS = /zyperos/src/device/evown.h
 
 define JACKSWITCH_BUILD_CMDS
-	$(TARGET_CC) $(TARGET_CFLAGS) $(TARGET_LDFLAGS) -Wall -Wextra \
+	$(TARGET_CC) $(TARGET_CFLAGS) $(TARGET_LDFLAGS) -Wall -Wextra -iquote /zyperos/src \
 		-o $(@D)/jackswitch $(@D)/jackswitch.c -lasound
 endef
 

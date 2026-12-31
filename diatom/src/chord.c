@@ -67,7 +67,7 @@ void chord_set_keys(chord *c, const int key[CHORD_ACTS])
 
 static const char *const ACT_NAME[CHORD_ACTS] = {
 	"save", "load", "faster", "slower", "shot", "shader", "display", "reset", "quit", "ffwd",
-	"mic"
+	"mic", "rewind"
 };
 
 /* The buttons a hotkey can be held with: never SELECT, its holder, nor
@@ -305,6 +305,8 @@ void mchord_reset(mchord *m, uint32_t pad)
 	int i;
 
 	for (i = 0; i < MCHORD_ACTS; i++) m->key[i] = -1;
+	m->hold_ms = 0;
+	m->quick = false;
 	mchord_restart(m, pad);
 }
 
@@ -312,6 +314,7 @@ void mchord_restart(mchord *m, uint32_t pad)
 {
 	m->was = pad;
 	m->hidden = 0;
+	m->waiting = false;
 }
 
 bool mchord_keys_parse(const char *spec, int key[MCHORD_ACTS])
@@ -348,9 +351,23 @@ void mchord_set_keys(mchord *m, const int key[MCHORD_ACTS])
 {
 	memcpy(m->key, key, sizeof m->key);
 	m->hidden = 0;
+	m->waiting = false;
 }
 
-uint32_t mchord_poll(mchord *m, uint32_t pad, uint32_t pressed, unsigned *acts)
+void mchord_hold(mchord *m, unsigned ms)
+{
+	m->hold_ms = ms;
+	m->waiting = false;
+}
+
+void mchord_done(mchord *m)
+{
+	m->waiting = false;
+}
+
+void mchord_quick(mchord *m, bool on) { m->quick = on; }
+
+uint32_t mchord_poll(mchord *m, uint32_t pad, uint32_t pressed, uint64_t now_ms, unsigned *acts)
 {
 	/* MENU held now or at the last poll: let go in the same moment as the
 	 * button went down, it was still held with it */
@@ -364,6 +381,27 @@ uint32_t mchord_poll(mchord *m, uint32_t pad, uint32_t pressed, unsigned *acts)
 		if (k && menu && (went & k) && !(m->hidden & k)) {
 			*acts |= 1u << i;
 			m->hidden |= k;
+			if (i == MCHORD_SHOT && m->hold_ms) {
+				m->waiting = true;
+				m->down_ms = now_ms;
+			}
+		}
+	}
+	if (m->quick && menu && (went & SEL) && !(m->hidden & SEL)) {
+		*acts |= MCHORD_QUICK;
+		m->hidden |= SEL;
+	}
+	/* The screenshot's, down and not judged yet: let go is a press, the one
+	 * that went down and up inside this poll too; this long down, a hold */
+	if (m->waiting) {
+		const uint32_t both = MENU | DIATOM_BIT(m->key[MCHORD_SHOT]);
+
+		if ((pad & both) != both) {
+			m->waiting = false;
+			*acts |= MCHORD_LET;
+		} else if (now_ms - m->down_ms >= m->hold_ms) {
+			m->waiting = false;
+			*acts |= MCHORD_HELD;
 		}
 	}
 	/* a button let go is the game's again at its next press */

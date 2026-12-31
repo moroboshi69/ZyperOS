@@ -63,6 +63,8 @@ typedef struct {
 #define PD_DIR_RIGHT 8
 #define PD_DIR_ALL   15
 
+#define PD_SAID_MAX 100
+
 /* One line of a README's controls: the handheld's buttons as a page prints
  * them, "A", "L1/R1", "SELECT+START" - or, when `dirs` is set, the d-pad's
  * directions alone, which the page says in words - and what the port says
@@ -70,10 +72,16 @@ typedef struct {
 typedef struct {
 	char     key[16];
 	unsigned dirs;
-	char     said[64];
+	char     said[PD_SAID_MAX];
 } pd_row;
 
+/* A README's rows, the most read, and the most bytes of what one says. The
+ * struct has room for more, for the one other maker of rows: an app's
+ * manifest (src/appdoc.h), whose every button may have a line (PD_SAID,
+ * src/zypack.h's ZYPACK_CONTROLS) of 24 characters (PD_SAID_MAX holds them) */
 #define PD_ROWS 12
+#define PD_README_SAID 64
+#define PD_SAID 19
 #define PD_TEXT 768
 
 typedef struct {
@@ -83,7 +91,7 @@ typedef struct {
 	char     inst[PD_TEXT];       /* attr.inst, the same */
 	pd_key   keys[PD_BUTTONS];    /* the .gptk's, each button's key */
 	int      nkeys;               /* how many buttons type one; 0 for no keymap */
-	pd_row   said[PD_ROWS];       /* the README's controls */
+	pd_row   said[PD_SAID];       /* the README's controls */
 	int      nsaid;
 	bool     gptokeyb;            /* the script runs gptokeyb, whose SELECT+START ends it */
 } port_doc;

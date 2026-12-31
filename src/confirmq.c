@@ -52,17 +52,38 @@ static const cq_def CQ[CQ_COUNT] = {
 	                          CANCEL, DEL, CQ_LOSES },
 	[CQ_STORE_ORPHAN_PORT] = { "storage-orphan-port", S_GAMEMENU_DELETE, S_STORAGE_ORPHAN_ASK, NONE,
 	                           CANCEL, DEL, CQ_LOSES },
+	[CQ_STORE_FREE] = { "storage-free-games", S_STARTER_DELETE_HEADING, S_STARTER_DELETE_ASK, NONE,
+	                    CANCEL, DEL, CQ_LOSES | CQ_COUNTED },
+	[CQ_STORE_FREE_SYNC] = { "storage-free-games-sync", S_STARTER_DELETE_HEADING, S_STARTER_DELETE_ASK_SYNC, NONE,
+	                         CANCEL, DEL, CQ_LOSES | CQ_COUNTED },
 	[CQ_GAME_DELETE] = { "game-delete", S_GAMEMENU_DELETE, S_GAMEMENU_DELETE_ASK, NONE, CANCEL, DEL, CQ_LOSES },
 	/* Sync on: the game, its cover and its video go; its saves and states
 	 * stay, here and on the other devices (DESIGN.md 11.83) */
 	[CQ_GAME_DELETE_SYNC] = { "game-delete-sync", S_GAMEMENU_DELETE, S_SYNC_DELETE_ASK, NONE, CANCEL, DEL, CQ_LOSES },
 	[CQ_SYNC_STOP] = { "sync-stop", S_SYNC_STOP_HEADING, S_SYNC_STOP_ASK, NONE, CANCEL, S_SYNC_STOP_YES, 0 },
 	[CQ_PORT_DELETE] = { "port-delete", S_GAMEMENU_DELETE, S_GAMEMENU_DELETE_ASK_PORT, NONE, CANCEL, DEL, CQ_LOSES },
+	[CQ_PORT_DELETE_STATES] = { "port-delete-states", S_GAMEMENU_DELETE, S_GAMEMENU_DELETE_ASK_PORT_STATES, NONE,
+	                            CANCEL, DEL, CQ_LOSES },
 	[CQ_ROLLBACK] = { "update-rollback", S_UPDATEPAGE_ROLLBACK, S_UPDATEPAGE_ROLLBACK_ASK, NONE,
 	                  CANCEL, S_UPDATEPAGE_ROLLBACK, 0 },
 	[CQ_COLLECT_DELETE] = { "collection-delete", S_COLLECT_DELETE, S_COLLECT_DELETE_ASK, NONE,
 	                        CANCEL, DEL, CQ_LOSES },
-	[CQ_SHOT_DELETE] = { "screenshot-delete", S_SHOTS_DELETE, S_SHOTS_DELETE_ASK, NONE, CANCEL, DEL, CQ_LOSES },
+	[CQ_PLAYLIST_DELETE] = { "playlist-delete", S_MP4_PL_DELETE, S_MP4_PL_DELETE_ASK, NONE,
+	                         CANCEL, DEL, CQ_LOSES },
+	[CQ_ALBUM_SWAP] = { "album-swap", S_ALBUM_SWAP_HEADING, S_HOTKEYS_SWAP_Q, NONE, CANCEL, S_HOTKEYS_SWAP, 0 },
+	[CQ_ALBUM_FOREVER] = { "album-forever", S_ALBUM_FOREVER, S_ALBUM_FOREVER_ASK, NONE, CANCEL, DEL, CQ_LOSES },
+	[CQ_ALBUM_FOREVER_STAYS] = { "album-forever-stays", S_ALBUM_FOREVER, S_ALBUM_FOREVER_ASK, S_IMMICH_STAYS, CANCEL, DEL, CQ_LOSES },
+	[CQ_ALBUM_FULL] = { "album-full", S_ALBUM_FOREVER, S_ALBUM_FULL_ASK, NONE, CANCEL, DEL, CQ_LOSES },
+	[CQ_ALBUM_FULL_STAYS] = { "album-full-stays", S_ALBUM_FOREVER, S_ALBUM_FULL_ASK, S_IMMICH_STAYS, CANCEL, DEL, CQ_LOSES },
+	[CQ_IMMICH_DISCONNECT] = { "immich-disconnect", S_KEYHINT_DISCONNECT, S_IMMICH_DISCONNECT_ASK,
+	                           S_IMMICH_DISCONNECT_BODY, CANCEL,
+	                           S_KEYHINT_DISCONNECT, CQ_LOSES },
+	[CQ_IMMICH_GONE] = { "immich-gone", S_IMMICH_BACK_UP, S_IMMICH_GONE_ASK, NONE, CANCEL, S_IMMICH_GONE_YES, CQ_COUNTED },
+	[CQ_IMMICH_CARD] = { "immich-card", S_IMMICH_ST_OTHER, S_IMMICH_CARD_ASK, NONE, CANCEL, S_IMMICH_CARD_YES, 0 },
+	[CQ_IMMICH_NEW_CARD] = { "immich-new-card", S_IMMICH_ST_NEW, S_IMMICH_CARD_ASK, NONE, CANCEL, S_IMMICH_CARD_YES, 0 },
+	/* Yes sends the key to whatever is at that address, so the cursor starts
+	 * on Not Now */
+	[CQ_IMMICH_NET] = { "immich-net", S_IMMICH_ST_NET, S_IMMICH_NET_ASK, NONE, S_IMMICH_NOT_NOW, S_IMMICH_NET_YES, 0 },
 	[CQ_MEDIA_VIDEO_DELETE] = { "media-video-delete", S_MEDIA_DELETE_HEADING, S_MEDIA_DELETE_ASK, NONE,
 	                            CANCEL, DEL, CQ_LOSES },
 	[CQ_SGDB_UNLINK] = { "sgdb-unlink", S_SCRAPER_UNLINK_KEY_HEADING, S_SCRAPER_UNLINK_KEY_ASK, NONE,
@@ -79,6 +100,10 @@ static const cq_def CQ[CQ_COUNT] = {
 	                   S_XFER_USB_OFFER_KEEP, S_SYSMENU_USB_AUTO, CQ_B_NONE },
 	[CQ_RA_SIGN_OUT] = { "dl-sign-out", S_DOWNLOADS_SIGN_OUT, S_DOWNLOADS_SIGN_OUT_ASK, S_DOWNLOADS_SIGN_OUT_BODY,
 	                     CANCEL, S_DOWNLOADS_SIGN_OUT, CQ_LOSES },
+	/* Nothing on the card goes, but the handheld leaves the network and a new
+	 * token is needed to come back */
+	[CQ_MESH_SIGN_OUT] = { "mesh-sign-out", S_DOWNLOADS_SIGN_OUT, S_MESH_SIGN_OUT_ASK, S_MESH_SIGN_OUT_BODY,
+	                       CANCEL, S_DOWNLOADS_SIGN_OUT, 0 },
 	[CQ_DL_DELETE_VIDEOS] = { "dl-delete-videos", S_STORAGE_DELETE_SNAPS, S_DOWNLOADS_DELETE_VIDEOS_ASK,
 	                          S_DOWNLOADS_DELETE_VIDEOS_BODY, CANCEL, DEL, CQ_LOSES },
 	[CQ_DL_DELETE_CHEATS] = { "dl-delete-cheats", S_DOWNLOADS_DELETE_CHEATS_HEADING, S_DOWNLOADS_DELETE_CHEATS_ASK,
@@ -112,6 +137,10 @@ static const cq_def CQ[CQ_COUNT] = {
 	 * nothing is lost */
 	[CQ_PHONE_NET] = { "phone-net", S_XFER_PHONE_NET_HEADING, S_XFER_PHONE_NET_ASK, NONE,
 	                   CANCEL, S_XFER_PHONE_NET_YES, 0 },
+	/* The same for an iPhone, whose network comes only after it trusts the
+	 * handheld: the question says what to do on it (DESIGN.md 11.36) */
+	[CQ_IPHONE_NET] = { "iphone-net", S_XFER_PHONE_NET_HEADING, S_XFER_IPHONE_NET_ASK, NONE,
+	                    CANCEL, S_XFER_PHONE_NET_YES, 0 },
 	/* A second card not seen yet, in its slot (DESIGN.md "A second card",
 	 * my pick in the second card lab, 2026-12-10): its size, its format and
 	 * its games, and whether they join the shelves. Nothing is lost by
@@ -133,6 +162,10 @@ static const cq_def CQ[CQ_COUNT] = {
 	 * is Not Now */
 	[CQ_REPORT_METERED] = { "report-metered", S_REPORT_SEND_LOGS, S_REPORT_METERED_ASK, NONE,
 	                        S_REPORT_NOT_NOW, S_REPORT_SEND, CQ_START_RIGHT },
+	/* The same before a run of MENU > Downloads and a game's Get What's
+	 * Missing: once a run, and Not Now leaves the page as it was */
+	[CQ_DL_METERED] = { "dl-metered", S_DOWNLOADS_HEADING, S_DOWNLOADS_METERED_ASK, NONE,
+	                    S_REPORT_NOT_NOW, S_RADL_KEY_DOWNLOAD, CQ_START_RIGHT },
 	/* Report a Bug with Wi-Fi off on a handheld that has it (the Report a
 	 * Bug lab's second round, 2026-12-19): turned on, the saved network
 	 * joined, the logs go with the report; Not Now saves them on the card.
@@ -152,11 +185,57 @@ static const cq_def CQ[CQ_COUNT] = {
 	                   S_REPORT_TEST_NOT_YET, S_REPORT_SEND, CQ_START_RIGHT },
 	[CQ_TEST_DONE_OFF] = { "test-done-off", S_REPORT_TEST_DONE_HEADING, S_REPORT_TEST_OFFLINE, NONE,
 	                       S_REPORT_TEST_NOT_YET, S_REPORT_TEST_SEND_WITHOUT, CQ_START_RIGHT },
+	/* A Board Test's (src/boardtest_screen.h; the board tests lab,
+	 * 2026-12-22). Stopped, it puts everything back, so nothing is lost;
+	 * the cursor starts on Go On, so an A by habit stops nothing. Answers
+	 * nobody has decided about are asked about once, in Your Answers' own
+	 * words: Don't Keep, which is B's and gives them up, and Keep, what is
+	 * wanted, the cursor on it */
+	[CQ_BT_STOP] = { "boardtest-stop", S_BOARDTEST_STOP_HEADING, S_BOARDTEST_STOP_ASK, NONE,
+	                 S_BOARDTEST_GO_ON, S_KEYHINT_STOP, 0 },
+	[CQ_BT_EARLY] = { "boardtest-early", S_BOARDTEST_EARLY_HEADING, S_BOARDTEST_EARLY_ASK, NONE,
+	                  S_BOARDTEST_DONT_KEEP, S_BOARDTEST_KEEP, CQ_START_RIGHT },
+	[CQ_BT_DONE] = { "boardtest-done", S_BOARDTEST_ANSWERS, S_BOARDTEST_DONE_ASK, NONE,
+	                 S_BOARDTEST_DONT_KEEP, S_BOARDTEST_KEEP, CQ_START_RIGHT },
 	/* Flash Drive takes the card, and ZyperOS with it, so Developer Mode's
 	 * SSH on the cable stops until the computer ejects it (DESIGN.md 11.18;
 	 * my pick in the USB SSH lab, 2026-12-19: a question first) */
+	/* The question is the reason, port_saves_why's sentence; this one is the
+	 * commonest */
+	[CQ_PORT_QUIT_UNSAVED] = { "port-quit-unsaved", S_PORTSAVE_QUIT_UNSAVED, S_PORTSAVE_FAILED, NONE,
+	                           S_PORTSAVE_KEEP_PLAYING, S_GAMEMENU_QUIT, CQ_LOSES },
+	[CQ_PORT_OFF_UNSAVED] = { "port-off-unsaved", S_PORTSAVE_OFF_UNSAVED, S_PORTSAVE_FAILED, NONE,
+	                          S_PORTSAVE_KEEP_PLAYING, S_PORTSAVE_TURN_OFF, CQ_LOSES },
 	[CQ_DRIVE_SSH] = { "drive-ssh", S_DEVMODE_DRIVE_HEADING, S_DEVMODE_DRIVE_ASK, NONE,
 	                   CANCEL, S_XFER_TILE_USB_DRIVE, 0 },
+	/* Only the ticks go, every game is still on its shelf: nothing to warn
+	 * of, and one sentence whatever was picked */
+	[CQ_SHARE_LEAVE] = { "share-leave", S_SHARE_PICK_STOP, S_SHARE_PICK_STOP_ASK, NONE,
+	                     S_SHARE_PICK_KEEP, S_SHARE_PICK_LEAVE, 0 },
+	/* Remove App (DESIGN.md 11.105), built on Delete Game's: Cancel with the
+	 * cursor, Remove in warning. An app's own folder goes, its saves in
+	 * it; a card folder it named is the player's and stays, and the
+	 * question says so */
+	[CQ_APP_REMOVE] = { "app-remove", S_APPS_REMOVE, S_APPS_REMOVE_ASK, NONE, CANCEL, S_APPS_REMOVE_YES,
+	                    CQ_LOSES },
+	[CQ_APP_REMOVE_FOLDER] = { "app-remove-folder", S_APPS_REMOVE, S_APPS_REMOVE_ASK,
+	                           S_APPS_REMOVE_FOLDER_STAYS, CANCEL, S_APPS_REMOVE_YES, CQ_LOSES },
+	/* The store's three (DESIGN.md 11.105). Install App and Update App list
+	 * what the app asks for in rows under their words (confirm_ask_rows):
+	 * the yes is exactly those. Nothing is lost by either: Cancel installs
+	 * nothing, Not Now keeps the version on the card. Stopped App is what A
+	 * opens on a stopped app: the catalog's own reason is put between its
+	 * two sentences by whoever asks (src/store_page.c); Update gets the
+	 * safe version, and with none yet the right answer is Remove, which
+	 * asks Remove App's own question before anything goes */
+	[CQ_APP_INSTALL] = { "app-install", S_STORE_INSTALL_HEADING, S_STORE_INSTALL_ASK, NONE,
+	                     CANCEL, S_UPDATE_INSTALL, 0 },
+	[CQ_APP_UPDATE] = { "app-update", S_STORE_UPDATE_HEADING, S_STORE_UPDATE_ASK, NONE,
+	                    S_KEYHINT_NOT_NOW, S_STORE_UPDATE, 0 },
+	[CQ_APP_STOPPED] = { "app-stopped", S_STORE_STOPPED_HEADING, S_STORE_STOPPED_ASK, S_STORE_STOPPED_SAFE,
+	                     S_GAMES_BACK, S_STORE_UPDATE, 0 },
+	[CQ_APP_STOPPED_NONE] = { "app-stopped-none", S_STORE_STOPPED_HEADING, S_STORE_STOPPED_ASK,
+	                          S_STORE_NO_SAFE_VERSION, S_GAMES_BACK, S_APPS_REMOVE_YES, CQ_LOSES },
 	[CQ_COREOPTS_RESET] = { "coreopts-reset", S_SYSMENU_CORE_SETTINGS_RESET, S_SYSMENU_CORE_SETTINGS_RESET_Q,
 	                        S_SYSMENU_CORE_SETTINGS_RESET_AFTER, CANCEL, S_SYSMENU_CORE_SETTINGS_RESET_YES,
 	                        CQ_LOSES },
@@ -171,6 +250,31 @@ static const cq_def CQ[CQ_COUNT] = {
 	[CQ_COREOPTS_START] = { "coreopts-start", S_SYSMENU_CORE_SETTINGS_RESET, S_SYSMENU_CORE_SETTINGS_START,
 	                        S_SYSMENU_CORE_SETTINGS_RESET_Q, CANCEL, S_SYSMENU_CORE_SETTINGS_RESET_YES,
 	                        CQ_LOSES },
+	/* Why a port closed as it started (src/portclosed.h), the port's name
+	 * the heading: my picks of 2026-12-25. Close alone where no report can
+	 * change it; Report a Bug where one can lead to a repair */
+	[CQ_WHY_RETROARCH] = { "why-retroarch", NONE, S_LAUNCH_WHY_RETROARCH, NONE, S_KEYHINT_CLOSE, NONE, CQ_HEAD_NAME | CQ_ONE },
+	[CQ_WHY_MEMORY] = { "why-memory", NONE, S_LAUNCH_WHY_MEMORY, NONE, S_KEYHINT_CLOSE, NONE, CQ_HEAD_NAME | CQ_ONE },
+	[CQ_WHY_PORTMASTER] = { "why-portmaster", NONE, S_LAUNCH_WHY_PORTMASTER, NONE, S_KEYHINT_CLOSE, NONE, CQ_HEAD_NAME | CQ_ONE },
+	[CQ_WHY_FILES] = { "why-files", NONE, S_LAUNCH_WHY_FILES, NONE, S_KEYHINT_CLOSE, NONE, CQ_HEAD_NAME | CQ_ONE },
+	[CQ_WHY_ROOM] = { "why-room", NONE, S_PORTSAVE_FULL, NONE, S_KEYHINT_CLOSE, NONE, CQ_HEAD_NAME | CQ_ONE },
+	[CQ_WHY_LIBRARY] = { "why-library", NONE, S_LAUNCH_WHY_LIBRARY, NONE, S_KEYHINT_CLOSE, S_REPORT_WHY_ROW, CQ_HEAD_NAME },
+	[CQ_WHY_OLD_SYSTEM] = { "why-old-system", NONE, S_LAUNCH_WHY_OLD_SYSTEM, NONE, S_KEYHINT_CLOSE, S_REPORT_WHY_ROW, CQ_HEAD_NAME },
+	[CQ_WHY_OLD_PORT] = { "why-old-port", NONE, S_LAUNCH_WHY_OLD_PORT, NONE, S_KEYHINT_CLOSE, S_REPORT_WHY_ROW, CQ_HEAD_NAME },
+	[CQ_WHY_BAD_LIBRARY] = { "why-bad-library", NONE, S_LAUNCH_WHY_BAD_LIBRARY, NONE, S_KEYHINT_CLOSE, S_REPORT_WHY_ROW, CQ_HEAD_NAME },
+	[CQ_WHY_BAD_RUNTIME] = { "why-bad-runtime", NONE, S_LAUNCH_WHY_BAD_RUNTIME, NONE, S_KEYHINT_CLOSE, S_REPORT_WHY_ROW, CQ_HEAD_NAME },
+	[CQ_WHY_PROGRAM] = { "why-program", NONE, S_LAUNCH_WHY_PROGRAM, NONE, S_KEYHINT_CLOSE, S_REPORT_WHY_ROW, CQ_HEAD_NAME },
+	[CQ_WHY_CRASH] = { "why-crash", NONE, S_LAUNCH_WHY_CRASH, NONE, S_KEYHINT_CLOSE, S_REPORT_WHY_ROW, CQ_HEAD_NAME },
+	[CQ_WHY_ERROR] = { "why-error", NONE, S_LAUNCH_WHY_ERROR, NONE, S_KEYHINT_CLOSE, S_REPORT_WHY_ROW, CQ_HEAD_NAME },
+	/* POWER's own way off, which saves a game that runs: nothing is lost. A
+	 * program of its own (a port) ends as POWER ends it, with no question. */
+	[CQ_POWER_OFF] = { "power-off", S_POWER_OFF, S_POWER_OFF_ASK, NONE, CANCEL, S_POWER_OFF, 0 },
+	[CQ_WIFI_OFF_XFER] = { "wifi-off-xfer", S_FNSWITCH_WIFI_OFF, S_QUICKRADIO_WIFI_OFF_ASK, S_QUICKRADIO_WIFI_OFF_XFER,
+	                       CANCEL, S_KEYHINT_TURN_OFF, 0 },
+	[CQ_WIFI_OFF_SSH] = { "wifi-off-ssh", S_FNSWITCH_WIFI_OFF, S_QUICKRADIO_WIFI_OFF_ASK, S_QUICKRADIO_WIFI_OFF_SSH,
+	                      CANCEL, S_KEYHINT_TURN_OFF, 0 },
+	[CQ_WIFI_OFF_SHARE] = { "wifi-off-share", S_FNSWITCH_WIFI_OFF, S_QUICKRADIO_WIFI_OFF_ASK, S_QUICKRADIO_WIFI_OFF_SHARE,
+	                        CANCEL, S_KEYHINT_TURN_OFF, 0 },
 };
 
 const cq_def *cq_of(cq_id q)
@@ -271,12 +375,16 @@ cq_state cq_start(const cq_def *d, bool side)
 	return (cq_state){ d && (d->flags & CQ_START_RIGHT) ? 1 : 0, side };
 }
 
-const char *cq_heading(cq_id q, const char *slot, char *out, size_t n)
+const char *cq_heading(cq_id q, const char *name, char *out, size_t n)
 {
 	const cq_def *d = cq_of(q);
 
+	if (d->flags & CQ_HEAD_NAME) {
+		snprintf(out, n, "%s", name ? name : "");
+		return out;
+	}
 	if (!(d->flags & CQ_HEAD_SLOT2)) return T(d->heading);
-	snprintf(out, n, T(d->heading), slot ? slot : "");
+	snprintf(out, n, T(d->heading), name ? name : "");
 	return out;
 }
 
@@ -286,6 +394,11 @@ cq_step cq_press(const cq_def *d, cq_state s, cq_key k, bool fresh)
 	bool along = s.side ? (k == CQK_LEFT || k == CQK_RIGHT) : (k == CQK_UP || k == CQK_DOWN);
 	bool across = s.side ? (k == CQK_UP || k == CQK_DOWN) : (k == CQK_LEFT || k == CQK_RIGHT);
 
+	/* One answer: no direction goes anywhere */
+	if ((along || across) && (d->flags & CQ_ONE)) {
+		r.edge = fresh;
+		return r;
+	}
 	if (along) {
 		int dir = (k == CQK_LEFT || k == CQK_UP) ? -1 : +1, to = s.sel + dir;
 

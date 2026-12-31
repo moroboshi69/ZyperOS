@@ -1,0 +1,11 @@
+Files é o gerenciador de arquivos do ZyperOS: copie, mova, renomeie e apague o que está nos seus cartões, no próprio portátil, sem computador.
+
+Percorra suas pastas como a lista de uma prateleira. O item sob o cursor aparece grande ao lado da lista: uma imagem, as primeiras linhas de um texto, o tipo, o tamanho e a data. A abre uma pasta, mostra uma imagem com zoom, lê um arquivo de texto e olha dentro de um arquivo zip.
+
+X é Detalhes: Copiar, Mover, Renomear, Informações e Apagar para o item sob o cursor. Depois de Copiar ou Mover, o item acompanha você ao lado da lista: vá até a pasta de destino e aperte START, que então diz Copiar aqui ou Mover aqui. Y é Marcar: marca vários de uma vez. START é Opções, para a pasta em que você está: Nova pasta, Buscar, Ordenar por, Ver ocultos e Selecionar tudo. Files avisa antes de começar quando falta espaço no cartão, pergunta antes de substituir um arquivo ou apagar qualquer coisa, e mostra o andamento de uma cópia longa, com um jeito de parar.
+
+Um arquivo de texto abre para leitura, e A de novo o edita: configurações, playlists e notas. A altera a linha sob o cursor com o teclado, ou troca um valor como ligado e desligado com um toque, e Y desfaz a última alteração. Salvar fica em Opções. O primeiro salvamento guarda o arquivo como estava ao lado do novo, e Restaurar o arquivo antigo o traz de volta.
+
+Cada cópia só recebe seu nome quando todos os bytes estão no cartão, e mover para o outro cartão só remove o original depois disso. Quando uma tarefa deixa itens de fora, Files diz quantos.
+
+As pastas do próprio ZyperOS (Roms, Saves, Bios e outras) são mantidas: o que está dentro delas é seu para alterar, e as pastas ficam onde o sistema as encontra.

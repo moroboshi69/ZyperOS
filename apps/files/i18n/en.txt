@@ -1,0 +1,349 @@
+# SPDX-License-Identifier: MIT
+# Files' words in English: what every other language falls back to.
+# {1}, {2} and {3} are filled in by the app: a name, a count, a size.
+
+# The cards
+card.system = System Card
+card.second = Second Card
+places.title = Files
+places.sub = Two cards are in this handheld.
+places.room = {1} free of {2}
+places.copy.one = Copying 1 item. Choose the card, then the folder.
+places.copy.many = Copying {1} items. Choose the card, then the folder.
+places.move.one = Moving 1 item. Choose the card, then the folder.
+places.move.many = Moving {1} items. Choose the card, then the folder.
+say.card.out = The second card was taken out.
+say.card.in = A second card is in.
+
+# The keys at the foot
+key.back = Back
+key.cards = Cards
+key.clear = Clear
+key.select = Select
+key.options = Options
+key.scroll = Scroll
+key.page = Next Page
+key.move = Move
+key.next = Next
+key.zoom = Zoom
+key.fit = Fit
+cancel = Cancel
+ok = OK
+
+# What A does on the item under the cursor
+do.open = Open
+do.view = View
+do.read = Read
+do.look = Look Inside
+do.info = Information
+do.show = Show in Folder
+
+# The list
+list.empty = Nothing in this folder
+# In the place of the list: the player did not allow Files the card, and no card is there. At most two lines on a square screen
+list.nocard = Files is not allowed to open the card. Remove Files and install it again.
+list.nocard.out = No card found. Put the card in, or restart the handheld.
+count.at = {1} / {2}
+count.selected = {1} selected
+items.one = 1 item
+items.many = {1} items
+n.items = {1} Items
+quoted = “{1}”
+fact.two = {1} · {2}
+fact.inside = {1} · {2} inside
+fact.bios = BIOS for {1}
+fact.line = {1} · 1 line
+fact.lines = {1} · {2} lines
+date = {1} {2} {3}
+month.1 = Jan
+month.2 = Feb
+month.3 = Mar
+month.4 = Apr
+month.5 = May
+month.6 = Jun
+month.7 = Jul
+month.8 = Aug
+month.9 = Sep
+month.10 = Oct
+month.11 = Nov
+month.12 = Dec
+
+# A card's whole size, as its box says it: {1} is its gigabytes
+size.gb = {1} GB
+
+# What a thing is
+kind.folder = Folder
+kind.kept = ZyperOS folder
+kind.file = File
+kind.ext = {1} file
+kind.gba = Game Boy Advance game
+kind.gb = Game Boy game
+kind.gbc = Game Boy Color game
+kind.sfc = Super Nintendo game
+kind.nes = NES game
+kind.nds = Nintendo DS game
+kind.chd = Disc game
+kind.png = PNG picture
+kind.jpg = JPEG picture
+kind.bmp = BMP picture
+kind.txt = Text
+kind.m3u = Disc list
+kind.cfg = Settings text
+kind.log = Log
+kind.mp3 = MP3 song
+kind.flac = FLAC song
+kind.ogg = Ogg song
+kind.wav = WAV sound
+kind.m4a = M4A song
+kind.m4b = Audiobook
+kind.mp4 = MP4 video
+kind.mkv = MKV video
+kind.zip = Zip file
+kind.srm = Game save
+kind.epub = Book
+kind.bin = System file
+
+# Details, the menu X opens: what to do with the item
+more.extract = Extract Here
+more.copy = Copy
+more.move = Move
+more.rename = Rename
+more.delete = Delete
+more.info = Information
+more.send = Send to a Handheld
+
+# Options: what to do with the folder
+opts.newfolder = New Folder
+opts.search = Search
+opts.sort = Sort By
+opts.hidden = Hidden Files
+opts.all = Select All
+sort.name = Name
+sort.size = Size
+sort.date = Date
+sort.kind = Kind
+on = On
+off = Off
+
+# Why a row is dead or not there, or the tray's button is dead
+why.zip = A zip file cannot be changed here.
+why.zip.search = Search does not look inside a zip file.
+why.kept = ZyperOS needs this folder, so it cannot be changed.
+# A folder of games that are programs ({1}: the folder, as the card spells it), that folder as an item, and Ports
+why.programs = {1} games can only be changed with File Transfer or a card reader.
+why.programs.folder = This folder can only be changed with File Transfer or a card reader.
+why.ports = Ports can only be changed with File Transfer or a card reader.
+why.bios = ZyperOS takes only BIOS files it knows here.
+why.top.file = Files go in a folder. Press Y, make one, try again.
+why.empty = This folder is empty.
+why.here.one = It is in this folder already.
+why.here.many = They are in this folder already.
+why.inside = A folder cannot go into itself.
+why.room = Not enough room. {1} needed, {2} free.
+
+# The tray: what is carried
+tray.moving = Moving
+tray.copying = Copying
+tray.from = {1} · from {2}
+tray.more = and {1} more
+tray.move = Move Here
+tray.copy = Copy Here
+tray.moving.one = Moving {1}
+tray.moving.many = Moving {1} Items
+tray.copying.one = Copying {1}
+tray.copying.many = Copying {1} Items
+
+# A job
+job.copy.one = Copying 1 Item
+job.copy.many = Copying {1} Items
+job.move.one = Moving 1 Item
+job.move.many = Moving {1} Items
+job.delete.one = Deleting 1 Item
+job.delete.many = Deleting {1} Items
+job.extract.one = Extracting 1 Item
+job.extract.many = Extracting {1} Items
+job.at = {1} of {2}
+job.bytes = {1} · {2} of {3}
+job.left = About {1} s left · to {2}
+job.to = To {1}
+job.stopping = Stopping
+
+# The questions
+ask.delete.file = Delete File
+ask.delete.folder = Delete Folder
+ask.delete.items = Delete {1} Items
+ask.delete.one = Delete {1}? This cannot be undone.
+ask.delete.with = Delete {1} and the {2} in it? This cannot be undone.
+ask.delete.all = Delete {1} and everything in it? This cannot be undone.
+ask.delete.many = Delete these {1} items? This cannot be undone.
+ask.clash.heading = Name Already Here
+ask.clash.headings = Names Already Here
+ask.clash.one = {1} already has {2}. Keep both, or replace the one that is there?
+ask.clash.all = These {1} items are in {3} already. Keep both, or replace the ones that are there?
+ask.clash.some = {1} of the {2} items are in {3} already. Keep both, or replace the ones that are there?
+ask.bios.one = {1} already has {2}. Replace it?
+ask.bios.many = {1} of the {2} files are in {3} already. Replace them?
+ask.clash.keep = Keep Both
+ask.clash.replace = Replace
+ask.stop.copy.heading = Stop Copying
+ask.stop.move.heading = Stop Moving
+ask.stop.delete.heading = Stop Deleting
+ask.stop.extract.heading = Stop Extracting
+ask.stop.copy.some = {1} of {2} copied so far. The rest stay where they are.
+ask.stop.move.some = {1} of {2} moved so far. The rest stay where they are.
+ask.stop.delete.some = {1} of {2} deleted so far. The rest stay where they are.
+ask.stop.extract.some = {1} of {2} extracted so far. The rest stay where they are.
+ask.stop.copy.one = It is not copied yet. It stays where it is.
+ask.stop.move.one = It is not moved yet. It stays where it is.
+ask.stop.delete.one = It is not deleted yet. It stays where it is.
+ask.stop.extract.one = It is not extracted yet. It stays where it is.
+ask.stop.copy.none = None of the {1} items is copied yet. They stay where they are.
+ask.stop.move.none = None of the {1} items is moved yet. They stay where they are.
+ask.stop.delete.none = None of the {1} items is deleted yet. They stay where they are.
+ask.stop.extract.none = None of the {1} items is extracted yet. They stay where they are.
+ask.stop.go = Keep Going
+ask.stop.stop = Stop
+
+# The keyboard
+kb.newfolder = New Folder
+kb.search = Search {1}
+kb.empty = Type a name first
+kb.taken = This name is here already
+kb.kept = ZyperOS uses this name
+
+# The pop-up line
+say.copy.one = Copied {1}
+say.copy.many = Copied {1} items
+say.move.one = Moved {1}
+say.move.many = Moved {1} items
+say.delete.one = Deleted {1}
+say.delete.many = Deleted {1} items
+say.extracted = Extracted to “{1}”
+say.nothing = Nothing was changed
+say.stopped = Stopped. {1}
+say.copy.some = {1} of {2} copied. The rest is where it was.
+say.move.some = {1} of {2} moved. The rest is where it was.
+say.delete.some = {1} of {2} deleted. The rest is where it was.
+# A job that is done, with what it did not take: {1} what it did ("Copied 3 items"), {2} how many it left out
+say.left.one = {1}. 1 item was left out and stays where it was.
+say.left.many = {1}. {2} items were left out and stay where they were.
+# A folder that was to be deleted, and several items: what stays is a file's second name after a power cut, which Files hides
+say.delete.kept = A damaged file stays, and its folder with it. Deleting it could harm your other files.
+say.extract.some = {1} of {2} extracted. The rest is where it was.
+say.copy.part = Some of it was copied. The rest is where it was.
+say.move.part = Some of it was moved. The rest is where it was.
+say.delete.part = Some of it was deleted. The rest is where it was.
+say.extract.part = Some of it was extracted. The rest is where it was.
+say.none = Nothing was changed.
+say.two = {1} {2}
+say.full = The card is full. Make room on it, then try again.
+say.gone = The card or the file is not there any more. Check the card and try again.
+say.name = The card cannot hold this name.
+say.failed = The card did not take it. Check the card and try again.
+say.zip.damaged = This zip file is damaged or too large.
+say.bios.large = This file is too large to be a BIOS file.
+# A send to another handheld that the system did not take. {1}: how many items one send takes
+say.send.most = One send takes {1} items at most.
+say.send.one = The system could not send it.
+say.send.many = The system could not send them.
+say.deep = This folder is too deep for Files to open.
+
+# The search
+found.in = “{1}” in {2}
+found.none = Nothing found for “{1}”
+found.looked = Files looked in {1} and every folder in it.
+found.where = In {1}
+
+# Information: the page of an item's facts
+info.kind = Kind
+info.size = Size
+info.counting = Counting
+info.size.in = {1} in {2}
+info.changed = Changed
+info.where = Where
+info.picture = Picture
+info.pixels = {1} pixels
+info.shelf = Shelf
+info.shelf.none = None: it is not in Roms
+info.inside = Inside
+info.inside.of = {1}, {2} unpacked
+info.bios = BIOS for
+info.kept = Kept
+
+# A text file and a picture
+text.large = This file is too large to read here. Files reads text up to 1 MB.
+text.empty = This file is empty.
+text.cannot = Files cannot read this file.
+pic.of = {1} of {2}
+pic.facts = {1} · {2} · {3}
+pic.cannot = Cannot be shown
+
+# ---- The text editor ----
+# Its keys at the foot
+key.edit = Edit
+key.change = Change
+key.turnon = Turn On
+key.turnoff = Turn Off
+key.undo = Undo
+key.nextmatch = Next Match
+key.clearfind = Clear Find
+# Details of a text file, and of a line
+more.edit = Edit
+# {1}: the line's number
+edit.line = Line {1}
+edit.newline = New Line
+edit.text = Change Text
+edit.below = Add Line Below
+edit.above = Add Line Above
+edit.copy = Copy Line
+edit.paste = Paste Below
+edit.remove = Remove Line
+# Options of the file that is edited
+edit.save = Save
+edit.find = Find
+edit.restore = Restore the Old File
+edit.restore.do = Restore
+# {1}: the file's name. {2}: the day the old file was written
+edit.restore.words = {1} goes back to how it was on {2}. The file as it is now becomes the old file.
+edit.leave = Save Changes
+# {1}: the file's name. {2}: how many lines are changed
+edit.leave.one = {1} has 1 changed line. Saving keeps the old file beside it.
+edit.leave.many = {1} has {2} changed lines. Saving keeps the old file beside it.
+edit.dont = Don't Save
+edit.none = No line has this text
+# Why a row is dead, or a file is read and not edited
+why.edit.nosave = Nothing is changed yet.
+why.edit.unsaved = Save your changes or undo them first.
+why.edit.large = Files changes text up to 1 MB.
+why.edit.nottext = Files changes plain text only.
+why.edit.longline = This line is too long to change here.
+# The pop-up line. {1}: the old file's name
+say.saved = Saved
+say.saved.old = Saved. The old file is {1}
+say.undone = Undone
+say.copied = Line copied
+say.restored = The old file is back
+say.game = A game reads this file. Saving keeps the old one.
+say.unfinished = A save did not finish. The file is as it was.
+# {1}: which match the cursor is on. {2}: how many there are
+say.hit = {1} of {2}
+say.edit.room = The card has no room for this save. Nothing was changed on the card. Your changes are still here.
+say.edit.failed = The card did not take the save. The file is as it was. Your changes are still here.
+say.edit.cardout = The second card was taken out. Your changes are still here.
+# The new text is in the file, and the card did not say that it is there for good
+say.edit.unsure = The card did not confirm the save. It may not be kept. Your changes are still here.
+say.restore.unsure = The old file is back. The card did not confirm it, so it may not be kept.
+# A save over a file that another program wrote while it was open. {1}: the file's name
+edit.stale = File Changed
+edit.stale.words = {1} was changed on the card while it was open here. A copy keeps both files.
+edit.stale.copy = Save a Copy
+edit.stale.replace = Replace
+# Lines that were changed and not saved as Files closed, asked about as the file is opened again: Bring Back, or Delete Changes, under the file's name. The second where another program wrote the file meanwhile
+edit.last = Some changes were not saved last time.
+edit.last.changed = Some changes were not saved last time. The file has changed since then.
+edit.last.back = Bring Back
+edit.last.delete = Delete Changes
+# The system card has no room to keep them, or did not take it
+say.edit.notkept = Files cannot keep these changes if it closes. Save them before you leave.
+# The pop-up line. {1}: the copy's name
+say.saved.copy = Saved as {1}

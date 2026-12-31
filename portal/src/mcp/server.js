@@ -3,6 +3,7 @@
 // token before a request reaches it: ctx.props holds { personId, client },
 // ctx.auth the granted scopes. Every call loads the person again, so a block
 // or a lost role counts at once.
+import { givenName } from "./drafts.js";
 import { now, dbRefused } from "../db.js";
 import { withContext } from "../ctx.js";
 import { currentPerson } from "../auth/session.js";
@@ -39,7 +40,9 @@ export async function limit(env, who, write) {
   return null;
 }
 
-function allowed(t, person, scope) {
+function allowed(t, person, scope, env) {
+  // A tool of a part that is turned off (Apps: src/apps.js) is not there
+  if (t.on && !t.on(env)) return false;
   if (!scope.includes(t.scope === "read" ? "board:read" : t.scope === "approve" ? "board:approve" : "board:write")) return false;
   if (t.maint && !person.roles.has("maint")) return false;
   if (t.dev && !person.roles.has("dev")) return false;
@@ -88,7 +91,7 @@ export const mcp = {
     const person = await personFor(env, personId);
     if (!person || person.blocked) return fail(msg.id, -32001, "This account cannot use the Board's tools.", 403);
     const p = msg.params || {};
-    const name = String(client || "a tool").slice(0, 60);
+    const name = givenName(client);
     // Every call counts toward the minute's limit; changes also toward the
     // hour's. A maintainer's tools have neither: their public changes wait as
     // drafts for their own OK
@@ -112,15 +115,15 @@ export const mcp = {
           capabilities: { tools: { listChanged: false } },
           serverInfo: { name: "zyperos-board", title: "ZyperOS Board", version: "1.0.0" },
           instructions: `The ZyperOS Board at ${env.ORIGIN}/board. You act as ${person.name}, with their rights on the website. ${NOTE}`
-            + (person.roles.has("maint") ? " Public changes (comments, posts, accept, close, merge, questions) become drafts that wait for this maintainer's OK." : ""),
+            + (person.roles.has("maint") ? " Public changes (comments, posts, accept, close, merge, questions, an area of site or Discord, Needs design) become drafts that wait for this maintainer's OK." : ""),
         }, { headers: { "mcp-session-id": id } });
       }
       case "ping": return reply(msg.id, {});
       case "tools/list":
-        return reply(msg.id, { tools: TOOLS.filter(t => allowed(t, person, scope)).map(t => ({ name: t.name, title: t.title, description: t.description, inputSchema: t.input, annotations: { readOnlyHint: t.scope === "read" } })) });
+        return reply(msg.id, { tools: TOOLS.filter(t => allowed(t, person, scope, env)).map(t => ({ name: t.name, title: t.title, description: t.description, inputSchema: t.input, annotations: { readOnlyHint: t.scope === "read" } })) });
       case "tools/call": {
         const t = TOOLS.find(x => x.name === p.name);
-        if (!t || !allowed(t, person, scope)) return fail(msg.id, -32602, "No such tool for this sign-in.");
+        if (!t || !allowed(t, person, scope, env)) return fail(msg.id, -32602, "No such tool for this sign-in.");
         const s = sid ? await env.DB.prepare("SELECT * FROM mcp_sessions WHERE id = ? AND person_id = ?").bind(sid, person.id).first() : null;
         if (s) await env.DB.prepare("UPDATE mcp_sessions SET last_at = ? WHERE id = ?").bind(now(), sid).run();
         const out = await callTool(env, ctx, person, name, s, scope, t, p, msg.id);
@@ -167,15 +170,15 @@ async function modern(req, env, ctx, msg, p, meta, person, scope, name) {
     case "server/discover":
       return done({ supportedVersions: [...MODERN, ...VERSIONS], capabilities: { tools: { listChanged: false }, extensions: { [EVENTS_EXT]: {} } },
         instructions: `The ZyperOS Board at ${env.ORIGIN}/board. You act as ${person.name}, with their rights on the website. ${NOTE}`
-          + (person.roles.has("maint") ? " Public changes (comments, posts, accept, close, merge, questions) become drafts that wait for this maintainer's OK." : "")
+          + (person.roles.has("maint") ? " Public changes (comments, posts, accept, close, merge, questions, an area of site or Discord, Needs design) become drafts that wait for this maintainer's OK." : "")
           + " The event board.activity tells what others did on your items.",
         ttlMs: 3600000, cacheScope: "private" });
     case "ping": return done({});
     case "tools/list":
-      return done({ tools: TOOLS.filter(t => allowed(t, person, scope)).map(t => ({ name: t.name, title: t.title, description: t.description, inputSchema: t.input, annotations: { readOnlyHint: t.scope === "read" } })) });
+      return done({ tools: TOOLS.filter(t => allowed(t, person, scope, env)).map(t => ({ name: t.name, title: t.title, description: t.description, inputSchema: t.input, annotations: { readOnlyHint: t.scope === "read" } })) });
     case "tools/call": {
       const t = TOOLS.find(x => x.name === p.name);
-      if (!t || !allowed(t, person, scope)) return failM(msg.id, -32602, "No such tool for this sign-in.", 200);
+      if (!t || !allowed(t, person, scope, env)) return failM(msg.id, -32602, "No such tool for this sign-in.", 200);
       const out = await callTool(env, ctx, person, name, null, scope, t, p, msg.id);
       return out instanceof Response ? out : done(out);
     }

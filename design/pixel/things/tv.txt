@@ -1,0 +1,17 @@
+# A TV that shows the handheld's game, the same picture as things/handheld: Share Screen (DESIGN.md 11.96)
+dddddddddddddddddddddddddd
+dssssssssssssssssssssssssd
+dssssssssssssssllllssssssd
+dssssssssssssllllllllssssd
+dssssssssssssssssssssssssd
+dssllssssssssssssssssssssd
+dsslllssssssssggsssssssssd
+dssllllsssssggggggsssssssd
+dslllLLsssggggggggggsssssd
+dLLLLLLLLLLLLLLLLLLLLLLLLd
+dLLLLLLLLLLLLLLLLLLLLLLLLd
+dssssssssssssssssssssssssd
+dssssssssssssssssssssssssd
+dddddddddddddddddddddddddd
+...........gggg...........
+.......gggggggggggg.......

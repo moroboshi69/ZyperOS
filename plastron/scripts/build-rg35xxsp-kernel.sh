@@ -127,13 +127,13 @@ export KBUILD_BUILD_TIMESTAMP="Sun Nov 29 00:00:00 UTC 2026"
 mkdir -p "$DIR/dl"
 plastron_lock "$DIR"
 
+. "$(dirname "$0")/fetch.sh"
 # $1 the name in dl/, $2 its URL, $3 its sha256. A download that is not what
 # was pinned stops the build; a mismatch is never retried as if it might be
 # right the second time.
 fetch() {
 	if [ ! -f "$DIR/dl/$1" ]; then
-		wget -q -O "$DIR/dl/$1.part" "$2"
-		mv "$DIR/dl/$1.part" "$DIR/dl/$1"
+		plastron_fetch rg35xxsp-kernel "$DIR/dl/$1" "$2"
 	fi
 	if ! _sum=$(echo "$3  $DIR/dl/$1" | sha256sum -c - 2>&1); then
 		echo "rg35xxsp-kernel: $DIR/dl/$1 is not $2" \
@@ -144,8 +144,7 @@ fetch() {
 
 TARBALL=$DIR/dl/$LINUX.tar.xz
 if [ ! -f "$TARBALL" ]; then
-	wget -q -O "$TARBALL.part" "$LINUX_URL"
-	mv "$TARBALL.part" "$TARBALL"
+	plastron_fetch rg35xxsp-kernel "$TARBALL" "$LINUX_URL"
 fi
 # $TARBALL as kernel.org published it, or one line saying what it is instead
 if ! _sum=$(echo "$LINUX_SHA256  $TARBALL" | sha256sum -c - 2>&1); then

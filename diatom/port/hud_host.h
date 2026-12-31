@@ -15,6 +15,7 @@
  * the words read into a style once, here, and kept for the line it makes
  * next; a word this does not know keeps the default's */
 static hud_style g_hud_style_now;
+static bool g_hud_says;             /* a line of the game's own is up (diatom_port_say) */
 static bool      g_hud_clock24 = true;
 
 void diatom_port_hud_style(const diatom_hud_words *w)
@@ -35,7 +36,7 @@ void diatom_port_hud_style(const diatom_hud_words *w)
 	g_hud_style_now = st;
 	g_hud_clock24 = w->clock24 != 0;
 	pthread_mutex_lock(&g_mx);
-	g_hud_style = st;
+	if (!g_hud_says) g_hud_style = st;
 	g_hud_dirty = true;
 	pthread_mutex_unlock(&g_mx);
 }
@@ -115,12 +116,37 @@ static int hud_cpu_pct(void)
  * the line made here, on the emulation thread, before g_mx, with what else
  * its items say read now and only those, and the look's colors read as
  * osd_show reads the theme; painted by the render thread */
+
+void diatom_port_say(const char *text)
+{
+	ds_theme colors;
+
+	if (!text && !g_hud_says) return;
+	if (text && g_hud_says && !strcmp(text, g_hud_text)) return;
+	memset(&colors, 0, sizeof colors);
+	if (text) themefile_read_bar(THEME_FILE, &colors);
+	pthread_mutex_lock(&g_mx);
+	g_hud_says = text != NULL;
+	g_hud_style = g_hud_style_now;
+	if (text) {
+		g_hud_style = hud_default;
+		g_hud_style.corner = HUD_TOP_RIGHT;
+		g_hud_style.size = HUD_SMALL;
+		g_hud_colors = colors;
+	}
+	snprintf(g_hud_text, sizeof g_hud_text, "%s", text ? text : "");
+	g_hud_dirty = true;
+	g_hud_on = text != NULL;           /* the numbers' own next turn has them back */
+	pthread_mutex_unlock(&g_mx);
+}
+
 void diatom_port_hud(bool on, double fps, double speed)
 {
 	char text[sizeof g_hud_text] = "";
 	ds_theme colors;
 	const uint8_t items = g_hud_style_now.items ? g_hud_style_now.items : hud_default.items;
 
+	if (g_hud_says) return;
 	memset(&colors, 0, sizeof colors);
 	if (on) {
 		hud_values v = { fps, speed, -1, -1, -1, -1, -1, -1, g_hud_clock24 };

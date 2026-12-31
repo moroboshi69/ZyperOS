@@ -1,0 +1,351 @@
+# SPDX-License-Identifier: MIT
+# Files' words in Simplified Chinese. en.txt has every key and is what a missing one falls back to.
+# {1}, {2} and {3} are filled in by the app: a name, a count, a size.
+
+# The cards
+card.system = 系统存储卡
+card.second = 第二存储卡
+places.title = Files
+places.sub = 掌机中插有两张存储卡。
+places.room = {1} 可用，共 {2}
+places.copy.one = 复制 1 项。先选存储卡，再选文件夹。
+places.copy.many = 复制 {1} 项。先选存储卡，再选文件夹。
+places.move.one = 移动 1 项。先选存储卡，再选文件夹。
+places.move.many = 移动 {1} 项。先选存储卡，再选文件夹。
+say.card.out = 第二存储卡已取出。
+say.card.in = 已插入第二存储卡。
+
+# The keys at the foot
+key.back = 返回
+key.cards = 存储卡
+key.clear = 取消选择
+key.select = 选择
+key.options = 选项
+key.scroll = 滚动
+key.page = 下一页
+key.move = 移动
+key.next = 下一张
+key.zoom = 放大
+key.fit = 适应屏幕
+cancel = 取消
+ok = 确定
+
+# What A does on the item under the cursor
+do.open = 打开
+do.view = 查看
+do.read = 阅读
+do.look = 查看内容
+do.info = 信息
+do.show = 在文件夹中显示
+
+# The list
+list.empty = 此文件夹为空
+# In the place of the list: the player did not allow Files the card, and no card is there. At most two lines on a square screen
+list.nocard = Files 无权打开存储卡。请移除 Files 后重新安装。
+list.nocard.out = 未找到存储卡。请插入存储卡，或重启掌机。
+count.at = {1} / {2}
+count.selected = 已选择 {1} 项
+items.one = 1 项
+items.many = {1} 项
+n.items = {1} 项
+quoted = “{1}”
+fact.two = {1} · {2}
+fact.inside = {1} · 内含 {2}
+fact.bios = {1} 的 BIOS
+fact.line = {1} · 1 行
+fact.lines = {1} · {2} 行
+date = {3}年{2}{1}日
+month.1 = 1月
+month.2 = 2月
+month.3 = 3月
+month.4 = 4月
+month.5 = 5月
+month.6 = 6月
+month.7 = 7月
+month.8 = 8月
+month.9 = 9月
+month.10 = 10月
+month.11 = 11月
+month.12 = 12月
+
+# A card's whole size, as its box says it: {1} is its gigabytes
+size.gb = {1} GB
+
+# What a thing is
+kind.folder = 文件夹
+kind.kept = ZyperOS 文件夹
+kind.file = 文件
+kind.ext = {1} 文件
+kind.gba = Game Boy Advance 游戏
+kind.gb = Game Boy 游戏
+kind.gbc = Game Boy Color 游戏
+kind.sfc = Super Nintendo 游戏
+kind.nes = NES 游戏
+kind.nds = Nintendo DS 游戏
+kind.chd = 光盘游戏
+kind.png = PNG 图片
+kind.jpg = JPEG 图片
+kind.bmp = BMP 图片
+kind.txt = 文本
+kind.m3u = 光盘列表
+kind.cfg = 设置文本
+kind.log = 日志
+kind.mp3 = MP3 歌曲
+kind.flac = FLAC 歌曲
+kind.ogg = Ogg 歌曲
+kind.wav = WAV 声音
+kind.m4a = M4A 歌曲
+kind.m4b = 有声书
+kind.mp4 = MP4 视频
+kind.mkv = MKV 视频
+kind.zip = Zip 文件
+kind.srm = 游戏存档
+kind.epub = 书籍
+kind.bin = 系统文件
+
+# Details, the menu X opens: what to do with the item
+more.extract = 解压到此处
+more.copy = 复制
+more.move = 移动
+more.rename = 重命名
+more.delete = 删除
+more.info = 信息
+more.send = 发送到掌机
+
+# Options: what to do with the folder
+opts.newfolder = 新建文件夹
+opts.search = 搜索
+opts.sort = 排序方式
+opts.hidden = 隐藏文件
+opts.all = 全选
+sort.name = 名称
+sort.size = 大小
+sort.date = 日期
+sort.kind = 类型
+on = 开启
+off = 关闭
+
+# Why a row is dead or not there, or the tray's button is dead
+why.zip = 无法在此修改 zip 文件。
+why.zip.search = 搜索不会查找 zip 文件内部。
+why.kept = ZyperOS 需要此文件夹，因此无法更改。
+why.programs = {1} 游戏只能通过文件传输或读卡器更改。
+why.programs.folder = 此文件夹只能通过文件传输或读卡器更改。
+why.ports = Ports 只能通过文件传输或读卡器更改。
+why.bios = 这里只接受 ZyperOS 认识的 BIOS 文件。
+why.top.file = 文件要放在文件夹里。按 Y，新建一个再试。
+why.empty = 此文件夹为空。
+why.here.one = 它已在此文件夹中。
+why.here.many = 它们已在此文件夹中。
+why.inside = 文件夹不能放进它自身。
+why.room = 空间不足。需要 {1}，可用 {2}。
+
+# The tray: what is carried
+# The heading of what is carried, also {1} of places.carry and tray.one
+tray.moving = 移动
+tray.copying = 复制
+tray.from = {1} · 来自 {2}
+tray.more = 还有 {1} 项
+tray.move = 移到这里
+tray.copy = 复制到这里
+tray.moving.one = 移动：{1}
+tray.moving.many = 移动：{1} 项
+tray.copying.one = 复制：{1}
+tray.copying.many = 复制：{1} 项
+
+# A job
+# .ing and .ed are pieces: .ing goes into job.title and ask.stop.heading,
+# .ed into say.done, say.some, say.part and ask.stop.*
+job.copy.one = 正在复制 1 项
+job.copy.many = 正在复制 {1} 项
+job.move.one = 正在移动 1 项
+job.move.many = 正在移动 {1} 项
+job.delete.one = 正在删除 1 项
+job.delete.many = 正在删除 {1} 项
+job.extract.one = 正在解压 1 项
+job.extract.many = 正在解压 {1} 项
+job.at = {1} / {2}
+job.bytes = {1} · {2} / {3}
+job.left = 约剩 {1} 秒 · 到 {2}
+job.to = 目标：{1}
+job.stopping = 正在停止
+
+# The questions
+ask.delete.file = 删除文件
+ask.delete.folder = 删除文件夹
+ask.delete.items = 删除 {1} 项
+ask.delete.one = 要删除{1}吗？此操作无法撤销。
+ask.delete.with = 要删除{1}和其中的 {2}吗？此操作无法撤销。
+ask.delete.all = 要删除{1}及其中的全部内容吗？此操作无法撤销。
+ask.delete.many = 要删除这 {1} 项吗？此操作无法撤销。
+ask.clash.heading = 名称已存在
+ask.clash.headings = 名称已存在
+ask.clash.one = {1} 中已有{2}。要两个都保留，还是替换原有的？
+ask.clash.all = 这 {1} 项在 {3} 中已存在。要两个都保留，还是替换原有的？
+ask.clash.some = {2} 项中有 {1} 项在 {3} 中已存在。要两个都保留，还是替换原有的？
+ask.bios.one = {1} 中已有{2}。要替换吗？
+ask.bios.many = {2} 个文件中有 {1} 个在 {3} 中已存在。要替换吗？
+ask.clash.keep = 保留两者
+ask.clash.replace = 替换
+ask.stop.copy.heading = 停止复制
+ask.stop.move.heading = 停止移动
+ask.stop.delete.heading = 停止删除
+ask.stop.extract.heading = 停止解压
+ask.stop.copy.some = 目前已复制 {1} / {2}。其余的保持原处。
+ask.stop.move.some = 目前已移动 {1} / {2}。其余的保持原处。
+ask.stop.delete.some = 目前已删除 {1} / {2}。其余的保持原处。
+ask.stop.extract.some = 目前已解压 {1} / {2}。其余的保持原处。
+ask.stop.copy.one = 尚未复制。它会保持原处。
+ask.stop.move.one = 尚未移动。它会保持原处。
+ask.stop.delete.one = 尚未删除。它会保持原处。
+ask.stop.extract.one = 尚未解压。它会保持原处。
+ask.stop.copy.none = {1} 项都尚未复制。它们会保持原处。
+ask.stop.move.none = {1} 项都尚未移动。它们会保持原处。
+ask.stop.delete.none = {1} 项都尚未删除。它们会保持原处。
+ask.stop.extract.none = {1} 项都尚未解压。它们会保持原处。
+ask.stop.go = 继续
+ask.stop.stop = 停止
+
+# The keyboard
+kb.newfolder = 新建文件夹
+kb.search = 搜索 {1}
+kb.empty = 请先输入名称
+kb.taken = 此处已有该名称
+kb.kept = ZyperOS 使用此名称
+
+# The pop-up line
+say.copy.one = {1}已复制
+say.copy.many = {1} 项已复制
+say.move.one = {1}已移动
+say.move.many = {1} 项已移动
+say.delete.one = {1}已删除
+say.delete.many = {1} 项已删除
+say.extracted = 已解压到“{1}”
+say.nothing = 未做任何更改
+say.stopped = 已停止。{1}
+say.copy.some = 已复制 {1} / {2}。其余仍在原处。
+say.move.some = 已移动 {1} / {2}。其余仍在原处。
+say.delete.some = 已删除 {1} / {2}。其余仍在原处。
+say.left.one = {1}。有 1 项未处理，仍在原处。
+say.left.many = {1}。有 {2} 项未处理，仍在原处。
+# A folder that was to be deleted, and several items: what stays is a file's second name after a power cut, which Files hides
+say.delete.kept = 一个损坏的文件及其所在文件夹会保留。删除它可能会损害你的其他文件。
+say.extract.some = 已解压 {1} / {2}。其余仍在原处。
+say.copy.part = 部分内容已复制。其余仍在原处。
+say.move.part = 部分内容已移动。其余仍在原处。
+say.delete.part = 部分内容已删除。其余仍在原处。
+say.extract.part = 部分内容已解压。其余仍在原处。
+say.none = 未做任何更改。
+say.two = {1}{2}
+say.full = 存储卡已满。请腾出空间后重试。
+say.gone = 存储卡或文件现在已不在。请检查存储卡后重试。
+say.name = 存储卡无法保存此名称。
+say.failed = 存储卡未能接收。请检查存储卡后重试。
+say.zip.damaged = 此 zip 文件已损坏或过大。
+say.bios.large = 此文件过大，不是 BIOS 文件。
+say.send.most = 一次最多发送 {1} 项。
+say.send.one = 系统未能发送此项。
+say.send.many = 系统未能发送这些项。
+say.deep = 此文件夹层级太深，Files 无法打开。
+
+# The search
+# The heading of a search: the folder's name follows it
+found.in = 搜索“{1}”：{2}
+found.none = 未找到“{1}”
+found.looked = Files 已查找 {1} 及其中的所有文件夹。
+found.where = 位于 {1}
+
+# Information: the page of an item's facts
+info.kind = 类型
+info.size = 大小
+info.counting = 正在统计
+info.size.in = {1}（{2}）
+info.changed = 修改时间
+info.where = 位置
+info.picture = 图片
+info.pixels = {1} 像素
+info.shelf = 游戏列表
+info.shelf.none = 无：不在 Roms 中
+info.inside = 内含
+info.inside.of = {1}，解压后 {2}
+info.bios = BIOS 适用
+# A row's name in Information; its value is why.kept
+info.kept = 受保护
+
+# A text file and a picture
+text.large = 文件太大，无法在此阅读。Files 最多读取 1 MB 的文本。
+text.empty = 此文件为空。
+text.cannot = Files 无法读取此文件。
+pic.of = {1} / {2}
+pic.facts = {1} · {2} · {3}
+pic.cannot = 无法显示
+
+# ---- The text editor ----
+# Its keys at the foot
+key.edit = 编辑
+key.change = 更改
+key.turnon = 开启
+key.turnoff = 关闭
+key.undo = 撤销
+key.nextmatch = 下一处
+key.clearfind = 清除查找
+# Details of a text file, and of a line
+more.edit = 编辑
+# {1}: the line's number
+edit.line = 第 {1} 行
+edit.newline = 新行
+edit.text = 更改文本
+edit.below = 在下方添加行
+edit.above = 在上方添加行
+edit.copy = 复制行
+edit.paste = 粘贴到下方
+edit.remove = 删除行
+# Options of the file that is edited
+edit.save = 保存
+edit.find = 查找
+edit.restore = 恢复旧文件
+edit.restore.do = 恢复
+# {1}: the file's name. {2}: the day the old file was written
+edit.restore.words = {1} 将恢复到 {2} 时的内容。现在的文件会成为旧文件。
+edit.leave = 保存更改
+# {1}: the file's name. {2}: how many lines are changed
+edit.leave.one = {1} 有 1 行已更改。保存时会在旁边保留旧文件。
+edit.leave.many = {1} 有 {2} 行已更改。保存时会在旁边保留旧文件。
+edit.dont = 不保存
+edit.none = 没有包含此文本的行
+# Why a row is dead, or a file is read and not edited
+why.edit.nosave = 还没有任何更改。
+why.edit.unsaved = 请先保存或撤销更改。
+why.edit.large = Files 可以更改不超过 1 MB 的文本。
+why.edit.nottext = Files 只能更改纯文本。
+why.edit.longline = 这一行太长，无法在这里更改。
+# The pop-up line. {1}: the old file's name
+say.saved = 已保存
+say.saved.old = 已保存。旧文件是 {1}
+say.undone = 已撤销
+say.copied = 已复制行
+say.restored = 旧文件已恢复
+say.game = 有游戏会读取此文件。保存时会保留旧文件。
+say.unfinished = 上次保存没有完成。文件保持原样。
+# {1}: which match the cursor is on. {2}: how many there are
+say.hit = {1} / {2}
+say.edit.room = 卡上没有足够的空间保存。卡上的内容没有改变。你的更改还在这里。
+say.edit.failed = 卡没有接受这次保存。文件保持原样。你的更改还在这里。
+say.edit.cardout = 第二存储卡已取出。你的更改还在这里。
+# The new text is in the file, and the card did not say that it is there for good
+say.edit.unsure = 卡没有确认这次保存。保存的内容可能不会保留。你的更改还在这里。
+say.restore.unsure = 旧文件已恢复。卡没有确认，所以可能不会保留。
+# A save over a file that another program wrote while it was open. {1}: the file's name
+edit.stale = 文件已更改
+edit.stale.words = {1} 在这里打开期间，卡上的文件已被更改。存为副本可以保留两个文件。
+edit.stale.copy = 存为副本
+edit.stale.replace = 替换
+# Lines that were changed and not saved as Files closed, asked about as the file is opened again: Bring Back, or Delete Changes, under the file's name. The second where another program wrote the file meanwhile
+edit.last = 上次有部分更改没有保存。
+edit.last.changed = 上次有部分更改没有保存。之后文件已被更改。
+edit.last.back = 找回更改
+edit.last.delete = 删除更改
+# The system card has no room to keep them, or did not take it
+say.edit.notkept = 如果 Files 关闭，就无法保留这些更改。请在离开前保存。
+# The pop-up line. {1}: the copy's name
+say.saved.copy = 已存为 {1}

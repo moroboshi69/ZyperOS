@@ -1,0 +1,10 @@
+# Hello Buttons の日本語。
+presses = 押した回数
+count = 数える
+reset = リセット
+reset.heading = 回数をリセット
+reset.words = 押した回数を 0 に戻しますか？この操作は元に戻せません。
+cancel = キャンセル
+name.heading = あなたの名前
+hello = こんにちは
+saved = 名前を保存しました

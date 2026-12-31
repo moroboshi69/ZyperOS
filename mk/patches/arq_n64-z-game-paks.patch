@@ -1,0 +1,47 @@
+Each game's Controller Pak is its own.
+
+The core's Shared Paks are files beside the BIOS, one for all games. What a
+game writes there is not in its .srm: ZyperOS's other two Nintendo 64 cores do
+not see it, and neither do its backups of saves. So the options that put one in
+a controller, and the manager that moves notes between them, are not offered.
+A game's four Controller Paks stay in its .srm, as in the other cores.
+
+GPL-2.0-or-later, as the code it changes. After arq_n64-threads.patch.
+
+--- a/libretro/libretro.c
++++ b/libretro/libretro.c
+@@ -261,34 +261,15 @@
+ 	{ "arq_n64_pak1", "Player 1 Pak", NULL,
+ 	  "What is in controller 1's slot. Transfer Pak (on Restart): the Game Boy ROM in system/arqN64/TransferPak1.",
+ 	  NULL, "media", { { "memory", "Controller Pak" }, { "rumble", "Rumble Pak" }, { "transfer", "Transfer Pak" }, { "none", "None" }, { NULL, NULL } }, "memory" },
+-	{ "arq_n64_pak1_card", "Player 1 Controller Pak", NULL,
+-	  "This Game's saves notes with the game; a Shared Pak is the same in every game, like a real one.",
+-	  NULL, "media", { { "game", "This Game's" }, { "1", "Shared Pak 1" }, { "2", "Shared Pak 2" }, { "3", "Shared Pak 3" }, { "4", "Shared Pak 4" },
+-	                  { "5", "Shared Pak 5" }, { "6", "Shared Pak 6" }, { "7", "Shared Pak 7" }, { "8", "Shared Pak 8" }, { NULL, NULL } }, "game" },
+ 	{ "arq_n64_pak2", "Player 2 Pak", NULL,
+ 	  "What is in controller 2's slot. Transfer Pak (on Restart): the Game Boy ROM in system/arqN64/TransferPak2.",
+ 	  NULL, "media", { { "memory", "Controller Pak" }, { "rumble", "Rumble Pak" }, { "transfer", "Transfer Pak" }, { "none", "None" }, { NULL, NULL } }, "memory" },
+-	{ "arq_n64_pak2_card", "Player 2 Controller Pak", NULL,
+-	  "This Game's saves notes with the game; a Shared Pak is the same in every game, like a real one.",
+-	  NULL, "media", { { "game", "This Game's" }, { "1", "Shared Pak 1" }, { "2", "Shared Pak 2" }, { "3", "Shared Pak 3" }, { "4", "Shared Pak 4" },
+-	                  { "5", "Shared Pak 5" }, { "6", "Shared Pak 6" }, { "7", "Shared Pak 7" }, { "8", "Shared Pak 8" }, { NULL, NULL } }, "game" },
+ 	{ "arq_n64_pak3", "Player 3 Pak", NULL,
+ 	  "What is in controller 3's slot. Transfer Pak (on Restart): the Game Boy ROM in system/arqN64/TransferPak3.",
+ 	  NULL, "media", { { "memory", "Controller Pak" }, { "rumble", "Rumble Pak" }, { "transfer", "Transfer Pak" }, { "none", "None" }, { NULL, NULL } }, "memory" },
+-	{ "arq_n64_pak3_card", "Player 3 Controller Pak", NULL,
+-	  "This Game's saves notes with the game; a Shared Pak is the same in every game, like a real one.",
+-	  NULL, "media", { { "game", "This Game's" }, { "1", "Shared Pak 1" }, { "2", "Shared Pak 2" }, { "3", "Shared Pak 3" }, { "4", "Shared Pak 4" },
+-	                  { "5", "Shared Pak 5" }, { "6", "Shared Pak 6" }, { "7", "Shared Pak 7" }, { "8", "Shared Pak 8" }, { NULL, NULL } }, "game" },
+ 	{ "arq_n64_pak4", "Player 4 Pak", NULL,
+ 	  "What is in controller 4's slot. Transfer Pak (on Restart): the Game Boy ROM in system/arqN64/TransferPak4.",
+ 	  NULL, "media", { { "memory", "Controller Pak" }, { "rumble", "Rumble Pak" }, { "transfer", "Transfer Pak" }, { "none", "None" }, { NULL, NULL } }, "memory" },
+-	{ "arq_n64_pak4_card", "Player 4 Controller Pak", NULL,
+-	  "This Game's saves notes with the game; a Shared Pak is the same in every game, like a real one.",
+-	  NULL, "media", { { "game", "This Game's" }, { "1", "Shared Pak 1" }, { "2", "Shared Pak 2" }, { "3", "Shared Pak 3" }, { "4", "Shared Pak 4" },
+-	                  { "5", "Shared Pak 5" }, { "6", "Shared Pak 6" }, { "7", "Shared Pak 7" }, { "8", "Shared Pak 8" }, { NULL, NULL } }, "game" },
+-	{ "arq_n64_pak_manager", "Controller Pak Manager", NULL,
+-	  "Open pauses the game to copy, delete, export, import and format the paks' notes. B closes it.",
+-	  NULL, "media", { { "closed", "Closed" }, { "open", "Open" }, { NULL, NULL } }, "closed" },
+ 	{ "arq_n64_cheat_game", "Game on Top", NULL,
+ 	  "The game plugged in on top of the cheat cartridge (a GameShark or Action Replay), from the games beside it, those played last first. Takes effect when the game restarts.",
+ 	  NULL, "media", { { "none", "None" }, { NULL, NULL } }, "none" },

@@ -353,7 +353,7 @@ int main(int argc, char **argv)
 {
 	char turned[160];
 
-	if (argc > 1 && !strcmp(argv[1], "-K")) return standin(argc, argv);
+	if (argc > 1 && !strcmp(argv[1], "-qK")) return standin(argc, argv);
 
 	printf("signin: RetroAchievements sign-in told apart, against a stand-in for curl\n");
 	if (!realpath(argv[0], g_self)) {

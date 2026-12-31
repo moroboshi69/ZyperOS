@@ -88,7 +88,7 @@ static void folder(const char *dir, unsigned w, unsigned h, uint32_t ground, int
 		free(file);
 	}
 	if (d) closedir(d);
-	CHECK(n == 10, "%s: %d pictures, one a language (10)", dir, n);
+	CHECK(n == 11, "%s: %d pictures, one a language (11)", dir, n);
 	snprintf(path, sizeof path, "%s/closed-missing", dir);
 	unsetenv("zylang");
 	CHECK(closedpic_load(path, px, w, h) == 0 && px[0] == ground, "%s: English's loads by its name", dir);

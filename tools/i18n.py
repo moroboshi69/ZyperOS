@@ -87,9 +87,9 @@ OUT_WEB = os.path.join(ROOT, "res", "web", "i18n")
 # My five (2026-11-07, the languages lab): the most
 # spoken languages ZyperOS can draw, in the order of how many speak them; and
 # the three I added the same day, German, Japanese and Italian, after them
-# in the same order; then Vietnamese and Korean (2026-12-12), after them
-# all. Chinese, Japanese, Vietnamese and Korean have no plural: their counts
-# are one form.
+# in the same order; then Vietnamese and Korean (2026-12-12), then Russian
+# (2026-12-21), after them all. Chinese, Japanese, Vietnamese and Korean have
+# no plural: their counts are one form.
 LANGS = [
     ("en", "English", "LANG_EN", "n1"),
     ("zh-Hans", "简体中文", "LANG_ZH_HANS", "none"),
@@ -101,6 +101,7 @@ LANGS = [
     ("it", "Italiano", "LANG_IT", "n1"),
     ("vi", "Tiếng Việt", "LANG_VI", "none"),
     ("ko", "한국어", "LANG_KO", "none"),
+    ("ru", "Русский", "LANG_RU", "n1"),
 ]
 CODES = [l[0] for l in LANGS]
 RULE = {l[0]: l[3] for l in LANGS}
@@ -236,6 +237,10 @@ def validate(strs, errors, allow_missing=False):
                 if conversions(t) != conversions(ens[min(i, len(ens) - 1)] or ""):
                     errors.append("%s:%d: %s %s: %s has %s, English %s" % (
                         s.file, s.line, s.id, code, repr(t), conversions(t), conversions(ens[min(i, len(ens) - 1)] or "")))
+                # A text drawn as it is, with no printf: its percent sign is one
+                if "%%" in t and "%%" not in (ens[min(i, len(ens) - 1)] or ""):
+                    errors.append("%s:%d: %s %s: %s has %%%% and English has not: two signs would show" % (
+                        s.file, s.line, s.id, code, repr(t)))
 
 
 def cname(sid):
@@ -303,9 +308,9 @@ def c_literal(s):
 
 # The areas the launcher never reads: the pages' (res/web/i18n/) and the
 # boot screen's pictures' (design/tools/genfirststart.py). Left out of its tables.
-NOT_C = ("web.", "boot.", "play.")
+NOT_C = ("web.", "boot.", "play.", "watch.")
 # The areas res/web/i18n/LANG.js carries, and where each is read
-PAGES = ("web.", "play.")
+PAGES = ("web.", "play.", "watch.")
 
 
 def flat(strs):
@@ -468,15 +473,15 @@ def uses():
                 for m in re.finditer(r"\bS_[A-Z0-9_]+\b", line):
                     c.setdefault(m.group(0), []).append("%s:%d" % (os.path.relpath(path, ROOT), n))
     # The File Transfer page names a string without its web., the play
-    # page its own by their whole ID and File Transfer's PIN words (one
-    # /i18n.js has both) without the web.
-    for folder, prefix in ((("res", "web"), "web."), (("res", "web", "play"), "")):
+    # page and the watch page (Share Screen's) their own by their whole ID and
+    # File Transfer's PIN words (one /i18n.js has all) without the web.
+    for folder, prefix in ((("res", "web"), "web."), (("res", "web", "play"), ""), (("res", "web", "watch"), "")):
         for path in glob.glob(os.path.join(ROOT, *folder, "*.js")) + glob.glob(os.path.join(ROOT, *folder, "*.html")):
             with open(path, encoding="utf-8") as f:
                 for n, line in enumerate(f, 1):
                     for m in re.finditer(r"""(?:\bt|\btn)\(\s*["']([a-z0-9_.]+)["']|data-t(?:-[a-z]+)?=["']([a-z0-9_.]+)["']""", line):
                         sid = m.group(1) or m.group(2)
-                        pre = prefix if prefix or sid.startswith("play.") else "web."
+                        pre = prefix if prefix or sid.startswith(("play.", "watch.")) else "web."
                         web.setdefault(pre + sid, []).append("%s:%d" % (os.path.relpath(path, ROOT), n))
     return c, web
 
@@ -531,10 +536,12 @@ def font_chars(path):
 
 
 # Which fonts draw which language: Lexend everything but Chinese and
-# Japanese, which are drawn in design/tools/cjkfont.py's cuts of Noto Sans SC and
-# Noto Sans JP (the two write some of the same characters differently)
+# Japanese, which are drawn in design/tools/cjkfont.py's cuts of Noto Sans SC
+# and Noto Sans JP (the two write some of the same characters differently),
+# Korean (Noto Sans KR, design/tools/korean-font.py) and Russian (Inter, which
+# has the Cyrillic Lexend lacks: tools/russian-font.py)
 FONTS = {"zh-Hans": ("zh-menu.otf", "zh-title.otf"), "ja": ("ja-menu.otf", "ja-title.otf"),
-         "ko": ("ko-menu.ttf", "ko-title.ttf")}
+         "ko": ("ko-menu.ttf", "ko-title.ttf"), "ru": ("ru-menu.ttf", "ru-title.ttf")}
 LATIN_FONTS = ("menu.ttf", "title.ttf")
 
 
@@ -561,7 +568,8 @@ def check_glyphs(strs, errors):
             if missing:
                 errors.append("design/fonts/%s lacks %s for %s%s" % (
                     name, " ".join("U+%04X %s" % (ord(c), c) for c in missing[:12]), code,
-                    "; run python3 design/tools/cjkfont.py" if code in FONTS else ""))
+                    "; run python3 design/tools/cjkfont.py" if code in ("zh-Hans", "ja") else
+                    "; run python3 tools/russian-font.py SRC" if code == "ru" else ""))
 
 
 def check_uses(strs, errors):
@@ -804,9 +812,10 @@ def write(path, text):
 
 def fresh(path):
     """The tables were already right but are older than what they are made
-    from (a checkout, a note changed): their time moves on, so make does not
-    run this again on every build, and nothing else is rewritten"""
-    inputs = glob.glob(os.path.join(SRC_DIR, "*.txt")) + [os.path.abspath(__file__)]
+    from (a checkout, a note changed), the folder's own time too, as make's
+    rule has it: their time moves on, so make does not run this again on every
+    build, and nothing else is rewritten"""
+    inputs = glob.glob(os.path.join(SRC_DIR, "*.txt")) + [SRC_DIR, os.path.abspath(__file__)]
     newest = max(os.path.getmtime(p) for p in inputs)
     if os.path.getmtime(path) < newest:
         os.utime(path)

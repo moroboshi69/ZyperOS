@@ -2,6 +2,7 @@
 /* See pcm.h. */
 #include "pcm.h"
 #include "ahead.h"
+#include "../mixbus.h"
 #include "../monoclock.h"
 #include "../xrunburst.h"
 
@@ -17,6 +18,8 @@
 #include <unistd.h>
 
 static snd_pcm_t *g_pcm;
+static mix_client bus;
+static unsigned submitted;    /* decoder cursor across the private and shared rings */
 static char       g_err[128];
 static int        g_last;        /* the last open's error, 0 when it worked */
 
@@ -162,6 +165,15 @@ bool pcm_open(const char *device)
 	}
 	ahead_hold();
 	snprintf(g_sink, sizeof g_sink, "%s", device);
+	if (mix_enabled()) {
+		ok = mix_join(&bus, MIX_PLAYER);
+		submitted = 0;
+		g_last = ok ? 0 : -EIO;
+		if (!ok) snprintf(g_err, sizeof g_err, "joining shared sound failed");
+		g_written = g_delay = 0;
+		ahead_release();
+		return ok;
+	}
 	r = snd_pcm_open(&g_pcm, device, SND_PCM_STREAM_PLAYBACK, 0);
 	g_last = r < 0 ? r : 0;
 	if (r < 0) {
@@ -225,11 +237,12 @@ bool pcm_open(const char *device)
 
 void pcm_close(void)
 {
-	if (!g_pcm) return;
+	if (!pcm_is_open()) return;
 	ahead_hold();
 	xrun_flush(true);
 	pcm_note("close");
-	snd_pcm_close(g_pcm);
+	if (bus.q) mix_leave(&bus, false);
+	else snd_pcm_close(g_pcm);
 	g_pcm = NULL;
 	g_delay = 0;
 	ahead_release();
@@ -257,6 +270,14 @@ static long write_out(const int16_t *frames, int n)
 	int failed = 0;
 
 	writer_priority();
+	if (bus.q) {
+		if (!mix_write_all(&bus, frames, n)) {
+			snprintf(g_werr, sizeof g_werr, "shared sound stopped");
+			return -1;
+		}
+		g_written += n;
+		return n;
+	}
 	while (g_pcm && n > 0) {
 		long t0 = now_ms(), took;
 		long w;
@@ -308,16 +329,25 @@ static long write_out(const int16_t *frames, int n)
 /* Into the ring, decoded ahead; the writer thread takes it to the output */
 bool pcm_write(const int16_t *frames, int n)
 {
-	if (!g_pcm) return false;
+	if (!pcm_is_open()) return false;
 	if (!ahead_push(frames, n)) {
 		snprintf(g_err, sizeof g_err, "%s", g_werr[0] ? g_werr : "write: the output stopped");
 		return false;
 	}
+	if (bus.q) { submitted += (unsigned)n; mix_playing(&bus, true); }
 	return true;
 }
 
 void pcm_drop(void)
 {
+	if (bus.q) {
+		ahead_hold();
+		mix_discard(&bus);
+		submitted = MIX_LOAD(&bus.q->written);
+		g_written = g_delay = 0;
+		ahead_release();
+		return;
+	}
 	if (!g_pcm) return;
 	/* Nothing to drop on a device that has not been written to since it was
 	 * opened or last prepared - and on a bluealsa headset a drop there is
@@ -341,11 +371,14 @@ void pcm_drop(void)
 	ahead_release();
 }
 
+void pcm_rest(void) { mix_playing(&bus, false); }
+
 long pcm_queued(void)
 {
 	long d = g_delay, played;
 
-	if (!g_pcm) return 0;
+	if (!pcm_is_open()) return 0;
+	if (bus.q) return mix_outstanding(&bus, submitted, true);
 	/* The output's queue as the writer last measured it, less what has
 	 * played since, and what is decoded ahead of it */
 	played = g_delay_at ? (now_ms() - g_delay_at) * 48 : 0;
@@ -353,10 +386,24 @@ long pcm_queued(void)
 	return ahead_frames() + d;
 }
 
-long pcm_ahead(void) { return ahead_frames(); }
+long pcm_ahead(void)
+{
+	/* Preserve the tail of a song on END. Until the worker takes those
+	 * frames a subsequent PLAY could discard them. */
+	return bus.q ? (long)mix_outstanding(&bus, submitted, false) : ahead_frames();
+}
 
 const char *pcm_error(void) { return g_err; }
 
-bool pcm_is_open(void) { return g_pcm != NULL; }
+bool pcm_is_open(void) { return g_pcm != NULL || bus.q != NULL; }
+
+bool pcm_boost(int db)
+{
+	if (!mix_enabled()) return false;
+	if (bus.boost != db) mix_boost(&bus, db);
+	return true;
+}
+
+bool pcm_lost(void) { return bus.q && mix_lost(&bus); }
 
 bool pcm_busy(void) { return g_last == -EBUSY; }

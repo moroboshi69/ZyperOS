@@ -28,6 +28,8 @@
  *                             does not trap it; kept because it does trap on
  *                             x86 and the difference is worth being able to see
  *   STUBCORE_CRASH=exit[@N]   exit(1), which raises no signal at all
+ *   STUBCORE_CRASH=code[@N]   a function with one wrong byte in memory, where the
+ *                             file has the right one, is called (Linux)
  *   STUBCORE_CRASH=load       die inside retro_load_game, before RUNNING
  *
  * It also exposes a small, entirely predictable block of system RAM, so the
@@ -48,6 +50,7 @@
  * hands them over, STUBCORE_MBC3=mgba or gambatte (see mbc3 below;
  * test/gbclock.py).
  *
+ * With STUBCORE_LINK, the Link Cable's option of Gambatte alone.
  * With STUBCORE_MGBA, a third option too, stubcore_start: start-crash dies in
  * retro_load_game, before RUNNING, as a core's bad setting can.
  *
@@ -64,6 +67,11 @@
  * holds the cartridge's RAM): STUBCORE_SAVE=N reports N bytes of SAVE_RAM
  * from load (at most 256), and STUBCORE_SAVE_WRITE=F:V writes V into all of
  * them on frame F, a game saving (see save_ram below; test/savemark.py).
+ *
+ * With STUBCORE_SAVE_OWN=path the core keeps that RAM to itself, as Handy,
+ * Beetle NeoPop and PokeMini do: read from the file as a game loads, in every
+ * state, written to the file as the game is left, and never shown as SAVE_RAM
+ * (test/rewindkept.py).
  *
  * And a rumble, STUBCORE_RUMBLE=30:on,60:off: the motor on and off on those
  * frames, as an N64 Rumble Pak game under ParallelN64 asks for it (see
@@ -128,6 +136,9 @@
  * retro_run and retro_reset. On Linux that is what /proc/<pid>/comm says
  * (test/thname.py).
  *
+ * And a core that keeps no state, as ScummVM's: STUBCORE_NO_STATE=1 has it
+ * report a state of no bytes (test/endstate.py).
+ *
  * And a game's memory: STUBCORE_HEAP_MB=N has retro_load_game take N MB
  * from the process heap in small pieces (below malloc's mmap threshold, as a
  * core's many small buffers are), touch them, and put one small block after
@@ -153,6 +164,7 @@
 #include <unistd.h>
 
 #include "libretro.h"
+#include "diatom_rate.h"
 
 #define BASE_W 256
 #define BASE_H 224
@@ -160,10 +172,11 @@
 #define MAX_W  512
 #define MAX_H  448
 #define FPS    59.7275
-#define RATE   32040.0
-/* 32040/59.7275 = 536.44, so 1024 is ample headroom, and for a run of up to
- * four frames (STUBCORE_SPAN) four times that. */
-#define AUDIO_MAX_FRAMES 4096
+static double rate = 32040.0, tone = 440.0;
+static bool single_audio, no_audio;
+static retro_audio_sample_t sample_cb;
+/* Up to four frames (STUBCORE_SPAN), including the high-rate fixture. */
+#define AUDIO_MAX_FRAMES (4 * 2195)
 
 static retro_environment_t   env;
 static retro_video_refresh_t video_cb;
@@ -174,12 +187,21 @@ static retro_input_state_t   input_cb;
 static uint16_t fb[MAX_W * MAX_H];
 static int      cur_w = BASE_W, cur_h = BASE_H;
 static unsigned frame;
+/* STUBCORE_GB: hand over only a Game Boy's 160x144 of the pattern, with
+ * the original row pitch. STUBCORE_ROTATION: the game's quarter turns. */
+static bool gb;
 /* STUBCORE_SAVE: battery RAM there from load, in every state; and
  * STUBCORE_SAVE_WRITE, the frame and the byte a game saves */
 static uint8_t  save_ram[256];
 static size_t   save_n;
 static long     save_at = -1;
 static uint8_t  save_val;
+/* STUBCORE_SAVE_APART=1: the states leave the battery RAM out, as some cores'
+ * do, and each write adds N to it, so a frame run twice is one save too many
+ * (test/rewindsaves.py) */
+static bool     save_apart;
+/* STUBCORE_SAVE_OWN: the file the core itself keeps the battery RAM in */
+static const char *save_own(void) { return getenv("STUBCORE_SAVE_OWN"); }
 static uint8_t  late_sram[512];
 static long     late_at = -1;          /* STUBCORE_LATE_SRAM, or -1 */
 static void     mbc3_load(void);          /* STUBCORE_MBC3, below */
@@ -226,9 +248,51 @@ static struct retro_core_option_v2_definition mgba_defs[] = {
 	{ NULL, NULL, NULL, NULL, NULL, NULL, { { NULL, NULL } }, NULL },
 };
 static struct retro_core_options_v2 mgba_opts = { NULL, mgba_defs };
+/* STUBCORE_LINK: Gambatte's Link Cable option, as mk/patches/gambatte-link.patch
+ * leaves it, for test/rewindlimits.py */
+static struct retro_core_option_v2_definition link_defs[] = {
+	{ "gambatte_gb_link_mode", "Game Boy Link Mode", NULL, NULL, NULL, NULL,
+	  { { "Not Connected", NULL }, { "Network Server", NULL }, { "Network Client", NULL }, { NULL, NULL } },
+	  "Not Connected" },
+	{ NULL, NULL, NULL, NULL, NULL, NULL, { { NULL, NULL } }, NULL },
+};
+static struct retro_core_options_v2 link_opts = { NULL, link_defs };
+/* STUBCORE_DISPLAY: the probe between two options its value shows and hides
+ * (SET_CORE_OPTIONS_DISPLAY): Under while it is probe-default, Above while
+ * it is any other, said at each load and in the callback, as PPSSPP says
+ * its own */
+static struct retro_core_option_v2_definition display_defs[] = {
+	{ "stubcore_above", "Above", NULL, NULL, NULL, NULL,
+	  { { "off", NULL }, { "on", NULL }, { NULL, NULL } }, "off" },
+	{ "stubcore_probe", "Probe", NULL, NULL, NULL, NULL,
+	  { { "probe-default", NULL }, { "probe-other", NULL }, { "probe-third", NULL },
+	    { "probe-fourth", NULL }, { "probe-fifth", NULL }, { NULL, NULL } },
+	  "probe-default" },
+	{ "stubcore_under", "Under", NULL, NULL, NULL, NULL,
+	  { { "off", NULL }, { "on", NULL }, { NULL, NULL } }, "off" },
+	{ NULL, NULL, NULL, NULL, NULL, NULL, { { NULL, NULL } }, NULL },
+};
+static struct retro_core_options_v2 display_opts = { NULL, display_defs };
+static bool display_update(void)
+{
+	struct retro_variable v = { "stubcore_probe", NULL };
+	struct retro_core_option_display d;
+	bool other;
+
+	other = env(RETRO_ENVIRONMENT_GET_VARIABLE, &v) && v.value && strcmp(v.value, "probe-default");
+	d.key = "stubcore_above";
+	d.visible = other;
+	env(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &d);
+	d.key = "stubcore_under";
+	d.visible = !other;
+	env(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &d);
+	return true;
+}
 /* STUBCORE_MESSAGE "F:text": the core says `text` on frame F with
- * RETRO_ENVIRONMENT_SET_MESSAGE, as FCEUmm says what an FDS disk did */
+ * RETRO_ENVIRONMENT_SET_MESSAGE, as FCEUmm says what an FDS disk did. "end:text":
+ * as the game is unloaded, as PICO-8's core says that its last save failed */
 static long message_at = -1;
+static bool message_end;
 static char message_text[128];
 
 void retro_set_environment(retro_environment_t cb)
@@ -241,7 +305,13 @@ void retro_set_environment(retro_environment_t cb)
 	env = cb;
 	cb(RETRO_ENVIRONMENT_SET_SUPPORT_NO_GAME, &no_game);
 	/* As real cores declare theirs, from inside this call */
-	cb(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_V2, getenv("STUBCORE_MGBA") ? &mgba_opts : &probe_opts);
+	cb(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_V2, getenv("STUBCORE_MGBA") ? &mgba_opts : getenv("STUBCORE_LINK") ? &link_opts : &probe_opts);
+	if (getenv("STUBCORE_DISPLAY")) {
+		struct retro_core_options_update_display_callback up = { display_update };
+
+		cb(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_V2, &display_opts);
+		cb(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_UPDATE_DISPLAY_CALLBACK, &up);
+	}
 	if (np && *np) {
 		int n = atoi(np);
 
@@ -253,7 +323,7 @@ void retro_set_environment(retro_environment_t cb)
 	}
 }
 void retro_set_video_refresh(retro_video_refresh_t cb) { video_cb = cb; }
-void retro_set_audio_sample(retro_audio_sample_t cb)   { (void)cb; }
+void retro_set_audio_sample(retro_audio_sample_t cb)   { sample_cb = cb; }
 void retro_set_audio_sample_batch(retro_audio_sample_batch_t cb) { audio_cb = cb; }
 void retro_set_input_poll(retro_input_poll_t cb)       { poll_cb = cb; }
 void retro_set_input_state(retro_input_state_t cb)     { input_cb = cb; }
@@ -340,13 +410,17 @@ void retro_get_system_info(struct retro_system_info *info)
 void retro_get_system_av_info(struct retro_system_av_info *info)
 {
 	memset(info, 0, sizeof *info);
-	info->geometry.base_width   = cur_w;
-	info->geometry.base_height  = cur_h;
+	info->geometry.base_width   = gb ? 160 : cur_w;
+	info->geometry.base_height  = gb ? 144 : cur_h;
 	info->geometry.max_width    = MAX_W;
 	info->geometry.max_height   = MAX_H;
-	info->geometry.aspect_ratio = 4.0f / 3.0f;
+	info->geometry.aspect_ratio = gb ? 10.0f / 9.0f : 4.0f / 3.0f;
 	info->timing.fps            = FPS;
-	info->timing.sample_rate    = RATE;
+	rate = getenv("STUBCORE_HIGH_RATE") ? 131072.0 : 32040.0;
+	tone = getenv("STUBCORE_HIGH_TONE") ? 15000.0 : 440.0;
+	single_audio = getenv("STUBCORE_SINGLE_AUDIO") != NULL;
+	no_audio = getenv("STUBCORE_NO_AUDIO") != NULL;
+	info->timing.sample_rate    = rate;
 }
 
 void retro_set_controller_port_device(unsigned port, unsigned device)
@@ -393,18 +467,48 @@ __attribute__((noinline)) static int recurse(volatile int depth)
 	return r + eat[0];
 }
 
+/* `mode` is the word before any '@', `at` the frame after it. */
+static char     crash_mode[16];
+static unsigned crash_at = 60;
+
+/* On a page of its own, and only ever called to die in: its first instruction
+ * is made one the processor does not have, in memory and not in the file */
+#ifdef __linux__
+#include <sys/mman.h>
+__attribute__((noinline, aligned(4096))) static int wrong_code(int n)
+{
+	return n * 3 + (int)(uintptr_t)null_ptr;
+}
+
+static void die_in_wrong_code(void)
+{
+	uint8_t *f = (uint8_t *)(uintptr_t)wrong_code;
+
+	if (mprotect(f, 4096, PROT_READ | PROT_WRITE | PROT_EXEC) != 0) return;
+#if defined(__aarch64__)
+	memset(f, 0, 4);                /* udf #0 */
+#else
+	f[0] = 0x0f;                    /* ud2 */
+	f[1] = 0x0b;
+#endif
+	__builtin___clear_cache((char *)f, (char *)f + 4);
+	/* Not to be written, as code is: the page kept is code only */
+	if (mprotect(f, 4096, PROT_READ | PROT_EXEC) != 0) return;
+	crash_at += (unsigned)wrong_code((int)crash_at);
+}
+#else
+static void die_in_wrong_code(void) { }
+#endif
+
 static void die(const char *how)
 {
+	if (!strcmp(how, "code"))  { die_in_wrong_code(); }
 	if (!strcmp(how, "segv"))  { *null_ptr = 1; }
 	if (!strcmp(how, "stack")) { recurse(0); }
 	if (!strcmp(how, "abort")) { abort(); }
 	if (!strcmp(how, "exit"))  { exit(1); }
 	if (!strcmp(how, "fpe"))   { volatile int z = 0; volatile int r = 1 / z; (void)r; }
 }
-
-/* `mode` is the word before any '@', `at` the frame after it. */
-static char     crash_mode[16];
-static unsigned crash_at = 60;
 
 static void crash_configure(void)
 {
@@ -440,6 +544,16 @@ static void report_load(const struct retro_game_info *game)
 
 	if (!env || !env(RETRO_ENVIRONMENT_GET_VARIABLE, &v)) v.value = NULL;
 	fprintf(stderr, "stubcore: probe=%s\n", v.value ? v.value : "(none)");
+	if (getenv("STUBCORE_DISPLAY")) {
+		struct retro_variable u = { "stubcore_under", NULL };
+		struct retro_variable a = { "stubcore_above", NULL };
+
+		display_update();
+		if (!env(RETRO_ENVIRONMENT_GET_VARIABLE, &u)) u.value = NULL;
+		if (!env(RETRO_ENVIRONMENT_GET_VARIABLE, &a)) a.value = NULL;
+		fprintf(stderr, "stubcore: above=%s\n", a.value ? a.value : "(none)");
+		fprintf(stderr, "stubcore: under=%s\n", u.value ? u.value : "(none)");
+	}
 	if (getenv("STUBCORE_MGBA")) {
 		struct retro_variable m = { "mgba_gb_model", NULL }, b = { "mgba_sgb_borders", NULL };
 
@@ -573,6 +687,85 @@ static void frame_late(void)
 	spend_us(us);
 }
 
+/* STUBCORE_RATE=period:kind:drawn:undrawn,...: the stub as ZyperOS's PPSSPP
+ * with Frame Rate on Auto (src/diatom_rate.h), from each of the game's
+ * refreshes on: kind 60 for a game that shows a picture at every one, 30 for
+ * a film that shows one at every second one by itself, 13 for a game that
+ * shows 30 one and three refreshes apart in turn, 6 for a still screen, which
+ * PPSSPP hands over once in ten; `drawn` and `undrawn` are what a picture
+ * costs drawn and left out, us. A picture left out and the drawn one after it
+ * come in one call. The limit leaves out the one after two that came a
+ * refresh apart, and counts it on a still screen too. STUBCORE_RATE_OWN=1: a
+ * God of War, whose own wait makes the 30. STUBCORE_RATE_LOG=path: a line a call,
+ * the refresh it began at, how many it lasted, the pictures left out (a for
+ * the frontend's late one, l for the limit's, - for none) and the limit. */
+static struct { long from, kind, drawn, undrawn; } rate_at[8];
+static int rate_n, rate_own, rate_gap;
+static long rate_period;
+static diatom_rate *rate_shared;
+static FILE *rate_log;
+
+static void rate_load(void)
+{
+	const char *e = getenv("STUBCORE_RATE"), *l = getenv("STUBCORE_RATE_LOG");
+
+	rate_n = rate_gap = 0;
+	rate_period = 0;
+	rate_shared = NULL;
+	if (rate_log) fclose(rate_log);
+	rate_log = l && *l ? fopen(l, "w") : NULL;
+	while (e && *e && rate_n < 8 &&
+	       sscanf(e, "%ld:%ld:%ld:%ld", &rate_at[rate_n].from, &rate_at[rate_n].kind,
+	              &rate_at[rate_n].drawn, &rate_at[rate_n].undrawn) == 4) {
+		rate_n++;
+		e = strchr(e, ',');
+		if (e) e++;
+	}
+	if (!rate_n) return;
+	rate_own = getenv("STUBCORE_RATE_OWN") != NULL;
+	if (!env || !env(DIATOM_ENVIRONMENT_GET_RATE, &rate_shared)) rate_shared = NULL;
+}
+
+/* The refreshes to the game's next picture */
+static int rate_next(long kind, bool wait)
+{
+	if (kind == 13) return rate_gap == 1 ? 3 : 1;
+	return kind == 30 || wait ? 2 : 1;
+}
+
+/* A call's cost, and in `span` the refreshes it lasts */
+static long rate_run(void)
+{
+	int i = 0;
+	long cost;
+	char out = '-';
+	bool limit;
+
+	while (i + 1 < rate_n && rate_period >= rate_at[i + 1].from) i++;
+	limit = rate_shared && __atomic_load_n(&rate_shared->limit, __ATOMIC_RELAXED);
+	if (rate_shared) {
+		__atomic_store_n(&rate_shared->judged, 1, __ATOMIC_RELAXED);
+		__atomic_store_n(&rate_shared->own_wait, rate_own, __ATOMIC_RELAXED);
+	}
+	if (limit && !rate_own && rate_gap == 1) {
+		out = 'l';
+		__atomic_add_fetch(&rate_shared->left_out, 1, __ATOMIC_RELAXED);
+	} else if (frame_unshown) {
+		out = 'a';
+	}
+	cost = rate_at[i].drawn + (out != '-' ? rate_at[i].undrawn : 0);
+	span = 0;
+	if (rate_at[i].kind == 6) span = 10;
+	else for (int n = out != '-' ? 2 : 1; n > 0; n--)
+		span += (unsigned)(rate_gap = rate_next(rate_at[i].kind, limit && rate_own));
+	if (rate_log) {
+		fprintf(rate_log, "%ld %u %c %d\n", rate_period, span, out, limit);
+		fflush(rate_log);
+	}
+	rate_period += span;
+	return cost;
+}
+
 static void frame_cost(void)
 {
 	struct timespec d;
@@ -581,6 +774,7 @@ static void frame_cost(void)
 	for (int i = 0; i < cost_at_n; i++)
 		if ((long)frame >= cost_at_frame[i]) frame_cost_us = cost_at_us[i];
 	cost = drawn_cost_us > 0 && !frame_unshown ? drawn_cost_us : frame_cost_us;
+	if (rate_n) cost = rate_run();
 	if (cost <= 0) { frame_late(); return; }
 	/* On the test clock, exactly the cost, precise or not */
 	if (tclock_spend) {
@@ -621,6 +815,12 @@ bool retro_load_game(const struct retro_game_info *game)
 	enum retro_pixel_format fmt = RETRO_PIXEL_FORMAT_RGB565;
 	core_renames_thread();
 	report_load(game);                           /* content is optional here */
+	{
+		/* STUBCORE_REFUSE: a game with this in its path is refused */
+		const char *e = getenv("STUBCORE_REFUSE");
+
+		if (e && *e && game && game->path && strstr(game->path, e)) return false;
+	}
 	crash_configure();
 	heap_take();
 	{
@@ -649,8 +849,17 @@ bool retro_load_game(const struct retro_game_info *game)
 		const char *e = getenv("STUBCORE_SAVE"), *w = getenv("STUBCORE_SAVE_WRITE");
 		long k = e && *e ? strtol(e, NULL, 10) : 0;
 
+		save_apart = getenv("STUBCORE_SAVE_APART") != NULL;
 		save_n = k > 0 ? (size_t)(k < (long)sizeof save_ram ? k : (long)sizeof save_ram) : 0;
 		memset(save_ram, 0, sizeof save_ram);
+		if (save_own()) {
+			FILE *f = fopen(save_own(), "rb");
+
+			if (f) {
+				if (fread(save_ram, 1, save_n, f) != save_n) memset(save_ram, 0, sizeof save_ram);
+				fclose(f);
+			}
+		}
 		save_at = w && strchr(w, ':') ? strtol(w, NULL, 10) : -1;
 		save_val = w && strchr(w, ':') ? (uint8_t)strtol(strchr(w, ':') + 1, NULL, 10) : 0;
 	}
@@ -666,13 +875,20 @@ bool retro_load_game(const struct retro_game_info *game)
 		const char *e = getenv("STUBCORE_LATE_SRAM");
 		late_at = e && *e ? strtol(e, NULL, 10) : -1;
 	}
+	gb = getenv("STUBCORE_GB") != NULL;
+	if (env && getenv("STUBCORE_ROTATION")) {
+		unsigned rot = (unsigned)atoi(getenv("STUBCORE_ROTATION"));
+
+		env(RETRO_ENVIRONMENT_SET_ROTATION, &rot);
+	}
 	mbc3_load();
 	rumble_configure();
 	mic_configure();
 	{
 		const char *e = getenv("STUBCORE_MESSAGE"), *colon = e ? strchr(e, ':') : NULL;
 
-		message_at = colon ? strtol(e, NULL, 10) : -1;
+		message_end = colon && !strncmp(e, "end:", 4);
+		message_at = colon && !message_end ? strtol(e, NULL, 10) : -1;
 		snprintf(message_text, sizeof message_text, "%s", colon ? colon + 1 : "");
 	}
 	{
@@ -736,6 +952,7 @@ bool retro_load_game(const struct retro_game_info *game)
 	}
 	{
 		const char *e = getenv("STUBCORE_SHOWN_LOG");
+		rate_load();
 		if (shown_log) fclose(shown_log);
 		shown_log = e && *e ? fopen(e, "w") : NULL;
 	}
@@ -780,6 +997,19 @@ static void heap_give(void)
 
 void retro_unload_game(void)
 {
+	if (message_end && env) {
+		struct retro_message m = { message_text, 120 };
+
+		env(RETRO_ENVIRONMENT_SET_MESSAGE, &m);
+	}
+	if (save_own()) {
+		FILE *f = fopen(save_own(), "wb");
+
+		if (f) {
+			fwrite(save_ram, 1, save_n, f);
+			fclose(f);
+		}
+	}
 	mic_unload();
 	heap_give();
 	if (shown_log) fclose(shown_log);
@@ -800,7 +1030,7 @@ static size_t state_pad(void)
 }
 static uint8_t pad_byte(size_t i) { return (i % 4096) < 512 ? (uint8_t)(i * 31 >> 3) : 0; }
 
-size_t retro_serialize_size(void) { return sizeof frame + state_pad() + save_n; }
+size_t retro_serialize_size(void) { return getenv("STUBCORE_NO_STATE") ? 0 : sizeof frame + state_pad() + save_n; }
 bool retro_serialize(void *d, size_t n)
 {
 	size_t pad = state_pad(), i;
@@ -809,9 +1039,40 @@ bool retro_serialize(void *d, size_t n)
 	if (n < sizeof frame + pad + save_n) return false;
 	memcpy(d, &frame, sizeof frame);
 	for (i = 0; i < pad; i++) p[sizeof frame + i] = pad_byte(i);
-	memcpy(p + sizeof frame + pad, save_ram, save_n);
+	if (save_apart) memset(p + sizeof frame + pad, 0, save_n);
+	else memcpy(p + sizeof frame + pad, save_ram, save_n);
 	return true;
 }
+/* STUBCORE_REFUSE_STATE=A[,B...]: the Ath state this process is given and the
+ * others named are refused, each half in: the frame is 0 after it, the battery
+ * RAM is filled with 238. STUBCORE_GIVEN_LOG=path: a line a state given, its
+ * frame, or "refused". */
+static bool state_refused(const void *d)
+{
+	static int given;
+	static FILE *f;
+	const char *e = getenv("STUBCORE_REFUSE_STATE"), *log = getenv("STUBCORE_GIVEN_LOG");
+	bool no = false;
+	char *end;
+
+	given++;
+	for (; e && *e; e = *end ? end + 1 : end) no |= strtol(e, &end, 10) == given;
+	if (!f && log && *log) f = fopen(log, "w");
+	if (f) {
+		uint32_t was;
+
+		memcpy(&was, d, sizeof was);
+		if (no) fprintf(f, "refused\n");
+		else    fprintf(f, "%u\n", (unsigned)was);
+		fflush(f);
+	}
+	if (no) {
+		frame = 0;
+		memset(save_ram, 238, save_n);
+	}
+	return no;
+}
+
 bool retro_unserialize(const void *d, size_t n)
 {
 	size_t pad = state_pad(), i;
@@ -820,9 +1081,10 @@ bool retro_unserialize(const void *d, size_t n)
 	if (n < sizeof frame + pad + save_n) return false;
 	for (i = 0; i < pad; i++)
 		if (p[sizeof frame + i] != pad_byte(i)) return false;
+	if (state_refused(d)) return false;
 	memcpy(&frame, d, sizeof frame);
 	/* The battery RAM as the state had it, over what was read in */
-	memcpy(save_ram, p + sizeof frame + pad, save_n);
+	if (!save_apart) memcpy(save_ram, p + sizeof frame + pad, save_n);
 	return true;
 }
 
@@ -1053,6 +1315,7 @@ void *retro_get_memory_data(unsigned id)
 	if (mbc3_mode() && id == RETRO_MEMORY_RTC)
 		return mbc3_mode() == 1 ? (void *)(mbc3_save + 0x8000) : (void *)&mbc3_base;
 	if (id == RETRO_MEMORY_RTC) return rtc_here() ? rtc_mem : NULL;
+	if (save_own() && id == RETRO_MEMORY_SAVE_RAM) return NULL;
 	if (save_n && id == RETRO_MEMORY_SAVE_RAM) return save_ram;
 	if (id == RETRO_MEMORY_SAVE_RAM) return late_here() ? late_sram : NULL;
 	return id == RETRO_MEMORY_SYSTEM_RAM ? sysram : NULL;
@@ -1063,6 +1326,7 @@ size_t retro_get_memory_size(unsigned id)
 	if (mbc3_mode() && id == RETRO_MEMORY_SAVE_RAM) return 0x8000;
 	if (mbc3_mode() && id == RETRO_MEMORY_RTC) return mbc3_mode() == 1 ? 48 : sizeof mbc3_base;
 	if (id == RETRO_MEMORY_RTC) return rtc_here() ? sizeof rtc_mem : 0;
+	if (save_own() && id == RETRO_MEMORY_SAVE_RAM) return 0;
 	if (save_n && id == RETRO_MEMORY_SAVE_RAM) return save_n;
 	if (id == RETRO_MEMORY_SAVE_RAM) return late_here() ? sizeof late_sram : 0;
 	return id == RETRO_MEMORY_SYSTEM_RAM ? sizeof sysram : 0;
@@ -1128,7 +1392,7 @@ void retro_run(void)
 
 		env(RETRO_ENVIRONMENT_SET_MESSAGE, &m);
 	}
-	if (save_n && save_at >= 0 && (long)frame == save_at) memset(save_ram, save_val, save_n);
+	if (save_n && save_at >= 0 && (long)frame == save_at) memset(save_ram, save_apart ? save_ram[0] + save_val : save_val, save_n);
 	if (rtc_here()) {
 		uint32_t t = (uint32_t)rtc_mem[0] | (uint32_t)rtc_mem[1] << 8 |
 		             (uint32_t)rtc_mem[2] << 16 | (uint32_t)rtc_mem[3] << 24;
@@ -1157,7 +1421,7 @@ void retro_run(void)
 	 * queue. The frontend was behaving correctly on a starved input; the fixture
 	 * was lying. A test core that produces the wrong amount of audio tests
 	 * nothing useful. */
-	audio_accum += RATE / FPS * span;
+	audio_accum += rate / FPS * span;
 	n = (size_t)audio_accum;
 	audio_accum -= (double)n;
 	if (n > AUDIO_MAX_FRAMES) n = AUDIO_MAX_FRAMES;   /* cannot happen; guard anyway */
@@ -1192,7 +1456,7 @@ void retro_run(void)
 	 * when a game opens a menu. This is the path 3 of 6 measured cores take and
 	 * the one most likely to be broken by an implementation that computes the
 	 * destination rect once at load. */
-	if (frame && frame % 300 == 0 && !image_on) {
+	if (frame && frame % 300 == 0 && !image_on && !gb) {
 		struct retro_game_geometry g;
 		cur_w = (cur_w == BASE_W) ? WIDE_W : BASE_W;
 		memset(&g, 0, sizeof g);
@@ -1248,15 +1512,13 @@ void retro_run(void)
 
 	if (image_on) memcpy(fb, image, sizeof image);
 	/* A repeat is a NULL frame, as libretro has a core say it drew nothing new */
-	if (frame % dupe_every)
-		video_cb(NULL, (unsigned)cur_w, (unsigned)cur_h, (size_t)cur_w * sizeof(uint16_t));
-	else
-		video_cb(fb, (unsigned)cur_w, (unsigned)cur_h, (size_t)cur_w * sizeof(uint16_t));
+	video_cb(frame % dupe_every ? NULL : fb, gb ? 160 : (unsigned)cur_w,
+	         gb ? 144 : (unsigned)cur_h, (size_t)cur_w * sizeof(uint16_t));
 
 	for (i = 0; i < n; i++) {
 		int16_t s = (int16_t)(sin(phase) * 2200.0);
 		audio[i * 2] = audio[i * 2 + 1] = s;
-		phase += 2.0 * M_PI * 440.0 / RATE;
+		phase += 2.0 * M_PI * tone / rate;
 		if (phase > 2.0 * M_PI) phase -= 2.0 * M_PI;
 	}
 	{
@@ -1265,7 +1527,11 @@ void retro_run(void)
 
 		for (b = 0; b < burst_n; b++)
 			if ((long)frame == burst_frame[b]) times = burst_times[b];
-		while (times-- > 0) audio_cb(audio, n);
+		while (!no_audio && times-- > 0) {
+			if (single_audio) {
+				for (i = 0; i < n; i++) sample_cb(audio[2 * i], audio[2 * i + 1]);
+			} else audio_cb(audio, n);
+		}
 	}
 
 	frame++;

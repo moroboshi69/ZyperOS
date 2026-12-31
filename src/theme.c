@@ -191,7 +191,7 @@ static void publish(void)
 	said = idx;
 	if (!file) return;
 	/* with the bar's colors when the player's look has its own (look.h) */
-	if (!themefile_write_bar(file, idx, look_is_default(look_now()) ? NULL : theme_at(idx)))
+	if (!themefile_write_look(file, idx, look_is_default(look_now()) ? NULL : theme_at(idx), look_square()))
 		fprintf(stderr, "theme: %s: %s\n", file, strerror(errno));
 }
 

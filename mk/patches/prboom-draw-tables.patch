@@ -1,0 +1,160 @@
+prboom (libretro/libretro-prboom 4849268): the tables a frame grows are freed
+when the game ends.
+
+The drawing code grows its tables with malloc as a scene needs them: the floor
+and ceiling planes, the draw commands, wall segments, openings and sprites, and
+each level's sector portals. PrBoom's z_zone.h once turned malloc into the
+zone's own, and Z_Close gave all of it back; this version's malloc is the C
+library's, and Z_Close no longer reaches it. R_Deinit already frees two of
+these tables. The rest stayed in the emulator after each game: 1.7 MB a start
+on an R36S, 2.0 MB for Freedoom's first demo. With this, 9 kB.
+
+--- a/src/p_setup.c	2026-12-24 17:57:05
++++ b/src/p_setup.c	2026-12-24 17:57:05
+@@ -3501,6 +3501,7 @@
+    /* The thinker list heads outlive the PU_LEVEL blocks they link, so
+     * drop them before the references below. */
+    P_DeinitThinkers();
++   P_ClearSectorPortals();   /* malloc()'d a level, not PU_LEVEL */
+ 
+    /* rejectlump is a lump index into the wad set this session opened.
+     * A session that ends with a level still loaded leaves it set, and
+--- a/src/r_bsp.c	2026-12-24 17:57:05
++++ b/src/r_bsp.c	2026-12-24 17:57:05
+@@ -803,3 +803,10 @@
+     }
+   R_Subsector(bspnum == -1 ? 0 : bspnum & ~NF_SUBSECTOR);
+ }
++
++void R_FreeDrawSegs(void)
++{
++  free(drawsegs);
++  drawsegs = ds_p = NULL;
++  maxdrawsegs = 0;
++}
+--- a/src/r_bsp.h	2026-12-24 17:57:05
++++ b/src/r_bsp.h	2026-12-24 17:57:05
+@@ -52,6 +52,7 @@
+ 
+ void R_ClearClipSegs(void);
+ void R_ClearDrawSegs(void);
++void R_FreeDrawSegs(void);
+ void R_RenderBSPNode(int bspnum);
+ 
+ /* killough 4/13/98: fake floors/ceilings for deep water / fake ceilings: */
+--- a/src/r_draw.c	2026-12-24 17:57:05
++++ b/src/r_draw.c	2026-12-24 17:57:05
+@@ -7272,6 +7272,13 @@
+    R_RenderMTTintUnlock();
+ }
+ 
++void R_FreeWallTints(void)
++{
++   free(wall_tints);
++   wall_tints = NULL;
++   wall_tint_cap = wall_tint_count = 0;
++}
++
+ /* Additively tint a 256-entry composed colour LUT toward a light's chroma;
+  * used for sprites, whose opaque texels are looked up through the LUT so a
+  * tinted LUT colours exactly the drawn pixels and skips transparent ones. */
+--- a/src/r_draw.h	2026-12-24 17:57:05
++++ b/src/r_draw.h	2026-12-24 17:57:05
+@@ -238,6 +238,7 @@
+  * walk, replay the additive chroma over the framebuffer after R_DrawCmdReplay. */
+ void R_WallTintClear(void);
+ void R_WallTintRecord(int x, int yl, int yh, int ar, int ag, int ab);
++void R_FreeWallTints(void);
+ void R_WallTintReplay(void);
+ void R_TintLUT(uint16_t *dst, const uint16_t *src, int ar, int ag, int ab);
+ 
+--- a/src/r_drawcmd.c	2026-12-24 17:57:05
++++ b/src/r_drawcmd.c	2026-12-24 17:57:05
+@@ -407,3 +407,10 @@
+     R_UnlockTextureCompositePatchNum(locks[i]);
+   lock_count = 0;
+ }
++
++void R_FreeDrawCmds(void)
++{
++  free(cmds);         cmds = NULL;         cmd_cap = cmd_count = 0;
++  free(locks);        locks = NULL;        lock_cap = lock_count = 0;
++  free(bucket_next);  bucket_next = NULL;  bucket_next_cap = 0;
++}
+--- a/src/r_drawcmd.h	2026-12-24 17:57:05
++++ b/src/r_drawcmd.h	2026-12-24 17:57:05
+@@ -54,6 +54,7 @@
+ void R_SetRenderThreads(int n);
+ int  R_GetRenderThreads(void);
+ void R_WallReplayShutdown(void);
++void R_FreeDrawCmds(void);
+ 
+ /* The kernel class a column would replay through (0 = its own drawer fn).
+  * Exposed so the emit site can decide, with the same test, whether a colour
+--- a/src/r_main.c	2026-12-24 17:57:05
++++ b/src/r_main.c	2026-12-24 17:57:05
+@@ -710,6 +710,13 @@
+    /* Lazily allocated skybox/portal buffers: the plane pass's reveal mask
+     * and worker scratches (r_plane.c) and the span snapshot pairs above. */
+    R_PlaneBuffersFree();
++
++   /* The tables a frame grows with malloc(), which the zone no longer
++    * stands in for: Z_Close does not reach them. */
++   R_FreeDrawCmds();
++   R_FreeDrawSegs();
++   R_FreeVisSprites();
++   R_FreeWallTints();
+    R_PortalCapsFree();
+    R_DrawsegRangesFree();
+ 
+--- a/src/r_plane.c	2026-12-24 17:57:05
++++ b/src/r_plane.c	2026-12-24 17:57:05
+@@ -1720,6 +1720,21 @@
+     free(plane_scratch_mt[i]);
+     plane_scratch_mt[i] = NULL;
+   }
++  free(span_order);  span_order = NULL;  span_order_cap = 0;
++  free(span_locks);  span_locks = NULL;  span_lock_cap = span_lock_count = 0;
++  free(span_cmds);   span_cmds = NULL;   span_cap = span_count = 0;
++  free(openings);    openings = lastopening = NULL;  maxopenings = 0;
++
++  for (i = 0; i < MAXVISPLANES; i++)   /* every visplane onto the free list */
++    for (*freehead = visplanes[i], visplanes[i] = NULL; *freehead; )
++      freehead = &(*freehead)->next;
++  while (freetail)
++  {
++    visplane_t *next = freetail->next;
++    free(freetail);
++    freetail = next;
++  }
++  freehead = &freetail;
+ }
+ 
+ int R_SkyRevealTest(int x, int y)
+@@ -1885,3 +1900,4 @@
+         if (pl->translucent)
+            R_DoDrawPlane(pl);
+ }
++
+--- a/src/r_things.c	2026-12-24 17:57:05
++++ b/src/r_things.c	2026-12-24 17:57:05
+@@ -2291,3 +2291,9 @@
+    if (!viewangleoffset && !viewpitchoffset)
+       R_DrawPlayerSprites ();
+ }
++
++void R_FreeVisSprites(void)
++{
++   free(vissprites);      vissprites = NULL;      num_vissprite = num_vissprite_alloc = 0;
++   free(vissprite_ptrs);  vissprite_ptrs = NULL;  num_vissprite_ptrs = 0;
++}
+--- a/src/r_things.h	2026-12-24 17:57:05
++++ b/src/r_things.h	2026-12-24 17:57:05
+@@ -63,6 +63,7 @@
+ void R_DrawPlayerSprites(void);
+ void R_InitSprites(const char * const * namelist);
+ void R_ClearSprites(void);
++void R_FreeVisSprites(void);
+ void R_DrawMasked(void);
+ void R_DrawsegRangesFree(void);  /* session teardown */
+ 

@@ -23,6 +23,9 @@
  * crash-DATE.txt in the logs folder, which Download logs packs, and
  * zyperos-crash.txt on PX2BOOT. One crash report, wherever the crash was.
  *
+ * Beside the record goes the code it stopped in, which the next start holds
+ * beside the card's (crashcode.h): memory that changed by itself crashes too.
+ *
  * Only what a signal handler may do: write, open, close, backtrace (asked
  * once here first, so its library is loaded before it is needed), on a stack
  * of its own for the main thread, so a stack that ran out still says so. */

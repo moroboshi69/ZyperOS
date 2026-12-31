@@ -33,8 +33,11 @@ typedef struct {
 
 /* `dac`: a USB-C DAC is in (/proc/asound/card1/usbid), where PICO-8's sound
  * goes (launch.sh); `wired`: headphones in the jack, which Audio Channels'
- * sides are for (a side on the speaker is plain mono, src/audioout.h) */
-void pk_shot_feel(sqlite3 *db, bool dac, bool wired, pk_feel *f);
+ * sides are for (a side on the speaker is plain mono, src/audioout.h);
+ * `app`: over an app (portkeys's --app), where the shutter has no voice,
+ * whatever UI Sounds says: the system plays nothing into a mix an app
+ * shares. The buzz is as over a port. */
+void pk_shot_feel(sqlite3 *db, bool dac, bool wired, bool app, pk_feel *f);
 
 /* The voice a volume step's pop is in over a port (src/uisound.h's
  * uisound_level_pop, tools/pkkeys.h's pk_pop): MENU > UI Sounds' (DS_VOICE_*,

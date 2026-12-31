@@ -28,6 +28,7 @@ typedef struct {
 	int     *order;   /* order[pos] is the track playing */
 	int      n, pos;
 	muq_mode mode;
+	bool     each;    /* tracks that do not follow each other: see muq_ended */
 	unsigned seed;    /* the shuffle's generator, here so a check can fix it */
 } muq;
 
@@ -41,7 +42,9 @@ void muq_free(muq *q);
 int muq_current(const muq *q);
 
 /* The track ran out by itself: what plays now, or -1 to stop. Repeat one plays
- * it again. */
+ * it again. With `each` (films, set after muq_init) the end of one is the end
+ * whatever comes after it in the order, and repeat all plays it again as
+ * repeat one does; only muq_next and muq_prev go to the others. */
 int muq_ended(muq *q);
 
 /* The track would not play: what to try instead, or -1. As muq_ended, except
@@ -68,9 +71,24 @@ void muq_set_mode(muq *q, muq_mode m);
  * there. */
 int muq_upcoming(const muq *q);
 
-/* Videos' Repeat (MP4's MENU > Repeat, Y on a video): the mode after `m`,
- * Off (in order), One, All and round, the row's own order; a mode Repeat
- * has not (shuffle, music's) goes on to One */
-muq_mode muq_video_repeat_next(muq_mode m);
+/* Up Next (DESIGN.md 11.92): the queue changed under the track playing,
+ * which none of these changes.
+ *
+ * A track put in: it is track `at` of the queue as handed over, the tracks
+ * from `at` on each one further (the caller puts it there in its own list),
+ * and it plays right after the one playing (`next`) or last. An empty queue
+ * takes it as its one track, playing. False when there was no memory, and
+ * the queue is then as it was. */
+bool muq_insert(muq *q, int at, bool next);
+
+/* The track at place `pos` of the order taken out, and its number as it
+ * was: the tracks after that number are each one nearer (the caller takes
+ * it out of its own list). -1, and nothing taken, for the one playing or a
+ * place that is not there. */
+int muq_remove(muq *q, int pos);
+
+/* The order's place `pos` is the one playing now: its track, or -1 for a
+ * place that is not there */
+int muq_jump(muq *q, int pos);
 
 #endif

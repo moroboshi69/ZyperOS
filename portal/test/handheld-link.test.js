@@ -67,3 +67,67 @@ describe("the short link a QR code carries", () => {
     expect("https://zyperos.com/board/r?h=r36s&v=1.1.2-rc.3&b=v21&r=K1W".length).toBeLessThanOrEqual(62);
   });
 });
+
+// ZyperOS Installer's Report a Bug (installer/src-tauri/src/savelogs.rs, link):
+// the same link with from=installer, and the words the form starts with
+describe("the link from ZyperOS Installer", () => {
+  const WORDS = "What happened:\n\n\nWhat I did just before:\n\n\n---\nHandheld: R36S & co <b>\n";
+  const LINK = "/board/r?from=installer&v=1.1.3-rc.1&h=r36s&b=v21&t=abcdefgh23&title=Installer%3A%20&body=" + encodeURIComponent(WORDS);
+  const open = async (link, o) => text(call((await call(link, o)).headers.get("location"), o));
+
+  it("fills in the title, the description, the handheld, the version and the logs, and says where from", async () => {
+    await env.DB.prepare("INSERT INTO tickets (id, key, size, ip_hash, created_at) VALUES ('abcdefgh23', 't/x', 1, 'x', ?)").bind(Date.now()).run();
+    const t = await open(LINK);
+    expect(t).toMatch(/<input id="title"[^>]* value="Installer: "/);
+    expect(t).toContain(">What happened:\n\n\nWhat I did just before:\n\n\n---\nHandheld: R36S &amp; co &lt;b&gt;\n</textarea>");
+    expect(t).toMatch(/<option data-boards selected>R36S<\/option>/);
+    expect(t).toMatch(/<option selected>1\.1\.3-rc\.1<\/option>/);
+    expect(t).toContain('<input type="hidden" name="t" value="abcdefgh23">');
+    expect(t).toContain("Filled in from the Installer.");
+    expect(t).not.toContain("Filled in from your handheld.");
+    expect(t).toContain("Your logs come with it.");
+    expect(t).toMatch(/<b>ZyperOS Installer logs<\/b><span>Attached\. Sent with your report\.<\/span>/);
+  });
+  it("says where the Installer's logs are when none came", async () => {
+    const t = await open("/board/r?from=installer&v=1.1.3&title=Installer%3A%20");
+    expect(t).toContain("<b>Help &gt; Save Logs…</b> in the Installer makes a .zip of its logs.");
+    expect(t).not.toContain("zyperos-logs.tar.gz");
+  });
+  it("opening it sends nothing", async () => {
+    const [c] = await signedIn("sami");
+    await open(LINK, { cookie: c });
+    expect((await one("SELECT COUNT(*) AS n FROM requests")).n).toBe(0);
+  });
+  it("takes text only, and no more than the form does", async () => {
+    const to = (await call("/board/r?from=installer&title=" + encodeURIComponent("a\u0000\u202e\n b" + "c".repeat(300)) + "&body=" + encodeURIComponent("x\r\ny\u0007" + "z".repeat(6000)))).headers.get("location");
+    const q = new URL(to, "https://zyperos.com").searchParams;
+    expect(q.get("title")).toBe("a b" + "c".repeat(117));
+    expect(q.get("body")).toBe("x\ny" + "z".repeat(4997));
+  });
+  it("the words are for a link's form only, and the page's own Sign in and language switch leave them out", async () => {
+    expect(await text(call("/board/new?kind=bug&title=Hello&body=There"))).not.toContain("Hello");
+    const t = await open(LINK);
+    const backs = [...t.matchAll(/\/board\/signin\?return=([^"]+)"/g)].map(m => decodeURIComponent(m[1]));
+    expect(backs.length).toBeGreaterThan(1);
+    for (const b of backs) { expect(b).toContain("from=installer"); expect(b).toContain("t=abcdefgh23"); expect(b).not.toMatch(/title=|body=/); }
+    expect(t.match(/name="return" value="([^"]*)"/)[1]).not.toMatch(/title=|body=/);
+  });
+  it("Send without an account comes back to the Installer's form", async () => {
+    const r = await call("/board/new", { method: "POST", form: { kind: "bug", title: "x", hhq: "from=installer&hh=r36s&v=1.1.3&b=v21&t=abcdefgh23&title=no" } });
+    expect(decodeURIComponent(r.headers.get("location").split("return=")[1])).toBe("/board/new?kind=bug&from=installer&hh=r36s&v=1.1.3&b=v21&t=abcdefgh23");
+  });
+  it("an idea works the same way, with no logs and no version field", async () => {
+    const t = await open("/board/r?from=installer&k=i&v=1.1.3&h=pixel2&t=abcdefgh23&title=Installer%3A%20&body=When%20I%20copy");
+    expect(t).toContain('<input type="hidden" name="kind" value="idea">');
+    expect(t).toMatch(/<input id="title"[^>]* value="Installer: "/);
+    expect(t).toContain(">When I copy</textarea>");
+    expect(t).toMatch(/<option selected>GKD Pixel 2<\/option>/);
+    expect(t).toContain("Filled in from the Installer.");
+    expect(t).toContain("Check it, then say what you want.");
+    expect(t).not.toContain('name="t"');
+    expect(t).not.toContain('id="found_on"');
+  });
+  it("only from=installer names the Installer", async () => {
+    for (const from of ["", "&from=hh", "&from=evil"]) expect((await call("/board/r?h=r36s" + from)).headers.get("location")).toBe("/board/new?kind=bug&from=hh&hh=r36s");
+  });
+});

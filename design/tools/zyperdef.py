@@ -42,6 +42,8 @@ LIME_INK = (71, 107, 0)       # the Z on a light ground: DESIGN.md's accent-ink
                               # in Beard, 4.9:1 there, where lime is 1.03:1
 
 TILT = 10.0                   # degrees, clockwise, the way he cocked his head
+WRONG_TILT = -8.0             # the other way, less, with his tongue in: at a
+                              # wrong PIN, and beside a thing he does not take
 BROW_LIFT = 8.0               # the brow on the high side rises this much
 TONGUE_Y0 = 54.0              # where the tongue leaves the mouth; it retracts
                               # toward this line in the shutdown animation
@@ -214,6 +216,7 @@ def arc_point(cx, cy, rx, ry, a):
 MOUTH_Y = 44.0                 # the mouth's top line, which it shuts onto
 MOUTH_SHUT = 0.9
 MOUTH_DEPTH = 34.0             # the open mouth, below its top line
+SMILE_Y = 50.0                 # the shut mouth's smile, the cell its middle is in
 EAR_FOLD = (-50.0, -100.0)
 EYE = (32.0, -22.0)            # the right eye's middle; the left's is its mirror
 
@@ -246,6 +249,9 @@ def c_header():
          " * ear, a pink and a brow, each other one their mirror, and the tongue as",
          " * offsets from where it hangs. */",
          "#define ZYPER_TILT_DEG %.1ff" % TILT,
+         "/* The other way, with his tongue in: at a wrong PIN on the File Transfer",
+         " * page, and beside a thing he does not take */",
+         "#define ZYPER_WRONG_TILT_DEG (%.1ff)" % WRONG_TILT,
          "#define ZYPER_H %.1ff" % ZH,
          "#define ZYPER_W %.1ff" % ZW,
          "#define ZYPER_CX %.3ff" % ZCX,
@@ -260,6 +266,7 @@ def c_header():
              ("VX", VX), ("VY", VY), ("VW", VW), ("ZCX", ZCX), ("ZCY", ZCY), ("ZH", ZH),
              ("TILT", TILT), ("BROW_LIFT", BROW_LIFT), ("TONGUE_Y0", TONGUE_Y0),
              ("TONGUE_X", 12.0), ("MOUTH_Y", MOUTH_Y), ("MOUTH_SHUT", MOUTH_SHUT),
+             ("SMILE_Y", SMILE_Y),
              ("EAR_FOLD_X", EAR_FOLD[0]), ("EAR_FOLD_Y", EAR_FOLD[1]),
              ("EYE_X", EYE[0]), ("EYE_Y", EYE[1]), ("SQUASH", SQUASH))] + [
          "/* Where the tongue hangs, ZS_TONGUE_X, is head()'s; and its mouth, as",
@@ -296,10 +303,14 @@ def hexf(rgb):
 # sampled: each is stamped, 2 cells wide and 3 tall with a light cell at its
 # top left from n 30, 2 x 2 under it, where the sampled eye is, a little out
 # and up, and moved off the nose or the mouth when it would touch one along a
-# side. A shut eye is a dash of 3 cells, its outer end a cell up (2 cells under
-# n 30). A mouth thinner than a cell, shut or nearly, is not sampled either: its
-# lower edge is drawn corner to corner as a joined line of cells. Then a cell
-# of OUT round him on the four sides.
+# side. A shut eye is an arch, its ends a cell down: 4 cells from n 30, 3 under
+# it. A mouth thinner than a cell is not sampled either. All the way shut
+# (asleep, or the tongue in) it is a small smile, stamped: a row of cells with
+# its two ends a cell up, as wide as his size (3 cells of every 32 across,
+# each side of its middle: 7 wide at n 33), its middle in the cell SMILE_Y
+# under his head's origin. Nearly shut, the tongue
+# on its way in, its lower edge is drawn corner to corner as a joined line of
+# cells. Then a cell of OUT round him on the four sides.
 #
 # His pose on the grid: `tilt` degrees, `tongue` 0 to 1 out, `tdx` the tongue
 # sideways in units, `ears` degrees, `mouth` 0 to 1 shut (asleep), `squash` his
@@ -356,7 +367,7 @@ def _crossings(p, y):
 
 
 def cells(n, tilt=TILT, tongue=1.0, tdx=0.0, ears=0.0, mouth=0.0, squash=1.0,
-          shut=False, pant=False, outline=False):
+          shut=False, pant=False, outline=False, worried=False):
     """His head on n cells across VW: (i0, j0, rows), the cell box's corner
     in cells from VX, VY and its rows of color names (None for no cell)."""
     u = VW / n
@@ -383,7 +394,7 @@ def cells(n, tilt=TILT, tongue=1.0, tdx=0.0, ears=0.0, mouth=0.0, squash=1.0,
         T.append((k, i, p, min(xs), min(ys), max(xs), max(ys)))
     shutby = max(min(1, mouth), 1 - tongue)
     mline = None
-    if MOUTH_DEPTH * (1 - MOUTH_SHUT * shutby) * sq < u:
+    if shutby >= 1 or MOUTH_DEPTH * (1 - MOUTH_SHUT * shutby) * sq < u:
         mline = next(t[2] for t in T if t[1] == S_MOUTH)
         T = [t for t in T if t[1] != S_MOUTH]
     X0 = min(t[3] for t in T); Y0 = min(t[4] for t in T)
@@ -437,7 +448,18 @@ def cells(n, tilt=TILT, tongue=1.0, tdx=0.0, ears=0.0, mouth=0.0, squash=1.0,
     def at(x, y):
         return 0 <= y < h and 0 <= x < w
 
-    if mline:
+    if mline and shutby >= 1:
+        r = math.radians(tilt)
+        mx, my = -SMILE_Y * math.sin(r), SMILE_Y * math.cos(r)
+        if sq != 1:
+            mx, my = xf(mx, my)
+        mx, my = math.floor((mx - VX) / u - i0), math.floor((my - VY) / u - j0)
+        half = max(1, jround(n * 3 / 32))
+        for dx in range(-half, half + 1):
+            x, y = mx + dx, my + 1 + ((1 if worried else -1) if abs(dx) == half else 0)
+            if at(x, y) and g[y][x] and g[y][x] != "tongue":
+                g[y][x] = "ink"
+    elif mline:
         path = [(math.floor((x - VX) / u - i0), math.floor((y - VY) / u - j0))
                 for x, y in mline[1:] + mline[:1]]
         for (x, y), (x1, y1) in zip(path, path[1:]):
@@ -471,11 +493,10 @@ def cells(n, tilt=TILT, tongue=1.0, tdx=0.0, ears=0.0, mouth=0.0, squash=1.0,
         cy = (ey - VY) / u - j0 - .6
         if shut:
             y = jround(cy)
-            x0 = jround(cx - (1.5 if big else 1))
-            for x in range(x0, x0 + (3 if big else 2)):
-                put(x, y, "ink")
-            if big:
-                put(x0 + (0 if side < 0 else 2), y - 1, "ink")
+            wd = 4 if big else 3
+            x0 = jround(cx - wd / 2)
+            for x in range(x0, x0 + wd):
+                put(x, y if x in (x0, x0 + wd - 1) else y - 1, "ink")
             continue
         x0, y0 = jround(cx - 1), jround(cy - (1.5 if big else 1))
         eh = 3 if big else 2
@@ -526,13 +547,14 @@ def check_frames():
     out, and each of the rest of a pose alone and together."""
     extras = ({}, {"shut": True}, {"pant": True}, {"squash": True}, {"asleep": True},
               {"ears": -8}, {"tdx": 4}, {"ears": 7, "tdx": -3},
-              {"squash": True, "pant": True}, {"shut": True, "asleep": True})
+              {"squash": True, "pant": True}, {"shut": True, "asleep": True},
+              {"worried": True})
     k = 0
     for n in (10, 12, 16, 20, 24, 26, 29, 30, 31, 36, 40, 47, 52, 64, 80):
         for tilt in (-18, -8, 0, 10, 18):
             for tongue in (0, 4, 7, 8):
                 o = dict(tilt=tilt, tongue=tongue, tdx=0, ears=0, asleep=False, squash=False,
-                         shut=False, pant=False, outline=k % 2 == 0)
+                         shut=False, pant=False, worried=False, outline=k % 2 == 0)
                 o.update(extras[k % len(extras)])
                 k += 1
                 yield n, o
@@ -547,10 +569,10 @@ def check_text():
     for n, o in check_frames():
         i0, j0, g = cells(n, tilt=o["tilt"], tongue=o["tongue"] / 8, tdx=o["tdx"], ears=o["ears"],
                           mouth=1.0 if o["asleep"] else 0.0, squash=SQUASH if o["squash"] else 1.0,
-                          shut=o["shut"], pant=o["pant"], outline=o["outline"])
-        out.append("%d %d %d %d %d %d %d %d %d %d %d %d %d %d %s" % (
+                          shut=o["shut"], pant=o["pant"], outline=o["outline"], worried=o["worried"])
+        out.append("%d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %s" % (
             n, o["tilt"], o["tongue"], o["tdx"], o["ears"], o["asleep"], o["squash"], o["shut"],
-            o["pant"], o["outline"], i0, j0, len(g[0]), len(g),
+            o["pant"], o["outline"], o["worried"], i0, j0, len(g[0]), len(g),
             "/".join("".join(code[c] for c in r) for r in g)))
     return "\n".join(out) + "\n"
 

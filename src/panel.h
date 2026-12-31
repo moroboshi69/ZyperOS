@@ -10,7 +10,9 @@
 #include "confirmq.h"
 #include "ds/confirm.h"
 #include "dslang.h"
+#include "esmedia.h"
 #include "pacing.h"
+#include "sys_menu.h"
 #include "sgbmode.h"
 #include "game_menu.h"
 #include "hare.h"
@@ -20,6 +22,7 @@
 #include "menu.h"
 #include "menumotion.h"
 #include "menusnap.h"
+#include "notice.h"
 #include "noticeq.h"
 #include "p2.h"
 #include "platform.h"
@@ -28,7 +31,9 @@
 #include "texload.h"
 #include "tour.h"
 #include "uisound.h"
+#include "webway.h"
 #include "wifi.h"
+#include "wifinow.h"
 
 #include <stdbool.h>
 #include <sys/stat.h>
@@ -72,6 +77,7 @@ typedef struct {
 	int      content_y;     /* the rows' top */
 	const menu_row *rows;   /* the rows drawn beside it, and the cursor's (-1 none) */
 	int      n, sel;
+	int      rows_h;        /* the height the list has on the panel, its window's where it scrolls */
 	/* The panel is the screen's own, drawn by its loop now, and not a copy
 	 * of one drawn leaving (src/menusnap.h) */
 	bool     live;
@@ -133,6 +139,10 @@ typedef struct {
 	/* Where the cursor is, written on every pass, for a screen that keeps
 	 * it when the menu closes (MENU, by tab); NULL for none */
 	int     *sel_out;
+	/* Which row each is, by place, as the build made them (menu_bufs's id):
+	 * the cursor stays on its row when one comes or goes above it
+	 * (menu_sel_held). NULL: a list whose cursor keeps its place. */
+	const unsigned char *ids;
 	/* A mark drawn before a row's value, at the value's left with its
 	 * right edge at `right` and centered on `cy`: Theme's accent dot and
 	 * the themes' chips (DESIGN.md 11.42). `on_fill` is how much of the
@@ -162,6 +172,18 @@ typedef struct {
 	 * list sets it, so what the choice under the cursor does stays in view
 	 * (menu_pick); elsewhere a long list's footer goes round with it. */
 	bool     pin_foot;
+	/* So many rows' height kept free under the list for `side`'s picture,
+	 * where the picture is under the rows and not beside them (What's New,
+	 * DESIGN.md 11.94): a list that would need them scrolls in what is
+	 * left. Only with `side`. */
+	int      side_foot;
+	/* A password, a PIN or a code in the rows or the header: every frame
+	 * of the panel is private, as it leaves too (src/private.h) */
+	bool     secret;
+	/* Where the rows do not all fit, the panel gives its air first: its
+	 * footer's, then its rows' (DESIGN.md 11.3); only a list longer than
+	 * that scrolls. A question whose answers must all be in sight sets it. */
+	bool     close;
 	/* Every row reachable by the cursor, dead ones too, where `live` says
 	 * how a row reads rather than whether it can be chosen: the
 	 * Achievements tab's list, whose unearned rows are quieter and still
@@ -175,6 +197,14 @@ typedef struct {
 	 * (src/ds/hover.h) in the frame the cursor reaches it, and a show that
 	 * waits for the cursor to rest is started on time. NULL: none. */
 	void   (*at)(app *a, void *ctx, int sel);
+	/* Asked each pass, once the buttons are read and before the runner acts
+	 * on any (but quit, POWER and the idle timer): something shown over the
+	 * menu takes the ones that are its own out of a->in (src/ds/hover.h's
+	 * press). NULL: none. */
+	void   (*take)(app *a, void *ctx, int sel);
+	/* Drawn over the panel, last each frame (src/ds/hover.h's over). NULL:
+	 * none. */
+	void   (*over)(app *a, void *ctx);
 	/* Up and Down make no move sound where the cursor moves: the screen's
 	 * `at` plays it once the choice is heard (UI Sounds' list, the click in
 	 * the voice under the cursor). An edge still sounds. */
@@ -234,15 +264,35 @@ unsigned anim_now(void);
  * (B where no answer is B's, MENU, POWER). */
 int  confirm_ask_ex(app *a, cq_id q, const char *text, const menu_style *over, void *ctx,
                     usbpower_guard *guard);
+/* The name the next question's heading is (CQ_HEAD_NAME: a port's), before
+ * confirm_ask_ex or confirm_preview */
+void confirm_name(app *a, const char *name);
 /* True for the right answer, the action: a question whose left is Cancel */
 bool confirm_ask(app *a, cq_id q, const char *text);
 bool confirm_ask_over(app *a, cq_id q, const char *text, const menu_style *over, void *ctx);
+/* A question about an app, with rows of what the app asks for between its
+ * words and its answers (DESIGN.md 11.105; src/ds/askrow.h): each a mark, a
+ * name and the maker's reason, `n` of them (DS_CONFIRM_ROWS at most), over
+ * the shelf or `over`'s backdrop. `note`: one sentence under the rows, what
+ * a yes to The whole card means; NULL for none. The answer as
+ * confirm_ask_ex's. */
+int  confirm_ask_rows(app *a, cq_id q, const char *text, const ds_ask_row *rows, int n, const char *note,
+                      const menu_style *over, void *ctx);
+void confirm_preview_rows(app *a, cq_id q, const char *text, const ds_ask_row *rows, int n, const char *note);
+void confirm_lay_rows(app *a, cq_id q, const char *text, const ds_ask_row *rows, int n, const char *note,
+                      ds_confirm_lay *l);
+/* The same with the rows' window at `first` (past its last place: at its
+ * end) and, for the frame, the cursor on the right answer: what that answer
+ * reads there, Next or its own word (src/ds/confirm.h) */
+void confirm_preview_rows_at(app *a, cq_id q, const char *text, const ds_ask_row *rows, int n, const char *note,
+                             int first);
+void confirm_lay_rows_at(app *a, cq_id q, const char *text, const ds_ask_row *rows, int n, const char *note,
+                         int first, ds_confirm_lay *l);
 /* One frame of it, the cursor where it starts, for a shot: over whatever
  * the caller drew */
 void confirm_preview(app *a, cq_id q, const char *text);
 /* Where it would be laid out now (check-confirm's --confirm-fit) */
 void confirm_lay(app *a, cq_id q, const char *text, ds_confirm_lay *l);
-
 /* The in-game menu's read-only Controls pages over `over`'s backdrop with
  * its power rule, at their own width: the Controls tab's Hotkeys row, which
  * opens them less the system's buttons (the tab shows those;
@@ -251,9 +301,6 @@ void game_controls_pages(app *a, const menu_style *over, void *ctx);
 
 /* What a screen with a panel draws under it, and asks every frame */
 void draw_shelf(app *a);
-/* The shelf drawn by a loop of its own, as the main loop's render draws it
- * (MP4's shelf): its focus effects live (src/shelf_draw.c) */
-void draw_shelf_live(app *a);
 void tick_tint(app *a);
 bool tick_theme(app *a);
 
@@ -277,8 +324,24 @@ void menu_draw(app *a, const char *heading, const menu_row *rows, int n,
  * around a screen's fixed rows, rules and notes */
 int  menu_std_width(app *a);
 int  menu_list_fit(int fixed, int rules, int notes);
+/* ...and in a panel with menu_style's close, under a header that high */
+int  menu_close_fit(int header_h);
 /* One line on a panel over the shelf, before something that blocks */
 void wait_panel(app *a, const char *heading, const char *msg);
+/* The menu whose backdrop and power rule a panel opened from it borrows,
+ * its context in *ctx: over a program of its own (the in-game menu's
+ * process, which has no shelf to draw behind anything), or NULL. The menu
+ * runner, wait_panel, the keyboard and a question with no `over` of its own
+ * ask it, so that a screen of MENU's, Wi-Fi's list with its keyboard and
+ * its questions, opens over the stopped program as it does over the shelf. */
+const menu_style *panel_over(void **ctx);
+/* POWER, or Auto Off, where the screen has no rule of its own: the menu's it
+ * was opened from, or the handheld off */
+void panel_power(app *a);
+/* Wi-Fi on and a network joined, for whoever needs one now: the saved one
+ * where Wi-Fi is off and one is saved, else MENU > Wi-Fi's list to pick one.
+ * Whether there is one then is the caller's to ask. */
+void wifi_join_any(app *a);
 /* What a screen with its own page draws first: the theme's ground */
 void draw_background(app *a);
 /* A move on a page heard: `b`'s step sound */
@@ -288,8 +351,16 @@ void moved_sound(app *a, in_button b);
 bool timed_message(app *a, const char *heading, const menu_row *rows,
                    int n, int fixed_w, unsigned accent);
 bool result_message(app *a, const char *heading, const char *text);
+/* The same with no menu under it: over `over`'s backdrop, with its power rule */
+bool result_message_over(app *a, const char *heading, const char *text, const menu_style *over, void *ctx);
 void result_preview(app *a, const char *heading, const char *text);
 kb_result keyboard_prompt(app *a, const char *title, char *buf, int cap);
+/* The same for the words of a search, every one of them: B with nothing left
+ * to delete closes it (kb_search_next) */
+kb_result keyboard_search(app *a, const char *title, char *buf, int cap);
+/* The same for a password, a key or a token: dots, and SELECT to show it
+ * (src/kbsecret.h) */
+kb_result keyboard_prompt_secret(app *a, const char *title, char *buf, int cap);
 /* Its fields one after another on one keyboard: an account's user name,
  * then its password (kb_prompt_fields) */
 kb_result keyboard_prompt_fields(app *a, const kb_field *fields, int n);
@@ -384,7 +455,7 @@ SDL_FRect panel_scaled(const SDL_Rect *q, float s);
  * clocks was never the two columns. It was the selected row against the rest,
  * and only one row is ever selected. */
 enum { MQ_SHELF, MQ_MENU, MQ_FIXED, MQ_NOTE0, MQ_NOTE1, MQ_VSCROLL,
-       MQ_HEAD, MQ_NP, MQ_SONG, MQ_SLOTS };
+       MQ_HEAD, MQ_NP, MQ_SONG, MQ_ROWS, MQ_QUICK, MQ_SLOTS };
 unsigned mq_phase(int who, int key_a, int key_b);
 unsigned mq_row_phase(bool selected, const char *heading, int n, int sel);
 /* The last menu panel and its body (main.c) */
@@ -399,6 +470,13 @@ void panel_return(void);
 /* A result over MP4 over a paused game stopped by that menu's power
  * rule: every screen above unwinds (main.c, beside the runner) */
 extern bool g_message_stopped;
+/* What a result shown from here on is over, for a screen that is no menu
+ * (Quick Settings over a game): `st`'s backdrop behind it and its rule for a
+ * POWER on it, as menu_run says it for its own. NULL: as it was. What it was
+ * comes back, for message_back */
+typedef struct { const menu_style *st; void *ctx; } message_under;
+message_under message_over(const menu_style *st, void *ctx);
+void message_back(message_under was);
 /* What MP4 is open over: NULL the shelf, else that menu's style and its
  * ctx; g_mp4_gone when its power rule ended what was underneath */
 extern const menu_style *g_mp4_over;
@@ -415,6 +493,7 @@ extern bool              g_mp4_gone;
 enum { SHOT_STEP, SHOT_OPEN, SHOT_CLOSE, SHOT_SWAP };
 extern bool g_loads_held;
 extern bool g_full_shot;
+extern bool g_limit_shot;
 extern bool shot_usb_said;
 extern bool shot_usb_offer;
 extern SDL_Rect g_clock_box;
@@ -423,7 +502,7 @@ extern int shot_press;
 extern bool shot_pressed;
 extern unsigned shot_t0;
 extern const char *const TOUR_STEP_NAMES[TOUR_STEPS];
-unsigned notice_look(nq_kind kind);
+notice notice_of(const nq_item *it);
 void menu_message(app *a, const char *heading, menu_row row,
                   unsigned accent);
 void zyperos_menu_draw(app *a, int sel);
@@ -459,6 +538,8 @@ extern const systems_cfg *g_snap_sys;
 extern bool g_snap_run_off;
 bool es_art_cover(const char *dir, const char *file, const char *stem);
 bool es_art_video(const char *dir, const char *file, const char *stem);
+/* Both for a whole shelf, from its folder's index (es_take): no look at the card */
+bool es_art_listed(const es_index *es, const char *file, const char *stem, es_kind kind);
 void tiles_panel(app *a, int kind, const char *heading, const menu_row *tiles,
                  const int *marks, int n, int sel, mm_pose pose);
 
@@ -504,11 +585,12 @@ void language_apply(app *a, lang l, bool keep);
 /* PANEL_LINK: the Link Cable's page (src/linkpanel.h) */
 /* PANEL_CONFIRM a question with two answers (src/ds/confirm.h): its rows the
  * question, the left answer and the right, its marks theirs (confirm_show). */
-/* PANEL_REPORT: MENU > About > Report a Bug's screen (src/reportpanel.h),
- * and Suggest an Idea's */
-/* PANEL_TEST: MENU > About > Test This Build's (src/testbuild_screen.h) */
+/* PANEL_CODE: a page with a code to scan (src/codepage.h, codepage_show):
+ * Report a Bug's, Suggest an Idea's, Test This Build's, Pair From Away's */
+/* PANEL_SHARE: Share Screen's list of places and a TV's page
+ * (src/sharepanel.h), its look in the accent */
 enum { PANEL_MENU, PANEL_HOT, PANEL_TILES, PANEL_P2, PANEL_MOVE, PANEL_TILES_GRID, PANEL_LIST,
-       PANEL_LINK, PANEL_CONFIRM, PANEL_REPORT, PANEL_TEST };
+       PANEL_LINK, PANEL_CONFIRM, PANEL_CODE, PANEL_SHARE };
 typedef struct {
 	bool     run;            /* ours runs now, as `mode`, and has the name (mdns) */
 	bool     up;             /* sshlink_start or sshlink_start_net said yes */
@@ -523,6 +605,9 @@ typedef struct {
 extern dv_state g_dv;
 void notice_queue(nq_kind kind, int id, int ms, const char *head,
                   const char *body, const char *badge, int value, int target);
+/* The same queue, for one with a drawing of its own */
+void notice_queue_art(nq_kind kind, int ms, toastart_id art, toast_tone tone, const char *head,
+                      const char *body);
 void panel_show(app *a, int kind, const char *heading,
                 const menu_row *rows, int n, int sel, int fixed_w,
                 unsigned accent, const unsigned *vcolors,
@@ -545,6 +630,32 @@ void game_info_screen(app *a);
  * portkeys powers off there over a port. */
 #define TEX_KEEP_NEAR   8   /* card textures kept around the cursor, in view  */
 extern unsigned t_boot0;
+
+/* Work that can wait (src/latework.h): may it run now? Not before the home's
+ * first frame, not in the ten seconds after it, not from a game's start
+ * until ten seconds after its end, nor while the whole screen is recorded or
+ * in the ten seconds after. Asked where such work begins, and again between
+ * the steps of work that goes on; from any thread. */
+bool late_work_may(void);
+/* The whole screen is being recorded, or not any more, by sysrec_runs: asked
+ * by src/sysrec_screen.c as that changes. The launcher's thread. */
+void late_work_recorded(void);
+/* For a check on the host: ZYPEROS_LATE_WORK_MS in the environment names a
+ * shorter wait than the ten seconds (a whole number of ms, 0 for none), for
+ * both questions. It can only shorten, and the first frame and a game hold
+ * as ever. Never set on a handheld. */
+/* Is the start over? True from the first time late_work_may() is, and then
+ * for as long as the launcher runs, also in a game: for what begins once the
+ * start is over and then stays. The launcher's thread only. */
+bool late_work_start_over(void);
+/* A game's whole span, for late_work_may(): from its start to its end
+ * (launch_on). The launcher's thread. */
+void late_work_game_open(void);
+void late_work_game_close(void);
+/* A device's own work that can wait (launch.sh's device_late), started once,
+ * the first time late_work_may() is true. From every screen's loop
+ * (tick_theme); the launcher's thread. */
+void late_work_tick(void);
 extern home_song g_home_song;
 extern SDL_Texture *g_folder_icon;
 extern bool g_theme_late;
@@ -557,6 +668,7 @@ void mp4_album_card_order(app *a, int s, int i, unsigned rgb, ui_card_order *car
 void texload_drain(app *a);
 void prime_toward(app *a, int s, int center);
 void heat_said(const char *where);
+const char *usb_kept_path(void);
 void usb_kept_save(void);
 bool mp4_shelf_shown(const app *a);
 void draw_status(app *a);
@@ -565,8 +677,14 @@ bool usb_drive_offered(void);
 bool replug_shown(void);
 void dev_ssh_tick(void);
 void xs_tick_behind(app *a);
+/* A step of all that goes on behind the screens but the downloads, which
+ * have the input's wait too (dlq_wait) */
+void tick_behind(app *a);
 void xs_end(void);
 void xfer_screen_way(app *a, int way);
+/* A way of its: over the cable, Web Portal chosen already (the cable's list),
+ * so it is not asked for again once the computer has the link */
+#define XFER_WAY_PORTAL 3
 
 /* ---- what src/mp4_screen.c calls of the launcher's; each is described where it
  * is defined ---- */
@@ -577,10 +695,11 @@ int book_place(int al, double *at);
 double book_speed(int al);
 void mp4_play_videos(const char *const *paths, int n, int start,
                       const char *artist, const char *album);
+/* Films from `start`, L1 and R1 the others (mp4c_play_films) */
+void mp4_play_films(const char *const *paths, int n, int start);
 void evict_far(sysview *v, int keep);
 /* The grid's: by rows round its window, or the rows in sight alone (main.c) */
 void evict_grid(sysview *v, int cols, bool in_sight);
-void panel_base_close(int lv);
 int shelf_letter_jump(sysview *v, int dir);
 /* A shelf's cursor moved by this pass's presses in its View, with the
  * step's sound; the direction a step took, 0 for a jump or none
@@ -607,13 +726,14 @@ typedef struct {
 typedef struct {
 	bool        on;             /* the server is up */
 	bool        shown;          /* its screen is open */
-	bool        cable, hot;
+	int         depth;          /* the covered pages under it as it opened (page_depth) */
+	bool        cable;
+	webway      way;            /* the hotspot, when it is the way (webway.h) */
 	/* On a phone's USB tethering (plat_phone_link): the cable's name, the
 	 * address the phone gave, the phone's browser; no SSH, no steps of the
 	 * cable's (the link is the phone's network, as Wi-Fi's is) */
 	bool        phone;
-	bool        hot_failed, ssh_shown;
-	bool        hot_up;         /* the hotspot came up: a failure after is its stop, not its start */
+	bool        ssh_shown;
 	bool        services;       /* the cable's SSH and name, once usb0 has its address */
 	bool        drawn;          /* the page's first frame is up: the cable's services may start */
 	bool        rescan_due;     /* ended behind the shelf with the shelf changed */
@@ -621,8 +741,8 @@ typedef struct {
 	char        pin[32], login[96], addr[96];
 	unsigned long long in, out;
 	hare_stats  st;
-	hotspot_state hs;
 	unsigned    addr_at, moved_at, link_lost_at, restart_at;
+	unsigned    wifi_seen;      /* the answer the address is from (wifi_look's count) */
 	int         busy;
 	link_steps  steps;          /* the link, step by step (linksteps.h) */
 	link_sense  sense;          /* the cable's facts, read five times a second */
@@ -651,6 +771,7 @@ extern heat_state g_heat;
 extern xfer_sess g_xs;
 extern int g_shot_saver;
 extern float g_shot_saver_alpha;
+extern float g_shot_saver_tell;
 extern const char *g_shot_saver_pic;
 int snap_name_cmp(const void *x, const void *y);
 const snap_names *snap_names_for(const char *roms, const char *folder, const char *sys_folder);
@@ -673,7 +794,7 @@ extern bool g_pending_hashing;
 extern unsigned g_watch_ms;
 extern char g_watch_active[LIB_PATH * 2];
 extern int g_idle_secs;
-extern bool g_idle_charging;
+void game_idle_tell(bool started);
 extern noticeq g_nq;
 void present_ground(app *a);
 bool ds_resume_fresh(const system_cfg *s, const char *romfile, const char *st,
@@ -691,6 +812,7 @@ void ds_resume_record(const char *st, const char *lang, const struct stat *befor
                       bool had);
 bool two_screens(const system_cfg *s);
 void prime_home(app *a);
+void draw_home_ahead(app *a);
 void pause_preview_path(char *out, size_t n);
 void quick_bind(app *a, int s, const game_entry *g);
 void persist_dir_ensure(app *a, int s, const game_entry *g);
@@ -704,6 +826,7 @@ void anim_launch(app *a);
 bool up_read(const char *path, char *buf, size_t n);
 void up_first_line(const char *path, char *buf, size_t n);
 bool xs_before_game(app *a);
+bool xs_make_way(app *a);
 
 /* ---- what src/sysmenu_screen.c calls of the launcher's; each is described where it
  * is defined ---- */
@@ -740,6 +863,10 @@ extern int g_shader_all;
  * counts; a step more there is a type conflict until this says so */
 extern const int AUTO_OFF[6];
 extern int g_saver_s;
+/* Screensaver Shows (DESIGN.md 11.37), in its list's order */
+typedef enum { SAVER_SHOWS_CLOCK, SAVER_SHOWS_GAMES, SAVER_SHOWS_ALBUM, SAVER_SHOWS } saver_shows;
+extern saver_shows g_saver_shows;
+void saver_shows_set(saver_shows s);   /* and saved */
 extern const int CHARGE_LIMITS[4];
 extern int g_charge_limit;
 extern int g_throttle_c;
@@ -750,7 +877,6 @@ extern unsigned g_usb_wait;
 extern bool shot_usb_menu;
 extern const char *const BATT_IDS[BATT_MODES];
 extern int g_batt_mode;
-extern char g_scraper_val[32];
 /* The screens' shader, MENU's row from the home (main.c, src/screenfx.h):
  * its SHADERS index and strength, and a list's cursor's in their place */
 extern int g_screen_shader, g_screen_strength, g_screen_shown, g_screen_shown_strength;
@@ -779,18 +905,21 @@ float grid_shape_load(const app *a, int sys);
 void grid_shape_save(const app *a, int sys, float shape);
 void sort_save(app *a);
 bool mp4_books_shown(void);
-int mp4_rows_kind(void);
+/* What MP4's menu shows here (place is an sm_mp4_place) */
+void mp4_menu_facts(int *place, bool *music, bool *videos);
 int mp4_kinds(void);
 void free_view_textures(sysview *v);
-void mp4_show(sysview *v, ml_kind kind);
-/* The same, shown and not saved: Show's list's cursor (src/ds/hover.h) */
-void mp4_show_only(sysview *v, ml_kind kind);
 void auto_off_save(int seconds);
+/* Auto Off told to the game that runs or waits paused: at its start, and when
+ * it is changed over the game */
+void game_idle_say(const app *a);
 void saver_save(int seconds);
-void charge_limit_apply(void);
+void saver_load(void);                 /* both, from the settings */
+void charge_limit_reset(void);
 void clock24_save(bool on);
 void usb_auto_save(bool on);
-void up_channel_save(bool test);
+bool up_channel_save(bool test);
+void up_go_back(void);        /* System Update's Roll Back: the program told, and waited for */
 bool shot_time(time_t *t);
 wifi_state menu_wifi(char *ssid, int cap);
 bool xfer_link_up(void);
@@ -799,9 +928,14 @@ bool up_have(void);
 bool random_pick(app *a, bool all, int *shelf, int *game);
 void wifi_screen(app *a);
 bool wifi_join_saved(app *a);
+/* Wi-Fi by an answer to a question asked now, for a page that decides by it
+ * what it will be: the frame that is up stays, the buttons are read, and B
+ * takes what is known already. Bounded by wpa_cli's own bound. */
+wifi_held wifi_fresh(app *a);
 menu_result ra_signin_screen(app *a);
 void usb_power_ask(app *a, unsigned plug);
 void dev_screen(app *a);
+void dev_screen_at(app *a, int row);
 bool xs_row_cable(void);
 const char *xs_row_value(void);
 void xfer_screen(app *a);
@@ -848,6 +982,9 @@ typedef struct {
 } slot_view;
 extern bool g_port_menu;
 extern bool g_port_waiting;
+/* The app under the menu wants the network and may have the internet
+ * (src/portmenu.h's PORT_MENU_NET_ARG) */
+extern bool g_port_net_wanted;
 extern const ds_rgb DIATOM_PAGE;
 extern bool g_game_dual;
 extern char g_pending_set[LIB_PATH * 2];
@@ -894,15 +1031,51 @@ p2_link   p2_row_link(void);
  * move heard; deny while a friend's phone has player 2, or when the game
  * did not take it */
 void player2_row_step(void);
+/* "A friend can play" (src/p2.h) into the pop-ups of the game that starts now,
+ * when it is one to say it over and it is not said out */
+void player2_hint(const system_cfg *q, const char *dir, const char *file);
 /* The Player 2 page over the paused game (src/player2_screen.c): the choice
  * of who plays player 2 at its top. True when X closed it: X is Quit from the
  * page as from the in-game menu's rows, and the caller, the menu, quits the
- * game as its Quit row does. */
-bool player2_page(app *a, SDL_Texture *bg);
+ * game as its Quit row does. `over` and its `ctx` are that menu, whose POWER
+ * what SELECT opens from the page takes (page_select). */
+bool player2_page(app *a, SDL_Texture *bg, const menu_style *over, void *ctx);
 bool is_port(const system_cfg *s);
 
 /* SELECT: MP4, over whatever is on screen */
 bool mp4_open(app *a, const menu_style *over, void *ctx);
+/* SELECT on a full page, the one place that says what it opens: Quick
+ * Settings where its door is open (src/sheetdoor.h), else MP4. Each page's
+ * loop calls it every pass with what is its own; NULL for a page that may be
+ * left and has nothing of its own to go on. */
+typedef struct {
+	bool stay;                 /* not now: deny, and nothing opens. The reason is in
+	                            * DESIGN.md 11.4's exceptions */
+	void (*step)(app *a);      /* the work the page's own loop steps (Report a Bug's
+	                            * logs, the page a phone opens for Private Network):
+	                            * it goes on under what opened, from tick_behind */
+	const menu_style *over;    /* the in-game menu the page is of, for its POWER */
+	void *ctx;
+	bool shelf;                /* the shelf itself, which draw_shelf draws: the sheet
+	                            * needs no frame of it kept (select_now) */
+} select_page;
+typedef enum {
+	SELECT_NOT,                /* not pressed, or refused */
+	SELECT_BACK,               /* opened, and back on the page: it draws again */
+	SELECT_RESUME,             /* the page and every menu close, g_menu_closing said: the
+	                            * paused game is to go on, for a recording that begins with
+	                            * it, MP4 under them opens Now Playing (sheet_mp4_asks), or
+	                            * the shelf itself is wanted (sheet_shelf) */
+	SELECT_GONE                /* `over`'s POWER ended what the page is over */
+} select_end;
+select_end page_select(app *a, const select_page *p);
+/* The page is up and not in sight: what page_select opened is over it, so
+ * the corner shows what the page itself would, or the lock is */
+bool page_covered(void);
+/* How many pages stand covered under what is up now: a page opened over a
+ * covered one is in sight for as long as this is what it was at its opening */
+int page_depth(void);
+void page_under_tick(app *a);
 /* MP4 opening by itself on what a start resumed: Now Playing, paused, with
  * no sound (src/mp4_screen.c, src/mp4resume.h) */
 void mp4_resume_open(app *a);

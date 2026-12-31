@@ -93,11 +93,23 @@ void td_bounds(const td_pose *p, SDL_FRect *out);
  * reaches, from the box's corner. */
 bool td_box_holds(const char *what, const td_pose *p, SDL_Rect box, SDL_FRect *reach);
 
-/* How far right the lesson block - progress, stage, check, glyph, title and
- * lines - moves to make room for the handheld, in units. */
-#define TOURDEV_SHIFT 104
+/* How far right the lesson block - stage, check, glyph, title and lines -
+ * moves to make room for the handheld, in units. */
+#define TOURDEV_SHIFT 144
 
-/* The handheld's middle, the column's, in the launcher's 1024x768 units. */
+/* The handheld's column in the launcher's 1024x768 units: from 8 in from the
+ * left edge to 16 short of the stage, and from under the progress strip to
+ * over the lesson's title, as the longest titles start under it. A wider
+ * canvas widens it by its whole difference.
+ * Every handheld is drawn as large as its column holds (tourdev_fit): what
+ * its views reach (its model's keep_tour) is scaled to fill it, one factor
+ * for all its views, and stands in the column's middle. */
+#define TOURDEV_COL_X 8
+#define TOURDEV_COL_Y 52
+#define TOURDEV_COL_W 352
+#define TOURDEV_COL_H 464
+
+/* The middle the models' keep_tour boxes are measured about */
 #define TOURDEV_X 138
 #define TOURDEV_Y 262
 
@@ -126,8 +138,11 @@ void tourdev_free(void);
  * middle), how big (screen units a millimetre), how far turned and tilted,
  * as a td_pose; `on`, its screen lit with the play page on it (res/web/play),
  * else dark. The phone is a small one's measures (64 x 131.5 mm); the
- * laptop is half a 13-inch one's. */
-typedef enum { TD_PEER_PHONE, TD_PEER_LAPTOP } td_peer_kind;
+ * laptop is half a 13-inch one's. And a game pad, for the pad on the
+ * handheld's USB port: no maker's shape, a rounded slab with a d-pad, four
+ * round buttons and two small ones (118 x 58 mm); `on`, one is plugged in,
+ * else it is drawn faint. */
+typedef enum { TD_PEER_PHONE, TD_PEER_LAPTOP, TD_PEER_PAD } td_peer_kind;
 
 typedef struct {
 	td_peer_kind kind;

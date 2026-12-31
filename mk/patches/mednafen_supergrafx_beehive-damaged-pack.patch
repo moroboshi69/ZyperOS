@@ -1,0 +1,43 @@
+mednafen_supergrafx_beehive (moroboshi69/beetle-supergrafx-beehive 171ecd7):
+a pack the core cannot read is refused, and the core stays.
+
+The readers of a disc say what is wrong by throwing (CDAccess_Hive, and
+CDAccess_CHD and the others before it), and in libretro.cpp nothing caught it:
+the exception left retro_load_game and ended the whole program. A pack whose
+lists are whole and whose sound or data is cut or empty inside is such a one.
+Diatom keeps the core from game to game, so the player got no message, only a
+start that came to nothing.
+
+The disc is opened inside a try now. What was opened is given back, the core
+says why, and retro_load_game answers no.
+
+--- a/libretro.cpp
++++ b/libretro.cpp
+@@ -714,6 +714,10 @@
+ 
+    log_cb(RETRO_LOG_INFO, "Loading %s...\n\n", ext);
+ 
++   /* A disc that cannot be read is thrown by its reader, and nothing above
++    * this caught it: the program ended in place of an answer of no. */
++   try
++   {
+    if (!strcasecmp(ext, "m3u"))
+    {
+       std::vector<std::string> file_list;
+@@ -728,6 +732,16 @@
+    {
+       CDInterfaces.push_back(CDIF_Open(path, false, old_cdimagecache));
+       ret = true;
++   }
++   }
++   catch (std::exception &e)
++   {
++      log_cb(RETRO_LOG_ERROR, "Error opening CD: %s\n", e.what());
++      for (unsigned i = 0; i < CDInterfaces.size(); i++)
++         delete CDInterfaces[i];
++      CDInterfaces.clear();
++      MDFNGameInfo = NULL;
++      return false;
+    }
+ 
+    if (!ret)

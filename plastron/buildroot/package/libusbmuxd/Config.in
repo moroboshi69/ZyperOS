@@ -1,0 +1,9 @@
+config BR2_PACKAGE_LIBUSBMUXD
+	bool "libusbmuxd"
+	depends on BR2_TOOLCHAIN_HAS_THREADS
+	select BR2_PACKAGE_LIBIMOBILEDEVICE_GLUE
+	select BR2_PACKAGE_LIBPLIST
+	help
+	  The library that speaks to usbmuxd. Only for package/usbmuxd.
+
+	  https://github.com/libimobiledevice/libusbmuxd

@@ -92,9 +92,17 @@ void devmode_set_wifi(db *dev, bool on);
  * restart and a power-off. While on, the port powers nothing: no Wi-Fi
  * adapter, DAC or Link Cable on it. Only ever on while Developer Mode is, and
  * Developer Mode turned off turns it off too. A port that is a device
- * already (the Pixel 2's) needs none, and the Developer page shows no row. */
+ * already (the Pixel 2's) needs no keeping: its row is devmode_cable. */
 bool devmode_usb(db *dev);
 void devmode_set_usb(db *dev, bool on);
+/* SSH over the cable on any handheld: on with Developer Mode until it is
+ * turned off (db_dev "devmode.nocable" 1), and portkeys reads the same word
+ * over a port (tools/pkssh.c). Off takes devmode_usb with it; on does not
+ * bring it, as keeping an R36S's port is that handheld's choice alone.
+ * Developer Mode turned off forgets it: the next unlock has the cable. */
+#define DEVMODE_NOCABLE_KEY "devmode.nocable"
+bool devmode_cable(db *dev);
+void devmode_set_cable(db *dev, bool on);
 
 /* ---- what Developer (SSH) does on a release image ---------------------- */
 

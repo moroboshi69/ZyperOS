@@ -18,6 +18,16 @@ if [ "$(uname -m)" = aarch64 ] && [ -x "$TARGET_DIR/bin/busybox" ]; then
 		--library-path "$TARGET_DIR/lib:$TARGET_DIR/usr/lib" "$TARGET_DIR/bin/busybox" sh
 fi
 
+# The card's check finds an entry behind a folder's end mark
+# (patches/exfatprogs): the fsck.exfat just built, on card files made here
+if [ -x "$TARGET_DIR/usr/sbin/fsck.exfat" ]; then
+	if [ "$(uname -m)" = aarch64 ]; then
+		python3 "${0%/*}/../../../scripts/exfat-end-check.py" --target "$TARGET_DIR"
+	else
+		echo "exfat-end-check: SKIPPED, the fsck.exfat just built cannot run on this $(uname -m)"
+	fi
+fi
+
 # PortMaster's LOVE 11.5 runtime was linked against libtheora 1.1, whose
 # decoder is libtheoradec.so.1. Buildroot's libtheora is 1.2.0, which renamed
 # it libtheoradec.so.2 because its implementation changed, not its interface:

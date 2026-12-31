@@ -163,6 +163,7 @@ def main():
                     if diff:
                         fails.append("%s: after a session's faces the capture differs from the first frame, at %s"
                                      % (what, diff))
+            print("%s: looked at" % device, flush=True)
     for f in fails:
         print("FAIL " + f)
     print("capture-glyphs: %d shots, %s" % (shots, "the shoulders whole on %s" % ", ".join(DEVICES)

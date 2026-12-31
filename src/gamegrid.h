@@ -71,6 +71,9 @@ gg_art *gg_art_of(const gg_arts *t, int i, const SDL_Texture *of, unsigned key);
 /* Cover `i`'s let go, with its textures (main.c's evict_far, evict_grid) */
 void gg_drop(gg_arts *t, int i);
 void gg_arts_free(gg_arts *t);
+/* A picture's colors blurred small, 48 at the most across: what stands
+ * behind art of another shape than its cell's (and src/covertile.c's tile) */
+SDL_Surface *gg_blur_small(const SDL_Surface *s);
 /* ---- the grid on a shelf ------------------------------------------------- */
 
 typedef struct {
@@ -130,6 +133,8 @@ typedef struct {
 	/* The focused entry's facts, as the cover row has them; `needs` its
 	 * firmware the card lacks, in **warning** */
 	const char *played, *origin, *needs;
+	/* `needs` is news, not a warning: in **accent-ink** (an app's update) */
+	bool needs_ink;
 	bool has_achievements, resumable, install, inside;
 	const char *cheats;   /* "2 cheats on" (src/cheats_screen.h), NULL or "" for none */
 	bool howto, opens;     /* Splore's entry (src/games.h) */
@@ -139,12 +144,16 @@ typedef struct {
 	/* A shelf of another kind's own words (MP4's albums, DESIGN.md 11.67):
 	 * A's word for the focused entry, and the foot's hints whole; NULL and
 	 * 0 for a games shelf's */
-	const char *a_word;
+	const char *a_word;             /* "" where A does nothing: no hint */
 	const key_hint *foot;
 	int nfoot;
 	/* Entry i's art badge (src/artbadge.h): what it is, on a shelf of
 	 * kinds (MP4's All); NULL, or AB_NONE for i, for none */
 	int (*badge_of)(void *ctx, int i);
+	/* All Games (DESIGN.md 11.88): entry i's system's short name, its pill
+	 * on the card's art in the badge's place (src/artbadge_draw.h) and at
+	 * the List's row end; NULL, or NULL for i, for none */
+	const char *(*label_of)(void *ctx, int i);
 	/* The time between the repeats of the Up or Down held (in_held_every),
 	 * 0 for a press: the grid's rows held go faster the longer they are
 	 * held, and the window, the ring and the covers' weights glide as much

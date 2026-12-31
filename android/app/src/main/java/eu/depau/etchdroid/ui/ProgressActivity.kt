@@ -81,6 +81,7 @@ import eu.depau.etchdroid.service.WorkerService
 import eu.depau.etchdroid.ui.composables.KeepScreenOn
 import eu.depau.etchdroid.ui.composables.ReconnectUsbDriveDialog
 import eu.depau.etchdroid.utils.broadcastReceiver
+import eu.depau.etchdroid.utils.exception.VerificationFailedException
 import eu.depau.etchdroid.utils.exception.base.FatalException
 import eu.depau.etchdroid.utils.exception.base.RecoverableException
 import eu.depau.etchdroid.utils.ktexts.activity
@@ -235,6 +236,7 @@ class ProgressActivity : ActivityBase() {
                     appState.jobState == JobState.FATAL_ERROR -> Finished(
                         false, wrote = wrote, plan = handed?.plan,
                         message = Raw((appState.exception as FatalException).getUiMessage(this@ProgressActivity)),
+                        technical = (appState.exception as? VerificationFailedException)?.technical,
                     )
                     else -> null
                 }

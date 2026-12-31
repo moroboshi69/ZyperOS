@@ -81,7 +81,7 @@ long net_get_hdr_answer(const char *url, const char *header, char *out,
 
 /* Many small files in one curl - one process, one connection, one TLS
  * handshake - for a worker thread: blocks for at most `timeout_s` in all.
- * Each lands at paths[i] only when what came back starts as a PNG does, so a
+ * Each lands at paths[i] only when what came back is a PNG to its end, so a
  * 404's page or a cut transfer never stands where a later run would take it
  * for a badge. Returns how many landed. Badges are 64 pixels and a set has
  * up to two hundred: a curl each was a second per five of them on the
@@ -103,7 +103,8 @@ int net_get_pngs(const char *const *urls, const char *const *paths, int n,
  *
  * Everything runs on the screens' thread, so the slot in use is plain
  * state: whoever selects one puts the old one back before returning. */
-typedef enum { NET_SLOT_MAIN, NET_SLOT_ART, NET_SLOT_RA, NET_SLOT_CHT, NET_SLOT_REPORT, NET_SLOTS } net_slot;
+typedef enum { NET_SLOT_MAIN, NET_SLOT_ART, NET_SLOT_RA, NET_SLOT_CHT, NET_SLOT_REPORT, NET_SLOT_MUS,
+               NET_SLOTS } net_slot;
 net_slot net_slot_use(net_slot s);
 
 /* The same request, started and left to run. Nothing waits for it.
@@ -148,10 +149,14 @@ bool net_get_async(const char *url, const char *path, int timeout_s);
 bool net_get_async_hdr(const char *url, const char *path, int timeout_s,
                        const char *header);
 
+/* net_get_async, with the reply's Retry-After read for net_async_retry_after:
+ * for a server that says how long to stay away (src/lyrrun.h). */
+bool net_get_async_after(const char *url, const char *path, int timeout_s);
+
 /* A file sent as a POST's body, byte for byte, with one request header
  * (its type: "Content-Type: application/gzip"), the reply landing at `path`
  * as net_get_async's does: only once it came whole with a 2xx, through a
- * temporary. MENU > About > Report a Bug's logs to the Board (src/report.h),
+ * temporary. MENU > Help > Report a Bug's logs to the Board (src/report.h),
  * on its own slot (NET_SLOT_REPORT), so nothing else waits for it. The file
  * is read by curl, named in the 0600 config, never in argv. */
 bool net_post_file_async(const char *url, const char *file, const char *header,
@@ -167,6 +172,12 @@ bool net_post_file_async(const char *url, const char *file, const char *header,
  * for the day. Guessing between those either abandons a library that could
  * have been scraped or keeps asking a server that has already said no. */
 int net_async_http(void);
+
+/* How long the server asked to be left alone, in seconds, by the Retry-After
+ * of the net_get_async_after that finished last: 0 and up, or -1 when it did
+ * not say, and after any other request. It comes with a 429 (too many
+ * requests) or a 503 (too busy), and the one who asks has to keep to it. */
+int net_async_retry_after(void);
 
 /* How long the request took, start to reap, and curl's exit status (-1 when it
  * did not exit on its own), for the same finished request. For the log: a
@@ -198,9 +209,104 @@ void net_async_abort(void);
  * to the server as a field of its own. */
 void net_urlencode(const char *in, char *out, size_t outn);
 
-/* Whether there is any point trying: curl present and an address on a
- * non-loopback interface. Cheap, and it turns "achievements did not appear"
+/* Whether there is any point trying: curl present and an address on an
+ * interface that is neither loopback nor the private network's. Cheap, and it turns "achievements did not appear"
  * into something the menu can explain. */
 bool net_online(void);
+/* The interfaces of it (getifaddrs) */
+struct ifaddrs;
+bool net_way_up(const struct ifaddrs *all);
+
+/* ---- a whole request, from a worker ------------------------------------- */
+
+/* What an API that is more than GETs asks for (Immich, src/immichd.c): a
+ * method, several headers, a JSON body or a form with files in it. The rules
+ * are the file's: everything in the 0600 config and nothing in argv; web
+ * addresses only; and no redirect is ever followed, since every one of these
+ * carries a key or a password, or asks a server whether it is what it says.
+ *
+ * It waits for the whole of it, so it is a worker's, never a frame's. */
+typedef enum { NET_GET, NET_POST, NET_PUT, NET_DELETE } net_method;
+
+/* A field of a form: its words, or a file of the card's, sent byte for byte
+ * under the name `as`, never under its path */
+typedef struct {
+	const char *name;
+	const char *value;
+	const char *file, *as, *type;
+} net_part;
+
+#define NET_HEADERS 6
+typedef struct {
+	net_method  method;
+	const char *url;
+	const char *iface;                 /* it leaves by this interface or not at all; NULL for any */
+	/* The address of url's host, a name that is asked of nobody else then:
+	 * a lock's certificate is still held against the name. NULL to have a
+	 * name looked up, which with an `iface` is never done: such a request is
+	 * not sent. */
+	const char *addr;
+	const char *header[NET_HEADERS];   /* "Name: value"; NULL for none */
+	const char *json;                  /* the body, JSON; NULL for none */
+	const net_part *part;              /* or a form's fields */
+	int         nparts;
+	/* How long the whole of it may take. 0 for a form with a large file,
+	 * which has no such time: it ends when nothing has moved for
+	 * NET_STALL_S. */
+	int         timeout_s;
+	long        max;                   /* a reply longer than this is not taken */
+	/* Asked ten times a second: true, and the request ends there (a game
+	 * starts). NULL for never. */
+	bool      (*stop)(void *ctx);
+	void       *ctx;
+} net_req;
+#define NET_CONNECT_S 8
+#ifndef NET_STALL_S                   /* a check waits less */
+#define NET_STALL_S   60
+#endif
+
+typedef struct {
+	int   http;      /* the server's status, 0 for no answer */
+	int   exit;      /* curl's: with no answer, why (60, a certificate nobody vouches for) */
+	bool  stopped;   /* `stop` said so */
+	char *body;      /* the reply with a NUL after it, the caller's to free; NULL for none */
+	long  len;
+} net_reply;
+/* False when nothing answered; true for an answer, a refusal too: `http`
+ * says which. The body comes only with a 2xx that came whole. */
+bool net_request(const net_req *q, net_reply *out);
+/* A reply that carried a token, wiped before it is freed */
+void net_reply_wipe(net_reply *r);
+
+/* A large file read as it comes, from byte `from` on, for a worker that keeps
+ * a part of it in memory (src/farvid.h). `begins` is told once what the server
+ * answered: its status, the byte the body starts at and the whole file's size,
+ * 0 where it did not say; false and nothing is read. `data` is each piece, in
+ * order; while it has not returned nothing more is asked of the network, and
+ * the server waits. False, and the request ends there. Nothing for NET_QUIET_S
+ * ends it too. `max`, `json` and `part` are not used. True when an answer
+ * began. */
+#ifndef NET_QUIET_S
+#define NET_QUIET_S 10
+#endif
+typedef bool (*net_begins)(void *ctx, int http, long long at, long long size);
+typedef bool (*net_data)(void *ctx, const void *p, size_t n);
+bool net_stream(const net_req *q, long long from, net_begins begins, net_data data);
+
+/* Several files from one server over one connection, one after another: the
+ * small pictures of an album. Each lands at its path once it is whole, and
+ * `done` is told as each ends, its place in `it`, the status (0 for no
+ * answer) and whether it is there; the next one comes meanwhile. A file over
+ * `max` ends the run there, whatever size the server said it had. `iface` as
+ * and `addr` as a net_req's. How many were asked: fewer than `n` when it ended early. */
+typedef struct { const char *url, *path; } net_item;
+typedef void (*net_item_done)(void *ctx, int i, int http, bool there);
+int net_fetch(const net_item *it, int n, const char *iface, const char *addr, const char *const *header, int nheader, long max,
+              net_item_done done, bool (*stop)(void *ctx), void *ctx);
+
+/* The IPv4 addresses of this handheld, as the kernel keeps them, its own
+ * loopback not among them, nor its address in the player's private network
+ * (MESH_IF), which is no network around it; how many */
+int net_addresses(unsigned *out, int max);
 
 #endif

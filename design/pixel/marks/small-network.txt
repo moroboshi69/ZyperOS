@@ -1,0 +1,9 @@
+# Private Network on 8 cells.
+...XX...
+...XX...
+..X..X..
+..X..X..
+.X....X.
+XXXXXXXX
+XX....XX
+........

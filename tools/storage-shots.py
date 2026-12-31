@@ -13,7 +13,8 @@ first walk, the Music, Videos and Audiobooks pages with an album's question,
 the lists in each of X's orders (A to Z, Last Played), and on a handheld
 with a second card slot (the R36S) the tab for each card: the second card's
 tab in each of its states, Eject's wait and its refusal, and Games on Both
-Cards' question. For looking at, and for the README's and the site's shot:
+Cards' question; and on an image that starts apps, Apps as a row of the
+card, its page and Remove App's question over it. For looking at, and for the README's and the site's shot:
 the checks that hold what is drawn are check-storage (the numbers) and
 check-i18n-shots (what does not fit, in every language).
 """
@@ -60,6 +61,8 @@ SHOTS = {
     # the second card's tab in each of its states, Eject and Games on Both
     # Cards (DESIGN.md 11.32)
     "tabs-main": ["main", "--device", "r36s"],
+    # A setting that was not kept, as the card is full (DESIGN.md 11.7)
+    "full-pop": ["full-pop"],
     "card2": ["card2", "--device", "r36s"],
     "card2-off": ["card2-off", "--device", "r36s"],
     "card2-eject": ["card2", "eject", "--device", "r36s"],
@@ -89,6 +92,7 @@ SHOTS = {
     "card2-pop-unread": ["card2-pop-unread", "unread", "--device", "r36s"],
     "card2-repair-row": ["card2-unread", "repair", "--device", "r36s"],
     "card2-checked": ["card2-checked", "repair", "--device", "r36s"],
+    "card2-read-only": ["card2-read-only", "repair", "--device", "r36s"],
     "card2-repair": ["card2-repair", "--device", "r36s"],
     "card2-repairing": ["card2-repairing", "--device", "r36s"],
     "card2-repaired": ["card2-repaired", "--device", "r36s"],
@@ -98,6 +102,20 @@ SHOTS = {
     "card2-repair-busy": ["card2-repair-busy", "--device", "r36s"],
     "card2-repair-refused": ["card2-repair-refused", "--device", "r36s"],
 }
+
+# Apps, on an image that starts them (its "has" line says apps, DESIGN.md
+# 11.32): a row of the card, its page in X's orders, its last row, and
+# Remove App's question over it, for an app with a card folder too
+APPS_SHOTS = {
+    "apps-row": ["main", "apps"],
+    "apps": ["apps"],
+    "apps-az": ["apps", "--storage-sort", "az"],
+    "apps-last": ["apps", "--storage-sort", "last"],
+    "apps-rest": ["apps", "rest"],
+    "apps-remove": ["apps-remove"],
+    "apps-remove-folder": ["apps-remove", "1"],
+}
+SHOTS.update(APPS_SHOTS)
 
 
 def main():
@@ -121,6 +139,10 @@ def main():
         # the R36S offers its second card (card2_offered)
         system = Path(t) / "system-cardslot"
         system.write_text("has cardslot\n")
+        # ...and for Apps' shots it starts apps too: the others are of an
+        # image that does not, with no row for them
+        with_apps = Path(t) / "system-apps"
+        with_apps.write_text("has cardslot apps\n")
         for theme in a.theme:
             for lang in langs:
                 dest = a.out.resolve() / theme / lang
@@ -132,7 +154,8 @@ def main():
                     cmd = [str(binary), "--shot", str(target), "--theme", theme, "--lang", lang,
                            "--screen", "systems", "--status", "10:08 24h wifi=off batt=82",
                            "--storage", *flags]
-                    r = subprocess.run(cmd, cwd=ROOT, env=dict(R.env_for(card), ZYPEROS_SYSTEM_FILE=str(system)),
+                    has = with_apps if name in APPS_SHOTS else system
+                    r = subprocess.run(cmd, cwd=ROOT, env=dict(R.env_for(card), ZYPEROS_SYSTEM_FILE=str(has)),
                                        text=True,
                                        stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
                     (dest / (name + ".log")).write_text(r.stdout)

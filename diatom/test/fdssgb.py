@@ -24,16 +24,18 @@ check-proto does. SDL's dummy drivers: no window, no sound.
 
     python3 test/fdssgb.py
 """
-import os, socket, subprocess, sys, tempfile, time
+import os, socket, subprocess, sys, time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, f"{ROOT}/../tools")
+import scratch  # noqa: E402
 BIN = f"{ROOT}/build/desktop/diatom"
 STUB = f"{ROOT}/build/desktop/stubcore.so"
 if not (os.path.exists(BIN) and os.path.exists(STUB)):
     print("skipped: no build/desktop/diatom and stubcore.so (make; make stub)")
     sys.exit(0)
 
-TMP = tempfile.mkdtemp(prefix="diatom-fdssgb-")
+TMP = scratch.folder("diatom-fdssgb-")
 fails = []
 
 
@@ -129,7 +131,14 @@ for text, want in (("Disk 1 of 2 Side B Selected", "DISK\tstate=selected\tdisk=1
     disk = [l for l in got if l.startswith("DISK")]
     check(f"\"{text}\" reaches the launcher as one DISK line", disk == [want], disk)
 got, _ = session("other", [(None, [], [])], STUBCORE_MESSAGE="20:System: NTSC")
-check("any other message sends nothing", not [l for l in got if l.startswith("DISK")], got)
+check("any other message sends nothing", not [l for l in got if l.startswith(("DISK", "ERROR"))], got)
+
+# ---- a save that a core writes by itself, and the card did not take --------------
+for when, ended in (("20", 0), ("end", 1)):
+    got, _ = session("lost" + when, [(None, [], [])], STUBCORE_MESSAGE=when + ":ZyperOS: the save failed")
+    lost, ends = [i for i, l in enumerate(got) if l.startswith("ERROR")], [i for i, l in enumerate(got) if l.startswith("EXIT")]
+    check(f"a core's word that the save failed, {'at the end' if ended else 'in play'}: the player is told once, before the game's end",
+          len(lost) == 1 and got[lost[0]].startswith(f"ERROR\tcode=srm_failed\tended={ended}\tmsg=") and ends and lost[0] < ends[0], got)
 
 # ---- the Super Game Boy, per game ----------------------------------------------
 made_for = gb_rom("made-for", 0x00, 0x03, 0x33)

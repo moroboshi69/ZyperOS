@@ -18,6 +18,7 @@
  * R3, which the launcher names and draws; in a game Diatom gives the core
  * both sticks and both clicks. */
 #include "profile.h"
+#include "try_rec.h"
 #include "pwron_chips.h"
 #include "r36s_buttons.h"   /* its keys and sensors, the R36S Plus's too */
 #include "../i18n_ids.h"   /* S_XFER_CABLE_A_TO_C */
@@ -25,13 +26,14 @@
 #include "r36s_gpio.h"
 #include "r36s_levels.h"     /* R36S_BOOST_VOL_CELLS */
 #include "../sidelights.h"   /* LP_BAR ... */
+#include "rk3326_rate.h"
 
 /* Its core options (src/device/r36s_coreopts.c), linked in its build alone */
 extern const dev_default dev_coreopts_r36s[];
 
 /* Everything but the screen and the Wi-Fi, the same on every R36S board:
- * the R36S's 640x480 and, as its panel_twin, a clone board's 720x720
- * (below) */
+ * the R36S's 640x480 and, as its panel_twin, a clone board's 720x720, and
+ * as that one's, another's 1024x768 (below) */
 #define R36S_PROFILE \
 	.id = "r36s", \
 	.name = "R36S", \
@@ -60,7 +62,12 @@ extern const dev_default dev_coreopts_r36s[];
 	.gpu_shaders = true, \
 	.gpu_frames = true, \
 	.coreopts = dev_coreopts_r36s, \
+	.rate30 = RK3326_RATE30, \
 	.speaker_mono = true,   /* one speaker, between the d-pad and A B X Y */ \
+	/* Not heard on one yet. Then it is SPEAKER_QUIET_ALL, never _SPEAKER: \
+	 * its jack cannot be read (src/device/r36s.c, RK_JACK 0), so headphones \
+	 * go silent with the speaker, and the TV's page has to say so */ \
+	.speaker_quiet = SPEAKER_QUIET_NOT_PROVEN, \
 	/* Four of the boost's 3 dB cells: 12 dB over its top is test.7's first \
 	 * cell, as far as I want it (r36s_levels.h) */ \
 	.boost_vol_cells = R36S_BOOST_VOL_CELLS, \
@@ -98,9 +105,9 @@ extern const dev_default dev_coreopts_r36s[];
 	.slot2_name = "TF2", \
 	/* ...and it is a USB host by default, as ArkOS, dArkOSRE-R36 and \
 	 * ArkOS4Clone have it: a USB Wi-Fi adapter (the R36S has no Wi-Fi of its \
-	 * own) works on a plain USB-C to USB-A adapter with no question and no \
-	 * setting, and it charges from its DC port. USB pads and drives would \
-	 * need USB HID and usb-storage, which its kernel, the Pixel 2's \
+	 * own), a pad or a keyboard works on a plain USB-C to USB-A adapter with \
+	 * no question and no setting, and it charges from its DC port. USB \
+	 * drives would need usb-storage, which its kernel, the Pixel 2's \
 	 * (board/px2/linux.config), leaves out on both. Its board agrees: the \
 	 * OTG port's CC lines say "source" (test.2 fed a Mac that took the sink \
 	 * side) and nothing reads an ID pin. plastron's usbrole holds it a host \
@@ -118,7 +125,7 @@ extern const dev_default dev_coreopts_r36s[];
 	 * computer, whose A end always gives power and never asks a C port's CC \
 	 * lines (a USB-C to USB-C cable meets the R36S's "source" and the Mac \
 	 * waits as a sink). docs/devices/r36s.md, "What the port can tell". */ \
-	.usb_port = { .host_default = true, .udc_peer = true, .cable_hint = S_XFER_CABLE_A_TO_C }, \
+	.usb_port = { .pads = true, .host_default = true, .udc_peer = true, .cable_hint = S_XFER_CABLE_A_TO_C, .no_charge = true }, \
 	/* No Charge Limit: its DC port feeds a charger of its own, beside the \
 	 * RK817's, and no line in its stock tree turns it off. With a charger \
 	 * in, the RK817's charger says CHRG_OFF and its input reads 0 V while \
@@ -144,13 +151,17 @@ extern const dev_default dev_coreopts_r36s[];
 	 * release, 3.40 V since), so the Pixel 2's 3.45 V would power it off \
 	 * with a fifth of the battery left. The level's rule alone. */ \
 	.batt_empty_mv = 0, \
+	.rec_systems = try_rec, \
+	.lid = DEV_LID_NONE, /* no lid */ \
+	.lid_off_s = 0, \
 	.gpio = R36S_GPIO, \
 	.n_gpio = (int)(sizeof R36S_GPIO / sizeof R36S_GPIO[0]), \
 	/* The port's 5 V: a GPIO 5 V switch, the controller's vbus-supply (rk3326-gameconsole-r36s-zyperos.dts) */ \
 	.usb_5v = "vcc_host"
 
-/* The 720x720 board's, below */
+/* The 720x720 board's and the 1024x768 board's, below */
 static const device_profile device_profile_r36s_720;
+static const device_profile device_profile_r36s_1024;
 
 const device_profile device_profile_r36s = {
 	R36S_PROFILE,
@@ -167,7 +178,7 @@ const device_profile device_profile_r36s = {
 	 * R36S-V22 for one, have an RTL8723BU soldered on the OTG port's own USB
 	 * lines, which the system sees as an adapter in that port (rtl8xxxu,
 	 * rtlwifi/rtl8723bu_nic.bin), so the answer is the same for both */
-	.wifi = DEV_WIFI_ADAPTER,
+	.usb_bluetooth = true, .wifi = DEV_WIFI_ADAPTER,
 	/* 90 C, not the tree's 85: at full load it passes 85 C in about two and
 	 * a half minutes, and its CPU then runs slower about half of the time */
 	.throttle = DEV_THROTTLE_PX30(90),
@@ -201,5 +212,28 @@ static const device_profile device_profile_r36s_720 = {
 	.wifi = DEV_WIFI_BUILTIN,
 	/* 85 C, the tree's: the R36S's 90 was measured on an R36S, and nobody
 	 * measured this board's heat */
+	.throttle = DEV_THROTTLE_PX30(85),
+	.panel_twin = &device_profile_r36s_1024,
+};
+
+/* Another clone board's 1024x768, the R36 Ultra X's (zy_clone=ultrax, board
+ * GRC802-MB V1.1-20260305), on a card whose boot.scr is from before it named
+ * that handheld (boot-prelude.cmd; System Update does not write boot.scr):
+ * the rest wear its own profile (r36ultrax_profile.c). The R36S's 4:3 on a 4.5 in glass by its
+ * listings, 91.4 x 68.6 mm by the diagonal (its stock tree's 153 x 85 mm is
+ * another panel's), so a canvas of 1344 x 1008. It scans as it is seen. FN is
+ * MENU, as on the R36S: it has the key (its overlay has its line). Its
+ * Wi-Fi is the R36 Ultra's RK915, inside, and nobody measured its heat, so
+ * Slow Down At is the tree's. One ran on 1.1.2 with the R36S's own layout
+ * (Board 272), none with this one yet */
+static const device_profile device_profile_r36s_1024 = {
+	R36S_PROFILE,
+	.screen = {
+		.panel_w = 1024, .panel_h = 768, .turn = 0,
+		.active_w_mm = 91.4f, .active_h_mm = 68.6f,
+		.aspect_w = 4, .aspect_h = 3,
+		.still = true,
+	},
+	.wifi = DEV_WIFI_BUILTIN,
 	.throttle = DEV_THROTTLE_PX30(85),
 };

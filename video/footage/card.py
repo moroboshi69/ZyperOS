@@ -252,13 +252,7 @@ def build(card, cache=ART_CACHE, more=False):
         db.execute('CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY NOT NULL,value TEXT NOT NULL)')
         for tag, file in FAVORITES:
             db.execute('INSERT OR REPLACE INTO settings(key,value) VALUES(?,?)', (f'fav.{tag}\t{file}', '1'))
-    for album in ['First Light', 'Night Drive', 'Quiet Hours']:
-        d = card / 'Music/Demo Library' / album
-        d.mkdir(parents=True)
-        for track in ['01 First Light.mp3', '02 Open Road.mp3', '03 Home Again.mp3']:
-            (d / track).touch()
-    (card / 'Videos').mkdir()
-    (card / 'Videos/Sintel.mp4').touch()
+    rs.mp4_demo_media(card)
     book = card / 'Audiobooks/Treasure Island'
     book.mkdir(parents=True)
     (book / '01 The Old Sea-dog at the Admiral Benbow.mp3').touch()

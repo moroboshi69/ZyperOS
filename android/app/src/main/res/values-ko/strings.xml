@@ -38,7 +38,6 @@
     <string name="an_unknown_error_occurred">알 수 없는 오류가 발생했어요: %1$s</string>
     <string name="the_usb_drive_was_unplugged">USB 드라이브가 분리됐어요</string>
     <string name="the_usb_drive_stopped_responding">USB 드라이브가 응답하지 않아요</string>
-    <string name="the_usb_device_content_does_not_match_the_image">USB 기기의 내용이 이미지와 일치하지 않아요</string>
     <string name="service_timeout_message">쓰기 과정이 멈춘 것 같아요. 다시 시도하세요.</string>
     <string name="worker_null_device_error">쓰기를 시작했지만 도중에 일부 정보가 사라졌어요. 다시 시도하세요.</string>
 </resources>

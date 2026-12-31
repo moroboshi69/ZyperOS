@@ -5,6 +5,7 @@
 
 #include "game_menu.h"
 #include "i18n.h"
+#include "keyhints.h"
 
 int gi_rows(menu_row *out, const game_info *gi, bool net)
 {
@@ -42,11 +43,20 @@ int gi_rows(menu_row *out, const game_info *gi, bool net)
 		out[n++] = (menu_row){ T(S_GAMEMENU_YEAR),  gi->year,  false };
 	if (gi->scraped && gi->genre[0])
 		out[n++] = (menu_row){ T(S_GAMEMENU_GENRE), gi->genre, false };
+	/* One of the free games a new card came with says who made it */
+	if (gi->free_by[0])
+		out[n++] = (menu_row){ T(S_STARTER_BY), gi->free_by, false };
+	if (gi->free_license[0])
+		out[n++] = (menu_row){ T(S_STARTER_LICENSE), gi->free_license, gi->free_notice };
 	/* The core, where the shelf offers more than one (1.0.7): the game's
 	 * own, or the shelf's said as the shelf's, stepped here since
 	 * 2026-11-27 (Left, Right or A: the shelf's, then each core) */
 	if (gi->core[0])
 		out[n++] = (menu_row){ T(S_SYSMENU_CORE), gi->core, gi->core_live };
+	/* A port's Graphics, in that row's place (src/portgfx.h) */
+	else if (gi->port)
+		out[n++] = (menu_row){ T(S_GAMEMENU_GRAPHICS),
+		                       gi->graphics ? gi->graphics : T(S_CONTROLS_DEFAULT), gi->graphics != NULL };
 	/* The file, brackets and all, the last fact (DESIGN.md 11.69): the
 	 * shelf's title stops at the first bracket, and the brackets are how
 	 * one copy is told from another - "(USA)" from "(Europe)", "(Rev 1)",
@@ -69,9 +79,10 @@ int gi_rows(menu_row *out, const game_info *gi, bool net)
 	out[n++] = (menu_row){ T(S_SYSMENU_CHEEVOS), gi->cheevos,
 	                       gi->has_cheevos || gi->cheevos_unchecked };
 	/* Favorite is back here, on 2026-11-08: Y on the shelf now starts a game
-	 * fresh, so marking one moved to this page, Y on it or A on the row */
+	 * fresh, so marking one moved to this page: A on the row, or Y from any
+	 * row of it (gi_foot names it) */
 	if (gi->can_favorite)
-		out[n++] = (menu_row){ T(S_CONTROLS_FAVORITE), gi->favorite ? MENU_KEY_Y_ON : MENU_KEY_Y_OFF, true };
+		out[n++] = (menu_row){ T(S_CONTROLS_FAVORITE), T(gi->favorite ? S_MENU_ON_TITLE : S_MENU_OFF_TITLE), true };
 	/* Add to Collection (DESIGN.md 11.56) beside it, the other list of the
 	 * player's own: A opens the collections, a tick on each it is in, and
 	 * New Collection under them (src/collect_screen.c) */
@@ -98,11 +109,6 @@ int gi_rows(menu_row *out, const game_info *gi, bool net)
 	 * panel, so whether there is one is already answered by looking; Cover
 	 * and Video below says what is missing, and its page shows the rest.
 	 *
-	 * Favorite. Y does it from the shelf, on both screens that have a cursor,
-	 * and a second way to do the same thing is a second thing to keep working.
-	 * The row also had to rebuild the Favorites shelf under its own cursor and
-	 * decide whether the game it was describing had moved out from under it.
-	 *
 	 * Saves. The save carousel shows them when you load, which is the moment
 	 * anyone cares, and it shows the actual frames rather than a count. This
 	 * row was the only one here about your copy rather than the game, and it
@@ -127,6 +133,14 @@ int gi_rows(menu_row *out, const game_info *gi, bool net)
 		out[n++] = (menu_row){ T(S_MEDIA_ROW),
 		                       !gi->has_art ? T(S_MEDIA_VALUE_NO_COVER)
 		                       : !gi->has_snap ? T(S_MEDIA_VALUE_NO_VIDEO) : NULL, true };
+	/* Change Cover, under it: one of the game's own screenshots, as Album's
+	 * Use as Cover does with the one in sight. Absent with none. */
+	if (!gi->own_art && gi->shots > 0) {
+		static char many[64];
+
+		snprintf(many, sizeof many, TN(S_MEDIA_SHOTS, gi->shots), gi->shots);
+		out[n++] = (menu_row){ T(S_MEDIA_SHOTS_ROW), many, true };
+	}
 	/* Which card PortMaster installs ports on, where there are two */
 	if (gi->pm_cards)
 		out[n++] = (menu_row){ T(S_PORTMASTER_PORTS_ON),
@@ -141,6 +155,11 @@ int gi_rows(menu_row *out, const game_info *gi, bool net)
 	 * Delete Game, which stays last. No value: the heading is the name. */
 	if (gi->can_rename)
 		out[n++] = (menu_row){ T(S_GAMEMENU_RENAME), NULL, true };
+	/* Send to a Handheld (src/share_screen.h): this game, with its cover
+	 * and video, copied to another ZyperOS handheld; A opens Send To. Over
+	 * Delete Game, which stays last. */
+	if (gi->can_share)
+		out[n++] = (menu_row){ T(S_SHARE_SEND_TO_HANDHELD), NULL, true };
 	/* DELETE GAME LAST (DESIGN.md 11.31): the game, its saves and states, its
 	 * cover and video. Never where the screen opens, and never the end of a
 	 * stray press: A on it only asks, and the question opens on Cancel. No
@@ -148,6 +167,14 @@ int gi_rows(menu_row *out, const game_info *gi, bool net)
 	 * whole. */
 	if (gi->can_delete)
 		out[n++] = (menu_row){ T(S_GAMEMENU_DELETE), NULL, true };
+	return n;
+}
+
+int gi_foot(menu_row *out, int n, bool can_favorite)
+{
+	if (!can_favorite) return n;
+	out[n++] = MENU_RULE;
+	out[n++] = MENU_NOTE(keyhints_legend((key_hint[]){ { "Y", T(S_CONTROLS_FAVORITE) } }, 1));
 	return n;
 }
 
@@ -199,6 +226,7 @@ const char *gm_pak_option(const char *core)
 	if (!core) return NULL;
 	if (!strcmp(core, "parallel_n64")) return "parallel-n64-pak1";
 	if (!strcmp(core, "mupen64plus_next")) return "mupen64plus-pak1";
+	if (!strcmp(core, "arq_n64")) return "arq_n64_pak1";
 	return NULL;
 }
 
@@ -250,11 +278,13 @@ int gm_tab_rows(const gm_ui *u, gm_tab t, gm_row *ids)
 	int n = 0;
 
 	/* Over a program of its own (u->port), a game's tabs and places, with
-	 * only what the stopped program can do: no states, discs, Player 2,
+	 * only what the stopped program can do: states where a port has them
+	 * (u->port_states), no discs, Player 2,
 	 * cheats or achievements; Reset over your PICO-8 once it has drawn
 	 * (CTRL-R, src/portmenu.h) */
 	if (t == GT_GAME) {
 		ids[n++] = GM_CONTINUE;
+		if (u->port && u->app_net) ids[n++] = GM_WIFI;
 		if (!u->port) {
 			ids[n++] = GM_SAVE;
 			ids[n++] = GM_LOAD;
@@ -266,6 +296,11 @@ int gm_tab_rows(const gm_ui *u, gm_tab t, gm_row *ids)
 			ids[n++] = GM_COREOPTS;
 			if (u->cheats) ids[n++] = GM_CHEATS;
 			ids[n++] = GM_CHEEVOS;
+		} else if (u->port_states) {
+			/* A port on the list of those that can be saved (src/portstates.h) */
+			ids[n++] = GM_SAVE;
+			ids[n++] = GM_LOAD;
+			if (u->undo) ids[n++] = GM_UNDO;
 		}
 		if (!u->port || u->port_reset) ids[n++] = GM_RESET;
 		ids[n++] = GM_QUIT;
@@ -297,6 +332,8 @@ int gm_tab_rows(const gm_ui *u, gm_tab t, gm_row *ids)
 		 * game's speed and not its picture; over your PICO-8 where
 		 * portkeys draws it (u->port_hud) */
 		if (!u->port || u->port_hud) ids[n++] = GM_HUD;
+		/* What leaves the handheld comes after all that is on its own screen */
+		if (u->screenshare) ids[n++] = GM_SCREENSHARE;
 	} else if (t == GT_CONTROLS && !gm_ctltab(u)) {
 		/* Over a program whose buttons are its own: its read-only pages
 		 * (src/controls.c, src/portdoc.h), which a game's All Controls
@@ -316,6 +353,7 @@ const char *gm_player2_value(p2_choice c, p2_state st, p2_link l)
 		return v;
 	}
 	if (c == P2_CHOICE_SAME) return T(S_PLAYER2_SAME);
+	if (c == P2_CHOICE_USB) return T(S_PLAYER2_USB);
 	return T(S_MENU_OFF_TITLE);
 }
 
@@ -367,7 +405,7 @@ int gm_rows(const gm_ui *u, gm_tab t, menu_row *out, gm_bufs *b)
 		S_GAMEMENU_PAK, S_PLAYER2_ROW, S_GAMEMENU_DISC, S_GAMEMENU_STRENGTH,
 		S_GAMEMENU_UNDO, S_GAMEMENU_HUD, S_SYSMENU_CORE_SETTINGS,
 		S_GAMEMENU_BORDER, S_GAMEMENU_BORDER_COLOR, S_CHEATS_ROW,
-		S_SCREEN_TITLE, S_LINK_ROW,
+		S_SCREEN_TITLE, S_LINK_ROW, S_SCREENSHARE_ROW, S_REPORT_WIFI_ON,
 	};
 
 	menu_row full[GM_MAX_ROWS];
@@ -388,6 +426,8 @@ int gm_rows(const gm_ui *u, gm_tab t, menu_row *out, gm_bufs *b)
 	/* The slot's number alone: the row says what it is */
 	snprintf(b->quick, sizeof b->quick, "%d", u->quick);
 	full[GM_QUICK].value = b->quick;
+	/* On already, and joined to nothing: MENU's own row's name, and A its list */
+	if (u->app_net == GM_NET_DOWN) full[GM_WIFI].label = T(S_MENU_WIFI);
 	/* Over a program still starting, Continue goes on waiting for it */
 	if (u->port && u->waiting) full[GM_CONTINUE].label = T(S_PORTLOAD_KEEP_WAITING);
 
@@ -430,6 +470,8 @@ int gm_rows(const gm_ui *u, gm_tab t, menu_row *out, gm_bufs *b)
 	/* Quiet with no adapter in, and saying why (DESIGN.md 12) */
 	full[GM_LINK].value = u->link_quiet ? T(S_MENU_NEEDS_WIFI) : u->link_value;
 	full[GM_LINK].live = !u->link_quiet;
+	full[GM_SCREENSHARE].value = u->screenshare;
+	full[GM_SCREENSHARE].live = !u->screenshare_quiet;
 	if (u->discs > 1)
 		full[GM_DISC].value = gm_disc_value(u, b->disc, sizeof b->disc, u->disc_fits);
 	/* X quits from anywhere on the page (gm_x_row), and Quit says so */

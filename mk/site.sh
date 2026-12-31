@@ -49,10 +49,10 @@ cp -R "$ROOT/design/illustrations/zyper-side" "$OUT/pixel/zyper-side"
 # icons design/tools/site-art.sh draws, robots.txt, llms.txt, the
 # web manifest, the IndexNow key, Cloudflare's _headers, and the blog's
 # style sheet and script (site/blog/, the posts, is a folder: mk/blog.py
-# reads it; devices.json, release.json and videos.json are data
+# reads it; devices.json, features.json, release.json and videos.json are data
 # the scripts read)
 for f in "$ROOT"/site/*; do
-	case "${f##*/}" in devices.json|release.json|videos.json) continue ;; esac
+	case "${f##*/}" in devices.json|features.json|release.json|videos.json) continue ;; esac
 	if [ -f "$f" ]; then cp "$f" "$OUT/"; fi
 done
 # The Pixel 2 for pixel2.js's own default;
@@ -118,6 +118,11 @@ device_script.write_text(device_script.read_text().replace('"./models/pixel2.glb
 for filename in ('hero.js', 'player-two.js'):
     script = out / filename
     script.write_text(script.read_text().replace("import('./pixel2.js')", "import('./pixel2.js?v=" + version('pixel2.js') + "')"))
+# The demo's art, which player-two.js loads when its section comes near
+script = out / 'player-two.js'
+text = script.read_text()
+assert text.count("'player-two-art.js'") == 1, "player-two.js names its art another way"
+script.write_text(text.replace("'player-two-art.js'", "'player-two-art.js?v=" + version('player-two-art.js') + "'"))
 page = out / 'index.html'
 page.write_text(re.sub(r'(?:landing\.(?:css|js)|features\.(?:css|js)|music\.js|hero\.js|player-two\.(?:css|js)|models/pixel2-poster\.webp|img/[\w/-]+\.png)(?=")',
                        lambda match: match[0] + '?v=' + version(match[0]), page.read_text()))
@@ -168,4 +173,8 @@ for page in out.rglob('*.html'):
     if new != text:
         page.write_text(new)
 PY
+# The Player 2 page for the demo phone: the play page the handheld serves
+# (res/web/play), with site/play-demo's stand-in for the handheld. Last, so
+# that it is no page of the site's own: no header, no sitemap line.
+python3 "$ROOT/mk/site_play.py" --out "$OUT"
 echo "site: $OUT"

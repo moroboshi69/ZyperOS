@@ -98,6 +98,8 @@ def card(name='card'):
     (base / 'root/system-icons').symlink_to(ROOT / 'design/systems/system-icons', target_is_directory=True)
     for g in ('Contra.nes', 'Metroid.nes'):
         (base / 'Roms/NES' / g).write_bytes(b'x')
+    (base / 'Screenshots/NES').mkdir(parents=True)
+    Image.new('RGB', (256, 240), (60, 90, 120)).save(base / 'Screenshots/NES/Contra 2026-11-20 09.12.40.png')
     env = os.environ | {'ZYPEROS_HEADLESS': '1', 'SDL_VIDEODRIVER': 'dummy',
                         'SDL_RENDER_DRIVER': 'software', 'ZYPEROS_ROOT': str(base / 'root'),
                         'ZYPEROS_CARD': str(base), 'ZYPEROS_ROMS': str(base / 'Roms'),
@@ -127,6 +129,12 @@ SCREENS = {
     'menu': ('--screen', 'systems', '--menu', 'UI Sounds'),
     'game': ('--screen', 'games', '--gamemenu', '0'),
 }
+# A picture in Album, which has no top bar: with its own bars, whose count is
+# at the top right, and with them hidden
+ALBUM = {
+    'album': ('--album', 'viewer'),
+    'album-bare': ('--album', 'viewer-bars-off'),
+}
 
 
 class Shots:
@@ -140,7 +148,7 @@ class Shots:
         if key not in self.seen:
             name = f'{self.device}-{self.theme}-{screen}-' + re.sub(r'[^a-z0-9]+', '-', ' '.join((status,) + extra))
             path = OUT / (name + '.png')
-            r = run(self.env, '--shot', str(path), *SCREENS[screen], '--theme', self.theme,
+            r = run(self.env, '--shot', str(path), *(SCREENS | ALBUM)[screen], '--theme', self.theme,
                     '--device', self.device, '--status', status, *extra)
             if r.returncode != 0 or not path.exists():
                 check(False, f'{self.device} {self.theme} {screen} "{status}" {" ".join(extra)}: the shot failed, '
@@ -295,6 +303,57 @@ def handheld(env, device, theme):
           f'{tag}: on the cable with no time yet, Both is the mark and its bolt alone')
     if theme == 'light':
         glides(sh, tag)
+    pill(sh, tag)
+
+
+# A recording of the screen, or the screen shared (DESIGN.md 11.61). The frame,
+# which is what the video and who watches have, is pixel for pixel the one with
+# neither. The panel has the pill over it, in the bar's row and with its right
+# end the battery's, and every other pixel is the frame's.
+# The pill of a recording or a share (DESIGN.md 11.61): the frame, which is
+# the video's, is the screen with neither, pixel for pixel; and on the panel
+# the pill alone is over it, left of what the frame has at the top right, so
+# all of that is seen, and at the bar's end where it has nothing there.
+BESIDE = next(v for name, v, *_ in designdef.SPACE if name == 'rec-pill-beside')
+
+
+def first_mark(im):
+    """The first column of what stands at the top right of a still page"""
+    ground = im.getpixel((im.width // 2, 45))
+    row = im.crop((im.width // 2, 42, im.width - 60, 86))
+    b = ImageChops.difference(row, Image.new('RGB', row.size, ground)).convert('L').point(lambda v: 255 if v > 40 else 0).getbbox()
+    return b and im.width // 2 + b[0]
+
+
+def pill(sh, tag):
+    for status in (' batt=82 icon=percentage', ' batt=100 chg eta=135 icon=both', ' batt=4 icon=bars bt phones=on'):
+        home, _ = sh.take('home', BASE + status)
+        mark = home and first_mark(home)
+        if not check(mark, f'{tag},{status}: no marks on the home'):
+            continue
+        for screen in SCREENS | ALBUM:
+            for how, n, popup in (('--recording', '1200', 'rec_bar'), ('--recording', '83400', 'rec_bar_closed'),
+                                  ('--sharing', '2', 'share_bar_2')):
+                what = f'{tag} {screen}, {how} {n},{status}'
+                plain, frame, panel = (sh.take(screen, BASE + status, *ex)[0] for ex in (
+                    (), (how, n), (how, n, '--popup', popup)))
+                if None in (plain, frame, panel):
+                    continue
+                check(box_of(plain, frame) is None,
+                      f'{what}: the video is not the screen with nothing recorded: they differ at {box_of(plain, frame)}')
+                b = box_of(plain, panel)
+                if not check(b is not None, f'{what}: no pill on the panel'):
+                    continue
+                check(abs(b[1] + b[3] - 128) <= 2 and b[3] - b[1] <= 50, f'{what}: the pill is at {b}, not with its middle on y 64')
+                R = plain.width - 64
+                if screen == 'album-bare':
+                    check(abs(b[2] - R) <= 1, f'{what}: the pill is at {b}, not at the edge, x {R}')
+                elif screen == 'album':
+                    check(b[2] < R - 40, f'{what}: the pill is at {b}, over the count')
+                elif popup == 'rec_bar':
+                    check(b[0] >= 63 and b[2] <= R + 1, f'{what}: the words are cut: {b}')
+                else:
+                    check(-1 <= mark - b[2] - BESIDE <= 8, f'{what}: the pill is at {b}, not {BESIDE} left of the marks, which begin at x {mark}')
 
 
 # The corner's glide (DESIGN.md 11.12): what stands left of the battery goes

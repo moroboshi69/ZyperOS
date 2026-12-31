@@ -27,13 +27,31 @@ void hotkeys_rows_report(app *a);
 void hotkeys_ingame(app *a, const menu_style *over, void *ctx, const system_cfg *s,
                     const char *file, const char *title, bool running);
 
-/* A speed as the speed pop-up says it, in the language: "1.5x", "2x", "1x",
- * or "Max" for 0 (src/hotkeys.h's hk_ff_half, Diatom's SPEED x=max); the
- * Fast Forward Speed row says its speeds the same way */
-void speed_said(int half, char *out, size_t n);
+/* Rewind and Speed (2026-12-29), the other half of the same table, its
+ * scopes and its footer: Rewind and its length, Fast Forward's and slow
+ * motion's speeds, the sound at every speed but the game's own, the video
+ * tape's look, and L2 and R2 with no SELECT held. MENU > System's, and a
+ * game's Controls tab's, each under Hotkeys. */
+void speed_screen(app *a);
+void speed_ingame(app *a, const menu_style *over, void *ctx, const system_cfg *s,
+                  const char *file, const char *title, bool running);
+
+/* The table in force for a game as Diatom is told it (src/hotkeys.h's
+ * hk_run and hk_run_speed), for its RUN; and sent to the game that runs, as
+ * SETHOTKEYS, after a change to it or to what its buttons do */
+void hotkeys_run(const system_cfg *s, const char *file, char *keys, size_t kn, char *speed, size_t sn);
+/* What L2 and R2 do in a game with no SELECT held, by name: NULL where the
+ * button is the game's */
+void hotkeys_alone(const system_cfg *s, const char *file, const char **l2, const char **r2);
+void hotkeys_send(const system_cfg *s, const char *file);
+
+/* A speed as the speed pop-up says it, in the language, from quarters of the
+ * normal one: "1.5x", "2x", "1x", "1/2x", or "Max" for 0; the speeds' rows
+ * say theirs the same way */
+void speed_said(int quarters, char *out, size_t n);
 
 /* For the shots (src/shots.c): the list drawn once, the cursor on row
- * `sel`, in-game with `s` (NULL: MENU > System's); `capture` 0 none, 1 the
+ * `sel` (Rewind and Speed's for a row of its own, HKR_FF_SPEED and up), in-game with `s` (NULL: MENU > System's); `capture` 0 none, 1 the
  * capture screen waiting, 2 with SELECT and `key` (HK_*) down; `ask` 1 the
  * swap question for that key, 2 Reset Hotkeys' for the scope, 3 Reset
  * Game's over the game */

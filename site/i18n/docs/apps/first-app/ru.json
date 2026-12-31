@@ -1,0 +1,17 @@
+{
+ "You need": "Вам понадобится",
+ "A Mac or a Linux computer": "Mac или компьютер с Linux",
+ "A handheld": "Консоль",
+ "Install the tools": "Установка инструментов",
+ "Check it": "Проверка",
+ "Terminal, on a Mac": "Терминал на Mac",
+ "Terminal, on Debian or Ubuntu": "Терминал на Debian или Ubuntu",
+ "Terminal": "Терминал",
+ "<span>It prints</span>": "<span>Выводит</span>",
+ "The arrow keys": "Клавиши со стрелками",
+ "The d-pad": "Крестовина",
+ "<kbd>X</kbd> and <kbd>Z</kbd>": "<kbd>X</kbd> и <kbd>Z</kbd>",
+ "<kbd class=\"key round\">A</kbd> and <kbd class=\"key round\">B</kbd>": "<kbd class=\"key round\">A</kbd> и <kbd class=\"key round\">B</kbd>",
+ "<kbd>S</kbd> and <kbd>A</kbd>": "<kbd>S</kbd> и <kbd>A</kbd>",
+ "<kbd class=\"key round\">X</kbd> and <kbd class=\"key round\">Y</kbd>": "<kbd class=\"key round\">X</kbd> и <kbd class=\"key round\">Y</kbd>"
+}

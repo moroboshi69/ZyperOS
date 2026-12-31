@@ -41,10 +41,10 @@
 #     kernel's NCM queues no receive (u_ether's gether_connect starts it
 #     only for a running netdev), so nothing a computer sends reaches the
 #     handheld: no SSH, no File Transfer, no IPv6 link-local;
-#  5. Computer Connected is not asked for a handheld: usbrole says which
+#  5. Computer Connected is not said of a handheld: usbrole says which
 #     host configured the gadget (fed= in its state line, ur_fed_word, the
 #     same words the launcher reads) at each change of the UDC's state, and
-#     the launcher's look waits for it and takes "handheld" as answered
+#     the launcher's look waits for it and says nothing of "handheld"
 #     (the plugs themselves are replayed by check-usblink, the lines by
 #     check-usbpower, the words by check-usbrole);
 #  6. USB Drive offers the drive alone: usbdrive's export sets every
@@ -323,9 +323,15 @@ UB=$(sh_code "$G" | grep -n '> UDC' | head -n 1 | cut -d: -f1)
 # pixel2.c: each bring-up of usb0 on the launcher's own request, and down when it lets go
 P=src/device/pixel2.c
 pfn() { awk -v f="$1" 'index($0, f) == 1 { on = 1 } on { print } on && /^}/ { exit }' $P; }
+# plat_usb_link's one bring-up stands inside the block of the launcher's own
+# request (1) for a link found on, and nowhere else in it
+link_answered() {
+	awk '/^\tif \(op == 1 && on && gadget_idle\(\)\) \{$/ { b = 1; next } b && /^\t\}/ { b = 0 }
+	     /net_ask\(NET_UP\)/ { n++; if (!b) out++ } END { exit !(n == 1 && out == 0) }'
+}
 [ "$(grep -c 'net_ask(NET_UP)' $P)" = 4 ] &&
 	pfn 'static void after_bind(void)' | grep -q 'if (gadget_ours()) net_ask(NET_UP);' &&
-	pfn 'bool plat_usb_link(int op)' | grep -q 'if (op == 1 && on && gadget_idle() && netdev_missing()) net_ask(NET_UP);' &&
+	pfn 'bool plat_usb_link(int op)' | link_answered &&
 	pfn 'bool plat_cable_sense(link_sense *o)' | grep -q 'if (o->configured && gadget_ours() &&' &&
 	pfn 'bool plat_cable_sense(link_sense *o)' | grep -q 'if (!o->address && gadget_ours() &&' &&
 	pfn 'void plat_cable_join(bool on)' | grep -q 'back = !on && net_dropped;' &&
@@ -472,7 +478,7 @@ else
 fi
 
 # 5. Computer Connected: not for a handheld
-grep -q 'computer=%d role=%s auto=%d paused=%d fed=%s\\n",' $R/usbrole.c &&
+grep -q 'computer=%d role=%s auto=%d paused=%d fed=%s there=%s contact=%u\\n",' $R/usbrole.c &&
 	awk '/^static void fed_look\(void\)/ { f = 1 } f && /fed_word = ur_fed_word\(told, fed\.data_was, conf\);/ { w = 1 }
 	     f && /^}/ { exit } END { exit !w }' $R/usbrole.c &&
 	ok "usbrole's state line says fed= (ur_fed_word of the data port's power and the gadget's configuration)" ||
@@ -491,13 +497,13 @@ LWORDS=$(sed -n 's/.*static const char \*const words\[\] = { \(.*\) };.*/\1/p' s
 [ -n "$WORDS" ] && [ "$WORDS" = "$LWORDS" ] &&
 	ok "usbrole's fed= words are the launcher's ($WORDS)" ||
 	bad "usbrole's fed= words '$WORDS' are not the launcher's '$LWORDS'"
-grep -q 'g_want = !g_asked && fed_lets_ask();' src/usblink.c &&
-	awk '/^static bool fed_lets_ask\(void\)/ { f = 1 } f && /p\.fed == USBPOWER_FED_HANDHELD/ { h = 1 } h && /g_asked = true;/ { a = 1 }
+grep -q 'g_want = !g_said && fed_lets_say();' src/usblink.c &&
+	awk '/^static bool fed_lets_say\(void\)/ { f = 1 } f && /p\.fed == USBPOWER_FED_HANDHELD/ { h = 1 } h && /g_said = true;/ { a = 1 }
 	     f && /^}/ { exit } END { exit !a }' src/usblink.c &&
 	grep -q 'bool plat_usb_power(usb_power \*out) { return usbpower_read(USBROLE_RUN, out); }' src/device/usbhost.c &&
 	grep -q '^#include "usbhost.c"$' src/device/pixel2.c &&
-	ok "the launcher asks only once usbrole says, and takes a handheld's configuration as answered (the Pixel 2 reads usbrole's state)" ||
-	bad "src/usblink.c does not wait for fed= before Computer Connected, or does not take \"handheld\" as answered"
+	ok "the launcher tells of a computer only once usbrole says, and never of a handheld (the Pixel 2 reads usbrole's state)" ||
+	bad "src/usblink.c does not wait for fed= before Computer Connected, or does not take \"handheld\" as no computer"
 
 # 6. USB Drive: the drive is the gadget's one configuration
 D=plastron/buildroot/package/usbdrive

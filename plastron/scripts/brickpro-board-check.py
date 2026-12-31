@@ -16,6 +16,8 @@ sunxi.fex) has otherwise, written out here by hand, apart from the tree:
     TrimUI's input daemon;
   - led_grb on the LED controller (kernel patch 0064, ours, not TrimUI's
     tree): its rear LEDs 18-21, which TrimUI's kernel sends green first;
+  - the back USB-C port's host (ehci1, ohci1), off here, and with no 5 V
+    named, where TrimUI's tree has it on (check-a133host holds it off);
   - nothing else: every other property of the two compiled trees is the same.
 
 The panel: kernel patch 0053 adds the gh7003, the Brick Pro's panel, as
@@ -79,6 +81,22 @@ JD9168 = ''.join([
 # and its value as dtc -s prints it (TrimUI's tree, firmware 1.1.1)
 WANT = {
     '//aliases:twi3': '"/soc@03000000/twi@0x05002c00", "/soc@03000000/twi@0x05002c00"',
+    # The back USB-C port, a host and nothing else: TrimUI's nodes, but off and
+    # with no drvvbus-supply (theirs is on, usb1-vbus on PL8)
+    '//soc@03000000/ehci1-controller@0x05200000:clocks': '<0x74 0x73>',
+    '//soc@03000000/ehci1-controller@0x05200000:compatible': '"allwinner,sunxi-ehci1"',
+    '//soc@03000000/ehci1-controller@0x05200000:hci_ctrl_no': '<0x01>',
+    '//soc@03000000/ehci1-controller@0x05200000:interrupts': '<0x00 0x21 0x04>',
+    '//soc@03000000/ehci1-controller@0x05200000:reg': '<0x00 0x5200000 0x00 0xfff 0x00 0x00 0x00 0x100 0x00 0x5100000 0x00 0x1000 '
+        '0x00 0x7010250 0x00 0x10>',
+    '//soc@03000000/ehci1-controller@0x05200000:status': '"disabled"',
+    '//soc@03000000/ohci1-controller@0x05200400:clocks': '<0x74 0x77 0x79 0x7a 0x0a 0x18>',
+    '//soc@03000000/ohci1-controller@0x05200400:compatible': '"allwinner,sunxi-ohci1"',
+    '//soc@03000000/ohci1-controller@0x05200400:hci_ctrl_no': '<0x01>',
+    '//soc@03000000/ohci1-controller@0x05200400:interrupts': '<0x00 0x22 0x04>',
+    '//soc@03000000/ohci1-controller@0x05200400:reg': '<0x00 0x5200000 0x00 0xfff 0x00 0x00 0x00 0x100 0x00 0x5100000 0x00 0x1000 '
+        '0x00 0x7010250 0x00 0x10>',
+    '//soc@03000000/ohci1-controller@0x05200400:status': '"disabled"',
     '//soc@03000000/lcd0@01c0c000:lcd_bl_en': '<0x45 0x07 0x0b 0x01 0x01 0x00 0x03 0x01>',
     '//soc@03000000/lcd0@01c0c000:lcd_dclk_freq': '<0x39>',
     '//soc@03000000/lcd0@01c0c000:lcd_hbp': '<0x28>',

@@ -1,0 +1,22 @@
+# A file that is not what it should be: a sheet of paper with its lines of
+# text, a corner folded, torn across in a zigzag, the lower half a step to
+# the right.
+WWWWWWWWWWg....
+WWWWWWWWWWWg...
+WWggggggWWWWg..
+WWWWWWWWWWWWWW.
+WWgggggggggWWW.
+WWWWWWWWWWWWWW.
+WWggggggWWWWWW.
+WWWWWWWWWWWWWW.
+WW..WWWW..WWWW.
+W....WW....WW..
+...............
+..WW....WW....W
+.WWWW..WWWW..WW
+.WWWWWWWWWWWWWW
+.WWggggggggWWWW
+.WWWWWWWWWWWWWW
+.WWggggggWWWWWW
+.WWWWWWWWWWWWWW
+.wwwwwwwwwwwwww

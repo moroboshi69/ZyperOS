@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* See topbar.h. */
 #include "topbar.h"
+#include "toast.h"
 
 #include <math.h>
 #include <stdint.h>
@@ -26,7 +27,7 @@ static bool marks_same(const status_marks *a, const status_marks *b)
 	       a->sync == b->sync && a->sync_pct == b->sync_pct &&
 	       a->usb == b->usb && a->update == b->update &&
 	       a->update_pct == b->update_pct && a->muted == b->muted &&
-	       a->tether == b->tether && a->card2 == b->card2 &&
+	       a->tether == b->tether && a->mesh == b->mesh && a->card2 == b->card2 &&
 	       a->card2_step == b->card2_step;
 }
 
@@ -38,16 +39,10 @@ static bool marks_same(const status_marks *a, const status_marks *b)
  * before the battery are blitted `dx_marks` units right of there and the
  * battery and its room `dx_cell`, cut in the middle of the gap between them,
  * so a glide paints nothing. */
-static void marks_blit(SDL_Renderer *r, const status_marks *m, int theme, int dx_marks, int dx_cell)
+static void marks_blit(SDL_Renderer *r, const status_marks *m, int theme, int right, int dx_marks, int dx_cell,
+                       float k)
 {
-	/* 378 for every mark at once (a plug waiting, System Update, File
-	 * Transfer, the rune, headphones, the fan, the mute switch down and the
-	 * battery, seven gaps), 53 for the phone's link and 40 for the second
-	 * card with their gaps, the battery's cell grown for its digits (up to
-	 * 30 more, where "100" takes 4) and the bolt's room beside it, and the
-	 * room of the time left and the gap between them */
-	static uint32_t      px[(STATUS_PAD * 2 + 378 + 53 + 40 + 30 + STATUS_BESIDE + STATUS_PCT_GAP +
-	                         STATUS_PCT_MAX) * (STATUS_PAD * 2 + STATUS_ROW)];
+	static uint32_t      px[(STATUS_PAD * 2 + STATUS_MARKS_MAX) * (STATUS_PAD * 2 + STATUS_ROW)];
 	static SDL_Texture  *tex;
 	static SDL_Renderer *tex_for;
 	static status_marks  painted;
@@ -78,7 +73,8 @@ static void marks_blit(SDL_Renderer *r, const status_marks *m, int theme, int dx
 		painted_theme = theme;
 		painted_gen = look_gen();
 	}
-	x = TOPBAR_RIGHT - mw - STATUS_PAD;
+	SDL_SetTextureAlphaMod(tex, (Uint8)lroundf(255.0f * k));
+	x = right - mw - STATUS_PAD;
 	/* The marks before the battery: the row without it */
 	others.batt = -1;
 	ow = status_marks_width(&others);
@@ -214,18 +210,20 @@ static bool cell_digits(int pct, status_digits *d)
  * left's room and its gap. One corner for the launcher, as the marks'
  * texture is: a screen that draws it next goes on from where the last one
  * left it. */
-static struct {
+typedef struct {
 	bool  primed;
 	tween beside, batt, room;
 	bool  held;    /* the plug rather than the bolt, the last one shown */
-} glide;
+} corner_glide;
+static corner_glide glide;
 
 void topbar_draw(SDL_Renderer *r, topbar *t, topbar_drawn *out)
 {
 	const ds_theme *th = theme_at(t->theme);
 	TTF_Font *fb = page_font(PAGE_TOPBAR);
 	int bw_to = 0, cw_to = 0, room_to = 0, dx_cell, dx_marks, mw;
-	float bw, cw, room;
+	const int end = TOPBAR_RIGHT;
+	float bw, cw, room, k;
 	bool moving;
 
 	memset(out, 0, sizeof *out);
@@ -248,6 +246,12 @@ void topbar_draw(SDL_Renderer *r, topbar *t, topbar_drawn *out)
 		cw_to = out->batt_w - bw_to;
 		room_to = t->marks.pct_w > 0 ? t->marks.pct_w + STATUS_PCT_GAP : 0;
 	}
+	/* A drawing apart from the launcher's corner (Quick Settings' top
+	 * line, into its own picture, with other marks) rests where it is and
+	 * leaves the corner's widths as they are: the home's next frame goes
+	 * on from its own, and does not glide back from this one's. */
+	const corner_glide corner = glide;
+
 	if (bw_to) glide.held = t->marks.held;
 	if (t->still || !glide.primed) {
 		tween_snap(&glide.beside, (float)bw_to);
@@ -270,16 +274,20 @@ void topbar_draw(SDL_Renderer *r, topbar *t, topbar_drawn *out)
 	 * they rest, in whole units */
 	dx_cell = (int)lroundf((float)(bw_to + cw_to) - (bw + cw));
 	dx_marks = (int)lroundf((float)(bw_to + cw_to + room_to) - (bw + cw + room));
-	marks_blit(r, &t->marks, t->theme, dx_marks, dx_cell);
+	mw = status_marks_width(&t->marks) - dx_marks;
+	k = toast_aside(end - mw, end, t->toast_x0, t->toast_x1, t->toast_k);
+	marks_blit(r, &t->marks, t->theme, end, dx_marks, dx_cell, k);
 	/* The bolt fades in and out with its room */
-	if (bw > 0.5f) beside_blit(r, TOPBAR_RIGHT - (int)lroundf(bw), glide.held, t->theme,
-	                           (Uint8)lroundf(255.0f * (bw < STATUS_BESIDE ? bw / STATUS_BESIDE : 1.0f)));
+	if (bw > 0.5f) beside_blit(r, end - (int)lroundf(bw), glide.held, t->theme,
+	                           (Uint8)lroundf(255.0f * k * (bw < STATUS_BESIDE ? bw / STATUS_BESIDE : 1.0f)));
 	if (t->marks.pct_w > 0) {
 		/* The caller's colour, or warning when the battery is low */
 		SDL_Color c = status_batt_level(t->marks.batt, t->marks.charging)
 		            ? ui_col(th->warning, 255) : t->soft;
-		int right = TOPBAR_RIGHT - out->batt_w - STATUS_PCT_GAP + dx_cell;
+		int right = end - out->batt_w - STATUS_PCT_GAP + dx_cell;
 		int open = (int)lroundf(room) - STATUS_PCT_GAP;
+
+		c = ui_fade(c, k);
 
 		if (moving && open < t->marks.pct_w) {
 			/* Its room opening: the words only as far as it has, so
@@ -300,14 +308,19 @@ void topbar_draw(SDL_Renderer *r, topbar *t, topbar_drawn *out)
 		}
 	}
 	/* Where it stands now: the marks' left edge glides with them */
-	mw = status_marks_width(&t->marks) - dx_marks;
 	out->marks_w = mw;
-	out->marks = (SDL_Rect){ TOPBAR_RIGHT - mw, TOPBAR_TOP, mw, STATUS_ROW };
+	/* and what stands at its end with them, for topbar_half */
+	out->marks = (SDL_Rect){ end - mw, TOPBAR_TOP, mw + TOPBAR_RIGHT - end, STATUS_ROW };
 	if (t->clock && t->clock[0]) {
-		int w = topbar_clock(r, t->clock, t->theme, 1.0f);
+		TTF_Font *fc = page_font(PAGE_TOPBAR_CLOCK);
+		int w = fc ? ui_text_tabular_width(fc, t->clock) : 0;
+
+		w = topbar_clock(r, t->clock, t->theme, toast_aside(TOPBAR_CLOCK_X, TOPBAR_CLOCK_X + w, t->toast_x0,
+		                                                    t->toast_x1, t->toast_k));
 
 		out->clock = (SDL_Rect){ TOPBAR_CLOCK_X, TOPBAR_TOP, w, STATUS_ROW };
 	}
+	if (t->apart) glide = corner;
 }
 
 int topbar_clock(SDL_Renderer *r, const char *clock, int theme, float k)
@@ -318,6 +331,15 @@ int topbar_clock(SDL_Renderer *r, const char *clock, int theme, float k)
 	/* Digits in cells, so 9:59 to 10:00 moves nothing but the hour */
 	return ui_text_tabular(r, fc, clock, TOPBAR_CLOCK_X, ui_cap_y(fc, TOPBAR_MID), -1,
 	                       ui_fade(ui_col(theme_at(theme)->text, 255), k));
+}
+
+void topbar_room(const topbar_drawn *d, int *x0, int *x1)
+{
+	const int gap = DS_GRID * 3;
+
+	*x0 = d->clock.w ? d->clock.x + d->clock.w + gap : TOPBAR_CLOCK_X;
+	*x1 = d->marks.w ? d->marks.x - gap : TOPBAR_RIGHT;
+	if (*x1 < *x0) *x1 = *x0;
 }
 
 int topbar_half(const topbar_drawn *d)

@@ -12,7 +12,8 @@
 #    a shell: / an overlay whose room is the tmpfs's (256 MB), a file written
 #    in / there and gone after, every other mount there with its type and
 #    options, /tmp the same folder, the working folder and the process kept
-#    (an exec, so launch.sh's PORT_PID and group stay the port's). Elsewhere,
+#    (an exec, so launch.sh's PORT_PID and group stay the port's), and a file
+#    in the folder of an iPhone's pairing not there. Elsewhere,
 #    or without the right to mount, it says it skipped.
 set -u
 cd "$(dirname "$0")/.."
@@ -45,6 +46,12 @@ grep -q '^PORT_ROOT=/usr/lib/zyperos/portroot$' $L &&
 	ok "launch.sh starts a port through it where the image has it" ||
 	bad "launch.sh's run_port does not start a port through /usr/lib/zyperos/portroot"
 
+grep -q '^#define PORTROOT_HIDDEN "/run/iphone"$' src/portroot.h &&
+	grep -q '^#define IPHONE_DIR  *PORTROOT_HIDDEN$' src/device/usbhost.c &&
+	grep -q 'hide(NEW PORTROOT_HIDDEN, PORTROOT_HIDDEN)' tools/portroot.c &&
+	ok "the folder a port finds empty is the one an iPhone's pairing goes to" ||
+	bad "an iPhone's pairing (src/device/usbhost.c) is not in the folder portroot hides"
+
 # 3.
 echo "portroot around a shell"
 ${CC:-cc} -std=gnu11 -Wall -Wextra -Werror -O1 -g -Isrc -o build-native/portroot \
@@ -73,11 +80,19 @@ else
 		$AS chmod 777 "$T"
 		$AS mkdir "$T/port folder"
 		mark=/portroot-check.$$
+		# An iPhone's pairing, made up, where this computer has no such folder
+		# and /run is a mount of its own
+		pairing=
+		if mounted /run && [ ! -e /run/iphone ]; then
+			$AS mkdir -m 0700 /run/iphone && $AS sh -c 'echo key > /run/iphone/check' && pairing=1
+		fi
 		# Outside first, as the port would be started: mounts but /, each
 		# "point type options"
 		# shellcheck disable=SC2016 # the shells' own $$, $1 and $5
 		inner='echo $$ > "$1/pid.in"; pwd > "$1/pwd"; stat -f -c "%T %b %S %a" / > "$1/statfs"
 			echo kept > '"$mark"' && cat '"$mark"' > "$1/wrote"
+			ls -A /run/iphone > "$1/iphone" 2>&1
+			echo no > /run/iphone/new 2> /dev/null && echo written >> "$1/iphone"
 			echo seen > /tmp/'"${T##*/}"'.tmp
 			awk '"'"'{ for (i = 7; $i != "-"; i++); print $5, $(i + 1), $6 }'"'"' /proc/self/mountinfo | sort > "$1/in"'
 		# shellcheck disable=SC2016
@@ -108,6 +123,18 @@ else
 			bad "a file written in /tmp in there is not in /tmp here"
 		fi
 		$AS rm -f "/tmp/${T##*/}.tmp"
+		if [ -z "$pairing" ]; then
+			echo "  skipped: no /run of its own here to put an iPhone's pairing in"
+		else
+			[ -f "$T/iphone" ] && [ ! -s "$T/iphone" ] &&
+				ok "an iPhone's pairing is not there: its folder is empty and takes no file" ||
+				bad "an iPhone's pairing in there: $(cat "$T/iphone" 2> /dev/null)"
+			[ "$($AS cat /run/iphone/check 2> /dev/null)" = key ] &&
+				ok "and it is still the system's own out here" ||
+				bad "the pairing is gone out here too"
+			$AS rm -f /run/iphone/check
+			$AS rmdir /run/iphone
+		fi
 		[ "$(cat "$T/pwd" 2> /dev/null)" = "$T/port folder" ] && ok "the working folder is kept" ||
 			bad "the working folder in there is '$(cat "$T/pwd" 2> /dev/null)', not '$T/port folder'"
 		[ -s "$T/pid.in" ] && [ "$(cat "$T/pid.in")" = "$(cat "$T/pid.out" 2> /dev/null)" ] &&
@@ -123,6 +150,34 @@ else
 			printf '%s\n' "$missing" | sed 's/^/       /'
 		fi
 		grep -q '^/ overlay ' "$T/in" && ok "and / is the overlay alone" || bad "/ in there is not the overlay"
+		# The port's pad: two stand-in nodes, the joypad's and portkeys's
+		# copy (numbers no handheld uses, so no real device is touched);
+		# in there the copy's is at the joypad's place and the copy's own
+		# is /dev/null; out here both are as they were
+		$AS mkdir -p /dev/input
+		R=/dev/input/event90 C=/dev/input/event91
+		if $AS mknod $R c 13 250 2> /dev/null && $AS mknod $C c 13 251 2> /dev/null; then
+			null=$(stat -c %t:%T /dev/null)
+			# shellcheck disable=SC2016
+			$AS env ZYPEROS_PORT_PAD="$R=$C" sh -c 'cd "$1" && exec "$2" sh -c "stat -c %t:%T $3 $4 > \"\$0/pad\"; echo \"\${ZYPEROS_PORT_PAD-unset}\" > \"\$0/padenv\"" "$1"' \
+				check "$T" "$PWD/build-native/portroot" $R $C > "$T/pad.log" 2>&1
+			set -- $(cat "$T/pad" 2> /dev/null)
+			[ "${1:-}" = d:fb ] && ok "the port reads the copy at the joypad's node" ||
+				bad "the joypad's node in there is ${1:-none}, not the copy's (d:fb): $(cat "$T/pad.log")"
+			[ "${2:-}" = "$null" ] && ok "and the copy's own node is /dev/null there: one pad, not two" ||
+				bad "the copy's own node in there is ${2:-none}, not /dev/null's $null"
+			[ "$(stat -c %t:%T $R)" = d:fa ] && [ "$(stat -c %t:%T $C)" = d:fb ] &&
+				ok "out here the two nodes are as they were" ||
+				bad "the nodes changed out here: $(stat -c %t:%T $R $C | tr '\n' ' ')"
+			[ "$(cat "$T/padenv" 2> /dev/null)" = unset ] && ok "the port is not given the variable" ||
+				bad "the port has ZYPEROS_PORT_PAD: $(cat "$T/padenv" 2> /dev/null)"
+			$AS env ZYPEROS_PORT_PAD="$R=/dev/null" "$PWD/build-native/portroot" true > "$T/padbad.log" 2>&1 &&
+				bad "a pair that is not two nodes of /dev/input started the port" ||
+				ok "a pair that is not two nodes of /dev/input does not start the port"
+		else
+			echo "  skipped: no nodes can be made in /dev/input here"
+		fi
+		$AS rm -f $R $C
 		$AS rm -rf "$T"
 	fi
 fi

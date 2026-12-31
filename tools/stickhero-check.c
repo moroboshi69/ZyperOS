@@ -60,7 +60,7 @@
  *     his six colors; a jump lifts all of him clear and still within it;
  *     lying he is low and long, and crawling too, at every beat, his legs
  *     moving; his tongue shows only as he pants. Asleep he is curled up,
- *     low, his eyes a dash; in his bow his rump is up and his head down; in
+ *     low, his eye shut; in his bow his rump is up and his head down; in
  *     his hind stretch his paws are on the ground; his cape is in its own
  *     two colors; flying he is whole within the grid. Each pose whole, at
  *     every step through his secret.
@@ -823,7 +823,7 @@ static void drawing(void)
 		CHECK(moved >= 10, "crawling: his legs moved in %d of 40 frames", moved);
 	}
 	/* His secret, each pose whole at every step: asleep, curled up and low,
-	 * his eyes a dash; waking, his bow (rump up, head down) and his hind
+	 * his eye shut; waking, his bow (rump up, head down) and his hind
 	 * stretch, his paws on the ground; his cape in its two colors; flying */
 	sh_begin(&h);
 	{

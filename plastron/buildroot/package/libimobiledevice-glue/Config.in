@@ -1,0 +1,9 @@
+config BR2_PACKAGE_LIBIMOBILEDEVICE_GLUE
+	bool "libimobiledevice-glue"
+	depends on BR2_TOOLCHAIN_HAS_THREADS
+	select BR2_PACKAGE_LIBPLIST
+	help
+	  What usbmuxd and libimobiledevice share: sockets, threads and
+	  their lists. Only for package/usbmuxd.
+
+	  https://github.com/libimobiledevice/libimobiledevice-glue

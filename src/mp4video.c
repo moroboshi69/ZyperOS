@@ -1,6 +1,9 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* See mp4video.h. */
 #include "mp4video.h"
+#ifdef ZYPEROS_DESK
+#include <SDL_image.h>
+#endif
 
 #include <fcntl.h>
 #include <stdio.h>
@@ -88,6 +91,7 @@ bool mp4v_update(SDL_Renderer *r)
 	                     y + (size_t)st * h + (size_t)cst * mpf_chroma(h), (int)cst);
 	g_file = sl->file;
 	g_color = sl->color;
+	SDL_SetTextureUserData(g_tex, (void *)(uintptr_t)(g_head->turn & 3));
 	if (!mpf_still_good(g_head, s, seq)) return true;
 	g_seen = sl->serial;
 	return true;
@@ -106,15 +110,52 @@ SDL_Texture *mp4v_texture(SDL_Rect *src)
 	return g_tex;
 }
 
+/* On its side, as it is in the texture (plat_copy_turned) */
+static bool lies(void)
+{
+	return g_tex && ((uintptr_t)SDL_GetTextureUserData(g_tex) & 1);
+}
+
+/* The picture's shape as it is seen, its pixels' own shape counted */
+static double shape(void)
+{
+	double aspect = (double)g_tw / g_th;
+
+	if (g_head && g_head->sar_num > 0 && g_head->sar_den > 0)
+		aspect *= (double)g_head->sar_num / g_head->sar_den;
+	return lies() ? 1 / aspect : aspect;
+}
+
+void mp4v_cut(const SDL_Rect *box, SDL_Rect *src)
+{
+	double aspect, k;
+
+	if (!g_tex || g_th <= 0 || box->h <= 0) return;
+	aspect = shape();
+	k = (double)box->w / box->h;
+	/* Cut as it lies in the texture */
+	if (lies()) { aspect = 1 / aspect; k = 1 / k; }
+	/* Even at both ends: the colors are kept for every two pixels */
+	if (aspect > k) {
+		int cut = (int)(src->w * (1 - k / aspect) / 4 + 0.5) * 2;
+
+		src->x += cut;
+		src->w -= 2 * cut;
+	} else {
+		int cut = (int)(src->h * (1 - aspect / k) / 4 + 0.5) * 2;
+
+		src->y += cut;
+		src->h -= 2 * cut;
+	}
+}
+
 SDL_Rect mp4v_fit(SDL_Rect box)
 {
 	double aspect, k;
 	SDL_Rect out = box;
 
 	if (!g_tex || g_th <= 0) return box;
-	aspect = (double)g_tw / g_th;
-	if (g_head && g_head->sar_num > 0 && g_head->sar_den > 0)
-		aspect *= (double)g_head->sar_num / g_head->sar_den;
+	aspect = shape();
 	k = (double)box.w / box.h;
 	if (aspect >= k) {
 		out.w = box.w;
@@ -173,6 +214,22 @@ static void mp4v_release(void)
 
 void mp4v_test_picture(SDL_Renderer *r, int w, int h)
 {
+#ifdef ZYPEROS_DESK
+	/* Documentation can supply a still. Decoder and display checks keep
+	 * the YUV pattern, including their requested dimensions. */
+	const char *still = SDL_getenv("ZYPEROS_SHOT_VIDEO");
+	if (still && *still) {
+		mp4v_release();
+		g_tex = IMG_LoadTexture(r, still);
+		if (g_tex && SDL_QueryTexture(g_tex, NULL, NULL, &g_tw, &g_th) == 0) {
+			g_xw = g_tw;
+			g_xh = g_th;
+			g_test = true;
+			return;
+		}
+		fprintf(stderr, "mp4: cannot load shot picture %s: %s\n", still, SDL_GetError());
+	}
+#endif
 	/* The bars in YUV (BT.601 studio range): white, yellow, cyan, green,
 	 * magenta, red, blue, and black. */
 	static const uint8_t BARS[8][3] = {

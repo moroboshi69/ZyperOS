@@ -185,7 +185,9 @@ def main():
            "%s: a system's menu has no Zyper" % theme)
         ck(count(failed, TONGUE) == 0 and count(failed, EAR) > 40,
            "%s: a failure has his tongue in (%d of its pixels)" % (theme, count(failed, TONGUE)))
-        ck(count(shut, INK) <= count(open_, INK) - 20,
+        # A shut eye is an arch: one cell of ink fewer than the open eye, each
+        # side, and a cell of MENU's Zyper is 3 px wide and high at this size
+        ck(shut != open_ and count(shut, INK) <= count(open_, INK) - 2 * 9,
            "%s: a blink shuts his eyes (%d ink pixels against %d)"
            % (theme, count(shut, INK), count(open_, INK)))
         surface = px(top, *MENU_SURFACE)

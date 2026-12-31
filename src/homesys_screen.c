@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* MENU > Display > Home Systems (src/homesys.h, DESIGN.md 11.48): a switch
- * for Favorites, Recents, Collections and Screenshots (each once the card
+ * for Favorites, Recents, Collections and Album (each once the card
  * has one) and every system the card has games for, Left,
  * Right or A turning one over, as Side Lights' are. The home is built again
  * once, as the page closes on a change, from the saved library
@@ -59,6 +59,7 @@ static menu_result hs_key(app *a, void *ctx, in_button key, int sel)
 	homesys_set(ids[sel], !homesys_shown(ids[sel]));
 	homesys_word(word, sizeof word);
 	db_set_str(db_dev(), HOMESYS_KEY, word);
+	db_set_str(db_dev(), HOMESYS_ALL_KEY, homesys_all_word());
 	fprintf(stderr, "home: %s %s (off: %s)\n", ids[sel], homesys_shown(ids[sel]) ? "on" : "off",
 	        word[0] ? word : "none");
 	pg->changed = true;
@@ -115,15 +116,17 @@ void homesys_load(void)
 
 	db_get_str(db_dev(), HOMESYS_KEY, word, sizeof word, "");
 	homesys_parse(word);
+	db_get_str(db_dev(), HOMESYS_ALL_KEY, word, sizeof word, "");
+	homesys_all_parse(word);
 }
 
 const char *homesys_value(char *out, size_t n)
 {
 	const shelf_have *have;
 	/* Collections is one of them once the card has a collection, and
-	 * Screenshots once it has a shot */
+	 * Album once it has a picture */
 	bool shots = shelf_shots_have();
-	int groups = HS_GROUPS - (coll_count() > 0 ? 0 : 1) - (shots ? 0 : 1);
+	int groups = HS_COUNTED - (coll_count() > 0 ? 0 : 1) - (shots ? 0 : 1);
 	int total = shelf_have_list(&have) + groups, on = groups, i;
 
 	on -= !homesys_shown(HOMESYS_FAV) + !homesys_shown(HOMESYS_RECENT) +

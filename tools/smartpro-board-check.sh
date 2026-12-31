@@ -21,7 +21,8 @@ trap 'rm -rf "$T"' EXIT
 lines() { grep -v '^[[:space:]]*#' "$1" | grep -v '^[[:space:]]*$'; }
 
 # 1. Buildroot: the Brick's, with its own device, name, post-script argument,
-# boot pictures (its panel's 1280x720) and overlay after the Brick's
+# boot pictures (its panel's 1280x720) and overlay after the Brick's, and no
+# usbmuxd: its kernel has no driver for a phone's network
 lines $B/configs/brick_defconfig |
 	sed -e 's/^BR2_TARGET_GENERIC_HOSTNAME="brick"$/BR2_TARGET_GENERIC_HOSTNAME="smartpro"/' \
 	    -e 's/^BR2_TARGET_GENERIC_ISSUE="brick"$/BR2_TARGET_GENERIC_ISSUE="smartpro"/' \
@@ -31,10 +32,11 @@ lines $B/configs/brick_defconfig |
 	    -e 's/^BR2_PACKAGE_SPLASH_SLOW="brick"$/BR2_PACKAGE_SPLASH_PICTURES="smartpro"\nBR2_PACKAGE_SPLASH_SLOW="smartpro"/' \
 	    -e 's#^\(BR2_ROOTFS_POST_BUILD_SCRIPT=.*/board/brick/post-build.sh"\)$#\1\nBR2_ROOTFS_POST_SCRIPT_ARGS="smartpro"#' \
 	    -e 's#^\(BR2_ROOTFS_OVERLAY=".*/board/brick/rootfs-overlay\)"$#\1 $(BR2_EXTERNAL_PX2_PATH)/board/smartpro/rootfs-overlay"#' \
+	    -e '/^BR2_PACKAGE_USBMUXD=y$/d' \
 	> "$T/want"
 lines $B/configs/smartpro_defconfig > "$T/have"
 if cmp -s "$T/want" "$T/have"; then
-	ok "smartpro_defconfig is brick_defconfig with its own device, name, post-script argument, boot pictures and overlay"
+	ok "smartpro_defconfig is brick_defconfig with its own device, name, post-script argument, boot pictures and overlay, and no usbmuxd"
 else
 	bad "smartpro_defconfig is not brick_defconfig with its own lines:"; diff "$T/want" "$T/have" | sed 's/^/       /'
 fi

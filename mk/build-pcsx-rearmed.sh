@@ -11,28 +11,53 @@
 # card's hash and FLAG in the state: a card that is the same when the state
 # is loaded gets its FLAG back, and a changed one is still marked new.
 #
-# The patches are the only difference from the core ZyperOS shipped. The
-# buildbot's compiler (mk/pcsx-rearmed.Dockerfile: Ubuntu 22.04's gcc-12
-# 12.3.0, as the core's .comment says), its Makefile.libretro platform=unix
-# (ari64, gpu=neon), its git describe (r26l-137-g7b0e8f8, which the state
-# header and the start line carry; a tarball has no git, so a stand-in answers
-# for it) and its build date (frontend/main.c prints __DATE__, so
-# SOURCE_DATE_EPOCH is the date that core prints): with those, the tree
-# WITHOUT the patches builds the buildbot's file byte for byte, and this
-# script stops if it does not. Then the patched tree, which
-# mk/pcsx-memcard-check.sh checks against the unpatched one before it is
-# installed, held to its sha256 like every core ZyperOS builds.
+# From 1.0.6 to 1.1.2 the pin was 7b0e8f8. It is e18c574 (2026-12-14) now,
+# for upstream's arm64 assembly of the neon GPU (150f3cb "gpu_neon: arm64 asm
+# conversion", 53986bc): on aarch64 the GPU drew through psx_gpu_simd.c's C
+# before it. The state format is the same (libpcsxcore/misc.c and every
+# freeze function are unchanged, SaveVersion 0x8b410006), and the core says
+# a new library_version, so Diatom hands it the old core's auto states only
+# by its STATE_READS row (diatom/src/save.c). mk/pcsx-memcard-check.sh loads
+# a state the 7b0e8f8 core made into each core this script builds.
+#
+# mk/patches/pcsx_rearmed-memcard-fresh.patch: upstream formats the cards once,
+# in retro_init, and Diatom keeps the core loaded between games, so a game with
+# no .srm yet started with the last game's card in slot 1. Now each game's load
+# formats them, before Diatom reads the .srm in. A reset does not load, so it
+# keeps them.
+#
+# mk/patches/pcsx_rearmed-frameskip-auto.patch: with the frameskip on "auto",
+# which ZyperOS sets for fast forward, upstream shows one picture to each write
+# of the display address, even with no frame to skip: 30 or 20 a second from a
+# game that draws all 60 (mk/pcsx-frameskip-check.sh).
+#
+# mk/patches/pcsx_rearmed-discs.patch: 128 discs in an .m3u, not 8, as many
+# names as the launcher reads of a playlist (mk/pcsx-discs-check.sh).
+#
+# The patches are the only difference from the buildbot's build of the same
+# commit. The buildbot's compiler (mk/pcsx-rearmed.Dockerfile: Ubuntu 24.04's
+# gcc-12 12.4.0, as the core's .comment says), its Makefile.libretro
+# platform=unix (ari64, gpu=neon), its git describe (r26l-178-ge18c574,
+# which the state header and the start line carry; a tarball has no git, so
+# a stand-in answers for it) and its build date (frontend/main.c prints
+# __DATE__, so SOURCE_DATE_EPOCH is the date that core prints): with those,
+# the tree WITHOUT the patches builds the buildbot's file byte for byte, and
+# this script stops if it does not. Then the patched tree, which
+# mk/pcsx-memcard-check.sh checks against the unpatched one and
+# mk/pcsx-frameskip-check.sh and mk/pcsx-discs-check.sh on their own before
+# it is installed, held to its
+# sha256 like every core ZyperOS builds.
 #
 # Usage: mk/build-pcsx-rearmed.sh [work dir]
 set -e
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 WORK=${1:-/tmp/zyperos-pcsx-rearmed}
-PIN=7b0e8f8fadfbce3d170d195b9d9eecaabfa08c8e
-TAR_SHA=4f47bd98bac6cdf62dd4f7a56069b0b0d9999aa6800e636334d1788c5cf38ccf
-BUILDBOT_SHA=07cb263f1af645ea60906dbdc8d00ba32cd735bde60cf7d8fbc210118e169808   # PIN as the buildbot built it
-SHA=1e688ef6bcc8397e71d6de71b0d63d0ad7aa24249a2c5f56bd664ea99e419c26            # PIN with mk/patches/pcsx_rearmed-*
-DESCRIBE=r26l-137-g7b0e8f8
-EPOCH=1793689647            # "build time: Nov  3 2026 07:07:27", the buildbot core's
+PIN=e18c57469424764a191275868fa292da5899cb42
+TAR_SHA=cab06e724c17d0b5122dcfa735d548f92fc5debc17a3a726ab792b8572024aff
+BUILDBOT_SHA=eff66f88f785f13f521646077f81aa603f178dd3d5ab7f12068bcebdd5359b8d   # PIN as the buildbot built it
+SHA=10eb3971586cfd5c1e0a3b2bc6663e9de7184a800b5f439efa7df83a8402ff73            # PIN with mk/patches/pcsx_rearmed-*
+DESCRIBE=r26l-178-ge18c574
+EPOCH=1797836059            # "build time: Dec 21 2026 06:54:19", the buildbot core's
 IMAGE=zyperos-pcsx-rearmed
 SO=pcsx_rearmed_libretro.so
 
@@ -80,6 +105,8 @@ echo "  same   without the patches, the buildbot's core byte for byte ($BUILDBOT
 
 build "$WORK/patched" patched
 sh "$ROOT/mk/pcsx-memcard-check.sh" "$WORK/patched/$SO" "$WORK/plain/$SO"
+sh "$ROOT/mk/pcsx-frameskip-check.sh" "$WORK/patched/$SO"
+sh "$ROOT/mk/pcsx-discs-check.sh" "$WORK/patched/$SO" "$WORK/plain/$SO"
 GOT=$(shasum -a 256 "$WORK/patched/$SO" | cut -d' ' -f1)
 if [ "$GOT" != "$SHA" ]; then
 	echo "!! pcsx_rearmed sha256 $GOT, expected $SHA" >&2

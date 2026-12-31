@@ -44,13 +44,20 @@
 
 #define P2S_PATH       "/tmp/zyperos-p2"
 #define P2S_MAGIC      0x50325348u          /* "P2SH" */
-#define P2S_VERSION    1u
+#define P2S_VERSION    2u
 #define P2S_SLOTS      3
 #define P2S_MAX_W      512
 #define P2S_MAX_H      480
 #define P2S_HEAD       4096u
 #define P2S_SLOT_BYTES ((uint32_t)P2S_MAX_W * P2S_MAX_H * 4u)   /* XRGB8888 */
-#define P2S_SIZE       (P2S_HEAD + (uint32_t)P2S_SLOTS * P2S_SLOT_BYTES)
+/* The game's sound, for a guest who asks for it: a ring of 16-bit mono
+ * samples at the core's own rate, after the frame slots. 16384 samples are
+ * a third of a second at 48000: p2d reads it every few milliseconds, and a
+ * reader that falls further behind than the ring skips to now. A power of
+ * two, so a position is its low bits. */
+#define P2S_SOUND       16384u
+#define P2S_SOUND_AT    (P2S_HEAD + (uint32_t)P2S_SLOTS * P2S_SLOT_BYTES)
+#define P2S_SIZE       (P2S_SOUND_AT + P2S_SOUND * 2u)
 #define P2S_GUESTS      3                   /* ports 1 to 3; port 0 is the Pixel's player */
 #define P2S_PLAYERS_MAX (P2S_GUESTS + 1)
 /* RetroPad bits, libretro's ids. The NES's are the default, and no system
@@ -75,6 +82,8 @@ typedef struct {
 	uint32_t pad_beat;         /* p2d: bumped at least every 100 ms while it runs */
 	uint32_t guests;           /* p2d: bit k set while a browser plays port k+1 */
 	p2s_slot slot[P2S_SLOTS];
+	uint32_t sound_rate;       /* Diatom: the ring's samples a second, 0 = none yet */
+	uint32_t sound_at;         /* Diatom: samples written since the start, going round at 2^32 */
 } p2s_head;
 
 /* What SETPLAYER2 asked for, as the share holds it: the buttons within the
@@ -160,7 +169,61 @@ static inline void p2s_write(void *base, const void *px, unsigned w, unsigned h,
 	__atomic_store_n(&hd->frame, hd->slot[s].frame, __ATOMIC_RELEASE);
 }
 
+/* Diatom: `frames` of the core's stereo sound into the ring as mono, and
+ * the count after them. One writer, no lock and no wait: with nobody
+ * reading, or a reader that is late, it writes on all the same, over the
+ * oldest. */
+static inline void p2s_sound_write(void *base, const int16_t *stereo, size_t frames, uint32_t rate)
+{
+	p2s_head *hd = base;
+	int16_t *ring = (int16_t *)(void *)((uint8_t *)base + P2S_SOUND_AT);
+	uint32_t at = __atomic_load_n(&hd->sound_at, __ATOMIC_RELAXED);
+
+	if (!stereo || !frames || !rate) return;
+	if (hd->sound_rate != rate) __atomic_store_n(&hd->sound_rate, rate, __ATOMIC_RELAXED);
+	for (size_t i = 0; i < frames; i++)
+		ring[(at + (uint32_t)i) & (P2S_SOUND - 1u)] = (int16_t)(((int)stereo[2 * i] + (int)stereo[2 * i + 1]) / 2);
+	__atomic_store_n(&hd->sound_at, at + (uint32_t)frames, __ATOMIC_RELEASE);
+}
+
 /* ---- the reader (p2d) --------------------------------------------------- */
+
+/* p2d: the ring's samples from the reader's own place *at on, cap at the
+ * most, into out; *at moves past them and *rate is theirs. 0 when there is
+ * nothing new. A reader more than three quarters of the ring behind has
+ * lost its place (the writer is about to write over it, or did): it skips to
+ * a few milliseconds before now and says so with *lost, so the far end can
+ * drop what it had queued. Read while the writer wrote over it, the copy
+ * is thrown away the same way. */
+static inline size_t p2s_sound_read(void *base, uint32_t *at, int16_t *out, size_t cap,
+                                    uint32_t *rate, bool *lost)
+{
+	const p2s_head *hd = base;
+	const int16_t *ring = (const int16_t *)(const void *)((const uint8_t *)base + P2S_SOUND_AT);
+	uint32_t w, have, n;
+
+	*lost = false;
+	if (hd->magic != P2S_MAGIC || hd->version != P2S_VERSION) return 0;
+	w = __atomic_load_n(&hd->sound_at, __ATOMIC_ACQUIRE);
+	*rate = __atomic_load_n(&hd->sound_rate, __ATOMIC_RELAXED);
+	have = w - *at;
+	if (!*rate || have == 0) return 0;
+	if (have > P2S_SOUND - P2S_SOUND / 4u) {
+		*at = w - (w - *at > P2S_SOUND / 32u ? P2S_SOUND / 32u : 0u);
+		*lost = true;
+		have = w - *at;
+	}
+	n = have < cap ? have : (uint32_t)cap;
+	for (uint32_t i = 0; i < n; i++) out[i] = ring[(*at + i) & (P2S_SOUND - 1u)];
+	__atomic_thread_fence(__ATOMIC_ACQUIRE);
+	if (__atomic_load_n(&hd->sound_at, __ATOMIC_RELAXED) - *at > P2S_SOUND) {
+		*at = __atomic_load_n(&hd->sound_at, __ATOMIC_RELAXED);
+		*lost = true;
+		return 0;
+	}
+	*at += n;
+	return n;
+}
 
 /* p2d: the newest whole frame into dst (w*h*4 bytes at most cap); false when
  * none, when torn twice in a row, or when it does not fit */

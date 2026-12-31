@@ -1,0 +1,11 @@
+Files là trình quản lý tệp của ZyperOS: sao chép, di chuyển, đổi tên và xóa những gì có trên thẻ của bạn, ngay trên máy cầm tay, không cần máy tính.
+
+Duyệt các thư mục như duyệt danh sách của một kệ. Mục dưới con trỏ hiện lớn bên cạnh danh sách: một hình ảnh, những dòng đầu của tệp văn bản, loại, kích thước và ngày. A mở thư mục, hiện hình ảnh có thu phóng, đọc tệp văn bản và xem bên trong tệp zip.
+
+X là Chi tiết: Sao chép, Di chuyển, Đổi tên, Thông tin và Xóa cho mục dưới con trỏ. Sau khi chọn Sao chép hoặc Di chuyển, mục đi theo bạn bên cạnh danh sách: đi tới thư mục đích rồi nhấn START, lúc này START là Chép ở đây hoặc Dời đến đây. Y chọn nhiều mục cùng lúc. START là Tùy chọn, cho thư mục bạn đang ở: Thư mục mới, Tìm kiếm, Sắp xếp theo, Tệp ẩn và Chọn tất cả. Files báo trước khi bắt đầu nếu thẻ không đủ chỗ, hỏi trước khi thay thế tệp hoặc xóa bất cứ thứ gì, và cho biết một lần sao chép dài đã đi đến đâu, kèm cách để dừng.
+
+Tệp văn bản mở ra để đọc, và nhấn A lần nữa để sửa: cài đặt, danh sách phát và ghi chú. A thay đổi dòng dưới con trỏ bằng bàn phím, hoặc đổi một giá trị như bật và tắt chỉ với một lần nhấn, và Y hoàn tác thay đổi vừa rồi. Lưu nằm trong Tùy chọn. Lần lưu đầu tiên giữ tệp như cũ bên cạnh tệp mới, và Khôi phục tệp cũ đưa nó trở lại.
+
+Mỗi bản sao chỉ nhận tên khi mọi byte đã nằm trên thẻ, và di chuyển sang thẻ kia chỉ xóa bản gốc sau đó. Khi một tác vụ bỏ qua một số mục, Files cho biết bao nhiêu mục.
+
+Các thư mục của ZyperOS (Roms, Saves, Bios và tương tự) được giữ lại: những gì bên trong là của bạn để thay đổi, còn các thư mục vẫn ở nơi hệ thống tìm chúng.

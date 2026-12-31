@@ -22,7 +22,9 @@ SRC=$DIR/$LINUX
 OUT=$DIR/out
 IMAGES=$DIR/images
 JOBS=${JOBS:-4}
-export KBUILD_BUILD_VERSION=1 KBUILD_BUILD_USER=plastron KBUILD_BUILD_HOST=plastron
+# What it states about apps, as the image's kernel does (board/zyperos/apps-level.mk)
+APPS_LEVEL=$(sh /src/scripts/apps-level.sh /src/buildroot/board/r36s/linux/apps-level)
+export KBUILD_BUILD_VERSION="1 zyapps=$APPS_LEVEL" KBUILD_BUILD_USER=plastron KBUILD_BUILD_HOST=plastron
 export KBUILD_BUILD_TIMESTAMP="Sun Nov 22 00:00:00 UTC 2026"
 
 . /src/scripts/lock.sh
@@ -45,6 +47,8 @@ done
 D=arch/arm64/boot/dts/rockchip
 cp /src/buildroot/board/px2/dts/rk3326.dtsi "$D/"
 cp /src/buildroot/board/r36s/dts/* "$D/"
+# And the overlay the kernel lays itself (9-r36s-board-overlays.patch)
+cp /src/buildroot/board/r36s/overlays/board-v30.dts drivers/soc/rockchip/board-v30.dtso
 printf '%s\n' 'dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3326-gameconsole-r36s.dtb rk3326-gameconsole-r36s-zyperos.dtb' \
 	'dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3326-gameconsole-r36s-clone-zyperos.dtb' \
 	'dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3326-gameconsole-r36s-y3506-zyperos.dtb' \
@@ -65,6 +69,10 @@ grep '^CONFIG_' /src/buildroot/board/r36s/linux-r36s.fragment | while read -r li
 	grep -qx "$line" "$OUT/.config" || { echo "r36s-kernel: $line did not hold" >&2; exit 1; }
 done || bad=1
 [ $bad = 0 ] || exit 1
+# The level it states about apps, where it states one, is kept by the config it
+# was made with (board/zyperos/apps-level.needs), or nothing is built
+f=/src/buildroot/board/r36s/linux/apps-level
+[ ! -f "$f" ] || sh /src/scripts/apps-level.sh "$f" "$OUT/.config" > /dev/null || exit 1
 k rockchip/rk3326-gameconsole-r36s.dtb rockchip/rk3326-gameconsole-r36s-zyperos.dtb \
 	rockchip/rk3326-gameconsole-r36s-clone-zyperos.dtb rockchip/rk3326-gameconsole-r36s-y3506-zyperos.dtb
 # The RK915 clones' Wi-Fi (board/r36s/dts/rk3326-rk915.dtsi), laid on the

@@ -33,6 +33,8 @@ typedef struct {
 	unsigned long long need;  /* state space: the free room the update needs */
 	int files_done, files_total;
 	char message[160];
+	char not_installed[8];    /* state error that is not a download's:
+	                           * "failed", "test" or "back" (update/update.h) */
 	bool system;              /* a system update (kind system): the root and
 	                           * kernel for the other slot, docs/updates.md */
 	char other[32];           /* the version in the other system slot */
@@ -106,7 +108,7 @@ typedef struct {
 	bool notes;              /* What's New under it */
 	bool bar;
 	float frac;
-	char bar_left[32], bar_right[48];
+	char bar_left[48], bar_right[48];
 	char line[256];          /* where the bar goes, when there is none */
 	bool line_warn;
 	/* A problem, said in full where What's New goes (which steps aside):
@@ -157,6 +159,10 @@ su_auto_do su_auto_step(su_auto *a, const su_view *v, unsigned now_ms, long long
 bool su_channel_next(bool test, int answer);
 /* The value of MENU's System Update row: the installed version, or the news. */
 const char *su_menu_value(const su_view *v, char *buf, size_t n);
+/* Whether the kernel's line says that this system runs for one time only, as
+ * the card did not read the slot that starts from now on (zyperos.once=1,
+ * plastron's start-refused.cmd) */
+bool su_start_once(const char *cmdline);
 /* 0.10.0 > 0.9.2; 0.2.0-beta.1 < 0.2.0, as the update program compares */
 int su_version_cmp(const char *a, const char *b);
 /* 14 MB, 6.1 MB, 950 KB: one decimal under 10. */

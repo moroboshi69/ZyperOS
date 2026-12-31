@@ -34,6 +34,12 @@ test starts its own feed and p2d and kills them when it ends. What it holds:
     the lowest free one the next newcomer's
   - a guest that says nothing for 5 s with a frame unacked is gone (a phone
     out of range sends no FIN), and one that acks every frame stays
+  - one quiet for a second gives its place to a newcomer from its own
+    address at once (a phone that opened the page twice: the camera's own
+    browser, then Safari), behind the PIN too; before that second, and one
+    that acks, it plays on and the newcomer is told the game is full
+  - a game that stands still (its menu open) for 2 s or 6 s drops nobody as
+    it goes on, and gives nobody's place away: there was no frame to ack
   - a ping is answered, and a message the page never sends closes the guest
   - 'K', one byte: the next frame is a KEY with its palette, at once and
     even while the game's frames stand still (the handheld paused)
@@ -67,6 +73,7 @@ import contextlib
 import hashlib
 import http.client
 import itertools
+import math
 import mmap
 import os
 from pathlib import Path
@@ -81,6 +88,10 @@ import tempfile
 import threading
 import time
 import zlib
+
+import scratch
+
+scratch.programs()             # those it starts end with it
 
 ROOT = Path(__file__).resolve().parent.parent
 P2D = ROOT / 'build-native' / 'p2d'
@@ -97,7 +108,7 @@ PAD_MASK = 0x01FD
 PAD_AT, BEAT_AT, GUESTS_AT, SLOT_AT = 24, 36, 40, 44   # tools/p2share-check.c holds them
 
 # What the first guest of an NES game is told
-PLAYER2 = 'S{"state":"playing","player":2,"buttons":509}'
+PLAYER2 = 'S{"state":"playing","player":2,"buttons":509,"sound":1}'
 TAKEN = 'S{"state":"taken"}'
 # ...and with --pin, at the door (src/p2d/main.c)
 PIN_ASK = 'S{"state":"pin"}'
@@ -296,6 +307,9 @@ class WS:
     def pad(self, mask):
         self.send(2, b'P' + struct.pack('<H', mask))
 
+    def sound(self, on):
+        self.send(2, b'U' + bytes([on]))
+
     def pin(self, digits):
         self.send(2, b'N' + digits.encode())
 
@@ -410,10 +424,12 @@ class Picture:
 
     def __init__(self):
         self.pal, self.idx, self.w, self.h, self.n = [0] * 256, None, 0, 0, 0
+        self.wide, self.flags = False, set()
 
     def take(self, m):
         flags, w, h = m[1], struct.unpack_from('<H', m, 2)[0], struct.unpack_from('<H', m, 4)[0]
         at = 10
+        self.flags.add(flags)
         if flags & 2:
             count = struct.unpack_from('<H', m, at)[0]
             at += 2
@@ -421,13 +437,54 @@ class Picture:
                 self.pal[i] = m[at] << 16 | m[at + 1] << 8 | m[at + 2]
                 at += 3
         d = zlib.decompress(m[at:], -15)
+        if flags & 12:
+            return self.take_moves(flags, w, h, d, struct.unpack_from('<I', m, 6)[0])
         check(len(d) == w * h, f'a frame of {len(d)} indices for {w}x{h}')
         if flags & 1:
             self.idx = bytearray(d)
         else:
-            check(self.idx is not None and (w, h) == (self.w, self.h), 'a delta with no frame before it')
+            check(self.idx is not None and (w, h) == (self.w, self.h) and not self.wide, 'a delta with no frame before it')
             self.idx = bytearray(a ^ b for a, b in zip(self.idx, d))
-        self.w, self.h, self.n = w, h, struct.unpack_from('<I', m, 6)[0]
+        self.w, self.h, self.n, self.wide = w, h, struct.unpack_from('<I', m, 6)[0], False
+
+    def take_moves(self, flags, w, h, d, n):
+        """a frame with MOVES (8) or a WIDE one (4), codec.h: the table of
+        moves and each 16 x 16 block's, then the pixels, one byte or two"""
+        key, wide, moves = flags & 1, bool(flags & 4), flags & 8
+        check(not (key and moves) and not (wide and flags & 2), f'flags {flags} do not go together')
+        across, at, mv, pick = (w + 15) // 16, 0, [(0, 0)], None
+        blocks = across * ((h + 15) // 16)
+        if moves:
+            nv = d[0]
+            check(1 <= nv <= 4, f'a table of {nv} moves')
+            mv += [struct.unpack_from('<bb', d, 1 + 2 * k) for k in range(nv - 1)]
+            pick = d[2 * nv - 1:2 * nv - 1 + blocks]
+            at = 2 * nv - 1 + blocks
+        size = 2 if wide else 1
+        check(len(d) == at + w * h * size, f'a frame of {len(d)} bytes for {w}x{h}, {size} a pixel, {at} of table')
+        px = struct.unpack_from(f'<{w * h}H', d, at) if wide else d[at:]
+        if not key:
+            check(self.idx is not None and (w, h) == (self.w, self.h) and wide == self.wide,
+                  'a frame with moves and no frame of its kind before it')
+            last, out = self.idx, [0] * (w * h)
+            for y in range(h):
+                for bx in range(across):
+                    dx, dy = mv[pick[(y // 16) * across + bx]]
+                    sy = y + dy
+                    for x in range(bx * 16, min(w, bx * 16 + 16)):
+                        sx = x + dx
+                        p = last[sy * w + sx] if 0 <= sx < w and 0 <= sy < h else 0
+                        out[y * w + x] = px[y * w + x] ^ p
+            px = out
+        self.idx = list(px)
+        self.w, self.h, self.n, self.wide = w, h, n, wide
+
+    def colors(self):
+        """the newest frame as 0xRRGGBB, a 5-6-5 pixel widened as the handheld widens it"""
+        if not self.wide:
+            return [self.pal[i] for i in self.idx]
+        return [((v >> 11 & 31) << 3 | (v >> 11 & 31) >> 2) << 16 | ((v >> 5 & 63) << 2 | (v >> 5 & 63) >> 4) << 8
+                | ((v & 31) << 3 | (v & 31) >> 2) for v in self.idx]
 
     def is_the_feeds(self):
         """the newest frame unpacked is what the feed drew for its number"""
@@ -443,6 +500,32 @@ def play(ws, picture, frames):
         f = ws.frame(picture=picture)
         check(f is not None, 'frames stopped for a guest that acks every one')
         ws.ack(f[3])
+
+
+@contextlib.contextmanager
+def awake(*guests, takes=0.0):
+    """each guest acks its frames meanwhile, as a page on a screen does: one
+    quiet for a second is asleep, and gives its place to the next from here.
+    A guest with its Picture, (ws, picture), unpacks them into it too, for a
+    test that goes on with the frames after them. `takes`: the seconds from a
+    frame to its ack, a phone's way there and back"""
+    stop = threading.Event()
+
+    def page(ws, picture=None):
+        while not stop.is_set():
+            f = ws.frame(0.1, picture)
+            if f is not None:
+                time.sleep(takes)
+                ws.ack(f[3])
+    threads = [threading.Thread(target=page, args=g if isinstance(g, tuple) else (g,)) for g in guests]
+    for t in threads:
+        t.start()
+    try:
+        yield
+    finally:
+        stop.set()
+        for t in threads:
+            t.join()
 
 
 # ---- the tests -----------------------------------------------------------
@@ -542,6 +625,42 @@ def captive_redirect(tmp):
             check(s == 200, f'GET /play/ for {host} was {s}, wanted the page')
 
 
+def joins(addr, port):
+    """tools/fixtures/phone-joins.txt, each part's bytes, as tools/joins.h reads it"""
+    parts, here = {}, None
+    for line in (ROOT / 'tools' / 'fixtures' / 'phone-joins.txt').read_text().split('\n'):
+        if line[:1] in ('[', '#'):
+            here = parts.setdefault(line.strip('[]'), [b'', True]) if line[0] == '[' else None
+        elif here and line:
+            for mark, text in (('@ADDR@', addr), ('@PORT@', str(port)), ('@AT@', addr if port == 80 else f'{addr}:{port}')):
+                line = line.replace(mark, text)
+            here[0] += line.encode() + (b'\r\n' if here[1] else b'\n')
+        elif here and here[1]:
+            here[0] += b'\r\n'
+            here[1] = False
+    return {name: text for name, (text, _) in parts.items()}
+
+
+@test
+def joins_to_the_byte(tmp):
+    """What a phone and a computer ask as they join, each answer to the byte"""
+    with Rig(tmp) as r:
+        parts = joins('127.0.0.1', r.port)
+        asked = [n for n in parts if n.startswith('ask ')]
+        check(len(asked) == 5, f'the questions are {asked}')
+        want = parts['answer player']
+        for name in asked:
+            with socket.create_connection(('127.0.0.1', r.port), timeout=WAIT) as s:
+                s.sendall(parts[name])
+                got = b''
+                while len(got) < len(want):
+                    more = s.recv(4096)
+                    if not more:
+                        break
+                    got += more
+            check(got == want, f'{name}: answered {got!r}, wanted {want!r}')
+
+
 @test
 def handshake_refused(tmp):
     key = base64.b64encode(os.urandom(16)).decode()
@@ -638,6 +757,179 @@ def frames_flow_with_acks(tmp):
 
 
 @test
+def sound(tmp):
+    """'U': the game's sound to the guest that asked and to no other, whole
+    and in order, as small as it is meant to be; the first piece says that
+    it is the first; it stops when the guest says so, and frames go on"""
+    with Rig(tmp, feed_args=['--sound', '32040', '--players', '3']) as r:
+        a, b = WS(r.port), WS(r.port)
+        a.status(), b.status()
+        a.sound(True)
+        pieces, frames, other = [], 0, 0
+        end = time.monotonic() + WAIT
+        while len(pieces) < 60 and time.monotonic() < end:
+            m = a.until(2, end - time.monotonic())
+            if m is None:
+                break
+            if m[0] == ord('U'):
+                pieces.append(m)
+            else:
+                frames += 1
+                a.ack(struct.unpack_from('<I', m, 6)[0])
+            while (n := b.recv(0)) is not None and n[0] == 2:
+                other += n[1][0] == ord('U')
+                b.ack(struct.unpack_from('<I', n[1], 6)[0])
+        check(len(pieces) >= 60, f'{len(pieces)} pieces of sound came, wanted 60')
+        check(other == 0, 'the guest that did not ask was sent sound')
+        check(frames >= 10, f'only {frames} frames came beside the sound')
+        check(pieces[0][1] == 1, 'the first piece does not say that it is the first')
+        # Each says its own start; whole, they are the tone the feed wrote.
+        # A piece after one left out (a loaded machine) starts a stretch anew
+        pcm, stretch, best = [], [], []
+        for m in pieces:
+            rate = struct.unpack_from('<H', m, 2)[0]
+            check(rate == 32040, f'a piece at {rate} samples a second')
+            check(len(m) <= 8 + 512, f'a piece of {len(m)} bytes')
+            if m[1]:
+                stretch = []
+            stretch += adpcm(m)
+            best = stretch if len(stretch) > len(best) else best
+        # Samples of a sine: x[n+1] + x[n-1] = 2 cos(w) x[n]
+        w = 2 * math.pi * 441 / 32040
+        x = best[400:]
+        check(len(x) > 2000, f'the longest whole stretch has {len(best)} samples')
+        s = math.sqrt(sum(v * v for v in x) / len(x)) * math.sqrt(2)
+        check(abs(s - 12000) < 400, f'the tone is {s:.0f} high, wanted 12000')
+        ups = sum(1 for p, q in zip(x, x[1:]) if p < 0 <= q)
+        check(abs(ups - len(x) * w / 2 / math.pi) <= 1.5, f'{ups} waves in {len(x)} samples: a piece is missing or twice there')
+        a.sound(False)
+        check(r.logged(r'(p2d: player 2: sound off)', WAIT) is not None, 'p2d did not hear that the sound goes')
+        late, end = 0, time.monotonic() + WAIT
+        got = 0
+        while got < 20 and time.monotonic() < end:
+            m = a.until(2, end - time.monotonic())
+            if m is None:
+                break
+            if m[0] == ord('U'):
+                late += got > 3
+            else:
+                got += 1
+                a.ack(struct.unpack_from('<I', m, 6)[0])
+        check(got >= 20 and not late, f'after it was turned off: {got} frames and {late} pieces of sound')
+        # A page that changes it without end: the log, a file in /tmp, says
+        # the first few and no more
+        for i in range(200):
+            b.sound(i % 2 == 0)
+            time.sleep(0.002)
+        b.pad(1)
+        sh = r.mapped()
+        check(wait_for(lambda: sh.pad_of(1) == 1, WAIT), f'the pad after it is {sh.pad_of(1):#06x}')
+        sh.close()
+        said = len(re.findall(r'player 3: sound', r.log.read_text(errors='replace')))
+        check(1 <= said <= 6, f'the log has {said} lines of a sound changed 200 times')
+    # A game with no sound yet: asked for, nothing comes, and frames do
+    with Rig(tmp) as r:
+        a = WS(r.port)
+        a.status()
+        a.sound(True)
+        for _ in range(10):
+            m = a.until(2, WAIT)
+            check(m is not None and m[0] == ord('F'), 'something else than a frame came from a game with no sound')
+            a.ack(struct.unpack_from('<I', m, 6)[0])
+
+
+STEPS = [7, 8, 9, 10, 11, 12, 13, 14, 16, 17, 19, 21, 23, 25, 28, 31, 34, 37, 41, 45, 50, 55, 60, 66, 73, 80, 88, 97, 107, 118, 130, 143,
+         157, 173, 190, 209, 230, 253, 279, 307, 337, 371, 408, 449, 494, 544, 598, 658, 724, 796, 876, 963, 1060, 1166, 1282, 1411,
+         1552, 1707, 1878, 2066, 2272, 2499, 2749, 3024, 3327, 3660, 4026, 4428, 4871, 5358, 5894, 6484, 7132, 7845, 8630, 9493,
+         10442, 11487, 12635, 13899, 15289, 16818, 18500, 20350, 22385, 24623, 27086, 29794, 32767]
+
+
+def adpcm(m):
+    """a piece's samples (src/p2d/sound.h), this check's own reader"""
+    p, i = struct.unpack_from('<h', m, 4)[0], m[6]
+    out = []
+    for byte in m[8:]:
+        for c in (byte & 15, byte >> 4):
+            st = STEPS[i]
+            d = (st >> 3) + (st if c & 4 else 0) + (st >> 1 if c & 2 else 0) + (st >> 2 if c & 1 else 0)
+            p = max(-32768, min(32767, p - d if c & 8 else p + d))
+            i = max(0, min(88, i + (-1, -1, -1, -1, 2, 4, 6, 8)[c & 7]))
+            out.append(p)
+    return out
+
+def exact(v):
+    """a color a 5-6-5 pixel holds exactly, as R, G, B"""
+    r, g, b = v >> 11 & 31, v >> 5 & 63, v & 31
+    return (r << 3 | r >> 2, g << 2 | g >> 4, b << 3 | b >> 2)
+
+
+def moves_fixture(path):
+    """six frames for the feed: three of a picture of two layers that scroll
+    (60 colors), three with a color of its own in every pixel of the upper
+    layer (thousands). Gives each frame as 0xRRGGBB."""
+    frames = []
+    with open(path, 'wb') as f:
+        for n in range(6):
+            px = []
+            for y in range(240):
+                step = n * (1 if y < 96 else 3)
+                for x in range(256):
+                    sx = x + step
+                    if n >= 3 and y < 96:
+                        px.append(exact((sx * 31 + y * 517) & 0xFFFF))
+                    else:
+                        px.append(exact(1000 + ((sx // 8) * 7 + (y // 8) * 13) % 60 * 997))
+            f.write(b''.join(bytes(c + (255,)) for c in px))
+            frames.append([r << 16 | g << 8 | b for r, g, b in px])
+    return frames
+
+
+@test
+def frames_with_moves(tmp):
+    """--moves: a system after the NES. Frames with moves and WIDE ones come,
+    each to the pixel what the feed drew; with no --moves the frames of more
+    than 256 colors are not sent, as they never were"""
+    fixture = tmp / 'moves.rgba'
+    want = moves_fixture(fixture)
+    with Rig(tmp, ['--moves'], feed_args=['--fps', '5', '--rgba', str(fixture)]) as r:
+        ws, pic = WS(r.port), Picture()
+        check(ws.status() == PLAYER2, 'the first guest was not told it is player 2')
+        seen, wrong = set(), 0
+        for _ in range(40):
+            f = ws.frame(picture=pic)
+            check(f is not None, 'frames with moves stopped for a guest that acks every one')
+            if f is None:
+                break
+            ws.ack(f[3])
+            seen.add((f[3] - 1) % 6)
+            if (pic.w, pic.h) != (256, 240) or pic.colors() != want[(f[3] - 1) % 6]:
+                wrong += 1
+            if len(seen) == 6 and any(k & 8 for k in pic.flags) and any(k & 4 for k in pic.flags):
+                break
+        check(wrong == 0, f'{wrong} frames with moves were not the feed\'s to the pixel')
+        check(len(seen) == 6, f'only the feed\'s frames {sorted(seen)} came, wanted all six')
+        check(any(k & 8 for k in pic.flags), f'no frame with moves came: flags {sorted(pic.flags)}')
+        check(any(k & 4 for k in pic.flags), f'no WIDE frame came: flags {sorted(pic.flags)}')
+        check(not any(k & 1 and k & 8 for k in pic.flags), f'a KEY with moves: flags {sorted(pic.flags)}')
+        ws.close()
+    with Rig(tmp, feed_args=['--fps', '5', '--rgba', str(fixture)]) as r:
+        ws, pic = WS(r.port), Picture()
+        ws.status()
+        seen = set()
+        for _ in range(12):
+            f = ws.frame(picture=pic)
+            if f is None:
+                break
+            ws.ack(f[3])
+            seen.add((f[3] - 1) % 6)
+            check(pic.colors() == want[(f[3] - 1) % 6], f'frame {f[3]} with no --moves was not the feed\'s')
+        check(seen and seen <= {0, 1, 2}, f'with no --moves the feed\'s frames {sorted(seen)} came, '
+              f'wanted only those of 256 colors or fewer')
+        check(not any(k & 12 for k in pic.flags), f'with no --moves a new flag was written: {sorted(pic.flags)}')
+        ws.close()
+
+
+@test
 def pad_reaches_share(tmp):
     with Rig(tmp) as r:
         sh = r.mapped()
@@ -717,10 +1009,11 @@ def second_guest_is_taken(tmp):
         sh = r.mapped()
         a = WS(r.port)
         check(a.status() == PLAYER2, 'the first guest was not player 2')
-        b = WS(r.port)
-        st = b.status()
-        check(st == TAKEN, f'the second guest was told {st!r}')
-        check(b.closed_by_server(), 'the second guest was not closed')
+        with awake(a):
+            b = WS(r.port)
+            st = b.status()
+            check(st == TAKEN, f'the second guest was told {st!r}')
+            check(b.closed_by_server(), 'the second guest was not closed')
         # Ten frames: the first plays on, waited for however busy the machine
         got, end = 0, time.monotonic() + WAIT
         while got < 10 and time.monotonic() < end:
@@ -742,13 +1035,14 @@ def every_newcomer_is_told(tmp):
     with Rig(tmp) as r:
         a = WS(r.port)
         check(a.status() == PLAYER2, 'the first guest was not player 2')
-        many = [WS(r.port, answer=False) for _ in range(8)]
-        for ws in many:
-            ws.answered()
-        for i, ws in enumerate(many):
-            st = ws.status()
-            check(st == TAKEN, f'newcomer {i + 1} of {len(many)} was told {st!r}')
-            check(ws.hung_up(), f'newcomer {i + 1} was not closed')
+        with awake(a):
+            many = [WS(r.port, answer=False) for _ in range(8)]
+            for ws in many:
+                ws.answered()
+            for i, ws in enumerate(many):
+                st = ws.status()
+                check(st == TAKEN, f'newcomer {i + 1} of {len(many)} was told {st!r}')
+                check(ws.hung_up(), f'newcomer {i + 1} was not closed')
         check('no room' in r.log.read_text(errors='replace'),
               f'p2d never ran out of room to turn one away: {r.log.read_text(errors="replace")!r}')
         a.close()
@@ -762,7 +1056,7 @@ def buttons_from_the_share(tmp):
         sh = r.mapped()
         ws = WS(r.port)
         st = ws.status()
-        check(st == 'S{"state":"playing","player":2,"buttons":3843}', f'the guest was told {st!r}')
+        check(st == 'S{"state":"playing","player":2,"buttons":3843,"sound":1}', f'the guest was told {st!r}')
         ws.pad(0xFFFF)
         check(wait_for(lambda: sh.pad == 0x0F03, WAIT), f'pad is {sh.pad:#06x} for 0xffff, wanted 0x0f03')
         ws.close()
@@ -781,7 +1075,7 @@ def more_players(tmp):
         play(a, pa, 10)
         b, pb = WS(r.port), Picture()
         st = b.status()
-        check(st == 'S{"state":"playing","player":3,"buttons":509}', f'the second guest was told {st!r}')
+        check(st == 'S{"state":"playing","player":3,"buttons":509,"sound":1}', f'the second guest was told {st!r}')
         check(wait_for(lambda: sh.guests == 0b11, WAIT), f'guests is {sh.guests:#b}, wanted 0b11')
         f = b.frame(picture=pb)
         check(f is not None and f[0] & 3 == 3, f'player 3\'s first frame has flags {f and f[0]}, wanted KEY and PAL')
@@ -792,10 +1086,11 @@ def more_players(tmp):
         check(pa.is_the_feeds(), f'player 2\'s frame {pa.n} unpacks to what the feed drew')
         check(pb.is_the_feeds(), f'player 3\'s frame {pb.n} unpacks to what the feed drew')
 
-        c = WS(r.port)
-        st = c.status()
-        check(st == TAKEN, f'a third guest was told {st!r}')
-        check(c.closed_by_server(), 'the third guest was not closed')
+        with awake((a, pa), (b, pb)):
+            c = WS(r.port)
+            st = c.status()
+            check(st == TAKEN, f'a third guest was told {st!r}')
+            check(c.closed_by_server(), 'the third guest was not closed')
         check(sh.guests == 0b11, f'guests is {sh.guests:#b} after the third, wanted 0b11')
 
         a.pad(0x0101)
@@ -1072,7 +1367,8 @@ def pin_first(tmp):
         ws.pad(0x0100)
         check(wait_for(lambda: sh.pad == 0x0100, WAIT), f'the pad is {sh.pad:#06x}, wanted 0x0100')
         # A second browser with the right PIN: the place is taken
-        turned_away(r, '73519486', TAKEN, 'a second browser with the right PIN')
+        with awake(ws):
+            turned_away(r, '73519486', TAKEN, 'a second browser with the right PIN')
         ws.close()
         check(wait_for(lambda: sh.guests == 0, WAIT), 'the first left, and is still in guests')
         log = r.log.read_text(errors='replace')
@@ -1194,25 +1490,114 @@ def quiet_guest_is_dropped(tmp):
         took = time.monotonic() - t0
         check(gone, f'a guest that said nothing for {WAIT} s is still player 2')
         # Never early, by this side's clock: load only makes it later. Both
-        # sides by p2d's own, as its log says them: the join is the time its
-        # silence counts from, the drop 5000 ms or more after it and the
-        # pass before under 5000. This side's look comes as late as a loaded
-        # machine runs it (7.3 s, 2026-11-24), and so can p2d's pass (6.3 s,
-        # 2026-12-10), but the pass before is under 5000 all the same. A 6 s
-        # rule fails whenever p2d passed between the two.
+        # sides by p2d's own, as its log says them: since when it was silent
+        # (the first frame it did not answer), the drop 5000 ms or more after
+        # that and the pass before under 5000. This side's look comes as late
+        # as a loaded machine runs it (7.3 s, 2026-11-24), and so can p2d's
+        # pass (6.3 s, 2026-12-10), but the pass before is under 5000 all the
+        # same. A 6 s rule fails whenever p2d passed between the two.
         check(took >= 4.9, f'the quiet guest was dropped after {took:.1f} s, wanted 5')
-        went = r.stamped(r'p2d: player 2 left at (\d+) ms \(the pass before at (-?\d+) ms\): (.*)')
-        came = r.stamps(r'p2d: player 2 joined at (\d+) ms')
-        silent, before = ((int(went[0][0]) - int(came[0]), int(went[0][1]) - int(came[0]))
-                          if came and went else (None, None))
-        check(silent is not None and before < 5000 <= silent and went[0][2] == '5 s silent with a frame not acked',
-              f'p2d dropped the quiet guest {silent} ms after it joined, {before} at the pass before, '
-              f'by its own clock ({went}), wanted the first pass 5000 after it')
+        went = r.stamped(r'p2d: player 2 left at (\d+) ms \(the pass before at (-?\d+) ms\): '
+                         r'5 s silent with a frame not acked, since (\d+) ms')
+        silent, before = ((int(went[0][0]) - int(went[0][2]), int(went[0][1]) - int(went[0][2]))
+                          if went else (None, None))
+        check(silent is not None and before < 5000 <= silent,
+              f'p2d dropped the quiet guest after {silent} ms of silence, {before} at the pass before, '
+              f'by its own clock ({went}), wanted the first pass 5000 after it began')
         check(ws.hung_up(), 'the quiet guest\'s socket was not closed')
         b = WS(r.port)
         check(b.status() == PLAYER2, 'the next guest was not player 2')
         b.close()
         sh.close()
+
+
+def asleep_gives_its_place(tmp, args, come):
+    with Rig(tmp, args) as r:
+        sh = r.mapped()
+        old = come(r)
+        check(old.status() == PLAYER2, 'the first page was not player 2')
+        f = old.frame()
+        check(f is not None, 'no frame came to the first page')
+        old.ack(f[3])
+        old.pad(0x0100)
+        # Asleep: more than a second with nothing said, less than the 5 s it
+        # would go by itself (the log's line says which of the two it was)
+        time.sleep(1.5)
+        new, pic = come(r), Picture()
+        st = new.status()
+        log = r.log.read_text(errors='replace')
+        check(st == PLAYER2, f'the page opened again was told {st!r}: {log!r}')
+        check('asleep, and its phone opened the page again' in log,
+              f'the first page did not go for being asleep: {log!r}')
+        check(old.hung_up(), 'the page asleep kept its socket')
+        check(sh.guests == 1 and sh.pad == 0, f'guests {sh.guests}, pad {sh.pad:#06x}: wanted 1 and nothing held')
+        f = new.frame(picture=pic)
+        check(f is not None and f[0] & 3 == 3, 'its first frame was not KEY and PAL')
+        new.ack(f[3])
+        play(new, pic, 10)
+        # The first page awake again asks for a place: the new one plays on
+        with awake((new, pic)):
+            back = come(r)
+            st = back.status()
+            check(st == TAKEN, f'the first page, awake again, was told {st!r}')
+            check(back.closed_by_server(), 'it was not closed')
+        check('told it is taken' in r.log.read_text(errors='replace'), 'the log does not say that one was turned away')
+        check(sh.guests == 1, f'guests is {sh.guests}')
+        new.close()
+        sh.close()
+
+
+@slow
+def page_opened_twice(tmp):
+    """the camera's browser joined and sleeps, then Safari opens the page"""
+    asleep_gives_its_place(tmp, [], lambda r: WS(r.port))
+
+
+@slow
+def page_opened_twice_with_the_pin(tmp):
+    def come(r):
+        ws = WS(r.port)
+        check(ws.status() == PIN_ASK, 'the PIN was not asked for')
+        ws.pin('73519486')
+        return ws
+    asleep_gives_its_place(tmp, ['--pin', '73519486'], come)
+
+
+def still_then_on(tmp, seconds, second_page):
+    """the game stands still for `seconds`, its menu open: no frame to ack, so
+    the page says nothing, and it is not silent for that when the game goes on"""
+    with Rig(tmp) as r:
+        a, pic = WS(r.port), Picture()
+        check(a.status() == PLAYER2, 'not player 2')
+        play(a, pic, 5)
+        # 0.3 s to an ack, so the second page comes while the first frame
+        # after the pause still waits for its own
+        with awake((a, pic), takes=0.3):
+            time.sleep(0.5)
+            r.feed.send_signal(signal.SIGSTOP)
+            time.sleep(seconds)
+            r.feed.send_signal(signal.SIGCONT)
+            if second_page:
+                time.sleep(0.05)
+                b = WS(r.port)
+                st = b.status()
+                check(st == TAKEN, f'a second page as the game goes on was told {st!r}')
+                check(b.closed_by_server(), 'the second page was not closed')
+            time.sleep(1)
+        play(a, pic, 10)
+        left = r.stamps(r'p2d: player 2 left .*')
+        check(not left, f'the game stood still for {seconds} s, and its player went: {left}')
+        a.close()
+
+
+@slow
+def still_game_and_a_second_page(tmp):
+    still_then_on(tmp, 2, True)
+
+
+@slow
+def still_game_keeps_its_player(tmp):
+    still_then_on(tmp, 6, False)
 
 
 @slow

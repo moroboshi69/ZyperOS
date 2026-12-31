@@ -2,6 +2,8 @@
 /* See saver.h. */
 #include "saver.h"
 
+#include "design.h"
+
 static const int LADDER[] = { 0, 30, 60, 120, 300, 600 };
 #define LADDER_N ((int)(sizeof LADDER / sizeof LADDER[0]))
 
@@ -22,32 +24,6 @@ bool saver_low_battery(int pct, bool charging)
 	return !charging && pct >= 0 && pct < SAVER_MIN_BATTERY;
 }
 
-bool saver_due(saver_start *s, unsigned now_ms, int delay_s, bool input, bool held)
-{
-	bool due;
-
-	s->clock.seconds = delay_s;
-	/* A button ends "spent": the screensaver ran, ended on its own, and a
-	 * press is somebody back */
-	if (input) s->spent = false;
-	due = idle_check(&s->clock, now_ms, input, held);
-	return due && !s->spent;
-}
-
-void saver_spend(saver_start *s)
-{
-	s->spent = true;
-}
-
-saver_end saver_must_end(unsigned now_ms, unsigned started_ms, bool held, int pct,
-                         bool charging)
-{
-	if (held) return SAVER_END_HELD;
-	if (saver_low_battery(pct, charging)) return SAVER_END_BATTERY;
-	if (!charging && now_ms - started_ms >= SAVER_BATTERY_MAX_MS) return SAVER_END_CAP;
-	return SAVER_GO_ON;
-}
-
 /* ---- what is shown --------------------------------------------------------- */
 
 void saver_show_begin(saver_show *s, unsigned now_ms, bool still)
@@ -55,6 +31,35 @@ void saver_show_begin(saver_show *s, unsigned now_ms, bool still)
 	s->phase = SHOW_LOAD;
 	s->t = now_ms;
 	s->on_ms = still ? SAVER_STILL_MS : SAVER_VIDEO_MS;
+	s->tell.set = false;
+}
+
+void saver_tell_next(saver_tell *t, unsigned whole)
+{
+	t->set = true;
+	t->whole = whole;
+}
+
+bool saver_tell_step(saver_tell *t, unsigned now_ms)
+{
+	const int on = (int)(now_ms - t->whole), gone = on - DS_MS_HOLD_TELL;
+	float at = 0;
+
+	if (t->set && on > -DS_MS_TELL && gone < DS_MS_TELL)
+		at = on < 0 ? ds_out(1.0f + (float)on / DS_MS_TELL) : gone <= 0 ? 1.0f : ds_out(1.0f - (float)gone / DS_MS_TELL);
+	/* Long gone: not in again as the clock wraps */
+	if (gone >= DS_MS_TELL) t->set = false;
+	t->moved = at != t->at;
+	t->at = at;
+	return t->moved;
+}
+
+void saver_show_seen(saver_show *s, unsigned now_ms, unsigned whole)
+{
+	if (s->phase == SHOW_LOAD) return;
+	s->phase = SHOW_ON;
+	s->t = now_ms;
+	saver_tell_next(&s->tell, whole);
 }
 
 bool saver_show_step(saver_show *s, unsigned now_ms, bool ready, float *alpha)
@@ -62,12 +67,14 @@ bool saver_show_step(saver_show *s, unsigned now_ms, bool ready, float *alpha)
 	unsigned el = now_ms - s->t;
 	float k;
 
+	saver_tell_step(&s->tell, now_ms);
 	switch (s->phase) {
 	case SHOW_LOAD:
 		*alpha = 0;
 		if (ready) {
 			s->phase = SHOW_IN;
 			s->t = now_ms;
+			saver_tell_next(&s->tell, now_ms + SAVER_IN_MS);
 			return false;
 		}
 		/* A clip that never opens is skipped, not waited for */
@@ -104,7 +111,7 @@ bool saver_show_step(saver_show *s, unsigned now_ms, bool ready, float *alpha)
 
 bool saver_show_moving(const saver_show *s)
 {
-	return s->phase == SHOW_IN || s->phase == SHOW_OUT;
+	return s->phase == SHOW_IN || s->phase == SHOW_OUT || s->tell.moved;
 }
 
 /* ---- which one ------------------------------------------------------------- */
@@ -163,12 +170,14 @@ saver_rect saver_fit(saver_rect box, int w, int h, float most)
 	return (saver_rect){ box.x + (box.w - w * k) / 2, box.y + (box.h - h * k) / 2, w * k, h * k };
 }
 
-saver_rect saver_art_place(float sw, float sh, saver_rect game, saver_rect keys, float gap,
+saver_rect saver_art_place(float sw, float sh, saver_rect game, saver_rect keys, saver_rect time, float gap,
                            int w, int h, float most)
 {
-	float keys_bot = keys.y + keys.h + gap, game_top = game.y - gap;
-	float keys_left = keys.x - gap, game_right = game.x + game.w + gap;
-	/* half the column's width: as far as both slabs leave it, from the middle */
+	/* The time's box, where there is one, with the lower and the wider */
+	const bool low = time.w > 0 && time.y + time.h > keys.y + keys.h, wide = time.w > 0 && time.x + time.w > game.x + game.w;
+	float keys_bot = (low ? time.y + time.h : keys.y + keys.h) + gap, game_top = game.y - gap;
+	float keys_left = keys.x - gap, game_right = (wide ? time.x + time.w : game.x + game.w) + gap;
+	/* half the column's width: as far as the boxes leave it, from the middle */
 	float half = sw / 2 - game_right < keys_left - sw / 2 ? sw / 2 - game_right : keys_left - sw / 2;
 	saver_rect band = saver_fit((saver_rect){ 0, keys_bot, sw, game_top - keys_bot }, w, h, most);
 	saver_rect column = saver_fit((saver_rect){ sw / 2 - half, 0, 2 * half, sh }, w, h, most);
@@ -200,4 +209,13 @@ void saver_beat_clear(saver_beat *b)
 {
 	b->set = false;
 	b->end = 0;
+}
+
+unsigned saver_rest(bool says, unsigned due, bool busy, unsigned now)
+{
+	const unsigned left = due - now;
+
+	if (!says || busy) return SAVER_POLL_MS;
+	if ((int)left <= 0) return 1;
+	return left < SAVER_REST_MS ? left : SAVER_REST_MS;
 }

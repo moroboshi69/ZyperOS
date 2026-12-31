@@ -11,7 +11,8 @@ it asks for, since PICO-8 draws its picture where it was told as it started.
    started again with that Display, portkeys and MP4's follower going on
    through it, once; a word in the file that is no mode's is a plain Quit; a
    file left from before the program started is no start again; POWER while
-   a start again is under way starts nothing.
+   a start again is under way starts nothing. And a port's own libraries that
+   cannot load here (src/portown.h's list), the system's bound over them.
 2. Its default: a PICO-8 shelf whose Display was never set plays your PICO-8
    at Original Shape (480 x 480, as before its Display modes), and only a
    pick of Full Screen stretches it; fake08 on it keeps Full Screen. The
@@ -54,6 +55,8 @@ import tempfile
 import time
 from contextlib import closing
 from pathlib import Path
+
+import scratch
 
 ROOT = Path(__file__).resolve().parents[1]
 BINARY = ROOT / 'build-native/zyperos'
@@ -115,8 +118,11 @@ def launch_sh(tmp):
                 check(False, f'launch.sh has {pat!r}')
         # /tmp/ first: the scratch folder is itself under /tmp on Linux, and
         # the card's path put in first would be moved again
-        return (text.replace('/tmp/', f'{d}/tmp/').replace('/mnt/SDCARD', str(card))
-                .replace('/usr/share/zyperos/card', str(d / 'seed')).replace('/dev/kmsg', str(d / 'kmsg')))
+        return (text.replace('/tmp/', f'{d}/tmp/').replace('/mnt/SDCARD', str(card)).replace('/sys/', f'{d}/sys/')
+                .replace('/usr/share/zyperos/card', str(d / 'seed')).replace('/dev/kmsg', str(d / 'kmsg'))
+                .replace('/usr/lib/zyperos/portroot', str(d / 'sys/portroot'))
+                .replace('/usr/lib/fna3d/libFNA3D.so.0', str(d / 'sys/libFNA3D.so.0'))
+                .replace('/usr/lib/zyperos/portstate', str(d / 'sys/portstate')).replace('/run/zyperos', str(d / 'run')))
 
     def put(path, text, run=True):
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -124,10 +130,38 @@ def launch_sh(tmp):
         if run:
             path.chmod(0o755)
 
-    def run(request, keys, stale=None):
+    def run(request, keys, stale=None, system=()):
         """launch.sh with `request`; `keys` is portkeys's stand-in's doing
-        once the program has started (a shell snippet)"""
+        once the program has started (a shell snippet); `system` is what
+        the image has of a port's own root ('portroot') and ZyperOS's
+        FNA3D ('fna3d'), neither unless named"""
         shutil.rmtree(d, ignore_errors=True)
+        if 'portroot' in system:
+            put(d / 'sys/portroot', f'#!/bin/sh\necho portroot >> "{calls}"\nexec "$@"\n')
+        if 'fna3d' in system:
+            put(d / 'sys/libFNA3D.so.0', 'so', False)
+        if 'theirs' in system:
+            put(card / 'Roms/Ports/celeste/libs/libFNA3D.so.0', 'theirs', False)
+        # a port with save states: its helper, which starts what follows "--"
+        if 'helper' in system:
+            put(d / 'sys/portstate', f'#!/bin/sh\necho "portstate $1" >> "{calls}"\n'
+                                     'while [ "$1" != -- ]; do shift; done; shift; exec "$@"\n')
+        # the launcher's note of the port's key, and a port that draws
+        if 'note' in system:
+            put(d / 'tmp/zyperos_port_vulkan', 'graphics.PRT.Celeste.sh\n', False)
+        if 'draws' in system:
+            put(d / 'draws', '', False)
+        if 'crashes' in system:
+            put(d / 'crashes', '', False)
+        # ...one that Vulkan could not start for, drawn with its own driver
+        # and left by the game's own Exit
+        if 'own' in system:
+            put(d / 'own', '', False)
+        if 'exits' in system:
+            put(d / 'exits', '', False)
+        # the launcher's list of the port's own libraries that cannot load here
+        if 'libs' in system:
+            put(d / 'tmp/zyperos_port_libs', libs, False)
         for p in (zy, bin_, d / 'tmp', card / '.userdata/pixel2', card / 'Roms/PICO-8'):
             p.mkdir(parents=True, exist_ok=True)
         put(zy / 'launch.sh', edit(ROOT / 'sd/zyperos/launch.sh'), False)
@@ -138,6 +172,7 @@ def launch_sh(tmp):
         for c in ('poweroff', 'reboot', 'sync'):
             put(bin_ / c, f'#!/bin/sh\necho {c} >> "{calls}"\n')
         put(bin_ / 'pidof', '#!/bin/sh\nexit 1\n')
+        put(bin_ / 'mount', f'#!/bin/sh\necho "mount $*" >> "{calls}"\nexit {int("nomount" in system)}\n')
         put(bin_ / 'dmesg', '#!/bin/sh\n:\n')
         put(bin_ / 'killall', f'#!/bin/sh\necho "killall $*" >> "{calls}"\n')
         # setsid, as the device's: the program leads a group of its own,
@@ -157,15 +192,22 @@ case $1 in
 esac
 n=$(cat "{d}/runs" 2> /dev/null || echo 0); n=$((n + 1)); echo $n > "{d}/runs"
 echo "launcher $n" >> "{calls}"
-if [ $n = 1 ]; then printf '%s\\n' '{request}' > "{d}/tmp/zyperos_port"; else : > "{d}/tmp/zyperos_poweroff"; fi
+if [ $n = 1 ]; then
+	printf '%s\\n' '{request}' > "{d}/tmp/zyperos_port"
+	[ {int('helper' in system)} = 0 ] || printf '%s\\n\\n\\n' "{d}/states/Celeste.sh" > "{d}/tmp/zyperos-port-states"
+else : > "{d}/tmp/zyperos_poweroff"; fi
 exit 0
 ''')
-        # portkeys: started once; after the program's first start, `keys`
+        # portkeys: started once; after the program's first start, `keys`. Its
+        # wait and the first program's life are 30 s, not 5: on a computer with
+        # much to do, `keys` came before the program had started, or after it
+        # had ended by itself, and a port that was quit looked like one that
+        # ended on its own. launch.sh's own limit below is what ends a check
         put(zy / 'portkeys', f'''#!/bin/sh
 echo "portkeys $*" >> "{calls}"
 trap 'echo "portkeys TERM" >> "{calls}"; exit 0' TERM
 i=0
-while [ $i -lt 100 ] && ! grep -q '^program 1 ' "{calls}"; do sleep 0.05; i=$((i + 1)); done
+while [ $i -lt 600 ] && ! grep -q '^program 1 ' "{calls}"; do sleep 0.05; i=$((i + 1)); done
 {keys}
 while :; do sleep 0.05; done
 ''')
@@ -173,9 +215,18 @@ while :; do sleep 0.05; done
         # runs until it is ended (TERM), the second ends by itself
         put(zy / 'pico8/PICO-8.sh', f'''#!/bin/bash
 n=$(cat "{d}/pruns" 2> /dev/null || echo 0); n=$((n + 1)); echo $n > "{d}/pruns"
-echo "program $n display=$ZYPEROS_DISPLAY" >> "{calls}"
+echo "graphics $n ${{FNA3D_SYSTEM_DRIVER:-none}} ${{PAN_I_WANT_A_BROKEN_VULKAN_DRIVER:-0}}" >> "{calls}"
+# as ZyperOS's FNA3D does at its first frame with Vulkan, where the check says the port draws
+if [ -n "${{FNA3D_SYSTEM_DRIVER_SHOWN:-}}" ] && [ -f "{d}/draws" ]; then : > "$FNA3D_SYSTEM_DRIVER_SHOWN"; fi
+# ...and as it does where Vulkan cannot start and the port's own driver draws
+if [ -n "${{FNA3D_SYSTEM_DRIVER_SHOWN:-}}" ] && [ -f "{d}/own" ]; then echo own > "$FNA3D_SYSTEM_DRIVER_SHOWN"; fi
 trap 'echo "program $n TERM" >> "{calls}"; sleep 0.4; exit 0' TERM
-if [ $n = 1 ]; then i=0; while [ $i -lt 100 ]; do sleep 0.05; i=$((i + 1)); done; fi
+echo "program $n display=$ZYPEROS_DISPLAY" >> "{calls}"
+# a port that crashes as it starts with Vulkan, where the check says so: it ends by itself, at once
+if [ -n "${{FNA3D_SYSTEM_DRIVER:-}}" ] && [ -f "{d}/crashes" ]; then exit 139; fi
+# the game's own Exit: no key of the system's was pressed
+if [ -f "{d}/exits" ]; then sleep 0.2; exit 0; fi
+if [ $n = 1 ]; then i=0; while [ $i -lt 600 ]; do sleep 0.05; i=$((i + 1)); done; fi
 sleep 0.2
 exit 0
 ''')
@@ -212,6 +263,99 @@ exit 0
     request = tab.join((f'{zy}/pico8/PICO-8.sh', f'{card}/Roms/PICO-8/celeste.p8', 'PICO8', 'stretch', 'mp4'))
     restart = f'echo native > "{d}/tmp/zyperos_port_restart"; kill -USR2 $PPID'
 
+    theirs = card / 'Roms/Ports/celeste/libs/libFNA3D.so.0'
+    ours = d / 'sys/libFNA3D.so.0'
+    port = tab.join((f'{zy}/pico8/PICO-8.sh', '', 'PRT', 'stretch', '', '', '', str(theirs)))
+
+    def vulkan(system, request=port, keys='kill -USR2 $PPID'):
+        lines, log, left = run(request, keys, system=system)
+        said = card / '.userdata/pixel2/logs/zyperos.log'
+        log = said.read_text(errors='replace') if said.exists() else ''
+        return (lines, log, [l for l in lines if l.startswith('graphics ')],
+                [l for l in lines if l.startswith('mount ')])
+
+    libs_rows = [(f'/usr/lib/{n}', f'{card}/Roms/Ports/Sand City/libs/{n}', a)
+                 for n, a in (('libcurl.so.4', 'libnghttp2.so.14'), ('libopenal.so.1', 'libsndio.so.7'))]
+    libs = ''.join(tab.join(row) + '\n' for row in libs_rows)
+
+    # A start with Vulkan that showed no frame: the launcher's note is moved
+    # for --port-played, which keeps OpenGL for the port (src/portgfx.h)
+    note, failed, shown = (d / 'tmp' / n for n in ('zyperos_port_vulkan', 'zyperos_port_vulkan_failed',
+                                                   'zyperos_port_vulkan_shown'))
+
+    def by_itself():
+        # One that ended by itself, a crash before its first picture:
+        # started once more at once, with OpenGL, and only once
+        lines, log, gfx, mounts = vulkan(('portroot', 'fna3d', 'theirs', 'note', 'crashes'), keys=':')
+        check(gfx == ['graphics 1 Vulkan 1', 'graphics 2 none 0'] and 'again, with OpenGL' in log,
+              f'one that crashed with no picture: a second start in the same press, with OpenGL ({gfx})')
+        _, ended, second = log.partition('port: ended, 139\n')
+        check(ended and f'port: {zy}/pico8/PICO-8.sh again, with OpenGL' in second.partition('port: ended, ')[0].splitlines(),
+              'the launcher sees a new run after the failed Vulkan attempt')
+        check(failed.exists() and failed.read_text() == 'graphics.PRT.Celeste.sh\n' and not note.exists(),
+              'and its key left for the launcher all the same')
+        check(sum(l.startswith('launcher ') for l in lines) == 2 and lines.index('launcher 2') > lines.index('graphics 2 none 0')
+              and sum(l.startswith('portkeys --') for l in lines) == 1,
+              'the second start ended, the launcher comes back: no third start, portkeys started once')
+        # Vulkan could not start and the port was played all the same, drawn
+        # with its own driver, by FNA3D's word or as its library could not be
+        # covered: the game's own Exit goes to the shelf and not to the game again
+        for what, how in (('own', "FNA3D drew it with the port's own driver"), ('nomount', 'its FNA3D could not be covered')):
+            lines, log, gfx, mounts = vulkan(('portroot', 'fna3d', 'theirs', 'note', 'exits', what), keys=':')
+            check(gfx == ['graphics 1 Vulkan 1'] and "drawn with the port's own driver" in log and 'again, with OpenGL' not in log,
+                  f'{how}, and it was left by its own Exit: no second start ({gfx})')
+            check(failed.exists() and failed.read_text() == 'graphics.PRT.Celeste.sh\n' and not note.exists() and not shown.exists(),
+                  'its key left for the launcher, the mark gone')
+
+    def own_libs():
+        # The port's own libraries that cannot load here, for which the
+        # system's stand in (src/portown.h), bound over them in the port's
+        # own mounts before its script runs
+        plain = tab.join((f'{zy}/pico8/PICO-8.sh', '', 'PRT', 'stretch'))
+        binds = [f'mount --bind {o} {t}' for o, t, _ in libs_rows]
+        left = d / 'tmp/zyperos_port_libs'
+
+        def within(lines, mounts):
+            # portroot, then every bind under it: before it a bind is in the
+            # system's own mounts, over the port's file for good
+            at = [i for i, l in enumerate(lines) if l == 'portroot']
+            return len(at) == 1 and bool(mounts) and at[0] < lines.index(mounts[0])
+        lines, log, gfx, mounts = vulkan(('portroot', 'exits', 'libs'), request=plain, keys=':')
+        check(within(lines, mounts), "the port's own mounts are made first, then the binds")
+        check(mounts == binds, f'each of the system\'s is bound over the port\'s ({mounts})')
+        check('program 1 display=stretch' in lines and mounts and lines.index(mounts[-1]) < lines.index('program 1 display=stretch'),
+              'and then the port starts')
+        check(all(f'port: its own {t.rpartition("/")[2]} asks for {a}, which is not here: {o} instead' in log.splitlines()
+                  for o, t, a in libs_rows), 'the log says which, and what the port\'s asks for')
+        # src/portwhy.c takes "port: /" for a new start of a port
+        check(sum(l.startswith('port: /') for l in log.splitlines()) == 1, 'and one start of a port is still one in the log')
+        check(not left.exists(), 'the list is gone with the port')
+        lines, log, gfx, mounts = vulkan(('portroot', 'exits', 'libs', 'nomount'), request=plain, keys=':')
+        check('program 1 display=stretch' in lines and log.count('could not cover its own') == len(binds),
+              'one that cannot be covered: the port starts as it is, and the log says so')
+        lines, log, gfx, mounts = vulkan(('portroot', 'fna3d', 'theirs', 'exits', 'draws', 'libs'), keys=':')
+        check(mounts == binds + [f'mount --bind {ours} {theirs}'] and gfx == ['graphics 1 Vulkan 1'],
+              f'a port that starts with Vulkan too: both ({mounts})')
+        check(within(lines, mounts), 'these in its own mounts as well')
+        # port_unmount looks at the first card alone, so nothing is laid where
+        # it would outlive the port
+        lines, log, gfx, mounts = vulkan(('exits', 'libs'), request=plain, keys=':')
+        check(not mounts and 'its own' not in log and 'program 1 display=stretch' in lines and not left.exists(),
+              f'a system without mounts of a port\'s own: the port starts as it is ({mounts})')
+        lines, log, gfx, mounts = vulkan(('portroot', 'exits'), request=plain, keys=':')
+        check(not mounts and 'its own' not in log and 'program 1 display=stretch' in lines,
+              f'no list: nothing is covered ({mounts})')
+
+    print('launch.sh, a port whose own library cannot load here (the launcher\'s list):')
+    own_libs()
+
+    if not Path('/proc/self').exists():
+        # port_ours looks at a program in /proc before it sends it a signal
+        print('skipped: launch.sh ending a program (a start again, Quit, POWER), no /proc on this computer')
+        print('launch.sh, a port that starts with Vulkan and ends by itself:')
+        by_itself()
+        return
+
     print('launch.sh, a start again from the in-game menu (the restart file, then USR2):')
     lines, log, left = run(request, restart)
     progs = [l for l in lines if l.startswith('program ') and 'display=' in l]
@@ -243,6 +387,50 @@ exit 0
     progs = [l for l in lines if l.startswith('program ') and 'display=' in l]
     check(progs == ['program 1 display=stretch'] and 'poweroff' in lines,
           f'nothing starts again, and the handheld powers off ({progs})')
+
+    # The request's eighth field, for a port that starts with Vulkan
+    # (src/portgfx.h): the port's own FNA3D, covered with ZyperOS's in the
+    # port's own mounts, and the game told to draw with Vulkan
+    print('launch.sh, a port that starts with Vulkan (the request\'s eighth field):')
+    gfx = [l for l in lines if l.startswith('graphics ')]
+    check(gfx == ['graphics 1 none 0'] and not any(l.startswith('mount ') for l in lines),
+          f'a request of five fields: nothing covered, nothing told ({gfx})')
+    lines, log, gfx, mounts = vulkan(('portroot', 'fna3d', 'theirs'))
+    check(mounts == [f'mount --bind {ours} {theirs}'], f'ZyperOS\'s FNA3D is bound over the port\'s ({mounts})')
+    check(gfx == ['graphics 1 Vulkan 1'], f'the game is told Vulkan, and PanVK to start ({gfx})')
+    check('killall -TERM mp4d' in lines, 'its empty fifth field is not "mp4": MP4 is stopped')
+    check(any(l.startswith('portkeys ') and 'PRT' in l for l in lines), 'the menu\'s tag is still the third')
+    lines, log, gfx, mounts = vulkan(('fna3d', 'theirs'))
+    check(mounts == [f'mount --bind {ours} {theirs}'] and gfx == ['graphics 1 Vulkan 1'],
+          f'the same on an image without a root of its own for the port ({gfx})')
+    for system, what in ((('portroot', 'theirs'), 'no FNA3D of ZyperOS\'s in the system'),
+                         (('portroot', 'fna3d'), 'the port\'s library not on the card')):
+        lines, log, gfx, mounts = vulkan(system)
+        check(gfx == ['graphics 1 none 0'] and not mounts and 'Vulkan asked for' in log,
+              f'{what}: nothing covered, OpenGL as the port sets it, and the log says so ({gfx})')
+    lines, log, gfx, mounts = vulkan(('portroot', 'fna3d', 'theirs', 'note', 'draws'))
+    check(gfx == ['graphics 1 Vulkan 1'] and not failed.exists() and not note.exists() and not shown.exists(),
+          'a port that drew with Vulkan: nothing kept against it, the note and the mark gone')
+    lines, log, gfx, mounts = vulkan(('portroot', 'fna3d', 'theirs', 'note'))
+    check(failed.exists() and failed.read_text() == 'graphics.PRT.Celeste.sh\n' and not note.exists()
+          and 'its next start is with OpenGL' in log and gfx == ['graphics 1 Vulkan 1'],
+          f'one that drew nothing and that the player quit: its key left for the launcher, no second start ({gfx})')
+    by_itself()
+    # A port with save states, asked for with Vulkan all the same (the
+    # launcher asks for none, port_graphics_lib): a state must come back, so
+    # OpenGL each time
+    lines, log, gfx, mounts = vulkan(('portroot', 'fna3d', 'theirs', 'note', 'helper'))
+    check(gfx == ['graphics 1 none 0'] and not mounts and 'portstate run' in lines and 'so OpenGL and not Vulkan' in log
+          and not failed.exists(),
+          f'a port with save states: started by its helper, with OpenGL, and nothing kept against Vulkan ({gfx})')
+    lines, log, gfx, mounts = vulkan(('portroot', 'theirs', 'note'))
+    check(not failed.exists() and not note.exists(),
+          'a start that was not with Vulkan (no library): nothing kept against it, the note gone')
+    lines, log, gfx, mounts = vulkan(('portroot', 'fna3d', 'theirs'),
+                                     tab.join((f'{zy}/pico8/PICO-8.sh', f'{card}/Roms/PICO-8/celeste.p8', 'PICO8',
+                                               'stretch', 'mp4', '', '', str(theirs))))
+    check(gfx == ['graphics 1 Vulkan 1'] and 'killall -TERM mp4d' not in lines,
+          f'"mp4" fifth and an eighth: both read ({gfx})')
 
 
 # ---- 2. the default -------------------------------------------------------
@@ -542,7 +730,7 @@ def launcher(tmp):
 
 
 def main():
-    tmp = Path(tempfile.mkdtemp(prefix='zyperos-pico8-display-'))
+    tmp = Path(scratch.folder('zyperos-pico8-display-'))
     try:
         launch_sh(tmp)
         if BINARY.is_file():

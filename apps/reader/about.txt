@@ -1,0 +1,9 @@
+Books makes your handheld a pocket book.
+
+Put your books in the Books folder on the card, and they are on the shelf with their covers. It opens EPUB and FB2 books, and plain text and HTML files too. Four classics come with it, each in its own language: Alice's Adventures in Wonderland, The Adventures of Sherlock Holmes, Dom Casmurro and Don Quijote.
+
+It keeps your page in every book. Close it, play a game, turn the handheld off: the book opens where you stopped. Bookmarks keep the pages you want to find again.
+
+The page is yours to set: the size of the text, the typeface, the line space, the margins, and a light or dark page. L1 and R1 turn the page, L2 and R2 go to the next chapter. Details (X) has the text settings, the contents, search and bookmarks. Notes and pictures open on the page.
+
+What it does not do: it has no shop and downloads nothing. It does not open books locked with DRM, PDF files, comics or audiobooks. It cannot show books in Arabic, Hebrew or Hindi yet.

@@ -25,9 +25,12 @@ These are 1024x768 frames rendered by the native ZyperOS launcher, not edited
 mockups or photographs of a running device. `brick/` holds the
 TrimUI Brick's, by the Pixel 2 shots' names (`--device brick`, at its own
 1024x768 screen with its keys and its drawing): `tools/readme-shots.py` with its
-`DEVICE` set to `brick`. `smartpro/`, `r36s/`, `g350/` and `smartpros/` hold
+`DEVICE` set to `brick`. `smartpro/`, `r36s/`, `g350/`, `smartpros/`, `r36hpromax/`,
+`r36ultrax/`, `r36splus/`, `r36h/` and `r46h/` hold
 the same shots for the other handhelds (`DEVICE=smartpro`, `DEVICE=r36s`,
-`DEVICE=g350` and `DEVICE=smartpros`); the Smart Pro's and the Smart Pro S's
+`DEVICE=g350`, `DEVICE=smartpros`, `DEVICE=r36hpromax`, `DEVICE=r36ultrax`,
+`DEVICE=r36splus`, `DEVICE=r36h` and `DEVICE=r46h`); the R36S Plus's are
+1056x1056, its square canvas; the Smart Pro's and the Smart Pro S's
 are 1368x768, the 16:9 canvas the launcher draws their 1280x720 screens with. The web
 page's device switch shows them in place of the Pixel 2's. The `desk-` shots are desk mode's own window (docs/building.md,
 "Work on the UI without a device"): the launcher drawn as the GKD Pixel 2 or
@@ -60,7 +63,7 @@ page's fixture names; the in-game menu and Controls shots stand over a
 Spyro the Dragon screenshot; the video snaps behind the play marks are two
 seconds of each game's libretro screenshot. `captures.json` names every
 picture used, its set and its checksum. The games and their art belong to
-their owners: ZyperOS ships no games and no art, and only these composed
+their owners: ZyperOS ships only free games by their authors (`res/starter`) and no art of others, and only these composed
 screenshots are in the repository.
 
 The home screens show ZyperOS's own system art (design/systems/original,

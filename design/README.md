@@ -16,13 +16,14 @@ under another name from `export/`, which `make design` writes.
 |---|---|---|
 | `DESIGN.md` | the rules: principles, canvas, color, type, space, shape, motion, sound, Zyper, every component | by hand; its generated tables by `tools/designdef.py` |
 | `tools/` | every design generator (below) | by hand |
-| `fonts/` | Lexend (`menu.ttf`, `title.ttf`, and `web/`, the site's), the Chinese, Japanese and Korean cuts, Caveat (`hand.ttf`), their licences | as they come; the cuts by `tools/cjkfont.py` and `tools/korean-font.py` |
+| `fonts/` | Lexend (`menu.ttf`, `title.ttf`, and `web/`, the site's), the Chinese, Japanese, Korean and Russian cuts, Caveat (`hand.ttf`), their licences | as they come; the cuts by `tools/cjkfont.py`, `tools/korean-font.py` and `tools/russian-font.py` |
 | `sounds/` | the interface sounds, one folder a voice | `tools/gensounds.py`, from the tones in `tools/designdef.py` |
 | `brand/` | Zyper's head, the lockup (dark and light), the wordmark, the square icon, Zyper's photo | `tools/genzyper.py`, from `tools/zyperdef.py`; the photo as it is |
-| `pixel/` | every sprite drawn on cells: glyphs, toys, things, ranks, and the palette | by hand, as text (its README says the format); drawn by `tools/pixelart.py` |
-| `systems/original/` | the system and folder art: sources, animations, the PortMaster art in `utility/` | by hand; packed by `tools/systemart-original-pack.py` |
+| `pixel/` | every sprite drawn on cells: glyphs, toys, things, ranks, what an app asks for, the store's states, and the palette | by hand, as text (its README says the format); drawn by `tools/pixelart.py` |
+| `systems/original/` | the system and folder art: sources, animations, the PortMaster art in `utility/` | by hand, as cells in `pixel/` (its README says the format); built by `tools/systemart-pixel.py`. The three Game Boys are packed by `tools/systemart-original-pack.py` |
 | `systems/system-icons/` | the launcher's atlases and stills | `tools/systemart.py` (`make system-art`) |
 | `handhelds/models/` | each handheld's 3D model, poster, thumbnail and music screen | `tools/build-*-model.py` (Blender) and the launcher's own shots |
+| `handhelds/packed/` | the models ZyperOS Installer shows, about 30% smaller, with each one's sum and its source's | `installer/tools/pack-models.py` (gltfpack), from `handhelds/models/` |
 | `illustrations/` | Zyper from the side, Zyper saying thank you (the picture on Stripe's payment page), the loading loop, the boot and first start, the tutorial's Home previews, the PICO-8 art, Singles' cover | `tools/genzyperside.py`, `genzyperthanks.py`, `genloading.py`, `genboot.py`, `genfirststart.py`, `genbootslow.py`, `genclosed.py`, `genpico8-art.py`, `gensingles.py`; the previews by `make tour-previews` |
 | `platforms/` | the logos of the systems ZyperOS Installer runs on, one color, on the download page | from Simple Icons (CC0 1.0); `windows.svg` by hand |
 | `mock/` | the browser kit design labs are built on | `tokens.js` by `tools/designdef.py`; the rest by hand |
@@ -42,6 +43,7 @@ them; `make check-design-export` fails when one is stale, missing or extra.
 | `export/web/` | `wordmark.png` | 110 x 31 at 1x (the word in the 1x lockup), `@2x`, `@3x` |
 | `export/web/glyphs/`, `toys/` | every glyph and toy in `pixel/`, as masks (black with alpha, for `mask-image` over `currentColor`) | 1 px a cell (glyphs) and 2 px a cell (toys) at 1x, `@2x`, `@3x` |
 | `export/web/ranks/`, `things/` | every rank and thing in `pixel/`, outlined, in color | 2 px a cell (ranks) and 3 px a cell (things) at 1x, `@2x`, `@3x` |
+| `export/web/asks/` | what an app asks for, every sprite of `pixel/asks/`, outlined, in color | 3 px a cell at 1x (42 px, as the launcher's rows show them on a 640 x 480 panel), `@2x`, `@3x` |
 | `export/android/res/drawable-*/` | `zyper_lockup.png`, the word dark; `drawable-night-*` the word white | 56 dp tall (the About screen): mdpi, hdpi, xhdpi, xxhdpi, xxxhdpi (1, 1.5, 2, 3, 4 times) |
 | `export/android/res/drawable-*/` | `zyper_lockup_small.png`, the same two | 40 dp tall (the header), at the same densities |
 
@@ -61,6 +63,7 @@ sources here, never by hand, and their check fails when they differ:
 | the token blocks in `res/web/app.css`, `res/web/play/play.css`, `portal/public/board/board.css`, `installer/ui/style.css`, `android/.../values*/design.xml`, `android/.../ui/Design.kt` | `tools/designdef.py` | each page's and app's own stylesheet |
 | `res/web/*.svg` (Zyper, the mark, the icon) | `tools/genzyper.py` | the File Transfer page is served from `res/web` |
 | `src/zypermark.h`, `src/hudglyphs.h`, `src/systemart_data.h` | `tools/genzyper.py`, `tools/genhudglyphs.py`, `tools/systemart.py` | the launcher draws them from C |
+| `src/pixelart.h` | `tools/pixelart.py launcher` (`make design`) | the launcher draws `pixel/`'s sprites from C (`src/ds/pixel.c`); `make check-pixelart` |
 
 ## Changing something
 
@@ -68,7 +71,8 @@ sources here, never by hand, and their check fails when they differ:
    `pixel/`, Zyper in `tools/zyperdef.py`...).
 2. Run its generator: `make design` for the tokens and the exports, or the
    one its row above names.
-3. `make check-design check-design-export check-design-files` and the generator's own check.
+3. `make check-design check-design-export check-design-files` and the generator's own check
+   (`check-pixelart` for a sprite the launcher draws).
 
 The launcher's device paths do not follow this folder: `mk/payload.sh` puts
 each file where the handheld reads it (`res/sounds`, `res/loading`,

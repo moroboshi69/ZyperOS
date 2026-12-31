@@ -1,0 +1,9 @@
+# Video's words in English: what every other language falls back to.
+title = Video
+play = Play
+pause = Pause
+paused = Paused
+again = Start Over
+about = H.264, 320 x 240, 30 pictures a second, from a file in this app.
+not.here = This handheld does not play this video.
+not.read = The video in this app cannot be read.

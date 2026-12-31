@@ -229,7 +229,23 @@ int main(void)
 	CHECK(pg.warn[0] && is(&pg, "A", "Try Again", SUA_CHECK), "could not look: why, and A Try Again looks");
 	v = base("state error\nversion 0.2.0\ndownload 14200000\n");
 	su_page_build(&v, &pg);
-	CHECK(pg.warn[0] && is(&pg, "A", "Try Again", SUA_DOWNLOAD), "download failed: why, and A Try Again downloads");
+	CHECK(!strcmp(pg.warn, "The download did not finish. Check the Wi-Fi and try again.") &&
+	      is(&pg, "A", "Try Again", SUA_DOWNLOAD), "download failed: why, and A Try Again downloads");
+	v = base("state error\nversion 0.2.0\ndownload 14200000\nnot-installed failed\n");
+	su_page_build(&v, &pg);
+	CHECK(!strcmp(pg.warn, "The update was not installed. If this happens again, use Report a Bug.") &&
+	      is(&pg, "A", "Try Again", SUA_DOWNLOAD),
+	      "downloaded and not installed: says that and the way out, not the Wi-Fi's line");
+	v = base("state error\nversion 0.3.0-rc.1\ndownload 14200000\nnot-installed test\n");
+	su_page_build(&v, &pg);
+	CHECK(!strcmp(pg.warn, "This is a test version. Choose the Test channel to install it.") &&
+	      is(&pg, "A", "Try Again", SUA_DOWNLOAD), "a test build refused on Stable: its own line");
+	v = base("state error\nversion 0.0.9\nkind system\nother 0.0.9\nrollback-folder back\nnot-installed back\n");
+	snprintf(v.prev, sizeof v.prev, "0.0.9");
+	su_page_build(&v, &pg);
+	CHECK(!strcmp(pg.warn, "Roll Back did not work. If this happens again, use Report a Bug.") &&
+	      is(&pg, "A", "Look Again", SUA_CHECK) && is(&pg, "Y", "Roll Back to 0.0.9", SUA_ROLLBACK),
+	      "a Roll Back that failed: says that, Y goes again, and nothing offers a download");
 	v = base("state space\nversion 0.2.0\ndownload 14200000\n");
 	su_page_build(&v, &pg);
 	CHECK(!strcmp(pg.warn, "The card is too full for the update. Make room on it, then try again.") &&
@@ -353,6 +369,24 @@ int main(void)
 	v.wifi = false;
 	su_page_build(&v, &pg);
 	CHECK(!strcmp(pg.sub, "It goes on from where it stopped when Wi-Fi is back."), "stopped offline: it goes on by itself");
+
+	/* What confirm leaves after the first good start of a new system: no
+	 * look, so no time, and what the other slot holds. Roll Back with no
+	 * network, and a look as soon as there is one */
+	v = base("state idle\nslot b\nother 0.1.0\nrollback-folder back\npid 9\n");
+	snprintf(v.prev, sizeof v.prev, "%s", v.st.other);
+	v.wifi = false;
+	su_page_build(&v, &pg);
+	CHECK(v.st.state == SU_IDLE && !v.st.time && !pg.to[0] && is(&pg, "Y", "Roll Back to 0.1.0", SUA_ROLLBACK) &&
+	      !btn(&pg, "A"), "after an update, no network: Y Roll Back to 0.1.0");
+	{
+		su_auto au;
+
+		memset(&au, 0, sizeof au);
+		su_auto_step(&au, &v, 1000, 1793900000LL);
+		v.wifi = true;
+		CHECK(su_auto_step(&au, &v, 3000, 1793900000LL) == SU_AUTO_CHECK, "  ...and Wi-Fi joined: a look at once");
+	}
 
 	/* What the launcher starts by itself (su_auto_step) */
 	{
@@ -515,6 +549,11 @@ int main(void)
 		CHECK(su_auto_step(&au, &v, 1000, T0) == SU_AUTO_RESUME,
 		      "auto: cut, from the card over a phone's link: goes on, nothing comes over it");
 	}
+
+	CHECK(su_start_once("root=/dev/mmcblk0p2 zyperos.slot=a zyperos.trial=0 zytheme=- zyperos.once=1 zycharge=0\n") &&
+	      su_start_once("zyperos.once=1") && !su_start_once("zyperos.slot=a zyperos.trial=0\n") &&
+	      !su_start_once("zyperos.once=10") && !su_start_once("xzyperos.once=1 zyperos.once=0") && !su_start_once(""),
+	      "a start on the other slot for one time, by the kernel's line");
 
 	if (fails) { printf("check-sysupdate: %d failed\n", fails); return 1; }
 	printf("check-sysupdate: all passed\n");

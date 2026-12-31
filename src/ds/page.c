@@ -8,11 +8,13 @@
 
 #include "ds/flex.h"
 #include "ds/mark.h"
+#include "ds/sysart.h"
 #include "home.h"        /* page_hint: a button glyph and its word */
 #include "linebreak.h"
 #include "menu.h"        /* MENU_IS_MARK: a row's mark is no key */
 #include "platform.h"    /* ZYPEROS_SCREEN_W: the design space */
 #include "ui.h"
+#include "../textadd.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -102,6 +104,10 @@ void ds_page_head(SDL_Renderer *r, const ds_page_frame *f, ds_head_style style, 
 		int sx = hx;
 		char fit[192];
 
+		/* In **label** where it is wider than the page in **title**, as a
+		 * line of DS_HEAD_TWO is: a heading with a name in it ("Stopped on
+		 * Brick 0C11") is longer in some languages. Cut only past that. */
+		if (ui_text_width(ft, title) > room) ft = ui_font(UI_F_LABEL);
 		ui_fit_text(ft, title, fit, sizeof fit, room);
 		ui_text(r, ft, fit, hx, ui_cap_y(ft, two ? DS_PAGE_TITLE_Y : DS_PAGE_HEAD_Y), -1, UI_TEXT);
 		if (two) {
@@ -111,7 +117,8 @@ void ds_page_head(SDL_Renderer *r, const ds_page_frame *f, ds_head_style style, 
 				sx = hx + DS_PAGE_SUB_MARK + DS_HINT_GAP;
 			}
 			ui_fit_text(fs, sub, fit, sizeof fit, f->x1 - sx);
-			ui_text(r, fs, fit, sx, ui_cap_y(fs, DS_PAGE_SUB_Y), -1, UI_TEXT_SOFT);
+			ui_text(r, fs, fit, sx, ui_cap_y(fs, DS_PAGE_SUB_Y), -1,
+			        style == DS_HEAD_SUB_WARN ? ui_col(theme()->warning, 255) : UI_TEXT_SOFT);
 		}
 	}
 }
@@ -142,6 +149,72 @@ void ds_page_line(SDL_Renderer *r, const ds_page_frame *f, const ds_line_item *i
 	}
 }
 
+void ds_page_row_draw(SDL_Renderer *r, const ds_page_frame *f, const ds_page_row *row, int y)
+{
+	const ds_theme *t = theme();
+	TTF_Font *fm = ui_font(UI_F_MENU), *fs = ui_font(UI_F_META);
+	const int pad = DS_GRID_GAP, cy = y + DS_PAGE_ROW / 2;
+	const SDL_Color on = ui_col(t->on_accent, 255);
+	const SDL_Color name = row->focus ? on : row->dead ? UI_TEXT_DIM : UI_TEXT;
+	const SDL_Color value = row->focus ? on : row->dead ? UI_TEXT_DIM : UI_TEXT_SOFT;
+	int x = f->x0 + pad, right = f->x1 - pad;
+	char fit[LB_LINE];
+
+	if (row->focus)
+		ui_round_rect(r, &(SDL_Rect){ f->x0, y, f->x1 - f->x0, DS_PAGE_ROW }, DS_RADIUS_ROW, ui_col(t->accent, 255));
+	if (row->art || row->art_room) {
+		ds_sysart_draw(r, row->art, x, cy, DS_PAGE_ROW, row->dead ? 255 * DS_PAGE_ROW_DEAD / 100 : 255);
+		x += DS_PAGE_ROW + DS_PAGE_ROW_GAP;
+	}
+	if (row->turns) {
+		ds_side_mark(r, (float)right, (float)cy, false, value);
+		right -= DS_MORE_H + DS_HINT_GAP;
+	}
+	if (row->value && *row->value) {
+		ui_text(r, fs, row->value, right, ui_cap_y(fs, cy), 1, value);
+		right -= ui_text_width(fs, row->value) + DS_HINT_GAP;
+	}
+	if (row->turns) {
+		ds_side_mark(r, (float)(right - DS_MORE_H), (float)cy, true, value);
+		right -= DS_MORE_H + DS_HINT_GAP;
+	}
+	if (row->tick) {
+		ui_glyph_draw(r, UI_GLYPH_CHECK, right - DS_MARK_LINE / 2, cy, DS_MARK_LINE, ui_col(t->accent_ink, 255));
+		right -= DS_MARK_LINE + DS_HINT_GAP;
+	}
+	if (row->bar >= 0) {
+		const SDL_Rect track = { right - DS_SCALE_MIN_W, cy - DS_BAR / 2, DS_SCALE_MIN_W, DS_BAR };
+
+		ds_bar_in(r, &track, track.w * row->bar / DS_PAGE_ROW_BAR, ui_col(t->track, 255),
+		          ui_col(row->warn ? t->warning : t->accent_ink, 255));
+		right -= DS_SCALE_MIN_W + DS_HINT_GAP;
+	}
+	ui_fit_text(fm, row->name ? row->name : "", fit, sizeof fit, right - x);
+	ui_text(r, fm, fit, x, ui_cap_y(fm, cy), -1, name);
+}
+
+void ds_page_quiet(SDL_Renderer *r, const ds_page_frame *f, const char *left, ui_glyph mark, const char *right,
+                   int cy)
+{
+	TTF_Font *fs = ui_font(UI_F_META);
+	const int pad = DS_GRID_GAP, x = f->x0 + pad;
+	int end = f->x1 - pad;
+	char fit[LB_LINE];
+
+	if (right && *right) {
+		ui_text(r, fs, right, end, ui_cap_y(fs, cy), 1, UI_TEXT_DIM);
+		end -= ui_text_width(fs, right) + DS_HINT_GAP;
+		if (mark != UI_GLYPH_COUNT) {
+			ui_glyph_draw(r, mark, end - DS_PAGE_SUB_MARK / 2, cy, DS_PAGE_SUB_MARK, UI_TEXT_DIM);
+			end -= DS_PAGE_SUB_MARK + pad;
+		}
+	}
+	if (left && *left) {
+		ui_fit_text(fs, left, fit, sizeof fit, end - x);
+		ui_text(r, fs, fit, x, ui_cap_y(fs, cy), -1, UI_TEXT_DIM);
+	}
+}
+
 #define DS_PAGE_SEP "   ·   "
 
 void ds_page_meta(SDL_Renderer *r, const ds_page_frame *f, const menu_row *rows, int n, int cy, unsigned now)
@@ -154,11 +227,11 @@ void ds_page_meta(SDL_Renderer *r, const ds_page_frame *f, const menu_row *rows,
 
 	/* the whole, for its width and for the check that it fits */
 	line[0] = '\0';
-	for (k = 0; k < n && at < sizeof line; k++) {
+	for (k = 0; k < n; k++) {
 		bool note = ROW_IS_NOTE(rows[k]);
 
-		at += (size_t)snprintf(line + at, sizeof line - at, "%s%s%s%s", k ? DS_PAGE_SEP : "", rows[k].label,
-		                       note ? "" : "  ", note ? "" : rows[k].value);
+		text_addf(line, sizeof line, &at, "%s%s%s%s", k ? DS_PAGE_SEP : "", rows[k].label,
+		          note ? "" : "  ", note ? "" : rows[k].value);
 	}
 	w = ui_text_width(ft, line);
 	if (w > room) {

@@ -11,7 +11,9 @@
 #include <stdbool.h>
 #include <stddef.h>
 
-#define CODEFS_MAX       96
+#include "coreoptmax.h"
+
+#define CODEFS_MAX       CORE_OPTIONS_MAX   /* Diatom's table's too */
 #define CODEFS_KEY_MAX   80
 #define CODEFS_VAL_MAX   128
 #define CODEFS_DESC_MAX  160
@@ -27,6 +29,7 @@ typedef struct {
 	char key[CODEFS_KEY_MAX];
 	char desc[CODEFS_DESC_MAX];
 	char deflt[CODEFS_VAL_MAX];
+	char active[8];                 /* live GPU backend, never cached */
 	char value[CODEFS_VAL_MAX];   /* last known / current when from OPTIONS */
 	/* One heap string of the values (each cut at CODEFS_VAL_MAX), joined by
 	 * NULs; vals[] points into it. Free with codef_clear / codefs_clear. */
@@ -42,6 +45,11 @@ typedef struct {
 	/* OPTMORE lines still to come for this option (its OPTION line's
 	 * more=), each adding values with codef_parse_more */
 	int  more;
+	/* The core's word on the row (Diatom's hidden=): `hides` where this core
+	 * shows and hides its options at all, `hidden` where it hides this one
+	 * now. The option is the same either way: its pick is kept and sent, and
+	 * Reset Core Settings takes it back. */
+	bool hides, hidden;
 	/* Which of the values= fields each value was: one Diatom could not
 	 * take back is left out, so labels= is matched by this */
 	unsigned char src[CODEFS_VALUES_MAX];
@@ -81,6 +89,11 @@ void codef_set_labels(codef *o, const char *pipe);
  * itself. "" for an `i` that is not a value. */
 const char *codef_label(const codef *o, int i);
 
+/* One line of Diatom's answer (or of the cache) into `s`: an OPTION line's
+ * option after the others, an OPTMORE line's values onto the last one, any
+ * other line nothing. An option past CODEFS_MAX is dropped, said in the log. */
+void codefs_line(codefs *s, const char *line);
+
 /* Read a cache file of OPTION lines into `out` (cleared first). */
 bool codefs_load_file(codefs *out, const char *path);
 
@@ -112,11 +125,29 @@ int codefs_load_allow(const char *path, const char *core,
 void codefs_filter(codefs *io,
                    const char allow[][CODEFS_KEY_MAX], int n_allow);
 
+/* Whether the core shows and hides its options as others change, so the page
+ * asks for the list again after a change. */
+bool codefs_hides(const codefs *s);
+
+/* The options that have a row, in order: their places in `s` into `opt`
+ * (CODEFS_MAX of them). How many. */
+int codefs_rows(const codefs *s, int *opt);
+
+/* Takes what is hidden from `now`, the core's list asked for again, by key;
+ * an option `now` does not have stays as it is. True when some row came or
+ * went. */
+bool codefs_follow(codefs *s, const codefs *now);
+
 /* Index of `value` in `o->vals`, or -1. */
 int codef_value_index(const codef *o, const char *value);
 
 /* Step `cur` by `dir` (+1 / -1) round the values; returns the new index. */
 int codef_value_step(const codef *o, int cur, int dir);
+
+/* Whether `value` is buttons pressed together, joined by "+" ("l1+r1+l3",
+ * as PCSX ReARMed names its analog switch's), with `button` ("l3", "r3")
+ * one of them. False for any value with a word that is no button. */
+bool codef_combo_has(const char *value, const char *button);
 
 /* Database key "coreopt.<tag>.<option>" into `out`. */
 void codef_db_key(const char *tag, const char *option, char *out, size_t n);

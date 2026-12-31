@@ -23,9 +23,9 @@
 #include <stdbool.h>
 
 /* usbrole's state line:
- * "plug=3 ask=1 pin=1 vbus=0 computer=0 role=device auto=0 paused=0 fed=-"
- * (paused= is read as 0, and fed= as USBPOWER_FED_UNTOLD, when a usbrole
- * from before them leaves them out) */
+ * "plug=3 ask=1 pin=1 vbus=0 computer=0 role=device auto=0 paused=0 fed=- there=- contact=0"
+ * (paused= is read as 0, and fed=, there= and contact= as untold, when a
+ * usbrole from before them leaves them out) */
 
 /* fed=: whether another ZyperOS handheld feeds this one over the cable
  * (plastron's usbrole, rule.h ur_fed_word): such a handheld sets the
@@ -33,13 +33,24 @@
  * SET_CONFIGURATION (the kernel's 9-px2-usbfed-3), and a computer the
  * first. So with power in from a data port, which a computer's and a
  * handheld's port both are to the PHY, the gadget's configuration is what
- * tells them apart, and Computer Connected waits for it (usblink.h). */
+ * tells them apart, and the word on a computer waits for it (usblink.h). */
 enum {
 	USBPOWER_FED_UNTOLD,    /* "-": a board without the gadget (the R36S), or an older usbrole */
 	USBPOWER_FED_NO,        /* "no": no power in from a data port, as usbrole saw last */
 	USBPOWER_FED_WAIT,      /* "wait": from a data port, the gadget not configured yet */
 	USBPOWER_FED_COMPUTER,  /* "computer": configured, a computer's (the first) */
 	USBPOWER_FED_HANDHELD   /* "handheld": configured "Fed by a handheld" */
+};
+
+/* there=: what is at the far end of a port that is a host, where no device
+ * answers on it (plastron's usbrole, contact.h: the R36S's OTG port at rest,
+ * read off the data lines). A port that is a device says "-": its gadget
+ * controller tells (udcpeer.h). */
+enum {
+	USBPOWER_THERE_UNTOLD,    /* "-": a contact seen once, or an older usbrole */
+	USBPOWER_THERE_NOTHING,   /* "nothing", or a device of the port's own */
+	USBPOWER_THERE_COMPUTER,  /* "computer" */
+	USBPOWER_THERE_CHARGER    /* "charger" */
 };
 
 typedef struct {
@@ -53,6 +64,9 @@ typedef struct {
 	bool     paused;      /* ...but not now: a computer was just on the port,
 	                       * so a plug is asked about (rule.h) */
 	int      fed;         /* USBPOWER_FED_* */
+	int      there;       /* USBPOWER_THERE_* */
+	int      contact;     /* which computer it is: a new number at each new plug
+	                       * alone, or -1 untold (contact.h, uc_plug) */
 } usb_power;
 
 bool usbpower_parse(const char *text, usb_power *out);
@@ -88,7 +102,8 @@ bool usbpower_waits(const usb_power *p);
  * network only with a computer it trusts (paired), which the handheld cannot
  * be: once it is seen on the bus, its own message (Wi-Fi File Transfer, or
  * an adapter and a USB-A to USB-C cable) takes the place of Phone's. */
-enum { USBPOWER_SAY_NONE, USBPOWER_SAY_COMPUTER, USBPOWER_SAY_PHONE, USBPOWER_SAY_IPHONE };
+enum { USBPOWER_SAY_NONE, USBPOWER_SAY_COMPUTER, USBPOWER_SAY_PHONE, USBPOWER_SAY_IPHONE,
+       USBPOWER_SAY_IPHONE_NET };
 
 /* The message `say` for plug `plug` is over: the cable out (the pin idle),
  * another plug or usbrole unread; Computer's also with power in (the
@@ -135,6 +150,30 @@ int usbpower_follow(usbpower_follow_state *f, const usb_power *p, unsigned now_m
  * stops. Never on Automatic, which powers it anyway. */
 #define USBPOWER_RESUME_MS 8000u
 bool usbpower_resume(const usb_power *p, bool kept, unsigned since_start_ms);
+
+/* Save the confirmed role, including on a system reboot which does not run
+ * the launcher's power-off handler. Pass the last observed state to write
+ * only on a transition, or NULL for the final snapshot. */
+bool usbpower_store(const char *path, const usb_power *p, bool *last);
+
+/* The same on a port that is a host only when asked (host_demand: the
+ * BatleXP G350, MENU > USB Accessories On), which has no plugs to count and
+ * was Off again at every start, with the Wi-Fi adapter still in (Board #357).
+ * One pass, `seen` whether any device is on the bus: USBPOWER_KEPT_ON to ask
+ * for the port once, within USBPOWER_RESUME_MS of the start and with no
+ * power coming in, and USBPOWER_KEPT_OFF when nothing showed up on it in
+ * USBPOWER_KEPT_LOOK_MS, the accessory taken out while the handheld was off.
+ * `kept` ends with the answer. A player who turned it On meanwhile keeps it:
+ * nothing is asked then, nor turned off. usbrole's own rules (a computer, a
+ * charger) hold as for the menu's On. */
+#define USBPOWER_KEPT_LOOK_MS 10000u
+enum { USBPOWER_KEPT_NOTHING, USBPOWER_KEPT_ON, USBPOWER_KEPT_OFF };
+typedef struct {
+	bool     kept;        /* an accessory was powered at the last power-off */
+	bool     asked;       /* ...and the port asked for, at: */
+	unsigned at;
+} usbpower_kept;
+int usbpower_kept_step(usbpower_kept *k, const usb_power *p, bool seen, unsigned since_start_ms);
 
 /* The same Wi-Fi adapter plugged in day after day was asked about every
  * time (until 2026-11-13, when Zyper learned to remember). So the player's USB

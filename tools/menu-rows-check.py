@@ -62,12 +62,14 @@ PAIRS = {"Home Screen", "System Order", "Clock", "Audio Output", "USB Accessorie
          "Corners", "Swap Screens", "Stylus", "Pak", "power: Turn Off"}
 # Rows that open a list or a page of their own on A: Language's list, and
 # the pages whose row says one of their choices, which Left and Right step
-# in place (Night Mode's mode, Theme's accent, Screen Colors' look); and
+# in place (Night Mode's mode, Theme's accent, Screen Colors' look, and the time
+# Screensaver and Auto Off say, whose page is one, DESIGN.md 11.38); Videos
+# For's list, each choice with how many and how much; and
 # Screen Colors' own Look row, whose list the page opens with the whole
 # screen in the look under the cursor, keeping the one picked at once (a
 # choice sent as steps would put every look between on the panel).
 # A row's name, or its page's and its name ("screen: Look")
-OWN = {"Language", "Night Mode", "Theme", "Screen Colors", "screen: Look"}
+OWN = {"Language", "Night Mode", "Theme", "Screen Colors", "Videos For", "screen: Look", "menu: Screensaver", "menu: Auto Off"}
 # Of those, the one Left and Right leave alone: a language put on restarts
 # the game's resident and every face, a press each
 OWN_NO_STEP = {"Language"}
@@ -77,10 +79,11 @@ OWN_NO_STEP = {"Language"}
 STATUS = {"Home Systems", "Menu Music", "Wi-Fi", "Wi-Fi File Transfer", "ScreenScraper",
           "RetroAchievements", "Date & Time", "Sticks", "LED Lights", "Storage", "Games", "Cheats",
           "Achievements", "Delete All", "SteamGridDB", "On the Card", "Playing", "Shows", "Bluetooth",
-          "Sync", "System Update", "Core Settings", "Play Time", "Downloads"}
+          "Sync", "Immich", "Share Games", "Share Screen", "System Update", "Core Settings", "Play Time", "Downloads"}
 # What every row with a table must have from its sound class: it steps on
-# Left and Right (rings round, stops at its ends, or plays its own)
-SND_STEPS = 1 | 2 | 4
+# Left and Right (rings round, stops at its ends, or plays its own; 8 is
+# stopping at its ends too, where A opens a page or a list: MENU_SND_ENDS)
+SND_STEPS = 1 | 2 | 4 | 8
 # A graded bar's value (src/ds/scale.c's mark): a scale, not choices
 SCALE = "\x1bscale "
 # The pages whose rows say a key chord, or the words for none (hotkeys.none)

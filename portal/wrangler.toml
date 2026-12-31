@@ -79,6 +79,20 @@ ZYPERBOT_BATCH_WAIT = "120"
 ZYPERBOT_BATCH_LIMIT = "180"
 ZYPERBOT_WAIT_MAX = "360"
 ZYPERBOT_CONFIDENCE = "high"
+# Apps (src/apps.js; README.md, "Apps"): the Board's side of the app store.
+# Off until APPS is "on": no route answers, the timer does nothing. The
+# catalog's repository, and the Board's GitHub App on it (its id and its
+# installation's; its key is the secret APPS_APP_KEY).
+APPS = "off"
+APPS_PUBLISH = "off"
+APPS_OWNER_GITHUB_ID = "6200673"
+APPS_REPO = "tarikbc/ZyperOS-Apps"
+APPS_APP_ID = "6370255"
+APPS_APP_INSTALLATION = "196749486"
+# The number of GitHub Actions' own account, which sets the catalog's status
+# `checks`: read it from GitHub at the deploy (README.md). With none, the
+# Board decides nothing.
+APPS_ACTIONS_BOT_ID = "41898282"
 
 [[d1_databases]]
 binding = "DB"

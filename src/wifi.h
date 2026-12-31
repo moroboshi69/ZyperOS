@@ -3,6 +3,7 @@
 #define ZYPEROS_WIFI_H
 
 #include <stdbool.h>
+#include <stddef.h>
 
 /* WiFi, over the stock wpa_supplicant.
  *
@@ -21,6 +22,15 @@
 #define WIFI_BSSID_MAX 18     /* "aa:bb:cc:dd:ee:ff" plus the terminator */
 #define WIFI_MAX_NETS  24
 
+enum { WIFI_AUTO = 0, WIFI_24 = 1, WIFI_5 = 2, WIFI_6 = 4 };
+int wifi_band(int mhz);
+/* Station frequencies that the supplicant reports for this radio. */
+bool wifi_freq_list(const char *caps, int band, char *out, size_t cap);
+bool wifi_dual_band(void);
+/* The bands of a network's freq_list ("5180 5240"), as wpa_cli prints it. 0
+ * for no limit: "0", "FAIL" or nothing. */
+int wifi_list_bands(const char *freqs);
+
 typedef struct {
 	char ssid[WIFI_SSID_MAX];
 	/* The radio heard ("02:1a:11:f0:7f:2a"): the strongest one of the
@@ -28,6 +38,9 @@ typedef struct {
 	 * wifi_scan_take_named's. "" when the scan gave none that is one. */
 	char bssid[WIFI_BSSID_MAX];
 	int  signal;              /* dBm, less negative is stronger */
+	int  mhz;                 /* frequency of this BSSID, 0 if unknown */
+	int  bands;               /* bands heard with matching security */
+	int  only;                /* a saved network's band, 0 for any */
 	bool secured;             /* needs a passphrase */
 	bool known;               /* already saved in wpa_supplicant.conf */
 } wifi_net;
@@ -49,7 +62,7 @@ void wifi_down(void);
  * takes up to two seconds, its own script's wait for the supplicant to go. */
 long wifi_down_begin(void);
 /* The radio on or off without waiting for it, for the FN switch's Wi-Fi Off
- * (src/fnswitch.h): the service's start or stop as a program of its own
+ * (src/fnswitch.h) and the Quick Settings tile, in src/wifinow.c: the service's start or stop as a program of its own
  * (spawn_detached), and only when the supplicant is not already as asked,
  * so a radio that is on keeps its network. The status corner and the Wi-Fi
  * screen see it come and go as they always do. */
@@ -70,14 +83,18 @@ int wifi_known(wifi_net *out, int max);
  * the ones somebody is looking for - so this splits the waiting out.
  *
  *   wifi_scan_start()  kick it off; false if the supplicant is not answering
- *   wifi_scan_poll()   0 running, 1 results ready, -1 no scan running.
- *                      Safe every frame: it does nothing until its next
- *                      second is due.
+ *   wifi_scan_poll()   0 running, 1 results ready, -1 failed or inactive.
+ *                      Safe every frame. Reads pending control events.
+ *   wifi_scan_cancel() release the subscription on leaving the screen
  *   wifi_scan_take()   fill the array from the results poll reported ready
  *
  * wifi_scan() above is these three with the waiting put back in. */
 bool wifi_scan_start(void);
+void wifi_scan_cancel(void);
 int  wifi_scan_poll(void);
+/* A scan's question, and wifi_rejoining's, reaped with nobody polling
+ * (wifi_look_tend's) */
+void wifi_scan_tend(void);
 int  wifi_scan_take(wifi_net *out, int max);
 /* The same results, only the networks whose name starts with `prefix`, and
  * one row per radio (BSSID), strongest first: the Link Cable's hosts
@@ -108,25 +125,33 @@ bool wifi_bssid_ok(const char *s);
  * Away from every network it holds, or with none: false, so nothing waits
  * on a rejoin that cannot come. `status` is wpa_cli status, `scan` its
  * scan_results and `nets` its list_networks. Destroys `scan` and `nets`.
- * Pure, and on every build, for the check. */
-bool wifi_rejoin_parse(const char *status, char *scan, char *nets);
-/* The same, asked of the supplicant: three wpa_cli forks, so a caller on a
- * per-frame path keeps its own clock. False with no supplicant. */
-bool wifi_rejoining(void);
+ * `limit` gives the bands a network id is kept to (0 any; NULL: none is),
+ * -1 while that is not known, and is asked only of one that the scan hears: heard on the other band
+ * alone, it is no way back. Pure, and on every build, for the check. */
+typedef int (*wifi_limit_fn)(const char *id);
+bool wifi_rejoin_parse(const char *status, char *scan, char *nets, wifi_limit_fn limit);
+/* The same, asked of the supplicant and never waited for: three wpa_cli
+ * forks, one after the other, and one more for each saved network heard. 1 on
+ * its way back, 0 not (no supplicant too), -1 while the answer comes: call
+ * again. A caller keeps its own clock between one answer and the next
+ * question. */
+int wifi_rejoining(void);
+/* The answer on its way given up, so the next is to a question asked now */
+void wifi_rejoining_anew(void);
+/* How long a join is waited for, wifi_connect's and a game's start's */
+#define WIFI_JOIN_WAIT_MS 20000u
 
 /* Associate, and on success write the credential to wpa_supplicant.conf and
  * take a DHCP lease. `psk` may be NULL or empty for an open network. Blocking,
  * with an internal timeout. */
 bool wifi_connect(const char *ssid, const char *psk);
+/* WIFI_AUTO clears a previous limit. An explicit band is saved for this
+ * network only after the station is on that band and has an address. */
+bool wifi_join_network(const wifi_net *net, const char *psk, int band);
 
-/* Current state. `ssid` and `ip` may be NULL. */
+/* Current state, waited for: a fork of wpa_cli, for what waits anyhow. A page
+ * that draws has wifi_look (src/wifinow.h). `ssid` and `ip` may be NULL. */
 wifi_state wifi_status(char *ssid, int ssid_cap, char *ip, int ip_cap);
-
-/* What `wpa_cli signal_poll` answers for the network joined ("RSSI=-56",
- * LINKSPEED and the rest; src/status.c reads it), into `out`. False when the
- * supplicant does not answer. A fork, like wifi_status: a caller on a
- * per-frame path keeps its own clock (see the shelf's status_signal). */
-bool wifi_signal_poll(char *out, int cap);
 
 /* Drop a saved network and forget its credential. */
 bool wifi_forget(const char *ssid);
@@ -153,8 +178,9 @@ bool wifi_remember(const char *ssid, const char *key_mgmt, const char *psk);
  *   wifi_join_temp_poll(ip, n)  1 once it is joined and has an address in
  *                               `ip` (the system's DHCP client asks for a
  *                               lease as it joins: wifi.c's wifi_status),
- *                               0 not yet, -1 when no join is asked. A fork
- *                               of wpa_cli: a caller keeps its own clock.
+ *                               0 not yet, -1 when no join is asked. Safe
+ *                               every frame: asked twice a second, and
+ *                               nothing waited for (wifi_look_since).
  *   wifi_join_temp_end()        the network removed, every saved one enabled
  *                               again and joined as the supplicant picks
  *                               (a lease for it as it joins), and the
@@ -165,5 +191,9 @@ bool wifi_remember(const char *ssid, const char *key_mgmt, const char *psk);
 bool wifi_join_temp(const char *ssid, const char *bssid, const char *psk);
 int  wifi_join_temp_poll(char *ip, int n);
 void wifi_join_temp_end(void);
+
+
+/* What wpa_cli's `status` says, read: "" for what it does not have */
+wifi_state wifi_status_read(const char *text, char *ssid, int ssid_cap, char *ip, int ip_cap);
 
 #endif

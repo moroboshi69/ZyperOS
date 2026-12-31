@@ -36,6 +36,18 @@
  * Z, Last Played, each falling back to the others so a list never
  * reshuffles, Last Played left out of a list with no such time.
  *
+ * The card's apps (src/appshelf.h), where the image starts apps: two apps
+ * with saves, the store's own folders beside them (.store, .runtimes,
+ * .partial), a loose file, and the names that are no app (200 letters, a
+ * capital, a folder with no pack, a link named as an app). Apps/ is
+ * measured whole, each app by exactly what Remove App gives back
+ * (apps_size, then apps_remove itself), a link in an app's saves counted
+ * as itself and never followed; only the two apps are rows; the bar's
+ * parts are what they were and still come to the card; a second start
+ * reads them from the cache and lists no folder again, and a cache with a
+ * name that is no id is not believed. Remove App's app leaves the numbers
+ * at once. Where the image starts no apps, nothing of Apps/ is read.
+ *
  * The second card (a handheld with two slots): its systems where the
  * library reads them on a card from another firmware (roms/psx, roms/gba),
  * its games and their art beside them, its Music, and a file no system
@@ -54,6 +66,12 @@
  * is the same file (a hard link), and a FIFO named as a game: none counted,
  * opened or deleted; a real copy beside them is, alone.
  *
+ * And a system whose shelf shows several folders (Arcade's cps1 and cps2):
+ * one row, by its own folder's name, with the games, art, saves, states,
+ * unused art and old states of them all, nothing of theirs in Other, a game
+ * in two of them by its own folder, the same from the cache, and the
+ * recommendations' work done in each.
+ *
  * And a damaged second card, whose system folder gives EIO when it is
  * opened (tools/card2io-eio.c stands in for src/card2io.c, as the host has
  * no filesystem that fails so): that folder named among the card's folders
@@ -63,13 +81,16 @@
  * Links src/storage.c and src/gamedel.c (with what gamedel.c links), the
  * second card's listing (src/card2lib.c), not SDL.
  */
+#include "../src/appshelf.h"
 #include "../src/card2io.h"
 #include "../src/storage.h"
 #include "../src/config.h"
 
+#include <dirent.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <fcntl.h>
 #include <sys/stat.h>
 #include <sys/time.h>
 #include <sys/types.h>
@@ -110,6 +131,17 @@ static void put_text(const char *rel, const char *text)
 	put(rel, 0);
 	snprintf(p, sizeof p, "%s/%s", root, rel);
 	if ((f = fopen(p, "w"))) { fputs(text, f); fclose(f); }
+}
+
+/* `rel` under the check's root as a link to `target` (absolute, or from the link's own folder) */
+static void put_link(const char *target, const char *rel)
+{
+	char p[1200];
+
+	put(rel, 0);
+	snprintf(p, sizeof p, "%s/%s", root, rel);
+	unlink(p);
+	CHECK(symlink(target, p) == 0);
 }
 
 /* What a file takes on the card, as storage.c counts it */
@@ -153,7 +185,7 @@ static void age(const char *rel, long ago)
 static const char *const DIRS[] = {
 	"", "Roms", "Roms/Game Boy", "Roms/Game Boy/.media", "Roms/Game Boy/.media/.before", "Roms/Game Boy/.cheevos",
 	"Roms/PlayStation", "Saves", ".userdata", ".userdata/shared", ".userdata/shared/.zyperos",
-	".userdata/shared/.zyperos/Game Boy", "Music", "Music/Artist", "Music/Artist/Album",
+	".userdata/shared/.zyperos/Game Boy", ".userdata/shared/.zyperos/Ports", "Music", "Music/Artist", "Music/Artist/Album",
 	"Videos", "Audiobooks", "Audiobooks/Book", "Bios", "ZyperOS", "Emulators",
 	"Emulators/Flycast", "Roms/Ports", "Roms/Ports/stardewvalley",
 	"Roms/Ports/stardewvalley/gamedata", "Roms/Ports/.media", "Roms/Ports/celeste",
@@ -213,6 +245,14 @@ static void card(void)
 	put("Roms/Ports/.media/StardewValley.png", 40000);
 	put_text("Roms/Ports/Celeste.sh", "#!/bin/bash\nGAMEDIR=\"/$directory/ports/celeste/\"\n");
 	put("Roms/Ports/celeste/Celeste.exe", 1200000);
+	/* A port's states: a slot, and what src/portkeep.h has beside them. And
+	 * one of a port long gone, which is in no old states */
+	put(".userdata/shared/.zyperos/Ports/Celeste.sh.1.state", 50000);
+	put(".userdata/shared/.zyperos/Ports/Celeste.sh.base.state", 90000);
+	put(".userdata/shared/.zyperos/Ports/Celeste.sh.kept2.state", 80000);
+	put(".userdata/shared/.zyperos/Ports/Celeste.sh.played.states", 60);
+	put(".userdata/shared/.zyperos/Ports/Gone.sh.kept.state", 40000);
+	age(".userdata/shared/.zyperos/Ports/Gone.sh.kept.state", 2L * 365 * 24 * 3600);
 	put("Roms/Ports/PortMaster.sh", 0);
 	put("Roms/Ports/PortMaster/libs/mono.squashfs", 1500000);
 	put_text("Roms/Ports/gtavc/port.json",
@@ -245,7 +285,7 @@ static const char *SYS_GB = "Game Boy", *SYS_PS = "PlayStation", *SYS_PRT = "Por
 
 static st_systems systems(void)
 {
-	st_systems s = { { SYS_GB, SYS_PS, SYS_PRT }, 3, SYS_PRT };
+	st_systems s = { .folders = { SYS_GB, SYS_PS, SYS_PRT }, .n = 3, .ports = SYS_PRT };
 	return s;
 }
 
@@ -364,7 +404,11 @@ static void numbers(const char *when)
 		                   on("Roms/Ports/stardewvalley/gamedata/Stardew Valley.dll") +
 		                   on("Roms/Ports/.media/StardewValley.png"));
 		CHECK(st_game(SYS_PRT, "Celeste.sh", &ce));
-		CHECK_EQ(ce.bytes, on("Roms/Ports/Celeste.sh") + on("Roms/Ports/celeste/Celeste.exe"));
+		CHECK_EQ(ce.states, on(".userdata/shared/.zyperos/Ports/Celeste.sh.1.state") +
+		                    on(".userdata/shared/.zyperos/Ports/Celeste.sh.base.state") +
+		                    on(".userdata/shared/.zyperos/Ports/Celeste.sh.kept2.state") +
+		                    on(".userdata/shared/.zyperos/Ports/Celeste.sh.played.states"));
+		CHECK_EQ(ce.bytes, on("Roms/Ports/Celeste.sh") + on("Roms/Ports/celeste/Celeste.exe") + ce.states);
 		CHECK(st_game(SYS_PRT, "PortMaster.sh", &pm));
 		CHECK_EQ(pm.bytes, on("Roms/Ports/PortMaster.sh") + on("Roms/Ports/PortMaster/libs/mono.squashfs"));
 		CHECK_EQ(no, 2);
@@ -379,7 +423,8 @@ static void numbers(const char *when)
 			}
 			rows += o[i].bytes;
 		}
-		rows += sv.bytes + ce.bytes + pm.bytes + on("Roms/Ports/gamelist.xml");
+		rows += sv.bytes + ce.bytes + pm.bytes + on("Roms/Ports/gamelist.xml") +
+		        on(".userdata/shared/.zyperos/Ports/Gone.sh.kept.state");
 		if (pr) CHECK_EQ(rows, pr->games + pr->covers + pr->snaps + pr->states + pr->saves);
 	}
 
@@ -517,11 +562,44 @@ static void media_pages(void)
 	measure_now(true);
 	media_items_say("and the same from a second start");
 
+	printf("one of two names on one data is not deleted\n");
+	{
+		char a[600], b[600];
+		struct timespec t[2] = { { 1000, 0 }, { 1000, 0 } };
+
+		put("Music/Pair.mp3", 4096);
+		put("Music/.Pair.mp3.zyperos-kept", 4096);
+		snprintf(a, sizeof a, "%s/Music/Pair.mp3", root);
+		snprintf(b, sizeof b, "%s/Music/.Pair.mp3.zyperos-kept", root);
+		CHECK(!utimensat(AT_FDCWD, a, t, 0) && !utimensat(AT_FDCWD, b, t, 0));
+		st_reset();
+		measure_now(true);
+		CHECK(st_delete_media(&pp, STM_MUSIC, "Pair.mp3") > 0);
+		CHECK(!there("Music/Pair.mp3") && there("Music/.Pair.mp3.zyperos-kept") &&
+		      there("Music/.Pair.mp3.zyperos-kept2"));
+		CHECK(!unlink(b));
+		snprintf(b, sizeof b, "%s/Music/.Pair.mp3.zyperos-kept2", root);
+		CHECK(!unlink(b));
+		st_reset();
+		measure_now(true);
+	}
+
 	printf("deleting a media item gives back its bytes and takes it out of the numbers at once\n");
+	/* A leftover kept aside (src/leftover.h) leaves the folder before it goes */
+	put("Music/Compilation/.Old.mp3.zyperos-kept", 0);
+	{
+		char kept[600];
+		FILE *f;
+
+		snprintf(kept, sizeof kept, "%s/Music/Compilation/.New.mp3.zyperos-kept", root);
+		f = fopen(kept, "wb");
+		CHECK(f && fputs("data", f) >= 0 && !fclose(f));
+	}
 	st_snapshot(&was);
 	want = on("Music/Compilation/01 A.mp3");
 	CHECK_EQ(st_delete_media(&pp, STM_MUSIC, "Compilation"), want);
 	CHECK(!there("Music/Compilation"));
+	CHECK(there(".zyperos-twins/.1.zyperos-kept"));
 	st_snapshot(&c);
 	CHECK_EQ(c.music, was.music - want);
 	CHECK_EQ(c.free, was.free + want);
@@ -557,6 +635,228 @@ static void media_pages(void)
 	CHECK_EQ(st_delete_media(&pp, STM_MUSIC, ""), 0);
 	CHECK_EQ(st_delete_media(&pp, STM_MUSIC, NULL), 0);
 	CHECK_EQ(st_delete_media(&pp, STM_MUSIC, "Not There"), 0);
+}
+
+/* What a file, a folder or a link holds on the card, as itself: as
+ * src/appshelf.c counts what Remove App gives back */
+static unsigned long long room(const char *rel)
+{
+	char p[1200];
+	struct stat st;
+
+	snprintf(p, sizeof p, "%s/%s", root, rel);
+	if (lstat(p, &st) != 0) return 0;
+	return (unsigned long long)st.st_blocks * 512ull;
+}
+
+/* Every folder under `rel`, itself too, `ago` seconds old; a link is not
+ * gone into */
+static void settle_under(const char *rel, long ago)
+{
+	char p[1200], sub[1200];
+	struct dirent *e;
+	struct stat st;
+	DIR *d;
+
+	snprintf(p, sizeof p, "%s%s%s", root, rel[0] ? "/" : "", rel);
+	if (!(d = opendir(p))) return;
+	while ((e = readdir(d))) {
+		if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..")) continue;
+		if (snprintf(sub, sizeof sub, "%s/%s", p, e->d_name) >= (int)sizeof sub) continue;
+		if (lstat(sub, &st) != 0 || !S_ISDIR(st.st_mode)) continue;
+		snprintf(sub, sizeof sub, "%s%s%s", rel, rel[0] ? "/" : "", e->d_name);
+		settle_under(sub, ago);
+	}
+	closedir(d);
+	age(rel, ago);
+}
+
+static const st_app *app_of(const st_app *v, int n, const char *id)
+{
+	int i;
+
+	for (i = 0; i < n; i++)
+		if (!strcmp(v[i].id, id)) return &v[i];
+	return NULL;
+}
+
+/* The card's apps: Apps/ measured where the image starts them */
+static void apps_folder(void)
+{
+	st_paths p = paths();
+	st_systems s = systems();
+	st_card off, c, was;
+	st_app *v;
+	const st_app *bd, *dt;
+	char longname[201], rel[1200], path[1200], line[1400];
+	unsigned long long rest, all, pack, given, cats = 0, bd_want, dt_want;
+	bool cached = false;
+	FILE *f;
+	int n, k;
+
+	memset(longname, 'a', 200);
+	longname[200] = '\0';
+	put("Apps/block-drop/app.zyper", 50000);
+	put_text("Apps/block-drop/zyper.manifest", "zyper-pack 1\nid block-drop\nname Block Drop\n");
+	put("Apps/block-drop/icon.png", 3000);
+	put("Apps/block-drop/data/save.bin", 8192);
+	put("Apps/block-drop/data/replays/first.bin", 20000);
+	put("Apps/block-drop/cache/sheet.bin", 70000);
+	put("Apps/block-drop/._app.zyper", 4096);                 /* a Mac's twin: Remove App takes it too */
+	put("Apps/dice-tray/app.zyper", 20000);
+	put("Apps/dice-tray/data/rolls.sav", 6000);
+	/* An app's saves can hold a link (the card can be ext4 one day, and a
+	 * computer's file manager makes them): never followed, counted as
+	 * itself */
+	put_link("../../../Music", "Apps/dice-tray/data/songs");
+	put_link("../../../Music/Artist/Album/01 One.mp3", "Apps/dice-tray/data/one.mp3");
+	/* What the store keeps beside the apps, and a loose file */
+	put("Apps/.store/list.txt", 30000);
+	put_text("Apps/.store/state.txt", "dice-tray update 1.1.0\n");
+	put("Apps/.runtimes/lua/liblua.so", 400000);
+	put("Apps/.partial/half/app.zyper", 10000);
+	put("Apps/notes.txt", 2000);
+	/* Names that are no app: 200 letters, a capital, a folder with no
+	 * pack, and a link named as an app */
+	snprintf(rel, sizeof rel, "Apps/%s/app.zyper", longname);
+	put(rel, 1000);
+	put("Apps/Capital/app.zyper", 1000);
+	put("Apps/no-pack/readme.txt", 1000);
+	snprintf(path, sizeof path, "%s/Apps/link-app", root);
+	CHECK(symlink("dice-tray", path) == 0);
+	/* Every folder of the card an hour old, the media pages' new ones too:
+	 * a second start lists none of them again */
+	settle_under("", 3600);
+	games(false);
+
+	printf("an image that starts no apps reads nothing of Apps/: no row, its room Other's\n");
+	st_reset();
+	st_measure_now(&p, &s, GAMES, ngames, (long)time(NULL), false);
+	st_snapshot(&off);
+	CHECK_EQ(off.apps, 0);
+	CHECK_EQ(off.napps, 0);
+	CHECK_EQ(st_apps(&v), 0);
+	CHECK(!st_app_bytes("block-drop", &all));
+
+	printf("an image that starts apps: Apps/ whole, each app what Remove App gives back\n");
+	p.apps = true;
+	snprintf(path, sizeof path, "%s/storage.cache", shared);
+	unlink(path);
+	st_reset();
+	st_measure_now(&p, &s, GAMES, ngames, (long)time(NULL), true);
+	st_snapshot(&c);
+	n = st_apps(&v);
+	/* Only the two apps are rows: never the long name, the capital, the
+	 * folder with no pack, the link, a dot folder */
+	CHECK_EQ(n, 2);
+	CHECK_EQ(c.napps, 2);
+	bd = app_of(v, n, "block-drop");
+	dt = app_of(v, n, "dice-tray");
+	CHECK(bd && dt);
+	CHECK(!app_of(v, n, "link-app") && !app_of(v, n, "Capital") && !app_of(v, n, "no-pack") &&
+	      !app_of(v, n, longname) && !app_of(v, n, ".store") && !app_of(v, n, ".."));
+	CHECK(!st_app_bytes("link-app", &all) && !st_app_bytes("..", &all) && !st_app_bytes(longname, &all) &&
+	      !st_app_bytes(".store", &all) && !st_app_bytes(NULL, &all));
+	/* An app's bytes, file by file: its folders and its links as
+	 * themselves, and what a link points at never */
+	bd_want = room("Apps/block-drop") + room("Apps/block-drop/app.zyper") + room("Apps/block-drop/zyper.manifest") +
+	          room("Apps/block-drop/icon.png") + room("Apps/block-drop/data") + room("Apps/block-drop/data/save.bin") +
+	          room("Apps/block-drop/data/replays") + room("Apps/block-drop/data/replays/first.bin") +
+	          room("Apps/block-drop/cache") + room("Apps/block-drop/cache/sheet.bin") +
+	          room("Apps/block-drop/._app.zyper");
+	dt_want = room("Apps/dice-tray") + room("Apps/dice-tray/app.zyper") + room("Apps/dice-tray/data") +
+	          room("Apps/dice-tray/data/rolls.sav") + room("Apps/dice-tray/data/songs") +
+	          room("Apps/dice-tray/data/one.mp3");
+	if (bd) CHECK_EQ(bd->bytes, bd_want);
+	if (dt) CHECK_EQ(dt->bytes, dt_want);
+	/* ...which is apps_size's own word */
+	CHECK(apps_size(root, "block-drop", &all, &pack));
+	if (bd) CHECK_EQ(bd->bytes, all);
+	CHECK_EQ(pack, room("Apps/block-drop/app.zyper"));
+	CHECK(st_app_bytes("dice-tray", &all) && dt && all == dt->bytes);
+	/* The rest of Apps/: the store's folders, the loose file, the folders
+	 * that are no app; the link named as an app is nothing's */
+	snprintf(rel, sizeof rel, "Apps/%s/app.zyper", longname);
+	rest = on("Apps/.store/list.txt") + on("Apps/.store/state.txt") + on("Apps/.runtimes/lua/liblua.so") +
+	       on("Apps/.partial/half/app.zyper") + on("Apps/notes.txt") + on(rel) + on("Apps/Capital/app.zyper") +
+	       on("Apps/no-pack/readme.txt");
+	CHECK_EQ(c.apps, bd_want + dt_want + rest);
+	/* The bar: no part but Other moved, Other holds Apps with BIOS, and
+	 * with free space the parts still come to the card */
+	for (k = 0; k < STC_OTHER; k++) CHECK_EQ(c.cat[k], off.cat[k]);
+	CHECK(c.cat[STC_OTHER] >= c.apps + c.bios);
+	for (k = 0; k < STC_COUNT; k++) cats += c.cat[k];
+	CHECK_EQ(cats + c.free, c.total);
+	CHECK_EQ(c.music, off.music);
+	free(v);
+
+	printf("a second start has the apps from the cache, and lists no folder again\n");
+	if ((f = fopen(path, "r"))) {
+		char want[96];
+
+		snprintf(want, sizeof want, "A %llu\tblock-drop\n", bd_want);
+		while (fgets(line, sizeof line, f))
+			if (!strcmp(line, want)) cached = true;
+		fclose(f);
+	}
+	CHECK(cached);
+	st_reset();
+	st_measure_now(&p, &s, GAMES, ngames, (long)time(NULL), true);
+	if (st_listed() != 0) printf("  (it listed %d folders)\n", st_listed());
+	CHECK_EQ(st_listed(), 0);
+	st_snapshot(&was);
+	CHECK_EQ(was.apps, c.apps);
+	CHECK_EQ(was.napps, 2);
+	CHECK(st_app_bytes("block-drop", &all) && all == bd_want);
+
+	printf("a cache that names an app by what is no id is measured again, never believed\n");
+	if ((f = fopen(path, "a"))) { fputs("A 123456\t..\n", f); fclose(f); }
+	st_reset();
+	st_measure_now(&p, &s, GAMES, ngames, (long)time(NULL), true);
+	CHECK(st_listed() > 0);
+	CHECK(!st_app_bytes("..", &all));
+	n = st_apps(&v);
+	CHECK_EQ(n, 2);
+	free(v);
+
+	printf("Remove App gives back exactly the app's bytes, follows no link, and the numbers lose it at once\n");
+	st_snapshot(&was);
+	CHECK(apps_remove(root, "dice-tray", &given));
+	CHECK_EQ(given, dt_want);
+	CHECK(!there("Apps/dice-tray"));
+	CHECK(there("Music/Artist/Album/01 One.mp3") && there("Apps/block-drop/app.zyper"));
+	st_app_removed("dice-tray");
+	st_snapshot(&c);
+	CHECK_EQ(c.apps, was.apps - dt_want);
+	CHECK_EQ(c.napps, 1);
+	CHECK_EQ(c.free, was.free + dt_want);
+	CHECK(c.gen != was.gen);
+	CHECK(!st_app_bytes("dice-tray", &all));
+	n = st_apps(&v);
+	CHECK_EQ(n, 1);
+	free(v);
+	st_app_removed("dice-tray");        /* and again is nothing */
+	st_app_removed("..");
+	st_snapshot(&was);
+	CHECK_EQ(was.apps, c.apps);
+	CHECK(was.gen == c.gen);
+
+	printf("a name that is no app is never removed: 200 letters, a capital, a link, \"..\", a dot folder\n");
+	CHECK(!apps_remove(root, longname, &given) && given == 0);
+	CHECK(!apps_remove(root, "link-app", &given) && given == 0);
+	CHECK(!apps_remove(root, "Capital", &given));
+	CHECK(!apps_remove(root, "..", &given));
+	CHECK(!apps_remove(root, ".store", &given));
+	CHECK(!apps_remove(root, "../Music", &given));
+	snprintf(rel, sizeof rel, "Apps/%s/app.zyper", longname);
+	CHECK(there(rel) && there("Apps/link-app") && there("Apps/Capital/app.zyper") &&
+	      there("Apps/.store/list.txt") && there("Music/Artist/Album/01 One.mp3") && there("Roms/Game Boy/Tetris.gb"));
+	/* ...and the walk after says what the numbers already did */
+	st_measure_now(&p, &s, GAMES, ngames, (long)time(NULL), true);
+	st_snapshot(&c);
+	CHECK_EQ(c.apps, bd_want + rest);
+	CHECK_EQ(c.napps, 1);
+	st_reset();
 }
 
 /* X's orders */
@@ -618,6 +918,35 @@ static void orders(void)
 	CHECK_EQ(st_sort_next(ST_SORT_SIZE, false), ST_SORT_AZ);
 	CHECK_EQ(st_sort_next(ST_SORT_AZ, false), ST_SORT_SIZE);
 	CHECK_EQ(st_sort_next((st_sort)7, true), ST_SORT_SIZE);
+}
+
+/* The cursor's row in a list made again: by what names it on the card, not
+ * by its place in the list it came from */
+static void cursor_keeps_its_row(void)
+{
+	struct { int other; st_key key; } a[4], b[3];
+	int n = (int)(sizeof b / sizeof b[0]);
+
+	printf("a list made again under the cursor\n");
+	a[0].key = st_key_of(1, "Zelda.gba");
+	a[1].key = st_key_of(1, "Metroid.gba");
+	a[2].key = st_key_of(1, "Advance Wars.gba");
+	a[3].key = st_key_of(2, NULL);
+	/* Metroid deleted, and the two others in the other order */
+	b[0].key = st_key_of(1, "Advance Wars.gba");
+	b[1].key = st_key_of(1, "Zelda.gba");
+	b[2].key = st_key_of(2, NULL);
+	CHECK_EQ(st_key_at(&b[0].key, sizeof b[0], n, a[0].key, 0), 1);
+	CHECK_EQ(st_key_at(&b[0].key, sizeof b[0], n, a[2].key, 2), 0);
+	CHECK_EQ(st_key_at(&b[0].key, sizeof b[0], n, a[3].key, 3), 2);
+	/* Its own row gone: its place, inside the list */
+	CHECK_EQ(st_key_at(&b[0].key, sizeof b[0], n, a[1].key, 1), 1);
+	CHECK_EQ(st_key_at(&b[0].key, sizeof b[0], n, a[1].key, 9), 2);
+	CHECK_EQ(st_key_at(&b[0].key, sizeof b[0], 0, a[1].key, 1), 0);
+	/* One name in two folders, or of two kinds, is two rows */
+	CHECK(st_key_of(1, "A/x").id != st_key_of(1, "B/x").id);
+	b[0].key = st_key_of(3, "Zelda.gba");
+	CHECK_EQ(st_key_at(&b[0].key, sizeof b[0], n, a[0].key, 0), 1);
 }
 
 /* The second card's system by its folder on the card */
@@ -808,17 +1137,6 @@ static void second_card_unread(void)
 	st2_reset();
 }
 
-/* `rel` under the check's root as a link to `target` (absolute) */
-static void put_link(const char *target, const char *rel)
-{
-	char p[1200];
-
-	put(rel, 0);
-	snprintf(p, sizeof p, "%s/%s", root, rel);
-	unlink(p);
-	CHECK(symlink(target, p) == 0);
-}
-
 /* The second card's links: the walk and Games on Both Cards held to the
  * card's own files */
 static void second_card_links(void)
@@ -902,6 +1220,195 @@ static void second_card_links(void)
 	st2_reset();
 }
 
+/* A shelf of several folders (src/library.h, "The folders of one shelf") */
+static void one_shelf_folders(void)
+{
+	st_paths p = paths();
+	st_systems s = { .folders = { SYS_GB, "cps1", "cps2" }, .system = { NULL, NULL, "cps1" }, .n = 3 };
+	st_game_in g[] = {
+		{ .folder = SYS_GB, .tag = "GB", .core = "mgba", .exts = "gb,gbc,zip", .file = "Tetris.gb", .name = "Tetris" },
+		{ .folder = "cps1", .tag = "ARCADE", .core = "fbneo", .exts = "zip,7z", .file = "sf2.zip", .name = "sf2" },
+		{ .folder = "cps2", .tag = "ARCADE", .core = "fbneo", .exts = "zip,7z", .file = "ssf2t.zip", .name = "ssf2t" },
+	};
+	static const char *const MINE[] = {
+		"Roms/cps1", "Roms/cps1/.media", "Roms/cps2", "Roms/cps2/.media",
+		".userdata/shared/.zyperos/cps1", ".userdata/shared/.zyperos/cps2",
+		/* and the media pages', which the parts before this wrote in */
+		"Music/.media", "Music/Artist", "Videos/Series", "Audiobooks/Author", "Menu Music",
+	};
+	const long old = 2L * 365 * 24 * 3600;
+	unsigned long long games_without, art_without;
+	st_card c;
+	const st_sys *arc;
+	st_game_size z;
+	int files, games_n;
+
+	printf("a system's games in two folders are one system's:\n");
+	put("Roms/cps1/sf2.zip", 70000);
+	put("Roms/cps1/.media/sf2.png", 9000);
+	put("Roms/cps2/ssf2t.zip", 150000);
+	put("Roms/cps2/.media/ssf2t.png", 13000);
+	put("Roms/cps2/.media/ssf2t.mp4", 300000);
+	put("Roms/cps2/.media/gone.png", 21000);
+	put("Saves/ssf2t.srm", 9000);
+	put(".userdata/shared/.zyperos/cps1/sf2.zip.auto.state", 40000);
+	put(".userdata/shared/.zyperos/cps2/ssf2t.zip.auto.state", 60000);
+	put(".userdata/shared/.zyperos/cps2/gone.zip.auto.state", 80000);
+	age(".userdata/shared/.zyperos/cps2/gone.zip.auto.state", old);
+	settle(3600);
+	for (int i = 0; i < (int)(sizeof MINE / sizeof MINE[0]); i++) age(MINE[i], 3600);
+
+	/* told of cps1 alone, cps2's games and art are Other's: what the page
+	 * said before */
+	s.n = 2;
+	st_reset();
+	st_measure_now(&p, &s, g, 2, (long)time(NULL), false);
+	st_snapshot(&c);
+	games_without = c.cat[STC_GAMES];
+	art_without = c.cat[STC_ART];
+	CHECK(sys_of(&c, "cps1") && sys_of(&c, "cps1")->games == on("Roms/cps1/sf2.zip"));
+
+	s.n = 3;
+	for (int start = 0; start < 2; start++) {
+		st_reset();
+		st_measure_now(&p, &s, g, 3, (long)time(NULL), true);
+		st_snapshot(&c);
+		CHECK_EQ(c.nsys, 2);
+		CHECK(!sys_of(&c, "cps2"));
+		arc = sys_of(&c, "cps1");
+		CHECK(arc != NULL);
+		if (!arc) return;
+		CHECK_EQ(arc->games, on("Roms/cps1/sf2.zip") + on("Roms/cps2/ssf2t.zip"));
+		CHECK_EQ(arc->covers, on("Roms/cps1/.media/sf2.png") + on("Roms/cps2/.media/ssf2t.png") +
+		                      on("Roms/cps2/.media/gone.png"));
+		CHECK_EQ(arc->snaps, on("Roms/cps2/.media/ssf2t.mp4"));
+		CHECK_EQ(arc->saves, on("Saves/ssf2t.srm"));
+		CHECK_EQ(arc->states, on(".userdata/shared/.zyperos/cps1/sf2.zip.auto.state") +
+		                      on(".userdata/shared/.zyperos/cps2/ssf2t.zip.auto.state") +
+		                      on(".userdata/shared/.zyperos/cps2/gone.zip.auto.state"));
+		CHECK_EQ(arc->unused_art, on("Roms/cps2/.media/gone.png"));
+		CHECK_EQ(arc->old_states, on(".userdata/shared/.zyperos/cps2/gone.zip.auto.state"));
+		CHECK_EQ(arc->games_sized, 2);
+		/* a second start says the same from its cache */
+		if (start) CHECK_EQ(st_listed(), 0);
+	}
+	/* No byte of cps2 is Other's: Games and Art have them, to the byte.
+	 * Not asked of Other itself, which is the rest of the disk's: a host's
+	 * moves with everything that writes to it between two walks. */
+	CHECK_EQ(c.cat[STC_GAMES], games_without + on("Roms/cps2/ssf2t.zip"));
+	CHECK_EQ(c.cat[STC_ART], art_without + on("Roms/cps2/.media/ssf2t.png") +
+	                         on("Roms/cps2/.media/ssf2t.mp4") + on("Roms/cps2/.media/gone.png"));
+	CHECK(st_game("cps2", "ssf2t.zip", &z) && z.games == on("Roms/cps2/ssf2t.zip") &&
+	      z.saves == on("Saves/ssf2t.srm"));
+
+	CHECK(st_delete_unused_art(&p, &s, g, 3, &files) > 0 && files == 1);
+	CHECK(!there("Roms/cps2/.media/gone.png") && there("Roms/cps2/.media/ssf2t.png") &&
+	      there("Roms/cps1/.media/sf2.png"));
+	CHECK(st_delete_old_states(&p, &s, g, 3, (long)time(NULL), &games_n) > 0 && games_n == 1);
+	CHECK(!there(".userdata/shared/.zyperos/cps2/gone.zip.auto.state") &&
+	      there(".userdata/shared/.zyperos/cps2/ssf2t.zip.auto.state"));
+	st_reset();
+}
+
+/* A game two folders of one shelf have under the same launch path is listed
+ * from one of them, cps1 here. The other's file is on the card all the same,
+ * and so the cover and the video beside it are a game's: not unused, and not
+ * Delete Unused Art's. */
+static void one_game_two_folders(void)
+{
+	st_paths p = paths();
+	st_systems s = { .folders = { SYS_GB, "cps1", "cps2" }, .system = { NULL, NULL, "cps1" }, .n = 3 };
+	st_game_in g[] = {
+		{ .folder = SYS_GB, .tag = "GB", .core = "mgba", .exts = "gb,gbc,zip", .file = "Tetris.gb", .name = "Tetris" },
+		{ .folder = "cps1", .tag = "ARCADE", .core = "fbneo", .exts = "zip,7z", .file = "sf2.zip", .name = "sf2" },
+		{ .folder = "cps1", .tag = "ARCADE", .core = "fbneo", .exts = "zip,7z", .file = "old/pang.zip", .name = "pang", .dir = 3 },
+		{ .folder = "cps1", .tag = "ARCADE", .core = "fbneo", .exts = "zip,7z", .file = "ffight.zip", .name = "ffight" },
+		{ .folder = "cps1", .tag = "ARCADE", .core = "fbneo", .exts = "zip,7z", .file = "Beat/dino.zip", .name = "dino", .dir = 4 },
+		{ .folder = "cps2", .tag = "ARCADE", .core = "fbneo", .exts = "zip,7z", .file = "ssf2t.zip", .name = "ssf2t" },
+	};
+	static const char *const ART[] = {
+		"Roms/cps2/.media/SF2.png", "Roms/cps2/.media/SF2.mp4", "Roms/cps2/.media/.before/SF2.png",
+		"Roms/cps2/.media/pang.png", "Roms/cps1/.media/sf2.png", "Roms/cps2/.media/ssf2t.png",
+		"Roms/cps2/.media/Dino.png",
+	};
+	static const char *const MINE[] = {
+		"Roms/cps1", "Roms/cps1/old", "Roms/cps1/.media", "Roms/cps2", "Roms/cps2/old", "Roms/cps2/.media",
+		"Roms/cps2/.media/.before", "Roms/cps1/Beat", "Roms/cps2/BEAT",
+	};
+	const int n = (int)(sizeof g / sizeof g[0]);
+	st_card c;
+	const st_sys *arc;
+	char path[1200], away[1200];
+	int files;
+
+	printf("a game two of its system's folders have: the copy not listed keeps its art:\n");
+	put("Roms/cps1/sf2.zip", 70000);
+	put("Roms/cps1/old/pang.zip", 50000);
+	put("Roms/cps1/ffight.zip", 50000);
+	put("Roms/cps2/SF2.zip", 70000);           /* cps1's too, in capitals */
+	put("Roms/cps2/old/pang.zip", 50000);      /* and one in a folder of games */
+	put("Roms/cps1/Beat/dino.zip", 50000);
+	put("Roms/cps2/BEAT/Dino.zip", 50000);     /* and one whose folder is in capitals too */
+	put("Roms/cps2/ssf2t.zip", 150000);
+	for (int i = 0; i < (int)(sizeof ART / sizeof ART[0]); i++) put(ART[i], 13000 + 1000 * (size_t)i);
+	put("Roms/cps2/.media/ffight.png", 21000); /* cps1's game alone: cps2 has no such file */
+	put("Roms/cps2/.media/gone.png", 22000);
+	settle(3600);
+	for (int i = 0; i < (int)(sizeof MINE / sizeof MINE[0]); i++) age(MINE[i], 5400);
+
+	for (int start = 0; start < 2; start++) {
+		st_reset();
+		st_measure_now(&p, &s, g, n, (long)time(NULL), start == 0);
+		st_snapshot(&c);
+		arc = sys_of(&c, "cps1");
+		CHECK(arc != NULL);
+		if (!arc) return;
+		CHECK_EQ(arc->unused_art, on("Roms/cps2/.media/gone.png") + on("Roms/cps2/.media/ffight.png"));
+		CHECK_EQ(arc->unused_covers, 2);
+		CHECK_EQ(arc->unused_snaps, 0);
+	}
+
+	/* cps2 cannot be listed, as a damaged card's folder: which games it has
+	 * is not known, so none of its art is deleted, nor called unused when
+	 * .media has changed since the last count, and it is counted again once
+	 * the folder reads (root reads any folder) */
+	snprintf(path, sizeof path, "%s/Roms/cps2", root);
+	if (geteuid()) {
+		CHECK(chmod(path, 0300) == 0);
+		CHECK(st_delete_unused_art(&p, &s, g, n, &files) == 0 && files == 0);
+		CHECK(there("Roms/cps2/.media/gone.png"));
+		age("Roms/cps2/.media", 5000);
+		for (int reads = 0; reads < 2; reads++) {
+			st_measure_now(&p, &s, g, n, (long)time(NULL), false);
+			st_snapshot(&c);
+			arc = sys_of(&c, "cps1");
+			CHECK(arc && arc->unused_covers == (reads ? 2 : 0));
+			CHECK(chmod(path, 0755) == 0);
+		}
+	} else {
+		printf("skipped: a folder that cannot be listed, root reads any\n");
+	}
+	CHECK(st_delete_unused_art(&p, &s, g, n, &files) > 0 && files == 2);
+	CHECK(!there("Roms/cps2/.media/gone.png") && !there("Roms/cps2/.media/ffight.png"));
+	for (int i = 0; i < (int)(sizeof ART / sizeof ART[0]); i++) CHECK(there(ART[i]));
+
+	/* The copy itself taken out, with no change to the shelf, to .media nor
+	 * to the folder's top: its art is no game's now */
+	for (int i = 0; i < (int)(sizeof MINE / sizeof MINE[0]); i++) age(MINE[i], 3600);
+	st_measure_now(&p, &s, g, n, (long)time(NULL), false);
+	snprintf(path, sizeof path, "%s/Roms/cps2/old/pang.zip", root);
+	snprintf(away, sizeof away, "%s/pang.away", root);
+	CHECK(rename(path, away) == 0);
+	age("Roms/cps2/old", 1800);
+	st_measure_now(&p, &s, g, n, (long)time(NULL), false);
+	st_snapshot(&c);
+	arc = sys_of(&c, "cps1");
+	CHECK(arc != NULL);
+	if (arc) CHECK_EQ(arc->unused_art, on("Roms/cps2/.media/pang.png"));
+	CHECK(st_delete_unused_art(&p, &s, g, n, &files) > 0 && files == 1 && !there("Roms/cps2/.media/pang.png"));
+	st_reset();
+}
+
 int main(void)
 {
 	st_card c;
@@ -932,6 +1439,10 @@ int main(void)
 	CHECK_EQ(st_media_suffix("Tetris.mp4.part", &video), 9);
 	CHECK(video);
 	CHECK_EQ(st_media_suffix("Tetris.png.sgdb", NULL), 9);
+	CHECK_EQ(st_media_suffix("Tetris.png.sgdb.part", NULL), 14);
+	CHECK_EQ(st_media_suffix("Tetris.png.new", &video), 8);
+	CHECK(!video);
+	CHECK_EQ(st_media_suffix("Tetris.png.new.part", NULL), 13);
 	CHECK_EQ(st_media_suffix("notes.txt", NULL), 0);
 	CHECK_EQ(st_media_suffix(".png", NULL), 0);
 
@@ -1031,6 +1542,24 @@ int main(void)
 		CHECK(there("Roms/Game Boy/.media/Tetris.mp4"));
 		CHECK(there("Roms/Game Boy/.media/._Tetris.png"));
 
+		printf("a cover of no game that may share its data with a kept file is moved aside, not deleted\n");
+		{
+			struct timeval t[2] = { { 1000, 0 }, { 1000, 0 } };
+			char a[600], b[600];
+
+			put("Roms/Game Boy/.media/Pair.png.new", 4096);
+			put("Roms/Game Boy/.media/.Pair.png.new.zyperos-kept", 4096);
+			snprintf(a, sizeof a, "%s/Roms/Game Boy/.media/Pair.png.new", root);
+			snprintf(b, sizeof b, "%s/Roms/Game Boy/.media/.Pair.png.new.zyperos-kept", root);
+			CHECK(!utimes(a, t) && !utimes(b, t));
+			st_delete_unused_art(&pp, &s, GAMES, ngames, &files);
+			CHECK(!there("Roms/Game Boy/.media/Pair.png.new") && there("Roms/Game Boy/.media/.Pair.png.new.zyperos-kept"));
+			CHECK(there("Roms/Game Boy/.media/.Pair.png.new.zyperos-kept2"));
+			CHECK(!unlink(b));
+			snprintf(b, sizeof b, "%s/Roms/Game Boy/.media/.Pair.png.new.zyperos-kept2", root);
+			unlink(b);
+		}
+
 		printf("Old Save States deletes the gone game's states, never today's, never a save\n");
 		old = on(".userdata/shared/.zyperos/Game Boy/Gone.gb.auto.state") +
 		      on(".userdata/shared/.zyperos/Game Boy/Gone.gb.auto.bmp");
@@ -1040,6 +1569,7 @@ int main(void)
 		CHECK(!there(".userdata/shared/.zyperos/Game Boy/Gone.gb.auto.state"));
 		CHECK(!there(".userdata/shared/.zyperos/Game Boy/Gone.gb.auto.bmp"));
 		CHECK(there(".userdata/shared/.zyperos/Game Boy/Tetris.gb.1.state"));
+		CHECK(there(".userdata/shared/.zyperos/Ports/Gone.sh.kept.state"));
 		CHECK(there("Saves/Tetris.srm"));
 
 		/* A game played this year keeps its old states */
@@ -1083,10 +1613,14 @@ int main(void)
 	}
 
 	media_pages();
+	apps_folder();
 	orders();
+	cursor_keeps_its_row();
 	second_card();
 	second_card_links();
 	second_card_unread();
+	one_shelf_folders();
+	one_game_two_folders();
 
 	{
 		char cmd[1200];
@@ -1100,8 +1634,9 @@ int main(void)
 	}
 	printf("ok: every part, every game and the bar are the card's own bytes; the cache lists only what moved\n"
 	       "and is never believed when it cannot be read; the recommendations delete exactly their files;\n"
-	       "the media pages' items come to their folders and delete only themselves; X's orders hold;\n"
+	       "the media pages' items come to their folders and delete only themselves; the card's apps are\n"
+	       "each what Remove App gives back, cached, and Other's in the bar; X's orders hold;\n"
 	       "the second card is measured from its own tree into its own cache, and Games on Both Cards\n"
-	       "takes only the second card's copies\n");
+	       "takes only the second card's copies; a system's games in two folders are one row's\n");
 	return 0;
 }

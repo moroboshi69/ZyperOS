@@ -1,0 +1,78 @@
+new_dynarec (aarch64): two searches of pass 4 asked once
+
+A game's code is translated on the emulation thread, so the frame waits for
+it, and a race's loading in F-Zero X is seconds of translation. The translator
+works through 29 host registers for each N64 instruction, in each pass, and
+pass 4 (which registers are not needed) searches the 29 again inside that in
+two places. In a profile of that stop on the RK3326 these two were 10.4% and
+4.5% of the samples:
+
+- "is the upper half of rt1 in this instruction's map" was asked for each
+  register taken out. The loop takes out no register whose number is rt1's
+  (its own conditions leave them), so the answer cannot change: it is asked
+  once, before the loop. The branches' own search stays as it was: with a
+  "likely" branch the loop can take out what it looks for.
+- "is this register in the next instruction's map" was a search for each of
+  the 29. It is now one look into a set of the names in that map.
+
+Nothing else changes, and the code that comes out is the same:
+tools/n64-dynarec-searches-check.c runs pass 4 as it was and as it is on the
+same states and holds every table it writes to be equal.
+
+Measured with the whole translator on an Apple CPU, 70,833 instructions of
+compiled C: 110.2 ms before, 96.1 ms after, 13% less, and the 4.5 MB of code
+that came out are the same bytes. Not measured on the RK3326 yet, where the
+profile allows 15% at most. The stop does not go away: how much code is
+translated at once stays as it was.
+
+--- a/mupen64plus-core/src/r4300/new_dynarec/new_dynarec_64.c
++++ b/mupen64plus-core/src/r4300/new_dynarec/new_dynarec_64.c
+@@ -612,6 +612,16 @@
+   int hr;
+   for (hr=0;hr<HOST_REGS;hr++) if(hr!=EXCLUDE_REG&&regmap[hr]==r) return hr;
+   return -1;
++}
++
++// The registers a map names, one bit each: r is bit r&63 of set[r>>6].
++// For a loop that asks get_reg(map,r)<0 of each host register in turn while
++// the map stays as it is.
++static void reg_set(const signed char regmap[],uint64_t set[2])
++{
++  int hr;
++  set[0]=set[1]=0;
++  for (hr=0;hr<HOST_REGS;hr++) if(hr!=EXCLUDE_REG&&regmap[hr]>=0) set[regmap[hr]>>6]|=(uint64_t)1<<(regmap[hr]&63);
+ }
+ 
+ // Find a register that is available for two consecutive cycles
+@@ -9503,8 +9513,11 @@
+     else // Non-branch
+     {
+       if(i<slen-1) {
++        uint64_t entry[2];
++        reg_set(regs[i+1].regmap_entry,entry);
+         for(hr=0;hr<HOST_REGS;hr++) {
+-          if(regmap_pre[i+1][hr]>=0&&get_reg(regs[i+1].regmap_entry,regmap_pre[i+1][hr])<0) nr&=~(1<<hr);
++          int r=regmap_pre[i+1][hr];
++          if(r>=0&&!((entry[r>>6]>>(r&63))&1)) nr&=~(1<<hr);
+           if(regs[i].regmap[hr]!=regmap_pre[i+1][hr]) nr&=~(1<<hr);
+           if(regs[i].regmap[hr]!=regmap_pre[i][hr]) nr&=~(1<<hr);
+           if(regs[i].regmap[hr]<0) nr&=~(1<<hr);
+@@ -9564,6 +9577,9 @@
+     needed_reg[i]=nr;
+     
+     // Deallocate unneeded registers
++    // Is the upper half of rt1 in the map? Asked once: the loop takes no
++    // register out of regs[i].regmap whose number is rt1's, lower or upper.
++    int rt1_upper=get_reg(regs[i].regmap,rt1[i]|64)>=0;
+     for(hr=0;hr<HOST_REGS;hr++)
+     {
+       if(!((nr>>hr)&1)) {
+@@ -9646,7 +9662,7 @@
+           if(i>0)
+           {
+             int d1=0,d2=0,map=-1,temp=-1;
+-            if(get_reg(regs[i].regmap,rt1[i]|64)>=0)
++            if(rt1_upper)
+             {
+               d1=dep1[i];
+               d2=dep2[i];

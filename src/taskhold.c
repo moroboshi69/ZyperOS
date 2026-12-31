@@ -10,10 +10,13 @@ static bool     g_set[TASK_COUNT];
 static const char *const NAME[TASK_COUNT] = {
 	[TASK_TRANSFER] = "File Transfer",
 	[TASK_COVERS]   = "album covers",
+	[TASK_LYRICS]   = "lyrics",
 	[TASK_STORAGE]  = "Storage",
 	[TASK_SSH]      = "SSH session",
 	[TASK_CARD2]    = "Second card",
 	[TASK_SYNC]     = "Sync",
+	[TASK_IMMICH]   = "Immich backup",
+	[TASK_SCREENSHARE]    = "Share Screen",
 };
 
 void task_note(task_id t, unsigned now_ms)
@@ -21,6 +24,15 @@ void task_note(task_id t, unsigned now_ms)
 	if ((int)t < 0 || t >= TASK_COUNT) return;
 	g_at[t] = now_ms;
 	g_set[t] = true;
+}
+
+bool task_noted_is(task_id t, unsigned now_ms)
+{
+	unsigned age;
+
+	if ((int)t < 0 || t >= TASK_COUNT || !g_set[t]) return false;
+	age = now_ms - g_at[t];
+	return age > 0x80000000u || age <= TASK_HOLD_MS;
 }
 
 bool task_noted(unsigned now_ms, task_id *which)
@@ -75,6 +87,8 @@ const char *task_holding(const task_asked *asked, unsigned now_ms)
 		if (lanes && asked->cheats)       return "Cheats download";
 		if (asked->portmaster)            return "PortMaster install";
 		if (asked->library)               return "Library update";
+		if (asked->recording)             return "a recording";
+		if (asked->board_test)            return "Board test";
 	}
 	return task_noted(now_ms, &which) ? task_name(which) : NULL;
 }

@@ -1,0 +1,9 @@
+O Books faz do seu portátil um livro de bolso.
+
+Coloque seus livros na pasta Books do cartão e eles ficam na estante com as capas. Ele abre livros EPUB e FB2, e também arquivos de texto e HTML. Quatro clássicos vêm com ele, cada um na sua língua: Alice's Adventures in Wonderland, The Adventures of Sherlock Holmes, Dom Casmurro e Don Quijote.
+
+Ele guarda a sua página em cada livro. Feche, jogue um pouco, desligue o portátil: o livro abre onde você parou. Os marcadores guardam as páginas que você quer achar de novo.
+
+A página fica do seu jeito: o tamanho do texto, a fonte, a entrelinha, as margens e uma página clara ou escura. L1 e R1 viram a página, L2 e R2 vão para o próximo capítulo. Detalhes (X) tem os ajustes do texto, o sumário, a busca e os marcadores. Notas e imagens abrem na própria página.
+
+O que ele não faz: não tem loja e não baixa nada. Não abre livros protegidos com DRM, arquivos PDF, quadrinhos nem audiolivros. Ainda não consegue mostrar livros em árabe, hebraico ou híndi.

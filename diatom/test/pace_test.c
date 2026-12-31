@@ -279,6 +279,26 @@ static shown_result shown_game(double core_fps, double refresh_us, bool lock, lo
 	return r;
 }
 
+/* One fast turn of one call, `drawn` us with every picture drawn (`refreshes`
+ * of the game), `left` us with one more before it left out; the time it took */
+static double turn(pace_leave *l, double drawn, double left, int refreshes)
+{
+	const bool out = pace_leave_next(l, false, 0);
+	const double us = out ? left : drawn;
+
+	pace_leave_turn(l, us, (out ? 2 : 1) * refreshes * 16683.0, 16683.0);
+	return us;
+}
+
+/* The way taken after a try */
+static bool way(double drawn, double left, int refreshes)
+{
+	pace_leave l = { 0 };
+
+	while (l.turn < 2 * PACE_TRY) turn(&l, drawn, left, refreshes);
+	return l.pays;
+}
+
 int main(void)
 {
 	const double F = 1e6 / FPS;
@@ -446,6 +466,29 @@ int main(void)
 	   "late, a GPU frame at 1x (PPSSPP's, drawn ahead): presented");
 	ck(!pace_present_undrawn(true, true, true), "fast forward: only a turn's last frame, as before");
 	ck(!pace_present_undrawn(true, false, false), "no frameskip=late: as before");
+
+	/* Fast forward, a game's calls by what they cost and make: a picture left
+	 * out in every one, or as at 1x */
+	ck(!way(18000, 63000, 2), "an even 30, and leaving out gains nothing: as at 1x");
+	ck(way(30000, 35000, 1), "the GPU is the limit at 60: a picture left out in every call");
+	ck(way(30000, 35000, 2), "and in a game of its own 30");
+	ck(!way(30000, 45000, 2), "a gain that does not pay for the pictures: as at 1x");
+	ck(way(16000, 24000, 1), "a small gain with 40 pictures a second left: taken");
+	ck(!way(16000, 33400, 1), "no gain: every picture drawn");
+	{
+		pace_leave l = { 0 };
+		int left = 0, n = 0;
+
+		/* A scene that changes is seen at the next try */
+		while (l.turn < 2 * PACE_TRY) turn(&l, 18000, 63000, 2);
+		ck(!l.pays && !pace_leave_next(&l, false, 0), "ahead of its clock: nothing left out");
+		ck(pace_leave_next(&l, true, 0) && pace_leave_next(&l, true, 1) && !pace_leave_next(&l, true, 2),
+		   "behind it: two in a row at most");
+		for (double us = 0; us < PACE_TRY_US; n++) { left += pace_leave_next(&l, false, 0); us += turn(&l, 30000, 35000, 2); }
+		ck(left == 0 && l.turn == 0, "the way stands for six seconds of turns, then both are tried");
+		while (l.turn < 2 * PACE_TRY) turn(&l, 30000, 35000, 2);
+		ck(l.pays, "and the other one taken");
+	}
 
 	printf("%d passed, %d failed\n", g_pass, g_fail);
 	return g_fail ? 1 : 0;

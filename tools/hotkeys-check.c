@@ -34,32 +34,32 @@ static void rules(void)
 
 	printf("the rules\n");
 	hk_default(&t);
-	ck(t.key[HK_SAVE] == HK_R1 && t.key[HK_LOAD] == HK_L1 && t.key[HK_FASTER] == HK_R2 &&
-	   t.key[HK_SLOWER] == HK_L2 && t.key[HK_MIC] == HK_Y && t.key[HK_RESET] == HK_NONE &&
-	   t.key[HK_QUIT] == HK_NONE,
+	ck(t.key[HK_SAVE] == HK_R1 && t.key[HK_LOAD] == HK_L1 && t.key[HK_FFWD] == HK_R2 &&
+	   t.key[HK_REWIND] == HK_L2 && t.key[HK_MIC] == HK_Y && t.key[HK_RESET] == HK_NONE &&
+	   t.key[HK_QUIT] == HK_NONE && t.key[HK_FASTER] == HK_NONE && t.key[HK_SLOWER] == HK_NONE,
 	   "ZyperOS's own: the shoulders' four, the Microphone on Y, the rest None");
 	hk_store(&t, s, sizeof s);
 	ck(s[0] == '\0', "ZyperOS's own is stored as nothing");
 	hk_run(&t, s, sizeof s);
-	ck(!strcmp(s, "save:r1,load:l1,faster:r2,slower:l2,mic:y"), "Diatom's form of ZyperOS's own");
+	ck(!strcmp(s, "save:r1,load:l1,ffwd:r2,mic:y,rewind:l2"), "Diatom's form of ZyperOS's own");
 	hk_set(&t, HK_RESET, HK_X);
 	ck(t.key[HK_RESET] == HK_X && hk_act_on(&t, HK_X, -1) == HK_RESET, "Reset Game on X");
 	hk_chord(&t, HK_RESET, s, sizeof s);
 	ck(!strcmp(s, "SELECT+X"), "said SELECT+X");
 	hk_chord(&t, HK_QUIT, s, sizeof s);
 	ck(s[0] == '\0', "Quit None says nothing");
-	/* a clash is a swap: Reset Game on R2 hands Faster X */
+	/* a clash is a swap: Reset Game on R2 hands Fast Forward X */
 	hk_swap(&t, HK_RESET, HK_R2);
-	ck(t.key[HK_RESET] == HK_R2 && t.key[HK_FASTER] == HK_X, "the swap: Faster takes Reset Game's X");
+	ck(t.key[HK_RESET] == HK_R2 && t.key[HK_FFWD] == HK_X, "the swap: Fast Forward takes Reset Game's X");
 	/* from None: the other goes None */
 	hk_swap(&t, HK_QUIT, HK_L2);
-	ck(t.key[HK_QUIT] == HK_L2 && t.key[HK_SLOWER] == HK_NONE, "from None: Slower goes None");
+	ck(t.key[HK_QUIT] == HK_L2 && t.key[HK_REWIND] == HK_NONE, "from None: Rewind goes None");
 	hk_store(&t, s, sizeof s);
-	ck(!strcmp(s, "1;faster:x,slower:none,reset:r2,quit:l2"), "stored as the pairs that differ");
+	ck(!strcmp(s, "2;reset:r2,quit:l2,ffwd:x,rewind:none"), "stored as the pairs that differ");
 	ck(hk_load(s, &u) && hk_equal(&t, &u), "and read back as it was");
 	hk_run(&t, s, sizeof s);
-	ck(!strcmp(s, "save:r1,load:l1,faster:x,reset:r2,quit:l2,mic:y"), "Diatom's form, None left out");
-	ck(!hk_load("2;reset:y", &u) && !hk_load("1;reset:select", &u) && !hk_load("1;zoom:y", &u) &&
+	ck(!strcmp(s, "save:r1,load:l1,reset:r2,quit:l2,ffwd:x,mic:y"), "Diatom's form, None left out");
+	ck(!hk_load("3;reset:y", &u) && !hk_load("1;reset:select", &u) && !hk_load("1;zoom:y", &u) &&
 	   !hk_load("1;shot", &u), "another version, SELECT, an act or a pair it does not know: refused");
 	hk_default(&t);
 	ck(hk_equal(&u, &t), "and read as ZyperOS's own");
@@ -81,8 +81,8 @@ static void rules(void)
 	ck(!strcmp(s, "none"), "no hotkey at all: none");
 }
 
-/* Fast Forward (2026-11-23): one press to its speed and back, None from the
- * start, listed after Slower; its speed 2x from the start, kept per scope */
+/* Fast Forward (2026-11-23): SELECT+R2 from the start since Rewind
+ * (2026-12-29), listed after it; its speed 2x from the start, kept per scope */
 static void fastforward(void)
 {
 	hk_table t, u, back;
@@ -90,25 +90,33 @@ static void fastforward(void)
 
 	printf("fast forward\n");
 	hk_default(&t);
-	ck(t.key[HK_FFWD] == HK_NONE && t.ff == HK_FF_2 && !strcmp(hk_ff_word(t.ff), "2") &&
-	   hk_ff_half(t.ff) == 4, "None from the start, its speed 2x");
-	ck(hk_order[3] == HK_SLOWER && hk_order[4] == HK_FFWD && hk_order[5] == HK_SHADER,
-	   "listed after Slower, beside the speed's steps");
-	ck(hk_ff_half(HK_FF_15) == 3 && hk_ff_half(HK_FF_3) == 6 && hk_ff_half(HK_FF_MAX) == 0 &&
+	ck(t.key[HK_FFWD] == HK_R2 && t.ff == HK_FF_2 && !strcmp(hk_ff_word(t.ff), "2") &&
+	   hk_ff_quarters(t.ff) == 8, "SELECT+R2 from the start, its speed 2x");
+	ck(hk_order[2] == HK_REWIND && hk_order[3] == HK_FFWD && hk_order[4] == HK_FASTER &&
+	   hk_order[5] == HK_SLOWER, "listed after Rewind, before the speed's steps");
+	ck(hk_ff_quarters(HK_FF_15) == 6 && hk_ff_quarters(HK_FF_3) == 12 && hk_ff_quarters(HK_FF_MAX) == 0 &&
 	   !strcmp(hk_ff_word(HK_FF_MAX), "max"), "1.5x, 3x and Max as SPEED says them");
 	hk_set(&t, HK_FFWD, HK_X);
 	t.ff = HK_FF_MAX;
 	hk_store(&t, s, sizeof s);
-	ck(!strcmp(s, "1;ffwd:x,ffspeed:max"), "stored: its key and its speed where they differ");
+	ck(!strcmp(s, "2;ffwd:x,ffspeed:max"), "stored: its key and its speed where they differ");
 	ck(hk_load(s, &u) && hk_equal(&t, &u), "and read back as it was");
 	hk_run(&t, s, sizeof s);
-	ck(!strcmp(s, "save:r1,load:l1,faster:r2,slower:l2,ffwd:x,mic:y"), "Diatom's keys: ffwd:x");
+	ck(!strcmp(s, "save:r1,load:l1,ffwd:x,mic:y,rewind:l2"), "Diatom's keys: ffwd:x");
 	hk_default(&t);
 	t.ff = HK_FF_15;
 	ck(!hk_equal(&t, &u) && (hk_default(&u), !hk_equal(&t, &u)), "its speed alone makes a table differ");
 	hk_store(&t, s, sizeof s);
-	ck(!strcmp(s, "1;ffspeed:1.5"), "its speed alone is stored alone");
+	ck(!strcmp(s, "2;ffspeed:1.5"), "its speed alone is stored alone");
 	ck(!hk_load("1;ffspeed:4", &u) && !hk_load("1;ffspeed:", &u), "a speed it does not know: refused");
+	ck(!t.ff_mute, "fast sound follows speed by default");
+	t.ff_mute = true;
+	hk_store(&t, s, sizeof s);
+	ck(!strcmp(s, "2;ffspeed:1.5,ffmute:1") && hk_load(s, &u) && hk_equal(&t, &u),
+	   "mute and speed survive together");
+	ck(hk_load("1;ffspeed:1.5", &u) && !u.ff_mute && !hk_equal(&t, &u),
+	   "an old speed entry still plays sound");
+	ck(!hk_load("1;ffmute:2", &u), "a bad mute is refused");
 	/* kept per scope, as the keys: Every Game's Max, a system falls back */
 	hk_default(&t);
 	t.ff = HK_FF_MAX;
@@ -151,21 +159,95 @@ static void microphone(void)
 	ck(hk_load("1;quit:y", &u) && u.key[HK_QUIT] == HK_Y && u.key[HK_MIC] == HK_NONE,
 	   "a table from before with Quit on Y: Quit keeps it, the Microphone None");
 	hk_store(&u, s, sizeof s);
-	ck(!strcmp(s, "1;quit:y,mic:none"), "and kept so from then on");
+	ck(!strcmp(s, "2;quit:y,mic:none"), "and kept so from then on");
 	hk_run(&u, s, sizeof s);
-	ck(!strcmp(s, "save:r1,load:l1,faster:r2,slower:l2,quit:y"), "Diatom's keys: no mic");
+	ck(!strcmp(s, "save:r1,load:l1,quit:y,ffwd:r2,rewind:l2"), "Diatom's keys: no mic");
 	/* the swap, as any hotkey's */
 	hk_default(&t);
 	hk_swap(&t, HK_MIC, HK_R1);
 	ck(t.key[HK_MIC] == HK_R1 && t.key[HK_SAVE] == HK_Y, "the swap: the Microphone on R1, Quick Save takes Y");
 	hk_store(&t, s, sizeof s);
-	ck(!strcmp(s, "1;save:y,mic:r1") && hk_load(s, &u) && hk_equal(&t, &u), "stored and read back");
+	ck(!strcmp(s, "2;save:y,mic:r1") && hk_load(s, &u) && hk_equal(&t, &u), "stored and read back");
 	hk_default(&t);
 	hk_set(&t, HK_MIC, HK_NONE);
 	hk_store(&t, s, sizeof s);
-	ck(!strcmp(s, "1;mic:none"), "None stored as mic:none");
+	ck(!strcmp(s, "2;mic:none"), "None stored as mic:none");
 	hk_run(&t, s, sizeof s);
-	ck(!strcmp(s, "save:r1,load:l1,faster:r2,slower:l2"), "and sent with no mic");
+	ck(!strcmp(s, "save:r1,load:l1,ffwd:r2,rewind:l2"), "and sent with no mic");
+}
+
+/* A table kept from before Rewind took L2 and R2 (2026-12-29): one that left
+ * the speed's three alone takes today's keys with the rest as it was; one
+ * that changed any keeps them all, and Rewind is None */
+static void before(void)
+{
+	hk_table t, u;
+	char s[200];
+
+	printf("a table from before Rewind\n");
+	hk_default(&t);
+	ck(hk_load("1;", &u) && hk_equal(&t, &u), "nothing changed: today's keys");
+	hk_set(&t, HK_QUIT, HK_X);
+	t.ff = HK_FF_3;
+	ck(hk_load("1;quit:x,ffspeed:3", &u) && hk_equal(&t, &u), "Quit on X, 3x: both kept, Rewind and Fast Forward today's");
+	ck(hk_load("1;ffwd:x", &u) && u.key[HK_FFWD] == HK_X && u.key[HK_FASTER] == HK_R2 &&
+	   u.key[HK_SLOWER] == HK_L2 && u.key[HK_REWIND] == HK_NONE,
+	   "Fast Forward on X: the speed's three as the player had them, Rewind None");
+	hk_store(&u, s, sizeof s);
+	ck(!strcmp(s, "2;faster:r2,slower:l2,ffwd:x,rewind:none") && hk_load(s, &t) && hk_equal(&t, &u),
+	   "kept so from then on, in today's form");
+	ck(hk_load("1;faster:x,slower:none,reset:r2,quit:l2", &u) && u.key[HK_RESET] == HK_R2 &&
+	   u.key[HK_QUIT] == HK_L2 && u.key[HK_FASTER] == HK_X && u.key[HK_REWIND] == HK_NONE,
+	   "L2 and R2 given to others: theirs, no key taken from them");
+	ck(hk_load("1;reset:r2", &u) && u.key[HK_RESET] == HK_R2 && u.key[HK_FASTER] == HK_NONE &&
+	   u.key[HK_SLOWER] == HK_L2 && u.key[HK_REWIND] == HK_NONE, "R2 alone given: Slower keeps L2");
+}
+
+/* Rewind and Speed's half of the table: what is there from the start, what
+ * is kept, and what Diatom is told */
+static void speeds(void)
+{
+	static const char *const BAD[] = { "2;rwon:2", "2;rwsecs:20", "2;slow:2", "2;vhs:", "2;alone:yes" };
+	hk_table t, u;
+	char s[200];
+	size_t i;
+
+	printf("rewind and speed\n");
+	hk_default(&t);
+	ck(t.rewind == HK_RW_AUTO && hk_seconds(t.length) == 30 && hk_slow_quarters(t.slow) == 2 && t.vhs && t.alone,
+	   "from the start: Rewind by the system, 30 seconds, 1/2x, the tape's look, L2 and R2 alone");
+	ck(hk_rewinds(&t, true) && !hk_rewinds(&t, false), "Auto is the system's answer");
+	hk_run_speed(&t, true, true, true, s, sizeof s);
+	ck(!strcmp(s, "ffspeed=2\tslow=0.5\trewind=30\tvhs=1\trewsave=1\tlasttime=day\talone=l2r2"), "what an SNES game is told");
+	hk_run_speed(&t, false, false, true, s, sizeof s);
+	ck(!strcmp(s, "ffspeed=2\tslow=0.5\tvhs=1\talone=r2"), "a heavier system's: no rewind=, and only the button it has free");
+	hk_run_speed(&t, false, false, false, s, sizeof s);
+	ck(!strstr(s, "alone"), "and none for a game that plays with both");
+	hk_default(&u);
+	u.rewind = HK_RW_ON;
+	u.length = HK_RL_60;
+	u.slow = HK_SM_14;
+	u.vhs = u.alone = false;
+	u.ff_mute = true;
+	ck(!hk_equal(&t, &u) && hk_keys_equal(&t, &u) && !hk_speed_equal(&t, &u), "each half told from the other");
+	hk_store(&u, s, sizeof s);
+	ck(!strcmp(s, "2;ffmute:1,rwon:1,rwsecs:60,slow:0.25,vhs:0,alone:0") && hk_load(s, &t) && hk_equal(&t, &u),
+	   "all of it kept and read back");
+	hk_run_speed(&u, false, true, true, s, sizeof s);
+	ck(!strcmp(s, "ffspeed=2\tslow=0.25\tffmute=1\trewind=60"), "and told: On over the system's Off, no look, no L2 and R2 alone");
+	u.rewind = HK_RW_OFF;
+	ck(!hk_rewinds(&u, true), "Off over the system's On");
+	for (i = 0; i < sizeof BAD / sizeof BAD[0]; i++) ck(!hk_load(BAD[i], &t), BAD[i]);
+	/* The longest a table can be, held by what keeps it */
+	for (i = 0; i < HK_ACTS; i++) u.key[i] = i < HK_KEYS ? (signed char)((i + 3) % HK_KEYS) : HK_NONE;
+	u.ff = HK_FF_15;
+	{
+		char all[HK_STORE_MAX], more[HK_STORE_MAX * 2];
+
+		hk_store(&u, all, sizeof all);
+		hk_store(&u, more, sizeof more);
+		ck(!strcmp(all, more), "a table with everything changed fits what keeps it");
+	}
 }
 
 static void scopes(void)
@@ -178,7 +260,8 @@ static void scopes(void)
 	ck(!hks_get(HKS_GAME, "NES", "a.nes", &t) && hk_equal(&t, &def), "nothing kept: ZyperOS's own");
 	hk_set(&t, HK_RESET, HK_Y);
 	hks_put(HKS_EVERY, NULL, NULL, &t);
-	ck(db_get_str(db_lib(), "hotkeys", v, sizeof v, NULL) && !strcmp(v, "1;reset:y"), "Every Game kept");
+	ck(db_get_str(db_lib(), "hotkeys2", v, sizeof v, NULL) && !strcmp(v, "2;reset:y"), "Every Game kept");
+	ck(db_get_str(db_lib(), "hotkeys", v, sizeof v, NULL) && !strcmp(v, "1;reset:y"), "and as an older release reads it");
 	ck(!hks_get(HKS_GAME, "NES", "a.nes", &t) && t.key[HK_RESET] == HK_Y, "a game falls back to it");
 	hk_set(&t, HK_SHADER, HK_X);
 	hks_put(HKS_SYSTEM, "NES", NULL, &t);
@@ -197,15 +280,49 @@ static void scopes(void)
 	hks_fallback(HKS_GAME, "NES", "a.nes", &back);
 	ck(back.key[HK_QUIT] == HK_NONE, "its fallback is the system's");
 	hks_put(HKS_GAME, "NES", "a.nes", &back);
-	ck(!db_has(db_lib(), "hotkeys.NES.a.nes"), "set back to the system's: no key");
+	ck(!db_has(db_lib(), "hotkeys.NES.a.nes") && !db_has(db_lib(), "hotkeys2.NES.a.nes"), "set back to the system's: no key");
 	hks_reset(HKS_SYSTEM, "NES", NULL);
 	hks_reset(HKS_EVERY, NULL, NULL);
-	ck(!db_has(db_lib(), "hotkeys.NES") && !db_has(db_lib(), "hotkeys") &&
+	ck(!db_has(db_lib(), "hotkeys.NES") && !db_has(db_lib(), "hotkeys") && !db_has(db_lib(), "hotkeys2") &&
 	   !hks_get(HKS_GAME, "NES", "a.nes", &t) && hk_equal(&t, &def), "Reset Hotkeys: ZyperOS's own again");
 	/* a system set to Every Game's own keeps no key */
 	hks_put(HKS_SYSTEM, "NES", NULL, &def);
 	ck(!db_has(db_lib(), "hotkeys.NES"), "a scope equal to its fallback keeps no key");
 	fastforward();
+}
+
+/* The way back to a release from before Rewind, and forward again: it reads
+ * "1;" and refuses a whole table for one pair that it does not know */
+static void way_back(void)
+{
+	static const struct { const char *now, *before; } KEPT[] = {
+		{ "2;reset:y,mic:none", "1;reset:y,mic:none" },
+		{ "2;vhs:0,rwsecs:60,lasttime:off,ffmute:1", "1;" },
+		{ "2;ffspeed:max", "1;ffspeed:max" },
+		{ "2;faster:r2,slower:l2,ffwd:x,rewind:none", "1;ffwd:x" },
+		{ "2;ffwd:x", "1;faster:none,slower:none,ffwd:x" },
+		{ "2;quit:l2,rewind:none", "1;faster:none,slower:none,quit:l2,ffwd:r2" }
+	};
+	hk_table t, u, def;
+	char v[HK_STORE_MAX];
+	size_t i;
+
+	printf("the way back\n");
+	hk_default(&def);
+	for (i = 0; i < sizeof KEPT / sizeof *KEPT; i++) {
+		ck(hk_load(KEPT[i].now, &t), KEPT[i].now);
+		hk_store_before(&t, v, sizeof v);
+		ck(!strcmp(v, KEPT[i].before), v);
+		hks_put(HKS_EVERY, NULL, NULL, &t);
+		ck(hks_get(HKS_EVERY, NULL, NULL, &u) && hk_equal(&t, &u), "and all of it is still read here");
+	}
+	/* Changed there, and reset there */
+	db_set_str(db_lib(), "hotkeys", "1;quit:x");
+	ck(hks_get(HKS_EVERY, NULL, NULL, &u) && u.key[HK_QUIT] == HK_X && u.key[HK_REWIND] == HK_L2 && u.vhs,
+	   "a table changed by the older release is the player's");
+	db_del(db_lib(), "hotkeys");
+	ck(!hks_get(HKS_EVERY, NULL, NULL, &u) && hk_equal(&u, &def), "and one reset there is none");
+	hks_reset(HKS_EVERY, NULL, NULL);
 }
 
 /* MENU's chords (src/menukeys.h) */
@@ -305,6 +422,8 @@ int main(void)
 	printf("hotkeys: the player's hotkeys, pure\n");
 	rules();
 	microphone();
+	before();
+	speeds();
 	if (fd >= 0) close(fd);
 	if (fl >= 0) close(fl);
 	if (fd < 0 || fl < 0 || !db_init(dev, lib, "/dev/null")) {
@@ -312,6 +431,7 @@ int main(void)
 		return 1;
 	}
 	scopes();
+	way_back();
 	menukeys();
 	unlink(dev);
 	unlink(lib);

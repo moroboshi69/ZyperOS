@@ -17,11 +17,9 @@
  * not on behind the shelf. Otherwise the row opens File Transfer. */
 bool usb_mode_offered(void);
 
-/* The row asked for it: MENU closes, then the shelf asks (zyperos_menu_for) */
+/* The row asked for the cable's list (usb_cable_ask): MENU closes, then it
+ * stands over the shelf (zyperos_menu_for) */
 extern bool g_usb_mode_due;
-
-/* Over the lit shelf: A opens the one under the cursor, B or MENU close it */
-void usb_mode_ask(app *a);
 
 /* Its rows (Web Portal, Flash Drive and the key hints) and the panel at row
  * `sel`, for the question and its host shot (--usb-mode N) */

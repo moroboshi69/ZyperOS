@@ -39,6 +39,9 @@ COPY = os.path.join(ROOT, "diatom", "port", "hudglyphs.h")
 DRAWN_WITH = "Pillow 9.0.1, Raqm 0.7.2, HarfBuzz 3.2.0, FreeType 2.11.1"
 
 CHARS = "0123456789. fpsx\u00b7\u00b0C%:GHzMPUAENFSLT"
+# and the letters of what is said on it (diatom_port_say): the game's speed
+# and a rewind's words, with VHS Effect off
+CHARS += "".join(c for c in "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz-/" if c not in CHARS)
 SCALES = (1.0, 0.625)
 
 

@@ -15,7 +15,7 @@ const act = (path, form = {}, cookie = m) => call(path, { method: "POST", cookie
 describe("only maintainers", () => {
   it("everyone else gets 404 on every route", async () => {
     const id = await request({ person_id: reporter });
-    for (const [method, path] of [["GET", "/board/inbox"], ["POST", `/board/inbox/${id}/accept`], ["POST", `/board/inbox/${id}/hide`], ["GET", `/board/inbox/${id}/merge`],
+    for (const [method, path] of [["GET", "/board/control-room"], ["POST", `/board/inbox/${id}/accept`], ["POST", `/board/inbox/${id}/hide`], ["GET", `/board/inbox/${id}/merge`],
       ["POST", `/board/inbox/${id}/close`], ["POST", `/board/inbox/${id}/block`], ["POST", `/board/${id}/needs-design`], ["POST", `/board/${id}/done`]]) {
       expect((await call(path, { method, cookie: rc })).status).toBe(404);
       expect((await call(path, { method })).status).toBe(404);
@@ -24,13 +24,13 @@ describe("only maintainers", () => {
   });
 });
 
-describe("the New list", () => {
+describe("the new posts in the Control Room", () => {
   it("shows the oldest first, with who sent it, and searches nothing for the cards", async () => {
     const dup = await request({ title: "Swap A/B buttons for the whole system", status: "accepted" });
     await env.DB.prepare("INSERT INTO identities (provider, provider_id, person_id) VALUES ('discord', '1', ?)").bind(reporter).run();
     const id = await request({ title: "Swap buttons system wide please", person_id: reporter });
     await request({ title: "Second in line", person_id: reporter });
-    const t = await (await call("/board/inbox", { cookie: m })).text();
+    const t = await (await call("/board/control-room", { cookie: m })).text();
     expect(t).toContain("Swap buttons system wide please");
     expect(t).toContain("Second in line");
     expect(t.indexOf("Swap buttons system wide please")).toBeLessThan(t.indexOf("Second in line"));
@@ -38,14 +38,13 @@ describe("the New list", () => {
     expect(t).toContain("Discord");
     // What a post looks like is on the page to merge it
     expect(t).not.toMatch(/Looks like|Merge into #/);
-    expect(t).toContain(`href="/board/inbox/${id}/merge">Merge into…</a>`);
+    expect(t).toContain(`href="/board/inbox/${id}/merge" target="_blank" rel="noopener">Merge into…<`);
     expect(await (await call(`/board/inbox/${id}/merge`, { cookie: m })).text()).toContain(`Looks like <b>#${dup}`);
-    expect(t).toContain("2 waiting");
-    expect(t).not.toContain("1 of 2");
+    expect(t).toContain('For you <span class="cnt some">2</span>');
   });
   it("flags 3 posts in 10 minutes and offers hide all and block", async () => {
     for (let i = 0; i < 3; i++) await request({ title: "FREE ROMS " + i, person_id: reporter });
-    const t = await (await call("/board/inbox", { cookie: m })).text();
+    const t = await (await call("/board/control-room", { cookie: m })).text();
     expect(t).toContain("3 posts in 10 minutes");
     expect(t).toContain("Hide all from dario and block");
   });
@@ -94,7 +93,7 @@ describe("acting", () => {
   it("a post that asked to join an item keeps it on its card, with one press to merge", async () => {
     const into = await request({ title: "Battery icon", status: "accepted" }), id = await request({ title: "Swap buttons", person_id: reporter });
     await env.DB.prepare("UPDATE requests SET merged_into = ? WHERE id = ?").bind(into, id).run();
-    const t = await (await call("/board/inbox", { cookie: m })).text();
+    const t = await (await call("/board/control-room", { cookie: m })).text();
     expect(t).toContain(`Wants to join #${into}: <b>Battery icon</b>.`);
     expect(t).toContain(`<form method="post" action="/board/inbox/${id}/merge/${into}"><button class="btn full">Merge into #${into}</button></form>`);
   });
@@ -124,6 +123,55 @@ describe("acting", () => {
     expect(side).toContain("Swap buttons");
     expect(side).toContain("Swap A/B buttons");
     expect(side).toContain(`action="/board/inbox/${id}/merge/${a}"`);
+  });
+  it("a post that is still New takes no merge: its page and the search say to accept it first", async () => {
+    const into = await request({ title: "Swap A/B buttons" }), id = await request({ title: "Swap buttons", person_id: reporter });
+    const why = `#${into} is still New, so nothing can merge into it. Accept it first, then merge again.`;
+    const side = await call(`/board/inbox/${id}/merge/${into}`, { cookie: m }), t = await side.text();
+    expect(side.status).toBe(409);
+    expect(t).toContain(why);
+    expect(t).not.toContain("Merge these two?");
+    expect(t).toContain(`href="/board/${into}"`);
+    const r = await act(`/board/inbox/${id}/merge/${into}`);
+    expect(r.status).toBe(409);
+    expect(await r.text()).toContain(`<h1>${why}</h1>`);
+    expect(await (await call(`/board/inbox/${id}/merge?q=%23${into}`, { cookie: m })).text()).toContain(why);
+    expect([await one("SELECT status FROM requests WHERE id = ?", id), await told(reporter)]).toEqual([{ status: "new" }, []]);
+  });
+  it("a moderator reads nothing of a hidden item or a draft as the one to merge into: not on its page, not in the search", async () => {
+    const id = await request({ title: "Swap buttons", person_id: reporter }), [mod, mid] = await signedIn("mira");
+    await env.DB.prepare("UPDATE people SET is_mod = 1, mod_checked_at = ? WHERE id = ?").bind(Date.now(), mid).run();
+    const main = t => t.match(/<main[^]*<\/main>/)[0];
+    const none = await (await call(`/board/inbox/${id}/merge?q=%23999999`, { cookie: mod })).text();
+    for (const status of ["hidden", "draft"]) {
+      const into = await request({ title: "A secret title", body: "A secret body", status });
+      const side = await call(`/board/inbox/${id}/merge/${into}`, { cookie: mod }), t = await side.text();
+      expect([status, side.status]).toEqual([status, 404]);
+      expect(t).not.toContain("A secret title");
+      expect(t).not.toContain("A secret body");
+      expect(main(t)).not.toContain(`#${into}`);
+      expect((await act(`/board/inbox/${id}/merge/${into}`, {}, mod)).status).toBe(404);
+      // The search by its number answers as for a number that nothing has
+      const found = await (await call(`/board/inbox/${id}/merge?q=%23${into}`, { cookie: mod })).text();
+      expect(main(found).replace(`value="#${into}"`, `value="#999999"`)).toBe(main(none));
+      // A maintainer may know of it, and is told why
+      const mine = await call(`/board/inbox/${id}/merge/${into}`, { cookie: m });
+      expect(mine.status).toBe(409);
+      expect(await mine.text()).toContain(`#${into} is not on the board now (${status === "hidden" ? "Hidden" : "Draft"}), so nothing can merge into it.`);
+    }
+  });
+  it("nothing merges into a closed item, itself or none, and a moderator is told of no hidden one", async () => {
+    const shut = await request({ status: "closed" }), gone = await request({ status: "hidden" }), id = await request({ person_id: reporter });
+    const at = async (into, cookie = m) => { const r = await act(`/board/inbox/${id}/merge/${into}`, {}, cookie); return [r.status, ((await r.text()).match(/<h1>([^<]*)<\/h1>/) || [])[1]]; };
+    expect(await at(shut)).toEqual([409, `#${shut} is not on the board now (Closed), so nothing can merge into it.`]);
+    expect(await at(gone)).toEqual([409, `#${gone} is not on the board now (Hidden), so nothing can merge into it.`]);
+    expect((await at(id))[0]).toBe(404);
+    expect((await at(999))[0]).toBe(404);
+    const [mod, mid] = await signedIn("mira");
+    await env.DB.prepare("UPDATE people SET is_mod = 1, mod_checked_at = ? WHERE id = ?").bind(Date.now(), mid).run();
+    expect((await at(shut, mod))[0]).toBe(409);
+    expect((await at(gone, mod))[0]).toBe(404);
+    expect(await one("SELECT status FROM requests WHERE id = ?", id)).toEqual({ status: "new" });
   });
   it("hide tells nobody", async () => {
     const id = await request({ person_id: reporter });

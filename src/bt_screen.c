@@ -4,15 +4,18 @@
 #include "aout_route.h"
 #include "bt.h"
 #include "bt_menu.h"
+#include "bt_run.h"
+#include "btlook.h"
 #include "design.h"
 #include "menu.h"
+#include "morelist.h"
 #include "mp4c.h"
 #include "panel.h"
+#include "private.h"
 #include "ui.h"
 #include "uisound.h"
 #include "zyperdraw.h"
 #include "levels.h"
-#include "wdog.h"
 
 #include <SDL.h>
 #include <stdio.h>
@@ -28,41 +31,19 @@
  *
  * The list is refreshed on an INTERVAL, never per frame: every query is a fork
  * out of a 119 MB process, and this loop runs every frame. Same two seconds
- * the Wi-Fi row uses, for the same reason.
+ * the Wi-Fi row uses, for the same reason. And nothing here waits: the queries
+ * are looked at as they end (btlook.h), and what a button starts is a job
+ * (btjob.h) that goes on when the page is left.
  */
 #define BT_VISIBLE 7
 #define BT_SCAN_S  20
-
-/* After connecting `mac` from the Bluetooth screen: wait - five seconds at
- * most - until launch.sh has published it and the sound has reached it, so
- * the headset about to be bumped is not pulled out from under the song. Doing
- * that first sent every switch through the speaker: the old headset went,
- * MP4's write failed, it fell back, and only then was it moved - seen
- * 2026-09-26. Routing keeps running while it waits, which is what moves it. */
-static void bt_await_route(const char *mac)
-{
-	char want[32];
-	unsigned until = plat_now_ms() + 5000;
-	int i;
-
-	snprintf(want, sizeof want, "bt_%s", mac);
-	for (i = 3; want[i]; i++) if (want[i] == ':') want[i] = '_';
-	while ((int)(until - plat_now_ms()) > 0) {
-		mp4_poll();
-		aout_apply(false);
-		if (!strcasecmp(aout_bt_sink(), want) &&
-		    (!mp4c_heard() || !strcasecmp(mp4c_sink_now(), want)))
-			return;
-		SDL_Delay(50);
-	}
-}
 
 /* The question before a paired headset is forgotten: true for Forget */
 static bool bt_forget_asked(app *a, const bt_device *d)
 {
 	char q[256];
 
-	cq_text(CQ_BT_FORGET, q, sizeof q, d->name[0] ? d->name : d->mac);
+	cq_text(CQ_BT_FORGET, q, sizeof q, private_name(d->name[0] ? d->name : d->mac));
 	return confirm_ask(a, CQ_BT_FORGET, q);
 }
 
@@ -70,22 +51,83 @@ void bt_screen(app *a)
 {
 	bt_ui u = { 0 };
 	menu_row rows[BT_VISIBLE + 4];
-	unsigned next_refresh = 0, scan_until = 0, note_until = 0;
-	int sel = 0;                  /* ROW space: 0 is the toggle, then devices */
-	bool done = false;
+	unsigned scan_until = 0, note_until = 0, look_seen = 0, usb_at = plat_now_ms();
+	long seen = bt_seen_now();
+	int sel = 0;                  /* 0 is the toggle, then the devices, shown or not */
+	/* Whether the rows are what BlueZ said since the page opened and since the
+	 * last job ended. Until then no button acts: "Connected" on a headset just
+	 * let go would let it go again */
+	bool sure = false;
+	/* The answer that stood when the page first asked, which is from before it */
+	unsigned stale = 0;
+	bool met = false;
+	bool done = false, accept, forget;
 	int lv = panel_open();
 	float k;
 
 	while (!done && !want_quit && a->running) {
 		unsigned now = plat_now_ms();
-		int nrows, i;
+		const char *said;
+		bt_turn_state turn;
+		bool dev;
+		int nrows, at, i;
 
-		if (next_refresh == 0 || now >= next_refresh) {
-			u.state = bt_status();
-			u.n = u.state == BT_READY ? bt_visible(u.dev, BT_MAX) : 0;
-			for (i = 0; i < u.n; i++)
-				bt_label(&u.dev[i], u.vals[i], sizeof u.vals[0]);
-			next_refresh = now + 2000;
+		/* A USB adapter pulled out takes the page with it */
+		if (bt_usb_enabled() && now - usb_at >= 2000) {
+			if (!plat_has_bluetooth()) break;
+			usb_at = now;
+		}
+		/* What a job does now, and how the last one ended (src/bt_run.h):
+		 * the page draws on through all of it, and may be left */
+		u.busy = bt_doing();
+		if (u.busy) {
+			u.note[0] = '\0';
+			note_until = 0;
+		} else if ((said = bt_ended(&seen))) {
+			sure = false;
+			snprintf(u.note, sizeof u.note, "%s", said);
+			note_until = now + 4000;
+		}
+		turn = bt_turn_now(&said);
+		if (turn == BT_TURN_FAILED && !u.busy) {
+			/* The start at boot, or one that failed with no page open */
+			if (said) snprintf(u.note, sizeof u.note, "%s", said);
+			note_until = now + 4000;
+			btjob_told();
+		}
+		if (turn == BT_TURN_UP || turn == BT_TURN_DOWN) {
+			/* Nothing to list, and nobody asked: the stack is half up */
+			u.state = BT_POWERED_OFF;
+			u.n = 0;
+			look_seen = 0;
+			met = false;
+		} else if (turn != BT_TURN_ON) {
+			/* No adapter, whatever the last answer was */
+			sure = true;
+			/* A USB adapter is still there, and can be turned on now */
+			u.state = bt_usb_enabled() ? BT_POWERED_OFF : BT_NO_ADAPTER;
+			u.n = 0;
+			look_seen = 0;
+			met = false;
+		} else {
+			const bt_look *l = btlook_now(now, 2000, true);
+
+			if (!met) stale = l->count;
+			met = true;
+			/* Before the page's own first answer: on, as the adapter is
+			 * there, with the headsets MENU's row knew of */
+			if (!l->count || !l->all) u.state = BT_READY;
+			if (!l->count) u.n = 0;
+			if (l->count && l->count != look_seen) {
+				look_seen = l->count;
+				if (l->all) u.state = l->state;
+				sure = l->all && l->count != stale;
+				/* An answer can come at any frame: the cursor stays on its
+				 * headset, not on its row's number */
+				sel = bt_menu_list(&u, l->dev, l->n, sel);
+				for (i = 0; i < u.n; i++)
+					bt_label(&u.dev[i], u.vals[i], sizeof u.vals[0]);
+			}
 		}
 		if (scan_until && now >= scan_until) scan_until = 0;
 		/* A message says what just happened; it is not the state of anything,
@@ -97,8 +139,11 @@ void bt_screen(app *a)
 
 		if (sel > u.n) sel = u.n;
 		if (sel < 0) sel = 0;
-		u.cursor = sel == 0 ? -1 : u.top + sel - 1;
-		if (u.cursor >= u.n) u.cursor = u.n - 1;
+		/* The window follows the cursor, so a long list scrolls a row at a
+		 * time from either end. The device under it is the one drawn there:
+		 * past seven, the place in the window and in the list were added up
+		 * twice, and A acted on a device other than the one marked */
+		at = bt_menu_place(&u, sel, BT_VISIBLE);
 		nrows = bt_menu_build(&u, rows, (int)(sizeof rows / sizeof rows[0]),
 		                      BT_VISIBLE);
 
@@ -108,21 +153,16 @@ void bt_screen(app *a)
 		if (a->in.quit_requested) { a->running = false; return; }
 		if (a->in.pressed[IN_POWER] || idle_due(a)) { power_off(a); return; }
 		if (menu_leaving(a)) done = true;
-		if (a->in.pressed[IN_SELECT]) mp4_open(a, NULL, NULL);
+		page_select(a, NULL);
 
 		/* sel runs 0 to u.n: the devices, then the row after them */
 		if (in_repeat(&a->in, IN_DOWN)) sel = list_step_heard(a, IN_DOWN, u.n + 1, sel);
 		if (in_repeat(&a->in, IN_UP))   sel = list_step_heard(a, IN_UP, u.n + 1, sel);
-		/* The window follows the cursor, so a long list scrolls a row at a
-		 * time from either end. */
-		if (u.cursor >= 0) {
-			if (u.cursor < u.top) u.top = u.cursor;
-			if (u.cursor >= u.top + BT_VISIBLE) u.top = u.cursor - BT_VISIBLE + 1;
-		}
-
+		/* One job at a time: a press while one runs is refused, never kept
+		 * for later */
 		if (a->in.pressed[IN_Y])
-			uisound_play(u.state == BT_READY ? DS_SOUND_ACCEPT : DS_SOUND_DENY);
-		if (a->in.pressed[IN_Y] && u.state == BT_READY) {
+			uisound_play(u.state == BT_READY && !u.busy && sure ? DS_SOUND_ACCEPT : DS_SOUND_DENY);
+		if (a->in.pressed[IN_Y] && u.state == BT_READY && !u.busy && sure) {
 			/* TWENTY seconds, not ten. Classic inquiry runs in cycles of
 			 * about 10.24 s and a device answers probabilistically within
 			 * one, so a single cycle misses devices that are plainly there:
@@ -135,140 +175,51 @@ void bt_screen(app *a)
 			 * filling. */
 			bt_scan(BT_SCAN_S);
 			scan_until = now + BT_SCAN_S * 1000;
-			next_refresh = now + 1500;
 			u.note[0] = '\0';
 			note_until = 0;
 		}
 
-		if (a->in.pressed[IN_ACCEPT]) {
-			char err[64];
+		dev = u.cursor >= 0 && u.cursor < u.n;
+		accept = a->in.pressed[IN_ACCEPT] && !u.busy && sure;
+		if (a->in.pressed[IN_ACCEPT]) uisound_play(accept ? DS_SOUND_ACCEPT : DS_SOUND_DENY);
 
-			uisound_play(DS_SOUND_ACCEPT);
-			if (u.cursor < 0) {
-				bool want = u.state != BT_READY;
+		/* X is Details on a paired headset, its name over Connect (or
+		 * Disconnect), as A does, and Forget; any other row has nothing
+		 * more */
+		forget = false;
+		if (a->in.pressed[IN_X]) {
+			const bool paired = dev && u.dev[u.cursor].bonded && !u.busy && sure;
 
-				/* The preference either way: launch.sh reads it at boot and
-				 * starts the stack or not. */
-				db_set_int(db_dev(), "bluetooth", want ? 1 : 0);
-				db_write_boot_env();
+			uisound_play(paired ? DS_SOUND_ACCEPT : DS_SOUND_DENY);
+			if (paired) {
+				const bt_device *d = &u.dev[u.cursor];
+				const menu_row more[2] = {
+					{ d->connected ? T(S_KEYHINT_DISCONNECT) : T(S_KEYHINT_CONNECT), NULL, true },
+					{ T(S_BT_FORGET), NULL, true },
+				};
+				const int did = more_list(a, private_name(d->name[0] ? d->name : d->mac), more, 2);
 
-				wait_panel(a, "Bluetooth",
-				           want ? T(S_BT_TURNING_ON) : T(S_BT_TURNING_OFF));
-				/* The stack's start and the radio's power, a minute and
-				 * more at worst (bt.c's waits): a long task (wdog.h) */
-				wdog_hold("Bluetooth");
-				/* On: the stack first when there is no adapter (Bluetooth
-				 * was off at boot), so the switch works now rather than at
-				 * the next boot. Never bt_power without one: bluetoothctl
-				 * waits for a controller that is not coming. Off: the
-				 * adapter, then the stack and the radio's power. */
-				if (want && u.state == BT_NO_ADAPTER && !bt_up()) {
-					snprintf(u.note, sizeof u.note, "%s", T(S_BT_NOT_UP));
-				} else {
-					/* The stack just started: the bonds are readable now
-					 * (on the Brick they're on plastron's state partition,
-					 * which bt_up mounts), so a PCM for each, as after a
-					 * pair. The one written at boot had none to read */
-					if (want && u.state == BT_NO_ADAPTER)
-						bt_asoundrc(P_ROOT, P_USERDATA);
-					bt_power(want);
-					/* and the loop that says where the sound goes,
-					 * which only a boot with Bluetooth on started:
-					 * without it a headset connected now stayed off
-					 * the sound until a restart. One of it at most
-					 * (bt.h) */
-					if (want) bt_loop_start(P_ROOT);
-					if (!want) bt_down();
-					snprintf(u.note, sizeof u.note, "%s", want ? T(S_BT_ON) : T(S_BT_OFF));
-				}
-				wdog_release();
-				note_until = now + 4000;
-				next_refresh = 0;
-			} else if (u.cursor < u.n) {
-				bt_device *d = &u.dev[u.cursor];
-
-				/* A pair, a connect and the others let go: over a
-				 * minute at worst (wdog.h) */
-				wdog_hold("Bluetooth");
-				if (d->connected) {
-					wait_panel(a, "Bluetooth", T(S_BT_DISCONNECTING));
-					/* Let go, and kept so: the reconnect loop dials no
-					 * headset in the hold until it is connected here
-					 * again (bt.h). Before the disconnect, so no pass
-					 * between the two dials it back. */
-					bt_hold_edit(BT_HOLD_FILE, d->mac, true);
-					if (bt_disconnect(d->mac)) d->connected = false;
-					snprintf(u.note, sizeof u.note, "%s", T(S_BT_DISCONNECTED)); note_until = now + 4000;
-				} else {
-					bool ok = true;
-
-					if (!d->bonded) {
-						wait_panel(a, "Bluetooth", T(S_BT_PAIRING));
-						ok = bt_pair(d->mac, err, sizeof err);
-						if (!ok) {
-							snprintf(u.note, sizeof u.note, "%s", err);
-							note_until = now + 4000;
-						} else {
-							/* A PCM for the new bond. The emulator and
-							 * MP4 already running see it at their next
-							 * open - see bt.h. */
-							bt_asoundrc(P_ROOT, P_USERDATA);
-						}
-					}
-					if (ok) {
-						wait_panel(a, "Bluetooth", T(S_BT_CONNECTING));
-						/* Chosen again: the loop may keep it connected */
-						bt_hold_edit(BT_HOLD_FILE, d->mac, false);
-						if (bt_connect(d->mac, err, sizeof err)) {
-							/* Connecting one here is choosing it, so any other
-							 * goes back to paired: "connected" on this screen then
-							 * means "where the sound is", and switching back is one
-							 * press rather than a disconnect and a connect. Eric's
-							 * call, 2026-09-26. Only from here: a headset that
-							 * connects by itself does not bump another, or two that
-							 * both do could knock each other off forever. Neither
-							 * headset reconnected by itself within a minute of the
-							 * Brick disconnecting it, so paired stays paired. */
-							int bumped;
-
-							bt_await_route(d->mac);
-							bumped = bt_disconnect_others(d->mac);
-
-							d->connected = true;
-							snprintf(u.note, sizeof u.note, "%s",
-							         bumped ? T(S_BT_CONNECTED_OTHER_PAIRED)
-							                : T(S_BT_CONNECTED));
-							note_until = now + 4000;
-						} else {
-							snprintf(u.note, sizeof u.note, "%s", err); note_until = now + 4000;
-						}
-					}
-				}
-				wdog_release();
-				next_refresh = 0;
+				if (!a->running) return;
+				if (menu_closing()) done = true;
+				accept = did == 0;
+				forget = did == 1;
 			}
 		}
+		if (accept && !dev) {
+			bt_turn(u.state != BT_READY);
+		} else if (accept) {
+			const bt_device *d = &u.dev[u.cursor];
 
-		/* X forgets a paired headset, and only that, after asking as Wi-Fi's
-		 * Forget asks (CQ_BT_FORGET; my call, 2026-11-23): it has to be
-		 * paired again to be used */
-		if (a->in.pressed[IN_X])
-			uisound_play(u.cursor >= 0 && u.cursor < u.n && u.dev[u.cursor].bonded
-			             ? DS_SOUND_ACCEPT : DS_SOUND_DENY);
-		if (a->in.pressed[IN_X] && u.cursor >= 0 && u.cursor < u.n &&
-		    u.dev[u.cursor].bonded && bt_forget_asked(a, &u.dev[u.cursor])) {
-			wait_panel(a, "Bluetooth", T(S_BT_FORGETTING));
-			wdog_hold("Bluetooth");
-			if (bt_forget(u.dev[u.cursor].mac)) {
-				bt_hold_edit(BT_HOLD_FILE, u.dev[u.cursor].mac, false);
-				bt_asoundrc(P_ROOT, P_USERDATA);
-				snprintf(u.note, sizeof u.note, "%s", T(S_BT_FORGOTTEN)); note_until = now + 4000;
-			} else {
-				snprintf(u.note, sizeof u.note, "%s", T(S_BT_NOT_UNPAIRED)); note_until = now + 4000;
-			}
-			wdog_release();
-			next_refresh = 0;
+			btjob_start(d->connected ? BTJOB_DISCONNECT
+			            : d->bonded  ? BTJOB_CONNECT : BTJOB_PAIR,
+			            d->mac, P_ROOT, P_USERDATA);
 		}
+
+		/* Forget, and only that headset, after asking as Wi-Fi's Forget asks
+		 * (CQ_BT_FORGET; my call, 2026-11-23): it has to be paired again to
+		 * be used */
+		if (forget && bt_forget_asked(a, &u.dev[u.cursor]))
+			btjob_start(BTJOB_FORGET, u.dev[u.cursor].mac, P_ROOT, P_USERDATA);
 
 		levels_keys(&a->in, BOOST_HIDE);
 
@@ -277,7 +228,7 @@ void bt_screen(app *a)
 		tick_theme(a);
 		draw_shelf(a);
 		ui_scrim_k(a->r, 0, k);
-		menu_draw(a, "Bluetooth", rows, nrows, sel, menu_std_width(a),
+		menu_draw(a, "Bluetooth", rows, nrows, at, menu_std_width(a),
 		          MENU_ZYPEROS);
 		plat_draw_osd(a->r);
 		plat_present();
@@ -287,6 +238,7 @@ void bt_screen(app *a)
 
 	/* On the way out, not while the list is up: `bluetoothctl devices` reads
 	 * the same cache, so sweeping mid-screen would empty the list the player
-	 * is looking at. */
-	bt_sweep_cache(NULL);
+	 * is looking at. Nor under a job, whose pair reads it too: the next way
+	 * out does it then. */
+	if (!bt_doing()) bt_sweep_cache(NULL);
 }

@@ -25,6 +25,20 @@ own: keydown, and Pointer Events of pointerType "touch". What it holds:
   - touch_to_pad: a finger on A sets bit 8; a second on Left makes 0x0140;
     the first rolled onto B, B and Left; a finger on the d-pad's corner,
     the diagonal; and 0 once they lift
+  - touch_areas: 5 px beside A, under B and beside the d-pad is that
+    button; between B and A is both, and a thumb rolls from it onto each;
+    a thumb far left of the d-pad that comes back by the d-pad's own way
+    is Right; two thumbs; SELECT only from a touch that starts on it; and
+    touches the system takes away hold nothing; a thumb that leaves the
+    d-pad's well holds one direction, and its lift out there lets go of all
+  - dpad_leans: the d-pad leans to a held side and to a held corner: at
+    rest, half way and all the way are three pictures on the pad's canvas,
+    it stays leaned while held and is flat again after the lift; with
+    Reduce Motion it stays flat with its arm lit
+  - keys_press: B and A go down into their wells in the same two steps:
+    at rest, half way and all the way are three pictures, a held key stays
+    down and comes up after the lift, and both go down under one thumb
+    between them
   - haptics: a press ticks once (navigator.vibrate, 15 ms), a roll onto
     another button and a d-pad corner once each; a lift, a held finger and
     a key do not
@@ -40,17 +54,27 @@ own: keydown, and Pointer Events of pointerType "touch". What it holds:
     731x411 at 2.625x: 3, 844x390 at 2x and 3x: 3 and 4) and on a laptop
     (1280x800 at 1x and 2x: 768x720); the pad's parts on the screen and
     clear of each other and of the picture
-  - picture_off: switched on, the picture hides and the pad takes the
-    screen, the canvas holds still for a second while the acks go on; off
-    again, the page asks p2d for a KEY ('K'), and the picture is the game's
-    again from the frame it asked at, not the codec's next KEY
+  - snes_pad: a game with Y, X, B and A has the four as a diamond (X over,
+    Y left, A right, B under) and L and R as bars over the halves, each on
+    the screen, clear of the others and drawn in the pad's art; a touch on
+    each is that button, between Y and B both and a roll onto B, R held
+    with A under a second finger; and the NES's buttons named again draw
+    the NES's larger B and A
+  - sound: on from the first touch and not before, each piece where the last
+    one ends, off with its switch and remembered; two switches and the
+    player's name in the bar in ten languages at 390, 360 and 320 wide
+  - picture_off: switched off, Zyper falls asleep in the picture's place
+    and nothing on the page moves, the canvas holds still for a second
+    while the acks go on; off again, the page asks p2d for a KEY ('K'), and
+    the picture is the game's again from the frame it asked at, not the
+    codec's next KEY
   - left_and_back: a page left for another lets its place go at once, well
     before p2d's 5 s rule, and Back plays again
-  - theme_from_handheld: the theme file p2d is given (--theme; the handheld's
-    look, once by hand and once as build-native/webtheme-check's writer makes
-    it) wins over the page's tokens and the browser's light or dark: its accent
-    on a held button, its ground, its color-scheme, its square corners;
-    without one, the page's own tokens by prefers-color-scheme
+  - theme_from_handheld: the page is light or dark by the phone
+    (prefers-color-scheme), on its own grounds; the theme file p2d is given
+    (--theme; once by hand and once as build-native/webtheme-check's writer
+    makes it) gives the handheld's accent on a held button, for each ground,
+    and its square corners; without one, the page's own accent
   - old_browser_message: with DecompressionStream deleted before the
     page's script runs, the page says the browser is too old and opens no
     socket; and so with ResizeObserver and replaceChildren gone too, so the
@@ -106,6 +130,7 @@ import argparse
 import base64
 import importlib.util
 import json
+import math
 import mmap
 import os
 from pathlib import Path
@@ -117,6 +142,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from urllib.parse import urlsplit
 import urllib.request
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -126,6 +152,10 @@ spec.loader.exec_module(rs)
 sys.path.insert(0, str(ROOT / 'tools'))
 import i18n  # noqa: E402
 
+import scratch
+
+scratch.programs()             # those it starts end with it
+
 P2D = ROOT / 'build-native/p2d'
 FEED = ROOT / 'build-native/p2d-feed'
 CODEC = ROOT / 'build-native/p2codec-check'
@@ -134,7 +164,7 @@ LANG = 'fr'
 
 W, H, FRAMES = 256, 240, 100          # the fixture's (tools/p2codec-check.c)
 FRAME_BYTES = W * H * 4
-SHARE_SIZE = 4096 + 3 * 512 * 480 * 4  # src/p2share.h's P2S_SIZE
+SHARE_SIZE = 4096 + 3 * 512 * 480 * 4 + 16384 * 2  # src/p2share.h's P2S_SIZE
 PAD_AT, GUESTS_AT = 24, 40             # p2s_head's pad[0] and guests (tools/p2share-check.c)
 FRAME_AT = 12                          # and frame, the newest frame's number
 
@@ -201,9 +231,11 @@ def words(code):
 class Rig:
     """p2d-feed writing the fixture's frames into a share, and p2d serving it
     and the page from `root`; with `pin`, asking for it (--pin) and counting
-    the wrong ones in tmp/wrong (--wrong)"""
+    the wrong ones in tmp/wrong (--wrong); with `sound`, a tone of so many
+    samples a second beside the frames"""
 
-    def __init__(self, tmp, root, fixture, pin=None):
+    def __init__(self, tmp, root, fixture, pin=None, sound=0):
+        self.sound = sound
         self.share = tmp / 'share'
         self.log = tmp / 'p2d.log'
         self.wrong = tmp / 'wrong'
@@ -218,7 +250,7 @@ class Rig:
 
     def start(self, fixture):
         self.feed = subprocess.Popen([str(FEED), '--share', str(self.share), '--fps', '60',
-                                      '--rgba', str(fixture)],
+                                      '--rgba', str(fixture), '--sound', str(self.sound)],
                                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         if not wait_for(lambda: self.share.exists() and self.share.stat().st_size >= SHARE_SIZE, 30):
             raise RuntimeError('p2d-feed made no share')
@@ -335,24 +367,33 @@ class Tab:
                                                             {'name': 'prefers-reduced-motion', 'value': 'reduce'}])
 
     def js(self, expr):
-        r = self.dt.call('Runtime.evaluate', expression=expr, returnByValue=True, awaitPromise=True)
-        if 'exceptionDetails' in r:
-            raise RuntimeError(f'{expr[:60]}...: {r["exceptionDetails"]}')
-        return r.get('result', {}).get('value')
+        return self.dt.js(expr)
 
     def until(self, expr, seconds=30):
-        """expr again until it holds, at most `seconds`: it returns as soon
-        as it holds, so the ceiling is only how long a loaded machine may
-        take (2026-11-24: 3 s to 15 s waits were guesses under make check's
-        parallel run)"""
-        return wait_for(lambda: self.js(expr), seconds, 0.1)
+        return self.dt.until(expr, seconds)
 
     def open(self, url, before=None):
         """The page at url, `before` run ahead of every script of it"""
         if before:
             self.dt.call('Page.addScriptToEvaluateOnNewDocument', source=before)
-        self.dt.call('Page.navigate', url=url)
-        return self.until("document.readyState === 'complete' && typeof window.p2 === 'object'")
+        went = self.dt.call('Page.navigate', url=url)
+        up = self.until("document.readyState === 'complete' && typeof window.p2 === 'object'")
+        if not up:
+            self.not_up(url, went)
+        return up
+
+    def not_up(self, url, went):
+        """What a page that never came up can tell: whether the browser could
+        go there at all, how far the page is, each file it asked for with its
+        answer, and the last words of p2d and of Chrome"""
+        print(f'  {url} did not come up. The browser went there: {went.get("errorText") or "yes"}')
+        print('  the page: ' + json.dumps(self.js("""({ url: location.href, ready: document.readyState,
+            p2: typeof window.p2, says: document.body ? document.body.innerText.slice(0, 200) : null,
+            files: performance.getEntriesByType('resource').map((e) =>
+                [e.name.split('/').pop(), e.responseStatus, Math.round(e.startTime), Math.round(e.duration)]) })""")))
+        for f in sorted(self.browser.profile.parent.glob('*p2d.log')) + [self.browser.err]:
+            print(f'  {f.name}: {f.read_text(errors="replace")[-500:]!r}')
+        sys.stdout.flush()
 
     def state(self):
         return self.js("(document.getElementById('state') || {}).textContent || ''")
@@ -408,12 +449,12 @@ def matches(fixture, frame, size, px):
     return False, f'{bad} of {W * H} pixels differ from fixture frame {(frame - 1) % FRAMES}'
 
 
-PARTS = ('#dpad', '#b', '#a', '#select', '#start', '.state', '#keys', '.switch')
+PARTS = ('#dpad', '#b', '#a', '#select', '#start', '.state', '#keysbtn', '#soundsw', '#picsw')
 
 
 def apart(tab):
     """The pad's parts on the screen and clear of each other: the d-pad, B,
-    A, SELECT and START, the status, the keys and Picture off, and the
+    A, SELECT and START, the status, the keys' button and Picture off, and the
     picture where it shows; [] or what is wrong"""
     return tab.js("""(() => {
         const parts = [...%s, '#screen'].map((s) => [s, document.querySelector(s).getBoundingClientRect()])
@@ -424,7 +465,12 @@ def apart(tab):
         for (let i = 0; i < parts.length; i++)
             for (let j = i + 1; j < parts.length; j++) {
                 const [s, r] = parts[i], [z, q] = parts[j];
-                if (r.left < q.right && q.left < r.right && r.top < q.bottom && q.top < r.bottom) bad.push(s + ' meets ' + z);
+                if (!(r.left < q.right && q.left < r.right && r.top < q.bottom && q.top < r.bottom)) continue;
+                // B and A are round: their boxes may meet where they do not
+                const round = (x) => document.querySelector(x).classList.contains('round');
+                if (round(s) && round(z) && Math.hypot(r.left + r.width / 2 - q.left - q.width / 2,
+                        r.top + r.height / 2 - q.top - q.height / 2) >= (r.width + q.width) / 2) continue;
+                bad.push(s + ' meets ' + z);
             }
         return bad; })()""" % json.dumps(list(PARTS)))
 
@@ -529,13 +575,14 @@ def touch_to_pad(tab, rig, fixture, say):
         return out
 
     def onto_start():
-        # A thumb rolls within its group: from A onto START is A let go
+        # START takes only a touch that starts on it: a thumb that slides
+        # from A onto it holds A still, never START
         start = tab.center('#start')
         tab.touch('touchStart', {0: a[:2]})
         out = [(wait_for(lambda: rig.pad == A, PAD_WAIT), f'A again: {rig.pad:#06x}')]
         tab.touch('touchMove', {0: start[:2]})
         time.sleep(0.5)
-        out.append((wait_for(lambda: rig.pad == 0, PAD_WAIT), f'slid from A onto START, nothing held: {rig.pad:#06x}'))
+        out.append((rig.pad == A, f'slid from A onto START, still A and no START: {rig.pad:#06x}'))
         tab.touch('touchEnd', {})
         return out
 
@@ -550,6 +597,230 @@ def touch_to_pad(tab, rig, fixture, say):
 
     for block in (two_fingers, onto_start, corner):
         on_one_link(tab, block, rig, lift)
+
+
+def touch_areas(tab, rig, fixture, say):
+    """A thumb that does not look where it lands: real touch points beside a
+    button, between two, a slide, two thumbs and a touch the system takes"""
+    a, b = tab.center('#a'), tab.center('#b')
+    dpad, select = tab.center('#dpad'), tab.center('#select')
+    w, h = tab.js('[innerWidth, innerHeight]')
+    mid = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
+
+    def lift():
+        lifted(tab)
+        wait_for(lambda: rig.pad == 0, PAD_WAIT)
+
+    def held(points, want, what, kind='touchStart'):
+        tab.touch(kind, points)
+        return (wait_for(lambda: rig.pad == want, PAD_WAIT), f'{what}: {rig.pad:#06x}')
+
+    def beside():
+        out = []
+        for at, want, what in (
+                ((min(w - 2, a[0] + a[2] / 2 + 5), a[1]), A, '5 px right of A is A'),
+                ((a[0], a[1] - a[3] / 2 - 5), A, '5 px over A is A'),
+                ((b[0], min(h - 2, b[1] + b[3] / 2 + 5)), B, '5 px under B is B'),
+                ((max(2, dpad[0] - dpad[2] / 2 - 5), dpad[1]), LEFT, "5 px left of the d-pad is Left"),
+                ((dpad[0], min(h - 2, dpad[1] + dpad[3] / 2 + 5)), DOWN, '5 px under the d-pad is Down')):
+            out.append(held({0: at}, want, what))
+            tab.touch('touchEnd', {})
+            out.append((wait_for(lambda: rig.pad == 0, PAD_WAIT), f'lifted, 0: {rig.pad:#06x}'))
+        return out
+
+    def between():
+        out = [held({0: mid}, A | B, 'between B and A is both, with one thumb')]
+        out.append(held({0: a[:2]}, A, 'rolled onto A, A', 'touchMove'))
+        out.append(held({0: mid}, A | B, 'and back between, both', 'touchMove'))
+        out.append(held({0: b[:2]}, B, 'and onto B, B', 'touchMove'))
+        tab.touch('touchEnd', {})
+        out.append((wait_for(lambda: rig.pad == 0, PAD_WAIT), f'lifted, 0: {rig.pad:#06x}'))
+        return out
+
+    def slide():
+        # Far out to the left, and back by the d-pad's own way: its middle
+        # came along with the thumb, so that is Right
+        x0 = max(4, dpad[0] - dpad[2] / 2 - 30)
+        out = [held({0: (x0, dpad[1] + 3)}, LEFT, 'far left of the d-pad is Left')]
+        out.append(held({0: (x0 + dpad[2] * 0.2, dpad[1] + 3)}, LEFT, 'a little back is still Left', 'touchMove'))
+        out.append(held({0: (x0 + dpad[2] * 0.62, dpad[1] + 3)}, RIGHT, "back by the d-pad's own way is Right", 'touchMove'))
+        tab.touch('touchEnd', {})
+        out.append((wait_for(lambda: rig.pad == 0, PAD_WAIT), f'lifted, 0: {rig.pad:#06x}'))
+        return out
+
+    def thumbs():
+        right = (dpad[0] + dpad[2] / 3, dpad[1])
+        out = [held({0: right}, RIGHT, 'a thumb on Right')]
+        out.append(held({0: right, 1: mid}, RIGHT | A | B, 'and the other between B and A: Right, B and A'))
+        # SELECT takes only a touch that starts on it
+        # It is still the d-pad's thumb there, with whichever direction that is
+        tab.touch('touchMove', {0: select[:2], 1: mid})
+        time.sleep(0.5)
+        out.append((rig.pad & (SELECT | START) == 0 and rig.pad & (A | B) == A | B and rig.pad & (UP | DOWN | LEFT | RIGHT) != 0,
+                    f"the d-pad's thumb slid onto SELECT is a direction still, and no SELECT: {rig.pad:#06x}"))
+        tab.touch('touchEnd', {})
+        out.append((wait_for(lambda: rig.pad == 0, PAD_WAIT), f'lifted, 0: {rig.pad:#06x}'))
+        out.append(held({0: select[:2]}, SELECT, 'a touch that starts on SELECT is SELECT'))
+        out.append(held({0: dpad[:2]}, SELECT, 'and stays it wherever it slides', 'touchMove'))
+        tab.touch('touchEnd', {})
+        out.append((wait_for(lambda: rig.pad == 0, PAD_WAIT), f'lifted, 0: {rig.pad:#06x}'))
+        return out
+
+    def taken():
+        # A call, a swipe from the screen's edge: the system takes the touch
+        out = [held({0: a[:2], 1: (dpad[0], dpad[1] - dpad[3] / 3)}, A | UP, 'A and Up held')]
+        tab.touch('touchCancel', {})
+        out.append((wait_for(lambda: rig.pad == 0, PAD_WAIT), f'the touches taken away, nothing held: {rig.pad:#06x}'))
+        return out
+
+    def out_of_the_well():
+        # A thumb that leaves the d-pad's well holds the one direction it
+        # went, and its lift out there lets go of every direction
+        down = (dpad[0], dpad[1] + dpad[3] / 3)
+        out = []
+        for at, want, what in (((w - 3, dpad[1]), RIGHT, 'across the other half'),
+                               ((dpad[0], 3), UP, 'up over the bar'),
+                               ((2, h - 2), DOWN | LEFT, "to the screen's corner")):
+            out.append(held({0: down}, DOWN, 'a thumb on Down'))
+            out.append(held({0: at}, want, f'slid {what}', 'touchMove'))
+            tab.touch('touchEnd', {})
+            out.append((wait_for(lambda: rig.pad == 0, PAD_WAIT), f'lifted out there, every direction let go: {rig.pad:#06x}'))
+            time.sleep(0.3)
+            out.append((rig.pad == 0, f'and it stays so: {rig.pad:#06x}'))
+        return out
+
+    for block in (beside, between, slide, thumbs, taken, out_of_the_well):
+        on_one_link(tab, block, rig, lift)
+
+
+# The d-pad's part of the pad's canvas as a number, for two frames to be told apart
+DPAD_SUM = """(() => { const c = document.getElementById('art'), k = window.devicePixelRatio || 1;
+    const r = document.getElementById('dpad').getBoundingClientRect();
+    const x = Math.round((r.left - r.width * 0.2) * k), y = Math.round((r.top - r.height * 0.2) * k);
+    const w = Math.round(r.width * 1.4 * k), h = Math.round(r.height * 1.4 * k);
+    const d = c.getContext('2d').getImageData(x, y, w, h).data;
+    let s = 0; for (let i = 0; i < d.length; i += 4) s = (s * 31 + d[i] * 3 + d[i + 1] * 5 + d[i + 2] * 7 + d[i + 3]) >>> 0;
+    return s; })()"""
+
+
+def dpad_leans(tab, rig, fixture, say):
+    """The d-pad leans to a held side: flat with its arm lit at the touch,
+    then half way, then all the way, each another picture, and flat again
+    after the lift; for a side and for a corner. With Reduce Motion it stays
+    flat."""
+    dpad = tab.center('#dpad')
+    rest = tab.js(DPAD_SUM)
+    leaned = {}
+
+    def lift():
+        lifted(tab)
+        wait_for(lambda: rig.pad == 0, PAD_WAIT)
+
+    def one(name, at, want):
+        def block():
+            # Each step's picture is taken in the page, in the same turn
+            # that sees the step: a step lasts 55 ms, less than a question
+            # from here and its answer
+            tab.js("window.__lean = {}; window.__leanw = setInterval(() => { const s = lean.step; "
+                   "if (s && !window.__lean[s]) window.__lean[s] = " + DPAD_SUM + "; }, 4); true")
+            tab.touch('touchStart', {0: at})
+            out = [(wait_for(lambda: rig.pad == want, PAD_WAIT), f'{name} held: {rig.pad:#06x}')]
+            ok = tab.until('window.__lean[1] && window.__lean[2]', 5)
+            tab.js('clearInterval(window.__leanw); true')
+            got = tab.js('window.__lean')
+            seen = {1: got.get('1', 0), 2: got.get('2', 0)}
+            for step in (1, 2):
+                out.append((bool(ok) and seen[step] != 0, f'{name}: the lean reached step {step}'))
+            # all the way and still held: it stays there
+            time.sleep(0.3)
+            full = tab.js(DPAD_SUM)
+            out.append((tab.js('lean.step') == 2 and full == seen[2], f'{name}: held, it stays leaned all the way'))
+            out.append((len({rest, seen[1], seen[2]}) == 3, f'{name}: at rest, half way and all the way are three pictures'))
+            leaned[name] = (seen[1], seen[2])
+            tab.touch('touchEnd', {})
+            wait_for(lambda: rig.pad == 0, PAD_WAIT)
+            out.append((tab.until(f'lean.step === 0 && {DPAD_SUM} === {rest}', 5), f'{name}: flat again after the lift'))
+            return out
+        on_one_link(tab, block, rig, lift)
+
+    one('Right', (dpad[0] + dpad[2] / 3, dpad[1]), RIGHT)
+    one('Up and Left', (dpad[0] - dpad[2] / 3, dpad[1] - dpad[3] / 3), UP | LEFT)
+    # Reduce Motion: the arm lights, and the d-pad stays flat
+    tab.dt.call('Emulation.setEmulatedMedia', features=[{'name': 'prefers-reduced-motion', 'value': 'reduce'}])
+    try:
+        def calm():
+            tab.touch('touchStart', {0: (dpad[0] + dpad[2] / 3, dpad[1])})
+            out = [(wait_for(lambda: rig.pad == RIGHT, PAD_WAIT), f'Right held with Reduce Motion: {rig.pad:#06x}')]
+            time.sleep(0.4)
+            flat = tab.js(DPAD_SUM)
+            out.append((tab.js('lean.step') == 0 and flat != rest, 'with Reduce Motion it stays flat, its arm lit'))
+            out.append((flat not in leaned.get('Right', (flat,)), 'and neither leaned picture is that flat one with its arm lit'))
+            tab.touch('touchEnd', {})
+            wait_for(lambda: rig.pad == 0, PAD_WAIT)
+            return out
+        on_one_link(tab, calm, rig, lift)
+    finally:
+        tab.dt.call('Emulation.setEmulatedMedia', features=[{'name': 'prefers-reduced-motion', 'value': 'no-preference'}])
+        tab.until(f'{DPAD_SUM} === {rest}', 5)
+
+
+def keys_press(tab, rig, fixture, say):
+    """B and A go down into their wells as the d-pad leans: lit at the
+    touch, then half way, then all the way, three pictures, and up again
+    after the lift; the two together when one thumb is between them"""
+    a, b = tab.center('#a'), tab.center('#b')
+    area = """(() => { const c = document.getElementById('art'), k = window.devicePixelRatio || 1;
+        const r = document.getElementById('%s').getBoundingClientRect();
+        const d = c.getContext('2d').getImageData(Math.round((r.left - 12) * k), Math.round((r.top - 12) * k),
+                                                  Math.round((r.width + 24) * k), Math.round((r.height + 24) * k)).data;
+        let s = 0; for (let i = 0; i < d.length; i += 4) s = (s * 31 + d[i] * 3 + d[i + 1] * 5 + d[i + 2] * 7 + d[i + 3]) >>> 0;
+        return s; })()"""
+    rest = {k: tab.js(area % k) for k in ('a', 'b')}
+
+    def lift():
+        lifted(tab)
+        wait_for(lambda: rig.pad == 0, PAD_WAIT)
+
+    def one(name, at, want, keys):
+        def block():
+            watch = ' '.join(f"if (press.{k}.step && !window.__press['{k}' + press.{k}.step]) window.__press['{k}' + press.{k}.step] = {area % k};"
+                             for k in keys)
+            tab.js("window.__press = {}; window.__pressw = setInterval(() => { " + watch + " }, 4); true")
+            tab.touch('touchStart', {0: at})
+            out = [(wait_for(lambda: rig.pad == want, PAD_WAIT), f'{name} held: {rig.pad:#06x}')]
+            # down at the touch itself: by the time the handheld has the button, the key is down a step or two
+            out.append((all(tab.js(f'press.{k}.step') >= 1 for k in keys), f'{name}: the key is down at the touch'))
+            ok = tab.until(' && '.join(f"window.__press.{k}1 && window.__press.{k}2" for k in keys), 5)
+            tab.js('clearInterval(window.__pressw); true')
+            got = tab.js('window.__press')
+            for k in keys:
+                out.append((bool(ok) and len({rest[k], got.get(k + '1'), got.get(k + '2')}) == 3,
+                            f'{name}: {k.upper()} at rest, half way down and all the way down are three pictures'))
+            time.sleep(0.3)
+            out.append((all(tab.js(f'press.{k}.step') == 2 for k in keys), f'{name}: held, it stays down'))
+            if len(keys) == 1:
+                # It moves a little with the finger that drags on it, by whole
+                # cells, and comes back with it; still that key and no other
+                k = keys[0]
+                down = tab.js(area % k)
+                tab.touch('touchMove', {0: (at[0] + 16, at[1] - 14)})
+                # The page moves it at its next frame, however late that is
+                tab.until(f'(press.{k}.ox !== 0 || press.{k}.oy !== 0) && {area % k} !== {json.dumps(down)}')
+                out.append((rig.pad == want and tab.js(f'[press.{k}.ox, press.{k}.oy]') != [0, 0] and tab.js(area % k) != down,
+                            f'{name}: dragged, the key moved with the finger: {tab.js(f"[press.{k}.ox, press.{k}.oy]")} cells, {rig.pad:#06x}'))
+                out.append((all(abs(v) <= 2 for v in tab.js(f'[press.{k}.ox, press.{k}.oy]')), f'{name}: two cells at the most'))
+                tab.touch('touchMove', {0: at})
+                out.append((tab.until(f'{area % k} === {json.dumps(down)}'), f'{name}: back on its middle, the key is where it was'))
+            tab.touch('touchEnd', {})
+            wait_for(lambda: rig.pad == 0, PAD_WAIT)
+            out.append((tab.until(' && '.join(f"press.{k}.step === 0 && {area % k} === {rest[k]}" for k in keys), 5),
+                        f'{name}: up again after the lift'))
+            return out
+        on_one_link(tab, block, rig, lift)
+
+    one('A', a[:2], A, ('a',))
+    one('B', b[:2], B, ('b',))
+    one('B and A with one thumb', ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2), A | B, ('a', 'b'))
 
 
 def haptics(tab, rig, fixture, say):
@@ -692,11 +963,105 @@ def status_and_buttons(tab, rig, fixture, say):
     check(not bad, f'no mask sent with a bit outside the buttons named: {bad}')
 
 
+# The share of each part's box that the art's canvas has paint in: the canvas
+# is the screen's own pixels over the whole page, clear where nothing is drawn
+INK = """(() => {
+    const art = document.getElementById('art'), g = art.getContext('2d'), a = art.getBoundingClientRect();
+    const k = art.width / a.width, out = {};
+    for (const s of %s) {
+        const r = document.querySelector(s).getBoundingClientRect();
+        const w = Math.max(1, Math.round(r.width * k)), h = Math.max(1, Math.round(r.height * k));
+        const d = g.getImageData(Math.round((r.left - a.left) * k), Math.round((r.top - a.top) * k), w, h).data;
+        let n = 0;
+        for (let i = 3; i < d.length; i += 4) if (d[i]) n++;
+        out[s] = n / (w * h);
+    }
+    return out; })()"""
+
+
+def snes_pad(tab, rig, fixture, say):
+    """A game with Y, X, B and A (a Super Nintendo's): the diamond and the
+    shoulders, where pad.js puts them, drawn and read from a touch. What the
+    page sends is read from the page, since the feed's game is an NES's and
+    p2d keeps a guest to the game's own buttons."""
+    Y, X, LS, RS = 2, 512, 1024, 2048
+    last = 'window.__pads[window.__pads.length - 1]'
+
+    def sent(want, what):
+        return (tab.until(f'{last} === {want}', PAD_WAIT), f'{what}: {tab.js(last)}')
+
+    def lift():
+        lifted(tab)
+        tab.until(f'{last} === 0', PAD_WAIT)
+
+    def block():
+        status(tab, 'S{"state":"playing","player":2,"buttons":4095}')
+        tab.until("document.getElementById('x').getClientRects().length > 0")
+        c = {k: tab.center('#' + k) for k in ('x', 'y', 'a', 'b', 'l', 'r', 'dpad', 'select', 'start')}
+        w, h = tab.js('[innerWidth, innerHeight]')
+        four = [c[k] for k in 'xyab']
+        out = [(c['x'][1] < c['y'][1] < c['b'][1] and c['y'][0] < c['x'][0] < c['a'][0]
+                and abs(c['y'][1] - c['a'][1]) < 1 and abs(c['x'][0] - c['b'][0]) < 1,
+                f'X over, Y left, A right, B under: {four}'),
+               (all(k[0] - k[2] / 2 >= w / 2 - 1 and k[0] + k[2] / 2 <= w and k[1] + k[3] / 2 <= h
+                    and k[1] - k[3] / 2 >= c['start'][1] + c['start'][3] / 2 for k in four),
+                f'the four keys are on the screen, in the right half, under START: {four}'),
+               (all(math.hypot(p[0] - q[0], p[1] - q[1]) >= p[2] for i, p in enumerate(four) for q in four[i + 1:]),
+                f'no key is on another: {four}'),
+               (all(k[2] >= 44 for k in four), f'a key is a thumb wide: {[k[2] for k in four]}'),
+               (c['l'][0] < w / 2 < c['r'][0] and abs(c['l'][1] - c['r'][1]) < 1
+                and c['l'][1] + c['l'][3] / 2 <= c['dpad'][1] - c['dpad'][3] / 2
+                and c['r'][1] + c['r'][3] / 2 <= c['x'][1] - c['x'][3] / 2
+                and c['l'][0] - c['l'][2] / 2 >= 0 and c['r'][0] + c['r'][2] / 2 <= w and c['l'][2] >= 100,
+                f'L is over the d-pad and R over the keys, both on the screen: {c["l"]}, {c["r"]}')]
+        ink = tab.js(INK % json.dumps(['#x', '#y', '#a', '#b', '#l', '#r']))
+        out.append((all(v >= 0.6 for v in ink.values()), f'each is drawn in the art, its box mostly paint: {ink}'))
+        for k, bit in (('y', Y), ('x', X), ('b', B), ('a', A), ('l', LS), ('r', RS)):
+            tab.touch('touchStart', {0: c[k][:2]})
+            out.append(sent(bit, f'a touch on {k.upper()}'))
+            tab.touch('touchEnd', {})
+            out.append(sent(0, 'lifted, 0'))
+        tab.touch('touchStart', {0: ((c['y'][0] + c['b'][0]) / 2, (c['y'][1] + c['b'][1]) / 2)})
+        out.append(sent(Y | B, 'between Y and B is both, with one thumb'))
+        tab.touch('touchMove', {0: c['b'][:2]})
+        out.append(sent(B, 'rolled onto B, B'))
+        tab.touch('touchEnd', {})
+        out.append(sent(0, 'lifted, 0'))
+        tab.touch('touchStart', {0: c['r'][:2]})
+        out.append(sent(RS, 'R held'))
+        tab.touch('touchStart', {0: c['r'][:2], 1: c['a'][:2]})
+        out.append(sent(RS | A, 'and A under a second finger'))
+        tab.touch('touchEnd', {})
+        out.append(sent(0, 'lifted, 0'))
+        return out, c['a'][2]
+
+    def nes_again(small):
+        status(tab, 'S{"state":"playing","player":2,"buttons":509}')
+        tab.until("document.getElementById('x').getClientRects().length === 0")
+        a = tab.center('#a')
+        return [(tab.js(DRAWN) == 'b a select start', f'the NES\'s buttons named again draw its pad: {tab.js(DRAWN)!r}'),
+                (a[2] > small, f'and its A is the larger key again: {a[2]} against {small}')]
+
+    width = []
+
+    def first():
+        out, a = block()
+        width[:] = [a]
+        return out
+
+    on_one_link(tab, first, rig, lift)
+    on_one_link(tab, lambda: nes_again(width[0]), rig, lift)
+    bad = tab.js('window.__pads.filter((m) => (m & ~4095) !== 0)')
+    check(not bad, f'no mask sent with a bit outside the buttons named: {bad}')
+
+
 LAYOUT = """(() => {
     const r = (s) => { const e = document.querySelector(s); const b = e.getBoundingClientRect();
         return { top: b.top, bottom: b.bottom, w: b.width, h: b.height, shown: e.getClientRects().length > 0 }; };
     const g = getComputedStyle(document.getElementById('game'));
-    return { pic: r('#screen'), view: r('#view'), bar: r('.bar'), keys: r('#keys'), dpr: devicePixelRatio,
+    const art = document.getElementById('art'), ab = art.getBoundingClientRect();
+    return { pic: r('#screen'), view: r('#view'), bar: r('.bar'), keys: { shown: (L.caps || []).length > 0, caps: (L.caps || []).map((k) => k.cap) }, dpr: devicePixelRatio,
+             art: [art.width, art.height, ab.width * devicePixelRatio, ab.height * devicePixelRatio],
              inner: innerHeight - parseFloat(g.paddingTop) - parseFloat(g.paddingBottom) }; })()"""
 
 
@@ -759,6 +1124,9 @@ def sized(tab, name, got, keys, px):
     pic, view = got['pic'], got['view']
     want = scale_rule(view['w'], view['h'], got['dpr'])
     check(view['h'] >= got['inner'] - 1, f"{name}: the picture's room is the whole height: {view['h']:.0f} of {got['inner']:.0f}")
+    aw, ah, sw, sh = got['art']
+    check(aw > 300 and ah > 150 and abs(aw - sw) < 0.01 and abs(ah - sh) < 0.01,
+          f"{name}: the pad's canvas is the screen's own pixels, both ways: {aw}x{ah} shown as {sw:.2f}x{sh:.2f}")
     check(abs(pic['w'] - W * want) <= 1 and abs(pic['h'] - H * want) <= 1,
           f"{name}: the picture {pic['w']:.1f}x{pic['h']:.1f}, the rule's {W * want:.1f}x{H * want:.1f} "
           f"in {view['w']:.0f}x{view['h']:.0f} at {got['dpr']}x")
@@ -767,19 +1135,103 @@ def sized(tab, name, got, keys, px):
           f"{name}: an NES pixel is {px} device pixels each way, whole: {each:.2f} "
           f"({pic['w']:.1f}x{pic['h']:.1f} at {got['dpr']}x)")
     check(got['keys']['shown'] == keys, f"{name}: the keys {'shown' if keys else 'not shown'}")
+    if keys:
+        check(sorted(got['keys']['caps']) == ['down', 'enter', 'left', 'right', 'shift', 'up', 'x', 'z'],
+              f"{name}: every key has its cap: {got['keys']['caps']}")
     bad = apart(tab)
     check(not bad, f'{name}: the picture and the pad clear of each other{": " + str(bad) if bad else ""}')
 
 
+CAP = """((id) => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => {
+    const k = (L.caps || []).find((q) => q.id === id);
+    if (!k) return done('none');
+    const art = document.getElementById('art'), g = document.getElementById('game').getBoundingClientRect(), a = art.getBoundingClientRect(), r = art.width / a.width;
+    const p = art.getContext('2d').getImageData((k.cx - k.w * .36 + g.left - a.left) * r, (k.cy + g.top - a.top) * r, 1, 1).data;
+    done(p[3] < 200 ? 'dim' : p[0] === 190 && p[1] === 242 ? 'lit' : 'on'); }))))"""
+
+
+def keys_guide(browser, rig, say):
+    """A computer's keys beside the buttons: each lights with its button,
+    whoever holds it; dim, with a word of how they come back, while another
+    window has the keyboard; their button in the bar takes them away and
+    brings them back, and the page keeps that; a tablet has them from the
+    first key pressed"""
+    cap = lambda button: t.js(f'{CAP}({json.dumps(button)})')
+    caps = 'L.caps ? L.caps.length : 0'
+    button = "document.getElementById('keysbtn')"
+    t = browser.tab(1280, 800, 1, phone=False)
+    try:
+        t.open(rig.origin + '/play/')
+        t.until("document.getElementById('screen').style.width !== ''")
+        # A third link, told the game is full: as a player's, with no more said
+        check(t.until("state === 'full'"), 'a third link is told the game is full')
+        t.js("if (ws) ws.onclose = ws.onmessage = null; clearTimeout(retry); reach = true; show('playing', 2); keysLamp()")
+        check(t.js(caps) == 8 and t.js(f"{button}.getClientRects().length > 0 && {button}.getAttribute('aria-pressed') === 'true'"),
+              f'a computer has the keys by the buttons and their button in the bar: {t.js(caps)}')
+        for key, which in (('x', 'a'), ('z', 'b'), ('Shift', 'select'), ('Enter', 'start'), ('ArrowUp', 'up'), ('ArrowLeft', 'left')):
+            t.js(f"document.dispatchEvent(new KeyboardEvent('keydown', {{ key: '{key}', code: 'k{key}', bubbles: true, cancelable: true }}))")
+            now = [cap(which), t.js(f'(mask & P2PAD.BIT.{which}) !== 0'), sum(cap(b) == 'lit' for b in ('a', 'b', 'select', 'start', 'up', 'left'))]
+            t.js(f"document.dispatchEvent(new KeyboardEvent('keyup', {{ key: '{key}', code: 'k{key}', bubbles: true, cancelable: true }}))")
+            check(now == ['lit', True, 1] and cap(which) == 'on', f'{key} lights its cap alone, with {which}: {now}, then {cap(which)}')
+        words = t.js("document.getElementById('keys').textContent")
+        check(all(w in words for w in (say['play.key.arrows'], 'X A', 'Z B', say['play.key.enter'])), f'a screen reader is told them: {words!r}')
+        # The keyboard in another window: the browser's own word for it
+        t.js("reach = null; Object.defineProperty(document, 'hasFocus', { configurable: true, value: () => false }); window.dispatchEvent(new Event('blur'))")
+        lamp = "document.getElementById('keyslamp')"
+        check(cap('a') == 'dim' and t.js(f'!{lamp}.hidden && {lamp}.textContent.trim()') == say['play.keys.off'],
+              f"another window has the keyboard: dim, and how they come back: {t.js(lamp + '.textContent')!r}")
+        t.js("Object.defineProperty(document, 'hasFocus', { configurable: true, value: () => true }); window.dispatchEvent(new Event('focus'))")
+        check(cap('a') == 'on' and t.js(f'{lamp}.hidden'), 'back here: they play again, and nothing is said')
+        pic = "JSON.stringify([L.pic, L.a, L.b])"
+        was = t.js(pic)
+        t.js(f'{button}.click()')
+        check(t.js(caps) == 0 and t.js(f"{button}.getAttribute('aria-pressed')") == 'false' and t.js(pic) == was,
+              'their button takes them away, and the picture, B and A stay where they are')
+        t.open(rig.origin + '/play/?again')
+        t.until("document.getElementById('screen').style.width !== ''")
+        check(t.js(caps) == 0, 'the page opened again keeps that')
+        t.js(f'{button}.click()')
+        check(t.js(caps) == 8, 'and the button brings them back')
+    finally:
+        t.close()
+    t = browser.tab(1024, 768, 2)
+    try:
+        t.open(rig.origin + '/play/')
+        t.until("document.getElementById('screen').style.width !== ''")
+        t.js("Object.defineProperty(MOUSE, 'matches', { get: () => false }); keyboardHere()")
+        check(t.js(caps) == 0 and not t.js(f'{button}.getClientRects().length'), 'a tablet has no keys and no button for them')
+        t.js("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'x', code: 'KeyX', bubbles: true, cancelable: true }))")
+        check(t.js(caps) == 8 and t.js(f'{button}.getClientRects().length > 0'), f'the first key pressed on it brings them: {t.js(caps)}')
+    finally:
+        t.close()
+
+
 def picture_off(tab, rig, fixture, say):
-    shown = "(() => { const r = document.getElementById('screen').getBoundingClientRect(); " \
-            "return r.width > 0 && r.height > 0; })()"
-    check(tab.js(shown), 'the picture shows')
-    a = tab.center('#a')
-    tab.js("document.getElementById('picoff').click()")
-    check(tab.until('!' + shown), 'Picture off hides the picture')
-    big = tab.center('#a')
-    check(a and big and big[2] > a[2], f'and the pad takes the screen: A {a and a[2]} px wide, now {big and big[2]}')
+    """Picture off: Zyper asleep in the picture's place, in its pixels, and
+    nothing on the page moves; the picture's own canvas is not drawn on"""
+    asleep = "(() => { const r = document.getElementById('nap').getBoundingClientRect(); " \
+             "return r.width > 0 && r.height > 0; })()"
+    check(not tab.js(asleep), 'the picture shows, with nothing over it')
+    parts = lambda: [tab.center(s) for s in ('#screen', '#a', '#b', '#dpad', '#select', '#start')]
+    was = parts()
+    tab.js("document.getElementById('picture').click()")
+    check(tab.until(asleep), 'Picture off puts Zyper asleep over the picture')
+    check(tab.center('#nap') == was[0], f"in the picture's own place: {tab.center('#nap')}, the picture {was[0]}")
+    now = parts()
+    check(now == was, f'and the picture and the pad stay where they were: {was}, now {now}')
+    # He is drawn: his coat, his beard, his cap and his ear on the frame's
+    # ink, in a canvas of the picture's own pixels; and he breathes
+    look = """(() => { const c = document.getElementById('nap'), s = document.getElementById('screen');
+        const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data, seen = {};
+        let sum = 0;
+        for (let i = 0; i < d.length; i += 4) { seen[d[i] << 16 | d[i + 1] << 8 | d[i + 2]] = 1; sum = (sum * 31 + d[i] + d[i + 1] * 3 + d[i + 2] * 7) >>> 0; }
+        return [c.width === s.width && c.height === s.height, Object.keys(seen).length, sum]; })()"""
+    same, colors, first = tab.js(look)
+    check(same and colors >= 5, f"drawn in the picture's own pixels: the same size {same}, {colors} colors")
+    check(tab.until(f'{look}[2] !== {first}', 6), 'and he breathes: his picture changes')
+    name = tab.js("[document.querySelector('.napname').textContent, FRAME.t('play.picture_off'), "
+                  "getComputedStyle(document.querySelector('.napname')).display]")
+    check(name[0] and name[0] == name[1] and name[2] != 'none', f"with what is so under him: {name}")
     bad = apart(tab)
     check(not bad, f'its parts on the screen and clear of each other{": " + str(bad) if bad else ""}')
     # A frame decoding as it was switched lands: the page takes its frames
@@ -799,8 +1251,8 @@ def picture_off(tab, rig, fixture, say):
     check(rig.guests == 1, 'and p2d still has player 2')
     asks, at = tab.js('window.__asks'), rig.frame
     got = tab.js('window.__got.length')
-    tab.js("document.getElementById('picoff').click()")
-    check(tab.until(shown), 'Picture off switched off shows it again')
+    tab.js("document.getElementById('picture').click()")
+    check(tab.until('!' + asleep), 'Picture off switched off shows the picture again')
     check(tab.until(f'window.p2.frame > {frame}'), 'and frames are drawn again')
     # Its deltas skipped, it had no frame to add the next to: it asked p2d
     # for a KEY once, and the KEY came among the next three frames (two may
@@ -820,6 +1272,65 @@ def picture_off(tab, rig, fixture, say):
     check(ok, f'the right frames{": " + why if why else ""}')
 
 
+def sound(browser, rig, say, root):
+    """The game's sound: on from the first touch and not before, played piece
+    after piece, off with its switch and off the next time too; and the bar,
+    which has two switches now, in each language on a small phone"""
+    tab = browser.tab()
+    try:
+        if not check(tab.open(f'{rig.origin}/play/', before=HEARD), 'a page of its own came up'):
+            return
+        check(tab.until("document.getElementById('game').dataset.state === 'playing'"), 'and plays')
+        look = "(() => { const e = document.getElementById('soundsw'); return [!e.hidden, document.getElementById('sound').checked, e.textContent.trim(), " \
+               "document.getElementById('picture').checked, document.getElementById('picsw').textContent.trim()]; })()"
+        now = tab.js(look)
+        check(now == [True, True, say['play.sound'], True, say['play.picture']], f'Sound and Picture are there, both on: {now}')
+        tab.until('window.p2.frame > 20')
+        check(tab.js('window.p2.sound.asked') is False and not tab.js('window.__heard.length'), 'before a touch it asks for no sound, and plays none')
+        x, y = tab.center('#dpad')[:2]
+        tab.touch('touchStart', {0: (x, y)})
+        tab.touch('touchEnd', {})
+        check(tab.until('window.p2.sound.asked'), 'the first touch turns it on')
+        check(tab.until('window.p2.sound.played > 60'), f"and it plays: {tab.js('window.p2.sound.played')} pieces")
+        heard = tab.js('window.__heard')
+        rows = [(a, b) for a, b in zip(heard, heard[1:]) if abs(b[0] - a[0] - a[1]) > 1e-4]
+        gaps, left = tab.js('[window.p2.sound.gaps, window.p2.sound.left]')
+        check(len(rows) <= gaps + left, f'each piece starts where the last one ends, but at its {gaps} gaps and {left} left out: {len(rows)} do not')
+        check(all(h[0] >= h[3] for h in heard), 'and none in the past')
+        check(0.3 < heard[-1][2] < 0.42, f'as loud as the game made it (12000 of 32768): {heard[-1][2]:.2f}')
+        tab.js("document.getElementById('sound').click()")
+        check(tab.until('window.p2.sound.asked === false'), 'its switch turns it off')
+        tab.until('window.p2.acks > 0')
+        got, acks = tab.js('[window.p2.sound.got, window.p2.acks]')
+        tab.until(f'window.p2.acks >= {acks + 60}')
+        check(tab.js('window.p2.sound.got') == got, 'and none comes any more, while the frames do')
+        check(tab.open(f'{rig.origin}/play/', before=HEARD) and tab.until("document.getElementById('game').dataset.state === 'playing'"), 'opened again')
+        check(tab.js("document.getElementById('sound').checked") is False, 'the phone remembers that it was off')
+        tab.touch('touchStart', {0: (x, y)})
+        tab.touch('touchEnd', {})
+        acks = tab.js('window.p2.acks')
+        tab.until(f'window.p2.acks >= {acks + 30}')
+        check(tab.js('window.p2.sound.asked') is False, 'and a touch asks for none')
+        tab.js("document.getElementById('sound').click()")
+        check(tab.until('window.p2.sound.asked'), 'until it is turned on')
+        # The bar: the player's name whole beside both switches, in every language
+        for w, h in ((390, 844), (360, 740), (320, 568)):
+            tab.dt.call('Emulation.setDeviceMetricsOverride', width=w, height=h, deviceScaleFactor=2, mobile=True)
+            tab.until(f'innerWidth === {w}')
+            for code in i18n.CODES:
+                them = words(code)
+                tab.js(f"""(() => {{ document.getElementById('state').textContent = {json.dumps(player(them, 2))};
+                    document.querySelector('#soundsw span').textContent = {json.dumps(them['play.sound'])};
+                    document.querySelector('#picsw span').textContent = {json.dumps(them['play.picture'])}; }})()""")
+                cut = tab.js("(() => { const e = document.getElementById('state'), s = document.getElementById('soundsw').getBoundingClientRect(), "
+                             "p = document.getElementById('picsw').getBoundingClientRect(), t = e.parentElement.getBoundingClientRect(); "
+                             "return [e.scrollWidth - e.clientWidth, Math.round(s.left - t.right), Math.round(innerWidth - p.right), Math.round(p.left - s.right)]; })()")
+                check(cut[0] <= 0 and cut[1] >= 0 and cut[2] >= 0 and cut[3] >= 4,
+                      f'{w} wide in {code}: the name whole, clear of the switches: cut, room, edge, between {cut}')
+    finally:
+        tab.close()
+
+
 def left_and_back(tab, rig, fixture, say):
     """Left for another page with Back still there: its socket goes as the
     page does, so its place is free at once (p2d's 5 s rule would hold it),
@@ -837,7 +1348,7 @@ def left_and_back(tab, rig, fixture, say):
     # guests in the share (src/p2d/main.c leave()), so the line is waited
     # for as guests was, not read the moment guests showed it.
     why = wait_for(lambda: re.findall(left, rig.log.read_text(errors='replace'))[before:], 30)
-    check(why and why[-1] != '5 s silent with a frame not acked',
+    check(why and not why[-1].startswith('5 s silent with a frame not acked'),
           f'its socket went with the page, not by the 5 s rule: {why[-1:]}, in {took:.1f} s')
     tab.dt.back()
     check(tab.until(f"document.getElementById('state') && "
@@ -872,6 +1383,16 @@ def full_then_player(tab, rig, fixture, say, browser, origin):
 # how many links it opened and saw closed, and its ticks under the finger
 # (navigator.vibrate); and in __got, in the order they came and went, each
 # frame's KEY and PAL bits and each 'K' it sent
+# What the page plays: each piece's start and length in seconds, by the audio's clock
+HEARD = """window.__heard = [];
+const RealStart = AudioBufferSourceNode.prototype.start;
+AudioBufferSourceNode.prototype.start = function (when) {
+    const d = this.buffer.getChannelData(0);
+    let most = 0;
+    for (const v of d) most = Math.max(most, Math.abs(v));
+    window.__heard.push([when, this.buffer.duration, most, this.context.currentTime]);
+    return RealStart.call(this, when);
+};"""
 RECORD = """window.__pads = [];
 window.__padT = [];
 window.__got = [];
@@ -921,12 +1442,15 @@ WebSocket.prototype.close = function (...args) {
 # The handheld's look as the launcher will write it: a dark theme with an
 # accent no theme has, and square corners
 THEME = """:root {
-    color-scheme: dark;
-    --ground: #000000;
-    --ground-rgb: 0, 0, 0;
     --accent: #ff00ff;
     --accent-rgb: 255, 0, 255;
     --corner: 0;
+}
+@media (prefers-color-scheme: dark) {
+    :root {
+        --accent: #00ffff;
+        --accent-rgb: 0, 255, 255;
+    }
 }
 """
 # The writer's own file, made by build-native/webtheme-check --emit
@@ -940,17 +1464,23 @@ LOOK = """(() => { const html = getComputedStyle(document.documentElement);
 def theme_from_handheld(browser, origin, root, say):
     css = root.parent / 'theme.css'            # p2d's --theme
     for case, theme, scheme, want in (
-            ('the handheld\'s theme, the browser light', THEME, 'light',
-             {'scheme': 'dark', 'ground': 'rgb(0, 0, 0)', 'a': 'rgb(255, 0, 255)', 'corner': '0px'}),
-            ('the writer\'s file, the browser light', WRITER, 'light',
-             {'scheme': 'dark', 'ground': 'rgb(14, 21, 38)', 'a': 'rgb(255, 0, 255)', 'corner': '0px'}),
+            # Light or dark is the phone's; the handheld gives the accent, for
+            # each ground, and its corners
+            ('the handheld\'s accent, the phone light', THEME, 'light',
+             {'scheme': 'light dark', 'ground': 'rgb(230, 228, 218)', 'a': 'rgb(255, 0, 255)', 'corner': '0px'}),
+            ('the handheld\'s accent, the phone dark', THEME, 'dark',
+             {'scheme': 'light dark', 'ground': 'rgb(17, 19, 16)', 'a': 'rgb(0, 255, 255)', 'corner': '0px'}),
+            ('the writer\'s file, the phone light', WRITER, 'light',
+             {'scheme': 'light dark', 'ground': 'rgb(230, 228, 218)', 'a': 'rgb(255, 0, 255)', 'corner': '0px'}),
+            ('the writer\'s file, the phone dark', WRITER, 'dark',
+             {'scheme': 'light dark', 'ground': 'rgb(17, 19, 16)', 'a': 'rgb(255, 0, 255)', 'corner': '0px'}),
             ('no theme, the browser light', None, 'light',
              {'scheme': 'light dark', 'ground': 'rgb(230, 228, 218)', 'a': 'rgb(190, 242, 60)', 'corner': '5px'}),
             ('no theme, the browser dark', None, 'dark',
              {'scheme': 'light dark', 'ground': 'rgb(17, 19, 16)', 'a': 'rgb(190, 242, 60)', 'corner': '5px'})):
         if theme == WRITER:
-            # The launcher's own writer (src/webtheme.c): dark, square, a
-            # magenta accent, the deep blue tone
+            # The launcher's own writer (src/webtheme.c): square, a magenta
+            # accent
             subprocess.run([str(WEBTHEME), '--emit', str(css)], check=True)
         elif theme:
             css.write_text(theme)
@@ -1028,10 +1558,15 @@ def no_zoom(browser, origin, say):
         check(t.js('window.__ends')[-1][1] is False, 'a tap well after is a tap')
         # Picture off: a tap always switches it, a quick second one (120 ms
         # on, by the events' times) and one right after a press of A too
-        sw, a = t.center('.switch'), t.center('#a')
-        on = lambda: t.js("document.getElementById('picoff').checked")
+        # This tab is a link past the players' places: told the game is
+        # full, its page is the state alone, with no bar. The switch is
+        # tapped as in a game, so here the bar shows over the state.
+        t.js("document.head.appendChild(Object.assign(document.createElement('style'), "
+             "{ textContent: '.game.whole > .bar { visibility: visible; z-index: 5; }' })); true")
+        sw, a = t.center('#picsw'), t.center('#a')
+        on = lambda: t.js("document.getElementById('picture').checked")
         was = on()
-        t.js("window.__flips = []; document.getElementById('picoff').addEventListener('change', "
+        t.js("window.__flips = []; document.getElementById('picture').addEventListener('change', "
              "(e) => window.__flips.push(e.target.checked)); true")
         tap(sw[:2], 2.0)
         tap(sw[:2], 2.12)
@@ -1043,7 +1578,7 @@ def no_zoom(browser, origin, say):
         check(t.until("window.__flips.length >= 3") and t.js("window.__flips")[2:] == [not was],
               f'a tap on Picture off right after a press of A switches it: {t.js("window.__flips")}')
         tap(sw[:2], 4.0)
-        t.until(f"document.getElementById('picoff').checked === {json.dumps(was)}")
+        t.until(f"document.getElementById('picture').checked === {json.dumps(was)}")
         # Two fingers that move off the pad: cancelled; on the pad, the pad's
         t.js("window.__moves = []; window.addEventListener('touchmove', (e) => window.__moves.push(e.defaultPrevented)); true")
         t.touch('touchStart', {0: bar[:2], 1: (bar[0] + 60, bar[1])})
@@ -1140,11 +1675,27 @@ def ended_message(tab, rig, fixture, say, browser, origin):
         full.close()
 
 
+def pin_in(address):
+    """Is the PIN in what a page can change of its address: the path, the
+    query, the hash? Not the host: the port is any free one, and one of them
+    is 40715, with the PIN's digits in it"""
+    u = urlsplit(address)
+    return any(PIN in part for part in (u.path, u.query, u.fragment))
+
+
+def pin_in_finds():
+    """The planted addresses of pin_in"""
+    for address, there in ((f'http://127.0.0.1:{PIN}5/play/', False), (f'http://127.0.0.1:1{PIN}/play/', False),
+                           (f'http://127.0.0.1:8080/play/#{PIN}', True), (f'http://127.0.0.1:{PIN}5/play/#{PIN}', True),
+                           (f'http://127.0.0.1:8080/play/?pin={PIN}', True), (f'http://127.0.0.1:8080/play/{PIN}', True)):
+        check(pin_in(address) == there, f'a PIN is {"" if there else "not "}seen in {address}')
+
+
 def no_pin_asked(tab, rig, fixture, say):
     """The page came up from /play/#PIN on a p2d with no --pin"""
     check(tab.until(f"document.getElementById('state').textContent === {json.dumps(player(say, 2))}"),
           f'a link with a PIN plays on a p2d that asks for none: {tab.state()!r}')
-    check(tab.js('location.hash') == '' and PIN not in tab.js('location.href'),
+    check(tab.js('location.hash') == '' and not pin_in(tab.js('location.href')),
           f"the PIN is out of the address bar: {tab.js('location.href')!r}")
     check(tab.js('window.__pins') == [], f"and never went on the socket: {tab.js('window.__pins')!r}")
     check(tab.js("document.getElementById('gate').hidden"), 'no gate')
@@ -1194,7 +1745,7 @@ def pin_from_the_link(browser, rig, say):
         check(tab.open(f'{rig.origin}/play/#{PIN}', before=RECORD), 'the page came up')
         plays(tab, say, "the code's link plays at once")
         check(tab.js('window.__pins') == [PIN], f"the PIN went on the socket once: {tab.js('window.__pins')!r}")
-        check(tab.js('location.hash') == '' and PIN not in tab.js('location.href'),
+        check(tab.js('location.hash') == '' and not pin_in(tab.js('location.href')),
               f"and is out of the address bar: {tab.js('location.href')!r}")
         check(kept(tab) == PIN, f'and kept for the tab: {kept(tab)!r}')
         # A reload: the address has no PIN now, the tab's has
@@ -1295,6 +1846,8 @@ def page_root(root):
         shutil.copytree(play, root / 'play')
     else:
         (root / 'play').mkdir(parents=True)
+    # Zyper, which mk/payload.sh puts beside the page for its whole-page states
+    shutil.copyfile(ROOT / 'res/web/zyper.svg', root / 'play' / 'zyper.svg')
     shutil.copytree(ROOT / 'res/web/i18n', root / 'i18n')
 
 
@@ -1340,6 +1893,7 @@ def main():
         if not p.is_file():
             print(f'play: FAIL: {p.relative_to(ROOT)} is missing (make {p.relative_to(ROOT)})')
             return 1
+    pin_in_finds()
     say = words(LANG)
     tmp = Path(tempfile.mkdtemp(prefix='zyperos-play-check-'))
     rig = browser = None
@@ -1364,10 +1918,20 @@ def main():
             run('draws_the_frames', draws_the_frames, tab, rig, fixture, say)
             run('no_pin_asked', no_pin_asked, tab, rig, fixture, say)
             run('keyboard_to_pad', keyboard_to_pad, tab, rig, fixture, say)
+            # The keys were pressed on a phone, which has them from there: a
+            # phone again, for what is held to be one
+            tab.js('typed1 = false; keyboardHere()')
             run('touch_to_pad', touch_to_pad, tab, rig, fixture, say)
+            run('touch_areas', touch_areas, tab, rig, fixture, say)
+            run('dpad_leans', dpad_leans, tab, rig, fixture, say)
+            run('keys_press', keys_press, tab, rig, fixture, say)
             run('haptics', haptics, tab, rig, fixture, say)
             run('status_and_buttons', status_and_buttons, tab, rig, fixture, say)
+            run('snes_pad', snes_pad, tab, rig, fixture, say)
+            tab.js('typed1 = false; keyboardHere()')
             run('picture_size', picture_size, tab, rig, fixture, say)
+            run('keys_guide', keys_guide, browser, rig, say)
+            tab.dt.call('Page.bringToFront')
             run('picture_off', picture_off, tab, rig, fixture, say)
             run('left_and_back', left_and_back, tab, rig, fixture, say)
             run('theme_from_handheld', theme_from_handheld, browser, rig.origin, tmp / 'web', say)
@@ -1377,6 +1941,11 @@ def main():
             tab = run('full_then_player', full_then_player, tab, rig, fixture, say, browser, rig.origin) or tab
             run('stopped_then_back', stopped_then_back, tab, rig, fixture, say, browser, rig.origin)
             run('ended_message', ended_message, tab, rig, fixture, say, browser, rig.origin)
+        rig.close()
+        rig = None
+        (tmp / 'tone').mkdir()
+        rig = Rig(tmp / 'tone', tmp / 'web', fixture_file, sound=32040)
+        run('sound', sound, browser, rig, say, tmp / 'web')
         # On the network the handheld has joined: a p2d that asks for the PIN
         rig.close()
         rig = None

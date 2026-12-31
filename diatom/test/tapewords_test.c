@@ -1,0 +1,157 @@
+/* A tape's words in the player's language (src/tapewords.h): each file named
+ * is read, every line Diatom writes is in it and wide enough to read on the
+ * narrowest pictures, and one cut short or spoilt is refused, not read past
+ * (built with the address sanitizer). With --keep DIR, pictures to look at. */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "tapelook.h"
+#include "tapewords.h"
+
+static const char *const LINES[][3] = {
+	{ "VIDEO", "SAVED", "" }, { "VIDEO", "FAILED", "" }, { "LOADED", "", "HOLD L2 TO GO BACK" },
+	{ "RESET", "", "SELECT+L2 TO GO BACK" }, { "INDEX", "-0:12", "BEFORE THE LOAD" }, { "INDEX", "-0:12", "BEFORE THE RESET" },
+	{ "INDEX", "-0:12", "YOUR SAVE" }, { "STILL", "-0:12", "YOUR MARK" }, { "NO VIDEO", "HERE", "" }, { "NO VIDEO", "", "" },
+	{ "ONE AT", "A TIME", "" }, { "SAVING", "0:28", "" }, { "PRESS ANY", "BUTTON >", "WARIO LAND 4" },
+	{ "LAST TIME", "ON...", "ANY BUTTON SKIPS" }, { "NO MARK", "ON THE TAPE", "" }, { "NO MARK", "IN THIS GAME", "" },
+	{ "MARK", "SET", "" },
+	{ "NOT WITH A", "LINK CABLE", "" }, { "SAVED SINCE", "THE MARK", "" }, { "RETRY", "FAILED", "" }, { "NO MORE", "MARKS", "" },
+	{ "START", "-0:30", "WARIO LAND 4" }, { "LET GO", "TO UNDO", "" }, { "REWIND", "UNDONE", "" }, { "LOAD", "UNDONE", "" },
+	{ "RESET", "UNDONE", "" }, { "TRY 3", "", "LAST TRY 0:12.3" }, { "REW <<", "-0:12", "WARIO LAND 4" }, { "FF >>", "2X", "" }
+};
+#define N ((int)(sizeof LINES / sizeof *LINES))
+static int g_fail, g_pass;
+
+static void ck(int cond, const char *file, const char *what)
+{
+	if (cond) { g_pass++; return; }
+	g_fail++;
+	printf("  FAIL %s: %s\n", file, what);
+}
+
+static bool there(const char *top, const char *under)
+{
+	char k[64];
+
+	if (!strncmp(top, "TRY ", 4)) top = "TRY";
+	if (!strncmp(top, "LAST TRY ", 9)) top = "LAST TRY";
+	if (!strncmp(top, "SELECT+", 7)) top = strchr(top, ' ') + 1;
+	snprintf(k, sizeof k, "%s\n%s", top, under);
+	return (*under && tapewords_find(k, strlen(k), 1, false)) || tapewords_find(top, strlen(top), 0, false);
+}
+
+static void keep(const char *dir, const char *file, int page, const uint32_t *px, int w, int h)
+{
+	const char *b = strrchr(file, '/');
+	char p[512];
+	FILE *f;
+	int i;
+
+	snprintf(p, sizeof p, "%s/%s-%02d.ppm", dir, b ? b + 1 : file, page);
+	if (!(f = fopen(p, "wb"))) return;
+	fprintf(f, "P6\n%d %d\n255\n", w, h);
+	for (i = 0; i < w * h; i++) { fputc(px[i] >> 16 & 255, f); fputc(px[i] >> 8 & 255, f); fputc(px[i] & 255, f); }
+	fclose(f);
+}
+
+static void pictures(const char *file, const char *dir)
+{
+	static const int size[][2] = { { 256, 224 }, { 160, 144 }, { 320, 240 }, { 640, 480 }, { 96, 64 }, { 1, 1 } };
+	int s, i, plain, ow, oh;
+
+	for (s = 0; s < 6; s++) {
+		const int w = size[s][0], h = size[s][1];
+		uint32_t *px = malloc((size_t)(w * h) * 4);
+
+		for (i = 0; i < w * h; i++) px[i] = i / w < h / 2 ? 0x3a6ea5 : 0x2f7d32;
+		for (plain = 0; plain < 2; plain++)
+			for (i = 0; i < N; i++) {
+				const tape_look l = { .plain = plain, .forward = true, .top = LINES[i][0], .under = LINES[i][1], .foot = LINES[i][2] };
+				const uint32_t *o = tape_draw(px, w, h, (size_t)w * 4, 4, &l, 4000, &ow, &oh);
+
+				if (!o) { ck(0, file, "a picture"); continue; }
+				if (dir && s == 0) keep(dir, file, plain * 50 + i, o, ow, oh);
+			}
+		free(px);
+	}
+}
+
+int main(int argc, char **argv)
+{
+	const char *dir = NULL;
+	int a, i;
+
+	for (a = 1; a < argc; a++) {
+		FILE *f;
+		uint8_t *all;
+		long n, cut;
+		char tmp[512];
+
+		if (!strcmp(argv[a], "--keep") && a + 1 < argc) { dir = argv[++a]; continue; }
+		ck(tapewords_load(argv[a]) && tapewords_on(), argv[a], "is read");
+		if (!tapewords_on()) continue;
+		for (i = 0; i < N - 2; i++) {
+			if (!strcmp(LINES[i][0], "INDEX") || !strcmp(LINES[i][0], "STILL")) { ck(there(LINES[i][2], ""), argv[a], LINES[i][2]); continue; }
+			ck(there(LINES[i][0], LINES[i][1]), argv[a], LINES[i][0]);
+			if (LINES[i][2][0] && strcmp(LINES[i][2], "WARIO LAND 4")) ck(there(LINES[i][2], ""), argv[a], LINES[i][2]);
+		}
+		/* No line smaller than two thirds of the recorder's letters on 256
+		 * dots, which is where the drawing starts to shrink it */
+		for (i = 0; i < N - 2; i++) {
+			int k;
+
+			for (k = 0; k < 2; k++) {
+				char key[64];
+				const tape_word *w;
+
+				snprintf(key, sizeof key, "%s\n%s", LINES[i][0], LINES[i][1]);
+				w = tapewords_find(key, strlen(key), k, false);
+				if (w && w->w * 14 / w->cap_h > 228 * 3 / 2) { printf("  %s %d: %d wide\n", LINES[i][0], k, w->w * 14 / w->cap_h); ck(0, argv[a], "a line too long"); }
+			}
+			if (LINES[i][2][0]) {
+				const tape_word *w = tapewords_find(LINES[i][2], strlen(LINES[i][2]), 0, false);
+
+				if (w && w->w * 14 / w->cap_h > 228 * 3 / 2) { printf("  %s: %d wide\n", LINES[i][2], w->w * 14 / w->cap_h); ck(0, argv[a], "a foot too long"); }
+			}
+		}
+		pictures(argv[a], dir);
+		/* With VHS Effect off the longest line stays inside 256 dots: its
+		 * left edge as it was */
+		{
+			uint32_t *px = calloc(256 * 224, 4);
+			int ow, oh, y;
+
+			for (i = 0; i < N; i++) {
+				const tape_look l = { .plain = true, .top = LINES[i][0], .under = LINES[i][1], .foot = LINES[i][2] };
+				const uint32_t *o = tape_draw(px, 256, 224, 1024, 4, &l, 4000, &ow, &oh);
+				bool in = o != NULL;
+
+				for (y = 0; in && y < 40; y++) in = !o[y * ow] && !o[y * ow + 3];
+				ck(in, argv[a], LINES[i][0]);
+			}
+			free(px);
+		}
+		/* Cut short anywhere, and a line said to be longer than the file */
+		if (!(f = fopen(argv[a], "rb"))) return 1;
+		fseek(f, 0, SEEK_END);
+		n = ftell(f);
+		rewind(f);
+		all = malloc((size_t)n);
+		if (fread(all, 1, (size_t)n, f) != (size_t)n) return 1;
+		fclose(f);
+		snprintf(tmp, sizeof tmp, "%s.cut", argv[a]);
+		for (cut = 0; cut < n; cut += cut < 64 ? 1 : n / 40) {
+			f = fopen(tmp, "wb");
+			fwrite(all, 1, (size_t)cut, f);
+			fclose(f);
+			if (tapewords_load(tmp) || tapewords_on()) { ck(0, argv[a], "a file cut short is refused"); break; }
+		}
+		free(all);
+		remove(tmp);
+		ck(tapewords_load("") && !tapewords_on(), argv[a], "and none is English");
+	}
+	tape_free();
+	printf("tapewords_test: %d passed, %d failed\n", g_pass, g_fail);
+	return g_fail != 0;
+}

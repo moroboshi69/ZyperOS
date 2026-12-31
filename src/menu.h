@@ -51,21 +51,37 @@ extern const char MENU_KEY_X[];
 #define MENU_GLYPH_MARK "\x1bG"
 #define MENU_GLYPH_SIZE 40
 #define MENU_GLYPH_GAP  (DS_GRID * 3 / 2)
-bool menu_glyph_is(const char *value);
+/* The same with the words in **meta** and the mark DS_PAGE_SUB_MARK across:
+ * the way to each handheld on Share Games' Send To (DESIGN.md 11.101) */
+#define MENU_GLYPH_META_MARK "\x1bg"
+bool menu_glyph_is(const char *value);         /* either of the two */
+bool menu_glyph_is_meta(const char *value);
 int menu_glyph_of(const char *value);          /* its ui_glyph, -1 for none */
 const char *menu_glyph_words(const char *value);
 void menu_glyph_value(int glyph, const char *words, char *out, size_t n);
+void menu_glyph_meta_value(int glyph, const char *words, char *out, size_t n);
+/* ...and words in **meta** with no mark (menu_glyph_of is -1): a size at a
+ * row's right, on Send To's Details */
+void menu_meta_value(const char *words, char *out, size_t n);
+/* A label with a picture before its words: MENU_ART_MARK, one byte that is
+ * 'A' plus the picture's ds_pixel (src/ds/pixel.h), then the words. The
+ * picture is drawn from the row's left in the box a row of what an app asks
+ * for gives it (DS_CONFIRM_ASK_ART, DESIGN.md 11.105), the same pixel art at
+ * the same cell, DS_CONFIRM_ASK_GAP before the words; the value at the
+ * right as ever. Only that row moves: a row beside it with no picture
+ * keeps its place. An app's details, the things it asks for (DESIGN.md
+ * 11.102). Text, so a panel's snapshot keeps it as it keeps any label.
+ * menu_art_label writes one. */
+#define MENU_ART_MARK "\x1bI"
+bool menu_art_is(const char *label);
+int menu_art_of(const char *label);            /* its ds_pixel, -1 for none */
+const char *menu_art_words(const char *label);  /* the label itself where it has none */
+void menu_art_label(int art, const char *words, char *out, size_t n);
 #define MENU_PARTNER_SIZE 32
 #define MENU_KEYS_SIZE 44
 bool menu_keys_is(const char *label);
 /* The buttons after the mark, or `label` itself when it has none */
 const char *menu_keys_names(const char *label);
-
-/* Y's glyph at a row's right with On or Off before it: a setting Y toggles
- * from anywhere on its page, its state still read (the details page's
- * Favorite, 2026-11-09). Known by their addresses, as MENU_KEY_X is. */
-extern const char MENU_KEY_Y_ON[];
-extern const char MENU_KEY_Y_OFF[];
 
 /* How a row answers left, right and A (DESIGN.md 9). The menu runner plays
  * the sound on the press, before the screen's handler: a handler may take a
@@ -76,12 +92,13 @@ extern const char MENU_KEY_Y_OFF[];
 #define MENU_SND_RING  1  /* left and right step its value round: move, always */
 #define MENU_SND_NO_A  2  /* A does nothing on it: deny */
 #define MENU_SND_OWN   4  /* its screen plays its sounds itself (UI Sounds) */
+#define MENU_SND_ENDS  8  /* left and right step its value to its ends, and A opens a list or a page: heard as a row with
+                           * none of these is; it says that they do step it (check-menu-rows) */
 
 /* Row `sel`'s, from the classes a build set beside its rows, by the row's
  * place and never by its text: a Wi-Fi network or a headset is named by its
- * owner, and one called "Core" is still a network. NULL - a screen whose
- * build sets none, as the Wi-Fi and Bluetooth screens' do not - is every row
- * plain, and so is a place past the rows. Pure. */
+ * owner, and one called "Core" is still a network. With a NULL table every
+ * row is plain, and so is a place past the rows. Pure. */
 unsigned menu_sound_at(const unsigned char *sound, int n, int sel);
 
 /* An option row's choices (DESIGN.md 9, 1.0.6). One rule for every option
@@ -105,6 +122,7 @@ typedef struct menu_choice {
 	unsigned char cur;           /* the one that is on, or that steps go on from */
 	bool own;                    /* opens its own list on A */
 	bool none;                   /* none of them is on as a whole */
+	const char *title;           /* its list's heading, where the row's name is short for it; NULL: the row's name */
 	const char *const *labels;   /* their words, n of them (NULL with own) */
 	const char *const *notes;    /* what each one does, shown under the list for the one under
 	                              * the cursor (Display Mode's); NULL for none */
@@ -160,8 +178,17 @@ int menu_choice_steps(const menu_choice *c, int to, bool *right);
 #define MENU_NOTE(s)   ((menu_row){ (s), MENU_NOTE_MARK, false })
 #define MENU_BODY(s)   ((menu_row){ (s), MENU_BODY_MARK, false })
 #define ROW_IS_BODY(r) ((r).value == MENU_BODY_MARK)
+/* A QUIET note is a caption in **meta**, a line of it high, centered as a
+ * note is: in **text-dim**, or, one that WAITS, in **text-soft** with the
+ * small waiting dots at its right (ds_wait_dots): "Looking for more" and
+ * "3 games · 1.2 GB" under Send To's list (DESIGN.md 11.101). */
+#define MENU_QUIET_MARK ((const char *)5)
+#define MENU_WAIT_MARK  ((const char *)6)
+#define MENU_QUIET(s)   ((menu_row){ (s), MENU_QUIET_MARK, false })
+#define MENU_WAIT(s)    ((menu_row){ (s), MENU_WAIT_MARK, false })
+#define ROW_IS_QUIET(r) ((r).value == MENU_QUIET_MARK || (r).value == MENU_WAIT_MARK)
 #define ROW_IS_NOTE(r) ((r).value == MENU_NOTE_MARK || \
-                        (r).value == MENU_BODY_MARK)
+                        (r).value == MENU_BODY_MARK || ROW_IS_QUIET(r))
 
 /* A rule INSIDE a body, rather than the one that divides a list from its
  * footer. Drawn identically - same bar, same width - and it exists as its own
@@ -174,11 +201,19 @@ int menu_choice_steps(const menu_choice *c, int to, bool *right);
 #define MENU_HR_MARK ((const char *)3)
 #define MENU_HR      ((menu_row){ NULL, MENU_HR_MARK, false })
 
+/* The air of a rule with no rule in it: inside a body, over a heading that
+ * belongs to the lines under it (About's testers, a handheld at a time) */
+#define MENU_GAP_MARK ((const char *)4)
+#define MENU_GAP      ((menu_row){ NULL, MENU_GAP_MARK, false })
+
 /* A value that is one of the marks above, not text: never a key's name or
  * a word to draw (ds_page_foot) */
 #define MENU_IS_MARK(v) ((v) == MENU_NOTE_MARK || (v) == MENU_BODY_MARK || \
-                         (v) == MENU_HR_MARK)
-#define ROW_IS_HR(r) ((r).label == NULL && (r).value == MENU_HR_MARK)
+                         (v) == MENU_HR_MARK || (v) == MENU_GAP_MARK || \
+                         (v) == MENU_QUIET_MARK || (v) == MENU_WAIT_MARK)
+#define ROW_IS_GAP(r) ((r).label == NULL && (r).value == MENU_GAP_MARK)
+/* A row inside a body that is no text: a rule, or the gap */
+#define ROW_IS_HR(r) (((r).label == NULL && (r).value == MENU_HR_MARK) || ROW_IS_GAP(r))
 
 /* Move to the next live row in `dir` (+1 or -1), or stay put if none is.
  *
@@ -189,6 +224,21 @@ int menu_choice_steps(const menu_choice *c, int to, bool *right);
  * found" under a rule is exactly that), and the walk stops at the ends of the
  * list. Pure, so tools/menu-check.c holds it to both. */
 int menu_step_sel(const menu_row *rows, int n, int sel, int dir);
+
+/* The cursor's place in a list just built, by which row it was on: `held`,
+ * that row's id (menu_style's ids, one a row), or -1 for a list not seen yet.
+ * A row that came or went above it moves the cursor with its row, so A acts
+ * on the row the player chose. `sel` as it was where the row is gone, or the
+ * list has no ids. */
+int menu_sel_held(const unsigned char *ids, int n, int sel, int held);
+
+/* Ids for a list that is read again whole, a Wi-Fi scan's or Bluetooth's:
+ * `ids` for its `n` rows, each keeping the one it had in the list before
+ * (`was`, `nwas` rows) where `same(ctx, i, j)` says row i is the old row j,
+ * and one no row has where it is new. 1 to 255, none twice; 0 is left for
+ * a row of the screen's own. Pure. */
+void menu_ids_keep(unsigned char *ids, int n, const unsigned char *was, int nwas,
+                   bool (*same)(const void *ctx, int i, int j), const void *ctx);
 
 /* The same step, going round: Down on the last live row goes to the first,
  * Up on the first to the last. What a fresh PRESS does (DESIGN.md 11.3, my

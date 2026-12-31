@@ -32,7 +32,7 @@ own does on a system it does not know. Then:
   ZyperOS.
 
 A handheld whose image runs no ports (no HAS_PORTS=1 in its image's
-sd/<image>/device.sh, the RG35XX SP's today) has no portmaster.txt and is not
+sd/<image>/device.sh) has no portmaster.txt and is not
 held to any of this, as check-portlibs does not hold its image to the list.
 
 Nothing runs on a device and nothing is downloaded.
@@ -58,6 +58,7 @@ PM_LIST = {
     'gkd-pixel2':       (640, 480, 0),
     'r36s':             (640, 480, 2),
     'rgb20s':           (640, 480, 2),
+    'rg35xx-sp':        (640, 480, 0),
 }
 # Which handheld each of them is (the same file's DEVICES: "TrimUI Brick",
 # "TrimUI Smart Pro", "GKD Pixel 2", "R36S Retro Handheld", "Powkiddy
@@ -68,6 +69,7 @@ PM_IS = {
     'pixel2':   'gkd-pixel2',
     'r36s':     'r36s',
     'rgb20s':   'rgb20s',
+    'rg35xxsp': 'rg35xx-sp',
 }
 
 # A kernel line as the boot writes it, before zyperos.handheld=
@@ -97,6 +99,7 @@ printf 'aspect=%s:%s\\n' "$ASPECT_X" "$ASPECT_Y"
 printf 'sticks=%s\\n' "$ANALOG_STICKS"
 printf 'analogsticks=%s\\n' "$ANALOGSTICKS"
 printf 'caps=%s\\n' "$DEVICE_CAPABILITIES"
+printf 'pad=%s\\n' "$(printf '%s' "$sdl_controllerconfig" | tr '\\n' '|')"
 '''
 
 fails = 0
@@ -121,6 +124,8 @@ def control_copy(root, sandbox):
     moves = (
         ('source /mnt/SDCARD/ZyperOS/portmaster/device.txt',
          f'source {sandbox}/device.txt', True),
+        ('source /mnt/SDCARD/ZyperOS/portmaster/port-runtimes.sh',
+         f'source "{root}/res/portmaster/port-runtimes.sh"', True),
         ('controlfolder="/roms/ports/PortMaster"',
          f'controlfolder="{sandbox}/pm"', True),
         ('/proc/cmdline', f'{sandbox}/cmdline', False),
@@ -164,6 +169,7 @@ def run(root, bash, image, line, stale=None):
         got['board'] = board.read_text().strip() if board.exists() else '-'
         got['saw'] = (sb / 'saw').read_text().strip() if (sb / 'saw').exists() else '(device_info.txt did not run)'
         got['stderr'] = r.stderr.strip()
+        got['db'] = (sb / 'gamecontrollerdb.txt').read_text().replace('\n', '|').rstrip('|')
         return got
 
 
@@ -216,6 +222,29 @@ def board_ok(hid, got, how, stale):
             'such handheld')
         return False
     return True
+
+
+def pad_ok(root, hid, image, got):
+    """The pad's database line for both kinds of reader: SDL since 2.26, by
+    the GUID with its CRC, and what compares the whole GUID as the kernel's
+    numbers make it, with none (gilrs, Godot, an older SDL)"""
+    m = re.search(r'^PM_SDL_LINE="([^"]*)"$', (root / 'sd' / image / 'portmaster.txt').read_text(), re.M)
+    if got['db'] != got['pad']:
+        bad(f'{hid}: the database file and the variable differ: "{got["db"]}", "{got["pad"]}"')
+        return
+    if not m:
+        if got['pad']:
+            bad(f'{hid}: a database line, "{got["pad"]}", where its file gives none')
+        return
+    want = m.group(1)
+    guid, rest = want.split(',', 1)
+    plain = guid[:4] + '0000' + guid[8:] + ',' + re.sub(r'crc:[0-9a-f]+,', '', rest)
+    if not re.search(r',crc:[0-9a-f]{4},', want) or guid[4:8] == '0000':
+        bad(f'{hid}: PM_SDL_LINE has no CRC')
+    elif got['pad'].split('|') != [want, plain]:
+        bad(f'{hid}: the pad\'s lines are "{got["pad"]}", not its own and then the same with no CRC, "{plain}"')
+    else:
+        ok(f'{hid}: its pad\'s line as it is, then with no CRC, the letters as printed in both')
 
 
 # Buildroot's os-release as its target-finalize writes it (NAME with no
@@ -342,6 +371,8 @@ def main():
             if got['stderr']:
                 bad(f'{hid} {how}: control.txt printed "{got["stderr"][:200]}"')
                 good = False
+        if got is not None:
+            pad_ok(root, hid, image, got)
         if good:
             told = PM_IS.get(hid)
             ok(f'{hid} {how}: "{want["name"]}", {want["w"]}x{want["h"]}, {want["sticks"]} sticks; '

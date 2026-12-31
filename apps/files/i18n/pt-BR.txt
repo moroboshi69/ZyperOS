@@ -1,0 +1,351 @@
+# SPDX-License-Identifier: MIT
+# Files' words in Brazilian Portuguese. en.txt has every key and is what a missing one falls back to.
+# {1}, {2} and {3} are filled in by the app: a name, a count, a size.
+
+# The cards
+card.system = Cartão do sistema
+card.second = Segundo cartão
+places.title = Files
+places.sub = Há dois cartões no console.
+places.room = {1} livres de {2}
+places.copy.one = Copiando: 1 item. Escolha o cartão e a pasta.
+places.copy.many = Copiando: {1} itens. Escolha o cartão e a pasta.
+places.move.one = Movendo: 1 item. Escolha o cartão e a pasta.
+places.move.many = Movendo: {1} itens. Escolha o cartão e a pasta.
+say.card.out = O segundo cartão foi retirado.
+say.card.in = Há um segundo cartão.
+
+# The keys at the foot
+key.back = Voltar
+key.cards = Cartões
+key.clear = Limpar
+key.select = Marcar
+key.options = Opções
+key.scroll = Rolar
+key.page = Próx. página
+key.move = Mover
+key.next = Próxima
+key.zoom = Ampliar
+key.fit = Ajustar
+cancel = Cancelar
+ok = OK
+
+# What A does on the item under the cursor
+do.open = Abrir
+do.view = Ver
+do.read = Ler
+do.look = Ver conteúdo
+do.info = Informações
+do.show = Ver na pasta
+
+# The list
+list.empty = Nada nesta pasta
+# In the place of the list: the player did not allow Files the card, and no card is there. At most two lines on a square screen
+list.nocard = Files não tem acesso ao cartão. Remova Files e instale de novo.
+list.nocard.out = Nenhum cartão encontrado. Coloque o cartão ou reinicie o console.
+count.at = {1} / {2}
+count.selected = {1} marcados
+items.one = 1 item
+items.many = {1} itens
+n.items = {1} itens
+quoted = “{1}”
+fact.two = {1} · {2}
+fact.inside = {1} · {2} dentro
+fact.bios = BIOS de {1}
+fact.line = {1} · 1 linha
+fact.lines = {1} · {2} linhas
+date = {1} {2} {3}
+month.1 = jan.
+month.2 = fev.
+month.3 = mar.
+month.4 = abr.
+month.5 = mai.
+month.6 = jun.
+month.7 = jul.
+month.8 = ago.
+month.9 = set.
+month.10 = out.
+month.11 = nov.
+month.12 = dez.
+
+# A card's whole size, as its box says it: {1} is its gigabytes
+size.gb = {1} GB
+
+# What a thing is
+kind.folder = Pasta
+kind.kept = Pasta do ZyperOS
+kind.file = Arquivo
+kind.ext = Arquivo {1}
+kind.gba = Jogo de Game Boy Advance
+kind.gb = Jogo de Game Boy
+kind.gbc = Jogo de Game Boy Color
+kind.sfc = Jogo de Super Nintendo
+kind.nes = Jogo de NES
+kind.nds = Jogo de Nintendo DS
+kind.chd = Jogo em disco
+kind.png = Imagem PNG
+kind.jpg = Imagem JPEG
+kind.bmp = Imagem BMP
+kind.txt = Texto
+kind.m3u = Lista de discos
+kind.cfg = Texto de ajustes
+kind.log = Log
+kind.mp3 = Música MP3
+kind.flac = Música FLAC
+kind.ogg = Música Ogg
+kind.wav = Som WAV
+kind.m4a = Música M4A
+kind.m4b = Audiolivro
+kind.mp4 = Vídeo MP4
+kind.mkv = Vídeo MKV
+kind.zip = Arquivo zip
+kind.srm = Save de jogo
+kind.epub = Livro
+kind.bin = Arquivo do sistema
+
+# Details, the menu X opens: what to do with the item
+more.extract = Extrair aqui
+more.copy = Copiar
+more.move = Mover
+more.rename = Renomear
+more.delete = Apagar
+more.info = Informações
+more.send = Enviar a um portátil
+
+# Options: what to do with the folder
+opts.newfolder = Nova pasta
+opts.search = Buscar
+opts.sort = Ordenar por
+opts.hidden = Ver ocultos
+opts.all = Selecionar tudo
+sort.name = Nome
+sort.size = Tamanho
+sort.date = Data
+sort.kind = Tipo
+on = Ativado
+off = Desativado
+
+# Why a row is dead or not there, or the tray's button is dead
+why.zip = Não dá para mudar um zip aqui.
+why.zip.search = A busca não olha dentro de um zip.
+why.kept = O ZyperOS precisa desta pasta, por isso ela não pode ser alterada.
+why.programs = Os jogos de {1} só podem ser alterados pela transferência de arquivos ou por um leitor de cartões.
+why.programs.folder = Esta pasta só pode ser alterada pela transferência de arquivos ou por um leitor de cartões.
+why.ports = A pasta Ports só pode ser alterada pela transferência de arquivos ou por um leitor de cartões.
+why.bios = Aqui só entram BIOS que o ZyperOS conhece.
+why.top.file = Arquivos em pastas. Aperte Y, crie uma, tente de novo.
+why.empty = Esta pasta está vazia.
+why.here.one = Já está nesta pasta.
+why.here.many = Já estão nesta pasta.
+why.inside = Uma pasta não vai dentro dela mesma.
+why.room = Sem espaço: precisa de {1}, há {2} livres.
+
+# The tray: what is carried
+# The heading of what is carried, also {1} of places.carry and tray.one
+tray.moving = Movendo
+tray.copying = Copiando
+tray.from = {1} · de {2}
+tray.more = e mais {1}
+tray.move = Mover aqui
+tray.copy = Copiar aqui
+tray.moving.one = Movendo: {1}
+tray.moving.many = Movendo: {1} itens
+tray.copying.one = Copiando: {1}
+tray.copying.many = Copiando: {1} itens
+
+# A job
+# .ing and .ed are pieces: .ing goes into job.title and ask.stop.heading,
+# .ed into say.done, say.some, say.part and ask.stop.*
+job.copy.one = Copiando 1 item
+job.copy.many = Copiando {1} itens
+job.move.one = Movendo 1 item
+job.move.many = Movendo {1} itens
+job.delete.one = Apagando 1 item
+job.delete.many = Apagando {1} itens
+job.extract.one = Extraindo 1 item
+job.extract.many = Extraindo {1} itens
+job.at = {1} de {2}
+job.bytes = {1} · {2} de {3}
+job.left = Faltam {1} s · para {2}
+job.to = Para {1}
+job.stopping = Parando
+
+# The questions
+ask.delete.file = Apagar arquivo
+ask.delete.folder = Apagar pasta
+ask.delete.items = Apagar {1} itens
+ask.delete.one = Apagar {1}? Não é possível desfazer.
+ask.delete.with = Apagar {1} e {2} dentro? Não é possível desfazer.
+ask.delete.all = Apagar {1} e tudo dentro? Não é possível desfazer.
+ask.delete.many = Apagar estes {1} itens? Não é possível desfazer.
+ask.clash.heading = Nome já existe
+ask.clash.headings = Nomes já existem
+ask.clash.one = {1} já tem {2}. Manter os dois ou substituir o que está lá?
+ask.clash.all = Estes {1} itens já estão em {3}. Manter os dois ou substituir os que estão lá?
+ask.clash.some = {1} dos {2} itens já estão em {3}. Manter os dois ou substituir os que estão lá?
+ask.bios.one = {1} já tem {2}. Substituir?
+ask.bios.many = {1} dos {2} arquivos já estão em {3}. Substituir?
+ask.clash.keep = Manter ambos
+ask.clash.replace = Substituir
+ask.stop.copy.heading = Parar de copiar
+ask.stop.move.heading = Parar de mover
+ask.stop.delete.heading = Parar de apagar
+ask.stop.extract.heading = Parar de extrair
+ask.stop.copy.some = {1} de {2} copiados até agora. O resto fica onde está.
+ask.stop.move.some = {1} de {2} movidos até agora. O resto fica onde está.
+ask.stop.delete.some = {1} de {2} apagados até agora. O resto fica onde está.
+ask.stop.extract.some = {1} de {2} extraídos até agora. O resto fica onde está.
+ask.stop.copy.one = Ainda não foi copiado. Fica onde está.
+ask.stop.move.one = Ainda não foi movido. Fica onde está.
+ask.stop.delete.one = Ainda não foi apagado. Fica onde está.
+ask.stop.extract.one = Ainda não foi extraído. Fica onde está.
+ask.stop.copy.none = Nenhum dos {1} itens foi copiado ainda. Ficam onde estão.
+ask.stop.move.none = Nenhum dos {1} itens foi movido ainda. Ficam onde estão.
+ask.stop.delete.none = Nenhum dos {1} itens foi apagado ainda. Ficam onde estão.
+ask.stop.extract.none = Nenhum dos {1} itens foi extraído ainda. Ficam onde estão.
+ask.stop.go = Seguir
+ask.stop.stop = Parar
+
+# The keyboard
+kb.newfolder = Nova pasta
+kb.search = Buscar em {1}
+kb.empty = Digite um nome primeiro
+kb.taken = Esse nome já existe aqui
+kb.kept = O ZyperOS usa esse nome
+
+# The pop-up line
+say.copy.one = Copiado: {1}
+say.copy.many = {1} itens copiados
+say.move.one = Movido: {1}
+say.move.many = {1} itens movidos
+say.delete.one = Apagado: {1}
+say.delete.many = {1} itens apagados
+say.extracted = Extraído para “{1}”
+say.nothing = Nada foi alterado
+say.stopped = Parado. {1}
+say.copy.some = {1} de {2} copiados. O resto continua onde estava.
+say.move.some = {1} de {2} movidos. O resto continua onde estava.
+say.delete.some = {1} de {2} apagados. O resto continua onde estava.
+say.left.one = {1}. 1 item ficou de fora e continua onde estava.
+say.left.many = {1}. {2} itens ficaram de fora e continuam onde estavam.
+# A folder that was to be deleted, and several items: what stays is a file's second name after a power cut, which Files hides
+say.delete.kept = Um arquivo danificado fica, e a pasta dele também. Apagá-lo pode prejudicar seus outros arquivos.
+say.extract.some = {1} de {2} extraídos. O resto continua onde estava.
+say.copy.part = Uma parte foi copiada. O resto continua onde estava.
+say.move.part = Uma parte foi movida. O resto continua onde estava.
+say.delete.part = Uma parte foi apagada. O resto continua onde estava.
+say.extract.part = Uma parte foi extraída. O resto continua onde estava.
+say.none = Nada foi alterado.
+say.two = {1} {2}
+say.full = O cartão está cheio. Libere espaço e tente de novo.
+say.gone = O cartão ou o arquivo não está mais aí. Verifique o cartão e tente de novo.
+say.name = O cartão não aceita esse nome.
+say.failed = O cartão não aceitou. Verifique o cartão e tente de novo.
+say.zip.damaged = Este zip está danificado ou é grande demais.
+say.bios.large = Este arquivo é grande demais para ser um BIOS.
+say.send.most = Cada envio aceita no máximo {1} itens.
+say.send.one = O sistema não conseguiu enviá-lo.
+say.send.many = O sistema não conseguiu enviá-los.
+say.deep = Files não abre uma pasta tão funda.
+
+# The search
+# The heading of a search: the folder's name follows it
+found.in = “{1}” em {2}
+found.none = Nada encontrado para “{1}”
+found.looked = Files procurou em {1} e em todas as pastas dela.
+found.where = Em {1}
+
+# Information: the page of an item's facts
+info.kind = Tipo
+info.size = Tamanho
+info.counting = Contando
+info.size.in = {1} em {2}
+info.changed = Modificado
+info.where = Local
+info.picture = Imagem
+info.pixels = {1} pixels
+info.shelf = Lista de jogos
+info.shelf.none = Nenhuma: não está em Roms
+info.inside = Contém
+info.inside.of = {1}, {2} extraído
+info.bios = BIOS de
+# A row's name in Information; its value is why.kept
+info.kept = Protegida
+
+# A text file and a picture
+text.large = Este arquivo é grande demais. Files lê textos de até 1 MB.
+text.empty = Este arquivo está vazio.
+text.cannot = Files não consegue ler este arquivo.
+pic.of = {1} de {2}
+pic.facts = {1} · {2} · {3}
+pic.cannot = Não dá para mostrar
+
+# ---- The text editor ----
+# Its keys at the foot
+key.edit = Editar
+key.change = Alterar
+key.turnon = Ativar
+key.turnoff = Desativar
+key.undo = Desfazer
+key.nextmatch = Próximo
+key.clearfind = Limpar busca
+# Details of a text file, and of a line
+more.edit = Editar
+# {1}: the line's number
+edit.line = Linha {1}
+edit.newline = Nova linha
+edit.text = Alterar texto
+edit.below = Nova linha abaixo
+edit.above = Nova linha acima
+edit.copy = Copiar linha
+edit.paste = Colar abaixo
+edit.remove = Remover linha
+# Options of the file that is edited
+edit.save = Salvar
+edit.find = Buscar
+edit.restore = Restaurar o arquivo antigo
+edit.restore.do = Restaurar
+# {1}: the file's name. {2}: the day the old file was written
+edit.restore.words = {1} volta a ser como era em {2}. O arquivo como está agora passa a ser o antigo.
+edit.leave = Salvar alterações
+# {1}: the file's name. {2}: how many lines are changed
+edit.leave.one = {1} tem 1 linha alterada. Ao salvar, o arquivo antigo fica ao lado.
+edit.leave.many = {1} tem {2} linhas alteradas. Ao salvar, o arquivo antigo fica ao lado.
+edit.dont = Não salvar
+edit.none = Nenhuma linha tem este texto
+# Why a row is dead, or a file is read and not edited
+why.edit.nosave = Nada foi alterado ainda.
+why.edit.unsaved = Antes, salve suas alterações ou desfaça-as.
+why.edit.large = O Files altera textos de até 1 MB.
+why.edit.nottext = O Files só altera texto simples.
+why.edit.longline = Esta linha é longa demais para alterar aqui.
+# The pop-up line. {1}: the old file's name
+say.saved = Salvo
+say.saved.old = Salvo. O arquivo antigo é {1}
+say.undone = Desfeito
+say.copied = Linha copiada
+say.restored = O arquivo antigo voltou
+say.game = Um jogo lê este arquivo. Ao salvar, o antigo é guardado.
+say.unfinished = O salvamento não terminou. O arquivo está como antes.
+# {1}: which match the cursor is on. {2}: how many there are
+say.hit = {1} de {2}
+say.edit.room = O cartão não tem espaço para salvar. Nada mudou no cartão. Suas alterações continuam aqui.
+say.edit.failed = O cartão não aceitou o salvamento. O arquivo está como antes. Suas alterações continuam aqui.
+say.edit.cardout = O segundo cartão foi retirado. Suas alterações continuam aqui.
+# The new text is in the file, and the card did not say that it is there for good
+say.edit.unsure = O cartão não confirmou o salvamento. Ele pode não ser mantido. Suas alterações continuam aqui.
+say.restore.unsure = O arquivo antigo voltou. O cartão não confirmou, e ele pode não ser mantido.
+# A save over a file that another program wrote while it was open. {1}: the file's name
+edit.stale = Arquivo alterado
+edit.stale.words = {1} foi alterado no cartão enquanto estava aberto aqui. Uma cópia mantém os dois arquivos.
+edit.stale.copy = Salvar cópia
+edit.stale.replace = Substituir
+# Lines that were changed and not saved as Files closed, asked about as the file is opened again: Bring Back, or Delete Changes, under the file's name. The second where another program wrote the file meanwhile
+edit.last = Algumas alterações não foram salvas da última vez.
+edit.last.changed = Algumas alterações não foram salvas da última vez. O arquivo mudou desde então.
+edit.last.back = Recuperar
+edit.last.delete = Apagar alterações
+# The system card has no room to keep them, or did not take it
+say.edit.notkept = Files não consegue manter estas alterações se fechar. Salve-as antes de sair.
+# The pop-up line. {1}: the copy's name
+say.saved.copy = Salvo como {1}

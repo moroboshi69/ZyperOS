@@ -34,6 +34,32 @@ in_button ie_code(const device_profile *p, int code)
 	return IN_NONE;
 }
 
+bool ie_chord_held(const inengine *e, in_button b)
+{
+	return e->menu && b > IN_NONE && b < IN_COUNT && e->taken[b];
+}
+
+/* MENU went down with one of its chords' buttons just down before it: the
+ * chord all the same, and the button's own hold ends. A press nobody has read
+ * is taken back; one read before did what it does, once. */
+static void menu_joins(inengine *e, const ie_sink *s)
+{
+	int b;
+
+	if (!e->take || e->capture) return;
+	for (b = 0; b < IN_COUNT; b++) {
+		if (b == IN_MENU || !e->src[b] || e->taken[b] || e->now - e->down_at[b] >= IE_TOGETHER_MS ||
+		    !e->take((in_button)b))
+			continue;
+		if (e->fresh[b]) s->unpress(s->ctx, (in_button)b);
+		s->set(s->ctx, (in_button)b, false);
+		e->taken[b] = true;
+		e->menu_chorded = true;
+		e->due = (in_button)b;
+		return;
+	}
+}
+
 /* MENU went down or up: held, and pressed as it is let go when no chord was
  * made under it */
 static void menu_edge(inengine *e, const ie_sink *s, bool down)
@@ -42,6 +68,7 @@ static void menu_edge(inengine *e, const ie_sink *s, bool down)
 		e->menu = true;
 		e->menu_chorded = false;
 		s->hold(s->ctx, IN_MENU, true);
+		menu_joins(e, s);
 	} else if (!down && e->menu) {
 		e->menu = false;
 		s->hold(s->ctx, IN_MENU, false);
@@ -216,6 +243,7 @@ static void edge(inengine *e, const ie_sink *s, in_button b, bool down)
 	}
 	if (chord_edge(e, b, down)) return;
 	s->set(s->ctx, b, down);
+	e->fresh[b] = down;
 }
 
 /* MENU and START both held now or not, after an edge of either: since when,
@@ -256,9 +284,10 @@ static void source(inengine *e, const ie_sink *s, in_button b, int src, bool dow
 	 * loop shares (platform.c, g_power), and that one still has it down */
 	if (was == now && (now || b != IN_POWER)) return;
 	s->hand(s->ctx, b, now);
+	if (now) e->down_at[b] = e->now;
 	edge(e, s, b, now);
 	if (b == IN_MENU || b == IN_START) home_edge(e);
-	if (b == IN_MENU && now && src != IE_SRC_AS && e->own) e->own();
+	if (b == IN_MENU && now && src != IE_SRC_AS && src != IE_SRC_OUT && e->own) e->own();
 }
 
 bool ie_key(inengine *e, const ie_sink *s, int code, int value)
@@ -273,6 +302,11 @@ bool ie_key(inengine *e, const ie_sink *s, int code, int value)
 void ie_button(inengine *e, const ie_sink *s, in_button b, bool down)
 {
 	source(e, s, b, IE_SRC_KEYS, down);
+}
+
+void ie_outside(inengine *e, const ie_sink *s, in_button b, bool down)
+{
+	if (b != IN_POWER) source(e, s, b, IE_SRC_OUT, down);
 }
 
 /* The stick and the axis (0 x, 1 y) `code` is, false for none */
@@ -442,6 +476,7 @@ void ie_poll_begin(inengine *e, const ie_sink *s)
 {
 	int b;
 
+	memset(e->fresh, 0, sizeof e->fresh);
 	for (b = 0; b < IN_COUNT; b++)
 		if (e->tap[b]) {
 			e->tap[b] = false;
@@ -464,6 +499,7 @@ void ie_forget(inengine *e)
 	memset(e->src, 0, sizeof e->src);
 	memset(e->taken, 0, sizeof e->taken);
 	memset(e->tap, 0, sizeof e->tap);
+	memset(e->fresh, 0, sizeof e->fresh);
 	e->menu = e->menu_chorded = false;
 	e->vol_as[0] = e->vol_as[1] = IN_NONE;
 	e->due = IN_NONE;

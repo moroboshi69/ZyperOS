@@ -8,10 +8,13 @@
 #include <string.h>
 
 #include "sshlink.h"
+#include "phonelink.h"
 #include "rmtree.h"
+#include "spawn.h"
 #include "wipe.h"
 
 #include "i18n.h"
+#include "safemove.h"
 
 /* ---- what dropbear says ------------------------------------------------- *
  *
@@ -105,25 +108,30 @@ sshlink_mode sshlink_want(const sshlink_facts *f)
 	/* A radio first: with one there, the password is never offered, and
 	 * the only SSH there can be is the one that takes keys alone */
 	if (f->radio) return f->over_wifi ? SSHLINK_NET : SSHLINK_OFF;
-	if (f->cable && !f->cable_spent) return SSHLINK_CABLE;
+	if (f->cable && !f->cable_off && !f->cable_spent) return SSHLINK_CABLE;
 	return SSHLINK_OFF;
 }
 
 sshlink_mode sshlink_step(sshlink_plan *p, const sshlink_facts *f, sshlink_mode running)
 {
 	sshlink_facts g = *f;
+	const bool cable = f->cable && !f->cable_off;
 	sshlink_mode want;
 
 	/* The Link Cable's network: nothing of ours listens on it */
 	if (g.link) g.radio = g.over_wifi = false;
-	if (!f->cable) p->spent = false;            /* the next plug is a fresh one */
+	if (!cable) p->spent = false;               /* the next plug is a fresh one */
 	/* The cable's ended by itself, the cable still in: a lockout or a
 	 * dropbear gone stays so until a replug */
-	if (p->mode == SSHLINK_CABLE && running != SSHLINK_CABLE && f->cable) p->spent = true;
+	if (p->mode == SSHLINK_CABLE && running != SSHLINK_CABLE && cable) p->spent = true;
 	g.cable_spent = p->spent;
 	want = sshlink_want(&g);
 	/* And one ended now (a radio came) the same */
-	if (p->mode == SSHLINK_CABLE && want != SSHLINK_CABLE && f->cable) p->spent = true;
+	if (p->mode == SSHLINK_CABLE && want != SSHLINK_CABLE && cable) p->spent = true;
+	/* Not started before its address is on usb0: a dropbear with nothing to
+	 * listen on ends at once, and that would spend the plug. One that runs
+	 * is left alone. */
+	if (want == SSHLINK_CABLE && p->mode != SSHLINK_CABLE && f->cable_no_addr) return SSHLINK_OFF;
 	return want;
 }
 
@@ -137,7 +145,7 @@ sshlink_mode sshlink_want_port(const sshlink_facts *f, bool devmode)
 {
 	if (!devmode) return SSHLINK_OFF;
 	if (f->radio && !f->link) return f->over_wifi ? SSHLINK_NET : SSHLINK_OFF;
-	return f->cable ? SSHLINK_CABLE_KEYS : SSHLINK_OFF;
+	return f->cable && !f->cable_off ? SSHLINK_CABLE_KEYS : SSHLINK_OFF;
 }
 
 bool sshlink_dev_image_name(bool dev_image, bool xfer_on, const char *wifi_addr)
@@ -204,6 +212,20 @@ int sshlink_keys(const char *keydir)
 	if (got <= 0) return 0;
 	buf[got] = '\0';
 	return sshlink_key_lines(buf);
+}
+
+bool sshlink_own_mount(const char *line)
+{
+	static const char END[] = "/zyperos-ssh/shadow", GONE[] = "//deleted";
+	char root[300], at[300];
+	size_t n;
+
+	/* id, parent, device, the folder or file mounted, where. A file since
+	 * unlinked has "//deleted" after its name. */
+	if (sscanf(line, "%*s %*s %*s %299s %299s", root, at) != 2 || strcmp(at, "/etc/shadow")) return false;
+	n = strlen(root);
+	if (n > sizeof GONE - 1 && !strcmp(root + n - (sizeof GONE - 1), GONE)) root[n -= sizeof GONE - 1] = '\0';
+	return n >= sizeof END - 1 && !strcmp(root + n - (sizeof END - 1), END);
 }
 
 #ifdef __linux__
@@ -358,6 +380,7 @@ static bool run_quiet(char *const argv[])
 		int null = open("/dev/null", O_RDWR);
 
 		if (null >= 0) { dup2(null, 0); dup2(null, 1); dup2(null, 2); }
+		spawn_unblock();
 		execv(argv[0], argv);
 		_exit(127);
 	}
@@ -407,14 +430,17 @@ static bool prepare(const char *pin, const char *keydir, char *key, size_t kn)
 		snprintf(tmppub, sizeof tmppub, "%s.pub", tmp);
 		snprintf(pub, sizeof pub, "%s.pub", key);
 		unlink(tmp);
-		if (!run_quiet(argv) || rename(tmp, key) != 0) {
+		if (!run_quiet(argv) || safe_rename(tmp, key) != 0) {
 			unlink(tmp);
 			unlink(tmppub);
 			fprintf(stderr, "ssh: no host key at %s\n", key);
 			return false;
 		}
 		/* dropbearkey writes the public half beside it, as <file>.pub */
-		if (rename(tmppub, pub) != 0) unlink(tmppub);
+		if (safe_rename(tmppub, pub) != 0) {
+			unlink(tmppub);
+			fprintf(stderr, "ssh: the public half of the host key not written\n");
+		}
 		fprintf(stderr, "ssh: made the host key %s\n", key);
 	}
 
@@ -538,7 +564,12 @@ static bool radio_named(char *ifname, size_t in)
 	return up;
 }
 
-static bool radio_up(void) { return radio_named(NULL, 0); }
+/* The guard for the cable's SSH: a radio, or a phone's network (phonelink.h),
+ * from which a packet for the cable's address is answered just the same */
+static bool radio_up(void)
+{
+	return radio_named(NULL, 0) || access("/sys/class/net/" PHONELINK_IF, F_OK) == 0;
+}
 
 bool sshlink_radio(char *ifname, size_t in, char *addr, size_t an)
 {
@@ -563,10 +594,29 @@ bool sshlink_radio(char *ifname, size_t in, char *addr, size_t an)
 	return true;
 }
 
+/* The process has SSH's shadow over /etc/shadow, as all of dropbear's
+ * namespace does */
+static bool in_ours(const char *pid)
+{
+	char path[300], line[1024];
+	bool ours = false;
+	FILE *f;
+
+	snprintf(path, sizeof path, "/proc/%s/mountinfo", pid);
+	f = fopen(path, "re");
+	if (!f) return false;
+	while (!ours && fgets(line, sizeof line, f)) ours = sshlink_own_mount(line);
+	fclose(f);
+	return ours;
+}
+
 /* Every process in dropbear's mount namespace: the master, each connection
  * (each its own session, setsid by dropbear, so not in any one group) and
  * every shell they started. The kernel here has mount namespaces and no PID
- * ones, so this walk, not an init dying, is what ends them all. */
+ * ones, so this walk, not an init dying, is what ends them all. The number
+ * alone does not name it: the kernel gives it again once the namespace is
+ * gone, and with a launcher that left for a port the next one is the port's
+ * own (tools/portroot.c), which portkeys then ended as SSH's. */
 static int kill_ns(int sig)
 {
 	DIR *d = opendir("/proc");
@@ -583,7 +633,7 @@ static int kill_ns(int sig)
 		len = readlink(path, ns, sizeof ns - 1);
 		if (len <= 0) continue;
 		ns[len] = '\0';
-		if (!strcmp(ns, g_ns)) {
+		if (!strcmp(ns, g_ns) && in_ours(e->d_name)) {
 			kill((pid_t)atoi(e->d_name), sig);
 			n++;
 		}
@@ -896,6 +946,15 @@ sshlink_mode sshlink_running(void) { return g_st == ST_ON ? g_mode : SSHLINK_OFF
 
 bool sshlink_needs_key(void) { return g_st == ST_NOKEY; }
 
+bool sshlink_clear_missing_key(void)
+{
+	if (g_st != ST_NOKEY) return false;
+	g_st = ST_OFF;
+	return true;
+}
+
+bool sshlink_failed(void) { return g_st == ST_FAILED; }
+
 bool sshlink_dev_image(void) { return g_st == ST_DEV; }
 
 void sshlink_note_web(int wrong) { g_web_bad = wrong; }
@@ -955,6 +1014,8 @@ void sshlink_stop(void) {}
 bool sshlink_on(void) { return false; }
 sshlink_mode sshlink_running(void) { return SSHLINK_OFF; }
 bool sshlink_needs_key(void) { return false; }
+bool sshlink_clear_missing_key(void) { return false; }
+bool sshlink_failed(void) { return false; }
 bool sshlink_dev_image(void) { return false; }
 void sshlink_note_web(int wrong) { (void)wrong; }
 int sshlink_sessions(void) { return 0; }

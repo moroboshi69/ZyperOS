@@ -24,6 +24,9 @@ or on Hold:
 - A game, a song handed over behind it, Press: a click pauses the game
   (PAUSE) and the handheld locks over it, the song going on; POWER held under
   the lock: the game stopped (STOP), then the power-off.
+- The in-game menu, a song behind it, Press: a click locks over the menu, and
+  a lock with no chord over MP4 opened from the menu; POWER held under either:
+  the game stopped once (STOP), never gone on, then the power-off.
 - The lock over your PICO-8 (portkeys's, which a click there starts while MP4
   plays: check-portkeys-flow), MP4 heard behind it (the equalizer's shared
   file's cut): it says how to turn off, and POWER held is POWER to portkeys;
@@ -57,6 +60,8 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+
+import scratch
 
 ROOT = Path(__file__).resolve().parents[1]
 BINARY = ROOT / 'build-native/zyperos'
@@ -172,6 +177,14 @@ class Launcher:
     def drawn(self, text):
         return text in walk.drawn_lines(self.log())
 
+    def afresh(self):
+        """What is drawn from here on is said again (deskwalk's afresh)"""
+        walk.afresh(self.sock)
+
+    def drawn_afresh(self, text):
+        """`text` drawn since the last afresh()"""
+        return text in walk.drawn_lines(walk.fresh(self.log()))
+
     def count(self, line):
         return self.log().count(line)
 
@@ -198,8 +211,7 @@ class Launcher:
         return False
 
     def key(self, k):
-        self.ask(f'press {k}')
-        self.ask(f'release {k}')
+        walk.tap(self.sock, k)
 
     def click(self):
         """POWER pressed and let go 40 ms later, timed by desk mode itself,
@@ -279,6 +291,9 @@ def now_playing_press(binary, desk, tmp):
             return
         check(music_goes_on(L, mark) and L.daemon.state == 'playing',
               'the music goes on under the lock (no PAUSE or STOP to the daemon)')
+        check(L.waited(lambda: L.drawn('0.5 s to unlock'), 'lock drawn') and not L.drawn('to turn off'),
+              'no turn-off hint before a POWER press under the lock')
+        L.click()
         check(L.waited(lambda: L.drawn('to turn off'), 'how to turn off drawn on the lock'),
               'the lock says how to turn off: "Hold POWER to turn off"')
         check(L.unlock() and music_goes_on(L, mark) and L.daemon.state == 'playing',
@@ -296,18 +311,18 @@ def home_press(binary, desk, tmp):
     try:
         if not (home(L) and lg.to_now_playing(L)):
             return
-        L.key('select')
-        if not L.waited(lambda: L.state().get('screen') == 'systems', 'SELECT: MP4 closed, the home back'):
-            return
+        # The utility list selected Albums in place. It is no longer on the Back path.
+        for there, what in (('Demo Library / First Light', 'the track list'),
+                            ('MP4 / Music / Albums', 'the album browser'),
+                            ('MP4 / Library', 'MP4 Home'), ('systems', 'the home')):
+            L.key('b')
+            if not L.waited(lambda: L.state().get('screen') == there, f'B: {what}'):
+                return
         mark, n = len(L.daemon.got), L.count(LOCKED)
         L.click()
-        # the lock says what it is over once its still is blurred, a line
-        # after "locked"
-        locked = L.waited(lambda: L.count(LOCKED) > n and 'lock: over ' in L.log()[L.log().rfind(LOCKED):],
-                          'a click of POWER: locked, over what')
-        check(locked and BY_POWER in L.log() and OFF not in L.log() and
-              'lock: over the screen as it was, blurred' in L.log(),
-              'a click of POWER locks over the home as it was, and nothing turns it off')
+        locked = L.waited(lambda: L.count(LOCKED) > n and L.drawn('0.5 s to unlock'), 'POWER opens the lock')
+        check(locked and BY_POWER in L.log() and OFF not in L.log(),
+              'a click of POWER locks on the home, and nothing turns off')
         if not locked:
             return
         check(music_goes_on(L, mark), 'the music goes on under the lock')
@@ -341,14 +356,16 @@ def to_video(L):
     """The stand-in daemon says its file has a picture (META's video=), so
     A on the first song opens the video player (VIDEO show=1)"""
     L.daemon.video = '640x360'
-    L.key('select')
-    ok = L.waited(lambda: L.drawn('MP4 / All'), 'SELECT: MP4\'s shelf drawn')
+    ok = lg.to_albums(L)
     if ok:
         L.key('a')
         ok = L.waited(lambda: L.drawn('Open Road'), 'A: the album\'s tracks drawn')
     if ok:
         L.key('a')
-        ok = L.waited(lambda: 'VIDEO\tshow=1' in L.daemon.got, 'A on it: the video player up (VIDEO show=1)')
+        # and its key Pause: the launcher has heard that it plays, so the
+        # next A pauses it
+        ok = (L.waited(lambda: 'VIDEO\tshow=1' in L.daemon.got, 'A on it: the video player up (VIDEO show=1)') and
+              L.waited(lambda: L.drawn('Pause'), 'the video playing drawn'))
     return ok
 
 
@@ -368,6 +385,9 @@ def video_press(binary, desk, tmp):
         check(music_goes_on(L, mark) and L.daemon.state == 'playing' and
               'VIDEO\tshow=0' not in L.daemon.got[mark:],
               'the video goes on under the lock (no PAUSE, STOP or VIDEO show=0 to the daemon)')
+        check(L.waited(lambda: L.drawn('Locked'), 'lock drawn') and not L.drawn('to turn off'),
+              'no turn-off hint before a POWER press under the lock')
+        L.click()
         check(L.waited(lambda: L.drawn('to turn off'), 'how to turn off drawn on the lock'),
               'the lock says how to turn off: "Hold POWER to turn off"')
         check(L.state().get('lit') is not False, 'the screen is not dark over the video playing')
@@ -386,10 +406,13 @@ def video_paused_press(binary, desk, tmp):
     try:
         if not (home(L) and to_video(L)):
             return
+        L.afresh()
         L.key('a')
         if not L.waited(lambda: L.daemon.state == 'paused', 'A: the video paused'):
             return
-        if not L.waited(lambda: L.drawn('Play'), 'the video paused drawn'):
+        # as in paused_press: Play said since the press, not the one drawn
+        # before the daemon said it plays
+        if not L.waited(lambda: L.drawn_afresh('Play'), 'the video paused drawn'):
             return
         L.click()
         off = L.waited(lambda: OFF in L.log(), 'a click of POWER: the power-off')
@@ -408,13 +431,17 @@ def game_press(binary, desk, tmp):
             return
         if not L.waited(lambda: '<connect>' in L.daemon.got, 'the song handed over: the daemon reached'):
             return
+        # The menu drawn, so it takes B: PAUSE is sent before it is up
+        if not L.waited(lambda: L.state().get('focus') == 'Continue', 'the in-game menu, on Continue'):
+            return
         L.ask('tap b 40')
         if not L.waited(lambda: d.words().count('RESUME') >= 1, 'B: the game goes on (RESUME)'):
             return
         mark, pauses, n = len(L.daemon.got), d.words().count('PAUSE'), L.count(LOCKED)
         L.click()
-        locked = L.waited(lambda: L.count(LOCKED) > n, 'a click of POWER in the game: locked')
-        check(locked and d.words().count('PAUSE') > pauses and 'STOP' not in d.words() and OFF not in L.log()
+        locked = L.waited(lambda: L.count(LOCKED) > n and d.words().count('PAUSE') > pauses,
+                          'a click of POWER in the game: paused and locked')
+        check(locked and 'STOP' not in d.words() and OFF not in L.log()
               and 'lock: locked (POWER with music playing, over a game)' in L.log(),
               'a click of POWER pauses the game (PAUSE) and locks over it; the game is not stopped')
         if not locked:
@@ -424,6 +451,39 @@ def game_press(binary, desk, tmp):
               'POWER held under the lock: the pill, the game stopped (STOP), and the power-off')
     finally:
         L.end()
+
+
+def game_menu_press(binary, desk, tmp):
+    print('Press, the in-game menu up, a song playing behind it:')
+    # Over the menu as it was, then over MP4 opened from it, drawn live and
+    # locked with no chord (desk's `lock`, src/menukeys_screen.h's mk_lock_now)
+    for name, mp4 in (('menu-press', False), ('menu-mp4', True)):
+        L = Launcher(binary, desk, tmp, name, 'press', game=True)
+        try:
+            d = L.diatom
+            if not (L.waited(L.sock.exists, 'the launcher up') and
+                    L.waited(lambda: 'PAUSE' in d.words(), 'the start back in the game, its menu up') and
+                    L.waited(lambda: '<connect>' in L.daemon.got, 'the song handed over: the daemon reached')):
+                continue
+            L.ask('wait-frames 8')
+            n, resumes = L.count(LOCKED), d.words().count('RESUME')
+            if mp4:
+                if not (walk.to_mp4(L.sock) and
+                        L.waited(lambda: L.drawn('Pause'), 'SELECT, A on the song: Now Playing over the game')):
+                    continue
+                L.ask('lock')
+            else:
+                L.click()
+            where = 'MP4 over the in-game menu' if mp4 else 'the in-game menu'
+            if not L.waited(lambda: L.count(LOCKED) > n, f'{where}: locked'):
+                continue
+            check('STOP' not in d.words() and OFF not in L.log(), f'{where}: locked, the game still paused')
+            ok = L.hold_off()
+            check(ok and d.words().count('STOP') == 1 and d.words().count('RESUME') == resumes,
+                  f'{where}: POWER held under the lock: the pill, the game stopped (STOP) and never gone on, '
+                  'and the power-off')
+        finally:
+            L.end()
 
 
 def pico8_lock(binary, desk, tmp):
@@ -470,18 +530,20 @@ def pico8_lock(binary, desk, tmp):
                     print('    ' + '\n    '.join(text().splitlines()[-15:]))
                     continue
                 if cut:
+                    check(walk.until(lambda: '0.5 s to unlock' in walk.drawn_lines(text())) and
+                          'to turn off' not in walk.drawn_lines(text()), 'POWER hint stays hidden before POWER')
+                    ask(sock, 'press power')
                     check(walk.until(lambda: 'to turn off' in walk.drawn_lines(text()) or proc.poll() is not None)
                           and 'to turn off' in walk.drawn_lines(text()),
                           'MP4 heard behind PICO-8: the lock says how to turn off')
-                    ask(sock, 'press power')
                     ended = walk.until(lambda: proc.poll() is not None)
                     t = text()
                     check(ended and proc.returncode == 12 and 0 <= t.find(PILL) < t.find('port menu: POWER'),
                           'POWER held under it: the pill, then POWER said to portkeys (its program ends, '
                           f'the handheld turns off) (exit {proc.returncode})')
                 else:
-                    walk.until(lambda: 'to unlock' in walk.drawn_lines(text()) or proc.poll() is not None)
-                    check('to unlock' in walk.drawn_lines(text()) and 'to turn off' not in walk.drawn_lines(text()),
+                    walk.until(lambda: '0.5 s to unlock' in walk.drawn_lines(text()) or proc.poll() is not None)
+                    check('0.5 s to unlock' in walk.drawn_lines(text()) and 'to turn off' not in walk.drawn_lines(text()),
                           'no MP4: the lock drawn, with no line of how to turn off')
                     ask(sock, 'tap power 40')
                     ask(sock, 'press select+start')
@@ -516,11 +578,14 @@ def paused_press(binary, desk, tmp):
     try:
         if not (home(L) and lg.to_now_playing(L)):
             return
+        L.afresh()
         L.key('a')
         if not L.waited(lambda: L.daemon.state == 'paused', 'A: the song paused'):
             return
-        # the launcher has heard it once it has drawn the paused song's key
-        if not L.waited(lambda: L.drawn('Play'), 'Now Playing drawn paused'):
+        # the launcher has heard it once it has drawn the paused song's key,
+        # Play, which it also draws as the page opens, before the daemon says
+        # that it plays: so since the press
+        if not L.waited(lambda: L.drawn_afresh('Play'), 'Now Playing drawn paused'):
             return
         L.click()
         off = L.waited(lambda: OFF in L.log(), 'a click of POWER: the power-off')
@@ -550,7 +615,7 @@ def none_hold(binary, desk, tmp):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--binary', default=str(BINARY), help='the launcher to walk (build-native/zyperos)')
-    ap.add_argument('--only', help='one walk by name (np-press, home-press, np-hold, game-press, '
+    ap.add_argument('--only', help='one walk by name (np-press, home-press, np-hold, game-press, menu-press, '
                                    'pico8-lock, none-press, paused-press, video-press, video-paused, none-hold)')
     args = ap.parse_args()
     binary = Path(args.binary)
@@ -558,9 +623,9 @@ def main():
         print(f'check-powerlock: {binary} missing (make native)')
         return 1
     desk = module('desk', ROOT / 'tools/desk')
-    tmp = Path(tempfile.mkdtemp(prefix='zyperos-powerlock-'))
+    tmp = Path(scratch.folder('zyperos-powerlock-'))
     walks = {'np-press': now_playing_press, 'home-press': home_press, 'np-hold': now_playing_hold,
-             'game-press': game_press, 'pico8-lock': pico8_lock, 'none-press': none_press, 'paused-press': paused_press,
+             'game-press': game_press, 'menu-press': game_menu_press, 'pico8-lock': pico8_lock, 'none-press': none_press, 'paused-press': paused_press,
              'video-press': video_press, 'video-paused': video_paused_press, 'none-hold': none_hold}
     try:
         for name, fn in walks.items():

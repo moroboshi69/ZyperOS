@@ -120,11 +120,13 @@ done
 fn 'bool plat_charge_over(' | grep -q 'RK_DC_ENDS_OFF && read_int(RK817_ONLINE) != 1' &&
 	ok "plat_charge_over is that charger's alone, never the RK817's" ||
 	bad "pixel2.c's plat_charge_over does not ask RK_DC_ENDS_OFF and the RK817's own input"
-awk '/case CHARGE_GO_DARK:/ { on = 1 } on { print } /case CHARGE_WAKE:/ { exit }' src/main.c > "${TMPDIR:-/tmp}/dark.$$"
-grep -q 'charge_dark_began();' "${TMPDIR:-/tmp}/dark.$$" &&
-	grep -q 'charge_dark_over(&a, long_task_busy() ||' "${TMPDIR:-/tmp}/dark.$$" &&
+# The ten minutes begin as putdown_home.c turns the screen off, and main.c
+# asks for their end in each pass of the dark
+awk '/case HOME_DARK:/ { on = 1 } on { print } on && /default:/ { exit }' src/main.c > "${TMPDIR:-/tmp}/dark.$$"
+awk '/case PUTDOWN_DARK:/ { on = 1 } on { print } on && /return HOME_GO_DARK;/ { exit }' src/putdown_home.c | grep -q 'charge_dark_began();' &&
+	grep -q 'on_charger() && charge_dark_over(&a, long_task_busy() ||' "${TMPDIR:-/tmp}/dark.$$" &&
 	ok "the home dark on the cable asks it, and not under a job" ||
-	bad "main.c's dark home does not ask charge_dark_over"
+	bad "the dark home does not ask charge_dark_over: main.c's HOME_DARK, or putdown_home.c's charge_dark_began"
 rm -f "${TMPDIR:-/tmp}/dark.$$"
 
 # 5. No Charge Limit: both the R36S's DC port and the BatleXP G350's single
@@ -176,9 +178,12 @@ mfn() { awk -v f="$1" 'index($0, f) == 1 && !/;[[:space:]]*$/ { on = 1 } on { pr
 mfn 'bool charge_limit_offered(void)' | grep -q 'return !plat_profile()->no_charge_limit && plat_charge_limit_supported();' &&
 	ok "charge_limit_offered takes the profile's fact and the driver's file" ||
 	bad "main.c's charge_limit_offered does not read no_charge_limit and plat_charge_limit_supported"
-mfn 'static int charge_limit_load(void)' | grep -q 'if (!charge_limit_offered()) return 0;' &&
-	ok "a limit saved where none is offered loads as Off" ||
-	bad "charge_limit_load does not return 0 where no limit is offered"
+mfn 'static int charge_limit_load(void)' | grep -q 'if (plat_profile()->no_charge_limit) return 0;' &&
+	ok "a saved limit loads as Off on a board with an uncontrolled charger" ||
+	bad "charge_limit_load does not exclude a board with an uncontrolled charger"
+mfn 'int charge_limit_now(void)' | grep -q 'if (!charge_limit_offered()) return 0;' &&
+	ok "no effective limit without the driver, even with a saved preference" ||
+	bad "charge_limit_now does not return 0 when the driver is unavailable"
 mfn 'void charge_limit_apply(void)' | grep -q 'if (charge_limit_offered()) plat_charge_limit_set' &&
 	ok "charge_limit_apply sets the driver's limit only where it is offered" ||
 	bad "charge_limit_apply does not go through charge_limit_offered"

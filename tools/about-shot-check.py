@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""About keeps page information inside its panel, in both themes, on all six pages.
+"""About's six pages are tabs of one panel that holds still, in both themes.
 
 No page moves by itself: the name's, the thanks and the first two, taller
 than the panel (seven rows on the first, Panel on the second), hold still
 until Up and Down walk them.
 
-The page count belongs to the heading. The last two pages read back
+The panel's heading is the tab row (DESIGN.md 11.3), the page on in accent-ink's
+bar, and the panel is as tall on every page, so it holds still as they turn. The last two pages read back
 (zbarimg, where it is installed) as one QR code each, the Discord's on the
 fifth and the tip page's on the sixth, on every handheld's screen. The shelf below the panels must
 contain no undimmed page text. Panel shadows may differ there between the
@@ -36,6 +37,16 @@ for sub in ("root", "Roms/Game Boy", "userdata", "shared"):
 shutil.copy(os.path.join(ROOT, "config", "systems.cfg"), os.path.join(t.D, "root"))
 shutil.copy(os.path.join(ROOT, "design", "brand", "zyper-photo.png"), os.path.join(t.D, "root"))
 open(os.path.join(t.D, "Roms/Game Boy/Tetris.gb"), "w").close()
+
+
+def frame(img):
+    """The panel's top and foot, down a column between its edge and its words"""
+    bpp, rows = img
+    col = [bytes(r[80 * bpp:81 * bpp]) for r in rows]
+    inside = col[len(col) // 2]
+    return col.index(inside), len(col) - col[::-1].index(inside)
+
+
 for theme in ("light", "dark"):
     # The six pages: the system, its details, the name, the thanks, the
     # thank-you with the Discord's code and the tip's
@@ -45,12 +56,13 @@ for theme in ("light", "dark"):
         continue
     for p, img in enumerate(pages):
         t.ck(t.zc.count(img, t.TEXT_DIM[theme], (0, 720, 1024, 768)) == 0,
-             "%s page %d: no page counter floats over the shelf" % (theme, p + 1))
-        if p > 1:
-            continue
-        band = (750, 180, 948, 250) if p == 0 else (750, 80, 948, 170)
-        t.ck(t.zc.count(img, t.TEXT_DIM[theme], band) > 25,
-             "%s page %d: the count appears inside the heading" % (theme, p + 1))
+             "%s page %d: no page text floats over the shelf" % (theme, p + 1))
+        # the names beside the page on, and the panel's sides where the first page has them
+        t.ck(t.zc.count(img, t.TEXT_DIM[theme], (160, 120, 400, 190)) > 25 and
+             t.zc.count(img, t.TEXT_DIM[theme], (640, 120, 860, 190)) > 25,
+             "%s page %d: the tabs either side of it are named in the heading" % (theme, p + 1))
+        t.ck(frame(img) == frame(pages[0]),
+             "%s page %d: the panel is where the first page has it" % (theme, p + 1))
     # The name's page holds still: the same pixels whatever the clock says, at
     # the top where it opens and scrolled halfway where Up and Down leave it
     story = ("--theme", theme, "--about", "2", "--status", "10:08 wifi=off batt=100 chg")
@@ -77,6 +89,7 @@ for theme in ("light", "dark"):
     t.ck(thalf[0] == thalf[1] == thalf[2], "%s thanks: scrolled halfway it stays where it is" % theme)
     t.ck(thalf[0] != ttop[0] and tend != thalf[0] and tend != ttop[0],
          "%s thanks: the top, the middle and the end are three pictures" % theme)
+    print("%s: the pages, the story and the thanks looked at" % theme, flush=True)
 # The first two pages hold still too, taller than the panel, and Up and Down
 # walk them as they walk the name's and the thanks: the details with a
 # seventh row, Panel, where the start marked the panel the kernel found (the
@@ -140,7 +153,7 @@ del os.environ["ZYPEROS_FLAG_DIR"]
 WANT = {4: ["https://discord.gg/Ust8sE22Tm"], 5: ["https://zyperos.com/tip/"]}
 zbar = shutil.which("zbarimg")
 if not zbar:
-    print("note: no zbarimg here, the last pages' codes are not read back")
+    print("skipped: the last pages' codes read back, no zbarimg here")
 sys.path.insert(0, os.path.join(ROOT, "tools"))
 from handhelds import ids  # noqa: E402
 for device in ids():   # every handheld in config/handhelds
@@ -153,6 +166,7 @@ for device in ids():   # every handheld in config/handhelds
             got = subprocess.run([zbar, "-q", "--raw", os.path.join(t.D, name + ".png")],
                                  stdout=subprocess.PIPE, text=True).stdout.split()
             t.ck(got == want, "%s: the page's codes read %s, not %s alone" % (name, got, want[0]))
+    print("%s: the last two pages looked at" % device, flush=True)
 # My voice on those pages has no colon, in any language
 inside = False
 for line in open(os.path.join(ROOT, "res", "strings", "about.txt"), encoding="utf-8"):
@@ -164,6 +178,6 @@ for line in open(os.path.join(ROOT, "res", "strings", "about.txt"), encoding="ut
         t.ck(":" not in text and "\uff1a" not in text and "\\u00a0:" not in text,
              "%s in %s has a colon" % (key, lang.strip()))
 if not t.fails:
-    print("ok: About page information stays inside its panel in both themes, no page moves by itself, "
+    print("ok: About's pages are the tabs of one panel that holds still in both themes, no page moves by itself, "
           "the last two pages' codes read back, one each")
 sys.exit(1 if t.fails else 0)

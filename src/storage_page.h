@@ -13,6 +13,7 @@
 #include <stdbool.h>
 
 #include "ds/tabs.h"
+#include "storage.h"
 
 #define SP_PARTS   8
 #define SP_VALUE   32
@@ -36,6 +37,7 @@ typedef struct {
 	bool ink;                   /* the value in **accent-ink**: a switch that is Off */
 	bool rule_after;            /* the recommendations end under it */
 	int kind, index;            /* the caller's: what A does here */
+	st_key key;                 /* and which row it is, in a list made again */
 } sp_row;
 
 /* A part of the bar, and its legend's dot */
@@ -54,7 +56,8 @@ typedef struct {
 	char used[SP_VALUE];
 	char right[48];                 /* "7.4 GB free", "116 games" */
 	SDL_Texture *head_tex;          /* a design's still, left of the numbers */
-	const char *sort_label;         /* the list's order, beside X under it */
+	const char *sort_label;         /* the list's order, beside Y under it */
+	const char *more_label;         /* X's word at that line's left, on a row with details; NULL for none */
 	sp_part part[SP_PARTS];
 	int nparts;
 	unsigned long long whole;       /* the bar's whole: the card, or the system */

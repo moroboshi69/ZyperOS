@@ -46,6 +46,14 @@
 };
 
 /*
+ * A battery level that the battery's voltage rules out is set right, as on
+ * the genuine boards (rk3326-gameconsole-r36s-zyperos.dts).
+ */
+&rk817_charger {
+	zyperos,level-ruled-out;
+};
+
+/*
  * No eMMC: disabled in all six stock trees. The V12 clones boot from the SD
  * card, as the genuine R36S does. The K36's and the R36 Ultra's stock trees
  * turn theirs on, and both start ZyperOS from the card with it off (a K36
@@ -238,10 +246,10 @@
  * battery nodes the others copied) and the EE clone's red charging LED.
  * Named as the genuine R36S's light, red:status, so plastron's gauge drives
  * it the same way (board/r36s's etc/default/gauge, ONE_LIGHT): lit is red.
- * The EE clone's blue power LED, gpio0 PA0, is not driven here, though some
- * V12 clones' stock trees name it too (charge_blue_gpio): not seen on a unit.
- * The R36 Ultra's stock trees name it, and its overlays add it
- * (blue:status, r36s-panel.py's BLUE_LIGHT).
+ * The blue LED on gpio0 PA0 is not driven here: the boards whose stock trees
+ * name it there (charge_blue_gpio) have it in their overlays, blue:status,
+ * with the light's colours and that it goes dark (r36s-panel.py's
+ * CLONE_LIGHTS).
  */
 &leds {
 	/delete-node/ led-0;

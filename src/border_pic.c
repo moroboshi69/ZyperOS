@@ -2,12 +2,9 @@
 /* The Border's pictures. See src/border_pic.h. */
 #include "border_pic.h"
 
-#include <SDL_image.h>
-#include <dirent.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <strings.h>
 
 #include "db.h"
 #include "i18n.h"
@@ -15,42 +12,9 @@
 #include "handframe.h"
 #include "platform.h"
 
-/* The first PNG by name in `dir`, or false */
-static bool first_png(const char *dir, char *out, size_t n)
-{
-	DIR *d = opendir(dir);
-	struct dirent *e;
-	char best[256] = "";
-
-	if (!d) return false;
-	while ((e = readdir(d))) {
-		size_t l = strlen(e->d_name);
-
-		if (e->d_name[0] == '.' || l < 5 || strcasecmp(e->d_name + l - 4, ".png")) continue;
-		if (!best[0] || strcmp(e->d_name, best) < 0) snprintf(best, sizeof best, "%s", e->d_name);
-	}
-	closedir(d);
-	if (!best[0]) return false;
-	snprintf(out, n, "%s/%s", dir, best);
-	return true;
-}
-
 bool border_own_path(const system_cfg *s, char *out, size_t n)
 {
-	char dir[CFG_STR * 2];
-	const char *nt = border_nextui_tag(s->tag);
-
-	out[0] = '\0';
-	snprintf(dir, sizeof dir, "%s/Borders/%s", P_CARD, s->folder);
-	if (first_png(dir, out, n)) return true;
-	snprintf(dir, sizeof dir, "%s/Overlays/%s", P_CARD, s->tag);
-	if (first_png(dir, out, n)) return true;
-	if (nt) {
-		snprintf(dir, sizeof dir, "%s/Overlays/%s", P_CARD, nt);
-		if (first_png(dir, out, n)) return true;
-	}
-	out[0] = '\0';
-	return false;
+	return border_own_find(P_CARD, s->folder, s->tag, out, n);
 }
 
 bool border_blur_here(void)
@@ -125,76 +89,51 @@ bool border_choose(app *a, int sys, int d, bool room)
 	return true;
 }
 
-SDL_Surface *border_own_surface(const char *png, int w, int h)
+void border_own_made_path(const system_cfg *s, char *out, size_t n)
 {
-	SDL_Surface *raw = png ? IMG_Load(png) : NULL, *src, *dst;
-	int cx, cy, cw, ch, x, y;
+	snprintf(out, n, "%s/borders/%s.dtov", P_USERDATA, s->tag);
+}
 
-	if (!raw || w <= 0 || h <= 0) { if (raw) SDL_FreeSurface(raw); return NULL; }
-	src = SDL_ConvertSurfaceFormat(raw, SDL_PIXELFORMAT_ARGB8888, 0);
-	SDL_FreeSurface(raw);
-	if (!src) return NULL;
-	dst = SDL_CreateRGBSurfaceWithFormat(0, w, h, 32, SDL_PIXELFORMAT_ARGB8888);
-	if (!dst) { SDL_FreeSurface(src); return NULL; }
-	/* The picture's middle in the surface's shape, never stretched out of
-	 * its own: a 16:9 overlay made for another handheld loses its sides */
-	if ((long)src->w * h > (long)src->h * w) {
-		ch = src->h;
-		cw = (int)((long)src->h * w / h);
-	} else {
-		cw = src->w;
-		ch = (int)((long)src->w * h / w);
-	}
-	cx = (src->w - cw) / 2;
-	cy = (src->h - ch) / 2;
-	/* Bilinear, each channel, alpha made opaque over black (a transparent
-	 * window in an overlay is where the game goes, under it here) */
-	for (y = 0; y < h; y++) {
-		Uint32 *drow = (Uint32 *)((Uint8 *)dst->pixels + (size_t)y * dst->pitch);
-		const float fy = cy + ((float)y + 0.5f) * ch / h - 0.5f;
-		const int y0 = fy < 0 ? 0 : (int)fy, y1 = y0 + 1 < src->h ? y0 + 1 : src->h - 1;
-		const float ty = fy < 0 ? 0 : fy - y0;
-		const Uint32 *r0 = (const Uint32 *)((const Uint8 *)src->pixels + (size_t)y0 * src->pitch);
-		const Uint32 *r1 = (const Uint32 *)((const Uint8 *)src->pixels + (size_t)y1 * src->pitch);
+bool border_own_made_for(const system_cfg *s, const char *png, const char *ram, char *made, size_t n)
+{
+	char key[CFG_STR * 4];
+	SDL_Surface *pic;
+	int w, h;
+	bool ok;
 
-		for (x = 0; x < w; x++) {
-			const float fx = cx + ((float)x + 0.5f) * cw / w - 0.5f;
-			const int x0 = fx < 0 ? 0 : (int)fx, x1 = x0 + 1 < src->w ? x0 + 1 : src->w - 1;
-			const float tx = fx < 0 ? 0 : fx - x0;
-			const Uint32 p[4] = { r0[x0], r0[x1], r1[x0], r1[x1] };
-			float c[3] = { 0, 0, 0 };
-			int k, sh;
-
-			for (k = 0, sh = 16; k < 3; k++, sh -= 8) {
-				/* each texel times its own alpha: straight alpha over black */
-				float v[4];
-				int q;
-
-				for (q = 0; q < 4; q++)
-					v[q] = (float)((p[q] >> sh) & 255) * (float)(p[q] >> 24) / 255.0f;
-				c[k] = (v[0] + (v[1] - v[0]) * tx) * (1 - ty) + (v[2] + (v[3] - v[2]) * tx) * ty;
-			}
-			drow[x] = 0xff000000u | ((Uint32)(c[0] + .5f) << 16) | ((Uint32)(c[1] + .5f) << 8) |
-			          (Uint32)(c[2] + .5f);
-		}
-	}
-	SDL_FreeSurface(src);
-	return dst;
+	dmode_surface(&w, &h);
+	border_own_made_path(s, made, n);
+	border_own_key(png, w, h, key, sizeof key);
+	if (border_own_made_is(made, key)) return true;
+	if (!(pic = border_own_surface(png, w, h))) return false;
+	ok = border_own_made_put(pic, made, key);
+	/* A card with no room, or one that takes no write: the picture from
+	 * memory's own file for this start, as before there was a made one */
+	if (!ok && ram && border_write_dtov(pic, ram)) ok = snprintf(made, n, "%s", ram) < (int)n;
+	SDL_FreeSurface(pic);
+	return ok;
 }
 
 SDL_Surface *border_own_cached(const system_cfg *s, char *path, size_t n)
 {
-	static SDL_Surface *kept;
-	static char of[CFG_STR * 3];
+	static char put_for[CFG_STR * 4];
+	char file[CFG_STR * 3], made[CFG_STR * 3];
+	SDL_Surface *pic;
 	int w, h;
 
-	if (!border_own_path(s, path, n)) return NULL;
-	if (kept && !strcmp(of, path)) return kept;
-	if (kept) SDL_FreeSurface(kept);
+	if (!border_own_path(s, file, sizeof file)) { if (n) path[0] = 0; return NULL; }
 	dmode_surface(&w, &h);
-	kept = border_own_surface(path, w, h);
-	snprintf(of, sizeof of, "%s", kept ? path : "");
-	return kept;
+	pic = border_own_kept(file, w, h, path, n);
+	/* The list drew it: the picture a game's start sends is this one, kept
+	 * as a file, so the start decodes nothing */
+	if (pic && strcmp(put_for, path)) {
+		border_own_made_path(s, made, sizeof made);
+		/* Asked once for each picture, also where the card did not take
+		 * it: a list draws this every frame (border_send then makes it) */
+		if (!border_own_made_is(made, path)) border_own_made_put(pic, made, path);
+		snprintf(put_for, sizeof put_for, "%s", path);
+	}
+	return pic;
 }
 
 const char *border_color_label(const char *word)
@@ -292,23 +231,6 @@ SDL_Surface *border_frame_cached(const app *a, int sys, border_kind kind, int co
 	return kept;
 }
 
-/* A surface as DTOV: "DTOV", width, height (16-bit LE), then BGRA rows */
-bool border_write_dtov(SDL_Surface *s, const char *path)
-{
-	FILE *f = fopen(path, "wb");
-	unsigned char hdr[8] = { 'D', 'T', 'O', 'V', (unsigned char)s->w, (unsigned char)(s->w >> 8),
-	                         (unsigned char)s->h, (unsigned char)(s->h >> 8) };
-	bool ok;
-	int y;
-
-	if (!f) return false;
-	ok = fwrite(hdr, 1, sizeof hdr, f) == sizeof hdr;
-	/* ARGB8888 in memory on a little-endian CPU is B, G, R, A: DTOV's */
-	for (y = 0; ok && y < s->h; y++)
-		ok = fwrite((const Uint8 *)s->pixels + (size_t)y * s->pitch, 4, (size_t)s->w, f) == (size_t)s->w;
-	return fclose(f) == 0 && ok;
-}
-
 void border_send(app *a, int sys)
 {
 	const system_cfg *s = &a->sys.systems[sys];
@@ -335,19 +257,13 @@ void border_send(app *a, int sys)
 		fprintf(stderr, "border: %s: no frame drawn\n", s->name);
 	}
 	if (k == BORDER_OWN) {
-		char png[CFG_STR * 3];
-		int w, h;
-		SDL_Surface *pic;
+		char png[CFG_STR * 3], made[CFG_STR * 3];
 
-		dmode_surface(&w, &h);
-		if (border_own_path(s, png, sizeof png) && (pic = border_own_surface(png, w, h))) {
-			bool ok = border_write_dtov(pic, BORDER_FILE);
-
-			SDL_FreeSurface(pic);
-			if (ok) {
-				plat_resident_line("SETBORDER\tpath=%s", BORDER_FILE);
-				return;
-			}
+		/* The picture at the surface's size, made when it was chosen: no
+		 * PNG is decoded at a game's start while its file is the same */
+		if (border_own_path(s, png, sizeof png) && border_own_made_for(s, png, BORDER_FILE, made, sizeof made)) {
+			plat_resident_line("SETBORDER\tpath=%s", made);
+			return;
 		}
 		fprintf(stderr, "border: %s: cannot use %s\n", s->name, png[0] ? png : "(no picture)");
 	}

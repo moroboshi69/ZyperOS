@@ -4,18 +4,31 @@
 # level, and at the power-off. A level that falls between a power-off and the
 # next start is then told apart: the gauge's number moving with the voltage at
 # rest the same (the number was wrong), or the voltage falling too (charge
-# really gone while off).
+# really gone while off). And a line as each game starts and as it ends, so
+# the level a game took off is beside the time it ran: a gauge that counts
+# too little under a game's load shows there, before the next start's step.
 #
 #   battlog start   from the inittab, after crashlog: a line at about 1, 10,
 #                   60 and 300 s of uptime, then one at each jump of the
 #                   level (JUMP points or more since the last line) and at
-#                   each change of the charger's status, in the background
+#                   each change of the charger's status, and with the cable
+#                   in one each CHARGE_EVERY s where the board asks for it,
+#                   in the background; and the games' watch, in the
+#                   background too
+#   battlog games   that watch: the launcher's record of the game being
+#                   played, looked at every GAME_EVERY s, a line when one
+#                   starts (its system's tag) and when it ends (the time it
+#                   ran too), never the game's name
 #   battlog off     from zyperos.init's stop, the first thing a shutdown does,
 #                   while the card is still there: the power-off's line
 #
 # A board with no /etc/default/battlog has none of it. That file names the
 # log, the battery's and the cable's files, and the power chip's register
-# file with the registers to read at each kind of line.
+# file with the registers to read at each kind of line. EXTRA is the board's
+# own words for every line but the power-off's: "name=FILE", or
+# "name=zone:TYPE" for a thermal zone's temperature and "name=cooler:TYPE"
+# for a cooling device's step, found by type, as their numbers are the
+# kernel's order. Each as the kernel's file gives it, no unit changed.
 #
 # The register file (the AXP2202's /sys/class/axp/axp_reg, its driver's
 # axp_reg_store) takes a number in hex: under 0x100 it is the register to
@@ -36,7 +49,7 @@
 set -u
 BATTLOG_CONF=${BATTLOG_CONF:-/etc/default/battlog}
 [ -r "$BATTLOG_CONF" ] || exit 0
-LOG= CARD= CAPACITY= VOLTAGE= STATUS= CABLE= PMIC_REG= REGS_START= REGS_OFF=
+LOG= CARD= CAPACITY= VOLTAGE= STATUS= CABLE= PMIC_REG= REGS_START= REGS_OFF= EXTRA= CHARGE_EVERY=0
 . "$BATTLOG_CONF"
 [ -n "$LOG" ] || exit 0
 PLAYING=${PLAYING:-/mnt/SDCARD/ZyperOS/.playing}
@@ -49,6 +62,8 @@ JUMP=${JUMP:-3}
 EVERY=${EVERY:-60}
 KEEP_LINES=${KEEP_LINES:-600}
 STARTS=${STARTS:-1 10 60 300}
+GAME_EVERY=${GAME_EVERY:-5}
+THERMAL=${THERMAL:-/sys/class/thermal}
 
 # A register the chip's file may be given: two hex digits, nothing else
 reg_ok() {
@@ -90,6 +105,32 @@ one() {
 	echo "${v:--}"
 }
 
+# The folder of the thermal zone or the cooling device ($1) of a type, empty
+# where there is none
+thermal_dir() {
+	local d t
+	for d in "$THERMAL/$1"*; do
+		t=
+		[ -r "$d/type" ] && read -r t < "$d/type" 2> /dev/null
+		[ "$t" = "$2" ] && { echo "$d"; return; }
+	done
+}
+
+# The board's own words (EXTRA, above): "fan=11 cpu=41300 ...", "-" for one
+# that could not be read
+words() {
+	local out= w f
+	for w in $1; do
+		f=${w#*=}
+		case $f in
+		zone:*) f=$(thermal_dir thermal_zone "${f#zone:}")/temp ;;
+		cooler:*) f=$(thermal_dir cooling_device "${f#cooler:}")/cur_state ;;
+		esac
+		out="$out ${w%%=*}=$(one "$f")"
+	done
+	echo "${out# }"
+}
+
 uptime_s() {
 	local u=0
 	read -r u _ < "$UPTIME" 2> /dev/null
@@ -119,8 +160,9 @@ card_ok() {
 # written to the card. `nowait`, the power-off's: the lock asked for once,
 # and held by the watch at that moment, the line goes without registers
 line() {
-	local what=$1 list=$2 extra=${3:-} mode=${4:-} version r
+	local what=$1 list=$2 extra=${3:-} mode=${4:-} version r more=
 	card_ok || return 0
+	[ -n "$EXTRA" ] && [ "$mode" != nowait ] && more=$(words "$EXTRA")
 	version=$(sed -n 's/^version //p' "$SYSTEM" 2> /dev/null)
 	r=$({
 		if [ "$mode" = nowait ]; then
@@ -133,7 +175,7 @@ line() {
 	[ -d "${LOG%/*}" ] || mkdir -p "${LOG%/*}" 2> /dev/null || return 0
 	echo "$(date '+%Y-%m-%d %H:%M:%S') up $(uptime_s) $what capacity=$(one "$CAPACITY")" \
 		"voltage=$(one "$VOLTAGE") status=$(one "$STATUS") cable=$(one "$CABLE")" \
-		"${extra:+$extra }version=${version:--} $r" >> "$LOG"
+		"${more:+$more }${extra:+$extra }version=${version:--}${r:+ $r}" >> "$LOG"
 }
 
 # The log kept to its last lines, once a start, before its first line: the
@@ -147,9 +189,54 @@ trim() {
 	fi
 }
 
+# The game being played, as the launcher records it (src/place.c's .playing:
+# its system's tag, then its file, written as the game starts and taken away
+# on the way back to the shelf), into NOW: "TAG<tab>FILE", "off" for a record
+# whose third line says a power-off was asked over it, empty for none. Read
+# with the shell's own read, no process for it
+playing_read() {
+	local tag= file= third=
+	NOW=
+	[ -r "$PLAYING" ] || return 0
+	{ read -r tag; read -r file; read -r third; } < "$PLAYING" 2> /dev/null
+	if [ "$third" = off ]; then
+		NOW=off
+	elif [ -n "$tag" ]; then
+		NOW="$tag	$file"
+	fi
+}
+
+# A record's system tag for the line: letters, digits and _.+- only
+tag_of() {
+	printf '%s' "${1%%	*}" | tr -c 'A-Za-z0-9_.+-' '_'
+}
+
+# The games' watch: a line as a game starts, and as it ends with the time it
+# ran. A record with its "off" line is no change: at a start it is the one
+# the power-off left (the launcher writes it again if it goes back into the
+# game), and over a running game it is the power-off itself, whose own line
+# says game=yes
+games() {
+	local was= at=0 now
+	while :; do
+		playing_read
+		case $NOW in
+		off | "$was") ;;
+		*)
+			now=$(uptime_s)
+			[ -n "$was" ] && line game-end "$REGS_OFF" "system=$(tag_of "$was") for=$((now - at))s"
+			[ -n "$NOW" ] && line game "$REGS_OFF" "system=$(tag_of "$NOW")"
+			at=$now
+			was=$NOW
+			;;
+		esac
+		sleep "$GAME_EVERY"
+	done
+}
+
 # The start's lines, then the watch: in the background, so the start goes on
 watch() {
-	local at now last status s c
+	local at now last status s c charged=0
 	trim
 	for at in $STARTS; do
 		now=$(uptime_s)
@@ -171,15 +258,27 @@ watch() {
 			status=$s
 			last=$c
 		fi
+		# A charge seen from its start to its end, and what follows it
+		if [ "$CHARGE_EVERY" -gt 0 ] && [ "$(one "$CABLE")" = 1 ]; then
+			now=$(uptime_s)
+			if [ $((now - charged)) -ge "$CHARGE_EVERY" ]; then
+				line charge "$REGS_START"
+				charged=$now
+			fi
+		fi
 	done
 }
 
 case ${1:-} in
 start)
 	sh "$0" watch < /dev/null > /dev/null 2>&1 &
+	sh "$0" games < /dev/null > /dev/null 2>&1 &
 	;;
 watch)
 	watch
+	;;
+games)
+	games
 	;;
 off)
 	line off "$REGS_OFF" "game=$(from_game)" nowait

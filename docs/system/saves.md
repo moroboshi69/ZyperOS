@@ -69,6 +69,8 @@ A save state is one file: a header, the core's own bytes, and two small parts at
 
 A picture with the same name and `.bmp` at its end is beside each one: the frame the state holds, which the menu shows.
 
+With Rewind Saves on, a file with the same name and `.rew` at its end is beside it too: the last 10 seconds before the state, so the game can be rewound as soon as it goes on. It holds the state's size and checksum, and Diatom leaves it alone beside any other state. The state itself does not change, and works without it.
+
 ### The slots
 
 | Slot | What it is |
@@ -97,11 +99,18 @@ A game goes back to its resume point unless something says that the point is sta
 
 ### Systems with no save states
 
-Three systems have none: ScummVM, J2ME and TIC-80. A port and a standalone emulator have none either, since they do not run in Diatom.
+Two systems have none: ScummVM and TIC-80. J2ME has them on a handheld whose image carries CRIU, and all of them do. On the A133's Linux 4.9, which has no time namespaces, the game starts with a small library that keeps its clocks over a restart (`package/zyperos-oneclock`). A standalone emulator has none, since it does not run in Diatom. A port runs outside Diatom too, and has them where the image carries CRIU and an SDL2 that lets go of the display (`package/sdl2-states`: the RK3326 handhelds), and the port is on `sd/zyperos/portstates.txt`.
 
 ## Going back into a game after a power off
 
-The launcher keeps a small file, `.playing`, with the system and the game that is running. A power off that was asked for adds one more line to it. At the next start, that line and a resume point that can be read send the player back into the game, with the in-game menu up.
+The launcher keeps a small file, `.playing`, with the system and the game that is running. A power off that was asked for adds lines to it. At the next start, they and a resume point that can be read send the player back into the game, with the in-game menu up.
+
+- **`off` and `asked`** go in when POWER is pressed, before the game writes its state.
+- **`off` again** goes in when all is written and the handheld may turn off.
+
+A player who holds POWER can turn the handheld off between the two. Then the next start looks at the state's time. A state from the minute after the press means that the game got to its end, and the next start goes back into it. One from any other time means that the game stood still, and the next start is the home.
+
+A state gets its name only when all of it is on the card. Until then it is a file with `.tmp` at the end. A state ends with a sum of its own bytes, so the launcher can tell a whole one from a part. It gives a whole one its name at the next start, or when the game is opened (`src/statetake.c`). A part stays as it is, and the next state that Diatom writes takes its place.
 
 A crash or a power cut leaves no such line. The next start is the home, and the game starts from its battery save and its last resume point as on any other day.
 

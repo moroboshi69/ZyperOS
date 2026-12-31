@@ -18,6 +18,12 @@ setexpr.l pllcpux *0x03001000
 setenv devtype mmc
 setenv devnum 0
 setenv distro_bootpart 1
+# When neither slot starts (board/zyperos/start-refused.cmd): off, by the
+# AXP717's power-off, bit 0 of its register 0x27, as SPL and TF-A do it.
+# U-Boot's poweroff sets the AXP152's bit, in another register, and this chip
+# stays on. The register's other bits are settings, so they are read first
+# and written as they were.
+setenv zy_off 'i2c dev 0 && i2c read 34 27 1 ${zy_state} && setexpr.b zy_pm *${zy_state} "|" 1 && i2c mw 34 27 ${zy_pm}'
 # A handheld the card names: zy_handheld=ID in brick-boot.txt on the boot
 # partition, the line ZyperOS Installer writes for a handheld this image
 # carries beside the Brick (config/handhelds: "ID brick"), the Brick's chip on
@@ -26,9 +32,15 @@ setenv distro_bootpart 1
 # that one line is taken from the file, and the variable is emptied first,
 # so only the card names a handheld. Loaded where the kernel goes later, as
 # nothing is there yet.
+# -r: with the line ends of Windows too, whose mark would else stay at the end
+# of each word; the line's end written behind the file first is for a last line
+# without one (board/r36s/boot-prelude.cmd says why)
 setenv zy_handheld
 if load ${devtype} ${devnum}:${distro_bootpart} ${kernel_addr_r} /brick-boot.txt; then
-	env import -t ${kernel_addr_r} ${filesize} zy_handheld
+	setexpr zy_end ${kernel_addr_r} + ${filesize}
+	mw.b ${zy_end} 0a
+	setexpr zy_end ${filesize} + 1
+	env import -t -r ${kernel_addr_r} ${zy_end} zy_handheld
 fi
 # A start a charger alone made, the cable plugged into a Brick or a Smart
 # Pro that was off: ZyperOS's charging screen (zycharge=1 on the kernel's

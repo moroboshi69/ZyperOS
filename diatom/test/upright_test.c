@@ -48,6 +48,14 @@
  *                     on its board V20's 1024x768 panel, landscape as it
  *                     scans, whose 61.0 mm of glass makes its canvas
  *                     1192 x 896: the launcher's scale 768 / 896.
+ *   -DUPRIGHT_R36HPROMAX the R36H Pro Max's: the R36S's port (the R36S's
+ *                     image runs it) on its 1024x768 panel, landscape as it
+ *                     scans, whose 64.0 mm of glass makes its canvas
+ *                     1256 x 944: the launcher's scale 768 / 944.
+ *   -DUPRIGHT_R36ULTRAX the R36 Ultra X's: the R36S's port (the R36S's
+ *                     image runs it) on its 1024x768 panel, landscape as it
+ *                     scans, whose 68.6 mm of glass makes its canvas
+ *                     1344 x 1008: the launcher's scale 768 / 1008.
  *   -DUPRIGHT_RG35XXSP the Anbernic RG35XX SP's: the Pixel 2's port
  *                     (port/rg35xxsp.c is port/pixel2.c with its keys) on its
  *                     640x480 panel, landscape as it scans.
@@ -65,7 +73,7 @@
  * With PRESENT_TOP_DOWN where the port defines it. On each target: a frame
  * at Nearest to the pixel, at every other filter its bright corner where it
  * belongs, under 100% too, a DS frame's two screens, a GPU core's frame both
- * ways up, the Border, a notice, the level bar, On-Screen Stats, the
+ * ways up and at a new size in the middle of its game, the Border, a notice, the level bar, On-Screen Stats, the
  * low-battery disc, and a capture of a pixel frame and of a GPU frame. */
 #include <SDL.h>
 
@@ -86,6 +94,8 @@
 #include "diatom_port.h"
 #include "hud.h"
 #include "osdbar.h"
+#include "themefile.h"
+#include "toastplace.h"
 
 /* The Smart Pro runs the Brick's port (port/brick.c): its hooks, its
  * panel, and the Brick Pro the Brick's; the R36S the Pixel 2's (port/r36s.c
@@ -95,13 +105,13 @@
 #define UPRIGHT_BRICK
 #endif
 #if defined(UPRIGHT_R36S) || defined(UPRIGHT_G350) || defined(UPRIGHT_RG35XXSP) || defined(UPRIGHT_R36SPLUS) || \
-	defined(UPRIGHT_R36MAX) || defined(UPRIGHT_R36H) || \
+	defined(UPRIGHT_R36MAX) || defined(UPRIGHT_R36H) || defined(UPRIGHT_R36HPROMAX) || defined(UPRIGHT_R36ULTRAX) || \
 	defined(UPRIGHT_RGB20S) || defined(UPRIGHT_SMARTPROS) || defined(UPRIGHT_R46H)
 #define UPRIGHT_PIXEL2
 #endif
 
 #if defined(UPRIGHT_BRICK) == defined(UPRIGHT_PIXEL2)
-#error "build it as one port: -DUPRIGHT_BRICK, -DUPRIGHT_SMARTPRO, -DUPRIGHT_PIXEL2, -DUPRIGHT_R36S, -DUPRIGHT_G350, -DUPRIGHT_RG35XXSP, -DUPRIGHT_R36SPLUS, -DUPRIGHT_R36MAX, -DUPRIGHT_R36H, -DUPRIGHT_RGB20S, -DUPRIGHT_R46H, -DUPRIGHT_BRICKPRO or -DUPRIGHT_SMARTPROS"
+#error "build it as one port: -DUPRIGHT_BRICK, -DUPRIGHT_SMARTPRO, -DUPRIGHT_PIXEL2, -DUPRIGHT_R36S, -DUPRIGHT_G350, -DUPRIGHT_RG35XXSP, -DUPRIGHT_R36SPLUS, -DUPRIGHT_R36MAX, -DUPRIGHT_R36H, -DUPRIGHT_R36HPROMAX, -DUPRIGHT_R36ULTRAX, -DUPRIGHT_RGB20S, -DUPRIGHT_R46H, -DUPRIGHT_BRICKPRO or -DUPRIGHT_SMARTPROS"
 #endif
 
 /* Each one's panel and surface, its glass's lit height in micrometres as
@@ -206,6 +216,22 @@
 #define SURF_H  768
 #define LIT_UM  61000
 #define UNIT_S  (768.0f / 896.0f)
+#elif defined(UPRIGHT_R36HPROMAX)
+#define PORT_NAME "r36hpromax"
+#define PANEL_W 1024
+#define PANEL_H 768
+#define SURF_W  1024
+#define SURF_H  768
+#define LIT_UM  64000
+#define UNIT_S  (768.0f / 944.0f)
+#elif defined(UPRIGHT_R36ULTRAX)
+#define PORT_NAME "r36ultrax"
+#define PANEL_W 1024
+#define PANEL_H 768
+#define SURF_W  1024
+#define SURF_H  768
+#define LIT_UM  68600
+#define UNIT_S  (768.0f / 1008.0f)
 #else
 #define PORT_NAME "pixel2"
 #define PANEL_W 480
@@ -263,6 +289,7 @@ static void port_logf(diatom_log_level lvl, const char *fmt, ...)
 static void osd_look_now(osdbar_look *l) { osdbar_look_plain(l, OSDBAR_VOLUME, g_osd_level, g_osd_max); }
 static void hold_tick(uint64_t now) { (void)now; }
 
+#include "rec_host.h"
 #include "gles_draw.h"
 
 /* What the panel shows, in the order the display reads it: PANEL_W x
@@ -632,21 +659,50 @@ static bool capture(const char *what, const char *path, int w, int h,
 	return true;
 }
 
-/* A GPU core's frame: drawn on its own context into the port's framebuffer
- * (diatom_port_gpu_target) as a core draws, GL's way up (its first row at
- * the top of what it draws, y = h - 1) unless top_down, then presented */
-static void gpu_frame(bool top_down, diatom_rect dst, diatom_filter filter)
+/* The area made w x h, as a core asks for it with its own things bound,
+ * which it finds bound after */
+static void gpu_resize(int w, int h)
 {
-	const int w = PW, h = PH;
+	GLint tex = 0, rb = 0, fb = 0;
+	GLuint own_tex, own_rb, own_fb;
+
+	glGenTextures(1, &own_tex);
+	glGenRenderbuffers(1, &own_rb);
+	glGenFramebuffers(1, &own_fb);
+	glBindTexture(GL_TEXTURE_2D, own_tex);
+	glBindRenderbuffer(GL_RENDERBUFFER, own_rb);
+	glBindFramebuffer(GL_FRAMEBUFFER, own_fb);
+	ck(diatom_port_gpu_resize(w, h), "no area of %dx%d for a GPU core in its game", w, h);
+	glGetIntegerv(GL_TEXTURE_BINDING_2D, &tex);
+	glGetIntegerv(GL_RENDERBUFFER_BINDING, &rb);
+	glGetIntegerv(GL_FRAMEBUFFER_BINDING, &fb);
+	ck((GLuint)tex == own_tex && (GLuint)rb == own_rb && (GLuint)fb == own_fb,
+	   "a new area leaves something else bound than the core had");
+	glDeleteFramebuffers(1, &own_fb);
+	glDeleteRenderbuffers(1, &own_rb);
+	glDeleteTextures(1, &own_tex);
+}
+
+/* A GPU core's frame, w x h: drawn on its own context into the port's
+ * framebuffer (diatom_port_gpu_target) as a core draws, GL's way up (its
+ * first row at the top of what it draws, y = h - 1) unless top_down, then
+ * presented. `resized`: the core says its new size first, inside its frame,
+ * with the framebuffer's name from before. */
+static void gpu_frame(int w, int h, bool resized, bool top_down, diatom_rect dst, diatom_filter filter)
+{
+	const GLuint fb = (GLuint)diatom_port_gpu_target();
 	int before = g_shown;
 	/* The picture's row r at the core's y */
 #define CORE_Y(r, n) (top_down ? (r) : h - (r) - (n))
 
-	glBindFramebuffer(GL_FRAMEBUFFER, (GLuint)diatom_port_gpu_target());
+	if (resized) gpu_resize(w, h);
+	glBindFramebuffer(GL_FRAMEBUFFER, fb);
+	ck(glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE,
+	   "the core's framebuffer is not complete at %dx%d", w, h);
 	glViewport(0, 0, w, h);
 	glDisable(GL_SCISSOR_TEST);
 	glClearColor(0, 0, 0, 1);
-	glClear(GL_COLOR_BUFFER_BIT);
+	glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 	glEnable(GL_SCISSOR_TEST);
 	glClearColor(1, 1, 1, 1);
 	glScissor(0, CORE_Y(0, h / 2), w / 2, h / 2);
@@ -716,6 +772,8 @@ int main(int argc, char **argv)
 		{ DIATOM_FILTER_LCD, "LCD Grid", 100 },
 		{ DIATOM_FILTER_LCD, "LCD Grid at 30%", 30 },
 		{ DIATOM_FILTER_LCD_UNLIT, "LCD No Backlight", 100 },
+		{ DIATOM_FILTER_GB_DMG, "Game Boy DMG", 100 },
+		{ DIATOM_FILTER_GB_DMG, "Game Boy DMG at 50%", 50 },
 	};
 	const char *dir = argc > 1 ? argv[1] : "/tmp";
 	char path[512];
@@ -749,7 +807,42 @@ int main(int argc, char **argv)
 	snprintf(path, sizeof path, "%s/upright-" PORT_NAME "-capture.bmp", dir);
 	capture("a capture of a frame", path, PW, PH, pic);
 
-	/* Each other filter: the bright quarter where it belongs */
+	/* The same through present_swap, more frames than there are slots, each
+	 * a picture other than the last: the buffer given back is written over
+	 * at once, as the host writes its next frame into it, and neither what is
+	 * drawn nor what a capture draws again may change with it */
+	{
+		size_t cap = PW * PH * 4;
+		void *mine = malloc(cap);
+
+		for (i = 0; i < 8 && mine; i++) {
+			uint32_t (*f)(int, int, int, int) = i % 2 ? pic_black : pic;
+			const void *took;
+			int before = g_shown;
+
+			fill(f, PW, PH);
+			memcpy(mine, g_frame, PW * PH * 4);
+			took = PORT_FN(present_swap)(&mine, &cap, PW, PH, PW * 4, DIATOM_PIX_XRGB8888,
+			                             whole(), DIATOM_FILTER_NEAREST);
+			ck(took != NULL && took != mine, "a frame handed over was not taken");
+			if (cap < PW * PH * 4) {
+				free(mine);
+				cap = PW * PH * 4;
+				mine = malloc(cap);
+			}
+			if (mine) memset(mine, 0xA5, cap);
+			drain();
+			ck(g_shown == before + 1, "a frame handed over was not drawn");
+			ck(took && !memcmp(took, g_frame, PW * PH * 4), "a frame handed over changed in the port's hands");
+			nearest_is("a frame handed over", whole(), PW, PH, f);
+			capture("a capture of a frame handed over", path, PW, PH, f);
+		}
+		free(mine);
+	}
+
+	/* Each other filter: the bright quarter where it belongs. The picture
+	 * again: the last frame handed over was a black one */
+	fill(pic, PW, PH);
 	for (i = 0; i < sizeof filters / sizeof filters[0]; i++) {
 		char what[64];
 
@@ -802,15 +895,14 @@ int main(int argc, char **argv)
 		PORT_FN(border)(NULL, 0, 0);
 	}
 
-	/* A notice, at the bottom, its top half yellow and its bottom half
+	/* A notice, at the top, its top half yellow and its bottom half
 	 * magenta, over a black frame */
 	{
 		enum { OW = 400, OH = 60 };
 		static uint8_t ov[OW * OH * 4];
 		const float s = unit_scale();
-		const float ow = roundf(OW * s), oh = roundf(OH * s);
-		const int x0 = (int)roundf((SURF_W - ow) / 2.0f);
-		const int y0 = (int)roundf(SURF_H - oh - SURF_H / 24.0f);
+		const int ow = OW, oh = OH;   /* one to one, the panel's own pixels */
+		const int x0 = toast_place_x(SURF_W, OW), y0 = toast_place_y(s, false);
 		int x, y;
 
 		for (y = 0; y < OH; y++)
@@ -868,23 +960,59 @@ int main(int argc, char **argv)
 	if (!diatom_port_gpu_begin(&spec)) {
 		ck(false, "no GPU frames (diatom_port_gpu_begin)");
 	} else {
-		gpu_frame(false, whole(), DIATOM_FILTER_NEAREST);
+		gpu_frame(PW, PH, false, false, whole(), DIATOM_FILTER_NEAREST);
 		fill(pic, PW, PH);
 		nearest_is("a GPU core's frame", whole(), PW, PH, pic);
 		snprintf(path, sizeof path, "%s/upright-" PORT_NAME "-capture-gpu.bmp", dir);
 		capture("a capture of a GPU core's frame", path, PW, PH, pic);
-		gpu_frame(false, whole(), DIATOM_FILTER_CRT);
+		gpu_frame(PW, PH, false, false, whole(), DIATOM_FILTER_CRT);
 		bright_corner("a GPU core's frame at CRT");
 		diatom_port_gpu_end();
 
 		spec.top_down = true;
 		if (diatom_port_gpu_begin(&spec)) {
-			gpu_frame(true, whole(), DIATOM_FILTER_NEAREST);
+			gpu_frame(PW, PH, false, true, whole(), DIATOM_FILTER_NEAREST);
 			nearest_is("a GPU core's frame drawn top down", whole(), PW, PH, pic);
 			diatom_port_gpu_end();
 		} else {
 			ck(false, "no GPU frames top down (diatom_port_gpu_begin)");
 		}
+	}
+
+	/* A GPU core whose pictures grow and shrink in the middle of its game, as
+	 * a PSP's when Rendering Resolution moves: said inside its frame, and
+	 * between two. Whole from that frame on, through every slot, and the
+	 * frame on the panel meanwhile stays as it was. */
+	spec = (diatom_gpu_spec){ 2, PW, PH, true, true, false, false };
+	if (!diatom_port_gpu_begin(&spec)) {
+		ck(false, "no GPU frames with depth and stencil (diatom_port_gpu_begin)");
+	} else {
+		static const struct { int by; bool inside; const char *what; } turns[] = {
+			{ 1, false, "a GPU core's frame at its first size" },
+			{ 2, true,  "a GPU core's frame, twice as large from that frame on" },
+			{ 1, true,  "a GPU core's frame, small again from that frame on" },
+			{ 2, false, "a GPU core's frame, twice as large since the last one" },
+			{ 1, false, "a GPU core's frame, small again since the last one" },
+		};
+		int was = 1, n;
+
+		snprintf(path, sizeof path, "%s/upright-" PORT_NAME "-capture-gpu-size.bmp", dir);
+		for (i = 0; i < sizeof turns / sizeof turns[0]; i++) {
+			const int by = turns[i].by;
+
+			if (by != was && !turns[i].inside) {
+				gpu_resize(PW * by, PH * by);
+				capture("a capture of the last frame before the new size", path, PW * was, PH * was, pic);
+			}
+			for (n = 0; n < 2 * MAILBOX_FRAMES; n++) {
+				gpu_frame(PW * by, PH * by, n == 0 && by != was && turns[i].inside, false,
+				          whole(), DIATOM_FILTER_NEAREST);
+				if (!nearest_is(turns[i].what, whole(), PW * by, PH * by, pic)) break;
+			}
+			capture(turns[i].what, path, PW * by, PH * by, pic);
+			was = by;
+		}
+		diatom_port_gpu_end();
 	}
 
 	pthread_mutex_lock(&g_mx);
@@ -898,7 +1026,7 @@ int main(int argc, char **argv)
 #ifdef UPRIGHT_BRICK
 	       "a page of fb0, read from its start",
 #elif defined(UPRIGHT_R36S) || defined(UPRIGHT_G350) || defined(UPRIGHT_RG35XXSP) || defined(UPRIGHT_R36SPLUS) || \
-	defined(UPRIGHT_R36MAX) || defined(UPRIGHT_R36H) || \
+	defined(UPRIGHT_R36MAX) || defined(UPRIGHT_R36H) || defined(UPRIGHT_R36HPROMAX) || defined(UPRIGHT_R36ULTRAX) || \
 	defined(UPRIGHT_RGB20S) || defined(UPRIGHT_R46H)
 	       "the window surface, the panel as it scans",
 #else

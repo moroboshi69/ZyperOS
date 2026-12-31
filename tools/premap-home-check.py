@@ -38,6 +38,10 @@ import tempfile
 import time
 from pathlib import Path
 
+import scratch
+
+scratch.programs()             # those it starts end with it
+
 ROOT = Path(__file__).resolve().parents[1]
 BINARY = ROOT / 'build-native/zyperos'
 DIATOM = ROOT / 'diatom/build/desktop/diatom'
@@ -129,7 +133,11 @@ class Run:
         # GPU (CI's Ubuntu) has where an accelerated one fails to open
         w, h = desk.PANEL['pixel2']
         fb = self.dir / 'fb'
-        env.update(ZYPEROS_DIATOM_SOCKET=str(self.dsock), SDL_AUDIODRIVER='dummy',
+        # A pid file of its own: the launcher ends the Diatom that file names
+        # before it starts another, and /tmp/diatom.pid may name another check's
+        self.pidfile = self.dir / 'diatom.pid'
+        env.update(ZYPEROS_DIATOM_SOCKET=str(self.dsock), ZYPEROS_DIATOM_PIDFILE=str(self.pidfile),
+                   SDL_AUDIODRIVER='dummy',
                    ZYPEROS_DESK_FB=str(fb), DIATOM_DESKFB=str(fb), DIATOM_SURFACE=f'{w}x{h}')
         self.env = env
         self.llog_path = self.dir / 'launcher.log'
@@ -160,6 +168,7 @@ class Run:
                                     '--save', str(self.card / 'Saves'), '--system', str(self.card / 'Bios')],
                                    env=dict(self.env, SDL_VIDEODRIVER='dummy'),
                                    stdout=self.dlog, stderr=subprocess.STDOUT)
+        self.pidfile.write_text(f'{self.dp.pid}\n')      # as launch.sh notes it
         wait_for(self.dsock.exists)
 
     def add(self, games):
@@ -213,7 +222,7 @@ def main():
         print('check-premap-home: skipped, no build-native/zyperos or Diatom\'s desktop build and stub')
         return 0
     desk = desk_module()
-    tmp = Path(tempfile.mkdtemp(prefix='zyperos-premap-'))
+    tmp = Path(scratch.folder('zyperos-premap-'))
     three = {'NES': ['Ice Climber (USA).nes'], 'Game Boy': ['Tetris (World).gb'],
              'Genesis': ['Sonic the Hedgehog (USA).md']}
     try:

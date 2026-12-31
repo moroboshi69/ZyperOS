@@ -1,0 +1,16 @@
+zyper-pack 1
+id video
+name Video
+by ZyperOS
+kind tools
+what Video example
+line Plays one short clip, with a pause and a start over.
+version 1.0.0
+build 1
+api 1
+runtime native
+exec bin/aarch64/video
+license MIT
+source https://github.com/tarikbc/ZyperOS
+control a Plays or pauses
+control x Details: start over

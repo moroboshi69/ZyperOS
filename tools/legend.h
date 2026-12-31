@@ -15,7 +15,7 @@
  * D-pad axes are named as pairs because that is how they are pressed, and
  * written with no air around the slash - "L1/R1", not "L1 / R1". */
 static const char *const BUTTONS[] = {
-	"Up/Down", "Left/Right", "A", "B", "X", "Y", "L1/R1", "L2/R2", "X/Y/L2/R2",
+	"Up/Down", "Left/Right", "A", "B", "X", "Y", "L1/R1", "L2/R2", "X/Y",
 	"MENU", "SELECT", "POWER", "Volume rocker", "F1/F2",
 	"MENU+VOL", "L2+R2",
 	/* On a shelf, MENU > View at a press: covers or a list (2026-11-13) */
@@ -23,7 +23,9 @@ static const char *const BUTTONS[] = {
 	/* Held a second, the way back to the home (tools/zyhome.c, 2026-11-09) */
 	"MENU+START",
 	/* One after the other: X in the in-game menu, its Quit (2026-11-08) */
-	"MENU, X",
+	"MENU, X", "MENU, SELECT",
+	/* ...and X on a shelf, then Y in the details it opens (2026-12-28) */
+	"X, Y",
 	/* The hotkeys in a game: SELECT held and a shoulder (2026-11-07) */
 	"SELECT+R1", "SELECT+L1", "SELECT+R2", "SELECT+L2",
 };

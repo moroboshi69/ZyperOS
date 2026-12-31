@@ -43,6 +43,8 @@
 #include <zlib.h>
 
 #include "update.h"
+#include "../src/reportcard.h"
+#include "../src/leftover.h"
 
 #ifndef ZYPEROS_VERSION
 #define ZYPEROS_VERSION "0.0"
@@ -105,9 +107,15 @@ static void logf_(const char *fmt, ...)
 }
 
 /* Set the state and message, write the status file, and log the message. */
+/* Why an error from here on is not a download's (up_status.not_installed):
+ * "failed" once the files are all there, "test" for a refused test build,
+ * "back" for a Roll Back */
+static const char *g_not_installed = "";
+
 static void say(const char *state, const char *fmt, ...)
 {
 	snprintf(S.state, sizeof S.state, "%s", state);
+	snprintf(S.not_installed, sizeof S.not_installed, "%s", !strcmp(state, "error") ? g_not_installed : "");
 	S.message[0] = 0;
 	if (fmt) {
 		va_list ap;
@@ -611,6 +619,29 @@ static const up_file *boot_form(const up_manifest *m, const up_file *f, bool fas
 	return f;
 }
 
+/* The names in the folder `path` on the card: a folder just made in it would
+ * else be written after bootstate.txt names what is in it */
+static bool folder_written(const char *path)
+{
+	int fd = open(path, O_RDONLY | O_DIRECTORY);
+	bool ok;
+
+	if (fd < 0) return false;
+	ok = fsync(fd) == 0;
+	close(fd);
+	return ok;
+}
+
+/* After up_clear_new or up_bootstate_write failed: what a player can do when
+ * every kept name is taken (src/leftover.h), else `what`. Deleted only after a
+ * check, which gives each of two names its own data */
+static const char *write_why(const char *what)
+{
+	return errno == EEXIST
+	       ? "too many .zyperos-kept files on the boot partition: check the card on a computer, then delete them"
+	       : what;
+}
+
 /* Whether the boot partition (mounted at boot) has room for the system's
  * boot files in slot `slot`'s folder, in the form each goes in
  * (boot_form), and `extra` bytes more (the closed
@@ -829,16 +860,43 @@ static int closed_stage(const up_manifest *m, bool *want, uint64_t *need)
 	return 0;
 }
 
+/* The staged file `src` into the folder `dir` of the boot partition as `name`:
+ * copied beside as <name>.new, checked as it goes, and renamed into place.
+ * What `name` had is the other slot's, which holds no system by now, or a
+ * closed file with wrong bytes. False with `why` where there is something a
+ * player can do (write_why), else it is not touched */
+static bool put_on_boot(const char *src, const char *dir, const char *name, const up_file *f, const char **why)
+{
+	char left[NAME_MAX + 8], tmp[PATH_MAX + NAME_MAX + 16];
+
+	snprintf(left, sizeof left, "%s.new", name);
+	snprintf(tmp, sizeof tmp, "%s/%s", dir, left);
+	if (up_clear_new_spent(dir, left, name)) { *why = write_why(NULL); return false; }
+	if (!copy_checked(src, tmp, f)) return false;
+	switch (up_put_new(dir, left, name)) {
+	case SAFEMOVE_DONE:
+		return true;
+	case SAFEMOVE_NOT:
+		*why = write_why(NULL);
+		unlink(tmp);
+	}
+	return false;
+}
+
 /* The staged closed files (want[i]) into the boot partition's closed/: each
  * copied beside as <name>.new, checked as it goes, renamed into place and
  * read back off the card. False with why. */
 static bool closed_place(const char *boot, const up_manifest *m, const bool *want, char *err, size_t errn)
 {
-	char dir[PATH_MAX], src[PATH_MAX], dst[PATH_MAX], tmp[PATH_MAX + 8];
+	char dir[PATH_MAX], src[PATH_MAX], dst[PATH_MAX];
+	const char *why = NULL;
 	int i;
 
 	snprintf(dir, sizeof dir, "%s/closed", boot);
-	if (m->nclosed && mkdirs(dir)) { snprintf(err, errn, "cannot make %s: %s", dir, strerror(errno)); return false; }
+	if (m->nclosed && (mkdirs(dir) || !folder_written(boot))) {
+		snprintf(err, errn, "cannot make %s: %s", dir, strerror(errno));
+		return false;
+	}
 	for (i = 0; i < m->nclosed; i++) {
 		const up_closed *c = &m->closed[i];
 		up_file f;
@@ -849,14 +907,27 @@ static bool closed_place(const char *boot, const up_manifest *m, const bool *wan
 		f.size = c->size;
 		snprintf(src, sizeof src, "%s/.closed/%s", C.next, c->name);
 		snprintf(dst, sizeof dst, "%s/%s", dir, c->name);
-		snprintf(tmp, sizeof tmp, "%s.new", dst);
-		if (!copy_checked(src, tmp, &f) || rename(tmp, dst) || !closed_is(dst, c, true)) {
-			unlink(tmp);
-			snprintf(err, errn, "cannot put the closed file %s on the boot partition", c->name);
+		if (!put_on_boot(src, dir, c->name, &f, &why) || !closed_is(dst, c, true)) {
+			if (why) snprintf(err, errn, "%s", why);
+			else snprintf(err, errn, "cannot put the closed file %s on the boot partition", c->name);
 			return false;
 		}
 	}
 	return true;
+}
+
+/* Whether `name` in the folder at `dir` and its .new (or, for a .new, the file
+ * it is for) are, or may be, two names on one data: a rename that was cut
+ * leaves them so, and removing either would free the other's bytes. One that
+ * cannot be asked counts as such. */
+static bool one_of_two(int dir, const char *name)
+{
+	char other[NAME_MAX + 8];
+	size_t n = strlen(name);
+
+	if (n > 4 && !strcmp(name + n - 4, ".new")) snprintf(other, sizeof other, "%.*s", (int)(n - 4), name);
+	else snprintf(other, sizeof other, "%s.new", name);
+	return leftover_twin_at(dir, name, dir, other) || leftover_twin_at(dir, other, dir, name);
 }
 
 /* What is in closed/ that neither the running system's lists nor the new
@@ -904,18 +975,95 @@ static void closed_sweep(const char *boot, const up_manifest *m)
 	while ((e = readdir(d))) {
 		bool named = false;
 		struct stat sb;
+		char owner[NAME_MAX + 1];
 
 		if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..")) continue;
 		for (i = 0; i < nkeep && !named; i++) named = !strcmp(keep[i], e->d_name);
 		for (i = 0; i < m->nclosed && !named; i++) named = !strcmp(m->closed[i].name, e->d_name);
 		snprintf(p, sizeof p, "%s/%s", dir, e->d_name);
-		if (named || lstat(p, &sb) || !S_ISREG(sb.st_mode)) continue;
+		if (named || leftover_kept_of(e->d_name, owner, sizeof owner) || lstat(p, &sb) || !S_ISREG(sb.st_mode) ||
+		    one_of_two(dirfd(d), e->d_name))
+			continue;
 		if (!unlink(p)) logf_("closed/%s: no system here needs it, removed", e->d_name);
 	}
 	closedir(d);
 out:
 	for (i = 0; i < nkeep; i++) free(keep[i]);
 	free(keep);
+}
+
+/* Whether `part` is the start of the file `whole`, byte for byte */
+static bool starts_as(const char *part, const char *whole)
+{
+	struct stat p, w;
+	int a, b;
+	bool yes = false;
+
+	if ((a = open(part, O_RDONLY | O_NOFOLLOW)) < 0) return false;
+	if ((b = open(whole, O_RDONLY)) >= 0) {
+		yes = !fstat(a, &p) && !fstat(b, &w) && p.st_size <= w.st_size && leftover_same_start(a, b, p.st_size) == 1;
+		close(b);
+	}
+	close(a);
+	return yes;
+}
+
+static bool is_empty(int dir, const char *name)
+{
+	struct stat st;
+
+	return !fstatat(dir, name, &st, AT_SYMLINK_NOFOLLOW) && S_ISREG(st.st_mode) && !st.st_size;
+}
+
+/* What a cut install left half copied goes before the room is counted: where
+ * the boot partition has little to spare it would refuse every later update.
+ * Only what is proven the updater's own half copy: in a slot bootstate says
+ * holds no system (written before anything goes into it), the temporaries of
+ * this system's boot files; in closed/, a temporary that is the start of the
+ * file its name says (a closed file's name is of its bytes). One that shares
+ * a file's data takes no room: in closed/ it stays as it is, in the slot it
+ * is put aside before the slot is written (src/leftover.h). One whose file is
+ * empty is whole and takes all its room, so it goes (up_clear_new_spent) */
+static bool half_copies_cleared(const char *boot, char slot, const up_manifest *m, char *err, size_t errn)
+{
+	char dir[PATH_MAX], left[NAME_MAX + 8], part[PATH_MAX + NAME_MAX + 16], whole[PATH_MAX + NAME_MAX + 16];
+	up_bootstate bs;
+	const char *name;
+	int i, fd;
+
+	if (up_bootstate_read(boot, &bs) && !strcmp(up_bootstate_version(&bs, slot), "-")) {
+		snprintf(dir, sizeof dir, "%s/%c", boot, slot);
+		for (i = 0; i < m->nfiles; i++) {
+			name = m->files[i].path + 5;
+			if (strncmp(m->files[i].path, "boot/", 5) || strchr(name, '/')) continue;
+			snprintf(left, sizeof left, "%s.new", name);
+			if (up_clear_new_spent(dir, left, name)) goto failed;
+		}
+	}
+	snprintf(dir, sizeof dir, "%s/closed", boot);
+	if ((fd = open(dir, O_RDONLY | O_DIRECTORY)) < 0) {
+		if (errno == ENOENT) return true;
+		goto failed;
+	}
+	for (i = 0; i < m->nclosed; i++) {
+		name = m->closed[i].name;
+		snprintf(left, sizeof left, "%s.new", name);
+		snprintf(part, sizeof part, "%s/%s", dir, left);
+		/* The staged one, where the card lacks the file or has it wrong */
+		snprintf(whole, sizeof whole, "%s/.closed/%s", C.next, name);
+		if (access(whole, F_OK)) snprintf(whole, sizeof whole, "%s/%s", dir, name);
+		/* An empty file of that name shares nothing with it */
+		if (starts_as(part, whole) && (is_empty(fd, name) || !one_of_two(fd, left)) &&
+		    up_clear_new_spent(dir, left, name)) {
+			close(fd);
+			goto failed;
+		}
+	}
+	close(fd);
+	return true;
+failed:
+	snprintf(err, errn, "%s", write_why("cannot clear a half copied file on the boot partition"));
+	return false;
 }
 
 /* The staged, checked system into the slot that is not running: first the
@@ -926,8 +1074,8 @@ out:
  * told to boot it on trial. The running slot is not touched. */
 static int install_system(const up_manifest *m)
 {
-	char err[300], src[PATH_MAX], dir[PATH_MAX], dst[PATH_MAX], tmp[PATH_MAX + 8], old[32], pv[32];
-	const char *boot;
+	char err[300], src[PATH_MAX], dir[PATH_MAX], tmp[PATH_MAX + 8], old[32], pv[32];
+	const char *boot, *why = NULL;
 	const up_file *root = NULL;
 	up_bootstate bs;
 	char other = up_slot_other();
@@ -950,7 +1098,8 @@ static int install_system(const up_manifest *m)
 	/* Room for the slot's kernel and device tree (and the Brick's
 	 * initramfs) first: short of it, nothing is written, the other slot's
 	 * system included */
-	if (!boot_room(boot, other, m, fast, closed_need, err, sizeof err)) { up_boot_close(); say("error", "%s", err); return 2; }
+	if (!half_copies_cleared(boot, other, m, err, sizeof err) ||
+	    !boot_room(boot, other, m, fast, closed_need, err, sizeof err)) { up_boot_close(); say("error", "%s", err); return 2; }
 	if (!closed_place(boot, m, want, err, sizeof err)) { up_boot_close(); say("error", "%s", err); return 2; }
 	up_bootstate_read(boot, &bs);
 	snprintf(old, sizeof old, "%s", up_bootstate_version(&bs, other));
@@ -958,7 +1107,13 @@ static int install_system(const up_manifest *m)
 	snprintf(bs.slot, sizeof bs.slot, "%c", up_slot_running());
 	strcpy(bs.trial, "0");
 	strcpy(bs.try_, "0");
-	if (!up_bootstate_write(boot, &bs)) { up_boot_close(); say("error", "cannot write bootstate.txt"); return 2; }
+	if (up_bootstate_write(boot, &bs) != SAFEMOVE_DONE) {
+		const char *why = write_why("cannot write bootstate.txt");
+
+		up_boot_close();
+		say("error", "%s", why);
+		return 2;
+	}
 	closed_sweep(boot, m);
 	up_boot_close();
 	snprintf(tmp, sizeof tmp, "%s/rollback", C.state);
@@ -973,18 +1128,21 @@ static int install_system(const up_manifest *m)
 	}
 	if (!(boot = up_boot_open(err, sizeof err))) { say("error", "%s", err); return 2; }
 	snprintf(dir, sizeof dir, "%s/%c", boot, other);
-	mkdirs(dir);
+	if (mkdirs(dir) || !folder_written(boot)) {
+		up_boot_close();
+		say("error", "cannot make slot %c's folder on the boot partition", other);
+		return 2;
+	}
 	for (i = 0; i < m->nfiles; i++) {
 		const up_file *f = &m->files[i], *put;
 		if (strncmp(f->path, "boot/", 5) || strchr(f->path + 5, '/')) continue;
 		put = boot_form(m, f, fast);
 		if (put != f) logf_("%s goes into slot %c as %s: this U-Boot unpacks LZ4 at speed", put->path, other, f->path + 5);
 		snprintf(src, sizeof src, "%s/%s", C.next, put->path);
-		snprintf(dst, sizeof dst, "%s/%s", dir, f->path + 5);
-		snprintf(tmp, sizeof tmp, "%s.new", dst);
-		if (!copy_checked(src, tmp, put) || rename(tmp, dst)) {
+		if (!put_on_boot(src, dir, f->path + 5, put, &why)) {
 			up_boot_close();
-			say("error", "cannot put %s on the boot partition", f->path);
+			if (why) say("error", "%s", why);
+			else say("error", "cannot put %s on the boot partition", f->path);
 			return 2;
 		}
 	}
@@ -1000,9 +1158,11 @@ static int install_system(const up_manifest *m)
 	strcpy(bs.try_, "0");
 	strcpy(bs.fell, "-");
 	up_bootstate_set_version(&bs, other, m->version);
-	if (!up_bootstate_write(boot, &bs)) {
+	if (up_bootstate_write(boot, &bs) != SAFEMOVE_DONE) {
+		const char *why = write_why("cannot write bootstate.txt");
+
 		up_boot_close();
-		say("error", "cannot write bootstate.txt");
+		say("error", "%s", why);
 		return 2;
 	}
 	up_boot_close();
@@ -1013,15 +1173,72 @@ static int install_system(const up_manifest *m)
 	return 0;
 }
 
+/* A system that did not start, for System Update's page: update/result */
+static void say_failed(const up_bootstate *bs, char slot)
+{
+	char r[64], p[PATH_MAX];
+
+	snprintf(r, sizeof r, "failed %s\n", up_bootstate_version(bs, slot));
+	snprintf(p, sizeof p, "%s/result", C.state);
+	write_file(p, r, strlen(r));
+}
+
+/* The starts, this one too, in which the slot that starts from now on was not
+ * read: update/unread, "<count> <this boot's id>". Its own next confirm ends
+ * the count, so one that was read but turned off before that, or that only
+ * charged, does not. A launcher started again in the same start counts
+ * nothing. */
+static int count_unread(void)
+{
+	const char *f = getenv("ZYPEROS_UPDATE_BOOT_ID");
+	char p[PATH_MAX], text[96] = "", id[48] = "", had[48] = "";
+	int n = 0;
+
+	snprintf(p, sizeof p, "%s/unread", C.state);
+	read_small(f ? f : "/proc/sys/kernel/random/boot_id", id, sizeof id);
+	if (read_small(p, text, sizeof text) && (sscanf(text, "%d %47s", &n, had) < 1 || n < 0)) n = 0;
+	if (id[0] && !strcmp(id, had)) return n;
+	snprintf(text, sizeof text, "%d %s\n", ++n, id);
+	write_file(p, text, strlen(text));
+	return n;
+}
+
+/* Whether the status was written while that slot ran. None is there after
+ * update-apply.sh switched a folder, and the other slot's is about this one
+ * after a Roll Back that left the folder. */
+static bool status_of_slot(char slot)
+{
+	char p[PATH_MAX], line[256];
+	bool is = false;
+	FILE *f;
+
+	snprintf(p, sizeof p, "%s/status", C.state);
+	if (!(f = fopen(p, "r"))) return false;
+	while (fgets(line, sizeof line, f))
+		if (!strncmp(line, "slot ", 5)) is = line[5] == slot;
+	fclose(f);
+	return is;
+}
+
+static void slots_status(void);
+
 /* confirm: the launcher is up (it asks 10 s after it starts). A system on
  * trial is kept: U-Boot stops counting. And a system that U-Boot gave up on
- * is said in update/result, for System Update's page. */
+ * is said in update/result, for System Update's page. One whose files U-Boot
+ * could not read is not given up on at once: the other runs for one time
+ * (zyperos.once=1), bootstate.txt as it was, and the log says which is which
+ * (U-Boot's own lines go to the serial port alone). In the third such start
+ * with no confirm of its own between them its files are gone, not badly read,
+ * and this system starts from now on. Counted here and not in U-Boot, as here
+ * the other system runs: with neither read, nothing is given up. One on trial
+ * U-Boot counts itself. */
 static int do_confirm(void)
 {
 	char err[200], p[PATH_MAX];
 	const char *boot;
 	up_bootstate bs;
 	bool changed = false;
+	int w;
 
 	if (!g_slots) return 1;
 	if (!(boot = up_boot_open(err, sizeof err))) { logf_("confirm: %s", err); return 2; }
@@ -1033,28 +1250,69 @@ static int do_confirm(void)
 			logf_("system %s in slot %c started: kept", up_bootstate_version(&bs, bs.slot[0]), bs.slot[0]);
 		}
 		if (strcmp(bs.fell, "-")) {
-			char r[64];
-			snprintf(r, sizeof r, "failed %s\n", up_bootstate_version(&bs, bs.fell[0]));
-			snprintf(p, sizeof p, "%s/result", C.state);
-			write_file(p, r, strlen(r));
+			say_failed(&bs, bs.fell[0]);
 			logf_("system %s in slot %s did not start: back on slot %c", up_bootstate_version(&bs, bs.fell[0]),
 			      bs.fell, up_slot_running());
 			/* It holds no system Roll Back may go to */
 			up_bootstate_set_version(&bs, bs.fell[0], "-");
 			strcpy(bs.fell, "-");
 			changed = true;
+		} else if (up_slot_once() && bs.slot[0] != up_slot_running()) {
+			char next = bs.slot[0];
+
+			logf_("this start runs slot %c (%s), the next one slot %c (%s)", up_slot_running(),
+			      up_bootstate_version(&bs, up_slot_running()), next, up_bootstate_version(&bs, next));
+			if (strcmp(bs.trial, "1") && count_unread() >= 3) {
+				say_failed(&bs, next);
+				logf_("system %s in slot %c was not read in three starts: slot %c from now on",
+				      up_bootstate_version(&bs, next), next, up_slot_running());
+				up_bootstate_set_version(&bs, next, "-");
+				snprintf(bs.slot, sizeof bs.slot, "%c", up_slot_running());
+				strcpy(bs.trial, "0");
+				strcpy(bs.try_, "0");
+				changed = true;
+			}
 		}
-		if (changed) up_bootstate_write(boot, &bs);
+		if (bs.slot[0] == up_slot_running()) {
+			snprintf(p, sizeof p, "%s/unread", C.state);
+			unlink(p);
+		}
+		/* The program's last status was about a system that has now
+		 * started or failed (a "ready" from before the restart): it
+		 * goes, as update-apply.sh drops it when it switches a folder.
+		 * Found on the device, 2026-11-06: after a fall back the page
+		 * still offered Restart Now for the system that had failed.
+		 * Before bootstate.txt, as nothing at the next start would tell
+		 * that status from a new one */
+		if (changed) {
+			snprintf(p, sizeof p, "%s/status", C.state);
+			unlink(p);
+			sync();
+		}
+		/* A system that has started is kept. Whatever stops the replace
+		 * (no kept name free, no room for the temporary, one that cannot
+		 * be read), the file is written into its own blocks, as U-Boot
+		 * writes it. Not after _UNSYNCED, where the new file has the name */
+		if (changed && (w = up_bootstate_write(boot, &bs)) != SAFEMOVE_DONE) {
+			logf_("confirm: cannot replace bootstate.txt: %s", strerror(errno));
+			if (w == SAFEMOVE_UNSYNCED || up_bootstate_overwrite(boot, &bs) != SAFEMOVE_DONE) {
+				up_boot_close();
+				return 2;
+			}
+			logf_("confirm: bootstate.txt written in place");
+		}
 	}
 	up_boot_close();
-	/* The program's last status was about a system that has now started or
-	 * failed (a "ready" from before the restart): it goes, as update-apply.sh
-	 * drops it when it switches a folder. The page reads none as idle and
-	 * looks again. Found on the device, 2026-11-06: after a fall back the
-	 * page still offered Restart Now for the system that had failed. */
-	if (changed) {
+	/* In the place of a status that is gone, or the other slot's, comes what
+	 * the other slot holds: the page has Roll Back from the status alone, and
+	 * a look needs the network, which the new system may be the one to have
+	 * lost. */
+	if (!status_of_slot(up_slot_running())) {
 		snprintf(p, sizeof p, "%s/status", C.state);
 		unlink(p);
+		slots_status();
+		S.unlooked = true;
+		if (S.other[0]) say("idle", NULL);
 	}
 	return 0;
 }
@@ -1098,6 +1356,43 @@ static rb_plan rollback_plan(const char *other, char slot, char *why, size_t wn)
 	return RB_STAYS;
 }
 
+/* The logs Report a Bug saved, before the folder they are in is set aside: to
+ * the card's top, where every ZyperOS before 1.1.3 has them, and where a later
+ * one finds them at its next start (reportcard_tidy). In ZyperOS.prev the
+ * version that runs would not offer them, and the next update would delete
+ * them. Here and not in update-apply.sh, which is the other slot's own on a
+ * card with slots. A newer pack at the top stays. On the card before the step
+ * back is written down: a cut between the two leaves them at the top, with
+ * nothing going back. Never a reason not to go back. */
+static void logs_out_of_folder(void)
+{
+	char in[PATH_MAX], top[PATH_MAX];
+	struct stat a, b;
+
+	snprintf(in, sizeof in, "%s/" REPORT_CARD_DIR "/" REPORT_CARD_PACK, C.card);
+	snprintf(top, sizeof top, "%s/" REPORT_CARD_PACK, C.card);
+	if (lstat(in, &a) != 0 || !S_ISREG(a.st_mode) || a.st_size <= 0) return;
+	if (lstat(top, &b) == 0 && S_ISREG(b.st_mode) && b.st_size > 0 && b.st_mtime >= a.st_mtime) return;
+	if (rename(in, top) != 0) {
+		logf_("the saved logs stay in " REPORT_CARD_DIR ": %s", strerror(errno));
+		return;
+	}
+	sync();
+	logf_("the saved logs are at the card's top, for the version before");
+}
+
+/* The folder's step back, for update-apply.sh at the next start: the version it
+ * goes to, and the system it is for. That system may not start (given up, or
+ * the power goes before bootstate.txt names its slot), and then another one
+ * finds this and leaves the folder as it is. */
+static bool ask_folder_back(const char *p, const char *folder, const char *system)
+{
+	char s[72];
+
+	snprintf(s, sizeof s, "%s %s\n", folder, system);
+	return write_file(p, s, strlen(s));
+}
+
 /* Roll Back on a card with slots, when the other slot holds a system: the
  * next start boots it, and the folder goes back with it, stays, or keeps
  * the system from going back (rollback_plan) */
@@ -1108,10 +1403,15 @@ static int rollback_system(void)
 	up_bootstate bs;
 	char other = up_slot_other();
 	rb_plan plan;
+	int w;
 
+	g_not_installed = "back";
 	if (!(boot = up_boot_open(err, sizeof err))) { say("error", "%s", err); return 2; }
 	up_bootstate_read(boot, &bs);
 	ver = up_bootstate_version(&bs, other);
+	/* A paused trial is not an installed system to roll back to. */
+	snprintf(p, sizeof p, "%s/update_channel.pending/trial", C.state);
+	if (!access(p, F_OK) || errno != ENOENT) { up_boot_close(); say("error", "unfinished channel change"); return 2; }
 	if (!strcmp(ver, "-")) { up_boot_close(); return 1; }
 	snprintf(S.slot, sizeof S.slot, "%c", up_slot_running());
 	snprintf(S.other, sizeof S.other, "%s", ver);
@@ -1124,8 +1424,9 @@ static int rollback_system(void)
 	snprintf(S.kind, sizeof S.kind, "system");
 	/* The folder's step back first: the next start's update-apply.sh swaps
 	 * it in once this slot's system runs */
+	if (plan == RB_BACK) logs_out_of_folder();
 	snprintf(p, sizeof p, "%s/rollback", C.state);
-	if (plan == RB_BACK && !write_file(p, ver, strlen(ver))) {
+	if (plan == RB_BACK && !ask_folder_back(p, ver, ver)) {
 		up_boot_close();
 		say("error", "cannot write %s", p);
 		return 2;
@@ -1133,10 +1434,13 @@ static int rollback_system(void)
 	snprintf(bs.slot, sizeof bs.slot, "%c", other);
 	strcpy(bs.trial, "0");
 	strcpy(bs.try_, "0");
-	if (!up_bootstate_write(boot, &bs)) {
+	if ((w = up_bootstate_write(boot, &bs)) != SAFEMOVE_DONE) {
+		const char *why = write_why("cannot write bootstate.txt");
+
 		up_boot_close();
-		if (plan == RB_BACK) unlink(p);
-		say("error", "cannot write bootstate.txt");
+		/* Renamed and not flushed: the folder's step back stays */
+		if (plan == RB_BACK && w == SAFEMOVE_NOT) unlink(p);
+		say("error", "%s", why);
 		return 2;
 	}
 	up_boot_close();
@@ -1272,6 +1576,87 @@ static bool staged_version(const char *dir, char *out, size_t n)
 	return out[0] != 0;
 }
 
+/* U-Boot acts before apply.sh. For a change to Stable, pause a Test trial
+ * before committing, but keep its version and try count on the boot partition.
+ * A failed commit can then rearm that very trial. The receipt on the card
+ * can never supply a version to boot: it must match the slot itself. */
+enum trial_step { TRIAL_DROP, TRIAL_PAUSE, TRIAL_FINISH };
+
+static bool channel_trial(enum trial_step step, int pending)
+{
+	char err[200], id[48], saved[48], path[PATH_MAX];
+	const char *boot;
+	up_bootstate bs;
+	char other = up_slot_other();
+	bool ok = false;
+	int fd, n;
+
+	/* U-Boot borrowed the other slot for this start only. The normal
+	 * start decides which trial the channel change belongs to. */
+	if (up_slot_once()) return false;
+	boot = step == TRIAL_DROP ? up_boot_open(err, sizeof err) : up_boot_try_open(err, sizeof err);
+	if (!boot) { logf_("%s", err); return false; }
+	if (!up_bootstate_read(boot, &bs)) {
+		/* Without bootstate.txt U-Boot starts slot A, with no trial. */
+		snprintf(path, sizeof path, "%s/bootstate.txt", boot);
+		ok = step != TRIAL_FINISH && access(path, F_OK) && errno == ENOENT;
+		goto done;
+	}
+	n = snprintf(id, sizeof id, "%c %s\n", other, up_bootstate_version(&bs, other));
+	if (step == TRIAL_FINISH) {
+		struct stat st;
+		ssize_t got;
+
+		fd = openat(pending, "trial", O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC);
+		if (fd < 0) goto done;
+		got = read(fd, saved, sizeof saved);
+		if (got < 0 || fstat(fd, &st) || !S_ISREG(st.st_mode) || got != st.st_size) {
+			close(fd);
+			goto done;
+		}
+		close(fd);
+		ok = got == n && !memcmp(saved, id, (size_t)n);
+		/* Never change a replacement system or a newer boot decision.
+		 * Repeating a completed step after a cut is harmless. */
+		if (ok && bs.slot[0] == up_slot_running() && !strcmp(bs.trial, "0") &&
+		    strchr(id, '-') && strcmp(id + 2, "-\n")) {
+			if (C.test) {
+				snprintf(bs.slot, sizeof bs.slot, "%c", other);
+				strcpy(bs.trial, "1");
+			} else {
+				up_bootstate_set_version(&bs, other, "-");
+				strcpy(bs.try_, "0");
+			}
+			if (up_bootstate_write(boot, &bs) != SAFEMOVE_DONE) { ok = false; goto done; }
+		}
+		ok = !unlinkat(pending, "trial", 0) && !fsync(pending);
+		goto done;
+	}
+	if (bs.slot[0] != other || strcmp(bs.trial, "1") || !strchr(id, '-')) {
+		ok = true;
+		goto done;
+	}
+	if (step == TRIAL_PAUSE) {
+		fd = openat(pending, "trial", O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
+		if (fd < 0) goto done;
+		ok = write(fd, id, (size_t)n) == n && !fsync(fd);
+		if (close(fd) || !ok || fsync(pending)) {
+			unlinkat(pending, "trial", 0);
+			ok = false;
+			goto done;
+		}
+	} else {
+		up_bootstate_set_version(&bs, other, "-");
+		strcpy(bs.try_, "0");
+	}
+	snprintf(bs.slot, sizeof bs.slot, "%c", up_slot_running());
+	strcpy(bs.trial, "0");
+	ok = up_bootstate_write(boot, &bs) == SAFEMOVE_DONE;
+done:
+	up_boot_close();
+	return ok;
+}
+
 /* Back on Stable: what Test brought that is not in yet goes, as Stable never
  * installs a release candidate. A candidate's folder staged in
  * ZyperOS.next or its system in .zyperos-system, and a candidate's system
@@ -1281,7 +1666,7 @@ static bool staged_version(const char *dir, char *out, size_t n)
 static void drop_test_builds(void)
 {
 	const char *dirs[2] = { g_next_folder, g_sysnext };
-	char v[32], err[200];
+	char v[32];
 	int i;
 
 	for (i = 0; i < 2; i++)
@@ -1289,24 +1674,7 @@ static void drop_test_builds(void)
 			rm_rf(dirs[i]);
 			logf_("stable channel: the staged test build %s goes (%s)", v, dirs[i]);
 		}
-	if (g_slots) {
-		const char *boot = up_boot_open(err, sizeof err);
-		up_bootstate bs;
-		char other = up_slot_other();
-
-		if (boot && up_bootstate_read(boot, &bs) && bs.slot[0] == other && !strcmp(bs.trial, "1") &&
-		    strchr(up_bootstate_version(&bs, other), '-')) {
-			snprintf(v, sizeof v, "%s", up_bootstate_version(&bs, other));
-			snprintf(bs.slot, sizeof bs.slot, "%c", up_slot_running());
-			strcpy(bs.trial, "0");
-			strcpy(bs.try_, "0");
-			up_bootstate_set_version(&bs, other, "-");
-			if (up_bootstate_write(boot, &bs))
-				logf_("stable channel: test system %s in slot %c will not start; slot %c starts next", v, other,
-				      up_slot_running());
-		}
-		if (boot) up_boot_close();
-	}
+	if (g_slots && !channel_trial(TRIAL_DROP, -1)) logf_("stable channel: cannot clear the pending trial");
 	sync();
 }
 
@@ -1336,22 +1704,32 @@ static bool channel_switch(void)
 	return true;
 }
 
-/* MENU > Update Channel as the launcher has it now: its copy of the
- * setting in the state folder ("update_channel", stable or test), written
- * at every change and at a start when it differs. A download started on
- * Test may end after the player went back to Stable, so what makes a test
- * build installable asks this, not the --channel it was started with. No
- * copy (a launcher from before it): --channel. */
+/* Neither a stale Test copy nor an older Test command may grant permission
+ * alone. A launcher from before the copy passes only --channel. */
 static bool channel_test_now(void)
 {
-	char p[PATH_MAX], v[16];
+	char p[PATH_MAX], pending[PATH_MAX], buf[8];
+	struct stat st, current;
+	int fd;
+	bool allowed = false;
 
+	if (!C.test) return false;
 	snprintf(p, sizeof p, "%s/update_channel", C.state);
-	if (read_small(p, v, sizeof v)) {
-		if (!strcmp(v, "test")) return true;
-		if (!strcmp(v, "stable")) return false;
+	snprintf(pending, sizeof pending, "%s/update_channel.pending", C.state);
+	fd = open(p, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
+	if (fd < 0) {
+		/* Legacy card: still no copy after checking for a change. */
+		return errno == ENOENT && lstat(pending, &st) && errno == ENOENT &&
+		       lstat(p, &st) && errno == ENOENT;
 	}
-	return C.test;
+	/* Keep the descriptor until the last comparison. A whole change can
+	 * come and go during the read, leaving no marker but a new file. */
+	if (!fstat(fd, &st) && S_ISREG(st.st_mode) && st.st_size == 5 &&
+	    read(fd, buf, sizeof buf) == 5 && !memcmp(buf, "test\n", 5) &&
+	    lstat(pending, &current) && errno == ENOENT && !lstat(p, &current) &&
+	    st.st_dev == current.st_dev && st.st_ino == current.st_ino) allowed = true;
+	close(fd);
+	return allowed;
 }
 
 /* A test build (a version with a suffix) goes in only on Test. On Stable a
@@ -1373,6 +1751,7 @@ static int refuse_test_build(const char *version)
 	snprintf(p, sizeof p, "%s/%s", C.state, latest_name());
 	unlink(p);
 	sync();
+	g_not_installed = "test";
 	say("error", "%s is a test build and Update Channel is Stable: not installed", version);
 	return 2;
 }
@@ -1435,6 +1814,13 @@ static int do_check(up_manifest *m, bool keep)
 		}
 		say("uptodate", "%s is the newest release", m->version);
 		return 1;
+	}
+	/* A cable supplies its own list, and the channel can also have
+	 * changed during a look. Never offer a candidate we cannot stage. */
+	if (channel_refuses(m->version)) {
+		free(b.p);
+		say("error", "the saved update channel does not allow %s", m->version);
+		return 2;
 	}
 	if (!G_SYS && up_version_cmp(m->min_system, C.sys_version) > 0) {
 		free(b.p);
@@ -1872,6 +2258,7 @@ static int do_download(void)
 	}
 	if (staged_ready(&m)) {
 		int rc = 0;
+		g_not_installed = "failed";
 		if (G_SYS) rc = install_system(&m);
 		else say("ready", "%s is downloaded and checked: restart to install it", m.version);
 		up_manifest_free(&m);
@@ -2013,12 +2400,14 @@ static int do_download(void)
 		logf_("%d files did not match: getting them again", st.bad);
 	}
 	if (st.bad) {
+		g_not_installed = "failed";
 		say("error", "%d files did not match the list twice", st.bad);
 		free(need);
 		up_manifest_free(&m);
 		return 2;
 	}
 
+	g_not_installed = "failed";
 	for (i = 0; i < m.ndirs; i++) {
 		snprintf(p, sizeof p, "%s/%s", C.next, m.dirs[i]);
 		mkdirs(p);
@@ -2117,11 +2506,14 @@ static int do_cancel(void)
 
 /* rollback: the swap happens at the next start (update/apply.sh). Refused
  * when the previous version is older than the system image's own ZyperOS,
- * which /etc/init.d/zyperos would copy straight back over it. */
+ * which /etc/init.d/zyperos would copy straight back over it, and when it
+ * needs a newer system: it was the other slot's, and apply.sh would take it
+ * out again. */
 static int do_rollback(void)
 {
-	char p[PATH_MAX], v[32];
+	char p[PATH_MAX], v[32], min[32];
 
+	g_not_installed = "back";
 	installed_version(S.installed, sizeof S.installed);
 	if (!read_system()) { say("unsupported", "this system image has no System Update"); return 2; }
 	snprintf(p, sizeof p, "%s/VERSION", C.prev);
@@ -2131,8 +2523,14 @@ static int do_rollback(void)
 		say("error", "%s is older than this system image's %s", v, C.sys_version);
 		return 2;
 	}
+	snprintf(p, sizeof p, "%s/MIN-SYSTEM", C.prev);
+	if (strcmp(v, C.sys_version) && read_small(p, min, sizeof min) && up_version_cmp(min, C.sys_version) > 0) {
+		say("error", "%s needs system %s, and this is %s", v, min, C.sys_version);
+		return 2;
+	}
+	logs_out_of_folder();
 	snprintf(p, sizeof p, "%s/rollback", C.state);
-	if (!write_file(p, v, strlen(v))) { say("error", "cannot write %s", p); return 2; }
+	if (!ask_folder_back(p, v, C.sys_version)) { say("error", "cannot write %s", p); return 2; }
 	sync();
 	say("rollback", "restart to go back to %s", v);
 	return 0;
@@ -2188,6 +2586,9 @@ static void drive_done(void)
 	bool used = !strcmp(S.state, "ready") || !strcmp(S.state, "uptodate");
 	bool bad = !strcmp(S.state, "error") || !strcmp(S.state, "unsupported");
 
+	/* A look that Roll Back stopped (stop_look) read nothing wrong: the
+	 * folder waits for the next one */
+	if (g_stop && !strcmp(S.state, "error")) return;
 	if (!used && !bad && strcmp(S.state, "needs-system") && strcmp(S.state, "too-big")) return;
 	drive_dir(dir, sizeof dir);
 	rm_rf(dir);
@@ -2230,6 +2631,62 @@ static int check_all(void)
 		if (rc != 2 && S.version[0]) up_manifest_free(&m);
 	}
 	return rc;
+}
+
+/* A look at work (state checking) is told to stop: it only reads. The status
+ * names its program, which holds the lock. */
+static void stop_look(int sig)
+{
+	char p[PATH_MAX], line[256], comm[256];
+	bool look = false;
+	long pid = 0;
+	FILE *f;
+
+	snprintf(p, sizeof p, "%s/status", C.state);
+	if (!(f = fopen(p, "r"))) return;
+	while (fgets(line, sizeof line, f)) {
+		if (!strcmp(line, "state checking\n")) look = true;
+		sscanf(line, "pid %ld", &pid);
+	}
+	fclose(f);
+	if (!look || pid <= 1) return;
+	/* A status from before a power cut names a pid that is another program's */
+	snprintf(p, sizeof p, "/proc/%ld/comm", pid);
+	if (read_small("/proc/self/comm", line, sizeof line) && (!read_small(p, comm, sizeof comm) || strcmp(comm, line))) return;
+	kill((pid_t)pid, sig);
+}
+
+/* One copy at a time. Another may be a look that the launcher started as Wi-Fi
+ * joined, or the launcher's own question whether one runs (up_running), which
+ * has the lock for a moment. So each waits:
+ * - confirm for as long as a look can last. It is asked for once a start, and a
+ *   system on trial whose word is lost is given up at its third start;
+ * - rollback stops the look and goes on, as the page waits for it. A look that
+ *   has not ended after 3 s is ended. While a download is at work the page has
+ *   Cancel in Roll Back's place;
+ * - the others a second.
+ * False with the lock not had. */
+static bool take_lock(int fd, const char *cmd)
+{
+	bool confirm = !strcmp(cmd, "confirm"), back = !strcmp(cmd, "rollback");
+	const char *w = getenv("ZYPEROS_UPDATE_LOCK_WAIT");
+	int s = w ? atoi(w) : confirm ? 300 : back ? 5 : 1, i;
+	char p[PATH_MAX];
+
+	for (i = 0; flock(fd, LOCK_EX | LOCK_NB); i++) {
+		if (i >= s * 10) {
+			snprintf(p, sizeof p, "%s/log", C.state);
+			g_log = fopen(p, "a");
+			logf_("%s: another copy is still at work after %d s: not done%s", cmd, s, confirm ? " in this start" : "");
+			if (g_log) fclose(g_log);
+			g_log = NULL;
+			return false;
+		}
+		if (back && i == 0) stop_look(SIGTERM);
+		if (back && i == 30) stop_look(SIGKILL);
+		usleep(100000);
+	}
+	return true;
 }
 
 static void usage(void)
@@ -2311,6 +2768,25 @@ int main(int argc, char **argv)
 	snprintf(g_sysnext, sizeof g_sysnext, "%s/.zyperos-system", card);
 	snprintf(C.prev, sizeof C.prev, "%s/ZyperOS.prev", card);
 	snprintf(C.state, sizeof C.state, "%s/.userdata/%s/update", card, device);
+	/* Internal save step, before the database commit. It only needs the
+	 * boot lock, not the download lock. It never reads a release source. */
+	if (!strcmp(cmd, "prepare-stable") || !strcmp(cmd, "finish-channel")) {
+		bool finish = !strcmp(cmd, "finish-channel"), ok;
+		struct stat st;
+		char value[16];
+		int fd, slots;
+
+		snprintf(p, sizeof p, "%s/update_channel", C.state);
+		if ((!finish && C.test) || lstat(p, &st) || !S_ISREG(st.st_mode) || st.st_size != (C.test ? 5 : 7) ||
+		    !read_small(p, value, sizeof value) || strcmp(value, C.test ? "test" : "stable")) return 2;
+		snprintf(p, sizeof p, "%s/update_channel.pending", C.state);
+		fd = open(p, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+		if (fd < 0) return 2;
+		slots = up_slots_probe();
+		ok = slots == 1 ? channel_trial(finish ? TRIAL_FINISH : TRIAL_PAUSE, fd) : !finish && slots == 0;
+		close(fd);
+		return ok ? 0 : 2;
+	}
 	snprintf(C.keys, sizeof C.keys, "%s", keys ? keys : getenv("ZYPEROS_UPDATE_KEYS") ? getenv("ZYPEROS_UPDATE_KEYS") : "/etc/zyperos/update-keys");
 	snprintf(C.system, sizeof C.system, "%s", sys ? sys : getenv("ZYPEROS_UPDATE_SYSTEM") ? getenv("ZYPEROS_UPDATE_SYSTEM") : "/etc/zyperos/system");
 	snprintf(C.cacert, sizeof C.cacert, "%s/cacert.pem", C.live);
@@ -2353,7 +2829,7 @@ int main(int argc, char **argv)
 	}
 	snprintf(p, sizeof p, "%s/lock", C.state);
 	lock = open(p, O_RDWR | O_CREAT, 0644);
-	if (lock < 0 || flock(lock, LOCK_EX | LOCK_NB)) {
+	if (lock < 0 || !take_lock(lock, cmd)) {
 		fprintf(stderr, "zyperos-update: another copy is running\n");
 		return 3;
 	}
@@ -2404,7 +2880,9 @@ int main(int argc, char **argv)
 	} else if (!strcmp(cmd, "rollback")) {
 		read_system();
 		rc = g_slots ? rollback_system() : 1;
-		if (rc == 1) rc = do_rollback();
+		/* The folder's own step back, its status with the slot too:
+		 * confirm drops one that names no slot (status_of_slot) */
+		if (rc == 1) { slots_status(); rc = do_rollback(); }
 	} else if (!strcmp(cmd, "confirm")) {
 		rc = do_confirm();
 	} else {

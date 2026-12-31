@@ -59,6 +59,14 @@ static bool exists(const char *path)
 	return lstat(path, &st) == 0;
 }
 
+/* Not there, for certain: an lstat that fails another way is not that */
+static bool gone(const char *path)
+{
+	struct stat st;
+
+	return lstat(path, &st) != 0 && errno == ENOENT;
+}
+
 /* A LUN's attributes, then its file: false when one would not take (the
  * file not set then). Each one counts: a drive with another inquiry is one
  * ZyperOS Installer would not know (inquiry.h) */
@@ -126,6 +134,35 @@ bool luns_off(const char *g)
 	fn_path(fn, g);
 	if (exists(fn) && rmdir(fn)) whole = false;
 	return whole;
+}
+
+/* A LUN's file read, and empty: the kernel has it closed */
+static bool closed(const char *path)
+{
+	char c;
+	int fd = open(path, O_RDONLY | O_CLOEXEC);
+	ssize_t got;
+
+	if (fd < 0) return false;
+	got = read(fd, &c, 1);
+	close(fd);
+	return got == 0 || (got == 1 && c == '\n');
+}
+
+bool luns_free(const char *g)
+{
+	char p[P_MAX];
+
+	fn_path(p, g);
+	if (gone(p)) return true;
+	for (int k = 0; k < LUNS_MAX; k++) {
+		/* lun.0 is there as long as the function is */
+		lun_path(p, g, k, NULL);
+		if (k > 0 && gone(p)) continue;
+		lun_path(p, g, k, "file");
+		if (!closed(p)) return false;
+	}
+	return true;
 }
 
 bool luns_any_file(const char *g, int n)

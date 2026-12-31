@@ -3,7 +3,7 @@
  * p2d's checks (tools/p2d-check.py, and the play page's).
  *
  *     p2d-feed --share PATH [--fps 60] [--rgba FILE] [--frames N]
- *              [--buttons MASK] [--players N]
+ *              [--buttons MASK] [--players N] [--sound RATE]
  *
  * The file is made as Diatom makes it (diatom/src/player2.c): a new file of
  * P2S_SIZE, the system's buttons and players (as SETPLAYER2's buttons= and
@@ -19,11 +19,15 @@
  * frame n shows the file's frame (n-1) % count, which is what the play
  * page's check compares the canvas with.
  *
+ * --sound RATE writes a tone of 441 Hz too, RATE samples a second, a batch a
+ * frame as a core hands its sound over. Without it the share has no sound.
+ *
  * --frames N stops after N frames and keeps the share as it is, the picture
  * holding still for a check to look at. SIGTERM (or SIGINT) clears the magic
  * and removes the file, as Diatom does when a game ends. */
 #include <errno.h>
 #include <fcntl.h>
+#include <math.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -49,7 +53,7 @@ static void on_term(int sig)
 static void usage(void)
 {
 	fprintf(stderr, "usage: p2d-feed --share PATH [--fps 60] [--rgba FILE] [--frames N]"
-	                " [--buttons MASK] [--players N]\n");
+	                " [--buttons MASK] [--players N] [--sound RATE]\n");
 	exit(2);
 }
 
@@ -140,7 +144,8 @@ static p2s_head *share_make(const char *path, uint32_t buttons, long players)
 int main(int argc, char **argv)
 {
 	const char *share = NULL, *rgba = NULL;
-	long fps = 60, frames = -1, players = 0;
+	long fps = 60, frames = -1, players = 0, sound = 0;
+	unsigned long long played = 0;
 	uint32_t buttons = 0;
 	unsigned long count = 0, k;
 	uint32_t *fixture = NULL, *drawn = NULL;
@@ -155,10 +160,11 @@ int main(int argc, char **argv)
 		else if (!strcmp(argv[i], "--frames") && i + 1 < argc) frames = strtol(argv[++i], NULL, 10);
 		else if (!strcmp(argv[i], "--buttons") && i + 1 < argc)
 			buttons = (uint32_t)strtoul(argv[++i], NULL, 0);
+		else if (!strcmp(argv[i], "--sound") && i + 1 < argc) sound = strtol(argv[++i], NULL, 10);
 		else if (!strcmp(argv[i], "--players") && i + 1 < argc) players = strtol(argv[++i], NULL, 10);
 		else usage();
 	}
-	if (!share || fps <= 0 || fps > 1000) usage();
+	if (!share || fps <= 0 || fps > 1000 || sound < 0 || sound > 48000) usage();
 	if (rgba && !(fixture = load_rgba(rgba, &count))) return 1;
 	if (!rgba && !(drawn = malloc((size_t)W * H * 4))) return 1;
 
@@ -182,6 +188,16 @@ int main(int argc, char **argv)
 			px = drawn;
 		}
 		p2s_write(hd, px, W, H, (size_t)W * 4, 1);
+		if (sound) {
+			int16_t pcm[4096];
+			unsigned long long to = (unsigned long long)(k + 1) * (unsigned long long)sound / (unsigned long long)fps;
+			size_t n = 0;
+
+			for (; played < to && n < sizeof pcm / sizeof *pcm / 2; played++, n++)
+				pcm[2 * n] = pcm[2 * n + 1] = (int16_t)(12000.0 * sin(2.0 * 3.14159265358979 * 441.0
+					* (double)(played % (unsigned long long)sound) / (double)sound));
+			p2s_sound_write(hd, pcm, n, (uint32_t)sound);
+		}
 
 		/* On a schedule, not a sleep after each frame, so the rate is the
 		 * rate; a feed far behind (a stopped process) starts over from now

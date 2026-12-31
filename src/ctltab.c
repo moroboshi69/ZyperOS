@@ -244,7 +244,9 @@ int ct_rows(const ct_model *m, ct_row *ids, menu_row *out, unsigned *vcol, ct_bu
 		} else {
 			const unsigned with = ct_partners(m, i);
 
-			if (ct_says_nothing(m, c)) snprintf(b->val[i], sizeof b->val[i], "%s", T(S_CONTROLS_NOTHING));
+			if ((i == RM_L2 || i == RM_R2) && m->alone[i == RM_R2])
+				snprintf(b->val[i], sizeof b->val[i], "%s", m->alone[i == RM_R2]);
+			else if (ct_says_nothing(m, c)) snprintf(b->val[i], sizeof b->val[i], "%s", T(S_CONTROLS_NOTHING));
 			else ctl_remap_say(m->tag, m->ext, m->core, c, b->val[i], sizeof b->val[i]);
 			/* A game button another button gives too: its glyph after the
 			 * value, dim (MENU_PARTNER_MARK; my pick in the Controls lab,
@@ -277,6 +279,7 @@ int ct_rows(const ct_model *m, ct_row *ids, menu_row *out, unsigned *vcol, ct_bu
 	}
 	ROW(CT_RESET, ((menu_row){ T(S_GAMEMENU_RESET_BUTTONS), NULL, ct_reset_live(m) }), 0u);
 	ROW(CT_HOTKEYS, ((menu_row){ ctl_page_name(CTL_HOTKEYS), NULL, true }), 0u);
+	if (m->speed_offered) ROW(CT_SPEED, ((menu_row){ T(S_SPEED_PAGE), NULL, true }), 0u);
 	/* The sticks' calibration, the handheld's and not the game's: after
 	 * Hotkeys, Calibrated in accent-ink as a changed button is (my pick in
 	 * the stick calibration lab, 2026-12-01) */

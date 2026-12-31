@@ -67,6 +67,8 @@ void su_status_parse(const char *text, su_status *out)
 			out->rb_folder = !strcmp(val, "back")    ? SU_RB_BACK :
 			                 !strcmp(val, "stays")   ? SU_RB_STAYS :
 			                 !strcmp(val, "refused") ? SU_RB_REFUSED : SU_RB_UNSAID;
+		} else if (!strcmp(line, "not-installed")) {
+			snprintf(out->not_installed, sizeof out->not_installed, "%s", val);
 		} else if (!strcmp(line, "message")) {
 			snprintf(out->message, sizeof out->message, "%s", val);
 		} else if (!strcmp(line, "time")) {
@@ -77,6 +79,20 @@ void su_status_parse(const char *text, su_status *out)
 			out->drive = !strcmp(val, "drive");
 		}
 	}
+}
+
+bool su_start_once(const char *cmdline)
+{
+	static const char word[] = "zyperos.once=1";
+	const char *w = cmdline;
+
+	while ((w = strstr(w, word))) {
+		const char *end = w + sizeof word - 1;
+
+		if ((w == cmdline || w[-1] == ' ') && (!*end || *end == ' ' || *end == '\n')) return true;
+		w = end;
+	}
+	return false;
 }
 
 int su_version_cmp(const char *a, const char *b)
@@ -421,9 +437,17 @@ void su_page_build(const su_view *v, su_page *p)
 		key(p, "B", T(S_UPDATE_LATER), SUA_BACK);
 		return;
 	case SU_ERROR:
-		if (v->st.version[0]) {
+		if (!strcmp(v->st.not_installed, "back")) {
+			/* A Roll Back that could not be written: Y asks for it
+			 * again, and nothing is to be downloaded */
+			snprintf(p->warn, sizeof p->warn, "%s", T(S_UPDATE_BACK_FAILED));
+			if (reach(v)) key(p, "A", T(S_UPDATE_LOOK_AGAIN), SUA_CHECK);
+		} else if (v->st.version[0]) {
 			size_line(v, p->sub, sizeof p->sub);
-			snprintf(p->warn, sizeof p->warn, "%s", T(S_UPDATE_DOWNLOAD_FAILED));
+			snprintf(p->warn, sizeof p->warn, "%s",
+			         T(!strcmp(v->st.not_installed, "test")     ? S_UPDATE_TEST_REFUSED :
+			           !strcmp(v->st.not_installed, "failed")   ? S_UPDATE_INSTALL_FAILED :
+			                                                      S_UPDATE_DOWNLOAD_FAILED));
 			if (reach(v)) key(p, "A", T(S_UPDATE_TRY_AGAIN), SUA_DOWNLOAD);
 		} else {
 			snprintf(p->sub, sizeof p->sub, "%s", T(S_UPDATE_COULD_NOT_LOOK));

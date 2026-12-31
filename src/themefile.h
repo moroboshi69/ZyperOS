@@ -67,4 +67,10 @@ bool themefile_write(const char *path, int theme);
 bool themefile_write_bar(const char *path, int theme, const ds_theme *bar);
 int themefile_read_bar(const char *path, ds_theme *bar);
 
+/* CORNERS: SQUARE, for the same bar (osdbar_square): a last line, the word
+ * `square`, there only while it is on. The _look functions are the _bar ones
+ * with it: `square` (when not NULL) is false for a file without the line. */
+bool themefile_write_look(const char *path, int theme, const ds_theme *bar, bool square);
+int themefile_read_look(const char *path, ds_theme *bar, bool *square);
+
 #endif

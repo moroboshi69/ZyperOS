@@ -1,0 +1,294 @@
+diff --git a/patches/0005-hot-cold-apart.patch b/patches/0005-hot-cold-apart.patch
+new file mode 100644
+index 0000000..453e848
+--- /dev/null
++++ b/patches/0005-hot-cold-apart.patch
+@@ -0,0 +1,288 @@
++diff --git a/src/core/cpu/jit/a64/translate.cpp b/src/core/cpu/jit/a64/translate.cpp
++index f1a7d634..36a80baa 100644
++--- a/src/core/cpu/jit/a64/translate.cpp
+++++ b/src/core/cpu/jit/a64/translate.cpp
++@@ -39,6 +39,10 @@ using arm::TOp;
++ constexpr u32 MAX_INSTRS = 64;
++ constexpr size_t BLOCK_LIMIT = 28u << 10;    // hot + cold bytes; keeps every cross-section tbnz in range
++ constexpr size_t COLD_CAP = 32u << 10;
+++// Room one instruction needs in a stretch's gap, hot and cold sections together
+++// (runtime.cpp's STRETCH_LEAST is above it). The most one emits is 152 hot +
+++// 260 cold bytes on AArch64 (GS:DD, NSMB, Pokemon White; 2026-12-04).
+++constexpr size_t SPLIT_ROOM = 1024;
++ constexpr u32 OFF_SPSR = offsetof(CpuContext, hot) + offsetof(JitHot, spsr);
++ 
++ // Flag bits for the liveness pass.
++@@ -359,6 +363,7 @@ public:
++   }
++ 
++   bool run();
+++  void set_cold_top(u8* top) { cold_top_ = top; }
++ 
++ private:
++   JitCpu& jc_;
++@@ -389,6 +394,7 @@ private:
++   u32 dbytes_ = 0;             // hot bytes added by the counter itself
++ 
++   u8* cold_buf_;
+++  u8* cold_top_ = nullptr;   // where the cold section ends (the far end of the stretch's free gap)
++   Emitter cold_;
++   Emitter* cur_;
++   struct Fix { size_t at; bool at_cold; size_t target; bool target_cold; const void* abs; };
++@@ -446,19 +452,22 @@ private:
++ 
++   bool finish() {
++     assert(!in_cold());
++-    const size_t cold_base = hot_.size();
++-    blk_.hot_size = static_cast<u32>(cold_base);
+++    const size_t hot_size = hot_.size();
+++    blk_.hot_size = static_cast<u32>(hot_size);
++     if (dslot_) { dslot_->hot_bytes = blk_.hot_size - dbytes_; dslot_->guest_instrs = dinstrs_; }
++     if (hot_.remaining() < cold_.size() + 64) return false;
++-    std::memcpy(hot_.cur(), cold_buf_, cold_.size());
++-    hot_.set_pos(cold_base + cold_.size());
++-    u8* base = hot_.base();
+++    u8* const base = hot_.base();
+++    u8* const cold_at = cold_top_ - cold_.size();
+++    const size_t cold_base = static_cast<size_t>(cold_at - base);
+++    std::memcpy(cold_at, cold_buf_, cold_.size());
+++    blk_.cold = cold_at;
+++    blk_.size = static_cast<u32>(hot_size + cold_.size());
++     for (const Fix& f : fixes_) {
++       u8* at = base + (f.at_cold ? cold_base + f.at : f.at);
++       const u8* target = f.abs ? static_cast<const u8*>(f.abs) : base + (f.target_cold ? cold_base + f.target : f.target);
++       Emitter::patch_rel(at, target);
++     }
++-    assert(hot_.size() >= 12 && "kill_block patches 12 bytes at the entry");
+++    assert(hot_size >= 12 && "kill_block patches 12 bytes at the entry");
++     for (const FmSiteRel& s : fm_sites_) rt().fm_new.push_back({s.fault, s.patch, static_cast<u32>(cold_base) + s.resume_cold, s.guest});
++     return true;
++   }
++@@ -2152,7 +2161,8 @@ bool Translator::run() {
++   for (size_t i = 0; i < instrs_.size(); ++i) {
++     const Instr& in = instrs_[i];
++     if (i > 0 && hot_.size() + cold_.size() > BLOCK_LIMIT) { end_addr = in.addr; break; }
++-    if (hot_.remaining() < 8192 || cold_.remaining() < 4096) return false;
+++    // Room for one instruction: the hot and cold sections come out of the same gap.
+++    if (hot_.remaining() < cold_.size() + SPLIT_ROOM || cold_.remaining() < 4096) return false;
++     pc_ = in.addr;
++     live_ = in.live_out;
++     if (rt().trace) { flush_pending(); emit_trace(in.raw); }
++@@ -2179,11 +2189,11 @@ bool Translator::run() {
++ 
++ } // namespace
++ 
++-bool backend::translate_block(JitCpu& jc, u32 key, u8* buf, size_t cap, Block& b, u32& size) {
++-  Emitter e(buf, cap);
+++bool backend::translate_block(JitCpu& jc, u32 key, u8* buf, u8* cold_top, Block& b) {
+++  Emitter e(buf, static_cast<size_t>(cold_top - buf));
++   Translator t(jc, key, e, b);
+++  t.set_cold_top(cold_top);
++   if (!t.run()) return false;
++-  size = static_cast<u32>(e.size());
++   return true;
++ }
++ 
++diff --git a/src/core/cpu/jit/jit.h b/src/core/cpu/jit/jit.h
++index c9fede8e..893e0a7c 100644
++--- a/src/core/cpu/jit/jit.h
+++++ b/src/core/cpu/jit/jit.h
++@@ -20,6 +20,7 @@ struct Stats {
++   u64 entries = 0;             // native entries (one per scheduler slice at most)
++   u64 code_bytes = 0;          // native bytes emitted (cold sections included)
++   u64 hot_bytes = 0;           // of which hot-section (fast path) bytes
+++  u64 stretch_waste = 0;       // bytes left unused at the ends of stretches
++   u64 slow_accesses = 0;       // loads/stores that left the inline page-table path
++   u64 blocks_revived = 0;      // killed blocks whose guest bytes matched again
++   u64 bios_sha1_blocks = 0;    // DSi BIOS SHA-1 blocks run natively
++diff --git a/src/core/cpu/jit/jit_internal.h b/src/core/cpu/jit/jit_internal.h
++index 8d8a2436..a99e1fb9 100644
++--- a/src/core/cpu/jit/jit_internal.h
+++++ b/src/core/cpu/jit/jit_internal.h
++@@ -71,7 +71,8 @@ struct Block {
++   u32  key;
++   u8*  entry;
++   u32  size;         // native bytes
++-  u32  hot_size;     // cold section follows
+++  u32  hot_size;     // at `entry`
+++  u8*  cold;         // the cold section (size - hot_size bytes), at the far end of the stretch
++   u32  guest_len;
++   const u8* host_pages[2];   // 2 KB host pages (0-2 used)
++   u32  npages;
++@@ -157,7 +158,15 @@ struct JitCpu {
++ struct Runtime {
++   u8*    arena = nullptr;
++   size_t cap = 0;
++-  size_t pos = 0;
+++  // The arena past the stubs is handed out in stretches of STRETCH bytes. Hot
+++  // sections fill a stretch upward from its start and cold sections downward
+++  // from its end, so the code a game runs is packed by the cache line and what
+++  // it never fetches is elsewhere. A stretch is short enough that every
+++  // hot/cold branch reaches (A64 tbz: +-32 KB).
+++  static constexpr size_t STRETCH = 32u << 10;
+++  size_t pos = 0;              // where the next block's hot section goes
+++  size_t cold_pos = 0;         // the stretch's cold sections start here; [pos, cold_pos) is free
+++  size_t next = 0;             // arena past this was never in a stretch
++   size_t stubs_end = 0;        // arena below this is permanent
++   bool   stubs_fast = false;   // the timing model the stubs were emitted for (g_fast_timing)
++   bool   need_reset = false;   // reset at the next safe point
++@@ -247,8 +256,10 @@ namespace backend {
++ // Bytes the killed-block redirect overwrites; every block is at least this long.
++ constexpr u32 ENTRY_PATCH = 12;
++ void emit_stubs(Runtime& rt);
++-// False when out of room (caller resets the arena).
++-bool translate_block(JitCpu& jc, u32 key, u8* buf, size_t cap, Block& b, u32& size);
+++// The hot section goes at buf and the cold section ends at cold_top; what is
+++// between them is free. Sets b.hot_size, b.cold and b.size. False when the
+++// block does not fit (the caller tries a new stretch, or resets the arena).
+++bool translate_block(JitCpu& jc, u32 key, u8* buf, u8* cold_top, Block& b);
++ void write_entry_redirect(u8* entry, u32 key, const u8* dispatch);
++ bool fastmem_capable();
++ void patch_link(u8* site, const u8* target);
++diff --git a/src/core/cpu/jit/runtime.cpp b/src/core/cpu/jit/runtime.cpp
++index 80f06798..8dba9ed0 100644
++--- a/src/core/cpu/jit/runtime.cpp
+++++ b/src/core/cpu/jit/runtime.cpp
++@@ -36,7 +36,10 @@ namespace ds::jit {
++ namespace {
++ // 32-bit: A32 reaches the stubs with `b`/`bl` (+-32 MB).
++ constexpr size_t ARENA_BYTES = sizeof(void*) >= 8 ? (64u << 20) : (32u << 20);
++-constexpr size_t BLOCK_MARGIN = 64u << 10;    // max bytes one block may emit
+++// A stretch with less room than this is left for a new one (the
+++// backends want 1 KB for an instruction). Most blocks are a few hundred bytes;
+++// a larger one that does not fit is translated again in a new stretch.
+++constexpr size_t STRETCH_LEAST = 2048;
++ // Bounds Block metadata growth (reset forced when reached).
++ constexpr size_t MAX_BLOCKS = ARENA_BYTES / 4 * 3 / sizeof(Block);
++ 
++@@ -199,7 +202,7 @@ void reset_arena() {
++   r.fm_rels.clear();
++   r.block_pool.clear();
++   r.blocks_live = 0;
++-  r.pos = r.stubs_end;
+++  r.pos = r.cold_pos = r.next = r.stubs_end;
++   r.need_reset = false;
++   r.stats.flushes++;
++ }
++@@ -277,7 +280,10 @@ static void perf_map_add(const Block* b, bool arm9) {
++   FILE* map = perf_map_file();
++   if (!map) return;
++   std::fprintf(map, "%llx %x jit%c_%08x%s\n", static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(b->entry)),
++-               b->size, arm9 ? '9' : '7', key_pc(b->key), key_thumb(b->key) ? "t" : "");
+++               b->hot_size, arm9 ? '9' : '7', key_pc(b->key), key_thumb(b->key) ? "t" : "");
+++  if (b->size > b->hot_size)
+++    std::fprintf(map, "%llx %x jit%c_%08x%s_cold\n", static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(b->cold)),
+++                 b->size - b->hot_size, arm9 ? '9' : '7', key_pc(b->key), key_thumb(b->key) ? "t" : "");
++ }
++ 
++ static void perf_map_stubs(const Runtime& r) {
++@@ -392,7 +398,7 @@ static void install(JitCpu& jc, Block* b) {
++   Runtime& r = g_rt;
++   if (r.debug) {
++     std::fprintf(stderr, "[jit] block %08x (%u bytes):", b->key, b->size);
++-    for (u32 i = 0; i < b->size; i += 4) { u32 w; std::memcpy(&w, b->entry + i, 4); std::fprintf(stderr, " %08x", w); }
+++    for (u32 i = 0; i < b->size; i += 4) { u32 w; std::memcpy(&w, i < b->hot_size ? b->entry + i : b->cold + (i - b->hot_size), 4); std::fprintf(stderr, " %08x", w); }
++     std::fputc('\n', stderr);
++   }
++   perf_map_add(b, jc.arm9);
++@@ -446,7 +452,7 @@ Block* translate(JitCpu& jc, u32 key) {
++       churn::lead_n++; churn::lead_sum += dt;
++     }
++   }
++-  if (r.pos + BLOCK_MARGIN > r.cap || r.blocks_live >= MAX_BLOCKS) return nullptr;   // caller resets the arena
+++  if (r.blocks_live >= MAX_BLOCKS) return nullptr;   // caller resets the arena
++   {
++     const u64 f = jc.ctx->nds->frame_count;
++     if (f != r.tx_frame) { r.tx_frame = f; r.tx_in_frame[0] = r.tx_in_frame[1] = 0; }
++@@ -458,24 +464,46 @@ Block* translate(JitCpu& jc, u32 key) {
++     }
++   }
++   Block* b = &r.block_pool.emplace_back(Block{});
++-  b->key = key;
++-  b->owner = jc.arm9 ? 0 : 1;
++-  b->pooled = true;
++-  u32 size = 0;
++   r.fm_new.clear();
++   {
++     DS_PROF(JIT_TX_GEN);
++-    if (!backend::translate_block(jc, key, r.arena + r.pos, BLOCK_MARGIN, *b, size)) { r.block_pool.pop_back(); r.fm_new.clear(); return nullptr; }
+++    // Into the stretch being filled while it has room for an ordinary block;
+++    // one that does not fit there is translated again in a new stretch.
+++    bool fresh = false, done = false;
+++    for (;;) {
+++      if (fresh || r.cold_pos - r.pos < STRETCH_LEAST) {
+++        if (r.next + Runtime::STRETCH > r.cap) break;   // arena full
+++        r.stats.stretch_waste += r.cold_pos - r.pos;
+++        r.pos = r.next;
+++        r.next += Runtime::STRETCH;
+++        r.cold_pos = r.next;
+++        fresh = true;
+++      }
+++      *b = Block{};
+++      b->key = key;
+++      b->owner = jc.arm9 ? 0 : 1;
+++      b->pooled = true;
+++      r.fm_new.clear();
+++      done = backend::translate_block(jc, key, r.arena + r.pos, r.arena + r.cold_pos, *b);
+++      if (done || fresh) break;
+++      fresh = true;
+++    }
+++    if (!done) { r.block_pool.pop_back(); r.fm_new.clear(); return nullptr; }
++   }
++   b->entry = r.arena + r.pos;
++-  b->size = size;
++   if (!r.fm_new.empty()) {
++-    r.fm_blocks.push_back({b->entry, b->size, static_cast<u32>(r.fm_rels.size()), static_cast<u32>(r.fm_new.size())});
+++    r.fm_blocks.push_back({b->entry, b->hot_size, static_cast<u32>(r.fm_rels.size()), static_cast<u32>(r.fm_new.size())});
++     r.fm_rels.insert(r.fm_rels.end(), r.fm_new.begin(), r.fm_new.end());
++     r.fm_new.clear();
++   }
++-  r.pos += (b->size + 15) & ~size_t{15};
++-  { DS_PROF(JIT_TX_ICACHE); sync_icache(b->entry, b->size); }
+++  // Hot sections go end to end: 16-byte alignment measured 0.2-1.1 % slower on the RK3566 (2026-12-04).
+++  r.pos += (b->hot_size + 3) & ~size_t{3};
+++  r.cold_pos = static_cast<size_t>(b->cold - r.arena);
+++  {
+++    DS_PROF(JIT_TX_ICACHE);
+++    sync_icache(b->entry, b->hot_size);
+++    if (b->size > b->hot_size) sync_icache(b->cold, b->size - b->hot_size);
+++  }
++   { DS_PROF(JIT_TX_INSTALL); install(jc, b); }
++   return b;
++ }
++@@ -785,6 +813,7 @@ bool attach(NDS& nds, bool arm9, bool arm7) {
++   if (r.arena && r.stubs_fast != g_fast_timing) {
++     reset_arena();
++     backend::emit_stubs(r);
+++    r.cold_pos = r.next = r.pos;
++     r.stubs_fast = g_fast_timing;
++   }
++   if (!r.arena) {
++@@ -813,6 +842,7 @@ bool attach(NDS& nds, bool arm9, bool arm7) {
++       for (u32 i = 0; i < LUT_SIZE; ++i) r.cpus[c].lut[i] = LUT_EMPTY_KEY;
++     }
++     backend::emit_stubs(r);
+++    r.cold_pos = r.next = r.pos;
++     r.stubs_fast = g_fast_timing;
++     perf_map_stubs(r);
++     r.strict = std::getenv("DS_JIT_STRICT") != nullptr;
++@@ -935,14 +965,17 @@ void report(std::FILE* out) {
++   // DS_JIT_DUMP=<path>: dump the arena at exit after a "<base> <size>" line.
++   if (const char* dump = std::getenv("DS_JIT_DUMP")) {
++     if (FILE* f = std::fopen(dump, "wb")) {
++-      std::fprintf(f, "%llx %llx\n", (unsigned long long)reinterpret_cast<uintptr_t>(g_rt.arena), (unsigned long long)g_rt.pos);
++-      std::fwrite(g_rt.arena, 1, g_rt.pos, f);
+++      std::fprintf(f, "%llx %llx\n", (unsigned long long)reinterpret_cast<uintptr_t>(g_rt.arena), (unsigned long long)g_rt.next);
+++      std::fwrite(g_rt.arena, 1, g_rt.next, f);
++       std::fclose(f);
++     }
++   }
++   std::fprintf(out, "[jit] blocks %llu, inline instrs %llu, fallback executions %llu, slow accesses %llu, entries %llu, invalidated %llu, revived %llu, flushes %llu\n",
++                (unsigned long long)s.blocks_translated, (unsigned long long)s.instrs_translated, (unsigned long long)s.instrs_fallback,
++                (unsigned long long)s.slow_accesses, (unsigned long long)s.entries, (unsigned long long)s.blocks_invalidated, (unsigned long long)s.blocks_revived, (unsigned long long)s.flushes);
+++  std::fprintf(out, "[jit] code: %llu KiB hot, %llu KiB cold, in %zu KiB of stretches (%llu KiB left at their ends)\n",
+++               (unsigned long long)(s.hot_bytes >> 10), (unsigned long long)((s.code_bytes - s.hot_bytes) >> 10),
+++               (g_rt.next - g_rt.stubs_end) >> 10, (unsigned long long)(s.stretch_waste >> 10));
++   if (g_rt.cpus[0].fastmem || g_rt.cpus[1].fastmem)
++     std::fprintf(out, "[jit] fastmem: %llu site faults (rewritten to the walk), %zu guest sites on the walk, %zu registered sites\n",
++                  static_cast<unsigned long long>(g_rt.fm_faults), g_rt.fm_slow.size() + g_rt.fm_ring_n, g_rt.fm_rels.size());

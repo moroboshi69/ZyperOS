@@ -27,6 +27,9 @@ BR2_ROOTFS_DEVICE_CREATION_DYNAMIC_DEVTMPFS=y
 BR2_ROOTFS_OVERLAY="$(BR2_EXTERNAL_PX2_PATH)/board/px2/rootfs-overlay"
 BR2_ROOTFS_POST_BUILD_SCRIPT="$(BR2_EXTERNAL_PX2_PATH)/board/px2/post-build.sh"
 BR2_ROOTFS_POST_IMAGE_SCRIPT="$(BR2_EXTERNAL_PX2_PATH)/board/r36s/post-image.sh"
+# The board whose package list board/px2/post-build.sh puts in the card's
+# Licenses folder
+BR2_ROOTFS_POST_SCRIPT_ARGS="r36s"
 
 # Kernel: the Pixel 2's, kernel.org 7.1.2 with ROCKNIX's patches and config
 # from their 20260901 release, with the R36S's changes (board/r36s/
@@ -68,6 +71,13 @@ BR2_PACKAGE_LIBDRM=y
 # libglvnd's libraries in front of Mesa, with libOpenGL.so.0 for the ports
 # that ask SDL for desktop OpenGL (package/mesa3d-px2/mesa3d-px2.mk)
 BR2_PACKAGE_MESA3D_PX2=y
+# PanVK, Mesa's Vulkan, with the Vulkan loader: the PSP's core draws with
+# Vulkan in Diatom, which sets PanVK's opt-in for that core's device alone
+BR2_PACKAGE_MESA3D_PX2_PANVK=y
+# FNA3D with a Vulkan renderer that works on this GPU, outside the library
+# path: over the own one of an FNA port that starts with Vulkan
+# (src/portgfx.h, sd/zyperos/launch.sh)
+BR2_PACKAGE_FNA3D=y
 BR2_PACKAGE_LIBGLVND=y
 BR2_PACKAGE_SDL2=y
 BR2_PACKAGE_SDL2_KMSDRM=y
@@ -79,6 +89,9 @@ BR2_PACKAGE_JACKSWITCH=y
 # ZyperOS's equalizer for ports: a LADSPA plugin alsa-lib's ladspa PCM runs
 # (launch.sh, while the equalizer is on)
 BR2_PACKAGE_ZYPEROS_EQ=y
+# PortMaster's Westonpack ports, drawn with Mesa (portmaster.txt's
+# CRUSTY_LIBUDEV)
+BR2_PACKAGE_CRUSTY_MESA=y
 # The USB port a host for a USB-C DAC, a device for a computer, by the ID pin
 BR2_PACKAGE_USBROLE=y
 BR2_PACKAGE_USBDRIVE=y
@@ -90,6 +103,14 @@ BR2_PACKAGE_GAUGE=y
 # petter the chip reset itself about 21 s into every start (the R36S's
 # device tree, rk3326-gameconsole-r36s-zyperos.dts, says what that did)
 BR2_PACKAGE_HWDOG=y
+# POWER held 4 s through a freeze: the card written, then off, ahead of the
+# RK817's own cut at 6 s (PWRON_LP_OFF_TIME, 0xF7 bits 5:4, 00 as the chip
+# resets and as this board reads, 0x06; the others are 8, 10 and 12 s, RK817
+# datasheet 1.7). Not under 4 s: a normal power-off the same press began stops
+# hwdog about 2 s after it
+BR2_PACKAGE_HWDOG_POWER_MS=4000
+# With a power-off under way (a game still saving), just ahead of that cut
+BR2_PACKAGE_HWDOG_POWER_LATE_MS=5500
 
 # Sound: ZyperOS, diatom (through SDL2) and jackswitch talk to ALSA directly
 BR2_PACKAGE_ALSA_LIB=y
@@ -175,6 +196,16 @@ BR2_PACKAGE_WPA_SUPPLICANT_WPA3=y
 # Sync's engine (MENU > Connections > Sync, src/syncd.h): Syncthing, which
 # the launcher runs only while Sync is on and never during a game
 BR2_PACKAGE_SYNCTHING=y
+# A Java phone game's save states (diatom/src/procstate.h): its game is a
+# process of its own, which CRIU writes to files and makes again from them
+BR2_PACKAGE_ZYPEROS_CRIU=y
+# And a port's (tools/portstate.c): an SDL2 of its own that lets go of the
+# display while the port is saved, for the ports on sd/zyperos/portstates.txt
+BR2_PACKAGE_SDL2_STATES=y
+# Private Network's Meshnet program (MENU > Connections > Private Network,
+# meshnet/), which the launcher runs only once a player signed in
+BR2_PACKAGE_ZYPER_MESHNET=y
+BR2_PACKAGE_ZYPER_TAILSCALE=y
 # And the wireless regulatory database, so the adapter follows the country's
 # rules rather than the kernel's conservative world ones (the kernel takes it
 # unsigned: linux-px2.config)
@@ -184,6 +215,11 @@ BR2_PACKAGE_WIRELESS_REGDB=y
 # ejects it and it comes back as the Wi-Fi device. There is no udev to run
 # the data's rule; usbrole runs the rule's program (package/usbrole)
 BR2_PACKAGE_USB_MODESWITCH_DATA=y
+# An iPhone's internet over the USB cable: usbmuxd, which the iPhone has to
+# trust before its Personal Hotspot answers the kernel's ipheth
+# (package/usbmuxd). The launcher runs it only for an iPhone the player asked
+# to go online through
+BR2_PACKAGE_USBMUXD=y
 # AIC8800D80 USB adapters (a69c:8d80, Wi-Fi 6, such as the Tenda U11): AIC's
 # out-of-tree driver and the chip's USB firmware (package/aic8800), loaded by
 # the adapter's alias (usbrole), and a usb_modeswitch config for the USB drive

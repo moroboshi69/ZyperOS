@@ -1,0 +1,7 @@
+# Network's two pictures for the store (make-shots.py). Neither fetches
+# anything: a picture is the same with no network.
+30 shot 1             # before the first fetch
++2 X press            # Details
++30 shot 2
++2 B press
++20 quit

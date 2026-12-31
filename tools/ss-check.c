@@ -1,29 +1,60 @@
-/* Can this build talk to ScreenScraper, and does an account survive a restart?
+/* SPDX-License-Identifier: GPL-3.0-only */
+/* Can a build talk to ScreenScraper, and does an account survive a restart?
  *
- * Two halves, deliberately. The first needs nothing: it asserts what a build
- * WITHOUT the developer pair promises, which is that ScreenScraper reports
- * itself unavailable rather than half-working - the condition every caller
- * falls back to libretro on.
+ *     make check-ss
  *
- * The second needs a network and an account, and skips cleanly without one,
- * the same way check-raset does. It is the only place the real request is
- * exercised: a sign-in that cannot be tested is a sign-in nobody finds out
- * about until a player types their password into it. Credentials come from
- * .screenscraper.env (the working copy's, else ~/'s), are never printed, and
- * the password is wiped from memory here as well as in the module.
+ * Built twice, and both run whole on any computer. Without a developer pair
+ * (tools/ss-check/none), a supported build: ScreenScraper says it is
+ * unavailable, which every caller falls back to libretro on, and nothing is
+ * asked of anyone. With one (tools/ss-check/pair): the sign-in, the account
+ * read back after a restart, and the lookups. That pair is made up and is this
+ * check's alone; tools/ss-pair-check.sh holds every other build away from it.
  *
- * Links src/ss.c, src/db.c, src/net.c and src/rajson.c, and NOT SDL.
+ * No network, and never the real service: curl is all there is between
+ * src/ss.c and the network, and this check is its own curl, as
+ * tools/signin-check.c is. src/net.c is read in here whole with this binary
+ * for its only curl. Run as curl, with -K and a config, it plays the server:
+ * it reads what the request carries, refuses an address, a developer pair or
+ * an account that is not the one it knows, and answers a checksum or a name.
+ * `make ss-live` asks the real one, by hand.
+ *
+ * Links src/ss.c, src/ssfetch.c, src/db.c and src/rajson.c, and NOT SDL.
  */
-#include "../src/ss.h"
-
-#include "../src/db.h"
-#include "../src/net.h"
-#include "../src/ssfetch.h"
-
+#include <errno.h>
+#include <limits.h>
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+
+#include <sys/stat.h>
+
+#include "../src/ss.h"
+
+#include "../src/db.h"
+#include "../src/i18n.h"
+#include "../src/net.h"
+#include "../src/ssfetch.h"
+#include "ss_creds.h"
+
+#ifndef SS_CHECK_PAIR
+#error "build with -DSS_CHECK_PAIR=0 or 1 (the Makefile does)"
+#endif
+
+/* ---- src/net.c, with this binary for its only curl ----------------------- */
+
+/* realpath() writes up to PATH_MAX bytes (tools/signin-check.c) */
+static char g_self[PATH_MAX];
+static bool g_online = true;
+
+#define NET_CURL_BINARIES g_self
+#define net_online net_online_of_this_computer
+#include "../src/net.c"
+#undef net_online
+
+/* What the step says, so a computer with no network runs this as well */
+bool net_online(void) { return g_online; }
 
 static int fails;
 
@@ -34,7 +65,7 @@ static void ck(int cond, const char *what)
 
 /* This run's databases, named for the process: two runs at once never share
  * them. Set in main. */
-static char DEV[64], LIB[64], XOUT[64];
+static char DEV[64], LIB[64], XOUT[64], ASKED[64];
 
 static void scrub(void)
 {
@@ -48,37 +79,6 @@ static void scrub(void)
 	}
 }
 
-/* One value out of .screenscraper.env: the working copy's (gitignored, and where
- * the Makefile reads the developer pair from) if there is one, else ~/'s. make
- * runs this from the repository root. Absent is not a failure. */
-static bool env_value(const char *key, char *out, size_t n)
-{
-	char path[512], line[512];
-	const char *home = getenv("HOME");
-	FILE *f;
-	size_t klen = strlen(key);
-
-	out[0] = '\0';
-	f = fopen(".screenscraper.env", "r");
-	if (!f && home) {
-		snprintf(path, sizeof path, "%s/.screenscraper.env", home);
-		f = fopen(path, "r");
-	}
-	if (!f) return false;
-	while (fgets(line, sizeof line, f)) {
-		char *nl = strchr(line, '\n');
-
-		if (nl) *nl = '\0';
-		if (strncmp(line, key, klen) == 0 && line[klen] == '=') {
-			snprintf(out, n, "%s", line + klen + 1);
-			break;
-		}
-	}
-	fclose(f);
-	memset(line, 0, sizeof line);
-	return out[0] != '\0';
-}
-
 /* ---- reading a reply, with no network in sight -------------------------- */
 
 /* Not a captured reply: a written one.
@@ -88,8 +88,8 @@ static bool env_value(const char *key, char *out, size_t n)
  * SHAPES that are worth pinning - a name in four regions, a synopsis in five
  * languages, a genre list where only some entries are English, and eleven
  * media of which two are the cover. Each of those is a decision this file
- * makes and a place it could quietly make the wrong one. The live half below
- * is what holds this against the real thing. */
+ * makes and a place it could quietly make the wrong one. `make ss-live` is
+ * what holds this against the real thing. */
 static const char *FIXTURE =
 "{\"response\":{"
 " \"ssuser\":{\"id\":\"someone\",\"maxthreads\":\"1\","
@@ -280,32 +280,316 @@ static void refuses_a_line_break(void)
 	ck(net_async_poll() < 0, "and nothing was started");
 }
 
-int main(void)
+/* ---- the server, played by this binary as curl --------------------------- */
+
+/* The one account it knows. Both halves carry what a query string would cut
+ * at or change if either were sent as it is. */
+#define USER "tester one&two"
+#define PASS "p&ss=w+rd 100%#"
+/* The API's address, written again here: a request for any other is refused */
+#define API  "https://api.screenscraper.fr/api2/"
+
+#define GUNSTAR_CRC  0x1F3C05A1u
+#define KID_NIKI_CRC 0xEFAD8ECEu
+#define KID_NIKI     "Kid Niki 2 (Japan) (Translated).zip"
+
+/* A line for each request, in ASKED: its address without the query, then
+ * what was wrong with it, "FAIL" first. Never a credential. */
+static void say(FILE *f, const char *fmt, ...)
 {
-	char user[SS_USER_MAX], pass[SS_PASS_MAX], err[160] = "";
-	bool have_account;
+	va_list ap;
+
+	va_start(ap, fmt);
+	vfprintf(f, fmt, ap);
+	va_end(ap);
+	fputc('\n', f);
+}
+
+static int hexv(int c)
+{
+	return c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10
+	     : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1;
+}
+
+/* A parameter of a query string, decoded as a server decodes it */
+static bool in_query(const char *q, const char *key, char *out, size_t n)
+{
+	const size_t k = strlen(key);
+	size_t o = 0;
+
+	out[0] = '\0';
+	for (; q && *q; q = strchr(q, '&') ? strchr(q, '&') + 1 : NULL) {
+		if (strncmp(q, key, k) || q[k] != '=') continue;
+		for (q += k + 1; *q && *q != '&' && o + 1 < n; q++) {
+			if (*q == '%' && hexv(q[1]) >= 0 && hexv(q[2]) >= 0) {
+				out[o++] = (char)(hexv(q[1]) * 16 + hexv(q[2]));
+				q += 2;
+			} else {
+				out[o++] = *q == '+' ? ' ' : *q;
+			}
+		}
+		out[o] = '\0';
+		return true;
+	}
+	return false;
+}
+
+/* The quoted value whose line in the config begins with `start`, unescaped
+ * as curl reads it */
+static bool in_config(const char *cfg, const char *start, char *out, size_t n)
+{
+	const char *p;
+	size_t o = 0;
+
+	out[0] = '\0';
+	for (p = cfg; (p = strstr(p, start)); p++)
+		if (p == cfg || p[-1] == '\n') break;
+	if (!p) return false;
+	for (p += strlen(start); *p && *p != '"' && o + 1 < n; p++) {
+		if (*p == '\\' && p[1]) p++;
+		out[o++] = *p;
+	}
+	out[o] = '\0';
+	return *p == '"';
+}
+
+/* What the request says of `key`: a data-urlencode field or the query's */
+static void sent(const char *cfg, const char *query, const char *key, char *out, size_t n)
+{
+	char start[80];
+
+	snprintf(start, sizeof start, "data-urlencode = \"%s=", key);
+	if (!in_config(cfg, start, out, n)) in_query(query, key, out, n);
+}
+
+/* As curl ends: the body, the config's write-out (a line break and the
+ * status, src/net.c's write_config) and the exit, 22 for an HTTP error */
+static int answer(int http, const char *body)
+{
+	if (http == 200) fputs(body, stdout);
+	printf("\n%d", http);
+	return fflush(stdout) ? 23 : http == 200 ? 0 : 22;
+}
+
+static int standin(int argc, char **argv)
+{
+	static char cfg[8192], url[4096];
+	const char *asked = getenv("SS_CHECK_ASKED"), *path, *query;
+	char v[256], crc[32], name[256], sys[16];
+	FILE *rep = asked ? fopen(asked, "a") : NULL, *f;
+	struct stat st;
+	bool known;
+
+	if (!rep) return 99;
+	if (argc != 3 || strcmp(argv[1], "-qK")) say(rep, "FAIL curl was given %d arguments, not -qK and a config", argc - 1);
+	if (lstat(argv[argc - 1], &st) != 0 || !S_ISREG(st.st_mode) || (st.st_mode & 07777) != 0600)
+		say(rep, "FAIL the config is not a regular file, 0600");
+	if ((f = fopen(argv[argc - 1], "r"))) {
+		cfg[fread(cfg, 1, sizeof cfg - 1, f)] = '\0';
+		fclose(f);
+	}
+	if (!in_config(cfg, "url = \"", url, sizeof url) || strncmp(url, API, strlen(API))) {
+		say(rep, "FAIL a request that is not for " API);
+		fclose(rep);
+		return 6;
+	}
+	path = url + strlen(API);
+	query = strchr(path, '?');
+	say(rep, "asked %.*s", (int)(query ? (size_t)(query - path) : strlen(path)), path);
+	if (query) query++;
+	if (!strstr(cfg, "\nfail\n")) say(rep, "FAIL an HTTP error would read as an answer");
+	if (strstr(cfg, "\nlocation\n")) say(rep, "FAIL a request with a password follows redirects");
+
+	/* Which software asks: the pair this build was given, and its name */
+	sent(cfg, query, "devid", v, sizeof v);
+	if (!SS_DEVID[0] || strcmp(v, SS_DEVID)) say(rep, "FAIL devid is not this build's");
+	sent(cfg, query, "devpassword", v, sizeof v);
+	if (!SS_DEVPASS[0] || strcmp(v, SS_DEVPASS)) say(rep, "FAIL devpassword is not this build's");
+	sent(cfg, query, "softname", v, sizeof v);
+	if (strcmp(v, "zyperos")) say(rep, "FAIL softname is \"%s\"", v);
+	sent(cfg, query, "output", v, sizeof v);
+	if (strcmp(v, "json")) say(rep, "FAIL output is \"%s\"", v);
+
+	/* And who: a wrong pair is an HTTP error */
+	sent(cfg, query, "ssid", v, sizeof v);
+	known = !strcmp(v, USER);
+	sent(cfg, query, "sspassword", v, sizeof v);
+	known = known && !strcmp(v, PASS);
+	sent(cfg, query, "crc", crc, sizeof crc);
+	sent(cfg, query, "romnom", name, sizeof name);
+	sent(cfg, query, "systemeid", sys, sizeof sys);
+	if (crc[0] || name[0]) say(rep, "game sys=%s crc=%s name=%s", sys, crc, name);
+	fclose(rep);
+
+	if (!known) return answer(403, "");
+	if (!strncmp(path, "ssuserInfos.php", 15)) {
+		const char *how = getenv("SS_CHECK_ACCOUNT");
+
+		if (how && !strcmp(how, "silent")) return 28;
+		if (how && !strcmp(how, "none"))
+			return answer(200, "{\"response\":{\"serveurs\":{}}}");
+		return answer(200, "{\"response\":{\"ssuser\":{\"id\":\"tester\",\"maxthreads\":\"1\"}}}");
+	}
+	if (strncmp(path, "jeuInfos.php?", 13)) return answer(404, "");
+	if (!strcmp(sys, "1") && !strcmp(crc, "1F3C05A1") && !strcmp(name, "Gunstar Heroes (USA).zip"))
+		return answer(200, "{\"response\":{\"ssuser\":{\"requeststoday\":\"21\",\"maxrequestsperday\":\"20000\"},"
+			"\"jeu\":{\"noms\":[{\"region\":\"us\",\"text\":\"Gunstar Heroes\"}],"
+			"\"dates\":[{\"region\":\"us\",\"text\":\"1993-09-09\"}],"
+			"\"synopsis\":[{\"langue\":\"en\",\"text\":\"Words of our own.\"}],"
+			"\"medias\":[{\"type\":\"box-2D\",\"region\":\"us\",\"url\":\"https://x/box\"}]}}}");
+	/* A checksum filed under another game, and the name that finds the one
+	 * asked for (ssfetch.c's ss_lookup) */
+	if (!strcmp(sys, "3") && !strcmp(name, KID_NIKI))
+		return answer(200, crc[0]
+			? "{\"response\":{\"jeu\":{\"noms\":[{\"region\":\"us\",\"text\":\"Kid Niki - Radical Ninja\"}]}}}"
+			: "{\"response\":{\"jeu\":{\"noms\":[{\"region\":\"jp\",\"text\":\"Kaiketsu Yancha Maru 2\"}]}}}");
+	return answer(404, "");
+}
+
+/* ---- the account and the lookups, asked of it ---------------------------- */
+
+static char g_asked[4096];     /* ASKED's lines since the last look */
+
+/* How many requests went since the last look, what they were left in
+ * g_asked; anything the server found wrong fails here */
+static int asked(void)
+{
+	FILE *f = fopen(ASKED, "r");
+	char *p;
+	int n = 0;
+
+	g_asked[0] = '\0';
+	if (f) {
+		g_asked[fread(g_asked, 1, sizeof g_asked - 1, f)] = '\0';
+		fclose(f);
+		unlink(ASKED);
+	}
+	for (p = g_asked; (p = strstr(p, "asked ")); p++) n++;
+	if (strstr(g_asked, "FAIL")) {
+		printf("  the server found:\n%s", g_asked);
+		fails++;
+	}
+	return n;
+}
+
+/* The words a refusal shows; net.c's own line for the log is not wanted */
+static void refused(const char *what, const char *user, const char *pass,
+                    const char *want, int requests)
+{
+	char err[160] = "";
+	bool ok = ss_sign_in(user, pass, err, sizeof err);
+	int n = asked();
+
+	if (ok || strcmp(err, want) || n != requests) {
+		printf("  FAIL %s: %s, \"%s\", %d request(s); wanted \"%s\", %d\n", what,
+		       ok ? "signed in" : "refused", err, n, want, requests);
+		fails++;
+	}
+}
+
+static void without_a_pair(void)
+{
+	ss_result r;
+	char q[512];
+
+	printf("a build with no developer pair:\n");
+	ck(!ss_have_dev(), "it says it has none");
+	refused("a sign-in", USER, PASS, T(S_SS_SIGN_IN_NO_KEY), 0);
+	ck(!ss_signed_in(), "nothing is signed in without it");
+
+	/* An account from a build that had one, still on the card */
+	ck(db_set_str(db_dev(), "ss.user", USER) && db_set_str(db_dev(), "ss.password", PASS),
+	   "an account is on the card");
+	ck(!ss_creds_load() && !ss_signed_in(), "and it signs nobody in");
+	ck(!ss_auth_query(q, sizeof q) && !q[0], "there is no query to send");
+	ck(!ss_lookup("Genesis", "Gunstar Heroes (USA).zip", GUNSTAR_CRC, &r), "a lookup is refused");
+	ck(asked() == 0, "and nothing was asked of anyone");
+}
+
+static void with_a_pair(void)
+{
+	char err[160] = "";
+	ss_result r;
+	struct stat st;
+
+	printf("a build with one, the sign-in:\n");
+	ck(ss_have_dev(), "it says it has one");
+	ck(!ss_lookup("Genesis", "Gunstar Heroes (USA).zip", GUNSTAR_CRC, &r) && asked() == 0,
+	   "with nobody signed in a lookup asks nothing");
+	refused("a wrong password", USER, "another", T(S_SS_SIGN_IN_FAILED), 1);
+	refused("a user it does not know", "another", PASS, T(S_SS_SIGN_IN_FAILED), 1);
+	refused("no password", USER, "", T(S_SS_SIGN_IN_NEED_BOTH), 0);
+	setenv("SS_CHECK_ACCOUNT", "silent", 1);
+	refused("no answer in its time", USER, PASS, T(S_SS_SIGN_IN_FAILED), 1);
+	setenv("SS_CHECK_ACCOUNT", "none", 1);
+	refused("an answer with no account in it", USER, PASS, T(S_SS_SIGN_IN_UNKNOWN), 1);
+	unsetenv("SS_CHECK_ACCOUNT");
+	g_online = false;
+	refused("no network", USER, PASS, T(S_SS_SIGN_IN_NO_NETWORK), 0);
+	g_online = true;
+	ck(!ss_signed_in() && !ss_creds_load(), "none of those signed anyone in or stored anything");
+
+	ck(ss_sign_in(USER, PASS, err, sizeof err), "the right pair signs in");
+	ck(asked() == 1 && strstr(g_asked, "asked ssuserInfos.php"), "with one request, for the account's record");
+	ck(ss_signed_in() && !strcmp(ss_user(), USER), "under the account that was given");
+
+	/* The point of storing it: a handheld that has been off still knows the
+	 * account, because there is no token to ask for again */
+	printf("after a restart:\n");
+	db_shutdown();
+	ss_creds_clear();
+	ck(!ss_signed_in(), "nobody is signed in before the database is read");
+	ck(db_init(DEV, LIB, NULL), "the database opens again");
+	ck(ss_creds_load() && ss_signed_in(), "the account comes back from it");
+	ck(!strcmp(ss_user(), USER), "still the same one");
+	ck(stat(DEV, &st) == 0 && (st.st_mode & 0777) == 0600, "in a file only its owner reads");
+	ck(asked() == 0, "and nothing was asked for that");
+
+	printf("the lookups:\n");
+	ck(ss_lookup("Genesis", "Gunstar Heroes (USA).zip", GUNSTAR_CRC, &r) && r.found && r.name_ok,
+	   "a checksum finds its game");
+	ck(!strcmp(r.name, "Gunstar Heroes") && !strcmp(r.meta.year, "1993") &&
+	   !strcmp(r.meta.synopsis, "Words of our own.") && !strcmp(r.art, "https://x/box"),
+	   "with its name, year, prose and cover");
+	ck(r.used_today == 21 && r.max_today == 20000, "and the account's day");
+	ck(asked() == 1 && strstr(g_asked, "game sys=1 crc=1F3C05A1 name=Gunstar Heroes (USA).zip\n"),
+	   "in one request, the system, the checksum and the file's name in it");
+
+	ck(ss_lookup("NES", KID_NIKI, KID_NIKI_CRC, &r) && r.found && r.name_ok &&
+	   !strcmp(r.name, "Kaiketsu Yancha Maru 2"),
+	   "a checksum filed under another game is asked again by name, and that is the right one");
+	ck(asked() == 2 && strstr(g_asked, "game sys=3 crc=EFAD8ECE name=" KID_NIKI "\n") &&
+	   strstr(g_asked, "game sys=3 crc= name=" KID_NIKI "\n"),
+	   "in two requests, the second with no checksum");
+	ck(!ss_lookup("NES", "Nobody Knows This (USA).zip", 0x12345678u, &r) && asked() == 1,
+	   "a game it does not know is no answer");
+	ck(!ss_lookup("Ports", "Something.sh", 0, &r) && asked() == 0,
+	   "a folder it has no system for asks nothing");
+}
+
+int main(int argc, char **argv)
+{
+	if (argc > 1) return standin(argc, argv);
+	if (!realpath(argv[0], g_self)) {
+		printf("  FAIL where is this check? %s\n", strerror(errno));
+		return 1;
+	}
 
 	snprintf(DEV, sizeof DEV, "/tmp/zyperos-ss-check-%ld-device.db", (long)getpid());
 	snprintf(LIB, sizeof LIB, "/tmp/zyperos-ss-check-%ld-library.db", (long)getpid());
 	snprintf(XOUT, sizeof XOUT, "/tmp/zyperos-ss-check-%ld-x", (long)getpid());
+	snprintf(ASKED, sizeof ASKED, "/tmp/zyperos-ss-check-%ld-asked", (long)getpid());
+	setenv("SS_CHECK_ASKED", ASKED, 1);
+	unlink(ASKED);
 	the_system_ids();
 	the_name_check();
 	reads_a_reply();
 	refuses_a_line_break();
 
-	printf("the developer pair:\n");
-	if (ss_have_dev()) {
-		printf("  built in - the live half of this check will run\n");
-	} else {
-		printf("  absent, which is a supported build\n");
-		ck(!ss_signed_in(), "nothing is signed in without it");
-	}
-
 	scrub();
 	if (!db_init(DEV, LIB, NULL)) {
-		printf("  (no sqlite here, so storage is not checked)\n");
-		printf("\nok: ScreenScraper reports what it can do\n");
-		return fails ? 1 : 0;
+		printf("  FAIL no database, so no account can be kept\n");
+		return 1;
 	}
 
 	printf("with no account stored:\n");
@@ -314,75 +598,15 @@ int main(void)
 	ck(!ss_signed_in(), "and nothing claims to be signed in");
 	ck(ss_user()[0] == '\0', "the account name is empty");
 
-	have_account = env_value("SS_USER", user, sizeof user) &&
-	               env_value("SS_PASS", pass, sizeof pass);
-	if (!ss_have_dev() || !have_account) {
-		printf("the live sign-in:\n  skipped - %s\n",
-		       !ss_have_dev() ? "this build has no developer pair"
-		                      : "no SS_USER and SS_PASS in .screenscraper.env");
-		db_shutdown();
-		scrub();
-		printf("\nok: ScreenScraper reports what it can do\n");
-		return fails ? 1 : 0;
-	}
-
-	printf("the live sign-in:\n");
-	if (!ss_sign_in(user, pass, err, sizeof err)) {
-		/* A network that is down is not a broken launcher, so this reports
-		 * rather than fails. What it must never do is report success. */
-		printf("  did not sign in: %s\n", err);
-		ck(!ss_signed_in(), "and it did not claim to have");
-	} else {
-		ck(ss_signed_in(), "signed in");
-		ck(strcmp(ss_user(), user) == 0, "under the account that was given");
-
-		/* The point of storing it: a handheld that has been off still knows
-		 * the account, because there is no token to re-ask for. */
-		ss_creds_clear();
-		ck(!ss_signed_in(), "clearing really clears it");
-		ck(ss_creds_load(), "and it comes back from the database");
-		ck(strcmp(ss_user(), user) == 0, "still the same account");
-
-		/* And the whole round trip, against a game whose checksum this card
-		 * has had an answer for since 2026-09-15. */
-		{
-			ss_result r;
-
-			if (!ss_lookup("Genesis", "Gunstar Heroes (USA).zip",
-			               0x1F3C05A1u, &r)) {
-				printf("  the live lookup did not answer\n");
-			} else {
-				ck(r.found, "a real lookup finds a real game");
-				ck(r.name[0] != '\0', "and it has a name");
-				ck(r.meta.year[0] != '\0', "and a year");
-				ck(r.meta.synopsis[0] != '\0', "and prose");
-				ck(r.art[0] != '\0', "and a cover to fetch");
-				printf("  looked up %s (%s), %d characters, cover %s\n",
-				       r.name, r.meta.year, (int)strlen(r.meta.synopsis),
-				       r.art_region);
-			}
-			/* The retry, against the checksum that started it: this one is
-			 * filed upstream under the first Kid Niki, and asking by name
-			 * gets the right game. Three of this card's four wrong answers
-			 * come back this way. */
-			if (ss_lookup("NES", "Kid Niki 2 (Japan) (Translated).zip",
-			              0xEFAD8ECEu, &r) && r.found) {
-				ck(r.name_ok, "a flagged checksum answer is retried by name");
-				ck(strstr(r.name, "Yancha Maru 2") != NULL,
-				   "and the retry is the right game");
-				printf("  retried by name: %s\n", r.name);
-			}
-		}
-		/* Said out loud, because every assertion above is silent when it
-		 * passes and a silent section reads exactly like a skipped one. The
-		 * account name is not printed: it is half of a credential. */
-		printf("  signed in, stored, and read back after a clear\n");
-	}
-	memset(pass, 0, sizeof pass);
+	if (SS_CHECK_PAIR) with_a_pair();
+	else without_a_pair();
 
 	db_shutdown();
 	scrub();
+	unlink(ASKED);
 	if (fails) { printf("\n%d ScreenScraper check(s) failed\n", fails); return 1; }
-	printf("\nok: ScreenScraper reports what it can do\n");
+	printf("\nok: %s\n", SS_CHECK_PAIR
+	       ? "with a developer pair an account signs in, survives a restart and looks games up"
+	       : "with no developer pair ScreenScraper is unavailable and nothing is asked of it");
 	return 0;
 }

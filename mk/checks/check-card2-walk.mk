@@ -9,9 +9,17 @@ CHECKS += check-card2-walk
 #| refused with "Put the second card back in TF2", A's word "Play (card out)", "Second Card (out)";
 #| mounted again: "Second card back"; a start with it out: none of its games, no question; with it
 #| in: "Second card ready", not asked again, and with the place left on the Game Boy Color (the
-#| second card's own shelf) the home goes there as its games join, unless the player moved first; a
+#| second card's own shelf) the home goes there as its games join, unless the player moved first; the
+#| top bar's mark of a card being checked, or its games read, gone with the page still open once that is over; a
 #| power-off in a game the second card alone has: back into it once its own shelf is read, the other shelves after the game, the record kept
-#| with no card in and cleared when the card has it not;
+#| with no card in and cleared when the card has it not; the next start with the same card: the list
+#| the last one kept on the system card used at once, the card read again behind it, nothing written
+#| when it is the same, what changed on it joined and kept; no game on the system card: "Checking"
+#| and "Reading the second card" with the games found and never "No games yet" before the card is
+#| read (Downloads the same), the next start's games on its first frame on the shelf the last one
+#| left, a game deleted since refused with no save and no play time, a power-off's game gone back
+#| into with the list and without; the card out, another card, a changed systems.cfg, a system card
+#| that takes no file and cardslot gone, each as it is with no list;
 #| another card's Not Now, nothing written on it; a card with a port beside its folder and PortMaster's script another
 #| system left: the port on the Ports shelf and the script not, Delete Game on it asking (its
 #| folders found on its own card), A starting its script there; as the Pixel 2, nothing of it

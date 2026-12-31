@@ -7,7 +7,9 @@ CHECKS += check-r36s-plus
 #| zyperos.handheld=ID on the kernel's line for a card's zy_handheld=ID whatever its panel, and for a
 #| card that names none r36splus for zy_panel=plus alone and rgb20s for the Powkiddy RGB20S's panel,
 #| zy_panel=rgb20s, nothing for its board's line alone, a clone board or a value left in U-Boot's
-#| environment; r36splus is a handheld the R36S's image carries; and r36s-boot.txt has a line for
+#| environment, but the R36 Ultra X's own board zy_clone=ultrax and the R36Max's three zy_clone=r36maxt1,
+#| r36maxt2 and r36maxt3 whichever handheld the card names; r36splus is a handheld the R36S's image carries;
+#| and r36s-boot.txt has a line for
 #| each handheld the image carries (zy_panel=plus, zy_handheld=r36h, zy_panel=rgb20s, zy_handheld=r46h)
 #| that names it on the kernel's line once its # is off. Host Python and dtc, no device
 

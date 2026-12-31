@@ -15,6 +15,12 @@
  *     hotkeys.<TAG>.<file>    This Game, the whole table copied at its
  *                             first change, as a game's buttons are
  *
+ * These hold the table as the releases before Rewind read it
+ * (hk_store_before), so a handheld that goes back to one keeps its player's
+ * keys; the whole table is beside each, under `hotkeys2` in place of
+ * `hotkeys`. It counts for as long as the first is what was written with it:
+ * a table that an older release changed or reset since is the player's own.
+ *
  * A game plays with its own, else its system's, else Every Game's, else
  * ZyperOS's own. A key never holds a table equal to what its scope falls back
  * to, so undoing a change undoes the key. */

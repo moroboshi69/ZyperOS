@@ -9,6 +9,7 @@
  * the shelf's keys are src/shelf_keys.c. */
 #include "app.h"
 #include "panel.h"
+#include "emptyhome.h"
 #include "libpop.h"
 #include "songpop.h"
 #include "zyperrig.h"
@@ -29,6 +30,16 @@ typedef struct {
 	char cheats_on[64], cheats[160];
 	bool crashed;
 } game_page_state;
+
+/* What is said of game `g` of system `owner` beside its name, read from the
+ * card and the libraries now: its play time, whether it resumes, its
+ * achievements, the firmware it lacks, its cheats. Files are opened, so once
+ * the cursor rests on it and never in a frame. */
+void game_facts_read(app *a, int owner, const game_entry *g, game_page_state *p);
+/* Its first part, what the game is to its player: the play time, whether it
+ * resumes, the achievements. The play time is stats_summarize's of STATS_ALL,
+ * the caller's to have run, once for many games: it reads every session. */
+void game_facts_mine(app *a, int owner, const game_entry *g, game_page_state *p);
 
 /* Zyper in the cheer, posed by the rig at the cheer's clock */
 typedef struct { zr_rig z; unsigned now; } cheer_ctx;
@@ -73,6 +84,7 @@ void shelf_focus_sharp_put(app *a, int sys, int idx, SDL_Surface *s, bool card, 
  * game `g` of system `o`, on an order ui_card_order_set began (src/main.c) */
 void game_card_order(app *a, int o, const game_entry *g, ui_card_order *card);
 extern int g_eh_shot;
+extern eh_wait g_eh_wait_shot;     /* and of how far it has come */
 extern songpop g_songpop;
 extern zr_rig g_songpop_zyper;
 extern heatpop_state g_heatpop;
@@ -87,9 +99,19 @@ bool no_games(const app *a);
 int games_on_card(const app *a);
 void cheer_zyper(SDL_Renderer *r, float cx, float cy, float h, float alpha, void *ctx);
 void empty_keys(app *a);
+/* The two ways to add games as a page: the home's Add your games, or
+ * (`after`) the one that follows the first free game played, once
+ * (src/starter.h). add_page_shot: every shelf drawn as it, for a shot. */
+void add_page(app *a, bool after);
+void add_page_shot(bool after);
+void add_page_leave(void);
 void empty_watch(app *a, bool empty);
 unsigned song_hold(const char *head, const char *body);
 void song_watch(void);
+/* A note of ZyperOS's own in the song pop-up's slab, two lines, for
+ * hold-long, whatever Song Pop-up is set to: shown at the main loop's next
+ * pass over a shelf (song_watch). A song that comes takes the slab. */
+void shelf_note_say(const char *head, const char *body);
 void song_popup_draw(app *a, unsigned now);
 /* The library's pop-up (src/libpop.h, DESIGN.md 11.79): its life, which the
  * start's read of the card again moves (lib_read_step); drawn by render,

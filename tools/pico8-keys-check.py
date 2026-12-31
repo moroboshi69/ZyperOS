@@ -18,7 +18,7 @@ CTRL-R, Auto Off) is check-pkkeys's and check-portkeys-flow's.
      in Diatom's RUN form and the screenshot's folder and name
      (Screenshots/PICO-8/<the cart>), PICO-8.sh the pad's line from
      map.PICO8, "Screenshot saved" in both themes with an empty square
-     and its place after the pixels (NOTICE_SLOT), and with Next Shader on
+     and its place after the pixels (src/notice.h's slot), and with Next Shader on
      a key, "Shader / <name>" for each of PICO-8's shaders;
    - the in-game menu over it (--port-menu PICO8 CART) has a game's tabs,
      and its Game tab is Continue, Reset and Quit, Reset before Quit as in a
@@ -67,6 +67,8 @@ import sys
 import tempfile
 import time
 from pathlib import Path
+
+import scratch
 
 ROOT = Path(__file__).resolve().parents[1]
 BINARY = ROOT / 'build-native/zyperos'
@@ -321,7 +323,7 @@ def launcher(tmp):
               f'it opens on your PICO-8 ({said[:60]!r})')
         check(w.ends() == 0, 'the launcher ends for it')
         k = lines(keys_file)
-        check(k.get('hotkeys') == 'save:r1,load:l1,faster:r2,slower:l2,shader:a,reset:b,quit:x,mic:y',
+        check(k.get('hotkeys') == 'save:r1,load:l1,shader:a,reset:b,quit:x,ffwd:r2,mic:y,rewind:l2',
               f'portkeys gets the hotkeys in force, in Diatom\'s RUN form ({k.get("hotkeys")})')
         shots = k.get('shots', '')
         check(shots.startswith(f'{card}/Screenshots/PICO-8/') and shots.rsplit('/', 1)[-1].lower().startswith('celeste'),
@@ -338,13 +340,14 @@ def launcher(tmp):
             ok = sl is not None and sl[2] is not None
             if ok:
                 wd, ht, (x, y, side, corner) = sl
-                ok = side > 0 and x + side <= wd and y + side <= ht and 0 < corner <= side // 2
-                # the square is the slab's own, no picture laid in it
+                # square corners, as all of a toast's tile (src/notice.h: "the side and 0")
+                ok = side > 0 and 0 < x and x + side < wd and 0 < y and y + side < ht and corner == 0
+                # the tile alone, no picture laid in it: every pixel of the square is the one beside it
                 if ok:
                     b_ = (flags / f'zyperos-port-shot-{theme}.dtov').read_bytes()
-                    mid = 8 + ((y + side // 2) * wd + x + side // 2) * 4
-                    edge = 8 + ((y + side // 2) * wd + x + side + 4) * 4
-                    ok = b_[mid:mid + 4] == b_[edge:edge + 4]
+                    beside = 8 + ((y + side // 2) * wd + x - 1) * 4
+                    rows = (8 + ((y + r) * wd + x) * 4 for r in range(side))
+                    ok = all(b_[at:at + side * 4] == b_[beside:beside + 4] * side for at in rows)
             check(ok, f'"Screenshot saved" in {theme}, with an empty square and its place ({sl})')
 
         names = ('nearest', 'shimmerless', 'crt', 'crt-curved', 'scanlines', 'lcd')
@@ -465,7 +468,7 @@ def launcher(tmp):
         rc = w.ends('a')
         k = lines(keys_file)
         check(rc == 10 and not restart.exists(), f'Later: the cart goes on, no start again ({rc})')
-        check(k.get('hotkeys') == 'save:r1,load:l1,faster:r2,slower:l2,shader:a,reset:b,quit:x,mic:y'
+        check(k.get('hotkeys') == 'save:r1,load:l1,shader:a,reset:b,quit:x,ffwd:r2,mic:y,rewind:l2'
               and k.get('shots') == shots,
               f'as the menu ends the hotkeys are written again, the folder kept ({k})')
 
@@ -528,10 +531,13 @@ def launcher(tmp):
         w.step('l1', 'Display', 'Display')
         # The Display list open on the mode on (its focus a mode's, no more
         # the row's), and the mode before it
-        w.step('a', 'Display', then=lambda: w.state().get('focus') not in (None, 'Display'))
-        w.press('up')
-        w.step('a', RESTART_Q, 'Cancel')
-        w.step('right', RESTART_Q, 'Start Again')
+        opened = w.step('a', 'Display', then=lambda: w.state().get('focus') not in (None, 'Display'))
+        on = w.state().get('focus')
+        asked = (opened and w.step('up', 'Display', then=lambda: w.state().get('focus') != on) and
+                 w.step('a', RESTART_Q, 'Cancel') and w.step('right', RESTART_Q, 'Start Again'))
+        check(asked, f'the Display list, Up to the mode before, A: "{RESTART_Q}", its Start Again ({w.state().get("focus")})')
+        if not asked:
+            w.proc.kill()
         rc = w.ends('a')
         pad = pad_file.read_text().split('\n')[0] if pad_file.exists() else ''
         check(rc == RESTART and restart.exists() and pad.startswith(GUID) and pad != SWAPPED,
@@ -570,7 +576,7 @@ def launcher(tmp):
 
 
 def main():
-    tmp = Path(tempfile.mkdtemp(prefix='zyperos-pico8-keys-'))
+    tmp = Path(scratch.folder('zyperos-pico8-keys-'))
     try:
         script(tmp)
         if BINARY.is_file():

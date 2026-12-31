@@ -68,6 +68,7 @@ void devmode_set(db *dev, bool on)
 	if (!on) {
 		db_set_int(dev, WIFI_KEY, 0);
 		db_set_int(dev, USB_KEY, 0);
+		db_set_int(dev, DEVMODE_NOCABLE_KEY, 0);
 	}
 }
 
@@ -89,6 +90,18 @@ bool devmode_usb(db *dev)
 void devmode_set_usb(db *dev, bool on)
 {
 	if (dev) db_set_int(dev, USB_KEY, on && devmode_unlocked(dev) ? 1 : 0);
+}
+
+bool devmode_cable(db *dev)
+{
+	return devmode_unlocked(dev) && db_get_int(dev, DEVMODE_NOCABLE_KEY, 0) == 0;
+}
+
+void devmode_set_cable(db *dev, bool on)
+{
+	if (!dev || !devmode_unlocked(dev)) return;
+	db_set_int(dev, DEVMODE_NOCABLE_KEY, on ? 0 : 1);
+	if (!on) db_set_int(dev, USB_KEY, 0);
 }
 
 /* ---- the password ----------------------------------------------------- */

@@ -48,7 +48,7 @@
 _Static_assert(VOL_MAX == PK_VOL_MAX && BRIGHT_MAX == PK_BRIGHT_MAX,
                "the levels header's scale is the launcher's (pkkeys.h)");
 
-const unsigned char *const pkdev_ladder = bright_ladder;
+int pkdev_brightness_raw(int level) { return bright_ladder[level]; }
 
 const char *const pkdev_backlight_file = BACKLIGHT;
 
@@ -58,6 +58,12 @@ const char *const pkdev_menu_fb = NULL;
 /* And the overlay goes on its cursor window, with a copy of the port's
  * file (tools/portkeys.c): no layer of its own */
 const struct pklayer_ops *const pkdev_layer = NULL;
+
+/* The motor is an input device's force feedback (the joypad's, on PWM0, or
+ * a vibrator's own where the handheld has one), which portkeys finds by
+ * what it reports: none of its own here, for a port or for an app */
+const struct pkmotor_line *const pkdev_motor = NULL;
+const struct pkdev_motor_ops *const pkdev_app_motor = NULL;
 
 #if PKDEV_FN_SW >= 0
 #include "device/profile.h"
@@ -105,11 +111,12 @@ bool pkdev_muted(void)
 #endif
 }
 
-/* The level, cut under the switch, as the launcher cuts it */
-void pkdev_volume(int mixer, int vol, bool jack)
+/* The level, cut under the switch and while a TV plays the sound, as the
+ * launcher cuts it: a DAC's never for the TV (src/device/pixel2.c) */
+void pkdev_volume(int mixer, int vol, bool jack, bool quiet)
 {
 	if (pkdev_muted()) vol = 0;
-	pkdev_ctl_write(mixer, GAIN_CTL, px2_gain_raw(vol, PKDEV_JACK && jack));
+	pkdev_ctl_write(mixer, GAIN_CTL, px2_gain_raw(quiet ? 0 : vol, PKDEV_JACK && jack));
 	pkdev_ctl_write(mixer, USB_CTL, px2_usb_raw(vol));
 }
 

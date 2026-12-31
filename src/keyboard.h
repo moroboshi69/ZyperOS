@@ -22,8 +22,8 @@
  */
 
 typedef enum {
-	KB_CANCEL,   /* MENU, or B held on an empty field */
-	KB_ACCEPT,   /* START */
+	KB_CANCEL,   /* MENU */
+	KB_ACCEPT,   /* START, or B on a search's empty field (kb_search_next) */
 	KB_POWER     /* the power button, handed back for the caller to act on */
 } kb_result;
 
@@ -56,11 +56,12 @@ typedef bool (*kb_idle)(void *ctx);
  * into Salt & Pepper at night whatever is open. The backdrop is where the
  * caller ticks the theme.
  *
- * The text is always shown in clear. A password typed a character at a time
- * on a d-pad is going to be typed wrong, and a masked field turns that into a
- * failed association with no way to tell a typo from a weak signal or a
- * supplicant that never came up. Hiding it would protect against a shoulder,
- * at the cost of the one thing the user needs to see. */
+ * The text is shown in clear, but in a field marked `secret`, a password's:
+ * there each character is a dot once the next is typed, or a second later
+ * (src/kbsecret.h). A password typed on a d-pad is going to be typed wrong,
+ * and one that cannot be read turns that into a failed association with no
+ * way to tell a typo from a weak signal. So the letter just typed always
+ * shows, and SELECT shows the whole text, which the quiet line names. */
 /* The next kb_prompt is a name's: on an empty field it opens with Shift on
  * for the first letter, and goes back to the letters once one is typed
  * (kb_layer_typed). Once: the prompt after it opens as every other does. */
@@ -72,6 +73,11 @@ void kb_note_next(const char *note);
 /* The next kb_prompt (or preview) shows `text` dimmed in its field while
  * the field is empty: what START on nothing gives. Once. */
 void kb_placeholder_next(const char *text);
+/* The next kb_prompt is a search's: B with nothing left to delete closes it,
+ * the field taken as it is, empty, so the words that were deleted are not
+ * back the next time. Once. Every search asks by keyboard_search
+ * (src/panel.h), which says it. */
+void kb_search_next(void);
 
 kb_result kb_prompt(SDL_Renderer *r, in_state *in, const char *title,
                     char *buf, int cap, kb_panel panel, kb_idle idle,
@@ -86,6 +92,8 @@ typedef struct {
 	const char *title;
 	char *buf;
 	int cap;
+	bool secret;        /* dots for its text, and SELECT to show it */
+	const char *hint;   /* dimmed in the field while it is empty: what to know before typing in it; NULL for none */
 } kb_field;
 kb_result kb_prompt_fields(SDL_Renderer *r, in_state *in, const kb_field *fields,
                            int n, kb_panel panel, kb_idle idle, void *ctx);
@@ -110,6 +118,11 @@ kb_result kb_prompt_digits(SDL_Renderer *r, in_state *in, const char *title,
  * (src/kbnav.h). */
 void kb_preview(SDL_Renderer *r, const char *title, const char *text,
                 int layer, int row, int col);
+
+/* The next preview's field is a secret's: all dots, its last letter just
+ * typed, or shown by SELECT. Once. */
+typedef enum { KB_SHOT_PLAIN, KB_SHOT_DOTS, KB_SHOT_TYPED, KB_SHOT_SHOWN } kb_shot_secret;
+void kb_secret_shot_next(kb_shot_secret how);
 
 /* The same frame with the selected key pressed at time zero, sampled at
  * `elapsed_ms`. The entire key, including its label/glyph, pops. This is an

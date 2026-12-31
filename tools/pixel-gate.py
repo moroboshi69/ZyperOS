@@ -4,7 +4,7 @@
     make pixel-gate                         against origin/main, both themes,
                                             every language
     python3 tools/pixel-gate.py --base REF  against REF
-    python3 tools/pixel-gate.py --lang en --theme light menu usb-ask
+    python3 tools/pixel-gate.py --lang en --theme light menu usb-cable
                                             one language, one theme, some shots
     python3 tools/pixel-gate.py --device brick
                                             as the Brick (the Pixel 2 by default,
@@ -108,6 +108,10 @@ import subprocess
 import sys
 import tempfile
 import time
+
+# a check runs this with python3 -I, which leaves this folder out of the path
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import scratch  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "build-native" / "pixel-gate"
@@ -300,7 +304,7 @@ CARDS = []
 
 def cards(mod):
     if not CARDS:
-        top = Path(tempfile.mkdtemp(prefix="zyperos-gate-cards-"))
+        top = Path(scratch.folder("zyperos-gate-cards-"))
         CARDS.append(str(top))
         mod.make_cards(top)
     return CARDS[0]

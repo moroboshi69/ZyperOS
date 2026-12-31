@@ -32,11 +32,12 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include "design.h"
 #include "status.h"
 
-#define TOPBAR_CLOCK_X 64                       /* the clock's left edge */
+#define TOPBAR_CLOCK_X DS_TOPBAR_IN             /* the clock's left edge */
 #define TOPBAR_RIGHT   (canvas_w - TOPBAR_CLOCK_X) /* the battery's right edge, as far in as the clock */
-#define TOPBAR_DY      25                       /* the row under status.h's */
+#define TOPBAR_DY      (DS_TOPBAR_MID - STATUS_MID) /* 25: the row under status.h's */
 #define TOPBAR_TOP     (STATUS_TOP + TOPBAR_DY) /* 49 */
 #define TOPBAR_MID     (STATUS_MID + TOPBAR_DY) /* 64: the capitals' middle */
 
@@ -56,6 +57,14 @@ typedef struct {
 	 * it rests at once, as a shot of one state wants */
 	uint32_t     start, now;
 	bool         still;
+	/* The toast over the bar (hometoast_over_bar): from where to where, and
+	 * how much of it there is, 0 for none. The clock, and the marks with the
+	 * battery, each go as it comes where it reaches them (toast_aside). */
+	int          toast_x0, toast_x1;
+	float        toast_k;
+	/* Not the launcher's corner but a drawing of its own into a picture,
+	 * with `still`: the corner's glide is left as it was */
+	bool         apart;
 } topbar;
 
 /* Where it drew, for the screens that place a line in its row
@@ -85,6 +94,10 @@ int topbar_clock(SDL_Renderer *r, const char *clock, int theme, float k);
  * MP4's album title on its shelf and a video's title over its frame. The
  * screen's half where neither was drawn. */
 int topbar_half(const topbar_drawn *d);
+/* All the room there is between them, clear of each by the same, for a line
+ * that may stand beside the middle (Album's tabs): from *x0 to *x1, inside
+ * the bar's own ends where one of them was not drawn. */
+void topbar_room(const topbar_drawn *d, int *x0, int *x1);
 
 /* The song's mark (status_note_render), STATUS_NOTE wide from x, in the
  * bar's row: two eighth notes while the song plays, a pause's two bars

@@ -22,7 +22,6 @@
     <string name="representation_of_the_required_steps">必要な手順の説明: プラグを抜いて、再接続して、許可を与える</string>
     <string name="usb_device_reconnected_resuming">USB デバイスの再接続、再開</string>
     <string name="the_device_is_not_responding">デバイスが応答していません</string>
-    <string name="the_usb_device_content_does_not_match_the_image">USB デバイスの内容がイメージと一致しません</string>
     <string name="missing_permission_to_access_the_usb_device">USB デバイスへのアクセス許可がありません</string>
     <string name="the_usb_drive_was_unplugged">USBドライブが取り外されました</string>
     <string name="the_usb_drive_stopped_responding">USB ドライブが応答を停止しました</string>

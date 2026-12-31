@@ -62,6 +62,19 @@ bool plat_phone_link(bool act, char *ifname, size_t in, char *ip, size_t n);   /
 /* The device the port powers is an iPhone (or an iPad), which shares its
  * network only with a computer it trusts */
 bool plat_usb_iphone(void);   /* optional: false */
+/* The image can pair with an iPhone (plastron's package/usbmuxd), so its
+ * Personal Hotspot is a way online as a phone's USB tethering is */
+bool plat_iphone_net(void);    /* optional: false */
+/* Pair with the iPhone on the port (on), which asks it "Trust This
+ * Computer?", or be done with it. Safe to ask again: what already runs is
+ * left alone, and it starts once for each iPhone. */
+void plat_iphone_pair(bool on);   /* optional: nothing */
+/* The player's answer for the iPhone on the port, kept in memory while it
+ * stays there, for the launcher that starts after a port: 1 to go online
+ * through it, 0 not, -1 not asked at this plug. plat_iphone_pair(false)
+ * forgets it. */
+int plat_iphone_answered(void);        /* optional: -1 */
+void plat_iphone_answer(bool yes);     /* optional: nothing */
 /* The device the port powers is another ZyperOS handheld (phonelink.h's
  * phonelink_is_handheld): the Link Cable's other end, never asked about as
  * a phone */

@@ -2,7 +2,7 @@ CHECKS += check-cableway
 #@ handhelds
 #| USB File Transfer on the TrimUI Brick and the Smart Pro with a computer on the cable: the way
 #| (`plat_cable_way`, a hook whose default is the link) is a computer the plug's probe found
-#| (`plat_usb_peer`) for File Transfer from MENU and Computer Connected (xfer_screen's way -1),
+#| (`plat_usb_peer`) for File Transfer from MENU and the USB cable's list (xfer_screen's way -1),
 #| MENU's row and the empty home's USB tile, while the screen's address and its link lost still
 #| follow `plat_cable_link` (the cable's address, not "Cable unplugged", while the link comes),
 #| the Pixel 2, the R36S and the G350 keep theirs, and `plat_cable_sense` says the link's steps; and usb0

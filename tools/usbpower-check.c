@@ -75,6 +75,25 @@ int main(void)
 	CHECK(usbpower_parse("plug=0 ask=0 pin=0 vbus=1 computer=0 role=device auto=0 paused=0 fed=handhelds\n", &p) &&
 	      p.fed == USBPOWER_FED_UNTOLD, "a longer word read as handheld (fed %d)", p.fed);
 
+	/* there= (usbrole's uc_word): what the lines of a host port say */
+	{
+		static const struct { const char *word; int there; } W[] = {
+			{ " there=-", USBPOWER_THERE_UNTOLD }, { " there=nothing", USBPOWER_THERE_NOTHING },
+			{ " there=computer", USBPOWER_THERE_COMPUTER }, { " there=charger", USBPOWER_THERE_CHARGER },
+			{ " there=computers", USBPOWER_THERE_UNTOLD }, { "", USBPOWER_THERE_UNTOLD },
+		};
+		char line[160];
+
+		for (int i = 0; i < (int)(sizeof W / sizeof W[0]); i++) {
+			snprintf(line, sizeof line, "plug=0 ask=0 pin=0 vbus=0 computer=0 role=host auto=0 paused=0 fed=-%s\n",
+			         W[i].word);
+			CHECK(usbpower_parse(line, &p) && p.host && p.there == W[i].there, "'%s' read as %d", W[i].word, p.there);
+			CHECK(p.contact == -1, "a usbrole from before contact= gives number %d", p.contact);
+		}
+		CHECK(usbpower_parse("plug=0 ask=0 pin=0 vbus=0 computer=0 role=host auto=0 paused=0 fed=- there=computer contact=7\n", &p) &&
+		      p.there == USBPOWER_THERE_COMPUTER && p.contact == 7, "contact=7 read as %d", p.contact);
+	}
+
 	/* Once per plug, after 2 s of being askable; a plug that stops being
 	 * askable starts again; a new plug is asked about again */
 	usbpower_parse("plug=4 ask=1 pin=1 vbus=0 computer=0 role=device auto=0", &p);
@@ -152,7 +171,7 @@ int main(void)
 	 * their point and keeps them, its power reading then the port's own. They
 	 * end with the cable out, another plug, usbrole unread, or power in while
 	 * the port is no host (the phone on an adapter, a new plug anyway). */
-	for (int say = USBPOWER_SAY_PHONE; say <= USBPOWER_SAY_IPHONE; say++) {
+	for (int say = USBPOWER_SAY_PHONE; say <= USBPOWER_SAY_IPHONE_NET; say++) {
 		usbpower_parse("plug=4 ask=1 pin=1 vbus=0 computer=0 role=device auto=0 paused=0", &p);
 		CHECK(!usbpower_said_ends(say, 4, &p), "Phone's message gone while the phone waits for power");
 		CHECK(usbpower_said_ends(say, 5, &p), "Phone's message kept for another plug");
@@ -183,6 +202,43 @@ int main(void)
 	CHECK(!usbpower_resume(&p, true, 4000), "on Automatic: granted besides usbrole's own");
 	usbpower_parse("plug=1 ask=0 pin=1 vbus=0 computer=1 role=device auto=0 paused=0", &p);
 	CHECK(!usbpower_resume(&p, true, 4000), "a computer seen: powered again");
+
+	/* The same on a port that is a host when asked (the G350's) */
+	{
+		usb_power rest, host, fed, mac;
+		usbpower_kept k = { .kept = true };
+
+		usbpower_parse("plug=0 ask=0 pin=0 vbus=0 computer=0 role=device auto=0 paused=0", &rest);
+		usbpower_parse("plug=0 ask=0 pin=0 vbus=0 computer=0 role=host auto=0 paused=0", &host);
+		usbpower_parse("plug=0 ask=0 pin=0 vbus=1 computer=0 role=device auto=0 paused=0", &fed);
+		usbpower_parse("plug=0 ask=0 pin=0 vbus=0 computer=1 role=device auto=0 paused=0", &mac);
+		CHECK(usbpower_kept_step(&k, &(usb_power){ 0 }, false, 1000) == USBPOWER_KEPT_NOTHING && k.kept,
+		      "on demand, usbrole unread yet: asked, or given up");
+		CHECK(usbpower_kept_step(&k, &rest, false, 1200) == USBPOWER_KEPT_ON, "on demand, kept: not powered again");
+		CHECK(usbpower_kept_step(&k, &rest, false, 1400) == USBPOWER_KEPT_NOTHING && k.kept, "asked for twice");
+		CHECK(usbpower_kept_step(&k, &host, true, 2000) == USBPOWER_KEPT_NOTHING && !k.kept, "the adapter there: not over");
+		CHECK(usbpower_kept_step(&k, &host, false, 60000) == USBPOWER_KEPT_NOTHING, "turned off after it was there");
+
+		k = (usbpower_kept){ .kept = true };
+		usbpower_kept_step(&k, &rest, false, 1200);
+		CHECK(usbpower_kept_step(&k, &host, false, 1200 + USBPOWER_KEPT_LOOK_MS - 1) == USBPOWER_KEPT_NOTHING,
+		      "nothing on the port: off before its time");
+		CHECK(usbpower_kept_step(&k, &host, false, 1200 + USBPOWER_KEPT_LOOK_MS) == USBPOWER_KEPT_OFF && !k.kept,
+		      "nothing on the port for its time: left powered");
+
+		k = (usbpower_kept){ .kept = true };
+		CHECK(usbpower_kept_step(&k, &fed, false, 1200) == USBPOWER_KEPT_NOTHING && k.kept, "a charger in: the port asked for");
+		CHECK(usbpower_kept_step(&k, &rest, false, USBPOWER_RESUME_MS) == USBPOWER_KEPT_NOTHING && !k.kept,
+		      "long after the start: powered unasked");
+
+		k = (usbpower_kept){ .kept = true };
+		CHECK(usbpower_kept_step(&k, &host, false, 1200) == USBPOWER_KEPT_NOTHING && !k.kept,
+		      "the player's own On: asked for again, or turned off later");
+		k = (usbpower_kept){ .kept = true };
+		CHECK(usbpower_kept_step(&k, &mac, false, 1200) == USBPOWER_KEPT_NOTHING && !k.kept, "a computer seen: powered");
+		k = (usbpower_kept){ 0 };
+		CHECK(usbpower_kept_step(&k, &rest, false, 1200) == USBPOWER_KEPT_NOTHING, "nothing kept: powered unasked");
+	}
 
 	/* Zyper's offer of Automatic: at the second USB Accessory answer, on
 	 * Ask, while it was never answered; once answered, never again; an
@@ -246,6 +302,24 @@ int main(void)
 
 	/* The files, in a scratch folder */
 	CHECK(mkdtemp(dir) != NULL, "no scratch folder");
+	{
+		bool last = false;
+		usb_power port = { .known = true };
+		snprintf(path, sizeof path, "%s/usb-kept", dir);
+		CHECK(usbpower_store(path, &port, &last) && access(path, F_OK) != 0, "off at startup");
+		port.host = true;
+		CHECK(usbpower_store(path, &port, &last) && access(path, F_OK) == 0, "host not kept before reboot");
+		CHECK(usbpower_store(path, &(usb_power){ 0 }, &last) && access(path, F_OK) == 0, "lost on unknown role");
+		CHECK(unlink(path) == 0 && usbpower_store(path, &port, &last) && access(path, F_OK) != 0,
+		      "unchanged host wrote again");
+		CHECK(usbpower_store(path, &port, NULL) && access(path, F_OK) == 0, "power-off snapshot absent");
+		port.computer = true;
+		CHECK(usbpower_store(path, &port, &last) && access(path, F_OK) != 0, "computer kept");
+		port.computer = false;
+		CHECK(usbpower_store(path, &port, &last) && access(path, F_OK) == 0, "second host not kept");
+		port.host = false;
+		CHECK(usbpower_store(path, &port, &last) && access(path, F_OK) != 0, "off still kept");
+	}
 	snprintf(path, sizeof path, "%s/state", dir);
 	CHECK(!usbpower_read(dir, &p), "a missing state read");
 	if ((fp = fopen(path, "w"))) {

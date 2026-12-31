@@ -1,0 +1,183 @@
+# Quick Settings' tiles for the radios (src/quick_radio.c)
+
+[quickradio.transfer]
+note = A tile's name: File Transfer on a handheld with no Wi-Fi now. With it, the tile has its MENU row's name, sysmenu.xfer_wifi. tight: half of the screen's width
+en = File Transfer
+zh-Hans = 文件传输
+es = Transferir archivos
+pt-BR = Transferir arquivos
+fr = Transfert
+de = Transfer
+ja = ファイル転送
+it = Trasferisci file
+vi = Truyền tệp
+ko = 파일 전송
+ru = Передача файлов
+
+[quickradio.ssh]
+note = A tile's name: SSH, over Wi-Fi and over USB alike, for developers. The protocol's name, the same everywhere
+en = SSH
+zh-Hans = SSH
+es = SSH
+pt-BR = SSH
+fr = SSH
+de = SSH
+ja = SSH
+it = SSH
+vi = SSH
+ko = SSH
+ru = SSH
+
+[quickradio.wifi_off_ask]
+note = Asked when Wi-Fi is switched off on its tile while something uses it, under fnswitch.wifi_off as the heading and before quickradio.wifi_off_xfer, wifi_off_ssh or wifi_off_share. Its answers are keyhint.turn_off and Cancel
+en = Turn Wi-Fi off?
+zh-Hans = 要关闭 Wi-Fi 吗？
+es = ¿Desactivar el Wi-Fi?
+pt-BR = Desligar o Wi-Fi?
+fr = Désactiver le Wi-Fi\u00a0?
+de = WLAN ausschalten?
+ja = Wi-Fi をオフにしますか？
+it = Spegnere il Wi-Fi?
+vi = Tắt Wi-Fi?
+ko = Wi-Fi를 끌까요?
+ru = Выключить Wi-Fi?
+
+[quickradio.wifi_off_xfer]
+note = After quickradio.wifi_off_ask while File Transfer runs over Wi-Fi; "it" is Wi-Fi
+en = File Transfer stops with it.
+zh-Hans = 文件传输也会随之停止。
+es = La transferencia de archivos también se detiene.
+pt-BR = A transferência de arquivos também para.
+fr = Le transfert de fichiers s'arrête aussi.
+de = Die Dateiübertragung endet damit.
+ja = ファイル転送も停止します。
+it = Anche il trasferimento file si ferma.
+vi = Truyền tệp cũng sẽ dừng.
+ko = 파일 전송도 중지됩니다.
+ru = Передача файлов тоже остановится.
+
+[quickradio.wifi_off_ssh]
+note = After quickradio.wifi_off_ask while somebody is signed in over SSH; "it" is Wi-Fi
+en = Your SSH session ends with it.
+zh-Hans = 你的 SSH 会话也会随之结束。
+es = Tu sesión SSH también termina.
+pt-BR = Sua sessão SSH também termina.
+fr = Votre session SSH se termine aussi.
+de = Deine SSH-Sitzung endet damit.
+ja = SSH の接続も終了します。
+it = Anche la tua sessione SSH si chiude.
+vi = Phiên SSH của bạn cũng sẽ kết thúc.
+ko = SSH 세션도 함께 종료됩니다.
+ru = Ваша SSH-сессия тоже завершится.
+
+[quickradio.wifi_off_share]
+note = After quickradio.wifi_off_ask while somebody watches the screen by Share Screen (screenshare.row), on a phone, a computer or a TV; "it" is Wi-Fi
+en = Share Screen ends with it.
+zh-Hans = 共享屏幕也会随之结束。
+es = Compartir pantalla también termina.
+pt-BR = Compartilhar tela também termina.
+fr = Partager l'écran s'arrête aussi.
+de = Bildschirm teilen endet damit.
+ja = 画面の共有も終了します。
+it = Anche Condividi schermo si chiude.
+vi = Chia sẻ màn hình cũng sẽ kết thúc.
+ko = 화면 공유도 함께 종료됩니다.
+ru = Показ экрана тоже завершится.
+
+[quickradio.bluetooth]
+note = The Bluetooth tile's name: the name of the thing, written the same everywhere, as its row in MENU is
+en = Bluetooth
+zh-Hans = Bluetooth
+es = Bluetooth
+pt-BR = Bluetooth
+fr = Bluetooth
+de = Bluetooth
+ja = Bluetooth
+it = Bluetooth
+vi = Bluetooth
+ko = Bluetooth
+ru = Bluetooth
+
+[quickradio.not_connected]
+note = Under the name of the Wi-Fi and the SSH tile: on, with no network joined. As menu.not_connected. tight: 280 units at the tile's size
+en = Not connected
+zh-Hans = 未连接
+es = Sin conexión
+pt-BR = Não conectado
+fr = Non connecté
+de = Getrennt
+ja = 未接続
+it = Non connesso
+vi = Chưa kết nối
+ko = 연결 안 됨
+ru = Нет сети
+
+[quickradio.turning_on]
+note = Under the name of the Wi-Fi and the Bluetooth tile while it turns on; the mark beside it moves, so no dots. As bt.turning_on. tight: 280 units
+en = Turning on
+zh-Hans = 正在开启
+es = Activando
+pt-BR = Ativando
+fr = Activation
+de = Startet
+ja = 起動中
+it = Attivazione
+vi = Đang bật
+ko = 켜는 중
+ru = Включение
+
+[quickradio.turning_off]
+note = Under the name of the Wi-Fi and the Bluetooth tile while it turns off. As bt.turning_off. tight: 280 units
+en = Turning off
+zh-Hans = 正在关闭
+es = Desactivando
+pt-BR = Desativando
+fr = Désactivation
+de = Stoppt
+ja = 停止中
+it = Disattivazione
+vi = Đang tắt
+ko = 끄는 중
+ru = Выключение
+
+[quickradio.could_not_start]
+note = Under the name of the Wi-Fi, the Bluetooth and the SSH tile, in the warning's color: it was switched on and did not come up. As sync.start_failed; the sentence is wifi.did_not_come_up and bt.not_up. tight: 280 units
+en = Could not start
+zh-Hans = 无法启动
+es = No pudo iniciar
+pt-BR = Não iniciou
+fr = Pas démarré
+de = Startet nicht
+ja = 起動できません
+it = Non si avvia
+vi = Bật thất bại
+ko = 시작하지 못함
+ru = Не запустилось
+
+[quickradio.no_key]
+note = Under the SSH tile's name: it is on, takes keys only, and the card has none yet. As ssh.needs_key. tight: 280 units
+en = Needs a key
+zh-Hans = 需要密钥
+es = Falta una clave
+pt-BR = Falta chave
+fr = Clé requise
+de = Schlüssel fehlt
+ja = 鍵が必要
+it = Senza chiave
+vi = Cần khóa
+ko = 키 필요
+ru = Нужен ключ
+
+[quickradio.usb_cable]
+note = A tile's name while a computer is on the USB cable, and the heading of the list it opens (Charge Only, Web Portal, Flash Drive). tight: half of the screen's width
+en = USB Cable
+zh-Hans = USB 数据线
+es = Cable USB
+pt-BR = Cabo USB
+fr = Câble USB
+de = USB-Kabel
+ja = USB ケーブル
+it = Cavo USB
+vi = Cáp USB
+ko = USB 케이블
+ru = USB-кабель

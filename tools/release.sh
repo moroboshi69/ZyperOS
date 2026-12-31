@@ -46,9 +46,10 @@
 #                               Discord's #releases: a kit's testers get it
 #                               in its own thread.
 #
-#   tools/release.sh --rc [--publish | --publish-built]
+#   tools/release.sh --rc [IDS] [--publish | --publish-built]
 #                               a release candidate: every device in
-#                               config/devices, at a version like
+#                               config/devices, or of those only IDS
+#                               ("brick smartpro"), at a version like
 #                               1.1.1-rc.8, from a commit whose only change
 #                               from main is the version and its notes, as a
 #                               kit's. A GitHub pre-release, so the latest
@@ -56,11 +57,28 @@
 #                               Update's packs and signed lists as a release
 #                               has them: System Update's Test channel offers
 #                               it (docs/updates.md, "Channels"), and a
-#                               candidate without them is passed by. No
+#                               candidate without them is passed by: a
+#                               device that IDS leaves out stays with the
+#                               newest one that has its files. No
 #                               Tested on lines (the candidate is what is
 #                               tested), no QEMU image (fetch reads the
 #                               latest), nothing to #releases (its testers
 #                               get it in the device channels).
+#
+#   tools/release.sh --rc --join DIR
+#                               a candidate from builds that are done, where
+#                               a fix changed some handhelds' images alone:
+#                               DIR has each handheld's files and its two
+#                               logs (join_parts, below). It builds nothing.
+#                               It reads each one's commit from its log, and
+#                               stops where the newest of them would build
+#                               another image, where the later commits up to
+#                               this one change more than the installer, the
+#                               workflows, the docs or this script, or where
+#                               the handhelds' shared files differ. Then it
+#                               checks and signs as after a build. BUILT-FROM
+#                               has each handheld's commit, and
+#                               --publish-built checks them again
 #
 # A release (not a kit) also carries QEMU's image of it,
 # ZyperOS-v<VERSION>-qemu.tar.xz (plastron's make release-qemu, built after
@@ -73,6 +91,17 @@
 # it out, and fetch then finds none in that release. Before publishing,
 # ZYPEROS_QEMU_RELEASE_URL=file://$PWD/out/release/v<VERSION>
 # tools/qemu-run.sh fetch takes it as it would the release's.
+#
+# A release also carries the handhelds' C compiler for apps as one file,
+# zyperos-sdk-toolchain-<VERSION>-linux-<cpu>.tar.xz (plastron's make
+# sdk-toolchain, cut from the Pixel 2's release build after the devices'
+# images, <cpu> this computer's under Docker), its sha256 in SHA256SUMS:
+# the app catalog builds every app with it, and a maker builds for the
+# handhelds with it (sdk/docs/commands.md). A release with no such file
+# stops: no app could be built for it. A candidate has none unless
+# --sdk-toolchain asks for it (one the catalog is tried against), and what
+# a candidate was built with is what --publish-built publishes. A kit never
+# has one.
 #
 # Both --publish forms end by waiting for GitHub to publish the release, then
 # post its notes in the Discord's #releases channel (tools/discord-release.py,
@@ -140,28 +169,49 @@ PUBLISH=0
 BUILT=0
 KIT=
 RC=0
+# A release candidate's devices, when it is not for all of config/devices
+RC_IDS=
+# The folder of the parts a candidate is joined from (--join)
+JOIN=
 QEMU=1
-usage() { echo "usage: tools/release.sh [--kit IDS | --rc] [--no-qemu] [--publish | --publish-built]" >&2; exit 2; }
+SDKTC=
+usage() { echo "usage: tools/release.sh [--kit IDS | --rc [IDS] [--sdk-toolchain]] [--no-qemu] [--publish | --publish-built | --join DIR]" >&2; exit 2; }
 while [ $# -gt 0 ]; do
 	case $1 in
 	--publish) PUBLISH=1 ;;
 	--publish-built) PUBLISH=1; BUILT=1 ;;
 	--no-qemu) QEMU=0 ;;
 	--kit) [ $# -ge 2 ] && [ -n "$2" ] || usage; KIT=$2; shift ;;
-	--rc) RC=1 ;;
+	--rc)
+		RC=1
+		case ${2---} in
+		--*) ;;
+		*[a-z0-9]*) RC_IDS=$2; shift ;;
+		*) usage ;;
+		esac
+		;;
+	--sdk-toolchain) SDKTC=1 ;;
+	--join) [ $# -ge 2 ] && [ -d "$2" ] || usage; JOIN=$(cd "$2" && pwd); shift ;;
 	*) usage ;;
 	esac
 	shift
 done
 [ -z "$KIT" ] || [ $RC = 0 ] || usage
-if [ -n "$KIT" ]; then
-	# The kit's devices, checked as config/devices is: each one id, once
-	KIT_LIST=$(mktemp)
-	echo "$KIT" | tr ' ' '\n' > "$KIT_LIST"
-	DEVICES=$(sh tools/release-devices.sh list "$KIT_LIST") || { rm -f "$KIT_LIST"; exit 1; }
-	rm -f "$KIT_LIST"
+[ -z "$JOIN" ] || { [ $RC = 1 ] && [ $PUBLISH = 0 ]; } || usage
+if [ -n "$KIT$RC_IDS" ]; then
+	# The devices asked for, checked as config/devices is: each one id, once
+	RELEASED=$DEVICES
+	IDS_LIST=$(mktemp)
+	echo "$KIT$RC_IDS" | tr ' ' '\n' > "$IDS_LIST"
+	DEVICES=$(sh tools/release-devices.sh list "$IDS_LIST") || { rm -f "$IDS_LIST"; exit 1; }
+	rm -f "$IDS_LIST"
 	DEVICES=$(echo $DEVICES)
 	for d in $DEVICES; do
+		# A kit goes before a device joins config/devices, a candidate never
+		[ -n "$KIT" ] || case " $RELEASED " in
+		*" $d "*) ;;
+		*) echo "release.sh: a release candidate is for devices in config/devices, which has no $d" >&2; exit 1 ;;
+		esac
 		[ -f "src/device/${d}_profile.c" ] || { echo "release.sh: no device $d (src/device/${d}_profile.c)" >&2; exit 1; }
 	done
 	RELEASE_FILES=
@@ -175,6 +225,21 @@ QEMU_FILES="Image sdcard.img u-boot.bin "
 [ -z "$KIT" ] || QEMU=0
 [ $RC = 0 ] || QEMU=0
 [ $QEMU = 0 ] || RELEASE_FILES="$RELEASE_FILES $(qemu_image) $(qemu_sources)"
+# The handhelds' compiler for apps (see the top): in every release, in a
+# candidate only when asked for, never in a kit. Its name has this
+# computer's CPU under Docker in it, so the file itself says its name
+if [ -n "$KIT" ]; then
+	[ -z "$SDKTC" ] || usage
+	SDKTC=0
+elif [ $RC = 0 ]; then
+	SDKTC=1
+fi
+sdk_toolchain_file() { # the one such file of this version in this folder, in SDKTC_FILE
+	set -- zyperos-sdk-toolchain-"$VERSION"-linux-*.tar.xz
+	[ $# = 1 ] && [ -s "$1" ] ||
+		stop "no zyperos-sdk-toolchain-$VERSION-linux-<cpu>.tar.xz in $PWD (or more than one): a release carries the handhelds' compiler for apps, and a candidate does with --sdk-toolchain"
+	SDKTC_FILE=$1
+}
 # Its sources and the Pixel 2's together hold every package's (in $OUT)
 qemu_sources_check() {
 	[ -s "$(qemu_sources)" ] || stop "no $(qemu_sources)"
@@ -429,12 +494,175 @@ release_assets() {
 		stop "upload/SHA256SUMS does not name exactly the files the release gets"
 }
 
+# A device's system pack is its image's own system: its kernel and boot files
+# are the image's, its root is too, and fits a card's slot (tools/
+# system-pack.py). System Update gives it to every card in use, and only the
+# image is what was tried
+system_pack() { # system_pack DEVICE LIST: in $OUT
+	python3 "$ROOT/tools/system-pack.py" "$1" "$VERSION" "$(image $1)" "ZyperOS-$TAG-$1-system.zpk" "$2" ||
+		stop "$1's system pack is not its image's system (tools/system-pack.py): nothing is published"
+}
+
+# A candidate's images can come from two builds: a fix that goes into some
+# handhelds' images alone leaves the others' as they were built (--join, and
+# --publish-built again). BUILT-FROM's first line names the newest of their
+# commits, and a line for each handheld its own, with its image's sum.
+#
+# free_path PATH: whether PATH is in no handheld's files. A candidate's notes
+# are: its update lists have their points (What's New, tools/update-pack.py
+# --notes)
+free_path() {
+	case $1 in
+	"$NOTES") return 1 ;;
+	installer/* | .github/* | docs/* | tools/release.sh) return 0 ;;
+	*) return 1 ;;
+	esac
+}
+# path_devices PATH: the handhelds whose files are made from PATH. Everything
+# goes into all of them, but for the free paths and those named here, which
+# only the boards beside them read
+HEADERS49=plastron/buildroot/board/brick/patches-headers-4.9
+path_devices() {
+	case $1 in
+	plastron/buildroot/configs/brick_defconfig) echo brick ;;
+	plastron/buildroot/configs/smartpro_defconfig) echo smartpro ;;
+	$HEADERS49/*) echo brick smartpro ;;
+	*) free_path "$1" || echo "$DEVICES" ;;
+	esac
+}
+# parts_newest "DEVICE COMMIT" LINES: the newest of their commits, in NEWEST,
+# once each image is what that commit would build too
+parts_newest() {
+	local d c f changed
+	NEWEST=
+	[ "$(echo "$1" | awk 'NF { print $1 }' | LC_ALL=C sort)" = "$(echo "$DEVICES" | tr ' ' '\n' | LC_ALL=C sort)" ] ||
+		stop "the parts are not one of each of $DEVICES: $(echo "$1" | awk '{ print $1 }' | tr '\n' ' ')"
+	for c in $(echo "$1" | awk '{ print $2 }' | sort -u); do
+		git rev-parse -q --verify "$c^{commit}" > /dev/null || stop "no commit $c here, which a part names"
+		if [ -z "$NEWEST" ] || git merge-base --is-ancestor "$NEWEST" "$c"; then NEWEST=$c; fi
+	done
+	for d in $DEVICES; do
+		c=$(echo "$1" | awk -v d="$d" '$1 == d { print $2 }')
+		[ "$c" != "$NEWEST" ] || continue
+		git merge-base --is-ancestor "$c" "$NEWEST" || stop "$d is from $c, which is not below $NEWEST"
+		changed=$(git diff --no-renames --name-only "$c" "$NEWEST") || stop "git can't compare $c with $NEWEST"
+		for f in $changed; do
+			case " $(path_devices "$f") " in
+			*" $d "*) stop "$d is from $c; since then $f changed, which goes into its image, so build $d again" ;;
+			esac
+		done
+		# The patches' folder is for the boards path_devices says while no
+		# other file of the tree names it
+		f=$(git grep -lF "$(basename "$HEADERS49")" "$NEWEST" -- . ':!tools/release.sh' ":!$HEADERS49" | sed 's/^[^:]*://' | LC_ALL=C sort | tr '\n' ' ')
+		[ -z "$f" ] || [ "$f" = "plastron/buildroot/configs/brick_defconfig plastron/buildroot/configs/smartpro_defconfig " ] ||
+			stop "$HEADERS49 is named in $f: path_devices says it is the Brick's and the Smart Pro's alone"
+	done
+}
+# since_built COMMIT WHAT: a candidate's later commits changed nothing that
+# goes into its files
+since_built() {
+	local f
+	git merge-base --is-ancestor "$1" HEAD || stop "$2 is from $1, which is not below $(git rev-parse --short HEAD)"
+	for f in $(git diff --no-renames --name-only "$1" HEAD 2>/dev/null || echo unreadable); do
+		free_path "$f" || stop "$2 is from $1; since then $f changed, which goes into its files, so build again"
+	done
+}
+# lists_agree LIST...: a file of the ZyperOS folder has the same bytes on
+# every handheld that has it, but for the programs, notes and cores built for
+# each: so the parts were built beside one vendor/ and one source
+lists_agree() {
+	python3 -I - "$VERSION" "$@" <<'EOF' || stop "the parts do not go together"
+import sys
+OWN = set("""zyperos.elf zyperos-update zyperos-tests zyhome zyrec zycap zycast zystream
+btplayer device.sh diatom mp4d p2d portkeys portmaster/device.txt MIN-SYSTEM
+.card/Licenses/plastron-packages.md cores/ppsspp_libretro.so""".split())
+seen, bad, both = {}, [], 0
+for path in sys.argv[2:]:
+    device = version = None
+    files = 0
+    for line in open(path, encoding="utf-8"):
+        key, _, rest = line.rstrip("\n").partition(" ")
+        if key == "device": device = rest
+        if key == "version": version = rest
+        if key != "file": continue
+        files += 1
+        # file SUM SIZE OFFSET PACKED KIND NAME
+        part = rest.split(" ", 5)
+        was = seen.setdefault(part[5], (part[0], device))
+        both += was[1] != device
+        if was[0] != part[0] and part[5] not in OWN:
+            bad.append(f"{part[5]} differs: {was[1]} and {device}")
+    if version != sys.argv[1] or not device or not files:
+        bad.append(f"{path} is not a list of {sys.argv[1]}")
+for line in bad[:20]:
+    print("release.sh:", line, file=sys.stderr)
+if bad: sys.exit(1)
+print(f"release.sh: {len(sys.argv) - 2} handhelds' lists agree on the files they share ({both} looks)")
+EOF
+}
+# join_parts: $JOIN's parts into $OUT, and their commits in PARTS. $JOIN has a
+# folder for each handheld, with what plastron's release build made (the lists
+# unsigned) and the two logs that say from what: lane.log, with the docker run
+# that built it, and build.log, plastron's own. The commit is read there, not
+# taken from anyone's word. sdk-toolchain/ has the compiler file, its sum and
+# its build's plastron-commit
+join_parts() {
+	local d run stamp commit vendor vendors f lists p2
+	PARTS=
+	vendors=
+	lists=
+	for d in $DEVICES; do
+		cd "$JOIN/$d" 2>/dev/null || stop "no part $JOIN/$d"
+		run=$(tr -d '\r' < lane.log | grep -F "scripts/release.sh $VERSION $d > ") || stop "$d's lane.log has no build of $VERSION"
+		[ "$(echo "$run" | wc -l | tr -d ' ')" = 1 ] || stop "$d's lane.log has more than one build of $VERSION"
+		stamp=$(echo "$run" | sed -n 's/.* -e PLASTRON_COMMIT=\([^ ]*\) .*/\1/p')
+		echo "$stamp" | grep -Eq -- '-g[0-9a-f]{12}$' || stop "$d was not built from a commit as it is: '$stamp'"
+		commit=$(cd "$ROOT" && git rev-parse -q --verify "${stamp##*-g}^{commit}") || stop "no commit $stamp here, which $d was built from"
+		vendor=$(echo "$run" | sed -n 's/.* -v \([^ ]*\):\/zyperos-vendor:ro .*/\1/p')
+		[ -n "$vendor" ] || stop "$d's lane.log names no vendor/"
+		vendors="$vendors$vendor
+"
+		# The image is the one that build wrote: its size is in plastron's log
+		tr -d '\r' < build.log | awk -v f="/work/release/v$VERSION/$(image $d)" -v n="$(wc -c < "$(image $d)" | tr -d ' ')" \
+			'$NF == f { size = $5 } END { exit size == "" || size != n }' || stop "$d's image is not the one its build.log ends with"
+		[ "$d" != pixel2 ] || p2=$stamp
+		PARTS="$PARTS$d $commit
+"
+	done
+	[ "$(printf %s "$vendors" | sort -u | wc -l | tr -d ' ')" = 1 ] || stop "the parts are from more than one vendor/"
+	cd "$ROOT"
+	parts_newest "$PARTS"
+	since_built "$NEWEST" "$JOIN"
+	TCDIR=$JOIN/sdk-toolchain
+	if [ "${SDKTC:-0}" = 1 ]; then
+		[ "$(cat "$TCDIR/plastron-commit")" = "$p2" ] || stop "the compiler for apps is not from the Pixel 2's build"
+	fi
+	rm -rf "$OUT"
+	mkdir -p "$OUT"
+	for d in $DEVICES; do
+		set -- $(image $d) $(sources $d)
+		if [ $UPDATES = 1 ]; then
+			set -- "$@" $(update_files $d)
+			set -- "$1" "$2" "$3" "$4.unsigned" "$5" "$6.unsigned"
+			lists="$lists $JOIN/$d/$4"
+		fi
+		for f in "$@"; do cp "$JOIN/$d/$f" "$OUT/$f" || stop "$d has no $f"; done
+	done
+	[ -z "$lists" ] || lists_agree $lists
+	[ "${SDKTC:-0}" != 1 ] || cp "$TCDIR"/zyperos-sdk-toolchain-"$VERSION"-linux-*.tar.xz "$OUT/"
+	echo "release.sh: joined from $(echo "$PARTS" | awk 'NF { print $2 }' | sort -u | wc -l | tr -d ' ') builds, the newest of $NEWEST"
+}
+
 # The draft and the tag, from the files in $OUT
 publish() {
 	say "Publishing $TAG"
 	# A draft first, with the image on it: the tag's workflow adds the installer
 	# to this release and publishes it, and refuses a tag with no draft waiting
 	[ $UPDATES = 0 ] || [ -n "$UPDATE_FILES" ] || stop "the update list is not signed"
+	# The last look at the packs, whichever form built them
+	if [ $UPDATES = 1 ]; then
+		for d in $DEVICES; do system_pack $d "ZyperOS-$d-system.txt"; done
+	fi
 	release_assets
 	# A kit's commit, or a branch of the built commit with its Tested on lines,
 	# is on no branch GitHub has: the draft names main, and the tag, pushed
@@ -444,7 +672,7 @@ publish() {
 	# The page's notes: which file to download first (tools/release-labels.py,
 	# from ZyperOS Installer's table), then the release's own
 	PAGE_NOTES=$(mktemp)
-	{ python3 "$ROOT/tools/release-labels.py" "$VERSION" --which-file && echo && cat "$ROOT/$NOTES"; } > "$PAGE_NOTES" ||
+	{ python3 "$ROOT/tools/release-labels.py" "$VERSION" --which-file $DEVICES && echo && cat "$ROOT/$NOTES"; } > "$PAGE_NOTES" ||
 		stop "the release page's notes could not be written"
 	gh release create "$TAG" --repo $REPO --draft $PRERELEASE --target "$TARGET" --title "ZyperOS $VERSION" \
 		--notes-file "$PAGE_NOTES" $ASSETS
@@ -478,6 +706,13 @@ publish() {
 	fi
 }
 
+# A release rests on whole gates only: with this set, no gate goes on from
+# one that stopped, and no kept gate that went on counts (tools/merge-train.py,
+# tools/check-run.py), in whatever this script or a program under it runs
+export CHECK_RELEASE_GATE=1
+# ... and it draws every language picture: no kept pass of tools/i18n-shots.py
+export ZYPEROS_SHOTS_CACHE=0
+
 say "Checks"
 sh tools/check-version.sh
 # A version with a hyphen (0.2.0-beta.1) is a pre-release, which the
@@ -492,8 +727,28 @@ case $VERSION in *-*) PRERELEASE=--prerelease ;; *) PRERELEASE= ;; esac
 # And a version like that is only ever a release candidate's
 [ $RC = 1 ] || [ -n "$KIT" ] || ! echo "$VERSION" | grep -Eq -- '-rc\.[0-9]+$' ||
 	stop "$VERSION is a release candidate's version: tools/release.sh --rc makes one"
+# Share Screen to a TV is on so that test versions reach real TVs (src/device/
+# build.h, DEV_SHARE_TV): a release has it once a real one showed the picture
+[ -n "$PRERELEASE" ] || python3 "$ROOT/tools/screenshare-tv-check.py" --release ||
+	stop "Share Screen to a TV is on and no real TV has shown it: DEV_SHARE_TV in src/device/build.h to 0, then make device-files"
+# A recording that nobody measured on a handheld is for test versions alone
+# (src/recsys.h): a release has it off there by itself, and it is said here. The
+# one mistake left is a profile that says measured of the list to be measured
+# (src/device/try_rec.h)
+if [ -z "$PRERELEASE" ]; then
+	for f in src/device/*_profile.c; do
+		d=$(basename "$f" _profile.c)
+		[ "$d" != desktop ] || continue
+		OFF=
+		grep -Eq 'rec_measured = [^,]*REC_GAMES' "$f" || OFF="its games"
+		grep -Eq 'rec_measured = [^,]*REC_SCREEN' "$f" || OFF="${OFF:+$OFF and }the whole screen"
+		[ -z "$OFF" ] || echo "release.sh: $d records no video of $OFF in this release: not measured there"
+		if grep -Eq 'rec_systems = try_rec' "$f" && grep -Eq 'rec_measured = [^,]*REC_GAMES' "$f"; then
+			stop "$d says its recording is measured, with the list of what is not (src/device/try_rec.h): give it a list of its own"
+		fi
+	done
+fi
 [ -z "$(git status --porcelain)" ] || stop "the working tree has changes: commit them first"
-git fetch -q origin
 HEAD=$(git rev-parse HEAD)
 # A kit: main as GitHub has it at some commit, with only its version and its
 # notes changed. Each version file's change is its version line alone
@@ -524,6 +779,10 @@ kit_change() {
 	echo "release.sh: a kit of main at $(git rev-parse --short "$BASE"), with its version and notes"
 }
 if [ $PUBLISH = 1 ]; then
+	# Main as GitHub has it now, which says what a published release is made
+	# from. Nothing else here reads origin/main, so a build that publishes
+	# nothing needs no network for it (tools/release-offline-check.sh)
+	git fetch -q origin
 	if [ -n "$KIT" ] || [ $RC = 1 ]; then
 		kit_change
 	else
@@ -538,6 +797,9 @@ if [ $PUBLISH = 1 ]; then
 	! gh release view "$TAG" --repo $REPO >/dev/null 2>&1 || stop "$REPO already has a $TAG release (a draft counts)"
 fi
 [ -d "$VENDOR/cores" ] || stop "no cores in $VENDOR/cores (ZYPEROS_VENDOR)"
+# A new card's free games, which an image lays out at its very end
+# (post-image-slots.sh): asked for now, not hours in
+[ $BUILT = 1 ] || VENDOR_DIR="$VENDOR" sh mk/starter.sh --have || stop "a new card's free games are not all in $VENDOR/starter"
 # The small cores ZyperOS builds rather than fetches (mk/build-small-cores.sh):
 # one that systems.cfg names and $VENDOR lacks is built into it now, not left
 # for mk/payload.sh to refuse an hour in; with none missing this only looks.
@@ -549,7 +811,7 @@ fi
 sh mk/core-stamp.sh check "$VENDOR" || stop "a patched core in $VENDOR is stale or unstamped"
 # ...and libco's old aarch64 co_switch in no core, as mk/payload.sh asks too
 # (mk/libco-aarch64.sh)
-sh mk/libco-aarch64.sh scan "$VENDOR/cores/"*.so || stop "a core in $VENDOR has libco's old co_switch"
+sh mk/libco-aarch64.sh scan $(ls "$VENDOR"/cores/*.so "$VENDOR"/cores-*/*.so 2>/dev/null) || stop "a core in $VENDOR has libco's old co_switch"
 # With no public key in res/update/keys the image has System Update off, and
 # the release has no update files. With one, a published release must carry a
 # signed list: the private key is checked for now, before the long build.
@@ -592,15 +854,7 @@ if [ $BUILT = 1 ]; then
 		done
 		echo "release.sh: built from $(git rev-parse --short "$BUILT_HEAD"); since then only the installer, the workflows, the docs or this script changed"
 	elif [ $RC = 1 ] && [ "$BUILT_HEAD" != "$HEAD" ]; then
-		# As a kit, but its notes are in its update lists (What's New,
-		# tools/update-pack.py --notes): a change to them builds again
-		for f in $(git diff --name-only "$BUILT_HEAD" HEAD 2>/dev/null || echo unreadable); do
-			case $f in
-			"$NOTES") stop "$OUT is from $(cat "$OUT/BUILT-FROM"); since then $NOTES changed, whose points are the update lists' What's New, so build again" ;;
-			installer/* | .github/* | docs/* | tools/release.sh) ;;
-			*) stop "$OUT is from $(cat "$OUT/BUILT-FROM"); since then $f changed, which goes into the image, so build again" ;;
-			esac
-		done
+		since_built "$BUILT_HEAD" "$OUT"
 		echo "release.sh: built from $(git rev-parse --short "$BUILT_HEAD"); since then only the installer, the workflows, the docs (not its notes) or this script changed"
 	elif [ "$BUILT_HEAD" != "$HEAD" ]; then
 		# The device tests come after the build, so their Tested on lines
@@ -637,6 +891,19 @@ if [ $BUILT = 1 ]; then
 			UPDATE_FILES="$UPDATE_FILES $f"
 		done
 	done
+	# Each handheld's own commit and image: a candidate of every handheld says
+	# them, so files put together by hand are not published
+	if [ "$(wc -l < BUILT-FROM | tr -d ' ')" != 1 ] || { [ $RC = 1 ] && [ -z "$RC_IDS" ]; }; then
+		cd "$ROOT"
+		parts_newest "$(sed 1d "$OUT/BUILT-FROM" | awk '{ print $1, $2 }')"
+		[ "$NEWEST" = "$BUILT_HEAD" ] || stop "$OUT/BUILT-FROM names $BUILT_HEAD, and its newest image is from $NEWEST"
+		cd "$OUT"
+		for d in $DEVICES; do
+			[ "$(awk -v d="$d" 'NR > 1 && $1 == d { print $3 }' BUILT-FROM)" = "$(awk -v f="$(image $d)" '$2 == f { print $1 }' SHA256SUMS)" ] ||
+				stop "$OUT/BUILT-FROM is not about this $(image $d)"
+		done
+		[ $UPDATES = 0 ] || lists_agree $(for d in $DEVICES; do echo "ZyperOS-$d-update.txt"; done)
+	fi
 	if [ $QEMU = 1 ]; then
 		for f in $(qemu_image) $(qemu_sources); do
 			awk -v f="$f" '$2 == f { found = 1 } END { exit !found }' SHA256SUMS ||
@@ -645,10 +912,29 @@ if [ $BUILT = 1 ]; then
 		xz -t "$(qemu_image)"
 		qemu_sources_check
 	fi
+	# A candidate is published with what it was built with
+	[ -n "$SDKTC" ] || { SDKTC=0; ! grep -q ' zyperos-sdk-toolchain-' SHA256SUMS || SDKTC=1; }
+	if [ $SDKTC = 1 ]; then
+		sdk_toolchain_file
+		awk -v f="$SDKTC_FILE" '$2 == f { found = 1 } END { exit !found }' SHA256SUMS ||
+			stop "$OUT's SHA256SUMS has no $SDKTC_FILE"
+		xz -t "$SDKTC_FILE"
+		RELEASE_FILES="$RELEASE_FILES $SDKTC_FILE"
+	fi
 	publish
 	exit 0
 fi
 
+# A candidate without the handhelds' compiler for apps says so now, not
+# after hours of building: the app catalog cannot build an app against it
+[ $RC = 0 ] || [ "${SDKTC:-0}" = 1 ] ||
+	echo "release.sh: this candidate carries no compiler for apps (--sdk-toolchain adds it): the app catalog cannot be tried against it"
+
+# The parts of builds that are done, or a build of every device from here on
+if [ -n "$JOIN" ]; then
+	say "Joining $JOIN"
+	join_parts
+else
 # The source as committed, never the working tree: a clean worktree of HEAD
 SRC=$(mktemp -d)/zyperos
 HAVE_LOCK=0
@@ -661,6 +947,7 @@ stop_tree() {
 	kill "$1" 2>/dev/null || true
 }
 cleanup() {
+	exit_rc=$?
 	# A lane still building (this stopped before the lanes ended): stopped,
 	# before its source goes. Its container ends with its docker run
 	# (plastron's Makefile runs them with --init)
@@ -668,11 +955,17 @@ cleanup() {
 	for p in $LANE_PIDS; do wait "$p" 2>/dev/null || true; done
 	git worktree remove --force "$SRC" 2>/dev/null || true
 	if [ $HAVE_LOCK = 1 ]; then rm -rf $LOCK; echo "release.sh: $LOCK released"; fi
+	# Ends 1 unless it reached DONE=1, also where bash 3.2 ends 0 (tools/exit-trap-check.py)
+	[ "$exit_rc" != 0 ] || [ "${DONE-}" = 1 ] || { echo "$0: stopped before its end" >&2; exit_rc=1; }
+	exit "$exit_rc"
 }
 trap cleanup EXIT
 git worktree add -q --detach "$SRC" "$HEAD"
 # plastron/, the system, from the same commit
 PLASTRON=$SRC/plastron
+TCDIR=$PLASTRON/out/sdk-toolchain
+NEWEST=$HEAD
+PARTS=$(for d in $DEVICES; do echo "$d $HEAD"; done)
 
 say "Waiting for $LOCK"
 until mkdir $LOCK 2>/dev/null; do
@@ -779,14 +1072,30 @@ if [ $QEMU = 1 ]; then
 		{ tail -30 "$QEMU_LOG"; stop "QEMU's image did not build (its log: $QEMU_LOG); --no-qemu releases without it"; }
 	GET="$GET $(qemu_image) $(qemu_sources)"
 fi
+# The handhelds' compiler for apps, cut from the Pixel 2's release build,
+# which is whole by now: a read of the volume, and one xz. Its log beside $OUT
+SDKTC=${SDKTC:-0}
+SDKTC_LOG=$ROOT/out/release/$TAG-sdk-toolchain.log
+if [ $SDKTC = 1 ]; then
+	mkdir -p "$ROOT/out/release"
+	say "The handhelds' compiler for apps: plastron's sdk-toolchain (its log: $SDKTC_LOG)"
+	date
+	rm -rf "$PLASTRON/out/sdk-toolchain"
+	make -C "$PLASTRON" sdk-toolchain VERSION="$VERSION" ZYPEROS_SRC="$SRC" > "$SDKTC_LOG" 2>&1 ||
+		{ tail -30 "$SDKTC_LOG"; stop "the handhelds' compiler for apps was not made (its log: $SDKTC_LOG)"; }
+	date
+fi
 rm -rf "$OUT"
 mkdir -p "$OUT"
 docker run --rm -v plastron-work:/work -v "$OUT":/out --user root plastron-builder \
 	sh -c "cd /work/release/v$VERSION && cp $GET /out/ && chown -R $(id -u):$(id -g) /out"
+[ $SDKTC = 0 ] || cp "$PLASTRON"/out/sdk-toolchain/zyperos-sdk-toolchain-"$VERSION"-linux-*.tar.xz "$OUT/" ||
+	stop "plastron's sdk-toolchain left no zyperos-sdk-toolchain-$VERSION-linux-<cpu>.tar.xz"
 rm -rf $LOCK
 HAVE_LOCK=0
 echo "release.sh: $LOCK released"
 date
+fi
 
 say "Checking the images"
 cd "$OUT"
@@ -811,6 +1120,8 @@ for d in $DEVICES; do
 	if [ $UPDATES = 1 ]; then
 		set -- $(update_files $d)
 		sign_list "$1" "$2"
+		# Before its list is signed: an unsigned one no handheld takes
+		system_pack $d "$4.unsigned"
 		sign_list "$3" "$4"
 	fi
 done
@@ -828,15 +1139,36 @@ if [ $QEMU = 1 ]; then
 	sh "$ROOT/tools/qemu-screen-check.sh" "$QEMU_TRY" || { rm -rf "$QEMU_TRY"; stop "QEMU's image shows no home on its screen"; }
 	rm -rf "$QEMU_TRY"
 fi
+# The handhelds' compiler for apps: one file, whole, with the sum its own
+# build wrote beside it
+if [ $SDKTC = 1 ]; then
+	sdk_toolchain_file
+	xz -t "$SDKTC_FILE"
+	[ "$(shasum -a 256 "$SDKTC_FILE" | cut -c1-64)" = "$(cut -c1-64 "$TCDIR/$SDKTC_FILE.sha256")" ] ||
+		stop "$SDKTC_FILE is not the file plastron's sdk-toolchain summed"
+	RELEASE_FILES="$RELEASE_FILES $SDKTC_FILE"
+fi
 shasum -a 256 $RELEASE_FILES $UPDATE_FILES > SHA256SUMS
-printf 'ZyperOS %s (%s), plastron/ included\n' "$VERSION" "$HEAD" > BUILT-FROM
+# The commit, then each handheld's own and its image's sum (parts_newest)
+{
+	printf 'ZyperOS %s (%s), plastron/ included\n' "$VERSION" "$NEWEST"
+	for d in $DEVICES; do
+		echo "$d $(echo "$PARTS" | awk -v d="$d" '$1 == d { print $2 }') $(awk -v f="$(image $d)" '$2 == f { print $1 }' SHA256SUMS)"
+	done
+} > BUILT-FROM
+cat BUILT-FROM
 cat SHA256SUMS
 ls -l
 
 if [ $PUBLISH = 0 ]; then
 	echo
-	echo "Built in $OUT. Nothing was published: tools/release.sh ${KIT:+--kit \"$KIT\" }$([ $RC = 0 ] || echo '--rc ')--publish does that."
+	# A final release says which handhelds it gives no apps, for its notes
+	# shellcheck disable=SC2086
+	[ $RC != 0 ] || [ -n "$KIT" ] || sh "$ROOT/tools/appslevel-check.sh" --closed $DEVICES
+	echo "Built in $OUT. Nothing was published: tools/release.sh ${KIT:+--kit \"$KIT\" }$([ $RC = 0 ] || echo '--rc ')${RC_IDS:+\"$RC_IDS\" }--publish does that."
 	[ $QEMU = 0 ] || echo "QEMU's image as fetch takes it: ZYPEROS_QEMU_RELEASE_URL=file://$OUT tools/qemu-run.sh fetch"
+	DONE=1
 	exit 0
 fi
 publish
+DONE=1

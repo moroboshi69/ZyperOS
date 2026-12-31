@@ -1,0 +1,43 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Tarik Caramanico <tarikcaramanico@gmail.com>
+Subject: [PATCH] brick_defconfig: USB pads and keyboards. USB_HID drives
+ every keyboard and the pads that say what they are, JOYSTICK_XPAD the Xbox
+ pads and all that speak their protocol, HID_SONY the DualShock 3 and 4.
+ Built in: this image loads no driver by a device's alias. The Switch Pro
+ Controller has no driver in 4.9. And a keyboard's SysRq keys do nothing
+ (Alt+SysRq+B restarted the handheld, O turned it off): the watchdogs write
+ /proc/sysrq-trigger, which the mask does not close
+
+---
+diff --git a/arch/arm64/configs/brick_defconfig b/arch/arm64/configs/brick_defconfig
+--- a/arch/arm64/configs/brick_defconfig
++++ b/arch/arm64/configs/brick_defconfig
+@@ -151,6 +151,9 @@
+ # CONFIG_INPUT_MOUSE is not set
+ CONFIG_INPUT_JOYSTICK=y
+ CONFIG_JOYSTICK_BRICK_PAD=m
++CONFIG_JOYSTICK_XPAD=y
++CONFIG_JOYSTICK_XPAD_FF=y
++CONFIG_JOYSTICK_XPAD_LEDS=y
+ CONFIG_INPUT_MISC=y
+ CONFIG_INPUT_AXP2101_PEK=y
+ CONFIG_INPUT_UINPUT=y
+@@ -227,7 +230,9 @@
+ CONFIG_DRAGONRISE_FF=y
+ CONFIG_HID_MICROSOFT=y
+ CONFIG_HID_WIIMOTE=y
+-# CONFIG_USB_HID is not set
++CONFIG_HID_SONY=y
++CONFIG_SONY_FF=y
++CONFIG_USB_HID=y
+ CONFIG_USB=y
+ CONFIG_USB_EHCI_HCD=y
+ CONFIG_USB_OHCI_HCD=y
+@@ -308,6 +313,7 @@
+ CONFIG_DEBUG_INFO=y
+ CONFIG_DEBUG_FS=y
+ CONFIG_MAGIC_SYSRQ=y
++CONFIG_MAGIC_SYSRQ_DEFAULT_ENABLE=0x0
+ CONFIG_PANIC_TIMEOUT=10
+ # CONFIG_SCHED_DEBUG is not set
+ # CONFIG_DEBUG_PREEMPT is not set

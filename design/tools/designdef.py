@@ -16,21 +16,26 @@ Writes, from the tables in this file alone:
                                src/design.h past its SPDX line, as
                                diatom/tools/check-copies.py holds it
   design/mock/tokens.js   the same for the mock kit's HTML screens
+  sdk/include/zyper/tokens.h   the tokens an app is given (the app SDK,
+                               sdk/, docs/apps.md): the colors, DESIGN.md
+                               4's first six type roles, the space, the
+                               shapes and the motion an app lays out with,
+                               as constants, under the SDK's MIT license
   res/web/app.css              Wi-Fi File Transfer's colors and panel lift, between
                                its generated:tokens marks, Beard and Salt &
                                Pepper by the browser's prefers-color-scheme;
                                --check also holds the page's text pairs
-  res/web/play/play.css        the same block, for NES player 2's play page,
+  res/web/play/frame.css       the same block, for NES player 2's play page,
                                held to the same pairs
   portal/public/board/board.css  the same block, for the ZyperOS Board on
                                zyperos.com
   android/app/src/main/res/values/design.xml, values-night/design.xml
                                ZyperOS Installer for Android's colors, Beard
                                and Salt & Pepper by the phone's dark theme
-  installer/ui/style.css       ZyperOS Installer's own sizes and motion
-                               (INSTALLER), between its generated:installer
-                               marks; its colors are res/web/app.css's block,
-                               copied (installer/tools/check-design.sh)
+  installer/ui/style.css       the same block as res/web/app.css's, and
+                               ZyperOS Installer's own sizes and motion
+                               (INSTALLER) between its generated:installer
+                               marks
   android/app/src/main/java/com/zyperos/installer/ui/Design.kt
                                the same colors for the Android app's Compose
                                screens, with the installer's sizes and motion,
@@ -217,6 +222,8 @@ FONT_FILES = {"Regular": "menu.ttf", "SemiBold": "title.ttf",
               # 日本語's: Noto Sans JP, Regular and Bold
               "JA": "ja-menu.otf", "JA title": "ja-title.otf",
               "KO": "ko-menu.ttf", "KO title": "ko-title.ttf",
+              # Русский's: Inter, Regular and SemiBold (tools/russian-font.py)
+              "RU": "ru-menu.ttf", "RU title": "ru-title.ttf",
               # MP4's tape labels, handwritten (my pick in the Tape Styles
               # labs, 2026-11-23): Caveat SemiBold (tools/handfont.py)
               "Hand": "hand.ttf"}
@@ -247,9 +254,28 @@ SPACE = [
     ("rail-ends",   90,  "the rail's inset at both ends"),
     ("rail-min",    18,  "the rail marker's least length"),
     ("level-mark",  42,  "the volume and brightness bar's mark: its middle, in from the pill's left end"),
+    ("hold-mark",   40,  "a hold's mark on the bar (POWER, MENU, the unlock, Force Quit): its middle, in from the pill's left end"),
     ("boost-gap",   12,  "the bar's gap at the top, its thin mark in the middle, before the boost cells"),
     ("boost-charge-w", 36, "the bar's charging cell before the boost opens, wide..."),
     ("boost-charge-h", 30, "...and tall: big, so its fill is easy to see"),
+    # A recording's pill (src/recpill.c, DESIGN.md 11.61), which Diatom draws
+    ("topbar-in",   64,  "the top bar's row, in from both sides: the clock's left edge, and the battery's right one or a recording's pill's in its place"),
+    ("topbar-mid",  64,  "...its middle, from the top: the words' capitals, the marks, the pill"),
+    ("rec-pill",    48,  "a recording's pill, its height; its middle on **topbar-mid** on every screen"),
+    ("rec-pill-pad", 16, "...its ends to what is in it"),
+    ("rec-pill-dot", 16, "...its dot"),
+    ("rec-pill-lock", 26, "...the padlock on the dot's middle, while a private screen is hidden"),
+    ("rec-pill-gap", 11, "...the dot to the time"),
+    ("rec-pill-after", 14, "...the time to the words"),
+    ("rec-pill-beside", 16, "...to the first of the marks it stands left of"),
+    ("rec-pill-under", 8, "...under On-Screen Stats where they are in its corner, and beside the low-battery disc"),
+    ("low-disc-in", 54,  "the low-battery disc over a game: its middle from the top and from the right"),
+    ("low-disc-r",  15,  "...its radius"),
+    # The padlock, the lock screen's and the pill's
+    ("lock-shackle", 46, "the padlock, in hundredths of its size, a square: its shackle across"),
+    ("lock-body",   72,  "...its body across, on the square's foot"),
+    ("lock-body-h", 62,  "...and tall; the shackle as thick as a ninth, the body's corners an eighth"),
+    ("rec-words",   640, "the words of it, the widest they can be"),
 ]
 
 SHAPE = [
@@ -275,6 +301,9 @@ SHAPE = [
 # part lives"); one that types a number of its own says why beside it.
 
 LAYOUT = [
+    # a secret field's text on the keyboard (src/kbsecret.h): 10 and 5 whole pixels on the Pixel 2
+    ("secret-dot",      16,  "a password's hidden letter: a dot this wide"),
+    ("secret-gap",      8,   "...and from one to the next"),
     # the page frame (src/ds/page.h)
     ("page-zyper-x",    123, "Zyper's middle beside a page's heading"),
     ("page-zyper-y",    168, "his middle's height"),
@@ -292,6 +321,14 @@ LAYOUT = [
     ("page-line-gap",   48,  "between the line's marks and words"),
     ("page-line-gap-tight", 24, "...where they are wider than the page"),
     ("foot-y",          720, "every screen's keys: the last row's middle, 32 from the screen's foot to the glyph's (one foot since 1.0.6; pages had 704, Cover and Video 724)"),
+    # the empty home waiting for a second card (src/emptyhome.h, DESIGN.md
+    # 11.19); its bar is the loading picture's (load-bar-w). All lower by half
+    # of what a taller canvas has more
+    ("empty-wait-zyper-y", 300, "Zyper's middle"),
+    ("empty-wait-zyper-h", 168, "...his height"),
+    ("empty-wait-mid",     450, "the line under him, where Storage's page of a card with nothing to measure has its"),
+    ("empty-wait-bar-y",   506, "the bar's top: under the line, over the ones after it"),
+    ("empty-wait-sub-mid", 552, "the first line after the bar"),
     # a game's loading picture (src/loadstate.c, DESIGN.md 11.73), on the 4:3
     # column centered on the canvas: the lab's zoom option at its end
     ("load-box-w",      384, "a start's cover: the shelf's focused box it is fitted into"),
@@ -323,8 +360,13 @@ LAYOUT = [
     ("page-tile-w",     472, "a page's tile, two side by side from the insets"),
     ("page-tile-h",     280, "its height"),
     ("page-tile-pad",   32,  "its words from its sides"),
+    ("page-row",        64,  "a row of a page's list (Share Games' games), its system's art a square as tall"),
+    ("page-row-gap",    18,  "that art to the row's name"),
+    ("page-row-dead",   45,  "the art of a row that does not move, percent of its opacity"),
+    ("page-answers-w",  912, "a page's two answers side by side, centered (a question's slabs: src/ds/confirm.h)"),
     # a menu panel (src/menu_panel.c)
     ("menu-row",        72,  "a menu's row: on the grid, 45 whole pixels on the Pixel 2 (1.5 menu lines, 73, until 1.0.6)"),
+    ("menu-row-close",  64,  "...in a panel that gives its air before it hides a row (11.3), as a question with many answers"),
     ("menu-pad",        56,  "a menu panel's padding: 35 whole pixels on the Pixel 2 (3/4 of a row, 54, until 1.0.6)"),
     # a tab row's turn (src/menu_panel.c) and the in-game menu's Controls tab (src/ctltab_screen.c)
     ("tab-move-name",   96,  "a tab's turn (L1, R1): the tab names move this far the press's way"),
@@ -339,6 +381,10 @@ LAYOUT = [
     ("scale-knob",      32,  "the value's knob, across"),
     ("scale-mark",      8,   "a mark under the track at an end or a half"),
     ("scale-zero",      12,  "zero's mark, through the track and this much past it"),
+    # Private Network's devices (src/mesh_screen.c)
+    ("mesh-tile-w",     208, "a device's tile: four and their gaps between a page's two edges, or the more a wider page gives"),
+    ("mesh-tile-h",     296, "its height"),
+    ("mesh-art-h",      176, "its picture's part of it, from its top"),
     ("scale-min-w",     192, "the least a bar is, so the words beside it stay at most about 313 units"),
     # a panel of tiles, or a list (src/ds/tiles.h)
     ("tile-w",          272, "a tile, three in a row"),
@@ -350,6 +396,9 @@ LAYOUT = [
     ("tile-sub-top",    92,  "a name's top in a tile with a smaller line under it"),
     ("tile-mark",       72,  "a tile's mark"),
     ("tile-mark-sub",   64,  "a tile's mark over a name and a smaller line"),
+    ("tile-pixel",      100, "a tile's pixel art is no taller than this without its outline, in whole panel pixels a cell (src/ds/pixelmark.h)"),
+    ("tile-pixel-mid",  82,  "...its middle from the tile's top"),
+    ("tile-pixel-name", 144, "...and the top of the name under it, on one line"),
     ("list-mark",       64,  "a list row's mark"),
     ("list-row-gap",    12,  "between a list's rows"),
     ("list-pad-y",      14,  "a list row's words from its top and foot"),
@@ -360,6 +409,25 @@ LAYOUT = [
     ("confirm-glyph",   40,  "B's glyph in the answer B gives"),
     ("confirm-glyph-gap", 14, "between that glyph and the answer's word"),
     ("confirm-press",   94,  "a pressed answer's slab, percent of its size"),
+    # the bottom menu (src/ds/bottom_menu.h, DESIGN.md 11.3)
+    ("bottom-side",     64,  "the bottom menu's panel from the screen's sides, as a shelf's row"),
+    ("bottom-pad",      40,  "...its title, its lines, its rule and its rows' words from the panel's sides"),
+    ("bottom-top",      26,  "...its title's line from the panel's top"),
+    ("bottom-title",    46,  "...the title's line"),
+    ("bottom-title-size", 37, "...its size, semibold"),
+    ("bottom-line",     38,  "...a line under it, in meta"),
+    ("bottom-rule-at",  12,  "...the rule, under the last of them"),
+    ("bottom-rows-at",  26,  "...the first row, under the last of them"),
+    ("bottom-row",      60,  "...a row"),
+    ("bottom-row-size", 37,  "...its words' size"),
+    ("bottom-fill-in",  26,  "...the focus fill from the panel's sides"),
+    ("bottom-foot",     18,  "...the room under the last row"),
+    ("bottom-rows",     6,   "...the most rows in sight; the more marks say there are others"),
+    ("bottom-more-up",  1,   "...the more mark's top under the rule"),
+    ("bottom-more-down", 3,  "...and the other's under the last row"),
+    ("bottom-value-gap", 24, "...between a row's words and its value, at the least"),
+    ("bottom-bar-in",   9,   "...an app's scroll bar (as wide as the rail) from the panel's right side, clear of the fill"),
+    ("bottom-rise",     90,  "...how far under its place it starts as it opens"),
     # marks (src/ds/mark.h)
     ("badge",           40,  "a disc with a mark on a cover: its source, a video"),
     ("badge-small",     30,  "the same on a small cover"),
@@ -371,6 +439,11 @@ LAYOUT = [
     ("mark-line",       36,  "a mark beside its words over the keys"),
     ("mark-line-pad",   14,  "that mark to its words"),
     ("mark-stat",       44,  "a count's mark"),
+    ("wait-dot",        22,  "the three dots of a page that waits: one, across"),
+    ("wait-dot-gap",    16,  "...between two"),
+    ("wait-dot-small",  12,  "the same beside a line of words"),
+    ("wait-dot-small-gap", 10, "...between two"),
+    ("topbar-pill",     52,  "a pill in the top bar, between the clock and the battery (Share Games' picks): its height, its middle the bar's"),
     # button hints (src/keyhints.h, page_hint)
     ("hint-glyph",      32,  "a hint's button glyph"),
     ("hint-glyph-focus", 40, "a hint's button glyph where the focus is"),
@@ -413,6 +486,14 @@ LAYOUT = [
     ("preview-col-min", 200, "...narrower where the list's choices run long, to this"),
     ("preview-gap",     32,  "the column to the list's rows"),
     ("preview-note-gap", 16, "the small screen's foot to its note's first line"),
+    # What's New's picture and words under its rows (src/whatsnew.c, DESIGN.md 11.94)
+    ("news-rule-gap",   24,  "the list's foot to the rule under it, clear of its more mark"),
+    ("news-rule-h",     2,   "that rule"),
+    ("news-art-w",      176, "the picture's column, at the rows' left"),
+    ("news-art-gap",    32,  "the picture's column to the words"),
+    ("news-mark",       112, "Zyper's head as a picture"),
+    ("news-cell",       6,   "a cell of an icon as a picture, 20 by 20 of them"),
+    ("news-text-min",   600, "the least the words have, so the longest language keeps to three lines"),
     # MP4's Player Looks (src/nowplaying_looks.c, DESIGN.md 11.64): every
     # edge on the grid, so whole pixels on the Pixel 2 as on the Brick
     ("look-bar-w",      16,  "a bar: 10 whole pixels on the Pixel 2"),
@@ -426,6 +507,145 @@ LAYOUT = [
     ("look-cover",      192, "Spectrum: the cover beside the names"),
     ("look-record",     448, "Vinyl: the platter, a 12-inch record and its rim, 424 and 12 each side"),
     ("look-tape-h",     608, "Cassette: the full-screen tape at its highest, 960 x 608 (a C-cassette's 100.4 x 63.8 mm on the 16-unit grid); 544 over two rows of keys"),
+    # Album (DESIGN.md 11.68; src/albumgrid.h does the arithmetic)
+    ("album-side",      64,  "Album: the room at each side of its grid, as a shelf's"),
+    ("album-tabs-y",    36,  "Album: the top line, its tabs between the clock and the battery: its top"),
+    ("album-tabs-h",    60,  "...its height"),
+    ("album-top",       108, "Album: where the grid's window starts"),
+    ("album-foot-room", 160, "...and the room under it, for the line about the picture and the keys (the window is 500 high on a 768 canvas)"),
+    ("album-tile",      174, "Album: a picture in the Library, a square; five fill a 1024 canvas, and a wider canvas has as many of about this as fill it"),
+    ("album-tile-near", 294, "...zoomed in: three fill a 1024 canvas"),
+    ("album-tile-far",  122, "...zoomed out: seven"),
+    ("album-tile-farthest", 84, "...zoomed out all the way: ten"),
+    ("album-gap",       6,   "...between two"),
+    ("album-head-h",    50,  "Album: a day's heading over its pictures"),
+    ("album-part-gap",  12,  "...the room after a day's last row, before the next heading"),
+    ("album-flat-top",  14,  "Album: the room over the first row of a grid with no headings (an album's, the albums')"),
+    ("album-foot",      14,  "...and under a grid's last row"),
+    ("album-over",      56,  "Album: the room kept over the focused picture as the grid scrolls, so its heading stays in sight"),
+    ("album-under",     12,  "...and under it"),
+    ("album-pill-after", 8,  "Album: a heading this far off the window's top is said by the pill at the top left"),
+    ("album-card-w",    206, "Album: an album on the Albums tab, the Grid view's cell; four fill a 1024 canvas"),
+    ("album-card-h",    154, "...its picture's height, 4:3"),
+    ("album-card-gap",  24,  "...between two, as a grid's cells"),
+    ("album-card-name", 64,  "...the room under its picture for its name, to the next row"),
+    ("album-card-under", 60, "...kept in sight under the focused one as the grid scrolls"),
+    ("album-info-up",   152, "Album: the line about the focused picture, its top this far over the canvas's foot (616 on a 768 canvas)"),
+    ("album-band-h",    158, "Album's viewer: the band at the foot, the strip of pictures over the keys"),
+    ("album-bar-in",    24,  "Album's viewer: its name's card and its count, this far in from the corners"),
+    ("album-name-h",    96,  "...the card, the name over its system and day"),
+    ("album-name-pad",  22,  "...the words in from its sides"),
+    ("album-name-at",   30,  "...the name's middle from its top"),
+    ("album-facts-at",  70,  "...and the facts'"),
+    ("album-count-h",   54,  "...the count, 3 / 86"),
+    ("album-strip",     56,  "...a picture in the strip, a square"),
+    ("album-strip-on",  78,  "...the one on the screen"),
+    # When You Put It Down's line of pictures (DESIGN.md 11.37; src/putdown_page.c)
+    ("putdown-pic-w",   160, "When You Put It Down: a small screen in its line of pictures, 4:3, its caption under it"),
+    ("putdown-pic-gap", 72,  "...the most between two, the dots in it"),
+    # The words of a recording's pill (DESIGN.md 11.61; src/record.c)
+    ("rec-key-gap",     10,  "a recording's pill: its words to the keys in them"),
+    ("album-cloud",     30,  "Album: the cloud on a picture that waits for its backup, at its upper right, and before the words about the backup"),
+    # Immich's pages (src/immich_screen.c), on the page frame
+    ("immich-lines-y",  266, "the three lines about it: the first one's middle"),
+    ("immich-line-h",   76,  "...to the next one's"),
+    ("immich-line-mark", 44, "...the mark before each"),
+    ("immich-tiles-y",  238, "its tiles: their top"),
+    ("immich-tile-h",   270, "...their height"),
+    ("immich-tile-gap", 20,  "...between two"),
+    ("immich-art-h",    120, "...the room of a tile's picture, its top a padding under the tile's"),
+    ("immich-row-h",    60,  "the albums to tick: a row"),
+    # What a video has in place of a private screen (src/reccard.c)
+    ("rec-card-zyper",  264, "the card in place of a private screen: Zyper's height"),
+    ("rec-card-gap",    26,  "...him to the heading, and the heading to the reason"),
+    ("rec-card-text",   760, "...its words, the widest they can be"),
+    ("rec-card-line",   46,  "...a line of the reason"),
+    ("rec-card-edge",   24,  "...round it all, for Zyper's tilt"),
+    # the store (src/store_screen.c, DESIGN.md 11.103): the List view's boxes
+    # (src/listbox.h), an icon where a game has its small card
+    ("store-icon",      40,  "an app's icon on a row of the store's list"),
+    ("store-pic-h",     248, "the picture of the app under the cursor, across its box: at most this tall, and the first to give up height"),
+    ("store-pic-min",   120, "...and never under this"),
+    ("store-plate-icon", 96, "the app's icon in the middle of that box until its picture is there"),
+    ("store-say-art",   140, "a state's picture over its words (src/store_pic.h): its room, Zyper a page's size in its middle"),
+    ("store-say-gap",   16,  "...between Zyper and the thing beside him, to his nearest cell"),
+    # the action button (src/ds/action.h, DESIGN.md 11.104): a menu row tall
+    ("action-w",        256, "the action button on an app's page, a menu row tall; wider for a longer word"),
+    ("action-small-w",  208, "...in the short head a scrolled page keeps"),
+    ("action-small-h",  56,  "...and its height there"),
+    ("action-pad",      24,  "its word from its ends"),
+    ("action-ring",     52,  "the ring a download fills, across"),
+    ("action-ring-small", 40, "...in the short head"),
+    ("action-ring-stroke", 6, "the ring's stroke"),
+    ("action-under",    36,  "the line under the button: its middle this far under the button's foot"),
+    # an app's page (src/store_page.c, DESIGN.md 11.104)
+    ("app-top-y",       96,  "an app's page: its top's first line, under the status corner"),
+    ("app-icon",        144, "the icon at the page's top, and the top's height"),
+    ("app-name-gap",    24,  "the icon to the name"),
+    ("app-facts-h",     84,  "the four facts' strip, its two rules and all"),
+    ("app-fact-pad",    24,  "a fact from the rule at its left"),
+    ("app-shot-w",      368, "a picture in the strip: 4:3..."),
+    ("app-shot-h",      276, "...and this tall"),
+    ("app-shot-gap",    24,  "between two pictures"),
+    ("app-part-gap",    32,  "between the page's parts under the pictures"),
+    ("app-text-line",   48,  "the page's text: its lines this far apart"),
+    ("app-cap-h",       40,  "a caption over a part of the page (New in, It asks for, Information)"),
+    ("app-ask-row",     64,  "a row of what the app asks for"),
+    ("app-ask-art",     68,  "...its picture's box (design/pixel/asks)"),
+    ("app-info-row",    56,  "a row of Information"),
+    ("app-step",        440, "Down's step through the page once past its top"),
+    ("app-head-h",      92,  "the short head a scrolled page keeps, its rule under it"),
+    ("app-head-icon",   56,  "the icon in that head"),
+    ("app-fade",        24,  "the page fading to the ground under the short head and over the keys"),
+    # the rows of what an app asks for in a question (src/ds/confirm.h, DESIGN.md 11.105)
+    ("confirm-ask-row", 64,  "a row of what an app asks for, between a question and its answers: the page's"),
+    ("confirm-ask-art", 68,  "...its picture's box, the page's"),
+    ("confirm-ask-gap", 20,  "the question to its first row, a picture to its name"),
+    ("rows-thumb",      56,  "A page's rows (src/ds/rows.h): the picture before a row's name, in a list-row of 72 (MP4's artists, albums and playlists)"),
+    ("rows-lead-gap",   20,  "...and from it, or from a row's number, to the name"),
+    ("rows-plate-out",  24,  "A page's rows: the focus plate past the words at each side, as the List view's"),
+    ("video-thumb",     100, "MP4's video lists: a picture before a row's name, 16:9 at rows-thumb's height"),
+    ("video-next",      452, "MP4's player: the card that names the next episode"),
+    ("video-next-pic",  176, "...and its picture, 16:9"),
+    ("video-sub-small", 37,  "A video's subtitles (src/ds/caption.h), Small: their letters' size"),
+    ("video-sub",       49,  "...Medium, which they start at"),
+    ("video-sub-large", 60,  "...and Large"),
+    # Quick Settings, the sheet SELECT pulls down (src/quick_layout.h, src/quick_draw.c; DESIGN.md 11.99)
+    ("quick-margin",       64,  "the sheet's sides: the inset"),
+    ("quick-gap",          24,  "between two tiles, and between two rows"),
+    ("quick-peek",         24,  "the screen under the sheet shows this much below it"),
+    ("quick-top-h",        96,  "the top line: the clock, the date, the battery"),
+    ("quick-dots-h",       64,  "the foot: the pages' dots with L1 and R1 at their ends"),
+    ("quick-pill-h",       64,  "a level's pill, as high as the keys' pill (11.6)"),
+    ("quick-tile-w",       272, "a small tile's least width; the columns share the row"),
+    ("quick-wide-w",       408, "a wide tile's least width"),
+    ("quick-tile-h",       164, "a tile"),
+    ("quick-tile-tall",    232, "a tile where every page has room for it"),
+    ("quick-small-pad",    20,  "a small tile's sides"),
+    ("quick-small-top",    16,  "a small tile's mark from its top, and its name from its foot"),
+    ("quick-wide-pad",     24,  "a wide tile's sides"),
+    ("quick-wide-text",    120, "a wide tile's name from its left: past the drawing and a gap"),
+    ("quick-art",          88,  "a color drawing's box: 20 cells of 4 units, or the most whole pixels that fit"),
+    ("quick-art-mid",      36,  "that drawing's middle from its tile's side, and from a small tile's top, past the padding"),
+    ("quick-switch-w",     66,  "the room of a switch at its tile's top right: 15 cells of the drawings' size, 60 units, and 66 on a 720 x 720 panel"),
+    ("quick-switch-h",     36,  "its height, 9 cells"),
+    ("quick-switch-top",   20,  "a wide tile's switch from its top"),
+    ("quick-meter-w",      14,  "a step of Rumble's meter, 4 apart"),
+    ("quick-meter-h",      16,  "that step's height"),
+    ("quick-mark-gap",     20,  "a level's mark to its first step, as the keys' pill has it"),
+    ("quick-line",         40,  "a line of a tile's name (meta)"),
+    ("quick-tape-w",       128, "the song's tape stands in the middle of this box"),
+    ("quick-tape-h",       96,  "that box's height"),
+    ("quick-song-mark",    40,  "the song's play mark: its middle from the tile's right edge, after Y"),
+    ("quick-song-rail",    119, "the song's rail ends this far from the tile's right edge"),
+    ("quick-pill-mark",    16,  "a level's mark from its pill's end, as the keys' pill has it"),
+    ("quick-pill-end",     30,  "a level's last step from the pill's other end"),
+    ("quick-dot",          10,  "a page's dot"),
+    ("quick-dot-step",     22,  "from one dot to the next"),
+    ("quick-dot-now",      26,  "the dot of the page shown"),
+    ("quick-handle-w",     48,  "the handle at the sheet's foot"),
+    ("quick-handle-h",     6,   "its height"),
+    ("quick-date-gap",     20,  "the clock to the date, and the date to the marks"),
 ]
 
 # ---- elevation -----------------------------------------------------------------
@@ -456,12 +676,14 @@ MOTION = [
     ("quick",       120,  "out",   "the focus fill between rows, the bar coming in, a check"),
     ("move",        160,  "out",   "a card step, a panel opening"),
     ("exit",        140,  "in",    "a panel closing"),
+    ("curtain",     200,  "out",   "the Quick Settings sheet coming down from the top; it goes up in exit"),
     ("turn",        300,  "turn",  "the tutorial details panel"),
     ("spin",        900,  "turn",  "the 3D handheld turning from its front to its back or back again, where the keys lit are on both"),
     ("hold-spin",   1800, "-",     "the 3D handheld held on its front or its back before it turns to the other"),
     ("launch",      190,  "in",    "a card zooming into its game"),
     ("fade-out",    200,  "fade",  "the bar, a notice going away"),
     ("hold-bar",    1500, "-",     "the bar after the last press"),
+    ("secret-peek", 1000, "-",     "the letter just typed in a secret field, before it is a dot too (DESIGN.md 11.5)"),
     ("hold-short",  1600, "-",     "a one-line message"),
     ("hold-long",   2200, "-",     "a two-line message"),
     ("hold-line",   600,  "-",     "each further line of a message after its second, on top of hold-long"),
@@ -489,10 +711,16 @@ MOTION = [
     ("zyper-return", 1000, "out",  "Zyper flying back in from the other side; his cape then folds away in exit"),
     ("tour-reward", 1100, "-",     "a tutorial step's reward, before the next"),
     ("tour-told",   2600, "-",     "the tutorial's Settings, landed with another button than MENU's key: what that button does from now on, before the next step"),
+    ("hold-demo",   2000, "-",     "the focus resting on a screensaver, in the tutorial and in MENU, a line filling its border, before that screensaver is shown (DESIGN.md 11.10)"),
+    ("demo-open",   320,  "out",   "...and its square growing into the screensaver, on nine tenths of the screen"),
+    ("demo-shut",   200,  "out",   "...and going back into its square"),
     ("tour-pulse",  440,  "-",     "the right glyph's two pulses after a press of the wrong button"),
     ("hold-unlock", 2000, "-",     "MP4's lock: SELECT and START held together this long unlock it"),
     ("hold-power",  1000, "-",     "POWER held this long turns the handheld off with Power Button on Hold, and starts the charging screen's handheld"),
     ("arm-tap",     40,   "-",     "the motor's one short pulse as any hold on the settings pill is full (POWER's, SELECT's becoming MENU, Hold to Unlock opening, MENU+START's), at MENU > Sound > Rumble's level; none with no motor or with Rumble off"),
+    ("hold-record", 600,  "-",     "MENU and the Screenshot button held this long in a game start a recording; let go sooner, the screenshot of the press; while one runs the press ends it (DESIGN.md 11.61)"),
+    ("hold-rec-words", 3000, "-",  "the recording pill's words, how to stop it, before they close to its dot and its time"),
+    ("rec-blink",   1000, "-",     "the recording pill's dot, one blink: lit for the first half"),
     ("hold-boost",  1000, "-",     "a level key held this long on the top opens the boost past it; the charging cell fills over it, linearly, and drains back the same way when let go early"),
     ("tap-gap",     1000, "-",     "the most time between two presses on the top that count toward the three that open the boost; the charge drains after it"),
     ("boost-open",  240,  "out",   "the bar opening to its boost cells while the charging cell settles to a cell's size"),
@@ -510,10 +738,15 @@ MOTION = [
     ("hold-band",   2000, "-",     "the Video view's band of covers and keys, and the List view's details over the media, after the last press on a game whose snap plays, before they go down"),
     ("slide-hold",  1400, "-",     "a name or a line too long for its place, still before it slides (at 70 units a second, its ends faded over 36: src/ui.c's marquee)"),
     ("slide-end",   900,  "-",     "...and still at its far end before it slides back"),
+    ("letter-hold", 700,  "-",     "a shelf's letter big in its middle as a letter jump lands (DESIGN.md 11.39), and on All Games as a held list runs fast, or its system in the System order (11.88), before it goes in fade-out"),
     ("sheen",       480,  "turn",  "one light crossing a game's card with no art, once, as the cover row stops on it"),
-    ("sweep",       1200, "turn",  "a bar whose end is not known (the card's check at the start with no estimate): a quarter of it in accent-ink crossing the track, then back"),
+    ("sweep",       1200, "turn",  "a bar whose end is not known (the card's check at the start with no estimate, a second card read or checked before the home has a game, 11.19): a quarter of it in accent-ink crossing the track, then back"),
     ("sharpen",     200,  "fade",  "a played game's card with no art turning from its blurred frame of play to the sharp one, as the cover row stops on it"),
-    ("hold-load",   500,  "-",     "a game's start or resume still loading this long after it was asked for, before its loading picture comes (DESIGN.md 11.73): a start or a resume that is done by then never shows it"),
+    ("hold-tell",   2500, "-",     "a screensaver's video or picture is whole, its card and the clock over it, before they go"),
+    ("tell",        400,  "out",   "...and going, the card down and the clock up, or coming in with the next one"),
+    ("hold-show",   6000, "-",     "Album's slideshow: a picture stays this long before the next"),
+    ("show-fade",   800,  "-",     "...and fades into it, linear"),
+    ("hold-load",   500,  "-",     "a game's start or resume still loading this long after it was asked for, before its loading picture comes (DESIGN.md 11.73): a start or a resume that is done by then never shows it; and the empty home's bar while a second card is read (11.19)"),
     ("load-in",     200,  "fade",  "...and the loading picture coming in over what the panel showed"),
     ("hold-scan",   1000, "-",     "how long a card read again after a start was to go on before Zyper's pop-up said the library is updating; unused since DESIGN.md 11.79 shows nothing while a start's read goes on (a read the player asked for shows at once)"),
     ("rest-read",   600,  "-",     "both sticks let go and still this long before the stick calibration reads their middle (DESIGN.md 11.74), a ring filling round its circle"),
@@ -549,6 +782,10 @@ SOUNDS = [
     ("shutter", "the Screenshot hotkey's shot, over a game or your PICO-8"),
     ("tape-key", "MP4's tape, A pressed: its mechanism's click (the Cassette look)"),
     ("tape-wind", "MP4's tape, a new song: the click as it winds (the Cassette look)"),
+    ("toast",  "a toast that comes by itself, on the launcher's screens"),
+    ("toast-failed", "a toast that says something failed, over a game too"),
+    ("toast-warning", "a toast that warns, on the launcher's screens"),
+    ("achievement", "an achievement earned, over the game"),
     ("snore",  "Zyper asleep in the stick calibration's Try It, once a breath"),
     ("whoosh", "Zyper flying off in his cape in Try It (and softer as he comes back)"),
 ]
@@ -583,6 +820,36 @@ TAPE_WIND = [("noise", 1600, 40, 0.16, 0), ("sine", 210, 60, 0.06, 30)]
 SNORE = [("square", (64, 56), 900, 0.012, 0, 360), ("noise", (700, 320), 900, 0.03, 0, 360)]
 WHOOSH = [("noise", (700, 2600), 420, 0.06, 0, 170)]
 
+# The toast's (11.7): quieter than a press's, as nobody asked for them, and
+# under 0.3 s, the achievement's under 0.8. Two notes up for news, two down
+# for a failure, one struck twice for a warning, and a chord climbed, C E G C,
+# for an achievement. Each voice says the same figures in its own way.
+TOAST_WOOD = {
+    "toast":  [("sine", (823.2, 784.0), 110, 0.040, 0), ("sine", 3136.0, 6, 0.007, 0),
+               ("sine", (1098.825, 1046.5), 190, 0.040, 75), ("sine", 4186.0, 6, 0.007, 75)],
+    "toast-failed": [("triangle", 466.2, 90, 0.052, 0), ("triangle", 349.2, 170, 0.052, 110)],
+    "toast-warning": [("triangle", 698.5, 70, 0.044, 0), ("triangle", 698.5, 150, 0.044, 130)],
+    "achievement": [("sine", (1098.825, 1046.5), 180, 0.050, 0), ("sine", 4186.0, 8, 0.010, 0),
+                    ("sine", (1384.0, 1318.5), 180, 0.050, 95), ("sine", 5274.0, 8, 0.009, 95),
+                    ("sine", (1646.4, 1568.0), 200, 0.050, 190), ("sine", 6272.0, 8, 0.009, 190),
+                    ("sine", (2197.6, 2093.0), 470, 0.050, 300),
+                    ("sine", (1098.825, 1046.5), 470, 0.022, 300)],
+}
+TOAST_GLASS = {
+    "toast":  [("triangle", 1318.5, 90, 0.040, 0), ("triangle", 1760.0, 190, 0.040, 75)],
+    "toast-failed": [("square", 392.0, 80, 0.026, 0), ("square", 294.0, 160, 0.026, 110)],
+    "toast-warning": [("triangle", 988.0, 60, 0.044, 0), ("triangle", 988.0, 140, 0.044, 130)],
+    "achievement": [("triangle", 1046.5, 160, 0.050, 0), ("triangle", 1318.5, 160, 0.050, 95),
+                    ("triangle", 1568.0, 180, 0.050, 190), ("triangle", 2093.0, 470, 0.050, 300)],
+}
+TOAST_BUBBLE = {
+    "toast":  [("sine", (600, 880), 90, 0.040, 0), ("sine", (880, 1318.5), 170, 0.040, 80)],
+    "toast-failed": [("triangle", (520, 400), 90, 0.052, 0), ("triangle", (400, 290), 160, 0.052, 115)],
+    "toast-warning": [("sine", (640, 880), 70, 0.044, 0), ("sine", (640, 880), 130, 0.044, 130)],
+    "achievement": [("sine", (760, 1046.5), 150, 0.050, 0), ("sine", (960, 1318.5), 150, 0.050, 95),
+                    ("sine", (1140, 1568), 170, 0.050, 190), ("sine", (1500, 2093), 440, 0.050, 300)],
+}
+
 VOICES = [
     # A soft mallet on a wooden bar. Each note settles from 5% sharp as it is
     # struck, and a quiet partial four times up is the strike, gone in 6 ms.
@@ -597,6 +864,7 @@ VOICES = [
         "deny":   [("triangle", 466.2, 50, 0.080, 0), ("triangle", 440.0, 60, 0.080, 85)],
         "reward": [("sine", (1098.825, 1046.5), 220, 0.080, 0), ("sine", 4186.0, 8, 0.015, 0),
                    ("sine", (1646.4, 1568.0), 380, 0.070, 100), ("sine", 6272.0, 8, 0.012, 100)],
+        **TOAST_WOOD,
         "shutter": SHUTTER,
         "tape-key": TAPE_KEY,
         "tape-wind": TAPE_WIND,
@@ -612,6 +880,7 @@ VOICES = [
         "back":   [("triangle", 820, 50, 0.08, 0)],
         "deny":   [("square", 330, 40, 0.04, 0), ("square", 330, 40, 0.04, 70)],
         "reward": [("triangle", 1318.5, 160, 0.08, 0), ("triangle", 1975.5, 260, 0.07, 90)],
+        **TOAST_GLASS,
         "shutter": SHUTTER,
         "tape-key": TAPE_KEY,
         "tape-wind": TAPE_WIND,
@@ -627,6 +896,7 @@ VOICES = [
         "back":   [("sine", (1300, 650), 50, 0.070, 0)],
         "deny":   [("triangle", (520, 400), 45, 0.070, 0), ("triangle", (520, 400), 45, 0.070, 80)],
         "reward": [("sine", (900, 1318.5), 160, 0.075, 0), ("sine", (1300, 1975.5), 280, 0.065, 90)],
+        **TOAST_BUBBLE,
         "shutter": SHUTTER,
         "tape-key": TAPE_KEY,
         "tape-wind": TAPE_WIND,
@@ -640,6 +910,44 @@ VOICE_DEFAULT = "wood"
 # shelf is heard running, and eleven steps a second do not fill the room.
 SOUND_HELD = 0.5
 
+
+# ---- the app SDK ---------------------------------------------------------------
+#
+# What sdk/include/zyper/tokens.h carries of the tables above: what an app
+# draws its own screens with, and what libzyper draws the key legend and the
+# question with. Storage's three colors are Storage's alone and stay here.
+
+SDK_COLORS = ("ground", "surface", "raised", "edge", "track", "text", "text-soft",
+              "text-dim", "accent", "on-accent", "accent-ink", "light", "favorite",
+              "warning", "ink")
+# The type roles an app writes in, largest first
+SDK_TYPE = ("title", "label", "menu", "meta", "support", "chrome", "game-title")
+SDK_WEIGHT = {"Regular": 400, "SemiBold": 600}
+# A role with no line of its own in the layout table stands on another's:
+# game-title is meta's size, and its lines are meta's 40 apart
+SDK_TYPE_LINE = {"game-title": "meta"}
+# DESIGN.md 5's scale: every distance between two parts is one of these
+SDK_SCALE = (8, 16, 24, 32, 40, 48, 64)
+SDK_SPACE = ("grid", "inset", "panel-w", "bar")
+SDK_LAYOUT = ("margin", "header", "section", "related", "foot-inset", "foot-gap", "foot-y",
+              "list-row", "menu-row", "menu-pad",
+              "hint-glyph", "hint-gap", "hints-gap", "hints-gap-spread", "hints-row",
+              "confirm-inset", "confirm-gap", "confirm-word-pad", "confirm-glyph",
+              "confirm-glyph-gap", "confirm-press",
+              "bottom-side", "bottom-pad", "bottom-top", "bottom-title", "bottom-title-size",
+              "bottom-line", "bottom-rule-at", "bottom-rows-at", "bottom-row", "bottom-row-size",
+              "bottom-fill-in", "bottom-foot", "bottom-rows", "bottom-more-up", "bottom-more-down",
+              "bottom-value-gap", "bottom-bar-in", "bottom-rise",
+              "more-w", "more-h")
+SDK_SHAPE = ("radius-card", "radius-panel", "radius-row", "radius-key", "radius-chip",
+             "frame", "rule", "ring")
+SDK_MOTION = ("press", "quick", "move", "exit", "turn", "fade-out", "hold-short", "hold-long",
+              "slide-hold", "slide-end")
+SDK_CURVES = ("out", "in", "turn", "fade")
+# DESIGN.md 7's lifts an app draws under a part of its own (zy_lift): a
+# glow's alpha and its spread in hundredths of the part, a shadow's drop,
+# its blur and its ink of 255
+SDK_LIFT = ("focus", "focus-small", "panel")
 
 # ---- contrast -----------------------------------------------------------------
 
@@ -678,7 +986,7 @@ def contrast_failures():
 # The pages that wear the tokens: Wi-Fi File Transfer's, and NES player 2's
 # play page in its clothes. The panel lift is for the File Transfer page's
 # panel (fill_css), the play page's too-old panel being as wide.
-PAGE_CSS = ("res/web/app.css", "res/web/play/play.css")
+PAGE_CSS = ("res/web/app.css", "res/web/play/frame.css")
 # The ZyperOS Board's page (portal/): the same block, its own colour pairs
 BOARD_CSS = "portal/public/board/board.css"
 
@@ -811,6 +1119,8 @@ def design_h():
     L.append('#define DS_FONT_JA_TITLE "%s"' % FONT_FILES["JA title"])
     L.append('#define DS_FONT_KO "%s"' % FONT_FILES["KO"])
     L.append('#define DS_FONT_KO_TITLE "%s"' % FONT_FILES["KO title"])
+    L.append('#define DS_FONT_RU "%s"' % FONT_FILES["RU"])
+    L.append('#define DS_FONT_RU_TITLE "%s"' % FONT_FILES["RU title"])
     L.append('#define DS_FONT_HAND "%s"' % FONT_FILES["Hand"])
     L.append("")
     L.append("/* Space and shape, in units. */")
@@ -911,6 +1221,120 @@ def tokens_js():
     return ("/* ZyperOS's design tokens for the mock kit. GENERATED by\n"
             " * design/tools/designdef.py: edit there, run `make design`. */\n"
             "window.ZYPER_TOKENS = " + json.dumps(out, indent=2) + ";\n")
+
+
+def sdk_tokens_h():
+    """sdk/include/zyper/tokens.h: constants alone, in the SDK's own names."""
+    col = {r: dict(zip(THEMES, v)) for r, *v in COLORS}
+    typ = {r: (px, w) for r, px, w, _ in TYPE}
+    space = {n: v for n, v, _ in SPACE}
+    layout = {n: v for n, v, _ in LAYOUT}
+    shape = {n: v for n, v, _ in SHAPE}
+    motion = {n: (ms, c) for n, ms, c, _ in MOTION}
+    L = []
+
+    def define(name, value, note=None):
+        line = "#define %s %s" % (name.ljust(26), value)
+        L.append("%s /* %s */" % (line.ljust(40), note) if note else line)
+
+    L.append("/* SPDX-License-Identifier: MIT */")
+    L.append("/* zyper/tokens.h: ZyperOS's design tokens, for an app that lays its screens")
+    L.append(" * out as the system does. GENERATED by design/tools/designdef.py from its")
+    L.append(" * tables: edit those and run `make design`.")
+    L.append(" *")
+    L.append(" * Constants alone, with no function and no type: the numbers the system's")
+    L.append(" * own screens are made of. Sizes are in the canvas's units (768 high on")
+    L.append(" * every handheld, zy_screen_of). libzyper draws its text, its key legend and")
+    L.append(" * its question from the same numbers. */")
+    L.append("#ifndef ZYPER_TOKENS_H")
+    L.append("#define ZYPER_TOKENS_H")
+    L.append("")
+    L.append("/* ---- Color ----")
+    L.append(" *")
+    L.append(" * Each role in both themes as they ship, 0xRRGGBB: ZY_LIGHT_* is Beard, the")
+    L.append(" * light theme, and ZY_DARK_* is Salt & Pepper. An app draws from")
+    L.append(" * zy_theme_of, which has the theme that is on with the player's own accent")
+    L.append(" * and background; these are for a picture made ahead (an icon, a card).")
+    L.append(" *")
+    L.append(" * ground clears the screen; surface is a panel; raised is a key or a")
+    L.append(" * chip; edge is the line around a surface; track is the empty part of a")
+    L.append(" * bar. text, text-soft and text-dim are the three steps of text. accent is")
+    L.append(" * the focus, as a fill, and on-accent the words on it; accent-ink is the")
+    L.append(" * accent as a mark on the ground. light is brightness, favorite the heart,")
+    L.append(" * warning an error or what cannot be undone. ink is the scrim's black. */")
+    for ti, t in enumerate(THEMES):
+        for role in SDK_COLORS:
+            define("ZY_%s_%s" % (t.upper(), cname(role)), "0x%s" % col[role][t])
+        L.append("")
+    L.append("/* The scrim under a panel drawn over a screen: ink at this much of 255 */")
+    for ti, t in enumerate(THEMES):
+        define("ZY_%s_SCRIM" % t.upper(), int(round(dict((n, v) for n, *v in SCRIMS)["menu"][ti] * 255)))
+    L.append("")
+    L.append("/* The accents a player chooses from, each a fill; the first as it ships */")
+    for aid, _, hx in ACCENTS:
+        define("ZY_ACCENT_%s" % cname(aid), "0x%s" % hx)
+    L.append("")
+    L.append("/* ---- Type ----")
+    L.append(" *")
+    L.append(" * %s, each role's size in units and its weight (400 Regular, 600 SemiBold)," % FONT)
+    L.append(" * and its line as a box. zy_text draws them. Nothing is set smaller than")
+    L.append(" * ZY_TYPE_CHROME. */")
+    for role in SDK_TYPE:
+        define("ZY_TYPE_%s" % cname(role), typ[role][0])
+        define("ZY_TYPE_%s_WEIGHT" % cname(role), SDK_WEIGHT[typ[role][1]])
+        define("ZY_LINE_%s" % cname(role), layout["line-" + SDK_TYPE_LINE.get(role, role)])
+    L.append("")
+    L.append("/* ---- Space ----")
+    L.append(" *")
+    L.append(" * The scale: every distance between two parts is one of these. */")
+    for i, v in enumerate(SDK_SCALE):
+        define("ZY_SPACE_%d" % (i + 1), v)
+    L.append("")
+    L.append("/* What a screen keeps everywhere */")
+    doc = {n: d for n, _, d in SPACE + LAYOUT}
+    for name in SDK_SPACE:
+        define("ZY_%s" % cname(name), space[name], doc[name].split(":")[0].split(";")[0])
+    for name in SDK_LAYOUT:
+        define("ZY_%s" % cname(name), layout[name], doc[name].split(":")[0].split(";")[0])
+    L.append("")
+    L.append("/* ---- Shape ---- */")
+    doc = {n: d for n, _, d in SHAPE}
+    for name in SDK_SHAPE:
+        define("ZY_%s" % cname(name), shape[name], doc[name])
+    L.append("")
+    L.append("/* ---- Lift ----")
+    L.append(" *")
+    L.append(" * What lifts a part off the ground, for zy_lift. The dark theme lifts with")
+    L.append(" * light: a glow as solid as ZY_GLOW_*_A of 255 at its middle, reaching")
+    L.append(" * ZY_GLOW_*_SPREAD hundredths of the part's own width and height. The light")
+    L.append(" * theme lifts with a shadow of ink: ZY_SHADOW_*_Y lower than the part, soft")
+    L.append(" * over ZY_SHADOW_*_BLUR, ZY_SHADOW_*_A of 255 solid. */")
+    glow = {n: (a, sp) for n, a, sp, _ in GLOWS}
+    shadow = {n: (y, blur, op) for n, y, blur, op in SHADOWS}
+    doc = {n: d for n, _, _, d in GLOWS}
+    for name in SDK_LIFT:
+        define("ZY_GLOW_%s_A" % cname(name), glow[name][0], doc[name])
+        define("ZY_GLOW_%s_SPREAD" % cname(name), int(round(glow[name][1] * 100)))
+        define("ZY_SHADOW_%s_Y" % cname(name), shadow[name][0])
+        define("ZY_SHADOW_%s_BLUR" % cname(name), shadow[name][1])
+        define("ZY_SHADOW_%s_A" % cname(name), int(round(shadow[name][2] * 255)))
+    L.append("")
+    L.append("/* ---- Motion ----")
+    L.append(" *")
+    L.append(" * How long each lasts in milliseconds, and the curve it moves on, for")
+    L.append(" * zy_ease: out arrives (1 - (1 - t)^5), in leaves (t^3), turn is a large")
+    L.append(" * change (t^2 (3 - 2t)), fade is linear. A hold is a wait, with no curve. */")
+    for i, c in enumerate(SDK_CURVES):
+        define("ZY_CURVE_%s" % cname(c), i + 1)
+    doc = {n: d for n, _, _, d in MOTION}
+    for name in SDK_MOTION:
+        ms, curve = motion[name]
+        define("ZY_MS_%s" % cname(name), ms, doc[name])
+        if curve != "-":
+            define("ZY_MS_%s_CURVE" % cname(name), "ZY_CURVE_%s" % cname(curve))
+    L.append("")
+    L.append("#endif")
+    return "\n".join(L) + "\n"
 
 
 ANDROID_RES = "android/app/src/main/res"
@@ -1202,6 +1626,7 @@ def outputs():
         os.path.join(ROOT, "diatom", "port", "design.h"): diatom_copy(header),
         os.path.join(ROOT, "src", "ds", "layout.h"): layout_h(),
         os.path.join(ROOT, "design", "mock", "tokens.js"): tokens_js(),
+        os.path.join(ROOT, "sdk", "include", "zyper", "tokens.h"): sdk_tokens_h(),
     }
     for name, text in css.items():
         out[os.path.join(ROOT, name)] = fill_css(text, css[PAGE_CSS[0]], name)
@@ -1211,7 +1636,8 @@ def outputs():
     out[os.path.join(ROOT, ANDROID_RES, "values-night", "design.xml")] = android_colors("dark")
     out[os.path.join(ROOT, ANDROID_KT)] = android_kt()
     with open(os.path.join(ROOT, INSTALLER_CSS)) as f:
-        out[os.path.join(ROOT, INSTALLER_CSS)] = fill_installer_css(f.read())
+        out[os.path.join(ROOT, INSTALLER_CSS)] = fill_installer_css(
+            fill_css(f.read(), css[PAGE_CSS[0]], INSTALLER_CSS))
     return out
 
 
@@ -1248,7 +1674,7 @@ def main():
         print("  FAIL %s is not what design/tools/designdef.py writes: run `make design`" % s)
     if bad or unlisted or same or stale:
         sys.exit(1)
-    print("design: tokens, DESIGN.md, src/design.h and Diatom's copy, src/ds/layout.h, the mock kit, Wi-Fi File Transfer's page, the play page and both installers agree;"
+    print("design: tokens, DESIGN.md, src/design.h and Diatom's copy, src/ds/layout.h, the mock kit, the app SDK's tokens.h, Wi-Fi File Transfer's page, the play page and both installers agree;"
           " every color meets its contrast, the page's text pairs too; the accent is one value in both themes")
 
 

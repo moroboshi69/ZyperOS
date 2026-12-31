@@ -1,3 +1,4 @@
 CHECKS += check-mp4lib
 #| MP4's view of the Music folder: the two shapes it reads, the litter a Mac leaves beside every
-#| track, and where an album's cover is kept
+#| track, and where an album's cover is kept; and the videos' kept list, which makes the same shows
+#| and films as Videos/ read again, and is no list when it is cut short

@@ -63,7 +63,7 @@ static bool cma_full, no_ion;
 static char opened[32][32];
 static int nopened, nbad, ncfg, nalloc, shares, frees, closes_disp, closes_ion, closes_buf, unmaps;
 static sunxi_layer_config2 cfg[64];
-static struct pk_ion_alloc alloc[32];
+static struct sunxi_ion_alloc alloc[32];
 static uint32_t *bufmem[MAX_BUF];
 static size_t buflen[MAX_BUF];
 static int nbufs;
@@ -110,25 +110,25 @@ static int fake_ioctl(int fd, unsigned long request, void *arg)
 			return 0;
 		}
 	} else if (fd == FD_ION) {
-		if (request == PK_ION_IOC_ALLOC) {
-			struct pk_ion_alloc *al = arg;
+		if (request == SUNXI_ION_IOC_ALLOC) {
+			struct sunxi_ion_alloc *al = arg;
 
 			if (nalloc < 32) alloc[nalloc++] = *al;
-			if (cma_full || al->heap_id_mask != PK_ION_HEAP_CMA) {
+			if (cma_full || al->heap_id_mask != SUNXI_ION_HEAP_CMA) {
 				errno = ENOMEM;
 				return -1;
 			}
 			al->handle = 10 + nalloc;
 			return 0;
 		}
-		if (request == PK_ION_IOC_SHARE && nbufs < MAX_BUF) {
-			struct pk_ion_fd *sh = arg;
+		if (request == SUNXI_ION_IOC_SHARE && nbufs < MAX_BUF) {
+			struct sunxi_ion_fd *sh = arg;
 
 			sh->fd = FD_BUF + nbufs++;
 			shares++;
 			return 0;
 		}
-		if (request == PK_ION_IOC_FREE) {
+		if (request == SUNXI_ION_IOC_FREE) {
 			frees++;
 			return 0;
 		}
@@ -291,6 +291,8 @@ static bool lands_right(const sunxi_layer_config2 *c, int pw, int ph)
 	return true;
 }
 
+static bool share_up;                /* the scene has a share's sign in it */
+
 /* A frame of the scene at `rise` on the layer: true when it went up, with
  * its window in *w */
 static bool frame(const pklayer_panel *p, float rise, pk_window *w)
@@ -300,7 +302,7 @@ static bool frame(const pklayer_panel *p, float rise, pk_window *w)
 
 	pklayer_landscape(p, &lw, &lh);
 	scene(&s, lw, lh, rise);
-	return pklayer_put(&pklayer_sunxi, p, &s, out, ROOM, scratch, ROOM, w);
+	return pklayer_put(&pklayer_sunxi, p, &s, out, ROOM, scratch, ROOM, w, share_up);
 }
 
 /* ---- each handheld ------------------------------------------------------- */
@@ -363,7 +365,7 @@ static void handheld_checks(const handheld *h)
 	CHECK(nalloc == 3 && shares == 3 && frees == 3 && closes_ion == 1 && nbufs - first == 3,
 	      "three buffers made at it, each handle let go, /dev/ion closed");
 	for (i = 0, k = 1; i < nalloc; i++)
-		k &= alloc[i].len == len && alloc[i].align == 0 && alloc[i].heap_id_mask == PK_ION_HEAP_CMA &&
+		k &= alloc[i].len == len && alloc[i].align == 0 && alloc[i].heap_id_mask == SUNXI_ION_HEAP_CMA &&
 		     alloc[i].flags == 0;
 	snprintf(what, sizeof what, "each %zu bytes (%d wide by %d), uncached, on the CMA heap", len,
 	         (h->pw + 15) / 16 * 16, h->ph);
@@ -386,6 +388,7 @@ static void handheld_checks(const handheld *h)
 	      c->info.screen_win.w == (uint32_t)w.w && c->info.screen_win.h == (uint32_t)w.h &&
 	      w.x >= 0 && w.y >= 0 && w.x + w.w <= h->pw && w.y + w.h <= h->ph,
 	      "the window pixel for pixel, on the panel");
+	CHECK(!c->info.id && !sunxi_sign_up(c, h->pw, h->ph), "no share's mark on portkeys's own bar");
 	/* The cursor window's frame for the same scene */
 	pklayer_landscape(&p, &lw, &lh);
 	scene(&s, lw, lh, 0);
@@ -443,6 +446,10 @@ static void handheld_checks(const handheld *h)
 	first = nbufs;
 	CHECK(frame(&p, 0, &w) && nbufs - first == 3 && cfg[ncfg - 1].info.fb.fd == FD_BUF + first,
 	      "and shows its frames on buffers of its own");
+	share_up = true;
+	CHECK(frame(&p, 0, &w) && sunxi_sign_up(&engine, h->pw, h->ph),
+	      "a share's sign in the scene: the capture knows it, in one layer with the bar");
+	share_up = false;
 	/* Closing: off, everything given back */
 	pklayer_sunxi.close();
 	CHECK(is_off(&cfg[ncfg - 1]) && !engine.enable && unmaps == 3 && closes_buf == 3 && closes_disp == 1,
@@ -482,7 +489,7 @@ static void refusals(void)
 	new_process();
 	cma_full = true;
 	CHECK(pklayer_sunxi.open(&p) && !frame(&p, 0, &w) && ncfg == 1 && closes_ion == 1 && nalloc == 1 &&
-	      alloc[0].heap_id_mask == PK_ION_HEAP_CMA,
+	      alloc[0].heap_id_mask == SUNXI_ION_HEAP_CMA,
 	      "no room on the CMA heap: no frame, the layer left off, and never the system heap");
 	{
 		const int was = nalloc;
@@ -503,7 +510,7 @@ static void refusals(void)
 	{
 		static uint32_t big[1040 * 800];
 
-		CHECK(!pklayer_sunxi.show(big, 1040, 800, 0, 0, 1024, 768) && ncfg == 1, "refused, nothing shown");
+		CHECK(!pklayer_sunxi.show(big, 1040, 800, 0, 0, 1024, 768, false) && ncfg == 1, "refused, nothing shown");
 	}
 	pklayer_sunxi.close();
 

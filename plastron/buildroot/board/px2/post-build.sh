@@ -47,10 +47,10 @@ grep -qx 'BR2_PACKAGE_GAUGE=y' "$BR2_CONFIG" ||
 	sed -i -e '/^# The battery on the lights on the side$/d' \
 		-e '\#^::respawn:/usr/sbin/gauge$#d' "$TARGET_DIR/etc/inittab"
 
-# The headphone jack's switch (package jackswitch) the same way: not in the
-# image of a handheld whose device tree has no jack switch (the Anbernic
-# RG35XX SP's, configs/rg35xxsp_defconfig), where it would find no
-# SW_HEADPHONE_INSERT device, wait 10 s, end, and be started again for ever.
+# The headphone jack's switch (package jackswitch) the same way: not in an
+# image whose defconfig leaves the package out, a board with no jack switch
+# in its device tree, where it would find no SW_HEADPHONE_INSERT device,
+# wait 10 s, end, and be started again for ever.
 grep -qx 'BR2_PACKAGE_JACKSWITCH=y' "$BR2_CONFIG" ||
 	sed -i -e '\#^::respawn:/usr/sbin/jackswitch$#d' "$TARGET_DIR/etc/inittab"
 
@@ -91,13 +91,40 @@ fi
 # The ports' part of the system, as on the Brick (board/zyperos/ports-post-build.sh)
 sh "$BR2_EXTERNAL_PX2_PATH/board/zyperos/ports-post-build.sh" "$TARGET_DIR"
 
-# D-Bus is here for its library, which the ports' FluidSynth loads
-# (board/zyperos/ports.config), not for a system bus: this system has no
-# Bluetooth, SDL2 is built without D-Bus, and nothing else here talks on
-# one. So the bus never starts at boot, as on the Brick it does for
-# bluetoothd. A program that asks for it gets "no bus", which libdbus's
-# users handle (FluidSynth only asks it for a real-time priority).
+# The system bus and Bluetooth stack start on demand. A separate SysV
+# start would race the launcher's saved Bluetooth preference.
 rm -f "$TARGET_DIR/etc/init.d/S30dbus-daemon"
+if grep -qx 'BR2_PACKAGE_USBROLE_BLUETOOTH=y' "$BR2_CONFIG"; then
+	rm -f "$TARGET_DIR/etc/init.d/S40bluetoothd"
+	for name in bluetooth bluealsa; do
+		dir=$TARGET_DIR/var/lib/$name
+		if [ -d "$dir" ] && [ ! -L "$dir" ]; then rmdir "$dir"; fi
+		ln -sfn "/run/usb-bt/$name" "$dir"
+	done
+	for item in rtl8723d_fw rtl8723d_config rtl8821c_fw rtl8821c_config; do
+		[ -s "$TARGET_DIR/lib/firmware/rtl_bt/$item.bin" ] || {
+			echo "USB Bluetooth firmware missing: $item.bin" >&2
+			exit 1
+		}
+	done
+	for item in etc/init.d/bluetooth usr/lib/zyperos/usb-bt usr/libexec/bluetooth/bluetoothd \
+		usr/bin/bluetoothctl usr/bin/bluealsa usr/bin/gdbus usr/bin/hcitool usr/bin/python3 \
+		usr/bin/dbus-daemon usr/bin/dbus-uuidgen usr/bin/bluealsa-aplay usr/sbin/iw \
+		usr/share/zyperos/card/ZyperOS/btplayer; do
+		[ -x "$TARGET_DIR/$item" ] || { echo "USB Bluetooth missing: $item" >&2; exit 1; }
+	done
+	for item in usr/share/zyperos/card/ZyperOS/bt-alsa.sh etc/bluetooth/usb.conf \
+		usr/lib/alsa-lib/libasound_module_pcm_bluealsa.so \
+		lib/firmware/rtw88/rtw8723d_fw.bin lib/firmware/rtw88/rtw8821c_fw.bin; do
+		[ -s "$TARGET_DIR/$item" ] || { echo "USB radio missing: $item" >&2; exit 1; }
+	done
+	for module in btusb btrtl bluetooth rfcomm rtw88_8723du rtw88_8821cu; do
+		[ -n "$(find "$TARGET_DIR/lib/modules" -name "$module.ko*" -print -quit)" ] || {
+			echo "USB radio module missing: $module" >&2
+			exit 1
+		}
+	done
+fi
 
 # The licenses, on the card where a player can find them: a Licenses folder
 # beside ZyperOS's, which the first boot and every ZyperOS update copy onto the
@@ -108,25 +135,14 @@ if [ -d "$SEED_CARD" ]; then
 	L=$SEED_CARD/Licenses
 	mkdir -p "$L"
 	cp "$BR2_EXTERNAL_PX2_PATH/../THIRD-PARTY.md" "$L/plastron.md"
-	cp "$BR2_EXTERNAL_PX2_PATH/board/px2/third-party-packages.md" "$L/plastron-packages.md"
+	# The board's own list (the defconfig's BR2_ROOTFS_POST_SCRIPT_ARGS). None
+	# is taken for it: five systems share this script
+	cp "$BR2_EXTERNAL_PX2_PATH/board/${2:?the board whose package list the image carries, from BR2_ROOTFS_POST_SCRIPT_ARGS}/third-party-packages.md" \
+		"$L/plastron-packages.md"
 	[ -f /zyperos/diatom/THIRD-PARTY.md ] && cp /zyperos/diatom/THIRD-PARTY.md "$L/Diatom.md"
 	[ -f "$SEED_CARD/ZyperOS/THIRD-PARTY-LICENSES.md" ] && cp "$SEED_CARD/ZyperOS/THIRD-PARTY-LICENSES.md" "$L/ZyperOS.md"
 	ls "$L"
 fi
 
-# System Update's index of the image's ZyperOS folder (ZyperOS's
-# docs/updates.md): every file by SHA-256 and size, which the first update
-# compares against to download only what changed. Written again here, after
-# Buildroot has stripped the programs and the cores: the index the package
-# wrote when it installed them (ZyperOS's mk/payload.sh) is out of date by
-# then, and an update read against it took every core for changed (found on
-# the device, 2026-11-05: 31 files and 65 MB for a 25 MB update).
-SEED_Z=$SEED_CARD/ZyperOS
-if [ -f "$SEED_Z/.files" ]; then
-	( cd "$SEED_Z" && find . -type f ! -path ./.files | sed 's|^\./||' | LC_ALL=C sort |
-	  while IFS= read -r f; do
-		printf '%s %s %s\n' "$(sha256sum "$f" | cut -c1-64)" "$(wc -c < "$f" | tr -d ' ')" "$f"
-	  done ) > "$SEED_Z/.files.new"
-	mv "$SEED_Z/.files.new" "$SEED_Z/.files"
-	echo "post-build: $(wc -l < "$SEED_Z/.files") files in ZyperOS/.files"
-fi
+# The index of the image's ZyperOS folder, after everything that changes it
+sh "$BR2_EXTERNAL_PX2_PATH/board/zyperos/files-index.sh" "$SEED_CARD/ZyperOS"

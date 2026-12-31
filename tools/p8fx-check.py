@@ -41,6 +41,8 @@ import importlib.machinery
 import importlib.util
 from pathlib import Path
 
+import scratch
+
 ROOT = Path(__file__).resolve().parents[1]
 BINARY = ROOT / 'build-native/zyperos'
 CHECKER = ROOT / 'build-native/p8fx-check'
@@ -198,7 +200,7 @@ def launcher(tmp):
             return f'<{e}>'
 
     look = flags / 'zyperos-pico8fx'
-    picture = flags / 'zyperos-pico8-border.dtov'
+    picture = card / 'userdata/borders/PICO8.dtov'       # kept made, for the next start (src/border_own.h)
 
     def look_lines():
         return dict(l.split(' ', 1) for l in look.read_text().splitlines()) if look.exists() else {}
@@ -262,7 +264,9 @@ def launcher(tmp):
         m.up('Game', 'Continue')
         m.step('r1', 'Display', 'Display')
         m.to('down', 'Border', 'Display')
-        m.press('right')                                      # Border: Blur -> Your Own
+        # Border: Blur -> Your Own. A tap, let go by the launcher itself: it makes the picture in this step,
+        # and a let-go sent after that on a loaded machine was a key held, one step on to Off
+        ask(m.sock, 'tap right 40')
         kept('border.PICO8', 'own', 'border', 'picture')
         lines = look_lines()
         check(value('border.PICO8') == 'own' and lines.get('border') == 'picture' and
@@ -328,7 +332,7 @@ def launcher(tmp):
 
 
 def main():
-    tmp = Path(tempfile.mkdtemp(prefix='zyperos-p8fx-'))
+    tmp = Path(scratch.folder('zyperos-p8fx-'))
     try:
         if CHECKER.is_file():
             plain()

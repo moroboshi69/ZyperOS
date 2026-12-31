@@ -48,6 +48,20 @@ HAS_PORTKEYS=1     # portkeys in this payload: its keys, POWER and MENU over a p
 HAS_PORT_STILL=0   # the Brick's splash (splash-fb.c) has no --still
 HAS_PORT_TURN=0    # no panel to turn a port onto: the Brick's is not turned, and the Smart Pro's kernel
                    # turns fb0's 1280x720 pages onto its panel itself (sd/smartpro/portmaster.txt)
+HAS_APPS=1         # apps from the Apps shelf: zyrun and zyapp in its image, the system call filter in its kernel
+# The level its apps need its kernel to state (src/zyrun.h, "What a kernel
+# states about apps"). Raised with plastron's board/<id>/linux/apps-level, in
+# one change; the Brick Pro runs the Brick's kernel.
+APPS_KERNEL=1
+# The Board item of the first app that was started on one, by hand: this one
+# file is both folders', so each has its line. Empty: none yet, and a release
+# has no apps there (launch.sh's apps_open).
+case $DEVICE_ID in
+smartpro) APPS_TRIED= ;;
+*) APPS_TRIED= ;;
+esac
+APP_FB=1           # an app's box has /dev/fb0, read: SDL's pvrfb driver asks it for the screen's size
+                   # (plastron's board/brick/patches/sdl2; src/zyrun.h, "The device nodes")
 HAS_ZYHOME=1       # MENU+START held: zyhome reads them from src/device/<id>_input.h
 HAS_USBDRIVE=1     # Flash Drive: the image's usbdrive (plastron's package, the Brick's build)
 
@@ -164,4 +178,14 @@ device_resident() {
 # And the radios at all only when one of them was left on (boot.env)
 device_radios() {
 	{ [ "$WIFI" = 1 ] || [ "$BLUETOOTH" = 1 ]; } && radios_after_splash
+}
+
+# Once the home has stood for ten seconds with no game running, or as a
+# launcher ends that drew no home (launch.sh, late_no_home): the closed files
+# read whole, which the start leaves out (plastron's init.d/brick, closed_read:
+# a bad one stops ZyperOS and says so, as at the start, once the launcher
+# answers that nothing runs). At the lowest priority, and with nothing of the
+# card held open, the log neither: USB Drive may want the card meanwhile.
+device_late() {
+	nice -n 19 /etc/init.d/brick closed < /dev/null > /dev/null 2>&1
 }

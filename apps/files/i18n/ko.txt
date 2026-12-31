@@ -1,0 +1,351 @@
+# SPDX-License-Identifier: MIT
+# Files' words in Korean. en.txt has every key and is what a missing one falls back to.
+# {1}, {2} and {3} are filled in by the app: a name, a count, a size.
+
+# The cards
+card.system = 시스템 카드
+card.second = 두 번째 카드
+places.title = Files
+places.sub = 기기에 카드가 두 장 있어요.
+places.room = 남은 공간 {1} / 전체 {2}
+places.copy.one = 항목 1개 복사 중. 카드, 폴더 순으로 고르세요.
+places.copy.many = 항목 {1}개 복사 중. 카드, 폴더 순으로 고르세요.
+places.move.one = 항목 1개 이동 중. 카드, 폴더 순으로 고르세요.
+places.move.many = 항목 {1}개 이동 중. 카드, 폴더 순으로 고르세요.
+say.card.out = 두 번째 카드를 뺐어요.
+say.card.in = 두 번째 카드가 들어왔어요.
+
+# The keys at the foot
+key.back = 뒤로
+key.cards = 카드
+key.clear = 선택 해제
+key.select = 선택
+key.options = 옵션
+key.scroll = 스크롤
+key.page = 다음 페이지
+key.move = 이동
+key.next = 다음
+key.zoom = 확대
+key.fit = 맞추기
+cancel = 취소
+ok = 확인
+
+# What A does on the item under the cursor
+do.open = 열기
+do.view = 보기
+do.read = 읽기
+do.look = 안 보기
+do.info = 정보
+do.show = 폴더에서 보기
+
+# The list
+list.empty = 빈 폴더예요
+# In the place of the list: the player did not allow Files the card, and no card is there. At most two lines on a square screen
+list.nocard = Files는 카드를 열 권한이 없어요. Files를 제거한 뒤 다시 설치하세요.
+list.nocard.out = 카드를 찾지 못했어요. 카드를 넣거나 기기를 다시 시작하세요.
+count.at = {1} / {2}
+count.selected = {1}개 선택됨
+items.one = 항목 1개
+items.many = 항목 {1}개
+n.items = 항목 {1}개
+quoted = “{1}”
+fact.two = {1} · {2}
+fact.inside = {1} · 안에 {2}
+fact.bios = {1}용 BIOS
+fact.line = {1} · 1줄
+fact.lines = {1} · {2}줄
+date = {3}년 {2} {1}일
+month.1 = 1월
+month.2 = 2월
+month.3 = 3월
+month.4 = 4월
+month.5 = 5월
+month.6 = 6월
+month.7 = 7월
+month.8 = 8월
+month.9 = 9월
+month.10 = 10월
+month.11 = 11월
+month.12 = 12월
+
+# A card's whole size, as its box says it: {1} is its gigabytes
+size.gb = {1} GB
+
+# What a thing is
+kind.folder = 폴더
+kind.kept = ZyperOS 폴더
+kind.file = 파일
+kind.ext = {1} 파일
+kind.gba = Game Boy Advance 게임
+kind.gb = Game Boy 게임
+kind.gbc = Game Boy Color 게임
+kind.sfc = Super Nintendo 게임
+kind.nes = NES 게임
+kind.nds = Nintendo DS 게임
+kind.chd = 디스크 게임
+kind.png = PNG 사진
+kind.jpg = JPEG 사진
+kind.bmp = BMP 사진
+kind.txt = 텍스트
+kind.m3u = 디스크 목록
+kind.cfg = 설정 텍스트
+kind.log = 로그
+kind.mp3 = MP3 곡
+kind.flac = FLAC 곡
+kind.ogg = Ogg 곡
+kind.wav = WAV 소리
+kind.m4a = M4A 곡
+kind.m4b = 오디오북
+kind.mp4 = MP4 영상
+kind.mkv = MKV 영상
+kind.zip = Zip 파일
+kind.srm = 저장 데이터
+kind.epub = 책
+kind.bin = 시스템 파일
+
+# Details, the menu X opens: what to do with the item
+more.extract = 여기에 압축 풀기
+more.copy = 복사
+more.move = 이동
+more.rename = 이름 변경
+more.delete = 삭제
+more.info = 정보
+more.send = 다른 기기로 보내기
+
+# Options: what to do with the folder
+opts.newfolder = 새 폴더
+opts.search = 검색
+opts.sort = 정렬 기준
+opts.hidden = 숨김 파일
+opts.all = 모두 선택
+sort.name = 이름
+sort.size = 크기
+sort.date = 날짜
+sort.kind = 종류
+on = 켜짐
+off = 꺼짐
+
+# Why a row is dead or not there, or the tray's button is dead
+why.zip = zip 파일은 여기서 바꿀 수 없어요.
+why.zip.search = zip 파일 안은 검색하지 않아요.
+why.kept = ZyperOS에 필요한 폴더라서 바꿀 수 없어요.
+why.programs = {1} 게임은 파일 전송이나 카드 리더로만 바꿀 수 있어요.
+why.programs.folder = 이 폴더는 파일 전송이나 카드 리더로만 바꿀 수 있어요.
+why.ports = Ports는 파일 전송이나 카드 리더로만 바꿀 수 있어요.
+why.bios = 여기에는 ZyperOS가 아는 BIOS만 넣을 수 있어요.
+why.top.file = 파일은 폴더에 넣어요. Y를 눌러 만들고 다시 해요.
+why.empty = 빈 폴더예요.
+why.here.one = 이미 이 폴더에 있어요.
+why.here.many = 이미 이 폴더에 있어요.
+why.inside = 폴더를 자기 안에 넣을 수 없어요.
+why.room = 공간 부족: {1} 필요, {2} 남음.
+
+# The tray: what is carried
+# The heading of what is carried, also {1} of places.carry and tray.one
+tray.moving = 이동
+tray.copying = 복사
+tray.from = {1} · 원래 위치: {2}
+tray.more = 외 {1}개
+tray.move = 여기로 이동
+tray.copy = 여기에 복사
+tray.moving.one = 이동: {1}
+tray.moving.many = 이동: 항목 {1}개
+tray.copying.one = 복사: {1}
+tray.copying.many = 복사: 항목 {1}개
+
+# A job
+# .ing and .ed are pieces: .ing goes into job.title and ask.stop.heading,
+# .ed into say.done, say.some, say.part and ask.stop.*
+job.copy.one = 항목 1개 복사 중
+job.copy.many = 항목 {1}개 복사 중
+job.move.one = 항목 1개 이동 중
+job.move.many = 항목 {1}개 이동 중
+job.delete.one = 항목 1개 삭제 중
+job.delete.many = 항목 {1}개 삭제 중
+job.extract.one = 항목 1개 압축 해제 중
+job.extract.many = 항목 {1}개 압축 해제 중
+job.at = {1} / {2}
+job.bytes = {1} · {2} / {3}
+job.left = 약 {1}초 남음 · {2}
+job.to = 대상: {1}
+job.stopping = 중단 중
+
+# The questions
+ask.delete.file = 파일 삭제
+ask.delete.folder = 폴더 삭제
+ask.delete.items = 항목 {1}개 삭제
+ask.delete.one = {1} 파일을 삭제할까요? 되돌릴 수 없습니다.
+ask.delete.with = {1} 폴더와 안의 {2}를 삭제할까요? 되돌릴 수 없습니다.
+ask.delete.all = {1} 폴더와 안의 모든 것을 삭제할까요? 되돌릴 수 없습니다.
+ask.delete.many = 항목 {1}개를 삭제할까요? 되돌릴 수 없습니다.
+ask.clash.heading = 같은 이름이 있어요
+ask.clash.headings = 같은 이름이 있어요
+ask.clash.one = {1}에 {2} 이름이 이미 있어요. 둘 다 둘까요, 바꿀까요?
+ask.clash.all = 이 항목 {1}개는 이미 {3}에 있어요. 둘 다 둘까요, 바꿀까요?
+ask.clash.some = 항목 {2}개 중 {1}개는 이미 {3}에 있어요. 둘 다 둘까요, 바꿀까요?
+ask.bios.one = {1}에 {2} 파일이 이미 있어요. 바꿀까요?
+ask.bios.many = 파일 {2}개 중 {1}개는 이미 {3}에 있어요. 바꿀까요?
+ask.clash.keep = 둘 다 두기
+ask.clash.replace = 교체
+ask.stop.copy.heading = 복사 중지
+ask.stop.move.heading = 이동 중지
+ask.stop.delete.heading = 삭제 중지
+ask.stop.extract.heading = 압축 해제 중지
+ask.stop.copy.some = 지금까지 {1}/{2} 복사했어요. 나머지는 그대로예요.
+ask.stop.move.some = 지금까지 {1}/{2} 이동했어요. 나머지는 그대로예요.
+ask.stop.delete.some = 지금까지 {1}/{2} 삭제했어요. 나머지는 그대로예요.
+ask.stop.extract.some = 지금까지 {1}/{2} 압축 해제했어요. 나머지는 그대로예요.
+ask.stop.copy.one = 아직 복사하지 않았어요. 그대로 있어요.
+ask.stop.move.one = 아직 이동하지 않았어요. 그대로 있어요.
+ask.stop.delete.one = 아직 삭제하지 않았어요. 그대로 있어요.
+ask.stop.extract.one = 아직 압축 해제하지 않았어요. 그대로 있어요.
+ask.stop.copy.none = {1}개 중 복사한 것이 아직 없어요. 그대로 있어요.
+ask.stop.move.none = {1}개 중 이동한 것이 아직 없어요. 그대로 있어요.
+ask.stop.delete.none = {1}개 중 삭제한 것이 아직 없어요. 그대로 있어요.
+ask.stop.extract.none = {1}개 중 압축 해제한 것이 아직 없어요. 그대로 있어요.
+ask.stop.go = 계속
+ask.stop.stop = 중단
+
+# The keyboard
+kb.newfolder = 새 폴더
+kb.search = {1} 검색
+kb.empty = 먼저 이름을 입력하세요
+kb.taken = 이미 있는 이름이에요
+kb.kept = ZyperOS가 쓰는 이름이에요
+
+# The pop-up line
+say.copy.one = {1} 복사했어요
+say.copy.many = 항목 {1}개 복사했어요
+say.move.one = {1} 이동했어요
+say.move.many = 항목 {1}개 이동했어요
+say.delete.one = {1} 삭제했어요
+say.delete.many = 항목 {1}개 삭제했어요
+say.extracted = “{1}”에 압축을 풀었어요
+say.nothing = 바뀐 것이 없어요
+say.stopped = 중단했어요. {1}
+say.copy.some = {1}/{2} 복사했어요. 나머지는 그대로예요.
+say.move.some = {1}/{2} 이동했어요. 나머지는 그대로예요.
+say.delete.some = {1}/{2} 삭제했어요. 나머지는 그대로예요.
+say.left.one = {1}. 1개 항목은 제외되어 원래 자리에 그대로 있습니다.
+say.left.many = {1}. {2}개 항목은 제외되어 원래 자리에 그대로 있습니다.
+# A folder that was to be deleted, and several items: what stays is a file's second name after a power cut, which Files hides
+say.delete.kept = 손상된 파일은 폴더와 함께 남아요. 삭제하면 다른 파일이 손상될 수 있어요.
+say.extract.some = {1}/{2} 압축 해제했어요. 나머지는 그대로예요.
+say.copy.part = 일부만 복사했어요. 나머지는 그대로예요.
+say.move.part = 일부만 이동했어요. 나머지는 그대로예요.
+say.delete.part = 일부만 삭제했어요. 나머지는 그대로예요.
+say.extract.part = 일부만 압축 해제했어요. 나머지는 그대로예요.
+say.none = 바뀐 것이 없어요.
+say.two = {1} {2}
+say.full = 카드가 가득 찼어요. 공간을 확보한 뒤 다시 시도하세요.
+say.gone = 카드나 파일이 이제 없어요. 카드를 확인하고 다시 시도하세요.
+say.name = 이 카드에는 쓸 수 없는 이름이에요.
+say.failed = 카드에 쓰지 못했어요. 카드를 확인하고 다시 시도하세요.
+say.zip.damaged = zip 파일이 손상됐거나 너무 커요.
+say.bios.large = 이 파일은 BIOS 파일로는 너무 커요.
+say.send.most = 한 번에 항목 {1}개까지만 보낼 수 있어요.
+say.send.one = 시스템에서 보내지 못했어요.
+say.send.many = 시스템에서 보내지 못했어요.
+say.deep = 폴더가 너무 깊어서 Files에서 열 수 없어요.
+
+# The search
+# The heading of a search: the folder's name follows it
+found.in = “{1}” 검색: {2}
+found.none = “{1}” 검색 결과가 없어요
+found.looked = Files가 {1}와 안의 모든 폴더를 찾아봤어요.
+found.where = 위치: {1}
+
+# Information: the page of an item's facts
+info.kind = 종류
+info.size = 크기
+info.counting = 집계 중
+info.size.in = {1} ({2})
+info.changed = 수정일
+info.where = 위치
+info.picture = 사진
+info.pixels = {1} 픽셀
+info.shelf = 게임 목록
+info.shelf.none = 없음: Roms에 없어요
+info.inside = 내용
+info.inside.of = {1}, 풀면 {2}
+info.bios = BIOS 대상
+# A row's name in Information; its value is why.kept
+info.kept = 보호
+
+# A text file and a picture
+text.large = 파일이 너무 커요. Files는 1 MB까지의 텍스트를 읽어요.
+text.empty = 빈 파일이에요.
+text.cannot = Files가 이 파일을 읽을 수 없어요.
+pic.of = {1} / {2}
+pic.facts = {1} · {2} · {3}
+pic.cannot = 표시할 수 없어요
+
+# ---- The text editor ----
+# Its keys at the foot
+key.edit = 편집
+key.change = 변경
+key.turnon = 켜기
+key.turnoff = 끄기
+key.undo = 실행 취소
+key.nextmatch = 다음 결과
+key.clearfind = 찾기 지우기
+# Details of a text file, and of a line
+more.edit = 편집
+# {1}: the line's number
+edit.line = {1}번째 줄
+edit.newline = 새 줄
+edit.text = 텍스트 변경
+edit.below = 아래에 줄 추가
+edit.above = 위에 줄 추가
+edit.copy = 줄 복사
+edit.paste = 아래에 붙여넣기
+edit.remove = 줄 삭제
+# Options of the file that is edited
+edit.save = 저장
+edit.find = 찾기
+edit.restore = 이전 파일 복원
+edit.restore.do = 복원
+# {1}: the file's name. {2}: the day the old file was written
+edit.restore.words = {1} 파일이 {2}의 내용으로 돌아가요. 지금 파일은 이전 파일이 돼요.
+edit.leave = 변경 사항 저장
+# {1}: the file's name. {2}: how many lines are changed
+edit.leave.one = {1} 파일에서 1줄이 바뀌었어요. 저장하면 이전 파일이 옆에 남아요.
+edit.leave.many = {1} 파일에서 {2}줄이 바뀌었어요. 저장하면 이전 파일이 옆에 남아요.
+edit.dont = 저장 안 함
+edit.none = 이 텍스트가 있는 줄이 없어요
+# Why a row is dead, or a file is read and not edited
+why.edit.nosave = 아직 바뀐 것이 없어요.
+why.edit.unsaved = 변경 사항을 먼저 저장하거나 실행 취소하세요.
+why.edit.large = Files는 1MB까지의 텍스트를 바꿀 수 있어요.
+why.edit.nottext = Files는 일반 텍스트만 바꿀 수 있어요.
+why.edit.longline = 이 줄은 너무 길어서 여기서 바꿀 수 없어요.
+# The pop-up line. {1}: the old file's name
+say.saved = 저장됨
+say.saved.old = 저장됨. 이전 파일은 {1}
+say.undone = 실행 취소됨
+say.copied = 줄 복사됨
+say.restored = 이전 파일로 돌아왔어요
+say.game = 게임이 읽는 파일이에요. 저장하면 이전 파일이 남아요.
+say.unfinished = 저장이 끝나지 않았어요. 파일은 그대로예요.
+# {1}: which match the cursor is on. {2}: how many there are
+say.hit = {1} / {2}
+say.edit.room = 카드에 저장할 공간이 없어요. 카드의 내용은 바뀌지 않았어요. 변경 사항은 여기 그대로 있어요.
+say.edit.failed = 카드가 저장을 받아들이지 않았어요. 파일은 그대로예요. 변경 사항은 여기 그대로 있어요.
+say.edit.cardout = 두 번째 카드를 뺐어요. 변경 사항은 여기 그대로 있어요.
+# The new text is in the file, and the card did not say that it is there for good
+say.edit.unsure = 카드가 저장을 확인해 주지 않았어요. 저장한 내용이 남지 않을 수 있어요. 변경 사항은 여기 그대로 있어요.
+say.restore.unsure = 이전 파일로 돌아왔어요. 카드가 확인해 주지 않아서 남지 않을 수 있어요.
+# A save over a file that another program wrote while it was open. {1}: the file's name
+edit.stale = 파일이 바뀌었어요
+edit.stale.words = {1} 파일이 여기서 열려 있는 동안 카드에서 바뀌었어요. 사본을 저장하면 두 파일이 모두 남아요.
+edit.stale.copy = 사본 저장
+edit.stale.replace = 바꾸기
+# Lines that were changed and not saved as Files closed, asked about as the file is opened again: Bring Back, or Delete Changes, under the file's name. The second where another program wrote the file meanwhile
+edit.last = 지난번에 일부 변경 사항이 저장되지 않았어요.
+edit.last.changed = 지난번에 일부 변경 사항이 저장되지 않았어요. 그 뒤로 파일이 바뀌었어요.
+edit.last.back = 되살리기
+edit.last.delete = 변경 사항 삭제
+# The system card has no room to keep them, or did not take it
+say.edit.notkept = Files가 닫히면 이 변경 사항은 남지 않아요. 나가기 전에 저장하세요.
+# The pop-up line. {1}: the copy's name
+say.saved.copy = {1}(으)로 저장됨

@@ -52,8 +52,11 @@ static void network(p2_view *v)
 	v->qr = "http://192.168.1.73/play/#4071";
 }
 
+static p2_view built;
+
 static void build(const p2_view *v)
 {
+	built = *v;
 	n = p2_rows(v, rows, &bufs, 0);
 }
 
@@ -75,14 +78,20 @@ static bool choices_are(const char *a, const char *b, const char *c)
 	       !strcmp(lab(P2R_CHOICE + 2), c);
 }
 
+/* The choice with the tick (a p2_choice), -1 for none, 9 for two */
 static int ticked(void)
 {
+	p2_choice list[P2PANEL_CHOICES];
 	int k, at = -1;
 
+	p2_view_choices(&built, list);
 	for (k = 0; k < P2PANEL_CHOICES; k++)
-		if (rows[P2R_CHOICE + k].value == MENU_TICK) at = at < 0 ? k : 9;
+		if (rows[P2R_CHOICE + k].value == MENU_TICK) at = at < 0 ? (int)list[k] : 9;
 	return at;
 }
+
+/* The row of choice `c` at the page's top */
+static const menu_row *choice(p2_choice c) { return &rows[P2R_CHOICE + p2_view_index(&built, c)]; }
 
 static int whos(void) { return n - 1 - P2R_WHO; }
 
@@ -148,7 +157,7 @@ static void english(void)
 	v.st = P2_WAITING;
 	v.cur = P2_CHOICE_PHONE;
 	build(&v);
-	CHECK(ticked() == P2_CHOICE_PHONE && !rows[P2R_CHOICE + 1].live,
+	CHECK(ticked() == P2_CHOICE_PHONE && !choice(P2_CHOICE_SAME)->live,
 	      "Phone ticked, Same Buttons cannot be taken (the phone wins)");
 	CHECK(!strcmp(lab(P2R_QR), v.qr) && !strcmp(lab(P2R_NET), "Network") && !strcmp(val(P2R_NET), "ZyperOS-7A2B") &&
 	      !strcmp(lab(P2R_PASS), "Password") && !strcmp(val(P2R_PASS), "q7mx-3kpa") && !rows[P2R_PASS].live,
@@ -246,6 +255,90 @@ static void english(void)
 	v.cur = P2_CHOICE_PHONE;
 	build(&v);
 	CHECK(!strcmp(lab(P2R_HOW), "Nobody plays player 2."), "a cursor past them is on Off");
+	v.cur = P2_CHOICE_USB;
+	build(&v);
+	CHECK(!strcmp(lab(P2R_HOW), "Nobody plays player 2."), "and so is one on the USB pad, where the handheld reads none");
+}
+
+/* The controller on the handheld's USB port, the fourth choice where the
+ * handheld reads one */
+static void usb_pad(void)
+{
+	const key_hint close_only[] = { { "B", "Close" } };
+	const key_hint choose[] = { { "A", "Choose" }, { "B", "Close" } };
+	p2_view v;
+
+	i18n_set(LANG_EN);
+	printf("the USB controller:\n");
+	v = view();
+	v.usb_can = true;
+	v.cur = P2_CHOICE_USB;
+	build(&v);
+	CHECK(!strcmp(lab(P2R_CHOICE), "Off") && !strcmp(lab(P2R_CHOICE + 1), "Same Buttons") &&
+	      !strcmp(lab(P2R_CHOICE + 2), "Controller") && !strcmp(lab(P2R_CHOICE + 3), "Phone"),
+	      "four choices: Off, Same Buttons, Controller, Phone");
+	CHECK(!choice(P2_CHOICE_USB)->live && !rows[P2R_PIC].live && !strcmp(lab(P2R_PIC), "usb") &&
+	      !strcmp(val(P2R_PIC), "Plug in a USB controller.") && !lab(P2R_SMALL)[0] && legend_is(close_only, 1),
+	      "none plugged in: it cannot be taken, its picture dimmed, what to plug in, B Close alone");
+	CHECK(!strcmp(lab(P2R_HOW), "A friend plays player 2 on a USB controller."),
+	      "its line says what it is, and that it is USB");
+	v.usb_in = true;
+	build(&v);
+	CHECK(choice(P2_CHOICE_USB)->live && rows[P2R_PIC].live && ticked() == P2_CHOICE_OFF &&
+	      !strcmp(val(P2R_PIC), "The controller plays player 2, your buttons player 1.") &&
+	      !strcmp(lab(P2R_SMALL), "Off: both play player 1.") && legend_is(choose, 2) && whos() == 0,
+	      "one plugged in: who plays what, what Off does, A Choose");
+	v.usb = true;
+	build(&v);
+	CHECK(ticked() == P2_CHOICE_USB && legend_is(close_only, 1) && whos() == 0 && rows[P2R_PIC].live &&
+	      !strcmp(val(P2R_PIC), "The controller plays player 2, your buttons player 1.") &&
+	      !strcmp(lab(P2R_SMALL), "Off: both play player 1."),
+	      "once on: ticked, the same sentences in the same place, B Close alone");
+	v.usb_in = false;
+	build(&v);
+	CHECK(ticked() == P2_CHOICE_USB && choice(P2_CHOICE_USB)->live && !rows[P2R_PIC].live && whos() == 0 &&
+	      !strcmp(val(P2R_PIC), "Plug in a USB controller.") &&
+	      !strcmp(lab(P2R_SMALL), "It is player 2 again once plugged in."),
+	      "pulled out: still the choice, what to plug in, and that it waits");
+
+	printf("the USB controller and the others:\n");
+	v.usb_in = true;
+	v.cur = P2_CHOICE_OFF;
+	build(&v);
+	CHECK(legend_is(choose, 2) && !strcmp(val(P2R_PIC), "Your buttons and the controller play player 1."),
+	      "Off under the cursor: A Choose, and what the controller does then");
+	v.usb = false;
+	build(&v);
+	CHECK(ticked() == P2_CHOICE_OFF && !strcmp(val(P2R_PIC), "Your buttons and the controller play player 1.") &&
+	      !lab(P2R_SMALL)[0], "Off in force with one in: both play player 1");
+	v.usb_in = false;
+	build(&v);
+	CHECK(!strcmp(val(P2R_PIC), "Only your buttons play, as player 1."), "and with none in, Off's own sentence");
+	/* A friend's phone on: the phone wins, as over Same Buttons */
+	v.st = P2_CONNECTED;
+	v.guests = 1;
+	v.usb_in = true;
+	v.cur = P2_CHOICE_USB;
+	build(&v);
+	CHECK(ticked() == P2_CHOICE_PHONE && !choice(P2_CHOICE_USB)->live && !choice(P2_CHOICE_SAME)->live &&
+	      !rows[P2R_PIC].live && !strcmp(val(P2R_PIC), "Your buttons and the controller play player 1.") &&
+	      !strcmp(lab(P2R_SMALL), "Your friend has player 2 now: choose Off first.") &&
+	      legend_is(close_only, 1) && whos() == 0,
+	      "the phone on: the controller cannot be taken, it is player 1's, choose Off first, no A");
+	v.cur = P2_CHOICE_PHONE;
+	build(&v);
+	CHECK(!strcmp(lab(P2R_HOW), "Scan with your phone's camera; the game opens.") && whos() == 1,
+	      "the phone's own page is as it was, the fourth choice");
+	/* No phone here, a controller read: three choices, the controller last */
+	v = view();
+	v.phone = false;
+	v.usb_can = v.usb_in = true;
+	v.cur = P2_CHOICE_USB;
+	build(&v);
+	CHECK(choices_are("Off", "Same Buttons", "Controller") && !lab(P2R_CHOICE + 3)[0] && legend_is(choose, 2),
+	      "a handheld with no phone: Off, Same Buttons, Controller");
+	CHECK(p2_view_index(&v, P2_CHOICE_USB) == 2 && p2_view_index(&v, P2_CHOICE_PHONE) == 0,
+	      "the cursor's place follows the choices the page has");
 }
 
 /* One name in every language: no row of any state says the old
@@ -299,6 +392,7 @@ static void one_name(void)
 int main(void)
 {
 	english();
+	usb_pad();
 	one_name();
 	if (fails) {
 		printf("p2page: %d failed\n", fails);

@@ -1,0 +1,23 @@
+zyper-pack 1
+id files
+name Files
+by ZyperOS
+kind tools
+what File manager
+line Copy, move, rename and delete what is on your cards.
+version 1.0.0
+build 1
+api 1
+runtime native
+exec bin/aarch64/files
+license MIT
+source https://github.com/tarikbc/ZyperOS
+asks card To show and change what is on your cards
+control a Open
+control b Back
+control x Details: copy, delete
+control y Select
+control start Options
+control dpad Move
+control l1 Page up
+control r1 Page down

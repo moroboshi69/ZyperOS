@@ -2,7 +2,8 @@
 /* Core Settings (in-game only): every (or whitelisted) option of the running
  * core, from Diatom's live OPTIONS. A on the Game-tab row opens the page over
  * the paused frame; values are kept as coreopt.<TAG>.<key> in the library and
- * sent to the resident with SETOPT. There is no shelf row: without a running
+ * sent to the resident with SETOPT. ParallelN64's Framerate row has a game
+ * override (n64_framerate) read at launch. There is no shelf row: without a running
  * core there is nothing to ask. */
 #ifndef ZYPEROS_COREOPTS_PAGE_H
 #define ZYPEROS_COREOPTS_PAGE_H
@@ -20,20 +21,40 @@
 typedef struct {
 	char            tag[8];
 	char            core[40];
+	char            file[LIB_PATH];   /* the game that runs, as its list has it */
+	char            rate_label[CODEFS_DESC_MAX + 96];
 	codefs          defs;
 	int             sel;
+	/* The options with a row, by row: those the core does not hide now
+	 * (codefs_rows), as the last build had them */
+	int             opt[CODEFS_MAX];
+	int             nopt;
+	/* Which row each is, for the cursor to stay on it (menu_style's ids):
+	 * the option's place in the list, CODEFS_MAX for Reset Core Settings */
+	unsigned char   row_id[CODEFS_MAX + 4];
+	_Static_assert(CODEFS_MAX <= 255, "a row's number is a byte, and so is the Reset row's, CODEFS_MAX");
+	/* A value was sent since the core was last asked what it hides */
+	bool            sent;
 	unsigned char   sound[CODEFS_MAX + 4];
 	menu_choice     choice[CODEFS_MAX + 4];
 	const char     *labels[CODEFS_MAX][CODEFS_VALUES_MAX];
 	char            cur[CODEFS_MAX][CODEFS_VAL_MAX];
+	/* The PSP's backend row, when its pick differs from its context */
+	char            backend[CODEFS_DESC_MAX + CODEFS_VAL_MAX + 64];
+	char            next[CODEFS_VAL_MAX + 64];
+	/* Buttons together with the player's MENU Button among them: the words of
+	 * each such choice, saying so. One option's, the first that offers one */
+	char            taken[CODEFS_VALUES_MAX][64];
 	bool            empty;
-	/* Some option has a row of the player's for this system: Reset Core
-	 * Settings, the last row, is live */
+	/* Some option has a row of the player's for this system, or this game a
+	 * Vulkan crash kept (src/vkstart.h): Reset Core Settings, the last row,
+	 * is live */
 	bool            own;
 } coreopts_ui;
 
-/* Load definitions for `tag` / `core` from the resident's OPTIONS. */
-void coreopts_ui_init(coreopts_ui *ui, const char *tag, const char *core);
+/* Load definitions for `tag` / `core` from the resident's OPTIONS; `file`:
+ * the game that runs. */
+void coreopts_ui_init(coreopts_ui *ui, const char *tag, const char *core, const char *file);
 
 /* Free the defs blob heap held by `ui`. */
 void coreopts_ui_finish(coreopts_ui *ui);
@@ -54,13 +75,14 @@ bool coreopts_ui_is_reset(const coreopts_ui *ui, int sel);
 /* Reset Core Settings, once asked (DESIGN.md 11.65): this system's rows of
  * the player's for the core's options forgotten, and each option that was
  * not already there sent to the running core at the value the game gets
- * with no row. How many rows went. */
+ * with no row. A Vulkan crash kept for the running game goes too. How many
+ * rows went. */
 int coreopts_ui_reset(coreopts_ui *ui);
 
-/* Open as a full page over the paused game (`bg`). True when X closed it:
+/* Open as a full page over the paused game (`bg`), `file` of `s`. True when X closed it:
  * X is Quit from the page as from the in-game menu's rows, and the caller,
  * the menu, quits the game as its Quit row does. */
-bool coreopts_page(app *a, const system_cfg *s, SDL_Texture *bg);
+bool coreopts_page(app *a, const system_cfg *s, const char *file, SDL_Texture *bg);
 
 /* ---- with no game running (DESIGN.md 11.65) ---------------------------- */
 
@@ -80,7 +102,7 @@ bool coreopts_shelf_reset(app *a, const system_cfg *s);
  * player's hand: when that core has picks of the player's for `s`, and they
  * are not the very picks kept after this question last time, the shelf asks
  * once whether to put them back. True when it asked. */
-bool coreopts_start_failed(app *a, const system_cfg *s);
+bool coreopts_start_failed(app *a, const system_cfg *s, const char *file);
 
 /* Host shot: Core Settings drawn as the in-game page, definitions from the
  * userdata cache fixture (tools/i18n-shots.py), focus on `row`. */

@@ -4,6 +4,8 @@
 
 #include <stdbool.h>
 
+#include "../subs.h"
+
 /* The picture half of a file that has one: MP4's video.
  *
  * Its own thread with its own demuxer and decoder, so the sound's thread -
@@ -20,8 +22,9 @@
  * thread, which takes the newest request whenever it gets to it. */
 
 /* Map the frames file and start the thread. False when the file cannot be
- * made, and then the daemon plays sound only, as it always has. */
-bool vid_init(void);
+ * made, and then the daemon plays sound only, as it always has. `wake` is
+ * called from the thread when there is a subtitle to take. */
+bool vid_init(void (*wake)(void));
 void vid_quit(void);
 
 /* The file `path` with its picture at `at` seconds - opened if it is a new
@@ -29,13 +32,28 @@ void vid_quit(void);
  * and otherwise left alone, so a pause and resume does not seek. */
 void vid_sync(const char *path, double at);
 
+/* The text track to read with the picture: a stream of the file vid_sync
+ * names next or has open, -1 for none. Changed with the file open, the
+ * picture is read again from where it is, so what is said now comes too. */
+void vid_subs(int stream);
+/* The next subtitle the picture's thread has read, once: the file and the stream
+ * it is of, the seconds it is said at and for (0 where the file does not say), and its
+ * words. False when there is none. */
+typedef struct { char path[1024]; int stream; double at, dur; char text[SUB_TEXT]; } vid_sub;
+bool vid_sub_take(vid_sub *out);
+
 /* No picture: the file has none, or nothing is playing. */
 void vid_close(void);
 
 /* Where the listener is, in the file's seconds, and whether that is moving.
- * From the player thread after each write and each command. */
-void vid_clock(double heard, bool playing);
+ * From the player thread after each write and each command. `speed`: how many
+ * of the file's seconds go by in one. */
+void vid_clock(double heard, bool playing, double speed);
 
+/* Whether a picture of what vid_sync asked for last has gone out, or there is
+ * none to wait for: a file without one, one that nothing here decodes, or
+ * nobody looking. */
+bool vid_ready(void);
 /* Whether anyone is looking. While nobody is - the launcher on another
  * screen, the panel dark - nothing is decoded, and the picture is moved to
  * the sound again when somebody looks. */

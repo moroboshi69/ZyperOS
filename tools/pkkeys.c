@@ -87,7 +87,7 @@ static void menu_key(pkkeys *k, bool down)
 {
 	if (down && !k->menu_held) k->menu_armed = true;
 	if (!down && k->menu_held && k->menu_armed) k->menu_tapped = true;
-	if (!down) k->menu_armed = false;
+	if (!down) k->menu_armed = k->shot_held = false;
 	k->menu_held = down;
 }
 
@@ -130,6 +130,17 @@ static void select_key(pkkeys *k, bool down, int64_t at_ms)
 	k->sel_wait = false;
 }
 
+/* The chord of `i` made at `at_us`: MENU then opens nothing (pkkeys_menu_acts) */
+static void chord_made(pkkeys *k, int i, int64_t at_us)
+{
+	k->mk_acts |= 1u << i;
+	k->menu_armed = false;
+	if (i == MK_SHOT) {
+		k->shot_held = true;
+		k->shot_ms = at_us / 1000;
+	}
+}
+
 /* One event, in its turn. A volume key keeps what it went down as until it
  * comes up, as src/device/pixel2.c's vol_as does: let go of MENU first and the
  * hold stays on the backlight, press MENU under a held key and it stays the
@@ -158,17 +169,25 @@ static int handle(pkkeys *k, const pk_key *e, int64_t now_ms, pk_step *out, int 
 			}
 		}
 	}
-	/* MENU's chord: its button pressed under MENU, which then opens
-	 * nothing (pkkeys_menu_acts) */
+	if (b != IN_NONE && b == k->mk[MK_SHOT] && !e->value) k->shot_held = false;
+	/* MENU's chord: its button pressed under MENU */
 	for (i = 0; i < 2; i++)
-		if (b != IN_NONE && b == k->mk[i] && e->value && k->menu_held) {
-			k->mk_acts |= 1u << i;
-			k->menu_armed = false;
-			return 0;
+		if (b != IN_NONE && b == k->mk[i]) {
+			k->mk_down[i] = e->value != 0;
+			if (e->value) k->mk_us[i] = e->t_us;
+			if (e->value && k->menu_held) {
+				chord_made(k, i, e->t_us);
+				return 0;
+			}
 		}
 	if (b == IN_MENU) {
+		const bool came = e->value && !k->menu_held;
+
 		/* A press of MENU already down is no press (a resync found it) */
 		menu_key(k, e->value != 0);
+		/* ...or in one report with MENU and said before it */
+		for (i = 0; i < 2 && came; i++)
+			if (k->mk_down[i] && k->mk_us[i] == e->t_us) chord_made(k, i, e->t_us);
 		return 0;
 	}
 	if (b == IN_START) {
@@ -324,6 +343,14 @@ unsigned pkkeys_menu_acts(pkkeys *k)
 	return a;
 }
 
+int pkkeys_shot_hold(const pkkeys *k, int64_t now_ms)
+{
+	const int64_t held = now_ms - k->shot_ms;
+
+	if (!k->shot_held) return -1;
+	return held < 0 ? 0 : held > 60000 ? 60000 : (int)held;
+}
+
 bool pkkeys_menu_tapped(pkkeys *k)
 {
 	bool t = k->menu_tapped;
@@ -335,7 +362,7 @@ bool pkkeys_menu_tapped(pkkeys *k)
 void pkkeys_menu_state(pkkeys *k, bool down)
 {
 	/* What was down before the events were lost was not pressed here */
-	k->menu_armed = false;
+	k->menu_armed = k->shot_held = k->mk_down[0] = k->mk_down[1] = false;
 	k->menu_held = down;
 }
 
@@ -410,7 +437,7 @@ void pk_db_set(sqlite3 *db, const char *key, int v)
 	sqlite3_finalize(st);
 }
 
-void pk_levels_load(sqlite3 *db, const char *backlight, const unsigned char *ladder, pk_levels *l)
+void pk_levels_load(sqlite3 *db, const char *backlight, int (*raw_for_level)(int), pk_levels *l)
 {
 	FILE *f;
 	int raw, i;
@@ -418,10 +445,10 @@ void pk_levels_load(sqlite3 *db, const char *backlight, const unsigned char *lad
 	l->vol = pk_db_get(db, "volume", -1);
 	if (l->vol >= 0) l->vol = clampi(l->vol, 0, PK_VOL_MAX);
 	l->bright = pk_db_get(db, "brightness", -1);
-	if (l->bright < 0 && backlight && ladder && (f = fopen(backlight, "r"))) {
+	if (l->bright < 0 && backlight && raw_for_level && (f = fopen(backlight, "r"))) {
 		if (fscanf(f, "%d", &raw) == 1)
 			for (l->bright = 0, i = 1; i <= PK_BRIGHT_MAX; i++)
-				if (abs(ladder[i] - raw) < abs(ladder[l->bright] - raw)) l->bright = i;
+				if (labs((long)raw_for_level(i) - raw) < labs((long)raw_for_level(l->bright) - raw)) l->bright = i;
 		fclose(f);
 	}
 	l->bright = l->bright < 0 ? PK_BRIGHT_MAX / 2 : clampi(l->bright, 0, PK_BRIGHT_MAX);
@@ -468,8 +495,8 @@ void pk_boost_init(pk_boost *b, const char *share_path)
 
 /* The shared file, as src/eq.c's share_map makes it: its folder at need
  * (/run/zyperos is the launcher's, and is there unless a port was started
- * without it), the file at its size, and a new one, or one a writer left half
- * done, whole and flat. The launcher's file, as it left it, is not touched. */
+ * without it), the file at its size, and a new one whole and flat. An odd
+ * count can belong to a band change in progress in MP4's follower. */
 static void *share_map(const char *path)
 {
 	char dir[256], *slash;
@@ -492,7 +519,7 @@ static void *share_map(const char *path)
 	close(fd);
 	if (m == MAP_FAILED) return NULL;
 	map = m;
-	if (map->magic != EQ_SHARE_MAGIC || (map->seq & 1)) {
+	if (map->magic != EQ_SHARE_MAGIC) {
 		map->seq = 0;
 		memset(map->db, 0, sizeof map->db);
 		map->gain = 0;
@@ -510,8 +537,8 @@ bool pk_boost_share(pk_boost *b)
 
 	if (!b->share) b->share = share_map(b->share_path);
 	if (!(s = b->share)) return false;
-	/* In place with the seqlock, the bands left as the launcher set them */
-	if (s->gain != db) eq_share_put(s, NULL, db);
+	/* The follower owns the band counter. The gain is a separate byte. */
+	if (__atomic_load_n(&s->gain, __ATOMIC_RELAXED) != db) eq_share_put(s, NULL, db);
 	return true;
 }
 
