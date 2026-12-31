@@ -664,18 +664,18 @@ ko = 위는 뒤로, 아래는 앞으로
 ru = Вверх - назад, вниз - вперед.
 
 [speed.g_clip_note]
-note = The line under speed.g_clip. Album is the home's, as album.txt names it.
-en = The last 30 seconds, in Album.
-zh-Hans = 最后 30 秒，存入相册。
-es = Últimos 30 segundos, en Álbum.
-pt-BR = Últimos 30 segundos, no Álbum.
-fr = 30 dernières secondes, Album.
-de = Letzte 30 Sekunden, im Album.
-ja = 最後の30秒をアルバムへ。
-it = Ultimi 30 secondi, in Album.
-vi = 30 giây cuối, trong Album.
-ko = 마지막 30초를 앨범에.
-ru = Последние 30 секунд, в Альбоме.
+note = The line under speed.g_clip. Captures is MP4's, as album.captures names it.
+en = The last 30 seconds, in Captures.
+zh-Hans = 最后 30 秒，存入截图录像。
+es = Últimos 30 segundos, en Capturas.
+pt-BR = Últimos 30 segundos, em Capturas.
+fr = 30 dernières secondes, Captures.
+de = Letzte 30 Sekunden, in Aufnahmen.
+ja = 最後の30秒をキャプチャへ。
+it = Ultimi 30 secondi, in Catture.
+vi = 30 giây cuối, trong Ảnh và clip.
+ko = 마지막 30초를 캡처에.
+ru = Последние 30 секунд, в «Записях».
 
 [speed.g_undo_note]
 note = The line under speed.g_undo.

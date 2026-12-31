@@ -33,18 +33,18 @@ ko = 게임이 끝나면 스크린샷을 백업해요
 ru = Скриншоты копируются после каждой игры
 
 [immich.intro_photos]
-note = The second line: the server's photos and albums show in ZyperOS's Album page (album.name).
-en = Your photos and albums show in Album
-zh-Hans = 照片和相簿显示在“相册”里
-es = Tus fotos y álbumes se ven en Álbum
-pt-BR = Suas fotos e álbuns aparecem no Álbum
-fr = Vos photos et albums dans Album
-de = Deine Fotos und Alben erscheinen in Album
-ja = 写真とアルバムを「アルバム」に表示
-it = Foto e raccolte si vedono in Album
-vi = Ảnh và bộ ảnh hiện trong Album
-ko = 사진과 앨범이 앨범에 보여요
-ru = Ваши фото и альбомы видны в «Альбоме»
+note = The second line: the server's photos and albums show in MP4, the media app, whose Photos has them.
+en = Your photos and albums show in MP4
+zh-Hans = 照片和相簿显示在 MP4 里
+es = Tus fotos y álbumes se ven en MP4
+pt-BR = Suas fotos e álbuns aparecem no MP4
+fr = Vos photos et albums dans MP4
+de = Deine Fotos und Alben erscheinen in MP4
+ja = 写真とアルバムを MP4 に表示
+it = Foto e raccolte si vedono in MP4
+vi = Ảnh và bộ ảnh hiện trong MP4
+ko = 사진과 앨범이 MP4에 보여요
+ru = Ваши фото и альбомы видны в MP4
 
 [immich.intro_once]
 note = The third line: the player signs in one time, and the password is not stored.
@@ -642,46 +642,46 @@ ko = Immich 연결됨
 ru = Immich подключён
 
 [immich.shows_all]
-note = On that page: every photo of the server shows in ZyperOS's Album.
-en = All your photos show in Album
-zh-Hans = 所有照片显示在“相册”里
-es = Todas tus fotos se ven en Álbum
-pt-BR = Todas as suas fotos aparecem no Álbum
-fr = Toutes vos photos sont dans Album
-de = Alle deine Fotos erscheinen in Album
-ja = すべての写真を「アルバム」に表示
-it = Tutte le tue foto sono in Album
-vi = Mọi ảnh hiện trong Album
-ko = 모든 사진이 앨범에 보여요
-ru = Все ваши фото видны в «Альбоме»
+note = On that page: every photo of the server shows in MP4, the media app.
+en = All your photos show in MP4
+zh-Hans = 所有照片显示在 MP4 里
+es = Todas tus fotos se ven en MP4
+pt-BR = Todas as suas fotos aparecem no MP4
+fr = Toutes vos photos sont dans MP4
+de = Alle deine Fotos erscheinen in MP4
+ja = すべての写真を MP4 に表示
+it = Tutte le tue foto sono in MP4
+vi = Mọi ảnh hiện trong MP4
+ko = 모든 사진이 MP4에 보여요
+ru = Все ваши фото видны в MP4
 
 [immich.shows_some]
-note = On that page, with some albums chosen: Album has a third tab now, named Immich.
-en = Album has a new tab: Immich
-zh-Hans = “相册”新增了 Immich 标签
-es = Álbum tiene otra pestaña: Immich
-pt-BR = O Álbum tem uma nova aba: Immich
-fr = Album a un nouvel onglet\u00a0: Immich
-de = Album hat einen neuen Tab: Immich
-ja = 「アルバム」に Immich タブを追加
-it = Album ha una nuova scheda: Immich
-vi = Album có thẻ mới: Immich
-ko = 앨범에 Immich 탭이 생겼어요
-ru = В «Альбоме» новая вкладка: Immich
+note = On that page, with some albums chosen: MP4's Photos (album.photos) has another tab now, named Immich.
+en = Photos has a new tab: Immich
+zh-Hans = “照片”新增了 Immich 标签
+es = Fotos tiene otra pestaña: Immich
+pt-BR = Fotos tem uma nova aba: Immich
+fr = Photos a un nouvel onglet\u00a0: Immich
+de = Fotos hat einen neuen Tab: Immich
+ja = 「写真」に Immich タブを追加
+it = Foto ha una nuova scheda: Immich
+vi = Ảnh có thẻ mới: Immich
+ko = 사진에 Immich 탭이 생겼어요
+ru = В «Фото» новая вкладка: Immich
 
 [immich.shows_none]
 note = On that page, with None chosen.
-en = Album shows no Immich photos
-zh-Hans = “相册”不显示 Immich 照片
-es = Álbum no muestra fotos de Immich
-pt-BR = O Álbum não mostra fotos do Immich
-fr = Album ne montre rien d'Immich
-de = Album zeigt keine Immich-Fotos
-ja = 「アルバム」に Immich の写真は出ません
-it = Album non mostra foto di Immich
-vi = Album không hiện ảnh Immich
-ko = 앨범에 Immich 사진은 안 보여요
-ru = «Альбом» не показывает фото из Immich
+en = MP4 shows no Immich photos
+zh-Hans = MP4 不显示 Immich 照片
+es = MP4 no muestra fotos de Immich
+pt-BR = O MP4 não mostra fotos do Immich
+fr = MP4 ne montre rien d'Immich
+de = MP4 zeigt keine Immich-Fotos
+ja = MP4 に Immich の写真は出ません
+it = MP4 non mostra foto di Immich
+vi = MP4 không hiện ảnh Immich
+ko = MP4에 Immich 사진은 안 보여요
+ru = MP4 не показывает фото из Immich
 
 [immich.key_name]
 note = On that page: the name the handheld's key has in Immich, for the player to find it there. %s is "ZyperOS, Pixel 2 7F2A".

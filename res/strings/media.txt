@@ -640,18 +640,18 @@ ko = 받지 못했습니다. 다시 시도하세요.
 ru = Не скачалось. Попробуйте снова.
 
 [media.kept]
-note = The pop-up when a cover of the player's own had no place left beside its game and went to Album: they find it there, in the album named Pictures (the card's folder, never translated). "Album" as album.name has it. One line of a pop-up.
-en = Your other cover is in Album, under Pictures
-zh-Hans = 你的另一张封面在相册的 Pictures 里
-es = Tu otra portada está en Álbum, en Pictures
-pt-BR = Sua outra capa está no Álbum, em Pictures
-fr = Ton autre jaquette : Album, dans Pictures
-de = Dein anderes Cover: Album, unter Pictures
-ja = もう1枚のカバーはアルバムの Pictures に
-it = L'altra copertina è in Album, in Pictures
-vi = Bìa kia của bạn ở Album, mục Pictures
-ko = 다른 표지는 앨범의 Pictures에 있어요
-ru = Ваша прежняя обложка в «Альбоме», в Pictures
+note = The pop-up when a cover of the player's own had no place left beside its game and went to MP4's Photos (album.photos): they find it there, in the tab named Pictures (the card's folder, never translated). One line of a pop-up.
+en = Your other cover is in Photos, under Pictures
+zh-Hans = 你的另一张封面在“照片”的 Pictures 里
+es = Tu otra portada está en Fotos, en Pictures
+pt-BR = Sua outra capa está em Fotos, em Pictures
+fr = Ton autre jaquette : Photos, dans Pictures
+de = Dein anderes Cover: Fotos, unter Pictures
+ja = もう1枚のカバーは「写真」の Pictures に
+it = L'altra copertina è in Foto, in Pictures
+vi = Bìa kia của bạn ở Ảnh, mục Pictures
+ko = 다른 표지는 사진의 Pictures에 있어요
+ru = Ваша прежняя обложка в «Фото», в Pictures
 
 [media.unchanged]
 note = The message when Use as Cover or Put Back could not write the game's cover (the card is full, read-only, or failing). Wrapped to the panel.

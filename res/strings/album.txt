@@ -1,10 +1,10 @@
-# Album (src/album.h, DESIGN.md 11.68): the card's pictures on a page of
-# their own, the Library by day and the Albums, the viewer, and Recently
-# Deleted. The group's name on the home is album.name. Favorites' name is
+# MP4's pictures (src/album.h, DESIGN.md 11.68): Captures, the screenshots and
+# clips of the games, and Photos, the card's Pictures folder and Immich's; their
+# pages, the viewer, and Recently Deleted. Favorites' name is
 # library.favorites; Pictures is the card's folder and is never translated.
 
 [album.name]
-note = The name of the place for the card's pictures: the home's group (where Screenshots was), and its page. As a phone's photo album. tight: a Grid cell's name on the home.
+note = The card's pictures as a whole, as a phone's photo album: the screensaver that shows them (Clock, Game Videos, Album), and what Search says a group of them is.
 en = Album
 zh-Hans = 相册
 es = Álbum

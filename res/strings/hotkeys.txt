@@ -818,18 +818,18 @@ ko = 화면에 비공개 내용이 있어요
 ru = На экране что-то личное
 
 [hotkeys.rec_kept]
-note = The pop-up on the home as the handheld starts again after its battery ran out during a recording, first line: the video was not lost and is in Album (album.name). Under it the game's name. Short.
-en = Your recording is in Album
-zh-Hans = 你的录像在相册中
-es = Tu grabación está en Álbum
-pt-BR = Sua gravação está no Álbum
-fr = Votre enregistrement est dans Album
-de = Deine Aufnahme ist im Album
-ja = 録画はアルバムにあります
-it = La tua registrazione è in Album
-vi = Bản ghi của bạn nằm trong Album
-ko = 녹화는 앨범에 있습니다
-ru = Ваша запись в «Альбоме»
+note = The pop-up on the home as the handheld starts again after its battery ran out during a recording, first line: the video was not lost and is in MP4's Captures (album.captures). Under it the game's name. Short.
+en = Your recording is in Captures
+zh-Hans = 你的录像在“截图录像”里
+es = Tu grabación está en Capturas
+pt-BR = Sua gravação está em Capturas
+fr = Votre enregistrement est dans Captures
+de = Deine Aufnahme ist in Aufnahmen
+ja = 録画は「キャプチャ」にあります
+it = La tua registrazione è in Catture
+vi = Bản ghi của bạn ở Ảnh và clip
+ko = 녹화는 캡처에 있습니다
+ru = Ваша запись в разделе «Записи»
 
 [hotkeys.rec_not_on]
 note = The pop-up over the game when the screenshot's buttons are held to record a game of a system this handheld does not record: the first line, beside the screenshot the hold took instead, small; under it where that went (Screenshots/PlayStation), as hotkeys.shot_saved. No longer than English.
