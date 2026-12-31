@@ -209,17 +209,13 @@ class Launcher:
 
 
 def to_albums(L):
-    """Open Albums from the Music utility list on the demo card."""
+    """Open Albums from Music's Library on the demo card: B is the covers it is under."""
     w = walk.Walk(L.sock, L.proc, L.logp)
     opened = walk.to_mp4_category(L.sock, 'Music')
-    if not L.waited(lambda: opened and w.at('MP4 / Music', 'Playlists'), 'Music: the utility list'):
+    if not L.waited(lambda: opened and w.at('MP4 / Music / Library', 'Playlists'), 'Music: its Library'):
         return False
-    for row in ('Artists', 'Albums'):
-        L.key('down')
-        if not L.waited(lambda: w.at('MP4 / Music', row), f'Down: {row}'):
-            return False
-    L.key('a')
-    return L.waited(lambda: w.at('MP4 / Music / Albums', 'First Light'), 'Albums: First Light selected')
+    L.key('b')
+    return L.waited(lambda: w.at('MP4 / Music / Albums', 'First Light'), 'B: Albums, First Light selected')
 
 
 def to_now_playing(L):
@@ -287,7 +283,7 @@ def now_playing(binary, desk, tmp):
 
 
 def album_lock(binary, desk, tmp):
-    """X plays the selected record. Lock Screen stays on MP4's menu."""
+    """X opens the selected record's Details. Lock Screen stays on MP4's menu."""
     print('Albums, a song playing:')
     L = Launcher(binary, desk, tmp, 'album-lock')
     try:
@@ -298,8 +294,8 @@ def album_lock(binary, desk, tmp):
         albums = 'MP4 / Music / Albums'
         k = L.locks()
         ok = (w.step('b', 'Demo Library / First Light', 'First Light') and w.step('b', albums, 'First Light') and
-              w.step('x', 'Now Playing') and w.step('b', albums, 'First Light'))
-        check(ok and L.locks() == k, 'X on the album opens Now Playing and never locks by itself')
+              w.step('x', 'First Light') and w.step('b', albums, 'First Light'))
+        check(ok and L.locks() == k, 'X on the album opens its Details and never locks by itself')
         if not ok:
             return
         L.key('menu')
@@ -370,7 +366,12 @@ def video(binary, desk, tmp):
         check(ok and L.locks() == k, 'X on a video opens Details, with Lock Screen as its row, and locks nothing by itself')
         if not ok:
             return
-        L.key('up')                # round to the last row
+        # Up goes round to the last rows, Help and Lock Screen over it
+        w = walk.Walk(L.sock, L.proc, L.logp)
+        ok = w.to('up', 'Lock Screen')
+        check(ok, 'Up to Lock Screen')
+        if not ok:
+            return
         L.key('a')
         check(L.waited(lambda: L.locks() > k, 'A on Lock Screen: locked'), 'Lock Screen in a video\'s Details locks')
         check(L.unlock(), 'and SELECT+START opens it')

@@ -239,11 +239,11 @@ def main():
         for f in ALBUM:
             (card / f).parent.mkdir(parents=True, exist_ok=True)
             (card / f).write_bytes(album.PNG)
-        subprocess.run([str(BINARY), '--set', 'startup_system=Album'], env=env, check=True,
+        subprocess.run([str(BINARY), '--set', 'startup_system=MP4'], env=env, check=True,
                        stdout=subprocess.DEVNULL)
 
     def album_page(w):
-        return w.at('systems') and w.step('a', 'Album Library', ALBUM[0])
+        return w.at('systems') and album.captures(w, ALBUM[0])
 
     def album_picture(w):
         return album_page(w) and w.step('a', 'Album Viewer', ALBUM[0])
@@ -253,7 +253,7 @@ def main():
 
     def album_button(w):
         # MENU, Shortcuts, A on a row: the page that waits for the button
-        if not (album_page(w) and w.step('menu', 'Album') and w.to('down', 'Shortcuts', 'Album') and
+        if not (album_page(w) and w.step('menu', 'Captures') and w.to('down', 'Shortcuts', 'Captures') and
                 w.step('a', 'Shortcuts')):
             return False
         w.press('a')

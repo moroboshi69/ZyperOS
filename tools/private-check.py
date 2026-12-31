@@ -209,8 +209,7 @@ KNOWN = {
     "cheats_screen.c:search": "see cheats_screen.c:heading_now",
     "cheats_screen.c:cheats_page": "no: it wipes it",
     "cheats_screen.c:cheats_page_shot": "see cheats_screen.c:heading_now",
-    "music_screen.c:music_search": ("private_name(query)", 2),
-    "video_screen.c:front_search": "private_name(query)",
+    "found_screen.c:found_search": "private_name(query)",
     "video_screen.c:list_page": "p.title = private_name(query);",
     # typed, and then the player's own titles, shown as a game's name is
     "gamern_screen.c:rename_shown": "no: a game's name",
@@ -329,6 +328,9 @@ KNOWN = {
     "album_show.c:draw_slide": "if (alb_from_immich(it)) private_mark();",
     "album_show.c:draw_words": "if (alb_from_immich(w->it[d->i])) private_mark();",
     "album_show.c:slide_want": "see album_show.c:draw_slide",
+    "album_show.c:draw_keys": "if (d->i >= 0 && alb_from_immich(w->it[d->i])) private_mark();",
+    "found_screen.c:add_pics": "see found_screen.c:page_lead",
+    "found_screen.c:page_lead": "if (x->immich) private_mark();",
     # Share Screen: its code, and the names of TVs
     "sharepanel.c:code_draw": "private_mark_live();",
     "shareview_screen.c:screenshare_show": "see sharepanel.c:code_draw",
@@ -691,6 +693,7 @@ tools/fixtures/screenshot.png | SCREENSHOTS.png | Screenshots/Nintendo 64 | Scre
 %s/badges | %s/fixture.set | /nonexistent/fixture.set | none%d | %s.mp4 | roms/psx | roms/psp | roms/dreamcast | roms/nds | roms/n64
 roms/snes | roms/gba
 %s %04d-%02d-%02d %02d.%02d.%02d.png | /mnt/SDCARD2/roms | roms | TF2 | exFAT | exfat | 1A2B-3C4D
+newest | oldest | game | system | largest | type | fav | me | .png
 zyperos-states | folder path missing | insufficient space in folder | current 12.3 MB < required 64 MB
 insufficient space on disk for database (/mnt/SDCARD/.userdata/pixel2/sync/index-v2): """,
 }

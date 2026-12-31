@@ -112,11 +112,11 @@ def no_song_popup(card):
 
 
 def demo_album(w):
-    """From the Music utility list, open First Light through the Artists tab.
+    """From Music's Library, open First Light through the Artists tab.
     The album and its first track share a name. Check the page at every step."""
-    return (w.at('MP4 / Music', 'Playlists') and
-            w.step('down', 'MP4 / Music', 'Artists') and
-            w.step('a', 'MP4 / Music / Artists', 'Demo Library') and
+    return (w.at('MP4 / Music / Library', 'Playlists') and
+            w.step('b', 'MP4 / Music / Albums', 'First Light') and
+            w.step('r1', 'MP4 / Music / Artists', 'Demo Library') and
             w.step('a', 'Artists / Demo Library', 'All Songs') and
             w.step('down', 'Artists / Demo Library', 'First Light') and
             w.step('a', 'Demo Library / First Light') and
@@ -212,19 +212,13 @@ def run(desk, tmp, card, name, paused, by):
                 ok = waited(on_screen('home'), 'the home on the screen')
             if ok:
                 ok = (walk.to_mp4_category(dsock, 'Music') and
-                      waited(lambda: focus() == ('MP4 / Music', 'Playlists'), 'Music: the utility list'))
+                      waited(lambda: focus() == ('MP4 / Music / Library', 'Playlists'), 'Music: its Library'))
             if ok:
                 ok = waited(on_screen('library'), 'MP4\'s Library on the screen')
             if ok:
-                # Albums returns to the browser that opened this list.
-                # Each row waited for: two presses read in one late pass are
-                # one step
-                for row in ('Artists', 'Albums'):
-                    key('down')
-                    ok = ok and waited(lambda: focus()[1] == row, f'DOWN: {row}')
-            if ok:
-                key('a')
-                ok = waited(lambda: focus() == ('MP4 / Music / Albums', 'First Light'), 'Albums: First Light selected')
+                # B is the covers the Library is under
+                key('b')
+                ok = waited(lambda: focus() == ('MP4 / Music / Albums', 'First Light'), 'B: Albums, First Light selected')
             if ok:
                 ok = waited(on_screen('albums'), 'MP4 album browser on the screen')
             if ok:
@@ -276,7 +270,7 @@ def run(desk, tmp, card, name, paused, by):
                           f'(shot: {shots["now"]})')
                     check(row is None, f'{how}: the power-off row is gone, nothing to open at a start ({row!r})')
                     check(walk.to_mp4_category(dsock, 'Music') and
-                          focus() == ('MP4 / Music', 'Playlists') and
+                          focus() == ('MP4 / Music / Library', 'Playlists') and
                           waited(foot_of('library'), 'SELECT again: MP4\'s Library, as at its first open'),
                           f'{how}: SELECT, then A on the song\'s tile, opens MP4 afresh with Music available, not on a Now Playing left loaded')
             walk.ask(dsock, 'quit')

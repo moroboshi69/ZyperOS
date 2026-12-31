@@ -60,9 +60,9 @@ def run(desk, rs, tmp, device):
     p = subprocess.Popen([str(BINARY), '--device', device], env=env, stdout=log, stderr=subprocess.STDOUT)
     try:
         w = dw.Walk(sock, p, tmp / f'{device}.log')
-        albums, artists, library = 'MP4 / Music / Albums', 'MP4 / Music / Artists', 'MP4 / Music'
+        albums, artists, library = 'MP4 / Music / Albums', 'MP4 / Music / Artists', 'MP4 / Music / Library'
         ok = (w.up('systems') and dw.to_mp4_category(sock, 'Music') and w.at(library, 'Playlists') and
-              w.to('down', 'Albums', library) and w.step('a', albums, 'First Light'))
+              w.step('b', albums, 'First Light'))
         check(ok, f'{device}: Music opens the album browser with First Light selected ({w.state()})')
         if not ok:
             return
@@ -72,10 +72,10 @@ def run(desk, rs, tmp, device):
               w.step('l1', albums, 'Night Drive') and w.step('right', albums, 'Quiet Hours') and
               w.step('right', albums, 'First Light') and w.step('left', albums, 'Quiet Hours'))
         check(ok, f'{device}: the album row wraps both ways and keeps its cursor across tabs ({w.state()})')
-        ok = (ok and w.step('up', library, 'Playlists') and w.step('down', library, 'Artists') and
-              w.step('a', artists, 'Demo Library') and w.step('down', library, 'Playlists') and
-              w.to('down', 'Albums', library) and w.step('a', albums, 'Quiet Hours'))
-        check(ok, f'{device}: library shortcuts switch tabs and keep the album selection ({w.state()})')
+        ok = (ok and w.step('up', library, 'Playlists') and w.step('b', albums, 'Quiet Hours') and
+              w.step('r1', artists, 'Demo Library') and w.step('down', library, 'Playlists') and
+              w.step('b', artists, 'Demo Library') and w.step('l1', albums, 'Quiet Hours'))
+        check(ok, f'{device}: the Library is under each tab, and B keeps its selection ({w.state()})')
         if not ok:
             return
 

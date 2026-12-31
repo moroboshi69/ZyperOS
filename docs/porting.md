@@ -1149,7 +1149,7 @@ For every handheld, whatever it has: its column comes by itself once it is in `c
 - **Private Network with Meshnet.** Add `BR2_PACKAGE_ZYPER_MESHNET=y` in its image's defconfig, and `CONFIG_TUN` in its kernel. Check: `make check-mesh`, `make check-mesh-page`.
 - **Share Games.** Add nothing of its own: the profile's `wifi`, and `link_cable` for one USB-C cable between two. Check: `make check-share`, `make check-sharecable`, `make check-sendgame`.
 - **Private Network with Tailscale.** Add `BR2_PACKAGE_ZYPER_TAILSCALE=y` in its image's defconfig, and `CONFIG_TUN` in its kernel. Check: `make check-mesh`, `make check-mesh-walk`.
-- **Album backup to Immich.** Add nothing of its own, where it has Wi-Fi. Check: `make check-immich`, `make check-immich-walk`.
+- **Screenshot backup to Immich.** Add nothing of its own, where it has Wi-Fi. Check: `make check-immich`, `make check-immich-walk`.
 - **Album on Wi-Fi File Transfer's page.** Add nothing of its own, where it has Wi-Fi. Check: `make check-album`.
 - **Share Screen.** Add `DEV_HELPER_ZYSTREAM` in its build, `zyperos/sharescreen.config` among its flavor's `FRAGMENTS`, and the sign's layer (`plat_sign_show`). Check: `make check-screenshare`, `make check-zystream`, and one try on it.
 - **Share Screen on a TV.** Add `DEV_SHARE_TV` beside `DEV_HELPER_ZYSTREAM` in its build; `speaker_quiet` once it was heard on one. Check: `make check-zycast`, `make check-screenshare-tv`, and one try with a TV.
@@ -1174,7 +1174,7 @@ For every handheld, whatever it has: its column comes by itself once it is in `c
 - **GPU shaders.** Add the profile's `gpu_shaders`; its row in `tools/gpu-upright-check.py`'s `PORTS`. Check: `make check-gpu-upright`. Say it in [the guide](guide.md#shaders).
 - **GPU consoles (N64, Dreamcast, PSP, Saturn).** Add the profile's `gpu_frames`. Check: `make check-gpuframes`.
 - **PSP on Vulkan.** Add `BR2_PACKAGE_MESA3D_PX2_PANVK` in its image (Mali-G31 with Panfrost), and `coreopt.PSP.ppsspp_backend` in its core options (`src/device/pixel2_coreopts.c`). Check: `make check-diatom`.
-- **Album.** Add nothing. Check: `make check-album`, `make check-album-walk`, `make check-clip-walk`.
+- **Captures and Photos in MP4.** Add nothing. Check: `make check-album`, `make check-album-walk`, `make check-clip-walk`.
 - **Recording the whole screen.** Add `DEV_HELPER_ZYCAP` in its build, where its display is a DRM panel or the A133's framebuffer, and `REC_SCREEN` in `rec_measured` once it passed what `src/recsys.h` asks. Check: `make check-zycap`, `make check-sysrec`.
 - **Clock screensaver.** Add nothing. Check: `make check-saver`.
 - **Picture on a TV.** Add the kernel's driver of its video output, and `plat_display_changed` in its platform layer.

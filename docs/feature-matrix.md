@@ -39,7 +39,7 @@ The R36S's column holds for its clone boards too, which wear its profile: R36S-V
 | Private Network with Meshnet | Yes | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet |
 | Share Games | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet |
 | Private Network with Tailscale | Yes | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet |
-| Album backup to Immich | Yes | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet |
+| Screenshot backup to Immich | Yes | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet |
 | Album on Wi-Fi File Transfer's page | Yes | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet |
 | Share Screen | Yes | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet |
 | Share Screen on a TV | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet |
@@ -74,7 +74,7 @@ The R36S's column holds for its clone boards too, which wear its profile: R36S-V
 | GPU shaders | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
 | GPU consoles (N64, Dreamcast, PSP, Saturn) | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
 | PSP on Vulkan | Yes | Not built yet | Not built yet | Yes | Not built yet | Not tried yet | Not built yet | Not tried yet | Not tried yet | Not tried yet | Not built yet | Not tried yet | Not tried yet |
-| Album | Yes | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet |
+| Captures and Photos in MP4 | Yes | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet |
 | Recording the whole screen | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet |
 | Clock screensaver | Yes | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet |
 | Picture on a TV | No (hardware) | No (hardware) | No (hardware) | No (hardware) | Yes | No (hardware) | Not built yet | No (hardware) | No (hardware) | No (hardware) | Not built yet | No (hardware) | No (hardware) |
@@ -401,7 +401,7 @@ Yes where its image carries the Tailscale program (the "has" line's `tailscale`)
 
 </details>
 
-### Album backup to Immich
+### Screenshot backup to Immich
 
 - **TrimUI Brick** (Not tried yet): it is built in, and nobody has backed up from a Brick yet. ([Board #57](https://zyperos.com/board/57))
 - **TrimUI Smart Pro** (Not tried yet): it is built in, and nobody has backed up from a Smart Pro yet. ([Board #57](https://zyperos.com/board/57))
@@ -798,7 +798,7 @@ Yes where its image carries PanVK, Mesa's Vulkan driver, and the loader that fin
 
 </details>
 
-### Album
+### Captures and Photos in MP4
 
 - **TrimUI Brick** (Not tried yet): it is built in, and nobody has used it on a Brick yet. ([Board #57](https://zyperos.com/board/57))
 - **TrimUI Smart Pro** (Not tried yet): it is built in, and nobody has used it on a Smart Pro yet. ([Board #57](https://zyperos.com/board/57))

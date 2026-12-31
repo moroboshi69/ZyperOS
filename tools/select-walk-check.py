@@ -285,9 +285,8 @@ class Checks:
             check(w.step('b', LIBRARY), 'B: the Library')
             if not check(dw.mp4_category(w.sock, 'Music'), 'Music from MP4 Home'):
                 return
-            music = 'MP4 / Music'
-            albums = music + ' / Albums'
-            if check(w.to('down', 'Albums', music) and w.step('a', albums), 'its Albums'):
+            music, albums = 'MP4 / Music / Library', 'MP4 / Music / Albums'
+            if check(w.step('b', albums), 'its Albums'):
                 sheet('Albums', albums)
                 check(w.step('down', music), 'Down opens the music library again')
             # A song's Details, the menu under a page of MP4's (bottom_menu_run)
@@ -303,7 +302,7 @@ class Checks:
                     # With a song playing it is Now Playing: check-music-pages, which has a player
                     check(w.mp4(songs), 'SELECT over them, A on the tile with nothing playing: they close, the page as it was')
                 w.step('b', music)
-            check(w.step('b', music + ' / Albums'), 'B returns to the album browser')
+            check(w.step('b', albums), 'B returns to the album browser')
             check(w.step('b', LIBRARY, 'Music'), 'B returns to the Music tile')
             check(w.step('b', 'systems'), 'B: the home, with no second MP4 under it')
 

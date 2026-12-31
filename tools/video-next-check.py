@@ -176,12 +176,11 @@ def run(desk, tmp, card):
                       waited(lambda: view.at('MP4 / Videos / Shows', 'Night Ferry'), 'A on Videos: Shows'))
             if ok:
                 key('down')
-                ok = (waited(lambda: view.at('MP4 / Videos', 'Continue Watching'), 'Down: the video library') and
+                ok = (waited(lambda: view.at('MP4 / Videos / Library', 'Continue Watching'), 'Down: the video library') and
                       waited(on_screen('front'), 'it stands'))
             if ok:
-                key('down')
-                key('a')
-                ok = waited(lambda: view.at('MP4 / Videos / Shows', 'Night Ferry'), 'A on Shows: the poster again')
+                key('b')
+                ok = waited(lambda: view.at('MP4 / Videos / Shows', 'Night Ferry'), 'B: the poster again')
             if ok:
                 key('a')
                 ok = waited(lambda: view.at('MP4 / Videos / Night Ferry', 'The Lamp Room') and

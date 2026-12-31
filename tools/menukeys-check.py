@@ -6,7 +6,7 @@ dummy window, over its control socket, on a shelf.
 
 MENU held and L1 pressed saves the screen to Screenshots/ZyperOS on the card,
 a PNG at the drawing's size, and MENU let go after it opens nothing; the shot
-is in Album, where it opens whole and is deleted with X; MENU
+is in MP4's Captures, where it opens whole and is deleted with X; MENU
 tapped alone still opens the menu, as it is let go. MENU held and L2 pressed
 locks: SELECT+START held for less than Hold to Unlock keeps it locked, held
 past it unlocks. MENU > System > Hotkeys' footer says what the row under
@@ -652,10 +652,10 @@ def main():
         moved = until(lambda: ask(sock, 'state').get('cursor'), lambda c: c == 1, 4.0)
         check(moved == 1, f'and the shelf takes presses again (cursor {moved})')
 
-        # The shot is in Album: counted on the home, shown on its page under
+        # The shot is in MP4's Captures: counted on the home, shown there under
         # its own folder, opened whole, deleted in its More
         text = logfile.read_text()
-        check('scan: Album            1 picture' in text, 'Album\'s group is read again with the shot in it')
+        check('scan: Album            1 picture' in text, 'the pictures\' group is read again with the shot in it')
         ask(sock, 'tap b 40')
         until(lambda: ask(sock, 'state').get('screen'), lambda x: x == 'systems', 5.0)
         for _ in range(6):
@@ -663,9 +663,11 @@ def main():
                 break
             went(sock, 'left', 'cursor')
         st = ask(sock, 'state')
-        check(st.get('focus') == 'SHOT', f'the home has Album ({st.get("screen")}, {st.get("focus")})')
+        check(st.get('focus') == 'SHOT', f'the home has MP4 for it ({st.get("screen")}, {st.get("focus")})')
+        ask(sock, 'tap a 40')                      # MP4's home, on Captures: nothing else is in it
+        st = until(lambda: ask(sock, 'state'), lambda x: (x.get('screen'), x.get('focus')) == ('MP4 / Library', 'Captures'), 5.0)
         ask(sock, 'tap a 40')
-        st = until(lambda: ask(sock, 'state'), lambda x: x.get('screen') == 'Album Library', 5.0)
+        st = until(lambda: ask(sock, 'state'), lambda x: x.get('screen') == 'Captures All', 5.0)
         check(st.get('focus', '').startswith('Screenshots/ZyperOS/ZyperOS '),
               f'on its page the launcher\'s shot, in ZyperOS\'s folder ({st.get("focus")})')
         shelf = frames(sock, tmp, 'shots-shelf')
@@ -894,7 +896,7 @@ def main():
                 ask(sock, 'tap left 40')
                 reads(sock, [])
             return ask(sock, 'state').get('focus') == 'SHOT'
-        check(until(at_album, bool, CEILING), 'the home on Album, with a screenshot in it again')
+        check(until(at_album, bool, CEILING), 'the home on MP4, with a screenshot in it again')
         for before_menu in (False, True):
             # The last one's notice gone, and its second over: a file is
             # named by the second

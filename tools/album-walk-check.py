@@ -328,7 +328,7 @@ def lost_recording(binary, desk, rs, dw, tmp):
     details = lambda row: w.step('x', 'Album Sheet', 'Try Again') and w.to('down', row, 'Album Sheet')
     try:
         check(w.up('systems') and captures(w, lost), 'a recording that could not be made whole is in Album, the newest')
-        check(details('Delete') and w.step('down', 'Album Sheet', 'Try Again'), 'its details: Try Again and Delete, and nothing else')
+        check(details('Delete') and w.step('down', 'Album Sheet', 'Help') and w.step('down', 'Album Sheet', 'Try Again'), 'its details: Try Again, Delete and Help, and nothing else')
         w.press('a')
         check(waits(lambda: beside[1].read_text() == 'x' and w.state().get('focus') is not None) and part.is_file(), 'Try Again, in vain: it is kept')
         time.sleep(0.5)
@@ -719,8 +719,8 @@ def own_cover(binary, desk, rs, dw, tmp):
         w.press('x')
         check(dw.until(lambda: proc.poll() is not None or not w.at('games')) and w.to('down', page, most=16), 'X, Details: Change Cover is in it')
         check(w.step('a', page, 'Use as Cover') and w.state().get('cursor') == 0, 'A opens the newest screenshot')
-        check(dw.until(lambda: proc.poll() is not None or 'Your other cover is in Album' in w.text()) and not left.exists()
-              and (card / f'Pictures/Covers/PlayStation/{game}.png').read_bytes() == beside, 'and one left beside the game goes to Album, and it says so')
+        check(dw.until(lambda: proc.poll() is not None or 'Your other cover is in Photos' in w.text()) and not left.exists()
+              and (card / f'Pictures/Covers/PlayStation/{game}.png').read_bytes() == beside, 'and one left beside the game goes to Photos, and it says so')
         check(w.step('a', page, 'Put Back') and w.state().get('cursor') == 1 and now(sizes[0]),
               'A: it is the cover, and A there is Put Back now')
         check(before.read_bytes() == was, 'the cover there was is Before')

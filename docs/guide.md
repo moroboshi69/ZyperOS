@@ -549,7 +549,7 @@ as `chdman createdvd` makes. Achievements do not work for a
 | **SELECT+Y**, held (in a Nintendo DS game) | the microphone: while you hold it, the game hears you blow into it. In other games SELECT+Y is the game's |
 | **SELECT + a button you choose** (in game) | your own hotkeys: Faster, Slower, Next Shader, Next Display, Reset Game and Quit, none until you set them in **Hotkeys** (below) |
 | **MENU** (inside any menu) | closes the whole menu, however deep in it you are. B goes back one screen |
-| **MENU+L1** | a screenshot of the screen, on any screen: the home, a shelf, a menu. It goes to Screenshots/ZyperOS on the card and shows in the home's Album, named ZyperOS, beside your games' screenshots. In a game it is the game's own picture, in Screenshots/ under the game's system. Over a port it is the port's picture, in Screenshots/Ports. MENU opens the menu when it is let go, so a button pressed while it is held does not open it |
+| **MENU+L1** | a screenshot of the screen, on any screen: the home, a shelf, a menu. It goes to Screenshots/ZyperOS on the card and shows in MP4's Captures, named ZyperOS, beside your games' screenshots. In a game it is the game's own picture, in Screenshots/ under the game's system. Over a port it is the port's picture, in Screenshots/Ports. MENU opens the menu when it is let go, so a button pressed while it is held does not open it |
 | **MENU+L2** | locks the handheld. A game or port pauses. The clock shows Zyper and the unlock keys. A playing video stays visible and dim. Press a button to see the unlock keys again. Hold **SELECT+START** to unlock. The ring around the padlock shows your progress on the clock. A video uses the hold bar. Change the lock shortcut or the hold time in **MENU > System > Hotkeys**. |
 | **MENU+START**, held a second | **Force Quit**, as Hotkeys and the Controls pages name it: the way out of anything. Whatever runs ends (a game, saved as POWER saves it; a port; a screen that stopped answering) and the home comes back. Use it when a game or a port will not let you out. On the TrimUI Brick Pro and Smart Pro S, **HOME** does the same at a press |
 | **SELECT** | [Quick Settings](#quick-settings), from anywhere but a running game - the in-game menu included. A download, a sync or a file transfer goes on meanwhile. Again to close it. With music, a book or a video on the card, **A** right after it opens MP4, their player |
@@ -771,14 +771,14 @@ Screen** (MENU+L2), at the end of **MENU > System > Hotkeys** with **Hold to
 Unlock**, work on every screen, in a game and over a port. A game's Hotkeys list does not
 show them. A **screenshot** in a game is the game's own picture, saved as a PNG in
 `Screenshots/<system>/` on the card, named after the game and the time; a
-pop-up shows it small, and the home's **Album** has it (see
-[Album](#album)). **Next Shader** and **Next Display** turn on the
+pop-up shows it small, and MP4's **Captures** has it (see
+[Captures and Photos](#captures-and-photos)). **Next Shader** and **Next Display** turn on the
 system's next shader or display mode and say which.
 
 **To record a game**, on the GKD Pixel 2, hold the same two buttons, MENU+L1, until a red dot and a time come up at the top
 right. Press them once to stop, a short press: the pop-up says **Recording saved**. The recording is the game's own
 picture and sound, with no shader, border or pop-up in it, an MP4 in
-`Screenshots/<system>/` beside the game's screenshots, and Album plays it. It
+`Screenshots/<system>/` beside the game's screenshots, and MP4 plays it. It
 can be as long as you like. It stops by itself when the card has less than
 200 MB free (the pop-up then says **The card is almost full**), when the video
 reaches 4 GB, which takes hours (**The video reached 4 GB**), and when the
@@ -809,7 +809,7 @@ smaller pictures, so that the game stays smooth, and it says so once. A video
 begun on the home is in `Screenshots/ZyperOS/`, one begun in a game or a port
 beside its screenshots. The screen is recorded or shared, one at a time: while it
 is shared, the hold says so, and one more ends the sharing and records. If the battery runs out while it records, the next start
-keeps what was recorded, and says so. Album has it at its place meanwhile, with
+keeps what was recorded, and says so. Captures has it at its place meanwhile, with
 **Repairing the recording** on it.
 
 **MENU Button**, the first of those rows, is the button that opens MENU:
@@ -945,9 +945,9 @@ than any one console:
 | **LED Lights** | the Pixel 2 and the TrimUI Brick, Brick Pro, Smart Pro and Smart Pro S, whose LEDs also have **Color**, **Effect**, **Brightness** and a switch for each place (above), and the R36S (its one light has Charging Bar, Low Battery, Files and Covers and Achievements, and **Color**, `Red` or its other color (`Green`, `Blue`, or `Green or Blue` where the card does not say), its color when nothing else shows, [the R36S](#the-r36s)): a page of switches for what the side lights show on their own, `Charging Bar`, `Low Battery`, `Volume and Brightness`, `Files and Covers` and `Achievements`, each `On` or `Off`, and the row under the cursor plays its pattern on the lights; the row says how many are on, `All on` only when every part is. L2+R2 shows the level in all four. `5 on` on a new device (Battery Level starts off) |
 | **Slow Down At** | in System, under LED Lights, on the RK3326 handhelds (the Pixel 2, the R36S, R36S Plus, R36H, R46H, RGB20S and G350): the temperature at which the chip starts to slow down to cool off, `85°C`, `90°C` or `95°C`. It is `90°C` on the R36S and `85°C` on the others until you change it. Higher keeps a heavy game at full speed for longer, and the handheld gets hotter; **Getting hot** comes at the same temperature. It is set again at every start. On the TrimUI handhelds it stays at or under where their own system slows the chip, never over it: `58°C` or `63°C` on the Brick and Brick Pro, `70°C`, `75°C` or `80°C` on the Smart Pro, `60°C`, `65°C` or `70°C` on the Smart Pro S, the highest until you change it. Lower keeps the handheld cooler, and a heavy game slows down sooner; **Getting hot** stays at `85°C` there |
 | **FN Switch** | in System, under Sticks, on the TrimUI handhelds: the FN switch's job while it is on, `Mute`, `Fast Forward`, `Night Mode`, `Lights Off`, `Wi-Fi Off` or `Nothing` - see **The FN switch** above. `Mute` on a new card, `Nothing` on the Smart Pro |
-| **System Order** | the home's systems `A to Z` by name, on a new device and after an upgrade, or by `Release Date`. Favorites stays first, then Recents, and Ports, MP4 and Album stay last |
-| **Home Systems** | which shelves the home shows: `All`, or how many are on. A opens a switch for Favorites, Recents (the ten games played last), Collections (once you have one), Album (once the card has a picture, or [Immich](#immich) shows photos) and every system with games; Left, Right or A turns one on or off. A hidden system leaves the home, Random Game and Search; its games stay on Favorites, Recents, Collections and the card. The last system on stays on. On a card it erases, ZyperOS Installer for Android's **Systems** step sets which systems are on before the card's first start |
-| **Game Names** | `Short`, as it ships, or `File Name`: how every game is named, on the shelves in every view, Favorites, Recents, Collections, Album, Search, Play Time, a game's details and the in-game menu - see [the shelf](#the-shelf) |
+| **System Order** | the home's systems `A to Z` by name, on a new device and after an upgrade, or by `Release Date`. Favorites stays first, then Recents, and Ports and MP4 stay last |
+| **Home Systems** | which shelves the home shows: `All`, or how many are on. A opens a switch for Favorites, Recents (the ten games played last), Collections (once you have one), MP4 (once the card has something for it, or [Immich](#immich) shows photos) and every system with games; Left, Right or A turns one on or off. A hidden system leaves the home, Random Game and Search; its games stay on Favorites, Recents, Collections and the card. The last system on stays on. On a card it erases, ZyperOS Installer for Android's **Systems** step sets which systems are on before the card's first start |
+| **Game Names** | `Short`, as it ships, or `File Name`: how every game is named, on the shelves in every view, Favorites, Recents, Collections, Captures, Search, Play Time, a game's details and the in-game menu - see [the shelf](#the-shelf) |
 | **Appearance** | `Light`, `Dark` or `Auto`, which is dark in Night Mode's hours (**Night From** to **Until**, 9:00 PM to 7:00 AM to start) and light the rest of the day. `Light` on a new device. A handheld that had `Auto` in 1.0.5 keeps it, on the hours it had; one that 1.0.6 turned to `Light` or `Dark` keeps that - see [Light and dark](#light-and-dark) |
 | **Theme** | your look, in Display: **Accent** (ten colors, the same in both themes), **Light Background** and **Dark Background** (three tones each), **Folder Color**, **Corners** (`Rounded` or `Square`), **Highlight**, **Zyper** (`On` or `Off`) and **Reset to Default**. Left and right change a row at once; A opens its list, where the whole screen shows the choice under the cursor and B puts back what you had. **Folder Color** is the color of the folders of games on the shelves and of the consoles' folders on the File Transfer page: `System Colors`, each folder in its own system's color, or one of the ten accents for every folder. Its list shows three folders in the color under the cursor. **Highlight** is how the game or system in focus is marked on the home and the shelves: `Bar` (it grows a little, a short bar under it), `Border` (a ring in the accent round it), `Lift` (it rises on a soft shadow; the default) or `None` (it grows, nothing else); in each, the others step back a little. Its list shows three of your systems marked that way. Menus keep their highlight bar whatever it says. `Lime`, `Warm`, `Black`, `System Colors`, `Rounded`, `Lift` and Zyper `On` on a new device; an upgrade keeps the Theme you set, and one never changed gets `Lift`, where 1.1.2 had `Bar` |
 | **Scraper** | box art, its sources and video snaps - see below. Its value is how many games have no cover, or `Complete` |
@@ -1506,37 +1506,43 @@ the cursor on it. MENU on the shelf also has **Random Game**, **Sort By** (Name,
 Played, Recently Added or System), **Favorites First** and **View**. In the System order, the jump
 goes a system at a time.
 
-### Album
+### Captures and Photos
 
-Once the card has a picture, the home has an **Album** right after MP4,
-the last shelf when there is no music or video. It holds every screenshot you take (MENU+L1, under
-Hotkeys above), every recording of a game, every clip you save from a rewind, and every picture you put in the card's **`Pictures`**
-folder, PNG or JPEG, in folders of your own if you like. **A** opens it.
+Your pictures are in [MP4](#mp4), in two sections:
 
-- **Library** is every picture, the newest first, under a heading for each
-  day: Today, Yesterday, the weekday, then the date, then the month and the
-  year for older ones.
-- **Albums** (L1 and R1 change the tab) sorts them: **Favorites**,
-  **Pictures** (your own), **Videos** (your recordings, once you have one),
-  one album for each game, and **Recently Deleted**. A opens an album and B
-  goes back.
+- **Captures** is what you made while playing: every screenshot (MENU+L1, under
+  Hotkeys above), every recording of a game, and every clip you save from a
+  rewind. **L1** and **R1** change the tab: **All**, **Screenshots** and
+  **Clips**.
+- **Photos** is every picture you put in the card's **`Pictures`** folder, PNG or
+  JPEG, in folders of your own if you like, and your [Immich](#immich) photos.
+  Its tabs are **All**, **Pictures**, **Albums** and **Immich**, and a tab with
+  nothing in it is not there. **All** has the captures too.
+
+Both show large pictures, the newest first, under a heading for each day:
+Today, Yesterday, the weekday, then the date, then the month and the year for
+older ones. **Y** sorts them another way: Captures by **Game Name** groups
+everything by game, and in **Clips**, **Type** separates recordings from the
+clips of the last 30 seconds.
 
 On a picture, **A** opens it on the whole screen and **X** opens **Details**,
-where you make it a favorite, delete it and the rest (below). MENU > Home
-Systems can hide Album.
+where you make it a favorite, delete it and the rest (below).
 
-**L2** zooms out and **R2** zooms in. Zoomed in, three large pictures fill a
-row and every day has its heading. Zoomed out, the pictures are grouped by
-month, then by year. Album remembers the zoom.
+**L2** zooms out and **R2** zooms in. Zoomed out, the pictures are grouped by
+month, then by year. MP4 remembers the zoom.
 
-**START** with a picture open plays a slideshow from there: each picture for
-six seconds, then a fade into the next, until you press a button.
+**START** plays a slideshow from the picture you are on, fading from each into
+the next. In it, **Left** and **Right** go to another picture, **A** pauses, and
+**X** has the music it plays, how long each picture stays and the order. **L1**
+and **R1** change the song, and **B** stops.
 
-**MENU** in Album has **Play Slideshow**, **Sort By** (`Newest First` to start with, or `Oldest
-First`), **Zoom**, and **Shortcuts**: which button zooms, and which
+**MENU** has the section's **Help**, **Play Slideshow**, **Select Several**, which
+favorites or deletes many at once (**A** selects one, **START** all of them, and
+**X** has what to do with them), **Sort By**, **Favorites**, **Recently
+Deleted**, **Zoom**, and **Shortcuts**: which button zooms, and which
 changes the tab or the day. Press A on one, then the button you
 want for it: L1, R1, L2, R2 or START. If another shortcut has that
-button, Album asks to swap them. **Reset Shortcuts** puts them all back.
+button, MP4 asks to swap them. **Reset Shortcuts** puts them all back.
 
 With a picture open, Left and Right step through them, and L1 and R1 go to
 the day before and the day after. **A** hides the name and the strip of
@@ -1544,36 +1550,41 @@ pictures so nothing covers the picture. They stay hidden while you step
 through the others, until you press A again.
 **R2** zooms in, up to four times, and the d-pad then moves the picture;
 **L2** zooms out, and B shows the whole picture again. B goes back.
-A recording has a play mark: there **A** plays it and pauses it, and the bar
-at the foot shows where it is. The name and the strip go away while it plays,
-and any button brings them back, or only **A** if you hid them. Music that was playing in MP4 waits, and goes
-on when you leave the recording. A recording does not zoom.
 
-A **clip** has a play mark too. It is the last 30 seconds of a game, saved
-with X while you hold Rewind (Rewind, below). It is not a video: the game
-itself plays it, so it is sharp and small. **A** plays it, and then:
+A **clip** has a play mark, and **A** plays it. There are two kinds. A
+**recording** is a video of the screen. A clip of **the last 30 seconds** is
+saved with X while you hold Rewind (Rewind, below), and is not a video: the
+game itself plays it, so it is sharp and small. Both have the same buttons:
 
 | Button | What it does |
 |---|---|
 | **A** | pauses, and plays on |
-| **L2** and **R2**, held | rewind and fast forward, with sound |
-| **Left** and **Right** | a tap goes 5 seconds back or ahead, or one picture while it is paused. Held, they run through the whole clip in about 2 seconds, with no sound |
+| **L2** and **R2**, held | rewind and fast forward |
+| **Left** and **Right** | 5 seconds back or ahead, and on while held; one picture while it is paused |
 | **Y** | slow motion |
-| **L1** and **R1** | the clip before and the clip after |
-| **X** | the clip's menu |
-| **B** | back to Album |
+| **L1** | starts the clip over, or in its first 3 seconds goes to the one before |
+| **R1** | the clip after |
+| **X** | Details |
+| **MENU** | Help |
+| **B** | back to Captures |
 
-The menu has **Play from Here**, which lets you play the game from that
-moment. MENU there has **Continue**, **Save** and **Back to Clip**. Save puts
-a state in one of the game's own six slots, so the game's **Load** has it when
-you play it from its shelf; nothing else you do there is kept. The menu also has
-**Loop** (`Off`, `Whole Clip` or `Section`); **Save This Frame**, a screenshot
-of it; **Trim**, which saves a part as a new clip; **Name**; and **Export as
-Video**, which makes an MP4 to share and keeps the clip. Your save, your
+A clip looks like a VHS tape as it plays, with its own words and bar on the
+screen. **VHS Effect** in Details turns that off.
+
+Details has **Speed**; **Loop** (`Off`, `Whole Clip` or `Section`, whose start and
+end you choose); **VHS Effect**; **Save This Frame**, a screenshot of it;
+**Trim**, which saves a part as a new clip; **Name**; **Sleep Timer**; **Lock
+Screen** and **Help**. **Y** on any row opens the help for that row.
+
+A clip of the last 30 seconds has two rows more. **Play from Here** lets you
+play the game from that moment. MENU there has **Continue**, **Save** and
+**Back to Clip**. Save puts a state in one of the game's own six slots, so the
+game's **Load** has it when you play it from its shelf; nothing else you do
+there is kept. **Export as Video** makes an MP4 to share and keeps the clip. Your save, your
 resume point and your play time are never touched. A state from a clip holds
 the game's own save of that moment too, as every state does. A clip needs its game on
 the card, and the emulator it was made with: after an update that changes
-that emulator, Album says so and the clip shows only its picture. Clips do
+that emulator, MP4 says so and the clip shows only its picture. Clips do
 not go to [Immich](#immich); export one as a video for that.
 
 **X** opens **Details**, here and on the page:
@@ -1582,18 +1593,20 @@ not go to [Immich](#immich); export one as a video for that.
 |---|---|
 | **Play Game** | starts the game the screenshot or the recording is of. Not for a system you turned off in Home Systems |
 | **Use as Cover** | makes the screenshot the game's cover (not for a recording). The cover you had is kept as **Before**. **Change Cover** in a game's own details has that game's screenshots, and the way back ([a game's details](#where-covers-names-and-videos-come-from)) |
+| **Only This Game** | shows only that game's captures. **B** shows them all again |
 | **Add to Favorites** | or **Remove from Favorites** |
 | **Delete** | moves it to Recently Deleted |
+| **Help** | how to do each of these |
 
 **Delete does not ask** (only on a card with no room left, where the picture
 would go for good), because nothing is lost: the picture goes to
 **Recently Deleted** and stays there 30 days, each one showing the days it
 has left. There, **X** has **Restore**, which puts it back where it was, and
 **Delete Forever**, which takes it off the card after asking. After 30 days a
-picture goes by itself. The game always stays. Album stays on the home
+picture goes by itself. The game always stays. MP4 stays on the home
 while Recently Deleted holds a picture, even with no other left.
 
-A photo over 25 megapixels is too large for the handheld's memory: Album
+A photo over 25 megapixels is too large for the handheld's memory: MP4
 lists it and says it cannot be shown. A phone's usual 12 or 24 megapixels
 are fine.
 
@@ -1603,14 +1616,14 @@ its **Album**: tap the pictures you want, then **Download**. To put pictures
 in `Pictures`, use [Flash Drive](#plugging-into-a-computer) (the whole
 ZYPEROS drive) or put the card in a card reader. A screenshot of a game you
 renamed or deleted stays. OpenBOR's own screenshots, which it takes with
-SELECT into `Saves/openbor/ScreenShots`, are in Album too, under OpenBOR.
+SELECT into `Saves/openbor/ScreenShots`, are in Captures too, under OpenBOR.
 
 ### Immich
 
 [Immich](https://immich.app) is a free photo server that runs on a computer of
 your own: your phone's photos go to it and stay with you. If you have
 one, ZyperOS can back your screenshots and recordings up to it, and show its
-photos in Album. It is on every handheld, and needs Wi-Fi. It is off until you
+photos in MP4. It is on every handheld, and needs Wi-Fi. It is off until you
 connect it, and nothing is sent before that.
 
 What you need:
@@ -1623,7 +1636,7 @@ What you need:
   from outside.
 
 With none of it, leave this off: your screenshots stay on the card, and
-Album works the same.
+MP4 works the same.
 
 To connect:
 
@@ -1653,14 +1666,14 @@ To connect:
    **Back Up Screenshots** on the same page of the menu.
 
 With the backup on, screenshots and recordings go up by themselves: after each game,
-when you open Album, and when Wi-Fi comes back. They are in your timeline
+when you open Captures or Photos, and when Wi-Fi comes back. They are in your timeline
 and in an album named **ZyperOS**, with the game's name. A small cloud on a
 picture means that it still waits. The `Pictures` folder is never sent, nor is
 your cover art: "Screenshots backed up" is about screenshots and recordings
 only. Nothing is sent while you play, while the screen is recorded, while
 somebody watches your Share Screen, or under 10% of battery with no charger.
 
-**Album** has a third tab, **Immich**, with your photos and albums. The
+**Photos** in MP4 has a tab, **Immich**, with your photos and albums. The
 pictures you have seen stay on the handheld (200 MB at most, and less when
 the card is almost full: 200 MB stay free for your own files), so they show
 with no Wi-Fi too. **X** on a photo has **Save to Handheld**, which puts a
@@ -1687,7 +1700,7 @@ the same place, and signing in again removes it too.
 
 An `http://` server that is not on your private network is asked for nothing on
 any other Wi-Fi, by itself or with Back Up Now: **Status** says how many files wait for home Wi-Fi, and
-Album shows the photos you have seen. They go when you are home again. If home
+MP4 shows the photos you have seen. They go when you are home again. If home
 changes, sign in again there. An `https://` server works from anywhere.
 
 A card with another account's backup is not sent by itself: **Status** says
@@ -1870,7 +1883,7 @@ emulator's own turbo; on gpSP, which has none, they do nothing.
   Neo Geo, MSX2, 3DO and PICO-8.
 - **Save a clip:** press X while you hold Rewind. It saves the last 30
   seconds of play, wherever on the tape you are, and
-  [Album](#album) plays it.
+  [MP4](#captures-and-photos) plays it.
 - **After a Load or a Reset:** rewind to before it, and it is undone.
 
 **Rewind and Speed > Button Guide** lists all of these with your own buttons.
@@ -3339,7 +3352,7 @@ that you know: ZyperOS cannot tell whether a device that calls itself a TV is on
 
 **With a recording.** One of the two runs at a time. While you record, A on
 Share Screen says so; press A again to stop the recording and share. The
-recording is saved, and is in Album. While it is being saved, the browser
+recording is saved, and is in MP4's Captures. While it is being saved, the browser
 shows a card for a moment.
 
 **While you share.** Press B to go back to what you were doing: the share
@@ -3648,15 +3661,29 @@ A tuning is a small text file, and making one for another handheld is described 
 
 ## MP4
 
-Open **MP4** on the systems row. Home shows the selected song, book,
-or video and its saved position when it has one. **Left** and **Right**
-change the item. **A** plays or resumes it. **X** opens the show's episodes,
-the book's files, or **Up Next** for the current song. **Y** shuffles music
-videos when you have them.
+Open **MP4** on the systems row. It holds everything you watch, listen to and
+look at, in six sections: **Music**, **Videos**, **Audiobooks**,
+**Captures**, **Photos** and **Search**. Only the sections with something in
+them are there.
 
-Press **Down** for **Music**, **Videos**, **Audiobooks** and **Search**.
-Only available categories appear. A card with only videos also gives direct
-access to its shows and films. **B** returns to the previous selection.
+The large picture on top is what you used last. **A** plays it, or goes on from
+where you left it, and **X** opens its details. Press **Down** for the
+sections, and **Left** and **Right** to choose one.
+
+The buttons do the same in every section:
+
+| Button | What it does |
+|---|---|
+| **A** | opens or plays; while something plays, pauses it |
+| **B** | back |
+| **X** | Details |
+| **MENU** | Help, and the section's settings |
+| **L1** and **R1** | change the tab; while something plays, the one before and the one after |
+| **Up** and **Down** | on the covers, the section's **Library** |
+
+**Help** is in every section: the first row of its MENU, and the last row of
+every Details. It has steps for what the section does and what every button
+does. **Y** on a row of a menu or of Details opens the help for that row.
 
 **SELECT**, then **A** on the Quick Settings song tile, opens MP4 home.
 If a file is playing or paused, the shortcut opens **Now Playing** first.
@@ -3671,13 +3698,12 @@ browse. **L1** and **R1** switch between **Albums**, **Artists** and
 
 - **A** opens an album or artist. An artist with one album and no other
   songs opens that album directly.
-- **X** plays the selected album or artist. **Y** shuffles all your songs.
-- On **Music Videos**, **A** plays a clip. **X** opens **Up Next**.
+- **X** opens Details: play or shuffle the album or artist, or add it to
+  **Up Next**. **Y** shuffles all your songs.
+- On **Music Videos**, **A** plays a clip. **X** has **Up Next** in its Details.
   **Y** shuffles only clips.
-- Press **Up** or **Down** on Albums or Artists to open the music library.
-  Select **Albums** or **Artists** to switch tabs. **B** returns to the covers.
-- On a music video, **Up** or **Down** opens the video library.
-  Press **Y** in the clip queue to shuffle the clips.
+- Press **Up** or **Down** to open the music **Library**. **B** returns to the
+  covers.
 
 Add an optional `fanart.jpg` beside an album's `cover.jpg` for the large
 background. Put `artist.jpg` in the artist's folder for a portrait.
@@ -3696,11 +3722,12 @@ The browser uses your current **Player Look** and **Tape Style**.
   **Move Down**.
   With songs in the card's **Menu Music** folder, a **Menu Music** row plays
   them here too, so they need not be on the card twice.
-- **Artists** opens the artist portraits. Select an artist to see their albums
-  and **All Songs**. A single album opens directly when it contains all their songs.
-- **Albums** returns to the covers. Each tab remembers the last selection.
-- **Search** finds music and videos. Use **L1** and **R1** to switch between the results.
 - **Songs** is every song on the card by title.
+- **Search** finds songs.
+- **Now Playing** is the first row while a song is on.
+- **An artist's page**, from the **Artists** tab, has their albums and **All
+  Songs**. A single album opens directly when it contains all their songs. Each
+  tab remembers the last selection.
 - **A cover** is the picture in the album's songs, or a `cover.jpg`,
   `folder.jpg` or `.png` in its folder. A picture up to 4096 pixels on a side
   is shown: a JPEG or a PNG, and also a GIF, a BMP or a WebP saved under one
@@ -3733,12 +3760,12 @@ shows by its file's name. A song with no tags keeps its file's and its
 folders' names, as before.
 
 MENU, anywhere in MP4, opens MP4's menu, with the rows that fit where you
-are. **Player Look** and **Tape Style** come first wherever there are songs,
+are, the section's **Help** first. **Player Look** and **Tape Style** come next wherever there are songs,
 then **Sleep Timer**, **Equalizer** and **Lock Screen**, then **Album Art**
 and **Get Lyrics** (below) and **Rescan Folder** for music copied on while
 the handheld was running, and **Quit** last. Video pages also have **Repeat**.
 
-**Shuffle All**, the Library's last row, plays every song on the card in a
+**Shuffle All**, in the Library, plays every song on the card in a
 random order.
 
 **Player Look** changes how Now Playing shows a song: **Cover**, the album's
@@ -3792,12 +3819,12 @@ name shown.
 **Audiobooks** go in `Audiobooks/`, in the same two shapes: an author's folder
 with a folder per book, or a book's folder on its own. A book is one M4B or a
 folder of files, which play in name order. A on a book goes straight to Now
-Playing and carries on where you left it: its place is kept every thirty
+Playing and carries on where you left it, a little before it after a break: 5 seconds after a minute or more, 30 seconds after an hour or more. **Rewind After a Break** in the book's Details turns that off. Its place is kept every thirty
 seconds while it plays, whenever it pauses or moves to the next file, and when
 the Brick turns off. B from there is the book's files, and A on one starts it
 from its beginning. A book played to its end says Finished under its cover,
 and A on it starts it over. Books always play in order, so on their Now
-Playing, **Y** changes the speed. In **Audiobooks**, use **L1** and **R1** to jump by author. Press **X** to see the files without starting playback. A book's cover is the one its files carry, or the picture in its
+Playing, **Y** changes the speed. In **Audiobooks**, use **L1** and **R1** to jump by author. Press **X** for Details, which has **Files**. A book's cover is the one its files carry, or the picture in its
 folder: one named cover or folder, or the only one there.
 
 **After a power-off.** If the handheld turns off while something plays -
@@ -3817,11 +3844,11 @@ stays where it is, and MP4 waits to be opened.
 **Videos** opens directly on the posters. If you have shows and films,
 it opens **All**. Use **L1** and **R1** to switch between **All**, **Shows**
 and **Films**. A card with only music videos opens the clip browser.
-Press **Up** or **Down** for **Continue Watching**, **Shuffle Clips**, **Folders**,
-**Recently Added** and **Search**. Choose a category to switch tabs in place.
-Use **Left** and **Right** to browse the posters. **A** opens the
-seasons or film details. **X** plays or resumes the selection directly.
-In film details, press **A** to play or **X** for more actions.
+Press **Up** or **Down** for the **Library**: **Continue Watching**, **Recently
+Added**, **Folders** and **Search**.
+Use **Left** and **Right** to browse the posters. **A** opens a show's
+episodes, or a film's page, where **A** plays it. **X** opens Details: play or go on, start over, mark
+it as watched, and Help. **Y** marks a film as watched.
 **B** returns to the poster you selected.
 
 For a show, put an optional `description.txt` and `fanart.jpg` in the
@@ -3834,17 +3861,16 @@ lines. It reads these files locally. It does not download plot summaries.
 
 **Music videos** go in `Videos/Music Videos/` or `Videos/Music Clips/`.
 You can use artist folders or names such as `01 Mira Vale - Violet Exit.mp4`.
-These numbers do not make a show. **Shuffle Clips** plays the clips in
-random order. Clips start at the beginning and stay out of **Continue Watching**.
+These numbers do not make a show. They are in **Music**, under **Music
+Videos**, where **Y** plays them in random order. Clips start at the beginning and stay out of **Continue Watching**.
 
 In **Videos**, press **Down** and select **Folders** to browse the card. Select a folder and press
 **X** for **Folder Type**. Choose **Music Videos**, **Shows** or **Films**.
 Choose **Automatic** to remove your choice. The files stay in place.
 
-**Continue Watching** shows the latest film or episode. **A** plays it.
-**X** opens the list of all shows and films in progress, newest first.
-**Recently Added** lists new files. **Search** finds shows, episodes,
-films and clips. A row says how long a video is, how much is left of one you started, or has a tick when you have watched it. A video is watched when it has played into its last minute. **Y** marks it watched, or not watched, by hand, and **X** has **Play from Start** and **Mark Season as Watched**. `Too big` means that your handheld could not keep up with a video like it.
+**Continue Watching** lists every show and film in progress, newest first.
+**Recently Added** lists new files. **Search** finds shows, episodes
+and films. A row says how long a video is, how much is left of one you started, or has a tick when you have watched it. A video is watched when it has played into its last minute. **Y** marks it watched, or not watched, by hand, and **X** has **Play from Start** and **Mark Season as Watched**. `Too big` means that your handheld could not keep up with a video like it.
 
 **A show's page** shows its poster and episodes. **L1** and **R1** switch
 seasons. On narrow screens the current season can appear on its own. **A** plays that episode, and the next ones follow it, from one season into the next. In an episode's last 20 seconds a card names the next one: **A** plays it at once, **B** hides the card and the video stops at its end, and if you press nothing the next one starts. A video you started goes on where you left it, and says so (`From 18:20`); **L1** plays it from the start. So does one that comes by itself after another. A video that cannot be played stops there and says which, instead of going on to the next. **Down** on a playing episode lists its season's episodes, and **A** plays one. **Y** changes between **Fit** (the whole picture) and **Fill** (no black bars, the sides cut). **X** has **Subtitles**, **Audio** (the video's other sound tracks), **Speed** (0.75x to 2x, kept for the show or the film), **Picture** (the same Fit and Fill), the **Sleep Timer** (15, 30 or 60 minutes, or the end of the episode) and **Lock Screen**. **MENU** has **Repeat** and the **Equalizer**. A faster speed is more work: on a large video some pictures may be skipped, and the sound goes on.
@@ -3888,14 +3914,14 @@ sound.
 |---|---|
 | **A** | pause, or play |
 | **L1/R1** | previous / next track, or chapter in a book that has them; the next episode of a show, or the next film of the list you opened it from. More than three seconds in, L1 starts the track or chapter over |
-| **L2/R2** | for a song on the Cassette look, the tape's style: R2 the next, L2 the one before, its name shown for a moment. On the other looks, a book and a video they do nothing, and say so with a sound |
+| **L2/R2** | for a song on the Cassette look, the tape's style: R2 the next, L2 the one before, its name shown for a moment. On the other looks and a book they do nothing, and say so with a sound. For a video, held, rewind and fast forward: 4x, and faster the longer you hold, up to 32x |
 | **Left/Right** | back or ahead ten seconds; held, a minute a step after a second and five minutes after three |
 | **Y** | the play mode, for a song: In Order, Repeat All, Repeat One, Shuffle; Fit or Fill, for a video; the speed for a book, 1x to 2x and 0.75x, kept for each book |
 | **Up** | Lyrics, for a song: its words, the line that is sung in the middle when they have times. Down or B goes back. Subtitles, for a video |
 | **Down** | Up Next, for a song: the songs that will play. A plays one now, X opens its Details, where **Remove from Up Next** takes it out, and Up on the first row, or B, goes back |
-| **X** | Details. For a song: Add to Playlist, Favorite, Go to Artist, Go to Album, Mode and Sleep Timer. For a video: Subtitles, Audio, Speed, Picture, the Sleep Timer and Lock Screen; A, Left and Right turn the ones with a value. For a book: Lock Screen |
+| **X** | Details. For a song: Add to Playlist, Favorite, Go to Artist, Go to Album, Mode and Sleep Timer. For a video: Subtitles, Audio, Speed, Loop, Picture, VHS Effect, the Sleep Timer and Lock Screen; A, Left and Right turn the ones with a value. For a book: Files, Rewind After a Break, the Sleep Timer and Lock Screen. Help is the last row of each |
 | **B** | the page it was opened from |
-| **MENU** | MP4's menu |
+| **MENU** | MP4's menu, whose first row is Help |
 | **SELECT + START** | lock the screen |
 | **SELECT** | Quick Settings |
 
@@ -3933,14 +3959,15 @@ found nothing for is not asked about again for a month. It asks about 80
 songs a minute at the most, to stay under what LRCLIB allows, so a large
 library takes a while.
 
-**Search**, in the Library, finds a song by its title, its artist or its
-album: type a few letters and press START. The songs it finds are a list
-like any other, so A plays and X is Details, with Favorite inside. It finds your
-videos too, on a tab of their own: **L1** and **R1** turn between them.
+**Search**, on MP4's home, finds everything at once: songs by title, artist or
+album, videos, captures by their game or name, and photos by their name. Type a
+few letters and press START. **All** has the first of each kind, and **L1** and
+**R1** turn to one kind at a time. A game in the results opens its screenshots
+and clips. **Search** in the Library of Music or Videos looks there alone.
 
 **Sleep Timer** pauses the music by itself: after 15, 30 or 60 minutes, or
 at the end of the song that plays. It is in MENU in MP4, and in Details (X) on
-Now Playing, where A turns it. Its row shows the minutes left. The music is
+Now Playing, where A turns it, for music, books, videos and clips. Its row shows the minutes left, and the sound fades out over the last minute. What plays is
 paused, not stopped, so it is where you left it the next day, and Auto Off
 turns the handheld off after it as usual.
 
@@ -3996,8 +4023,8 @@ Old saved layout and card-style values do not change this behavior.
 MENU > Home Screen selects Spotlight, Gallery or Grid; START on the home steps
 from one to the next, and its hint at the foot names the next. MENU > System Order puts the
 systems A to Z by name (3DO, 32X, Arcade, Atari 2600 ...) or by their release
-dates, as before. Favorites stays first, then Recents, and Ports, MP4 and
-Album stay last.
+dates, as before. Favorites stays first, then Recents, and Ports, and
+MP4 stay last.
 MENU > Home Systems shows or hides each of them. Spotlight puts the system name
 beside its animated console sprite, with nearby systems below. Gallery puts the
 focused sprite between its neighbors and shows the full system name below.
@@ -4066,7 +4093,7 @@ only when you look closer. The row's value says what is missing: `No cover` or
 `No video`.
 
 Two covers that may both be your own have one place as **Before**. The other
-goes to **Album**, under **Pictures**, and a pop-up says so: open it there,
+goes to **Photos** in MP4, under **Pictures**, and a pop-up says so: open it there,
 press X, and **Use as Cover** gives it back to its game. On the card it is
 `Pictures/Covers/<console>/<name>.png`. On a full card it waits beside the
 game's cover as `Roms/<console>/.media/<name>.png.kept` until there is room.
@@ -4095,7 +4122,7 @@ Doom game's file (`freedoom1.wad`) shows as its game (Freedoom: Phase 1).
 **File Name** names each game by its file's whole name, every bracket in it,
 without the extension: "Final Fantasy VII (USA) (Disc 1)". A game in a
 folder of its own goes by the folder's name. It is for the whole handheld:
-the shelves in every view, Favorites, Recents, Collections, Album,
+the shelves in every view, Favorites, Recents, Collections, Captures,
 Search, Play Time, a game's details and the in-game menu. Every shelf takes
 it at once, with no rescan, and an order by name sorts again. A name you gave
 an arcade set or a port with Rename (below) shows under both.

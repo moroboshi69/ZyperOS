@@ -132,10 +132,8 @@ def main():
     def play(album):
         """Open the selected album in Music and play its first song."""
         n = len(daemon.plays())
-        ok = check(walk.to_mp4_category(dsock, 'Music') and at()[2] == 'Playlists', f'Music utility list ({at()})')
-        for row in ('Artists', 'Albums'):
-            ok = ok and to('down', lambda: at()[2] == row, row)
-        ok = ok and to('a', lambda: at()[0] == 'MP4 / Music / Albums', "MP4 album browser")
+        ok = check(walk.to_mp4_category(dsock, 'Music') and at()[2] == 'Playlists', f'Music\'s Library ({at()})')
+        ok = ok and to('b', lambda: at()[0] == 'MP4 / Music / Albums', "MP4 album browser")
         for _ in range(8):
             if not ok or album is None or at()[2] == album:
                 break

@@ -9,21 +9,21 @@ tools/immich-fake.py for the player's server, on 127.0.0.1. Desk mode has no
 network of its own: a file says there is one (ZYPEROS_DESK_IMMICH_NET), and
 the search looks on this computer's loopback, at the stand-in's port. Then:
 
-  - before anything is connected Album has two tabs, and the server is asked
-    nothing;
+  - before anything is connected Photos has three tabs, and the server is
+    asked nothing;
   - MENU > Connections > Immich, Connect: the server is found by its greeting
     alone; the email and a wrong password: what went wrong, and nothing is
     changed; the right one: What to Show Here;
   - Not Now at Back Up Screenshots: connected, and nothing is sent;
   - Some Albums, one ticked, and Back Up: connected, and every screenshot goes
     up;
-  - Album: the third tab has that album and no other, no All Photos and no
+  - Photos: the fourth tab has that album and no other, no All Photos and no
     Favorites; it opens, its pictures come; X and Y do nothing there; Save to
     Handheld puts a copy into Pictures/;
   - SELECT opens nothing while an account is being connected; on what a
     connected one shows it opens Quick Settings, and the albums ticked and not
     kept yet are there after it;
-  - Album's menu, Immich, Photos Here, All Photos: the tab has them all;
+  - Photos' menu, Immich, Photos Here, All Photos: the tab has them all;
   - a screenshot deleted on the card stays on the server;
   - with no network the pictures that were seen show, and the server is asked
     nothing;
@@ -109,7 +109,7 @@ def type_words(w, dw, words):
     return True
 
 
-def under_viewer(binary, desk, rs, dw, fake, tmp):
+def under_viewer(binary, desk, rs, dw, aw, fake, tmp):
     """The server's list changed while a photo of it is on the whole screen:
     a next page shorter than the last, then a list shorter than the place of
     the photo, then an empty one, in the viewer, under its menu and in the
@@ -126,7 +126,7 @@ def under_viewer(binary, desk, rs, dw, fake, tmp):
     rs.demo_card(card, None, {'artwork': {}})
     desk.card_sounds(card)
     env = desk.card_env(card, None)
-    for s in ('tour.done=1', 'startup_system=Album'):
+    for s in ('tour.done=1', 'startup_system=MP4'):
         subprocess.run([str(binary), '--set', s], env=env, check=True, stdout=subprocess.DEVNULL)
     # Connected already, on the network the desk is on: the account as the
     # launcher keeps it
@@ -148,22 +148,22 @@ def under_viewer(binary, desk, rs, dw, fake, tmp):
     seen = lambda: w.text().count('album: in sight read')
 
     def to_last(k, first):
-        return all(w.step('right', 'Album Lisbon 2026', photo(i)) for i in range(first + 1, k + 1))
+        return all(w.step('right', 'Photos Lisbon 2026', photo(i)) for i in range(first + 1, k + 1))
     try:
         W.hold = True
         W.fail = [{'on': 'POST /search/metadata', 'how': 'hold', 'after': 1, 'times': 1}]
-        check(w.up('systems') and w.step('a', 'Album Library') and w.step('l1', 'Album Immich', 'Lisbon 2026') and w.step('a', 'Album Lisbon 2026', photo(0)), 'viewer: the album, its first page of eight')
+        check(w.up('systems') and aw.photos(w) and w.step('l1', 'Photos Immich', 'Lisbon 2026') and w.step('a', 'Photos Lisbon 2026', photo(0)), 'viewer: the album, its first page of eight')
         check(to_last(7, 0) and w.step('a', 'Album Viewer', photo(7)), 'its last photo in the viewer, the next page on its way')
         al['assets'] = whole[:11]
         W.hold = False
         check(waits(lambda: (w.press('right'), w.at('Album Viewer', photo(8)))[1]), 'the next page is shorter, and goes on from there')
         check(waits(lambda: (w.press('right'), w.at('Album Viewer', photo(10)))[1]), 'to its last')
-        check(w.step('b', 'Album Lisbon 2026', photo(10)) and waits(lambda: seen() > 0), 'B: the album, its pictures seen')
-        check(w.step('b', 'Album Immich') and w.step('b', 'systems'), 'the home')
+        check(w.step('b', 'Photos Lisbon 2026', photo(10)) and waits(lambda: seen() > 0), 'B: the album, its pictures seen')
+        check(w.step('b', 'Photos Immich') and aw.home(w), 'the home')
         for left, how in ((3, 'viewer'), (0, 'viewer'), (3, 'menu'), (0, 'menu'), (3, 'slideshow'), (0, 'slideshow')):
             net.unlink()
             al['assets'] = whole[:11]
-            ok = w.step('a', 'Album Library') and w.step('l1', 'Album Immich', 'Lisbon 2026') and w.step('a', 'Album Lisbon 2026', photo(0)) and to_last(9, 0) \
+            ok = aw.photos(w) and w.step('l1', 'Photos Immich', 'Lisbon 2026') and w.step('a', 'Photos Lisbon 2026', photo(0)) and to_last(9, 0) \
                 and w.step('a', 'Album Viewer', photo(9))
             if how == 'menu':
                 ok = ok and w.step('menu', 'Album Sheet')
@@ -175,18 +175,18 @@ def under_viewer(binary, desk, rs, dw, fake, tmp):
             net.write_text('')
             if how == 'slideshow':
                 # It looks at the list it was given; after it, the page's news
-                check(waits(lambda: w.at('Album Slideshow')) and w.step('b', 'Album'), 'slideshow: it goes on, and ends with B')
+                check(waits(lambda: w.at('Album Slideshow')) and w.step('b', 'Photos'), 'slideshow: it goes on, and ends with B')
             waits(lambda: any(a['on'] == 'POST /search/metadata' for a in W.asked[n:]))
             if left:
                 check(waits(lambda: w.state().get('focus') in [photo(i) for i in range(left)]) and w.at('Album Viewer'), f'{how}: the list is {left} now, and the viewer is on one of them')
-                check(w.step('left', 'Album Viewer') and w.step('b', 'Album Lisbon 2026'), f'{how}: Left, B: the album')
+                check(w.step('left', 'Album Viewer') and w.step('b', 'Photos Lisbon 2026'), f'{how}: Left, B: the album')
             else:
-                check(waits(lambda: w.at('Album Lisbon 2026', '')), f'{how}: the list is empty now, and so is the page')
-            check(w.step('b', 'Album Immich') and w.step('b', 'systems'), f'{how}: the home')
+                check(waits(lambda: w.at('Photos Lisbon 2026', '')), f'{how}: the list is empty now, and so is the page')
+            check(w.step('b', 'Photos Immich') and aw.home(w), f'{how}: the home')
             # What was seen is kept again for the next round
             al['assets'] = whole[:11]
-            check(w.step('a', 'Album Library') and w.step('l1', 'Album Immich', 'Lisbon 2026') and w.step('a', 'Album Lisbon 2026', photo(0)) and to_last(10, 0)
-                  and w.step('b', 'Album Immich') and w.step('b', 'systems'), f'{how}: all eleven again')
+            check(aw.photos(w) and w.step('l1', 'Photos Immich', 'Lisbon 2026') and w.step('a', 'Photos Lisbon 2026', photo(0)) and to_last(10, 0)
+                  and w.step('b', 'Photos Immich') and aw.home(w), f'{how}: all eleven again')
         check(proc.poll() is None, 'the launcher is up to the end')
     finally:
         if proc.poll() is None:
@@ -215,7 +215,7 @@ def server_video(binary, desk, rs, dw, aw, fake, tmp):
     rs.demo_card(card, None, {'artwork': {}})
     desk.card_sounds(card)
     env = desk.card_env(card, None)
-    for s in ('tour.done=1', 'startup_system=Album'):
+    for s in ('tour.done=1', 'startup_system=MP4'):
         subprocess.run([str(binary), '--set', s], env=env, check=True, stdout=subprocess.DEVNULL)
     with contextlib.closing(sqlite3.connect(card / 'userdata/zyperos.db')) as db, db:
         for k, v in (('url', f'http://127.0.0.1:{fake.PORT}'), ('key', 'made-for-the-check'), ('keyid', key['id']), ('user', sam), ('name', 'Sam'),
@@ -251,8 +251,8 @@ def server_video(binary, desk, rs, dw, aw, fake, tmp):
         f.write(struct.pack('<4IQ', 2, os.getpid(), 0, 0, at))
         f.flush()
     try:
-        check(w.up('systems') and w.step('a', 'Album Library') and w.step('l1', 'Album Immich', 'Lisbon 2026') and w.step('a', 'Album Lisbon 2026', photo(0))
-              and all(w.step('right', 'Album Lisbon 2026', photo(k)) for k in (1, 2, 3)) and w.step('a', 'Album Viewer', photo(3)), "the server's video in the viewer")
+        check(w.up('systems') and aw.photos(w) and w.step('l1', 'Photos Immich', 'Lisbon 2026') and w.step('a', 'Photos Lisbon 2026', photo(0))
+              and all(w.step('right', 'Photos Lisbon 2026', photo(k)) for k in (1, 2, 3)) and w.step('a', 'Album Viewer', photo(3)), "the server's video in the viewer")
         # The strip shows more of the server's than are kept at once (album_imm_item)
         def foot(word):
             # Again, for the page still drawn under it as it opens, with a foot of its own;
@@ -381,7 +381,7 @@ def server_video(binary, desk, rs, dw, aw, fake, tmp):
         d.say('ERROR\twhy=cannot open the file')
         d.state('stopped')
         check(waits(lambda: w.text().count('cannot be played') == 2) and w.at('Album Viewer', photo(3)), 'says so, over its picture')
-        check(w.step('b', 'Album Lisbon 2026', photo(3)) and waits(lambda: not far.exists()), 'B: the album')
+        check(w.step('b', 'Photos Lisbon 2026', photo(3)) and waits(lambda: not far.exists()), 'B: the album')
         bad = [(a['on'], a['bad']) for a in W.asked if a.get('bad')]
         check(not bad, f'and nothing was asked that the server\'s schema does not have: {bad[:5]}')
         check('made-for-the-check' not in w.text(), 'nor is the key in the log')
@@ -426,7 +426,7 @@ def few_pictures(binary, desk, rs, dw, aw, fake, tmp, cut):
         zyrec.write_text(f'#!/bin/sh\ntouch "{begun}"\nwhile [ ! -e "{go}" ]; do sleep 0.1; done\ncat "{tmp / "few.mp4"}" > "$2"\n')
         zyrec.chmod(0o755)
     env = desk.card_env(card, None)
-    for s in ('tour.done=1', 'startup_system=Album'):
+    for s in ('tour.done=1', 'startup_system=MP4'):
         subprocess.run([str(binary), '--set', s], env=env, check=True, stdout=subprocess.DEVNULL)
     with contextlib.closing(sqlite3.connect(card / 'userdata/zyperos.db')) as db, db:
         for k, v in (('url', f'http://127.0.0.1:{fake.PORT}'), ('key', 'made-for-the-few'), ('keyid', key['id']), ('user', sam), ('name', 'Sam'),
@@ -442,24 +442,24 @@ def few_pictures(binary, desk, rs, dw, aw, fake, tmp, cut):
     w = dw.Walk(sock, proc, log)
     waits = lambda ok: dw.until(lambda: proc.poll() is not None or ok()) and proc.poll() is None
     try:
-        check(w.up('systems') and w.step('a', 'Album Library') and w.step('l1', 'Album Immich', 'Lisbon 2026'), f'{how}: Album is on the home, and has the server\'s album')
+        check(w.up('systems') and aw.photos(w) and w.step('l1', 'Photos Immich', 'Lisbon 2026'), f'{how}: MP4 is on the home, and its Photos has the server\'s album')
         if cut:
             check(dw.until(lambda: proc.poll() is not None or begun.exists(), 40) and begun.exists(), f'{how}: which is being made whole')
-        check(w.step('a', 'Album Lisbon 2026', photo(0)) and w.step('a', 'Album Viewer', photo(0)), f'{how}: its first photo in the viewer')
+        check(w.step('a', 'Photos Lisbon 2026', photo(0)) and w.step('a', 'Album Viewer', photo(0)), f'{how}: its first photo in the viewer')
         check(all(w.step('right', 'Album Viewer', photo(k)) for k in (1, 2, 3, 4)), f'{how}: and four on from it')
         if cut:
             go.write_text('')
             check(dw.until(lambda: proc.poll() is not None or whole.exists(), 40) and whole.exists(), f'{how}: it gets its name under the photo')
             time.sleep(0.5)
             check(proc.poll() is None and w.at('Album Viewer', photo(4)), f'{how}: the photo stays: {w.state()}')
-        check(w.step('b', 'Album Lisbon 2026', photo(4)), f'{how}: B: the album, on the photo')
+        check(w.step('b', 'Photos Lisbon 2026', photo(4)), f'{how}: B: the album, on the photo')
         time.sleep(0.5)
-        check(w.at('Album Lisbon 2026', photo(4)) and w.step('b', 'Album Immich'), f'{how}: and there it stays')
+        check(w.at('Photos Lisbon 2026', photo(4)) and w.step('b', 'Photos Immich'), f'{how}: and there it stays')
         if cut:
-            check(w.step('r1', 'Album Library', str(whole.relative_to(card))), f'{how}: Library has it by its name')
+            check(w.step('r1', 'Photos All', str(whole.relative_to(card))), f'{how}: All has it by its name')
         else:
-            check(w.step('r1', 'Album Library', ''), f'{how}: Library has nothing')
-        check(w.step('b', 'systems') and proc.poll() is None, f'{how}: the home, the launcher up to the end')
+            check(w.step('r1', 'Photos All', ''), f'{how}: All has nothing')
+        check(aw.home(w) and proc.poll() is None, f'{how}: the home, the launcher up to the end')
     finally:
         go.write_text('')
         if proc.poll() is None:
@@ -486,7 +486,7 @@ def new_card(binary, desk, rs, dw, aw, fake, tmp):
         (card / 'Screenshots' / f).parent.mkdir(parents=True, exist_ok=True)
         (card / 'Screenshots' / f).write_bytes(aw.png(256, 224 - k))
     env = desk.card_env(card, None)
-    for s in ('tour.done=1', 'startup_system=Album'):
+    for s in ('tour.done=1', 'startup_system=MP4'):
         subprocess.run([str(binary), '--set', s], env=env, check=True, stdout=subprocess.DEVNULL)
     with contextlib.closing(sqlite3.connect(card / 'userdata/zyperos.db')) as db, db:
         for k, v in (('url', f'http://127.0.0.1:{fake.PORT}'), ('key', 'made-for-the-card'), ('keyid', key['id']), ('user', sam), ('name', 'Sam'),
@@ -504,8 +504,8 @@ def new_card(binary, desk, rs, dw, aw, fake, tmp):
     ask = 'New card, not backed up'
     waits = lambda ok: dw.until(lambda: proc.poll() is not None or ok()) and proc.poll() is None
     try:
-        check(w.up('systems') and w.step('a', 'Album Library') and w.step('menu', 'Album') and w.to('down', 'Immich', 'Album') and w.step('a', 'Immich', 'Account'),
-              'a new card: Album, its menu, Immich')
+        check(w.up('systems') and aw.photos(w) and w.step('menu', 'Photos') and w.to('down', 'Immich', 'Photos') and w.step('a', 'Immich', 'Account'),
+              'a new card: Photos, its menu, Immich')
         check(w.to('down', 'Status', 'Immich') and not sent() and not W.asked, f'nothing of it went, and the server was asked nothing: {W.asked[:3]}')
         w.press('a')
         check(waits(lambda: w.at(ask)) and w.state().get('cursor') == 0, f'A on Status asks, on Cancel: {w.state()}')
@@ -597,7 +597,7 @@ def main():
     if not binary.is_file():
         print(f'check-immich-walk: {binary} missing (make native)')
         return 1
-    # The stand-in server draws its pictures with it: none, and Album says that there is no answer
+    # The stand-in server draws its pictures with it: none, and Photos says that there is no answer
     try:
         import PIL.Image                                    # noqa: F401
     except ImportError:
@@ -612,7 +612,7 @@ def main():
     fake.PORT = port
     tmp = Path(scratch.folder('zyperos-immich-walk-'))
     if args.viewer:
-        log = under_viewer(binary, desk, rs, dw, fake, tmp)
+        log = under_viewer(binary, desk, rs, dw, aw, fake, tmp)
         print(f'check-immich-walk: {len(fails)} failed (log {log})')
         return bool(fails)
     if args.video:
@@ -641,7 +641,7 @@ def main():
         (card / 'Screenshots' / f).parent.mkdir(parents=True, exist_ok=True)
         (card / 'Screenshots' / f).write_bytes(aw.png(256, 224 - k))
     env = desk.card_env(card, None)
-    for s in ('tour.done=1', 'startup_system=Album'):
+    for s in ('tour.done=1', 'startup_system=MP4'):
         subprocess.run([str(binary), '--set', s], env=env, check=True, stdout=subprocess.DEVNULL)
     sock = Path(tempfile.gettempdir()) / f'zyimmich-{os.getpid()}.sock'
     sock.unlink(missing_ok=True)
@@ -658,10 +658,10 @@ def main():
     ended = lambda: proc.poll() is not None
     waits = lambda ok: dw.until(lambda: ended() or ok()) and not ended()
     try:
-        check(w.up('systems'), 'the home is up, on Album')
-        check(w.step('a', 'Album Library', shot[0]) and w.step('r1', 'Album Albums') and w.step('r1', 'Album Library'),
-              'before a connection Album has two tabs')
-        check(w.step('b', 'systems') and not asked(), 'and the server was asked nothing')
+        check(w.up('systems'), 'the home is up, on MP4')
+        check(aw.photos(w, shot[0]) and w.step('r1', 'Photos Pictures') and w.step('r1', 'Photos Albums') and w.step('r1', 'Photos All'),
+              'before a connection Photos has three tabs')
+        check(aw.home(w) and not asked(), 'and the server was asked nothing')
 
         check(w.step('menu', 'Games'), 'MENU')
         for _ in range(6):
@@ -732,19 +732,19 @@ def main():
         check(w.step('a', 'Immich', 'Account'), 'A: its settings')
         check(w.step('b', 'Connections', 'Immich') and w.step('b', 'systems'), 'B, B: the home')
 
-        check(w.step('a', 'Album Library', shot[0]) and w.step('r1', 'Album Albums') and w.step('r1', 'Album Immich', 'Lisbon 2026'), 'Album has the third tab, on the album chosen')
+        check(aw.photos(w, shot[0]) and w.step('r1', 'Photos Pictures') and w.step('r1', 'Photos Albums') and w.step('r1', 'Photos Immich', 'Lisbon 2026'), 'Photos has the fourth tab, on the album chosen')
         w.press('right')
         w.state()
         w.state()
-        check(w.at('Album Immich', 'Lisbon 2026') and w.state().get('cursor') == 0, 'there is no other: no All Photos, no Favorites')
+        check(w.at('Photos Immich', 'Lisbon 2026') and w.state().get('cursor') == 0, 'there is no other: no All Photos, no Favorites')
         read = w.text().count('album: in sight read')
         first = f'immich/{lisbon["assets"][0]}'
-        check(w.step('a', 'Album Lisbon 2026', first), 'A opens it, on its newest photo')
+        check(w.step('a', 'Photos Lisbon 2026', first), 'A opens it, on its newest photo')
         check(waits(lambda: w.text().count('album: in sight read') > read), 'its pictures come')
         n = len(fake.W.assets)
         w.press('y')
-        check(w.step('x', 'Album Sheet', 'Save to Handheld') and w.step('b', 'Album Lisbon 2026', first), 'X opens its More, with no Delete first, and B is the album again')
-        check(w.step('right', 'Album Lisbon 2026', f'immich/{lisbon["assets"][1]}') and len(fake.W.assets) == n and not (card / '.album/deleted.txt').exists(), 'and nothing there has changed')
+        check(w.step('x', 'Album Sheet', 'Save to Handheld') and w.step('b', 'Photos Lisbon 2026', first), 'X opens its More, with no Delete first, and B is the album again')
+        check(w.step('right', 'Photos Lisbon 2026', f'immich/{lisbon["assets"][1]}') and len(fake.W.assets) == n and not (card / '.album/deleted.txt').exists(), 'and nothing there has changed')
         check(w.step('a', 'Album Viewer', f'immich/{lisbon["assets"][1]}') and w.step('x', 'Album Sheet', 'Save to Handheld'), 'the viewer, and its More')
         w.press('a')
         saved = lambda: sorted(p.name for p in (card / 'Pictures').glob('Immich *.jpg'))
@@ -752,9 +752,9 @@ def main():
         check(waits(lambda: w.at('Album Viewer')) and w.step('menu', 'Album Sheet'), 'again')
         w.press('a')
         check(waits(lambda: len(saved()) == 2) and saved()[0].endswith('(2).jpg'), f'over nothing: {saved()}')
-        check(w.step('b', 'Album Lisbon 2026') and w.step('b', 'Album Immich', 'Lisbon 2026'), 'B, B: the tab')
+        check(w.step('b', 'Photos Lisbon 2026') and w.step('b', 'Photos Immich', 'Lisbon 2026'), 'B, B: the tab')
 
-        check(w.step('menu', 'Album') and w.to('down', 'Immich', 'Album') and w.step('a', 'Immich', 'Account'), 'Album\'s menu has Immich')
+        check(w.step('menu', 'Photos') and w.to('down', 'Immich', 'Photos') and w.step('a', 'Immich', 'Account'), 'Photos\' menu has Immich')
         check(w.to('down', 'Photos Here', 'Immich') and w.step('a', 'Immich Show', 'some'), 'Photos Here: What to Show Here, on what is on')
         kept = list(fake.W.keys)
         check(w.step('a', 'Immich Pick') and w.step('b', 'Immich Show', 'some'), 'its albums, and B')
@@ -762,41 +762,41 @@ def main():
         check(w.step('select', dw.SHEET) and w.step('b', 'Immich Show', 'some'), 'SELECT opens Quick Settings over it, and B closes it')
         check(w.step('a', 'Immich Pick') and w.to('down', 'Lisbon 2026', 'Immich Pick') and w.press('a') and w.to('down', 'Family', 'Immich Pick') and w.press('a')
               and w.step('select', dw.SHEET) and w.step('b', 'Immich Pick', 'Family'), 'another album ticked for the one that was, SELECT, and B: the albums, on the same one')
-        check(w.step('start', 'Immich', 'Photos Here') and w.step('b', 'Album') and w.step('b', 'Album Immich', 'Family'), 'the ticks are as they were: the tab has that album')
-        check(w.step('menu', 'Album') and w.to('down', 'Immich', 'Album') and w.step('a', 'Immich', 'Account') and w.to('down', 'Photos Here', 'Immich')
+        check(w.step('start', 'Immich', 'Photos Here') and w.step('b', 'Photos') and w.step('b', 'Photos Immich', 'Family'), 'the ticks are as they were: the tab has that album')
+        check(w.step('menu', 'Photos') and w.to('down', 'Immich', 'Photos') and w.step('a', 'Immich', 'Account') and w.to('down', 'Photos Here', 'Immich')
               and w.step('a', 'Immich Show', 'some'), 'Photos Here again')
         check(w.step('left', 'Immich Show', 'all') and w.step('a', 'Immich', 'Photos Here'), 'All Photos')
         check(list(fake.W.keys) == kept, 'and the account\'s own key is as it was')
-        check(w.step('b', 'Album') and w.step('b', 'Album Immich', 'All Photos'), 'the tab has All Photos')
+        check(w.step('b', 'Photos') and w.step('b', 'Photos Immich', 'All Photos'), 'the tab has All Photos')
         newest = max((a for a in fake.W.assets.values()), key=lambda a: a['at'])
-        check(w.step('a', 'Album All Photos') and waits(lambda: w.state().get('focus', '').startswith('immich/')), f'A opens it: {newest["name"]}')
+        check(w.step('a', 'Photos All Photos') and waits(lambda: w.state().get('focus', '').startswith('immich/')), f'A opens it: {newest["name"]}')
         top = w.state().get('focus')
         read = w.text().count('album: in sight read')
         check(waits(lambda: w.text().count('album: in sight read') > read or read > 1), 'its pictures come')
-        check(w.step('b', 'Album Immich') and w.step('r1', 'Album Library'), 'B, R1: the Library')
+        check(w.step('b', 'Photos Immich') and w.step('r1', 'Photos All'), 'B, R1: All')
         first = w.state().get('focus')
         check(w.step('x', 'Album Sheet') and w.to('down', 'Delete', 'Album Sheet'), 'More has Delete there')
         w.press('a')
         check(waits(lambda: (card / '.album/deleted').exists() and w.state().get('focus') != first), 'and it deletes on the card')
         check(len(mine()) == 6 and not any('DELETE /assets' in a for a in asked()), 'and never on the server')
-        check(w.step('b', 'systems'), 'B: the home')
+        check(aw.home(w), 'B, B: the home')
 
         net.unlink()
         n = len(asked())
-        check(w.step('a', 'Album Library') and w.step('l1', 'Album Immich', 'All Photos') and w.step('a', 'Album All Photos', top),
+        check(aw.photos(w) and w.step('l1', 'Photos Immich', 'All Photos') and w.step('a', 'Photos All Photos', top),
               'with no network the photos that were seen show')
         check(len(asked()) == n, 'and the server is asked nothing')
-        check(w.step('b', 'Album Immich'), 'B: the tab')
+        check(w.step('b', 'Photos Immich'), 'B: the tab')
         net.write_text('')
 
-        check(w.step('menu', 'Album') and w.to('down', 'Immich', 'Album') and w.step('a', 'Immich', 'Account') and w.to('up', 'Disconnect', 'Immich'), 'its settings again, Disconnect')
+        check(w.step('menu', 'Photos') and w.to('down', 'Immich', 'Photos') and w.step('a', 'Immich', 'Account') and w.to('up', 'Disconnect', 'Immich'), 'its settings again, Disconnect')
         w.press('a')
         check(waits(lambda: w.at('Disconnect')) and w.press('right') and w.press('a'), 'asked first')
         check(waits(lambda: not fake.W.keys), 'the key is off the server')
-        check(waits(lambda: w.at('Album')) and w.step('b', 'Album Library'), 'and Album is on its Library, its two tabs')
-        check(w.step('l1', 'Album Albums') and w.step('l1', 'Album Library'), 'L1: Albums, and round again')
+        check(waits(lambda: w.at('Photos')) and w.step('b', 'Photos All'), 'and Photos is on All, its three tabs')
+        check(w.step('l1', 'Photos Albums') and w.step('l1', 'Photos All'), 'L1: Albums, and round again')
         check(not (card / 'userdata/album/immich').exists() and len(mine()) == 6, 'its pictures are off the handheld, and every one stays in Immich')
-        check(w.step('b', 'systems'), 'B: the home')
+        check(aw.home(w), 'B, B: the home')
     finally:
         if proc.poll() is None:
             proc.kill()
@@ -809,7 +809,7 @@ def main():
            and (a['on'], a['bad']) != ('POST /api-keys', 'Invalid user token')]
     check(not bad, f'no request the server\'s schema does not have, nor one with a key it does not know: {bad[:5]}')
     fake.W = fake.World('4.0.1')
-    log2 = under_viewer(binary, desk, rs, dw, fake, tmp)
+    log2 = under_viewer(binary, desk, rs, dw, aw, fake, tmp)
     fake.W = fake.World('4.0.1')
     new_card(binary, desk, rs, dw, aw, fake, tmp)
     no_network(binary, desk, rs, dw, tmp)

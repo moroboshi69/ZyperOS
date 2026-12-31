@@ -612,11 +612,9 @@ def run_checks(tmp):
         home = d.home()
         check('APPS' in home, f'Apps is on the home ({home})')
         # by their places: the home goes round, so its first shelf is beside its last too
-        shelf_at = {tag: d.state().get('cursor') for tag in ('APPS', 'MP4', 'SHOT') if d.to_system(tag)}
-        check(len(shelf_at) == 3 and shelf_at['APPS'] + 1 == shelf_at['MP4'],
-              f'right before MP4 ({home}, {shelf_at})')
-        check(len(shelf_at) == 3 and shelf_at['MP4'] + 1 == shelf_at['SHOT'] == len(home) - 1,
-              f'and Album right after MP4, the last ({home}, {shelf_at})')
+        shelf_at = {tag: d.state().get('cursor') for tag in ('APPS', 'MP4') if d.to_system(tag)}
+        check(len(shelf_at) == 2 and shelf_at['APPS'] + 1 == shelf_at['MP4'] == len(home) - 1,
+              f'right before MP4, the last, which has the pictures too ({home}, {shelf_at})')
         check(d.to_system('APPS'), 'the home reaches Apps')
         d.tap('a')
         until(d.state, lambda s: s.get('screen') == 'games')
