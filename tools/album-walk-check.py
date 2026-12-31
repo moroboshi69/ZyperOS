@@ -973,8 +973,8 @@ def main():
         check(captures(w) and w.to('left', shot[0], 'Captures All') and home(w), 'and back')
         said = lambda what, n: dw.until(lambda: proc.poll() is not None or w.text().count(what) >= n) and w.text().count(what) == n
         check(captures(w, shot[0]) and w.step('right', 'Captures All', shot[1]), 'A: the page again, one to the right')
-        w.press('y')
-        check(w.step('x', 'Album Sheet', 'Play Game') and w.step('b', 'Captures All', shot[1]), 'on the page Y does nothing, X opens Details, and B is the page again')
+        check(w.step('y', 'Sort By', 'Newest First') and w.step('b', 'Captures All', shot[1]), 'Y opens Sort By, and B is the page again')
+        check(w.step('x', 'Album Sheet', 'Play Game') and w.step('b', 'Captures All', shot[1]), 'X opens Details, and B is the page again')
         check(w.step('x', 'Album Sheet') and w.to('down', 'Add to Favorites', 'Album Sheet') and w.step('a', 'Captures All', shot[1])
               and w.step('x', 'Album Sheet') and w.to('down', 'Remove from Favorites', 'Album Sheet') and w.step('x', 'Captures All', shot[1]),
               'Add to Favorites in it: the page, with the picture a favorite; X closes it too')
@@ -1032,7 +1032,7 @@ def main():
         check(dw.until(lambda: 'Press a button' in w.text()) and True, 'A on Zoom Out waits for a button')
         w.press('start')
         check(said('album: shortcuts START R2 L1 R1', 1), 'START is Zoom Out')
-        check(w.step('b', 'Captures') and w.step('b', 'Captures All', shot[1]), 'B, B: the page')
+        check(w.step('b', 'Captures All', shot[1]), 'B: the page')
         w.press('l2')
         w.press('start')
         check(said('album: zoom 1', 3), 'START zooms out, and L2 does nothing')
